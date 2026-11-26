@@ -1,0 +1,1381 @@
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 1662646..7f0828f 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -13,7 +13,7 @@ jobs:
+ 
+       - name: Leak & hygiene check
+         run: |
+-          if grep -rnE '[/]home/|[/]Users/|hf_[A-Za-z0-9]{20}|ghp_[A-Za-z0-9]{20}|gho_[A-Za-z0-9]{20}|sk-[A-Za-z0-9]{20}|AKIA[0-9A-Z]{16}' cuda/ cpu/ receipts/ lean/ README.md Makefile; then
++          if grep -rnE '[/]home/|[/]Users/|hf_[A-Za-z0-9]{20}|ghp_[A-Za-z0-9]{20}|gho_[A-Za-z0-9]{20}|sk-[A-Za-z0-9]{20}|AKIA[0-9A-Z]{16}' cuda/ cpu/ include/ verify/ receipts/ lean/ README.md Makefile; then
+             echo "ERROR: leak detected" >&2
+             exit 1
+           fi
+@@ -22,8 +22,36 @@ jobs:
+       - name: Compile portable & AVX-512 C targets
+         run: |
+           mkdir -p build
+-          gcc -O3 -mavx512f -mavx512bw -mavx512vl -mavx512vbmi -mavx512vpopcntdq -mavx512vnni -fopenmp -shared -fPIC cpu/avx512/qwen25_avx512_a16_engine.c -lm -o build/libqwen25_avx512_a16_engine.so
+-          gcc -O3 -mavx512f -mavx512bw -mavx512vl -mavx512vbmi -mavx512vpopcntdq -mavx512vnni -fopenmp cpu/avx512/aletheion_avx512_a16_decoder.c -lm -o build/aletheion_avx512_a16_decoder
+-          gcc -O3 -mavx512f -mavx512bw -mavx512vl -mavx512vbmi -mavx512vpopcntdq -mavx512vnni -pthread cpu/avx512/s71_proximity_bench.c -lm -o build/s71_proximity_bench
++          gcc -O3 -mavx512f -mavx512bw -mavx512vl -mavx512vbmi -mavx512vpopcntdq -mavx512vnni -mf16c -mfma -fopenmp -shared -fPIC cpu/avx512/qwen25_avx512_a16_engine.c -lm -o build/libqwen25_avx512_a16_engine.so
++          gcc -O3 -mavx512f -mavx512bw -mavx512vl -mavx512vbmi -mavx512vpopcntdq -mavx512vnni -mf16c -mfma -fopenmp cpu/avx512/aletheion_avx512_a16_decoder.c -lm -o build/aletheion_avx512_a16_decoder
++          gcc -O3 -mavx512f -mavx512bw -mavx512vl -mavx512vbmi -mavx512vpopcntdq -mavx512vnni -mf16c -mfma -pthread cpu/avx512/s71_proximity_bench.c -lm -o build/s71_proximity_bench
++          gcc -O3 -std=c11 -Wall -Wextra -Werror -mavx512f -mavx512bw -mavx512vl -mavx512vbmi -mavx512vpopcntdq -mavx512vnni -pthread cpu/avx512/holosphere_v3_avx512.c -lm -o build/holosphere_v3_avx512
++          gcc -O3 -std=c11 -Wall -Wextra -Werror -pthread cpu/avx512/holosphere_v3_avx512.c -lm -o build/holosphere_v3_scalar
+           gcc -O3 cpu/avx512/hf_reference_avx512_a16_blockh4.c -lm -o build/hf_reference_avx512_a16_blockh4
+           ./build/hf_reference_avx512_a16_blockh4
++          for t in 1 4; do
++            CUDA_VISIBLE_DEVICES="" ./build/holosphere_v3_scalar --mode trace --backend scalar --threads "$t" | python3 -I -B -c '
++          import json, sys
++          d = json.load(sys.stdin)
++          ok = (
++              d.get("logits_fnv1a64") == "6fc017bea5754bb1"
++              and d.get("hidden_fnv1a64") == "3a65e5960be737a7"
++              and d.get("greedy_tokens") == [149, 239, 169, 143, 89, 215, 50, 229]
++              and d.get("secded_16sec_120ded_pass") is True
++              and d.get("pack_syndrome_errors") == 0
++              and d.get("runtime_syndrome_faults") == 0
++          )
++          if not ok:
++              raise SystemExit(f"holosphere_v3_scalar trace mismatch: {d}")
++          print("HOLOSPHERE_V3_SCALAR_TRACE_PASS threads=" + str(d["threads"]))
++          '
++          done
++          rm -rf build
++
++      - name: Verify HoloSphere AVX-512 L3 receipts & README figures (3-mode isolated -I)
++        env:
++          CUDA_VISIBLE_DEVICES: ""
++          PYTHONDONTWRITEBYTECODE: "1"
++        run: |
++          make verify-holosphere-avx512
++          make verify-readme-figures
+diff --git a/.github/workflows/verify-holosphere-kernels.yml b/.github/workflows/verify-holosphere-kernels.yml
+index 4371298..5490ea2 100644
+--- a/.github/workflows/verify-holosphere-kernels.yml
++++ b/.github/workflows/verify-holosphere-kernels.yml
+@@ -1,3 +1,8 @@
++# Note: GitHub-hosted ubuntu-latest runners do not ship a CUDA toolkit (nvcc) or NVIDIA GPU.
++# This workflow therefore certifies committed ptxas/SASS receipts, source SHA-256 bindings,
++# Zone-B ML-OS hardware receipts, and the C11/C++17 UBSan Razor host ABI.
++# Live nvcc zero-spill recompilation (`make check-holosphere-zero-spill` / `make check-zero-spill`)
++# runs locally on hosts equipped with nvcc.
+ name: Verify HoloSphere S116/S117/V3 Receipts & Razor ABI
+ 
+ on:
+diff --git a/Makefile b/Makefile
+index b8cd216..15d35c1 100644
+--- a/Makefile
++++ b/Makefile
+@@ -22,7 +22,7 @@ CUDA_BINS := \
+ 	$(BUILD)/hf_reference_sm86_a16_blockh4 \
+ 	$(BUILD)/libsu2_holonomy_scan_sm86.so
+ 
+-.PHONY: all cpu cuda clean check-zero-spill
++.PHONY: all cpu cuda clean check-zero-spill verify-readme-figures
+ 
+ all: cpu cuda
+ 
+@@ -75,6 +75,38 @@ $(BUILD)/hf_reference_sm86_a16_blockh4: cuda/sm86/hf_reference_sm86_a16_blockh4.
+ $(BUILD)/libsu2_holonomy_scan_sm86.so: cuda/sm86/su2_holonomy_scan_sm86.cu | $(BUILD)
+ 	$(NVCC) $(CUDA_FLAGS) --shared -Xcompiler -fPIC $< -o $@
+ 
++# Fail-closed zero-spill gate across all 50/50 HoloSphere sm_86 kernels
++# (23/23 S116/S117/V3 + 27/27 SU(2) holonomy). Legacy qwen25_sm86_a16_engine.cu
++# is intentionally excluded here because rope_kv_append_kernel allocates a 32 B
++# stack frame (15/16 0 B stack; 0 B spill stores/loads) under nvcc 13.2.
++check-zero-spill: | $(BUILD)
++	@set -eu; \
++	if ! command -v "$(NVCC)" >/dev/null 2>&1 && [ ! -x "$(NVCC)" ]; then \
++		echo "ERROR: NVCC ($(NVCC)) not found; cannot certify sm_86 zero-spill gate" >&2; \
++		exit 1; \
++	fi; \
++	$(MAKE) check-holosphere-zero-spill; \
++	LOG=$(BUILD)/su2_ptxas_spill.log; \
++	trap 'rm -f "$$LOG"' EXIT; \
++	$(MAKE) -B $(BUILD)/libsu2_holonomy_scan_sm86.so >"$$LOG" 2>&1 || { cat "$$LOG"; exit 1; }; \
++	if grep -E '([1-9][0-9]* bytes stack frame|[1-9][0-9]* bytes spill stores|[1-9][0-9]* bytes spill loads)' "$$LOG"; then \
++		echo "ERROR: non-zero register/stack spill detected in SU(2) sm_86 kernels" >&2; \
++		exit 1; \
++	fi; \
++	SU2_COUNT=$$(grep -c '0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads' "$$LOG"); \
++	if [ "$$SU2_COUNT" -ne 27 ]; then \
++		echo "ERROR: expected 27 zero-spill SU(2) kernels, got $$SU2_COUNT" >&2; \
++		exit 1; \
++	fi; \
++	echo "ZERO_SPILL_HOLOSPHERE_50_OF_50_VERIFIED=1 (23 + $$SU2_COUNT kernels)"
++
++verify-readme-figures:
++	@set -e; \
++	for flags in "-I -B" "-I -O -B" "-I -B -W error"; do \
++		CUDA_VISIBLE_DEVICES="" PYTHONDONTWRITEBYTECODE=1 $(PYTHON) $$flags verify/check_readme_figures.py --check --json; \
++		CUDA_VISIBLE_DEVICES="" PYTHONDONTWRITEBYTECODE=1 $(PYTHON) $$flags verify/test_check_readme_figures_r5.py; \
++	done
++
+ clean:
+ 	rm -rf ./build
+ 
+diff --git a/README.md b/README.md
+index 9cb333c..2f14ac3 100644
+--- a/README.md
++++ b/README.md
+@@ -2,7 +2,7 @@
+ 
+ **Bare-metal zero-spill Ampere `sm_86` PTX/SASS and Intel `AVX-512` (VBMI / VNNI / VPOPCNTDQ) kernel rewrites for `A_16` Extended Hamming `[16, 11, 4]` lattice quantization, Block-H4 Walsh–Hadamard fusion, and full-model LLM inference.**
+ 
+-Developed within **Moissanite Labs** alongside [Moissanite-Labs/siliquant](https://github.com/Moissanite-Labs/siliquant) and [Foundation-0/aletheia](https://github.com/Foundation-0/aletheia). Every kernel below that cites a `ptxas`/SASS receipt has **zero register spills (`0 B` stack frame, `0 B` spill stores/loads, `0` SASS `LDL`/`STL`)** on NVIDIA Ampere `sm_86` (`RTX 3080 Laptop GPU`, `GA104M`, `256-bit` GDDR6, `356.68 GB/s` STREAM Triad) and Intel `i9-11900H` (`8C/16T` Tiger Lake-H `AVX-512`). The HoloSphere GPU runs also carry Ring-0 `mlos` Zone-B provenance receipts.
++Developed within **Moissanite Labs** alongside [Moissanite-Labs/siliquant](https://github.com/Moissanite-Labs/siliquant) and [Foundation-0/aletheia](https://github.com/Foundation-0/aletheia). Every kernel below that cites a `ptxas`/SASS receipt recorded **zero register spills (`0 B` spill stores/loads, `0` SASS `LDL`/`STL`)** in its committed receipt on NVIDIA Ampere `sm_86` (`RTX 3080 Laptop GPU`, `GA104M`, `256-bit` GDDR6, `356.68 GB/s` STREAM Triad) and Intel `i9-11900H` (`8C/16T` Tiger Lake-H `AVX-512`); all `50/50` HoloSphere `sm_86` kernels (`27/27` SU(2) + `23/23` `S116`/`S117`/`V3`) compile with `0 B` stack frame and `0 B` spills under `nvcc 13.4`, whereas `qwen25_sm86_a16_engine.cu` (`s58_sm86_engine_sass_inspection.json`, CUDA version unpinned) compiles `rope_kv_append_kernel` with a `32 B` stack frame (`15/16` `0 B` stack) on `nvcc 13.2`. The HoloSphere GPU runs also carry Ring-0 `mlos` Zone-B provenance receipts.
+ 
+ ---
+ 
+@@ -10,7 +10,7 @@ Developed within **Moissanite Labs** alongside [Moissanite-Labs/siliquant](https
+ 
+ | Kernel Target | Architecture | Headline Verified Result | Verification & Provenance |
+ | :--- | :--- | :--- | :--- |
+-| **[`cuda/sm86/qwen25_sm86_a16_engine.cu`](cuda/sm86/qwen25_sm86_a16_engine.cu)** + **[`cpu/avx512/qwen25_avx512_a16_engine.c`](cpu/avx512/qwen25_avx512_a16_engine.c)** | Ampere `sm_86` PTX + `AVX-512` | **Full-model `Qwen/Qwen2.5-0.5B` (`357.8M` quantized weights):** **`571.37 tok/s`** 24-layer backbone (**`7.43×`** vs. PyTorch `BF16`), **`400.58 tok/s`** full E2E w/ `151,936`-vocab `BF16` `lm_head` (**`5.60×`** vs. `BF16` `71.58 tok/s`), **`91.78 ms`** cold-to-hot load, **`31.70 tok/s`** zero-VRAM CPU fallback (`16/16` exact greedy GPU-vs-CPU match) | `16/16` kernels `0 B` spill, `0` syndrome errors · [`siliquant#88`](https://github.com/Moissanite-Labs/siliquant/pull/88) · [`receipts/s58_qwen25_live_engine_results.json`](receipts/s58_qwen25_live_engine_results.json) |
++| **[`cuda/sm86/qwen25_sm86_a16_engine.cu`](cuda/sm86/qwen25_sm86_a16_engine.cu)** + **[`cpu/avx512/qwen25_avx512_a16_engine.c`](cpu/avx512/qwen25_avx512_a16_engine.c)** | Ampere `sm_86` PTX + `AVX-512` | **Full-model `Qwen/Qwen2.5-0.5B` (`357.8M` quantized weights):** **`571.37 tok/s`** 24-layer backbone (**`7.43×`** vs. PyTorch `BF16`), **`400.58 tok/s`** full E2E w/ `151,936`-vocab `BF16` `lm_head` (**`5.60×`** vs. `BF16` `71.58 tok/s`), **`91.78 ms`** cold-to-hot load, **`31.70 tok/s`** zero-VRAM CPU fallback (`16/16` exact greedy GPU-vs-CPU match) | `16/16` kernels `0 B` spill in receipt (`15/16` `0 B` stack on `nvcc 13.2`: `rope_kv_append_kernel` uses `32 B` stack), `0` syndrome errors · [`siliquant#88`](https://github.com/Moissanite-Labs/siliquant/pull/88) · [`receipts/s58_qwen25_live_engine_results.json`](receipts/s58_qwen25_live_engine_results.json) |
+ | **[`cuda/sm86/aletheion_sm86_ptx_foundry.cu`](cuda/sm86/aletheion_sm86_ptx_foundry.cu)** | Ampere `sm_86` PTX/SASS | **`646.51 Gweights/s`** (`102.03%` STREAM Triad) fused `4.5 bpw` `A_16` `LDG.128 + LOP3 + PRMT + dp4a.u32.s32` GEMV; live `5-POPC` syndrome verify at `643.29 Gw/s` (`0.4%` overhead vs. the same-protocol `645.76 Gw/s` arm); zero-shmem warp-shuffle `WHT_8`/`H_16` (`463.89 Gw/s`); `O(1)` register-delta live repair (`478.46 Gw/s`); batched `B=32` `cp.async + IMMA.16832` (`14.90 INT8 TOPS`) | `15/15` kernels `0 B` spill, `0` verify fails · [`siliquant#83`](https://github.com/Moissanite-Labs/siliquant/pull/83) · [`receipts/s52_sm86_ptx_foundry_results.json`](receipts/s52_sm86_ptx_foundry_results.json) |
+ | **[`cpu/avx512/s71_proximity_bench.c`](cpu/avx512/s71_proximity_bench.c)** | Intel `AVX-512` VNNI | **`146.892 Gweights/s`** (`total_ops / ns` of `avx512_a16_blockh4_dual_force[0]`) multicore `A_16 + BlockH4` on `Qwen2.5-3B` `2048×11008` via `64 B` cache-line read-shared proximity fusion (**`6.982×` faster** per weight than the `8 B` row of `avx512_a16_blockh4_stride_sweep`, computed from the per-op `ns` of the two suites in the same receipt) | `20/20` pure-`Init` `Lean 4.36.0` proofs in [`lean/ProximityBarrierSilicon.lean`](lean/ProximityBarrierSilicon.lean) · [`aletheia#71`](https://github.com/Foundation-0/aletheia/pull/71) · [`receipts/s71_proximity_avx512_results.json`](receipts/s71_proximity_avx512_results.json) |
+ | **[`cpu/avx512/aletheion_avx512_a16_decoder.c`](cpu/avx512/aletheion_avx512_a16_decoder.c)** | Intel `AVX-512` VBMI/VNNI | **`60.95–80.21 Gweights/s`** fused `vpermb + vpdpbusd` VNNI GEMV + live `vpopcntq` verify; **`223.19 Mweights/s`** exact bit-identical `18 B/32 w` enumerative `hampack.c` | `0` bit mismatches, `0` syndrome errors · [`siliquant#83`](https://github.com/Moissanite-Labs/siliquant/pull/83) · [`receipts/s52_avx512_a16_benchmark_results.json`](receipts/s52_avx512_a16_benchmark_results.json) |
+@@ -25,17 +25,20 @@ Extending `su2_holonomy_scan_sm86.cu` (`27/27`), the three HoloSphere `S116`/`S1
+ 
+ | Kernel Target / Header | Scope | Live RTX 3080 (`GA104M`, `sm_86`) result (latency, parity, VRAM; no energy figures) | Zero-Spill & Provenance |
+ | :--- | :--- | :--- | :--- |
+-| **[`cuda/sm86/holosphere_v3_frontier_sm86.cu`](cuda/sm86/holosphere_v3_frontier_sm86.cu)** | `W10-OBS-61` `HMMA.16816` Double-Woodbury Bwd + `v3_d512` `0`-`POPC` hot-path Dual-SWAR E2E | **`148,153.42 tok/s`** (`221.18 ms / 12L` at `B=4, T=8192, D=512`, **`2.4056×`** over Choice B (`speedup_vs_choice_b_532ms`); `128` regs / `6,336 B` SMEM, `28` `HMMA.16816`, `30` `SHFL`); `v3_d512` (`52` regs / `13,992 B` SMEM, `0`-`POPC` hot-path Dual-SWAR, `POPC: 14` outside per-layer hot path) CUDA-graph **`20.50 µs/tok`** CellOp (`T=8192`) / **`21.52 µs/tok`** E2E (`T=16384`, `46,471.91 tok/s`) & matched `T=8192` non-graph `21.24` / `22.24 µs/tok` (`44,962.83 tok/s`, `1.0035 µs/tok` diff, `1.96e-7` `FWHT_256` err) w/ **`16/16` live `.sys` BER canary `0.0` bit-exact** (`0` clean PCIe writes, `1/1` DED) | `2/2` `0 B` spill, `0` `LDL`/`STL` · [`receipts/v3_frontier_ptxas_zero_spill_receipt.json`](receipts/v3_frontier_ptxas_zero_spill_receipt.json) · [`receipts/s117_v3_frontier_live_gpu_results.json`](receipts/s117_v3_frontier_live_gpu_results.json) · Zone-B [`feecc748…`](receipts/mlos_zone_b_s117_v3_frontier.json) |
++| **[`cuda/sm86/holosphere_v3_frontier_sm86.cu`](cuda/sm86/holosphere_v3_frontier_sm86.cu)** | `W10-OBS-61` `HMMA.16816` Double-Woodbury Bwd + `v3_d512` `0`-`POPC` hot-path Dual-SWAR E2E | **`148,153.42 tok/s`** (`221.18 ms / 12L` at `B=4, T=8192, D=512`, **`2.4056×`** over Choice B; `128` regs / `6,336 B` SMEM, `28` `HMMA.16816`, `30` `SHFL`); `v3_d512` (`52` regs / `13,992 B` SMEM, `0`-`POPC` hot-path Dual-SWAR, `POPC: 14` outside per-layer hot path) CUDA-graph **`20.50 µs/tok`** CellOp (`T=8192`) / **`21.52 µs/tok`** E2E (`T=16384`, `46,471.91 tok/s`) & matched `T=8192` non-graph `21.24` / `22.24 µs/tok` (`44,962.83 tok/s`, `1.0035 µs/tok` diff, `1.96e-7` `FWHT_256` err) w/ **`16/16` live `.sys` BER canary `0.0` bit-exact** (`0` clean PCIe writes, `1/1` DED) | `2/2` `0 B` spill, `0` `LDL`/`STL` · [`receipts/v3_frontier_ptxas_zero_spill_receipt.json`](receipts/v3_frontier_ptxas_zero_spill_receipt.json) · [`receipts/s117_v3_frontier_live_gpu_results.json`](receipts/s117_v3_frontier_live_gpu_results.json) · Zone-B [`feecc748…`](receipts/mlos_zone_b_s117_v3_frontier.json) |
+ | **[`cuda/sm86/holosphere_h256_chunk32_sm86.cu`](cuda/sm86/holosphere_h256_chunk32_sm86.cu)** | `Track S117` `C=32` `O(T/32)`-VRAM Woodbury Fwd/Bwd (Choice A `4,224 B` & Choice B `6,336 B`), `H_256 × bent4`, `23`-bit Gumbel, & `v2_d512` | Choice B **`61,509.22 tok/s`** (**`1.2535×`** over Choice A `49,071.12 tok/s`, `3.28e-6` `gS` parity, **`598.83 MiB`** live peak VRAM at `B=4, T=8192, D=512` w/ `torch.compile(fullgraph=True, backend="inductor")`); `v2_d512` `16`-warp **`26.21 µs/tok`** CellOp / **`27.41 µs/tok`** (`9.097×` over `v1`, `1.83e-7` vs FP64 dense) w/ `16/16` `0.0` `.sys` BER canary | `11/11` `0 B` spill, `0` `LDL`/`STL`, `0` `MEMBAR_GL` · [`receipts/s117_ptxas_zero_spill_receipt.json`](receipts/s117_ptxas_zero_spill_receipt.json) · [`receipts/s117_live_rtx3080_zone_b_results.json`](receipts/s117_live_rtx3080_zone_b_results.json) · [`receipts/s117_live_v2_d512_zone_b_results.json`](receipts/s117_live_v2_d512_zone_b_results.json) · Zone-B [`fef9d269…`](receipts/mlos_zone_b_s117_live.json) / [`699c3d05…`](receipts/mlos_zone_b_s117_v2_d512.json) |
+ | **[`cuda/sm86/holosphere_megakernel_sm86.cu`](cuda/sm86/holosphere_megakernel_sm86.cu)** | `Track S116` `8`-Warp `d=256` Switch-Free `CellOp`, `ScopedAmpereL2Pin`, & `Weight-in-A` `IMMA.16832` | **`33.37 µs/tok`** `12L, d=256` `CellOp` (**`10.09×`** over `48`-CTA switch VM, **`2.93×`** over `48`-launch async C++), **`ScopedAmpereL2Pin`** (`2.75 MiB` GA104M exact clamp) **`543.22 GB/s`** (`4`-pass polluted `T=8192`, `1.22×`–`1.39×`), **`Weight-in-A` `N=8` `1.057 µs/branch`** (`3.97 TOPS`, `1.69×` over `Weight-in-B`), **`0.0`** `16 B` $\Pi_{t_0}$ rollback drift | `10/10` `0 B` spill · [`receipts/s116_ptxas_zero_spill_receipt.json`](receipts/s116_ptxas_zero_spill_receipt.json) · [`receipts/s116_phase2b_gpu_results.json`](receipts/s116_phase2b_gpu_results.json) · Zone-B [`bec7b99b…`](receipts/mlos_zone_b_s116_phase2b.json) |
+ | **[`include/razor_abi_4byte_sys.h`](include/razor_abi_4byte_sys.h)** | `64 B` `.sys` BER Canary & `16 B` Weft Rollback ABI | Cacheline-aligned `sizeof=64, alignof=64` D2H mapped canary (`static_assert` in the header) + `16 B` `HoloSpherePiRollback16`; `__ORDER_LITTLE_ENDIAN__`, `__atomic_load_n(..., __ATOMIC_ACQUIRE)` (zero C11/C++17 pointer-punning UB), pure-read `_MSC_VER` `_ReadWriteBarrier()` | Local `make verify-razor-abi` (`gcc -std=c11` & `g++ -std=c++17` `-O2 -Wall -Wextra -Werror -pedantic -fsanitize=undefined`); ABI/layout-compatible with merged [`Moissanite-Labs/silisense#2`](https://github.com/Moissanite-Labs/silisense/pull/2) (`d621fd00`) · byte-identical to merged [`Moissanite-Labs/holosphere#3`](https://github.com/Moissanite-Labs/holosphere/pull/3) (`1c790ac2`) |
+ 
+-Verify all `50/50` HoloSphere zero-spill kernel receipts, `4/4` Zone-B hardware receipts, and the C11/C++17 UBSan Razor ABI without requiring a GPU:
++Verify all `50/50` HoloSphere zero-spill kernel receipts, `4/4` Zone-B hardware receipts, the C11/C++17 UBSan Razor ABI, the AVX-512 L3-resident engine receipts, and every README figure against committed receipts without requiring a GPU (GitHub-hosted `ubuntu-latest` CI runs these CPU-only checks because it ships no CUDA toolkit/`nvcc` or GPU):
+ 
+ ```bash
+ make verify-holosphere
+-# On NVIDIA sm_86 with nvcc:
++make verify-holosphere-avx512
++make verify-readme-figures
++# Locally on NVIDIA sm_86 with nvcc (fails closed if nvcc is absent or any spill occurs):
+ make check-holosphere-zero-spill
++make check-zero-spill
+ ```
+ 
+ ---
+@@ -82,10 +85,20 @@ receipts/      Verified hardware benchmark, SASS (cuobjdump), and AVX-512 ISA in
+ 
+ - **Batched Prefill (`B=32`):** Custom `cp.async + IMMA` (`qwen25_sm86_a16_engine.cu`) reaches `8,383.5 tok/s` (`0.885×` cuBLAS `BF16` `9,473.7 tok/s`), trading slight prefill throughput for zero global weight-dequantization memory materialization.
+ - **Tied `lm_head` Footprint:** On `Qwen2.5-0.5B`, the untouched `151,936`-vocab `BF16` `lm_head` (`272.27 MB`) exceeds all `168` `4.5-bpw` `A_16` linear matrices combined (`201.28 MB`), dominating end-to-end vs. backbone latency (`400.58` vs. `571.37 tok/s`).
+-- **Energy:** This README publishes no energy figures. The energy values recorded in `receipts/` come from an uncontrolled `UX582HS` laptop (`GA104M` GPU, `i9-11900H` CPU) and stay in the receipts only.
++- **Energy & Legacy Receipt Fields:** This README publishes no energy figures and no FP16-equivalent throughput figures. Energy telemetry (from an uncontrolled `UX582HS` laptop: `GA104M` GPU, `i9-11900H` CPU) and legacy `fp16_equiv_*` fields recorded inside historical JSON receipts (`s52_sm86_ptx_foundry_results.json`, `s52_avx512_a16_benchmark_results.json`, etc.) remain in `receipts/` for archival provenance only and are excluded from public copy.
++- **Zero-Spill Compiler-Version Scope:** `make check-zero-spill` enforces a fail-closed `0 B` stack-frame / `0 B` spill gate across all `50/50` HoloSphere `sm_86` kernels (`23/23` `S116`/`S117`/`V3` + `27/27` `SU(2)`, verified under `nvcc 13.4`). Legacy `cuda/sm86/qwen25_sm86_a16_engine.cu` recorded `16/16` `0 B` stack/spill in `receipts/s58_sm86_engine_sass_inspection.json` without pinning the CUDA version, but compiles `rope_kv_append_kernel` with a `32 B` stack frame (`15/16` `0 B` stack; `0 B` spill stores/loads) on `nvcc 13.2` and is therefore excluded from the strict `0 B` stack-frame gate.
+ - **Hardware Tuning:** Inline PTX instructions (`lop3`, `prmt`, `dp4a`, `cp.async`, `mma.sync.m16n8k32`) target NVIDIA Ampere (`sm_86+`); `__nv_bfloat16` kernels in `su2_holonomy_scan_sm86.cu` require `ARCH >= sm_80`; CPU targets require `AVX-512F/BW/VL/VBMI/VNNI/VPOPCNTDQ` (with portable fallback in `hf_reference_avx512_a16_blockh4.c`).
+ - **SU(2) Holonomy Receipt Scope:** `receipts/su2_holonomy_sm86_ptxas_receipt.json` directly certifies offline `nvcc 13.4` (`-arch=sm_86`) compilation, `27/27` zero-spill `ptxas`, PTX (`ld.local=0, st.local=0`), and SASS (`LDL=0, STL=0`) inspection for `cuda/sm86/su2_holonomy_scan_sm86.cu` inside this repository; this README quotes no SU(2) timing figures, because no receipt in this repository records them.
+-- **HoloSphere `S116`/`S117`/`V3` Receipt & Provenance Scope:** All `4` live RTX 3080 (`GA104M`, driver `615.78.08`) result JSONs in `receipts/` (`s116_phase2b_gpu_results.json`, `s117_live_rtx3080_zone_b_results.json`, `s117_live_v2_d512_zone_b_results.json`, `s117_v3_frontier_live_gpu_results.json`) were freshly replayed directly against the committed `cuda/sm86/*.cu` sources at `git_head = 44eccad8dfa38bcc397c45420680d62d0020c585` under Ring-0 `mlos gpu-lease --mode train` + `mlos stamp-run --zone B --require-gpu`. `verify/verify_holosphere_receipts.py` fails closed unless every live result JSON carries exact `cu_sha256` (and `cu_kernels_sha256` on `s117_v1`) matching live `cuda/sm86/*.cu` bytes (`bb64939c…`, `ade82cc9…`, `61173b2c…`), `parent_commit_sha == 44eccad8…`, and `mlos_zone_b_receipt_sha256` matching its canonical Zone-B receipt (`bec7b99b…`, `fef9d269…`, `699c3d05…`, `feecc748…`). In `receipts/s117_v3_frontier_live_gpu_results.json`, `v3_d512` CUDA-graph latency is recorded at `T=8192` for CellOp (`20.5038 µs/tok`) and `T=16384` for E2E (`21.5184 µs/tok`, `46,471.91 tok/s`), while matched `T=8192` non-graph timings are `21.2371 µs/tok` CellOp vs. `22.2406 µs/tok` E2E (`1.0035 µs/tok` difference); both reflect the `16`-warp `d=512` kernel `s117_uniform_cell_16warp_d512_v3_sm86`, and `s117_chunk32_bwd_wmma_sm86` (`148,153.42 tok/s` over `B=4, T=8192, D=512`) measures the standalone `Chunk32` backward kernel rather than full PyTorch optimizer wall-clock.
++- **HoloSphere `S116`/`S117`/`V3` Receipt & Provenance Scope:** All `4` live RTX 3080 (`GA104M`, driver `615.78.08`) result JSONs in `receipts/` (`s116_phase2b_gpu_results.json`, `s117_live_rtx3080_zone_b_results.json`, `s117_live_v2_d512_zone_b_results.json`, `s117_v3_frontier_live_gpu_results.json`) were freshly replayed directly against the committed `cuda/sm86/*.cu` sources at `git_head = 44eccad8dfa38bcc397c45420680d62d0020c585` under Ring-0 `mlos gpu-lease --mode train` + `mlos stamp-run --zone B --require-gpu`. `verify/verify_holosphere_receipts.py` fails closed unless every live result JSON carries exact `cu_sha256` (and `cu_kernels_sha256` on `s117_v1`) matching live `cuda/sm86/*.cu` bytes (`bb64939c…`, `ade82cc9…`, `61173b2c…`), `parent_commit_sha == 44eccad8…`, and `mlos_zone_b_receipt_sha256` matching its canonical Zone-B receipt (`bec7b99b…`, `fef9d269…`, `699c3d05…`, `feecc748…`). The archival `cu_bench_sha256` field (`7174315519f1597828b842a71d78b9b623afd1cad5659ca2dcb736615259a647`) in `receipts/s117_live_rtx3080_zone_b_results.json` records the external benchmark-driver script from that replay rather than an in-tree `.cu` source, and is intentionally not bound by `_verify_live_source_binding` so the committed receipt remains immutable. In `receipts/s117_v3_frontier_live_gpu_results.json`, `v3_d512` CUDA-graph latency is recorded at `T=8192` for CellOp (`20.5038 µs/tok`) and `T=16384` for E2E (`21.5184 µs/tok`, `46,471.91 tok/s`), while matched `T=8192` non-graph timings are `21.2371 µs/tok` CellOp vs. `22.2406 µs/tok` E2E (`1.0035 µs/tok` difference); both reflect the `16`-warp `d=512` kernel `s117_uniform_cell_16warp_d512_v3_sm86`, and `s117_chunk32_bwd_wmma_sm86` (`148,153.42 tok/s` over `B=4, T=8192, D=512`) measures the standalone `Chunk32` backward kernel rather than full PyTorch optimizer wall-clock.
++- **Merged `b3712675` HoloSphere Receipt File SHA-256 Pins (Superseding Pre-Replay `44eccad8` Pins / `silisense#3` Item 9):** Verified directly against disk by `verify/check_readme_figures.py`:
++  - `receipts/s116_phase2b_gpu_results.json`: `3acde86f141e5af59cd766bdb442d2c3e0507a1b9b6cab59b5a343f9e7ad528a`
++  - `receipts/s117_live_rtx3080_zone_b_results.json`: `c78bb79571977b9abe2cec38c18721c202635b984b5af0cf3d96317cabc0aa78`
++  - `receipts/s117_live_v2_d512_zone_b_results.json`: `f80e7683ac57380f4e33c46b23eb8af26eb57e346df235022dec7c21e22ee332`
++  - `receipts/s117_v3_frontier_live_gpu_results.json`: `846cabedccaf10889eb473743bbeef234540a14611a1bad9bf2b54f6661422ca`
++  - `receipts/mlos_zone_b_s116_phase2b.json`: `ef566e700de00c2520b6eeefdc64057715aa94042964624a2360cb55a83bcc1c` (canonical `receipt_sha256`: `bec7b99bd4023dac4953e806f59c948f596cf69f470e36c9ed37a44270c917d8`)
++  - `receipts/mlos_zone_b_s117_live.json`: `b4fd3e2f007b4d304bffbff440fd8296c3ed3eeed22576afaf2742a8392c4b79` (canonical `receipt_sha256`: `fef9d2696e639ef82e3892a3e45a87e74201e9f0cdf21576ecbbd85594029cba`)
++  - `receipts/mlos_zone_b_s117_v2_d512.json`: `b5a02b9f259df13c7fd33aa39272b9df17712b3a99d7fa82d065d982786e3a1a` (canonical `receipt_sha256`: `699c3d05958a8c274c04662f3cdcfee59049a0ce1f6ab6647d2183f1bb9923fa`)
++  - `receipts/mlos_zone_b_s117_v3_frontier.json`: `5a2ed1829fc01760013a7a453364fc802dd77310139e130682d78a01eb786382` (canonical `receipt_sha256`: `feecc7487bc03c860148d559f76abd7ea705b6ab323572bfe91be37e0266bdf1`)
+ 
+ ## License
+ 
+diff --git a/cpu/avx512/README.md b/cpu/avx512/README.md
+index 974a103..de148c8 100644
+--- a/cpu/avx512/README.md
++++ b/cpu/avx512/README.md
+@@ -1,27 +1,29 @@
+ # Bare-Metal Intel AVX-512 VNNI L3-Resident `HoloSphere-V3 15M` CPU Engine (`Track S125` / `EXP-Q30b`)
+ 
+-Zero-dependency C11 + Intel AVX-512 (`VPDPBUSD`, `VPOPCNTQ`, `VPERMT2D`) inference engine implementing the full `HoloSphere-V3 15M` architecture (`D=512, H=16, head_dim=32, L=6, d_ff=800, V=256` tied `FWHT_256 x bent4` `0 B` LM head + `ByteConv4` + `V_ring` + SFU-free `CayleySU2` + `S_fast` Woodbury + `SwiGLU`) strictly inside the `24 MiB` L3 cache of an Intel Core `i9-11900H`.
++Zero-dependency C11 + Intel AVX-512 (`VPDPBUSD`, `VPOPCNTQ`, `VPERMT2D`) inference engine implementing the full `HoloSphere-V3 15M` architecture (`D=512, H=16, head_dim=32, L=6, d_ff=800, V=256` tied `FWHT_256 x bent4` `0 B` LM head + `ByteConv4` + `V_ring` + SFU-free `CayleySU2` + `S_fast` Woodbury + `SwiGLU`) strictly inside the `24 MiB` L3 cache of an Intel Core `i9-11900H`. **All weights benchmarked and traced here are deterministic `SplitMix64` synthetic weights (`seed=125001`), not trained checkpoint weights.**
+ 
+ ## 1. Key Design & Honesty Scope
+ 
+-- **L3-Resident Arena (`9.010 MiB` = `37.541%` of `24 MiB` L3):** `8,837,120 B` (`8.428 MiB`) weights + `610,304 B` (`0.582 MiB`) $O(1)$ persistent recurrent state (`0 B/tok` KV growth) = **`9,447,424 B` (`9.010 MiB`)**, strictly under the `PREREG-W14` `< 12 MiB` gate (`PREREG-W14` `SHA-256 = 871900e5d6c860ac159f43ca6b4767e7c128d0b4f7748edf788d56e9cb535d3e`).
++- **L3-Resident Arena (`9.010 MiB` = `37.541%` of `24 MiB` L3) & Off-Arena Scratch Accounting:** The `mmap` arena holds `8,837,120 B` (`8.428 MiB`) synthetic weights + `610,304 B` (`0.582 MiB`) $O(1)$ persistent recurrent state (`0 B/tok` KV growth) = **`9,447,424 B` (`9.010 MiB`)**, strictly under the `< 12 MiB` gate (`PREREG-W14` `SHA-256 = 871900e5d6c860ac159f43ca6b4767e7c128d0b4f7748edf788d56e9cb535d3e`). Internally, `holo_engine_init` rounds the committed `memset` length up to `2 MiB` (`10,485,760 B` = `10.000 MiB`) inside a `12,582,912 B` (`12.000 MiB`) virtual `mmap` reservation to guarantee `2 MiB` alignment. Outside the `mmap` arena, `main()` allocates `sizeof(HoloV3Engine) = 35,088 B` (`34.27 KiB`) on the stack — including `33,900 B` (`33.11 KiB`) of activation/logit/quantized-`H_4` scratch buffers (`x_buf..logits_buf` = `32,896 B`, `QuantActH4 qact` = `1,004 B`) — plus `sizeof(GemvPool) = 392 B` and `< 2 KiB` of per-step function-local stack arrays (`1,024 B` in `step_tied_fwht256_lm_head`, `512 B` in `step_cayley_sfast`, `256 B` in `step_vring_and_mix`, `128 B` in `quantize_act_h4`), for a total active working set of `~9.044 MiB` (`~9,484 KiB`).
+ - **Bit-Exact `A_16 Block-H4` `VPDPBUSD` Equivalence:** Pre-applying symmetric orthogonal `H_4` once to activation `x` and quantizing per 32-element group to signed `int8` (`xq in [-127, +127]`) enables bias-shifting signed `int4` nibbles `c in [-8, +7]` to unsigned `u = c + 8 in [0, 15]` via one `vpxorq(..., 0x88)` and accumulating `64` exact `u8 * s8` MACs per `_mm512_dpbusd_epi32` (`vpdpbusd`), subtracting `8 * sum(xq[g32])` for bit-exact `0.0`-ULP parity between scalar C11 and AVX-512 VNNI across `1T`, `4T`, and `8T`.
+ - **`[16, 11, 4]` Nibble-LSB Bit-Plane SECDED Scope (Razor Parity):** Inline `_mm512_popcnt_epi64` (`vpopcntq`) verifies the `[16, 11, 4]` Extended Hamming syndrome over the **`16`-bit packed nibble-LSB control plane** (`w64 & 0x1111111111111111ULL`, i.e., `1/4` of payload bits, matching `holosphere#3` & `silikernels#4` Razor bit-plane canary semantics). Live self-test certifies `16/16` single-bit LSB bit-exact repair and `120/120` double-bit LSB detection; nibble upper bits `1..3` (`3/4` of weight payload bits) are unguarded payload bits.
++- **External FP64 Oracle & Toolchain-Specific `objdump` Scope:** The standalone FP64 reference oracle used to record `fp64_oracle_max_abs_logit_diff` / `fp64_oracle_max_abs_hidden_diff` in `receipts/s125_avx512_l3_benchmark_results.json` is external and not bundled in this repository; in-tree verification reproduces the deterministic C11 trace digests (`logits=6fc017bea5754bb1`, `hidden=3a65e5960be737a7`, `greedy_tokens=[149,239,169,143,89,215,50,229]`) and verifies the pinned receipt fields rather than recomputing the FP64 oracle. Likewise, the `objdump -d` instruction counts (`vpdpbusd=4`, `vpopcntq=10`, `vpermt2d=7`) are illustrative and specific to `gcc (GCC) 16.2.1 20260810` (`-O3 -march=native`) on the measured `i9-11900H` host rather than compiler-invariant.
++- **Uncontrolled RAPL Stdout Hook:** In `--mode bench`, `holosphere_v3_avx512.c` prints an optional `rapl_mj_per_tok` diagnostic read from `/sys/class/powercap/intel-rapl:0/energy_uj` (or `-1.0` when unavailable). Any energy value printed by that hook is uncontrolled laptop telemetry, is not certified as controlled power measurement, and is excluded from public copy.
+ - **Hardened Strict CLI:** Validates every integer flag via `endptr`/`errno`/sign-checked strict parsing (`--threads 1..16` emitting sanitized `pool.n_threads`, `--tokens >= 1`, `--warmup >= 0`, `--hugepages 0|1`, unsigned `--seed`), validates `--mode` (`bench|trace`) and `--backend` (`avx512|scalar`), checks `pthread_create` return codes with clean worker teardown, and returns exit code `5` on non-zero runtime syndrome faults in both `trace` and `bench` modes.
+ 
+-## 2. Live `i9-11900H` Bare-Metal Receipt Summary (`receipts/s125_avx512_l3_benchmark_results.json`)
++## 2. Live `i9-11900H` Bare-Metal Receipt Summary (`receipts/s125_avx512_l3_benchmark_results.json`, Deterministic Synthetic Weights)
+ 
+-Measured CPU-only (`CUDA_VISIBLE_DEVICES=""`) on `11th Gen Intel(R) Core(TM) i9-11900H @ 2.50GHz` (`8C/16T`, `24 MiB` L3), `gcc (GCC) 16.2.1 20260810`, Linux `7.2.15-1-omarchy` (`THP=[always]`, `defrag=[madvise]`, explicit `MADV_NOHUGEPAGE` vs `MADV_HUGEPAGE` verified via `/proc/self/smaps`):
++Measured CPU-only (`CUDA_VISIBLE_DEVICES=""`) using deterministic `SplitMix64` synthetic weights (`seed=125001`, not trained checkpoint weights) on `11th Gen Intel(R) Core(TM) i9-11900H @ 2.50GHz` (`8C/16T`, `24 MiB` L3), `gcc (GCC) 16.2.1 20260810`, Linux `7.2.15-1-omarchy` (`THP=[always]`, `defrag=[madvise]`, explicit `MADV_NOHUGEPAGE` vs `MADV_HUGEPAGE` verified via `/proc/self/smaps`):
+ 
+-| Gate / Comparison | Measured Result | Verdict |
++| Gate / Comparison | Measured Result (Synthetic Weights) | Verdict |
+ |---|---|---|
+-| Build & Sanitizers | `gcc -O3 -march=native -std=c11 -Wall -Wextra -Werror` (`0` warnings); `-fsanitize=undefined,address` (`0` errors); `objdump -d`: `vpdpbusd=4`, `vpopcntq=10`, `vpermt2d=7` | **`PASS`** |
+-| `G1` Exact FP64 Parity & Determinism | Independent full-`15M` FP64 oracle: `max_abs_logit_diff = 1.07937e-7`, `max_abs_hidden_diff = 1.5034e-8` (`<= 1e-5`), `8/8` greedy match; `0.0` ULP bit-exact across `scalar/avx512/1T/4T/8T/2M/UBSan` (`logits=6fc017bea5754bb1`, `hidden=3a65e5960be737a7`); `0` pack/runtime faults | **`CONFIRMED`** |
+-| `12`-Run A/A Control Noise Floor (`4 KiB`, `0 kB` THP) | `1T`: median `544.74 tok/s` (A/A peak `576.71`), `CV=3.198%`, `IQR=4.821%`, floor **`6.397%`** (`3/10` naive A/B/A false wins); `8T`: median `1,027.54 tok/s` (A/A peak `1,071.10`), `CV=9.279%`, `IQR=2.904%`, floor **`18.557%`** (`3/10` naive A/B/A false wins) | Calibrated |
+-| `G2` `scalar` vs `avx512` (`1T`, `4 KiB`, `6` triples) | `141.575 -> 545.750 tok/s` = **`3.8548x`** (`+285.48%` median, `+286.46%` paired, **`6/6` wins**, interleaved `1T` peak `578.24 tok/s`) | **`CONFIRMED`** |
+-| `G2` `scalar` vs `avx512` (`8T`, `4 KiB`, `6` triples) | `439.780 -> 1,021.970 tok/s` = **`2.3238x`** (`+132.38%` median, `+134.44%` paired, **`6/6` wins**, interleaved `8T` `4 KiB` peak `1,076.13 tok/s`) | **`CONFIRMED`** |
+-| `4 KiB` (`0 kB`) vs `2 MiB` (`2,048 kB` med / `4,096 kB` trace) (`1T`, `6` triples) | `569.475 -> 568.760 tok/s` (`-0.13%` median, `+0.07%` paired, `1/6` wins vs `6.397%` A/A floor; `4 KiB` peak `575.75` / `2 MiB` peak `573.64 tok/s`) | **`NEUTRAL / L3-ABSORBED`** |
+-| `4 KiB` (`0 kB`) vs `2 MiB` (`2,048 kB` med / `4,096 kB` trace) (`8T`, `6` triples) | `1,069.615 -> 1,057.405 tok/s` (`-1.14%` median, `+1.62%` paired, `1/6` wins vs `18.557%` A/A floor; `4 KiB` peak `1,104.90` / `2 MiB` peak `1,129.27 tok/s`) | **`NEUTRAL / L3-ABSORBED`** |
++| Build & Sanitizers | `gcc -O3 -march=native -std=c11 -Wall -Wextra -Werror` (`0` warnings); `-fsanitize=undefined,address` (`0` errors); illustrative `gcc 16.2.1` `-O3 -march=native` `objdump -d`: `vpdpbusd=4`, `vpopcntq=10`, `vpermt2d=7` | **`PASS`** |
++| `G1` Exact FP64 Parity & Determinism | External full-`15M` FP64 oracle (not in-tree): `max_abs_logit_diff = 1.07937e-7`, `max_abs_hidden_diff = 1.5034e-8` (`<= 1e-5`), `8/8` greedy match; `0.0` ULP bit-exact across `scalar/avx512/1T/4T/8T/2M/UBSan` (`logits=6fc017bea5754bb1`, `hidden=3a65e5960be737a7`); `0` pack/runtime faults | **`CONFIRMED`** |
++| `12`-Run A/A Control Noise Floor (`4 KiB`, `0 kB` THP) | `1T`: median `544.74 tok/s` (min–max `517.40–576.71`, `stdev=17.53`, `CV=3.198%`, `IQR=4.821%`, `max_rel_spread=10.888%`, floor **`6.397%`**, `3/10` naive A/B/A false wins); `8T`: median `1,027.54 tok/s` (min–max `715.52–1,071.10`, `stdev=92.89`, `CV=9.279%`, `IQR=2.904%`, `max_rel_spread=34.605%`, floor **`18.557%`**, `3/10` naive A/B/A false wins) | Calibrated |
++| `G2` `scalar` vs `avx512` (`1T`, `4 KiB`, `6` triples) | `141.575 -> 545.750 tok/s` = **`3.8548x`** (`+285.48%` median, `+286.46%` paired, range `+277.56%..+306.27%`, **`6/6` wins**, `avx512` runs `532.61–578.24 tok/s`) | **`CONFIRMED`** |
++| `G2` `scalar` vs `avx512` (`8T`, `4 KiB`, `6` triples) | `439.780 -> 1,021.970 tok/s` = **`2.3238x`** (`+132.38%` median, `+134.44%` paired, range `+4.93%..+137.79%`, **`6/6` wins**, `avx512` runs `471.54–1,076.13 tok/s` vs `scalar` `425.22–457.73 tok/s`) | **`CONFIRMED`** |
++| `4 KiB` (`0 kB`) vs `2 MiB` (`2,048 kB` med / `4,096 kB` trace) (`1T`, `6` triples) | `569.475 -> 568.760 tok/s` (`-0.13%` median, `+0.07%` paired, range `-26.07%..+0.62%`, `1/6` wins vs `6.397%` A/A floor; `4 KiB` `536.25–575.75` / `2 MiB` `408.56–573.64 tok/s`) | **`NEUTRAL / L3-ABSORBED`** |
++| `4 KiB` (`0 kB`) vs `2 MiB` (`2,048 kB` med / `4,096 kB` trace) (`8T`, `6` triples) | `1,069.615 -> 1,057.405 tok/s` (`-1.14%` median, `+1.62%` paired, range `-7.31%..+20.61%`, `1/6` wins vs `18.557%` A/A floor; `4 KiB` `696.62–1,104.90` / `2 MiB` `1,015.39–1,129.27 tok/s`) | **`NEUTRAL / L3-ABSORBED`** |
+ 
+ - **Non-Iso-Parameter Architectural Context:** For footprint context, `llm.asm/02-baremetal-os` (`Qwen3-0.6B`, `134.94 tok/s` KVM) spans `614 MiB` weights + `449 MiB` KV = `1,063 MiB` (`1.038 GiB`, `> 272,000` `4 KiB` pages) where `2 MiB` huge pages yield `+10%` by avoiding DRAM-scale TLB walks. Comparing `15M` `HoloSphere-V3` against `0.6B` `Qwen3-0.6B` is **strictly non-iso-parameter**; the architectural takeaway is that once a `9.010 MiB` recurrent model resides completely inside a `24 MiB` L3 cache (`~2,307` `4 KiB` pages), `2 MiB` `MADV_HUGEPAGE` backing is **`NEUTRAL / L3-ABSORBED`** within the empirical A/A noise floor (observed consistently at both `20%` and `100%` PMD backing), while `AVX-512 VNNI` delivers `3.85x` (`1T`) / `2.32x` (`8T`) speedup over scalar C11. On fragmented live Linux hosts (`buddyinfo` `zone Normal` `order-9 = 0`, `HugePages_Total = 0`), unprivileged `MADV_HUGEPAGE` promotion varies stochastically (`0%`–`100%`) across runs unless root pre-reserves `vm.nr_hugepages`.
+ 
+diff --git a/verify/check_readme_figures.py b/verify/check_readme_figures.py
+new file mode 100644
+index 0000000..b437eeb
+--- /dev/null
++++ b/verify/check_readme_figures.py
+@@ -0,0 +1,864 @@
++#!/usr/bin/env python3
++# SPDX-License-Identifier: Apache-2.0
++"""Pure-stdlib fail-closed verifier that parses README.md and checks every
++quoted figure, receipt SHA-256 pin, and public-hygiene policy directly against
++the committed JSON receipts in receipts/.
++
++Zero external dependencies, zero bare assert statements (safe under python3 -O),
++strict JSON loading (rejects duplicate keys, NaN/Inf, symlinks, excessive depth).
++"""
++
++from __future__ import annotations
++
++import argparse
++import hashlib
++import json
++import math
++import os
++from pathlib import Path
++import re
++import stat
++import sys
++from typing import Any, Callable
++
++REPO_ROOT = Path(__file__).resolve().parent.parent
++MAX_JSON_DEPTH = 32
++
++EXPECTED_EIGHT_PIN_FILES: frozenset[str] = frozenset(
++    {
++        "receipts/s116_phase2b_gpu_results.json",
++        "receipts/s117_live_rtx3080_zone_b_results.json",
++        "receipts/s117_live_v2_d512_zone_b_results.json",
++        "receipts/s117_v3_frontier_live_gpu_results.json",
++        "receipts/mlos_zone_b_s116_phase2b.json",
++        "receipts/mlos_zone_b_s117_live.json",
++        "receipts/mlos_zone_b_s117_v2_d512.json",
++        "receipts/mlos_zone_b_s117_v3_frontier.json",
++    }
++)
++
++EXPECTED_CANONICAL_MLOS_FILES: frozenset[str] = frozenset(
++    {
++        "receipts/mlos_zone_b_s116_phase2b.json",
++        "receipts/mlos_zone_b_s117_live.json",
++        "receipts/mlos_zone_b_s117_v2_d512.json",
++        "receipts/mlos_zone_b_s117_v3_frontier.json",
++    }
++)
++
++FORBIDDEN_README_PATTERNS: tuple[tuple[str, str], ...] = (
++    (
++        "energy_figure",
++        r"\b\d+(?:,\d{3})*(?:\.\d+)?\s*(?:mJ(?:/tok)?|µJ(?:/tok)?|uJ(?:/tok)?|J/tok|mW|Watts?)\b"
++        r"|\b\d+(?:,\d{3})*(?:\.\d+)?\s*W(?=\s|[,).;]|$)",
++    ),
++    (
++        "fp16_equiv_throughput",
++        r"\b\d+(?:,\d{3})*(?:\.\d+)?\s*(?:TB/s|GB/s)\s+FP16",
++    ),
++    (
++        "raw_json_field_name",
++        r"\bspeedup_vs_choice_b_532ms\b",
++    ),
++    (
++        "removed_transcode_row",
++        r"rtx3080_live_llm_transcode_kernels",
++    ),
++)
++
++
++class ReadmeFigureError(ValueError):
++    """Fail-closed README figure, receipt pin, or policy violation."""
++
++    def __init__(self, code: str, message: str) -> None:
++        super().__init__(f"[{code}] {message}")
++        self.code = code
++        self.message = message
++
++
++def require_ok(cond: bool, code: str, message: str) -> None:
++    """Assertion-free guard safe under python3 -O."""
++    if cond is not True:
++        raise ReadmeFigureError(code, message)
++
++
++def _reject_nonfinite(token: str) -> Any:
++    raise ReadmeFigureError("ERR_JSON_NONFINITE", f"Non-finite JSON constant forbidden: {token!r}")
++
++
++def _reject_dup_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
++    out: dict[str, Any] = {}
++    for k, v in pairs:
++        require_ok(k not in out, "ERR_JSON_DUP_KEY", f"Duplicate JSON key: {k!r}")
++        out[k] = v
++    return out
++
++
++def _check_depth(obj: Any, depth: int = 0) -> None:
++    require_ok(depth <= MAX_JSON_DEPTH, "ERR_JSON_DEPTH", f"JSON nesting exceeds {MAX_JSON_DEPTH}")
++    if isinstance(obj, dict):
++        for v in obj.values():
++            _check_depth(v, depth + 1)
++    elif isinstance(obj, list):
++        for item in obj:
++            _check_depth(item, depth + 1)
++
++
++def read_regular_bytes(path: Path) -> bytes:
++    """Read a regular non-symlink file via O_NOFOLLOW or fail closed."""
++    require_ok(not path.is_symlink(), "ERR_SYMLINK", f"Symlink refused: {path}")
++    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
++    try:
++        fd = os.open(str(path), flags)
++    except OSError as exc:
++        raise ReadmeFigureError("ERR_MISSING_FILE", f"Unable to open regular file {path}: {exc}") from exc
++    try:
++        st = os.fstat(fd)
++        require_ok(stat.S_ISREG(st.st_mode), "ERR_NOT_REGULAR", f"Non-regular file refused: {path}")
++        with os.fdopen(fd, "rb") as fh:
++            fd = -1
++            return fh.read()
++    finally:
++        if fd >= 0:
++            os.close(fd)
++
++
++def load_strict_json(path: Path) -> dict[str, Any]:
++    """Load a regular JSON object rejecting symlinks, syntax errors, dup keys, NaN/Inf, and deep nesting."""
++    raw = read_regular_bytes(path)
++    try:
++        obj = json.loads(
++            raw.decode("utf-8"),
++            parse_constant=_reject_nonfinite,
++            object_pairs_hook=_reject_dup_keys,
++        )
++    except ReadmeFigureError:
++        raise
++    except (UnicodeDecodeError, json.JSONDecodeError, ValueError, RecursionError) as exc:
++        raise ReadmeFigureError("ERR_BAD_JSON", f"Malformed JSON in {path}: {exc}") from exc
++    require_ok(isinstance(obj, dict), "ERR_JSON_OBJECT", f"Expected top-level JSON object in {path}")
++    _check_depth(obj, 0)
++    return obj
++
++
++def _parse_number(token: str) -> float:
++    cleaned = token.replace(",", "")
++    val = float(cleaned)
++    require_ok(math.isfinite(val), "ERR_NONFINITE_VAL", f"Non-finite parsed figure: {token!r}")
++    return val
++
++
++def _s71_ratio_dual_vs_stride8(r: dict[str, Any]) -> float:
++    m = r["measurements"]
++    df0 = m["avx512_a16_blockh4_dual_force"][0]
++    sw8 = next(row for row in m["avx512_a16_blockh4_stride_sweep"] if row["stride_bytes"] == 8)
++    return (df0["total_ops"] / df0["ns"]) / (sw8["total_ops"] / sw8["ns"])
++
++
++def _s71_ww8_slowdown(r: dict[str, Any]) -> float:
++    ww8 = r["measurements"]["write_write_8core"]
++    ns8 = next(row["ns"] for row in ww8 if row["stride_bytes"] == 8)
++    ns64 = next(row["ns"] for row in ww8 if row["stride_bytes"] == 64)
++    return ns8 / ns64
++
++
++def _s52_verify_overhead_pct(r: dict[str, Any]) -> float:
++    arms = r["fused_gemv_4_5_bpw"]["8192x14336"]["arms"]
++    base = float(arms["A16_preenc_dp4a_r2_l2pin"]["gweights_per_s"])
++    ver = float(arms["A16_preenc_dp4a_live_verify_r2_l2pin"]["gweights_per_s"])
++    return 100.0 * (base - ver) / base
++
++
++# Each spec: (id, anchored regex with 1 numeric capture group, receipt_rel, extractor(receipt)->float, tol)
++FigureSpec = tuple[str, str, str, Callable[[dict[str, Any]], float], float]
++
++README_FIGURE_SPECS: tuple[FigureSpec, ...] = (
++    # Intro header
++    (
++        "intro_stream_triad",
++        r"`([0-9][0-9.,]*)\s+GB/s`\s+STREAM Triad",
++        "receipts/s52_sm86_ptx_foundry_results.json",
++        lambda r: float(r["device"]["stream_triad_gb_s"]),
++        0.005,
++    ),
++    # Row 1: qwen25_sm86_a16_engine.cu + qwen25_avx512_a16_engine.c
++    (
++        "qwen25_quantized_weights_m",
++        r"`Qwen/Qwen2\.5-0\.5B`\s+\(`([0-9][0-9.,]*)M`\s+quantized weights\)",
++        "receipts/s58_qwen25_live_engine_results.json",
++        lambda r: float(r["model_identity"]["block_weight_count"]) / 1e6,
++        0.05,
++    ),
++    (
++        "qwen25_backbone_tok_s",
++        r"\*\*`([0-9][0-9.,]*)\s+tok/s`\*\*\s+24-layer backbone",
++        "receipts/s58_qwen25_live_engine_results.json",
++        lambda r: float(r["pareto_latency_energy_summary"]["decode_backbone_24layers"]["arm_b1_a16_sm86_tok_s"]),
++        0.005,
++    ),
++    (
++        "qwen25_backbone_speedup",
++        r"24-layer backbone\s+\(\*\*`([0-9][0-9.,]*)×`\*\*\s+vs\.\s+PyTorch `BF16`\)",
++        "receipts/s58_qwen25_live_engine_results.json",
++        lambda r: float(r["pareto_latency_energy_summary"]["decode_backbone_24layers"]["speedup_b1_vs_a_bf16"]),
++        0.005,
++    ),
++    (
++        "qwen25_e2e_tok_s",
++        r"\*\*`([0-9][0-9.,]*)\s+tok/s`\*\*\s+full E2E w/",
++        "receipts/s58_qwen25_live_engine_results.json",
++        lambda r: float(r["pareto_latency_energy_summary"]["decode_full_e2e_with_bf16_lm_head"]["arm_b1_a16_sm86_tok_s"]),
++        0.005,
++    ),
++    (
++        "qwen25_vocab_size",
++        r"full E2E w/\s+`([0-9][0-9,]*)`-vocab `BF16` `lm_head`",
++        "receipts/s58_qwen25_live_engine_results.json",
++        lambda r: float(r["model_identity"]["vocab_size"]),
++        0.0,
++    ),
++    (
++        "qwen25_e2e_speedup",
++        r"`lm_head`\s+\(\*\*`([0-9][0-9.,]*)×`\*\*\s+vs\.\s+`BF16`",
++        "receipts/s58_qwen25_live_engine_results.json",
++        lambda r: float(r["pareto_latency_energy_summary"]["decode_full_e2e_with_bf16_lm_head"]["speedup_b1_vs_a_bf16"]),
++        0.005,
++    ),
++    (
++        "qwen25_e2e_bf16_tok_s",
++        r"vs\.\s+`BF16`\s+`([0-9][0-9.,]*)\s+tok/s`\)",
++        "receipts/s58_qwen25_live_engine_results.json",
++        lambda r: float(r["pareto_latency_energy_summary"]["decode_full_e2e_with_bf16_lm_head"]["arm_a_bf16_gpu_tok_s"]),
++        0.005,
++    ),
++    (
++        "qwen25_cold_load_ms",
++        r"\*\*`([0-9][0-9.,]*)\s+ms`\*\*\s+cold-to-hot load",
++        "receipts/s58_qwen25_live_engine_results.json",
++        lambda r: float(r["arm_d_cold_18b_transcode_and_128tok_gen"]["total_cold_to_hot_vram_ms"]),
++        0.005,
++    ),
++    (
++        "qwen25_cpu_fallback_tok_s",
++        r"\*\*`([0-9][0-9.,]*)\s+tok/s`\*\*\s+zero-VRAM CPU fallback",
++        "receipts/s58_qwen25_live_engine_results.json",
++        lambda r: float(r["pareto_latency_energy_summary"]["decode_full_e2e_with_bf16_lm_head"]["arm_c1_a16_avx512_8t_tok_s"]),
++        0.005,
++    ),
++    (
++        "qwen25_greedy_match_count",
++        r"`(\d+)/16`\s+exact greedy GPU-vs-CPU match",
++        "receipts/s58_qwen25_live_engine_results.json",
++        lambda r: float(r["arm_c_avx512_cpu_only_a16"]["parity_vs_gpu_a16"]["greedy_16tok_match_vs_gpu_a16"]),
++        0.0,
++    ),
++    (
++        "qwen25_sass_kernel_count",
++        r"`(\d+)/16`\s+kernels `0 B` spill in receipt",
++        "receipts/s58_sm86_engine_sass_inspection.json",
++        lambda r: float(r["kernel_count"]),
++        0.0,
++    ),
++    # Row 2: aletheion_sm86_ptx_foundry.cu
++    (
++        "foundry_peak_gweights_s",
++        r"\*\*`([0-9][0-9.,]*)\s+Gweights/s`\*\*\s+\(`[0-9.]+%`\s+STREAM Triad\)",
++        "receipts/s52_sm86_ptx_foundry_results.json",
++        lambda r: float(r["fused_gemv_4_5_bpw"]["8192x14336"]["arms"]["A16_preenc_dp4a_r1_l2off"]["gweights_per_s"]),
++        0.005,
++    ),
++    (
++        "foundry_peak_pct_triad",
++        r"Gweights/s`\*\*\s+\(`([0-9][0-9.,]*)%`\s+STREAM Triad\)",
++        "receipts/s52_sm86_ptx_foundry_results.json",
++        lambda r: float(r["fused_gemv_4_5_bpw"]["8192x14336"]["arms"]["A16_preenc_dp4a_r1_l2off"]["pct_triad"]),
++        0.005,
++    ),
++    (
++        "foundry_live_verify_gw_s",
++        r"live `5-POPC` syndrome verify at `([0-9][0-9.,]*)\s+Gw/s`",
++        "receipts/s52_sm86_ptx_foundry_results.json",
++        lambda r: float(r["fused_gemv_4_5_bpw"]["8192x14336"]["arms"]["A16_preenc_dp4a_live_verify_r2_l2pin"]["gweights_per_s"]),
++        0.005,
++    ),
++    (
++        "foundry_verify_overhead_pct",
++        r"syndrome verify at `[0-9.]+\s+Gw/s`\s+\(`([0-9][0-9.,]*)%`\s+overhead",
++        "receipts/s52_sm86_ptx_foundry_results.json",
++        _s52_verify_overhead_pct,
++        0.05,
++    ),
++    (
++        "foundry_same_protocol_gw_s",
++        r"vs\.\s+the same-protocol `([0-9][0-9.,]*)\s+Gw/s`\s+arm",
++        "receipts/s52_sm86_ptx_foundry_results.json",
++        lambda r: float(r["fused_gemv_4_5_bpw"]["8192x14336"]["arms"]["A16_preenc_dp4a_r2_l2pin"]["gweights_per_s"]),
++        0.005,
++    ),
++    (
++        "foundry_warp_shuffle_gw_s",
++        r"zero-shmem warp-shuffle `WHT_8`/`H_16`\s+\(`([0-9][0-9.,]*)\s+Gw/s`\)",
++        "receipts/s52_sm86_ptx_foundry_results.json",
++        lambda r: float(r["fused_gemv_4_5_bpw"]["8192x14336"]["arms"]["A16_H16_warp_shfl_zero_shmem_r2_l2pin"]["gweights_per_s"]),
++        0.005,
++    ),
++    (
++        "foundry_live_repair_gw_s",
++        r"`O\(1\)` register-delta live repair\s+\(`([0-9][0-9.,]*)\s+Gw/s`\)",
++        "receipts/s52_sm86_ptx_foundry_results.json",
++        lambda r: float(r["fused_gemv_4_5_bpw"]["8192x14336"]["arms"]["A16_live_repair_dp4a_r2_l2pin"]["gweights_per_s"]),
++        0.005,
++    ),
++    (
++        "foundry_b32_int8_tops",
++        r"batched `B=32` `cp\.async \+ IMMA\.16832`\s+\(`([0-9][0-9.,]*)\s+INT8 TOPS`\)",
++        "receipts/s52_sm86_ptx_foundry_results.json",
++        lambda r: float(r["fused_gemv_4_5_bpw"]["8192x14336"]["batched_b32_cp_async_imma_gemm"]["int8_tops"]),
++        0.005,
++    ),
++    (
++        "foundry_sass_kernel_count",
++        r"`(\d+)/15`\s+kernels `0 B` spill, `0` verify fails",
++        "receipts/s52_sm86_ptx_sass_inspection.json",
++        lambda r: float(r["kernels_compiled"]),
++        0.0,
++    ),
++    # Row 3: s71_proximity_bench.c
++    (
++        "s71_dual_force_gweights_s",
++        r"\*\*`([0-9][0-9.,]*)\s+Gweights/s`\*\*\s+\(`total_ops / ns`",
++        "receipts/s71_proximity_avx512_results.json",
++        lambda r: float(r["measurements"]["avx512_a16_blockh4_dual_force"][0]["total_ops"])
++        / float(r["measurements"]["avx512_a16_blockh4_dual_force"][0]["ns"]),
++        0.0005,
++    ),
++    (
++        "s71_speedup_vs_stride8",
++        r"\(\*\*`([0-9][0-9.,]*)×`\s+faster\*\*\s+per weight than the `8 B` row",
++        "receipts/s71_proximity_avx512_results.json",
++        _s71_ratio_dual_vs_stride8,
++        0.0005,
++    ),
++    # Row 4: aletheion_avx512_a16_decoder.c
++    (
++        "avx512_vnni_min_gweights_s",
++        r"\*\*`([0-9][0-9.,]*)–[0-9.]+\s+Gweights/s`\*\*\s+fused `vpermb \+ vpdpbusd`",
++        "receipts/s52_avx512_a16_benchmark_results.json",
++        lambda r: float(r["fused_vnni_gemv"]["a16_vnni_8t_gweights_s"]),
++        0.005,
++    ),
++    (
++        "avx512_vnni_max_gweights_s",
++        r"\*\*`[0-9.]+–([0-9][0-9.,]*)\s+Gweights/s`\*\*\s+fused `vpermb \+ vpdpbusd`",
++        "receipts/s52_avx512_a16_benchmark_results.json",
++        lambda r: float(r["fused_vnni_gemv"]["a16_vnni_live_verify_8t_gweights_s"]),
++        0.005,
++    ),
++    (
++        "avx512_hampack_mweights_s",
++        r"\*\*`([0-9][0-9.,]*)\s+Mweights/s`\*\*\s+exact bit-identical",
++        "receipts/s52_avx512_a16_benchmark_results.json",
++        lambda r: float(r["siliquant77_exact_enumerative_hampack"]["fast_u128_avx512_16t_mweights_s"]),
++        0.005,
++    ),
++    # Row 6: su2_holonomy_scan_sm86.cu
++    (
++        "su2_kernel_count",
++        r"`(\d+)/27`\s+kernels `0 B` spill, `0` PTX `ld/st\.local`",
++        "receipts/su2_holonomy_sm86_ptxas_receipt.json",
++        lambda r: float(r["kernel_count"]),
++        0.0,
++    ),
++    # HoloSphere V3 Frontier row
++    (
++        "v3_bwd_tok_s",
++        r"\*\*`([0-9][0-9.,]*)\s+tok/s`\*\*\s+\(`[0-9.]+\s+ms / 12L`",
++        "receipts/s117_v3_frontier_live_gpu_results.json",
++        lambda r: float(r["chunk32_bwd_wmma"]["B4_T8192_D512_L12_tok_per_sec"]),
++        0.005,
++    ),
++    (
++        "v3_bwd_ms",
++        r"\(`([0-9][0-9.,]*)\s+ms / 12L`\s+at `B=4, T=8192, D=512`",
++        "receipts/s117_v3_frontier_live_gpu_results.json",
++        lambda r: float(r["chunk32_bwd_wmma"]["B4_T8192_D512_L12_ms"]),
++        0.005,
++    ),
++    (
++        "v3_bwd_speedup",
++        r"\*\*`([0-9][0-9.,]*)×`\*\*\s+over Choice B;",
++        "receipts/s117_v3_frontier_live_gpu_results.json",
++        lambda r: float(r["chunk32_bwd_wmma"]["speedup_vs_choice_b_532ms"]),
++        0.00005,
++    ),
++    (
++        "v3_bwd_regs",
++        r"over Choice B;\s+`(\d+)`\s+regs / `[0-9,]+\s+B`\s+SMEM",
++        "receipts/v3_frontier_ptxas_zero_spill_receipt.json",
++        lambda r: float(r["kernels"][0]["registers"]),
++        0.0,
++    ),
++    (
++        "v3_bwd_smem",
++        r"over Choice B;\s+`\d+`\s+regs / `([0-9][0-9,]*)\s+B`\s+SMEM",
++        "receipts/v3_frontier_ptxas_zero_spill_receipt.json",
++        lambda r: float(r["kernels"][0]["smem_bytes"]),
++        0.0,
++    ),
++    (
++        "v3_bwd_hmma",
++        r"`(\d+)`\s+`HMMA\.16816`",
++        "receipts/v3_frontier_ptxas_zero_spill_receipt.json",
++        lambda r: float(r["kernels"][0]["sass"]["HMMA_16816"]),
++        0.0,
++    ),
++    (
++        "v3_bwd_shfl",
++        r"`HMMA\.16816`,\s+`(\d+)`\s+`SHFL`\)",
++        "receipts/v3_frontier_ptxas_zero_spill_receipt.json",
++        lambda r: float(r["kernels"][0]["sass"]["SHFL"]),
++        0.0,
++    ),
++    (
++        "v3_d512_regs",
++        r"`v3_d512`\s+\(`(\d+)`\s+regs / `[0-9,]+\s+B`\s+SMEM",
++        "receipts/v3_frontier_ptxas_zero_spill_receipt.json",
++        lambda r: float(r["kernels"][1]["registers"]),
++        0.0,
++    ),
++    (
++        "v3_d512_smem",
++        r"`v3_d512`\s+\(`\d+`\s+regs / `([0-9][0-9,]*)\s+B`\s+SMEM",
++        "receipts/v3_frontier_ptxas_zero_spill_receipt.json",
++        lambda r: float(r["kernels"][1]["smem_bytes"]),
++        0.0,
++    ),
++    (
++        "v3_d512_popc",
++        r"`POPC:\s+(\d+)`\s+outside per-layer hot path",
++        "receipts/v3_frontier_ptxas_zero_spill_receipt.json",
++        lambda r: float(r["kernels"][1]["sass"]["POPC"]),
++        0.0,
++    ),
++    (
++        "v3_d512_cellop_graph_us",
++        r"CUDA-graph \*\*`([0-9][0-9.,]*)\s+µs/tok`\*\*\s+CellOp",
++        "receipts/s117_v3_frontier_live_gpu_results.json",
++        lambda r: float(r["v3_d512"]["cellop_graph_us_per_tok_8192"]),
++        0.005,
++    ),
++    (
++        "v3_d512_e2e_graph_us",
++        r"CellOp \(`T=8192`\) / \*\*`([0-9][0-9.,]*)\s+µs/tok`\*\*\s+E2E",
++        "receipts/s117_v3_frontier_live_gpu_results.json",
++        lambda r: float(r["v3_d512"]["e2e_graph_us_per_tok_16384"]),
++        0.005,
++    ),
++    (
++        "v3_d512_e2e_graph_tok_s",
++        r"E2E \(`T=16384`,\s+`([0-9][0-9.,]*)\s+tok/s`\)",
++        "receipts/s117_v3_frontier_live_gpu_results.json",
++        lambda r: float(r["v3_d512"]["e2e_graph_tok_per_sec_16384"]),
++        0.005,
++    ),
++    (
++        "v3_d512_nongraph_cellop_us",
++        r"matched `T=8192` non-graph `([0-9][0-9.,]*)`\s+/\s+`[0-9.]+\s+µs/tok`",
++        "receipts/s117_v3_frontier_live_gpu_results.json",
++        lambda r: float(r["v3_d512"]["cellop_us_per_tok_8192"]),
++        0.005,
++    ),
++    (
++        "v3_d512_nongraph_e2e_us",
++        r"matched `T=8192` non-graph `[0-9.]+`\s+/\s+`([0-9][0-9.,]*)\s+µs/tok`",
++        "receipts/s117_v3_frontier_live_gpu_results.json",
++        lambda r: float(r["v3_d512"]["e2e_us_per_tok_8192"]),
++        0.005,
++    ),
++    (
++        "v3_d512_nongraph_tok_s",
++        r"non-graph `[0-9.]+` / `[0-9.]+\s+µs/tok`\s+\(`([0-9][0-9.,]*)\s+tok/s`",
++        "receipts/s117_v3_frontier_live_gpu_results.json",
++        lambda r: float(r["v3_d512"]["e2e_tok_per_sec_8192"]),
++        0.005,
++    ),
++    (
++        "v3_d512_nongraph_diff_us",
++        r"`([0-9][0-9.,]*)\s+µs/tok`\s+diff,\s+`[0-9.e-]+`\s+`FWHT_256`\s+err",
++        "receipts/s117_v3_frontier_live_gpu_results.json",
++        lambda r: float(r["v3_d512"]["e2e_us_per_tok_8192"]) - float(r["v3_d512"]["cellop_us_per_tok_8192"]),
++        0.00005,
++    ),
++    (
++        "v3_d512_fwht_err",
++        r"`([0-9.]+e-[0-9]+)`\s+`FWHT_256`\s+err",
++        "receipts/s117_v3_frontier_live_gpu_results.json",
++        lambda r: float(r["v3_d512"]["fwht256_max_abs_err"]),
++        5e-10,
++    ),
++    (
++        "v3_kernel_count",
++        r"\|\s+`(\d+)/2`\s+`0 B` spill, `0` `LDL`/`STL`",
++        "receipts/v3_frontier_ptxas_zero_spill_receipt.json",
++        lambda r: float(r["total_kernels"]),
++        0.0,
++    ),
++    # HoloSphere S117 Chunk32 row
++    (
++        "s117_choice_b_tok_s",
++        r"Choice B \*\*`([0-9][0-9.,]*)\s+tok/s`\*\*",
++        "receipts/s117_live_rtx3080_zone_b_results.json",
++        lambda r: float(r["bare_metal_rtx3080"]["chunk32_woodbury_bwd_ab_t8192"]["choice_b_6336B_tok_per_s"]),
++        0.005,
++    ),
++    (
++        "s117_choice_b_speedup",
++        r"\(\*\*`([0-9][0-9.,]*)×`\*\*\s+over Choice A",
++        "receipts/s117_live_rtx3080_zone_b_results.json",
++        lambda r: float(r["bare_metal_rtx3080"]["chunk32_woodbury_bwd_ab_t8192"]["speedup_choice_b_over_a"]),
++        0.00005,
++    ),
++    (
++        "s117_choice_a_tok_s",
++        r"over Choice A `([0-9][0-9.,]*)\s+tok/s`",
++        "receipts/s117_live_rtx3080_zone_b_results.json",
++        lambda r: float(r["bare_metal_rtx3080"]["chunk32_woodbury_bwd_ab_t8192"]["choice_a_4224B_tok_per_s"]),
++        0.005,
++    ),
++    (
++        "s117_gs_parity",
++        r"`([0-9.]+e-[0-9]+)`\s+`gS`\s+parity",
++        "receipts/s117_live_rtx3080_zone_b_results.json",
++        lambda r: float(r["bare_metal_rtx3080"]["chunk32_woodbury_bwd_ab_t8192"]["gpu_a_vs_b_gS_max_abs_diff"]),
++        5e-9,
++    ),
++    (
++        "s117_t8192_vram_mib",
++        r"\*\*`([0-9][0-9.,]*)\s+MiB`\*\*\s+live peak VRAM",
++        "receipts/s117_live_rtx3080_zone_b_results.json",
++        lambda r: float(r["live_gpu_torch_compile_and_t8192_vram"]["t8192_live_peak_allocated_mib"]),
++        0.005,
++    ),
++    (
++        "s117_v2_cellop_us",
++        r"`v2_d512`\s+`16`-warp \*\*`([0-9][0-9.,]*)\s+µs/tok`\*\*\s+CellOp",
++        "receipts/s117_live_v2_d512_zone_b_results.json",
++        lambda r: float(r["cellop_only_12L_d512"]["t8192_us_per_tok"]),
++        0.005,
++    ),
++    (
++        "s117_v2_e2e_us",
++        r"CellOp / \*\*`([0-9][0-9.,]*)\s+µs/tok`\*\*\s+\(`[0-9.]+×`\s+over `v1`",
++        "receipts/s117_live_v2_d512_zone_b_results.json",
++        lambda r: float(r["full_e2e_fwht256_12L_d512"]["t8192_us_per_tok"]),
++        0.005,
++    ),
++    (
++        "s117_v2_speedup_vs_v1",
++        r"`([0-9][0-9.,]*)×`\s+over `v1`",
++        "receipts/s117_live_v2_d512_zone_b_results.json",
++        lambda r: float(r["full_e2e_fwht256_12L_d512"]["speedup_vs_v1_249_32us"]),
++        0.0005,
++    ),
++    (
++        "s117_v2_fp64_err",
++        r"`([0-9.]+e-[0-9]+)`\s+vs FP64 dense",
++        "receipts/s117_live_v2_d512_zone_b_results.json",
++        lambda r: float(r["fwht256_bent4_lm_head_parity"]["max_abs_err_vs_fp64_dense"]),
++        5e-10,
++    ),
++    (
++        "s117_kernel_count",
++        r"`(\d+)/11`\s+`0 B` spill, `0` `LDL`/`STL`, `0` `MEMBAR_GL`",
++        "receipts/s117_ptxas_zero_spill_receipt.json",
++        lambda r: float(r["total_kernels"]),
++        0.0,
++    ),
++    # HoloSphere S116 Megakernel row
++    (
++        "s116_cellop_us",
++        r"\*\*`([0-9][0-9.,]*)\s+µs/tok`\*\*\s+`12L, d=256`\s+`CellOp`",
++        "receipts/s116_phase2b_gpu_results.json",
++        lambda r: float(r["h16a_v2_matched_12layer_showdown"]["uniform_cell_8warp_d256_1cta"]["us_per_tok"]),
++        0.005,
++    ),
++    (
++        "s116_speedup_vs_vm",
++        r"\(\*\*`([0-9][0-9.,]*)×`\*\*\s+over `48`-CTA switch VM",
++        "receipts/s116_phase2b_gpu_results.json",
++        lambda r: float(r["h16a_v2_matched_12layer_showdown"]["uniform_cell_8warp_d256_1cta"]["speedup_vs_switch_vm_48cta"]),
++        0.005,
++    ),
++    (
++        "s116_speedup_vs_async",
++        r"\*\*`([0-9][0-9.,]*)×`\*\*\s+over `48`-launch async C\+\+\)",
++        "receipts/s116_phase2b_gpu_results.json",
++        lambda r: float(r["h16a_v2_matched_12layer_showdown"]["uniform_cell_8warp_d256_1cta"]["speedup_vs_perop_12l_48"]),
++        0.005,
++    ),
++    (
++        "s116_l2pin_clamp_mib",
++        r"`ScopedAmpereL2Pin`\*\*\s+\(`([0-9][0-9.,]*)\s+MiB`\s+GA104M exact clamp\)",
++        "receipts/s116_phase2b_gpu_results.json",
++        lambda r: float(r["max_persisting_l2_cache_mib"]),
++        0.005,
++    ),
++    (
++        "s116_l2pin_gb_s",
++        r"GA104M exact clamp\)\s+\*\*`([0-9][0-9.,]*)\s+GB/s`\*\*",
++        "receipts/s116_phase2b_gpu_results.json",
++        lambda r: float(r["h16c_v2_l2_persistence_and_weight_in_a"]["t8192_96mib_polluted_4pass_pinned_gb_s"]),
++        0.005,
++    ),
++    (
++        "s116_l2pin_speedup_lo",
++        r"`4`-pass polluted `T=8192`,\s+`([0-9][0-9.,]*)×`–`[0-9.]+×`\)",
++        "receipts/s116_phase2b_gpu_results.json",
++        lambda r: float(r["h16c_v2_l2_persistence_and_weight_in_a"]["t8192_4pass_pin_speedup"]),
++        0.005,
++    ),
++    (
++        "s116_l2pin_speedup_hi",
++        r"`4`-pass polluted `T=8192`,\s+`[0-9.]+×`–`([0-9][0-9.,]*)×`\)",
++        "receipts/s116_phase2b_gpu_results.json",
++        lambda r: float(r["h16c_v2_l2_persistence_and_weight_in_a"]["t8192_1pass_pin_speedup"]),
++        0.005,
++    ),
++    (
++        "s116_weight_in_a_us",
++        r"`Weight-in-A`\s+`N=8`\s+`([0-9][0-9.,]*)\s+µs/branch`\*\*",
++        "receipts/s116_phase2b_gpu_results.json",
++        lambda r: float(r["h16c_v2_l2_persistence_and_weight_in_a"]["weight_in_a_n8_us_per_branch"]),
++        0.0005,
++    ),
++    (
++        "s116_weight_in_a_tops",
++        r"\(`([0-9][0-9.,]*)\s+TOPS`,\s+`[0-9.]+×`\s+over `Weight-in-B`\)",
++        "receipts/s116_phase2b_gpu_results.json",
++        lambda r: float(r["h16c_v2_l2_persistence_and_weight_in_a"]["weight_in_a_n8_tops"]),
++        0.005,
++    ),
++    (
++        "s116_weight_in_a_speedup",
++        r"TOPS`,\s+`([0-9][0-9.,]*)×`\s+over `Weight-in-B`\)",
++        "receipts/s116_phase2b_gpu_results.json",
++        lambda r: float(r["h16c_v2_l2_persistence_and_weight_in_a"]["weight_in_a_vs_b_tops_ratio"]),
++        0.005,
++    ),
++    (
++        "s116_rollback_drift",
++        r"\*\*`([0-9][0-9.,]*)`\*\*\s+`16 B`\s+\$\\Pi_\{t_0\}\$\s+rollback drift",
++        "receipts/s116_phase2b_gpu_results.json",
++        lambda r: float(r["phase2b_live_parity"]["cell8warp_2cta_16b_pi_t0_rollback_max_drift"]),
++        0.0,
++    ),
++    (
++        "s116_kernel_count",
++        r"`(\d+)/10`\s+`0 B` spill",
++        "receipts/s116_ptxas_zero_spill_receipt.json",
++        lambda r: float(r["kernel_count"]),
++        0.0,
++    ),
++    # Core Techniques & Honest Scope
++    (
++        "s58_verify_overhead_backbone_pct",
++        r"verify_overhead_backbone_pct = ([0-9][0-9.,]*)`",
++        "receipts/s58_qwen25_live_engine_results.json",
++        lambda r: float(r["arm_b_sm86_ptx_a16_gpu"]["b2_live_5popc_verify"]["verify_overhead_backbone_pct"]),
++        0.0005,
++    ),
++    (
++        "s71_mesi_slowdown",
++        r"write-write MESI contention\s+\(`([0-9][0-9.,]*)×`\s+slowdown\)",
++        "receipts/s71_proximity_avx512_results.json",
++        _s71_ww8_slowdown,
++        0.005,
++    ),
++    (
++        "s71_read_shared_speedup",
++        r"read-shared `64 B` fusion\s+\(`([0-9][0-9.,]*)×`\s+faster per weight;",
++        "receipts/s71_proximity_avx512_results.json",
++        _s71_ratio_dual_vs_stride8,
++        0.005,
++    ),
++    (
++        "s58_prefill_b32_imma_tok_s",
++        r"reaches `([0-9][0-9.,]*)\s+tok/s`\s+\(`[0-9.]+×`\s+cuBLAS `BF16`",
++        "receipts/s58_qwen25_live_engine_results.json",
++        lambda r: float(r["pareto_latency_energy_summary"]["prefill_b32_all168_linear"]["arm_b3_a16_imma_tok_s"]),
++        0.05,
++    ),
++    (
++        "s58_prefill_b32_ratio",
++        r"reaches `[0-9.,]+\s+tok/s`\s+\(`([0-9][0-9.,]*)×`\s+cuBLAS `BF16`",
++        "receipts/s58_qwen25_live_engine_results.json",
++        lambda r: float(r["pareto_latency_energy_summary"]["prefill_b32_all168_linear"]["speedup_b3_vs_a3"]),
++        0.0005,
++    ),
++    (
++        "s58_prefill_b32_bf16_tok_s",
++        r"cuBLAS `BF16`\s+`([0-9][0-9.,]*)\s+tok/s`\)",
++        "receipts/s58_qwen25_live_engine_results.json",
++        lambda r: float(r["pareto_latency_energy_summary"]["prefill_b32_all168_linear"]["arm_a3_bf16_pytorch_tok_s"]),
++        0.05,
++    ),
++    (
++        "s58_lm_head_mb",
++        r"`BF16` `lm_head`\s+\(`([0-9][0-9.,]*)\s+MB`\)",
++        "receipts/s58_qwen25_live_engine_results.json",
++        lambda r: (float(r["model_identity"]["vocab_size"]) * float(r["model_identity"]["hidden_size"]) * 2.0) / 1e6,
++        0.005,
++    ),
++    (
++        "s58_linear_matrices_mb",
++        r"`168`\s+`4\.5-bpw` `A_16` linear matrices combined\s+\(`([0-9][0-9.,]*)\s+MB`\)",
++        "receipts/s58_qwen25_live_engine_results.json",
++        lambda r: float(r["model_identity"]["cold_18b_bytes"]) / 1e6,
++        0.005,
++    ),
++    (
++        "scope_v3_cellop_graph_precise_us",
++        r"for CellOp \(`([0-9][0-9.,]*)\s+µs/tok`\)",
++        "receipts/s117_v3_frontier_live_gpu_results.json",
++        lambda r: float(r["v3_d512"]["cellop_graph_us_per_tok_8192"]),
++        0.00005,
++    ),
++    (
++        "scope_v3_e2e_graph_precise_us",
++        r"for E2E \(`([0-9][0-9.,]*)\s+µs/tok`,\s+`[0-9.,]+\s+tok/s`\)",
++        "receipts/s117_v3_frontier_live_gpu_results.json",
++        lambda r: float(r["v3_d512"]["e2e_graph_us_per_tok_16384"]),
++        0.00005,
++    ),
++    (
++        "scope_v3_nongraph_cellop_precise_us",
++        r"non-graph timings are `([0-9][0-9.,]*)\s+µs/tok`\s+CellOp",
++        "receipts/s117_v3_frontier_live_gpu_results.json",
++        lambda r: float(r["v3_d512"]["cellop_us_per_tok_8192"]),
++        0.00005,
++    ),
++    (
++        "scope_v3_nongraph_e2e_precise_us",
++        r"CellOp vs\.\s+`([0-9][0-9.,]*)\s+µs/tok`\s+E2E",
++        "receipts/s117_v3_frontier_live_gpu_results.json",
++        lambda r: float(r["v3_d512"]["e2e_us_per_tok_8192"]),
++        0.00005,
++    ),
++)
++
++_PIN_LINE_RE = re.compile(
++    r"^\s*-\s+`(receipts/[A-Za-z0-9_.-]+\.json)`:\s+`([0-9a-f]{64})`"
++    r"(?:\s+\(canonical `receipt_sha256`:\s+`([0-9a-f]{64})`\))?\s*$",
++    re.MULTILINE,
++)
++
++
++def verify_readme_policy(readme_text: str) -> None:
++    """Reject forbidden energy figures, FP16-equiv throughput claims, raw JSON field names, and removed rows."""
++    for rule_id, pattern in FORBIDDEN_README_PATTERNS:
++        hit = re.search(pattern, readme_text)
++        require_ok(hit is None, "ERR_README_POLICY", f"Forbidden README pattern {rule_id!r} matched: {hit.group(0) if hit else ''!r}")
++
++
++def verify_readme_receipt_pins(repo_root: Path, readme_text: str, cache: dict[str, dict[str, Any]]) -> dict[str, str]:
++    """Parse all 8 b3712675 receipt file SHA-256 pins from README.md and check them against disk."""
++    parsed_file_pins: dict[str, str] = {}
++    parsed_canonical_pins: dict[str, str] = {}
++    for m in _PIN_LINE_RE.finditer(readme_text):
++        rel, file_sha, canon_sha = m.group(1), m.group(2), m.group(3)
++        require_ok(rel not in parsed_file_pins, "ERR_PIN_DUP", f"Duplicate pin line in README.md for {rel}")
++        parsed_file_pins[rel] = file_sha
++        if canon_sha is not None:
++            parsed_canonical_pins[rel] = canon_sha
++
++    require_ok(
++        frozenset(parsed_file_pins.keys()) == EXPECTED_EIGHT_PIN_FILES,
++        "ERR_PIN_SET",
++        f"README.md receipt pin set mismatch: got {len(parsed_file_pins)} pins",
++    )
++    require_ok(
++        frozenset(parsed_canonical_pins.keys()) == EXPECTED_CANONICAL_MLOS_FILES,
++        "ERR_CANON_PIN_SET",
++        f"README.md canonical ML-OS receipt_sha256 pin set mismatch: got {len(parsed_canonical_pins)} pins",
++    )
++
++    for rel in sorted(EXPECTED_EIGHT_PIN_FILES):
++        raw = read_regular_bytes(repo_root / rel)
++        live_sha = hashlib.sha256(raw).hexdigest()
++        require_ok(
++            parsed_file_pins[rel] == live_sha,
++            "ERR_PIN_MISMATCH",
++            f"README.md SHA-256 pin for {rel} does not match disk ({parsed_file_pins[rel]} != {live_sha})",
++        )
++    for rel in sorted(EXPECTED_CANONICAL_MLOS_FILES):
++        if rel not in cache:
++            cache[rel] = load_strict_json(repo_root / rel)
++        require_ok(
++            cache[rel].get("receipt_sha256") == parsed_canonical_pins[rel],
++            "ERR_CANON_PIN_MISMATCH",
++            f"README.md canonical receipt_sha256 for {rel} does not match receipt JSON",
++        )
++    return parsed_file_pins
++
++
++def verify_readme_figures(repo_root: Path = REPO_ROOT) -> dict[str, Any]:
++    """Parse README.md and fail-closed verify every quoted figure, policy rule, and receipt SHA-256 pin."""
++    require_ok(not repo_root.is_symlink(), "ERR_SYMLINK", f"Symlink repo root refused: {repo_root}")
++    require_ok(not (repo_root / "receipts").is_symlink(), "ERR_SYMLINK", f"Symlink receipts dir refused: {repo_root / 'receipts'}")
++    readme_text = read_regular_bytes(repo_root / "README.md").decode("utf-8")
++    verify_readme_policy(readme_text)
++
++    cache: dict[str, dict[str, Any]] = {}
++    checked: list[dict[str, Any]] = []
++    for spec_id, pattern, receipt_rel, extractor, tol in README_FIGURE_SPECS:
++        match = re.search(pattern, readme_text)
++        require_ok(match is not None, "ERR_README_MISSING_FIGURE", f"Missing expected README figure: {spec_id}")
++        found_val = _parse_number(match.group(1))  # type: ignore[union-attr]
++        if receipt_rel not in cache:
++            cache[receipt_rel] = load_strict_json(repo_root / receipt_rel)
++        expected_val = float(extractor(cache[receipt_rel]))
++        require_ok(
++            math.isfinite(expected_val) and abs(found_val - expected_val) <= tol,
++            "ERR_README_FIGURE",
++            f"README figure {spec_id!r} mismatch: readme={found_val} vs receipt={expected_val} (tol={tol})",
++        )
++        checked.append({"id": spec_id, "readme": found_val, "receipt": expected_val})
++
++    pins = verify_readme_receipt_pins(repo_root, readme_text, cache)
++    payload = {
++        "schema": "silikernels.readme_figure_check.v1",
++        "status": "PASS",
++        "figures_checked": len(checked),
++        "receipt_pins_verified": len(pins),
++        "receipts_loaded": len(cache),
++    }
++    payload["summary_sha256"] = hashlib.sha256(
++        json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
++    ).hexdigest()
++    return payload
++
++
++def main(argv: list[str] | None = None) -> int:
++    parser = argparse.ArgumentParser(description="Parse README.md and verify every figure and pin against receipts/.")
++    parser.add_argument("--check", action="store_true", help="Run fail-closed README figure verification.")
++    parser.add_argument("--json", action="store_true", help="Emit canonical JSON summary.")
++    parser.add_argument("--repo-root", type=Path, default=REPO_ROOT, help="Repository root path.")
++    args = parser.parse_args(argv)
++    try:
++        res = verify_readme_figures(args.repo_root)
++    except ReadmeFigureError as exc:
++        sys.stderr.write(f"FAIL {exc}\n")
++        return 2
++    if args.json:
++        sys.stdout.write(json.dumps(res, sort_keys=True, indent=2) + "\n")
++    else:
++        sys.stdout.write(
++            f"PASS silikernels readme_figures={res['figures_checked']} "
++            f"receipt_pins={res['receipt_pins_verified']} "
++            f"summary_sha256={res['summary_sha256']}\n"
++        )
++    return 0
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+diff --git a/verify/test_check_readme_figures_r5.py b/verify/test_check_readme_figures_r5.py
+new file mode 100644
+index 0000000..ba9cc9f
+--- /dev/null
++++ b/verify/test_check_readme_figures_r5.py
+@@ -0,0 +1,272 @@
++#!/usr/bin/env python3
++# SPDX-License-Identifier: Apache-2.0
++"""Pure-stdlib assertion-free R5 test suite for verify/check_readme_figures.py.
++
++Verifies live README.md parsing against receipts/, dynamic tampering of every
++single README figure, forbidden energy/FP16-equiv/field-name/transcode rules,
++all 8 receipt file SHA-256 & 4 canonical receipt_sha256 pins, strict JSON
++defenses, and zero bare assert statements.
++"""
++
++from __future__ import annotations
++
++import ast
++from contextlib import redirect_stderr, redirect_stdout
++import io
++import json
++import os
++from pathlib import Path
++import re
++import shutil
++import subprocess
++import sys
++import tempfile
++import unittest
++
++VERIFY_DIR = Path(__file__).resolve().parent
++REPO_ROOT = VERIFY_DIR.parent
++if str(VERIFY_DIR) not in sys.path:
++    sys.path.insert(0, str(VERIFY_DIR))
++
++import check_readme_figures as crf
++
++
++def _copy_readme_and_receipts(dst: Path) -> None:
++    shutil.copy2(REPO_ROOT / "README.md", dst / "README.md")
++    rec_dst = dst / "receipts"
++    rec_dst.mkdir(parents=True, exist_ok=True)
++    for p in (REPO_ROOT / "receipts").glob("*.json"):
++        shutil.copy2(p, rec_dst / p.name)
++
++
++class TestCheckReadmeFiguresR5(unittest.TestCase):
++    def test_01_live_repo_pass_cli_modes_and_subprocess(self) -> None:
++        res = crf.verify_readme_figures(REPO_ROOT)
++        self.assertEqual(res["status"], "PASS")
++        self.assertEqual(res["figures_checked"], len(crf.README_FIGURE_SPECS))
++        self.assertEqual(res["receipt_pins_verified"], 8)
++        self.assertGreaterEqual(res["receipts_loaded"], 10)
++
++        buf_json = io.StringIO()
++        with redirect_stdout(buf_json):
++            rc_j = crf.main(["--check", "--json", "--repo-root", str(REPO_ROOT)])
++        self.assertEqual(rc_j, 0)
++        parsed = json.loads(buf_json.getvalue())
++        self.assertEqual(parsed["summary_sha256"], res["summary_sha256"])
++
++        buf_txt = io.StringIO()
++        with redirect_stdout(buf_txt):
++            rc_t = crf.main(["--check", "--repo-root", str(REPO_ROOT)])
++        self.assertEqual(rc_t, 0)
++        self.assertIn(f"readme_figures={len(crf.README_FIGURE_SPECS)}", buf_txt.getvalue())
++        self.assertIn("receipt_pins=8", buf_txt.getvalue())
++
++        proc = subprocess.run(
++            [sys.executable, "-I", "-B", str(VERIFY_DIR / "check_readme_figures.py"), "--check", "--json"],
++            capture_output=True,
++            text=True,
++            check=False,
++        )
++        self.assertEqual(proc.returncode, 0, proc.stderr)
++        self.assertEqual(json.loads(proc.stdout)["summary_sha256"], res["summary_sha256"])
++
++    def test_02_every_readme_figure_tamper_fails_closed(self) -> None:
++        td = Path(tempfile.mkdtemp(prefix="silikernels_readme_fig_"))
++        self.addCleanup(lambda: shutil.rmtree(td, ignore_errors=True))
++        _copy_readme_and_receipts(td)
++        orig_readme = (td / "README.md").read_text(encoding="utf-8")
++
++        # Tamper EVERY SINGLE figure parsed from README.md and confirm fail-closed rejection!
++        for spec_id, pattern, _receipt_rel, _extractor, tol in crf.README_FIGURE_SPECS:
++            m = re.search(pattern, orig_readme)
++            self.assertIsNotNone(m, f"Spec {spec_id} must match live README.md")
++            assert_m = m
++            if assert_m is None:
++                self.fail(f"Unmatched {spec_id}")
++            start, end = assert_m.span(1)
++            raw_tok = assert_m.group(1)
++            val = float(raw_tok.replace(",", ""))
++            if "e-" in raw_tok:
++                tampered_tok = f"{val + max(tol * 20.0, 1e-6):.2e}"
++            elif "." in raw_tok:
++                tampered_tok = f"{val + max(tol * 10.0, 1.0):.4f}"
++            else:
++                tampered_tok = str(int(val) + 1)
++            tampered_readme = orig_readme[:start] + tampered_tok + orig_readme[end:]
++            (td / "README.md").write_text(tampered_readme, encoding="utf-8")
++            with self.assertRaises(crf.ReadmeFigureError, msg=f"Tampered {spec_id} must fail") as cm:
++                crf.verify_readme_figures(td)
++            self.assertEqual(cm.exception.code, "ERR_README_FIGURE", f"{spec_id}: {cm.exception}")
++
++        # Missing figure fails with ERR_README_MISSING_FIGURE and CLI returns rc == 2
++        (td / "README.md").write_text("# Silikernels\nEmpty stub.\n", encoding="utf-8")
++        with self.assertRaises(crf.ReadmeFigureError) as cm_miss:
++            crf.verify_readme_figures(td)
++        self.assertEqual(cm_miss.exception.code, "ERR_README_MISSING_FIGURE")
++
++        err_buf = io.StringIO()
++        with redirect_stderr(err_buf):
++            rc_err = crf.main(["--check", "--repo-root", str(td)])
++        self.assertEqual(rc_err, 2)
++        self.assertIn("ERR_README_MISSING_FIGURE", err_buf.getvalue())
++
++        # Exact tolerance boundary check (abs(found - expected) == tol must PASS -> kills <= to <)
++        (td / "README.md").write_text(orig_readme, encoding="utf-8")
++        s52_path = td / "receipts" / "s52_sm86_ptx_foundry_results.json"
++        s52_obj = json.loads(s52_path.read_text(encoding="utf-8"))
++        # README says 356.68 GB/s STREAM Triad, tol is 0.005 -> 356.685 gives abs == 0.005 exactly
++        s52_obj["device"]["stream_triad_gb_s"] = 356.685
++        s52_path.write_text(json.dumps(s52_obj), encoding="utf-8")
++        self.assertEqual(crf.verify_readme_figures(td)["status"], "PASS")
++        s52_obj["device"]["stream_triad_gb_s"] = 356.686
++        s52_path.write_text(json.dumps(s52_obj), encoding="utf-8")
++        with self.assertRaises(crf.ReadmeFigureError) as cm_tol:
++            crf.verify_readme_figures(td)
++        self.assertEqual(cm_tol.exception.code, "ERR_README_FIGURE")
++
++    def test_03_policy_rules_pins_strict_json_and_zero_bare_asserts(self) -> None:
++        td = Path(tempfile.mkdtemp(prefix="silikernels_readme_pol_"))
++        self.addCleanup(lambda: shutil.rmtree(td, ignore_errors=True))
++        _copy_readme_and_receipts(td)
++        orig_readme = (td / "README.md").read_text(encoding="utf-8")
++
++        # Forbidden policy patterns
++        for bad_line in (
++            "\nMeasured 1.25 mJ/tok on laptop.\n",
++            "\nMeasured 140.5 mJ total energy.\n",
++            "\nMeasured 67.3 W power draw.\n",
++            "\nMeasured 450 mW power draw.\n",
++            "\nThroughput 1.29 TB/s FP16-equiv.\n",
++            "\nField speedup_vs_choice_b_532ms quoted.\n",
++            "\n| rtx3080_live_llm_transcode_kernels |\n",
++        ):
++            (td / "README.md").write_text(orig_readme + bad_line, encoding="utf-8")
++            with self.assertRaises(crf.ReadmeFigureError) as cm_pol:
++                crf.verify_readme_figures(td)
++            self.assertEqual(cm_pol.exception.code, "ERR_README_POLICY")
++        (td / "README.md").write_text(orig_readme, encoding="utf-8")
++
++        # Pin tamper: duplicate pin, missing pin, missing canonical pin, file sha mismatch, canonical sha mismatch
++        dup_pin = "\n  - `receipts/s116_phase2b_gpu_results.json`: `3acde86f141e5af59cd766bdb442d2c3e0507a1b9b6cab59b5a343f9e7ad528a`\n"
++        (td / "README.md").write_text(orig_readme + dup_pin, encoding="utf-8")
++        with self.assertRaises(crf.ReadmeFigureError) as cm_dup:
++            crf.verify_readme_figures(td)
++        self.assertEqual(cm_dup.exception.code, "ERR_PIN_DUP")
++
++        missing_pin = orig_readme.replace(
++            "  - `receipts/s116_phase2b_gpu_results.json`: `3acde86f141e5af59cd766bdb442d2c3e0507a1b9b6cab59b5a343f9e7ad528a`\n",
++            "",
++        )
++        (td / "README.md").write_text(missing_pin, encoding="utf-8")
++        with self.assertRaises(crf.ReadmeFigureError) as cm_ps:
++            crf.verify_readme_figures(td)
++        self.assertEqual(cm_ps.exception.code, "ERR_PIN_SET")
++
++        missing_canon = orig_readme.replace(
++            " (canonical `receipt_sha256`: `bec7b99bd4023dac4953e806f59c948f596cf69f470e36c9ed37a44270c917d8`)",
++            "",
++        )
++        (td / "README.md").write_text(missing_canon, encoding="utf-8")
++        with self.assertRaises(crf.ReadmeFigureError) as cm_cs:
++            crf.verify_readme_figures(td)
++        self.assertEqual(cm_cs.exception.code, "ERR_CANON_PIN_SET")
++
++        bad_file_pin = orig_readme.replace(
++            "3acde86f141e5af59cd766bdb442d2c3e0507a1b9b6cab59b5a343f9e7ad528a",
++            "0" * 64,
++        )
++        (td / "README.md").write_text(bad_file_pin, encoding="utf-8")
++        with self.assertRaises(crf.ReadmeFigureError) as cm_pm:
++            crf.verify_readme_figures(td)
++        self.assertEqual(cm_pm.exception.code, "ERR_PIN_MISMATCH")
++
++        bad_canon_pin = orig_readme.replace(
++            "bec7b99bd4023dac4953e806f59c948f596cf69f470e36c9ed37a44270c917d8",
++            "0" * 64,
++        )
++        (td / "README.md").write_text(bad_canon_pin, encoding="utf-8")
++        with self.assertRaises(crf.ReadmeFigureError) as cm_cm:
++            crf.verify_readme_figures(td)
++        self.assertEqual(cm_cm.exception.code, "ERR_CANON_PIN_MISMATCH")
++        (td / "README.md").write_text(orig_readme, encoding="utf-8")
++
++        # Strict JSON & helper defenses: symlink root/dir/file, non-regular dir, missing, dup key, NaN, bad JSON, 4400-digit int, array, depth boundary, nonfinite parse
++        sym_root = td.parent / (td.name + "_symroot")
++        os.symlink(td, sym_root)
++        self.addCleanup(lambda: sym_root.unlink(missing_ok=True))
++        with self.assertRaises(crf.ReadmeFigureError) as cm_sr:
++            crf.verify_readme_figures(sym_root)
++        self.assertEqual(cm_sr.exception.code, "ERR_SYMLINK")
++
++        td_symrec = Path(tempfile.mkdtemp(prefix="silikernels_symrec_"))
++        self.addCleanup(lambda: shutil.rmtree(td_symrec, ignore_errors=True))
++        shutil.copy2(REPO_ROOT / "README.md", td_symrec / "README.md")
++        os.symlink(td / "receipts", td_symrec / "receipts")
++        with self.assertRaises(crf.ReadmeFigureError) as cm_srd:
++            crf.verify_readme_figures(td_symrec)
++        self.assertEqual(cm_srd.exception.code, "ERR_SYMLINK")
++
++        with self.assertRaises(crf.ReadmeFigureError) as cm_nr:
++            crf.read_regular_bytes(td / "receipts")
++        self.assertEqual(cm_nr.exception.code, "ERR_NOT_REGULAR")
++
++        target_f = td / "valid.json"
++        target_f.write_text('{"a": 1}\n', encoding="utf-8")
++        sym_f = td / "sym.json"
++        os.symlink(target_f, sym_f)
++        with self.assertRaises(crf.ReadmeFigureError) as cm_sym:
++            crf.load_strict_json(sym_f)
++        self.assertEqual(cm_sym.exception.code, "ERR_SYMLINK")
++
++        with self.assertRaises(crf.ReadmeFigureError) as cm_nf:
++            crf.load_strict_json(td / "missing.json")
++        self.assertEqual(cm_nf.exception.code, "ERR_MISSING_FILE")
++
++        bad_f = td / "bad.json"
++        for text, code in (
++            ('{"a": 1, "a": 2}', "ERR_JSON_DUP_KEY"),
++            ('{"a": NaN}', "ERR_JSON_NONFINITE"),
++            ("{bad", "ERR_BAD_JSON"),
++            ('{"big": ' + ("9" * 4400) + "}", "ERR_BAD_JSON"),
++            ("[1, 2]", "ERR_JSON_OBJECT"),
++        ):
++            bad_f.write_text(text, encoding="utf-8")
++            with self.assertRaises(crf.ReadmeFigureError) as cm_j:
++                crf.load_strict_json(bad_f)
++            self.assertEqual(cm_j.exception.code, code)
++
++        # Depth boundary: MAX_JSON_DEPTH passes (kills <= to <), MAX_JSON_DEPTH + 1 fails (both dict and list)
++        ok_depth: object = 1
++        for _ in range(crf.MAX_JSON_DEPTH):
++            ok_depth = [ok_depth]
++        crf._check_depth(ok_depth, 0)
++        too_deep_list: object = 1
++        for _ in range(crf.MAX_JSON_DEPTH + 1):
++            too_deep_list = [too_deep_list]
++        with self.assertRaises(crf.ReadmeFigureError) as cm_dl:
++            crf._check_depth(too_deep_list, 0)
++        self.assertEqual(cm_dl.exception.code, "ERR_JSON_DEPTH")
++
++        too_deep_dict: dict[str, object] = {}
++        cur = too_deep_dict
++        for _ in range(crf.MAX_JSON_DEPTH + 1):
++            nxt: dict[str, object] = {}
++            cur["k"] = nxt
++            cur = nxt
++        with self.assertRaises(crf.ReadmeFigureError) as cm_dd:
++            crf._check_depth(too_deep_dict, 0)
++        self.assertEqual(cm_dd.exception.code, "ERR_JSON_DEPTH")
++
++        with self.assertRaises(crf.ReadmeFigureError) as cm_pnf:
++            crf._parse_number("nan")
++        self.assertEqual(cm_pnf.exception.code, "ERR_NONFINITE_VAL")
++
++        # Zero bare assert statements in check_readme_figures.py and this test file
++        for pyf in (VERIFY_DIR / "check_readme_figures.py", Path(__file__).resolve()):
++            tree = ast.parse(pyf.read_text(encoding="utf-8"), filename=str(pyf))
++            for node in ast.walk(tree):
++                self.assertNotIsInstance(node, ast.Assert)
++
++
++if __name__ == "__main__":
++    unittest.main()

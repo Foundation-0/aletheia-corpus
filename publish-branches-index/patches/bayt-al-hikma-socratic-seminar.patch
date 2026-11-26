@@ -1,6 +1,6 @@
 diff --git a/socratic-operator-seminar/README.md b/socratic-operator-seminar/README.md
 new file mode 100644
-index 0000000..06f470a
+index 0000000..14ecc2d
 --- /dev/null
 +++ b/socratic-operator-seminar/README.md
 @@ -0,0 +1,105 @@
@@ -74,15 +74,15 @@ index 0000000..06f470a
 +
 +### Verification Summary
 +
-+- **Pure-$\mathbb{Z}/\mathbb{Q}$ AST Self-Guard (`verify_pure_q_ast`):** Enforced live inside all 4 verifiers (`0` `ast.Div`, `0` `ast.Pow`, `0` float/complex literals, `0` bare asserts, `0` forbidden imports, `0` `getattr`/`eval`/`exec`/`vars`/`__builtins__`/`__float__`/`__truediv__`, `0` unsafe `Fraction(str)` or aliased rebinds).
-+- **Strict Byte-Level JSON Parsing:** Rejects UTF-8 BOM, CR/CRLF, duplicate object keys (`object_pairs_hook`), float literals, `NaN`/`Infinity`, and excess depth; raw-byte SHA-256 binding on every on-disk JSON and Lean package file.
-+- **3-Mode Isolated `-I` Parity:** `verify_all_seminar.py --json` (`4 / 4` pillars `PASS`, `summary_sha256 = c8d4c7f44bb59cd522f687452acfa6c0431813c0c0db4ef2214e492ff346b6ac`) and all `4` R5 test suites (`20 / 20` tests `OK`) match identically across `-I -B`, `-I -O -B`, and `-I -B -W error`.
++- **Pure-$\mathbb{Z}/\mathbb{Q}$ AST Self-Guard (`verify_pure_q_ast`) & Isolated Referee Hardening:** Enforced live inside all 4 verifiers (`0` `ast.Div`, `0` `ast.FloorDiv`, `0` `ast.Pow`, `0` float/complex literals, `0` f-string format specifiers, `0` bare asserts, `0` forbidden imports, `0` `getattr`/`eval`/`exec`/`vars`/`__builtins__`/`__float__`/`__truediv__`, `0` unsafe `Fraction(str)` or `=`/`: `/` :=` aliased rebinds, fail-closed `SyntaxError` wrapping). The isolated referee subprocess exposes only locked-down pure-`int`/`Fraction` namespaces (`math.gcd`, `math.isqrt`, exact-int/rational `Fraction`) and AST-rewrites `/` and `**` at runtime to refuse float-producing `int / int` and negative integer powers.
++- **Strict Byte-Level JSON, Symlink, & Lean Hardening:** Rejects symlinks (`SYMLINK_FORBIDDEN`), UTF-8 BOM, CR/CRLF, duplicate object keys (`object_pairs_hook`), float literals, `NaN`/`Infinity`, `>4300`-digit integer `ValueError`s (wrapped cleanly to `RC=2` with zero tracebacks), `#eval`/`#reduce`/`IO.`/`System.` Lean escapes, and unpinned `lakefile.toml` keys (`moreLeanArgs`/`plugins`), and distinguishes offline (`live_lean_verified: false`) vs live (`live_lean_verified: true`) Lean certificate payloads while binding all `5/5` ablation arms (including honest pre-logger baseline `Arm_A_plus`) inside `provenance_map.json`.
++- **3-Mode Isolated `-I` Parity:** `verify_all_seminar.py --json` (`4 / 4` pillars `PASS`, `summary_sha256 = 1cbacdcf6c641954d0ed714f6d42daf96594369d32dbe7c7f1a0c87e9777f52a`) and all `4` R5 test suites (`20 / 20` tests `OK`) match identically across `-I -B`, `-I -O -B`, and `-I -B -W error`; live Lean 4.36.0 `verify_all_seminar.py --live-lean --json` passes with `summary_sha256 = 320995a393581dbb6bb5b4c18c0a3f346ddddc2969cb2c9da1ed50fad9254226`.
 +- **External Mutation Runner Results (`aletheia mutate --max-mutants 0 --timeout 25 --workers 4`, both default and `--guards require_ok`, plus whole-file AST `BoolOp` sweep):**
-+  - `socratic_operator_seminar.py`: `100 / 100` (`100.0%`) mutate, `33 / 33` (`100.0%`) `BoolOp`
-+  - `verify_pilot1_theorems.py`: `53 / 53` (`100.0%`) mutate, `29 / 29` (`100.0%`) `BoolOp`
-+  - `verify_ablation_scorecard.py`: `77 / 77` (`100.0%`) mutate, `15 / 15` (`100.0%`) `BoolOp`
-+  - `lean_pilot1_theorems/verify_s150_lean_theorems.py`: `121 / 121` (`100.0%`) mutate, `30 / 30` (`100.0%`) `BoolOp`
-+  - **Combined:** `351 / 351` (`100.0%`) guard/boundary mutants killed, `107 / 107` (`100.0%`) AST `BoolOp` mutants killed, `0` survivors.
++  - `socratic_operator_seminar.py`: `105 / 105` (`100.0%`) mutate, `41 / 41` (`100.0%`) `BoolOp`
++  - `verify_pilot1_theorems.py`: `56 / 56` (`100.0%`) mutate, `30 / 30` (`100.0%`) `BoolOp`
++  - `verify_ablation_scorecard.py`: `83 / 83` (`100.0%`) mutate, `18 / 18` (`100.0%`) `BoolOp`
++  - `lean_pilot1_theorems/verify_s150_lean_theorems.py`: `133 / 133` (`100.0%`) mutate, `39 / 39` (`100.0%`) `BoolOp`
++  - **Combined (`4` seminar pillars):** `377 / 377` (`100.0%`) guard/boundary mutants killed, `128 / 128` (`100.0%`) AST `BoolOp` mutants killed, `0` survivors (plus root `verify_all_standalone.py`: `50 / 50 = 100.0%` mutate killed).
 +
 +---
 +
@@ -90,25 +90,25 @@ index 0000000..06f470a
 +
 +| Relative Path (`socratic-operator-seminar/...`) | Lines | Bytes | Raw-Byte SHA-256 |
 +| :--- | :---: | :---: | :--- |
-+| `socratic_operator_seminar.py` | `1,483` | `70,004` | `214c81000ac05eed7d1499bf2d15dab1a8fe6fc60816ffe491db40a766e95ea8` |
-+| `verify_pilot1_theorems.py` | `1,015` | `39,709` | `a9ed078b07a620fea63e0412ec4788777bd26296b4369a9db3c9969e67838296` |
-+| `verify_ablation_scorecard.py` | `660` | `32,673` | `12711b4cc04fe32de4fd83bb5c959f1270d60753d31f414f509b911dd555bab4` |
++| `socratic_operator_seminar.py` | `1,641` | `76,061` | `540a2c0918efc66f6c53cf22555d0e13d3f0142baad145b88139087439d18f1f` |
++| `verify_pilot1_theorems.py` | `1,018` | `40,145` | `a24a2eb6fe9322852519c87b5a6405cf9aacdac4052a7ef1c0e20a5f689fa229` |
++| `verify_ablation_scorecard.py` | `676` | `33,719` | `62452dc16ddd5f8bcb0e078de896fc1024c59520f11e1e9325c42ecd469d2645` |
 +| `verify_all_seminar.py` | `91` | `3,178` | `3c73efbc98a4d4489e9001a432aa4c82172cd266e2bc0153b93babf4842a6a13` |
-+| `tests/test_socratic_operator_seminar_r5.py` | `435` | `24,707` | `ac5893178929d308d8ef6f8b94ea9231cff71d865ef150a9c55add3ef3b1d2d9` |
-+| `tests/test_pilot1_theorems_r5.py` | `315` | `16,981` | `59148455618c26cd646231eb85d66a08499a6a95bb5dd156088e9c111f0f3bda` |
-+| `tests/test_ablation_scorecard_r5.py` | `434` | `25,738` | `a1ba1903c2a174eb53861bc34d330e115eb02533252a785ccae619feac22ebff` |
++| `tests/test_socratic_operator_seminar_r5.py` | `495` | `28,875` | `55392a2d1431590fa0bb6a08d967d22f891b732ef5a792c412f335ceabac8e63` |
++| `tests/test_pilot1_theorems_r5.py` | `335` | `18,412` | `5e151408013b50fafe61691e17167f863a8101a9267b7ed0c06401d1c5ead564` |
++| `tests/test_ablation_scorecard_r5.py` | `451` | `27,055` | `cc1168f222a8e368879480038f31d2d4828ca2f6c0d8a3ac0fadd84026ebe3f9` |
 +| `certificates/seminar_harness_certificate.json` | `304` | `9,305` | `552467381026f06c74ebb804c3fdeeee0d97cb12e615734841e454326412fa27` |
 +| `certificates/pilot1_theorems_certificate.json` | `379` | `9,330` | `bf1a1b7f18fdc57ea58ad1a95eae80a2e10a6035447fd38ebed7ad31a544e8d2` |
-+| `certificates/ablation_scorecard_certificate.json` | `370` | `13,790` | `60b5292f3e31c4d0b0043c836b386fc2b58dc41f427ea4634ce09e049a430075` |
-+| `lean_pilot1_theorems/verify_s150_lean_theorems.py` | `846` | `38,046` | `5f5543d7248f53c8ad878d8d47dcfdfc3329514389a672b07a4533b1808d9547` |
-+| `lean_pilot1_theorems/test_verify_s150_lean_theorems_r5.py` | `492` | `28,994` | `4695f843e71b5267082842d0d8f85f7cdeecf3414b93032eac5d28a2f6cf05d0` |
-+| `lean_pilot1_theorems/s150_lean_theorems_certificate.json` | `47` | `1,861` | `8ab348fd6e5ded0b5cc8fd4f2fb04f5b59ecbb4eb834db8dbad509f1ded3464a` |
++| `certificates/ablation_scorecard_certificate.json` | `370` | `13,790` | `436ec03628a6f7ba00286c1297f4a39f36037735ca0fca0f81f16164a5f8f288` |
++| `lean_pilot1_theorems/verify_s150_lean_theorems.py` | `999` | `44,319` | `c834add59957473bc97dfac7b3886ea89a1bb535e0df153a9a33dbc79102e3fc` |
++| `lean_pilot1_theorems/test_verify_s150_lean_theorems_r5.py` | `600` | `35,823` | `e93c0a78ca79f947c13a51e4aeabac0ea4ac29534e6779c25d0ce91cb8550d7f` |
++| `lean_pilot1_theorems/s150_lean_theorems_certificate.json` | `48` | `1,893` | `72f6d6733a454879dbb83507a0b7571992d8e227721b77dc9acd9fe11ee92fcf` |
 +| `lean_pilot1_theorems/S150Pilot1Theorems/IntPoly.lean` | `277` | `10,388` | `1c7288f534a6f5ca1ba1f239ea4069874abdc7bb6bc226e03db048dd04b70990` |
 +| `lean_pilot1_theorems/S150Pilot1Theorems/Topic1FrickeCayley.lean` | `641` | `32,034` | `85e17836d193de5433e3c19c947f835c9eff4e42bc2130c7598031fbde0369f2` |
 +| `lean_pilot1_theorems/S150Pilot1Theorems/Topic2ValveKhipu.lean` | `384` | `17,125` | `7d2564ce4818a1fa5bc6cd8e541765de58ebac73b9590abbe9bd68aa437e0e9f` |
 +| `lean_pilot1_theorems/S150Pilot1Theorems/Topic3SchurWittFold.lean` | `516` | `28,833` | `cf75141c91bfe3441be42ee75c760d0d4e9cbaaabb231cce6f4e18d3fea4fd4b` |
 +| `lean_pilot1_theorems/AxiomAudit.lean` | `45` | `2,572` | `69571c3419f5ac5142275d6bf95a711aa83f5f3bdfaa9be7afe6b811ab057679` |
-+| `ablation_transcripts/provenance_map.json` | `1,658` | `41,963` | `c1dae6e1bd60ee271c8be7f3903b702f970a5c66c7e3088bdb4f677fdfa45b76` |
++| `ablation_transcripts/provenance_map.json` | `1,675` | `42,747` | `aab295d3e0c07f6144ec3a2f95ed46740f68f1bf0b599ba4c575e861c083b3f0` |
 diff --git a/socratic-operator-seminar/ablation_transcripts/arm_a_minus.json b/socratic-operator-seminar/ablation_transcripts/arm_a_minus.json
 new file mode 100644
 index 0000000..e9eb462
@@ -13682,13 +13682,13 @@ index 0000000..978952f
 +}
 diff --git a/socratic-operator-seminar/ablation_transcripts/provenance_map.json b/socratic-operator-seminar/ablation_transcripts/provenance_map.json
 new file mode 100644
-index 0000000..4b01676
+index 0000000..c7ff33d
 --- /dev/null
 +++ b/socratic-operator-seminar/ablation_transcripts/provenance_map.json
-@@ -0,0 +1,1658 @@
+@@ -0,0 +1,1675 @@
 +{
 +  "anonymization_note": "All execution routes and harnesses are mapped deterministically to neutral opaque identifiers (route-1..route-N, harness-1..harness-M) with zero vendor, model, or host identity.",
-+  "arm_count": 4,
++  "arm_count": 5,
 +  "arms": {
 +    "Arm_A_minus": {
 +      "chair": "none",
@@ -14111,6 +14111,23 @@ index 0000000..4b01676
 +        }
 +      ],
 +      "variation": "A-"
++    },
++    "Arm_A_plus": {
++      "chair": "aletheia",
++      "counterexample_repairs_count": 5,
++      "cross_seat_compositions_count": 9,
++      "epistemic_web_interpositions_count": 15,
++      "file": "../pilot1_transcripts/topic1_continuum_session.json",
++      "file_sha256": "de1963774eabc3d6c74f96c3eca679063c54684b52efe2935d60b68da9c4906d",
++      "max_dag_depth": 3,
++      "minimal_counterexample_count": 5,
++      "pass_witness_count": 16,
++      "provenance_available": false,
++      "provenance_scope_note": "PILOT1_BASELINE_PRE_ABLATION_PROVENANCE_LOGGER",
++      "s150_g2_dynamic_compounding_passed": true,
++      "s150_g5_bidirectional_pollination_passed": true,
++      "transcript_sha256": "33895402c91b5328404f46788d37e5fab2db4a251df7069f48cd071a5effcfd9",
++      "turn_count": 21
 +    },
 +    "Arm_B_plus": {
 +      "chair": "aletheia",
@@ -15346,7 +15363,7 @@ index 0000000..4b01676
 +}
 diff --git a/socratic-operator-seminar/certificates/ablation_scorecard_certificate.json b/socratic-operator-seminar/certificates/ablation_scorecard_certificate.json
 new file mode 100644
-index 0000000..2066ee0
+index 0000000..5d4cd9e
 --- /dev/null
 +++ b/socratic-operator-seminar/certificates/ablation_scorecard_certificate.json
 @@ -0,0 +1,370 @@
@@ -15621,7 +15638,7 @@ index 0000000..2066ee0
 +    }
 +  ],
 +  "benchmark_topic_id": "TOPIC-1-CONTINUUM",
-+  "certificate_sha256": "a92c9a284749356ea7b55e49fa0b46fcd79deea7a5192ef9da05a0b8915d9356",
++  "certificate_sha256": "a2d0205432240ac28331d8f9ce74023ec9996d266ffbf8bf2c86f07c1c812c8e",
 +  "energy_power_status": "UNCONTROLLED_LAPTOP_NOT_CLAIMED",
 +  "fallback_sensitivity_disclosure": {
 +    "disclosure_note": "Raw pass rates (16/21 to 19/21) are observed on a single benchmark topic with uneven routing fallback rates (22/63 across multi-seat ablation arms vs 2/21 same-route retries in Arm_D_single) and must not be overclaimed; architectural separations (cross-seat compositions 9 vs 0, interpositions 12..15 vs 0, bidirectional pollination) are structural invariants.",
@@ -15651,8 +15668,8 @@ index 0000000..2066ee0
 +      "sha256": "83369f8aa7269f52274522e83aca43a7adf3dceee8af3c634e8cd0f602f9991f"
 +    },
 +    "ablation_transcripts/provenance_map.json": {
-+      "bytes": 41963,
-+      "sha256": "c1dae6e1bd60ee271c8be7f3903b702f970a5c66c7e3088bdb4f677fdfa45b76"
++      "bytes": 42747,
++      "sha256": "aab295d3e0c07f6144ec3a2f95ed46740f68f1bf0b599ba4c575e861c083b3f0"
 +    },
 +    "pilot1_transcripts/topic1_continuum_session.json": {
 +      "bytes": 20982,
@@ -15700,7 +15717,7 @@ index 0000000..2066ee0
 +      "pass_rate_delta_q": "-2/21"
 +    }
 +  },
-+  "payload_sha256": "3d63fc2e48bc509f3e7e4e6dbc3a87ea7afa502397ca5c5f134218ae37737d76",
++  "payload_sha256": "a79f519c3d95d68e972998688907657976d48020977d0a97a3064699fa531a7a",
 +  "pure_q_ast_clean": true,
 +  "schema": "bayt-al-hikma.variation_ablation_scorecard.v1",
 +  "total_refereed_turns": 105,
@@ -19013,10 +19030,10 @@ index 0000000..00f8483
 +leanprover/lean4:v4.36.0
 diff --git a/socratic-operator-seminar/lean_pilot1_theorems/s150_lean_theorems_certificate.json b/socratic-operator-seminar/lean_pilot1_theorems/s150_lean_theorems_certificate.json
 new file mode 100644
-index 0000000..29b2eef
+index 0000000..7373249
 --- /dev/null
 +++ b/socratic-operator-seminar/lean_pilot1_theorems/s150_lean_theorems_certificate.json
-@@ -0,0 +1,47 @@
+@@ -0,0 +1,48 @@
 +{
 +  "energy_power_status": "UNCONTROLLED_LAPTOP_NOT_CLAIMED",
 +  "lean_verification": {
@@ -19028,10 +19045,11 @@ index 0000000..29b2eef
 +    "lean_files": 6,
 +    "lean_loc": 1867,
 +    "lean_toolchain": "leanprover/lean4:v4.36.0",
++    "live_lean_verified": true,
 +    "public_theorems_audited": 36
 +  },
 +  "module": "S150Pilot1Theorems",
-+  "payload_sha256": "47404c35f4e3cfe73f49a9e67b6933ebc99ddfa2e13d61c8888b6fa074a638da",
++  "payload_sha256": "2fc4a0dee5f26ba448edc560e66e4c72af5eb45c3bd6076f80f0f847b76d4166",
 +  "pure_q_ast": {
 +    "pure_q_ast_clean": true
 +  },
@@ -19066,10 +19084,10 @@ index 0000000..29b2eef
 +}
 diff --git a/socratic-operator-seminar/lean_pilot1_theorems/test_verify_s150_lean_theorems_r5.py b/socratic-operator-seminar/lean_pilot1_theorems/test_verify_s150_lean_theorems_r5.py
 new file mode 100644
-index 0000000..b0e8b08
+index 0000000..64d730f
 --- /dev/null
 +++ b/socratic-operator-seminar/lean_pilot1_theorems/test_verify_s150_lean_theorems_r5.py
-@@ -0,0 +1,492 @@
+@@ -0,0 +1,600 @@
 +#!/usr/bin/env python3
 +"""
 +Deterministic Negative-Control & Certificate-Binding Test Suite for
@@ -19127,19 +19145,25 @@ index 0000000..b0e8b08
 +        self.assertTrue(res_ast["pure_q_ast_clean"])
 +
 +        bad_snippets = (
++            ("def (\n", r"^AST_SYNTAX_ERROR:"),
++            ("assert True\n", r"^AST_BARE_ASSERT:"),
 +            ("x = 1 / 2\n", r"^AST_DIV_FORBIDDEN:"),
++            ("x = 1 // 2\n", r"^AST_FLOORDIV_FORBIDDEN:"),
 +            ("x = 2 ** -1\n", r"^AST_POW_EXP_FORBIDDEN:"),
 +            ("x = 2 ** (-2)\n", r"^AST_POW_EXP_FORBIDDEN:"),
 +            ("k = 3\nx = 2 ** k\n", r"^AST_POW_EXP_FORBIDDEN:"),
 +            ("x = 2 ** True\n", r"^AST_POW_EXP_FORBIDDEN:"),
++            ("x = f'{1:.3f}'\n", r"^AST_FORMAT_SPEC_FORBIDDEN:"),
 +            ("x = 0.25\n", r"^AST_FLOAT_LITERAL:"),
 +            (f"x = {chr(49)}{chr(106)}\n", r"^AST_FLOAT_LITERAL:"),
++            ("f = float\nx = f(1)\n", r"^AST_FORBIDDEN_NAME:"),
 +            ("x = float(1)\n", r"^AST_FLOAT_CALL:"),
 +            ("x = Decimal(1)\n", r"^AST_FLOAT_CALL:"),
 +            ("x = mod.Decimal(1)\n", r"^AST_FLOAT_CALL:"),
 +            ("x = getattr(obj, 'a')\n", r"^AST_FLOAT_CALL:"),
 +            ("x = eval('1')\n", r"^AST_FLOAT_CALL:"),
 +            ("x = pow(2, -1)\n", r"^AST_FLOAT_CALL:"),
++            ("x = __builtins__['float']('1')\n", r"^AST_FORBIDDEN_NAME:"),
 +            ("x = (1).__truediv__(2)\n", r"^AST_FROM_FLOAT_FORBIDDEN:"),
 +            ("import sys\nm = sys.modules['math']\n", r"^AST_FROM_FLOAT_FORBIDDEN:"),
 +            ("from . import foo\n", r"^AST_REL_IMPORT_FORBIDDEN:"),
@@ -19158,7 +19182,15 @@ index 0000000..b0e8b08
 +            ("from fractions import gcd\n", r"^AST_FORBIDDEN_FRACTIONS_SYM:"),
 +            ("import math\nx = math.sin(0)\n", r"^AST_FORBIDDEN_MATH_ATTR:"),
 +            ("import math as m\nx = m.log(2)\n", r"^AST_FORBIDDEN_MATH_ATTR:"),
++            ("import math\nM = math\nx = M.sqrt(2)\n", r"^AST_FORBIDDEN_MATH_ATTR:"),
++            ("import math\nM: object = math\nx = M.sqrt(2)\n", r"^AST_FORBIDDEN_MATH_ATTR:"),
++            ("import math\n(M := math)\nx = M.sqrt(2)\n", r"^AST_FORBIDDEN_MATH_ATTR:"),
 +            ("from fractions import Fraction\nx = Fraction('1/2')\n", r"^AST_FRACTION_ARG_UNSAFE:"),
++            ("from fractions import Fraction\nF = Fraction\nG = F\nx = G('0.5')\n", r"^AST_FRACTION_ARG_UNSAFE:"),
++            ("import fractions\nF = fractions.Fraction\nx = F('0.5')\n", r"^AST_FRACTION_ARG_UNSAFE:"),
++            ("import fractions\nF: object = fractions.Fraction\nx = F('0.5')\n", r"^AST_FRACTION_ARG_UNSAFE:"),
++            ("from fractions import Fraction\nx = (F := Fraction)('0.5')\n", r"^AST_FRACTION_ARG_UNSAFE:"),
++            ("import fractions\nx = (F := fractions.Fraction)('0.5')\n", r"^AST_FRACTION_ARG_UNSAFE:"),
 +            ("from fractions import Fraction as F\nx = F('1/2')\n", r"^AST_FRACTION_ARG_UNSAFE:"),
 +            ("import fractions as fr\nx = fr.Fraction('1/2')\n", r"^AST_FRACTION_ARG_UNSAFE:"),
 +            ("from fractions import Fraction\ns = '1/2'\nx = Fraction(s)\n", r"^AST_FRACTION_ARG_UNSAFE:"),
@@ -19346,22 +19378,64 @@ index 0000000..b0e8b08
 +        with patch("sys.stdout", buf_json):
 +            rc_json = vmod.main(["--json"])
 +        self.assertEqual(rc_json, 0)
-+        self.assertEqual(json.loads(buf_json.getvalue()), on_disk_cert)
++        offline_cert = json.loads(buf_json.getvalue())
++        self.assertFalse(offline_cert["lean_verification"]["live_lean_verified"])
++        self.assertTrue(on_disk_cert["lean_verification"]["live_lean_verified"])
++        self.assertNotEqual(offline_cert["payload_sha256"], on_disk_cert["payload_sha256"])
 +
-+        with self.assertRaisesRegex(vmod.S150LeanVerifyError, r"^WRITE_CERT_REQUIRES_LIVE_LEAN:"):
-+            vmod.main(["--write-cert"])
++        with self.assertRaisesRegex(vmod.S150LeanVerifyError, r"^CERT_NOT_LIVE_BUILT:"):
++            vmod.validate_certificate(offline_cert, pkg_dir=PKG_DIR)
++        bad_lv = copy.deepcopy(on_disk_cert)
++        bad_lv["lean_verification"] = "bad"
++        with self.assertRaisesRegex(vmod.S150LeanVerifyError, r"^CERT_NOT_LIVE_BUILT:"):
++            vmod.validate_certificate(_rehash_cert(bad_lv), pkg_dir=PKG_DIR)
 +
-+        with self.assertRaisesRegex(vmod.S150LeanVerifyError, r"^MISSING_CERT_FILE:"):
-+            vmod.main(["--check", str(Path(PKG_DIR, "nonexistent_cert.json"))])
++        err_w = io.StringIO()
++        with patch("sys.stderr", err_w):
++            self.assertEqual(vmod.main(["--write-cert"]), 2)
++        self.assertEqual(json.loads(err_w.getvalue())["error_code"], "WRITE_CERT_REQUIRES_LIVE_LEAN")
++
++        err_m = io.StringIO()
++        with patch("sys.stderr", err_m):
++            self.assertEqual(vmod.main(["--check", str(Path(PKG_DIR, "nonexistent_cert.json"))]), 2)
++        self.assertEqual(json.loads(err_m.getvalue())["error_code"], "MISSING_CERT_FILE")
++
 +        with tempfile.TemporaryDirectory() as td_c:
 +            dup_p = Path(td_c, "dup.json")
 +            dup_p.write_text('{"module": "A", "module": "B"}\n', encoding="utf-8")
-+            with self.assertRaisesRegex(vmod.S150LeanVerifyError, r"^CERT_DUPLICATE_KEY:"):
-+                vmod.main(["--check", str(dup_p)])
++            err_d = io.StringIO()
++            with patch("sys.stderr", err_d):
++                self.assertEqual(vmod.main(["--check", str(dup_p)]), 2)
++            self.assertEqual(json.loads(err_d.getvalue())["error_code"], "CERT_DUPLICATE_KEY")
++
 +            noncanon_p = Path(td_c, "noncanon.json")
 +            noncanon_p.write_bytes(cert_path.read_bytes().replace(b"\n", b"\r\n"))
-+            with self.assertRaisesRegex(vmod.S150LeanVerifyError, r"^CERT_RAW_FORMAT_DRIFT:"):
-+                vmod.main(["--check", str(noncanon_p)])
++            err_nc = io.StringIO()
++            with patch("sys.stderr", err_nc):
++                self.assertEqual(vmod.main(["--check", str(noncanon_p)]), 2)
++            self.assertEqual(json.loads(err_nc.getvalue())["error_code"], "CERT_RAW_FORMAT_DRIFT")
++
++            sym_p = Path(td_c, "sym_cert.json")
++            sym_p.symlink_to(cert_path)
++            err_sym = io.StringIO()
++            with patch("sys.stderr", err_sym):
++                self.assertEqual(vmod.main(["--check", str(sym_p)]), 2)
++            self.assertEqual(json.loads(err_sym.getvalue())["error_code"], "SYMLINK_FORBIDDEN")
++
++            big_p = Path(td_c, "big4400.json")
++            big_p.write_text('{"x":' + "9" * 4400 + "}\n", encoding="utf-8")
++            err_big = io.StringIO()
++            with patch("sys.stderr", err_big):
++                self.assertEqual(vmod.main(["--check", str(big_p)]), 2)
++            self.assertEqual(json.loads(err_big.getvalue())["error_code"], "CERT_INVALID_JSON")
++
++            for raw_bad, exp_code in (
++                (b"\xff\xfe", "CERT_INVALID_JSON"),
++                (b'{"a":1.5}', "CERT_FORBIDDEN_JSON_NUM"),
++                (b'{"a":NaN}', "CERT_FORBIDDEN_JSON_NUM"),
++            ):
++                with self.assertRaisesRegex(vmod.S150LeanVerifyError, rf"^{exp_code}:"):
++                    vmod.loads_strict_json_bytes(raw_bad, "t")
 +
 +        with patch("sys.stderr", io.StringIO()):
 +            with self.assertRaises(SystemExit):
@@ -19413,6 +19487,7 @@ index 0000000..b0e8b08
 +            return {
 +                "manifest_present": True,
 +                "manifest_unchanged": True,
++                "config_unchanged": True,
 +                "build_rc": 0,
 +                "build_output": "Build completed successfully.",
 +                "leanchecker_rc": 0,
@@ -19442,22 +19517,37 @@ index 0000000..b0e8b08
 +        self.assertIn("lake-manifest.json", observed_files)
 +        self.assertEqual(observed_files, sorted(vmod.BOUND_PACKAGE_FILES))
 +        self.assertTrue(res_sandbox["manifest_unchanged"])
++        self.assertTrue(res_sandbox["config_unchanged"])
++
++        for mutate_file in ("lakefile.toml", "lean-toolchain"):
++            def _mutating_run(cmd: list[str], cwd: Path, mf: str = mutate_file, **kwargs: object) -> subprocess.CompletedProcess[str]:
++                _ = kwargs
++                if cmd[:2] == ["lake", "build"]:
++                    Path(cwd, mf).write_text("tampered\n", encoding="utf-8")
++                return subprocess.CompletedProcess(cmd, 0, stdout=ax_stdout if "lean" in cmd else "", stderr="")
++            with patch.object(vmod.subprocess, "run", side_effect=_mutating_run):
++                self.assertFalse(vmod.default_live_lean_runner(PKG_DIR)["config_unchanged"])
 +
 +        with patch.object(vmod, "default_live_lean_runner", _ok_runner):
-+            out_cert_tmp = Path(tempfile.gettempdir(), "s150_test_write_cert.json")
-+            try:
++            with tempfile.TemporaryDirectory() as td_w:
++                out_cert_tmp = Path(td_w, "s150_test_write_cert.json")
 +                with patch("sys.stdout", io.StringIO()):
 +                    rc_w = vmod.main(["--live-lean", "--write-cert", str(out_cert_tmp)])
 +                self.assertEqual(rc_w, 0)
 +                self.assertTrue(out_cert_tmp.is_file())
-+            finally:
-+                if out_cert_tmp.exists():
-+                    out_cert_tmp.unlink()
++                sym_w = Path(td_w, "sym_out.json")
++                sym_w.symlink_to(out_cert_tmp)
++                err_sw = io.StringIO()
++                with patch("sys.stderr", err_sw):
++                    self.assertEqual(vmod.main(["--live-lean", "--write-cert", str(sym_w)]), 2)
++                self.assertEqual(json.loads(err_sw.getvalue())["error_code"], "SYMLINK_FORBIDDEN")
 +
 +        with self.assertRaisesRegex(vmod.S150LeanVerifyError, r"^MISSING_SANDBOX_MANIFEST:"):
-+            vmod.verify_lean_package(PKG_DIR, lean_runner=lambda p: {**_ok_runner(p), "manifest_present": False})
++            vmod.verify_lean_package(PKG_DIR, lean_runner=lambda p: {k: v for k, v in _ok_runner(p).items() if k != "manifest_present"})
 +        with self.assertRaisesRegex(vmod.S150LeanVerifyError, r"^SANDBOX_MANIFEST_MUTATED:"):
-+            vmod.verify_lean_package(PKG_DIR, lean_runner=lambda p: {**_ok_runner(p), "manifest_unchanged": False})
++            vmod.verify_lean_package(PKG_DIR, lean_runner=lambda p: {k: v for k, v in _ok_runner(p).items() if k != "manifest_unchanged"})
++        with self.assertRaisesRegex(vmod.S150LeanVerifyError, r"^SANDBOX_CONFIG_MUTATED:"):
++            vmod.verify_lean_package(PKG_DIR, lean_runner=lambda p: {k: v for k, v in _ok_runner(p).items() if k != "config_unchanged"})
 +        with self.assertRaisesRegex(vmod.S150LeanVerifyError, r"^LAKE_BUILD_FAIL:"):
 +            vmod.verify_lean_package(PKG_DIR, lean_runner=lambda p: {**_ok_runner(p), "build_rc": 1})
 +        with self.assertRaisesRegex(vmod.S150LeanVerifyError, r"^LAKE_BUILD_WARNING:"):
@@ -19501,13 +19591,45 @@ index 0000000..b0e8b08
 +            mf_p.write_text('{"packages": [{"name": "mathlib"}]}', encoding="utf-8")
 +            with self.assertRaisesRegex(vmod.S150LeanVerifyError, r"^NONEMPTY_LAKE_PACKAGES:"):
 +                vmod.verify_lean_package(cp)
++            mf_p.write_text("[]", encoding="utf-8")
++            with self.assertRaisesRegex(vmod.S150LeanVerifyError, r"^NONEMPTY_LAKE_PACKAGES:"):
++                vmod.verify_lean_package(cp)
 +            mf_p.write_text(orig_mf, encoding="utf-8")
 +
 +            lk_p = Path(cp, "lakefile.toml")
 +            orig_lk = lk_p.read_text(encoding="utf-8")
++            lk_p.write_text("=invalid toml", encoding="utf-8")
++            with self.assertRaisesRegex(vmod.S150LeanVerifyError, r"^BAD_LAKEFILE_TOML:"):
++                vmod.verify_lean_package(cp)
 +            lk_p.write_text(orig_lk + '\n[[require]]\nname = "mathlib"\n', encoding="utf-8")
 +            with self.assertRaisesRegex(vmod.S150LeanVerifyError, r"^NONEMPTY_LAKEFILE_REQUIRE:"):
 +                vmod.verify_lean_package(cp)
++            for bad_lk in (
++                orig_lk + '\nmoreLeanArgs = ["-DwarningAsError=false"]\n',
++                orig_lk + '\nmoreLeanArgs = ["-Dfoo=true"]\n',
++                'name = "Wrong"\ndefaultTargets = ["S150Pilot1Theorems"]\n[[lean_lib]]\nname = "S150Pilot1Theorems"\n',
++                'name = "S150Pilot1Theorems"\ndefaultTargets = ["Other"]\n[[lean_lib]]\nname = "S150Pilot1Theorems"\n',
++                'name = "S150Pilot1Theorems"\ndefaultTargets = ["S150Pilot1Theorems"]\n[[lean_lib]]\nname = "S150Pilot1Theorems"\nmoreLeanArgs = ["-Dx=1"]\n',
++            ):
++                lk_p.write_text(bad_lk, encoding="utf-8")
++                with self.assertRaisesRegex(vmod.S150LeanVerifyError, r"^FORBIDDEN_LAKEFILE_OPT:"):
++                    vmod.verify_lean_package(cp)
++            lk_p.write_text(orig_lk, encoding="utf-8")
++
++            sym_dir = Path(td, "sym_pkg")
++            sym_dir.symlink_to(cp)
++            with self.assertRaisesRegex(vmod.S150LeanVerifyError, r"^SYMLINK_FORBIDDEN:"):
++                vmod.read_package_snapshot(sym_dir)
++            sym_lean = Path(cp, "ExtraSym.lean")
++            sym_lean.symlink_to(root_lean)
++            with self.assertRaisesRegex(vmod.S150LeanVerifyError, r"^SYMLINK_FORBIDDEN:"):
++                vmod.read_package_snapshot(cp)
++            sym_lean.unlink()
++            lk_p.unlink()
++            lk_p.symlink_to(Path(PKG_DIR, "lakefile.toml"))
++            with self.assertRaisesRegex(vmod.S150LeanVerifyError, r"^SYMLINK_FORBIDDEN:"):
++                vmod.read_package_snapshot(cp)
++            lk_p.unlink()
 +            lk_p.write_text(orig_lk, encoding="utf-8")
 +
 +            ex = Path(cp, "Extra.lean")
@@ -19517,6 +19639,10 @@ index 0000000..b0e8b08
 +            ex.unlink()
 +
 +            for esc_snippet in (
++                'theorem ok : 1 = 1 := rfl\n#eval IO.println "BAYT_EVAL_PROBE"\n',
++                "#reduce 1 + 1\n",
++                'def probe := IO.println "hi"\n',
++                "def p := System.FilePath.mk \"a\"\n",
 +                "theorem bad : 1 = 1 := by bv_decide\n",
 +                "theorem bad : 1 = 1 := by decide +native\n",
 +                'def bad := m!"{sorry}"\n',
@@ -19564,10 +19690,10 @@ index 0000000..b0e8b08
 +    unittest.main()
 diff --git a/socratic-operator-seminar/lean_pilot1_theorems/verify_s150_lean_theorems.py b/socratic-operator-seminar/lean_pilot1_theorems/verify_s150_lean_theorems.py
 new file mode 100644
-index 0000000..894f746
+index 0000000..2436bc7
 --- /dev/null
 +++ b/socratic-operator-seminar/lean_pilot1_theorems/verify_s150_lean_theorems.py
-@@ -0,0 +1,846 @@
+@@ -0,0 +1,999 @@
 +#!/usr/bin/env python3
 +"""
 +Fail-Closed Pure-Q + Lean 4.36.0 Verifier & Self-Bound Certificate Gate for
@@ -19608,10 +19734,44 @@ index 0000000..894f746
 +    {"builtins", "cmath", "ctypes", "decimal", "importlib", "mpmath", "numpy", "operator", "scipy", "sympy", "torch"}
 +)
 +FORBIDDEN_DYNAMIC_CALLS: frozenset[str] = frozenset(
-+    {"Decimal", "__import__", "complex", "eval", "exec", "float", "getattr", "pow"}
++    {"Decimal", "__import__", "complex", "eval", "exec", "float", "getattr", "globals", "locals", "pow", "vars"}
++)
++FORBIDDEN_NAMES: frozenset[str] = frozenset(
++    {
++        "Decimal",
++        "__annotations__",
++        "__builtins__",
++        "__import__",
++        "__loader__",
++        "__spec__",
++        "complex",
++        "eval",
++        "exec",
++        "float",
++        "getattr",
++        "globals",
++        "locals",
++        "pow",
++        "vars",
++    }
 +)
 +FORBIDDEN_RATIONAL_METHODS: frozenset[str] = frozenset(
-+    {"__itruediv__", "__pow__", "__rpow__", "__rtruediv__", "__truediv__", "from_decimal", "from_float", "modules"}
++    {
++        "__annotations__",
++        "__builtins__",
++        "__complex__",
++        "__float__",
++        "__globals__",
++        "__itruediv__",
++        "__pow__",
++        "__rpow__",
++        "__rtruediv__",
++        "__subclasses__",
++        "__truediv__",
++        "from_decimal",
++        "from_float",
++        "modules",
++    }
 +)
 +HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 +_IDENT_PRECEDING_RE = re.compile(r"[A-Za-z0-9_']")
@@ -19671,6 +19831,8 @@ index 0000000..894f746
 +_FORBIDDEN_LEAN_CODE_RE = re.compile(
 +    r"[«»]"
 +    r"|\br#*\""
++    r"|#[ \t]*(?:eval|reduce|guard_msgs|synth|test)\b"
++    r"|\b(?:IO|System)\."
 +    r"|\b(?:sorry|admit|sorryAx|unsafe|native_decide|ofReduceBool|trustCompiler|"
 +    r"bv_decide|bv_check|bv_normalize|Classical|by_cases|grind|"
 +    r"implemented_by|extern|csimp|macro|macro_rules|elab|syntax|"
@@ -19702,6 +19864,10 @@ index 0000000..894f746
 +        raise S150LeanVerifyError(code, message)
 +
 +
++def refuse_symlink_path(path: Path) -> None:
++    require_ok(not path.is_symlink(), "SYMLINK_FORBIDDEN", f"Symlink path forbidden: {path.name}")
++
++
 +def is_hex64(val: Any) -> bool:
 +    return isinstance(val, str) and HEX64_RE.fullmatch(val) is not None
 +
@@ -19728,8 +19894,17 @@ index 0000000..894f746
 +    return False
 +
 +
++def _is_fraction_ref(expr: ast.AST, fraction_aliases: set[str]) -> bool:
++    return (isinstance(expr, ast.Name) and expr.id in fraction_aliases) or (
++        isinstance(expr, ast.Attribute) and expr.attr == "Fraction"
++    )
++
++
 +def verify_pure_q_ast(source_text: str) -> dict[str, Any]:
-+    tree = ast.parse(source_text)
++    try:
++        tree = ast.parse(source_text)
++    except SyntaxError as exc:
++        raise S150LeanVerifyError("AST_SYNTAX_ERROR", f"Invalid Python syntax: {exc}") from exc
 +    math_aliases: set[str] = set()
 +    fraction_aliases: set[str] = {"Fraction"}
 +
@@ -19742,7 +19917,7 @@ index 0000000..894f746
 +                    math_aliases.add(alias.asname or alias.name)
 +        elif isinstance(node, ast.ImportFrom):
 +            require_ok(node.level == 0, "AST_REL_IMPORT_FORBIDDEN", "Relative imports forbidden")
-+            mod_root = (node.module or "").split(".")[0]
++            mod_root = str(node.module).split(".")[0]
 +            require_ok(mod_root not in FORBIDDEN_IMPORTS, "AST_FORBIDDEN_IMPORT", f"Forbidden import from {node.module}")
 +            for alias in node.names:
 +                require_ok(alias.name != "*", "AST_WILDCARD_IMPORT", f"Wildcard import from {node.module} forbidden")
@@ -19760,8 +19935,36 @@ index 0000000..894f746
 +                    )
 +                    fraction_aliases.add(alias.asname or alias.name)
 +
++    changed = True
++    while changed:
++        changed = False
++        for node in ast.walk(tree):
++            targets: list[ast.AST] = []
++            val_expr: ast.AST | None = None
++            if isinstance(node, ast.Assign):
++                targets = list(node.targets)
++                val_expr = node.value
++            elif isinstance(node, ast.AnnAssign) and node.value is not None:
++                targets = [node.target]
++                val_expr = node.value
++            elif isinstance(node, ast.NamedExpr):
++                targets = [node.target]
++                val_expr = node.value
++            if val_expr is None:
++                continue
++            for tgt in targets:
++                if isinstance(tgt, ast.Name):
++                    if _is_fraction_ref(val_expr, fraction_aliases) and tgt.id not in fraction_aliases:
++                        fraction_aliases.add(tgt.id)
++                        changed = True
++                    if isinstance(val_expr, ast.Name) and val_expr.id in math_aliases and tgt.id not in math_aliases:
++                        math_aliases.add(tgt.id)
++                        changed = True
++
 +    for node in ast.walk(tree):
++        require_ok(not isinstance(node, ast.Assert), "AST_BARE_ASSERT", "Bare assert forbidden")
 +        require_ok(not isinstance(node, ast.Div), "AST_DIV_FORBIDDEN", "Use qdiv(a, b) instead of '/' operator")
++        require_ok(not isinstance(node, ast.FloorDiv), "AST_FLOORDIV_FORBIDDEN", "Use divmod(a, b)[0] instead of '//' operator")
 +        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Pow):
 +            require_ok(
 +                isinstance(node.right, ast.Constant)
@@ -19770,12 +19973,16 @@ index 0000000..894f746
 +                "AST_POW_EXP_FORBIDDEN",
 +                "Exponent in '**' must be a non-negative integer literal",
 +            )
++        elif isinstance(node, ast.FormattedValue):
++            require_ok(node.format_spec is None, "AST_FORMAT_SPEC_FORBIDDEN", "Format specifiers forbidden in pure-Q f-strings")
 +        elif isinstance(node, ast.Constant):
 +            require_ok(
-+                not isinstance(node.value, (float, complex)),
++                type(node.value).__name__ not in ("float", "complex"),
 +                "AST_FLOAT_LITERAL",
 +                f"Forbidden float/complex literal {node.value!r}",
 +            )
++        elif isinstance(node, ast.Name):
++            require_ok(node.id not in FORBIDDEN_NAMES, "AST_FORBIDDEN_NAME", f"Forbidden name {node.id}")
 +        elif isinstance(node, ast.Attribute):
 +            require_ok(
 +                node.attr not in FORBIDDEN_RATIONAL_METHODS,
@@ -19789,14 +19996,15 @@ index 0000000..894f746
 +                    f"Forbidden math.{node.attr}",
 +                )
 +        elif isinstance(node, ast.Call):
++            fn_expr = node.func.value if isinstance(node.func, ast.NamedExpr) else node.func
 +            fn_name = ""
 +            is_frac_call = False
-+            if isinstance(node.func, ast.Name):
-+                fn_name = node.func.id
++            if isinstance(fn_expr, ast.Name):
++                fn_name = fn_expr.id
 +                if fn_name in fraction_aliases:
 +                    is_frac_call = True
-+            elif isinstance(node.func, ast.Attribute):
-+                fn_name = node.func.attr
++            elif isinstance(fn_expr, ast.Attribute):
++                fn_name = fn_expr.attr
 +                if fn_name == "Fraction":
 +                    is_frac_call = True
 +            require_ok(fn_name not in FORBIDDEN_DYNAMIC_CALLS, "AST_FLOAT_CALL", f"Forbidden call to {fn_name}()")
@@ -19944,14 +20152,14 @@ index 0000000..894f746
 +    for A, B, exp_d, exp_f, exp_rec in definite_cases:
 +        na4 = A[0] * A[0] + A[1] * A[1] + A[2] * A[2] + A[3] * A[3]
 +        nb4 = B[0] * B[0] + B[1] * B[1] + B[2] * B[2] + B[3] * B[3]
-+        ab = (na4 // 4) * (nb4 // 4)
++        ab = divmod(na4, 4)[0] * divmod(nb4, 4)[0]
 +        z_dbl = A[0] * B[0] - A[1] * B[1] - A[2] * B[2] - A[3] * B[3]
 +        kap16 = fricke_fn(na4, nb4, 2 * A[0], 2 * B[0], 2 * z_dbl)
 +        cx = A[2] * B[3] - A[3] * B[2]
 +        cy = A[3] * B[1] - A[1] * B[3]
 +        cz = A[1] * B[2] - A[2] * B[1]
 +        csq = cx * cx + cy * cy + cz * cz
-+        d_val = csq // 8
++        d_val = divmod(csq, 8)[0]
 +        require_ok(d_val == exp_d, "T1_DEFINITE_D_MISMATCH", f"Expected D={exp_d}, got {d_val}")
 +        require_ok(kap16 == 4 * csq, "T1_DEFINITE_KAPPA_FAIL", "frickeDisc != 4 * crossSq3")
 +        require_ok(ab - d_val == exp_rec, "T1_GROUP_COMM_REC_FAIL", f"Expected reC={exp_rec}")
@@ -20001,7 +20209,7 @@ index 0000000..894f746
 +def _chiral_root(leaves: tuple[int, ...]) -> int:
 +    if len(leaves) == 1:
 +        return leaves[0]
-+    mid = len(leaves) // 2
++    mid = divmod(len(leaves), 2)[0]
 +    return _chiral_root(leaves[:mid]) + 3 * _chiral_root(leaves[mid:])
 +
 +
@@ -20089,8 +20297,12 @@ index 0000000..894f746
 +
 +
 +def read_package_snapshot(pkg_dir: Path) -> dict[str, bytes]:
++    refuse_symlink_path(pkg_dir)
 +    require_ok(pkg_dir.is_dir(), "MISSING_LEAN_DIR", "lean_pilot1_theorems package directory missing")
-+    lean_on_disk = sorted(str(p.relative_to(pkg_dir)).replace("\\", "/") for p in pkg_dir.rglob("*.lean"))
++    lean_files_disk = list(pkg_dir.rglob("*.lean"))
++    for lf in lean_files_disk:
++        refuse_symlink_path(lf)
++    lean_on_disk = sorted(str(p.relative_to(pkg_dir)).replace("\\", "/") for p in lean_files_disk)
 +    expected_lean = sorted(r for r in BOUND_PACKAGE_FILES if r.endswith(".lean"))
 +    require_ok(
 +        lean_on_disk == expected_lean,
@@ -20100,6 +20312,7 @@ index 0000000..894f746
 +    snap: dict[str, bytes] = {}
 +    for rel in BOUND_PACKAGE_FILES:
 +        fpath = Path(pkg_dir, rel)
++        refuse_symlink_path(fpath)
 +        require_ok(fpath.is_file(), "MISSING_BOUND_FILE", f"Missing bound file: {rel}")
 +        snap[rel] = fpath.read_bytes()
 +    return snap
@@ -20130,7 +20343,13 @@ index 0000000..894f746
 +            dst.parent.mkdir(parents=True, exist_ok=True)
 +            dst.write_bytes(raw)
 +        r_build = subprocess.run(["lake", "build"], cwd=tmp_lean, env=env, capture_output=True, text=True, timeout=120, check=False)
-+        manifest_after = Path(tmp_lean, "lake-manifest.json").read_bytes()
++        manifest_path = Path(tmp_lean, "lake-manifest.json")
++        manifest_present = manifest_path.is_file()
++        manifest_after = manifest_path.read_bytes() if manifest_present else b""
++        config_unchanged = (
++            Path(tmp_lean, "lakefile.toml").read_bytes() == data["lakefile.toml"]
++            and Path(tmp_lean, "lean-toolchain").read_bytes() == data["lean-toolchain"]
++        )
 +        r_lc = subprocess.run(
 +            ["lake", "env", "leanchecker", "--fresh", "S150Pilot1Theorems"],
 +            cwd=tmp_lean,
@@ -20150,8 +20369,9 @@ index 0000000..894f746
 +            check=False,
 +        )
 +        return {
-+            "manifest_present": True,
++            "manifest_present": manifest_present,
 +            "manifest_unchanged": manifest_after == data["lake-manifest.json"],
++            "config_unchanged": config_unchanged,
 +            "build_rc": r_build.returncode,
 +            "build_output": r_build.stdout + "\n" + r_build.stderr,
 +            "leanchecker_rc": r_lc.returncode,
@@ -20202,6 +20422,32 @@ index 0000000..894f746
 +    return out
 +
 +
++def _reject_json_float(tok: str) -> Any:
++    raise S150LeanVerifyError("CERT_FORBIDDEN_JSON_NUM", f"Float literal forbidden in JSON: {tok}")
++
++
++def _reject_json_constant(tok: str) -> Any:
++    raise S150LeanVerifyError("CERT_FORBIDDEN_JSON_NUM", f"Non-finite constant forbidden in JSON: {tok}")
++
++
++def loads_strict_json_bytes(raw_bytes: bytes, label: str) -> Any:
++    try:
++        text = raw_bytes.decode("utf-8")
++    except UnicodeDecodeError as exc:
++        raise S150LeanVerifyError("CERT_INVALID_JSON", f"{label} invalid UTF-8: {exc}") from exc
++    try:
++        return json.loads(
++            text,
++            object_pairs_hook=_reject_duplicate_json_keys,
++            parse_float=_reject_json_float,
++            parse_constant=_reject_json_constant,
++        )
++    except S150LeanVerifyError:
++        raise
++    except (ValueError, RecursionError) as exc:
++        raise S150LeanVerifyError("CERT_INVALID_JSON", f"{label} invalid JSON: {exc}") from exc
++
++
 +def canonical_json_bytes(obj: dict[str, Any]) -> bytes:
 +    return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False).encode("ascii")
 +
@@ -20217,14 +20463,25 @@ index 0000000..894f746
 +    toolchain = data["lean-toolchain"].decode("utf-8").strip()
 +    require_ok(toolchain == "leanprover/lean4:v4.36.0", "BAD_TOOLCHAIN", f"Unexpected toolchain: {toolchain}")
 +
-+    manifest = json.loads(data["lake-manifest.json"].decode("utf-8"), object_pairs_hook=_reject_duplicate_json_keys)
-+    require_ok(manifest.get("packages") == [], "NONEMPTY_LAKE_PACKAGES", "lake-manifest.json packages must be []")
++    manifest = loads_strict_json_bytes(data["lake-manifest.json"], "lake-manifest.json")
++    require_ok(isinstance(manifest, dict) and manifest.get("packages") == [], "NONEMPTY_LAKE_PACKAGES", "lake-manifest.json packages must be []")
 +
-+    lake_cfg = tomllib.loads(data["lakefile.toml"].decode("utf-8"))
++    try:
++        lake_cfg = tomllib.loads(data["lakefile.toml"].decode("utf-8"))
++    except (UnicodeDecodeError, ValueError) as exc:
++        raise S150LeanVerifyError("BAD_LAKEFILE_TOML", f"Invalid lakefile.toml: {exc}") from exc
 +    require_ok(
 +        lake_cfg.get("require", []) == [],
 +        "NONEMPTY_LAKEFILE_REQUIRE",
 +        "lakefile.toml must declare zero external [[require]] dependencies",
++    )
++    require_ok(
++        set(lake_cfg.keys()) == {"name", "defaultTargets", "lean_lib"}
++        and lake_cfg.get("name") == "S150Pilot1Theorems"
++        and lake_cfg.get("defaultTargets") == ["S150Pilot1Theorems"]
++        and lake_cfg.get("lean_lib") == [{"name": "S150Pilot1Theorems"}],
++        "FORBIDDEN_LAKEFILE_OPT",
++        "lakefile.toml must contain only pinned name, defaultTargets, and clean lean_lib (no moreLeanArgs/plugins)",
 +    )
 +
 +    lean_rels = sorted(r for r in BOUND_PACKAGE_FILES if r.endswith(".lean"))
@@ -20237,7 +20494,7 @@ index 0000000..894f746
 +        require_ok(
 +            _FORBIDDEN_LEAN_CODE_RE.search(cleaned) is None,
 +            "LEAN_STATIC_ESCAPE",
-+            f"Forbidden tactic, axiom, or macro escape in {rel}",
++            f"Forbidden tactic, axiom, #eval, IO, or macro escape in {rel}",
 +        )
 +        for m_imp in _ANY_IMPORT_RE.finditer(cleaned):
 +            mod = m_imp.group(1).strip()
@@ -20264,13 +20521,15 @@ index 0000000..894f746
 +    )
 +
 +    pinned_counts = validate_axiom_audit_lines(EXPECTED_AXIOM_AUDIT_LINES, EXPECTED_PUBLIC_THEOREMS)
-+    if run_live_lean or lean_runner is not None:
++    live_flag = bool(run_live_lean or lean_runner is not None)
++    if live_flag:
 +        if lean_runner is not None:
 +            run_res = lean_runner(pkg_dir)
 +        else:
 +            run_res = default_live_lean_runner(pkg_dir, snap=data)
-+        require_ok(run_res.get("manifest_present", True) is True, "MISSING_SANDBOX_MANIFEST", "Sandbox omitted lake-manifest.json")
-+        require_ok(run_res.get("manifest_unchanged", True) is True, "SANDBOX_MANIFEST_MUTATED", "lake build mutated lake-manifest.json")
++        require_ok(run_res.get("manifest_present") is True, "MISSING_SANDBOX_MANIFEST", "Sandbox omitted lake-manifest.json")
++        require_ok(run_res.get("manifest_unchanged") is True, "SANDBOX_MANIFEST_MUTATED", "lake build mutated lake-manifest.json")
++        require_ok(run_res.get("config_unchanged") is True, "SANDBOX_CONFIG_MUTATED", "lake build mutated lakefile.toml or lean-toolchain")
 +        require_ok(run_res["build_rc"] == 0, "LAKE_BUILD_FAIL", "lake build exited non-zero")
 +        require_ok("warning:" not in run_res["build_output"].lower(), "LAKE_BUILD_WARNING", "lake build emitted warning")
 +        require_ok(run_res["leanchecker_rc"] == 0, "LEANCHECKER_FAIL", "leanchecker --fresh failed")
@@ -20290,6 +20549,7 @@ index 0000000..894f746
 +        "lean_files": len(lean_rels),
 +        "lean_loc": total_loc,
 +        "public_theorems_audited": len(pub_thms),
++        "live_lean_verified": live_flag,
 +        "axiom_breakdown": ax_counts,
 +    }
 +
@@ -20353,20 +20613,34 @@ index 0000000..894f746
 +        require_ok(is_hex64(digest), "CERT_BAD_FILE_HEX64", f"Malformed SHA-256 for {rel}")
 +        require_ok(digest == live_hashes[rel], "SOURCE_SHA256_MISMATCH", f"On-disk file {rel} drifted from certificate")
 +
-+    fresh = build_certificate(base, run_live_lean=run_live_lean, lean_runner=lean_runner)
++    lv_obj = cert_obj.get("lean_verification")
 +    require_ok(
-+        canonical_json_bytes(cert_obj) == canonical_json_bytes(fresh),
++        isinstance(lv_obj, dict) and lv_obj.get("live_lean_verified") is True,
++        "CERT_NOT_LIVE_BUILT",
++        "Committed certificate must attest live_lean_verified == true",
++    )
++
++    fresh = build_certificate(base, run_live_lean=run_live_lean, lean_runner=lean_runner)
++    live_flag = bool(run_live_lean or lean_runner is not None)
++    if not live_flag:
++        cmp_body = {k: v for k, v in fresh.items() if k != "payload_sha256"}
++        cmp_body["lean_verification"] = {**fresh["lean_verification"], "live_lean_verified": True}
++        cmp_body["payload_sha256"] = hashlib.sha256(canonical_json_bytes(cmp_body)).hexdigest()
++        expected_cert = cmp_body
++    else:
++        expected_cert = fresh
++    require_ok(
++        canonical_json_bytes(cert_obj) == canonical_json_bytes(expected_cert),
 +        "CERTIFICATE_DRIFT",
 +        "Committed certificate drifted from freshly recomputed witnesses",
 +    )
-+    live_flag = bool(run_live_lean or lean_runner is not None)
 +    return {
 +        "status": "PASS",
 +        "module": "S150Pilot1Theorems",
 +        "lean_live_replayed": live_flag,
 +        "verification_mode": "live_lean_kernel_and_pure_q" if live_flag else "offline_static_and_pure_q",
 +        "public_theorems_verified": fresh["lean_verification"]["public_theorems_audited"],
-+        "payload_sha256": fresh["payload_sha256"],
++        "payload_sha256": expected_cert["payload_sha256"],
 +    }
 +
 +
@@ -20382,34 +20656,39 @@ index 0000000..894f746
 +    base = Path(__file__).resolve().parent
 +    default_cert = Path(base, "s150_lean_theorems_certificate.json")
 +
-+    if args.check is not None:
-+        cpath = Path(args.check) if args.check else default_cert
-+        require_ok(cpath.is_file(), "MISSING_CERT_FILE", f"Certificate file not found: {cpath.name}")
-+        raw_bytes = cpath.read_bytes()
-+        raw_text = raw_bytes.decode("utf-8")
-+        cert_data = json.loads(raw_text, object_pairs_hook=_reject_duplicate_json_keys)
-+        res = validate_certificate(cert_data, pkg_dir=base, run_live_lean=args.live_lean)
-+        expected_bytes = (json.dumps(cert_data, indent=2, sort_keys=True, ensure_ascii=True) + "\n").encode("ascii")
-+        require_ok(raw_bytes == expected_bytes, "CERT_RAW_FORMAT_DRIFT", "Certificate raw file bytes are non-canonical")
-+        sys.stdout.write(json.dumps(res, indent=2, sort_keys=True, ensure_ascii=True) + "\n")
-+        return 0
++    try:
++        if args.check is not None:
++            cpath = Path(args.check) if args.check else default_cert
++            refuse_symlink_path(cpath)
++            require_ok(cpath.is_file(), "MISSING_CERT_FILE", f"Certificate file not found: {cpath.name}")
++            raw_bytes = cpath.read_bytes()
++            cert_data = loads_strict_json_bytes(raw_bytes, cpath.name)
++            res = validate_certificate(cert_data, pkg_dir=base, run_live_lean=args.live_lean)
++            expected_bytes = (json.dumps(cert_data, indent=2, sort_keys=True, ensure_ascii=True) + "\n").encode("ascii")
++            require_ok(raw_bytes == expected_bytes, "CERT_RAW_FORMAT_DRIFT", "Certificate raw file bytes are non-canonical")
++            sys.stdout.write(json.dumps(res, indent=2, sort_keys=True, ensure_ascii=True) + "\n")
++            return 0
 +
-+    if args.write_cert is not None:
-+        require_ok(
-+            args.live_lean,
-+            "WRITE_CERT_REQUIRES_LIVE_LEAN",
-+            "--write-cert requires --live-lean so committed certificates always reflect a live kernel replay",
-+        )
-+        cert = build_certificate(pkg_dir=base, run_live_lean=True)
-+        rendered = json.dumps(cert, indent=2, sort_keys=True, ensure_ascii=True) + "\n"
-+        out_path = Path(args.write_cert) if args.write_cert else default_cert
-+        out_path.write_text(rendered, encoding="utf-8")
-+        sys.stdout.write(rendered)
-+        return 0
++        if args.write_cert is not None:
++            require_ok(
++                args.live_lean,
++                "WRITE_CERT_REQUIRES_LIVE_LEAN",
++                "--write-cert requires --live-lean so committed certificates always reflect a live kernel replay",
++            )
++            out_path = Path(args.write_cert) if args.write_cert else default_cert
++            refuse_symlink_path(out_path)
++            cert = build_certificate(pkg_dir=base, run_live_lean=True)
++            rendered = json.dumps(cert, indent=2, sort_keys=True, ensure_ascii=True) + "\n"
++            out_path.write_text(rendered, encoding="utf-8")
++            sys.stdout.write(rendered)
++            return 0
 +
-+    cert = build_certificate(pkg_dir=base, run_live_lean=args.live_lean)
-+    sys.stdout.write(json.dumps(cert, indent=2, sort_keys=True, ensure_ascii=True) + "\n")
-+    return 0
++        cert = build_certificate(pkg_dir=base, run_live_lean=args.live_lean)
++        sys.stdout.write(json.dumps(cert, indent=2, sort_keys=True, ensure_ascii=True) + "\n")
++        return 0
++    except S150LeanVerifyError as exc:
++        sys.stderr.write(json.dumps({"error_code": exc.code, "message": str(exc), "status": "FAIL"}, sort_keys=True) + "\n")
++        return 2
 +
 +
 +if __name__ == "__main__":
@@ -37929,10 +38208,10 @@ index 0000000..46eed78
 +]
 diff --git a/socratic-operator-seminar/socratic_operator_seminar.py b/socratic-operator-seminar/socratic_operator_seminar.py
 new file mode 100644
-index 0000000..5aebf72
+index 0000000..0ff19a8
 --- /dev/null
 +++ b/socratic-operator-seminar/socratic_operator_seminar.py
-@@ -0,0 +1,1483 @@
+@@ -0,0 +1,1641 @@
 +#!/usr/bin/env python3
 +"""Bayt al-Hikma S^3: Trans-Historical Operator Socratic Seminar Harness.
 +
@@ -38064,9 +38343,42 @@ index 0000000..5aebf72
 +PURE_Q_FORBIDDEN_CALLS: frozenset[str] = frozenset(
 +    ("Decimal", "__import__", "complex", "eval", "exec", "float", "getattr", "globals", "locals", "pow", "vars")
 +)
-+PURE_Q_FORBIDDEN_NAMES: frozenset[str] = frozenset(("__builtins__",))
++PURE_Q_FORBIDDEN_NAMES: frozenset[str] = frozenset(
++    (
++        "Decimal",
++        "__annotations__",
++        "__builtins__",
++        "__import__",
++        "__loader__",
++        "__spec__",
++        "complex",
++        "eval",
++        "exec",
++        "float",
++        "getattr",
++        "globals",
++        "locals",
++        "pow",
++        "vars",
++    )
++)
 +PURE_Q_FORBIDDEN_ATTRS: frozenset[str] = frozenset(
-+    ("__complex__", "__float__", "__itruediv__", "__pow__", "__rpow__", "__rtruediv__", "__truediv__", "from_decimal", "from_float", "modules")
++    (
++        "__annotations__",
++        "__builtins__",
++        "__complex__",
++        "__float__",
++        "__globals__",
++        "__itruediv__",
++        "__pow__",
++        "__rpow__",
++        "__rtruediv__",
++        "__subclasses__",
++        "__truediv__",
++        "from_decimal",
++        "from_float",
++        "modules",
++    )
 +)
 +
 +MAX_JSON_DEPTH = 14
@@ -38170,6 +38482,10 @@ index 0000000..5aebf72
 +        raise SeminarError(code, message)
 +
 +
++def refuse_symlink_path(path: Path) -> None:
++    require_ok(not path.is_symlink(), "SYMLINK_FORBIDDEN", f"Symlink path forbidden: {path.name}")
++
++
 +def check_nonempty_str(val: Any, name: str, code: str = "THEATER_EMPTY_SPEC") -> str:
 +    require_ok(type(val) is str and len(val.strip()) > 0, code, f"{name} must be non-empty string")
 +    return val
@@ -38191,7 +38507,7 @@ index 0000000..5aebf72
 +        return _is_safe_fraction_arg(node.operand)
 +    if isinstance(node, ast.Attribute) and node.attr in ("numerator", "denominator"):
 +        return True
-+    if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Sub, ast.Mult, ast.FloorDiv, ast.Mod)):
++    if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Sub, ast.Mult, ast.Mod)):
 +        return _is_safe_fraction_arg(node.left) and _is_safe_fraction_arg(node.right)
 +    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
 +        return node.func.id in ("int", "len", "sum", "check_int", "check_pos_int")
@@ -38200,8 +38516,14 @@ index 0000000..5aebf72
 +    return False
 +
 +
++def _is_fraction_ref(expr: ast.AST, fraction_aliases: set[str]) -> bool:
++    return (isinstance(expr, ast.Name) and expr.id in fraction_aliases) or (
++        isinstance(expr, ast.Attribute) and expr.attr == "Fraction"
++    )
++
++
 +def verify_pure_q_ast(source_text: str) -> Dict[str, Any]:
-+    """Fail-closed AST check: 0 ast.Div, 0 ast.Pow, 0 floats, 0 asserts, 0 dynamic/Fraction(str) escapes."""
++    """Fail-closed AST check: 0 Div/FloorDiv/Pow, 0 floats, 0 asserts, 0 dynamic/alias/f-spec escapes."""
 +    try:
 +        tree = ast.parse(source_text)
 +    except SyntaxError as exc:
@@ -38228,21 +38550,45 @@ index 0000000..5aebf72
 +                    require_ok(alias.name == "Fraction", "AST_FORBIDDEN_FRACTIONS_SYM", f"Forbidden fractions symbol {alias.name}")
 +                    fraction_aliases.add(alias.asname or alias.name)
 +
-+    for node in ast.walk(tree):
-+        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Name):
-+            for tgt in node.targets:
++    changed = True
++    while changed:
++        changed = False
++        for node in ast.walk(tree):
++            targets: List[ast.AST] = []
++            val_expr: Optional[ast.AST] = None
++            if isinstance(node, ast.Assign):
++                targets = list(node.targets)
++                val_expr = node.value
++            elif isinstance(node, ast.AnnAssign) and node.value is not None:
++                targets = [node.target]
++                val_expr = node.value
++            elif isinstance(node, ast.NamedExpr):
++                targets = [node.target]
++                val_expr = node.value
++            if val_expr is None:
++                continue
++            for tgt in targets:
 +                if isinstance(tgt, ast.Name):
-+                    if node.value.id in fraction_aliases:
++                    if _is_fraction_ref(val_expr, fraction_aliases) and tgt.id not in fraction_aliases:
 +                        fraction_aliases.add(tgt.id)
-+                    if node.value.id in math_aliases:
++                        changed = True
++                    if isinstance(val_expr, ast.Name) and val_expr.id in math_aliases and tgt.id not in math_aliases:
 +                        math_aliases.add(tgt.id)
++                        changed = True
 +
 +    for node in ast.walk(tree):
 +        require_ok(not isinstance(node, ast.Assert), "AST_BARE_ASSERT", "Bare assert forbidden")
 +        require_ok(not isinstance(node, ast.Div), "AST_DIV_FORBIDDEN", "Operator '/' forbidden; use qdiv() or joinpath()")
++        require_ok(not isinstance(node, ast.FloorDiv), "AST_FLOORDIV_FORBIDDEN", "Operator '//' forbidden; use divmod()[0]")
 +        require_ok(not isinstance(node, ast.Pow), "AST_POW_FORBIDDEN", "Operator '**' forbidden")
-+        if isinstance(node, ast.Constant):
-+            require_ok(not isinstance(node.value, (float, complex)), "AST_FLOAT_LITERAL", f"Forbidden float/complex literal {node.value!r}")
++        if isinstance(node, ast.FormattedValue):
++            require_ok(node.format_spec is None, "AST_FORMAT_SPEC_FORBIDDEN", "Format specifiers forbidden in pure-Q f-strings")
++        elif isinstance(node, ast.Constant):
++            require_ok(
++                type(node.value).__name__ not in ("float", "complex"),
++                "AST_FLOAT_LITERAL",
++                f"Forbidden float/complex literal {node.value!r}",
++            )
 +        elif isinstance(node, ast.Name):
 +            require_ok(node.id not in PURE_Q_FORBIDDEN_NAMES, "AST_FORBIDDEN_NAME", f"Forbidden name {node.id}")
 +        elif isinstance(node, ast.Attribute):
@@ -38250,14 +38596,15 @@ index 0000000..5aebf72
 +            if isinstance(node.value, ast.Name) and node.value.id in math_aliases:
 +                require_ok(node.attr in ALLOWED_MATH_ATTRS, "AST_FORBIDDEN_MATH_ATTR", f"Forbidden math.{node.attr}")
 +        elif isinstance(node, ast.Call):
++            fn_expr = node.func.value if isinstance(node.func, ast.NamedExpr) else node.func
 +            fn_name = ""
 +            is_frac = False
-+            if isinstance(node.func, ast.Name):
-+                fn_name = node.func.id
++            if isinstance(fn_expr, ast.Name):
++                fn_name = fn_expr.id
 +                if fn_name in fraction_aliases:
 +                    is_frac = True
-+            elif isinstance(node.func, ast.Attribute):
-+                fn_name = node.func.attr
++            elif isinstance(fn_expr, ast.Attribute):
++                fn_name = fn_expr.attr
 +                if fn_name == "Fraction":
 +                    is_frac = True
 +            require_ok(fn_name not in PURE_Q_FORBIDDEN_CALLS, "AST_FORBIDDEN_CALL", f"Forbidden call to {fn_name}()")
@@ -38271,7 +38618,7 @@ index 0000000..5aebf72
 +
 +def validate_json_tree_no_floats(obj: Any, max_depth: int = MAX_JSON_DEPTH) -> None:
 +    require_ok(max_depth >= 0, "JSON_DEPTH", "JSON nesting depth exceeded")
-+    if type(obj) is float:
++    if type(obj).__name__ == "float":
 +        raise SeminarError("FLOAT_FORBIDDEN", "Float values are forbidden in pure-Z/Q seminar artifacts")
 +    if obj is None or type(obj) is bool or type(obj) is int or type(obj) is str:
 +        return
@@ -38362,16 +38709,22 @@ index 0000000..5aebf72
 +        raise SeminarError("SANDBOX_SYNTAX_ERROR", f"Invalid Python syntax: {exc}") from exc
 +
 +    check_fn: Optional[ast.FunctionDef] = None
++    has_fractions_import = False
++    has_div = False
 +    for node in ast.walk(tree):
-+        if isinstance(node, ast.Constant) and type(node.value) is float:
-+            raise SeminarError("SANDBOX_FLOAT_FORBIDDEN", f"Float literal forbidden: {node.value!r}")
++        if isinstance(node, ast.Constant) and type(node.value).__name__ in ("float", "complex"):
++            raise SeminarError("SANDBOX_FLOAT_FORBIDDEN", f"Float/complex literal forbidden: {node.value!r}")
 +        if isinstance(node, ast.Assert):
 +            raise SeminarError("SANDBOX_BARE_ASSERT", "Bare assert forbidden in conjecture oracle")
-+        if isinstance(node, (ast.AsyncFunctionDef, ast.Await, ast.Global, ast.Nonlocal)):
++        if isinstance(node, (ast.AsyncFunctionDef, ast.Await, ast.Global, ast.Nonlocal, ast.FormattedValue)):
 +            raise SeminarError("SANDBOX_FORBIDDEN_SYNTAX", f"Forbidden syntax node: {type(node).__name__}")
++        if isinstance(node, ast.Div):
++            has_div = True
 +        if isinstance(node, ast.Import):
 +            for alias in node.names:
 +                require_ok(alias.name in SANDBOX_ALLOWED_IMPORTS, "SANDBOX_FORBIDDEN_IMPORT", f"Forbidden import: {alias.name}")
++                if alias.name == "fractions":
++                    has_fractions_import = True
 +        elif isinstance(node, ast.ImportFrom):
 +            require_ok(
 +                node.level == 0 and node.module in SANDBOX_ALLOWED_FROM_IMPORTS,
@@ -38381,13 +38734,28 @@ index 0000000..5aebf72
 +            allowed_names = SANDBOX_ALLOWED_FROM_IMPORTS[node.module]
 +            for alias in node.names:
 +                require_ok(alias.name in allowed_names, "SANDBOX_FORBIDDEN_IMPORT", f"Forbidden imported name: {alias.name}")
++            if node.module == "fractions":
++                has_fractions_import = True
 +        elif isinstance(node, ast.Attribute):
-+            require_ok(not node.attr.startswith("__"), "SANDBOX_FORBIDDEN_ATTR", f"Forbidden dunder attribute: {node.attr}")
++            require_ok(
++                not node.attr.startswith("__") and node.attr not in ("from_float", "from_decimal"),
++                "SANDBOX_FORBIDDEN_ATTR",
++                f"Forbidden attribute: {node.attr}",
++            )
 +        elif isinstance(node, ast.Name):
-+            require_ok(node.id not in SANDBOX_FORBIDDEN_NAMES, "SANDBOX_FORBIDDEN_NAME", f"Forbidden name: {node.id}")
++            require_ok(
++                not node.id.startswith("__") and node.id not in SANDBOX_FORBIDDEN_NAMES,
++                "SANDBOX_FORBIDDEN_NAME",
++                f"Forbidden name: {node.id}",
++            )
 +        elif isinstance(node, ast.FunctionDef) and node.name == "check_case":
 +            check_fn = node
 +
++    require_ok(
++        not has_div or has_fractions_import,
++        "SANDBOX_DIV_FORBIDDEN",
++        "True division '/' without fractions import produces floats and is forbidden",
++    )
 +    require_ok(check_fn is not None, "THEATER_MISSING_ENTRYPOINT", "code must define def check_case(case):")
 +    fn_node = check_fn
 +    require_ok(len(fn_node.args.args) == 1, "THEATER_BAD_SIGNATURE", "check_case must accept exactly 1 parameter")
@@ -38473,18 +38841,82 @@ index 0000000..5aebf72
 +# ---------------------------------------------------------------------------
 +
 +_ISOLATED_RUNNER_SOURCE = r"""
-+import fractions, itertools, json, math, sys
++import ast, fractions, itertools, json, math, sys, types
++
++_RawFraction = fractions.Fraction
++
++def _safe_fraction(*args):
++    if len(args) == 1 and type(args[0]) is str:
++        s = args[0].strip()
++        if "." in s or "e" in s or "E" in s:
++            raise TypeError("FRACTION_EXACT_INT_ONLY")
++        parts = s.split("/")
++        if len(parts) == 1:
++            return _RawFraction(int(parts[0]), 1)
++        if len(parts) == 2:
++            return _RawFraction(int(parts[0]), int(parts[1]))
++        raise TypeError("FRACTION_EXACT_INT_ONLY")
++    if not (1 <= len(args) <= 2):
++        raise TypeError("FRACTION_ARITY")
++    for a in args:
++        if not (type(a) is int or isinstance(a, _RawFraction)):
++            raise TypeError("FRACTION_EXACT_INT_ONLY")
++    return _RawFraction(*args)
++
++def _exact_div(a, b):
++    if not (isinstance(a, _RawFraction) or isinstance(b, _RawFraction)):
++        raise TypeError("FLOAT_DIVISION_FORBIDDEN")
++    if type(a).__name__ in ("float", "complex") or type(b).__name__ in ("float", "complex"):
++        raise TypeError("FLOAT_DIVISION_FORBIDDEN")
++    res = a / b
++    if type(res).__name__ in ("float", "complex"):
++        raise TypeError("FLOAT_DIVISION_FORBIDDEN")
++    return res
++
++def _exact_pow(a, b, mod=None):
++    if type(a).__name__ in ("float", "complex") or type(b).__name__ in ("float", "complex"):
++        raise TypeError("FLOAT_POW_FORBIDDEN")
++    if mod is not None:
++        return pow(a, b, mod)
++    if type(a) is int and type(b) is int and b < 0:
++        raise TypeError("FLOAT_POW_FORBIDDEN")
++    res = a ** b
++    if type(res).__name__ in ("float", "complex"):
++        raise TypeError("FLOAT_POW_FORBIDDEN")
++    return res
++
++class _ExactArithRewriter(ast.NodeTransformer):
++    def visit_BinOp(self, node):
++        self.generic_visit(node)
++        if isinstance(node.op, ast.Div):
++            return ast.Call(func=ast.Name(id="_exact_div", ctx=ast.Load()), args=[node.left, node.right], keywords=[])
++        if isinstance(node.op, ast.Pow):
++            return ast.Call(func=ast.Name(id="_exact_pow", ctx=ast.Load()), args=[node.left, node.right], keywords=[])
++        return node
++    def visit_AugAssign(self, node):
++        self.generic_visit(node)
++        if isinstance(node.op, ast.Div):
++            lhs = ast.Name(id=node.target.id, ctx=ast.Load()) if isinstance(node.target, ast.Name) else node.target
++            return ast.Assign(targets=[node.target], value=ast.Call(func=ast.Name(id="_exact_div", ctx=ast.Load()), args=[lhs, node.value], keywords=[]))
++        if isinstance(node.op, ast.Pow):
++            lhs = ast.Name(id=node.target.id, ctx=ast.Load()) if isinstance(node.target, ast.Name) else node.target
++            return ast.Assign(targets=[node.target], value=ast.Call(func=ast.Name(id="_exact_pow", ctx=ast.Load()), args=[lhs, node.value], keywords=[]))
++        return node
 +
 +ALLOWED_MODS = {
-+    "fractions": fractions,
++    "fractions": types.SimpleNamespace(Fraction=_safe_fraction),
 +    "itertools": itertools,
-+    "math": math,
++    "math": types.SimpleNamespace(gcd=math.gcd, isqrt=math.isqrt),
 +}
 +
 +def _safe_import(name, globals=None, locals=None, fromlist=(), level=0):
 +    if level != 0 or name not in ALLOWED_MODS:
 +        raise ImportError(f"blocked import: {name}")
-+    return ALLOWED_MODS[name]
++    mod_ns = ALLOWED_MODS[name]
++    for sym in (fromlist or ()):
++        if not hasattr(mod_ns, sym):
++            raise ImportError(f"blocked symbol: {name}.{sym}")
++    return mod_ns
 +
 +SAFE_BUILTINS = {
 +    "__import__": _safe_import,
@@ -38502,7 +38934,7 @@ index 0000000..5aebf72
 +    "map": map,
 +    "max": max,
 +    "min": min,
-+    "pow": pow,
++    "pow": _exact_pow,
 +    "range": range,
 +    "reversed": reversed,
 +    "set": set,
@@ -38518,8 +38950,10 @@ index 0000000..5aebf72
 +}
 +
 +payload = json.loads(sys.stdin.read())
-+ns = {"__builtins__": SAFE_BUILTINS}
-+exec(compile(payload["code"], "<conjecture>", "exec"), ns, ns)
++tree = _ExactArithRewriter().visit(ast.parse(payload["code"]))
++ast.fix_missing_locations(tree)
++ns = {"__builtins__": SAFE_BUILTINS, "_exact_div": _exact_div, "_exact_pow": _exact_pow}
++exec(compile(tree, "<conjecture>", "exec"), ns, ns)
 +fn = ns["check_case"]
 +cases = payload["test_cases"]
 +passed = 0
@@ -39328,6 +39762,7 @@ index 0000000..5aebf72
 +
 +
 +def check_certificate_file(path: Path) -> Dict[str, Any]:
++    refuse_symlink_path(path)
 +    require_ok(path.is_file(), "MISSING_CERT", f"certificate not found: {path.name}")
 +    data = loads_strict_json_bytes(path.read_bytes(), path.name)
 +    validate_certificate_payload(data)
@@ -39342,6 +39777,7 @@ index 0000000..5aebf72
 +
 +def emit_all_dossiers(out_dir: Path) -> Dict[str, str]:
 +    """Write SEAT-0 dossier, all variation packs, and Pilot-1 prompt bundle."""
++    refuse_symlink_path(out_dir)
 +    out_dir.mkdir(parents=True, exist_ok=True)
 +    hashes: Dict[str, str] = {}
 +
@@ -39404,6 +39840,7 @@ index 0000000..5aebf72
 +        cert = build_self_test_certificate()
 +        out_text = json.dumps(cert, indent=2, sort_keys=True, ensure_ascii=True, allow_nan=False) + "\n"
 +        if args.write_cert is not None:
++            refuse_symlink_path(args.write_cert)
 +            args.write_cert.write_text(out_text, encoding="utf-8")
 +            print(json.dumps({"status": "WRITTEN", "certificate_sha256": cert["certificate_sha256"]}, sort_keys=True))
 +            return 0
@@ -39418,10 +39855,10 @@ index 0000000..5aebf72
 +    raise SystemExit(main())
 diff --git a/socratic-operator-seminar/tests/test_ablation_scorecard_r5.py b/socratic-operator-seminar/tests/test_ablation_scorecard_r5.py
 new file mode 100644
-index 0000000..f38fd1b
+index 0000000..e756bb2
 --- /dev/null
 +++ b/socratic-operator-seminar/tests/test_ablation_scorecard_r5.py
-@@ -0,0 +1,434 @@
+@@ -0,0 +1,451 @@
 +#!/usr/bin/env python3
 +"""Assertion-free R5 adversarial verification & 100% mutation/BoolOp suite for verify_ablation_scorecard.py."""
 +
@@ -39595,8 +40032,13 @@ index 0000000..f38fd1b
 +            (lambda d: d.__setitem__("energy_power_status", "CLAIMED"), "BAD_ENERGY_POLICY"),
 +            (lambda d: d.__setitem__("anonymization_note", "used " + "clau" + "de"), "MODEL_POLLUTION"),
 +            (lambda d: d.__setitem__("arms", []), "BAD_PROVENANCE_ARMS"),
++            (lambda d: d["arms"].pop("Arm_A_plus"), "BAD_PROVENANCE_ARMS"),
 +            (lambda d: d.__setitem__("arm_count", 99), "BAD_PROVENANCE_COUNT"),
 +            (lambda d: d["arms"].__setitem__("Arm_D_single", []), "BAD_PROVENANCE_ENTRY"),
++            (lambda d: d["arms"]["Arm_A_plus"].__setitem__("file_sha256", 123), "BAD_PROV_SHA"),
++            (lambda d: d["arms"]["Arm_A_plus"].__setitem__("transcript_sha256", 123), "BAD_PROV_SHA"),
++            (lambda d: d["arms"]["Arm_A_plus"].__setitem__("provenance_scope_note", 123), "BAD_PROV_NOTE"),
++            (lambda d: d["arms"]["Arm_A_plus"].__setitem__("provenance_scope_note", ""), "BAD_PROV_NOTE"),
 +            (lambda d: d["arms"]["Arm_D_single"].__setitem__("turns", "bad"), "BAD_PROV_TURNS"),
 +            (lambda d: d["arms"]["Arm_D_single"].__setitem__("turns", d["arms"]["Arm_D_single"]["turns"][:20]), "BAD_PROV_TURNS"),
 +            (lambda d: d["arms"]["Arm_D_single"].__setitem__("route_histogram", []), "BAD_ROUTE_HIST"),
@@ -39677,6 +40119,7 @@ index 0000000..f38fd1b
 +        bad_topic = copy.deepcopy(arm_d_doc["session"])
 +        bad_topic["topic_id"] = "OTHER"
 +        self._assert_err("BAD_TOPIC", sc.compute_arm_metrics, "Arm_D_single", "single", "none", 1, bad_topic, arm_d_doc["turns"], StubSeminar(bad_topic), d_sha, None, prov)
++        self._assert_err("BAD_PROVENANCE_ENTRY", sc.compute_arm_metrics, "Arm_D_single", "single", "none", 1, arm_d_doc["session"], arm_d_doc["turns"], stub_ok, d_sha, None, None)
 +        bad_prov = dict(prov)
 +        bad_prov["file_sha256"] = "0" * 64
 +        self._assert_err("PROV_FILE_SHA_MISMATCH", sc.compute_arm_metrics, "Arm_D_single", "single", "none", 1, arm_d_doc["session"], arm_d_doc["turns"], stub_ok, d_sha, None, bad_prov)
@@ -39796,6 +40239,9 @@ index 0000000..f38fd1b
 +            f = tmp.joinpath("a.json")
 +            f.write_text('{"x":1}\n', encoding="utf-8")
 +            self._assert_err("INPUT_SHA_MISMATCH", sc._read_pinned_json, f, "0" * 64, "a.json")
++            sym_f = tmp.joinpath("sym_a.json")
++            sym_f.symlink_to(f)
++            self._assert_err("SYMLINK_FORBIDDEN", sc._read_pinned_json, sym_f, "0" * 64, "sym_a.json")
 +
 +            bad_dup = tmp.joinpath("dup.json")
 +            bad_dup.write_text('{"x":1,"x":2}\n', encoding="utf-8")
@@ -39822,6 +40268,14 @@ index 0000000..f38fd1b
 +                    rc_c = sc.main(["--seminar-dir", str(SEMINAR_DIR), "--check", str(cert_path)])
 +                self.assertEqual(rc_c, 0)
 +                self.assertEqual(json.loads(chk_buf.getvalue())["status"], "PASS")
++
++                sym_c = tmp.joinpath("sym_cert.json")
++                sym_c.symlink_to(cert_path)
++                self._assert_err("SYMLINK_FORBIDDEN", sc.check_certificate_file, sym_c, SEMINAR_DIR)
++                err_sw = io.StringIO()
++                with redirect_stderr(err_sw):
++                    self.assertEqual(sc.main(["--seminar-dir", str(SEMINAR_DIR), "--write", str(sym_c)]), 2)
++                self.assertIn("SYMLINK_FORBIDDEN", err_sw.getvalue())
 +
 +                self._assert_err("DUPLICATE_JSON_KEY", sc.check_certificate_file, bad_dup, SEMINAR_DIR)
 +
@@ -39858,10 +40312,10 @@ index 0000000..f38fd1b
 +    unittest.main()
 diff --git a/socratic-operator-seminar/tests/test_pilot1_theorems_r5.py b/socratic-operator-seminar/tests/test_pilot1_theorems_r5.py
 new file mode 100644
-index 0000000..49a31d6
+index 0000000..b8fc397
 --- /dev/null
 +++ b/socratic-operator-seminar/tests/test_pilot1_theorems_r5.py
-@@ -0,0 +1,315 @@
+@@ -0,0 +1,335 @@
 +#!/usr/bin/env python3
 +"""Assertion-free R5 adversarial verification & 100% mutation/BoolOp suite for verify_pilot1_theorems.py."""
 +
@@ -40017,6 +40471,18 @@ index 0000000..49a31d6
 +            shutil.copy(SEMINAR_DIR.joinpath("pilot1_transcripts/topic1_continuum_session.json"), pt.joinpath("topic1_continuum_session.json"))
 +            self._assert_err("PILOT1_MISSING", mod.verify_pilot1_transcripts, tmp_dir)
 +
++            # Symlink rejection on both session and turns
++            sym_t = pt.joinpath("topic1_continuum_turns.json")
++            sym_t.symlink_to(SEMINAR_DIR.joinpath("pilot1_transcripts/topic1_continuum_turns.json"))
++            self._assert_err("SYMLINK_FORBIDDEN", mod.verify_pilot1_transcripts, tmp_dir)
++            sym_t.unlink()
++            pt.joinpath("topic1_continuum_session.json").unlink()
++            pt.joinpath("topic1_continuum_session.json").symlink_to(SEMINAR_DIR.joinpath("pilot1_transcripts/topic1_continuum_session.json"))
++            shutil.copy(SEMINAR_DIR.joinpath("pilot1_transcripts/topic1_continuum_turns.json"), pt.joinpath("topic1_continuum_turns.json"))
++            self._assert_err("SYMLINK_FORBIDDEN", mod.verify_pilot1_transcripts, tmp_dir)
++            pt.joinpath("topic1_continuum_session.json").unlink()
++            shutil.copy(SEMINAR_DIR.joinpath("pilot1_transcripts/topic1_continuum_session.json"), pt.joinpath("topic1_continuum_session.json"))
++
 +            # Raw SHA mismatch on session & turns
 +            shutil.copy(SEMINAR_DIR.joinpath("pilot1_transcripts/topic1_continuum_turns.json"), pt.joinpath("topic1_continuum_turns.json"))
 +            orig_s = pt.joinpath("topic1_continuum_session.json").read_bytes()
@@ -40153,6 +40619,14 @@ index 0000000..49a31d6
 +                self.assertEqual(mod.main(["--seminar-dir", str(SEMINAR_DIR), "--check", str(cp)]), 0)
 +            self.assertEqual(json.loads(buf_c.getvalue())["status"], "PASS")
 +
++            sym_cp = tp.joinpath("sym_cert.json")
++            sym_cp.symlink_to(cp)
++            self._assert_err("SYMLINK_FORBIDDEN", mod.check_certificate_file, sym_cp, SEMINAR_DIR)
++            err_sw = io.StringIO()
++            with mock.patch("sys.stderr", err_sw):
++                self.assertEqual(mod.main(["--seminar-dir", str(SEMINAR_DIR), "--write", str(sym_cp)]), 2)
++            self.assertIn("SYMLINK_FORBIDDEN", err_sw.getvalue())
++
 +            bad_p = tp.joinpath("bad.json")
 +            bad_p.write_text('{"a":1,"a":2}\n', encoding="utf-8")
 +            self._assert_err("DUPLICATE_JSON_KEY", mod.check_certificate_file, bad_p, SEMINAR_DIR)
@@ -40179,10 +40653,10 @@ index 0000000..49a31d6
 +    unittest.main()
 diff --git a/socratic-operator-seminar/tests/test_socratic_operator_seminar_r5.py b/socratic-operator-seminar/tests/test_socratic_operator_seminar_r5.py
 new file mode 100644
-index 0000000..516c691
+index 0000000..2b4fb41
 --- /dev/null
 +++ b/socratic-operator-seminar/tests/test_socratic_operator_seminar_r5.py
-@@ -0,0 +1,435 @@
+@@ -0,0 +1,495 @@
 +#!/usr/bin/env python3
 +"""Assertion-free R5 adversarial verification & 100% mutation/BoolOp suite for socratic_operator_seminar.py."""
 +
@@ -40298,9 +40772,12 @@ index 0000000..516c691
 +            ("from fractions import gcd\n", "AST_FORBIDDEN_FRACTIONS_SYM"),
 +            ("assert True\n", "AST_BARE_ASSERT"),
 +            ("x = 1 / 2\n", "AST_DIV_FORBIDDEN"),
++            ("x = 1 // 2\n", "AST_FLOORDIV_FORBIDDEN"),
 +            ("x = 2 ** 3\n", "AST_POW_FORBIDDEN"),
++            ("x = f'{1:.3f}'\n", "AST_FORMAT_SPEC_FORBIDDEN"),
 +            ("x = 1.5\n", "AST_FLOAT_LITERAL"),
 +            ("x = 1j\n", "AST_FLOAT_LITERAL"),
++            ("f = float\nx = f(1)\n", "AST_FORBIDDEN_NAME"),
 +            ("from fractions import Fraction\nx = Fraction.from_float(1)\n", "AST_FORBIDDEN_ATTR"),
 +            ("x = a.__truediv__(b)\n", "AST_FORBIDDEN_ATTR"),
 +            ("x = (1).__float__()\n", "AST_FORBIDDEN_ATTR"),
@@ -40308,10 +40785,16 @@ index 0000000..516c691
 +            ("x = __builtins__['float']('1e308')\n", "AST_FORBIDDEN_NAME"),
 +            ("import math as m\nx = m.log(2)\n", "AST_FORBIDDEN_MATH_ATTR"),
 +            ("import math\nM = math\nx = M.sqrt(2)\n", "AST_FORBIDDEN_MATH_ATTR"),
++            ("import math\nM: object = math\nx = M.sqrt(2)\n", "AST_FORBIDDEN_MATH_ATTR"),
++            ("import math\n(M := math)\nx = M.sqrt(2)\n", "AST_FORBIDDEN_MATH_ATTR"),
 +            ("import math\nx = vars(math)['sqrt'](2)\n", "AST_FORBIDDEN_CALL"),
 +            ("x = getattr(a, 'b')\n", "AST_FORBIDDEN_CALL"),
 +            ("x = a.float()\n", "AST_FORBIDDEN_CALL"),
-+            ("from fractions import Fraction\nF = Fraction\nx = F('0.5')\n", "AST_FRACTION_ARG_UNSAFE"),
++            ("from fractions import Fraction\nF = Fraction\nG = F\nx = G('0.5')\n", "AST_FRACTION_ARG_UNSAFE"),
++            ("import fractions\nF = fractions.Fraction\nx = F('0.5')\n", "AST_FRACTION_ARG_UNSAFE"),
++            ("import fractions\nF: object = fractions.Fraction\nx = F('0.5')\n", "AST_FRACTION_ARG_UNSAFE"),
++            ("from fractions import Fraction\nx = (F := Fraction)('0.5')\n", "AST_FRACTION_ARG_UNSAFE"),
++            ("import fractions\nx = (F := fractions.Fraction)('0.5')\n", "AST_FRACTION_ARG_UNSAFE"),
 +            ("from fractions import Fraction as F\nx = F('0.5')\n", "AST_FRACTION_ARG_UNSAFE"),
 +            ("from fractions import Fraction\nx = Fraction(numerator=1)\n", "AST_FRACTION_KW"),
 +            ("from fractions import Fraction\nx = Fraction()\n", "AST_FRACTION_ARITY"),
@@ -40351,6 +40834,7 @@ index 0000000..516c691
 +        self._assert_err("FLOAT_FORBIDDEN", mod.loads_strict_json_bytes, b'{"a":1.5}', "flt")
 +        self._assert_err("NONFINITE_JSON", mod.loads_strict_json_bytes, b'{"a":NaN}', "nan")
 +        self._assert_err("BAD_JSON", mod.loads_strict_json_bytes, b"{bad", "bad")
++        self._assert_err("BAD_JSON", mod.loads_strict_json_bytes, b'{"x": ' + b"9" * 4400 + b"}", "big4400")
 +
 +        mod.assert_clean_public_text("clean public text about Foundation-0/continuum")
 +        self._assert_err("BAD_TEXT", mod.assert_clean_public_text, 123)
@@ -40378,6 +40862,9 @@ index 0000000..516c691
 +        for bad_code, exp_code in (
 +            ("def check_case(case):\n    return 1 +", "SANDBOX_SYNTAX_ERROR"),
 +            ("def check_case(case):\n    return case['a'] < 3.14\n", "SANDBOX_FLOAT_FORBIDDEN"),
++            ("def check_case(case):\n    return case['a'] == 1j\n", "SANDBOX_FLOAT_FORBIDDEN"),
++            ("def check_case(case):\n    return case['a'] / 2 > 0\n", "SANDBOX_DIV_FORBIDDEN"),
++            ("def check_case(case):\n    s = f\"{case['a']:.3f}\"\n    return s == '1.000'\n", "SANDBOX_FORBIDDEN_SYNTAX"),
 +            ("def check_case(case):\n    assert case['a'] == 1\n    return True\n", "SANDBOX_BARE_ASSERT"),
 +            ("async def f(): pass\ndef check_case(case):\n    return case['a'] == 1\n", "SANDBOX_FORBIDDEN_SYNTAX"),
 +            ("import os\ndef check_case(case):\n    return case['a'] == 1\n", "SANDBOX_FORBIDDEN_IMPORT"),
@@ -40385,7 +40872,10 @@ index 0000000..516c691
 +            ("from . import fractions\ndef check_case(case):\n    return case['a'] == 1\n", "SANDBOX_FORBIDDEN_IMPORT"),
 +            ("from math import log\ndef check_case(case):\n    return case['a'] == 1\n", "SANDBOX_FORBIDDEN_IMPORT"),
 +            ("def check_case(case):\n    return case.__class__ == dict\n", "SANDBOX_FORBIDDEN_ATTR"),
++            ("from fractions import Fraction\ndef check_case(case):\n    return Fraction.from_float(case['a']) == 1\n", "SANDBOX_FORBIDDEN_ATTR"),
 +            ("def check_case(case):\n    return eval('1') == case['a']\n", "SANDBOX_FORBIDDEN_NAME"),
++            ("def check_case(case):\n    m = __builtins__['__import__']('math')\n    return m.log(case['a']) > 0\n", "SANDBOX_FORBIDDEN_NAME"),
++            ("def check_case(case):\n    f = float\n    return f(case['a']) > 0\n", "SANDBOX_FORBIDDEN_NAME"),
 +            ("def other_fn(case):\n    return case['a'] == 1\n", "THEATER_MISSING_ENTRYPOINT"),
 +            ("def check_case(a, b):\n    return a == b\n", "THEATER_BAD_SIGNATURE"),
 +            ("def check_case(case):\n    return 1 == 1\n", "THEATER_TRIVIAL_ORACLE"),
@@ -40457,6 +40947,28 @@ index 0000000..516c691
 +        nonbool_conj["code"] = "def check_case(case):\n    return 1 if case['a'] == 1 else 0\n"
 +        nonbool_conj["test_cases"] = [{"a": 1}]
 +        self.assertEqual(mod.run_isolated_referee(nonbool_conj)["failure_reason"], "NON_BOOL_RETURN:int")
++
++        # Runtime defense-in-depth: int / int even with Fraction imported MUST fail closed (never PASS_WITNESS)
++        int_div_conj = copy.deepcopy(good_conj)
++        int_div_conj["code"] = "from fractions import Fraction\ndef check_case(case):\n    return (case['a'] / 2) > 0\n"
++        int_div_conj["test_cases"] = [{"a": 3}]
++        v_idiv = mod.run_isolated_referee(int_div_conj)
++        self.assertEqual(v_idiv["status"], "MINIMAL_COUNTEREXAMPLE")
++        self.assertIn("FLOAT_DIVISION_FORBIDDEN", v_idiv["failure_reason"])
++
++        neg_pow_conj = copy.deepcopy(good_conj)
++        neg_pow_conj["code"] = "def check_case(case):\n    return (case['a'] ** -1) > 0\n"
++        neg_pow_conj["test_cases"] = [{"a": 2}]
++        v_npow = mod.run_isolated_referee(neg_pow_conj)
++        self.assertEqual(v_npow["status"], "MINIMAL_COUNTEREXAMPLE")
++        self.assertIn("FLOAT_POW_FORBIDDEN", v_npow["failure_reason"])
++
++        frac_str_conj = copy.deepcopy(good_conj)
++        frac_str_conj["code"] = "from fractions import Fraction\ndef check_case(case):\n    return Fraction('0.5') > case['a']\n"
++        frac_str_conj["test_cases"] = [{"a": 0}]
++        v_fstr = mod.run_isolated_referee(frac_str_conj)
++        self.assertEqual(v_fstr["status"], "MINIMAL_COUNTEREXAMPLE")
++        self.assertIn("FRACTION_EXACT_INT_ONLY", v_fstr["failure_reason"])
 +
 +        self._assert_err("THEATER_MISSING_FIELD", mod.run_isolated_referee, "bad")
 +        for bad_to in (True, 0, 31):
@@ -40585,6 +41097,25 @@ index 0000000..516c691
 +                    self.assertEqual(mod.main(["--check-cert", str(cp)]), 0)
 +                self.assertEqual(json.loads(buf_c.getvalue())["status"], "PASS")
 +
++                sym_p = tmp.joinpath("sym_cert.json")
++                sym_p.symlink_to(cp)
++                self._assert_err("SYMLINK_FORBIDDEN", mod.check_certificate_file, sym_p)
++                err_sym = io.StringIO()
++                with mock.patch("sys.stderr", err_sym):
++                    self.assertEqual(mod.main(["--check-cert", str(sym_p)]), 2)
++                self.assertIn("SYMLINK_FORBIDDEN", err_sym.getvalue())
++                err_sym_w = io.StringIO()
++                with mock.patch("sys.stderr", err_sym_w):
++                    self.assertEqual(mod.main(["--write-cert", str(sym_p)]), 2)
++                self.assertIn("SYMLINK_FORBIDDEN", err_sym_w.getvalue())
++
++                big_p = tmp.joinpath("big4400.json")
++                big_p.write_text('{"x":' + "9" * 4400 + "}\n", encoding="utf-8")
++                err_big = io.StringIO()
++                with mock.patch("sys.stderr", err_big):
++                    self.assertEqual(mod.main(["--check-cert", str(big_p)]), 2)
++                self.assertIn("BAD_JSON", err_big.getvalue())
++
 +                forged = copy.deepcopy(cert)
 +                forged["dry_run_session"]["pass_witness_count"] = 99
 +                p = {k: v for k, v in forged.items() if k not in ("payload_sha256", "certificate_sha256")}
@@ -40609,6 +41140,9 @@ index 0000000..516c691
 +            with mock.patch("sys.stdout", buf_d):
 +                self.assertEqual(mod.main(["--emit-dossiers", str(dp)]), 0)
 +            self.assertEqual(len(json.loads(buf_d.getvalue())["files"]), 8)
++            sym_d = tmp.joinpath("sym_dossiers")
++            sym_d.symlink_to(dp)
++            self._assert_err("SYMLINK_FORBIDDEN", mod.emit_all_dossiers, sym_d)
 +
 +            buf_v = io.StringIO()
 +            with mock.patch("sys.stdout", buf_v):
@@ -40620,10 +41154,10 @@ index 0000000..516c691
 +    unittest.main()
 diff --git a/socratic-operator-seminar/verify_ablation_scorecard.py b/socratic-operator-seminar/verify_ablation_scorecard.py
 new file mode 100644
-index 0000000..393fb35
+index 0000000..23a221f
 --- /dev/null
 +++ b/socratic-operator-seminar/verify_ablation_scorecard.py
-@@ -0,0 +1,660 @@
+@@ -0,0 +1,676 @@
 +#!/usr/bin/env python3
 +"""Pure-Z/Q 5-Arm Variation Ablation Scorecard & Fail-Closed Verifier.
 +
@@ -40724,7 +41258,7 @@ index 0000000..393fb35
 +)
 +
 +PROVENANCE_REL_PATH = "ablation_transcripts/provenance_map.json"
-+PROVENANCE_EXPECTED_SHA256 = "c1dae6e1bd60ee271c8be7f3903b702f970a5c66c7e3088bdb4f677fdfa45b76"
++PROVENANCE_EXPECTED_SHA256 = "aab295d3e0c07f6144ec3a2f95ed46740f68f1bf0b599ba4c575e861c083b3f0"
 +
 +EXPECTED_CERT_KEYS = frozenset(
 +    {
@@ -40772,6 +41306,7 @@ index 0000000..393fb35
 +
 +
 +def _read_pinned_json(path: Path, expected_sha256: str, label: str) -> Tuple[Any, str, int]:
++    require_ok(not path.is_symlink(), "SYMLINK_FORBIDDEN", f"symlink input forbidden: {label}")
 +    require_ok(path.is_file(), "MISSING_INPUT", f"missing required input: {label}")
 +    raw = path.read_bytes()
 +    actual_sha = hashlib.sha256(raw).hexdigest()
@@ -40784,7 +41319,7 @@ index 0000000..393fb35
 +
 +
 +def parse_provenance_covariates(pm_doc: Any) -> Dict[str, Dict[str, Any]]:
-+    """Extract strictly numeric routing/fallback covariates from anonymized provenance_map.json."""
++    """Extract strictly numeric routing/fallback covariates and all-5-arm SHA bindings from provenance_map.json."""
 +    require_ok(isinstance(pm_doc, dict), "BAD_PROVENANCE", "provenance_map must be dict")
 +    require_ok(pm_doc.get("schema") == SCHEMA_PROVENANCE_MAP, "BAD_PROVENANCE_SCHEMA", "unexpected provenance schema")
 +    require_ok(pm_doc.get("topic_id") == BENCHMARK_TOPIC_ID, "BAD_PROVENANCE_TOPIC", "unexpected provenance topic_id")
@@ -40795,12 +41330,30 @@ index 0000000..393fb35
 +        raise AblationScorecardError(exc.code, exc.message) from exc
 +
 +    arms_map = pm_doc.get("arms")
-+    require_ok(isinstance(arms_map, dict), "BAD_PROVENANCE_ARMS", "provenance arms must be dict")
-+    require_ok(pm_doc.get("arm_count") == len(arms_map), "BAD_PROVENANCE_COUNT", "arm_count mismatch")
++    expected_arm_ids = {spec[0] for spec in ARM_SPECS}
++    require_ok(
++        isinstance(arms_map, dict) and set(arms_map.keys()) == expected_arm_ids,
++        "BAD_PROVENANCE_ARMS",
++        "provenance arms must be dict covering all 5 ablation arms",
++    )
++    require_ok(pm_doc.get("arm_count") == EXPECTED_ARM_COUNT, "BAD_PROVENANCE_COUNT", "arm_count must be 5")
 +
 +    out: Dict[str, Dict[str, Any]] = {}
 +    for arm_id, arm_entry in arms_map.items():
 +        require_ok(isinstance(arm_entry, dict), "BAD_PROVENANCE_ENTRY", f"{arm_id} entry must be dict")
++        f_sha = arm_entry.get("file_sha256")
++        t_sha = arm_entry.get("transcript_sha256")
++        require_ok(type(f_sha) is str and type(t_sha) is str, "BAD_PROV_SHA", f"{arm_id} provenance SHA fields must be str")
++        if arm_entry.get("provenance_available") is False:
++            note = arm_entry.get("provenance_scope_note")
++            require_ok(type(note) is str and len(note) > 0, "BAD_PROV_NOTE", f"{arm_id} scope note missing")
++            out[arm_id] = {
++                "provenance_available": False,
++                "file_sha256": f_sha,
++                "transcript_sha256": t_sha,
++                "note": note,
++            }
++            continue
 +        turn_entries = arm_entry.get("turns")
 +        require_ok(isinstance(turn_entries, list) and len(turn_entries) == MATCHED_TURN_BUDGET, "BAD_PROV_TURNS", f"{arm_id} must have 21 provenance turns")
 +        route_hist = arm_entry.get("route_histogram")
@@ -40901,9 +41454,9 @@ index 0000000..393fb35
 +    require_ok(live_session == recorded_session, "LIVE_REFEREE_DRIFT", f"{arm_id} live evaluate_seminar_session drifted from disk")
 +
 +    tx_sha = str(live_session["transcript_sha256"])
-+    if prov_covariate is not None:
-+        require_ok(hmac.compare_digest(prov_covariate["file_sha256"], input_file_sha256), "PROV_FILE_SHA_MISMATCH", f"{arm_id} provenance file_sha256 mismatch")
-+        require_ok(hmac.compare_digest(prov_covariate["transcript_sha256"], tx_sha), "PROV_TX_SHA_MISMATCH", f"{arm_id} provenance transcript_sha256 mismatch")
++    require_ok(isinstance(prov_covariate, dict), "BAD_PROVENANCE_ENTRY", f"{arm_id} provenance entry missing")
++    require_ok(hmac.compare_digest(prov_covariate["file_sha256"], input_file_sha256), "PROV_FILE_SHA_MISMATCH", f"{arm_id} provenance file_sha256 mismatch")
++    require_ok(hmac.compare_digest(prov_covariate["transcript_sha256"], tx_sha), "PROV_TX_SHA_MISMATCH", f"{arm_id} provenance transcript_sha256 mismatch")
 +
 +    records = live_session["turn_records"]
 +    unique_seats = sorted({str(r["seat_id"]) for r in records})
@@ -40935,14 +41488,9 @@ index 0000000..393fb35
 +    repairs_per_cex_q = frac_str(Fraction(repairs_cnt, cex_cnt)) if cex_cnt > 0 else "0/1"
 +    xseat_edge_rate_q = frac_str(Fraction(xseat_cnt, dag_edges_cnt)) if dag_edges_cnt > 0 else "0/1"
 +
-+    cov_public: Dict[str, Any]
-+    if prov_covariate is not None:
-+        cov_public = {k: v for k, v in prov_covariate.items() if k not in ("file_sha256", "transcript_sha256")}
-+    else:
-+        cov_public = {
-+            "provenance_available": False,
-+            "note": "PILOT1_BASELINE_PRE_ABLATION_PROVENANCE_LOGGER",
-+        }
++    cov_public: Dict[str, Any] = {
++        k: v for k, v in prov_covariate.items() if k not in ("file_sha256", "transcript_sha256")
++    }
 +
 +    structural_all_ok = all((g2_pass, g5_pass, xseat_cnt >= 1, interps_cnt >= 1))
 +
@@ -41237,6 +41785,7 @@ index 0000000..393fb35
 +
 +
 +def check_certificate_file(path: Path, seminar_dir: Path) -> Dict[str, Any]:
++    require_ok(not path.is_symlink(), "SYMLINK_FORBIDDEN", f"symlink certificate forbidden: {path.name}")
 +    require_ok(path.is_file(), "MISSING_CERT", f"certificate file not found: {path.name}")
 +    try:
 +        data = sos.loads_strict_json_bytes(path.read_bytes(), path.name)
@@ -41272,6 +41821,7 @@ index 0000000..393fb35
 +        cert = build_scorecard_certificate(args.seminar_dir)
 +        out_text = json.dumps(cert, indent=2, sort_keys=True, ensure_ascii=True, allow_nan=False) + "\n"
 +        if args.write is not None:
++            require_ok(not args.write.is_symlink(), "SYMLINK_FORBIDDEN", f"symlink output forbidden: {args.write.name}")
 +            args.write.write_text(out_text, encoding="utf-8")
 +            print(json.dumps({"status": "WRITTEN", "certificate_sha256": cert["certificate_sha256"]}, sort_keys=True))
 +            return 0
@@ -41383,10 +41933,10 @@ index 0000000..57637af
 +    raise SystemExit(main())
 diff --git a/socratic-operator-seminar/verify_pilot1_theorems.py b/socratic-operator-seminar/verify_pilot1_theorems.py
 new file mode 100644
-index 0000000..db53a73
+index 0000000..fc91a1f
 --- /dev/null
 +++ b/socratic-operator-seminar/verify_pilot1_theorems.py
-@@ -0,0 +1,1015 @@
+@@ -0,0 +1,1018 @@
 +#!/usr/bin/env python3
 +"""Independent Pure-Z/Q Verifier for the 3 Unified Pilot-1 Seminar Syntheses.
 +
@@ -41538,7 +42088,7 @@ index 0000000..db53a73
 +    old_s, s = 1, 0
 +    old_t, t = 0, 1
 +    while r != 0:
-+        q = old_r // r
++        q = divmod(old_r, r)[0]
 +        old_r, r = r, old_r - q * r
 +        old_s, s = s, old_s - q * s
 +        old_t, t = t, old_t - q * t
@@ -41618,7 +42168,7 @@ index 0000000..db53a73
 +    cy = A[3] * B[1] - A[1] * B[3]
 +    cz = A[1] * B[2] - A[2] * B[1]
 +    cross_sq = cx * cx + cy * cy + cz * cz
-+    d_val = cross_sq // 8
++    d_val = divmod(cross_sq, 8)[0]
 +    c_quat = _qmul(_qmul(g, h), _qmul(_qconj(g), _qconj(h)))
 +    re_c = c_quat[0]
 +    trd_group_comm = qdiv(2 * re_c, a_norm * b_norm)
@@ -41669,7 +42219,7 @@ index 0000000..db53a73
 +    cf: List[int] = []
 +    a_cur, b_cur = p_in, q_in
 +    while b_cur != 0:
-+        cf.append(a_cur // b_cur)
++        cf.append(divmod(a_cur, b_cur)[0])
 +        a_cur, b_cur = b_cur, a_cur % b_cur
 +
 +    w = [[Fraction(1, 1), Fraction(0, 1)], [Fraction(0, 1), Fraction(1, 1)]]
@@ -41786,7 +42336,7 @@ index 0000000..db53a73
 +def _tree_checksum(leaves: Sequence[int]) -> int:
 +    if len(leaves) == 1:
 +        return leaves[0]
-+    mid = len(leaves) // 2
++    mid = divmod(len(leaves), 2)[0]
 +    return _tree_checksum(leaves[:mid]) + 3 * _tree_checksum(leaves[mid:])
 +
 +
@@ -41813,7 +42363,7 @@ index 0000000..db53a73
 +    lcm_m = 1
 +    prod_m = 1
 +    for m in ms:
-+        lcm_m = (lcm_m // gcd(lcm_m, m)) * m
++        lcm_m = divmod(lcm_m, gcd(lcm_m, m))[0] * m
 +        prod_m *= m
 +    require_ok(lcm_m <= MAX_CRT_LCM, "LCM_TOO_LARGE", "lcm exceeds MAX_CRT_LCM")
 +
@@ -41828,8 +42378,8 @@ index 0000000..db53a73
 +        if (a_i - fold_r) % g != 0:
 +            fold_ok = False
 +            break
-+        m_red = m_i // g
-+        k = (((a_i - fold_r) // g) * u) % m_red
++        m_red = divmod(m_i, g)[0]
++        k = (divmod(a_i - fold_r, g)[0] * u) % m_red
 +        new_m = fold_m * m_red
 +        fold_r = (fold_r + fold_m * k) % new_m
 +        fold_m = new_m
@@ -42104,12 +42654,12 @@ index 0000000..db53a73
 +            ndy = -dy if (ny == 0 or ny == H) else dy
 +            cur = (nx, ny, ndx, ndy)
 +        directed_cycles += 1
-+    curves = directed_cycles // 2
++    curves = divmod(directed_cycles, 2)[0]
 +    g = gcd(pp, qq)
 +    u = [[1, 0], [0, 1]]
 +    a_e, b_e = pp, qq
 +    while b_e != 0:
-+        t_q = a_e // b_e
++        t_q = divmod(a_e, b_e)[0]
 +        u = [[u[1][0], u[1][1]], [u[0][0] - t_q * u[1][0], u[0][1] - t_q * u[1][1]]]
 +        a_e, b_e = b_e, a_e - t_q * b_e
 +    euclid_ok = all(
@@ -42208,6 +42758,7 @@ index 0000000..db53a73
 +    ) in PILOT1_EXPECTED_SESSIONS:
 +        sp = seminar_dir.joinpath(sess_rel)
 +        tp = seminar_dir.joinpath(turns_rel)
++        require_ok(not sp.is_symlink() and not tp.is_symlink(), "SYMLINK_FORBIDDEN", f"symlink Pilot-1 artifact forbidden for {key}")
 +        require_ok(sp.is_file() and tp.is_file(), "PILOT1_MISSING", f"missing Pilot-1 artifact for {key}")
 +        s_raw = sp.read_bytes()
 +        t_raw = tp.read_bytes()
@@ -42355,6 +42906,7 @@ index 0000000..db53a73
 +
 +
 +def check_certificate_file(path: Path, seminar_dir: Path) -> Dict[str, Any]:
++    require_ok(not path.is_symlink(), "SYMLINK_FORBIDDEN", f"symlink certificate forbidden: {path.name}")
 +    require_ok(path.is_file(), "MISSING_CERT", f"certificate not found: {path.name}")
 +    try:
 +        data = sos.loads_strict_json_bytes(path.read_bytes(), path.name)
@@ -42390,6 +42942,7 @@ index 0000000..db53a73
 +        cert = build_certificate(args.seminar_dir)
 +        out_text = json.dumps(cert, indent=2, sort_keys=True, ensure_ascii=True, allow_nan=False) + "\n"
 +        if args.write is not None:
++            require_ok(not args.write.is_symlink(), "SYMLINK_FORBIDDEN", f"symlink output forbidden: {args.write.name}")
 +            args.write.write_text(out_text, encoding="utf-8")
 +            print(json.dumps({"status": "WRITTEN", "certificate_sha256": cert["certificate_sha256"]}, sort_keys=True))
 +            return 0
@@ -42402,3 +42955,139 @@ index 0000000..db53a73
 +
 +if __name__ == "__main__":
 +    raise SystemExit(main())
+diff --git a/test_verify_all_standalone.py b/test_verify_all_standalone.py
+index 6ef60bb..e3cd5d2 100644
+--- a/test_verify_all_standalone.py
++++ b/test_verify_all_standalone.py
+@@ -72,6 +72,11 @@ def test_strict_json_parser() -> None:
+         "non-dict root",
+         "TOP_LEVEL_JSON_MUST_BE_OBJECT",
+     )
++    _check_raises_val(
++        lambda: vas.parse_strict_zero_float_json(b'{"x": ' + b"9" * 4400 + b"}"),
++        "4400-digit int",
++        "4300",
++    )
+ 
+ 
+ def test_failed_study_paths_and_offline_scope_regression() -> None:
+@@ -146,6 +151,27 @@ def test_failed_study_paths_and_offline_scope_regression() -> None:
+         rc_bad = vas.verify_root_files_and_fetch_manifest(tmp_root, False, None)
+         _check(any("ROOT_FILE_SHA256_MISMATCH" in e for e in rc_bad["errors"]), "root sha mismatch tag")
+ 
++        # 5b. Symlink refusal on root files, study dir, and study files
++        sym_root = tmp_root / "sym_root"
++        sym_root.mkdir(parents=True, exist_ok=True)
++        for fname in vas.ROOT_FILES_EXPECTED_SHA256:
++            (sym_root / fname).symlink_to(tmp_root / fname)
++        rc_sym = vas.verify_root_files_and_fetch_manifest(sym_root, False, None)
++        _check(rc_sym["passed"] is False and any("SYMLINK_FORBIDDEN" in e for e in rc_sym["errors"]), "root symlink not rejected")
++
++        sym_study_dir = sym_root / atlas_spec["study_dir"]
++        sym_study_dir.symlink_to(sdir)
++        res_sdir = vas.verify_study(atlas_spec, sym_root, False, None)
++        _check(res_sdir["passed"] is False and any("SYMLINK_FORBIDDEN" in e for e in res_sdir["errors"]), "study dir symlink not rejected")
++
++        sym_files_root = tmp_root / "sym_files_root"
++        sf_dir = sym_files_root / atlas_spec["study_dir"]
++        sf_dir.mkdir(parents=True, exist_ok=True)
++        for fname in atlas_spec["expected_file_sha256"]:
++            (sf_dir / fname).symlink_to(sdir / fname)
++        res_sfile = vas.verify_study(atlas_spec, sym_files_root, False, None)
++        _check(res_sfile["passed"] is False and any("SYMLINK_FORBIDDEN" in e for e in res_sfile["errors"]), "study file symlink not rejected")
++
+     # 6. Direct regression for main() failed-study print path (both with & without `offline_scope` key)
+     orig_verify_root = vas.verify_root_files_and_fetch_manifest
+     orig_verify_study = vas.verify_study
+@@ -396,12 +422,13 @@ def test_mocked_subprocess_guards_full_coverage() -> None:
+             r = vas.verify_study(base_spec, tmp_root, True, corpus_dir)
+             _check(any("LIVE_CERTIFIER_NONZERO_EXIT" in e for e in r["errors"]), "M039-M040 missed")
+ 
+-            # M041 & M042: live sha mismatch & live bytes != committed
++            # M041 & M042: live sha mismatch & live bytes != committed MUST keep live_corpus_recounted == False
+             alt_lv = b'{"mode":"live_corpus_recount","live_corpus_recounted":true} \n'
+             vas.subprocess.run = _mk_runner(lv_out=alt_lv)  # type: ignore[assignment]
+             r = vas.verify_study(base_spec, tmp_root, True, corpus_dir)
+             _check(any("LIVE_SHA256_MISMATCH" in e for e in r["errors"]), "M041 missed")
+             _check(any("LIVE_STDOUT_MISMATCH_VS_COMMITTED_CERTIFICATE" in e for e in r["errors"]), "M042 missed")
++            _check(r["live_corpus_recounted"] is False, "live_corpus_recounted must stay False when SHA/diff fails")
+ 
+             # M042 isolated (expected_live_stdout_sha256 matches alt_lv, committed differs)
+             spec_m42 = copy.deepcopy(base_spec)
+diff --git a/verify_all_standalone.py b/verify_all_standalone.py
+index fb035a6..52bcc55 100755
+--- a/verify_all_standalone.py
++++ b/verify_all_standalone.py
+@@ -53,7 +53,7 @@ ROOT_FILES_EXPECTED_SHA256: dict[str, str] = {
+         "606353db2207ea75ad20d7b5f5b1f608242f617cae81ce8d434c5172d59677e0"
+     ),
+     "test_verify_all_standalone.py": (
+-        "d7dd972b973cde38886261ae2ffa3a397b5010543d667568e2cd12c8a6ddc83b"
++        "f73dee57784f7ac2f0c56aeaa7e4ceab72ac9c4ed52bd543e847d02db2d38c85"
+     ),
+ }
+ 
+@@ -354,6 +354,9 @@ def verify_root_files_and_fetch_manifest(
+ 
+     for fname, expected_sha in sorted(ROOT_FILES_EXPECTED_SHA256.items()):
+         fpath = repo_root / fname
++        if fpath.is_symlink():
++            errors.append(f"SYMLINK_FORBIDDEN: {fname}")
++            continue
+         if not fpath.is_file():
+             errors.append(f"MISSING_ROOT_FILE: {fname}")
+             continue
+@@ -451,7 +454,8 @@ def verify_study(
+         else "pinned_fixture_replay_no_corpus_read"
+     )
+ 
+-    if not study_path.is_dir():
++    if study_path.is_symlink() or not study_path.is_dir():
++        err_code = "SYMLINK_FORBIDDEN" if study_path.is_symlink() else "MISSING_STUDY_DIR"
+         return {
+             "audit_id": spec["audit_id"],
+             "study_dir": spec["study_dir"],
+@@ -460,7 +464,7 @@ def verify_study(
+             "offline_scope": offline_scope,
+             "recomputes_from_scratch_offline": spec["recomputes_from_scratch_offline"],
+             "live_corpus_recounted": False,
+-            "errors": [f"MISSING_STUDY_DIR: {spec['study_dir']}"],
++            "errors": [f"{err_code}: {spec['study_dir']}"],
+         }
+ 
+     # 1. Verify byte-identical SHA-256 on every pinned package file (and strict JSON on .json files)
+@@ -469,6 +473,9 @@ def verify_study(
+     committed_cert_name = spec["committed_certificate_file"]
+     for fname, expected_sha in sorted(spec["expected_file_sha256"].items()):
+         fpath = study_path / fname
++        if fpath.is_symlink():
++            errors.append(f"SYMLINK_FORBIDDEN: {spec['study_dir']}/{fname}")
++            continue
+         if not fpath.is_file():
+             errors.append(f"MISSING_FILE: {spec['study_dir']}/{fname}")
+             continue
+@@ -550,6 +557,7 @@ def verify_study(
+                 "--corpus-dir",
+                 str(corpus_dir),
+             ]
++            live_err_start = len(errors)
+             live_proc = subprocess.run(live_cmd, cwd=str(study_path), capture_output=True)
+             live_rc = live_proc.returncode
+             live_stdout_sha = hashlib.sha256(live_proc.stdout).hexdigest()
+@@ -569,7 +577,7 @@ def verify_study(
+                     errors.append(f"UNEXPECTED_LIVE_MODE: {live_parsed.get('mode')}")
+                 if live_parsed.get("live_corpus_recounted") is not True:
+                     errors.append("LIVE_MUST_REPORT_LIVE_CORPUS_RECOUNTED_TRUE")
+-                else:
++                elif len(errors) == live_err_start:
+                     live_corpus_recounted = True
+             except ValueError as exc:
+                 errors.append(f"LIVE_STRICT_JSON_ERROR: {exc}")
+@@ -637,6 +645,7 @@ def main(argv: list[str] | None = None) -> int:
+     all_passed = bool(root_check["passed"] and all(r["passed"] for r in results))
+     arabic_live_recounted = bool(
+         use_live
++        and root_check["passed"]
+         and all(
+             r["live_corpus_recounted"]
+             for r in results

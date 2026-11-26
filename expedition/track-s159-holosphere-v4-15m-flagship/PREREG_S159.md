@@ -5,7 +5,7 @@
 - **Date Locked (Pre-GPU Execution):** `2026-11-26`
 - **Hardware Target:** `NVIDIA GeForce RTX 3080 Laptop GPU` (`GA104M`, `sm_86`, `8 GiB` GDDR6, `nvcc 13.4.92`, serialized via Ring-0 `mlos gpu-lease --mode train`).
 - **Telemetry & Energy Policy:** `energy_power_status = "UNCONTROLLED_LAPTOP_NOT_CLAIMED"` — ZERO uncontrolled laptop power or energy claims (`mJ/tok`, `W`, `RAPL`, `NVML`, `nvidia-smi` draw, `tok/J`) are measured, persisted, or claimed anywhere in receipts, reports, or Hugging Face staging cards.
-- **Weight-Hygiene Invariant:** `WEIGHTS = 0` inside `expedition/`; all `.pt` and `SOP-13` `model.safetensors` files are staged strictly outside `expedition/` under `/home/shahid/hf-releases/holosphere-v4-monarch2-sm86-15m/` (and temporary training checkpoint outside `expedition/`). Zero HF uploads occur during `Track S159`.
+- **Weight-Hygiene Invariant:** `WEIGHTS = 0` inside `expedition/`; all `.pt` and `SOP-13` `model.safetensors` files are staged strictly outside `expedition/` under `<EXTERNAL_HF_RELEASES_DIR>/holosphere-v4-monarch2-sm86-15m/` (and temporary training checkpoint outside `expedition/`). Zero HF uploads occur during `Track S159`.
 
 ---
 
@@ -43,7 +43,7 @@ All gate inequalities are evaluated in exact rational arithmetic (`fractions.Fra
 
 2. **`G2_a16_secded_export_and_rollback` (`A_16` SECDED, Export Parity, & Live Rollback Integrity):**
    - Cold `nvcc 13.4.92 --Werror all-warnings` compile of `s159_monarch2_head_launcher_sm86.cu` produces `0 B` stack/spills and `0` `LDL`/`STL`.
-   - Exported `SOP-13` `model.safetensors` under `/home/shahid/hf-releases/holosphere-v4-monarch2-sm86-15m/` achieves **`0 / 936,960`** `[16, 11, 4]` `A_16` syndrome errors across all `54` packed linear layers.
+   - Exported `SOP-13` `model.safetensors` under `<EXTERNAL_HF_RELEASES_DIR>/holosphere-v4-monarch2-sm86-15m/` achieves **`0 / 936,960`** `[16, 11, 4]` `A_16` syndrome errors across all `54` packed linear layers.
    - Export round-trip parity (source checkpoint FP16 head vs reloaded `model.safetensors` `HoloSphereV4ForCausalLM`): `export_max_logit_abs_err < 1/10000` (`1e-4`) AND `export_greedy_match_64_of_64 == True`.
    - Bare-metal `sm_86` E2E parity (reloaded `model.safetensors` FP32 ref vs live `sm_86` `54`-layer `A_16` + CTA-SMEM Monarch-2 head): `sm86_max_logit_abs_err < 1/10000` (`1e-4`), `sm86_greedy_match_64_of_64 == True`, `clean_canary_sec == 0`, `clean_canary_ded == 0`.
    - Live `16/16` single-bit SEC injection across all `6` layers: `sec16_logit_max_abs_err == 0`, `sec16_tokens_bit_exact_32_of_32 == True`, `sec16_live_sys_canary_sec == 512`, `sec16_live_sys_canary_ded == 0`, `razor_tier1_action == "TIER1_SEC_INLINE_HEALED_MARGIN_UP"`.

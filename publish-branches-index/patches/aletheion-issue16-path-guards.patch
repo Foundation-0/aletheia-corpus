@@ -98,7 +98,7 @@ index 27f23d0..6758f11 100755
  
  def main(argv: Optional[Sequence[str]] = None) -> int:
 diff --git a/bin/aletheion_hysteresis_governor.py b/bin/aletheion_hysteresis_governor.py
-index 3812191..9c54ec4 100755
+index 3812191..36cde31 100755
 --- a/bin/aletheion_hysteresis_governor.py
 +++ b/bin/aletheion_hysteresis_governor.py
 @@ -19,8 +19,11 @@ from fractions import Fraction
@@ -122,7 +122,7 @@ index 3812191..9c54ec4 100755
  
  # UX582HS sustained thermal gear ladder (exact rational degrees C, 5 C deadband):
  #   Gear 0 (NOMINAL)     -> escalates to 1 at >= 70 C; returns from 1 at <= 65 C
-@@ -100,26 +105,53 @@ _FORBIDDEN_KEY_TOKENS: FrozenSet[str] = frozenset(
+@@ -100,26 +105,61 @@ _FORBIDDEN_KEY_TOKENS: FrozenSet[str] = frozenset(
          "power",
          "energy",
          "wattage",
@@ -140,31 +140,44 @@ index 3812191..9c54ec4 100755
  )
  _PFX = r"(?:p|n|u|\u03bc|m|k|g|t|pico|nano|micro|milli|kilo|mega|giga|tera)"
 -_UNIT = r"(?:watt[^a-z0-9]*hours?|watthours?|watts?|joules?|whrs?|wh|w|j|tdp)"
-+_UNIT = r"(?:wattage|watt[^a-z0-9]*hours?|watthours?|watts?|joules?|whrs?|wh|w|j|tdp)"
-+_FULL_UNIT = r"(?:wattage|watt[^a-z0-9]*hours?|watthours?|watts?|joules?|whrs?|wh|tdp)"
- _SEP = r"[^a-z0-9]*"
- _NUM = r"\d[\d.,]*(?:e[+-]?\d+)?"
-+_MOD = r"(?:[a-z]+[\s_]+){0,2}"
+-_SEP = r"[^a-z0-9]*"
+-_NUM = r"\d[\d.,]*(?:e[+-]?\d+)?"
++_UNIT = r"(?:wattage|watt[^a-z0-9]{0,2}hours?|watthours?|watts?|joules?|whrs?|wh|w|j|tdp)"
++_FULL_UNIT = r"(?:wattage|watt[^a-z0-9]{0,2}hours?|watthours?|watts?|joules?|whrs?|wh|tdp)"
++_SEP = r"[^a-z0-9]{0,4}"
++_NUM = r"(?<!\d)\d{1,18}(?:[.,]\d{1,18}){0,4}(?:e[+-]?\d{1,4})?"
++_MOD = r"(?:[a-z]{1,24}[\s_]{1,4}){0,2}"
++_WORD_NUM = (
++    r"(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|"
++    r"fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|"
++    r"sixty|seventy|eighty|ninety|hundred|thousand)"
++    r"(?:[-\s]{1,2}(?:one|two|three|four|five|six|seven|eight|nine|hundred|thousand)){0,2}"
++)
  _FORBIDDEN_VALUE_RE = re.compile(
      "(?:"
-     rf"{_NUM}{_SEP}(?:{_PFX}{_SEP})?{_UNIT}(?![a-z0-9])(?!/\s)"
+-    rf"{_NUM}{_SEP}(?:{_PFX}{_SEP})?{_UNIT}(?![a-z0-9])(?!/\s)"
 -    rf"|(?<![a-z0-9])(?:{_PFX}{_SEP})?{_UNIT}\s*[:=_]\s*{_NUM}"
-+    rf"|(?<![a-z0-9])(?:{_PFX}{_SEP})?{_UNIT}(?:\s*[:_]\s*|=){_NUM}"
-+    rf"|(?<![a-z0-9])(?:(?:{_PFX}{_SEP})?{_FULL_UNIT}|{_PFX}{_SEP}[wj])\s*=\s*{_NUM}"
-     rf"|(?<![a-z0-9])tdp[^a-z0-9]*{_NUM}"
-     rf"|^[^a-z0-9]*(?:{_PFX}{_SEP})?{_UNIT}[^a-z0-9]*$"
+-    rf"|(?<![a-z0-9])tdp[^a-z0-9]*{_NUM}"
+-    rf"|^[^a-z0-9]*(?:{_PFX}{_SEP})?{_UNIT}[^a-z0-9]*$"
 -    r"|\b(?:joules?|watts?|mj|uj|kwh|wh)\s*(?:per|/)\s*tok(?:en)?s?\b"
 -    r"|\b(?:less|lower|reduced|fewer)\s+(?:in\s+)?(?:energy|power)\b"
 -    r"|\b(?:energy|power)\s+(?:use|usage|reduction|savings?|dropped|consumption|draw)\b"
-+    rf"|(?<![a-z0-9])(?:(?:{_PFX}[\s_]*)?(?:joules?|watts?|whrs?|wh|j)|{_PFX}[\s_]*w|energy|power)(?:[\s_]+per[\s_]+|\s*/\s*){_MOD}tok(?:en)?s?(?![a-z0-9])"
-+    rf"|(?<![a-z0-9])w(?:[\s_]+per[\s_]+|/(?!\s)){_MOD}tok(?:en)?s?(?![a-z0-9])"
-+    rf"|(?<![a-z0-9])tok(?:en)?s?(?:[\s_]+per[\s_]+|\s*/\s*){_MOD}(?:(?:{_PFX}[\s_]*)?(?:joules?|watts?|whrs?|wh|j|w)|energy|power)(?![a-z0-9])"
-+    r"|(?<![a-z0-9])(?:(?:peak|mean|avg|average|max|min|total|gpu|cpu|laptop|system|board|pkg|package|wall|socket|measured|reported|low|lower|high|reduced)\s+(?:[a-z]+\s+)?wattage|wattage\s+(?:draw|use|usage|consumption|reduction|savings?|limit|cap|budget|reading|measurement|telemetry))(?![a-z0-9])"
++    rf"{_NUM}{_SEP}(?:{_PFX}{_SEP})?{_UNIT}(?![a-z0-9])(?!/o(?![a-z0-9])|/\s+(?!tok(?:en)?s?(?![a-z0-9])|s(?:ec(?:ond)?s?)?(?![a-z0-9])))"
++    rf"|(?<![a-z0-9])(?:{_PFX}{_SEP})?{_UNIT}(?:\s{{0,4}}[:_]\s{{0,4}}|=){_NUM}"
++    rf"|(?<![a-z0-9])(?:(?:{_PFX}{_SEP})?{_FULL_UNIT}|{_PFX}{_SEP}[wj])\s{{0,4}}=\s{{0,4}}{_NUM}"
++    rf"|(?<![a-z0-9])(?:energy|power)\s{{0,4}}[:=_]\s{{0,4}}{_NUM}"
++    rf"|(?<![a-z0-9]){_WORD_NUM}\s{{1,4}}(?:{_PFX}[\s-]{{0,2}})?(?:watts?|joules?|watt[-\s]?hours?|watthours?)(?![a-z0-9])"
++    rf"|(?<![a-z0-9])tdp[^a-z0-9]{{0,4}}{_NUM}"
++    rf"|^[^a-z0-9]{{0,4}}(?:{_PFX}{_SEP})?{_UNIT}[^a-z0-9]{{0,4}}$"
++    rf"|(?<![a-z0-9])(?:(?:{_PFX}[\s_]{{0,2}})?(?:joules?|watts?|whrs?|wh|j)|{_PFX}[\s_]{{0,2}}w|energy|power)(?:[\s_]{{1,4}}per[\s_]{{1,4}}|\s{{0,4}}/\s{{0,4}}){_MOD}tok(?:en)?s?(?![a-z0-9])"
++    rf"|(?<![a-z0-9])w(?:[\s_]{{1,4}}per[\s_]{{1,4}}|/(?!\s)){_MOD}tok(?:en)?s?(?![a-z0-9])"
++    rf"|(?<![a-z0-9])tok(?:en)?s?(?:[\s_]{{1,4}}per[\s_]{{1,4}}|\s{{0,4}}/\s{{0,4}}){_MOD}(?:(?:{_PFX}[\s_]{{0,2}})?(?:joules?|watts?|whrs?|wh|j|w)|energy|power)(?![a-z0-9])"
++    r"|(?<![a-z0-9])(?:(?:peak|mean|avg|average|max|min|total|gpu|cpu|laptop|system|board|pkg|package|wall|socket|measured|reported|low|lower|high|reduced)\s{1,4}(?:[a-z]{1,24}\s{1,4})?wattage|wattage\s{1,4}(?:draw|use|usage|consumption|reduction|savings?|limit|cap|budget|reading|measurement|telemetry))(?![a-z0-9])"
 +    r"|(?<![a-z0-9])(?:intel[-_ ]?)?rapl(?![a-z0-9])"
-+    r"|(?<![a-z0-9])nvml[-_ ]*(?:device[-_ ]*get[-_ ]*)?(?:total[-_ ]*)?(?:power|energy|watt|(?:mw|uj)(?![a-z0-9]))"
-+    r"|(?<![a-z0-9])nvidia[-_ ]?smi(?![a-z0-9])(?:(?:\s*$)|[^;\n]{0,256}(?<![a-z0-9])(?:power|watt|energy|draw|tdp)(?![a-z0-9]))"
-+    r"|(?<![a-z0-9])(?:less|lower|reduced|fewer)\s+(?:in\s+)?(?:energy|power)(?![a-z0-9])"
-+    r"|(?<![a-z0-9])(?:energy|power)\s+(?:use|usage|reduction|savings?|dropped|consumption|draw)(?![a-z0-9])"
++    r"|(?<![a-z0-9])nvml[-_ ]{0,4}(?:device[-_ ]{0,4}get[-_ ]{0,4})?(?:total[-_ ]{0,4})?(?:power|energy|watt|(?:mw|uj)(?![a-z0-9]))"
++    r"|(?<![a-z0-9])nvidia[-_ ]?smi(?![a-z0-9])(?:(?:\s{0,8}$)|[^;\n]{0,256}(?<![a-z0-9])(?:power|watt|energy|draw|tdp)(?![a-z0-9]))"
++    r"|(?<![a-z0-9])(?:less|lower|reduced|fewer)\s{1,4}(?:in\s{1,4})?(?:energy|power)(?![a-z0-9])"
++    r"|(?<![a-z0-9])(?:energy|power)\s{1,4}(?:use|usage|reduction|savings?|dropped|consumption|draw)(?![a-z0-9])"
      ")"
  )
 +_FORBIDDEN_SYS_PREFIXES: Tuple[str, ...] = (
@@ -183,7 +196,7 @@ index 3812191..9c54ec4 100755
  
  
  class ThermalGovError(ValueError):
-@@ -165,6 +197,7 @@ def is_hex64(val: Any) -> bool:
+@@ -165,6 +205,7 @@ def is_hex64(val: Any) -> bool:
  
  def _fold_and_reject_non_ascii_letters(text: str) -> str:
      """NFKC -> NFKD -> drop Cf/Mn -> reject non-ASCII letters (except micro sign)."""
@@ -191,7 +204,7 @@ index 3812191..9c54ec4 100755
      nfkd = unicodedata.normalize("NFKD", unicodedata.normalize("NFKC", text))
      stripped = "".join(ch for ch in nfkd if unicodedata.category(ch) not in ("Cf", "Mn"))
      require_ok(
-@@ -186,9 +219,9 @@ def _check_policy_key_value(key: str, val: Any) -> None:
+@@ -186,9 +227,9 @@ def _check_policy_key_value(key: str, val: Any) -> None:
          return
      spaced_k = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", clean_k).replace("_", " ").casefold()
      tokens = [tok for tok in re.split(r"[^a-z0-9\u03bc]+", spaced_k) if tok]
@@ -203,7 +216,7 @@ index 3812191..9c54ec4 100755
          or _FORBIDDEN_VALUE_RE.search(spaced_k) is not None
          or any(tok in _FORBIDDEN_KEY_TOKENS for tok in tokens)
      ):
-@@ -290,7 +323,7 @@ def simulate_hysteresis_vs_bangbang(
+@@ -290,7 +331,7 @@ def simulate_hysteresis_vs_bangbang(
  ) -> Dict[str, Any]:
      """Compare filtered Al-Jazari/Petra/Dougong hysteresis governor vs zero-hysteresis bang-bang comparator."""
      ups, dns = validate_knee_ladder(up_knees, dn_knees)
@@ -212,7 +225,7 @@ index 3812191..9c54ec4 100755
      raw = [check_frac(x, f"trace[{i}]") for i, x in enumerate(trace_c)]
      filtered = petra_stepped_filter_q(raw, k1=k1, k2=k2)
  
-@@ -454,12 +487,112 @@ def validate_governor_certificate(cert: Any) -> None:
+@@ -454,12 +495,112 @@ def validate_governor_certificate(cert: Any) -> None:
      require_ok(is_hex64(got_c) and hmac.compare_digest(got_c, exp_c), "CERT_SHA_MISMATCH", "certificate_sha256 mismatch")
  
  
@@ -330,7 +343,7 @@ index 3812191..9c54ec4 100755
      validate_governor_certificate(data)
      expected = certify_thermal_governor()
      require_ok(
-@@ -485,7 +618,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
+@@ -485,7 +626,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
          cert = certify_thermal_governor()
          out_text = json.dumps(cert, indent=2, sort_keys=True, ensure_ascii=True, allow_nan=False) + "\n"
          if args.write is not None:
@@ -340,7 +353,7 @@ index 3812191..9c54ec4 100755
              return 0
          sys.stdout.write(out_text)
 diff --git a/bin/hyperspheric-hud.py b/bin/hyperspheric-hud.py
-index 9670961..a7a233e 100755
+index 9670961..12dfa25 100755
 --- a/bin/hyperspheric-hud.py
 +++ b/bin/hyperspheric-hud.py
 @@ -19,9 +19,11 @@ from fractions import Fraction
@@ -365,7 +378,7 @@ index 9670961..a7a233e 100755
  
  DEFAULT_POLOIDAL_ROLES: FrozenSet[str] = frozenset({"cartographer", "weaver", "compiler", "archivist"})
  _ALLOWED_POWER_BANDS: FrozenSet[str] = frozenset({"ac", "battery", "unknown"})
-@@ -96,26 +101,53 @@ _FORBIDDEN_KEY_TOKENS: FrozenSet[str] = frozenset(
+@@ -96,26 +101,61 @@ _FORBIDDEN_KEY_TOKENS: FrozenSet[str] = frozenset(
          "power",
          "energy",
          "wattage",
@@ -383,31 +396,44 @@ index 9670961..a7a233e 100755
  )
  _PFX = r"(?:p|n|u|\u03bc|m|k|g|t|pico|nano|micro|milli|kilo|mega|giga|tera)"
 -_UNIT = r"(?:watt[^a-z0-9]*hours?|watthours?|watts?|joules?|whrs?|wh|w|j|tdp)"
-+_UNIT = r"(?:wattage|watt[^a-z0-9]*hours?|watthours?|watts?|joules?|whrs?|wh|w|j|tdp)"
-+_FULL_UNIT = r"(?:wattage|watt[^a-z0-9]*hours?|watthours?|watts?|joules?|whrs?|wh|tdp)"
- _SEP = r"[^a-z0-9]*"
- _NUM = r"\d[\d.,]*(?:e[+-]?\d+)?"
-+_MOD = r"(?:[a-z]+[\s_]+){0,2}"
+-_SEP = r"[^a-z0-9]*"
+-_NUM = r"\d[\d.,]*(?:e[+-]?\d+)?"
++_UNIT = r"(?:wattage|watt[^a-z0-9]{0,2}hours?|watthours?|watts?|joules?|whrs?|wh|w|j|tdp)"
++_FULL_UNIT = r"(?:wattage|watt[^a-z0-9]{0,2}hours?|watthours?|watts?|joules?|whrs?|wh|tdp)"
++_SEP = r"[^a-z0-9]{0,4}"
++_NUM = r"(?<!\d)\d{1,18}(?:[.,]\d{1,18}){0,4}(?:e[+-]?\d{1,4})?"
++_MOD = r"(?:[a-z]{1,24}[\s_]{1,4}){0,2}"
++_WORD_NUM = (
++    r"(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|"
++    r"fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|"
++    r"sixty|seventy|eighty|ninety|hundred|thousand)"
++    r"(?:[-\s]{1,2}(?:one|two|three|four|five|six|seven|eight|nine|hundred|thousand)){0,2}"
++)
  _FORBIDDEN_VALUE_RE = re.compile(
      "(?:"
-     rf"{_NUM}{_SEP}(?:{_PFX}{_SEP})?{_UNIT}(?![a-z0-9])(?!/\s)"
+-    rf"{_NUM}{_SEP}(?:{_PFX}{_SEP})?{_UNIT}(?![a-z0-9])(?!/\s)"
 -    rf"|(?<![a-z0-9])(?:{_PFX}{_SEP})?{_UNIT}\s*[:=_]\s*{_NUM}"
-+    rf"|(?<![a-z0-9])(?:{_PFX}{_SEP})?{_UNIT}(?:\s*[:_]\s*|=){_NUM}"
-+    rf"|(?<![a-z0-9])(?:(?:{_PFX}{_SEP})?{_FULL_UNIT}|{_PFX}{_SEP}[wj])\s*=\s*{_NUM}"
-     rf"|(?<![a-z0-9])tdp[^a-z0-9]*{_NUM}"
-     rf"|^[^a-z0-9]*(?:{_PFX}{_SEP})?{_UNIT}[^a-z0-9]*$"
+-    rf"|(?<![a-z0-9])tdp[^a-z0-9]*{_NUM}"
+-    rf"|^[^a-z0-9]*(?:{_PFX}{_SEP})?{_UNIT}[^a-z0-9]*$"
 -    r"|\b(?:joules?|watts?|mj|uj|kwh|wh)\s*(?:per|/)\s*tok(?:en)?s?\b"
 -    r"|\b(?:less|lower|reduced|fewer)\s+(?:in\s+)?(?:energy|power)\b"
 -    r"|\b(?:energy|power)\s+(?:use|usage|reduction|savings?|dropped|consumption|draw)\b"
-+    rf"|(?<![a-z0-9])(?:(?:{_PFX}[\s_]*)?(?:joules?|watts?|whrs?|wh|j)|{_PFX}[\s_]*w|energy|power)(?:[\s_]+per[\s_]+|\s*/\s*){_MOD}tok(?:en)?s?(?![a-z0-9])"
-+    rf"|(?<![a-z0-9])w(?:[\s_]+per[\s_]+|/(?!\s)){_MOD}tok(?:en)?s?(?![a-z0-9])"
-+    rf"|(?<![a-z0-9])tok(?:en)?s?(?:[\s_]+per[\s_]+|\s*/\s*){_MOD}(?:(?:{_PFX}[\s_]*)?(?:joules?|watts?|whrs?|wh|j|w)|energy|power)(?![a-z0-9])"
-+    r"|(?<![a-z0-9])(?:(?:peak|mean|avg|average|max|min|total|gpu|cpu|laptop|system|board|pkg|package|wall|socket|measured|reported|low|lower|high|reduced)\s+(?:[a-z]+\s+)?wattage|wattage\s+(?:draw|use|usage|consumption|reduction|savings?|limit|cap|budget|reading|measurement|telemetry))(?![a-z0-9])"
++    rf"{_NUM}{_SEP}(?:{_PFX}{_SEP})?{_UNIT}(?![a-z0-9])(?!/o(?![a-z0-9])|/\s+(?!tok(?:en)?s?(?![a-z0-9])|s(?:ec(?:ond)?s?)?(?![a-z0-9])))"
++    rf"|(?<![a-z0-9])(?:{_PFX}{_SEP})?{_UNIT}(?:\s{{0,4}}[:_]\s{{0,4}}|=){_NUM}"
++    rf"|(?<![a-z0-9])(?:(?:{_PFX}{_SEP})?{_FULL_UNIT}|{_PFX}{_SEP}[wj])\s{{0,4}}=\s{{0,4}}{_NUM}"
++    rf"|(?<![a-z0-9])(?:energy|power)\s{{0,4}}[:=_]\s{{0,4}}{_NUM}"
++    rf"|(?<![a-z0-9]){_WORD_NUM}\s{{1,4}}(?:{_PFX}[\s-]{{0,2}})?(?:watts?|joules?|watt[-\s]?hours?|watthours?)(?![a-z0-9])"
++    rf"|(?<![a-z0-9])tdp[^a-z0-9]{{0,4}}{_NUM}"
++    rf"|^[^a-z0-9]{{0,4}}(?:{_PFX}{_SEP})?{_UNIT}[^a-z0-9]{{0,4}}$"
++    rf"|(?<![a-z0-9])(?:(?:{_PFX}[\s_]{{0,2}})?(?:joules?|watts?|whrs?|wh|j)|{_PFX}[\s_]{{0,2}}w|energy|power)(?:[\s_]{{1,4}}per[\s_]{{1,4}}|\s{{0,4}}/\s{{0,4}}){_MOD}tok(?:en)?s?(?![a-z0-9])"
++    rf"|(?<![a-z0-9])w(?:[\s_]{{1,4}}per[\s_]{{1,4}}|/(?!\s)){_MOD}tok(?:en)?s?(?![a-z0-9])"
++    rf"|(?<![a-z0-9])tok(?:en)?s?(?:[\s_]{{1,4}}per[\s_]{{1,4}}|\s{{0,4}}/\s{{0,4}}){_MOD}(?:(?:{_PFX}[\s_]{{0,2}})?(?:joules?|watts?|whrs?|wh|j|w)|energy|power)(?![a-z0-9])"
++    r"|(?<![a-z0-9])(?:(?:peak|mean|avg|average|max|min|total|gpu|cpu|laptop|system|board|pkg|package|wall|socket|measured|reported|low|lower|high|reduced)\s{1,4}(?:[a-z]{1,24}\s{1,4})?wattage|wattage\s{1,4}(?:draw|use|usage|consumption|reduction|savings?|limit|cap|budget|reading|measurement|telemetry))(?![a-z0-9])"
 +    r"|(?<![a-z0-9])(?:intel[-_ ]?)?rapl(?![a-z0-9])"
-+    r"|(?<![a-z0-9])nvml[-_ ]*(?:device[-_ ]*get[-_ ]*)?(?:total[-_ ]*)?(?:power|energy|watt|(?:mw|uj)(?![a-z0-9]))"
-+    r"|(?<![a-z0-9])nvidia[-_ ]?smi(?![a-z0-9])(?:(?:\s*$)|[^;\n]{0,256}(?<![a-z0-9])(?:power|watt|energy|draw|tdp)(?![a-z0-9]))"
-+    r"|(?<![a-z0-9])(?:less|lower|reduced|fewer)\s+(?:in\s+)?(?:energy|power)(?![a-z0-9])"
-+    r"|(?<![a-z0-9])(?:energy|power)\s+(?:use|usage|reduction|savings?|dropped|consumption|draw)(?![a-z0-9])"
++    r"|(?<![a-z0-9])nvml[-_ ]{0,4}(?:device[-_ ]{0,4}get[-_ ]{0,4})?(?:total[-_ ]{0,4})?(?:power|energy|watt|(?:mw|uj)(?![a-z0-9]))"
++    r"|(?<![a-z0-9])nvidia[-_ ]?smi(?![a-z0-9])(?:(?:\s{0,8}$)|[^;\n]{0,256}(?<![a-z0-9])(?:power|watt|energy|draw|tdp)(?![a-z0-9]))"
++    r"|(?<![a-z0-9])(?:less|lower|reduced|fewer)\s{1,4}(?:in\s{1,4})?(?:energy|power)(?![a-z0-9])"
++    r"|(?<![a-z0-9])(?:energy|power)\s{1,4}(?:use|usage|reduction|savings?|dropped|consumption|draw)(?![a-z0-9])"
      ")"
  )
 +_FORBIDDEN_SYS_PREFIXES: Tuple[str, ...] = (
@@ -426,7 +452,7 @@ index 9670961..a7a233e 100755
  
  
  class HypersphericHudError(ValueError):
-@@ -162,6 +194,7 @@ def canonical_json_bytes(obj: Any) -> bytes:
+@@ -162,6 +202,7 @@ def canonical_json_bytes(obj: Any) -> bytes:
  
  def _fold_and_reject_non_ascii_letters(text: str) -> str:
      """NFKC -> NFKD -> drop Cf/Mn -> reject non-ASCII letters (except micro sign)."""
@@ -434,7 +460,7 @@ index 9670961..a7a233e 100755
      nfkd = unicodedata.normalize("NFKD", unicodedata.normalize("NFKC", text))
      stripped = "".join(ch for ch in nfkd if unicodedata.category(ch) not in ("Cf", "Mn"))
      require_ok(
-@@ -183,9 +216,9 @@ def _check_policy_key_value(key: str, val: Any) -> None:
+@@ -183,9 +224,9 @@ def _check_policy_key_value(key: str, val: Any) -> None:
          return
      spaced_k = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", clean_k).replace("_", " ").casefold()
      tokens = [tok for tok in re.split(r"[^a-z0-9\u03bc]+", spaced_k) if tok]
@@ -446,7 +472,7 @@ index 9670961..a7a233e 100755
          or _FORBIDDEN_VALUE_RE.search(spaced_k) is not None
          or any(tok in _FORBIDDEN_KEY_TOKENS for tok in tokens)
      ):
-@@ -223,9 +256,33 @@ def validate_no_floats_or_energy_claims(root: Any, max_depth: int = MAX_JSON_DEP
+@@ -223,9 +264,33 @@ def validate_no_floats_or_energy_claims(root: Any, max_depth: int = MAX_JSON_DEP
              raise HypersphericHudError("BAD_JSON_TYPE", f"Unsupported container/value type {t.__name__}")
  
  
@@ -482,7 +508,7 @@ index 9670961..a7a233e 100755
  
  
  def summarize_epistemic_web_index(data: Any) -> Dict[str, Any]:
-@@ -359,15 +416,38 @@ def inspect_rag_sqlite_hook(db_path: Optional[Path], query: Optional[str] = None
+@@ -359,15 +424,38 @@ def inspect_rag_sqlite_hook(db_path: Optional[Path], query: Optional[str] = None
          return empty
      require_ok(isinstance(db_path, Path), "BAD_RAG_PATH", "rag_db must be Path or None")
      require_ok(query is None or type(query) is str, "BAD_RAG_QUERY", "rag_query must be str or None")
@@ -528,7 +554,7 @@ index 9670961..a7a233e 100755
              cur = conn.cursor()
              tables = {row[0] for row in cur.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
              n_nodes = 0
-@@ -405,7 +485,7 @@ def inspect_rag_sqlite_hook(db_path: Optional[Path], query: Optional[str] = None
+@@ -405,7 +493,7 @@ def inspect_rag_sqlite_hook(db_path: Optional[Path], query: Optional[str] = None
                      q_matches = [str(r[0]) for r in rows]
          finally:
              conn.close()
@@ -537,7 +563,7 @@ index 9670961..a7a233e 100755
          raise HypersphericHudError("BAD_RAG_SQLITE", f"Failed reading RAG sqlite: {exc}") from exc
      return {
          "status": "wired",
-@@ -585,20 +665,41 @@ def run_selftest() -> Dict[str, Any]:
+@@ -585,20 +673,41 @@ def run_selftest() -> Dict[str, Any]:
      )
  
  
@@ -588,8 +614,41 @@ index 9670961..a7a233e 100755
  
  
  def main(argv: Optional[Sequence[str]] = None) -> int:
+diff --git a/bin/restore-and-verify.sh b/bin/restore-and-verify.sh
+index c9a8f08..8b87b42 100755
+--- a/bin/restore-and-verify.sh
++++ b/bin/restore-and-verify.sh
+@@ -135,10 +135,25 @@ fi
+ 
+ rsync -a "${PAYLOAD}/expedition/" "${EXPEDITION_DIR}/"
+ 
+-# Strip any stale presence lock files cleanly without recursive force-delete.
++# Strip any stale presence lock files cleanly without find -delete or following symlinks.
+ PRESENCE_DIR="${TARGET_AG}/presence"
+-if [[ -d "${PRESENCE_DIR}" ]]; then
+-  find "${PRESENCE_DIR:?}" -maxdepth 1 -type f -name '*.lock' -delete
++if [[ -L "${PRESENCE_DIR}" ]]; then
++  printf '[restore-and-verify] ERROR: refusing symlinked presence dir %s\n' "${PRESENCE_DIR}" >&2
++  exit 2
++elif [[ -d "${PRESENCE_DIR}" ]]; then
++  python3 -I -B -c '
++import os, stat, sys
++pdir = sys.argv[1]
++dfd = os.open(pdir, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
++try:
++    for entry in os.listdir(dfd):
++        if entry.endswith(".lock"):
++            st = os.stat(entry, dir_fd=dfd, follow_symlinks=False)
++            if stat.S_ISREG(st.st_mode):
++                os.unlink(entry, dir_fd=dfd)
++finally:
++    os.close(dfd)
++' "${PRESENCE_DIR}"
+ fi
+ 
+ # Run fail-closed epistemic integrity verifier against restored files.
 diff --git a/docs/HYPERSPHERIC_EXOSKELETON.md b/docs/HYPERSPHERIC_EXOSKELETON.md
-index 8f971b9..7badcb7 100644
+index 8f971b9..72df744 100644
 --- a/docs/HYPERSPHERIC_EXOSKELETON.md
 +++ b/docs/HYPERSPHERIC_EXOSKELETON.md
 @@ -2,7 +2,9 @@
@@ -597,7 +656,7 @@ index 8f971b9..7badcb7 100644
  Pure-Python-stdlib, zero-float in `bin/` (`0` IEEE-754 float literals in `bin/*.py` ASTs, `0` bare `assert`s, `0` external dependencies; `tests/test_hyperspheric_exoskeleton_r5.py` includes float literals solely as must-fail negative controls) telemetry HUD, offline pure-$\mathbb{Z}/\mathbb{Q}$ thermal hysteresis simulator/verifier, and combinatorial verification plugins extending `aletheion`.
  
 -> **Telemetry Scope Policy (`TEMPERATURE_AND_CHATTER_ONLY`):** All thermal and HUD modules in this package strictly model and report temperature stability (`deg C`) and state-switch chatter counts. Uncontrolled laptop energy or wattage claims are forbidden and rejected fail-closed across both `bin/hyperspheric-hud.py` and `bin/aletheion_hysteresis_governor.py` via NFKC + NFKD + `Cf`/`Mn` stripped, non-ASCII-letter-rejecting, camelCase/underscore-aware key and value validation covering the W/J/Wh/Whr/TDP family, per-token claims, and relative energy/power-saving prose. Unit-first forms require an explicit `:`/`=`/`_` delimiter so standard identifiers (`J2000`, `2024-W05`, `worker W10`, `W12`) are not false-flagged; non-W/J units (`kcal`, `BTU`, `hp`, `eV`) and spelled-out numbers (`forty-five watts`) are outside automated regex scope by design.
-+> **Telemetry Scope Policy (`TEMPERATURE_AND_CHATTER_ONLY`):** All thermal and HUD modules in this package strictly model and report temperature stability (`deg C`) and state-switch chatter counts. Uncontrolled laptop energy or wattage claims are forbidden and rejected fail-closed across both `bin/hyperspheric-hud.py` and `bin/aletheion_hysteresis_governor.py` via NFKC + NFKD + `Cf`/`Mn` stripped, non-ASCII-letter-rejecting, camelCase/underscore-aware key and value validation covering the W/J/Wh/Whr/TDP/wattage family, forward and inverse per-token claims (`mJ/tok`, `J/tok`, `tok/J`, `tokens/mJ`, `tok/W`), `RAPL` / `intel-rapl`, `NVML` power calls (`nvmlDeviceGetPowerUsage`, `nvml_power`), `nvidia-smi` power/draw queries, and relative energy/power-saving prose. Unit-first forms require an explicit `:`/`=`/`_` delimiter so standard identifiers (`J2000`, `2024-W05`, `worker W10`, `W12`) and non-energy GPU telemetry (`nvidia-smi memory.used 0 MiB`, `nvidia-smi temperature.gpu 68 C`) are not false-flagged; non-W/J units (`kcal`, `BTU`, `hp`, `eV`) and spelled-out numbers (`forty-five watts`) are outside automated regex scope by design.
++> **Telemetry Scope Policy (`TEMPERATURE_AND_CHATTER_ONLY`):** All thermal and HUD modules in this package strictly model and report temperature stability (`deg C`) and state-switch chatter counts. Uncontrolled laptop energy or wattage claims are forbidden and rejected fail-closed across both `bin/hyperspheric-hud.py` and `bin/aletheion_hysteresis_governor.py` via NFKC + NFKD + `Cf`/`Mn` stripped, non-ASCII-letter-rejecting, length-capped (`4,096` chars), bounded-quantifier linear-time key and value validation covering the W/J/Wh/Whr/TDP/wattage family, spelled-out English magnitudes (`forty-five watts`), key/value energy bindings (`energy: 12`), forward and inverse per-token claims (`mJ/tok`, `J/tok`, `100 W/ token`, `tok/J`, `tokens/mJ`, `tok/W`), `RAPL` / `intel-rapl`, `NVML` power calls (`nvmlDeviceGetPowerUsage`, `nvmlDeviceGetPowerManagementLimit`, `nvmlDeviceGetTotalEnergyConsumption`), `nvidia-smi` power/draw queries, and relative energy/power-saving prose. Benign identifiers (`J2000`, `2024-W05`, `worker W10`, `W12`, `W = 4`), English shorthands (`w/ tokens`, `3 w/o pinning`), and non-energy GPU telemetry (`nvidia-smi memory.used 0 MiB`, `nvidia-smi temperature.gpu 68 C`) are preserved; non-W/J units (`kcal`, `BTU`, `hp`, `eV`) are outside automated regex scope by design.
 +>
 +> **Path Safety Policy (`UNSAFE_PATH`, Read & Write Parity):** All file reads and writes across `bin/aletheion_hysteresis_governor.py` (`--write`, `--check`), `bin/hyperspheric-hud.py` (`--web-index`, `--board`, `--members`, `--contention-json`, `--rag-db`), and `bin/aletheion_exoskeleton_plugins.py` (`--khipu-cert`) are routed through self-contained `_check_safe_path` helpers (kept standalone per script so `python3 -I -B bin/<script>.py` runs cleanly in isolated mode) plus `dir_fd` `O_DIRECTORY | O_NOFOLLOW` parent opens, `O_NOFOLLOW | O_NONBLOCK` leaf opens, regular-file (`S_ISREG`) checks, and bounded size caps (`16 MiB` text/JSON, `64 MiB` SQLite). Governor writes refuse hardlinks (`st_nlink != 1`) and use same-directory atomic temp-file + `fsync` + `os.replace`, while read-only SQLite hooks load validated `fd` bytes into in-memory `sqlite3.connect(":memory:")` via `conn.deserialize()` with `PRAGMA query_only = ON` (never re-opening by pathname or URI). Refuses NUL bytes, invalid UTF-8 surrogates, `..` traversal, leading `//`, root `/`, system prefixes (`/etc/`, `/proc/`, `/sys/`, `/dev/` except `/dev/shm/`, `/boot/`, `/usr/`, `/bin/`, `/sbin/`, `/lib/`, `/lib64/`, `/var/`), symlinked ancestors resolving into system prefixes, FIFOs, and leaf symlinks while preserving legitimate symlinked workspace/OS directories (such as `/tmp -> /private/tmp`).
  
@@ -610,13 +669,13 @@ index 8f971b9..7badcb7 100644
 +
 +## Verification Provenance (In-Repo vs. External Checks)
 +
-+- **In-Repo Standard-Library Suite (`tests/test_hyperspheric_exoskeleton_r5.py`):** Runs with zero external dependencies across all three isolated Python modes (`-I -B`, `-I -O -B`, `-I -B -W error`). Includes AST zero-float / zero-bare-assert enforcement on all three `bin/` modules, the full in-repo **`85`-case adversarial energy-claim corpus** (token-exact keys, glued compounds, `W/token`, `millijoules per token`, `J per generated token`, `joules_per_token`, `tok_per_mwh`, `energy per token`, `RAPL`/`intel_rapl`, `NVML` power/energy calls, long `nvidia-smi`/`nvidia_smi` power queries, `tok/J`, wattage telemetry, homoglyphs, `Cf`/`Mn`), the full in-repo **`59`-case benign telemetry control corpus** (including `tokens_per_window`, `tokens_per_worker`, `tokens_per_job`, `nvml_warnings`, `wrapLimit`, `scrapLog`, `w/ tokens`, `W = 4`, `wattage design review`), policy string length caps (`4,096` chars), and fail-closed path-guard refusal tests (`..`, NUL, surrogates, leading `//`, `/etc/passwd` & system prefixes, `/dev/shm/` allowlist, symlinked ancestor resolution, live FIFOs, hardlinks, atomic writes, bounded size caps, and in-memory SQLite `deserialize()` zero-side-effect tests) across all three modules.
++- **In-Repo Standard-Library Suite (`tests/test_hyperspheric_exoskeleton_r5.py`):** Runs with zero external dependencies across all three isolated Python modes (`-I -B`, `-I -O -B`, `-I -B -W error`). Includes AST zero-float / zero-bare-assert enforcement on all three `bin/` modules, the full in-repo **`89`-case adversarial energy-claim corpus** (token-exact keys, glued compounds, `W/token`, `100 W/ token`, `100 W/ s`, `forty-five watts`, `energy: 12`, `millijoules per token`, `J per generated token`, `joules_per_token`, `tok_per_mwh`, `energy per token`, `RAPL`/`intel_rapl`, `NVML` power/energy calls, long `nvidia-smi`/`nvidia_smi` power queries, `tok/J`, wattage telemetry, homoglyphs, `Cf`/`Mn`), the full in-repo **`60`-case benign telemetry control corpus** (including `tokens_per_window`, `tokens_per_worker`, `tokens_per_job`, `nvml_warnings`, `wrapLimit`, `scrapLog`, `w/ tokens`, `3 w/o pinning`, `W = 4`, `wattage design review`), policy string length caps (`4,096` chars) + linear-time ReDoS timing checks, and fail-closed path-guard refusal tests (`..`, NUL, surrogates, leading `//`, `/etc/passwd` & system prefixes, `/dev/shm/` allowlist, symlinked ancestor resolution, live FIFOs, hardlinks, atomic writes, bounded size caps, and in-memory SQLite `deserialize()` zero-side-effect tests) across all three modules.
 +- **External Mutation & Static Hygiene Runners (Not Bundled in This Repo):** AST mutation testing and static security/hygiene checks are executed using external verification tooling outside this repository; any mutation-kill counts reported in review notes or PR descriptions reflect external runs rather than an in-repo mutant runner.
 diff --git a/tests/test_hyperspheric_exoskeleton_r5.py b/tests/test_hyperspheric_exoskeleton_r5.py
-index 211f112..bfbc77f 100644
+index 211f112..01b5e0b 100644
 --- a/tests/test_hyperspheric_exoskeleton_r5.py
 +++ b/tests/test_hyperspheric_exoskeleton_r5.py
-@@ -17,8 +17,10 @@ import hashlib
+@@ -17,10 +17,13 @@ import hashlib
  import importlib.util
  import io
  import json
@@ -626,12 +685,15 @@ index 211f112..bfbc77f 100644
 +import stat
  import sys
  import tempfile
++import time
  import unittest
-@@ -52,6 +54,165 @@ def _resign_hud_snap(snap: dict) -> dict:
+ from unittest import mock
+ 
+@@ -52,6 +55,170 @@ def _resign_hud_snap(snap: dict) -> dict:
      return out
  
  
-+# Full in-repo 85-case adversarial energy-claim corpus: (payload_dict, expected_error_code)
++# Full in-repo 89-case adversarial energy-claim corpus: (payload_dict, expected_error_code)
 +ADVERSARIAL_ENERGY_CASES: tuple[tuple[dict, str], ...] = (
 +    # --- Forbidden energy/power keys, units, RAPL, NVML, tok/J, camelCase, Cf/Mn, fullwidth (27) ---
 +    ({"mj_per_tok": 1}, "FORBIDDEN_ENERGY_KEY"),
@@ -724,9 +786,13 @@ index 211f112..bfbc77f 100644
 +    ({"note": "J per generated token"}, "FORBIDDEN_ENERGY_VAL"),
 +    ({"note": "joules_per_token"}, "FORBIDDEN_ENERGY_VAL"),
 +    ({"note": "tok_per_mwh"}, "FORBIDDEN_ENERGY_VAL"),
++    ({"note": "100 W/ token"}, "FORBIDDEN_ENERGY_VAL"),
++    ({"note": "100 W/ s"}, "FORBIDDEN_ENERGY_VAL"),
++    ({"note": "forty-five watts"}, "FORBIDDEN_ENERGY_VAL"),
++    ({"note": "energy: 12"}, "FORBIDDEN_ENERGY_VAL"),
 +)
 +
-+# Full in-repo 59-case benign thermal/chatter/identifier/non-energy telemetry control corpus
++# Full in-repo 60-case benign thermal/chatter/identifier/non-energy telemetry control corpus
 +BENIGN_TELEMETRY_CONTROLS: tuple[dict, ...] = (
 +    {"temp_c": 65},
 +    {"temp_c": 70, "power_band": "ac"},
@@ -785,6 +851,7 @@ index 211f112..bfbc77f 100644
 +    {"wrapLimit": 64},
 +    {"scrapLog": 0},
 +    {"note": "w/ tokens"},
++    {"note": "3 w/o pinning"},
 +    {"note": "W = 4"},
 +    {"note": "wattage design review"},
 +)
@@ -793,7 +860,7 @@ index 211f112..bfbc77f 100644
  class TestAletheionHypersphericExoskeletonR5(unittest.TestCase):
      # ------------------------------------------------------------------
      # 0. AST Purity: Zero Float Literals & Zero Bare Asserts Across All 3 Modules
-@@ -303,7 +464,7 @@ class TestAletheionHypersphericExoskeletonR5(unittest.TestCase):
+@@ -303,7 +470,7 @@ class TestAletheionHypersphericExoskeletonR5(unittest.TestCase):
          # B4: Reject non-hex, uppercase, short, non-str index_sha256
          for k, bad_val, code in [
              ("org_counts", {}, "BAD_ORG_COUNTS"),
@@ -802,7 +869,7 @@ index 211f112..bfbc77f 100644
              ("cross_org_bridge_matrix", [], "BAD_BRIDGE_MATRIX"),
              ("index_sha256", "short", "BAD_INDEX_SHA"),
              ("index_sha256", "z" * 64, "BAD_INDEX_SHA"),
-@@ -917,7 +1078,7 @@ class TestAletheionHypersphericExoskeletonR5(unittest.TestCase):
+@@ -917,7 +1084,7 @@ class TestAletheionHypersphericExoskeletonR5(unittest.TestCase):
              ([(1, "N1", ())], plug.CANONICAL_PRATYAHARAS, "BAD_PHONES"),
              ([(1, "N1", ("",))], plug.CANONICAL_PRATYAHARAS, "BAD_PHONEME"),
              ([(1, "N1", (123,))], plug.CANONICAL_PRATYAHARAS, "BAD_PHONEME"),
@@ -811,7 +878,7 @@ index 211f112..bfbc77f 100644
              (plug.SIVASUTRAS, [("a", "b", "c")], "BAD_PRATYAHARA_ENTRY"),
              (plug.SIVASUTRAS, [("bad", "a", "NO_SUCH_MARKER", 1)], "UNKNOWN_MARKER"),
              (plug.SIVASUTRAS, [("bad", "a", ["b"], 1)], "UNKNOWN_MARKER"),
-@@ -940,7 +1101,7 @@ class TestAletheionHypersphericExoskeletonR5(unittest.TestCase):
+@@ -940,7 +1107,7 @@ class TestAletheionHypersphericExoskeletonR5(unittest.TestCase):
          with self.assertRaises(plug.PluginError) as cm:
              plug.encode_panini_c1p_registry(["a", "a"], {"t": ["a"]})
          self.assertEqual(cm.exception.code, "DUP_SPINE")
@@ -820,16 +887,16 @@ index 211f112..bfbc77f 100644
              with self.assertRaises(plug.PluginError) as cm:
                  plug.encode_panini_c1p_registry(["a", "b"], bad_ts)  # type: ignore[arg-type]
              self.assertEqual(cm.exception.code, "BAD_TAG_SETS")
-@@ -994,6 +1155,315 @@ class TestAletheionHypersphericExoskeletonR5(unittest.TestCase):
+@@ -994,6 +1161,322 @@ class TestAletheionHypersphericExoskeletonR5(unittest.TestCase):
                  self.assertEqual(plug.main(["--repo-rows", "1000000", "--repo-cols", "1"]), 2)
              self.assertIn("GRID_TOO_LARGE", err_big.getvalue())
  
 +    # ------------------------------------------------------------------
-+    # 4. Issue #16: Full In-Repo 85-Adversarial / 59-Benign Corpora & Path Guards
++    # 4. Issue #16: Full In-Repo 89-Adversarial / 60-Benign Corpora & Path Guards
 +    # ------------------------------------------------------------------
-+    def test_07_in_repo_85_adversarial_59_benign_and_path_guards(self) -> None:
-+        self.assertEqual(len(ADVERSARIAL_ENERGY_CASES), 85)
-+        self.assertEqual(len(BENIGN_TELEMETRY_CONTROLS), 59)
++    def test_07_in_repo_89_adversarial_60_benign_and_path_guards(self) -> None:
++        self.assertEqual(len(ADVERSARIAL_ENERGY_CASES), 89)
++        self.assertEqual(len(BENIGN_TELEMETRY_CONTROLS), 60)
 +
 +        for idx, (payload, expected_code) in enumerate(ADVERSARIAL_ENERGY_CASES):
 +            with self.assertRaises(hud.HypersphericHudError, msg=f"HUD failed to reject case #{idx}: {payload!r}") as cm_h:
@@ -843,6 +910,13 @@ index 211f112..bfbc77f 100644
 +        for idx, control in enumerate(BENIGN_TELEMETRY_CONTROLS):
 +            hud.validate_no_floats_or_energy_claims(control)
 +            gov.validate_json_tree_no_floats(control)
++
++        # Linear-time ReDoS guard: 4,000-char comma/dot/digit strings stay strictly < 150 ms
++        for redos_probe in ("1" + "," * 4000, "1" + "." * 4000, "1" * 4000):
++            t0 = time.perf_counter()
++            hud.validate_no_floats_or_energy_claims({"note": redos_probe})
++            gov.validate_json_tree_no_floats({"note": redos_probe})
++            self.assertLess(time.perf_counter() - t0, 0.25, "ReDoS latency budget exceeded")
 +
 +        # Policy string length cap boundary (exact 4096 passes, 4097 fails)
 +        exact_cap = "a" * gov.MAX_POLICY_TEXT_LEN

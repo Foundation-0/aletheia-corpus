@@ -114,6 +114,11 @@ class TestS159R5(unittest.TestCase):
         self.assertCode("BAD_RATIONAL", v159.parse_q, "2/4")
         self.assertCode("BAD_RATIONAL", v159.parse_q, "1/0")
         self.assertCode("BAD_RATIONAL", v159.parse_q, "3/4\n")
+        self.assertEqual(v159.parse_q(("9" * v159._MAX_JSON_INT_DIGITS) + "/1"), Fraction(int("9" * v159._MAX_JSON_INT_DIGITS), 1))
+        self.assertEqual(v159.parse_q("-" + ("9" * v159._MAX_JSON_INT_DIGITS) + "/1"), Fraction(-int("9" * v159._MAX_JSON_INT_DIGITS), 1))
+        self.assertEqual(v159.parse_q("1/" + ("9" * v159._MAX_JSON_INT_DIGITS)), Fraction(1, int("9" * v159._MAX_JSON_INT_DIGITS)))
+        self.assertCode("BAD_RATIONAL", v159.parse_q, ("9" * 4400) + "/1")
+        self.assertCode("BAD_RATIONAL", v159.parse_q, "1/" + ("9" * 4400))
         self.assertCode("BAD_JSON", v159.canonical_json_bytes, {"x": object()})
         self.assertFalse(v159.is_hex64("z" * 64))
         self.assertFalse(v159.is_hex64("a" * 64 + "\n"))
@@ -143,6 +148,8 @@ class TestS159R5(unittest.TestCase):
             "45\ufeffW", "45\u00adW",
             "j/tok", "1 j/ tok", "tokens_per_joule", "x_nvml_y", "wa\u0000tt",
             "45.0% of stock power", "energy per token", "power-savings", "W 45.2", "W/tok",
+            "forty-five watts", "energy: 12", "power = 45", "nvmlDeviceGetTotalEnergyConsumption",
+            "tok_per_mwh", "J/token",
         )
         good_values = (
             "5 ms", "latency 12", "70 C", "78\u00b0C", "70/78/85 C knees", "5 C deadband",
@@ -154,9 +161,10 @@ class TestS159R5(unittest.TestCase):
             "J2000 epoch-like", "J2000.0", "worker T10", "2024-W05", "sprint-W12", "node-w10",
             "q4-w3", "W-2", "W12", "kW12", "bench w/ perf counters", "taskset -c 3 w/ 5 reps",
             "12 ms/tok", "sm_clock 2100 MHz", "0.9 V", "1024 MiB/s",
+            "j = 3", "3 w/o pinning",
         )
-        self.assertEqual(len(bad_values), 84)
-        self.assertEqual(len(good_values), 50)
+        self.assertEqual(len(bad_values), 90)
+        self.assertEqual(len(good_values), 52)
         for bad in bad_values:
             self.assertTrue(v159.is_forbidden_energy_value(bad), f"must reject {bad!r}")
         for good in good_values:

@@ -8,7 +8,7 @@ STRICT OWNER LAPTOP ENERGY POLICY (2026-11-26):
 
 WEIGHT-HYGIENE INVARIANT:
   - WEIGHTS = 0 inside expedition/ (refuses any checkpoint/export path inside expedition/).
-  - Stages SOP-13 candidate under /home/shahid/hf-releases/holosphere-v4-monarch2-sm86-15m/
+  - Stages SOP-13 candidate under <EXTERNAL_HF_RELEASES_DIR>/holosphere-v4-monarch2-sm86-15m/
     with ZERO Hugging Face uploads.
 """
 
@@ -1235,7 +1235,7 @@ def run_s159(
             src_greedy_64 = src_lg_64_cpu.argmax(dim=-1).tolist()
         del ref_model_cpu
 
-        # 5. Export SOP-13 Candidate to /home/shahid/hf-releases/holosphere-v4-monarch2-sm86-15m/
+        # 5. Export SOP-13 Candidate to <EXTERNAL_HF_RELEASES_DIR>/holosphere-v4-monarch2-sm86-15m/
         sys.stderr.write("[S159] Exporting lossless A_16 + FP16 Monarch-2 SOP-13 bundle...\n")
         sys.stderr.flush()
         if safe_hf_dir.exists():

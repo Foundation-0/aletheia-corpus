@@ -13,7 +13,7 @@ Zero-float, zero-ast.Div, pure-stdlib, self-bound on-disk verifier enforcing:
      2-stage (256/256) Monarch reachability, and [16,11,4] SECDED 16/16 SEC heal + DED detect.
   5. Exact pure-Q recomputation of Row0/Row3 comparisons across T=512/2048/8192, FP16 quant diff,
      decode tok/s = 1e6 / us, G1_flagship_quality, G2_a16_secded_export_and_rollback, verdict
-     (--require-verdict), and 84/84 bad / 50/50 good uncontrolled-laptop energy guard.
+     (--require-verdict), and 90/90 bad / 52/52 good uncontrolled-laptop energy guard.
 
 SPDX-License-Identifier: Apache-2.0
 """
@@ -194,17 +194,26 @@ _FORBIDDEN_COMPACT_KEY_RE = re.compile(
 )
 _ENERGY_PFX = r"(?:p|n|u|\u03bc|m|k|g|t|pico|nano|micro|milli|kilo|mega|giga|tera)"
 _ENERGY_UNIT = r"(?:watt[^a-z0-9]*hours?|watthours?|watts?|joules?|whrs?|wh|w|j|tdp)"
+_ENERGY_UNIT_LABELED = r"(?:watt[^a-z0-9]*hours?|watthours?|watts?|joules?|whrs?|wh|w|tdp)"
 _ENERGY_SEP = r"[^a-z0-9]*"
 _ENERGY_NUM = r"\d+(?:[.,]\d+)*(?:e[+-]?\d+)?"
+_ENERGY_WORD_NUM = (
+    r"(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|"
+    r"fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|"
+    r"ninety|hundred|thousand)"
+)
 _FORBIDDEN_ENERGY_VALUE_RE = re.compile(
     "(?:"
-    rf"{_ENERGY_NUM}{_ENERGY_SEP}(?:{_ENERGY_PFX}{_ENERGY_SEP})?{_ENERGY_UNIT}(?![a-z0-9])(?!/\s)"
-    rf"|(?<![a-z0-9])(?:{_ENERGY_PFX}{_ENERGY_SEP})?{_ENERGY_UNIT}(?:\s*[:=]\s*|\s+){_ENERGY_NUM}(?![a-z0-9])"
+    rf"{_ENERGY_NUM}{_ENERGY_SEP}(?:{_ENERGY_PFX}{_ENERGY_SEP})?{_ENERGY_UNIT}(?![a-z0-9])(?!/\s|/[oO](?![a-z0-9]))"
+    rf"|(?<![a-z0-9])(?:(?:{_ENERGY_PFX}{_ENERGY_SEP})?{_ENERGY_UNIT_LABELED}|{_ENERGY_PFX}{_ENERGY_SEP}j)(?:\s*[:=]\s*|\s+){_ENERGY_NUM}(?![a-z0-9])"
+    rf"|(?<![a-z0-9])j\s*:\s*{_ENERGY_NUM}(?![a-z0-9])"
+    rf"|(?<![a-z0-9])(?:energy|power)(?:\s*[:=]\s*|\s+){_ENERGY_NUM}(?![a-z0-9])"
+    rf"|(?<![a-z0-9]){_ENERGY_WORD_NUM}(?:[\s-]+{_ENERGY_WORD_NUM}){{0,4}}[\s-]+(?:(?:pico|nano|micro|milli|kilo|mega|giga|tera)[\s-]*)?(?:watts?|joules?|watt[\s-]*hours?)(?![a-z0-9])"
     rf"|(?<![a-z0-9])tdp[^a-z0-9]*{_ENERGY_NUM}"
     rf"|^[^a-z0-9]*(?:{_ENERGY_PFX}{_ENERGY_SEP})?{_ENERGY_UNIT}[^a-z0-9]*$"
     r"|(?:^|[^a-z0-9])(?:(?:p|n|u|\u03bc|m|k|g|t)?(?:joules?|watts?|j|wh)|kwh|mwh|energy|power)[\s_-]*(?:per|/)[\s_-]*tok(?:en)?s?(?:$|[^a-z0-9])"
     r"|(?:^|[^a-z0-9])(?:p|n|u|\u03bc|m|k|g|t)?w/tok(?:en)?s?(?:$|[^a-z0-9])"
-    r"|(?:^|[^a-z0-9])tok(?:en)?s?[\s_-]*(?:per|/)[\s_-]*(?:(?:p|n|u|\u03bc|m|k|g|t)?(?:j|joules?|watts?)|wh|kwh|mwh)(?:$|[^a-z0-9])"
+    r"|(?:^|[^a-z0-9])tok(?:en)?s?[\s_-]*(?:per|/)[\s_-]*(?:(?:p|n|u|\u03bc|m|k|g|t)?(?:j|joules?|watts?|wh)|kwh|mwh)(?:$|[^a-z0-9])"
     r"|(?:^|[^a-z0-9])per[\s_-]+(?:(?:p|n|u|\u03bc|m|k|g|t)?(?:watts?|joules?)|w|j)(?:$|[^a-z0-9])"
     r"|(?:rapl|nvml|nvidia[\s_-]*smi|(?:^|[^a-z0-9])mah(?:$|[^a-z0-9]))"
     r"|(?:^|[^a-z0-9])(?:less|lower|reduced|fewer)[\s_-]+(?:in[\s_-]+)?(?:energy|power)(?:$|[^a-z0-9])"
@@ -393,6 +402,12 @@ def format_q(val: Fraction) -> str:
 def parse_q(raw: Any, *, code: str = "BAD_RATIONAL") -> Fraction:
     require_ok(type(raw) is str and bool(_Q_STR_RE.match(raw)), code, f"invalid rational: {raw!r}")
     num_s, den_s = raw.split("/", 1)
+    num_digits = num_s[1:] if num_s.startswith("-") else num_s
+    require_ok(
+        len(num_digits) <= _MAX_JSON_INT_DIGITS and len(den_s) <= _MAX_JSON_INT_DIGITS,
+        code,
+        f"rational exceeds {_MAX_JSON_INT_DIGITS} digits",
+    )
     q = Fraction(int(num_s), int(den_s))
     require_ok(format_q(q) == raw, code, f"non-canonical rational: {raw!r}")
     return q

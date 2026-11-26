@@ -1,0 +1,678 @@
+diff --git a/README.md b/README.md
+index 324d01a..6da6192 100644
+--- a/README.md
++++ b/README.md
+@@ -13,7 +13,7 @@
+ | **Mode 1 (`telemetry-only`, Default)** | Default (`0` flags) | `intel-rapl` (`pkg_w`, `core_w`, `uncore_w`, `psys_w` via verified sysfs realpath confinement), `nvidia-smi`/NVML (`gpu_power_w`, `sm_clock_mhz`, `SwPowerCap`), `/proc/stat` IRQ/ctxt, `cpufreq` | `/dev/video*`, `/dev/media*`, `/dev/char/81:*`, V4L2, symlinks, IR LEDs (`ERR_CAMERA_FORBIDDEN`); `/dev/snd/*`, ALSA/PipeWire audio (`ERR_DMIC_DISABLED_DEFAULT`) |
+ | **Mode 2 (`dmic-authorized`, Opt-In)** | `--enable-dmic-authorized` + `--authorize-audio-window-sec (0, 300]` + `--pi-authorization-token` (monotonic deadline, token redacted from `repr`) | Mode 1 + `48 kHz` 4-ch DMIC ultrasonic summary statistics (`A1`, `A2`, `A3-62us`, `A5-80ms`) with `AV=0` (zero waveform persistence) | `/dev/video*`, `/dev/media*`, `/dev/char/81:*`, V4L2, IR LEDs (`ERR_CAMERA_FORBIDDEN`); expired windows (`ERR_AUDIO_WINDOW_EXPIRED`) |
+ 
+-> **Camera Exclusion Rationale:** Prior externally reported `141 W` CPU+GPU sensor characterization established that optical RGB/IR camera channels carry zero silicon workload signal (`<= 2.36 ppm` floor), so camera and V4L2 endpoints (including unnormalized paths, `..` traversals, symlinks, and major-`81` char nodes) are permanently refused across every mode.
++> **Camera Exclusion Rationale:** Prior externally reported CPU+GPU sensor characterization established that optical RGB/IR camera channels carry zero silicon workload signal (`<= 2.36 ppm` floor), so camera and V4L2 endpoints (including unnormalized paths, `..` traversals, symlinks, and major-`81` char nodes) are permanently refused across every mode.
+ 
+ ---
+ 
+@@ -55,7 +55,7 @@
+ 
+ - **Companion Live RTX 3080 (`GA104M`, `sm_86`) `.sys` Canary Receipts (latency and canary figures pinned to [`Moissanite-Labs/silikernels`](https://github.com/Moissanite-Labs/silikernels) main [`b3712675`](https://github.com/Moissanite-Labs/silikernels/commit/b37126752e948a2dbf5d6275d52c2a5200ec65db), the merge of [`silikernels#4`](https://github.com/Moissanite-Labs/silikernels/pull/4) @ [`437e52c0`](https://github.com/Moissanite-Labs/silikernels/commit/437e52c069fb3fd0042b0b4d137d22189152a481) with the same tree; companion kernel PR [`Moissanite-Labs/holosphere#3`](https://github.com/Moissanite-Labs/holosphere/pull/3) @ `6f75548d`; not derived inside `silisense`):**
+   - *V1 Inline SECDED Kernel ([`249.37 us/tok`](https://github.com/Moissanite-Labs/silikernels/blob/b37126752e948a2dbf5d6275d52c2a5200ec65db/receipts/s117_live_rtx3080_zone_b_results.json) baseline, receipt `uniform_cell_16warp_d512.t8192_us_per_tok = 249.3671`):* `0` PCIe atomic writes on clean cycles, **`16/16` single-bit LSB faults healed inline (`max_abs_diff = 0.0`, bit-exact output byte)**, and **`1/1` DED double-bit fault flagged with zero silent miscorrection**.
+-  - *V2 `16`-Warp `d=512` Fused Kernel ([`26.21 us/tok`](https://github.com/Moissanite-Labs/silikernels/blob/b37126752e948a2dbf5d6275d52c2a5200ec65db/receipts/s117_live_v2_d512_zone_b_results.json) CellOp, receipt `cellop_only_12L_d512.t8192_us_per_tok = 26.2082`; [`27.41 us/tok`](https://github.com/Moissanite-Labs/silikernels/blob/b37126752e948a2dbf5d6275d52c2a5200ec65db/receipts/s117_live_v2_d512_zone_b_results.json) E2E with `0 B` tied `FWHT256` LM head, receipt `full_e2e_fwht256_12L_d512.t8192_us_per_tok = 27.4079`, [`9.097×`](https://github.com/Moissanite-Labs/silikernels/blob/b37126752e948a2dbf5d6275d52c2a5200ec65db/receipts/s117_live_v2_d512_zone_b_results.json) over V1, receipt `speedup_vs_v1_249_32us = 9.0967`, `1.83e-7` parity vs FP64 dense; Zone-B [`receipt_sha256 = 699c3d05…`](https://github.com/Moissanite-Labs/silikernels/blob/b37126752e948a2dbf5d6275d52c2a5200ec65db/receipts/mlos_zone_b_s117_v2_d512.json)):* `0` PCIe atomic writes on clean cycles, **`16/16` SEC `0.0` bit-exact across all `512` hidden floats, `256` logits, and output byte**, and **`1/1` DED flagged with zero silent miscorrection**.
++  - *V2 `16`-Warp `d=512` Fused Kernel ([`26.21 us/tok`](https://github.com/Moissanite-Labs/silikernels/blob/b37126752e948a2dbf5d6275d52c2a5200ec65db/receipts/s117_live_v2_d512_zone_b_results.json) CellOp, receipt `cellop_only_12L_d512.t8192_us_per_tok = 26.2082`; [`27.41 us/tok`](https://github.com/Moissanite-Labs/silikernels/blob/b37126752e948a2dbf5d6275d52c2a5200ec65db/receipts/s117_live_v2_d512_zone_b_results.json) E2E with `0 B` tied `FWHT256` LM head, receipt `full_e2e_fwht256_12L_d512.t8192_us_per_tok = 27.4079`, **`9.098×`** against the pinned `249.3671 us/tok` V1 baseline — note the receipt field [`speedup_vs_v1_249_32us = 9.0967`](https://github.com/Moissanite-Labs/silikernels/blob/b37126752e948a2dbf5d6275d52c2a5200ec65db/receipts/s117_live_v2_d512_zone_b_results.json) divides the older fixed `249.32 us/tok` reference constant, `1.83e-7` parity vs FP64 dense; Zone-B [`receipt_sha256 = 699c3d05…`](https://github.com/Moissanite-Labs/silikernels/blob/b37126752e948a2dbf5d6275d52c2a5200ec65db/receipts/mlos_zone_b_s117_v2_d512.json)):* `0` PCIe atomic writes on clean cycles, **`16/16` SEC `0.0` bit-exact across all `512` hidden floats, `256` logits, and output byte**, and **`1/1` DED flagged with zero silent miscorrection**.
+   - *V3 `16`-Warp `d=512` Frontier Kernel ([`20.50 us/tok`](https://github.com/Moissanite-Labs/silikernels/blob/b37126752e948a2dbf5d6275d52c2a5200ec65db/receipts/s117_v3_frontier_live_gpu_results.json) `T=8192` CUDA-graph CellOp, receipt `v3_d512.cellop_graph_us_per_tok_8192 = 20.5038`; [`21.52 us/tok`](https://github.com/Moissanite-Labs/silikernels/blob/b37126752e948a2dbf5d6275d52c2a5200ec65db/receipts/s117_v3_frontier_live_gpu_results.json) `T=16384` E2E, receipt `v3_d512.e2e_graph_us_per_tok_16384 = 21.5184`; Zone-B [`receipt_sha256 = feecc748…`](https://github.com/Moissanite-Labs/silikernels/blob/b37126752e948a2dbf5d6275d52c2a5200ec65db/receipts/mlos_zone_b_s117_v3_frontier.json)):* `0` clean PCIe writes, **`16/16` SEC `0.0` bit-exact**, and **`1/1` DED flagged**.
+   - **Energy figures in those receipts are uncontrolled and provisional.** Recent laptop runs were not controlled (the machine was moved, in use, or unplugged). Neither the previous pin nor the replay at `b3712675` is a controlled energy result, and the `mJ/tok` fields are not reported here as a result.
+ - **Honest `0/48 -> 48/48` Vmin Carry-Path Upper-Bit Closure:** Standard `[16, 11, 4]` LSB parity detects `16/16` LSB flips and `120/120` 2-bit LSB pairs, but detects **`0/48`** single bit flips in signed-nibble upper bits `1..3` (which carry-path timing violations can flip directly). `silisense/razor.py` and `include/razor_abi_4byte_sys.h` close **`48/48` (`100%`)** of upper-bit single faults via:
+@@ -68,12 +68,13 @@
+ 
+ ---
+ 
+-## Live Mode-1 RTX 3080 (`GA104M` + `i9-11980HK`, `90 W` Cap) Empirical Calibration (`PREREG-S115`)
++## Uncontrolled RTX 3080 Laptop (`GA104M` + `i9-11980HK`) Mode-1 Calibration (`PREREG-S115`)
+ 
+-Evaluated live in Mode 1 (`telemetry-only`, `0` audio/camera/IR opens) across `3` seeds (`[42, 137, 2026]`):
+-- **`H15a` (`FALSIFIED` under Mode-1 NVML ZOH):** Warp-fused `HoloSphere-V2` (`sm_86`) cut training energy by **`5.97×` (`11.16` vs `66.59 mJ/tok`, `6.30×` faster)** and `OP1_SEAM1` leverage shock by **`-45.7%`**, with non-Gaussian `A7` uncore copula MI confirmed at `z_iaaft = +5.50σ` (unpooled per-trace `m=3` `p_Holm = 0.00375 < 0.005`; campaign-wide Holm-Bonferroni yields `0` survivors at `α = 0.005` in the companion `PREREG-S115` evidence release @ `00e83534d0f9`), while `~10 Hz` NVML power-register zero-order hold (`ZOH`) masked sub-millisecond `A3` shockwaves (`A7` `-14.66%` vs `-20%` gate).
+-- **`H15b` (`FALSIFIED` vs `-25%` gate; `-9.30%` live stall reduction):** Closed-loop `PrecursorThrottleGovernor` (`f*tau = 0.10 < 1/6`, `g_min = 0.72`) reduced `SwPowerCap` stall fraction by **`-9.30%` (`z = -7.922`, `p_t(df=2) = 0.0156`)** and step `mJ/tok` CV by **`-11.41%` (`z = -2.098`)** vs `NoGovernor` (`-5.63%` vs duty-matched `Shuffled-Trigger-Control`), establishing the Mode-1 vs Mode-2 (`48 kHz` DMIC) precursor bandwidth ceiling.
+-- **`H15c` (`FALSIFIED`; Anti-Goodhart Ratchet Verified Live):** Bare-metal `sm_86` (`B=16`) achieved `0.1901–0.1941 mJ·ms/tok²` 3-seed mean sustained `EDP` across scalar baselines (Seed-42 Composite reached `0.1837`, `+14.16%`); `FiveGateAntiGoodhartRatchet` (`G1..G5` over `Fraction`) returned **`accepted = false` on `3/3` seeds** (with `G5` tripping `9/9` under ZOH-inflated `|z_A3|`, while `G2+G3` selectively rejected the degraded Seeds `137`/`2026`).
++> **Uncontrolled Laptop & Timing Disclaimer:** The live Mode-1 (`telemetry-only`, `0` audio/camera/IR opens) calibration below ran on an uncontrolled RTX 3080 Laptop (`GA104M` + `i9-11980HK`) across `3` seeds (`[42, 137, 2026]`). All laptop power, energy, and `EDP` figures from that campaign are uncontrolled and provisional and are intentionally omitted here (matching the energy disclaimer above). In addition, the companion `PREREG-S115` specification file was first committed after the live laptop run ended (disclosed as a post-run documentation commit rather than a pre-run cryptographic timestamp).
++
++- **`H15a` (`FALSIFIED` under Mode-1 NVML ZOH):** Warp-fused `HoloSphere-V2` (`sm_86`) reduced `OP1_SEAM1` leverage shock by **`-45.7%`**; non-Gaussian `A7` uncore copula MI reached `z_iaaft = +5.50σ` in exploratory unpooled per-trace testing (`m=3`, `p_Holm = 0.00375`), which is **not confirmed** under campaign-wide Holm-Bonferroni correction (`0` survivors at `α = 0.005` in the companion `PREREG-S115` evidence release @ `00e83534d0f9`), while `~10 Hz` NVML power-register zero-order hold (`ZOH`) masked sub-millisecond `A3` shockwaves (`A7` `-14.66%` vs `-20%` gate).
++- **`H15b` (`FALSIFIED` vs `-25%` gate; `-9.30%` live stall reduction):** Closed-loop `PrecursorThrottleGovernor` (`f*tau = 0.10 < 1/6`, `g_min = 0.72`) reduced `SwPowerCap` stall fraction by **`-9.30%` (`z = -7.922`, small-sample `p_t(df=2) = 0.0156`; `n=3` paired contrast family uncorrected)** vs `NoGovernor` (`-5.63%` vs duty-matched `Shuffled-Trigger-Control`), establishing the Mode-1 vs Mode-2 (`48 kHz` DMIC) precursor bandwidth ceiling.
++- **`H15c` (`FALSIFIED`; Anti-Goodhart Ratchet Verified Live):** On bare-metal `sm_86` (`B=16`, uncontrolled laptop campaign), `FiveGateAntiGoodhartRatchet` (`G1..G5` over `Fraction`) returned **`accepted = false` on `3/3` seeds** (with `G5` tripping `9/9` under ZOH-inflated `|z_A3|`, while `G2+G3` selectively rejected the degraded Seeds `137`/`2026`).
+ 
+ ---
+ 
+diff --git a/silisense/readme_pins.py b/silisense/readme_pins.py
+new file mode 100644
+index 0000000..59b4fa3
+--- /dev/null
++++ b/silisense/readme_pins.py
+@@ -0,0 +1,334 @@
++#!/usr/bin/env python3
++"""Pure-Q README-vs-Receipt Pin & Uncontrolled-Laptop-Energy Hygiene Verifier for SiliSense.
++
++Verifies without floating-point arithmetic:
++  1. Every companion `Moissanite-Labs/silikernels` `b3712675` receipt pin and rounded
++     display figure in `README.md` matches the exact rational rounding of the receipt
++     values (including explicit distinction between `9.098×` against the pinned
++     `249.3671 us/tok` V1 baseline and `speedup_vs_v1_249_32us = 9.0967` against the
++     older fixed `249.32 us/tok` reference constant).
++  2. When a companion `silikernels` checkout is provided via `--silikernels-root`,
++     loads all five committed `b3712675` receipt JSONs with duplicate-key refusal and
++     exact string-preserved numbers (`parse_float=str`), proving zero drift between
++     `README.md` and the live receipt files.
++  3. Zero stale `44eccad8` pins and zero uncontrolled laptop energy/watt claims
++     (`mJ/tok`, `mJ·ms/tok`, `90 W`, `141 W`) appear in `README.md`, with explicit
++     uncontrolled-laptop disclaimers on both the companion receipts and H15 section.
++"""
++
++from __future__ import annotations
++
++import argparse
++from fractions import Fraction
++import hashlib
++import json
++import os
++from pathlib import Path
++import re
++import stat
++import sys
++from typing import Any, Sequence
++
++MAX_FILE_BYTES = 4 * 1024 * 1024
++
++REPO_ROOT = Path(__file__).resolve().parent.parent
++if str(REPO_ROOT) not in sys.path:
++    sys.path.insert(0, str(REPO_ROOT))
++
++from silisense.errors import SiliSenseError, require_ok
++
++PINNED_SILIKERNELS_COMMIT = "b37126752e948a2dbf5d6275d52c2a5200ec65db"
++PINNED_SILIKERNELS_SHORT = "b3712675"
++STALE_SILIKERNELS_SHORT = "44eccad8"
++
++PINNED_RECEIPT_VALUES: dict[str, str] = {
++    "v1_t8192_us_per_tok": "249.3671",
++    "v2_cellop_t8192_us_per_tok": "26.2082",
++    "v2_e2e_t8192_us_per_tok": "27.4079",
++    "v2_speedup_vs_v1_249_32us": "9.0967",
++    "v2_zone_b_receipt_sha256_prefix": "699c3d05",
++    "v3_cellop_graph_us_per_tok_8192": "20.5038",
++    "v3_e2e_graph_us_per_tok_16384": "21.5184",
++    "v3_zone_b_receipt_sha256_prefix": "feecc748",
++}
++
++RECEIPT_RELPATHS: dict[str, str] = {
++    "v1_results": "receipts/s117_live_rtx3080_zone_b_results.json",
++    "v2_results": "receipts/s117_live_v2_d512_zone_b_results.json",
++    "v3_results": "receipts/s117_v3_frontier_live_gpu_results.json",
++    "v2_zone_b": "receipts/mlos_zone_b_s117_v2_d512.json",
++    "v3_zone_b": "receipts/mlos_zone_b_s117_v3_frontier.json",
++}
++
++_V1_OLD_REF_US_Q = Fraction(24932, 100)
++_DECIMAL_RE = re.compile(r"^[0-9]+(?:\.[0-9]+)?$")
++_HEX_PREFIX8_RE = re.compile(r"^[0-9a-f]{8}$")
++_HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
++_FORBIDDEN_README_ENERGY_RE = re.compile(
++    r"(?:\b\d+(?:\.\d+)?\s*(?:mJ/tok|mJ·ms/tok|mJ\s*·\s*ms/tok)|\b(?:90|141)\s*W\b|\b5\.97×|\b11\.16\b|\b66\.59\b|\b0\.989\b|\b1\.3076\b|\b2\.2275\b|\b0\.1901\b|\b0\.1837\b)",
++    re.IGNORECASE,
++)
++
++
++def _no_dup_pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
++    out: dict[str, Any] = {}
++    for key, val in pairs:
++        require_ok(key not in out, "ERR_DUP_JSON_KEY", f"duplicate JSON key: {key!r}")
++        out[key] = val
++    return out
++
++
++def _reject_non_finite(token: str) -> Any:
++    raise SiliSenseError("ERR_NON_FINITE_JSON", f"non-finite JSON constant: {token!r}")
++
++
++def _read_regular_file_bytes_nofollow(path: Path, *, missing_code: str) -> bytes:
++    """Read regular non-symlink file bytes via O_NOFOLLOW + S_ISREG + bounded byte cap."""
++    require_ok(isinstance(path, Path), "ERR_BAD_PATH", "path must be Path")
++    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
++    try:
++        fd = os.open(str(path), flags)
++    except OSError as exc:
++        if path.is_symlink():
++            raise SiliSenseError("ERR_SYMLINK_FORBIDDEN", f"symlink forbidden: {path.name}") from exc
++        raise SiliSenseError(missing_code, f"cannot open file: {path.name}") from exc
++    try:
++        st = os.fstat(fd)
++        require_ok(stat.S_ISREG(st.st_mode), "ERR_NOT_REGULAR_FILE", f"not a regular file: {path.name}")
++        with os.fdopen(fd, "rb", closefd=False) as fh:
++            data = fh.read(MAX_FILE_BYTES + 1)
++    finally:
++        os.close(fd)
++    require_ok(len(data) <= MAX_FILE_BYTES, "ERR_FILE_TOO_LARGE", f"file exceeds {MAX_FILE_BYTES} B")
++    return data
++
++
++def _load_receipt_json_exact(path: Path) -> dict[str, Any]:
++    raw_bytes = _read_regular_file_bytes_nofollow(path, missing_code="ERR_MISSING_RECEIPT")
++    try:
++        raw_text = raw_bytes.decode("utf-8")
++        parsed = json.loads(
++            raw_text,
++            object_pairs_hook=_no_dup_pairs,
++            parse_float=str,
++            parse_constant=_reject_non_finite,
++        )
++    except SiliSenseError:
++        raise
++    except (UnicodeDecodeError, ValueError) as exc:
++        raise SiliSenseError("ERR_RECEIPT_PARSE", str(exc)) from exc
++    require_ok(type(parsed) is dict, "ERR_RECEIPT_TYPE", f"receipt must be dict: {path.name}")
++    return parsed
++
++
++def decimal_str_to_q(text: Any) -> Fraction:
++    """Parse a non-negative decimal string into an exact Fraction without floats."""
++    require_ok(type(text) is str and bool(_DECIMAL_RE.match(text)), "ERR_BAD_DECIMAL", f"bad decimal: {text!r}")
++    if "." in text:
++        whole, frac = text.split(".", 1)
++        scale = 10 ** len(frac)
++        return Fraction(int(whole) * scale + int(frac), scale)
++    return Fraction(int(text), 1)
++
++
++def round_half_up_q(val: Fraction, places: int) -> str:
++    """Exact pure-Q half-up rounding of a non-negative Fraction to `places` decimals."""
++    require_ok(isinstance(val, Fraction) and val >= Fraction(0, 1), "ERR_BAD_Q", "val must be non-negative Fraction")
++    require_ok(type(places) is int and 0 <= places <= 6, "ERR_BAD_PLACES", f"bad places: {places!r}")
++    scale = 10 ** places
++    scaled = (2 * val.numerator * scale + val.denominator) // (2 * val.denominator)
++    if places == 0:
++        return str(scaled)
++    whole, frac = divmod(scaled, scale)
++    return f"{whole}.{frac:0{places}d}"
++
++
++def q_div(a: Fraction, b: Fraction) -> Fraction:
++    """Exact rational division without ast.Div."""
++    require_ok(isinstance(a, Fraction) and isinstance(b, Fraction), "ERR_BAD_Q", "a and b must be Fraction")
++    require_ok(b != Fraction(0, 1), "ERR_ZERO_DIV", "division by zero")
++    return Fraction(a.numerator * b.denominator, a.denominator * b.numerator)
++
++
++def _as_decimal_str(raw: Any, name: str) -> str:
++    if type(raw) is int:
++        return str(raw)
++    require_ok(type(raw) is str and bool(_DECIMAL_RE.match(raw)), "ERR_RECEIPT_FIELD", f"{name} must be decimal")
++    return raw
++
++
++def _require_hex64(raw: Any, name: str) -> str:
++    require_ok(type(raw) is str and bool(_HEX64_RE.match(raw)), "ERR_RECEIPT_SHA", f"{name} must be 64-hex")
++    return raw
++
++
++def load_silikernels_receipt_pins(silikernels_root: Path) -> dict[str, str]:
++    """Read the 8 pinned latency and Zone-B digest values directly from companion silikernels receipts."""
++    require_ok(isinstance(silikernels_root, Path), "ERR_BAD_ROOT", "silikernels_root must be Path")
++    v1 = _load_receipt_json_exact(silikernels_root.joinpath(RECEIPT_RELPATHS["v1_results"]))
++    v2 = _load_receipt_json_exact(silikernels_root.joinpath(RECEIPT_RELPATHS["v2_results"]))
++    v3 = _load_receipt_json_exact(silikernels_root.joinpath(RECEIPT_RELPATHS["v3_results"]))
++    zb2 = _load_receipt_json_exact(silikernels_root.joinpath(RECEIPT_RELPATHS["v2_zone_b"]))
++    zb3 = _load_receipt_json_exact(silikernels_root.joinpath(RECEIPT_RELPATHS["v3_zone_b"]))
++
++    v1_bm = v1.get("bare_metal_rtx3080")
++    v1_blk = v1_bm.get("uniform_cell_16warp_d512") if type(v1_bm) is dict else None
++    v2_cell = v2.get("cellop_only_12L_d512")
++    v2_e2e = v2.get("full_e2e_fwht256_12L_d512")
++    v3_blk = v3.get("v3_d512")
++    require_ok(
++        type(v1_blk) is dict and type(v2_cell) is dict and type(v2_e2e) is dict and type(v3_blk) is dict,
++        "ERR_RECEIPT_SHAPE",
++        "missing expected section in silikernels receipts",
++    )
++
++    v2_zb_sha = _require_hex64(zb2.get("receipt_sha256"), "zb2.receipt_sha256")
++    v3_zb_sha = _require_hex64(zb3.get("receipt_sha256"), "zb3.receipt_sha256")
++    require_ok(v2.get("mlos_zone_b_receipt_sha256") == v2_zb_sha, "ERR_RECEIPT_CROSS_SHA", "v2 Zone-B sha mismatch")
++    require_ok(v3.get("mlos_zone_b_receipt_sha256") == v3_zb_sha, "ERR_RECEIPT_CROSS_SHA", "v3 Zone-B sha mismatch")
++
++    return {
++        "v1_t8192_us_per_tok": _as_decimal_str(v1_blk.get("t8192_us_per_tok"), "v1_t8192_us_per_tok"),
++        "v2_cellop_t8192_us_per_tok": _as_decimal_str(v2_cell.get("t8192_us_per_tok"), "v2_cellop_t8192_us_per_tok"),
++        "v2_e2e_t8192_us_per_tok": _as_decimal_str(v2_e2e.get("t8192_us_per_tok"), "v2_e2e_t8192_us_per_tok"),
++        "v2_speedup_vs_v1_249_32us": _as_decimal_str(v2_e2e.get("speedup_vs_v1_249_32us"), "v2_speedup_vs_v1_249_32us"),
++        "v2_zone_b_receipt_sha256_prefix": v2_zb_sha[:8],
++        "v3_cellop_graph_us_per_tok_8192": _as_decimal_str(
++            v3_blk.get("cellop_graph_us_per_tok_8192"), "v3_cellop_graph_us_per_tok_8192"
++        ),
++        "v3_e2e_graph_us_per_tok_16384": _as_decimal_str(
++            v3_blk.get("e2e_graph_us_per_tok_16384"), "v3_e2e_graph_us_per_tok_16384"
++        ),
++        "v3_zone_b_receipt_sha256_prefix": v3_zb_sha[:8],
++    }
++
++
++def verify_readme_pins(
++    readme_text: str,
++    *,
++    pins: dict[str, str] | None = None,
++    silikernels_root: Path | None = None,
++) -> dict[str, Any]:
++    """Verify README.md pins, exact pure-Q rounding, disclaimers, and zero laptop energy claims."""
++    require_ok(type(readme_text) is str and len(readme_text) > 0, "ERR_BAD_README", "readme_text must be non-empty str")
++
++    active_pins = dict(PINNED_RECEIPT_VALUES)
++    if silikernels_root is not None:
++        loaded = load_silikernels_receipt_pins(silikernels_root)
++        require_ok(loaded == PINNED_RECEIPT_VALUES, "ERR_RECEIPT_DRIFT", "silikernels receipts diverged from b3712675 pins")
++        active_pins = loaded
++    elif pins is not None:
++        require_ok(type(pins) is dict and set(pins.keys()) == set(PINNED_RECEIPT_VALUES.keys()), "ERR_BAD_PINS", "bad pins keys")
++        active_pins = dict(pins)
++
++    v1_q = decimal_str_to_q(active_pins["v1_t8192_us_per_tok"])
++    v2_cell_q = decimal_str_to_q(active_pins["v2_cellop_t8192_us_per_tok"])
++    v2_e2e_q = decimal_str_to_q(active_pins["v2_e2e_t8192_us_per_tok"])
++    v2_old_sp_q = decimal_str_to_q(active_pins["v2_speedup_vs_v1_249_32us"])
++    v3_cell_q = decimal_str_to_q(active_pins["v3_cellop_graph_us_per_tok_8192"])
++    v3_e2e_q = decimal_str_to_q(active_pins["v3_e2e_graph_us_per_tok_16384"])
++
++    v2_zb_pfx = active_pins["v2_zone_b_receipt_sha256_prefix"]
++    v3_zb_pfx = active_pins["v3_zone_b_receipt_sha256_prefix"]
++    require_ok(
++        type(v2_zb_pfx) is str and bool(_HEX_PREFIX8_RE.match(v2_zb_pfx))
++        and type(v3_zb_pfx) is str and bool(_HEX_PREFIX8_RE.match(v3_zb_pfx)),
++        "ERR_BAD_SHA_PREFIX",
++        "Zone-B digest prefixes must be 8 lowercase hex chars",
++    )
++
++    # Exact pure-Q speedup consistency: pinned V1 (249.3671) vs old fixed ref (249.32)
++    speedup_pinned_q = q_div(v1_q, v2_e2e_q)
++    speedup_old_ref_q = q_div(_V1_OLD_REF_US_Q, v2_e2e_q)
++    require_ok(
++        abs(speedup_old_ref_q - v2_old_sp_q) <= Fraction(1, 10000),
++        "ERR_SPEEDUP_MATH",
++        "receipt speedup_vs_v1_249_32us inconsistent with 249.32 / v2_e2e",
++    )
++
++    v1_2dp = round_half_up_q(v1_q, 2)
++    v2_cell_2dp = round_half_up_q(v2_cell_q, 2)
++    v2_e2e_2dp = round_half_up_q(v2_e2e_q, 2)
++    v3_cell_2dp = round_half_up_q(v3_cell_q, 2)
++    v3_e2e_2dp = round_half_up_q(v3_e2e_q, 2)
++    sp_pinned_3dp = round_half_up_q(speedup_pinned_q, 3)
++    sp_old_3dp = round_half_up_q(speedup_old_ref_q, 3)
++
++    require_ok(STALE_SILIKERNELS_SHORT not in readme_text, "ERR_STALE_SILIKERNELS_PIN", "stale 44eccad8 pin in README")
++    require_ok(PINNED_SILIKERNELS_COMMIT in readme_text, "ERR_MISSING_COMMIT_PIN", "missing b3712675 full commit pin")
++    require_ok(
++        _FORBIDDEN_README_ENERGY_RE.search(readme_text) is None,
++        "ERR_README_ENERGY_CLAIM",
++        "uncontrolled laptop energy/watt claim detected in README",
++    )
++
++    required_tokens = (
++        f"t8192_us_per_tok = {active_pins['v1_t8192_us_per_tok']}",
++        f"{v1_2dp} us/tok",
++        f"cellop_only_12L_d512.t8192_us_per_tok = {active_pins['v2_cellop_t8192_us_per_tok']}",
++        f"{v2_cell_2dp} us/tok",
++        f"full_e2e_fwht256_12L_d512.t8192_us_per_tok = {active_pins['v2_e2e_t8192_us_per_tok']}",
++        f"{v2_e2e_2dp} us/tok",
++        f"speedup_vs_v1_249_32us = {active_pins['v2_speedup_vs_v1_249_32us']}",
++        f"{sp_pinned_3dp}×",
++        f"receipt_sha256 = {v2_zb_pfx}",
++        f"v3_d512.cellop_graph_us_per_tok_8192 = {active_pins['v3_cellop_graph_us_per_tok_8192']}",
++        f"{v3_cell_2dp} us/tok",
++        f"v3_d512.e2e_graph_us_per_tok_16384 = {active_pins['v3_e2e_graph_us_per_tok_16384']}",
++        f"{v3_e2e_2dp} us/tok",
++        f"receipt_sha256 = {v3_zb_pfx}",
++    )
++    for tok in required_tokens:
++        require_ok(tok in readme_text, "ERR_README_PIN_MISMATCH", f"missing expected README pin token: {tok}")
++
++    require_ok(
++        "Energy figures in those receipts are uncontrolled and provisional." in readme_text
++        and "Uncontrolled Laptop & Timing Disclaimer" in readme_text
++        and "first committed after the live laptop run ended" in readme_text
++        and "paired contrast family uncorrected" in readme_text,
++        "ERR_MISSING_UNCONTROLLED_DISCLAIMER",
++        "missing required uncontrolled-laptop or statistical scope disclaimers in README",
++    )
++
++    summary: dict[str, Any] = {
++        "schema": "silisense.readme_pins_check.v1",
++        "status": "PASS",
++        "silikernels_commit": PINNED_SILIKERNELS_COMMIT,
++        "pins_checked": len(active_pins),
++        "silikernels_receipts_read": silikernels_root is not None,
++        "v2_speedup_vs_pinned_v1_3dp": sp_pinned_3dp,
++        "v2_speedup_vs_249_32_3dp": sp_old_3dp,
++        "pins": active_pins,
++    }
++    canon = json.dumps(summary, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")
++    summary["summary_sha256"] = hashlib.sha256(canon).hexdigest()
++    return summary
++
++
++def main(argv: Sequence[str] | None = None) -> int:
++    parser = argparse.ArgumentParser(description="Verify SiliSense README pins against companion silikernels receipts.")
++    parser.add_argument("--readme", type=Path, default=REPO_ROOT.joinpath("README.md"), help="Path to README.md")
++    parser.add_argument("--silikernels-root", type=Path, default=None, help="Optional companion silikernels checkout")
++    parser.add_argument("--json", action="store_true", help="Emit canonical JSON report")
++    args = parser.parse_args(argv)
++
++    try:
++        raw_readme = _read_regular_file_bytes_nofollow(args.readme, missing_code="ERR_MISSING_README")
++        try:
++            readme_text = raw_readme.decode("utf-8")
++        except UnicodeDecodeError as exc:
++            raise SiliSenseError("ERR_BAD_README", str(exc)) from exc
++        report = verify_readme_pins(readme_text, silikernels_root=args.silikernels_root)
++    except SiliSenseError as exc:
++        sys.stderr.write(json.dumps({"status": "ERROR", "code": exc.code, "message": exc.message}, sort_keys=True) + "\n")
++        return 2
++
++    if args.json:
++        sys.stdout.write(json.dumps(report, indent=2, sort_keys=True, ensure_ascii=True) + "\n")
++    else:
++        sys.stdout.write(f"PASS pins={report['pins_checked']} summary_sha256={report['summary_sha256']}\n")
++    return 0
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+diff --git a/tests/test_readme_receipt_pins_r5.py b/tests/test_readme_receipt_pins_r5.py
+new file mode 100644
+index 0000000..1c6045c
+--- /dev/null
++++ b/tests/test_readme_receipt_pins_r5.py
+@@ -0,0 +1,291 @@
++"""R5 tests for README-vs-receipt pin verification, exact-Q rounding, and uncontrolled-laptop disclaimers."""
++
++from __future__ import annotations
++
++import contextlib
++from fractions import Fraction
++import io
++import json
++from pathlib import Path
++import subprocess
++import sys
++import tempfile
++import unittest
++
++REPO_ROOT = Path(__file__).resolve().parent.parent
++if str(REPO_ROOT) not in sys.path:
++    sys.path.insert(0, str(REPO_ROOT))
++
++try:
++    from silisense import readme_pins as rp
++    from silisense.errors import SiliSenseError
++except SystemExit as exc:
++    raise RuntimeError(f"readme_pins exited on import: {exc.code}") from exc
++
++
++def _write_mock_silikernels_receipts(root: Path, *, overrides: dict | None = None) -> None:
++    """Create a minimal synthetic companion receipt tree matching b3712675 schema."""
++    ov = overrides or {}
++    v2_zb_sha = ov.get("v2_zb_sha", "699c3d05" + "a" * 56)
++    v3_zb_sha = ov.get("v3_zb_sha", "feecc748" + "b" * 56)
++
++    docs = {
++        rp.RECEIPT_RELPATHS["v1_results"]: ov.get(
++            "v1_results",
++            {"bare_metal_rtx3080": {"uniform_cell_16warp_d512": {"t8192_us_per_tok": 249.3671}}},
++        ),
++        rp.RECEIPT_RELPATHS["v2_results"]: ov.get(
++            "v2_results",
++            {
++                "cellop_only_12L_d512": {"t8192_us_per_tok": 26.2082},
++                "full_e2e_fwht256_12L_d512": {
++                    "t8192_us_per_tok": 27.4079,
++                    "speedup_vs_v1_249_32us": 9.0967,
++                },
++                "mlos_zone_b_receipt_sha256": v2_zb_sha,
++            },
++        ),
++        rp.RECEIPT_RELPATHS["v3_results"]: ov.get(
++            "v3_results",
++            {
++                "v3_d512": {
++                    "cellop_graph_us_per_tok_8192": 20.5038,
++                    "e2e_graph_us_per_tok_16384": 21.5184,
++                },
++                "mlos_zone_b_receipt_sha256": v3_zb_sha,
++            },
++        ),
++        rp.RECEIPT_RELPATHS["v2_zone_b"]: ov.get("v2_zone_b", {"receipt_sha256": v2_zb_sha}),
++        rp.RECEIPT_RELPATHS["v3_zone_b"]: ov.get("v3_zone_b", {"receipt_sha256": v3_zb_sha}),
++    }
++    for rel, doc in docs.items():
++        dst = root / rel
++        dst.parent.mkdir(parents=True, exist_ok=True)
++        dst.write_text(json.dumps(doc, indent=2, sort_keys=True) + "\n", encoding="utf-8")
++
++
++class TestReadmeReceiptPinsR5(unittest.TestCase):
++    def assertErrCode(self, code: str, fn, *args, **kwargs) -> None:
++        with self.assertRaises(SiliSenseError) as ctx:
++            fn(*args, **kwargs)
++        self.assertEqual(ctx.exception.code, code)
++
++    def test_01_pure_q_decimal_and_rounding_primitives(self) -> None:
++        self.assertEqual(rp.decimal_str_to_q("249.3671"), Fraction(2493671, 10000))
++        self.assertEqual(rp.decimal_str_to_q("9"), Fraction(9, 1))
++        for bad in (123, "", "-1.5", "1.2.3", "abc"):
++            self.assertErrCode("ERR_BAD_DECIMAL", rp.decimal_str_to_q, bad)
++
++        self.assertEqual(rp.round_half_up_q(Fraction(2493671, 10000), 2), "249.37")
++        self.assertEqual(rp.round_half_up_q(Fraction(205038, 10000), 2), "20.50")
++        self.assertEqual(rp.round_half_up_q(Fraction(2493671, 274079), 3), "9.098")
++        self.assertEqual(rp.round_half_up_q(Fraction(2493200, 274079), 3), "9.097")
++        self.assertEqual(rp.round_half_up_q(Fraction(5, 2), 0), "3")
++        self.assertEqual(rp.round_half_up_q(Fraction(0, 1), 6), "0.000000")
++
++        self.assertErrCode("ERR_BAD_Q", rp.round_half_up_q, 1, 2)  # type: ignore[arg-type]
++        self.assertErrCode("ERR_BAD_Q", rp.round_half_up_q, Fraction(-1, 2), 2)
++        self.assertErrCode("ERR_BAD_PLACES", rp.round_half_up_q, Fraction(1, 2), -1)
++        self.assertErrCode("ERR_BAD_PLACES", rp.round_half_up_q, Fraction(1, 2), 7)
++        self.assertErrCode("ERR_BAD_PLACES", rp.round_half_up_q, Fraction(1, 2), True)
++
++        self.assertEqual(rp.q_div(Fraction(3, 4), Fraction(2, 5)), Fraction(15, 8))
++        self.assertErrCode("ERR_BAD_Q", rp.q_div, 1, Fraction(1, 2))  # type: ignore[arg-type]
++        self.assertErrCode("ERR_BAD_Q", rp.q_div, Fraction(1, 2), 1)  # type: ignore[arg-type]
++        self.assertErrCode("ERR_ZERO_DIV", rp.q_div, Fraction(1, 2), Fraction(0, 1))
++
++        self.assertEqual(rp._as_decimal_str(42, "x"), "42")
++        self.assertEqual(rp._as_decimal_str("27.4079", "x"), "27.4079")
++        self.assertErrCode("ERR_RECEIPT_FIELD", rp._as_decimal_str, None, "x")
++        self.assertErrCode("ERR_RECEIPT_FIELD", rp._as_decimal_str, "bad", "x")
++        self.assertErrCode("ERR_RECEIPT_SHA", rp._require_hex64, 123, "x")
++        self.assertErrCode("ERR_RECEIPT_SHA", rp._require_hex64, "z" * 64, "x")
++
++    def test_02_live_readme_and_planted_mutations(self) -> None:
++        readme_text = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
++        report = rp.verify_readme_pins(readme_text)
++        self.assertEqual(report["status"], "PASS")
++        self.assertEqual(report["pins_checked"], 8)
++        self.assertEqual(report["v2_speedup_vs_pinned_v1_3dp"], "9.098")
++        self.assertEqual(report["v2_speedup_vs_249_32_3dp"], "9.097")
++        self.assertFalse(report["silikernels_receipts_read"])
++
++        self.assertErrCode("ERR_BAD_README", rp.verify_readme_pins, 123)  # type: ignore[arg-type]
++        self.assertErrCode("ERR_BAD_README", rp.verify_readme_pins, "")
++        self.assertErrCode("ERR_BAD_PINS", rp.verify_readme_pins, readme_text, pins=[])  # type: ignore[arg-type]
++        self.assertErrCode("ERR_BAD_PINS", rp.verify_readme_pins, readme_text, pins={"extra": "1"})
++
++        for bad_pfx_key in ("v2_zone_b_receipt_sha256_prefix", "v3_zone_b_receipt_sha256_prefix"):
++            bad_pins = dict(rp.PINNED_RECEIPT_VALUES)
++            bad_pins[bad_pfx_key] = "ZZZZZZZZ"
++            self.assertErrCode("ERR_BAD_SHA_PREFIX", rp.verify_readme_pins, readme_text, pins=bad_pins)
++            bad_pins[bad_pfx_key] = 12345678  # type: ignore[assignment]
++            self.assertErrCode("ERR_BAD_SHA_PREFIX", rp.verify_readme_pins, readme_text, pins=bad_pins)
++
++        bad_sp_pins = dict(rp.PINNED_RECEIPT_VALUES)
++        bad_sp_pins["v2_speedup_vs_v1_249_32us"] = "9.5000"
++        self.assertErrCode("ERR_SPEEDUP_MATH", rp.verify_readme_pins, readme_text, pins=bad_sp_pins)
++
++        # Exact boundary test: |249.32 / 24.932 - 10.0001| == 1/10000 MUST pass (kills <= -> < mutant!)
++        bnd_pins = dict(rp.PINNED_RECEIPT_VALUES)
++        bnd_pins["v2_e2e_t8192_us_per_tok"] = "24.932"
++        bnd_pins["v2_speedup_vs_v1_249_32us"] = "10.0001"
++        bnd_readme = (
++            readme_text.replace("27.4079", "24.932")
++            .replace("27.41 us/tok", "24.93 us/tok")
++            .replace("9.0967", "10.0001")
++            .replace("9.098×", "10.002×")
++        )
++        self.assertEqual(rp.verify_readme_pins(bnd_readme, pins=bnd_pins)["status"], "PASS")
++
++        # Planted mutations in README.md MUST fail closed
++        self.assertErrCode("ERR_STALE_SILIKERNELS_PIN", rp.verify_readme_pins, readme_text + "\n44eccad8\n")
++        self.assertErrCode(
++            "ERR_MISSING_COMMIT_PIN",
++            rp.verify_readme_pins,
++            readme_text.replace(rp.PINNED_SILIKERNELS_COMMIT, "0" * 40),
++        )
++        for bad_energy in (
++            "11.16 mJ/tok",
++            "0.1901 mJ·ms/tok",
++            "90 W Cap",
++            "141 W CPU+GPU",
++            "5.97×",
++            "2.2275",
++        ):
++            self.assertErrCode("ERR_README_ENERGY_CLAIM", rp.verify_readme_pins, readme_text + f"\n{bad_energy}\n")
++
++        # Planted 1-digit mutation on a README receipt number MUST fail closed (#7.2)
++        self.assertErrCode("ERR_README_PIN_MISMATCH", rp.verify_readme_pins, readme_text.replace("27.4079", "27.4080"))
++        self.assertErrCode("ERR_README_PIN_MISMATCH", rp.verify_readme_pins, readme_text.replace("9.098×", "9.097×"))
++        self.assertErrCode("ERR_README_PIN_MISMATCH", rp.verify_readme_pins, readme_text.replace("699c3d05", "00000000"))
++
++        # Dropping ANY required disclaimer MUST fail closed
++        for phrase in (
++            "Energy figures in those receipts are uncontrolled and provisional.",
++            "Uncontrolled Laptop & Timing Disclaimer",
++            "first committed after the live laptop run ended",
++            "paired contrast family uncorrected",
++        ):
++            self.assertErrCode(
++                "ERR_MISSING_UNCONTROLLED_DISCLAIMER",
++                rp.verify_readme_pins,
++                readme_text.replace(phrase, "removed"),
++            )
++
++    def test_03_companion_receipt_loading_drift_and_cli(self) -> None:
++        readme_text = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
++        with tempfile.TemporaryDirectory() as td:
++            root = Path(td)
++            self.assertErrCode("ERR_BAD_PATH", rp._load_receipt_json_exact, str(root))  # type: ignore[arg-type]
++            self.assertErrCode("ERR_MISSING_RECEIPT", rp._load_receipt_json_exact, root / "missing.json")
++            self.assertErrCode("ERR_BAD_ROOT", rp.load_silikernels_receipt_pins, str(root))  # type: ignore[arg-type]
++
++            _write_mock_silikernels_receipts(root)
++            loaded = rp.load_silikernels_receipt_pins(root)
++            self.assertEqual(loaded, rp.PINNED_RECEIPT_VALUES)
++            rep = rp.verify_readme_pins(readme_text, silikernels_root=root)
++            self.assertTrue(rep["silikernels_receipts_read"])
++
++            # Planted receipt drift MUST fail closed
++            _write_mock_silikernels_receipts(
++                root,
++                overrides={"v1_results": {"bare_metal_rtx3080": {"uniform_cell_16warp_d512": {"t8192_us_per_tok": 249.3200}}}},
++            )
++            self.assertErrCode("ERR_RECEIPT_DRIFT", rp.verify_readme_pins, readme_text, silikernels_root=root)
++
++            # Cross-file Zone-B SHA mismatch (both v2 and v3)
++            _write_mock_silikernels_receipts(
++                root,
++                overrides={
++                    "v2_results": {
++                        "cellop_only_12L_d512": {"t8192_us_per_tok": 26.2082},
++                        "full_e2e_fwht256_12L_d512": {
++                            "t8192_us_per_tok": 27.4079,
++                            "speedup_vs_v1_249_32us": 9.0967,
++                        },
++                        "mlos_zone_b_receipt_sha256": "0" * 64,
++                    }
++                },
++            )
++            self.assertErrCode("ERR_RECEIPT_CROSS_SHA", rp.load_silikernels_receipt_pins, root)
++
++            _write_mock_silikernels_receipts(root, overrides={"v3_zone_b": {"receipt_sha256": "0" * 64}})
++            self.assertErrCode("ERR_RECEIPT_CROSS_SHA", rp.load_silikernels_receipt_pins, root)
++
++            # Missing section shape error (including nested bare_metal_rtx3080)
++            for bad_key in ("v1_results", "v2_results", "v3_results"):
++                _write_mock_silikernels_receipts(root, overrides={bad_key: {}})
++                self.assertErrCode("ERR_RECEIPT_SHAPE", rp.load_silikernels_receipt_pins, root)
++            _write_mock_silikernels_receipts(root, overrides={"v1_results": {"bare_metal_rtx3080": {}}})
++            self.assertErrCode("ERR_RECEIPT_SHAPE", rp.load_silikernels_receipt_pins, root)
++            _write_mock_silikernels_receipts(
++                root, overrides={"v2_results": {"cellop_only_12L_d512": {}, "full_e2e_fwht256_12L_d512": []}}
++            )
++            self.assertErrCode("ERR_RECEIPT_SHAPE", rp.load_silikernels_receipt_pins, root)
++
++            # Duplicate JSON key, non-finite JSON, 4400-digit int, invalid UTF-8, symlink, dir, oversized, & non-dict MUST fail closed
++            dup_p = root / rp.RECEIPT_RELPATHS["v1_results"]
++            dup_p.write_text('{"a": 1, "a": 2}\n', encoding="utf-8")
++            self.assertErrCode("ERR_DUP_JSON_KEY", rp._load_receipt_json_exact, dup_p)
++            dup_p.write_text('{"a": NaN}\n', encoding="utf-8")
++            self.assertErrCode("ERR_NON_FINITE_JSON", rp._load_receipt_json_exact, dup_p)
++            dup_p.write_text('{"a": ' + ("9" * 4400) + '}\n', encoding="utf-8")
++            self.assertErrCode("ERR_RECEIPT_PARSE", rp._load_receipt_json_exact, dup_p)
++            dup_p.write_bytes(b"\xff\xfe")
++            self.assertErrCode("ERR_RECEIPT_PARSE", rp._load_receipt_json_exact, dup_p)
++            dup_p.write_text("[]\n", encoding="utf-8")
++            self.assertErrCode("ERR_RECEIPT_TYPE", rp._load_receipt_json_exact, dup_p)
++
++            # Symlink refusal on both receipt and README, plus directory (non-regular) refusal
++            sym_r = root / "sym_readme.md"
++            sym_r.symlink_to(REPO_ROOT / "README.md")
++            err_sym = io.StringIO()
++            with contextlib.redirect_stderr(err_sym):
++                self.assertEqual(rp.main(["--readme", str(sym_r)]), 2)
++            self.assertEqual(json.loads(err_sym.getvalue())["code"], "ERR_SYMLINK_FORBIDDEN")
++
++            bad_utf8 = root / "bad_readme.md"
++            bad_utf8.write_bytes(b"\xff\xfe")
++            err_u = io.StringIO()
++            with contextlib.redirect_stderr(err_u):
++                self.assertEqual(rp.main(["--readme", str(bad_utf8)]), 2)
++            self.assertEqual(json.loads(err_u.getvalue())["code"], "ERR_BAD_README")
++
++            self.assertErrCode("ERR_NOT_REGULAR_FILE", rp._load_receipt_json_exact, root)
++            big_p = root / "big.json"
++            big_p.write_bytes(b"a" * (rp.MAX_FILE_BYTES + 1))
++            self.assertErrCode("ERR_FILE_TOO_LARGE", rp._load_receipt_json_exact, big_p)
++            exact_p = root / "exact.json"
++            exact_p.write_bytes(b" " * (rp.MAX_FILE_BYTES - 2) + b"{}")
++            self.assertEqual(rp._load_receipt_json_exact(exact_p), {})
++
++            # CLI tests (normal, --json, missing README, and subprocess __main__ guard)
++            _write_mock_silikernels_receipts(root)
++            out1 = io.StringIO()
++            with contextlib.redirect_stdout(out1):
++                self.assertEqual(rp.main(["--silikernels-root", str(root)]), 0)
++            self.assertTrue(out1.getvalue().startswith("PASS pins=8 summary_sha256="))
++
++            out2 = io.StringIO()
++            with contextlib.redirect_stdout(out2):
++                self.assertEqual(rp.main(["--json", "--silikernels-root", str(root)]), 0)
++            self.assertEqual(json.loads(out2.getvalue())["status"], "PASS")
++
++            err = io.StringIO()
++            with contextlib.redirect_stderr(err):
++                self.assertEqual(rp.main(["--readme", str(root / "missing_readme.md")]), 2)
++            self.assertEqual(json.loads(err.getvalue())["code"], "ERR_MISSING_README")
++
++            proc = subprocess.run(
++                [sys.executable, "-I", "-B", str(REPO_ROOT / "silisense" / "readme_pins.py")],
++                capture_output=True,
++                text=True,
++                check=False,
++            )
++            self.assertEqual(proc.returncode, 0, proc.stderr)
++            self.assertTrue(proc.stdout.startswith("PASS pins=8 summary_sha256="), proc.stdout)
++
++
++if __name__ == "__main__":
++    unittest.main()

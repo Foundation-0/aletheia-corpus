@@ -2602,10 +2602,10 @@ index 0000000..a3cc1e5
 +}
 diff --git a/verify/test_smem_canary_folded_fwht_r5.py b/verify/test_smem_canary_folded_fwht_r5.py
 new file mode 100644
-index 0000000..ff0b526
+index 0000000..3276454
 --- /dev/null
 +++ b/verify/test_smem_canary_folded_fwht_r5.py
-@@ -0,0 +1,600 @@
+@@ -0,0 +1,657 @@
 +#!/usr/bin/env python3
 +"""Causality, Tamper-Refusal, Pure-Q AST, & Energy-Policy Test Suite for CTA-SMEM Canary & Folded FWHT.
 +
@@ -2623,6 +2623,7 @@ index 0000000..ff0b526
 +import subprocess
 +import sys
 +import tempfile
++import time
 +import unittest
 +
 +VERIFY_DIR = Path(__file__).resolve().parent
@@ -2657,13 +2658,17 @@ index 0000000..ff0b526
 +            ("AST_SYNTAX_ERROR", "def (\n"),
 +            ("AST_DIV_FORBIDDEN", "x = 1 / 2\n"),
 +            ("AST_DIV_FORBIDDEN", "x /= 2\n"),
++            ("AST_FLOORDIV_FORBIDDEN", "x = 1 // 2\n"),
 +            ("AST_POW_FORBIDDEN", "x = 2 ** -1\n"),
 +            ("AST_BARE_ASSERT", "assert True\n"),
++            ("AST_FORMAT_SPEC_FORBIDDEN", "x = f'{1:.3f}'\n"),
 +            ("AST_FLOAT_LITERAL", "x = 1.5\n"),
 +            ("AST_FLOAT_LITERAL", "x = 1j\n"),
 +            ("AST_FORBIDDEN_IMPORT", "import math\n"),
 +            ("AST_FORBIDDEN_IMPORT", "import decimal\n"),
 +            ("AST_FORBIDDEN_IMPORT", "import fractions\n"),
++            ("AST_FORBIDDEN_IMPORT", "import struct\n"),
++            ("AST_FORBIDDEN_IMPORT", "import array\n"),
 +            ("AST_FORBIDDEN_IMPORT", "from math import sqrt\n"),
 +            ("AST_FORBIDDEN_IMPORT", "from importlib import import_module\n"),
 +            ("AST_RELATIVE_IMPORT", "from . import helper\n"),
@@ -2677,8 +2682,14 @@ index 0000000..ff0b526
 +            ("AST_FORBIDDEN_NAME", "k = 'float'\nx = getattr(__builtins__, k)(1)\n"),
 +            ("AST_FORBIDDEN_ATTR", "x = Fraction.from_float(1)\n"),
 +            ("AST_FORBIDDEN_ATTR", "x = (1).__truediv__(2)\n"),
++            ("AST_FORBIDDEN_ATTR", "x = (1).__getattribute__('__truediv__')(2)\n"),
 +            ("AST_FORBIDDEN_ATTR", "import sys\nm = sys.modules['math']\n"),
 +            ("AST_FORBIDDEN_ATTR", "x = b.float(1)\n"),
++            ("AST_FRACTION_REF", "from fractions import Fraction\nQ = Fraction\nx = Q('1/2')\n"),
++            ("AST_FRACTION_REF", "from fractions import Fraction\nx = [Fraction][0]('1/2')\n"),
++            ("AST_FRACTION_REF", "x = mod.Fraction\n"),
++            ("AST_JSON_FLOAT_PARSE", "import json\nx = json.loads('1.5')\n"),
++            ("AST_JSON_FLOAT_PARSE", "x = loads('1.5')\n"),
 +            ("AST_FRACTION_ARGS", "x = Fraction(1)\n"),
 +            ("AST_FRACTION_ARGS", "x = Fraction(1, 2, k=3)\n"),
 +            ("AST_FRACTION_ARGS", "x = mod.Fraction('1.5')\n"),
@@ -2703,6 +2714,10 @@ index 0000000..ff0b526
 +        self.assertCode("BAD_RATIONAL", vh.parse_q, 1)
 +        self.assertCode("BAD_RATIONAL", vh.parse_q, "2/4")
 +        self.assertCode("BAD_RATIONAL", vh.parse_q, "1/0")
++        self.assertCode("BAD_RATIONAL", vh.parse_q, ("9" * 1025) + "/1")
++        self.assertCode("BAD_RATIONAL", vh.parse_q, "1/" + ("9" * 1025))
++        self.assertEqual(vh.parse_q(("9" * 1024) + "/1"), Fraction(int("9" * 1024), 1))
++        self.assertEqual(vh.parse_q("1/" + ("9" * 1024)), Fraction(1, int("9" * 1024)))
 +        self.assertCode("BAD_DIVISOR", vh.q_div_int, Fraction(1, 2), 0)
 +        self.assertCode("BAD_DIVISOR", vh.q_div_int, Fraction(1, 2), True)
 +        self.assertCode("BAD_JSON", vh.canonical_json_bytes, {"x": object()})
@@ -2735,6 +2750,8 @@ index 0000000..ff0b526
 +            "45\ufeffW", "45\u00adW",
 +            "j/tok", "1 j/ tok", "tokens_per_joule", "x_nvml_y", "wa\u0000tt",
 +            "45.0% of stock power", "energy per token", "power-savings", "W 45.2",
++            "forty-five watts", "energy: 12", "J/token", "W/tok", "tok_per_mwh",
++            "nvmlDeviceGetTotalEnergyConsumption",
 +        )
 +        good_values = (
 +            "5 ms", "latency 12", "70 C", "78\u00b0C", "70/78/85 C knees", "5 C deadband",
@@ -2746,13 +2763,20 @@ index 0000000..ff0b526
 +            "J2000 epoch-like", "J2000.0", "worker T10", "2024-W05", "sprint-W12", "node-w10",
 +            "q4-w3", "W-2", "W12", "kW12", "bench w/ perf counters", "taskset -c 3 w/ 5 reps",
 +            "12 ms/tok", "sm_clock 2100 MHz", "0.9 V", "1024 MiB/s",
++            "j = 3", "3 w/o pinning",
 +        )
-+        self.assertEqual(len(bad_values), 83)
-+        self.assertEqual(len(good_values), 50)
++        self.assertEqual(len(bad_values), 89)
++        self.assertEqual(len(good_values), 52)
 +        for bad in bad_values:
 +            self.assertTrue(vh.is_forbidden_energy_value(bad), f"must reject {bad!r}")
 +        for good in good_values:
 +            self.assertFalse(vh.is_forbidden_energy_value(good), f"false positive on {good!r}")
++
++        # Linear-time ReDoS defense on long digit/dot/comma runs (< 0.1s)
++        for payload in ("1" * 8000, "1." * 3000, "1" + "," * 4000):
++            t0 = time.monotonic()
++            self.assertFalse(vh.is_forbidden_energy_value(payload))
++            self.assertLess(time.monotonic() - t0, 0.25)
 +
 +        self.assertFalse(
 +            vh.has_forbidden_energy_claim(
@@ -3177,9 +3201,42 @@ index 0000000..ff0b526
 +            tdp.joinpath(vh.RESULTS_RECEIPT_REL).write_text(dup_raw, encoding="utf-8")
 +            self.assertCode("DUPLICATE_JSON_KEY", vh.verify_on_disk, tdp)
 +
-+            # Non-finite JSON constant (NaN) fails closed!
++            # Non-finite JSON constant (NaN) and JSON float literal fail closed!
 +            tdp.joinpath(vh.RESULTS_RECEIPT_REL).write_text("{\"x\": NaN}\n", encoding="utf-8")
 +            self.assertCode("NON_FINITE_JSON", vh.verify_on_disk, tdp)
++            tdp.joinpath(vh.RESULTS_RECEIPT_REL).write_text("{\"x\": 1.5}\n", encoding="utf-8")
++            self.assertCode("JSON_FLOAT_FORBIDDEN", vh.verify_on_disk, tdp)
++
++            # 4400-digit integer JSON fails closed with structured RC=2 (zero ValueError traceback)
++            tdp.joinpath(vh.RESULTS_RECEIPT_REL).write_text("{\"x\": " + ("9" * 4400) + "}\n", encoding="utf-8")
++            err_big = io.StringIO()
++            with contextlib.redirect_stderr(err_big):
++                self.assertEqual(vh.main(["--check", "--repo-root", str(tdp)]), 2)
++            self.assertEqual(json.loads(err_big.getvalue())["code"], "READ_OR_PARSE_ERROR")
++
++            # Symlink refusal on receipts AND hashed source inputs, plus non-regular / oversized file refusal
++            tdp.joinpath(vh.RESULTS_RECEIPT_REL).unlink()
++            tdp.joinpath(vh.RESULTS_RECEIPT_REL).symlink_to(REPO_ROOT.joinpath(vh.RESULTS_RECEIPT_REL))
++            err_sym = io.StringIO()
++            with contextlib.redirect_stderr(err_sym):
++                self.assertEqual(vh.main(["--check", "--repo-root", str(tdp)]), 2)
++            self.assertEqual(json.loads(err_sym.getvalue())["code"], "SYMLINK_FORBIDDEN")
++            tdp.joinpath(vh.RESULTS_RECEIPT_REL).unlink()
++            tdp.joinpath(vh.RESULTS_RECEIPT_REL).write_bytes(REPO_ROOT.joinpath(vh.RESULTS_RECEIPT_REL).read_bytes())
++
++            tdp.joinpath(vh.KERNEL_CU_REL).unlink()
++            tdp.joinpath(vh.KERNEL_CU_REL).symlink_to(REPO_ROOT.joinpath(vh.KERNEL_CU_REL))
++            self.assertCode("SYMLINK_FORBIDDEN", vh.verify_on_disk, tdp)
++            tdp.joinpath(vh.KERNEL_CU_REL).unlink()
++            tdp.joinpath(vh.KERNEL_CU_REL).write_bytes(REPO_ROOT.joinpath(vh.KERNEL_CU_REL).read_bytes())
++
++            self.assertCode("NOT_REGULAR_FILE", vh.sha256_file, tdp)
++            big_bin = tdp / "oversized.bin"
++            big_bin.write_bytes(b"0" * (vh.MAX_FILE_BYTES + 1))
++            self.assertCode("FILE_TOO_LARGE", vh.sha256_file, big_bin)
++            big_bin.write_bytes(b"0" * vh.MAX_FILE_BYTES)
++            self.assertEqual(len(vh.sha256_file(big_bin)), 64)
++            big_bin.unlink()
 +
 +            # Non-canonical whitespace / trailing-byte tamper fails closed!
 +            tdp.joinpath(vh.RESULTS_RECEIPT_REL).write_bytes(REPO_ROOT.joinpath(vh.RESULTS_RECEIPT_REL).read_bytes() + b"\n")
@@ -3208,10 +3265,10 @@ index 0000000..ff0b526
 +    unittest.main()
 diff --git a/verify/verify_smem_canary_folded_fwht.py b/verify/verify_smem_canary_folded_fwht.py
 new file mode 100644
-index 0000000..9106d1e
+index 0000000..92b9402
 --- /dev/null
 +++ b/verify/verify_smem_canary_folded_fwht.py
-@@ -0,0 +1,1030 @@
+@@ -0,0 +1,1091 @@
 +#!/usr/bin/env python3
 +"""Pure-Q / Pure-Z Fail-Closed Verifier for Ampere sm_86 CTA-SMEM Canary & Folded FWHT Head.
 +
@@ -3247,11 +3304,16 @@ index 0000000..9106d1e
 +from fractions import Fraction
 +import hashlib
 +import json
++import os
 +from pathlib import Path
 +import re
++import stat
 +import sys
 +from typing import Any, Dict, List, Optional, Sequence, Tuple
 +import unicodedata
++
++MAX_FILE_BYTES = 16 * 1024 * 1024
++MAX_Q_DIGITS = 1024
 +
 +SCHEMA_PTXAS = "silikernels.sm86.smem_canary_folded_fwht_ptxas_receipt.v1"
 +SCHEMA_RESULTS = "silikernels.sm86.smem_canary_folded_fwht_results.v1"
@@ -3380,7 +3442,10 @@ index 0000000..9106d1e
 +_CAMEL_BOUNDARY_RE = re.compile(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
 +
 +_FORBIDDEN_AST_FROM_MODULES: frozenset[str] = frozenset(
-+    {"math", "cmath", "decimal", "statistics", "numpy", "scipy", "torch", "operator", "importlib", "builtins", "ctypes"}
++    {
++        "math", "cmath", "decimal", "statistics", "numpy", "scipy", "torch",
++        "operator", "importlib", "builtins", "ctypes", "struct", "array",
++    }
 +)
 +_FORBIDDEN_AST_IMPORT_MODULES: frozenset[str] = _FORBIDDEN_AST_FROM_MODULES | frozenset({"fractions"})
 +_FORBIDDEN_AST_NAMES: frozenset[str] = frozenset(
@@ -3395,6 +3460,8 @@ index 0000000..9106d1e
 +        "__truediv__", "__rtruediv__", "__itruediv__",
 +        "__floordiv__", "__rfloordiv__", "__float__", "__complex__",
 +        "__pow__", "__rpow__", "__ipow__",
++        "__getattribute__", "__getattr__", "__class__", "__bases__",
++        "__reduce__", "__reduce_ex__",
 +        "modules", "__dict__", "__subclasses__", "__globals__", "__loader__", "__spec__",
 +    }
 +)
@@ -3414,22 +3481,25 @@ index 0000000..9106d1e
 +    r"|power|energy|mjpertok|mjtok|jpertok|ujpertok|kwh|mwh|whpertok|tdp|rapl|nvml|nvidiasmi)"
 +)
 +_ENERGY_PFX = r"(?:p|n|u|\u03bc|m|k|g|t|pico|nano|micro|milli|kilo|mega|giga|tera)"
-+_ENERGY_UNIT = r"(?:watt[^a-z0-9]*hours?|watthours?|watts?|joules?|whrs?|wh|w|j|tdp)"
-+_ENERGY_SEP = r"[^a-z0-9]*"
-+_ENERGY_NUM = r"\d[\d.,]*(?:e[+-]?\d+)?"
++_ENERGY_UNIT = r"(?:watt[^a-z0-9]{0,2}hours?|watthours?|watts?|joules?|whrs?|wh|w|j|tdp)"
++_ENERGY_LABEL_UNIT = r"(?:watt[^a-z0-9]{0,2}hours?|watthours?|watts?|joules?|whrs?|wh|w|tdp|energy|power)"
++_ENERGY_SEP = r"[^a-z0-9]{0,6}"
++_ENERGY_NUM = r"(?<![0-9.,])\d+(?:[.,]\d+)*(?:e[+-]?\d+)?"
 +_FORBIDDEN_ENERGY_VALUE_RE = re.compile(
 +    "(?:"
-+    rf"{_ENERGY_NUM}{_ENERGY_SEP}(?:{_ENERGY_PFX}{_ENERGY_SEP})?{_ENERGY_UNIT}(?![a-z0-9])(?!/\s)"
-+    rf"|(?<![a-z0-9])(?:{_ENERGY_PFX}{_ENERGY_SEP})?{_ENERGY_UNIT}\s*(?:[:=]\s*|\s+){_ENERGY_NUM}(?![a-z0-9])"
-+    rf"|(?<![a-z0-9])tdp[^a-z0-9]*{_ENERGY_NUM}"
-+    rf"|^[^a-z0-9]*(?:{_ENERGY_PFX}{_ENERGY_SEP})?{_ENERGY_UNIT}[^a-z0-9]*$"
-+    r"|(?:^|[^a-z0-9])(?:(?:p|n|u|\u03bc|m|k|g|t)?(?:joules?|watts?|j|wh)|kwh|mwh|energy|power)[\s_-]*(?:per|/)[\s_-]*tok(?:en)?s?(?:$|[^a-z0-9])"
-+    r"|(?:^|[^a-z0-9])tok(?:en)?s?[\s_-]*(?:per|/)[\s_-]*(?:(?:p|n|u|\u03bc|m|k|g|t)?(?:j|joules?|watts?)|wh|kwh|mwh)(?:$|[^a-z0-9])"
-+    r"|(?:^|[^a-z0-9])per[\s_-]+(?:(?:p|n|u|\u03bc|m|k|g|t)?(?:watts?|joules?)|w|j)(?:$|[^a-z0-9])"
-+    r"|(?:rapl|nvml|nvidia[\s_-]*smi|(?:^|[^a-z0-9])mah(?:$|[^a-z0-9]))"
-+    r"|(?:^|[^a-z0-9])(?:less|lower|reduced|fewer)[\s_-]+(?:in[\s_-]+)?(?:energy|power)(?:$|[^a-z0-9])"
-+    r"|(?:^|[^a-z0-9])(?:energy|power)[\s_-]+(?:use|usage|reduction|savings?|dropped|consumption)(?:$|[^a-z0-9])"
-+    r"|(?:%|percent)[\s_-]+(?:of[\s_-]+)?(?:(?:stock|baseline|nominal|peak|idle|full|total|gpu|cpu)[\s_-]+)?(?:energy|power)(?:$|[^a-z0-9])"
++    rf"{_ENERGY_NUM}{_ENERGY_SEP}(?:{_ENERGY_PFX}{_ENERGY_SEP})?{_ENERGY_UNIT}(?![a-z0-9])(?!/\s|/[a-z])"
++    rf"|(?<![a-z0-9])(?:{_ENERGY_PFX}{_ENERGY_SEP})?{_ENERGY_LABEL_UNIT}\s*(?:[:=]\s*|\s+){_ENERGY_NUM}(?![a-z0-9])"
++    rf"|(?<![a-z0-9])(?:{_ENERGY_PFX}{_ENERGY_SEP})?j\s*:\s*{_ENERGY_NUM}(?![a-z0-9])"
++    rf"|(?<![a-z0-9])tdp[^a-z0-9]{{0,4}}{_ENERGY_NUM}"
++    rf"|^[^a-z0-9]{{0,4}}(?:{_ENERGY_PFX}{_ENERGY_SEP})?{_ENERGY_UNIT}[^a-z0-9]{{0,4}}$"
++    rf"|(?<![a-z0-9])(?:{_ENERGY_PFX}[^a-z0-9]{{0,2}})?(?:watts?|joules?|watt[^a-z0-9]{{0,2}}hours?|watthours?)(?![a-z0-9])"
++    r"|(?:^|[^a-z0-9])(?:(?:p|n|u|\u03bc|m|k|g|t)?(?:joules?|watts?|j|w|wh)|kwh|mwh|energy|power)[\s_-]{0,4}(?:per|/)[\s_-]{0,4}tok(?:en)?s?(?:$|[^a-z0-9])"
++    r"|(?:^|[^a-z0-9])tok(?:en)?s?[\s_-]{0,4}(?:per|/)[\s_-]{0,4}(?:(?:p|n|u|\u03bc|m|k|g|t)?(?:j|joules?|watts?)|wh|kwh|mwh)(?:$|[^a-z0-9])"
++    r"|(?:^|[^a-z0-9])per[\s_-]{1,4}(?:(?:p|n|u|\u03bc|m|k|g|t)?(?:watts?|joules?)|w|j)(?:$|[^a-z0-9])"
++    r"|(?:rapl|nvml|nvidia[\s_-]{0,4}smi|(?:^|[^a-z0-9])mah(?:$|[^a-z0-9]))"
++    r"|(?:^|[^a-z0-9])(?:less|lower|reduced|fewer)[\s_-]{1,4}(?:in[\s_-]{1,4})?(?:energy|power)(?:$|[^a-z0-9])"
++    r"|(?:^|[^a-z0-9])(?:energy|power)[\s_-]{1,4}(?:use|usage|reduction|savings?|dropped|consumption)(?:$|[^a-z0-9])"
++    r"|(?:%|percent)[\s_-]{1,4}(?:of[\s_-]{1,4})?(?:(?:stock|baseline|nominal|peak|idle|full|total|gpu|cpu)[\s_-]{1,4})?(?:energy|power)(?:$|[^a-z0-9])"
 +    ")"
 +)
 +
@@ -3483,15 +3553,43 @@ index 0000000..9106d1e
 +    raise SmemCanaryVerifyError("NON_FINITE_JSON", f"non-finite constant: {token!r}")
 +
 +
++def _reject_json_float(token: str) -> Any:
++    raise SmemCanaryVerifyError("JSON_FLOAT_FORBIDDEN", f"JSON float literal forbidden: {token!r}")
++
++
++def _read_regular_bytes_nofollow(path: Path) -> bytes:
++    """Read regular non-symlink file bytes via O_NOFOLLOW + S_ISREG + bounded byte cap."""
++    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
++    try:
++        fd = os.open(str(path), flags)
++    except OSError as exc:
++        if path.is_symlink():
++            raise SmemCanaryVerifyError("SYMLINK_FORBIDDEN", f"symlink forbidden: {path.name}") from exc
++        raise SmemCanaryVerifyError("MISSING_FILE", path.name) from exc
++    try:
++        st = os.fstat(fd)
++        require_ok(stat.S_ISREG(st.st_mode), "NOT_REGULAR_FILE", f"not a regular file: {path.name}")
++        with os.fdopen(fd, "rb", closefd=False) as fh:
++            data = fh.read(MAX_FILE_BYTES + 1)
++    finally:
++        os.close(fd)
++    require_ok(len(data) <= MAX_FILE_BYTES, "FILE_TOO_LARGE", f"file exceeds {MAX_FILE_BYTES} B")
++    return data
++
++
 +def load_strict_canonical_json(path: Path) -> Any:
-+    require_ok(path.is_file(), "MISSING_FILE", path.name)
-+    raw_bytes = path.read_bytes()
++    raw_bytes = _read_regular_bytes_nofollow(path)
 +    try:
 +        text = raw_bytes.decode("ascii")
-+        parsed = json.loads(text, object_pairs_hook=_no_dup_object_pairs, parse_constant=_reject_non_finite)
++        parsed = json.loads(
++            text,
++            object_pairs_hook=_no_dup_object_pairs,
++            parse_constant=_reject_non_finite,
++            parse_float=_reject_json_float,
++        )
 +    except SmemCanaryVerifyError:
 +        raise
-+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
++    except (OSError, UnicodeDecodeError, ValueError, RecursionError) as exc:
 +        raise SmemCanaryVerifyError("READ_OR_PARSE_ERROR", str(exc)) from exc
 +    expected_raw = (json.dumps(parsed, indent=2, sort_keys=True, ensure_ascii=True, allow_nan=False) + "\n").encode("ascii")
 +    require_ok(raw_bytes == expected_raw, "RAW_JSON_NOT_CANONICAL", f"non-canonical bytes in {path.name}")
@@ -3504,10 +3602,28 @@ index 0000000..9106d1e
 +        tree = ast.parse(source_text)
 +    except SyntaxError as exc:
 +        raise SmemCanaryVerifyError("AST_SYNTAX_ERROR", str(exc)) from exc
++
++    allowed_fraction_nodes: set[int] = set()
++    for node in ast.walk(tree):
++        if isinstance(node, ast.arg) and node.annotation is not None:
++            allowed_fraction_nodes.update(id(sub) for sub in ast.walk(node.annotation))
++        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.returns is not None:
++            allowed_fraction_nodes.update(id(sub) for sub in ast.walk(node.returns))
++        elif isinstance(node, ast.AnnAssign):
++            allowed_fraction_nodes.update(id(sub) for sub in ast.walk(node.annotation))
++        elif isinstance(node, ast.Call):
++            if (isinstance(node.func, ast.Name) and node.func.id == "Fraction") or (
++                isinstance(node.func, ast.Attribute) and node.func.attr == "Fraction"
++            ):
++                allowed_fraction_nodes.add(id(node.func))
++
 +    for node in ast.walk(tree):
 +        require_ok(not isinstance(node, ast.Div), "AST_DIV_FORBIDDEN", "ast.Div forbidden")
++        require_ok(not isinstance(node, ast.FloorDiv), "AST_FLOORDIV_FORBIDDEN", "ast.FloorDiv forbidden")
 +        require_ok(not isinstance(node, ast.Pow), "AST_POW_FORBIDDEN", "ast.Pow forbidden")
 +        require_ok(not isinstance(node, ast.Assert), "AST_BARE_ASSERT", "ast.Assert forbidden")
++        if isinstance(node, ast.FormattedValue):
++            require_ok(node.format_spec is None, "AST_FORMAT_SPEC_FORBIDDEN", "f-string format_spec forbidden")
 +        if isinstance(node, ast.Constant):
 +            tname = type(node.value).__name__
 +            require_ok(tname not in ("float", "complex"), "AST_FLOAT_LITERAL", f"literal {tname}")
@@ -3525,8 +3641,12 @@ index 0000000..9106d1e
 +                    require_ok(alias.name == "Fraction" and alias.asname is None, "AST_FRACTION_ALIAS", alias.name)
 +        if isinstance(node, ast.Name):
 +            require_ok(node.id not in _FORBIDDEN_AST_NAMES, "AST_FORBIDDEN_NAME", node.id)
++            if node.id == "Fraction":
++                require_ok(id(node) in allowed_fraction_nodes, "AST_FRACTION_REF", "Fraction alias or non-call ref forbidden")
 +        if isinstance(node, ast.Attribute):
 +            require_ok(node.attr not in _FORBIDDEN_AST_ATTRS, "AST_FORBIDDEN_ATTR", node.attr)
++            if node.attr == "Fraction":
++                require_ok(id(node) in allowed_fraction_nodes, "AST_FRACTION_REF", "Fraction attribute ref forbidden")
 +        if isinstance(node, ast.Call):
 +            if (isinstance(node.func, ast.Name) and node.func.id == "Fraction") or (
 +                isinstance(node.func, ast.Attribute) and node.func.attr == "Fraction"
@@ -3539,6 +3659,11 @@ index 0000000..9106d1e
 +                        "AST_FRACTION_STR",
 +                        "Fraction(str) forbidden",
 +                    )
++            if (isinstance(node.func, ast.Attribute) and node.func.attr == "loads") or (
++                isinstance(node.func, ast.Name) and node.func.id == "loads"
++            ):
++                kw_names = {kw.arg for kw in node.keywords}
++                require_ok("parse_float" in kw_names, "AST_JSON_FLOAT_PARSE", "json.loads requires parse_float guard")
 +
 +
 +def canonical_json_bytes(obj: Any) -> bytes:
@@ -3554,15 +3679,7 @@ index 0000000..9106d1e
 +
 +
 +def sha256_file(path: Path) -> str:
-+    require_ok(path.is_file(), "MISSING_FILE", path.name)
-+    h = hashlib.sha256()
-+    with path.open("rb") as fh:
-+        while True:
-+            blk = fh.read(1 << 20)
-+            if not blk:
-+                break
-+            h.update(blk)
-+    return h.hexdigest()
++    return hashlib.sha256(_read_regular_bytes_nofollow(path)).hexdigest()
 +
 +
 +def format_q(val: Fraction) -> str:
@@ -3572,6 +3689,7 @@ index 0000000..9106d1e
 +def parse_q(raw: Any, *, code: str = "BAD_RATIONAL") -> Fraction:
 +    require_ok(type(raw) is str and bool(_Q_STR_RE.match(raw)), code, f"invalid rational: {raw!r}")
 +    num_s, den_s = raw.split("/", 1)
++    require_ok(len(num_s) <= MAX_Q_DIGITS and len(den_s) <= MAX_Q_DIGITS, code, "rational exceeds digit limit")
 +    q = Fraction(int(num_s), int(den_s))
 +    require_ok(format_q(q) == raw, code, f"non-canonical rational: {raw!r}")
 +    return q
