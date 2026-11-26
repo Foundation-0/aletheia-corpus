@@ -10,6 +10,10 @@ A reusable, zero-fluff operational template for running **Portal-Driven Scientif
 - [ ] **Pin read-only inputs vs. writable workspaces:** Give every worker an exclusive output directory (zero shared file editing between workers) and mark all raw transcripts, notebooks, and upstream clones **read-only**.
 - [ ] **Lock the verification protocol first:** Place `verification/PROTOCOL.md` and an empty `verification/AUDIT_LOG.md` in place before any probe writes code.
 - [ ] **Lock git & publishing boundaries:** Never merge to upstream default branches; publish cross-repo contributions exclusively as clean **Draft PRs** after independent verification and full hygiene sanitization.
+- [ ] **Enforce Context, Cold-Cache & Ephemeral Worker Lifecycle (`CS-26` / `SOP-17`):**
+  - **Retire & respawn instead of long-lived worker accumulation:** Once a worker's task is committed/landed on disk and its history is no longer needed for the next task — or before waking an idle worker holding `>150K` tokens after prompt-cache TTL expiry — retire it cleanly (confirming zero active background tasks) and spawn a fresh zero-context worker pointing to the exact disk artifacts. Rotate high-churn persistent roles (`portal-keeper`, `verifier`, `peer-weaver`, router) between waves rather than letting them compact repeatedly in one thread.
+  - **External-file-in-place discipline:** Never paste long logs, raw diffs, multi-file SHA-256 manifests, or large JSON blobs into chat context or board posts. Write/read them in place on disk (`verification/reports/`, `scratch/`), filter command output (`tail`/`jq`/summary scripts), and keep board messages concise (`<= 12` lines: verdict + file path + digest + next action).
+  - **Pre-idle compaction:** In interactive coordinator/single-agent sessions, run manual `/compact` before long idle periods so reactivating after cache expiry reloads minimal context rather than a full cold-cache miss.
 
 ### Phase 1 — Portal Opening (Rounds 1–2)
 - [ ] Spawn 4–5 distinct roles (never homogeneous copies): **Portal Keeper**, **2–3 Domain Probes**, **Cross-Domain Synthesizer**, **Adversarial Tomography Verifier**, and **Peer Weaver**.

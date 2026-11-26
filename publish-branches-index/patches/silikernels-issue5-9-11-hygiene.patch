@@ -1,8 +1,8 @@
 diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
-index 1662646..b0d71d7 100644
+index 1662646..1827512 100644
 --- a/.github/workflows/ci.yml
 +++ b/.github/workflows/ci.yml
-@@ -5,6 +5,9 @@ on:
+@@ -5,25 +5,66 @@ on:
      branches: [main]
    pull_request:
  
@@ -12,14 +12,16 @@ index 1662646..b0d71d7 100644
  jobs:
    cpu-build-and-hygiene:
      runs-on: ubuntu-latest
-@@ -13,17 +16,54 @@ jobs:
+     steps:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
  
        - name: Leak & hygiene check
          run: |
 -          if grep -rnE '[/]home/|[/]Users/|hf_[A-Za-z0-9]{20}|ghp_[A-Za-z0-9]{20}|gho_[A-Za-z0-9]{20}|sk-[A-Za-z0-9]{20}|AKIA[0-9A-Z]{16}' cuda/ cpu/ receipts/ lean/ README.md Makefile; then
 +          set -euo pipefail
 +          set +e
-+          grep -rnE '[/]home/|[/]Users/|hf_[A-Za-z0-9]{20}|ghp_[A-Za-z0-9]{20}|gho_[A-Za-z0-9]{20}|sk-[A-Za-z0-9]{20}|AKIA[0-9A-Z]{16}' .github/ cuda/ cpu/ include/ verify/ receipts/ lean/ README.md Makefile
++          grep -rnE '[/]home/|[/]Users/|hf_[A-Za-z0-9]{20}|ghp_[A-Za-z0-9]{20}|gho_[A-Za-z0-9]{20}|sk-(proj-)?[A-Za-z0-9_-]{20}|AKIA[0-9A-Z]{16}' .github/ cuda/ cpu/ include/ verify/ receipts/ lean/ README.md Makefile
 +          rc=$?
 +          set -e
 +          if [ "$rc" -eq 0 ]; then
@@ -69,10 +71,11 @@ index 1662646..b0d71d7 100644
 +          CUDA_VISIBLE_DEVICES: ""
 +          PYTHONDONTWRITEBYTECODE: "1"
 +        run: |
++          set -euo pipefail
 +          make verify-holosphere-avx512
 +          make verify-readme-figures
 diff --git a/.github/workflows/verify-holosphere-kernels.yml b/.github/workflows/verify-holosphere-kernels.yml
-index 4371298..828342e 100644
+index 4371298..c1a81bb 100644
 --- a/.github/workflows/verify-holosphere-kernels.yml
 +++ b/.github/workflows/verify-holosphere-kernels.yml
 @@ -1,3 +1,8 @@
@@ -84,14 +87,40 @@ index 4371298..828342e 100644
  name: Verify HoloSphere S116/S117/V3 Receipts & Razor ABI
  
  on:
-@@ -38,8 +43,16 @@ jobs:
+@@ -15,9 +20,9 @@ jobs:
+       matrix:
+         python-version: ["3.11", "3.12", "3.13"]
+     steps:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+ 
+-      - uses: actions/setup-python@v5
++      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+         with:
+           python-version: ${{ matrix.python-version }}
+ 
+@@ -26,6 +31,7 @@ jobs:
+           CUDA_VISIBLE_DEVICES: ""
+           PYTHONDONTWRITEBYTECODE: "1"
+         run: |
++          set -euo pipefail
+           for flags in "-I -B" "-I -O -B" "-I -B -W error"; do
+             python3 $flags verify/verify_holosphere_receipts.py --check --json
+             python3 $flags verify/test_verify_holosphere_receipts_r5.py
+@@ -33,13 +39,22 @@ jobs:
+ 
+       - name: C11 & C++17 UBSan ABI check on include/razor_abi_4byte_sys.h
+         run: |
++          set -euo pipefail
+           make verify-razor-abi
+           rm -rf build
  
        - name: Hygiene & leak check across new HoloSphere kernel files
          run: |
 -          if grep -rnE '[/]home/|[/]Users/|hf_[A-Za-z0-9]{20}|ghp_[A-Za-z0-9]{20}|gho_[A-Za-z0-9]{20}|sk-[A-Za-z0-9]{20}|AKIA[0-9A-Z]{16}' include/ verify/ cuda/sm86/holosphere_*.cu cuda/sm86/holosphere_s116_s117.mk receipts/s116_* receipts/s117_* receipts/v3_frontier_* receipts/mlos_zone_b_s11*; then
 +          set -euo pipefail
 +          set +e
-+          grep -rnE '[/]home/|[/]Users/|hf_[A-Za-z0-9]{20}|ghp_[A-Za-z0-9]{20}|gho_[A-Za-z0-9]{20}|sk-[A-Za-z0-9]{20}|AKIA[0-9A-Z]{16}' include/ verify/ cuda/sm86/holosphere_*.cu cuda/sm86/holosphere_s116_s117.mk receipts/s116_* receipts/s117_* receipts/v3_frontier_* receipts/mlos_zone_b_s11*
++          grep -rnE '[/]home/|[/]Users/|hf_[A-Za-z0-9]{20}|ghp_[A-Za-z0-9]{20}|gho_[A-Za-z0-9]{20}|sk-(proj-)?[A-Za-z0-9_-]{20}|AKIA[0-9A-Z]{16}' include/ verify/ cuda/sm86/holosphere_*.cu cuda/sm86/holosphere_s116_s117.mk receipts/s116_* receipts/s117_* receipts/v3_frontier_* receipts/mlos_zone_b_s11*
 +          rc=$?
 +          set -e
 +          if [ "$rc" -eq 0 ]; then
@@ -271,10 +300,10 @@ index 974a103..de148c8 100644
  
 diff --git a/verify/check_readme_figures.py b/verify/check_readme_figures.py
 new file mode 100644
-index 0000000..10601eb
+index 0000000..58eb1e9
 --- /dev/null
 +++ b/verify/check_readme_figures.py
-@@ -0,0 +1,1563 @@
+@@ -0,0 +1,1870 @@
 +#!/usr/bin/env python3
 +# SPDX-License-Identifier: Apache-2.0
 +"""Pure-stdlib fail-closed verifier that parses README.md and cpu/avx512/README.md
@@ -291,7 +320,9 @@ index 0000000..10601eb
 +from __future__ import annotations
 +
 +import argparse
++import errno
 +import hashlib
++import html
 +import json
 +import math
 +import os
@@ -349,9 +380,21 @@ index 0000000..10601eb
 +        re.IGNORECASE,
 +    ),
 +    (
-+        "fp16_equiv_throughput_ci",
-+        rf"{_NUM_TOK}[ \t]*(?:TB/s|GB/s|MB/s)[ \t]*\(?(?:fp-?16|bf-?16)",
++        "voltage_current_pair",
++        rf"(?:{_NUM_TOK}[ \t]*(?:m?A|amps?)\b[^.\n]{{0,24}}{_NUM_TOK}[ \t]*(?:m?V|volts?)\b"
++        rf"|{_NUM_TOK}[ \t]*(?:m?V|volts?)\b[^.\n]{{0,24}}{_NUM_TOK}[ \t]*(?:m?A|amps?)\b)",
 +        re.IGNORECASE,
++    ),
++    (
++        "fp16_equiv_throughput_ci",
++        rf"(?:{_NUM_TOK}[ \t]*(?:TB/s|GB/s|MB/s|[TGMPE]?FLOPS?|[TGMPE]?FLOP/s|[TGMPE]?TOPS)[ \t]*\(?(?:fp-?16|bf-?16)\b"
++        rf"|\b(?:fp-?16|bf-?16)[ \t:(\-]*{_NUM_TOK}[ \t]*(?:TB/s|GB/s|MB/s|[TGMPE]?FLOPS?|[TGMPE]?FLOP/s|[TGMPE]?TOPS)\b)",
++        re.IGNORECASE,
++    ),
++    (
++        "html_numeric_entity",
++        r"&#(?:\d{1,7}|[xX][0-9a-fA-F]{1,6});",
++        0,
 +    ),
 +    (
 +        "raw_json_field_name",
@@ -365,7 +408,16 @@ index 0000000..10601eb
 +    ),
 +)
 +
-+_HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
++_COMPILED_FORBIDDEN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
++    (rule_id, re.compile(pattern, flags=flags))
++    for rule_id, pattern, flags in FORBIDDEN_README_PATTERNS
++)
++_FENCE_OPEN_RE = re.compile(r"^[ ]{0,3}(`{3,}|~{3,})([^\r\n]*)\r?\n?$")
++_FENCE_CLOSE_RE = re.compile(r"^[ ]{0,3}(`{3,}|~{3,})[ \t]*\r?\n?$")
++_MD_BS_ESCAPE_RE = re.compile(r'\\([!"#$%&\'()*+,\-./:;<=>?@\[\\\]^_`{|}~ ])')
++_UNICODE_WS_RE = re.compile(r"[\u00a0\u2007\u2009\u202f]")
++_ZERO_WIDTH_RE = re.compile(r"[\u200b\u200c\u200d\u00ad\ufeff]")
++_LEAN_THEOREM_RE = re.compile(r"^\s*(?:theorem|lemma)\s+\S+", re.MULTILINE)
 +
 +
 +class ReadmeFigureError(ValueError):
@@ -417,26 +469,67 @@ index 0000000..10601eb
 +            _check_depth(item, depth + 1)
 +
 +
-+def _check_no_symlink_ancestors(path: Path) -> None:
-+    """Reject symlinks on path itself or any of its ancestor directories."""
-+    for candidate in (path, *path.parents):
-+        require_ok(not candidate.is_symlink(), "ERR_SYMLINK", f"Symlink refused: {candidate.name}")
++def _is_symlink_at(name: str, dir_fd: int) -> bool:
++    try:
++        return stat.S_ISLNK(os.lstat(name, dir_fd=dir_fd).st_mode)
++    except OSError:
++        return False
++
++
++def _open_regular_nofollow(path: Path) -> int:
++    """Open a file by walking every path component via dir_fd + O_NOFOLLOW (TOCTOU-free)."""
++    dir_flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
++    file_flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
++    if path.is_absolute():
++        parts = path.parts[1:]
++    else:
++        cwd = Path(os.getcwd())
++        parts = (*cwd.parts[1:], *path.parts)
++    require_ok(len(parts) > 0, "ERR_NOT_REGULAR", "Non-regular root path refused")
++    try:
++        cur_fd = os.open("/", os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
++    except OSError as exc:
++        raise ReadmeFigureError("ERR_MISSING_FILE", "Unable to open root directory") from exc
++    try:
++        for comp in parts[:-1]:
++            if comp == ".":
++                continue
++            try:
++                next_fd = os.open(comp, dir_flags, dir_fd=cur_fd)
++            except OSError as exc:
++                if exc.errno in (errno.ELOOP, errno.ENOTDIR) and _is_symlink_at(comp, cur_fd):
++                    raise ReadmeFigureError("ERR_SYMLINK", f"Symlink ancestor refused: {comp}") from exc
++                if exc.errno == errno.ENOTDIR:
++                    raise ReadmeFigureError("ERR_NOT_REGULAR", f"Non-directory ancestor refused: {comp}") from exc
++                raise ReadmeFigureError("ERR_MISSING_FILE", f"Unable to traverse directory: {comp}") from exc
++            try:
++                os.close(cur_fd)
++            except OSError:
++                pass
++            cur_fd = next_fd
++        leaf = parts[-1]
++        try:
++            return os.open(leaf, file_flags, dir_fd=cur_fd)
++        except OSError as exc:
++            if exc.errno == errno.ELOOP:
++                raise ReadmeFigureError("ERR_SYMLINK", f"Symlink refused: {leaf}") from exc
++            raise ReadmeFigureError("ERR_MISSING_FILE", f"Unable to open regular file: {leaf}") from exc
++    finally:
++        try:
++            os.close(cur_fd)
++        except OSError:
++            pass
 +
 +
 +def read_regular_bytes(path: Path, *, max_bytes: int = MAX_FILE_BYTES) -> bytes:
-+    """Read a regular non-symlink file via O_NOFOLLOW | O_NONBLOCK with strict byte cap."""
-+    require_ok(not path.is_symlink(), "ERR_SYMLINK", f"Symlink refused: {path.name}")
-+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
++    """Read a regular non-symlink file via dir_fd O_NOFOLLOW | O_NONBLOCK with strict byte cap."""
++    fd = _open_regular_nofollow(path)
 +    try:
-+        fd = os.open(str(path), flags)
-+    except OSError as exc:
-+        raise ReadmeFigureError("ERR_MISSING_FILE", f"Unable to open regular file: {path.name}") from exc
-+    try:
-+        st = os.fstat(fd)
-+        require_ok(stat.S_ISREG(st.st_mode), "ERR_NOT_REGULAR", f"Non-regular file refused: {path.name}")
-+        chunks: list[bytes] = []
-+        remaining = max_bytes + 1
 +        try:
++            st = os.fstat(fd)
++            require_ok(stat.S_ISREG(st.st_mode), "ERR_NOT_REGULAR", f"Non-regular file refused: {path.name}")
++            chunks: list[bytes] = []
++            remaining = max_bytes + 1
 +            while remaining > 0:
 +                chunk = os.read(fd, min(65536, remaining))
 +                if not chunk:
@@ -449,7 +542,17 @@ index 0000000..10601eb
 +        require_ok(len(data) <= max_bytes, "ERR_FILE_TOO_LARGE", f"File exceeds byte cap: {path.name}")
 +        return data
 +    finally:
-+        os.close(fd)
++        try:
++            os.close(fd)
++        except OSError:
++            pass
++
++
++def _decode_utf8(raw: bytes, doc_name: str) -> str:
++    try:
++        return raw.decode("utf-8")
++    except UnicodeDecodeError as exc:
++        raise ReadmeFigureError("ERR_BAD_UTF8", f"Invalid UTF-8 in {doc_name}") from exc
 +
 +
 +def load_strict_json(path: Path) -> dict[str, Any]:
@@ -482,11 +585,95 @@ index 0000000..10601eb
 +    return val
 +
 +
++def _strip_comments_outside_inline_code(chunk: str, doc_name: str) -> str:
++    """Linear O(n) HTML-comment stripper preserving inline backtick code spans."""
++    out: list[str] = []
++    n = len(chunk)
++    i = 0
++    unclosed_tick_lens: set[int] = set()
++    while i < n:
++        next_bt = chunk.find("`", i)
++        next_cm = chunk.find("<!--", i)
++        if next_bt == -1 and next_cm == -1:
++            out.append(chunk[i:])
++            break
++        if next_bt != -1 and (next_cm == -1 or next_bt < next_cm):
++            out.append(chunk[i:next_bt])
++            k = next_bt
++            while k < n and chunk[k] == "`":
++                k += 1
++            run = k - next_bt
++            close_pos = -1
++            if run not in unclosed_tick_lens:
++                search = k
++                while search < n:
++                    nxt = chunk.find("`", search)
++                    if nxt == -1:
++                        break
++                    m_end = nxt
++                    while m_end < n and chunk[m_end] == "`":
++                        m_end += 1
++                    if m_end - nxt == run:
++                        close_pos = m_end
++                        break
++                    search = m_end
++                if close_pos == -1:
++                    unclosed_tick_lens.add(run)
++            if close_pos != -1:
++                out.append(chunk[next_bt:close_pos])
++                i = close_pos
++            else:
++                out.append(chunk[next_bt:k])
++                i = k
++        else:
++            out.append(chunk[i:next_cm])
++            end_cm = chunk.find("-->", next_cm + 4)
++            require_ok(end_cm != -1, "ERR_README_COMMENT", f"Unclosed HTML comment in {doc_name}")
++            i = end_cm + 3
++    return "".join(out)
++
++
 +def _strip_html_comments(text: str, doc_name: str) -> str:
-+    """Remove balanced HTML comments and reject unclosed comment markers so decoys cannot spoof figures."""
-+    stripped = _HTML_COMMENT_RE.sub("", text)
-+    require_ok("<!--" not in stripped, "ERR_README_COMMENT", f"Unclosed HTML comment in {doc_name}")
-+    return stripped
++    """Remove HTML comments outside fenced/inline Markdown code in O(n) time and reject unclosed comments."""
++    out: list[str] = []
++    plain_buf: list[str] = []
++    fence_char = ""
++    fence_len = 0
++    for line in text.splitlines(keepends=True):
++        if fence_char:
++            out.append(line)
++            m_close = _FENCE_CLOSE_RE.match(line)
++            if m_close is not None:
++                tok = m_close.group(1)
++                if tok[0] == fence_char and len(tok) >= fence_len:
++                    fence_char = ""
++                    fence_len = 0
++            continue
++        m_open = _FENCE_OPEN_RE.match(line)
++        if m_open is not None:
++            tok = m_open.group(1)
++            info = m_open.group(2)
++            if tok[0] == "~" or "`" not in info:
++                if plain_buf:
++                    out.append(_strip_comments_outside_inline_code("".join(plain_buf), doc_name))
++                    plain_buf.clear()
++                fence_char = tok[0]
++                fence_len = len(tok)
++                out.append(line)
++                continue
++        plain_buf.append(line)
++    if plain_buf:
++        out.append(_strip_comments_outside_inline_code("".join(plain_buf), doc_name))
++    return "".join(out)
++
++
++def _normalize_markdown_prose(visible_text: str) -> str:
++    """Decode HTML character entities, CommonMark punctuation escapes, and NBSP/zero-width obfuscation."""
++    decoded = html.unescape(visible_text)
++    decoded = _MD_BS_ESCAPE_RE.sub(r"\1", decoded)
++    decoded = _UNICODE_WS_RE.sub(" ", decoded)
++    decoded = _ZERO_WIDTH_RE.sub("", decoded)
++    return decoded
 +
 +
 +def _s71_ratio_dual_vs_stride8(r: dict[str, Any]) -> float:
@@ -604,7 +791,7 @@ index 0000000..10601eb
 +    ),
 +    (
 +        "qwen25_sass_kernel_count",
-+        r"`(\d+)/16`\s+kernels `0 B` spill in receipt",
++        r"`(\d+)/\d+`\s+kernels `0 B` spill in receipt",
 +        "receipts/s58_sm86_engine_sass_inspection.json",
 +        lambda r: float(r["kernel_count"]),
 +        0.0,
@@ -668,9 +855,9 @@ index 0000000..10601eb
 +    ),
 +    (
 +        "foundry_sass_kernel_count",
-+        r"`(\d+)/15`\s+kernels `0 B` spill, `0` verify fails",
++        r"`(\d+)/\d+`\s+kernels `0 B` spill, `0` verify fails",
 +        "receipts/s52_sm86_ptx_sass_inspection.json",
-+        lambda r: float(r["kernels_compiled"]),
++        lambda r: float(r["kernels_compiled"]) if r.get("zero_spill_verified") is True else -1.0,
 +        0.0,
 +    ),
 +    # Row 3: s71_proximity_bench.c
@@ -1156,6 +1343,34 @@ index 0000000..10601eb
 +        "receipts/s117_v3_frontier_live_gpu_results.json",
 +        lambda r: float(r["chunk32_bwd_wmma"]["B4_T8192_D512_L12_tok_per_sec"]),
 +        0.005,
++    ),
++    (
++        "s58_sass_total_kernels",
++        r"`\d+/(\d+)`\s+kernels `0 B` spill in receipt",
++        "receipts/s58_sm86_engine_sass_inspection.json",
++        lambda r: float(r["kernel_count"]),
++        0.0,
++    ),
++    (
++        "s52_sass_total_kernels",
++        r"`\d+/(\d+)`\s+kernels `0 B` spill,\s+`0`\s+verify fails",
++        "receipts/s52_sm86_ptx_sass_inspection.json",
++        lambda r: float(r["kernels_compiled"]),
++        0.0,
++    ),
++    (
++        "intro_su2_zero_spill",
++        r"\(`(\d+)/\d+`\s+SU\(2\)",
++        "receipts/su2_holonomy_sm86_ptxas_receipt.json",
++        lambda r: float(r["zero_spill_kernels"]),
++        0.0,
++    ),
++    (
++        "intro_su2_total",
++        r"\(`\d+/(\d+)`\s+SU\(2\)",
++        "receipts/su2_holonomy_sm86_ptxas_receipt.json",
++        lambda r: float(r["kernel_count"]),
++        0.0,
 +    ),
 +)
 +
@@ -1690,6 +1905,48 @@ index 0000000..10601eb
 +        lambda r: float(r["interleaved_benchmarks"]["scalar_vs_avx512_8t_4k"]["median_speedup"]),
 +        0.005,
 +    ),
++    (
++        "s125_seed_intro",
++        r"synthetic weights \(`seed=(\d+)`\), not trained",
++        _S125_REC,
++        lambda r: float(r["seed"]),
++        0.0,
++    ),
++    (
++        "s125_seed_sec2",
++        r"synthetic weights \(`seed=(\d+)`, not trained",
++        _S125_REC,
++        lambda r: float(r["seed"]),
++        0.0,
++    ),
++    (
++        "s125_mmap_rounded_b",
++        r"length up to `2 MiB` \(`([0-9,]+)\s+B`\s+=",
++        _S125_REC,
++        lambda r: float(((int(r["footprint"]["total_live_bytes"]) + 2097151) // 2097152) * 2097152),
++        0.0,
++    ),
++    (
++        "s125_mmap_rounded_mib",
++        r"length up to `2 MiB` \(`[0-9,]+\s+B`\s+=\s+`([0-9.]+)\s+MiB`\)",
++        _S125_REC,
++        lambda r: float(((int(r["footprint"]["total_live_bytes"]) + 2097151) // 2097152) * 2097152) / (1024.0 * 1024.0),
++        0.0005,
++    ),
++    (
++        "s125_mmap_res_b",
++        r"inside a `([0-9,]+)\s+B`\s+\(`[0-9.]+\s+MiB`\)\s+virtual `mmap`",
++        _S125_REC,
++        lambda r: float((((int(r["footprint"]["total_live_bytes"]) + 2097151) // 2097152) * 2097152) + 2 * 1024 * 1024),
++        0.0,
++    ),
++    (
++        "s125_mmap_res_mib",
++        r"inside a `[0-9,]+\s+B`\s+\(`([0-9.]+)\s+MiB`\)\s+virtual `mmap`",
++        _S125_REC,
++        lambda r: float((((int(r["footprint"]["total_live_bytes"]) + 2097151) // 2097152) * 2097152) + 2 * 1024 * 1024) / (1024.0 * 1024.0),
++        0.0005,
++    ),
 +)
 +
 +_PIN_LINE_RE = re.compile(
@@ -1699,11 +1956,12 @@ index 0000000..10601eb
 +)
 +
 +
-+def verify_readme_policy(raw_text: str, visible_text: str, doc_name: str) -> None:
-+    """Reject forbidden energy figures, FP16-equiv throughput claims, raw JSON field names, and removed rows."""
-+    for rule_id, pattern, flags in FORBIDDEN_README_PATTERNS:
-+        for view in (raw_text, visible_text):
-+            hit = re.search(pattern, view, flags=flags)
++def verify_readme_policy(raw_text: str, visible_text: str, normalized_text: str, doc_name: str) -> None:
++    """Reject forbidden energy figures, FP16-equiv throughput claims, HTML entities, raw field names, and removed rows."""
++    views = tuple(dict.fromkeys((raw_text, visible_text, normalized_text)))
++    for rule_id, compiled in _COMPILED_FORBIDDEN_PATTERNS:
++        for view in views:
++            hit = compiled.search(view)
 +            require_ok(
 +                hit is None,
 +                "ERR_README_POLICY",
@@ -1728,7 +1986,10 @@ index 0000000..10601eb
 +        found_val = _parse_number(matches[0].group(1))
 +        if receipt_rel not in cache:
 +            cache[receipt_rel] = load_strict_json(repo_root / receipt_rel)
-+        expected_val = float(extractor(cache[receipt_rel]))
++        try:
++            expected_val = float(extractor(cache[receipt_rel]))
++        except (KeyError, IndexError, TypeError, ValueError, OverflowError, StopIteration, ZeroDivisionError) as exc:
++            raise ReadmeFigureError("ERR_BAD_RECEIPT", f"Unable to extract {spec_id!r} from {receipt_rel}") from exc
 +        require_ok(
 +            math.isfinite(expected_val) and abs(found_val - expected_val) <= tol,
 +            "ERR_README_FIGURE",
@@ -1736,6 +1997,65 @@ index 0000000..10601eb
 +        )
 +        checked.append({"id": spec_id, "readme": found_val, "receipt": expected_val})
 +    return checked
++
++
++def verify_cross_receipt_prose_counts(
++    repo_root: Path,
++    root_norm: str,
++    cache: dict[str, dict[str, Any]],
++) -> int:
++    """Verify aggregate kernel counts (23/23, 50/50) and Lean theorem count (20/20 + SHA-256) in README.md."""
++    for rel in (
++        "receipts/su2_holonomy_sm86_ptxas_receipt.json",
++        "receipts/s116_ptxas_zero_spill_receipt.json",
++        "receipts/s117_ptxas_zero_spill_receipt.json",
++        "receipts/v3_frontier_ptxas_zero_spill_receipt.json",
++        "receipts/s71_proximity_avx512_results.json",
++    ):
++        if rel not in cache:
++            cache[rel] = load_strict_json(repo_root / rel)
++
++    n_su2 = int(cache["receipts/su2_holonomy_sm86_ptxas_receipt.json"]["zero_spill_kernels"])
++    n_s116 = int(cache["receipts/s116_ptxas_zero_spill_receipt.json"]["kernel_count"])
++    n_s117 = int(cache["receipts/s117_ptxas_zero_spill_receipt.json"]["zero_spill_kernels"])
++    n_v3 = int(cache["receipts/v3_frontier_ptxas_zero_spill_receipt.json"]["total_kernels"])
++    n_holo_new = n_s116 + n_s117 + n_v3
++    n_holo_total = n_su2 + n_holo_new
++
++    lean_raw = read_regular_bytes(repo_root / "lean" / "ProximityBarrierSilicon.lean")
++    lean_sha = hashlib.sha256(lean_raw).hexdigest()
++    require_ok(
++        lean_sha == cache["receipts/s71_proximity_avx512_results.json"].get("lean_source_sha256"),
++        "ERR_LEAN_SHA",
++        "lean/ProximityBarrierSilicon.lean SHA-256 does not match s71 receipt",
++    )
++    n_lean = len(_LEAN_THEOREM_RE.findall(_decode_utf8(lean_raw, "lean/ProximityBarrierSilicon.lean")))
++
++    ratio_specs: tuple[tuple[str, str, int], ...] = (
++        ("intro_holo_50", r"; all `(\d+)/(\d+)` HoloSphere `sm_86` kernels", n_holo_total),
++        ("intro_holo_23", r"\+ `(\d+)/(\d+)` `S116`/`S117`/`V3`\)", n_holo_new),
++        ("sec_holo_23", r"kernel suites add \*\*`(\d+)/(\d+)`\*\* additional", n_holo_new),
++        ("sec_holo_50", r"\(\*\*`(\d+)/(\d+)`\*\* total HoloSphere", n_holo_total),
++        ("verify_holo_50", r"Verify all `(\d+)/(\d+)` HoloSphere zero-spill", n_holo_total),
++        ("scope_holo_50", r"across all `(\d+)/(\d+)` HoloSphere `sm_86` kernels", n_holo_total),
++        ("scope_holo_23", r"kernels \(`(\d+)/(\d+)` `S116`/`S117`/`V3` \+", n_holo_new),
++        ("s71_lean_20", r"`(\d+)/(\d+)` pure-`Init` `Lean 4\.36\.0` proofs", n_lean),
++    )
++    for spec_id, pattern, expected in ratio_specs:
++        matches = list(re.finditer(pattern, root_norm))
++        require_ok(
++            len(matches) == 1,
++            "ERR_README_FIGURE_COUNT",
++            f"Expected exactly 1 match for aggregate prose count {spec_id!r}, found {len(matches)}",
++        )
++        num = int(matches[0].group(1))
++        den = int(matches[0].group(2))
++        require_ok(
++            num == expected and den == expected,
++            "ERR_README_FIGURE",
++            f"Aggregate prose count {spec_id!r} mismatch: {num}/{den} vs {expected}/{expected}",
++        )
++    return len(ratio_specs)
 +
 +
 +def verify_readme_receipt_pins(repo_root: Path, visible_text: str, cache: dict[str, dict[str, Any]]) -> dict[str, str]:
@@ -1781,29 +2101,29 @@ index 0000000..10601eb
 +
 +def verify_readme_figures(repo_root: Path = REPO_ROOT) -> dict[str, Any]:
 +    """Parse README.md and cpu/avx512/README.md and fail-closed verify every quoted figure, policy rule, and receipt pin."""
-+    _check_no_symlink_ancestors(repo_root)
-+    for subdir in (repo_root / "receipts", repo_root / "cpu", repo_root / "cpu" / "avx512"):
-+        require_ok(not subdir.is_symlink(), "ERR_SYMLINK", f"Symlink directory refused: {subdir.name}")
-+
-+    root_raw = read_regular_bytes(repo_root / "README.md").decode("utf-8")
++    root_raw = _decode_utf8(read_regular_bytes(repo_root / "README.md"), "README.md")
 +    root_visible = _strip_html_comments(root_raw, "README.md")
-+    verify_readme_policy(root_raw, root_visible, "README.md")
++    root_norm = _normalize_markdown_prose(root_visible)
++    verify_readme_policy(root_raw, root_visible, root_norm, "README.md")
 +
-+    avx_raw = read_regular_bytes(repo_root / "cpu" / "avx512" / "README.md").decode("utf-8")
++    avx_raw = _decode_utf8(read_regular_bytes(repo_root / "cpu" / "avx512" / "README.md"), "cpu/avx512/README.md")
 +    avx_visible = _strip_html_comments(avx_raw, "cpu/avx512/README.md")
-+    verify_readme_policy(avx_raw, avx_visible, "cpu/avx512/README.md")
++    avx_norm = _normalize_markdown_prose(avx_visible)
++    verify_readme_policy(avx_raw, avx_visible, avx_norm, "cpu/avx512/README.md")
 +
 +    cache: dict[str, dict[str, Any]] = {}
-+    root_checked = _verify_specs_on_text(repo_root, root_visible, README_FIGURE_SPECS, cache)
-+    avx_checked = _verify_specs_on_text(repo_root, avx_visible, AVX512_README_FIGURE_SPECS, cache)
-+    pins = verify_readme_receipt_pins(repo_root, root_visible, cache)
++    root_checked = _verify_specs_on_text(repo_root, root_norm, README_FIGURE_SPECS, cache)
++    avx_checked = _verify_specs_on_text(repo_root, avx_norm, AVX512_README_FIGURE_SPECS, cache)
++    cross_checked = verify_cross_receipt_prose_counts(repo_root, root_norm, cache)
++    pins = verify_readme_receipt_pins(repo_root, root_norm, cache)
 +
 +    payload = {
 +        "schema": "silikernels.readme_figure_check.v2",
 +        "status": "PASS",
 +        "figures_checked": len(root_checked),
 +        "avx512_figures_checked": len(avx_checked),
-+        "total_figures_checked": len(root_checked) + len(avx_checked),
++        "cross_receipt_counts_checked": cross_checked,
++        "total_figures_checked": len(root_checked) + len(avx_checked) + cross_checked,
 +        "receipt_pins_verified": len(pins),
 +        "receipts_loaded": len(cache),
 +    }
@@ -1811,6 +2131,14 @@ index 0000000..10601eb
 +        json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
 +    ).hexdigest()
 +    return payload
++
++
++def _safe_write_stderr(text: str) -> None:
++    try:
++        sys.stderr.write(text)
++        sys.stderr.flush()
++    except OSError:
++        pass
 +
 +
 +def main(argv: list[str] | None = None) -> int:
@@ -1821,18 +2149,26 @@ index 0000000..10601eb
 +    args = parser.parse_args(argv)
 +    try:
 +        res = verify_readme_figures(args.repo_root)
-+    except ReadmeFigureError as exc:
-+        sys.stderr.write(f"FAIL {exc}\n")
++    except (ReadmeFigureError, UnicodeDecodeError, OSError, RecursionError, OverflowError) as exc:
++        msg = str(exc) if isinstance(exc, ReadmeFigureError) else f"[ERR_IO] {type(exc).__name__}"
++        _safe_write_stderr(f"FAIL {msg}\n")
 +        return 2
-+    if args.json:
-+        sys.stdout.write(json.dumps(res, sort_keys=True, indent=2) + "\n")
-+    else:
-+        sys.stdout.write(
++    out_text = (
++        json.dumps(res, sort_keys=True, indent=2) + "\n"
++        if args.json
++        else (
 +            f"PASS silikernels readme_figures={res['figures_checked']} "
 +            f"avx512_figures={res['avx512_figures_checked']} "
++            f"cross_counts={res['cross_receipt_counts_checked']} "
 +            f"receipt_pins={res['receipt_pins_verified']} "
 +            f"summary_sha256={res['summary_sha256']}\n"
 +        )
++    )
++    try:
++        sys.stdout.write(out_text)
++        sys.stdout.flush()
++    except OSError:
++        return 2
 +    return 0
 +
 +
@@ -1840,10 +2176,10 @@ index 0000000..10601eb
 +    raise SystemExit(main())
 diff --git a/verify/test_check_readme_figures_r5.py b/verify/test_check_readme_figures_r5.py
 new file mode 100644
-index 0000000..850f746
+index 0000000..964eb8c
 --- /dev/null
 +++ b/verify/test_check_readme_figures_r5.py
-@@ -0,0 +1,359 @@
+@@ -0,0 +1,497 @@
 +#!/usr/bin/env python3
 +# SPDX-License-Identifier: Apache-2.0
 +"""Pure-stdlib assertion-free R5 test suite for verify/check_readme_figures.py.
@@ -1885,6 +2221,9 @@ index 0000000..850f746
 +    avx_dst = dst / "cpu" / "avx512"
 +    avx_dst.mkdir(parents=True, exist_ok=True)
 +    shutil.copy2(REPO_ROOT / "cpu" / "avx512" / "README.md", avx_dst / "README.md")
++    lean_dst = dst / "lean"
++    lean_dst.mkdir(parents=True, exist_ok=True)
++    shutil.copy2(REPO_ROOT / "lean" / "ProximityBarrierSilicon.lean", lean_dst / "ProximityBarrierSilicon.lean")
 +    rec_dst = dst / "receipts"
 +    rec_dst.mkdir(parents=True, exist_ok=True)
 +    for p in (REPO_ROOT / "receipts").glob("*.json"):
@@ -1897,9 +2236,13 @@ index 0000000..850f746
 +        self.assertEqual(res["status"], "PASS")
 +        self.assertEqual(res["figures_checked"], len(crf.README_FIGURE_SPECS))
 +        self.assertEqual(res["avx512_figures_checked"], len(crf.AVX512_README_FIGURE_SPECS))
-+        self.assertEqual(res["total_figures_checked"], len(crf.README_FIGURE_SPECS) + len(crf.AVX512_README_FIGURE_SPECS))
++        self.assertEqual(res["cross_receipt_counts_checked"], 8)
++        self.assertEqual(
++            res["total_figures_checked"],
++            len(crf.README_FIGURE_SPECS) + len(crf.AVX512_README_FIGURE_SPECS) + res["cross_receipt_counts_checked"],
++        )
 +        self.assertEqual(res["receipt_pins_verified"], 8)
-+        self.assertGreaterEqual(res["receipts_loaded"], 11)
++        self.assertGreaterEqual(res["receipts_loaded"], 12)
 +
 +        buf_json = io.StringIO()
 +        with redirect_stdout(buf_json):
@@ -1914,7 +2257,27 @@ index 0000000..850f746
 +        self.assertEqual(rc_t, 0)
 +        self.assertIn(f"readme_figures={len(crf.README_FIGURE_SPECS)}", buf_txt.getvalue())
 +        self.assertIn(f"avx512_figures={len(crf.AVX512_README_FIGURE_SPECS)}", buf_txt.getvalue())
++        self.assertIn("cross_counts=8", buf_txt.getvalue())
 +        self.assertIn("receipt_pins=8", buf_txt.getvalue())
++
++        # Broken stdout/stderr (BrokenPipeError / OSError) must return RC=2 cleanly with zero traceback!
++        class _BrokenStream:
++            def write(self, _s: str) -> int:
++                raise BrokenPipeError("broken pipe")
++
++            def flush(self) -> None:
++                raise BrokenPipeError("broken pipe")
++
++        with patch.object(crf.sys, "stdout", _BrokenStream()):
++            self.assertEqual(crf.main(["--check", "--json", "--repo-root", str(REPO_ROOT)]), 2)
++        with patch.object(crf.sys, "stderr", _BrokenStream()):
++            with patch.object(crf, "verify_readme_figures", side_effect=OSError("disk error")):
++                self.assertEqual(crf.main(["--check", "--repo-root", str(REPO_ROOT)]), 2)
++        err_io = io.StringIO()
++        with redirect_stderr(err_io):
++            with patch.object(crf, "verify_readme_figures", side_effect=RecursionError("deep")):
++                self.assertEqual(crf.main(["--check", "--repo-root", str(REPO_ROOT)]), 2)
++        self.assertIn("FAIL [ERR_IO] RecursionError", err_io.getvalue())
 +
 +        proc = subprocess.run(
 +            [sys.executable, "-I", "-B", str(VERIFY_DIR / "check_readme_figures.py"), "--check", "--json"],
@@ -1971,11 +2334,69 @@ index 0000000..850f746
 +            crf.verify_readme_figures(td)
 +        self.assertEqual(cm_dupv.exception.code, "ERR_README_FIGURE_COUNT")
 +
-+        # Unclosed HTML comment MUST fail closed (ERR_README_COMMENT)!
++        # Unclosed HTML comment MUST fail closed (ERR_README_COMMENT), in linear O(n) time even on 20k markers!
 +        (td / "README.md").write_text(orig_root + "\n<!-- unclosed comment\n", encoding="utf-8")
 +        with self.assertRaises(crf.ReadmeFigureError) as cm_unc:
 +            crf.verify_readme_figures(td)
 +        self.assertEqual(cm_unc.exception.code, "ERR_README_COMMENT")
++        with self.assertRaises(crf.ReadmeFigureError) as cm_dos:
++            crf._strip_html_comments("<!--" * 20000, "dos.md")
++        self.assertEqual(cm_dos.exception.code, "ERR_README_COMMENT")
++
++        # Literal <!-- inside fenced code blocks (``` and ~~~~ with nested ```) and inline code spans MUST PASS!
++        fenced_ok = (
++            orig_root
++            + "\n```text\nliteral <!-- inside backtick fence\n```\n"
++            + "~~~~text\n```\nliteral <!-- inside tilde fence\n~~~~\n"
++            + "Inline code `<!-- ok` and unmatched ` backtick plus <!-- removed --> text.\n"
++        )
++        (td / "README.md").write_text(fenced_ok, encoding="utf-8")
++        self.assertEqual(crf.verify_readme_figures(td)["status"], "PASS")
++        # Also verify backtick-in-info-string does not open a backtick fence (CommonMark rule)
++        with self.assertRaises(crf.ReadmeFigureError) as cm_info:
++            crf._strip_html_comments("```bad`info\n<!-- unclosed\n```\n", "info.md")
++        self.assertEqual(cm_info.exception.code, "ERR_README_COMMENT")
++        # Verify nested shorter closing fence inside 4-tilde fence does NOT close early (kills len >= fence_len & char == fence_char BoolOp!)
++        self.assertIn("<!-- keep", crf._strip_html_comments("~~~~\n~~~\n<!-- keep\n~~~~\n", "nested_len.md"))
++        self.assertIn("<!-- keep", crf._strip_html_comments("~~~~\n````\n<!-- keep\n~~~~\n", "nested_ch.md"))
++        self.assertEqual(crf._strip_html_comments("prefix <!-- drop --> suffix", "plain.md"), "prefix  suffix")
++        self.assertEqual(crf._strip_html_comments("`a` ``<!--`` <!-- drop --> tail", "inline.md"), "`a` ``<!--``  tail")
++
++        # Cross-receipt aggregate counts (23/23, 50/50, 20/20 Lean + SHA-256) tamper tests!
++        (td / "README.md").write_text(orig_root.replace("; all `50/50` HoloSphere", "; all `49/50` HoloSphere", 1), encoding="utf-8")
++        with self.assertRaises(crf.ReadmeFigureError) as cm_c1:
++            crf.verify_readme_figures(td)
++        self.assertEqual(cm_c1.exception.code, "ERR_README_FIGURE")
++        (td / "README.md").write_text(orig_root.replace("; all `50/50` HoloSphere", "; all `50/49` HoloSphere", 1), encoding="utf-8")
++        with self.assertRaises(crf.ReadmeFigureError) as cm_c2:
++            crf.verify_readme_figures(td)
++        self.assertEqual(cm_c2.exception.code, "ERR_README_FIGURE")
++        (td / "README.md").write_text(orig_root.replace("; all `50/50` HoloSphere", "; all HoloSphere", 1), encoding="utf-8")
++        with self.assertRaises(crf.ReadmeFigureError) as cm_c3:
++            crf.verify_readme_figures(td)
++        self.assertEqual(cm_c3.exception.code, "ERR_README_FIGURE_COUNT")
++        (td / "README.md").write_text(orig_root, encoding="utf-8")
++        lean_orig = (td / "lean" / "ProximityBarrierSilicon.lean").read_bytes()
++        (td / "lean" / "ProximityBarrierSilicon.lean").write_bytes(lean_orig + b"\n-- tampered\n")
++        with self.assertRaises(crf.ReadmeFigureError) as cm_ls:
++            crf.verify_readme_figures(td)
++        self.assertEqual(cm_ls.exception.code, "ERR_LEAN_SHA")
++        (td / "lean" / "ProximityBarrierSilicon.lean").write_bytes(lean_orig)
++
++        # Invalid UTF-8 README.md MUST fail closed with ERR_BAD_UTF8 and CLI RC=2 (zero Traceback!)
++        (td / "README.md").write_bytes(b"\xff\xfe\xfd")
++        with self.assertRaises(crf.ReadmeFigureError) as cm_utf8:
++            crf.verify_readme_figures(td)
++        self.assertEqual(cm_utf8.exception.code, "ERR_BAD_UTF8")
++        proc_utf8 = subprocess.run(
++            [sys.executable, "-I", "-B", str(VERIFY_DIR / "check_readme_figures.py"), "--check", "--repo-root", str(td)],
++            capture_output=True,
++            text=True,
++            check=False,
++        )
++        self.assertEqual(proc_utf8.returncode, 2)
++        self.assertIn("ERR_BAD_UTF8", proc_utf8.stderr)
++        self.assertNotIn("Traceback", proc_utf8.stderr)
 +
 +        # Missing figure fails with ERR_README_FIGURE_COUNT and CLI returns rc == 2
 +        (td / "README.md").write_text("# Silikernels\nEmpty stub.\n", encoding="utf-8")
@@ -2001,6 +2422,12 @@ index 0000000..850f746
 +        with self.assertRaises(crf.ReadmeFigureError) as cm_tol:
 +            crf.verify_readme_figures(td)
 +        self.assertEqual(cm_tol.exception.code, "ERR_README_FIGURE")
++        # 400-digit integer inside <=1024-digit JSON cap must raise ERR_BAD_RECEIPT (never uncaught OverflowError!)
++        s52_obj["device"]["stream_triad_gb_s"] = 10**400
++        s52_path.write_text(json.dumps(s52_obj), encoding="utf-8")
++        with self.assertRaises(crf.ReadmeFigureError) as cm_ovf:
++            crf.verify_readme_figures(td)
++        self.assertEqual(cm_ovf.exception.code, "ERR_BAD_RECEIPT")
 +
 +    def test_03_policy_rules_pins_strict_io_json_and_zero_bare_asserts(self) -> None:
 +        td = Path(tempfile.mkdtemp(prefix="silikernels_readme_pol_"))
@@ -2008,7 +2435,7 @@ index 0000000..850f746
 +        _copy_docs_and_receipts(td)
 +        orig_readme = (td / "README.md").read_text(encoding="utf-8")
 +
-+        # Forbidden policy patterns (including all Finding 3 case-insensitive & Greek-mu & comment-split vectors!)
++        # Forbidden policy patterns (including Delta-2 HTML entities, Markdown escapes, reversed FP16, FLOP/s, and V*A pairs!)
 +        for bad_line in (
 +            "\nMeasured 1.25 mJ/tok on laptop.\n",
 +            "\nMeasured 140.5 mJ total energy.\n",
@@ -2021,12 +2448,22 @@ index 0000000..850f746
 +            "\nMeasured 5e3 mJ total.\n",
 +            "\nMeasured 5 \u03bcJ total.\n",
 +            "\nMeasured 5<!-- split --> mJ/tok.\n",
++            "\nMeasured 5&#109;J total.\n",
++            "\nDuplicate: &#50;&#48;&#48; tok/s.\n",
++            "\nMeasured 5&mu;J total.\n",
++            "\nMeasured 5\\.0 mJ total.\n",
++            "\nMeasured 5\u200bmJ total.\n",
 +            "\nMeasured forty-five watts.\n",
 +            "\nRecorded energy: 12 units.\n",
++            "\nRail draw 2.25 A at 20 V.\n",
++            "\nRail draw 20 V @ 2.25 A.\n",
 +            "\nThroughput 1.29 TB/s fp16.\n",
 +            "\nThroughput 1.29 TB/s (FP16).\n",
 +            "\nThroughput 1.29 TB/s FP-16.\n",
 +            "\nThroughput 500 MB/s FP16.\n",
++            "\nThroughput FP16 1.29 TB/s.\n",
++            "\nCompute 10 TFLOPS FP16.\n",
++            "\nCompute FP16 10 TFLOP/s.\n",
 +            "\nField speedup_vs_choice_b_532ms quoted.\n",
 +            "\n| rtx3080_live_llm_transcode_kernels |\n",
 +        ):
@@ -2034,6 +2471,11 @@ index 0000000..850f746
 +            with self.assertRaises(crf.ReadmeFigureError, msg=f"Must reject: {bad_line!r}") as cm_pol:
 +                crf.verify_readme_figures(td)
 +            self.assertEqual(cm_pol.exception.code, "ERR_README_POLICY")
++        # Markdown backslash-escaped duplicate figure line MUST also fail closed via normalized matching!
++        (td / "README.md").write_text("**`33\\.37 µs/tok`** `12L, d=256` `CellOp`\n" + orig_readme, encoding="utf-8")
++        with self.assertRaises(crf.ReadmeFigureError) as cm_escdup:
++            crf.verify_readme_figures(td)
++        self.assertEqual(cm_escdup.exception.code, "ERR_README_FIGURE_COUNT")
 +        (td / "README.md").write_text(orig_readme, encoding="utf-8")
 +
 +        # Pin tamper: duplicate pin, missing pin, missing canonical pin, file sha mismatch, canonical sha mismatch
@@ -2102,10 +2544,38 @@ index 0000000..850f746
 +        td_symrec = Path(tempfile.mkdtemp(prefix="silikernels_symrec_"))
 +        self.addCleanup(lambda: shutil.rmtree(td_symrec, ignore_errors=True))
 +        shutil.copy2(REPO_ROOT / "README.md", td_symrec / "README.md")
++        (td_symrec / "cpu" / "avx512").mkdir(parents=True)
++        shutil.copy2(REPO_ROOT / "cpu" / "avx512" / "README.md", td_symrec / "cpu" / "avx512" / "README.md")
 +        os.symlink(td / "receipts", td_symrec / "receipts")
 +        with self.assertRaises(crf.ReadmeFigureError) as cm_srd:
 +            crf.verify_readme_figures(td_symrec)
 +        self.assertEqual(cm_srd.exception.code, "ERR_SYMLINK")
++
++        # Direct read_regular_bytes grandparent symlink, relative path, root "/", non-dir ancestor, missing dir, & os.fstat OSError!
++        with self.assertRaises(crf.ReadmeFigureError) as cm_gp_direct:
++            crf.read_regular_bytes(td_anc / "sym_parent" / "repo" / "README.md")
++        self.assertEqual(cm_gp_direct.exception.code, "ERR_SYMLINK")
++        with self.assertRaises(crf.ReadmeFigureError) as cm_root_slash:
++            crf.read_regular_bytes(Path("/"))
++        self.assertEqual(cm_root_slash.exception.code, "ERR_NOT_REGULAR")
++        with self.assertRaises(crf.ReadmeFigureError) as cm_notdir:
++            crf.read_regular_bytes(td / "README.md" / "child")
++        self.assertEqual(cm_notdir.exception.code, "ERR_NOT_REGULAR")
++        with self.assertRaises(crf.ReadmeFigureError) as cm_missdir:
++            crf.read_regular_bytes(td / "no_such_dir" / "file.json")
++        self.assertEqual(cm_missdir.exception.code, "ERR_MISSING_FILE")
++        old_cwd = os.getcwd()
++        try:
++            os.chdir(td)
++            self.assertGreater(len(crf.read_regular_bytes(Path("./README.md"))), 100)
++        finally:
++            os.chdir(old_cwd)
++        with patch.object(crf.os, "lstat", side_effect=OSError("ENOENT")):
++            self.assertIs(crf._is_symlink_at("x", -1), False)
++        with patch.object(crf.os, "open", side_effect=OSError("root open fail")):
++            with self.assertRaises(crf.ReadmeFigureError) as cm_ro:
++                crf.read_regular_bytes(td / "README.md")
++            self.assertEqual(cm_ro.exception.code, "ERR_MISSING_FILE")
 +
 +        # FIFO must fail immediately without hanging (O_NONBLOCK + S_ISREG)
 +        fifo_p = td / "pipe.json"
@@ -2118,10 +2588,14 @@ index 0000000..850f746
 +            crf.read_regular_bytes(td / "receipts")
 +        self.assertEqual(cm_nr.exception.code, "ERR_NOT_REGULAR")
 +
-+        # Exact byte-cap boundary: 16 B passes (kills <= to <), 17 B fails ERR_FILE_TOO_LARGE, os.read OSError -> ERR_READ_ERROR
++        # Exact byte-cap boundary: 16 B passes (kills <= to <), 17 B fails ERR_FILE_TOO_LARGE, os.fstat/os.read OSError -> ERR_READ_ERROR
 +        cap_f = td / "cap.bin"
 +        cap_f.write_bytes(b"a" * 16)
 +        self.assertEqual(len(crf.read_regular_bytes(cap_f, max_bytes=16)), 16)
++        with patch.object(crf.os, "fstat", side_effect=OSError("EBADF")):
++            with self.assertRaises(crf.ReadmeFigureError) as cm_fst:
++                crf.read_regular_bytes(cap_f, max_bytes=16)
++            self.assertEqual(cm_fst.exception.code, "ERR_READ_ERROR")
 +        with patch.object(crf.os, "read", side_effect=OSError("EIO")):
 +            with self.assertRaises(crf.ReadmeFigureError) as cm_eio:
 +                crf.read_regular_bytes(cap_f, max_bytes=16)

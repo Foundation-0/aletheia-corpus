@@ -1,9 +1,9 @@
 diff --git a/.github/workflows/verify-smem-canary-folded-fwht.yml b/.github/workflows/verify-smem-canary-folded-fwht.yml
 new file mode 100644
-index 0000000..6128b2e
+index 0000000..3ccc881
 --- /dev/null
 +++ b/.github/workflows/verify-smem-canary-folded-fwht.yml
-@@ -0,0 +1,90 @@
+@@ -0,0 +1,91 @@
 +# SPDX-License-Identifier: Apache-2.0
 +name: Verify CTA-SMEM Canary & Folded FWHT Receipts
 +
@@ -22,9 +22,9 @@ index 0000000..6128b2e
 +      matrix:
 +        python-version: ["3.11", "3.12", "3.13"]
 +    steps:
-+      - uses: actions/checkout@v4
++      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 +
-+      - uses: actions/setup-python@v5
++      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
 +        with:
 +          python-version: ${{ matrix.python-version }}
 +
@@ -42,6 +42,7 @@ index 0000000..6128b2e
 +        run: |
 +          set -eu
 +          ALL_FILES=(
++            .github/workflows/verify-smem-canary-folded-fwht.yml
 +            cuda/sm86/holosphere_smem_canary_folded_fwht_sm86.cu
 +            cuda/sm86/holosphere_smem_canary_folded_fwht_bench.cu
 +            cuda/sm86/holosphere_smem_canary_folded_fwht.mk
@@ -69,7 +70,7 @@ index 0000000..6128b2e
 +          done
 +
 +          rc=0
-+          grep -rnEi '[/]home/|[/]Users/|hf_[A-Za-z0-9]{20}|ghp_[A-Za-z0-9]{20}|gho_[A-Za-z0-9]{20}|sk-[A-Za-z0-9]{20}|AKIA[0-9A-Z]{16}|\b(Track[[:space:]]+S[0-9]+|EXP-Q[0-9]+|CS-[0-9]+|AUDIT-[A-Z0-9-]+|H19[a-d]?|PREREG-[A-Z0-9-]+|W1[0-9]-OBS)\b' "${ALL_FILES[@]}" || rc=$?
++          grep -rnEi '[/]home/|[/]Users/|hf_[A-Za-z0-9]{20}|ghp_[A-Za-z0-9]{20}|gho_[A-Za-z0-9]{20}|sk-[A-Za-z0-9]{20}|AKIA[0-9A-Z]{16}|\b(Track[[:space:]]+S[0-9]+|EXP-Q[0-9]+|CS-[0-9]+|AUDIT-[A-Z0-9-]+|H[1]9[a-d]?|PREREG-[A-Z0-9-]+|W1[0-9]-OBS)\b' "${ALL_FILES[@]}" || rc=$?
 +          if [ "$rc" -ne 1 ]; then
 +            echo "ERROR: leak, internal tag, or grep error detected (rc=$rc)" >&2
 +            exit 1
@@ -96,7 +97,7 @@ index 0000000..6128b2e
 +          '
 diff --git a/cuda/sm86/README_SMEM_CANARY_FOLDED_FWHT.md b/cuda/sm86/README_SMEM_CANARY_FOLDED_FWHT.md
 new file mode 100644
-index 0000000..57e7ff8
+index 0000000..1b51f7b
 --- /dev/null
 +++ b/cuda/sm86/README_SMEM_CANARY_FOLDED_FWHT.md
 @@ -0,0 +1,83 @@
@@ -127,7 +128,7 @@ index 0000000..57e7ff8
 +
 +Rather than issuing per-warp PCIe `.sys` atomics against one mapped host cacheline during multi-warp error storms, each warp reduces its `[16, 11, 4]` Extended Hamming SEC/DED counts into `12 B` of CTA shared memory (`smem_cta_sec`, `smem_cta_ded`, `smem_cta_diag`). Thread `0` reuses the existing final layer-loop `__syncthreads()` (`0` extra barriers) and commits `<= 1` predicated per-lane saturating `atom.release.sys.global.cas.b32` (`ATOMG.E.CAS.STRONG.SYS`) update per CTA in drained single-step runs (`0` writes when `sec_tot | ded_tot == 0`), plus monotonic `atom.release.sys.global.or.b32` (`RED.E.OR.STRONG.SYS`) for diagnostic and overflow bits:
 +
-+- **Committed Update Accounting & Tracked CUDA Follow-Ups:** `dev_sys_atomic_cnt` counts committed saturating updates (`smem_sys_atomics = 1`, yielding `55x`–`192x` fewer committed updates in drained single-step runs). Because the CAS loop seeds `assumed = 0u`, an un-drained launch or multi-CTA storm where the host word is already nonzero issues a first CAS retry (`>= 2` `.sys` CAS transactions per CTA); seeding `assumed` with `ld.relaxed.sys` and merging CTA diagnostic bits with `atomicOr` (so an earlier warp's SEC diag cannot hide a later warp's DED diag bit) are tracked as CUDA follow-ups without altering the pinned `nvcc 13.4.92` kernel bytes here.
++- **Committed Update Accounting & Tracked CUDA Follow-Ups:** `dev_sys_atomic_cnt` counts logical committed saturating updates (`smem_sys_atomics = 1`, yielding `55x`–`192x` fewer committed updates in drained single-step runs), and `smem_cta_diag` uses first-writer `atomicCAS(&smem_cta_diag, 0u, diag)` (first-lane/first-CAS diagnostic ordering within the CTA). Because the `.sys` CAS loop seeds `assumed = 0u`, an un-drained launch or multi-CTA storm where the host word is already nonzero issues a first CAS retry (`>= 2` `.sys` CAS transactions per CTA); seeding `assumed` with `ld.relaxed.sys` and merging CTA diagnostic bits with `atomicOr` (so an earlier warp's SEC diag cannot hide a later warp's DED diag bit) are tracked as CUDA follow-ups without altering the pinned `nvcc 13.4.92` kernel bytes here.
 +- **Zero Cross-CTA Carry or Wrap-to-Zero:** Unlike raw 32-bit `atom.add`, `silisense_ber_canary_sat_add_sys` saturates the low 16-bit SEC lane `[15:0]` and high 16-bit DED lane `[31:16]` independently at `0xFFFF` across arbitrarily many concurrent CTAs, warps, or un-drained launches — eliminating both SEC-to-DED bit-16 carry and DED bit-31 wrap-to-zero, while escalating `DED >= 1` and setting bit `31` (`0x80000000`) in `host_diag_out` whenever either lane saturates.
 +- **PCIe Atomic Capability (`host_native_atomic_supported = false`):** On the benchmarked `RTX 3080 Laptop GPU` host, `cudaDevAttrHostNativeAtomicSupported == 0` (`host_native_atomic_supported = false` in the receipt): `.sys` atomics are atomic across GPU threads/CTAs over PCIe (not against concurrent CPU writes), so the host drains mapped pinned memory only after explicit device synchronization. In uncontrolled RTX 3080 Laptop (`GA104M`) storm sweeps, 16 warps contending on one PCIe-mapped cacheline exhibit heavy latency degradation, while CTA-SMEM aggregation records `6.87x`–`9.75x` faster uncontrolled laptop storm latencies below.
 +
@@ -2602,10 +2603,10 @@ index 0000000..a3cc1e5
 +}
 diff --git a/verify/test_smem_canary_folded_fwht_r5.py b/verify/test_smem_canary_folded_fwht_r5.py
 new file mode 100644
-index 0000000..3276454
+index 0000000..52d3459
 --- /dev/null
 +++ b/verify/test_smem_canary_folded_fwht_r5.py
-@@ -0,0 +1,657 @@
+@@ -0,0 +1,796 @@
 +#!/usr/bin/env python3
 +"""Causality, Tamper-Refusal, Pure-Q AST, & Energy-Policy Test Suite for CTA-SMEM Canary & Folded FWHT.
 +
@@ -2619,12 +2620,14 @@ index 0000000..3276454
 +from fractions import Fraction
 +import io
 +import json
++import os
 +from pathlib import Path
 +import subprocess
 +import sys
 +import tempfile
 +import time
 +import unittest
++from unittest import mock
 +
 +VERIFY_DIR = Path(__file__).resolve().parent
 +REPO_ROOT = VERIFY_DIR.parent
@@ -2652,24 +2655,35 @@ index 0000000..3276454
 +    def test_01_hardened_pure_q_ast_audit_and_negatives(self) -> None:
 +        src = VERIFY_DIR.joinpath("verify_smem_canary_folded_fwht.py").read_text(encoding="utf-8")
 +        vh.verify_pure_q_ast(src)
-+        vh.verify_pure_q_ast("from fractions import Fraction\nx = Fraction(1, 2)\n")
++        vh.verify_pure_q_ast("from fractions import Fraction\nx = Fraction(-1, 2)\ny = Fraction(1 + 2, 3)\n")
 +
 +        for code, bad_code in (
 +            ("AST_SYNTAX_ERROR", "def (\n"),
 +            ("AST_DIV_FORBIDDEN", "x = 1 / 2\n"),
 +            ("AST_DIV_FORBIDDEN", "x /= 2\n"),
 +            ("AST_FLOORDIV_FORBIDDEN", "x = 1 // 2\n"),
++            ("AST_MOD_FORBIDDEN", "x = '%.2f' % Fraction(1, 3)\n"),
++            ("AST_MOD_FORBIDDEN", "x = 5 % 2\n"),
 +            ("AST_POW_FORBIDDEN", "x = 2 ** -1\n"),
 +            ("AST_BARE_ASSERT", "assert True\n"),
 +            ("AST_FORMAT_SPEC_FORBIDDEN", "x = f'{1:.3f}'\n"),
 +            ("AST_FLOAT_LITERAL", "x = 1.5\n"),
 +            ("AST_FLOAT_LITERAL", "x = 1j\n"),
++            ("AST_FRACTION_SHADOW", "def Fraction(): pass\n"),
++            ("AST_FRACTION_SHADOW", "class Fraction: pass\n"),
++            ("AST_FRACTION_SHADOW", "def f(Fraction): pass\n"),
++            ("AST_FRACTION_SHADOW", "try:\n pass\nexcept Exception as Fraction:\n pass\n"),
 +            ("AST_FORBIDDEN_IMPORT", "import math\n"),
 +            ("AST_FORBIDDEN_IMPORT", "import decimal\n"),
++            ("AST_FORBIDDEN_IMPORT", "import _decimal\n"),
++            ("AST_FORBIDDEN_IMPORT", "import random\n"),
 +            ("AST_FORBIDDEN_IMPORT", "import fractions\n"),
 +            ("AST_FORBIDDEN_IMPORT", "import struct\n"),
 +            ("AST_FORBIDDEN_IMPORT", "import array\n"),
 +            ("AST_FORBIDDEN_IMPORT", "from math import sqrt\n"),
++            ("AST_FORBIDDEN_IMPORT", "from _operator import truediv\n"),
++            ("AST_FORBIDDEN_IMPORT", "from sys import modules\n"),
++            ("AST_FORBIDDEN_IMPORT", "from json import loads\n"),
 +            ("AST_FORBIDDEN_IMPORT", "from importlib import import_module\n"),
 +            ("AST_RELATIVE_IMPORT", "from . import helper\n"),
 +            ("AST_RELATIVE_IMPORT", "from .foo import bar\n"),
@@ -2679,23 +2693,36 @@ index 0000000..3276454
 +            ("AST_FORBIDDEN_NAME", "x = float(1)\n"),
 +            ("AST_FORBIDDEN_NAME", "x = pow(2, -1)\n"),
 +            ("AST_FORBIDDEN_NAME", "x = __import__('math')\n"),
-+            ("AST_FORBIDDEN_NAME", "k = 'float'\nx = getattr(__builtins__, k)(1)\n"),
++            ("AST_FORBIDDEN_NAME", "k = 'float'\nfn = getattr(__builtins__, k)\n"),
++            ("AST_FORBIDDEN_NAME", "x = format(1, '.2f')\n"),
++            ("AST_FORBIDDEN_NAME", "x = divmod(5, 2)\n"),
++            ("AST_FORBIDDEN_NAME", "x = round(1)\n"),
 +            ("AST_FORBIDDEN_ATTR", "x = Fraction.from_float(1)\n"),
 +            ("AST_FORBIDDEN_ATTR", "x = (1).__truediv__(2)\n"),
-+            ("AST_FORBIDDEN_ATTR", "x = (1).__getattribute__('__truediv__')(2)\n"),
++            ("AST_FORBIDDEN_ATTR", "fn = (1).__getattribute__('__truediv__')\n"),
 +            ("AST_FORBIDDEN_ATTR", "import sys\nm = sys.modules['math']\n"),
 +            ("AST_FORBIDDEN_ATTR", "x = b.float(1)\n"),
++            ("AST_FORBIDDEN_ATTR", "x = json.load(f)\n"),
++            ("AST_FORBIDDEN_ATTR", "x = s.format(1)\n"),
 +            ("AST_FRACTION_REF", "from fractions import Fraction\nQ = Fraction\nx = Q('1/2')\n"),
-+            ("AST_FRACTION_REF", "from fractions import Fraction\nx = [Fraction][0]('1/2')\n"),
++            ("AST_FRACTION_REF", "from fractions import Fraction\nxs = [Fraction]\n"),
 +            ("AST_FRACTION_REF", "x = mod.Fraction\n"),
++            ("AST_LOADS_REF", "import json\nf = json.loads\n"),
++            ("AST_LOADS_REF", "x = loads('1.5')\n"),
++            ("AST_DYNAMIC_CALL", "from fractions import Fraction\nx = type(Fraction(1, 1))('1.5')\n"),
++            ("AST_TYPE_ESCAPE", "from fractions import Fraction\nt = type(Fraction(1, 1))\n"),
 +            ("AST_JSON_FLOAT_PARSE", "import json\nx = json.loads('1.5')\n"),
-+            ("AST_JSON_FLOAT_PARSE", "x = loads('1.5')\n"),
++            ("AST_JSON_FLOAT_PARSE", "import json\nx = json.loads('1.5', parse_float=None, parse_constant=c)\n"),
++            ("AST_JSON_FLOAT_PARSE", "import json\nx = json.loads('1.5', parse_float=f, parse_constant=None)\n"),
++            ("AST_JSON_FLOAT_PARSE", "import json\nx = json.loads('1.5', parse_float=float, parse_constant=c)\n"),
 +            ("AST_FRACTION_ARGS", "x = Fraction(1)\n"),
 +            ("AST_FRACTION_ARGS", "x = Fraction(1, 2, k=3)\n"),
 +            ("AST_FRACTION_ARGS", "x = mod.Fraction('1.5')\n"),
 +            ("AST_FRACTION_STR", "x = Fraction('1', 2)\n"),
 +            ("AST_FRACTION_STR", "x = Fraction(b'1', 2)\n"),
 +            ("AST_FRACTION_STR", "x = Fraction(f'{1}', 2)\n"),
++            ("AST_FRACTION_STR", "x = Fraction(s, 2)\n"),
++            ("AST_FRACTION_STR", "x = Fraction(True, 2)\n"),
 +            ("AST_FRACTION_STR", "x = mod.Fraction('1', 2)\n"),
 +        ):
 +            self.assertCode(code, vh.verify_pure_q_ast, bad_code)
@@ -2752,6 +2779,7 @@ index 0000000..3276454
 +            "45.0% of stock power", "energy per token", "power-savings", "W 45.2",
 +            "forty-five watts", "energy: 12", "J/token", "W/tok", "tok_per_mwh",
 +            "nvmlDeviceGetTotalEnergyConsumption",
++            "wattage: 45", "2.25 A at 20 V", "20 V at 2.25 A", "100 W/ token",
 +        )
 +        good_values = (
 +            "5 ms", "latency 12", "70 C", "78\u00b0C", "70/78/85 C knees", "5 C deadband",
@@ -2763,14 +2791,16 @@ index 0000000..3276454
 +            "J2000 epoch-like", "J2000.0", "worker T10", "2024-W05", "sprint-W12", "node-w10",
 +            "q4-w3", "W-2", "W12", "kW12", "bench w/ perf counters", "taskset -c 3 w/ 5 reps",
 +            "12 ms/tok", "sm_clock 2100 MHz", "0.9 V", "1024 MiB/s",
-+            "j = 3", "3 w/o pinning",
++            "j = 3", "3 w/o pinning", "w/ tokens",
 +        )
-+        self.assertEqual(len(bad_values), 89)
-+        self.assertEqual(len(good_values), 52)
++        self.assertEqual(len(bad_values), 93)
++        self.assertEqual(len(good_values), 53)
 +        for bad in bad_values:
 +            self.assertTrue(vh.is_forbidden_energy_value(bad), f"must reject {bad!r}")
 +        for good in good_values:
 +            self.assertFalse(vh.is_forbidden_energy_value(good), f"false positive on {good!r}")
++        self.assertFalse(vh.is_forbidden_energy_key_name("empowerment_score"))
++        self.assertTrue(vh.is_forbidden_energy_key_name("wattage"))
 +
 +        # Linear-time ReDoS defense on long digit/dot/comma runs (< 0.1s)
 +        for payload in ("1" * 8000, "1." * 3000, "1" + "," * 4000):
@@ -3031,9 +3061,9 @@ index 0000000..3276454
 +            ("RESULTS_PTX_BIND", True, lambda d: d["source_bindings"].__setitem__("ptxas_receipt_sha256", "0" * 64)),
 +            ("RESULTS_BENCH_SHA", True, lambda d: d["source_bindings"].__setitem__("bench_cu_sha256", "bad")),
 +            ("RESULTS_BPB_SCRIPT_SHA", True, lambda d: d["source_bindings"].__setitem__("bpb_study_script_sha256", "bad")),
-+            ("RESULTS_CORPUS_SHA", True, lambda d: d["source_bindings"].__setitem__("corpus_manifest_sha256", "bad")),
-+            ("RESULTS_CORPUS_SHA", True, lambda d: d["source_bindings"].__setitem__("corpus_train_bin_sha256", "bad")),
-+            ("RESULTS_CORPUS_SHA", True, lambda d: d["source_bindings"].__setitem__("corpus_eval_bin_sha256", "bad")),
++            ("RESULTS_CORPUS_SHA", True, lambda d: d["source_bindings"].__setitem__("corpus_manifest_sha256", "0" * 64)),
++            ("RESULTS_CORPUS_SHA", True, lambda d: d["source_bindings"].__setitem__("corpus_train_bin_sha256", "0" * 64)),
++            ("RESULTS_CORPUS_SHA", True, lambda d: d["source_bindings"].__setitem__("corpus_eval_bin_sha256", "0" * 64)),
 +            ("RESULTS_SILICON", True, lambda d: d.__setitem__("silicon_parity_and_canary", [])),
 +            ("RESULTS_CELL_PARITY", True, lambda d: d["silicon_parity_and_canary"].__setitem__("folded1k_cell_fp64_max_err_q", "1/10")),
 +            ("RESULTS_HEAD_PARITY", True, lambda d: d["silicon_parity_and_canary"].__setitem__("folded1k_head_fp64_max_err_q", "1/10")),
@@ -3207,14 +3237,37 @@ index 0000000..3276454
 +            tdp.joinpath(vh.RESULTS_RECEIPT_REL).write_text("{\"x\": 1.5}\n", encoding="utf-8")
 +            self.assertCode("JSON_FLOAT_FORBIDDEN", vh.verify_on_disk, tdp)
 +
-+            # 4400-digit integer JSON fails closed with structured RC=2 (zero ValueError traceback)
++            # 4400-digit integer JSON, bounded int boundary, and depth-64/65 cap fail closed with structured RC=2
++            self.assertEqual(vh._parse_bounded_int("9" * vh.MAX_Q_DIGITS), int("9" * vh.MAX_Q_DIGITS))
++            self.assertEqual(vh._parse_bounded_int("-" + "9" * vh.MAX_Q_DIGITS), -int("9" * vh.MAX_Q_DIGITS))
++            self.assertCode("READ_OR_PARSE_ERROR", vh._parse_bounded_int, "9" * (vh.MAX_Q_DIGITS + 1))
++            self.assertCode("READ_OR_PARSE_ERROR", vh._parse_bounded_int, "-" + "9" * (vh.MAX_Q_DIGITS + 1))
 +            tdp.joinpath(vh.RESULTS_RECEIPT_REL).write_text("{\"x\": " + ("9" * 4400) + "}\n", encoding="utf-8")
 +            err_big = io.StringIO()
 +            with contextlib.redirect_stderr(err_big):
 +                self.assertEqual(vh.main(["--check", "--repo-root", str(tdp)]), 2)
 +            self.assertEqual(json.loads(err_big.getvalue())["code"], "READ_OR_PARSE_ERROR")
 +
-+            # Symlink refusal on receipts AND hashed source inputs, plus non-regular / oversized file refusal
++            depth_p = tdp / "depth.json"
++            ok_nest = {}
++            cur_d = ok_nest
++            for _ in range(vh.MAX_JSON_DEPTH):
++                nxt = {}
++                cur_d["a"] = nxt
++                cur_d = nxt
++            depth_p.write_text(json.dumps(ok_nest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
++            self.assertIsInstance(vh.load_strict_canonical_json(depth_p), dict)
++            depth_p.write_text(('{"a":' * (vh.MAX_JSON_DEPTH + 1)) + "{}" + ("}" * (vh.MAX_JSON_DEPTH + 1)) + "\n", encoding="utf-8")
++            self.assertCode("READ_OR_PARSE_ERROR", vh.load_strict_canonical_json, depth_p)
++            depth_p.write_text('{"a":' + ("[" * vh.MAX_JSON_DEPTH) + "{}" + ("]" * vh.MAX_JSON_DEPTH) + "}\n", encoding="utf-8")
++            self.assertCode("READ_OR_PARSE_ERROR", vh.load_strict_canonical_json, depth_p)
++            depth_p.write_text('{"a":' + ("[" * (vh.MAX_JSON_DEPTH + 1)) + "1" + ("]" * (vh.MAX_JSON_DEPTH + 1)) + "}\n", encoding="utf-8")
++            self.assertCode("READ_OR_PARSE_ERROR", vh.load_strict_canonical_json, depth_p)
++            with mock.patch.object(vh.json, "dumps", side_effect=RecursionError("deep")):
++                self.assertCode("READ_OR_PARSE_ERROR", vh._parse_strict_canonical_json_bytes, b"{}\n", "x")
++            depth_p.unlink()
++
++            # Symlink refusal on root, intermediate dirs, receipts, hashed source inputs, and self-read!
 +            tdp.joinpath(vh.RESULTS_RECEIPT_REL).unlink()
 +            tdp.joinpath(vh.RESULTS_RECEIPT_REL).symlink_to(REPO_ROOT.joinpath(vh.RESULTS_RECEIPT_REL))
 +            err_sym = io.StringIO()
@@ -3230,13 +3283,100 @@ index 0000000..3276454
 +            tdp.joinpath(vh.KERNEL_CU_REL).unlink()
 +            tdp.joinpath(vh.KERNEL_CU_REL).write_bytes(REPO_ROOT.joinpath(vh.KERNEL_CU_REL).read_bytes())
 +
-+            self.assertCode("NOT_REGULAR_FILE", vh.sha256_file, tdp)
++            # Symlink root, non-directory root, symlink ancestor dir, & symlink self-parent fail closed
++            sym_root = tdp.parent / (tdp.name + "_symroot")
++            sym_root.symlink_to(tdp)
++            try:
++                self.assertCode("SYMLINK_FORBIDDEN", vh.verify_on_disk, sym_root)
++            finally:
++                sym_root.unlink()
++            self.assertCode("MISSING_FILE", vh.verify_on_disk, tdp / "no_such_root")
++            plain_root = tdp / "plain.txt"
++            plain_root.write_text("x", encoding="utf-8")
++            self.assertCode("NOT_REGULAR_FILE", vh.verify_on_disk, plain_root)
++            plain_root.unlink()
++
++            sym_parent_root = tdp / "sym_parent_repo"
++            sym_parent_root.mkdir()
++            (sym_parent_root / "cuda").symlink_to(tdp / "cuda")
++            self.assertCode("SYMLINK_FORBIDDEN", vh.verify_on_disk, sym_parent_root)
++
++            sym_self_dir = tdp / "sym_verify_dir"
++            sym_self_dir.symlink_to(VERIFY_DIR)
++            self.assertCode("SYMLINK_FORBIDDEN", vh._read_self_source_nofollow, sym_self_dir / "verify_smem_canary_folded_fwht.py")
++            self.assertCode("MISSING_FILE", vh._read_self_source_nofollow, tdp / "no_dir" / "v.py")
++            bad_utf8 = tdp / "bad_self.py"
++            bad_utf8.write_bytes(b"\xff\xfe")
++            self.assertCode("READ_OR_PARSE_ERROR", vh._read_self_source_nofollow, bad_utf8)
++            bad_utf8.unlink()
++            sym_self_dir.unlink()
++
++            # Non-regular dir/FIFO fail closed BEFORE os.open(), and PermissionError/fstat OSError are wrapped cleanly
++            with mock.patch.object(vh.os, "open", side_effect=AssertionError("MUST_NOT_OPEN")):
++                self.assertCode("NOT_REGULAR_FILE", vh.sha256_file, tdp)
++            fifo_p = tdp / "fifo.bin"
++            os.mkfifo(fifo_p)
++            with mock.patch.object(vh.os, "open", side_effect=AssertionError("MUST_NOT_OPEN")):
++                self.assertCode("NOT_REGULAR_FILE", vh.sha256_file, fifo_p)
++            fifo_p.unlink()
++
++            fifo_rel_root = tdp / "fifo_rel_repo"
++            fifo_rel_root.mkdir()
++            for rel in (vh.KERNEL_CU_REL, vh.BENCH_CU_REL, vh.BPB_STUDY_SCRIPT_REL, vh.PTXAS_RECEIPT_REL, vh.RESULTS_RECEIPT_REL):
++                dst = fifo_rel_root.joinpath(rel)
++                dst.parent.mkdir(parents=True, exist_ok=True)
++                dst.write_bytes(REPO_ROOT.joinpath(rel).read_bytes())
++            fifo_rel_root.joinpath(vh.KERNEL_CU_REL).unlink()
++            os.mkfifo(fifo_rel_root.joinpath(vh.KERNEL_CU_REL))
++            real_open = os.open
++            leaf_opens: list[str] = []
++
++            def _track_leaf(p, flags, *a, **kw):
++                if "holosphere_smem_canary_folded_fwht_sm86.cu" in str(p):
++                    leaf_opens.append(str(p))
++                return real_open(p, flags, *a, **kw)
++
++            with mock.patch.object(vh.os, "open", side_effect=_track_leaf):
++                self.assertCode("NOT_REGULAR_FILE", vh.verify_on_disk, fifo_rel_root)
++            self.assertEqual(leaf_opens, [])
++
++            with mock.patch.object(vh.os, "open", side_effect=PermissionError("denied root")):
++                self.assertCode("MISSING_FILE", vh._read_rel_bytes_under_root_nofollow, tdp, vh.KERNEL_CU_REL)
++            with mock.patch.object(vh.os, "open", side_effect=PermissionError("denied file")):
++                self.assertCode("MISSING_FILE", vh.sha256_file, tdp.joinpath(vh.KERNEL_CU_REL))
++            tdp.joinpath(vh.KERNEL_CU_REL).unlink()
++            self.assertCode("MISSING_FILE", vh.verify_on_disk, tdp)
++            tdp.joinpath(vh.KERNEL_CU_REL).write_bytes(REPO_ROOT.joinpath(vh.KERNEL_CU_REL).read_bytes())
++
++            def _deny_leaf(p, flags, *a, **kw):
++                if "holosphere_smem_canary_folded_fwht_sm86.cu" in str(p):
++                    raise PermissionError("denied leaf")
++                return real_open(p, flags, *a, **kw)
++
++            with mock.patch.object(vh.os, "open", side_effect=_deny_leaf):
++                self.assertCode("MISSING_FILE", vh.verify_on_disk, tdp)
++            with mock.patch.object(vh.os, "fstat", side_effect=OSError("io fail")):
++                self.assertCode("READ_OR_PARSE_ERROR", vh.sha256_file, tdp.joinpath(vh.KERNEL_CU_REL))
++            with mock.patch.object(vh.os, "fstat", return_value=os.lstat(str(tdp))):
++                self.assertCode("NOT_REGULAR_FILE", vh.sha256_file, tdp.joinpath(vh.KERNEL_CU_REL))
++
++            # BPB study corpus SHA-256 constant binding fails closed if altered or unparseable
++            self.assertCode("BPB_STUDY_CORPUS_PIN_MISMATCH", vh._verify_bpb_study_corpus_pins, b"EXPECTED_TRAIN_BIN_SHA256 = '0'\n")
++            self.assertCode("READ_OR_PARSE_ERROR", vh._verify_bpb_study_corpus_pins, b"\xff\xfe")
++            self.assertCode("READ_OR_PARSE_ERROR", vh._verify_bpb_study_corpus_pins, b"def (\n")
++
 +            big_bin = tdp / "oversized.bin"
 +            big_bin.write_bytes(b"0" * (vh.MAX_FILE_BYTES + 1))
 +            self.assertCode("FILE_TOO_LARGE", vh.sha256_file, big_bin)
 +            big_bin.write_bytes(b"0" * vh.MAX_FILE_BYTES)
 +            self.assertEqual(len(vh.sha256_file(big_bin)), 64)
 +            big_bin.unlink()
++
++            # Single-file symlink refusal on sha256_file
++            sym_single = tdp / "sym_single.bin"
++            sym_single.symlink_to(tdp.joinpath(vh.KERNEL_CU_REL))
++            self.assertCode("SYMLINK_FORBIDDEN", vh.sha256_file, sym_single)
++            sym_single.unlink()
 +
 +            # Non-canonical whitespace / trailing-byte tamper fails closed!
 +            tdp.joinpath(vh.RESULTS_RECEIPT_REL).write_bytes(REPO_ROOT.joinpath(vh.RESULTS_RECEIPT_REL).read_bytes() + b"\n")
@@ -3265,10 +3405,10 @@ index 0000000..3276454
 +    unittest.main()
 diff --git a/verify/verify_smem_canary_folded_fwht.py b/verify/verify_smem_canary_folded_fwht.py
 new file mode 100644
-index 0000000..92b9402
+index 0000000..f1d7518
 --- /dev/null
 +++ b/verify/verify_smem_canary_folded_fwht.py
-@@ -0,0 +1,1091 @@
+@@ -0,0 +1,1311 @@
 +#!/usr/bin/env python3
 +"""Pure-Q / Pure-Z Fail-Closed Verifier for Ampere sm_86 CTA-SMEM Canary & Folded FWHT Head.
 +
@@ -3314,6 +3454,7 @@ index 0000000..92b9402
 +
 +MAX_FILE_BYTES = 16 * 1024 * 1024
 +MAX_Q_DIGITS = 1024
++MAX_JSON_DEPTH = 64
 +
 +SCHEMA_PTXAS = "silikernels.sm86.smem_canary_folded_fwht_ptxas_receipt.v1"
 +SCHEMA_RESULTS = "silikernels.sm86.smem_canary_folded_fwht_results.v1"
@@ -3330,6 +3471,9 @@ index 0000000..92b9402
 +PTXAS_RECEIPT_REL = "receipts/smem_canary_folded_fwht_ptxas_receipt.json"
 +RESULTS_RECEIPT_REL = "receipts/smem_canary_folded_fwht_results.json"
 +CORPUS_EXTERNAL_STATUS = "EXTERNAL_OPEN_LICENSE_BINARIES_HASH_PINNED"
++EXPECTED_CORPUS_MANIFEST_SHA256 = "280ff5af8bdac00b5db5d9b0dea7e57c05e4c854b576387ddf18c5d1042b7691"
++EXPECTED_TRAIN_BIN_SHA256 = "528c6c792d2a563d82d21ce213b26209441b39fa5e76b8595607bab2ca853b7b"
++EXPECTED_EVAL_BIN_SHA256 = "31fd132d888a21ecebe9e907b6c4b82e3e68e42b5a29e2839584447dcca631a0"
 +
 +FOLDED_CELL_SYMBOL = (
 +    "_ZN22holosphere_smem_canary41holosphere_cell_folded1k_smem_canary_sm86E"
@@ -3445,13 +3589,16 @@ index 0000000..92b9402
 +    {
 +        "math", "cmath", "decimal", "statistics", "numpy", "scipy", "torch",
 +        "operator", "importlib", "builtins", "ctypes", "struct", "array",
++        "random", "time", "numbers",
 +    }
 +)
 +_FORBIDDEN_AST_IMPORT_MODULES: frozenset[str] = _FORBIDDEN_AST_FROM_MODULES | frozenset({"fractions"})
++_FORBIDDEN_AST_IMPORT_NAMES: frozenset[str] = frozenset({"modules", "literal_eval", "load", "loads"})
 +_FORBIDDEN_AST_NAMES: frozenset[str] = frozenset(
 +    {
 +        "float", "complex", "pow", "__import__", "eval", "exec", "compile",
 +        "getattr", "setattr", "globals", "locals", "vars", "builtins", "__builtins__",
++        "format", "format_map", "divmod", "round", "memoryview", "literal_eval", "load",
 +    }
 +)
 +_FORBIDDEN_AST_ATTRS: frozenset[str] = (_FORBIDDEN_AST_NAMES - frozenset({"compile"})) | frozenset(
@@ -3463,6 +3610,7 @@ index 0000000..92b9402
 +        "__getattribute__", "__getattr__", "__class__", "__bases__",
 +        "__reduce__", "__reduce_ex__",
 +        "modules", "__dict__", "__subclasses__", "__globals__", "__loader__", "__spec__",
++        "real", "imag", "hex", "fromhex", "as_integer_ratio", "cast",
 +    }
 +)
 +
@@ -3471,29 +3619,33 @@ index 0000000..92b9402
 +        "w", "pw", "nw", "uw", "mw", "kw", "gw", "tw",
 +        "wh", "whr", "whrs", "mwh", "kwh",
 +        "j", "pj", "nj", "uj", "mj", "kj", "gj", "tj",
-+        "tdp", "pwr", "watt", "watts", "joule", "joules",
++        "tdp", "pwr", "watt", "watts", "wattage", "joule", "joules",
 +        "millijoule", "millijoules", "energy", "power", "edp",
 +        "rapl", "nvml", "nvidiasmi", "mah",
 +    }
 +)
 +_FORBIDDEN_COMPACT_KEY_RE = re.compile(
 +    r"(?:(?:tera|giga|mega|kilo|milli|micro|nano|pico)?(?:watt|joule)"
-+    r"|power|energy|mjpertok|mjtok|jpertok|ujpertok|kwh|mwh|whpertok|tdp|rapl|nvml|nvidiasmi)"
++    r"|(?<!em)power(?!ed|ing|ment)|energy|mjpertok|mjtok|jpertok|ujpertok|kwh|mwh|whpertok|tdp|rapl|nvml|nvidiasmi)"
 +)
 +_ENERGY_PFX = r"(?:p|n|u|\u03bc|m|k|g|t|pico|nano|micro|milli|kilo|mega|giga|tera)"
-+_ENERGY_UNIT = r"(?:watt[^a-z0-9]{0,2}hours?|watthours?|watts?|joules?|whrs?|wh|w|j|tdp)"
-+_ENERGY_LABEL_UNIT = r"(?:watt[^a-z0-9]{0,2}hours?|watthours?|watts?|joules?|whrs?|wh|w|tdp|energy|power)"
++_ENERGY_UNIT = r"(?:watt[^a-z0-9]{0,2}hours?|watthours?|wattage|watts?|joules?|whrs?|wh|w|j|tdp)"
++_ENERGY_LABEL_UNIT = r"(?:watt[^a-z0-9]{0,2}hours?|watthours?|wattage|watts?|joules?|whrs?|wh|w|tdp|energy|power)"
 +_ENERGY_SEP = r"[^a-z0-9]{0,6}"
 +_ENERGY_NUM = r"(?<![0-9.,])\d+(?:[.,]\d+)*(?:e[+-]?\d+)?"
 +_FORBIDDEN_ENERGY_VALUE_RE = re.compile(
 +    "(?:"
 +    rf"{_ENERGY_NUM}{_ENERGY_SEP}(?:{_ENERGY_PFX}{_ENERGY_SEP})?{_ENERGY_UNIT}(?![a-z0-9])(?!/\s|/[a-z])"
++    rf"|{_ENERGY_NUM}{_ENERGY_SEP}(?:{_ENERGY_PFX}{_ENERGY_SEP})?(?:w|j|watts?|joules?)\s*/\s*tok(?:en)?s?(?![a-z0-9])"
++    rf"|{_ENERGY_NUM}\s*(?:m?a|amps?)(?![a-z0-9])[^a-z0-9]{{0,12}}(?:at|@|x|\*|by)\s*{_ENERGY_NUM}\s*(?:m?v|volts?)(?![a-z0-9])"
++    rf"|{_ENERGY_NUM}\s*(?:m?v|volts?)(?![a-z0-9])[^a-z0-9]{{0,12}}(?:at|@|x|\*|by)\s*{_ENERGY_NUM}\s*(?:m?a|amps?)(?![a-z0-9])"
 +    rf"|(?<![a-z0-9])(?:{_ENERGY_PFX}{_ENERGY_SEP})?{_ENERGY_LABEL_UNIT}\s*(?:[:=]\s*|\s+){_ENERGY_NUM}(?![a-z0-9])"
 +    rf"|(?<![a-z0-9])(?:{_ENERGY_PFX}{_ENERGY_SEP})?j\s*:\s*{_ENERGY_NUM}(?![a-z0-9])"
 +    rf"|(?<![a-z0-9])tdp[^a-z0-9]{{0,4}}{_ENERGY_NUM}"
 +    rf"|^[^a-z0-9]{{0,4}}(?:{_ENERGY_PFX}{_ENERGY_SEP})?{_ENERGY_UNIT}[^a-z0-9]{{0,4}}$"
-+    rf"|(?<![a-z0-9])(?:{_ENERGY_PFX}[^a-z0-9]{{0,2}})?(?:watts?|joules?|watt[^a-z0-9]{{0,2}}hours?|watthours?)(?![a-z0-9])"
-+    r"|(?:^|[^a-z0-9])(?:(?:p|n|u|\u03bc|m|k|g|t)?(?:joules?|watts?|j|w|wh)|kwh|mwh|energy|power)[\s_-]{0,4}(?:per|/)[\s_-]{0,4}tok(?:en)?s?(?:$|[^a-z0-9])"
++    rf"|(?<![a-z0-9])(?:{_ENERGY_PFX}[^a-z0-9]{{0,2}})?(?:wattage|watts?|joules?|watt[^a-z0-9]{{0,2}}hours?|watthours?)(?![a-z0-9])"
++    r"|(?:^|[^a-z0-9])(?:(?:p|n|u|\u03bc|m|k|g|t)?(?:joules?|watts?|j|wh)|(?:p|n|u|\u03bc|m|k|g|t)w|kwh|mwh|energy|power)[\s_-]{0,4}(?:per|/)[\s_-]{0,4}tok(?:en)?s?(?:$|[^a-z0-9])"
++    r"|(?:^|[^a-z0-9])w(?:/tok(?:en)?s?|[\s_-]{1,4}per[\s_-]{1,4}tok(?:en)?s?)(?:$|[^a-z0-9])"
 +    r"|(?:^|[^a-z0-9])tok(?:en)?s?[\s_-]{0,4}(?:per|/)[\s_-]{0,4}(?:(?:p|n|u|\u03bc|m|k|g|t)?(?:j|joules?|watts?)|wh|kwh|mwh)(?:$|[^a-z0-9])"
 +    r"|(?:^|[^a-z0-9])per[\s_-]{1,4}(?:(?:p|n|u|\u03bc|m|k|g|t)?(?:watts?|joules?)|w|j)(?:$|[^a-z0-9])"
 +    r"|(?:rapl|nvml|nvidia[\s_-]{0,4}smi|(?:^|[^a-z0-9])mah(?:$|[^a-z0-9]))"
@@ -3557,53 +3709,186 @@ index 0000000..92b9402
 +    raise SmemCanaryVerifyError("JSON_FLOAT_FORBIDDEN", f"JSON float literal forbidden: {token!r}")
 +
 +
-+def _read_regular_bytes_nofollow(path: Path) -> bytes:
-+    """Read regular non-symlink file bytes via O_NOFOLLOW + S_ISREG + bounded byte cap."""
-+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
-+    try:
-+        fd = os.open(str(path), flags)
-+    except OSError as exc:
-+        if path.is_symlink():
-+            raise SmemCanaryVerifyError("SYMLINK_FORBIDDEN", f"symlink forbidden: {path.name}") from exc
-+        raise SmemCanaryVerifyError("MISSING_FILE", path.name) from exc
++def _parse_bounded_int(token: str) -> int:
++    digits = token[1:] if token.startswith("-") else token
++    require_ok(len(digits) <= MAX_Q_DIGITS, "READ_OR_PARSE_ERROR", "JSON integer exceeds digit limit")
++    return int(token)
++
++
++def _check_json_depth(obj: Any) -> None:
++    stack: List[Tuple[Any, int]] = [(obj, 0)]
++    while stack:
++        cur, depth = stack.pop()
++        require_ok(depth <= MAX_JSON_DEPTH, "READ_OR_PARSE_ERROR", f"JSON nesting exceeds {MAX_JSON_DEPTH}")
++        if type(cur) is dict:
++            for val in cur.values():
++                if type(val) is dict or type(val) is list:
++                    stack.append((val, depth + 1))
++        elif type(cur) is list:
++            for item in cur:
++                if type(item) is dict or type(item) is list:
++                    stack.append((item, depth + 1))
++
++
++def _read_fd_regular_bounded(fd: int, label: str) -> bytes:
 +    try:
 +        st = os.fstat(fd)
-+        require_ok(stat.S_ISREG(st.st_mode), "NOT_REGULAR_FILE", f"not a regular file: {path.name}")
++        require_ok(stat.S_ISREG(st.st_mode), "NOT_REGULAR_FILE", f"not a regular file: {label}")
 +        with os.fdopen(fd, "rb", closefd=False) as fh:
 +            data = fh.read(MAX_FILE_BYTES + 1)
-+    finally:
-+        os.close(fd)
++    except SmemCanaryVerifyError:
++        raise
++    except OSError as exc:
++        raise SmemCanaryVerifyError("READ_OR_PARSE_ERROR", f"I/O failure reading {label}") from exc
 +    require_ok(len(data) <= MAX_FILE_BYTES, "FILE_TOO_LARGE", f"file exceeds {MAX_FILE_BYTES} B")
 +    return data
 +
 +
-+def load_strict_canonical_json(path: Path) -> Any:
-+    raw_bytes = _read_regular_bytes_nofollow(path)
++def _read_regular_bytes_nofollow(path: Path) -> bytes:
++    """Pre-open lstat + O_NOFOLLOW | O_NONBLOCK + S_ISREG + bounded byte cap."""
++    try:
++        lst = os.lstat(str(path))
++    except OSError as exc:
++        raise SmemCanaryVerifyError("MISSING_FILE", path.name) from exc
++    if stat.S_ISLNK(lst.st_mode):
++        raise SmemCanaryVerifyError("SYMLINK_FORBIDDEN", f"symlink forbidden: {path.name}")
++    require_ok(stat.S_ISREG(lst.st_mode), "NOT_REGULAR_FILE", f"not a regular file: {path.name}")
++    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
++    try:
++        fd = os.open(str(path), flags)
++    except OSError as exc:
++        raise SmemCanaryVerifyError("MISSING_FILE", path.name) from exc
++    try:
++        return _read_fd_regular_bounded(fd, path.name)
++    finally:
++        os.close(fd)
++
++
++def _read_rel_bytes_under_root_nofollow(root: Path, rel_path: str) -> bytes:
++    """Walk root and every intermediate directory with O_DIRECTORY | O_NOFOLLOW before reading leaf."""
++    try:
++        rst = os.lstat(str(root))
++    except OSError as exc:
++        raise SmemCanaryVerifyError("MISSING_FILE", root.name) from exc
++    if stat.S_ISLNK(rst.st_mode):
++        raise SmemCanaryVerifyError("SYMLINK_FORBIDDEN", f"symlink root forbidden: {root.name}")
++    require_ok(stat.S_ISDIR(rst.st_mode), "NOT_REGULAR_FILE", f"root must be directory: {root.name}")
++
++    dir_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
++    try:
++        cur_fd = os.open(str(root), dir_flags)
++    except OSError as exc:
++        raise SmemCanaryVerifyError("MISSING_FILE", root.name) from exc
++
++    parts = Path(rel_path).parts
++    try:
++        for seg in parts[:-1]:
++            try:
++                nxt_fd = os.open(seg, dir_flags, dir_fd=cur_fd)
++            except OSError as exc:
++                try:
++                    if stat.S_ISLNK(os.lstat(seg, dir_fd=cur_fd).st_mode):
++                        raise SmemCanaryVerifyError("SYMLINK_FORBIDDEN", f"symlink dir forbidden: {seg}") from exc
++                except OSError:
++                    pass
++                raise SmemCanaryVerifyError("MISSING_FILE", seg) from exc
++            os.close(cur_fd)
++            cur_fd = nxt_fd
++
++        leaf = parts[-1]
++        try:
++            lst = os.lstat(leaf, dir_fd=cur_fd)
++        except OSError as exc:
++            raise SmemCanaryVerifyError("MISSING_FILE", leaf) from exc
++        if stat.S_ISLNK(lst.st_mode):
++            raise SmemCanaryVerifyError("SYMLINK_FORBIDDEN", f"symlink forbidden: {leaf}")
++        require_ok(stat.S_ISREG(lst.st_mode), "NOT_REGULAR_FILE", f"not a regular file: {leaf}")
++
++        try:
++            leaf_fd = os.open(leaf, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=cur_fd)
++        except OSError as exc:
++            raise SmemCanaryVerifyError("MISSING_FILE", leaf) from exc
++        try:
++            return _read_fd_regular_bounded(leaf_fd, leaf)
++        finally:
++            os.close(leaf_fd)
++    finally:
++        os.close(cur_fd)
++
++
++def _read_self_source_nofollow(self_path: Path) -> str:
++    """Read verifier source via O_NOFOLLOW + parent non-symlink check without .resolve()."""
++    try:
++        pst = os.lstat(str(self_path.parent))
++    except OSError as exc:
++        raise SmemCanaryVerifyError("MISSING_FILE", self_path.parent.name) from exc
++    if stat.S_ISLNK(pst.st_mode):
++        raise SmemCanaryVerifyError("SYMLINK_FORBIDDEN", f"symlink parent forbidden: {self_path.parent.name}")
++    raw = _read_regular_bytes_nofollow(self_path)
++    try:
++        return raw.decode("utf-8")
++    except UnicodeDecodeError as exc:
++        raise SmemCanaryVerifyError("READ_OR_PARSE_ERROR", str(exc)) from exc
++
++
++def _parse_strict_canonical_json_bytes(raw_bytes: bytes, label: str) -> Any:
 +    try:
 +        text = raw_bytes.decode("ascii")
 +        parsed = json.loads(
 +            text,
 +            object_pairs_hook=_no_dup_object_pairs,
++            parse_int=_parse_bounded_int,
 +            parse_constant=_reject_non_finite,
 +            parse_float=_reject_json_float,
 +        )
++        _check_json_depth(parsed)
++        expected_raw = (json.dumps(parsed, indent=2, sort_keys=True, ensure_ascii=True, allow_nan=False) + "\n").encode("ascii")
 +    except SmemCanaryVerifyError:
 +        raise
 +    except (OSError, UnicodeDecodeError, ValueError, RecursionError) as exc:
 +        raise SmemCanaryVerifyError("READ_OR_PARSE_ERROR", str(exc)) from exc
-+    expected_raw = (json.dumps(parsed, indent=2, sort_keys=True, ensure_ascii=True, allow_nan=False) + "\n").encode("ascii")
-+    require_ok(raw_bytes == expected_raw, "RAW_JSON_NOT_CANONICAL", f"non-canonical bytes in {path.name}")
++    require_ok(raw_bytes == expected_raw, "RAW_JSON_NOT_CANONICAL", f"non-canonical bytes in {label}")
 +    return parsed
 +
 +
++def load_strict_canonical_json(path: Path) -> Any:
++    return _parse_strict_canonical_json_bytes(_read_regular_bytes_nofollow(path), path.name)
++
++
++def _is_safe_int_ast_expr(node: ast.AST) -> bool:
++    """Allow only integer-typed AST expressions inside Fraction(a, b) (rejecting bare Name/str/bytes/f-string)."""
++    stack: List[ast.AST] = [node]
++    while stack:
++        cur = stack.pop()
++        if isinstance(cur, ast.Constant):
++            if type(cur.value) is not int:
++                return False
++        elif isinstance(cur, ast.UnaryOp) and isinstance(cur.op, ast.USub):
++            stack.append(cur.operand)
++        elif isinstance(cur, ast.BinOp) and isinstance(cur.op, (ast.Add, ast.Sub, ast.Mult)):
++            stack.append(cur.left)
++            stack.append(cur.right)
++        elif isinstance(cur, ast.Call) and isinstance(cur.func, ast.Name) and cur.func.id == "int":
++            continue
++        elif isinstance(cur, ast.Attribute) and cur.attr in ("numerator", "denominator"):
++            continue
++        elif isinstance(cur, ast.Subscript):
++            continue
++        else:
++            return False
++    return True
++
++
 +def verify_pure_q_ast(source_text: str) -> None:
-+    """Enforce zero-float, zero-ast.Div, zero-ast.Pow, zero-assert, and zero-escape discipline."""
++    """Enforce zero-float, zero-ast.Div, zero-ast.Mod, zero-ast.Pow, zero-assert, and zero-escape discipline."""
 +    try:
 +        tree = ast.parse(source_text)
-+    except SyntaxError as exc:
++    except (SyntaxError, ValueError, RecursionError) as exc:
 +        raise SmemCanaryVerifyError("AST_SYNTAX_ERROR", str(exc)) from exc
 +
 +    allowed_fraction_nodes: set[int] = set()
++    allowed_loads_nodes: set[int] = set()
++    allowed_type_calls: set[int] = set()
 +    for node in ast.walk(tree):
 +        if isinstance(node, ast.arg) and node.annotation is not None:
 +            allowed_fraction_nodes.update(id(sub) for sub in ast.walk(node.annotation))
@@ -3611,59 +3896,106 @@ index 0000000..92b9402
 +            allowed_fraction_nodes.update(id(sub) for sub in ast.walk(node.returns))
 +        elif isinstance(node, ast.AnnAssign):
 +            allowed_fraction_nodes.update(id(sub) for sub in ast.walk(node.annotation))
++        elif isinstance(node, ast.Compare):
++            if (
++                isinstance(node.left, ast.Call)
++                and isinstance(node.left.func, ast.Name)
++                and node.left.func.id == "type"
++                and all(isinstance(op, (ast.Is, ast.IsNot, ast.In, ast.NotIn)) for op in node.ops)
++            ):
++                allowed_type_calls.add(id(node.left))
++        elif isinstance(node, ast.Attribute):
++            if (
++                node.attr in ("__name__", "__mro__")
++                and isinstance(node.value, ast.Call)
++                and isinstance(node.value.func, ast.Name)
++                and node.value.func.id == "type"
++            ):
++                allowed_type_calls.add(id(node.value))
 +        elif isinstance(node, ast.Call):
 +            if (isinstance(node.func, ast.Name) and node.func.id == "Fraction") or (
 +                isinstance(node.func, ast.Attribute) and node.func.attr == "Fraction"
 +            ):
 +                allowed_fraction_nodes.add(id(node.func))
++            if isinstance(node.func, ast.Attribute) and node.func.attr == "loads":
++                allowed_loads_nodes.add(id(node.func))
 +
 +    for node in ast.walk(tree):
 +        require_ok(not isinstance(node, ast.Div), "AST_DIV_FORBIDDEN", "ast.Div forbidden")
 +        require_ok(not isinstance(node, ast.FloorDiv), "AST_FLOORDIV_FORBIDDEN", "ast.FloorDiv forbidden")
++        require_ok(not isinstance(node, ast.Mod), "AST_MOD_FORBIDDEN", "ast.Mod forbidden")
 +        require_ok(not isinstance(node, ast.Pow), "AST_POW_FORBIDDEN", "ast.Pow forbidden")
 +        require_ok(not isinstance(node, ast.Assert), "AST_BARE_ASSERT", "ast.Assert forbidden")
 +        if isinstance(node, ast.FormattedValue):
 +            require_ok(node.format_spec is None, "AST_FORMAT_SPEC_FORBIDDEN", "f-string format_spec forbidden")
++        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
++            require_ok(node.name != "Fraction", "AST_FRACTION_SHADOW", "shadowing Fraction forbidden")
++        if isinstance(node, ast.arg):
++            require_ok(node.arg != "Fraction", "AST_FRACTION_SHADOW", "shadowing Fraction arg forbidden")
++        if isinstance(node, ast.ExceptHandler):
++            require_ok(node.name != "Fraction", "AST_FRACTION_SHADOW", "shadowing Fraction handler forbidden")
 +        if isinstance(node, ast.Constant):
 +            tname = type(node.value).__name__
 +            require_ok(tname not in ("float", "complex"), "AST_FLOAT_LITERAL", f"literal {tname}")
 +        if isinstance(node, ast.Import):
 +            for alias in node.names:
 +                root_mod = alias.name.split(".", 1)[0]
-+                require_ok(root_mod not in _FORBIDDEN_AST_IMPORT_MODULES, "AST_FORBIDDEN_IMPORT", alias.name)
++                require_ok(
++                    not root_mod.startswith("_") and root_mod not in _FORBIDDEN_AST_IMPORT_MODULES,
++                    "AST_FORBIDDEN_IMPORT",
++                    alias.name,
++                )
 +        if isinstance(node, ast.ImportFrom):
 +            require_ok(node.level == 0 and node.module is not None, "AST_RELATIVE_IMPORT", "relative import forbidden")
 +            mod = node.module.split(".", 1)[0]
-+            require_ok(mod not in _FORBIDDEN_AST_FROM_MODULES, "AST_FORBIDDEN_IMPORT", node.module)
++            require_ok(
++                (mod == "__future__" or not mod.startswith("_")) and mod not in _FORBIDDEN_AST_FROM_MODULES,
++                "AST_FORBIDDEN_IMPORT",
++                node.module,
++            )
 +            for alias in node.names:
 +                require_ok(alias.name != "*", "AST_WILDCARD_IMPORT", "wildcard import forbidden")
++                require_ok(alias.name not in _FORBIDDEN_AST_IMPORT_NAMES, "AST_FORBIDDEN_IMPORT", alias.name)
 +                if node.module == "fractions":
 +                    require_ok(alias.name == "Fraction" and alias.asname is None, "AST_FRACTION_ALIAS", alias.name)
 +        if isinstance(node, ast.Name):
 +            require_ok(node.id not in _FORBIDDEN_AST_NAMES, "AST_FORBIDDEN_NAME", node.id)
 +            if node.id == "Fraction":
 +                require_ok(id(node) in allowed_fraction_nodes, "AST_FRACTION_REF", "Fraction alias or non-call ref forbidden")
++            if node.id == "loads":
++                require_ok(id(node) in allowed_loads_nodes, "AST_LOADS_REF", "bare loads ref forbidden")
 +        if isinstance(node, ast.Attribute):
 +            require_ok(node.attr not in _FORBIDDEN_AST_ATTRS, "AST_FORBIDDEN_ATTR", node.attr)
 +            if node.attr == "Fraction":
 +                require_ok(id(node) in allowed_fraction_nodes, "AST_FRACTION_REF", "Fraction attribute ref forbidden")
++            if node.attr == "loads":
++                require_ok(id(node) in allowed_loads_nodes, "AST_LOADS_REF", "loads attribute alias forbidden")
 +        if isinstance(node, ast.Call):
++            require_ok(
++                isinstance(node.func, (ast.Name, ast.Attribute)),
++                "AST_DYNAMIC_CALL",
++                "dynamic call expression forbidden",
++            )
++            if isinstance(node.func, ast.Name) and node.func.id == "type":
++                require_ok(id(node) in allowed_type_calls, "AST_TYPE_ESCAPE", "non-predicate type() call forbidden")
 +            if (isinstance(node.func, ast.Name) and node.func.id == "Fraction") or (
 +                isinstance(node.func, ast.Attribute) and node.func.attr == "Fraction"
 +            ):
 +                require_ok(len(node.args) == 2 and not node.keywords, "AST_FRACTION_ARGS", "Fraction requires 2 int args")
 +                for arg in node.args:
-+                    require_ok(
-+                        not isinstance(arg, ast.JoinedStr)
-+                        and not (isinstance(arg, ast.Constant) and type(arg.value) in (str, bytes)),
-+                        "AST_FRACTION_STR",
-+                        "Fraction(str) forbidden",
-+                    )
-+            if (isinstance(node.func, ast.Attribute) and node.func.attr == "loads") or (
-+                isinstance(node.func, ast.Name) and node.func.id == "loads"
-+            ):
-+                kw_names = {kw.arg for kw in node.keywords}
-+                require_ok("parse_float" in kw_names, "AST_JSON_FLOAT_PARSE", "json.loads requires parse_float guard")
++                    require_ok(_is_safe_int_ast_expr(arg), "AST_FRACTION_STR", "Fraction arg must be integer expr")
++            if isinstance(node.func, ast.Attribute) and node.func.attr == "loads":
++                kw_map = {kw.arg: kw.value for kw in node.keywords if kw.arg is not None}
++                pf = kw_map.get("parse_float")
++                pc = kw_map.get("parse_constant")
++                require_ok(
++                    isinstance(pf, ast.Name)
++                    and pf.id not in ("None", "float")
++                    and isinstance(pc, ast.Name)
++                    and pc.id not in ("None", "float"),
++                    "AST_JSON_FLOAT_PARSE",
++                    "json.loads requires non-None parse_float and parse_constant guards",
++                )
 +
 +
 +def canonical_json_bytes(obj: Any) -> bytes:
@@ -3702,7 +4034,7 @@ index 0000000..92b9402
 +
 +def q_div_int(q: Fraction, n: int) -> Fraction:
 +    require_ok(is_strict_int(n) and n > 0, "BAD_DIVISOR", f"n={n!r}")
-+    return Fraction(q.numerator, q.denominator * n)
++    return Fraction(q.numerator, q.denominator * int(n))
 +
 +
 +def contains_any_float(obj: Any) -> bool:
@@ -3932,6 +4264,13 @@ index 0000000..92b9402
 +    return buf
 +
 +
++def _mod_small(val: int, mod: int) -> int:
++    rem = val
++    while rem >= mod:
++        rem -= mod
++    return rem
++
++
 +def verify_fwht256_fold_oracle(*, fwht_fn: Any = fwht256_bent4_int) -> Dict[str, Any]:
 +    """Verify exact known-answer delta->signed-Hadamard vectors, Parseval energy, & gradient routing over Z."""
 +    for k in (0, 5, 37, 255):
@@ -3943,9 +4282,9 @@ index 0000000..92b9402
 +        expected = [-1 if (((tok & db).bit_count() ^ b4) & 1) else 1 for tok in range(256)]
 +        require_ok(fwht_fn(delta) == expected, "ORACLE_FWHT_KAT", f"kat mismatch at k={k}")
 +
-+    h512 = [((i * 17 + 5) % 13) - 6 for i in range(512)]
-+    alpha = [((i * 3 + 1) % 5) + 1 for i in range(256)]
-+    beta = [-(((i * 7 + 2) % 5) + 1) for i in range(256)]
++    h512 = [_mod_small(i * 17 + 5, 13) - 6 for i in range(512)]
++    alpha = [_mod_small(i * 3 + 1, 5) + 1 for i in range(256)]
++    beta = [-(_mod_small(i * 7 + 2, 5) + 1) for i in range(256)]
 +
 +    u_fold = [alpha[i] * h512[i] + beta[i] * h512[256 + i] for i in range(256)]
 +    y_fold = fwht_fn(u_fold)
@@ -4097,11 +4436,11 @@ index 0000000..92b9402
 +            "bpb study script disk mismatch",
 +        )
 +    require_ok(
-+        is_hex64(sb["corpus_manifest_sha256"])
-+        and is_hex64(sb["corpus_train_bin_sha256"])
-+        and is_hex64(sb["corpus_eval_bin_sha256"]),
++        sb["corpus_manifest_sha256"] == EXPECTED_CORPUS_MANIFEST_SHA256
++        and sb["corpus_train_bin_sha256"] == EXPECTED_TRAIN_BIN_SHA256
++        and sb["corpus_eval_bin_sha256"] == EXPECTED_EVAL_BIN_SHA256,
 +        "RESULTS_CORPUS_SHA",
-+        "bad corpus sha256",
++        "corpus sha256 does not match pinned open-license corpus digests",
 +    )
 +
 +    sil = res["silicon_parity_and_canary"]
@@ -4286,19 +4625,40 @@ index 0000000..92b9402
 +    return res
 +
 +
-+def verify_on_disk(repo_root: Path) -> Dict[str, Any]:
-+    verify_pure_q_ast(Path(__file__).resolve().read_text(encoding="utf-8"))
-+    kernel_cu = repo_root.joinpath(KERNEL_CU_REL)
-+    bench_cu = repo_root.joinpath(BENCH_CU_REL)
-+    bpb_script = repo_root.joinpath(BPB_STUDY_SCRIPT_REL)
-+    ptx_path = repo_root.joinpath(PTXAS_RECEIPT_REL)
-+    res_path = repo_root.joinpath(RESULTS_RECEIPT_REL)
++def _verify_bpb_study_corpus_pins(bpb_script_bytes: bytes) -> None:
++    """Verify the bound BPB study script defines the exact pinned corpus SHA-256 constants."""
++    try:
++        tree = ast.parse(bpb_script_bytes.decode("utf-8"))
++    except (UnicodeDecodeError, SyntaxError, ValueError, RecursionError) as exc:
++        raise SmemCanaryVerifyError("READ_OR_PARSE_ERROR", str(exc)) from exc
++    found: Dict[str, str] = {}
++    targets = {
++        "EXPECTED_CORPUS_MANIFEST_SHA256": EXPECTED_CORPUS_MANIFEST_SHA256,
++        "EXPECTED_TRAIN_BIN_SHA256": EXPECTED_TRAIN_BIN_SHA256,
++        "EXPECTED_EVAL_BIN_SHA256": EXPECTED_EVAL_BIN_SHA256,
++    }
++    for stmt in tree.body:
++        if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name):
++            name = stmt.targets[0].id
++            if name in targets and isinstance(stmt.value, ast.Constant) and type(stmt.value.value) is str:
++                found[name] = stmt.value.value
++    require_ok(found == targets, "BPB_STUDY_CORPUS_PIN_MISMATCH", "BPB study corpus SHA-256 pins mismatch")
 +
-+    kernel_sha = sha256_file(kernel_cu)
-+    bench_sha = sha256_file(bench_cu)
-+    bpb_script_sha = sha256_file(bpb_script)
-+    ptx = load_strict_canonical_json(ptx_path)
-+    res = load_strict_canonical_json(res_path)
++
++def verify_on_disk(repo_root: Path) -> Dict[str, Any]:
++    verify_pure_q_ast(_read_self_source_nofollow(Path(__file__)))
++    kernel_bytes = _read_rel_bytes_under_root_nofollow(repo_root, KERNEL_CU_REL)
++    bench_bytes = _read_rel_bytes_under_root_nofollow(repo_root, BENCH_CU_REL)
++    bpb_script_bytes = _read_rel_bytes_under_root_nofollow(repo_root, BPB_STUDY_SCRIPT_REL)
++    ptx_bytes = _read_rel_bytes_under_root_nofollow(repo_root, PTXAS_RECEIPT_REL)
++    res_bytes = _read_rel_bytes_under_root_nofollow(repo_root, RESULTS_RECEIPT_REL)
++
++    _verify_bpb_study_corpus_pins(bpb_script_bytes)
++    kernel_sha = hashlib.sha256(kernel_bytes).hexdigest()
++    bench_sha = hashlib.sha256(bench_bytes).hexdigest()
++    bpb_script_sha = hashlib.sha256(bpb_script_bytes).hexdigest()
++    ptx = _parse_strict_canonical_json_bytes(ptx_bytes, Path(PTXAS_RECEIPT_REL).name)
++    res = _parse_strict_canonical_json_bytes(res_bytes, Path(RESULTS_RECEIPT_REL).name)
 +
 +    verify_ptxas_receipt(ptx, expected_cu_sha=kernel_sha)
 +    verify_results_receipt(
@@ -4319,8 +4679,8 @@ index 0000000..92b9402
 +        "kernel_cu_sha256": kernel_sha,
 +        "bench_cu_sha256": bench_sha,
 +        "bpb_study_script_sha256": bpb_script_sha,
-+        "ptxas_file_sha256": sha256_file(ptx_path),
-+        "results_file_sha256": sha256_file(res_path),
++        "ptxas_file_sha256": hashlib.sha256(ptx_bytes).hexdigest(),
++        "results_file_sha256": hashlib.sha256(res_bytes).hexdigest(),
 +        "ptxas_receipt_sha256": ptx["receipt_sha256"],
 +        "result_sha256": res["result_sha256"],
 +        "secded_oracle": secded_oracle,
@@ -4338,7 +4698,7 @@ index 0000000..92b9402
 +    parser.add_argument("--require-verdict", type=str, default=None, help="Fail closed unless verdict matches this exact value")
 +    args = parser.parse_args(argv)
 +
-+    root = Path(args.repo_root) if args.repo_root is not None else Path(__file__).resolve().parent.parent
++    root = Path(args.repo_root) if args.repo_root is not None else Path(__file__).parent.parent
 +    try:
 +        summary = verify_on_disk(root)
 +        if args.require_verdict is not None:

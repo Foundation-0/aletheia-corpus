@@ -13,7 +13,7 @@ Zero-float, zero-ast.Div, pure-stdlib, self-bound on-disk verifier enforcing:
      2-stage (256/256) Monarch reachability, and [16,11,4] SECDED 16/16 SEC heal + DED detect.
   5. Exact pure-Q recomputation of Row0/Row3 comparisons across T=512/2048/8192, FP16 quant diff,
      decode tok/s = 1e6 / us, G1_flagship_quality, G2_a16_secded_export_and_rollback, verdict
-     (--require-verdict), and 91/91 bad / 52/52 good uncontrolled-laptop energy guard.
+     (--require-verdict), and 93/93 bad / 53/53 good uncontrolled-laptop energy guard.
 
 SPDX-License-Identifier: Apache-2.0
 """
@@ -27,6 +27,7 @@ import errno
 from fractions import Fraction
 import hashlib
 import json
+import numbers
 import os
 from pathlib import Path
 import re
@@ -170,7 +171,7 @@ _FORBIDDEN_AST_FROM_MODULES: frozenset[str] = frozenset(
 _FORBIDDEN_AST_IMPORT_MODULES: frozenset[str] = _FORBIDDEN_AST_FROM_MODULES | frozenset({"fractions"})
 _FORBIDDEN_AST_NAMES: frozenset[str] = frozenset(
     {
-        "float", "complex", "pow", "format", "divmod", "round",
+        "float", "complex", "pow", "format", "divmod", "round", "type",
         "__import__", "eval", "exec", "compile",
         "getattr", "setattr", "globals", "locals", "vars", "builtins", "__builtins__",
     }
@@ -181,7 +182,7 @@ _FORBIDDEN_AST_ATTRS: frozenset[str] = (_FORBIDDEN_AST_NAMES - frozenset({"compi
         "__truediv__", "__rtruediv__", "__itruediv__",
         "__floordiv__", "__rfloordiv__", "__float__", "__complex__",
         "__pow__", "__rpow__", "__ipow__",
-        "__getattribute__", "__getattr__",
+        "__getattribute__", "__getattr__", "__class__", "__mro__", "__bases__", "__base__", "__new__",
         "real", "imag", "conjugate", "fromhex", "hex", "as_integer_ratio", "is_integer",
         "modules", "__dict__", "__subclasses__", "__globals__", "__loader__", "__spec__",
     }
@@ -191,19 +192,22 @@ _FORBIDDEN_ENERGY_KEYS: frozenset[str] = frozenset(
     {
         "w", "pw", "nw", "uw", "mw", "kw", "gw", "tw",
         "wh", "whr", "whrs", "mwh", "kwh",
-        "j", "pj", "nj", "uj", "mj", "kj", "gj", "tj",
-        "tdp", "pwr", "watt", "watts", "joule", "joules",
+        "pj", "nj", "uj", "mj", "kj", "gj", "tj",
+        "tdp", "pwr", "watt", "watts", "wattage", "joule", "joules",
         "millijoule", "millijoules", "energy", "power", "edp",
         "rapl", "nvml", "nvidiasmi", "mah",
     }
 )
 _FORBIDDEN_COMPACT_KEY_RE = re.compile(
-    r"(?:(?:tera|giga|mega|kilo|milli|micro|nano|pico)?(?:watt|joule)"
-    r"|power|energy|mjpertok|mjtok|jpertok|ujpertok|kwh|mwh|whpertok|tdp|rapl|nvml|nvidiasmi)"
+    r"(?:(?:tera|giga|mega|kilo|milli|micro|nano|pico)?(?:watt(?:age|s|hours?)?|joules?)"
+    r"|power(?:draw|cap|limit|use|usage|consumption|metric|status)"
+    r"|(?:gpu|cpu|avg|max|min|peak|idle|total|pkg|dram|board)power"
+    r"|energy(?:use|usage|per|metric|consumption)"
+    r"|mjpertok|mjtok|jpertok|ujpertok|kwh|mwh|whpertok|tdp|rapl|nvml|nvidiasmi)"
 )
 _ENERGY_PFX = r"(?:p|n|u|\u03bc|m|k|g|t|pico|nano|micro|milli|kilo|mega|giga|tera)"
-_ENERGY_UNIT = r"(?:watt[^a-z0-9]*hours?|watthours?|watts?|joules?|whrs?|wh|w|j|tdp)"
-_ENERGY_UNIT_LABELED = r"(?:watt[^a-z0-9]*hours?|watthours?|watts?|joules?|whrs?|wh|w|tdp)"
+_ENERGY_UNIT = r"(?:watt[^a-z0-9]*hours?|watthours?|wattage|watts?|joules?|whrs?|wh|w|j|tdp)"
+_ENERGY_UNIT_LABELED = r"(?:watt[^a-z0-9]*hours?|watthours?|wattage|watts?|joules?|whrs?|wh|w|tdp)"
 _ENERGY_SEP = r"[^a-z0-9]*"
 _ENERGY_NUM = r"\d+(?:[.,]\d+)*(?:e[+-]?\d+)?"
 _ENERGY_WORD_NUM = (
@@ -218,8 +222,10 @@ _FORBIDDEN_ENERGY_VALUE_RE = re.compile(
     rf"|(?<![a-z0-9])j\s*:\s*{_ENERGY_NUM}(?![a-z0-9])"
     rf"|(?<![a-z0-9])(?:energy|power)(?:\s*[:=]\s*|\s+){_ENERGY_NUM}(?![a-z0-9])"
     rf"|(?<![a-z0-9]){_ENERGY_WORD_NUM}(?:[\s-]+{_ENERGY_WORD_NUM}){{0,4}}[\s-]+(?:(?:pico|nano|micro|milli|kilo|mega|giga|tera)[\s-]*)?(?:watts?|joules?|watt[\s-]*hours?)(?![a-z0-9])"
+    rf"|(?<![a-z0-9]){_ENERGY_NUM}\s*(?:m|u|\u03bc)?a(?:mps?|mperes?)?(?![a-z0-9]).{{0,24}}{_ENERGY_NUM}\s*(?:m|k)?v(?:olts?)?(?![a-z0-9])"
+    rf"|(?<![a-z0-9]){_ENERGY_NUM}\s*(?:m|k)?v(?:olts?)?(?![a-z0-9]).{{0,24}}{_ENERGY_NUM}\s*(?:m|u|\u03bc)?a(?:mps?|mperes?)?(?![a-z0-9])"
     rf"|(?<![a-z0-9])tdp[^a-z0-9]*{_ENERGY_NUM}"
-    rf"|^[^a-z0-9]*(?:{_ENERGY_PFX}{_ENERGY_SEP})?{_ENERGY_UNIT}[^a-z0-9]*$"
+    rf"|^[^a-z0-9]*(?:(?:{_ENERGY_PFX}{_ENERGY_SEP})?{_ENERGY_UNIT_LABELED}|{_ENERGY_PFX}{_ENERGY_SEP}j)[^a-z0-9]*$"
     r"|(?:^|[^a-z0-9])(?:(?:p|n|u|\u03bc|m|k|g|t)?(?:joules?|watts?|j|wh)|kwh|mwh|energy|power)[\s_-]*(?:per|/)[\s_-]*tok(?:en)?s?(?:$|[^a-z0-9])"
     r"|(?:^|[^a-z0-9])(?:p|n|u|\u03bc|m|k|g|t)?w[\s_-]*(?:per|/)[\s_-]*tok(?:en)?s?(?:$|[^a-z0-9])"
     r"|(?:^|[^a-z0-9])tok(?:en)?s?[\s_-]*(?:per|/)[\s_-]*(?:(?:p|n|u|\u03bc|m|k|g|t)?(?:j|joules?|watts?|wh)|kwh|mwh)(?:$|[^a-z0-9])"
@@ -245,11 +251,11 @@ def require_ok(cond: bool, code: str, message: str) -> None:
 
 
 def is_strict_int(val: Any) -> bool:
-    return type(val) is int
+    return isinstance(val, int) and not isinstance(val, bool)
 
 
 def is_hex64(val: Any) -> bool:
-    return type(val) is str and bool(_HEX64_RE.match(val))
+    return isinstance(val, str) and bool(_HEX64_RE.match(val))
 
 
 def _no_dup_object_pairs(pairs: List[Tuple[str, Any]]) -> Dict[str, Any]:
@@ -265,6 +271,8 @@ def _reject_non_finite(token: str) -> Any:
 
 
 _MAX_JSON_INT_DIGITS = 1024
+_MAX_READ_BYTES = 4 * 1024 * 1024
+_MAX_JSON_DEPTH = 64
 
 
 def _parse_strict_json_int(raw: str) -> int:
@@ -277,20 +285,53 @@ def _reject_json_float(raw: str) -> Any:
     raise S159VerifyError("FLOAT_JSON_FORBIDDEN", f"float literal forbidden in JSON: {raw!r}")
 
 
-def _read_regular_bytes_nofollow(path: Path) -> bytes:
+def _check_no_symlink_ancestors(path: Path) -> None:
+    for anc in path.absolute().parents:
+        require_ok(not anc.is_symlink(), "SYMLINK_FORBIDDEN", anc.name)
+
+
+def _read_stream_bounded(fh: Any, max_bytes: int, name: str) -> bytes:
+    chunks: List[bytes] = []
+    total = 0
+    while True:
+        blk = fh.read(65536)
+        if not blk:
+            break
+        total += len(blk)
+        require_ok(total <= max_bytes, "STREAM_TOO_LARGE", name)
+        chunks.append(blk)
+    return b"".join(chunks)
+
+
+def _read_regular_bytes_nofollow(path: Path, *, max_bytes: int = _MAX_READ_BYTES) -> bytes:
+    _check_no_symlink_ancestors(path)
     try:
         fd = os.open(str(path), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     except OSError as exc:
         code = "SYMLINK_FORBIDDEN" if exc.errno == errno.ELOOP else "MISSING_FILE"
         raise S159VerifyError(code, path.name) from exc
-    if not stat.S_ISREG(os.fstat(fd).st_mode):
+    fst = os.fstat(fd)
+    if not stat.S_ISREG(fst.st_mode):
         os.close(fd)
-        raise S159VerifyError("MISSING_FILE", path.name)
+        raise S159VerifyError("NOT_REGULAR_FILE", path.name)
+    if fst.st_size > max_bytes:
+        os.close(fd)
+        raise S159VerifyError("FILE_TOO_LARGE", path.name)
     with os.fdopen(fd, "rb") as fh:
-        return fh.read()
+        return _read_stream_bounded(fh, max_bytes, path.name)
 
 
-def load_strict_canonical_json(path: Path) -> Any:
+def _check_json_depth(obj: Any, depth: int = 0) -> None:
+    require_ok(depth <= _MAX_JSON_DEPTH, "JSON_DEPTH_LIMIT", f"depth > {_MAX_JSON_DEPTH}")
+    if isinstance(obj, dict):
+        for v in obj.values():
+            _check_json_depth(v, depth + 1)
+    elif isinstance(obj, list):
+        for item in obj:
+            _check_json_depth(item, depth + 1)
+
+
+def load_strict_canonical_json_with_sha256(path: Path) -> Tuple[Any, str]:
     raw_bytes = _read_regular_bytes_nofollow(path)
     try:
         text = raw_bytes.decode("ascii")
@@ -301,12 +342,18 @@ def load_strict_canonical_json(path: Path) -> Any:
             parse_int=_parse_strict_json_int,
             parse_float=_reject_json_float,
         )
+        _check_json_depth(parsed)
         expected_raw = (json.dumps(parsed, indent=2, sort_keys=True, ensure_ascii=True, allow_nan=False) + "\n").encode("ascii")
     except S159VerifyError:
         raise
     except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError, OverflowError, RecursionError) as exc:
         raise S159VerifyError("READ_OR_PARSE_ERROR", str(exc)) from exc
     require_ok(raw_bytes == expected_raw, "RAW_JSON_NOT_CANONICAL", f"non-canonical bytes in {path.name}")
+    return parsed, hashlib.sha256(raw_bytes).hexdigest()
+
+
+def load_strict_canonical_json(path: Path) -> Any:
+    parsed, _ = load_strict_canonical_json_with_sha256(path)
     return parsed
 
 
@@ -333,7 +380,7 @@ def _collect_safe_type_fraction_ids(node: Optional[ast.AST], out: set[int]) -> N
 def verify_pure_q_ast(source_text: str) -> None:
     try:
         tree = ast.parse(source_text)
-    except SyntaxError as exc:
+    except (SyntaxError, RecursionError, ValueError) as exc:
         raise S159VerifyError("AST_SYNTAX_ERROR", str(exc)) from exc
 
     allowed_fraction_ids: set[int] = set()
@@ -359,8 +406,11 @@ def verify_pure_q_ast(source_text: str) -> None:
         if isinstance(node, ast.FormattedValue) and node.format_spec is not None:
             require_ok(False, "AST_FORMAT_SPEC", "format specifiers forbidden in pure-Q verifier")
         if isinstance(node, ast.Constant):
-            tname = type(node.value).__name__
-            require_ok(tname not in ("float", "complex"), "AST_FLOAT_LITERAL", f"literal {tname}")
+            require_ok(
+                not (isinstance(node.value, numbers.Complex) and not isinstance(node.value, numbers.Rational)),
+                "AST_FLOAT_LITERAL",
+                f"literal {node.value!r}",
+            )
         if isinstance(node, ast.arg):
             require_ok(node.arg != "Fraction", "AST_FRACTION_SHADOW", "parameter shadowing Fraction forbidden")
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
@@ -398,10 +448,13 @@ def verify_pure_q_ast(source_text: str) -> None:
             if (isinstance(node.func, ast.Name) and node.func.id == "loads") or (
                 isinstance(node.func, ast.Attribute) and node.func.attr == "loads"
             ):
+                pf_kws = [kw for kw in node.keywords if kw.arg == "parse_float"]
                 require_ok(
-                    any(kw.arg == "parse_float" for kw in node.keywords),
+                    len(pf_kws) == 1
+                    and isinstance(pf_kws[0].value, ast.Name)
+                    and pf_kws[0].value.id == "_reject_json_float",
                     "AST_JSON_PARSE_FLOAT",
-                    "json.loads must specify parse_float",
+                    "json.loads must pass parse_float=_reject_json_float",
                 )
             if (isinstance(node.func, ast.Name) and node.func.id == "Fraction") or (
                 isinstance(node.func, ast.Attribute) and node.func.attr == "Fraction"
@@ -411,7 +464,7 @@ def verify_pure_q_ast(source_text: str) -> None:
                     require_ok(not isinstance(arg, ast.Starred), "AST_FRACTION_STARRED", "Fraction(*args) forbidden")
                     require_ok(
                         not isinstance(arg, ast.JoinedStr)
-                        and not (isinstance(arg, ast.Constant) and type(arg.value) in (str, bytes)),
+                        and not (isinstance(arg, ast.Constant) and isinstance(arg.value, (str, bytes))),
                         "AST_FRACTION_STR",
                         "Fraction(str) forbidden",
                     )
@@ -438,7 +491,7 @@ def format_q(val: Fraction) -> str:
 
 
 def parse_q(raw: Any, *, code: str = "BAD_RATIONAL") -> Fraction:
-    require_ok(type(raw) is str and bool(_Q_STR_RE.match(raw)), code, f"invalid rational: {raw!r}")
+    require_ok(isinstance(raw, str) and bool(_Q_STR_RE.match(raw)), code, f"invalid rational: {raw!r}")
     num_s, den_s = raw.split("/", 1)
     num_digits = num_s[1:] if num_s.startswith("-") else num_s
     require_ok(
@@ -457,7 +510,7 @@ def q_div(a: Fraction, b: Fraction) -> Fraction:
 
 
 def contains_any_float(obj: Any) -> bool:
-    if any(base.__name__ == "float" for base in type(obj).__mro__):
+    if isinstance(obj, numbers.Complex) and not isinstance(obj, numbers.Rational):
         return True
     if isinstance(obj, Mapping):
         for k, v in obj.items():
@@ -656,7 +709,7 @@ def verify_holosphere_v4_oracles(
 # ============================================================================
 
 def verify_ptxas_receipt(ptx: Any, *, expected_cu_sha: Optional[str] = None) -> Dict[str, Any]:
-    require_ok(type(ptx) is dict, "PTXAS_TYPE", "ptxas must be dict")
+    require_ok(isinstance(ptx, dict), "PTXAS_TYPE", "ptxas must be dict")
     require_ok(ptx.get("schema") == SCHEMA_PTXAS, "PTXAS_SCHEMA", "bad ptxas schema")
     require_ok(
         ptx.get("energy_power_status") == ENERGY_POLICY_STATUS and not has_forbidden_energy_claim(ptx),
@@ -670,7 +723,7 @@ def verify_ptxas_receipt(ptx: Any, *, expected_cu_sha: Optional[str] = None) -> 
     require_ok(canonical_sha256(ptx, exclude_key="receipt_sha256") == rsha, "PTXAS_SHA_MISMATCH", "sha mismatch")
     require_ok(ptx["arch"] == "sm_86", "PTXAS_ARCH", "arch != sm_86")
     require_ok(ptx["compile_flags"] == EXPECTED_COMPILE_FLAGS, "PTXAS_FLAGS", "compile_flags mismatch")
-    require_ok(type(ptx["nvcc_version"]) is str and len(ptx["nvcc_version"]) > 0, "PTXAS_NVCC", "bad nvcc_version")
+    require_ok(isinstance(ptx["nvcc_version"], str) and len(ptx["nvcc_version"]) > 0, "PTXAS_NVCC", "bad nvcc_version")
     require_ok(ptx["cu_filename"] == HEAD_CU_FILENAME, "PTXAS_CU_FILE", "bad cu_filename")
     cu_sha = ptx["cu_sha256"]
     require_ok(is_hex64(cu_sha), "PTXAS_CU_SHA", "bad cu_sha256")
@@ -678,12 +731,12 @@ def verify_ptxas_receipt(ptx: Any, *, expected_cu_sha: Optional[str] = None) -> 
         require_ok(cu_sha == expected_cu_sha, "PTXAS_CU_SHA_DISK", "cu_sha256 disk mismatch")
 
     kernels = ptx["kernels"]
-    require_ok(type(kernels) is dict and len(kernels) == 1, "PTXAS_KERNELS", "expected 1 kernel")
+    require_ok(isinstance(kernels, dict) and len(kernels) == 1, "PTXAS_KERNELS", "expected 1 kernel")
     require_ok(frozenset(kernels.keys()) == _EXPECTED_KERNEL_SYMBOLS, "PTXAS_REQUIRED_SYMBOLS", "symbols mismatch")
 
     nonzero = 0
     for name, st in kernels.items():
-        require_ok(type(st) is dict and frozenset(st.keys()) == _KERNEL_STAT_KEYS, "PTXAS_KSTAT", name)
+        require_ok(isinstance(st, dict) and frozenset(st.keys()) == _KERNEL_STAT_KEYS, "PTXAS_KSTAT", name)
         for field in _KERNEL_STAT_KEYS:
             require_ok(is_strict_int(st[field]) and st[field] >= 0, "PTXAS_FIELD_TYPE", f"{name}.{field}")
         if (
@@ -714,7 +767,7 @@ def verify_ptxas_receipt(ptx: Any, *, expected_cu_sha: Optional[str] = None) -> 
 
 def _verify_eval_row(row: Any, *, code: str) -> Tuple[Fraction, Fraction, Fraction]:
     require_ok(
-        type(row) is dict
+        isinstance(row, dict)
         and frozenset(row.keys()) == _EVAL_ROW_KEYS
         and is_strict_int(row["step"])
         and row["step"] > 0
@@ -746,7 +799,7 @@ def verify_results_receipt(
     *,
     expected_prereg_sha: Optional[str] = None,
 ) -> Dict[str, Any]:
-    require_ok(type(res) is dict, "RESULTS_TYPE", "results must be dict")
+    require_ok(isinstance(res, dict), "RESULTS_TYPE", "results must be dict")
     require_ok(res.get("schema") == SCHEMA_RESULTS, "RESULTS_SCHEMA", "bad schema")
     require_ok(res.get("protocol_id") == "PREREG-S159", "RESULTS_PROTOCOL", "bad protocol_id")
     require_ok(
@@ -767,9 +820,9 @@ def verify_results_receipt(
 
     hw = res["hardware"]
     require_ok(
-        type(hw) is dict
+        isinstance(hw, dict)
         and frozenset(hw.keys()) == _HARDWARE_KEYS
-        and type(hw["device"]) is str
+        and isinstance(hw["device"], str)
         and len(hw["device"]) > 0
         and hw["sm"] == "8.6"
         and hw["nvcc_version"] == ptx["nvcc_version"],
@@ -779,7 +832,7 @@ def verify_results_receipt(
 
     sb = res["source_bindings"]
     require_ok(
-        type(sb) is dict
+        isinstance(sb, dict)
         and frozenset(sb.keys()) == _SOURCE_BINDINGS_KEYS
         and sb["head_cu_filename"] == HEAD_CU_FILENAME
         and sb["ptxas_receipt_filename"] == PTXAS_FILENAME
@@ -791,7 +844,7 @@ def verify_results_receipt(
 
     corp = res["corpus"]
     require_ok(
-        type(corp) is dict
+        isinstance(corp, dict)
         and frozenset(corp.keys()) == _CORPUS_KEYS
         and is_hex64(corp["manifest_sha256"])
         and is_hex64(corp["train_sha256"])
@@ -806,11 +859,11 @@ def verify_results_receipt(
     )
 
     refs = res["reference_baselines"]
-    require_ok(type(refs) is dict and frozenset(refs.keys()) == _REF_BASELINES_KEYS, "RESULTS_REFS", "bad reference_baselines")
+    require_ok(isinstance(refs, dict) and frozenset(refs.keys()) == _REF_BASELINES_KEYS, "RESULTS_REFS", "bad reference_baselines")
     r0 = refs["Row0_RoPE_nGPT"]
     r3 = refs["Row3_HoloSphereV3"]
     require_ok(
-        type(r0) is dict
+        isinstance(r0, dict)
         and frozenset(r0.keys()) == _ROW0_KEYS
         and r0["eval_bpb_t512_q"] == REF_ROW0_T512_Q
         and r0["eval_bpb_t2048_tail512_q"] == REF_ROW0_T2048_Q
@@ -821,7 +874,7 @@ def verify_results_receipt(
         "Row0 pinned reference mismatch",
     )
     require_ok(
-        type(r3) is dict
+        isinstance(r3, dict)
         and frozenset(r3.keys()) == _ROW3_KEYS
         and r3["eval_bpb_t512_q"] == REF_ROW3_T512_Q
         and r3["eval_bpb_t2048_tail512_q"] == REF_ROW3_T2048_Q
@@ -834,7 +887,7 @@ def verify_results_receipt(
     )
 
     v4 = res["holosphere_v4_flagship"]
-    require_ok(type(v4) is dict and frozenset(v4.keys()) == _V4_FLAGSHIP_KEYS, "RESULTS_V4_KEYS", "bad holosphere_v4_flagship")
+    require_ok(isinstance(v4, dict) and frozenset(v4.keys()) == _V4_FLAGSHIP_KEYS, "RESULTS_V4_KEYS", "bad holosphere_v4_flagship")
     require_ok(
         v4["d_model"] == 512
         and v4["d_ff"] == 800
@@ -883,7 +936,7 @@ def verify_results_receipt(
     )
 
     ev_hist = v4["eval_history"]
-    require_ok(type(ev_hist) is list and len(ev_hist) == 3, "RESULTS_EVAL_HIST", "expected 3 eval checkpoints")
+    require_ok(isinstance(ev_hist, list) and len(ev_hist) == 3, "RESULTS_EVAL_HIST", "expected 3 eval checkpoints")
     best_t8192_row: Optional[Dict[str, Any]] = None
     best_t8192_val: Optional[Fraction] = None
     for row in ev_hist:
@@ -895,10 +948,10 @@ def verify_results_receipt(
     require_ok(v4["best_eval"] == best_t8192_row, "RESULTS_BEST_MISMATCH", "best_eval must match lowest T8192 in eval_history")
 
     tr_curve = v4["train_curve"]
-    require_ok(type(tr_curve) is list and len(tr_curve) == 8, "RESULTS_TRAIN_CURVE", "expected 8 train curve points")
+    require_ok(isinstance(tr_curve, list) and len(tr_curve) == 8, "RESULTS_TRAIN_CURVE", "expected 8 train curve points")
     for tc in tr_curve:
         require_ok(
-            type(tc) is dict
+            isinstance(tc, dict)
             and frozenset(tc.keys()) == _TRAIN_ROW_KEYS
             and is_strict_int(tc["step"])
             and tc["step"] > 0
@@ -909,7 +962,7 @@ def verify_results_receipt(
         )
 
     cmp_b = res["comparisons"]
-    require_ok(type(cmp_b) is dict and frozenset(cmp_b.keys()) == _COMPARISON_KEYS, "RESULTS_CMP_KEYS", "bad comparisons")
+    require_ok(isinstance(cmp_b, dict) and frozenset(cmp_b.keys()) == _COMPARISON_KEYS, "RESULTS_CMP_KEYS", "bad comparisons")
     lift_512 = parse_q(REF_ROW0_T512_Q) - v4_512
     lift_2048 = parse_q(REF_ROW0_T2048_Q) - v4_2048
     lift_8192 = parse_q(REF_ROW0_T8192_Q) - v4_8192
@@ -928,7 +981,7 @@ def verify_results_receipt(
     )
 
     exp = res["sop13_export_and_secded"]
-    require_ok(type(exp) is dict and frozenset(exp.keys()) == _EXPORT_KEYS, "RESULTS_EXPORT_KEYS", "bad sop13_export_and_secded")
+    require_ok(isinstance(exp, dict) and frozenset(exp.keys()) == _EXPORT_KEYS, "RESULTS_EXPORT_KEYS", "bad sop13_export_and_secded")
     ste_err = parse_q(exp["max_ste_dequant_abs_err_q"], code="RESULTS_EXPORT_Q")
     exp_err = parse_q(exp["export_max_logit_abs_err_q"], code="RESULTS_EXPORT_Q")
     require_ok(
@@ -951,13 +1004,13 @@ def verify_results_receipt(
         and exp["reload_syndrome_errors"] >= 0
         and Fraction(0, 1) <= ste_err < Fraction(1, 1000000)
         and exp_err >= Fraction(0, 1)
-        and type(exp["export_greedy_match_64_of_64"]) is bool,
+        and isinstance(exp["export_greedy_match_64_of_64"], bool),
         "RESULTS_EXPORT_VALS",
         "invalid sop13_export_and_secded values",
     )
 
     sm86 = res["live_sm86_e2e_verification"]
-    require_ok(type(sm86) is dict and frozenset(sm86.keys()) == _SM86_KEYS, "RESULTS_SM86_KEYS", "bad live_sm86_e2e_verification")
+    require_ok(isinstance(sm86, dict) and frozenset(sm86.keys()) == _SM86_KEYS, "RESULTS_SM86_KEYS", "bad live_sm86_e2e_verification")
     sm86_err = parse_q(sm86["sm86_max_logit_abs_err_q"], code="RESULTS_SM86_Q")
     sec16_err = parse_q(sm86["sec16_logit_max_abs_err_q"], code="RESULTS_SM86_Q")
     rb_diff = parse_q(sm86["rollback_state_max_abs_diff_q"], code="RESULTS_SM86_Q")
@@ -967,37 +1020,37 @@ def verify_results_receipt(
     gr_tps = parse_q(sm86["cuda_graph_decode_tok_per_s_q"], code="RESULTS_SM86_Q")
     require_ok(
         sm86_err >= Fraction(0, 1)
-        and type(sm86["sm86_greedy_match_64_of_64"]) is bool
+        and isinstance(sm86["sm86_greedy_match_64_of_64"], bool)
         and is_strict_int(sm86["clean_canary_sec"])
         and sm86["clean_canary_sec"] >= 0
         and is_strict_int(sm86["clean_canary_ded"])
         and sm86["clean_canary_ded"] >= 0
         and sm86["sec16_injected_faults"] == 16
         and sec16_err >= Fraction(0, 1)
-        and type(sm86["sec16_tokens_bit_exact_32_of_32"]) is bool
+        and isinstance(sm86["sec16_tokens_bit_exact_32_of_32"], bool)
         and is_strict_int(sm86["sec16_live_sys_canary_sec"])
         and sm86["sec16_live_sys_canary_sec"] >= 0
         and is_strict_int(sm86["sec16_live_sys_canary_ded"])
         and sm86["sec16_live_sys_canary_ded"] >= 0
-        and type(sm86["razor_tier1_action"]) is str
+        and isinstance(sm86["razor_tier1_action"], str)
         and is_strict_int(sm86["ded_detected_step"])
         and is_strict_int(sm86["ded_live_sys_canary_ded"])
         and is_strict_int(sm86["weft_pi16_bytes"])
         and is_hex64(sm86["weft_pi16_sha256"])
-        and type(sm86["razor_tier2_action"]) is str
+        and isinstance(sm86["razor_tier2_action"], str)
         and is_strict_int(sm86["razor_ded_latch_epochs"])
         and rb_diff >= Fraction(0, 1)
-        and type(sm86["recovered_tokens_bit_exact_64_of_64"]) is bool
+        and isinstance(sm86["recovered_tokens_bit_exact_64_of_64"], bool)
         and raw_us > Fraction(0, 1)
         and raw_tps == q_div(Fraction(1000000, 1), raw_us)
         and gr_us > Fraction(0, 1)
         and gr_tps == q_div(Fraction(1000000, 1), gr_us)
-        and type(sm86["sample_prompt"]) is str
+        and isinstance(sm86["sample_prompt"], str)
         and len(sm86["sample_prompt"]) > 0
-        and type(sm86["sample_generated_ids_16"]) is list
+        and isinstance(sm86["sample_generated_ids_16"], list)
         and len(sm86["sample_generated_ids_16"]) == 16
         and all(is_strict_int(t) and 0 <= t < 256 for t in sm86["sample_generated_ids_16"])
-        and type(sm86["sample_generated_hex"]) is str
+        and isinstance(sm86["sample_generated_hex"], str)
         and bool(_HEX_EVEN_RE.match(sm86["sample_generated_hex"])),
         "RESULTS_SM86_VALS",
         "invalid live_sm86_e2e_verification values",
@@ -1038,7 +1091,7 @@ def verify_results_receipt(
     )
     gates = res["gates"]
     require_ok(
-        type(gates) is dict
+        isinstance(gates, dict)
         and frozenset(gates.keys()) == _GATES_KEYS
         and gates["G1_flagship_quality"] is g1_calc
         and gates["G2_a16_secded_export_and_rollback"] is g2_calc,
@@ -1056,7 +1109,8 @@ def verify_results_receipt(
 
 
 def verify_on_disk(track_dir: Path) -> Dict[str, Any]:
-    verify_pure_q_ast(Path(__file__).resolve().read_text(encoding="utf-8"))
+    self_src = _read_regular_bytes_nofollow(Path(__file__).absolute()).decode("utf-8")
+    verify_pure_q_ast(self_src)
     prereg_path = track_dir.joinpath(PREREG_FILENAME)
     head_cu_path = track_dir.joinpath(HEAD_CU_FILENAME)
     ptx_path = track_dir.joinpath(PTXAS_FILENAME)
@@ -1064,8 +1118,8 @@ def verify_on_disk(track_dir: Path) -> Dict[str, Any]:
 
     prereg_sha = sha256_file(prereg_path)
     head_cu_sha = sha256_file(head_cu_path)
-    ptx = load_strict_canonical_json(ptx_path)
-    res = load_strict_canonical_json(res_path)
+    ptx, ptx_file_sha = load_strict_canonical_json_with_sha256(ptx_path)
+    res, res_file_sha = load_strict_canonical_json_with_sha256(res_path)
 
     verify_ptxas_receipt(ptx, expected_cu_sha=head_cu_sha)
     verify_results_receipt(res, ptx, expected_prereg_sha=prereg_sha)
@@ -1079,8 +1133,8 @@ def verify_on_disk(track_dir: Path) -> Dict[str, Any]:
         "gates": res["gates"],
         "prereg_sha256": prereg_sha,
         "head_cu_sha256": head_cu_sha,
-        "ptxas_file_sha256": sha256_file(ptx_path),
-        "results_file_sha256": sha256_file(res_path),
+        "ptxas_file_sha256": ptx_file_sha,
+        "results_file_sha256": res_file_sha,
         "ptxas_receipt_sha256": ptx["receipt_sha256"],
         "result_sha256": res["result_sha256"],
         "holosphere_v4_oracles": oracles,
@@ -1097,7 +1151,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--require-verdict", type=str, default=None, help="Fail closed unless verdict matches")
     args = parser.parse_args(argv)
 
-    tdir = Path(args.track_dir) if args.track_dir is not None else Path(__file__).resolve().parent
+    tdir = Path(args.track_dir) if args.track_dir is not None else Path(__file__).absolute().parent
     try:
         summary = verify_on_disk(tdir)
         if args.require_verdict is not None:
@@ -1108,6 +1162,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             )
     except S159VerifyError as exc:
         sys.stderr.write(json.dumps({"status": "ERROR", "code": exc.code, "message": exc.message}, sort_keys=True) + "\n")
+        return 2
+    except (OSError, UnicodeDecodeError, RecursionError) as exc:
+        sys.stderr.write(json.dumps({"status": "ERROR", "code": "RUNTIME_ERROR", "message": str(exc)}, sort_keys=True) + "\n")
         return 2
 
     if args.json:

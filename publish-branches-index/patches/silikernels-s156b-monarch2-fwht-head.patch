@@ -1,9 +1,9 @@
 diff --git a/.github/workflows/verify-monarch2-fwht-head.yml b/.github/workflows/verify-monarch2-fwht-head.yml
 new file mode 100644
-index 0000000..6476432
+index 0000000..30dae1e
 --- /dev/null
 +++ b/.github/workflows/verify-monarch2-fwht-head.yml
-@@ -0,0 +1,86 @@
+@@ -0,0 +1,88 @@
 +# SPDX-License-Identifier: Apache-2.0
 +name: Verify Monarch-2 + Byte-Bias FWHT Head Receipts
 +
@@ -22,9 +22,11 @@ index 0000000..6476432
 +      matrix:
 +        python-version: ["3.11", "3.12", "3.13"]
 +    steps:
-+      - uses: actions/checkout@v4
++      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
++        with:
++          persist-credentials: false
 +
-+      - uses: actions/setup-python@v5
++      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
 +        with:
 +          python-version: ${{ matrix.python-version }}
 +
@@ -1657,10 +1659,10 @@ index 0000000..bfc94df
 +}
 diff --git a/verify/test_monarch2_fwht_head_r5.py b/verify/test_monarch2_fwht_head_r5.py
 new file mode 100644
-index 0000000..be6f156
+index 0000000..2e4e1fa
 --- /dev/null
 +++ b/verify/test_monarch2_fwht_head_r5.py
-@@ -0,0 +1,780 @@
+@@ -0,0 +1,1131 @@
 +#!/usr/bin/env python3
 +"""Causality, Tamper-Refusal, Pure-Q AST, & Energy-Policy Test Suite for Monarch-2 + Byte-Bias FWHT Head.
 +
@@ -1681,6 +1683,7 @@ index 0000000..be6f156
 +import tempfile
 +import time
 +import unittest
++from unittest import mock
 +
 +VERIFY_DIR = Path(__file__).resolve().parent
 +REPO_ROOT = VERIFY_DIR.parent
@@ -1710,51 +1713,94 @@ index 0000000..be6f156
 +        vm.verify_pure_q_ast(src)
 +        vm.verify_pure_q_ast(
 +            "from __future__ import annotations\n"
++            "import ast\n"
++            "from collections.abc import Sequence as AbcSequence\n"
 +            "from fractions import Fraction\n"
 +            "import json\n"
++            "import sys\n"
++            "import unicodedata\n"
++            "def verify_pure_q_ast(source_text: str) -> None:\n"
++            "    _ = ast.parse(source_text)\n"
 +            "def f(a: Fraction, s: str) -> Fraction:\n"
 +            "    b: Fraction = Fraction(1, 2)\n"
 +            "    c = Fraction(int(s), a.denominator * b.numerator)\n"
-+            "    _ = json.loads(s, parse_float=int)\n"
++            "    _ = type(a) is int\n"
++            "    _ = type(a).__name__\n"
++            "    _ = type(a).__mro__\n"
++            "    _ = unicodedata.normalize('NFKC', s)\n"
++            "    _ = sys.stdout\n"
++            "    _ = json.loads(s, parse_float=_reject_json_float, parse_constant=_reject_non_finite, parse_int=_parse_strict_json_int)\n"
 +            "    _ = json.dumps(1)\n"
 +            "    return c\n"
 +        )
 +
 +        for code, bad_code in (
 +            ("AST_SYNTAX_ERROR", "def (\n"),
++            ("AST_SYNTAX_ERROR", "x = 1\x00\n"),
 +            ("AST_DIV_FORBIDDEN", "x = 1 / 2\n"),
 +            ("AST_DIV_FORBIDDEN", "x /= 2\n"),
 +            ("AST_FLOORDIV_FORBIDDEN", "x = 1 // 2\n"),
 +            ("AST_FLOORDIV_FORBIDDEN", "x //= 2\n"),
++            ("AST_MOD_FORBIDDEN", "x = '%f' % 1\n"),
++            ("AST_MOD_FORBIDDEN", "fmt = '%f'\nx = fmt % 1\n"),
++            ("AST_MOD_FORBIDDEN", "x %= 1\n"),
 +            ("AST_POW_FORBIDDEN", "x = 2 ** -1\n"),
 +            ("AST_BARE_ASSERT", "assert True\n"),
 +            ("AST_FORMAT_SPEC_FORBIDDEN", "x = f'{1:.3f}'\n"),
-+            ("AST_STR_MOD_FORBIDDEN", "x = '%f' % 1\n"),
-+            ("AST_TYPE_CALL_FORBIDDEN", "from fractions import Fraction\nx = type(Fraction(1, 2))('0.5')\n"),
++            ("AST_TYPE_ESCAPE", "from fractions import Fraction\nT = type(Fraction(1, 1))\nx = T('1.5')\n"),
++            ("AST_TYPE_ESCAPE", "from fractions import Fraction\nx = type(Fraction(1, 2))('0.5')\n"),
++            ("AST_TYPE_ESCAPE", "f = type\n"),
 +            ("AST_FLOAT_LITERAL", "x = 1.5\n"),
 +            ("AST_FLOAT_LITERAL", "x = 1j\n"),
 +            ("AST_FORBIDDEN_IMPORT", "import math\n"),
 +            ("AST_FORBIDDEN_IMPORT", "import decimal\n"),
++            ("AST_FORBIDDEN_IMPORT", "import _decimal\n"),
 +            ("AST_FORBIDDEN_IMPORT", "import fractions\n"),
 +            ("AST_FORBIDDEN_IMPORT", "import struct\n"),
 +            ("AST_FORBIDDEN_IMPORT", "import array\n"),
 +            ("AST_FORBIDDEN_IMPORT", "import time\n"),
 +            ("AST_FORBIDDEN_IMPORT", "import random\n"),
++            ("AST_FORBIDDEN_IMPORT", "import json as j\n"),
++            ("AST_FORBIDDEN_IMPORT", "from _operator import truediv\nx = truediv(1, 2)\n"),
++            ("AST_FORBIDDEN_IMPORT", "from _operator import truediv as Fraction\nx = Fraction(1, 2)\n"),
 +            ("AST_FORBIDDEN_IMPORT", "from math import sqrt\n"),
 +            ("AST_FORBIDDEN_IMPORT", "from struct import unpack\n"),
 +            ("AST_FORBIDDEN_IMPORT", "from json import loads\n"),
 +            ("AST_FORBIDDEN_IMPORT", "from importlib import import_module\n"),
-+            ("AST_JSON_ALIAS", "import json as j\n"),
-+            ("AST_JSON_REBIND", "import json\nj = json\n"),
-+            ("AST_JSON_REBIND", "import json\nx = json.JSONEncoder\n"),
++            ("AST_FORBIDDEN_IMPORT", "from fractions import Fraction as F\n"),
++            ("AST_FORBIDDEN_IMPORT", "from fractions import gcd\n"),
++            ("AST_FORBIDDEN_IMPORT", "from collections.abc import Sequence\n"),
++            ("AST_FORBIDDEN_MOD_ATTR", "import json\nj = json\n"),
++            ("AST_FORBIDDEN_MOD_ATTR", "import json\nf = json.loads\n"),
++            ("AST_FORBIDDEN_MOD_ATTR", "import json\nx = json.JSONEncoder\n"),
++            ("AST_FORBIDDEN_MOD_ATTR", "import unicodedata\nx = unicodedata.numeric('\\u00bd')\n"),
++            ("AST_FORBIDDEN_MOD_ATTR", "import unicodedata\nu = unicodedata\n"),
++            ("AST_FORBIDDEN_MOD_ATTR", "import sys\nx = sys.float_info.max\n"),
++            ("AST_FORBIDDEN_MOD_ATTR", "import ast\nx = ast.parse('1.5').body[0].value.value\n"),
++            ("AST_FORBIDDEN_MOD_ATTR", "import ast\np = ast.parse\n"),
++            ("AST_FRACTION_ARG_TYPE", "import sys\nfrom fractions import Fraction\nx = Fraction(int(sys.float_info.max), 1)\n"),
 +            ("AST_JSON_FLOAT_PARSE", "import json\nx = json.loads('1.5')\n"),
++            (
++                "AST_JSON_FLOAT_PARSE",
++                "import json\nx = json.loads('1.5', parse_float=None, parse_constant=_reject_non_finite, parse_int=_parse_strict_json_int)\n",
++            ),
++            (
++                "AST_JSON_FLOAT_PARSE",
++                "import json\nx = json.loads('1.5', parse_float=int, parse_constant=_reject_non_finite, parse_int=_parse_strict_json_int)\n",
++            ),
++            (
++                "AST_JSON_FLOAT_PARSE",
++                "import json\nx = json.loads('1.5', parse_float=_reject_json_float, parse_constant=int, parse_int=_parse_strict_json_int)\n",
++            ),
++            (
++                "AST_JSON_FLOAT_PARSE",
++                "import json\nx = json.loads('1.5', parse_float=_reject_json_float, parse_constant=_reject_non_finite, parse_int=int)\n",
++            ),
 +            ("AST_JSON_FLOAT_PARSE", "import json\nx = json.load(fp)\n"),
 +            ("AST_JSON_FLOAT_PARSE", "x = loads('1.5')\n"),
 +            ("AST_RELATIVE_IMPORT", "from . import helper\n"),
 +            ("AST_RELATIVE_IMPORT", "from .foo import bar\n"),
-+            ("AST_WILDCARD_IMPORT", "from os import *\n"),
-+            ("AST_FRACTION_ALIAS", "from fractions import Fraction as F\n"),
-+            ("AST_FRACTION_ALIAS", "from fractions import gcd\n"),
++            ("AST_WILDCARD_IMPORT", "from fractions import *\n"),
 +            ("AST_FRACTION_REBIND", "from fractions import Fraction\nF = Fraction\nx = F('0.5')\n"),
 +            ("AST_FRACTION_REBIND", "from fractions import Fraction\nF: object = Fraction\nx = F('0.5')\n"),
 +            ("AST_FRACTION_REBIND", "from fractions import Fraction\nx = (F := Fraction)('0.5')\n"),
@@ -1765,10 +1811,16 @@ index 0000000..be6f156
 +            ("AST_FRACTION_REBIND", "x = mod.Fraction(1, 2)\n"),
 +            ("AST_FORBIDDEN_NAME", "x = float(1)\n"),
 +            ("AST_FORBIDDEN_NAME", "x = pow(2, -1)\n"),
++            ("AST_FORBIDDEN_NAME", "x = divmod(5, 2)\n"),
 +            ("AST_FORBIDDEN_NAME", "x = format(1, '.3f')\n"),
++            ("AST_FORBIDDEN_NAME", "x = literal_eval('0.5')\n"),
++            ("AST_FORBIDDEN_NAME", "x = memoryview(bytes(8))\n"),
 +            ("AST_FORBIDDEN_NAME", "x = __import__('math')\n"),
 +            ("AST_FORBIDDEN_NAME", "k = 'float'\nx = getattr(__builtins__, k)(1)\n"),
++            ("AST_FORBIDDEN_ATTR", "import ast\nx = ast.literal_eval('0.5')\n"),
++            ("AST_FORBIDDEN_ATTR", "x = m.cast('d')\n"),
 +            ("AST_FORBIDDEN_ATTR", "x = '{:.3f}'.format(1)\n"),
++            ("AST_FORBIDDEN_ATTR", "x = '{:.3f}'.format_map({'a': 1})\n"),
 +            ("AST_FORBIDDEN_ATTR", "x = Fraction.from_float(1)\n"),
 +            ("AST_FORBIDDEN_ATTR", "x = (1).__truediv__(2)\n"),
 +            ("AST_FORBIDDEN_ATTR", "x = (1).__getattribute__('__truediv__')(2)\n"),
@@ -1796,6 +1848,7 @@ index 0000000..be6f156
 +            ("AST_FRACTION_ARG_TYPE", "x = Fraction(a * 1, 2)\n"),
 +            ("AST_FRACTION_ARG_TYPE", "x = Fraction(int(a, 10), 2)\n"),
 +            ("AST_FRACTION_ARG_TYPE", "x = Fraction(int(x=1), 2)\n"),
++            ("AST_FRACTION_ARG_TYPE", "x = Fraction(int(a.b), 2)\n"),
 +            ("AST_FRACTION_ARG_TYPE", "x = Fraction(foo(1), 2)\n"),
 +            ("AST_FRACTION_ARG_TYPE", "x = Fraction(q.foo, 2)\n"),
 +            ("AST_FRACTION_ARG_TYPE", "x = Fraction(1, a)\n"),
@@ -1858,7 +1911,8 @@ index 0000000..be6f156
 +            "45\ufeffW", "45\u00adW",
 +            "j/tok", "1 j/ tok", "tokens_per_joule", "x_nvml_y", "wa\u0000tt",
 +            "45.0% of stock power", "energy per token", "power-savings", "W 45.2",
-+            "forty-five watts", "energy: 12", "power: 45", "J/token", "W/tok", "250 W/ token",
++            "forty-five watts", "fortyfive watts", "energy: 12", "energy 12", "power: 45", "power 45",
++            "wattage: 45", "2.25 A at 20 V", "20 V @ 2.25 A", "5000mAh", "j=5", "J/token", "W/tok", "250 W/ token",
 +            "tok_per_mwh", "nvmlDeviceGetTotalEnergyConsumption",
 +        )
 +        good_values = (
@@ -1871,20 +1925,25 @@ index 0000000..be6f156
 +            "J2000 epoch-like", "J2000.0", "worker T10", "2024-W05", "sprint-W12", "node-w10",
 +            "q4-w3", "W-2", "W12", "kW12", "bench w/ perf counters", "taskset -c 3 w/ 5 reps",
 +            "12 ms/tok", "sm_clock 2100 MHz", "0.9 V", "1024 MiB/s",
-+            "j = 3", "3 w/o pinning",
++            "j = 3", "3 w/o pinning", "w/ tokens", "3 w/5 reps", "empowerment_score",
 +        )
-+        self.assertEqual(len(bad_values), 91)
-+        self.assertEqual(len(good_values), 52)
++        self.assertEqual(len(bad_values), 99)
++        self.assertEqual(len(good_values), 55)
 +        for bad in bad_values:
 +            self.assertTrue(vm.is_forbidden_energy_value(bad), f"must reject {bad!r}")
 +        for good in good_values:
 +            self.assertFalse(vm.is_forbidden_energy_value(good), f"false positive on {good!r}")
++        self.assertTrue(vm.is_forbidden_energy_key_name("5000mAh"))
++        self.assertTrue(vm.is_forbidden_energy_key_name("w"))
++        self.assertTrue(vm.is_forbidden_energy_key_name("j"))
++        self.assertFalse(vm.is_forbidden_energy_key_name("empowerment_score"))
++        self.assertFalse(vm.is_forbidden_energy_key_name("grad_W_q"))
 +
 +        # ReDoS regression guards: strict linear-time on pathological digit & punctuation runs
 +        for probe in ("1" * 8000, "1." * 3000, "1" + "," * 4000, "1" + "." * 10000, "1" + "." * 8000 + "x", "1" + " " * 8000):
-+            t0 = time.perf_counter()
++            t0 = time.process_time()
 +            self.assertFalse(vm.is_forbidden_energy_value(probe))
-+            self.assertLess(time.perf_counter() - t0, 0.05)
++            self.assertLess(time.process_time() - t0, 0.10)
 +
 +        self.assertFalse(
 +            vm.has_forbidden_energy_claim(
@@ -1941,9 +2000,65 @@ index 0000000..be6f156
 +        self.assertEqual(sc["bent4_norm_sq_multiplier"], 8)
 +        self.assertTrue(sc["bpb_script_ast_verified"])
 +        self.assertCode(
++            "CU_DISABLED_CODE_FORBIDDEN",
++            vm.verify_cuda_scale_tokens,
++            k_txt + "\n#if 0\nfloat x = 0.0f;\n#endif\n",
++            b_txt,
++            s_txt,
++        )
++        self.assertCode(
++            "CU_DISABLED_CODE_FORBIDDEN",
++            vm.verify_cuda_scale_tokens,
++            k_txt + "\n#if 1-1\nfloat fake = 0.0f;\n#endif\n",
++            b_txt,
++            s_txt,
++        )
++        self.assertCode(
++            "CU_DISABLED_CODE_FORBIDDEN",
++            vm.verify_cuda_scale_tokens,
++            k_txt + "\n#ifdef NEVER_DEFINED\nfloat fake2 = 0.0f;\n#endif\n",
++            b_txt,
++            s_txt,
++        )
++        self.assertCode(
++            "CU_DISABLED_CODE_FORBIDDEN",
++            vm.verify_cuda_scale_tokens,
++            k_txt + "\n#i\\\nf 0\nfloat fake3 = 0.0f;\n#endif\n",
++            b_txt,
++            s_txt,
++        )
++        self.assertCode(
++            "BENCH_DISABLED_CODE_FORBIDDEN",
++            vm.verify_cuda_scale_tokens,
++            k_txt,
++            b_txt + "\n#if 0\nint x = 0;\n#endif\n",
++            s_txt,
++        )
++        self.assertCode(
 +            "CU_SCALE_TOKEN_MISSING",
 +            vm.verify_cuda_scale_tokens,
-+            "// fwht256_plain_8warp v *= 0.0625f;\n/* fwht256_bent4_from_smem_8warp v *= 0.17677669529663688f; */",
++            "// fwht256_plain_8warp() { v *= 0.0625f; }\n/* fwht256_bent4_from_smem_8warp() { v *= 0.17677669529663688f; } */",
++            b_txt,
++            s_txt,
++        )
++        self.assertCode(
++            "CU_SCALE_TOKEN_MISSING",
++            vm.verify_cuda_scale_tokens,
++            'const char *s = R"(fwht256_plain_8warp() { v *= 0.0625f; } fwht256_bent4_from_smem_8warp() { v *= 0.17677669529663688f; })";',
++            b_txt,
++            s_txt,
++        )
++        self.assertCode(
++            "CU_SCALE_TOKEN_MISSING",
++            vm.verify_cuda_scale_tokens,
++            "float fwht256_plain_8warp() {}\nfloat other() { v *= 0.0625f; }",
++            b_txt,
++            s_txt,
++        )
++        self.assertCode(
++            "CU_SCALE_TOKEN_MISSING",
++            vm.verify_cuda_scale_tokens,
++            "float fwht256_plain_8warp() { v *= 0.0625f;",
 +            b_txt,
 +            s_txt,
 +        )
@@ -1955,64 +2070,175 @@ index 0000000..be6f156
 +            s_txt,
 +        )
 +        self.assertCode(
++            "CU_KERNEL_DEF_MISSING",
++            vm.verify_cuda_scale_tokens,
++            k_txt.replace("__global__", "static"),
++            b_txt,
++            s_txt,
++        )
++        self.assertCode(
 +            "BENCH_SCALE_TOKEN_MISSING",
 +            vm.verify_cuda_scale_tokens,
 +            k_txt,
-+            "/* out[k] = acc * 0.0625; inv_sqrt32 = 1.0 / std::sqrt(32.0); */",
++            "/* fwht256_plain_fp64() { out[k] = acc * 0.0625; } fwht256_bent4_fp64() { inv_sqrt32 = 1.0 / std::sqrt(32.0); } */",
++            s_txt,
++        )
++        self.assertCode(
++            "BENCH_SCALE_TOKEN_MISSING",
++            vm.verify_cuda_scale_tokens,
++            k_txt,
++            'const char *s = "fwht256_plain_fp64() { out[k] = acc * 0.0625; } fwht256_bent4_fp64() { inv_sqrt32 = 1.0 / std::sqrt(32.0); }";',
 +            s_txt,
 +        )
 +        self.assertCode("BPB_SCRIPT_SYNTAX_ERROR", vm.verify_cuda_scale_tokens, k_txt, b_txt, "def (\n")
++        self.assertCode("BPB_SCRIPT_SYNTAX_ERROR", vm.verify_cuda_scale_tokens, k_txt, b_txt, "x = 1\x00\n")
 +        self.assertCode("BPB_SCRIPT_BARE_ASSERT", vm.verify_cuda_scale_tokens, k_txt, b_txt, "assert True\n")
++        self.assertCode("BPB_SCRIPT_FORBIDDEN_NAME", vm.verify_cuda_scale_tokens, k_txt, b_txt, "x = __import__('os')\n")
++        self.assertCode("BPB_SCRIPT_FORBIDDEN_NAME", vm.verify_cuda_scale_tokens, k_txt, b_txt, "globals()['CORPUS_ID'] = 'evil'\n")
 +        self.assertCode("BPB_SCRIPT_FORBIDDEN_IMPORT", vm.verify_cuda_scale_tokens, k_txt, b_txt, "import pynvml\n")
++        self.assertCode("BPB_SCRIPT_FORBIDDEN_IMPORT", vm.verify_cuda_scale_tokens, k_txt, b_txt, "import torch.nn as bad\n")
 +        self.assertCode("BPB_SCRIPT_FORBIDDEN_IMPORT", vm.verify_cuda_scale_tokens, k_txt, b_txt, "from subprocess import run\n")
++        self.assertCode("BPB_SCRIPT_FORBIDDEN_IMPORT", vm.verify_cuda_scale_tokens, k_txt, b_txt, "from fractions import Fraction as F\n")
++        self.assertCode("BPB_SCRIPT_FORBIDDEN_IMPORT", vm.verify_cuda_scale_tokens, k_txt, b_txt, "from . import helper\n")
 +        self.assertCode(
-+            "BPB_SCRIPT_SCALE_TOKEN_MISSING",
++            "BPB_SCRIPT_PIN_REBIND",
++            vm.verify_cuda_scale_tokens,
++            k_txt,
++            b_txt,
++            "CORPUS_ID = 123\n",
++        )
++        self.assertCode(
++            "BPB_SCRIPT_PIN_REBIND",
++            vm.verify_cuda_scale_tokens,
++            k_txt,
++            b_txt,
++            "CORPUS_ID = get_id()\n",
++        )
++        self.assertCode(
++            "BPB_SCRIPT_PIN_REBIND",
++            vm.verify_cuda_scale_tokens,
++            k_txt,
++            b_txt,
++            "CORPUS_ID = 'a'\nCORPUS_ID = 'b'\n",
++        )
++        self.assertCode(
++            "BPB_SCRIPT_PIN_REBIND",
++            vm.verify_cuda_scale_tokens,
++            k_txt,
++            b_txt,
++            "CORPUS_ID = '0'\nif False:\n    CORPUS_ID = 'real'\n",
++        )
++        self.assertCode(
++            "BPB_SCRIPT_PIN_REBIND",
++            vm.verify_cuda_scale_tokens,
++            k_txt,
++            b_txt,
++            "CORPUS_ID, _unused = ('evil', 0)\n",
++        )
++        self.assertCode(
++            "BPB_SCRIPT_PIN_REBIND",
++            vm.verify_cuda_scale_tokens,
++            k_txt,
++            b_txt,
++            "[*CORPUS_ID] = ['evil']\n",
++        )
++        self.assertCode(
++            "BPB_SCRIPT_PIN_REBIND",
++            vm.verify_cuda_scale_tokens,
++            k_txt,
++            b_txt,
++            "del CORPUS_ID\n",
++        )
++        self.assertCode(
++            "BPB_SCRIPT_PIN_REBIND",
++            vm.verify_cuda_scale_tokens,
++            k_txt,
++            b_txt,
++            "CORPUS_ID: str = 'a'\n",
++        )
++        self.assertCode(
++            "BPB_SCRIPT_RUN_DEF_INVALID",
 +            vm.verify_cuda_scale_tokens,
 +            k_txt,
 +            b_txt,
 +            '"""0.0625 1.0 / math.sqrt(32.0)"""\n# h256_fp64 = [0.0625]\n',
 +        )
 +        self.assertCode(
-+            "BPB_SCRIPT_SCALE_TOKEN_MISSING",
++            "BPB_SCRIPT_RUN_DEF_INVALID",
 +            vm.verify_cuda_scale_tokens,
 +            k_txt,
 +            b_txt,
-+            "h256_fp64 = [0.0625]\n",
++            s_txt + "\ndef run_bpb_study():\n    return 'tampered'\n",
 +        )
 +        self.assertCode(
 +            "BPB_SCRIPT_SCALE_TOKEN_MISSING",
 +            vm.verify_cuda_scale_tokens,
 +            k_txt,
 +            b_txt,
-+            "inv_sqrt32 = 1.0 / math.sqrt(32.0)\n",
++            "def run_bpb_study():\n    if False:\n        h256_fp64 = [0.0625]\n        inv_sqrt32 = 1.0 / math.sqrt(32.0)\n",
 +        )
 +        self.assertCode(
 +            "BPB_SCRIPT_SCALE_TOKEN_MISSING",
 +            vm.verify_cuda_scale_tokens,
 +            k_txt,
 +            b_txt,
-+            "h256_fp64 = [0.5]\ninv_sqrt32 = 1.0 / math.sqrt(32.0)\n",
++            "def run_bpb_study():\n    h256_fp64 = [0.0625]\n    inv_sqrt32 = 1.0 / math.sqrt(32.0)\n    h256_fp64 = [999]\n",
 +        )
 +        self.assertCode(
 +            "BPB_SCRIPT_SCALE_TOKEN_MISSING",
 +            vm.verify_cuda_scale_tokens,
 +            k_txt,
 +            b_txt,
-+            "h256_fp64 = [0.0625]\ninv_sqrt32 = 1.0 / math.sqrt(16.0)\n",
++            "def run_bpb_study():\n    h256_fp64 = [0.0625]\n    inv_sqrt32 = 1.0 / math.sqrt(32.0)\n    inv_sqrt32 = 999\n",
++        )
++        self.assertCode(
++            "BPB_SCRIPT_SCALE_TOKEN_MISSING",
++            vm.verify_cuda_scale_tokens,
++            k_txt,
++            b_txt,
++            "def run_bpb_study():\n    h256_fp64 = [0.0625]\n    inv_sqrt32 = 1.0 / math.sqrt(32.0)\n    del inv_sqrt32\n",
++        )
++        self.assertCode(
++            "BPB_SCRIPT_SCALE_TOKEN_MISSING",
++            vm.verify_cuda_scale_tokens,
++            k_txt,
++            b_txt,
++            "def run_bpb_study():\n    h256_fp64 = [0.0625]\n    inv_sqrt32 = 1.0 / math.sqrt(32.0)\n    inv_sqrt32 += 1\n",
++        )
++        self.assertCode(
++            "BPB_SCRIPT_SCALE_TOKEN_MISSING",
++            vm.verify_cuda_scale_tokens,
++            k_txt,
++            b_txt,
++            "def run_bpb_study():\n    h256_fp64 = [0.0625]\n",
++        )
++        self.assertCode(
++            "BPB_SCRIPT_SCALE_TOKEN_MISSING",
++            vm.verify_cuda_scale_tokens,
++            k_txt,
++            b_txt,
++            "def run_bpb_study():\n    inv_sqrt32 = 1.0 / math.sqrt(32.0)\n",
++        )
++        self.assertCode(
++            "BPB_SCRIPT_SCALE_TOKEN_MISSING",
++            vm.verify_cuda_scale_tokens,
++            k_txt,
++            b_txt,
++            "def run_bpb_study():\n    h256_fp64 = [0.5]\n    inv_sqrt32 = 1.0 / math.sqrt(32.0)\n",
++        )
++        self.assertCode(
++            "BPB_SCRIPT_SCALE_TOKEN_MISSING",
++            vm.verify_cuda_scale_tokens,
++            k_txt,
++            b_txt,
++            "def run_bpb_study():\n    h256_fp64 = [0.0625]\n    inv_sqrt32 = 1.0 / math.sqrt(16.0)\n",
 +        )
 +        self.assertCode(
 +            "BPB_SCRIPT_CORPUS_PINS_MISSING",
 +            vm.verify_cuda_scale_tokens,
 +            k_txt,
 +            b_txt,
-+            "h256_fp64 = [0.0625]\ninv_sqrt32 = 1.0 / math.sqrt(32.0)\nCORPUS_ID = 123\n",
-+        )
-+        self.assertCode(
-+            "BPB_SCRIPT_CORPUS_PINS_MISSING",
-+            vm.verify_cuda_scale_tokens,
-+            k_txt,
-+            b_txt,
-+            "h256_fp64 = [0.0625]\ninv_sqrt32 = 1.0 / math.sqrt(32.0)\nCORPUS_ID = get_id()\n",
++            "def run_bpb_study():\n    h256_fp64 = [0.0625]\n    inv_sqrt32 = 1.0 / math.sqrt(32.0)\n",
 +        )
 +
 +        self.assertCode("BAD_FWHT_LEN", vm.fwht256_plain_int, [0] * 16)
@@ -2289,6 +2515,36 @@ index 0000000..be6f156
 +        self.assertEqual(proc_ok.returncode, 0)
 +        self.assertIn("PASS CONFIRMED", proc_ok.stdout)
 +
++        # Closed-pipe EPIPE handling (must exit cleanly with RC=2, NEVER RC=120 / BrokenPipeError)
++        r_out, w_out = os.pipe()
++        os.close(r_out)
++        try:
++            proc_epipe_out = subprocess.run(
++                [sys.executable, "-I", "-B", verifier_script, "--check", "--json"],
++                stdout=w_out,
++                stderr=subprocess.PIPE,
++                text=True,
++                timeout=20,
++            )
++        finally:
++            os.close(w_out)
++        self.assertEqual(proc_epipe_out.returncode, 2)
++        self.assertNotIn("BrokenPipeError", proc_epipe_out.stderr)
++
++        r_err, w_err = os.pipe()
++        os.close(r_err)
++        try:
++            proc_epipe_err = subprocess.run(
++                [sys.executable, "-I", "-B", verifier_script, "--check", "--repo-root", "/nonexistent_s156b_root"],
++                stdout=subprocess.PIPE,
++                stderr=w_err,
++                text=True,
++                timeout=20,
++            )
++        finally:
++            os.close(w_err)
++        self.assertEqual(proc_epipe_err.returncode, 2)
++
 +        buf = io.StringIO()
 +        with contextlib.redirect_stdout(buf):
 +            self.assertEqual(vm.main(["--check", "--require-verdict", "CONFIRMED", "--json"]), 0)
@@ -2359,20 +2615,117 @@ index 0000000..be6f156
 +            tdp.joinpath("receipts").unlink()
 +            real_receipts.rename(tdp / "receipts")
 +
++            # Non-directory repo_root / intermediate component & root "/" fail closed (root-to-leaf dir_fd walk)
++            self.assertCode("ROOT_PATH_FORBIDDEN", vm.sha256_file, Path("/"))
++            self.assertCode("MISSING_FILE", vm.sha256_file, Path("/__nonexistent_top_level_s156b__"))
++            above_link = tdp / "above_sym"
++            real_sub = tdp / "real_sub"
++            real_sub.mkdir()
++            above_link.symlink_to(real_sub)
++            self.assertCode("SYMLINK_FORBIDDEN", vm.verify_on_disk, above_link / "nested_root")
++
++            not_a_dir = tdp / "plain_file"
++            not_a_dir.write_text("x", encoding="ascii")
++            self.assertCode("NOT_DIRECTORY", vm.verify_on_disk, not_a_dir)
++
++            tdp.joinpath("receipts").rename(real_receipts)
++            tdp.joinpath("receipts").write_text("not_a_dir", encoding="ascii")
++            self.assertCode("NOT_DIRECTORY", vm.verify_on_disk, tdp)
++            tdp.joinpath("receipts").unlink()
++            real_receipts.rename(tdp / "receipts")
++
 +            # Non-regular directory & FIFO (O_NONBLOCK prevents hang) fail closed
 +            self.assertCode("NOT_REGULAR_FILE", vm.load_strict_canonical_json, tdp / "receipts")
 +            fifo_p = tdp / "test.fifo"
 +            os.mkfifo(fifo_p)
 +            self.assertCode("NOT_REGULAR_FILE", vm.sha256_file, fifo_p)
 +
-+            # Unreadable file fails closed with sanitized READ_OR_PARSE_ERROR
++            # Unreadable file & os.read OSError (O_WRONLY fd -> EBADF) fail closed with sanitized READ_OR_PARSE_ERROR
 +            unreadable_p = tdp / "unreadable.json"
 +            unreadable_p.write_text("{}\n", encoding="ascii")
++            wronly_fd = os.open(str(unreadable_p), os.O_WRONLY)
++            self.assertCode("READ_OR_PARSE_ERROR", vm._read_fd_regular_bytes, wronly_fd, name="unreadable.json")
 +            unreadable_p.chmod(0o000)
 +            try:
 +                self.assertCode("READ_OR_PARSE_ERROR", vm.load_strict_canonical_json, unreadable_p)
 +            finally:
 +                unreadable_p.chmod(0o600)
++
++            # Pre-parse + iterative JSON depth cap exact boundary (MAX_JSON_DEPTH passes; +1 and deep-2000 fail JSON_DEPTH_LIMIT)
++            d_ok = {"a": 1}
++            for _ in range(vm.MAX_JSON_DEPTH - 1):
++                d_ok = [d_ok]
++            vm._check_json_depth(d_ok)
++            self.assertCode("JSON_DEPTH_LIMIT", vm._check_json_depth, [d_ok])
++
++            d_ok_bytes = (
++                json.dumps(d_ok, indent=2, sort_keys=True, ensure_ascii=True, allow_nan=False) + "\n"
++            ).encode("ascii")
++            self.assertEqual(vm.parse_strict_canonical_json_bytes(d_ok_bytes, name="ok32.json"), d_ok)
++
++            vm._check_raw_json_nesting_depth("[" * vm.MAX_JSON_DEPTH + "]" * vm.MAX_JSON_DEPTH)
++            vm._check_raw_json_nesting_depth("{" * vm.MAX_JSON_DEPTH + "}" * vm.MAX_JSON_DEPTH)
++            self.assertCode(
++                "JSON_DEPTH_LIMIT",
++                vm._check_raw_json_nesting_depth,
++                "[" * (vm.MAX_JSON_DEPTH + 1) + "]" * (vm.MAX_JSON_DEPTH + 1),
++            )
++            self.assertCode(
++                "JSON_DEPTH_LIMIT",
++                vm._check_raw_json_nesting_depth,
++                "{" * (vm.MAX_JSON_DEPTH + 1) + "}" * (vm.MAX_JSON_DEPTH + 1),
++            )
++            vm._check_raw_json_nesting_depth("[" + "{}" * 40 + "]")
++            vm._check_raw_json_nesting_depth("[" + "[]" * 40 + "]")
++            self.assertCode(
++                "JSON_DEPTH_LIMIT",
++                vm._check_raw_json_nesting_depth,
++                ("]" * 40) + ("[" * (vm.MAX_JSON_DEPTH + 1)) + ("]" * (vm.MAX_JSON_DEPTH + 1)),
++            )
++            str_ok_val = 'x"y\\z' + ("[" * 40) + ("{" * 40)
++            str_ok_bytes = (
++                json.dumps({"a": str_ok_val}, indent=2, sort_keys=True, ensure_ascii=True, allow_nan=False) + "\n"
++            ).encode("ascii")
++            self.assertEqual(vm.parse_strict_canonical_json_bytes(str_ok_bytes, name="str_ok.json")["a"], str_ok_val)
++            self.assertCode(
++                "JSON_DEPTH_LIMIT",
++                vm._check_raw_json_nesting_depth,
++                '{"a": "x\\\\"' + ("[" * (vm.MAX_JSON_DEPTH + 1)) + ("]" * (vm.MAX_JSON_DEPTH + 1)) + "}",
++            )
++
++            with mock.patch.object(
++                vm.json,
++                "loads",
++                side_effect=RuntimeError("json.loads must not run on over-depth JSON"),
++            ):
++                self.assertCode(
++                    "JSON_DEPTH_LIMIT",
++                    vm.parse_strict_canonical_json_bytes,
++                    (b"[" * 2000) + (b"]" * 2000),
++                    name="deep.json",
++                )
++                self.assertCode(
++                    "JSON_DEPTH_LIMIT",
++                    vm.parse_strict_canonical_json_bytes,
++                    (b"{" * (vm.MAX_JSON_DEPTH + 1)) + (b"}" * (vm.MAX_JSON_DEPTH + 1)),
++                    name="deep33_obj.json",
++                )
++
++            old_rec_limit = sys.getrecursionlimit()
++            sys.setrecursionlimit(150)
++            try:
++                self.assertEqual(vm.parse_strict_canonical_json_bytes(d_ok_bytes, name="ok32_lowrec.json"), d_ok)
++                self.assertCode(
++                    "JSON_DEPTH_LIMIT",
++                    vm.parse_strict_canonical_json_bytes,
++                    (b"[" * 2000) + (b"]" * 2000),
++                    name="deep_lowrec.json",
++                )
++            finally:
++                sys.setrecursionlimit(old_rec_limit)
++
++            with mock.patch.object(vm.json, "loads", side_effect=RecursionError("simulated recursion limit")):
++                self.assertCode("JSON_DEPTH_LIMIT", vm.parse_strict_canonical_json_bytes, b"{}\n", name="rec.json")
 +
 +            # File size cap exact boundary (MAX_FILE_BYTES passes; MAX_FILE_BYTES + 1 fails FILE_TOO_LARGE)
 +            max_json_p = tdp / "max_ok.json"
@@ -2443,31 +2796,30 @@ index 0000000..be6f156
 +    unittest.main()
 diff --git a/verify/verify_monarch2_fwht_head.py b/verify/verify_monarch2_fwht_head.py
 new file mode 100644
-index 0000000..168cd71
+index 0000000..381ef09
 --- /dev/null
 +++ b/verify/verify_monarch2_fwht_head.py
-@@ -0,0 +1,1207 @@
+@@ -0,0 +1,1509 @@
 +#!/usr/bin/env python3
 +"""Pure-Q / Pure-Z Fail-Closed Verifier for Ampere sm_86 Monarch-2 + Byte-Bias FWHT Head.
 +
 +Zero-float, zero-ast.Div, zero-ast.FloorDiv, pure-stdlib, self-bound on-disk verifier for:
 +  1. Strict canonical-JSON & duplicate-key-free loading (with 1 MiB file cap, integer digit
-+     cap, float rejection, ancestor/leaf symlink & non-regular-file refusal via O_NOFOLLOW |
-+     O_NONBLOCK + fstat S_ISREG, and single-fd read-once hashing) with exact key allowlists
-+     and on-disk SHA-256 bindings across both CUDA sources, the standalone UTF-8 BPB study
-+     script, pinned external corpus hashes cross-checked against the study script AST, and
-+     both JSON receipts.
-+  2. Built-in pure-Q AST self-audit banning ast.Div, ast.FloorDiv, ast.Pow, ast.Assert,
-+     f-string format_spec, float/complex constants, float-producing/relative/wildcard imports
-+     (including struct, array, from json), json aliasing/rebinding and unguarded json.loads,
-+     dunder float/reflection escapes (__truediv__, __pow__, __float__, __getattribute__,
-+     __getattr__, __class__, __bases__, real, imag, sys.modules, getattr, __builtins__),
-+     local/attribute/def/class Fraction rebinding, starred/non-int-expr Fraction args,
-+     and aliased/str Fraction.
++     cap, pre-parse & iterative MAX_JSON_DEPTH=32, float rejection, root-to-leaf dir_fd O_NOFOLLOW |
++     O_NONBLOCK + S_ISDIR/S_ISREG refusal across all verified files and Path(__file__), and
++     single-fd read-once hashing) with exact key allowlists and on-disk SHA-256 bindings across
++     both CUDA sources, the standalone UTF-8 BPB study script, pinned external corpus hashes
++     cross-checked against the study script AST, and both JSON receipts.
++  2. Built-in closed-allowlist pure-Q AST self-audit banning ast.Div, ast.FloorDiv, ast.Mod,
++     ast.Pow, ast.Assert, f-string format_spec, float/complex constants, non-allowlisted
++     imports/module attributes, arbitrary ast.parse calls, two-step/direct type() escapes,
++     json aliasing/rebinding and unguarded json.loads, dunder/reflection/float escapes,
++     local/attribute/def/class Fraction rebinding, and non-safe Fraction args.
 +  3. sm_86 ptxas & cuobjdump SASS zero-spill / exact register, barrier, SMEM, LDL, and
 +     STL receipt verification (4/4 kernels, 0 B spills, 0 LDL/STL, --Werror all-warnings,
-+     strict nvcc_version format, and comment-stripped CUDA kernel-definition + executable
-+     scale-constant binding plus BPB study script AST audit & corpus-pin cross-check).
++     strict nvcc_version format, line-splice/raw-string/comment-stripped CUDA & bench
++     preprocessor-free function-scoped scale & __global__ kernel-def binding, plus closed
++     allowlist BPB study script AST audit & single-assignment corpus-pin/scale checks).
 +     Offline CI verifies receipts, source bindings, contextual scale tokens, and pure-Z
 +     oracles without a GPU; live nvcc zero-spill compilation is available locally via
 +     `check-monarch2-head-zero-spill`.
@@ -2482,8 +2834,8 @@ index 0000000..168cd71
 +     scalar & byte-bias baselines, matched-byte rank-16 low-rank beat, dense gap closure
 +     fraction, gates G1/G2 (including <= 3.0 us/tok across all 4 sm_86 arms), and overall
 +     verdict (--require-verdict).
-+  6. Fail-closed linear-time (ReDoS-free) uncontrolled-laptop energy/power telemetry guard
-+     (91/91 bad / 52/52 good).
++  6. Fail-closed bounded-backtracking (Python >= 3.11 possessive digit quantifiers, ReDoS-free)
++     uncontrolled-laptop energy/power telemetry guard (99/99 bad / 55/55 good).
 +
 +SPDX-License-Identifier: Apache-2.0
 +"""
@@ -2522,17 +2874,16 @@ index 0000000..168cd71
 +EXPECTED_CORPUS_ID = "holosphere-v3-flagship-corpus"
 +MAX_FILE_BYTES = 1_048_576
 +MAX_JSON_INT_DIGITS = 1024
++MAX_JSON_DEPTH = 32
 +
-+_C_COMMENT_RE = re.compile(r"//[^\n]*|/\*[\s\S]*?\*/")
-+_KERNEL_SCALE_PATTERNS: Tuple[Tuple[str, re.Pattern[str]], ...] = (
-+    (
-+        "fwht256_plain_8warp:0.0625f",
-+        re.compile(r"\bfwht256_plain_8warp\b[\s\S]*?\bv\s*\*=\s*0\.0625f\s*;"),
-+    ),
-+    (
-+        "fwht256_bent4_from_smem_8warp:0.17677669529663688f",
-+        re.compile(r"\bfwht256_bent4_from_smem_8warp\b[\s\S]*?\bv\s*\*=\s*0\.17677669529663688f\s*;"),
-+    ),
++_C_LINE_SPLICE_RE = re.compile(r"\\\r?\n")
++_C_STRIP_RE = re.compile(
++    r'//[^\n]*|/\*[\s\S]*?\*/|R"([^()\s\\]{0,16})\([\s\S]*?\)\1"|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\''
++)
++_C_PREPROC_COND_RE = re.compile(r"(?m)^\s*#\s*(?:if|ifdef|ifndef|elif|else|endif)\b")
++_KERNEL_FN_SCALE_SPECS: Tuple[Tuple[str, re.Pattern[str]], ...] = (
++    ("fwht256_plain_8warp", re.compile(r"\bv\s*\*=\s*0\.0625f\s*;")),
++    ("fwht256_bent4_from_smem_8warp", re.compile(r"\bv\s*\*=\s*0\.17677669529663688f\s*;")),
 +)
 +_KERNEL_DEF_NAMES: Tuple[str, ...] = (
 +    "holosphere_arm2b_bias_514b_sm86",
@@ -2540,12 +2891,32 @@ index 0000000..168cd71
 +    "holosphere_arm7_bias_8p5kib_sm86",
 +    "holosphere_arm9_monarch2_bias_16p5kib_sm86",
 +)
-+_BENCH_SCALE_PATTERNS: Tuple[Tuple[str, re.Pattern[str]], ...] = (
-+    ("out[k] = acc * 0.0625;", re.compile(r"\bout\[k\]\s*=\s*acc\s*\*\s*0\.0625\s*;")),
-+    ("inv_sqrt32 = 1.0 / std::sqrt(32.0);", re.compile(r"\binv_sqrt32\s*=\s*1\.0\s*/\s*std::sqrt\(\s*32\.0\s*\)\s*;")),
++_BENCH_FN_SCALE_SPECS: Tuple[Tuple[str, re.Pattern[str]], ...] = (
++    ("fwht256_plain_fp64", re.compile(r"\bout\[k\]\s*=\s*acc\s*\*\s*0\.0625\s*;")),
++    ("fwht256_bent4_fp64", re.compile(r"\binv_sqrt32\s*=\s*1\.0\s*/\s*std::sqrt\(\s*32\.0\s*\)\s*;")),
 +)
-+_FORBIDDEN_BPB_SCRIPT_IMPORTS: frozenset[str] = frozenset(
-+    {"pynvml", "nvml", "nvidia_smi", "subprocess", "ctypes"}
++_ALLOWED_BPB_IMPORTS: Dict[str, Optional[str]] = {
++    "argparse": None,
++    "hashlib": None,
++    "json": None,
++    "math": None,
++    "sys": None,
++    "time": None,
++    "torch": None,
++    "torch.nn": "nn",
++    "torch.nn.functional": "F",
++}
++_ALLOWED_BPB_FROM_IMPORTS: Dict[str, frozenset[str]] = {
++    "__future__": frozenset({"annotations"}),
++    "fractions": frozenset({"Fraction"}),
++    "pathlib": frozenset({"Path"}),
++    "typing": frozenset({"Any", "Dict", "List", "Optional", "Tuple"}),
++}
++_FORBIDDEN_BPB_SCRIPT_NAMES: frozenset[str] = frozenset(
++    {
++        "__import__", "eval", "exec", "compile", "getattr", "setattr", "delattr",
++        "globals", "locals", "vars", "builtins", "__builtins__",
++    }
 +)
 +_BPB_CORPUS_PIN_NAMES: Tuple[str, ...] = (
 +    "CORPUS_ID",
@@ -2662,25 +3033,47 @@ index 0000000..168cd71
 +_ALNUM_TOKEN_RE = re.compile(r"[a-z0-9]+")
 +_CAMEL_BOUNDARY_RE = re.compile(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
 +
-+_FORBIDDEN_AST_FROM_MODULES: frozenset[str] = frozenset(
-+    {
-+        "math", "cmath", "decimal", "statistics", "numpy", "scipy", "torch",
-+        "operator", "importlib", "builtins", "ctypes", "struct", "array", "json",
-+        "time", "random",
-+    }
++_ALLOWED_AST_IMPORTS: frozenset[str] = frozenset(
++    {"argparse", "ast", "errno", "hashlib", "json", "os", "re", "stat", "sys", "unicodedata"}
 +)
-+_FORBIDDEN_AST_IMPORT_MODULES: frozenset[str] = (
-+    _FORBIDDEN_AST_FROM_MODULES - frozenset({"json"})
-+) | frozenset({"fractions"})
++_ALLOWED_MODULE_ATTRS: Dict[str, frozenset[str]] = {
++    "argparse": frozenset({"ArgumentParser"}),
++    "ast": frozenset(
++        {
++            "AST", "AnnAssign", "Assert", "Assign", "AsyncFunctionDef", "Attribute",
++            "AugAssign", "BinOp", "Call", "ClassDef", "Compare", "Constant", "Delete",
++            "Div", "FloorDiv", "For", "FormattedValue", "FunctionDef", "Import",
++            "ImportFrom", "Is", "IsNot", "List", "Mod", "Mult", "Name", "NamedExpr",
++            "Pow", "Starred", "Tuple", "arg", "parse", "unparse", "walk",
++        }
++    ),
++    "errno": frozenset({"ELOOP"}),
++    "hashlib": frozenset({"sha256"}),
++    "json": frozenset({"loads", "dumps"}),
++    "os": frozenset({"O_NONBLOCK", "O_NOFOLLOW", "O_RDONLY", "O_WRONLY", "close", "devnull", "dup2", "fstat", "open", "read"}),
++    "re": frozenset({"Pattern", "compile", "search", "sub"}),
++    "stat": frozenset({"S_ISDIR", "S_ISREG"}),
++    "sys": frozenset({"stderr", "stdout"}),
++    "unicodedata": frozenset({"category", "normalize"}),
++}
++_ALLOWED_AST_FROM_IMPORTS: Dict[str, Dict[str, Optional[str]]] = {
++    "__future__": {"annotations": None},
++    "collections.abc": {"Mapping": None, "Sequence": "AbcSequence", "Set": "AbcSet"},
++    "fractions": {"Fraction": None},
++    "pathlib": {"Path": None},
++    "typing": {"Any": None, "Dict": None, "List": None, "Optional": None, "Sequence": None, "Tuple": None},
++}
 +_FORBIDDEN_AST_NAMES: frozenset[str] = frozenset(
 +    {
-+        "float", "complex", "pow", "format", "__import__", "eval", "exec", "compile",
++        "float", "complex", "pow", "divmod", "format", "literal_eval", "memoryview",
++        "__import__", "eval", "exec", "compile",
 +        "getattr", "setattr", "globals", "locals", "vars", "builtins", "__builtins__",
 +    }
 +)
 +_FORBIDDEN_AST_ATTRS: frozenset[str] = (_FORBIDDEN_AST_NAMES - frozenset({"compile"})) | frozenset(
 +    {
 +        "from_float", "from_decimal", "fromhex", "as_integer_ratio", "truediv", "itruediv",
++        "cast", "format_map",
 +        "__truediv__", "__rtruediv__", "__itruediv__",
 +        "__floordiv__", "__rfloordiv__", "__ifloordiv__", "__float__", "__complex__",
 +        "__pow__", "__rpow__", "__ipow__",
@@ -2691,9 +3084,9 @@ index 0000000..168cd71
 +
 +_FORBIDDEN_ENERGY_KEYS: frozenset[str] = frozenset(
 +    {
-+        "w", "pw", "nw", "uw", "mw", "kw", "gw", "tw",
++        "pw", "nw", "uw", "mw", "kw", "gw", "tw",
 +        "wh", "whr", "whrs", "mwh", "kwh",
-+        "j", "pj", "nj", "uj", "mj", "kj", "gj", "tj",
++        "pj", "nj", "uj", "mj", "kj", "gj", "tj",
 +        "tdp", "pwr", "watt", "watts", "joule", "joules",
 +        "millijoule", "millijoules", "energy", "power", "edp",
 +        "rapl", "nvml", "nvidiasmi", "mah",
@@ -2701,34 +3094,42 @@ index 0000000..168cd71
 +)
 +_FORBIDDEN_COMPACT_KEY_RE = re.compile(
 +    r"(?:(?:tera|giga|mega|kilo|milli|micro|nano|pico)?(?:watt|joule)"
-+    r"|power|energy|mjpertok|mjtok|jpertok|ujpertok|kwh|mwh|whpertok|tdp|rapl|nvml|nvidiasmi)"
++    r"|(?:^|(?<!em))power(?!ment)|energy|mjpertok|mjtok|jpertok|ujpertok|kwh|mwh|whpertok|tdp|rapl|nvml|nvidiasmi)"
 +)
 +_ASCII_CTRL_RE = re.compile(r"[\x00-\x1f\x7f]")
 +_ENERGY_PFX = r"(?:p|n|u|\u03bc|m|k|g|t|pico|nano|micro|milli|kilo|mega|giga|tera)"
-+_ENERGY_UNIT = r"(?:watt[^a-z0-9]{0,4}hours?|watthours?|watts?|joules?|whrs?|wh|w|j|tdp)"
-+_ENERGY_UNIT_NON_J = r"(?:watt[^a-z0-9]{0,4}hours?|watthours?|watts?|joules?|whrs?|wh|w|tdp)"
++_ENERGY_UNIT = r"(?:watt[^a-z0-9]{0,4}hours?|watthours?|watts?|joules?|whrs?|wh|mah|w|j|tdp)"
++_ENERGY_UNIT_NON_J = r"(?:watt[^a-z0-9]{0,4}hours?|watthours?|watts?|joules?|whrs?|wh|mah|w|tdp)"
 +_ENERGY_SEP = r"[^a-z0-9]{0,8}"
-+# Anchored possessive quantifiers (\d++) guarantee strict O(N) zero-backtracking scan (<5 ms on 8k-char runs)
++# Anchored possessive quantifiers (\d++, Python >= 3.11) guarantee bounded-backtracking scan (<5 ms on 8k-char runs)
 +_ENERGY_NUM = r"(?<![0-9])(?<!\d[.,])\d++(?:[.,]\d++){0,3}(?:e[+-]?\d++)?"
-+_SPELLED_NUM = (
-+    r"(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|"
-+    r"eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|"
-+    r"twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|billion|half|quarter)"
++_SPELLED_TENS = r"(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)"
++_SPELLED_ONES = r"(?:one|two|three|four|five|six|seven|eight|nine)"
++_SPELLED_WORD = (
++    rf"(?:{_SPELLED_TENS}(?:[\s-]{{0,2}}{_SPELLED_ONES})?|"
++    rf"zero|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|"
++    rf"{_SPELLED_ONES}|hundred|thousand|million|billion|half|quarter)"
 +)
 +_FORBIDDEN_ENERGY_VALUE_RES: Tuple[re.Pattern[str], ...] = (
 +    re.compile(
-+        rf"{_ENERGY_NUM}{_ENERGY_SEP}(?:{_ENERGY_PFX}{_ENERGY_SEP})?{_ENERGY_UNIT}"
-+        r"(?![a-z0-9])(?!/\s)(?!/o(?![a-z0-9]))"
++        rf"{_ENERGY_NUM}(?:"
++        rf"{_ENERGY_SEP}(?:{_ENERGY_PFX}{_ENERGY_SEP})?{_ENERGY_UNIT}"
++        r"(?![a-z0-9])(?!/\s)(?!/\d)(?!/o(?![a-z0-9]))"
++        r"|\s{0,4}w\s{0,4}/\s{0,4}tok(?:en)?s?(?![a-z0-9])"
++        rf"|\s{{0,3}}(?:m|u|\u03bc|k)?(?:amps?|amperes?|a)(?![a-z0-9]).{{0,24}}?{_ENERGY_NUM}\s{{0,3}}(?:m|u|\u03bc|k)?(?:volts?|v)(?![a-z0-9])"
++        rf"|\s{{0,3}}(?:m|u|\u03bc|k)?(?:volts?|v)(?![a-z0-9]).{{0,24}}?{_ENERGY_NUM}\s{{0,3}}(?:m|u|\u03bc|k)?(?:amps?|amperes?|a)(?![a-z0-9])"
++        ")"
 +    ),
 +    re.compile(
 +        "(?:"
 +        rf"(?<![a-z0-9])(?:{_ENERGY_PFX}{_ENERGY_SEP}{_ENERGY_UNIT}|{_ENERGY_UNIT_NON_J})\s{{0,4}}(?:[:=]\s{{0,4}}|\s{{1,4}}){_ENERGY_NUM}"
-+        rf"|(?<![a-z0-9])j\s{{0,4}}:\s{{0,4}}{_ENERGY_NUM}"
++        rf"|(?<![a-z0-9])j(?:\s{{0,4}}:\s{{0,4}}|=){_ENERGY_NUM}"
 +        rf"|(?<![a-z0-9])tdp[^a-z0-9]{{0,4}}{_ENERGY_NUM}"
 +        rf"|\A[^a-z0-9]{{0,4}}(?:{_ENERGY_PFX}{_ENERGY_SEP})?{_ENERGY_UNIT}[^a-z0-9]{{0,4}}\Z"
-+        rf"|(?<![a-z0-9]){_SPELLED_NUM}(?:[\s-]{{1,3}}{_SPELLED_NUM}){{0,3}}[\s-]{{1,3}}(?:(?:pico|nano|micro|milli|kilo|mega|giga|tera)[\s-]?)?(?:watt[\s-]?hours?|watthours?|watts?|joules?)(?![a-z0-9])"
-+        rf"|(?<![a-z0-9])(?:energy|power)\s{{0,4}}[:=]\s{{0,4}}{_ENERGY_NUM}"
-+        r"|(?<![a-z0-9])(?:(?:p|n|u|\u03bc|m|k|g|t)?(?:joules?|watts?|j|w|wh)|kwh|mwh|energy|power)[\s_-]{0,4}(?:per|/)[\s_-]{0,4}tok(?:en)?s?(?![a-z0-9])"
++        rf"|(?<![a-z0-9]){_SPELLED_WORD}(?:[\s-]{{1,3}}{_SPELLED_WORD}){{0,3}}[\s-]{{1,3}}(?:(?:pico|nano|micro|milli|kilo|mega|giga|tera)[\s-]?)?(?:watt[\s-]?hours?|watthours?|watts?|joules?)(?![a-z0-9])"
++        rf"|(?<![a-z0-9])(?:energy|power|wattage)\s{{0,4}}(?:[:=]\s{{0,4}}|\s{{1,4}}){_ENERGY_NUM}"
++        r"|(?<![a-z0-9])(?:(?:p|n|u|\u03bc|m|k|g|t)?(?:joules?|watts?|j|wh)|(?:p|n|u|\u03bc|m|k|g|t)w|kwh|mwh|energy|power)[\s_-]{0,4}(?:per|/)[\s_-]{0,4}tok(?:en)?s?(?![a-z0-9])"
++        r"|(?<![a-z0-9])w(?:[\s_-]{1,4}per[\s_-]{1,4}|/)tok(?:en)?s?(?![a-z0-9])"
 +        r"|(?<![a-z0-9])tok(?:en)?s?[\s_-]{0,4}(?:per|/)[\s_-]{0,4}(?:(?:p|n|u|\u03bc|m|k|g|t)?(?:j|w|joules?|watts?)|wh|kwh|mwh)(?![a-z0-9])"
 +        r"|(?<![a-z0-9])per[\s_-]{1,4}(?:(?:p|n|u|\u03bc|m|k|g|t)?(?:watts?|joules?)|w|j)(?![a-z0-9])"
 +        r"|(?:rapl|nvml|nvidia[\s_-]{0,4}smi|(?<![a-z0-9])mah(?![a-z0-9]))"
@@ -2784,27 +3185,21 @@ index 0000000..168cd71
 +    return int(token)
 +
 +
-+def _resolve_rel_nofollow(repo_root: Path, rel: str) -> Path:
-+    require_ok(not repo_root.is_symlink(), "SYMLINK_FORBIDDEN", repo_root.name)
-+    cur = repo_root
-+    for part in Path(rel).parts[:-1]:
-+        cur = cur.joinpath(part)
-+        require_ok(not cur.is_symlink(), "SYMLINK_FORBIDDEN", cur.name)
-+    return repo_root.joinpath(rel)
-+
-+
-+def _read_regular_bytes_nofollow(path: Path, *, max_bytes: int = MAX_FILE_BYTES) -> bytes:
++def _open_nofollow_fd(path_str: str, *, name: str, dir_fd: Optional[int] = None) -> int:
 +    try:
-+        fd = os.open(str(path), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
++        return os.open(path_str, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dir_fd)
 +    except FileNotFoundError as exc:
-+        raise Monarch2HeadVerifyError("MISSING_FILE", path.name) from exc
++        raise Monarch2HeadVerifyError("MISSING_FILE", name) from exc
 +    except OSError as exc:
 +        if exc.errno == errno.ELOOP:
-+            raise Monarch2HeadVerifyError("SYMLINK_FORBIDDEN", path.name) from exc
-+        raise Monarch2HeadVerifyError("READ_OR_PARSE_ERROR", f"{path.name}: {type(exc).__name__}") from exc
++            raise Monarch2HeadVerifyError("SYMLINK_FORBIDDEN", name) from exc
++        raise Monarch2HeadVerifyError("READ_OR_PARSE_ERROR", f"{name}: {type(exc).__name__}") from exc
++
++
++def _read_fd_regular_bytes(fd: int, *, name: str, max_bytes: int = MAX_FILE_BYTES) -> bytes:
 +    try:
 +        st = os.fstat(fd)
-+        require_ok(stat.S_ISREG(st.st_mode), "NOT_REGULAR_FILE", path.name)
++        require_ok(stat.S_ISREG(st.st_mode), "NOT_REGULAR_FILE", name)
 +        chunks: List[bytes] = []
 +        total = 0
 +        while True:
@@ -2812,16 +3207,83 @@ index 0000000..168cd71
 +            if not blk:
 +                break
 +            total += len(blk)
-+            require_ok(total <= max_bytes, "FILE_TOO_LARGE", path.name)
++            require_ok(total <= max_bytes, "FILE_TOO_LARGE", name)
 +            chunks.append(blk)
 +        return b"".join(chunks)
++    except Monarch2HeadVerifyError:
++        raise
++    except OSError as exc:
++        raise Monarch2HeadVerifyError("READ_OR_PARSE_ERROR", f"{name}: {type(exc).__name__}") from exc
 +    finally:
 +        os.close(fd)
++
++
++def _read_abs_path_nofollow(path: Path, *, max_bytes: int = MAX_FILE_BYTES) -> bytes:
++    """TOCTOU-free kernel dir_fd O_NOFOLLOW walk from filesystem root down to leaf regular file."""
++    parts = path.absolute().parts
++    require_ok(len(parts) >= 2, "ROOT_PATH_FORBIDDEN", str(path))
++    dfd = _open_nofollow_fd(parts[0], name=parts[0])
++    try:
++        for part in parts[1:-1]:
++            require_ok(stat.S_ISDIR(os.fstat(dfd).st_mode), "NOT_DIRECTORY", part)
++            next_dfd = _open_nofollow_fd(part, name=part, dir_fd=dfd)
++            os.close(dfd)
++            dfd = next_dfd
++        require_ok(stat.S_ISDIR(os.fstat(dfd).st_mode), "NOT_DIRECTORY", parts[-1])
++        leaf_fd = _open_nofollow_fd(parts[-1], name=parts[-1], dir_fd=dfd)
++    finally:
++        os.close(dfd)
++    return _read_fd_regular_bytes(leaf_fd, name=parts[-1], max_bytes=max_bytes)
++
++
++def _read_regular_bytes_nofollow(path: Path, *, max_bytes: int = MAX_FILE_BYTES) -> bytes:
++    return _read_abs_path_nofollow(path, max_bytes=max_bytes)
++
++
++def _read_rel_bytes_nofollow(repo_root: Path, rel: str, *, max_bytes: int = MAX_FILE_BYTES) -> bytes:
++    return _read_abs_path_nofollow(repo_root.joinpath(rel), max_bytes=max_bytes)
++
++
++def _check_raw_json_nesting_depth(text: str, *, max_depth: int = MAX_JSON_DEPTH) -> None:
++    """Enforce bounded container nesting depth prior to json.loads via string-aware bracket/brace scan."""
++    depth = 0
++    in_string = False
++    escaped = False
++    for ch in text:
++        if in_string:
++            if escaped:
++                escaped = False
++            elif ch == "\\":
++                escaped = True
++            elif ch == '"':
++                in_string = False
++        elif ch == '"':
++            in_string = True
++        elif ch in ("{", "["):
++            depth += 1
++            require_ok(depth <= max_depth, "JSON_DEPTH_LIMIT", f"depth={depth}")
++        elif ch in ("}", "]"):
++            if depth > 0:
++                depth -= 1
++
++
++def _check_json_depth(obj: Any, *, max_depth: int = MAX_JSON_DEPTH) -> None:
++    stack: List[Tuple[Any, int]] = [(obj, 0)]
++    while stack:
++        cur, depth = stack.pop()
++        require_ok(depth <= max_depth, "JSON_DEPTH_LIMIT", f"depth={depth}")
++        if isinstance(cur, dict):
++            for v in cur.values():
++                stack.append((v, depth + 1))
++        elif isinstance(cur, list):
++            for item in cur:
++                stack.append((item, depth + 1))
 +
 +
 +def parse_strict_canonical_json_bytes(raw_bytes: bytes, *, name: str) -> Any:
 +    try:
 +        text = raw_bytes.decode("ascii")
++        _check_raw_json_nesting_depth(text)
 +        parsed = json.loads(
 +            text,
 +            object_pairs_hook=_no_dup_object_pairs,
@@ -2829,11 +3291,16 @@ index 0000000..168cd71
 +            parse_int=_parse_strict_json_int,
 +            parse_float=_reject_json_float,
 +        )
++        _check_json_depth(parsed)
++        expected_raw = (
++            json.dumps(parsed, indent=2, sort_keys=True, ensure_ascii=True, allow_nan=False) + "\n"
++        ).encode("ascii")
 +    except Monarch2HeadVerifyError:
 +        raise
-+    except (UnicodeDecodeError, ValueError, RecursionError) as exc:
++    except RecursionError as exc:
++        raise Monarch2HeadVerifyError("JSON_DEPTH_LIMIT", f"{name}: RecursionError") from exc
++    except (UnicodeDecodeError, ValueError) as exc:
 +        raise Monarch2HeadVerifyError("READ_OR_PARSE_ERROR", f"{name}: {type(exc).__name__}") from exc
-+    expected_raw = (json.dumps(parsed, indent=2, sort_keys=True, ensure_ascii=True, allow_nan=False) + "\n").encode("ascii")
 +    require_ok(raw_bytes == expected_raw, "RAW_JSON_NOT_CANONICAL", f"non-canonical bytes in {name}")
 +    return parsed
 +
@@ -2852,6 +3319,7 @@ index 0000000..168cd71
 +        and isinstance(node.func, ast.Name)
 +        and node.func.id == "int"
 +        and len(node.args) == 1
++        and isinstance(node.args[0], ast.Name)
 +        and not node.keywords
 +    ):
 +        return True
@@ -2859,25 +3327,73 @@ index 0000000..168cd71
 +
 +
 +def verify_pure_q_ast(source_text: str) -> None:
-+    """Enforce zero-float, zero-ast.Div, zero-ast.FloorDiv, zero-ast.Pow, zero-assert, and zero-escape discipline."""
++    """Enforce closed-allowlist zero-float, zero-Div/FloorDiv/Mod/Pow, zero-assert, and zero-escape AST discipline."""
 +    try:
 +        tree = ast.parse(source_text)
-+    except SyntaxError as exc:
-+        raise Monarch2HeadVerifyError("AST_SYNTAX_ERROR", str(exc)) from exc
++    except (SyntaxError, ValueError, RecursionError) as exc:
++        raise Monarch2HeadVerifyError("AST_SYNTAX_ERROR", type(exc).__name__) from exc
 +
 +    allowed_fraction_name_ids: set[int] = set()
-+    allowed_json_name_ids: set[int] = set()
++    allowed_mod_name_ids: set[int] = set()
++    allowed_type_name_ids: set[int] = set()
++    allowed_ast_parse_call_ids: set[int] = set()
 +    annotation_node_ids: set[int] = set()
++
++    for stmt in tree.body:
++        if isinstance(stmt, ast.FunctionDef) and stmt.name in ("verify_pure_q_ast", "verify_cuda_scale_and_study_bindings"):
++            for sub in ast.walk(stmt):
++                if (
++                    isinstance(sub, ast.Assign)
++                    and isinstance(sub.value, ast.Call)
++                    and isinstance(sub.value.func, ast.Attribute)
++                    and isinstance(sub.value.func.value, ast.Name)
++                    and sub.value.func.value.id == "ast"
++                    and sub.value.func.attr == "parse"
++                    and len(sub.value.args) == 1
++                    and isinstance(sub.value.args[0], ast.Name)
++                    and sub.value.args[0].id in ("source_text", "bpb_script_src")
++                    and not sub.value.keywords
++                ):
++                    allowed_ast_parse_call_ids.add(id(sub.value))
++                    allowed_mod_name_ids.add(id(sub.value.func.value))
++
 +    for node in ast.walk(tree):
 +        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "Fraction":
 +            allowed_fraction_name_ids.add(id(node.func))
 +        if (
++            isinstance(node, ast.Call)
++            and isinstance(node.func, ast.Attribute)
++            and isinstance(node.func.value, ast.Name)
++            and node.func.value.id == "json"
++            and node.func.attr in ("loads", "dumps")
++        ):
++            allowed_mod_name_ids.add(id(node.func.value))
++        if (
 +            isinstance(node, ast.Attribute)
 +            and isinstance(node.value, ast.Name)
-+            and node.value.id == "json"
-+            and node.attr in ("loads", "dumps", "JSONDecodeError")
++            and node.value.id in _ALLOWED_MODULE_ATTRS
++            and node.value.id != "json"
++            and node.attr in _ALLOWED_MODULE_ATTRS[node.value.id]
++            and not (node.value.id == "ast" and node.attr == "parse")
 +        ):
-+            allowed_json_name_ids.add(id(node.value))
++            allowed_mod_name_ids.add(id(node.value))
++        if (
++            isinstance(node, ast.Compare)
++            and len(node.ops) == 1
++            and isinstance(node.ops[0], (ast.Is, ast.IsNot))
++            and isinstance(node.left, ast.Call)
++            and isinstance(node.left.func, ast.Name)
++            and node.left.func.id == "type"
++        ):
++            allowed_type_name_ids.add(id(node.left.func))
++        if (
++            isinstance(node, ast.Attribute)
++            and node.attr in ("__name__", "__mro__")
++            and isinstance(node.value, ast.Call)
++            and isinstance(node.value.func, ast.Name)
++            and node.value.func.id == "type"
++        ):
++            allowed_type_name_ids.add(id(node.value.func))
 +        if isinstance(node, ast.arg) and node.annotation is not None:
 +            for sub in ast.walk(node.annotation):
 +                annotation_node_ids.add(id(sub))
@@ -2891,35 +3407,34 @@ index 0000000..168cd71
 +    for node in ast.walk(tree):
 +        require_ok(not isinstance(node, ast.Div), "AST_DIV_FORBIDDEN", "ast.Div forbidden")
 +        require_ok(not isinstance(node, ast.FloorDiv), "AST_FLOORDIV_FORBIDDEN", "ast.FloorDiv forbidden")
++        require_ok(not isinstance(node, ast.Mod), "AST_MOD_FORBIDDEN", "ast.Mod forbidden")
 +        require_ok(not isinstance(node, ast.Pow), "AST_POW_FORBIDDEN", "ast.Pow forbidden")
 +        require_ok(not isinstance(node, ast.Assert), "AST_BARE_ASSERT", "ast.Assert forbidden")
 +        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
 +            require_ok(node.name != "Fraction", "AST_FRACTION_REBIND", "def/class Fraction forbidden")
 +        if isinstance(node, ast.FormattedValue):
 +            require_ok(node.format_spec is None, "AST_FORMAT_SPEC_FORBIDDEN", "f-string format_spec forbidden")
-+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mod):
-+            require_ok(
-+                not (isinstance(node.left, ast.Constant) and type(node.left.value) is str),
-+                "AST_STR_MOD_FORBIDDEN",
-+                "string % formatting forbidden",
-+            )
 +        if isinstance(node, ast.Constant):
 +            tname = type(node.value).__name__
 +            require_ok(tname not in ("float", "complex"), "AST_FLOAT_LITERAL", f"literal {tname}")
 +        if isinstance(node, ast.Import):
 +            for alias in node.names:
-+                root_mod = alias.name.split(".", 1)[0]
-+                require_ok(root_mod not in _FORBIDDEN_AST_IMPORT_MODULES, "AST_FORBIDDEN_IMPORT", alias.name)
-+                if root_mod == "json":
-+                    require_ok(alias.name == "json" and alias.asname is None, "AST_JSON_ALIAS", alias.name)
++                require_ok(
++                    alias.name in _ALLOWED_AST_IMPORTS and alias.asname is None,
++                    "AST_FORBIDDEN_IMPORT",
++                    alias.name,
++                )
 +        if isinstance(node, ast.ImportFrom):
 +            require_ok(node.level == 0 and node.module is not None, "AST_RELATIVE_IMPORT", "relative import forbidden")
-+            mod = node.module.split(".", 1)[0]
-+            require_ok(mod not in _FORBIDDEN_AST_FROM_MODULES, "AST_FORBIDDEN_IMPORT", node.module)
++            allowed_names = _ALLOWED_AST_FROM_IMPORTS.get(node.module)
++            require_ok(allowed_names is not None, "AST_FORBIDDEN_IMPORT", node.module)
 +            for alias in node.names:
 +                require_ok(alias.name != "*", "AST_WILDCARD_IMPORT", "wildcard import forbidden")
-+                if node.module == "fractions":
-+                    require_ok(alias.name == "Fraction" and alias.asname is None, "AST_FRACTION_ALIAS", alias.name)
++                require_ok(
++                    alias.name in allowed_names and alias.asname == allowed_names[alias.name],
++                    "AST_FORBIDDEN_IMPORT",
++                    f"{node.module}.{alias.name}",
++                )
 +        if isinstance(node, ast.Name):
 +            require_ok(node.id not in _FORBIDDEN_AST_NAMES, "AST_FORBIDDEN_NAME", node.id)
 +            if node.id == "Fraction":
@@ -2928,18 +3443,22 @@ index 0000000..168cd71
 +                    "AST_FRACTION_REBIND",
 +                    "Fraction may only be called directly or used in type annotations",
 +                )
-+            if node.id == "json":
++            if node.id == "type":
 +                require_ok(
-+                    id(node) in allowed_json_name_ids,
-+                    "AST_JSON_REBIND",
-+                    "json may only be used as json.loads/dumps/JSONDecodeError",
++                    id(node) in allowed_type_name_ids,
++                    "AST_TYPE_ESCAPE",
++                    "type() only permitted in `type(x) is ...` or `type(x).__name__/__mro__`",
++                )
++            if node.id in _ALLOWED_AST_IMPORTS:
++                require_ok(
++                    id(node) in allowed_mod_name_ids,
++                    "AST_FORBIDDEN_MOD_ATTR",
++                    f"disallowed module ref or attribute on {node.id}",
 +                )
 +        if isinstance(node, ast.Attribute):
 +            require_ok(node.attr not in _FORBIDDEN_AST_ATTRS, "AST_FORBIDDEN_ATTR", node.attr)
 +            require_ok(node.attr != "Fraction", "AST_FRACTION_REBIND", "attribute Fraction forbidden")
 +        if isinstance(node, ast.Call):
-+            if isinstance(node.func, ast.Call) and isinstance(node.func.func, ast.Name):
-+                require_ok(node.func.func.id != "type", "AST_TYPE_CALL_FORBIDDEN", "type(...)() call forbidden")
 +            if isinstance(node.func, ast.Name) and node.func.id == "Fraction":
 +                require_ok(
 +                    len(node.args) == 2
@@ -2957,8 +3476,20 @@ index 0000000..168cd71
 +            if (isinstance(node.func, ast.Attribute) and node.func.attr in ("loads", "load")) or (
 +                isinstance(node.func, ast.Name) and node.func.id in ("loads", "load")
 +            ):
-+                kw_names = {kw.arg for kw in node.keywords}
-+                require_ok("parse_float" in kw_names, "AST_JSON_FLOAT_PARSE", "json.loads requires parse_float guard")
++                kw_map = {kw.arg: kw.value for kw in node.keywords}
++                pf = kw_map.get("parse_float")
++                pc = kw_map.get("parse_constant")
++                pi = kw_map.get("parse_int")
++                require_ok(
++                    isinstance(pf, ast.Name)
++                    and pf.id == "_reject_json_float"
++                    and isinstance(pc, ast.Name)
++                    and pc.id == "_reject_non_finite"
++                    and isinstance(pi, ast.Name)
++                    and pi.id == "_parse_strict_json_int",
++                    "AST_JSON_FLOAT_PARSE",
++                    "json.loads requires strict parse_float/parse_constant/parse_int guards",
++                )
 +
 +
 +def canonical_json_bytes(obj: Any) -> bytes:
@@ -3039,7 +3570,7 @@ index 0000000..168cd71
 +def is_forbidden_energy_key_name(raw: str) -> bool:
 +    cleaned = _strip_nfkd_marks(raw)
 +    spaced = _CAMEL_BOUNDARY_RE.sub(" ", cleaned).replace("_", " ")
-+    if is_forbidden_energy_value(spaced):
++    if is_forbidden_energy_value(cleaned) or is_forbidden_energy_value(spaced):
 +        return True
 +    tokens = _ALNUM_TOKEN_RE.findall(spaced.casefold())
 +    for tok in tokens:
@@ -3122,64 +3653,169 @@ index 0000000..168cd71
 +    return z_out
 +
 +
-+def _strip_c_comments(src: str) -> str:
-+    return _C_COMMENT_RE.sub(" ", src)
++def _strip_c_comments_and_strings(src: str) -> str:
++    joined = _C_LINE_SPLICE_RE.sub("", src)
++    return _C_STRIP_RE.sub(" ", joined)
++
++
++def _extract_c_function_body(code: str, func_name: str) -> Optional[str]:
++    """Extract balanced-brace body of a C/CUDA function definition (zero cross-function leakage)."""
++    m = re.search(rf"\b{func_name}\s*\([^;{{}}]*\)\s*\{{", code)
++    if m is None:
++        return None
++    start = m.end() - 1
++    depth = 0
++    for idx in range(start, len(code)):
++        ch = code[idx]
++        if ch == "{":
++            depth += 1
++        elif ch == "}":
++            depth -= 1
++            if depth == 0:
++                return code[start : idx + 1]
++    return None
++
++
++def _iter_assigned_names(target: ast.AST) -> List[str]:
++    names: List[str] = []
++    stack: List[ast.AST] = [target]
++    while stack:
++        cur = stack.pop()
++        if isinstance(cur, ast.Name):
++            names.append(cur.id)
++        elif isinstance(cur, (ast.Tuple, ast.List)):
++            stack.extend(cur.elts)
++        elif isinstance(cur, ast.Starred):
++            stack.append(cur.value)
++    return names
 +
 +
 +def verify_cuda_scale_and_study_bindings(
 +    kernel_src: str, bench_src: str, bpb_script_src: str
 +) -> Tuple[Dict[str, Any], Tuple[str, str, str, str]]:
-+    """Verify comment-stripped CUDA/bench executable scales, 4 kernel defs, and BPB script AST/corpus pins."""
-+    k_code = _strip_c_comments(kernel_src)
-+    b_code = _strip_c_comments(bench_src)
-+    for label, rx in _KERNEL_SCALE_PATTERNS:
-+        require_ok(rx.search(k_code) is not None, "CU_SCALE_TOKEN_MISSING", f"kernel missing {label}")
++    """Verify stripped CUDA/bench preprocessor-free function scales, 4 __global__ defs, & BPB study AST."""
++    k_code = _strip_c_comments_and_strings(kernel_src)
++    b_code = _strip_c_comments_and_strings(bench_src)
++    require_ok(_C_PREPROC_COND_RE.search(k_code) is None, "CU_DISABLED_CODE_FORBIDDEN", "kernel contains #if/#ifdef")
++    require_ok(_C_PREPROC_COND_RE.search(b_code) is None, "BENCH_DISABLED_CODE_FORBIDDEN", "bench contains #if/#ifdef")
++    for fn_name, rx in _KERNEL_FN_SCALE_SPECS:
++        body = _extract_c_function_body(k_code, fn_name)
++        require_ok(body is not None and rx.search(body) is not None, "CU_SCALE_TOKEN_MISSING", f"kernel missing {fn_name}")
 +    for kname in _KERNEL_DEF_NAMES:
 +        require_ok(
-+            re.search(rf"\bvoid\s+{kname}\s*\(", k_code) is not None,
++            re.search(rf"__global__[^{{;]*\bvoid\s+{kname}\s*\([^)]*\)\s*\{{", k_code) is not None,
 +            "CU_KERNEL_DEF_MISSING",
-+            f"kernel missing def {kname}",
++            f"kernel missing __global__ def {kname}",
 +        )
-+    for label, rx in _BENCH_SCALE_PATTERNS:
-+        require_ok(rx.search(b_code) is not None, "BENCH_SCALE_TOKEN_MISSING", f"bench missing {label}")
++    for fn_name, rx in _BENCH_FN_SCALE_SPECS:
++        body = _extract_c_function_body(b_code, fn_name)
++        require_ok(body is not None and rx.search(body) is not None, "BENCH_SCALE_TOKEN_MISSING", f"bench missing {fn_name}")
 +
 +    try:
 +        study_tree = ast.parse(bpb_script_src)
-+    except SyntaxError as exc:
-+        raise Monarch2HeadVerifyError("BPB_SCRIPT_SYNTAX_ERROR", str(exc)) from exc
++    except (SyntaxError, ValueError, RecursionError) as exc:
++        raise Monarch2HeadVerifyError("BPB_SCRIPT_SYNTAX_ERROR", type(exc).__name__) from exc
 +
-+    has_h256_scale = False
-+    has_inv_sqrt32 = False
 +    pin_values: Dict[str, str] = {}
++    top_level_pin_assign_ids: set[int] = set()
++    run_bpb_fn: Optional[ast.FunctionDef] = None
++    for stmt in study_tree.body:
++        if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name):
++            tgt = stmt.targets[0].id
++            if tgt in _BPB_CORPUS_PIN_NAMES:
++                require_ok(
++                    tgt not in pin_values and isinstance(stmt.value, ast.Constant) and type(stmt.value.value) is str,
++                    "BPB_SCRIPT_PIN_REBIND",
++                    f"invalid or duplicate top-level pin {tgt}",
++                )
++                pin_values[tgt] = stmt.value.value
++                top_level_pin_assign_ids.add(id(stmt))
++        if isinstance(stmt, ast.FunctionDef) and stmt.name == "run_bpb_study":
++            run_bpb_fn = stmt
++
++    run_bpb_def_count = 0
 +    for node in ast.walk(study_tree):
 +        require_ok(not isinstance(node, ast.Assert), "BPB_SCRIPT_BARE_ASSERT", "bpb script contains bare assert")
++        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == "run_bpb_study":
++            run_bpb_def_count += 1
++        if isinstance(node, ast.Name):
++            require_ok(
++                node.id not in _FORBIDDEN_BPB_SCRIPT_NAMES,
++                "BPB_SCRIPT_FORBIDDEN_NAME",
++                node.id,
++            )
 +        if isinstance(node, ast.Import):
 +            for alias in node.names:
-+                root_mod = alias.name.split(".", 1)[0]
 +                require_ok(
-+                    root_mod not in _FORBIDDEN_BPB_SCRIPT_IMPORTS,
++                    alias.name in _ALLOWED_BPB_IMPORTS and alias.asname == _ALLOWED_BPB_IMPORTS[alias.name],
 +                    "BPB_SCRIPT_FORBIDDEN_IMPORT",
 +                    alias.name,
 +                )
-+        if isinstance(node, ast.ImportFrom) and node.module is not None:
-+            root_mod = node.module.split(".", 1)[0]
-+            require_ok(
-+                root_mod not in _FORBIDDEN_BPB_SCRIPT_IMPORTS,
-+                "BPB_SCRIPT_FORBIDDEN_IMPORT",
-+                node.module,
-+            )
-+        if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
-+            tgt = node.targets[0].id
-+            if tgt == "h256_fp64" and any(
-+                isinstance(sub, ast.Constant) and repr(sub.value) == "0.0625" for sub in ast.walk(node.value)
-+            ):
-+                has_h256_scale = True
-+            if tgt == "inv_sqrt32" and ast.unparse(node.value) == "1.0 / math.sqrt(32.0)":
-+                has_inv_sqrt32 = True
-+            if tgt in _BPB_CORPUS_PIN_NAMES and isinstance(node.value, ast.Constant) and type(node.value.value) is str:
-+                pin_values[tgt] = node.value.value
++        if isinstance(node, ast.ImportFrom):
++            allowed_from = _ALLOWED_BPB_FROM_IMPORTS.get(node.module or "")
++            require_ok(node.level == 0 and allowed_from is not None, "BPB_SCRIPT_FORBIDDEN_IMPORT", str(node.module))
++            for alias in node.names:
++                require_ok(
++                    alias.name in allowed_from and alias.asname is None,
++                    "BPB_SCRIPT_FORBIDDEN_IMPORT",
++                    f"{node.module}.{alias.name}",
++                )
++        if isinstance(node, ast.Assign) and id(node) not in top_level_pin_assign_ids:
++            for t in node.targets:
++                for nm in _iter_assigned_names(t):
++                    require_ok(nm not in _BPB_CORPUS_PIN_NAMES, "BPB_SCRIPT_PIN_REBIND", nm)
++        if isinstance(node, (ast.AnnAssign, ast.AugAssign, ast.NamedExpr, ast.For)):
++            for nm in _iter_assigned_names(node.target):
++                require_ok(nm not in _BPB_CORPUS_PIN_NAMES, "BPB_SCRIPT_PIN_REBIND", nm)
++        if isinstance(node, ast.Delete):
++            for t in node.targets:
++                for nm in _iter_assigned_names(t):
++                    require_ok(nm not in _BPB_CORPUS_PIN_NAMES, "BPB_SCRIPT_PIN_REBIND", nm)
 +
-+    require_ok(has_h256_scale and has_inv_sqrt32, "BPB_SCRIPT_SCALE_TOKEN_MISSING", "bpb script missing AST scales")
++    require_ok(
++        run_bpb_fn is not None and run_bpb_def_count == 1,
++        "BPB_SCRIPT_RUN_DEF_INVALID",
++        f"expected 1 top-level run_bpb_study def, got {run_bpb_def_count}",
++    )
++
++    h256_valid_ids: set[int] = set()
++    inv32_valid_ids: set[int] = set()
++    for fn_stmt in run_bpb_fn.body:
++        if isinstance(fn_stmt, ast.Assign) and len(fn_stmt.targets) == 1 and isinstance(fn_stmt.targets[0], ast.Name):
++            fn_tgt = fn_stmt.targets[0].id
++            if fn_tgt == "h256_fp64" and any(
++                isinstance(sub, ast.Constant) and repr(sub.value) == "0.0625" for sub in ast.walk(fn_stmt.value)
++            ):
++                h256_valid_ids.add(id(fn_stmt))
++            if fn_tgt == "inv_sqrt32" and ast.unparse(fn_stmt.value) == "1.0 / math.sqrt(32.0)":
++                inv32_valid_ids.add(id(fn_stmt))
++
++    h256_all_assigns = 0
++    inv32_all_assigns = 0
++    for sub in ast.walk(run_bpb_fn):
++        bound_names: List[str] = []
++        if isinstance(sub, ast.Assign):
++            for t in sub.targets:
++                bound_names.extend(_iter_assigned_names(t))
++        elif isinstance(sub, (ast.AnnAssign, ast.AugAssign, ast.NamedExpr, ast.For)):
++            bound_names.extend(_iter_assigned_names(sub.target))
++        elif isinstance(sub, ast.Delete):
++            for t in sub.targets:
++                bound_names.extend(_iter_assigned_names(t))
++        for nm in bound_names:
++            if nm == "h256_fp64":
++                h256_all_assigns += 1
++            if nm == "inv_sqrt32":
++                inv32_all_assigns += 1
++
++    require_ok(
++        len(h256_valid_ids) == 1
++        and h256_all_assigns == 1
++        and len(inv32_valid_ids) == 1
++        and inv32_all_assigns == 1,
++        "BPB_SCRIPT_SCALE_TOKEN_MISSING",
++        "bpb script must bind h256_fp64 and inv_sqrt32 exactly once directly in run_bpb_study",
++    )
 +    require_ok(
 +        all(k in pin_values for k in _BPB_CORPUS_PIN_NAMES),
 +        "BPB_SCRIPT_CORPUS_PINS_MISSING",
@@ -3215,7 +3851,13 @@ index 0000000..168cd71
 +    stage_fn: Any = monarch16_stage_allones_int,
 +) -> Dict[str, Any]:
 +    """Certify H_256 involution, FWHT_256 x bent4 Parseval + 6 delta KAT columns, and Monarch reach."""
-+    u = [((i * 19 + 3) % 11) - 5 for i in range(256)]
++    u: List[int] = []
++    rem = 3
++    for _ in range(256):
++        while rem >= 11:
++            rem -= 11
++        u.append(rem - 5)
++        rem += 19
 +    h1 = plain_fn(u)
 +    h2 = plain_fn(h1)
 +    require_ok(h2 == [256 * x for x in u], "ORACLE_H256_INVOLUTION", "H_256^2 != 256 I")
@@ -3563,18 +4205,12 @@ index 0000000..168cd71
 +    self_bytes = _read_regular_bytes_nofollow(self_path)
 +    verify_pure_q_ast(_decode_utf8_strict(self_bytes, name=self_path.name))
 +
-+    kernel_cu = _resolve_rel_nofollow(repo_root, KERNEL_CU_REL)
-+    bench_cu = _resolve_rel_nofollow(repo_root, BENCH_CU_REL)
-+    bpb_script = _resolve_rel_nofollow(repo_root, BPB_STUDY_SCRIPT_REL)
-+    ptx_path = _resolve_rel_nofollow(repo_root, PTXAS_RECEIPT_REL)
-+    res_path = _resolve_rel_nofollow(repo_root, RESULTS_RECEIPT_REL)
-+
-+    # Single-fd read-once: every hash and parse operates on the exact bytes read once via O_NOFOLLOW | O_NONBLOCK
-+    kernel_bytes = _read_regular_bytes_nofollow(kernel_cu)
-+    bench_bytes = _read_regular_bytes_nofollow(bench_cu)
-+    bpb_script_bytes = _read_regular_bytes_nofollow(bpb_script)
-+    ptx_bytes = _read_regular_bytes_nofollow(ptx_path)
-+    res_bytes = _read_regular_bytes_nofollow(res_path)
++    # TOCTOU-free dir_fd O_NOFOLLOW traversal + single-fd read-once hashing for every verified input
++    kernel_bytes = _read_rel_bytes_nofollow(repo_root, KERNEL_CU_REL)
++    bench_bytes = _read_rel_bytes_nofollow(repo_root, BENCH_CU_REL)
++    bpb_script_bytes = _read_rel_bytes_nofollow(repo_root, BPB_STUDY_SCRIPT_REL)
++    ptx_bytes = _read_rel_bytes_nofollow(repo_root, PTXAS_RECEIPT_REL)
++    res_bytes = _read_rel_bytes_nofollow(repo_root, RESULTS_RECEIPT_REL)
 +
 +    kernel_sha = hashlib.sha256(kernel_bytes).hexdigest()
 +    bench_sha = hashlib.sha256(bench_bytes).hexdigest()
@@ -3583,12 +4219,12 @@ index 0000000..168cd71
 +    res_file_sha = hashlib.sha256(res_bytes).hexdigest()
 +
 +    scale_binding, corpus_pins = verify_cuda_scale_and_study_bindings(
-+        _decode_utf8_strict(kernel_bytes, name=kernel_cu.name),
-+        _decode_utf8_strict(bench_bytes, name=bench_cu.name),
-+        _decode_utf8_strict(bpb_script_bytes, name=bpb_script.name),
++        _decode_utf8_strict(kernel_bytes, name=Path(KERNEL_CU_REL).name),
++        _decode_utf8_strict(bench_bytes, name=Path(BENCH_CU_REL).name),
++        _decode_utf8_strict(bpb_script_bytes, name=Path(BPB_STUDY_SCRIPT_REL).name),
 +    )
-+    ptx = parse_strict_canonical_json_bytes(ptx_bytes, name=ptx_path.name)
-+    res = parse_strict_canonical_json_bytes(res_bytes, name=res_path.name)
++    ptx = parse_strict_canonical_json_bytes(ptx_bytes, name=Path(PTXAS_RECEIPT_REL).name)
++    res = parse_strict_canonical_json_bytes(res_bytes, name=Path(RESULTS_RECEIPT_REL).name)
 +
 +    verify_ptxas_receipt(ptx, expected_cu_sha=kernel_sha)
 +    verify_results_receipt(
@@ -3621,6 +4257,23 @@ index 0000000..168cd71
 +    return summary
 +
 +
++def _write_stream_or_epipe(stream: Any, text: str) -> bool:
++    try:
++        stream.write(text)
++        stream.flush()
++        return True
++    except BrokenPipeError:
++        try:
++            devnull_fd = os.open(os.devnull, os.O_WRONLY)
++            try:
++                os.dup2(devnull_fd, stream.fileno())
++            finally:
++                os.close(devnull_fd)
++        except OSError:
++            pass
++        return False
++
++
 +def main(argv: Optional[Sequence[str]] = None) -> int:
 +    parser = argparse.ArgumentParser(description="Pure-Q / Pure-Z Verifier for sm_86 Monarch-2 + Byte-Bias FWHT Head")
 +    parser.add_argument("--check", action="store_true", help="Verify on-disk receipts and oracles")
@@ -3639,17 +4292,19 @@ index 0000000..168cd71
 +                f"expected={args.require_verdict} got={summary['verdict']}",
 +            )
 +    except Monarch2HeadVerifyError as exc:
-+        sys.stderr.write(
++        _write_stream_or_epipe(
++            sys.stderr,
 +            json.dumps({"status": "ERROR", "code": exc.code, "message": exc.message}, sort_keys=True, allow_nan=False)
-+            + "\n"
++            + "\n",
 +        )
 +        return 2
 +
-+    if args.json:
-+        sys.stdout.write(json.dumps(summary, indent=2, sort_keys=True, allow_nan=False) + "\n")
-+    else:
-+        sys.stdout.write(f"PASS {summary['verdict']} result_sha256={summary['result_sha256']}\n")
-+    return 0
++    out_text = (
++        json.dumps(summary, indent=2, sort_keys=True, allow_nan=False) + "\n"
++        if args.json
++        else f"PASS {summary['verdict']} result_sha256={summary['result_sha256']}\n"
++    )
++    return 0 if _write_stream_or_epipe(sys.stdout, out_text) else 2
 +
 +
 +if __name__ == "__main__":

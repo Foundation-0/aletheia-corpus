@@ -34,6 +34,7 @@ Compact cheat-sheet for agents running **The Aletheia Method** (`https://github.
 12. **Trust-Boundary Shadow (`CS-12`):** Hidden refusal wrappers escaping R5 mutation, `$` vs `\Z`/`(?!\n)$` trailing-newline regexes, loose `json.loads`, unbound escape hatches, writable ancestor dirs, or `CYA-GAP-01..06` hazards (`AUDIT-061R`–`065`, `078R`).
 13. **Citation-Trail Search (`CS-13`, `aletheia#2`):** Prior-art check covers only cited papers or source vocabulary instead of mechanism-first search in two neighbouring fields.
 14. **One-Sided Verifier (`CS-14`, `aletheia#2`):** Narrowing findings and novelty downgrades accepted on a single pass without an Advocate (`prompts/advocate.md`).
+15. **Context-Bloat & Cold-Cache Reactivation Trap (`CS-26`, `SOP-17`):** Keeping long-lived workers alive across unrelated tasks, pulling large logs/manifests inline into chat/board messages instead of referencing external files on disk, or waking bloated (`>150K`-token) idle workers after prompt-cache TTL expiry (billing full stale history as a cold cache miss) instead of retiring/respawning fresh zero-context workers or compacting pre-idle.
 
 ## 4. `R1`–`R7` Gate Contracts & R4 Parity Command (`v2.0.0`)
 

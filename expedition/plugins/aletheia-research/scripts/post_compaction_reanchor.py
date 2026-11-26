@@ -22,9 +22,11 @@ REMINDER_TEXT = (
     "was detected. Before launching new tracks, writing reports, or opening PRs, "
     "immediately loop back to The Aletheia Method (Section 4 of `aletheia-research/SKILL.md`): "
     "(1) re-read `SKILL.md` + `QUICK_REFERENCE.md` and any workspace-local runbook/living ledger; "
-    "(2) check `cartography/frontier_portals.md` and `verification/AUDIT_LOG.md` for CS-01..CS-14 drift "
+    "(2) check `cartography/frontier_portals.md` and `verification/AUDIT_LOG.md` for CS-01..CS-26 drift "
     "(run `aletheia diagnose` if in an expedition); "
-    "(3) actively document new findings/obstructions on disk; and "
+    "(3) actively document new findings/obstructions on disk and enforce SOP-17 context/cache hygiene "
+    "(keep logs/manifests in external files read in place, cap board posts <=12 lines, retire/respawn "
+    "landed or >150K idle workers instead of triggering cold-cache misses, and /compact before long idle gaps); and "
     "(4) sync `Foundation-0/aletheia-corpus` immediately whenever a new finding is even suspected "
     "so traces are preserved against data loss (honoring strict secret scrubbing and privacy isolation)."
 )

@@ -102,7 +102,7 @@ index 0000000..e21836c
 +          git diff --exit-code
 diff --git a/cuda/v4_monarch2/README_V4_MONARCH2.md b/cuda/v4_monarch2/README_V4_MONARCH2.md
 new file mode 100644
-index 0000000..b32d3f5
+index 0000000..f384454
 --- /dev/null
 +++ b/cuda/v4_monarch2/README_V4_MONARCH2.md
 @@ -0,0 +1,58 @@
@@ -111,7 +111,7 @@ index 0000000..b32d3f5
 +Additive Ampere `sm_86` (uncontrolled `RTX 3080 Laptop GPU`, `GA104M`, `nvcc 13.4.92`) fused end-to-end `HoloSphere-V4` decode megakernel combining zero-HBM-table `H_256 x bent4` byte injection, multi-layer `HoloSphere CellOp` (`SU(2)` Cayley spinor + INT8 `__dp4a` + SWAR `[16,11,4]` SECDED + per-lane saturating `.sys` CAS BER canary + 8-slot KV + `S^31` Cayley step), and the `16,896 B` CTA-SMEM-resident 2-stage Monarch-`16x16` + `+512 B` byte-bias + `FWHT_256 x bent4` output head + Gumbel-23bit argmax inside a single CTA (`Refs #2`).
 +
 +- **Telemetry Policy:** `energy_power_status = UNCONTROLLED_LAPTOP_NOT_CLAIMED` — zero uncontrolled laptop power or energy claims are published. All latency (`us/tok`) and throughput (`tok/s`) figures below are operational readings recorded on an **uncontrolled `RTX 3080 Laptop GPU` (`GA104M`)** alongside exact `ptxas`/SASS register and spill counts, NaN-safe FP64 parity, live `16/16` SEC heal, and held-out multi-context UTF-8 BPB.
-+- **Self-Bound On-Disk Verification:** Every SHA-256 digest in [`receipts/v4_monarch2/holosphere_v4_monarch2_ptxas_receipt.json`](../../receipts/v4_monarch2/holosphere_v4_monarch2_ptxas_receipt.json) and [`receipts/v4_monarch2/holosphere_v4_monarch2_results.json`](../../receipts/v4_monarch2/holosphere_v4_monarch2_results.json) binds directly to committed files on disk ([`holosphere_v4_monarch2_e2e_sm86.cu`](holosphere_v4_monarch2_e2e_sm86.cu), [`holosphere_v4_monarch2_live_bench.cu`](holosphere_v4_monarch2_live_bench.cu), and [`holosphere_v4_monarch2_bpb_study.py`](holosphere_v4_monarch2_bpb_study.py)) plus the SHA-256-pinned external UTF-8 corpus (`holosphere-v3-flagship-corpus`), verified with `O_NOFOLLOW` symlink refusal, `1024`-digit integer bounds, duplicate-key refusal, closed nested key allowlists, `--require-verdict CONFIRMED`, pure-`Z` algebraic + 6-impulse KAT oracles, and canonical raw-byte checking.
++- **Self-Bound On-Disk Verification:** Every SHA-256 digest in [`receipts/v4_monarch2/holosphere_v4_monarch2_ptxas_receipt.json`](../../receipts/v4_monarch2/holosphere_v4_monarch2_ptxas_receipt.json) and [`receipts/v4_monarch2/holosphere_v4_monarch2_results.json`](../../receipts/v4_monarch2/holosphere_v4_monarch2_results.json) binds directly to committed files on disk ([`holosphere_v4_monarch2_e2e_sm86.cu`](holosphere_v4_monarch2_e2e_sm86.cu), [`holosphere_v4_monarch2_live_bench.cu`](holosphere_v4_monarch2_live_bench.cu), and [`holosphere_v4_monarch2_bpb_study.py`](holosphere_v4_monarch2_bpb_study.py)) plus the SHA-256-pinned external UTF-8 corpus (`holosphere-v3-flagship-corpus`), verified with zero-TOCTOU `dir_fd` `O_NOFOLLOW | O_NONBLOCK` symlink/FIFO refusal, `1 MiB` read caps, `1024`-digit integer bounds, duplicate-key refusal, closed nested key allowlists, `--require-verdict CONFIRMED`, comment-stripped contextual scale-token + study AST checks, pure-`Z` algebraic + 6-impulse KAT oracles, and canonical raw-byte checking.
 +
 +---
 +
@@ -125,7 +125,7 @@ index 0000000..b32d3f5
 +| **`holosphere_v4_e2e_monarch2_bias_fwht_sm86`** | **`0 / 0`** | **`55` (`+0`)** | **`1`** | **`26,292`** | **`0 / 0 / 0`** | **`0 / 0`** | **`1 / 1 / 3`** | **`5.7706` (`173,291 tok/s`)** | **`10.4209` (`95,961 tok/s`)** |
 +
 +- **NaN-Safe FP32-vs-FP64 Parity (FP16-Rounded Head Weights):** `V3 1L = 2.8890e-6`, `V4 1L = 5.1548e-7`, `V4 4L = 3.5004e-7` (all `< 1e-5`), comparing the fused FP32-accumulated CUDA kernel against the exact FP64 host reference evaluated on identical `__half`-rounded head weights (`__half2float`).
-+- **Paired Hadamard Scaling Convention:** `fwht256_plain_8warp_raw` applies orthonormal scale `0.0625f` (`1/16`, `||H u||_2^2 = ||u||_2^2`), whereas `fwht256_bent4_8warp_raw` applies `0.17677669529663688f` (`1/sqrt(32) = sqrt(8) * orthonormal`, so `||y||_2^2 = 8 * ||u||_2^2`), matching `fwht256_bent4_fp64` (`1.0 / std::sqrt(32.0)`) in [`holosphere_v4_monarch2_live_bench.cu`](holosphere_v4_monarch2_live_bench.cu) and `fwht_mat` in [`holosphere_v4_monarch2_bpb_study.py`](holosphere_v4_monarch2_bpb_study.py). In [`verify_holosphere_v4_monarch2.py`](verify_holosphere_v4_monarch2.py), the exact integer oracle `fwht256_bent4_int` operates unnormalized over `Z` (`sum y^2 = 256 * sum u^2` before `(1/sqrt(32))^2 = 1/32` scaling) and verifies 6 impulse delta vectors against closed-form signed-Hadamard rows.
++- **Paired Hadamard Scaling Convention & BOS-to-`uint8_t` Equivalence:** `fwht256_plain_8warp_raw` applies orthonormal scale `0.0625f` (`1/16`, `||H u||_2^2 = ||u||_2^2`), whereas `fwht256_bent4_8warp_raw` applies `0.17677669529663688f` (`1/sqrt(32) = sqrt(8) * orthonormal`, so `||y||_2^2 = 8 * ||u||_2^2`), matching `fwht256_bent4_fp64` (`1.0 / std::sqrt(32.0)`) in [`holosphere_v4_monarch2_live_bench.cu`](holosphere_v4_monarch2_live_bench.cu) and `fwht_mat` in [`holosphere_v4_monarch2_bpb_study.py`](holosphere_v4_monarch2_bpb_study.py). In [`verify_holosphere_v4_monarch2.py`](verify_holosphere_v4_monarch2.py), the exact integer oracle `fwht256_bent4_int` operates unnormalized over `Z` (`sum y^2 = 256 * sum u^2` before `(1/sqrt(32))^2 = 1/32` scaling) and verifies 6 impulse delta vectors against closed-form signed-Hadamard rows. For input injection, [`holosphere_v4_monarch2_bpb_study.py`](holosphere_v4_monarch2_bpb_study.py) builds `257` rows (`0..255` UTF-8 bytes plus `BOS = 256` via `sp_flip = (d256 >> 5) & 1`), whereas [`holosphere_v4_monarch2_e2e_sm86.cu`](holosphere_v4_monarch2_e2e_sm86.cu) accepts `uint8_t` (`0..255`) directly without a separate `sp_flip` bit; algebraically, `H_256 x bent4` defines `256` distinct byte-alphabet vectors and `BOS = 256` is bit-identical to UTF-8 byte `33` (`0x21`, `'!'`, verified by `bos_256_matches_byte_33 = true` in the oracle), so a host runtime starting from `BOS = 256` passes `0x21` directly to the `uint8_t` CUDA kernel.
 +- **Live `[16,11,4]` SECDED SEC Heal inside Fused V4 `4L`:** `16/16` single-bit corruptions across all 16 byte positions healed in-flight at **`0.0` hidden error** and **`0.0` logit error**, reporting `v4_sec16_packed_u32 = 16` via exactly `1` CTA `.sys` CAS flush (`0` `.sys` atomics on clean steps).
 +- **Zero Extra Register Pressure:** Overlaying the `20,480 B` Monarch-2 workspace directly on top of the post-loop KV value tile in CTA SMEM keeps `holosphere_v4_e2e_monarch2_bias_fwht_sm86` at **`55` registers** (`0 B` spills) with `+1.26 us/tok` incremental head latency on the uncontrolled `RTX 3080 Laptop GPU` (`GA104M`).
 +
@@ -221,10 +221,10 @@ index 0000000..5c8a936
 +	done
 diff --git a/cuda/v4_monarch2/holosphere_v4_monarch2_bpb_study.py b/cuda/v4_monarch2/holosphere_v4_monarch2_bpb_study.py
 new file mode 100644
-index 0000000..09bbff4
+index 0000000..f00acdc
 --- /dev/null
 +++ b/cuda/v4_monarch2/holosphere_v4_monarch2_bpb_study.py
-@@ -0,0 +1,488 @@
+@@ -0,0 +1,494 @@
 +#!/usr/bin/env python3
 +"""Standalone 4-Arm x 3-Seed Multi-Context UTF-8 Byte-LM Training & FP16 Head Evaluation Script.
 +
@@ -244,6 +244,12 @@ index 0000000..09bbff4
 +    `1/sqrt(32) = 0.17677669529663688` (`sqrt(8) * orthonormal`, so `||y||_2^2 = 8 * ||u||_2^2`),
 +    matching `fwht256_bent4_8warp_raw` (`0.17677669529663688f`) in `holosphere_v4_monarch2_e2e_sm86.cu`
 +    and `fwht256_bent4_fp64` (`1.0 / std::sqrt(32.0)`) in `holosphere_v4_monarch2_live_bench.cu`.
++  - Input Alphabet & BOS Aliasing Disclosure: `inj_table` indexes `257` rows (`0..255` UTF-8 bytes
++    plus `BOS = 256` with `sp_tag = 1`, `sp_flip = (d256 >> 5) & 1`). Algebraically, `H_256 x bent4`
++    defines `256` distinct byte-alphabet vectors and `BOS = 256` matches UTF-8 byte `33` (`0x21`, `'!'`)
++    bit-for-bit (`popcount(33 & db) & 1 == (d256 >> 5) & 1` for all `d256 in 0..255`). The fused
++    single-CTA CUDA megakernel (`holosphere_v4_monarch2_e2e_sm86.cu`) takes `uint8_t` (`0..255`) bytes
++    directly without a separate `sp_flip` bit; a host runtime starting from `BOS = 256` passes `0x21`.
 +
 +Telemetry Policy (`UNCONTROLLED_LAPTOP_NOT_CLAIMED`):
 +  - Zero device power or energy telemetry is read, logged, or emitted by this script.
@@ -1940,26 +1946,26 @@ index 0000000..8067321
 +}
 diff --git a/cuda/v4_monarch2/verify_holosphere_v4_monarch2.py b/cuda/v4_monarch2/verify_holosphere_v4_monarch2.py
 new file mode 100644
-index 0000000..8fbcd6b
+index 0000000..f2aa014
 --- /dev/null
 +++ b/cuda/v4_monarch2/verify_holosphere_v4_monarch2.py
-@@ -0,0 +1,1048 @@
+@@ -0,0 +1,1345 @@
 +#!/usr/bin/env python3
 +"""Pure-Q / Pure-Z Fail-Closed Verifier for Fused HoloSphere-V4 Monarch-2 E2E Megakernel.
 +
-+Zero-float, zero-ast.Div/FloorDiv, pure-stdlib, self-bound on-disk verifier enforcing:
-+  1. Strict canonical-JSON, symlink/non-regular-file refusal (`O_NOFOLLOW`), duplicate-key refusal,
-+     non-finite/overflow/1024-digit integer refusal, closed nested key allowlists, and on-disk
-+     SHA-256 + scale-constant bindings for both CUDA sources, the standalone BPB study runner,
-+     external corpus digests, and both receipts.
-+  2. Built-in pure-Q AST self-audit blocking ast.Div, ast.FloorDiv, ast.Pow, ast.Assert,
-+     float/complex literals, format-spec f-strings, Fraction aliasing/rebinding/starred args,
-+     forbidden imports/relative/wildcard imports, dunder float escapes, and str Fraction.
++Zero-float, zero-ast.Div/FloorDiv/Mod, pure-stdlib, self-bound on-disk verifier enforcing:
++  1. Strict canonical-JSON, zero-TOCTOU dir_fd O_NOFOLLOW|O_NONBLOCK + fstat(S_ISREG) refusal
++     of symlinks/FIFOs/directories, 1 MiB streaming read cap, duplicate-key refusal, non-finite/
++     float/1024-digit integer refusal, closed nested key allowlists, and on-disk SHA-256 +
++     comment-stripped contextual scale-constant + study AST bindings.
++  2. Closed-allowlist pure-Q AST self-audit blocking ast.Div, ast.FloorDiv, ast.Mod, ast.Pow,
++     ast.Assert, float/complex literals, format-spec f-strings, unallowlisted imports/from-imports/
++     aliases, unguarded json.loads, Fraction/type/module aliasing or shadowing, and dunder escapes.
 +  3. Exact sm_86 ptxas & cuobjdump SASS zero-spill verification (2/2 kernels, 55 regs, 0 B spills,
 +     0 LDL/STL, exact ATOMG.E.CAS.STRONG.SYS / RED.E.OR.STRONG.SYS / ATOMS counts).
 +  4. Pure-Z algebraic oracles: H_256 involution, FWHT_256 x bent4 Parseval + 6-impulse signed-Hadamard
-+     KATs, 1-stage (16/256) vs 2-stage (256/256) Monarch reachability, and [16,11,4] SECDED 16/16 SEC
-+     heal + 3-pair DED detection.
++     KATs + BOS-256/byte-33 algebraic equivalence, 1-stage (16/256) vs 2-stage (256/256) Monarch
++     reachability, and [16,11,4] SECDED 16/16 SEC heal + 3-pair DED detection.
 +  5. Exact pure-Q recomputation of fused 1L/4L throughput (1e6 / us), 4-arm x 3-seed x 3-context
 +     (T=512, T=2048, T=8192) BPB means, FP16 quant deltas, lifts, dense gap closure, gates G1/G2,
 +     verdict (--require-verdict), and linear-time uncontrolled-laptop telemetry policy guard.
@@ -1971,7 +1977,8 @@ index 0000000..8fbcd6b
 +
 +import argparse
 +import ast
-+from collections.abc import Mapping, Sequence as AbcSequence, Set as AbcSet
++from collections.abc import Mapping, Sequence, Set
++import errno
 +from fractions import Fraction
 +import hashlib
 +import json
@@ -1980,7 +1987,7 @@ index 0000000..8fbcd6b
 +import re
 +import stat
 +import sys
-+from typing import Any, Dict, List, Optional, Sequence, Tuple
++from typing import Any, Dict, List, Optional, Tuple
 +import unicodedata
 +
 +SCHEMA_PTXAS = "holosphere.v4_monarch2.ptxas_zero_spill_receipt.v1"
@@ -2003,19 +2010,39 @@ index 0000000..8fbcd6b
 +EXPECTED_CORPUS_TRAIN_SHA256 = "528c6c792d2a563d82d21ce213b26209441b39fa5e76b8595607bab2ca853b7b"
 +EXPECTED_CORPUS_EVAL_SHA256 = "31fd132d888a21ecebe9e907b6c4b82e3e68e42b5a29e2839584447dcca631a0"
 +
-+_KERNEL_REQUIRED_SCALE_TOKENS: Tuple[str, ...] = ("0.0625f", "0.17677669529663688f")
-+_BENCH_REQUIRED_SCALE_TOKENS: Tuple[str, ...] = ("0.0625", "1.0 / std::sqrt(32.0)")
-+_STUDY_REQUIRED_SCALE_TOKENS: Tuple[str, ...] = (
-+    "0.0625",
-+    "1.0 / math.sqrt(32.0)",
-+    EXPECTED_CORPUS_MANIFEST_SHA256,
-+    EXPECTED_CORPUS_TRAIN_SHA256,
-+    EXPECTED_CORPUS_EVAL_SHA256,
-+)
 +_KAT_DELTA_INDICES: Tuple[int, ...] = (0, 5, 15, 37, 74, 250)
 +_DED_BIT_PAIRS: Tuple[Tuple[int, int], ...] = ((0, 1), (3, 12), (7, 15))
 +MAX_INT_DIGITS = 1024
-+_OPEN_NOFOLLOW_FLAGS = os.O_RDONLY | os.O_NOFOLLOW
++MAX_JSON_DEPTH = 32
++MAX_FILE_BYTES = 1024 * 1024
++_OPEN_NOFOLLOW_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
++_OPEN_DIR_NOFOLLOW_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_NONBLOCK
++
++_CPP_STRIP_RE = re.compile(
++    r"#\s*if\s+0\b.*?#\s*endif\b|/\*.*?\*/|//[^\n]*|\"(?:\\.|[^\"\\])*\"",
++    re.DOTALL,
++)
++_KERNEL_PLAIN_HDR_RE = re.compile(r"\bfwht256_plain_8warp_raw\s*\([^;{}]*\)\s*\{")
++_KERNEL_BENT4_HDR_RE = re.compile(r"\bfwht256_bent4_8warp_raw\s*\([^;{}]*\)\s*\{")
++_KERNEL_PLAIN_SCALE_RE = re.compile(r"\bv\s*\*=\s*0\.0625f\s*;")
++_KERNEL_BENT4_SCALE_RE = re.compile(r"\bv\s*\*=\s*0\.17677669529663688f\s*;")
++_KERNEL_V3_GLOBAL_RE = re.compile(
++    r"__global__\s+__launch_bounds__\s*\(\s*512\s*,\s*1\s*\)\s+void\s+holosphere_v3_e2e_scalar_fwht_sm86\s*\("
++)
++_KERNEL_V4_GLOBAL_RE = re.compile(
++    r"__global__\s+__launch_bounds__\s*\(\s*512\s*,\s*1\s*\)\s+void\s+holosphere_v4_e2e_monarch2_bias_fwht_sm86\s*\("
++)
++_BENCH_PLAIN_HDR_RE = re.compile(r"\bfwht256_plain_fp64\s*\([^;{}]*\)\s*\{")
++_BENCH_BENT4_HDR_RE = re.compile(r"\bfwht256_bent4_fp64\s*\([^;{}]*\)\s*\{")
++_BENCH_PLAIN_SCALE_RE = re.compile(r"\bacc\s*\*\s*0\.0625\s*;")
++_BENCH_BENT4_SCALE_RE = re.compile(r"\binv_sqrt32\s*=\s*1\.0\s*/\s*std::sqrt\s*\(\s*32\.0\s*\)\s*;")
++_STUDY_EXPECTED_PINS: Dict[str, str] = {
++    "CORPUS_ID": EXPECTED_CORPUS_ID,
++    "EXPECTED_CORPUS_MANIFEST_SHA256": EXPECTED_CORPUS_MANIFEST_SHA256,
++    "EXPECTED_TRAIN_BIN_SHA256": EXPECTED_CORPUS_TRAIN_SHA256,
++    "EXPECTED_EVAL_BIN_SHA256": EXPECTED_CORPUS_EVAL_SHA256,
++}
++_STUDY_FORBIDDEN_IMPORTS: frozenset[str] = frozenset({"pynvml", "subprocess", "ctypes"})
 +
 +V3_E2E_SYMBOL = (
 +    "_ZN22holosphere_v4_monarch234holosphere_v3_e2e_scalar_fwht_sm86E"
@@ -2126,26 +2153,52 @@ index 0000000..8fbcd6b
 +_ALNUM_TOKEN_RE = re.compile(r"[a-z0-9]+")
 +_CAMEL_BOUNDARY_RE = re.compile(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
 +
-+_FORBIDDEN_AST_FROM_MODULES: frozenset[str] = frozenset(
-+    {"math", "cmath", "decimal", "statistics", "numpy", "scipy", "torch", "operator", "importlib", "builtins", "ctypes"}
++_ALLOWED_AST_IMPORT_MODULES: frozenset[str] = frozenset(
++    {"argparse", "ast", "errno", "hashlib", "json", "os", "re", "stat", "sys", "unicodedata"}
 +)
-+_FORBIDDEN_AST_IMPORT_MODULES: frozenset[str] = _FORBIDDEN_AST_FROM_MODULES | frozenset({"fractions"})
++_ALLOWED_AST_FROM_IMPORTS: Dict[str, frozenset[str]] = {
++    "__future__": frozenset({"annotations"}),
++    "collections.abc": frozenset({"Mapping", "Sequence", "Set"}),
++    "fractions": frozenset({"Fraction"}),
++    "pathlib": frozenset({"Path"}),
++    "typing": frozenset({"Any", "Dict", "List", "Optional", "Tuple"}),
++}
++_ALLOWED_AST_MODULE_ATTRS: Dict[str, frozenset[str]] = {
++    "ast": frozenset(
++        {
++            "AST", "AnnAssign", "Assert", "Assign", "AsyncFunctionDef", "Attribute", "Call",
++            "ClassDef", "Compare", "Constant", "Div", "Eq", "ExceptHandler", "FloorDiv",
++            "FormattedValue", "FunctionDef", "GeneratorExp", "Import", "ImportFrom", "Is",
++            "JoinedStr", "Mod", "Name", "Pow", "Starred", "Subscript", "Tuple", "arg", "parse",
++            "walk",
++        }
++    ),
++    "json": frozenset({"JSONDecodeError", "dumps", "loads"}),
++    "os": frozenset({"O_DIRECTORY", "O_NOFOLLOW", "O_NONBLOCK", "O_RDONLY", "close", "fstat", "lstat", "open", "read"}),
++    "re": frozenset({"DOTALL", "compile"}),
++    "sys": frozenset({"stderr", "stdout"}),
++}
++_RESTRICTED_AST_SYMBOLS: frozenset[str] = frozenset({"Fraction", "type", "ast", "json", "os", "re", "sys"})
 +_FORBIDDEN_AST_NAMES: frozenset[str] = frozenset(
 +    {
-+        "float", "complex", "pow", "format", "__import__", "eval", "exec", "compile",
-+        "getattr", "setattr", "globals", "locals", "vars", "builtins", "__builtins__",
++        "float", "complex", "pow", "format", "divmod", "round", "open", "memoryview",
++        "__import__", "eval", "exec", "compile",
++        "getattr", "setattr", "delattr", "globals", "locals", "vars", "builtins", "__builtins__",
 +    }
 +)
 +_FORBIDDEN_AST_ATTRS: frozenset[str] = (_FORBIDDEN_AST_NAMES - frozenset({"compile"})) | frozenset(
 +    {
-+        "from_float", "from_decimal", "fromhex", "as_integer_ratio",
++        "from_float", "from_decimal", "fromhex", "as_integer_ratio", "format_map",
++        "real", "imag", "conjugate", "cast", "literal_eval",
 +        "truediv", "itruediv", "floordiv", "ifloordiv",
 +        "__truediv__", "__rtruediv__", "__itruediv__",
 +        "__floordiv__", "__rfloordiv__", "__ifloordiv__",
++        "__mod__", "__rmod__", "__imod__",
 +        "__float__", "__complex__", "__format__",
 +        "__pow__", "__rpow__", "__ipow__",
 +        "__getattr__", "__getattribute__",
-+        "modules", "__dict__", "__subclasses__", "__globals__", "__loader__", "__spec__",
++        "__class__", "__base__", "__bases__", "__mro__", "__subclasses__", "__globals__",
++        "modules", "__dict__", "__loader__", "__spec__",
 +    }
 +)
 +
@@ -2161,7 +2214,9 @@ index 0000000..8fbcd6b
 +)
 +_FORBIDDEN_COMPACT_KEY_RE = re.compile(
 +    r"(?:(?:tera|giga|mega|kilo|milli|micro|nano|pico)?(?:watt|joule)"
-+    r"|power|energy|mjpertok|mjtok|jpertok|ujpertok|wpertok|wtok|kwh|mwh|whpertok|tdp|rapl|nvml|nvidiasmi)"
++    r"|(?:avg|max|min|peak|gpu|cpu|sys|pkg|total|board|nvml|rapl)power"
++    r"|power(?:draw|cap|limit|use|usage|budget|stat|metric|mw|kw|w\Z)"
++    r"|energy|mjpertok|mjtok|jpertok|ujpertok|wpertok|wtok|kwh|mwh|whpertok|tdp|rapl|nvml|nvidiasmi)"
 +)
 +
 +# Linear-time, bounded-separator energy/power prose filter (zero nested-star or unbounded separator ReDoS).
@@ -2176,7 +2231,7 @@ index 0000000..8fbcd6b
 +_UPPER_BARE_WJ_PREFIX_RE = re.compile(r"(?<![A-Za-z0-9])(?:[WJ](?:[\s]{0,3}[:=][\s]{0,3}|[\s]{1,3})\d|W[\s]{0,3}/[\s]{0,3}tok)")
 +_FORBIDDEN_ENERGY_VALUE_RE = re.compile(
 +    "(?:"
-+    rf"{_ENERGY_NUM}{_UNIT_SEP}(?:{_ENERGY_PFX}{_UNIT_SEP})?{_ENERGY_UNIT}(?![a-z0-9])(?!/\s|/o(?![a-z0-9]))(?!\s*=)"
++    rf"{_ENERGY_NUM}{_UNIT_SEP}(?:{_ENERGY_PFX}{_UNIT_SEP})?{_ENERGY_UNIT}(?![a-z0-9])(?!/\s|/o(?![a-z0-9])|/\d)(?!\s*=)"
 +    rf"|(?<![a-z0-9]){_ENERGY_MULTI_UNIT}(?:[\s]{{0,3}}[:=][\s]{{0,3}}|[\s]{{1,3}}){_ENERGY_NUM}(?![a-z0-9])"
 +    rf"|(?<![a-z0-9])(?:{_ENERGY_PFX})?(?:watt(?:s|age|hours?)?|joules?)(?![a-z0-9])"
 +    rf"|(?<![a-z0-9_])(?:kwh|mwh|whrs?)(?![a-z0-9_])"
@@ -2185,6 +2240,7 @@ index 0000000..8fbcd6b
 +    r"|(?:^|[^a-z0-9])w(?:/|[\s_-]{1,3}per[\s_-]{1,3})tok(?:en)?s?(?:$|[^a-z0-9])"
 +    r"|(?:^|[^a-z0-9])tok(?:en)?s?[\s_-]{0,3}(?:per|/)[\s_-]{0,3}(?:(?:p|n|u|\u03bc|m|k|g|t)?(?:j|w|joules?|watts?)|wh|kwh|mwh|energy|power)(?:$|[^a-z0-9])"
 +    r"|(?:^|[^a-z0-9])per[\s_-]{1,3}(?:(?:p|n|u|\u03bc|m|k|g|t)?(?:watts?|joules?)|w|j)(?:$|[^a-z0-9])"
++    r"|(?<![0-9])\d+(?:[.,]\d+){0,2}[\s]{0,2}a[\s]{1,3}(?:at|@|x|\*)[\s]{1,3}\d+(?:[.,]\d+){0,2}[\s]{0,2}v(?![a-z0-9])"
 +    r"|(?:rapl|nvml|nvidia[\s_-]{0,2}smi|(?:^|[^a-z0-9])mah(?:$|[^a-z0-9]))"
 +    r"|(?:^|[^a-z0-9])(?:less|lower|reduced|fewer)[\s_-]{1,3}(?:in[\s_-]{1,3})?(?:energy|power)(?:$|[^a-z0-9])"
 +    r"|(?:^|[^a-z0-9])(?:energy|power)[\s_-]{1,3}(?:use|usage|reduction|savings?|dropped|consumption|draw|budget|cap|limit)(?:$|[^a-z0-9])"
@@ -2213,33 +2269,83 @@ index 0000000..8fbcd6b
 +    return type(val) is str and bool(_HEX64_RE.match(val))
 +
 +
-+def read_regular_bytes(path: Path) -> bytes:
-+    require_ok(not path.is_symlink(), "SYMLINK_FORBIDDEN", path.name)
++def _read_fd_regular_bytes(fd: int, label: str, max_bytes: int) -> bytes:
++    try:
++        require_ok(stat.S_ISREG(os.fstat(fd).st_mode), "NOT_REGULAR_FILE", label)
++        chunks: List[bytes] = []
++        total = 0
++        while True:
++            chunk = os.read(fd, 65536)
++            if not chunk:
++                break
++            total += len(chunk)
++            require_ok(total <= max_bytes, "FILE_TOO_LARGE", label)
++            chunks.append(chunk)
++        return b"".join(chunks)
++    except V4Monarch2VerifyError:
++        raise
++    except OSError as exc:
++        raise V4Monarch2VerifyError("READ_OR_PARSE_ERROR", str(exc)) from exc
++    finally:
++        os.close(fd)
++
++
++def read_regular_bytes(path: Path, *, max_bytes: int = MAX_FILE_BYTES) -> bytes:
 +    try:
 +        fd = os.open(str(path), _OPEN_NOFOLLOW_FLAGS)
-+    except OSError as exc:
++    except FileNotFoundError as exc:
 +        raise V4Monarch2VerifyError("MISSING_FILE", path.name) from exc
-+    if not stat.S_ISREG(os.fstat(fd).st_mode):
-+        os.close(fd)
-+        raise V4Monarch2VerifyError("NOT_REGULAR_FILE", path.name)
-+    with os.fdopen(fd, "rb") as fh:
-+        return fh.read()
++    except OSError as exc:
++        if exc.errno == errno.ELOOP:
++            raise V4Monarch2VerifyError("SYMLINK_FORBIDDEN", path.name) from exc
++        raise V4Monarch2VerifyError("READ_OR_PARSE_ERROR", str(exc)) from exc
++    return _read_fd_regular_bytes(fd, path.name, max_bytes)
 +
 +
-+def read_regular_text(path: Path) -> str:
++def read_repo_regular_bytes(repo_root: Path, rel_path: str, *, max_bytes: int = MAX_FILE_BYTES) -> bytes:
++    """Zero-TOCTOU dir_fd traversal rejecting symlinks on repo_root, every subdir, and the leaf file."""
++    require_ok(not repo_root.is_symlink(), "SYMLINK_FORBIDDEN", repo_root.name)
++    parts = rel_path.split("/")
 +    try:
-+        return read_regular_bytes(path).decode("utf-8")
++        cur_fd = os.open(str(repo_root), _OPEN_DIR_NOFOLLOW_FLAGS)
++    except FileNotFoundError as exc:
++        raise V4Monarch2VerifyError("MISSING_FILE", repo_root.name) from exc
++    except OSError as exc:
++        if exc.errno == errno.ELOOP:
++            raise V4Monarch2VerifyError("SYMLINK_FORBIDDEN", repo_root.name) from exc
++        raise V4Monarch2VerifyError("READ_OR_PARSE_ERROR", str(exc)) from exc
++    try:
++        for part in parts[:-1]:
++            try:
++                nxt_fd = os.open(part, _OPEN_DIR_NOFOLLOW_FLAGS, dir_fd=cur_fd)
++            except FileNotFoundError as exc:
++                raise V4Monarch2VerifyError("MISSING_FILE", rel_path) from exc
++            except OSError as exc:
++                if exc.errno == errno.ELOOP or (
++                    exc.errno == errno.ENOTDIR and stat.S_ISLNK(os.lstat(part, dir_fd=cur_fd).st_mode)
++                ):
++                    raise V4Monarch2VerifyError("SYMLINK_FORBIDDEN", rel_path) from exc
++                raise V4Monarch2VerifyError("READ_OR_PARSE_ERROR", str(exc)) from exc
++            os.close(cur_fd)
++            cur_fd = nxt_fd
++        try:
++            leaf_fd = os.open(parts[-1], _OPEN_NOFOLLOW_FLAGS, dir_fd=cur_fd)
++        except FileNotFoundError as exc:
++            raise V4Monarch2VerifyError("MISSING_FILE", rel_path) from exc
++        except OSError as exc:
++            if exc.errno == errno.ELOOP:
++                raise V4Monarch2VerifyError("SYMLINK_FORBIDDEN", rel_path) from exc
++            raise V4Monarch2VerifyError("READ_OR_PARSE_ERROR", str(exc)) from exc
++    finally:
++        os.close(cur_fd)
++    return _read_fd_regular_bytes(leaf_fd, rel_path, max_bytes)
++
++
++def decode_utf8_bytes(raw_bytes: bytes) -> str:
++    try:
++        return raw_bytes.decode("utf-8")
 +    except UnicodeDecodeError as exc:
 +        raise V4Monarch2VerifyError("READ_OR_PARSE_ERROR", str(exc)) from exc
-+
-+
-+def resolve_checked_rel_path(repo_root: Path, rel_path: str) -> Path:
-+    require_ok(not repo_root.is_symlink(), "SYMLINK_FORBIDDEN", repo_root.name)
-+    cur = repo_root
-+    for part in rel_path.split("/"):
-+        cur = cur.joinpath(part)
-+        require_ok(not cur.is_symlink(), "SYMLINK_FORBIDDEN", rel_path)
-+    return cur
 +
 +
 +def _no_dup_object_pairs(pairs: List[Tuple[str, Any]]) -> Dict[str, Any]:
@@ -2254,20 +2360,47 @@ index 0000000..8fbcd6b
 +    raise V4Monarch2VerifyError("NON_FINITE_JSON", f"non-finite constant: {token!r}")
 +
 +
++def _reject_json_float(token: str) -> Any:
++    raise V4Monarch2VerifyError("FLOAT_JSON_FORBIDDEN", f"float literal forbidden: {token!r}")
++
++
 +def _parse_strict_json_int(raw: str) -> int:
 +    digits = raw[1:] if raw.startswith("-") else raw
 +    require_ok(len(digits) <= MAX_INT_DIGITS, "INT_DIGIT_LIMIT", f"int exceeds {MAX_INT_DIGITS} digits")
 +    return int(raw)
 +
 +
-+def load_strict_canonical_json(path: Path) -> Any:
-+    raw_bytes = read_regular_bytes(path)
++def _check_json_raw_depth(text: str, max_depth: int = MAX_JSON_DEPTH) -> None:
++    depth = 0
++    in_str = False
++    escaped = False
++    for ch in text:
++        if in_str:
++            if escaped:
++                escaped = False
++            elif ch == "\\":
++                escaped = True
++            elif ch == '"':
++                in_str = False
++            continue
++        if ch == '"':
++            in_str = True
++        elif ch in "{[":
++            depth += 1
++            require_ok(depth <= max_depth, "JSON_DEPTH_LIMIT", f"json depth exceeds {max_depth}")
++        elif ch in "}]":
++            depth -= 1
++
++
++def loads_strict_canonical_json_bytes(raw_bytes: bytes, label: str) -> Any:
 +    try:
 +        text = raw_bytes.decode("ascii")
++        _check_json_raw_depth(text)
 +        parsed = json.loads(
 +            text,
 +            object_pairs_hook=_no_dup_object_pairs,
 +            parse_constant=_reject_non_finite,
++            parse_float=_reject_json_float,
 +            parse_int=_parse_strict_json_int,
 +        )
 +        expected_raw = (json.dumps(parsed, indent=2, sort_keys=True, ensure_ascii=True, allow_nan=False) + "\n").encode("ascii")
@@ -2275,8 +2408,12 @@ index 0000000..8fbcd6b
 +        raise
 +    except (UnicodeDecodeError, json.JSONDecodeError, ValueError, OverflowError, RecursionError) as exc:
 +        raise V4Monarch2VerifyError("READ_OR_PARSE_ERROR", str(exc)) from exc
-+    require_ok(raw_bytes == expected_raw, "RAW_JSON_NOT_CANONICAL", f"non-canonical bytes in {path.name}")
++    require_ok(raw_bytes == expected_raw, "RAW_JSON_NOT_CANONICAL", f"non-canonical bytes in {label}")
 +    return parsed
++
++
++def load_strict_canonical_json(path: Path, *, max_bytes: int = MAX_FILE_BYTES) -> Any:
++    return loads_strict_canonical_json_bytes(read_regular_bytes(path, max_bytes=max_bytes), path.name)
 +
 +
 +def _is_fraction_ref(node: ast.AST) -> bool:
@@ -2285,6 +2422,16 @@ index 0000000..8fbcd6b
 +    if isinstance(node, ast.Attribute):
 +        return node.attr == "Fraction"
 +    return False
++
++
++def _is_single_arg_type_call(node: ast.AST) -> bool:
++    return (
++        isinstance(node, ast.Call)
++        and isinstance(node.func, ast.Name)
++        and node.func.id == "type"
++        and len(node.args) == 1
++        and len(node.keywords) == 0
++    )
 +
 +
 +def _collect_safe_type_fraction_ids(node: Optional[ast.AST], out: set[int]) -> None:
@@ -2307,64 +2454,114 @@ index 0000000..8fbcd6b
 +    require_ok(type(source_text) is str, "AST_SOURCE_TYPE", "source_text must be str")
 +    try:
 +        tree = ast.parse(source_text)
-+    except (SyntaxError, ValueError) as exc:
++    except (SyntaxError, ValueError, RecursionError) as exc:
 +        raise V4Monarch2VerifyError("AST_SYNTAX_ERROR", str(exc)) from exc
 +
-+    allowed_fraction_ids: set[int] = set()
++    allowed_restricted_ids: set[int] = set()
++    allowed_mro_attr_ids: set[int] = set()
 +    for node in ast.walk(tree):
 +        if isinstance(node, ast.Call) and _is_fraction_ref(node.func):
-+            allowed_fraction_ids.add(id(node.func))
++            allowed_restricted_ids.add(id(node.func))
++        elif isinstance(node, ast.Compare):
++            if len(node.ops) == 1 and isinstance(node.ops[0], ast.Is) and _is_single_arg_type_call(node.left):
++                allowed_restricted_ids.add(id(node.left.func))  # type: ignore[attr-defined]
++        elif isinstance(node, ast.GeneratorExp):
++            if (
++                len(node.generators) == 1
++                and not node.generators[0].ifs
++                and isinstance(node.generators[0].target, ast.Name)
++                and isinstance(node.generators[0].iter, ast.Attribute)
++                and node.generators[0].iter.attr == "__mro__"
++                and _is_single_arg_type_call(node.generators[0].iter.value)
++                and isinstance(node.elt, ast.Compare)
++                and len(node.elt.ops) == 1
++                and isinstance(node.elt.ops[0], ast.Eq)
++                and len(node.elt.comparators) == 1
++                and isinstance(node.elt.left, ast.Attribute)
++                and isinstance(node.elt.left.value, ast.Name)
++                and node.elt.left.value.id == node.generators[0].target.id
++                and node.elt.left.attr == "__name__"
++                and isinstance(node.elt.comparators[0], ast.Constant)
++                and type(node.elt.comparators[0].value) is str
++            ):
++                allowed_mro_attr_ids.add(id(node.generators[0].iter))
++                allowed_restricted_ids.add(id(node.generators[0].iter.value.func))  # type: ignore[attr-defined]
++        elif isinstance(node, ast.Attribute):
++            if isinstance(node.value, ast.Name) and node.value.id in _ALLOWED_AST_MODULE_ATTRS:
++                allowed_restricted_ids.add(id(node.value))
 +        elif isinstance(node, ast.arg):
-+            _collect_safe_type_fraction_ids(node.annotation, allowed_fraction_ids)
-+        elif isinstance(node, ast.FunctionDef):
-+            _collect_safe_type_fraction_ids(node.returns, allowed_fraction_ids)
++            _collect_safe_type_fraction_ids(node.annotation, allowed_restricted_ids)
++        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
++            _collect_safe_type_fraction_ids(node.returns, allowed_restricted_ids)
 +        elif isinstance(node, ast.AnnAssign):
-+            _collect_safe_type_fraction_ids(node.annotation, allowed_fraction_ids)
++            _collect_safe_type_fraction_ids(node.annotation, allowed_restricted_ids)
 +
 +    for node in ast.walk(tree):
 +        require_ok(not isinstance(node, ast.Div), "AST_DIV_FORBIDDEN", "ast.Div forbidden")
 +        require_ok(not isinstance(node, ast.FloorDiv), "AST_FLOORDIV_FORBIDDEN", "ast.FloorDiv forbidden")
++        require_ok(not isinstance(node, ast.Mod), "AST_MOD_FORBIDDEN", "ast.Mod forbidden")
 +        require_ok(not isinstance(node, ast.Pow), "AST_POW_FORBIDDEN", "ast.Pow forbidden")
 +        require_ok(not isinstance(node, ast.Assert), "AST_BARE_ASSERT", "ast.Assert forbidden")
-+        if isinstance(node, (ast.FunctionDef, ast.ClassDef)):
-+            require_ok(node.name != "Fraction", "AST_FRACTION_REBIND", "redefining Fraction forbidden")
++        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
++            require_ok(node.name not in _RESTRICTED_AST_SYMBOLS, "AST_SYMBOL_REBIND", node.name)
++        if isinstance(node, ast.arg):
++            require_ok(node.arg not in _RESTRICTED_AST_SYMBOLS, "AST_SYMBOL_REBIND", node.arg)
++        if isinstance(node, ast.ExceptHandler):
++            require_ok(node.name not in _RESTRICTED_AST_SYMBOLS, "AST_SYMBOL_REBIND", str(node.name))
 +        if isinstance(node, ast.FormattedValue):
 +            require_ok(node.format_spec is None, "AST_FORMAT_SPEC", "format specifiers forbidden")
 +        if isinstance(node, ast.Constant):
-+            tname = type(node.value).__name__
-+            require_ok(tname not in ("float", "complex"), "AST_FLOAT_LITERAL", f"literal {tname}")
++            val = node.value
++            require_ok(
++                val is None
++                or val is Ellipsis
++                or type(val) is bool
++                or type(val) is int
++                or type(val) is str
++                or type(val) is bytes,
++                "AST_FLOAT_LITERAL",
++                "non-exact constant literal",
++            )
 +        if isinstance(node, ast.Import):
 +            for alias in node.names:
-+                root_mod = alias.name.split(".", 1)[0]
-+                require_ok(root_mod not in _FORBIDDEN_AST_IMPORT_MODULES, "AST_FORBIDDEN_IMPORT", alias.name)
++                require_ok(alias.name in _ALLOWED_AST_IMPORT_MODULES, "AST_FORBIDDEN_IMPORT", alias.name)
++                require_ok(alias.asname is None, "AST_IMPORT_ALIAS", alias.name)
 +        if isinstance(node, ast.ImportFrom):
 +            require_ok(node.level == 0 and node.module is not None, "AST_RELATIVE_IMPORT", "relative import forbidden")
-+            mod = node.module.split(".", 1)[0]
-+            require_ok(mod not in _FORBIDDEN_AST_FROM_MODULES, "AST_FORBIDDEN_IMPORT", node.module)
++            allowed_names = _ALLOWED_AST_FROM_IMPORTS.get(node.module)
++            require_ok(allowed_names is not None, "AST_FORBIDDEN_IMPORT", node.module)
 +            for alias in node.names:
-+                require_ok(alias.name != "*", "AST_WILDCARD_IMPORT", "wildcard import forbidden")
-+                require_ok(alias.name not in _FORBIDDEN_AST_ATTRS, "AST_FORBIDDEN_IMPORT", alias.name)
-+                if node.module == "fractions":
-+                    require_ok(alias.name == "Fraction" and alias.asname is None, "AST_FRACTION_ALIAS", alias.name)
++                require_ok(alias.name in allowed_names and alias.asname is None, "AST_FORBIDDEN_IMPORT", alias.name)
 +        if isinstance(node, ast.Name):
 +            require_ok(node.id not in _FORBIDDEN_AST_NAMES, "AST_FORBIDDEN_NAME", node.id)
-+            if node.id == "Fraction":
-+                require_ok(id(node) in allowed_fraction_ids, "AST_FRACTION_REBIND", "Fraction rebinding forbidden")
++            if node.id in _RESTRICTED_AST_SYMBOLS:
++                require_ok(id(node) in allowed_restricted_ids, "AST_SYMBOL_REBIND", node.id)
 +        if isinstance(node, ast.Attribute):
-+            require_ok(node.attr not in _FORBIDDEN_AST_ATTRS, "AST_FORBIDDEN_ATTR", node.attr)
++            if isinstance(node.value, ast.Name) and node.value.id in _ALLOWED_AST_MODULE_ATTRS:
++                require_ok(node.attr in _ALLOWED_AST_MODULE_ATTRS[node.value.id], "AST_FORBIDDEN_MODULE_ATTR", node.attr)
++            else:
++                if node.attr != "__mro__" or id(node) not in allowed_mro_attr_ids:
++                    require_ok(node.attr not in _FORBIDDEN_AST_ATTRS, "AST_FORBIDDEN_ATTR", node.attr)
 +            if node.attr == "Fraction":
-+                require_ok(id(node) in allowed_fraction_ids, "AST_FRACTION_REBIND", "Fraction rebinding forbidden")
-+        if isinstance(node, ast.Call) and _is_fraction_ref(node.func):
-+            for arg in node.args:
-+                require_ok(not isinstance(arg, ast.Starred), "AST_FRACTION_STARRED", "Fraction(*args) forbidden")
-+            require_ok(len(node.args) == 2 and not node.keywords, "AST_FRACTION_ARGS", "Fraction requires 2 int args")
-+            for arg in node.args:
-+                require_ok(
-+                    not isinstance(arg, ast.JoinedStr)
-+                    and not (isinstance(arg, ast.Constant) and type(arg.value) in (str, bytes)),
-+                    "AST_FRACTION_STR",
-+                    "Fraction(str) forbidden",
-+                )
++                require_ok(id(node) in allowed_restricted_ids, "AST_SYMBOL_REBIND", "Fraction rebinding forbidden")
++        if isinstance(node, ast.Call):
++            if isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name):
++                if node.func.value.id == "json" and node.func.attr == "loads":
++                    kw_map = {kw.arg: kw.value for kw in node.keywords if kw.arg is not None}
++                    has_pf = isinstance(kw_map.get("parse_float"), ast.Name)
++                    has_pc = isinstance(kw_map.get("parse_constant"), ast.Name)
++                    require_ok(has_pf and has_pc, "AST_UNSAFE_JSON_LOADS", "json.loads requires parse_float and parse_constant")
++            if _is_fraction_ref(node.func):
++                for arg in node.args:
++                    require_ok(not isinstance(arg, ast.Starred), "AST_FRACTION_STARRED", "Fraction(*args) forbidden")
++                require_ok(len(node.args) == 2 and not node.keywords, "AST_FRACTION_ARGS", "Fraction requires 2 int args")
++                for arg in node.args:
++                    require_ok(
++                        not isinstance(arg, ast.JoinedStr)
++                        and not (isinstance(arg, ast.Constant) and (type(arg.value) is str or type(arg.value) is bytes)),
++                        "AST_FRACTION_STR",
++                        "Fraction(str) forbidden",
++                    )
 +
 +
 +def canonical_json_bytes(obj: Any) -> bytes:
@@ -2419,7 +2616,7 @@ index 0000000..8fbcd6b
 +            if contains_any_float(k) or contains_any_float(v):
 +                return True
 +        return False
-+    if isinstance(obj, (AbcSequence, AbcSet)) and not isinstance(obj, (str, bytes, bytearray)):
++    if isinstance(obj, (Sequence, Set)) and not isinstance(obj, (str, bytes, bytearray)):
 +        for item in obj:
 +            if contains_any_float(item):
 +                return True
@@ -2476,20 +2673,108 @@ index 0000000..8fbcd6b
 +                if has_forbidden_energy_claim(v, _path=_path):
 +                    return True
 +        return False
-+    if isinstance(obj, (AbcSequence, AbcSet)) and not isinstance(obj, (bytes, bytearray)):
++    if isinstance(obj, (Sequence, Set)) and not isinstance(obj, (bytes, bytearray)):
 +        for item in obj:
 +            if has_forbidden_energy_claim(item, _path=_path):
 +                return True
 +    return False
 +
 +
++def _strip_cpp_comments_and_strings(src: str) -> str:
++    return _CPP_STRIP_RE.sub(" ", src)
++
++
++def _extract_cpp_func_body(clean_src: str, header_re: Any) -> str:
++    m = header_re.search(clean_src)
++    if m is None:
++        return ""
++    start = m.end() - 1
++    depth = 0
++    for idx in range(start, len(clean_src)):
++        ch = clean_src[idx]
++        if ch == "{":
++            depth += 1
++        elif ch == "}":
++            depth -= 1
++            if depth == 0:
++                return clean_src[start : idx + 1]
++    return ""
++
++
 +def verify_cuda_scale_tokens(kernel_text: str, bench_text: str, study_text: str) -> Dict[str, bool]:
-+    for tok in _KERNEL_REQUIRED_SCALE_TOKENS:
-+        require_ok(tok in kernel_text, "KERNEL_SCALE_MISMATCH", f"missing {tok!r} in kernel source")
-+    for tok in _BENCH_REQUIRED_SCALE_TOKENS:
-+        require_ok(tok in bench_text, "BENCH_SCALE_MISMATCH", f"missing {tok!r} in bench source")
-+    for tok in _STUDY_REQUIRED_SCALE_TOKENS:
-+        require_ok(tok in study_text, "STUDY_SCALE_MISMATCH", f"missing {tok!r} in BPB study script")
++    k_clean = _strip_cpp_comments_and_strings(kernel_text)
++    k_plain_body = _extract_cpp_func_body(k_clean, _KERNEL_PLAIN_HDR_RE)
++    k_bent4_body = _extract_cpp_func_body(k_clean, _KERNEL_BENT4_HDR_RE)
++    require_ok(
++        bool(_KERNEL_PLAIN_SCALE_RE.search(k_plain_body))
++        and bool(_KERNEL_BENT4_SCALE_RE.search(k_bent4_body))
++        and bool(_KERNEL_V3_GLOBAL_RE.search(k_clean))
++        and bool(_KERNEL_V4_GLOBAL_RE.search(k_clean)),
++        "KERNEL_SCALE_MISMATCH",
++        "kernel executable FWHT scale or entrypoint missing",
++    )
++    b_clean = _strip_cpp_comments_and_strings(bench_text)
++    b_plain_body = _extract_cpp_func_body(b_clean, _BENCH_PLAIN_HDR_RE)
++    b_bent4_body = _extract_cpp_func_body(b_clean, _BENCH_BENT4_HDR_RE)
++    require_ok(
++        bool(_BENCH_PLAIN_SCALE_RE.search(b_plain_body))
++        and bool(_BENCH_BENT4_SCALE_RE.search(b_bent4_body)),
++        "BENCH_SCALE_MISMATCH",
++        "bench executable FWHT scale missing",
++    )
++    try:
++        study_tree = ast.parse(study_text)
++    except (SyntaxError, ValueError, RecursionError) as exc:
++        raise V4Monarch2VerifyError("STUDY_AST_INVALID", str(exc)) from exc
++
++    pin_counts: Dict[str, int] = {k: 0 for k in _STUDY_EXPECTED_PINS}
++    pin_values: Dict[str, str] = {}
++    has_study_h256 = False
++    has_study_sqrt32 = False
++    for stmt in study_tree.body:
++        if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name):
++            tname = stmt.targets[0].id
++            if tname in _STUDY_EXPECTED_PINS and isinstance(stmt.value, ast.Constant) and type(stmt.value.value) is str:
++                pin_values[tname] = stmt.value.value
++        if isinstance(stmt, ast.FunctionDef) and stmt.name == "run_e2e_bpb_study":
++            for sub in ast.walk(stmt):
++                if isinstance(sub, ast.Constant) and repr(sub.value) == "0.0625":
++                    has_study_h256 = True
++                if (
++                    isinstance(sub, ast.Call)
++                    and isinstance(sub.func, ast.Attribute)
++                    and isinstance(sub.func.value, ast.Name)
++                    and sub.func.value.id == "math"
++                    and sub.func.attr == "sqrt"
++                    and len(sub.args) == 1
++                    and isinstance(sub.args[0], ast.Constant)
++                    and repr(sub.args[0].value) == "32.0"
++                ):
++                    has_study_sqrt32 = True
++
++    for node in ast.walk(study_tree):
++        require_ok(not isinstance(node, ast.Assert), "STUDY_BARE_ASSERT", "bare assert in BPB study")
++        if isinstance(node, ast.Import):
++            for alias in node.names:
++                require_ok(alias.name.split(".", 1)[0] not in _STUDY_FORBIDDEN_IMPORTS, "STUDY_FORBIDDEN_IMPORT", alias.name)
++        if isinstance(node, ast.ImportFrom) and node.module is not None:
++            require_ok(node.module.split(".", 1)[0] not in _STUDY_FORBIDDEN_IMPORTS, "STUDY_FORBIDDEN_IMPORT", node.module)
++        if isinstance(node, ast.Name):
++            require_ok(node.id != "__import__", "STUDY_FORBIDDEN_IMPORT", "__import__")
++        if isinstance(node, ast.Assign):
++            for tgt in node.targets:
++                if isinstance(tgt, ast.Name) and tgt.id in pin_counts:
++                    pin_counts[tgt.id] += 1
++        if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and node.target.id in pin_counts:
++            pin_counts[node.target.id] += 1
++
++    require_ok(
++        has_study_h256
++        and has_study_sqrt32
++        and all(pin_counts[k] == 1 and pin_values.get(k) == exp for k, exp in _STUDY_EXPECTED_PINS.items()),
++        "STUDY_SCALE_MISMATCH",
++        "BPB study executable scale or pinned corpus constants mismatch",
++    )
 +    return {"cuda_and_study_scale_tokens_verified": True}
 +
 +
@@ -2571,8 +2856,15 @@ index 0000000..8fbcd6b
 +    stage_fn: Any = monarch16_stage_allones_int,
 +    encode_fn: Any = a16_encode_u16,
 +    syndrome_fn: Any = a16_syndrome_u5,
++    bos_byte: int = 33,
 +) -> Dict[str, Any]:
-+    u = [((i * 19 + 3) % 11) - 5 for i in range(256)]
++    u: List[int] = []
++    rem = 3
++    for _ in range(256):
++        u.append(rem - 5)
++        rem += 19
++        while rem >= 11:
++            rem -= 11
 +    h2 = plain_fn(plain_fn(u))
 +    require_ok(h2 == [256 * x for x in u], "ORACLE_H256_INVOLUTION", "H_256^2 != 256 I")
 +
@@ -2592,6 +2884,13 @@ index 0000000..8fbcd6b
 +        expected_kat = [(-1 if (((k & dst_idx).bit_count() ^ b4) & 1) else 1) for k in range(256)]
 +        require_ok(got_kat == expected_kat, "ORACLE_BENT4_KAT", f"src_idx={src_idx}")
 +        kat_verified += 1
++
++    # Algebraic equivalence between study BOS=256 (sp_flip=(d>>5)&1) and uint8_t byte 33 (0x21)
++    bos_equiv = all(
++        ((bos_byte & (d ^ ((d & 7) << 5))).bit_count() & 1) == ((d >> 5) & 1)
++        for d in range(256)
++    )
++    require_ok(bos_equiv, "ORACLE_BOS_EQUIV", "BOS-256 != byte-33")
 +
 +    e0 = [1 if i == 0 else 0 for i in range(256)]
 +    z1 = stage_fn(e0)
@@ -2618,6 +2917,7 @@ index 0000000..8fbcd6b
 +        "bent4_parseval_input_l2_sq": energy_u,
 +        "bent4_parseval_output_l2_sq": energy_y,
 +        "bent4_impulse_kats_verified": kat_verified,
++        "bos_256_matches_byte_33": bos_equiv,
 +        "monarch1_reach_count": r1,
 +        "monarch2_full_reach_count": r2,
 +        "secded_sec_healed": sec_healed,
@@ -2915,23 +3215,23 @@ index 0000000..8fbcd6b
 +
 +
 +def verify_on_disk(repo_root: Path) -> Dict[str, Any]:
-+    verify_pure_q_ast(read_regular_text(Path(__file__)))
-+    kernel_path = resolve_checked_rel_path(repo_root, KERNEL_CU_REL)
-+    bench_path = resolve_checked_rel_path(repo_root, BENCH_CU_REL)
-+    study_path = resolve_checked_rel_path(repo_root, BPB_STUDY_REL)
-+    ptx_path = resolve_checked_rel_path(repo_root, PTXAS_REL)
-+    res_path = resolve_checked_rel_path(repo_root, RESULTS_REL)
++    verify_pure_q_ast(decode_utf8_bytes(read_regular_bytes(Path(__file__))))
++    kernel_bytes = read_repo_regular_bytes(repo_root, KERNEL_CU_REL)
++    bench_bytes = read_repo_regular_bytes(repo_root, BENCH_CU_REL)
++    study_bytes = read_repo_regular_bytes(repo_root, BPB_STUDY_REL)
++    ptx_bytes = read_repo_regular_bytes(repo_root, PTXAS_REL)
++    res_bytes = read_repo_regular_bytes(repo_root, RESULTS_REL)
 +
-+    kernel_sha = sha256_file(kernel_path)
-+    bench_sha = sha256_file(bench_path)
-+    study_sha = sha256_file(study_path)
++    kernel_sha = hashlib.sha256(kernel_bytes).hexdigest()
++    bench_sha = hashlib.sha256(bench_bytes).hexdigest()
++    study_sha = hashlib.sha256(study_bytes).hexdigest()
 +    scale_check = verify_cuda_scale_tokens(
-+        read_regular_text(kernel_path),
-+        read_regular_text(bench_path),
-+        read_regular_text(study_path),
++        decode_utf8_bytes(kernel_bytes),
++        decode_utf8_bytes(bench_bytes),
++        decode_utf8_bytes(study_bytes),
 +    )
-+    ptx = load_strict_canonical_json(ptx_path)
-+    res = load_strict_canonical_json(res_path)
++    ptx = loads_strict_canonical_json_bytes(ptx_bytes, PTXAS_REL)
++    res = loads_strict_canonical_json_bytes(res_bytes, RESULTS_REL)
 +
 +    verify_ptxas_receipt(ptx, expected_cu_sha=kernel_sha)
 +    verify_results_receipt(
@@ -2951,8 +3251,8 @@ index 0000000..8fbcd6b
 +        "kernel_cu_sha256": kernel_sha,
 +        "bench_cu_sha256": bench_sha,
 +        "bpb_study_script_sha256": study_sha,
-+        "ptxas_file_sha256": sha256_file(ptx_path),
-+        "results_file_sha256": sha256_file(res_path),
++        "ptxas_file_sha256": hashlib.sha256(ptx_bytes).hexdigest(),
++        "results_file_sha256": hashlib.sha256(res_bytes).hexdigest(),
 +        "ptxas_receipt_sha256": ptx["receipt_sha256"],
 +        "result_sha256": res["result_sha256"],
 +        "scale_alignment": scale_check,
@@ -2970,7 +3270,7 @@ index 0000000..8fbcd6b
 +    parser.add_argument("--require-verdict", type=str, default=None, help="Fail closed unless verdict matches")
 +    args = parser.parse_args(argv)
 +
-+    root = Path(args.repo_root) if args.repo_root is not None else Path(__file__).resolve().parent.parent.parent
++    root = Path(args.repo_root) if args.repo_root is not None else Path(__file__).absolute().parent.parent.parent
 +    try:
 +        summary = verify_on_disk(root)
 +        if args.require_verdict is not None:
@@ -2981,6 +3281,9 @@ index 0000000..8fbcd6b
 +            )
 +    except V4Monarch2VerifyError as exc:
 +        sys.stderr.write(json.dumps({"status": "ERROR", "code": exc.code, "message": exc.message}, sort_keys=True) + "\n")
++        return 2
++    except (OSError, ValueError, RecursionError, MemoryError) as exc:
++        sys.stderr.write(json.dumps({"status": "ERROR", "code": "UNEXPECTED_RUNTIME_ERROR", "message": str(exc)}, sort_keys=True) + "\n")
 +        return 2
 +
 +    if args.json:
@@ -3041,7 +3344,7 @@ index 0000000..bd9d543
 +}
 diff --git a/receipts/v4_monarch2/holosphere_v4_monarch2_results.json b/receipts/v4_monarch2/holosphere_v4_monarch2_results.json
 new file mode 100644
-index 0000000..6eaa82d
+index 0000000..902d1d7
 --- /dev/null
 +++ b/receipts/v4_monarch2/holosphere_v4_monarch2_results.json
 @@ -0,0 +1,456 @@
@@ -3465,7 +3768,7 @@ index 0000000..6eaa82d
 +    "nvcc_version": "Cuda compilation tools, release 13.4, V13.4.92",
 +    "sm": "8.6"
 +  },
-+  "result_sha256": "d30b00ca26410163b92e7e1cd6ab20333a958eb0241a2afb39598c03f0c2b522",
++  "result_sha256": "3238a9abc9a9937627e2167bf71d838740e4b063070ac0ff93577cd9fa47f31c",
 +  "schema": "holosphere.v4_monarch2.e2e_results.v1",
 +  "scope_note": "Controlled 4-layer d_model=512 V=256 UTF-8 multi-context BPB study (300 steps x 4,096 tok/step across 3 seeds, evaluated at T=512/2048/8192 with FP16-rounded head weights; external UTF-8 corpus binary pinned by SHA-256 in source_bindings) paired with live uncontrolled RTX 3080 Laptop GPU (GA104M) sm_86 fused E2E megakernel replay.",
 +  "silicon_e2e_bench": {
@@ -3489,7 +3792,7 @@ index 0000000..6eaa82d
 +    "bench_cu_filename": "cuda/v4_monarch2/holosphere_v4_monarch2_live_bench.cu",
 +    "bench_cu_sha256": "6896672dc7f9719341864dc44181d87cdbe2882843b6b47a770a1b4749c93397",
 +    "bpb_study_script_filename": "cuda/v4_monarch2/holosphere_v4_monarch2_bpb_study.py",
-+    "bpb_study_script_sha256": "f8527ad669971ec99e133c8cbc1019868f62532d08bc750bcd4c057e49db5408",
++    "bpb_study_script_sha256": "7b1c2e4f2135bf1a4e5e8a5edba76ae0f1bcb21cda49fa743ce80f906dcfa81c",
 +    "corpus_eval_bin_sha256": "31fd132d888a21ecebe9e907b6c4b82e3e68e42b5a29e2839584447dcca631a0",
 +    "corpus_id": "holosphere-v3-flagship-corpus",
 +    "corpus_manifest_sha256": "a05e415f7d33ef32376ff3d9da1eede0e3f561b64094b5b91147b2696a99e9d4",
@@ -3503,10 +3806,10 @@ index 0000000..6eaa82d
 +}
 diff --git a/tests/test_holosphere_v4_monarch2_r5.py b/tests/test_holosphere_v4_monarch2_r5.py
 new file mode 100644
-index 0000000..45fb345
+index 0000000..d47fbbf
 --- /dev/null
 +++ b/tests/test_holosphere_v4_monarch2_r5.py
-@@ -0,0 +1,667 @@
+@@ -0,0 +1,830 @@
 +#!/usr/bin/env python3
 +"""R5 Causality, Tamper-Refusal, Pure-Q AST, & Energy-Policy Test Suite for HoloSphere-V4 Monarch-2 E2E.
 +
@@ -3527,6 +3830,7 @@ index 0000000..45fb345
 +import tempfile
 +import time
 +import unittest
++from unittest.mock import patch
 +
 +REPO_ROOT = Path(__file__).resolve().parent.parent
 +V4_DIR = REPO_ROOT.joinpath("cuda", "v4_monarch2")
@@ -3551,7 +3855,25 @@ index 0000000..45fb345
 +    def test_01_hardened_pure_q_ast_audit_and_negatives(self) -> None:
 +        src = V4_DIR.joinpath("verify_holosphere_v4_monarch2.py").read_text(encoding="utf-8")
 +        v4m.verify_pure_q_ast(src)
-+        v4m.verify_pure_q_ast("from fractions import Fraction\nx = Fraction(1, 2)\ny = mod.Fraction(3, 4)\nz = fn(1)\n")
++        v4m.verify_pure_q_ast(
++            "from fractions import Fraction\n"
++            "import json\n"
++            "import os\n"
++            "import re\n"
++            "x = Fraction(1, 2)\n"
++            "y = mod.Fraction(3, 4)\n"
++            "z = fn(1)\n"
++            "a = json.dumps({})\n"
++            "b = json.loads('{}', parse_float=fn, parse_constant=fn)\n"
++            "c = other.loads('{}')\n"
++            "d = fn().loads('{}')\n"
++            "e = type(x) is int\n"
++            "f = other(x) is int\n"
++            "g = any(base.__name__ == 'float' for base in type(x).__mro__)\n"
++            "k = os.O_RDONLY\n"
++            "p = re.compile('a', re.DOTALL)\n"
++            "n = (None, ..., True, 1, 's', b'b')\n"
++        )
 +
 +        self.assertCode("AST_SOURCE_TYPE", v4m.verify_pure_q_ast, 123)
 +        self.assertCode("AST_SYNTAX_ERROR", v4m.verify_pure_q_ast, "x = 1\x00\n")
@@ -3562,6 +3884,9 @@ index 0000000..45fb345
 +            ("AST_DIV_FORBIDDEN", "x /= 2\n"),
 +            ("AST_FLOORDIV_FORBIDDEN", "x = 1 // 2\n"),
 +            ("AST_FLOORDIV_FORBIDDEN", "x //= 2\n"),
++            ("AST_MOD_FORBIDDEN", "from fractions import Fraction\nx = '%.20f' % Fraction(1, 3)\n"),
++            ("AST_MOD_FORBIDDEN", "x = fmt % 1\n"),
++            ("AST_MOD_FORBIDDEN", "x %= 2\n"),
 +            ("AST_POW_FORBIDDEN", "x = 2 ** -1\n"),
 +            ("AST_BARE_ASSERT", "assert True\n"),
 +            ("AST_FORMAT_SPEC", "x = f'{1:.3f}'\n"),
@@ -3569,36 +3894,89 @@ index 0000000..45fb345
 +            ("AST_FLOAT_LITERAL", "x = 1j\n"),
 +            ("AST_FORBIDDEN_IMPORT", "import math\n"),
 +            ("AST_FORBIDDEN_IMPORT", "import decimal\n"),
++            ("AST_FORBIDDEN_IMPORT", "import _decimal\n"),
++            ("AST_FORBIDDEN_IMPORT", "import struct\n"),
++            ("AST_FORBIDDEN_IMPORT", "import random\n"),
 +            ("AST_FORBIDDEN_IMPORT", "import fractions\n"),
++            ("AST_IMPORT_ALIAS", "import json as j\n"),
++            ("AST_IMPORT_ALIAS", "import sys as s\n"),
 +            ("AST_FORBIDDEN_IMPORT", "from math import sqrt\n"),
++            ("AST_FORBIDDEN_IMPORT", "from _operator import truediv\n"),
++            ("AST_FORBIDDEN_IMPORT", "from _operator import truediv as Fraction\n"),
 +            ("AST_FORBIDDEN_IMPORT", "from importlib import import_module\n"),
++            ("AST_FORBIDDEN_IMPORT", "from json import loads as l\n"),
 +            ("AST_RELATIVE_IMPORT", "from . import helper\n"),
 +            ("AST_RELATIVE_IMPORT", "from .foo import bar\n"),
-+            ("AST_WILDCARD_IMPORT", "from os import *\n"),
++            ("AST_FORBIDDEN_IMPORT", "from os import *\n"),
 +            ("AST_FORBIDDEN_IMPORT", "from sys import modules\n"),
-+            ("AST_FRACTION_ALIAS", "from fractions import Fraction as F\n"),
-+            ("AST_FRACTION_ALIAS", "from fractions import gcd\n"),
-+            ("AST_FRACTION_REBIND", "from fractions import Fraction\nF = Fraction\nx = F('0.5')\n"),
-+            ("AST_FRACTION_REBIND", "from fractions import Fraction\nF, G = Fraction, 1\n"),
-+            ("AST_FRACTION_REBIND", "from fractions import Fraction\nF: object = Fraction\n"),
-+            ("AST_FRACTION_REBIND", "from fractions import Fraction\nx: (F := Fraction) = 1\n"),
-+            ("AST_FRACTION_REBIND", "from fractions import Fraction\nx = (F := Fraction)('0.5')\n"),
-+            ("AST_FRACTION_REBIND", "from fractions import Fraction\nx = [Fraction][0]('0.5')\n"),
-+            ("AST_FRACTION_REBIND", "F = mod.Fraction\n"),
-+            ("AST_FRACTION_REBIND", "def Fraction(a, b):\n    return a\n"),
-+            ("AST_FRACTION_REBIND", "class Fraction:\n    pass\n"),
++            ("AST_FORBIDDEN_IMPORT", "from fractions import Fraction as F\n"),
++            ("AST_FORBIDDEN_IMPORT", "from fractions import gcd\n"),
++            ("AST_FORBIDDEN_IMPORT", "from typing import *\n"),
++            ("AST_FORBIDDEN_MODULE_ATTR", "import os\nos.system('id')\n"),
++            ("AST_FORBIDDEN_MODULE_ATTR", "import ast\nast.literal_eval('1.5')\n"),
++            ("AST_FORBIDDEN_MODULE_ATTR", "import json\njson.JSONEncoder()\n"),
++            ("AST_FORBIDDEN_MODULE_ATTR", "import re\nre.sub('a', 'b', 'a')\n"),
++            ("AST_UNSAFE_JSON_LOADS", "import json\njson.loads('1.5')\n"),
++            ("AST_UNSAFE_JSON_LOADS", "import json\njson.loads('1.5', parse_float=None, parse_constant=fn)\n"),
++            ("AST_UNSAFE_JSON_LOADS", "import json\njson.loads('1.5', parse_float=False, parse_constant=fn)\n"),
++            ("AST_UNSAFE_JSON_LOADS", "import json\njson.loads('1.5', parse_float=fn, parse_constant=None)\n"),
++            ("AST_UNSAFE_JSON_LOADS", "import json\njson.loads('1.5', parse_float=fn)\n"),
++            ("AST_UNSAFE_JSON_LOADS", "import json\njson.loads('1.5', **kw)\n"),
++            ("AST_SYMBOL_REBIND", "from fractions import Fraction\nF = Fraction\nx = F('0.5')\n"),
++            ("AST_SYMBOL_REBIND", "from fractions import Fraction\nF, G = Fraction, 1\n"),
++            ("AST_SYMBOL_REBIND", "from fractions import Fraction\nF: object = Fraction\n"),
++            ("AST_SYMBOL_REBIND", "from fractions import Fraction\nx: (F := Fraction) = 1\n"),
++            ("AST_SYMBOL_REBIND", "from fractions import Fraction\nx = (F := Fraction)('0.5')\n"),
++            ("AST_SYMBOL_REBIND", "from fractions import Fraction\nx = [Fraction][0]('0.5')\n"),
++            ("AST_SYMBOL_REBIND", "F = mod.Fraction\n"),
++            ("AST_SYMBOL_REBIND", "def Fraction(a, b):\n    return a\n"),
++            ("AST_SYMBOL_REBIND", "async def Fraction(a, b):\n    return a\n"),
++            ("AST_SYMBOL_REBIND", "class Fraction:\n    pass\n"),
++            ("AST_SYMBOL_REBIND", "def f(Fraction):\n    return Fraction\n"),
++            ("AST_SYMBOL_REBIND", "def f(Fraction):\n    pass\n"),
++            ("AST_SYMBOL_REBIND", "try:\n    pass\nexcept Exception as Fraction:\n    pass\n"),
++            ("AST_SYMBOL_REBIND", "import json\nj = json\n"),
++            ("AST_SYMBOL_REBIND", "from fractions import Fraction\nx = type(Fraction(1, 1))('1.5')\n"),
++            ("AST_SYMBOL_REBIND", "t = type\n"),
++            ("AST_SYMBOL_REBIND", "x = type(1) == int\n"),
++            ("AST_SYMBOL_REBIND", "x = type(1) is int is True\n"),
++            ("AST_SYMBOL_REBIND", "x = type(1, 2) is int\n"),
++            ("AST_SYMBOL_REBIND", "x = type(1, k=2) is int\n"),
++            ("AST_SYMBOL_REBIND", "x = type(1).__name__\n"),
++            ("AST_FORBIDDEN_ATTR", "x = type(1, 2).__mro__\n"),
++            ("AST_FORBIDDEN_ATTR", "x = type(1, k=2).__mro__\n"),
++            ("AST_FORBIDDEN_ATTR", "from fractions import Fraction\nx = type(Fraction(1, 1)).__mro__[0]('0.5')\n"),
++            ("AST_FORBIDDEN_ATTR", "from fractions import Fraction\nx = [c('0.5') for c in type(Fraction(1, 1)).__mro__]\n"),
++            ("AST_FORBIDDEN_ATTR", "x = any(b.__name__ == 'float' for b in type(1).__mro__ if b)\n"),
++            ("AST_FORBIDDEN_ATTR", "x = any(b.__name__ != 'float' for b in type(1).__mro__)\n"),
++            ("AST_FORBIDDEN_ATTR", "x = any(b.__name__ == 1 for b in type(1).__mro__)\n"),
++            ("AST_FORBIDDEN_ATTR", "x = any(b.__name__ == 'float' for b in type(1).__mro__ for c in [1])\n"),
++            ("AST_FORBIDDEN_ATTR", "x = obj.__mro__\n"),
++            ("AST_FORBIDDEN_ATTR", "x = Path('a').open()\n"),
 +            ("AST_FORBIDDEN_NAME", "x = float(1)\n"),
 +            ("AST_FORBIDDEN_NAME", "x = pow(2, -1)\n"),
 +            ("AST_FORBIDDEN_NAME", "x = format(1, '.2f')\n"),
++            ("AST_FORBIDDEN_NAME", "x = divmod(5, 2)\n"),
++            ("AST_FORBIDDEN_NAME", "x = round(1)\n"),
++            ("AST_FORBIDDEN_NAME", "x = open('a')\n"),
++            ("AST_FORBIDDEN_NAME", "x = memoryview(b'12345678')\n"),
 +            ("AST_FORBIDDEN_NAME", "x = __import__('math')\n"),
 +            ("AST_FORBIDDEN_NAME", "k = 'float'\nx = getattr(__builtins__, k)(1)\n"),
 +            ("AST_FORBIDDEN_ATTR", "x = Fraction.from_float(1)\n"),
++            ("AST_FORBIDDEN_ATTR", "from fractions import Fraction\nx = Fraction(1, 2).__class__('0.5')\n"),
++            ("AST_FORBIDDEN_ATTR", "x = ().__class__.__base__.__subclasses__()\n"),
++            ("AST_FORBIDDEN_ATTR", "x = (1).real\n"),
++            ("AST_FORBIDDEN_ATTR", "x = (1).imag\n"),
++            ("AST_FORBIDDEN_ATTR", "x = (1).conjugate()\n"),
++            ("AST_FORBIDDEN_ATTR", "x = '{a:.2f}'.format_map({'a': 1})\n"),
++            ("AST_FORBIDDEN_ATTR", "x = mv.cast('d')\n"),
 +            ("AST_FORBIDDEN_ATTR", "x = (1).__truediv__(2)\n"),
 +            ("AST_FORBIDDEN_ATTR", "x = (1).__floordiv__(2)\n"),
++            ("AST_FORBIDDEN_ATTR", "x = (1).__mod__(2)\n"),
 +            ("AST_FORBIDDEN_ATTR", "x = (1).__pow__(2)\n"),
 +            ("AST_FORBIDDEN_ATTR", "x = obj.__getattribute__('float')\n"),
 +            ("AST_FORBIDDEN_ATTR", "x = '{:.2f}'.format(1)\n"),
-+            ("AST_FORBIDDEN_ATTR", "import sys\nm = sys.modules['math']\n"),
++            ("AST_FORBIDDEN_MODULE_ATTR", "import sys\nm = sys.modules['math']\n"),
 +            ("AST_FORBIDDEN_ATTR", "x = b.float(1)\n"),
 +            ("AST_FRACTION_STARRED", "from fractions import Fraction\nx = Fraction(*a)\n"),
 +            ("AST_FRACTION_STARRED", "from fractions import Fraction\nx = Fraction(*a, *b)\n"),
@@ -3656,10 +4034,26 @@ index 0000000..45fb345
 +                v4m.sha256_file(p),
 +                "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
 +            )
++            self.assertEqual(v4m.read_regular_bytes(p, max_bytes=3), b"abc")
++            self.assertCode("FILE_TOO_LARGE", v4m.read_regular_bytes, p, max_bytes=2)
 +            self.assertCode("NOT_REGULAR_FILE", v4m.read_regular_bytes, tdp)
-+            bad_utf8 = tdp.joinpath("bad.txt")
-+            bad_utf8.write_bytes(b"\xff\xfe")
-+            self.assertCode("READ_OR_PARSE_ERROR", v4m.read_regular_text, bad_utf8)
++            fifo_p = tdp.joinpath("pipe.fifo")
++            os.mkfifo(str(fifo_p))
++            self.assertCode("NOT_REGULAR_FILE", v4m.read_regular_bytes, fifo_p)
++            self.assertCode("READ_OR_PARSE_ERROR", v4m.decode_utf8_bytes, b"\xff\xfe")
++            with patch("os.open", side_effect=PermissionError("denied")):
++                self.assertCode("READ_OR_PARSE_ERROR", v4m.read_regular_bytes, p)
++            with patch("os.open", side_effect=OSError(40, "Too many levels of symbolic links")):
++                self.assertCode("SYMLINK_FORBIDDEN", v4m.read_regular_bytes, p)
++            with patch("os.read", side_effect=OSError("io fail")):
++                self.assertCode("READ_OR_PARSE_ERROR", v4m.read_regular_bytes, p)
++
++        # Pre-json.loads raw depth guard (32 OK, 33 & 5000 fail closed; escaped quotes inside string ignored)
++        v4m._check_json_raw_depth("[" * 32 + "]" * 32)
++        v4m._check_json_raw_depth('{"a": "\\"' + "{" * 50 + '\\""}')
++        self.assertCode("JSON_DEPTH_LIMIT", v4m._check_json_raw_depth, "[" * 33 + "]" * 33)
++        self.assertCode("JSON_DEPTH_LIMIT", v4m._check_json_raw_depth, "{" * 33 + "}" * 33)
++        self.assertCode("JSON_DEPTH_LIMIT", v4m.loads_strict_canonical_json_bytes, ("[" * 5000 + "]" * 5000).encode("ascii"), "deep.json")
 +
 +        bad_values = (
 +            "45.2 W", "45W", "45.2 W.", "45.2W!", "W?", "[W]", "45.2\u00d7W", "45.2-W", "45.2 [W]",
@@ -3677,9 +4071,10 @@ index 0000000..45fb345
 +            "45\ufeffW", "45\u00adW",
 +            "j/tok", "1 j/ tok", "tokens_per_joule", "x_nvml_y", "wa\u0000tt",
 +            "45.0% of stock power", "energy per token", "power-savings", "W 45.2",
-+            "forty-five watts", "fifty watts", "ten joules", "energy: 12", "power: 45",
-+            "power = 120", "W/tok", "250 W/ token", "250 W / token", "mW/tok", "tok_per_mwh",
-+            "nvmlDeviceGetTotalEnergyConsumption", "wattage",
++            "forty-five watts", "fortyfive watts", "fifty watts", "ten joules",
++            "energy: 12", "energy 12", "power: 45", "power 45", "power = 120",
++            "wattage: 45", "2.25 A at 20 V", "W/tok", "250 W/ token", "250 W / token",
++            "mW/tok", "tok_per_mwh", "rapluj", "nvmlDeviceGetTotalEnergyConsumption", "wattage",
 +        )
 +        good_values = (
 +            "5 ms", "latency 12", "70 C", "78\u00b0C", "70/78/85 C knees", "5 C deadband",
@@ -3692,14 +4087,18 @@ index 0000000..45fb345
 +            "q4-w3", "W-2", "W12", "kW12", "bench w/ perf counters", "taskset -c 3 w/ 5 reps",
 +            "12 ms/tok", "sm_clock 2100 MHz", "0.9 V", "1024 MiB/s",
 +            "j = 3", "i = 1, j = 3", "w = 7", "3 w/o pinning", "run 3 W/O cache",
-+            "w/ tokens", "j = 3 w/o pinning",
++            "w/ tokens", "3 w/5 reps", "j = 3 w/o pinning",
 +        )
-+        self.assertEqual(len(bad_values), 96)
-+        self.assertEqual(len(good_values), 57)
++        self.assertEqual(len(bad_values), 102)
++        self.assertEqual(len(good_values), 58)
 +        for bad in bad_values:
 +            self.assertTrue(v4m.is_forbidden_energy_value(bad), f"must reject {bad!r}")
 +        for good in good_values:
 +            self.assertFalse(v4m.is_forbidden_energy_value(good), f"false positive on {good!r}")
++
++        self.assertFalse(v4m.is_forbidden_energy_key_name("empowerment_score"))
++        self.assertTrue(v4m.is_forbidden_energy_key_name("powerdraw"))
++        self.assertTrue(v4m.is_forbidden_energy_key_name("avgpower"))
 +
 +        # Linear-time ReDoS stress guard across adversarial separator/digit inputs (CPU process_time)
 +        t0 = time.process_time()
@@ -3720,6 +4119,7 @@ index 0000000..45fb345
 +            v4m.has_forbidden_energy_claim(
 +                {
 +                    "energy_power_status": v4m.ENERGY_POLICY_STATUS,
++                    "empowerment_score": 100,
 +                    "kernels": {v4m.V4_E2E_SYMBOL: {"registers": 55}},
 +                    "ok": list(good_values),
 +                    "t": ("sm_86",),
@@ -3736,6 +4136,7 @@ index 0000000..45fb345
 +            {"max_45w": 1},
 +            {"pwr": 1},
 +            {"rapl": "ok"},
++            {"rapluj": 1},
 +            {"nvml": "ok"},
 +            {"nvidia_smi": "ok"},
 +            {"w_per_tok": 1},
@@ -3751,6 +4152,7 @@ index 0000000..45fb345
 +    def test_03_pure_z_holosphere_v4_oracles_and_kat_negatives(self) -> None:
 +        o = v4m.verify_holosphere_v4_oracles()
 +        self.assertTrue(o["h256_involution_verified"])
++        self.assertTrue(o["bos_256_matches_byte_33"])
 +        self.assertEqual(o["bent4_impulse_kats_verified"], 6)
 +        self.assertEqual(o["monarch1_reach_count"], 16)
 +        self.assertEqual(o["monarch2_full_reach_count"], 256)
@@ -3768,6 +4170,7 @@ index 0000000..45fb345
 +
 +        self.assertCode("ORACLE_H256_INVOLUTION", v4m.verify_holosphere_v4_oracles, plain_fn=lambda u: [0] * 256)
 +        self.assertCode("ORACLE_PARSEVAL_FAIL", v4m.verify_holosphere_v4_oracles, bent4_fn=lambda u: [0] * 256)
++        self.assertCode("ORACLE_BOS_EQUIV", v4m.verify_holosphere_v4_oracles, bos_byte=34)
 +
 +        # Energy-preserving wrong transforms (pass Parseval, MUST fail 6-impulse signed-Hadamard KAT)
 +        def _bent4_no_sign(u):
@@ -3836,9 +4239,27 @@ index 0000000..45fb345
 +        b_txt = REPO_ROOT.joinpath(v4m.BENCH_CU_REL).read_text(encoding="utf-8")
 +        s_txt = REPO_ROOT.joinpath(v4m.BPB_STUDY_REL).read_text(encoding="utf-8")
 +        self.assertTrue(v4m.verify_cuda_scale_tokens(k_txt, b_txt, s_txt)["cuda_and_study_scale_tokens_verified"])
++
++        # Comment-only, #if 0, string-literal, and missing-entrypoint fakes MUST fail closed
++        self.assertCode("KERNEL_SCALE_MISMATCH", v4m.verify_cuda_scale_tokens, "// 0.0625f\n// 0.17677669529663688f\n__global__ void fake() {}", b_txt, s_txt)
++        self.assertCode("KERNEL_SCALE_MISMATCH", v4m.verify_cuda_scale_tokens, "float fwht256_plain_8warp_raw(float v) { v *= 0.0625f;", b_txt, s_txt)
++        self.assertCode("KERNEL_SCALE_MISMATCH", v4m.verify_cuda_scale_tokens, "#if 0\n" + k_txt + "\n#endif\n", b_txt, s_txt)
 +        self.assertCode("KERNEL_SCALE_MISMATCH", v4m.verify_cuda_scale_tokens, k_txt.replace("0.0625f", "0.25f"), b_txt, s_txt)
++        self.assertCode("KERNEL_SCALE_MISMATCH", v4m.verify_cuda_scale_tokens, k_txt.replace("0.17677669529663688f", "0.25f"), b_txt, s_txt)
++        self.assertCode("KERNEL_SCALE_MISMATCH", v4m.verify_cuda_scale_tokens, k_txt.replace("holosphere_v3_e2e_scalar_fwht_sm86(", "fake_v3("), b_txt, s_txt)
++        self.assertCode("KERNEL_SCALE_MISMATCH", v4m.verify_cuda_scale_tokens, k_txt.replace("holosphere_v4_e2e_monarch2_bias_fwht_sm86(", "fake_v4("), b_txt, s_txt)
++        self.assertCode("BENCH_SCALE_MISMATCH", v4m.verify_cuda_scale_tokens, k_txt, 'const char* s = "acc * 0.0625; inv_sqrt32 = 1.0 / std::sqrt(32.0);";', s_txt)
 +        self.assertCode("BENCH_SCALE_MISMATCH", v4m.verify_cuda_scale_tokens, k_txt, b_txt.replace("0.0625", "0.25"), s_txt)
++        self.assertCode("BENCH_SCALE_MISMATCH", v4m.verify_cuda_scale_tokens, k_txt, b_txt.replace("std::sqrt(32.0)", "std::sqrt(16.0)"), s_txt)
++        self.assertCode("STUDY_AST_INVALID", v4m.verify_cuda_scale_tokens, k_txt, b_txt, "def (\n")
++        self.assertCode("STUDY_BARE_ASSERT", v4m.verify_cuda_scale_tokens, k_txt, b_txt, s_txt + "\nassert True\n")
++        self.assertCode("STUDY_FORBIDDEN_IMPORT", v4m.verify_cuda_scale_tokens, k_txt, b_txt, s_txt + "\nimport subprocess\n")
++        self.assertCode("STUDY_FORBIDDEN_IMPORT", v4m.verify_cuda_scale_tokens, k_txt, b_txt, s_txt + "\nfrom ctypes import CDLL\n")
++        self.assertCode("STUDY_FORBIDDEN_IMPORT", v4m.verify_cuda_scale_tokens, k_txt, b_txt, s_txt + "\nx = __import__('os')\n")
++        self.assertCode("STUDY_SCALE_MISMATCH", v4m.verify_cuda_scale_tokens, k_txt, b_txt, s_txt + "\nif False:\n    CORPUS_ID = 'fake'\n")
++        self.assertCode("STUDY_SCALE_MISMATCH", v4m.verify_cuda_scale_tokens, k_txt, b_txt, s_txt + "\nCORPUS_ID: str = 'fake'\n")
 +        self.assertCode("STUDY_SCALE_MISMATCH", v4m.verify_cuda_scale_tokens, k_txt, b_txt, s_txt.replace("0.0625", "0.25"))
++        self.assertCode("STUDY_SCALE_MISMATCH", v4m.verify_cuda_scale_tokens, k_txt, b_txt, s_txt.replace("math.sqrt(32.0)", "math.sqrt(16.0)"))
 +
 +        ptx = v4m.load_strict_canonical_json(REPO_ROOT.joinpath(v4m.PTXAS_REL))
 +        res = v4m.load_strict_canonical_json(REPO_ROOT.joinpath(v4m.RESULTS_REL))
@@ -4053,7 +4474,7 @@ index 0000000..45fb345
 +            r_bad = _resign(r_bad, "result_sha256")
 +            self.assertCode("RESULTS_GATES_MISMATCH", v4m.verify_results_receipt, r_bad, p_bad)
 +
-+    def test_05_cli_subprocess_symlinks_and_raw_byte_tamper_handling(self) -> None:
++    def test_05_cli_subprocess_symlinks_fifos_and_raw_byte_tamper_handling(self) -> None:
 +        buf = io.StringIO()
 +        with contextlib.redirect_stdout(buf):
 +            self.assertEqual(v4m.main(["--check", "--json"]), 0)
@@ -4088,9 +4509,17 @@ index 0000000..45fb345
 +            self.assertEqual(v4m.main(["--check", "--require-verdict", "FALSIFIED"]), 2)
 +        self.assertEqual(json.loads(err_v.getvalue())["code"], "VERDICT_REQUIREMENT_FAILED")
 +
++        # Unexpected runtime error in main() exits RC=2 with structured JSON (zero traceback)
++        with patch.object(v4m, "verify_on_disk", side_effect=OSError("disk io fail")):
++            err_u = io.StringIO()
++            with contextlib.redirect_stderr(err_u):
++                self.assertEqual(v4m.main(["--check"]), 2)
++            self.assertEqual(json.loads(err_u.getvalue())["code"], "UNEXPECTED_RUNTIME_ERROR")
++
 +        with tempfile.TemporaryDirectory() as td:
 +            tdp = Path(td)
 +            self.assertCode("MISSING_FILE", v4m.load_strict_canonical_json, tdp.joinpath("missing.json"))
++            self.assertCode("MISSING_FILE", v4m.read_repo_regular_bytes, tdp.joinpath("no_such_root"), v4m.PTXAS_REL)
 +            err = io.StringIO()
 +            with contextlib.redirect_stderr(err):
 +                self.assertEqual(v4m.main(["--check", "--repo-root", str(tdp)]), 2)
@@ -4108,6 +4537,11 @@ index 0000000..45fb345
 +                dst.parent.mkdir(parents=True, exist_ok=True)
 +                dst.write_bytes(REPO_ROOT.joinpath(rel).read_bytes())
 +            self.assertEqual(v4m.verify_on_disk(tdp)["status"], "PASS")
++            self.assertCode("MISSING_FILE", v4m.read_repo_regular_bytes, tdp, "receipts/v4_monarch2/nope.json")
++            with patch("os.open", side_effect=PermissionError("denied")):
++                self.assertCode("READ_OR_PARSE_ERROR", v4m.read_repo_regular_bytes, tdp, v4m.PTXAS_REL)
++            with patch("os.open", side_effect=OSError(40, "Too many levels of symbolic links")):
++                self.assertCode("SYMLINK_FORBIDDEN", v4m.read_repo_regular_bytes, tdp, v4m.PTXAS_REL)
 +
 +            # 1-byte tamper on standalone BPB study script must fail closed
 +            study_dst = tdp.joinpath(v4m.BPB_STUDY_REL)
@@ -4142,9 +4576,38 @@ index 0000000..45fb345
 +            os.symlink(str(real_sub), str(tdp.joinpath("receipts", "v4_monarch2")))
 +            self.assertCode("SYMLINK_FORBIDDEN", v4m.verify_on_disk, tdp)
 +            tdp.joinpath("receipts", "v4_monarch2").unlink()
++            tdp.joinpath("receipts", "v4_monarch2").write_bytes(b"not a dir")
++            self.assertCode("READ_OR_PARSE_ERROR", v4m.verify_on_disk, tdp)
++            tdp.joinpath("receipts", "v4_monarch2").unlink()
 +            real_sub.rename(tdp.joinpath("receipts", "v4_monarch2"))
 +
++            # Non-blocking FIFO refusal inside repo tree (must not hang!)
 +            res_dst = tdp.joinpath(v4m.RESULTS_REL)
++            saved_res = res_dst.read_bytes()
++            res_dst.unlink()
++            os.mkfifo(str(res_dst))
++            self.assertCode("NOT_REGULAR_FILE", v4m.verify_on_disk, tdp)
++            res_dst.unlink()
++            res_dst.write_bytes(saved_res)
++
++            # Permission errors on subdir / leaf open inside dir_fd traversal
++            orig_open = os.open
++
++            def _fail_subdir(path, flags, *a, **kw):
++                if path == "v4_monarch2":
++                    raise PermissionError("subdir denied")
++                return orig_open(path, flags, *a, **kw)
++
++            def _fail_leaf(path, flags, *a, **kw):
++                if path == "holosphere_v4_monarch2_ptxas_receipt.json":
++                    raise PermissionError("leaf denied")
++                return orig_open(path, flags, *a, **kw)
++
++            with patch("os.open", side_effect=_fail_subdir):
++                self.assertCode("READ_OR_PARSE_ERROR", v4m.read_repo_regular_bytes, tdp, v4m.PTXAS_REL)
++            with patch("os.open", side_effect=_fail_leaf):
++                self.assertCode("READ_OR_PARSE_ERROR", v4m.read_repo_regular_bytes, tdp, v4m.PTXAS_REL)
++
 +            res_raw = REPO_ROOT.joinpath(v4m.RESULTS_REL).read_text(encoding="utf-8")
 +            dup_raw = "{\n  \"energy_power_status\": \"45.2 W claimed via RAPL\",\n" + res_raw[2:]
 +            res_dst.write_text(dup_raw, encoding="utf-8")
@@ -4153,6 +4616,9 @@ index 0000000..45fb345
 +            res_dst.write_text("{\"x\": NaN}\n", encoding="utf-8")
 +            self.assertCode("NON_FINITE_JSON", v4m.verify_on_disk, tdp)
 +
++            res_dst.write_text("{\"x\": 1.5}\n", encoding="utf-8")
++            self.assertCode("FLOAT_JSON_FORBIDDEN", v4m.verify_on_disk, tdp)
++
 +            res_dst.write_text("{\"x\": " + ("9" * 4400) + "}\n", encoding="utf-8")
 +            err_big = io.StringIO()
 +            with contextlib.redirect_stderr(err_big):
@@ -4160,7 +4626,7 @@ index 0000000..45fb345
 +            self.assertEqual(json.loads(err_big.getvalue())["code"], "INT_DIGIT_LIMIT")
 +
 +            res_dst.write_text("{\"x\": 1e400}\n", encoding="utf-8")
-+            self.assertCode("READ_OR_PARSE_ERROR", v4m.verify_on_disk, tdp)
++            self.assertCode("FLOAT_JSON_FORBIDDEN", v4m.verify_on_disk, tdp)
 +
 +            res_dst.write_bytes(REPO_ROOT.joinpath(v4m.RESULTS_REL).read_bytes() + b"\n")
 +            self.assertCode("RAW_JSON_NOT_CANONICAL", v4m.verify_on_disk, tdp)

@@ -1,6 +1,6 @@
 diff --git a/studies/exact_farkas_delsarte_bench/README.md b/studies/exact_farkas_delsarte_bench/README.md
 new file mode 100644
-index 0000000..8c33dc6
+index 0000000..8015e12
 --- /dev/null
 +++ b/studies/exact_farkas_delsarte_bench/README.md
 @@ -0,0 +1,31 @@
@@ -14,8 +14,8 @@ index 0000000..8c33dc6
 +
 +## Key Security, Purity, & Benchmarking Highlights
 +
-+- **Hardened Pure-$\mathbb{Z}/\mathbb{Q}$ AST Self-Audit:** Counts visited AST nodes, wraps malformed-source `SyntaxError`/`ValueError` fail-closed (`AST_SYNTAX_ERROR`), and rejects `ast.Div` (`/` and `/=`), `float`/`complex` literals and bare `Name` bindings (`float`, `complex`, `eval`, `exec`, `getattr`, `__import__`, `__builtins__`), negative or non-constant exponents in `ast.Pow` (`**` and `**=`) and 2-argument positional `pow(...)`, dunder float/division/power/reflection attributes (`__truediv__`, `__rtruediv__`, `__itruediv__`, `__pow__`, `__rpow__`, `__ipow__`, `__float__`, `__complex__`, `__getattribute__`, `__getattr__`, `__dict__`, `from_float`, `from_decimal`, `modules`, `time`, `perf_counter`, `sleep`), `sys.modules` / `from sys import ...`, aliased `import ... as ...`, local value-position aliasing or rebinding of `Fraction`/`pow`/`sys`/`time`/`math` (`F = Fraction`, `s = sys`, `t = time`), bare `import fractions` or aliased `from fractions import Fraction as ...`, 1-arg or string `Fraction(...)`, `time.*` outside `perf_counter_ns`, `math.*` outside `gcd`/`isqrt`, and bare `assert`s.
-+- **Strict JSON, Closed Allowlists, Depth Cap, & Pinned Raw-Bytes Binding:** Enforces `object_pairs_hook` duplicate-key rejection, iterative `MAX_JSON_DEPTH = 32` depth capping, strict top-level and nested key allowlists, zero floats, canonical ASCII rational parsing, host path leak rejection, NUL/control-char-stripped power/energy telemetry rejection (`energy_power_status = "UNCONTROLLED_LAPTOP_NOT_CLAIMED"`), exact nanosecond accounting (`total_benchmark_ns == measured_components_sum_ns + unmeasured_setup_and_verify_ns`), `--require-pinned` SHA-256 verification, and exact raw-bytes SHA-256 parity.
++- **Closed-Allowlist Pure-$\mathbb{Z}/\mathbb{Q}$ AST Self-Audit:** Reads its own source via `O_NOFOLLOW | O_NONBLOCK` + `fstat(S_ISREG)`, counts visited AST nodes, wraps malformed-source `SyntaxError`/`ValueError` fail-closed (`AST_SYNTAX_ERROR`), and rejects `ast.Div` (`/` and `/=`), `ast.FloorDiv` (`//` and `//=`), `ast.Mod` (`%` and `%=`), `ast.FormattedValue.format_spec`, `float`/`complex` literals and bare `Name` bindings (`float`, `complex`, `format`, `divmod`, `round`, `open`, `eval`, `exec`, `getattr`, `__import__`, `__builtins__`), negative or non-constant exponents in `ast.Pow` (`**` and `**=`) and 2-argument positional `pow(...)`, reflection/formatting/dunder attributes (`.real`, `.imag`, `.conjugate`, `__class__`, `__base__`, `__subclasses__`, `__globals__`, `__format__`, `__truediv__`, `__floordiv__`, `__mod__`, `__pow__`, `__float__`, `__complex__`, `__getattribute__`, `__getattr__`, `__dict__`, `from_float`, `from_decimal`, `fromhex`, `as_integer_ratio`, `format`, `modules`, `time`, `perf_counter`, `sleep`), unallowlisted imports/from-imports/relative imports/wildcards/aliases, unguarded `json.loads(...)` lacking `parse_float=`, local value-position aliasing or rebinding of `Fraction`/`pow`/`type`/`math`/`sys`/`time`/`json`/`os`, 1-arg or string/starred `Fraction(...)`, and bare `assert`s.
++- **Strict Non-Symlink JSON, Closed Allowlists, Depth/Digit/Size Caps, & Pinned Raw-Bytes Binding:** `load_strict_json` enforces `O_NOFOLLOW | O_NONBLOCK` + `fstat(S_ISREG)` refusal on symlinks/directories/FIFOs, `1 MiB` streaming byte cap, pre-`json.loads` raw nesting depth cap (`MAX_JSON_DEPTH = 32`), `MAX_INT_DIGITS = 1024` integer/rational digit cap, `object_pairs_hook` duplicate-key rejection, zero floats/NaN/Inf, host path leak rejection, and linear-time NUL/control-char-stripped power/energy telemetry rejection (`energy_power_status = "UNCONTROLLED_LAPTOP_NOT_CLAIMED"`). Callers (`check_certificate_artifact`, `check_benchmark_artifact`) enforce closed top-level and nested key allowlists, exact nanosecond accounting (`total_benchmark_ns == measured_components_sum_ns + unmeasured_setup_and_verify_ns`), `--require-pinned` SHA-256 verification, and exact raw-bytes SHA-256 parity.
 +- **Honest Monotonic Wall-Clock Results (`wallclock_benchmark_receipt.json`, `time.perf_counter_ns`, `0.562 s << 300 s` budget; `0.497 s` measured loops + `0.065 s` warm-up/setup/residual verification):**
 +  - On dense integer basis systems (`dim = 12, 16, 20`, 1 untimed warm-up + 5 repeats), checked-divisibility fraction-free integer elimination beats naive dense `Fraction` pivoting by **`3.15x` -> `3.74x` -> `4.15x`** and exact `O(n^2)` residual verification reaches **`10.09x`** at `dim = 20`.
 +  - On the `N = 48` structured Quotient-LP (`240` edges, 5 repeats), sparse `O(|E| + N)` exact-$\mathbb{Q}$ Farkas verification (`5.54 ms`) beats naive dense `Fraction` basis solving (`188.14 ms`) by **`33.94x`**, dense `O(M N)` matrix checking (`142.51 ms`) by **`25.71x`**, and checked fraction-free elimination (`51.35 ms`) by **`9.26x`**.
@@ -37,14 +37,14 @@ index 0000000..8c33dc6
 +```
 diff --git a/studies/exact_farkas_delsarte_bench/REPORT.md b/studies/exact_farkas_delsarte_bench/REPORT.md
 new file mode 100644
-index 0000000..0ace496
+index 0000000..326043e
 --- /dev/null
 +++ b/studies/exact_farkas_delsarte_bench/REPORT.md
 @@ -0,0 +1,79 @@
 +# Technical Report: Exact-$\mathbb{Q}$ Farkas & Delsarte Dual-Certificate Verification and Monotonic Wall-Clock Benchmark
 +
 +- **Study Bundle:** `studies/exact_farkas_delsarte_bench/`
-+- **Execution Regime:** Pure Python 3 stdlib (`int`, `fractions.Fraction`, `math.gcd`, `math.isqrt` only), single-thread CPU-only (`CUDA_VISIBLE_DEVICES=""`, `OPENBLAS_NUM_THREADS=1`, `OMP_NUM_THREADS=1`), monotonic wall-clock `time.perf_counter_ns` (not `process_time_ns`), `energy_power_status = UNCONTROLLED_LAPTOP_NOT_CLAIMED` (zero power or energy telemetry claimed or reported).
++- **Execution Regime:** Pure Python 3 stdlib (exact arithmetic strictly via `int`, `fractions.Fraction`, `math.gcd`, `math.isqrt`; stdlib CLI/IO/AST/policy modules `argparse`, `ast`, `collections.deque`, `hashlib`, `json`, `os`, `pathlib.Path`, `re`, `stat`, `sys`, `time.perf_counter_ns`, `typing`, `unicodedata`), single-thread CPU-only (`CUDA_VISIBLE_DEVICES=""`, `OPENBLAS_NUM_THREADS=1`, `OMP_NUM_THREADS=1`), monotonic wall-clock `time.perf_counter_ns` (not `process_time_ns`), `energy_power_status = UNCONTROLLED_LAPTOP_NOT_CLAIMED` (zero power or energy telemetry claimed or reported).
 +- **Canonical Self-Bound & Pinned Artifacts:**
 +  - Deterministic certificate: `exact_farkas_delsarte_certificate.json` (`payload_sha256 = 2b619307fd3cc0b12636921152f9d2ee4b0d5102bbefeef776b57aa8fef92cd3`, `certificate_sha256 = 29b99332981c2ad709a7d778e42b60cc82c1f73cc8697788239e4db129335673`).
 +  - Live integer-nanosecond benchmark receipt: `wallclock_benchmark_receipt.json` (`payload_sha256 = 9e6aab8c060200595a2dfd2c8bbe9a000f65bb9db9f2652e1f101893115c6a9d`, `benchmark_sha256 = ddb8d4f75ecd3eda8cffb4329a8b0a778a7a6985dd3094e98692dab2cfcdc6f9`).
@@ -53,9 +53,9 @@ index 0000000..0ace496
 +
 +## 1. Hardened Pure-$\mathbb{Z}/\mathbb{Q}$ AST Purity & Strict JSON Binding
 +
-+`verify_exact_farkas_delsarte.py` runs an internal AST self-audit (`verify_ast_purity`) during every `--write` and `--check`:
-+- Counts all visited AST nodes (`visited_nodes > 0`), wraps malformed-source `SyntaxError`/`ValueError` fail-closed (`AST_SYNTAX_ERROR`), and rejects `ast.Div` (`/` and `/=`), `float`/`complex` literals, bare `Name` bindings for `float`/`complex`/`eval`/`exec`/`getattr`/`__import__`/`__builtins__`, negative or non-constant exponents in `ast.Pow` (`**` and `**=`) and 2-argument positional `pow(...)`, dunder division/power/float/reflection attributes (`__truediv__`, `__rtruediv__`, `__itruediv__`, `__pow__`, `__rpow__`, `__ipow__`, `__float__`, `__complex__`, `__getattribute__`, `__getattr__`, `__dict__`, `from_float`, `from_decimal`, `modules`, `time`, `perf_counter`, `sleep`), `sys.modules` / `from sys import ...`, aliased `import ... as ...`, local value-position aliasing or rebinding of `Fraction`/`pow`/`sys`/`time`/`math` (`F = Fraction`, `s = sys`, `t = time`), bare `import fractions`, aliased `from fractions import Fraction as ...`, 1-argument or string `Fraction(...)`, `time.*` outside `perf_counter_ns`, `math.*` outside `gcd`/`isqrt`, forbidden numeric/reflection imports (`numpy`, `scipy`, `decimal`, `cmath`, `statistics`, `operator`, `importlib`, `ctypes`), and bare `assert`s.
-+- Strict JSON loading (`load_strict_json`) enforces `object_pairs_hook` duplicate-key rejection, iterative `MAX_JSON_DEPTH = 32` depth capping (zero `RecursionError`), closed top-level and nested key allowlists, zero floats, canonical reduced ASCII rational strings (`parse_q_str`), host path leak rejection, NUL/control-char-stripped power/energy telemetry rejection (`RAPL`/`NVML`/`nvidia-smi`/`j/tok`/`energy per token`/SI units), `--require-pinned` SHA-256 verification across CLI modes (rejected fail-closed on live `--benchmark`), and exact raw-bytes SHA-256 verification against canonical serialization.
++`verify_exact_farkas_delsarte.py` runs an internal closed-allowlist AST self-audit (`verify_ast_purity`) over non-symlink source bytes (`read_regular_bytes_nofollow(Path(__file__))`) during every `--write` and `--check`:
++- Counts all visited AST nodes (`visited_nodes > 0`), wraps malformed-source `SyntaxError`/`ValueError` fail-closed (`AST_SYNTAX_ERROR`), and rejects `ast.Div` (`/` and `/=`), `ast.FloorDiv` (`//` and `//=`), `ast.Mod` (`%` and `%=`), `ast.FormattedValue.format_spec` (`f"{1:.3f}"`), `float`/`complex` literals, bare `Name` bindings for `float`/`complex`/`format`/`divmod`/`round`/`open`/`memoryview`/`eval`/`exec`/`getattr`/`__import__`/`__builtins__`, negative or non-constant exponents in `ast.Pow` (`**` and `**=`) and 2-argument positional `pow(...)`, reflection/formatting/dunder attributes (`.real`, `.imag`, `.conjugate`, `cast`, `literal_eval`, `__class__`, `__base__`, `__bases__`, `__mro__` outside the exact `_is_float_or_complex` `GeneratorExp`, `__subclasses__`, `__globals__`, `__format__`, `__truediv__`, `__floordiv__`, `__mod__`, `__pow__`, `__float__`, `__complex__`, `__getattribute__`, `__getattr__`, `__dict__`, `from_float`, `from_decimal`, `fromhex`, `as_integer_ratio`, `format`, `format_map`, `modules`, `time`, `perf_counter`, `sleep`), unallowlisted imports/from-imports/wildcards/relative imports/import aliases (closed allowlists `ALLOWED_IMPORT_MODULES`, `ALLOWED_FROM_IMPORTS`, `ALLOWED_MODULE_ATTRS`), unguarded `json.loads(...)` lacking `ast.Name`-bound `parse_float=` and `parse_constant=`, local value-position aliasing or rebinding of `Fraction`/`pow`/`type`/`math`/`sys`/`time`/`json`/`os`, 1-argument or string/starred `Fraction(...)`, and bare `assert`s.
++- Strict JSON loading (`load_strict_json` + `read_regular_bytes_nofollow` / `write_regular_bytes_nofollow`) enforces `O_NOFOLLOW | O_NONBLOCK` + `fstat(S_ISREG)` symlink/FIFO/directory refusal, `1 MiB` (`MAX_FILE_BYTES`) streaming byte cap, pre-`json.loads` raw nesting depth cap (`_check_json_raw_depth` + iterative `check_json_tree_clean`, `MAX_JSON_DEPTH = 32`), `MAX_INT_DIGITS = 1024` integer and rational digit bounds, `object_pairs_hook` duplicate-key rejection, zero floats/NaN/Inf, host path leak rejection, and NUL/control-char-stripped linear-time power/energy telemetry rejection (`RAPL`/`NVML`/`nvidia-smi`/`j/tok`/`W/tok`/`energy: 12`/SI units). Callers (`check_certificate_artifact` and `check_benchmark_artifact`) additionally enforce closed top-level and nested key allowlists, `--require-pinned` SHA-256 verification across CLI modes (rejected fail-closed on live `--benchmark`), and exact raw-bytes SHA-256 parity against canonical serialization.
 +
 +---
 +
@@ -65,7 +65,7 @@ index 0000000..0ace496
 +
 +For binary codes with $n = 2m$ and $d = m$, the exact Krawtchouk dual polynomial $F(i) = 1 + K_1(i) + \frac{1}{m} K_2(i) = \frac{2}{m}(m - i)(2m - i)$ yields dual multipliers $y_1 = 1, y_2 = 1/m, y_{k \ge 3} = 0$ matching the primal Plotkin/Hadamard/Reed–Muller distance distribution $A_m^* = 4m - 2, A_{2m}^* = 1$ with `0/1` duality gap, full active-support rank `2/2` (checked exact Bareiss divisibility), and exact `1/1` (`100%`) gain retention under row/column permutations:
 +
-+| Instance `(n, d)` | Singleton | Hamming | Exact Delsarte Bound | Tightening vs. Hamming | Dual Nonzeros `(y_1, y_2)` | Active Rank | Obfuscated Perm Retention |
++| Instance `(n, d)` | Singleton | Hamming | Exact Delsarte Bound (`1 + dual_obj`) | Tightening vs. Hamming | Dual Nonzeros `(y_1, y_2)` | Active Rank | Obfuscated Perm Retention |
 +| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 +| `(8, 4)` ($H_8$) | `32` | `28` | **`16/1`** | `12/1` | `(1/1, 1/4)` | `2/2` | — |
 +| `(12, 6)` ($H_{12}$) | `128` | `51` | **`24/1`** | `27/1` | `(1/1, 1/6)` | `2/2` | — |
@@ -87,7 +87,7 @@ index 0000000..0ace496
 +
 +## 3. Monotonic Wall-Clock Benchmark & Honest Small-Control Slowdown (`wallclock_benchmark_receipt.json`)
 +
-+Measured via integer `time.perf_counter_ns()` with 1 untimed warm-up per section, exact cross-checked solutions ($x_j = j + 1$ and $x = h^*$) and zero-residual verification, and exact nanosecond accounting (`measured_components_sum_ns = 497,382,822 ns` + `unmeasured_setup_and_verify_ns = 64,974,476 ns` == `total_benchmark_ns = 562,357,298 ns` = **`0.562 s << 300 s`**):
++Measured via integer `time.perf_counter_ns()` with untimed 1-iteration warm-ups for both linear solvers (`dim = 12, 16, 20`), both `N = 48` verifiers (`verify_quotient_lp_sparse_q` and `verify_lp_primal_dual_q`; the `48x48` active-basis solvers run directly across 5 repeats), and both `N = 6` control paths, with exact cross-checked solutions ($x_j = j + 1$ and $x = h^*$), zero-residual verification, and exact nanosecond accounting (`measured_components_sum_ns = 497,382,822 ns` + `unmeasured_setup_and_verify_ns = 64,974,476 ns` == `total_benchmark_ns = 562,357,298 ns` = **`0.562 s << 300 s`**):
 +
 +### 3.1 Dense Structured Integer Linear Systems (`5` Timed Repeats After Warm-Up)
 +
@@ -117,8 +117,8 @@ index 0000000..0ace496
 +
 +## 4. Adversarial Refusal & Mutation Verification Summary
 +
-+- **Refusal Suite (`test_exact_farkas_delsarte_r5.py`):** Kills sign-flipped duals (`-1/10^9`), `1/10^9` primal/dual/gap violations (both `"max_le"` and `"min_ge"` + sparse Quotient-LP + Farkas), ragged Farkas matrices, negative/duplicate `active_cols`/`active_rows`, out-of-range sparse goal/edge vertices, non-`Fraction` float injection across all inputs, inexact Bareiss division, non-canonical `parse_q_str`, exact `1/1` permutation retention, all `77` AST impurity controls (`76` source snippets + non-string rejection), `82` forbidden energy-claim payloads (`0` false positives on `47` clean values), iterative JSON depth cap (`32` pass / `33` & `500` fail), duplicate JSON keys, closed nested allowlists, pinned SHA mismatches across all CLI modes, exact nanosecond accounting tampers, and `rc == 2` I/O failures.
-+- **Exhaustive Mutation & `BoolOp` Coverage (External Verifier Runs):** `268 / 268 = 100.0%` killed (`0` survived, `null_mutant = passed`, `truncated = False`) on both default and `--guards require_ok`, plus `61 / 61 = 100.0%` whole-file AST `BoolOp` kill rate.
++- **Refusal Suite (`test_exact_farkas_delsarte_r5.py`):** Kills sign-flipped duals (`-1/10^9`), `1/10^9` primal/dual/gap violations (both `"max_le"` and `"min_ge"` + sparse Quotient-LP + Farkas), ragged Farkas matrices, negative/duplicate `active_cols`/`active_rows`, out-of-range sparse goal/edge vertices, non-`Fraction` float injection across all inputs, inexact Bareiss division, non-canonical `parse_q_str` and `1024`-digit integer/rational limits, exact `1/1` permutation retention, all `133` AST impurity controls (`132` source snippets + non-string rejection), `93` forbidden energy-claim payloads (`0` false positives on `54` clean values + linear-time CPU-timed ReDoS stress guard), pre-`json.loads` and iterative JSON depth caps (`32` pass / `33`, `500`, & `5000` fail), `O_NOFOLLOW | O_NONBLOCK` symlink/FIFO/directory/device/`1 MiB` read/write refusal, duplicate JSON keys, closed nested allowlists, pinned SHA mismatches across all CLI modes, exact nanosecond accounting tampers, and `rc == 2` I/O failures.
++- **Exhaustive Mutation & `BoolOp` Coverage (External Verifier Runs):** `284 / 284 = 100.0%` killed (`0` survived, `null_mutant = passed`, `truncated = False`) on both default and `--guards require_ok`, plus `66 / 66 = 100.0%` whole-file AST `BoolOp` kill rate.
 +- **CI Integration:** `tests/test_exact_farkas_delsarte_bench.py` runs automatically under `.github/workflows/verify.yml` with `--require-pinned` without modifying any existing repository file or `SHA256SUMS`.
 diff --git a/studies/exact_farkas_delsarte_bench/exact_farkas_delsarte_certificate.json b/studies/exact_farkas_delsarte_bench/exact_farkas_delsarte_certificate.json
 new file mode 100644
@@ -318,10 +318,10 @@ index 0000000..6f89c43
 +}
 diff --git a/studies/exact_farkas_delsarte_bench/test_exact_farkas_delsarte_r5.py b/studies/exact_farkas_delsarte_bench/test_exact_farkas_delsarte_r5.py
 new file mode 100644
-index 0000000..fc76c50
+index 0000000..e560c87
 --- /dev/null
 +++ b/studies/exact_farkas_delsarte_bench/test_exact_farkas_delsarte_r5.py
-@@ -0,0 +1,863 @@
+@@ -0,0 +1,1044 @@
 +"""Adversarial R5 and full mutation-killing test suite for verify_exact_farkas_delsarte.py.
 +
 +Pure Python 3 stdlib, zero bare asserts, runs cleanly under -I -B, -I -O -B, and -I -B -W error.
@@ -331,9 +331,12 @@ index 0000000..fc76c50
 +from fractions import Fraction
 +import io
 +import json
++import os
 +from pathlib import Path
++import subprocess
 +import sys
 +import tempfile
++import time
 +import unittest
 +from unittest.mock import patch
 +
@@ -382,6 +385,14 @@ index 0000000..fc76c50
 +        with self.assertRaisesRegex(mod.CertVerifyError, "BAREISS_INEXACT_DIVISION"):
 +            mod.exact_div_z(7, 2)
 +
++        self.assertEqual(mod._floor_div_nonneg_z(0, 5), 0)
++        self.assertEqual(mod._floor_div_nonneg_z(5, 5), 1)
++        self.assertEqual(mod._floor_div_nonneg_z(256, 9), 28)
++        self.assertEqual(mod._mod_nonneg_z(256, 9), 4)
++        for bad_n, bad_d in ((-1, 2), (2, 0), (2, -1), (True, 2), (2, True)):
++            with self.assertRaisesRegex(mod.CertVerifyError, "BAD_FLOOR_DIV_ARGS"):
++                mod._floor_div_nonneg_z(bad_n, bad_d)  # type: ignore[arg-type]
++
 +        self.assertEqual(mod.fmt_q(Fraction(6, 4)), "3/2")
 +        with self.assertRaisesRegex(mod.CertVerifyError, "FMT_EXPECTED_FRACTION"):
 +            mod.fmt_q(1)  # type: ignore[arg-type]
@@ -391,8 +402,14 @@ index 0000000..fc76c50
 +        self.assertEqual(mod.parse_q_str("0/1"), Fraction(0, 1))
 +        self.assertEqual(mod.parse_q_str("-7"), Fraction(-7, 1))
 +        self.assertEqual(mod.parse_q_str("0"), Fraction(0, 1))
++        self.assertEqual(mod.parse_q_str("9" * 1024 + "/1"), Fraction(int("9" * 1024), 1))
++        self.assertEqual(mod.parse_q_str("-" + "9" * 1024 + "/1"), Fraction(-int("9" * 1024), 1))
++        self.assertEqual(mod.parse_q_str("1/" + "9" * 1024), Fraction(1, int("9" * 1024)))
++        for big_q in ("9" * 1025 + "/1", "-" + "9" * 1025 + "/1", "1/" + "9" * 1025, "9" * 4400 + "/1", "1/" + "9" * 4400):
++            with self.assertRaisesRegex(mod.CertVerifyError, "BAD_Q_DIGIT_LIMIT"):
++                mod.parse_q_str(big_q)
 +        for bad in (
-+            "", 123, "1/2/3", "abc", "1/xyz", "1/0",
++            "", 123, "1/2/3", "abc", "1/xyz", "1/0", "3/4\n",
 +            " 6/2 ", " 3/4", "3/4 ", "5_0/2", "1/-2", "+3/2", "-0", "03/4", "\u0663/\u0664",
 +        ):
 +            with self.assertRaisesRegex(mod.CertVerifyError, "BAD_Q_STR"):
@@ -426,14 +443,25 @@ index 0000000..fc76c50
 +            "from fractions import Fraction\n"
 +            "from math import gcd, isqrt\n"
 +            "from time import perf_counter_ns\n"
++            "import json\n"
++            "import os\n"
 +            "import sys\n"
 +            "import time\n"
-+            "def f(a, b, obj):\n"
++            "def f(a, b, obj, fn, other):\n"
 +            "    x = 2\n"
 +            "    x += 1\n"
 +            "    x **= 2\n"
 +            "    t = time.perf_counter_ns() + perf_counter_ns()\n"
 +            "    _ = sys.stderr\n"
++            "    _ = os.O_RDONLY\n"
++            "    _ = json.dumps({})\n"
++            "    _ = json.loads('{}', parse_float=fn, parse_constant=fn)\n"
++            "    _ = other.loads('{}')\n"
++            "    _ = fn().loads('{}')\n"
++            "    _ = type(a) is int\n"
++            "    _ = other(a) is int\n"
++            "    _ = any(c.__name__ in ('float', 'complex') for c in type(a).__mro__)\n"
++            "    _ = f'{a}'\n"
 +            "    return gcd(a, b) + isqrt(16) + pow(3, 4) + (2 ** 0) + obj.log(2) + Fraction(3, 4) + x + t\n"
 +        )
 +        res = mod.verify_ast_purity(clean_src)
@@ -459,6 +487,12 @@ index 0000000..fc76c50
 +            ("x = 1 / 2\n", "AST_FORBIDDEN_DIV"),
 +            ("x /= 2\n", "AST_FORBIDDEN_DIV"),
 +            ("p = Path('a') / 'b'\n", "AST_FORBIDDEN_DIV"),
++            ("x = 1 // 2\n", "AST_FORBIDDEN_FLOORDIV"),
++            ("x //= 2\n", "AST_FORBIDDEN_FLOORDIV"),
++            ("x = '%f' % 1\n", "AST_FORBIDDEN_MOD"),
++            ("x = fmt % 1\n", "AST_FORBIDDEN_MOD"),
++            ("x %= 2\n", "AST_FORBIDDEN_MOD"),
++            ("x = f'{1:.3f}'\n", "AST_FORBIDDEN_FORMAT_SPEC"),
 +            ("assert True\n", "AST_FORBIDDEN_BARE_ASSERT"),
 +            ("x = 1.5\n", "AST_FORBIDDEN_FLOAT_LITERAL"),
 +            ("x = 1j\n", "AST_FORBIDDEN_FLOAT_LITERAL"),
@@ -474,33 +508,61 @@ index 0000000..fc76c50
 +            ("import math\n", "AST_FORBIDDEN_IMPORT"),
 +            ("import math as m\n", "AST_FORBIDDEN_IMPORT"),
 +            ("import fractions\n", "AST_FORBIDDEN_IMPORT"),
++            ("import random\n", "AST_FORBIDDEN_IMPORT"),
++            ("import datetime\n", "AST_FORBIDDEN_IMPORT"),
 +            ("import sys as s\n", "AST_FORBIDDEN_IMPORT_ALIAS"),
 +            ("import time as t\n", "AST_FORBIDDEN_IMPORT_ALIAS"),
++            ("import json as j\n", "AST_FORBIDDEN_IMPORT_ALIAS"),
 +            ("import numpy as np\n", "AST_FORBIDDEN_IMPORT"),
 +            ("import operator\n", "AST_FORBIDDEN_IMPORT"),
++            ("from . import helper\n", "AST_RELATIVE_IMPORT"),
++            ("from .foo import bar\n", "AST_RELATIVE_IMPORT"),
 +            ("from scipy.optimize import linprog\n", "AST_FORBIDDEN_IMPORT"),
 +            ("from decimal import Decimal\n", "AST_FORBIDDEN_IMPORT"),
-+            ("from math import log\n", "AST_FORBIDDEN_MATH_IMPORT"),
-+            ("from math import gcd as g\n", "AST_FORBIDDEN_MATH_IMPORT"),
-+            ("from fractions import Fraction as F\n", "AST_FORBIDDEN_FRACTIONS_IMPORT"),
-+            ("from fractions import gcd\n", "AST_FORBIDDEN_FRACTIONS_IMPORT"),
-+            ("from sys import modules\n", "AST_FORBIDDEN_SYS_IMPORT"),
-+            ("from time import perf_counter\n", "AST_FORBIDDEN_TIME_IMPORT"),
-+            ("from time import perf_counter_ns as pcn\n", "AST_FORBIDDEN_TIME_IMPORT"),
-+            ("x = math.log(2)\n", "AST_FORBIDDEN_MATH_ATTR"),
-+            ("m = sys.modules['math']\n", "AST_FORBIDDEN_SYS_ATTR"),
-+            ("t = time.perf_counter()\n", "AST_FORBIDDEN_TIME_ATTR"),
++            ("from json import loads as l\n", "AST_FORBIDDEN_IMPORT"),
++            ("from typing import *\n", "AST_FORBIDDEN_IMPORT"),
++            ("from math import log\n", "AST_FORBIDDEN_IMPORT"),
++            ("from math import gcd as g\n", "AST_FORBIDDEN_IMPORT"),
++            ("from fractions import Fraction as F\n", "AST_FORBIDDEN_IMPORT"),
++            ("from fractions import gcd\n", "AST_FORBIDDEN_IMPORT"),
++            ("from sys import modules\n", "AST_FORBIDDEN_IMPORT"),
++            ("from time import perf_counter\n", "AST_FORBIDDEN_IMPORT"),
++            ("from time import perf_counter_ns as pcn\n", "AST_FORBIDDEN_IMPORT"),
++            ("x = math.log(2)\n", "AST_FORBIDDEN_MODULE_ATTR"),
++            ("m = sys.modules['math']\n", "AST_FORBIDDEN_MODULE_ATTR"),
++            ("t = time.perf_counter()\n", "AST_FORBIDDEN_MODULE_ATTR"),
++            ("x = os.system('id')\n", "AST_FORBIDDEN_MODULE_ATTR"),
++            ("x = json.JSONEncoder()\n", "AST_FORBIDDEN_MODULE_ATTR"),
++            ("import json\nx = json.loads('1.5')\n", "AST_UNSAFE_JSON_LOADS"),
++            ("import json\nx = json.loads('1.5', parse_float=None, parse_constant=fn)\n", "AST_UNSAFE_JSON_LOADS"),
++            ("import json\nx = json.loads('1.5', parse_float=fn, parse_constant=None)\n", "AST_UNSAFE_JSON_LOADS"),
++            ("import json\nx = json.loads('1.5', parse_float=fn)\n", "AST_UNSAFE_JSON_LOADS"),
++            ("import json\nx = json.loads('1.5', **kw)\n", "AST_UNSAFE_JSON_LOADS"),
 +            ("x = Fraction.from_float(1)\n", "AST_FORBIDDEN_ATTR"),
 +            ("x = Fraction.from_decimal(1)\n", "AST_FORBIDDEN_ATTR"),
++            ("x = obj.fromhex('0x1p0')\n", "AST_FORBIDDEN_ATTR"),
++            ("x = (1).as_integer_ratio()\n", "AST_FORBIDDEN_ATTR"),
++            ("x = '{:.2f}'.format(1)\n", "AST_FORBIDDEN_ATTR"),
++            ("x = '{a:.2f}'.format_map({'a': 1})\n", "AST_FORBIDDEN_ATTR"),
++            ("x = mv.cast('d')\n", "AST_FORBIDDEN_ATTR"),
++            ("x = ast.literal_eval('1.5')\n", "AST_FORBIDDEN_ATTR"),
++            ("x = obj.__mro__\n", "AST_FORBIDDEN_ATTR"),
++            ("x = (1).real\n", "AST_FORBIDDEN_ATTR"),
++            ("x = (1).imag\n", "AST_FORBIDDEN_ATTR"),
++            ("x = (1).conjugate()\n", "AST_FORBIDDEN_ATTR"),
++            ("x = ().__class__.__base__.__subclasses__()\n", "AST_FORBIDDEN_ATTR"),
 +            ("x = (1).__truediv__(2)\n", "AST_FORBIDDEN_ATTR"),
 +            ("x = (1).__rtruediv__(2)\n", "AST_FORBIDDEN_ATTR"),
 +            ("x = (1).__itruediv__(2)\n", "AST_FORBIDDEN_ATTR"),
++            ("x = (1).__floordiv__(2)\n", "AST_FORBIDDEN_ATTR"),
++            ("x = (1).__mod__(2)\n", "AST_FORBIDDEN_ATTR"),
 +            ("x = (2).__pow__(-1)\n", "AST_FORBIDDEN_ATTR"),
 +            ("x = (2).__rpow__(-1)\n", "AST_FORBIDDEN_ATTR"),
 +            ("x = (2).__ipow__(-1)\n", "AST_FORBIDDEN_ATTR"),
 +            ("x = (1).__float__()\n", "AST_FORBIDDEN_ATTR"),
 +            ("x = (1).__complex__()\n", "AST_FORBIDDEN_ATTR"),
-+            ("x = (1).__getattribute__('real')\n", "AST_FORBIDDEN_ATTR"),
++            ("x = (1).__format__('.2f')\n", "AST_FORBIDDEN_ATTR"),
++            ("x = (1).__getattribute__('__truediv__')(2)\n", "AST_FORBIDDEN_ATTR"),
 +            ("def f(s):\n    return s.modules['math']\n", "AST_FORBIDDEN_ATTR"),
 +            ("def f(t):\n    return t.time()\n", "AST_FORBIDDEN_ATTR"),
 +            ("from fractions import Fraction\nF = Fraction\nx = F('0.5')\n", "AST_FORBIDDEN_SYMBOL_ALIAS"),
@@ -510,8 +572,26 @@ index 0000000..fc76c50
 +            ("from fractions import Fraction\nx = [Fraction][0]('0.5')\n", "AST_FORBIDDEN_SYMBOL_ALIAS"),
 +            ("import sys\ns = sys\nx = s.modules['math'].pi\n", "AST_FORBIDDEN_SYMBOL_ALIAS"),
 +            ("import time\nt = time\nx = t.time()\n", "AST_FORBIDDEN_SYMBOL_ALIAS"),
++            ("import json\nj = json\nx = j.loads('1.5')\n", "AST_FORBIDDEN_SYMBOL_ALIAS"),
++            ("import os\no = os\n", "AST_FORBIDDEN_SYMBOL_ALIAS"),
 +            ("p = pow\nx = p(2, -1)\n", "AST_FORBIDDEN_SYMBOL_ALIAS"),
 +            ("x = pow.__doc__\n", "AST_FORBIDDEN_SYMBOL_ALIAS"),
++            ("t = type\n", "AST_FORBIDDEN_SYMBOL_ALIAS"),
++            ("from fractions import Fraction\nx = type(Fraction(1, 2))('0.5')\n", "AST_FORBIDDEN_SYMBOL_ALIAS"),
++            ("x = type(1) == int\n", "AST_FORBIDDEN_SYMBOL_ALIAS"),
++            ("x = type(1) is int is True\n", "AST_FORBIDDEN_SYMBOL_ALIAS"),
++            ("x = type(1, 2) is int\n", "AST_FORBIDDEN_SYMBOL_ALIAS"),
++            ("x = type(1, k=2) is int\n", "AST_FORBIDDEN_SYMBOL_ALIAS"),
++            ("x = type(1).__name__\n", "AST_FORBIDDEN_SYMBOL_ALIAS"),
++            ("x = type(1, 2).__mro__\n", "AST_FORBIDDEN_ATTR"),
++            ("x = type(1, k=2).__mro__\n", "AST_FORBIDDEN_ATTR"),
++            ("from fractions import Fraction\nx = type(Fraction(1, 1)).__mro__[0]('0.5')\n", "AST_FORBIDDEN_ATTR"),
++            ("from fractions import Fraction\nx = [c('0.5') for c in type(Fraction(1, 1)).__mro__]\n", "AST_FORBIDDEN_ATTR"),
++            ("x = any(c.__name__ in ('float', 'complex') for c in type(1).__mro__ if c)\n", "AST_FORBIDDEN_ATTR"),
++            ("x = any(c.__name__ == 'float' for c in type(1).__mro__)\n", "AST_FORBIDDEN_ATTR"),
++            ("x = any(c.__name__ in (1,) for c in type(1).__mro__)\n", "AST_FORBIDDEN_ATTR"),
++            ("x = any(c.__name__ in ('float',) for c in type(1).__mro__ for d in [1])\n", "AST_FORBIDDEN_ATTR"),
++            ("x = memoryview(b'12345678')\n", "AST_FORBIDDEN_NAME"),
 +            ("import sys\nx: sys = 1\n", "AST_FORBIDDEN_SYMBOL_ALIAS"),
 +            ("from fractions import Fraction\nx = max(1, Fraction)\n", "AST_FORBIDDEN_SYMBOL_ALIAS"),
 +            ("import sys\nx = isinstance(1, sys)\n", "AST_FORBIDDEN_SYMBOL_ALIAS"),
@@ -519,6 +599,10 @@ index 0000000..fc76c50
 +            ("x = float(1)\n", "AST_FORBIDDEN_NAME"),
 +            ("f = float\n", "AST_FORBIDDEN_NAME"),
 +            ("x = complex(1, 2)\n", "AST_FORBIDDEN_NAME"),
++            ("x = format(1, '.2f')\n", "AST_FORBIDDEN_NAME"),
++            ("x = divmod(5, 2)\n", "AST_FORBIDDEN_NAME"),
++            ("x = round(1)\n", "AST_FORBIDDEN_NAME"),
++            ("x = open('a')\n", "AST_FORBIDDEN_NAME"),
 +            ("x = eval('1')\n", "AST_FORBIDDEN_NAME"),
 +            ("exec('x=1')\n", "AST_FORBIDDEN_NAME"),
 +            ("g = getattr\n", "AST_FORBIDDEN_NAME"),
@@ -551,6 +635,9 @@ index 0000000..fc76c50
 +            "draw_45w", "45 Whr", "130w_psu", "max_45w", "45w", "5 PW", "45.2 \u03c9", "\u051datt",
 +            "45.2\u2219W", "fifty watts", "5 Ws", "wattage", "measured with RAPL",
 +            "NVML telemetry", "nvidia-smi draw", "power\tconsumption",
++            "forty-five watts", "energy: 12", "power = 45", "rapluj", "J/token",
++            "W/tok", "250 W/ token", "250 W / token", "tok_per_mwh", "nvml_power",
++            "nvmlDeviceGetTotalEnergyConsumption",
 +        ]
 +        good_vals = [
 +            "5 ms", "latency 12", "70 C", "78\u00b0C", "70/78/85 C knees", "5 C deadband",
@@ -562,18 +649,34 @@ index 0000000..fc76c50
 +            "J2000.0", "2024-W05", "sprint-W12", "node-w10", "q4-w3", "W-2", "W12", "kW12",
 +            "bench w/ perf counters", "taskset -c 3 w/ 5 reps", "12 ms/tok", "sm_clock 2100 MHz",
 +            "0.9 V", "1024 MiB/s", "not_on_ac_power",
++            "j = 3", "i = 1, j = 3", "w = 7", "3 w/o pinning", "run 3 W/O cache",
++            "w/ tokens", "j = 3 w/o pinning",
 +        ]
 +        for b in bad_vals:
 +            self.assertTrue(mod.is_forbidden_energy_value(b), f"Missed bad energy payload: {b!r}")
 +        for g in good_vals:
 +            self.assertFalse(mod.is_forbidden_energy_value(g), f"False positive on good value: {g!r}")
 +
++        # Linear-time ReDoS stress guard (CPU process_time immune to host scheduling jitter)
++        t_redos0 = time.process_time()
++        for probe in (
++            "1" + "." * 4000,
++            "1," * 2500,
++            "1" + "." * 10000,
++            "9" * 10000,
++            "1.2." * 3000,
++            "energy" + " " * 10000 + "ok",
++        ):
++            self.assertFalse(mod.is_forbidden_energy_value(probe))
++        elapsed_redos = time.process_time() - t_redos0
++        self.assertLess(elapsed_redos, 0.25, f"Energy regex exceeded linear-time budget: {elapsed_redos:.4f}s")
++
 +        with self.assertRaisesRegex(mod.CertVerifyError, "BAD_POLICY_STR"):
 +            mod.is_forbidden_energy_value(123)  # type: ignore[arg-type]
 +        with self.assertRaisesRegex(mod.CertVerifyError, "BAD_POLICY_KEY"):
 +            mod.is_forbidden_energy_key(123)  # type: ignore[arg-type]
 +        self.assertFalse(mod.is_forbidden_energy_key("energy_power_status"))
-+        for bad_k in ("power_draw_w", "avgPower", "rapl", "nvml", "wattage", "pkg_w", "\u0435nergy_k"):
++        for bad_k in ("power_draw_w", "avgPower", "rapl", "rapluj", "nvml", "nvml_power", "wattage", "pkg_w", "\u0435nergy_k"):
 +            self.assertTrue(mod.is_forbidden_energy_key(bad_k), f"Missed bad key: {bad_k!r}")
 +
 +        mod.check_json_tree_clean({"ok": [1, "2/3", ("a", True)], "energy_power_status": mod.ENERGY_POLICY_EXPECTED})
@@ -611,7 +714,10 @@ index 0000000..fc76c50
 +                mod.check_json_tree_clean({f"k_{tok}": 1})
 +
 +        with tempfile.TemporaryDirectory() as td:
-+            p = Path(td).joinpath("sample.json")
++            tdp = Path(td)
++            p = tdp.joinpath("sample.json")
++            with self.assertRaisesRegex(mod.CertVerifyError, "JSON_MISSING"):
++                mod.load_strict_json("not_a_path")  # type: ignore[arg-type]
 +            with self.assertRaisesRegex(mod.CertVerifyError, "JSON_MISSING"):
 +                mod.load_strict_json(p)
 +            p.write_text('{"a": 1, "a": 2}\n', encoding="utf-8")
@@ -629,10 +735,54 @@ index 0000000..fc76c50
 +            p.write_text("[1, 2, 3]\n", encoding="utf-8")
 +            with self.assertRaisesRegex(mod.CertVerifyError, "JSON_ROOT_NOT_DICT"):
 +                mod.load_strict_json(p)
-+            p.write_text('{"ok": "1/2"}\n', encoding="utf-8")
-+            loaded, _ = mod.load_strict_json(p)
-+            self.assertEqual(loaded, {"ok": "1/2"})
-+            with patch.object(Path, "read_bytes", side_effect=OSError("io fail")):
++
++            # Pre-json.loads raw depth cap (32 pass, 33 & 5000 fail, string braces/escapes ignored)
++            p.write_text('{"a":' * 32 + "1" + "}" * 32 + "\n", encoding="utf-8")
++            mod.load_strict_json(p)
++            p.write_text('{"a":' * 33 + "1" + "}" * 33 + "\n", encoding="utf-8")
++            with self.assertRaisesRegex(mod.CertVerifyError, "JSON_MAX_DEPTH_EXCEEDED"):
++                mod.load_strict_json(p)
++            p.write_text("[" * 5000 + "]" * 5000 + "\n", encoding="utf-8")
++            with self.assertRaisesRegex(mod.CertVerifyError, "JSON_MAX_DEPTH_EXCEEDED"):
++                mod.load_strict_json(p)
++            p.write_text('{"s": "' + ("[" * 50) + '\\"' + ("[" * 50) + '"}\n', encoding="utf-8")
++            mod.load_strict_json(p)
++
++            # Integer digit cap boundary (1024 pass, 1025 & 4400 fail cleanly)
++            p.write_text('{"x": ' + ("9" * 1024) + ', "y": -' + ("9" * 1024) + "}\n", encoding="utf-8")
++            mod.load_strict_json(p)
++            for bad_int in ("9" * 1025, "-" + "9" * 1025, "9" * 4400):
++                p.write_text('{"x": ' + bad_int + "}\n", encoding="utf-8")
++                with self.assertRaisesRegex(mod.CertVerifyError, "JSON_INT_DIGIT_LIMIT"):
++                    mod.load_strict_json(p)
++
++            # File size cap (exact boundary passes, +1 fails), non-regular dir/FIFO, symlinks, & OSErrors
++            p.write_bytes(b'{"ok": "123456"}')
++            self.assertEqual(mod.load_strict_json(p, max_bytes=16)[0], {"ok": "123456"})
++            with self.assertRaisesRegex(mod.CertVerifyError, "FILE_TOO_LARGE"):
++                mod.load_strict_json(p, max_bytes=15)
++            with self.assertRaisesRegex(mod.CertVerifyError, "NOT_REGULAR_FILE"):
++                mod.read_regular_bytes_nofollow(tdp)
++            fifo_p = tdp.joinpath("pipe.fifo")
++            os.mkfifo(str(fifo_p))
++            with self.assertRaisesRegex(mod.CertVerifyError, "NOT_REGULAR_FILE"):
++                mod.read_regular_bytes_nofollow(fifo_p)
++            sym_p = tdp.joinpath("sym.json")
++            os.symlink(str(p), str(sym_p))
++            with self.assertRaisesRegex(mod.CertVerifyError, "SYMLINK_FORBIDDEN"):
++                mod.load_strict_json(sym_p)
++            with self.assertRaisesRegex(mod.CertVerifyError, "SYMLINK_FORBIDDEN"):
++                mod.write_regular_bytes_nofollow(sym_p, b"{}")
++            with self.assertRaisesRegex(mod.CertVerifyError, "NOT_REGULAR_FILE"):
++                mod.write_regular_bytes_nofollow(Path("/dev/null"), b"{}")
++            w_p = tdp.joinpath("short_write.json")
++            with patch("os.write", return_value=0):
++                with self.assertRaisesRegex(mod.CertVerifyError, "IO_SHORT_WRITE"):
++                    mod.write_regular_bytes_nofollow(w_p, b"{}")
++            with patch("os.open", side_effect=PermissionError("denied")):
++                with self.assertRaisesRegex(mod.CertVerifyError, "JSON_READ_ERROR"):
++                    mod.load_strict_json(p)
++            with patch("os.read", side_effect=OSError("io fail")):
 +                with self.assertRaisesRegex(mod.CertVerifyError, "JSON_READ_ERROR"):
 +                    mod.load_strict_json(p)
 +
@@ -970,6 +1120,37 @@ index 0000000..fc76c50
 +            with patch("sys.stdout", io.StringIO()):
 +                self.assertEqual(mod.main([]), 0)
 +
++            # Real subprocess checks covering __main__, symlinked --check, and symlinked --write
++            proc_ok = subprocess.run(
++                [sys.executable, "-I", "-B", str(STUDY_DIR.joinpath("verify_exact_farkas_delsarte.py")), "--check", str(cert_disk), "--require-pinned"],
++                capture_output=True,
++                text=True,
++                check=False,
++            )
++            self.assertEqual(proc_ok.returncode, 0, proc_ok.stderr)
++            self.assertEqual(json.loads(proc_ok.stdout)["status"], "PASS_CERT")
++
++            sym_cert = Path(td).joinpath("sym_cert.json")
++            os.symlink(str(cert_disk), str(sym_cert))
++            proc_sym = subprocess.run(
++                [sys.executable, "-I", "-B", str(STUDY_DIR.joinpath("verify_exact_farkas_delsarte.py")), "--check", str(sym_cert)],
++                capture_output=True,
++                text=True,
++                check=False,
++            )
++            self.assertEqual(proc_sym.returncode, 2)
++            self.assertIn("SYMLINK_FORBIDDEN", proc_sym.stderr)
++
++            sym_out = Path(td).joinpath("sym_out.json")
++            sentinel = Path(td).joinpath("sentinel.txt")
++            sentinel.write_text("KEEP", encoding="utf-8")
++            os.symlink(str(sentinel), str(sym_out))
++            err_sw = io.StringIO()
++            with patch("sys.stderr", err_sw):
++                self.assertEqual(mod.main(["--write", str(sym_out)]), 2)
++            self.assertIn("SYMLINK_FORBIDDEN", err_sw.getvalue())
++            self.assertEqual(sentinel.read_text(encoding="utf-8"), "KEEP")
++
 +            # IO error on unwritable destination exits cleanly with rc == 2
 +            bad_out = Path(td).joinpath("missing_dir", "cert.json")
 +            err_io = io.StringIO()
@@ -1187,10 +1368,10 @@ index 0000000..fc76c50
 +    unittest.main()
 diff --git a/studies/exact_farkas_delsarte_bench/verify_exact_farkas_delsarte.py b/studies/exact_farkas_delsarte_bench/verify_exact_farkas_delsarte.py
 new file mode 100644
-index 0000000..c6c026c
+index 0000000..8c26401
 --- /dev/null
 +++ b/studies/exact_farkas_delsarte_bench/verify_exact_farkas_delsarte.py
-@@ -0,0 +1,1522 @@
+@@ -0,0 +1,1696 @@
 +"""Exact-Q Farkas & Delsarte Dual-Certificate Verifier and Wall-Clock Benchmark.
 +
 +Pure Python 3 stdlib, zero-float, zero-ast.Div verifier and monotonic wall-clock CPU benchmark unifying:
@@ -1213,8 +1394,10 @@ index 0000000..c6c026c
 +import hashlib
 +import json
 +from math import gcd, isqrt
++import os
 +from pathlib import Path
 +import re
++import stat
 +import sys
 +import time
 +from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -1227,6 +1410,10 @@ index 0000000..c6c026c
 +CLOCK_SOURCE_EXPECTED = "time.perf_counter_ns"
 +WALLCLOCK_BUDGET_NS = 300 * 1000 * 1000 * 1000
 +MAX_JSON_DEPTH = 32
++MAX_FILE_BYTES = 1024 * 1024
++MAX_INT_DIGITS = 1024
++_READ_NOFOLLOW_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
++_WRITE_NOFOLLOW_FLAGS = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW
 +
 +PINNED_CERTIFICATE_SHA256 = "29b99332981c2ad709a7d778e42b60cc82c1f73cc8697788239e4db129335673"
 +PINNED_BENCHMARK_SHA256 = "ddb8d4f75ecd3eda8cffb4329a8b0a778a7a6985dd3094e98692dab2cfcdc6f9"
@@ -1281,52 +1468,79 @@ index 0000000..c6c026c
 +})
 +EXPECTED_SCALING_DIMS = (12, 16, 20)
 +
-+ALLOWED_MATH_NAMES = frozenset({"gcd", "isqrt"})
-+ALLOWED_SYS_ATTRS = frozenset({"stderr"})
-+ALLOWED_TIME_ATTRS = frozenset({"perf_counter_ns"})
-+FORBIDDEN_IMPORTS = frozenset({
-+    "numpy", "scipy", "decimal", "cmath", "statistics", "operator", "importlib", "ctypes", "math", "fractions",
++ALLOWED_IMPORT_MODULES = frozenset({
++    "argparse", "ast", "hashlib", "json", "os", "re", "stat", "sys", "time", "unicodedata",
 +})
++ALLOWED_FROM_IMPORTS: Dict[str, frozenset[str]] = {
++    "__future__": frozenset({"annotations"}),
++    "collections": frozenset({"deque"}),
++    "fractions": frozenset({"Fraction"}),
++    "math": frozenset({"gcd", "isqrt"}),
++    "pathlib": frozenset({"Path"}),
++    "time": frozenset({"perf_counter_ns"}),
++    "typing": frozenset({"Any", "Dict", "List", "Optional", "Sequence", "Tuple"}),
++}
++ALLOWED_MODULE_ATTRS: Dict[str, frozenset[str]] = {
++    "math": frozenset({"gcd", "isqrt"}),
++    "sys": frozenset({"stderr"}),
++    "time": frozenset({"perf_counter_ns"}),
++    "json": frozenset({"dumps", "loads"}),
++    "os": frozenset({
++        "O_RDONLY", "O_WRONLY", "O_CREAT", "O_TRUNC", "O_NOFOLLOW", "O_NONBLOCK",
++        "open", "fstat", "read", "write", "close",
++    }),
++}
 +FORBIDDEN_NAMES = frozenset({
-+    "float", "complex", "eval", "exec", "__import__", "getattr", "setattr", "delattr",
++    "float", "complex", "format", "divmod", "round", "open", "memoryview",
++    "eval", "exec", "__import__", "getattr", "setattr", "delattr",
 +    "compile", "globals", "locals", "vars", "builtins", "__builtins__",
 +})
 +FORBIDDEN_ATTR_NAMES = frozenset({
-+    "from_float", "from_decimal",
++    "from_float", "from_decimal", "fromhex", "as_integer_ratio", "format", "format_map",
++    "real", "imag", "conjugate", "cast", "literal_eval",
 +    "__truediv__", "__rtruediv__", "__itruediv__",
++    "__floordiv__", "__rfloordiv__", "__ifloordiv__",
++    "__mod__", "__rmod__", "__imod__",
 +    "__pow__", "__rpow__", "__ipow__",
-+    "__float__", "__complex__",
++    "__float__", "__complex__", "__format__",
 +    "__getattribute__", "__getattr__", "__dict__",
++    "__class__", "__base__", "__bases__", "__mro__", "__subclasses__", "__globals__",
 +    "modules", "time", "perf_counter", "process_time", "process_time_ns",
 +    "monotonic", "monotonic_ns", "thread_time", "thread_time_ns", "sleep",
 +})
-+RESTRICTED_SYMBOL_NAMES = frozenset({"Fraction", "pow", "math", "sys", "time"})
++RESTRICTED_SYMBOL_NAMES = frozenset({"Fraction", "pow", "type", "math", "sys", "time", "json", "os"})
 +FORBIDDEN_PATH_TOKENS = ("/" + "home" + "/", "/" + "users" + "/", "/" + "root" + "/", "c:/users/", "c:\\users\\")
 +ALLOWLISTED_POLICY_KEYS = frozenset({"energy_power_status"})
 +
-+_CANON_Q_RE = re.compile(r"^(?:0|-?[1-9][0-9]*)(?:/[1-9][0-9]*)?$")
++_CANON_Q_RE = re.compile(r"\A(?:0|-?[1-9][0-9]*)(?:/[1-9][0-9]*)?\Z")
 +_PFX = r"(?:p|n|u|\u03bc|m|k|g|t|pico|nano|micro|milli|kilo|mega|giga|tera)"
-+_UNIT = r"(?:watt[^a-z0-9]*hours?|watthours?|wattages?|watts?|joules?|whrs?|wh|ws|w|j|tdp)"
-+_LONG_UNIT = r"(?:watt[^a-z0-9]*hours?|watthours?|wattages?|watts?|joules?)"
-+_SEP = r"[^a-z0-9]*"
-+_NUM = r"\d[\d.,]*(?:e[+-]?\d+)?"
++_UNIT = r"(?:watt[\s_\-\u2013\u2014]{0,2}hours?|watthours?|wattages?|watts?|joules?|whrs?|wh|ws|w|j|tdp)"
++_MULTI_UNIT = (
++    r"(?:watt[\s_\-\u2013\u2014]{0,2}hours?|watthours?|wattages?|watts?|joules?|whrs?|wh|ws|kwh|mwh|tdp|energy|power"
++    r"|(?:p|n|u|\u03bc|m|k|g|t|pico|nano|micro|milli|kilo|mega|giga|tera)[\s_\-\u2013\u2014]{0,2}(?:watts?|joules?|w|j))"
++)
++_UNIT_SEP = r"[\s_\-\u2013\u2014\u00d7\u00b7\u2219\[\(]{0,3}"
++_NUM = r"(?<![0-9])\d+(?:[.,]\d+){0,3}(?:e[+-]?\d+)?"
++_UPPER_BARE_WJ_PREFIX_RE = re.compile(r"(?<![A-Za-z0-9])(?:[WJ](?:[\s]{0,3}[:=][\s]{0,3}|[\s]{1,3})\d|W[\s]{0,3}/[\s]{0,3}tok)")
 +_ENERGY_VALUE_RE = re.compile(
 +    "(?:"
-+    rf"{_NUM}{_SEP}(?:{_PFX}{_SEP})?{_UNIT}(?![a-z0-9])(?!/\s)"
-+    rf"|(?<![a-z0-9])(?:{_PFX}{_SEP})?{_UNIT}(?:\s*[:=]\s*|\s+){_NUM}(?![a-z0-9_-])"
-+    rf"|(?<![a-z0-9])(?:{_PFX}{_SEP})?{_LONG_UNIT}(?![a-z0-9])"
-+    rf"|(?<![a-z0-9])tdp[^a-z0-9]*{_NUM}"
-+    rf"|^[^a-z0-9]*(?:{_PFX}{_SEP})?{_UNIT}[^a-z0-9]*$"
-+    r"|(?<![a-z0-9])(?:energy|power|joules?|watts?|kwh|mwh|whrs?|wh|ws|[pnu\u03bcmkgt]?[jw])\s*(?:per|/)\s*tok(?:en)?s?(?![a-z0-9])"
-+    r"|(?<![a-z0-9])tok(?:en)?s?\s*(?:per|/)\s*(?:energy|power|joules?|watts?|kwh|mwh|whrs?|wh|ws|[pnu\u03bcmkgt]?[jw])(?![a-z0-9])"
-+    r"|(?<![a-z0-9])(?:rapl|nvml|nvidia[^a-z0-9]*smi)(?![a-z0-9])"
-+    r"|(?<![a-z0-9])(?:less|lower|reduced|fewer)[\s_-]+(?:in[\s_-]+)?(?:energy|power)(?![a-z0-9])"
-+    r"|(?<![a-z0-9])(?:energy|power)[\s_-]+(?:use|usage|reduction|savings?|dropped|consumption)(?![a-z0-9])"
++    rf"{_NUM}{_UNIT_SEP}(?:{_PFX}{_UNIT_SEP})?{_UNIT}(?![a-z0-9])(?!/\s|/o(?![a-z0-9]))(?!\s*=)"
++    rf"|(?<![a-z0-9]){_MULTI_UNIT}(?:[\s]{{0,3}}[:=][\s]{{0,3}}|[\s]{{1,3}}){_NUM}(?![a-z0-9_-])"
++    rf"|(?<![a-z0-9])(?:{_PFX})?(?:watt(?:s|ages?|hours?)?|joules?)(?![a-z0-9])"
++    rf"|(?<![a-z0-9_])(?:kwh|mwh|whrs?)(?![a-z0-9_])"
++    r"|\A[\s\[\(\-\u2013\u2014]{0,3}(?:(?:p|n|u|\u03bc|m|k|g|t)?(?:w|j|wh|ws)|tdp)[\s\]\)\?!.,\-\u2013\u2014]{0,3}\Z"
++    r"|(?<![a-z0-9])(?:energy|power|joules?|watts?|kwh|mwh|whrs?|wh|ws|[pnu\u03bcmkgt]?j|[pnu\u03bcmkgt]w)[\s_-]{0,3}(?:per|/)[\s_-]{0,3}tok(?:en)?s?(?![a-z0-9])"
++    r"|(?<![a-z0-9])w(?:/|[\s_-]{1,3}per[\s_-]{1,3})tok(?:en)?s?(?![a-z0-9])"
++    r"|(?<![a-z0-9])tok(?:en)?s?[\s_-]{0,3}(?:per|/)[\s_-]{0,3}(?:energy|power|joules?|watts?|kwh|mwh|whrs?|wh|ws|[pnu\u03bcmkgt]?[jw])(?![a-z0-9])"
++    r"|(?:rapl|nvml|nvidia[\s_-]{0,2}smi)"
++    r"|(?<![a-z0-9])(?:less|lower|reduced|fewer)[\s_-]{1,3}(?:in[\s_-]{1,3})?(?:energy|power)(?![a-z0-9])"
++    r"|(?<![a-z0-9])(?:energy|power)[\s_-]{1,3}(?:use|usage|reduction|savings?|dropped|consumption|draw|budget|cap|limit)(?![a-z0-9])"
 +    ")"
 +)
 +_ENERGY_KEY_RE = re.compile(
-+    r"(?:(?:^|[^a-z0-9])(?:power|watt|watts|wattage|wattages|joule|joules|energy|kwh|mwh|whr|wh|ws|tdp|mj|uj|mw|kw|gw|tw|rapl|nvml)(?:[^a-z0-9]|$)"
-+    r"|(?:^|[^a-z0-9])(?:pkg|gpu|cpu|sys|avg|peak|max|min|total|board)[^a-z0-9]+(?:w|j)(?:[^a-z0-9]|$))"
++    r"(?:(?:^|[^a-z0-9])(?:power|watt|watts|wattage|wattages|joule|joules|energy|kwh|mwh|whr|wh|ws|tdp|mj|uj|mw|kw|gw|tw)(?:[^a-z0-9]|$)"
++    r"|(?:rapl|nvml)"
++    r"|(?:^|[^a-z0-9])(?:pkg|gpu|cpu|sys|avg|peak|max|min|total|board)[^a-z0-9]{1,3}(?:w|j)(?:[^a-z0-9]|$))"
 +)
 +_CAMEL_SPLIT_RE = re.compile(r"([a-z0-9])([A-Z])")
 +
@@ -1366,12 +1580,38 @@ index 0000000..c6c026c
 +
 +
 +def exact_div_z(num: int, den: int) -> int:
-+    """Exact integer division failing closed on non-int, zero divisor, or nonzero remainder."""
++    """Exact integer division failing closed on non-int, zero divisor, or nonzero remainder (no // or divmod)."""
 +    require_ok(type(num) is int and type(den) is int, "EXACT_DIV_BAD_ARGS")
 +    require_ok(den != 0, "EXACT_DIV_ZERO")
-+    q_val, rem = divmod(num, den)
-+    require_ok(rem == 0, "BAREISS_INEXACT_DIVISION")
-+    return q_val
++    if num == 0:
++        return 0
++    if den == 1:
++        return num
++    if den == -1:
++        return -num
++    q_frac = Fraction(num, den)
++    require_ok(q_frac.denominator == 1, "BAREISS_INEXACT_DIVISION")
++    return q_frac.numerator
++
++
++def _floor_div_nonneg_z(num: int, den: int) -> int:
++    """Exact floor division for num >= 0, den > 0 without // or divmod."""
++    require_ok(type(num) is int and type(den) is int and num >= 0 and den > 0, "BAD_FLOOR_DIV_ARGS")
++    q = 0
++    rem = num
++    shift = max(0, num.bit_length() - den.bit_length())
++    while shift >= 0:
++        d_shifted = den << shift
++        if rem >= d_shifted:
++            rem -= d_shifted
++            q |= 1 << shift
++        shift -= 1
++    return q
++
++
++def _mod_nonneg_z(num: int, den: int) -> int:
++    """Exact remainder for num >= 0, den > 0 without ast.Mod or divmod."""
++    return num - _floor_div_nonneg_z(num, den) * den
 +
 +
 +def fmt_q(q: Fraction) -> str:
@@ -1384,8 +1624,12 @@ index 0000000..c6c026c
 +    """Strictly parse canonical ASCII 'p/q' (reduced, positive den) or 'p' into Fraction(int, int)."""
 +    require_ok(type(text) is str and _CANON_Q_RE.fullmatch(text) is not None, "BAD_Q_STR")
 +    parts = text.split("/")
-+    num = int(parts[0])
-+    den = 1 if len(parts) == 1 else int(parts[1])
++    num_s = parts[0]
++    num_digits = num_s[1:] if num_s.startswith("-") else num_s
++    den_s = "1" if len(parts) == 1 else parts[1]
++    require_ok(len(num_digits) <= MAX_INT_DIGITS and len(den_s) <= MAX_INT_DIGITS, "BAD_Q_DIGIT_LIMIT")
++    num = int(num_s)
++    den = int(den_s)
 +    require_ok(gcd(abs(num), den) == 1, "BAD_Q_NONCANONICAL")
 +    return q_make(num, den)
 +
@@ -1398,7 +1642,7 @@ index 0000000..c6c026c
 +    r = k if k <= n - k else n - k
 +    out = 1
 +    for i in range(1, r + 1):
-+        out = (out * (n - r + i)) // i
++        out = exact_div_z(out * (n - r + i), i)
 +    return out
 +
 +
@@ -1407,7 +1651,7 @@ index 0000000..c6c026c
 +    require_ok(a != 0 and b != 0, "LCM_ZERO")
 +    aa = abs(a)
 +    bb = abs(b)
-+    return (aa // gcd(aa, bb)) * bb
++    return exact_div_z(aa, gcd(aa, bb)) * bb
 +
 +
 +def canonical_json_bytes(obj: Any) -> bytes:
@@ -1430,7 +1674,7 @@ index 0000000..c6c026c
 +    return sha256_bytes(canonical_json_bytes(obj))
 +
 +
-+def _normalize_policy_text(text: str) -> str:
++def _strip_policy_marks(text: str) -> str:
 +    norm = unicodedata.normalize("NFKD", unicodedata.normalize("NFKC", text))
 +    out: List[str] = []
 +    for ch in norm:
@@ -1438,7 +1682,7 @@ index 0000000..c6c026c
 +            out.append(" ")
 +        elif unicodedata.category(ch) not in ("Cf", "Mn", "Cc"):
 +            out.append(ch)
-+    return "".join(out).casefold()
++    return "".join(out)
 +
 +
 +def _has_non_ascii_letter(text: str) -> bool:
@@ -1448,7 +1692,10 @@ index 0000000..c6c026c
 +def is_forbidden_energy_value(text: str) -> bool:
 +    """Check whether string value carries a forbidden power/energy telemetry claim."""
 +    require_ok(type(text) is str, "BAD_POLICY_STR")
-+    norm = _normalize_policy_text(text)
++    cleaned = _strip_policy_marks(text)
++    if _UPPER_BARE_WJ_PREFIX_RE.search(cleaned):
++        return True
++    norm = cleaned.casefold()
 +    if _has_non_ascii_letter(norm):
 +        return True
 +    return bool(_ENERGY_VALUE_RE.search(norm))
@@ -1460,7 +1707,8 @@ index 0000000..c6c026c
 +    if key in ALLOWLISTED_POLICY_KEYS:
 +        return False
 +    split_key = _CAMEL_SPLIT_RE.sub(r"\1 \2", key).replace("_", " ")
-+    norm = _normalize_policy_text(split_key)
++    cleaned = _strip_policy_marks(split_key)
++    norm = cleaned.casefold()
 +    if _has_non_ascii_letter(norm):
 +        return True
 +    return bool(_ENERGY_KEY_RE.search(norm)) or bool(_ENERGY_VALUE_RE.search(norm))
@@ -1477,8 +1725,19 @@ index 0000000..c6c026c
 +                allowed_ids.add(id(sub))
 +
 +
-+def _collect_allowed_restricted_name_ids(tree: ast.AST) -> set[int]:
++def _is_single_arg_type_call(node: ast.AST) -> bool:
++    return (
++        isinstance(node, ast.Call)
++        and isinstance(node.func, ast.Name)
++        and node.func.id == "type"
++        and len(node.args) == 1
++        and len(node.keywords) == 0
++    )
++
++
++def _collect_allowed_restricted_name_ids(tree: ast.AST) -> Tuple[set[int], set[int]]:
 +    allowed_ids: set[int] = set()
++    allowed_mro_ids: set[int] = set()
 +    for node in ast.walk(tree):
 +        if isinstance(node, ast.FunctionDef):
 +            _mark_annotation_fractions(node.returns, allowed_ids)
@@ -1486,8 +1745,32 @@ index 0000000..c6c026c
 +            _mark_annotation_fractions(node.annotation, allowed_ids)
 +        elif isinstance(node, ast.AnnAssign):
 +            _mark_annotation_fractions(node.annotation, allowed_ids)
++        elif isinstance(node, ast.Compare):
++            if len(node.ops) == 1 and isinstance(node.ops[0], ast.Is) and _is_single_arg_type_call(node.left):
++                allowed_ids.add(id(node.left.func))  # type: ignore[attr-defined]
++        elif isinstance(node, ast.GeneratorExp):
++            if (
++                len(node.generators) == 1
++                and not node.generators[0].ifs
++                and isinstance(node.generators[0].target, ast.Name)
++                and isinstance(node.generators[0].iter, ast.Attribute)
++                and node.generators[0].iter.attr == "__mro__"
++                and _is_single_arg_type_call(node.generators[0].iter.value)
++                and isinstance(node.elt, ast.Compare)
++                and len(node.elt.ops) == 1
++                and isinstance(node.elt.ops[0], ast.In)
++                and len(node.elt.comparators) == 1
++                and isinstance(node.elt.left, ast.Attribute)
++                and isinstance(node.elt.left.value, ast.Name)
++                and node.elt.left.value.id == node.generators[0].target.id
++                and node.elt.left.attr == "__name__"
++                and isinstance(node.elt.comparators[0], ast.Tuple)
++                and all(isinstance(e, ast.Constant) and type(e.value) is str for e in node.elt.comparators[0].elts)
++            ):
++                allowed_mro_ids.add(id(node.generators[0].iter))
++                allowed_ids.add(id(node.generators[0].iter.value.func))  # type: ignore[attr-defined]
 +        elif isinstance(node, ast.Attribute):
-+            if isinstance(node.value, ast.Name) and node.value.id in ("Fraction", "math", "sys", "time"):
++            if isinstance(node.value, ast.Name) and node.value.id in ("Fraction", "math", "sys", "time", "json", "os"):
 +                allowed_ids.add(id(node.value))
 +        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
 +            if node.func.id in ("Fraction", "pow"):
@@ -1495,24 +1778,28 @@ index 0000000..c6c026c
 +            elif node.func.id == "isinstance" and len(node.args) == 2:
 +                if isinstance(node.args[1], ast.Name) and node.args[1].id == "Fraction":
 +                    allowed_ids.add(id(node.args[1]))
-+    return allowed_ids
++    return allowed_ids, allowed_mro_ids
 +
 +
 +def verify_ast_purity(source_text: str) -> Dict[str, int]:
-+    """Hardened pure-Z/Q AST guard banning ast.Div, floats, neg Pow/**=, dunder div/pow, sys.modules, aliased Fraction/sys/time."""
++    """Closed-allowlist pure-Z/Q AST guard banning /, //, %, floats, format specs, neg Pow, reflection, and unallowed imports."""
 +    require_ok(type(source_text) is str, "AST_SOURCE_NOT_STR")
 +    try:
 +        tree = ast.parse(source_text)
 +    except (SyntaxError, ValueError) as exc:
 +        raise CertVerifyError("AST_SYNTAX_ERROR") from exc
 +    require_ok(len(tree.body) > 0, "AST_EMPTY_SOURCE")
-+    allowed_restricted_ids = _collect_allowed_restricted_name_ids(tree)
++    allowed_restricted_ids, allowed_mro_ids = _collect_allowed_restricted_name_ids(tree)
 +    visited_nodes = 0
 +    for node in ast.walk(tree):
 +        visited_nodes += 1
 +        require_ok(not isinstance(node, ast.Div), "AST_FORBIDDEN_DIV")
++        require_ok(not isinstance(node, ast.FloorDiv), "AST_FORBIDDEN_FLOORDIV")
++        require_ok(not isinstance(node, ast.Mod), "AST_FORBIDDEN_MOD")
 +        require_ok(not isinstance(node, ast.Assert), "AST_FORBIDDEN_BARE_ASSERT")
-+        if isinstance(node, ast.Constant):
++        if isinstance(node, ast.FormattedValue):
++            require_ok(node.format_spec is None, "AST_FORBIDDEN_FORMAT_SPEC")
++        elif isinstance(node, ast.Constant):
 +            require_ok(not _is_float_or_complex(node.value), "AST_FORBIDDEN_FLOAT_LITERAL")
 +        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
 +            require_ok(node.name not in RESTRICTED_SYMBOL_NAMES, "AST_FORBIDDEN_SYMBOL_ALIAS")
@@ -1526,34 +1813,29 @@ index 0000000..c6c026c
 +            require_ok(_is_nonneg_int_const(node.value), "AST_FORBIDDEN_NEG_POW")
 +        elif isinstance(node, ast.Import):
 +            for alias in node.names:
-+                root = alias.name.split(".")[0]
-+                require_ok(root not in FORBIDDEN_IMPORTS, "AST_FORBIDDEN_IMPORT")
++                require_ok(alias.name in ALLOWED_IMPORT_MODULES, "AST_FORBIDDEN_IMPORT")
 +                require_ok(alias.asname is None, "AST_FORBIDDEN_IMPORT_ALIAS")
 +        elif isinstance(node, ast.ImportFrom):
-+            mod_root = (node.module or "").split(".")[0]
-+            if mod_root == "math":
-+                for alias in node.names:
-+                    require_ok(alias.name in ALLOWED_MATH_NAMES and alias.asname is None, "AST_FORBIDDEN_MATH_IMPORT")
-+            elif mod_root == "fractions":
-+                for alias in node.names:
-+                    require_ok(alias.name == "Fraction" and alias.asname is None, "AST_FORBIDDEN_FRACTIONS_IMPORT")
-+            elif mod_root == "sys":
-+                raise CertVerifyError("AST_FORBIDDEN_SYS_IMPORT")
-+            elif mod_root == "time":
-+                for alias in node.names:
-+                    require_ok(alias.name in ALLOWED_TIME_ATTRS and alias.asname is None, "AST_FORBIDDEN_TIME_IMPORT")
-+            else:
-+                require_ok(mod_root not in FORBIDDEN_IMPORTS, "AST_FORBIDDEN_IMPORT")
++            require_ok(node.level == 0 and node.module is not None, "AST_RELATIVE_IMPORT")
++            allowed_names = ALLOWED_FROM_IMPORTS.get(node.module)
++            require_ok(allowed_names is not None, "AST_FORBIDDEN_IMPORT")
++            for alias in node.names:
++                require_ok(alias.name in allowed_names and alias.asname is None, "AST_FORBIDDEN_IMPORT")
 +        elif isinstance(node, ast.Attribute):
-+            if isinstance(node.value, ast.Name) and node.value.id == "math":
-+                require_ok(node.attr in ALLOWED_MATH_NAMES, "AST_FORBIDDEN_MATH_ATTR")
-+            if isinstance(node.value, ast.Name) and node.value.id == "sys":
-+                require_ok(node.attr in ALLOWED_SYS_ATTRS, "AST_FORBIDDEN_SYS_ATTR")
-+            if isinstance(node.value, ast.Name) and node.value.id == "time":
-+                require_ok(node.attr in ALLOWED_TIME_ATTRS, "AST_FORBIDDEN_TIME_ATTR")
-+            require_ok(node.attr not in FORBIDDEN_ATTR_NAMES, "AST_FORBIDDEN_ATTR")
++            if isinstance(node.value, ast.Name) and node.value.id in ALLOWED_MODULE_ATTRS:
++                require_ok(node.attr in ALLOWED_MODULE_ATTRS[node.value.id], "AST_FORBIDDEN_MODULE_ATTR")
++            if node.attr != "__mro__" or id(node) not in allowed_mro_ids:
++                require_ok(node.attr not in FORBIDDEN_ATTR_NAMES, "AST_FORBIDDEN_ATTR")
 +        elif isinstance(node, ast.Call):
-+            if isinstance(node.func, ast.Name):
++            if isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name):
++                if node.func.value.id == "json" and node.func.attr == "loads":
++                    kw_map = {kw.arg: kw.value for kw in node.keywords if kw.arg is not None}
++                    require_ok(
++                        isinstance(kw_map.get("parse_float"), ast.Name)
++                        and isinstance(kw_map.get("parse_constant"), ast.Name),
++                        "AST_UNSAFE_JSON_LOADS",
++                    )
++            elif isinstance(node.func, ast.Name):
 +                fname = node.func.id
 +                if fname == "pow":
 +                    require_ok(
@@ -1619,26 +1901,99 @@ index 0000000..c6c026c
 +    return out
 +
 +
-+def load_strict_json(path: Path) -> Tuple[Dict[str, Any], bytes]:
-+    """Load JSON rejecting duplicate keys, floats, NaN/Inf, deep nesting, path leaks, and energy claims."""
++def read_regular_bytes_nofollow(path: Path, max_bytes: int = MAX_FILE_BYTES) -> bytes:
++    """Read a regular non-symlink file via O_NOFOLLOW|O_NONBLOCK + fstat(S_ISREG) with strict byte cap."""
++    require_ok(isinstance(path, Path), "JSON_MISSING")
++    require_ok(not path.is_symlink(), "SYMLINK_FORBIDDEN")
++    try:
++        fd = os.open(str(path), _READ_NOFOLLOW_FLAGS)
++    except FileNotFoundError as exc:
++        raise CertVerifyError("JSON_MISSING") from exc
++    except OSError as exc:
++        raise CertVerifyError("JSON_READ_ERROR") from exc
++    try:
++        require_ok(stat.S_ISREG(os.fstat(fd).st_mode), "NOT_REGULAR_FILE")
++        chunks: List[bytes] = []
++        total = 0
++        while True:
++            chunk = os.read(fd, 65536)
++            if not chunk:
++                break
++            total += len(chunk)
++            require_ok(total <= max_bytes, "FILE_TOO_LARGE")
++            chunks.append(chunk)
++        return b"".join(chunks)
++    except CertVerifyError:
++        raise
++    except OSError as exc:
++        raise CertVerifyError("JSON_READ_ERROR") from exc
++    finally:
++        os.close(fd)
++
++
++def write_regular_bytes_nofollow(path: Path, data: bytes) -> None:
++    """Write bytes refusing symlink targets and non-regular destinations via O_NOFOLLOW."""
++    require_ok(not path.is_symlink(), "SYMLINK_FORBIDDEN")
++    fd = os.open(str(path), _WRITE_NOFOLLOW_FLAGS, 0o644)
++    try:
++        require_ok(stat.S_ISREG(os.fstat(fd).st_mode), "NOT_REGULAR_FILE")
++        written = 0
++        total = len(data)
++        while written < total:
++            n = os.write(fd, data[written:])
++            require_ok(n > 0, "IO_SHORT_WRITE")
++            written += n
++    finally:
++        os.close(fd)
++
++
++def _check_json_raw_depth(text: str, max_depth: int = MAX_JSON_DEPTH) -> None:
++    """Reject JSON nesting deeper than max_depth before json.loads() runs."""
++    depth = 0
++    in_str = False
++    esc = False
++    for ch in text:
++        if in_str:
++            if esc:
++                esc = False
++            elif ch == "\\":
++                esc = True
++            elif ch == '"':
++                in_str = False
++        elif ch == '"':
++            in_str = True
++        elif ch in ("{", "["):
++            depth += 1
++            require_ok(depth <= max_depth, "JSON_MAX_DEPTH_EXCEEDED")
++        elif ch in ("}", "]"):
++            if depth > 0:
++                depth -= 1
++
++
++def _parse_strict_json_int(tok: str) -> int:
++    digits = tok[1:] if tok.startswith("-") else tok
++    require_ok(len(digits) <= MAX_INT_DIGITS, "JSON_INT_DIGIT_LIMIT")
++    return int(tok)
++
++
++def load_strict_json(path: Path, max_bytes: int = MAX_FILE_BYTES) -> Tuple[Dict[str, Any], bytes]:
++    """Load regular non-symlink JSON rejecting duplicates, floats, NaN/Inf, >1024-digit ints, >32 depth, leaks, and energy claims."""
 +    def _reject_const(tok: str) -> Any:
 +        raise CertVerifyError(f"JSON_BAD_CONST:{tok}")
 +
 +    def _reject_float(tok: str) -> Any:
 +        raise CertVerifyError(f"JSON_FORBIDDEN_FLOAT:{tok}")
 +
-+    require_ok(isinstance(path, Path) and path.is_file(), "JSON_MISSING")
-+    try:
-+        raw_bytes = path.read_bytes()
-+    except OSError as exc:
-+        raise CertVerifyError("JSON_READ_ERROR") from exc
++    raw_bytes = read_regular_bytes_nofollow(path, max_bytes=max_bytes)
 +    try:
 +        text = raw_bytes.decode("utf-8")
++        _check_json_raw_depth(text, MAX_JSON_DEPTH)
 +        data = json.loads(
 +            text,
 +            object_pairs_hook=_no_dup_pairs,
 +            parse_constant=_reject_const,
 +            parse_float=_reject_float,
++            parse_int=_parse_strict_json_int,
 +        )
 +    except CertVerifyError:
 +        raise
@@ -1667,7 +2022,7 @@ index 0000000..c6c026c
 +        for val in row:
 +            require_ok(isinstance(val, Fraction), "NON_EXACT_VALUE")
 +            row_lcm = lcm_int(row_lcm, val.denominator)
-+        out.append([val.numerator * (row_lcm // val.denominator) for val in row])
++        out.append([val.numerator * exact_div_z(row_lcm, val.denominator) for val in row])
 +    return out
 +
 +
@@ -1990,7 +2345,7 @@ index 0000000..c6c026c
 +    state = (seed * 1103515245 + 12345) & 0x7FFFFFFF
 +    for i in range(length - 1, 0, -1):
 +        state = (state * 1103515245 + 12345) & 0x7FFFFFFF
-+        j = state % (i + 1)
++        j = _mod_nonneg_z(state, i + 1)
 +        perm[i], perm[j] = perm[j], perm[i]
 +    return perm
 +
@@ -2048,9 +2403,9 @@ index 0000000..c6c026c
 +
 +def hamming_sphere_packing_bound(n: int, d: int) -> int:
 +    """Exact integer Hamming sphere-packing upper bound floor(2^n / sum_{j<=t} C(n, j))."""
-+    t = (d - 1) // 2
++    t = (d - 1) >> 1
 +    vol = sum(exact_binom(n, j) for j in range(t + 1))
-+    return (1 << n) // vol
++    return _floor_div_nonneg_z(1 << n, vol)
 +
 +
 +def run_family1_delsarte() -> Dict[str, Any]:
@@ -2207,13 +2562,13 @@ index 0000000..c6c026c
 +        for y in range(ny):
 +            for md in range(modes):
 +                u = vid(x, y, md)
-+                edges.append((u, vid((x + 1) % nx, y, md), Fraction(5, 4)))
-+                edges.append((u, vid((x - 1) % nx, y, md), Fraction(3, 2)))
-+                edges.append((u, vid(x, (y + 1) % ny, md), Fraction(7, 4)))
-+                edges.append((u, vid(x, (y - 1) % ny, md), Fraction(1, 1)))
-+                edges.append((u, vid(x, y, (md + 1) % modes), Fraction(3, 4)))
++                edges.append((u, vid(_mod_nonneg_z(x + 1, nx), y, md), Fraction(5, 4)))
++                edges.append((u, vid(_mod_nonneg_z(x - 1 + nx, nx), y, md), Fraction(3, 2)))
++                edges.append((u, vid(x, _mod_nonneg_z(y + 1, ny), md), Fraction(7, 4)))
++                edges.append((u, vid(x, _mod_nonneg_z(y - 1 + ny, ny), md), Fraction(1, 1)))
++                edges.append((u, vid(x, y, _mod_nonneg_z(md + 1, modes)), Fraction(3, 4)))
 +    goals = [0, vid(nx - 1, ny - 1, modes - 1)]
-+    mu = [Fraction(1 + (u % 3), 2) for u in range(num_v)]
++    mu = [Fraction(1 + _mod_nonneg_z(u, 3), 2) for u in range(num_v)]
 +    caps = [Fraction(20, 1) for _ in range(num_v)]
 +    return num_v, goals, edges, mu, caps
 +
@@ -2313,7 +2668,7 @@ index 0000000..c6c026c
 +        row: List[int] = []
 +        rhs = 0
 +        for j in range(dim):
-+            val = (dim * dim + 3 * i + 1) if i == j else (((i + 2) * (j + 1)) % 7) - 3
++            val = (dim * dim + 3 * i + 1) if i == j else _mod_nonneg_z((i + 2) * (j + 1), 7) - 3
 +            row.append(val)
 +            rhs += val * (j + 1)
 +        a_rows.append(row)
@@ -2323,7 +2678,7 @@ index 0000000..c6c026c
 +
 +def build_deterministic_certificate() -> Dict[str, Any]:
 +    """Build 100% deterministic pure-Z/Q certificate with hardened AST self-audit."""
-+    source_text = Path(__file__).read_text(encoding="utf-8")
++    source_text = read_regular_bytes_nofollow(Path(__file__)).decode("utf-8")
 +    ast_purity = verify_ast_purity(source_text)
 +    ast_summary = {k: v for k, v in ast_purity.items() if k != "visited_nodes"}
 +    payload: Dict[str, Any] = {
@@ -2470,8 +2825,8 @@ index 0000000..c6c026c
 +        for val in q_a[r]:
 +            row_lcm = lcm_int(row_lcm, val.denominator)
 +        row_lcm = lcm_int(row_lcm, q_b[r].denominator)
-+        q_sub_b_int.append(q_b[r].numerator * (row_lcm // q_b[r].denominator))
-+        q_sub_int_rhs_aligned.append([val.numerator * (row_lcm // val.denominator) for val in q_a[r]])
++        q_sub_b_int.append(q_b[r].numerator * exact_div_z(row_lcm, q_b[r].denominator))
++        q_sub_int_rhs_aligned.append([val.numerator * exact_div_z(row_lcm, val.denominator) for val in q_a[r]])
 +
 +    # Untimed warm-up for N=48 Quotient-LP
 +    verify_quotient_lp_sparse_q(num_v, goals, edges, mu, caps, q_h, q_dual_y, q_dual_z)
@@ -2684,7 +3039,7 @@ index 0000000..c6c026c
 +            cert = build_deterministic_certificate()
 +            if args.require_pinned:
 +                require_ok(cert["certificate_sha256"] == PINNED_CERTIFICATE_SHA256, "CERT_PIN_MISMATCH")
-+            args.write.write_bytes(formatted_json_bytes(cert))
++            write_regular_bytes_nofollow(args.write, formatted_json_bytes(cert))
 +            print(json.dumps({"status": "WROTE_CERT", "certificate_sha256": cert["certificate_sha256"]}))
 +            return 0
 +        if args.check is not None:
@@ -2694,7 +3049,7 @@ index 0000000..c6c026c
 +        if args.benchmark is not None:
 +            require_ok(not args.require_pinned, "BENCH_LIVE_CANNOT_REQUIRE_PINNED")
 +            bench = run_wallclock_benchmark(repeats=args.repeats)
-+            args.benchmark.write_bytes(formatted_json_bytes(bench))
++            write_regular_bytes_nofollow(args.benchmark, formatted_json_bytes(bench))
 +            print(json.dumps({"status": "WROTE_BENCH", "benchmark_sha256": bench["benchmark_sha256"]}))
 +            return 0
 +        if args.check_bench is not None:

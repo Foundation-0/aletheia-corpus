@@ -4,7 +4,7 @@
 - **Verdict:** **`CONFIRMED`** (`G1_flagship_quality = True`, `G2_a16_secded_export_and_rollback = True`)
 - **Result Digest (`result_sha256`):** `2fead7161657a206976d4629eaf8f57879c2b9c6f3cc6bb12071ce0a90fdc7cd`
 - **Hardware Platform:** Uncontrolled `NVIDIA GeForce RTX 3080 Laptop GPU` (`GA104M`, `sm_86`, `8 GiB` GDDR6, `nvcc 13.4.92`), serialized under Ring-0 GPU lease
-- **Telemetry & Policy Invariant:** `energy_power_status = "UNCONTROLLED_LAPTOP_NOT_CLAIMED"` — zero uncontrolled laptop telemetry claims are measured, persisted, or published anywhere in this track or its staged `SOP-13` candidate bundle.
+- **Telemetry & Policy Invariant:** `energy_power_status = "UNCONTROLLED_LAPTOP_NOT_CLAIMED"` — zero uncontrolled laptop energy/power telemetry claims are measured, persisted, or published anywhere in this track or its staged `SOP-13` candidate bundle; runtime latencies below are uncontrolled-laptop operational observations.
 - **Weight & Release Hygiene:** `WEIGHTS = 0`, `ELF = 0`, `PYC = 0` inside `expedition/`; the `SOP-13` candidate bundle is staged strictly outside `expedition/` under `<EXTERNAL_HF_RELEASES_DIR>/holosphere-v4-monarch2-sm86-15m/` with `hf_uploaded = false` (`0` Hugging Face uploads) and `hf_leak_hits = 0`.
 
 ---
@@ -68,14 +68,14 @@ Staged strictly outside `expedition/` under `<EXTERNAL_HF_RELEASES_DIR>/holosphe
 - **Live `sm_86` `54`-Layer + CTA-SMEM Monarch-2 Decode Latency (Uncontrolled RTX 3080 Laptop `GA104M`):**
   - Raw E2E launch: `536.720 us/tok` (`527059/982`), `1,863.17 tok/s` (`982000000/527059`)
   - CUDA-Graph replay: **`466.020 us/tok` (`443185/951`), `2,145.83 tok/s` (`190200000/88637`)**
-- **Standalone Staging Verification (`modeling_holosphere_v4.py` & `run_e2e_inference.py`):** Single-pass TOCTOU-free in-memory `safetensors.torch.load(st_bytes)` with strict JSON + receipt/config/weights/`ptxas` SHA-256 enforcement inside `from_pretrained`, default `O_NOFOLLOW` symlink refusal + opt-in strictly-scoped `--allow-hf-hub-cache-symlinks` (`snapshots/<rev>/ -> ../../blobs/` only), honest `--backend auto|pytorch` (rejecting unwired `sm86` with `RC=2`), fail-closed input ID bounds `[0, 259]`, `try/finally` restoration in the host PyTorch smoke test, and `passed = true` (`0` syndromes, `receipt_sha256_match = true`, `0.0` drift).
+- **Standalone Staging Verification (`modeling_holosphere_v4.py` & `run_e2e_inference.py`):** Single-pass TOCTOU-free in-memory `safetensors.torch.load(st_bytes)` with strict JSON + unconditional fail-closed receipt/config/weights/`ptxas` (`schema`, `energy_power_status`, self-hash, & pinned SHA-256) enforcement inside `from_pretrained`, default `O_NOFOLLOW` symlink refusal + opt-in strictly-scoped `--allow-hf-hub-cache-symlinks` (`snapshots/<rev>/ -> ../../blobs/` only), honest `--backend auto|pytorch` (rejecting unwired `sm86` with `RC=2`), fail-closed input ID bounds `[0, 259]`, `try/finally` restoration in the host PyTorch smoke test, and `passed = true` (`0` syndromes, `receipt_sha256_match = true`, `0.0` drift).
 
 ---
 
 ## 4. Honest Scope & Limitations (Law-4)
 
 1. **Input Basis Size & `256..259` Aliasing:** Because `H_256 x bent4` spans a complete `256`-element basis of `R^256` and `db = d_idx ^ ((lane & 7) << 5)` satisfies `popcount(33 & db) mod 2 == (d_idx >> 5) & 1`, the `sp_flip` term maps input IDs **`256` (`BOS`), `257`, `258`, `259` bit-identically onto UTF-8 bytes `33 ('!'), 32 (' '), 35 ('#'), 34 ('"')`** across all `512` coordinates. Exactly `256` unique input vectors exist; `forward()` rejects out-of-range IDs outside `[0, 259]` fail-closed.
-2. **Gap vs Dense-Head `Row3_HoloSphereV3`:** Eliminating the `74,880 B` `A_16` HBM output table (`133,121` dense params -> `8,448` CTA-SMEM Monarch-2 params) incurs `+0.1197 BPB` (`T=512`), `+0.1349 BPB` exact (`+0.1350` at 4dp, `T=2048`), and `+0.1581 BPB` exact (`+0.1580` at 4dp, `T=8192`) relative to `Row3_HoloSphereV3`, staying within the `<= 0.25 BPB` gate at `T=8192`.
+2. **Gap vs Dense-Head `Row3_HoloSphereV3`:** Eliminating the `74,880 B` `A_16` HBM output table (`133,121` dense params -> `8,448` CTA-SMEM Monarch-2 params) incurs `+0.1197 BPB` (`T=512`), `+0.1349 BPB` (`T=2048`, exact `29969691353/222131750000`), and `+0.1581 BPB` (`T=8192`, exact `42871423033/271186500000`) relative to `Row3_HoloSphereV3`, staying within the `<= 0.25 BPB` gate at `T=8192`.
 3. **Single Seed (`seed = 2026`):** This flagship `19.66M`-token run uses `seed = 2026` to match the exact single-seed batch stream of the pinned `Row0_RoPE_nGPT` and `Row3_HoloSphereV3` baselines on `holosphere-v3-flagship-corpus`. Multi-seed variance at `15M` scale was not measured here.
 4. **Uncontrolled Laptop Measurements:** All training, prefill, and CUDA-Graph decode latency/throughput numbers are single-machine operational observations on an uncontrolled `RTX 3080 Laptop GPU` (`GA104M`) and carry zero thermal-steady-state or telemetry-efficiency claims (`energy_power_status = UNCONTROLLED_LAPTOP_NOT_CLAIMED`).
 5. **Release Hold:** The `SOP-13` bundle in `<EXTERNAL_HF_RELEASES_DIR>/holosphere-v4-monarch2-sm86-15m/` is staged locally (`hf_uploaded = false`) pending explicit release approval and external audit.
@@ -86,12 +86,12 @@ Staged strictly outside `expedition/` under `<EXTERNAL_HF_RELEASES_DIR>/holosphe
 
 - **`3× -I` Determinism (`-I -B`, `-I -O -B`, `-I -B -W error`):**
   - `verify_s159_holosphere_v4_15m_flagship.py --check --require-verdict CONFIRMED --json`: bit-identical output digest `f6a9c3c2554e73ee72cb41471064255bd394603978c05f1e8125187f551ee095` ×3 (`summary_sha256 = d1e442b85b38ea30df3d3fae6b0809248eb5047d6f77f5f196eeb72ac5157809`).
-  - `test_s159_r5.py`: **`5 / 5 OK ×3`** (zero warnings, zero bare asserts, atomic `O_NOFOLLOW` TOCTOU-free file loader, `parse_float` JSON float refusal, `1024`-digit integer cap + `4400`-digit `RC=2` zero-traceback check, hardened pure-$\mathbb{Q}$ AST blocking `ast.Mod`, `__getattribute__`, `.real`, `format`, `divmod`, `_operator`, `time`, `random`, unguarded `json.loads`, and non-`Name` `Fraction` shadowing, linear-time ReDoS guard, `91/91` bad & `52/52` good policy vectors, and 4-impulse `bent4` wrong-FWHT KATs).
+  - `test_s159_r5.py`: GPU-venv CPU **`5 / 5 OK ×3`** (and stdlib `python3` **`5 tests OK (skipped=1) ×3`** when `torch`/`safetensors` or `hf-releases/` are absent; `S159_HF_STAGE_DIR` explicit override fails closed when invalid; zero warnings, zero bare asserts, atomic `O_NOFOLLOW` TOCTOU-free file loader, `parse_float` JSON float refusal, `1024`-digit integer cap + `4400`-digit `RC=2` zero-traceback check, hardened pure-$\mathbb{Q}$ AST blocking `ast.Mod`, `__getattribute__`, `.real`, `format`, `divmod`, `_operator`, `time`, `random`, unguarded `json.loads`, and non-`Name` `Fraction` shadowing, linear-time ReDoS guard, `93/93` bad & `53/53` good policy vectors, 4-impulse `bent4` wrong-FWHT KATs, and live fail-closed missing/corrupted/unbound/tampered `ptxas` receipt regression checks including `PTXAS_RECEIPT_SELF_HASH_MISMATCH` and `PTXAS_RECEIPT_BINDING_MISMATCH`).
 - **External Mutation Testing (`aletheia mutate --max-mutants 0 --timeout 25 --workers 4`, not bundled in-tree):**
-  - Default mode: **`140 / 140 = 100.0%` KILLED** (`0` survived, `truncated = False`, `null_mutant = passed`).
-  - Guard-aware mode (`--guards require_ok`): **`140 / 140 = 100.0%` KILLED** (`0` survived, `truncated = False`, `null_mutant = passed`).
+  - Default mode: **`147 / 147 = 100.0%` KILLED** (`0` survived, `truncated = False`, `null_mutant = passed`).
+  - Guard-aware mode (`--guards require_ok`): **`147 / 147 = 100.0%` KILLED** (`0` survived, `truncated = False`, `null_mutant = passed`).
 - **Whole-File AST `BoolOp` & `__main__` Mutant Sweeps:**
-  - AST `BoolOp` flip sweep (`and <-> or`, identity-unparse control passed): **`68 / 68 = 100.0%` KILLED** (`0` survived).
+  - AST `BoolOp` flip sweep (`and <-> or`, identity-unparse control passed): **`72 / 72 = 100.0%` KILLED** (`0` survived).
   - Direct `__main__` mutants (`!=` and `pass`): **`2 / 2 = 100.0%` KILLED** (`rc = 1`).
 - **Dual External `aletheia audit-check --strict-ancestors --safety-scan --strict-unseeded`:** **`PASS ×2`** (`0` leaks, `0` safety findings, `0` bare asserts, `2/2` R4 scripts passed).
 
@@ -104,5 +104,23 @@ Staged strictly outside `expedition/` under `<EXTERNAL_HF_RELEASES_DIR>/holosphe
 | `ptxas_s159_zero_spill_receipt.json` | `6381f331c606585e89c8068c08bd87b30b88550691150f109bc81c32cde9c011` |
 | `run_s159_flagship_v4_train_and_export.py` | `d2f7028a677d10adb27fbd4ccc0c2863a0e1fddf19d4b10add654f0fda93b470` |
 | `s159_holosphere_v4_15m_flagship_results.json` | `2323d3734e2c6da7467e3629476c32b31a7abec8f3a3cac1c84e1b5aa71f565c` |
-| `verify_s159_holosphere_v4_15m_flagship.py` | `90d5094c0f989609ed34a42fb8c7b9ce57d13f704ef3d8dc39c330d78af96b40` |
-| `test_s159_r5.py` | `475c66b27fad6a025e38551cb21182b4efc533fc991817164e50aaad78d7c6f0` |
+| `verify_s159_holosphere_v4_15m_flagship.py` | `dfd95906a470d43293d3894540f82e43562ecc7827c314151a482c00f17f1191` |
+| `test_s159_r5.py` | `33b288313e0ab78b1650dfb238c314d2986dee231807062c3267f921015fd3dc` |
+
+---
+
+## 6. Custom Infrastructure Stack & Source Repositories
+
+This milestone runs on our custom-built open research & bare-metal inference stack. Every public component used to design, quantize, compile, verify, and execute `HoloSphere-V4` is listed below:
+
+| Stack Layer | Component | Role in This Model | Public Repository |
+| :--- | :--- | :--- | :--- |
+| **Architecture & Formal Proofs** | **HoloSphere** | `SU(2)` hypersphere transformer, Cayley-Stiefel state transport, zero-stored-HBM `FWHT_256 x bent4` + Monarch-2 heads, & pure-`Init` `Lean 4.36.0` proofs | [`Moissanite-Labs/holosphere`](https://github.com/Moissanite-Labs/holosphere) |
+| **Bare-Metal Silicon Kernels** | **SiliKernels** | Zero-spill Ampere `sm_86` PTX/SASS CUDA & Intel `AVX-512` VBMI/VNNI C11 dequant/inference kernels (`A_16` SECDED, fused heads, `.sys` canaries) | [`Moissanite-Labs/silikernels`](https://github.com/Moissanite-Labs/silikernels) |
+| **Lattice Quantization & ECC** | **SiliQuant** | `[16, 11, 4]` extended-Hamming `A_16` + `BlockH4` lattice quantization, QuadSnake/QuadLPT recipes, & lossless `siliquant-hf-v1` checkpoint format | [`Moissanite-Labs/siliquant`](https://github.com/Moissanite-Labs/siliquant) |
+| **Verified Zero-Spill Compiler** | **HoloEmit** | Formally verified pure-`Init` `Lean 4.36.0` compiler emitting `sm_86` PTX & `AVX-512` C11 bitwise and `[16, 11, 4]` SECDED kernels | [`Moissanite-Labs/holoemit`](https://github.com/Moissanite-Labs/holoemit) |
+| **Metrology & Runtime Telemetry** | **SiliSense** | Pure-stdlib silicon physics metrology, delay-bandwidth-locked governor, contention sentinel, & `.sys` RAZOR fault-canary telemetry | [`Moissanite-Labs/silisense`](https://github.com/Moissanite-Labs/silisense) |
+| **Bounded Adaptation & Rollback** | **ML Weft / Weft-Loom** | Deterministic weight-space bounds, `16 B` cryptographic `Pi_t` digests, & zero-drift `DED` rollback | [`Moissanite-Labs/weft`](https://github.com/Moissanite-Labs/weft) · [`Moissanite-Labs/weft-loom`](https://github.com/Moissanite-Labs/weft-loom) |
+| **Workbench OS & Exoskeleton** | **ML-OS / Aletheion** | Research workbench OS (GPU-lease serialization, determinism stamping) & host hardware exoskeleton | [`Moissanite-Labs/ml-os`](https://github.com/Moissanite-Labs/ml-os) · [`Foundation-0/aletheion`](https://github.com/Foundation-0/aletheion) |
+| **Verification & Audit Harness** | **Aletheia** | 3-mode `-I` parity, R1-R7 fail-closed gates, mutation auditing (`aletheia mutate`), & safety/leak scanning (`aletheia audit-check`) | [`Foundation-0/aletheia`](https://github.com/Foundation-0/aletheia) |
+| **Five-Layer Stack Blueprint** | **Siliconcordat** | Open L1-L5 stack specification ([`loom`](https://github.com/siliconcordat/loom) · [`weft`](https://github.com/siliconcordat/weft) · [`warp`](https://github.com/siliconcordat/warp) · [`exo`](https://github.com/siliconcordat/exo) · [`mde`](https://github.com/siliconcordat/mde)) | [`siliconcordat/.github`](https://github.com/siliconcordat/.github) |

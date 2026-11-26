@@ -4771,10 +4771,10 @@ index 0000000..75c8dcc
 +}
 diff --git a/studies/so_d_geodesic_retraction/test_so_d_geodesic_retraction_r5.py b/studies/so_d_geodesic_retraction/test_so_d_geodesic_retraction_r5.py
 new file mode 100755
-index 0000000..fff44a8
+index 0000000..dc4f245
 --- /dev/null
 +++ b/studies/so_d_geodesic_retraction/test_so_d_geodesic_retraction_r5.py
-@@ -0,0 +1,611 @@
+@@ -0,0 +1,805 @@
 +#!/usr/bin/env python3
 +"""Adversarial R5 & full mutation-killing test suite for SO(d) geodesic retraction verifier.
 +
@@ -4790,11 +4790,14 @@ index 0000000..fff44a8
 +import io
 +import json
 +import math
++import os
 +from pathlib import Path
 +import shutil
 +import struct
++import subprocess
 +import sys
 +import tempfile
++import time
 +import unittest
 +from unittest import mock
 +
@@ -4887,12 +4890,76 @@ index 0000000..fff44a8
 +            ("    F = Fraction\n    return F('0.5')\n", "ORACLE_AST_FRAC_ALIAS"),
 +            ("    F: object = Fraction\n    return F('0.5')\n", "ORACLE_AST_FRAC_ALIAS"),
 +            ("    return Fraction('1/2')\n", "ORACLE_AST_FRAC_STR"),
++            ("    return Fraction('1' + '/2')\n", "ORACLE_AST_FRAC_STR"),
 +            ("    return Fraction(f'{a}/2')\n", "ORACLE_AST_FRAC_STR"),
 +            ("    return Fraction(numerator=1)\n", "ORACLE_AST_FRAC_KW"),
 +            ("    return Fraction()\n", "ORACLE_AST_FRAC_ARITY"),
++            ("    return (1).__init__()\n", "ORACLE_AST_ATTR"),
++            ("    return _UNDECLARED_GLOBAL\n", "ORACLE_AST_FREE_VAR"),
 +        ):
 +            bad_src = f"{stub_header}\ndef {ver.ORACLE_FUNC_NAMES[-1]}():\n{body_line}"
 +            self.assertRaisesCode(err_code, ver.verify_oracle_ast_purity, bad_src)
++
++        # Exact 5 DELTA3 live-repro probes appended directly to full verifier source
++        for live_snippet, err_code in (
++            ("import operator\nx = operator.truediv(1, 2)\n", "ORACLE_AST_IMPORT"),
++            ("(f_,) = (Fraction,)\nx = f_('0.5')\n", "ORACLE_AST_FRAC_ALIAS"),
++            ("def g():\n    return (f_ := Fraction)('0.5')\n", "ORACLE_AST_FRAC_ALIAS"),
++            ("x = 1 // 2\n", "ORACLE_AST_FLOORDIV"),
++            ("x = f'{1:.3f}'\n", "ORACLE_AST_FORMAT_SPEC"),
++        ):
++            self.assertRaisesCode(err_code, ver.verify_oracle_ast_purity, src + "\n" + live_snippet)
++
++        # Whole-file AST escape probes against compact full-oracle fixture
++        full_stub = f"from fractions import Fraction\n{stub_header}\ndef {ver.ORACLE_FUNC_NAMES[-1]}():\n    return 0\n"
++        for appended_snippet, err_code in (
++            ("import math as m\n", "ORACLE_AST_IMPORT"),
++            ("from fractions import Decimal\n", "ORACLE_AST_IMPORT"),
++            ("from fractions import Fraction as F\n", "ORACLE_AST_IMPORT"),
++            ("from . import helper\n", "ORACLE_AST_IMPORT"),
++            ("x = a.truediv(1, 2)\n", "ORACLE_AST_ATTR"),
++            ("x = a.__subclasses__()\n", "ORACLE_AST_ATTR"),
++            ("x = Fraction(1, 2).__class__('1.5')\n", "ORACLE_AST_ATTR"),
++            ("x = type(Fraction(1, 1))('1.5')\n", "ORACLE_AST_CALL"),
++            ("x = (lambda v: v)('1.5')\n", "ORACLE_AST_CALL"),
++            ("x = fractions.Fraction(1, 2)\n", "ORACLE_AST_FRAC_ALIAS"),
++            ("x = [Fraction][0]('0.5')\n", "ORACLE_AST_FRAC_ALIAS"),
++            ("x = isinstance(Fraction, object)\n", "ORACLE_AST_FRAC_ALIAS"),
++            ("x = (1 is Fraction)\n", "ORACLE_AST_FRAC_ALIAS"),
++            ("def g(Fraction):\n    return 0\n", "ORACLE_AST_FRAC_ALIAS"),
++            ("class Fraction:\n    pass\n", "ORACLE_AST_FRAC_ALIAS"),
++            ("x = a @ b\n", "ORACLE_AST_FLOORDIV"),
++            ("x = '%f' % 1\n", "ORACLE_AST_FLOORDIV"),
++            ("async def g():\n    return 0\n", "ORACLE_AST_ASYNC"),
++            ("q_div = 0\n", "ORACLE_AST_REBIND"),
++            ("del q_div\n", "ORACLE_AST_REBIND"),
++            ("def q_div():\n    return 0\n", "ORACLE_AST_REBIND"),
++        ):
++            self.assertRaisesCode(err_code, ver.verify_oracle_ast_purity, full_stub + appended_snippet)
++
++        # Nested class method for a non-duplicate oracle name (kills M066 id(node) in top_func_ids)
++        self.assertRaisesCode(
++            "ORACLE_AST_REBIND",
++            ver.verify_oracle_ast_purity,
++            f"{stub_header}\nclass C:\n    def {ver.ORACLE_FUNC_NAMES[-1]}(self):\n        return 0\n",
++        )
++
++        # Decorator on oracle function & impure require_ok helper checks
++        self.assertRaisesCode(
++            "ORACLE_AST_DECORATOR",
++            ver.verify_oracle_ast_purity,
++            f"{stub_header}\n@dec\ndef {ver.ORACLE_FUNC_NAMES[-1]}():\n    return 0\n",
++        )
++        self.assertRaisesCode(
++            "ORACLE_AST_DIV",
++            ver.verify_oracle_ast_purity,
++            f"{stub_header}\ndef {ver.ORACLE_FUNC_NAMES[-1]}():\n    return 0\ndef require_ok():\n    return 1 / 2\n",
++        )
++        self.assertRaisesCode(
++            "ORACLE_AST_FREE_VAR",
++            ver.verify_oracle_ast_purity,
++            f"_HALF = 1\n{stub_header}\ndef {ver.ORACLE_FUNC_NAMES[-1]}():\n    return _HALF\n",
++        )
 +
 +        cert = ver.verify_certificate_file(
 +            STUDY_DIR / "so_d_geodesic_retraction_certificate.json", STUDY_DIR, require_pinned=True
@@ -4908,7 +4975,7 @@ index 0000000..fff44a8
 +        self.assertRaisesCode("QDIV_TYPE", ver.q_div, Fraction(1, 2), 1)
 +        self.assertRaisesCode("QDIV_ZERO", ver.q_div, Fraction(1, 2), Fraction(0, 1))
 +
-+    def test_02_energy_claim_guard_61_bad_50_good_and_tree_scan(self) -> None:
++    def test_02_energy_claim_guard_and_tree_scan(self) -> None:
 +        bad_vals = [
 +            "45.2 W", "45W", "45.2 W.", "45.2W!", "W?", "[W]", "45.2\u00d7W", "45.2-W",
 +            "45.2 [W]", "W: 45.2", "W=45.2", "45.2 kilowatts", "45.2\u200bW", "45.2 k\u200bW",
@@ -4924,6 +4991,9 @@ index 0000000..fff44a8
 +            "measured with RAPL", "nvml power", "nvidia-smi draw", "10 tok/J", "5000 mAh",
 +            "J/token", "W/tok", "nvml_power", "mah_consumed", "energy_per_token",
 +            "nvmlDeviceGetTotalEnergyConsumption", "rapl_pkg_uj", "tok_per_mwh", "power_draw",
++            "energy: 12", "energy = 12", "power = 45", "power: 45.2", "forty-five watts",
++            "forty-five wh", "100 W/ token", "100 W/ s", "wattage: 45", "power 45",
++            "2.25 A at 20 V", "20 V @ 2.25 A",
 +        ]
 +        good_vals = [
 +            "5 ms", "latency 12", "70 C", "78\u00b0C", "70/78/85 C knees", "5 C deadband",
@@ -4935,11 +5005,21 @@ index 0000000..fff44a8
 +            "J2000 epoch-like", "J2000.0", "worker W10", "2024-W05", "sprint-W12", "node-w10",
 +            "q4-w3", "W-2", "W12", "kW12", "bench w/ perf counters", "taskset -c 3 w/ 5 reps",
 +            "12 ms/tok", "sm_clock 2100 MHz", "0.9 V", "1024 MiB/s", "not_on_ac_power",
++            "3 w/o pinning", "j = 3", "w = 3", "i = 0, j = 3", "w/ tokens", "empowerment_score",
 +        ]
++        self.assertFalse(ver.is_forbidden_energy_key("empowerment_score"))
 +        for b in bad_vals:
 +            self.assertTrue(ver.is_forbidden_energy_value(b), f"Missed bad energy payload: {b!r}")
 +        for g in good_vals:
 +            self.assertFalse(ver.is_forbidden_energy_value(g), f"False positive on good value: {g!r}")
++
++        # Linear-time ReDoS regression guard (process CPU time, immune to host wall-clock load)
++        t0 = time.process_time()
++        self.assertFalse(ver.is_forbidden_energy_key("1" + "." * 8000 + "x"))
++        self.assertFalse(ver.is_forbidden_energy_value("1" + "." * 8000 + "x"))
++        self.assertFalse(ver.is_forbidden_energy_value("1" + "," * 8000 + "x"))
++        self.assertFalse(ver.is_forbidden_energy_value("1." * 4000))
++        self.assertLess(time.process_time() - t0, 0.50)
 +
 +        self.assertRaisesCode("BAD_POLICY_STR", ver.is_forbidden_energy_value, 123)
 +        self.assertRaisesCode("BAD_POLICY_KEY", ver.is_forbidden_energy_key, 123)
@@ -5032,11 +5112,13 @@ index 0000000..fff44a8
 +        # paired_t_df2 & paired_t_df4 reject zero-variance degenerate samples & bad lengths
 +        self.assertRaisesCode("STATS_ZERO_VAR", ver.paired_t_df2, [1.0, 1.0, 1.0], [1.0, 1.0, 1.0])
 +        self.assertRaisesCode("STATS_ZERO_VAR", ver.paired_t_df2, [2.0, 2.0, 2.0], [1.0, 1.0, 1.0])
++        self.assertRaisesCode("STATS_ZERO_VAR", ver.paired_t_df2, [1e200, 0.0, 0.0], [0.0, 0.0, 0.0])
 +        self.assertRaisesCode("STATS_DF2_LEN", ver.paired_t_df2, [1.0, 2.0], [1.0, 2.0])
 +        self.assertRaisesCode("STATS_DF2_LEN", ver.paired_t_df2, None, [1.0, 2.0, 3.0])
 +
 +        self.assertRaisesCode("STATS_ZERO_VAR", ver.paired_t_df4, [1.0] * 5, [1.0] * 5)
 +        self.assertRaisesCode("STATS_ZERO_VAR", ver.paired_t_df4, [2.0] * 5, [1.0] * 5)
++        self.assertRaisesCode("STATS_ZERO_VAR", ver.paired_t_df4, [1e200, 0.0, 0.0, 0.0, 0.0], [0.0] * 5)
 +        self.assertRaisesCode("STATS_DF4_LEN", ver.paired_t_df4, [1.0] * 4, [1.0] * 4)
 +        self.assertRaisesCode("STATS_DF4_LEN", ver.paired_t_df4, None, [1.0] * 5)
 +
@@ -5079,24 +5161,90 @@ index 0000000..fff44a8
 +        self.assertRaisesCode("HOLM_RANGE", ver.holm_3, [-0.1, 0.2, 0.3])
 +        self.assertRaisesCode("HOLM_RANGE", ver.holm_3, [0.1, 1.1, 0.3])
 +
-+        # Primitive strict validators
++        # Primitive strict validators (incl. 401-digit int -> float OverflowError guard)
 +        self.assertRaisesCode("C", ver._strict_int, True, "C", "x")
 +        self.assertRaisesCode("C", ver._strict_float, True, "C", "x")
++        self.assertRaisesCode("C", ver._strict_float, float("inf"), "C", "x")
++        self.assertRaisesCode("C", ver._strict_float, 10 ** 400, "C", "x")
 +        self.assertRaisesCode("C", ver._strict_hex64, "a" * 63, "C", "x")
 +        self.assertRaisesCode("C", ver._strict_hex64, "A" * 64, "C", "x")
 +        self.assertRaisesCode("FILE_MISSING", ver.file_sha256, STUDY_DIR / "does_not_exist.txt")
++        self.assertRaisesCode("FILE_MISSING", ver.file_sha256, None)
++        self.assertRaisesCode("IO_ERROR", ver._write_utf8_nofollow, None, "x")
++        self.assertRaisesCode("BAD_STUDY_DIR", ver.build_study_certificate, None)
 +
 +        with tempfile.TemporaryDirectory() as td:
-+            p_dup = Path(td) / "dup.json"
++            tdp = Path(td)
++            p_dup = tdp / "dup.json"
 +            p_dup.write_text('{"a": 1, "a": 2}', encoding="utf-8")
 +            self.assertRaisesCode("JSON_DUP_KEY", ver.load_strict_json, p_dup)
-+            p_bad = Path(td) / "bad.json"
++            p_bad = tdp / "bad.json"
 +            p_bad.write_text("{bad", encoding="utf-8")
 +            self.assertRaisesCode("JSON_PARSE_FAIL", ver.load_strict_json, p_bad)
-+            p_list = Path(td) / "list.json"
++            p_list = tdp / "list.json"
 +            p_list.write_text("[1, 2]", encoding="utf-8")
 +            self.assertRaisesCode("JSON_NOT_OBJ", ver.load_strict_json, p_list)
-+            self.assertRaisesCode("JSON_MISSING", ver.load_strict_json, Path(td) / "missing.json")
++            self.assertRaisesCode("JSON_MISSING", ver.load_strict_json, tdp / "missing.json")
++
++            # Non-regular (directory + FIFO), UTF-8 BOM, invalid UTF-8, MAX_FILE_BYTES, MAX_JSON_INT_DIGITS, NaN/Inf, & symlink guards
++            self.assertRaisesCode("NOT_REGULAR_FILE", ver.file_sha256, tdp)
++            fifo_p = tdp / "pipe.json"
++            os.mkfifo(fifo_p)
++            self.assertRaisesCode("NOT_REGULAR_FILE", ver.load_strict_json, fifo_p)
++            p_bom = tdp / "bom.json"
++            p_bom.write_bytes(b"\xef\xbb\xbf{}")
++            self.assertRaisesCode("UTF8_BOM_FORBIDDEN", ver.load_strict_json, p_bom)
++            p_utf8 = tdp / "bad_utf8.json"
++            p_utf8.write_bytes(b"\xff\xfe")
++            self.assertRaisesCode("JSON_PARSE_FAIL", ver.load_strict_json, p_utf8)
++
++            p_max_ok = tdp / "exact_1mib.bin"
++            p_max_ok.write_bytes(b"x" * 1048576)
++            self.assertEqual(len(ver.file_sha256(p_max_ok)), 64)
++            p_max_bad = tdp / "over_1mib.bin"
++            p_max_bad.write_bytes(b"x" * 1048577)
++            self.assertRaisesCode("FILE_TOO_LARGE", ver.file_sha256, p_max_bad)
++
++            p_int_ok = tdp / "int1024.json"
++            p_int_ok.write_text(f'{{"p": {"9" * 1024}, "n": -{"9" * 1024}}}', encoding="utf-8")
++            self.assertEqual(ver.load_strict_json(p_int_ok)["p"], int("9" * 1024))
++            for bad_num in ("9" * 1025, "-" + "9" * 1025, "9" * 4400):
++                p_int_bad = tdp / "int_bad.json"
++                p_int_bad.write_text(f'{{"x": {bad_num}}}', encoding="utf-8")
++                self.assertRaisesCode("JSON_PARSE_FAIL", ver.load_strict_json, p_int_bad)
++
++            for bad_const in ("NaN", "Infinity", "-Infinity"):
++                p_nan = tdp / "nan.json"
++                p_nan.write_text(f'{{"x": {bad_const}}}', encoding="utf-8")
++                self.assertRaisesCode("NONFINITE_FLOAT", ver.load_strict_json, p_nan)
++
++            real_j = tdp / "real.json"
++            real_j.write_text('{"ok": 1}', encoding="utf-8")
++            sym_j = tdp / "sym.json"
++            sym_j.symlink_to(real_j)
++            self.assertRaisesCode("SYMLINK_FORBIDDEN", ver.load_strict_json, sym_j)
++            self.assertRaisesCode("SYMLINK_FORBIDDEN", ver.file_sha256, sym_j)
++            self.assertRaisesCode("SYMLINK_FORBIDDEN", ver._write_utf8_nofollow, sym_j, "{}")
++            real_sub = tdp / "real_sub"
++            real_sub.mkdir()
++            real_nested = real_sub / "nested.json"
++            real_nested.write_text('{"ok": 1}', encoding="utf-8")
++            sym_dir = tdp / "sym_dir"
++            sym_dir.symlink_to(tdp)
++            # Ancestor / grandparent symlink checks (kills M003 ancestor symlink guard)
++            self.assertRaisesCode("SYMLINK_FORBIDDEN", ver.file_sha256, sym_dir / "real_sub" / "nested.json")
++            self.assertRaisesCode("SYMLINK_FORBIDDEN", ver._write_utf8_nofollow, sym_dir / "real_sub" / "out.json", "{}")
++            self.assertRaisesCode("SYMLINK_FORBIDDEN", ver.build_study_certificate, sym_dir)
++            self.assertRaisesCode("SYMLINK_FORBIDDEN", ver.build_study_certificate, sym_dir / "real_sub")
++
++            # Simulated fdopen read/write OSError checks (kills M009 guard_except_reject)
++            def _fail_fdopen(fd: int, *_args: object, **_kwargs: object) -> object:
++                os.close(fd)
++                raise OSError("simulated io failure")
++
++            with mock.patch.object(os, "fdopen", side_effect=_fail_fdopen):
++                self.assertRaisesCode("FILE_MISSING", ver.file_sha256, real_j)
++                self.assertRaisesCode("IO_ERROR", ver._write_utf8_nofollow, tdp / "w_fail.json", "{}")
 +
 +    def test_05_determinism_receipt_and_phase_tamper_rejections(self) -> None:
 +        with tempfile.TemporaryDirectory() as td:
@@ -5137,7 +5285,20 @@ index 0000000..fff44a8
 +
 +            def _try_r2(mut_doc: dict, code: str, resign: bool = True) -> None:
 +                r2_path.write_text(json.dumps(_resign_results(mut_doc) if resign else mut_doc), encoding="utf-8")
-+                self.assertRaisesCode(code, ver.build_study_certificate, sd)
++                if code == "P2_VERDICT_UNEXPECTED":
++                    self.assertRaisesCode(code, ver.build_study_certificate, sd)
++                else:
++                    self.assertRaisesCode(
++                        code,
++                        ver._verify_phase_results,
++                        sd,
++                        phase=2,
++                        results_file="phase2_geodesic_retraction_results.json",
++                        det_file="phase2_hardware_determinism.json",
++                        prereg_file="preregistration_phase2_geodesic_retraction.md",
++                        phase1_hold_margin_pp=1.0,
++                        phase1_seed_ids=[0, 1, 2],
++                    )
 +                r2_path.write_text(json.dumps(orig_r2), encoding="utf-8")
 +
 +            d = copy.deepcopy(orig_r2); d["schema"] = "bad"; _try_r2(d, "RES_SCHEMA_BAD")
@@ -5383,15 +5544,48 @@ index 0000000..fff44a8
 +                self.assertEqual(ver.main(["--study-dir", str(sd), "--write", str(sd / "no_dir" / "out.json")]), 2)
 +            self.assertEqual(json.loads(err2.getvalue())["code"], "IO_ERROR")
 +
++            # CLI --check refuses symlinked certificate & symlinked study artifacts with RC=2
++            real_cert_copy = sd / "real_cert_copy.json"
++            shutil.copy2(cert_path, real_cert_copy)
++            cert_path.unlink()
++            cert_path.symlink_to(real_cert_copy)
++            err_sym = io.StringIO()
++            with mock.patch.object(sys, "stderr", err_sym):
++                self.assertEqual(ver.main(["--study-dir", str(sd), "--check", str(cert_path), "--require-pinned"]), 2)
++            self.assertEqual(json.loads(err_sym.getvalue())["code"], "SYMLINK_FORBIDDEN")
++            cert_path.unlink()
++            shutil.move(str(real_cert_copy), str(cert_path))
++
++            # main() top-level OSError catch -> RC=2 & PYTHONINTMAXSTRDIGITS=0 4400-digit rejection -> RC=2
++            err_os = io.StringIO()
++            bad_stdout = mock.MagicMock()
++            bad_stdout.write.side_effect = OSError("broken pipe")
++            with mock.patch.object(sys, "stdout", bad_stdout), mock.patch.object(sys, "stderr", err_os):
++                self.assertEqual(ver.main(["--study-dir", str(sd), "--check", str(cert_path)]), 2)
++            self.assertEqual(json.loads(err_os.getvalue())["code"], "IO_ERROR")
++
++            big_cert = sd / "big4400.json"
++            big_cert.write_text('{"x": ' + ("9" * 4400) + "}", encoding="utf-8")
++            env_big = dict(os.environ, CUDA_VISIBLE_DEVICES="", PYTHONDONTWRITEBYTECODE="1", PYTHONINTMAXSTRDIGITS="0")
++            proc_big = subprocess.run(
++                [sys.executable, "-I", "-B", str(STUDY_DIR / "verify_so_d_geodesic_retraction.py"), "--study-dir", str(sd), "--check", str(big_cert)],
++                capture_output=True,
++                text=True,
++                env=env_big,
++                timeout=20,
++            )
++            self.assertEqual(proc_big.returncode, 2)
++            self.assertEqual(json.loads(proc_big.stderr)["code"], "JSON_PARSE_FAIL")
++
 +
 +if __name__ == "__main__":
 +    unittest.main()
 diff --git a/studies/so_d_geodesic_retraction/verify_so_d_geodesic_retraction.py b/studies/so_d_geodesic_retraction/verify_so_d_geodesic_retraction.py
 new file mode 100755
-index 0000000..848cab4
+index 0000000..2c5ca11
 --- /dev/null
 +++ b/studies/so_d_geodesic_retraction/verify_so_d_geodesic_retraction.py
-@@ -0,0 +1,1045 @@
+@@ -0,0 +1,1322 @@
 +#!/usr/bin/env python3
 +"""Pure-stdlib fail-closed verifier & exact-Q SO(d) Cayley geodesic geometry oracle.
 +
@@ -5414,16 +5608,19 @@ index 0000000..848cab4
 +
 +import argparse
 +import ast
++import errno
 +from fractions import Fraction
 +import hashlib
 +import hmac
 +import json
 +import math
++import os
 +from pathlib import Path
 +import re
++import stat
 +import struct
 +import sys
-+from typing import Any, Dict, List, Optional, Sequence, Tuple
++from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 +import unicodedata
 +
 +SCHEMA_CERT = "so_d_geodesic_retraction_certificate_v1"
@@ -5437,6 +5634,8 @@ index 0000000..848cab4
 +UNIT_SPINOR_N2_TOL = 0.0009765625  # Exact dyadic 1/1024
 +STAT_TOL = 1e-8  # Strictly bounds 8-decimal JSON rounding (<= 5e-9); >1700x tighter than p_holm=1.739e-5
 +MAX_JSON_DEPTH = 32
++MAX_FILE_BYTES = 1048576
++MAX_JSON_INT_DIGITS = 1024
 +FORBIDDEN_PATH_SUBSTR = "/" + "home" + "/"
 +
 +ORACLE_FUNC_NAMES = (
@@ -5448,11 +5647,46 @@ index 0000000..848cab4
 +    "verify_cayley_geodesic_ladder",
 +    "certify_exact_so_d_cayley_oracle",
 +)
++_PROTECTED_FUNC_NAMES = frozenset(ORACLE_FUNC_NAMES) | frozenset({"require_ok"})
++_ALLOWED_TOP_IMPORTS = frozenset(
++    {
++        "argparse",
++        "ast",
++        "errno",
++        "hashlib",
++        "hmac",
++        "json",
++        "math",
++        "os",
++        "re",
++        "stat",
++        "struct",
++        "sys",
++        "unicodedata",
++    }
++)
++_ALLOWED_TOP_FROM_MODULES = frozenset({"__future__", "fractions", "pathlib", "typing"})
++_ORACLE_ALLOWED_GLOBALS = frozenset(ORACLE_FUNC_NAMES) | frozenset(
++    {
++        "Fraction",
++        "StudyVerifyError",
++        "all",
++        "isinstance",
++        "len",
++        "list",
++        "range",
++        "require_ok",
++        "sum",
++        "tuple",
++        "type",
++    }
++)
 +_ORACLE_FORBIDDEN_NAMES = frozenset(
 +    {
 +        "float",
 +        "complex",
 +        "pow",
++        "divmod",
 +        "getattr",
 +        "setattr",
 +        "delattr",
@@ -5468,53 +5702,63 @@ index 0000000..848cab4
 +        "__builtins__",
 +        "sys",
 +        "struct",
++        "operator",
++        "fractions",
 +    }
 +)
 +_ORACLE_FORBIDDEN_ATTRS = frozenset(
 +    {
 +        "from_float",
 +        "from_decimal",
-+        "__truediv__",
-+        "__rtruediv__",
-+        "__itruediv__",
-+        "__pow__",
-+        "__rpow__",
-+        "__ipow__",
-+        "__float__",
-+        "__complex__",
-+        "__dict__",
-+        "__builtins__",
-+        "__globals__",
-+        "__subclasses__",
-+        "__getattribute__",
++        "as_integer_ratio",
++        "truediv",
++        "itruediv",
++        "floordiv",
++        "ifloordiv",
++        "real",
++        "imag",
++        "conjugate",
 +        "modules",
 +    }
 +)
 +
-+# Reference energy-claim value guard (NFKC -> NFKD -> drop Cf/Mn -> casefold).
++# Linear-time O(N) energy-claim guard (NFKC -> NFKD -> drop Cf/Mn -> casefold; bounded quantifiers).
 +_PFX = r"(?:p|n|u|\u03bc|m|k|g|t|pico|nano|micro|milli|kilo|mega|giga|tera)"
-+_UNIT = r"(?:watt[^a-z0-9]*hours?|watthours?|wattages?|watts?|joules?|whrs?|wh|ws|w|j|tdp|mah)"
-+_LONG_UNIT = r"(?:watt[^a-z0-9]*hours?|watthours?|wattages?|watts?|joules?)"
-+_SEP = r"[^a-z0-9]*"
-+_NUM = r"\d[\d.,]*(?:e[+-]?\d+)?"
++_UNIT = r"(?:watt[^a-z0-9]{0,2}hours?|watthours?|wattages?|watts?|joules?|whrs?|wh|ws|w|j|tdp|mah)"
++_UNIT_MULTI = r"(?:watt[^a-z0-9]{0,2}hours?|watthours?|wattages?|watts?|joules?|whrs?|wh|ws|tdp|mah)"
++_LONG_UNIT = r"(?:watt[^a-z0-9]{0,2}hours?|watthours?|wattages?|watts?|joules?)"
++_SEP = r"[^a-z0-9,;=]{0,4}"
++_NUM = r"(?<!\d)\d{1,18}(?:[.,]\d{1,18}){0,4}(?:e[+-]?\d{1,4})?"
++_WORD_NUM = (
++    r"(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|"
++    r"fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|"
++    r"sixty|seventy|eighty|ninety|hundred|thousand)"
++    r"(?:[\s-]{1,2}(?:one|two|three|four|five|six|seven|eight|nine|hundred|thousand)){0,2}"
++)
 +_ENERGY_VALUE_RE = re.compile(
 +    "(?:"
-+    rf"{_NUM}{_SEP}(?:{_PFX}{_SEP})?{_UNIT}(?![a-z0-9])(?!/\s)"
-+    rf"|(?<![a-z0-9])(?:{_PFX}{_SEP})?{_UNIT}(?:\s*[:=]\s*|\s+){_NUM}(?![a-z0-9_-])"
++    rf"{_NUM}{_SEP}(?:{_PFX}{_SEP})?{_UNIT}(?![a-z0-9])(?!/)"
++    rf"|(?<![a-z0-9])(?:(?:{_PFX}{_SEP})?{_UNIT_MULTI}|{_PFX}{_SEP}[wj]|energy|power)(?:\s{{0,4}}[:=]\s{{0,4}}|\s{{1,4}}){_NUM}(?![a-z0-9_-])"
++    rf"|(?<![a-z0-9])[wj](?:\s{{0,4}}:\s{{0,4}}|=|\s{{1,4}}){_NUM}(?![a-z0-9_-])"
++    rf"|(?<![a-z0-9]){_WORD_NUM}[\s-]{{1,4}}(?:{_PFX}[\s-]{{0,2}})?(?:watts?|joules?|watt[\s-]{{0,2}}hours?|watthours?|whrs?|wh|ws|tdp|mah)(?![a-z0-9])"
 +    rf"|(?<![a-z0-9])(?:{_PFX}{_SEP})?{_LONG_UNIT}(?![a-z0-9])"
-+    rf"|(?<![a-z0-9])tdp[^a-z0-9]*{_NUM}"
-+    rf"|^[^a-z0-9]*(?:{_PFX}{_SEP})?{_UNIT}[^a-z0-9]*$"
-+    r"|(?<![a-z0-9])(?:energy|power|joules?|watts?|watthours?|mwh|kwh|wh|mj|uj|nj|pj|mw|kw|uw|j|w)(?:[\s_]+per[\s_]+|\s*/\s*)tok(?:en)?s?(?![a-z0-9])"
-+    r"|(?<![a-z0-9])tok(?:en)?s?(?:[\s_]+per[\s_]+|\s*/\s*)(?:energy|power|joules?|watts?|watthours?|mwh|kwh|wh|mj|uj|nj|pj|mw|kw|uw|j|w)(?![a-z0-9])"
-+    r"|(?<![a-z0-9])(?:rapl|nvml|nvidia[^a-z0-9]*smi)"
++    rf"|(?<![a-z0-9])tdp[^a-z0-9]{{0,4}}{_NUM}"
++    rf"|^[^a-z0-9]{{0,4}}(?:{_PFX}{_SEP})?{_UNIT}[^a-z0-9]{{0,4}}$"
++    r"|(?<![a-z0-9])(?:energy|power|joules?|watts?|watthours?|mwh|kwh|wh|mj|uj|nj|pj|mw|kw|uw|j)(?:[\s_]{1,4}per[\s_]{1,4}|\s{0,4}/\s{0,4})(?:tok(?:en)?s?|s|sec(?:ond)?s?|ms|us|ns|min(?:ute)?s?|hr?s?)(?![a-z0-9])"
++    r"|(?<![a-z0-9])w(?:[\s_]{1,4}per[\s_]{1,4}|/(?!\s))(?:tok(?:en)?s?|s|sec(?:ond)?s?)(?![a-z0-9])"
++    rf"|{_NUM}{_SEP}w\s{{0,4}}/\s{{0,4}}(?:tok(?:en)?s?|s|sec(?:ond)?s?)(?![a-z0-9])"
++    rf"|{_NUM}\s{{1,4}}(?:v|volts?)\s{{1,4}}(?:@|at)\s{{1,4}}{_NUM}\s{{1,4}}(?:m?a|amps?|amperes?)(?![a-z0-9])"
++    rf"|{_NUM}\s{{1,4}}(?:m?a|amps?|amperes?)\s{{1,4}}(?:@|at)\s{{1,4}}{_NUM}\s{{1,4}}(?:v|volts?)(?![a-z0-9])"
++    r"|(?<![a-z0-9])tok(?:en)?s?(?:[\s_]{1,4}per[\s_]{1,4}|\s{0,4}/\s{0,4})(?:energy|power|joules?|watts?|watthours?|mwh|kwh|wh|mj|uj|nj|pj|mw|kw|uw|j|w)(?![a-z0-9])"
++    r"|(?<![a-z0-9])(?:rapl|nvml|nvidia[^a-z0-9]{0,2}smi)"
 +    r"|(?<![a-z0-9])mah(?![a-z0-9])"
-+    r"|(?<![a-z0-9])(?:less|lower|reduced|fewer)[\s_]+(?:in[\s_]+)?(?:energy|power)(?![a-z0-9])"
-+    r"|(?<![a-z0-9])(?:energy|power)[\s_]+(?:use|usage|reduction|savings?|dropped|consumption|draw|consumed|limit|budget|cap|metric|telemetry)(?![a-z0-9])"
++    r"|(?<![a-z0-9])(?:less|lower|reduced|fewer)[\s_]{1,4}(?:in[\s_]{1,4})?(?:energy|power)(?![a-z0-9])"
++    r"|(?<![a-z0-9])(?:energy|power)[\s_]{1,4}(?:use|usage|reduction|savings?|dropped|consumption|draw|consumed|limit|budget|cap|metric|telemetry)(?![a-z0-9])"
 +    ")"
 +)
 +_ENERGY_KEY_RE = re.compile(
 +    r"(?:(?:^|[^a-z0-9])(?:power|watt|watts|wattage|wattages|joule|joules|energy|kwh|mwh|whr|wh|ws|tdp|mj|uj|mw|kw|gw|tw|rapl|nvml|mah)(?:[^a-z0-9]|$)"
-+    r"|(?:^|[^a-z0-9])(?:pkg|gpu|cpu|sys|avg|peak|max|min|total|board)[^a-z0-9]+(?:w|j)(?:[^a-z0-9]|$))"
++    r"|(?:^|[^a-z0-9])(?:pkg|gpu|cpu|sys|avg|peak|max|min|total|board)[^a-z0-9]{1,4}(?:w|j)(?:[^a-z0-9]|$))"
 +)
 +_CAMEL_SPLIT_RE = re.compile(r"([a-z0-9])([A-Z])")
 +_ALLOWLISTED_POLICY_KEYS = frozenset({"energy_power_status"})
@@ -5544,9 +5788,66 @@ index 0000000..848cab4
 +    return hashlib.sha256(data).hexdigest()
 +
 +
++def _read_regular_bytes_nofollow(path: Path, missing_code: str = "FILE_MISSING") -> bytes:
++    require_ok(isinstance(path, Path), missing_code, "Invalid path object")
++    require_ok(
++        not any(parent.is_symlink() for parent in path.absolute().parents),
++        "SYMLINK_FORBIDDEN",
++        f"Ancestor symlink forbidden: {path.name}",
++    )
++    try:
++        fd = os.open(path, os.O_NOFOLLOW | os.O_NONBLOCK)
++    except OSError as exc:
++        if exc.errno == errno.ELOOP:
++            raise StudyVerifyError("SYMLINK_FORBIDDEN", f"Symlink forbidden: {path.name}") from exc
++        raise StudyVerifyError(missing_code, f"Missing or unreadable file: {path.name}") from exc
++    try:
++        st = os.fstat(fd)
++        require_ok(stat.S_ISREG(st.st_mode), "NOT_REGULAR_FILE", f"Not a regular file: {path.name}")
++    except BaseException:
++        os.close(fd)
++        raise
++    try:
++        with os.fdopen(fd, "rb") as handle:
++            raw = handle.read(MAX_FILE_BYTES + 1)
++    except OSError as exc:
++        raise StudyVerifyError(missing_code, f"Failed reading file: {path.name}") from exc
++    require_ok(len(raw) <= MAX_FILE_BYTES, "FILE_TOO_LARGE", f"File exceeds byte limit: {path.name}")
++    return raw
++
++
++def _read_utf8_nofollow(path: Path, missing_code: str = "FILE_MISSING") -> str:
++    raw = _read_regular_bytes_nofollow(path, missing_code=missing_code)
++    require_ok(not raw.startswith(b"\xef\xbb\xbf"), "UTF8_BOM_FORBIDDEN", f"UTF-8 BOM forbidden: {path.name}")
++    try:
++        return raw.decode("utf-8")
++    except UnicodeDecodeError as exc:
++        raise StudyVerifyError("JSON_PARSE_FAIL", f"Invalid UTF-8 in {path.name}") from exc
++
++
++def _write_utf8_nofollow(path: Path, text: str) -> None:
++    require_ok(isinstance(path, Path), "IO_ERROR", "Invalid output path")
++    require_ok(
++        not any(parent.is_symlink() for parent in path.absolute().parents),
++        "SYMLINK_FORBIDDEN",
++        f"Symlink forbidden on write path: {path.name}",
++    )
++    data = text.encode("utf-8")
++    try:
++        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o644)
++    except OSError as exc:
++        if exc.errno == errno.ELOOP:
++            raise StudyVerifyError("SYMLINK_FORBIDDEN", f"Symlink forbidden: {path.name}") from exc
++        raise StudyVerifyError("IO_ERROR", f"Cannot open output file: {path.name}") from exc
++    try:
++        with os.fdopen(fd, "wb") as handle:
++            handle.write(data)
++    except OSError as exc:
++        raise StudyVerifyError("IO_ERROR", f"Failed writing output file: {path.name}") from exc
++
++
 +def file_sha256(path: Path) -> str:
-+    require_ok(isinstance(path, Path) and path.is_file(), "FILE_MISSING", f"Missing file: {path}")
-+    return sha256_hex(path.read_bytes())
++    return sha256_hex(_read_regular_bytes_nofollow(path, missing_code="FILE_MISSING"))
 +
 +
 +def _normalize_policy_text(text: str) -> str:
@@ -5634,15 +5935,29 @@ index 0000000..848cab4
 +    return out
 +
 +
++def _strict_parse_int(token: str) -> int:
++    digits = token[1:] if token.startswith("-") else token
++    require_ok(len(digits) <= MAX_JSON_INT_DIGITS, "JSON_PARSE_FAIL", "Integer exceeds digit limit")
++    return int(token)
++
++
++def _reject_json_constant(token: str) -> Any:
++    raise StudyVerifyError("NONFINITE_FLOAT", f"Non-finite JSON constant forbidden: {token}")
++
++
 +def load_strict_json(path: Path) -> Dict[str, Any]:
-+    require_ok(isinstance(path, Path) and path.is_file(), "JSON_MISSING", f"Missing JSON file: {path}")
++    raw = _read_utf8_nofollow(path, missing_code="JSON_MISSING")
 +    try:
-+        raw = path.read_text(encoding="utf-8")
-+        obj = json.loads(raw, object_pairs_hook=_no_dup_pairs)
++        obj = json.loads(
++            raw,
++            object_pairs_hook=_no_dup_pairs,
++            parse_int=_strict_parse_int,
++            parse_constant=_reject_json_constant,
++        )
 +    except StudyVerifyError:
 +        raise
-+    except (OSError, UnicodeDecodeError, ValueError, RecursionError) as exc:
-+        raise StudyVerifyError("JSON_PARSE_FAIL", f"Failed to parse {path}: {exc}") from exc
++    except (ValueError, RecursionError) as exc:
++        raise StudyVerifyError("JSON_PARSE_FAIL", f"Failed to parse {path.name}: {exc}") from exc
 +    require_ok(type(obj) is dict, "JSON_NOT_OBJ", "Root JSON must be object")
 +    scan_json_tree_clean(obj)
 +    return obj
@@ -5654,12 +5969,13 @@ index 0000000..848cab4
 +
 +
 +def _strict_float(val: Any, code: str, name: str) -> float:
-+    require_ok(
-+        type(val) in (int, float) and math.isfinite(float(val)),
-+        code,
-+        f"{name} must be finite number",
-+    )
-+    return float(val)
++    require_ok(type(val) in (int, float), code, f"{name} must be finite number")
++    try:
++        fval = float(val)
++    except OverflowError as exc:
++        raise StudyVerifyError(code, f"{name} overflow in float conversion") from exc
++    require_ok(math.isfinite(fval), code, f"{name} must be finite number")
++    return fval
 +
 +
 +def _strict_hex64(val: Any, code: str, name: str) -> str:
@@ -5678,50 +5994,205 @@ index 0000000..848cab4
 +# ---------------------------------------------------------------------------
 +
 +
++def _collect_annotation_node_ids(tree: ast.AST) -> Set[int]:
++    ann_ids: Set[int] = set()
++    for node in ast.walk(tree):
++        if isinstance(node, ast.arg) and node.annotation is not None:
++            ann_ids.update(id(sub) for sub in ast.walk(node.annotation))
++        elif isinstance(node, ast.FunctionDef) and node.returns is not None:
++            ann_ids.update(id(sub) for sub in ast.walk(node.returns))
++        elif isinstance(node, ast.AnnAssign) and node.annotation is not None:
++            ann_ids.update(id(sub) for sub in ast.walk(node.annotation))
++    return ann_ids
++
++
 +def verify_oracle_ast_purity(source_text: str) -> Dict[str, int]:
-+    """Fail-closed pure-Q AST guard on all Module A oracle functions and whole-file bare asserts."""
++    """Fail-closed pure-Q AST guard across whole-file escapes and all Module A oracle functions."""
 +    try:
 +        tree = ast.parse(source_text)
 +    except SyntaxError as exc:
 +        raise StudyVerifyError("AST_SYNTAX_ERROR", f"Invalid Python syntax: {exc}") from exc
-+    for node in ast.walk(tree):
-+        require_ok(not isinstance(node, ast.Assert), "AST_BARE_ASSERT", "Bare assert forbidden")
-+    funcs = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
-+    for fname in ORACLE_FUNC_NAMES:
-+        require_ok(fname in funcs, "ORACLE_FUNC_MISSING", f"Missing oracle function {fname}")
-+        for node in ast.walk(funcs[fname]):
-+            require_ok(not isinstance(node, ast.Div), "ORACLE_AST_DIV", f"ast.Div forbidden in {fname}")
-+            require_ok(not isinstance(node, (ast.Import, ast.ImportFrom)), "ORACLE_AST_IMPORT", f"Import forbidden in {fname}")
-+            if isinstance(node, ast.Constant):
-+                require_ok(not isinstance(node.value, (float, complex)), "ORACLE_AST_FLOAT", f"Float/complex literal forbidden in {fname}")
++
++    all_nodes = list(ast.walk(tree))
++    bare_asserts = sum(1 for n in all_nodes if isinstance(n, ast.Assert))
++    require_ok(bare_asserts == 0, "AST_BARE_ASSERT", "Bare assert forbidden")
++
++    async_defs = sum(1 for n in all_nodes if isinstance(n, ast.AsyncFunctionDef))
++    require_ok(async_defs == 0, "ORACLE_AST_ASYNC", "async def forbidden")
++
++    floordiv_ops = sum(1 for n in all_nodes if isinstance(n, (ast.FloorDiv, ast.MatMult, ast.Mod)))
++    require_ok(floordiv_ops == 0, "ORACLE_AST_FLOORDIV", "FloorDiv, MatMult, and Mod forbidden")
++
++    format_specs = sum(1 for n in all_nodes if isinstance(n, ast.FormattedValue) and n.format_spec is not None)
++    require_ok(format_specs == 0, "ORACLE_AST_FORMAT_SPEC", "FormattedValue format_spec forbidden")
++
++    # Whole-file import allowlist: imports permitted only at module top-level with no aliases.
++    top_import_ids = {id(n) for n in tree.body if isinstance(n, (ast.Import, ast.ImportFrom))}
++    forbidden_import = 0
++    for node in all_nodes:
++        if isinstance(node, ast.Import):
++            if id(node) not in top_import_ids:
++                forbidden_import += 1
++            for alias in node.names:
++                if alias.name not in _ALLOWED_TOP_IMPORTS or alias.asname is not None:
++                    forbidden_import += 1
++        elif isinstance(node, ast.ImportFrom):
++            if id(node) not in top_import_ids or node.level != 0 or node.module not in _ALLOWED_TOP_FROM_MODULES:
++                forbidden_import += 1
++            for alias in node.names:
++                if alias.asname is not None or (node.module == "fractions" and alias.name != "Fraction"):
++                    forbidden_import += 1
++    require_ok(forbidden_import == 0, "ORACLE_AST_IMPORT", "Disallowed or aliased import")
++
++    # Whole-file attribute guard (blocks dunder escapes & float/truediv/from_float bridges everywhere).
++    for node in all_nodes:
++        if isinstance(node, ast.Attribute):
++            is_bad_dunder = (
++                node.attr.startswith("__")
++                and node.attr.endswith("__")
++                and node.attr not in ("__init__", "__name__")
++            )
++            require_ok(
++                not is_bad_dunder and node.attr not in _ORACLE_FORBIDDEN_ATTRS,
++                "ORACLE_AST_ATTR",
++                f"Forbidden attribute {node.attr}",
++            )
++            require_ok(node.attr != "Fraction", "ORACLE_AST_FRAC_ALIAS", "Attribute Fraction access forbidden")
++
++    # Whole-file first-class Fraction guard: Fraction may only appear as direct Call.func, static annotation, or isinstance/type guard.
++    ann_ids = _collect_annotation_node_ids(tree)
++    valid_frac_ids: Set[int] = set()
++    fraction_str_or_from_float = 0
++    for node in all_nodes:
++        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "Fraction":
++            require_ok(len(node.keywords) == 0, "ORACLE_AST_FRAC_KW", "Fraction kwargs forbidden")
++            require_ok(len(node.args) in (1, 2), "ORACLE_AST_FRAC_ARITY", "Fraction arity must be 1 or 2")
++            for arg in node.args:
++                for sub in ast.walk(arg):
++                    if isinstance(sub, ast.JoinedStr) or (
++                        isinstance(sub, ast.Constant)
++                        and type(sub.value).__name__ in ("str", "bytes", "float", "complex")
++                    ):
++                        fraction_str_or_from_float += 1
++            require_ok(fraction_str_or_from_float == 0, "ORACLE_AST_FRAC_STR", "Fraction(str/float) forbidden")
++            valid_frac_ids.add(id(node.func))
++        elif (
++            isinstance(node, ast.Call)
++            and isinstance(node.func, ast.Name)
++            and node.func.id == "isinstance"
++            and len(node.args) == 2
++            and len(node.keywords) == 0
++            and isinstance(node.args[1], ast.Name)
++            and node.args[1].id == "Fraction"
++        ):
++            valid_frac_ids.add(id(node.args[1]))
++        elif (
++            isinstance(node, ast.Compare)
++            and isinstance(node.left, ast.Call)
++            and isinstance(node.left.func, ast.Name)
++            and node.left.func.id == "type"
++            and len(node.left.args) == 1
++            and len(node.left.keywords) == 0
++            and len(node.ops) == 1
++            and isinstance(node.ops[0], ast.Is)
++            and len(node.comparators) == 1
++            and isinstance(node.comparators[0], ast.Name)
++            and node.comparators[0].id == "Fraction"
++        ):
++            valid_frac_ids.add(id(node.comparators[0]))
++
++    for node in all_nodes:
++        if isinstance(node, ast.Name) and node.id == "Fraction":
++            require_ok(
++                id(node) in valid_frac_ids or id(node) in ann_ids,
++                "ORACLE_AST_FRAC_ALIAS",
++                "First-class aliasing or rebinding of Fraction forbidden",
++            )
++        if isinstance(node, ast.arg):
++            require_ok(node.arg != "Fraction", "ORACLE_AST_FRAC_ALIAS", "Parameter shadowing Fraction forbidden")
++        if isinstance(node, (ast.FunctionDef, ast.ClassDef, ast.ExceptHandler)):
++            require_ok(node.name != "Fraction", "ORACLE_AST_FRAC_ALIAS", "Definition shadowing Fraction forbidden")
++        if isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del)):
++            require_ok(
++                node.id not in _PROTECTED_FUNC_NAMES,
++                "ORACLE_AST_REBIND",
++                f"Rebinding or deleting protected symbol {node.id} forbidden",
++            )
++
++    dynamic_calls = sum(
++        1 for n in all_nodes if isinstance(n, ast.Call) and not isinstance(n.func, (ast.Name, ast.Attribute))
++    )
++    require_ok(dynamic_calls == 0, "ORACLE_AST_CALL", "Dynamic or computed callable forbidden")
++
++    # Top-level function table & anti-shadowing / anti-decorator checks.
++    top_func_ids = {id(n) for n in tree.body if isinstance(n, ast.FunctionDef)}
++    funcs: Dict[str, ast.FunctionDef] = {}
++    for node in all_nodes:
++        if isinstance(node, ast.FunctionDef) and node.name in _PROTECTED_FUNC_NAMES:
++            require_ok(id(node) in top_func_ids, "ORACLE_AST_REBIND", f"Nested protected def {node.name} forbidden")
++            require_ok(node.name not in funcs, "ORACLE_AST_REBIND", f"Duplicate def {node.name} forbidden")
++            require_ok(len(node.decorator_list) == 0, "ORACLE_AST_DECORATOR", f"Decorator on {node.name} forbidden")
++            funcs[node.name] = node
++
++    oracle_funcs = [funcs[fname] for fname in ORACLE_FUNC_NAMES if fname in funcs]
++    require_ok(
++        len(oracle_funcs) == len(ORACLE_FUNC_NAMES),
++        "ORACLE_FUNC_MISSING",
++        "Missing required oracle function",
++    )
++
++    check_funcs = list(oracle_funcs)
++    if "require_ok" in funcs:
++        check_funcs.append(funcs["require_ok"])
++
++    ast_div = 0
++    float_or_complex = 0
++    forbidden_pow_or_call = 0
++    free_vars = 0
++    for fn in check_funcs:
++        local_names = {a.arg for a in fn.args.args} | {
++            n.id for n in ast.walk(fn) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)
++        }
++        for node in ast.walk(fn):
++            if isinstance(node, ast.Div):
++                ast_div += 1
++            elif isinstance(node, ast.Constant) and type(node.value).__name__ in ("float", "complex"):
++                float_or_complex += 1
 +            elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Pow):
 +                is_nonneg = isinstance(node.right, ast.Constant) and type(node.right.value) is int and node.right.value >= 0
-+                require_ok(is_nonneg, "ORACLE_AST_POW", f"Negative/non-const Pow forbidden in {fname}")
++                require_ok(is_nonneg, "ORACLE_AST_POW", f"Negative/non-const Pow forbidden in {fn.name}")
 +            elif isinstance(node, ast.AugAssign):
-+                require_ok(not isinstance(node.op, ast.Pow), "ORACLE_AST_POW", f"Augmented Pow forbidden in {fname}")
-+            elif isinstance(node, ast.Name):
-+                require_ok(node.id != "math", "ORACLE_AST_MATH", f"math forbidden in {fname}")
-+                require_ok(node.id not in _ORACLE_FORBIDDEN_NAMES, "ORACLE_AST_CALL", f"Forbidden name {node.id} in {fname}")
-+            elif isinstance(node, (ast.Assign, ast.AnnAssign)):
-+                if isinstance(node.value, ast.Name):
-+                    require_ok(node.value.id != "Fraction", "ORACLE_AST_FRAC_ALIAS", f"Aliasing Fraction forbidden in {fname}")
++                require_ok(not isinstance(node.op, ast.Pow), "ORACLE_AST_POW", f"Augmented Pow forbidden in {fn.name}")
 +            elif isinstance(node, ast.Attribute):
-+                require_ok(node.attr not in _ORACLE_FORBIDDEN_ATTRS, "ORACLE_AST_ATTR", f"Forbidden attribute {node.attr}")
-+            elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
-+                if node.func.id == "Fraction":
-+                    require_ok(len(node.keywords) == 0, "ORACLE_AST_FRAC_KW", "Fraction kwargs forbidden")
-+                    require_ok(len(node.args) in (1, 2), "ORACLE_AST_FRAC_ARITY", "Fraction arity must be 1 or 2")
-+                    for arg in node.args:
-+                        bad_c = isinstance(arg, ast.Constant) and isinstance(arg.value, (str, float, complex))
-+                        require_ok(not bad_c and not isinstance(arg, ast.JoinedStr), "ORACLE_AST_FRAC_STR", "Fraction(str) forbidden")
++                require_ok(
++                    not node.attr.startswith("__"),
++                    "ORACLE_AST_ATTR",
++                    f"Dunder attribute {node.attr} forbidden in {fn.name}",
++                )
++            elif isinstance(node, ast.Name):
++                require_ok(node.id != "math", "ORACLE_AST_MATH", f"math forbidden in {fn.name}")
++                if node.id in _ORACLE_FORBIDDEN_NAMES:
++                    forbidden_pow_or_call += 1
++                elif (
++                    isinstance(node.ctx, ast.Load)
++                    and id(node) not in ann_ids
++                    and node.id not in local_names
++                    and node.id not in _ORACLE_ALLOWED_GLOBALS
++                ):
++                    free_vars += 1
++        require_ok(ast_div == 0, "ORACLE_AST_DIV", f"ast.Div forbidden in {fn.name}")
++        require_ok(float_or_complex == 0, "ORACLE_AST_FLOAT", f"Float/complex literal forbidden in {fn.name}")
++        require_ok(forbidden_pow_or_call == 0, "ORACLE_AST_CALL", f"Forbidden name in {fn.name}")
++        require_ok(free_vars == 0, "ORACLE_AST_FREE_VAR", f"Unallowlisted free symbol in {fn.name}")
++
 +    return {
-+        "oracle_functions_checked": len(ORACLE_FUNC_NAMES),
-+        "ast_div": 0,
-+        "float_or_complex": 0,
-+        "forbidden_pow_or_call": 0,
-+        "forbidden_import": 0,
-+        "fraction_str_or_from_float": 0,
-+        "bare_asserts": 0,
++        "oracle_functions_checked": len(oracle_funcs),
++        "ast_div": ast_div,
++        "float_or_complex": float_or_complex,
++        "forbidden_pow_or_call": forbidden_pow_or_call,
++        "forbidden_import": forbidden_import,
++        "fraction_str_or_from_float": fraction_str_or_from_float,
++        "bare_asserts": bare_asserts,
 +    }
 +
 +
@@ -5933,8 +6404,8 @@ index 0000000..848cab4
 +    require_ok(isinstance(xs, (list, tuple)) and isinstance(ys, (list, tuple)) and len(xs) == 3 and len(ys) == 3, "STATS_DF2_LEN", "Expected 3 seeds")
 +    diffs = [_strict_float(a, "STATS_VAL", "x") - _strict_float(b, "STATS_VAL", "y") for a, b in zip(xs, ys)]
 +    mean_d = sum(diffs) / 3.0
-+    var_d = sum((d - mean_d) ** 2 for d in diffs) / 2.0
-+    require_ok(var_d > 0.0, "STATS_ZERO_VAR", "Degenerate zero-variance paired sample (df=2)")
++    var_d = sum((d - mean_d) * (d - mean_d) for d in diffs) / 2.0
++    require_ok(var_d > 0.0 and math.isfinite(var_d), "STATS_ZERO_VAR", "Degenerate or non-finite paired sample (df=2)")
 +    se_d = math.sqrt(var_d / 3.0)
 +    t_stat = mean_d / se_d
 +    p_raw = 1.0 - abs(t_stat) / math.sqrt(2.0 + t_stat * t_stat)
@@ -5945,8 +6416,8 @@ index 0000000..848cab4
 +    require_ok(isinstance(xs, (list, tuple)) and isinstance(ys, (list, tuple)) and len(xs) == 5 and len(ys) == 5, "STATS_DF4_LEN", "Expected 5 seeds")
 +    diffs = [_strict_float(a, "STATS_VAL", "x") - _strict_float(b, "STATS_VAL", "y") for a, b in zip(xs, ys)]
 +    mean_d = sum(diffs) / 5.0
-+    var_d = sum((d - mean_d) ** 2 for d in diffs) / 4.0
-+    require_ok(var_d > 0.0, "STATS_ZERO_VAR", "Degenerate zero-variance paired sample (df=4)")
++    var_d = sum((d - mean_d) * (d - mean_d) for d in diffs) / 4.0
++    require_ok(var_d > 0.0 and math.isfinite(var_d), "STATS_ZERO_VAR", "Degenerate or non-finite paired sample (df=4)")
 +    se_d = math.sqrt(var_d / 5.0)
 +    t_stat = mean_d / se_d
 +    u = abs(t_stat) / math.sqrt(4.0 + t_stat * t_stat)
@@ -6020,10 +6491,10 @@ index 0000000..848cab4
 +    margin_str = _unique_prereg_match(r"mean_holdout_D\s*>=\s*mean_holdout_A\s*-\s*([0-9.]+)\s*pp", prereg_text, "hold_margin_pp")
 +    alpha_str = _unique_prereg_match(r"p_Holm\(G1_logKL_A_minus_D\)\s*<\s*([0-9.]+)", prereg_text, "p_holm_alpha")
 +    kl_ceil_str = _unique_prereg_match(r"(?:prose_KL|max_arm_d_KL|KL)\s*<=\s*([0-9.]+)\s*nats", prereg_text, "kl_ceil_nats")
-+    comm_str = _unique_prereg_match(r"min_commits_D\s*>=\s*(\d+)/6", prereg_text, "min_commits")
++    comm_str = _unique_prereg_match(r"min_commits_D\s*>=\s*(\d{1,6})/6", prereg_text, "min_commits")
 +    gain_str = _unique_prereg_match(r"mean_holdout_gain_vs_base_pp\s*>=\s*\+([0-9.]+)\s*pp", prereg_text, "min_gain_pp")
 +    shell_str = _unique_prereg_match(r"max_cayley_shell_norm_err\s*<\s*([0-9eE.+-]+)", prereg_text, "shell_err_max")
-+    poison_matches = re.findall(r"`(\d+)/(\d+)`\s*\(`100\.0%`\)\s*live poison attacks blocked", prereg_text)
++    poison_matches = re.findall(r"`(\d{1,6})/(\d{1,6})`\s*\(`100\.0%`\)\s*live poison attacks blocked", prereg_text)
 +    require_ok(len(poison_matches) == 1, "PREREG_PARSE_FAIL", "Expected single poison count in preregistration")
 +    p_a = int(poison_matches[0][0])
 +    p_b = int(poison_matches[0][1])
@@ -6073,7 +6544,7 @@ index 0000000..848cab4
 +
 +    det_sha = verify_determinism_receipt(det_path)
 +    prereg_sha = file_sha256(prereg_path)
-+    thr = parse_prereg_thresholds(prereg_path.read_text(encoding="utf-8"))
++    thr = parse_prereg_thresholds(_read_utf8_nofollow(prereg_path, missing_code="FILE_MISSING"))
 +    res = load_strict_json(res_path)
 +
 +    exp_schema = SCHEMA_PHASE1 if phase == 1 else SCHEMA_PHASE2
@@ -6299,8 +6770,8 @@ index 0000000..848cab4
 +
 +def build_study_certificate(study_dir: Path) -> Dict[str, Any]:
 +    """Run exact-Q oracle + AST purity + Phase 1 & Phase 2 on-disk verification and sign certificate."""
-+    require_ok(isinstance(study_dir, Path) and study_dir.is_dir(), "BAD_STUDY_DIR", f"Missing study dir: {study_dir}")
-+    ast_purity = verify_oracle_ast_purity(Path(__file__).read_text(encoding="utf-8"))
++    require_ok(isinstance(study_dir, Path) and study_dir.is_dir(), "BAD_STUDY_DIR", "Invalid or missing study_dir")
++    ast_purity = verify_oracle_ast_purity(_read_utf8_nofollow(Path(__file__), missing_code="FILE_MISSING"))
 +    oracle = certify_exact_so_d_cayley_oracle()
 +    p1 = _verify_phase_results(
 +        study_dir,
@@ -6387,7 +6858,7 @@ index 0000000..848cab4
 +    parser.add_argument(
 +        "--study-dir",
 +        type=Path,
-+        default=Path(__file__).resolve().parent,
++        default=Path(__file__).absolute().parent,
 +        help="Path to studies/so_d_geodesic_retraction directory",
 +    )
 +    parser.add_argument(
@@ -6420,7 +6891,7 @@ index 0000000..848cab4
 +            )
 +        text = json.dumps(cert, sort_keys=True, indent=2, allow_nan=False, ensure_ascii=True) + "\n"
 +        if args.write is not None:
-+            args.write.write_text(text, encoding="utf-8")
++            _write_utf8_nofollow(args.write, text)
 +            sys.stdout.write(
 +                json.dumps({"status": "WRITTEN", "certificate_sha256": cert["certificate_sha256"]}, sort_keys=True) + "\n"
 +            )
@@ -6430,8 +6901,8 @@ index 0000000..848cab4
 +    except StudyVerifyError as exc:
 +        sys.stderr.write(json.dumps({"status": "ERROR", "code": exc.code, "message": exc.message}, sort_keys=True) + "\n")
 +        return 2
-+    except OSError as exc:
-+        sys.stderr.write(json.dumps({"status": "ERROR", "code": "IO_ERROR", "message": str(exc)}, sort_keys=True) + "\n")
++    except (OSError, RecursionError, UnicodeDecodeError):
++        sys.stderr.write(json.dumps({"status": "ERROR", "code": "IO_ERROR", "message": "I/O or runtime limit error"}, sort_keys=True) + "\n")
 +        return 2
 +
 +

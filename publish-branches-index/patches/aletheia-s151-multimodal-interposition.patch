@@ -1337,10 +1337,10 @@ index 0000000..b715fee
 +}
 diff --git a/studies/multimodal_historical_interposition/verify_multimodal_interposition.py b/studies/multimodal_historical_interposition/verify_multimodal_interposition.py
 new file mode 100644
-index 0000000..cfa138d
+index 0000000..89b5423
 --- /dev/null
 +++ b/studies/multimodal_historical_interposition/verify_multimodal_interposition.py
-@@ -0,0 +1,1452 @@
+@@ -0,0 +1,1518 @@
 +#!/usr/bin/env python3
 +"""Pure-Stdlib Fail-Closed Verifier for Passive 5-Modality Open-Room Interposition.
 +
@@ -1467,6 +1467,13 @@ index 0000000..cfa138d
 +    "from_decimal",
 +    "truediv",
 +    "itruediv",
++    "divmod",
++    "format",
++    "format_map",
++    "memoryview",
++    "literal_eval",
++    "compile",
++    "open",
 +    "log",
 +    "log2",
 +    "log10",
@@ -1477,10 +1484,10 @@ index 0000000..cfa138d
 +))
 +
 +# Reference Energy-Claim Value Guard (NFKC -> NFKD -> strip Cf/Mn -> casefold)
-+# Strictly linear-time O(N) bounded quantifiers; covers hex magnitudes, hp, per-token, spelled words, & telemetry.
++# Strictly linear-time O(N) bounded quantifiers; covers hex magnitudes, hp, V*A, per-token, spelled words, & telemetry.
 +_PFX = r"(?:p|n|u|\u03bc|m|k|g|t|pico|nano|micro|milli|kilo|mega|giga|tera)"
-+_UNIT = r"(?:watt[^a-z0-9.,/]{0,2}hours?|watthours?|watts?|joules?|whrs?|wh|w|j|tdp|hp)"
-+_COLON_UNIT = r"(?:watt[^a-z0-9.,/]{0,2}hours?|watthours?|watts?|joules?|whrs?|wh|w|tdp|hp|energy|power)"
++_UNIT = r"(?:watt[^a-z0-9.,/]{0,2}hours?|watthours?|watts?|wattage|joules?|whrs?|wh|w|j|tdp|hp)"
++_COLON_UNIT = r"(?:watt[^a-z0-9.,/]{0,2}hours?|watthours?|watts?|wattage|joules?|whrs?|wh|w|tdp|hp|energy|power)"
 +_SEP = r"[^a-z0-9.,/]{0,4}"
 +_NUM = r"(?:0x[0-9a-f]+|\d+(?:[.,]\d+){0,4}(?:e[+-]?\d+)?)"
 +_WORD_NUM = (
@@ -1488,16 +1495,20 @@ index 0000000..cfa138d
 +    r"fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|"
 +    r"sixty|seventy|eighty|ninety|hundred|thousand)"
 +)
++_VOLT = rf"{_NUM}{_SEP}(?:m|k)?(?:volts?|v)(?![a-z0-9])"
++_AMP = rf"{_NUM}{_SEP}(?:m|u|\u03bc)?(?:amps?|amperes?|a)(?![a-z0-9])"
 +ENERGY_VALUE_RE = re.compile(
 +    "(?:"
-+    rf"(?<![a-z0-9]){_NUM}{_SEP}(?:{_PFX}{_SEP})?{_UNIT}(?![a-z0-9])(?!/[a-z\s])"
++    rf"(?<![a-z0-9]){_NUM}{_SEP}(?:{_PFX}{_SEP})?{_UNIT}(?![a-z0-9])(?!/[a-z0-9\s])"
 +    rf"|(?<![a-z0-9])(?:{_PFX}{_SEP})?{_COLON_UNIT}\s*[:=]\s*{_NUM}"
 +    rf"|(?<![a-z0-9]){_PFX}{_SEP}j\s*[:=]\s*{_NUM}"
 +    rf"|(?<![a-z0-9])j\s*:\s*{_NUM}"
-+    rf"|(?<![a-z0-9])tdp[^a-z0-9]{{0,4}}{_NUM}"
++    rf"|(?<![a-z0-9])(?:tdp|energy|power|wattage)[^a-z0-9]{{0,4}}{_NUM}"
 +    rf"|^[^a-z0-9]{{0,4}}(?:{_PFX}{_SEP})?{_UNIT}[^a-z0-9]{{0,4}}$"
-+    r"|(?<![a-z0-9])(?:joules?|watts?|(?:p|n|u|\u03bc|m|k|g|t)?(?:wh|w|j))\s*(?:per|/)\s*tok(?:en)?s?(?![a-z0-9])"
-+    rf"|(?<![a-z0-9]){_WORD_NUM}(?:[\s-]+{_WORD_NUM}){{0,3}}\s+(?:(?:pico|nano|micro|milli|kilo|mega|giga|tera)[\s-]*)?(?:watts?|watt[\s-]*hours?|joules?|horsepower)(?![a-z0-9])"
++    r"|(?<![a-z0-9])(?:joules?|watts?|(?:p|n|u|\u03bc|m|k|g|t)(?:wh|w|j)|wh|j)\s*(?:per|/)\s*tok(?:en)?s?(?![a-z0-9])"
++    r"|(?<![a-z0-9])w(?:\s+per\s+|/)tok(?:en)?s?(?![a-z0-9])"
++    rf"|(?<![a-z0-9]){_WORD_NUM}(?:[\s-]{{0,2}}{_WORD_NUM}){{0,3}}\s+(?:(?:pico|nano|micro|milli|kilo|mega|giga|tera)[\s-]*)?(?:watts?|watt[\s-]*hours?|joules?|horsepower)(?![a-z0-9])"
++    rf"|(?<![a-z0-9])(?:{_AMP}(?:[\s,@x*\u00d7/-]{{1,6}}(?:at\s+)?)?{_VOLT}|{_VOLT}(?:[\s,@x*\u00d7/-]{{1,6}}(?:at\s+)?)?{_AMP})"
 +    r"|(?<![a-z0-9])(?:less|lower|reduced|fewer)\s+(?:in\s+)?(?:energy|power)(?![a-z0-9])"
 +    r"|(?<![a-z0-9])(?:energy|power)[\s_-]+(?:use|usage|reduction|savings?|dropped|consumption|draw|limit|cap)(?![a-z0-9])"
 +    r"|(?<![a-z0-9])(?:nvml|rapl)[\s_-]*(?:power|energy|watt|joule|uj|mw|limit|cap)(?![a-z0-9])"
@@ -1528,6 +1539,7 @@ index 0000000..cfa138d
 +    "nvml",
 +    "watt",
 +    "watts",
++    "wattage",
 +    "joule",
 +    "joules",
 +    "tdp",
@@ -1563,11 +1575,27 @@ index 0000000..cfa138d
 +
 +
 +def _int_gcd(a: int, b: int) -> int:
++    """Pure-integer binary GCD (zero ast.Div / ast.FloorDiv / ast.Mod)."""
 +    x = abs(a)
 +    y = abs(b)
++    if x == 0:
++        return y
++    if y == 0:
++        return x
++    shift = 0
++    while ((x | y) & 1) == 0:
++        x >>= 1
++        y >>= 1
++        shift += 1
++    while (x & 1) == 0:
++        x >>= 1
 +    while y != 0:
-+        x, y = y, x % y
-+    return x
++        while (y & 1) == 0:
++            y >>= 1
++        if x > y:
++            x, y = y, x
++        y -= x
++    return x << shift
 +
 +
 +def _int_pow(base: int, power: int) -> int:
@@ -1596,7 +1624,10 @@ index 0000000..cfa138d
 +
 +def _require_real(val: Any, code: str, detail: str) -> float:
 +    require_ok(_is_real_num(val), code, detail)
-+    return float(val)
++    try:
++        return float(val)
++    except OverflowError as exc:
++        raise StudyVerifyError(code, detail) from exc
 +
 +
 +def _require_int(val: Any, code: str, detail: str) -> int:
@@ -1631,7 +1662,7 @@ index 0000000..cfa138d
 +    """Return True iff text contains a forbidden uncontrolled energy/power claim."""
 +    n = normalize_text(text)
 +    require_ok(len(n) <= MAX_ENERGY_TEXT_LEN, "STRING_TOO_LARGE", "Text length exceeds guard limit")
-+    return has_non_ascii_letter(n) or bool(ENERGY_VALUE_RE.search(n))
++    return has_non_ascii_letter(text) or bool(ENERGY_VALUE_RE.search(n))
 +
 +
 +def is_forbidden_energy_key(key: str) -> bool:
@@ -1681,6 +1712,10 @@ index 0000000..cfa138d
 +            roots.append(defs[name])
 +
 +    for root in roots:
++        allowed_type_call_ids = set()
++        for n in ast.walk(root):
++            if isinstance(n, ast.Compare) and isinstance(n.ops[0], ast.Is):
++                allowed_type_call_ids.add(id(n.left))
 +        for node in ast.walk(root):
 +            if isinstance(node, ast.Constant):
 +                require_ok(
@@ -1692,6 +1727,8 @@ index 0000000..cfa138d
 +                raise StudyVerifyError("AST_DIV_FORBIDDEN", "True-division `/` forbidden in exact operators")
 +            elif isinstance(node, ast.FloorDiv):
 +                raise StudyVerifyError("AST_FLOORDIV_FORBIDDEN", "Floor-division `//` forbidden in exact operators")
++            elif isinstance(node, ast.Mod):
++                raise StudyVerifyError("AST_MOD_FORBIDDEN", "Modulo / %-formatting `%` forbidden in exact operators")
 +            elif isinstance(node, ast.Pow):
 +                raise StudyVerifyError("AST_POW_FORBIDDEN", "Operator `**` forbidden in exact operators")
 +            elif isinstance(node, ast.FormattedValue):
@@ -1717,8 +1754,8 @@ index 0000000..cfa138d
 +            elif isinstance(node, (ast.Assign, ast.AnnAssign, ast.NamedExpr)):
 +                val_expr = node.value
 +                if val_expr is not None:
-+                    if isinstance(val_expr, ast.Name) and val_expr.id == "Fraction":
-+                        raise StudyVerifyError("AST_FRACTION_ALIAS", "Aliasing Fraction is forbidden")
++                    if isinstance(val_expr, ast.Name) and val_expr.id in ("Fraction", "type"):
++                        raise StudyVerifyError("AST_FRACTION_ALIAS", "Aliasing Fraction or type is forbidden")
 +                    if isinstance(val_expr, ast.Attribute) and val_expr.attr == "Fraction":
 +                        raise StudyVerifyError("AST_FRACTION_ALIAS", "Aliasing Fraction attribute is forbidden")
 +            elif isinstance(node, (ast.Subscript, ast.List, ast.Tuple, ast.Set, ast.Dict)):
@@ -1741,11 +1778,21 @@ index 0000000..cfa138d
 +                )
 +            elif isinstance(node, ast.Call):
 +                fn = node.func
-+                call_name = ""
-+                if isinstance(fn, ast.Name):
-+                    call_name = fn.id
-+                elif isinstance(fn, ast.Attribute):
-+                    call_name = fn.attr
++                require_ok(
++                    isinstance(fn, (ast.Name, ast.Attribute)),
++                    "AST_INDIRECT_CALL",
++                    "Indirect call expression forbidden in exact operators",
++                )
++                call_name = fn.id if isinstance(fn, ast.Name) else fn.attr
++                if call_name == "type":
++                    require_ok(
++                        isinstance(fn, ast.Name)
++                        and id(node) in allowed_type_call_ids
++                        and len(node.args) == 1
++                        and len(node.keywords) == 0,
++                        "AST_UNSAFE_TYPE",
++                        "type() only allowed as 1-arg identity check `type(x) is T`",
++                    )
 +                if call_name == "Fraction":
 +                    require_ok(
 +                        isinstance(fn, ast.Name) and len(node.args) == 2 and len(node.keywords) == 0,
@@ -1948,9 +1995,9 @@ index 0000000..cfa138d
 +    rec_d = _require_dict(rec, "BAD_RECEIPT", "privacy_and_shutoff_receipt must be dict")
 +    hard_stop = _require_int(rec_d.get("hard_stop_epoch_s"), "HARD_STOP_TYPE", "hard_stop_epoch_s must be int")
 +    require_ok(
-+        hard_stop <= ABSOLUTE_HARD_STOP_EPOCH,
++        0 <= hard_stop <= ABSOLUTE_HARD_STOP_EPOCH,
 +        "HARD_STOP_EXCEEDED",
-+        "hard_stop_epoch_s exceeds 05:45:00 CST trigger ceiling",
++        "hard_stop_epoch_s must be in [0, 05:45:00 CST trigger ceiling]",
 +    )
 +    start_ep = _require_real(rec_d.get("start_epoch_s"), "BAD_EPOCHS", "start_epoch_s must be finite real")
 +    stop_ep = _require_real(rec_d.get("stop_epoch_s"), "BAD_EPOCHS", "stop_epoch_s must be finite real")
@@ -2036,7 +2083,7 @@ index 0000000..cfa138d
 +        q2 = Fraction(r2, 60)
 +        diff_q = abs(q1 - q2)
 +        g_num = _int_gcd(q1.numerator, q2.numerator)
-+        l_den = divmod(q1.denominator * q2.denominator, _int_gcd(q1.denominator, q2.denominator))[0]
++        l_den = Fraction(q1.denominator * q2.denominator, _int_gcd(q1.denominator, q2.denominator)).numerator
 +        sync_q = Fraction(l_den, g_num)
 +        require_ok(_parse_frac_str(w.get("f1_hz_q"), "f1_hz_q") == q1, "CRT_F1_MISMATCH", "f1_hz_q mismatch")
 +        require_ok(_parse_frac_str(w.get("f2_hz_q"), "f2_hz_q") == q2, "CRT_F2_MISMATCH", "f2_hz_q mismatch")
@@ -2241,7 +2288,10 @@ index 0000000..cfa138d
 +
 +    n_triples_exp = len(triple_hol)
 +    recomp_nonzero = sum(1 for h_val in triple_hol.values() if h_val != 0)
-+    recomp_mean_abs = sum(abs(h_val) for h_val in triple_hol.values()) / float(n_triples_exp)
++    try:
++        recomp_mean_abs = sum(abs(h_val) for h_val in triple_hol.values()) / float(n_triples_exp)
++    except OverflowError as exc:
++        raise StudyVerifyError("C1_HOLONOMY_MEAN_MISMATCH", "Recomputed lag holonomy overflows finite float") from exc
 +
 +    stored_triples_cnt = _require_int(c1.get("cech_h1_triples_count"), "BAD_C1", "cech_h1_triples_count must be int")
 +    stored_nonzero = _require_int(c1.get("cech_h1_nonzero_holonomy_count"), "BAD_C1", "cech_h1_nonzero_holonomy_count must be int")
@@ -2358,8 +2408,12 @@ index 0000000..cfa138d
 +    require_ok(bb_sw >= 0 and hy_sw > 0, "BAD_C2", "Switch counts require bangbang >= 0 and hysteresis > 0")
 +    default_red_q = Fraction(bb_sw, hy_sw)
 +    default_rr = _require_real(default_prof.get("reduction_ratio"), "BAD_C2", "default reduction_ratio must be finite real")
++    try:
++        default_red_f = float(default_red_q)
++    except OverflowError as exc:
++        raise StudyVerifyError("BAD_C2_RATIO", "default switch ratio overflows finite float") from exc
 +    require_ok(
-+        abs(default_rr - float(default_red_q)) <= 1e-3,
++        abs(default_rr - default_red_f) <= 1e-3,
 +        "BAD_C2_RATIO",
 +        "default reduction_ratio disagrees with bangbang_switches / hysteresis_switches",
 +    )
@@ -2471,12 +2525,17 @@ index 0000000..cfa138d
 +    err_code: str,
 +    max_bytes: int = MAX_FILE_BYTES,
 +) -> bytes:
-+    """Open regular file with O_NOFOLLOW|O_NONBLOCK, verify S_ISREG, and enforce byte cap."""
-+    require_ok(
-+        not path.is_symlink() and not path.parent.is_symlink(),
-+        "SYMLINK_FORBIDDEN",
-+        f"Symlink path or parent directory forbidden: {path.name}",
-+    )
++    """Refuse symlinks along target and ancestors, open with O_NOFOLLOW|O_NONBLOCK, verify S_ISREG & cap."""
++    abs_path = path if path.is_absolute() else Path.cwd().joinpath(path)
++    cur = Path(abs_path.anchor)
++    for idx, part in enumerate(abs_path.parts[1:]):
++        cur = cur.joinpath(part)
++        if idx >= 1 or idx == len(abs_path.parts) - 2:
++            require_ok(
++                not cur.is_symlink(),
++                "SYMLINK_FORBIDDEN",
++                f"Symlink path or ancestor directory forbidden: {path.name}",
++            )
 +    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
 +    try:
 +        fd = os.open(path, flags)
@@ -2485,19 +2544,22 @@ index 0000000..cfa138d
 +            raise StudyVerifyError("SYMLINK_FORBIDDEN", f"Symlink forbidden: {path.name}") from exc
 +        raise StudyVerifyError(err_code, f"Failed to open file ({path.name}): {exc.strerror}") from exc
 +    try:
-+        st = os.fstat(fd)
-+        require_ok(stat.S_ISREG(st.st_mode), "NOT_REGULAR_FILE", f"Non-regular file forbidden: {path.name}")
-+        require_ok(st.st_size <= max_bytes, "FILE_TOO_LARGE", f"File exceeds {max_bytes} byte cap: {path.name}")
-+        chunks: List[bytes] = []
-+        total = 0
-+        while True:
-+            chunk = os.read(fd, 65536)
-+            if not chunk:
-+                break
-+            total += len(chunk)
-+            require_ok(total <= max_bytes, "FILE_TOO_LARGE", f"Read exceeded {max_bytes} byte cap: {path.name}")
-+            chunks.append(chunk)
-+        return b"".join(chunks)
++        try:
++            st = os.fstat(fd)
++            require_ok(stat.S_ISREG(st.st_mode), "NOT_REGULAR_FILE", f"Non-regular file forbidden: {path.name}")
++            require_ok(st.st_size <= max_bytes, "FILE_TOO_LARGE", f"File exceeds {max_bytes} byte cap: {path.name}")
++            chunks: List[bytes] = []
++            total = 0
++            while True:
++                chunk = os.read(fd, 65536)
++                if not chunk:
++                    break
++                total += len(chunk)
++                require_ok(total <= max_bytes, "FILE_TOO_LARGE", f"Read exceeded {max_bytes} byte cap: {path.name}")
++                chunks.append(chunk)
++            return b"".join(chunks)
++        except OSError as exc:
++            raise StudyVerifyError(err_code, f"Failed to read file ({path.name}): {exc.strerror}") from exc
 +    finally:
 +        os.close(fd)
 +
@@ -2545,7 +2607,11 @@ index 0000000..cfa138d
 +    """Fail-closed verify AST exact-operator purity, ANALYSIS_PLAN.md, and results JSON raw bytes."""
 +    require_ok(isinstance(study_dir, Path), "BAD_PATH", "study_dir must be pathlib.Path")
 +    self_bytes = _read_regular_file_bytes(Path(__file__), "READ_PLAN_ERR")
-+    audit_exact_operators_ast(self_bytes.decode("utf-8"))
++    try:
++        self_text = self_bytes.decode("utf-8")
++    except UnicodeDecodeError as exc:
++        raise StudyVerifyError("READ_PLAN_ERR", f"Verifier source invalid UTF-8: {exc}") from exc
++    audit_exact_operators_ast(self_text)
 +    plan_path = study_dir.joinpath("ANALYSIS_PLAN.md")
 +    plan_bytes = _read_regular_file_bytes(plan_path, "READ_PLAN_ERR")
 +    plan_sha = hashlib.sha256(plan_bytes).hexdigest()
@@ -2795,10 +2861,10 @@ index 0000000..cfa138d
 +    raise SystemExit(main())
 diff --git a/tests/test_study_multimodal_historical_interposition.py b/tests/test_study_multimodal_historical_interposition.py
 new file mode 100644
-index 0000000..527c4f9
+index 0000000..047986b
 --- /dev/null
 +++ b/tests/test_study_multimodal_historical_interposition.py
-@@ -0,0 +1,1064 @@
+@@ -0,0 +1,1144 @@
 +#!/usr/bin/env python3
 +"""R5 Fail-Closed Test Suite for the Multimodal Historical Interposition Study.
 +
@@ -2952,6 +3018,19 @@ index 0000000..527c4f9
 +            self._assert_err("SYMLINK_FORBIDDEN", vmi.check_study_bundle, sym_dir)
 +            self._assert_err("SYMLINK_FORBIDDEN", vmi.check_results_file, sym_dir.joinpath("open_room_interposition_results.json"))
 +
++            # Grandparent-or-higher symlink traversal must also fail closed (both API & CLI RC=2)
++            real_gp = tdir.joinpath("real_gp")
++            real_gp.joinpath("sub").mkdir(parents=True)
++            real_gp.joinpath("sub", "res.json").write_text("{}", encoding="utf-8")
++            gp_sym = tdir.joinpath("gp_sym")
++            gp_sym.symlink_to(real_gp)
++            gp_target = gp_sym.joinpath("sub", "res.json")
++            self._assert_err("SYMLINK_FORBIDDEN", vmi.check_results_file, gp_target)
++            err_gp = io.StringIO()
++            with patch.object(sys, "stderr", err_gp):
++                self.assertEqual(vmi.main(["--check", str(gp_target)]), 2)
++            self.assertIn("SYMLINK_FORBIDDEN", err_gp.getvalue())
++
 +            fifo_p = tdir.joinpath("pipe.json")
 +            os.mkfifo(fifo_p)
 +            self._assert_err("NOT_REGULAR_FILE", vmi.check_results_file, fifo_p)
@@ -2960,6 +3039,13 @@ index 0000000..527c4f9
 +            big_p.write_bytes(b"{" + b" " * 100 + b"}")
 +            with patch.object(vmi.os, "read", side_effect=AssertionError("st_size must reject before os.read")):
 +                self._assert_err("FILE_TOO_LARGE", vmi._read_regular_file_bytes, big_p, "READ_OR_JSON_ERR", 64)
++            # Raw os.read OSError must convert cleanly to StudyVerifyError / CLI RC=2
++            with patch.object(vmi.os, "read", side_effect=OSError(vmi.errno.EIO, "io error")):
++                self._assert_err("READ_OR_JSON_ERR", vmi._read_regular_file_bytes, big_p, "READ_OR_JSON_ERR")
++                err_io = io.StringIO()
++                with patch.object(sys, "stderr", err_io):
++                    self.assertEqual(vmi.main(["--check", str(big_p)]), 2)
++                self.assertIn("READ_OR_JSON_ERR", err_io.getvalue())
 +            # Exact max_bytes boundary passes (kills <= -> < mutant)
 +            self.assertEqual(len(vmi._read_regular_file_bytes(big_p, "READ_OR_JSON_ERR", 102)), 102)
 +            # Simulate streaming read overflow past st_size (kills loop total <= max_bytes guard)
@@ -2970,7 +3056,11 @@ index 0000000..527c4f9
 +            with patch.object(vmi.os, "open", side_effect=OSError(vmi.errno.ELOOP, "loop")):
 +                self._assert_err("SYMLINK_FORBIDDEN", vmi._read_regular_file_bytes, big_p, "READ_OR_JSON_ERR")
 +
-+    # 2. Energy-claim guard (70/70 bad rejected, 52/52 good accepted), linear ReDoS, & leak/homoglyph guards
++            # Non-UTF-8 verifier self-read must fail closed cleanly with READ_PLAN_ERR
++            with patch.object(vmi, "_read_regular_file_bytes", return_value=b"\xff\xfe"):
++                self._assert_err("READ_PLAN_ERR", vmi.check_study_bundle, tdir)
++
++    # 2. Energy-claim guard (78/78 bad rejected, 55/55 good accepted), linear ReDoS, & leak/homoglyph guards
 +    def test_02_reference_energy_claim_and_leak_guard_corpus(self) -> None:
 +        bad = [
 +            "45.2 W", "45W", "45.2 W.", "45.2W!", "W?", "[W]", "45.2\u00d7W", "45.2-W",
@@ -2985,6 +3075,8 @@ index 0000000..527c4f9
 +            "45 Whr", "130w_psu", "max_45w", "45w", "5 PW", "45.2 \u03c9", "\u051datt",
 +            "45.2\u2219W", "0x2D W", "5 hp", "1.5hp",
 +            "J/token", "W/token", "forty-five watts", "energy: 12", "nvml_power", "power_draw",
++            "power 45", "energy 12", "wattage: 45", "2.25 A at 20 V", "20 V at 2.25 A",
++            "fortyfive watts", "\uff45nergy", "\U0001d41e\U0001d427\U0001d41e\U0001d42b\U0001d420\U0001d432",
 +        ]
 +        good = [
 +            "5 ms", "latency 12", "70 C", "78\u00b0C", "70/78/85 C knees", "5 C deadband",
@@ -2996,10 +3088,10 @@ index 0000000..527c4f9
 +            "W13-REV-CHECK", "J2000 epoch-like", "J2000.0", "item W10", "2024-W05",
 +            "sprint-W12", "node-w10", "q4-w3", "W-2", "W12", "kW12", "bench w/ perf counters",
 +            "taskset -c 3 w/ 5 reps", "12 ms/tok", "sm_clock 2100 MHz", "0.9 V", "1024 MiB/s",
-+            "j = 3", "3 w/o pinning",
++            "j = 3", "3 w/o pinning", "w/ tokens", "3 w/5 reps", "empowerment_score",
 +        ]
-+        self.assertEqual(len(bad), 70)
-+        self.assertEqual(len(good), 52)
++        self.assertEqual(len(bad), 78)
++        self.assertEqual(len(good), 55)
 +        for sample in bad:
 +            self.assertTrue(vmi.is_forbidden_energy_value(sample), f"Missed bad sample: {sample!r}")
 +        for sample in good:
@@ -3025,6 +3117,7 @@ index 0000000..527c4f9
 +        self.assertTrue(vmi.is_forbidden_energy_key("mac_addr"))
 +        self.assertTrue(vmi.is_forbidden_energy_key("cpu_rapl_uj"))
 +        self.assertTrue(vmi.is_forbidden_energy_key("motor_hp"))
++        self.assertTrue(vmi.is_forbidden_energy_key("gpu_wattage"))
 +        self.assertFalse(vmi.is_forbidden_energy_key("zero_ssid_mac_reads"))
 +        self.assertFalse(vmi.is_forbidden_energy_key("zero_power_energy_reads"))
 +        self.assertFalse(vmi.is_forbidden_energy_key("energy_power_status"))
@@ -3085,6 +3178,14 @@ index 0000000..527c4f9
 +        self._assert_err("BAD_FRAC_DEN", vmi._parse_frac_str, "1/0", "x")
 +        self._assert_err("BAD_FRAC_DEN", vmi._parse_frac_str, "1/-2", "x")
 +
++        self.assertEqual(vmi._int_gcd(0, 0), 0)
++        self.assertEqual(vmi._int_gcd(0, 12), 12)
++        self.assertEqual(vmi._int_gcd(12, 0), 12)
++        self.assertEqual(vmi._int_gcd(12, 18), 6)
++        self.assertEqual(vmi._int_gcd(-60, 45), 15)
++        self.assertEqual(vmi._int_gcd(17, 13), 1)
++        self.assertEqual(vmi._int_gcd(13, 17), 1)
++
 +        self.assertEqual(vmi.cmp_power(3, 2, 2, 1, 7, 12), 1)
 +        self.assertEqual(vmi.cmp_power(3, 2, 2, 1, 8, 12), -1)
 +        self.assertEqual(vmi.cmp_power(4, 1, 2, 1, 2, 1), 0)
@@ -3144,8 +3245,11 @@ index 0000000..527c4f9
 +        b_eq_ceil = dict(base, hard_stop_epoch_s=vmi.ABSOLUTE_HARD_STOP_EPOCH, start_epoch_s=1795693620.0, stop_epoch_s=1795693620.0, stopped_before_hard_stop=False)
 +        vmi.verify_privacy_and_shutoff(b_eq_ceil)
 +
++        b_zero_hs = dict(base, hard_stop_epoch_s=0, start_epoch_s=0.0, stop_epoch_s=0.0, stopped_before_hard_stop=True)
++        vmi.verify_privacy_and_shutoff(b_zero_hs)
 +        self._assert_err("BAD_RECEIPT", vmi.verify_privacy_and_shutoff, [])
 +        self._assert_err("HARD_STOP_TYPE", vmi.verify_privacy_and_shutoff, dict(base, hard_stop_epoch_s=True))
++        self._assert_err("HARD_STOP_EXCEEDED", vmi.verify_privacy_and_shutoff, dict(base, hard_stop_epoch_s=-1))
 +        self._assert_err("HARD_STOP_EXCEEDED", vmi.verify_privacy_and_shutoff, dict(base, hard_stop_epoch_s=vmi.ABSOLUTE_HARD_STOP_EPOCH + 1))
 +        self._assert_err("BAD_EPOCHS", vmi.verify_privacy_and_shutoff, dict(base, start_epoch_s=True))
 +        self._assert_err("BAD_EPOCHS", vmi.verify_privacy_and_shutoff, dict(base, stop_epoch_s=False))
@@ -3472,6 +3576,11 @@ index 0000000..527c4f9
 +        h_bad = copy.deepcopy(h)
 +        h_bad["H20-C2"]["thermal_governor_live_replay"]["default_70_78_85_ladder"]["hysteresis_switches"] = 0
 +        self._assert_err("BAD_C2", vmi._expected_verdicts, h_bad, ph_sig)
++        h_bad = copy.deepcopy(h)
++        h_bad["H20-C2"]["thermal_governor_live_replay"]["default_70_78_85_ladder"]["bangbang_switches"] = 10**400
++        h_bad["H20-C2"]["thermal_governor_live_replay"]["default_70_78_85_ladder"]["hysteresis_switches"] = 1
++        self._assert_err("BAD_C2_RATIO", vmi._expected_verdicts, h_bad, ph_sig)
++        self._assert_err("BAD_REAL", vmi._require_real, 10**400, "BAD_REAL", "overflow")
 +
 +        # Panini gate uses exact compression_ratio_q > 1/1 (NOT untied compression_ratio_float!)
 +        h["H20-C2"]["panini_c1p_live_replay"]["monotone_thermal_regimes"]["compression_ratio_q"] = "1/1"
@@ -3509,7 +3618,7 @@ index 0000000..527c4f9
 +        d["schema"] = "wrong"
 +        self._assert_err("BAD_SCHEMA", vmi.validate_results_document, d)
 +        d = copy.deepcopy(base)
-+        d["analysis_plan_sha256"] = "\u00e9" * 64
++        d["analysis_plan_sha256"] = "\u00b0" * 64
 +        self._assert_err("BAD_ANALYSIS_PLAN", vmi.validate_results_document, d)
 +        d = copy.deepcopy(base)
 +        d["analysis_plan_sha256"] = "0" * 64
@@ -3573,13 +3682,13 @@ index 0000000..527c4f9
 +        d["payload_sha256"] = "0" * 64
 +        self._assert_err("PAYLOAD_SHA_MISMATCH", vmi.validate_results_document, d)
 +        d = copy.deepcopy(base)
-+        d["payload_sha256"] = "\u00e9" * 64
++        d["payload_sha256"] = "\u00b0" * 64
 +        self._assert_err("PAYLOAD_SHA_MISMATCH", vmi.validate_results_document, d)
 +        d = copy.deepcopy(base)
 +        d["results_sha256"] = "0" * 64
 +        self._assert_err("RESULTS_SHA_MISMATCH", vmi.validate_results_document, d)
 +        d = copy.deepcopy(base)
-+        d["results_sha256"] = "\u00e9" * 64
++        d["results_sha256"] = "\u00b0" * 64
 +        self._assert_err("RESULTS_SHA_MISMATCH", vmi.validate_results_document, d)
 +
 +        for cli_args in ([], ["--check-bundle"], ["--check-bundle", str(STUDY_DIR)], ["--selftest"]):
@@ -3614,6 +3723,22 @@ index 0000000..527c4f9
 +            self.assertEqual(rc, 2)
 +            self.assertIn("JSON_INT_TOO_LARGE", err.getvalue())
 +
++            # <=1024-digit ints that overflow IEEE-754 float (10**400) must exit RC=2 cleanly (0 traceback)
++            for label, mut_fn, exp_code in (
++                ("p_raw_ovf", lambda doc: doc["hypotheses"]["H20-A1"].__setitem__("p_raw", 10**400), "BAD_PVAL_TYPE"),
++                ("c2_sw_ovf", lambda doc: doc["hypotheses"]["H20-C2"]["thermal_governor_live_replay"]["default_70_78_85_ladder"].__setitem__("bangbang_switches", 10**400), "BAD_C2_RATIO"),
++                ("hs_neg_ovf", lambda doc: doc["privacy_and_shutoff_receipt"].__setitem__("hard_stop_epoch_s", -1), "HARD_STOP_EXCEEDED"),
++            ):
++                ovf_doc = copy.deepcopy(base)
++                mut_fn(ovf_doc)
++                ovf_p = Path(td).joinpath(f"{label}.json")
++                ovf_p.write_text(json.dumps(ovf_doc), encoding="utf-8")
++                err_ovf = io.StringIO()
++                with patch.object(sys, "stderr", err_ovf):
++                    rc_ovf = vmi.main(["--check", str(ovf_p)])
++                self.assertEqual(rc_ovf, 2)
++                self.assertIn(exp_code, err_ovf.getvalue())
++
 +    # 9. Built-in Aletheia R1-R4 hygiene, safety, and unseeded-RNG check on study directory
 +    def test_09_study_directory_audit_check_clean(self) -> None:
 +        report = run_audit_check(
@@ -3634,8 +3759,8 @@ index 0000000..527c4f9
 +            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
 +                self.assertNotIn(node.func.attr, ("log", "log2", "log10", "exp", "pow", "sqrt"))
 +
-+        # Positive full-snippet check with safe `from fractions import Fraction`
-+        self.assertTrue(vmi.audit_exact_operators_ast("from fractions import Fraction\nx = Fraction(1, 2)\n", None)["zero_ast_pow"])
++        # Positive full-snippet check with safe `from fractions import Fraction` & `type(x) is int`
++        self.assertTrue(vmi.audit_exact_operators_ast("from fractions import Fraction\nx = Fraction(1, 2)\nok = type(x) is Fraction\n", None)["zero_ast_pow"])
 +        # Fail closed on missing/renamed function in func_names!
 +        self._assert_err("MISSING_EXACT_FUNC", vmi.audit_exact_operators_ast, src, ("nonexistent_func",))
 +        self._assert_err("BAD_SOURCE", vmi.audit_exact_operators_ast, 123, None)  # type: ignore[arg-type]
@@ -3644,6 +3769,8 @@ index 0000000..527c4f9
 +        self._assert_err("AST_FLOAT_LITERAL", vmi.audit_exact_operators_ast, "x = 1j\n", None)
 +        self._assert_err("AST_DIV_FORBIDDEN", vmi.audit_exact_operators_ast, "x = a / b\n", None)
 +        self._assert_err("AST_FLOORDIV_FORBIDDEN", vmi.audit_exact_operators_ast, "x = 1 // 2\n", None)
++        self._assert_err("AST_MOD_FORBIDDEN", vmi.audit_exact_operators_ast, "x = '%.3f' % Fraction(1, 2)\n", None)
++        self._assert_err("AST_MOD_FORBIDDEN", vmi.audit_exact_operators_ast, "x = fmt % y\n", None)
 +        self._assert_err("AST_POW_FORBIDDEN", vmi.audit_exact_operators_ast, "x = 2 ** -1\n", None)
 +        self._assert_err("AST_POW_FORBIDDEN", vmi.audit_exact_operators_ast, "x = 2 ** (0 - 1)\n", None)
 +        self._assert_err("AST_FORMAT_SPEC_FORBIDDEN", vmi.audit_exact_operators_ast, "x = f'{1:.3f}'\n", None)
@@ -3655,14 +3782,30 @@ index 0000000..527c4f9
 +        self._assert_err("AST_FRACTION_ALIAS", vmi.audit_exact_operators_ast, "from fractions import Fraction as F\n", None)
 +        self._assert_err("AST_FRACTION_ALIAS", vmi.audit_exact_operators_ast, "from fractions import gcd\n", None)
 +        self._assert_err("AST_FRACTION_ALIAS", vmi.audit_exact_operators_ast, "g = Fraction\nx = g('0.5')\n", None)
++        self._assert_err("AST_FRACTION_ALIAS", vmi.audit_exact_operators_ast, "t = type\n", None)
 +        self._assert_err("AST_FRACTION_ALIAS", vmi.audit_exact_operators_ast, "g: object = Fraction\n", None)
 +        self._assert_err("AST_FRACTION_ALIAS", vmi.audit_exact_operators_ast, "x = (g := Fraction)\n", None)
 +        self._assert_err("AST_FRACTION_ALIAS", vmi.audit_exact_operators_ast, "g = mod.Fraction\n", None)
 +        self._assert_err("AST_FRACTION_ALIAS", vmi.audit_exact_operators_ast, "lst = [Fraction]\n", None)
-+        self._assert_err("AST_FRACTION_ALIAS", vmi.audit_exact_operators_ast, "x = [Fraction][0]('0.5')\n", None)
++        self._assert_err("AST_FRACTION_ALIAS", vmi.audit_exact_operators_ast, "f = [Fraction][0]\n", None)
++        self._assert_err("AST_INDIRECT_CALL", vmi.audit_exact_operators_ast, "x = [Fraction][0]('0.5')\n", None)
++        self._assert_err("AST_INDIRECT_CALL", vmi.audit_exact_operators_ast, "x = type(Fraction(1, 1))('1.5')\n", None)
++        self._assert_err("AST_INDIRECT_CALL", vmi.audit_exact_operators_ast, "x = (lambda: 1)()\n", None)
++        self._assert_err("AST_UNSAFE_TYPE", vmi.audit_exact_operators_ast, "T = type(Fraction(1, 1))\n", None)
++        self._assert_err("AST_UNSAFE_TYPE", vmi.audit_exact_operators_ast, "ok = obj.type(a) is int\n", None)
++        self._assert_err("AST_UNSAFE_TYPE", vmi.audit_exact_operators_ast, "ok = type('A', (), {}) is int\n", None)
++        self._assert_err("AST_UNSAFE_TYPE", vmi.audit_exact_operators_ast, "ok = type(a, k=1) is int\n", None)
++        self._assert_err("AST_UNSAFE_TYPE", vmi.audit_exact_operators_ast, "ok = type(a) == int\n", None)
 +        self._assert_err("AST_FLOAT_CALL", vmi.audit_exact_operators_ast, "f = float\n", None)
++        self._assert_err("AST_FLOAT_CALL", vmi.audit_exact_operators_ast, "x = '{:.3f}'.format(Fraction(1, 2))\n", None)
++        self._assert_err("AST_FLOAT_CALL", vmi.audit_exact_operators_ast, "x = format(Fraction(1, 2), '.3f')\n", None)
++        self._assert_err("AST_FLOAT_CALL", vmi.audit_exact_operators_ast, "x = '{a:.3f}'.format_map({'a': 1})\n", None)
++        self._assert_err("AST_FLOAT_CALL", vmi.audit_exact_operators_ast, "x = divmod(5, 2)\n", None)
++        self._assert_err("AST_FLOAT_CALL", vmi.audit_exact_operators_ast, "x = memoryview(b'1234')\n", None)
++        self._assert_err("AST_FLOAT_CALL", vmi.audit_exact_operators_ast, "x = literal_eval('1.5')\n", None)
 +        self._assert_err("AST_FLOAT_CALL", vmi.audit_exact_operators_ast, "x = (1).__truediv__(2)\n", None)
-+        self._assert_err("AST_FLOAT_CALL", vmi.audit_exact_operators_ast, "x = (1).__getattribute__('__truediv__')(2)\n", None)
++        self._assert_err("AST_FLOAT_CALL", vmi.audit_exact_operators_ast, "x = (1).__getattribute__('__truediv__')\n", None)
++        self._assert_err("AST_INDIRECT_CALL", vmi.audit_exact_operators_ast, "x = (1).__getattribute__('__truediv__')(2)\n", None)
 +        self._assert_err("AST_FLOAT_CALL", vmi.audit_exact_operators_ast, "x = sys.modules['math']\n", None)
 +        self._assert_err("AST_FLOAT_CALL", vmi.audit_exact_operators_ast, "x = pow(2, -1)\n", None)
 +        self._assert_err("AST_FLOAT_CALL", vmi.audit_exact_operators_ast, "x = float(1)\n", None)
@@ -3841,6 +3984,9 @@ index 0000000..527c4f9
 +        self._assert_err("C1_HOLONOMY_COUNT_MISMATCH", vmi._verify_c1_evidence, c)
 +        c = copy.deepcopy(base_c1)
 +        c["cech_h1_mean_abs_lag_holonomy_s"] = 1.001
++        self._assert_err("C1_HOLONOMY_MEAN_MISMATCH", vmi._verify_c1_evidence, c)
++        c = copy.deepcopy(base_c1)
++        c["pair_couplings"][0]["opt_lag_s"] = 10**400
 +        self._assert_err("C1_HOLONOMY_MEAN_MISMATCH", vmi._verify_c1_evidence, c)
 +
 +        c = copy.deepcopy(base_c1)

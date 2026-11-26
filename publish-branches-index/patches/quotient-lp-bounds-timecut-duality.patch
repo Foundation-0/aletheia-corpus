@@ -1,12 +1,12 @@
 diff --git a/timecut_duality/README.md b/timecut_duality/README.md
 new file mode 100644
-index 0000000..36a03b0
+index 0000000..bcac308
 --- /dev/null
 +++ b/timecut_duality/README.md
-@@ -0,0 +1,72 @@
+@@ -0,0 +1,69 @@
 +# Clean-Room Adjacent-Rectangle Time-Cut LP Duality and Pure-`Init` Lean 4.36.0 Package
 +
-+Self-contained exact rational (`fractions.Fraction`, zero `float`, zero `/` division, zero `**` power operator, zero `math.log`) and zero-dependency `Lean 4.36.0` formalization of adjacent-rectangle time-cut linear programming duality, balanced-core dominance, laminar interval-tree dynamic programming, and crossing-advantage thresholds.
++Self-contained exact rational (`fractions.Fraction`, zero `float`, zero `/` division, zero `//` floor division, zero `**` power operator, zero `math.log`) Python 3.10+ verifier and zero-dependency `Lean 4.36.0` formalization of adjacent-rectangle time-cut linear programming duality, dual balanced-core dominance, integral binary laminar interval-tree dynamic programming, and crossing-advantage witnesses.
 +
 +## Mathematical Problem and Summary of Certified Results
 +
@@ -14,49 +14,46 @@ index 0000000..36a03b0
 +
 +- **Primal Time-Cut Packing LP ($P_N$):** Maximize $\sum_{a < b < c} c(R_{a,b,c})\, x_{a,b,c}$ over $x_{a,b,c} \ge 0$ subject to unit pair-congestion $\sum_{a \le i < b \le j < c} x_{a,b,c} \le 1$ for every ordered pair $0 \le i < j < N$.
 +- **Dual Time-Cut Covering LP ($D_N$):** Minimize $\sum_{0 \le i < j < N} y_{i,j}$ over $y_{i,j} \ge 0$ subject to $\sum_{(i,j) \in [a,b) \times [b,c)} y_{i,j} \ge \min(b - a, c - b)$ for every $0 \le a < b < c \le N$.
-+- **Laminar Interval-Tree Baseline ($T_N$):** When active intervals $\{[a, c)\}$ are restricted to be laminar (pairwise disjoint or nested), Bellman dynamic programming gives $T_0 = T_1 = 0$ and $T_n = \max_{1 \le k < n} (T_k + T_{n-k} + \min(k, n - k))$.
++- **Integral Binary Laminar Interval-Tree Baseline ($T_N$):** Over integral binary recursive partition trees (`IntervalTree` on $N$ contiguous leaves), Bellman dynamic programming gives $T_0 = T_1 = 0$ and $T_n = \max_{1 \le k < n} (T_k + T_{n-k} + \min(k, n - k))$. Note that `CleanRoomTimeCutDuality.lean` formalizes $T_N$ as an upper bound over integral binary `IntervalTree`s of size $\le 20$ (`universal_laminar_tree_upper_bound`), rather than general fractional laminar-supported LP solutions.
 +
 +### Four Verification Pillars (`verify_timecut_duality.py`)
 +
 +1. **Exact-$\mathbb{Q}$ Simplex, Strong Duality, and Sharp Threshold $N_{\min} = 18$ (`p1_timecut_lp_and_threshold`):**
-+   - Balanced-core dominance reduces general adjacent rectangles $\binom{N+1}{3}$ to balanced cores $[b - h, b) \times [b, b + h)$ ($969 \to 81$ balanced cores at $N = 18$) without loss of primal or dual optimality; `run_pillar_p1` exhaustively verifies dual coverage against all $\binom{N+1}{3}$ general adjacent rectangles across **every** $2 \le N \le 20$.
-+   - Across all $2 \le N \le 17$, $P_N = T_N$ with zero crossing gap, attaining the exact dyadic ceiling $P_{2^d} = T_{2^d} = d \cdot 2^{d-1}$ at $N \in \{2, 4, 8, 16\}$.
-+   - **$N_{\min} = 18$ Fractional Crossing Advantage:** $T_{18} = 35$, whereas $P_{18} = D_{18} = 107/3$ (strict gap $+2/3$), certified by a sparse `34`-rectangle primal packing (`lcm_den = 3`) and `41`-pair dual cover (`lcm_den = 3`) checked against all $\binom{19}{3} = 969$ general adjacent rectangles.
-+   - **$N = 19$ First Full-Integer Crossing Gap:** $T_{19} = 37$, whereas $P_{19} = D_{19} = 38$ (strict integer gap $+1$ via `34` half-integral rectangles with `lcm_den = 2`), followed by $P_{20} = 122/3 > 40 = T_{20}$ (gap $+2/3$).
++   - **Lean 4.36.0 + Python exact-$\mathbb{Q}$:** Universal finite-Fubini weak duality (`universal_weak_duality`), **dual-side** balanced-core dominance (`balanced_core_dualMass_le`: any nonnegative dual covering balanced cores $[b - h, b) \times [b, b + h)$ covers all valid general adjacent rectangles), universal binary `IntervalTree` upper bound `treeScore t <= laminarTreeOpt (treeSize t)` for `treeSize t <= 20` (`universal_laminar_tree_upper_bound`), 18-leaf attainment `T_{18} = 35` (`witnessTree18_attains_35`, alongside table lookups `T_{17} = 33`, `T_{18} = 35`, `T_{19} = 37`), universal $N = 18$ primal/dual optimality $P_{18} = D_{18} = 107/3 > 35 = T_{18}$ (`cleanRoomPrimal18_pair_congestion`, `cleanRoomPrimal18_beats_every_laminar_tree`, `dual18_covers_every_valid_rect18`, `n18_universal_optimum_upper_bound`), and the $N = 19$ half-integral primal lower-bound witness `cleanRoomPrimal19` achieving $76/2 = 38 \ge T_{19} + 1$ over every 19-leaf binary `IntervalTree` (`cleanRoomPrimal19_pair_congestion`, `cleanRoomPrimal19_integer_gap_over_every_tree`).
++   - **Python exact-$\mathbb{Q}$ only (not formalized in Lean):** Primal-side balanced-core symmetry reduction inside the exact-$\mathbb{Q}$ Bland-rule simplex solver; LP optima and exhaustive $\binom{N+1}{3}$ general-rectangle dual coverage across all $2 \le N \le 20$ for $N \ne 18$; sharpness of $N_{\min} = 18$ ($P_N = T_N$ for $2 \le N \le 17$); exact dyadic ceiling $P_{2^d} = T_{2^d} = d \cdot 2^{d-1}$ at $N \in \{2, 4, 8, 16\}$; the matching $N = 19$ dual upper bound $D_{19} = 38$; $P_{20} = D_{20} = 122/3 > 40 = T_{20}$ (gap $+2/3$); and explicit binary-tree attainment of `laminarTreeOpt N` for $N \ne 18$.
 +2. **Banked CNF Bit-Length Envelope and 5-Clause Port Gadget (`p2_banked_cnf_envelope_and_port_gadget`):**
-+   - Certifies the Diophantine decimal-identifier sublinearity $10^3 < 2^{10}$ across $k \in \{8, 12, 16, 20, 24\}$, bounding the 8-bank ASCII-to-raw bit-length ratio inside $[48, 304]$ (tightening below $150$ at $k = 24$, whereas naive 2-bank variable reservation exceeds $10^{16}$ per row), alongside simultaneous $\bmod\,2$ and $\bmod\,3$ Tseitin charge obstructions on the canonical $t = 2^k - 3$ vertex count (since $2^k \equiv 4 \pmod 6$ for even $k \ge 4$, forcing $t \equiv 1 \pmod 2$ and $t \equiv 1 \pmod 3$).
-+   - Exhaustively verifies across all $2^6 = 64$ Boolean assignments that the 5-clause degree-$\ge 3$ port gadget has exactly $2(a + b + c)$ satisfying extensions, `0` extensions at $(0, 0, 0)$, and strict irredundancy of all `5` clauses.
++   - **Lean 4.36.0 + Python:** Diophantine decimal-identifier inequalities $10^3 < 2^{10} < 10^4$, $9 \cdot 10^6 < 2^{24}$, and $2^{24} < 2 \cdot 10^{24}$ (`eight_bank_diophantine_sublinearity`), and exhaustive $\{0, 1\}^6$ verification that the 5-clause degree-$\ge 3$ port gadget has $2(a + b + c)$ satisfying extensions for every port assignment $(a, b, c)$ (`five_clause_gadget_exact_multiplicity`, including `0` extensions at $(0, 0, 0)$).
++   - **Python exact-$\mathbb{Q}$ only (not formalized in Lean):** Full $k \in \{8, 12, 16, 20, 24\}$ 8-bank ASCII-to-raw bit-length ratio envelope $[48, 304]$ (tightening below $150$ at $k = 24$, whereas naive 2-bank variable reservation exceeds $10^{16}$ per row), simultaneous $\bmod\,2$ and $\bmod\,3$ Tseitin charge mismatches on the canonical $t = 2^k - 3$ vertex count ($2^k \equiv 4 \pmod 6 \implies t \equiv 1 \pmod{2, 3}$ for $4 \mid k$), and strict single-clause-deletion irredundancy of all `5` gadget clauses at $(0, 0, 0)$.
 +3. **Zero-Dependency `Lean 4.36.0` Package Binding (`p3_lean4_package`):**
-+   - Binds all `5` files in `timecut_duality/lean/` by raw-bytes SHA-256 (refusing symlinks), enforces `lake-manifest.json` `"packages": []` and strict TOML parsing of `lakefile.toml` (blocking all spaced/quoted `require` forms), runs a character-literal-safe (`'"'`, `'\"'`, `'\''`, `"\\"`) R13b static gate, and supports cold `env -i` `lean`/`lake` `4.36.0` version-checked `lake build` + single-module `leanchecker --fresh` + live `lake env lean AxiomAudit.lean` kernel replay (`0` `Classical.choice`, `0` `bv_decide`, `0` `native_decide`, `0` `sorryAx`).
-+4. **Crossing Geometry and Characteristic-2 vs. $\mathbb{Q}$ Obstructions (`p4_crossing_c1p_and_char2_rank_obstructions`):**
-+   - Every active interval $[a, c)$ in the $N = 18$ optimal packing satisfies the 1D Consecutive-Ones Property (`C1P`), yet laminar nesting breaks across **`71` strictly crossing active interval pairs**.
-+   - Demonstrates characteristic-$2$ vs. $\mathbb{Q}$ rank drop on $J_3 - I_3$: $\operatorname{rank}_{\mathbb{F}_2}(J_3 - I_3) = 2 < 3 = \operatorname{rank}_{\mathbb{Q}}(J_3 - I_3)$, alongside $18$-cell grid cycle separation $\gcd(3, 6) = 3 \ne 1 = \gcd(2, 9)$.
++   - Binds all `5` files in `timecut_duality/lean/` by raw-bytes SHA-256 (refusing symlinks and forbidding `lakefile.lean`), enforces `lake-manifest.json` `"packages": []` and strict TOML parsing of `lakefile.toml` (blocking all spaced/quoted `require` forms), runs a character-literal-safe (`'"'`, `'\"'`, `'\''`, `"\\"`) R13b static gate, and supports cold `env -i` `lean`/`lake` `4.36.0` version-checked `lake build` + single-module `leanchecker --fresh` + live `lake env lean AxiomAudit.lean` kernel replay (`0` `Classical.choice`, `0` `bv_decide`, `0` `native_decide`, `0` `sorryAx`).
++4. **Crossing Geometry and Characteristic-2 vs. $\mathbb{Q}$ Obstructions (`p4_crossing_c1p_and_char2_rank_obstructions` — Python exact-$\mathbb{Q}$ / $\mathbb{F}_2$ only):**
++   - **Python only (not formalized in Lean):** Every active interval $[a, c)$ in the $N = 18$ optimal packing satisfies the 1D Consecutive-Ones Property (`C1P`), yet laminar nesting breaks across **`71` strictly crossing active interval pairs**; characteristic-$2$ vs. $\mathbb{Q}$ rank drop $\operatorname{rank}_{\mathbb{F}_2}(J_3 - I_3) = 2 < 3 = \operatorname{rank}_{\mathbb{Q}}(J_3 - I_3)$; and $18$-cell grid cycle separation $\gcd(3, 6) = 3 \ne 1 = \gcd(2, 9)$.
 +
 +## Pure-`Init` `Lean 4.36.0` Theorem Catalog (`30` Theorems)
 +
 +All `30` theorems in `lean/CleanRoomTimeCutDuality.lean` compile on `leanprover/lean4:v4.36.0` using `Init` only (`0` external imports) and are audited in `lean/AxiomAudit.lean`:
 +
 +- **Grid Sums & Finite Fubini Weak Duality (`8`):** `gridSum_zero`, `gridSum_add`, `gridSum_mul_left`, `gridSum_mul_right`, `gridSum_mono`, `fubini_rect_pair_exchange`, `scale_primal_le_weighted_dual`, `universal_weak_duality`.
-+- **Boolean Arithmetic & Balanced-Core Dominance (`6`):** `ble_false_gt`, `and4_ble_mp`, `and4_ble_mpr`, `balanced_core_inRect_le`, `balanced_core_charge_eq`, `balanced_core_dualMass_le`.
-+- **Universal Laminar Interval-Tree DP Upper Bound (`4`):** `treeSize_pos`, `laminar_bellman_subadditive_le20`, `universal_laminar_tree_upper_bound`, `witnessTree18_attains_35`.
++- **Boolean Arithmetic & Dual Balanced-Core Dominance (`6`):** `ble_false_gt`, `and4_ble_mp`, `and4_ble_mpr`, `balanced_core_inRect_le`, `balanced_core_charge_eq`, `balanced_core_dualMass_le`.
++- **Binary Laminar Interval-Tree DP Upper Bound & $N = 18$ Witness (`4`):** `treeSize_pos`, `laminar_bellman_subadditive_le20`, `universal_laminar_tree_upper_bound`, `witnessTree18_attains_35`.
 +- **Universal $N = 18$ ($107/3$) Primal & Dual Optimality (`8`):** `cleanRoomPrimal18_pair_congestion`, `cleanRoomPrimal18_beats_every_laminar_tree`, `dual18_total_mass_eq_107`, `dual18_covers_all_81_balanced_cores`, `checkBalancedAtCenter_sound`, `checkAllBalanced18_sound`, `dual18_covers_every_valid_rect18`, `n18_universal_optimum_upper_bound`.
-+- **$N = 19$ Integer-Gap Witness, Banked Scaling & 5-Clause Gadget (`4`):** `cleanRoomPrimal19_pair_congestion`, `cleanRoomPrimal19_integer_gap_over_every_tree`, `eight_bank_diophantine_sublinearity`, `five_clause_gadget_exact_multiplicity`.
++- **$N = 19$ Primal Integer-Gap Witness, Diophantine Scaling Inequalities & 5-Clause Gadget (`4`):** `cleanRoomPrimal19_pair_congestion`, `cleanRoomPrimal19_integer_gap_over_every_tree`, `eight_bank_diophantine_sublinearity`, `five_clause_gadget_exact_multiplicity`.
 +
 +## Recorded Digest Manifest (`timecut_duality_certificate.json`)
 +
 +| Artifact / Digest Field | SHA-256 |
 +| :--- | :--- |
-+| `payload_sha256` | `d9c8d4db83bb7c14cbd09599dd16e48b792cc2eee1b4e9538b0288222830ec91` |
-+| `certificate_sha256` | `2fb87f8461df9176d843e2f56720d200972d016281e81805ed5a751c937b2289` |
++| `payload_sha256` | `9e791e49e4cf52c79486e137541e002f4e7ab9ae8f150064457991b9d2d55118` |
++| `certificate_sha256` | `253ad3c6755031964b3051a47b183bfeb30538a0b531d5cc7c3dbefd2bd84296` |
 +| `lean/AxiomAudit.lean` | `67bf4fd74ead82790d2072b68f81b7e5a801a2bc1fed70c336d8d29ee26ddf04` |
-+| `lean/CleanRoomTimeCutDuality.lean` | `3db80f750309d45508ccd32c878ec81e75b6804547c5f1067fc9b585a103afec` |
++| `lean/CleanRoomTimeCutDuality.lean` | `63b1d4995dffd148c3973719b29f4f0cff72b137f4cc9744f4fd29558499cb05` |
 +| `lean/lake-manifest.json` | `6b8f8f994fad868af7aebe620a2431332757369d66d84988a6b592b1c1b08edc` |
 +| `lean/lakefile.toml` | `73f9d0f11938a8bcd6c303c9f6c5f2f4f3b35f326c3030c5939587ca965f2e09` |
 +| `lean/lean-toolchain` | `582a63f8f9c5128067b688778c1051cf1464c3ca9d57b9325025c051c29b774a` |
 +
 +## Reproduce and Verify
 +
-+Python 3.10+ standard library only (`0` external packages):
++Python 3.10+ standard library only (`0` external packages; tamper/validation failures exit fail-closed with `RC=2` and structured JSON on `stderr`):
 +
 +```sh
 +python3 -I -B timecut_duality/verify_timecut_duality.py --check
@@ -74,7 +71,7 @@ index 0000000..36a03b0
 +
 +## What Is Not Proved
 +
-+- Exact LP optima $P_N$ and laminar DP optima $T_N$ are solved and certified on the finite horizon range $2 \le N \le 20$; asymptotic crossing-ratio behavior as $N \to \infty$ is not proved here.
++- Exact LP optima $P_N$ and integral binary `IntervalTree` DP optima $T_N$ are solved and certified on the finite horizon range $2 \le N \le 20$; equivalence between fractional laminar-supported LPs and integral binary `IntervalTree`s, as well as asymptotic crossing-ratio behavior as $N \to \infty$, is not proved here.
 +- This package certifies unconditional combinatorial LP duality, banked CNF bit-length envelopes, and finite gadget/rank obstructions; it does not claim unconditional circuit or Turing time lower bounds for 3-SAT.
 diff --git a/timecut_duality/lean/AxiomAudit.lean b/timecut_duality/lean/AxiomAudit.lean
 new file mode 100644
@@ -121,15 +118,16 @@ index 0000000..fb25493
 +#print axioms CleanRoomTimeCutDuality.five_clause_gadget_exact_multiplicity
 diff --git a/timecut_duality/lean/CleanRoomTimeCutDuality.lean b/timecut_duality/lean/CleanRoomTimeCutDuality.lean
 new file mode 100644
-index 0000000..fefaa66
+index 0000000..a8d669d
 --- /dev/null
 +++ b/timecut_duality/lean/CleanRoomTimeCutDuality.lean
-@@ -0,0 +1,580 @@
+@@ -0,0 +1,581 @@
 +/-
 +Clean-Room Pure-Init Lean 4.36.0 Formalization of Universal Adjacent-Rectangle
-+Time-Cut Weak Duality, Balanced-Core Dominance, Laminar Interval-Tree DP,
-+Exact N=18 (107/3) Universal Upper & Lower Bounds, N=19 Integer-Gap Witness,
-+8-Bank Sublinear Decimal-Identifier Scaling, and 5-Clause Port-Gadget Multiplicity.
++Time-Cut Weak Duality, Dual Balanced-Core Dominance, Binary Laminar Interval-Tree
++DP Upper Bounds, Exact N=18 (107/3) Universal Upper & Lower Bounds, N=19 Primal
++Integer-Gap Witness, Diophantine 8-Bank vs. 2-Bank Scaling Inequalities, and
++5-Clause Port-Gadget Multiplicity.
 +
 +License & Provenance Note:
 +  Authored 100% from first principles using Lean 4 Init only (zero external
@@ -417,7 +415,7 @@ index 0000000..fefaa66
 +    let sr := treeSize r
 +    treeScore l + treeScore r + cond (Nat.ble sl sr) sl sr
 +
-+/-- Exact laminar DP values `T_0 .. T_20` as a constant WHNF table. -/
++/-- Candidate Bellman values `T_0 .. T_20` as a constant WHNF lookup table (proved as universal upper bounds on binary `IntervalTree`s for `n <= 20` below, with tightness at `n = 18` witnessed by `witnessTree18`). -/
 +def laminarDPTable20 : List Nat :=
 +  [0, 0, 1, 2, 4, 5, 7, 9, 12, 13, 15, 17, 20, 22, 25, 28, 32, 33, 35, 37, 40]
 +
@@ -677,9 +675,9 @@ index 0000000..fefaa66
 +  have hval : primalObj cleanRoomPrimal19 = 76 ∧ laminarTreeOpt 19 = 37 := by decide
 +  exact ⟨hval.1, by omega⟩
 +
-+/-- Diophantine 8-bank vs 2-bank decimal-identifier growth inequality (`10^3 < 2^10 < 10^4`). -/
++/-- Diophantine 8-bank vs 2-bank decimal-identifier growth inequalities (`10^3 < 2^10 < 10^4`, `9 * 10^6 < 2^24 < 2 * 10^24`). -/
 +theorem eight_bank_diophantine_sublinearity :
-+    10 ^ 3 < 2 ^ 10 ∧ 9 * (10 ^ 6) < 2 ^ 24 ∧ 2 ^ 24 < 2 * (10 ^ 24) := by
++    10 ^ 3 < 2 ^ 10 ∧ 2 ^ 10 < 10 ^ 4 ∧ 9 * (10 ^ 6) < 2 ^ 24 ∧ 2 ^ 24 < 2 * (10 ^ 24) := by
 +  decide
 +
 +/-- Clean-room 5-clause degree->=3 port replacement gadget extension law over `{false, true}^3`. -/
@@ -741,10 +739,10 @@ index 0000000..00f8483
 +leanprover/lean4:v4.36.0
 diff --git a/timecut_duality/test_timecut_duality_r5.py b/timecut_duality/test_timecut_duality_r5.py
 new file mode 100755
-index 0000000..10f8a22
+index 0000000..59be3aa
 --- /dev/null
 +++ b/timecut_duality/test_timecut_duality_r5.py
-@@ -0,0 +1,1104 @@
+@@ -0,0 +1,1249 @@
 +#!/usr/bin/env python3
 +"""Must-fail R5 verification suite for Clean-Room Time-Cut Duality & Lean 4.36.0 Package.
 +
@@ -819,11 +817,13 @@ index 0000000..10f8a22
 +        vtd.verify_pure_q_source_ast(
 +            "import fractions\n"
 +            "import math\n"
++            "def h(x: fractions.Fraction) -> fractions.Fraction:\n"
++            "    return x\n"
 +            "a: int = 1\n"
-+            "b: int\n"
-+            "y = a.real\n"
++            "b: fractions.Fraction | None = None\n"
 +            "f1 = fractions.Fraction(1, 2)\n"
 +            "f2 = fractions.Fraction(a, 2)\n"
++            "ok = isinstance(f1, fractions.Fraction)\n"
 +            "g = math.gcd(4, 6)\n",
 +            "<good>",
 +        )
@@ -839,6 +839,7 @@ index 0000000..10f8a22
 +            ("x = 2 ** (0 - 1)\n", "power operator"),
 +            ("k = 3\nx = 2 ** k\n", "power operator"),
 +            ("x = 2\nx **= 3\n", "power operator"),
++            ("x = (y := 1)\n", "walrus operator"),
 +            ("from fractions import Fraction\n", "ImportFrom forbidden"),
 +            ("import math as m\n", "import alias forbidden"),
 +            ("import decimal\n", "disallowed import: decimal"),
@@ -846,34 +847,88 @@ index 0000000..10f8a22
 +            ("x = 0.5\n", "float/complex literal forbidden"),
 +            ("x = 1j\n", "float/complex literal forbidden"),
 +            ("x = f'{1:.3f}'\n", "format spec forbidden"),
-+            ("x = float(1)\n", "forbidden builtin call: float"),
-+            ("x = complex(1)\n", "forbidden builtin call: complex"),
-+            ("x = pow(2, -1)\n", "forbidden builtin call: pow"),
-+            ("x = eval('1')\n", "forbidden builtin call: eval"),
-+            ("x = vars()\n", "forbidden builtin call: vars"),
++            ("x = float(1)\n", "forbidden builtin identifier: float"),
++            ("f = float\n", "forbidden builtin identifier: float"),
++            ("x = [float][0]('0.5')\n", "forbidden builtin identifier: float"),
++            ("x = complex(1)\n", "forbidden builtin identifier: complex"),
++            ("x = pow(2, -1)\n", "forbidden builtin identifier: pow"),
++            ("x = eval('1')\n", "forbidden builtin identifier: eval"),
++            ("x = getattr(1, 'real')\n", "forbidden builtin identifier: getattr"),
++            ("x = vars()\n", "forbidden builtin identifier: vars"),
++            ("x = __builtins__\n", "forbidden dunder identifier: __builtins__"),
++            ("x = __import__('math')\n", "forbidden dunder identifier: __import__"),
++            ("x: int(1) = 1\n", "calls forbidden in type annotations"),
 +            ("import math\nm = math\nx = m.sqrt(2)\n", "aliasing or passing math module"),
 +            ("import fractions\nfr = fractions\n", "aliasing or passing fractions module"),
 +            ("import math\nx = math.log(2)\n", "disallowed math attribute: math.log"),
-+            ("import math\nx = math.pi\n", "disallowed math attribute: math.pi"),
++            ("import math\nx = math.pi\n", "forbidden attribute access: pi"),
++            ("import math\nx = [math.gcd][0](4, 6)\n", "uncalled math.gcd reference"),
++            ("import math\nx = id(math.gcd)\n", "uncalled math.gcd reference"),
 +            ("import fractions\nx = fractions.Fraction.from_float(1)\n", "from_float"),
 +            ("import fractions\nx = fractions.Fraction.from_decimal(1)\n", "from_decimal"),
 +            ("import fractions\nx = fractions.gcd\n", "disallowed fractions attribute"),
 +            ("import fractions\nx = fractions.Fraction('1/2')\n", "exact 2-arg positional"),
-+            ("import fractions\nx = fractions.Fraction('1', 2)\n", "string arguments forbidden"),
++            ("import fractions\nx = fractions.Fraction('1', 2)\n", "literal argument must be exact int"),
++            ("import fractions\nx = fractions.Fraction(True, 2)\n", "literal argument must be exact int"),
++            ("import fractions\np = (1, 2)\nx = fractions.Fraction(*p, 1)\n", "starred arguments forbidden"),
 +            ("import fractions\nx = fractions.Fraction(3)\n", "exact 2-arg positional"),
 +            (
 +                "import fractions\nx = fractions.Fraction(1, denominator=2)\n",
 +                "exact 2-arg positional",
 +            ),
-+            ("import fractions\nF = fractions.Fraction\n", "aliasing Fraction"),
-+            ("import fractions\nF: object = fractions.Fraction\nx = F('0.5')\n", "aliasing Fraction"),
-+            ("import fractions\nx = (F := fractions.Fraction)('0.5')\n", "aliasing Fraction"),
-+            ("x = (1).__float__()\n", "forbidden attribute access: __float__"),
-+            ("x = (1).__complex__()\n", "forbidden attribute access: __complex__"),
-+            ("x = (1).__truediv__(2)\n", "forbidden attribute access: __truediv__"),
-+            ("x = (2).__pow__(-1)\n", "forbidden attribute access: __pow__"),
++            ("import fractions\nF = fractions.Fraction\n", "uncalled or aliased fractions.Fraction"),
++            (
++                "import fractions\nF: object = fractions.Fraction\nx = F('0.5')\n",
++                "uncalled or aliased fractions.Fraction",
++            ),
++            ("import fractions\nx = (F := fractions.Fraction)('0.5')\n", "walrus operator"),
++            (
++                "import fractions\nx = [fractions.Fraction][0]('0.5')\n",
++                "uncalled or aliased fractions.Fraction",
++            ),
++            (
++                "import fractions\nx = (fractions.Fraction,)[0]('0.5')\n",
++                "uncalled or aliased fractions.Fraction",
++            ),
++            (
++                "import fractions\nx = id(fractions.Fraction)\n",
++                "uncalled or aliased fractions.Fraction",
++            ),
++            (
++                "import fractions\nx = issubclass(int, fractions.Fraction)\n",
++                "uncalled or aliased fractions.Fraction",
++            ),
++            (
++                "import fractions\nx = isinstance(fractions.Fraction)\n",
++                "uncalled or aliased fractions.Fraction",
++            ),
++            (
++                "import fractions\nx = isinstance(1, fractions.Fraction, 2)\n",
++                "uncalled or aliased fractions.Fraction",
++            ),
++            (
++                "import fractions\nx = isinstance(1, fractions.Fraction, k=1)\n",
++                "uncalled or aliased fractions.Fraction",
++            ),
++            (
++                "import fractions\nx = isinstance(fractions.Fraction, object)\n",
++                "uncalled or aliased fractions.Fraction",
++            ),
++            (
++                "import fractions\nx = (a.isinstance)(1, fractions.Fraction)\n",
++                "uncalled or aliased fractions.Fraction",
++            ),
++            ("x = (1).real\n", "forbidden attribute access: real"),
++            ("x = (1).imag\n", "forbidden attribute access: imag"),
++            ("x = (1).conjugate()\n", "forbidden attribute access: conjugate"),
++            ("x = (1).as_integer_ratio()\n", "forbidden attribute access: as_integer_ratio"),
++            ("x = (1).__getattribute__('__truediv__')(2)\n", "forbidden dunder attribute access"),
++            ("x = (1).__float__()\n", "forbidden dunder attribute access"),
++            ("x = (1).__complex__()\n", "forbidden dunder attribute access"),
++            ("x = (1).__truediv__(2)\n", "forbidden dunder attribute access"),
++            ("x = (2).__pow__(-1)\n", "forbidden dunder attribute access"),
 +            ("import sys\nx = sys.modules\n", "forbidden attribute access: modules"),
-+            ("import sys\nx = sys.__builtins__\n", "forbidden attribute access: __builtins__"),
++            ("import sys\nx = sys.__builtins__\n", "forbidden dunder attribute access"),
 +        )
 +        for code, pat in bad_snippets:
 +            with self.assertRaisesRegex(ValueError, pat):
@@ -885,9 +940,18 @@ index 0000000..10f8a22
 +            vtd.canonical_json_bytes({"x": nan_val})
 +
 +    def test_strict_json_loads_rejects_duplicates_floats_and_nan(self) -> None:
-+        self.assertEqual(vtd.strict_json_loads('{"a": 1, "b": [2, 3]}'), {"a": 1, "b": [2, 3]})
++        self.assertEqual(vtd.strict_json_loads('{"a": 1, "b": [0, -5]}'), {"a": 1, "b": [0, -5]})
++        self.assertEqual(
++            vtd.strict_json_loads('{"x": ' + ("9" * 64) + "}"), {"x": int("9" * 64, 10)}
++        )
 +        with self.assertRaisesRegex(ValueError, "raw_text must be str"):
 +            vtd.strict_json_loads(b"{}")
++        with self.assertRaisesRegex(ValueError, "exceeds 64 chars"):
++            vtd.strict_json_loads('{"x": ' + ("9" * 65) + "}")
++        with self.assertRaisesRegex(ValueError, "exceeds 64 chars"):
++            vtd.strict_json_loads('{"x": ' + ("9" * 4400) + "}")
++        with self.assertRaisesRegex(ValueError, "negative zero integer forbidden"):
++            vtd.strict_json_loads('{"x": -0}')
 +        with self.assertRaisesRegex(ValueError, "duplicate JSON key: a"):
 +            vtd.strict_json_loads('{"a": 1, "a": 2}')
 +        with self.assertRaisesRegex(ValueError, "duplicate JSON key: k"):
@@ -1259,7 +1323,13 @@ index 0000000..10f8a22
 +                with self.assertRaises(ValueError):
 +                    vtd.check_certificate_file(cert_copy, tamper_dir)
 +
-+            # Extra file (e.g. .lake or Stray.lean) in lean_dir must fail closed
++            # Extra file (e.g. lakefile.lean, .lake, or Stray.lean) in lean_dir must fail closed
++            lakefile_lean = pkg_copy.joinpath("lakefile.lean")
++            lakefile_lean.write_text("-- forbidden\n", encoding="utf-8")
++            with self.assertRaisesRegex(ValueError, "lakefile.lean forbidden alongside lakefile.toml"):
++                vtd.read_and_static_gate_lean_package(pkg_copy)
++            lakefile_lean.unlink()
++
 +            stray = pkg_copy.joinpath("Stray.lean")
 +            stray.write_text("-- stray\n", encoding="utf-8")
 +            with self.assertRaisesRegex(ValueError, "file set mismatch"):
@@ -1598,69 +1668,80 @@ index 0000000..10f8a22
 +        with self.assertRaisesRegex(ValueError, "core must be dict"):
 +            vtd.verify_core_invariants([])
 +
++        def set_field(mapping: dict, key: str, val: object) -> None:
++            mapping[key] = val
++
 +        def assert_tamper(tamper_fn, pat: str) -> None:
 +            bad = copy.deepcopy(base)
 +            tamper_fn(bad)
 +            with self.assertRaisesRegex(ValueError, pat):
 +                vtd.verify_core_invariants(bad)
 +
-+        assert_tamper(lambda c: c.__setitem__("schema_version", "v0"), "schema_version")
-+        assert_tamper(lambda c: c.__setitem__("arithmetic_domain", "bad"), "arithmetic_domain")
-+        assert_tamper(lambda c: c.__setitem__("status", "FAILED"), "status must be VERIFIED")
-+        assert_tamper(lambda c: c.__setitem__("pillars", "bad"), "pillars must be dict")
++        assert_tamper(lambda c: set_field(c, "schema_version", "v0"), "schema_version")
++        assert_tamper(lambda c: set_field(c, "arithmetic_domain", "bad"), "arithmetic_domain")
++        assert_tamper(lambda c: set_field(c, "status", "FAILED"), "status must be VERIFIED")
++        assert_tamper(lambda c: set_field(c, "pillars", "bad"), "pillars must be dict")
 +
 +        # P1 guards
 +        assert_tamper(
-+            lambda c: c["pillars"].__setitem__("p1_timecut_lp_and_threshold", "bad"), "p1 must be dict"
++            lambda c: set_field(c["pillars"], "p1_timecut_lp_and_threshold", "bad"), "p1 must be dict"
 +        )
 +        assert_tamper(
-+            lambda c: c["pillars"]["p1_timecut_lp_and_threshold"].__setitem__("passed", False),
++            lambda c: set_field(c["pillars"]["p1_timecut_lp_and_threshold"], "passed", False),
 +            "p1 passed",
 +        )
 +        assert_tamper(
-+            lambda c: c["pillars"]["p1_timecut_lp_and_threshold"].__setitem__(
-+                "general_rects_verified_all_2_to_20", False
++            lambda c: set_field(
++                c["pillars"]["p1_timecut_lp_and_threshold"],
++                "general_rects_verified_all_2_to_20",
++                False,
 +            ),
 +            "general_rects_verified_all_2_to_20",
 +        )
 +        assert_tamper(
-+            lambda c: c["pillars"]["p1_timecut_lp_and_threshold"].__setitem__(
-+                "zero_gap_for_all_2_le_n_le_17", False
++            lambda c: set_field(
++                c["pillars"]["p1_timecut_lp_and_threshold"],
++                "zero_gap_for_all_2_le_n_le_17",
++                False,
 +            ),
 +            "p1 zero gap",
 +        )
 +        assert_tamper(
-+            lambda c: c["pillars"]["p1_timecut_lp_and_threshold"].__setitem__(
-+                "minimal_crossing_advantage_n", 17
++            lambda c: set_field(
++                c["pillars"]["p1_timecut_lp_and_threshold"],
++                "minimal_crossing_advantage_n",
++                17,
 +            ),
 +            "N_min == 18",
 +        )
 +        assert_tamper(
-+            lambda c: c["pillars"]["p1_timecut_lp_and_threshold"].__setitem__(
-+                "n18_laminar_tree_optimum", 36
++            lambda c: set_field(
++                c["pillars"]["p1_timecut_lp_and_threshold"],
++                "n18_laminar_tree_optimum",
++                36,
 +            ),
 +            "T_18 == 35",
 +        )
 +        assert_tamper(
-+            lambda c: c["pillars"]["p1_timecut_lp_and_threshold"].__setitem__("n18_lp_optimum", "35/1"),
++            lambda c: set_field(c["pillars"]["p1_timecut_lp_and_threshold"], "n18_lp_optimum", "35/1"),
 +            "107/3",
 +        )
 +        assert_tamper(
-+            lambda c: c["pillars"]["p1_timecut_lp_and_threshold"].__setitem__("n18_crossing_gap", "1/3"),
++            lambda c: set_field(c["pillars"]["p1_timecut_lp_and_threshold"], "n18_crossing_gap", "1/3"),
 +            "2/3",
 +        )
 +        assert_tamper(
-+            lambda c: c["pillars"]["p1_timecut_lp_and_threshold"].__setitem__("n19_lp_optimum", "37/1"),
++            lambda c: set_field(c["pillars"]["p1_timecut_lp_and_threshold"], "n19_lp_optimum", "37/1"),
 +            "P_19 == 38",
 +        )
 +        assert_tamper(
-+            lambda c: c["pillars"]["p1_timecut_lp_and_threshold"].__setitem__("n19_crossing_gap", "0/1"),
++            lambda c: set_field(c["pillars"]["p1_timecut_lp_and_threshold"], "n19_crossing_gap", "0/1"),
 +            "gap19 == 1",
 +        )
 +
 +        # P2 guards
 +        assert_tamper(
-+            lambda c: c["pillars"].__setitem__("p2_banked_cnf_envelope_and_port_gadget", "bad"),
++            lambda c: set_field(c["pillars"], "p2_banked_cnf_envelope_and_port_gadget", "bad"),
 +            "p2 must be dict",
 +        )
 +        for fn, pat in (
@@ -1670,86 +1751,94 @@ index 0000000..10f8a22
 +            ("every_field_tseitin_mod2_mod3_obstruction_verified", "p2 tseitin"),
 +        ):
 +            assert_tamper(
-+                lambda c, f=fn: c["pillars"]["p2_banked_cnf_envelope_and_port_gadget"].__setitem__(
-+                    f, False
++                lambda c, f=fn: set_field(
++                    c["pillars"]["p2_banked_cnf_envelope_and_port_gadget"], f, False
 +                ),
 +                pat,
 +            )
 +
 +        # P3 guards
 +        assert_tamper(
-+            lambda c: c["pillars"].__setitem__("p3_lean4_package", "bad"),
++            lambda c: set_field(c["pillars"], "p3_lean4_package", "bad"),
 +            "p3 must be dict",
 +        )
 +        assert_tamper(
-+            lambda c: c["pillars"]["p3_lean4_package"].__setitem__("passed", False),
++            lambda c: set_field(c["pillars"]["p3_lean4_package"], "passed", False),
 +            "p3 passed",
 +        )
 +        assert_tamper(
-+            lambda c: c["pillars"]["p3_lean4_package"].__setitem__("file_sha256s", "bad"),
++            lambda c: set_field(c["pillars"]["p3_lean4_package"], "file_sha256s", "bad"),
 +            "file_sha256s must be dict",
 +        )
 +        assert_tamper(
-+            lambda c: c["pillars"]["p3_lean4_package"]["file_sha256s"].__setitem__(
-+                "AxiomAudit.lean", "bad"
++            lambda c: set_field(
++                c["pillars"]["p3_lean4_package"]["file_sha256s"], "AxiomAudit.lean", "bad"
 +            ),
 +            "entries must be 64-hex",
 +        )
 +        assert_tamper(
-+            lambda c: c["pillars"]["p3_lean4_package"]["file_sha256s"].__setitem__(
-+                "AxiomAudit.lean", "0" * 64
++            lambda c: set_field(
++                c["pillars"]["p3_lean4_package"]["file_sha256s"], "AxiomAudit.lean", "0" * 64
 +            ),
 +            "SHA-256 mismatch",
 +        )
 +        assert_tamper(
-+            lambda c: c["pillars"]["p3_lean4_package"].__setitem__("theorem_count", 29),
++            lambda c: set_field(c["pillars"]["p3_lean4_package"], "theorem_count", 29),
 +            "theorem_count != 30",
 +        )
 +        assert_tamper(
-+            lambda c: c["pillars"]["p3_lean4_package"].__setitem__(
-+                "manifest_zero_external_packages", False
++            lambda c: set_field(
++                c["pillars"]["p3_lean4_package"], "manifest_zero_external_packages", False
 +            ),
 +            "manifest packages flag",
 +        )
 +
 +        # P4 guards
 +        assert_tamper(
-+            lambda c: c["pillars"].__setitem__(
-+                "p4_crossing_c1p_and_char2_rank_obstructions", "bad"
++            lambda c: set_field(
++                c["pillars"], "p4_crossing_c1p_and_char2_rank_obstructions", "bad"
 +            ),
 +            "p4 must be dict",
 +        )
 +        assert_tamper(
-+            lambda c: c["pillars"]["p4_crossing_c1p_and_char2_rank_obstructions"].__setitem__(
-+                "passed", False
++            lambda c: set_field(
++                c["pillars"]["p4_crossing_c1p_and_char2_rank_obstructions"], "passed", False
 +            ),
 +            "p4 passed",
 +        )
 +        assert_tamper(
-+            lambda c: c["pillars"]["p4_crossing_c1p_and_char2_rank_obstructions"].__setitem__(
-+                "c1p_1d_contiguous_on_all_n18_active_intervals", False
++            lambda c: set_field(
++                c["pillars"]["p4_crossing_c1p_and_char2_rank_obstructions"],
++                "c1p_1d_contiguous_on_all_n18_active_intervals",
++                False,
 +            ),
 +            "p4 c1p flag",
 +        )
 +        assert_tamper(
-+            lambda c: c["pillars"]["p4_crossing_c1p_and_char2_rank_obstructions"].__setitem__(
-+                "n18_strict_laminar_crossing_interval_pairs", True
++            lambda c: set_field(
++                c["pillars"]["p4_crossing_c1p_and_char2_rank_obstructions"],
++                "n18_strict_laminar_crossing_interval_pairs",
++                True,
 +            ),
 +            "crossing count must be int",
 +        )
 +        assert_tamper(
-+            lambda c: c["pillars"]["p4_crossing_c1p_and_char2_rank_obstructions"].__setitem__(
-+                "n18_strict_laminar_crossing_interval_pairs", 70
++            lambda c: set_field(
++                c["pillars"]["p4_crossing_c1p_and_char2_rank_obstructions"],
++                "n18_strict_laminar_crossing_interval_pairs",
++                70,
 +            ),
 +            "must equal 71",
 +        )
 +        assert_tamper(
-+            lambda c: c["pillars"]["p4_crossing_c1p_and_char2_rank_obstructions"].__setitem__(
-+                "char2_vs_q_witness_j3_minus_i3_ranks", [3, 3]
++            lambda c: set_field(
++                c["pillars"]["p4_crossing_c1p_and_char2_rank_obstructions"],
++                "char2_vs_q_witness_j3_minus_i3_ranks",
++                [3, 3],
 +            ),
 +            "ranks != \\[2, 3\\]",
 +        )
-+        assert_tamper(lambda c: c.__setitem__("overall_passed", False), "overall_passed")
++        assert_tamper(lambda c: set_field(c, "overall_passed", False), "overall_passed")
 +
 +        # Envelope hash & re-hashed forgery checks
 +        for key, val, pat in (
@@ -1838,28 +1927,82 @@ index 0000000..10f8a22
 +            with self.assertRaisesRegex(ValueError, "duplicate JSON key"):
 +                vtd.check_certificate_file(cpath)
 +
-+            # Symlink refusal on both check_certificate_file and --write
++            # Structured RC=2 CLI error handling (zero tracebacks) on symlink, 4400-digit int,
++            # [[require]] lakefile.toml, malformed JSON, and OSError
 +            sym_cert = pathlib.Path(tmp).joinpath("sym_cert.json")
 +            sym_cert.symlink_to(vtd.DEFAULT_CERT_PATH)
 +            with self.assertRaisesRegex(ValueError, "symlink forbidden for certificate"):
 +                vtd.check_certificate_file(sym_cert)
-+            with self.assertRaisesRegex(ValueError, "symlink forbidden for certificate"):
-+                vtd.main(["--write", "--cert-path", str(sym_cert)])
++
++            big_int_cert = pathlib.Path(tmp).joinpath("bigint_cert.json")
++            big_int_cert.write_text('{"x": ' + ("9" * 4400) + "}\n", encoding="utf-8")
++
++            bad_lean_dir = pathlib.Path(tmp).joinpath("bad_lean_req")
++            shutil.copytree(vtd.DEFAULT_LEAN_DIR, bad_lean_dir)
++            bad_lean_dir.joinpath("lakefile.toml").write_text(
++                vtd.DEFAULT_LEAN_DIR.joinpath("lakefile.toml").read_text(encoding="utf-8")
++                + "\n[[require]]\n",
++                encoding="utf-8",
++            )
++            valid_cert = pathlib.Path(tmp).joinpath("valid_cert.json")
++            shutil.copy2(vtd.DEFAULT_CERT_PATH, valid_cert)
++
++            dir_target = pathlib.Path(tmp).joinpath("cert_is_dir")
++            dir_target.mkdir()
++
++            for cli_fail_args, err_substr in (
++                (["--check", "--cert-path", str(sym_cert)], "symlink forbidden for certificate"),
++                (["--write", "--cert-path", str(sym_cert)], "symlink forbidden for certificate"),
++                (["--check", "--cert-path", str(big_int_cert)], "exceeds 64 chars"),
++                (
++                    ["--check", "--cert-path", str(valid_cert), "--lean-dir", str(bad_lean_dir)],
++                    "zero external requires",
++                ),
++            ):
++                err_buf = io.StringIO()
++                with unittest.mock.patch("sys.stderr", err_buf):
++                    rc = vtd.main(cli_fail_args)
++                self.assertEqual(rc, 2)
++                parsed_err = vtd.strict_json_loads(err_buf.getvalue().strip())
++                self.assertEqual(parsed_err["status"], "FAIL")
++                self.assertIn(err_substr, parsed_err["error"])
++
++                proc = subprocess.run(
++                    ["/usr/bin/python3", "-I", "-B", str(VERIFIER_PATH), *cli_fail_args],
++                    capture_output=True,
++                    text=True,
++                    timeout=30,
++                    check=False,
++                )
++                self.assertEqual(proc.returncode, 2)
++                self.assertNotIn("Traceback", proc.stderr)
++                self.assertEqual(vtd.strict_json_loads(proc.stderr.strip())["status"], "FAIL")
++
++            err_os = io.StringIO()
++            with unittest.mock.patch(
++                "verify_timecut_duality.build_certificate",
++                side_effect=lambda lean_dir=vtd.DEFAULT_LEAN_DIR: copy.deepcopy(base),
++            ), unittest.mock.patch("sys.stderr", err_os):
++                self.assertEqual(vtd.main(["--write", "--cert-path", str(dir_target)]), 2)
++            self.assertEqual(
++                vtd.strict_json_loads(err_os.getvalue().strip()),
++                {"error": "filesystem or recursion error", "status": "FAIL"},
++            )
 +
 +
 +if __name__ == "__main__":  # pragma: no cover
 +    unittest.main()
 diff --git a/timecut_duality/timecut_duality_certificate.json b/timecut_duality/timecut_duality_certificate.json
 new file mode 100644
-index 0000000..2f287c9
+index 0000000..1abdafc
 --- /dev/null
 +++ b/timecut_duality/timecut_duality_certificate.json
 @@ -0,0 +1,131 @@
 +{
 +  "arithmetic_domain": "exact_Z_Q_GF2_stdlib_zero_floats_zero_div_zero_pow_zero_logs",
-+  "certificate_sha256": "2fb87f8461df9176d843e2f56720d200972d016281e81805ed5a751c937b2289",
++  "certificate_sha256": "253ad3c6755031964b3051a47b183bfeb30538a0b531d5cc7c3dbefd2bd84296",
 +  "overall_passed": true,
-+  "payload_sha256": "d9c8d4db83bb7c14cbd09599dd16e48b792cc2eee1b4e9538b0288222830ec91",
++  "payload_sha256": "9e791e49e4cf52c79486e137541e002f4e7ab9ae8f150064457991b9d2d55118",
 +  "pillars": {
 +    "p1_timecut_lp_and_threshold": {
 +      "dyadic_entropy_ceiling_exact_2_4_8_16": true,
@@ -1958,7 +2101,7 @@ index 0000000..2f287c9
 +    "p3_lean4_package": {
 +      "file_sha256s": {
 +        "AxiomAudit.lean": "67bf4fd74ead82790d2072b68f81b7e5a801a2bc1fed70c336d8d29ee26ddf04",
-+        "CleanRoomTimeCutDuality.lean": "3db80f750309d45508ccd32c878ec81e75b6804547c5f1067fc9b585a103afec",
++        "CleanRoomTimeCutDuality.lean": "63b1d4995dffd148c3973719b29f4f0cff72b137f4cc9744f4fd29558499cb05",
 +        "lake-manifest.json": "6b8f8f994fad868af7aebe620a2431332757369d66d84988a6b592b1c1b08edc",
 +        "lakefile.toml": "73f9d0f11938a8bcd6c303c9f6c5f2f4f3b35f326c3030c5939587ca965f2e09",
 +        "lean-toolchain": "582a63f8f9c5128067b688778c1051cf1464c3ca9d57b9325025c051c29b774a"
@@ -1988,10 +2131,10 @@ index 0000000..2f287c9
 +}
 diff --git a/timecut_duality/verify_timecut_duality.py b/timecut_duality/verify_timecut_duality.py
 new file mode 100755
-index 0000000..7dcffa7
+index 0000000..52b6d34
 --- /dev/null
 +++ b/timecut_duality/verify_timecut_duality.py
-@@ -0,0 +1,1590 @@
+@@ -0,0 +1,1685 @@
 +#!/usr/bin/env python3
 +"""Clean-Room Exact-Q and Lean 4.36.0 Verifier for Adjacent-Rectangle Time-Cut Duality.
 +
@@ -2057,15 +2200,19 @@ index 0000000..7dcffa7
 +    }
 +)
 +
-+FORBIDDEN_CALL_NAMES = frozenset(
++ALLOWED_CONSTANT_TYPES = (int, str, bytes, type(None), type(Ellipsis))
++
++ALLOWED_DUNDER_NAMES = frozenset({"__name__", "__file__"})
++
++FORBIDDEN_BARE_NAMES = frozenset(
 +    {
 +        "float",
 +        "complex",
++        "Decimal",
 +        "pow",
 +        "eval",
 +        "exec",
 +        "compile",
-+        "__import__",
 +        "getattr",
 +        "vars",
 +        "globals",
@@ -2073,6 +2220,10 @@ index 0000000..7dcffa7
 +        "dir",
 +        "setattr",
 +        "delattr",
++        "open",
++        "input",
++        "breakpoint",
++        "memoryview",
 +    }
 +)
 +
@@ -2080,18 +2231,18 @@ index 0000000..7dcffa7
 +    {
 +        "from_float",
 +        "from_decimal",
-+        "__float__",
-+        "__complex__",
-+        "__truediv__",
-+        "__rtruediv__",
-+        "__itruediv__",
-+        "__pow__",
-+        "__rpow__",
-+        "__ipow__",
-+        "__import__",
++        "as_integer_ratio",
++        "fromhex",
++        "real",
++        "imag",
++        "conjugate",
 +        "modules",
 +        "builtins",
-+        "__builtins__",
++        "float_info",
++        "pi",
++        "tau",
++        "inf",
++        "nan",
 +    }
 +)
 +
@@ -2243,6 +2394,13 @@ index 0000000..7dcffa7
 +    raise ValueError(f"JSON non-standard constant forbidden: {token}")
 +
 +
++def _parse_bounded_json_int(token: str) -> int:
++    """Parse JSON integer token rejecting excessive digit lengths (> 64 chars) and -0."""
++    require_ok(len(token) <= 64, "JSON integer literal exceeds 64 chars")
++    require_ok(token != "-0", "JSON negative zero integer forbidden")
++    return int(token, 10)
++
++
 +def _check_json_depth(obj: typing.Any, depth: int = 0) -> None:
 +    """Bound JSON nesting depth <= 32 to prevent stack exhaustion."""
 +    require_ok(depth <= 32, "JSON nesting depth exceeds 32")
@@ -2255,11 +2413,12 @@ index 0000000..7dcffa7
 +
 +
 +def strict_json_loads(raw_text: typing.Any) -> typing.Any:
-+    """Parse JSON strictly rejecting duplicate keys, floats, NaN/Infinity, and deep nesting."""
++    """Parse JSON strictly rejecting duplicate keys, floats, NaN/Infinity, huge ints, and deep nesting."""
 +    require_ok(isinstance(raw_text, str), "raw_text must be str")
 +    parsed = json.loads(
 +        raw_text,
 +        object_pairs_hook=_reject_duplicate_json_keys,
++        parse_int=_parse_bounded_json_int,
 +        parse_float=_reject_json_float,
 +        parse_constant=_reject_json_constant,
 +    )
@@ -2284,6 +2443,45 @@ index 0000000..7dcffa7
 +    require_ok(not path.is_symlink(), f"symlink forbidden for {label}: {path.name}")
 +
 +
++def _collect_annotation_nodes(tree: ast.AST) -> set[ast.AST]:
++    """Collect AST nodes inside static type annotations and forbid Calls in annotations."""
++    ann_roots: list[ast.AST] = []
++    for item in ast.walk(tree):
++        if isinstance(item, ast.AnnAssign):
++            ann_roots.append(item.annotation)
++        elif isinstance(item, ast.arg) and item.annotation is not None:
++            ann_roots.append(item.annotation)
++        elif isinstance(item, ast.FunctionDef) and item.returns is not None:
++            ann_roots.append(item.returns)
++    ann_nodes: set[ast.AST] = set()
++    for root in ann_roots:
++        for sub in ast.walk(root):
++            require_ok(not isinstance(sub, ast.Call), "calls forbidden in type annotations")
++            ann_nodes.add(sub)
++    return ann_nodes
++
++
++def _is_valid_fraction_ref(
++    node: ast.Attribute,
++    parent: ast.AST | None,
++    annotation_nodes: set[ast.AST],
++) -> bool:
++    """Allow fractions.Fraction only in annotations, direct 2-arg Call, or isinstance(..., Fraction)."""
++    if node in annotation_nodes:
++        return True
++    if not isinstance(parent, ast.Call):
++        return False
++    if parent.func is node:
++        return True
++    return (
++        isinstance(parent.func, ast.Name)
++        and parent.func.id == "isinstance"
++        and len(parent.args) == 2
++        and len(parent.keywords) == 0
++        and parent.args[1] is node
++    )
++
++
 +def verify_pure_q_source_ast(
 +    src: typing.Any,
 +    filename: str = "<source>",
@@ -2299,6 +2497,7 @@ index 0000000..7dcffa7
 +    for parent in ast.walk(tree):
 +        for child in ast.iter_child_nodes(parent):
 +            parent_map[child] = parent
++    annotation_nodes = _collect_annotation_nodes(tree)
 +    for node in ast.walk(tree):
 +        require_ok(not isinstance(node, ast.Assert), f"bare assert forbidden in {filename}")
 +        require_ok(not isinstance(node, ast.Div), f"division operator (/) forbidden in {filename}")
@@ -2307,6 +2506,9 @@ index 0000000..7dcffa7
 +            f"floor division operator (//) forbidden in {filename}",
 +        )
 +        require_ok(not isinstance(node, ast.Pow), f"power operator (**) forbidden in {filename}")
++        require_ok(
++            not isinstance(node, ast.NamedExpr), f"walrus operator (:=) forbidden in {filename}"
++        )
 +        require_ok(not isinstance(node, ast.ImportFrom), f"ImportFrom forbidden in {filename}")
 +        if isinstance(node, ast.Import):
 +            for alias in node.names:
@@ -2314,54 +2516,70 @@ index 0000000..7dcffa7
 +                require_ok(alias.name in allowed_imports, f"disallowed import: {alias.name}")
 +        elif isinstance(node, ast.Constant):
 +            require_ok(
-+                not isinstance(node.value, (float, complex)),
++                isinstance(node.value, ALLOWED_CONSTANT_TYPES),
 +                f"float/complex literal forbidden in {filename}",
 +            )
 +        elif isinstance(node, ast.FormattedValue):
 +            require_ok(node.format_spec is None, f"format spec forbidden in {filename}")
 +        elif isinstance(node, ast.Name):
++            require_ok(
++                node.id not in FORBIDDEN_BARE_NAMES,
++                f"forbidden builtin identifier: {node.id}",
++            )
++            if node.id.startswith("__"):
++                require_ok(
++                    node.id in ALLOWED_DUNDER_NAMES,
++                    f"forbidden dunder identifier: {node.id}",
++                )
 +            if node.id in ("math", "fractions"):
 +                require_ok(
 +                    isinstance(parent_map.get(node), ast.Attribute),
 +                    f"aliasing or passing {node.id} module is forbidden",
 +                )
-+        elif isinstance(node, (ast.Assign, ast.AnnAssign, ast.NamedExpr)):
-+            rhs = node.value
-+            require_ok(
-+                not (isinstance(rhs, ast.Attribute) and rhs.attr == "Fraction"),
-+                "aliasing Fraction is forbidden",
-+            )
 +        elif isinstance(node, ast.Attribute):
++            require_ok(
++                not node.attr.startswith("__"),
++                f"forbidden dunder attribute access: {node.attr}",
++            )
 +            require_ok(
 +                node.attr not in FORBIDDEN_ATTR_NAMES,
 +                f"forbidden attribute access: {node.attr}",
 +            )
++            parent = parent_map.get(node)
 +            if isinstance(node.value, ast.Name) and node.value.id == "math":
 +                require_ok(
 +                    node.attr in ("gcd", "lcm"),
 +                    f"disallowed math attribute: math.{node.attr}",
++                )
++                require_ok(
++                    isinstance(parent, ast.Call) and parent.func is node,
++                    f"uncalled math.{node.attr} reference is forbidden",
 +                )
 +            if isinstance(node.value, ast.Name) and node.value.id == "fractions":
 +                require_ok(
 +                    node.attr == "Fraction",
 +                    f"disallowed fractions attribute: fractions.{node.attr}",
 +                )
-+        elif isinstance(node, ast.Call):
-+            if isinstance(node.func, ast.Name):
 +                require_ok(
-+                    node.func.id not in FORBIDDEN_CALL_NAMES,
-+                    f"forbidden builtin call: {node.func.id}",
++                    _is_valid_fraction_ref(node, parent, annotation_nodes),
++                    "uncalled or aliased fractions.Fraction reference is forbidden",
 +                )
-+            elif isinstance(node.func, ast.Attribute) and node.func.attr == "Fraction":
++        elif isinstance(node, ast.Call):
++            if isinstance(node.func, ast.Attribute) and node.func.attr == "Fraction":
 +                require_ok(
 +                    len(node.args) == 2 and len(node.keywords) == 0,
 +                    "Fraction() requires exact 2-arg positional integer call",
 +                )
 +                for arg in node.args:
 +                    require_ok(
-+                        not (isinstance(arg, ast.Constant) and isinstance(arg.value, str)),
-+                        "Fraction() string arguments forbidden",
++                        not isinstance(arg, ast.Starred),
++                        "Fraction() starred arguments forbidden",
 +                    )
++                    if isinstance(arg, ast.Constant):
++                        require_ok(
++                            is_exact_int(arg.value),
++                            "Fraction() literal argument must be exact int",
++                        )
 +
 +
 +def are_two_intervals_strictly_crossing(
@@ -2991,6 +3209,10 @@ index 0000000..7dcffa7
 +
 +    present_files = tuple(sorted(p.name for p in lean_dir.iterdir()))
 +    require_ok(
++        "lakefile.lean" not in present_files,
++        "lakefile.lean forbidden alongside lakefile.toml",
++    )
++    require_ok(
 +        present_files == EXPECTED_LEAN_FILES,
 +        f"Lean package file set mismatch: expected {list(EXPECTED_LEAN_FILES)}, got {list(present_files)}",
 +    )
@@ -3554,30 +3776,46 @@ index 0000000..7dcffa7
 +    parser.add_argument("--lean-dir", type=pathlib.Path, default=DEFAULT_LEAN_DIR, help="Lean package dir.")
 +    args = parser.parse_args(argv)
 +
-+    if args.write:
-+        require_not_symlink(args.cert_path, "certificate")
-+        cert = build_certificate(lean_dir=args.lean_dir)
-+        args.cert_path.write_text(
-+            format_canonical_certificate_json(cert, lean_dir=args.lean_dir), encoding="utf-8"
-+        )
-+        print(f"WROTE {args.cert_path.name} certificate_sha256={cert['certificate_sha256']}")
-+        return 0
-+    if args.json:
-+        cert = build_certificate(lean_dir=args.lean_dir)
-+        sys.stdout.write(format_canonical_certificate_json(cert, lean_dir=args.lean_dir))
-+        return 0
-+    if args.live_lean:
++    try:
++        if args.write:
++            require_not_symlink(args.cert_path, "certificate")
++            cert = build_certificate(lean_dir=args.lean_dir)
++            args.cert_path.write_text(
++                format_canonical_certificate_json(cert, lean_dir=args.lean_dir), encoding="utf-8"
++            )
++            print(f"WROTE {args.cert_path.name} certificate_sha256={cert['certificate_sha256']}")
++            return 0
++        if args.json:
++            cert = build_certificate(lean_dir=args.lean_dir)
++            sys.stdout.write(format_canonical_certificate_json(cert, lean_dir=args.lean_dir))
++            return 0
++        if args.live_lean:
++            cert = check_certificate_file(cert_path=args.cert_path, lean_dir=args.lean_dir)
++            lean_live = verify_lean_package_live(lean_dir=args.lean_dir)
++            print(
++                f"PASS_LEAN436 theorems={lean_live['theorem_count']} "
++                f"leanchecker={','.join(lean_live['leanchecker_fresh_modules'])} "
++                f"certificate_sha256={cert['certificate_sha256']}"
++            )
++            return 0
 +        cert = check_certificate_file(cert_path=args.cert_path, lean_dir=args.lean_dir)
-+        lean_live = verify_lean_package_live(lean_dir=args.lean_dir)
-+        print(
-+            f"PASS_LEAN436 theorems={lean_live['theorem_count']} "
-+            f"leanchecker={','.join(lean_live['leanchecker_fresh_modules'])} "
-+            f"certificate_sha256={cert['certificate_sha256']}"
-+        )
++        print(f"PASS {args.cert_path.name} certificate_sha256={cert['certificate_sha256']}")
 +        return 0
-+    cert = check_certificate_file(cert_path=args.cert_path, lean_dir=args.lean_dir)
-+    print(f"PASS {args.cert_path.name} certificate_sha256={cert['certificate_sha256']}")
-+    return 0
++    except ValueError as exc:
++        sys.stderr.write(
++            json.dumps({"error": str(exc), "status": "FAIL"}, sort_keys=True, allow_nan=False) + "\n"
++        )
++        return 2
++    except (OSError, RecursionError):
++        sys.stderr.write(
++            json.dumps(
++                {"error": "filesystem or recursion error", "status": "FAIL"},
++                sort_keys=True,
++                allow_nan=False,
++            )
++            + "\n"
++        )
++        return 2
 +
 +
 +if __name__ == "__main__":  # pragma: no cover
