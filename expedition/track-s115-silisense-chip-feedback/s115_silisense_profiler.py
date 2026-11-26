@@ -27,9 +27,10 @@ privacy and sensor airlock:
 from __future__ import annotations
 
 import argparse
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import json
 import math
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -48,7 +49,7 @@ MAX_AUDIO_WINDOW_SEC = 300.0
 MIN_AUTH_TOKEN_LEN = 8
 
 _CAMERA_PATH_RE = re.compile(
-    r"(^|/)(dev/video\d*|dev/media\d*|v4l(/|$)|v4l2|video4linux|pipewire.*camera|libcamera|ir_led|infrared|ir_camera)",
+    r"(^|/)(dev/video\d*|dev/media\d*|dev/char/81:\d+|v4l(/|$)|v4l2|video4linux|pipewire.*camera|libcamera|ir_led|infrared|ir_camera)",
     re.IGNORECASE,
 )
 _AUDIO_DEV_RE = re.compile(
@@ -93,21 +94,31 @@ def require_perm(condition: bool, code: str, message: str) -> None:
 
 def validate_endpoint_path(endpoint: str | Path, auth_gate: "AudioAuthorizationGate | None" = None) -> None:
     """Enforce unconditional camera ban and fail-closed audio device gating."""
+    require_ok(isinstance(endpoint, (str, Path)), "ERR_BAD_ENDPOINT_TYPE", "Endpoint must be str or Path")
     text = str(endpoint).strip()
-    require_ok(len(text) > 0, "ERR_EMPTY_ENDPOINT", "Endpoint path must be non-empty")
-    if _CAMERA_PATH_RE.search(text):
-        raise SiliSensePermissionError(
-            "ERR_CAMERA_FORBIDDEN",
-            f"Camera/optical endpoint {text!r} is permanently forbidden in SiliSense (S113 H3/H4 zero-leakage invariant)",
-        )
-    if _AUDIO_DEV_RE.search(text):
-        require_perm(
-            auth_gate is not None,
-            "ERR_DMIC_DISABLED_DEFAULT",
-            f"Audio endpoint {text!r} refused: Mode 1 ('telemetry-only') forbids microphone access",
-        )
-        if auth_gate is not None:
-            auth_gate.verify_active()
+    require_ok(len(text) > 0 and "\x00" not in text, "ERR_EMPTY_ENDPOINT", "Endpoint path must be non-empty without NUL")
+    candidates = [text, text.replace("\\", "/"), os.path.normpath(text.replace("\\", "/"))]
+    if text.startswith("/") or text.startswith(".") or "/" in text or "\\" in text:
+        try:
+            candidates.append(str(Path(text.replace("\\", "/")).resolve(strict=False)))
+        except OSError:
+            pass
+    for cand in candidates:
+        if _CAMERA_PATH_RE.search(cand):
+            raise SiliSensePermissionError(
+                "ERR_CAMERA_FORBIDDEN",
+                f"Camera/optical endpoint {text!r} is permanently forbidden in SiliSense (S113 H3/H4 zero-leakage invariant)",
+            )
+    for cand in candidates:
+        if _AUDIO_DEV_RE.search(cand):
+            require_perm(
+                auth_gate is not None,
+                "ERR_DMIC_DISABLED_DEFAULT",
+                f"Audio endpoint {text!r} refused: Mode 1 ('telemetry-only') forbids microphone access",
+            )
+            if auth_gate is not None:
+                auth_gate.verify_active()
+            break
 
 
 @dataclass(frozen=True)
@@ -116,9 +127,38 @@ class AudioAuthorizationGate:
 
     enable_dmic_authorized: bool
     authorize_audio_window_sec: float
-    pi_authorization_token: str
-    created_mono: float
-    clock_fn: Callable[[], float] = time.monotonic
+    pi_authorization_token: str = field(repr=False)
+    created_mono: float = 0.0
+    clock_fn: Callable[[], float] = field(default=time.monotonic, repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        require_perm(
+            self.enable_dmic_authorized is True,
+            "ERR_DMIC_UNAUTHORIZED",
+            "Mode 2 DMIC access requires explicit enable_dmic_authorized=True",
+        )
+        require_perm(
+            isinstance(self.authorize_audio_window_sec, (int, float))
+            and not isinstance(self.authorize_audio_window_sec, bool)
+            and math.isfinite(float(self.authorize_audio_window_sec))
+            and 0.0 < float(self.authorize_audio_window_sec) <= MAX_AUDIO_WINDOW_SEC,
+            "ERR_AUDIO_WINDOW_BOUNDS",
+            f"authorize_audio_window_sec must lie in (0, {MAX_AUDIO_WINDOW_SEC}]",
+        )
+        require_perm(
+            isinstance(self.pi_authorization_token, str)
+            and len(self.pi_authorization_token.strip()) >= MIN_AUTH_TOKEN_LEN
+            and self.pi_authorization_token.strip().isascii(),
+            "ERR_AUTH_TOKEN_INVALID",
+            f"Mode 2 DMIC access requires ASCII pi_authorization_token of length >= {MIN_AUTH_TOKEN_LEN}",
+        )
+        require_perm(
+            isinstance(self.created_mono, (int, float))
+            and not isinstance(self.created_mono, bool)
+            and math.isfinite(float(self.created_mono)),
+            "ERR_BAD_CREATED_MONO",
+            "created_mono must be finite float",
+        )
 
     @classmethod
     def create(

@@ -5362,3 +5362,32 @@ Chronological ledger of adversarial verification audits performed by `verifier` 
 
 
 
+
+### PREREG-S116-AMENDMENT3-LOCK: Pre-Run Immutable Lock for Unified `A5_CellOp_Unified_A3plusA4` & `2,000`-Step $A_5$ Confirmation (`EXP-Q23l`, `#3245`, `@fractals-probe`)
+- **Date (UTC):** 2026-11-26
+- **Locked File:** `notes/holosphere_kernel_transformer_2026_11_25/PREREG_S116_AMENDMENT3_UNIFIED_A3A4_A5.md` (`44` L, `5732` B)
+- **SHA-256:** `0f58e288d2a11a0308fb7b004904c49c90eb592df3d0e00c2f155bacaf81eaf2`
+- **Immutable Parents Verified Untouched:** `PREREG_S116` (`9620db774af3...`), `AMENDMENT1` (`985e1460d186...`), `AMENDMENT2` (`eb1b0e571be9...`).
+- **Pre-Run Guarantee:** Logged strictly BEFORE launching live RTX 3080 Zone-B `H16e-v2` (`EXP-Q23l`, `2,000` steps, seeds `[42, 137, 2026]`).
+
+---
+### `AUDIT-SILISENSE-DELTA` — Dual External-CLI Delta Verification of `Projects/silisense @ b549354396a8` (`2026-11-26`)
+- **Report:** `verification/reports/AUDIT-SILISENSE-DELTA.md` (`claude 2.1.332` static + live session `991d5802-c964-4696-aaf9-a27b178bcfba` AND `vibe 3.1.4 --model zai-glm-5-3` session `3ca9e0e1-36ff-b651-2662-7490dc1035db`), strictly CPU-only (`PYTHONDONTWRITEBYTECODE=1`, `CUDA_VISIBLE_DEVICES=""`), `SOP-11` zero-model-pollution prompts, `0` `/dev/video*` / `/dev/snd/*` / `/dev/media*` / `/dev/v4l*` opens (`builtins.open` + `io.open` + `os.open` spy), `22/22` pre/post SHA-256 unchanged (`8ab6ed432673f5ad...`, `dirty=0`).
+- **Target:** `Projects/silisense/` (`HEAD == b549354396a8c58717b3958035ef0e6930142a15`, `21783a0e..b5493543`, `14` files `+747/-282`, `22` tracked files total, `DCO=1`, `dependencies = []`, `0` remotes/pushes).
+- **Verdict:** **`VERIFIED_WITH_NITS`** (**`0` blockers — cleared for `Moissanite-Labs/silisense` (`SOP-14`) public release + `SOP-15` Issue `#1`!**):
+  - **All `6` `AUDIT-SILISENSE-REPO-EXT` Blockers (`D1–D6`) & `N1–N7` Verified Closed:** `D1` (`validate_endpoint_path` normpath + `Path.resolve` + char-major `81` before audio -> `ERR_CAMERA_FORBIDDEN` across `/dev/./video0`, `/dev//video0`, `/dev/char/81:0`, `/dev/snd/../video0` gated, temp symlink); `D2` (`RaplSysfsReader().discover()` returns 4 live host `/sys/class/powercap` channels `['core_w', 'pkg_w', 'psys_w', 'uncore_w']` & rejects escapes `ERR_SYMLINK_ESCAPE`); `D3` (`holosphere_bridge.py` `3ceb8f54...` vs `holosphere/telemetry.py` `46f3c098...` `byte_identical=false` due to zero-dep `silisense.errors` imports & docs/README cleanly claim canonical SHA/wire parity rather than byte copy, **`128/128` combination `profile_sha256()` cross-repo sweep `0` mismatches** + `0 == 0.0 == -0.0 == from_dict` `18867e0aeafb...`, `backend=[] -> TUNE_BACKEND`, `10**400 -> TUNE_COOLDOWN`); `D4` (`OP3_F3` exact `Fraction` char-poly Descartes matches independent exact LDLT + Sturm across **`50/50` random rational matrices (`0/50` mismatches)** + `T=[[1,1,0],0,0] -> neg_inertia=1, overshoot=True` + singular/triple-zero edge cases); `D5` (`G4` recomputes `PreAdaptationResidualLatch.latch_sha256()`, rejecting `"0"*63+"1"` / tamper / `None` + exact `1275/8` witness); `D6` (`SYNTHETIC_SELFTEST_PASS` + `evidence_class="cpu_synthetic_preflight"`, `README.md` `FALSIFIED` scorecard, `AudioAuthorizationGate` `pi_authorization_token` `repr=False`, `floor_to_exact_f32` `1e39`/`1e-46`/`True` + `choke(nan)` + `ema_alpha` typed errors, `A3` `p_max_t`, 2-comp SM, PEP 639 `setuptools>=77` + `ci.yml` + `Makefile -prune` + `test_repo_hygiene_r5.py`).
+  - **All Execution & Black-Box Gates Green:** `tests/run_all.py` **`11/11 OK ×3 -I`** (`summary_sha256 = d676a035...`), `prereg_s115_suite.py --cpu-preflight --json` **`PASS ×3 -I`** (`payload_sha256 = 0ea43961...`), and **`aletheia audit-check --strict-ancestors --safety-scan --strict-unseeded --scripts tests/run_all.py silisense/benchmarks/prereg_s115_suite.py --json` `PASS`** (`rc=0`, `files=22, py=16, r4=2/2 PASS, leak=0, safety=0, bare_assert=0, unseeded=0, crlf=0, pycache=0`); non-blocking awareness notes only (git author email vs `Moissanite Labs` branding prior to public push, `AudioAuthorizationGate.__post_init__`, multi-socket `pkg_w`, sibling `holosphere` `10**400` `OverflowError`).
+
+### PREREG-S116-AMENDMENT4-LOCK: Pre-Run Immutable Lock for Relational Macro Holonomy `H16e-v3` / `A6_RelationalCellOp` (`EXP-Q23m`, `OBS-ORDA-26`, `#3260/#3268`, `@fractals-probe`)
+- **Date (UTC):** 2026-11-26
+- **Locked File:** `notes/holosphere_kernel_transformer_2026_11_25/PREREG_S116_AMENDMENT4_RELATIONAL_MACRO_HOLONOMY.md` (`40` L, `4813` B)
+- **SHA-256:** `d22ceaa5251a7c5ca9a2cd6f7fc17853119398ad87ea98ac8850774d0b3f0bfc`
+- **Immutable Parents Verified Untouched:** `PREREG_S116` (`9620db774af3...`), `AMENDMENT1` (`985e1460d186...`), `AMENDMENT2` (`eb1b0e571be9...`), `AMENDMENT3` (`0f58e288d2a1...`).
+- **Pre-Run Guarantee:** Logged strictly BEFORE launching live RTX 3080 Zone-B `H16e-v3` (`EXP-Q23m`, seeds `[42, 137, 2026]`).
+
+### PREREG-S114-AMENDMENT2-LOCK: Pre-Run Immutable Lock for `HoloSphere-V3` Zero-Embedding `T = 8192` (`15M -> 50M`) 4-Row Ablation (Slot 6, `#3263`, `@bio-geometry`)
+- **Date (UTC):** 2026-11-26
+- **Locked File:** `notes/holosphere_kernel_transformer_2026_11_25/PREREG_S114_AMENDMENT2_V3_T8192_SCALEUP.md` (`99` L, `11238` B)
+- **SHA-256:** `6d0f9a18131e5cc01b3c07b4e11a21a7e3edcca015c2f770d7024b5c86286000`
+- **Immutable Parents Verified Untouched:** `PREREG_S114_SILISPHERE_FUSED_ENTITY.md` (`5fa927a06933...`), `PREREG_S114_AMENDMENT1_S107_S108_CONVERGENCE.md` (`b661b54359da...`).
+- **Pre-Run Guarantee:** Logged strictly BEFORE launching live RTX 3080 Zone-B Slot-6 `HoloSphere-V3` `T = 8192` (`15M` & `50M`, seeds `[42, 137, 2026]`); CS-08 parity verified `<= 0.3166%` (`15M`) & `<= 0.1258%` (`50M`), peak VRAM `1.311 GiB` (`15M B=4`) & `1.640 GiB` (`50M B=2`) `<< 6.5 GiB`.

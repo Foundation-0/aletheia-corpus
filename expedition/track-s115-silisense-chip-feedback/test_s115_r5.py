@@ -41,44 +41,54 @@ import sys
 import unittest
 
 import builtins
-import numpy as np
-from scipy import signal
 
 THIS_DIR = Path(__file__).resolve().parent
 if str(THIS_DIR) not in sys.path:
     sys.path.insert(0, str(THIS_DIR))
 
-from s115_feedback_autotuner import (
-    HoloSphereKernelConfig,
-    HoloSphereStepTelemetry,
-    HoloSphereTuningProfile,
-    PairedABABABEvaluator,
-    PreAdaptationResidualLatch,
-    PrecursorThrottleGovernor,
-    SiliSenseHoloSphereBridge,
-    SiliSenseKernelAutotuner,
-    check_delay_bandwidth_lock,
-    floor_to_exact_f32,
-    grade_h15b_results,
-    simulate_sustained_governor_benchmark,
-)
-from s115_silisense_profiler import (
-    AudioAuthorizationGate,
-    PREREG_S115_ID,
-    PREREG_S115_RELPATH,
-    PREREG_S115_SHA256,
-    SiliSensePermissionError,
-    SiliSenseProfiler,
-    SiliSenseValueError,
-    compute_a1_ultrasonic_bicoherence,
-    compute_a2_chiral_vrm_balance,
-    compute_a3_time_reversal_asymmetry,
-    compute_a5_precursor_lead_lag,
-    compute_a7_nonlinear_uncore_copula_mi,
-    extract_ultrasonic_envelope,
-    make_synthetic_workload_trace,
-    validate_endpoint_path,
-)
+EXPECTED_PREREG_ID = "PREREG-S115-SILICON-PHYSICS-FEEDBACK-OPTIMIZER-V1"
+EXPECTED_PREREG_SHA256 = "4787a4f407bb09b440c19190a24e89fead862ba9cec96edd68e5d222e0f0dc75"
+
+try:
+    import numpy as np  # noqa: E402
+    from scipy import signal  # noqa: E402
+    from s115_feedback_autotuner import (  # noqa: E402
+        HoloSphereKernelConfig,
+        HoloSphereStepTelemetry,
+        HoloSphereTuningProfile,
+        PairedABABABEvaluator,
+        PreAdaptationResidualLatch,
+        PrecursorThrottleGovernor,
+        SiliSenseHoloSphereBridge,
+        SiliSenseKernelAutotuner,
+        check_delay_bandwidth_lock,
+        floor_to_exact_f32,
+        grade_h15b_results,
+        simulate_sustained_governor_benchmark,
+    )
+    from s115_silisense_profiler import (  # noqa: E402
+        AudioAuthorizationGate,
+        PREREG_S115_ID,
+        PREREG_S115_RELPATH,
+        PREREG_S115_SHA256,
+        SiliSensePermissionError,
+        SiliSenseProfiler,
+        SiliSenseValueError,
+        compute_a1_ultrasonic_bicoherence,
+        compute_a2_chiral_vrm_balance,
+        compute_a3_time_reversal_asymmetry,
+        compute_a5_precursor_lead_lag,
+        compute_a7_nonlinear_uncore_copula_mi,
+        extract_ultrasonic_envelope,
+        make_synthetic_workload_trace,
+        validate_endpoint_path,
+    )
+
+    _HAS_NUMPY_SCIPY = True
+except ImportError:
+    np = None  # type: ignore[assignment]
+    signal = None  # type: ignore[assignment]
+    _HAS_NUMPY_SCIPY = False
 
 
 class TestS115SiliSenseR5(unittest.TestCase):
@@ -97,6 +107,7 @@ class TestS115SiliSenseR5(unittest.TestCase):
     def tearDown(self) -> None:
         builtins.open = self._orig_open
 
+    @unittest.skipUnless(_HAS_NUMPY_SCIPY, "requires numpy and scipy")
     def test_01_sensor_airlock_fail_closed_and_unconditional_camera_ban(self) -> None:
         clock = [1000.0]
         valid_gate = AudioAuthorizationGate.create(
@@ -108,8 +119,20 @@ class TestS115SiliSenseR5(unittest.TestCase):
         valid_gate.verify_active()
         self.assertAlmostEqual(valid_gate.remaining_sec(), 30.0, places=6)
 
-        # Camera AND IR/media endpoints MUST fail closed even when DMIC audio IS authorized
-        for cam_ep in ("/dev/video0", "/dev/video2", "/dev/media0", "/dev/v4l/by-id/usb-cam", "pipewire://camera/0", "sys/class/leds/ir_led"):
+        # Camera AND IR/media endpoints (incl. traversal & V4L2 char 81:*) MUST fail closed even when DMIC audio IS authorized
+        self.assertNotIn("PI-WINDOW-20261125", repr(valid_gate))
+        for cam_ep in (
+            "/dev/video0",
+            "/dev/./video0",
+            "/dev//video0",
+            "/dev/char/81:0",
+            "/dev/snd/../video0",
+            "/dev/video2",
+            "/dev/media0",
+            "/dev/v4l/by-id/usb-cam",
+            "pipewire://camera/0",
+            "sys/class/leds/ir_led",
+        ):
             with self.assertRaises(SiliSensePermissionError) as ctx:
                 validate_endpoint_path(cam_ep, auth_gate=valid_gate)
             self.assertEqual(ctx.exception.code, "ERR_CAMERA_FORBIDDEN")
@@ -153,6 +176,7 @@ class TestS115SiliSenseR5(unittest.TestCase):
             prof_m1.profile_trace({**base_tr, "/dev/video0_luma": [1.0, 2.0]}, allow_offline_dmic=False)
         self.assertEqual(ctx_cam.exception.code, "ERR_CAMERA_FORBIDDEN")
 
+    @unittest.skipUnless(_HAS_NUMPY_SCIPY, "requires numpy and scipy")
     def test_02_null_calibration_zero_false_positives_on_colored_ar1_and_linear_lags(self) -> None:
         null_tr = make_synthetic_workload_trace("colored_null", n_samples=420, seed=12345)
         prof = SiliSenseProfiler(mode="telemetry-only", n_iaaft=149, n_shifts=300, seed=12345)
@@ -177,6 +201,7 @@ class TestS115SiliSenseR5(unittest.TestCase):
         self.assertFalse(a1_null["significant_0p005"])
         self.assertFalse(a2_null["significant_0p005"])
 
+    @unittest.skipUnless(_HAS_NUMPY_SCIPY, "requires numpy and scipy")
     def test_03_positive_recovery_all_five_non_textbook_lenses(self) -> None:
         # A3, A5, A7 via eager micro-kernel burst trace
         eager_tr = make_synthetic_workload_trace("eager_microkernel", n_samples=450, dt_ms=5.0, seed=99)
@@ -268,6 +293,7 @@ class TestS115SiliSenseR5(unittest.TestCase):
         env = extract_ultrasonic_envelope(arr_gpu[:, 0], fs=fs, bin_ms=1.0, allow_offline_array=True)
         self.assertEqual(env.shape[0], n_a2 // 48)
 
+    @unittest.skipUnless(_HAS_NUMPY_SCIPY, "requires numpy and scipy")
     def test_04_h15a_paired_ababab_confirm_and_confound_refusal(self) -> None:
         ev = PairedABABABEvaluator(mode="telemetry-only", n_iaaft=699, n_shifts=500)
         std_pairs = [
@@ -309,6 +335,7 @@ class TestS115SiliSenseR5(unittest.TestCase):
             ev.evaluate_h15a(standard_pairs=mismatch_pairs, equal_watt_pairs=eqw_pairs)
         self.assertEqual(ctx.exception.code, "ERR_CS08_TOKEN_MISMATCH")
 
+    @unittest.skipUnless(_HAS_NUMPY_SCIPY, "requires numpy and scipy")
     def test_05_h15b_precursor_governor_beats_controls_and_refuses_non_specific_damping(self) -> None:
         res = simulate_sustained_governor_benchmark(seeds=(42, 137, 2026, 909), n_steps=1200, dt_ms=5.0)
         self.assertEqual(res["verdict"], "CONFIRMED")
@@ -341,6 +368,7 @@ class TestS115SiliSenseR5(unittest.TestCase):
         self.assertFalse(spoof["criterion_2_closed_loop_stability"])
         self.assertNotEqual(spoof["verdict"], "CONFIRMED")
 
+    @unittest.skipUnless(_HAS_NUMPY_SCIPY, "requires numpy and scipy")
     def test_06_h15c_composite_autotuner_and_tamper_refusals(self) -> None:
         tuner = SiliSenseKernelAutotuner()
 
@@ -423,13 +451,15 @@ class TestS115SiliSenseR5(unittest.TestCase):
         self.assertEqual(ctx_drift.exception.code, "ERR_NORM_DRIFT_EXCEEDED")
 
     def test_07_prereg_sha256_pin_cli_parity_and_ast_hygiene(self) -> None:
-        # Verify PREREG-S115 file exists and matches pinned SHA-256 when located inside expedition workspace
-        prereg_candidate = THIS_DIR.parent / PREREG_S115_RELPATH
-        if prereg_candidate.is_file():
-            digest = hashlib.sha256(prereg_candidate.read_bytes()).hexdigest()
-            self.assertEqual(len(PREREG_S115_SHA256), 64)
-            self.assertEqual(digest, PREREG_S115_SHA256)
-            self.assertIn(PREREG_S115_ID, prereg_candidate.read_text(encoding="utf-8"))
+        # Verify bundled PREREG-S115 file exists and matches pinned SHA-256 unconditionally in pure stdlib
+        prereg_local = THIS_DIR / "PREREG_S115_SILICON_PHYSICS_FEEDBACK_OPTIMIZER.md"
+        if not prereg_local.is_file() and _HAS_NUMPY_SCIPY:
+            prereg_local = THIS_DIR.parent / PREREG_S115_RELPATH
+        self.assertTrue(prereg_local.is_file(), f"Missing PREREG_S115 file at {prereg_local}")
+        digest = hashlib.sha256(prereg_local.read_bytes()).hexdigest()
+        self.assertEqual(len(EXPECTED_PREREG_SHA256), 64)
+        self.assertEqual(digest, EXPECTED_PREREG_SHA256)
+        self.assertIn(EXPECTED_PREREG_ID, prereg_local.read_text(encoding="utf-8"))
 
         # AST scan all .py files in track directory: 0 bare asserts, 0 shell=True, 0 home-path leaks
         home_prefix = "/" + "home/"
@@ -447,18 +477,20 @@ class TestS115SiliSenseR5(unittest.TestCase):
                         f"shell=True forbidden in {py_path.name}",
                     )
 
-        # CLI deterministic self-checks exit 0
-        for script_name in ("s115_silisense_profiler.py", "s115_feedback_autotuner.py"):
-            proc = subprocess.run(
-                [sys.executable, "-I", "-B", str(THIS_DIR / script_name), "--demo-synthetic"],
-                capture_output=True,
-                text=True,
-                timeout=30.0,
-                check=False,
-            )
-            self.assertEqual(proc.returncode, 0, proc.stderr)
-            self.assertIn(PREREG_S115_ID, proc.stdout)
+        # CLI deterministic self-checks exit 0 when optional numpy/scipy stack is installed
+        if _HAS_NUMPY_SCIPY:
+            for script_name in ("s115_silisense_profiler.py", "s115_feedback_autotuner.py"):
+                proc = subprocess.run(
+                    [sys.executable, "-I", "-B", str(THIS_DIR / script_name), "--demo-synthetic"],
+                    capture_output=True,
+                    text=True,
+                    timeout=30.0,
+                    check=False,
+                )
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                self.assertIn(EXPECTED_PREREG_ID, proc.stdout)
 
+    @unittest.skipUnless(_HAS_NUMPY_SCIPY, "requires numpy and scipy")
     def test_08_dyadic_f32_floor_delay_bandwidth_lock_and_holosphere_wire_parity(self) -> None:
         # 1. Exact downward binary32 dyadic rounding (0-ULP overshoot across 200 non-dyadic decimals)
         for idx in range(1, 201):
@@ -492,7 +524,15 @@ class TestS115SiliSenseR5(unittest.TestCase):
         latch = PreAdaptationResidualLatch.capture_from_profile(prof)
         self.assertTrue(latch.open_pathology)
 
-        # 5. Byte-exact JSON & profile_sha256 parity with holosphere/telemetry.py when present
+        # 5. Canonical JSON & profile_sha256 parity (incl. 0 == 0.0 == -0.0 & f32 overflow/bool guards)
+        for bad_alpha in (True, False, 1e39, 1e-46, -1.0, float("nan")):
+            with self.assertRaises(SiliSenseValueError):
+                floor_to_exact_f32(bad_alpha)  # type: ignore[arg-type]
+        p_z_int = HoloSphereTuningProfile(inter_step_cooldown_ms=0)
+        p_z_flt = HoloSphereTuningProfile(inter_step_cooldown_ms=0.0)
+        p_z_neg = HoloSphereTuningProfile(inter_step_cooldown_ms=-0.0)
+        self.assertEqual(p_z_int.profile_sha256(), p_z_flt.profile_sha256())
+        self.assertEqual(p_z_flt.profile_sha256(), p_z_neg.profile_sha256())
         p_sili = HoloSphereTuningProfile(backend="cuda_sm86", block_t=128, microbatch_size=8, inter_step_cooldown_ms=1.5)
         roundtrip = HoloSphereTuningProfile.from_dict(json.loads(p_sili.to_json()))
         self.assertEqual(p_sili.profile_sha256(), roundtrip.profile_sha256())

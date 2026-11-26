@@ -226,13 +226,27 @@ class PairedABABABEvaluator:
 
 def floor_to_exact_f32(alpha: float) -> float:
     """Round `alpha` downward to an exact IEEE-754 binary32 dyadic rational (0-ULP overshoot)."""
-    require_ok(math.isfinite(alpha) and alpha > 0.0, "ERR_BAD_DYADIC_ALPHA", f"alpha must be finite > 0, got {alpha}")
-    f32 = struct.unpack("<f", struct.pack("<f", float(alpha)))[0]
-    if f32 > float(alpha):
+    require_ok(
+        isinstance(alpha, (int, float)) and not isinstance(alpha, bool),
+        "ERR_BAD_DYADIC_ALPHA",
+        f"alpha must be real numeric, got {type(alpha).__name__}",
+    )
+    try:
+        a_f64 = float(alpha)
+    except OverflowError as exc:
+        raise SiliSenseValueError("ERR_BAD_DYADIC_ALPHA", f"alpha overflowed binary64: {exc}") from exc
+    require_ok(math.isfinite(a_f64) and a_f64 > 0.0, "ERR_BAD_DYADIC_ALPHA", f"alpha must be finite > 0, got {alpha}")
+    try:
+        packed = struct.pack("<f", a_f64)
+    except (OverflowError, struct.error) as exc:
+        raise SiliSenseValueError("ERR_BAD_DYADIC_ALPHA", f"alpha out of binary32 finite range: {a_f64}") from exc
+    f32 = struct.unpack("<f", packed)[0]
+    require_ok(math.isfinite(f32) and f32 > 0.0, "ERR_DYADIC_UNDERFLOW", "alpha underflowed/overflowed binary32")
+    if f32 > a_f64:
         bits = struct.unpack("<I", struct.pack("<f", f32))[0]
-        require_ok(bits > 0, "ERR_DYADIC_UNDERFLOW", "binary32 underflow at zero")
+        require_ok(bits > 1, "ERR_DYADIC_UNDERFLOW", "binary32 underflow at subnormal floor")
         f32 = struct.unpack("<f", struct.pack("<I", bits - 1))[0]
-    require_ok(f32 <= float(alpha), "ERR_DYADIC_OVERSHOOT", "binary32 floor exceeded target alpha")
+    require_ok(0.0 < f32 <= a_f64, "ERR_DYADIC_OVERSHOOT", "binary32 floor exceeded target alpha")
     return float(f32)
 
 
@@ -611,7 +625,7 @@ class HoloSphereStepTelemetry:
 
 @dataclass(frozen=True)
 class HoloSphereTuningProfile:
-    """Wire- & SHA256-identical mirror of holosphere.telemetry.HoloSphereTuningProfile."""
+    """Canonical SHA256 one-way step bridge matching holosphere.telemetry.HoloSphereTuningProfile."""
 
     backend: str = "auto"
     block_t: int = 128
@@ -620,24 +634,65 @@ class HoloSphereTuningProfile:
     r_loops_override: int | None = None
     schema: str = TUNING_PROFILE_SCHEMA
 
+    def __post_init__(self) -> None:
+        require_ok(isinstance(self.backend, str) and len(self.backend) > 0, "ERR_BAD_BACKEND", "backend must be non-empty str")
+        require_ok(isinstance(self.schema, str) and len(self.schema) > 0, "ERR_TUNE_SCHEMA", "schema must be non-empty str")
+        require_ok(isinstance(self.block_t, int) and not isinstance(self.block_t, bool), "ERR_BAD_BLOCK_T", "block_t must be int")
+        if self.microbatch_size is not None:
+            require_ok(
+                isinstance(self.microbatch_size, int) and not isinstance(self.microbatch_size, bool),
+                "ERR_BAD_MICROBATCH",
+                "microbatch_size must be int or None",
+            )
+        if self.r_loops_override is not None:
+            require_ok(
+                isinstance(self.r_loops_override, int) and not isinstance(self.r_loops_override, bool),
+                "ERR_BAD_RLOOPS",
+                "r_loops_override must be int or None",
+            )
+        require_ok(
+            isinstance(self.inter_step_cooldown_ms, (int, float)) and not isinstance(self.inter_step_cooldown_ms, bool),
+            "ERR_BAD_COOLDOWN",
+            "inter_step_cooldown_ms must be numeric",
+        )
+        try:
+            cd_val = float(self.inter_step_cooldown_ms)
+        except OverflowError as exc:
+            raise SiliSenseValueError("ERR_BAD_COOLDOWN", f"inter_step_cooldown_ms overflowed float: {exc}") from exc
+        require_ok(math.isfinite(cd_val), "ERR_BAD_COOLDOWN", "inter_step_cooldown_ms must be finite")
+        object.__setattr__(self, "inter_step_cooldown_ms", 0.0 if cd_val == 0.0 else cd_val)
+
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
 
     def to_json(self) -> str:
-        return json.dumps(self.to_dict(), sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+        return json.dumps(self.to_dict(), sort_keys=True, separators=(",", ":"), allow_nan=False, ensure_ascii=True)
 
     def profile_sha256(self) -> str:
         return hashlib.sha256(self.to_json().encode("ascii")).hexdigest()
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> "HoloSphereTuningProfile":
+        require_ok(isinstance(data, Mapping), "ERR_TUNE_DICT", "Tuning profile data must be a mapping")
+        backend_raw = data.get("backend", "auto")
+        schema_raw = data.get("schema", TUNING_PROFILE_SCHEMA)
+        block_raw = data.get("block_t", 128)
+        cd_raw = data.get("inter_step_cooldown_ms", 0.0)
+        require_ok(isinstance(backend_raw, str), "ERR_BAD_BACKEND", "backend must be str")
+        require_ok(isinstance(schema_raw, str), "ERR_TUNE_SCHEMA", "schema must be str")
+        require_ok(isinstance(block_raw, int) and not isinstance(block_raw, bool), "ERR_BAD_BLOCK_T", "block_t must be int")
+        require_ok(isinstance(cd_raw, (int, float)) and not isinstance(cd_raw, bool), "ERR_BAD_COOLDOWN", "cooldown must be numeric")
+        try:
+            cd_f = float(cd_raw)
+        except OverflowError as exc:
+            raise SiliSenseValueError("ERR_BAD_COOLDOWN", f"cooldown overflow: {exc}") from exc
         return cls(
-            backend=str(data.get("backend", "auto")),
-            block_t=int(data.get("block_t", 128)),
+            backend=backend_raw,
+            block_t=block_raw,
             microbatch_size=data.get("microbatch_size", None),
-            inter_step_cooldown_ms=float(data.get("inter_step_cooldown_ms", 0.0)),
+            inter_step_cooldown_ms=cd_f,
             r_loops_override=data.get("r_loops_override", None),
-            schema=str(data.get("schema", TUNING_PROFILE_SCHEMA)),
+            schema=schema_raw,
         )
 
 

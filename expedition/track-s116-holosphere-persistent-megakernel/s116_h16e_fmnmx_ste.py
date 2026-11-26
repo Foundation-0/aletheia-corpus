@@ -59,6 +59,16 @@ H16E_ARMS = (
     "A4_CellOp_CayleySU2_MultFastWeight",
 )
 
+H16E_V2_ARMS = (
+    "A0_H14c_Softmax_CovariantQKV",
+    "A2_CellOp_SoftExp2f_KVRing",
+    "A3_CellOp_HardFMNMX_CayleySTE",
+    "A4_CellOp_CayleySU2_MultFastWeight",
+    "A5_CellOp_Unified_A3plusA4",
+)
+
+H16E_ALL_ARMS = H16E_ARMS + ("A5_CellOp_Unified_A3plusA4",)
+
 
 class S116H16eError(ValueError):
     """Fail-closed typed error for Track S116 H16e / HardFMNMXCayleySTE invariants."""
@@ -547,7 +557,7 @@ if HAS_TORCH:
             beta: float = 8.0,
         ) -> None:
             super().__init__()
-            _require_ok(arm in H16E_ARMS, f"Unknown H16e arm: {arm!r}")
+            _require_ok(arm in H16E_ALL_ARMS, f"Unknown H16e arm: {arm!r}")
             _require_ok(d_model % (n_heads * 4) == 0, "d_model must be multiple of 4*n_heads")
             self.arm = arm
             self.vocab_size = vocab_size
@@ -567,8 +577,22 @@ if HAS_TORCH:
             self.decay_logit = nn.Parameter(torch.zeros(n_heads, 1))
             self.logit_scale = nn.Parameter(torch.tensor(math.sqrt(float(d_model))))
 
-            # Exact ±0.5% CS-08 non-embedding parameter match across ALL 5 arms!
-            if arm in ("A3_CellOp_HardFMNMX_CayleySTE", "A4_CellOp_CayleySU2_MultFastWeight"):
+            # Exact <= 0.5% CS-08 non-embedding parameter match across ALL arms (A0..A5)!
+            if arm == "A5_CellOp_Unified_A3plusA4":
+                so3_dim = self.n_q * 9
+                target_tail = d_model * d_model + d_model * self.num_classes
+                d_so3 = max(
+                    16,
+                    int(round((target_tail - (d_model + 2)) / float(so3_dim + d_model + self.num_classes))),
+                )
+                self.w_gate_kv = nn.Linear(d_model, 1, bias=True)
+                nn.init.zeros_(self.w_gate_kv.weight)
+                nn.init.constant_(self.w_gate_kv.bias, -1.5)
+                self.w_so3 = nn.Linear(so3_dim, d_so3, bias=False)
+                self.w_sfast_proj = nn.Linear(d_model, d_so3, bias=False)
+                self.gate_sfast = nn.Parameter(torch.tensor(-2.0))
+                self.head = nn.Linear(d_so3, self.num_classes, bias=False)
+            elif arm in ("A3_CellOp_HardFMNMX_CayleySTE", "A4_CellOp_CayleySU2_MultFastWeight"):
                 so3_dim = self.n_q * 9
                 target_tail = d_model * d_model + d_model * self.num_classes
                 d_so3 = max(16, int(round(target_tail / float(so3_dim + self.num_classes))))
@@ -602,16 +626,14 @@ if HAS_TORCH:
             if kv_window is not None and kv_window < seq_len:
                 causal_ok = causal_ok & ((idx_t.unsqueeze(1) - idx_t.unsqueeze(0)) < kv_window)
 
-            # Stage 1: Memory / KV-Ring Retrieval -> h_mem [B, T, d_model]
+            # Stage 1: Memory / KV-Ring Retrieval -> h_gen [B, T, d_model]
             if self.arm == "A1_CellOp_LinearSfast_Only":
-                # Pure linear additive fast-weight state (OBS-ORDA-05 control, no SU(2)!)
                 eta = torch.sigmoid(self.decay_logit).view(1, self.n_heads, 1, 1)
                 dist = (idx_t.unsqueeze(1) - idx_t.unsqueeze(0)).clamp_min(0).to(x.dtype)
                 decays = (eta ** dist.view(1, 1, seq_len, seq_len)) * causal_ok.view(1, 1, seq_len, seq_len).to(x.dtype)
                 kq = torch.einsum("bqhd,bkhd->bhqk", q, k) / math.sqrt(float(self.d_head))
                 y_mem = torch.einsum("bhqk,bkhd->bqhd", kq * decays, v).reshape(bsz, seq_len, self.d_model)
                 h_mid = F.normalize(x + self.w_mem_out(y_mem), p=2, dim=-1, eps=1e-6)
-                # Second linear S_fast pass (no SU(2) holonomy!)
                 q2 = F.normalize(self.w_q(h_mid).view(bsz, seq_len, self.n_heads, self.d_head), p=2, dim=-1, eps=1e-6)
                 k2 = F.normalize(self.w_k(h_mid).view(bsz, seq_len, self.n_heads, self.d_head), p=2, dim=-1, eps=1e-6)
                 v2 = F.normalize(self.w_v(h_mid).view(bsz, seq_len, self.n_heads, self.d_head), p=2, dim=-1, eps=1e-6)
@@ -621,13 +643,12 @@ if HAS_TORCH:
                 logits = self.logit_scale * self.head(out_vec)
                 return logits if return_seq else logits[:, -1]
 
+            y_sfast: Optional[torch.Tensor] = None
             if self.arm == "A4_CellOp_CayleySU2_MultFastWeight":
-                # Pure multiplicative CayleySU2 holonomy (NO KV-ring lookup!)
                 h_gen = x
             else:
-                # KV-ring retrieval for A0 (softmax), A2 (soft exp2f), A3 (HardFMNMXAttentionSTE)
-                scores = torch.einsum("bqhd,bkhd->bhqk", q, k) / math.sqrt(float(self.d_head))
-                scores = scores.masked_fill(~causal_ok.view(1, 1, seq_len, seq_len), float("-inf"))
+                raw_kq = torch.einsum("bqhd,bkhd->bhqk", q, k) / math.sqrt(float(self.d_head))
+                scores = raw_kq.masked_fill(~causal_ok.view(1, 1, seq_len, seq_len), float("-inf"))
                 v_ring = v.permute(0, 2, 1, 3)  # [B, H, T_k, d_head]
                 if self.arm == "A0_H14c_Softmax_CovariantQKV":
                     w_attn = torch.softmax(scores, dim=-1)
@@ -636,22 +657,38 @@ if HAS_TORCH:
                     w_attn = torch.softmax(cur_beta * scores, dim=-1)
                     ret = torch.einsum("bhqk,bhkd->bhqd", w_attn, v_ring)
                 else:
-                    # A3: 100% deterministic hard FMNMX top-1 forward + Riemannian Cayley-STE backward!
+                    # A3 & A5: 100% deterministic hard FMNMX top-1 forward + Riemannian Cayley-STE backward!
                     ret, _ = HardFMNMXAttentionSTE.apply(scores, v_ring, cur_beta, 0.25)
                 y_mem = ret.permute(0, 2, 1, 3).reshape(bsz, seq_len, self.d_model)
-                h_gen = F.normalize(x + self.w_mem_out(y_mem), p=2, dim=-1, eps=1e-6)
+                if self.arm == "A5_CellOp_Unified_A3plusA4":
+                    # Geodesic gated interpolation: raw generators bypass cleanly (A4 path),
+                    # while CALL(L_i) routes 100% unmixed Hard-FMNMX retrieved macro into CayleySU2!
+                    g_kv = torch.sigmoid(self.w_gate_kv(x))
+                    h_gen = F.normalize((1.0 - g_kv) * x + g_kv * self.w_mem_out(y_mem), p=2, dim=-1, eps=1e-6)
+                    # Fused S_fast local fast-weight residual (reuses raw_kq & v with 0 extra matmuls!)
+                    eta = torch.sigmoid(self.decay_logit).view(1, self.n_heads, 1, 1)
+                    dist = (idx_t.unsqueeze(1) - idx_t.unsqueeze(0)).clamp_min(0).to(x.dtype)
+                    decays = (eta ** dist.view(1, 1, seq_len, seq_len)) * causal_ok.view(1, 1, seq_len, seq_len).to(x.dtype)
+                    y_sfast = torch.einsum("bhqk,bkhd->bqhd", raw_kq * decays, v).reshape(bsz, seq_len, self.d_model)
+                else:
+                    h_gen = F.normalize(x + self.w_mem_out(y_mem), p=2, dim=-1, eps=1e-6)
 
             # Stage 2: Ordered Multiplicative BoundedCayleySU2 Holonomy Scan U_t = du_0 * ... * du_t
             du = self.cayley_head(h_gen)  # [B, T, n_q, 4] exact unit quaternions
             u_path = _torch_parallel_su2_prefix_scan(du)  # [B, T, n_q, 4]
 
-            if self.arm in ("A3_CellOp_HardFMNMX_CayleySTE", "A4_CellOp_CayleySU2_MultFastWeight"):
-                # ±I-invariant quadratic SO(3) adjoint readout R(U_t) -> eliminates 2I double-cover sign flip!
+            if self.arm == "A5_CellOp_Unified_A3plusA4":
+                so3_feats = torch_su2_to_so3_9d(u_path).reshape(bsz, seq_len, self.n_q * 9)
+                g_sf = torch.sigmoid(self.gate_sfast)
+                out_vec = F.normalize(
+                    self.w_so3(so3_feats) + g_sf * self.w_sfast_proj(y_sfast), p=2, dim=-1, eps=1e-6
+                )
+                logits = self.logit_scale * self.head(out_vec)
+            elif self.arm in ("A3_CellOp_HardFMNMX_CayleySTE", "A4_CellOp_CayleySU2_MultFastWeight"):
                 so3_feats = torch_su2_to_so3_9d(u_path).reshape(bsz, seq_len, self.n_q * 9)
                 out_vec = F.normalize(self.w_so3(so3_feats), p=2, dim=-1, eps=1e-6)
                 logits = self.logit_scale * self.head(out_vec)
             else:
-                # A0 & A2 control: direct linear quaternion readout on U_t (no SO(3) adjoint!)
                 out_vec = F.normalize(self.w_o(u_path.reshape(bsz, seq_len, self.d_model)), p=2, dim=-1, eps=1e-6)
                 logits = self.logit_scale * self.head(out_vec)
             return logits if return_seq else logits[:, -1]
@@ -1180,6 +1217,423 @@ def run_h16e_gpu_suite(
 
 
 # ---------------------------------------------------------------------------
+# 7b. Vectorized GPU-Native H16e-v2 Runner (PREREG-S116-AMENDMENT3 / EXP-Q23l)
+#     Compares {A0, A2, A3, A4, A5_CellOp_Unified_A3plusA4} at 2,000 steps!
+# ---------------------------------------------------------------------------
+
+def _make_word_batch_gpu(
+    gens_t: Any,
+    table_t: Any,
+    bsz: int,
+    seq_len: int,
+    gen: Any,
+    device: Any,
+) -> Tuple[Any, Any]:
+    n_g = int(gens_t.shape[0])
+    toks = torch.randint(0, n_g, (bsz, seq_len), generator=gen, device=device, dtype=torch.long)
+    g_elems = gens_t[toks]  # [B, T]
+    ys = torch.empty((bsz, seq_len), device=device, dtype=torch.long)
+    acc = torch.zeros((bsz,), device=device, dtype=torch.long)
+    for t in range(seq_len):
+        acc = table_t[acc, g_elems[:, t]]
+        ys[:, t] = acc
+    return toks, ys
+
+
+def _make_macro_batch_gpu(
+    gens_t: Any,
+    table_t: Any,
+    n_macros: int,
+    bsz: int,
+    trace_len: int,
+    gen: Any,
+    device: Any,
+) -> Tuple[Any, Any]:
+    n_g = int(gens_t.shape[0])
+    call_base = n_macros * n_g
+    raw_base = call_base + n_macros
+    total_len = n_macros + trace_len
+
+    order_buf = torch.rand((bsz, n_macros), generator=gen, device=device).argsort(dim=-1)
+    macro_vals = torch.randint(0, n_g, (bsz, n_macros), generator=gen, device=device, dtype=torch.long)
+    ordered_vals = macro_vals.gather(1, order_buf)
+    prefix_toks = order_buf * n_g + ordered_vals  # [B, K]
+
+    is_call = torch.rand((bsz, trace_len), generator=gen, device=device) < 0.65
+    call_mid = torch.randint(0, n_macros, (bsz, trace_len), generator=gen, device=device, dtype=torch.long)
+    call_gid = macro_vals.gather(1, call_mid)
+    raw_gid = torch.randint(0, n_g, (bsz, trace_len), generator=gen, device=device, dtype=torch.long)
+    eff_gid = torch.where(is_call, call_gid, raw_gid)
+    trace_toks = torch.where(is_call, call_base + call_mid, raw_base + raw_gid)
+
+    toks = torch.cat([prefix_toks, trace_toks], dim=1)
+    ys = torch.zeros((bsz, total_len), device=device, dtype=torch.long)
+    g_elems = gens_t[eff_gid]
+    acc = torch.zeros((bsz,), device=device, dtype=torch.long)
+    for t in range(trace_len):
+        acc = table_t[acc, g_elems[:, t]]
+        ys[:, n_macros + t] = acc
+    return toks, ys
+
+
+def _train_eval_group_task_gpu(
+    task_kind: str,
+    group_name: str,
+    arm: str,
+    seed: int,
+    steps: int,
+    bsz: int,
+    t_train: int,
+    eval_lengths: Sequence[int],
+    d_model: int,
+    n_heads: int,
+    device: Any,
+    n_macros: int = 8,
+) -> Dict[str, Any]:
+    gens, table, order = build_group_generators(group_name)
+    n_g = len(gens)
+    vocab_size = n_g if task_kind == "word" else (n_macros * n_g + n_macros + n_g)
+    gens_t = torch.tensor(gens, dtype=torch.long, device=device)
+    table_t = torch.tensor(table, dtype=torch.long, device=device)
+
+    torch.manual_seed(seed)
+    if device.type == "cuda":
+        torch.cuda.manual_seed_all(seed)
+    gen_tr = torch.Generator(device=device)
+    gen_tr.manual_seed(seed * 10007 + (1 if task_kind == "word" else 2) * 97 + (1 if group_name == "S3" else 5))
+
+    model = H16eGroupModel(
+        arm=arm, vocab_size=vocab_size, num_classes=order, d_model=d_model, n_heads=n_heads, beta=8.0
+    ).to(device)
+    opt = torch.optim.AdamW(model.parameters(), lr=3e-3, weight_decay=1e-4)
+    sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=steps, eta_min=1e-4)
+
+    t0 = time.perf_counter()
+    model.train()
+    last_loss = 0.0
+    for step in range(steps):
+        frac = float(step) / float(max(1, steps - 1))
+        beta_cur = 4.0 if frac <= 0.25 else (4.0 + 12.0 * ((frac - 0.25) / 0.75))
+        if task_kind == "word":
+            bx, by = _make_word_batch_gpu(gens_t, table_t, bsz, t_train, gen_tr, device)
+            logits = model(bx, return_seq=True, beta_override=beta_cur)
+            loss = F.cross_entropy(logits.reshape(-1, order), by.reshape(-1))
+        else:
+            bx, by = _make_macro_batch_gpu(gens_t, table_t, n_macros, bsz, t_train - n_macros, gen_tr, device)
+            logits = model(bx, return_seq=True, beta_override=beta_cur)
+            loss = F.cross_entropy(logits[:, n_macros:].reshape(-1, order), by[:, n_macros:].reshape(-1))
+        opt.zero_grad(set_to_none=True)
+        loss.backward()
+        torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+        opt.step()
+        sched.step()
+        if step == steps - 1:
+            last_loss = float(loss.item())
+
+    if device.type == "cuda":
+        torch.cuda.synchronize()
+    train_wall_s = time.perf_counter() - t0
+
+    model.eval()
+    eval_acc: Dict[str, float] = {}
+    eval_tail_acc: Dict[str, float] = {}
+    with torch.no_grad():
+        for t_ev in eval_lengths:
+            gen_ev = torch.Generator(device=device)
+            gen_ev.manual_seed(seed * 31337 + t_ev * 13 + (1 if task_kind == "word" else 2) * 101)
+            correct_final = 0
+            total_final = 0
+            correct_tail = 0
+            total_tail = 0
+            for _ in range(4):
+                if task_kind == "word":
+                    bx, by = _make_word_batch_gpu(gens_t, table_t, 128, t_ev, gen_ev, device)
+                    logits = model(bx, return_seq=True, beta_override=16.0)
+                    preds = logits.argmax(dim=-1)
+                    correct_final += int((preds[:, -1] == by[:, -1]).sum().item())
+                    total_final += int(by.shape[0])
+                    half = t_ev // 2
+                    correct_tail += int((preds[:, half:] == by[:, half:]).sum().item())
+                    total_tail += int(by[:, half:].numel())
+                else:
+                    bx, by = _make_macro_batch_gpu(gens_t, table_t, n_macros, 128, t_ev - n_macros, gen_ev, device)
+                    logits = model(bx, return_seq=True, beta_override=16.0)
+                    preds = logits.argmax(dim=-1)
+                    correct_final += int((preds[:, -1] == by[:, -1]).sum().item())
+                    total_final += int(by.shape[0])
+                    half = max(n_macros, t_ev // 2)
+                    correct_tail += int((preds[:, half:] == by[:, half:]).sum().item())
+                    total_tail += int(by[:, half:].numel())
+            eval_acc[f"T{t_ev}"] = round(100.0 * float(correct_final) / float(total_final), 4)
+            eval_tail_acc[f"T{t_ev}"] = round(100.0 * float(correct_tail) / float(total_tail), 4)
+
+    extra: Dict[str, Any] = {}
+    if arm == "A5_CellOp_Unified_A3plusA4":
+        extra["learned_gate_sfast_sigmoid"] = round(float(torch.sigmoid(model.gate_sfast).item()), 4)
+        extra["learned_kv_gate_bias"] = round(float(model.w_gate_kv.bias.item()), 4)
+
+    return {
+        "seed": seed,
+        "non_embedding_params": model.non_embedding_param_count(),
+        "train_wall_s": round(train_wall_s, 4),
+        "final_train_loss": round(last_loss, 6),
+        "ood_final_acc_pct": eval_acc,
+        "ood_tail_acc_pct": eval_tail_acc,
+        **extra,
+    }
+
+
+def _train_eval_utf8_512b_gpu(
+    arm: str,
+    seed: int,
+    corpus: bytes,
+    steps: int,
+    d_model: int,
+    n_heads: int,
+    device: Any,
+) -> Dict[str, Any]:
+    split = int(len(corpus) * 0.85)
+    train_t = torch.tensor(list(corpus[:split]), dtype=torch.long, device=device)
+    val_t = torch.tensor(list(corpus[split:]), dtype=torch.long, device=device)
+    win = 512
+    bsz = 16
+    offsets = torch.arange(win + 1, device=device, dtype=torch.long).unsqueeze(0)
+
+    torch.manual_seed(seed)
+    if device.type == "cuda":
+        torch.cuda.manual_seed_all(seed)
+    gen_tr = torch.Generator(device=device)
+    gen_tr.manual_seed(seed * 7919 + 512)
+
+    model = H16eGroupModel(arm=arm, vocab_size=256, num_classes=256, d_model=d_model, n_heads=n_heads, beta=8.0).to(device)
+    opt = torch.optim.AdamW(model.parameters(), lr=3e-3, weight_decay=1e-4)
+    sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=steps, eta_min=3e-4)
+
+    model.train()
+    max_start_tr = int(train_t.shape[0]) - win - 1
+    for step in range(steps):
+        frac = float(step) / float(max(1, steps - 1))
+        beta_cur = 4.0 if frac <= 0.25 else (4.0 + 12.0 * ((frac - 0.25) / 0.75))
+        starts = torch.randint(0, max_start_tr, (bsz, 1), generator=gen_tr, device=device, dtype=torch.long)
+        chunk = train_t[starts + offsets]
+        bx, by = chunk[:, :-1], chunk[:, 1:]
+        logits = model(bx, return_seq=True, kv_window=32, beta_override=beta_cur)
+        loss = F.cross_entropy(logits.reshape(-1, 256), by.reshape(-1))
+        opt.zero_grad(set_to_none=True)
+        loss.backward()
+        torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+        opt.step()
+        sched.step()
+
+    model.eval()
+    gen_val = torch.Generator(device=device)
+    gen_val.manual_seed(seed * 12347 + 512)
+    max_start_val = int(val_t.shape[0]) - win - 1
+    val_nll = 0.0
+    val_cnt = 0
+    with torch.no_grad():
+        for _ in range(16):
+            starts = torch.randint(0, max_start_val, (bsz, 1), generator=gen_val, device=device, dtype=torch.long)
+            chunk = val_t[starts + offsets]
+            bx, by = chunk[:, :-1], chunk[:, 1:]
+            logits = model(bx, return_seq=True, kv_window=32, beta_override=16.0)
+            loss = F.cross_entropy(logits.reshape(-1, 256), by.reshape(-1), reduction="sum")
+            val_nll += float(loss.item())
+            val_cnt += int(by.numel())
+    bpb = (val_nll / float(val_cnt)) / math.log(2.0)
+    extra: Dict[str, Any] = {}
+    if arm == "A5_CellOp_Unified_A3plusA4":
+        extra["learned_gate_sfast_sigmoid"] = round(float(torch.sigmoid(model.gate_sfast).item()), 4)
+    return {
+        "seed": seed,
+        "non_embedding_params": model.non_embedding_param_count(),
+        "val_bpb_512b": round(bpb, 6),
+        **extra,
+    }
+
+
+def run_h16e_v2_gpu_suite(
+    out_json_path: str,
+    seeds: Sequence[int] = (42, 137, 2026),
+    steps_word: int = 2000,
+    steps_macro: int = 2000,
+    steps_utf8: int = 250,
+    d_model: int = 128,
+    n_heads: int = 4,
+) -> Dict[str, Any]:
+    """Live RTX 3080 PREREG-S116-AMENDMENT3 (EXP-Q23l) Unified A5 + 2,000-step A5 suite."""
+    _require_ok(HAS_TORCH, "PyTorch required for --run-h16e-v2-gpu")
+    device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
+    corpus = _load_utf8_512b_corpus()
+
+    tasks_spec = [
+        ("H16e_W_A5", "word", "A5", steps_word, 256, 32, (64, 128, 256)),
+        ("H16e_M_S3", "macro", "S3", steps_macro, 256, 32, (64, 128)),
+        ("H16e_M_A5", "macro", "A5", steps_macro, 256, 32, (64, 128)),
+    ]
+
+    results: Dict[str, Any] = {
+        "schema": "s116_h16e_v2_unified_gpu_results_v1",
+        "prereg_amendment": "PREREG-S116-AMENDMENT3-UNIFIED-A3A4-A5-V1",
+        "device": torch.cuda.get_device_name(0) if device.type == "cuda" else "cpu",
+        "arms": list(H16E_V2_ARMS),
+        "seeds": list(seeds),
+        "d_model": d_model,
+        "n_heads": n_heads,
+        "steps_word": steps_word,
+        "steps_macro": steps_macro,
+        "steps_utf8": steps_utf8,
+        "beta_schedule": "4.0 (first 25%) -> linear 16.0 (remaining 75%); hard FMNMX forward from step 0",
+        "tasks": {},
+        "utf8_512b_guard": {},
+    }
+
+    for task_key, tkind, gname, stp, bsz, t_tr, ev_lens in tasks_spec:
+        arm_runs: Dict[str, Any] = {}
+        for arm in H16E_V2_ARMS:
+            seed_rows = [
+                _train_eval_group_task_gpu(tkind, gname, arm, s, stp, bsz, t_tr, ev_lens, d_model, n_heads, device)
+                for s in seeds
+            ]
+            t128_vals = [r["ood_final_acc_pct"]["T128"] for r in seed_rows]
+            mean_128 = sum(t128_vals) / float(len(t128_vals))
+            std_128 = math.sqrt(sum((v - mean_128) ** 2 for v in t128_vals) / float(max(1, len(t128_vals) - 1)))
+            mean_wall = sum(r["train_wall_s"] for r in seed_rows) / float(len(seed_rows))
+            mean_by_len = {
+                f"T{L}": round(sum(r["ood_final_acc_pct"][f"T{L}"] for r in seed_rows) / float(len(seed_rows)), 4)
+                for L in ev_lens
+            }
+            arm_runs[arm] = {
+                "non_embedding_params": seed_rows[0]["non_embedding_params"],
+                "mean_train_wall_s": round(mean_wall, 4),
+                "mean_ood_final_acc_pct": mean_by_len,
+                "t128_mean_pct": round(mean_128, 4),
+                "t128_std_pct": round(std_128, 4),
+                "per_seed": seed_rows,
+            }
+            sys.stderr.write(
+                f"[H16e-v2] {task_key} {arm}: T128={mean_128:.2f}% (wall={mean_wall:.1f}s) "
+                f"by_len={mean_by_len}\n"
+            )
+            sys.stderr.flush()
+
+        a0_v = [r["ood_final_acc_pct"]["T128"] for r in arm_runs["A0_H14c_Softmax_CovariantQKV"]["per_seed"]]
+        a2_v = [r["ood_final_acc_pct"]["T128"] for r in arm_runs["A2_CellOp_SoftExp2f_KVRing"]["per_seed"]]
+        a3_v = [r["ood_final_acc_pct"]["T128"] for r in arm_runs["A3_CellOp_HardFMNMX_CayleySTE"]["per_seed"]]
+        a4_v = [r["ood_final_acc_pct"]["T128"] for r in arm_runs["A4_CellOp_CayleySU2_MultFastWeight"]["per_seed"]]
+        a5_v = [r["ood_final_acc_pct"]["T128"] for r in arm_runs["A5_CellOp_Unified_A3plusA4"]["per_seed"]]
+        pairs = [
+            ("A5_vs_A0", a5_v, a0_v),
+            ("A5_vs_A2", a5_v, a2_v),
+            ("A5_vs_A3", a5_v, a3_v),
+            ("A5_vs_A4", a5_v, a4_v),
+            ("A4_vs_A0", a4_v, a0_v),
+            ("A4_vs_A2", a4_v, a2_v),
+        ]
+        tests = {name: paired_student_t_test(x, y) for name, x, y in pairs}
+        p_adj = holm_bonferroni([tests[name]["p_raw"] for name, _, _ in pairs])
+        for (name, _, _), pa in zip(pairs, p_adj):
+            tests[name]["p_holm"] = round(pa, 8)
+            tests[name]["p_raw"] = round(tests[name]["p_raw"], 8)
+            tests[name]["mean_diff"] = round(tests[name]["mean_diff"], 4)
+            tests[name]["t_stat"] = round(tests[name]["t_stat"], 4)
+
+        p0 = arm_runs["A0_H14c_Softmax_CovariantQKV"]["non_embedding_params"]
+        max_param_delta_pct = max(
+            abs(arm_runs[a]["non_embedding_params"] - p0) * 100.0 / float(p0) for a in H16E_V2_ARMS
+        )
+        results["tasks"][task_key] = {
+            "arms": arm_runs,
+            "stats_t128": tests,
+            "cs08_max_non_embed_param_delta_pct": round(max_param_delta_pct, 4),
+        }
+
+    for arm in H16E_V2_ARMS:
+        rows = [_train_eval_utf8_512b_gpu(arm, s, corpus, steps_utf8, d_model, n_heads, device) for s in seeds]
+        mean_bpb = sum(r["val_bpb_512b"] for r in rows) / float(len(rows))
+        results["utf8_512b_guard"][arm] = {
+            "non_embedding_params": rows[0]["non_embedding_params"],
+            "mean_val_bpb_512b": round(mean_bpb, 6),
+            "per_seed": rows,
+        }
+        sys.stderr.write(f"[H16e-v2] UTF8_512B {arm}: mean_bpb={mean_bpb:.4f}\n")
+        sys.stderr.flush()
+
+    w_a5 = results["tasks"]["H16e_W_A5"]
+    m_s3 = results["tasks"]["H16e_M_S3"]
+    m_a5 = results["tasks"]["H16e_M_A5"]
+
+    a5_wa5 = w_a5["arms"]["A5_CellOp_Unified_A3plusA4"]["t128_mean_pct"]
+    a4_wa5 = w_a5["arms"]["A4_CellOp_CayleySU2_MultFastWeight"]["t128_mean_pct"]
+    a0_wa5 = w_a5["arms"]["A0_H14c_Softmax_CovariantQKV"]["t128_mean_pct"]
+    a2_wa5 = w_a5["arms"]["A2_CellOp_SoftExp2f_KVRing"]["t128_mean_pct"]
+
+    a5_ms3 = m_s3["arms"]["A5_CellOp_Unified_A3plusA4"]["t128_mean_pct"]
+    a2_ms3 = m_s3["arms"]["A2_CellOp_SoftExp2f_KVRing"]["t128_mean_pct"]
+    a4_ms3 = m_s3["arms"]["A4_CellOp_CayleySU2_MultFastWeight"]["t128_mean_pct"]
+    a5_ma5 = m_a5["arms"]["A5_CellOp_Unified_A3plusA4"]["t128_mean_pct"]
+
+    bpb_a0 = results["utf8_512b_guard"]["A0_H14c_Softmax_CovariantQKV"]["mean_val_bpb_512b"]
+    bpb_a3 = results["utf8_512b_guard"]["A3_CellOp_HardFMNMX_CayleySTE"]["mean_val_bpb_512b"]
+    bpb_a4 = results["utf8_512b_guard"]["A4_CellOp_CayleySU2_MultFastWeight"]["mean_val_bpb_512b"]
+    bpb_a5 = results["utf8_512b_guard"]["A5_CellOp_Unified_A3plusA4"]["mean_val_bpb_512b"]
+    bpb_delta_a5_vs_a0 = ((bpb_a5 - bpb_a0) / bpb_a0) * 100.0
+
+    a5_wa5_pass = (
+        a5_wa5 >= 50.0
+        and (a5_wa5 - a0_wa5) >= 8.0
+        and (a5_wa5 - a2_wa5) >= 8.0
+        and w_a5["stats_t128"]["A5_vs_A0"]["p_holm"] < 0.01
+        and w_a5["stats_t128"]["A5_vs_A2"]["p_holm"] < 0.01
+    )
+    a4_wa5_pass = (
+        a4_wa5 >= 50.0
+        and (a4_wa5 - a0_wa5) >= 8.0
+        and (a4_wa5 - a2_wa5) >= 8.0
+        and w_a5["stats_t128"]["A4_vs_A0"]["p_holm"] < 0.01
+        and w_a5["stats_t128"]["A4_vs_A2"]["p_holm"] < 0.01
+    )
+    h16e_a5_confirmed = (a5_wa5_pass or a4_wa5_pass) and (bpb_delta_a5_vs_a0 <= 1.0)
+    ms3_fusion_pass = (
+        (a5_ms3 - a2_ms3) >= 20.0
+        and (a5_ms3 - a4_ms3) >= 20.0
+        and m_s3["stats_t128"]["A5_vs_A2"]["p_holm"] < 0.01
+        and m_s3["stats_t128"]["A5_vs_A4"]["p_holm"] < 0.01
+    )
+    utf8_fusion_pass = (bpb_a5 <= 4.0) and (bpb_a5 < bpb_a3) and (bpb_a5 < bpb_a4)
+    if a5_wa5_pass and ms3_fusion_pass and utf8_fusion_pass:
+        verdict = "UNIFIED_CONFIRMED"
+    elif h16e_a5_confirmed:
+        verdict = "CONFIRMED"
+    elif ms3_fusion_pass or max(a5_wa5, a4_wa5) >= 15.0:
+        verdict = "PARTIAL"
+    else:
+        verdict = "FALSIFIED"
+
+    results["prereg_s116_amendment3_gate"] = {
+        "a5_w_a5_t128_pct": a5_wa5,
+        "a4_w_a5_t128_pct": a4_wa5,
+        "a5_m_s3_t128_pct": a5_ms3,
+        "a5_m_a5_t128_pct": a5_ma5,
+        "a5_utf8_512b_bpb": bpb_a5,
+        "a5_utf8_512b_delta_vs_a0_pct": round(bpb_delta_a5_vs_a0, 4),
+        "a5_wa5_pass": a5_wa5_pass,
+        "a4_wa5_pass": a4_wa5_pass,
+        "h16e_a5_confirmed": h16e_a5_confirmed,
+        "ms3_fusion_pass": ms3_fusion_pass,
+        "utf8_fusion_pass": utf8_fusion_pass,
+        "verdict": verdict,
+    }
+
+    canonical = json.dumps(results, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
+    results["payload_sha256"] = hashlib.sha256(canonical).hexdigest()
+    Path(out_json_path).write_text(
+        json.dumps(results, sort_keys=True, indent=2, allow_nan=False) + "\n", encoding="utf-8"
+    )
+    return results
+
+
+# ---------------------------------------------------------------------------
 # 8. Pure-Stdlib Deterministic CPU Preflight Summary
 # ---------------------------------------------------------------------------
 
@@ -1240,8 +1694,9 @@ def run_h16e_cpu_preflight() -> Dict[str, Any]:
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Track S116 H16e HardFMNMXCayleySTE preflight & GPU runner")
     parser.add_argument("--cpu-preflight", action="store_true", help="Run pure-stdlib CPU preflight")
-    parser.add_argument("--run-h16e-gpu", action="store_true", help="Run live GPU 5-arm H16e suite")
-    parser.add_argument("--out-json", default="", help="Output JSON path for --run-h16e-gpu")
+    parser.add_argument("--run-h16e-gpu", action="store_true", help="Run live GPU 5-arm H16e suite (Amendment 2)")
+    parser.add_argument("--run-h16e-v2-gpu", action="store_true", help="Run live GPU 5-arm H16e-v2 unified suite (Amendment 3)")
+    parser.add_argument("--out-json", default="", help="Output JSON path for GPU runner")
     parser.add_argument("--seeds", default="42,137,2026", help="Comma-separated RNG seeds")
     parser.add_argument("--steps-word", type=int, default=800, help="Training steps for H16e-W")
     parser.add_argument("--steps-macro", type=int, default=800, help="Training steps for H16e-M")
@@ -1275,6 +1730,24 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             f"a3_a5={res['prereg_s116_amendment2_gate']['a3_a5_t128_pct']:.2f}% "
             f"utf8_delta={res['prereg_s116_amendment2_gate']['a3_utf8_512b_bpb_delta_vs_a0_pct']:+.2f}% "
             f"sha256={res['payload_sha256']}\n"
+        )
+        return 0
+    if args.run_h16e_v2_gpu:
+        _require_ok(bool(args.out_json), "--out-json is required with --run-h16e-v2-gpu")
+        seeds = [int(s.strip()) for s in args.seeds.split(",") if s.strip()]
+        res = run_h16e_v2_gpu_suite(
+            out_json_path=args.out_json,
+            seeds=seeds,
+            steps_word=args.steps_word,
+            steps_macro=args.steps_macro,
+            steps_utf8=args.steps_utf8,
+        )
+        g = res["prereg_s116_amendment3_gate"]
+        sys.stdout.write(
+            f"S116_H16E_V2_GPU_DONE verdict={g['verdict']} "
+            f"a5_w_a5={g['a5_w_a5_t128_pct']:.2f}% a4_w_a5={g['a4_w_a5_t128_pct']:.2f}% "
+            f"a5_m_s3={g['a5_m_s3_t128_pct']:.2f}% a5_m_a5={g['a5_m_a5_t128_pct']:.2f}% "
+            f"a5_bpb={g['a5_utf8_512b_bpb']:.4f} sha256={res['payload_sha256']}\n"
         )
         return 0
     parser.print_help()
