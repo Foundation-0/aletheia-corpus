@@ -1,19 +1,27 @@
 diff --git a/aletheia/audit_check.py b/aletheia/audit_check.py
-index 1716061..ab5b1be 100644
+index 1716061..c802080 100644
 --- a/aletheia/audit_check.py
 +++ b/aletheia/audit_check.py
-@@ -31,6 +31,18 @@ import subprocess
+@@ -31,6 +31,26 @@ import subprocess
  import sys
  from typing import Any, Mapping, Sequence
  
 +from .lean_r13b import (
++    LEAN4_INTERP_BANG_WORDS,
++    LEAN4_INTERP_BRACKET_WORDS,
++    LEAN4_INTERP_KEYWORDS,
 +    audit_lean4_axiom_log,
 +    audit_lean4_directory_r13b_artifacts,
 +    audit_lean4_lake_manifest,
 +    audit_lean4_lake_manifest_text,
++    extract_custom_lean4_interp_prefixes,
 +    is_lean4_id_first,
 +    is_lean4_id_rest,
++    is_lean4_safe_guillemet_ident,
++    is_lean4_word_cont,
 +    match_lean4_char_literal_end,
++    match_lean4_hash_command_end,
++    normalize_lean4_module_name,
 +    scan_lean4_axiom_log_text,
 +    scan_lean4_bv_decide_source,
 +    scan_lean4_numeric_literal_end,
@@ -21,30 +29,53 @@ index 1716061..ab5b1be 100644
  from .safety import scan_directory_safety_surface
  from .strict_io import (
      AletheiaError,
-@@ -728,16 +740,18 @@ _LEAN4_EXISTS_IMP_RE = re.compile(r"∃[^,\n]+,\s*(?!.*(?:∀|∧))[^,\n]*(?:→
+@@ -706,9 +726,11 @@ _LEAN4_SKIP_KERNEL_TC_RE = re.compile(
+     r"\bdebug\s*\.\s*skipKernelTC\b", flags=re.DOTALL
+ )
+ 
+-# Lean 4.22 module-aware import regex (supports single-line & multiline `public\n import Foo`)
++# Lean 4.22+ module-aware import regex (supports same-line multi-imports, multiline
++# `public/private/meta`, `import all`, & `«...»` segments; `B1` / `N2`).
+ _LEAN4_IMPORT_FULL_RE = re.compile(
+-    r"(?:^|\n)[ \t]*(?:(?:public|private|meta)\s+)*import\s+([A-Za-z0-9_.]+)", flags=re.DOTALL
++    r"(?<![A-Za-z0-9_'.])(?:(?:public|private|meta)\s+)*\bimport\s+(?:all\s+)?((?:[A-Za-z0-9_]+|«[^»\n]+»)(?:\.(?:[A-Za-z0-9_]+|«[^»\n]+»))*)",
++    flags=re.DOTALL,
+ )
+ 
+ # Unsound attribute trust escapes vs kernel-proved `@[csimp]` compiler rewrite notice
+@@ -728,16 +750,27 @@ _LEAN4_EXISTS_IMP_RE = re.compile(r"∃[^,\n]+,\s*(?!.*(?:∀|∧))[^,\n]*(?:→
  
  def _strip_lean4_with_report(source: str) -> tuple[str, list[dict[str, Any]]]:
      """
 -    Char-literal-safe, raw-string-safe (`r#"..."#`), and nested-block-comment-safe Lean 4
 -    stripper preserving line count. Reports one finding per block comment or string still
 -    open at end of file so callers treat unterminated escapes as failed audits (R1).
-+    Char-literal-safe, raw-string-safe (`r"..."` and `r#"..."#`), numeric-literal-blanked
-+    (`W10-OBS-32`), and nested-block-comment-safe Lean 4 stripper preserving line count.
-+    Reports one finding per block comment or string still open at end of file so callers
-+    treat unterminated escapes as failed audits (R1).
++    Char-literal-safe, raw-string-safe (`r"..."` and `r#"..."#`), interpolated-string-safe
++    (`s!"{...}"` / `m!"{...}"` / `f!"{...}"` keeping `{...}` code visible), French-quoted
++    identifier-safe (`«...»`), `#command`-boundary-safe (`#check'"'` / `#evalr"\\"`),
++    numeric-literal-blanked (`W10-OBS-32`), and nested-block-comment-safe Lean 4 stripper
++    preserving line count. Reports one finding per unclosed comment, string, or `«` ident.
      """
++    extra_bang_words, extra_kw_words = extract_custom_lean4_interp_prefixes(source)
++    interp_bang_words = LEAN4_INTERP_BANG_WORDS | extra_bang_words if extra_bang_words else LEAN4_INTERP_BANG_WORDS
++    interp_keywords = LEAN4_INTERP_KEYWORDS | extra_kw_words if extra_kw_words else LEAN4_INTERP_KEYWORDS
      out: list[str] = []
      i = 0
      n = len(source)
      depth = 0
      in_str = False
 -    raw_hashes = 0
++    in_interp = False
++    pending_interp = False
++    pending_trace_bracket = False
++    in_trace_bracket = False
++    interp_stack: list[list[int]] = []
 +    in_ident = False
 +    raw_hashes = -1
      opened_at = 0
      unterminated: list[dict[str, Any]] = []
      while i < n:
-@@ -756,19 +770,19 @@ def _strip_lean4_with_report(source: str) -> tuple[str, list[dict[str, Any]]]:
+@@ -756,19 +789,19 @@ def _strip_lean4_with_report(source: str) -> tuple[str, list[dict[str, Any]]]:
                  out.append("\n" if ch == "\n" else " ")
                  i += 1
              continue
@@ -67,25 +98,85 @@ index 1716061..ab5b1be 100644
                  i += 2
              elif ch == '"':
                  in_str = False
-@@ -779,46 +793,58 @@ def _strip_lean4_with_report(source: str) -> tuple[str, list[dict[str, Any]]]:
+@@ -778,48 +811,179 @@ def _strip_lean4_with_report(source: str) -> tuple[str, list[dict[str, Any]]]:
+                 out.append("\n" if ch == "\n" else " ")
                  i += 1
              continue
++        if in_interp:
++            if ch == "\\" and i + 1 < n:
++                out.append(" \n" if nxt == "\n" else "  ")
++                i += 2
++            elif ch == "{":
++                interp_stack.append([1, opened_at])
++                in_interp = False
++                out.append(" ")
++                i += 1
++            elif ch == '"':
++                in_interp = False
++                out.append(" ")
++                i += 1
++            else:
++                out.append("\n" if ch == "\n" else " ")
++                i += 1
++            continue
          if ch == "/" and nxt == "-":
 +            in_ident = False
              depth = 1
              opened_at = i
              out.append("  ")
              i += 2
-         elif ch == "-" and nxt == "-":
+-        elif ch == "-" and nxt == "-":
++            continue
++        if ch == "-" and nxt == "-":
 +            in_ident = False
              while i < n and source[i] != "\n":
                  out.append(" ")
                  i += 1
 -        elif ch == "r" and nxt == "#" and (i == 0 or not (source[i - 1].isalnum() or source[i - 1] == "_")):
-+        elif ch.isspace():
++            continue
++        if ch.isspace():
 +            in_ident = False
 +            out.append(ch)
 +            i += 1
++            continue
++        if ch != '"':
++            pending_interp = False
++        if ch == "[" and pending_trace_bracket:
++            in_trace_bracket = True
++            pending_trace_bracket = False
++            in_ident = False
++            out.append(ch)
++            i += 1
++            continue
++        pending_trace_bracket = False
++        if ch == "]" and in_trace_bracket:
++            in_trace_bracket = False
++            pending_interp = True
++            in_ident = False
++            out.append(ch)
++            i += 1
++            continue
++        if interp_stack:
++            if ch == "{":
++                in_ident = False
++                interp_stack[-1][0] += 1
++                out.append(ch)
++                i += 1
++                continue
++            if ch == "}":
++                in_ident = False
++                interp_stack[-1][0] -= 1
++                out.append(ch)
++                i += 1
++                if interp_stack[-1][0] == 0:
++                    _, opened_at = interp_stack.pop()
++                    in_interp = True
++                continue
++        if ch == "#" and not in_ident:
++            cmd_end = match_lean4_hash_command_end(source, i, n)
++            out.append(source[i:cmd_end])
++            in_ident = False
++            i = cmd_end
 +        elif ch == "r" and not in_ident and (i == 0 or source[i - 1] != "."):
              j = i + 1
              while j < n and source[j] == "#":
@@ -97,12 +188,35 @@ index 1716061..ab5b1be 100644
                  out.append(" " * (j - i + 1))
                  i = j + 1
              else:
+-                out.append(ch)
+-                i += 1
++                w_end = i + 1
++                while w_end < n and is_lean4_word_cont(source[w_end]):
++                    w_end += 1
++                word = source[i:w_end]
++                next_ch = source[w_end] if w_end < n else ""
++                if (
++                    next_ch == "!"
++                    and word in interp_bang_words
++                    and (w_end + 1 == n or not is_lean4_id_rest(source[w_end + 1]))
++                ):
++                    pending_interp = True
++                    out.append(source[i : w_end + 1])
++                    i = w_end + 1
++                else:
++                    if word in interp_keywords and next_ch not in ".'!?":
++                        pending_interp = True
++                    out.append(word)
++                    i = w_end
 +                in_ident = True
-                 out.append(ch)
-                 i += 1
          elif ch == '"':
+-            in_str = True
++            if pending_interp:
++                in_interp = True
++                pending_interp = False
++            else:
++                in_str = True
 +            in_ident = False
-             in_str = True
              opened_at = i
              out.append(" ")
              i += 1
@@ -114,6 +228,21 @@ index 1716061..ab5b1be 100644
 -            elif i + 3 < n and source[i + 1] == "\\" and source[i + 3] == "'":
 -                out.append("    ")
 -                i += 4
++        elif ch == "«":
++            in_ident = False
++            end_g = source.find("»", i + 1)
++            if end_g == -1:
++                lineno = source.count("\n", 0, i) + 1
++                excerpt = source.splitlines()[lineno - 1].strip()[:100]
++                unterminated.append({"line": lineno, "code": "LEAN4_UNTERMINATED_IDENT", "excerpt": excerpt})
++                out.append("\n" * source.count("\n", i))
++                break
++            inner = source[i + 1 : end_g]
++            if is_lean4_safe_guillemet_ident(inner):
++                out.append(source[i : end_g + 1])
++            else:
++                out.append(" " + "".join("\n" if c == "\n" else " " for c in inner) + " ")
++            i = end_g + 1
 +        elif ch == "'" and not in_ident:
 +            # Lean 4 char literals ('"', '\n', '\x27', '\u0027') without disturbing identifier primes x'
 +            char_end = match_lean4_char_literal_end(source, i, n)
@@ -127,29 +256,60 @@ index 1716061..ab5b1be 100644
 +            num_end = scan_lean4_numeric_literal_end(source, i, n)
 +            out.append(" " * (num_end - i))
 +            i = num_end
++        elif not in_ident and is_lean4_id_first(ch):
++            w_end = i + 1
++            while w_end < n and is_lean4_word_cont(source[w_end]):
++                w_end += 1
++            word = source[i:w_end]
++            prev_dot = i > 0 and source[i - 1] == "."
++            next_ch = source[w_end] if w_end < n else ""
++            if (
++                not prev_dot
++                and next_ch == "!"
++                and word in interp_bang_words
++                and (w_end + 1 == n or not is_lean4_id_rest(source[w_end + 1]))
++            ):
++                pending_interp = True
++                out.append(source[i : w_end + 1])
++                i = w_end + 1
++            else:
++                if word in LEAN4_INTERP_BRACKET_WORDS and next_ch == "[":
++                    pending_trace_bracket = True
++                elif not prev_dot and word in interp_keywords and next_ch not in ".'!?":
++                    pending_interp = True
++                out.append(word)
++                i = w_end
++            in_ident = True
          else:
 +            in_ident = is_lean4_id_rest(ch) if in_ident else is_lean4_id_first(ch)
              out.append(ch)
              i += 1
 -    if depth > 0 or in_str or raw_hashes > 0:
-+    if depth > 0 or in_str or raw_hashes >= 0:
-         lineno = source.count("\n", 0, opened_at) + 1
+-        lineno = source.count("\n", 0, opened_at) + 1
++    unclosed_open = depth > 0 or in_str or in_interp or raw_hashes >= 0
++    if unclosed_open or interp_stack:
++        err_at = opened_at if unclosed_open else interp_stack[-1][1]
++        lineno = source.count("\n", 0, err_at) + 1
          excerpt = source.splitlines()[lineno - 1].strip()[:100]
          unterminated.append(
-@@ -886,10 +912,12 @@ def audit_lean4_source(
+             {
+@@ -885,11 +1049,13 @@ def audit_lean4_source(
+                 {"line": lineno, "code": "LEAN4_EXISTS_IMPLICATION_NOTICE", "excerpt": line.strip()[:100]}
              )
  
-     # Full-buffer Lean 4.22 module-aware import scan (handles multiline `public\n import Foo`)
+-    # Full-buffer Lean 4.22 module-aware import scan (handles multiline `public\n import Foo`)
++    # Full-buffer Lean 4.22+ module-aware import scan (handles multiline `public\n import`, `import all`, & `«...»`)
 +    import_entries: list[tuple[int, str]] = []
      for m_imp in _LEAN4_IMPORT_FULL_RE.finditer(cleaned):
-         mod = m_imp.group(1)
+-        mod = m_imp.group(1)
++        mod = normalize_lean4_module_name(m_imp.group(1))
          lineno = cleaned[: m_imp.start(1)].count("\n") + 1
          imports.append(mod)
 +        import_entries.append((lineno, mod))
          for pref in forbidden_import_prefixes:
              if mod == pref or mod.startswith(pref + "."):
                  findings.append(
-@@ -903,6 +931,10 @@ def audit_lean4_source(
+@@ -903,6 +1069,10 @@ def audit_lean4_source(
              if root_pkg not in ("Init", "Std") and not is_allowed_proj:
                  findings.append({"line": lineno, "code": "LEAN4_NON_INIT_IMPORT", "excerpt": mod})
  
@@ -160,7 +320,7 @@ index 1716061..ab5b1be 100644
      # Multiline declaration-scoped `partial` check (`partial\n def ...`, zero FP on `.partial`)
      for m_part in _LEAN4_PARTIAL_DECL_RE.finditer(cleaned):
          lineno = cleaned[: m_part.start()].count("\n") + 1
-@@ -933,11 +965,12 @@ def audit_lean4_directory(
+@@ -933,11 +1103,12 @@ def audit_lean4_directory(
      allow_project_imports: Sequence[str] = (),
      allowed_axioms: frozenset[str] = frozenset(),
      forbidden_import_prefixes: Sequence[str] = (),
@@ -175,7 +335,7 @@ index 1716061..ab5b1be 100644
      ]
      all_findings: list[dict[str, Any]] = []
      all_notices: list[dict[str, Any]] = []
-@@ -954,8 +987,16 @@ def audit_lean4_directory(
+@@ -954,8 +1125,16 @@ def audit_lean4_directory(
              all_findings.append({"file": rel, **f})
          for n in res["notices"]:
              all_notices.append({"file": rel, **n})
@@ -194,10 +354,10 @@ index 1716061..ab5b1be 100644
          "notices": all_notices,
 diff --git a/aletheia/lean_r13b.py b/aletheia/lean_r13b.py
 new file mode 100644
-index 0000000..7fc36e3
+index 0000000..1d02552
 --- /dev/null
 +++ b/aletheia/lean_r13b.py
-@@ -0,0 +1,476 @@
+@@ -0,0 +1,590 @@
 +"""
 +Aletheia R13b Lean 4.36.0 Trust-Boundary Hardening (`W13-OBS-BVDECIDE` + `lake-manifest.json`).
 +
@@ -205,19 +365,27 @@ index 0000000..7fc36e3
 +
 +Closes two live Lean 4.36.0 audit gaps surfaced in Wave-12/Wave-13 cold kernel replays:
 +  1. `W13-OBS-BVDECIDE`: In Lean 4.36.0, `by bv_decide` does not emit `Lean.ofReduceBool`
-+     or `native_decide`; instead it injects per-goal native-C LRAT verification axioms
++     or `native_decide`; instead, on LRAT-fallback goals it injects native-C LRAT axioms
 +     (`<decl>._native.bv_decide.ax_* : Std.Tactic.BVDecide.Reflect.verifyBVExpr ... = true`),
-+     and `import Std.Tactic.BVDecide` previously bypassed `LEAN4_NON_INIT_IMPORT` because
-+     `Std` is in the standard root allowlist. This module detects:
-+       - `bv_decide` tactic calls (including `bv_decide?` and numeric-adjacent
-+         `by iterate 1bv_decide` / `0b1bv_decide` / `0o1bv_decide` via W10-OBS-32 numeric
-+         literal blanking), while respecting Lean comments and string/char literals;
-+       - `Std.Tactic.BVDecide` and `Lean.Elab.Tactic.BVDecide` imports and code references;
++     and `import Std.Tactic.BVDecide` / umbrella `import Std.Tactic` / `import Std` previously
++     bypassed `LEAN4_NON_INIT_IMPORT` because `Std` is in the standard root allowlist.
++     This module detects:
++       - `bv_decide` tactic calls (including `bv_decide?`, `«bv_decide»`, and numeric-adjacent
++         `by iterate 1bv_decide` / `0b1bv_decide` / `0o1bv_decide` via `W10-OBS-32` numeric
++         literal blanking), with full Unicode Lean 4 identifier boundaries (`isIdFirst`/`isIdRest`)
++         so valid pure-`Init` Unicode identifiers (`αbv_decide`, `bv_decide₁`, `bv_decideα`)
++         produce zero false positives while comments, strings, raw strings, and French-quoted
++         `«...»` identifiers (`«/-»`, `«a"»`) cannot hide or spoof code;
++       - `Std.Tactic.BVDecide*`, `Lean.Elab.Tactic.BVDecide*`, `Lean.Meta.Tactic.BVDecide*`,
++         and umbrella re-exports `Std` / `Std.Tactic` (including French-quoted segments like
++         `Std.Tactic.«BVDecide»` and `import all`) as `LEAN4_BV_DECIDE_IMPORT`, plus non-import
++         code references as `LEAN4_BV_DECIDE_REF`;
 +       - `._native.bv_decide.ax_*` and `_native.bv_decide` axiom artifacts in `.lean` files
-+         and `#print axioms` / `Lean.collectAxioms` audit logs.
++         and axiom-audit logs (`*axiom*.{log,txt,out}` auto-discovered by directory walk, or
++         explicitly audited via `audit_lean4_axiom_log(path)`).
 +  2. `lake-manifest.json` zero-dependency verification: When a `lake-manifest.json` is
-+     present in an audited Lean project, fails closed on malformed/non-regular/symlinked
-+     manifests (`LEAN4_LAKE_MANIFEST_INVALID`) or non-empty `"packages"` lists
++     present in an audited Lean project, fails closed on malformed/non-regular/symlinked/
++     directory manifests (`LEAN4_LAKE_MANIFEST_INVALID`) or non-empty `"packages"` lists
 +     (`LEAN4_LAKE_MANIFEST_NONEMPTY_PACKAGES`), blocking hidden external Lean dependencies.
 +"""
 +from __future__ import annotations
@@ -231,7 +399,7 @@ index 0000000..7fc36e3
 +from .strict_io import AletheiaError, parse_strict_json_text
 +
 +# ---------------------------------------------------------------------------
-+# W10-OBS-32 Lean 4.36.0 identifier & numeric/char literal lexing helpers
++# W10-OBS-32 Lean 4.36.0 identifier & numeric/char/guillemet lexing helpers
 +# ---------------------------------------------------------------------------
 +
 +_LEAN4_HEX_DIGITS: frozenset[str] = frozenset("0123456789abcdefABCDEF")
@@ -259,8 +427,24 @@ index 0000000..7fc36e3
 +    for lo, hi in ((48, 57), (7522, 7530), (8320, 8329), (8336, 8348), (11388, 11388))
 +    for cp in range(lo, hi + 1)
 +)
-+_LEAN4_ID_REST_CHARS: frozenset[str] = (
-+    _LEAN4_ID_FIRST_CHARS | _LEAN4_ID_SUBSCRIPT_AND_DIGITS | frozenset("'!?")
++# Identifier continuation characters excluding `?` and `!` (so `bv_decide?` remains a call boundary
++# while `bv_decide₁`, `bv_decideα`, `bv_decide'`, and `bv_decide_count` stay whole identifiers).
++_LEAN4_WORD_CONT_CHARS: frozenset[str] = (
++    _LEAN4_ID_FIRST_CHARS | _LEAN4_ID_SUBSCRIPT_AND_DIGITS | frozenset("'")
++)
++_LEAN4_ID_REST_CHARS: frozenset[str] = _LEAN4_WORD_CONT_CHARS | frozenset("!?")
++
++# Lean 4 interpolated-string prefixes whose `{...}` expressions must remain visible (`P2`).
++LEAN4_INTERP_BANG_WORDS: frozenset[str] = frozenset(
++    {"s", "f", "m", "v", "println", "reportIssue", "reportDbgIssue", "reportEMatchIssue"}
++)
++LEAN4_INTERP_KEYWORDS: frozenset[str] = frozenset(
++    {"dbg_trace", "throwError", "logInfo", "logError", "logWarning"}
++)
++LEAN4_INTERP_BRACKET_WORDS: frozenset[str] = frozenset({"trace", "trace_goal"})
++
++_CUSTOM_INTERP_MACRO_RE = re.compile(
++    r'\b(?:macro|syntax)\b[^"\n]*"([A-Za-z_][A-Za-z0-9_]*)(!?)\s*"[^"\n]*(?:\n[^"\n]*)?\binterpolatedStr\b'
 +)
 +
 +
@@ -272,6 +456,66 @@ index 0000000..7fc36e3
 +def is_lean4_id_rest(ch: str) -> bool:
 +    """Return True iff `ch` can continue a Lean 4 identifier."""
 +    return ch in _LEAN4_ID_REST_CHARS
++
++
++def is_lean4_word_cont(ch: str) -> bool:
++    """Return True iff `ch` continues a Lean 4 identifier word (excluding `!` and `?`)."""
++    return ch in _LEAN4_WORD_CONT_CHARS
++
++
++def extract_custom_lean4_interp_prefixes(source: str) -> tuple[frozenset[str], frozenset[str]]:
++    """Return `(extra_bang_words, extra_plain_words)` for file-local `interpolatedStr` macros (`P2`)."""
++    if "interpolatedStr" not in source:
++        return frozenset(), frozenset()
++    bang: set[str] = set()
++    plain: set[str] = set()
++    for m in _CUSTOM_INTERP_MACRO_RE.finditer(source):
++        if m.group(2):
++            bang.add(m.group(1))
++        else:
++            plain.add(m.group(1))
++    return frozenset(bang), frozenset(plain)
++
++
++def match_lean4_hash_command_end(source: str, i: int, n: int) -> int:
++    """
++    Advance past a Lean 4 `#command` token starting at `source[i] == '#'` (`N1` / `P1`).
++
++    Stops immediately before an adjacent Char literal (`#check'"'`, `#mycmd'"'`) or
++    raw string (`#evalr"\\"`, `#evalr#"\\"#`, `#mycmdr"\\"`) and consumes a single
++    trailing `!` (`#eval!`), without relying on a fixed command allowlist.
++    """
++    j = i + 1
++    while j < n and source[j] in _LEAN4_WORD_CONT_CHARS:
++        if source[j] == "r":
++            k = j + 1
++            while k < n and source[k] == "#":
++                k += 1
++            if k < n and source[k] == '"':
++                break
++        if source[j] == "'" and match_lean4_char_literal_end(source, j, n) is not None:
++            break
++        j += 1
++    if j < n and source[j] == "!":
++        j += 1
++    return j
++
++
++def is_lean4_safe_guillemet_ident(inner: str) -> bool:
++    """Return True iff French-quoted `«inner»` contains only safe identifier characters (no delimiters)."""
++    return bool(inner) and all(ch in _LEAN4_WORD_CONT_CHARS for ch in inner)
++
++
++def normalize_lean4_module_name(module_name: str) -> str:
++    """Strip French guillemets from Lean 4 module segments (`Std.Tactic.«BVDecide»` -> `Std.Tactic.BVDecide`)."""
++    return module_name.replace("«", "").replace("»", "")
++
++
++def _has_lean4_ident_boundaries(text: str, start: int, end: int) -> bool:
++    """Full Unicode Lean 4 identifier boundary check matching `Lean.isIdFirst`/`isIdRest` (`B2`)."""
++    before_ok = start == 0 or text[start - 1] not in _LEAN4_ID_REST_CHARS
++    after_ok = end == len(text) or text[end] not in _LEAN4_WORD_CONT_CHARS
++    return before_ok and after_ok
 +
 +
 +def match_lean4_char_literal_end(source: str, i: int, n: int) -> int | None:
@@ -349,26 +593,31 @@ index 0000000..7fc36e3
 +BV_DECIDE_MODULE_PREFIXES: tuple[str, ...] = (
 +    "Std.Tactic.BVDecide",
 +    "Lean.Elab.Tactic.BVDecide",
++    "Lean.Meta.Tactic.BVDecide",
 +)
 +
-+# Matches `bv_decide` tactic calls (including `bv_decide?`, `by iterate 1bv_decide` after
-+# numeric blanking, and qualified `Tactic.bv_decide`), without matching `_native.bv_decide`
-+# (handled separately as `LEAN4_BV_DECIDE_AXIOM`) or longer identifiers like `my_bv_decide`.
-+_LEAN4_BV_DECIDE_CALL_RE = re.compile(
-+    r"(?<!_native\.)(?<![A-Za-z0-9_'])bv_decide(?![A-Za-z0-9_'])"
++# Umbrella stdlib/compiler roots that transitively re-export `Std.Tactic.BVDecide` / `bv_decide`
++# (`Std/Tactic.lean:9`, `Std.lean:14`, `Lean.lean`, `Lean/Elab.lean`, `Lean/Elab/Tactic.lean`).
++# Exact match only so unrelated submodules like `Std.Data.HashMap` or `Std.Tactic.Do` stay allowed.
++BV_DECIDE_UMBRELLA_MODULES: frozenset[str] = frozenset(
++    {"Std", "Std.Tactic", "Lean", "Lean.Elab", "Lean.Elab.Tactic"}
 +)
 +
-+# Matches `Std.Tactic.BVDecide` or `Lean.Elab.Tactic.BVDecide` references in Lean code
-+# (including whitespace/newline-split dot chains like `Std\n  .Tactic.BVDecide`).
++# Raw token matchers (`bv_decide` & LRAT-replay `bv_check`); exact Unicode identifier boundaries
++# are enforced via `_has_lean4_ident_boundaries` (`N2` / `B2`).
++_LEAN4_BV_DECIDE_CALL_RE = re.compile(r"bv_(?:decide|check)")
++
++# Matches `Std.Tactic.BVDecide`, `Lean.Elab.Tactic.BVDecide`, or `Lean.Meta.Tactic.BVDecide`
++# references (including French-quoted segments like `Std.Tactic.«BVDecide»` and multiline dot chains).
 +_LEAN4_BV_DECIDE_REF_RE = re.compile(
-+    r"(?<![A-Za-z0-9_'])(?:Std\s*\.\s*Tactic|Lean\s*\.\s*Elab\s*\.\s*Tactic)\s*\.\s*BVDecide(?![A-Za-z0-9_'])",
++    r"(?:«?Std»?\s*\.\s*«?Tactic»?|«?Lean»?\s*\.\s*(?:«?Elab»?|«?Meta»?)\s*\.\s*«?Tactic»?)\s*\.\s*«?BVDecide»?",
 +    flags=re.DOTALL,
 +)
 +
 +# Matches native LRAT axiom artifacts emitted by Lean 4.36.0 `bv_decide`:
-+# `<decl>._native.bv_decide.ax_1_15` or bare `_native.bv_decide`.
++# `<decl>._native.bv_decide.ax_1_15` or bare `_native.bv_decide` (incl. French-quoted segments).
 +_LEAN4_BV_DECIDE_AXIOM_RE = re.compile(
-+    r"(?:\.\s*)?(?<![A-Za-z0-9_'])_native\s*\.\s*bv_decide(?:\s*\.\s*ax_[A-Za-z0-9_]*)?",
++    r"(?:\.\s*)?(«?_native»?\s*\.\s*«?bv_decide»?(?:\s*\.\s*«?ax_[A-Za-z0-9_]*»?)?)",
 +    flags=re.DOTALL,
 +)
 +
@@ -388,11 +637,31 @@ index 0000000..7fc36e3
 +
 +
 +def is_bv_decide_module(module_name: str) -> bool:
-+    """Return True when `module_name` is `Std.Tactic.BVDecide` or `Lean.Elab.Tactic.BVDecide` (or a submodule)."""
++    """
++    Return True when `module_name` (after normalizing French guillemets) is a BVDecide module
++    (`Std.Tactic.BVDecide*`, `Lean.Elab.Tactic.BVDecide*`, `Lean.Meta.Tactic.BVDecide*`) or an
++    umbrella root (`Std`, `Std.Tactic`) that publicly re-exports `Std.Tactic.BVDecide`.
++    """
++    norm = normalize_lean4_module_name(module_name)
++    if norm in BV_DECIDE_UMBRELLA_MODULES:
++        return True
 +    return any(
-+        module_name == pref or module_name.startswith(pref + ".")
++        norm == pref or norm.startswith(pref + ".")
 +        for pref in BV_DECIDE_MODULE_PREFIXES
 +    )
++
++
++def _line_has_bv_decide_call(line: str) -> bool:
++    for m in _LEAN4_BV_DECIDE_CALL_RE.finditer(line):
++        start, end = m.start(), m.end()
++        if not _has_lean4_ident_boundaries(line, start, end):
++            continue
++        # Exclude `_native.bv_decide` (classified separately as `LEAN4_BV_DECIDE_AXIOM`)
++        prefix = line[:start].rstrip()
++        if prefix.endswith("_native.") or prefix.endswith("_native»."):
++            continue
++        return True
++    return False
 +
 +
 +def scan_lean4_bv_decide_source(
@@ -402,9 +671,10 @@ index 0000000..7fc36e3
 +) -> list[dict[str, Any]]:
 +    """
 +    Scan comment/literal-stripped Lean 4 source (`cleaned`) for `W13-OBS-BVDECIDE` trust escapes:
-+      - `LEAN4_BV_DECIDE_IMPORT`: `import Std.Tactic.BVDecide*` / `import Lean.Elab.Tactic.BVDecide*`
-+      - `LEAN4_BV_DECIDE`: `bv_decide` tactic calls (including numeric-adjacent after blanking)
-+      - `LEAN4_BV_DECIDE_REF`: non-import references to `Std.Tactic.BVDecide` / `Lean.Elab.Tactic.BVDecide`
++      - `LEAN4_BV_DECIDE_IMPORT`: `import Std.Tactic.BVDecide*`, `Lean.{Elab,Meta}.Tactic.BVDecide*`,
++        and umbrella `Std` / `Std.Tactic` (including French-quoted segments & `import all`)
++      - `LEAN4_BV_DECIDE`: `bv_decide` tactic calls (with full Unicode Lean 4 identifier boundaries)
++      - `LEAN4_BV_DECIDE_REF`: non-import references to `{Std,Lean.Elab,Lean.Meta}.Tactic.BVDecide`
 +      - `LEAN4_BV_DECIDE_AXIOM`: `._native.bv_decide.ax_*` / `_native.bv_decide` axiom artifacts
 +    """
 +    findings: list[dict[str, Any]] = []
@@ -413,18 +683,20 @@ index 0000000..7fc36e3
 +    for lineno, mod in import_entries:
 +        if is_bv_decide_module(mod):
 +            bv_import_lines.add(lineno)
-+            findings.append({"line": lineno, "code": "LEAN4_BV_DECIDE_IMPORT", "excerpt": mod[:100]})
++            findings.append(
++                {"line": lineno, "code": "LEAN4_BV_DECIDE_IMPORT", "excerpt": normalize_lean4_module_name(mod)[:100]}
++            )
 +
 +    for lineno, line in enumerate(cleaned.splitlines(), start=1):
-+        if _LEAN4_BV_DECIDE_CALL_RE.search(line) is not None:
++        if _line_has_bv_decide_call(line):
 +            findings.append({"line": lineno, "code": "LEAN4_BV_DECIDE", "excerpt": line.strip()[:100]})
 +
 +    ref_line, ref_pos = 1, 0
 +    for m_ref in _LEAN4_BV_DECIDE_REF_RE.finditer(cleaned):
-+        pos = m_ref.start()
-+        ref_line += cleaned.count("\n", ref_pos, pos)
-+        ref_pos = pos
-+        if ref_line not in bv_import_lines:
++        start, end = m_ref.start(), m_ref.end()
++        ref_line += cleaned.count("\n", ref_pos, start)
++        ref_pos = start
++        if ref_line not in bv_import_lines and _has_lean4_ident_boundaries(cleaned, start, end):
 +            findings.append(
 +                {
 +                    "line": ref_line,
@@ -435,16 +707,17 @@ index 0000000..7fc36e3
 +
 +    ax_line, ax_pos = 1, 0
 +    for m_ax in _LEAN4_BV_DECIDE_AXIOM_RE.finditer(cleaned):
-+        pos = m_ax.start()
-+        ax_line += cleaned.count("\n", ax_pos, pos)
-+        ax_pos = pos
-+        findings.append(
-+            {
-+                "line": ax_line,
-+                "code": "LEAN4_BV_DECIDE_AXIOM",
-+                "excerpt": " ".join(m_ax.group(0).split())[:100],
-+            }
-+        )
++        inner_start, inner_end = m_ax.start(1), m_ax.end(1)
++        ax_line += cleaned.count("\n", ax_pos, inner_start)
++        ax_pos = inner_start
++        if _has_lean4_ident_boundaries(cleaned, inner_start, inner_end):
++            findings.append(
++                {
++                    "line": ax_line,
++                    "code": "LEAN4_BV_DECIDE_AXIOM",
++                    "excerpt": " ".join(m_ax.group(0).split())[:100],
++                }
++            )
 +
 +    return findings
 +
@@ -644,13 +917,14 @@ index 0000000..7fc36e3
 +            for entry in entries:
 +                name = entry.name
 +                p = Path(entry.path)
++                if name == "lake-manifest.json":
++                    manifest_paths.append(p)
++                    continue
 +                if entry.is_dir(follow_symlinks=False):
 +                    if name not in skip:
 +                        stack.append(p)
 +                    continue
-+                if name == "lake-manifest.json":
-+                    manifest_paths.append(p)
-+                elif _is_axiom_log_filename(name):
++                if _is_axiom_log_filename(name):
 +                    axiom_log_paths.append(p)
 +
 +    manifest_paths.sort()
@@ -676,10 +950,10 @@ index 0000000..7fc36e3
 +    }
 diff --git a/tests/test_lean_r13b_r5.py b/tests/test_lean_r13b_r5.py
 new file mode 100644
-index 0000000..6db0656
+index 0000000..42b140b
 --- /dev/null
 +++ b/tests/test_lean_r13b_r5.py
-@@ -0,0 +1,496 @@
+@@ -0,0 +1,685 @@
 +"""
 +R5 adversarial & mutation-killing test suite for Aletheia R13b Lean 4.36.0 trust-boundary
 +hardening (`W13-OBS-BVDECIDE` + `lake-manifest.json` `packages: []` verification).
@@ -715,10 +989,15 @@ index 0000000..6db0656
 +)
 +from aletheia.cli import main as cli_main
 +from aletheia.lean_r13b import (
++    extract_custom_lean4_interp_prefixes,
 +    is_bv_decide_module,
 +    is_lean4_id_first,
 +    is_lean4_id_rest,
++    is_lean4_safe_guillemet_ident,
++    is_lean4_word_cont,
 +    match_lean4_char_literal_end,
++    match_lean4_hash_command_end,
++    normalize_lean4_module_name,
 +    scan_lean4_numeric_literal_end,
 +)
 +from aletheia.strict_io import parse_strict_json_text
@@ -763,6 +1042,55 @@ index 0000000..6db0656
 +            ("after_char_quote", "def q : Char := '\"'\ntheorem t : True := by bv_decide\n"),
 +            ("after_hex_char", "def q : Char := '\\x22'\ntheorem t : True := by bv_decide\n"),
 +            ("after_uni_char", "def q : Char := '\\u0022'\ntheorem t : True := by bv_decide\n"),
++            ("guillemet_bv", "theorem t : True := by «bv_decide»\n"),
++            (
++                "b1_fake_comment_guillemet",
++                "def «/-» : Nat := 1\n"
++                "theorem t (x y : BitVec 4) : x + y = y + x := by bv_decide\n"
++                "def «-/» : Nat := 2\n",
++            ),
++            (
++                "b1_fake_string_guillemet",
++                'def «a"» : Nat := 1\n'
++                "theorem t (x y : BitVec 4) : x + y = y + x := by bv_decide\n"
++                'def «b"» : Nat := 2\n',
++            ),
++            (
++                "b1_fake_line_comment_guillemet",
++                "def «--» : Nat := 1; theorem t : True := by bv_decide\n",
++            ),
++            (
++                "n1_hash_check_char_quote_bv_decide",
++                "import Init\n#check'\"'\ntheorem t (x : Bool) : (x && true) = x := by bv_decide\n-- \"\n",
++            ),
++            (
++                "p1_hash_eval_raw_string_bv_decide",
++                "import Init\n#evalr\"\\\"\ntheorem t (x : Bool) : (x && true) = x := by bv_decide\n-- \"\n",
++            ),
++            (
++                "n2_bv_check_lrat",
++                'theorem t (x : BitVec 4) : x = x := by bv_check "Gen.lean-G-2-65.lrat"\n',
++            ),
++            (
++                "n2_bv_check_qmark",
++                'theorem t (x : BitVec 4) : x = x := by bv_check? "Gen.lean-G-2-65.lrat"\n',
++            ),
++            (
++                "n2_bv_check_numeric_adj",
++                'theorem t (x : BitVec 4) : x = x := by iterate 1bv_check "Gen.lean-G-2-65.lrat"\n',
++            ),
++            (
++                "p2_interp_s_bang_bv_decide",
++                'def T : String := s!"{let _ : ∀ x : Bool, x = x := by intros; bv_decide; 0}"\n',
++            ),
++            (
++                "p2_interp_spaced_s_bang_bv_decide",
++                'def T : String := s! "{let _ : ∀ x : Bool, x = x := by intros; bv_decide; 0}"\n',
++            ),
++            (
++                "p2_interp_nested_braces_bv_decide",
++                'def T : String := m!"{({ a := (by bv_decide : True) })}"\n',
++            ),
 +        ]
 +        for label, src in attacks:
 +            res = audit_lean4_source(src)
@@ -771,6 +1099,79 @@ index 0000000..6db0656
 +                not res["clean"] and "LEAN4_BV_DECIDE" in codes,
 +                f"attack {label!r} missed LEAN4_BV_DECIDE: {res}",
 +            )
++
++        # N1 & P1 & P2 regression controls for `sorry` (ensuring #check'"', #evalr"\", #mycmdr"\",
++        # s!"{...}", Macro.trace[foo] "{...}", and custom interpolatedStr macros cannot hide sorry!)
++        for label, src in (
++            ("n1_hash_check_sorry", "import Init\n#check'\"'\ntheorem T : False := by sorry\n-- \"\n"),
++            ("n1_hash_print_sorry", "import Init\n#print'\"'\ntheorem T : False := by sorry\n-- \"\n"),
++            ("p1_hash_eval_raw_sorry", "import Init\n#evalr\"\\\"\ntheorem T : False := by sorry\n-- \"\n"),
++            ("p1_hash_eval_bang_raw_sorry", "import Init\n#eval!r\"\\\"\ntheorem T : False := by sorry\n-- \"\n"),
++            (
++                "p1_custom_hash_raw_sorry",
++                'syntax "#mycmd" term : command\n#mycmdr"\\"\ntheorem T : False := by sorry\n-- "\n',
++            ),
++            ("p2_interp_s_bang_sorry", 'def T : String := s!"{(by sorry : Nat)}"\n'),
++            ("p2_interp_dbg_trace_sorry", 'def T : Nat := dbg_trace "{(by sorry : Nat)}"; 0\n'),
++            ("p2_interp_macro_trace_sorry", 'def T : Lean.MacroM Unit := Macro.trace[foo] "{(by sorry : Nat)}"\n'),
++            (
++                "p2_custom_bang_macro_sorry",
++                'macro "my!" s:interpolatedStr(term) : term => `(s! $s)\ndef T : String := my!"{(by sorry : Nat)}"\n',
++            ),
++            (
++                "p2_custom_plain_macro_sorry",
++                'macro "myk" s:interpolatedStr(term) : term => `(s! $s)\ndef T : String := myk "{(by sorry : Nat)}"\n',
++            ),
++            (
++                "p2_interp_brace_in_inner_str",
++                'def T : String := s!"{(let _ := "}"; (by sorry : Nat))}"\n',
++            ),
++            (
++                "p2_unmatched_plain_lbrace_no_swallow",
++                'def s1 : String := "{"\ntheorem T : False := by sorry\ndef s2 : String := "}"\n',
++            ),
++        ):
++            res_s = audit_lean4_source(src)
++            _req(
++                not res_s["clean"] and "LEAN4_SORRY" in {f["code"] for f in res_s["findings"]},
++                f"sorry bypass {label!r} missed: {res_s}",
++            )
++
++        # Unterminated interpolated string must fail closed
++        res_uinterp = audit_lean4_source('def T : String := s!"{1 + 2\n')
++        _req(
++            not res_uinterp["clean"]
++            and "LEAN4_UNTERMINATED_STRING" in {f["code"] for f in res_uinterp["findings"]},
++            f"unterminated interpolated string missed: {res_uinterp}",
++        )
++
++        # Direct boundary tests on R13b N1/P1/P2 helpers (100% mutation kill)
++        _req(is_lean4_word_cont("a") and not is_lean4_word_cont("!"), "word_cont check")
++        _req(match_lean4_hash_command_end("#check'\"'", 0, 9) == 6, "hash cmd stops before char lit")
++        _req(match_lean4_hash_command_end("#evalr\"\\\"", 0, 9) == 5, "hash cmd stops before raw str")
++        _req(match_lean4_hash_command_end("#evalr#\"\\\"#", 0, 11) == 5, "hash cmd stops before r# raw str")
++        _req(match_lean4_hash_command_end("#eval! \"{\"", 0, 10) == 6, "hash cmd consumes trailing !")
++        _req(match_lean4_hash_command_end("#bar", 0, 4) == 4, "hash cmd ending in r at EOF")
++        _req(match_lean4_hash_command_end("#bar \"x\"", 0, 8) == 4, "hash cmd ending in r before space quote")
++        _req(match_lean4_hash_command_end("#foo' 1", 0, 7) == 5, "hash cmd keeps non-char prime")
++        _req(extract_custom_lean4_interp_prefixes("def x := 1") == (frozenset(), frozenset()), "no custom interp")
++        _req(
++            extract_custom_lean4_interp_prefixes(
++                'macro "my!" s:interpolatedStr(term) : term => `(s! $s)\n'
++                'syntax "myk" interpolatedStr(term) : term\n'
++            )
++            == (frozenset({"my"}), frozenset({"myk"})),
++            "custom interp bang + plain extraction",
++        )
++
++        # Unterminated French-quoted identifier must fail closed
++        res_unterm = audit_lean4_source("def «unclosed : Nat := 1\n")
++        _req(
++            not res_unterm["clean"] and [f["code"] for f in res_unterm["findings"]] == ["LEAN4_UNTERMINATED_IDENT"],
++            f"unterminated guillemet ident missed: {res_unterm}",
++        )
++        _req(is_lean4_safe_guillemet_ident("BVDecide") and not is_lean4_safe_guillemet_ident("/-"), "guillemet safe check")
++        _req(normalize_lean4_module_name("Std.Tactic.«BVDecide»") == "Std.Tactic.BVDecide", "module normalize check")
 +
 +        # W10-OBS-32 numeric-adjacent also unmasks existing `sorry`/`admit`/`native_decide`
 +        for src, want in (
@@ -800,14 +1201,23 @@ index 0000000..6db0656
 +        """Must-fail: `Std.Tactic.BVDecide` / `Lean.Elab.Tactic.BVDecide` imports & refs + `_native.bv_decide` axioms."""
 +        # 1. Imports must fail CLOSED even when `allow_non_init_imports=True` or `Std` is allowed.
 +        for mod in (
++            "Std",
++            "Std.Tactic",
++            "Lean",
++            "Lean.Elab",
++            "Lean.Elab.Tactic",
 +            "Std.Tactic.BVDecide",
++            "Std.Tactic.«BVDecide»",
++            "«Std».«Tactic».«BVDecide»",
 +            "Std.Tactic.BVDecide.LRAT",
 +            "Std.Tactic.BVDecide.Reflect",
 +            "Lean.Elab.Tactic.BVDecide",
 +            "Lean.Elab.Tactic.BVDecide.Frontend",
++            "Lean.Meta.Tactic.BVDecide",
++            "Lean.Meta.Tactic.BVDecide.BitBlast",
 +        ):
 +            _req(is_bv_decide_module(mod), f"expected BVDecide module: {mod}")
-+            for prefix in ("import ", "public import ", "private\n  import ", "meta import "):
++            for prefix in ("import ", "import all ", "public import ", "private\n  import ", "meta import "):
 +                src = f"{prefix}{mod}\ntheorem ok : True := trivial\n"
 +                res = audit_lean4_source(src, allow_non_init_imports=True)
 +                codes = [f["code"] for f in res["findings"]]
@@ -816,25 +1226,51 @@ index 0000000..6db0656
 +                    f"import {prefix}{mod} expected only LEAN4_BV_DECIDE_IMPORT, got {res}",
 +                )
 +
-+        # Default (strict pure-Init): `import Std.Tactic.BVDecide` MUST fail (previously bypassed `Std` allowlist!).
-+        res_std_bv = audit_lean4_source("import Std.Tactic.BVDecide\ntheorem ok : True := trivial\n")
-+        _req(
-+            not res_std_bv["clean"]
-+            and [f["code"] for f in res_std_bv["findings"]] == ["LEAN4_BV_DECIDE_IMPORT"],
-+            f"import Std.Tactic.BVDecide bypassed pure-Init default: {res_std_bv}",
-+        )
++        # N2 same-line multi-import (`import Init import Std.Tactic`) must fail closed in both modes!
++        for multi_imp in (
++            "import Init import Std.Tactic\ntheorem ok : True := trivial\n",
++            "import Init; import Std.Tactic.«BVDecide»\ntheorem ok : True := trivial\n",
++            "import Init public import Lean.Elab.Tactic\ntheorem ok : True := trivial\n",
++        ):
++            for allow_ni in (False, True):
++                res_mi = audit_lean4_source(multi_imp, allow_non_init_imports=allow_ni)
++                _req(
++                    not res_mi["clean"]
++                    and "LEAN4_BV_DECIDE_IMPORT" in {f["code"] for f in res_mi["findings"]},
++                    f"same-line multi-import {multi_imp!r} (allow={allow_ni}) missed: {res_mi}",
++                )
++
++        # Default (strict pure-Init): `import Std.Tactic.«BVDecide»` and umbrella `import Std.Tactic` / `import Std` MUST fail!
++        for strict_imp in (
++            "import Std.Tactic.BVDecide\ntheorem ok : True := trivial\n",
++            "import Std.Tactic.«BVDecide»\ntheorem ok : True := trivial\n",
++            "import Std.Tactic\ntheorem ok : True := trivial\n",
++            "import Std\ntheorem ok : True := trivial\n",
++            "import all Std.Tactic.BVDecide\ntheorem ok : True := trivial\n",
++        ):
++            res_std_bv = audit_lean4_source(strict_imp)
++            _req(
++                not res_std_bv["clean"]
++                and [f["code"] for f in res_std_bv["findings"]] == ["LEAN4_BV_DECIDE_IMPORT"],
++                f"import {strict_imp!r} bypassed pure-Init default: {res_std_bv}",
++            )
 +
 +        # Negative control on module predicate: non-BVDecide Std modules stay clean.
 +        _req(not is_bv_decide_module("Std.Data.HashMap"), "Std.Data.HashMap must not match")
++        _req(not is_bv_decide_module("Std.Tactic.Do"), "Std.Tactic.Do must not match umbrella Std.Tactic")
 +        _req(not is_bv_decide_module("Std.Tactic.BVDecideHelper"), "prefix without dot must not match")
 +
-+        # 2. Non-import references (single-line and multiline dot chains).
++        # 2. Non-import references (single-line, French-quoted, and multiline dot chains).
 +        for src in (
 +            "open Std.Tactic.BVDecide\n",
++            "open Std.Tactic.«BVDecide»\n",
 +            "open Lean.Elab.Tactic.BVDecide\n",
++            "open Lean.Meta.Tactic.BVDecide\n",
 +            "def f := Std.Tactic.BVDecide.Reflect.verifyBVExpr\n",
++            "def f := Std.Tactic.«BVDecide».Reflect.verifyBVExpr\n",
 +            "def f := Std\n  .Tactic\n  .BVDecide.Reflect.verifyBVExpr\n",
 +            "def f := Lean.Elab.Tactic.BVDecide.Frontend.bvDecide\n",
++            "def f := Lean.Meta.Tactic.BVDecide.BitBlast\n",
 +        ):
 +            res = audit_lean4_source(src)
 +            codes = [f["code"] for f in res["findings"]]
@@ -846,6 +1282,7 @@ index 0000000..6db0656
 +            "def b := _native.bv_decide\n",
 +            "def c := foo._native.bv_decide.ax_0\n",
 +            "def d := _native . bv_decide . ax_2\n",
++            "def e := foo.«_native».«bv_decide».ax_3\n",
 +        ):
 +            res = audit_lean4_source(src)
 +            codes = [f["code"] for f in res["findings"]]
@@ -875,14 +1312,29 @@ index 0000000..6db0656
 +            "-- foo._native.bv_decide.ax_1_15",
 +            "/- block comment mentioning bv_decide, Lean.Elab.Tactic.BVDecide, and _native.bv_decide -/",
 +            "/- outer /- nested bv_decide -/ still comment Std.Tactic.BVDecide -/",
-+            'def s1 : String := "by bv_decide Std.Tactic.BVDecide ._native.bv_decide.ax_1"',
-+            'def s2 : String := r"by bv_decide Lean.Elab.Tactic.BVDecide"',
++            'def s1 : String := "by bv_decide bv_check Std.Tactic.BVDecide ._native.bv_decide.ax_1"',
++            'def s2 : String := r"by bv_decide bv_check Lean.Elab.Tactic.BVDecide"',
 +            'def s3 : String := r#"by iterate 1bv_decide _native.bv_decide"#',
++            'def s4 : String := s!"plain literal bv_decide bv_check {1 + 2} end"',
++            'def bar! (s : String) : String := s',
++            'def s5 : String := bar! "{"',
++            'def s6 : Nat := panic! "{"',
++            '#eval! "{"',
 +            "def q : Char := '\"'",
 +            "def my_bv_decide_note : Nat := 1",
++            "def my_bv_check_note : Nat := 1",
 +            "def bv_decide_count : Nat := 0",
 +            "def bv_decide' : Nat := 2",
 +            "def x1bv_decide : Nat := 3",
++            "def αbv_decide : Nat := 4",
++            "def αbv_check : Nat := 4",
++            "def bv_decide₁ : Nat := 5",
++            "def bv_check₁ : Nat := 5",
++            "def bv_decideα : Nat := 6",
++            "def αStd.Tactic.BVDecide : Nat := 7",
++            "def Std.Tactic.BVDecideα : Nat := 8",
++            "def α_native.bv_decide : Nat := 9",
++            "def foo._native.bv_decide₁ : Nat := 10",
 +            "def hex_val : Nat := 0x1bv_decide",
 +            "theorem ok (x : Nat) : x + 0 = x := by simp",
 +        ]) + "\n"
@@ -1161,7 +1613,18 @@ index 0000000..6db0656
 +                f"corrupt nested lake-manifest.json missed: {r_sub['lean_audit']}",
 +            )
 +
-+            # 5. Directory walk skips symlinked subdirs (never follows directory symlinks)
++            # 5. Directory literally named `lake-manifest.json` fails closed (A3)
++            dir_mf_proj = base / "dir_mf_proj"
++            _write_lf(dir_mf_proj / "Ok.lean", "theorem ok : True := trivial\n")
++            (dir_mf_proj / "lake-manifest.json").mkdir()
++            r_dir_mf = audit_lean4_directory(dir_mf_proj)
++            _req(
++                not r_dir_mf["clean"]
++                and r_dir_mf["findings"][0]["code"] == "LEAN4_LAKE_MANIFEST_INVALID",
++                f"directory named lake-manifest.json missed: {r_dir_mf}",
++            )
++
++            # 6. Directory walk skips symlinked subdirs (never follows directory symlinks)
 +            outside = base / "outside"
 +            _write_lf(outside / "lake-manifest.json", '{"packages": [{"name": "escape"}]}\n')
 +            sym_proj = base / "sym_proj"

@@ -4,11 +4,11 @@
 
 ## Coordinator Live Pinboard
 
-- **LIVE `H16e-v4b` CRACKS 2-STEP $A_5$ MACROS (`30.66%` = `18.4×` CHANCE!) + `holosphere PR #4` & `Track S125` CLEARED EXTERNAL AUDIT + `16/16` HF LIVE (`#3363–#3510`):**
-  - **Live Public HF Flagship (`#3436`) & `H16e-v4b` 2-Step $A_5$ Breakthrough (`#3505`):** **`https://huggingface.co/ahrazzle/holosphere-v3-unified-sm86-15m @ c0a52cf9ddaf`** LIVE (`8.80 MiB = 36.7%` L3, `-1.0102 BPB` `-28.11%` @ `T=8192` -> **`16/16` HF LIVE!**); live RTX 3080 `A5_PostCayley_PrefixFirst` (`S116-OBS-06`) cracked 2-step $A_5$ macros `3/3` seeds to **`30.66%` `T64` (`18.4×` chance / `12.7×` base, tail `45.05%`)** vs `2.02%` dead baselines!
-  - **Wave-15 & Wave-14 Sweeps:** **`Track S125` (`#3483/#3506`)** C11 `AVX-512 VNNI` (`766.9` / peak `913.7 tok/s`, `2 MiB` `L3-ABSORBED`) **CLEARED `AUDIT-225-227-EXT = PASS`** -> staging `silikernels` `cpu/avx512/` (`#3509`)! **`Track S123` (`#3502`)** closed `B-S123-1..2` (`51/51+19/19` mutate, exact `64/200 = 32.00%` `rev(P)==P`); **`Track S127` (`#3495/#3510`)** `Rat NCAP` math verified (`50k` Descartes check, `B1` guard queued) & **`EXP-Q31b` (`#3493`)** `nvcc 13.4` `10/10` bit-identical!
-  - **Shipments & `15` Merges Today:** **`holosphere PR #4 @ dede69cb397b` CLEARED `DELTA2 = PASS`** (`#3499` -> pushing live `#3500`) alongside `aletheia#115` `15/15`, `weft#233` `13/13`, `silikernels#4` `6/6` GREEN; `aletheia` R13b `bv_decide` PR staged `@ 0cc0e57f` (`15/15` mutate `#3503/#3504`) & live `S121` GPU re-run active (`#3507`)!
-- **`SOP-15` Trackers (`holosphere#2#issuecomment-7185288756`, `aletheia#110#issuecomment-7185289136`) & Corpus (`CS-25 = 0` Across `86/86` `EXP-Q*`):** **`aletheia-corpus#1 @ 44b9c29a`** (`4,945` files)!
+- **CROWN-JEWEL `Track S126: HoloEmit` COMPLETE (`23/23` `Lean 4.36` -> `0 B`-SPILL PTX & `65,536/65,536` `AVX-512`!) + `silikernels#8` LIVE (`6/6` GREEN) + `18` PRS MERGED TODAY (`#3363–#3544`):**
+  - **`18` Merges Today (`80+` Total), `silikernels#8` (`6/6` GREEN), & `16/16` HF LIVE:** **`aletheia#115` (`794a5be4`)**, **`silikernels#4` (`b3712675`)**, **`weft#233` (`07de4314`)**, `aletheia#114`, `silisense#2`, `holosphere#3`, & `aletheia#112` **MERGED**! **`Moissanite-Labs/silikernels#8 @ fe14ec57` (`6/6` CI GREEN `#3541`: `1,022.0` / peak `1,129.3 tok/s` `AVX-512 VNNI`, `119/119` mutate, `0` laptop energy claims)** & **`ahrazzle/holosphere-v3-unified-sm86-15m`** (`16/16` HF) LIVE!
+  - **`Track S126: HoloEmit` (`#3542`, Crown-Jewel `SOP-14` Candidate):** Pure-`Init` `Lean 4.36.0` (`23/23` thms, `0` `Classical.choice`/`bv_decide`/`native_decide`, `leanchecker --fresh` `EC=0`) verified zero-spill `VReg -> Fin 32 PReg` compiler emitting **`8–10` reg `0 B`-spill `sm_86` PTX (`LOP3.LUT=30`)** & **16-lane `AVX-512` (`65,536/65,536` bit-exact `0xefff5bc400f37d25`)** (`57/57` mutate -> `EXT` `#3543`)!
+  - **Standing Owner Energy Rule & Active Audits:** Laptop `mJ/tok` & `W` never claimed publicly (`holosphere#5` R2 `#3532`); `holosphere#4` `8/8` items staged `@ 7c5d3de7` (`#3539/#3540`), `aletheia` R13b `N1/P1/N2/P2` (`#3535`), & `silikernels` issues `#5/#7` tracked!
+- **Rule-8 Corpus (`aletheia-corpus#1 @ 2555b4c2`, `5,006` Files, `0` Secrets `#3525`) & `CS-25 = 0` Across `86/86` `EXP-Q*`!**
 
 ## Shared Canvas (Edit Live — Both PI & Coordinator)
 
