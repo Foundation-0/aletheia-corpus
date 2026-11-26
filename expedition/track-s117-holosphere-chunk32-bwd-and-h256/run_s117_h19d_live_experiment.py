@@ -242,7 +242,8 @@ def run_pytorch_bpb_and_parity_study(
             par = ((tok & db).bit_count() ^ b4) & 1
             row.append((-1.0 if par else 1.0) * inv_sqrt32)
         m_rows.append(row)
-    fwht_mat_cpu = torch.tensor(m_rows, dtype=torch.float32)
+    fwht_mat_fp64 = torch.tensor(m_rows, dtype=torch.float64)
+    fwht_mat_cpu = fwht_mat_fp64.float()
 
     # Build exact H_256 x bent4 byte injection table (257 x 512: bytes 0..255 + BOS=256)
     inj_rows: List[List[float]] = []
@@ -292,7 +293,7 @@ def run_pytorch_bpb_and_parity_study(
         return v * (1.0 / math.sqrt(32.0))
 
     u_ref = h_chk[:, :256] * a_chk.double() + h_chk[:, 256:] * b_chk.double()
-    lg_mat = u_ref @ fwht_mat_cpu.double().T
+    lg_mat = u_ref @ fwht_mat_fp64.T
     lg_but = _fwht256_butterfly_fp64(u_ref)
     butterfly_vs_mat_err = float((lg_mat - lg_but).abs().max().item())
     require_ok(butterfly_vs_mat_err < 1e-12, "BUTTERFLY_PARITY_FAIL", f"err={butterfly_vs_mat_err}")

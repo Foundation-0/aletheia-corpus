@@ -34,8 +34,22 @@ FOLDED_CELL_SYMBOL = (
     "_ZN9s117_h19d40s117_h19d_cell_folded1k_smem_canary_sm86E"
     "PKhPK5uint4PKfPK6float3S4_S4_PK7__half2PKjP6float4PfSH_PhSH_PjSJ_SJ_ffiii"
 )
+UNFOLDED_CELL_SYMBOL = (
+    "_ZN9s117_h19d40s117_h19d_cell_unfolded_warp_canary_sm86E"
+    "PKhPK5uint4PKfPK6float3S4_S4_PKjP6float4PfSE_PhSE_PjSG_SG_ffiii"
+)
 FOLDED_HEAD_SYMBOL = "_ZN9s117_h19d31s117_h19d_lm_head_folded1k_sm86EPKfPK7__half2Pff"
 UNFOLDED_HEAD_SYMBOL = "_ZN9s117_h19d31s117_h19d_lm_head_unfolded_sm86EPKfPff"
+OVERFLOW_PROBE_SYMBOL = "_ZN9s117_h19d41s117_h19d_smem_canary_overflow_probe_sm86EjjjPjS0_"
+_EXPECTED_KERNEL_SYMBOLS: frozenset[str] = frozenset(
+    {
+        FOLDED_CELL_SYMBOL,
+        UNFOLDED_CELL_SYMBOL,
+        FOLDED_HEAD_SYMBOL,
+        UNFOLDED_HEAD_SYMBOL,
+        OVERFLOW_PROBE_SYMBOL,
+    }
+)
 
 _HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 _Q_STR_RE = re.compile(r"^-?[0-9]+/[1-9][0-9]*$")
@@ -155,7 +169,7 @@ def q_div_int(q: Fraction, n: int) -> Fraction:
 
 
 def contains_any_float(obj: Any) -> bool:
-    if type(obj) is float:
+    if any(base.__name__ == "float" for base in type(obj).__mro__):
         return True
     if isinstance(obj, Mapping):
         for k, v in obj.items():
@@ -203,6 +217,10 @@ def has_forbidden_energy_claim(obj: Any, *, _path: Tuple[str, ...] = ()) -> bool
             if isinstance(k, str):
                 child = _path + (k,)
                 if child == ("energy_power_status",) and v == ENERGY_POLICY_STATUS:
+                    continue
+                if len(child) == 2 and child[0] == "kernels" and k in _EXPECTED_KERNEL_SYMBOLS:
+                    if has_forbidden_energy_claim(v, _path=child):
+                        return True
                     continue
                 if is_forbidden_energy_key_name(k):
                     return True
@@ -267,14 +285,19 @@ def pack_sec_ded_fail_closed_int(sec_tot: int, ded_tot: int, diag_in: int) -> Tu
     return ((ded_sat << 16) | sec_sat, diag_out)
 
 
-def verify_secded_and_smem_packer_oracle() -> Dict[str, Any]:
-    cw = a16_encode_u16(0x5A3)
-    require_ok(a16_syndrome_u5(cw) == 0, "ORACLE_CLEAN_SYND", "clean codeword nonzero syndrome")
+def verify_secded_and_smem_packer_oracle(
+    *,
+    encode_fn: Any = a16_encode_u16,
+    syndrome_fn: Any = a16_syndrome_u5,
+    pack_fn: Any = pack_sec_ded_fail_closed_int,
+) -> Dict[str, Any]:
+    cw = encode_fn(0x5A3)
+    require_ok(syndrome_fn(cw) == 0, "ORACLE_CLEAN_SYND", "clean codeword nonzero syndrome")
 
     sec_healed = 0
     for bit in range(16):
         corrupted = cw ^ (1 << bit)
-        s = a16_syndrome_u5(corrupted)
+        s = syndrome_fn(corrupted)
         require_ok((s & 1) == 1, "ORACLE_SEC_PARITY", f"bit={bit}")
         pos = (s >> 1) & 15
         healed = corrupted ^ (1 << pos)
@@ -285,13 +308,13 @@ def verify_secded_and_smem_packer_oracle() -> Dict[str, Any]:
     for i in range(16):
         for j in range(i + 1, 16):
             corrupted = cw ^ (1 << i) ^ (1 << j)
-            s = a16_syndrome_u5(corrupted)
+            s = syndrome_fn(corrupted)
             require_ok(s != 0 and (s & 1) == 0, "ORACLE_DED_DETECT", f"pair=({i},{j})")
             ded_caught += 1
 
-    pk_clean, dg_clean = pack_sec_ded_fail_closed_int(0, 0, 0)
-    pk_ovf_sec, dg_ovf_sec = pack_sec_ded_fail_closed_int(70000, 0, 0x15)
-    pk_ovf_ded, dg_ovf_ded = pack_sec_ded_fail_closed_int(12, 70000, 0x22)
+    pk_clean, dg_clean = pack_fn(0, 0, 0)
+    pk_ovf_sec, dg_ovf_sec = pack_fn(70000, 0, 0x15)
+    pk_ovf_ded, dg_ovf_ded = pack_fn(12, 70000, 0x22)
     require_ok(pk_clean == 0 and dg_clean == 0, "ORACLE_PACK_CLEAN", "clean mismatch")
     require_ok(
         pk_ovf_sec == ((1 << 16) | 0xFFFF) and dg_ovf_sec == (0x80000000 | 0x15),
@@ -338,14 +361,14 @@ def fwht256_bent4_int(u256: Sequence[int]) -> List[int]:
     return buf
 
 
-def verify_fwht256_fold_oracle() -> Dict[str, Any]:
+def verify_fwht256_fold_oracle(*, fwht_fn: Any = fwht256_bent4_int) -> Dict[str, Any]:
     """Verify exact Parseval identity (sum y^2 == 256 * sum u^2) & upper-half gradient routing over Z."""
     h512 = [((i * 17 + 5) % 13) - 6 for i in range(512)]
     alpha = [((i * 3 + 1) % 5) + 1 for i in range(256)]
     beta = [-(((i * 7 + 2) % 5) + 1) for i in range(256)]
 
     u_fold = [alpha[i] * h512[i] + beta[i] * h512[256 + i] for i in range(256)]
-    y_fold = fwht256_bent4_int(u_fold)
+    y_fold = fwht_fn(u_fold)
     energy_u = sum(x * x for x in u_fold)
     energy_y = sum(y * y for y in y_fold)
     require_ok(energy_y == 256 * energy_u, "ORACLE_PARSEVAL_FAIL", "Parseval mismatch")
@@ -353,12 +376,12 @@ def verify_fwht256_fold_oracle() -> Dict[str, Any]:
     # Perturb upper-half h[256..511]: prefix-slice is strictly blind (delta == 0), 1 KiB fold reacts!
     h512_pert = list(h512)
     h512_pert[300] += 3
-    y_prefix_a = fwht256_bent4_int(h512[:256])
-    y_prefix_b = fwht256_bent4_int(h512_pert[:256])
+    y_prefix_a = fwht_fn(h512[:256])
+    y_prefix_b = fwht_fn(h512_pert[:256])
     prefix_upper_diff_l1 = sum(abs(a - b) for a, b in zip(y_prefix_a, y_prefix_b))
 
     u_fold_pert = [alpha[i] * h512_pert[i] + beta[i] * h512_pert[256 + i] for i in range(256)]
-    y_fold_pert = fwht256_bent4_int(u_fold_pert)
+    y_fold_pert = fwht_fn(u_fold_pert)
     fold_upper_diff_l1 = sum(abs(a - b) for a, b in zip(y_fold, y_fold_pert))
     require_ok(prefix_upper_diff_l1 == 0 and fold_upper_diff_l1 > 0, "ORACLE_UPPER_ROUTING", "bad routing")
     return {
@@ -580,9 +603,11 @@ def verify_results_receipt(
         and sil.get("ded120_ded_count") == 120
         and sil.get("ded120_sys_atomics") == 1
         and sil.get("overflow_sec70000_packed_u32") == ((1 << 16) | 0xFFFF)
-        and (int(sil.get("overflow_sec70000_diag_u32", 0)) & 0x80000000) != 0
+        and is_strict_int(sil.get("overflow_sec70000_diag_u32"))
+        and (sil["overflow_sec70000_diag_u32"] & 0x80000000) != 0
         and sil.get("overflow_ded70000_packed_u32") == ((0xFFFF << 16) | 12)
-        and (int(sil.get("overflow_ded70000_diag_u32", 0)) & 0x80000000) != 0
+        and is_strict_int(sil.get("overflow_ded70000_diag_u32"))
+        and (sil["overflow_ded70000_diag_u32"] & 0x80000000) != 0
         and all(
             st["smem_sec"] == st["expected_sec"]
             and st["smem_ded"] == st["expected_ded"]
@@ -610,14 +635,19 @@ def verify_results_receipt(
     return res
 
 
-def verify_on_disk(track_dir: Path) -> Dict[str, Any]:
-    prereg_path = track_dir.parent.joinpath("notes", "holosphere_kernel_transformer_2026_11_25", "PREREG_ORDA_V3_UPGRADES.md")
+def verify_on_disk(track_dir: Path, *, prereg_path: Optional[Path] = None) -> Dict[str, Any]:
+    if prereg_path is not None:
+        prereg_sha: Optional[str] = sha256_file(prereg_path)
+    else:
+        sibling_prereg = track_dir.parent.joinpath(
+            "notes", "holosphere_kernel_transformer_2026_11_25", "PREREG_ORDA_V3_UPGRADES.md"
+        )
+        prereg_sha = sha256_file(sibling_prereg) if sibling_prereg.is_file() else None
     kernel_cu = track_dir.joinpath("s117_h19d_fold_and_smem_canary_sm86.cu")
     bench_cu = track_dir.joinpath("s117_h19d_live_gpu_bench.cu")
     ptx_path = track_dir.joinpath("ptxas_s117_h19d_zero_spill_receipt.json")
     res_path = track_dir.joinpath("s117_h19d_fold_and_smem_canary_results.json")
 
-    prereg_sha = sha256_file(prereg_path)
     kernel_sha = sha256_file(kernel_cu)
     bench_sha = sha256_file(bench_cu)
     require_ok(ptx_path.is_file() and res_path.is_file(), "MISSING_RECEIPTS", "missing json receipts")
@@ -653,11 +683,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--check", action="store_true", help="Verify on-disk receipts and oracles")
     parser.add_argument("--json", action="store_true", help="Emit canonical JSON summary")
     parser.add_argument("--track-dir", type=str, default=None, help="Override track directory")
+    parser.add_argument("--prereg-path", type=str, default=None, help="Optional explicit preregistration markdown path")
     args = parser.parse_args(argv)
 
     tdir = Path(args.track_dir) if args.track_dir is not None else Path(__file__).resolve().parent
+    ppath = Path(args.prereg_path) if args.prereg_path is not None else None
     try:
-        summary = verify_on_disk(tdir)
+        summary = verify_on_disk(tdir, prereg_path=ppath)
     except H19dVerifyError as exc:
         sys.stderr.write(json.dumps({"status": "ERROR", "code": exc.code, "message": exc.message}, sort_keys=True) + "\n")
         return 2

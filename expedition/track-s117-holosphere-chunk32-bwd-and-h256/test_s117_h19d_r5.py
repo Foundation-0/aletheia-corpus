@@ -128,6 +128,79 @@ class TestS117H19dR5(unittest.TestCase):
         self.assertEqual(dg_ovf_both, 0x80000010)
         self.assertCode("BAD_FWHT_LEN", vh.fwht256_bent4_int, [0] * 16)
 
+        # Negative causality tests on pure-Z oracle invariants (kills all oracle guard & BoolOp mutants)
+        cw_ref = vh.a16_encode_u16(0x5A3)
+        self.assertCode("ORACLE_CLEAN_SYND", vh.verify_secded_and_smem_packer_oracle, syndrome_fn=lambda w: 1)
+        self.assertCode(
+            "ORACLE_SEC_PARITY",
+            vh.verify_secded_and_smem_packer_oracle,
+            syndrome_fn=lambda w: 0 if w == cw_ref else 2,
+        )
+        self.assertCode(
+            "ORACLE_SEC_HEAL",
+            vh.verify_secded_and_smem_packer_oracle,
+            syndrome_fn=lambda w: 0 if w == cw_ref else (3 if w == (cw_ref ^ 1) else vh.a16_syndrome_u5(w)),
+        )
+        self.assertCode(
+            "ORACLE_DED_DETECT",
+            vh.verify_secded_and_smem_packer_oracle,
+            syndrome_fn=lambda w: 0 if w == (cw_ref ^ 3) else vh.a16_syndrome_u5(w),
+        )
+        self.assertCode(
+            "ORACLE_DED_DETECT",
+            vh.verify_secded_and_smem_packer_oracle,
+            syndrome_fn=lambda w: 1 if w == (cw_ref ^ 3) else vh.a16_syndrome_u5(w),
+        )
+        self.assertCode(
+            "ORACLE_PACK_CLEAN",
+            vh.verify_secded_and_smem_packer_oracle,
+            pack_fn=lambda s, d, g: (1, 0) if s == 0 and d == 0 else vh.pack_sec_ded_fail_closed_int(s, d, g),
+        )
+        self.assertCode(
+            "ORACLE_PACK_CLEAN",
+            vh.verify_secded_and_smem_packer_oracle,
+            pack_fn=lambda s, d, g: (0, 1) if s == 0 and d == 0 else vh.pack_sec_ded_fail_closed_int(s, d, g),
+        )
+        self.assertCode(
+            "ORACLE_PACK_OVF_SEC",
+            vh.verify_secded_and_smem_packer_oracle,
+            pack_fn=lambda s, d, g: (0, 0x80000015) if s == 70000 else vh.pack_sec_ded_fail_closed_int(s, d, g),
+        )
+        self.assertCode(
+            "ORACLE_PACK_OVF_SEC",
+            vh.verify_secded_and_smem_packer_oracle,
+            pack_fn=lambda s, d, g: (((1 << 16) | 0xFFFF), 0) if s == 70000 else vh.pack_sec_ded_fail_closed_int(s, d, g),
+        )
+        self.assertCode(
+            "ORACLE_PACK_OVF_DED",
+            vh.verify_secded_and_smem_packer_oracle,
+            pack_fn=lambda s, d, g: (0, 0x80000022) if d == 70000 else vh.pack_sec_ded_fail_closed_int(s, d, g),
+        )
+        self.assertCode(
+            "ORACLE_PACK_OVF_DED",
+            vh.verify_secded_and_smem_packer_oracle,
+            pack_fn=lambda s, d, g: (((0xFFFF << 16) | 12), 0) if d == 70000 else vh.pack_sec_ded_fail_closed_int(s, d, g),
+        )
+        self.assertCode("ORACLE_PARSEVAL_FAIL", vh.verify_fwht256_fold_oracle, fwht_fn=lambda u: [0] * 256)
+        call_n = {"n": 0}
+        def _bad_prefix_fwht(u):
+            call_n["n"] += 1
+            out = vh.fwht256_bent4_int(u)
+            if call_n["n"] == 3:
+                return [x + 1 for x in out]
+            return out
+        self.assertCode("ORACLE_UPPER_ROUTING", vh.verify_fwht256_fold_oracle, fwht_fn=_bad_prefix_fwht)
+        call_m = {"n": 0}
+        def _bad_fold_fwht(u):
+            call_m["n"] += 1
+            if call_m["n"] == 4:
+                return _bad_fold_fwht.first
+            out = vh.fwht256_bent4_int(u)
+            if call_m["n"] == 1:
+                _bad_fold_fwht.first = out
+            return out
+        self.assertCode("ORACLE_UPPER_ROUTING", vh.verify_fwht256_fold_oracle, fwht_fn=_bad_fold_fwht)
+
     def test_04_live_on_disk_receipts_and_tamper_refusal(self) -> None:
         summary = vh.verify_on_disk(TRACK_DIR)
         self.assertEqual(summary["status"], "PASS")
@@ -224,6 +297,31 @@ class TestS117H19dR5(unittest.TestCase):
         self.assertCode("RESULTS_PREREG_DISK", vh.verify_results_receipt, res, ptx, expected_prereg_sha="0" * 64)
         self.assertCode("RESULTS_BENCH_DISK", vh.verify_results_receipt, res, ptx, expected_bench_cu_sha="0" * 64)
 
+        # Boundary acceptance tests on parity & butterfly bounds (kills <= -> < boundary mutants)
+        for field, val in (
+            ("folded1k_cell_fp64_max_err_q", "0/1"),
+            ("folded1k_cell_fp64_max_err_q", "1/100000"),
+            ("folded1k_head_fp64_max_err_q", "0/1"),
+            ("folded1k_head_fp64_max_err_q", "1/100000"),
+        ):
+            r_bnd = copy.deepcopy(res)
+            r_bnd["silicon_parity_and_canary"][field] = val
+            r_bnd = _resign(r_bnd, "result_sha256")
+            self.assertEqual(vh.verify_results_receipt(r_bnd, ptx)["verdict"], res["verdict"])
+        r_but = copy.deepcopy(res)
+        r_but["cs08_utf8_bpb_study"]["butterfly_vs_matrix_fp64_max_err_q"] = "1/100000000000"
+        r_but = _resign(r_but, "result_sha256")
+        self.assertEqual(vh.verify_results_receipt(r_but, ptx)["verdict"], res["verdict"])
+
+        # Synthetic PTX spill gate & storm mismatch tests (kills G1 & storm BoolOp mutants)
+        ptx_spill = copy.deepcopy(ptx)
+        ptx_spill["nonzero_spill_kernels"] = 1
+        self.assertCode("RESULTS_GATES_MISMATCH", vh.verify_results_receipt, res, ptx_spill)
+        r_bad_storm = copy.deepcopy(res)
+        r_bad_storm["silicon_parity_and_canary"]["storms"][1]["smem_sec"] = 0
+        r_bad_storm = _resign(r_bad_storm, "result_sha256")
+        self.assertCode("RESULTS_GATES_MISMATCH", vh.verify_results_receipt, r_bad_storm, ptx)
+
         # Exercise PARTIAL and FALSIFIED verdict recomputation branches cleanly
         r_partial = copy.deepcopy(res)
         r_partial["silicon_parity_and_canary"]["clean_sys_atomics"] = 1
@@ -260,7 +358,7 @@ class TestS117H19dR5(unittest.TestCase):
                 self.assertEqual(vh.main(["--check", "--track-dir", str(tdp)]), 2)
             self.assertEqual(json.loads(err.getvalue())["code"], "MISSING_FILE")
 
-            # Test READ_OR_PARSE_ERROR when files exist but JSON is corrupted
+            # Test MISSING_RECEIPTS when .cu exist and either JSON receipt is missing
             sub = tdp.joinpath("track")
             sub.mkdir()
             notes = tdp.joinpath("notes", "holosphere_kernel_transformer_2026_11_25")
@@ -268,12 +366,34 @@ class TestS117H19dR5(unittest.TestCase):
             notes.joinpath("PREREG_ORDA_V3_UPGRADES.md").write_text("x", encoding="utf-8")
             sub.joinpath("s117_h19d_fold_and_smem_canary_sm86.cu").write_text("x", encoding="utf-8")
             sub.joinpath("s117_h19d_live_gpu_bench.cu").write_text("x", encoding="utf-8")
-            sub.joinpath("ptxas_s117_h19d_zero_spill_receipt.json").write_text("{bad", encoding="utf-8")
+            sub.joinpath("ptxas_s117_h19d_zero_spill_receipt.json").write_text("{}", encoding="utf-8")
+            self.assertCode("MISSING_RECEIPTS", vh.verify_on_disk, sub)
+            sub.joinpath("ptxas_s117_h19d_zero_spill_receipt.json").unlink()
             sub.joinpath("s117_h19d_fold_and_smem_canary_results.json").write_text("{}", encoding="utf-8")
+            self.assertCode("MISSING_RECEIPTS", vh.verify_on_disk, sub)
+
+            # Test READ_OR_PARSE_ERROR when files exist but JSON is corrupted
+            sub.joinpath("ptxas_s117_h19d_zero_spill_receipt.json").write_text("{bad", encoding="utf-8")
             err2 = io.StringIO()
             with contextlib.redirect_stderr(err2):
                 self.assertEqual(vh.main(["--check", "--track-dir", str(sub)]), 2)
             self.assertEqual(json.loads(err2.getvalue())["code"], "READ_OR_PARSE_ERROR")
+
+            # Test sibling PREREG tamper detection & explicit --prereg-path
+            for fn in (
+                "s117_h19d_fold_and_smem_canary_sm86.cu",
+                "s117_h19d_live_gpu_bench.cu",
+                "ptxas_s117_h19d_zero_spill_receipt.json",
+                "s117_h19d_fold_and_smem_canary_results.json",
+            ):
+                sub.joinpath(fn).write_bytes(TRACK_DIR.joinpath(fn).read_bytes())
+            self.assertCode("RESULTS_PREREG_DISK", vh.verify_on_disk, sub)
+            bad_prereg = tdp.joinpath("bad_prereg.md")
+            bad_prereg.write_text("tampered", encoding="utf-8")
+            err3 = io.StringIO()
+            with contextlib.redirect_stderr(err3):
+                self.assertEqual(vh.main(["--check", "--prereg-path", str(bad_prereg)]), 2)
+            self.assertEqual(json.loads(err3.getvalue())["code"], "RESULTS_PREREG_DISK")
 
 
 if __name__ == "__main__":

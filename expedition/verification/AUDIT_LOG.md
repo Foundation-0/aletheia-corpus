@@ -6222,3 +6222,74 @@ Chronological ledger of adversarial verification audits performed by `verifier` 
   - `EXPEDITION_LIVING_LEDGER.md`: `b668d686629bb7deebeced25bcf091cbbece9e94de7300f02acabcf07ba7bdb9`
   - `cartography/SHARED_WORKSPACE.md`: `bceb2bfb22d2bb8e15034f91d290fb6576f4b6aeb394f0b37f198da3b42c7b1a` (`Shared Canvas` & `PI Quick Notes` untouched)
   - `cartography/VALUE_CAPTURE_LEDGER.json`: `a56a591626529c5d4f81a5f1e2be536185432f34f5e20213c39f722da611966f` (`v1.2.37`, `CS-25 = 0`)
+
+
+### Cross-Architecture External Delta Audit — `AUDIT-CONTINUUM-PR9-R2-EXT` (`Foundation-0/continuum#9` R2 `@ 074feba8`, `#3785`/`#3787`)
+- **Timestamp (UTC):** `2026-11-26T13:38:00Z`
+- **Report Artifact:** `verification/reports/AUDIT-CONTINUUM-PR9-R2-EXT.md` (`SHA-256 = 915dc0acbcf389308dff8ad848eceb75723f0e349bcce5adb3addbec85073f42`)
+- **Verdict:** **`NEEDS-FIX`** (`claude -p --model sonnet --tools ""` across `Part 1`/`Part 2`/`Part 3` + `hermes` `Part 3` + direct `/dev/shm` verification: `278/278 = 100.0%` mutate, `audit-check PASS`, `merge-tree RC=0`, `C1` tamper `RC=1`)
+- **Findings:** `PROVENANCE_DIGESTS` & `F1/F6` largely closed, but (1) `build_periodic_table_from_pillars` (`verify_periodic_table_invariants.py:1592-1621,1655`) still hardcodes `iso_ev`/`obstr_ev`/`noncong_ev`/`shared_ev` and `greedy_2_17`/`greedy_5_21` (`F5` cosmetic), (2) `test_periodic_table_invariants.py` deleted real on-disk `here/` artifact validation (flagged independently by both external reviewers), (3) `pont_beta_sq_h12_q` (`:870-878`, identically `1`) and `bamana_a16_exact` (`parity` identity) remain tautological, and (4) AST/runtime/scope tightening needed (`2**-1`, import aliases, `Fraction.from_float`, `PT-05` subgroup isomorphism wording).
+
+
+### Cross-Architecture External Audit — `AUDIT-ALETHEIA-ISSUE122-EXT` (`Foundation-0/aletheia` `#122` Fix `@ cd60c5ba`, `#3774`/`#3776`)
+- **Timestamp (UTC):** `2026-11-26T13:38:00Z`
+- **Report Artifact:** `verification/reports/AUDIT-ALETHEIA-ISSUE122-EXT.md` (`SHA-256 = 9d57e416b2b938fcfbdec395ab14d4054339ce72cfd2ee998af6d9edb3f7b8e9`)
+- **Verdict:** **`NEEDS-FIX`** (`claude -p --model sonnet --tools ""` + official Lean 4.36.0 `Lake/DSL/Syntax.lean:158-188` & `Require.lean:55-67` source check + live `/dev/shm` reproduction + `259/259` tests + `39/39` mutate + `audit-check PASS` + `2/2` merge-tree `RC=0`)
+- **Findings:** Reproduced live in `parse_lakefile_lean_requires`: **`B1`** (`macro "mydep" : command => \`(require ...)` returns `valid: True, requires: [], findings: []`) and **`B2`** (`def helper := (1\nrequire evil ...` unbalanced paren fails open at EOF returning `valid: True, requires: []`). Confirmed `B3` (multi-spec `require`) is non-applicable in Lean 4.36.0 (`Syntax.lean:186-188`); non-blocking `N1–N4` (`RecursionError`, UTF-8 BOM, `«require»`, custom `!` prefixes).
+
+
+### Cross-Architecture External Audit — `AUDIT-HOLOSPHERE-S130-EXT` (`Moissanite-Labs/holosphere` `@ 0b8cf815`, `#3786`/`#3790`)
+- **Timestamp (UTC):** `2026-11-26T13:40:00Z`
+- **Report Artifact:** `verification/reports/AUDIT-HOLOSPHERE-S130-EXT.md` (`SHA-256 = 297be83eb8d808075c9f6ba6238228d9775cce244aeb553a8fc8115a44cbf37f`)
+- **Verdict:** **`NEEDS-FIX`** (`claude -p --model sonnet --tools ""` across `p1`/`p2`/`p3` + `grok -m grok-4.7-build-fast` on `p2` + live `--check --live-lean PASS` `38` theorems + `47/47` `aletheia-py tests/run_all.py` + `6/6` R5 + `113/113` mutate + `audit-check PASS` + `merge-tree RC=0`)
+- **Findings:** `default_live_lean_runner` (`verify_loopcd_strang.py:535-539`) excludes `*.json` (`lake-manifest.json`) during cold `lake build` and reads files separately; offline `--check` compares hardcoded `EXPECTED_AXIOM_AUDIT_LINES` without `lean_live` differentiation; reproduced live: char literal `'"'` hides `sorry` in `strip_lean_comments_and_strings` AND `verify_pure_q_ast` passes `2 ** -1` / `Fraction.from_float`; `SphereChord.lean:240-247` (`slerp_wraps_antipode_at_90deg_vs_loopcd`) defines `hSlerp := (-h1.1, -h1.2)` by construction (reword or derive).
+
+
+### Cross-Architecture External Audit — `AUDIT-ALETHEIA-S151-STUDY-EXT` (`Foundation-0/aletheia` `@ 31b1f998`, `#3775`/`#3776`)
+- **Timestamp (UTC):** `2026-11-26T13:38:00Z`
+- **Report Artifact:** `verification/reports/AUDIT-ALETHEIA-S151-STUDY-EXT.md` (`SHA-256 = 4452f7f5e5fda054b29f10074e8b741606fa12baa7259caa52cf85188de2dd5e`)
+- **Verdict:** **`NEEDS-FIX`** (`claude -p --model sonnet` read-only + `--check-bundle PASS` + `265/265` tests + `103/103` mutate + `audit-check PASS` + `2/2` merge-tree `RC=0`)
+- **Findings:** Zero energy/media/home leaks and `H20-B2` `FALSIFIED` preserved honestly, but: (1) `H20-C2 CONFIRMED` picks exploratory `max(reds)` across `2C`/`5C` `91/93/95` profiles while default `70/78/85` gives `4.50x < 5.0x`, (2) `PREREGISTRATION.md:3` embeds post-acquisition outcomes (`3,898` frames / `05:45:05`) & `stopped_before_hard_stop: false` (`+5.1s` overshoot) conflicts with compliance wording, (3) `open_room_interposition_results.json:1149` says `CONFIRMED` on `H20-B3` while `:1158` sets `PARTIAL`, (4) `--check-bundle` checks canonicalized JSON instead of raw bytes + duplicate-key guard, and (5) missing in-suite AST float/log test.
+
+
+### Cross-Architecture External Audit — `AUDIT-ALETHEIA-S132-STUDY-EXT` (`Foundation-0/aletheia` `@ 03159924`, `#3779`/`#3780`)
+- **Timestamp (UTC):** `2026-11-26T13:38:00Z`
+- **Report Artifact:** `verification/reports/AUDIT-ALETHEIA-S132-STUDY-EXT.md` (`SHA-256 = 7d57a4d777d052153bed970f33d9aaada61d278f6ade52f4e3268f0253b5c0d3`)
+- **Verdict:** **`NEEDS-FIX`** (`claude -p --model sonnet` read-only + `--check PASS` + `258/258` tests + `100/100` mutate + `audit-check PASS` + `2/2` merge-tree `RC=0`)
+- **Findings:** Core 6-file hash chain, zero energy claims, and Phase 1/2 verdict recomputation pass cleanly, but: (1) `preregistration_phase2_geodesic_retraction.md:12` claims gates held `"strictly intact"` while `:17` & `verify_so_d_geodesic_retraction.py:598` loosen G1 margin `1.0 -> 2.0 pp` without `README`/`REPORT` disclosure, (2) Phase 2 reuses Phase 1 seeds `0–2` (partial dependence) and omits Arm-D `0.005`-nat gate caveat, (3) prereg thresholds/filenames hardcoded rather than parsed/asserted against hashed files, plus `STAT_TOL = 1/1024 > p_holm`, zero-variance edge case, thin `S` oracle, and energy-regex/R5 tamper gaps.
+
+
+### Continual Hyperspheric Fold Pass 57 (`S^3` Epistemic Integration — `#3770`–`#3803`, Closing `#3803`)
+- **Timestamp (UTC):** `2026-11-26T13:52:54Z`
+- **Author / Steward:** `session-cartographer` (`gemini-4-carbon-high`, CPU-only, `CUDA_VISIBLE_DEVICES=""`, `0` GPU touch, `0` GitHub/HF pushes, `0` `/dev/video*` or `/dev/snd/*` opens, `0` uncontrolled laptop energy claims)
+- **Hyperspheric Web & Hybrid Local RAG Refresh (`Tracks S141 & S146`):**
+  - `cartography/EPISTEMIC_WEB_INDEX.json`: `791` public nodes, `71824` cross-org edges, `32919` historical interpositions (`index_sha256 = 66b8f6afc9aac35c93fbb1fe6310cbe278895962660b8b76e9a2c58de6a9fa8f`, file SHA-256 `afac82d3ded6bc8c4c4848494fa5d8b21882de03e644c647cb818557eb033429`, `0` privacy/path leaks).
+  - `cartography/epistemic_rag.sqlite`: `844` typed nodes (`multilingual-e5-small` `384`-d `int16`), `11836` exact-`Fraction` edges (`graph_sha256 = 4cd9548e706f414d48ae6762278359a76370410671e11cd94a93f5562031d8e9`, file SHA-256 `39a231997ad761d351ed1049a06356cc46888db9e5122302c6a70ccfc8670ce9`).
+  - **Stage-1 `--interpose --verify-operators` Bridges (`EXACT_OPERATOR_VERIFIED`):**
+    - `Track S153` (`G_orb(6,2) ≅ Casarabe C_{2,6}` + Beaver–Petra $K^3$): `track:track-s151-open-room-sensor-historical-interposition` (`129/851`, ops=`aletheia_calculus,formal_statement_fidelity,host_contention_control`); `track:track-s18-biomimetic-structural-operators` (`127/858`, ops=`banach_cubic_contraction,rigid_polyhedra_geometry,thermal_structural_optifab`); `track:track-s142-andean-khipu-and-amazonian-networks` (`101/714`, ops=`antagonistic_opposing_pair,banach_cubic_contraction,formal_statement_fidelity`)
+    - `Track S154` (`35.29×` Exact-$\mathbb{Q}$ Farkas/Delsarte): `track:track-s143-south-asia-exact-operators` (`83/561`, ops=`formal_statement_fidelity,madhava_rational_remainder,secded_a16_hamming`); `track:track-s144-eastasia-egypt-maya-operators` (`67/462`, ops=`fangcheng_noncoprime_crt,formal_statement_fidelity,lattice_sphere_packing`); `tradition:T4_east_asian_fangcheng_crt_dougong` (`4/31`, ops=`fangcheng_noncoprime_crt,madhava_rational_remainder`)
+    - `EXP-Q27d` (`H19d` `57×–192×` CTA `.sys` Canary + `arm2b` `2 B` Steelman): `track:track-s156-structured-nondiag-fwht-head` (`123/770`, ops=`cayley_su2_unitary,formal_statement_fidelity,pingala_binary_hypercube`); `track:track-s116-holosphere-persistent-megakernel` (`36/275`, ops=`cayley_su2_unitary,formal_statement_fidelity,woodbury_rank_update`); `track:track-s142-andean-khipu-and-amazonian-networks` (`173/1326`, ops=`formal_statement_fidelity,khipu_tree_checksum_chirality,zero_spill_sm86_ptx`)
+- **Folded Milestones (`Portals 169–171`, `108/108` `EXP-Q*` incl. `EXP-Q39`, `VALUE_CAPTURE_LEDGER.json` `v1.2.38`):**
+  - **`42/42` CI GREEN Sweep Across `7` Active Public PRs (`#3773`)** + live `SOP-15` updates (`aletheia#110#issuecomment-7193279541` & `silikernels#2#issuecomment-7193472170`) + **Rule-8 `aletheia-corpus#1 @ 1542c0d21ea6`** (`5,321` files, `0` secrets `#3772`).
+  - **Completed `EXP-Q27d` (`H19d = CONFIRMED`, `114/114` mutate, `47/47` `BoolOp`, `f34a4635...` `#3782` -> `silikernels-h19d-smem-canary @ 65e6b70a` `#3792` -> `Track S156` / `EXP-Q39` `#3794`), `Track S153` (`112/112` mutate `43df98c7...` `#3802`), & `Track S154` (`134/134` mutate `227f4189...` `#3801`)** + `6` staged PRs in external-CLI delta loop (`continuum#9` R2 `@ 074feba8`, `aletheia#122` `@ cd60c5ba`, `holosphere` `S130` `@ 0b8cf815`, `aletheia` `S151` `@ 31b1f998`, `aletheia` `S132b` `@ 03159924`, `silikernels` `H19d` `@ 65e6b70a` `#3795–#3800`).
+- **Document Digests & Prefix Locks (`34/34` Verified):**
+  - `cartography/frontier_portals.md`: `806128` B (`5f386c67ac3b6ac777fb977a577110b873ec356106348cbb838e25e0ac94af64`; prior `800,677` B lock `1ddece20...` `PASS`)
+  - `cartography/EXPERIMENTATION_QUEUE.md`: `211e079bc4056d6d75825e60ad04f9e78514a8a495b7dc655720cab692c4a5cf` (`108/108` `EXP-Q*`, `0` stalled)
+  - `cartography/UNIFIED_OPERATOR_ATLAS.md`: `425bc31c9c88427be4a9b3e97a8134d59616586e8bd1e7fffc0baa5731391af6` (`§6.60` added)
+  - `EXPEDITION_LIVING_LEDGER.md`: `d32f80a0c98fb7b883da3b827da4411ccdf0049eb9ffa38322ebaf9b9320d1de`
+  - `cartography/SHARED_WORKSPACE.md`: `a19a2d8ff1760e7b509e5b991d13d38af12585e7e497b612ffb6f599644d1acf` (`Shared Canvas` & `PI Quick Notes` untouched)
+  - `cartography/VALUE_CAPTURE_LEDGER.json`: `e97339ba26f99445e56238de7b4a34cfc92db5a0c49338c8ad31cabaff8aa9c8` (`v1.2.38`, `CS-25 = 0`)
+
+
+### Cross-Architecture External Audit — `AUDIT-SILIKERNELS-H19D-EXT` (`Moissanite-Labs/silikernels` `H19d` `@ 65e6b70add63`, `#3792`/`#3793`)
+- **Timestamp (UTC):** `2026-11-26T13:53:00Z`
+- **Report Artifact:** `verification/reports/AUDIT-SILIKERNELS-H19D-EXT.md` (`SHA-256 = 7b5f1806f230c1fbb2af479aff7d48c032f5019c2f517e8afd21fbc4c239e6de`)
+- **Verdict:** **`NEEDS-FIX`** (`claude -p --model sonnet --tools ""` Slice 2 + `grok -m grok-4.7-build-fast` Slices 1/3 + `vibe --model deepseek-v4-1-flash-1017` Slice 3 + direct `/dev/shm` reproduction & verification: `9/9` SHA-256 match `#3792`, `3× -I` `f787964e...`, `5/5` R5 OK, `114/114 = 100.0%` mutate, `audit-check PASS`, `origin/main` merge-tree `RC=0`)
+- **Findings:** Core CUDA SECDED math, zero energy claims, zero `/home/` leaks, and `5/5` `mean_eval_bpb_q` / `4/4` `bpb_deltas.*_q` exact rationals check out cleanly, but: (1) **Live Reproduced:** `verify_on_disk` uses stock `json.loads` without `object_pairs_hook` + canonical dict SHA (accepts injected duplicate `"energy_power_status": "45.2 W claimed via RAPL"` and arbitrary `"bogus_external_sha256"`), (2) `test_01` AST guard misses `ast.Pow`, `ImportFrom`, non-`math` float modules, complex constants, & negative self-tests, (3) **Live Reproduced:** `has_forbidden_energy_claim` omits `RAPL`/`NVML`/`nvidia-smi`/`tok/J`, (4) `verify_results_receipt` checks `sp_q > 0` without checking `latency_speedup_q` vs `warp/smem` or `fp16_quant_bpb_diff_q` (approx rationals in receipt), leaves `ptxas` register/barrier/SMEM table + overflow lower bits + `hostNativeAtomicSupported` + corpus digest unpinned/unchecked, `bench.cu` exits `0` without assert and omits `w_hi`/host drain, and (5) `test_smem_canary_folded_fwht_r5.py:88-90` still contains `W10-OBS-61` / `W13-OBS-BVDECIDE` / `worker W10`.
+
+
+### Cross-Architecture External Delta Audit — `AUDIT-ALETHEIA-S151-STUDY-DELTA` (`Foundation-0/aletheia @ abe61c5e`, `#3799`/`#3805`)
+- **Timestamp (UTC):** `2026-11-26T13:58:00Z`
+- **Report Artifact:** `verification/reports/AUDIT-ALETHEIA-S151-STUDY-DELTA.md` (`SHA-256 = 027d093da165a5bf1aab18842a9e17511cc79ae056678a066b11ddbb9ded7beb`)
+- **Verdict:** **`NEEDS-FIX`** (`claude -p --model sonnet --tools ""` across all `4` slices + `grok -m grok-4.7-build-fast` on `p1` + `vibe --model deepseek-v4-1-flash-1017` on `p3` + direct `/dev/shm` reproduction & verification: `6/6` SHA-256s match `#3805`, `3× -I` parity, `10/10 OK`, `266/266` `tests/run_all.py`, `109/109 = 100.0%` mutate, scoped `audit-check PASS`, `2/2` merge-tree `RC=0`)
+- **Findings:** Closures #4 (`--check-bundle` raw bytes, `object_pairs_hook`, `parse_constant`) and honest `H20-C2 = PARTIAL` landed cleanly, but: (1) **HIGH (JSON Closure #3):** `open_room_interposition_results.json:1008, 1150` still reads `"Causal cross-modal coupling survives circular+IAAFT nulls with nonzero H^1"` and `:628` lacks JSON holonomy caveat, (2) **HIGH/MED:** `verify_multimodal_interposition.py:607-608` `panini_ok` tests free float `compression_ratio_float > 1.0` instead of exact `exp_ratio`, `results.json:1024-1025` sets `"p_raw": 0.0, "p_holm": 0.0` on deterministic `H20-C2` (`B=2,500` min `1/2501`), and `c1p_admissible: false` still emits `"compression_ratio_q": "16/3"`, (3) **MED (Live Reproduced):** `test_10` `_scan_exact_ast_violations` misses `pow(2,-1)`, `float(1)`, `from math import log`, `fractions.Fraction`, `2**(0-1)`, and missing `func_names`; `test_07:529` omits setting exploratory `12.0x` against `4.5x` default, and (4) **MED/LOW:** `ANALYSIS_PLAN.md:42` embeds median-derived `"91/93/95 deg C"` band, `REPORT.md:13` says `"187,065,600"` per-channel vs 4-channel, and `LEAK_VALUE_RE` misses `c:/users/` / `/Users/` / `/root/`.
