@@ -1,12 +1,13 @@
 diff --git a/aletheia/audit_check.py b/aletheia/audit_check.py
-index 1716061..c802080 100644
+index 9eb0b0b..84b65d8 100644
 --- a/aletheia/audit_check.py
 +++ b/aletheia/audit_check.py
-@@ -31,6 +31,26 @@ import subprocess
+@@ -31,6 +31,28 @@ import subprocess
  import sys
  from typing import Any, Mapping, Sequence
  
 +from .lean_r13b import (
++    LEAN4_INIT_RESERVED_INTERP_BANG_WORDS,
 +    LEAN4_INTERP_BANG_WORDS,
 +    LEAN4_INTERP_BRACKET_WORDS,
 +    LEAN4_INTERP_KEYWORDS,
@@ -15,6 +16,7 @@ index 1716061..c802080 100644
 +    audit_lean4_lake_manifest,
 +    audit_lean4_lake_manifest_text,
 +    extract_custom_lean4_interp_prefixes,
++    is_ambiguous_lean4_hash_command,
 +    is_lean4_id_first,
 +    is_lean4_id_rest,
 +    is_lean4_safe_guillemet_ident,
@@ -26,229 +28,167 @@ index 1716061..c802080 100644
 +    scan_lean4_bv_decide_source,
 +    scan_lean4_numeric_literal_end,
 +)
- from .safety import scan_directory_safety_surface
+ from .safety import MAX_SCAN_FILE_BYTES, scan_directory_safety_surface, validate_max_file_bytes
  from .strict_io import (
      AletheiaError,
-@@ -706,9 +726,11 @@ _LEAN4_SKIP_KERNEL_TC_RE = re.compile(
-     r"\bdebug\s*\.\s*skipKernelTC\b", flags=re.DOTALL
+@@ -920,9 +942,12 @@ _LEAN4_EVAL_SPOOF_RE = re.compile(
+     flags=re.DOTALL,
  )
  
 -# Lean 4.22 module-aware import regex (supports single-line & multiline `public\n import Foo`)
 +# Lean 4.22+ module-aware import regex (supports same-line multi-imports, multiline
-+# `public/private/meta`, `import all`, & `«...»` segments; `B1` / `N2`).
++# `public/private/meta`, `import all`, & zero-whitespace `import«Std»` guillemet segments; `E1` / `B2` / `N2`).
  _LEAN4_IMPORT_FULL_RE = re.compile(
 -    r"(?:^|\n)[ \t]*(?:(?:public|private|meta)\s+)*import\s+([A-Za-z0-9_.]+)", flags=re.DOTALL
-+    r"(?<![A-Za-z0-9_'.])(?:(?:public|private|meta)\s+)*\bimport\s+(?:all\s+)?((?:[A-Za-z0-9_]+|«[^»\n]+»)(?:\.(?:[A-Za-z0-9_]+|«[^»\n]+»))*)",
++    r"(?<![A-Za-z0-9_'.])(?:(?:public|private|meta)\s+)*\bimport(?:\s+|(?=«))(?:all(?:\s+|(?=«)))?"
++    r"((?:[A-Za-z0-9_]+|«[^»\n]+»)(?:\.(?:[A-Za-z0-9_]+|«[^»\n]+»))*)",
 +    flags=re.DOTALL,
  )
  
- # Unsound attribute trust escapes vs kernel-proved `@[csimp]` compiler rewrite notice
-@@ -728,16 +750,27 @@ _LEAN4_EXISTS_IMP_RE = re.compile(r"∃[^,\n]+,\s*(?!.*(?:∀|∧))[^,\n]*(?:→
+ # Unsound attribute trust escapes (`@[...]` and post-declaration `attribute [...]`) vs `@[csimp]`/`attribute [csimp]`
+@@ -984,13 +1009,34 @@ _LEAN4_VACUOUS_THM_RE = re.compile(
+ _LEAN4_EXISTS_IMP_RE = re.compile(r"∃[^,\n]+,\s*(?!.*(?:∀|∧))[^,\n]*(?:→|->)")
  
- def _strip_lean4_with_report(source: str) -> tuple[str, list[dict[str, Any]]]:
+ 
+-def _strip_lean4_with_report(source: str) -> tuple[str, list[dict[str, Any]]]:
++def _replace_guillemet_ident_preserving_boundaries(m: re.Match[str]) -> str:
++    """Normalize `«ident»` -> `ident` while preserving token boundaries (e.g. `import«Std»` -> `import Std`)."""
++    text = m.string
++    s, e = m.start(), m.end()
++    left_pad = " " if s > 0 and is_lean4_id_rest(text[s - 1]) else ""
++    right_pad = " " if e < len(text) and is_lean4_id_rest(text[e]) else ""
++    return left_pad + m.group(1) + right_pad
++
++
++def _strip_lean4_with_meta(
++    source: str,
++    *,
++    strict_init_interp_only: bool = False,
++) -> tuple[str, list[dict[str, Any]], bool]:
      """
--    Char-literal-safe, raw-string-safe (`r#"..."#`), and nested-block-comment-safe Lean 4
--    stripper preserving line count. Reports one finding per block comment or string still
--    open at end of file so callers treat unterminated escapes as failed audits (R1).
-+    Char-literal-safe, raw-string-safe (`r"..."` and `r#"..."#`), interpolated-string-safe
+     Char-literal-safe, raw-string-safe (`r"..."` and `r#"..."#`), interpolated-string-safe
+-    (`s!"{...}"` / `m!"{...}"`), and nested-block-comment-safe Lean 4 stripper preserving
+-    line count. Reports one finding per block comment or string still open at end of file
+-    so callers treat unterminated escapes as failed audits (R1).
 +    (`s!"{...}"` / `m!"{...}"` / `f!"{...}"` keeping `{...}` code visible), French-quoted
-+    identifier-safe (`«...»`), `#command`-boundary-safe (`#check'"'` / `#evalr"\\"`),
++    identifier-safe (`«...»`), `#command`-boundary-safe (`#check'"'` / `#evalr"\\"` with
++    fail-closed `LEAN4_AMBIGUOUS_LEXING` on glued `#<ident>` + quote/raw-string `B3`),
 +    numeric-literal-blanked (`W10-OBS-32`), and nested-block-comment-safe Lean 4 stripper
-+    preserving line count. Reports one finding per unclosed comment, string, or `«` ident.
++    preserving line count. Returns `(cleaned, lex_findings, saw_ambig_interp)`.
      """
 +    extra_bang_words, extra_kw_words = extract_custom_lean4_interp_prefixes(source)
-+    interp_bang_words = LEAN4_INTERP_BANG_WORDS | extra_bang_words if extra_bang_words else LEAN4_INTERP_BANG_WORDS
-+    interp_keywords = LEAN4_INTERP_KEYWORDS | extra_kw_words if extra_kw_words else LEAN4_INTERP_KEYWORDS
++    all_bang_words = LEAN4_INTERP_BANG_WORDS | extra_bang_words if extra_bang_words else LEAN4_INTERP_BANG_WORDS
++    all_kw_words = LEAN4_INTERP_KEYWORDS | extra_kw_words if extra_kw_words else LEAN4_INTERP_KEYWORDS
++    interp_bang_words = LEAN4_INIT_RESERVED_INTERP_BANG_WORDS if strict_init_interp_only else all_bang_words
++    interp_keywords: frozenset[str] = frozenset() if strict_init_interp_only else all_kw_words
++
      out: list[str] = []
      i = 0
      n = len(source)
-     depth = 0
-     in_str = False
--    raw_hashes = 0
-+    in_interp = False
-+    pending_interp = False
-+    pending_trace_bracket = False
-+    in_trace_bracket = False
-+    interp_stack: list[list[int]] = []
-+    in_ident = False
-+    raw_hashes = -1
+@@ -999,6 +1045,8 @@ def _strip_lean4_with_report(source: str) -> tuple[str, list[dict[str, Any]]]:
+     in_interp = False
+     in_ident = False
+     pending_interp = False
++    suppress_unknown_bang = False
++    saw_ambig_interp = False
+     trace_brack = 0
+     in_syntax_header = False
+     syntax_quote_reported = False
+@@ -1006,6 +1054,7 @@ def _strip_lean4_with_report(source: str) -> tuple[str, list[dict[str, Any]]]:
+     raw_hashes = -1
      opened_at = 0
-     unterminated: list[dict[str, Any]] = []
+     lex_issues: list[tuple[int, str]] = []
++
      while i < n:
-@@ -756,19 +789,19 @@ def _strip_lean4_with_report(source: str) -> tuple[str, list[dict[str, Any]]]:
-                 out.append("\n" if ch == "\n" else " ")
-                 i += 1
-             continue
--        if raw_hashes > 0:
-+        if raw_hashes >= 0:
-             close_seq = '"' + ("#" * raw_hashes)
-             if source.startswith(close_seq, i):
-                 out.append(" " * len(close_seq))
-                 i += len(close_seq)
--                raw_hashes = 0
-+                raw_hashes = -1
-             else:
-                 out.append("\n" if ch == "\n" else " ")
+         ch = source[i]
+         nxt = source[i + 1] if i + 1 < n else ""
+@@ -1033,7 +1082,7 @@ def _strip_lean4_with_report(source: str) -> tuple[str, list[dict[str, Any]]]:
                  i += 1
              continue
          if in_str:
-             if ch == "\\" and i + 1 < n:
--                out.append("  ")
-+                out.append(" \n" if nxt == "\n" else "  ")
-                 i += 2
-             elif ch == '"':
-                 in_str = False
-@@ -778,48 +811,179 @@ def _strip_lean4_with_report(source: str) -> tuple[str, list[dict[str, Any]]]:
-                 out.append("\n" if ch == "\n" else " ")
+-            if ch == "\\":
++            if ch == "\\" and i + 1 < n:
+                 if nxt == '"' and in_syntax_header and not syntax_quote_reported:
+                     syntax_quote_reported = True
+                     lex_issues.append((i, "LEAN4_SYNTAX_QUOTE_TOKEN"))
+@@ -1048,7 +1097,7 @@ def _strip_lean4_with_report(source: str) -> tuple[str, list[dict[str, Any]]]:
                  i += 1
              continue
-+        if in_interp:
+         if in_interp:
+-            if ch == "\\":
 +            if ch == "\\" and i + 1 < n:
-+                out.append(" \n" if nxt == "\n" else "  ")
-+                i += 2
-+            elif ch == "{":
-+                interp_stack.append([1, opened_at])
-+                in_interp = False
-+                out.append(" ")
-+                i += 1
-+            elif ch == '"':
-+                in_interp = False
-+                out.append(" ")
-+                i += 1
-+            else:
-+                out.append("\n" if ch == "\n" else " ")
-+                i += 1
-+            continue
-         if ch == "/" and nxt == "-":
-+            in_ident = False
-             depth = 1
-             opened_at = i
-             out.append("  ")
+                 out.append(" \n" if nxt == "\n" else "  ")
+                 i += 2
+             elif ch == "{":
+@@ -1084,6 +1133,7 @@ def _strip_lean4_with_report(source: str) -> tuple[str, list[dict[str, Any]]]:
+             continue
+         if ch != '"':
+             pending_interp = False
++            suppress_unknown_bang = False
+         if ch != "[" and trace_brack == 1:
+             trace_brack = 0
+         if interp_stack:
+@@ -1112,7 +1162,9 @@ def _strip_lean4_with_report(source: str) -> tuple[str, list[dict[str, Any]]]:
+             trace_brack -= 1
+             if trace_brack == 1:
+                 trace_brack = 0
+-                pending_interp = True
++                if not strict_init_interp_only:
++                    pending_interp = True
++                    saw_ambig_interp = True
+             out.append(ch)
+             i += 1
+         elif ch == "=" and nxt == ">":
+@@ -1120,12 +1172,19 @@ def _strip_lean4_with_report(source: str) -> tuple[str, list[dict[str, Any]]]:
+             in_syntax_header = False
+             out.append("=>")
              i += 2
--        elif ch == "-" and nxt == "-":
-+            continue
-+        if ch == "-" and nxt == "-":
-+            in_ident = False
-             while i < n and source[i] != "\n":
-                 out.append(" ")
-                 i += 1
--        elif ch == "r" and nxt == "#" and (i == 0 or not (source[i - 1].isalnum() or source[i - 1] == "_")):
-+            continue
-+        if ch.isspace():
-+            in_ident = False
-+            out.append(ch)
-+            i += 1
-+            continue
-+        if ch != '"':
-+            pending_interp = False
-+        if ch == "[" and pending_trace_bracket:
-+            in_trace_bracket = True
-+            pending_trace_bracket = False
-+            in_ident = False
-+            out.append(ch)
-+            i += 1
-+            continue
-+        pending_trace_bracket = False
-+        if ch == "]" and in_trace_bracket:
-+            in_trace_bracket = False
-+            pending_interp = True
-+            in_ident = False
-+            out.append(ch)
-+            i += 1
-+            continue
-+        if interp_stack:
-+            if ch == "{":
-+                in_ident = False
-+                interp_stack[-1][0] += 1
-+                out.append(ch)
-+                i += 1
-+                continue
-+            if ch == "}":
-+                in_ident = False
-+                interp_stack[-1][0] -= 1
-+                out.append(ch)
-+                i += 1
-+                if interp_stack[-1][0] == 0:
-+                    _, opened_at = interp_stack.pop()
-+                    in_interp = True
-+                continue
-+        if ch == "#" and not in_ident:
++        elif ch == "#" and not in_ident and i + 1 < n and is_lean4_id_first(source[i + 1]):
 +            cmd_end = match_lean4_hash_command_end(source, i, n)
++            if is_ambiguous_lean4_hash_command(source, i, cmd_end, n):
++                lex_issues.append((i, "LEAN4_AMBIGUOUS_LEXING"))
 +            out.append(source[i:cmd_end])
 +            in_ident = False
 +            i = cmd_end
-+        elif ch == "r" and not in_ident and (i == 0 or source[i - 1] != "."):
-             j = i + 1
-             while j < n and source[j] == "#":
-                 j += 1
-             if j < n and source[j] == '"':
-+                in_ident = False
-                 raw_hashes = j - (i + 1)
-                 opened_at = i
-                 out.append(" " * (j - i + 1))
-                 i = j + 1
-             else:
--                out.append(ch)
--                i += 1
-+                w_end = i + 1
-+                while w_end < n and is_lean4_word_cont(source[w_end]):
-+                    w_end += 1
-+                word = source[i:w_end]
-+                next_ch = source[w_end] if w_end < n else ""
-+                if (
-+                    next_ch == "!"
-+                    and word in interp_bang_words
-+                    and (w_end + 1 == n or not is_lean4_id_rest(source[w_end + 1]))
-+                ):
-+                    pending_interp = True
-+                    out.append(source[i : w_end + 1])
-+                    i = w_end + 1
-+                else:
-+                    if word in interp_keywords and next_ch not in ".'!?":
-+                        pending_interp = True
-+                    out.append(word)
-+                    i = w_end
-+                in_ident = True
          elif ch == '"':
--            in_str = True
-+            if pending_interp:
-+                in_interp = True
-+                pending_interp = False
-+            else:
-+                in_str = True
-+            in_ident = False
-             opened_at = i
-             out.append(" ")
-             i += 1
--        elif ch == "'":
--            # Lean 4 char literals ('"', '\n', 'a') without disturbing identifier primes x'
--            if i + 2 < n and source[i + 1] != "\\" and source[i + 2] == "'":
--                out.append("   ")
--                i += 3
--            elif i + 3 < n and source[i + 1] == "\\" and source[i + 3] == "'":
--                out.append("    ")
--                i += 4
-+        elif ch == "«":
-+            in_ident = False
-+            end_g = source.find("»", i + 1)
-+            if end_g == -1:
-+                lineno = source.count("\n", 0, i) + 1
-+                excerpt = source.splitlines()[lineno - 1].strip()[:100]
-+                unterminated.append({"line": lineno, "code": "LEAN4_UNTERMINATED_IDENT", "excerpt": excerpt})
-+                out.append("\n" * source.count("\n", i))
-+                break
-+            inner = source[i + 1 : end_g]
-+            if is_lean4_safe_guillemet_ident(inner):
-+                out.append(source[i : end_g + 1])
-+            else:
-+                out.append(" " + "".join("\n" if c == "\n" else " " for c in inner) + " ")
-+            i = end_g + 1
-+        elif ch == "'" and not in_ident:
-+            # Lean 4 char literals ('"', '\n', '\x27', '\u0027') without disturbing identifier primes x'
+             if pending_interp:
+                 in_interp = True
+                 pending_interp = False
+             else:
+-                if in_ident and source[i - 1] == "!":
++                if in_ident and source[i - 1] == "!" and not suppress_unknown_bang:
+                     # Standalone `panic!"` takes a plain string, so it is not an unknown bang-string.
+                     # This does not exempt `panic!` itself: `_LEAN4_HARD_LINE_RULES` still reports it
+                     # as `LEAN4_DBG_FFI_ESCAPE` (see the `panic!` policy comment there).
+@@ -1136,6 +1195,7 @@ def _strip_lean4_with_report(source: str) -> tuple[str, list[dict[str, Any]]]:
+                     )
+                     if not is_panic:
+                         lex_issues.append((i, "LEAN4_UNKNOWN_BANG_STRING"))
++                suppress_unknown_bang = False
+                 in_str = True
+                 syntax_quote_reported = False
+             in_ident = False
+@@ -1150,55 +1210,27 @@ def _strip_lean4_with_report(source: str) -> tuple[str, list[dict[str, Any]]]:
+                 out.append("\n" * source.count("\n", i))
+                 break
+             inner = source[i + 1 : end_g]
+-            # Simple ASCII `«ident»` is kept so `audit_lean4_source` can normalize it to `ident`
+-            # (fail-closed: `«sorry»` is then reported even as a declaration name).
+-            if _LEAN4_SIMPLE_GUILLEMET_INNER_RE.match(inner) is not None and inner != "axioms":
++            # Simple safe `«ident»` (excluding `«axioms»`) is kept so `audit_lean4_source` can normalize
++            # it with boundary preservation (`import«Std»` -> `import Std`, `«sorry»` -> `sorry`).
++            if is_lean4_safe_guillemet_ident(inner) and inner != "axioms":
+                 out.append(source[i : end_g + 1])
+             else:
+                 out.append(" " + "".join("\n" if c == "\n" else " " for c in inner) + " ")
+             i = end_g + 1
+         elif ch == "'" and not in_ident:
+             # Lean 4 char literals ('"', '<LF>', '\n', '\x27', '\u0027') without disturbing identifier primes x'
+-            char_end = _match_lean4_char_literal_end(source, i, n)
 +            char_end = match_lean4_char_literal_end(source, i, n)
-+            if char_end is not None:
-+                out.append(" \n " if source[i + 1] == "\n" else " " * (char_end - i))
-+                i = char_end
+             if char_end is not None:
+                 out.append(" \n " if source[i + 1] == "\n" else " " * (char_end - i))
+                 i = char_end
              else:
                  out.append(ch)
                  i += 1
@@ -256,71 +196,279 @@ index 1716061..c802080 100644
 +            num_end = scan_lean4_numeric_literal_end(source, i, n)
 +            out.append(" " * (num_end - i))
 +            i = num_end
-+        elif not in_ident and is_lean4_id_first(ch):
-+            w_end = i + 1
-+            while w_end < n and is_lean4_word_cont(source[w_end]):
-+                w_end += 1
-+            word = source[i:w_end]
-+            prev_dot = i > 0 and source[i - 1] == "."
-+            next_ch = source[w_end] if w_end < n else ""
-+            if (
-+                not prev_dot
-+                and next_ch == "!"
-+                and word in interp_bang_words
-+                and (w_end + 1 == n or not is_lean4_id_rest(source[w_end + 1]))
-+            ):
-+                pending_interp = True
-+                out.append(source[i : w_end + 1])
-+                i = w_end + 1
-+            else:
-+                if word in LEAN4_INTERP_BRACKET_WORDS and next_ch == "[":
-+                    pending_trace_bracket = True
-+                elif not prev_dot and word in interp_keywords and next_ch not in ".'!?":
-+                    pending_interp = True
-+                out.append(word)
-+                i = w_end
-+            in_ident = True
          else:
+-            if not in_ident and "0" <= ch <= "9":
+-                num_end = i + 1
+-                if ch == "0" and nxt in "xXbBoO":
+-                    num_end += 1
+-                    base_chars = (
+-                        _LEAN4_HEX_NUM_CHARS
+-                        if nxt in "xX"
+-                        else (_LEAN4_BIN_NUM_CHARS if nxt in "bB" else _LEAN4_OCT_NUM_CHARS)
+-                    )
+-                    while num_end < n and source[num_end] in base_chars:
+-                        num_end += 1
+-                else:
+-                    while num_end < n and source[num_end] in _LEAN4_DEC_NUM_CHARS:
+-                        num_end += 1
+-                    has_dot = False
+-                    if num_end < n and source[num_end] == "." and num_end + 1 < n and "0" <= source[num_end + 1] <= "9":
+-                        has_dot = True
+-                        num_end += 2
+-                        while num_end < n and source[num_end] in _LEAN4_DEC_NUM_CHARS:
+-                            num_end += 1
+-                    exp_start = num_end + 1 if (not has_dot and num_end < n and source[num_end] == ".") else num_end
+-                    if exp_start < n and source[exp_start] in "eE":
+-                        exp_pos = exp_start + 1
+-                        if exp_pos < n and source[exp_pos] in "+-":
+-                            exp_pos += 1
+-                        if exp_pos < n and "0" <= source[exp_pos] <= "9":
+-                            while exp_pos < n and source[exp_pos] in _LEAN4_DEC_NUM_CHARS:
+-                                exp_pos += 1
+-                            num_end = exp_pos
+-                out.append(" " * (num_end - i))
+-                i = num_end
+-                continue
+             ident_prev = in_ident or (i > 0 and source[i - 1] == ".")
+             if ch == "r" and not ident_prev:
+                 j = i + 1
+@@ -1211,14 +1243,14 @@ def _strip_lean4_with_report(source: str) -> tuple[str, list[dict[str, Any]]]:
+                     out.append(" " * (j - i + 1))
+                     i = j + 1
+                     continue
+-            if ch.isascii() and ch.isalpha() and not ident_prev:
++            if not ident_prev and is_lean4_id_first(ch):
+                 w_end = i + 1
+-                while w_end < n and source[w_end] in _LEAN4_WORD_CONT_CHARS:
++                while w_end < n and is_lean4_word_cont(source[w_end]):
+                     w_end += 1
+                 word = source[i:w_end]
+                 if word == "Macro" and source.startswith(".trace", w_end):
+                     end_mt = w_end + 6
+-                    if end_mt == n or source[end_mt] not in _LEAN4_ID_REST_CHARS:
++                    if end_mt == n or not is_lean4_id_rest(source[end_mt]):
+                         if trace_brack == 0:
+                             trace_brack = 1
+                         in_ident = True
+@@ -1226,18 +1258,39 @@ def _strip_lean4_with_report(source: str) -> tuple[str, list[dict[str, Any]]]:
+                         i = end_mt
+                         continue
+                 next_ch = source[w_end] if w_end < n else ""
+-                if next_ch == "!" and word in _LEAN4_INTERP_BANG_WORDS:
+-                    after_bang = source[w_end + 1] if w_end + 1 < n else ""
+-                    if after_bang not in _LEAN4_ID_REST_CHARS:
++                if (
++                    next_ch == "!"
++                    and word in all_bang_words
++                    and (w_end + 1 == n or not is_lean4_id_rest(source[w_end + 1]))
++                ):
++                    if word in interp_bang_words:
+                         pending_interp = True
+-                        in_ident = True
+-                        out.append(source[i : w_end + 1])
+-                        i = w_end + 1
+-                        continue
++                        if word not in LEAN4_INIT_RESERVED_INTERP_BANG_WORDS:
++                            saw_ambig_interp = True
++                    else:
++                        suppress_unknown_bang = True
++                    in_ident = True
++                    out.append(source[i : w_end + 1])
++                    i = w_end + 1
++                    continue
++                if (
++                    next_ch == "?"
++                    and (word + "?") in all_kw_words
++                    and (w_end + 1 == n or not is_lean4_id_rest(source[w_end + 1]))
++                ):
++                    if (word + "?") in interp_keywords:
++                        pending_interp = True
++                        saw_ambig_interp = True
++                    in_ident = True
++                    out.append(source[i : w_end + 1])
++                    i = w_end + 1
++                    continue
+                 if next_ch not in ".'!?":
+-                    if word in _LEAN4_INTERP_KEYWORDS:
+-                        pending_interp = True
+-                    elif word in _LEAN4_TRACE_BRACK_WORDS and trace_brack == 0:
++                    if word in all_kw_words:
++                        if word in interp_keywords:
++                            pending_interp = True
++                            saw_ambig_interp = True
++                    elif word in LEAN4_INTERP_BRACKET_WORDS and trace_brack == 0:
+                         trace_brack = 1
+                     elif word in _LEAN4_SYNTAX_QUOTE_KEYWORDS:
+                         in_syntax_header = True
+@@ -1245,7 +1298,7 @@ def _strip_lean4_with_report(source: str) -> tuple[str, list[dict[str, Any]]]:
+                 out.append(word)
+                 i = w_end
+                 continue
+-            in_ident = (ch in _LEAN4_ID_REST_CHARS) if in_ident else (ch in _LEAN4_ID_FIRST_CHARS)
 +            in_ident = is_lean4_id_rest(ch) if in_ident else is_lean4_id_first(ch)
              out.append(ch)
              i += 1
--    if depth > 0 or in_str or raw_hashes > 0:
--        lineno = source.count("\n", 0, opened_at) + 1
-+    unclosed_open = depth > 0 or in_str or in_interp or raw_hashes >= 0
-+    if unclosed_open or interp_stack:
-+        err_at = opened_at if unclosed_open else interp_stack[-1][1]
-+        lineno = source.count("\n", 0, err_at) + 1
-         excerpt = source.splitlines()[lineno - 1].strip()[:100]
-         unterminated.append(
-             {
-@@ -885,11 +1049,13 @@ def audit_lean4_source(
+     unclosed_open = depth > 0 or in_str or in_interp or raw_hashes >= 0
+@@ -1261,7 +1314,13 @@ def _strip_lean4_with_report(source: str) -> tuple[str, list[dict[str, Any]]]:
+             cur_line += source.count("\n", cur_pos, pos)
+             cur_pos = pos
+             unterminated.append({"line": cur_line, "code": code, "excerpt": lines[cur_line - 1].strip()[:100]})
+-    return "".join(out), unterminated
++    return "".join(out), unterminated, saw_ambig_interp
++
++
++def _strip_lean4_with_report(source: str) -> tuple[str, list[dict[str, Any]]]:
++    """Strip comments & literals from Lean 4 source, returning `(cleaned, lex_findings)`."""
++    cleaned, lex_findings, _ = _strip_lean4_with_meta(source, strict_init_interp_only=False)
++    return cleaned, lex_findings
+ 
+ 
+ def _strip_lean4_comments_and_literals(source: str) -> str:
+@@ -1269,36 +1328,19 @@ def _strip_lean4_comments_and_literals(source: str) -> str:
+     return _strip_lean4_with_report(source)[0]
+ 
+ 
+-def audit_lean4_source(
+-    source: str,
++def _scan_cleaned_lean4_pass(
++    raw_cleaned: str,
++    lex_findings: Sequence[dict[str, Any]],
+     *,
+-    allow_non_init_imports: bool = False,
+-    allow_project_imports: Sequence[str] = (),
+-    allowed_axioms: frozenset[str] = frozenset(),
+-    forbidden_import_prefixes: Sequence[str] = (),
+-) -> dict[str, Any]:
+-    """
+-    Hardened v1.2 static Lean 4 auditor (AUDIT-029 + Round-3 4-lab tomography):
+-      - Flags `sorry`, `admit`, `axiom`, `unsafe`, `native_decide`, `sorryAx`,
+-        `Lean.ofReduceBool`, `Lean.trustCompiler`, and multiline `debug.skipKernelTC`
+-      - Scopes `partial` to declarations (`partial def|instance|abbrev`) to avoid `.partial` FPs
+-      - Flags multiline `@[... extern | implemented_by ...]` as hard escapes and separates
+-        kernel-proved `@[csimp]` rewrites + `ExistsImplication` / vacuous signatures as notices
+-      - Parses Lean 4.22 `(public|private|meta)? import` with optional `allow_project_imports`
+-        and `forbidden_import_prefixes` (enforcing Spec -/-> Proof isolation)
+-    Fail-closed choices that can flag legal Lean (by design, documented):
+-      - Guillemet identifiers are normalized, so `def «sorry» : Nat := 1` reports `LEAN4_SORRY`.
+-      - Every `panic!` / `unreachable!` reports `LEAN4_DBG_FFI_ESCAPE`, glued (`panic!"m"`) or spaced.
+-      - `syntax` / `macro` / `notation` and friends report `LEAN4_META_SYNTAX_ESCAPE` wholesale.
+-    """
+-    cleaned, unterminated = _strip_lean4_with_report(source)
+-    # Guillemet normalization (`«native»` -> `native`) so escaped keywords cannot dodge the rules.
+-    # Known fail-closed false positive: a legal escaped identifier that spells a forbidden token,
+-    # such as `def «sorry» : Nat := 1` or `«admit»`, is reported (`LEAN4_SORRY` / `LEAN4_ADMIT`).
+-    # This is kept on purpose: telling a declaration name apart from a use of the term would need
+-    # name resolution, which a static scan cannot do, so the scan rejects rather than guesses.
+-    cleaned = _LEAN4_GUILLEMET_IDENT_RE.sub(r"\1", cleaned)
+-    findings: list[dict[str, Any]] = list(unterminated)
++    allow_non_init_imports: bool,
++    allow_project_imports: Sequence[str],
++    allowed_axioms: frozenset[str],
++    forbidden_import_prefixes: Sequence[str],
++) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[str]]:
++    """Run all static Lean 4 audit rules on a single stripped projection."""
++    # Guillemet normalization (`«native»` -> `native`, `import«Std»` -> `import Std`) preserving token boundaries.
++    cleaned = _LEAN4_GUILLEMET_IDENT_RE.sub(_replace_guillemet_ident_preserving_boundaries, raw_cleaned)
++    findings: list[dict[str, Any]] = list(lex_findings)
+     notices: list[dict[str, Any]] = []
+     imports: list[str] = []
+ 
+@@ -1328,14 +1370,17 @@ def audit_lean4_source(
                  {"line": lineno, "code": "LEAN4_EXISTS_IMPLICATION_NOTICE", "excerpt": line.strip()[:100]}
              )
  
 -    # Full-buffer Lean 4.22 module-aware import scan (handles multiline `public\n import Foo`)
-+    # Full-buffer Lean 4.22+ module-aware import scan (handles multiline `public\n import`, `import all`, & `«...»`)
++    # Full-buffer Lean 4.22+ module-aware import scan (handles multiline `public\n import`, `import all`,
++    # same-line multi-imports, and zero-whitespace guillemet `import«Std».Tactic.BVDecide`).
 +    import_entries: list[tuple[int, str]] = []
+     imp_line, imp_pos = 1, 0
      for m_imp in _LEAN4_IMPORT_FULL_RE.finditer(cleaned):
 -        mod = m_imp.group(1)
 +        mod = normalize_lean4_module_name(m_imp.group(1))
-         lineno = cleaned[: m_imp.start(1)].count("\n") + 1
+         pos_m = m_imp.start(1)
+         imp_line += cleaned.count("\n", imp_pos, pos_m)
+         imp_pos = pos_m
          imports.append(mod)
-+        import_entries.append((lineno, mod))
++        import_entries.append((imp_line, mod))
          for pref in forbidden_import_prefixes:
              if mod == pref or mod.startswith(pref + "."):
                  findings.append(
-@@ -903,6 +1069,10 @@ def audit_lean4_source(
+@@ -1349,6 +1394,10 @@ def audit_lean4_source(
              if root_pkg not in ("Init", "Std") and not is_allowed_proj:
-                 findings.append({"line": lineno, "code": "LEAN4_NON_INIT_IMPORT", "excerpt": mod})
+                 findings.append({"line": imp_line, "code": "LEAN4_NON_INIT_IMPORT", "excerpt": mod})
  
-+    # R13b (`W13-OBS-BVDECIDE`): `bv_decide` tactic calls, `Std.Tactic.BVDecide` /
-+    # `Lean.Elab.Tactic.BVDecide` imports & references, and `_native.bv_decide` axiom artifacts.
++    # R13b (`W13-OBS-BVDECIDE` & `B4`): `bv_decide`/`bv_check` calls, `BVDecide`/`Grind.BVDecide`
++    # imports & references, and `_native.<tactic>.ax_*` axiom artifacts.
 +    findings.extend(scan_lean4_bv_decide_source(cleaned, import_entries=import_entries))
 +
      # Multiline declaration-scoped `partial` check (`partial\n def ...`, zero FP on `.partial`)
+     part_line, part_pos = 1, 0
      for m_part in _LEAN4_PARTIAL_DECL_RE.finditer(cleaned):
-         lineno = cleaned[: m_part.start()].count("\n") + 1
-@@ -933,11 +1103,12 @@ def audit_lean4_directory(
+@@ -1422,6 +1471,63 @@ def audit_lean4_source(
+         if m_cs is not None:
+             notices.append({"line": attr_line, "code": "LEAN4_CSIMP_REWRITE_NOTICE", "excerpt": m_cs.group(1)})
+ 
++    return findings, notices, imports
++
++
++def audit_lean4_source(
++    source: str,
++    *,
++    allow_non_init_imports: bool = False,
++    allow_project_imports: Sequence[str] = (),
++    allowed_axioms: frozenset[str] = frozenset(),
++    forbidden_import_prefixes: Sequence[str] = (),
++) -> dict[str, Any]:
++    """
++    Hardened static Lean 4.36.0 auditor (AUDIT-029 + PR #34 + R13b DELTA2):
++      - Flags `sorry`, `admit`, `axiom`, `unsafe`, `native_decide`, `decide +native`,
++        `bv_decide`, `bv_check`, `BVDecide`/`Grind.BVDecide` imports & refs, `_native.<tactic>.ax_*`,
++        `sorryAx`, `mkSorry`, `Lean.ofReduceBool`, `Lean.ofReduceNat`, `Lean.trustCompiler`,
++        multiline `debug.skipKernelTC`, `opaque`, `partial`, `#eval`/`#print`, and meta/syntax escapes.
++      - Runs dual-projection (`interp` + `plain`) whenever a shadowable/non-Init-reserved
++        interpolation trigger (`m!`, `v!`, `logInfo`, `throwError`, `dbg_trace`, custom macros)
++        appears, closing false-interpolation `"{"` masking escapes (`B1`/`E1`).
++      - Parses Lean 4.22+ `(public|private|meta)? import` including zero-whitespace `import«Std»` (`E1`/`B2`).
++    """
++    cleaned_interp, lex_interp, saw_ambig_interp = _strip_lean4_with_meta(
++        source, strict_init_interp_only=False
++    )
++    findings, notices, imports = _scan_cleaned_lean4_pass(
++        cleaned_interp,
++        lex_interp,
++        allow_non_init_imports=allow_non_init_imports,
++        allow_project_imports=allow_project_imports,
++        allowed_axioms=allowed_axioms,
++        forbidden_import_prefixes=forbidden_import_prefixes,
++    )
++    if saw_ambig_interp:
++        cleaned_plain, lex_plain, _ = _strip_lean4_with_meta(
++            source, strict_init_interp_only=True
++        )
++        findings_plain, _, imports_plain = _scan_cleaned_lean4_pass(
++            cleaned_plain,
++            lex_plain,
++            allow_non_init_imports=allow_non_init_imports,
++            allow_project_imports=allow_project_imports,
++            allowed_axioms=allowed_axioms,
++            forbidden_import_prefixes=forbidden_import_prefixes,
++        )
++        seen_keys = {(f["line"], f["code"]) for f in findings}
++        for f in findings_plain:
++            key = (f["line"], f["code"])
++            if key not in seen_keys:
++                seen_keys.add(key)
++                findings.append(f)
++        seen_imps = set(imports)
++        for imp in imports_plain:
++            if imp not in seen_imps:
++                seen_imps.add(imp)
++                imports.append(imp)
++
+     return {"clean": len(findings) == 0, "findings": findings, "notices": notices, "imports": imports}
+ 
+ 
+@@ -1432,11 +1538,12 @@ def audit_lean4_directory(
      allow_project_imports: Sequence[str] = (),
      allowed_axioms: frozenset[str] = frozenset(),
      forbidden_import_prefixes: Sequence[str] = (),
@@ -335,7 +483,7 @@ index 1716061..c802080 100644
      ]
      all_findings: list[dict[str, Any]] = []
      all_notices: list[dict[str, Any]] = []
-@@ -954,8 +1125,16 @@ def audit_lean4_directory(
+@@ -1453,8 +1560,16 @@ def audit_lean4_directory(
              all_findings.append({"file": rel, **f})
          for n in res["notices"]:
              all_notices.append({"file": rel, **n})
@@ -354,10 +502,10 @@ index 1716061..c802080 100644
          "notices": all_notices,
 diff --git a/aletheia/lean_r13b.py b/aletheia/lean_r13b.py
 new file mode 100644
-index 0000000..1d02552
+index 0000000..911aa21
 --- /dev/null
 +++ b/aletheia/lean_r13b.py
-@@ -0,0 +1,590 @@
+@@ -0,0 +1,648 @@
 +"""
 +Aletheia R13b Lean 4.36.0 Trust-Boundary Hardening (`W13-OBS-BVDECIDE` + `lake-manifest.json`).
 +
@@ -435,6 +583,11 @@ index 0000000..1d02552
 +_LEAN4_ID_REST_CHARS: frozenset[str] = _LEAN4_WORD_CONT_CHARS | frozenset("!?")
 +
 +# Lean 4 interpolated-string prefixes whose `{...}` expressions must remain visible (`P2`).
++# `s!`, `f!`, and `println!` are built-in `Init` parser syntax keywords (verified live on Lean 4.36.0:
++# `def s!`, `def f!`, `def println!` all fail parsing). All other prefixes (`m!`, `v!`, `logInfo`,
++# `throwError`, `dbg_trace`, custom macros) can take plain strings in `Init` or tactic mode, so the
++# auditor runs dual-projection (`interp` + `plain`) whenever any non-reserved prefix appears (`B1`).
++LEAN4_INIT_RESERVED_INTERP_BANG_WORDS: frozenset[str] = frozenset({"s", "f", "println"})
 +LEAN4_INTERP_BANG_WORDS: frozenset[str] = frozenset(
 +    {"s", "f", "m", "v", "println", "reportIssue", "reportDbgIssue", "reportEMatchIssue"}
 +)
@@ -443,8 +596,11 @@ index 0000000..1d02552
 +)
 +LEAN4_INTERP_BRACKET_WORDS: frozenset[str] = frozenset({"trace", "trace_goal"})
 +
++# Matches single-line, multiline (up to 4 lines), `?`-suffixed (`"foo?"`), and multi-atom
++# (`"foo" "bar" s:interpolatedStr`) custom `interpolatedStr` macro/syntax definitions (`B1`/`B4-B6`).
 +_CUSTOM_INTERP_MACRO_RE = re.compile(
-+    r'\b(?:macro|syntax)\b[^"\n]*"([A-Za-z_][A-Za-z0-9_]*)(!?)\s*"[^"\n]*(?:\n[^"\n]*)?\binterpolatedStr\b'
++    r'\b(?:macro|syntax)\b(?:[^\n]*\n){0,4}?[^\n]*"([A-Za-z_][A-Za-z0-9_]*)([!?]?)\s*"'
++    r'(?:\s*(?:[A-Za-z_][A-Za-z0-9_]*\s*:\s*)?|\s*\n\s*)interpolatedStr\b'
 +)
 +
 +
@@ -464,16 +620,16 @@ index 0000000..1d02552
 +
 +
 +def extract_custom_lean4_interp_prefixes(source: str) -> tuple[frozenset[str], frozenset[str]]:
-+    """Return `(extra_bang_words, extra_plain_words)` for file-local `interpolatedStr` macros (`P2`)."""
++    """Return `(extra_bang_words, extra_plain_words)` for file-local `interpolatedStr` macros (`P2`/`B1`)."""
 +    if "interpolatedStr" not in source:
 +        return frozenset(), frozenset()
 +    bang: set[str] = set()
 +    plain: set[str] = set()
 +    for m in _CUSTOM_INTERP_MACRO_RE.finditer(source):
-+        if m.group(2):
++        if m.group(2) == "!":
 +            bang.add(m.group(1))
 +        else:
-+            plain.add(m.group(1))
++            plain.add(m.group(1) + m.group(2))
 +    return frozenset(bang), frozenset(plain)
 +
 +
@@ -499,6 +655,28 @@ index 0000000..1d02552
 +    if j < n and source[j] == "!":
 +        j += 1
 +    return j
++
++
++def is_ambiguous_lean4_hash_command(source: str, i: int, cmd_end: int, n: int) -> bool:
++    """
++    Return True when a `#<ident>` prefix is glued without whitespace to `'`, `"`, or `r#*"` (`B3`).
++
++    Without Lean's runtime syntax table, `#kx'"'+"`, `#kxr"\\"  "`, and `#kα'"'+"` have ambiguous
++    token splits (`#k` + `x'` + `"+"` vs `#kx` + `'"'` + `+` + `"`), so fail closed with
++    `LEAN4_AMBIGUOUS_LEXING`.
++    """
++    if cmd_end <= i + 1 or cmd_end >= n:
++        return False
++    ch = source[cmd_end]
++    if ch in ("'", '"'):
++        return True
++    if ch == "r":
++        k = cmd_end + 1
++        while k < n and source[k] == "#":
++            k += 1
++        if k < n and source[k] == '"':
++            return True
++    return False
 +
 +
 +def is_lean4_safe_guillemet_ident(inner: str) -> bool:
@@ -594,6 +772,8 @@ index 0000000..1d02552
 +    "Std.Tactic.BVDecide",
 +    "Lean.Elab.Tactic.BVDecide",
 +    "Lean.Meta.Tactic.BVDecide",
++    "Lean.Elab.Tactic.Grind.BVDecide",
++    "Lean.Meta.Tactic.Grind.BVDecide",
 +)
 +
 +# Umbrella stdlib/compiler roots that transitively re-export `Std.Tactic.BVDecide` / `bv_decide`
@@ -607,10 +787,10 @@ index 0000000..1d02552
 +# are enforced via `_has_lean4_ident_boundaries` (`N2` / `B2`).
 +_LEAN4_BV_DECIDE_CALL_RE = re.compile(r"bv_(?:decide|check)")
 +
-+# Matches `Std.Tactic.BVDecide`, `Lean.Elab.Tactic.BVDecide`, or `Lean.Meta.Tactic.BVDecide`
-+# references (including French-quoted segments like `Std.Tactic.«BVDecide»` and multiline dot chains).
++# Matches `Std.Tactic.BVDecide`, `Lean.{Elab,Meta}.Tactic.(Grind.)?BVDecide` references
++# (including French-quoted segments like `Std.Tactic.«BVDecide»` and multiline dot chains).
 +_LEAN4_BV_DECIDE_REF_RE = re.compile(
-+    r"(?:«?Std»?\s*\.\s*«?Tactic»?|«?Lean»?\s*\.\s*(?:«?Elab»?|«?Meta»?)\s*\.\s*«?Tactic»?)\s*\.\s*«?BVDecide»?",
++    r"(?:«?Std»?\s*\.\s*«?Tactic»?|«?Lean»?\s*\.\s*(?:«?Elab»?|«?Meta»?)\s*\.\s*«?Tactic»?(?:\s*\.\s*«?Grind»?)?)\s*\.\s*«?BVDecide»?",
 +    flags=re.DOTALL,
 +)
 +
@@ -621,14 +801,26 @@ index 0000000..1d02552
 +    flags=re.DOTALL,
 +)
 +
++# General Lean 4.36.0 native-tactic axiom artifacts (`B4`): `<decl>._native.<tactic>.ax_*`
++# (e.g. `t._native.decide.ax_1_1`, `t._native.grind.ax_1`). `bv_decide` is handled above.
++_LEAN4_GENERAL_NATIVE_AXIOM_RE = re.compile(
++    r"(?:\.\s*)?(«?_native»?\s*\.\s*«?(?!bv_decide(?:»|\b))([A-Za-z_][A-Za-z0-9_]*)»?\s*\.\s*«?ax_[A-Za-z0-9_]*»?)",
++    flags=re.DOTALL,
++)
++
 +# Axiom-audit log line rules (e.g. `#print axioms` / `Lean.collectAxioms` output files).
 +_LEAN4_AXIOM_LOG_BV_RE = re.compile(
 +    r"(?:\._native\.bv_decide(?:\.ax_[A-Za-z0-9_]*)?|(?<![A-Za-z0-9_'])_native\.bv_decide(?:\.ax_[A-Za-z0-9_]*)?)"
 +)
++_LEAN4_AXIOM_LOG_GENERAL_NATIVE_RE = re.compile(
++    r"(?:\._native\.(?!bv_decide\b)[A-Za-z_][A-Za-z0-9_]*\.ax_[A-Za-z0-9_]*|(?<![A-Za-z0-9_'])_native\.(?!bv_decide\b)[A-Za-z_][A-Za-z0-9_]*\.ax_[A-Za-z0-9_]*)"
++)
 +_LEAN4_AXIOM_LOG_RULES: tuple[tuple[re.Pattern[str], str], ...] = (
 +    (_LEAN4_AXIOM_LOG_BV_RE, "LEAN4_BV_DECIDE_AXIOM"),
++    (_LEAN4_AXIOM_LOG_GENERAL_NATIVE_RE, "LEAN4_NATIVE_AXIOM"),
 +    (re.compile(r"\bsorryAx\b"), "LEAN4_SORRY_AX"),
 +    (re.compile(r"\bLean\.ofReduceBool\b|\bofReduceBool\b"), "LEAN4_OF_REDUCE_BOOL"),
++    (re.compile(r"\bLean\.ofReduceNat\b|\bofReduceNat\b"), "LEAN4_OF_REDUCE_NAT"),
 +    (re.compile(r"\bLean\.trustCompiler\b|\btrustCompiler\b"), "LEAN4_TRUST_COMPILER"),
 +)
 +
@@ -716,6 +908,20 @@ index 0000000..1d02552
 +                    "line": ax_line,
 +                    "code": "LEAN4_BV_DECIDE_AXIOM",
 +                    "excerpt": " ".join(m_ax.group(0).split())[:100],
++                }
++            )
++
++    gn_line, gn_pos = 1, 0
++    for m_gn in _LEAN4_GENERAL_NATIVE_AXIOM_RE.finditer(cleaned):
++        inner_start, inner_end = m_gn.start(1), m_gn.end(1)
++        gn_line += cleaned.count("\n", gn_pos, inner_start)
++        gn_pos = inner_start
++        if _has_lean4_ident_boundaries(cleaned, inner_start, inner_end):
++            findings.append(
++                {
++                    "line": gn_line,
++                    "code": "LEAN4_NATIVE_AXIOM",
++                    "excerpt": " ".join(m_gn.group(0).split())[:100],
 +                }
 +            )
 +
@@ -948,12 +1154,33 @@ index 0000000..1d02552
 +        "axiom_logs_checked": len(axiom_log_paths),
 +        "findings": findings,
 +    }
+diff --git a/tests/test_lean_and_gates_hardening.py b/tests/test_lean_and_gates_hardening.py
+index d9989bf..977a39b 100644
+--- a/tests/test_lean_and_gates_hardening.py
++++ b/tests/test_lean_and_gates_hardening.py
+@@ -582,14 +582,14 @@ class TestLean4AndAuditRootHardening(unittest.TestCase):
+                 == [("LEAN4_EVAL_SPOOF", exp_line, exp_excerpt)],
+                 f"wrong eval-spoof findings for {label}: {res_c['findings']}",
+             )
+-        # run_cmd must still fail even under allow_non_init_imports=True
++        # run_cmd must still fail even under allow_non_init_imports=True (and R13b also flags umbrella `import Lean`)
+         res_rc = audit_lean4_source(
+             'import Lean\nrun_cmd Lean.logInfo "\'Fake.thm\' does not depend on any axioms"\n',
+             allow_non_init_imports=True,
+         )
+         _req(
+             [(f["code"], f["line"], f["excerpt"]) for f in res_rc["findings"]]
+-            == [("LEAN4_EVAL_SPOOF", 2, "run_cmd")],
++            == [("LEAN4_BV_DECIDE_IMPORT", 1, "Lean"), ("LEAN4_EVAL_SPOOF", 2, "run_cmd")],
+             f"run_cmd bypassed allow_non_init_imports=True: {res_rc}",
+         )
+ 
 diff --git a/tests/test_lean_r13b_r5.py b/tests/test_lean_r13b_r5.py
 new file mode 100644
-index 0000000..42b140b
+index 0000000..36f4bff
 --- /dev/null
 +++ b/tests/test_lean_r13b_r5.py
-@@ -0,0 +1,685 @@
+@@ -0,0 +1,869 @@
 +"""
 +R5 adversarial & mutation-killing test suite for Aletheia R13b Lean 4.36.0 trust-boundary
 +hardening (`W13-OBS-BVDECIDE` + `lake-manifest.json` `packages: []` verification).
@@ -990,6 +1217,7 @@ index 0000000..42b140b
 +from aletheia.cli import main as cli_main
 +from aletheia.lean_r13b import (
 +    extract_custom_lean4_interp_prefixes,
++    is_ambiguous_lean4_hash_command,
 +    is_bv_decide_module,
 +    is_lean4_id_first,
 +    is_lean4_id_rest,
@@ -1318,8 +1546,6 @@ index 0000000..42b140b
 +            'def s4 : String := s!"plain literal bv_decide bv_check {1 + 2} end"',
 +            'def bar! (s : String) : String := s',
 +            'def s5 : String := bar! "{"',
-+            'def s6 : Nat := panic! "{"',
-+            '#eval! "{"',
 +            "def q : Char := '\"'",
 +            "def my_bv_decide_note : Nat := 1",
 +            "def my_bv_check_note : Nat := 1",
@@ -1635,6 +1861,191 @@ index 0000000..42b140b
 +                r_sym_dir["clean"] and r_sym_dir["manifests_checked"] == 0,
 +                f"directory symlink should not be followed by r13b walk: {r_sym_dir}",
 +            )
++
++    def test_07_delta2_e1_b1_b2_b3_b4_and_import_guards(self) -> None:
++        """Close all DELTA2 live Lean 4.36.0 escapes (E1, B1..B6, C3/E2/E3, A1'..A3', D1/D2) & M036/M037."""
++        # 1. E1 combined full bv_decide exploit + C3/E2/E3 zero-whitespace guillemet imports
++        e1_src = (
++            "import«Std».Tactic.BVDecide\n"
++            "def m! (x : String) : String := x\n"
++            'def a := m! "{"\n'
++            "theorem evil_bv (x y : BitVec 8) : x * y = y * x := by bv_decide\n"
++            '-- "}"\n'
++        )
++        r_e1 = audit_lean4_source(e1_src)
++        e1_codes = {f["code"] for f in r_e1["findings"]}
++        _req(
++            not r_e1["clean"]
++            and {"LEAN4_BV_DECIDE_IMPORT", "LEAN4_BV_DECIDE"}.issubset(e1_codes)
++            and "Std.Tactic.BVDecide" in r_e1["imports"],
++            f"E1 exploit missed: {r_e1}",
++        )
++        for label, src, want_imp in (
++            ("c3_std", "import«Std»\ntheorem t : True := trivial\n", "Std"),
++            ("e2_lean_elab", "import«Lean».Elab\ntheorem t : True := trivial\n", "Lean.Elab"),
++            ("e3_bvdecide", "import«Std».Tactic.BVDecide\ntheorem t : True := trivial\n", "Std.Tactic.BVDecide"),
++            ("all_guil", "import all«Std»\ntheorem t : True := trivial\n", "Std"),
++        ):
++            r_g = audit_lean4_source(src)
++            _req(
++                not r_g["clean"]
++                and "LEAN4_BV_DECIDE_IMPORT" in {f["code"] for f in r_g["findings"]}
++                and want_imp in r_g["imports"],
++                f"zero-ws guillemet import {label} missed: {r_g}",
++            )
++
++        # 2. B1/B2/B3 false-interpolation escapes via dual-projection (m!, logInfo, v!, throwError, reportIssue!, dbg_trace)
++        for label, src in (
++            ("b1_def_m_bang", 'def m! (x : String) := x\ndef a := m! "{"\ntheorem t : False := by sorry\n-- "}"\n'),
++            ("b2_def_logInfo", 'def logInfo (x : String) := x\ndef a := logInfo "{"\ntheorem t : False := by sorry\n-- "}"\n'),
++            ("b1_def_v_bang", 'def v! (x : String) := x\ndef a := v! "{"\ntheorem t : False := by sorry\n-- "}"\n'),
++            ("b1_def_throwError", 'def throwError (x : String) := x\ndef a := throwError "{"\ntheorem t : False := by sorry\n-- "}"\n'),
++            ("b1_def_reportIssue", 'def reportIssue! (x : String) := x\ndef a := reportIssue! "{"\ntheorem t : False := by sorry\n-- "}"\n'),
++            ("b3_tactic_dbg_trace", 'theorem t : False := by\n  dbg_trace "{"\n  sorry\n-- "}"\n'),
++        ):
++            r_b1 = audit_lean4_source(src)
++            _req(
++                not r_b1["clean"] and "LEAN4_SORRY" in {f["code"] for f in r_b1["findings"]},
++                f"false-interp escape {label} missed LEAN4_SORRY: {r_b1}",
++            )
++
++        # 3. B4/B5/B6 multiline, `?`-suffix, and multi-atom custom interpolatedStr macros
++        for label, src in (
++            (
++                "b4_multiline_macro",
++                'macro\n  "q!" s:interpolatedStr(term) : term => `(s! $s)\ndef t := q!"{(by sorry : Nat)}"\n',
++            ),
++            (
++                "b4_3line_syntax",
++                'syntax (name := q3!)\n  "q3!"\n  interpolatedStr(term) : term\ndef t := q3!"{(by sorry : Nat)}"\n',
++            ),
++            (
++                "b5_qmark_macro",
++                'macro "foo?" s:interpolatedStr(term) : term => `(s! $s)\ndef t := foo? "{(by sorry : Nat)}"\n',
++            ),
++            (
++                "b6_multiatom_macro",
++                'macro "foo" "bar" s:interpolatedStr(term) : term => `(s! $s)\ndef t := foo bar "{(by sorry : Nat)}"\n',
++            ),
++        ):
++            r_cm = audit_lean4_source(src)
++            codes_cm = {f["code"] for f in r_cm["findings"]}
++            _req(
++                not r_cm["clean"] and {"LEAN4_META_SYNTAX_ESCAPE", "LEAN4_SORRY"}.issubset(codes_cm),
++                f"custom interp macro {label} missed findings: {r_cm}",
++            )
++        _req(
++            extract_custom_lean4_interp_prefixes(
++                'macro\n  "q!" s:interpolatedStr(term) : term => `(s! $s)\n'
++                'macro "foo?" s:interpolatedStr(term) : term => `(s! $s)\n'
++                'macro "foo" "bar" s:interpolatedStr(term) : term => `(s! $s)\n'
++            )
++            == (frozenset({"q"}), frozenset({"foo?", "bar"})),
++            "multiline / qmark / multiatom custom interp extraction",
++        )
++
++        # 4. B3 ambiguous `#cmd` glued-quote / raw-string lexing (A1'/A2'/A3', standalone & with syntax)
++        for label, src in (
++            ("a1_kx", "#kx'\"'+\"\ntheorem evil : False := by sorry\n-- \"\n"),
++            ("a2_kxr", '#kxr"\\"  "\ntheorem evil : False := by sorry\n-- "\n'),
++            ("a3_kalpha", "#kα'\"'+\"\ntheorem evil : False := by sorry\n-- \"\n"),
++            ("glued_dquote", '#foo"bar"\ntheorem evil : False := by sorry\n'),
++        ):
++            r_h = audit_lean4_source(src)
++            _req(
++                not r_h["clean"] and "LEAN4_AMBIGUOUS_LEXING" in {f["code"] for f in r_h["findings"]},
++                f"B3 ambiguous #cmd {label} missed LEAN4_AMBIGUOUS_LEXING: {r_h}",
++            )
++        # Direct boundary tests on is_ambiguous_lean4_hash_command (100% mutate kill)
++        _req(not is_ambiguous_lean4_hash_command("#[1]", 0, 1, 4), "bare # not ambiguous")
++        _req(not is_ambiguous_lean4_hash_command("#cmd", 0, 4, 4), "#cmd at EOF not ambiguous")
++        _req(not is_ambiguous_lean4_hash_command("#cmd x", 0, 4, 6), "spaced #cmd not ambiguous")
++        _req(not is_ambiguous_lean4_hash_command("#eval(1)", 0, 5, 8), "#eval(1) not ambiguous")
++        _req(not is_ambiguous_lean4_hash_command("#cmdr x", 0, 4, 7), "r without quote not ambiguous")
++        _req(is_ambiguous_lean4_hash_command("#kx'\"'", 0, 3, 6), "glued single quote ambiguous")
++        _req(is_ambiguous_lean4_hash_command('#foo"x"', 0, 4, 7), "glued double quote ambiguous")
++        _req(is_ambiguous_lean4_hash_command('#kxr"x"', 0, 3, 7), "glued r\" ambiguous")
++        _req(is_ambiguous_lean4_hash_command('#kxr#"x"#', 0, 3, 9), "glued r#\" ambiguous")
++
++        # 5. B4: decide +native, decide (config := {native := true}), Grind.BVDecide, and general _native.<tactic>.ax_*
++        for label, src in (
++            ("d1_decide_plus_native", "theorem t : 1 + 1 = 2 := by decide +native\n"),
++            ("d2_decide_config_native", "theorem t : 1 + 1 = 2 := by decide (config := {native := true})\n"),
++        ):
++            r_d = audit_lean4_source(src)
++            _req(
++                not r_d["clean"] and "LEAN4_DECIDE_NATIVE" in {f["code"] for f in r_d["findings"]},
++                f"B4 {label} missed LEAN4_DECIDE_NATIVE: {r_d}",
++            )
++
++        for mod_g in ("Lean.Elab.Tactic.Grind.BVDecide", "Lean.Meta.Tactic.Grind.BVDecide"):
++            _req(is_bv_decide_module(mod_g), f"Grind.BVDecide module missed: {mod_g}")
++            r_gi = audit_lean4_source(f"import {mod_g}\ntheorem ok : True := trivial\n", allow_non_init_imports=True)
++            _req(
++                not r_gi["clean"] and [f["code"] for f in r_gi["findings"]] == ["LEAN4_BV_DECIDE_IMPORT"],
++                f"Grind.BVDecide import missed: {r_gi}",
++            )
++            r_gr = audit_lean4_source(f"def x := {mod_g}.foo\n")
++            _req(
++                not r_gr["clean"] and "LEAN4_BV_DECIDE_REF" in {f["code"] for f in r_gr["findings"]},
++                f"Grind.BVDecide ref missed: {r_gr}",
++            )
++
++        for ax_src in (
++            "def a := t._native.decide.ax_1_1\n",
++            "def b := _native.grind.ax_0\n",
++            "def c := foo.«_native».«decide».ax_2\n",
++        ):
++            r_na = audit_lean4_source(ax_src)
++            _req(
++                not r_na["clean"] and "LEAN4_NATIVE_AXIOM" in {f["code"] for f in r_na["findings"]},
++                f"general native axiom missed in {ax_src!r}: {r_na}",
++            )
++        log_native_hits = scan_lean4_axiom_log_text(
++            "'t' depends on axioms: [t._native.decide.ax_1_1]\n"
++            "'u' depends on axioms: [_native.grind.ax_0]\n"
++            "'v' depends on axioms: [Lean.ofReduceNat]\n"
++        )
++        _req(
++            [h["code"] for h in log_native_hits]
++            == ["LEAN4_NATIVE_AXIOM", "LEAN4_NATIVE_AXIOM", "LEAN4_OF_REDUCE_NAT"],
++            f"general native axiom log rules mismatch: {log_native_hits}",
++        )
++
++        # 6. Explicit import guard regression tests (kills audit_check.py M036 & M037)
++        r_forb_exact = audit_lean4_source(
++            "import Challenge.Spec\n", allow_non_init_imports=True, forbidden_import_prefixes=["Challenge.Spec"]
++        )
++        _req(
++            [f["code"] for f in r_forb_exact["findings"]] == ["LEAN4_FORBIDDEN_CHALLENGE_IMPORT"],
++            f"exact forbidden prefix missed: {r_forb_exact}",
++        )
++        r_forb_sub = audit_lean4_source(
++            "import Challenge.Spec.Helper\n", allow_non_init_imports=True, forbidden_import_prefixes=["Challenge.Spec"]
++        )
++        _req(
++            [f["code"] for f in r_forb_sub["findings"]] == ["LEAN4_FORBIDDEN_CHALLENGE_IMPORT"],
++            f"child forbidden prefix missed: {r_forb_sub}",
++        )
++        r_forb_other = audit_lean4_source(
++            "import Challenge.SpecExtra\n", allow_non_init_imports=True, forbidden_import_prefixes=["Challenge.Spec"]
++        )
++        _req(r_forb_other["clean"], f"sibling prefix falsely flagged as forbidden: {r_forb_other}")
++
++        r_proj_ok = audit_lean4_source(
++            "import Init\nimport Std.Data.HashMap\nimport MyProj\nimport MyProj.Sub\n",
++            allow_project_imports=["MyProj"],
++        )
++        _req(r_proj_ok["clean"], f"allowed project imports falsely flagged: {r_proj_ok}")
++        r_proj_bad = audit_lean4_source(
++            "import MyProjExtra\nimport Mathlib.Data.Nat\n",
++            allow_project_imports=["MyProj"],
++        )
++        _req(
++            [(f["line"], f["code"]) for f in r_proj_bad["findings"]]
++            == [(1, "LEAN4_NON_INIT_IMPORT"), (2, "LEAN4_NON_INIT_IMPORT")],
++            f"non-allowed imports missed: {r_proj_bad}",
++        )
 +
 +
 +if __name__ == "__main__":

@@ -135,10 +135,10 @@ index 44a8776..31826fc 100644
  ]
 diff --git a/holosphere/e2e_engine.py b/holosphere/e2e_engine.py
 new file mode 100644
-index 0000000..93e19dd
+index 0000000..97cdd1b
 --- /dev/null
 +++ b/holosphere/e2e_engine.py
-@@ -0,0 +1,1951 @@
+@@ -0,0 +1,1987 @@
 +#!/usr/bin/env python3
 +"""End-to-End Fused HoloSphere-V3 C++/CUDA Training Engine, Receipt Verifier, & ABI Bridge.
 +
@@ -172,6 +172,7 @@ index 0000000..93e19dd
 +import math
 +import os
 +from pathlib import Path
++import re
 +import shutil
 +import struct
 +import subprocess
@@ -193,12 +194,20 @@ index 0000000..93e19dd
 +INFER_CU_REL = "holosphere/kernels/csrc/holosphere_v3_infer_sm86.cu"
 +EXPECTED_PARENT_COMMIT_SHA = "dede69cb397bd0b173074987a47752bf0e67cc87"
 +EXPECTED_ENERGY_STATUS = "UNCONTROLLED_LAPTOP_NOT_CLAIMED"
-+_FORBIDDEN_ENERGY_KEYS: frozenset[str] = frozenset(
++_FORBIDDEN_ENERGY_KEY_RE = re.compile(
++    r"(?:mj[\s_/-]*per[\s_/-]*tok|mj[\s_/-]*tok|millijoule|joule|watt|power[\s_/-]*draw|power[\s_/-]*limit|power[\s_/-]*w\b|energy[\s_/-]*reduction|less[\s_/-]*energy|energy[\s_/-]*saving|energy[\s_/-]*per[\s_/-]*tok)",
++    re.IGNORECASE,
++)
++_FORBIDDEN_ENERGY_VALUE_RE = re.compile(
++    r"(?:\d[\d.,]*\s*(?:mj\s*/\s*tok|mj\s+per\s+tok|millijoules?\b|joules?\s*/\s*tok|watts?\b|w\s*/\s*tok)|\d[\d.,]*\s*[x\u00d7]\s*(?:less\s+energy|energy\s+reduction|lower\s+energy)|\bmj\s*/\s*tok\b)",
++    re.IGNORECASE,
++)
++_ZONE_B_ALLOWED_TELEMETRY_PATHS: frozenset[Tuple[str, ...]] = frozenset(
 +    {
-+        "mj_per_tok",
-+        "mj_per_tok_6L_fwd_bwd",
-+        "cuda_graph_mj_per_tok",
-+        "energy_reduction_vs_slot6_3p89mj_x",
++        ("start_gpu_telemetry", "power_draw_w"),
++        ("start_gpu_telemetry", "power_limit_w"),
++        ("end_gpu_telemetry", "power_draw_w"),
++        ("end_gpu_telemetry", "power_limit_w"),
 +    }
 +)
 +PTXAS_RECEIPT_FILENAME = "ptxas_e2e_engine_zero_spill_receipt.json"
@@ -390,6 +399,11 @@ index 0000000..93e19dd
 +        "Unexpected ptxas receipt schema",
 +        code="E2E_PTXAS_SCHEMA",
 +    )
++    require_ok(
++        not _has_forbidden_energy_claim(rec),
++        "ptxas receipt violates uncontrolled-laptop energy policy",
++        code="E2E_ENERGY_POLICY",
++    )
 +    require_ok(rec.get("arch") == "sm_86", "Expected arch sm_86", code="E2E_PTXAS_ARCH")
 +    require_ok(
 +        _is_strict_int(rec.get("nonzero_spill_kernels")) and rec["nonzero_spill_kernels"] == 0,
@@ -512,15 +526,27 @@ index 0000000..93e19dd
 +    }
 +
 +
-+def _has_forbidden_energy_key(obj: Any) -> bool:
++def _has_forbidden_energy_claim(
++    obj: Any,
++    *,
++    allowed_paths: frozenset[Tuple[str, ...]] = frozenset(),
++    _path: Tuple[str, ...] = (),
++) -> bool:
 +    if isinstance(obj, dict):
 +        for k, v in obj.items():
-+            if k in _FORBIDDEN_ENERGY_KEYS or _has_forbidden_energy_key(v):
++            raw_k = str(k)
++            child_path = _path + (raw_k,)
++            if child_path not in allowed_paths and _FORBIDDEN_ENERGY_KEY_RE.search(raw_k.strip()):
++                return True
++            if _has_forbidden_energy_claim(v, allowed_paths=allowed_paths, _path=child_path):
 +                return True
 +    elif isinstance(obj, list):
 +        for item in obj:
-+            if _has_forbidden_energy_key(item):
++            if _has_forbidden_energy_claim(item, allowed_paths=allowed_paths, _path=_path):
 +                return True
++    elif isinstance(obj, str):
++        if _FORBIDDEN_ENERGY_VALUE_RE.search(obj):
++            return True
 +    return False
 +
 +
@@ -552,7 +578,7 @@ index 0000000..93e19dd
 +        code="E2E_RESULT_ZB_BINDING",
 +    )
 +    require_ok(
-+        doc.get("energy_power_status") == EXPECTED_ENERGY_STATUS and not _has_forbidden_energy_key(doc),
++        doc.get("energy_power_status") == EXPECTED_ENERGY_STATUS and not _has_forbidden_energy_claim(doc),
 +        f"{label} violates uncontrolled-laptop energy policy",
 +        code="E2E_ENERGY_POLICY",
 +    )
@@ -604,6 +630,11 @@ index 0000000..93e19dd
 +        f"Zone-B git_head must equal {EXPECTED_PARENT_COMMIT_SHA}",
 +        code="E2E_ZONE_B_GIT_HEAD",
 +    )
++    require_ok(
++        not _has_forbidden_energy_claim(zb, allowed_paths=_ZONE_B_ALLOWED_TELEMETRY_PATHS),
++        "Zone-B receipt violates uncontrolled-laptop energy policy",
++        code="E2E_ENERGY_POLICY",
++    )
 +    pins = zb.get("determinism_pins")
 +    require_ok(
 +        isinstance(pins, dict)
@@ -618,6 +649,11 @@ index 0000000..93e19dd
 +        csrc_path / PTXAS_RECEIPT_FILENAME,
 +        missing_code="E2E_MISSING_RECEIPT",
 +        bad_code="E2E_BAD_JSON",
++    )
++    require_ok(
++        not _has_forbidden_energy_claim(ptxas_rec),
++        "ptxas receipt violates uncontrolled-laptop energy policy",
++        code="E2E_ENERGY_POLICY",
 +    )
 +    require_ok(
 +        ptxas_rec.get("zone_b_receipt_sha256") == zb["receipt_sha256"],
@@ -5279,10 +5315,10 @@ index 0000000..8b54be4
 +}
 diff --git a/tests/test_e2e_engine_r5.py b/tests/test_e2e_engine_r5.py
 new file mode 100644
-index 0000000..19a7902
+index 0000000..e7352fb
 --- /dev/null
 +++ b/tests/test_e2e_engine_r5.py
-@@ -0,0 +1,683 @@
+@@ -0,0 +1,699 @@
 +#!/usr/bin/env python3
 +"""R5 tests for HoloSphere-V3 E2E Fused Training + Inference Engine (CPU-only, zero bare asserts)."""
 +
@@ -5432,6 +5468,9 @@ index 0000000..19a7902
 +                    r["units"]["inference_runtime"]["sass_instruction_counts"].__setitem__("MEMBAR_SYS", 8),
 +                ),
 +            ),
++            ("E2E_ENERGY_POLICY", lambda r: r.__setitem__("mj_per_tok", 1.17)),
++            ("E2E_ENERGY_POLICY", lambda r: r.__setitem__("provenance_note", "1.1728 mJ/tok")),
++            ("E2E_ENERGY_POLICY", lambda r: r["units"]["training_ext"]["kernels"][0].__setitem__("mean_watts", 45.0)),
 +        ):
 +            bad = copy.deepcopy(rec_src)
 +            mut(bad)
@@ -5510,6 +5549,11 @@ index 0000000..19a7902
 +            ("zb", False, False, "E2E_ZONE_B_SHA", lambda d: d.__setitem__("profile_id", "tampered")),
 +            ("zb", True, False, "E2E_ZONE_B_GIT_HEAD", lambda d: d.__setitem__("git_head", None)),
 +            ("zb", True, False, "E2E_ZONE_B_GIT_HEAD", lambda d: d.__setitem__("git_head", "0" * 40)),
++            ("zb", True, True, "E2E_ENERGY_POLICY", lambda d: d["execution"].__setitem__("mj_per_tok", 0.725)),
++            ("zb", True, True, "E2E_ENERGY_POLICY", lambda d: d["execution"].__setitem__("power_draw_w", 90.0)),
++            ("zb", True, True, "E2E_ENERGY_POLICY", lambda d: d["start_gpu_telemetry"].__setitem__("power_draw_w", "29.3 watts")),
++            ("ptx", False, False, "E2E_ENERGY_POLICY", lambda d: d.__setitem__("mj_per_tok", 0.725)),
++            ("ptx", False, False, "E2E_ENERGY_POLICY", lambda d: d.__setitem__("provenance_note", "3.318x energy reduction")),
 +            ("zb", True, False, "E2E_ZONE_B_PINS", lambda d: d.__setitem__("determinism_pins", {})),
 +            ("ptx", False, False, "E2E_ZONE_B_BINDING", lambda d: d.__setitem__("zone_b_receipt_sha256", "b" * 64)),
 +            ("zb", True, False, "E2E_ZONE_B_EXEC", lambda d: d["execution"].__setitem__("exit_code", 1)),
@@ -5525,6 +5569,14 @@ index 0000000..19a7902
 +            ("tr", False, True, "E2E_RESULT_ZB_BINDING", lambda d: d.__setitem__("mlos_zone_b_receipt_sha256", "c" * 64)),
 +            ("tr", False, True, "E2E_ENERGY_POLICY", lambda d: d.__setitem__("energy_power_status", "CLAIMED")),
 +            ("tr", False, True, "E2E_ENERGY_POLICY", lambda d: d["benchmarks"]["row3_15m_B1_T8192_prefill_fused"].__setitem__("mj_per_tok", 1.0)),
++            ("tr", False, True, "E2E_ENERGY_POLICY", lambda d: d["benchmarks"]["row3_15m_B1_T8192_prefill_fused"].__setitem__("MJ_PER_TOK", 1.0)),
++            ("tr", False, True, "E2E_ENERGY_POLICY", lambda d: d["benchmarks"]["row3_15m_B1_T8192_prefill_fused"].__setitem__(" mj_per_tok", 1.0)),
++            ("tr", False, True, "E2E_ENERGY_POLICY", lambda d: d["benchmarks"]["row3_15m_B1_T8192_prefill_fused"].__setitem__("watts", 45.0)),
++            ("tr", False, True, "E2E_ENERGY_POLICY", lambda d: d["benchmarks"]["row3_15m_B1_T8192_prefill_fused"].__setitem__("power_draw_w", 29.3)),
++            ("tr", False, True, "E2E_ENERGY_POLICY", lambda d: d["benchmarks"]["row3_15m_B1_T8192_prefill_fused"].__setitem__("joules_per_tok", 0.01)),
++            ("tr", False, True, "E2E_ENERGY_POLICY", lambda d: d["benchmarks"]["row3_15m_B1_T8192_prefill_fused"].__setitem__("energy_reduction_x", 3.318)),
++            ("tr", False, True, "E2E_ENERGY_POLICY", lambda d: d.__setitem__("note", "1.1728 mJ/tok")),
++            ("tr", False, True, "E2E_ENERGY_POLICY", lambda d: d.__setitem__("notes_list", [{"watt": 50.0}])),
 +            ("tr", False, False, "E2E_RESULT_SHA_MISMATCH", lambda d: d["benchmarks"]["row3_15m_B1_T8192_prefill_fused"].__setitem__("tok_per_sec", 1.0)),
 +            ("tr", False, False, "E2E_RESULT_SHA_MISMATCH", lambda d: d.__setitem__("result_sha256", "not-hex")),
 +            ("inf", False, False, "E2E_RESULT_SHA_MISMATCH", lambda d: d["benchmarks_15m_6L_sm86"]["tied_fwht256_0B_lm_head"].__setitem__("cuda_graph_tok_per_sec", 1.0)),
