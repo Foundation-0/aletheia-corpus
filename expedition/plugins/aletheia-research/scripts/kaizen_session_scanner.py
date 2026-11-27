@@ -54,6 +54,8 @@ K04_MAX_MUTATE_SECONDS = 600
 K04_MAX_PROBE_WALL_SECONDS = 720
 K04_MIN_DELTA_ROUNDS = 2
 K06_STALL_SECONDS = 600
+K06_RUNAWAY_ELAPSED_SECONDS = 180
+K06_RUNAWAY_RSS_MIB = 512
 
 _TOOL_ROLES = frozenset({"tool", "tool_result", "tool_output"})
 _SAFE_FIX_ID_RE = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9._-]{0,95}\Z")
@@ -129,6 +131,7 @@ _BOARD_SEQ_MSG_RE = re.compile(r"\bnew\s+board\s+message\s+#(\d+)\b", re.IGNOREC
 _TZ_SUFFIX_RE = re.compile(r"(?:Z|[+-]\d{2}:?\d{2})\s*$")
 _TOKEN_MENTION_RE = re.compile(r"\b([0-9][0-9_,]{4,})\s*(?:tokens?|toks?)\b|\b([1-9][0-9]{2,3})\s*[kK]\s*(?:tokens?|toks?|-tok)\b")
 _MUT_TEMP_DIR_RE = re.compile(r"\A(?:aletheia|fast)_mut_([1-9][0-9]*)_")
+_RUNAWAY_TRACK_GLOB_RE = re.compile(r"(?:track-(?:s?\d|\*)|/expedition/?(?:\s|$))")
 _STEM_IGNORE_TOKENS = frozenset({"cr", "audit", "snap", "snaps", "cache", "tmp", "temp", "ro", "ext", "d2", "d3", "d4", "d5"})
 
 _K03_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
@@ -1380,6 +1383,152 @@ def _match_live_proc_owners(
     return owners
 
 
+def _sanitize_proc_text(text: str) -> str:
+    """Replace user home directory prefix with `$HOME` so diagnostics never emit `unix_home_path`."""
+    home_str = os.path.normpath(str(Path.home()))
+    if home_str and home_str != "/" and home_str in text:
+        return text.replace(home_str, "$HOME")
+    return text
+
+
+def _classify_runaway_worker_proc(
+    argv: list[str],
+    cwd: str,
+    elapsed_s: int,
+    rss_mib: int,
+) -> str | None:
+    """Return runaway kind when a search/audit process violates scope/resource bounds, else None."""
+    if not argv:
+        return None
+    exe = os.path.basename(argv[0])
+    if exe in ("bash", "sh", "zsh", "dash", "fish"):
+        return None
+    cmd = " ".join(argv)
+    if "kaizen_session_scanner.py" in cmd or "--self-test" in argv or "--help" in argv:
+        return None
+
+    if exe in ("grep", "egrep", "fgrep"):
+        has_bin_skip = any(
+            a == "--binary-files=without-match"
+            or (a.startswith("-") and not a.startswith("--") and "I" in a[1:])
+            for a in argv[1:]
+        )
+        is_recursive = any(
+            a == "--recursive"
+            or (a.startswith("-") and not a.startswith("--") and ("r" in a[1:] or "R" in a[1:]))
+            for a in argv[1:]
+        )
+        cwd_name = os.path.basename(cwd.rstrip("/"))
+        broad_target = bool(
+            _RUNAWAY_TRACK_GLOB_RE.search(cmd)
+            or (
+                is_recursive
+                and cwd_name == "expedition"
+                and any(a == "." or a.rstrip("/").endswith("/expedition") for a in argv[1:] if not a.startswith("-"))
+            )
+        )
+        if is_recursive and not has_bin_skip and broad_target and (
+            elapsed_s >= K06_RUNAWAY_ELAPSED_SECONDS or rss_mib >= K06_RUNAWAY_RSS_MIB
+        ):
+            return "unguarded_grep_binary_scan"
+
+    is_aletheia_audit = "aletheia" in cmd and ("audit-check" in argv[1:] or "safety-scan" in argv[1:])
+    if is_aletheia_audit:
+        cwd_name = os.path.basename(cwd.rstrip("/"))
+        has_root_dot = any(
+            (a == "." and cwd_name == "expedition") or a.rstrip("/").endswith("/expedition")
+            for a in argv[1:]
+            if not a.startswith("-")
+        )
+        if has_root_dot and (
+            elapsed_s >= K06_RUNAWAY_ELAPSED_SECONDS or rss_mib >= K06_RUNAWAY_RSS_MIB
+        ):
+            return "monorepo_root_audit_check"
+
+    if (exe in ("grep", "egrep", "fgrep", "rg", "find") or is_aletheia_audit) and (
+        elapsed_s >= K06_STALL_SECONDS or rss_mib >= 1024
+    ):
+        return "long_running_search_or_audit"
+    return None
+
+
+def _collect_runaway_worker_procs(*, ignore_pids: set[int] | None = None) -> list[dict[str, Any]]:
+    """Inspect live `/proc` processes for long-running or high-RSS search/audit runaways."""
+    if not os.path.isdir("/proc"):
+        return []
+    try:
+        uptime_raw = Path("/proc/uptime").read_text(encoding="utf-8", errors="replace").split()[0]
+        uptime_s = int(Fraction(uptime_raw))
+        clk_tck = int(os.sysconf("SC_CLK_TCK"))
+        if clk_tck <= 0:
+            return []
+    except (OSError, ValueError, IndexError):
+        return []
+
+    skip_pids = _read_ancestor_pids() if ignore_pids is None else set(ignore_pids)
+    found: list[dict[str, Any]] = []
+    try:
+        with os.scandir("/proc") as proc_it:
+            for entry in proc_it:
+                if not entry.name.isdigit():
+                    continue
+                pid = int(entry.name)
+                if pid in skip_pids:
+                    continue
+                proc_dir = Path(entry.path)
+                try:
+                    raw_cmd = (proc_dir / "cmdline").read_bytes()
+                    if not raw_cmd:
+                        continue
+                    argv = [
+                        part.decode("utf-8", errors="replace")
+                        for part in raw_cmd.split(b"\x00")
+                        if part
+                    ]
+                    if not argv:
+                        continue
+                    stat_raw = (proc_dir / "stat").read_text(encoding="utf-8", errors="replace")
+                    rparen = stat_raw.rfind(")")
+                    if rparen < 0:
+                        continue
+                    stat_fields = stat_raw[rparen + 2 :].split()
+                    if len(stat_fields) <= 19:
+                        continue
+                    start_ticks = int(stat_fields[19])
+                    elapsed_s = max(0, uptime_s - (start_ticks // clk_tck))
+                    rss_mib = 0
+                    for st_line in (proc_dir / "status").read_text(encoding="utf-8", errors="replace").splitlines():
+                        if st_line.startswith("VmRSS:"):
+                            parts = st_line.split()
+                            if len(parts) >= 2 and parts[1].isdigit():
+                                rss_mib = int(parts[1]) // 1024
+                            break
+                    try:
+                        cwd = os.path.normpath(os.readlink(proc_dir / "cwd"))
+                    except OSError:
+                        cwd = ""
+                except (OSError, ValueError):
+                    continue
+
+                kind = _classify_runaway_worker_proc(argv, cwd, elapsed_s, rss_mib)
+                if kind is None:
+                    continue
+                found.append(
+                    {
+                        "pid": pid,
+                        "kind": kind,
+                        "elapsed_seconds": elapsed_s,
+                        "rss_mib": rss_mib,
+                        "cwd": _sanitize_proc_text(cwd),
+                        "cmd_preview": _sanitize_proc_text(" ".join(argv))[:180],
+                    }
+                )
+    except OSError:
+        return []
+    found.sort(key=lambda item: item["pid"])
+    return found
+
+
 def _classify_temp_residues(
     residues: list[dict[str, Any]],
     members: dict[str, dict[str, Any]],
@@ -1493,6 +1642,7 @@ def run_scan(
     advance: bool = False,
     pid_alive_fn: Any = None,
     proc_refs_fn: Any = None,
+    runaway_procs_fn: Any = None,
 ) -> dict[str, Any]:
     """Execute one cursor-watermarked Kaizen scan over `[watermark+1 .. head]`."""
     _require(type(max_window) is int and max_window >= 0, "INVALID_MAX_WINDOW", "max_window must be non-negative int")
@@ -1529,6 +1679,12 @@ def run_scan(
         proc_refs_fn=proc_refs_fn,
         temp_roots=temp_roots,
     )
+    if skip_temp_scan:
+        runaway_procs: list[dict[str, Any]] = []
+    elif runaway_procs_fn is not None:
+        runaway_procs = list(runaway_procs_fn())
+    else:
+        runaway_procs = _collect_runaway_worker_procs()
 
     # K-01: Inline Coordinator Bloat (CS-29: > 4096 bytes OR > 40 lines inline OR traceback/inline-python loops / AGENTS.md headroom)
     k01_tool_events = 0
@@ -2032,9 +2188,22 @@ def run_scan(
         },
         "K-06": {
             "name": "Silent Stall / Orphaned Temp Residue",
-            "triggered": bool(temp_residues or k06_stalls or k06_quota_stalls or k06_oom_crashes),
-            "severity": "HIGH" if (k06_quota_stalls or k06_oom_crashes) else ("MED" if (temp_residues or k06_stalls) else "OK"),
-            "thresholds": {"stall_seconds": K06_STALL_SECONDS},
+            "triggered": bool(temp_residues or k06_stalls or k06_quota_stalls or k06_oom_crashes or runaway_procs),
+            "severity": "HIGH"
+            if (
+                k06_quota_stalls
+                or k06_oom_crashes
+                or any(
+                    int(p.get("elapsed_seconds", 0)) >= K06_STALL_SECONDS or int(p.get("rss_mib", 0)) >= 1024
+                    for p in runaway_procs
+                )
+            )
+            else ("MED" if (temp_residues or k06_stalls or runaway_procs) else "OK"),
+            "thresholds": {
+                "stall_seconds": K06_STALL_SECONDS,
+                "runaway_elapsed_seconds": K06_RUNAWAY_ELAPSED_SECONDS,
+                "runaway_rss_mib": K06_RUNAWAY_RSS_MIB,
+            },
             "metrics": {
                 "orphaned_temp_count": len(temp_residues),
                 "orphaned_temp_bytes": sum(int(item.get("bytes", 0)) for item in temp_residues),
@@ -2043,6 +2212,7 @@ def run_scan(
                 "wait_gap_count": len(k06_wait_gaps),
                 "quota_stall_count": len(k06_quota_stalls),
                 "oom_crash_count": len(k06_oom_crashes),
+                "runaway_proc_count": len(runaway_procs),
             },
             "evidence": {
                 "temp_residues": temp_residues[:15],
@@ -2051,6 +2221,7 @@ def run_scan(
                 "wait_gaps": k06_wait_gaps[:10],
                 "quota_stalls": k06_quota_stalls[:10],
                 "oom_crash_events": k06_oom_crashes[:10],
+                "runaway_procs": runaway_procs[:10],
             },
         },
     }
@@ -2315,6 +2486,7 @@ def run_self_test() -> dict[str, Any]:
             audit_dir=clean_aud,
             shm_dir=clean_shm,
             snap_cache_dir=clean_snap,
+            runaway_procs_fn=lambda: [],
             advance=True,
         )
         _require(clean_scan["triggered_ids"] == [], "SELF_TEST_FAILED", f"clean fixture triggered unexpectedly: {clean_scan['triggered_ids']}")
@@ -2330,6 +2502,7 @@ def run_self_test() -> dict[str, Any]:
             audit_dir=clean_aud,
             shm_dir=clean_shm,
             snap_cache_dir=clean_snap,
+            runaway_procs_fn=lambda: [],
             advance=True,
         )
         _require(second_scan["cursor"]["new_items_scanned"] == 0, "SELF_TEST_FAILED", f"cursor rescan leaked items: {second_scan['cursor']}")
@@ -2384,6 +2557,7 @@ def run_self_test() -> dict[str, Any]:
             shm_dir=clean_shm,
             snap_cache_dir=clean_snap,
             agents_md=clean_agents,
+            runaway_procs_fn=lambda: [],
             advance=True,
         )
         _require(delta_scan["cursor"]["new_board_events"] == 7, "SELF_TEST_FAILED", f"expected 7 delta board events, got {delta_scan['cursor']}")
@@ -2414,6 +2588,7 @@ def run_self_test() -> dict[str, Any]:
             audit_dir=clean_aud,
             shm_dir=clean_shm,
             snap_cache_dir=clean_snap,
+            runaway_procs_fn=lambda: [],
             advance=True,
         )
         _require(rot_scan["cursor"]["transcript_rotated"] is True, "SELF_TEST_FAILED", "transcript rotation not detected")
@@ -2844,6 +3019,7 @@ def run_self_test() -> dict[str, Any]:
                 (424242, (str(proc_snap / "audit_prompt_v5.txt"), str(proc_snap / "muse_r5_final.jsonl"))),
                 (424243, (str(proc_sub / "manifest.txt"),)),
             ],
+            runaway_procs_fn=lambda: [],
         )
         _require(
             live_snap_scan["detectors"]["K-06"]["triggered"] is False
@@ -2857,6 +3033,7 @@ def run_self_test() -> dict[str, Any]:
             watermark_file=proc_wm,
             snap_cache_dir=proc_snap,
             proc_refs_fn=lambda _roots: [],
+            runaway_procs_fn=lambda: [],
         )
         _require(
             stale_snap_scan["detectors"]["K-06"]["triggered"] is True
@@ -2864,6 +3041,90 @@ def run_self_test() -> dict[str, Any]:
             and stale_snap_scan["detectors"]["K-06"]["metrics"]["active_temp_count"] == 0,
             "SELF_TEST_FAILED",
             f"K-06 unreferenced snap negative control failed: {stale_snap_scan['detectors']['K-06']}",
+        )
+
+        # 2i. K-06 runaway grep/audit-check detector positive & negative controls + home sanitization
+        _require(
+            _classify_runaway_worker_proc(
+                ["grep", "-rn", "forward_unlock_explorer", "track-s113/local_raw_av"],
+                "$HOME/Projects/expedition",
+                863,
+                1561,
+            )
+            == "unguarded_grep_binary_scan",
+            "SELF_TEST_FAILED",
+            "failed to classify unguarded recursive grep across track-*",
+        )
+        _require(
+            _classify_runaway_worker_proc(
+                ["python3", "-B", "-m", "aletheia", "audit-check", ".", "--safety-scan"],
+                "$HOME/Projects/expedition",
+                507,
+                682,
+            )
+            == "monorepo_root_audit_check",
+            "SELF_TEST_FAILED",
+            "failed to classify monorepo-root audit-check . runaway",
+        )
+        _require(
+            _classify_runaway_worker_proc(
+                ["grep", "-rnI", "--exclude-dir=.venv", "forward_unlock_explorer", "tools/", "tests/"],
+                "$HOME/Projects/expedition",
+                5,
+                12,
+            )
+            is None
+            and _classify_runaway_worker_proc(
+                ["python3", "-B", "-m", "aletheia", "audit-check", "cartography/UNLOCK_TREE.json", "--safety-scan"],
+                "$HOME/Projects/expedition",
+                4,
+                48,
+            )
+            is None
+            and _classify_runaway_worker_proc(
+                ["bash", "-c", "python3 -B -m aletheia audit-check . --safety-scan"],
+                "$HOME/Projects/expedition",
+                507,
+                4,
+            )
+            is None,
+            "SELF_TEST_FAILED",
+            "runaway proc detector false-positived on scoped grep/audit-check or wrapper shell",
+        )
+        _require(
+            _sanitize_proc_text(str(Path.home()) + "/Projects/expedition") == "$HOME/Projects/expedition",
+            "SELF_TEST_FAILED",
+            "proc text sanitization failed to replace home prefix with $HOME",
+        )
+        rw_scan = run_scan(
+            watermark_file=tmp / "rw_wm.json",
+            shm_dir=clean_shm,
+            snap_cache_dir=clean_snap,
+            runaway_procs_fn=lambda: [
+                {
+                    "pid": 756550,
+                    "kind": "unguarded_grep_binary_scan",
+                    "elapsed_seconds": 863,
+                    "rss_mib": 1561,
+                    "cwd": "$HOME/Projects/expedition",
+                    "cmd_preview": "grep -rn forward_unlock_explorer $HOME/Projects/expedition/track-s100",
+                },
+                {
+                    "pid": 774085,
+                    "kind": "monorepo_root_audit_check",
+                    "elapsed_seconds": 507,
+                    "rss_mib": 682,
+                    "cwd": "$HOME/Projects/expedition",
+                    "cmd_preview": "python3 -B -m aletheia audit-check . --safety-scan",
+                },
+            ],
+        )
+        _require(
+            rw_scan["detectors"]["K-06"]["triggered"] is True
+            and rw_scan["detectors"]["K-06"]["severity"] == "HIGH"
+            and rw_scan["detectors"]["K-06"]["metrics"]["runaway_proc_count"] == 2,
+            "SELF_TEST_FAILED",
+            f"K-06 runaway proc scan mismatch: {rw_scan['detectors']['K-06']}",
         )
 
         # 3. Synthetic detection of ALL K-01..K-06
@@ -2978,6 +3239,7 @@ def run_self_test() -> dict[str, Any]:
             agents_md=synth_agents,
             advance=True,
             pid_alive_fn=lambda pid: pid == os.getpid(),
+            runaway_procs_fn=lambda: [],
         )
         expected_ids = ["K-01", "K-02", "K-03", "K-04", "K-05", "K-06"]
         _require(
@@ -3041,6 +3303,7 @@ def run_self_test() -> dict[str, Any]:
             audit_dir=audit_dir,
             shm_dir=shm_dir,
             snap_cache_dir=snap_dir,
+            runaway_procs_fn=lambda: [],
             advance=True,
         )
         _require(synth_repeat["cursor"]["new_items_scanned"] == 0, "SELF_TEST_FAILED", "synthetic cursor rescanned items")

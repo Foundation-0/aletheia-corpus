@@ -78,6 +78,7 @@ WAVE22_DEFAULT_SEEDS: tuple[str, ...] = (
     "track:S181",
     "track:S182",
     "track:S183b",
+    "track:S184",
     "portal:P212",
 )
 
@@ -96,6 +97,7 @@ SEED_ALIASES: dict[str, str] = {
     "s181": "track:S181",
     "s182": "track:S182",
     "s183b": "track:S183b",
+    "s184": "track:S184",
     "p212": "portal:P212",
 }
 
@@ -1318,9 +1320,24 @@ def _build_wave22_winner_cards(expedition_root: Path, s178: Any) -> tuple[list[d
                         "domain_regime": "hybrid_ram_vram_streaming",
                         "failing_hypothesis": "Fused Form B bare-metal [6,18)x3 loop controller + 1,910 VRAM LRU + AVX-512 B*=2 streaming surpasses PyTorch hybrid path",
                         "exact_bound_q": "2092/1",
-                        "required_key_types": ["hoisted_prefix_woodbury_cache", "looped_moe_controller_bf16_guard", "in_loop_discrete_lattice_step"],
+                        "required_key_types": [
+                            "hoisted_prefix_woodbury_cache",
+                            "looped_moe_controller_bf16_guard",
+                            "in_loop_discrete_lattice_step",
+                            "zero_kv_laminar_sanctuary_loop",
+                            "bare_metal_native_kernel_rework",
+                        ],
                         "glyph": "\u27e0",
-                    }
+                    },
+                    {
+                        "lock_id": "LOCK-INKLING2-FORMB-0BKV-CONTROLLER",
+                        "obstruction_class": "looped_moe_recurrent_contraction_without_kv_growth",
+                        "domain_regime": "midstack_transformer_dynamics",
+                        "failing_hypothesis": "Form B bare-metal [6,18)x3 controller needs S184 U-4 0 B-KV sanctuary contraction lessons & BF16 guard across depth passes",
+                        "exact_bound_q": "618/1000",
+                        "required_key_types": ["zero_kv_laminar_sanctuary_loop", "bare_metal_native_kernel_rework"],
+                        "glyph": "\u29c4",
+                    },
                 ],
                 keys=[
                     {
@@ -1330,7 +1347,7 @@ def _build_wave22_winner_cards(expedition_root: Path, s178: Any) -> tuple[list[d
                         "assumptions_relaxed": ["donor_autoregressive_single_pass_schedule"],
                         "mechanism_signature": "Anchor-free bare-metal Inkling-2-Mini Form B rework preserving BF16 controllers with SiliNative [6,18)x3 loop & AVX-512 expert streaming",
                         "exact_guarantee_q": "5295/1000",
-                        "valid_regimes": ["hybrid_ram_vram_streaming", "gpu_warp_level_execution"],
+                        "valid_regimes": ["hybrid_ram_vram_streaming", "gpu_warp_level_execution", "midstack_transformer_dynamics"],
                         "invalid_regimes": ["vacuous_fake_harness_or_axiom_smuggle"],
                         "glyph": "\u27e0",
                     }
@@ -1340,6 +1357,233 @@ def _build_wave22_winner_cards(expedition_root: Path, s178: Any) -> tuple[list[d
                 status="CANDIDATE_STAGE0",
                 novelty="N2",
                 provenance_rel=str(s183b_plan_rel),
+            )
+        )
+
+    if expedition_root.joinpath(s183b_plan_rel).is_file():
+        cards.append(
+            s178.make_card(
+                card_id="track:S183b-Inkling2-FormA",
+                source_kind="track",
+                org="Moissanite-Labs",
+                pillar="optimization_quantization",
+                title="PI SOP-12 Form A Unlock: Inkling-2-Mini 10.057 GiB A_16 GPU+AVX-512 Streaming + 0 B-KV Contraction",
+                primitives=(
+                    "looped_moe_hybrid_streaming",
+                    "zero_kv_laminar_sanctuary_loop",
+                    "block_lattice_codebook_secded",
+                ),
+                glyphs=("\u29c4", "\u27e0", "\u2a69"),
+                operator_tags=("laminar_trajectory_flow", "damped_euler_midstack_loop", "secded_a16_hamming", "avx512_vnni_l3", "woodbury_rank_update"),
+                regime_tags=(
+                    "hybrid_ram_vram_streaming",
+                    "midstack_transformer_dynamics",
+                    "gpu_warp_level_execution",
+                    "finite_discrete_codebook",
+                    "terrestrial_finite_n",
+                ),
+                forbidden_regimes=("vacuous_fake_harness_or_axiom_smuggle", "numerology_or_pop_correlation"),
+                locks=[
+                    {
+                        "lock_id": "LOCK-INKLING2-FORMA-0BKV-LOOP",
+                        "obstruction_class": "looped_moe_recurrent_contraction_without_kv_growth",
+                        "domain_regime": "midstack_transformer_dynamics",
+                        "failing_hypothesis": "Inkling-2-Mini Form A GPU backbone (5.46 GiB A_16) + B*=2 AVX-512 streaming leaves [6,18)x3 loop contractive gain & 0 B-KV exit rule uncalibrated without S184 U-4 KG-GFB4 lessons",
+                        "exact_bound_q": "2079/10000",
+                        "required_key_types": ["zero_kv_laminar_sanctuary_loop", "looped_moe_controller_bf16_guard", "in_loop_discrete_lattice_step"],
+                        "glyph": "\u29c4",
+                    },
+                    {
+                        "lock_id": "LOCK-INKLING2-FORMA-SM86-WOODBURY",
+                        "obstruction_class": "hybrid_looped_controller_register_and_woodbury_drift",
+                        "domain_regime": "gpu_warp_level_execution",
+                        "failing_hypothesis": "Inkling-2-Mini Form A GPU backbone requires <=48-reg 0 B-spill sm_86 kernels & hoisted 256 B Woodbury invariant from S184 KG-GFB2",
+                        "exact_bound_q": "10057/1000",
+                        "required_key_types": ["bare_metal_native_kernel_rework", "hoisted_prefix_woodbury_cache"],
+                        "glyph": "\u27e0",
+                    },
+                ],
+                keys=[
+                    {
+                        "key_id": "KEY-INKLING2-FORMA-HYBRID-A16",
+                        "key_type": "looped_moe_controller_bf16_guard",
+                        "domain_regime": "hybrid_ram_vram_streaming",
+                        "assumptions_relaxed": ["full_20gb_vram_residency_requirement"],
+                        "mechanism_signature": "Form A SiliQuant A_16 GPU backbone (5.464 GiB) + BF16 controllers + AVX-512 B*=2 cold streaming ready for S184 0 B-KV loop + sm_86 fusion",
+                        "exact_guarantee_q": "10057/1000",
+                        "valid_regimes": ["hybrid_ram_vram_streaming", "midstack_transformer_dynamics", "gpu_warp_level_execution"],
+                        "invalid_regimes": ["vacuous_fake_harness_or_axiom_smuggle"],
+                        "glyph": "\u29c4",
+                    }
+                ],
+                crossover_n_star={"present": False},
+                historical_anchors=[],
+                status="CANDIDATE_STAGE0",
+                novelty="N2",
+                provenance_rel=str(s183b_plan_rel),
+            )
+        )
+
+    s184_verdict_rel = Path("track-s184-gemma4-formb-native").joinpath("STAGE1_VERDICT.json")
+    s184_report_rel = Path("track-s184-gemma4-formb-native").joinpath("STAGE1_REPORT.md")
+    s184_kernels_rel = Path("track-s184-gemma4-formb-native").joinpath("siligemma_kernels_sm86.cu")
+    if expedition_root.joinpath(s184_verdict_rel).is_file() and expedition_root.joinpath(s184_report_rel).is_file():
+        v184 = parse_strict_json_bytes(
+            strict_read_bytes_nofollow(expedition_root.joinpath(s184_verdict_rel), "s184_verdict"),
+            "s184_verdict",
+            allow_float=True,
+        )
+        kg184 = v184.get("kill_gates", {})
+        require_ok(
+            kg184.get("KG-GFB2", {}).get("disposition") == "PASS"
+            and kg184.get("KG-GFB4", {}).get("disposition") == "PASS",
+            "S184_UNEXPECTED_KILL_GATES",
+            "expected S184 KG-GFB2 and KG-GFB4 PASS",
+        )
+        pins[str(s184_verdict_rel)] = sha256_bytes(strict_read_bytes_nofollow(expedition_root.joinpath(s184_verdict_rel), "s184_verdict_sha"))
+        if expedition_root.joinpath(s184_kernels_rel).is_file():
+            pins[str(s184_kernels_rel)] = sha256_bytes(strict_read_bytes_nofollow(expedition_root.joinpath(s184_kernels_rel), "s184_kernels"))
+        prov_184 = _pin_rel(s184_report_rel, "s184_report")
+        cards.append(
+            s178.make_card(
+                card_id="track:S184",
+                source_kind="track",
+                org="Moissanite-Labs",
+                pillar="architecture_silicon",
+                title="Track S184 (EXP-Q81): SiliGemma-Native sm_86 Form B (20/20 0B-Spill, Live U-4 0 B-KV L25..33 Loop WT2 -0.2079, CD +0.1807)",
+                primitives=(
+                    "zero_kv_laminar_sanctuary_loop",
+                    "bare_metal_kernel_rework",
+                    "cayley_woodbury_retraction",
+                    "zero_spill_sm86_kernel",
+                ),
+                glyphs=("\u29c4", "\u27e0", "\u2a69", "\u29b7"),
+                operator_tags=(
+                    "zero_spill_sm86_ptx",
+                    "woodbury_rank_update",
+                    "secded_a16_hamming",
+                    "laminar_trajectory_flow",
+                    "damped_euler_midstack_loop",
+                    "swar_bitpacked_reduction",
+                ),
+                regime_tags=(
+                    "gpu_warp_level_execution",
+                    "zero_spill_ptx_register_limit",
+                    "finite_discrete_codebook",
+                    "midstack_transformer_dynamics",
+                    "low_vram_zeroth_order_post_training",
+                    "hybrid_ram_vram_streaming",
+                    "terrestrial_finite_n",
+                ),
+                forbidden_regimes=("vacuous_fake_harness_or_axiom_smuggle", "numerology_or_pop_correlation"),
+                locks=[
+                    {
+                        "lock_id": "LOCK-S184-STAGE2-GEMV-BW-FP32-ACCUM",
+                        "obstruction_class": "sm86_gemv_memory_bw_and_dp4a_accum_drift",
+                        "domain_regime": "gpu_warp_level_execution",
+                        "failing_hypothesis": "Stage-1 SiliGemma-Native sm_86 hits 89.50 tok/s B=1 (vs 190 roofline) and 5.177 Form A logit diff before Stage-2 GEMV bandwidth tiling and FP32-accum parity cure",
+                        "exact_bound_q": "8950/100",
+                        "required_key_types": ["hoisted_prefix_woodbury_cache", "in_loop_discrete_lattice_step", "duplex_kv_band_router"],
+                        "glyph": "\u27e0",
+                    }
+                ],
+                keys=[
+                    {
+                        "key_id": "KEY-S184-ZERO-KV-LAMINAR-LOOP",
+                        "key_type": "zero_kv_laminar_sanctuary_loop",
+                        "domain_regime": "midstack_transformer_dynamics",
+                        "assumptions_relaxed": ["looped_depth_requires_linear_kv_cache_growth", "qwen_to_gemma4_zero_kv_loop_untested"],
+                        "mechanism_signature": "KG-GFB4 live U-4 L25..33 K=2 44L (0 B extra KV, rho_hat=0.1062 CUDA / 0.1228 Torch << 0.618): WT2 -0.2079 (5.4103->5.2025), CD_test +0.1807 (p=9.999e-5), GSM8K_OOD +0.1583",
+                        "exact_guarantee_q": "2079/10000",
+                        "valid_regimes": ["midstack_transformer_dynamics", "hybrid_ram_vram_streaming", "gpu_warp_level_execution", "low_vram_zeroth_order_post_training"],
+                        "invalid_regimes": ["vacuous_fake_harness_or_axiom_smuggle"],
+                        "glyph": "\u29c4",
+                    },
+                    {
+                        "key_id": "KEY-S184-FORMB-NATIVE-SM86-STACK",
+                        "key_type": "bare_metal_native_kernel_rework",
+                        "domain_regime": "gpu_warp_level_execution",
+                        "assumptions_relaxed": ["pytorch_runtime_ple_vram_thrashing", "per_layer_gauss_jordan_woodbury_stall"],
+                        "mechanism_signature": "KG-GFB2 20/20 <=48-reg 0 B-spill 0 LDL/STL sm_86 kernels, 0-ULP tree_reduce, 3/3 SEC + 3/3 DED + 1/1 IRIS SafeHalt, 256 B Woodbury 3.67e-9 drift, +0.01% async PLE DMA, 2744.94 MiB @ 128K",
+                        "exact_guarantee_q": "20/1",
+                        "valid_regimes": ["gpu_warp_level_execution", "zero_spill_ptx_register_limit", "hybrid_ram_vram_streaming", "midstack_transformer_dynamics", "finite_discrete_codebook"],
+                        "invalid_regimes": ["vacuous_fake_harness_or_axiom_smuggle"],
+                        "glyph": "\u27e0",
+                    },
+                    {
+                        "key_id": "KEY-S184-HOISTED-WOODBURY-STEER",
+                        "key_type": "hoisted_prefix_woodbury_cache",
+                        "domain_regime": "hybrid_ram_vram_streaming",
+                        "assumptions_relaxed": ["unbounded_hub_norm_drift_in_shared_kv_layers"],
+                        "mechanism_signature": "256 B c_wb_inv_256b (3.67e-9 drift, +13.11% AB/BA) + L10..14 hub 1.31e-9 CUDA drift & -0.0380 nats WT2 (+0.19% overhead)",
+                        "exact_guarantee_q": "1311/10000",
+                        "valid_regimes": ["hybrid_ram_vram_streaming", "gpu_warp_level_execution", "midstack_transformer_dynamics"],
+                        "invalid_regimes": ["vacuous_fake_harness_or_axiom_smuggle"],
+                        "glyph": "\u29b7",
+                    },
+                ],
+                crossover_n_star={
+                    "present": True,
+                    "variable": "laminar_loop_passes_K",
+                    "value_q": "2/1",
+                    "relation": "K=2_44L_0B_KV_sanctuary_loop_maximizes_CD_0.1807_GSM_0.1583_WT2_5.2025_with_rho_0.1062",
+                    "physical_regime": "midstack_transformer_dynamics",
+                },
+                historical_anchors=[],
+                status="VERIFIED_SAMPLED",
+                novelty="N2",
+                provenance_rel=prov_184,
+            )
+        )
+
+        cards.append(
+            s178.make_card(
+                card_id="track:S184-Gemma4-E4B-it",
+                source_kind="track",
+                org="Moissanite-Labs",
+                pillar="optimization_quantization",
+                title="SOP-22 Transfer Unlock: Gemma-4-E4B-it Bare-Metal Form B + U-4 0 B-KV Sanctuary Loop",
+                primitives=(
+                    "zero_kv_laminar_sanctuary_loop",
+                    "bare_metal_kernel_rework",
+                    "cayley_woodbury_retraction",
+                ),
+                glyphs=("\u29c4", "\u27e0", "\u29b7"),
+                operator_tags=("zero_spill_sm86_ptx", "laminar_trajectory_flow", "damped_euler_midstack_loop", "woodbury_rank_update", "secded_a16_hamming"),
+                regime_tags=(
+                    "gpu_warp_level_execution",
+                    "midstack_transformer_dynamics",
+                    "zero_spill_ptx_register_limit",
+                    "hybrid_ram_vram_streaming",
+                    "terrestrial_finite_n",
+                ),
+                forbidden_regimes=("vacuous_fake_harness_or_axiom_smuggle", "numerology_or_pop_correlation"),
+                locks=[
+                    {
+                        "lock_id": "LOCK-GEMMA4-E4B-0BKV-LOOP",
+                        "obstruction_class": "gemma4_e4b_deep_loop_without_kv_overflow",
+                        "domain_regime": "midstack_transformer_dynamics",
+                        "failing_hypothesis": "Scaling Gemma-4-E2B-it Form B to Gemma-4-E4B-it exhausts 8 GiB VRAM KV budget unless S184 KG-GFB4 0 B-KV sanctuary loop + shared_KV freeze transfers cleanly",
+                        "exact_bound_q": "2079/10000",
+                        "required_key_types": ["zero_kv_laminar_sanctuary_loop", "duplex_kv_band_router"],
+                        "glyph": "\u29c4",
+                    },
+                    {
+                        "lock_id": "LOCK-GEMMA4-E4B-SM86-GEMV-ACCUM",
+                        "obstruction_class": "gemma4_e4b_gemv_bw_and_accum_parity",
+                        "domain_regime": "gpu_warp_level_execution",
+                        "failing_hypothesis": "Gemma-4-E4B-it Form B decode stalls below roofline without Stage-2 GEMV BW tiling, async PLE DMA, and FP32-accum alignment from S184",
+                        "exact_bound_q": "190/1",
+                        "required_key_types": ["bare_metal_native_kernel_rework", "hoisted_prefix_woodbury_cache"],
+                        "glyph": "\u27e0",
+                    },
+                ],
+                keys=[],
+                crossover_n_star={"present": False},
+                historical_anchors=[],
+                status="CANDIDATE_STAGE0",
+                novelty="N2",
+                provenance_rel=prov_184,
             )
         )
 

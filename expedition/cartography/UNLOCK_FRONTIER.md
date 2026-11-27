@@ -1,11 +1,11 @@
 # Wave-22 Recursive Forward-Unlock Frontier (`SOP-22` / `CS-31`)
 
 - **Schema:** `aletheia.sop22.forward_unlock_tree.v1`
-- **Deterministic Payload SHA-256:** `ca0b47773aa0de4d9b6368156ea4c62d9eea812476f9d6403482cfa9e44152bb`
-- **Indexed Corpus Coupled Read-Only (`Track S178` + Wave-22 Winners):** `1033` `OPERATOR_CARD_V1` cards
-- **Seeds Expanded (`15`):** `track:S168`, `track:S175d`, `track:S171`, `track:S172`, `track:S173`, `track:S174`, `track:S176`, `track:S177`, `track:S178`, `track:S179`, `track:S180c`, `track:S181`, `track:S182`, `track:S183b`, `portal:P212`
-- **Counts:** Depth-1=`110`, Depth-2 (`U-5`)=`425`, Total=`535` (`VERIFIED_BRIDGE=410`, `CANDIDATE_LEAD=125`, Law-5 Rejections=`40`)
-- **`U-1..U-5` Class Coverage:** `U-1` (`COMPOSITIONAL_MULTIPLY`)=`535`, `U-2` (`PARAMETER_FREE_GENERALIZATION`)=`495`, `U-3` (`CROSSOVER_HORIZON_NSTAR`)=`406`, `U-4` (`DUAL_LOCK_KEY_UNLOCK`)=`502`, `U-5` (`RECURSIVE_DEPTH2_EXPANSION`)=`425`
+- **Deterministic Payload SHA-256:** `728412740e45704fe24f94a758ec1d59a4b324df3af8b2ff6ded794457900fee`
+- **Indexed Corpus Coupled Read-Only (`Track S178` + Wave-22 Winners):** `1036` `OPERATOR_CARD_V1` cards
+- **Seeds Expanded (`16`):** `track:S168`, `track:S175d`, `track:S171`, `track:S172`, `track:S173`, `track:S174`, `track:S176`, `track:S177`, `track:S178`, `track:S179`, `track:S180c`, `track:S181`, `track:S182`, `track:S183b`, `track:S184`, `portal:P212`
+- **Counts:** Depth-1=`118`, Depth-2 (`U-5`)=`465`, Total=`583` (`VERIFIED_BRIDGE=427`, `CANDIDATE_LEAD=156`, Law-5 Rejections=`40`)
+- **`U-1..U-5` Class Coverage:** `U-1` (`COMPOSITIONAL_MULTIPLY`)=`583`, `U-2` (`PARAMETER_FREE_GENERALIZATION`)=`507`, `U-3` (`CROSSOVER_HORIZON_NSTAR`)=`462`, `U-4` (`DUAL_LOCK_KEY_UNLOCK`)=`561`, `U-5` (`RECURSIVE_DEPTH2_EXPANSION`)=`465`
 
 ---
 
@@ -21,8 +21,8 @@
 | 6 | `VERIFIED_BRIDGE` | `track:S178` -> `track:S177` -> `tradition:T2_andean_amazonian_nonprose` | `U-5,U-1,U-2,U-3,U-4` | historical_heritage, verification_swarm | `36255033/7700000` (`4.7084`) | NEW_SOP22_DEPTH2_CHAIN / SOP-16: Banu Musa / Al-Jazari; T2 Andean Khipu Knotted-Cord Checksums & Amazonian Upano/Cas | KILL_IF(track:S178 -> track:S177 -> tradition:T2_andean_amazonian_nonprose): KEY-S178-CECH-INDEX fails to resolve LOCK-S177-ODELTA-INODE in regime 'distributed_split_evidence' or violates Law-5 / 3x -I parity under R5 tamper |
 | 7 | `VERIFIED_BRIDGE` | `track:S177` -> `track:S178` -> `repo:Proven-Commons/mission` | `U-5,U-1,U-2,U-3,U-4` | verification_swarm | `68796459/15400000` (`4.4673`) | NEW_SOP22_DEPTH2_CHAIN / SOP-16: Banu Musa / Al-Jazari | KILL_IF(track:S177 -> track:S178 -> repo:Proven-Commons/mission): KEY-S178-CECH-INDEX fails to resolve LOCK-S177-ODELTA-INODE in regime 'distributed_split_evidence' or violates Law-5 / 3x -I parity under R5 tamper |
 | 8 | `VERIFIED_BRIDGE` | `portal:P212` -> `track:S174` -> `portal:P214` | `U-5,U-1,U-2,U-3,U-4` | physical_engineering, pure_math_formal, verification_swarm | `84483/20000` (`4.2242`) | EXP-Q72b:TB-04, EXP-Q72b:TB-05, EXP-Q72c:3WAY_TRIANGLE / SOP-16: Al-Kashi; Al-Kashi / Al-Biruni | KILL_IF(portal:P212 -> track:S174 -> portal:P214): KEY-S174-NSTAR-DUAL fails to resolve LOCK-P212-LIMIT-HORIZON in regime 'asymptotic_vs_finite_cutoff_regime' or violates Law-5 / 3x -I parity under R5 tamper |
-| 9 | `VERIFIED_BRIDGE` | `track:S175d` -> `track:S177` -> `repo:Foundation-0/continuum` | `U-5,U-1,U-2,U-3,U-4` | optimization_quantization, pure_math_formal, verification_swarm | `5103/1250` (`4.0824`) | NEW_SOP22_DEPTH2_CHAIN / SOP-16: Banu Musa / Al-Jazari | KILL_IF(track:S175d -> track:S177 -> repo:Foundation-0/continuum): KEY-S177-SMITH-SAFEHALT fails to resolve LOCK-S175D-PASS1-POWER in regime 'empirical_eval_governance' or violates Law-5 / 3x -I parity under R5 tamper |
-| 10 | `VERIFIED_BRIDGE` | `track:S174` -> `track:S177` -> `track:S178` | `U-5,U-1,U-2,U-3,U-4` | verification_swarm | `4408263/1100000` (`4.0075`) | NEW_SOP22_DEPTH2_CHAIN / SOP-16: Banu Musa / Al-Jazari | KILL_IF(track:S174 -> track:S177 -> track:S178): KEY-S178-CECH-INDEX fails to resolve LOCK-S177-ODELTA-INODE in regime 'distributed_split_evidence' or violates Law-5 / 3x -I parity under R5 tamper |
+| 9 | `VERIFIED_BRIDGE` | `track:S182` -> `track:S180c` -> `track:S184` | `U-5,U-1,U-2,U-3,U-4` | architecture_silicon, optimization_quantization | `183951/43750` (`4.2046`) | NEW_SOP22_DEPTH2_CHAIN / SOP-16: — | KILL_IF(track:S182 -> track:S180c -> track:S184): KEY-S182-FUNCTOR-DUPLEX-SHIFT fails to resolve LOCK-S180C-CROSS-ARCH-LOOP-DECODE in regime 'hybrid_ram_vram_streaming' or violates Law-5 / 3x -I parity under R5 tamper |
+| 10 | `VERIFIED_BRIDGE` | `track:S183b` -> `track:S180c` -> `track:S184` | `U-5,U-1,U-2,U-3,U-4` | architecture_silicon | `182331/43750` (`4.1676`) | NEW_SOP22_DEPTH2_CHAIN / SOP-16: — | KILL_IF(track:S183b -> track:S180c -> track:S184): KEY-S183B-CONTROLLER-BF16-GUARD fails to resolve LOCK-S180C-CROSS-ARCH-LOOP-DECODE in regime 'hybrid_ram_vram_streaming' or violates Law-5 / 3x -I parity under R5 tamper |
 
 ---
 
@@ -39,11 +39,12 @@
 | `track:S176` | `pure_math_formal` | `VERIFIED_EXACT` | 8 | 32 | `track:S176` -> `heritage:03_mathematics/abu_abdallah_al_khwarizmi_al_katib_320_387h/mafatih_al_ulum` | `1139/200` (`5.6950`) |
 | `track:S177` | `verification_swarm` | `VERIFIED_EXACT` | 8 | 32 | `track:S177` -> `track:S178` | `128889/11000` (`11.7172`) |
 | `track:S178` | `verification_swarm` | `VERIFIED_EXACT` | 8 | 32 | `track:S178` -> `track:S177` | `128889/11000` (`11.7172`) |
-| `track:S179` | `optimization_quantization` | `VERIFIED_SAMPLED` | 8 | 27 | `track:S179` -> `track:S181` | `293/25` (`11.7200`) |
-| `track:S180c` | `architecture_silicon` | `VERIFIED_EXACT` | 8 | 30 | `track:S180c` -> `track:S182` | `5427/875` (`6.2023`) |
+| `track:S179` | `optimization_quantization` | `VERIFIED_SAMPLED` | 8 | 29 | `track:S179` -> `track:S181` | `293/25` (`11.7200`) |
+| `track:S180c` | `architecture_silicon` | `VERIFIED_EXACT` | 8 | 32 | `track:S180c` -> `track:S184` | `5562/875` (`6.3566`) |
 | `track:S181` | `pure_math_formal` | `VERIFIED_EXACT` | 2 | 8 | `track:S181` -> `track:S179` | `879/125` (`7.0320`) |
-| `track:S182` | `optimization_quantization` | `VERIFIED_SAMPLED` | 8 | 30 | `track:S182` -> `track:S180c` | `5427/875` (`6.2023`) |
-| `track:S183b` | `architecture_silicon` | `VERIFIED_SAMPLED` | 8 | 30 | `track:S183b` -> `track:S180c` | `5247/875` (`5.9966`) |
+| `track:S182` | `optimization_quantization` | `VERIFIED_SAMPLED` | 8 | 32 | `track:S182` -> `track:S180c` | `5427/875` (`6.2023`) |
+| `track:S183b` | `architecture_silicon` | `VERIFIED_SAMPLED` | 8 | 32 | `track:S183b` -> `track:S180c` | `5247/875` (`5.9966`) |
+| `track:S184` | `architecture_silicon` | `VERIFIED_SAMPLED` | 8 | 32 | `track:S184` -> `track:S180c` | `5562/875` (`6.3566`) |
 | `portal:P212` | `physical_engineering` | `OBSTRUCTION_CS06` | 8 | 30 | `portal:P212` -> `track:S174` | `1449/200` (`7.2450`) |
 
 ---
@@ -61,12 +62,12 @@
 | 7 | 1 | `VERIFIED_BRIDGE` | `track:S175d` -> `track:S177` | `U-4` | `2727/250` | `3/2` | `909/125` (`7.2720`) |
 | 8 | 1 | `VERIFIED_BRIDGE` | `portal:P212` -> `track:S174` | `U-4` | `4347/400` | `3/2` | `1449/200` (`7.2450`) |
 | 9 | 1 | `VERIFIED_BRIDGE` | `track:S181` -> `track:S179` | `U-4` | `879/50` | `5/2` | `879/125` (`7.0320`) |
-| 10 | 1 | `VERIFIED_BRIDGE` | `track:S177` -> `tradition:T2_andean_amazonian_nonprose` | `U-3` | `53091/5600` | `3/2` | `17697/2800` (`6.3204`) |
-| 11 | 1 | `VERIFIED_BRIDGE` | `track:S168` -> `track:S178` | `U-4` | `3771/400` | `3/2` | `1257/200` (`6.2850`) |
-| 12 | 1 | `VERIFIED_BRIDGE` | `track:S180c` -> `track:S182` | `U-4` | `5427/350` | `5/2` | `5427/875` (`6.2023`) |
-| 13 | 1 | `VERIFIED_BRIDGE` | `track:S182` -> `track:S180c` | `U-4` | `5427/350` | `5/2` | `5427/875` (`6.2023`) |
-| 14 | 1 | `VERIFIED_BRIDGE` | `track:S180c` -> `track:S183b` | `U-4` | `5247/350` | `5/2` | `5247/875` (`5.9966`) |
-| 15 | 1 | `VERIFIED_BRIDGE` | `track:S183b` -> `track:S180c` | `U-4` | `5247/350` | `5/2` | `5247/875` (`5.9966`) |
+| 10 | 1 | `VERIFIED_BRIDGE` | `track:S180c` -> `track:S184` | `U-4` | `2781/175` | `5/2` | `5562/875` (`6.3566`) |
+| 11 | 1 | `VERIFIED_BRIDGE` | `track:S184` -> `track:S180c` | `U-4` | `2781/175` | `5/2` | `5562/875` (`6.3566`) |
+| 12 | 1 | `VERIFIED_BRIDGE` | `track:S177` -> `tradition:T2_andean_amazonian_nonprose` | `U-3` | `53091/5600` | `3/2` | `17697/2800` (`6.3204`) |
+| 13 | 1 | `VERIFIED_BRIDGE` | `track:S168` -> `track:S178` | `U-4` | `3771/400` | `3/2` | `1257/200` (`6.2850`) |
+| 14 | 1 | `VERIFIED_BRIDGE` | `track:S180c` -> `track:S182` | `U-4` | `5427/350` | `5/2` | `5427/875` (`6.2023`) |
+| 15 | 1 | `VERIFIED_BRIDGE` | `track:S182` -> `track:S180c` | `U-4` | `5427/350` | `5/2` | `5427/875` (`6.2023`) |
 
 ---
 
