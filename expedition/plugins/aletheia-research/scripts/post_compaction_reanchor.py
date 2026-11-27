@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import select
 import sys
 import tempfile
 from pathlib import Path
@@ -22,13 +23,14 @@ REMINDER_TEXT = (
     "was detected. Before launching new tracks, writing reports, or opening PRs, "
     "immediately loop back to The Aletheia Method (Section 4 of `aletheia-research/SKILL.md`): "
     "(1) re-read `SKILL.md` + `QUICK_REFERENCE.md` and any workspace-local runbook/living ledger; "
-    "(2) check `cartography/frontier_portals.md` and `verification/AUDIT_LOG.md` for CS-01..CS-29 drift "
+    "(2) check `cartography/frontier_portals.md` and `verification/AUDIT_LOG.md` for CS-01..CS-30 drift "
     "(run `aletheia diagnose` if in an expedition); "
-    "(3) actively document new findings/obstructions on disk and enforce SOP-17/SOP-20 context, cache, "
-    "and thin-coordinator offload discipline (offload multi-file reads/edits, sweeps, retrievals, and "
-    ">40-line logs to fresh 0-context ephemeral hydrogen-xhigh workers returning <=8-line receipts + disk "
-    "paths + SHA-256s and kill on [done]; keep manifests on disk, retire >150K idle workers, and /compact "
-    "before long idle gaps); and "
+    "(3) actively document new findings/obstructions on disk and enforce SOP-17/SOP-20/SOP-21 context, cache, "
+    "thin-coordinator offload, and rolling-window Kaizen discipline (offload multi-file reads/edits, sweeps, "
+    "retrievals, and >40-line logs to fresh 0-context ephemeral hydrogen-xhigh workers returning <=8-line receipts "
+    "+ disk paths + SHA-256s and kill on [done]; keep manifests on disk, retire >150K idle workers, /compact "
+    "before long idle gaps, and run cursor-watermarked `kaizen_session_scanner.py` + ephemeral `kaizen-optimizer` "
+    "verified auto-fixes with fail-closed backup/rollback + 4-part notification cards without stalling); and "
     "(4) sync `Foundation-0/aletheia-corpus` immediately whenever a new finding is even suspected "
     "so traces are preserved against data loss (honoring strict secret scrubbing and privacy isolation)."
 )
@@ -165,9 +167,22 @@ def process_event(payload: dict[str, Any]) -> dict[str, Any]:
     return {}
 
 
+def _read_stdin_nonblocking() -> str:
+    if sys.stdin is None or sys.stdin.isatty():
+        return ""
+    if os.name == "posix":
+        try:
+            ready, _, _ = select.select([sys.stdin], [], [], 0.05)
+            if not ready:
+                return ""
+        except Exception:
+            pass
+    return sys.stdin.read()
+
+
 def main() -> int:
     try:
-        raw = sys.stdin.read()
+        raw = _read_stdin_nonblocking()
         if not raw.strip():
             sys.stdout.write("{}\n")
             return 0

@@ -1,0 +1,1625 @@
+#!/usr/bin/env python3
+"""Cursor-watermarked rolling-window Kaizen scanner & fail-closed backup helper (`SOP-21` / `CS-30`).
+
+Reads strictly `[watermark + 1 .. head]` across swarm board logs, session transcripts,
+and `AUDIT-*.md` verification reports with zero duplicate rescanning, runs deterministic
+quantitative detectors `K-01..K-06`, manages fail-closed pre-edit backups and atomic
+rollbacks, and renders deterministic 4-part Markdown user notification cards.
+
+Stdlib-only, zero bare asserts, LF-only, R4-parity safe across `-I -B`, `-I -O -B`,
+and `-I -B -W error`.
+"""
+from __future__ import annotations
+
+import argparse
+from collections import defaultdict, deque
+import errno as _errno
+import fnmatch
+from fractions import Fraction
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import subprocess
+import sys
+import tempfile
+from typing import Any, Iterator
+
+
+SCHEMA_WATERMARK = "aletheia.kaizen_watermark.v1"
+SCHEMA_SCAN = "aletheia.kaizen_scan.v1"
+SCHEMA_BACKUP = "aletheia.kaizen_backup.v1"
+SCHEMA_SELF_TEST = "aletheia.kaizen_session_scanner.self_test.v1"
+
+MAX_JSON_DEPTH = 64
+MAX_JSON_INT_DIGITS = 100
+MAX_SCAN_BYTES = 128 * 1024 * 1024
+MAX_AUDIT_FILE_BYTES = 8 * 1024 * 1024
+MAX_BACKUP_FILE_BYTES = 16 * 1024 * 1024
+DEFAULT_MAX_WINDOW = 500
+_READ_CHUNK_BYTES = 65536
+
+# Quantitative thresholds (K-01..K-06)
+K01_MAX_INLINE_BYTES = 4096
+K01_MAX_INLINE_LINES = 40
+K02_MAX_CONTEXT_TOKENS = 150_000
+K03_MIN_TRACKS = 2
+K04_MAX_MUTATE_SECONDS = 600
+K04_MIN_DELTA_ROUNDS = 2
+K06_STALL_SECONDS = 600
+
+_TOOL_ROLES = frozenset({"tool", "tool_result", "tool_output"})
+_SAFE_FIX_ID_RE = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9._-]{0,95}\Z")
+_TRACK_ID_RE = re.compile(r"\b(S\d{2,4}[A-Za-z]?)\b", re.IGNORECASE)
+_DELTA_ROUND_RE = re.compile(r"(?:DELTA[-_ ]?(\d+)|round[-_ ]?(\d+))", re.IGNORECASE)
+_ISO_TS_RE = re.compile(r"(\d{4}-\d{2}-\d{2})[T ](\d{2}):(\d{2}):(\d{2})")
+_DURATION_MIN_RE = re.compile(r"\b([0-9]+(?:\.[0-9]+)?)\s*(?:min|mins|minutes)\b", re.IGNORECASE)
+_DURATION_SEC_RE = re.compile(r"\b([0-9]+(?:\.[0-9]+)?)\s*(?:s|sec|secs|seconds)\b", re.IGNORECASE)
+_MUTATE_HINT_RE = re.compile(r"(?:aletheia\s+mutate|--max-mutants\s+0|\bfast_mutate\b|\bmutate\b)", re.IGNORECASE)
+_DONE_TAG_RE = re.compile(r"^\s*(?:@[a-z0-9][a-z0-9_-]*\s+)*\[done\](?:\s|$)", re.IGNORECASE)
+_KILL_HINT_RE = re.compile(r"(?:swarm\s+kill|retired\s+per\s+sop-17|\bkilled\b)", re.IGNORECASE)
+_TOKEN_MENTION_RE = re.compile(r"\b([0-9][0-9_,]{4,})\s*(?:tokens?|toks?)\b|\b([1-9][0-9]{2,3})\s*[kK]\s*(?:tokens?|toks?|-tok)\b")
+_STEM_IGNORE_TOKENS = frozenset({"cr", "audit", "snap", "snaps", "cache", "tmp", "temp", "ro", "ext", "d2", "d3", "d4", "d5"})
+
+_K03_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    (
+        "O_NOFOLLOW",
+        re.compile(
+            r"\bO_NOFOLLOW\b|symlink[- ]?(?:dir|ancestor|escape)|lstat.*st_nlink|parent walk|"
+            r"--write[^.\n]*overwrite",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "bool==int",
+        re.compile(
+            r"bool(?:ean)?[- ]?(?:==|for|as|/)[- ]?int|BOOL_SPOOF|type\([^)]+\)\s+is\s+int|"
+            r"false\s*->\s*0|true\s*->\s*1|cert\s*==\s*(?:payload|live_cert)",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "UnicodeDecodeError",
+        re.compile(
+            r"\bUnicodeDecodeError\b|\bBAD_UTF8\b|text=True[^.\n]*utf-?8|"
+            r"decode\([\"']utf-8[\"']\)",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "stale-results",
+        re.compile(
+            r"stale[- ]results|table[^.\n]*mismatch|off by 10\^|63-char|"
+            r"broken provenance|rows?\s+wrong|discrepancy",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "prose-drift",
+        re.compile(
+            r"prose[- ]?drift|nonexistent[^.\n]*theorem|scope overclaim|"
+            r"overstated[^.\n]*theorem|Law[- ]?5[^.\n]*(?:phrasing|overclaim)|tautological",
+            re.IGNORECASE,
+        ),
+    ),
+)
+
+_K05_DEFECT_RE = re.compile(
+    r"(?:depth[- ]?0\s*(?:miss|trap|tunnel|blindness)|stopped\s+at\s+depth[- ]?0|"
+    r"domain[- ]?silo\s*(?:miss|blindness)|missing\s+(?:turn[- ]?0|cs-?28)\s+interpos|"
+    r"unfollowed\s+(?:embedded|outbound)\s+links?|cs-?27\s*(?:miss|violation|fail)|"
+    r"cs-?28\s*(?:miss|violation|fail)|missing\s+hf\s+portfolio)",
+    re.IGNORECASE,
+)
+_K05_PORTAL_INGEST_RE = re.compile(
+    r"(?:new\s+portal\b|portal\s+ingest|ingest(?:ed|ing)?\s+(?:arxiv|paper|repo))",
+    re.IGNORECASE,
+)
+_K05_INTERPOSE_MARK_RE = re.compile(
+    r"(?:interpos|cs-?28|stage\s*a\b|nested_link|portfolio|turn[- ]?0|cross[- ]?pollinat|pillar)",
+    re.IGNORECASE,
+)
+_KAIZEN_META_RE = re.compile(r"(?:kaizen_session_scanner|K-01\.\.K-06|Domain-Silo / Depth-0 Miss)", re.IGNORECASE)
+
+
+class KaizenScannerError(ValueError):
+    """Fail-closed domain error with stable machine-readable error code."""
+
+    def __init__(self, code: str, message: str) -> None:
+        self.code = code
+        self.message = message
+        super().__init__(f"{code}: {message}")
+
+
+def _require(cond: bool, code: str, message: str) -> None:
+    if not cond:
+        raise KaizenScannerError(code, message)
+
+
+def _sha256_bytes(raw: bytes) -> str:
+    return hashlib.sha256(raw).hexdigest()
+
+
+def _default_backup_dir() -> Path:
+    return Path.home() / ".cache" / "aletheia-kaizen" / "backups"
+
+
+def _default_snap_cache_dir() -> Path:
+    return Path.home() / ".cache" / "aletheia-snaps"
+
+
+def _default_shm_dir() -> Path:
+    return Path(os.sep + "dev" + os.sep + "shm")
+
+
+def _validate_fix_id(fix_id: Any) -> str:
+    _require(type(fix_id) is str and bool(_SAFE_FIX_ID_RE.fullmatch(fix_id)), "INVALID_FIX_ID", f"invalid fix_id: {fix_id!r}")
+    return fix_id
+
+
+def _open_parent_dir_nofollow(parent: Path, label: str, *, create_dirs: bool = False) -> int:
+    """Open `parent` directory with `O_DIRECTORY | O_NOFOLLOW` across every path segment."""
+    parts = parent.parts
+    _require(bool(parts), "INVALID_PATH", f"{label} empty path")
+    for comp in parts:
+        _require(comp != "..", "PATH_TRAVERSAL_REFUSED", f"{label} '..' traversal refused: {parent}")
+
+    if create_dirs:
+        # Walk existing segments fail-closed before creating missing trailing directories.
+        existing_prefix = Path(os.sep) if parent.is_absolute() else Path(".")
+        start_idx = 1 if parent.is_absolute() else 0
+        for comp in parts[start_idx:]:
+            if comp in ("", "."):
+                continue
+            cand = existing_prefix / comp
+            try:
+                st = os.lstat(cand)
+                if stat.S_ISLNK(st.st_mode):
+                    raise KaizenScannerError("SYMLINK_REFUSED", f"{label} symlink directory refused: {cand}")
+                if not stat.S_ISDIR(st.st_mode):
+                    raise KaizenScannerError("NOT_DIRECTORY", f"{label} non-directory parent: {cand}")
+            except FileNotFoundError:
+                os.mkdir(cand, 0o755)
+            existing_prefix = cand
+
+    dir_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    anchor = os.sep if parent.is_absolute() else "."
+    start_idx = 1 if parent.is_absolute() else 0
+    open_fds: list[int] = []
+    try:
+        cur_fd = os.open(anchor, dir_flags)
+        open_fds.append(cur_fd)
+        for comp in parts[start_idx:]:
+            if comp in ("", "."):
+                continue
+            next_fd = os.open(comp, dir_flags, dir_fd=cur_fd)
+            open_fds.append(next_fd)
+            os.close(cur_fd)
+            open_fds.pop(0)
+            cur_fd = next_fd
+        return cur_fd
+    except FileNotFoundError:
+        for fd in open_fds:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+        raise KaizenScannerError("DIR_NOT_FOUND", f"{label} directory does not exist: {parent}") from None
+    except OSError as exc:
+        for fd in open_fds:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+        if exc.errno == _errno.ELOOP:
+            raise KaizenScannerError("SYMLINK_REFUSED", f"{label} symlink directory refused: {parent}") from None
+        raise KaizenScannerError("IO_ERROR", f"{label} directory open failed ({exc.strerror or exc}): {parent}") from None
+
+
+def _open_regular_nofollow_fd(path: Path, *, label: str) -> int:
+    """Open regular file read-only, refusing symlinks in any ancestor or leaf."""
+    parts = path.parts
+    _require(bool(parts), "INVALID_PATH", f"{label} path is empty")
+    leaf = parts[-1]
+    _require(leaf not in ("", ".", ".."), "INVALID_PATH", f"{label} invalid leaf component: {path}")
+
+    parent_fd = _open_parent_dir_nofollow(path.parent, label, create_dirs=False)
+    leaf_fd = -1
+    try:
+        try:
+            leaf_fd = os.open(leaf, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent_fd)
+        except FileNotFoundError:
+            raise KaizenScannerError("FILE_NOT_FOUND", f"{label} does not exist: {path}") from None
+        except OSError as exc:
+            if exc.errno == _errno.ELOOP:
+                raise KaizenScannerError("SYMLINK_REFUSED", f"{label} symlink refused: {path}") from None
+            raise KaizenScannerError("IO_ERROR", f"{label} open failed ({exc.strerror or exc}): {path}") from None
+
+        st = os.fstat(leaf_fd)
+        _require(stat.S_ISREG(st.st_mode), "NOT_REGULAR_FILE", f"{label} must be a regular file: {path}")
+        ret_fd = leaf_fd
+        leaf_fd = -1
+        return ret_fd
+    finally:
+        if leaf_fd >= 0:
+            try:
+                os.close(leaf_fd)
+            except OSError:
+                pass
+        try:
+            os.close(parent_fd)
+        except OSError:
+            pass
+
+
+def _stream_raw_lines(leaf_fd: int, *, label: str, max_line_bytes: int = MAX_SCAN_BYTES) -> Iterator[bytes]:
+    """Stream newline-delimited raw lines from an already-opened regular file descriptor."""
+    buf = bytearray()
+    while True:
+        chunk = os.read(leaf_fd, _READ_CHUNK_BYTES)
+        if not chunk:
+            break
+        buf.extend(chunk)
+        start = 0
+        while True:
+            nl = buf.find(b"\n", start)
+            if nl < 0:
+                break
+            if nl - start > max_line_bytes:
+                raise KaizenScannerError("BYTE_CAP_EXCEEDED", f"{label} line exceeds {max_line_bytes} bytes")
+            yield bytes(buf[start:nl])
+            start = nl + 1
+        if start:
+            del buf[:start]
+        if len(buf) > max_line_bytes:
+            raise KaizenScannerError("BYTE_CAP_EXCEEDED", f"{label} line exceeds {max_line_bytes} bytes")
+    if buf:
+        yield bytes(buf)
+
+
+def _open_regular_nofollow_bytes(path: Path, *, max_bytes: int, label: str) -> bytes:
+    """Read raw bytes of a regular file, refusing symlinks in any ancestor or leaf."""
+    _require(type(max_bytes) is int and max_bytes >= 1, "INVALID_BYTE_CAP", f"{label} max_bytes must be positive int")
+    leaf_fd = _open_regular_nofollow_fd(path, label=label)
+    try:
+        chunks: list[bytes] = []
+        total = 0
+        while True:
+            chunk = os.read(leaf_fd, _READ_CHUNK_BYTES)
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > max_bytes:
+                raise KaizenScannerError("BYTE_CAP_EXCEEDED", f"{label} exceeds {max_bytes} bytes: {path}")
+            chunks.append(chunk)
+        return b"".join(chunks)
+    finally:
+        try:
+            os.close(leaf_fd)
+        except OSError:
+            pass
+
+
+def _decode_strict_utf8(raw: bytes, label: str, *, require_lf_only: bool = False) -> str:
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise KaizenScannerError("INVALID_UTF8", f"{label} invalid UTF-8: {exc}") from None
+    _require("\x00" not in text, "NUL_BYTE_FORBIDDEN", f"{label} contains NUL byte")
+    for ch in text:
+        cp = ord(ch)
+        if 0xD800 <= cp <= 0xDFFF:
+            raise KaizenScannerError("LONE_SURROGATE", f"{label} contains lone surrogate U+{cp:04X}")
+    if require_lf_only:
+        _require("\r" not in text, "CRLF_FORBIDDEN", f"{label} contains CR characters (LF-only required)")
+    return text
+
+
+def _atomic_write_bytes_nofollow(path: Path, raw: bytes, *, label: str, mode: int = 0o644) -> None:
+    """Atomically write bytes after verifying parent chain has zero symlinks and target is not symlink/hardlink."""
+    parts = path.parts
+    _require(bool(parts), "INVALID_PATH", f"{label} empty path")
+    leaf = parts[-1]
+    _require(leaf not in ("", ".", ".."), "INVALID_PATH", f"{label} invalid leaf: {path}")
+
+    parent_fd = _open_parent_dir_nofollow(path.parent, label, create_dirs=True)
+    tmp_name = f".tmp_kaizen_{os.getpid()}_{hashlib.sha256(leaf.encode('utf-8')).hexdigest()[:8]}"
+    tmp_fd = -1
+    tmp_created = False
+    try:
+        try:
+            st = os.stat(leaf, dir_fd=parent_fd, follow_symlinks=False)
+            if stat.S_ISLNK(st.st_mode):
+                raise KaizenScannerError("SYMLINK_REFUSED", f"{label} target symlink refused: {path}")
+            if not stat.S_ISREG(st.st_mode):
+                raise KaizenScannerError("NOT_REGULAR_FILE", f"{label} target is not regular file: {path}")
+            if st.st_nlink > 1:
+                raise KaizenScannerError("HARDLINK_REFUSED", f"{label} hardlink target refused (st_nlink={st.st_nlink}): {path}")
+        except FileNotFoundError:
+            pass
+
+        # Clean stale same-name temp if any, or use mkstemp with real directory fd path.
+        for attempt in range(32):
+            cand = f"{tmp_name}_{attempt}"
+            try:
+                tmp_fd = os.open(cand, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, mode, dir_fd=parent_fd)
+                tmp_name = cand
+                tmp_created = True
+                break
+            except FileExistsError:
+                continue
+        _require(tmp_created, "TEMP_CREATE_FAILED", f"{label} failed to allocate temp file in {path.parent}")
+
+        view = memoryview(raw)
+        written = 0
+        while written < len(raw):
+            n = os.write(tmp_fd, view[written:])
+            if n <= 0:
+                raise KaizenScannerError("SHORT_WRITE", f"{label} failed writing all bytes to {path}")
+            written += n
+        os.fchmod(tmp_fd, mode)
+        os.fsync(tmp_fd)
+        os.close(tmp_fd)
+        tmp_fd = -1
+        os.replace(tmp_name, leaf, src_dir_fd=parent_fd, dst_dir_fd=parent_fd)
+        tmp_created = False
+    except OSError as exc:
+        raise KaizenScannerError("IO_ERROR", f"{label} write failed ({exc.strerror or exc}): {path}") from None
+    finally:
+        if tmp_fd >= 0:
+            try:
+                os.close(tmp_fd)
+            except OSError:
+                pass
+        if tmp_created:
+            try:
+                os.unlink(tmp_name, dir_fd=parent_fd)
+            except OSError:
+                pass
+        try:
+            os.close(parent_fd)
+        except OSError:
+            pass
+
+
+def _parse_strict_json_text(raw_text: str, label: str, *, allow_float: bool = False) -> Any:
+    _require(type(raw_text) is str and bool(raw_text.strip()), "EMPTY_JSON", f"{label} JSON text is blank")
+
+    def reject_const(tok: str) -> Any:
+        raise KaizenScannerError("JSON_CONSTANT_FORBIDDEN", f"{label} non-standard JSON constant: {tok!r}")
+
+    def reject_float(tok: str) -> Any:
+        raise KaizenScannerError("JSON_FLOAT_FORBIDDEN", f"{label} float literal forbidden: {tok!r}")
+
+    def reject_dup_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        for k, v in pairs:
+            if k in out:
+                raise KaizenScannerError("JSON_DUPLICATE_KEY", f"{label} duplicate key: {k!r}")
+            out[k] = v
+        return out
+
+    kwargs: dict[str, Any] = {
+        "parse_constant": reject_const,
+        "object_pairs_hook": reject_dup_keys,
+    }
+    if not allow_float:
+        kwargs["parse_float"] = reject_float
+
+    try:
+        obj = json.loads(raw_text, **kwargs)
+    except KaizenScannerError:
+        raise
+    except Exception as exc:
+        raise KaizenScannerError("INVALID_JSON", f"{label} invalid JSON: {exc}") from None
+
+    stack: list[tuple[Any, int]] = [(obj, 0)]
+    while stack:
+        cur, depth = stack.pop()
+        if depth > MAX_JSON_DEPTH:
+            raise KaizenScannerError("JSON_DEPTH_EXCEEDED", f"{label} depth exceeds {MAX_JSON_DEPTH}")
+        if type(cur) is str:
+            for ch in cur:
+                if 0xD800 <= ord(ch) <= 0xDFFF:
+                    raise KaizenScannerError("LONE_SURROGATE", f"{label} lone surrogate in JSON string")
+        elif type(cur) is dict:
+            for k, v in cur.items():
+                stack.append((k, depth + 1))
+                stack.append((v, depth + 1))
+        elif type(cur) is list:
+            for item in cur:
+                stack.append((item, depth + 1))
+    return obj
+
+
+def _parse_ts_epoch_seconds(ts_raw: Any) -> int | None:
+    """Parse ISO-like timestamp string into deterministic integer seconds since 1970-01-01 (UTC-naive)."""
+    if type(ts_raw) is not str:
+        return None
+    match = _ISO_TS_RE.search(ts_raw)
+    if match is None:
+        return None
+    date_part = match.group(1)
+    hh = int(match.group(2))
+    mm = int(match.group(3))
+    ss = int(match.group(4))
+    y, m, d = (int(x) for x in date_part.split("-"))
+    # Howard Hinnant civil-from-days / days-from-civil algorithm (pure integer, TZ-independent).
+    y_adj = y - (1 if m <= 2 else 0)
+    era = y_adj // 400 if y_adj >= 0 else (y_adj - 399) // 400
+    yoe = y_adj - era * 400
+    m_adj = m + (-3 if m > 2 else 9)
+    doy = (153 * m_adj + 2) // 5 + d - 1
+    doe = yoe * 365 + yoe // 4 - yoe // 100 + doy
+    days = era * 146097 + doe - 719468
+    return days * 86400 + hh * 3600 + mm * 60 + ss
+
+
+def _load_watermark(watermark_path: Path | None) -> dict[str, Any]:
+    default_state: dict[str, Any] = {
+        "schema": SCHEMA_WATERMARK,
+        "scan_count": 0,
+        "board_seq": 0,
+        "board_lines": 0,
+        "transcript_line": 0,
+        "transcript_step_index": 0,
+        "audit_files": {},
+        "last_event_timestamp": "",
+        "last_finding_ids": [],
+    }
+    if watermark_path is None:
+        return default_state
+    try:
+        raw = _open_regular_nofollow_bytes(watermark_path, max_bytes=MAX_AUDIT_FILE_BYTES, label="watermark")
+    except KaizenScannerError as exc:
+        if exc.code in ("FILE_NOT_FOUND", "DIR_NOT_FOUND"):
+            return default_state
+        raise
+    text = _decode_strict_utf8(raw, "watermark", require_lf_only=True)
+    obj = _parse_strict_json_text(text, "watermark", allow_float=False)
+    _require(type(obj) is dict, "INVALID_WATERMARK", "watermark root must be JSON object")
+    _require(obj.get("schema") == SCHEMA_WATERMARK, "INVALID_WATERMARK_SCHEMA", f"unexpected watermark schema: {obj.get('schema')!r}")
+
+    for key in ("scan_count", "board_seq", "board_lines", "transcript_line", "transcript_step_index"):
+        val = obj.get(key, 0)
+        _require(type(val) is int and val >= 0, "INVALID_WATERMARK_CURSOR", f"watermark.{key} must be non-negative int")
+
+    audit_files = obj.get("audit_files", {})
+    _require(type(audit_files) is dict, "INVALID_WATERMARK_AUDITS", "watermark.audit_files must be object")
+    clean_audits: dict[str, dict[str, Any]] = {}
+    for fname, meta in audit_files.items():
+        _require(type(fname) is str and type(meta) is dict, "INVALID_WATERMARK_AUDITS", "invalid watermark audit_files entry")
+        sha = meta.get("sha256")
+        sz = meta.get("size")
+        _require(type(sha) is str and len(sha) == 64, "INVALID_WATERMARK_AUDITS", f"invalid sha256 for {fname!r}")
+        _require(type(sz) is int and sz >= 0, "INVALID_WATERMARK_AUDITS", f"invalid size for {fname!r}")
+        clean_audits[fname] = {"sha256": sha, "size": sz}
+
+    last_ts = obj.get("last_event_timestamp", "")
+    _require(type(last_ts) is str, "INVALID_WATERMARK", "last_event_timestamp must be str")
+    last_ids = obj.get("last_finding_ids", [])
+    _require(type(last_ids) is list and all(type(x) is str for x in last_ids), "INVALID_WATERMARK", "last_finding_ids must be list[str]")
+
+    return {
+        "schema": SCHEMA_WATERMARK,
+        "scan_count": obj["scan_count"],
+        "board_seq": obj["board_seq"],
+        "board_lines": obj["board_lines"],
+        "transcript_line": obj["transcript_line"],
+        "transcript_step_index": obj["transcript_step_index"],
+        "audit_files": clean_audits,
+        "last_event_timestamp": last_ts,
+        "last_finding_ids": list(last_ids),
+    }
+
+
+def _extract_tool_payload(event: dict[str, Any]) -> tuple[bool, str]:
+    etype = event.get("type")
+    role = event.get("role")
+    kind = event.get("kind")
+    is_tool = etype == "GENERIC" or role in _TOOL_ROLES or kind in _TOOL_ROLES or etype in _TOOL_ROLES or event.get("is_tool_output") is True
+
+    chunks: list[str] = []
+    if is_tool:
+        for field in ("content", "output", "tool_output", "text"):
+            val = event.get(field)
+            if type(val) is str and val:
+                chunks.append(val)
+            elif type(val) is list:
+                for item in val:
+                    if type(item) is str and item:
+                        chunks.append(item)
+                    elif type(item) is dict:
+                        for sub in ("text", "output", "content"):
+                            if type(item.get(sub)) is str and item[sub]:
+                                chunks.append(item[sub])
+        return True, "\n".join(chunks)
+
+    msg = event.get("message")
+    if type(msg) is dict:
+        mc = msg.get("content")
+        msg_is_tool = msg.get("role") in _TOOL_ROLES
+        if type(mc) is list:
+            for item in mc:
+                if type(item) is dict and (msg_is_tool or item.get("type") in _TOOL_ROLES or item.get("role") in _TOOL_ROLES):
+                    for sub in ("text", "output", "tool_output", "content"):
+                        if type(item.get(sub)) is str and item[sub]:
+                            chunks.append(item[sub])
+            if chunks:
+                return True, "\n".join(chunks)
+        elif type(mc) is str and msg_is_tool:
+            return True, mc
+    return False, ""
+
+
+def _count_lines(text: str) -> int:
+    if not text:
+        return 0
+    n = text.count("\n")
+    return n if text.endswith("\n") else n + 1
+
+
+def _extract_context_tokens(event: dict[str, Any]) -> int:
+    for key in ("context_tokens", "total_tokens"):
+        val = event.get(key)
+        if type(val) is int and val >= 0:
+            return val
+    in_tok = event.get("input_tokens") if type(event.get("input_tokens")) is int and event.get("input_tokens") >= 0 else 0
+    cache_tok = event.get("cache_read_tokens") if type(event.get("cache_read_tokens")) is int and event.get("cache_read_tokens") >= 0 else 0
+    msg = event.get("message")
+    if type(msg) is dict and type(msg.get("usage")) is dict:
+        u = msg["usage"]
+        if type(u.get("input_tokens")) is int and u["input_tokens"] >= 0:
+            in_tok += u["input_tokens"]
+        if type(u.get("cache_read_input_tokens")) is int and u["cache_read_input_tokens"] >= 0:
+            cache_tok += u["cache_read_input_tokens"]
+    return in_tok + cache_tok
+
+
+def _scan_board_window(
+    board_path: Path | None,
+    members_path: Path | None,
+    prev_seq: int,
+    max_window: int,
+) -> tuple[list[dict[str, Any]], int, int, int, dict[str, dict[str, Any]]]:
+    """Read board entries strictly in `[watermark+1 .. head]` and optional sibling `members.json`."""
+    members: dict[str, dict[str, Any]] = {}
+    resolved_members = members_path
+    if resolved_members is None and board_path is not None:
+        cand = board_path.parent / "members.json"
+        try:
+            st = os.lstat(cand)
+            if stat.S_ISREG(st.st_mode) and not stat.S_ISLNK(st.st_mode):
+                resolved_members = cand
+        except OSError:
+            resolved_members = None
+
+    if resolved_members is not None:
+        m_raw = _open_regular_nofollow_bytes(resolved_members, max_bytes=MAX_AUDIT_FILE_BYTES, label="members_file")
+        m_obj = _parse_strict_json_text(_decode_strict_utf8(m_raw, "members_file"), "members_file", allow_float=True)
+        _require(type(m_obj) is dict, "INVALID_MEMBERS_FILE", "members_file root must be JSON object")
+        raw_members = m_obj.get("members", m_obj)
+        if type(raw_members) is dict:
+            for name, info in raw_members.items():
+                if type(name) is str and type(info) is dict:
+                    members[name] = info
+
+    if board_path is None:
+        return [], prev_seq, 0, prev_seq, members
+
+    raw = _open_regular_nofollow_bytes(board_path, max_bytes=MAX_SCAN_BYTES, label="board_log")
+    text = _decode_strict_utf8(raw, "board_log")
+    lines = [ln for ln in text.split("\n") if ln.strip()]
+    if not lines:
+        return [], prev_seq, 0, prev_seq, members
+
+    parsed: list[dict[str, Any]] = []
+    head_seq = 0
+    for idx, line in enumerate(lines, start=1):
+        ev = _parse_strict_json_text(line, f"board_log:{idx}", allow_float=True)
+        _require(type(ev) is dict, "INVALID_BOARD_EVENT", f"board_log:{idx} must be JSON object")
+        seq_val = ev.get("seq")
+        seq = seq_val if type(seq_val) is int and seq_val >= 0 else idx
+        ev_copy = dict(ev)
+        ev_copy["_seq"] = seq
+        if seq > head_seq:
+            head_seq = seq
+        parsed.append(ev_copy)
+
+    if prev_seq >= head_seq:
+        return [], head_seq, len(lines), head_seq + 1, members
+
+    if prev_seq == 0 and max_window > 0:
+        min_seq = max(0, head_seq - max_window)
+    elif max_window > 0 and head_seq - prev_seq > max_window:
+        min_seq = max(prev_seq, head_seq - max_window)
+    else:
+        min_seq = prev_seq
+
+    window_events = [ev for ev in parsed if ev["_seq"] > min_seq]
+    scan_start_seq = window_events[0]["_seq"] if window_events else head_seq + 1
+    return window_events, head_seq, len(lines), scan_start_seq, members
+
+
+def _scan_transcript_window(
+    transcript_path: Path | None,
+    prev_line: int,
+    prev_step: int,
+    max_window: int,
+) -> tuple[list[tuple[int, dict[str, Any]]], int, int, int, bool]:
+    """Read transcript lines strictly in `[prev_line + 1 .. head]`."""
+    if transcript_path is None:
+        return [], prev_line, prev_step, prev_line + 1, False
+
+    raw = _open_regular_nofollow_bytes(transcript_path, max_bytes=MAX_SCAN_BYTES, label="transcript")
+    text = _decode_strict_utf8(raw, "transcript")
+    lines = text.split("\n")
+    if lines and lines[-1] == "":
+        lines.pop()
+    total_lines = len(lines)
+    if total_lines == 0:
+        return [], 0, 0, 1, total_lines < prev_line
+
+    rotated = total_lines < prev_line
+    effective_prev = 0 if rotated else prev_line
+    if effective_prev >= total_lines:
+        return [], total_lines, prev_step, total_lines + 1, False
+
+    start_idx = effective_prev + 1
+    if max_window > 0 and (total_lines - effective_prev) > max_window:
+        start_idx = total_lines - max_window + 1
+
+    window: list[tuple[int, dict[str, Any]]] = []
+    max_step = prev_step
+    for lineno in range(start_idx, total_lines + 1):
+        line = lines[lineno - 1]
+        if not line.strip():
+            continue
+        ev = _parse_strict_json_text(line, f"transcript:{lineno}", allow_float=True)
+        _require(type(ev) is dict, "INVALID_TRANSCRIPT_EVENT", f"transcript:{lineno} must be JSON object")
+        step_val = ev.get("step_index")
+        if type(step_val) is int and step_val > max_step:
+            max_step = step_val
+        window.append((lineno, ev))
+    return window, total_lines, max_step, start_idx, rotated
+
+
+def _validate_audit_glob(pattern: Any) -> str:
+    _require(
+        type(pattern) is str and bool(pattern.strip()) and "/" not in pattern and "\\" not in pattern and ".." not in pattern,
+        "INVALID_AUDIT_GLOB",
+        f"invalid audit_glob pattern: {pattern!r}",
+    )
+    return pattern
+
+
+def _scan_audit_dir_incremental(
+    audit_dir: Path | None,
+    prev_audits: dict[str, dict[str, Any]],
+    *,
+    audit_glob: str = "AUDIT-*.md",
+) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
+    """Scan only new or changed audit reports matching `audit_glob` (zero duplicate rescanning)."""
+    clean_glob = _validate_audit_glob(audit_glob)
+    updated_map = dict(prev_audits)
+    if audit_dir is None:
+        return [], updated_map
+
+    dir_fd = _open_parent_dir_nofollow(audit_dir, "audit_dir", create_dirs=False)
+    try:
+        entries = sorted(os.listdir(dir_fd))
+    finally:
+        os.close(dir_fd)
+
+    new_docs: list[dict[str, Any]] = []
+    for name in entries:
+        if not fnmatch.fnmatchcase(name, clean_glob):
+            continue
+        fpath = audit_dir / name
+        raw = _open_regular_nofollow_bytes(fpath, max_bytes=MAX_AUDIT_FILE_BYTES, label=f"audit_report({name})")
+        digest = _sha256_bytes(raw)
+        prev_meta = prev_audits.get(name)
+        if prev_meta is not None and prev_meta.get("sha256") == digest:
+            continue
+        text = _decode_strict_utf8(raw, f"audit_report({name})")
+        updated_map[name] = {"sha256": digest, "size": len(raw)}
+        new_docs.append({"name": name, "sha256": digest, "bytes": len(raw), "text": text})
+    return new_docs, updated_map
+
+
+def _normalize_track_id(filename: str) -> str:
+    match = _TRACK_ID_RE.search(filename)
+    if match is not None:
+        return match.group(1).upper()
+    stem = filename[:-3] if filename.endswith(".md") else filename
+    return _DELTA_ROUND_RE.sub("", stem).strip("-_")
+
+
+def _extract_duration_seconds(text: str) -> int:
+    best = 0
+    for m in _DURATION_MIN_RE.finditer(text):
+        val_str = m.group(1)
+        sec_est = int(Fraction(val_str) * 60)
+        if sec_est > best:
+            best = sec_est
+    for m in _DURATION_SEC_RE.finditer(text):
+        val_str = m.group(1)
+        sec_est = int(Fraction(val_str))
+        if sec_est > best:
+            best = sec_est
+    return best
+
+
+def _scan_temp_residue(shm_dir: Path | None, snap_cache_dir: Path | None) -> list[dict[str, Any]]:
+    residues: list[dict[str, Any]] = []
+    if shm_dir is not None and shm_dir.exists():
+        try:
+            st_shm = os.lstat(shm_dir)
+            if stat.S_ISDIR(st_shm.st_mode) and not stat.S_ISLNK(st_shm.st_mode):
+                with os.scandir(shm_dir) as it:
+                    for entry in sorted(it, key=lambda e: e.name):
+                        if entry.name.startswith("cr_"):
+                            st = os.lstat(entry.path)
+                            residues.append(
+                                {
+                                    "kind": "shm_snapshot",
+                                    "path": entry.path,
+                                    "name": entry.name,
+                                    "is_dir": stat.S_ISDIR(st.st_mode),
+                                    "mtime": int(st.st_mtime),
+                                }
+                            )
+        except OSError:
+            pass
+
+    if snap_cache_dir is not None and snap_cache_dir.exists():
+        try:
+            st_snap = os.lstat(snap_cache_dir)
+            if stat.S_ISDIR(st_snap.st_mode) and not stat.S_ISLNK(st_snap.st_mode):
+                with os.scandir(snap_cache_dir) as it:
+                    for entry in sorted(it, key=lambda e: e.name):
+                        st = os.lstat(entry.path)
+                        residues.append(
+                            {
+                                "kind": "snap_cache",
+                                "path": entry.path,
+                                "name": entry.name,
+                                "is_dir": stat.S_ISDIR(st.st_mode),
+                                "mtime": int(st.st_mtime),
+                            }
+                        )
+        except OSError:
+            pass
+    return residues
+
+
+def run_scan(
+    *,
+    watermark_file: Path | None = None,
+    board_log: Path | None = None,
+    members_file: Path | None = None,
+    transcript: Path | None = None,
+    audit_dir: Path | None = None,
+    audit_glob: str = "AUDIT-*.md",
+    shm_dir: Path | None = None,
+    snap_cache_dir: Path | None = None,
+    skip_temp_scan: bool = False,
+    max_window: int = DEFAULT_MAX_WINDOW,
+    advance: bool = False,
+) -> dict[str, Any]:
+    """Execute one cursor-watermarked Kaizen scan over `[watermark+1 .. head]`."""
+    _require(type(max_window) is int and max_window >= 0, "INVALID_MAX_WINDOW", "max_window must be non-negative int")
+    prev_wm = _load_watermark(watermark_file)
+
+    board_events, head_seq, board_total_lines, scan_start_seq, members = _scan_board_window(
+        board_log, members_file, prev_wm["board_seq"], max_window
+    )
+    transcript_events, head_t_line, head_step, scan_start_t_line, rotated = _scan_transcript_window(
+        transcript, prev_wm["transcript_line"], prev_wm["transcript_step_index"], max_window
+    )
+    new_audits, updated_audit_map = _scan_audit_dir_incremental(
+        audit_dir, prev_wm["audit_files"], audit_glob=audit_glob
+    )
+
+    eff_shm = None if skip_temp_scan else (shm_dir if shm_dir is not None else _default_shm_dir())
+    eff_snap = None if skip_temp_scan else (snap_cache_dir if snap_cache_dir is not None else _default_snap_cache_dir())
+    temp_residues = _scan_temp_residue(eff_shm, eff_snap)
+
+    # K-01: Inline Coordinator Bloat (CS-29: > 4096 bytes OR > 40 lines inline)
+    k01_tool_events = 0
+    k01_violations: list[dict[str, Any]] = []
+    k01_max_bytes = 0
+    k01_max_lines = 0
+    k01_violation_bytes = 0
+
+    # K-02: Idle / Post-Done Worker Context Bloat (CS-26: > 150K tokens or unretired [done])
+    k02_max_tokens = 0
+    k02_high_token_steps: list[dict[str, Any]] = []
+    k02_unretired_done: list[dict[str, Any]] = []
+    k02_worker_token_mentions: list[dict[str, Any]] = []
+
+    # K-04 & K-05 & K-06 trackers
+    k04_slow_mutates: list[dict[str, Any]] = []
+    k05_misses: list[dict[str, Any]] = []
+    k06_stalls: list[dict[str, Any]] = []
+
+    last_event_ts = prev_wm["last_event_timestamp"]
+    prev_t_epoch: int | None = None
+
+    for lineno, ev in transcript_events:
+        ts_str = ev.get("created_at")
+        if type(ts_str) is str and ts_str > last_event_ts:
+            last_event_ts = ts_str
+        epoch = _parse_ts_epoch_seconds(ts_str)
+        if epoch is not None:
+            if prev_t_epoch is not None and epoch - prev_t_epoch > K06_STALL_SECONDS:
+                k06_stalls.append({"source": "transcript", "line": lineno, "gap_seconds": epoch - prev_t_epoch})
+            prev_t_epoch = epoch
+
+        is_tool, payload = _extract_tool_payload(ev)
+        if is_tool:
+            k01_tool_events += 1
+            p_bytes = len(payload.encode("utf-8"))
+            p_lines = _count_lines(payload)
+            k01_max_bytes = max(k01_max_bytes, p_bytes)
+            k01_max_lines = max(k01_max_lines, p_lines)
+            if p_bytes > K01_MAX_INLINE_BYTES or p_lines > K01_MAX_INLINE_LINES:
+                k01_violation_bytes += p_bytes
+                k01_violations.append(
+                    {
+                        "line": lineno,
+                        "step_index": ev.get("step_index"),
+                        "bytes": p_bytes,
+                        "lines": p_lines,
+                    }
+                )
+            if _MUTATE_HINT_RE.search(payload):
+                dur = _extract_duration_seconds(payload)
+                if dur > K04_MAX_MUTATE_SECONDS:
+                    k04_slow_mutates.append({"source": "transcript", "line": lineno, "seconds": dur})
+
+        toks = _extract_context_tokens(ev)
+        if toks > k02_max_tokens:
+            k02_max_tokens = toks
+        if toks > K02_MAX_CONTEXT_TOKENS:
+            k02_high_token_steps.append(
+                {
+                    "line": lineno,
+                    "step_index": ev.get("step_index"),
+                    "tokens": toks,
+                    "role": ev.get("source") or ev.get("type") or "session",
+                }
+            )
+
+        content_txt = ev.get("content") if type(ev.get("content")) is str else ""
+        if content_txt and not _KAIZEN_META_RE.search(content_txt) and _K05_DEFECT_RE.search(content_txt):
+            k05_misses.append({"source": "transcript", "line": lineno, "kind": "explicit_defect_signal"})
+
+    # Inspect new board events
+    done_by_agent: dict[str, int] = {}
+    killed_on_board: set[str] = set()
+    mutate_start_by_agent: dict[str, int] = {}
+    prev_b_epoch: int | None = None
+
+    for ev in board_events:
+        seq = ev["_seq"]
+        agent = str(ev.get("agent", ""))
+        text = str(ev.get("text", ""))
+        ts_raw = ev.get("time")
+        if type(ts_raw) is str and ts_raw > last_event_ts:
+            last_event_ts = ts_raw
+        epoch = _parse_ts_epoch_seconds(ts_raw)
+        if epoch is not None:
+            if prev_b_epoch is not None and epoch - prev_b_epoch > K06_STALL_SECONDS:
+                k06_stalls.append({"source": "board", "seq": seq, "gap_seconds": epoch - prev_b_epoch})
+            prev_b_epoch = epoch
+
+        if _KILL_HINT_RE.search(text) and "@" in text:
+            for m_name in re.findall(r"@([a-z0-9][a-z0-9_-]*)", text):
+                killed_on_board.add(m_name)
+
+        if agent and agent != "coordinator" and _DONE_TAG_RE.search(text):
+            done_by_agent[agent] = seq
+
+        # Check explicit >150K context token disclosures in board messages/events
+        ev_toks = _extract_context_tokens(ev)
+        if ev_toks > K02_MAX_CONTEXT_TOKENS:
+            k02_worker_token_mentions.append({"seq": seq, "agent": agent, "tokens": ev_toks})
+        for tm in _TOKEN_MENTION_RE.finditer(text):
+            if tm.group(1):
+                val = int(tm.group(1).replace(",", "").replace("_", ""))
+            else:
+                val = int(tm.group(2)) * 1000
+            if val > K02_MAX_CONTEXT_TOKENS:
+                k02_worker_token_mentions.append({"seq": seq, "agent": agent, "tokens": val})
+
+        if _MUTATE_HINT_RE.search(text):
+            dur = _extract_duration_seconds(text)
+            if dur > K04_MAX_MUTATE_SECONDS:
+                k04_slow_mutates.append({"source": "board", "seq": seq, "agent": agent, "seconds": dur})
+            if epoch is not None:
+                if agent == "coordinator":
+                    for target_w in re.findall(r"@([a-z0-9][a-z0-9_-]*)", text):
+                        mutate_start_by_agent[target_w] = epoch
+                elif agent in mutate_start_by_agent:
+                    start_ep = mutate_start_by_agent.pop(agent)
+                    elapsed = epoch - start_ep
+                    if elapsed > K04_MAX_MUTATE_SECONDS:
+                        k04_slow_mutates.append(
+                            {"source": "board_elapsed", "seq": seq, "agent": agent, "seconds": elapsed}
+                        )
+
+        if not _KAIZEN_META_RE.search(text):
+            if _K05_DEFECT_RE.search(text):
+                k05_misses.append({"source": "board", "seq": seq, "agent": agent, "kind": "explicit_defect_signal"})
+            elif _K05_PORTAL_INGEST_RE.search(text) and not _K05_INTERPOSE_MARK_RE.search(text):
+                k05_misses.append({"source": "board", "seq": seq, "agent": agent, "kind": "portal_missing_interpose"})
+
+    for agent, done_seq in sorted(done_by_agent.items()):
+        m_info = members.get(agent)
+        if m_info is not None:
+            is_killed = bool(m_info.get("killed") is True or m_info.get("phase") == "KILLED")
+            if not is_killed and agent not in killed_on_board:
+                k02_unretired_done.append({"agent": agent, "done_seq": done_seq, "phase": m_info.get("phase", "ACTIVE")})
+        elif agent not in killed_on_board:
+            # Explicit unretired marker check when no members.json or no retirement event followed
+            k02_unretired_done.append({"agent": agent, "done_seq": done_seq, "phase": "UNRETIRED_IN_WINDOW"})
+
+    # K-03 & K-04 & K-05 across newly scanned AUDIT-*.md reports
+    k03_tracks_by_pattern: dict[str, set[str]] = {name: set() for name, _ in _K03_PATTERNS}
+    k03_files_by_pattern: dict[str, list[str]] = {name: [] for name, _ in _K03_PATTERNS}
+    rounds_by_track: dict[str, set[str]] = defaultdict(set)
+
+    for doc in new_audits:
+        fname = doc["name"]
+        txt = doc["text"]
+        track_id = _normalize_track_id(fname)
+        delta_m = _DELTA_ROUND_RE.search(fname)
+        round_tag = f"DELTA{delta_m.group(1) or delta_m.group(2)}" if delta_m else "R1"
+        rounds_by_track[track_id].add(round_tag)
+
+        for pat_name, rx in _K03_PATTERNS:
+            if rx.search(txt):
+                k03_tracks_by_pattern[pat_name].add(track_id)
+                k03_files_by_pattern[pat_name].append(fname)
+
+        if _MUTATE_HINT_RE.search(txt):
+            dur = _extract_duration_seconds(txt)
+            if dur > K04_MAX_MUTATE_SECONDS:
+                k04_slow_mutates.append({"source": "audit", "file": fname, "seconds": dur})
+
+        if _K05_DEFECT_RE.search(txt):
+            k05_misses.append({"source": "audit", "file": fname, "kind": "explicit_defect_signal"})
+
+    k03_recurring: list[dict[str, Any]] = []
+    for pat_name, _ in _K03_PATTERNS:
+        tracks = sorted(k03_tracks_by_pattern[pat_name])
+        if len(tracks) >= K03_MIN_TRACKS:
+            k03_recurring.append(
+                {
+                    "pattern": pat_name,
+                    "track_count": len(tracks),
+                    "tracks": tracks,
+                    "files": sorted(k03_files_by_pattern[pat_name]),
+                }
+            )
+
+    k04_multi_delta = [
+        {"track": tr, "rounds": sorted(rnds), "round_count": len(rnds)}
+        for tr, rnds in sorted(rounds_by_track.items())
+        if len(rnds) >= K04_MIN_DELTA_ROUNDS
+    ]
+
+    detectors = {
+        "K-01": {
+            "name": "Inline Coordinator Bloat (CS-29)",
+            "triggered": len(k01_violations) > 0,
+            "severity": "HIGH" if len(k01_violations) >= 3 else ("MED" if k01_violations else "OK"),
+            "thresholds": {"max_inline_bytes": K01_MAX_INLINE_BYTES, "max_inline_lines": K01_MAX_INLINE_LINES},
+            "metrics": {
+                "tool_events_scanned": k01_tool_events,
+                "violation_count": len(k01_violations),
+                "violation_bytes": k01_violation_bytes,
+                "max_bytes": k01_max_bytes,
+                "max_lines": k01_max_lines,
+            },
+            "evidence": k01_violations[:10],
+        },
+        "K-02": {
+            "name": "Idle/Post-Done Worker Context Bloat (CS-26)",
+            "triggered": bool(k02_unretired_done or k02_high_token_steps or k02_worker_token_mentions),
+            "severity": "HIGH" if k02_unretired_done else ("MED" if (k02_high_token_steps or k02_worker_token_mentions) else "OK"),
+            "thresholds": {"max_context_tokens": K02_MAX_CONTEXT_TOKENS},
+            "metrics": {
+                "unretired_done_count": len(k02_unretired_done),
+                "high_token_step_count": len(k02_high_token_steps),
+                "worker_token_alert_count": len(k02_worker_token_mentions),
+                "peak_context_tokens": max(
+                    [k02_max_tokens] + [x["tokens"] for x in k02_worker_token_mentions]
+                ),
+            },
+            "evidence": {
+                "unretired_done_workers": k02_unretired_done[:10],
+                "high_token_steps": k02_high_token_steps[-5:],
+                "worker_token_mentions": k02_worker_token_mentions[:10],
+            },
+        },
+        "K-03": {
+            "name": "Recurring Audit-Failure Boilerplate Pattern",
+            "triggered": len(k03_recurring) > 0,
+            "severity": "HIGH" if any(r["track_count"] >= 3 for r in k03_recurring) else ("MED" if k03_recurring else "OK"),
+            "thresholds": {"min_tracks": K03_MIN_TRACKS},
+            "metrics": {
+                "new_audits_scanned": len(new_audits),
+                "recurring_pattern_count": len(k03_recurring),
+            },
+            "evidence": k03_recurring,
+        },
+        "K-04": {
+            "name": "Premature Ceremony / Slow Mutation Loop",
+            "triggered": bool(k04_slow_mutates or k04_multi_delta),
+            "severity": "HIGH" if k04_slow_mutates else ("MED" if k04_multi_delta else "OK"),
+            "thresholds": {"max_mutate_seconds": K04_MAX_MUTATE_SECONDS, "min_delta_rounds": K04_MIN_DELTA_ROUNDS},
+            "metrics": {
+                "slow_mutate_count": len(k04_slow_mutates),
+                "multi_delta_track_count": len(k04_multi_delta),
+            },
+            "evidence": {"slow_mutates": k04_slow_mutates[:10], "multi_delta_tracks": k04_multi_delta},
+        },
+        "K-05": {
+            "name": "Domain-Silo / Depth-0 Miss (CS-27/CS-28)",
+            "triggered": len(k05_misses) > 0,
+            "severity": "MED" if k05_misses else "OK",
+            "metrics": {"miss_count": len(k05_misses)},
+            "evidence": k05_misses[:10],
+        },
+        "K-06": {
+            "name": "Silent Stall / Orphaned Temp Residue",
+            "triggered": bool(temp_residues or k06_stalls),
+            "severity": "MED" if (temp_residues or k06_stalls) else "OK",
+            "thresholds": {"stall_seconds": K06_STALL_SECONDS},
+            "metrics": {
+                "orphaned_temp_count": len(temp_residues),
+                "silent_stall_count": len(k06_stalls),
+            },
+            "evidence": {"temp_residues": temp_residues[:15], "silent_stalls": k06_stalls[:10]},
+        },
+    }
+
+    triggered_ids = [kid for kid in ("K-01", "K-02", "K-03", "K-04", "K-05", "K-06") if detectors[kid]["triggered"]]
+    new_items_scanned = len(board_events) + len(transcript_events) + len(new_audits)
+
+    next_watermark = {
+        "schema": SCHEMA_WATERMARK,
+        "scan_count": prev_wm["scan_count"] + (1 if advance else 0),
+        "board_seq": head_seq,
+        "board_lines": board_total_lines if board_log is not None else prev_wm["board_lines"],
+        "transcript_line": head_t_line,
+        "transcript_step_index": head_step,
+        "audit_files": updated_audit_map,
+        "last_event_timestamp": last_event_ts,
+        "last_finding_ids": triggered_ids,
+    }
+
+    if advance and watermark_file is not None:
+        wm_bytes = (json.dumps(next_watermark, indent=2, sort_keys=True) + "\n").encode("utf-8")
+        _atomic_write_bytes_nofollow(watermark_file, wm_bytes, label="watermark")
+
+    return {
+        "schema": SCHEMA_SCAN,
+        "advanced": bool(advance and watermark_file is not None),
+        "cursor": {
+            "prev_board_seq": prev_wm["board_seq"],
+            "scan_start_board_seq": scan_start_seq,
+            "head_board_seq": head_seq,
+            "new_board_events": len(board_events),
+            "prev_transcript_line": prev_wm["transcript_line"],
+            "scan_start_transcript_line": scan_start_t_line,
+            "head_transcript_line": head_t_line,
+            "new_transcript_events": len(transcript_events),
+            "transcript_rotated": rotated,
+            "new_audit_files": len(new_audits),
+            "new_items_scanned": new_items_scanned,
+        },
+        "triggered_ids": triggered_ids,
+        "detectors": detectors,
+        "watermark": next_watermark,
+    }
+
+
+def backup_files(*, fix_id: str, files: list[Path], backup_dir: Path | None = None) -> dict[str, Any]:
+    """Fail-closed backup storing pre-edit SHA-256 digests and raw file copies."""
+    clean_id = _validate_fix_id(fix_id)
+    _require(bool(files), "NO_BACKUP_FILES", "backup_files requires at least one file path")
+    root = _default_backup_dir() if backup_dir is None else backup_dir
+    fix_root = root / clean_id
+    files_dir = fix_root / "files"
+
+    records: list[dict[str, Any]] = []
+    seen_targets: set[Path] = set()
+    for idx, src in enumerate(files):
+        resolved_norm = src.absolute()
+        _require(resolved_norm not in seen_targets, "DUPLICATE_BACKUP_FILE", f"duplicate backup target: {src}")
+        seen_targets.add(resolved_norm)
+
+        raw = _open_regular_nofollow_bytes(src, max_bytes=MAX_BACKUP_FILE_BYTES, label=f"backup_source({src})")
+        st = os.lstat(src)
+        digest = _sha256_bytes(raw)
+        rel_name = f"{idx:03d}_{src.name}"
+        dst = files_dir / rel_name
+        _atomic_write_bytes_nofollow(dst, raw, label=f"backup_copy({rel_name})", mode=0o600)
+        records.append(
+            {
+                "original_path": str(src),
+                "backup_relpath": f"files/{rel_name}",
+                "sha256": digest,
+                "size": len(raw),
+                "mode": stat.S_IMODE(st.st_mode),
+            }
+        )
+
+    manifest = {
+        "schema": SCHEMA_BACKUP,
+        "fix_id": clean_id,
+        "file_count": len(records),
+        "files": records,
+    }
+    manifest_bytes = (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode("utf-8")
+    manifest_path = fix_root / "manifest.json"
+    _atomic_write_bytes_nofollow(manifest_path, manifest_bytes, label="backup_manifest", mode=0o600)
+    return {
+        "schema": SCHEMA_BACKUP,
+        "fix_id": clean_id,
+        "manifest_path": str(manifest_path),
+        "manifest_sha256": _sha256_bytes(manifest_bytes),
+        "file_count": len(records),
+        "files": records,
+    }
+
+
+def rollback_fix(*, fix_id: str, backup_dir: Path | None = None) -> dict[str, Any]:
+    """Fail-closed rollback verifying backup SHA-256s before and after atomic restore."""
+    clean_id = _validate_fix_id(fix_id)
+    root = _default_backup_dir() if backup_dir is None else backup_dir
+    fix_root = root / clean_id
+    manifest_path = fix_root / "manifest.json"
+    m_raw = _open_regular_nofollow_bytes(manifest_path, max_bytes=MAX_AUDIT_FILE_BYTES, label="backup_manifest")
+    manifest = _parse_strict_json_text(_decode_strict_utf8(m_raw, "backup_manifest", require_lf_only=True), "backup_manifest")
+    _require(type(manifest) is dict and manifest.get("schema") == SCHEMA_BACKUP, "INVALID_BACKUP_MANIFEST", "invalid backup manifest schema")
+    _require(manifest.get("fix_id") == clean_id, "FIX_ID_MISMATCH", "backup manifest fix_id mismatch")
+
+    entries = manifest.get("files")
+    _require(type(entries) is list and len(entries) > 0, "INVALID_BACKUP_MANIFEST", "manifest.files must be non-empty list")
+
+    # Verify ALL backup copies match recorded SHA-256 BEFORE mutating any target.
+    verified_payloads: list[tuple[Path, bytes, str, int]] = []
+    for item in entries:
+        _require(type(item) is dict, "INVALID_BACKUP_MANIFEST", "manifest entry must be object")
+        orig_raw = item.get("original_path")
+        rel_raw = item.get("backup_relpath")
+        sha = item.get("sha256")
+        mode = item.get("mode", 0o644)
+        _require(type(orig_raw) is str and type(rel_raw) is str and type(sha) is str, "INVALID_BACKUP_MANIFEST", "missing backup entry fields")
+        _require(type(mode) is int and 0 <= mode <= 0o777, "INVALID_BACKUP_MANIFEST", "invalid file mode in backup manifest")
+        _require(not rel_raw.startswith("/") and ".." not in Path(rel_raw).parts, "PATH_TRAVERSAL_REFUSED", f"unsafe backup_relpath: {rel_raw!r}")
+
+        copy_path = fix_root / rel_raw
+        copy_bytes = _open_regular_nofollow_bytes(copy_path, max_bytes=MAX_BACKUP_FILE_BYTES, label=f"backup_copy({rel_raw})")
+        actual_sha = _sha256_bytes(copy_bytes)
+        _require(actual_sha == sha, "BACKUP_CHECKSUM_MISMATCH", f"backup checksum mismatch for {rel_raw}: {actual_sha} != {sha}")
+        verified_payloads.append((Path(orig_raw), copy_bytes, sha, mode))
+
+    restored: list[dict[str, Any]] = []
+    for orig_path, payload, expected_sha, mode in verified_payloads:
+        _atomic_write_bytes_nofollow(orig_path, payload, label=f"rollback_target({orig_path.name})", mode=mode)
+        post_bytes = _open_regular_nofollow_bytes(orig_path, max_bytes=MAX_BACKUP_FILE_BYTES, label=f"rollback_verify({orig_path.name})")
+        post_sha = _sha256_bytes(post_bytes)
+        _require(post_sha == expected_sha, "ROLLBACK_VERIFY_FAILED", f"post-rollback SHA mismatch on {orig_path}")
+        restored.append({"path": str(orig_path), "sha256": post_sha, "bytes": len(post_bytes)})
+
+    return {
+        "schema": "aletheia.kaizen_rollback.v1",
+        "fix_id": clean_id,
+        "restored_count": len(restored),
+        "restored": restored,
+    }
+
+
+def render_notification_card(
+    scan_result: dict[str, Any],
+    *,
+    fix_id: str = "kaizen-scan",
+    fix_summary: str = "No mutation applied (audit-only scan); cursor watermark pinned cleanly.",
+    verification_summary: str = "3x -I parity + audit-check --safety-scan + agy plugin validate --strict",
+    rollback_cmd: str = "python3 -I -B scripts/kaizen_session_scanner.py --rollback --fix-id <fix_id>",
+    option_b: str = "Tune detector thresholds in kaizen_session_scanner.py (`--max-window` / byte caps) without altering rules.",
+    option_c: str = "Defer automated remediation to manual wave-boundary cleanup while keeping read-only cursor alerting active.",
+    status_line: str = "ACTIVE — zero-wait autonomous loop armed; cursor watermark advanced without stalling pipeline.",
+) -> str:
+    """Render deterministic 4-part Markdown user notification card."""
+    cursor = scan_result["cursor"]
+    detectors = scan_result["detectors"]
+    triggered = scan_result["triggered_ids"]
+
+    board_range = f"seq {cursor['scan_start_board_seq']}..{cursor['head_board_seq']}" if cursor["new_board_events"] else f"none (head {cursor['head_board_seq']})"
+    t_range = f"lines {cursor['scan_start_transcript_line']}..{cursor['head_transcript_line']}" if cursor["new_transcript_events"] else f"none (head {cursor['head_transcript_line']})"
+    evidence_lines: list[str] = [
+        f"- **Window Scanned:** board `{board_range}` (`{cursor['new_board_events']}` msgs), "
+        f"transcript `{t_range}` (`{cursor['new_transcript_events']}` events), "
+        f"new/changed audit reports `{cursor['new_audit_files']}` (`{cursor['new_items_scanned']}` new items).",
+        f"- **Triggered Detectors:** {', '.join(triggered) if triggered else 'NONE (0 findings)'}.",
+    ]
+    for kid in triggered:
+        det = detectors[kid]
+        evidence_lines.append(f"- **`{kid}` ({det['name']}, `{det['severity']}`):** metrics `{json.dumps(det['metrics'], sort_keys=True)}`")
+
+    lines = [
+        f"## Kaizen Notification Card — `{fix_id}`",
+        "",
+        "### 1. Problem Identified + Evidence",
+        *evidence_lines,
+        "",
+        "### 2. Implemented Fix + Verification + Rollback",
+        f"- **Fix Applied:** {fix_summary}",
+        f"- **Verification:** {verification_summary}",
+        f"- **Rollback:** `{rollback_cmd}`",
+        "",
+        "### 3. Alternative Options (B / C)",
+        f"- **Option B:** {option_b}",
+        f"- **Option C:** {option_c}",
+        "",
+        "### 4. Zero-Wait Active Status",
+        f"- **Status:** {status_line}",
+        f"- **Cursor State:** `scan_count={scan_result['watermark']['scan_count']}`, "
+        f"`board_seq={cursor['head_board_seq']}`, `transcript_line={cursor['head_transcript_line']}`, "
+        f"`audits_pinned={len(scan_result['watermark']['audit_files'])}`",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def run_self_test() -> dict[str, Any]:
+    """Verify 3x -I parity, strict cursor monotonicity, synthetic K-01..K-06 detection, backup/rollback, & 4-part card."""
+    with tempfile.TemporaryDirectory(prefix="kaizen_selftest_") as tmp_str:
+        tmp = Path(tmp_str)
+        wm_path = tmp / "kaizen_watermark.json"
+        board_path = tmp / "board.jsonl"
+        members_path = tmp / "members.json"
+        transcript_path = tmp / "transcript.jsonl"
+        audit_dir = tmp / "reports"
+        shm_dir = tmp / "shm"
+        snap_dir = tmp / "snaps"
+        backup_dir = tmp / "backups"
+        audit_dir.mkdir()
+        shm_dir.mkdir()
+        snap_dir.mkdir()
+
+        # 1. Clean baseline fixture -> 0 triggers
+        clean_board = tmp / "clean_board.jsonl"
+        clean_t = tmp / "clean_t.jsonl"
+        clean_aud = tmp / "clean_aud"
+        clean_shm = tmp / "clean_shm"
+        clean_snap = tmp / "clean_snap"
+        clean_wm = tmp / "clean_wm.json"
+        clean_aud.mkdir()
+        clean_shm.mkdir()
+        clean_snap.mkdir()
+        clean_board.write_text(
+            json.dumps({"seq": 1, "agent": "coordinator", "text": "Assign @w1 check", "time": "2026-11-27 01:00:00"}) + "\n",
+            encoding="utf-8",
+        )
+        clean_t.write_text(
+            json.dumps({"step_index": 1, "type": "PLANNER_RESPONSE", "input_tokens": 1000, "cache_read_tokens": 2000, "created_at": "2026-11-27T01:00:00Z"}) + "\n",
+            encoding="utf-8",
+        )
+        clean_scan = run_scan(
+            watermark_file=clean_wm,
+            board_log=clean_board,
+            transcript=clean_t,
+            audit_dir=clean_aud,
+            shm_dir=clean_shm,
+            snap_cache_dir=clean_snap,
+            advance=True,
+        )
+        _require(clean_scan["triggered_ids"] == [], "SELF_TEST_FAILED", f"clean fixture triggered unexpectedly: {clean_scan['triggered_ids']}")
+
+        # 2. Strict cursor monotonicity: second run on unchanged head returns 0 new items!
+        second_scan = run_scan(
+            watermark_file=clean_wm,
+            board_log=clean_board,
+            transcript=clean_t,
+            audit_dir=clean_aud,
+            shm_dir=clean_shm,
+            snap_cache_dir=clean_snap,
+            advance=True,
+        )
+        _require(second_scan["cursor"]["new_items_scanned"] == 0, "SELF_TEST_FAILED", f"cursor rescan leaked items: {second_scan['cursor']}")
+        _require(second_scan["cursor"]["new_board_events"] == 0, "SELF_TEST_FAILED", "board cursor rescanned")
+        _require(second_scan["cursor"]["new_transcript_events"] == 0, "SELF_TEST_FAILED", "transcript cursor rescanned")
+        _require(second_scan["cursor"]["new_audit_files"] == 0, "SELF_TEST_FAILED", "audit cursor rescanned")
+
+        # 3. Synthetic detection of ALL K-01..K-06
+        members_path.write_text(
+            json.dumps({"members": {"worker-a": {"phase": "RUNNING", "killed": False}}}) + "\n",
+            encoding="utf-8",
+        )
+        board_rows = [
+            {
+                "seq": 10,
+                "agent": "coordinator",
+                "text": "Run @worker-a aletheia mutate --max-mutants 0 on verify.py",
+                "time": "2026-11-27 01:00:00",
+            },
+            {
+                "seq": 11,
+                "agent": "worker-a",
+                "text": "@coordinator [done] verify.py mutate completed in 15 min (195000 tokens); cs-28 violation missing turn-0 interposition",
+                "time": "2026-11-27 01:15:00",
+            },
+        ]
+        board_path.write_text("\n".join(json.dumps(r) for r in board_rows) + "\n", encoding="utf-8")
+
+        big_tool_payload = "\n".join(f"line {i:02d} bloat" for i in range(1, 50))
+        t_rows = [
+            {
+                "step_index": 1,
+                "type": "GENERIC",
+                "content": big_tool_payload,
+                "created_at": "2026-11-27T01:00:00Z",
+            },
+            {
+                "step_index": 2,
+                "type": "PLANNER_RESPONSE",
+                "input_tokens": 2500,
+                "cache_read_tokens": 180_000,
+                "created_at": "2026-11-27T01:15:00Z",
+            },
+        ]
+        transcript_path.write_text("\n".join(json.dumps(r) for r in t_rows) + "\n", encoding="utf-8")
+
+        (audit_dir / "AUDIT-S901-TEST.md").write_text(
+            "HIGH-1: O_NOFOLLOW missing on --write\nMED-1: bool == int spoof & UnicodeDecodeError RC=1\n",
+            encoding="utf-8",
+        )
+        (audit_dir / "AUDIT-S901-TEST-DELTA2.md").write_text(
+            "Delta-2 audit: verified fixes; low prose-drift note\n",
+            encoding="utf-8",
+        )
+        (audit_dir / "AUDIT-S902-TEST.md").write_text(
+            "HIGH-1: O_NOFOLLOW symlink ancestor escape; stale-results mismatch\n",
+            encoding="utf-8",
+        )
+        (shm_dir / "cr_s901_orphan").mkdir()
+        (snap_dir / "s901-audit").mkdir()
+
+        synth_scan = run_scan(
+            watermark_file=wm_path,
+            board_log=board_path,
+            members_file=members_path,
+            transcript=transcript_path,
+            audit_dir=audit_dir,
+            shm_dir=shm_dir,
+            snap_cache_dir=snap_dir,
+            advance=True,
+        )
+        expected_ids = ["K-01", "K-02", "K-03", "K-04", "K-05", "K-06"]
+        _require(
+            synth_scan["triggered_ids"] == expected_ids,
+            "SELF_TEST_FAILED",
+            f"synthetic detectors mismatch: got {synth_scan['triggered_ids']} != {expected_ids}",
+        )
+
+        # Verify cursor monotonicity on synthetic fixture too
+        synth_repeat = run_scan(
+            watermark_file=wm_path,
+            board_log=board_path,
+            members_file=members_path,
+            transcript=transcript_path,
+            audit_dir=audit_dir,
+            shm_dir=shm_dir,
+            snap_cache_dir=snap_dir,
+            advance=True,
+        )
+        _require(synth_repeat["cursor"]["new_items_scanned"] == 0, "SELF_TEST_FAILED", "synthetic cursor rescanned items")
+
+        # 4. 4-part Notification Card check
+        card_md = render_notification_card(synth_scan, fix_id="self-test-fix")
+        for heading in (
+            "### 1. Problem Identified + Evidence",
+            "### 2. Implemented Fix + Verification + Rollback",
+            "### 3. Alternative Options (B / C)",
+            "### 4. Zero-Wait Active Status",
+        ):
+            _require(heading in card_md, "SELF_TEST_FAILED", f"notification card missing heading: {heading}")
+
+        # 5. Backup & Rollback round-trip + tamper rejection + symlink refusal
+        target_file = tmp / "target_cfg.json"
+        orig_bytes = b'{"threshold": 40, "mode": "kaizen"}\n'
+        target_file.write_bytes(orig_bytes)
+        orig_sha = _sha256_bytes(orig_bytes)
+
+        b_info = backup_files(fix_id="fix_roundtrip", files=[target_file], backup_dir=backup_dir)
+        _require(b_info["files"][0]["sha256"] == orig_sha, "SELF_TEST_FAILED", "backup SHA mismatch")
+
+        target_file.write_bytes(b'{"threshold": 999}\n')
+        rb_info = rollback_fix(fix_id="fix_roundtrip", backup_dir=backup_dir)
+        _require(rb_info["restored"][0]["sha256"] == orig_sha, "SELF_TEST_FAILED", "rollback SHA mismatch")
+        _require(target_file.read_bytes() == orig_bytes, "SELF_TEST_FAILED", "rollback bytes mismatch")
+
+        # Negative control: tampered backup copy must fail closed with BACKUP_CHECKSUM_MISMATCH
+        tampered_copy = backup_dir / "fix_roundtrip" / "files" / "000_target_cfg.json"
+        tampered_copy.write_bytes(b"TAMPERED\n")
+        tamper_rejected = False
+        try:
+            rollback_fix(fix_id="fix_roundtrip", backup_dir=backup_dir)
+        except KaizenScannerError as exc:
+            if exc.code == "BACKUP_CHECKSUM_MISMATCH":
+                tamper_rejected = True
+        _require(tamper_rejected, "SELF_TEST_FAILED", "tampered backup failed to reject")
+
+        # Negative control: symlink target refused
+        sym_file = tmp / "sym.json"
+        sym_file.symlink_to(target_file)
+        sym_rejected = False
+        try:
+            backup_files(fix_id="fix_sym", files=[sym_file], backup_dir=backup_dir)
+        except KaizenScannerError as exc:
+            if exc.code == "SYMLINK_REFUSED":
+                sym_rejected = True
+        _require(sym_rejected, "SELF_TEST_FAILED", "symlink backup target failed to reject")
+
+    # 6. Live 3x -I bit-identical parity check on --scan deterministic dry-run
+    script_path = Path(__file__).resolve()
+    with tempfile.TemporaryDirectory(prefix="kaizen_r4_") as r4_str:
+        r4_tmp = Path(r4_str)
+        r4_b = r4_tmp / "b.jsonl"
+        r4_b.write_text('{"seq": 1, "agent": "coordinator", "text": "hello", "time": "2026-11-27 00:00:00"}\n', encoding="utf-8")
+        r4_wm = r4_tmp / "wm.json"
+        r4_modes = (
+            ("B", [sys.executable, "-I", "-B", str(script_path), "--watermark-file", str(r4_wm), "--board-log", str(r4_b), "--no-temp-scan", "--json"]),
+            ("O_B", [sys.executable, "-I", "-O", "-B", str(script_path), "--watermark-file", str(r4_wm), "--board-log", str(r4_b), "--no-temp-scan", "--json"]),
+            ("B_Werror", [sys.executable, "-I", "-B", "-W", "error", str(script_path), "--watermark-file", str(r4_wm), "--board-log", str(r4_b), "--no-temp-scan", "--json"]),
+        )
+        hashes: set[str] = set()
+        for label, cmd in r4_modes:
+            proc = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, timeout=15, check=False)
+            _require(
+                proc.returncode == 0,
+                "R4_MODE_FAILED",
+                f"R4 mode {label} exited {proc.returncode}: {proc.stderr.decode('utf-8', errors='replace')}",
+            )
+            hashes.add(_sha256_bytes(proc.stdout))
+        _require(len(hashes) == 1, "R4_PARITY_MISMATCH", f"R4 outputs differed across modes: {sorted(hashes)}")
+        r4_sha = next(iter(hashes))
+
+    return {
+        "schema": SCHEMA_SELF_TEST,
+        "passed": True,
+        "detectors_verified": ["K-01", "K-02", "K-03", "K-04", "K-05", "K-06"],
+        "cursor_monotonicity": True,
+        "backup_rollback_roundtrip": True,
+        "notification_card_sections": 4,
+        "r4_parity": True,
+        "r4_stdout_sha256": r4_sha,
+    }
+
+
+class _KaizenArgumentParser(argparse.ArgumentParser):
+    def error(self, message: str) -> None:  # type: ignore[override]
+        raise KaizenScannerError("INVALID_CLI_ARGS", message)
+
+
+def _build_parser() -> _KaizenArgumentParser:
+    parser = _KaizenArgumentParser(
+        description="Cursor-watermarked rolling-window Kaizen session scanner & fail-closed backup/rollback tool."
+    )
+    parser.add_argument("--watermark-file", type=Path, help="Cursor watermark JSON file.")
+    parser.add_argument("--board-log", type=Path, help="Swarm board JSONL log path.")
+    parser.add_argument("--members-file", type=Path, help="Optional swarm members.json path.")
+    parser.add_argument("--transcript", type=Path, help="Session transcript JSONL path.")
+    parser.add_argument("--audit-dir", type=Path, help="Directory containing AUDIT-*.md reports.")
+    parser.add_argument("--audit-glob", default="AUDIT-*.md", help="Filename glob filter inside --audit-dir (default: AUDIT-*.md).")
+    parser.add_argument("--shm-dir", type=Path, help="Override shared-memory temp directory.")
+    parser.add_argument("--snap-cache-dir", type=Path, help="Override snapshot cache directory.")
+    parser.add_argument("--no-temp-scan", action="store_true", help="Skip K-06 temp directory scan.")
+    parser.add_argument("--max-window", type=int, default=DEFAULT_MAX_WINDOW, help="Max items on cold start / window cap (0=unbounded).")
+    parser.add_argument("--advance", action="store_true", help="Atomically advance and persist watermark file.")
+    parser.add_argument("--json", action="store_true", help="Emit canonical sorted JSON output.")
+    parser.add_argument("--render-card", action="store_true", help="Render 4-part Markdown user notification card.")
+    parser.add_argument("--card-out", type=Path, help="Optional file path to write rendered Markdown notification card.")
+    parser.add_argument("--backup-files", nargs="+", type=Path, help="Backup files before applying an autonomous fix.")
+    parser.add_argument("--rollback", action="store_true", help="Restore pre-edit backup for --fix-id.")
+    parser.add_argument("--fix-id", default="kaizen-scan", help="Identifier for backup/rollback and notification card.")
+    parser.add_argument("--backup-dir", type=Path, help="Override backup directory root.")
+    parser.add_argument("--self-test", action="store_true", help="Run deterministic self-test suite.")
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    raw_argv = sys.argv[1:] if argv is None else argv
+    if not raw_argv:
+        try:
+            report = run_self_test()
+        except KaizenScannerError as exc:
+            sys.stderr.write(f"ERROR[{exc.code}]: {exc.message}\n")
+            return 2
+        sys.stdout.write(json.dumps(report, sort_keys=True) + "\n")
+        return 0
+
+    try:
+        parser = _build_parser()
+        args = parser.parse_args(raw_argv)
+    except KaizenScannerError as exc:
+        if "--json" in raw_argv:
+            sys.stdout.write(json.dumps({"passed": False, "error": exc.code, "message": exc.message}, sort_keys=True) + "\n")
+        else:
+            sys.stderr.write(f"ERROR[{exc.code}]: {exc.message}\n")
+        return 2
+
+    try:
+        if args.self_test:
+            report = run_self_test()
+            sys.stdout.write(json.dumps(report, sort_keys=True) + "\n")
+            return 0
+
+        if args.backup_files:
+            res = backup_files(fix_id=args.fix_id, files=args.backup_files, backup_dir=args.backup_dir)
+            if args.json:
+                sys.stdout.write(json.dumps(res, sort_keys=True) + "\n")
+            else:
+                sys.stdout.write(f"BACKUP_OK fix_id={res['fix_id']} files={res['file_count']} manifest={res['manifest_path']}\n")
+            return 0
+
+        if args.rollback:
+            res = rollback_fix(fix_id=args.fix_id, backup_dir=args.backup_dir)
+            if args.json:
+                sys.stdout.write(json.dumps(res, sort_keys=True) + "\n")
+            else:
+                sys.stdout.write(f"ROLLBACK_OK fix_id={res['fix_id']} restored={res['restored_count']}\n")
+            return 0
+
+        scan_res = run_scan(
+            watermark_file=args.watermark_file,
+            board_log=args.board_log,
+            members_file=args.members_file,
+            transcript=args.transcript,
+            audit_dir=args.audit_dir,
+            audit_glob=args.audit_glob,
+            shm_dir=args.shm_dir,
+            snap_cache_dir=args.snap_cache_dir,
+            skip_temp_scan=args.no_temp_scan,
+            max_window=args.max_window,
+            advance=args.advance,
+        )
+
+        card_text = ""
+        if args.render_card or args.card_out is not None:
+            card_text = render_notification_card(scan_res, fix_id=args.fix_id)
+            if args.card_out is not None:
+                _atomic_write_bytes_nofollow(args.card_out, card_text.encode("utf-8"), label="card_out")
+
+        if args.json:
+            payload = dict(scan_res)
+            if args.render_card:
+                payload["notification_card"] = card_text
+            sys.stdout.write(json.dumps(payload, sort_keys=True) + "\n")
+        elif args.render_card:
+            sys.stdout.write(card_text)
+        else:
+            c = scan_res["cursor"]
+            sys.stdout.write(
+                f"KAIZEN_SCAN new_items={c['new_items_scanned']} triggered={','.join(scan_res['triggered_ids']) or 'NONE'} "
+                f"board_seq={c['head_board_seq']} transcript_line={c['head_transcript_line']}\n"
+            )
+        return 0
+    except KaizenScannerError as exc:
+        if getattr(args, "json", False):
+            sys.stdout.write(json.dumps({"passed": False, "error": exc.code, "message": exc.message}, sort_keys=True) + "\n")
+        else:
+            sys.stderr.write(f"ERROR[{exc.code}]: {exc.message}\n")
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

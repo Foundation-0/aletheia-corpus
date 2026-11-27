@@ -446,6 +446,7 @@ def run_self_test() -> dict[str, Any]:
     expected_roles = [
         "cartographer",
         "council-router",
+        "kaizen-optimizer",
         "probe",
         "shipper",
         "thin-worker",

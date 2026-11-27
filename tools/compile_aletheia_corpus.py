@@ -155,6 +155,27 @@ EXCLUDED_FILE_SUFFIXES: tuple[str, ...] = (
     ".db",
     ".db-wal",
     ".db-shm",
+    ".tar.gz",
+    ".tgz",
+    ".tar",
+    ".gz",
+    ".zip",
+    ".edf",
+    ".bdf",
+    ".set",
+    ".fdt",
+    ".eeg",
+    ".vmrk",
+    ".vhdr",
+    ".nii",
+    ".nii.gz",
+    ".mat",
+    ".pkl",
+    ".pickle",
+    ".h5",
+    ".hdf5",
+    ".parquet",
+    ".arrow",
 )
 EXCLUDED_SECRET_FILENAMES: frozenset[str] = frozenset({
     "axiv.txt",
@@ -179,10 +200,21 @@ TORUS_TRACK_PREFIXES: tuple[str, ...] = (
     "track-s19",
 )
 WIP_TRACK_PREFIXES: tuple[str, ...] = (
-    "track-s161",
-    "track-s163",
-    "track-s165",
     "track-s166",
+    "track-s167",
+    "track-s168-aletheia-",
+    "track-s169",
+)
+WIP_SCRATCH_WAVE22_DIRS: frozenset[str] = frozenset({
+    "portal_arxiv_2610_16733",
+    "portal_lipton_galactic",
+})
+NO_BINARY_PDF_PORTAL_PREFIXES: tuple[str, ...] = (
+    "expedition/scratch/wave22/portal_arxiv_2509_24372/",
+    "expedition/scratch/wave22/portal_vixhal_baraiya/",
+    "expedition/scratch/wave22/portal_arxiv_2611_32606/",
+    "expedition/scratch/wave22/portal_batch_2611/",
+    "expedition/scratch/wave22/portal_mozart_neuro_derivative/",
 )
 TORUS_TRACK_DIRS: tuple[str, ...] = (
     "track-s19a-torus-activity-tomography",
@@ -968,6 +1000,8 @@ class CorpusBuilder:
         require_ok(src_root.is_dir(), "MISSING_SRC_TREE", f"missing source tree: {src_root}")
         for root, dirs, files in os.walk(src_root):
             rp = Path(root)
+            rel_dir = rp.relative_to(src_root).as_posix()
+            cur_dest_dir = dest_prefix if rel_dir == "." else f"{dest_prefix}/{rel_dir}"
             kept_dirs: list[str] = []
             for d in sorted(dirs):
                 if d in EXCLUDED_DIR_NAMES:
@@ -978,6 +1012,9 @@ class CorpusBuilder:
                     continue
                 if is_private_isolated_segment(d):
                     self._note_excluded("dir:private-isolation")
+                    continue
+                if cur_dest_dir == "expedition/scratch/wave22" and d in WIP_SCRATCH_WAVE22_DIRS:
+                    self._note_excluded(f"dir:wip-wave22:{d}")
                     continue
                 kept_dirs.append(d)
             dirs[:] = kept_dirs
@@ -1004,6 +1041,13 @@ class CorpusBuilder:
                 if fn.lower().endswith(EXCLUDED_FILE_SUFFIXES) or is_excluded_weight_filename(fn):
                     self._note_excluded(f"ext:{Path(fn).suffix.lower()}")
                     continue
+                rel = fp.relative_to(src_root).as_posix()
+                full_rel = f"{dest_prefix}/{rel}"
+                if fn.lower().endswith(".pdf") and any(
+                    full_rel.startswith(pfx) for pfx in NO_BINARY_PDF_PORTAL_PREFIXES
+                ):
+                    self._note_excluded("portal_binary_pdf")
+                    continue
                 try:
                     raw = fp.read_bytes()
                 except FileNotFoundError:
@@ -1012,9 +1056,8 @@ class CorpusBuilder:
                 if is_elf_bytes(raw):
                     self._note_excluded("elf_binary")
                     continue
-                rel = fp.relative_to(src_root).as_posix()
                 is_exec = bool(st.st_mode & stat.S_IXUSR) and fn.endswith((".sh", ".py"))
-                self._emit_bytes(f"{dest_prefix}/{rel}", section, raw, executable=is_exec)
+                self._emit_bytes(full_rel, section, raw, executable=is_exec)
 
     def _compile_expedition(self) -> None:
         require_ok(self.expedition_root.is_dir(), "MISSING_EXPEDITION", f"missing {self.expedition_root}")
@@ -1426,22 +1469,30 @@ class CorpusBuilder:
             rp = Path(root)
             if rp == self.corpus_root and ".git" in dirs:
                 dirs.remove(".git")
-            for d in dirs:
+            cur_rel_dir = rp.relative_to(self.corpus_root).as_posix()
+            for d in sorted(dirs):
                 require_ok(
                     d not in EXCLUDED_DIR_NAMES
                     and not d.startswith("intake-")
-                    and not is_private_isolated_segment(d),
+                    and not is_private_isolated_segment(d)
+                    and not (cur_rel_dir == "expedition" and d.startswith(WIP_TRACK_PREFIXES))
+                    and not (cur_rel_dir == "expedition/scratch/wave22" and d in WIP_SCRATCH_WAVE22_DIRS),
                     "POST_VERIFY_FORBIDDEN_DIR",
                     f"forbidden directory present: {(rp / d).relative_to(self.corpus_root)}",
                 )
             for fn in files:
+                rel_fn = (rp / fn).relative_to(self.corpus_root).as_posix()
                 require_ok(
                     not fn.lower().endswith(EXCLUDED_FILE_SUFFIXES)
                     and not is_excluded_weight_filename(fn)
                     and not is_private_isolated_segment(fn)
-                    and not is_excluded_secret_filename(fn),
+                    and not is_excluded_secret_filename(fn)
+                    and not (
+                        fn.lower().endswith(".pdf")
+                        and any(rel_fn.startswith(pfx) for pfx in NO_BINARY_PDF_PORTAL_PREFIXES)
+                    ),
                     "POST_VERIFY_FORBIDDEN_FILE",
-                    f"forbidden file present: {(rp / fn).relative_to(self.corpus_root)}",
+                    f"forbidden file present: {rel_fn}",
                 )
 
         require_ok(
@@ -1592,6 +1643,7 @@ class CorpusBuilder:
             "sync-s20-s159r4-pass64-context-hygiene": "Incremental Rule-8 Sync Snapshot (25 Agents + Complete Contiguous Track S20a..S159 incl. updated Track S159 + Hyperspheric Fold Pass 64 [Portals 1-189, EXP-Q42e, 812 Web Nodes, 76,958 Cross-Org Bridges] + SPEC_ALETHEIA_CONTEXT_HYGIENE_PR.md + Updated AUDIT-* [#4077-#4149] & Living Docs)",
             "sync-s20-s160-wave22-pass66": "Incremental Rule-8 Sync Snapshot (25 Agents + Complete Contiguous Track S20a..S160 incl. Track S160 EXP-Q42b/Q42c + Hyperspheric Fold Passes 65-66 [Portals 1-195, EXP-Q43..Q45d, 827 Web Nodes, 81,857 Cross-Org Edges, pass65/pass66 manifests] + Wave-22 Pods A-D & guoriyue/z123 + PREREG-W22-NEURO-FLY & PREREG-W22-Z123-ZPOLY + Updated AUDIT-* & Living Docs)",
             "sync-s20-s164-wave22-pass67": "Incremental Rule-8 Sync Snapshot (25 Agents + Track S20a..S160, Track S162 [PASS 0/0/0, bayt-al-hikma#19], & Track S164 [WIP S161/S163/S165/S166 excluded] + Hyperspheric Fold Pass 67 [Portals 196-198, EXP-Q46..Q50, 835 Web Nodes, 84,075 Cross-Org Edges, VALUE_CAPTURE_LEDGER v1.2.61, pass67 manifests] + Portals 196-198 [AUDIT_HDF_CRITICAL_EXPONENT.md text only, DOSSIER_PS902.md, DOSSIER_HADWIGER_3D.md] + PROFILE_RESET_ARCHITECTURE.md + SOP-18..20 & Persistent Profiles + Updated AUDIT-* & Living Docs)",
+            "sync-s20-s165-wave22-pass69": "Incremental Rule-8 Sync Snapshot (25 Agents + Complete Track S20a..S165 & S168b [WIP S166/S167/S168-aletheia/S169 excluded] + Hyperspheric Fold Pass 69 [Portals 199-207, EXP-Q51..Q58c, 853 Web Nodes, 88,916 Cross-Org Edges, VALUE_CAPTURE_LEDGER v1.2.63, KAIZEN_CHANGELOG & kaizen_watermark] + Track S161 [Delta-3 PASS 0/0/8, math0#51, alphaXiv, PUBLISHED_REGISTRY] + Track S163 [Delta-4 PASS 0/0/2, siliquant#126] + Track S165 [Delta-2 PASS 0/0/6, siliquant#127 5/5 CI GREEN] + Track S168b [EXP-Q56b Phase 2 Velocity Engine] + Portals 199-207 [DOSSIER_ES_SCALE, DOSSIER_LOCAL_HOPF, DOSSIER_HEPP_MARTIN, DOSSIER_RCI_LADDER, DOSSIER_QUAD_2611, DOSSIER_MOZART_NEURO_DERIVATIVE; BINARY_PDF=0; active Portal 208/209 excluded] + SOP-21/CS-30 Kaizen + Updated AUDIT-* & Living Docs)",
             "stage2-dryrun": "Stage 2 Dry-Run Snapshot (20 Agents + Track S19a..S19d, Pre-Final Freeze)",
             "stage1": "Stage 1 Snapshot (Pre-Torus Integration)",
         }
@@ -1621,7 +1673,7 @@ class CorpusBuilder:
             "swarm": "Verbatim `board.jsonl`, `members.json`, `swarm.json` at recorded cutoff seq",
             "transcripts": "Both `transcript.jsonl` and `transcript_full.jsonl` for all archived swarm agents",
             "tasks": "All coordinator `task-*.log` runs (incl. East-Asia DeepSeek/GLM/Muse Zone-B runs) + `learning_proposal`",
-            "expedition": "All authored expedition tracks (`track-s15c..s18`, `track-s20a..s160`, `track-s162` [MaleCNS v1.0 x Wave-22 `PASS 0/0/0`, `bayt-al-hikma#19`], & `track-s164` [FiniteFourier / HoloSphere-V5 / MUX Cor. 15 Al-Kashi] incl. `track-s21h` & `S160` `EXP-Q42b`/`Q42c`, `S106` Sphere/Hypersphere/Denominator-pi Phase 2/3 (`aletheia#102`, `H6c` -11.5% BPB), `S107..S111` pre-flight harnesses (code/JSON/MD only), `S110` Geosphere/Weft Conservation, `S112` Natural-Systems Stage-B Lean (`918/918` live pure-Init Lean 4.36.0 kernel theorems, `aletheia#103`), `S113` Multi-Sensor Live Silicon Physics (scripts, reports, certificates & JSON manifests only; raw `local_raw_av/`, `.npz`/`.npy`/`.s32le`/`.yuyv`/`.grey` captures and compiled binaries strictly excluded), and shipped 5-org public Ready PRs), research notes (`notes/sphere_pi_forces_2026_11_25/`, `notes/natural_systems_stage_b_2026_11_25/`, `notes/multisensor_silicon_2026_11_25/`, `notes/minimal_medium_terracore_2026_11_25/`, `notes/holosphere_kernel_transformer_2026_11_25/`, `notes/portals_wave11_2026_11_25/`, `notes/portals_wave12_2026_11_26/`, `notes/portals_wave13_2026_11_26/`, `notes/portals_wave14_2026_11_26/`, `notes/portals_wave15_2026_11_26/`, `notes/portals_wave16_2026_11_26/`, `notes/portals_wave17_2026_11_26/`, `notes/portals_wave18_2026_11_26/`, `notes/portals_wave19_2026_11_26/`, `notes/portals_wave20_2026_11_26/`, `notes/portal_a_bimatrix_crocswap_2026_11_25/`, `notes/portal_b_cogentic_papers_2026_11_25/`), Wave-22 dossiers, portals & specs (`scratch/wave22/pod_{a,b,c,d}/`, `scratch/wave22/portal_guoriyue_z123/`, `scratch/wave22/portal_hdf_critical_exponent/AUDIT_HDF_CRITICAL_EXPONENT.md` [text only], `scratch/wave22/portal_solved_conjectures_pr902/DOSSIER_PS902.md`, `scratch/wave22/portal_arxiv_2611_32334/DOSSIER_HADWIGER_3D.md`, `scratch/wave22/PROFILE_RESET_ARCHITECTURE.md`, `scratch/pass65_manifest.txt`, `scratch/pass66_manifest.txt`, `scratch/pass67_manifest.txt`), preregistrations (`verification/prereg/` incl. `PREREG-W21`, `PREREG-W22-NEURO-FLY`, `PREREG-W22-Z123-ZPOLY`, `PREREG-W22-HADWIGER-SILIQUANT`), publications (`PUBLISHED_REGISTRY.json` + Papers #1-#9 + `s161-affine-zpoly-counterexample`), `tools/{aletheia_sop_gap_curator.py,aletheia_value_capture_audit.py,test_aletheia_value_capture_audit.py,epistemic_web_indexer.py,epistemic_rag_graph.py,portal_ingest_interpose.py,socratic_operator_seminar.py,alphaxiv_mcp.py,tricontinent_vibe_audit.py}`, primary portal snapshots (`portals/wave4-20261124/`, `portals/wave4b-20261124/`), living docs (`EXPEDITION_LIVING_LEDGER.md`, `docs/` incl. `SOP-14` `ALETHEIA_POST_COMPACTION_RUNBOOK.md`, `peer-web/`, `verification/AUDIT_LOG.md`, `verification/reports/` incl. `COLLAB-*` pre-flight audits & `AUDIT-*` through Pass 67 / `S164`), public reviews, `cartography/` incl. `SHARED_WORKSPACE.md`, `EXPERIMENTATION_QUEUE.md`, `VALUE_CAPTURE_LEDGER.json`, `VALUE_RECOVERY_PROBE1..3`, `UNIFIED_OPERATOR_ATLAS.md`, `PUBLIC_GITHUB_LANDING_PLAN.md`, `EPISTEMIC_WEB_INDEX.json/.md`, Hyperspheric Fold Passes 54-67 Portals 1-198, `aletheia-v2`, `aletheia-v21-proposals`, and `aletheia-research` plugin (incl. `SOP-18..20` & `profiles/`, strictly excluding active WIP `track-s161/s163/s165/s166`, `.sqlite`/`.db` derived/third-party binary databases, `private-publish/`, `local_raw_av/`, third-party portal clones, `.lake/`, `.safetensors`/weights, `hf-datasets/`, ELF/Mach-O binaries, raw sensor captures, private-org files/identifiers, and credential files)",
+            "expedition": "All authored expedition tracks (`track-s15c..s18`, `track-s20a..s165`, & `track-s168b` incl. `S161` [Delta-3 `PASS 0/0/8`, `math0#51`, live `alphaXiv`], `S162` [`bayt-al-hikma#19`], `S163` [`siliquant#126`], `S164` [`holosphere#19`], `S165` [`siliquant#127` `5/5 CI GREEN`], `S168b` [`EXP-Q56b` Phase 2 Velocity Engine], `track-s21h` & `S160`, `S106`–`S113` [raw `local_raw_av/`, `.npz`/`.npy`/`.s32le`/`.yuyv`/`.grey` and binaries strictly excluded], and shipped public Ready PRs), research notes (`notes/sphere_pi_forces_2026_11_25/`..`notes/portals_wave20_2026_11_26/`, `notes/portal_{a,b}_*`), Wave-22 dossiers, portals & specs (`scratch/wave22/pod_{a,b,c,d}/`, `scratch/wave22/portal_guoriyue_z123/`, `scratch/wave22/portal_hdf_critical_exponent/AUDIT_HDF_CRITICAL_EXPONENT.md` [text only], `scratch/wave22/portal_solved_conjectures_pr902/`, `scratch/wave22/portal_arxiv_2611_32334/`, `scratch/wave22/portal_arxiv_2509_24372/` [`DOSSIER_ES_SCALE.md`, text/TeX/JSON/code only; `BINARY_PDF=0`], `scratch/wave22/portal_vixhal_baraiya/` [`DOSSIER_LOCAL_HOPF.md`, `DOSSIER_HEPP_MARTIN.md`], `scratch/wave22/portal_arxiv_2611_32606/` [`DOSSIER_RCI_LADDER.md`], `scratch/wave22/portal_batch_2611/` [`DOSSIER_QUAD_2611.md`], `scratch/wave22/portal_mozart_neuro_derivative/` [`DOSSIER_MOZART_NEURO_DERIVATIVE.md`, `PREREG_W22_MOZART_NEURO.json`], `scratch/wave22/PROFILE_RESET_ARCHITECTURE.md`, `scratch/pass65_manifest.txt`..`scratch/pass68_manifest.txt`), preregistrations (`verification/prereg/`), publications (`PUBLISHED_REGISTRY.json` + Papers #1-#9 + `s161-affine-zpoly-counterexample`), `tools/{aletheia_sop_gap_curator.py,aletheia_value_capture_audit.py,test_aletheia_value_capture_audit.py,cert_table_renderer.py,rapid_probe_scaffold.py,epistemic_web_indexer.py,epistemic_rag_graph.py,portal_ingest_interpose.py,socratic_operator_seminar.py,alphaxiv_mcp.py,tricontinent_vibe_audit.py}`, primary portal snapshots (`portals/wave4-20261124/`, `portals/wave4b-20261124/`), living docs (`EXPEDITION_LIVING_LEDGER.md`, `docs/`, `peer-web/`, `verification/AUDIT_LOG.md`, `verification/reports/` incl. `AUDIT-*` through Pass 69 / `S165` Delta-2), `cartography/` incl. `SHARED_WORKSPACE.md`, `EXPERIMENTATION_QUEUE.md`, `VALUE_CAPTURE_LEDGER.json` (`v1.2.63`), `KAIZEN_CHANGELOG.md`, `kaizen_watermark.json`, `UNIFIED_OPERATOR_ATLAS.md`, `EPISTEMIC_WEB_INDEX.json/.md` (Hyperspheric Fold Pass 69 Portals 1-207), `aletheia-v2`, `aletheia-v21-proposals`, and `aletheia-research` plugin (incl. `SOP-18..21` & `profiles/`, strictly excluding active mutating `track-s166/s167/s168-aletheia/s169`, `portal_arxiv_2610_16733`, `portal_lipton_galactic`, `.sqlite`/`.db`, `private-publish/`, `local_raw_av/`, third-party portal clones, `.lake/`, `.safetensors`/weights, `hf-datasets/`, raw EEG/neuro binaries, ELF/Mach-O binaries, archives, private-org files/identifiers, and credential files)",
             "publish-branches-index": "Exact `git diff <base>...HEAD` patches & commit metadata for every public local PR branch in `publish/` (strictly excluding `private-publish/` & private-org remotes)",
             "torus-knot-analysis": "Reflexive magnetic-field / torus-knot tracks (`track-s19a`..`track-s19d`)",
         }
@@ -1774,27 +1826,35 @@ def verify_compiled_corpus(corpus_root: Path) -> dict[str, Any]:
         cp = Path(cur)
         if cp == root and ".git" in dirs:
             dirs.remove(".git")
+        cur_rel_dir = cp.relative_to(root).as_posix()
         for d in sorted(dirs):
             require_ok(
                 d not in EXCLUDED_DIR_NAMES
                 and not d.startswith("intake-")
-                and not is_private_isolated_segment(d),
+                and not is_private_isolated_segment(d)
+                and not (cur_rel_dir == "expedition" and d.startswith(WIP_TRACK_PREFIXES))
+                and not (cur_rel_dir == "expedition/scratch/wave22" and d in WIP_SCRATCH_WAVE22_DIRS),
                 "FORBIDDEN_DIR_IN_CORPUS",
                 f"forbidden dir {(cp / d).relative_to(root)}",
             )
         for fn in sorted(files):
             fp = cp / fn
             st = fp.lstat()
-            require_ok(stat.S_ISREG(st.st_mode), "NON_REGULAR_FILE", f"non-regular file {fp.relative_to(root)}")
+            rel_fn = fp.relative_to(root).as_posix()
+            require_ok(stat.S_ISREG(st.st_mode), "NON_REGULAR_FILE", f"non-regular file {rel_fn}")
             require_ok(
                 not fn.lower().endswith(EXCLUDED_FILE_SUFFIXES)
                 and not is_excluded_weight_filename(fn)
                 and not is_private_isolated_segment(fn)
-                and not is_excluded_secret_filename(fn),
+                and not is_excluded_secret_filename(fn)
+                and not (
+                    fn.lower().endswith(".pdf")
+                    and any(rel_fn.startswith(pfx) for pfx in NO_BINARY_PDF_PORTAL_PREFIXES)
+                ),
                 "FORBIDDEN_FILE_SUFFIX",
-                f"forbidden file {fp.relative_to(root)}",
+                f"forbidden file {rel_fn}",
             )
-            disk_files.append(fp.relative_to(root).as_posix())
+            disk_files.append(rel_fn)
     disk_files.sort()
 
     # Parse SHA256SUMS
@@ -2028,6 +2088,26 @@ def run_self_test() -> dict[str, Any]:
         (src_exp / "portals" / "wave4-test" / "snap.txt").write_text("portal snapshot\n", encoding="utf-8")
         (src_exp / "portals" / "thirdparty-clone" / ".git").mkdir(parents=True)
         (src_exp / "portals" / "thirdparty-clone" / "clone.py").write_text("x = 1\n", encoding="utf-8")
+        (src_exp / "track-s166-test").mkdir(parents=True)
+        (src_exp / "track-s166-test" / "wip.txt").write_text("wip\n", encoding="utf-8")
+        (src_exp / "track-s167-test").mkdir(parents=True)
+        (src_exp / "track-s167-test" / "wip.txt").write_text("wip\n", encoding="utf-8")
+        (src_exp / "track-s168-aletheia-test").mkdir(parents=True)
+        (src_exp / "track-s168-aletheia-test" / "wip.txt").write_text("wip\n", encoding="utf-8")
+        (src_exp / "track-s168b-test").mkdir(parents=True)
+        (src_exp / "track-s168b-test" / "ok.txt").write_text("done\n", encoding="utf-8")
+        (src_exp / "track-s169-test").mkdir(parents=True)
+        (src_exp / "track-s169-test" / "wip.txt").write_text("wip\n", encoding="utf-8")
+        (src_exp / "scratch" / "wave22" / "portal_arxiv_2610_16733").mkdir(parents=True)
+        (src_exp / "scratch" / "wave22" / "portal_arxiv_2610_16733" / "wip.txt").write_text("wip\n", encoding="utf-8")
+        (src_exp / "scratch" / "wave22" / "portal_lipton_galactic").mkdir(parents=True)
+        (src_exp / "scratch" / "wave22" / "portal_lipton_galactic" / "wip.txt").write_text("wip\n", encoding="utf-8")
+        (src_exp / "scratch" / "wave22" / "portal_arxiv_2509_24372" / "src").mkdir(parents=True)
+        (src_exp / "scratch" / "wave22" / "portal_arxiv_2509_24372" / "DOSSIER_ES_SCALE.md").write_text("# dossier\n", encoding="utf-8")
+        (src_exp / "scratch" / "wave22" / "portal_arxiv_2509_24372" / "ext.pdf").write_bytes(b"%PDF-1.4\n")
+        (src_exp / "scratch" / "wave22" / "portal_arxiv_2509_24372" / "src" / "src.tar.gz").write_bytes(b"\x1f\x8b\x08\x00")
+        (src_exp / "tools" / "raw.edf").write_bytes(b"0       ")
+        (src_exp / "tools" / "raw.pkl").write_bytes(b"\x80\x04")
         try:
             test_builder = CorpusBuilder(
                 corpus_root=dst_corp,
@@ -2042,7 +2122,9 @@ def run_self_test() -> dict[str, Any]:
             require_ok(
                 "expedition/tools/alphaxiv_mcp.py" in emitted_rels
                 and "expedition/EXPEDITION_LIVING_LEDGER.md" in emitted_rels
-                and "expedition/portals/wave4-test/snap.txt" in emitted_rels,
+                and "expedition/portals/wave4-test/snap.txt" in emitted_rels
+                and "expedition/track-s168b-test/ok.txt" in emitted_rels
+                and "expedition/scratch/wave22/portal_arxiv_2509_24372/DOSSIER_ES_SCALE.md" in emitted_rels,
                 "SELF_TEST_BENIGN_NOT_EMITTED",
                 f"missing expected benign files: {sorted(emitted_rels)}",
             )
@@ -2066,7 +2148,17 @@ def run_self_test() -> dict[str, Any]:
                 "expedition/tools/fake_macho_bin",
                 "expedition/tools/cache.sqlite",
                 "expedition/tools/khipu.db",
+                "expedition/tools/raw.edf",
+                "expedition/tools/raw.pkl",
                 "expedition/portals/thirdparty-clone/clone.py",
+                "expedition/track-s166-test/wip.txt",
+                "expedition/track-s167-test/wip.txt",
+                "expedition/track-s168-aletheia-test/wip.txt",
+                "expedition/track-s169-test/wip.txt",
+                "expedition/scratch/wave22/portal_arxiv_2610_16733/wip.txt",
+                "expedition/scratch/wave22/portal_lipton_galactic/wip.txt",
+                "expedition/scratch/wave22/portal_arxiv_2509_24372/ext.pdf",
+                "expedition/scratch/wave22/portal_arxiv_2509_24372/src/src.tar.gz",
             ):
                 require_ok(
                     forbidden_rel not in emitted_rels and not (dst_corp / forbidden_rel).exists(),

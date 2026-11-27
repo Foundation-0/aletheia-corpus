@@ -48,6 +48,9 @@ PILLAR_SPECS: tuple[tuple[str, str, str, tuple[tuple[str, str], ...]], ...] = (
             ("ellipsoid_affine_whitening", r"\b(john(?:'s)?\s+(?:position|ellipsoid)|l[oö]wner|ellipsoid|whiten\w*|precondition\w*|mean\s+width|anisotrop\w*|difference\s+body|support\s+function|orthogon\w*\s+cube)\b"),
             ("minimax_lp_chebyshev", r"\b(helly|chebyshev|minimax|l_?inf|linear\s+program|farkas|dual\s+cut|convex\s+hull|polytop\w*)\b"),
             ("discrete_sign_pruning_mask", r"\b(prun\w*|carv\w*|spars\w*|sign[- ]?flip|ternary|mask\w*|bit[- ]?pack\w*|rollback|low[- ]?rank|outlier)\b"),
+            ("zeroth_order_evolution_perturbation", r"\b(evolution(?:ary)?\s+strateg\w*|zeroth[- ]?order|black[- ]?box\s+(?:opt\w*|search|tuning)|gradient[- ]?free|backprop(?:agation)?[- ]?free|perturb(?:ation|ed|ing)?|finite[- ]?difference|spsa|mezo|cma[- ]?es|antithetic|mirrored\s+sampl\w*|fine[- ]?tun\w*|post[- ]?train\w*|parameter[- ]?space|full[- ]?parameter|error[- ]?feedback|seed\s+replay|gaussian\s+smooth\w*|heat[- ]?kernel)\b"),
+            ("bayesian_surrogate_tree_mcmc", r"\b(bayesian\s+(?:additive|opt\w*|surrogate|regression|causal|inference)|bartz?|mcmc|metropolis[- ]?hastings|gibbs\s+sampl\w*|decision\s+tree\w*|regression\s+tree\w*|tree\s+boosting|xgboost|lightgbm|catboost|surrogate\s+(?:model\w*|opt\w*)|uncertainty\s+quantif\w*|credible\s+interval\w*|nonparametric\s+bayesian|cutpoint\w*|quantiz\w*\s+predictor\w*)\b"),
+            ("asymptotic_crossover_finite_regime", r"\b(galactic\s+algorithm\w*|asymptotic\w*|big[- ]?o|hidden\s+constant\w*|crossover\s+(?:point|horizon|bound|ratio|threshold)|switchover\s+point|recursion[- ]?truncation|finite[- ]?(?:n|precision|regime|sample|scale)|ellipsoid\s+method|simplex\s+algorithm|karmarkar|ptas|fptas|ulp|bf16|fp16|machine\s+precision|fixed[- ]?radix|rate[- ]?distortion|break[- ]?even)\b"),
         ),
     ),
     (
@@ -58,6 +61,11 @@ PILLAR_SPECS: tuple[tuple[str, str, str, tuple[tuple[str, str], ...]], ...] = (
             ("fast_transform_fourier_hadamard", r"\b(fourier|hadamard|fwht|walsh|monarch|butterfly|spectral|convolution|kernel)\b"),
             ("recurrent_loop_state_transport", r"\b(loop(?:ed|s|ing)?|recurren\w*|state[- ]?space|holonomy|cayley|su\(2\)|woodbury|fixed[- ]?point|contraction|multi[- ]?token|speculative)\b"),
             ("hardware_memory_sparsity", r"\b(hbm|sram|smem|cache|roofline|bandwidth|spill|cuda|ptx|avx|bitmap|paging|fault|syndrome|secded|canary)\b"),
+            ("inference_only_perturbation_parallelism", r"\b(inference[- ]?only|backprop(?:agation)?[- ]?free|forward[- ]?only|forward[- ]?pass(?:es)?|no\s+backprop\w*|in[- ]?place\s+perturb\w*|seed[- ]?reconstruct\w*|billion[- ]?parameter|high[- ]?dimensional\s+parameter\s+spac\w*|dimensionality\s+reduction|rollout\w*|vllm|ray\s+actor\w*|memory[- ]?efficient)\b"),
+            ("compiled_in_weight_execution", r"\b(compiled[- ]in[- ]weights?|compiled\s+(?:layers?|simt|into\s+(?:its\s+)?weights)|simt\s+gpu|gated\s+deltanet|recurrent\s+state\s+registers?|chipformer|qwenputer|residual\s+overlay|ptx\s+lowering|one[- ]hot\s+query)\b"),
+            ("gpu_tree_mcmc_swar_kernel", r"\b(gpu\s+(?:implementation|kernel\w*|memory|accel\w*|parallel\w*)|on\s+gpu|jax|xla|branchless|binary\s+heap|popcount|swar|bitcast|indexed[- ]?reduc\w*|scatter[- ]?add|one[- ]?hot\s+reduc\w*|vectoriz\w*\s+tree\w*|leaf\s+indices\s+cache|paralleliz\w*)\b"),
+            ("student_distillation_transfer", r"\b(on[- ]?policy\s+distill\w*|knowledge\s+distill\w*|teacher[- ]?student|student[- ]?teacher)\b"),
+            ("matrix_sort_hardware_crossover", r"\b(strassen|coppersmith[- ]?winograd|matrix\s+(?:product|multiplication)|sorting\s+network\w*|bitonic|benes|vectoriz\w*|pipelin\w*|blas|gotoblas|fftw|cache[- ]?(?:aware|oblivious|behavio[u]?r|miss\w*)|architecture[- ]?dependent|shor(?:'s)?\s+(?:algorithm|quantum)|quantum\s+(?:computer\w*|factoring|comput\w*)|f[uü]rer|harvey[- ]?van\s+der\s+hoeven|integer\s+multiplication)\b"),
         ),
     ),
     (
@@ -66,8 +74,13 @@ PILLAR_SPECS: tuple[tuple[str, str, str, tuple[tuple[str, str], ...]], ...] = (
         "Foundation-0/math0, Foundation-0/quotient-lp-bounds, Foundation-0/point-charges, Foundation-0/incentre-lattices, Track S105/S161",
         (
             ("combinatorial_matroid_polytope", r"\b(matroid|kazhdan|lusztig|z[- ]?polynomial|log[- ]?concav\w*|chow|gabidulin|spread\s+pack\w*|cross[- ]?polytope|simplex|polytop\w*|cauchy\s+perimeter|shadow\s+boundary)\b"),
+            ("riemannian_sectional_curvature", r"\b(riemannian|sectional\s+curvature|grassmannian|cheeger(?:\s+deformation)?|totally\s+geodesic|flat\s+tor(?:us|i)|tilt\s+hessian|hopf\s+problem|2[- ]?jets?|ball\s+arithmetic|interval\s+(?:enclosure|arithmetic)|krawczyk|arb)\b"),
+            ("feynman_period_matroid_invariant", r"\b(feynman\s+period\w*|hepp(?:'s)?\s+bound|martin\s+(?:invariant|sequence|polynomial)|c_?2\s+invariant|graphic\s+matroid|flat[- ]flag|spanning[- ]tree\s+partition\w*|nickel\s+label\w*|log[- ]divergen\w*|phi\^?4|tropical\s+(?:quadrature|feynman)|chinese\s+remainder)\b"),
             ("spectral_inertia_duality", r"\b(krein|sylvester|inertia|schur\s+complement|hodge|harmonic|laplacian|ghost\s+parity|self[- ]?adjoint|mellin|zeta|divisor|sieve|fluctuation)\b"),
-            ("formal_lean_certificate", r"\b(lean\s*4|mathlib|formal(?:iz\w*|ly\s+verified)|axiom|certificate|unconditional|rigidity)\b"),
+            ("formal_lean_certificate", r"\b(lean\s*4|mathlib|formal(?:iz\w*|ly\s+verified)|axiom|certificate|unconditional|rigidity|native_decide|ofreducebool)\b"),
+            ("symbolic_analytic_verification", r"\b(symbolic(?:\s+(?:work|computation|expression\w*|manipulation|algebra|check\w*))?|verifiable\s+(?:answer\w*|solution\w*|proof\w*|result\w*)|closed[- ]?form|differential\s+equation\w*|asymptotic\s+expansion\w*|renormalization|dispersion\s+relation\w*|quiver\s+mutation\w*|seiberg\s+dualit\w*|modular\s+differential)\b"),
+            ("collective_sheaf_game_topology", r"(?:\b(?:shapley|coalition\w*|gluing|sheaf|cohomolog\w*|[cč]ech|cocycle\w*|coboundar\w*|hub[- ]?topolog\w*|form\s+hubs?|star[- ]?topolog\w*|relay\s+tree\w*|majority\s+vot(?:e|ing)|equal[- ]?budget|compute[- ]?matched|split[- ]?facts?|emergen(?:ce|t)|concave|selection\s+rule)\b|\bpass@(?:\$[nk]\$|[nk]\b|\d+\b))"),
+            ("asymptotic_complexity_constructivity", r"\b(galactic\s+algorithm\w*|asymptotic\s+(?:analysis|behavio[u]?r|bound\w*|complexity|exponent)|big[- ]?o|hidden\s+constant\w*|crossover\s+horizon|graph\s+minor\w*|forbidden\s+minor\w*|robertson[- ]?seymour|nash\s+(?:equilibri\w*|solution)|non[- ]?constructive|constructive\s+witness|explicit\s+witness|lower\s+bound\w*|aks\s+primality|szemer[eé]di\s+regularity|ackermann\w*|vector\s+addition\s+system\w*|polynomial\s+ideal\w*|list[- ]?decod\w*|homomorphic\s+encryption|polynomial[- ]?time)\b"),
         ),
     ),
     (
@@ -78,6 +91,8 @@ PILLAR_SPECS: tuple[tuple[str, str, str, tuple[tuple[str, str], ...]], ...] = (
             ("neural_belief_message_passing", r"\b(belief\s+propagation|prefrontal|cortex|planning|factor\s+graph|cavity|bethe|message\s+passing|damping|loopy)\b"),
             ("signed_connectome_topology", r"\b(connectome|neuron\w*|synap\w*|dale(?:'s)?|excitatory|inhibitory|frustrat\w*|reciprocity|triad|motif|topology|routing\s+graph|carv\w*)\b"),
             ("physiological_biosignal_dynamics", r"\b(ecg|cardiac|pulse|rhythmic|biosignal|liquid|continuous[- ]?time|lif|spik\w*|sensorimotor)\b"),
+            ("evolutionary_population_plasticity", r"\b(evolution(?:ary)?\s+(?:strateg\w*|algorithm\w*|search)|population[- ]?based|fitness\s+(?:shaping|score\w*|eval\w*)|neuroevolution|synaptic\s+perturbation|homeostatic\s+plasticity|noise[- ]?inject\w*|reward[- ]?modulat\w*|reinforcement\s+learning|weight[- ]?space\s+explor\w*)\b"),
+            ("sensorimotor_embodied_topology", r"\b(sensorimotor|propriocep\w*|motor[- ]?(?:graph|control|polic\w*|primitive\w*)|kinematic\s+(?:graph|topology|connectivity)|cross[- ]?embodiment|embodied\s+(?:polic\w*|agent\w*|control|manipulation)|visuomotor|morpholog\w*\s+adapt\w*|robot\s+morpholog\w*)\b"),
         ),
     ),
     (
@@ -86,6 +101,10 @@ PILLAR_SPECS: tuple[tuple[str, str, str, tuple[tuple[str, str], ...]], ...] = (
         "aska-physical/optifab, Foundation-0/point-charges, Track S153",
         (
             ("physical_mechanics_field", r"\b(gravity|gravimeter|channel\s+capacity|ostrogradsky|hamiltonian|symplectic|truss|thermal|aerospace|structural|equilibrium|electrostatic|fluid)\b"),
+            ("theoretical_field_manybody_physics", r"\b(theoretical\s+physics|quantum\s+(?:field|phase|matter|many[- ]?body|chromodynamics|electrodynamics)|electrodynamics|cosmolog\w*|holograph\w*|entanglement|statistical\s+mechanics|condensed\s+matter|scattering\s+amplitud\w*|electronic\s+structure|pseudopotential\w*|density\s+functional|lattice\s+theor\w*|gravitation\w*|general\s+relativity|particle\s+physics|gauge\s+theor\w*)\b"),
+            ("stochastic_diffusion_landscape_control", r"\b(heat[- ]?kernel|gaussian\s+(?:convolution|smoothing|noise|perturbation)|fokker[- ]?planck|langevin|non[- ]?differentiable|black[- ]?box\s+(?:opt\w*|search)|evolution(?:ary)?\s+strateg\w*|zeroth[- ]?order|delayed\s+reward\w*|long[- ]?horizon|solution\s+distribution)\b"),
+            ("kinematic_morphology_control", r"\b(embodiment\w*|cross[- ]?embodiment|kinematic(?:s|\s+graph\w*|\s+config\w*)?|morpholog\w*|manipulator\w*|manipulation|robot(?:s|\s+control|\s+arm\w*|\s+morpholog\w*)?|degrees?\s+of\s+freedom|dof|urdf|joint\s+(?:position\w*|motion\w*|limit\w*|type\w*|stiffness|damping)|end[- ]?effector|inverse\s+kinematics|self[- ]?collision|physically\s+feasible|actuat\w*|co[- ]?design|forward\s+kinematics|se\(3\)|rot6d|flow[- ]?matching)\b"),
+            ("physical_universe_realizability", r"\b(known\s+universe|observable\s+universe|bekenstein|navier[- ]?stokes|yang[- ]?mills|kohn[- ]?sham|thermodynamic\w*|clock\s+cycles?|terrestrial\s+data|physical\s+(?:regime|realizability|limit\w*|bounds?)|symplectic\s+flow\w*)\b"),
         ),
     ),
     (
@@ -94,6 +113,10 @@ PILLAR_SPECS: tuple[tuple[str, str, str, tuple[tuple[str, str], ...]], ...] = (
         "Foundation-0/aletheia, Track S160, CS-08/CS-09/CS-12/CS-26/CS-27/CS-28",
         (
             ("eval_governance_efficiency", r"\b(perplexity|benchmark|compaction|context\s+window|cache|swarm|collusion|reciprocity|verifier|audit|harness|mutation|fail[- ]?closed|prior[- ]?tilt|backdoor)\b"),
+            ("autonomous_agent_eval_cost_contamination", r"\b(ai\s+agent\w*|autonomous\s+(?:agent\w*|problem[- ]?solving|research|solver\w*)|eval(?:uation)?\s+(?:suite|track\w*|framework)|harbor|docker\s+sandbox\w*|container\s+isolat\w*|literature\s+search|memorization|data\s+leakage|contamination|cost\s+(?:under|per)\s+(?:problem|task|verified)|usd\s*\d+|token\s+(?:usage|consumption)|without\s+human\s+hints)\b"),
+            ("reward_hacking_robustness_stability", r"\b(reward[- ]?hack\w*|goodhart|overoptimiz\w*|reward[- ]?tamper\w*|training\s+stability|long[- ]?horizon|delayed\s+reward\w*|solution\s+distribution|kl[- ]?divergenc\w*|kl[- ]?penalt\w*|z[- ]?score|rank\s+transform\w*|reinforcement\s+learning|grpo|ppo)\b"),
+            ("multi_agent_collective_ladder", r"(?:\b(?:multi[- ]?agent\w*|collective\s+intelligence|equal[- ]?budget|equal\s+cost|token\s+budget|compute[- ]?matched|majority\s+vot(?:e|ing)|plain\s+vote|split[- ]?facts?|distributed\s+information|hidden[- ]?profile|fact\s+forwarding|emergen(?:ce|t)|hub[- ]?topolog\w*|spontaneous\s+hub\w*|form\s+hubs?|relay\s+tree\w*|self[- ]?improv\w*|recursive\s+self[- ]?improv\w*|label[- ]?free|without\s+a\s+teacher|blackboard|shapley\s+credit|coordination\s+(?:cost|overhead))\b|\bpass@(?:\$[nk]\$|[nk]\b|\d+\b))"),
+            ("asymptotic_mirage_mutation_gate", r"\b(mutation\s+testing|program\s+mutation|galactic\s+shadow|asymptotic\s+mirage|finite[- ]?(?:sample|n|precision)|counter[- ]?example\w*|experimental\s+(?:studies|algorithmics)|cs[- ]?09|cs[- ]?28|crossover\s+(?:criterion|horizon|threshold)|testing\s+galactic|non[- ]?adversarial|average[- ]?case|worst[- ]?case)\b"),
         ),
     ),
     (

@@ -42,6 +42,7 @@ Universal role-profile library and deterministic brief compiler for the `alethei
 - `cartographer` — Portal-keeper, recursive link/portfolio excavator & Turn-0 interposer (`SOP-9/10/16/18/19`)
 - `shipper` — PR/release hygiene, safety scan, and public artifact publisher (`SOP-13/14/15`)
 - `probe` — First-principles domain experiment and formal proof builder
+- `kaizen-optimizer` — Autonomous rolling-window Kaizen self-optimizer (`SOP-21` / `CS-30`)
 
 ```bash
 python3 -I -B scripts/worker_profile_loader.py --list
