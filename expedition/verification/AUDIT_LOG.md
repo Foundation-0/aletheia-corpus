@@ -7051,3 +7051,42 @@ Chronological ledger of adversarial verification audits performed by `verifier` 
 - **Report Artifact:** `verification/reports/AUDIT-BAYT-SOCRATIC-SEMINAR-DELTA4.md` (`SHA-256 = 89c98ec6f2cad993e27371649cdc85ad3df34a966915184559b667ee646c0e6a`, `0` path/handle leaks)
 - **Verdict:** **`NEEDS-FIX`** (`qwen` `qwen4-max` disjoint from Delta-1 Hermes, Delta-2 Claude, Delta-3 Mistral Vibe: `HIGH 0 · MED 1 · LOW 3`; prior `M-1`..`M-3` verified closed via live `BAD_UTF8`/`THEATER_BAD_ROUND`/`SYMLINK_FORBIDDEN`/`RC=2` repros; `audit-check PASS` `157`/`46`, `3× -I` parity `4847665b...`/`1ec1de21...`/`c7b1484b...`, `6/6` R5 suites `OK ×3`, cold `--live-lean RC=0` `72f6d673...`/`437b473a...`, dual `mutate` `519/519 = 100.0%` across all `6/6` modules; **1 blocking `MED-1`:** root `README.md:185` §3 row still cites stale Delta-3 cert digests `81278f4e... / d307c202...` vs actual `c7b1484b... / 9e7d08c5...`)
 
+### External & Deterministic Delta-5 Audit — `Foundation-0/bayt-al-hikma` Socratic Seminar (`#4232`)
+- **Timestamp (UTC):** `2026-11-26T22:42:00Z`
+- **Target:** `publish/bayt-al-hikma-socratic-seminar` (`feat/trans-historical-socratic-seminar-and-lean4 @ ae1c1264f6abdbe5d1dea79adbfbd2488abec99e`, `+1` DCO ahead of `origin/main`, `merge-tree RC=0 -> 341fc111...`, `50/50` archive SHAs verified, `README.md:185` `-1/+1` only)
+- **Report Artifact:** `verification/reports/AUDIT-BAYT-SOCRATIC-SEMINAR-DELTA5.md` (`SHA-256 = 588a61cb4f6aab23a4e103f0c2965f02fd3f5594522989d4f25a4a2751babaed`, `0` path/handle leaks)
+- **Verdict:** **`PASS`** (`muse` `1.4.25` `muse-wonder-full-1.0` disjoint from D1 Hermes, D2 Claude, D3 Mistral Vibe, D4 Qwen4-Max: `HIGH 0 · MED 0 · LOW 0`; `README.md:185` `MED-1` closed `c7b1484b... / 9e7d08c5...`, `0` code/Lean/cert drift; Delta-5 `3× -I` `4847665b...`, `test_verify_all_standalone.py OK ×3`, `audit-check PASS` `157`/`46`, plus Delta-4 `6/6` R5 `OK ×3`, `--live-lean RC=0`, & `519/519` `100.0%` dual `mutate`)
+
+
+### External, Hardened, & Deterministic Audit — `Track S162` (`EXP-Q43a` & `EXP-Q43b`, `#4235`)
+- **Timestamp (UTC):** `2026-11-26T22:57:00Z`
+- **Target:** `track-s162-malecns-wave22-neuro-crosspollination/` (`10` delivered files; external `.feather` tables pinned out-of-repo)
+- **Report Artifact:** `verification/reports/AUDIT-S162-EXP-Q43AB.md` (`SHA-256 = 700c7e3cecbee61da5151dcf4f2eded2409c1ef82b79e46dd95474b46d9a369a`, `safety-scan` `clean: true`, `0` findings)
+- **Verdict:** **`NEEDS-FIX`** (`vibe` `mistral-large-4-0` disjoint from Gemini: `PASS`, `HIGH 0 · MED 0 · LOW 3`; local live/RO checks found **`MED-1`**: `verify_s162_malecns_neuro_bridge.py:409-458` `default_live_lean_runner` builds in-place inside `track_dir`, failing `RO` with `LAKE_BUILD_FAIL` (`RC=2`) and creating `.lake/` which breaks subsequent `audit-check --safety-scan` (`FAIL`, `undecodable_or_binary`); plus `LOW 4`; all `10/10` SHAs, `3× -I` parity `6a9f13c5...`/`9f172331...`, `8/8 OK ×3`, `340/340 = 100.0%` dual `mutate` (`116/116` + `54/54` x2), `7/7` `BoolOp`, `8/8` Zone-B probes, and clean-tree `audit-check PASS` verified)
+
+### External, Hardened, & Deterministic Delta-2 Audit — `Track S162` (`EXP-Q43a` & `EXP-Q43b`, `#4246`)
+- **Timestamp (UTC):** `2026-11-26T23:24:00Z`
+- **Target:** `track-s162-malecns-wave22-neuro-crosspollination/` (`10` delivered files; delta on `verify_s162_malecns_neuro_bridge.py`, `test_s162_malecns_neuro_bridge_r5.py`, `REPORT.md`; Lean sources, anchor, cert `bf5ff7c9...`, & oracle `675b651a...` untouched)
+- **Report Artifact:** `verification/reports/AUDIT-S162-EXP-Q43AB-DELTA2.md` (`SHA-256 = 345aee635ec8e4ac40d64bba11c212674ea921a28c098db8404255f3f64bed5a`, `safety-scan` `clean: true`, `0` findings)
+- **Verdict:** **`PASS`** (`muse` `1.4.25` `muse-wonder-full-1.0` disjoint from Gemini & Round-1 Mistral Vibe: `HIGH 0 · MED 0 · LOW 0`; Round-1 **`MED-1` & `L1`/`L2`/`L4` closed**: `default_live_lean_runner` runs in `tempfile.TemporaryDirectory()`, verified live on `chmod -R a-w` RO snapshot `RC=0` `73f41c8a...` & `RW --live-lean --verify-data RC=0` `f0be25fc...` with `0` `.lake/` created; `audit-check --scripts verify_s162_malecns_neuro_bridge.py` **`PASS` both before & after `--live-lean`**; `10/10` SHAs; `3× -I` `6a9f13c5...`/`9f172331...`; R5 `9/9 OK ×3`; `342/342 = 100.0%` dual `mutate` (`117/117` fresh + `54/54` x2); `BoolOp` `7/7 = 100.0%`; `9/9` Zone-B `RC=2` probes incl. `BAD_TRAILING_NEWLINE`)
+
+
+### Preregistration Lock — `PREREG-W22-HADWIGER-SILIQUANT` (`EXP-Q47b`, `SOP-12` PI Insight: `arXiv:2611.32334v2` $\times$ `SiliQuant`)
+- **Timestamp (UTC):** `2026-11-26T23:32:00Z`
+- **Preregistration Artifact:** `verification/prereg/PREREG_W22_HADWIGER_SILIQUANT_JOHN.json`
+- **SHA-256:** `c57b8a40d33d2f8822b58c87141cbf69ff3d64a292058faaf21e993db619f74b`
+- **Locked Experiment:** `EXP-Q47b` (John/Löwner affine whitening of halved difference body $S=\frac{1}{2}(K-K)$ + Helly-LP gauge-Chebyshev scale fitting + polar-cap/bulk `2DSD` split vs `BlockH4`/`QuadLPT`/`QuadSnake` at `d=8`/`16`, `3.0–4.5 bpw`)
+
+### Preregistration Amendment — `PREREG-AMENDMENT-W22-CS29` (`EXP-Q49`, `SOP-12` / `SOP-20` / `CS-29`: Thin-Coordinator & Ephemeral-Worker Offload Discipline)
+- **Timestamp (UTC):** `2026-11-26T23:43:51Z`
+- **Codified Local Artifacts & Exact SHA-256:**
+  - `AGENTS.md` (`Rule 20`): `90eb7afddba319ef2b5cd0d431274040d13a234afe9d0a516cfebda8b00e9e89`
+  - `QUICK_REFERENCE.md` (`CS-29`): `8fb340fae835d0e0942f88ce8e788043b61fda7dc5c7d3039353cdcaa3f23a6d`
+  - `post_compaction_reanchor.py` (`CS-01..CS-29` + `SOP-20`): `4c1aa7bea5774e89f2c14603c12759c39b820f1b01882b91f2cecc3e92a617a9`
+- **Amendment Scope (`EXP-Q49`, Companion to `EXP-Q48`, Disjoint From `aletheia#130`):** Formalize pure-$\mathbb{Q}$ context-tax crossover ($T \cdot B \cdot c_{\text{hit}} > W_{\text{worker}} + T \cdot s \cdot c_{\text{hit}}$ plus compaction/cold-miss amplification; `> ~40`-line offload rule), add deterministic `CS-29` coordinator transcript-bloat detector in `Foundation-0/aletheia`, and run live empirical A/B measurement on coordinator transcript bloat before vs. after `SOP-20`.
+### External, Hardened, & Deterministic Audit — `Track S164` (`EXP-Q45a` & `EXP-Q45c`, `#4251`)
+- **Timestamp (UTC):** `2026-11-26T23:45:00Z`
+- **Target:** `track-s164-fourier-mux-holosphere-v5/` (`9` delivered files; CPU-only)
+- **Report Artifact:** `verification/reports/AUDIT-S164-EXP-Q45AC.md` (`SHA-256 = bc098a0218d4aa9acde9f24047c6614764dc2a7553f7536a8a98b09fb12d8eb9`, `safety-scan` `clean: true`, `0` findings)
+- **Verdict:** **`NEEDS-FIX`** (`muse` `1.4.25` `muse-wonder-full-1.0` disjoint from Gemini: `HIGH 0 · MED 4 · LOW 9`; verified `9/9` SHAs, `3× -I` `9d451d41...`/`16ed0805...`, `7/7 OK ×3`, `RO`/`RW --live-lean RC=0` `01c2de1a...` `0` `.lake`, `audit-check PASS`, `318/318 = 100.0%` dual `mutate`, `23/23` `BoolOp`, `8/8` Zone-B `RC=2`; **4 blocking `MED`s:** `MED-1..3` Lean theorem scope/proxy gaps in `FourierMuxLoopOperators.lean:90,127,191,300,321,367` vs stronger `REPORT.md:103-111` claims, plus live-reproduced **`MED-4`** at `verify_s164_fourier_mux_loop.py:672-715,816-827` where re-signed empty/malformed sub-dict cert crashes with uncaught `KeyError: 'fwht256_gates_per_vector'` `RC=1` traceback & unbounded `_parse_canon_q` `int()`)
+

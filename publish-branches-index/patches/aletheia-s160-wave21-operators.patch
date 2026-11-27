@@ -1,0 +1,2807 @@
+diff --git a/studies/wave21-exact-operators/README.md b/studies/wave21-exact-operators/README.md
+new file mode 100644
+index 0000000..9fd13aa
+--- /dev/null
++++ b/studies/wave21-exact-operators/README.md
+@@ -0,0 +1,40 @@
++# Exact Operators & Verification Gates (`EXP-Q42b` & `EXP-Q42c`)
++
++This directory contains two self-contained, pure-Python stdlib (`int`/`Fraction`) and pure-`Init` Lean `4.36.0` verification bundles with zero external dependencies, zero production IEEE-754 floats, and zero bare `assert` statements.
++
++## Bundles
++
++1. **`q42b_prior_tilt/` (`EXP-Q42b` — Prior-Tilt Logit-Bias Obstruction & Fixed-Scale Lattice Remainder Contraction)**
++   - **Mathematical Result:** Demonstrates how a single additive shift on imbalanced comparable-pair cohorts yields positive net improvement on both raw and flipped objectives without resolving imbalance (`real_net = 77`, `rate = 11/58`; `flipped_net = 52`, `rate = 26/203`), contrasts this against the equal-weight balanced-cohort gate (`balancedNumerator = 0`), and certifies fixed-scale remainder contraction (`b = 1/50`, `p = 3/4`, `factor = 1/625`) in `3` exact cleared-integer steps.
++   - **Lean Package (`q42b_prior_tilt/lean/`):** `PriorTilt` (Lean `4.36.0`, pure `Init`, zero external packages), `9` public theorems + `AxiomAudit.lean` (`[propext, Quot.sound]` only).
++   - **Artifacts:** `verify_s160_q42b_prior_tilt.py`, `test_s160_q42b_r5.py` (`10` R5 tests), `s160_q42b_prior_tilt_certificate.json`, `REPORT_S160_Q42B.md`.
++
++2. **`q42c_reciprocity_gate/` (`EXP-Q42c` — Anti-Collusion Reciprocity-Cycle & Correlated-Verifier Hodge Gate)**
++   - **Mathematical Result:** Certifies the exact correlated false-accept mixture law $P_{\mathrm{joint}} = \rho \min(\epsilon_1, \epsilon_2) + (1 - \rho)\epsilon_1\epsilon_2 \ge \epsilon_1\epsilon_2$ (collation factor `5/1` at $\epsilon = (1/10, 1/5)$), the combinatorial reciprocity trace / skew-curl Hodge split $\mathrm{skew} + \mathrm{tr}(A^2) = |E|$, and a seeded (`16042`) degree-matched configuration-model benchmark (`AUROC = 1/1`, `FPR = 0/1`, `TPR = 1/1`).
++   - **Lean Package (`q42c_reciprocity_gate/lean/`):** `ReciprocityGate` (Lean `4.36.0`, pure `Init`, zero external packages), `9` public theorems + `AxiomAudit.lean` (`[propext, Quot.sound]` only).
++   - **Artifacts:** `verify_s160_q42c_reciprocity_gate.py`, `test_s160_q42c_r5.py` (`15` R5 tests), `s160_q42c_reciprocity_certificate.json`, `REPORT_S160_Q42C.md`.
++
++## Quick Verification (3-Mode Isolated `-I` Parity & Live Lean)
++
++```bash
++for sub in q42b_prior_tilt q42c_reciprocity_gate; do
++  for flags in "-I -B" "-I -O -B" "-I -B -W error"; do
++    CUDA_VISIBLE_DEVICES="" PYTHONDONTWRITEBYTECODE=1 python3 ${flags} \
++      "studies/wave21-exact-operators/${sub}/verify_s160_${sub}.py" --check --json
++  done
++done
++
++# Run R5 test suites across all 3 isolated R4 modes
++for flags in "-I -B" "-I -O -B" "-I -B -W error"; do
++  CUDA_VISIBLE_DEVICES="" PYTHONDONTWRITEBYTECODE=1 python3 ${flags} \
++    studies/wave21-exact-operators/q42b_prior_tilt/test_s160_q42b_r5.py
++  CUDA_VISIBLE_DEVICES="" PYTHONDONTWRITEBYTECODE=1 python3 ${flags} \
++    studies/wave21-exact-operators/q42c_reciprocity_gate/test_s160_q42c_r5.py
++done
++
++# Live Lean 4.36.0 build & AxiomAudit verification (runs in an isolated tempdir, zero .lake/ residue)
++CUDA_VISIBLE_DEVICES="" PYTHONDONTWRITEBYTECODE=1 python3 -I -B \
++  studies/wave21-exact-operators/q42b_prior_tilt/verify_s160_q42b_prior_tilt.py --check --json --live-lean
++CUDA_VISIBLE_DEVICES="" PYTHONDONTWRITEBYTECODE=1 python3 -I -B \
++  studies/wave21-exact-operators/q42c_reciprocity_gate/verify_s160_q42c_reciprocity_gate.py --check --json --live-lean
++```
+diff --git a/studies/wave21-exact-operators/q42b_prior_tilt/REPORT_S160_Q42B.md b/studies/wave21-exact-operators/q42b_prior_tilt/REPORT_S160_Q42B.md
+new file mode 100644
+index 0000000..40ebf8d
+--- /dev/null
++++ b/studies/wave21-exact-operators/q42b_prior_tilt/REPORT_S160_Q42B.md
+@@ -0,0 +1,25 @@
++# EXP-Q42b — Prior-Tilt Logit-Bias Obstruction and Fixed-Scale Lattice Remainder Contraction
++
++## Claim & Exact Witness
++
++A single additive constant shift on unbalanced comparable-pair cohorts produces positive net improvement on both raw and flipped objectives without resolving label imbalance:
++
++- **Canonical Prior-Tilt Witness:** `pos_errors = 264`, `neg_errors = 167` (`imbalance = 97 > 0`), `feedback_pos = 18`, `feedback_neg = 7` (`feedback_diff = 11 > 0`), `comparable_pairs = 406`; real net gain `75 + 2 = 77` (`rate = 11/58`, `gcd(77, 406) = 7`), flipped net gain `0 + 52 = 52` (`rate = 26/203`).
++- **Balanced-Cohort Gate:** Equal cohort weighting (`n_pos = n_neg = 20`, weight `1/40`, `f_pos = r_neg = 5`) gives exact cleared numerator `balancedNumerator = f_pos * n_neg - r_neg * n_pos = 0`, whereas the imbalanced witness yields `18 * 167 - 7 * 264 = 1158 > 0`.
++- **Fixed-Scale Remainder Contraction (`b = 1/50`, `p = 45/60 = 3/4`):** `factor = (3 * b^2) / p = 1/625` (`3 * 1 * 60 < 45 * 2500`), contracting `(390625, 625, 1, 0)` in `3` steps under exact cleared grid bounds `-scale <= 2 * (x - m * scale) <= scale`.
++
++## Lean Package (`lean/PriorTilt`, Lean 4.36.0 Pure `Init`, Zero External Packages)
++
++6 package files (`lakefile.toml`, `lean-toolchain`, `lake-manifest.json`, `PriorTilt.lean`, `PriorTilt/Basic.lean`, `AxiomAudit.lean`; `3` Lean source modules totaling `101` LoC), `9` public theorems in cleared-integer form:
++
++- `netGain_pos_of_gt`, `prior_tilt_imbalance_gain`, `prior_tilt_witness_77_vs_52`
++- `balanced_numerator_zero_of_equal`, `balanced_prior_gate_sufficiency`
++- `fixed_grid_defect_bound`, `contraction_factor_1_625`, `fixed_grid_remainder_contraction`, `fixed_grid_remainder_two_steps`
++
++`AxiomAudit.lean` prints axioms for all `9` theorems (`propext`, `Quot.sound`), and `verify_s160_q42b_prior_tilt.py` statically enforces zero `sorry`, `admit`, `axiom`, `native_decide`, `Classical`, `#eval`, or `IO.`.
++
++## Verifier, Certificate, & Fail-Closed Guarantees
++
++- **Verifier:** `verify_s160_q42b_prior_tilt.py` (`0` `BoolOp`, `0` `Assert`, `0` float literals, stdlib `int`/`Fraction` only, `dir_fd` `O_DIRECTORY | O_NOFOLLOW | O_NONBLOCK` ancestor + leaf open, `S_ISREG` + `1 MiB` streaming read, UTF-8/BOM/CRLF/LF checks, duplicate-key & non-JSON constant rejection, `MAX_DEPTH = 32`, `MAX_INT_DIGITS = 256`, `RC=2` single-line JSON verifier errors).
++- **Certificate:** `s160_q42b_prior_tilt_certificate.json` (`schema = s160.q42b.prior_tilt.v1`, canonical compact `payload_sha256 = 8631c9dfe63b50eec230e749a634d9a779d55b2340de24799e6efeadfc1a3584`).
++- **Deterministic Gates:** `3× -I` (`-I -B`, `-I -O -B`, `-I -B -W error`) `--check --json` bit-identical (`SHA-256 = 4c06a6dda40908d4f8bc2b744492723c560f50f9dd4c7d4a3429d84cc9dab050`), `--live-lean --check --json` (`RC=0`, same digest), `test_s160_q42b_r5.py` (`10/10 OK ×3`), `aletheia audit-check --lean-audit --allow-project-import PriorTilt --strict-ancestors --safety-scan --strict-unseeded` (`PASS`, `10` files, `2/2` R4, `3` Lean, `0` findings), and dual `aletheia mutate` **`113/113 = 100.0%` (`default`) & `113/113 = 100.0%` (`--guards require_ok`), `0` survived** (`0` `ast.BoolOp` sites).
+diff --git a/studies/wave21-exact-operators/q42b_prior_tilt/lean/AxiomAudit.lean b/studies/wave21-exact-operators/q42b_prior_tilt/lean/AxiomAudit.lean
+new file mode 100644
+index 0000000..bced35d
+--- /dev/null
++++ b/studies/wave21-exact-operators/q42b_prior_tilt/lean/AxiomAudit.lean
+@@ -0,0 +1,11 @@
++import PriorTilt
++
++#print axioms PriorTilt.netGain_pos_of_gt
++#print axioms PriorTilt.prior_tilt_imbalance_gain
++#print axioms PriorTilt.prior_tilt_witness_77_vs_52
++#print axioms PriorTilt.balanced_numerator_zero_of_equal
++#print axioms PriorTilt.balanced_prior_gate_sufficiency
++#print axioms PriorTilt.fixed_grid_defect_bound
++#print axioms PriorTilt.contraction_factor_1_625
++#print axioms PriorTilt.fixed_grid_remainder_contraction
++#print axioms PriorTilt.fixed_grid_remainder_two_steps
+diff --git a/studies/wave21-exact-operators/q42b_prior_tilt/lean/PriorTilt.lean b/studies/wave21-exact-operators/q42b_prior_tilt/lean/PriorTilt.lean
+new file mode 100644
+index 0000000..7a7aa67
+--- /dev/null
++++ b/studies/wave21-exact-operators/q42b_prior_tilt/lean/PriorTilt.lean
+@@ -0,0 +1 @@
++import PriorTilt.Basic
+diff --git a/studies/wave21-exact-operators/q42b_prior_tilt/lean/PriorTilt/Basic.lean b/studies/wave21-exact-operators/q42b_prior_tilt/lean/PriorTilt/Basic.lean
+new file mode 100644
+index 0000000..ef59c32
+--- /dev/null
++++ b/studies/wave21-exact-operators/q42b_prior_tilt/lean/PriorTilt/Basic.lean
+@@ -0,0 +1,89 @@
++/-
++  Track S160 EXP-Q42b: Prior-Tilt Logit-Bias Obstruction Theorem and
++  Fixed-Scale Lattice Remainder Contraction. Pure Init, exact integers.
++-/
++
++namespace PriorTilt
++
++/-- Net fixes of a constant shift: items fixed minus items regressed. -/
++def netGain (fixes regressions : Int) : Int :=
++  fixes - regressions
++
++/-- Cleared numerator of balanced gain `fPos / (2 * nPos) - rNeg / (2 * nNeg)`
++    scaled by the positive factor `2 * nPos * nNeg`. -/
++def balancedNumerator (fPos rNeg nPos nNeg : Int) : Int :=
++  fPos * nNeg - rNeg * nPos
++
++/-- Cleared fixed-grid defect predicate: `2 * (x - m * scale)` in `[-scale, scale]`,
++    which is `|x - m * scale| <= scale / 2` with denominators cleared. -/
++def gridDefectBounded (x m scale : Int) : Prop :=
++  -(scale) <= 2 * (x - m * scale) ∧ 2 * (x - m * scale) <= scale
++
++theorem netGain_pos_of_gt (fixes regressions : Int) (h : regressions < fixes) :
++    0 < netGain fixes regressions := by
++  unfold netGain
++  omega
++
++theorem prior_tilt_imbalance_gain
++    (nPos nNeg fixesReal regressionsReal fixesFlip regressionsFlip : Int)
++    (_hImbalanced : nPos ≠ nNeg)
++    (hReal : regressionsReal < fixesReal)
++    (hFlip : regressionsFlip < fixesFlip) :
++    0 < netGain fixesReal regressionsReal ∧ 0 < netGain fixesFlip regressionsFlip := by
++  constructor
++  · unfold netGain
++    omega
++  · unfold netGain
++    omega
++
++theorem prior_tilt_witness_77_vs_52 :
++    (264 : Int) - 167 = 97 ∧ (18 : Int) - 7 = 11 ∧ 75 + 2 = 77 ∧ 0 + 52 = 52 ∧
++    77 * 58 = 11 * 406 ∧ 52 * 203 = 26 * 406 ∧
++    0 < netGain 77 0 ∧ 0 < netGain 52 0 := by
++  decide
++
++theorem balanced_numerator_zero_of_equal (fPos rNeg nPos nNeg : Int)
++    (hCounts : nPos = nNeg) (hRates : fPos = rNeg) :
++    balancedNumerator fPos rNeg nPos nNeg = 0 := by
++  unfold balancedNumerator
++  rw [hCounts, hRates]
++  exact Int.sub_self _
++
++theorem balanced_prior_gate_sufficiency (fPos rNeg nPos nNeg : Int)
++    (hCounts : nPos = nNeg) (hRates : fPos = rNeg) :
++    balancedNumerator fPos rNeg nPos nNeg = 0 ∧
++    ¬ 0 < balancedNumerator fPos rNeg nPos nNeg := by
++  have hZero := balanced_numerator_zero_of_equal fPos rNeg nPos nNeg hCounts hRates
++  constructor
++  · exact hZero
++  · rw [hZero]
++    omega
++
++theorem fixed_grid_defect_bound (x m scale : Int) (_hScale : 0 < scale)
++    (hDefect : gridDefectBounded x m scale) :
++    2 * x <= 2 * (m * scale) + scale ∧ 2 * (m * scale) - scale <= 2 * x := by
++  unfold gridDefectBounded at hDefect
++  constructor
++  · omega
++  · omega
++
++theorem contraction_factor_1_625 :
++    3 * 1 * 60 < 45 * 2500 ∧ 3 * 60 * 625 = 1 * 2500 * 45 ∧
++    45 * 4 = 3 * 60 := by
++  decide
++
++theorem fixed_grid_remainder_contraction (r rNext : Int)
++    (hNextNonneg : 0 <= rNext) (hStep : 625 * rNext <= r) :
++    rNext <= r ∧ (r = 0 → rNext = 0) := by
++  constructor
++  · omega
++  · omega
++
++theorem fixed_grid_remainder_two_steps (r r1 r2 : Int)
++    (h2Nonneg : 0 <= r2) (hStep1 : 625 * r1 <= r) (hStep2 : 625 * r2 <= r1) :
++    390625 * r2 <= r ∧ r2 <= r := by
++  constructor
++  · omega
++  · omega
++
++end PriorTilt
+diff --git a/studies/wave21-exact-operators/q42b_prior_tilt/lean/lake-manifest.json b/studies/wave21-exact-operators/q42b_prior_tilt/lean/lake-manifest.json
+new file mode 100644
+index 0000000..0f99acc
+--- /dev/null
++++ b/studies/wave21-exact-operators/q42b_prior_tilt/lean/lake-manifest.json
+@@ -0,0 +1,6 @@
++{"version": "1.3.0",
++ "packagesDir": ".lake/packages",
++ "packages": [],
++ "name": "PriorTilt",
++ "lakeDir": ".lake",
++ "fixedToolchain": false}
+diff --git a/studies/wave21-exact-operators/q42b_prior_tilt/lean/lakefile.toml b/studies/wave21-exact-operators/q42b_prior_tilt/lean/lakefile.toml
+new file mode 100644
+index 0000000..55109b1
+--- /dev/null
++++ b/studies/wave21-exact-operators/q42b_prior_tilt/lean/lakefile.toml
+@@ -0,0 +1,6 @@
++name = "PriorTilt"
++version = "0.1.0"
++defaultTargets = ["PriorTilt"]
++
++[[lean_lib]]
++name = "PriorTilt"
+diff --git a/studies/wave21-exact-operators/q42b_prior_tilt/lean/lean-toolchain b/studies/wave21-exact-operators/q42b_prior_tilt/lean/lean-toolchain
+new file mode 100644
+index 0000000..00f8483
+--- /dev/null
++++ b/studies/wave21-exact-operators/q42b_prior_tilt/lean/lean-toolchain
+@@ -0,0 +1 @@
++leanprover/lean4:v4.36.0
+diff --git a/studies/wave21-exact-operators/q42b_prior_tilt/s160_q42b_prior_tilt_certificate.json b/studies/wave21-exact-operators/q42b_prior_tilt/s160_q42b_prior_tilt_certificate.json
+new file mode 100644
+index 0000000..e8f70b9
+--- /dev/null
++++ b/studies/wave21-exact-operators/q42b_prior_tilt/s160_q42b_prior_tilt_certificate.json
+@@ -0,0 +1,43 @@
++{
++  "balanced": {
++    "balanced_numerator": 0,
++    "balanced_weight_neg": "1/40",
++    "balanced_weight_pos": "1/40",
++    "imbalanced_numerator": 1158
++  },
++  "contraction": {
++    "b": "1/50",
++    "contraction_steps": 3,
++    "factor": "1/625",
++    "grid_checks": 3,
++    "p": "3/4",
++    "p_input": "45/60"
++  },
++  "lean": {
++    "lean_files": 3,
++    "lean_loc": 101,
++    "public_theorems": 9,
++    "toolchain": "leanprover/lean4:v4.36.0"
++  },
++  "payload_sha256": "8631c9dfe63b50eec230e749a634d9a779d55b2340de24799e6efeadfc1a3584",
++  "queue_id": "EXP-Q42b",
++  "schema": "s160.q42b.prior_tilt.v1",
++  "track": "S160",
++  "witness": {
++    "comparable_pairs": 406,
++    "feedback_diff": 11,
++    "feedback_neg": 7,
++    "feedback_pos": 18,
++    "flipped_majority": 0,
++    "flipped_minority": 52,
++    "flipped_net": 52,
++    "flipped_rate": "26/203",
++    "imbalance": 97,
++    "neg_errors": 167,
++    "pos_errors": 264,
++    "real_majority": 75,
++    "real_minority": 2,
++    "real_net": 77,
++    "real_rate": "11/58"
++  }
++}
+diff --git a/studies/wave21-exact-operators/q42b_prior_tilt/test_s160_q42b_r5.py b/studies/wave21-exact-operators/q42b_prior_tilt/test_s160_q42b_r5.py
+new file mode 100644
+index 0000000..efdf280
+--- /dev/null
++++ b/studies/wave21-exact-operators/q42b_prior_tilt/test_s160_q42b_r5.py
+@@ -0,0 +1,333 @@
++#!/usr/bin/env python3
++"""R5 test suite for Track S160 EXP-Q42b verifier."""
++from __future__ import annotations
++
++import ast
++import json
++import os
++from pathlib import Path
++import shutil
++import subprocess
++import sys
++import tempfile
++import unittest
++
++BASE = Path(os.path.abspath(str(Path(__file__).parent)))
++sys.path.insert(0, str(BASE))
++import verify_s160_q42b_prior_tilt as vmod
++
++ERR = vmod.PriorTiltVerifyError
++
++
++def wit(**kw):
++    w = vmod.canonical_witness()
++    w.update(kw)
++    return w
++
++
++def good_runner(_lean):
++    lines = ["'PriorTilt.t" + str(i) + "' depends on axioms: [propext, Quot.sound]" for i in range(7)]
++    lines.append("'PriorTilt.a' does not depend on any axioms")
++    lines.append("'PriorTilt.b' does not depend on any axioms")
++    return {"version_rc": 0, "version_output": "Lean (version 4.36.0)", "build_rc": 0, "build_output": "ok", "axiom_rc": 0, "axiom_stdout": "\n".join(lines) + "\n"}
++
++
++def runner_with(**kw):
++    def run(lean):
++        out = good_runner(lean)
++        out.update(kw)
++        return out
++    return run
++
++
++def copy_lean(tmp):
++    dest = Path(tmp) / "lean"
++    shutil.copytree(BASE / "lean", dest, ignore=shutil.ignore_patterns(".lake"))
++    return Path(tmp)
++
++
++class TestQ42bR5(unittest.TestCase):
++    def test_witness(self):
++        res = vmod.verify_witness_q()
++        self.assertEqual(res["real_net"], 77)
++        self.assertEqual(res["flipped_net"], 52)
++        self.assertEqual(res["real_rate"], "11/58")
++        self.assertEqual(res["flipped_rate"], "26/203")
++        cases = [
++            ("W_IMBALANCE", wit(imbalance=1)),
++            ("W_IMBALANCE_POS", wit(pos_errors=10, neg_errors=10, imbalance=0)),
++            ("W_FEEDBACK_DIFF", wit(feedback_diff=1)),
++            ("W_FEEDBACK_POS", wit(feedback_pos=7, feedback_neg=7, feedback_diff=0)),
++            ("W_REAL_NET", wit(real_net=1)),
++            ("W_FLIP_NET", wit(flipped_net=1)),
++            ("W_REAL_POS", wit(real_majority=0, real_minority=0, real_net=0)),
++            ("W_FLIP_POS", wit(flipped_majority=0, flipped_minority=0, flipped_net=0)),
++            ("W_COMPARABLE_POS", wit(comparable_pairs=0)),
++            ("W_REAL_RATE", wit(real_majority=76, real_net=78)),
++            ("W_FLIP_RATE", wit(flipped_minority=53, flipped_net=53)),
++            ("W_REAL_GCD", wit(real_majority=75, real_minority=2, real_net=77, comparable_pairs=406)),
++        ]
++        for code, bad in cases[:-1]:
++            with self.assertRaisesRegex(ERR, "^" + code + ":"):
++                vmod.verify_witness_q(bad)
++        # W_REAL_GCD: keep rate 11/58 via 22/116 - sums must hold
++        with self.assertRaisesRegex(ERR, "^W_REAL_GCD:"):
++            vmod.verify_witness_q(wit(real_majority=2231, real_minority=2, real_net=2233, flipped_majority=0, flipped_minority=1508, flipped_net=1508, comparable_pairs=11774))
++
++    def test_balanced(self):
++        res = vmod.verify_balanced_q()
++        self.assertEqual(res["balanced_numerator"], 0)
++        self.assertEqual(res["imbalanced_numerator"], 1158)
++        with self.assertRaisesRegex(ERR, "^B_BALANCED_NONZERO:"):
++            vmod.verify_balanced_q(f_pos=6)
++        with self.assertRaisesRegex(ERR, "^B_COUNTS_UNEQUAL:"):
++            vmod.verify_balanced_q(f_pos=0, r_neg=0, n_pos=1, n_neg=2)
++        with self.assertRaisesRegex(ERR, "^B_IMBALANCED_NONPOS:"):
++            vmod.verify_balanced_q(imb_f=1)
++        with self.assertRaisesRegex(ERR, "^B_IMBALANCED_NONPOS:"):
++            vmod.verify_balanced_q(imb_npos=18, imb_nneg=7)
++        with self.assertRaisesRegex(ERR, "^B_IMBALANCED_VALUE:"):
++            vmod.verify_balanced_q(imb_f=19)
++
++    def test_contraction(self):
++        res = vmod.verify_contraction_q()
++        self.assertEqual(res["factor"], "1/625")
++        self.assertEqual(res["p"], "3/4")
++        self.assertEqual(res["p_input"], "45/60")
++        with self.assertRaisesRegex(ERR, "^C_P_REDUCED:"):
++            vmod.verify_contraction_q(p_num=1, p_den=2)
++        with self.assertRaisesRegex(ERR, "^C_B_DEN_POS:"):
++            vmod.verify_contraction_q(b_den=0)
++        with self.assertRaisesRegex(ERR, "^C_GATE:"):
++            vmod.verify_contraction_q(b_num=40, b_den=50)
++        with self.assertRaisesRegex(ERR, "^C_GATE:"):
++            vmod.verify_contraction_q(b_num=1, b_den=2, p_num=3, p_den=4)
++        with self.assertRaisesRegex(ERR, "^C_FACTOR:"):
++            vmod.verify_contraction_q(b_num=1, b_den=25)
++        with self.assertRaisesRegex(ERR, "^C_NEXT_NEG:"):
++            vmod.verify_contraction_q(remainders=(10, -1))
++        with self.assertRaisesRegex(ERR, "^C_STEP:"):
++            vmod.verify_contraction_q(remainders=(10, 1))
++        with self.assertRaisesRegex(ERR, "^C_SCALE_POS:"):
++            vmod.verify_contraction_q(grid_cases=((0, 0, 0),))
++        with self.assertRaisesRegex(ERR, "^C_GRID_LO:"):
++            vmod.verify_contraction_q(grid_cases=((0, 10, 3),))
++        with self.assertRaisesRegex(ERR, "^C_GRID_HI:"):
++            vmod.verify_contraction_q(grid_cases=((100, 0, 3),))
++        lo_edge = vmod.verify_contraction_q(grid_cases=((1, 1, 2),))
++        hi_edge = vmod.verify_contraction_q(grid_cases=((3, 1, 2),))
++        self.assertEqual((lo_edge["grid_checks"], hi_edge["grid_checks"]), (1, 1))
++
++    def test_strict_io(self):
++        with tempfile.TemporaryDirectory() as tmp:
++            root = Path(tmp)
++            good = root / "good.json"
++            good.write_bytes(b'{"a": 1}\n')
++            self.assertEqual(vmod.read_strict_json(good), {"a": 1})
++            with self.assertRaisesRegex(ERR, "^READ_OPEN:"):
++                vmod.read_strict_bytes(root / "missing.json")
++            fifo = root / "pipe"
++            os.mkfifo(fifo)
++            with self.assertRaisesRegex(ERR, "^NOT_REGULAR:"):
++                vmod.read_strict_bytes(fifo)
++            link = root / "link.json"
++            link.symlink_to(good)
++            with self.assertRaisesRegex(ERR, "^SYMLINK_ANCESTOR:"):
++                vmod.read_strict_bytes(link)
++            exact_big = root / "exact_big.json"
++            exact_big.write_bytes(b"{}" + b" " * (vmod.MAX_BYTES - 3) + b"\n")
++            self.assertEqual(len(exact_big.read_bytes()), vmod.MAX_BYTES)
++            self.assertEqual(vmod.read_strict_json(exact_big), {})
++            big = root / "big.bin"
++            big.write_bytes(b"a" * 1048577)
++            with self.assertRaisesRegex(ERR, "^TOO_LARGE:"):
++                vmod.read_strict_bytes(big)
++            for code, raw in [("BAD_UTF8", b"\xff\n"), ("BAD_BOM", '{"a": 1}\n'.encode("utf-8-sig")), ("BAD_LF", b'{"a": 1}\r\n'), ("BAD_FINAL_LF", b'{"a": 1}')]:
++                p = root / (code + ".json")
++                p.write_bytes(raw)
++                with self.assertRaisesRegex(ERR, "^" + code + ":"):
++                    vmod.read_strict_text(p)
++
++    def test_strict_json_parse(self):
++        cases = [
++            ("DEPTH", "{" + '"a": {' * 33 + "1" + "}" * 34 + "\n"),
++            ("UNBALANCED", "]\n"),
++            ("UNBALANCED_FINAL", "{\n"),
++            ("INT_DIGITS", '{"a": ' + "1" * 257 + "}\n"),
++            ("FLOAT_TOKEN", '{"a": 12' + "." + "5}\n"),
++            ("FLOAT_TOKEN", '{"a": 1e5}\n'),
++            ("UNTERMINATED_JSON_STRING", '"abc\n'),
++            ("DUP_KEY", '{"a": 1, "a": 2}\n'),
++            ("BAD_CONSTANT", '{"a": NaN}\n'),
++            ("BAD_JSON", '{"a": }\n'),
++            ("NOT_OBJECT", "[1, 2]\n"),
++        ]
++        for code, text in cases:
++            with self.assertRaisesRegex(ERR, "^" + code + ":"):
++                vmod.parse_strict_json(text)
++        deep400 = '{"a": ' + "9" * 400 + "}\n"
++        with self.assertRaisesRegex(ERR, "^INT_DIGITS:"):
++            vmod.parse_strict_json(deep400)
++        self.assertEqual(vmod.parse_strict_json('{"a": {"b": [1, 2]}}\n'), {"a": {"b": [1, 2]}})
++        d32 = '{"a": ' + "[" * 31 + "0" + "]" * 31 + "}\n"
++        self.assertIsInstance(vmod.parse_strict_json(d32), dict)
++        n256 = '{"a": ' + "9" * 256 + "}\n"
++        self.assertEqual(vmod.parse_strict_json(n256)["a"], int("9" * 256))
++
++    def test_lean_strip_and_axioms(self):
++        self.assertNotIn("sorry", vmod.strip_lean_comments_and_strings("-- sorry\ntheorem x := 1\n"))
++        self.assertNotIn("sorry", vmod.strip_lean_comments_and_strings('def s := "sorry"\n'))
++        with self.assertRaisesRegex(ERR, "^UNTERMINATED_BLOCK_COMMENT:"):
++            vmod.strip_lean_comments_and_strings("/- abc")
++        with self.assertRaisesRegex(ERR, "^UNTERMINATED_STRING_LITERAL:"):
++            vmod.strip_lean_comments_and_strings('"abc')
++        good = good_runner(Path("x"))["axiom_stdout"].splitlines()
++        counts = vmod.validate_axiom_lines(good, 9)
++        self.assertEqual(counts["zero_axiom"], 2)
++        with self.assertRaisesRegex(ERR, "^AXIOM_LINE_COUNT:"):
++            vmod.validate_axiom_lines([], 9)
++        for code, line in [("AXIOM_LINE_FORMAT", "garbage"), ("AXIOM_LBRACKET", "x depends on axioms: propext]"), ("AXIOM_RBRACKET", "x depends on axioms: [propext"), ("FORBIDDEN_AXIOM", "x depends on axioms: [Classical.choice]")]:
++            with self.assertRaisesRegex(ERR, "^" + code + ":"):
++                vmod.validate_axiom_lines([line] * 9, 9)
++
++    def test_lean_package_fake(self):
++        info = vmod.verify_lean_package(BASE, lean_runner=good_runner)
++        self.assertEqual(info["public_theorems"], 9)
++        with tempfile.TemporaryDirectory() as tmp:
++            with self.assertRaisesRegex(ERR, "^MISSING_LEAN_DIR:"):
++                vmod.verify_lean_package(Path(tmp))
++        variants = []
++        def bad_toolchain(root):
++            (root / "lean" / "lean-toolchain").write_text("leanprover/lean4:v0\n", encoding="utf-8")
++        variants.append(("BAD_TOOLCHAIN", bad_toolchain))
++        def bad_manifest(root):
++            (root / "lean" / "lake-manifest.json").write_text('{"packages": [{"x": 1}]}\n', encoding="utf-8")
++        variants.append(("NONEMPTY_PACKAGES", bad_manifest))
++        def extra_file(root):
++            (root / "lean" / "Extra.lean").write_text("theorem extra : True := trivial\n", encoding="utf-8")
++        variants.append(("LEAN_FILE_COUNT", extra_file))
++        def escape(root):
++            p = root / "lean" / "PriorTilt" / "Basic.lean"
++            p.write_text(p.read_text(encoding="utf-8") + "theorem bad : True := sorry\n", encoding="utf-8")
++        variants.append(("LEAN_ESCAPE", escape))
++        def eval_escape(root):
++            p = root / "lean" / "PriorTilt" / "Basic.lean"
++            p.write_text(p.read_text(encoding="utf-8") + "#eval 1\n", encoding="utf-8")
++        variants.append(("LEAN_ESCAPE", eval_escape))
++        def bad_import(root):
++            p = root / "lean" / "PriorTilt" / "Basic.lean"
++            p.write_text("import Mathlib\n" + p.read_text(encoding="utf-8"), encoding="utf-8")
++        variants.append(("BAD_IMPORT", bad_import))
++        def thm_count(root):
++            p = root / "lean" / "PriorTilt" / "Basic.lean"
++            p.write_text(p.read_text(encoding="utf-8").replace("theorem netGain_pos_of_gt", "theoremX netGain_pos_of_gt", 1), encoding="utf-8")
++        variants.append(("THM_COUNT", thm_count))
++        def audit_count(root):
++            p = root / "lean" / "AxiomAudit.lean"
++            lines = p.read_text(encoding="utf-8").splitlines(True)
++            p.write_text("".join(lines[:-1]), encoding="utf-8")
++        variants.append(("AUDIT_COUNT", audit_count))
++        def audit_set(root):
++            p = root / "lean" / "AxiomAudit.lean"
++            p.write_text(p.read_text(encoding="utf-8").replace("netGain_pos_of_gt", "nope_name", 1), encoding="utf-8")
++        variants.append(("AUDIT_SET", audit_set))
++        for code, mutate in variants:
++            with tempfile.TemporaryDirectory() as tmp:
++                root = copy_lean(tmp)
++                mutate(root)
++                with self.assertRaisesRegex(ERR, "^" + code + ":"):
++                    vmod.verify_lean_package(root)
++        for code, kw in [("LEAN_VERSION_RC", {"version_rc": 1}), ("BAD_LEAN_VERSION", {"version_output": "Lean (version 0)"}), ("LAKE_BUILD_FAIL", {"build_rc": 1}), ("LAKE_BUILD_WARNING", {"build_output": "warning: x"}), ("AXIOM_RC", {"axiom_rc": 1}), ("AXIOM_LINE_COUNT", {"axiom_stdout": ""})]:
++            with self.assertRaisesRegex(ERR, "^" + code + ":"):
++                vmod.verify_lean_package(BASE, lean_runner=runner_with(**kw))
++
++    def test_payload_and_ast(self):
++        payload = vmod.build_payload(base=BASE)
++        self.assertEqual(payload["witness"]["real_net"], 77)
++        self.assertEqual(payload["contraction"]["factor"], "1/625")
++        src = (BASE / "verify_s160_q42b_prior_tilt.py").read_text(encoding="utf-8")
++        tree = ast.parse(src)
++        self.assertEqual(sum(1 for n in ast.walk(tree) if isinstance(n, ast.BoolOp)), 0)
++        self.assertEqual(sum(1 for n in ast.walk(tree) if isinstance(n, ast.Assert)), 0)
++        floats = [n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, float)]
++        self.assertEqual(floats, [])
++        self.assertNotIn("/home/", src)
++        self.assertNotIn("float(", src)
++        cert = vmod.read_strict_json(BASE / "s160_q42b_prior_tilt_certificate.json")
++        self.assertEqual(cert, payload)
++
++    def test_main_recursion_and_os(self):
++        orig = vmod.build_payload
++        try:
++            vmod.build_payload = lambda **kw: (_ for _ in ()).throw(RecursionError("x"))
++            self.assertEqual(vmod.main(["--standalone"]), 2)
++            vmod.build_payload = lambda **kw: (_ for _ in ()).throw(OSError("x"))
++            self.assertEqual(vmod.main(["--standalone"]), 2)
++            vmod.build_payload = lambda **kw: (_ for _ in ()).throw(ERR("X_CODE", "y"))
++            self.assertEqual(vmod.main(["--standalone"]), 2)
++        finally:
++            vmod.build_payload = orig
++        self.assertEqual(vmod.main([]), 0)
++        self.assertEqual(vmod.main(["--check", "--standalone"]), 2)
++
++    def test_cli_subprocess(self):
++        env = dict(os.environ)
++        env["CUDA_VISIBLE_DEVICES"] = ""
++        env["PYTHONDONTWRITEBYTECODE"] = "1"
++        run = subprocess.run([sys.executable, "-I", "-B", "verify_s160_q42b_prior_tilt.py", "--check", "--json"], cwd=str(BASE), env=env, capture_output=True, text=True, timeout=60, check=False)
++        self.assertEqual(run.returncode, 0)
++        self.assertNotIn("Traceback", run.stderr)
++        parsed = json.loads(run.stdout)
++        self.assertEqual(parsed["queue_id"], "EXP-Q42b")
++        with tempfile.TemporaryDirectory() as tmp:
++            tampered = Path(tmp) / "cert.json"
++            data = json.loads((BASE / "s160_q42b_prior_tilt_certificate.json").read_text(encoding="utf-8"))
++            data["witness"]["real_net"] = 78
++            tampered.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8")
++            bad = subprocess.run([sys.executable, "-I", "-B", "verify_s160_q42b_prior_tilt.py", "--check", str(tampered), "--json"], cwd=str(BASE), env=env, capture_output=True, text=True, timeout=60, check=False)
++            self.assertEqual(bad.returncode, 2)
++            self.assertIn("CERT_MISMATCH", bad.stderr)
++            self.assertNotIn("Traceback", bad.stderr)
++            big = Path(tmp) / "big.json"
++            big.write_text('{"a": ' + "9" * 400 + "}\n", encoding="utf-8")
++            env2 = dict(env)
++            env2["PYTHONINTMAXSTRDIGITS"] = "0"
++            bigrun = subprocess.run([sys.executable, "-I", "-B", "verify_s160_q42b_prior_tilt.py", "--check", str(big), "--json"], cwd=str(BASE), env=env2, capture_output=True, text=True, timeout=60, check=False)
++            self.assertEqual(bigrun.returncode, 2)
++            self.assertIn("INT_DIGITS", bigrun.stderr)
++            self.assertNotIn("Traceback", bigrun.stderr)
++            orig_loads = vmod.json.loads
++            try:
++                vmod.json.loads = lambda *a, **kw: (_ for _ in ()).throw(ValueError("limit"))
++                with self.assertRaisesRegex(ERR, "^BAD_JSON:"):
++                    vmod.parse_strict_json('{"a": 1}\n')
++            finally:
++                vmod.json.loads = orig_loads
++            real_sub = Path(tmp) / "real" / "sub"
++            real_sub.mkdir(parents=True)
++            link_anc = Path(tmp) / "real" / "sym"
++            link_anc.symlink_to(real_sub)
++            dotdot = str(link_anc) + "/../sub/target.json"
++            (real_sub / "target.json").write_text("{}\n", encoding="utf-8")
++            with self.assertRaisesRegex(ERR, "^SYMLINK_ANCESTOR:"):
++                vmod.read_strict_bytes(dotdot)
++            cwd_orig = os.getcwd()
++            try:
++                os.chdir(str(BASE))
++                rel_cert = vmod.read_strict_json("s160_q42b_prior_tilt_certificate.json")
++                self.assertEqual(rel_cert["queue_id"], "EXP-Q42b")
++            finally:
++                os.chdir(cwd_orig)
++            with self.assertRaisesRegex(ERR, "^READ_OPEN:"):
++                vmod.read_strict_bytes("/")
++            dfd, leaf = vmod._open_parent_nofollow("/tmp")
++            os.close(dfd)
++            self.assertEqual(leaf, "tmp")
++            with self.assertRaisesRegex(ERR, "^READ_OPEN:"):
++                vmod.read_strict_bytes("/nonexistent_q42b_top_entry")
++            with self.assertRaisesRegex(ERR, "^READ_OPEN:"):
++                vmod.read_strict_bytes(str(BASE / "missing_subdir" / "s160_q42b_prior_tilt_certificate.json"))
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/studies/wave21-exact-operators/q42b_prior_tilt/verify_s160_q42b_prior_tilt.py b/studies/wave21-exact-operators/q42b_prior_tilt/verify_s160_q42b_prior_tilt.py
+new file mode 100644
+index 0000000..8799cac
+--- /dev/null
++++ b/studies/wave21-exact-operators/q42b_prior_tilt/verify_s160_q42b_prior_tilt.py
+@@ -0,0 +1,586 @@
++#!/usr/bin/env python3
++"""Track S160 EXP-Q42b verifier: Prior-Tilt obstruction and lattice contraction.
++
++Pure exact integer and rational verification. Standard library only.
++"""
++from __future__ import annotations
++
++import argparse
++from fractions import Fraction
++import hashlib
++import json
++from math import gcd
++import os
++from pathlib import Path
++import re
++import stat
++import subprocess
++import tempfile
++
++ALLOWED_AXIOMS = frozenset({"propext", "Quot.sound"})
++EXPECTED_THEOREMS = 9
++MAX_BYTES = 1048576
++MAX_DEPTH = 32
++MAX_INT_DIGITS = 256
++CERT_NAME = "s160_q42b_prior_tilt_certificate.json"
++
++_FORBIDDEN_LEAN_RE = re.compile(
++    r"\b(?:sorry|admit|sorryAx|unsafe|native_decide|Classical|implemented_by|extern|macro|elab|syntax)\b"
++    r"|\baxiom\b"
++    r"|#eval"
++    r"|\bIO\."
++)
++_ANY_IMPORT_RE = re.compile(r"(?:^|\n)[ \t]*import[ \t]+([A-Za-z0-9_.]+)")
++_VALID_IMPORT_RE = re.compile(r"PriorTilt(?:\.[A-Za-z0-9_]+)*")
++_PUB_THM_RE = re.compile(r"(?:^|\n)[ \t]*theorem[ \t]+([A-Za-z0-9_.']+)")
++_PRINT_RE = re.compile(r"(?:^|\n)[ \t]*#print[ \t]+axioms[ \t]+PriorTilt\.([A-Za-z0-9_.']+)")
++
++
++class PriorTiltVerifyError(ValueError):
++    def __init__(self, code, message):
++        self.code = code
++        super().__init__(code + ": " + message)
++
++
++def require_ok(cond, code, message):
++    if cond is not True:
++        raise PriorTiltVerifyError(code, message)
++
++
++def frac_str(value):
++    return str(value.numerator) + "/" + str(value.denominator)
++
++
++def canonical_witness():
++    return {
++        "pos_errors": 264,
++        "neg_errors": 167,
++        "imbalance": 97,
++        "feedback_pos": 18,
++        "feedback_neg": 7,
++        "feedback_diff": 11,
++        "comparable_pairs": 406,
++        "real_majority": 75,
++        "real_minority": 2,
++        "real_net": 77,
++        "flipped_majority": 0,
++        "flipped_minority": 52,
++        "flipped_net": 52,
++    }
++
++
++def verify_witness_q(w=None):
++    if w is None:
++        w = canonical_witness()
++    require_ok(w["pos_errors"] - w["neg_errors"] == w["imbalance"], "W_IMBALANCE", "pos minus neg mismatch")
++    require_ok(w["imbalance"] > 0, "W_IMBALANCE_POS", "imbalance must be positive")
++    require_ok(w["feedback_pos"] - w["feedback_neg"] == w["feedback_diff"], "W_FEEDBACK_DIFF", "feedback diff mismatch")
++    require_ok(w["feedback_diff"] > 0, "W_FEEDBACK_POS", "feedback diff must be positive")
++    require_ok(w["real_majority"] + w["real_minority"] == w["real_net"], "W_REAL_NET", "real net mismatch")
++    require_ok(w["flipped_majority"] + w["flipped_minority"] == w["flipped_net"], "W_FLIP_NET", "flipped net mismatch")
++    require_ok(w["real_net"] > 0, "W_REAL_POS", "real net must be positive")
++    require_ok(w["flipped_net"] > 0, "W_FLIP_POS", "flipped net must be positive")
++    require_ok(w["comparable_pairs"] > 0, "W_COMPARABLE_POS", "comparable pairs must be positive")
++    real_rate = Fraction(w["real_net"], w["comparable_pairs"])
++    flip_rate = Fraction(w["flipped_net"], w["comparable_pairs"])
++    require_ok(real_rate == Fraction(11, 58), "W_REAL_RATE", "real rate mismatch")
++    require_ok(flip_rate == Fraction(26, 203), "W_FLIP_RATE", "flipped rate mismatch")
++    require_ok(gcd(w["real_net"], w["comparable_pairs"]) == 7, "W_REAL_GCD", "real rate gcd mismatch")
++    out = dict(w)
++    out["real_rate"] = frac_str(real_rate)
++    out["flipped_rate"] = frac_str(flip_rate)
++    return out
++
++
++def balanced_numerator(f_pos, r_neg, n_pos, n_neg):
++    return f_pos * n_neg - r_neg * n_pos
++
++
++def verify_balanced_q(f_pos=5, r_neg=5, n_pos=20, n_neg=20, imb_f=18, imb_r=7, imb_npos=264, imb_nneg=167):
++    num = balanced_numerator(f_pos, r_neg, n_pos, n_neg)
++    require_ok(num == 0, "B_BALANCED_NONZERO", "balanced numerator must be zero")
++    require_ok(n_pos == n_neg, "B_COUNTS_UNEQUAL", "balanced counts must be equal")
++    imb_num = balanced_numerator(imb_f, imb_r, imb_npos, imb_nneg)
++    require_ok(imb_num > 0, "B_IMBALANCED_NONPOS", "imbalanced numerator must be positive")
++    require_ok(imb_num == 1158, "B_IMBALANCED_VALUE", "imbalanced numerator value mismatch")
++    return {
++        "balanced_numerator": num,
++        "imbalanced_numerator": imb_num,
++        "balanced_weight_pos": frac_str(Fraction(1, 2 * n_pos)),
++        "balanced_weight_neg": frac_str(Fraction(1, 2 * n_neg)),
++    }
++
++
++def verify_contraction_q(b_num=1, b_den=50, p_num=45, p_den=60, remainders=(390625, 625, 1, 0), grid_cases=((7, 2, 3), (10, 3, 3), (0, 0, 4))):
++    require_ok(Fraction(p_num, p_den) == Fraction(3, 4), "C_P_REDUCED", "p must reduce to 3/4")
++    require_ok(b_den > 0, "C_B_DEN_POS", "B denominator must be positive")
++    require_ok(3 * b_num * b_num * p_den < p_num * b_den * b_den, "C_GATE", "contraction gate failed")
++    factor = Fraction(3 * b_num * b_num * p_den, p_num * b_den * b_den)
++    require_ok(factor == Fraction(1, 625), "C_FACTOR", "contraction factor mismatch")
++    steps = 0
++    idx = 0
++    while idx + 1 < len(remainders):
++        cur = remainders[idx]
++        nxt = remainders[idx + 1]
++        require_ok(nxt >= 0, "C_NEXT_NEG", "remainder must be nonnegative")
++        require_ok(625 * nxt <= cur, "C_STEP", "remainder step must contract by 625")
++        steps = steps + 1
++        idx = idx + 1
++    grid_checks = 0
++    for case in grid_cases:
++        x_val = case[0]
++        m_val = case[1]
++        scale = case[2]
++        require_ok(scale > 0, "C_SCALE_POS", "grid scale must be positive")
++        defect2 = 2 * (x_val - m_val * scale)
++        require_ok(defect2 >= -scale, "C_GRID_LO", "grid defect below lower bound")
++        require_ok(defect2 <= scale, "C_GRID_HI", "grid defect above upper bound")
++        grid_checks = grid_checks + 1
++    return {
++        "b": frac_str(Fraction(b_num, b_den)),
++        "p": frac_str(Fraction(p_num, p_den)),
++        "p_input": str(p_num) + "/" + str(p_den),
++        "factor": frac_str(factor),
++        "contraction_steps": steps,
++        "grid_checks": grid_checks,
++    }
++
++
++def track_base():
++    here = Path(__file__).parent
++    if here.is_absolute():
++        return here
++    return Path(os.getcwd()) / here
++
++
++def _unnormalized_parts(path):
++    raw = Path(str(path))
++    if raw.is_absolute():
++        return raw.parts
++    return (Path.cwd() / raw).parts
++
++
++def check_no_symlink_ancestors(path):
++    parts = _unnormalized_parts(path)
++    cur = Path("/")
++    for seg in parts[1:]:
++        cur = cur / seg
++        require_ok(cur.is_symlink() is False, "SYMLINK_ANCESTOR", "symlink in path ancestors")
++
++
++def _open_parent_nofollow(path):
++    parts = _unnormalized_parts(path)
++    require_ok(len(parts) >= 2, "READ_OPEN", "cannot open file")
++    dfd = os.open("/", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_NONBLOCK)
++    try:
++        for seg in parts[1:-1]:
++            nxt = os.open(seg, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dfd)
++            os.close(dfd)
++            dfd = nxt
++    except OSError:
++        os.close(dfd)
++        raise PriorTiltVerifyError("READ_OPEN", "cannot open file")
++    return dfd, parts[-1]
++
++
++def read_strict_bytes(path):
++    check_no_symlink_ancestors(path)
++    dfd, leaf = _open_parent_nofollow(path)
++    try:
++        try:
++            fd = os.open(leaf, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dfd)
++        except OSError:
++            raise PriorTiltVerifyError("READ_OPEN", "cannot open file")
++    finally:
++        os.close(dfd)
++    chunks = []
++    try:
++        info = os.fstat(fd)
++        require_ok(stat.S_ISREG(info.st_mode), "NOT_REGULAR", "not a regular file")
++        total = 0
++        while True:
++            chunk = os.read(fd, 65536)
++            if chunk == b"":
++                break
++            total = total + len(chunk)
++            require_ok(total <= MAX_BYTES, "TOO_LARGE", "file exceeds size cap")
++            chunks.append(chunk)
++    finally:
++        os.close(fd)
++    return b"".join(chunks)
++
++
++def decode_strict_text(raw):
++    try:
++        text = raw.decode("utf-8", errors="strict")
++    except UnicodeDecodeError:
++        raise PriorTiltVerifyError("BAD_UTF8", "invalid utf-8")
++    require_ok(text.startswith("\ufeff") is False, "BAD_BOM", "byte order mark rejected")
++    require_ok("\r" not in text, "BAD_LF", "carriage return rejected")
++    require_ok(text.endswith("\n"), "BAD_FINAL_LF", "missing final newline")
++    return text
++
++
++def read_strict_text(path):
++    return decode_strict_text(read_strict_bytes(path))
++
++
++def scan_json_text(text):
++    depth = 0
++    in_str = False
++    escaped = False
++    digit_run = 0
++    saw_float = False
++    prev_digit = False
++    for ch in text:
++        if in_str:
++            if escaped:
++                escaped = False
++            elif ch == "\\":
++                escaped = True
++            elif ch == '"':
++                in_str = False
++            digit_run = 0
++            prev_digit = False
++            continue
++        if ch == '"':
++            in_str = True
++            digit_run = 0
++            prev_digit = False
++            continue
++        if ch == "{":
++            depth = depth + 1
++        if ch == "[":
++            depth = depth + 1
++        if ch == "}":
++            depth = depth - 1
++        if ch == "]":
++            depth = depth - 1
++        require_ok(depth <= MAX_DEPTH, "DEPTH", "nesting depth exceeded")
++        require_ok(depth >= 0, "UNBALANCED", "nesting depth went negative")
++        if ch.isdigit():
++            digit_run = digit_run + 1
++            require_ok(digit_run <= MAX_INT_DIGITS, "INT_DIGITS", "integer digit bound exceeded")
++            prev_digit = True
++        else:
++            if ch == ".":
++                if prev_digit:
++                    saw_float = True
++            if ch == "e":
++                if prev_digit:
++                    saw_float = True
++            if ch == "E":
++                if prev_digit:
++                    saw_float = True
++            digit_run = 0
++            prev_digit = False
++    require_ok(depth == 0, "UNBALANCED_FINAL", "unbalanced nesting")
++    require_ok(saw_float is False, "FLOAT_TOKEN", "floating token rejected")
++    require_ok(in_str is False, "UNTERMINATED_JSON_STRING", "unterminated json string")
++
++
++def dup_free_object(pairs):
++    out = {}
++    for pair in pairs:
++        require_ok(pair[0] not in out, "DUP_KEY", "duplicate json key")
++        out[pair[0]] = pair[1]
++    return out
++
++
++def reject_constant(_value):
++    raise PriorTiltVerifyError("BAD_CONSTANT", "non-json constant rejected")
++
++
++def parse_strict_json(text):
++    scan_json_text(text)
++    try:
++        data = json.loads(text, object_pairs_hook=dup_free_object, parse_constant=reject_constant)
++    except PriorTiltVerifyError:
++        raise
++    except (json.JSONDecodeError, ValueError):
++        raise PriorTiltVerifyError("BAD_JSON", "malformed json")
++    require_ok(isinstance(data, dict), "NOT_OBJECT", "top level must be object")
++    return data
++
++
++def read_strict_json(path):
++    return parse_strict_json(read_strict_text(path))
++
++
++def strip_lean_comments_and_strings(src):
++    out = []
++    i = 0
++    n = len(src)
++    depth = 0
++    in_str = False
++    while i < n:
++        ch = src[i]
++        nxt = ""
++        if i + 1 < n:
++            nxt = src[i + 1]
++        if depth > 0:
++            if ch == "/":
++                if nxt == "-":
++                    depth = depth + 1
++                    out.append("  ")
++                    i = i + 2
++                    continue
++            if ch == "-":
++                if nxt == "/":
++                    depth = depth - 1
++                    out.append("  ")
++                    i = i + 2
++                    continue
++            if ch == "\n":
++                out.append("\n")
++            else:
++                out.append(" ")
++            i = i + 1
++            continue
++        if in_str:
++            if ch == "\\":
++                if i + 1 < n:
++                    out.append("  ")
++                    i = i + 2
++                    continue
++            if ch == '"':
++                in_str = False
++                out.append(" ")
++                i = i + 1
++                continue
++            if ch == "\n":
++                out.append("\n")
++            else:
++                out.append(" ")
++            i = i + 1
++            continue
++        if ch == "-":
++            if nxt == "-":
++                while i < n:
++                    if src[i] == "\n":
++                        break
++                    out.append(" ")
++                    i = i + 1
++                continue
++        if ch == "/":
++            if nxt == "-":
++                depth = 1
++                out.append("  ")
++                i = i + 2
++                continue
++        if ch == '"':
++            in_str = True
++            out.append(" ")
++            i = i + 1
++            continue
++        out.append(ch)
++        i = i + 1
++    require_ok(depth == 0, "UNTERMINATED_BLOCK_COMMENT", "unterminated block comment")
++    require_ok(in_str is False, "UNTERMINATED_STRING_LITERAL", "unterminated string literal")
++    return "".join(out)
++
++
++def validate_axiom_lines(lines, expected_count=9):
++    non_empty = []
++    for ln in lines:
++        stripped = ln.strip()
++        if stripped != "":
++            non_empty.append(stripped)
++    require_ok(len(non_empty) == expected_count, "AXIOM_LINE_COUNT", "axiom line count mismatch")
++    zero_count = 0
++    listed_count = 0
++    for ln in non_empty:
++        if "does not depend on any axioms" in ln:
++            zero_count = zero_count + 1
++            continue
++        require_ok("depends on axioms:" in ln, "AXIOM_LINE_FORMAT", "unrecognized axiom line")
++        rhs = ln.split("depends on axioms:", 1)[1].strip()
++        require_ok(rhs.startswith("["), "AXIOM_LBRACKET", "missing opening bracket")
++        require_ok(rhs.endswith("]"), "AXIOM_RBRACKET", "missing closing bracket")
++        names = []
++        for part in rhs[1:-1].split(","):
++            item = part.strip()
++            if item != "":
++                names.append(item)
++        for name in names:
++            require_ok(name in ALLOWED_AXIOMS, "FORBIDDEN_AXIOM", "axiom not allowlisted")
++        listed_count = listed_count + 1
++    return {"zero_axiom": zero_count, "listed": listed_count}
++
++
++def default_live_lean_runner(lean_dir):
++    home = os.path.expanduser("~")
++    elan_bin = str(Path(home) / ".elan" / "bin")
++    env = {}
++    env["PATH"] = elan_bin + ":/usr/bin:/bin"
++    env["HOME"] = home
++    env["CUDA_VISIBLE_DEVICES"] = ""
++    env["PYTHONDONTWRITEBYTECODE"] = "1"
++    with tempfile.TemporaryDirectory(prefix="q42b_live_lean_") as td:
++        stage_dir = Path(td) / "lean"
++        stage_dir.mkdir()
++        for rel in ("lean-toolchain", "lakefile.toml", "lake-manifest.json", "AxiomAudit.lean", "PriorTilt.lean", "PriorTilt/Basic.lean"):
++            dst = stage_dir / rel
++            dst.parent.mkdir(parents=True, exist_ok=True)
++            dst.write_bytes((Path(lean_dir) / rel).read_bytes())
++        version = subprocess.run(["lean", "--version"], cwd=str(stage_dir), env=env, capture_output=True, text=True, timeout=60, check=False)
++        build = subprocess.run(["lake", "build"], cwd=str(stage_dir), env=env, capture_output=True, text=True, timeout=180, check=False)
++        audit = subprocess.run(["lake", "env", "lean", "AxiomAudit.lean"], cwd=str(stage_dir), env=env, capture_output=True, text=True, timeout=120, check=False)
++    return {
++        "version_rc": version.returncode,
++        "version_output": version.stdout + version.stderr,
++        "build_rc": build.returncode,
++        "build_output": build.stdout + build.stderr,
++        "axiom_rc": audit.returncode,
++        "axiom_stdout": audit.stdout,
++    }
++
++
++def verify_lean_package(base, run_live_lean=False, lean_runner=None):
++    lean_dir = Path(base) / "lean"
++    require_ok(lean_dir.is_dir(), "MISSING_LEAN_DIR", "lean directory missing")
++    toolchain = read_strict_text(lean_dir / "lean-toolchain").strip()
++    require_ok(toolchain == "leanprover/lean4:v4.36.0", "BAD_TOOLCHAIN", "toolchain mismatch")
++    manifest = read_strict_json(lean_dir / "lake-manifest.json")
++    require_ok(manifest.get("packages") == [], "NONEMPTY_PACKAGES", "lake packages must be empty")
++    lean_files = sorted(lean_dir.rglob("*.lean"))
++    require_ok(len(lean_files) == 3, "LEAN_FILE_COUNT", "lean file count mismatch")
++    total_loc = 0
++    pub_thms = []
++    audited = []
++    for lf in lean_files:
++        src = read_strict_text(lf)
++        total_loc = total_loc + len(src.splitlines())
++        cleaned = strip_lean_comments_and_strings(src)
++        require_ok(_FORBIDDEN_LEAN_RE.search(cleaned) is None, "LEAN_ESCAPE", "forbidden lean construct")
++        for match in _ANY_IMPORT_RE.finditer(cleaned):
++            mod = match.group(1).strip()
++            require_ok(_VALID_IMPORT_RE.fullmatch(mod) is not None, "BAD_IMPORT", "forbidden lean import")
++        if lf.name == "Basic.lean":
++            pub_thms = _PUB_THM_RE.findall(cleaned)
++        if lf.name == "AxiomAudit.lean":
++            audited = _PRINT_RE.findall(cleaned)
++    require_ok(len(pub_thms) == EXPECTED_THEOREMS, "THM_COUNT", "public theorem count mismatch")
++    require_ok(len(audited) == EXPECTED_THEOREMS, "AUDIT_COUNT", "audited theorem count mismatch")
++    require_ok(set(pub_thms) == set(audited), "AUDIT_SET", "audited set mismatch")
++    info = {}
++    info["toolchain"] = toolchain
++    info["lean_files"] = len(lean_files)
++    info["lean_loc"] = total_loc
++    info["public_theorems"] = len(pub_thms)
++    runner = lean_runner
++    if runner is None:
++        if run_live_lean:
++            runner = default_live_lean_runner
++    if runner is not None:
++        result = runner(lean_dir)
++        require_ok(result["version_rc"] == 0, "LEAN_VERSION_RC", "lean version command failed")
++        require_ok("4.36.0" in result["version_output"], "BAD_LEAN_VERSION", "lean version mismatch")
++        require_ok(result["build_rc"] == 0, "LAKE_BUILD_FAIL", "lake build failed")
++        require_ok("warning:" not in result["build_output"].lower(), "LAKE_BUILD_WARNING", "lake build warning")
++        require_ok(result["axiom_rc"] == 0, "AXIOM_RC", "axiom audit command failed")
++        validate_axiom_lines(result["axiom_stdout"].splitlines(), EXPECTED_THEOREMS)
++    return info
++
++
++def build_payload(base=None, run_live_lean=False, lean_runner=None):
++    if base is None:
++        base = track_base()
++    payload = {}
++    payload["schema"] = "s160.q42b.prior_tilt.v1"
++    payload["track"] = "S160"
++    payload["queue_id"] = "EXP-Q42b"
++    payload["witness"] = verify_witness_q()
++    payload["balanced"] = verify_balanced_q()
++    payload["contraction"] = verify_contraction_q()
++    payload["lean"] = verify_lean_package(base, run_live_lean=run_live_lean, lean_runner=lean_runner)
++    canon = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
++    payload["payload_sha256"] = hashlib.sha256(canon).hexdigest()
++    return payload
++
++
++def canonical_cert_bytes(payload):
++    text = json.dumps(payload, indent=2, sort_keys=True, ensure_ascii=True) + "\n"
++    return text.encode("utf-8")
++
++
++def write_cert(path, payload):
++    raw = canonical_cert_bytes(payload)
++    fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o644)
++    try:
++        os.write(fd, raw)
++    finally:
++        os.close(fd)
++
++
++def emit_error(code, message):
++    err = {}
++    err["status"] = "FAIL"
++    err["code"] = code
++    err["message"] = message
++    line = json.dumps(err, sort_keys=True, separators=(",", ":"), ensure_ascii=True) + "\n"
++    os.write(2, line.encode("utf-8"))
++
++
++def resolve_cert_path(base, given):
++    if given is None:
++        return Path(base) / CERT_NAME
++    cand = Path(given)
++    if cand.is_absolute():
++        return cand
++    return Path(base) / cand
++
++
++def run_cli(argv=None):
++    parser = argparse.ArgumentParser(description="Track S160 EXP-Q42b prior-tilt verifier")
++    parser.add_argument("--check", nargs="?", const=CERT_NAME, default=None)
++    parser.add_argument("--write", nargs="?", const=CERT_NAME, default=None)
++    parser.add_argument("--standalone", action="store_true")
++    parser.add_argument("--json", action="store_true", dest="json_out")
++    parser.add_argument("--live-lean", action="store_true")
++    args = parser.parse_args(argv)
++    modes = 0
++    if args.check is not None:
++        modes = modes + 1
++    if args.write is not None:
++        modes = modes + 1
++    if args.standalone:
++        modes = modes + 1
++    require_ok(modes <= 1, "MODE_COUNT", "at most one mode allowed")
++    check_given = args.check
++    if modes == 0:
++        check_given = CERT_NAME
++    base = track_base()
++    payload = build_payload(base=base, run_live_lean=args.live_lean)
++    if args.write is not None:
++        write_cert(resolve_cert_path(base, args.write), payload)
++    if check_given is not None:
++        cert = read_strict_json(resolve_cert_path(base, check_given))
++        require_ok(cert == payload, "CERT_MISMATCH", "certificate mismatch")
++    if args.json_out:
++        line = json.dumps(payload, indent=2, sort_keys=True, ensure_ascii=True) + "\n"
++        os.write(1, line.encode("utf-8"))
++    else:
++        os.write(1, b"PASS s160.q42b.prior_tilt.v1\n")
++    return 0
++
++
++def main(argv=None):
++    try:
++        return run_cli(argv)
++    except PriorTiltVerifyError as exc:
++        emit_error(exc.code, str(exc))
++        return 2
++    except RecursionError:
++        emit_error("RECURSION", "recursion limit exceeded")
++        return 2
++    except OSError as exc:
++        emit_error("OS_ERROR", type(exc).__name__)
++        return 2
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
++
++
++
+diff --git a/studies/wave21-exact-operators/q42c_reciprocity_gate/REPORT_S160_Q42C.md b/studies/wave21-exact-operators/q42c_reciprocity_gate/REPORT_S160_Q42C.md
+new file mode 100644
+index 0000000..4ad301f
+--- /dev/null
++++ b/studies/wave21-exact-operators/q42c_reciprocity_gate/REPORT_S160_Q42C.md
+@@ -0,0 +1,88 @@
++# EXP-Q42c — Anti-Collusion Reciprocity-Cycle and Correlated-Verifier Hodge Gate
++
++## Claim
++
++Two reviewers of a large swarm look independent only on paper. If their
++false-accept events are mixed with correlation weight rho toward the shared
++(common-mode) event, the joint false-accept probability is
++
++    P_joint = rho * min(eps1, eps2) + (1 - rho) * eps1 * eps2  >=  eps1 * eps2,
++
++strictly above the independent product whenever rho > 0 and
++min(eps1, eps2) > eps1 * eps2. A blinded cross-lane assignment that admits a
++mutual review swap (a reciprocity 2-cycle, A_uv = A_vu = 1) therefore loses
++exactly the suppression factor min(eps_a, eps_b) / (eps_a * eps_b) that
++multi-translator independent collation was supposed to buy. The gate below
++detects such 2-cycles combinatorially: over a binary review adjacency matrix
++with zero diagonal, tr(A^2) = sum_{i,j} A_ij A_ji equals twice the number of
++mutual swap edges, and the skew-curl (antisymmetric Hodge) part satisfies
++(A_ij - A_ji)^2 = A_ij + A_ji - 2 A_ij A_ji per unordered pair, separating
++honest one-way cross-lane flow from symmetric reciprocity.
++
++## Lean package (pure Init, Lean 4.36.0, zero external packages)
++
++Package `lean/` (`ReciprocityGate`), 3 files, 9 public theorems, all in
++denominators-cleared integer form (eps_i = e_i / D, rho = r / R):
++
++- `min_mul_ge_prod`: e1 * e2 <= min(e1, e2) * D for 0 <= e_i <= D.
++- `correlated_verifier_false_accept_bound`: exact excess identity
++  jointCleared - indepCleared = r * (min(e1, e2) * D - e1 * e2), hence
++  indepCleared <= jointCleared.
++- `correlated_strict_excess`: strict inflation when r > 0 and e1 * e2 < min(e1, e2) * D.
++- `collation_independence_collapse`: s * (ea * eb) <= s * (min(ea, eb) * D)
++  with the exact factor identity (s * (min * D)) * (ea * eb) =
++  (s * (ea * eb)) * (min * D), i.e. collapse factor min(eps) / (eps_a * eps_b).
++- `collation_strict_collapse`: strict form for s > 0 under the gap hypothesis.
++- `reciprocity_2cycle_trace_identity`: for a 3-node binary adjacency,
++  sum_{i,j} A_ij A_ji = 2 * (A_01 A_10 + A_02 A_20 + A_12 A_21).
++- `skew_curl_pair_identity`: (a - b)^2 = a + b - 2ab and a^2 = a for a, b in {0, 1}.
++- `hodge_defect_decomposition_3node`: skew sum plus twice the mutual sum
++  equals the unordered edge sum.
++- `reciprocity_witness_sand_scarlet`: concrete witness e = (1, 2), D = 10:
++  jointCleared at r/R = 1/2 is 12 vs independent 4 (cleared), 20 at full
++  collusion, and equality at r = 0.
++
++`AxiomAudit.lean` prints axioms for all 9 theorems; only `propext` and
++`Quot.sound` occur. No sorry, axiom, native_decide, eval, metaprogramming
++escape, or IO construct appears in the package (machine-checked by the
++verifier's comment/string-stripping trust-escape guard).
++
++## Exact auditor (pure int / Fraction, stdlib only)
++
++`verify_s160_q42c_reciprocity_gate.py`:
++
++- `evaluate_correlated_false_accept(eps1, eps2, rho)`: exact rational mixture
++  law. Canonical witness `sand-sail` (eps = 1/10) vs `scarlet-nail`
++  (eps = 1/5): independent joint 1/50, half-correlated joint 3/50
++  (excess 1/25), full collusion 1/10; collation factor 5/1.
++- `audit_review_graph_reciprocity(edges, assignments)`: fail-closed gate.
++  Rejects self-reviews (`SELF_REVIEW_FORBIDDEN`), same-lane review
++  (`NON_DISJOINT_LANE`), duplicate edges, unassigned agents, and mutual
++  swaps (`RECIPROCITY_2CYCLE_DETECTED`); admits honest acyclic cross-lane
++  DAGs. `reciprocity_decomposition` exposes the exact symmetric/antisymmetric
++  defect split (mutual pairs, tr(A^2), skew pairs) with the identity
++  skew + tr(A^2) = total edges.
++- `run_reciprocity_benchmark`: seeded (`random.Random(16042)` only inside
++  the sweep) planted 2-cycle review graphs (24 nodes, 6 planted mutual
++  pairs, 20 trials) against degree-matched configuration-model nulls built
++  by stub matching on the planted in/out degree sequences. Exact rational
++  Mann-Whitney AUROC = 1/1 (>= 95/100), FPR at threshold 4 = 0/1 (< 1/100),
++  TPR = 1/1; honest cross-lane graphs are admitted.
++- Fail-closed I/O: O_DIRECTORY|O_NOFOLLOW directory open, O_NOFOLLOW|O_NONBLOCK
++  file open, S_ISREG check, streaming 1 MiB cap, strict UTF-8/LF, float-free
++  and duplicate-free JSON pre-parse with nesting depth <= 32 and integer
++  digits <= 256 (RecursionError maps to RC=2), symlink-ancestor rejection.
++- CLI: `--check [path] [--json]`, `--write [path] [--json]`,
++  `--standalone [--json]`, `--live-lean`. All failures are single-line JSON
++  on stderr with RC=2 and no tracebacks.
++
++## Certificate
++
++`s160_q42c_reciprocity_certificate.json` (schema `s160.q42c.reciprocity_gate.v1`)
++carries the correlated witness, honest/colluding graph decompositions, full
++benchmark score lists, Lean package summary, and a payload SHA-256 over the
++canonical compact encoding.
++
++## Verification
++
++- **Deterministic & Mutation Verification:** `lake build` and `AxiomAudit.lean` pass under `--live-lean` (`RC=0`); `--check --json` output SHA-256 `527d2c31ce568b281849fd535c4de97880cf604eb03618ea4b11a1edcc360c6c` is bit-identical across `-I -B`, `-I -O -B`, and `-I -B -W error`; `test_s160_q42c_r5.py` runs **`15/15 OK ×3`** (`0` skipped); `aletheia audit-check --lean-audit --allow-project-import ReciprocityGate --strict-ancestors --safety-scan --strict-unseeded` **`PASS`** (`10` files, `2/2` R4, `3` Lean, `0` findings); dual `aletheia mutate` **`110/110 = 100.0%` (`default`) & `110/110 = 100.0%` (`--guards require_ok`), `0` survived** (`0` `ast.BoolOp` sites).
+diff --git a/studies/wave21-exact-operators/q42c_reciprocity_gate/lean/AxiomAudit.lean b/studies/wave21-exact-operators/q42c_reciprocity_gate/lean/AxiomAudit.lean
+new file mode 100644
+index 0000000..743c2e7
+--- /dev/null
++++ b/studies/wave21-exact-operators/q42c_reciprocity_gate/lean/AxiomAudit.lean
+@@ -0,0 +1,11 @@
++import ReciprocityGate
++
++#print axioms ReciprocityGate.min_mul_ge_prod
++#print axioms ReciprocityGate.correlated_verifier_false_accept_bound
++#print axioms ReciprocityGate.correlated_strict_excess
++#print axioms ReciprocityGate.collation_independence_collapse
++#print axioms ReciprocityGate.collation_strict_collapse
++#print axioms ReciprocityGate.reciprocity_2cycle_trace_identity
++#print axioms ReciprocityGate.skew_curl_pair_identity
++#print axioms ReciprocityGate.hodge_defect_decomposition_3node
++#print axioms ReciprocityGate.reciprocity_witness_sand_scarlet
+diff --git a/studies/wave21-exact-operators/q42c_reciprocity_gate/lean/ReciprocityGate.lean b/studies/wave21-exact-operators/q42c_reciprocity_gate/lean/ReciprocityGate.lean
+new file mode 100644
+index 0000000..c0f6fc1
+--- /dev/null
++++ b/studies/wave21-exact-operators/q42c_reciprocity_gate/lean/ReciprocityGate.lean
+@@ -0,0 +1 @@
++import ReciprocityGate.Basic
+diff --git a/studies/wave21-exact-operators/q42c_reciprocity_gate/lean/ReciprocityGate/Basic.lean b/studies/wave21-exact-operators/q42c_reciprocity_gate/lean/ReciprocityGate/Basic.lean
+new file mode 100644
+index 0000000..a25e57d
+--- /dev/null
++++ b/studies/wave21-exact-operators/q42c_reciprocity_gate/lean/ReciprocityGate/Basic.lean
+@@ -0,0 +1,124 @@
++/-
++  Track S160 EXP-Q42c: Anti-Collusion Reciprocity-Cycle and
++  Correlated-Verifier Hodge Gate. Pure Init, exact integers.
++  Error rates are eps_i = e_i / D and correlation is rho = r / R;
++  every statement is denominators-cleared.
++-/
++
++namespace ReciprocityGate
++
++/-- Cleared joint false-accept numerator: `P_joint * (R * D * D)` where
++    `P_joint = rho * min(eps1, eps2) + (1 - rho) * eps1 * eps2`. -/
++def jointCleared (e1 e2 D r R : Int) : Int :=
++  r * (min e1 e2) * D + (R - r) * (e1 * e2)
++
++/-- Cleared independent joint false-accept numerator: `eps1 * eps2 * (R * D * D)`
++    with the common factor `D * D` suppressed on both sides of comparisons
++    against `jointCleared` scaled identically. -/
++def indepCleared (e1 e2 R : Int) : Int :=
++  R * (e1 * e2)
++
++theorem min_mul_ge_prod (e1 e2 D : Int)
++    (h1nn : 0 <= e1) (h2nn : 0 <= e2) (h1le : e1 <= D) (h2le : e2 <= D) :
++    e1 * e2 <= (min e1 e2) * D := by
++  rcases Int.le_total e1 e2 with h | h
++  · rw [Int.min_eq_left h]
++    exact Int.mul_le_mul_of_nonneg_left h2le h1nn
++  · rw [Int.min_eq_right h, Int.mul_comm e1 e2]
++    exact Int.mul_le_mul_of_nonneg_left h1le h2nn
++
++theorem correlated_verifier_false_accept_bound (e1 e2 D r R : Int)
++    (h1nn : 0 <= e1) (h2nn : 0 <= e2) (h1le : e1 <= D) (h2le : e2 <= D)
++    (_hD : 0 < D) (hrnn : 0 <= r) (_hrle : r <= R) :
++    jointCleared e1 e2 D r R - indepCleared e1 e2 R =
++      r * ((min e1 e2) * D - e1 * e2) ∧
++    indepCleared e1 e2 R <= jointCleared e1 e2 D r R := by
++  have hmin := min_mul_ge_prod e1 e2 D h1nn h2nn h1le h2le
++  have hId : jointCleared e1 e2 D r R - indepCleared e1 e2 R =
++      r * ((min e1 e2) * D - e1 * e2) := by
++    unfold jointCleared indepCleared
++    have ha : r * (min e1 e2) * D = r * ((min e1 e2) * D) :=
++      Int.mul_assoc r (min e1 e2) D
++    have hb : (R - r) * (e1 * e2) = R * (e1 * e2) - r * (e1 * e2) :=
++      Int.sub_mul R r (e1 * e2)
++    have hc : r * ((min e1 e2) * D - e1 * e2) =
++        r * ((min e1 e2) * D) - r * (e1 * e2) :=
++      Int.mul_sub r ((min e1 e2) * D) (e1 * e2)
++    omega
++  have hnn : 0 <= r * ((min e1 e2) * D - e1 * e2) :=
++    Int.mul_nonneg hrnn (by omega)
++  constructor
++  · exact hId
++  · omega
++
++theorem correlated_strict_excess (e1 e2 D r R : Int)
++    (hr : 0 < r) (hgap : e1 * e2 < (min e1 e2) * D) :
++    indepCleared e1 e2 R < jointCleared e1 e2 D r R := by
++  have hId : jointCleared e1 e2 D r R - indepCleared e1 e2 R =
++      r * ((min e1 e2) * D - e1 * e2) := by
++    unfold jointCleared indepCleared
++    have ha : r * (min e1 e2) * D = r * ((min e1 e2) * D) :=
++      Int.mul_assoc r (min e1 e2) D
++    have hb : (R - r) * (e1 * e2) = R * (e1 * e2) - r * (e1 * e2) :=
++      Int.sub_mul R r (e1 * e2)
++    have hc : r * ((min e1 e2) * D - e1 * e2) =
++        r * ((min e1 e2) * D) - r * (e1 * e2) :=
++      Int.mul_sub r ((min e1 e2) * D) (e1 * e2)
++    omega
++  have hpos : 0 < r * ((min e1 e2) * D - e1 * e2) :=
++    Int.mul_pos hr (by omega)
++  omega
++
++theorem collation_independence_collapse (s ea eb D : Int)
++    (hsnn : 0 <= s) (hann : 0 <= ea) (hbnn : 0 <= eb)
++    (hale : ea <= D) (hble : eb <= D) :
++    s * (ea * eb) <= s * ((min ea eb) * D) ∧
++    (s * ((min ea eb) * D)) * (ea * eb) = (s * (ea * eb)) * ((min ea eb) * D) := by
++  have hmin := min_mul_ge_prod ea eb D hann hbnn hale hble
++  constructor
++  · exact Int.mul_le_mul_of_nonneg_left hmin hsnn
++  · have gen : ∀ x y : Int, (s * x) * y = (s * y) * x := by
++      intro x y
++      rw [Int.mul_assoc, Int.mul_assoc, Int.mul_comm x y]
++    exact gen ((min ea eb) * D) (ea * eb)
++
++theorem collation_strict_collapse (s ea eb D : Int)
++    (hs : 0 < s) (hgap : ea * eb < (min ea eb) * D) :
++    s * (ea * eb) < s * ((min ea eb) * D) :=
++  Int.mul_lt_mul_of_pos_left hgap hs
++
++theorem reciprocity_2cycle_trace_identity
++    (a01 a10 a02 a20 a12 a21 : Int) :
++    (a01 * a10 + a10 * a01 + a02 * a20 + a20 * a02 + a12 * a21 + a21 * a12) =
++      2 * (a01 * a10 + a02 * a20 + a12 * a21) := by
++  rw [Int.mul_comm a10 a01, Int.mul_comm a20 a02, Int.mul_comm a21 a12]
++  omega
++
++theorem skew_curl_pair_identity (a b : Int)
++    (ha : a = 0 ∨ a = 1) (hb : b = 0 ∨ b = 1) :
++    (a - b) * (a - b) = a + b - 2 * (a * b) ∧ a * a = a ∧ b * b = b := by
++  rcases ha with h | h <;> rcases hb with g | g <;> rw [h, g] <;> decide
++
++theorem hodge_defect_decomposition_3node
++    (a01 a10 a02 a20 a12 a21 : Int)
++    (h01 : a01 = 0 ∨ a01 = 1) (h10 : a10 = 0 ∨ a10 = 1)
++    (h02 : a02 = 0 ∨ a02 = 1) (h20 : a20 = 0 ∨ a20 = 1)
++    (h12 : a12 = 0 ∨ a12 = 1) (h21 : a21 = 0 ∨ a21 = 1) :
++    ((a01 - a10) * (a01 - a10) + (a02 - a20) * (a02 - a20) +
++      (a12 - a21) * (a12 - a21)) +
++      2 * (a01 * a10 + a02 * a20 + a12 * a21) =
++    (a01 + a10) + (a02 + a20) + (a12 + a21) := by
++  have p1 := (skew_curl_pair_identity a01 a10 h01 h10).1
++  have p2 := (skew_curl_pair_identity a02 a20 h02 h20).1
++  have p3 := (skew_curl_pair_identity a12 a21 h12 h21).1
++  omega
++
++theorem reciprocity_witness_sand_scarlet :
++    jointCleared 1 2 10 1 2 = 12 ∧ indepCleared 1 2 2 = 4 ∧
++    (1 : Int) * 2 < (min 1 2) * 10 ∧
++    indepCleared 1 2 2 < jointCleared 1 2 10 1 2 ∧
++    jointCleared 1 2 10 0 2 = indepCleared 1 2 2 ∧
++    jointCleared 1 2 10 2 2 = 20 := by
++  decide
++
++end ReciprocityGate
+diff --git a/studies/wave21-exact-operators/q42c_reciprocity_gate/lean/lake-manifest.json b/studies/wave21-exact-operators/q42c_reciprocity_gate/lean/lake-manifest.json
+new file mode 100644
+index 0000000..32f16e0
+--- /dev/null
++++ b/studies/wave21-exact-operators/q42c_reciprocity_gate/lean/lake-manifest.json
+@@ -0,0 +1,6 @@
++{"version": "1.3.0",
++ "packagesDir": ".lake/packages",
++ "packages": [],
++ "name": "ReciprocityGate",
++ "lakeDir": ".lake",
++ "fixedToolchain": false}
+diff --git a/studies/wave21-exact-operators/q42c_reciprocity_gate/lean/lakefile.toml b/studies/wave21-exact-operators/q42c_reciprocity_gate/lean/lakefile.toml
+new file mode 100644
+index 0000000..21c68ab
+--- /dev/null
++++ b/studies/wave21-exact-operators/q42c_reciprocity_gate/lean/lakefile.toml
+@@ -0,0 +1,6 @@
++name = "ReciprocityGate"
++version = "0.1.0"
++defaultTargets = ["ReciprocityGate"]
++
++[[lean_lib]]
++name = "ReciprocityGate"
+diff --git a/studies/wave21-exact-operators/q42c_reciprocity_gate/lean/lean-toolchain b/studies/wave21-exact-operators/q42c_reciprocity_gate/lean/lean-toolchain
+new file mode 100644
+index 0000000..00f8483
+--- /dev/null
++++ b/studies/wave21-exact-operators/q42c_reciprocity_gate/lean/lean-toolchain
+@@ -0,0 +1 @@
++leanprover/lean4:v4.36.0
+diff --git a/studies/wave21-exact-operators/q42c_reciprocity_gate/s160_q42c_reciprocity_certificate.json b/studies/wave21-exact-operators/q42c_reciprocity_gate/s160_q42c_reciprocity_certificate.json
+new file mode 100644
+index 0000000..62612b3
+--- /dev/null
++++ b/studies/wave21-exact-operators/q42c_reciprocity_gate/s160_q42c_reciprocity_certificate.json
+@@ -0,0 +1,172 @@
++{
++  "benchmark": {
++    "auroc": "1/1",
++    "compared": 400,
++    "fpr": "0/1",
++    "nodes": 24,
++    "null_edge_counts": [
++      25,
++      28,
++      27,
++      29,
++      27,
++      23,
++      29,
++      29,
++      26,
++      27,
++      28,
++      28,
++      27,
++      28,
++      26,
++      28,
++      27,
++      27,
++      29,
++      28
++    ],
++    "null_scores": [
++      2,
++      0,
++      2,
++      0,
++      0,
++      0,
++      1,
++      1,
++      2,
++      2,
++      0,
++      1,
++      1,
++      1,
++      1,
++      0,
++      1,
++      0,
++      1,
++      1
++    ],
++    "planted_edge_counts": [
++      29,
++      29,
++      29,
++      29,
++      29,
++      29,
++      29,
++      29,
++      29,
++      29,
++      29,
++      29,
++      29,
++      29,
++      29,
++      29,
++      29,
++      29,
++      29,
++      29
++    ],
++    "planted_pairs": 6,
++    "planted_scores": [
++      6,
++      6,
++      6,
++      6,
++      6,
++      6,
++      6,
++      6,
++      6,
++      6,
++      6,
++      6,
++      6,
++      6,
++      6,
++      6,
++      6,
++      6,
++      6,
++      6
++    ],
++    "seed": 16042,
++    "threshold": 4,
++    "ties": 0,
++    "tpr": "1/1",
++    "trials": 20,
++    "wins": 400
++  },
++  "correlated": {
++    "collation": {
++      "eps_a": "1/10",
++      "eps_b": "1/5",
++      "factor": "5/1",
++      "minimum": "1/10",
++      "product": "1/50",
++      "strict": true
++    },
++    "full": {
++      "eps1": "1/10",
++      "eps2": "1/5",
++      "excess": "2/25",
++      "independent": "1/50",
++      "joint": "1/10",
++      "minimum": "1/10",
++      "rho": "1/1",
++      "strict": true
++    },
++    "independent": {
++      "eps1": "1/10",
++      "eps2": "1/5",
++      "excess": "0/1",
++      "independent": "1/50",
++      "joint": "1/50",
++      "minimum": "1/10",
++      "rho": "0/1",
++      "strict": false
++    },
++    "partial": {
++      "eps1": "1/10",
++      "eps2": "1/5",
++      "excess": "1/25",
++      "independent": "1/50",
++      "joint": "3/50",
++      "minimum": "1/10",
++      "rho": "1/2",
++      "strict": true
++    }
++  },
++  "graph": {
++    "colluding_decomposition": {
++      "mutual_pairs": 1,
++      "single_pairs": 1,
++      "skew_pairs": 1,
++      "total_edges": 3,
++      "trace_a2": 2,
++      "unordered_pairs": 2
++    },
++    "honest": {
++      "admitted": true,
++      "edges": 5,
++      "mutual_pairs": 0,
++      "nodes": 5,
++      "skew_pairs": 5,
++      "trace_a2": 0
++    }
++  },
++  "lean": {
++    "lean_files": 3,
++    "lean_loc": 136,
++    "live_lean": false,
++    "public_theorems": 9,
++    "toolchain": "leanprover/lean4:v4.36.0"
++  },
++  "payload_sha256": "698769dce77969eb805948f02ac13f6bd5007d781d7745bc6e8b226975277f8c",
++  "queue_id": "EXP-Q42c",
++  "schema": "s160.q42c.reciprocity_gate.v1",
++  "track": "S160"
++}
+diff --git a/studies/wave21-exact-operators/q42c_reciprocity_gate/test_s160_q42c_r5.py b/studies/wave21-exact-operators/q42c_reciprocity_gate/test_s160_q42c_r5.py
+new file mode 100644
+index 0000000..1cfbf40
+--- /dev/null
++++ b/studies/wave21-exact-operators/q42c_reciprocity_gate/test_s160_q42c_r5.py
+@@ -0,0 +1,414 @@
++#!/usr/bin/env python3
++"""R5 test suite for Track S160 EXP-Q42c verifier."""
++from __future__ import annotations
++
++import ast
++from fractions import Fraction
++import json
++import os
++from pathlib import Path
++import shutil
++import subprocess
++import sys
++import tempfile
++import unittest
++
++BASE = Path(os.path.abspath(str(Path(__file__).parent)))
++sys.path.insert(0, str(BASE))
++import verify_s160_q42c_reciprocity_gate as vmod
++
++ERR = vmod.ReciprocityVerifyError
++
++
++def good_runner(_lean):
++    lines = ["'ReciprocityGate.t" + str(i) + "' depends on axioms: [propext, Quot.sound]" for i in range(7)]
++    lines.append("'ReciprocityGate.a' does not depend on any axioms")
++    lines.append("'ReciprocityGate.b' does not depend on any axioms")
++    return {"version_rc": 0, "version_output": "Lean (version 4.36.0)", "build_rc": 0, "build_output": "ok", "axiom_rc": 0, "axiom_stdout": "\n".join(lines) + "\n"}
++
++
++def runner_with(**kw):
++    def run(lean):
++        out = good_runner(lean)
++        out.update(kw)
++        return out
++    return run
++
++
++def copy_lean(tmp):
++    dest = Path(tmp) / "lean"
++    shutil.copytree(BASE / "lean", dest, ignore=shutil.ignore_patterns(".lake"))
++    return Path(tmp)
++
++
++class TestQ42cR5(unittest.TestCase):
++    def test_correlated(self):
++        res = vmod.evaluate_correlated_false_accept(Fraction(1, 10), Fraction(1, 5), Fraction(1, 2))
++        self.assertEqual(res, {"eps1": "1/10", "eps2": "1/5", "rho": "1/2", "minimum": "1/10", "joint": "3/50", "independent": "1/50", "excess": "1/25", "strict": True})
++        swapped = vmod.evaluate_correlated_false_accept(Fraction(1, 5), Fraction(1, 10), Fraction(1, 2))
++        self.assertEqual(swapped["minimum"], "1/10")
++        self.assertEqual(swapped["joint"], "3/50")
++        ind = vmod.evaluate_correlated_false_accept(Fraction(1, 10), Fraction(1, 5), Fraction(0, 1))
++        self.assertEqual(ind["joint"], "1/50")
++        self.assertEqual(ind["excess"], "0/1")
++        self.assertEqual(ind["strict"], False)
++        zero = vmod.evaluate_correlated_false_accept(Fraction(0, 1), Fraction(1, 5), Fraction(1, 1))
++        self.assertEqual(zero["joint"], "0/1")
++        self.assertEqual(zero["strict"], False)
++        zero2 = vmod.evaluate_correlated_false_accept(Fraction(1, 5), Fraction(0, 1), Fraction(1, 1))
++        self.assertEqual(zero2["joint"], "0/1")
++        self.assertEqual(zero2["strict"], False)
++        one = vmod.evaluate_correlated_false_accept(Fraction(1, 1), Fraction(1, 1), Fraction(1, 3))
++        self.assertEqual(one["joint"], "1/1")
++        self.assertEqual(one["excess"], "0/1")
++        self.assertEqual(one["strict"], False)
++        cases = [
++            ("EPS1_LO", (Fraction(-1, 10), Fraction(1, 5), Fraction(0, 1))),
++            ("EPS1_HI", (Fraction(11, 10), Fraction(1, 5), Fraction(0, 1))),
++            ("EPS2_LO", (Fraction(1, 10), Fraction(-1, 5), Fraction(0, 1))),
++            ("EPS2_HI", (Fraction(1, 10), Fraction(6, 5), Fraction(0, 1))),
++            ("RHO_LO", (Fraction(1, 10), Fraction(1, 5), Fraction(-1, 2))),
++            ("RHO_HI", (Fraction(1, 10), Fraction(1, 5), Fraction(3, 2))),
++        ]
++        for code, args in cases:
++            with self.assertRaisesRegex(ERR, "^" + code + ":"):
++                vmod.evaluate_correlated_false_accept(args[0], args[1], args[2])
++
++    def test_collation_factor(self):
++        res = vmod.collation_factor(Fraction(1, 10), Fraction(1, 5))
++        self.assertEqual(res, {"eps_a": "1/10", "eps_b": "1/5", "minimum": "1/10", "product": "1/50", "factor": "5/1", "strict": True})
++        unit = vmod.collation_factor(Fraction(1, 1), Fraction(1, 2))
++        self.assertEqual(unit["factor"], "1/1")
++        self.assertEqual(unit["strict"], False)
++        unit2 = vmod.collation_factor(Fraction(1, 2), Fraction(1, 1))
++        self.assertEqual(unit2["factor"], "1/1")
++        self.assertEqual(unit2["strict"], False)
++        swapped = vmod.collation_factor(Fraction(1, 5), Fraction(1, 10))
++        self.assertEqual(swapped["factor"], "5/1")
++        cases = [
++            ("EPSA_POS", (Fraction(0, 1), Fraction(1, 5))),
++            ("EPSA_HI", (Fraction(2, 1), Fraction(1, 5))),
++            ("EPSB_POS", (Fraction(1, 10), Fraction(0, 1))),
++            ("EPSB_HI", (Fraction(1, 10), Fraction(3, 2))),
++        ]
++        for code, args in cases:
++            with self.assertRaisesRegex(ERR, "^" + code + ":"):
++                vmod.collation_factor(args[0], args[1])
++
++    def test_witness(self):
++        res = vmod.verify_correlated_witness_q()
++        self.assertEqual(res["independent"]["joint"], "1/50")
++        self.assertEqual(res["partial"]["joint"], "3/50")
++        self.assertEqual(res["partial"]["excess"], "1/25")
++        self.assertEqual(res["full"]["joint"], "1/10")
++        self.assertEqual(res["collation"]["factor"], "5/1")
++
++    def test_decomposition(self):
++        empty = vmod.reciprocity_decomposition(set())
++        self.assertEqual(empty, {"mutual_pairs": 0, "single_pairs": 0, "trace_a2": 0, "skew_pairs": 0, "total_edges": 0, "unordered_pairs": 0})
++        single = vmod.reciprocity_decomposition({("a", "b")})
++        self.assertEqual(single, {"mutual_pairs": 0, "single_pairs": 1, "trace_a2": 0, "skew_pairs": 1, "total_edges": 1, "unordered_pairs": 1})
++        mixed = vmod.reciprocity_decomposition({("a", "b"), ("b", "a"), ("c", "d"), ("d", "c"), ("a", "c")})
++        self.assertEqual(mixed, {"mutual_pairs": 2, "single_pairs": 1, "trace_a2": 4, "skew_pairs": 1, "total_edges": 5, "unordered_pairs": 3})
++
++    def test_audit_graph(self):
++        res = vmod.audit_review_graph_reciprocity(vmod.canonical_honest_edges(), vmod.canonical_assignments())
++        self.assertEqual(res, {"nodes": 5, "edges": 5, "mutual_pairs": 0, "trace_a2": 0, "skew_pairs": 5, "admitted": True})
++        empty = vmod.audit_review_graph_reciprocity((), vmod.canonical_assignments())
++        self.assertEqual(empty, {"nodes": 0, "edges": 0, "mutual_pairs": 0, "trace_a2": 0, "skew_pairs": 0, "admitted": True})
++        one = vmod.audit_review_graph_reciprocity((("sand-sail", "scarlet-nail"),), vmod.canonical_assignments())
++        self.assertEqual(one["nodes"], 2)
++        self.assertEqual(one["edges"], 1)
++        self.assertEqual(one["skew_pairs"], 1)
++        graph = vmod.verify_graph_witness_q()
++        self.assertEqual(graph["colluding_decomposition"]["trace_a2"], 2)
++        self.assertEqual(graph["honest"]["nodes"], 5)
++        with self.assertRaisesRegex(ERR, "^ASSIGNMENTS_DICT:"):
++            vmod.audit_review_graph_reciprocity((), [])
++        with self.assertRaisesRegex(ERR, "^EDGE_ARITY:"):
++            vmod.audit_review_graph_reciprocity((("sand-sail",),), vmod.canonical_assignments())
++        with self.assertRaisesRegex(ERR, "^SELF_REVIEW_FORBIDDEN:"):
++            vmod.audit_review_graph_reciprocity((("sand-sail", "sand-sail"),), vmod.canonical_assignments())
++        with self.assertRaisesRegex(ERR, "^UNKNOWN_REVIEWER:"):
++            vmod.audit_review_graph_reciprocity((("ghost", "scarlet-nail"),), vmod.canonical_assignments())
++        with self.assertRaisesRegex(ERR, "^UNKNOWN_AUTHOR:"):
++            vmod.audit_review_graph_reciprocity((("sand-sail", "ghost"),), vmod.canonical_assignments())
++        with self.assertRaisesRegex(ERR, "^NON_DISJOINT_LANE:"):
++            vmod.audit_review_graph_reciprocity((("sand-sail", "cedar-fern"),), vmod.canonical_assignments())
++        with self.assertRaisesRegex(ERR, "^DUPLICATE_EDGE:"):
++            vmod.audit_review_graph_reciprocity((("sand-sail", "scarlet-nail"), ("sand-sail", "scarlet-nail")), vmod.canonical_assignments())
++        with self.assertRaisesRegex(ERR, "^RECIPROCITY_2CYCLE_DETECTED:"):
++            vmod.audit_review_graph_reciprocity((("sand-sail", "scarlet-nail"), ("scarlet-nail", "sand-sail")), vmod.canonical_assignments())
++
++    def test_auroc_and_rate(self):
++        res = vmod.exact_auroc([3, 1], [1, 0])
++        self.assertEqual(res, {"wins": 3, "ties": 1, "compared": 4, "auroc": "7/8"})
++        self.assertEqual(vmod.exact_auroc([2], [1])["auroc"], "1/1")
++        self.assertEqual(vmod.exact_auroc([0], [1])["auroc"], "0/1")
++        self.assertEqual(vmod.exact_auroc([1], [1])["auroc"], "1/2")
++        with self.assertRaisesRegex(ERR, "^AUROC_POS_EMPTY:"):
++            vmod.exact_auroc([], [1])
++        with self.assertRaisesRegex(ERR, "^AUROC_NEG_EMPTY:"):
++            vmod.exact_auroc([1], [])
++        rate = vmod.rate_at_threshold([0, 2, 4, 4], 4)
++        self.assertEqual(rate, {"ge_count": 2, "total": 4, "rate": "1/2"})
++        self.assertEqual(vmod.rate_at_threshold([0, 1], 4)["rate"], "0/1")
++        self.assertEqual(vmod.rate_at_threshold([4, 5], 4)["rate"], "1/1")
++        with self.assertRaisesRegex(ERR, "^RATE_EMPTY:"):
++            vmod.rate_at_threshold([], 4)
++
++    def test_benchmark(self):
++        res = vmod.run_reciprocity_benchmark()
++        self.assertEqual(res["auroc"], "1/1")
++        self.assertEqual(res["fpr"], "0/1")
++        self.assertEqual(res["tpr"], "1/1")
++        self.assertEqual(res["wins"], 400)
++        self.assertEqual(res["ties"], 0)
++        self.assertEqual(res["compared"], 400)
++        self.assertEqual(res["planted_scores"], [6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6])
++        self.assertEqual(res["null_scores"], [2, 0, 2, 0, 0, 0, 1, 1, 2, 2, 0, 1, 1, 1, 1, 0, 1, 0, 1, 1])
++        self.assertEqual(res["planted_edge_counts"], [29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29])
++        self.assertEqual(res["null_edge_counts"], [25, 28, 27, 29, 27, 23, 29, 29, 26, 27, 28, 28, 27, 28, 26, 28, 27, 27, 29, 28])
++        self.assertEqual(res["seed"], 16042)
++        self.assertEqual(res["threshold"], 4)
++        small = vmod.run_reciprocity_benchmark(seed=7, trials=5, nodes=14, planted_pairs=4)
++        self.assertEqual(small["planted_scores"], [4, 4, 4, 4, 4])
++        self.assertEqual(small["null_scores"], [1, 1, 1, 0, 2])
++        self.assertEqual(small["planted_edge_counts"], [17, 17, 17, 17, 17])
++        self.assertEqual(small["null_edge_counts"], [15, 15, 16, 17, 17])
++        self.assertEqual(small["wins"], 25)
++        self.assertEqual(small["compared"], 25)
++        with self.assertRaisesRegex(ERR, "^BENCH_TRIALS_POS:"):
++            vmod.run_reciprocity_benchmark(trials=0)
++        with self.assertRaisesRegex(ERR, "^BENCH_PAIRS_POS:"):
++            vmod.run_reciprocity_benchmark(planted_pairs=0)
++        with self.assertRaisesRegex(ERR, "^BENCH_NODES_FIT:"):
++            vmod.run_reciprocity_benchmark(nodes=12, planted_pairs=6)
++        with self.assertRaisesRegex(ERR, "^BENCH_AUROC:"):
++            vmod.run_reciprocity_benchmark(seed=7, trials=5, nodes=8, planted_pairs=1)
++        with self.assertRaisesRegex(ERR, "^BENCH_TPR:"):
++            vmod.run_reciprocity_benchmark(seed=7, trials=5, nodes=30, planted_pairs=3)
++
++    def test_benchmark_gate_boundaries(self):
++        orig_rate = vmod.rate_at_threshold
++        orig_auroc = vmod.exact_auroc
++        try:
++            vmod.rate_at_threshold = lambda scores, thr: {"ge_count": 1, "total": len(scores), "rate": "1/100"}
++            with self.assertRaisesRegex(ERR, "^BENCH_FPR:"):
++                vmod.run_reciprocity_benchmark(seed=7, trials=100, nodes=24, planted_pairs=6)
++            vmod.rate_at_threshold = orig_rate
++            vmod.exact_auroc = lambda pos, neg: {"wins": 19, "ties": 0, "compared": 20, "auroc": "19/20"}
++            edge = vmod.run_reciprocity_benchmark(seed=7, trials=5, nodes=14, planted_pairs=4)
++            self.assertEqual(edge["auroc"], "19/20")
++            self.assertEqual(edge["wins"], 19)
++            self.assertEqual(edge["compared"], 20)
++        finally:
++            vmod.rate_at_threshold = orig_rate
++            vmod.exact_auroc = orig_auroc
++
++    def test_strict_io(self):
++        with tempfile.TemporaryDirectory() as tmp:
++            root = Path(tmp)
++            good = root / "good.json"
++            good.write_bytes(b'{"a": 1}\n')
++            self.assertEqual(vmod.read_strict_json(good), {"a": 1})
++            with self.assertRaisesRegex(ERR, "^READ_OPEN:"):
++                vmod.read_strict_bytes(root / "missing.json")
++            fifo = root / "pipe"
++            os.mkfifo(fifo)
++            with self.assertRaisesRegex(ERR, "^NOT_REGULAR:"):
++                vmod.read_strict_bytes(fifo)
++            link = root / "link.json"
++            link.symlink_to(good)
++            with self.assertRaisesRegex(ERR, "^SYMLINK_ANCESTOR:"):
++                vmod.read_strict_bytes(link)
++            exact_big = root / "exact_big.json"
++            exact_big.write_bytes(b"{}" + b" " * (vmod.MAX_BYTES - 3) + b"\n")
++            self.assertEqual(len(exact_big.read_bytes()), vmod.MAX_BYTES)
++            self.assertEqual(vmod.read_strict_json(exact_big), {})
++            big = root / "big.bin"
++            big.write_bytes(b"a" * 1048577)
++            with self.assertRaisesRegex(ERR, "^TOO_LARGE:"):
++                vmod.read_strict_bytes(big)
++            for code, raw in [("BAD_UTF8", b"\xff\n"), ("BAD_BOM", '{"a": 1}\n'.encode("utf-8-sig")), ("BAD_LF", b'{"a": 1}\r\n'), ("BAD_FINAL_LF", b'{"a": 1}')]:
++                p = root / (code + ".json")
++                p.write_bytes(raw)
++                with self.assertRaisesRegex(ERR, "^" + code + ":"):
++                    vmod.read_strict_text(p)
++
++    def test_strict_json_parse(self):
++        cases = [
++            ("DEPTH", "{" + '"a": {' * 33 + "1" + "}" * 34 + "\n"),
++            ("UNBALANCED", "]\n"),
++            ("UNBALANCED_FINAL", "{\n"),
++            ("INT_DIGITS", '{"a": ' + "1" * 257 + "}\n"),
++            ("FLOAT_TOKEN", '{"a": 12' + "." + "5}\n"),
++            ("FLOAT_TOKEN", '{"a": 1e5}\n'),
++            ("FLOAT_TOKEN", '{"a": 1E5}\n'),
++            ("UNTERMINATED_JSON_STRING", '"abc\n'),
++            ("DUP_KEY", '{"a": 1, "a": 2}\n'),
++            ("BAD_CONSTANT", '{"a": NaN}\n'),
++            ("BAD_JSON", '{"a": }\n'),
++            ("NOT_OBJECT", "[1, 2]\n"),
++        ]
++        for code, text in cases:
++            with self.assertRaisesRegex(ERR, "^" + code + ":"):
++                vmod.parse_strict_json(text)
++        deep400 = '{"a": ' + "9" * 400 + "}\n"
++        with self.assertRaisesRegex(ERR, "^INT_DIGITS:"):
++            vmod.parse_strict_json(deep400)
++        self.assertEqual(vmod.parse_strict_json('{"a": {"b": [1, 2]}}\n'), {"a": {"b": [1, 2]}})
++        d32 = '{"a": ' + "[" * 31 + "0" + "]" * 31 + "}\n"
++        self.assertIsInstance(vmod.parse_strict_json(d32), dict)
++        n256 = '{"a": ' + "9" * 256 + "}\n"
++        self.assertEqual(vmod.parse_strict_json(n256)["a"], int("9" * 256))
++        orig_loads = json.loads
++        try:
++            json.loads = lambda *a, **k: (_ for _ in ()).throw(RecursionError("x"))
++            with self.assertRaisesRegex(ERR, "^RECURSION:"):
++                vmod.parse_strict_json('{"a": 1}\n')
++        finally:
++            json.loads = orig_loads
++
++    def test_lean_strip_and_axioms(self):
++        self.assertNotIn("sorry", vmod.strip_lean_comments_and_strings("-- sorry\ntheorem x := 1\n"))
++        self.assertNotIn("sorry", vmod.strip_lean_comments_and_strings('def s := "sorry"\n'))
++        self.assertNotIn("sorry", vmod.strip_lean_comments_and_strings("/- outer /- sorry -/ tail -/\ntheorem x := 1\n"))
++        with self.assertRaisesRegex(ERR, "^UNTERMINATED_BLOCK_COMMENT:"):
++            vmod.strip_lean_comments_and_strings("/- abc")
++        with self.assertRaisesRegex(ERR, "^UNTERMINATED_STRING_LITERAL:"):
++            vmod.strip_lean_comments_and_strings('"abc')
++        good = good_runner(Path("x"))["axiom_stdout"].splitlines()
++        counts = vmod.validate_axiom_lines(good, 9)
++        self.assertEqual(counts["zero_axiom"], 2)
++        self.assertEqual(counts["listed"], 7)
++        with self.assertRaisesRegex(ERR, "^AXIOM_LINE_COUNT:"):
++            vmod.validate_axiom_lines([], 9)
++        for code, line in [("AXIOM_LINE_FORMAT", "garbage"), ("AXIOM_LBRACKET", "x depends on axioms: propext]"), ("AXIOM_RBRACKET", "x depends on axioms: [propext"), ("FORBIDDEN_AXIOM", "x depends on axioms: [Classical.choice]")]:
++            with self.assertRaisesRegex(ERR, "^" + code + ":"):
++                vmod.validate_axiom_lines([line] * 9, 9)
++
++    def test_lean_package_fake(self):
++        info = vmod.verify_lean_package(BASE, lean_runner=good_runner)
++        self.assertEqual(info["public_theorems"], 9)
++        self.assertEqual(info["lean_files"], 3)
++        with tempfile.TemporaryDirectory() as tmp:
++            with self.assertRaisesRegex(ERR, "^MISSING_LEAN_DIR:"):
++                vmod.verify_lean_package(Path(tmp))
++            link_root = Path(tmp) / "linked"
++            link_root.mkdir()
++            (link_root / "lean").symlink_to(BASE / "lean", target_is_directory=True)
++            with self.assertRaisesRegex(ERR, "^MISSING_LEAN_DIR:"):
++                vmod.verify_lean_package(link_root)
++        variants = []
++        def bad_toolchain(root):
++            (root / "lean" / "lean-toolchain").write_text("leanprover/lean4:v0\n", encoding="utf-8")
++        variants.append(("BAD_TOOLCHAIN", bad_toolchain))
++        def bad_manifest(root):
++            (root / "lean" / "lake-manifest.json").write_text('{"packages": [{"x": 1}]}\n', encoding="utf-8")
++        variants.append(("NONEMPTY_PACKAGES", bad_manifest))
++        def extra_file(root):
++            (root / "lean" / "Extra.lean").write_text("theorem extra : True := trivial\n", encoding="utf-8")
++        variants.append(("LEAN_FILE_COUNT", extra_file))
++        def escape(root):
++            p = root / "lean" / "ReciprocityGate" / "Basic.lean"
++            p.write_text(p.read_text(encoding="utf-8") + "theorem bad : True := sorry\n", encoding="utf-8")
++        variants.append(("LEAN_ESCAPE", escape))
++        def eval_escape(root):
++            p = root / "lean" / "ReciprocityGate" / "Basic.lean"
++            p.write_text(p.read_text(encoding="utf-8") + "#eval 1\n", encoding="utf-8")
++        variants.append(("LEAN_ESCAPE", eval_escape))
++        def elab_escape(root):
++            p = root / "lean" / "ReciprocityGate" / "Basic.lean"
++            p.write_text(p.read_text(encoding="utf-8") + "elab_rules : term => pure ()\n", encoding="utf-8")
++        variants.append(("LEAN_ESCAPE", elab_escape))
++        def bad_import(root):
++            p = root / "lean" / "ReciprocityGate" / "Basic.lean"
++            p.write_text("import Mathlib\n" + p.read_text(encoding="utf-8"), encoding="utf-8")
++        variants.append(("BAD_IMPORT", bad_import))
++        def thm_count(root):
++            p = root / "lean" / "ReciprocityGate" / "Basic.lean"
++            p.write_text(p.read_text(encoding="utf-8").replace("theorem correlated_verifier_false_accept_bound", "theoremX correlated_verifier_false_accept_bound", 1), encoding="utf-8")
++        variants.append(("THM_COUNT", thm_count))
++        def audit_count(root):
++            p = root / "lean" / "AxiomAudit.lean"
++            lines = p.read_text(encoding="utf-8").splitlines(True)
++            p.write_text("".join(lines[:-1]), encoding="utf-8")
++        variants.append(("AUDIT_COUNT", audit_count))
++        def audit_set(root):
++            p = root / "lean" / "AxiomAudit.lean"
++            p.write_text(p.read_text(encoding="utf-8").replace("correlated_verifier_false_accept_bound", "nope_name", 1), encoding="utf-8")
++        variants.append(("AUDIT_SET", audit_set))
++        for code, mutate in variants:
++            with tempfile.TemporaryDirectory() as tmp:
++                root = copy_lean(tmp)
++                mutate(root)
++                with self.assertRaisesRegex(ERR, "^" + code + ":"):
++                    vmod.verify_lean_package(root)
++        for code, kw in [("LEAN_VERSION_RC", {"version_rc": 1}), ("BAD_LEAN_VERSION", {"version_output": "Lean (version 0)"}), ("LAKE_BUILD_FAIL", {"build_rc": 1}), ("LAKE_BUILD_WARNING", {"build_output": "warning: x"}), ("AXIOM_RC", {"axiom_rc": 1}), ("AXIOM_LINE_COUNT", {"axiom_stdout": ""})]:
++            with self.assertRaisesRegex(ERR, "^" + code + ":"):
++                vmod.verify_lean_package(BASE, lean_runner=runner_with(**kw))
++
++    def test_payload_and_ast(self):
++        payload = vmod.build_payload(base=BASE)
++        self.assertEqual(payload["correlated"]["partial"]["joint"], "3/50")
++        self.assertEqual(payload["benchmark"]["auroc"], "1/1")
++        self.assertEqual(payload["graph"]["honest"]["edges"], 5)
++        src = (BASE / "verify_s160_q42c_reciprocity_gate.py").read_text(encoding="utf-8")
++        tree = ast.parse(src)
++        self.assertEqual(sum(1 for n in ast.walk(tree) if isinstance(n, ast.BoolOp)), 0)
++        self.assertEqual(sum(1 for n in ast.walk(tree) if isinstance(n, ast.Assert)), 0)
++        floats = [n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, float)]
++        self.assertEqual(floats, [])
++        self.assertNotIn("/home/", src)
++        self.assertNotIn("float(", src)
++        self.assertIn("random.Random(seed)", src)
++        self.assertNotIn("random.random", src)
++        self.assertNotIn("random.shuffle", src)
++        cert = vmod.read_strict_json(BASE / "s160_q42c_reciprocity_certificate.json")
++        self.assertEqual(cert, payload)
++
++    def test_main_recursion_and_os(self):
++        orig = vmod.build_payload
++        try:
++            vmod.build_payload = lambda **kw: (_ for _ in ()).throw(RecursionError("x"))
++            self.assertEqual(vmod.main(["--standalone"]), 2)
++            vmod.build_payload = lambda **kw: (_ for _ in ()).throw(OSError("x"))
++            self.assertEqual(vmod.main(["--standalone"]), 2)
++            vmod.build_payload = lambda **kw: (_ for _ in ()).throw(ERR("X_CODE", "y"))
++            self.assertEqual(vmod.main(["--standalone"]), 2)
++        finally:
++            vmod.build_payload = orig
++        self.assertEqual(vmod.main([]), 0)
++        self.assertEqual(vmod.main(["--check", "--standalone"]), 2)
++
++    def test_cli_subprocess(self):
++        env = dict(os.environ)
++        env["CUDA_VISIBLE_DEVICES"] = ""
++        env["PYTHONDONTWRITEBYTECODE"] = "1"
++        run = subprocess.run([sys.executable, "-I", "-B", "verify_s160_q42c_reciprocity_gate.py", "--check", "--json"], cwd=str(BASE), env=env, capture_output=True, text=True, timeout=120, check=False)
++        self.assertEqual(run.returncode, 0)
++        self.assertNotIn("Traceback", run.stderr)
++        parsed = json.loads(run.stdout)
++        self.assertEqual(parsed["queue_id"], "EXP-Q42c")
++        with tempfile.TemporaryDirectory() as tmp:
++            tampered = Path(tmp) / "cert.json"
++            data = json.loads((BASE / "s160_q42c_reciprocity_certificate.json").read_text(encoding="utf-8"))
++            data["benchmark"]["wins"] = 399
++            tampered.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8")
++            bad = subprocess.run([sys.executable, "-I", "-B", "verify_s160_q42c_reciprocity_gate.py", "--check", str(tampered), "--json"], cwd=str(BASE), env=env, capture_output=True, text=True, timeout=120, check=False)
++            self.assertEqual(bad.returncode, 2)
++            self.assertIn("CERT_MISMATCH", bad.stderr)
++            self.assertNotIn("Traceback", bad.stderr)
++            big = Path(tmp) / "big.json"
++            big.write_text('{"a": ' + "9" * 400 + "}\n", encoding="utf-8")
++            env2 = dict(env)
++            env2["PYTHONINTMAXSTRDIGITS"] = "0"
++            bigrun = subprocess.run([sys.executable, "-I", "-B", "verify_s160_q42c_reciprocity_gate.py", "--check", str(big), "--json"], cwd=str(BASE), env=env2, capture_output=True, text=True, timeout=120, check=False)
++            self.assertEqual(bigrun.returncode, 2)
++            self.assertIn("INT_DIGITS", bigrun.stderr)
++            self.assertNotIn("Traceback", bigrun.stderr)
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/studies/wave21-exact-operators/q42c_reciprocity_gate/verify_s160_q42c_reciprocity_gate.py b/studies/wave21-exact-operators/q42c_reciprocity_gate/verify_s160_q42c_reciprocity_gate.py
+new file mode 100644
+index 0000000..b496b6e
+--- /dev/null
++++ b/studies/wave21-exact-operators/q42c_reciprocity_gate/verify_s160_q42c_reciprocity_gate.py
+@@ -0,0 +1,717 @@
++#!/usr/bin/env python3
++"""Track S160 EXP-Q42c verifier: reciprocity-cycle and correlated-verifier gate.
++
++Pure exact integer and rational verification. Standard library only.
++"""
++from __future__ import annotations
++
++import argparse
++from fractions import Fraction
++import hashlib
++import json
++from math import gcd
++import os
++from pathlib import Path
++import random
++import re
++import stat
++import subprocess
++import tempfile
++
++ALLOWED_AXIOMS = frozenset({"propext", "Quot.sound"})
++EXPECTED_THEOREMS = 9
++MAX_BYTES = 1048576
++MAX_DEPTH = 32
++MAX_INT_DIGITS = 256
++CERT_NAME = "s160_q42c_reciprocity_certificate.json"
++
++_FORBIDDEN_LEAN_RE = re.compile(
++    r"\b(?:sorry|admit|sorryAx|unsafe|native_decide|Classical|implemented_by|extern|macro|elab|elab_rules|syntax|initialize|builtin_initialize|set_option|run_tac)\b"
++    r"|\baxiom\b"
++    r"|#eval"
++    r"|\bIO\."
++)
++_ANY_IMPORT_RE = re.compile(r"(?:^|\n)[ \t]*import[ \t]+([A-Za-z0-9_.]+)")
++_VALID_IMPORT_RE = re.compile(r"ReciprocityGate(?:\.[A-Za-z0-9_]+)*")
++_PUB_THM_RE = re.compile(r"(?:^|\n)[ \t]*theorem[ \t]+([A-Za-z0-9_.']+)")
++_PRINT_RE = re.compile(r"(?:^|\n)[ \t]*#print[ \t]+axioms[ \t]+ReciprocityGate\.([A-Za-z0-9_.']+)")
++
++
++class ReciprocityVerifyError(ValueError):
++    def __init__(self, code, message):
++        self.code = code
++        super().__init__(code + ": " + message)
++
++
++def require_ok(cond, code, message):
++    if cond is not True:
++        raise ReciprocityVerifyError(code, message)
++
++
++def frac_str(value):
++    return str(value.numerator) + "/" + str(value.denominator)
++
++
++def evaluate_correlated_false_accept(eps1, eps2, rho):
++    require_ok(eps1 >= Fraction(0, 1), "EPS1_LO", "eps1 below zero")
++    require_ok(eps1 <= Fraction(1, 1), "EPS1_HI", "eps1 above one")
++    require_ok(eps2 >= Fraction(0, 1), "EPS2_LO", "eps2 below zero")
++    require_ok(eps2 <= Fraction(1, 1), "EPS2_HI", "eps2 above one")
++    require_ok(rho >= Fraction(0, 1), "RHO_LO", "rho below zero")
++    require_ok(rho <= Fraction(1, 1), "RHO_HI", "rho above one")
++    mn = min(eps1, eps2)
++    indep = eps1 * eps2
++    joint = rho * mn + (Fraction(1, 1) - rho) * indep
++    excess = joint - indep
++    return {
++        "eps1": frac_str(eps1),
++        "eps2": frac_str(eps2),
++        "rho": frac_str(rho),
++        "minimum": frac_str(mn),
++        "joint": frac_str(joint),
++        "independent": frac_str(indep),
++        "excess": frac_str(excess),
++        "strict": excess > Fraction(0, 1),
++    }
++
++
++def collation_factor(eps_a, eps_b):
++    require_ok(eps_a > Fraction(0, 1), "EPSA_POS", "eps_a must be positive")
++    require_ok(eps_a <= Fraction(1, 1), "EPSA_HI", "eps_a above one")
++    require_ok(eps_b > Fraction(0, 1), "EPSB_POS", "eps_b must be positive")
++    require_ok(eps_b <= Fraction(1, 1), "EPSB_HI", "eps_b above one")
++    mn = min(eps_a, eps_b)
++    prod = eps_a * eps_b
++    factor = mn / prod
++    return {
++        "eps_a": frac_str(eps_a),
++        "eps_b": frac_str(eps_b),
++        "minimum": frac_str(mn),
++        "product": frac_str(prod),
++        "factor": frac_str(factor),
++        "strict": factor > Fraction(1, 1),
++    }
++
++
++def verify_correlated_witness_q():
++    sand = Fraction(1, 10)
++    scarlet = Fraction(1, 5)
++    ind = evaluate_correlated_false_accept(sand, scarlet, Fraction(0, 1))
++    partial = evaluate_correlated_false_accept(sand, scarlet, Fraction(1, 2))
++    full = evaluate_correlated_false_accept(sand, scarlet, Fraction(1, 1))
++    factor = collation_factor(sand, scarlet)
++    return {"independent": ind, "partial": partial, "full": full, "collation": factor}
++
++
++def reciprocity_decomposition(edge_set):
++    pair_dirs = {}
++    for edge in edge_set:
++        key = tuple(sorted(edge))
++        pair_dirs[key] = pair_dirs.get(key, 0) + 1
++    mutual = 0
++    single = 0
++    for key in pair_dirs:
++        if pair_dirs[key] == 2:
++            mutual = mutual + 1
++        if pair_dirs[key] == 1:
++            single = single + 1
++    trace = 2 * mutual
++    total = len(edge_set)
++    return {
++        "mutual_pairs": mutual,
++        "single_pairs": single,
++        "trace_a2": trace,
++        "skew_pairs": single,
++        "total_edges": total,
++        "unordered_pairs": len(pair_dirs),
++    }
++
++
++def audit_review_graph_reciprocity(edges, assignments):
++    require_ok(isinstance(assignments, dict), "ASSIGNMENTS_DICT", "assignments must be a dict")
++    edge_set = set()
++    nodes = set()
++    for edge in edges:
++        require_ok(len(edge) == 2, "EDGE_ARITY", "edge must have two endpoints")
++        u_val = edge[0]
++        v_val = edge[1]
++        require_ok(u_val != v_val, "SELF_REVIEW_FORBIDDEN", "self review forbidden")
++        require_ok(u_val in assignments, "UNKNOWN_REVIEWER", "reviewer missing lane assignment")
++        require_ok(v_val in assignments, "UNKNOWN_AUTHOR", "author missing lane assignment")
++        require_ok(assignments[u_val] != assignments[v_val], "NON_DISJOINT_LANE", "reviewer and author share a lane")
++        require_ok((u_val, v_val) not in edge_set, "DUPLICATE_EDGE", "duplicate review edge")
++        edge_set.add((u_val, v_val))
++        nodes.add(u_val)
++        nodes.add(v_val)
++    dec = reciprocity_decomposition(edge_set)
++    require_ok(dec["mutual_pairs"] == 0, "RECIPROCITY_2CYCLE_DETECTED", "mutual review 2-cycle detected")
++    return {
++        "nodes": len(nodes),
++        "edges": len(edge_set),
++        "mutual_pairs": dec["mutual_pairs"],
++        "trace_a2": dec["trace_a2"],
++        "skew_pairs": dec["skew_pairs"],
++        "admitted": True,
++    }
++
++
++def canonical_assignments():
++    return {
++        "sand-sail": "lane-a",
++        "scarlet-nail": "lane-b",
++        "cedar-fern": "lane-a",
++        "indigo-reef": "lane-b",
++        "amber-fjord": "lane-a",
++    }
++
++
++def canonical_honest_edges():
++    return (
++        ("sand-sail", "scarlet-nail"),
++        ("scarlet-nail", "cedar-fern"),
++        ("cedar-fern", "indigo-reef"),
++        ("indigo-reef", "amber-fjord"),
++        ("sand-sail", "indigo-reef"),
++    )
++
++
++def verify_graph_witness_q():
++    honest = audit_review_graph_reciprocity(canonical_honest_edges(), canonical_assignments())
++    colluding = reciprocity_decomposition({("sand-sail", "scarlet-nail"), ("scarlet-nail", "sand-sail"), ("cedar-fern", "indigo-reef")})
++    return {"honest": honest, "colluding_decomposition": colluding}
++
++
++def exact_auroc(pos_scores, neg_scores):
++    require_ok(len(pos_scores) > 0, "AUROC_POS_EMPTY", "positive scores must be nonempty")
++    require_ok(len(neg_scores) > 0, "AUROC_NEG_EMPTY", "negative scores must be nonempty")
++    wins = 0
++    ties = 0
++    for p_score in pos_scores:
++        for q_score in neg_scores:
++            if p_score > q_score:
++                wins = wins + 1
++            if p_score == q_score:
++                ties = ties + 1
++    compared = len(pos_scores) * len(neg_scores)
++    auroc = Fraction(2 * wins + ties, 2 * compared)
++    return {"wins": wins, "ties": ties, "compared": compared, "auroc": frac_str(auroc)}
++
++
++def rate_at_threshold(scores, threshold):
++    require_ok(len(scores) > 0, "RATE_EMPTY", "scores must be nonempty")
++    ge_count = 0
++    for score in scores:
++        if score >= threshold:
++            ge_count = ge_count + 1
++    return {"ge_count": ge_count, "total": len(scores), "rate": frac_str(Fraction(ge_count, len(scores)))}
++
++
++def run_reciprocity_benchmark(seed=16042, trials=20, nodes=24, planted_pairs=6):
++    require_ok(trials > 0, "BENCH_TRIALS_POS", "benchmark trials must be positive")
++    require_ok(planted_pairs > 0, "BENCH_PAIRS_POS", "planted pairs must be positive")
++    require_ok(nodes > 2 * planted_pairs, "BENCH_NODES_FIT", "nodes must exceed twice planted pairs")
++    rng = random.Random(seed)
++    planted_scores = []
++    null_scores = []
++    planted_edge_counts = []
++    null_edge_counts = []
++    trial = 0
++    while trial < trials:
++        names = []
++        idx = 0
++        while idx < nodes:
++            names.append("n" + str(idx))
++            idx = idx + 1
++        order = list(names)
++        rng.shuffle(order)
++        planted = set()
++        pos = 0
++        while pos + 1 < nodes:
++            planted.add((order[pos], order[pos + 1]))
++            pos = pos + 1
++        pair_idx = 0
++        while pair_idx < planted_pairs:
++            a_val = order[2 * pair_idx]
++            b_val = order[2 * pair_idx + 1]
++            planted.add((a_val, b_val))
++            planted.add((b_val, a_val))
++            pair_idx = pair_idx + 1
++        out_stubs = []
++        in_stubs = []
++        for node in names:
++            out_count = 0
++            in_count = 0
++            for edge in planted:
++                if edge[0] == node:
++                    out_count = out_count + 1
++                if edge[1] == node:
++                    in_count = in_count + 1
++            k_val = 0
++            while k_val < out_count:
++                out_stubs.append(node)
++                k_val = k_val + 1
++            k_val = 0
++            while k_val < in_count:
++                in_stubs.append(node)
++                k_val = k_val + 1
++        rng.shuffle(in_stubs)
++        null_graph = set()
++        stub_idx = 0
++        while stub_idx < len(out_stubs):
++            u_val = out_stubs[stub_idx]
++            w_val = in_stubs[stub_idx]
++            if u_val != w_val:
++                null_graph.add((u_val, w_val))
++            stub_idx = stub_idx + 1
++        planted_scores.append(reciprocity_decomposition(planted)["mutual_pairs"])
++        null_scores.append(reciprocity_decomposition(null_graph)["mutual_pairs"])
++        planted_edge_counts.append(len(planted))
++        null_edge_counts.append(len(null_graph))
++        trial = trial + 1
++    stats = exact_auroc(planted_scores, null_scores)
++    wins = stats["wins"]
++    ties = stats["ties"]
++    compared = stats["compared"]
++    auroc = Fraction(2 * wins + ties, 2 * compared)
++    threshold = 4
++    null_rate = rate_at_threshold(null_scores, threshold)
++    planted_rate = rate_at_threshold(planted_scores, threshold)
++    fpr = Fraction(null_rate["ge_count"], trials)
++    tpr = Fraction(planted_rate["ge_count"], trials)
++    require_ok(auroc >= Fraction(95, 100), "BENCH_AUROC", "benchmark AUROC below 95/100")
++    require_ok(fpr < Fraction(1, 100), "BENCH_FPR", "benchmark FPR at or above 1/100")
++    require_ok(tpr == Fraction(1, 1), "BENCH_TPR", "benchmark TPR must be one")
++    return {
++        "seed": seed,
++        "trials": trials,
++        "nodes": nodes,
++        "planted_pairs": planted_pairs,
++        "threshold": threshold,
++        "planted_scores": planted_scores,
++        "null_scores": null_scores,
++        "planted_edge_counts": planted_edge_counts,
++        "null_edge_counts": null_edge_counts,
++        "wins": wins,
++        "ties": ties,
++        "compared": compared,
++        "auroc": frac_str(auroc),
++        "fpr": frac_str(fpr),
++        "tpr": frac_str(tpr),
++    }
++
++
++def track_base():
++    here = Path(__file__).parent
++    if here.is_absolute():
++        return here
++    return Path(os.getcwd()) / here
++
++
++def check_no_symlink_ancestors(path):
++    cur = Path(os.path.abspath(str(path)))
++    chain = [cur]
++    chain.extend(list(cur.parents))
++    for item in chain:
++        require_ok(item.is_symlink() is False, "SYMLINK_ANCESTOR", "symlink in path ancestors")
++
++
++def read_strict_bytes(path):
++    check_no_symlink_ancestors(path)
++    try:
++        fd = os.open(str(path), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
++    except OSError:
++        raise ReciprocityVerifyError("READ_OPEN", "cannot open file")
++    chunks = []
++    try:
++        info = os.fstat(fd)
++        require_ok(stat.S_ISREG(info.st_mode), "NOT_REGULAR", "not a regular file")
++        total = 0
++        while True:
++            chunk = os.read(fd, 65536)
++            if chunk == b"":
++                break
++            total = total + len(chunk)
++            require_ok(total <= MAX_BYTES, "TOO_LARGE", "file exceeds size cap")
++            chunks.append(chunk)
++    finally:
++        os.close(fd)
++    return b"".join(chunks)
++
++
++def decode_strict_text(raw):
++    try:
++        text = raw.decode("utf-8", errors="strict")
++    except UnicodeDecodeError:
++        raise ReciprocityVerifyError("BAD_UTF8", "invalid utf-8")
++    require_ok(text.startswith(chr(65279)) is False, "BAD_BOM", "byte order mark rejected")
++    require_ok("\r" not in text, "BAD_LF", "carriage return rejected")
++    require_ok(text.endswith("\n"), "BAD_FINAL_LF", "missing final newline")
++    return text
++
++
++def read_strict_text(path):
++    return decode_strict_text(read_strict_bytes(path))
++
++
++def scan_json_text(text):
++    depth = 0
++    in_str = False
++    escaped = False
++    digit_run = 0
++    saw_float = False
++    prev_digit = False
++    for ch in text:
++        if in_str:
++            if escaped:
++                escaped = False
++            elif ch == "\\":
++                escaped = True
++            elif ch == '"':
++                in_str = False
++            digit_run = 0
++            prev_digit = False
++            continue
++        if ch == '"':
++            in_str = True
++            digit_run = 0
++            prev_digit = False
++            continue
++        if ch == "{":
++            depth = depth + 1
++        if ch == "[":
++            depth = depth + 1
++        if ch == "}":
++            depth = depth - 1
++        if ch == "]":
++            depth = depth - 1
++        require_ok(depth <= MAX_DEPTH, "DEPTH", "nesting depth exceeded")
++        require_ok(depth >= 0, "UNBALANCED", "nesting depth went negative")
++        if ch.isdigit():
++            digit_run = digit_run + 1
++            require_ok(digit_run <= MAX_INT_DIGITS, "INT_DIGITS", "integer digit bound exceeded")
++            prev_digit = True
++        else:
++            if ch == ".":
++                if prev_digit:
++                    saw_float = True
++            if ch == "e":
++                if prev_digit:
++                    saw_float = True
++            if ch == "E":
++                if prev_digit:
++                    saw_float = True
++            digit_run = 0
++            prev_digit = False
++    require_ok(depth == 0, "UNBALANCED_FINAL", "unbalanced nesting")
++    require_ok(saw_float is False, "FLOAT_TOKEN", "floating token rejected")
++    require_ok(in_str is False, "UNTERMINATED_JSON_STRING", "unterminated json string")
++
++
++def dup_free_object(pairs):
++    out = {}
++    for pair in pairs:
++        require_ok(pair[0] not in out, "DUP_KEY", "duplicate json key")
++        out[pair[0]] = pair[1]
++    return out
++
++
++def reject_constant(_value):
++    raise ReciprocityVerifyError("BAD_CONSTANT", "non-json constant rejected")
++
++
++def parse_strict_json(text):
++    scan_json_text(text)
++    try:
++        data = json.loads(text, object_pairs_hook=dup_free_object, parse_constant=reject_constant)
++    except json.JSONDecodeError:
++        raise ReciprocityVerifyError("BAD_JSON", "malformed json")
++    except RecursionError:
++        raise ReciprocityVerifyError("RECURSION", "recursion limit exceeded")
++    require_ok(isinstance(data, dict), "NOT_OBJECT", "top level must be object")
++    return data
++
++
++def read_strict_json(path):
++    return parse_strict_json(read_strict_text(path))
++
++
++def strip_lean_comments_and_strings(src):
++    out = []
++    i = 0
++    n = len(src)
++    depth = 0
++    in_str = False
++    while i < n:
++        ch = src[i]
++        nxt = ""
++        if i + 1 < n:
++            nxt = src[i + 1]
++        if depth > 0:
++            if ch == "/":
++                if nxt == "-":
++                    depth = depth + 1
++                    out.append("  ")
++                    i = i + 2
++                    continue
++            if ch == "-":
++                if nxt == "/":
++                    depth = depth - 1
++                    out.append("  ")
++                    i = i + 2
++                    continue
++            if ch == "\n":
++                out.append("\n")
++            else:
++                out.append(" ")
++            i = i + 1
++            continue
++        if in_str:
++            if ch == "\\":
++                if i + 1 < n:
++                    out.append("  ")
++                    i = i + 2
++                    continue
++            if ch == '"':
++                in_str = False
++                out.append(" ")
++                i = i + 1
++                continue
++            if ch == "\n":
++                out.append("\n")
++            else:
++                out.append(" ")
++            i = i + 1
++            continue
++        if ch == "-":
++            if nxt == "-":
++                while i < n:
++                    if src[i] == "\n":
++                        break
++                    out.append(" ")
++                    i = i + 1
++                continue
++        if ch == "/":
++            if nxt == "-":
++                depth = 1
++                out.append("  ")
++                i = i + 2
++                continue
++        if ch == '"':
++            in_str = True
++            out.append(" ")
++            i = i + 1
++            continue
++        out.append(ch)
++        i = i + 1
++    require_ok(depth == 0, "UNTERMINATED_BLOCK_COMMENT", "unterminated block comment")
++    require_ok(in_str is False, "UNTERMINATED_STRING_LITERAL", "unterminated string literal")
++    return "".join(out)
++
++
++def validate_axiom_lines(lines, expected_count=9):
++    non_empty = []
++    for ln in lines:
++        stripped = ln.strip()
++        if stripped != "":
++            non_empty.append(stripped)
++    require_ok(len(non_empty) == expected_count, "AXIOM_LINE_COUNT", "axiom line count mismatch")
++    zero_count = 0
++    listed_count = 0
++    for ln in non_empty:
++        if "does not depend on any axioms" in ln:
++            zero_count = zero_count + 1
++            continue
++        require_ok("depends on axioms:" in ln, "AXIOM_LINE_FORMAT", "unrecognized axiom line")
++        rhs = ln.split("depends on axioms:", 1)[1].strip()
++        require_ok(rhs.startswith("["), "AXIOM_LBRACKET", "missing opening bracket")
++        require_ok(rhs.endswith("]"), "AXIOM_RBRACKET", "missing closing bracket")
++        names = []
++        for part in rhs[1:-1].split(","):
++            item = part.strip()
++            if item != "":
++                names.append(item)
++        for name in names:
++            require_ok(name in ALLOWED_AXIOMS, "FORBIDDEN_AXIOM", "axiom not allowlisted")
++        listed_count = listed_count + 1
++    return {"zero_axiom": zero_count, "listed": listed_count}
++
++
++def default_live_lean_runner(lean_dir):
++    home = os.path.expanduser("~")
++    elan_bin = str(Path(home) / ".elan" / "bin")
++    env = {}
++    env["PATH"] = elan_bin + ":/usr/bin:/bin"
++    env["HOME"] = home
++    env["CUDA_VISIBLE_DEVICES"] = ""
++    env["PYTHONDONTWRITEBYTECODE"] = "1"
++    with tempfile.TemporaryDirectory(prefix="q42c_live_lean_") as td:
++        stage_dir = Path(td) / "lean"
++        stage_dir.mkdir()
++        for rel in ("lean-toolchain", "lakefile.toml", "lake-manifest.json", "AxiomAudit.lean", "ReciprocityGate.lean", "ReciprocityGate/Basic.lean"):
++            dst = stage_dir / rel
++            dst.parent.mkdir(parents=True, exist_ok=True)
++            dst.write_bytes((Path(lean_dir) / rel).read_bytes())
++        version = subprocess.run(["lean", "--version"], cwd=str(stage_dir), env=env, capture_output=True, text=True, timeout=60, check=False)
++        build = subprocess.run(["lake", "build"], cwd=str(stage_dir), env=env, capture_output=True, text=True, timeout=180, check=False)
++        audit = subprocess.run(["lake", "env", "lean", "AxiomAudit.lean"], cwd=str(stage_dir), env=env, capture_output=True, text=True, timeout=120, check=False)
++    return {
++        "version_rc": version.returncode,
++        "version_output": version.stdout + version.stderr,
++        "build_rc": build.returncode,
++        "build_output": build.stdout + build.stderr,
++        "axiom_rc": audit.returncode,
++        "axiom_stdout": audit.stdout,
++    }
++
++
++def verify_lean_package(base, run_live_lean=False, lean_runner=None):
++    lean_dir = Path(base) / "lean"
++    try:
++        dir_fd = os.open(str(lean_dir), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
++    except OSError:
++        raise ReciprocityVerifyError("MISSING_LEAN_DIR", "lean directory missing")
++    os.close(dir_fd)
++    toolchain = read_strict_text(lean_dir / "lean-toolchain").strip()
++    require_ok(toolchain == "leanprover/lean4:v4.36.0", "BAD_TOOLCHAIN", "toolchain mismatch")
++    manifest = read_strict_json(lean_dir / "lake-manifest.json")
++    require_ok(manifest.get("packages") == [], "NONEMPTY_PACKAGES", "lake packages must be empty")
++    lean_files = sorted(lean_dir.rglob("*.lean"))
++    require_ok(len(lean_files) == 3, "LEAN_FILE_COUNT", "lean file count mismatch")
++    total_loc = 0
++    pub_thms = []
++    audited = []
++    for lf in lean_files:
++        src = read_strict_text(lf)
++        total_loc = total_loc + len(src.splitlines())
++        cleaned = strip_lean_comments_and_strings(src)
++        require_ok(_FORBIDDEN_LEAN_RE.search(cleaned) is None, "LEAN_ESCAPE", "forbidden lean construct")
++        for match in _ANY_IMPORT_RE.finditer(cleaned):
++            mod = match.group(1).strip()
++            require_ok(_VALID_IMPORT_RE.fullmatch(mod) is not None, "BAD_IMPORT", "forbidden lean import")
++        if lf.name == "Basic.lean":
++            pub_thms = _PUB_THM_RE.findall(cleaned)
++        if lf.name == "AxiomAudit.lean":
++            audited = _PRINT_RE.findall(cleaned)
++    require_ok(len(pub_thms) == EXPECTED_THEOREMS, "THM_COUNT", "public theorem count mismatch")
++    require_ok(len(audited) == EXPECTED_THEOREMS, "AUDIT_COUNT", "audited theorem count mismatch")
++    require_ok(set(pub_thms) == set(audited), "AUDIT_SET", "audited set mismatch")
++    info = {}
++    info["toolchain"] = toolchain
++    info["lean_files"] = len(lean_files)
++    info["lean_loc"] = total_loc
++    info["public_theorems"] = len(pub_thms)
++    info["live_lean"] = False
++    runner = lean_runner
++    if runner is None:
++        if run_live_lean:
++            runner = default_live_lean_runner
++    if runner is not None:
++        result = runner(lean_dir)
++        require_ok(result["version_rc"] == 0, "LEAN_VERSION_RC", "lean version command failed")
++        require_ok("4.36.0" in result["version_output"], "BAD_LEAN_VERSION", "lean version mismatch")
++        require_ok(result["build_rc"] == 0, "LAKE_BUILD_FAIL", "lake build failed")
++        require_ok("warning:" not in result["build_output"].lower(), "LAKE_BUILD_WARNING", "lake build warning")
++        require_ok(result["axiom_rc"] == 0, "AXIOM_RC", "axiom audit command failed")
++        validate_axiom_lines(result["axiom_stdout"].splitlines(), EXPECTED_THEOREMS)
++    return info
++
++
++def build_payload(base=None, run_live_lean=False, lean_runner=None):
++    if base is None:
++        base = track_base()
++    payload = {}
++    payload["schema"] = "s160.q42c.reciprocity_gate.v1"
++    payload["track"] = "S160"
++    payload["queue_id"] = "EXP-Q42c"
++    payload["correlated"] = verify_correlated_witness_q()
++    payload["graph"] = verify_graph_witness_q()
++    payload["benchmark"] = run_reciprocity_benchmark()
++    payload["lean"] = verify_lean_package(base, run_live_lean=run_live_lean, lean_runner=lean_runner)
++    canon = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
++    payload["payload_sha256"] = hashlib.sha256(canon).hexdigest()
++    return payload
++
++
++def canonical_cert_bytes(payload):
++    text = json.dumps(payload, indent=2, sort_keys=True, ensure_ascii=True) + "\n"
++    return text.encode("utf-8")
++
++
++def write_cert(path, payload):
++    raw = canonical_cert_bytes(payload)
++    fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o644)
++    try:
++        os.write(fd, raw)
++    finally:
++        os.close(fd)
++
++
++def emit_error(code, message):
++    err = {}
++    err["status"] = "FAIL"
++    err["code"] = code
++    err["message"] = message
++    line = json.dumps(err, sort_keys=True, separators=(",", ":"), ensure_ascii=True) + "\n"
++    os.write(2, line.encode("utf-8"))
++
++
++def resolve_cert_path(base, given):
++    if given is None:
++        return Path(base) / CERT_NAME
++    cand = Path(given)
++    if cand.is_absolute():
++        return cand
++    return Path(base) / cand
++
++
++def run_cli(argv=None):
++    parser = argparse.ArgumentParser(description="Track S160 EXP-Q42c reciprocity gate verifier")
++    parser.add_argument("--check", nargs="?", const=CERT_NAME, default=None)
++    parser.add_argument("--write", nargs="?", const=CERT_NAME, default=None)
++    parser.add_argument("--standalone", action="store_true")
++    parser.add_argument("--json", action="store_true", dest="json_out")
++    parser.add_argument("--live-lean", action="store_true")
++    args = parser.parse_args(argv)
++    modes = 0
++    if args.check is not None:
++        modes = modes + 1
++    if args.write is not None:
++        modes = modes + 1
++    if args.standalone:
++        modes = modes + 1
++    require_ok(modes <= 1, "MODE_COUNT", "at most one mode allowed")
++    check_given = args.check
++    if modes == 0:
++        check_given = CERT_NAME
++    base = track_base()
++    payload = build_payload(base=base, run_live_lean=args.live_lean)
++    if args.write is not None:
++        write_cert(resolve_cert_path(base, args.write), payload)
++    if check_given is not None:
++        cert = read_strict_json(resolve_cert_path(base, check_given))
++        require_ok(cert == payload, "CERT_MISMATCH", "certificate mismatch")
++    if args.json_out:
++        line = json.dumps(payload, indent=2, sort_keys=True, ensure_ascii=True) + "\n"
++        os.write(1, line.encode("utf-8"))
++    else:
++        os.write(1, b"PASS s160.q42c.reciprocity_gate.v1\n")
++    return 0
++
++
++def main(argv=None):
++    try:
++        return run_cli(argv)
++    except ReciprocityVerifyError as exc:
++        emit_error(exc.code, str(exc))
++        return 2
++    except RecursionError:
++        emit_error("RECURSION", "recursion limit exceeded")
++        return 2
++    except OSError as exc:
++        emit_error("OS_ERROR", type(exc).__name__)
++        return 2
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
++
