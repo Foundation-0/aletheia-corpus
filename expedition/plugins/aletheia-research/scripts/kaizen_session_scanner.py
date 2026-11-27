@@ -71,6 +71,12 @@ _MUTATE_NEGATED_RE = re.compile(
     r"\b(?:never|not|avoid|refuse)\b[^.\n]{0,40}\bmutate\b|\bmutate\s+git\b",
     re.IGNORECASE,
 )
+_MULTI_PHASE_BRIEF_RE = re.compile(
+    r"(?:profiles/(?:verifier|probe|council-router|shipper|cartographer)\.md|"
+    r"Stage-[12]\s+Fortress|\bREPORT\.md\b|\bAUDIT-[A-Z0-9._-]+\.md\b)",
+    re.IGNORECASE,
+)
+_SWARM_WAIT_RECEIPT_RE = re.compile(r"Waiting for a message that calls on you", re.IGNORECASE)
 _DONE_TAG_RE = re.compile(r"^\s*(?:@[a-z0-9][a-z0-9_-]*\s+)*\[done\](?:\s|$)", re.IGNORECASE)
 _KILL_HINT_RE = re.compile(r"(?:swarm\s+kill|retired\s+per\s+sop-17|\bkilled\b)", re.IGNORECASE)
 _TOKEN_MENTION_RE = re.compile(r"\b([0-9][0-9_,]{4,})\s*(?:tokens?|toks?)\b|\b([1-9][0-9]{2,3})\s*[kK]\s*(?:tokens?|toks?|-tok)\b")
@@ -135,7 +141,10 @@ _K05_INTERPOSE_MARK_RE = re.compile(
     r"(?:interpos|cs-?28|stage\s*a\b|nested_link|portfolio|turn[- ]?0|cross[- ]?pollinat|pillar)",
     re.IGNORECASE,
 )
-_KAIZEN_META_RE = re.compile(r"(?:kaizen_session_scanner|K-01\.\.K-06|Domain-Silo / Depth-0 Miss)", re.IGNORECASE)
+_KAIZEN_META_RE = re.compile(
+    r"(?:kaizen_session_scanner|K-01\.\.K-06|Domain-Silo / Depth-0 Miss|Kaizen Cycle #|Kaizen Notification Card)",
+    re.IGNORECASE,
+)
 
 
 class KaizenScannerError(ValueError):
@@ -1176,9 +1185,12 @@ def run_scan(
     k04_slow_mutates: list[dict[str, Any]] = []
     k05_misses: list[dict[str, Any]] = []
     k06_stalls: list[dict[str, Any]] = []
+    k06_wait_gaps: list[dict[str, Any]] = []
+    wait_window_durations: list[int] = []
 
     last_event_ts = prev_wm["last_event_timestamp"]
     prev_t_epoch: int | None = None
+    prev_was_swarm_wait = False
 
     for lineno, ev in transcript_events:
         ts_str = ev.get("created_at")
@@ -1187,8 +1199,14 @@ def run_scan(
         epoch = _parse_ts_epoch_seconds(ts_str)
         if epoch is not None:
             if prev_t_epoch is not None and epoch - prev_t_epoch > K06_STALL_SECONDS:
-                k06_stalls.append({"source": "transcript", "line": lineno, "gap_seconds": epoch - prev_t_epoch})
+                gap_s = epoch - prev_t_epoch
+                if prev_was_swarm_wait:
+                    wait_window_durations.append(gap_s)
+                    k06_wait_gaps.append({"source": "transcript", "line": lineno, "gap_seconds": gap_s})
+                else:
+                    k06_stalls.append({"source": "transcript", "line": lineno, "gap_seconds": gap_s})
             prev_t_epoch = epoch
+            prev_was_swarm_wait = False
 
         is_tool, payload = _extract_tool_payload(ev)
         if is_tool:
@@ -1207,7 +1225,9 @@ def run_scan(
                         "lines": p_lines,
                     }
                 )
-            if _MUTATE_HINT_RE.search(payload):
+            if _SWARM_WAIT_RECEIPT_RE.search(payload):
+                prev_was_swarm_wait = True
+            if _MUTATE_HINT_RE.search(payload) and not _MUTATE_NEGATED_RE.search(payload) and not _KAIZEN_META_RE.search(payload):
                 dur = _extract_duration_seconds(payload)
                 if dur > K04_MAX_MUTATE_SECONDS:
                     k04_slow_mutates.append({"source": "transcript", "line": lineno, "seconds": dur})
@@ -1234,6 +1254,7 @@ def run_scan(
     killed_on_board: set[str] = set()
     mutate_start_by_agent: dict[str, int] = {}
     prev_b_epoch: int | None = None
+    prev_b_was_brief = False
 
     for ev in board_events:
         seq = ev["_seq"]
@@ -1245,7 +1266,14 @@ def run_scan(
         epoch = _parse_ts_epoch_seconds(ts_raw)
         if epoch is not None:
             if prev_b_epoch is not None and epoch - prev_b_epoch > K06_STALL_SECONDS:
-                k06_stalls.append({"source": "board", "seq": seq, "gap_seconds": epoch - prev_b_epoch})
+                gap_s = epoch - prev_b_epoch
+                matched_wait = prev_b_was_brief and any(
+                    w_dur - 60 <= gap_s <= w_dur + 300 for w_dur in wait_window_durations
+                )
+                if matched_wait:
+                    k06_wait_gaps.append({"source": "board", "seq": seq, "gap_seconds": gap_s})
+                else:
+                    k06_stalls.append({"source": "board", "seq": seq, "gap_seconds": gap_s})
             prev_b_epoch = epoch
 
         if _KILL_HINT_RE.search(text) and "@" in text:
@@ -1267,17 +1295,18 @@ def run_scan(
             if val > K02_MAX_CONTEXT_TOKENS:
                 k02_worker_token_mentions.append({"seq": seq, "agent": agent, "tokens": val})
 
-        if _MUTATE_HINT_RE.search(text) and not _MUTATE_NEGATED_RE.search(text):
+        is_kaizen_or_carto = agent.startswith(("kaizen-", "cartographer-")) or bool(_KAIZEN_META_RE.search(text))
+        if not is_kaizen_or_carto and _MUTATE_HINT_RE.search(text) and not _MUTATE_NEGATED_RE.search(text):
             dur = _extract_duration_seconds(text)
             if dur > K04_MAX_MUTATE_SECONDS:
                 k04_slow_mutates.append({"source": "board", "seq": seq, "agent": agent, "seconds": dur})
             if epoch is not None:
                 if agent == "coordinator":
-                    if _MUTATE_DISPATCH_RE.search(text):
+                    if _MUTATE_DISPATCH_RE.search(text) and not _MULTI_PHASE_BRIEF_RE.search(text):
                         for target_w in re.findall(r"@([a-z0-9][a-z0-9_-]*)", text):
                             if target_w != "coordinator" and not target_w.startswith(("cartographer-", "kaizen-")):
                                 mutate_start_by_agent[target_w] = epoch
-                elif agent in mutate_start_by_agent and not agent.startswith(("cartographer-", "kaizen-")):
+                elif agent in mutate_start_by_agent:
                     start_ep = mutate_start_by_agent.pop(agent)
                     elapsed = epoch - start_ep
                     if elapsed > K04_MAX_MUTATE_SECONDS:
@@ -1290,6 +1319,8 @@ def run_scan(
                 k05_misses.append({"source": "board", "seq": seq, "agent": agent, "kind": "explicit_defect_signal"})
             elif _K05_PORTAL_INGEST_RE.search(text) and not _K05_INTERPOSE_MARK_RE.search(text):
                 k05_misses.append({"source": "board", "seq": seq, "agent": agent, "kind": "portal_missing_interpose"})
+
+        prev_b_was_brief = (ev.get("kind") == "brief") or (agent == "coordinator" and "Load `" in text)
 
     for agent, done_seq in sorted(done_by_agent.items()):
         m_info = members.get(agent)
@@ -1419,11 +1450,13 @@ def run_scan(
                 "orphaned_temp_bytes": sum(int(item.get("bytes", 0)) for item in temp_residues),
                 "active_temp_count": len(active_temp_snapshots),
                 "silent_stall_count": len(k06_stalls),
+                "wait_gap_count": len(k06_wait_gaps),
             },
             "evidence": {
                 "temp_residues": temp_residues[:15],
                 "active_temp_snapshots": active_temp_snapshots[:15],
                 "silent_stalls": k06_stalls[:10],
+                "wait_gaps": k06_wait_gaps[:10],
             },
         },
     }
@@ -1709,12 +1742,31 @@ def run_self_test() -> dict[str, Any]:
         _require(second_scan["cursor"]["new_transcript_events"] == 0, "SELF_TEST_FAILED", "transcript cursor rescanned")
         _require(second_scan["cursor"]["new_audit_files"] == 0, "SELF_TEST_FAILED", "audit cursor rescanned")
 
-        # 2b. Delta streaming append, K-04 false-positive isolation, & transcript rotation check
+        # 2b. Delta streaming append, K-04/K-06 false-positive isolation, & transcript rotation check
+        clean_members.write_text(
+            json.dumps(
+                {
+                    "members": {
+                        "s902-ext-auditor": {"phase": "RUNNING", "killed": False},
+                        "cartographer-p99": {"phase": "KILLED", "killed": True},
+                        "kaizen-v9": {"phase": "KILLED", "killed": True},
+                        "s903-stage2": {"phase": "KILLED", "killed": True},
+                    }
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
         with clean_board.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps({"seq": 2, "agent": "coordinator", "text": "@cartographer-p99 fold S174 (57/57 mutate) never mutate git history", "time": "2026-11-27 01:00:05"}) + "\n")
-            fh.write(json.dumps({"seq": 3, "agent": "cartographer-p99", "text": "@coordinator [done] Folded S174 (57/57 mutate).", "time": "2026-11-27 01:20:05"}) + "\n")
+            fh.write(json.dumps({"seq": 3, "agent": "cartographer-p99", "text": "@coordinator [done] Folded S174 (57/57 mutate).", "time": "2026-11-27 01:01:05"}) + "\n")
+            fh.write(json.dumps({"seq": 4, "agent": "kaizen-v9", "text": "@coordinator [done] Kaizen Cycle #9: fast_mutate quoted 908s.", "time": "2026-11-27 01:01:10"}) + "\n")
+            fh.write(json.dumps({"seq": 5, "agent": "coordinator", "kind": "brief", "text": "@s903-stage2 Load profiles/verifier.md Stage-2 Fortress aletheia mutate --max-mutants 0 REPORT.md", "time": "2026-11-27 01:01:15"}) + "\n")
+            fh.write(json.dumps({"seq": 6, "agent": "s903-stage2", "text": "@coordinator [done] Stage-2 Fortress complete with dual aletheia mutate 211/211.", "time": "2026-11-27 01:16:23"}) + "\n")
         with clean_t.open("a", encoding="utf-8") as fh:
-            fh.write(json.dumps({"step_index": 2, "type": "PLANNER_RESPONSE", "input_tokens": 1100, "cache_read_tokens": 2100, "created_at": "2026-11-27T01:00:05Z"}) + "\n")
+            fh.write(json.dumps({"step_index": 2, "type": "GENERIC", "content": '{"seq": 4, "text": "Kaizen Cycle #9 fast_mutate 908s"}', "created_at": "2026-11-27T01:01:11Z"}) + "\n")
+            fh.write(json.dumps({"step_index": 3, "type": "GENERIC", "content": "Waiting for a message that calls on you by name, or on @all posted after #5.", "created_at": "2026-11-27T01:01:20Z"}) + "\n")
+            fh.write(json.dumps({"step_index": 4, "type": "SYSTEM_MESSAGE", "content": "Wakeup after wait", "created_at": "2026-11-27T01:15:42Z"}) + "\n")
         delta_scan = run_scan(
             watermark_file=clean_wm,
             board_log=clean_board,
@@ -1725,9 +1777,12 @@ def run_self_test() -> dict[str, Any]:
             snap_cache_dir=clean_snap,
             advance=True,
         )
-        _require(delta_scan["cursor"]["new_board_events"] == 2, "SELF_TEST_FAILED", f"expected 2 delta board events, got {delta_scan['cursor']}")
-        _require(delta_scan["cursor"]["new_transcript_events"] == 1, "SELF_TEST_FAILED", f"expected 1 delta transcript event, got {delta_scan['cursor']}")
-        _require(delta_scan["detectors"]["K-04"]["triggered"] is False, "SELF_TEST_FAILED", f"K-04 false-positived on cartographer fold: {delta_scan['detectors']['K-04']}")
+        _require(delta_scan["cursor"]["new_board_events"] == 5, "SELF_TEST_FAILED", f"expected 5 delta board events, got {delta_scan['cursor']}")
+        _require(delta_scan["cursor"]["new_transcript_events"] == 3, "SELF_TEST_FAILED", f"expected 3 delta transcript events, got {delta_scan['cursor']}")
+        _require(delta_scan["detectors"]["K-04"]["triggered"] is False, "SELF_TEST_FAILED", f"K-04 false-positived on cartographer/kaizen/stage2: {delta_scan['detectors']['K-04']}")
+        _require(delta_scan["detectors"]["K-06"]["triggered"] is False, "SELF_TEST_FAILED", f"K-06 false-positived on swarm_wait gap: {delta_scan['detectors']['K-06']}")
+        _require(delta_scan["detectors"]["K-06"]["metrics"]["wait_gap_count"] == 2, "SELF_TEST_FAILED", f"expected 2 wait_gaps, got {delta_scan['detectors']['K-06']}")
+        _require(delta_scan["triggered_ids"] == [], "SELF_TEST_FAILED", f"expected 0 triggers on false-positive isolation fixture, got {delta_scan['triggered_ids']}")
         clean_t.write_text(
             json.dumps({"step_index": 1, "type": "PLANNER_RESPONSE", "input_tokens": 500, "cache_read_tokens": 500, "created_at": "2026-11-27T01:01:00Z"}) + "\n",
             encoding="utf-8",

@@ -147,3 +147,38 @@
 ### 4. Zero-Wait Active Status
 - **Status:** `ACTIVE` — `SOP-21 / CS-30` Cycle #3 auto-applied & verified (`560.88 MiB` RAM reclaimed, `K-04` false-positive cured, `--compact-card` armed); watermark advanced with zero pipeline stall.
 - **Cursor State:** `scan_count=4`, `board_seq=4403`, `transcript_line=24691`, `audits_pinned=21` (`AUDIT-S1[6-9]*.md`).
+
+---
+
+## Scan #5 (Cycle #4) — `kaizen-c4-interpose-path-k04-k06-precision` (`2026-11-27T07:22:25Z`)
+
+### 1. Problem Identified + Evidence
+- **Window Scanned (`[watermark + 1 .. head]`):**
+  - Board (`board.jsonl`): `seq 4404..4430` (`27` msgs, `prev_seq=4403`)
+  - Coordinator transcript (`transcript.jsonl`): `lines 24692..24830` (`139` events, `prev_line=24691`)
+  - Audit reports (`verification/reports/AUDIT-S1[6-9]*.md`): `1` new report (`AUDIT-S168-EXP-Q56A-DELTA2.md`, `644d84a8...`; `22` pinned; `167` total new items scanned)
+- **Quantitative Findings (`4/6` pre-fix -> `2/6` post-fix; `K-03=OK`, `K-04=OK`, `K-05=OK`, `K-06=OK`):**
+  - **`K-01` Turn-0 Interpose Path Bug + Inline Coordinator Bloat (`CS-28`/`CS-29`, `HIGH`):** `6/63` tool events (`21,868 B`, peak `4,120 B` / `58` lines: `lines 24758, 24762, 24766, 24777, 24790, 24829`), including `line 24762` (`3,377 B`, `47` lines) crashing with `[Errno 2] No such file or directory` when `@coordinator` ran `$HOME/.gemini/config/plugins/aletheia-research/tools/portal_ingest_interpose.py --rag-db ...` and forcing corrective `#4417` (`#4416 -> #4417`) because `rules/AGENTS.md` and `portal-swarm-protocol.md` cited bare `tools/portal_ingest_interpose.py` without the expedition path or CLI syntax, while `4/6` violations (`lines 24758, 24762, 24777, 24790` = `13,628 B`) were inline Turn-0 `gh`/arXiv/interpose sweeps instead of `thin-worker` offloads.
+  - **`K-04` `3/3` False-Positive Slow-Mutate Alerts (`HIGH` -> `OK`):** Pre-fix scanner matched `fast_mutate` + `908s` inside `kaizen-v3`'s own Cycle #3 card (`#4404` & transcript `read_board` `line 24695`) and conflated `s174-galactic-stage2`'s full multi-deliverable Stage-2 Fortress lifecycle (`#4407 -> #4413`, `1,974s`) as a `board_elapsed` slow mutation (actual `aletheia mutate` took `~140s`).
+  - **`K-06` `2/2` False-Positive `swarm_wait` Stalls (`MED` -> `OK`):** Pre-fix scanner classified deliberate zero-token `swarm_wait` windows (`line 24709 -> 24710` `862s`; brief `#4407 -> #4408` `908s`) as `silent_stalls` (`orphaned_temp_count=0`, `4` active `/dev/shm` dirs preserved untouched: `pid:1747057`, `cr_s174_s2`, `pid:1773890`, `pid:1773893`).
+  - **`K-02` Context Growth & Unretired `[done]` (`HIGH`):** `27` coordinator steps `> 150K` tokens (peak `220,307` at `line 24828`) and `2` newly posted `[done]` workers awaiting coordinator retirement (`w22-p216-formal-scout` @ `#4428`, `w22-p219-sys-scout` @ `#4429`).
+
+### 2. Implemented Fix + Verification + Rollback
+- **Fix Applied (`kaizen-c4-interpose-path-k04-k06-precision`):**
+  - `$HOME/.gemini/config/plugins/aletheia-research/rules/AGENTS.md` (`d94f8335...` -> `774f41c898ff30f09966a524076e3981255acbca6028d6a453614b129378740b`, `22,621 B < 24,000 B`): pinned exact `$HOME/Projects/expedition/tools/portal_ingest_interpose.py --title ... --text ... --json` path/flags (auto-loads `cartography/epistemic_rag.sqlite`, no `--rag-db`) and enforced `thin-worker` offload for Turn-0 multi-portal `gh`/arXiv/interpose sweeps + `read_board limit=5`.
+  - `$HOME/.gemini/config/plugins/aletheia-research/skills/aletheia-research/references/portal-swarm-protocol.md` (`057a6b3e...` -> `29bb112af64ad12ebdc059c4206326d1b030703bbef828a4b444c7018551eace`, `17,896 B`): synced exact `portal_ingest_interpose.py` path/flags and `thin-worker` Turn-0 sweep offload checklist (`CS-28`/`SOP-19`).
+  - `$HOME/.gemini/config/plugins/aletheia-research/scripts/kaizen_session_scanner.py` (`0c219d85...` -> `cdcf225a343bf10c2ce11bf1f9c675de3b3294dfc2462c4ea130ae5f7b1246c9`, `98,026 B`): expanded `_KAIZEN_META_RE` and guarded `K-04` transcript/board scans against Kaizen card self-quotes, added `_MULTI_PHASE_BRIEF_RE` to isolate full-track `Stage-1/2` / `verifier` briefs from `board_elapsed`, added `_SWARM_WAIT_RECEIPT_RE` + `wait_gap_count`/`wait_gaps` to separate deliberate `swarm_wait` windows from `K-06` `silent_stalls`, and added 3 regression assertions in `--self-test`.
+  - `cartography/kaizen_watermark.json`: `8c3bf1346085f778ce333f459f5722c55d2d81c51ccabb73d4c310e68b5a9103` (`scan_count=5`, `board_seq=4430`, `transcript_line=24830`, `audits_pinned=22`).
+- **Verification Gates (`0` errors):**
+  - `3x -I` bit-identical parity (`-I -B`, `-I -O -B`, `-I -B -W error`): `kaizen_session_scanner.py --self-test` (`488327af522ac4f5317417fb752133583453a963f43daa6a2a998ff9e880d91a` x3; `r4_stdout_sha256=f9e2621649f07f8673be8d7ad470ca16149b21617a3f3d0b9239dd1ccaeb8aaf`), `worker_profile_loader.py --self-test` (`3e5d5907b9de279d...` x3), `post_compaction_reanchor.py --self-test` (`0f35c66d3cc62b60...` x3).
+  - `aletheia audit-check $HOME/.gemini/config/plugins/aletheia-research --scripts ... --safety-scan`: **`PASS`** (`files=19`, `r4=3/3`, `leaks=0`, `safety=0`, `bare_asserts=0`) + `KAIZEN_CHANGELOG.md` & `kaizen_watermark.json` `safety-scan`: **`PASS`** (`0` findings/leaks).
+  - `agy plugin validate --strict $HOME/.gemini/config/plugins/aletheia-research`: **`PASS`** (`0` errors, `0` warnings).
+- **Rollback:** `python3 -I -B $HOME/.gemini/config/plugins/aletheia-research/scripts/kaizen_session_scanner.py --rollback --fix-id kaizen-c4-interpose-path-k04-k06-precision` (manifest `$HOME/.cache/aletheia-kaizen/backups/kaizen-c4-interpose-path-k04-k06-precision/manifest.json`, SHA-256 `0a336c1cb96726aea14db6cdc00db2326e22527790a4516d564966942d2f6685`).
+
+### 3. Alternative Options (B / C)
+- **Option B (Coordinator Retirement + `/compact` Sweep):** Immediately `swarm kill` newly `[done]` `w22-p216-formal-scout` (`#4428`) & `w22-p219-sys-scout` (`#4429`) and run manual `/compact` on `@coordinator` (`220,307` tokens, `27` steps `> 150K`) to clear `K-02` completely.
+- **Option C (`read_board` Hard Projection Wrapper):** Enforce `limit=5` / `--summary-only` wrapper defaults on coordinator board reads so oversized peer cards never cross `4,096 B` (`line 24766`, `line 24829`).
+
+### 4. Zero-Wait Active Status
+- **Status:** `ACTIVE` — `SOP-21 / CS-30` Cycle #4 auto-applied & verified (`K-04=OK`, `K-06=OK`, Turn-0 interpose path fixed); watermark advanced with zero pipeline stall.
+- **Cursor State:** `scan_count=5`, `board_seq=4430`, `transcript_line=24830`, `audits_pinned=22` (`AUDIT-S1[6-9]*.md`).

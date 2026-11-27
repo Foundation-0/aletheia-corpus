@@ -202,7 +202,7 @@ TORUS_TRACK_PREFIXES: tuple[str, ...] = (
 WIP_TRACK_PREFIXES: tuple[str, ...] = (
     "track-s168-aletheia-",
     "track-s174-galactic-shadow-stage2",
-    "track-s175b-",
+    "track-s175d-",
 )
 WIP_SCRATCH_WAVE22_DIRS: frozenset[str] = frozenset()
 NO_BINARY_PDF_PORTAL_PREFIXES: tuple[str, ...] = (
@@ -211,6 +211,10 @@ NO_BINARY_PDF_PORTAL_PREFIXES: tuple[str, ...] = (
     "expedition/scratch/wave22/portal_arxiv_2611_32606/",
     "expedition/scratch/wave22/portal_batch_2611/",
     "expedition/scratch/wave22/portal_mozart_neuro_derivative/",
+    "expedition/portal_vixhal_baraiya/",
+    "expedition/portal_riemann_rev/",
+    "expedition/portal_a105720_maymin/",
+    "expedition/portal_batch_216_222/",
 )
 TORUS_TRACK_DIRS: tuple[str, ...] = (
     "track-s19a-torus-activity-tomography",
@@ -1642,6 +1646,7 @@ class CorpusBuilder:
             "sync-s20-s165-wave22-pass69": "Incremental Rule-8 Sync Snapshot (25 Agents + Complete Track S20a..S165 & S168b [WIP S166/S167/S168-aletheia/S169 excluded] + Hyperspheric Fold Pass 69 [Portals 199-207, EXP-Q51..Q58c, 853 Web Nodes, 88,916 Cross-Org Edges, VALUE_CAPTURE_LEDGER v1.2.63, KAIZEN_CHANGELOG & kaizen_watermark] + Track S161 [Delta-3 PASS 0/0/8, math0#51, alphaXiv, PUBLISHED_REGISTRY] + Track S163 [Delta-4 PASS 0/0/2, siliquant#126] + Track S165 [Delta-2 PASS 0/0/6, siliquant#127 5/5 CI GREEN] + Track S168b [EXP-Q56b Phase 2 Velocity Engine] + Portals 199-207 [DOSSIER_ES_SCALE, DOSSIER_LOCAL_HOPF, DOSSIER_HEPP_MARTIN, DOSSIER_RCI_LADDER, DOSSIER_QUAD_2611, DOSSIER_MOZART_NEURO_DERIVATIVE; BINARY_PDF=0; active Portal 208/209 excluded] + SOP-21/CS-30 Kaizen + Updated AUDIT-* & Living Docs)",
             "sync-s20-s173-wave22-pass70": "Incremental Rule-8 Sync Snapshot (25 Agents + Complete Contiguous Track S20a..S167, S168b, S169/S169b, S170, S172 & S173 [active WIP S168-aletheia/S171/S174/S175 excluded] + Hyperspheric Fold Pass 70 [Portals 208-211, EXP-Q59..Q64b, 862 Web Nodes, 91,481 Cross-Org Edges, VALUE_CAPTURE_LEDGER v1.2.64, UNIFIED_OPERATOR_ATLAS sec 6.73, KAIZEN_CHANGELOG Cycles #1-#2 & kaizen_watermark] + Track S166 [aletheia#132 15/15 CI GREEN, Delta-6 PASS 0/0/0] + Track S167 [Delta-2 PASS 0/0/8, siliquant#128 5/5 CI GREEN] + Track S169/S169b [Stage-1 EEG Kills + 94.35% Krein] + Track S170 [EXP-Q62a..c 3/3 PROMOTE_TO_STAGE2] + Track S172 [EXP-Q63a KG-A1 rho=+0.7339 & EXP-Q63b PROMOTE_TO_STAGE2] + Track S173 [EXP-Q64a/b 2/2 PROMOTE_TO_STAGE2] + Portals 208-211 [DOSSIER_THEOPHYSEVAL, DOSSIER_GALACTIC_ALGORITHMS, DOSSIER_FLOW_CONTROL, DOSSIER_PLC_FLOW_CODE; BINARY_PDF=0] + Updated AUDIT-* & Living Docs)",
             "sync-s20-s176-wave22-pass72": "Incremental Rule-8 Sync Snapshot (25 Agents + Complete Contiguous Track S20a..S167, S168b..S176 incl. S171 [EXP-Q61a/b], S174 Stage-1 [EXP-Q60a/b], S175 [EXP-Q55] & S176 [EXP-Q52a/b] [active WIP S168-aletheia/S174-stage2/S175b excluded] + Hyperspheric Fold Passes 71-72 [Portals 1-211, 869 Web Nodes, 93,354 Cross-Org Edges, VALUE_CAPTURE_LEDGER v1.2.66, UNIFIED_OPERATOR_ATLAS sec 6.74-6.75, KAIZEN_CHANGELOG Cycle #3 & kaizen_watermark] + AUDIT-S168-EXP-Q56A-DELTA2 + Living Docs)",
+            "sync-s20-s178-wave22-pass73": "Incremental Rule-8 Sync Snapshot (25 Agents + Complete Contiguous Track S20a..S167, S168b..S178 incl. S175b [EGGROLL KG-E3 PASS], S175c [Zero-Backprop LoRA-ES KG-L1 PASS 7/7], S177 [3/3 PROMOTE Aletheia Fluid/PLC Flow Engine], & S178 [3/3 PROMOTE 20/20 Convergence Engine + ULTIMATE_FORM_BLUEPRINT.md] [active WIP S168-aletheia/S174-stage2/S175d excluded] + Portals 212-222 [portal_vixhal_baraiya, portal_riemann_rev, portal_a105720_maymin, portal_batch_216_222, BINARY_PDF=0] + Hyperspheric Fold Pass 73 [Portals 1-222, 884 Web Nodes, 95,582 Cross-Org Edges, VALUE_CAPTURE_LEDGER v1.2.67, UNIFIED_OPERATOR_ATLAS sec 6.76, KAIZEN_CHANGELOG Cycle #4 & kaizen_watermark] + AUDIT-S168-EXP-Q56A-DELTA3 + AUDIT-S174-EXP-Q60-S2 + Living Docs)",
             "stage2-dryrun": "Stage 2 Dry-Run Snapshot (20 Agents + Track S19a..S19d, Pre-Final Freeze)",
             "stage1": "Stage 1 Snapshot (Pre-Torus Integration)",
         }
@@ -1671,7 +1676,7 @@ class CorpusBuilder:
             "swarm": "Verbatim `board.jsonl`, `members.json`, `swarm.json` at recorded cutoff seq",
             "transcripts": "Both `transcript.jsonl` and `transcript_full.jsonl` for all archived swarm agents",
             "tasks": "All coordinator `task-*.log` runs (incl. East-Asia DeepSeek/GLM/Muse Zone-B runs) + `learning_proposal`",
-            "expedition": "All authored expedition tracks (`track-s15c..s18`, `track-s20a..s167`, `track-s168b..s176` incl. `S166` [`aletheia#132` `15/15` CI GREEN, Delta-6 `PASS 0/0/0`], `S167` [Delta-2 `PASS 0/0/8`, `siliquant#128` `5/5` CI GREEN], `S168b` [`EXP-Q56b`], `S169`/`S169b` [Stage-1 EEG Kills + `94.35%` Krein], `S170` [`EXP-Q62a..c` `3/3 PROMOTE`], `S171` [`EXP-Q61a/b`], `S172` [`KG-A1` `3.0 bpw` KL `rho=+0.7339` & `EXP-Q63b` `PROMOTE`], `S173` [`EXP-Q64a/b` `2/2 PROMOTE`], `S174` Stage-1 [`EXP-Q60a/b` `2/2 PROMOTE`], `S175` [`EXP-Q55` `KG-3 PASS`], `S176` [`EXP-Q52a/b` `PROMOTE`], `track-s21h` & `S160`, `S106`–`S113` [raw `local_raw_av/`, `.npz`/`.npy`/`.s32le`/`.yuyv`/`.grey` and binaries strictly excluded], and shipped public Ready PRs), research notes (`notes/sphere_pi_forces_2026_11_25/`..`notes/portals_wave20_2026_11_26/`, `notes/portal_{a,b}_*`), Wave-22 dossiers, portals & specs (`scratch/wave22/pod_{a,b,c,d}/`, `scratch/wave22/portal_*` incl. `Portal 208` `DOSSIER_THEOPHYSEVAL.md`, `Portal 209` `DOSSIER_GALACTIC_ALGORITHMS.md`, `Portal 210` `DOSSIER_FLOW_CONTROL.md`, `Portal 211` `DOSSIER_PLC_FLOW_CODE.md` [`BINARY_PDF=0` on marked portals], `scratch/wave22/PROFILE_RESET_ARCHITECTURE.md`, `scratch/pass65_manifest.txt`..`scratch/pass68_manifest.txt`), preregistrations (`verification/prereg/`), publications (`PUBLISHED_REGISTRY.json` + Papers #1-#9 + `s161-affine-zpoly-counterexample`), `tools/`, primary portal snapshots (`portals/wave4-20261124/`, `portals/wave4b-20261124/`), living docs (`EXPEDITION_LIVING_LEDGER.md`, `docs/`, `peer-web/`, `verification/AUDIT_LOG.md`, `verification/reports/` incl. `AUDIT-*` through Pass 72 / `S166` D6 / `S167` D2 / `S168` D2), `cartography/` incl. `SHARED_WORKSPACE.md`, `EXPERIMENTATION_QUEUE.md`, `VALUE_CAPTURE_LEDGER.json` (`v1.2.66`), `KAIZEN_CHANGELOG.md` (Cycles `#1-#3`), `kaizen_watermark.json`, `UNIFIED_OPERATOR_ATLAS.md` (`§6.75`), `EPISTEMIC_WEB_INDEX.json/.md` (Hyperspheric Fold Pass 72 Portals 1-211, `869` nodes / `93,354` cross-org edges), `aletheia-v2`, `aletheia-v21-proposals`, and `aletheia-research` plugin (incl. `SOP-18..21` & `profiles/`, strictly excluding active mutating `track-s168-aletheia-*`/`track-s174-galactic-shadow-stage2`/`track-s175b-*`, `.sqlite`/`.db`, `private-publish/`, `local_raw_av/`, third-party portal clones, `.lake/`, `.safetensors`/weights, `hf-datasets/`, raw EEG/neuro binaries, ELF/Mach-O binaries, archives, private-org files/identifiers, and credential files)",
+            "expedition": "All authored expedition tracks (`track-s15c..s18`, `track-s20a..s167`, `track-s168b..s178` incl. `S166` [`aletheia#132` `15/15` CI GREEN, Delta-6 `PASS 0/0/0`], `S167` [Delta-2 `PASS 0/0/8`, `siliquant#128` `5/5` CI GREEN], `S168b` [`EXP-Q56b`], `S169`/`S169b` [Stage-1 EEG Kills + `94.35%` Krein], `S170` [`EXP-Q62a..c` `3/3 PROMOTE`], `S171` [`EXP-Q61a/b`], `S172` [`KG-A1` `3.0 bpw` KL `rho=+0.7339` & `EXP-Q63b` `PROMOTE`], `S173` [`EXP-Q64a/b` `2/2 PROMOTE`], `S174` Stage-1 [`EXP-Q60a/b` `2/2 PROMOTE`], `S175` [`EXP-Q55` `KG-3 PASS`], `S175b` [`EXP-Q55b` `KG-E3 PASS`], `S175c` [`EXP-Q55c` `KG-L1 PASS` zero-backprop `7/7`], `S176` [`EXP-Q52a/b` `PROMOTE`], `S177` [`EXP-Q71a/b/c` `3/3 PROMOTE` fluid/PLC flow engine], `S178` [`EXP-Q72a/b/c` `3/3 PROMOTE` `20/20` Convergence Engine + `ULTIMATE_FORM_BLUEPRINT.md`], `track-s21h` & `S160`, `S106`–`S113` [raw `local_raw_av/`, `.npz`/`.npy`/`.s32le`/`.yuyv`/`.grey` and binaries strictly excluded], and shipped public Ready PRs), research notes (`notes/sphere_pi_forces_2026_11_25/`..`notes/portals_wave20_2026_11_26/`, `notes/portal_{a,b}_*`), Wave-22 dossiers, portals & specs (`portal_vixhal_baraiya/`, `portal_riemann_rev/`, `portal_a105720_maymin/`, `portal_batch_216_222/` covering `Portals 212–222` [`BINARY_PDF=0`], `scratch/wave22/pod_{a,b,c,d}/`, `scratch/wave22/portal_*` incl. `Portal 208`..`211` [`BINARY_PDF=0` on marked portals], `scratch/wave22/PROFILE_RESET_ARCHITECTURE.md`, `scratch/pass65_manifest.txt`..`scratch/pass68_manifest.txt`), preregistrations (`verification/prereg/`), publications (`PUBLISHED_REGISTRY.json` + Papers #1-#9 + `s161-affine-zpoly-counterexample`), `tools/`, primary portal snapshots (`portals/wave4-20261124/`, `portals/wave4b-20261124/`), living docs (`EXPEDITION_LIVING_LEDGER.md`, `docs/`, `peer-web/`, `verification/AUDIT_LOG.md`, `verification/reports/` incl. `AUDIT-*` through Pass 73 / `S166` D6 / `S167` D2 / `S168` D3 / `S174` S2), `cartography/` incl. `SHARED_WORKSPACE.md`, `EXPERIMENTATION_QUEUE.md`, `VALUE_CAPTURE_LEDGER.json` (`v1.2.67`), `KAIZEN_CHANGELOG.md` (Cycles `#1-#4`), `kaizen_watermark.json`, `UNIFIED_OPERATOR_ATLAS.md` (`§6.76`), `EPISTEMIC_WEB_INDEX.json/.md` (Hyperspheric Fold Pass 73 Portals 1-222, `884` nodes / `95,582` cross-org edges), `aletheia-v2`, `aletheia-v21-proposals`, and `aletheia-research` plugin (incl. `SOP-18..21` & `profiles/`, strictly excluding active mutating `track-s168-aletheia-*`/`track-s174-galactic-shadow-stage2`/`track-s175d-*`, `.sqlite`/`.db`, `private-publish/`, `local_raw_av/`, third-party portal clones, `.lake/`, `.safetensors`/weights, `hf-datasets/`, raw EEG/neuro binaries, ELF/Mach-O binaries, archives, private-org files/identifiers, and credential files)",
             "publish-branches-index": "Exact `git diff <base>...HEAD` patches & commit metadata for every public local PR branch in `publish/` (strictly excluding `private-publish/` & private-org remotes)",
             "torus-knot-analysis": "Reflexive magnetic-field / torus-knot tracks (`track-s19a`..`track-s19d`)",
         }
@@ -2111,9 +2116,26 @@ def run_self_test() -> dict[str, Any]:
         (src_exp / "track-s175-sovereign-pt-stage1-test").mkdir(parents=True)
         (src_exp / "track-s175-sovereign-pt-stage1-test" / "ok.txt").write_text("done\n", encoding="utf-8")
         (src_exp / "track-s175b-eggroll-es-stage1-test").mkdir(parents=True)
-        (src_exp / "track-s175b-eggroll-es-stage1-test" / "wip.txt").write_text("wip\n", encoding="utf-8")
+        (src_exp / "track-s175b-eggroll-es-stage1-test" / "ok.txt").write_text("done\n", encoding="utf-8")
+        (src_exp / "track-s175c-lora-es-stage1-test").mkdir(parents=True)
+        (src_exp / "track-s175c-lora-es-stage1-test" / "ok.txt").write_text("done\n", encoding="utf-8")
+        (src_exp / "track-s175d-1p5b-lora-es-s1-test").mkdir(parents=True)
+        (src_exp / "track-s175d-1p5b-lora-es-s1-test" / "wip.txt").write_text("wip\n", encoding="utf-8")
         (src_exp / "track-s176-test").mkdir(parents=True)
         (src_exp / "track-s176-test" / "ok.txt").write_text("done\n", encoding="utf-8")
+        (src_exp / "track-s177-aletheia-flow-stage1-test").mkdir(parents=True)
+        (src_exp / "track-s177-aletheia-flow-stage1-test" / "ok.txt").write_text("done\n", encoding="utf-8")
+        (src_exp / "track-s178-convergence-engine-s1-test").mkdir(parents=True)
+        (src_exp / "track-s178-convergence-engine-s1-test" / "ok.txt").write_text("done\n", encoding="utf-8")
+        (src_exp / "portal_vixhal_baraiya").mkdir(parents=True)
+        (src_exp / "portal_vixhal_baraiya" / "DOSSIER_NULL_CLOCK_OBSTRUCTION.md").write_text("# dossier\n", encoding="utf-8")
+        (src_exp / "portal_riemann_rev").mkdir(parents=True)
+        (src_exp / "portal_riemann_rev" / "DOSSIER_RIEMANN_REV.md").write_text("# dossier\n", encoding="utf-8")
+        (src_exp / "portal_a105720_maymin").mkdir(parents=True)
+        (src_exp / "portal_a105720_maymin" / "DOSSIER_A105720_AND_MAYMIN.md").write_text("# dossier\n", encoding="utf-8")
+        (src_exp / "portal_batch_216_222").mkdir(parents=True)
+        (src_exp / "portal_batch_216_222" / "DOSSIER_P216_P219_P220.md").write_text("# dossier\n", encoding="utf-8")
+        (src_exp / "portal_batch_216_222" / "ext.pdf").write_bytes(b"%PDF-1.4\n")
         (src_exp / "scratch" / "wave22" / "portal_arxiv_2610_16733").mkdir(parents=True)
         (src_exp / "scratch" / "wave22" / "portal_arxiv_2610_16733" / "ok.txt").write_text("done\n", encoding="utf-8")
         (src_exp / "scratch" / "wave22" / "portal_lipton_galactic").mkdir(parents=True)
@@ -2153,7 +2175,15 @@ def run_self_test() -> dict[str, Any]:
                 and "expedition/track-s173-test/ok.txt" in emitted_rels
                 and "expedition/track-s174-galactic-shadow-stage1-test/ok.txt" in emitted_rels
                 and "expedition/track-s175-sovereign-pt-stage1-test/ok.txt" in emitted_rels
+                and "expedition/track-s175b-eggroll-es-stage1-test/ok.txt" in emitted_rels
+                and "expedition/track-s175c-lora-es-stage1-test/ok.txt" in emitted_rels
                 and "expedition/track-s176-test/ok.txt" in emitted_rels
+                and "expedition/track-s177-aletheia-flow-stage1-test/ok.txt" in emitted_rels
+                and "expedition/track-s178-convergence-engine-s1-test/ok.txt" in emitted_rels
+                and "expedition/portal_vixhal_baraiya/DOSSIER_NULL_CLOCK_OBSTRUCTION.md" in emitted_rels
+                and "expedition/portal_riemann_rev/DOSSIER_RIEMANN_REV.md" in emitted_rels
+                and "expedition/portal_a105720_maymin/DOSSIER_A105720_AND_MAYMIN.md" in emitted_rels
+                and "expedition/portal_batch_216_222/DOSSIER_P216_P219_P220.md" in emitted_rels
                 and "expedition/scratch/wave22/portal_arxiv_2610_16733/ok.txt" in emitted_rels
                 and "expedition/scratch/wave22/portal_lipton_galactic/ok.txt" in emitted_rels
                 and "expedition/scratch/wave22/portal_omnidirectional_flow/ok.txt" in emitted_rels
@@ -2187,7 +2217,8 @@ def run_self_test() -> dict[str, Any]:
                 "expedition/portals/thirdparty-clone/clone.py",
                 "expedition/track-s168-aletheia-test/wip.txt",
                 "expedition/track-s174-galactic-shadow-stage2-test/wip.txt",
-                "expedition/track-s175b-eggroll-es-stage1-test/wip.txt",
+                "expedition/track-s175d-1p5b-lora-es-s1-test/wip.txt",
+                "expedition/portal_batch_216_222/ext.pdf",
                 "expedition/scratch/wave22/portal_arxiv_2509_24372/ext.pdf",
                 "expedition/scratch/wave22/portal_arxiv_2509_24372/src/src.tar.gz",
             ):
