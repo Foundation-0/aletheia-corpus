@@ -43,3 +43,74 @@
 ### 4. Zero-Wait Active Status
 - **Status:** `ACTIVE` — `SOP-21 / CS-30` armed; baseline watermark pinned without stalling pipeline (`--advance` completed).
 - **Cursor State:** `scan_count=1`, `board_seq=4330`, `transcript_line=24284`, `audits_pinned=16` (`AUDIT-S16*.md`).
+
+---
+
+## Scan #2 (Cycle #1) — `kaizen-c1-scanner-k06-stream` (`2026-11-27T04:23:54Z`)
+
+### 1. Problem Identified + Evidence
+- **Window Scanned (`[watermark + 1 .. head]`):**
+  - Board (`board.jsonl`): `seq 4331..4351` (`21` msgs, `prev_seq=4330`)
+  - Coordinator transcript (`transcript.jsonl`): `lines 24285..24397` (`113` events, `prev_line=24284`)
+  - Audit reports (`verification/reports/AUDIT-S16*.md`): `2` new/changed reports (`AUDIT-S165-EXP-Q47B-DELTA2.md`, `AUDIT-S166-EXP-Q46B-CS27-29-DELTA5.md`; `18` total pinned; `136` total new items scanned)
+- **Quantitative Findings (`4/6` detectors triggered, all `MED`; `K-04=OK`, `K-05=OK`):**
+  - **`K-06` Active-Snapshot Misclassification + `128 MiB` Streaming Risk (`MED`):** Pre-fix `kaizen_session_scanner.py` blindly counted live auditor snapshots (`/dev/shm/cr_s166_d5` while `s166-d5-auditor` ran, `/dev/shm/cr_s168` owned by active `s168-ext-auditor`) as orphaned alongside truly orphaned `$HOME/.cache/aletheia-snaps/s161-audit` (`196 KiB`, `10` files from `18:07`, all `s161-*` `KILLED`, `0` open FDs), while full-file loads of `41 MiB` `transcript.jsonl` + `14 MiB` `board.jsonl` took `6.964 s` (`2.419 s + 4.545 s`) and risked hitting the `128 MiB` `BYTE_CAP_EXCEEDED` cap.
+  - **`K-02` Context Growth (`MED`):** `31` coordinator transcript steps `> 150K` tokens (peak `425,796` at line `24394`); `0` unretired `[done]` workers once receipt-prefix matching replaced bare `[done]` substring matching.
+  - **`K-01` Inline Coordinator Bloat (`MED`):** `1/51` tool events (`line 24307`, `4,120 B`, `60` lines) exceeded `4,096 B` / `40` lines.
+  - **`K-03` Pattern Watch (`MED`):** `O_NOFOLLOW` appeared across `2` newly audited tracks (`S165` Delta-2 `PASS`, `S166` Delta-5 `PASS`).
+  - **`K-04` (`OK`), `K-05` (`OK`):** `0` slow mutates / multi-delta churn, `0` `CS-27`/`CS-28` misses.
+
+### 2. Implemented Fix + Verification + Rollback
+- **Fix Applied (`kaizen-c1-scanner-k06-stream`):**
+  - `scripts/kaizen_session_scanner.py` (`eadf9589...` -> `f292f0bf29b9c2e96a93fbb0ae579268ab00a7f97e7e3b7ae7337f65e4820800`): added `_match_active_snapshot_owners` & `_classify_temp_residues` to isolate live worker snapshots (`active_temp_snapshots`: `/dev/shm/cr_s168` -> `s168-ext-auditor`, `active_temp_count=1`) from orphaned snapshots (`orphaned_temp_count=1`: `s161-audit`), tightened `_DONE_TAG_RE` to receipt-prefix syntax (fixing `@monitor` `#4197` false positive), added streaming `O_NOFOLLOW` line windowing + `board_lines` anchor skip (`6.964 s` -> `0.584 s`, `11.9x` faster, immune to `128 MiB` historical transcript cap), and added `allow_abbrev=False` on `_build_parser()`.
+  - `cartography/kaizen_watermark.json`: `d5350abc29c51117241fbff81d99e0b6b91192446e5cc7b52200c0fd6df0aef7` (`scan_count=2`, `board_seq=4351`, `transcript_line=24397`, `audits_pinned=18`).
+- **Verification Gates (`0` errors):**
+  - `3x -I` bit-identical parity (`-I -B`, `-I -O -B`, `-I -B -W error`): `kaizen_session_scanner.py --self-test` (`e76711647e62c2a2143aac6bfddec3e0d21369cf7846dc38f25873003ddf443e` x3; `r4_stdout_sha256=39afcf2a7c953943257fbf65a0ca5b6f792d2828358f953c553b40bb5bb85052`).
+  - `aletheia audit-check --scripts --safety-scan`: `PASS` (`0` failures, `0` safety findings).
+  - `agy plugin validate --strict`: `PASS` (`0` errors, `0` warnings).
+- **Rollback:** `python3 -I -B $HOME/.gemini/config/plugins/aletheia-research/scripts/kaizen_session_scanner.py --rollback --fix-id kaizen-c1-scanner-k06-stream` (backup manifest `$HOME/.cache/aletheia-kaizen/backups/kaizen-c1-scanner-k06-stream/manifest.json`, SHA-256 `69e85506607bd2016c48cb5f4e7533518adc1bd9af59587459ef6850b8566a26`).
+
+### 3. Alternative Options (B / C)
+- **Option B (Orphaned `s161-audit` Purge):** Back up the `10` read-only files in `$HOME/.cache/aletheia-snaps/s161-audit` (`196 KiB`, `0` open FDs, `s161-*` killed) via `--backup-files` and delete it, dropping `K-06` `orphaned_temp_count` to `0` while keeping active `/dev/shm/cr_s168` untouched.
+- **Option C (Coordinator Context Relief):** Run manual `/compact` on `@coordinator` (`425,796` tokens, `31` steps `> 150K`) and enforce `head`/jq summary reads (`line 24307`, `4,120 B`) to flatten `K-01`/`K-02`.
+
+### 4. Zero-Wait Active Status
+- **Status:** `ACTIVE` — `SOP-21 / CS-30` Cycle #1 auto-applied & verified; watermark advanced with zero pipeline stall (`0.584 s` delta scan).
+- **Cursor State:** `scan_count=2`, `board_seq=4351`, `transcript_line=24397`, `audits_pinned=18` (`AUDIT-S16*.md`).
+
+---
+
+## Scan #3 (Cycle #2) — `kaizen-c2-reanchor-hygiene-shm` (`2026-11-27T05:23:33Z`)
+
+### 1. Problem Identified + Evidence
+- **Window Scanned (`[watermark + 1 .. head]`):**
+  - Board (`board.jsonl`): `seq 4352..4387` (`36` msgs, `prev_seq=4351`)
+  - Coordinator transcript (`transcript.jsonl`): `lines 24398..24591` (`194` events, `prev_line=24397`)
+  - Audit reports (`verification/reports/AUDIT-S1[6-9]*.md`): `3` new/changed reports (`AUDIT-S166-EXP-Q46B-CS27-29-DELTA6.md`, `AUDIT-S167-EXP-Q51-DELTA2.md`, `AUDIT-S168-EXP-Q56A.md`; `21` total pinned; `233` total new items scanned in `0.249 s`)
+- **Quantitative Findings (`4/6` detectors triggered; `K-01` `HIGH`, `K-02`/`K-03`/`K-06` `MED`, `K-04=OK`, `K-05=OK`):**
+  - **`K-01` Post-Compaction Re-Anchor Bloat & Missing Path (`CS-29`, `HIGH`):** `7/83` tool events (`27,648 B`, peak `4,121 B` / `65` lines), of which `5` hits (`lines 24539..24549`) + `line 24542` `file does not exist` occurred immediately after compaction `CHECKPOINT` (`line 24537`) because `post_compaction_reanchor.py` instructed `@coordinator` to inline-read `SKILL.md` (`135` lines) + non-existent root `QUICK_REFERENCE.md` (instead of `references/QUICK_REFERENCE.md`, `75` lines) and omitted header-stripping guidance for truncated `steps/*/output.txt` files (`line 24549` `65`-line `JSONDecodeError` traceback). Meanwhile, `aletheia audit-check --safety-scan` on the plugin itself failed (`5` `unix_home_path` leaks + `3` `CYA-GAP-05` `host_home_tilde_dependency` findings in `rules/AGENTS.md` and `skills/aletheia-research/SKILL.md`).
+  - **`K-06` Orphaned `/dev/shm` Mutator RAM Residue (`MED`):** `kaizen_session_scanner.py` only scanned `cr_*` snapshots and missed **`33` dead-PID `/dev/shm/aletheia_mut_*` & `fast_mut_*` directories** (`553,055,476 B` bounded sum / `560.88 MiB` total dead RAM), while live `fast_mut_1295118_*` (`3,384,317 B`, `PID 1295118` running `track-s168`) remained active (`active_temp_count=1`, `silent_stall_count=0`).
+  - **`K-02` Context Growth (`MED`):** `42` coordinator steps `> 150K` tokens (peak `513,873` before `CHECKPOINT` compaction at `line 24537`), `0` unretired `[done]` workers (`s167-d2-auditor` retired cleanly).
+  - **`K-03` Pattern Watch (`MED`):** `O_NOFOLLOW` matched `2` newly audited reports (`AUDIT-S166-EXP-Q46B-CS27-29-DELTA6.md` `PASS`, `AUDIT-S168-EXP-Q56A.md` `NEEDS-FIX`).
+  - **`K-04` (`OK`), `K-05` (`OK`):** `0` slow mutates / multi-delta churn, `0` `CS-27`/`CS-28` misses.
+
+### 2. Implemented Fix + Verification + Rollback
+- **Fix Applied (`kaizen-c2-reanchor-hygiene-shm`):**
+  - `$HOME/.gemini/config/plugins/aletheia-research/scripts/post_compaction_reanchor.py` (`2c15eac7...` -> `55e79bcc104a8bed0676adbdf3090a53b5915a0c9aaeadc5b8491a7d38fb205e`): fixed exact `skills/aletheia-research/references/QUICK_REFERENCE.md` path, enforced `CS-29` `<= 40`-line / `<= 4096 B` bounded post-compaction re-anchor offload via ephemeral `thin-worker` (`hydrogen-xhigh`), added truncated `steps/*/output.txt` header-strip warning, and added deterministic `--self-test` (preserving zero-arg `{}` hook contract).
+  - `$HOME/.gemini/config/plugins/aletheia-research/rules/AGENTS.md` (`f29aa661...` -> `d94f8335a2190ca7079e79de36a7ad5826f7d2a81dd12210cf8e42a6e0f5f164`, `22,346 B < 24,000 B`): aligned Rule 6 with bounded/offloaded `references/QUICK_REFERENCE.md` re-anchor and replaced literal host home/`~/` paths (`lines 40, 41, 45, 51`) with `$HOME/...`.
+  - `$HOME/.gemini/config/plugins/aletheia-research/skills/aletheia-research/SKILL.md` (`9fb4d551...` -> `e5f2c15cd1ba80bb974aff28e791dcc74e6ab7de2aa623a550915cc0c9c1da02`): aligned Section 4 item 1 (`references/QUICK_REFERENCE.md` + `SOP-20` bounded/offloaded reload) and replaced literal host home/`~/` paths (`lines 111, 117`) with `$HOME/...`.
+  - `$HOME/.gemini/config/plugins/aletheia-research/scripts/kaizen_session_scanner.py` (`f292f0bf...` -> `49bc18689a5d5da605e21616b64cc9a72e19542278af134e8ad65145e844337c`): added POSIX PID-liveness-aware `_is_pid_alive` + `_dir_regular_bytes_nofollow` scanning of `aletheia_mut_<pid>_*` / `fast_mut_<pid>_*` in `/dev/shm` (`active_temp_count=1` for live `pid:1295118`, `orphaned_temp_count=33`, `orphaned_temp_bytes=553055476` for dead PIDs) plus deterministic self-test coverage.
+  - `cartography/kaizen_watermark.json`: `77c583061777c364f7592ee380c0006f4bcba57e885a36f0cc59eb788556b409` (`scan_count=3`, `board_seq=4387`, `transcript_line=24591`, `audits_pinned=21`).
+- **Verification Gates (`0` errors):**
+  - `3x -I` bit-identical parity (`-I -B`, `-I -O -B`, `-I -B -W error`): `kaizen_session_scanner.py --self-test` (`8d71053818a80035...` x3; `r4_stdout_sha256=0ebe151add6addcf9ef6942fea86f56bae6c36f2384f903a8731451d9939adc0`), `worker_profile_loader.py --self-test` (`3e5d5907b9de279d...` x3), `post_compaction_reanchor.py --self-test` (`0f35c66d3cc62b60...` x3), and `post_compaction_reanchor.py` zero-arg (`ca3d163bab055381...` x3).
+  - `aletheia audit-check $HOME/.gemini/config/plugins/aletheia-research --scripts ... --safety-scan`: **`PASS`** (`failures=[]`, `r4=3`, `leaks=0`, `safety=0` — closing all `5` leaks & `3` `CYA-GAP-05` findings).
+  - `agy plugin validate --strict $HOME/.gemini/config/plugins/aletheia-research`: **`PASS`** (`0` errors, `0` warnings).
+- **Rollback:** `python3 -I -B $HOME/.gemini/config/plugins/aletheia-research/scripts/kaizen_session_scanner.py --rollback --fix-id kaizen-c2-reanchor-hygiene-shm` (manifest `$HOME/.cache/aletheia-kaizen/backups/kaizen-c2-reanchor-hygiene-shm/manifest.json`, SHA-256 `4ea848583c4395e61bcfcb148d1f0ec3d4b7a41986219af7a1b9518021b752a8`).
+
+### 3. Alternative Options (B / C)
+- **Option B (Dead-PID `/dev/shm` Mutator RAM Purge):** Reclaim the `33` confirmed dead-PID `/dev/shm/aletheia_mut_*` & `fast_mut_*` directories (`560.88 MiB` RAM, verified via `/proc/<pid>` absent) via an explicit operator sweep while leaving active `fast_mut_1295118_*` untouched.
+- **Option C (`read_board` / `swarm status` Slimming):** Enforce smaller `read_board` windows (`limit=5`) or active-only `swarm status` filtering so coordinator board/status calls stay under the `4096 B` harness truncation threshold (`lines 24423, 24502, 24539, 24540`).
+
+### 4. Zero-Wait Active Status
+- **Status:** `ACTIVE` — `SOP-21 / CS-30` Cycle #2 auto-applied & verified; watermark advanced with zero pipeline stall (`0.249 s` delta scan).
+- **Cursor State:** `scan_count=3`, `board_seq=4387`, `transcript_line=24591`, `audits_pinned=21` (`AUDIT-S1[6-9]*.md`).

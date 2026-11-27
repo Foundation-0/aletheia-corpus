@@ -61,6 +61,7 @@ _MUTATE_HINT_RE = re.compile(r"(?:aletheia\s+mutate|--max-mutants\s+0|\bfast_mut
 _DONE_TAG_RE = re.compile(r"^\s*(?:@[a-z0-9][a-z0-9_-]*\s+)*\[done\](?:\s|$)", re.IGNORECASE)
 _KILL_HINT_RE = re.compile(r"(?:swarm\s+kill|retired\s+per\s+sop-17|\bkilled\b)", re.IGNORECASE)
 _TOKEN_MENTION_RE = re.compile(r"\b([0-9][0-9_,]{4,})\s*(?:tokens?|toks?)\b|\b([1-9][0-9]{2,3})\s*[kK]\s*(?:tokens?|toks?|-tok)\b")
+_MUT_TEMP_DIR_RE = re.compile(r"\A(?:aletheia|fast)_mut_([1-9][0-9]*)_")
 _STEM_IGNORE_TOKENS = frozenset({"cr", "audit", "snap", "snaps", "cache", "tmp", "temp", "ro", "ext", "d2", "d3", "d4", "d5"})
 
 _K03_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
@@ -578,11 +579,24 @@ def _extract_context_tokens(event: dict[str, Any]) -> int:
     return in_tok + cache_tok
 
 
+def _parse_board_raw_line(raw_line: bytes, idx: int) -> dict[str, Any]:
+    text_line = _decode_strict_utf8(raw_line, f"board_log:{idx}")
+    ev = _parse_strict_json_text(text_line, f"board_log:{idx}", allow_float=True)
+    _require(type(ev) is dict, "INVALID_BOARD_EVENT", f"board_log:{idx} must be JSON object")
+    seq_val = ev.get("seq")
+    seq = seq_val if type(seq_val) is int and seq_val >= 0 else idx
+    ev_copy = dict(ev)
+    ev_copy["_seq"] = seq
+    return ev_copy
+
+
 def _scan_board_window(
     board_path: Path | None,
     members_path: Path | None,
     prev_seq: int,
     max_window: int,
+    *,
+    prev_lines: int = 0,
 ) -> tuple[list[dict[str, Any]], int, int, int, dict[str, dict[str, Any]]]:
     """Read board entries strictly in `[watermark+1 .. head]` and optional sibling `members.json`."""
     members: dict[str, dict[str, Any]] = {}
@@ -609,38 +623,86 @@ def _scan_board_window(
     if board_path is None:
         return [], prev_seq, 0, prev_seq, members
 
-    raw = _open_regular_nofollow_bytes(board_path, max_bytes=MAX_SCAN_BYTES, label="board_log")
-    text = _decode_strict_utf8(raw, "board_log")
-    lines = [ln for ln in text.split("\n") if ln.strip()]
-    if not lines:
-        return [], prev_seq, 0, prev_seq, members
+    leaf_fd = _open_regular_nofollow_fd(board_path, label="board_log")
+    try:
+        if prev_lines > 0 and prev_seq > 0:
+            nonempty_idx = 0
+            anchor_raw: bytes | None = None
+            delta_raw: list[tuple[int, bytes]] = []
+            delta_bytes = 0
+            for raw_line in _stream_raw_lines(leaf_fd, label="board_log"):
+                if not raw_line.strip():
+                    continue
+                nonempty_idx += 1
+                if nonempty_idx == prev_lines:
+                    anchor_raw = raw_line
+                elif nonempty_idx > prev_lines:
+                    delta_bytes += len(raw_line) + 1
+                    _require(
+                        delta_bytes <= MAX_SCAN_BYTES,
+                        "BYTE_CAP_EXCEEDED",
+                        f"board_log delta exceeds {MAX_SCAN_BYTES} bytes: {board_path}",
+                    )
+                    delta_raw.append((nonempty_idx, raw_line))
+            if nonempty_idx == 0:
+                return [], prev_seq, 0, prev_seq, members
+            if nonempty_idx >= prev_lines and anchor_raw is not None:
+                anchor_ev = _parse_board_raw_line(anchor_raw, prev_lines)
+                if anchor_ev["_seq"] == prev_seq:
+                    if not delta_raw:
+                        return [], prev_seq, nonempty_idx, prev_seq + 1, members
+                    delta_parsed = [_parse_board_raw_line(raw_l, idx) for idx, raw_l in delta_raw]
+                    if all(ev["_seq"] > prev_seq for ev in delta_parsed):
+                        head_seq = max(ev["_seq"] for ev in delta_parsed)
+                        if max_window > 0 and head_seq - prev_seq > max_window:
+                            min_seq = max(prev_seq, head_seq - max_window)
+                        else:
+                            min_seq = prev_seq
+                        window_events = [ev for ev in delta_parsed if ev["_seq"] > min_seq]
+                        scan_start_seq = window_events[0]["_seq"] if window_events else head_seq + 1
+                        return window_events, head_seq, nonempty_idx, scan_start_seq, members
+            os.lseek(leaf_fd, 0, os.SEEK_SET)
 
-    parsed: list[dict[str, Any]] = []
-    head_seq = 0
-    for idx, line in enumerate(lines, start=1):
-        ev = _parse_strict_json_text(line, f"board_log:{idx}", allow_float=True)
-        _require(type(ev) is dict, "INVALID_BOARD_EVENT", f"board_log:{idx} must be JSON object")
-        seq_val = ev.get("seq")
-        seq = seq_val if type(seq_val) is int and seq_val >= 0 else idx
-        ev_copy = dict(ev)
-        ev_copy["_seq"] = seq
-        if seq > head_seq:
-            head_seq = seq
-        parsed.append(ev_copy)
+        parsed: list[dict[str, Any]] = []
+        head_seq = 0
+        nonempty_idx = 0
+        total_bytes = 0
+        for raw_line in _stream_raw_lines(leaf_fd, label="board_log"):
+            if not raw_line.strip():
+                continue
+            total_bytes += len(raw_line) + 1
+            _require(
+                total_bytes <= MAX_SCAN_BYTES,
+                "BYTE_CAP_EXCEEDED",
+                f"board_log exceeds {MAX_SCAN_BYTES} bytes: {board_path}",
+            )
+            nonempty_idx += 1
+            ev_copy = _parse_board_raw_line(raw_line, nonempty_idx)
+            if ev_copy["_seq"] > head_seq:
+                head_seq = ev_copy["_seq"]
+            parsed.append(ev_copy)
 
-    if prev_seq >= head_seq:
-        return [], head_seq, len(lines), head_seq + 1, members
+        if nonempty_idx == 0:
+            return [], prev_seq, 0, prev_seq, members
 
-    if prev_seq == 0 and max_window > 0:
-        min_seq = max(0, head_seq - max_window)
-    elif max_window > 0 and head_seq - prev_seq > max_window:
-        min_seq = max(prev_seq, head_seq - max_window)
-    else:
-        min_seq = prev_seq
+        if prev_seq >= head_seq:
+            return [], head_seq, nonempty_idx, head_seq + 1, members
 
-    window_events = [ev for ev in parsed if ev["_seq"] > min_seq]
-    scan_start_seq = window_events[0]["_seq"] if window_events else head_seq + 1
-    return window_events, head_seq, len(lines), scan_start_seq, members
+        if prev_seq == 0 and max_window > 0:
+            min_seq = max(0, head_seq - max_window)
+        elif max_window > 0 and head_seq - prev_seq > max_window:
+            min_seq = max(prev_seq, head_seq - max_window)
+        else:
+            min_seq = prev_seq
+
+        window_events = [ev for ev in parsed if ev["_seq"] > min_seq]
+        scan_start_seq = window_events[0]["_seq"] if window_events else head_seq + 1
+        return window_events, head_seq, nonempty_idx, scan_start_seq, members
+    finally:
+        try:
+            os.close(leaf_fd)
+        except OSError:
+            pass
 
 
 def _scan_transcript_window(
@@ -649,41 +711,60 @@ def _scan_transcript_window(
     prev_step: int,
     max_window: int,
 ) -> tuple[list[tuple[int, dict[str, Any]]], int, int, int, bool]:
-    """Read transcript lines strictly in `[prev_line + 1 .. head]`."""
+    """Read transcript lines strictly in `[prev_line + 1 .. head]` using bounded-memory streaming."""
     if transcript_path is None:
         return [], prev_line, prev_step, prev_line + 1, False
 
-    raw = _open_regular_nofollow_bytes(transcript_path, max_bytes=MAX_SCAN_BYTES, label="transcript")
-    text = _decode_strict_utf8(raw, "transcript")
-    lines = text.split("\n")
-    if lines and lines[-1] == "":
-        lines.pop()
-    total_lines = len(lines)
-    if total_lines == 0:
-        return [], 0, 0, 1, total_lines < prev_line
+    leaf_fd = _open_regular_nofollow_fd(transcript_path, label="transcript")
+    try:
+        buf_cap = max_window if max_window > 0 else None
+        tail_buf: deque[tuple[int, bytes]] = deque(maxlen=buf_cap)
+        total_lines = 0
+        for lineno, raw_line in enumerate(_stream_raw_lines(leaf_fd, label="transcript"), start=1):
+            total_lines = lineno
+            if lineno > prev_line:
+                tail_buf.append((lineno, raw_line))
 
-    rotated = total_lines < prev_line
-    effective_prev = 0 if rotated else prev_line
-    if effective_prev >= total_lines:
-        return [], total_lines, prev_step, total_lines + 1, False
+        if total_lines == 0:
+            return [], 0, 0, 1, total_lines < prev_line
 
-    start_idx = effective_prev + 1
-    if max_window > 0 and (total_lines - effective_prev) > max_window:
-        start_idx = total_lines - max_window + 1
+        rotated = total_lines < prev_line
+        if rotated:
+            os.lseek(leaf_fd, 0, os.SEEK_SET)
+            tail_buf = deque(maxlen=buf_cap)
+            total_lines = 0
+            for lineno, raw_line in enumerate(_stream_raw_lines(leaf_fd, label="transcript"), start=1):
+                total_lines = lineno
+                tail_buf.append((lineno, raw_line))
+        elif prev_line >= total_lines:
+            return [], total_lines, prev_step, total_lines + 1, False
 
-    window: list[tuple[int, dict[str, Any]]] = []
-    max_step = prev_step
-    for lineno in range(start_idx, total_lines + 1):
-        line = lines[lineno - 1]
-        if not line.strip():
-            continue
-        ev = _parse_strict_json_text(line, f"transcript:{lineno}", allow_float=True)
-        _require(type(ev) is dict, "INVALID_TRANSCRIPT_EVENT", f"transcript:{lineno} must be JSON object")
-        step_val = ev.get("step_index")
-        if type(step_val) is int and step_val > max_step:
-            max_step = step_val
-        window.append((lineno, ev))
-    return window, total_lines, max_step, start_idx, rotated
+        window_bytes = sum(len(raw_l) + 1 for _, raw_l in tail_buf)
+        _require(
+            window_bytes <= MAX_SCAN_BYTES,
+            "BYTE_CAP_EXCEEDED",
+            f"transcript window exceeds {MAX_SCAN_BYTES} bytes: {transcript_path}",
+        )
+
+        start_idx = tail_buf[0][0] if tail_buf else total_lines + 1
+        window: list[tuple[int, dict[str, Any]]] = []
+        max_step = prev_step
+        for lineno, raw_line in tail_buf:
+            if not raw_line.strip():
+                continue
+            line = _decode_strict_utf8(raw_line, f"transcript:{lineno}")
+            ev = _parse_strict_json_text(line, f"transcript:{lineno}", allow_float=True)
+            _require(type(ev) is dict, "INVALID_TRANSCRIPT_EVENT", f"transcript:{lineno} must be JSON object")
+            step_val = ev.get("step_index")
+            if type(step_val) is int and step_val > max_step:
+                max_step = step_val
+            window.append((lineno, ev))
+        return window, total_lines, max_step, start_idx, rotated
+    finally:
+        try:
+            os.close(leaf_fd)
+        except OSError:
+            pass
 
 
 def _validate_audit_glob(pattern: Any) -> str:
@@ -752,6 +833,109 @@ def _extract_duration_seconds(text: str) -> int:
     return best
 
 
+def _match_active_snapshot_owners(entry_name: str, members: dict[str, dict[str, Any]]) -> list[str]:
+    """Return active (non-killed) swarm members whose track or job tokens match a temp snapshot name."""
+    if not members:
+        return []
+    active_names = [
+        name
+        for name, info in sorted(members.items())
+        if not (info.get("killed") is True or info.get("phase") == "KILLED")
+    ]
+    if not active_names:
+        return []
+    track_match = _TRACK_ID_RE.search(entry_name)
+    if track_match is not None:
+        track_tok = track_match.group(1).lower()
+        token_rx = re.compile(rf"(?<![a-z0-9]){re.escape(track_tok)}(?![a-z0-9])", re.IGNORECASE)
+        return [m for m in active_names if token_rx.search(m)]
+    stem_tokens = [
+        tok
+        for tok in re.split(r"[^a-z0-9]+", entry_name.lower())
+        if len(tok) >= 4 and tok not in _STEM_IGNORE_TOKENS
+    ]
+    if not stem_tokens:
+        return []
+    owners: list[str] = []
+    for m in active_names:
+        m_tokens = set(re.split(r"[^a-z0-9]+", m.lower()))
+        if any(tok in m_tokens for tok in stem_tokens):
+            owners.append(m)
+    return owners
+
+
+def _is_pid_alive(pid: int) -> bool:
+    """Return True when positive POSIX PID exists (fail-safe True on EPERM)."""
+    if type(pid) is not int or pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+
+
+def _dir_regular_bytes_nofollow(root: Path, *, max_entries: int = 2000) -> int:
+    """Compute bounded regular-file byte total inside `root` without following symlinks."""
+    total = 0
+    seen = 0
+    stack: list[Path] = [root]
+    while stack:
+        cur = stack.pop()
+        try:
+            with os.scandir(cur) as it:
+                for entry in it:
+                    seen += 1
+                    if seen > max_entries:
+                        return total
+                    try:
+                        st = entry.stat(follow_symlinks=False)
+                    except OSError:
+                        continue
+                    if stat.S_ISLNK(st.st_mode):
+                        continue
+                    if stat.S_ISDIR(st.st_mode):
+                        stack.append(Path(entry.path))
+                    elif stat.S_ISREG(st.st_mode):
+                        total += int(st.st_size)
+        except OSError:
+            continue
+    return total
+
+
+def _classify_temp_residues(
+    residues: list[dict[str, Any]],
+    members: dict[str, dict[str, Any]],
+    *,
+    pid_alive_fn: Any = None,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Split detected temp snapshots/mutators into orphaned residues vs active worker dirs."""
+    alive_check = _is_pid_alive if pid_alive_fn is None else pid_alive_fn
+    orphaned: list[dict[str, Any]] = []
+    active: list[dict[str, Any]] = []
+    for item in residues:
+        if item.get("kind") == "shm_mut_temp" and type(item.get("pid")) is int:
+            if alive_check(item["pid"]):
+                active_item = dict(item)
+                active_item["active_owners"] = [f"pid:{item['pid']}"]
+                active.append(active_item)
+            else:
+                orphaned.append(item)
+            continue
+        owners = _match_active_snapshot_owners(item["name"], members)
+        if owners:
+            active_item = dict(item)
+            active_item["active_owners"] = owners
+            active.append(active_item)
+        else:
+            orphaned.append(item)
+    return orphaned, active
+
+
 def _scan_temp_residue(shm_dir: Path | None, snap_cache_dir: Path | None) -> list[dict[str, Any]]:
     residues: list[dict[str, Any]] = []
     if shm_dir is not None and shm_dir.exists():
@@ -760,17 +944,25 @@ def _scan_temp_residue(shm_dir: Path | None, snap_cache_dir: Path | None) -> lis
             if stat.S_ISDIR(st_shm.st_mode) and not stat.S_ISLNK(st_shm.st_mode):
                 with os.scandir(shm_dir) as it:
                     for entry in sorted(it, key=lambda e: e.name):
-                        if entry.name.startswith("cr_"):
-                            st = os.lstat(entry.path)
-                            residues.append(
-                                {
-                                    "kind": "shm_snapshot",
-                                    "path": entry.path,
-                                    "name": entry.name,
-                                    "is_dir": stat.S_ISDIR(st.st_mode),
-                                    "mtime": int(st.st_mtime),
-                                }
-                            )
+                        mut_match = _MUT_TEMP_DIR_RE.match(entry.name)
+                        if not (entry.name.startswith("cr_") or mut_match is not None):
+                            continue
+                        st = os.lstat(entry.path)
+                        is_dir = stat.S_ISDIR(st.st_mode) and not stat.S_ISLNK(st.st_mode)
+                        byte_sz = _dir_regular_bytes_nofollow(Path(entry.path)) if is_dir else (
+                            int(st.st_size) if stat.S_ISREG(st.st_mode) else 0
+                        )
+                        rec: dict[str, Any] = {
+                            "kind": "shm_mut_temp" if mut_match is not None else "shm_snapshot",
+                            "path": entry.path,
+                            "name": entry.name,
+                            "is_dir": is_dir,
+                            "bytes": byte_sz,
+                            "mtime": int(st.st_mtime),
+                        }
+                        if mut_match is not None:
+                            rec["pid"] = int(mut_match.group(1))
+                        residues.append(rec)
         except OSError:
             pass
 
@@ -781,12 +973,17 @@ def _scan_temp_residue(shm_dir: Path | None, snap_cache_dir: Path | None) -> lis
                 with os.scandir(snap_cache_dir) as it:
                     for entry in sorted(it, key=lambda e: e.name):
                         st = os.lstat(entry.path)
+                        is_dir = stat.S_ISDIR(st.st_mode) and not stat.S_ISLNK(st.st_mode)
+                        byte_sz = _dir_regular_bytes_nofollow(Path(entry.path)) if is_dir else (
+                            int(st.st_size) if stat.S_ISREG(st.st_mode) else 0
+                        )
                         residues.append(
                             {
                                 "kind": "snap_cache",
                                 "path": entry.path,
                                 "name": entry.name,
-                                "is_dir": stat.S_ISDIR(st.st_mode),
+                                "is_dir": is_dir,
+                                "bytes": byte_sz,
                                 "mtime": int(st.st_mtime),
                             }
                         )
@@ -808,13 +1005,14 @@ def run_scan(
     skip_temp_scan: bool = False,
     max_window: int = DEFAULT_MAX_WINDOW,
     advance: bool = False,
+    pid_alive_fn: Any = None,
 ) -> dict[str, Any]:
     """Execute one cursor-watermarked Kaizen scan over `[watermark+1 .. head]`."""
     _require(type(max_window) is int and max_window >= 0, "INVALID_MAX_WINDOW", "max_window must be non-negative int")
     prev_wm = _load_watermark(watermark_file)
 
     board_events, head_seq, board_total_lines, scan_start_seq, members = _scan_board_window(
-        board_log, members_file, prev_wm["board_seq"], max_window
+        board_log, members_file, prev_wm["board_seq"], max_window, prev_lines=prev_wm["board_lines"]
     )
     transcript_events, head_t_line, head_step, scan_start_t_line, rotated = _scan_transcript_window(
         transcript, prev_wm["transcript_line"], prev_wm["transcript_step_index"], max_window
@@ -825,7 +1023,10 @@ def run_scan(
 
     eff_shm = None if skip_temp_scan else (shm_dir if shm_dir is not None else _default_shm_dir())
     eff_snap = None if skip_temp_scan else (snap_cache_dir if snap_cache_dir is not None else _default_snap_cache_dir())
-    temp_residues = _scan_temp_residue(eff_shm, eff_snap)
+    raw_temp_residues = _scan_temp_residue(eff_shm, eff_snap)
+    temp_residues, active_temp_snapshots = _classify_temp_residues(
+        raw_temp_residues, members, pid_alive_fn=pid_alive_fn
+    )
 
     # K-01: Inline Coordinator Bloat (CS-29: > 4096 bytes OR > 40 lines inline)
     k01_tool_events = 0
@@ -1082,9 +1283,15 @@ def run_scan(
             "thresholds": {"stall_seconds": K06_STALL_SECONDS},
             "metrics": {
                 "orphaned_temp_count": len(temp_residues),
+                "orphaned_temp_bytes": sum(int(item.get("bytes", 0)) for item in temp_residues),
+                "active_temp_count": len(active_temp_snapshots),
                 "silent_stall_count": len(k06_stalls),
             },
-            "evidence": {"temp_residues": temp_residues[:15], "silent_stalls": k06_stalls[:10]},
+            "evidence": {
+                "temp_residues": temp_residues[:15],
+                "active_temp_snapshots": active_temp_snapshots[:15],
+                "silent_stalls": k06_stalls[:10],
+            },
         },
     }
 
@@ -1295,8 +1502,9 @@ def run_self_test() -> dict[str, Any]:
         shm_dir.mkdir()
         snap_dir.mkdir()
 
-        # 1. Clean baseline fixture -> 0 triggers
+        # 1. Clean baseline fixture (with live auditor snapshot) -> 0 triggers
         clean_board = tmp / "clean_board.jsonl"
+        clean_members = tmp / "clean_members.json"
         clean_t = tmp / "clean_t.jsonl"
         clean_aud = tmp / "clean_aud"
         clean_shm = tmp / "clean_shm"
@@ -1305,6 +1513,14 @@ def run_self_test() -> dict[str, Any]:
         clean_aud.mkdir()
         clean_shm.mkdir()
         clean_snap.mkdir()
+        (clean_shm / "cr_s902_live").mkdir()
+        (clean_shm / f"fast_mut_{os.getpid()}_live").mkdir()
+        _require(_is_pid_alive(os.getpid()) is True, "SELF_TEST_FAILED", "live PID probe returned False")
+        _require(_is_pid_alive(0) is False and _is_pid_alive(-1) is False, "SELF_TEST_FAILED", "non-positive PID probe must return False")
+        clean_members.write_text(
+            json.dumps({"members": {"s902-ext-auditor": {"phase": "RUNNING", "killed": False}}}) + "\n",
+            encoding="utf-8",
+        )
         clean_board.write_text(
             json.dumps({"seq": 1, "agent": "coordinator", "text": "Assign @w1 check", "time": "2026-11-27 01:00:00"}) + "\n",
             encoding="utf-8",
@@ -1316,6 +1532,7 @@ def run_self_test() -> dict[str, Any]:
         clean_scan = run_scan(
             watermark_file=clean_wm,
             board_log=clean_board,
+            members_file=clean_members,
             transcript=clean_t,
             audit_dir=clean_aud,
             shm_dir=clean_shm,
@@ -1323,11 +1540,14 @@ def run_self_test() -> dict[str, Any]:
             advance=True,
         )
         _require(clean_scan["triggered_ids"] == [], "SELF_TEST_FAILED", f"clean fixture triggered unexpectedly: {clean_scan['triggered_ids']}")
+        _require(clean_scan["detectors"]["K-06"]["metrics"]["active_temp_count"] == 2, "SELF_TEST_FAILED", "active auditor/mutator snapshots were not tracked")
+        _require(clean_scan["detectors"]["K-06"]["metrics"]["orphaned_temp_count"] == 0, "SELF_TEST_FAILED", "active auditor snapshot flagged as orphaned")
 
         # 2. Strict cursor monotonicity: second run on unchanged head returns 0 new items!
         second_scan = run_scan(
             watermark_file=clean_wm,
             board_log=clean_board,
+            members_file=clean_members,
             transcript=clean_t,
             audit_dir=clean_aud,
             shm_dir=clean_shm,
@@ -1339,9 +1559,52 @@ def run_self_test() -> dict[str, Any]:
         _require(second_scan["cursor"]["new_transcript_events"] == 0, "SELF_TEST_FAILED", "transcript cursor rescanned")
         _require(second_scan["cursor"]["new_audit_files"] == 0, "SELF_TEST_FAILED", "audit cursor rescanned")
 
+        # 2b. Delta streaming append & transcript rotation check
+        with clean_board.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"seq": 2, "agent": "coordinator", "text": "Ping @w1", "time": "2026-11-27 01:00:05"}) + "\n")
+        with clean_t.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"step_index": 2, "type": "PLANNER_RESPONSE", "input_tokens": 1100, "cache_read_tokens": 2100, "created_at": "2026-11-27T01:00:05Z"}) + "\n")
+        delta_scan = run_scan(
+            watermark_file=clean_wm,
+            board_log=clean_board,
+            members_file=clean_members,
+            transcript=clean_t,
+            audit_dir=clean_aud,
+            shm_dir=clean_shm,
+            snap_cache_dir=clean_snap,
+            advance=True,
+        )
+        _require(delta_scan["cursor"]["new_board_events"] == 1, "SELF_TEST_FAILED", f"expected 1 delta board event, got {delta_scan['cursor']}")
+        _require(delta_scan["cursor"]["new_transcript_events"] == 1, "SELF_TEST_FAILED", f"expected 1 delta transcript event, got {delta_scan['cursor']}")
+        clean_t.write_text(
+            json.dumps({"step_index": 1, "type": "PLANNER_RESPONSE", "input_tokens": 500, "cache_read_tokens": 500, "created_at": "2026-11-27T01:01:00Z"}) + "\n",
+            encoding="utf-8",
+        )
+        rot_scan = run_scan(
+            watermark_file=clean_wm,
+            board_log=clean_board,
+            members_file=clean_members,
+            transcript=clean_t,
+            audit_dir=clean_aud,
+            shm_dir=clean_shm,
+            snap_cache_dir=clean_snap,
+            advance=True,
+        )
+        _require(rot_scan["cursor"]["transcript_rotated"] is True, "SELF_TEST_FAILED", "transcript rotation not detected")
+        _require(rot_scan["cursor"]["new_transcript_events"] == 1, "SELF_TEST_FAILED", "rotated transcript line missed")
+
         # 3. Synthetic detection of ALL K-01..K-06
         members_path.write_text(
-            json.dumps({"members": {"worker-a": {"phase": "RUNNING", "killed": False}}}) + "\n",
+            json.dumps(
+                {
+                    "members": {
+                        "worker-a": {"phase": "RUNNING", "killed": False},
+                        "monitor": {"phase": "RUNNING", "killed": False},
+                        "s901-ext-auditor": {"phase": "KILLED", "killed": True},
+                    }
+                }
+            )
+            + "\n",
             encoding="utf-8",
         )
         board_rows = [
@@ -1356,6 +1619,12 @@ def run_self_test() -> dict[str, Any]:
                 "agent": "worker-a",
                 "text": "@coordinator [done] verify.py mutate completed in 15 min (195000 tokens); cs-28 violation missing turn-0 interposition",
                 "time": "2026-11-27 01:15:00",
+            },
+            {
+                "seq": 12,
+                "agent": "monitor",
+                "text": "@coordinator Swarm check: peer parked without posting [done].",
+                "time": "2026-11-27 01:15:05",
             },
         ]
         board_path.write_text("\n".join(json.dumps(r) for r in board_rows) + "\n", encoding="utf-8")
@@ -1391,6 +1660,9 @@ def run_self_test() -> dict[str, Any]:
             encoding="utf-8",
         )
         (shm_dir / "cr_s901_orphan").mkdir()
+        dead_mut = shm_dir / "aletheia_mut_99999999_dead"
+        dead_mut.mkdir()
+        (dead_mut / "payload.bin").write_bytes(b"x" * 128)
         (snap_dir / "s901-audit").mkdir()
 
         synth_scan = run_scan(
@@ -1402,12 +1674,25 @@ def run_self_test() -> dict[str, Any]:
             shm_dir=shm_dir,
             snap_cache_dir=snap_dir,
             advance=True,
+            pid_alive_fn=lambda pid: pid == os.getpid(),
         )
         expected_ids = ["K-01", "K-02", "K-03", "K-04", "K-05", "K-06"]
         _require(
             synth_scan["triggered_ids"] == expected_ids,
             "SELF_TEST_FAILED",
             f"synthetic detectors mismatch: got {synth_scan['triggered_ids']} != {expected_ids}",
+        )
+        unretired = [w["agent"] for w in synth_scan["detectors"]["K-02"]["evidence"]["unretired_done_workers"]]
+        _require(unretired == ["worker-a"], "SELF_TEST_FAILED", f"expected only worker-a unretired, got {unretired}")
+        _require(
+            synth_scan["detectors"]["K-06"]["metrics"]["orphaned_temp_count"] == 3,
+            "SELF_TEST_FAILED",
+            "killed worker snapshots / dead mutators were not counted as orphaned",
+        )
+        _require(
+            synth_scan["detectors"]["K-06"]["metrics"]["orphaned_temp_bytes"] >= 128,
+            "SELF_TEST_FAILED",
+            "orphaned temp bytes did not include dead mutator payload",
         )
 
         # Verify cursor monotonicity on synthetic fixture too
@@ -1512,7 +1797,8 @@ class _KaizenArgumentParser(argparse.ArgumentParser):
 
 def _build_parser() -> _KaizenArgumentParser:
     parser = _KaizenArgumentParser(
-        description="Cursor-watermarked rolling-window Kaizen session scanner & fail-closed backup/rollback tool."
+        description="Cursor-watermarked rolling-window Kaizen session scanner & fail-closed backup/rollback tool.",
+        allow_abbrev=False,
     )
     parser.add_argument("--watermark-file", type=Path, help="Cursor watermark JSON file.")
     parser.add_argument("--board-log", type=Path, help="Swarm board JSONL log path.")

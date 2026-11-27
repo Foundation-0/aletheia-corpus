@@ -21,16 +21,17 @@ from typing import Any
 REMINDER_TEXT = (
     "[aletheia-research post-compaction re-anchor] A new context compaction checkpoint "
     "was detected. Before launching new tracks, writing reports, or opening PRs, "
-    "immediately loop back to The Aletheia Method (Section 4 of `aletheia-research/SKILL.md`): "
-    "(1) re-read `SKILL.md` + `QUICK_REFERENCE.md` and any workspace-local runbook/living ledger; "
-    "(2) check `cartography/frontier_portals.md` and `verification/AUDIT_LOG.md` for CS-01..CS-30 drift "
-    "(run `aletheia diagnose` if in an expedition); "
+    "immediately loop back to The Aletheia Method (Section 4 of `skills/aletheia-research/SKILL.md`): "
+    "(1) keep orchestrator reads bounded (<=40 lines / <=4096 B per CS-29) by offloading full re-reads "
+    "of `skills/aletheia-research/SKILL.md`, `skills/aletheia-research/references/QUICK_REFERENCE.md`, "
+    "`cartography/frontier_portals.md`, `verification/AUDIT_LOG.md`, and `aletheia diagnose` sweeps to a "
+    "fresh 0-context ephemeral `thin-worker` (`hydrogen-xhigh`, returning <=8 lines + disk paths + SHA-256s) "
+    "or reading targeted <=40-line slices; when parsing truncated `steps/*/output.txt` overflow files, "
+    "strip the leading `Created At:`/`Completed At:` metadata lines before `json.loads()`; "
+    "(2) verify `CS-01..CS-30` drift, host resource limits, and live `isPrivate`/`state`/`headRefOid`; "
     "(3) actively document new findings/obstructions on disk and enforce SOP-17/SOP-20/SOP-21 context, cache, "
-    "thin-coordinator offload, and rolling-window Kaizen discipline (offload multi-file reads/edits, sweeps, "
-    "retrievals, and >40-line logs to fresh 0-context ephemeral hydrogen-xhigh workers returning <=8-line receipts "
-    "+ disk paths + SHA-256s and kill on [done]; keep manifests on disk, retire >150K idle workers, /compact "
-    "before long idle gaps, and run cursor-watermarked `kaizen_session_scanner.py` + ephemeral `kaizen-optimizer` "
-    "verified auto-fixes with fail-closed backup/rollback + 4-part notification cards without stalling); and "
+    "and rolling-window Kaizen discipline (kill [done] / >150K idle workers, run `kaizen_session_scanner.py` "
+    "+ ephemeral `kaizen-optimizer` verified auto-fixes with fail-closed backup/rollback without stalling); and "
     "(4) sync `Foundation-0/aletheia-corpus` immediately whenever a new finding is even suspected "
     "so traces are preserved against data loss (honoring strict secret scrubbing and privacy isolation)."
 )
@@ -180,7 +181,40 @@ def _read_stdin_nonblocking() -> str:
     return sys.stdin.read()
 
 
+def _self_test() -> dict[str, Any]:
+    if "skills/aletheia-research/references/QUICK_REFERENCE.md" not in REMINDER_TEXT:
+        raise ValueError("REMINDER_TEXT missing references/QUICK_REFERENCE.md path")
+    if "<=40 lines" not in REMINDER_TEXT or "Created At:" not in REMINDER_TEXT:
+        raise ValueError("REMINDER_TEXT missing CS-29 bounded re-anchor guard")
+    with tempfile.TemporaryDirectory(prefix="reanchor_selftest_") as tmp_str:
+        tpath = Path(tmp_str) / "transcript.jsonl"
+        tpath.write_text(
+            json.dumps({"type": "CHECKPOINT", "step_index": 7}) + "\n",
+            encoding="utf-8",
+        )
+        old_pd = os.environ.get("PLUGIN_DATA")
+        os.environ["PLUGIN_DATA"] = str(Path(tmp_str) / "state")
+        try:
+            r1 = process_event({"conversationId": "selftest-conv", "transcriptPath": str(tpath)})
+            r2 = process_event({"conversationId": "selftest-conv", "transcriptPath": str(tpath)})
+        finally:
+            if old_pd is None:
+                os.environ.pop("PLUGIN_DATA", None)
+            else:
+                os.environ["PLUGIN_DATA"] = old_pd
+        if "injectSteps" not in r1 or r2 != {}:
+            raise ValueError("checkpoint re-anchor idempotency check failed")
+    return {"schema": "aletheia.post_compaction_reanchor.self_test.v1", "passed": True}
+
+
 def main() -> int:
+    if len(sys.argv) == 2 and sys.argv[1] == "--self-test":
+        try:
+            sys.stdout.write(json.dumps(_self_test(), sort_keys=True) + "\n")
+            return 0
+        except Exception as exc:
+            sys.stderr.write(f"ERROR[SELF_TEST_FAILED]: {exc}\n")
+            return 2
     try:
         raw = _read_stdin_nonblocking()
         if not raw.strip():
