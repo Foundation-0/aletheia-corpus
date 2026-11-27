@@ -445,6 +445,7 @@ def run_self_test() -> dict[str, Any]:
     roles = list_roles(pdir)
     expected_roles = [
         "cartographer",
+        "corpus-compiler",
         "council-router",
         "kaizen-optimizer",
         "probe",

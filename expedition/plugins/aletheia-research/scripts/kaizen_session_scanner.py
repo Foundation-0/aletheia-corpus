@@ -51,6 +51,7 @@ AGENTS_MD_WARN_BYTES = 23_500
 K02_MAX_CONTEXT_TOKENS = 150_000
 K03_MIN_TRACKS = 2
 K04_MAX_MUTATE_SECONDS = 600
+K04_MAX_PROBE_WALL_SECONDS = 720
 K04_MIN_DELTA_ROUNDS = 2
 K06_STALL_SECONDS = 600
 
@@ -82,6 +83,26 @@ _BRIEF_LEAK_RE = re.compile(
 )
 _UNIX_HOME_PATH_PAT = chr(47) + "ho" + "me" + chr(47) + r"[A-Za-z0-9._-]+"
 _CLI_TIMEOUT_RETRY_RE = re.compile(r"(?:MUSE_(?:R\d+_)?RC=124|VIBE_(?:R\d+_)?RC=3\b|CLAUDE_(?:R\d+_)?RC=124)")
+_PROBE_CHURN_RE = re.compile(
+    r"(?:\[\s*PRIORITY\s+WRAP-UP\s+CHECK\s*\]|"
+    r"\biterating\s+for\s+~?\d+(?:\.\d+)?\s*(?:h(?=\d|\b|\s)|hrs?\b|hours?\b)|"
+    r"\bDO\s+NOT\s+start\s+another\s+full\s+GPU\s+re-?run\b|"
+    r"\b(?:[3-9]|\d{2,})\+?\s+(?:full\s+)?GPU\s+re-?runs?\b)",
+    re.IGNORECASE,
+)
+_PROBE_WALL_RE = re.compile(
+    r"(?:\bgpu_wall(?:_clock_s)?\s*[=:]\s*([0-9]+(?:\.[0-9]+)?)\s*s?"
+    r"(?:\s*(<=?|>=?)\s*([0-9]+(?:\.[0-9]+)?)\s*s?)?\b|"
+    r"\brun\s+took\s*`?~?([0-9]+(?:\.[0-9]+)?)\s*s?`?\s*\(`?(<=?|>=?)\s*([0-9]+(?:\.[0-9]+)?)\s*s?`?\))",
+    re.IGNORECASE,
+)
+_PROBE_TEARDOWN_ABORT_RE = re.compile(
+    r"(?:\bABORTED_AT_TEARDOWN\b|"
+    r"\[POST_VRAM\]\s*[0-9]+(?:\.[0-9]+)?\s*MiB\s*>\s*[0-9]+|"
+    r"\bPOST_TORCH_ALLOC\b[^\n]{0,80}>|"
+    r"\baborted\s+at\b[^\n]{0,120}\b(?:before\s+writing\s+STAGE1_VERDICT|memory_allocated\s*=\s*[1-9][0-9]*|POST_VRAM|teardown))",
+    re.IGNORECASE,
+)
 _MUTATE_HINT_RE = re.compile(
     r"(?:aletheia\s+(?:v\d+(?:\.\d+)*\s+)?mutate\b|--max-mutants\s+0|\bfast_mutate(?:\.py)?\b|\bmutate\s+completed\b)",
     re.IGNORECASE,
@@ -208,7 +229,7 @@ _QUOTA_EXHAUSTED_RE = re.compile(
 )
 _WORKER_ERR_NAME_RE = re.compile(r"Swarm\s+Worker\s+\(([a-z0-9][a-z0-9_-]*)\)", re.IGNORECASE)
 _KAIZEN_META_RE = re.compile(
-    r"(?:kaizen_session_scanner|K-01\.\.K-06|Domain-Silo / Depth-0 Miss|Kaizen Cycle #|Kaizen Notification Card)",
+    r"(?:kaizen_session_scanner|K-01\.\.K-06|Domain-Silo / Depth-0 Miss|Kaizen Cycle #|Kaizen Notification Card|\[FRESH\s+CYCLE-\d+\s+SIGNAL\b)",
     re.IGNORECASE,
 )
 
@@ -645,6 +666,7 @@ def _load_watermark(watermark_path: Path | None) -> dict[str, Any]:
         "transcript_line": 0,
         "transcript_step_index": 0,
         "audit_files": {},
+        "audit_glob": None,
         "last_event_timestamp": "",
         "last_finding_ids": [],
     }
@@ -676,6 +698,9 @@ def _load_watermark(watermark_path: Path | None) -> dict[str, Any]:
         _require(type(sz) is int and sz >= 0, "INVALID_WATERMARK_AUDITS", f"invalid size for {fname!r}")
         clean_audits[fname] = {"sha256": sha, "size": sz}
 
+    raw_glob = obj.get("audit_glob")
+    clean_glob: str | None = _validate_audit_glob(raw_glob) if raw_glob is not None else None
+
     last_ts = obj.get("last_event_timestamp", "")
     _require(type(last_ts) is str, "INVALID_WATERMARK", "last_event_timestamp must be str")
     last_ids = obj.get("last_finding_ids", [])
@@ -689,6 +714,7 @@ def _load_watermark(watermark_path: Path | None) -> dict[str, Any]:
         "transcript_line": obj["transcript_line"],
         "transcript_step_index": obj["transcript_step_index"],
         "audit_files": clean_audits,
+        "audit_glob": clean_glob,
         "last_event_timestamp": last_ts,
         "last_finding_ids": list(last_ids),
     }
@@ -1034,6 +1060,26 @@ def _extract_mutate_duration_seconds(text: str) -> int:
     return best
 
 
+def _extract_probe_wall_overrun(text: str) -> tuple[int, int] | None:
+    """Return `(measured_s, budget_s)` when a probe post reports GPU wall-clock exceeding budget."""
+    best: tuple[int, int] | None = None
+    for m in _PROBE_WALL_RE.finditer(text):
+        raw_measured = m.group(1) or m.group(4)
+        op = m.group(2) or m.group(5)
+        cap_raw = m.group(3) or m.group(6)
+        if raw_measured is None:
+            continue
+        measured_f = Fraction(raw_measured)
+        if op in ("<", "<=") and cap_raw is not None and measured_f <= Fraction(cap_raw):
+            continue
+        budget_f = Fraction(cap_raw) if cap_raw is not None else Fraction(K04_MAX_PROBE_WALL_SECONDS)
+        if measured_f > budget_f:
+            cand = (int(measured_f), int(budget_f))
+            if best is None or cand[0] > best[0]:
+                best = cand
+    return best
+
+
 def _match_active_snapshot_owners(entry_name: str, members: dict[str, dict[str, Any]]) -> list[str]:
     """Return active (non-killed) swarm members whose track or job tokens match a temp snapshot name."""
     if not members:
@@ -1226,14 +1272,132 @@ def reclaim_dead_shm_mutators(
     }
 
 
+def _read_ancestor_pids() -> set[int]:
+    """Return current PID and up to 32 `/proc/<pid>/stat` ancestor PIDs."""
+    ancestors: set[int] = set()
+    cur = os.getpid()
+    for _ in range(32):
+        if cur <= 1 or cur in ancestors:
+            break
+        ancestors.add(cur)
+        stat_path = Path(f"/proc/{cur}/stat")
+        try:
+            raw = stat_path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            break
+        rparen = raw.rfind(")")
+        if rparen < 0:
+            break
+        rest = raw[rparen + 2 :].split()
+        if len(rest) < 2:
+            break
+        try:
+            cur = int(rest[1])
+        except ValueError:
+            break
+    return ancestors
+
+
+def _collect_live_temp_proc_refs(
+    temp_roots: tuple[Path, ...],
+    *,
+    ignore_pids: set[int] | None = None,
+) -> list[tuple[int, tuple[str, ...]]]:
+    """Return `(pid, referenced_paths)` for live processes holding/referencing entries under `temp_roots`."""
+    if not temp_roots or not os.path.isdir("/proc"):
+        return []
+    root_pairs: list[tuple[str, str, re.Pattern[str]]] = []
+    for root in temp_roots:
+        r_str = os.path.normpath(str(root))
+        r_prefix = "/" if r_str == "/" else (r_str.rstrip("/") + "/")
+        rx = re.compile(re.escape(r_prefix) + r"[^\s\"'`;|&<>]+")
+        root_pairs.append((r_str, r_prefix, rx))
+
+    skip_pids = _read_ancestor_pids() if ignore_pids is None else set(ignore_pids)
+    out: list[tuple[int, tuple[str, ...]]] = []
+    try:
+        with os.scandir("/proc") as proc_it:
+            for entry in proc_it:
+                if not entry.name.isdigit():
+                    continue
+                pid = int(entry.name)
+                if pid in skip_pids:
+                    continue
+                proc_dir = Path(entry.path)
+                refs: set[str] = set()
+                try:
+                    cwd_tgt = os.path.normpath(os.readlink(proc_dir / "cwd"))
+                    for r_str, r_prefix, _ in root_pairs:
+                        if cwd_tgt == r_str or cwd_tgt.startswith(r_prefix):
+                            refs.add(cwd_tgt)
+                except OSError:
+                    pass
+                try:
+                    with os.scandir(proc_dir / "fd") as fd_it:
+                        for fd_entry in fd_it:
+                            try:
+                                fd_tgt = os.path.normpath(os.readlink(fd_entry.path))
+                            except OSError:
+                                continue
+                            for r_str, r_prefix, _ in root_pairs:
+                                if fd_tgt == r_str or fd_tgt.startswith(r_prefix):
+                                    refs.add(fd_tgt)
+                except OSError:
+                    pass
+                try:
+                    raw_cmd = (proc_dir / "cmdline").read_bytes()
+                except OSError:
+                    raw_cmd = b""
+                if raw_cmd:
+                    for part in raw_cmd.split(b"\x00"):
+                        if not part:
+                            continue
+                        arg = part.decode("utf-8", errors="replace")
+                        for _, r_prefix, rx in root_pairs:
+                            if r_prefix not in arg:
+                                continue
+                            for m in rx.finditer(arg):
+                                refs.add(os.path.normpath(m.group(0)))
+                if refs:
+                    out.append((pid, tuple(sorted(refs))))
+    except OSError:
+        return []
+    out.sort(key=lambda item: item[0])
+    return out
+
+
+def _match_live_proc_owners(
+    item_path: str,
+    proc_refs: list[tuple[int, tuple[str, ...]]],
+) -> list[str]:
+    """Return `pid:<n>` owner tags for live processes holding or referencing `item_path`."""
+    norm_item = os.path.normpath(item_path)
+    item_sub = "/" if norm_item == "/" else (norm_item.rstrip("/") + "/")
+    owners: list[str] = []
+    for pid, refs in proc_refs:
+        if any(ref == norm_item or ref.startswith(item_sub) for ref in refs):
+            owners.append(f"pid:{pid}")
+    return owners
+
+
 def _classify_temp_residues(
     residues: list[dict[str, Any]],
     members: dict[str, dict[str, Any]],
     *,
     pid_alive_fn: Any = None,
+    proc_refs_fn: Any = None,
+    temp_roots: tuple[Path, ...] = (),
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Split detected temp snapshots/mutators into orphaned residues vs active worker dirs."""
+    """Split detected temp snapshots/mutators into orphaned residues vs active worker/process paths."""
     alive_check = _is_pid_alive if pid_alive_fn is None else pid_alive_fn
+    has_non_mut = any(item.get("kind") != "shm_mut_temp" for item in residues)
+    live_proc_refs: list[tuple[int, tuple[str, ...]]] = []
+    if has_non_mut:
+        if proc_refs_fn is not None:
+            live_proc_refs = list(proc_refs_fn(temp_roots))
+        elif temp_roots:
+            live_proc_refs = _collect_live_temp_proc_refs(temp_roots)
+
     orphaned: list[dict[str, Any]] = []
     active: list[dict[str, Any]] = []
     for item in residues:
@@ -1246,9 +1410,11 @@ def _classify_temp_residues(
                 orphaned.append(item)
             continue
         owners = _match_active_snapshot_owners(item["name"], members)
-        if owners:
+        proc_owners = _match_live_proc_owners(str(item["path"]), live_proc_refs)
+        combined = list(dict.fromkeys([*owners, *proc_owners]))
+        if combined:
             active_item = dict(item)
-            active_item["active_owners"] = owners
+            active_item["active_owners"] = combined
             active.append(active_item)
         else:
             orphaned.append(item)
@@ -1318,7 +1484,7 @@ def run_scan(
     members_file: Path | None = None,
     transcript: Path | None = None,
     audit_dir: Path | None = None,
-    audit_glob: str = "AUDIT-*.md",
+    audit_glob: str | None = None,
     shm_dir: Path | None = None,
     snap_cache_dir: Path | None = None,
     agents_md: Path | None = None,
@@ -1326,10 +1492,14 @@ def run_scan(
     max_window: int = DEFAULT_MAX_WINDOW,
     advance: bool = False,
     pid_alive_fn: Any = None,
+    proc_refs_fn: Any = None,
 ) -> dict[str, Any]:
     """Execute one cursor-watermarked Kaizen scan over `[watermark+1 .. head]`."""
     _require(type(max_window) is int and max_window >= 0, "INVALID_MAX_WINDOW", "max_window must be non-negative int")
     prev_wm = _load_watermark(watermark_file)
+    eff_audit_glob = _validate_audit_glob(
+        audit_glob if audit_glob is not None else (prev_wm.get("audit_glob") or "AUDIT-*.md")
+    )
 
     agents_md_bytes: int | None = None
     agents_md_headroom: int | None = None
@@ -1345,14 +1515,19 @@ def run_scan(
         transcript, prev_wm["transcript_line"], prev_wm["transcript_step_index"], max_window
     )
     new_audits, updated_audit_map = _scan_audit_dir_incremental(
-        audit_dir, prev_wm["audit_files"], audit_glob=audit_glob
+        audit_dir, prev_wm["audit_files"], audit_glob=eff_audit_glob
     )
 
     eff_shm = None if skip_temp_scan else (shm_dir if shm_dir is not None else _default_shm_dir())
     eff_snap = None if skip_temp_scan else (snap_cache_dir if snap_cache_dir is not None else _default_snap_cache_dir())
     raw_temp_residues = _scan_temp_residue(eff_shm, eff_snap)
+    temp_roots = tuple(p for p in (eff_shm, eff_snap) if p is not None)
     temp_residues, active_temp_snapshots = _classify_temp_residues(
-        raw_temp_residues, members, pid_alive_fn=pid_alive_fn
+        raw_temp_residues,
+        members,
+        pid_alive_fn=pid_alive_fn,
+        proc_refs_fn=proc_refs_fn,
+        temp_roots=temp_roots,
     )
 
     # K-01: Inline Coordinator Bloat (CS-29: > 4096 bytes OR > 40 lines inline OR traceback/inline-python loops / AGENTS.md headroom)
@@ -1377,6 +1552,9 @@ def run_scan(
     k03_brief_leaks: list[dict[str, Any]] = []
     k04_slow_mutates: list[dict[str, Any]] = []
     k04_cli_timeout_retries: list[dict[str, Any]] = []
+    k04_probe_churn: list[dict[str, Any]] = []
+    k04_probe_wall_overruns: list[dict[str, Any]] = []
+    k04_probe_teardown_aborts: list[dict[str, Any]] = []
     k05_misses: list[dict[str, Any]] = []
     k06_stalls: list[dict[str, Any]] = []
     k06_wait_gaps: list[dict[str, Any]] = []
@@ -1388,6 +1566,7 @@ def run_scan(
     last_event_ts = prev_wm["last_event_timestamp"]
     prev_t_epoch: int | None = None
     prev_was_swarm_wait = False
+    prev_was_parked_reply = False
 
     for lineno, ev in transcript_events:
         if ev.get("type") == "CHECKPOINT":
@@ -1395,23 +1574,42 @@ def run_scan(
         ts_str = ev.get("created_at")
         if type(ts_str) is str and ts_str > last_event_ts:
             last_event_ts = ts_str
+        content_txt = ev.get("content") if type(ev.get("content")) is str else ""
         epoch = _parse_ts_epoch_seconds(ts_str)
+        is_monotonic = epoch is None or prev_t_epoch is None or epoch >= prev_t_epoch
         if epoch is not None:
             if prev_t_epoch is None:
                 prev_t_epoch = epoch
                 prev_was_swarm_wait = False
+                prev_was_parked_reply = False
             elif epoch >= prev_t_epoch:
-                if prev_was_swarm_wait and epoch > prev_t_epoch:
+                deliberate_parked_reply = (
+                    prev_was_parked_reply
+                    and ev.get("type") in ("SYSTEM_MESSAGE", "USER_INPUT")
+                    and not _OOM_CRASH_RE.search(content_txt)
+                    and not _QUOTA_EXHAUSTED_RE.search(content_txt)
+                )
+                is_deliberate_wait = prev_was_swarm_wait or deliberate_parked_reply
+                if is_deliberate_wait and epoch > prev_t_epoch:
                     wait_intervals.append((prev_t_epoch, epoch))
                 if epoch - prev_t_epoch > K06_STALL_SECONDS:
                     gap_s = epoch - prev_t_epoch
-                    if prev_was_swarm_wait:
+                    if is_deliberate_wait:
                         wait_window_durations.append(gap_s)
                         k06_wait_gaps.append({"source": "transcript", "line": lineno, "gap_seconds": gap_s})
                     else:
                         k06_stalls.append({"source": "transcript", "line": lineno, "gap_seconds": gap_s})
                 prev_t_epoch = epoch
                 prev_was_swarm_wait = False
+                prev_was_parked_reply = False
+
+        if (
+            is_monotonic
+            and ev.get("type") == "PLANNER_RESPONSE"
+            and bool(content_txt.strip())
+            and not ev.get("tool_calls")
+        ):
+            prev_was_parked_reply = True
 
         is_tool, payload = _extract_tool_payload(ev)
         if is_tool:
@@ -1430,7 +1628,7 @@ def run_scan(
                         "lines": p_lines,
                     }
                 )
-            if _SWARM_WAIT_RECEIPT_RE.search(payload):
+            if is_monotonic and _SWARM_WAIT_RECEIPT_RE.search(payload):
                 prev_was_swarm_wait = True
             if _INLINE_TRACEBACK_RE.search(payload) and not _KAIZEN_META_RE.search(payload):
                 k01_traceback_count += 1
@@ -1569,6 +1767,39 @@ def run_scan(
                 k02_worker_token_mentions.append({"seq": seq, "agent": agent, "tokens": val})
 
         is_kaizen_or_carto = agent.startswith(("kaizen-", "cartographer-")) or bool(_KAIZEN_META_RE.search(text))
+        is_brief_msg = (ev.get("kind") == "brief") or (agent == "coordinator" and "Load `" in text)
+        if not is_kaizen_or_carto and not is_brief_msg:
+            churn_m = _PROBE_CHURN_RE.search(text)
+            if churn_m is not None:
+                k04_probe_churn.append(
+                    {
+                        "source": "board",
+                        "seq": seq,
+                        "agent": agent,
+                        "signal": churn_m.group(0),
+                    }
+                )
+            wall_over = _extract_probe_wall_overrun(text)
+            if wall_over is not None:
+                k04_probe_wall_overruns.append(
+                    {
+                        "source": "board",
+                        "seq": seq,
+                        "agent": agent,
+                        "seconds": wall_over[0],
+                        "budget_seconds": wall_over[1],
+                    }
+                )
+            teardown_m = _PROBE_TEARDOWN_ABORT_RE.search(text)
+            if teardown_m is not None:
+                k04_probe_teardown_aborts.append(
+                    {
+                        "source": "board",
+                        "seq": seq,
+                        "agent": agent,
+                        "signal": teardown_m.group(0),
+                    }
+                )
         if not is_kaizen_or_carto and _BRIEF_LEAK_RE.search(text):
             k03_brief_leaks.append({"source": "board", "seq": seq, "agent": agent})
         if not is_kaizen_or_carto and _OOM_CRASH_RE.search(text):
@@ -1601,7 +1832,7 @@ def run_scan(
             ):
                 k05_misses.append({"source": "board", "seq": seq, "agent": agent, "kind": "portal_missing_interpose"})
 
-        prev_b_was_brief = (ev.get("kind") == "brief") or (agent == "coordinator" and "Load `" in text)
+        prev_b_was_brief = is_brief_msg
 
     for agent, done_seq in sorted(done_by_agent.items()):
         m_info = members.get(agent)
@@ -1759,20 +1990,37 @@ def run_scan(
         },
         "K-04": {
             "name": "Premature Ceremony / Slow Mutation Loop",
-            "triggered": bool(k04_slow_mutates or k04_multi_delta or k04_cli_timeout_retries),
+            "triggered": bool(
+                k04_slow_mutates
+                or k04_multi_delta
+                or k04_cli_timeout_retries
+                or k04_probe_churn
+                or k04_probe_wall_overruns
+                or k04_probe_teardown_aborts
+            ),
             "severity": "HIGH"
-            if k04_slow_mutates
-            else ("MED" if (k04_multi_delta or k04_cli_timeout_retries) else "OK"),
-            "thresholds": {"max_mutate_seconds": K04_MAX_MUTATE_SECONDS, "min_delta_rounds": K04_MIN_DELTA_ROUNDS},
+            if (k04_slow_mutates or k04_probe_churn or k04_probe_teardown_aborts)
+            else ("MED" if (k04_multi_delta or k04_cli_timeout_retries or k04_probe_wall_overruns) else "OK"),
+            "thresholds": {
+                "max_mutate_seconds": K04_MAX_MUTATE_SECONDS,
+                "max_probe_wall_seconds": K04_MAX_PROBE_WALL_SECONDS,
+                "min_delta_rounds": K04_MIN_DELTA_ROUNDS,
+            },
             "metrics": {
                 "slow_mutate_count": len(k04_slow_mutates),
                 "multi_delta_track_count": len(k04_multi_delta),
                 "cli_timeout_retry_count": k04_cli_retry_total,
+                "probe_rerun_churn_count": len(k04_probe_churn),
+                "probe_wall_overrun_count": len(k04_probe_wall_overruns),
+                "probe_teardown_abort_count": len(k04_probe_teardown_aborts),
             },
             "evidence": {
                 "slow_mutates": k04_slow_mutates[:10],
                 "multi_delta_tracks": k04_multi_delta,
                 "cli_timeout_retries": k04_cli_timeout_retries[:10],
+                "probe_rerun_churn": k04_probe_churn[:10],
+                "probe_wall_overruns": k04_probe_wall_overruns[:10],
+                "probe_teardown_aborts": k04_probe_teardown_aborts[:10],
             },
         },
         "K-05": {
@@ -1818,6 +2066,7 @@ def run_scan(
         "transcript_line": head_t_line,
         "transcript_step_index": head_step,
         "audit_files": updated_audit_map,
+        "audit_glob": eff_audit_glob,
         "last_event_timestamp": last_event_ts,
         "last_finding_ids": triggered_ids,
     }
@@ -2239,6 +2488,384 @@ def run_self_test() -> dict[str, Any]:
             f"uncovered board stall negative control failed: {stall_scan['detectors']['K-06']}",
         )
 
+        # 2d. Parked user-facing PLANNER_RESPONSE + swarm_wait overlap + negative controls
+        pr_board = tmp / "pr_board.jsonl"
+        pr_board.write_text(
+            "\n".join(
+                [
+                    json.dumps({"seq": 200, "agent": "kaizen-v9", "text": "@coordinator [done] Cycle #9.", "time": "2026-11-27 06:23:23"}),
+                    json.dumps({"seq": 201, "agent": "coordinator", "kind": "brief", "text": "@corpus-p77 Sync wave.", "time": "2026-11-27 07:00:52"}),
+                ]
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        pr_t = tmp / "pr_t.jsonl"
+        pr_t.write_text(
+            "\n".join(
+                [
+                    json.dumps({"step_index": 1, "type": "GENERIC", "content": '{"messages":[{"seq":200}]}', "created_at": "2026-11-27T12:23:29Z"}),
+                    json.dumps({"step_index": 2, "type": "PLANNER_RESPONSE", "content": "Cycle #9 summary delivered to user.", "created_at": "2026-11-27T12:23:41Z"}),
+                    json.dumps({"step_index": 3, "type": "SYSTEM_MESSAGE", "content": "[HYPERSPHERIC WATCHDOG] Check board.", "created_at": "2026-11-27T12:45:22Z"}),
+                    json.dumps({"step_index": 4, "type": "GENERIC", "content": "Waiting for a message that calls on you by name", "created_at": "2026-11-27T12:45:45Z"}),
+                    json.dumps({"step_index": 5, "type": "SYSTEM_MESSAGE", "content": "[HYPERSPHERIC WATCHDOG] Wakeup.", "created_at": "2026-11-27T13:00:21Z"}),
+                ]
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        pr_scan = run_scan(
+            watermark_file=tmp / "pr_wm.json",
+            board_log=pr_board,
+            transcript=pr_t,
+            skip_temp_scan=True,
+        )
+        _require(
+            pr_scan["detectors"]["K-06"]["triggered"] is False
+            and pr_scan["detectors"]["K-06"]["metrics"]["silent_stall_count"] == 0
+            and pr_scan["detectors"]["K-06"]["metrics"]["wait_gap_count"] == 3,
+            "SELF_TEST_FAILED",
+            f"parked PLANNER_RESPONSE + swarm_wait overlap failed: {pr_scan['detectors']['K-06']}",
+        )
+
+        # Negative controls: PLANNER_RESPONSE with tool_calls OR woken by OOM crash MUST fire silent_stall
+        pr_neg_t = tmp / "pr_neg_t.jsonl"
+        pr_neg_t.write_text(
+            "\n".join(
+                [
+                    json.dumps({"step_index": 1, "type": "PLANNER_RESPONSE", "content": "", "tool_calls": [{"name": "run_command"}], "created_at": "2026-11-27T12:00:00Z"}),
+                    json.dumps({"step_index": 2, "type": "SYSTEM_MESSAGE", "content": "Wakeup after stalled tool call", "created_at": "2026-11-27T12:20:00Z"}),
+                    json.dumps({"step_index": 3, "type": "PLANNER_RESPONSE", "content": "Delivered summary.", "created_at": "2026-11-27T12:21:00Z"}),
+                    json.dumps({"step_index": 4, "type": "USER_INPUT", "content": "terminal crashed due to systemd-oomd kill, rebooted", "created_at": "2026-11-27T12:40:00Z"}),
+                ]
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        pr_neg_scan = run_scan(
+            watermark_file=tmp / "pr_neg_wm.json",
+            transcript=pr_neg_t,
+            skip_temp_scan=True,
+        )
+        _require(
+            pr_neg_scan["detectors"]["K-06"]["triggered"] is True
+            and pr_neg_scan["detectors"]["K-06"]["metrics"]["silent_stall_count"] == 2
+            and pr_neg_scan["detectors"]["K-06"]["metrics"]["oom_crash_count"] == 1,
+            "SELF_TEST_FAILED",
+            f"PLANNER_RESPONSE negative controls failed: {pr_neg_scan['detectors']['K-06']}",
+        )
+
+        # 2e. K-04 probe GPU rerun churn positive control & brief/kaizen-meta negative controls
+        churn_pos_board = tmp / "churn_pos_board.jsonl"
+        churn_pos_board.write_text(
+            json.dumps(
+                {
+                    "seq": 300,
+                    "agent": "coordinator",
+                    "text": "@s905-run [PRIORITY WRAP-UP CHECK] You've been iterating for ~2h45m (step 855). DO NOT start another full GPU re-run!",
+                    "time": "2026-11-27 08:00:42",
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        churn_pos_scan = run_scan(
+            watermark_file=tmp / "churn_pos_wm.json",
+            board_log=churn_pos_board,
+            skip_temp_scan=True,
+        )
+        _require(
+            churn_pos_scan["detectors"]["K-04"]["triggered"] is True
+            and churn_pos_scan["detectors"]["K-04"]["severity"] == "HIGH"
+            and churn_pos_scan["detectors"]["K-04"]["metrics"]["probe_rerun_churn_count"] == 1,
+            "SELF_TEST_FAILED",
+            f"K-04 probe churn positive control failed: {churn_pos_scan['detectors']['K-04']}",
+        )
+
+        churn_neg_board = tmp / "churn_neg_board.jsonl"
+        churn_neg_board.write_text(
+            "\n".join(
+                [
+                    json.dumps(
+                        {
+                            "seq": 301,
+                            "agent": "coordinator",
+                            "kind": "brief",
+                            "text": "@s906-run Load profiles/probe.md. Do NOT iterate endlessly; Run ONE clean live GPU pass.",
+                            "time": "2026-11-27 08:11:51",
+                        }
+                    ),
+                    json.dumps(
+                        {
+                            "seq": 302,
+                            "agent": "kaizen-v11",
+                            "text": "@coordinator [done] Kaizen Cycle #11: s905-run ran 2h55m and 3+ full GPU re-runs.",
+                            "time": "2026-11-27 08:20:00",
+                        }
+                    ),
+                ]
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        churn_neg_scan = run_scan(
+            watermark_file=tmp / "churn_neg_wm.json",
+            board_log=churn_neg_board,
+            skip_temp_scan=True,
+        )
+        _require(
+            churn_neg_scan["detectors"]["K-04"]["triggered"] is False
+            and churn_neg_scan["detectors"]["K-04"]["metrics"]["probe_rerun_churn_count"] == 0,
+            "SELF_TEST_FAILED",
+            f"K-04 probe churn negative control failed: {churn_neg_scan['detectors']['K-04']}",
+        )
+
+        # 2f. K-04 probe GPU wall-clock overrun positive/negative controls & audit_glob watermark persistence
+        wall_pos_board = tmp / "wall_pos_board.jsonl"
+        wall_pos_board.write_text(
+            json.dumps(
+                {
+                    "seq": 310,
+                    "agent": "s907-run",
+                    "text": "@coordinator [done] KILL_FALSIFIED: gpu_wall=2831.75 s > 720 s on 80W laptop.",
+                    "time": "2026-11-27 09:15:35",
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        wall_pos_scan = run_scan(
+            watermark_file=tmp / "wall_pos_wm.json",
+            board_log=wall_pos_board,
+            skip_temp_scan=True,
+        )
+        _require(
+            wall_pos_scan["detectors"]["K-04"]["triggered"] is True
+            and wall_pos_scan["detectors"]["K-04"]["severity"] == "MED"
+            and wall_pos_scan["detectors"]["K-04"]["metrics"]["probe_wall_overrun_count"] == 1
+            and wall_pos_scan["detectors"]["K-04"]["evidence"]["probe_wall_overruns"][0]["seconds"] == 2831
+            and wall_pos_scan["detectors"]["K-04"]["evidence"]["probe_wall_overruns"][0]["budget_seconds"] == 720,
+            "SELF_TEST_FAILED",
+            f"K-04 probe wall overrun positive control failed: {wall_pos_scan['detectors']['K-04']}",
+        )
+
+        wall_neg_board = tmp / "wall_neg_board.jsonl"
+        wall_neg_board.write_text(
+            "\n".join(
+                [
+                    json.dumps(
+                        {
+                            "seq": 311,
+                            "agent": "s908-run",
+                            "text": "@coordinator [done] PASS: gpu_wall=410.2 s <= 720 s; alt budget gpu_wall=800 s <= 900 s.",
+                            "time": "2026-11-27 09:16:00",
+                        }
+                    ),
+                    json.dumps(
+                        {
+                            "seq": 312,
+                            "agent": "coordinator",
+                            "kind": "brief",
+                            "text": "@s909-prep Avoid gpu_wall=2831.75 s > 720 s from prior run.",
+                            "time": "2026-11-27 09:16:10",
+                        }
+                    ),
+                    json.dumps(
+                        {
+                            "seq": 313,
+                            "agent": "kaizen-v12",
+                            "text": "@coordinator [done] Kaizen Cycle #12: s907-run logged gpu_wall=2831.75 s > 720 s.",
+                            "time": "2026-11-27 09:17:00",
+                        }
+                    ),
+                ]
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        wall_neg_scan = run_scan(
+            watermark_file=tmp / "wall_neg_wm.json",
+            board_log=wall_neg_board,
+            skip_temp_scan=True,
+        )
+        _require(
+            wall_neg_scan["detectors"]["K-04"]["triggered"] is False
+            and wall_neg_scan["detectors"]["K-04"]["metrics"]["probe_wall_overrun_count"] == 0,
+            "SELF_TEST_FAILED",
+            f"K-04 probe wall overrun negative control failed: {wall_neg_scan['detectors']['K-04']}",
+        )
+
+        glob_aud = tmp / "glob_aud"
+        glob_aud.mkdir()
+        (glob_aud / "AUDIT-OLD-LEGACY.md").write_text("O_NOFOLLOW\n", encoding="utf-8")
+        (glob_aud / "AUDIT-S901-CURRENT.md").write_text("clean\n", encoding="utf-8")
+        glob_wm = tmp / "glob_wm.json"
+        glob_scan_1 = run_scan(
+            watermark_file=glob_wm,
+            audit_dir=glob_aud,
+            audit_glob="AUDIT-S90*.md",
+            skip_temp_scan=True,
+            advance=True,
+        )
+        _require(
+            glob_scan_1["cursor"]["new_audit_files"] == 1
+            and glob_scan_1["watermark"]["audit_glob"] == "AUDIT-S90*.md",
+            "SELF_TEST_FAILED",
+            f"audit_glob initial scoped scan failed: {glob_scan_1['cursor']}",
+        )
+        glob_scan_2 = run_scan(
+            watermark_file=glob_wm,
+            audit_dir=glob_aud,
+            skip_temp_scan=True,
+            advance=True,
+        )
+        _require(
+            glob_scan_2["cursor"]["new_audit_files"] == 0
+            and glob_scan_2["watermark"]["audit_glob"] == "AUDIT-S90*.md",
+            "SELF_TEST_FAILED",
+            f"audit_glob watermark inheritance failed (rescanned legacy files): {glob_scan_2['cursor']}",
+        )
+
+        # 2g. K-04 probe pre-verdict teardown-abort & `run took` wall overrun controls
+        td_pos_board = tmp / "td_pos_board.jsonl"
+        td_pos_board.write_text(
+            "\n".join(
+                [
+                    json.dumps(
+                        {
+                            "seq": 320,
+                            "agent": "s910-run",
+                            "text": (
+                                "@coordinator Pass completed, then aborted at **L2696 (`[POST_VRAM] 257.0 MiB > 50.0`)** "
+                                "BEFORE writing `STAGE1_VERDICT.json`; run took `~750s` (`> 720s`)."
+                            ),
+                            "time": "2026-11-27 09:44:03",
+                        }
+                    ),
+                    json.dumps(
+                        {
+                            "seq": 321,
+                            "agent": "s910-run",
+                            "text": "@coordinator [done] Opt-1 `ABORTED_AT_TEARDOWN` logged cleanly.",
+                            "time": "2026-11-27 09:45:56",
+                        }
+                    ),
+                    json.dumps(
+                        {
+                            "seq": 322,
+                            "agent": "s911-run",
+                            "text": (
+                                "@coordinator [blocker] Pass (`~799s <= 900s`) aborted at **L4437 "
+                                "(`memory_allocated=819712 != 0`)** BEFORE writing `STAGE1_VERDICT.json`."
+                            ),
+                            "time": "2026-11-27 10:15:58",
+                        }
+                    ),
+                ]
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        td_pos_scan = run_scan(
+            watermark_file=tmp / "td_pos_wm.json",
+            board_log=td_pos_board,
+            skip_temp_scan=True,
+        )
+        _require(
+            td_pos_scan["detectors"]["K-04"]["triggered"] is True
+            and td_pos_scan["detectors"]["K-04"]["severity"] == "HIGH"
+            and td_pos_scan["detectors"]["K-04"]["metrics"]["probe_teardown_abort_count"] == 3
+            and td_pos_scan["detectors"]["K-04"]["metrics"]["probe_wall_overrun_count"] == 1
+            and td_pos_scan["detectors"]["K-04"]["evidence"]["probe_wall_overruns"][0]["seconds"] == 750
+            and td_pos_scan["detectors"]["K-04"]["evidence"]["probe_wall_overruns"][0]["budget_seconds"] == 720,
+            "SELF_TEST_FAILED",
+            f"K-04 teardown-abort positive control failed: {td_pos_scan['detectors']['K-04']}",
+        )
+
+        td_neg_board = tmp / "td_neg_board.jsonl"
+        td_neg_board.write_text(
+            "\n".join(
+                [
+                    json.dumps(
+                        {
+                            "seq": 323,
+                            "agent": "s912-run",
+                            "text": "@coordinator [done] Clean pass (`~799s <= 900s`), wrote STAGE1_VERDICT.json before memory_allocated==0 check.",
+                            "time": "2026-11-27 10:16:00",
+                        }
+                    ),
+                    json.dumps(
+                        {
+                            "seq": 324,
+                            "agent": "coordinator",
+                            "text": "@kaizen-v13 [FRESH CYCLE-13 SIGNAL — `#322`!] Prevent ABORTED_AT_TEARDOWN and POST_VRAM checks before STAGE1_VERDICT.json.",
+                            "time": "2026-11-27 10:16:45",
+                        }
+                    ),
+                    json.dumps(
+                        {
+                            "seq": 325,
+                            "agent": "kaizen-v13",
+                            "text": "@coordinator [done] Kaizen Cycle #13 fixed ABORTED_AT_TEARDOWN / POST_VRAM > 50 MiB.",
+                            "time": "2026-11-27 10:18:00",
+                        }
+                    ),
+                ]
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        td_neg_scan = run_scan(
+            watermark_file=tmp / "td_neg_wm.json",
+            board_log=td_neg_board,
+            skip_temp_scan=True,
+        )
+        _require(
+            td_neg_scan["detectors"]["K-04"]["triggered"] is False
+            and td_neg_scan["detectors"]["K-04"]["metrics"]["probe_teardown_abort_count"] == 0
+            and td_neg_scan["detectors"]["K-04"]["metrics"]["probe_wall_overrun_count"] == 0,
+            "SELF_TEST_FAILED",
+            f"K-04 teardown-abort negative control failed: {td_neg_scan['detectors']['K-04']}",
+        )
+
+        # 2h. K-06 live-PID /proc reference protection vs unreferenced stale snap-cache negative control
+        proc_snap = tmp / "proc_snap"
+        proc_snap.mkdir()
+        (proc_snap / "audit_prompt_v5.txt").write_text("prompt\n", encoding="utf-8")
+        (proc_snap / "muse_r5_final.jsonl").write_text("{}\n", encoding="utf-8")
+        proc_sub = proc_snap / "untracked_round_dir"
+        proc_sub.mkdir()
+        (proc_sub / "manifest.txt").write_text("ok\n", encoding="utf-8")
+        proc_wm = tmp / "proc_wm.json"
+        live_snap_scan = run_scan(
+            watermark_file=proc_wm,
+            snap_cache_dir=proc_snap,
+            proc_refs_fn=lambda _roots: [
+                (424242, (str(proc_snap / "audit_prompt_v5.txt"), str(proc_snap / "muse_r5_final.jsonl"))),
+                (424243, (str(proc_sub / "manifest.txt"),)),
+            ],
+        )
+        _require(
+            live_snap_scan["detectors"]["K-06"]["triggered"] is False
+            and live_snap_scan["detectors"]["K-06"]["metrics"]["active_temp_count"] == 3
+            and live_snap_scan["detectors"]["K-06"]["metrics"]["orphaned_temp_count"] == 0
+            and _collect_live_temp_proc_refs((proc_snap,)) == [],
+            "SELF_TEST_FAILED",
+            f"K-06 live-PID snap protection failed: {live_snap_scan['detectors']['K-06']}",
+        )
+        stale_snap_scan = run_scan(
+            watermark_file=proc_wm,
+            snap_cache_dir=proc_snap,
+            proc_refs_fn=lambda _roots: [],
+        )
+        _require(
+            stale_snap_scan["detectors"]["K-06"]["triggered"] is True
+            and stale_snap_scan["detectors"]["K-06"]["metrics"]["orphaned_temp_count"] == 3
+            and stale_snap_scan["detectors"]["K-06"]["metrics"]["active_temp_count"] == 0,
+            "SELF_TEST_FAILED",
+            f"K-06 unreferenced snap negative control failed: {stale_snap_scan['detectors']['K-06']}",
+        )
+
         # 3. Synthetic detection of ALL K-01..K-06
         members_path.write_text(
             json.dumps(
@@ -2550,7 +3177,11 @@ def _build_parser() -> _KaizenArgumentParser:
     parser.add_argument("--members-file", type=Path, help="Optional swarm members.json path.")
     parser.add_argument("--transcript", type=Path, help="Session transcript JSONL path.")
     parser.add_argument("--audit-dir", type=Path, help="Directory containing AUDIT-*.md reports.")
-    parser.add_argument("--audit-glob", default="AUDIT-*.md", help="Filename glob filter inside --audit-dir (default: AUDIT-*.md).")
+    parser.add_argument(
+        "--audit-glob",
+        default=None,
+        help="Filename glob filter inside --audit-dir (default: inherit watermark.audit_glob or AUDIT-*.md).",
+    )
     parser.add_argument("--shm-dir", type=Path, help="Override shared-memory temp directory.")
     parser.add_argument("--snap-cache-dir", type=Path, help="Override snapshot cache directory.")
     parser.add_argument("--agents-md", type=Path, help="Optional rules/AGENTS.md path to monitor < 24000 B budget headroom.")

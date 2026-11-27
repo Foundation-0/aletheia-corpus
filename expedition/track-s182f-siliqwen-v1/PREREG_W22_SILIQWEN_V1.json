@@ -1,0 +1,180 @@
+{
+  "schema": "aletheia.prereg.w22.siliqwen_v1.v1",
+  "track_id": "TRACK-S182F",
+  "queue_id": "EXP-Q79b",
+  "prereg_id": "PREREG-W22-SILIQWEN-V1",
+  "flagship_name": "SiliQwen 1.0",
+  "upstream_base_model": "Qwen/Qwen2.5-1.5B",
+  "shipped_anchor_model": "ahrazzle/Qwen2.5-1.5B-Siliquant-A16-BlockH4-QuadLPT-SharedNorm-4.5bpw",
+  "target_hf_repo": "ahrazzle/SiliQwen-1.0",
+  "target_github_repo": "Moissanite-Labs/siliqwen",
+  "staging_release_dir": "$HOME/hf-releases/staging-siliqwen-1.0-v1",
+  "upload_authorized": false,
+  "energy_power_status": "UNCONTROLLED_LAPTOP_NOT_CLAIMED",
+  "host_resource_guard_cmd": "python3 -I -B $HOME/.gemini/config/plugins/aletheia-research/scripts/host_resource_guard.py --exec --min-mem-gib 12 --require-gpu-idle --",
+  "s182e_forensic_diagnosis": {
+    "f1b_superbase_breakthrough": {
+      "observed_f1b_wt2_test_ppl": 13.986433081838626,
+      "observed_f1b_wt2_test_nll": 2.6380877941846848,
+      "observed_f1b_gsm8k_gold_nll": 0.6283050775527954,
+      "observed_f1b_gsm8k_direct_pass1": 0.09375,
+      "observed_f1b_cd_gt_nll": 0.5415507555007935,
+      "observed_f1b_cd_pass1": 0.0625,
+      "delta_bpw_over_1p544b": 0.18014728196753174,
+      "observed_f0_wt2_ppl": 14.044835176465192,
+      "observed_f0_gsm8k_gold_nll": 0.6415991187095642,
+      "mechanism": "Combining QuadLPT-SharedNorm A_16-BlockH4 (R^2=5213.0 ball search, colscale p=0.25, shared QKV/GateUp LPT perm, o_proj axis) with zero-drift G1..G4 gauges (no s_g*) and L0/L27 block-32 MXFP8 (8.25 bpw) edge-cliff protection breaks <14.00 WT2 PPL and improves GSM8K by -0.01329 nats before Step 1."
+    },
+    "f3_best_step_zero_reversion": {
+      "evidence": "Staged F3 seed=1751 yielded cd_gt_nll=0.5388633012771606 while post-ES cliff ablation F3b matched F1b within 1.19e-7 CD NLL and 2.38e-7 GSM NLL, proving F3 reverted to best_step=0 (F1).",
+      "root_causes": [
+        "1. down_proj 8960-wide d_S variance & EF shock: adding 17 mlp.down_proj matrices (713,728 of 1,131,520 LoRA params = 63.1% across 8960 SwiGLU channels) + 87,040 valves inflated total ES dim to 1,218,560 and doubled EF snap shock (snapped_move_fro ~34-49 vs ~16-24 for q/o), drowning finite-population P=6 ES SNR.",
+        "2. Objective mismatch & tight minibatch rejection: _FlagshipTreeEvaluator._run_c hardcoded wt2_kl=0.0 during ES pair evaluation while eval_single subtracted 1.25*wt2_kl, and line search hard-rejected steps on GSM_STEP_TR_GUARD=0.0025 over a 12-item minibatch.",
+        "3. Step-4 active clamp + strict GSM_CAL_TOL=0.0025: unlike S175e/S175f/S182c (where Step 4 was RECORD_ONLY during early EF settling), S182e made Step 4 an action step, rolling back early transient overshoot to Step 0, halving eta_mult, and blocking SAVE_BEST.",
+        "4. F1 vs F1b base split: F3 trained atop F1 (A16 on L0/L27) rather than permanently atop F1b Super-Base."
+      ]
+    },
+    "l2203_l2227_redundant_lm_head": {
+      "observed_s182e_safetensors_bytes": 1791659039,
+      "redundant_lm_head_bytes": 466747392,
+      "shipped_anchor_bytes": 1319757780,
+      "root_cause": "s182e build_quadlpt_g1g4_package (L1444) and export_flagship_release (L2227, logged as L2203 pre-amendment) wrote lm_head.weight despite tie_word_embeddings=true, adding +445.13 MiB bloat. Omitting tied lm_head.weight reduces model.safetensors by 466,747,392 B (~1.36 GB with L0/L27 MXFP8)."
+    },
+    "l2695_teardown_false_abort": {
+      "observed_error": "POST_VRAM 257.0 MiB > 50.0",
+      "root_cause": "s182e L2695 invoked nvidia-smi inside active CUDA Python while PyTorch held ~255 MiB CUDA context; nvidia-smi immediately read 2 MiB on exit. Fix: enforce torch.cuda.memory_allocated(device) == 0 inside Python and check nvidia-smi < 50 MiB externally post-exit."
+    }
+  },
+  "arms": {
+    "V0_Shipped_45bpw": {
+      "description": "Shipped ahrazzle/Qwen2.5-1.5B-Siliquant-A16-BlockH4-QuadLPT-SharedNorm-4.5bpw reference anchor.",
+      "type": "static"
+    },
+    "V1_SuperBase_F1b": {
+      "description": "Permanent F1b Super-Base: QuadLPT-SharedNorm A_16-BlockH4 (L1..26, 182 linears) + zero-drift G1..G4 gauges (no s_g*) + block-32 MXFP8 (8.25 bpw, L0/L27, 14 linears).",
+      "type": "static"
+    },
+    "V2_F1b_L10_23_QO_16step": {
+      "description": "Low-variance S175d/e/S179 mid-stack L10..23 q/o (28 linears, 344,064 params) +0 B FT_PIWL + Plastic_PhiD_QMC + L0..9 hoist atop V1_SuperBase_F1b (16 updates, 3 seeds).",
+      "type": "es_3seeds"
+    },
+    "V3_F1b_L10_26_QO_Valves_16step": {
+      "description": "Expanded laminar L10..26 q/o (34 linears, 417,792 params) + low-dim native BF16 RMSNorm gamma / qkv.bias valves (87,040 params; ZERO 8960-wide down_proj) atop V1_SuperBase_F1b (16 updates, 3 seeds).",
+      "type": "es_3seeds"
+    }
+  },
+  "hyperparameters": {
+    "seeds": [1751, 1752, 1753],
+    "frozen_prefix_layers": 10,
+    "n_updates": 16,
+    "n_pairs": 5,
+    "qmc_block_dim": 64,
+    "lora_rank": 4,
+    "sigma_eval": 0.003,
+    "eta_max": 0.002,
+    "eta_min": 0.0005,
+    "sigma_valve": 0.003,
+    "eta_valve_max": 0.0025,
+    "eta_valve_min": 0.0006,
+    "valve_rms_floor": 0.05,
+    "n_train_countdown": 16,
+    "n_gsm_train_es": 8,
+    "n_gsm_cal_ood": 16,
+    "n_cal_countdown": 32,
+    "n_wt2_val_guard": 4,
+    "wt2_val_topk": 128,
+    "wt2_val_inloop_chunks": 2,
+    "wt2_val_inloop_seqlen": 128,
+    "wt2_act_cal_seed": 182902,
+    "n_wt2_act_cal_chunks": 12,
+    "w_cd": 0.6,
+    "w_gsm": 0.4,
+    "maxrl_beta_ver": 0.25,
+    "maxrl_beta_kl": 0.35,
+    "lambda_gsm_hinge": 4.0,
+    "beta_wt2_kl": 1.0,
+    "prompt_kl_trust_cap": 0.15,
+    "wt2_step_kl_cap": 0.08,
+    "gsm_step_tr_guard": 0.01,
+    "cd_cal_tol": 0.005,
+    "gsm_cal_tol": 0.003,
+    "wt2val_drift_cap": 0.1,
+    "clamp_record_only_steps": [0, 4],
+    "clamp_action_steps": [8, 12, 16],
+    "a16_l1_26_bpw_cap": 5.26,
+    "cliff_delta_bpw_over_1p544b_cap": 0.2,
+    "effective_bpw_cap_total_quant": 5.47,
+    "model_safetensors_bytes_cap": 1400000000,
+    "peak_vram_cap_mib": 6656.0,
+    "gpu_wall_budget_s": 580.0,
+    "post_torch_allocated_mib_cap": 0.0,
+    "post_gpu_vram_cap_mib": 50.0,
+    "pre_gpu_vram_limit_mib": 300.0
+  },
+  "kill_gates": {
+    "KG-V1": {
+      "description": "V1_SuperBase_F1b preserves exact G1..G4 + L0/L27 MXFP8 super-base (WT2 PPL < V0 & <= 14.02, GSM8K < V0, tied lm_head omitted from safetensors <= 1.40 GB, 0 SECDED, clean BPW caps).",
+      "gauge_max_fp32_err_max": 1e-05,
+      "tie_word_embeddings": true,
+      "lm_head_omitted_from_safetensors": true,
+      "allow_wt2_only_sg_star": false,
+      "total_secded_syndromes": 0,
+      "v1_wt2_ppl_max": 14.02,
+      "must_beat_v0_wt2_ppl": true,
+      "must_beat_v0_gsm_nll": true,
+      "a16_l1_26_bpw_max": 5.26,
+      "cliff_delta_bpw_max": 0.2,
+      "effective_bpw_total_max": 5.47,
+      "model_safetensors_bytes_max": 1400000000
+    },
+    "KG-V2": {
+      "description": "Exact L0..9 prefix hoisting parity and empirical speedup.",
+      "hoist_parity_max_diff": 1e-05,
+      "hoist_speedup_min": 1.35
+    },
+    "KG-V3": {
+      "description": "Winning hoisted ES arm atop V1_SuperBase_F1b beats V0 & V1 on Countdown across 3/3 seeds (cd_gt_nll <= 0.45), achieves zero GSM8K & WT2 regression vs V0_Shipped_45bpw, and satisfies <= 580s GPU wall, < 6.5 GiB VRAM, +0 B sidecar, 0 B backprop, 0 SECDED, 0.0 reload diff, 0.0 torch allocated teardown.",
+      "winner_beats_v0_and_v1_all_3_seeds_cd": true,
+      "winner_cd_gt_nll_target_max": 0.45,
+      "winner_gsm_zero_regression_vs_v0": true,
+      "winner_wt2_zero_regression_vs_v0": true,
+      "sidecar_bytes_total": 0,
+      "zero_backprop_activations": true,
+      "total_secded_syndromes": 0,
+      "peak_vram_cap_mib": 6656.0,
+      "gpu_wall_budget_s": 580.0,
+      "reload_max_abs_diff": 0.0,
+      "post_torch_allocated_mib_max": 0.0
+    }
+  },
+  "external_data_sha256": {
+    "gsm8k_main_test_parquet": "ee7b8da9e381df27b9e3f7758a159ab2bdaa4dbaa910546cbbc47e0cb44e4f59",
+    "gsm8k_main_train_parquet": "ea82612ea9582142387730c793eb67d3b12849002bc0b7fa6f8efafa7351419d",
+    "wikitext2_raw_test_parquet": "5f1bea067869d04849c0f975a2b29c4ff47d867f484f5010ea5e861eab246d91",
+    "wikitext2_raw_validation_parquet": "204929b7ff9d6184953f867dedb860e40aa69c078fc1e54b3baaa8fb28511c4c",
+    "model_safetensors_1p5b_dense": "a961db72e75d52b18e6b0c9d379e51a26973b233385e0e127fdda7d648aec796",
+    "model_safetensors_1p5b_siliquant": "3dce94e402ce4a23c36a47d0a1187b5f7242ddb5c87a09d27925c048822d97a4",
+    "qwen15b_config_json": "0e8c8aa86468aba09c9d32157ff4bc2301c7e6c50e4398960425b2ea71e66f77"
+  },
+  "pinned_ancestors": {
+    "s175d_stage1_verdict_sha256": "9f2fb3269d2f8f0386d4718ae2bd17400fe19119df997fa818516f25bd7439e9",
+    "s175e_stage1_verdict_sha256": "ec122b59cca5d35419d82c3931d3bb0dec8676a9a9f76f09d714834610f07f36",
+    "s175f_prereg_sha256": "ee6f4806fc2f051fec7a5ff586304422070a12ec6ec1fcff12c224d593e16787",
+    "s175f_script_sha256": "16294ac7ccd53cb2518a11897c7a08d50aecbda2ba2b59a7a8e140af09938377",
+    "s179_cpu_prep_sha256": "0a380b435521930bc605182618ef6e83683ca7f9d97a8b31f5028e07233df232",
+    "s179_stage1_verdict_sha256": "742052417547c0f3ec97914752645bebe9428b8ce78112e805c5c11a8e80fc2a",
+    "s180c_stage1_verdict_sha256": "e52b4aab65964b6dd739d6d8f16c0680b82ec6a78381541adabd7fe7a5557cad",
+    "s181_stage1_verdict_sha256": "889f5c4bdde912ddfd23f7a02228c58de11dbd4ff339e28a0244aea0dd341d2e",
+    "siliquant_1p5b_receipt_sha256": "65f5628258929fbbdecab38a7c861d0f7a863ddb6a315e929741faa9d59744f9",
+    "s182c_prereg_sha256": "c7bcd1c38e8da3b5ea3461c02c1478cb37bf392e7d71684d0faf22c15b49a7a4",
+    "s182c_bench_script_sha256": "e8ea07e208b7200a00c0fb472b77ede96ae5eeefb6db0d1600c5c404ebc8fa4f",
+    "s182c_stage1_verdict_file_sha256": "eef2f1bf7008f4fb99a74857a151d00c3c2426fe8fefb7fbf546618574570c40",
+    "s182c_stage1_report_sha256": "4eaf32fb31878dd77369b219db3664512e16706a44e91bbc8db4e0f140f41fa7",
+    "s182d_design_sha256": "8c9e0b60e94490a28e371f1ee3a4e1644106d39ad35b96badd2a0df3c2e2fbd8",
+    "s182e_prereg_sha256": "d11a0e10fcc6f9b0df67f8752e5526ddfdc45efbd3ea2c844b875ad73b4e4435",
+    "s182e_script_sha256": "0a7cf7a6ea19d9bbc46f3e8c9a3da388c7ed751b9fb90bfe6aed5aa091a5d3ac",
+    "s182e_abort_receipt_sha256": "429117f24140eabbe19387545146ee4c0a035242097e3943c2a7565aa4eae48c",
+    "s182e_cliff_manifest_sha256": "65c2e3ab9356a6a1a87697c6f93ac624a5f080bc29627640230415c23f20286e",
+    "s74_exporter_sha256": "ce5a92df840495ab660024716b810ba0f8425857a573624033d365a66b57a173"
+  }
+}

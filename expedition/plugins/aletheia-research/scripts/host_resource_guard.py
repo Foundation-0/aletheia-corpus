@@ -13,6 +13,8 @@ Enforces:
   3. Competing heavy-loader `/proc/<pid>/cmdline` process check.
   4. Optional GPU idle check (`nvidia-smi memory.used < max_gpu_mib` and `0`
      competing compute apps).
+  5. Under `--exec`, exports `ALETHEIA_RESOURCE_GUARD_ACTIVE=1` and
+     `ALETHEIA_RESOURCE_GUARD_LOCK=<lock_path>` into the guarded child env.
 
 Stdlib-only, zero bare asserts, LF-only, R4-parity safe across `-I -B`,
 `-I -O -B`, and `-I -B -W error`.
@@ -742,10 +744,102 @@ def run_self_test() -> dict[str, Any]:
             r4_hashes.add(hashlib.sha256(canon).hexdigest())
         _require(len(r4_hashes) == 1, "R4_PARITY_MISMATCH", f"R4 canonical check differed: {sorted(r4_hashes)}")
 
+        # 10. --exec holds flock and exports ALETHEIA_RESOURCE_GUARD_ACTIVE=1 & ALETHEIA_RESOURCE_GUARD_LOCK
+        exec_lock = tmp / "locks" / "exec_guard.lock"
+        child_check_code = (
+            "import os, subprocess, sys; "
+            "ok = (os.environ.get('ALETHEIA_RESOURCE_GUARD_ACTIVE') == '1' "
+            "and os.environ.get('ALETHEIA_RESOURCE_GUARD_LOCK') == sys.argv[1]); "
+            "sub = subprocess.run([sys.executable, '-I', '-B', sys.argv[2], '--check', "
+            "'--lock-file', sys.argv[1], '--meminfo-file', sys.argv[3], '--psi-file', sys.argv[4], "
+            "'--skip-proc-scan', '--json'], stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False); "
+            "sys.exit(0 if (ok and sub.returncode == 2 and '\"LOADER_LOCK_HELD\"' in sub.stdout) else 9)"
+        )
+        exec_proc = subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                "-B",
+                str(script_path),
+                "--exec",
+                "--lock-file",
+                str(exec_lock),
+                "--meminfo-file",
+                str(mem_ok),
+                "--psi-file",
+                str(psi_ok),
+                "--skip-proc-scan",
+                "--",
+                sys.executable,
+                "-I",
+                "-B",
+                "-c",
+                child_check_code,
+                str(exec_lock),
+                str(script_path),
+                str(mem_ok),
+                str(psi_ok),
+            ],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=15,
+            check=False,
+        )
+        _require(
+            exec_proc.returncode == 0,
+            "SELF_TEST_FAILED",
+            f"--exec env/lock self-test failed rc={exec_proc.returncode}: {exec_proc.stderr.decode('utf-8', errors='replace')}",
+        )
+        # Verify both flag-after-exec (`--min-mem-gib` before `--exec --`) and missing-cmd fail-closed
+        empty_exec = subprocess.run(
+            [sys.executable, "-I", "-B", str(script_path), "--exec", "--"],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=15,
+            check=False,
+        )
+        _require(
+            empty_exec.returncode == 2 and b"MISSING_EXEC_COMMAND" in empty_exec.stderr,
+            "SELF_TEST_FAILED",
+            f"empty `--exec --` should fail MISSING_EXEC_COMMAND, got rc={empty_exec.returncode}",
+        )
+        post_flag_exec = subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                "-B",
+                str(script_path),
+                "--lock-file",
+                str(exec_lock),
+                "--meminfo-file",
+                str(mem_ok),
+                "--psi-file",
+                str(psi_ok),
+                "--skip-proc-scan",
+                "--exec",
+                "--",
+                sys.executable,
+                "-I",
+                "-B",
+                "-c",
+                "import os, sys; sys.exit(0 if os.environ.get('ALETHEIA_RESOURCE_GUARD_ACTIVE') == '1' else 9)",
+            ],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=15,
+            check=False,
+        )
+        _require(
+            post_flag_exec.returncode == 0,
+            "SELF_TEST_FAILED",
+            f"post-flag `--exec --` failed rc={post_flag_exec.returncode}: {post_flag_exec.stderr.decode('utf-8', errors='replace')}",
+        )
+
     return {
         "schema": SCHEMA_SELF_TEST,
         "passed": True,
         "negative_controls_passed": 8,
+        "exec_env_exported": True,
         "r4_parity": True,
         "r4_canonical_sha256": next(iter(r4_hashes)),
     }
@@ -762,7 +856,11 @@ def _build_parser() -> _GuardArgumentParser:
         allow_abbrev=False,
     )
     parser.add_argument("--check", action="store_true", help="Acquire/release lock and verify CPU-RAM (+ optional GPU) headroom.")
-    parser.add_argument("--exec", dest="exec_cmd", nargs=argparse.REMAINDER, help="Run command under exclusive loader flock after checks pass.")
+    parser.add_argument(
+        "--exec",
+        action="store_true",
+        help="Run command (after `--`, or trailing args) under exclusive loader flock after checks pass (exports ALETHEIA_RESOURCE_GUARD_ACTIVE=1 & ALETHEIA_RESOURCE_GUARD_LOCK).",
+    )
     parser.add_argument("--min-mem-gib", type=float, default=DEFAULT_MIN_MEM_GIB, help="Minimum /proc/meminfo MemAvailable in GiB (default: 12.0).")
     parser.add_argument("--require-gpu-idle", action="store_true", help="Also verify nvidia-smi memory.used < --max-gpu-mib and 0 compute apps.")
     parser.add_argument("--max-gpu-mib", type=float, default=DEFAULT_MAX_GPU_MIB, help="Maximum allowed GPU memory.used MiB when --require-gpu-idle.")
@@ -777,6 +875,22 @@ def _build_parser() -> _GuardArgumentParser:
     return parser
 
 
+def _split_exec_argv(raw_argv: list[str]) -> tuple[list[str], list[str] | None]:
+    """Split guard flags and child command around `--exec ... -- <cmd>` (or trailing `--exec <cmd>`)."""
+    if "--exec" not in raw_argv:
+        return raw_argv, None
+    exec_idx = raw_argv.index("--exec")
+    after = raw_argv[exec_idx + 1 :]
+    if after and after[0].startswith("-") and "--" in after:
+        sep_idx = raw_argv.index("--", exec_idx + 1)
+        guard_argv = raw_argv[:exec_idx] + ["--exec"] + raw_argv[exec_idx + 1 : sep_idx]
+        exec_cmd = raw_argv[sep_idx + 1 :]
+        return guard_argv, exec_cmd
+    guard_argv = raw_argv[:exec_idx] + ["--exec"]
+    exec_cmd = after
+    return guard_argv, exec_cmd
+
+
 def main(argv: list[str] | None = None) -> int:
     raw_argv = sys.argv[1:] if argv is None else argv
     if not raw_argv:
@@ -789,10 +903,13 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     try:
+        guard_argv, exec_cmd = _split_exec_argv(raw_argv)
         parser = _build_parser()
-        args = parser.parse_args(raw_argv)
+        args = parser.parse_args(guard_argv)
+        if exec_cmd is not None and (args.check or args.self_test):
+            raise HostResourceGuardError("INVALID_CLI_ARGS", "--exec cannot be combined with --check or --self-test")
     except HostResourceGuardError as exc:
-        if "--json" in raw_argv:
+        if "--json" in raw_argv and exec_cmd is None:
             sys.stdout.write(json.dumps({"passed": False, "error": exc.code, "message": exc.message}, sort_keys=True) + "\n")
         else:
             sys.stderr.write(f"ERROR[{exc.code}]: {exc.message}\n")
@@ -804,10 +921,8 @@ def main(argv: list[str] | None = None) -> int:
             sys.stdout.write(json.dumps(rep, sort_keys=True) + "\n")
             return 0
 
-        if args.exec_cmd is not None:
-            cmd = list(args.exec_cmd)
-            if cmd and cmd[0] == "--":
-                cmd = cmd[1:]
+        if exec_cmd is not None:
+            cmd = list(exec_cmd)
             _require(bool(cmd), "MISSING_EXEC_COMMAND", "--exec requires a command after `--`")
             rep, held_fd = evaluate_host_resources(
                 min_mem_gib=args.min_mem_gib,
@@ -821,8 +936,11 @@ def main(argv: list[str] | None = None) -> int:
                 skip_proc_scan=args.skip_proc_scan,
                 hold_lock=True,
             )
+            child_env = dict(os.environ)
+            child_env["ALETHEIA_RESOURCE_GUARD_ACTIVE"] = "1"
+            child_env["ALETHEIA_RESOURCE_GUARD_LOCK"] = str(rep["lock_path"])
             try:
-                proc = subprocess.run(cmd, check=False)
+                proc = subprocess.run(cmd, env=child_env, check=False)
                 if args.json:
                     payload = {
                         "schema": SCHEMA_EXEC,
