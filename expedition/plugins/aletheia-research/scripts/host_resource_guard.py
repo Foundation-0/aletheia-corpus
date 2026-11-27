@@ -47,12 +47,15 @@ _KIB_PER_GIB = 1024 * 1024
 
 _HEAVY_CMD_PATTERNS = (
     "from_pretrained",
+    "AutoModel",
+    "SentenceTransformer",
     "--run-live-gpu",
     "--measure-cpu",
     "--torch-selftest",
     "s175f_qwen_finale.py",
     "s182b_gemma4_deep_opt.py",
     "s182c_siliqwen_revfunctor.py",
+    "s182d_",
     "s183b_inkling2_stream_quant.py",
     "epistemic_rag_graph.py",
 )
@@ -289,6 +292,22 @@ def _default_proc_reader() -> list[tuple[int, str]]:
     return out
 
 
+def _is_cpu_only_rag_command(tokens: list[str]) -> bool:
+    """Return True when `epistemic_rag_graph.py` runs in pure-stdlib `dense=none` mode."""
+    dense_backend = "none"
+    idx = 0
+    while idx < len(tokens):
+        tok = tokens[idx]
+        if tok == "--dense-backend" and idx + 1 < len(tokens):
+            dense_backend = tokens[idx + 1]
+            idx += 2
+            continue
+        if tok.startswith("--dense-backend="):
+            dense_backend = tok.split("=", 1)[1]
+        idx += 1
+    return dense_backend == "none"
+
+
 def find_competing_heavy_loaders(
     *,
     proc_reader: Any = None,
@@ -310,6 +329,8 @@ def find_competing_heavy_loaders(
         if any(ex in cmd for ex in _LIGHTWEIGHT_EXCLUSIONS):
             continue
         matched = [pat for pat in _HEAVY_CMD_PATTERNS if pat in cmd]
+        if matched == ["epistemic_rag_graph.py"] and _is_cpu_only_rag_command(tokens):
+            continue
         if matched:
             competing.append({"pid": pid, "patterns": matched, "cmd_head": cmd[:180]})
     return competing
@@ -543,14 +564,17 @@ def run_self_test() -> dict[str, Any]:
         psi_ok = tmp / "psi_ok"
         psi_ok.write_text("some avg10=0.00 avg60=0.00 avg300=0.00 total=0\n", encoding="utf-8")
 
-        # 1. Clean check passes and releases lock
+        # 1. Clean check passes and releases lock (incl. pure-stdlib dense=none RAG builds)
         rep, held_fd = evaluate_host_resources(
             min_mem_gib=12.0,
             require_gpu_idle=True,
             lock_path=lock_ok,
             meminfo_path=mem_ok,
             psi_path=psi_ok,
-            proc_reader=lambda: [(999991, "python3 -I -B kaizen_session_scanner.py --self-test")],
+            proc_reader=lambda: [
+                (999991, "python3 -I -B kaizen_session_scanner.py --self-test"),
+                (999993, "python3 -I -B tools/epistemic_rag_graph.py --build --dense-backend none"),
+            ],
             ignore_pids=set(),
             gpu_probe=lambda: (2.0, []),
             hold_lock=False,
@@ -585,18 +609,23 @@ def run_self_test() -> dict[str, Any]:
             ),
         )
 
-        # 4. R5 Negative Control: competing heavy loader refused
-        _expect_error(
-            "COMPETING_HEAVY_LOADER",
-            lambda: evaluate_host_resources(
-                min_mem_gib=12.0,
-                lock_path=lock_ok,
-                meminfo_path=mem_ok,
-                psi_path=psi_ok,
-                proc_reader=lambda: [(999992, "python3 s182c_siliqwen_revfunctor.py --measure-cpu")],
-                ignore_pids=set(),
-            ),
-        )
+        # 4. R5 Negative Controls: competing heavy loader refused (incl. dense RAG & S182d)
+        for heavy_cmd in (
+            "python3 s182c_siliqwen_revfunctor.py --measure-cpu",
+            "python3 -I -B tools/epistemic_rag_graph.py --build --dense-backend multilingual-e5-small",
+            "python3 s182d_sililoop.py --run-live-gpu",
+        ):
+            _expect_error(
+                "COMPETING_HEAVY_LOADER",
+                lambda cmd=heavy_cmd: evaluate_host_resources(
+                    min_mem_gib=12.0,
+                    lock_path=lock_ok,
+                    meminfo_path=mem_ok,
+                    psi_path=psi_ok,
+                    proc_reader=lambda c=cmd: [(999992, c)],
+                    ignore_pids=set(),
+                ),
+            )
 
         # 5. R5 Negative Control: busy GPU refused
         _expect_error(

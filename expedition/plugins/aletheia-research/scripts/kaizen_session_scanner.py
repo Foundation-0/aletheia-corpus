@@ -103,6 +103,9 @@ _MULTI_PHASE_BRIEF_RE = re.compile(
 _SWARM_WAIT_RECEIPT_RE = re.compile(r"Waiting for a message that calls on you", re.IGNORECASE)
 _DONE_TAG_RE = re.compile(r"^\s*(?:@[a-z0-9][a-z0-9_-]*\s+)*\[done\](?:\s|$)", re.IGNORECASE)
 _KILL_HINT_RE = re.compile(r"(?:swarm\s+kill|retired\s+per\s+sop-17|\bkilled\b)", re.IGNORECASE)
+_BOARD_SEQ_JSON_RE = re.compile(r'"seq"\s*:\s*(\d+)')
+_BOARD_SEQ_MSG_RE = re.compile(r"\bnew\s+board\s+message\s+#(\d+)\b", re.IGNORECASE)
+_TZ_SUFFIX_RE = re.compile(r"(?:Z|[+-]\d{2}:?\d{2})\s*$")
 _TOKEN_MENTION_RE = re.compile(r"\b([0-9][0-9_,]{4,})\s*(?:tokens?|toks?)\b|\b([1-9][0-9]{2,3})\s*[kK]\s*(?:tokens?|toks?|-tok)\b")
 _MUT_TEMP_DIR_RE = re.compile(r"\A(?:aletheia|fast)_mut_([1-9][0-9]*)_")
 _STEM_IGNORE_TOKENS = frozenset({"cr", "audit", "snap", "snaps", "cache", "tmp", "temp", "ro", "ext", "d2", "d3", "d4", "d5"})
@@ -541,6 +544,96 @@ def _parse_ts_epoch_seconds(ts_raw: Any) -> int | None:
     doe = yoe * 365 + yoe // 4 - yoe // 100 + doy
     days = era * 146097 + doe - 719468
     return days * 86400 + hh * 3600 + mm * 60 + ss
+
+
+def _has_tz_suffix(ts_raw: Any) -> bool:
+    return type(ts_raw) is str and bool(_TZ_SUFFIX_RE.search(ts_raw.strip()))
+
+
+def _round_tz_shift_seconds(delta: int) -> int:
+    """Round signed seconds delta to nearest 900-second timezone step using pure integer math."""
+    rem = delta % 900
+    base = delta - rem
+    return base + (900 if rem >= 450 else 0)
+
+
+def _merge_intervals(intervals: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    valid = sorted((s, e) for s, e in intervals if e > s)
+    if not valid:
+        return []
+    merged: list[tuple[int, int]] = [valid[0]]
+    for s, e in valid[1:]:
+        prev_s, prev_e = merged[-1]
+        if s <= prev_e:
+            merged[-1] = (prev_s, max(prev_e, e))
+        else:
+            merged.append((s, e))
+    return merged
+
+
+def _interval_overlap_seconds(start: int, end: int, merged: list[tuple[int, int]]) -> int:
+    if end <= start or not merged:
+        return 0
+    total = 0
+    for iv_start, iv_end in merged:
+        if iv_end <= start:
+            continue
+        if iv_start >= end:
+            break
+        ov_start = start if start > iv_start else iv_start
+        ov_end = end if end < iv_end else iv_end
+        if ov_end > ov_start:
+            total += ov_end - ov_start
+    return total
+
+
+def _infer_board_to_utc_shift(
+    board_events: list[dict[str, Any]],
+    transcript_events: list[tuple[int, dict[str, Any]]],
+) -> int:
+    """Infer integer TZ shift aligning naive local `board.jsonl` timestamps to UTC transcript events."""
+    naive_board_epochs: dict[int, int] = {}
+    for ev in board_events:
+        ts_raw = ev.get("time")
+        if _has_tz_suffix(ts_raw):
+            continue
+        ep = _parse_ts_epoch_seconds(ts_raw)
+        if ep is not None:
+            naive_board_epochs[ev["_seq"]] = ep
+    if not naive_board_epochs:
+        return 0
+
+    best_candidate: tuple[int, int] | None = None
+    for _, ev in transcript_events:
+        t_raw = ev.get("created_at")
+        if not _has_tz_suffix(t_raw):
+            continue
+        t_ep = _parse_ts_epoch_seconds(t_raw)
+        if t_ep is None:
+            continue
+        matched_seqs: list[int] = []
+        is_tool, payload = _extract_tool_payload(ev)
+        if is_tool and payload:
+            for m in _BOARD_SEQ_JSON_RE.finditer(payload):
+                matched_seqs.append(int(m.group(1)))
+        content_txt = ev.get("content") if type(ev.get("content")) is str else ""
+        if content_txt and ev.get("type") == "SYSTEM_MESSAGE":
+            for m in _BOARD_SEQ_MSG_RE.finditer(content_txt):
+                matched_seqs.append(int(m.group(1)))
+        for seq_num in matched_seqs:
+            b_ep = naive_board_epochs.get(seq_num)
+            if b_ep is None:
+                continue
+            delta = t_ep - b_ep
+            shift = _round_tz_shift_seconds(delta)
+            if not (-43200 <= shift <= 50400):
+                continue
+            residual = abs(delta - shift)
+            if residual <= 300:
+                cand = (residual, abs(shift), shift)
+                if best_candidate is None or cand[:2] < best_candidate[:2]:
+                    best_candidate = (cand[0], shift)
+    return 0 if best_candidate is None else best_candidate[1]
 
 
 def _load_watermark(watermark_path: Path | None) -> dict[str, Any]:
@@ -1278,6 +1371,7 @@ def run_scan(
     k02_worker_token_mentions: list[dict[str, Any]] = []
     k02_quota_warnings = 0
     k02_quota_exhausted: list[dict[str, Any]] = []
+    k02_compaction_checkpoints = 0
 
     # K-03, K-04, K-05 & K-06 trackers
     k03_brief_leaks: list[dict[str, Any]] = []
@@ -1289,12 +1383,15 @@ def run_scan(
     k06_quota_stalls: list[dict[str, Any]] = []
     k06_oom_crashes: list[dict[str, Any]] = []
     wait_window_durations: list[int] = []
+    wait_intervals: list[tuple[int, int]] = []
 
     last_event_ts = prev_wm["last_event_timestamp"]
     prev_t_epoch: int | None = None
     prev_was_swarm_wait = False
 
     for lineno, ev in transcript_events:
+        if ev.get("type") == "CHECKPOINT":
+            k02_compaction_checkpoints += 1
         ts_str = ev.get("created_at")
         if type(ts_str) is str and ts_str > last_event_ts:
             last_event_ts = ts_str
@@ -1304,6 +1401,8 @@ def run_scan(
                 prev_t_epoch = epoch
                 prev_was_swarm_wait = False
             elif epoch >= prev_t_epoch:
+                if prev_was_swarm_wait and epoch > prev_t_epoch:
+                    wait_intervals.append((prev_t_epoch, epoch))
                 if epoch - prev_t_epoch > K06_STALL_SECONDS:
                     gap_s = epoch - prev_t_epoch
                     if prev_was_swarm_wait:
@@ -1404,6 +1503,8 @@ def run_scan(
     mutate_start_by_agent: dict[str, int] = {}
     prev_b_epoch: int | None = None
     prev_b_was_brief = False
+    board_to_utc_shift = _infer_board_to_utc_shift(board_events, transcript_events)
+    merged_wait_intervals = _merge_intervals(wait_intervals)
 
     for ev in board_events:
         seq = ev["_seq"]
@@ -1412,20 +1513,40 @@ def run_scan(
         ts_raw = ev.get("time")
         if type(ts_raw) is str and ts_raw > last_event_ts:
             last_event_ts = ts_raw
-        epoch = _parse_ts_epoch_seconds(ts_raw)
+        raw_epoch = _parse_ts_epoch_seconds(ts_raw)
+        epoch = None if raw_epoch is None else raw_epoch + (board_to_utc_shift if not _has_tz_suffix(ts_raw) else 0)
         if epoch is not None:
             if prev_b_epoch is None:
                 prev_b_epoch = epoch
             elif epoch >= prev_b_epoch:
                 if epoch - prev_b_epoch > K06_STALL_SECONDS:
                     gap_s = epoch - prev_b_epoch
-                    matched_wait = prev_b_was_brief and any(
+                    covered_wait_s = _interval_overlap_seconds(prev_b_epoch, epoch, merged_wait_intervals)
+                    uncovered_s = gap_s - covered_wait_s
+                    matched_interval_wait = covered_wait_s > 0 and uncovered_s <= K06_STALL_SECONDS
+                    matched_legacy_wait = prev_b_was_brief and any(
                         w_dur - 60 <= gap_s <= w_dur + 300 for w_dur in wait_window_durations
                     )
-                    if matched_wait:
+                    if matched_interval_wait:
+                        k06_wait_gaps.append(
+                            {
+                                "source": "board",
+                                "seq": seq,
+                                "gap_seconds": gap_s,
+                                "covered_wait_seconds": covered_wait_s,
+                            }
+                        )
+                    elif matched_legacy_wait:
                         k06_wait_gaps.append({"source": "board", "seq": seq, "gap_seconds": gap_s})
                     else:
-                        k06_stalls.append({"source": "board", "seq": seq, "gap_seconds": gap_s})
+                        k06_stalls.append(
+                            {
+                                "source": "board",
+                                "seq": seq,
+                                "gap_seconds": gap_s,
+                                "uncovered_seconds": uncovered_s,
+                            }
+                        )
                 prev_b_epoch = epoch
 
         if _KILL_HINT_RE.search(text) and "@" in text:
@@ -1611,6 +1732,8 @@ def run_scan(
                 "worker_token_alert_count": len(k02_worker_token_mentions),
                 "quota_warning_count": k02_quota_warnings,
                 "quota_exhausted_count": len(k02_quota_exhausted),
+                "compaction_checkpoint_count": k02_compaction_checkpoints,
+                "compact_recommended": bool(k02_high_token_steps and k02_compaction_checkpoints == 0),
                 "peak_context_tokens": max(
                     [k02_max_tokens] + [x["tokens"] for x in k02_worker_token_mentions]
                 ),
@@ -2047,6 +2170,75 @@ def run_self_test() -> dict[str, Any]:
         _require(rot_scan["cursor"]["transcript_rotated"] is True, "SELF_TEST_FAILED", "transcript rotation not detected")
         _require(rot_scan["cursor"]["new_transcript_events"] == 1, "SELF_TEST_FAILED", "rotated transcript line missed")
 
+        # 2c. Multi-segment <600s + >600s swarm_wait coverage with -06:00 board vs UTC transcript TZ alignment
+        tz_wm = tmp / "tz_wm.json"
+        tz_board = tmp / "tz_board.jsonl"
+        tz_t = tmp / "tz_t.jsonl"
+        tz_board.write_text(
+            "\n".join(
+                [
+                    json.dumps({"seq": 100, "agent": "corpus-p76", "text": "@coordinator [done] synced.", "time": "2026-11-27 05:36:11"}),
+                    json.dumps({"seq": 101, "agent": "coordinator", "kind": "brief", "text": "@cartographer-p77 Fold wave", "time": "2026-11-27 05:59:31"}),
+                ]
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        tz_t.write_text(
+            "\n".join(
+                [
+                    json.dumps({"step_index": 1, "type": "GENERIC", "content": '{"messages":[{"seq":100}]}', "created_at": "2026-11-27T11:36:21Z"}),
+                    json.dumps({"step_index": 2, "type": "GENERIC", "content": "Waiting for a message that calls on you by name", "created_at": "2026-11-27T11:36:27Z"}),
+                    json.dumps({"step_index": 3, "type": "SYSTEM_MESSAGE", "content": "Scheduled check", "created_at": "2026-11-27T11:43:07Z"}),
+                    json.dumps({"step_index": 4, "type": "GENERIC", "content": "Waiting for a message that calls on you by name", "created_at": "2026-11-27T11:43:20Z"}),
+                    json.dumps({"step_index": 5, "type": "SYSTEM_MESSAGE", "content": "Wakeup after wait", "created_at": "2026-11-27T11:58:20Z"}),
+                ]
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        tz_scan = run_scan(
+            watermark_file=tz_wm,
+            board_log=tz_board,
+            transcript=tz_t,
+            skip_temp_scan=True,
+        )
+        _require(
+            tz_scan["detectors"]["K-06"]["triggered"] is False
+            and tz_scan["detectors"]["K-06"]["metrics"]["silent_stall_count"] == 0
+            and tz_scan["detectors"]["K-06"]["metrics"]["wait_gap_count"] == 2,
+            "SELF_TEST_FAILED",
+            f"multi-segment CST/UTC swarm_wait coverage failed: {tz_scan['detectors']['K-06']}",
+        )
+
+        # Negative control: uncovered board gap > 600s despite brief 200s wait MUST still fire silent_stall
+        stall_wm = tmp / "stall_wm.json"
+        stall_t = tmp / "stall_t.jsonl"
+        stall_t.write_text(
+            "\n".join(
+                [
+                    json.dumps({"step_index": 1, "type": "GENERIC", "content": '{"messages":[{"seq":100}]}', "created_at": "2026-11-27T11:36:21Z"}),
+                    json.dumps({"step_index": 2, "type": "GENERIC", "content": "Waiting for a message that calls on you by name", "created_at": "2026-11-27T11:36:27Z"}),
+                    json.dumps({"step_index": 3, "type": "SYSTEM_MESSAGE", "content": "Short wakeup", "created_at": "2026-11-27T11:39:47Z"}),
+                ]
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        stall_scan = run_scan(
+            watermark_file=stall_wm,
+            board_log=tz_board,
+            transcript=stall_t,
+            skip_temp_scan=True,
+        )
+        _require(
+            stall_scan["detectors"]["K-06"]["triggered"] is True
+            and stall_scan["detectors"]["K-06"]["metrics"]["silent_stall_count"] == 1
+            and stall_scan["detectors"]["K-06"]["evidence"]["silent_stalls"][0]["uncovered_seconds"] == 1200,
+            "SELF_TEST_FAILED",
+            f"uncovered board stall negative control failed: {stall_scan['detectors']['K-06']}",
+        )
+
         # 3. Synthetic detection of ALL K-01..K-06
         members_path.write_text(
             json.dumps(
@@ -2187,6 +2379,12 @@ def run_self_test() -> dict[str, Any]:
         )
         unretired = [w["agent"] for w in synth_scan["detectors"]["K-02"]["evidence"]["unretired_done_workers"]]
         _require(unretired == ["worker-a"], "SELF_TEST_FAILED", f"expected only worker-a unretired, got {unretired}")
+        _require(
+            synth_scan["detectors"]["K-02"]["metrics"]["compaction_checkpoint_count"] == 0
+            and synth_scan["detectors"]["K-02"]["metrics"]["compact_recommended"] is True,
+            "SELF_TEST_FAILED",
+            f"expected K-02 compact_recommended=True with 0 checkpoints, got {synth_scan['detectors']['K-02']}",
+        )
         _require(
             synth_scan["detectors"]["K-06"]["metrics"]["orphaned_temp_count"] == 3,
             "SELF_TEST_FAILED",
