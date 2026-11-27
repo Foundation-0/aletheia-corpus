@@ -83,6 +83,27 @@ _BRIEF_LEAK_RE = re.compile(
     r"(?:\bunix_home_path\b|personal\s+path\s+or\s+credential\s+leaks)",
     re.IGNORECASE,
 )
+_BRIEF_LEAK_NEG_LEFT_RE = re.compile(
+    r"(?:^|[^0-9A-Za-z_])(?:0|zero|no|without)\s+$",
+    re.IGNORECASE,
+)
+_BRIEF_LEAK_NEG_RIGHT_RE = re.compile(
+    r"^\s*(?:\(\s*0\b|(?:=|:)\s*0(?![0-9]))",
+    re.IGNORECASE,
+)
+
+
+def _has_brief_leak(text: str, *, is_brief_msg: bool) -> bool:
+    """Return True only for positive `unix_home_path` / leak disclosures (never clean 0-leak or brief instructions)."""
+    if is_brief_msg:
+        return False
+    for match in _BRIEF_LEAK_RE.finditer(text):
+        left = text[max(0, match.start() - 32) : match.start()]
+        right = text[match.end() : min(len(text), match.end() + 16)]
+        if _BRIEF_LEAK_NEG_LEFT_RE.search(left) or _BRIEF_LEAK_NEG_RIGHT_RE.search(right):
+            continue
+        return True
+    return False
 _UNIX_HOME_PATH_PAT = chr(47) + "ho" + "me" + chr(47) + r"[A-Za-z0-9._-]+"
 _CLI_TIMEOUT_RETRY_RE = re.compile(r"(?:MUSE_(?:R\d+_)?RC=124|VIBE_(?:R\d+_)?RC=3\b|CLAUDE_(?:R\d+_)?RC=124)")
 _PROBE_CHURN_RE = re.compile(
@@ -1956,7 +1977,7 @@ def run_scan(
                         "signal": teardown_m.group(0),
                     }
                 )
-        if not is_kaizen_or_carto and _BRIEF_LEAK_RE.search(text):
+        if not is_kaizen_or_carto and _has_brief_leak(text, is_brief_msg=is_brief_msg):
             k03_brief_leaks.append({"source": "board", "seq": seq, "agent": agent})
         if not is_kaizen_or_carto and _OOM_CRASH_RE.search(text):
             k06_oom_crashes.append({"source": "board", "seq": seq, "agent": agent, "kind": "oom_or_reboot_signal"})
@@ -3125,6 +3146,47 @@ def run_self_test() -> dict[str, Any]:
             and rw_scan["detectors"]["K-06"]["metrics"]["runaway_proc_count"] == 2,
             "SELF_TEST_FAILED",
             f"K-06 runaway proc scan mismatch: {rw_scan['detectors']['K-06']}",
+        )
+
+        # 2j. K-03 brief-leak negative vs positive controls (clean 0-leak briefs vs actual leak disclosures)
+        bl_neg_board = tmp / "bl_neg_board.jsonl"
+        bl_neg_board.write_text(
+            "\n".join(
+                [
+                    json.dumps(
+                        {
+                            "seq": 400,
+                            "agent": "coordinator",
+                            "kind": "brief",
+                            "text": "@shipper verify 0 secrets / 0 unix_home_path leaks before upload.",
+                            "time": "2026-11-27 14:52:23",
+                        }
+                    ),
+                    json.dumps(
+                        {
+                            "seq": 401,
+                            "agent": "shipper",
+                            "text": "@coordinator [live] All checks clean: unix_home_path=0, 0 unix_home_path leaks, no personal path or credential leaks.",
+                            "time": "2026-11-27 15:12:32",
+                        }
+                    ),
+                ]
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        bl_neg_scan = run_scan(
+            watermark_file=tmp / "bl_neg_wm.json",
+            board_log=bl_neg_board,
+            skip_temp_scan=True,
+        )
+        _require(
+            bl_neg_scan["detectors"]["K-03"]["triggered"] is False
+            and bl_neg_scan["detectors"]["K-03"]["metrics"]["brief_leak_count"] == 0
+            and _has_brief_leak("10 unix_home_path leaks", is_brief_msg=False) is True
+            and _has_brief_leak("unix_home_path=01", is_brief_msg=False) is True,
+            "SELF_TEST_FAILED",
+            f"K-03 brief-leak isolation failed: {bl_neg_scan['detectors']['K-03']}",
         )
 
         # 3. Synthetic detection of ALL K-01..K-06

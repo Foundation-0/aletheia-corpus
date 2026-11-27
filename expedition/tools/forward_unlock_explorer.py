@@ -79,6 +79,7 @@ WAVE22_DEFAULT_SEEDS: tuple[str, ...] = (
     "track:S182",
     "track:S183b",
     "track:S184",
+    "track:S184b",
     "portal:P212",
 )
 
@@ -98,6 +99,7 @@ SEED_ALIASES: dict[str, str] = {
     "s182": "track:S182",
     "s183b": "track:S183b",
     "s184": "track:S184",
+    "s184b": "track:S184b",
     "p212": "portal:P212",
 }
 
@@ -1584,6 +1586,119 @@ def _build_wave22_winner_cards(expedition_root: Path, s178: Any) -> tuple[list[d
                 status="CANDIDATE_STAGE0",
                 novelty="N2",
                 provenance_rel=prov_184,
+            )
+        )
+
+    s184b_verdict_rel = Path("track-s184b-gemma4-formb-s2").joinpath("STAGE2_VERDICT.json")
+    s184b_report_rel = Path("track-s184b-gemma4-formb-s2").joinpath("STAGE2_REPORT.md")
+    s184b_kernels_rel = Path("track-s184b-gemma4-formb-s2").joinpath("siligemma_kernels_sm86.cu")
+    if expedition_root.joinpath(s184b_verdict_rel).is_file() and expedition_root.joinpath(s184b_report_rel).is_file():
+        v184b = parse_strict_json_bytes(
+            strict_read_bytes_nofollow(expedition_root.joinpath(s184b_verdict_rel), "s184b_verdict"),
+            "s184b_verdict",
+            allow_float=True,
+        )
+        kg184b = v184b.get("kill_gates", {})
+        require_ok(
+            kg184b.get("KG-GFB1") == "PASS"
+            and kg184b.get("KG-GFB2") == "PASS"
+            and kg184b.get("KG-GFB4") == "PASS",
+            "S184B_UNEXPECTED_KILL_GATES",
+            "expected S184b KG-GFB1, KG-GFB2, and KG-GFB4 PASS",
+        )
+        pins[str(s184b_verdict_rel)] = sha256_bytes(strict_read_bytes_nofollow(expedition_root.joinpath(s184b_verdict_rel), "s184b_verdict_sha"))
+        if expedition_root.joinpath(s184b_kernels_rel).is_file():
+            pins[str(s184b_kernels_rel)] = sha256_bytes(strict_read_bytes_nofollow(expedition_root.joinpath(s184b_kernels_rel), "s184b_kernels"))
+        prov_184b = _pin_rel(s184b_report_rel, "s184b_report")
+        cards.append(
+            s178.make_card(
+                card_id="track:S184b",
+                source_kind="track",
+                org="Moissanite-Labs",
+                pillar="architecture_silicon",
+                title="Track S184b (EXP-Q81b): SiliGemma 1.0 Stage-2 Form B (33/33 0B-Spill, 873.20 tok/s B=16 3.87x, Joint H1xL25..33 WT2 128.413, GSM -0.2559)",
+                primitives=(
+                    "zero_kv_laminar_sanctuary_loop",
+                    "bare_metal_kernel_rework",
+                    "cayley_woodbury_retraction",
+                    "zero_spill_sm86_kernel",
+                ),
+                glyphs=("\u29c4", "\u27e0", "\u2a69", "\u29b7"),
+                operator_tags=(
+                    "zero_spill_sm86_ptx",
+                    "woodbury_rank_update",
+                    "secded_a16_hamming",
+                    "laminar_trajectory_flow",
+                    "damped_euler_midstack_loop",
+                    "swar_bitpacked_reduction",
+                ),
+                regime_tags=(
+                    "gpu_warp_level_execution",
+                    "zero_spill_ptx_register_limit",
+                    "finite_discrete_codebook",
+                    "midstack_transformer_dynamics",
+                    "low_vram_zeroth_order_post_training",
+                    "hybrid_ram_vram_streaming",
+                    "terrestrial_finite_n",
+                ),
+                forbidden_regimes=("vacuous_fake_harness_or_axiom_smuggle", "numerology_or_pop_correlation"),
+                locks=[
+                    {
+                        "lock_id": "LOCK-S184B-B1-CANONICAL-BW-FLOOR",
+                        "obstruction_class": "sm86_gemv_memory_bw_and_dp4a_accum_drift",
+                        "domain_regime": "gpu_warp_level_execution",
+                        "failing_hypothesis": "B=16 clears all throughput targets at 873.20 tok/s (3.87x) while B=1 canonical 0-ULP barrier decode reaches 135.02 tok/s K=1 and 106.15 tok/s K=2 (1.51x) below the 150, 122, 120, 98 floor at 357.78 GB/s STREAM",
+                        "exact_bound_q": "13502/100",
+                        "required_key_types": ["bare_metal_native_kernel_rework", "hoisted_prefix_woodbury_cache", "duplex_kv_band_router"],
+                        "glyph": "\u27e0",
+                    }
+                ],
+                keys=[
+                    {
+                        "key_id": "KEY-S184B-33KERNEL-MMA-PARITY",
+                        "key_type": "bare_metal_native_kernel_rework",
+                        "domain_regime": "gpu_warp_level_execution",
+                        "assumptions_relaxed": ["stage1_dp4a_logit_drift", "unbatched_gemv_bandwidth_ceiling"],
+                        "mechanism_signature": "KG-GFB1 PASS (dp4a22 6.509e-5 cos=0.9999999999993, mma 1.125e-4, 2388.06 MiB @ 128K, 0.802% PLE stall) + KG-GFB2 PASS (33/33 <=48-reg 0 B-spill sm_86, 0-ULP tree_reduce) + B=16 873.20 tok/s (3.87x)",
+                        "exact_guarantee_q": "33/1",
+                        "valid_regimes": ["gpu_warp_level_execution", "zero_spill_ptx_register_limit", "hybrid_ram_vram_streaming", "midstack_transformer_dynamics", "finite_discrete_codebook"],
+                        "invalid_regimes": ["vacuous_fake_harness_or_axiom_smuggle"],
+                        "glyph": "\u27e0",
+                    },
+                    {
+                        "key_id": "KEY-S184B-JOINT-H1-L25-33-LOOP",
+                        "key_type": "zero_kv_laminar_sanctuary_loop",
+                        "domain_regime": "midstack_transformer_dynamics",
+                        "assumptions_relaxed": ["looped_depth_requires_linear_kv_cache_growth", "form_a_form_b_additive_untested"],
+                        "mechanism_signature": "KG-GFB4 PASS Joint H1 Form A x L25..33 K=2 (0 B extra KV & bulk): WT2 140.702->128.413, GSM -0.2559 (p=9.999e-5), CD -0.0444 (p=9.999e-5), rho_hat=0.1720 / rho_cuda=0.0005174",
+                        "exact_guarantee_q": "2559/10000",
+                        "valid_regimes": ["midstack_transformer_dynamics", "hybrid_ram_vram_streaming", "gpu_warp_level_execution", "low_vram_zeroth_order_post_training"],
+                        "invalid_regimes": ["vacuous_fake_harness_or_axiom_smuggle"],
+                        "glyph": "\u29c4",
+                    },
+                    {
+                        "key_id": "KEY-S184B-WOODBURY-1P89-HOIST",
+                        "key_type": "hoisted_prefix_woodbury_cache",
+                        "domain_regime": "hybrid_ram_vram_streaming",
+                        "assumptions_relaxed": ["woodbury_correction_latency_tax"],
+                        "mechanism_signature": "Stage-2 hoisted 256 B Woodbury invariant hits 1.192e-7 err & 2.299e-9 norm drift at 1.89028% overhead across Form B decode",
+                        "exact_guarantee_q": "189/10000",
+                        "valid_regimes": ["hybrid_ram_vram_streaming", "gpu_warp_level_execution", "midstack_transformer_dynamics"],
+                        "invalid_regimes": ["vacuous_fake_harness_or_axiom_smuggle"],
+                        "glyph": "\u29b7",
+                    },
+                ],
+                crossover_n_star={
+                    "present": True,
+                    "variable": "laminar_loop_passes_K",
+                    "value_q": "2/1",
+                    "relation": "Joint_H1_FormA_x_L25_33_K2_0B_KV_loop_cuts_WT2_140.702_to_128.413_and_GSM_0.2559_at_873.20_toks_B16",
+                    "physical_regime": "midstack_transformer_dynamics",
+                },
+                historical_anchors=[],
+                status="VERIFIED_SAMPLED",
+                novelty="N2",
+                provenance_rel=prov_184b,
             )
         )
 

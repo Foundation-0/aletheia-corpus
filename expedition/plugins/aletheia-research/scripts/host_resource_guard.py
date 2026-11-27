@@ -537,6 +537,21 @@ def evaluate_host_resources(
             _release_lock(lock_fd)
 
 
+def _build_exec_child_env(
+    base_env: Any,
+    *,
+    lock_path: str,
+    require_gpu_idle: bool,
+) -> dict[str, str]:
+    """Build guarded subprocess env, defaulting CUDA expandable segments when GPU-guarded."""
+    child_env = dict(base_env)
+    child_env["ALETHEIA_RESOURCE_GUARD_ACTIVE"] = "1"
+    child_env["ALETHEIA_RESOURCE_GUARD_LOCK"] = lock_path
+    if require_gpu_idle:
+        child_env.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
+    return child_env
+
+
 def _expect_error(code: str, fn: Any) -> None:
     try:
         fn()
@@ -835,6 +850,23 @@ def run_self_test() -> dict[str, Any]:
             f"post-flag `--exec --` failed rc={post_flag_exec.returncode}: {post_flag_exec.stderr.decode('utf-8', errors='replace')}",
         )
 
+        # 11. GPU-guarded child env defaults PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True without overriding explicit settings
+        test_lock_str = str(tmp / "l.lock")
+        gpu_default_env = _build_exec_child_env({"PATH": "/usr/bin"}, lock_path=test_lock_str, require_gpu_idle=True)
+        gpu_override_env = _build_exec_child_env(
+            {"PYTORCH_CUDA_ALLOC_CONF": "max_split_size_mb:64"},
+            lock_path=test_lock_str,
+            require_gpu_idle=True,
+        )
+        cpu_only_env = _build_exec_child_env({}, lock_path=test_lock_str, require_gpu_idle=False)
+        _require(
+            gpu_default_env.get("PYTORCH_CUDA_ALLOC_CONF") == "expandable_segments:True"
+            and gpu_override_env.get("PYTORCH_CUDA_ALLOC_CONF") == "max_split_size_mb:64"
+            and "PYTORCH_CUDA_ALLOC_CONF" not in cpu_only_env,
+            "SELF_TEST_FAILED",
+            f"CUDA alloc env default/override check failed: {(gpu_default_env, gpu_override_env, cpu_only_env)}",
+        )
+
     return {
         "schema": SCHEMA_SELF_TEST,
         "passed": True,
@@ -936,9 +968,11 @@ def main(argv: list[str] | None = None) -> int:
                 skip_proc_scan=args.skip_proc_scan,
                 hold_lock=True,
             )
-            child_env = dict(os.environ)
-            child_env["ALETHEIA_RESOURCE_GUARD_ACTIVE"] = "1"
-            child_env["ALETHEIA_RESOURCE_GUARD_LOCK"] = str(rep["lock_path"])
+            child_env = _build_exec_child_env(
+                os.environ,
+                lock_path=str(rep["lock_path"]),
+                require_gpu_idle=bool(args.require_gpu_idle),
+            )
             try:
                 proc = subprocess.run(cmd, env=child_env, check=False)
                 if args.json:

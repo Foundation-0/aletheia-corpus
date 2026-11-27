@@ -195,14 +195,15 @@ class TestForwardUnlockExplorerR5(unittest.TestCase):
         self.assertEqual(tree1["deterministic_payload_sha256"], tree2["deterministic_payload_sha256"])
 
         p = tree1["payload"]
-        self.assertEqual(len(p["seeds_expanded"]), 16)
+        self.assertEqual(len(p["seeds_expanded"]), 17)
         self.assertIn("track:S184", p["seeds_expanded"])
+        self.assertIn("track:S184b", p["seeds_expanded"])
         self.assertGreaterEqual(p["summary"]["depth1_paths"], 20)
         self.assertGreaterEqual(p["summary"]["depth2_paths"], 10)
         s184_targets = {
             r["path"][-1]
             for r in p["depth1_unlocks"] + p["depth2_unlocks"]
-            if r["path"][0] == "track:S184"
+            if r["path"][0] in ("track:S184", "track:S184b")
         }
         self.assertIn("track:S183b-Inkling2-FormA", s184_targets)
         self.assertIn("track:S183b-Inkling2-FormB", s184_targets)
