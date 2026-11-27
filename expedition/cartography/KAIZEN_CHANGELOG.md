@@ -114,3 +114,36 @@
 ### 4. Zero-Wait Active Status
 - **Status:** `ACTIVE` — `SOP-21 / CS-30` Cycle #2 auto-applied & verified; watermark advanced with zero pipeline stall (`0.249 s` delta scan).
 - **Cursor State:** `scan_count=3`, `board_seq=4387`, `transcript_line=24591`, `audits_pinned=21` (`AUDIT-S1[6-9]*.md`).
+
+---
+
+## Scan #4 (Cycle #3) — `kaizen-c3-reclaim-shm-k04-precision` (`2026-11-27T06:20:58Z`)
+
+### 1. Problem Identified + Evidence
+- **Window Scanned (`[watermark + 1 .. head]`):**
+  - Board (`board.jsonl`): `seq 4388..4403` (`16` msgs, `prev_seq=4387`)
+  - Coordinator transcript (`transcript.jsonl`): `lines 24592..24691` (`100` events, `prev_line=24591`)
+  - Audit reports (`verification/reports/AUDIT-S1[6-9]*.md`): `0` new/changed reports (`21` pinned; `116` total new items scanned)
+- **Quantitative Findings (`3/6` pre-fix -> `2/6` post-fix; `K-02=OK`, `K-03=OK`, `K-05=OK`):**
+  - **`K-06` Dead-PID `/dev/shm` Mutator RAM Leak + Undercount (`MED`):** `33` verified dead-PID `/dev/shm/{aletheia,fast}_mut_*` directories (`31` `aletheia_mut_*` + `2` `fast_mut_*`, all `33/33` absent from `/proc/<pid>` with `0` open FDs across `/proc/*/fd`) consumed **`588,124,552 B` (`560.88 MiB`, `8,212` files / `1,412` dirs)** — **`87.1%`** of `/dev/shm`'s `644 MiB` used RAM — while `kaizen_session_scanner.py` lacked fail-closed `--reclaim-dead-shm` automation and `_dir_regular_bytes_nofollow(..., max_entries=2000)` silently truncated counts (`553,055,476 B`, hiding `35.07 MiB`). Active `/dev/shm/cr_s168_d2` (`438,028 B`, `s168-d2-auditor`) and `3` coordinator wait-gap timestamps (`789s`, `813s`, `604s`) were verified benign.
+  - **`K-04` False-Positive `board_elapsed` Trigger (`HIGH` -> `OK`):** Pre-fix `_MUTATE_HINT_RE` matched bare `\bmutate\b` inside `cartographer-p71` prose quoting `S174` (`#4396` -> `#4399`, `908s`) and armed `mutate_start_by_agent` on `"mutate git history"` (`#4402`).
+  - **`K-01` Board Truncation Overflow (`CS-29`, `MED`):** `1/39` tool events (`line 24602`, `4,120 B`, `7` lines, `24 B` over `4,096 B`) hit harness `truncated_fields` because `kaizen-v2`'s `#4389` board card (~`1.95 KiB`) + `#4390` exceeded `4,096 B` and the scanner lacked a `<= 12`-line `--compact-card` renderer.
+
+### 2. Implemented Fix + Verification + Rollback
+- **Fix Applied (`kaizen-c3-reclaim-shm-k04-precision`):**
+  - **Dead-PID `/dev/shm` Reclaim (`0` active dirs touched):** Executed fail-closed `--reclaim-dead-shm`, freeing all **`33/33`** verified dead-PID `/dev/shm/{aletheia,fast}_mut_*` dirs (**`588,124,552 B` / `560.88 MiB`**, `/dev/shm` `644 MiB` `5%` -> `65 MiB` `1%`; `orphaned_temp_count`: `33 -> 0`, `orphaned_temp_bytes`: `588,124,552 -> 0`), preserving active `/dev/shm/cr_s168_d2` (`s168-d2-auditor`) intact.
+  - `$HOME/.gemini/config/plugins/aletheia-research/scripts/kaizen_session_scanner.py` (`49bc1868...` -> `0c219d85d935e4b8d06d21b13c9f0d4f8cf96ea046841e1e6de9d83c95d94519`): added `O_NOFOLLOW`/`dir_fd`-only `reclaim_dead_shm_mutators()` (`--reclaim-dead-shm`, `--dry-run`, dual `/proc/<pid>` + `os.kill(pid, 0)` liveness + read-only temp tree handling + symlink refusal), raised `_dir_regular_bytes_nofollow` `max_entries` `2000 -> 20000`, tightened `K-04` `_MUTATE_HINT_RE`/`_MUTATE_DISPATCH_RE`/`_MUTATE_NEGATED_RE` eliminating prose/cartographer false positives, added `--compact-card` (`<= 12` lines), and expanded `--self-test` assertions for all three.
+  - `cartography/kaizen_watermark.json`: `0475cded4beee051a3ef8e134c46688bea36af95465ad967ff2712ffa5d1b2ae` (`scan_count=4`, `board_seq=4403`, `transcript_line=24691`, `audits_pinned=21`).
+- **Verification Gates (`0` errors):**
+  - `3x -I` bit-identical parity (`-I -B`, `-I -O -B`, `-I -B -W error`): `kaizen_session_scanner.py --self-test` (`8d71053818a80035b7d1c019f8099c995beecfda10012c511292d35ad497b891` x3; `r4_stdout_sha256=0ebe151add6addcf9ef6942fea86f56bae6c36f2384f903a8731451d9939adc0`).
+  - `aletheia audit-check $HOME/.gemini/config/plugins/aletheia-research --scripts ... --safety-scan`: **`PASS`** (`files=19`, `r4=3/3`, `leaks=0`, `safety=0`, `bare_asserts=0`) + changelog/watermark **`PASS`** (`0` findings/leaks).
+  - `agy plugin validate --strict $HOME/.gemini/config/plugins/aletheia-research`: **`PASS`** (`0` errors, `0` warnings).
+- **Rollback:** `python3 -I -B $HOME/.gemini/config/plugins/aletheia-research/scripts/kaizen_session_scanner.py --rollback --fix-id kaizen-c3-reclaim-shm-k04-precision` (manifest `$HOME/.cache/aletheia-kaizen/backups/kaizen-c3-reclaim-shm-k04-precision/manifest.json`, SHA-256 `1c00dfd3f6b2ec359711ac9c616effb1d09224fa82c82c2a56a47c8480716530`). *(Dead-PID ephemeral `/dev/shm` scratch trees are intentionally non-backed-up once reclaimed.)*
+
+### 3. Alternative Options (B / C)
+- **Option B (Mutator Upstream `SIGTERM`/Timeout Trap):** Patch upstream `aletheia.mutator` / `fast_mutate` with `try/finally` + signal-handler cleanup so aborted runs do not leave `/dev/shm/{aletheia,fast}_mut_*` trees behind (`0` future RAM accumulation).
+- **Option C (`read_board` Compact Projection / Wait-Gap Tuning):** Raise `K06_STALL_SECONDS` for deliberate `swarm_wait` windows or cap coordinator `read_board` calls (`limit=3`) to keep board tool payloads `< 4,096 B`.
+
+### 4. Zero-Wait Active Status
+- **Status:** `ACTIVE` — `SOP-21 / CS-30` Cycle #3 auto-applied & verified (`560.88 MiB` RAM reclaimed, `K-04` false-positive cured, `--compact-card` armed); watermark advanced with zero pipeline stall.
+- **Cursor State:** `scan_count=4`, `board_seq=4403`, `transcript_line=24691`, `audits_pinned=21` (`AUDIT-S1[6-9]*.md`).

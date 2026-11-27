@@ -31,6 +31,7 @@ from typing import Any, Iterator
 SCHEMA_WATERMARK = "aletheia.kaizen_watermark.v1"
 SCHEMA_SCAN = "aletheia.kaizen_scan.v1"
 SCHEMA_BACKUP = "aletheia.kaizen_backup.v1"
+SCHEMA_RECLAIM = "aletheia.kaizen_reclaim_shm.v1"
 SCHEMA_SELF_TEST = "aletheia.kaizen_session_scanner.self_test.v1"
 
 MAX_JSON_DEPTH = 64
@@ -57,7 +58,19 @@ _DELTA_ROUND_RE = re.compile(r"(?:DELTA[-_ ]?(\d+)|round[-_ ]?(\d+))", re.IGNORE
 _ISO_TS_RE = re.compile(r"(\d{4}-\d{2}-\d{2})[T ](\d{2}):(\d{2}):(\d{2})")
 _DURATION_MIN_RE = re.compile(r"\b([0-9]+(?:\.[0-9]+)?)\s*(?:min|mins|minutes)\b", re.IGNORECASE)
 _DURATION_SEC_RE = re.compile(r"\b([0-9]+(?:\.[0-9]+)?)\s*(?:s|sec|secs|seconds)\b", re.IGNORECASE)
-_MUTATE_HINT_RE = re.compile(r"(?:aletheia\s+mutate|--max-mutants\s+0|\bfast_mutate\b|\bmutate\b)", re.IGNORECASE)
+_MUTATE_HINT_RE = re.compile(
+    r"(?:aletheia\s+(?:v\d+(?:\.\d+)*\s+)?mutate\b|--max-mutants\s+0|\bfast_mutate(?:\.py)?\b|\bmutate\s+completed\b)",
+    re.IGNORECASE,
+)
+_MUTATE_DISPATCH_RE = re.compile(
+    r"(?:aletheia\s+(?:v\d+(?:\.\d+)*\s+)?mutate\s+--max-mutants|--max-mutants\s+0|"
+    r"\brun\b[^.\n]{0,60}(?:aletheia\s+mutate|fast_mutate))",
+    re.IGNORECASE,
+)
+_MUTATE_NEGATED_RE = re.compile(
+    r"\b(?:never|not|avoid|refuse)\b[^.\n]{0,40}\bmutate\b|\bmutate\s+git\b",
+    re.IGNORECASE,
+)
 _DONE_TAG_RE = re.compile(r"^\s*(?:@[a-z0-9][a-z0-9_-]*\s+)*\[done\](?:\s|$)", re.IGNORECASE)
 _KILL_HINT_RE = re.compile(r"(?:swarm\s+kill|retired\s+per\s+sop-17|\bkilled\b)", re.IGNORECASE)
 _TOKEN_MENTION_RE = re.compile(r"\b([0-9][0-9_,]{4,})\s*(?:tokens?|toks?)\b|\b([1-9][0-9]{2,3})\s*[kK]\s*(?:tokens?|toks?|-tok)\b")
@@ -879,7 +892,7 @@ def _is_pid_alive(pid: int) -> bool:
         return False
 
 
-def _dir_regular_bytes_nofollow(root: Path, *, max_entries: int = 2000) -> int:
+def _dir_regular_bytes_nofollow(root: Path, *, max_entries: int = 20000) -> int:
     """Compute bounded regular-file byte total inside `root` without following symlinks."""
     total = 0
     seen = 0
@@ -905,6 +918,124 @@ def _dir_regular_bytes_nofollow(root: Path, *, max_entries: int = 2000) -> int:
         except OSError:
             continue
     return total
+
+
+def _delete_dir_tree_nofollow(parent_fd: int, name: str, *, dry_run: bool = False) -> tuple[int, int, int]:
+    """Delete regular directory tree via `dir_fd` + `O_NOFOLLOW` without following symlinks."""
+    cur_fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent_fd)
+    total_bytes = 0
+    files_count = 0
+    dirs_count = 0
+    try:
+        if not dry_run:
+            cur_st = os.fstat(cur_fd)
+            if (cur_st.st_mode & 0o700) != 0o700:
+                os.fchmod(cur_fd, stat.S_IMODE(cur_st.st_mode) | 0o700)
+        for child in sorted(os.listdir(cur_fd)):
+            cst = os.stat(child, dir_fd=cur_fd, follow_symlinks=False)
+            if stat.S_ISLNK(cst.st_mode):
+                files_count += 1
+                if not dry_run:
+                    os.unlink(child, dir_fd=cur_fd)
+            elif stat.S_ISDIR(cst.st_mode):
+                c_bytes, c_files, c_dirs = _delete_dir_tree_nofollow(cur_fd, child, dry_run=dry_run)
+                total_bytes += c_bytes
+                files_count += c_files
+                dirs_count += c_dirs
+            else:
+                if stat.S_ISREG(cst.st_mode):
+                    total_bytes += int(cst.st_size)
+                files_count += 1
+                if not dry_run:
+                    os.unlink(child, dir_fd=cur_fd)
+    finally:
+        try:
+            os.close(cur_fd)
+        except OSError:
+            pass
+    if not dry_run:
+        os.rmdir(name, dir_fd=parent_fd)
+    dirs_count += 1
+    return total_bytes, files_count, dirs_count
+
+
+def reclaim_dead_shm_mutators(
+    *,
+    shm_dir: Path | None = None,
+    pid_alive_fn: Any = None,
+    proc_exists_fn: Any = None,
+    dry_run: bool = False,
+) -> dict[str, Any]:
+    """Safely reclaim ONLY verified dead-PID `{aletheia,fast}_mut_<pid>_*` directories in `shm_dir`."""
+    eff_shm = _default_shm_dir() if shm_dir is None else shm_dir
+    shm_fd = _open_parent_dir_nofollow(eff_shm, "shm_dir", create_dirs=False)
+    alive_check = _is_pid_alive if pid_alive_fn is None else pid_alive_fn
+    if proc_exists_fn is not None:
+        proc_check = proc_exists_fn
+    elif os.path.isdir("/proc"):
+        proc_check = lambda p: os.path.exists(f"/proc/{p}")
+    else:
+        proc_check = _is_pid_alive
+
+    reclaimed: list[dict[str, Any]] = []
+    preserved_live: list[dict[str, Any]] = []
+    skipped_symlinks: list[str] = []
+    reclaimed_bytes = 0
+    reclaimed_files = 0
+    reclaimed_dirs = 0
+    self_pid = os.getpid()
+
+    try:
+        for name in sorted(os.listdir(shm_fd)):
+            mut_match = _MUT_TEMP_DIR_RE.match(name)
+            if mut_match is None:
+                continue
+            pid = int(mut_match.group(1))
+            try:
+                st = os.stat(name, dir_fd=shm_fd, follow_symlinks=False)
+            except OSError:
+                continue
+            if stat.S_ISLNK(st.st_mode):
+                skipped_symlinks.append(name)
+                continue
+            if not stat.S_ISDIR(st.st_mode):
+                continue
+
+            if pid == self_pid or bool(proc_check(pid)) or bool(alive_check(pid)):
+                preserved_live.append({"name": name, "pid": pid})
+                continue
+
+            try:
+                b_cnt, f_cnt, d_cnt = _delete_dir_tree_nofollow(shm_fd, name, dry_run=dry_run)
+            except OSError as exc:
+                raise KaizenScannerError(
+                    "RECLAIM_SHM_FAILED",
+                    f"failed reclaiming dead shm mutator {eff_shm / name}: {exc.strerror or exc}",
+                ) from None
+            reclaimed_bytes += b_cnt
+            reclaimed_files += f_cnt
+            reclaimed_dirs += d_cnt
+            reclaimed.append({"name": name, "pid": pid, "bytes": b_cnt, "files": f_cnt, "dirs": d_cnt})
+    finally:
+        try:
+            os.close(shm_fd)
+        except OSError:
+            pass
+
+    return {
+        "schema": SCHEMA_RECLAIM,
+        "dry_run": bool(dry_run),
+        "shm_dir": str(eff_shm),
+        "reclaimed_count": len(reclaimed),
+        "reclaimed_bytes": reclaimed_bytes,
+        "reclaimed_files": reclaimed_files,
+        "reclaimed_dirs": reclaimed_dirs,
+        "preserved_live_count": len(preserved_live),
+        "skipped_symlink_count": len(skipped_symlinks),
+        "reclaimed": reclaimed,
+        "preserved_live": preserved_live,
+        "skipped_symlinks": skipped_symlinks,
+    }
 
 
 def _classify_temp_residues(
@@ -1136,15 +1267,17 @@ def run_scan(
             if val > K02_MAX_CONTEXT_TOKENS:
                 k02_worker_token_mentions.append({"seq": seq, "agent": agent, "tokens": val})
 
-        if _MUTATE_HINT_RE.search(text):
+        if _MUTATE_HINT_RE.search(text) and not _MUTATE_NEGATED_RE.search(text):
             dur = _extract_duration_seconds(text)
             if dur > K04_MAX_MUTATE_SECONDS:
                 k04_slow_mutates.append({"source": "board", "seq": seq, "agent": agent, "seconds": dur})
             if epoch is not None:
                 if agent == "coordinator":
-                    for target_w in re.findall(r"@([a-z0-9][a-z0-9_-]*)", text):
-                        mutate_start_by_agent[target_w] = epoch
-                elif agent in mutate_start_by_agent:
+                    if _MUTATE_DISPATCH_RE.search(text):
+                        for target_w in re.findall(r"@([a-z0-9][a-z0-9_-]*)", text):
+                            if target_w != "coordinator" and not target_w.startswith(("cartographer-", "kaizen-")):
+                                mutate_start_by_agent[target_w] = epoch
+                elif agent in mutate_start_by_agent and not agent.startswith(("cartographer-", "kaizen-")):
                     start_ep = mutate_start_by_agent.pop(agent)
                     elapsed = epoch - start_ep
                     if elapsed > K04_MAX_MUTATE_SECONDS:
@@ -1444,14 +1577,31 @@ def render_notification_card(
     option_b: str = "Tune detector thresholds in kaizen_session_scanner.py (`--max-window` / byte caps) without altering rules.",
     option_c: str = "Defer automated remediation to manual wave-boundary cleanup while keeping read-only cursor alerting active.",
     status_line: str = "ACTIVE — zero-wait autonomous loop armed; cursor watermark advanced without stalling pipeline.",
+    compact: bool = False,
 ) -> str:
-    """Render deterministic 4-part Markdown user notification card."""
+    """Render deterministic 4-part Markdown user notification card (full or `<=12`-line compact mode)."""
     cursor = scan_result["cursor"]
     detectors = scan_result["detectors"]
     triggered = scan_result["triggered_ids"]
 
     board_range = f"seq {cursor['scan_start_board_seq']}..{cursor['head_board_seq']}" if cursor["new_board_events"] else f"none (head {cursor['head_board_seq']})"
     t_range = f"lines {cursor['scan_start_transcript_line']}..{cursor['head_transcript_line']}" if cursor["new_transcript_events"] else f"none (head {cursor['head_transcript_line']})"
+    if compact:
+        det_summary = "; ".join(f"{kid}:{detectors[kid]['severity']}" for kid in triggered) if triggered else "NONE"
+        lines = [
+            f"@coordinator [done] Kaizen `{fix_id}` (window: b`{board_range}`/{cursor['new_board_events']}, t`{t_range}`/{cursor['new_transcript_events']}, audits={cursor['new_audit_files']}).",
+            f"### 1. Problem Identified + Evidence — `{det_summary}`",
+            f"- Findings: {', '.join(f'{kid}=' + json.dumps(detectors[kid]['metrics'], sort_keys=True) for kid in triggered) or 'NONE (0 findings)'}",
+            "### 2. Implemented Fix + Verification + Rollback",
+            f"- Fix: {fix_summary}",
+            f"- Gates & Rollback: {verification_summary} | `{rollback_cmd}`",
+            "### 3. Alternative Options (B / C)",
+            f"- B: {option_b} | C: {option_c}",
+            "### 4. Zero-Wait Active Status",
+            f"- {status_line} (`scan_count={scan_result['watermark']['scan_count']}`, `board_seq={cursor['head_board_seq']}`, `t_line={cursor['head_transcript_line']}`)",
+        ]
+        return "\n".join(lines) + "\n"
+
     evidence_lines: list[str] = [
         f"- **Window Scanned:** board `{board_range}` (`{cursor['new_board_events']}` msgs), "
         f"transcript `{t_range}` (`{cursor['new_transcript_events']}` events), "
@@ -1559,9 +1709,10 @@ def run_self_test() -> dict[str, Any]:
         _require(second_scan["cursor"]["new_transcript_events"] == 0, "SELF_TEST_FAILED", "transcript cursor rescanned")
         _require(second_scan["cursor"]["new_audit_files"] == 0, "SELF_TEST_FAILED", "audit cursor rescanned")
 
-        # 2b. Delta streaming append & transcript rotation check
+        # 2b. Delta streaming append, K-04 false-positive isolation, & transcript rotation check
         with clean_board.open("a", encoding="utf-8") as fh:
-            fh.write(json.dumps({"seq": 2, "agent": "coordinator", "text": "Ping @w1", "time": "2026-11-27 01:00:05"}) + "\n")
+            fh.write(json.dumps({"seq": 2, "agent": "coordinator", "text": "@cartographer-p99 fold S174 (57/57 mutate) never mutate git history", "time": "2026-11-27 01:00:05"}) + "\n")
+            fh.write(json.dumps({"seq": 3, "agent": "cartographer-p99", "text": "@coordinator [done] Folded S174 (57/57 mutate).", "time": "2026-11-27 01:20:05"}) + "\n")
         with clean_t.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps({"step_index": 2, "type": "PLANNER_RESPONSE", "input_tokens": 1100, "cache_read_tokens": 2100, "created_at": "2026-11-27T01:00:05Z"}) + "\n")
         delta_scan = run_scan(
@@ -1574,8 +1725,9 @@ def run_self_test() -> dict[str, Any]:
             snap_cache_dir=clean_snap,
             advance=True,
         )
-        _require(delta_scan["cursor"]["new_board_events"] == 1, "SELF_TEST_FAILED", f"expected 1 delta board event, got {delta_scan['cursor']}")
+        _require(delta_scan["cursor"]["new_board_events"] == 2, "SELF_TEST_FAILED", f"expected 2 delta board events, got {delta_scan['cursor']}")
         _require(delta_scan["cursor"]["new_transcript_events"] == 1, "SELF_TEST_FAILED", f"expected 1 delta transcript event, got {delta_scan['cursor']}")
+        _require(delta_scan["detectors"]["K-04"]["triggered"] is False, "SELF_TEST_FAILED", f"K-04 false-positived on cartographer fold: {delta_scan['detectors']['K-04']}")
         clean_t.write_text(
             json.dumps({"step_index": 1, "type": "PLANNER_RESPONSE", "input_tokens": 500, "cache_read_tokens": 500, "created_at": "2026-11-27T01:01:00Z"}) + "\n",
             encoding="utf-8",
@@ -1708,8 +1860,9 @@ def run_self_test() -> dict[str, Any]:
         )
         _require(synth_repeat["cursor"]["new_items_scanned"] == 0, "SELF_TEST_FAILED", "synthetic cursor rescanned items")
 
-        # 4. 4-part Notification Card check
+        # 4. 4-part Notification Card check (full & compact <=12 lines)
         card_md = render_notification_card(synth_scan, fix_id="self-test-fix")
+        compact_md = render_notification_card(synth_scan, fix_id="self-test-fix", compact=True)
         for heading in (
             "### 1. Problem Identified + Evidence",
             "### 2. Implemented Fix + Verification + Rollback",
@@ -1717,6 +1870,40 @@ def run_self_test() -> dict[str, Any]:
             "### 4. Zero-Wait Active Status",
         ):
             _require(heading in card_md, "SELF_TEST_FAILED", f"notification card missing heading: {heading}")
+            _require(heading in compact_md, "SELF_TEST_FAILED", f"compact card missing heading: {heading}")
+        _require(len(compact_md.splitlines()) <= 12, "SELF_TEST_FAILED", f"compact card exceeds 12 lines: {len(compact_md.splitlines())}")
+
+        # 4b. Fail-closed dead-PID /dev/shm mutator reclaim (read-only child + live/symlink preservation)
+        live_mut = shm_dir / f"fast_mut_{os.getpid()}_live"
+        live_mut.mkdir()
+        (live_mut / "keep.bin").write_bytes(b"live")
+        ro_sub = dead_mut / "slot_ro"
+        ro_sub.mkdir()
+        ro_file = ro_sub / "ro.txt"
+        ro_file.write_bytes(b"z" * 64)
+        os.chmod(ro_file, 0o444)
+        os.chmod(ro_sub, 0o555)
+        sym_mut = shm_dir / "aletheia_mut_99999998_sym"
+        sym_mut.symlink_to(shm_dir / "cr_s901_orphan")
+
+        dry_rec = reclaim_dead_shm_mutators(
+            shm_dir=shm_dir,
+            pid_alive_fn=lambda pid: pid == os.getpid(),
+            proc_exists_fn=lambda pid: pid == os.getpid(),
+            dry_run=True,
+        )
+        _require(dry_rec["reclaimed_count"] == 1 and dry_rec["preserved_live_count"] == 1 and dry_rec["skipped_symlink_count"] == 1, "SELF_TEST_FAILED", f"dry reclaim mismatch: {dry_rec}")
+        _require(dead_mut.exists() and live_mut.exists(), "SELF_TEST_FAILED", "dry reclaim mutated directories")
+
+        real_rec = reclaim_dead_shm_mutators(
+            shm_dir=shm_dir,
+            pid_alive_fn=lambda pid: pid == os.getpid(),
+            proc_exists_fn=lambda pid: pid == os.getpid(),
+            dry_run=False,
+        )
+        _require(real_rec["reclaimed_count"] == 1 and real_rec["reclaimed_bytes"] >= 192, "SELF_TEST_FAILED", f"real reclaim mismatch: {real_rec}")
+        _require(not dead_mut.exists(), "SELF_TEST_FAILED", "dead mutator directory was not reclaimed")
+        _require(live_mut.exists() and (shm_dir / "cr_s901_orphan").exists() and sym_mut.is_symlink(), "SELF_TEST_FAILED", "live dir, cr_* snapshot, or symlink target disturbed")
 
         # 5. Backup & Rollback round-trip + tamper rejection + symlink refusal
         target_file = tmp / "target_cfg.json"
@@ -1813,9 +2000,12 @@ def _build_parser() -> _KaizenArgumentParser:
     parser.add_argument("--advance", action="store_true", help="Atomically advance and persist watermark file.")
     parser.add_argument("--json", action="store_true", help="Emit canonical sorted JSON output.")
     parser.add_argument("--render-card", action="store_true", help="Render 4-part Markdown user notification card.")
+    parser.add_argument("--compact-card", action="store_true", help="Render <=12-line compact 4-part notification card for board posts.")
     parser.add_argument("--card-out", type=Path, help="Optional file path to write rendered Markdown notification card.")
     parser.add_argument("--backup-files", nargs="+", type=Path, help="Backup files before applying an autonomous fix.")
     parser.add_argument("--rollback", action="store_true", help="Restore pre-edit backup for --fix-id.")
+    parser.add_argument("--reclaim-dead-shm", action="store_true", help="Safely reclaim verified dead-PID {aletheia,fast}_mut_* dirs in --shm-dir.")
+    parser.add_argument("--dry-run", action="store_true", help="Preview --reclaim-dead-shm without deleting files.")
     parser.add_argument("--fix-id", default="kaizen-scan", help="Identifier for backup/rollback and notification card.")
     parser.add_argument("--backup-dir", type=Path, help="Override backup directory root.")
     parser.add_argument("--self-test", action="store_true", help="Run deterministic self-test suite.")
@@ -1865,6 +2055,17 @@ def main(argv: list[str] | None = None) -> int:
                 sys.stdout.write(f"ROLLBACK_OK fix_id={res['fix_id']} restored={res['restored_count']}\n")
             return 0
 
+        if args.reclaim_dead_shm:
+            res = reclaim_dead_shm_mutators(shm_dir=args.shm_dir, dry_run=args.dry_run)
+            if args.json:
+                sys.stdout.write(json.dumps(res, sort_keys=True) + "\n")
+            else:
+                sys.stdout.write(
+                    f"RECLAIM_SHM_OK dry_run={res['dry_run']} reclaimed={res['reclaimed_count']} "
+                    f"bytes={res['reclaimed_bytes']} preserved_live={res['preserved_live_count']}\n"
+                )
+            return 0
+
         scan_res = run_scan(
             watermark_file=args.watermark_file,
             board_log=args.board_log,
@@ -1880,17 +2081,17 @@ def main(argv: list[str] | None = None) -> int:
         )
 
         card_text = ""
-        if args.render_card or args.card_out is not None:
-            card_text = render_notification_card(scan_res, fix_id=args.fix_id)
+        if args.render_card or args.compact_card or args.card_out is not None:
+            card_text = render_notification_card(scan_res, fix_id=args.fix_id, compact=args.compact_card)
             if args.card_out is not None:
                 _atomic_write_bytes_nofollow(args.card_out, card_text.encode("utf-8"), label="card_out")
 
         if args.json:
             payload = dict(scan_res)
-            if args.render_card:
+            if args.render_card or args.compact_card:
                 payload["notification_card"] = card_text
             sys.stdout.write(json.dumps(payload, sort_keys=True) + "\n")
-        elif args.render_card:
+        elif args.render_card or args.compact_card:
             sys.stdout.write(card_text)
         else:
             c = scan_res["cursor"]
