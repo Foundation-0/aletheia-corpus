@@ -45,6 +45,9 @@ _READ_CHUNK_BYTES = 65536
 # Quantitative thresholds (K-01..K-06)
 K01_MAX_INLINE_BYTES = 4096
 K01_MAX_INLINE_LINES = 40
+K01_MAX_INLINE_TRACEBACKS = 2
+AGENTS_MD_MAX_BYTES = 24_000
+AGENTS_MD_WARN_BYTES = 23_500
 K02_MAX_CONTEXT_TOKENS = 150_000
 K03_MIN_TRACKS = 2
 K04_MAX_MUTATE_SECONDS = 600
@@ -60,6 +63,25 @@ _DURATION_MIN_RE = re.compile(r"(?<![0-9/.,])\b([0-9]+(?:\.[0-9]+)?)\s*(?:min|mi
 _DURATION_SEC_RE = re.compile(r"(?<![0-9/.,])\b([0-9]+(?:\.[0-9]+)?)\s*(?:s|sec|secs|seconds)\b(?!\s*/\s*[0-9])", re.IGNORECASE)
 _PIPELINE_ARROW_RE = re.compile(r"(?:->|\\u003e)")
 _CLAUSE_STOP_RE = re.compile(r"(?:\n|\\n|;|\)\s*,)")
+_INLINE_TRACEBACK_RE = re.compile(r"Traceback \(most recent call last\):")
+_SOP20_INLINE_SCRIPT_RE = re.compile(
+    r"(?:FOUND\s+\d+\s+pre-compaction|SAVED\s+(?:step=|\d+\s+entries)[^.\n]{0,80}->|"
+    r"inline\s+(?:transcript|file)\s+scripts?\s+in\s+@coordinator|"
+    r"pulled\s+way\s+too\s+much\s+raw\s+data\s+into\s+the\s+main\s+session)",
+    re.IGNORECASE,
+)
+_PYTHON_INLINE_CMD_RE = re.compile(r"\bpython3?(?:\.\d+)?\b[^;\n]{0,40}(?:\s-c\b|<<)", re.IGNORECASE)
+_OOM_CRASH_RE = re.compile(
+    r"(?:\bsystemd-oomd\b|\boom[- ]?kill(?:ed)?\b|\bout\s+of\s+memory\b|"
+    r"\bmemory\s+pressure\b|\bsession/terminal\s+crashed\b|\bpost-reboot\b)",
+    re.IGNORECASE,
+)
+_BRIEF_LEAK_RE = re.compile(
+    r"(?:\bunix_home_path\b|personal\s+path\s+or\s+credential\s+leaks)",
+    re.IGNORECASE,
+)
+_UNIX_HOME_PATH_PAT = chr(47) + "ho" + "me" + chr(47) + r"[A-Za-z0-9._-]+"
+_CLI_TIMEOUT_RETRY_RE = re.compile(r"(?:MUSE_(?:R\d+_)?RC=124|VIBE_(?:R\d+_)?RC=3\b|CLAUDE_(?:R\d+_)?RC=124)")
 _MUTATE_HINT_RE = re.compile(
     r"(?:aletheia\s+(?:v\d+(?:\.\d+)*\s+)?mutate\b|--max-mutants\s+0|\bfast_mutate(?:\.py)?\b|\bmutate\s+completed\b)",
     re.IGNORECASE,
@@ -144,6 +166,13 @@ _K03_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
             r"\bBOOL_INT_EQ_RISK\b|incomplete\s+slot\s+restoration|"
             r"same-size[^.\n]{0,20}mtime[^.\n]{0,30}overwrite|"
             r"1st-order[^.\n]{0,30}2nd-order",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "unix-home-path",
+        re.compile(
+            _UNIX_HOME_PATH_PAT + r"|\bunix_home_path\b|personal\s+path\s+or\s+credential\s+leaks",
             re.IGNORECASE,
         ),
     ),
@@ -1199,6 +1228,7 @@ def run_scan(
     audit_glob: str = "AUDIT-*.md",
     shm_dir: Path | None = None,
     snap_cache_dir: Path | None = None,
+    agents_md: Path | None = None,
     skip_temp_scan: bool = False,
     max_window: int = DEFAULT_MAX_WINDOW,
     advance: bool = False,
@@ -1207,6 +1237,13 @@ def run_scan(
     """Execute one cursor-watermarked Kaizen scan over `[watermark+1 .. head]`."""
     _require(type(max_window) is int and max_window >= 0, "INVALID_MAX_WINDOW", "max_window must be non-negative int")
     prev_wm = _load_watermark(watermark_file)
+
+    agents_md_bytes: int | None = None
+    agents_md_headroom: int | None = None
+    if agents_md is not None:
+        agents_raw = _open_regular_nofollow_bytes(agents_md, max_bytes=MAX_AUDIT_FILE_BYTES, label="agents_md")
+        agents_md_bytes = len(agents_raw)
+        agents_md_headroom = AGENTS_MD_MAX_BYTES - agents_md_bytes
 
     board_events, head_seq, board_total_lines, scan_start_seq, members = _scan_board_window(
         board_log, members_file, prev_wm["board_seq"], max_window, prev_lines=prev_wm["board_lines"]
@@ -1225,12 +1262,14 @@ def run_scan(
         raw_temp_residues, members, pid_alive_fn=pid_alive_fn
     )
 
-    # K-01: Inline Coordinator Bloat (CS-29: > 4096 bytes OR > 40 lines inline)
+    # K-01: Inline Coordinator Bloat (CS-29: > 4096 bytes OR > 40 lines inline OR traceback/inline-python loops / AGENTS.md headroom)
     k01_tool_events = 0
     k01_violations: list[dict[str, Any]] = []
     k01_max_bytes = 0
     k01_max_lines = 0
     k01_violation_bytes = 0
+    k01_traceback_count = 0
+    k01_inline_script_count = 0
 
     # K-02: Idle / Post-Done Worker Context Bloat (CS-26: > 150K tokens or unretired [done])
     k02_max_tokens = 0
@@ -1240,12 +1279,15 @@ def run_scan(
     k02_quota_warnings = 0
     k02_quota_exhausted: list[dict[str, Any]] = []
 
-    # K-04 & K-05 & K-06 trackers
+    # K-03, K-04, K-05 & K-06 trackers
+    k03_brief_leaks: list[dict[str, Any]] = []
     k04_slow_mutates: list[dict[str, Any]] = []
+    k04_cli_timeout_retries: list[dict[str, Any]] = []
     k05_misses: list[dict[str, Any]] = []
     k06_stalls: list[dict[str, Any]] = []
     k06_wait_gaps: list[dict[str, Any]] = []
     k06_quota_stalls: list[dict[str, Any]] = []
+    k06_oom_crashes: list[dict[str, Any]] = []
     wait_window_durations: list[int] = []
 
     last_event_ts = prev_wm["last_event_timestamp"]
@@ -1258,15 +1300,19 @@ def run_scan(
             last_event_ts = ts_str
         epoch = _parse_ts_epoch_seconds(ts_str)
         if epoch is not None:
-            if prev_t_epoch is not None and epoch - prev_t_epoch > K06_STALL_SECONDS:
-                gap_s = epoch - prev_t_epoch
-                if prev_was_swarm_wait:
-                    wait_window_durations.append(gap_s)
-                    k06_wait_gaps.append({"source": "transcript", "line": lineno, "gap_seconds": gap_s})
-                else:
-                    k06_stalls.append({"source": "transcript", "line": lineno, "gap_seconds": gap_s})
-            prev_t_epoch = epoch
-            prev_was_swarm_wait = False
+            if prev_t_epoch is None:
+                prev_t_epoch = epoch
+                prev_was_swarm_wait = False
+            elif epoch >= prev_t_epoch:
+                if epoch - prev_t_epoch > K06_STALL_SECONDS:
+                    gap_s = epoch - prev_t_epoch
+                    if prev_was_swarm_wait:
+                        wait_window_durations.append(gap_s)
+                        k06_wait_gaps.append({"source": "transcript", "line": lineno, "gap_seconds": gap_s})
+                    else:
+                        k06_stalls.append({"source": "transcript", "line": lineno, "gap_seconds": gap_s})
+                prev_t_epoch = epoch
+                prev_was_swarm_wait = False
 
         is_tool, payload = _extract_tool_payload(ev)
         if is_tool:
@@ -1287,10 +1333,24 @@ def run_scan(
                 )
             if _SWARM_WAIT_RECEIPT_RE.search(payload):
                 prev_was_swarm_wait = True
+            if _INLINE_TRACEBACK_RE.search(payload) and not _KAIZEN_META_RE.search(payload):
+                k01_traceback_count += 1
+            if _SOP20_INLINE_SCRIPT_RE.search(payload) and not _KAIZEN_META_RE.search(payload):
+                k01_inline_script_count += 1
+            if _OOM_CRASH_RE.search(payload) and not _KAIZEN_META_RE.search(payload):
+                k06_oom_crashes.append({"source": "transcript", "line": lineno, "kind": "oom_or_reboot_signal"})
             if _MUTATE_HINT_RE.search(payload) and not _MUTATE_NEGATED_RE.search(payload) and not _KAIZEN_META_RE.search(payload):
                 dur = _extract_mutate_duration_seconds(payload)
                 if dur > K04_MAX_MUTATE_SECONDS:
                     k04_slow_mutates.append({"source": "transcript", "line": lineno, "seconds": dur})
+
+        tool_calls = ev.get("tool_calls")
+        if type(tool_calls) is list:
+            for tc in tool_calls:
+                if type(tc) is dict and tc.get("name") == "run_command" and type(tc.get("args")) is dict:
+                    cmd_str = tc["args"].get("CommandLine")
+                    if type(cmd_str) is str and _PYTHON_INLINE_CMD_RE.search(cmd_str) and not _KAIZEN_META_RE.search(cmd_str):
+                        k01_inline_script_count += 1
 
         toks = _extract_context_tokens(ev)
         if toks > k02_max_tokens:
@@ -1323,6 +1383,18 @@ def run_scan(
                 }
                 k02_quota_exhausted.append(q_rec)
                 k06_quota_stalls.append(q_rec)
+            if (
+                not is_tool
+                and not _KAIZEN_META_RE.search(content_txt)
+                and _SOP20_INLINE_SCRIPT_RE.search(content_txt)
+            ):
+                k01_inline_script_count += 1
+            if (
+                not is_tool
+                and not _KAIZEN_META_RE.search(content_txt)
+                and _OOM_CRASH_RE.search(content_txt)
+            ):
+                k06_oom_crashes.append({"source": "transcript", "line": lineno, "kind": "oom_or_reboot_signal"})
             if not _KAIZEN_META_RE.search(content_txt) and _K05_DEFECT_RE.search(content_txt):
                 k05_misses.append({"source": "transcript", "line": lineno, "kind": "explicit_defect_signal"})
 
@@ -1342,16 +1414,19 @@ def run_scan(
             last_event_ts = ts_raw
         epoch = _parse_ts_epoch_seconds(ts_raw)
         if epoch is not None:
-            if prev_b_epoch is not None and epoch - prev_b_epoch > K06_STALL_SECONDS:
-                gap_s = epoch - prev_b_epoch
-                matched_wait = prev_b_was_brief and any(
-                    w_dur - 60 <= gap_s <= w_dur + 300 for w_dur in wait_window_durations
-                )
-                if matched_wait:
-                    k06_wait_gaps.append({"source": "board", "seq": seq, "gap_seconds": gap_s})
-                else:
-                    k06_stalls.append({"source": "board", "seq": seq, "gap_seconds": gap_s})
-            prev_b_epoch = epoch
+            if prev_b_epoch is None:
+                prev_b_epoch = epoch
+            elif epoch >= prev_b_epoch:
+                if epoch - prev_b_epoch > K06_STALL_SECONDS:
+                    gap_s = epoch - prev_b_epoch
+                    matched_wait = prev_b_was_brief and any(
+                        w_dur - 60 <= gap_s <= w_dur + 300 for w_dur in wait_window_durations
+                    )
+                    if matched_wait:
+                        k06_wait_gaps.append({"source": "board", "seq": seq, "gap_seconds": gap_s})
+                    else:
+                        k06_stalls.append({"source": "board", "seq": seq, "gap_seconds": gap_s})
+                prev_b_epoch = epoch
 
         if _KILL_HINT_RE.search(text) and "@" in text:
             for m_name in re.findall(r"@([a-z0-9][a-z0-9_-]*)", text):
@@ -1373,6 +1448,10 @@ def run_scan(
                 k02_worker_token_mentions.append({"seq": seq, "agent": agent, "tokens": val})
 
         is_kaizen_or_carto = agent.startswith(("kaizen-", "cartographer-")) or bool(_KAIZEN_META_RE.search(text))
+        if not is_kaizen_or_carto and _BRIEF_LEAK_RE.search(text):
+            k03_brief_leaks.append({"source": "board", "seq": seq, "agent": agent})
+        if not is_kaizen_or_carto and _OOM_CRASH_RE.search(text):
+            k06_oom_crashes.append({"source": "board", "seq": seq, "agent": agent, "kind": "oom_or_reboot_signal"})
         if not is_kaizen_or_carto and _MUTATE_HINT_RE.search(text) and not _MUTATE_NEGATED_RE.search(text):
             dur = _extract_mutate_duration_seconds(text)
             if dur > K04_MAX_MUTATE_SECONDS:
@@ -1436,6 +1515,17 @@ def run_scan(
             if dur > K04_MAX_MUTATE_SECONDS:
                 k04_slow_mutates.append({"source": "audit", "file": fname, "seconds": dur})
 
+        cli_retries = _CLI_TIMEOUT_RETRY_RE.findall(txt)
+        if cli_retries:
+            k04_cli_timeout_retries.append(
+                {
+                    "source": "audit",
+                    "file": fname,
+                    "codes": sorted(set(cli_retries)),
+                    "count": len(cli_retries),
+                }
+            )
+
         if _K05_DEFECT_RE.search(txt):
             k05_misses.append({"source": "audit", "file": fname, "kind": "explicit_defect_signal"})
 
@@ -1451,26 +1541,59 @@ def run_scan(
                     "files": sorted(k03_files_by_pattern[pat_name]),
                 }
             )
+    if k03_brief_leaks and not any(item["pattern"] == "unix-home-path" for item in k03_recurring):
+        k03_recurring.append(
+            {
+                "pattern": "unix-home-path",
+                "track_count": len({item["agent"] for item in k03_brief_leaks}),
+                "tracks": sorted({item["agent"] for item in k03_brief_leaks}),
+                "files": [f"board#{item['seq']}" for item in k03_brief_leaks[:10]],
+            }
+        )
 
     k04_multi_delta = [
         {"track": tr, "rounds": sorted(rnds), "round_count": len(rnds)}
         for tr, rnds in sorted(rounds_by_track.items())
         if len(rnds) >= K04_MIN_DELTA_ROUNDS
     ]
+    k04_cli_retry_total = sum(item["count"] for item in k04_cli_timeout_retries)
+
+    k01_agents_warn = agents_md_bytes is not None and agents_md_bytes > AGENTS_MD_WARN_BYTES
+    k01_agents_breach = agents_md_bytes is not None and agents_md_bytes >= AGENTS_MD_MAX_BYTES
+    k01_triggered = bool(
+        k01_violations
+        or k01_traceback_count >= K01_MAX_INLINE_TRACEBACKS
+        or k01_inline_script_count >= 1
+        or k01_agents_warn
+    )
+    k01_metrics: dict[str, Any] = {
+        "tool_events_scanned": k01_tool_events,
+        "violation_count": len(k01_violations),
+        "violation_bytes": k01_violation_bytes,
+        "max_bytes": k01_max_bytes,
+        "max_lines": k01_max_lines,
+        "inline_traceback_count": k01_traceback_count,
+        "inline_script_count": k01_inline_script_count,
+    }
+    if agents_md_bytes is not None and agents_md_headroom is not None:
+        k01_metrics["agents_md_bytes"] = agents_md_bytes
+        k01_metrics["agents_md_headroom"] = agents_md_headroom
 
     detectors = {
         "K-01": {
             "name": "Inline Coordinator Bloat (CS-29)",
-            "triggered": len(k01_violations) > 0,
-            "severity": "HIGH" if len(k01_violations) >= 3 else ("MED" if k01_violations else "OK"),
-            "thresholds": {"max_inline_bytes": K01_MAX_INLINE_BYTES, "max_inline_lines": K01_MAX_INLINE_LINES},
-            "metrics": {
-                "tool_events_scanned": k01_tool_events,
-                "violation_count": len(k01_violations),
-                "violation_bytes": k01_violation_bytes,
-                "max_bytes": k01_max_bytes,
-                "max_lines": k01_max_lines,
+            "triggered": k01_triggered,
+            "severity": "HIGH"
+            if (len(k01_violations) >= 3 or k01_traceback_count >= 3 or k01_inline_script_count >= 2 or k01_agents_breach)
+            else ("MED" if k01_triggered else "OK"),
+            "thresholds": {
+                "max_inline_bytes": K01_MAX_INLINE_BYTES,
+                "max_inline_lines": K01_MAX_INLINE_LINES,
+                "max_inline_tracebacks": K01_MAX_INLINE_TRACEBACKS,
+                "agents_md_warn_bytes": AGENTS_MD_WARN_BYTES,
+                "agents_md_max_bytes": AGENTS_MD_MAX_BYTES,
             },
+            "metrics": k01_metrics,
             "evidence": k01_violations[:10],
         },
         "K-02": {
@@ -1507,19 +1630,27 @@ def run_scan(
             "metrics": {
                 "new_audits_scanned": len(new_audits),
                 "recurring_pattern_count": len(k03_recurring),
+                "brief_leak_count": len(k03_brief_leaks),
             },
             "evidence": k03_recurring,
         },
         "K-04": {
             "name": "Premature Ceremony / Slow Mutation Loop",
-            "triggered": bool(k04_slow_mutates or k04_multi_delta),
-            "severity": "HIGH" if k04_slow_mutates else ("MED" if k04_multi_delta else "OK"),
+            "triggered": bool(k04_slow_mutates or k04_multi_delta or k04_cli_timeout_retries),
+            "severity": "HIGH"
+            if k04_slow_mutates
+            else ("MED" if (k04_multi_delta or k04_cli_timeout_retries) else "OK"),
             "thresholds": {"max_mutate_seconds": K04_MAX_MUTATE_SECONDS, "min_delta_rounds": K04_MIN_DELTA_ROUNDS},
             "metrics": {
                 "slow_mutate_count": len(k04_slow_mutates),
                 "multi_delta_track_count": len(k04_multi_delta),
+                "cli_timeout_retry_count": k04_cli_retry_total,
             },
-            "evidence": {"slow_mutates": k04_slow_mutates[:10], "multi_delta_tracks": k04_multi_delta},
+            "evidence": {
+                "slow_mutates": k04_slow_mutates[:10],
+                "multi_delta_tracks": k04_multi_delta,
+                "cli_timeout_retries": k04_cli_timeout_retries[:10],
+            },
         },
         "K-05": {
             "name": "Domain-Silo / Depth-0 Miss (CS-27/CS-28)",
@@ -1530,8 +1661,8 @@ def run_scan(
         },
         "K-06": {
             "name": "Silent Stall / Orphaned Temp Residue",
-            "triggered": bool(temp_residues or k06_stalls or k06_quota_stalls),
-            "severity": "HIGH" if k06_quota_stalls else ("MED" if (temp_residues or k06_stalls) else "OK"),
+            "triggered": bool(temp_residues or k06_stalls or k06_quota_stalls or k06_oom_crashes),
+            "severity": "HIGH" if (k06_quota_stalls or k06_oom_crashes) else ("MED" if (temp_residues or k06_stalls) else "OK"),
             "thresholds": {"stall_seconds": K06_STALL_SECONDS},
             "metrics": {
                 "orphaned_temp_count": len(temp_residues),
@@ -1540,6 +1671,7 @@ def run_scan(
                 "silent_stall_count": len(k06_stalls),
                 "wait_gap_count": len(k06_wait_gaps),
                 "quota_stall_count": len(k06_quota_stalls),
+                "oom_crash_count": len(k06_oom_crashes),
             },
             "evidence": {
                 "temp_residues": temp_residues[:15],
@@ -1547,6 +1679,7 @@ def run_scan(
                 "silent_stalls": k06_stalls[:10],
                 "wait_gaps": k06_wait_gaps[:10],
                 "quota_stalls": k06_quota_stalls[:10],
+                "oom_crash_events": k06_oom_crashes[:10],
             },
         },
     }
@@ -1863,6 +1996,13 @@ def run_self_test() -> dict[str, Any]:
             fh.write(json.dumps({"step_index": 5, "type": "GENERIC", "content": '{"seq": 7, "text": "EXP-Q71c (297/1000 s preflight): preflight -> fast_mutate -> external_cli (10.32x conservative 900 s), 4/4 R5, plus 7.76 s fast_mutate < live_lean"}', "created_at": "2026-11-27T01:16:31Z"}) + "\n")
             fh.write(json.dumps({"step_index": 6, "type": "SYSTEM_MESSAGE", "content": "[quota] model gemini-4-hydrogen-xhigh is low on quota (15% remaining)", "created_at": "2026-11-27T01:16:36Z"}) + "\n")
             fh.write(json.dumps({"step_index": 7, "type": "GENERIC", "content": "Kaizen Notification Card: Swarm Worker (x) RESOURCE_EXHAUSTED (code 429)", "created_at": "2026-11-27T01:16:37Z"}) + "\n")
+            fh.write(json.dumps({"step_index": 8, "type": "GENERIC", "content": "Kaizen Notification Card: quoted Traceback (most recent call last): example", "created_at": "2026-11-27T01:16:38Z"}) + "\n")
+            fh.write(json.dumps({"step_index": 9, "type": "GENERIC", "content": "Kaizen Notification Card: systemd-oomd and unix_home_path and FOUND 5 pre-compaction quote", "created_at": "2026-11-27T01:16:39Z"}) + "\n")
+            fh.write(json.dumps({"step_index": 1, "type": "GENERIC", "content": "Async background cron started", "created_at": "2026-11-26T00:00:00Z"}) + "\n")
+            fh.write(json.dumps({"step_index": 10, "type": "GENERIC", "content": "Post-cron check", "created_at": "2026-11-27T01:16:45Z"}) + "\n")
+        clean_agents = tmp / "clean_AGENTS.md"
+        clean_agents.write_bytes(b"a" * 22000)
+        (clean_aud / "AUDIT-S904-CLEAN.md").write_text("MUSE_RC=0 VIBE_RC=0 CLAUDE_RC=0\n", encoding="utf-8")
         delta_scan = run_scan(
             watermark_file=clean_wm,
             board_log=clean_board,
@@ -1871,15 +2011,22 @@ def run_self_test() -> dict[str, Any]:
             audit_dir=clean_aud,
             shm_dir=clean_shm,
             snap_cache_dir=clean_snap,
+            agents_md=clean_agents,
             advance=True,
         )
         _require(delta_scan["cursor"]["new_board_events"] == 7, "SELF_TEST_FAILED", f"expected 7 delta board events, got {delta_scan['cursor']}")
-        _require(delta_scan["cursor"]["new_transcript_events"] == 6, "SELF_TEST_FAILED", f"expected 6 delta transcript events, got {delta_scan['cursor']}")
+        _require(delta_scan["cursor"]["new_transcript_events"] == 10, "SELF_TEST_FAILED", f"expected 10 delta transcript events, got {delta_scan['cursor']}")
+        _require(delta_scan["detectors"]["K-01"]["metrics"]["inline_traceback_count"] == 0, "SELF_TEST_FAILED", "K-01 false-positived traceback on Kaizen card quote")
+        _require(delta_scan["detectors"]["K-01"]["metrics"]["inline_script_count"] == 0, "SELF_TEST_FAILED", "K-01 false-positived inline_script on Kaizen card quote")
+        _require(delta_scan["detectors"]["K-01"]["metrics"]["agents_md_headroom"] == 2000, "SELF_TEST_FAILED", "K-01 agents_md_headroom mismatch")
+        _require(delta_scan["detectors"]["K-04"]["metrics"]["cli_timeout_retry_count"] == 0, "SELF_TEST_FAILED", "K-04 false-positived cli_timeout_retry on RC=0")
         _require(delta_scan["detectors"]["K-04"]["triggered"] is False, "SELF_TEST_FAILED", f"K-04 false-positived on cartographer/kaizen/stage2/fraction: {delta_scan['detectors']['K-04']}")
         _require(delta_scan["detectors"]["K-05"]["triggered"] is False, "SELF_TEST_FAILED", f"K-05 false-positived on council-router Delta-2 brief: {delta_scan['detectors']['K-05']}")
         _require(delta_scan["detectors"]["K-02"]["metrics"]["quota_warning_count"] == 1, "SELF_TEST_FAILED", f"expected quota_warning_count=1, got {delta_scan['detectors']['K-02']}")
         _require(delta_scan["detectors"]["K-02"]["metrics"]["quota_exhausted_count"] == 0, "SELF_TEST_FAILED", f"K-02 false-positived quota_exhausted on tool quote: {delta_scan['detectors']['K-02']}")
-        _require(delta_scan["detectors"]["K-06"]["triggered"] is False, "SELF_TEST_FAILED", f"K-06 false-positived on swarm_wait gap: {delta_scan['detectors']['K-06']}")
+        _require(delta_scan["detectors"]["K-06"]["triggered"] is False, "SELF_TEST_FAILED", f"K-06 false-positived on swarm_wait or async cron gap: {delta_scan['detectors']['K-06']}")
+        _require(delta_scan["detectors"]["K-06"]["metrics"]["silent_stall_count"] == 0, "SELF_TEST_FAILED", f"K-06 fabricated stall on out-of-order cron timestamp: {delta_scan['detectors']['K-06']}")
+        _require(delta_scan["detectors"]["K-06"]["metrics"]["oom_crash_count"] == 0, "SELF_TEST_FAILED", f"K-06 false-positived oom_crash on Kaizen quote: {delta_scan['detectors']['K-06']}")
         _require(delta_scan["detectors"]["K-06"]["metrics"]["quota_stall_count"] == 0, "SELF_TEST_FAILED", f"K-06 false-positived quota_stall on tool quote: {delta_scan['detectors']['K-06']}")
         _require(delta_scan["detectors"]["K-06"]["metrics"]["wait_gap_count"] == 2, "SELF_TEST_FAILED", f"expected 2 wait_gaps, got {delta_scan['detectors']['K-06']}")
         _require(delta_scan["triggered_ids"] == [], "SELF_TEST_FAILED", f"expected 0 triggers on false-positive isolation fixture, got {delta_scan['triggered_ids']}")
@@ -1924,7 +2071,7 @@ def run_self_test() -> dict[str, Any]:
             {
                 "seq": 11,
                 "agent": "worker-a",
-                "text": "@coordinator [done] verify.py mutate completed in 15 min (195000 tokens); cs-28 violation missing turn-0 interposition",
+                "text": "@coordinator [done] verify.py mutate completed in 15 min (195000 tokens); cs-28 violation missing turn-0 interposition; BRIEF_S901.md triggers unix_home_path",
                 "time": "2026-11-27 01:15:00",
             },
             {
@@ -1949,6 +2096,7 @@ def run_self_test() -> dict[str, Any]:
                 "type": "PLANNER_RESPONSE",
                 "input_tokens": 2500,
                 "cache_read_tokens": 180_000,
+                "tool_calls": [{"name": "run_command", "args": {"CommandLine": "python3 -I -B -c 'print(1)'"}}],
                 "created_at": "2026-11-27T01:15:00Z",
             },
             {
@@ -1957,11 +2105,29 @@ def run_self_test() -> dict[str, Any]:
                 "content": "The subagent Swarm Worker (worker-b) (worker) encountered an error: RESOURCE_EXHAUSTED (code 429): Third-party quota reached. Resets in 146h.",
                 "created_at": "2026-11-27T01:15:02Z",
             },
+            {
+                "step_index": 4,
+                "type": "GENERIC",
+                "content": "Command exited with code 1\nTraceback (most recent call last):\n  KeyError: 'per_layer'",
+                "created_at": "2026-11-27T01:15:03Z",
+            },
+            {
+                "step_index": 5,
+                "type": "GENERIC",
+                "content": "Command exited with code 1\nTraceback (most recent call last):\n  KeyError: 'step_norm_rel'",
+                "created_at": "2026-11-27T01:15:04Z",
+            },
+            {
+                "step_index": 6,
+                "type": "USER_INPUT",
+                "content": "the session/terminal crashed due to systemd-oomd kill. rebooted.",
+                "created_at": "2026-11-27T01:15:05Z",
+            },
         ]
         transcript_path.write_text("\n".join(json.dumps(r) for r in t_rows) + "\n", encoding="utf-8")
 
         (audit_dir / "AUDIT-S901-TEST.md").write_text(
-            "HIGH-1: O_NOFOLLOW missing on --write; dbg_trace static Lean bypass\n"
+            "HIGH-1: O_NOFOLLOW missing on --write; dbg_trace static Lean bypass; unix_home_path leak\n"
             "MED-1: bool == int spoof & UnicodeDecodeError RC=1; verify_pure_q_ast miss\n",
             encoding="utf-8",
         )
@@ -1970,9 +2136,12 @@ def run_self_test() -> dict[str, Any]:
             encoding="utf-8",
         )
         (audit_dir / "AUDIT-S902-TEST.md").write_text(
-            "HIGH-1: O_NOFOLLOW symlink ancestor escape; stale-results mismatch; incomplete slot restoration; LEAN4_AMBIG_INTERP\n",
+            "HIGH-1: O_NOFOLLOW symlink ancestor escape; stale-results mismatch; incomplete slot restoration; LEAN4_AMBIG_INTERP; unix_home_path\n"
+            "External retries: VIBE_RC=3 deadline; MUSE_R2_RC=124 timeout\n",
             encoding="utf-8",
         )
+        synth_agents = tmp / "synth_AGENTS.md"
+        synth_agents.write_bytes(b"a" * 23600)
         (shm_dir / "cr_s901_orphan").mkdir()
         dead_mut = shm_dir / "aletheia_mut_99999999_dead"
         dead_mut.mkdir()
@@ -1987,6 +2156,7 @@ def run_self_test() -> dict[str, Any]:
             audit_dir=audit_dir,
             shm_dir=shm_dir,
             snap_cache_dir=snap_dir,
+            agents_md=synth_agents,
             advance=True,
             pid_alive_fn=lambda pid: pid == os.getpid(),
         )
@@ -1996,11 +2166,24 @@ def run_self_test() -> dict[str, Any]:
             "SELF_TEST_FAILED",
             f"synthetic detectors mismatch: got {synth_scan['triggered_ids']} != {expected_ids}",
         )
+        _require(
+            synth_scan["detectors"]["K-01"]["metrics"]["inline_traceback_count"] == 2
+            and synth_scan["detectors"]["K-01"]["metrics"]["inline_script_count"] == 1
+            and synth_scan["detectors"]["K-01"]["metrics"]["agents_md_headroom"] == 400,
+            "SELF_TEST_FAILED",
+            f"K-01 traceback/script/headroom mismatch: {synth_scan['detectors']['K-01']}",
+        )
+        _require(
+            synth_scan["detectors"]["K-04"]["metrics"]["cli_timeout_retry_count"] == 2,
+            "SELF_TEST_FAILED",
+            f"K-04 cli_timeout_retry_count mismatch: {synth_scan['detectors']['K-04']}",
+        )
         k03_pats = {item["pattern"] for item in synth_scan["detectors"]["K-03"]["evidence"]}
         _require(
-            {"O_NOFOLLOW", "lean-interp-or-drift", "ast-or-slot-bypass"}.issubset(k03_pats),
+            {"O_NOFOLLOW", "lean-interp-or-drift", "ast-or-slot-bypass", "unix-home-path"}.issubset(k03_pats)
+            and synth_scan["detectors"]["K-03"]["metrics"]["brief_leak_count"] == 1,
             "SELF_TEST_FAILED",
-            f"missing expected K-03 patterns in {sorted(k03_pats)}",
+            f"missing expected K-03 patterns/brief_leak in {synth_scan['detectors']['K-03']}",
         )
         unretired = [w["agent"] for w in synth_scan["detectors"]["K-02"]["evidence"]["unretired_done_workers"]]
         _require(unretired == ["worker-a"], "SELF_TEST_FAILED", f"expected only worker-a unretired, got {unretired}")
@@ -2017,9 +2200,11 @@ def run_self_test() -> dict[str, Any]:
         _require(
             synth_scan["detectors"]["K-02"]["metrics"]["quota_exhausted_count"] == 1
             and synth_scan["detectors"]["K-06"]["metrics"]["quota_stall_count"] == 1
+            and synth_scan["detectors"]["K-06"]["metrics"]["oom_crash_count"] == 1
+            and synth_scan["detectors"]["K-06"]["severity"] == "HIGH"
             and synth_scan["detectors"]["K-06"]["evidence"]["quota_stalls"][0]["worker"] == "worker-b",
             "SELF_TEST_FAILED",
-            f"expected quota_exhausted/stall=1 for worker-b, got {synth_scan['detectors']['K-06']}",
+            f"expected quota_exhausted/stall/oom=1 for worker-b, got {synth_scan['detectors']['K-06']}",
         )
 
         # Verify cursor monotonicity on synthetic fixture too
@@ -2170,6 +2355,7 @@ def _build_parser() -> _KaizenArgumentParser:
     parser.add_argument("--audit-glob", default="AUDIT-*.md", help="Filename glob filter inside --audit-dir (default: AUDIT-*.md).")
     parser.add_argument("--shm-dir", type=Path, help="Override shared-memory temp directory.")
     parser.add_argument("--snap-cache-dir", type=Path, help="Override snapshot cache directory.")
+    parser.add_argument("--agents-md", type=Path, help="Optional rules/AGENTS.md path to monitor < 24000 B budget headroom.")
     parser.add_argument("--no-temp-scan", action="store_true", help="Skip K-06 temp directory scan.")
     parser.add_argument("--max-window", type=int, default=DEFAULT_MAX_WINDOW, help="Max items on cold start / window cap (0=unbounded).")
     parser.add_argument("--advance", action="store_true", help="Atomically advance and persist watermark file.")
@@ -2250,6 +2436,7 @@ def main(argv: list[str] | None = None) -> int:
             audit_glob=args.audit_glob,
             shm_dir=args.shm_dir,
             snap_cache_dir=args.snap_cache_dir,
+            agents_md=args.agents_md,
             skip_temp_scan=args.no_temp_scan,
             max_window=args.max_window,
             advance=args.advance,

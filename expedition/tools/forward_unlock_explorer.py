@@ -64,6 +64,7 @@ UNLOCK_CLASS_NAMES: dict[str, str] = {
 }
 
 WAVE22_DEFAULT_SEEDS: tuple[str, ...] = (
+    "track:S168",
     "track:S175d",
     "track:S171",
     "track:S172",
@@ -72,10 +73,16 @@ WAVE22_DEFAULT_SEEDS: tuple[str, ...] = (
     "track:S176",
     "track:S177",
     "track:S178",
+    "track:S179",
+    "track:S180c",
+    "track:S181",
+    "track:S182",
+    "track:S183b",
     "portal:P212",
 )
 
 SEED_ALIASES: dict[str, str] = {
+    "s168": "track:S168",
     "s175d": "track:S175d",
     "s171": "track:S171",
     "s172": "track:S172",
@@ -84,6 +91,11 @@ SEED_ALIASES: dict[str, str] = {
     "s176": "track:S176",
     "s177": "track:S177",
     "s178": "track:S178",
+    "s179": "track:S179",
+    "s180c": "track:S180c",
+    "s181": "track:S181",
+    "s182": "track:S182",
+    "s183b": "track:S183b",
     "p212": "portal:P212",
 }
 
@@ -739,6 +751,595 @@ def _build_wave22_winner_cards(expedition_root: Path, s178: Any) -> tuple[list[d
                 status="VERIFIED_EXACT",
                 novelty="N1",
                 provenance_rel=prov_178,
+            )
+        )
+
+    # Wave-22 Fold Pass 76 verified winners + PI SOP-12 Reverse-Functor SiliQwen 1.0 & Form B targets
+    s168_audit_rel = Path("verification").joinpath("reports").joinpath("AUDIT-S168-EXP-Q56A-DELTA5.md")
+    s168_report_rel = Path("track-s168-aletheia-velocity-engine").joinpath("REPORT.md")
+    if expedition_root.joinpath(s168_audit_rel).is_file() and expedition_root.joinpath(s168_report_rel).is_file():
+        pins[str(s168_audit_rel)] = sha256_bytes(strict_read_bytes_nofollow(expedition_root.joinpath(s168_audit_rel), "s168_audit"))
+        prov_168 = _pin_rel(s168_report_rel, "s168_report")
+        cards.append(
+            s178.make_card(
+                card_id="track:S168",
+                source_kind="track",
+                org="Foundation-0",
+                pillar="verification_swarm",
+                title="Track S168: Velocity Engine Delta-5 PASS 0/0/7 (14/14 Lean 4.36.0, 547/547 Parity, 5.742x E2E)",
+                primitives=(
+                    "thin_coordinator_offload_bound",
+                    "statement_fidelity_audit_gate",
+                    "r5_mutation_refusal",
+                    "pure_q_exact_interval_closure",
+                ),
+                glyphs=("\u29c4", "\u2a69", "\u2ae9"),
+                operator_tags=("lean4_pure_init", "formal_statement_fidelity", "aletheia_calculus"),
+                regime_tags=(
+                    "empirical_eval_governance",
+                    "formal_proof_verification",
+                    "multi_agent_coordination",
+                    "exact_pure_zq_interval_verification",
+                ),
+                forbidden_regimes=("vacuous_fake_harness_or_axiom_smuggle", "numerology_or_pop_correlation"),
+                locks=[
+                    {
+                        "lock_id": "LOCK-S168-GPU-KERNEL-SCOPE",
+                        "obstruction_class": "python_cli_verification_vs_sm86_cuda_barrier",
+                        "domain_regime": "gpu_warp_level_execution",
+                        "failing_hypothesis": "Python trust_core/fast_mutate velocity gates leave sm_86 CUDA kernel register-spill and Woodbury warp latency outside Stage-1 acceleration",
+                        "exact_bound_q": "547/1",
+                        "required_key_types": ["hoisted_prefix_woodbury_cache", "in_loop_discrete_lattice_step"],
+                        "glyph": "\u27e0",
+                    }
+                ],
+                keys=[
+                    {
+                        "key_id": "KEY-S168-TRUSTCORE-FASTMUTATE",
+                        "key_type": "watchdog_safehalt_failfast_cutoff",
+                        "domain_regime": "empirical_eval_governance",
+                        "assumptions_relaxed": ["slow_full_repo_mutation_bottleneck"],
+                        "mechanism_signature": "O_NOFOLLOW trust_core + <2s preflight + lossless fast_mutate (1094/1094 parity, 5.742x E2E, 14/14 pure-Init Lean 4.36.0, D5 PASS 0/0/7)",
+                        "exact_guarantee_q": "5742/1000",
+                        "valid_regimes": ["empirical_eval_governance", "formal_proof_verification", "multi_agent_coordination"],
+                        "invalid_regimes": ["vacuous_fake_harness_or_axiom_smuggle"],
+                        "glyph": "\u2ae9",
+                    }
+                ],
+                crossover_n_star={"present": False},
+                historical_anchors=[],
+                status="VERIFIED_EXACT",
+                novelty="N1",
+                provenance_rel=prov_168,
+            )
+        )
+
+    s179_verdict_rel = Path("track-s179-lora-a16-tomography").joinpath("STAGE1_VERDICT.json")
+    s179_report_rel = Path("track-s179-lora-a16-tomography").joinpath("STAGE1_REPORT.md")
+    if expedition_root.joinpath(s179_verdict_rel).is_file() and expedition_root.joinpath(s179_report_rel).is_file():
+        pins[str(s179_verdict_rel)] = sha256_bytes(strict_read_bytes_nofollow(expedition_root.joinpath(s179_verdict_rel), "s179_verdict"))
+        prov_179 = _pin_rel(s179_report_rel, "s179_report")
+        cards.append(
+            s178.make_card(
+                card_id="track:S179",
+                source_kind="track",
+                org="Moissanite-Labs",
+                pillar="optimization_quantization",
+                title="Track S179: +0 B In-Loop FT_PIWL Retains 101.8% LoRA-ES Gain & Block-H4 Beats RTN-4.5 (p=0.0036)",
+                primitives=(
+                    "block_lattice_codebook_secded",
+                    "laminar_midstack_layer_selector",
+                    "zeroth_order_perturbation_es",
+                ),
+                glyphs=("\u29c4", "\u2a69"),
+                operator_tags=("secded_a16_hamming", "laminar_trajectory_flow", "low_rank_subspace_es", "plc_anti_windup_control"),
+                regime_tags=(
+                    "finite_discrete_codebook",
+                    "low_vram_zeroth_order_post_training",
+                    "midstack_transformer_dynamics",
+                    "layered_neural_quantization",
+                ),
+                forbidden_regimes=("infinite_mode_continuum_ccr", "vacuous_fake_harness_or_axiom_smuggle"),
+                locks=[
+                    {
+                        "lock_id": "LOCK-S179-E_L-ORTHOGONAL-ADAPTATION",
+                        "obstruction_class": "lora_es_manifold_orthogonal_to_quant_error",
+                        "domain_regime": "low_vram_zeroth_order_post_training",
+                        "failing_hypothesis": "Zero-order LoRA-ES directly heals E_l = W_BF16 - W_A16 quantization error (falsified: cos=+0.00016, OOD transfer fails under single WT2 clamp)",
+                        "exact_bound_q": "1/5000",
+                        "required_key_types": ["plastic_phid_qmc_es_direction", "hoisted_prefix_woodbury_cache", "reverse_functor_qwen_valves"],
+                        "glyph": "\u29c4",
+                    }
+                ],
+                keys=[
+                    {
+                        "key_id": "KEY-S179-INLOOP-PIWL-STEP",
+                        "key_type": "in_loop_discrete_lattice_step",
+                        "domain_regime": "finite_discrete_codebook",
+                        "assumptions_relaxed": ["continuous_fp16_sidecar_vram_overhead", "voronoi_step_collapse"],
+                        "mechanism_signature": "+0 B C1_InLoop_PIWL_14L discrete A_16 codebook updates retain 101.8% of B2 gain (0.4742 nats, 57.52% codeword flips, 0 SECDED across 4.82M blocks)",
+                        "exact_guarantee_q": "509/500",
+                        "valid_regimes": ["finite_discrete_codebook", "low_vram_zeroth_order_post_training", "midstack_transformer_dynamics", "gpu_warp_level_execution", "hybrid_ram_vram_streaming"],
+                        "invalid_regimes": ["infinite_mode_continuum_ccr", "vacuous_fake_harness_or_axiom_smuggle"],
+                        "glyph": "\u29c4",
+                    }
+                ],
+                crossover_n_star={"present": False},
+                historical_anchors=[],
+                status="VERIFIED_SAMPLED",
+                novelty="N1",
+                provenance_rel=prov_179,
+            )
+        )
+
+    s180c_verdict_rel = Path("track-s180c-hoist-optimization-s1").joinpath("STAGE1_VERDICT.json")
+    s180c_report_rel = Path("track-s180c-hoist-optimization-s1").joinpath("STAGE1_REPORT.md")
+    if expedition_root.joinpath(s180c_verdict_rel).is_file() and expedition_root.joinpath(s180c_report_rel).is_file():
+        v180c = parse_strict_json_bytes(
+            strict_read_bytes_nofollow(expedition_root.joinpath(s180c_verdict_rel), "s180c_verdict"),
+            "s180c_verdict",
+            allow_float=True,
+        )
+        arm_v180c = v180c.get("payload", {}).get("arm_verdicts", {})
+        require_ok(
+            arm_v180c.get("KG-H1") == "PROMOTE_TO_STAGE2"
+            and arm_v180c.get("KG-H2") == "PROMOTE_TO_STAGE2"
+            and arm_v180c.get("KG-H3") == "PROMOTE_TO_STAGE2",
+            "S180C_NOT_PROMOTED",
+            "unexpected S180c arm_verdicts",
+        )
+        pins[str(s180c_verdict_rel)] = sha256_bytes(strict_read_bytes_nofollow(expedition_root.joinpath(s180c_verdict_rel), "s180c_verdict_sha"))
+        prov_180c = _pin_rel(s180c_report_rel, "s180c_report")
+        cards.append(
+            s178.make_card(
+                card_id="track:S180c",
+                source_kind="track",
+                org="Moissanite-Labs",
+                pillar="architecture_silicon",
+                title="Track S180c: Hoisted Woodbury & Pre-u[4] 48-Reg sm_86 (25/25 0B-Spill, 1894.91 tok/s, 1.4915x Qwen L0..9 Hoist)",
+                primitives=(
+                    "cayley_woodbury_retraction",
+                    "zero_spill_sm86_kernel",
+                    "frozen_prefix_cache_hoist",
+                    "block_lattice_codebook_secded",
+                ),
+                glyphs=("\u29c4", "\u2a69", "\u27e0"),
+                operator_tags=("woodbury_rank_update", "cayley_su2_unitary", "zero_spill_sm86_ptx", "secded_a16_hamming", "laminar_trajectory_flow"),
+                regime_tags=(
+                    "gpu_warp_level_execution",
+                    "zero_spill_ptx_register_limit",
+                    "finite_discrete_codebook",
+                    "midstack_transformer_dynamics",
+                    "low_vram_zeroth_order_post_training",
+                    "hybrid_ram_vram_streaming",
+                ),
+                forbidden_regimes=("vacuous_fake_harness_or_axiom_smuggle", "numerology_or_pop_correlation"),
+                locks=[
+                    {
+                        "lock_id": "LOCK-S180C-CROSS-ARCH-LOOP-DECODE",
+                        "obstruction_class": "donor_prefix_hoist_to_duplex_kv_and_looped_moe",
+                        "domain_regime": "hybrid_ram_vram_streaming",
+                        "failing_hypothesis": "Qwen L0..9 prefix hoist transfers naively to looped MoE (Inkling-2-Mini) and CPU-PLE shared-KV models (Gemma-4) without controller BF16 guard and bare-metal Form B kernel rework",
+                        "exact_bound_q": "14915/10000",
+                        "required_key_types": ["looped_moe_controller_bf16_guard", "duplex_kv_band_router", "bare_metal_native_kernel_rework"],
+                        "glyph": "\u27e0",
+                    }
+                ],
+                keys=[
+                    {
+                        "key_id": "KEY-S180C-HOISTED-WOODBURY-U4",
+                        "key_type": "hoisted_prefix_woodbury_cache",
+                        "domain_regime": "gpu_warp_level_execution",
+                        "assumptions_relaxed": ["per_cta_a_rot_recompute_register_spill", "warp0_serial_gauss_jordan"],
+                        "mechanism_signature": "256 B hoisted 8x8 Woodbury (-19.57%/+18.75% D=512) + pre-u[4] 48/44-reg 25/25 0B-spill sm_86 kernels pushing HoloSphere-V5 6L to 1,894.91 tok/s",
+                        "exact_guarantee_q": "189491/100",
+                        "valid_regimes": ["gpu_warp_level_execution", "zero_spill_ptx_register_limit", "hybrid_ram_vram_streaming", "finite_discrete_codebook"],
+                        "invalid_regimes": ["vacuous_fake_harness_or_axiom_smuggle"],
+                        "glyph": "\u29c4",
+                    },
+                    {
+                        "key_id": "KEY-S180C-PREFIX-HOIST-ROUTER",
+                        "key_type": "frozen_prefix_cache_hoist",
+                        "domain_regime": "midstack_transformer_dynamics",
+                        "assumptions_relaxed": ["redundant_frozen_prefix_recompute_es"],
+                        "mechanism_signature": "Exact 0.0-diff hidden-state prefix hoist over frozen L0..9 cuts Qwen2.5-1.5B pass time 42.84->28.72 ms (1.4915x)",
+                        "exact_guarantee_q": "14915/10000",
+                        "valid_regimes": ["midstack_transformer_dynamics", "low_vram_zeroth_order_post_training", "gpu_warp_level_execution"],
+                        "invalid_regimes": ["vacuous_fake_harness_or_axiom_smuggle"],
+                        "glyph": "\u2a69",
+                    },
+                ],
+                crossover_n_star={
+                    "present": True,
+                    "variable": "dp4a_k_dim",
+                    "value_q": "512/1",
+                    "relation": "D=512_256B_hoisted_Woodbury_crosses_over_recompute_at_1894.91_tok_s",
+                    "physical_regime": "gpu_warp_level_execution",
+                },
+                historical_anchors=[],
+                status="VERIFIED_EXACT",
+                novelty="N1",
+                provenance_rel=prov_180c,
+            )
+        )
+
+    s181_verdict_rel = Path("track-s181-golden-polytopes-s1").joinpath("STAGE1_VERDICT.json")
+    s181_report_rel = Path("track-s181-golden-polytopes-s1").joinpath("STAGE1_REPORT.md")
+    if expedition_root.joinpath(s181_verdict_rel).is_file() and expedition_root.joinpath(s181_report_rel).is_file():
+        pins[str(s181_verdict_rel)] = sha256_bytes(strict_read_bytes_nofollow(expedition_root.joinpath(s181_verdict_rel), "s181_verdict"))
+        prov_181 = _pin_rel(s181_report_rel, "s181_report")
+        cards.append(
+            s178.make_card(
+                card_id="track:S181",
+                source_kind="track",
+                org="Foundation-0",
+                pillar="pure_math_formal",
+                title="Track S181: Exact Q(sqrt5) 2I 11-Design, 240/240 E8, & Plastic_PhiD_QMC +19.2% ES Variance Cut",
+                primitives=(
+                    "icosian_11_design_sphere",
+                    "plastic_phid_low_discrepancy_es",
+                    "pure_q_exact_interval_closure",
+                ),
+                glyphs=("\u29c4", "\u2a69"),
+                operator_tags=("lattice_sphere_packing", "spherical_harmonic_gegenbauer", "low_rank_subspace_es"),
+                regime_tags=(
+                    "exact_pure_zq_interval_verification",
+                    "low_vram_zeroth_order_post_training",
+                    "midstack_transformer_dynamics",
+                    "terrestrial_finite_n",
+                ),
+                forbidden_regimes=("vacuous_fake_harness_or_axiom_smuggle", "numerology_or_pop_correlation"),
+                locks=[
+                    {
+                        "lock_id": "LOCK-S181-GALACTIC-E8-AND-CS06",
+                        "obstruction_class": "cs06_p_lt_d_design_drop_and_e8_lut_bloat",
+                        "domain_regime": "finite_discrete_codebook",
+                        "failing_hypothesis": "E8 2bpw spherical codebook (910,096 B LUT) stays feasible on fast SRAM and 2I spherical 11-design suppresses variance when P < d (d=64, P=60)",
+                        "exact_bound_q": "910096/1",
+                        "required_key_types": ["secded_block_h4_zero_lut", "in_loop_discrete_lattice_step"],
+                        "glyph": "\u27e0",
+                    }
+                ],
+                keys=[
+                    {
+                        "key_id": "KEY-S181-PLASTIC-PHID-QMC",
+                        "key_type": "plastic_phid_qmc_es_direction",
+                        "domain_regime": "low_vram_zeroth_order_post_training",
+                        "assumptions_relaxed": ["gaussian_es_moment_variance_at_p_lt_d"],
+                        "mechanism_signature": "Exact 2I 11-design (0.0 deg-6 var d=4) + E8 (d=8) + Plastic_PhiD_QMC (+14.57% to +19.18% at d=64, P=60) for SiliQwen & Gemma-4 ES",
+                        "exact_guarantee_q": "11918/10000",
+                        "valid_regimes": ["low_vram_zeroth_order_post_training", "midstack_transformer_dynamics", "exact_pure_zq_interval_verification"],
+                        "invalid_regimes": ["vacuous_fake_harness_or_axiom_smuggle"],
+                        "glyph": "\u29c4",
+                    }
+                ],
+                crossover_n_star={
+                    "present": True,
+                    "variable": "lora_es_dim_d",
+                    "value_q": "8/1",
+                    "relation": "spherical_t_design_exact_0_var_d_4_8_vs_Plastic_PhiD_QMC_dominance_d_ge_16",
+                    "physical_regime": "low_vram_zeroth_order_post_training",
+                },
+                historical_anchors=[
+                    {
+                        "tradition": "T1_islamicate_golden_age",
+                        "scholar": "Topkapi Girih Scroll (1/2 Z[phi])",
+                        "operator_tag": "lattice_sphere_packing",
+                    }
+                ],
+                status="VERIFIED_EXACT",
+                novelty="N1",
+                provenance_rel=prov_181,
+            )
+        )
+
+    s182_report_rel = Path("track-s182-gemma4-siliquant-s1").joinpath("GEMMA4_PREP_REPORT.md")
+    s182_functor_rel = Path("track-s182-gemma4-siliquant-s1").joinpath("QWEN_TO_GEMMA4_FUNCTOR_FULL.md")
+    s182_meas_rel = Path("track-s182-gemma4-siliquant-s1").joinpath("gemma4_cpu_prep_measurements.json")
+    if expedition_root.joinpath(s182_report_rel).is_file() and expedition_root.joinpath(s182_functor_rel).is_file():
+        if expedition_root.joinpath(s182_meas_rel).is_file():
+            pins[str(s182_meas_rel)] = sha256_bytes(strict_read_bytes_nofollow(expedition_root.joinpath(s182_meas_rel), "s182_meas"))
+        pins[str(s182_functor_rel)] = sha256_bytes(strict_read_bytes_nofollow(expedition_root.joinpath(s182_functor_rel), "s182_functor"))
+        prov_182 = _pin_rel(s182_report_rel, "s182_report")
+        cards.append(
+            s178.make_card(
+                card_id="track:S182",
+                source_kind="track",
+                org="Moissanite-Labs",
+                pillar="optimization_quantization",
+                title="Track S182: Gemma-4-E2B-it Prep & Exact 6-Comp Qwen -> Gemma-4 Functor (A_16 3.82x > RTN, L16..33 Shift)",
+                primitives=(
+                    "architecture_functor_transport",
+                    "laminar_midstack_layer_selector",
+                    "block_lattice_codebook_secded",
+                ),
+                glyphs=("\u29c4", "\u2a69"),
+                operator_tags=("laminar_trajectory_flow", "secded_a16_hamming", "low_rank_subspace_es"),
+                regime_tags=(
+                    "midstack_transformer_dynamics",
+                    "low_vram_zeroth_order_post_training",
+                    "finite_discrete_codebook",
+                    "layered_neural_quantization",
+                ),
+                forbidden_regimes=("infinite_mode_continuum_ccr", "vacuous_fake_harness_or_axiom_smuggle"),
+                locks=[
+                    {
+                        "lock_id": "LOCK-S182-GEMMA4-KV-WALL-AND-FORM-B",
+                        "obstruction_class": "gemma4_ple_kv_share_donor_barrier",
+                        "domain_regime": "midstack_transformer_dynamics",
+                        "failing_hypothesis": "Qwen L10..23 mask hits Gemma-4 L13/14 KV-store wall and Qwen donor Form A omits bare-metal CPU-PLE + dual-KV Form B kernel specialization",
+                        "exact_bound_q": "276/1",
+                        "required_key_types": ["frozen_prefix_cache_hoist", "bare_metal_native_kernel_rework", "reverse_functor_qwen_valves"],
+                        "glyph": "\u29c5",
+                    }
+                ],
+                keys=[
+                    {
+                        "key_id": "KEY-S182-FUNCTOR-DUPLEX-SHIFT",
+                        "key_type": "duplex_kv_band_router",
+                        "domain_regime": "midstack_transformer_dynamics",
+                        "assumptions_relaxed": ["uniform_decoder_kv_assumption", "dead_kv_head_compute_waste"],
+                        "mechanism_signature": "6-comp Qwen->Gemma-4 functor shifts laminar band past L13/14 KV-donor wall to L16..33, prunes 60 dead k/v_proj (45/30/41% faster), A_16 beats RTN 2.56x/3.82x",
+                        "exact_guarantee_q": "38248/10000",
+                        "valid_regimes": ["midstack_transformer_dynamics", "low_vram_zeroth_order_post_training", "gpu_warp_level_execution", "hybrid_ram_vram_streaming"],
+                        "invalid_regimes": ["infinite_mode_continuum_ccr", "vacuous_fake_harness_or_axiom_smuggle"],
+                        "glyph": "\u29c4",
+                    }
+                ],
+                crossover_n_star={"present": False},
+                historical_anchors=[],
+                status="VERIFIED_SAMPLED",
+                novelty="N2",
+                provenance_rel=prov_182,
+            )
+        )
+
+    s183b_receipt_rel = Path("track-s183b-inkling2-fusion-s1").joinpath("s183b_convert_receipt.json")
+    s183b_needles_rel = Path("track-s183b-inkling2-fusion-s1").joinpath("s183b_parity_needles.json")
+    s183b_plan_rel = Path("track-s183b-inkling2-fusion-s1").joinpath("INKLING2_DEEP_FUSION_PLAN.md")
+    if expedition_root.joinpath(s183b_receipt_rel).is_file() and expedition_root.joinpath(s183b_plan_rel).is_file():
+        if expedition_root.joinpath(s183b_needles_rel).is_file():
+            pins[str(s183b_needles_rel)] = sha256_bytes(strict_read_bytes_nofollow(expedition_root.joinpath(s183b_needles_rel), "s183b_needles"))
+        pins[str(s183b_receipt_rel)] = sha256_bytes(strict_read_bytes_nofollow(expedition_root.joinpath(s183b_receipt_rel), "s183b_receipt"))
+        prov_183b = _pin_rel(s183b_plan_rel, "s183b_plan")
+        cards.append(
+            s178.make_card(
+                card_id="track:S183b",
+                source_kind="track",
+                org="Moissanite-Labs",
+                pillar="architecture_silicon",
+                title="Track S183b: Inkling-2-Mini 26.39B A_16 3.18x-5.29x > RTN, 13x Controller Rank-4, & 2.58 GiB Streaming",
+                primitives=(
+                    "looped_moe_hybrid_streaming",
+                    "block_lattice_codebook_secded",
+                    "zipf_hot_expert_vram_cache",
+                ),
+                glyphs=("\u29c4", "\u27e0", "\u2a69"),
+                operator_tags=("secded_a16_hamming", "avx512_vnni_l3", "zipf_tier_roofline", "laminar_trajectory_flow"),
+                regime_tags=(
+                    "hybrid_ram_vram_streaming",
+                    "finite_discrete_codebook",
+                    "gpu_warp_level_execution",
+                    "terrestrial_finite_n",
+                ),
+                forbidden_regimes=("vacuous_fake_harness_or_axiom_smuggle", "numerology_or_pop_correlation"),
+                locks=[
+                    {
+                        "lock_id": "LOCK-S183B-LOOP-CONTROLLER-FORM-B",
+                        "obstruction_class": "looped_moe_controller_rank4_and_pcie_wall",
+                        "domain_regime": "hybrid_ram_vram_streaming",
+                        "failing_hypothesis": "Quantizing controllers.*.down_weight breaks 13x rank-4 spectral focus and naive Path-C offloading hits PCIe B*=2 ceiling without Form B kernel rework",
+                        "exact_bound_q": "13/1",
+                        "required_key_types": ["hoisted_prefix_woodbury_cache", "in_loop_discrete_lattice_step", "bare_metal_native_kernel_rework"],
+                        "glyph": "\u27e0",
+                    }
+                ],
+                keys=[
+                    {
+                        "key_id": "KEY-S183B-CONTROLLER-BF16-GUARD",
+                        "key_type": "looped_moe_controller_bf16_guard",
+                        "domain_regime": "hybrid_ram_vram_streaming",
+                        "assumptions_relaxed": ["uniform_4bpw_all_tensors_corruption", "oom_20gb_host_convert"],
+                        "mechanism_signature": "BF16 controllers.*.down_weight guard (13x rank-4 cos=0.281) + 2.5836 GiB streaming A_16 Block-H4 (2.09B wts, 0 syndromes, 3.18x-5.29x > RTN)",
+                        "exact_guarantee_q": "5295/1000",
+                        "valid_regimes": ["hybrid_ram_vram_streaming", "finite_discrete_codebook", "gpu_warp_level_execution"],
+                        "invalid_regimes": ["vacuous_fake_harness_or_axiom_smuggle"],
+                        "glyph": "\u29c4",
+                    }
+                ],
+                crossover_n_star={
+                    "present": True,
+                    "variable": "avx512_vs_pcie_batch",
+                    "value_q": "2/1",
+                    "relation": "batch_le_2_AVX512_RAM_cold_experts_and_1910_VRAM_hot_experts_beat_PCIe_transfer",
+                    "physical_regime": "terrestrial_finite_n",
+                },
+                historical_anchors=[],
+                status="VERIFIED_SAMPLED",
+                novelty="N2",
+                provenance_rel=prov_183b,
+            )
+        )
+
+    # PI SOP-12 Reverse Functor SiliQwen 1.0 & Anchor-Free Form B Candidate Leads (unlockable as U-4 + Form B)
+    s182c_rev_rel = Path("track-s182c-siliqwen-revfunctor").joinpath("QWEN_REVERSE_FUNCTOR_SILIQWEN.md")
+    if expedition_root.joinpath(s182c_rev_rel).is_file():
+        prov_182c = _pin_rel(s182c_rev_rel, "s182c_revfunctor")
+        cards.append(
+            s178.make_card(
+                card_id="track:S182c-SiliQwen-1.0",
+                source_kind="track",
+                org="Moissanite-Labs",
+                pillar="optimization_quantization",
+                title="PI SOP-12 U-4 Reverse Functor: SiliQwen 1.0 (Gemma-4 -> Qwen2.5-1.5B, Half-Split RoPE H_128, Valves, & L0..9 Hoist)",
+                primitives=(
+                    "reverse_functor_siliqwen",
+                    "half_split_rope_h128_gauge",
+                    "continuous_rmsnorm_bias_valves",
+                    "frozen_prefix_cache_hoist",
+                ),
+                glyphs=("\u29c4", "\u29c5", "\u2a69"),
+                operator_tags=("laminar_trajectory_flow", "low_rank_subspace_es", "secded_a16_hamming", "woodbury_rank_update"),
+                regime_tags=(
+                    "midstack_transformer_dynamics",
+                    "low_vram_zeroth_order_post_training",
+                    "finite_discrete_codebook",
+                    "gpu_warp_level_execution",
+                ),
+                forbidden_regimes=("infinite_mode_continuum_ccr", "vacuous_fake_harness_or_axiom_smuggle"),
+                locks=[
+                    {
+                        "lock_id": "LOCK-S182C-REVFUNCTOR-GAUGE-VALVES",
+                        "obstruction_class": "gemma4_to_qwen_reverse_functor_tie_and_rope_gauge",
+                        "domain_regime": "midstack_transformer_dynamics",
+                        "failing_hypothesis": "Naive forward Qwen-LoRA misses H_1536 tie_word_embeddings obstruction, half-split RoPE (k,k+64) H_128 + o_proj=axis cancellation, and 87,040 RMSNorm/bias valves without S180c L0..9 hoist & Plastic_PhiD_QMC",
+                        "exact_bound_q": "1131520/1",
+                        "required_key_types": [
+                            "frozen_prefix_cache_hoist",
+                            "duplex_kv_band_router",
+                            "continuous_low_rank_subspace_adapter_before_quant_merge",
+                            "plastic_phid_qmc_es_direction",
+                        ],
+                        "glyph": "\u29c5",
+                    },
+                    {
+                        "lock_id": "LOCK-S182C-SILIQWEN-STAGE1-VERIFY",
+                        "obstruction_class": "reverse_functor_siliqwen_stage1_es_variance",
+                        "domain_regime": "low_vram_zeroth_order_post_training",
+                        "failing_hypothesis": "SiliQwen 1.0 L10..26 down_proj + 87,040 continuous valves stall without Plastic_PhiD_QMC and +0 B PIWL discrete lock verification",
+                        "exact_bound_q": "87040/1",
+                        "required_key_types": [
+                            "plastic_phid_qmc_es_direction",
+                            "continuous_low_rank_subspace_adapter_before_quant_merge",
+                            "in_loop_discrete_lattice_step",
+                        ],
+                        "glyph": "\u29c4",
+                    },
+                ],
+                keys=[
+                    {
+                        "key_id": "KEY-S182C-REVERSE-FUNCTOR-VALVES",
+                        "key_type": "reverse_functor_qwen_valves",
+                        "domain_regime": "midstack_transformer_dynamics",
+                        "assumptions_relaxed": ["forward_only_architecture_transfer", "tied_embedding_isotropic_collapse"],
+                        "mechanism_signature": "G1..G4 gauge + half-split RoPE H_128 o_proj=axis fix + 87,040 RMSNorm/bias valves + L10..26 down_proj reverse functor -> SiliQwen 1.0",
+                        "exact_guarantee_q": "14915/10000",
+                        "valid_regimes": ["midstack_transformer_dynamics", "low_vram_zeroth_order_post_training"],
+                        "invalid_regimes": ["infinite_mode_continuum_ccr", "vacuous_fake_harness_or_axiom_smuggle"],
+                        "glyph": "\u29c4",
+                    }
+                ],
+                crossover_n_star={"present": False},
+                historical_anchors=[],
+                status="CANDIDATE_STAGE0",
+                novelty="N2",
+                provenance_rel=prov_182c,
+            )
+        )
+
+    if expedition_root.joinpath(s182_report_rel).is_file():
+        cards.append(
+            s178.make_card(
+                card_id="track:S182b-Gemma4-FormB",
+                source_kind="track",
+                org="Moissanite-Labs",
+                pillar="architecture_silicon",
+                title="PI SOP-12 Form B Unlock: Anchor-Free Bare-Metal Gemma-4-E2B-it Rework (CPU-PLE + Shared-KV CUDA/AVX-512)",
+                primitives=(
+                    "bare_metal_kernel_rework",
+                    "architecture_functor_transport",
+                    "zero_spill_sm86_kernel",
+                ),
+                glyphs=("\u29c4", "\u27e0"),
+                operator_tags=("zero_spill_sm86_ptx", "woodbury_rank_update", "avx512_vnni_l3", "laminar_trajectory_flow"),
+                regime_tags=(
+                    "gpu_warp_level_execution",
+                    "midstack_transformer_dynamics",
+                    "zero_spill_ptx_register_limit",
+                ),
+                forbidden_regimes=("vacuous_fake_harness_or_axiom_smuggle", "numerology_or_pop_correlation"),
+                locks=[
+                    {
+                        "lock_id": "LOCK-GEMMA4-FORMB-BARE-METAL",
+                        "obstruction_class": "anchor_free_gemma4_ple_kv_kernel_specialization",
+                        "domain_regime": "gpu_warp_level_execution",
+                        "failing_hypothesis": "Drop Qwen donor constraints and engineer fused sm_86 + AVX-512 kernels directly for 2472 MiB CPU-PLE and shared-KV [0..14]/[15..34]",
+                        "exact_bound_q": "2472/1",
+                        "required_key_types": ["hoisted_prefix_woodbury_cache", "in_loop_discrete_lattice_step", "duplex_kv_band_router"],
+                        "glyph": "\u27e0",
+                    }
+                ],
+                keys=[
+                    {
+                        "key_id": "KEY-GEMMA4-FORMB-BARE-METAL",
+                        "key_type": "bare_metal_native_kernel_rework",
+                        "domain_regime": "midstack_transformer_dynamics",
+                        "assumptions_relaxed": ["qwen_donor_mask_legacy_scaffolding"],
+                        "mechanism_signature": "Anchor-free bare-metal Gemma-4 Form B rework decoupling CPU-PLE prefetch & KV-donor L0..14 / L15..34 fused CUDA/AVX-512 kernels",
+                        "exact_guarantee_q": "38248/10000",
+                        "valid_regimes": ["midstack_transformer_dynamics", "gpu_warp_level_execution"],
+                        "invalid_regimes": ["vacuous_fake_harness_or_axiom_smuggle"],
+                        "glyph": "\u27e0",
+                    }
+                ],
+                crossover_n_star={"present": False},
+                historical_anchors=[],
+                status="CANDIDATE_STAGE0",
+                novelty="N2",
+                provenance_rel=str(s182_report_rel),
+            )
+        )
+
+    if expedition_root.joinpath(s183b_plan_rel).is_file():
+        cards.append(
+            s178.make_card(
+                card_id="track:S183b-Inkling2-FormB",
+                source_kind="track",
+                org="Moissanite-Labs",
+                pillar="architecture_silicon",
+                title="PI SOP-12 Form B Unlock: Anchor-Free Bare-Metal Inkling-2-Mini [6,18)x3 Controller + AVX-512 LRU Fusion",
+                primitives=(
+                    "bare_metal_kernel_rework",
+                    "looped_moe_hybrid_streaming",
+                    "zipf_hot_expert_vram_cache",
+                ),
+                glyphs=("\u29c4", "\u27e0"),
+                operator_tags=("avx512_vnni_l3", "zipf_tier_roofline", "zero_spill_sm86_ptx", "secded_a16_hamming"),
+                regime_tags=(
+                    "hybrid_ram_vram_streaming",
+                    "gpu_warp_level_execution",
+                    "terrestrial_finite_n",
+                ),
+                forbidden_regimes=("vacuous_fake_harness_or_axiom_smuggle", "numerology_or_pop_correlation"),
+                locks=[
+                    {
+                        "lock_id": "LOCK-INKLING2-FORMB-BARE-METAL",
+                        "obstruction_class": "anchor_free_looped_moe_controller_and_lru_fusion",
+                        "domain_regime": "hybrid_ram_vram_streaming",
+                        "failing_hypothesis": "Fused Form B bare-metal [6,18)x3 loop controller + 1,910 VRAM LRU + AVX-512 B*=2 streaming surpasses PyTorch hybrid path",
+                        "exact_bound_q": "2092/1",
+                        "required_key_types": ["hoisted_prefix_woodbury_cache", "looped_moe_controller_bf16_guard", "in_loop_discrete_lattice_step"],
+                        "glyph": "\u27e0",
+                    }
+                ],
+                keys=[
+                    {
+                        "key_id": "KEY-INKLING2-FORMB-BARE-METAL",
+                        "key_type": "bare_metal_native_kernel_rework",
+                        "domain_regime": "hybrid_ram_vram_streaming",
+                        "assumptions_relaxed": ["donor_autoregressive_single_pass_schedule"],
+                        "mechanism_signature": "Anchor-free bare-metal Inkling-2-Mini Form B rework preserving BF16 controllers with SiliNative [6,18)x3 loop & AVX-512 expert streaming",
+                        "exact_guarantee_q": "5295/1000",
+                        "valid_regimes": ["hybrid_ram_vram_streaming", "gpu_warp_level_execution"],
+                        "invalid_regimes": ["vacuous_fake_harness_or_axiom_smuggle"],
+                        "glyph": "\u27e0",
+                    }
+                ],
+                crossover_n_star={"present": False},
+                historical_anchors=[],
+                status="CANDIDATE_STAGE0",
+                novelty="N2",
+                provenance_rel=str(s183b_plan_rel),
             )
         )
 

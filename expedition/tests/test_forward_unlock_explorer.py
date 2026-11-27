@@ -195,7 +195,7 @@ class TestForwardUnlockExplorerR5(unittest.TestCase):
         self.assertEqual(tree1["deterministic_payload_sha256"], tree2["deterministic_payload_sha256"])
 
         p = tree1["payload"]
-        self.assertEqual(len(p["seeds_expanded"]), 9)
+        self.assertEqual(len(p["seeds_expanded"]), 15)
         self.assertGreaterEqual(p["summary"]["depth1_paths"], 20)
         self.assertGreaterEqual(p["summary"]["depth2_paths"], 10)
         for ucls in fue.UNLOCK_CLASSES:

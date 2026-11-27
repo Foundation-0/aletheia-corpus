@@ -253,3 +253,78 @@
 ### 4. Zero-Wait Active Status
 - **Status:** `ACTIVE` — `SOP-21 / CS-30` Cycle #6 auto-applied & verified (`hosted-Claude 429` rule removed, `K-02`/`K-06` `429` stall telemetry armed, `AGENTS.md` `23,825 B < 24 KB`); watermark advanced with zero pipeline stall.
 - **Cursor State:** `scan_count=7`, `board_seq=4475`, `transcript_line=25107`, `audits_pinned=26` (`AUDIT-S1[6-9]*.md`).
+
+---
+
+## Scan #8 (Cycle #7) — `kaizen-c7-cli-section-guides-agents-headroom` (`2026-11-27T10:25:21Z`)
+
+### 1. Problem Identified + Evidence
+- **Window Scanned (`[watermark + 1 .. head]`):**
+  - Board (`board.jsonl`): `seq 4476..4509` (`34` msgs, `prev_seq=4475`)
+  - Coordinator transcript (`transcript.jsonl`): `lines 25108..25361` (`254` events, `prev_line=25107`)
+  - Audit reports (`verification/reports/AUDIT-S1[6-9]*.md`): `2` new reports (`AUDIT-S174-EXP-Q60-S2-DELTA3.md`, `AUDIT-S168-EXP-Q56A-DELTA5.md`; `28` pinned; `290` total new items scanned)
+- **Quantitative Findings (`5/6` detectors triggered: `K-01` `HIGH`, `K-02`/`K-03`/`K-04`/`K-06` `MED`; `K-05=OK`):**
+  - **`K-01` Inline Schema-Probe Crash Loop & `24 KB` Plugin Budget Crunch (`CS-29`, `HIGH`):** `6/94` tool events (`22,295 B`, max `4,120 B`, max `64` lines) + **`5` inline `Traceback` crashes** (`t25300..t25313` guessing JSON schema keys inline inside `@coordinator`), while `rules/AGENTS.md` stood at **`23,887 B`** (`113 B` shy of Antigravity's `24,000 B` cap) and `skills/aletheia-research/SKILL.md` (`24,046 B`) risked exceeding the `24,000 B` body validation limit on edits.
+  - **`K-04` External CLI `muse`/`vibe` Multi-Retry Timeout Churn (`MED`):** `cli_timeout_retry_count=3` across BOTH new audits (`AUDIT-S174-EXP-Q60-S2-DELTA3.md`: `vibe` `VIBE_RC=3` `300s`/`360s` sequential-read deadline + `muse` `muse.workflow` stall / `MUSE_R2_RC=124` `240s` before targeted single-agent `--reasoning-effort low --max-model-steps 24` passed in `8` calls; `AUDIT-S168-EXP-Q56A-DELTA5.md`: `vibe` `VIBE_RC=3` `300s` deadline). `profiles/council-router.md` and `rules/AGENTS.md` still recommended `--reasoning-effort high` for `muse` and lacked targeted section-guide / non-workflow flags for `muse` and `vibe`.
+  - **`K-02` Context Growth (`MED`):** `72` coordinator steps `> 150K` tokens (peak `515,790` at `t25345`), `23` `[quota]` warnings (`13% -> 11%`), `0` unretired `[done]` workers, `0` `429` lockouts.
+  - **`K-03` Recurring Pattern Watch (`MED`):** `ast-or-slot-bypass` matched `2/2` new `PASS` audits (`S168` Delta-5 & `S174` Delta-3 verifying closure of Delta-4/Delta-2 findings).
+  - **`K-06` Orphaned Empty Snapshot (`MED`):** `1` empty `0 B` dir (`/dev/shm/cr_s175e_hf`, left after `#4501 HOLD HF UPLOAD` / `#4502` kill; preserved untouched per `/dev/shm/*` non-interference guardrail); `0` silent stalls.
+
+### 2. Implemented Fix + Verification + Rollback
+- **Fix Applied (`kaizen-c7-cli-section-guides-agents-headroom`):**
+  - `$HOME/.gemini/config/plugins/aletheia-research/profiles/council-router.md` (`09053a7d...` -> `704a726d937db75d0ac66de28f7d554e288359a4736368cfcf14073c5af52bd3`, `3,625 B`): codified non-stalling single-agent `muse exec` (`--reasoning-effort low --max-model-steps 24` + targeted section manifest, avoiding `muse.workflow` / `240s–360s` `RC=124`) and `vibe` (`--thinking low --enabled-tools read_file --max-turns 35 --time-limit 360` + section guide, eliminating `VIBE_RC=3` sequential-read timeouts).
+  - `$HOME/.gemini/config/plugins/aletheia-research/rules/AGENTS.md` (`2edbe6c1...` -> `dca585916de84f96ad19b6aa78caa6f7556c50cebba3478a0154a6a91a5e120b`, **`18,700 B < 24,000 B`**, restoring **`5,300 B` headroom**): de-bloated duplicate phrasing across Rules 11–22 with zero lost invariants, synced `muse`/`vibe` section-guide defaults, and banned multi-step inline JSON-schema guessing / `Traceback` retry loops inside `@coordinator` (`Rule 20`).
+  - `$HOME/.gemini/config/plugins/aletheia-research/skills/aletheia-research/SKILL.md` (`7ed8b998...` -> `f92e6c01679062f4eb7f8545863c3e78e0697bed9fb1149b94e56bdf6f214618`, **`16,839 B`**): synced `muse`/`vibe` non-stalling flags and `SOP-20` no-traceback-loop / `< 24,000 B` budget rule while eliminating the `> 24 KB` body truncation warning.
+  - `$HOME/.gemini/config/plugins/aletheia-research/scripts/kaizen_session_scanner.py` (`99b28635...` -> `fb470d5c10eea21c90b23b2b9e682a3accb3360155cb2caaa4f58042cb105b45`, `110,015 B`): added `K-01` `inline_traceback_count` + `--agents-md` `< 24,000 B` headroom monitor, `K-04` `cli_timeout_retry_count` (`MUSE_/VIBE_/CLAUDE_RC=124|3`) detector, and positive/negative `--self-test` checks.
+  - `cartography/kaizen_watermark.json`: `e632c6d57f43ebf62b725693653f43f26ce8b6cb8f1415fd0480df6a21a49c55` (`4,512 B`, `scan_count=8`, `board_seq=4509`, `transcript_line=25361`, `audits_pinned=28`).
+- **Verification Gates (`0` errors, `0` warnings):**
+  - `3x -I` bit-identical parity (`-I -B`, `-I -O -B`, `-I -B -W error`): `kaizen_session_scanner.py --self-test` (`1121fc49ef6f0b5659b36863296ee563041b7ba3b121aaf1bded8872ab0e149b` x3; `r4_stdout_sha256=07d0058e1341c5cbef9ba337fa7483c8d7af446d63093c97c086d4b65891c2b0`), `worker_profile_loader.py --self-test` (`3e5d5907b9de279d...` x3), `post_compaction_reanchor.py --self-test` (`0f35c66d3cc62b60...` x3) + zero-arg (`ca3d163bab055381...` x3).
+  - `aletheia 2.1.0 audit-check $HOME/.gemini/config/plugins/aletheia-research --scripts ... --safety-scan`: **`PASS`** (`files=19`, `r4=3/3`, `leaks=0`, `safety=0`, `bare_asserts=0`) + `KAIZEN_CHANGELOG.md` & `kaizen_watermark.json` `safety-scan`: **`PASS`** (`0` findings/leaks).
+  - `agy plugin validate --strict $HOME/.gemini/config/plugins/aletheia-research`: **`PASS`** (`0` errors, `0` warnings).
+- **Rollback:** `python3 -I -B $HOME/.gemini/config/plugins/aletheia-research/scripts/kaizen_session_scanner.py --rollback --fix-id kaizen-c7-cli-section-guides-agents-headroom` (manifest `$HOME/.cache/aletheia-kaizen/backups/kaizen-c7-cli-section-guides-agents-headroom/manifest.json`, SHA-256 `59706be90795a6c84fea68eda0e6455acaa1c35ef70901658976fc0083fb0649`).
+
+### 3. Alternative Options (B / C)
+- **Option B (Manual `/compact` + Empty `cr_s175e_hf` Cleanup):** Run `/compact` on `@coordinator` (`515,790` tokens, `72` steps `> 150K`, `11%` quota) and manually `rmdir /dev/shm/cr_s175e_hf` once active workers pause `/dev/shm` writes.
+- **Option C (External CLI Section-Map Pre-Generator):** Add a small helper in `@council-router` that auto-emits symbol/line-range maps (`ast` / `rg -n`) for any target `> 400` lines before spawning `muse` or `vibe`.
+
+### 4. Zero-Wait Active Status
+- **Status:** `ACTIVE` — `SOP-21 / CS-30` Cycle #7 auto-applied & verified (`AGENTS.md` `18,700 B < 24 KB`, `SKILL.md` `16,839 B`, `muse`/`vibe` section-guide defaults + `K-01`/`K-04` detectors armed); watermark advanced cleanly.
+- **Cursor State:** `scan_count=8`, `board_seq=4509`, `transcript_line=25361`, `audits_pinned=28` (`AUDIT-S1[6-9]*.md`).
+
+---
+
+## Scan #9 (Cycle #8) — `kaizen-c8-host-ram-gpu-lock-sop20-k03` (`2026-11-27T11:24:46Z`)
+
+### 1. Problem Identified + Evidence
+- **Window Scanned (`[watermark + 1 .. head]`):**
+  - Board (`board.jsonl`): `seq 4510..4536` (`27` msgs, `prev_seq=4509`)
+  - Coordinator transcript (`transcript.jsonl`): `lines 25362..25499` (`138` events, `prev_line=25361`)
+  - Audit reports (`verification/reports/AUDIT-S1[6-9]*.md`): `0` new reports (`28` pinned; `165` total new items scanned)
+- **Quantitative Findings (`3/6` detectors triggered: `K-06` `HIGH`, `K-01` `HIGH`, `K-03` `HIGH`; `K-02=OK`, `K-04=OK`, `K-05=OK`):**
+  - **`K-06` Critical Host CPU-RAM + GPU OOM Kill (`04:57:34 CST systemd-oomd`, `HIGH`):** `oom_crash_count=8` (`L25434` crash/reboot, `#4523`, `#4526`, `scratch/POST_REBOOT_AUDIT_20261127.md` `e641c0a7...`) + `silent_stall_count=1` (`615s` gap at `#4523`, while eliminating the pre-fix `89,859s` out-of-order cron timestamp false positive at `L25417`). Multiple PyTorch workers (`s175f`, `s182b`, `s182c`) loaded multi-GB HF checkpoints (`AutoModelForCausalLM.from_pretrained`, incl. `dtype=torch.float64` full-model clones in `s182c`) concurrently into CPU RAM on the `31 GiB` host (`27.7G` peak RAM, `44.9G` swap peak, `50.56% > 50.00%` pressure -> `systemd-oomd` killed `211` processes), even while serializing GPU (`nvidia-smi < 300 MiB`).
+  - **`K-01` Post-Compaction Inline Python & Raw-Read Bloat (`CS-29`, `HIGH`):** `violation_count=3` (`12,358 B`, max `4,120 B` at `L25382`, `4,119 B` at `L25383`/`L25475`) + `inline_script_count=7` (coordinator ran `3` inline `python3 -I -B -c` transcript/goldmine recovery scripts at `L25369`/`L25373`/`L25380` after compaction instead of delegating to `thin-worker`, caught twice by user at `L25384`/`L25387`, confessed at `L25388`).
+  - **`K-03` `unix_home_path` Leaks in Disk Briefs & Functor Docs (`HIGH`):** `brief_leak_count=3` (`#4515` `BRIEF_S182C.md` triggered `5` `unix_home_path` audit findings; `#4526`/`#4528` `QWEN_REVERSE_FUNCTOR_SILIQWEN.md:4` `unix_home_path`; coordinator's own `PRE_COMPACTION_GOLDMINE_TURNS.md` & `QWEN_TO_GEMMA4_FUNCTOR_FULL.md` in `track-s182-gemma4-siliquant-s1/` emitted `17` `unix_home_path` findings).
+  - **`K-02` / `K-04` / `K-05` (`OK`):** Peak context `142,830` tokens (`0` `>150K`, `5` quota warnings, `0` unretired `[done]`, `0` slow mutates/CLI retries, `0` `CS-27/28` misses).
+
+### 2. Implemented Fix + Verification + Rollback
+- **Fix Applied (`kaizen-c8-host-ram-gpu-lock-sop20-k03`):**
+  - `$HOME/.gemini/config/plugins/aletheia-research/scripts/host_resource_guard.py` (`c82ef49dfd9ba5c5be281e350a80053f60fdd959b063483f2cf10165f96487d7`, `32,937 B`, new): stdlib-only, `O_NOFOLLOW` + `fcntl.flock` single-loader serialization guard (`$HOME/.cache/aletheia-locks/heavy_model_loader.lock`, `0o600`, `st_nlink==1`), checking `/proc/meminfo` `MemAvailable >= 12 GiB`, `/proc/pressure/memory` `some avg10 < 25%`, competing heavy-loader PIDs in `/proc` (live-caught `s182c_siliqwen_revfunctor.py --measure-cpu` `pid=54523`), and optional `--require-gpu-idle` (`nvidia-smi < 300 MiB` + `0` compute apps), with `8/8` R5 negative controls & `3x -I` parity.
+  - `$HOME/.gemini/config/plugins/aletheia-research/profiles/probe.md` (`4030087f...` -> `672037c9a41d08de356c5a43b413ddafef9253f2c062a99fcdc0a8d6e3f58f8e`, `4,803 B`): codified Invariant 8 (**Host CPU-RAM + GPU Single-Loader Serialization Guard** via `host_resource_guard.py --exec --min-mem-gib 12`, banning concurrent CPU/GPU checkpoint loads & full-model FP64 clones) and `$HOME`/relative path hygiene (`0` `unix_home_path` in `BRIEF_*.md`/docs).
+  - `$HOME/.gemini/config/plugins/aletheia-research/rules/AGENTS.md` (`dca58591...` -> `89a96ec1b5d7c33251cc0f9a37e8cc021c42637064e8f2b844203dfee9ccb4e6`, **`19,655 B < 24,000 B`**, `4,345 B` headroom): codified single-loader CPU-RAM+GPU guard (`Rule 20`), banned post-compaction inline `python3 -c` transcript recovery inside `@coordinator` (`Rule 6` & `Rule 20`), banned `unix_home_path` in disk briefs, and synced `Rule 21` `K-01..K-06`.
+  - `$HOME/.gemini/config/plugins/aletheia-research/scripts/post_compaction_reanchor.py` (`55e79bcc...` -> `379001efb51497fea6f7c03eb3f2ec904ec531e64298b28575cf446ef8b90322`, `9,702 B`): updated `REMINDER_TEXT` + `_self_test()` to forbid post-compaction inline `python3 -c` recovery scripts in `@coordinator`, remind `heavy_model_loader.lock` + `MemAvailable >= 12 GiB` serialization, and enforce `$HOME` paths in `BRIEF_*.md`.
+  - `$HOME/.gemini/config/plugins/aletheia-research/skills/aletheia-research/SKILL.md` (`6f517ed3d4823ec86a2fd0b8ca64514c60b5a2899e3a6b21a5b19b57487785bd`, `17,270 B`) & `references/QUICK_REFERENCE.md` (`e3387b03b8e5ffa1f6af005ea804234ddefe84299c2d678565d7ed15aaaaffeb`, `10,891 B`): synced single-loader guard, `SOP-20` inline-python ban, `K-03` `unix_home_path`, and `K-06` OOM detection.
+  - `$HOME/.gemini/config/plugins/aletheia-research/scripts/kaizen_session_scanner.py` (`fb470d5c...` -> `b62d5875e6d17787bb9361f37a70f5030c53a84555f5bc08a994b3a521f9cf73`, `115,815 B`): added `K-01` `inline_script_count`, `K-03` `unix-home-path` / `brief_leak_count`, `K-06` `oom_crash_count` + monotonic timestamp fix eliminating out-of-order async cron phantom gaps, plus `--self-test` coverage.
+  - `cartography/kaizen_watermark.json`: `ec00566ae2f58848221350badece4a81840ab3d13ecdad1c23e4d20c9cc6e1ea` (`4,488 B`, `scan_count=9`, `board_seq=4536`, `transcript_line=25499`, `audits_pinned=28`).
+- **Verification Gates (`0` errors, `0` warnings):**
+  - `3x -I` bit-identical parity (`-I -B`, `-I -O -B`, `-I -B -W error`): `kaizen_session_scanner.py` (`bd967036fcac7afbef314794bed348d10fd0b59e781cdc2af9796802f148e532` x3), `host_resource_guard.py` (`e7366ef0071ec6cb62d99b280f3ad70b8e41a42b034647b0d87df6c93c6e53ad` x3), `worker_profile_loader.py` (`3e5d5907b9de279d...` x3), `post_compaction_reanchor.py` (`0f35c66d3cc62b60...` x3; zero-arg `ca3d163b...` x3).
+  - `aletheia 2.1.0 audit-check $HOME/.gemini/config/plugins/aletheia-research --scripts ... --safety-scan --strict-unseeded --strict-ancestors`: **`PASS`** (`files=20`, `py=4`, `r4=4/4`, `leaks=0`, `safety=0`, `bare_asserts=0`, `ancestor_findings=0`) + `KAIZEN_CHANGELOG.md` & `kaizen_watermark.json` `safety-scan`: **`PASS`** (`0` findings/leaks).
+  - `agy plugin validate --strict $HOME/.gemini/config/plugins/aletheia-research`: **`PASS`** (`0` errors, `0` warnings).
+- **Rollback:** `python3 -I -B $HOME/.gemini/config/plugins/aletheia-research/scripts/kaizen_session_scanner.py --rollback --fix-id kaizen-c8-host-ram-gpu-lock-sop20-k03` (manifest `$HOME/.cache/aletheia-kaizen/backups/kaizen-c8-host-ram-gpu-lock-sop20-k03/manifest.json`, SHA-256 `2cc54a45cb6612ddb7d2e36160ed5f24a3d2a2caf5b5544b1f8f0e5d5a9b606c`; also `rm -f $HOME/.gemini/config/plugins/aletheia-research/scripts/host_resource_guard.py`).
+
+### 3. Alternative Options (B / C)
+- **Option B (Sanitize Pre-Existing `track-s182-gemma4-siliquant-s1/` & Legacy `cartography/` Leaks):** Run a `thin-worker` pass to replace `17` `unix_home_path` occurrences + remove `__pycache__` in `track-s182-gemma4-siliquant-s1/` (`PRE_COMPACTION_GOLDMINE_TURNS.md` & `QWEN_TO_GEMMA4_FUNCTOR_FULL.md`) once `s182c-siliqwen-run` finishes reading it, and clean the `32` legacy Nov-20 `cartography/` path occurrences noted in `POST_REBOOT_AUDIT_20261127.md`.
+- **Option C (Systemd User Slice MemoryHigh Guard + Automatic Lock Wrapper in `s175f`/`s182b`/`s182c`):** Add `host_resource_guard.py` preflight hooks directly inside upcoming `S182b`/`S182d`/`S183b` runners and set an explicit coordinator concurrency rule blocking `swarm add` of a second model-loader until the active loader posts `[done]` and retires (`SOP-17`).
+
+### 4. Zero-Wait Active Status
+- **Status:** `ACTIVE` — `SOP-21 / CS-30` Cycle #8 auto-applied & verified (`host_resource_guard.py` armed + live-tested, `probe.md` Invariant 8 + `AGENTS.md` `19,655 B < 24 KB`, `post_compaction_reanchor.py` `SOP-20`/`K-03`/`K-06` synced, `kaizen_session_scanner.py` detectors upgraded); watermark advanced cleanly.
+- **Cursor State:** `scan_count=9`, `board_seq=4536`, `transcript_line=25499`, `audits_pinned=28` (`AUDIT-S1[6-9]*.md`).

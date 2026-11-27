@@ -22,13 +22,17 @@ REMINDER_TEXT = (
     "[aletheia-research post-compaction re-anchor] A new context compaction checkpoint "
     "was detected. Before launching new tracks, writing reports, or opening PRs, "
     "immediately loop back to The Aletheia Method (Section 4 of `skills/aletheia-research/SKILL.md`): "
-    "(1) keep orchestrator reads bounded (<=40 lines / <=4096 B per CS-29) by offloading full re-reads "
-    "of `skills/aletheia-research/SKILL.md`, `skills/aletheia-research/references/QUICK_REFERENCE.md`, "
-    "`cartography/frontier_portals.md`, `verification/AUDIT_LOG.md`, and `aletheia diagnose` sweeps to a "
-    "fresh 0-context ephemeral `thin-worker` (`hydrogen-xhigh`, returning <=8 lines + disk paths + SHA-256s) "
-    "or reading targeted <=40-line slices; when parsing truncated `steps/*/output.txt` overflow files, "
-    "strip the leading `Created At:`/`Completed At:` metadata lines before `json.loads()`; "
-    "(2) verify `CS-01..CS-30` drift, host resource limits, and live `isPrivate`/`state`/`headRefOid`; "
+    "(1) keep orchestrator reads bounded (<=40 lines / <=4096 B per CS-29) and NEVER run inline "
+    "`python3 -c` transcript/goldmine-recovery scripts in `@coordinator` — offload transcript extraction, "
+    "re-reads of `skills/aletheia-research/SKILL.md`, `skills/aletheia-research/references/QUICK_REFERENCE.md`, "
+    "`cartography/frontier_portals.md`, `verification/AUDIT_LOG.md`, `aletheia diagnose`, "
+    "and `BRIEF_*.md` drafting (using `$HOME`/relative paths, zero `unix_home_path` leaks) to a fresh "
+    "0-context ephemeral `thin-worker` (`hydrogen-xhigh`, returning <=8 lines + disk paths + SHA-256s); "
+    "when parsing truncated `steps/*/output.txt` overflow files, strip leading `Created At:`/`Completed At:` "
+    "lines before `json.loads()`; "
+    "(2) verify `CS-01..CS-31` drift, Host CPU-RAM + GPU Single-Loader Serialization (`heavy_model_loader.lock`, "
+    "`MemAvailable >= 12 GiB`, `nvidia-smi < 300 MiB`, max 1 multi-GB model worker at a time to prevent `systemd-oomd` kills), "
+    "and live `isPrivate`/`state`/`headRefOid`; "
     "(3) actively document new findings/obstructions on disk and enforce SOP-17/SOP-20/SOP-21 context, cache, "
     "and rolling-window Kaizen discipline (kill [done] / >150K idle workers, run `kaizen_session_scanner.py` "
     "+ ephemeral `kaizen-optimizer` verified auto-fixes with fail-closed backup/rollback without stalling); and "
@@ -186,6 +190,10 @@ def _self_test() -> dict[str, Any]:
         raise ValueError("REMINDER_TEXT missing references/QUICK_REFERENCE.md path")
     if "<=40 lines" not in REMINDER_TEXT or "Created At:" not in REMINDER_TEXT:
         raise ValueError("REMINDER_TEXT missing CS-29 bounded re-anchor guard")
+    if "inline `python3 -c`" not in REMINDER_TEXT or "heavy_model_loader.lock" not in REMINDER_TEXT:
+        raise ValueError("REMINDER_TEXT missing Cycle-8 inline-python or K-06 single-loader guard")
+    if "unix_home_path" not in REMINDER_TEXT:
+        raise ValueError("REMINDER_TEXT missing K-03 unix_home_path guard")
     with tempfile.TemporaryDirectory(prefix="reanchor_selftest_") as tmp_str:
         tpath = Path(tmp_str) / "transcript.jsonl"
         tpath.write_text(
