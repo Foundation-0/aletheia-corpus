@@ -56,8 +56,10 @@ _SAFE_FIX_ID_RE = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9._-]{0,95}\Z")
 _TRACK_ID_RE = re.compile(r"\b(S\d{2,4}[A-Za-z]?)\b", re.IGNORECASE)
 _DELTA_ROUND_RE = re.compile(r"(?:DELTA[-_ ]?(\d+)|round[-_ ]?(\d+))", re.IGNORECASE)
 _ISO_TS_RE = re.compile(r"(\d{4}-\d{2}-\d{2})[T ](\d{2}):(\d{2}):(\d{2})")
-_DURATION_MIN_RE = re.compile(r"\b([0-9]+(?:\.[0-9]+)?)\s*(?:min|mins|minutes)\b", re.IGNORECASE)
-_DURATION_SEC_RE = re.compile(r"\b([0-9]+(?:\.[0-9]+)?)\s*(?:s|sec|secs|seconds)\b", re.IGNORECASE)
+_DURATION_MIN_RE = re.compile(r"(?<![0-9/.,])\b([0-9]+(?:\.[0-9]+)?)\s*(?:min|mins|minutes)\b(?!\s*/\s*[0-9])", re.IGNORECASE)
+_DURATION_SEC_RE = re.compile(r"(?<![0-9/.,])\b([0-9]+(?:\.[0-9]+)?)\s*(?:s|sec|secs|seconds)\b(?!\s*/\s*[0-9])", re.IGNORECASE)
+_PIPELINE_ARROW_RE = re.compile(r"(?:->|\\u003e)")
+_CLAUSE_STOP_RE = re.compile(r"(?:\n|\\n|;|\)\s*,)")
 _MUTATE_HINT_RE = re.compile(
     r"(?:aletheia\s+(?:v\d+(?:\.\d+)*\s+)?mutate\b|--max-mutants\s+0|\bfast_mutate(?:\.py)?\b|\bmutate\s+completed\b)",
     re.IGNORECASE,
@@ -124,6 +126,27 @@ _K03_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
             re.IGNORECASE,
         ),
     ),
+    (
+        "lean-interp-or-drift",
+        re.compile(
+            r"dbg_trace[^.\n]{0,50}(?:bypass|interp|escape|init)|"
+            r"throwError(?:At)?[^.\n]{0,50}(?:escape|desync|bypass)|"
+            r"\bLEAN4?_AMBIG_INTERP\b|theorem[- ]to[- ]report\s+drift|"
+            r"\bPINNED_LEAN_SHA256\b|True\s*:=\s*trivial|"
+            r"Theorem[- ]?\d+[^.\n]{0,50}overclaim",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "ast-or-slot-bypass",
+        re.compile(
+            r"verify_pure_q_ast[^.\n]{0,50}miss|AST[^.\n]{0,30}bypass|"
+            r"\bBOOL_INT_EQ_RISK\b|incomplete\s+slot\s+restoration|"
+            r"same-size[^.\n]{0,20}mtime[^.\n]{0,30}overwrite|"
+            r"1st-order[^.\n]{0,30}2nd-order",
+            re.IGNORECASE,
+        ),
+    ),
 )
 
 _K05_DEFECT_RE = re.compile(
@@ -141,6 +164,17 @@ _K05_INTERPOSE_MARK_RE = re.compile(
     r"(?:interpos|cs-?28|stage\s*a\b|nested_link|portfolio|turn[- ]?0|cross[- ]?pollinat|pillar)",
     re.IGNORECASE,
 )
+_NON_INGEST_BRIEF_RE = re.compile(
+    r"(?:profiles/(?:council-router|verifier|shipper|kaizen-optimizer)\.md|"
+    r"Disjoint\s+External\b|Delta-\d+\s+Audit\b)",
+    re.IGNORECASE,
+)
+_QUOTA_WARN_RE = re.compile(r"\[quota\][^\n]*low on quota|quota_remaining", re.IGNORECASE)
+_QUOTA_EXHAUSTED_RE = re.compile(
+    r"(?:RESOURCE_EXHAUSTED\s*\(\s*code\s*429\s*\)|Third-party\s+quota\s+reached)",
+    re.IGNORECASE,
+)
+_WORKER_ERR_NAME_RE = re.compile(r"Swarm\s+Worker\s+\(([a-z0-9][a-z0-9_-]*)\)", re.IGNORECASE)
 _KAIZEN_META_RE = re.compile(
     r"(?:kaizen_session_scanner|K-01\.\.K-06|Domain-Silo / Depth-0 Miss|Kaizen Cycle #|Kaizen Notification Card)",
     re.IGNORECASE,
@@ -855,6 +889,29 @@ def _extract_duration_seconds(text: str) -> int:
     return best
 
 
+def _extract_mutate_duration_seconds(text: str) -> int:
+    """Extract duration strictly in the same clause/line around non-pipeline-diagram mutate mentions."""
+    best = 0
+    for m in _MUTATE_HINT_RE.finditer(text):
+        edge_ctx = text[max(0, m.start() - 8) : min(len(text), m.end() + 8)]
+        if _PIPELINE_ARROW_RE.search(edge_ctx):
+            continue
+        win_start = max(0, m.start() - 140)
+        left = text[win_start : m.start()]
+        left_stops = list(_CLAUSE_STOP_RE.finditer(left))
+        if left_stops:
+            win_start += left_stops[-1].end()
+        win_end = min(len(text), m.end() + 140)
+        right = text[m.end() : win_end]
+        right_stop = _CLAUSE_STOP_RE.search(right)
+        if right_stop is not None:
+            win_end = m.end() + right_stop.start()
+        dur = _extract_duration_seconds(text[win_start:win_end])
+        if dur > best:
+            best = dur
+    return best
+
+
 def _match_active_snapshot_owners(entry_name: str, members: dict[str, dict[str, Any]]) -> list[str]:
     """Return active (non-killed) swarm members whose track or job tokens match a temp snapshot name."""
     if not members:
@@ -1180,12 +1237,15 @@ def run_scan(
     k02_high_token_steps: list[dict[str, Any]] = []
     k02_unretired_done: list[dict[str, Any]] = []
     k02_worker_token_mentions: list[dict[str, Any]] = []
+    k02_quota_warnings = 0
+    k02_quota_exhausted: list[dict[str, Any]] = []
 
     # K-04 & K-05 & K-06 trackers
     k04_slow_mutates: list[dict[str, Any]] = []
     k05_misses: list[dict[str, Any]] = []
     k06_stalls: list[dict[str, Any]] = []
     k06_wait_gaps: list[dict[str, Any]] = []
+    k06_quota_stalls: list[dict[str, Any]] = []
     wait_window_durations: list[int] = []
 
     last_event_ts = prev_wm["last_event_timestamp"]
@@ -1228,7 +1288,7 @@ def run_scan(
             if _SWARM_WAIT_RECEIPT_RE.search(payload):
                 prev_was_swarm_wait = True
             if _MUTATE_HINT_RE.search(payload) and not _MUTATE_NEGATED_RE.search(payload) and not _KAIZEN_META_RE.search(payload):
-                dur = _extract_duration_seconds(payload)
+                dur = _extract_mutate_duration_seconds(payload)
                 if dur > K04_MAX_MUTATE_SECONDS:
                     k04_slow_mutates.append({"source": "transcript", "line": lineno, "seconds": dur})
 
@@ -1246,8 +1306,25 @@ def run_scan(
             )
 
         content_txt = ev.get("content") if type(ev.get("content")) is str else ""
-        if content_txt and not _KAIZEN_META_RE.search(content_txt) and _K05_DEFECT_RE.search(content_txt):
-            k05_misses.append({"source": "transcript", "line": lineno, "kind": "explicit_defect_signal"})
+        if content_txt:
+            if _QUOTA_WARN_RE.search(content_txt):
+                k02_quota_warnings += 1
+            if (
+                ev.get("type") == "SYSTEM_MESSAGE"
+                and not _KAIZEN_META_RE.search(content_txt)
+                and _QUOTA_EXHAUSTED_RE.search(content_txt)
+            ):
+                w_match = _WORKER_ERR_NAME_RE.search(content_txt)
+                q_rec = {
+                    "source": "transcript",
+                    "line": lineno,
+                    "step_index": ev.get("step_index"),
+                    "worker": w_match.group(1) if w_match else "",
+                }
+                k02_quota_exhausted.append(q_rec)
+                k06_quota_stalls.append(q_rec)
+            if not _KAIZEN_META_RE.search(content_txt) and _K05_DEFECT_RE.search(content_txt):
+                k05_misses.append({"source": "transcript", "line": lineno, "kind": "explicit_defect_signal"})
 
     # Inspect new board events
     done_by_agent: dict[str, int] = {}
@@ -1297,7 +1374,7 @@ def run_scan(
 
         is_kaizen_or_carto = agent.startswith(("kaizen-", "cartographer-")) or bool(_KAIZEN_META_RE.search(text))
         if not is_kaizen_or_carto and _MUTATE_HINT_RE.search(text) and not _MUTATE_NEGATED_RE.search(text):
-            dur = _extract_duration_seconds(text)
+            dur = _extract_mutate_duration_seconds(text)
             if dur > K04_MAX_MUTATE_SECONDS:
                 k04_slow_mutates.append({"source": "board", "seq": seq, "agent": agent, "seconds": dur})
             if epoch is not None:
@@ -1317,7 +1394,11 @@ def run_scan(
         if not _KAIZEN_META_RE.search(text):
             if _K05_DEFECT_RE.search(text):
                 k05_misses.append({"source": "board", "seq": seq, "agent": agent, "kind": "explicit_defect_signal"})
-            elif _K05_PORTAL_INGEST_RE.search(text) and not _K05_INTERPOSE_MARK_RE.search(text):
+            elif (
+                _K05_PORTAL_INGEST_RE.search(text)
+                and not _K05_INTERPOSE_MARK_RE.search(text)
+                and not _NON_INGEST_BRIEF_RE.search(text)
+            ):
                 k05_misses.append({"source": "board", "seq": seq, "agent": agent, "kind": "portal_missing_interpose"})
 
         prev_b_was_brief = (ev.get("kind") == "brief") or (agent == "coordinator" and "Load `" in text)
@@ -1351,7 +1432,7 @@ def run_scan(
                 k03_files_by_pattern[pat_name].append(fname)
 
         if _MUTATE_HINT_RE.search(txt):
-            dur = _extract_duration_seconds(txt)
+            dur = _extract_mutate_duration_seconds(txt)
             if dur > K04_MAX_MUTATE_SECONDS:
                 k04_slow_mutates.append({"source": "audit", "file": fname, "seconds": dur})
 
@@ -1394,13 +1475,19 @@ def run_scan(
         },
         "K-02": {
             "name": "Idle/Post-Done Worker Context Bloat (CS-26)",
-            "triggered": bool(k02_unretired_done or k02_high_token_steps or k02_worker_token_mentions),
-            "severity": "HIGH" if k02_unretired_done else ("MED" if (k02_high_token_steps or k02_worker_token_mentions) else "OK"),
+            "triggered": bool(
+                k02_unretired_done or k02_high_token_steps or k02_worker_token_mentions or k02_quota_exhausted
+            ),
+            "severity": "HIGH"
+            if (k02_unretired_done or k02_quota_exhausted)
+            else ("MED" if (k02_high_token_steps or k02_worker_token_mentions) else "OK"),
             "thresholds": {"max_context_tokens": K02_MAX_CONTEXT_TOKENS},
             "metrics": {
                 "unretired_done_count": len(k02_unretired_done),
                 "high_token_step_count": len(k02_high_token_steps),
                 "worker_token_alert_count": len(k02_worker_token_mentions),
+                "quota_warning_count": k02_quota_warnings,
+                "quota_exhausted_count": len(k02_quota_exhausted),
                 "peak_context_tokens": max(
                     [k02_max_tokens] + [x["tokens"] for x in k02_worker_token_mentions]
                 ),
@@ -1409,6 +1496,7 @@ def run_scan(
                 "unretired_done_workers": k02_unretired_done[:10],
                 "high_token_steps": k02_high_token_steps[-5:],
                 "worker_token_mentions": k02_worker_token_mentions[:10],
+                "quota_exhausted_events": k02_quota_exhausted[:10],
             },
         },
         "K-03": {
@@ -1442,8 +1530,8 @@ def run_scan(
         },
         "K-06": {
             "name": "Silent Stall / Orphaned Temp Residue",
-            "triggered": bool(temp_residues or k06_stalls),
-            "severity": "MED" if (temp_residues or k06_stalls) else "OK",
+            "triggered": bool(temp_residues or k06_stalls or k06_quota_stalls),
+            "severity": "HIGH" if k06_quota_stalls else ("MED" if (temp_residues or k06_stalls) else "OK"),
             "thresholds": {"stall_seconds": K06_STALL_SECONDS},
             "metrics": {
                 "orphaned_temp_count": len(temp_residues),
@@ -1451,12 +1539,14 @@ def run_scan(
                 "active_temp_count": len(active_temp_snapshots),
                 "silent_stall_count": len(k06_stalls),
                 "wait_gap_count": len(k06_wait_gaps),
+                "quota_stall_count": len(k06_quota_stalls),
             },
             "evidence": {
                 "temp_residues": temp_residues[:15],
                 "active_temp_snapshots": active_temp_snapshots[:15],
                 "silent_stalls": k06_stalls[:10],
                 "wait_gaps": k06_wait_gaps[:10],
+                "quota_stalls": k06_quota_stalls[:10],
             },
         },
     }
@@ -1751,6 +1841,7 @@ def run_self_test() -> dict[str, Any]:
                         "cartographer-p99": {"phase": "KILLED", "killed": True},
                         "kaizen-v9": {"phase": "KILLED", "killed": True},
                         "s903-stage2": {"phase": "KILLED", "killed": True},
+                        "s904-flow": {"phase": "KILLED", "killed": True},
                     }
                 }
             )
@@ -1763,10 +1854,15 @@ def run_self_test() -> dict[str, Any]:
             fh.write(json.dumps({"seq": 4, "agent": "kaizen-v9", "text": "@coordinator [done] Kaizen Cycle #9: fast_mutate quoted 908s.", "time": "2026-11-27 01:01:10"}) + "\n")
             fh.write(json.dumps({"seq": 5, "agent": "coordinator", "kind": "brief", "text": "@s903-stage2 Load profiles/verifier.md Stage-2 Fortress aletheia mutate --max-mutants 0 REPORT.md", "time": "2026-11-27 01:01:15"}) + "\n")
             fh.write(json.dumps({"seq": 6, "agent": "s903-stage2", "text": "@coordinator [done] Stage-2 Fortress complete with dual aletheia mutate 211/211.", "time": "2026-11-27 01:16:23"}) + "\n")
+            fh.write(json.dumps({"seq": 7, "agent": "s904-flow", "text": "@coordinator [done] EXP-Q71c (297/1000 s preflight): (preflight -> ro_3xi -> live_lean -> fast_mutate -> external_cli) (10.32x conservative 900 s), 4/4 R5, plus 7.76 s fast_mutate < live_lean.", "time": "2026-11-27 01:16:30"}) + "\n")
+            fh.write(json.dumps({"seq": 8, "agent": "coordinator", "kind": "brief", "text": "@s905-d2-auditor Load profiles/council-router.md Task: Disjoint External Delta-2 Audit verifying the new Portal 220 Thm 11.", "time": "2026-11-27 01:16:35"}) + "\n")
         with clean_t.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps({"step_index": 2, "type": "GENERIC", "content": '{"seq": 4, "text": "Kaizen Cycle #9 fast_mutate 908s"}', "created_at": "2026-11-27T01:01:11Z"}) + "\n")
             fh.write(json.dumps({"step_index": 3, "type": "GENERIC", "content": "Waiting for a message that calls on you by name, or on @all posted after #5.", "created_at": "2026-11-27T01:01:20Z"}) + "\n")
             fh.write(json.dumps({"step_index": 4, "type": "SYSTEM_MESSAGE", "content": "Wakeup after wait", "created_at": "2026-11-27T01:15:42Z"}) + "\n")
+            fh.write(json.dumps({"step_index": 5, "type": "GENERIC", "content": '{"seq": 7, "text": "EXP-Q71c (297/1000 s preflight): preflight -> fast_mutate -> external_cli (10.32x conservative 900 s), 4/4 R5, plus 7.76 s fast_mutate < live_lean"}', "created_at": "2026-11-27T01:16:31Z"}) + "\n")
+            fh.write(json.dumps({"step_index": 6, "type": "SYSTEM_MESSAGE", "content": "[quota] model gemini-4-hydrogen-xhigh is low on quota (15% remaining)", "created_at": "2026-11-27T01:16:36Z"}) + "\n")
+            fh.write(json.dumps({"step_index": 7, "type": "GENERIC", "content": "Kaizen Notification Card: Swarm Worker (x) RESOURCE_EXHAUSTED (code 429)", "created_at": "2026-11-27T01:16:37Z"}) + "\n")
         delta_scan = run_scan(
             watermark_file=clean_wm,
             board_log=clean_board,
@@ -1777,10 +1873,14 @@ def run_self_test() -> dict[str, Any]:
             snap_cache_dir=clean_snap,
             advance=True,
         )
-        _require(delta_scan["cursor"]["new_board_events"] == 5, "SELF_TEST_FAILED", f"expected 5 delta board events, got {delta_scan['cursor']}")
-        _require(delta_scan["cursor"]["new_transcript_events"] == 3, "SELF_TEST_FAILED", f"expected 3 delta transcript events, got {delta_scan['cursor']}")
-        _require(delta_scan["detectors"]["K-04"]["triggered"] is False, "SELF_TEST_FAILED", f"K-04 false-positived on cartographer/kaizen/stage2: {delta_scan['detectors']['K-04']}")
+        _require(delta_scan["cursor"]["new_board_events"] == 7, "SELF_TEST_FAILED", f"expected 7 delta board events, got {delta_scan['cursor']}")
+        _require(delta_scan["cursor"]["new_transcript_events"] == 6, "SELF_TEST_FAILED", f"expected 6 delta transcript events, got {delta_scan['cursor']}")
+        _require(delta_scan["detectors"]["K-04"]["triggered"] is False, "SELF_TEST_FAILED", f"K-04 false-positived on cartographer/kaizen/stage2/fraction: {delta_scan['detectors']['K-04']}")
+        _require(delta_scan["detectors"]["K-05"]["triggered"] is False, "SELF_TEST_FAILED", f"K-05 false-positived on council-router Delta-2 brief: {delta_scan['detectors']['K-05']}")
+        _require(delta_scan["detectors"]["K-02"]["metrics"]["quota_warning_count"] == 1, "SELF_TEST_FAILED", f"expected quota_warning_count=1, got {delta_scan['detectors']['K-02']}")
+        _require(delta_scan["detectors"]["K-02"]["metrics"]["quota_exhausted_count"] == 0, "SELF_TEST_FAILED", f"K-02 false-positived quota_exhausted on tool quote: {delta_scan['detectors']['K-02']}")
         _require(delta_scan["detectors"]["K-06"]["triggered"] is False, "SELF_TEST_FAILED", f"K-06 false-positived on swarm_wait gap: {delta_scan['detectors']['K-06']}")
+        _require(delta_scan["detectors"]["K-06"]["metrics"]["quota_stall_count"] == 0, "SELF_TEST_FAILED", f"K-06 false-positived quota_stall on tool quote: {delta_scan['detectors']['K-06']}")
         _require(delta_scan["detectors"]["K-06"]["metrics"]["wait_gap_count"] == 2, "SELF_TEST_FAILED", f"expected 2 wait_gaps, got {delta_scan['detectors']['K-06']}")
         _require(delta_scan["triggered_ids"] == [], "SELF_TEST_FAILED", f"expected 0 triggers on false-positive isolation fixture, got {delta_scan['triggered_ids']}")
         clean_t.write_text(
@@ -1851,11 +1951,18 @@ def run_self_test() -> dict[str, Any]:
                 "cache_read_tokens": 180_000,
                 "created_at": "2026-11-27T01:15:00Z",
             },
+            {
+                "step_index": 3,
+                "type": "SYSTEM_MESSAGE",
+                "content": "The subagent Swarm Worker (worker-b) (worker) encountered an error: RESOURCE_EXHAUSTED (code 429): Third-party quota reached. Resets in 146h.",
+                "created_at": "2026-11-27T01:15:02Z",
+            },
         ]
         transcript_path.write_text("\n".join(json.dumps(r) for r in t_rows) + "\n", encoding="utf-8")
 
         (audit_dir / "AUDIT-S901-TEST.md").write_text(
-            "HIGH-1: O_NOFOLLOW missing on --write\nMED-1: bool == int spoof & UnicodeDecodeError RC=1\n",
+            "HIGH-1: O_NOFOLLOW missing on --write; dbg_trace static Lean bypass\n"
+            "MED-1: bool == int spoof & UnicodeDecodeError RC=1; verify_pure_q_ast miss\n",
             encoding="utf-8",
         )
         (audit_dir / "AUDIT-S901-TEST-DELTA2.md").write_text(
@@ -1863,7 +1970,7 @@ def run_self_test() -> dict[str, Any]:
             encoding="utf-8",
         )
         (audit_dir / "AUDIT-S902-TEST.md").write_text(
-            "HIGH-1: O_NOFOLLOW symlink ancestor escape; stale-results mismatch\n",
+            "HIGH-1: O_NOFOLLOW symlink ancestor escape; stale-results mismatch; incomplete slot restoration; LEAN4_AMBIG_INTERP\n",
             encoding="utf-8",
         )
         (shm_dir / "cr_s901_orphan").mkdir()
@@ -1889,6 +1996,12 @@ def run_self_test() -> dict[str, Any]:
             "SELF_TEST_FAILED",
             f"synthetic detectors mismatch: got {synth_scan['triggered_ids']} != {expected_ids}",
         )
+        k03_pats = {item["pattern"] for item in synth_scan["detectors"]["K-03"]["evidence"]}
+        _require(
+            {"O_NOFOLLOW", "lean-interp-or-drift", "ast-or-slot-bypass"}.issubset(k03_pats),
+            "SELF_TEST_FAILED",
+            f"missing expected K-03 patterns in {sorted(k03_pats)}",
+        )
         unretired = [w["agent"] for w in synth_scan["detectors"]["K-02"]["evidence"]["unretired_done_workers"]]
         _require(unretired == ["worker-a"], "SELF_TEST_FAILED", f"expected only worker-a unretired, got {unretired}")
         _require(
@@ -1900,6 +2013,13 @@ def run_self_test() -> dict[str, Any]:
             synth_scan["detectors"]["K-06"]["metrics"]["orphaned_temp_bytes"] >= 128,
             "SELF_TEST_FAILED",
             "orphaned temp bytes did not include dead mutator payload",
+        )
+        _require(
+            synth_scan["detectors"]["K-02"]["metrics"]["quota_exhausted_count"] == 1
+            and synth_scan["detectors"]["K-06"]["metrics"]["quota_stall_count"] == 1
+            and synth_scan["detectors"]["K-06"]["evidence"]["quota_stalls"][0]["worker"] == "worker-b",
+            "SELF_TEST_FAILED",
+            f"expected quota_exhausted/stall=1 for worker-b, got {synth_scan['detectors']['K-06']}",
         )
 
         # Verify cursor monotonicity on synthetic fixture too

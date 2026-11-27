@@ -1,0 +1,75 @@
+{
+  "schema": "aletheia.w22.preregistration_amendment.v1",
+  "amendment_id": "PREREG-W22-LORA-A16-AMEND1",
+  "track": "TRACK-S179",
+  "queue_item": "EXP-Q73",
+  "sub_experiments_added": ["EXP-Q73d"],
+  "registered_utc": "2026-11-27T08:58:57Z",
+  "status": "LOCKED_BEFORE_ANY_GPU_EXECUTION",
+  "registration_order_attestation": "Registered after reading the locked parent preregistration and CPU prep artifacts, and BEFORE any S179 GPU forward pass. Zero S179 GPU data existed at registration time.",
+  "parent_preregistration": {
+    "path": "track-s179-lora-a16-tomography/PREREG_W22_LORA_A16_TOMOGRAPHY.json",
+    "prereg_id": "PREREG-W22-LORA-A16-TOMOGRAPHY",
+    "sha256": "65c0a1a0a7d07b84fa9496bce5e1b1b90e1d470a5d7f4897bc316fb8a0a9cef4",
+    "mutated_by_this_amendment": false
+  },
+  "parent_mechanism_prep": {
+    "path": "track-s179-lora-a16-tomography/MECHANISM_PREP.md",
+    "sha256": "bd322cfb7a09dd5474e65dabedc0a0ee44274e79bf0e962313a73d1da5fbcbc6"
+  },
+  "section_A_pre_data_errata_no_threshold_changes": {
+    "A1_s175d_bench_script_sha_transcription": {
+      "parent_stated_sha256": "d7f7822c9eab0a8bf5857bf2240acb72241007429e536359b9955f4c4a6e7863",
+      "actual_file_sha256": "d7f7822c9eab0a8bf5857bf2240acb72241007429e536359b5955f4c4a6e7863",
+      "corroboration": "Actual sha equals bench_script_sha256 recorded inside the pinned (sha-verified) S175d STAGE1_VERDICT.json; parent differs by one hex char ('b9955' vs 'b5955').",
+      "adjudication": "Anchor verified against actual_file_sha256 AND cross-checked against S175d verdict field; mismatch disclosed, not hidden."
+    },
+    "A2_siliquant_receipt_path_root": {
+      "parent_stated_path": "hf-releases/Qwen2.5-1.5B-Siliquant-A16-BlockH4-QuadLPT-SharedNorm-4.5bpw/siliquant_verification_receipt.json",
+      "resolution": "Path is relative to the user hf-releases root ($HOME/hf-releases, override ALETHEIA_HF_RELEASES), not expedition/. Stated sha256 65f56282... matches exactly at that root."
+    },
+    "A3_b1_pinned_three_seed_values": {
+      "parent_stated": {"mean_gt_nll": 0.4876, "gt_gain": 0.0465, "wt2_drift": 0.0757, "prompt_kl": 0.0497},
+      "recomputed_from_pinned_s175d_verdict_seeds_1751_1753": {"mean_gt_nll": 0.4969, "gt_gain": 0.0372, "wt2_drift": 0.0768, "prompt_kl": 0.0395},
+      "adjudication": "PRIMARY reading = values recomputed live from the sha-pinned S175d STAGE1_VERDICT.json (the source the parent names). SENSITIVITY reading = parent-stated numbers. Every B1-referencing gate is evaluated under both; if they disagree the gate is flagged READING_SENSITIVE and both verdicts are reported. Literal numeric thresholds in gate text (e.g. WT2 drift <= 0.055) are unchanged."
+    },
+    "A4_midstack_needle_count": {
+      "definition_used": "needle := q/k/v/o attention target with cos_max_r4(E_l) >= 0.45 (parent key n_low_rank_spikes_cos_r4_ge_045 = 22)",
+      "needles_all_22": ["L4.q", "L4.k", "L4.v", "L15.q", "L17.q", "L17.k", "L17.v", "L20.q", "L20.k", "L20.v", "L21.q", "L21.k", "L21.v", "L23.q", "L23.k", "L23.v", "L24.q", "L24.k", "L24.v", "L25.q", "L25.k", "L25.v"],
+      "needles_inside_L10_23": 13,
+      "note": "Parent states 12 inside L10..23; under the parent's own cos>=0.45 rule the count is 13. The 12 corresponds to a stable_rank<=3.07 rule that excludes L15.q (cos_max_r4=0.4739, stable_rank=11.37). Q73d uses the cos>=0.45 rule (13 mid / 22 total)."
+    }
+  },
+  "section_B_operationalization_of_parent_gates_fixed_before_data": {
+    "gain_definition": "dGT_NLL(arm) = GT_NLL(own zero-shot base) - mean_seed GT_NLL(arm); positive = improvement. Own base: B0_A16 for B2/B3/B4/C1/D1, B0_Dense for A1, B0_RTN45 for C2.",
+    "Q73a_closure": "excess = dGT(B2) - dGT(A1); closure condition: excess >= 0.5 * max(0, GT(B0_A16) - GT(B0_Dense)); closure_frac = excess / gap reported when gap > 0.",
+    "Q73a_cos_statistic": "Per seed and per matrix l in the 56 L10..23 q/k/v/o targets: cos_l = <dW_l, E_l>_F / (||dW_l||_F ||E_l||_F) in FP32, dW_l = s*(dB(A0+dA) + B0 dA), E_l = W_BF16 - W_A16 (exact FP32 dequant). Statistic = mean over 56 matrices of the 3-seed mean cos_l.",
+    "Q73a_null": "R_l ~ N(0,1) iid, same shape, torch CUDA generator seed 179000 + global_lora_index; cos_null_l = cos(dW_l, R_l). p_perm = one-sided Monte-Carlo paired sign-flip test on the 56 seed-mean differences (cos_l - cos_null_l), n_perm = 20000, random.Random(179999), p = (extreme + 1)/(n_perm + 1).",
+    "Q73a_spearman": "Spearman rho (average ranks) over the 56 matrices between seed-mean cos_l and cos_max_r4(E_l) recomputed live (parity vs pinned CPU prep required |delta| < 2e-3).",
+    "Q73a_projection_fraction": "proj4 = sqrt(sum_i <dW, u_i v_i^T>^2)/||dW|| over the top-4 singular pairs of E_l (primary); two-sided ||U4 U4^T dW V4 V4^T||/||dW|| reported as secondary.",
+    "Q73b_three_of_three": "STRICT: GT(B3,seed) - GT(B2,seed) >= +0.015 for each of the 3 seeds. Mean-only reading reported as diagnostic, never used for adjudication.",
+    "Q73b_wt2_terms": "WT2 drift = mean_seed WT2(arm) - WT2(own base). 'WT2_B3 > WT2_B2 + 0.015' uses 3-seed means.",
+    "Q73b_b4_beats_b1": "B4 WT2 drift <= 0.055 AND dGT(B4) > dGT(B1 pinned); evaluated under PRIMARY and SENSITIVITY B1 readings (A3).",
+    "Q73c_comparable_pass1": "comparable Pass@1 := mean Pass@1(C1) >= mean Pass@1(B2) - 0.02.",
+    "Q73c_C1_PIWL_operationalization": "Per seed: identical B2 ES loop (same seeds, sigma, eta, P, trust region). Candidates are evaluated with the continuous sidecar (as B2). On each accepted step: target_l = W_cur_l + dW_l + EF_l in FP32; y_new = exact nearest point of the A16 lattice (2Z^16 + extended-Hamming[16,11,4] coset union, exhaustive 2048-codeword soft decode) in the layer's frozen Block-H4 coordinates (fixed per-group fp16 scales, colscale, perm_in, normalized Sylvester H4); W_cur_l <- dequant(y_new); EF_l <- target_l - W_cur_l; continuous sidecar reset to 0; incumbent fitness re-evaluated on the snapped weights (sidecar 0). Eval uses snapped weights only (zero continuous sidecar). Integer flip fraction = fraction of y_int entries in the 56 L10..23 targets differing from the shipped A16 integers after the final commit. Packed A16 buffers are never mutated; every committed y_new must have 0 SECDED syndromes.",
+    "Q73c_C2_RTN45": "Dense BF16 Qwen2.5-1.5B with all 196 linears replaced in-place by un-rotated group-128 symmetric RTN qmax=11 (fp16-rounded scales; exact function _quantize_rtn_symmetric from the pinned S179 CPU prep script), stored in BF16 exactly as SiliQuant A16 runs from a BF16 dequant cache. Fused train packs for C2 are rebuilt from B0_RTN45 rollouts (protocol: packs always built from the arm's own frozen base).",
+    "eta_and_calibration": "eta = 0.002 locked by parent (no Phase-0 eta re-calibration).",
+    "execution_packaging": "Three GPU invocations, each strictly <= 720 s wall and < 6656 MiB peak: P1 = A16 {B0_A16, B2, B3, B4}; P2 = A16 {B0_A16 parity re-eval, C1, D0a, D0b, D1}; P3 = Dense {B0_Dense, A1, then in-place RTN45 -> B0_RTN45, C2}. Cross-invocation parity: |GT(B0_A16,P2) - GT(B0_A16,P1)| <= 0.002 else flag PARITY_DRIFT. Total GPU wall summed and reported; the 12-min cap is applied per invocation as written in the parent hardware invariants (max_wall_clock_min_per_run).",
+    "replication_anchor": "Per seed |GT(B2,seed) - S175d B2(seed)| <= 0.005 (S175d: 0.4750/0.4821/0.4687). Failure flagged REPLICATION_FAIL in the verdict (reported, does not silently void gates).",
+    "inconclusive_rule": "Any parent gate pair where neither CONFIRMED nor FALSIFIED conditions hold is reported INCONCLUSIVE. No post-hoc thresholds."
+  },
+  "section_C_new_experiment_EXP_Q73d": {
+    "hypothesis": "H-SVD-INIT: Initializing the r=4 LoRA sidecar on the exact rank-4 truncated SVD of the A16 residual E_l = W_BF16 - W_A16 at the low-rank needles (a) heals quantization damage zero-shot and (b) yields a better post-ES optimum than zero-init B2 under the identical ES protocol.",
+    "arms": {
+      "D0a_ZS_SVD4_Mid13": "A16 + static FP32->BF16 rank-4 truncation E_l^(4) = U4 S4 V4^T added on the 13 L10..23 needles; no ES.",
+      "D0b_ZS_SVD4_All22": "A16 + static E_l^(4) on all 22 needles (adds L4/L24/L25 q/k/v); no ES.",
+      "D1_SVDInit_MidStack_ES": "Exact B2 protocol (L10..23, 56 matrices, d = 544,768, seeds 1751-1753, sigma 0.003, eta 0.002, P = 6, 4 iters, S175d acceptance) except on the 13 mid needles: A0 = sqrt(k) V4^T, B0 = sqrt(m) U4, dA_init = S4 V4^T / (s sqrt(m)), dB_init = 0, so initial dW_l = E_l^(4) exactly (s = 1/sqrt(8)). The other 43 matrices use B2's seed-derived orthonormal bases and zero init. ES noise generator identical to B2. Initial incumbent fitness is evaluated WITH the init offset; prompt-KL reference remains B0_A16."
+    },
+    "falsifiable_gates": {
+      "KG-Q73d-ZS-HEAL": "Evaluated on D0a (D0b reported, same rule). CONFIRMED: WT2(D0a) - WT2(B0_A16) <= -0.002 AND GT(D0a) - GT(B0_A16) <= 0. FALSIFIED: WT2 delta >= 0 AND GT delta >= 0. Otherwise INCONCLUSIVE. Diagnostic: healing fraction of the B0_A16 -> B0_Dense WT2 and GT gaps.",
+      "KG-Q73d-ES": "CONFIRMED: mean GT(D1) <= mean GT(B2) - 0.010 AND GT(D1,seed) < GT(B2,seed) on 3/3 seeds AND mean WT2(D1) <= mean WT2(B2) + 0.005. FALSIFIED: mean GT(D1) > mean GT(B2) - 0.003 OR mean WT2(D1) > mean WT2(B2) + 0.015. Otherwise INCONCLUSIVE.",
+      "diagnostic_additivity": "additivity_ratio = (mean GT(B2) - mean GT(D1)) / (GT(B0_A16) - GT(D0a)) when the denominator > 0; reported only, not adjudicated."
+    },
+    "budget": "Q73d runs inside P2 (<= 720 s); 0 B backprop; < 6656 MiB."
+  }
+}

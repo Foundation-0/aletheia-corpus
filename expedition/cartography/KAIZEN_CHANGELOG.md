@@ -182,3 +182,74 @@
 ### 4. Zero-Wait Active Status
 - **Status:** `ACTIVE` — `SOP-21 / CS-30` Cycle #4 auto-applied & verified (`K-04=OK`, `K-06=OK`, Turn-0 interpose path fixed); watermark advanced with zero pipeline stall.
 - **Cursor State:** `scan_count=5`, `board_seq=4430`, `transcript_line=24830`, `audits_pinned=22` (`AUDIT-S1[6-9]*.md`).
+
+---
+
+## Scan #6 (Cycle #5) — `kaizen-c5-lean-cli-k03-k04-k05` (`2026-11-27T08:25Z`)
+
+### 1. Problem Identified + Evidence
+- **Window Scanned (`[watermark + 1 .. head]`):**
+  - Board (`board.jsonl`): `seq 4431..4452` (`22` msgs, `prev_seq=4430`)
+  - Coordinator transcript (`transcript.jsonl`): `lines 24831..24951` (`121` events, `prev_line=24830`)
+  - Audit reports (`verification/reports/AUDIT-S1[6-9]*.md`): `2` new reports (`AUDIT-S168-EXP-Q56A-DELTA3.md`, `AUDIT-S174-EXP-Q60-S2.md`; `24` pinned; `145` total new items scanned)
+- **Quantitative Findings (`4/6` pre-fix -> `3/6` post-fix; `K-04=OK`, `K-05=OK`, `K-06=OK`):**
+  - **`K-03` & `SOP-11` Recurring Lean/AST Audit Churn + `claude -p` CLI Stall (`MED`):** Both new audits hit the exact same recurring defect families — `lean-interp-or-drift` (`AUDIT-S168-EXP-Q56A-DELTA3.md` `MED-2`/`MED-3` `throwErrorAt s!"a"` + `VelocityBounds.lean` T2/T14 drift; `AUDIT-S174-EXP-Q60-S2.md` `HIGH-4` + `MED-1..3` `dbg_trace` static Lean bypass, unpinned signatures/`PINNED_LEAN_SHA256`, theorem overclaims) and `ast-or-slot-bypass` (`S168` `HIGH-1` slot-restore / `MED-4` `preflight` AST gaps; `S174` `MED-7` `float()`/`2**-1` AST gap & `MED-8` R5 masking) — yet pre-fix `K-03` missed both (`0` patterns matched). Meanwhile, both `@council-router` runs burned `300s`–`480s` retries on `claude -p` `--effort medium` / buffered `text` stalls (`S168-D3` `420s + 300s`, `S174-S2` `300s 0 B + 480s RC=124`).
+  - **`K-04` (`2/2` False Positives -> `OK`) & `K-05` (`1/1` False Positive -> `OK`):** Pre-fix `_DURATION_SEC_RE` parsed `"1000 s"` from `"297/1000 s"` and bled `900 s` across `),` into `7.76 s fast_mutate < live_lean` (`#4437` & `t24864`), while `_K05_PORTAL_INGEST_RE` falsely flagged `#4451`'s `council-router.md` Delta-2 audit brief mentioning `"new Portal 220"`.
+  - **`K-01` (`MED`) & `K-02` (`MED`) Context / Quota Pressure:** `1/46` tool events (`t24932`, `4,120 B`, `7` lines) truncated `read_board limit=3` because `#4449` (`3,039 c`) + `#4450` (`3,603 c` inline brief) exceeded `4,096 B`; `39` coordinator steps `> 150K` tokens (peak `292,565`), `4` `[quota]` low-quota warnings (`15% remaining`), `0` unretired `[done]` workers, `K-06=OK` (`0` orphaned `/dev/shm`, `2` live dirs preserved untouched).
+
+### 2. Implemented Fix + Verification + Rollback
+- **Fix Applied (`kaizen-c5-lean-cli-k03-k04-k05`):**
+  - `$HOME/.gemini/config/plugins/aletheia-research/scripts/kaizen_session_scanner.py` (`cdcf225a...` -> `46c9ae7d62b2b6274f5b0d53a60c03d5f2530943479b29f010a075b454bbc995`, `102,450 B`): prevented fraction-denominator duration matches (`297/1000 s`), added clause-bounded + pipeline-arrow-immune `_extract_mutate_duration_seconds` (`K-04: 2 -> 0` false positives), guarded `K-05` `portal_missing_interpose` with `_NON_INGEST_BRIEF_RE` (`K-05: 1 -> 0` false positive), added `K-03` patterns `lean-interp-or-drift` & `ast-or-slot-bypass` (detecting `2/2` across `[S168, S174]`), added `K-02` `quota_warning_count` telemetry (`4`), and expanded `--self-test` regression checks.
+  - `$HOME/.gemini/config/plugins/aletheia-research/profiles/council-router.md` (`f9814393...` -> `92d1946e9739fd620869fc0cf743dc4b96c8ecec6e67a25d2eaa3ab4a8205581`, `2,425 B`): codified non-stalling `claude -p --effort low --output-format stream-json --verbose --max-turns 12 --tools Read,Grep,Glob --no-session-persistence` default and `"type":"result"` parsing (eliminating `300s`–`480s` buffered retries).
+  - `$HOME/.gemini/config/plugins/aletheia-research/profiles/verifier.md` (`877238d1...` -> `7f07924eaaf3e39bbc1bacc8f7dba4a93c6a8837d327b7e1137819ac27b02bc5`, `2,765 B`) & `$HOME/.gemini/config/plugins/aletheia-research/profiles/probe.md` (`061f6c89...` -> `8af74f7635d8a41c977410e944675fd95201bb4665a35c39e53548624a746039`, `2,610 B`): mandated pre-audit Lean `Init`-interp (`s!`/`f!`/`println!`/`dbg_trace`) + `#check`/pinned-SHA theorem alignment, `float()`/`**-1`/alias AST bans, and full `(size, mtime, mode, sha256)` mutator slot restoration.
+  - `$HOME/.gemini/config/plugins/aletheia-research/rules/AGENTS.md` (`774f41c8...` -> `61e5b1c19bb478761d916b7ee30ce8c4fda8625148ce87ddb77fda324d72b2ad`, `23,063 B < 24,000 B`) & `$HOME/.gemini/config/plugins/aletheia-research/skills/aletheia-research/SKILL.md` (`e5f2c15c...` -> `d868bb391bec1870cd38441a01cc04ea92a3ddc9d79cfc39a5da42808c46863b`, `22,002 B`): synced `claude -p` streaming flags, low-quota (`<=15%`) `claude-opus-5-5-high` native swarm offload (`100%` pool), `read_board limit=2` for long receipts, and disk-backed `> 1.5 KiB` brief offloading.
+  - `cartography/kaizen_watermark.json`: `6481727fc8393ab53dbbbea666830967c665779b3e2b73d477c6b003690d8f30` (`scan_count=6`, `board_seq=4452`, `transcript_line=24951`, `audits_pinned=24`).
+- **Verification Gates (`0` errors):**
+  - `3x -I` bit-identical parity (`-I -B`, `-I -O -B`, `-I -B -W error`): `kaizen_session_scanner.py --self-test` (`0ea476c71fc7b882c0b69bd40cb35ef4491b7016b15fbc1049e666bdb176f025` x3; `r4_stdout_sha256=cac969d6a815de98ef497506b61b82509233d497d79fdc92b9c109db7304558f`), `worker_profile_loader.py --self-test` (`3e5d5907b9de279df4553c490c2f4024e91db9621ecc3c9046cb500bad8a3146` x3), `post_compaction_reanchor.py --self-test` (`0f35c66d3cc62b6090d0f92978e19c0eb29c5611f5924026e06de05cd807d2aa` x3).
+  - `aletheia audit-check $HOME/.gemini/config/plugins/aletheia-research --scripts ... --safety-scan`: **`PASS`** (`files=19`, `r4=3/3`, `leaks=0`, `safety=0`, `bare_asserts=0`) + `KAIZEN_CHANGELOG.md` & `kaizen_watermark.json` `safety-scan`: **`PASS`** (`0` findings/leaks).
+  - `agy plugin validate --strict $HOME/.gemini/config/plugins/aletheia-research`: **`PASS`** (`0` errors, `0` warnings).
+- **Rollback:** `python3 -I -B $HOME/.gemini/config/plugins/aletheia-research/scripts/kaizen_session_scanner.py --rollback --fix-id kaizen-c5-lean-cli-k03-k04-k05` (manifest `$HOME/.cache/aletheia-kaizen/backups/kaizen-c5-lean-cli-k03-k04-k05/manifest.json`, SHA-256 `0f1511ac39dfec35a86583e779d70d22cae7f288d1d5a50a8d3ce5a5d8d1eb58`).
+
+### 3. Alternative Options (B / C)
+- **Option B (Immediate Coordinator `/compact` + Model Switch):** Run manual `/compact` on `@coordinator` (`292,565` tokens, `39` steps `> 150K`) and switch remaining heavy Gemini workers (`15%` pool) to `claude-opus-5-5-high` (`100%` pool) while keeping `s175e` on Claude.
+- **Option C (Lean Preflight AST/Theorem-Pin Automation):** Port the `S168`/`S174` Lean `#check`-type + `dbg_trace` + `float()`/`**-1` AST checks directly into a shared `aletheia` CLI subcommand so every probe runs one standardized pre-council gate.
+
+### 4. Zero-Wait Active Status
+- **Status:** `ACTIVE` — `SOP-21 / CS-30` Cycle #5 auto-applied & verified (`K-04=OK`, `K-05=OK`, `K-06=OK`, `K-03` Lean/AST gap + `claude -p` stall cured); watermark advanced with zero pipeline stall.
+- **Cursor State:** `scan_count=6`, `board_seq=4452`, `transcript_line=24951`, `audits_pinned=24` (`AUDIT-S1[6-9]*.md`).
+
+---
+
+## Scan #7 (Cycle #6) — `kaizen-c6-hosted-claude-429-guard` (`2026-11-27T09:21:50Z`)
+
+### 1. Problem Identified + Evidence
+- **Window Scanned (`[watermark + 1 .. head]`):**
+  - Board (`board.jsonl`): `seq 4453..4475` (`23` msgs, `prev_seq=4452`)
+  - Coordinator transcript (`transcript.jsonl`): `lines 24952..25107` (`156` events, `prev_line=24951`)
+  - Audit reports (`verification/reports/AUDIT-S1[6-9]*.md`): `2` new reports (`AUDIT-S168-EXP-Q56A-DELTA4.md`, `AUDIT-S174-EXP-Q60-S2-DELTA2.md`; `26` pinned; `181` total new items scanned)
+- **Quantitative Findings (`4/6` detectors triggered: `K-01` `HIGH`, `K-02` `HIGH`, `K-06` `HIGH`, `K-03` `MED`; `K-04=OK`, `K-05=OK`):**
+  - **`K-02` / `K-06` Hosted-Claude `429 RESOURCE_EXHAUSTED` Swarm Outage & Telemetry Blindspot (`HIGH`):** Cycle #5's rule (`on [quota] <= 15%, route/switch to claude-opus-5-5-high / claude-sonnet-5-5-high at 100% pool` in `rules/AGENTS.md` + `SKILL.md`) combined with stale Antigravity `swarm{action:"models"}` quota telemetry (`t25067` still reporting `claude-opus-5-5-high` `quota_remaining="100%"` after `429`) caused **`4` workers** (`s168-delta5-fix` `t25063` `146h35m58s`, `s174-s2-delta3` `t25064` `146h35m56s`, `s179-gpu-tomography` `t25082` `146h30m22s`, and self-switching `s181-golden-polytopes-s1` `t25089` `146h27m33s`) to stall on `RESOURCE_EXHAUSTED (code 429): Third-party quota reached`, forcing manual coordinator rescues (`t25068/69/85/92` + `#4473`) onto `gemini-4-hydrogen-xhigh`, while `kaizen_session_scanner.py` pre-fix reported `K-06 silent_stall_count=0` and missed `429` lockouts completely (`45` coordinator steps `> 150K` tokens, peak `383,236` at `t25106`; `19` `[quota]` `14%` warnings; `0` unretired `[done]`; `0` orphaned `/dev/shm`, `1` active dir `/dev/shm/cr_s174_d3` preserved untouched).
+  - **`K-01` Inline Coordinator Bloat (`CS-29`, `HIGH`):** `3/56` tool events (`t24975` `#4456` `s168-delta4-fix` 14-line receipt, `t25025` `#4463+#4464`, `t25067` `swarm models`; `12,357 B`, `max_bytes=4,119`, `max_lines=18`) exceeded `4,096 B`.
+  - **`K-03` Recurring Pattern Watch (`MED`) & `SOP-11` Turn Cap:** `ast-or-slot-bypass` matched `2` tracks (`S168` `skip_rel` `0o200` `chmod` / empty baseline dir removal; `S174` `2**(0-1)`/`operator.pow` AST gaps — both actively remediated in `#4472` & `s168-delta5-fix`), while `s168-d4-auditor` (`#4464`) hit `claude -p --max-turns 12` `RC=1` before passing with `--max-turns 24`.
+
+### 2. Implemented Fix + Verification + Rollback
+- **Fix Applied (`kaizen-c6-hosted-claude-429-guard`):**
+  - `$HOME/.gemini/config/plugins/aletheia-research/rules/AGENTS.md` (`37747175...` -> `0e598bb933e4bae5864058d18b273a4fa131223f2fde7599798f3b55559168a0`, **`23,825 B < 24,000 B`**): removed Cycle #5's `[quota] <= 15%` auto-switch to hosted `claude-opus-5-5-*`/`claude-sonnet-5-5-*`, explicitly prohibiting hosted 3rd-party Claude auto-switches (`100%` telemetry masks `429` `146h` lockouts), pinning swarm workers on `gemini-4-hydrogen-xhigh`, routing external coding/audits via standalone external CLIs, and bumping `claude -p --max-turns 12 -> 24`.
+  - `$HOME/.gemini/config/plugins/aletheia-research/skills/aletheia-research/SKILL.md` (`0ebf7ca2...` -> `471c9372a8afb8789158bb71438ce1e2f8352ae47c094db388f52999e8073b46`, `23,451 B`): synced hosted-Claude `429` prohibition (`keep workers on gemini-4-hydrogen-xhigh`) and `claude -p --max-turns 24`.
+  - `$HOME/.gemini/config/plugins/aletheia-research/profiles/council-router.md` (`92d1946e...` -> `bb746a0d143698f1756b82a38ce84f482a137bedb18a11a5bac0ce12472c8118`, `2,425 B`): raised default `claude -p --max-turns 12 -> 24`.
+  - `$HOME/.gemini/config/plugins/aletheia-research/profiles/verifier.md` (`7f07924e...` -> `8abb60a714373a1a8134bfad36dbb52614923e2f6b97167f7d26faa828989a8d`, `2,889 B`): tightened mutator slot restoration check (`skip_rel` / `0o000` chmod & empty baseline dirs) and enforced `<= 8`-line `[done]` receipts (multi-file SHAs on disk).
+  - `$HOME/.gemini/config/plugins/aletheia-research/scripts/kaizen_session_scanner.py` (`46c9ae7d...` -> `99b28635e959275a58a36c17d7e6fcf0fce33276f1fb20ed06a3276b71031d73`, `105,164 B`): added `_QUOTA_EXHAUSTED_RE` / `_WORKER_ERR_NAME_RE` `SYSTEM_MESSAGE` detector (`K-02` `quota_exhausted_count=4`, `K-06` `quota_stall_count=4`, `HIGH` severity, guarded against Kaizen card self-quotes) + `--self-test` positive & negative controls.
+  - `cartography/kaizen_watermark.json`: `71f03b6fa01bb5b657aeb63a4aea0d9dcae7550da6d8b5572c0b033bc4c44ceb` (`4,198 B`, `scan_count=7`, `board_seq=4475`, `transcript_line=25107`, `audits_pinned=26`).
+- **Verification Gates (`0` errors):**
+  - `3x -I` bit-identical parity (`-I -B`, `-I -O -B`, `-I -B -W error`): `kaizen_session_scanner.py --self-test` (`614c87b1a2d6030750bf9c890774a62e52b66db5220c44cfe4e0da53eb8eb38a` x3; `r4_stdout_sha256=4ddcf36aa2b7bd6aee1102c763bf7006b53f97f1a1b69b7eb8bdce5e622d4f3d`), `worker_profile_loader.py --self-test` (`3e5d5907b9de279d...` x3), `post_compaction_reanchor.py --self-test` (`0f35c66d3cc62b60...` x3) + zero-arg (`ca3d163bab055381...` x3).
+  - `aletheia audit-check $HOME/.gemini/config/plugins/aletheia-research --scripts ... --safety-scan`: **`PASS`** (`files=19`, `r4=3/3`, `leaks=0`, `safety=0`, `bare_asserts=0`) + `KAIZEN_CHANGELOG.md` & `kaizen_watermark.json` `safety-scan`: **`PASS`** (`0` findings/leaks).
+  - `agy plugin validate --strict $HOME/.gemini/config/plugins/aletheia-research`: **`PASS`** (`0` errors, `0` warnings).
+- **Rollback:** `python3 -I -B $HOME/.gemini/config/plugins/aletheia-research/scripts/kaizen_session_scanner.py --rollback --fix-id kaizen-c6-hosted-claude-429-guard` (manifest `$HOME/.cache/aletheia-kaizen/backups/kaizen-c6-hosted-claude-429-guard/manifest.json`, SHA-256 `19968530c1cd44212f63e2abdb9eefbf8c4ba1f69eeb4a3cca280bfeab5dec5d`).
+
+### 3. Alternative Options (B / C)
+- **Option B (Circuit-Breaker Allowlist + `/compact`):** Run manual `/compact` on `@coordinator` (`383,236` tokens, `45` steps `> 150K`) and probe `gpt-oss-120b-medium` (`100%` quota) or standalone external CLIs (`muse`/`vibe`/`qwen`/`claude -p`) rather than any Antigravity-hosted third-party Claude model until the `146h` reset window expires.
+- **Option C (`swarm_quota_probe` Pre-Spawn Gate):** Build a lightweight pre-spawn health check caching confirmed `429` provider buckets in `.cache/aletheia-kaizen/` so even if a coordinator forgets the rule, `kaizen_session_scanner` / preflight warns immediately before spawning on a tripped model family.
+
+### 4. Zero-Wait Active Status
+- **Status:** `ACTIVE` — `SOP-21 / CS-30` Cycle #6 auto-applied & verified (`hosted-Claude 429` rule removed, `K-02`/`K-06` `429` stall telemetry armed, `AGENTS.md` `23,825 B < 24 KB`); watermark advanced with zero pipeline stall.
+- **Cursor State:** `scan_count=7`, `board_seq=4475`, `transcript_line=25107`, `audits_pinned=26` (`AUDIT-S1[6-9]*.md`).
