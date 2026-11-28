@@ -38,8 +38,10 @@ PARTIAL_METRICS_PATH = TRACK_DIR / "partial_metrics.json"
 VERDICT_PATH = TRACK_DIR / "V2_1_VERDICT.json"
 REPORT_PATH = TRACK_DIR / "V2_1_REPORT.md"
 
-EXPECTED_PREREG_SHA256 = "8c800256b1da258f46127b2a9fb4ebee4f679864c6d7b75a8a64a940a9e48936"
-EXPECTED_ARCH_SHA256 = "68ac069fe99c6151b24d66cff32fe6bfa301f1adccae983862f54d07503408e5"
+EXPECTED_PREREG_SHA256 = "1ec765bc1de043b36667bb0a9f082f9b9292e1366cbff9bce5ef31cbe2e7ac52"
+EXPECTED_ARCH_SHA256 = "a18c3fbc7562e33cd475db5e641e2bcef197020903f34fc220c1d199b8d5f73c"
+PRIOR_R2_PREREG_SHA256 = "8c800256b1da258f46127b2a9fb4ebee4f679864c6d7b75a8a64a940a9e48936"
+PRIOR_R2_ARCH_SHA256 = "68ac069fe99c6151b24d66cff32fe6bfa301f1adccae983862f54d07503408e5"
 EXPECTED_S1_PREREG_SHA256 = "cb758f1fbc101a2bad113779f05708a76eb04221d07a0f4bfb9aab8ed55ee90d"
 EXPECTED_V1_PREREG_SHA256 = "2ec15518fea680cb94d23c25d205a79a0b25934a10ecbbdbc84c893c2766f5ff"
 EXPECTED_V1_VERDICT_SHA256 = "45ddafef4a30456509350b9c53d3e53c561a0dc8a264d36dfc4bc48632c862e7"
@@ -153,6 +155,149 @@ def _load_and_verify_prereg() -> dict[str, Any]:
     return prereg
 
 
+def _const_str_expr(node: ast.AST) -> str | None:
+    """Fold constant string literals, concatenations, and constant f-strings."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        lhs = _const_str_expr(node.left)
+        rhs = _const_str_expr(node.right)
+        if lhs is not None and rhs is not None:
+            return lhs + rhs
+    if isinstance(node, ast.JoinedStr):
+        parts: list[str] = []
+        for v in node.values:
+            if isinstance(v, ast.Constant) and isinstance(v.value, str):
+                parts.append(v.value)
+            elif isinstance(v, ast.FormattedValue) and not v.format_spec and v.conversion == -1:
+                sub = _const_str_expr(v.value)
+                if sub is None:
+                    return None
+                parts.append(sub)
+            else:
+                return None
+        return "".join(parts)
+    return None
+
+
+def _scan_backprop_calls_py(txt: str, filename: str = "<mem>") -> int:
+    """Count AST backprop/autograd.grad calls, aliases, and constant-folded getattr traps."""
+    bw_attr = "back" + "ward"
+    ag_mod = "auto" + "grad"
+    tree = ast.parse(txt, filename=filename)
+    ag_aliases: set[str] = {ag_mod}
+    imported_hits = 0
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for al in node.names:
+                if al.name == ag_mod or al.name.endswith("." + ag_mod):
+                    ag_aliases.add(al.asname or al.name.split(".")[-1])
+        elif isinstance(node, ast.ImportFrom):
+            mod = node.module or ""
+            if mod == ag_mod or mod.endswith("." + ag_mod):
+                for al in node.names:
+                    if al.name in (bw_attr, "grad"):
+                        imported_hits += 1
+            elif mod.split(".")[0] == "torch":
+                for al in node.names:
+                    if al.name == ag_mod:
+                        ag_aliases.add(al.asname or ag_mod)
+        elif isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+            val = node.value
+            if isinstance(val, ast.Attribute) and val.attr == ag_mod:
+                ag_aliases.add(node.targets[0].id)
+            elif isinstance(val, ast.Name) and val.id in ag_aliases:
+                ag_aliases.add(node.targets[0].id)
+
+    hits = imported_hits
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute):
+            if node.attr == bw_attr:
+                hits += 1
+            elif node.attr == "grad":
+                base = node.value
+                if (isinstance(base, ast.Attribute) and base.attr == ag_mod) or (
+                    isinstance(base, ast.Name) and base.id in ag_aliases
+                ):
+                    hits += 1
+        elif isinstance(node, ast.Call):
+            fn = node.func
+            if isinstance(fn, ast.Name) and fn.id == bw_attr:
+                hits += 1
+            elif isinstance(fn, ast.Name) and fn.id == "getattr" and len(node.args) >= 2:
+                attr_s = _const_str_expr(node.args[1])
+                if attr_s in (bw_attr, ag_mod):
+                    hits += 1
+                elif attr_s == "grad":
+                    target = node.args[0]
+                    if (isinstance(target, ast.Attribute) and target.attr == ag_mod) or (
+                        isinstance(target, ast.Name) and target.id in ag_aliases
+                    ):
+                        hits += 1
+    return hits
+
+
+def _strip_c_comments_and_strings(txt: str) -> str:
+    """Strip C/CUDA // comments, /* */ comments, and string/char literals safely."""
+    out: list[str] = []
+    i = 0
+    n = len(txt)
+    while i < n:
+        c = txt[i]
+        nxt = txt[i + 1] if i + 1 < n else ""
+        if c == "/" and nxt == "/":
+            i += 2
+            while i < n and txt[i] != "\n":
+                i += 1
+            out.append(" ")
+        elif c == "/" and nxt == "*":
+            i += 2
+            while i + 1 < n and not (txt[i] == "*" and txt[i + 1] == "/"):
+                if txt[i] == "\n":
+                    out.append("\n")
+                i += 1
+            i += 2 if i + 1 < n else 1
+            out.append(" ")
+        elif c in ('"', "'"):
+            q = c
+            i += 1
+            while i < n:
+                if txt[i] == "\\" and i + 1 < n:
+                    i += 2
+                    continue
+                if txt[i] == q:
+                    i += 1
+                    break
+                i += 1
+            out.append(" ")
+        else:
+            out.append(c)
+            i += 1
+    return "".join(out)
+
+
+def _scan_backprop_calls_c(txt: str) -> int:
+    """Count comment/string-stripped C/CUDA backprop calls including whitespace before '('."""
+    stripped = _strip_c_comments_and_strings(txt)
+    c_call_pat = re.compile(r"\b" + ("back" + "ward") + r"\s*\(")
+    return len(c_call_pat.findall(stripped))
+
+
+def _scan_backprop_free_sources(root_dir: Path) -> int:
+    """Scan tracked Python AST calls and comment-stripped C/CUDA sources for backprop invocations."""
+    c_exts = {".c", ".cpp", ".cu", ".cuh", ".hpp", ".h"}
+    hits = 0
+    for p in sorted(root_dir.rglob("*")):
+        if ".git" in p.parts or not p.is_file():
+            continue
+        rel = p.relative_to(root_dir).as_posix()
+        if p.suffix == ".py":
+            hits += _scan_backprop_calls_py(p.read_text(encoding="utf-8"), filename=rel)
+        elif p.suffix in c_exts:
+            hits += _scan_backprop_calls_c(p.read_text(encoding="utf-8", errors="replace"))
+    return hits
+
+
 def _check_repo_hygiene(require_clean_build: bool = False) -> dict[str, Any]:
     """Enforce zero symlinks, CRLF, bare asserts, home-path/secret leaks, outer torch imports, ELF/weights/pycache."""
     slash = "/"
@@ -160,7 +305,19 @@ def _check_repo_hygiene(require_clean_build: bool = False) -> dict[str, Any]:
         r"(?:" + slash + "ho" + "me" + slash + r"|" + slash + "Us" + "ers" + slash + r")[A-Za-z0-9._-]+"
     )
     banned_user_prefix = slash + "ho" + "me" + slash + HOME_DIR.name
-    secret_pat = re.compile(r"(?:" + "hf_" + r"[A-Za-z0-9]{16,}|" + "ghp_" + r"[A-Za-z0-9]{16,})")
+    secret_pat = re.compile(
+        r"(?:"
+        + ("hf" + "_")
+        + r"[A-Za-z0-9]{16,}|"
+        + ("gh" + "p_")
+        + r"[A-Za-z0-9]{16,}|"
+        + ("gh" + "o_")
+        + r"[A-Za-z0-9]{16,}|"
+        + ("github_" + "pat_")
+        + r"[A-Za-z0-9_]{16,}|"
+        + ("AK" + "IA")
+        + r"[0-9A-Z]{16})"
+    )
     checked_exts = {".py", ".c", ".cpp", ".cu", ".cuh", ".hpp", ".h", ".md", ".json", ".yml", ".yaml", ".sh"}
     weight_exts = {".slqi", ".safetensors", ".gguf", ".bin", ".pt", ".pth", ".onnx", ".npz", ".npy", ".so", ".o", ".a"}
     scanned: list[str] = []
@@ -186,9 +343,8 @@ def _check_repo_hygiene(require_clean_build: bool = False) -> dict[str, Any]:
             _require(b"\r" not in raw, "CRLF_FOUND", f"CRLF detected in {rel.as_posix()}")
             txt = raw.decode("utf-8")
             _require(banned_user_prefix not in txt, "HOME_LEAK", f"Forbidden user home path in {rel.as_posix()}")
-            if p.name != "verify_s186b_silqing.py":
-                _require(home_pat.search(txt) is None, "HOME_LEAK_GENERIC", f"Generic home path in {rel.as_posix()}")
-                _require(secret_pat.search(txt) is None, "SECRET_LEAK", f"Token-like secret in {rel.as_posix()}")
+            _require(home_pat.search(txt) is None, "HOME_LEAK_GENERIC", f"Generic home path in {rel.as_posix()}")
+            _require(secret_pat.search(txt) is None, "SECRET_LEAK", f"Token-like secret in {rel.as_posix()}")
             if p.suffix == ".py":
                 tree = ast.parse(txt, filename=rel.as_posix())
                 for node in ast.walk(tree):
@@ -602,9 +758,58 @@ def _dequant_formb_3125_tensor(planes_np: Any, w_sc_np: Any, out_dim: int, in_di
     return (wh @ h4).reshape(out_dim, in_dim)
 
 
+def _verify_live_eval_hyst2_isolation() -> int:
+    """Verify via AST that every _eval_chunks_nll call in _run_live_gpu_flow is preceded by reset_hyst2."""
+    src = Path(__file__).read_text(encoding="utf-8")
+    tree = ast.parse(src, filename=Path(__file__).name)
+    fn_node = next(
+        (n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "_run_live_gpu_flow"),
+        None,
+    )
+    _require(fn_node is not None, "MISSING_LIVE_FN", "_run_live_gpu_flow missing")
+    events: list[tuple[int, str]] = []
+    for node in ast.walk(fn_node):
+        if isinstance(node, ast.Call):
+            fn = node.func
+            if isinstance(fn, ast.Name) and fn.id == "_eval_chunks_nll":
+                events.append((getattr(node, "lineno", 0), "eval"))
+            elif isinstance(fn, ast.Attribute) and fn.attr == "silqing_engine_reset_hyst2":
+                events.append((getattr(node, "lineno", 0), "reset"))
+    events.sort(key=lambda x: x[0])
+    armed = False
+    eval_cnt = 0
+    for lineno, kind in events:
+        if kind == "reset":
+            armed = True
+        else:
+            _require(armed, "MISSING_HYST2_RESET", f"_eval_chunks_nll at line {lineno} lacks preceding reset_hyst2")
+            armed = False
+            eval_cnt += 1
+    _require(eval_cnt >= 26, "EVAL_CALL_COUNT", f"Expected >=26 _eval_chunks_nll calls, got {eval_cnt}")
+    return eval_cnt
+
+
 def _cpu_selftest_flow(prereg: dict[str, Any]) -> dict[str, Any]:
     """Pure CPU Stage-2 verification (0 GPU driver calls)."""
     hygiene = _check_repo_hygiene(require_clean_build=False)
+    bw_w = "back" + "ward"
+    ag_w = "auto" + "grad"
+    _require(_scan_backprop_calls_py(f"loss.{bw_w}()", "neg_ctrl.py") == 1, "BACKPROP_AST_NEG", "AST scanner failed to trap call")
+    _require(_scan_backprop_calls_py(f"fn = loss.{bw_w}; fn()", "neg_alias.py") == 1, "BACKPROP_AST_ALIAS", "AST scanner failed to trap alias")
+    _require(_scan_backprop_calls_py(f'getattr(loss, "back" + "ward")()', "neg_getattr.py") == 1, "BACKPROP_AST_GETATTR", "AST scanner failed to trap getattr")
+    _require(_scan_backprop_calls_py(f"torch.{ag_w}.grad(loss, w)", "neg_autograd.py") == 1, "BACKPROP_AST_AUTOGRAD", "AST scanner failed to trap autograd.grad")
+    _require(_scan_backprop_calls_py(f"from torch.{ag_w} import grad\ngrad(loss, w)", "neg_ag_from.py") == 1, "BACKPROP_AST_AG_FROM", "AST scanner failed to trap from autograd import grad")
+    _require(_scan_backprop_calls_py('s = "back" + "ward("', "literal_ctrl.py") == 0, "BACKPROP_AST_LIT", "AST scanner matched literal")
+    _require(_scan_backprop_calls_py('s = "torch." + ("auto" + "grad") + ".grad("', "literal_ag_ctrl.py") == 0, "BACKPROP_AST_AG_LIT", "AST scanner matched autograd literal")
+    _require(_scan_backprop_calls_c(f"void f() {{ {bw_w} (x); }}") == 1, "BACKPROP_C_NEG", "C scanner failed to trap whitespace call")
+    _require(
+        _scan_backprop_calls_c(f'/* {bw_w}(x) */\n// {bw_w} ()\nconst char* s = "{bw_w}(";') == 0,
+        "BACKPROP_C_LIT",
+        "C scanner matched comment or string literal",
+    )
+    hyst2_eval_count = _verify_live_eval_hyst2_isolation()
+    backprop_hits = _scan_backprop_free_sources(TRACK_DIR)
+    _require(backprop_hits == 0, "BACKPROP_CALL_FOUND", f"backprop_hits={backprop_hits}")
     ds = _load_and_verify_datasets(prereg, max_wt2=4, max_gsm=4)
     _require(SLQI_PATH.is_file() and SLQI_PATH.stat().st_size == EXPECTED_SLQI_BYTES, "SLQI_MISSING", "bad .slqi size")
     bench_bin, _eng_so, comp_meta = _build_and_audit_stage2()
@@ -620,6 +825,8 @@ def _cpu_selftest_flow(prereg: dict[str, Any]) -> dict[str, Any]:
     return {
         "mode": "cpu-selftest",
         "hygiene": hygiene,
+        "backprop_ast_hits": backprop_hits,
+        "hyst2_isolated_eval_calls": hyst2_eval_count,
         "compile": comp_meta,
         "cpu_bench": cpu_bin_json,
         "datasets": {k: len(v) for k, v in ds.items()},
@@ -1155,7 +1362,7 @@ def _run_live_gpu_flow(prereg: dict[str, Any]) -> dict[str, Any]:
 
         # Verify P223c fails closed on seq_pos > 0 and run real A/B at seq_pos=0 + multi-token B=1
         _require(lib.silqing_engine_forward_step_batch(handle, b16_tok_np.ctypes.data, 16, 1, 3, 0.0, None, ctypes.byref(ctypes.c_double(0.0))) == -3, "P223C_POS_GUARD", "expected -3 at seq_pos>0")
-        lib.silqing_engine_reset_kv(handle)
+        lib.silqing_engine_reset_hyst2(handle)
         out_b16 = np.zeros((16, UNPADDED_VOCAB), dtype=np.float32)
         p223c_diff = ctypes.c_double(0.0)
         _require(lib.silqing_engine_forward_step_batch(handle, b16_tok_np.ctypes.data, 16, 0, 3, 0.0, out_b16.ctypes.data, ctypes.byref(p223c_diff)) == 0, "FWD_B16", "fail")
@@ -1168,13 +1375,16 @@ def _run_live_gpu_flow(prereg: dict[str, Any]) -> dict[str, Any]:
         out_p223c_uncol = np.zeros(UNPADDED_VOCAB, dtype=np.float32)
         out_p223c_col = np.zeros(UNPADDED_VOCAB, dtype=np.float32)
         lib.silqing_engine_set_collapse_kv_1pass(handle, 0)
+        lib.silqing_engine_reset_hyst2(handle)
         _require(lib.silqing_engine_forward_tokens_b1(handle, b1_seq_np.ctypes.data, len(b1_seq_np), 3, 0.0, out_p223c_uncol.ctypes.data, None, None, None) == 0, "P223C_SEQ_A", "fail")
         lib.silqing_engine_set_collapse_kv_1pass(handle, 1)
+        lib.silqing_engine_reset_hyst2(handle)
         _require(lib.silqing_engine_forward_tokens_b1(handle, b1_seq_np.ctypes.data, len(b1_seq_np), 3, 0.0, out_p223c_col.ctypes.data, None, None, None) == 0, "P223C_SEQ_B", "fail")
         lib.silqing_engine_set_collapse_kv_1pass(handle, 0)
         p223c_b1_seq_diff = float(np.max(np.abs(out_p223c_col - out_p223c_uncol)))
 
         # M4: Multi-seq_pos B=16 (seq_pos=0..7) parity check
+        lib.silqing_engine_reset_hyst2(handle)
         out_b16_seq8 = np.zeros((16, UNPADDED_VOCAB), dtype=np.float32)
         _require(lib.silqing_engine_forward_tokens_batch(handle, b16_seq8_np.ctypes.data, 16, 8, 3, 0.0, out_b16_seq8.ctypes.data) == 0, "FWD_B16_SEQ8", "fail")
         b16_seq8_err = float(np.max(np.abs(out_b16_seq8 - ref_b16_seq8)))
@@ -1200,6 +1410,7 @@ def _run_live_gpu_flow(prereg: dict[str, Any]) -> dict[str, Any]:
         _write_json_strict(PARTIAL_METRICS_PATH, partial)
 
         # Goodfire d_2027 outlier diagnostic + P233c cal-only quantile probes (mode=0 RAW_LOOP, LoopCD=0)
+        lib.silqing_engine_reset_hyst2(handle)
         _require(lib.silqing_engine_set_riccati_v2(handle, 0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, None, 0) == 0, "SET_RAW_PROBE", "fail")
         _require(lib.silqing_engine_set_loopcd_v2(handle, 0.0, 0.0, 0.0, 0.0, 8.0) == 0, "SET_LCD0_PROBE", "fail")
         probe_toks = wt2_cal_c[0][0]
@@ -1230,8 +1441,11 @@ def _run_live_gpu_flow(prereg: dict[str, Any]) -> dict[str, Any]:
         base_wt2_k3 = _eval_chunks_nll(lib, handle, wt2_hld_c, 3, collect_orbits=True)
         lib.silqing_engine_reset_hyst2(handle)
         raw_wt2_cal_k3_1 = _eval_chunks_nll(lib, handle, wt2_cal_c[:1], 3, collect_orbits=True)
+        lib.silqing_engine_reset_hyst2(handle)
         raw_wt2_cal_k3_2 = _eval_chunks_nll(lib, handle, wt2_cal_c[:2], 3, collect_orbits=True)
+        lib.silqing_engine_reset_hyst2(handle)
         raw_wt2_cal_k4 = _eval_chunks_nll(lib, handle, wt2_cal_c[:2], 4, collect_orbits=True)
+        lib.silqing_engine_reset_hyst2(handle)
         raw_wt2_hld_k4 = _eval_chunks_nll(lib, handle, wt2_hld_c[:2], 4, collect_orbits=True)
         partial.update({"stage": "goodfire_raw_done", "goodfire_diag": goodfire_diag})
         _write_json_strict(PARTIAL_METRICS_PATH, partial)
@@ -1247,9 +1461,13 @@ def _run_live_gpu_flow(prereg: dict[str, Any]) -> dict[str, Any]:
         best_ric = {"eta_p3": 0.50, "eta_p4": 0.45, "alpha_cay": 0.0, "rho_guard": 0.55, "beta_keep_p4": 0.55, "rho_total_p4": 0.56, "cal_score": 1e9}
         for eta3, eta4, ac, bkp4, rtot4 in ric_candidates:
             _require(lib.silqing_engine_set_riccati_v2(handle, 1, float(eta3), float(eta4), float(ac), 0.55, float(bkp4), float(rtot4), q_keep.ctypes.data, q_keep.shape[1]) == 0, "SET_RIC", "fail")
+            lib.silqing_engine_reset_hyst2(handle)
             c5 = _eval_chunks_nll(lib, handle, wt2_cal_c[:1], 5, collect_orbits=True)
+            lib.silqing_engine_reset_hyst2(handle)
             c4_w = _eval_chunks_nll(lib, handle, wt2_cal_c[:1], 4, collect_orbits=True)
+            lib.silqing_engine_reset_hyst2(handle)
             c4_c = _eval_chunks_nll(lib, handle, cd_cal_c[:2], 4)
+            lib.silqing_engine_reset_hyst2(handle)
             c4_g = _eval_chunks_nll(lib, handle, gsm_cal_c[:1], 4)
             ok_geo = (
                 max(c4_w["max_rho_hat"], c5["max_rho_hat"]) < 0.60
@@ -1286,8 +1504,11 @@ def _run_live_gpu_flow(prereg: dict[str, Any]) -> dict[str, Any]:
         loopcd_cal_table: list[dict[str, Any]] = []
         for om4 in (-0.15, 0.0, 0.15, 0.25, 0.35):
             _require(lib.silqing_engine_set_loopcd_v2(handle, 0.0, 0.0, 0.0, float(om4), 8.0) == 0, "SET_LCD4", "fail")
+            lib.silqing_engine_reset_hyst2(handle)
             w4 = _eval_chunks_nll(lib, handle, wt2_cal_c[:1], 4)
+            lib.silqing_engine_reset_hyst2(handle)
             c4 = _eval_chunks_nll(lib, handle, cd_cal_c[:2], 4)
+            lib.silqing_engine_reset_hyst2(handle)
             g4 = _eval_chunks_nll(lib, handle, gsm_cal_c[:1], 4)
             sc4 = (
                 max(0.0, g4["nll"] - 1.25) * 4.0
@@ -1304,7 +1525,9 @@ def _run_live_gpu_flow(prereg: dict[str, Any]) -> dict[str, Any]:
         best_om3_nll = 1e9
         for om3 in (-0.10, 0.0, 0.10, 0.20):
             _require(lib.silqing_engine_set_loopcd_v2(handle, 0.0, 0.0, float(om3), float(best_om4), 8.0) == 0, "SET_LCD3", "fail")
+            lib.silqing_engine_reset_hyst2(handle)
             w3 = _eval_chunks_nll(lib, handle, wt2_cal_c[:1], 3)
+            lib.silqing_engine_reset_hyst2(handle)
             g3 = _eval_chunks_nll(lib, handle, gsm_cal_c[:1], 3)
             drift3 = w3["nll"] - raw_wt2_cal_k3_1["nll"]
             comb3 = w3["nll"] + g3["nll"]
@@ -1316,6 +1539,7 @@ def _run_live_gpu_flow(prereg: dict[str, Any]) -> dict[str, Any]:
         best_om2 = 0.0
         best_om2_nll = 1e9
         for om2 in (0.0, 0.15, 0.30):
+            lib.silqing_engine_reset_hyst2(handle)
             _require(lib.silqing_engine_set_loopcd_v2(handle, 0.0, float(om2), float(best_om3), float(best_om4), 8.0) == 0, "SET_LCD2", "fail")
             w2 = _eval_chunks_nll(lib, handle, wt2_cal_c[:1], 2)
             loopcd_cal_table.append({"k": 2, "omega": om2, "wt2_nll": w2["nll"]})
@@ -1326,7 +1550,9 @@ def _run_live_gpu_flow(prereg: dict[str, Any]) -> dict[str, Any]:
         _require(lib.silqing_engine_set_loopcd_v2(handle, 0.0, float(best_om2), float(best_om3), float(best_om4), 8.0) == 0, "SET_LCD_LOCK", "fail")
         loopcd_cfg = {"omega_k1": 0.0, "omega_k2": best_om2, "omega_k3": best_om3, "omega_k4": best_om4, "outlier_rms_thresh": 8.0}
 
+        lib.silqing_engine_reset_hyst2(handle)
         ric_wt2_cal_k4 = _eval_chunks_nll(lib, handle, wt2_cal_c[:2], 4, collect_orbits=True)
+        lib.silqing_engine_reset_hyst2(handle)
         ric_wt2_hld_k4_sub = _eval_chunks_nll(lib, handle, wt2_hld_c[:2], 4, collect_orbits=True)
 
         def _s97_leak(orbs_raw: list[Any], orbs_ric: list[Any]) -> float:
@@ -1380,6 +1606,7 @@ def _run_live_gpu_flow(prereg: dict[str, Any]) -> dict[str, Any]:
         ]
         cal_pareto: list[dict[str, Any]] = []
         for km, tr1, tr2, tc1, tc2 in ad_candidates:
+            lib.silqing_engine_reset_hyst2(handle)
             _require(lib.silqing_engine_set_adaptive_v2(handle, 1, km, 5, float(tr1), float(tr2), float(tc1), float(tc2), 8.0) == 0, "SET_AD_SWEEP", "fail")
             c_ad = _eval_chunks_nll(lib, handle, wt2_cal_c[:2], 5)
             drift_cal = float(c_ad["nll"] - raw_wt2_cal_k3_2["nll"])
@@ -1493,7 +1720,7 @@ def _run_live_gpu_flow(prereg: dict[str, Any]) -> dict[str, Any]:
         ad_wt2_drift = float(res_ad_wt2["nll"] - base_wt2_k3["nll"])
 
         slqi_sha_mid = _sha256_file(SLQI_PATH)
-        backprop_bytes_obs = 0 if "backward(" not in Path(__file__).read_text(encoding="utf-8") else 1
+        backprop_bytes_obs = _scan_backprop_free_sources(TRACK_DIR)
         kg3_riccati_checks = {
             "bulk_experts_modified_0": (slqi_sha_mid == slqi_sha),
             "backprop_bytes_0": (backprop_bytes_obs == 0),
@@ -1581,7 +1808,7 @@ def _run_live_gpu_flow(prereg: dict[str, Any]) -> dict[str, Any]:
                 "hot_b2/b3 (b_star=6, max_cpu_jobs=128, Stage B2 parallelized for B=1) with V2 Split-K BF16 MMA / "
                 "__fmul_rn + fused KV write, Q22 hybrid AVX-512 (SWAR127 is a selftest-contract-only helper on "
                 "[1..127] with runtime dpbusd GEMVs supporting full signed INT8 including 0x00), ClassLRU CRF(128) "
-                "(8-tier age_steps>>6) + admission-filtered LRU chatter_cut + Monna 2^7, "
+                "(continuous crf_decay_rate(128u); crf_8tier_mult selftest-contract-only) + admission-filtered LRU chatter_cut + Monna 2^7, "
                 "double-GS Riccati S97/K=5 contraction, LoopCD-Hidden, Goodfire outlier guard, and P233c KV-collapse A/B. "
                 "Any remaining ceilings trace directly to frozen Form-B weights and GDDR6/DDR4/65-80W laptop TDP bounds."
             ),
@@ -1618,7 +1845,7 @@ def _run_live_gpu_flow(prereg: dict[str, Any]) -> dict[str, Any]:
             "goodfire_d2027_diag": goodfire_diag,
             "riccati_loopcd_adaptive": {
                 "bulk_experts_modified": 0,
-                "backprop_bytes": 0,
+                "backprop_bytes": backprop_bytes_obs,
                 "riccati_cfg": best_ric,
                 "loopcd_v2_cfg": loopcd_cfg,
                 "loopcd_cal_table": loopcd_cal_table,
@@ -1764,11 +1991,23 @@ def _check_artifacts_flow(prereg: dict[str, Any]) -> dict[str, Any]:
     """Offline artifact, hygiene, schema, and Stage-1/V1/V2 immutability audit (--check)."""
     _ = prereg
     hygiene = _check_repo_hygiene(require_clean_build=True)
+    backprop_hits = _scan_backprop_free_sources(TRACK_DIR)
+    _require(backprop_hits == 0, "BACKPROP_CALL_FOUND", f"Non-zero backprop calls in tracked sources: {backprop_hits}")
     _require(VERDICT_PATH.is_file() and REPORT_PATH.is_file(), "MISSING_ARTIFACTS", "V2_1_VERDICT.json or V2_1_REPORT.md missing")
     v = json.loads(VERDICT_PATH.read_text(encoding="utf-8"))
     rep_txt = REPORT_PATH.read_text(encoding="utf-8")
-    _require(v.get("prereg_sha256") == EXPECTED_PREREG_SHA256, "VERDICT_PREREG_SHA", "mismatch")
-    _require(v.get("arch_sha256") == EXPECTED_ARCH_SHA256, "VERDICT_ARCH_SHA", "mismatch")
+    r3_note = v.get("r3_harness_hardening")
+    live_gpu_rerun_pending = isinstance(r3_note, dict) and r3_note.get("live_gpu_rerun_pending") is True
+    if (
+        live_gpu_rerun_pending
+        and r3_note.get("post_r3_prereg_sha256") == EXPECTED_PREREG_SHA256
+        and r3_note.get("post_r3_arch_sha256") == EXPECTED_ARCH_SHA256
+    ):
+        _require(v.get("prereg_sha256") == PRIOR_R2_PREREG_SHA256, "VERDICT_PREREG_SHA", "prior R2 prereg sha mismatch")
+        _require(v.get("arch_sha256") == PRIOR_R2_ARCH_SHA256, "VERDICT_ARCH_SHA", "prior R2 arch sha mismatch")
+    else:
+        _require(v.get("prereg_sha256") == EXPECTED_PREREG_SHA256, "VERDICT_PREREG_SHA", "mismatch")
+        _require(v.get("arch_sha256") == EXPECTED_ARCH_SHA256, "VERDICT_ARCH_SHA", "mismatch")
     _require(v.get("stage1_immutable_prereg_sha256") == EXPECTED_S1_PREREG_SHA256, "VERDICT_S1_SHA", "mismatch")
     _require(v.get("stage2_v1_prereg_sha256") == EXPECTED_V1_PREREG_SHA256, "VERDICT_V1_PREREG_SHA", "mismatch")
     _require(v.get("stage2_v1_verdict_sha256") == EXPECTED_V1_VERDICT_SHA256, "VERDICT_V1_VERDICT_SHA", "mismatch")
@@ -1779,6 +2018,8 @@ def _check_artifacts_flow(prereg: dict[str, Any]) -> dict[str, Any]:
     _require(v.get("energy_disclaimer") == ENERGY_DISCLAIMER, "DISCLAIMER", "missing disclaimer")
     _require(ENERGY_DISCLAIMER in rep_txt and ENERGY_CONTROL_TAG in rep_txt, "REPORT_DISCLAIMER", "missing disclaimer in report")
     _require(v.get("verdict") in ("PASS", "FAIL"), "VERDICT_VAL", "invalid verdict")
+    ceiling_txt = v.get("rooflines_and_nvml", {}).get("hardware_ceiling_notes", {}).get("law4_honest_boundaries", "")
+    _require("8-tier age_steps>>6" not in ceiling_txt, "STALE_CRF_PROSE", "Stale 8-tier age_steps>>6 prose in V2_1_VERDICT.json")
     kg = v.get("kill_gates", {})
     for k in ("KG-SQB1", "KG-SQB2", "KG-SQB3", "KG-SQB4", "ALL_PASS"):
         _require(k in kg, "MISSING_KG", f"missing {k}")
@@ -1797,13 +2038,35 @@ def _check_artifacts_flow(prereg: dict[str, Any]) -> dict[str, Any]:
         kg["ALL_PASS"] == bool(kg["KG-SQB1"] and kg["KG-SQB2"] and kg["KG-SQB3"] and kg["KG-SQB4"]),
         "ALL_PASS_MISMATCH", "ALL_PASS mismatch",
     )
-    if not kg.get("KG-SQB3_riccati_details", {}).get("k4_gsm_beats_s183c", False):
-        _require("(<1.2832" not in rep_txt, "REPORT_GSM_INEQUALITY", "Contradictory (<1.2832 in V2_1_REPORT.md")
+    ric_v = v.get("riccati_loopcd_adaptive", {})
+    if not live_gpu_rerun_pending:
+        bp_bytes = ric_v.get("backprop_bytes")
+        bp_zero = kg.get("KG-SQB3_riccati_details", {}).get("backprop_bytes_0")
+        _require(
+            isinstance(bp_bytes, int) and isinstance(bp_zero, bool) and (bp_bytes == 0) == bp_zero,
+            "BACKPROP_BYTES_FLAG_MISMATCH",
+            f"backprop_bytes={bp_bytes} inconsistent with backprop_bytes_0={bp_zero}",
+        )
+    base_gsm = float(ric_v.get("s183c_baseline", {}).get("gsm8k", S183C_BASELINE_NLL["gsm8k"]))
+    k4_gsm_nll = float(ric_v.get("k4_gsm", {}).get("nll", 0.0))
+    _require(math.isfinite(base_gsm) and base_gsm > 0.0, "BAD_GSM_BASE", f"Invalid baseline gsm8k NLL: {base_gsm}")
+    _require(math.isfinite(k4_gsm_nll) and k4_gsm_nll > 0.0, "BAD_GSM_K4", f"Invalid k4_gsm NLL: {k4_gsm_nll}")
+    k4_gsm_beats = kg.get("KG-SQB3_riccati_details", {}).get("k4_gsm_beats_s183c")
+    _require(
+        isinstance(k4_gsm_beats, bool) and k4_gsm_beats == (k4_gsm_nll < base_gsm),
+        "GSM_BEAT_MISMATCH",
+        f"k4_gsm_beats_s183c={k4_gsm_beats} inconsistent with k4={k4_gsm_nll} vs base={base_gsm}",
+    )
+    if not k4_gsm_beats:
+        gsm_lt_pat = re.compile(r"(?:<|&lt;)\s*=?\s*" + re.escape(f"{base_gsm:.4f}") + r"\d*")
+        _require(gsm_lt_pat.search(rep_txt) is None, "REPORT_GSM_INEQUALITY", f"Contradictory <={base_gsm:.4f} in V2_1_REPORT.md")
+    hyst2_eval_count = _verify_live_eval_hyst2_isolation()
     return {
         "mode": "check",
         "status": "PASS",
         "v2_1_verdict": v["verdict"],
         "kill_gates": {k: v["kill_gates"][k] for k in ("KG-SQB1", "KG-SQB2", "KG-SQB3", "KG-SQB4", "ALL_PASS")},
+        "hyst2_isolated_eval_calls": hyst2_eval_count,
         "hygiene": hygiene,
     }
 

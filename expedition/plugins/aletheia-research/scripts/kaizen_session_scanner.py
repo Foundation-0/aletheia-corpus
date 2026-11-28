@@ -49,6 +49,7 @@ K01_MAX_INLINE_TRACEBACKS = 2
 AGENTS_MD_MAX_BYTES = 24_000
 AGENTS_MD_WARN_BYTES = 23_500
 K02_MAX_CONTEXT_TOKENS = 150_000
+K02_MAX_WORKER_CONTEXT_TOKENS = 450_000
 K03_MIN_TRACKS = 2
 K04_MAX_MUTATE_SECONDS = 600
 K04_MAX_PROBE_WALL_SECONDS = 720
@@ -65,7 +66,10 @@ _TOOL_ROLES = frozenset({"tool", "tool_result", "tool_output"})
 _SAFE_FIX_ID_RE = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9._-]{0,95}\Z")
 _SAFE_CONV_ID_RE = re.compile(r"\A[A-Za-z0-9._-]{8,96}\Z")
 _TRACK_ID_RE = re.compile(r"\b(S\d{2,4}[A-Za-z]?)\b", re.IGNORECASE)
-_DELTA_ROUND_RE = re.compile(r"(?:DELTA[-_ ]?(\d+)|round[-_ ]?(\d+))", re.IGNORECASE)
+_DELTA_ROUND_RE = re.compile(
+    r"(?:DELTA[-_ ]?(\d+)|round[-_ ]?(\d+)|(?<=[^A-Za-z0-9])R(\d+)(?=(?:\.md)?$|[^A-Za-z0-9]))",
+    re.IGNORECASE,
+)
 _ISO_TS_RE = re.compile(r"(\d{4}-\d{2}-\d{2})[T ](\d{2}):(\d{2}):(\d{2})")
 _DURATION_MIN_RE = re.compile(r"(?<![0-9/.,])\b([0-9]+(?:\.[0-9]+)?)\s*(?:min|mins|minutes)\b(?!\s*/\s*[0-9])", re.IGNORECASE)
 _DURATION_SEC_RE = re.compile(r"(?<![0-9/.,])\b([0-9]+(?:\.[0-9]+)?)\s*(?:s|sec|secs|seconds)\b(?!\s*/\s*[0-9])", re.IGNORECASE)
@@ -275,6 +279,16 @@ _K03_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         "self-match-audit-gap",
         re.compile(
             r"(?:self[- ]?match(?:ing)?\s+[\"'`]|self[- ]?exempt\w*|backprop_bytes_0\s*=\s*false)",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "gate-or-state-bleed",
+        re.compile(
+            r"(?:does\s+not\s+re-?derive|silently\s+skips\s+validation|"
+            r"share\s+(?:warm|accumulated)\s+HYST-2|"
+            r"check_iris\s*=\s*false|batch[- ]median\s+max|"
+            r"unweighted\s+per-?example|never\s+(?:asserted|re-?derives?))",
             re.IGNORECASE,
         ),
     ),
@@ -1110,6 +1124,16 @@ def _normalize_track_id(filename: str) -> str:
     return _DELTA_ROUND_RE.sub("", stem).strip("-_")
 
 
+def _extract_audit_round_tag(filename: str) -> str:
+    """Return canonical round tag (`R1`, `R2`, ..., `DELTA2`, ...) for an audit filename."""
+    delta_m = _DELTA_ROUND_RE.search(filename)
+    if delta_m is None:
+        return "R1"
+    if delta_m.group(1) or delta_m.group(2):
+        return f"DELTA{delta_m.group(1) or delta_m.group(2)}"
+    return f"R{delta_m.group(3)}"
+
+
 def _extract_duration_seconds(text: str) -> int:
     best = 0
     for m in _DURATION_MIN_RE.finditer(text):
@@ -1859,17 +1883,90 @@ def _collect_active_worker_anomalies(
     return worker_crashes, dormant_monitors
 
 
+def _split_shell_segments(cmd: str) -> list[str]:
+    """Split potentially quoted/multiline CommandLine into trimmed segments outside quotes."""
+    raw_cmd = cmd.strip()
+    if len(raw_cmd) >= 2 and raw_cmd[0] == raw_cmd[-1] and raw_cmd[0] in ("'", '"'):
+        if raw_cmd[0] == '"':
+            try:
+                decoded = json.loads(raw_cmd)
+                raw_cmd = decoded if type(decoded) is str else raw_cmd[1:-1]
+            except Exception:
+                raw_cmd = raw_cmd[1:-1]
+        else:
+            raw_cmd = raw_cmd[1:-1]
+
+    segments: list[str] = []
+    cur: list[str] = []
+    in_sq = False
+    in_dq = False
+    escaped = False
+    i = 0
+    n = len(raw_cmd)
+    while i < n:
+        ch = raw_cmd[i]
+        if escaped:
+            cur.append(ch)
+            escaped = False
+            i += 1
+            continue
+        if in_sq:
+            if ch == "'":
+                in_sq = False
+            cur.append(ch)
+            i += 1
+            continue
+        if ch == "\\" and raw_cmd[i : i + 2] == "\\n" and not in_dq:
+            seg = "".join(cur).strip()
+            if seg:
+                segments.append(seg)
+            cur = []
+            i += 2
+            continue
+        if ch == "\\":
+            escaped = True
+            cur.append(ch)
+            i += 1
+            continue
+        if ch == '"' and not in_sq:
+            in_dq = not in_dq
+            cur.append(ch)
+            i += 1
+            continue
+        if ch == "'" and not in_dq:
+            in_sq = True
+            cur.append(ch)
+            i += 1
+            continue
+        if not in_dq:
+            if raw_cmd[i : i + 2] in ("&&", "||"):
+                seg = "".join(cur).strip()
+                if seg:
+                    segments.append(seg)
+                cur = []
+                i += 2
+                continue
+            if ch in (";", "\n"):
+                seg = "".join(cur).strip()
+                if seg:
+                    segments.append(seg)
+                cur = []
+                i += 1
+                continue
+        cur.append(ch)
+        i += 1
+    tail = "".join(cur).strip()
+    if tail:
+        segments.append(tail)
+    return segments
+
+
 def _is_live_gpu_run_command(cmd: str) -> bool:
     """Return True when a shell command invokes a Python script with `--run-live-gpu` (ignoring grep/inline-c inspection)."""
     if "--run-live-gpu" not in cmd or _KAIZEN_META_RE.search(cmd):
         return False
-    raw_cmd = cmd.strip()
-    if len(raw_cmd) >= 2 and raw_cmd[0] == raw_cmd[-1] and raw_cmd[0] in ("'", '"'):
-        raw_cmd = raw_cmd[1:-1]
-    segments = raw_cmd.split("&&") if "&&" in raw_cmd else [raw_cmd]
-    for raw_seg in segments:
-        seg = raw_seg.strip()
-        if not seg or "--run-live-gpu" not in seg:
+    for seg in _split_shell_segments(cmd):
+        if "--run-live-gpu" not in seg:
             continue
         if _INSPECT_CMD_PREFIX_RE.match(seg) or _PYTHON_C_SEGMENT_RE.match(seg):
             continue
@@ -1884,17 +1981,11 @@ def _classify_ci_codeql_command(cmd: str) -> tuple[bool, bool, bool, bool]:
     """Return `(has_default_setup_ref, has_patch_off, has_rerun, has_git_rm_codeql)` for non-inspect segments."""
     if _KAIZEN_META_RE.search(cmd):
         return False, False, False, False
-    raw_cmd = cmd.strip()
-    if len(raw_cmd) >= 2 and raw_cmd[0] == raw_cmd[-1] and raw_cmd[0] in ("'", '"'):
-        raw_cmd = raw_cmd[1:-1]
     has_ds = False
     has_patch_off = False
     has_rerun = False
     has_git_rm = False
-    for raw_seg in re.split(r"(?:&&|\|\||;|\n|\\n)", raw_cmd):
-        seg = raw_seg.strip()
-        if not seg:
-            continue
+    for seg in _split_shell_segments(cmd):
         if _INSPECT_CMD_PREFIX_RE.match(seg) or _PYTHON_C_SEGMENT_RE.match(seg):
             continue
         seg_ds = bool(_CODEQL_DEFAULT_SETUP_RE.search(seg))
@@ -1913,23 +2004,24 @@ def _classify_ci_codeql_command(cmd: str) -> tuple[bool, bool, bool, bool]:
     return has_ds, has_patch_off, has_rerun, has_git_rm
 
 
-def _collect_worker_k04_churn(
+def _collect_worker_transcript_telemetry(
     members: dict[str, dict[str, Any]],
     *,
     board_log: Path | None = None,
     brain_root: Path | None = None,
     prev_board_seq: int = 0,
     prev_event_epoch: int | None = None,
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]], str]:
-    """Single-pass scan of in-window worker transcripts for K-04 GPU rerun churn and CodeQL default-setup collisions."""
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], str]:
+    """Single-pass scan of in-window worker transcripts for K-04 churn/CI collisions & K-02 context overflows/compactions."""
     if not members:
-        return [], [], ""
+        return [], [], [], ""
     eff_brain = _resolve_brain_root(board_log, brain_root)
     if eff_brain is None:
-        return [], [], ""
+        return [], [], [], ""
 
     churn_items: list[dict[str, Any]] = []
     ci_items: list[dict[str, Any]] = []
+    k02_overflow_items: list[dict[str, Any]] = []
     max_ts = ""
     max_ep: int | None = None
     for name, info in sorted(members.items()):
@@ -1957,6 +2049,9 @@ def _collect_worker_k04_churn(
         has_rerun = False
         has_git_rm = False
         ci_last_ts = ""
+        worker_peak_tok = 0
+        worker_cp_count = 0
+        k02_last_ts = ""
 
         for ev in tail_evs:
             ts_str = ev.get("created_at")
@@ -1965,6 +2060,16 @@ def _collect_worker_k04_churn(
                 if ev_epoch is not None and ev_epoch <= prev_event_epoch:
                     continue
             etype = ev.get("type")
+            ev_tok = _extract_context_tokens(ev)
+            if ev_tok > worker_peak_tok:
+                worker_peak_tok = ev_tok
+            if ev_tok > K02_MAX_WORKER_CONTEXT_TOKENS and type(ts_str) is str and ts_str:
+                k02_last_ts = ts_str
+            if etype == "CHECKPOINT":
+                worker_cp_count += 1
+                if type(ts_str) is str and ts_str:
+                    k02_last_ts = ts_str
+                continue
             if etype == "GENERIC":
                 txt = ev.get("content") if type(ev.get("content")) is str else ""
                 if (
@@ -2041,6 +2146,48 @@ def _collect_worker_k04_churn(
                     max_ep = ci_ep
                     max_ts = ci_last_ts
 
+        if worker_cp_count > 0 or worker_peak_tok > K02_MAX_WORKER_CONTEXT_TOKENS:
+            if not k02_last_ts:
+                for rev_ev in reversed(tail_evs):
+                    rev_ts = rev_ev.get("created_at")
+                    if type(rev_ts) is str and rev_ts:
+                        k02_last_ts = rev_ts
+                        break
+            k02_overflow_items.append(
+                {
+                    "source": "worker_transcript",
+                    "agent": name,
+                    "peak_tokens": worker_peak_tok,
+                    "compaction_checkpoints": worker_cp_count,
+                    "last_created_at": k02_last_ts,
+                    "killed": is_killed,
+                }
+            )
+            if is_killed and k02_last_ts:
+                k02_ep = _parse_ts_epoch_seconds(k02_last_ts) if _has_tz_suffix(k02_last_ts) else None
+                if k02_ep is not None and (max_ep is None or k02_ep > max_ep):
+                    max_ep = k02_ep
+                    max_ts = k02_last_ts
+
+    return churn_items, ci_items, k02_overflow_items, max_ts
+
+
+def _collect_worker_k04_churn(
+    members: dict[str, dict[str, Any]],
+    *,
+    board_log: Path | None = None,
+    brain_root: Path | None = None,
+    prev_board_seq: int = 0,
+    prev_event_epoch: int | None = None,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], str]:
+    """Single-pass scan of in-window worker transcripts for K-04 GPU rerun churn and CodeQL default-setup collisions."""
+    churn_items, ci_items, _, max_ts = _collect_worker_transcript_telemetry(
+        members,
+        board_log=board_log,
+        brain_root=brain_root,
+        prev_board_seq=prev_board_seq,
+        prev_event_epoch=prev_event_epoch,
+    )
     return churn_items, ci_items, max_ts
 
 
@@ -2552,14 +2699,14 @@ def run_scan(
     k03_tracks_by_pattern: dict[str, set[str]] = {name: set() for name, _ in _K03_PATTERNS}
     k03_files_by_pattern: dict[str, list[str]] = {name: [] for name, _ in _K03_PATTERNS}
     rounds_by_track: dict[str, set[str]] = defaultdict(set)
+    new_tracks: set[str] = set()
 
     for doc in new_audits:
         fname = doc["name"]
         txt = doc["text"]
         track_id = _normalize_track_id(fname)
-        delta_m = _DELTA_ROUND_RE.search(fname)
-        round_tag = f"DELTA{delta_m.group(1) or delta_m.group(2)}" if delta_m else "R1"
-        rounds_by_track[track_id].add(round_tag)
+        new_tracks.add(track_id)
+        rounds_by_track[track_id].add(_extract_audit_round_tag(fname))
 
         for pat_name, rx in _K03_PATTERNS:
             if rx.search(txt):
@@ -2584,6 +2731,12 @@ def run_scan(
 
         if _K05_DEFECT_RE.search(txt):
             k05_misses.append({"source": "audit", "file": fname, "kind": "explicit_defect_signal"})
+
+    if new_tracks:
+        for prev_fname in prev_wm["audit_files"]:
+            prev_track = _normalize_track_id(prev_fname)
+            if prev_track in new_tracks:
+                rounds_by_track[prev_track].add(_extract_audit_round_tag(prev_fname))
 
     k03_recurring: list[dict[str, Any]] = []
     for pat_name, _ in _K03_PATTERNS:
@@ -2613,6 +2766,7 @@ def run_scan(
         if len(rnds) >= K04_MIN_DELTA_ROUNDS
     ]
     k04_cli_retry_total = sum(item["count"] for item in k04_cli_timeout_retries)
+    k02_worker_overflows: list[dict[str, Any]] = []
     if worker_anomalies_fn is not None:
         k06_worker_crashes, k06_dormant_monitors = worker_anomalies_fn()
     else:
@@ -2633,7 +2787,7 @@ def run_scan(
                 if c_epoch is not None and (max_utc_epoch is None or c_epoch > max_utc_epoch):
                     max_utc_epoch = c_epoch
                     last_event_ts = str(c_ts)
-        worker_churn, worker_ci_churn, worker_churn_max_ts = _collect_worker_k04_churn(
+        worker_churn, worker_ci_churn, k02_worker_overflows, worker_churn_max_ts = _collect_worker_transcript_telemetry(
             members,
             board_log=board_log,
             brain_root=brain_root,
@@ -2644,7 +2798,7 @@ def run_scan(
             k04_probe_churn.extend(worker_churn)
         if worker_ci_churn:
             k04_ci_config_churn.extend(worker_ci_churn)
-        if (worker_churn or worker_ci_churn) and worker_churn_max_ts:
+        if (worker_churn or worker_ci_churn or k02_worker_overflows) and worker_churn_max_ts:
             wc_epoch = _parse_ts_epoch_seconds(worker_churn_max_ts) if _has_tz_suffix(worker_churn_max_ts) else None
             if wc_epoch is not None and (max_utc_epoch is None or wc_epoch > max_utc_epoch):
                 max_utc_epoch = wc_epoch
@@ -2691,16 +2845,26 @@ def run_scan(
         "K-02": {
             "name": "Idle/Post-Done Worker Context Bloat (CS-26)",
             "triggered": bool(
-                k02_unretired_done or k02_high_token_steps or k02_worker_token_mentions or k02_quota_exhausted
+                k02_unretired_done
+                or k02_high_token_steps
+                or k02_worker_token_mentions
+                or k02_quota_exhausted
+                or k02_worker_overflows
             ),
             "severity": "HIGH"
             if (k02_unretired_done or k02_quota_exhausted)
-            else ("MED" if (k02_high_token_steps or k02_worker_token_mentions) else "OK"),
-            "thresholds": {"max_context_tokens": K02_MAX_CONTEXT_TOKENS},
+            else ("MED" if (k02_high_token_steps or k02_worker_token_mentions or k02_worker_overflows) else "OK"),
+            "thresholds": {
+                "max_context_tokens": K02_MAX_CONTEXT_TOKENS,
+                "max_worker_context_tokens": K02_MAX_WORKER_CONTEXT_TOKENS,
+            },
             "metrics": {
                 "unretired_done_count": len(k02_unretired_done),
                 "high_token_step_count": len(k02_high_token_steps),
                 "worker_token_alert_count": len(k02_worker_token_mentions),
+                "worker_compaction_count": sum(item["compaction_checkpoints"] for item in k02_worker_overflows),
+                "worker_context_overflow_count": len(k02_worker_overflows),
+                "worker_peak_context_tokens": max([0] + [x["peak_tokens"] for x in k02_worker_overflows]),
                 "quota_warning_count": k02_quota_warnings,
                 "quota_exhausted_count": len(k02_quota_exhausted),
                 "compaction_checkpoint_count": k02_compaction_checkpoints,
@@ -2713,6 +2877,7 @@ def run_scan(
                 "unretired_done_workers": k02_unretired_done[:10],
                 "high_token_steps": k02_high_token_steps[-5:],
                 "worker_token_mentions": k02_worker_token_mentions[:10],
+                "worker_context_overflows": k02_worker_overflows[:10],
                 "quota_exhausted_events": k02_quota_exhausted[:10],
             },
         },
@@ -4814,6 +4979,125 @@ def run_self_test() -> dict[str, Any]:
             sm_scan["detectors"]["K-03"]["triggered"] is True and "self-match-audit-gap" in sm_pats,
             "SELF_TEST_FAILED",
             f"K-03 self-match-audit-gap check failed: {sm_scan['detectors']['K-03']}",
+        )
+
+        # 2q. Quote-aware multiline/semicolon _is_live_gpu_run_command positive & negative controls
+        _require(
+            _is_live_gpu_run_command("grep -n foo verify.py ; python3 -I -B verify.py --run-live-gpu") is True
+            and _is_live_gpu_run_command("python3 -I -B -c 'print(1)'\npython3 -I -B verify.py --run-live-gpu") is True
+            and _is_live_gpu_run_command('"python3 -I -B -c \\"\\nprint(\'x verify.py --run-live-gpu\')\\n\\""') is False
+            and _is_live_gpu_run_command('echo "x verify.py --run-live-gpu" ; ls -la') is False,
+            "SELF_TEST_FAILED",
+            "K-04 multiline/quote-aware _is_live_gpu_run_command check failed",
+        )
+
+        # 2r. Cross-cycle -R2/-R3 multi-delta, K-03 gate-or-state-bleed, & K-02 worker compaction/overflow controls
+        r_aud_dir = tmp / "r_aud"
+        r_aud_dir.mkdir()
+        r1_a = r_aud_dir / "AUDIT-S918-TEST.md"
+        r1_b = r_aud_dir / "AUDIT-S919-OTHER.md"
+        r1_a.write_text("R1 baseline report\n", encoding="utf-8")
+        r1_b.write_text("R1 baseline report\n", encoding="utf-8")
+        r2_a = r_aud_dir / "AUDIT-S918-TEST-R2.md"
+        r2_b = r_aud_dir / "AUDIT-S919-OTHER-R2.md"
+        r2_a.write_text("R2: --check does not re-derive gates; sub-arms share warm HYST-2\n", encoding="utf-8")
+        r2_b.write_text("R2: silently skips validation; check_iris=false live; unweighted per-example mean\n", encoding="utf-8")
+        r_wm = tmp / "r_wm.json"
+        r_wm.write_text(
+            json.dumps(
+                {
+                    "schema": SCHEMA_WATERMARK,
+                    "scan_count": 1,
+                    "board_seq": 200,
+                    "board_lines": 1,
+                    "transcript_line": 0,
+                    "transcript_step_index": 0,
+                    "audit_files": {
+                        "AUDIT-S918-TEST.md": {"sha256": _sha256_bytes(r1_a.read_bytes()), "size": r1_a.stat().st_size},
+                        "AUDIT-S919-OTHER.md": {"sha256": _sha256_bytes(r1_b.read_bytes()), "size": r1_b.stat().st_size},
+                    },
+                    "audit_glob": "AUDIT-*.md",
+                    "last_event_timestamp": "2026-11-28T10:00:00Z",
+                    "last_finding_ids": [],
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        r_board = tmp / "r_board.jsonl"
+        r_board.write_text(
+            json.dumps({"seq": 205, "agent": "council-over", "text": "@coordinator [done] Audit done.", "time": "2026-11-28 04:15:30"}) + "\n",
+            encoding="utf-8",
+        )
+        r_brain = tmp / "r_brain"
+        over_log = r_brain / "conv-council-over" / ".system_generated" / "logs" / "transcript.jsonl"
+        over_log.parent.mkdir(parents=True)
+        over_log.write_text(
+            "\n".join(
+                [
+                    json.dumps({"step_index": 1, "type": "PLANNER_RESPONSE", "created_at": "2026-11-28T10:14:00Z", "input_tokens": 460_000, "tool_calls": [{"name": "read_file"}]}),
+                    json.dumps({"step_index": 2, "type": "CHECKPOINT", "created_at": "2026-11-28T10:15:00Z", "content": "# Resuming from a compaction"}),
+                    json.dumps({"step_index": 3, "type": "PLANNER_RESPONSE", "created_at": "2026-11-28T10:15:20Z", "input_tokens": 25_000, "tool_calls": [{"name": "post_message", "args": {"text": "@coordinator [done]"}}]}),
+                ]
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        ok_log = r_brain / "conv-worker-ok" / ".system_generated" / "logs" / "transcript.jsonl"
+        ok_log.parent.mkdir(parents=True)
+        ok_log.write_text(
+            json.dumps({"step_index": 1, "type": "PLANNER_RESPONSE", "created_at": "2026-11-28T10:14:00Z", "input_tokens": 310_000, "tool_calls": [{"name": "post_message", "args": {"text": "@coordinator [done]"}}]}) + "\n",
+            encoding="utf-8",
+        )
+        r_members = tmp / "r_members.json"
+        r_members.write_text(
+            json.dumps(
+                {
+                    "members": {
+                        "council-over": {"conversation_id": "conv-council-over", "killed": True, "phase": "KILLED", "wait_since": 205},
+                        "worker-ok": {"conversation_id": "conv-worker-ok", "killed": True, "phase": "KILLED", "wait_since": 204},
+                    }
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        r_scan = run_scan(
+            watermark_file=r_wm,
+            board_log=r_board,
+            members_file=r_members,
+            audit_dir=r_aud_dir,
+            brain_root=r_brain,
+            skip_temp_scan=True,
+            advance=True,
+        )
+        r_k03_pats = {x["pattern"] for x in r_scan["detectors"]["K-03"]["evidence"]}
+        _require(
+            r_scan["detectors"]["K-04"]["triggered"] is True
+            and r_scan["detectors"]["K-04"]["metrics"]["multi_delta_track_count"] == 2
+            and r_scan["detectors"]["K-03"]["triggered"] is True
+            and "gate-or-state-bleed" in r_k03_pats
+            and r_scan["detectors"]["K-02"]["triggered"] is True
+            and r_scan["detectors"]["K-02"]["metrics"]["worker_compaction_count"] == 1
+            and r_scan["detectors"]["K-02"]["metrics"]["worker_context_overflow_count"] == 1
+            and r_scan["detectors"]["K-02"]["metrics"]["worker_peak_context_tokens"] == 460_000
+            and r_scan["detectors"]["K-02"]["evidence"]["worker_context_overflows"][0]["agent"] == "council-over",
+            "SELF_TEST_FAILED",
+            f"K-02/K-03/K-04 Cycle-35 cross-cycle/worker-compaction control failed: {r_scan['detectors']}",
+        )
+        r_repeat = run_scan(
+            watermark_file=r_wm,
+            board_log=r_board,
+            members_file=r_members,
+            audit_dir=r_aud_dir,
+            brain_root=r_brain,
+            skip_temp_scan=True,
+            advance=True,
+        )
+        _require(
+            r_repeat["triggered_ids"] == [] and r_repeat["cursor"]["new_items_scanned"] == 0,
+            "SELF_TEST_FAILED",
+            f"Cycle-35 detectors re-triggered post-advance: {r_repeat['detectors']}",
         )
 
         # 3. Synthetic detection of ALL K-01..K-06

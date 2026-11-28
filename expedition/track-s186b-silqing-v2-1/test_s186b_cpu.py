@@ -3,7 +3,7 @@
 
 Runs strictly on CPU (CUDA_VISIBLE_DEVICES="" safe), uses zero bare `assert`s,
 and verifies bit-exact 0-ULP tree reduction, P231a Monna 2^7 dyadic balls,
-SWAR127 carry-free negation, ClassLRU CRF(128) decay/8-tier, LoopCD-Hidden
+SWAR127 carry-free negation, ClassLRU CRF(128) continuous decay / selftest 8-tier, LoopCD-Hidden
 Goodfire outlier guard, FP64 QR Riccati zero-leak + K=5 contraction,
 Form-B pack/unpack, persistent AVX-512 spin-pool cold batch parity (1T == 8T),
 3/3 SEC + 3/3 DED traps, and negative controls R5.

@@ -951,21 +951,123 @@ def run_self_test() -> dict[str, Any]:
             "lock was not released cleanly after EXEC_TIMEOUT",
         )
 
+        # 13. Missing executables / shell builtin `time` after `--exec --` fail closed cleanly with EXEC_COMMAND_NOT_FOUND
+        missing_time = subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                "-B",
+                str(script_path),
+                "--lock-file",
+                str(exec_lock),
+                "--meminfo-file",
+                str(mem_ok),
+                "--psi-file",
+                str(psi_ok),
+                "--skip-proc-scan",
+                "--exec",
+                "--",
+                "time",
+                "true",
+            ],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=15,
+            check=False,
+        )
+        _require(
+            missing_time.returncode == 2
+            and b"EXEC_COMMAND_NOT_FOUND" in missing_time.stderr
+            and b"Traceback" not in missing_time.stderr
+            and b"BEFORE host_resource_guard.py" in missing_time.stderr,
+            "SELF_TEST_FAILED",
+            f"--exec -- time negative control expected EXEC_COMMAND_NOT_FOUND rc=2, got rc={missing_time.returncode} err={missing_time.stderr!r}",
+        )
+        missing_bin = subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                "-B",
+                str(script_path),
+                "--lock-file",
+                str(exec_lock),
+                "--meminfo-file",
+                str(mem_ok),
+                "--psi-file",
+                str(psi_ok),
+                "--skip-proc-scan",
+                "--timeout-seconds",
+                "5",
+                "--exec",
+                "--",
+                "definitely_nonexistent_aletheia_binary_xyz",
+            ],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=15,
+            check=False,
+        )
+        _require(
+            missing_bin.returncode == 2
+            and b"EXEC_COMMAND_NOT_FOUND" in missing_bin.stderr
+            and b"Traceback" not in missing_bin.stderr,
+            "SELF_TEST_FAILED",
+            f"missing binary negative control expected EXEC_COMMAND_NOT_FOUND rc=2, got rc={missing_bin.returncode} err={missing_bin.stderr!r}",
+        )
+        rep_after_missing, held_after_missing = evaluate_host_resources(
+            min_mem_gib=12.0,
+            lock_path=exec_lock,
+            meminfo_path=mem_ok,
+            psi_path=psi_ok,
+            skip_proc_scan=True,
+            hold_lock=False,
+        )
+        _require(
+            rep_after_missing["passed"] is True and held_after_missing is None,
+            "SELF_TEST_FAILED",
+            "lock was not released cleanly after EXEC_COMMAND_NOT_FOUND",
+        )
+
     return {
         "schema": SCHEMA_SELF_TEST,
         "passed": True,
-        "negative_controls_passed": 9,
+        "negative_controls_passed": 11,
         "exec_env_exported": True,
         "r4_parity": True,
         "r4_canonical_sha256": next(iter(r4_hashes)),
     }
 
 
+def _raise_exec_os_error(cmd: list[str], exc: OSError) -> None:
+    """Convert missing/unexecutable `--exec` target OSError into a fail-closed HostResourceGuardError."""
+    prog = cmd[0] if cmd else ""
+    if isinstance(exc, FileNotFoundError) or getattr(exc, "errno", None) == _errno.ENOENT:
+        hint = (
+            "; note: 'time' is a shell builtin and /usr/bin/time is absent — place 'time' BEFORE host_resource_guard.py --exec -- ... or use --json"
+            if prog == "time"
+            else ""
+        )
+        raise HostResourceGuardError(
+            "EXEC_COMMAND_NOT_FOUND",
+            f"guarded executable not found: {prog!r}{hint}",
+        ) from None
+    raise HostResourceGuardError(
+        "EXEC_START_FAILED",
+        f"failed to execute {prog!r}: {exc.strerror or exc}",
+    ) from None
+
+
 def _run_guarded_subprocess(cmd: list[str], *, env: dict[str, str], timeout_seconds: float) -> int:
     """Run guarded child command, killing its whole process group on `timeout_seconds` expiry."""
     if timeout_seconds <= 0.0:
-        return int(subprocess.run(cmd, env=env, check=False).returncode)
-    proc = subprocess.Popen(cmd, env=env, start_new_session=(os.name == "posix"))
+        try:
+            return int(subprocess.run(cmd, env=env, check=False).returncode)
+        except OSError as exc:
+            _raise_exec_os_error(cmd, exc)
+    try:
+        proc = subprocess.Popen(cmd, env=env, start_new_session=(os.name == "posix"))
+    except OSError as exc:
+        _raise_exec_os_error(cmd, exc)
     try:
         return int(proc.wait(timeout=timeout_seconds))
     except subprocess.TimeoutExpired:

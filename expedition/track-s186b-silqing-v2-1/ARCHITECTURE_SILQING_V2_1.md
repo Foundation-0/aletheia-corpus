@@ -12,11 +12,11 @@
 - **V2 Precision & Dense Speedups Retained:** Non-FMA `__fmul_rn` + fused FP32 KV write inside `inkling2_qkv_norm_kv_write_sm86`, `gemm_b16_bf16_pair_splitk_mma_sm86` (`144` blocks across `48` SMs for `attn_oproj`), `gemv_b1_bf16_4row_sm86`, `inkling2_vec_add2_copy_sm86` / `inkling2_vec_add2_pair_sm86`, `unpack4_nib32_prmt_dev`, and concurrent `stream_d2h_` + Q22 quantization.
 
 ### 2. Hybrid `i9 AVX-512` Cold Path (`silqing_avx512.c`)
-- Retains V2's `#33207` carry-free `[1..127]` SWAR two's-complement negation (`silqing_swar127_negate_u64`), single-cycle unpack/add `silq_reduce4_dp_pair` (eliminating `_mm256_hadd_epi32`), and `Phase A` (`grp_row_start`) + `silq_quant_act22_h4_groups` AVX-512 quantization for batched `n_active_toks > 1` (`B=16`).
+- Retains V2's `#33207` carry-free `[1..127]` SWAR two's-complement negation (`silqing_swar127_negate_u64`, strictly a `selftest-contract-only` helper on `[1..127]`, while runtime `dpbusd` GEMVs handle full signed INT8 including `0x00`), single-cycle unpack/add `silq_reduce4_dp_pair` (eliminating `_mm256_hadd_epi32`), and `Phase A` (`grp_row_start`) + `silq_quant_act22_h4_groups` AVX-512 quantization for batched `n_active_toks > 1` (`B=16`).
 - Retains V1's fast scalar `silqing_quant_act22_h4_c` for `n_active_toks == 1` (`B=1`, avoiding AVX-512 frequency downclocking), `VPOPCNTDQ` SECDED check, zero-false-sharing `Stage B2` for multi-job batches, and 8-thread `Stage B2` SwiGLU + exact `silqing_quant_act22_h4_c_groups` parallelization on single-job `B=1` layers.
 
-### 3. `KG-SQB2` Memory Intelligence (`ClassLRU CRF=128` + `cpu_share` + `Monna 2^7`)
-- Retains V2's `8`-tier exponential `CRF(half_life=128)`, `128`-bit `cpu_share_ghost_` zero-slot single-hit filter, and `max_batch_bypass_` on top of `P231a` Monna $2^7 = 128$ ultrametric ball cohesion (`Kirchhoff == 0`).
+### 3. `KG-SQB2` Memory Intelligence (`ClassLRU CRF(128)` + `cpu_share` + `Monna 2^7`)
+- Retains V2's continuous exponential `CRF(half_life=128)` via `crf_decay_rate(128u)` in `begin_hyst2_layer()` (with `crf_8tier_mult` retained as a `selftest-contract-only` discrete curve helper), `128`-bit `cpu_share_ghost_` zero-slot single-hit filter, and `max_batch_bypass_` on top of `P231a` Monna $2^7 = 128$ ultrametric ball cohesion (`Kirchhoff == 0`).
 
 ### 4. `KG-SQB3` Mathematical Loop (`Double-GS QR S97` + Contractive `K=5` + `LoopCD-Hidden` + `Goodfire d_2027` + `P233c`)
 - Retains V2's explicit `RAW_LOOP` baseline (`mode=0`), FP64 QR-orthonormalized `Q_keep` (`2304 x 64`), double Gram-Schmidt `riccati_cayley_extrap_f32_sm86` (`s97_leak <= 1e-6`, `p>=4` total contraction `rho_hat < 0.618034`), pre-coda `loopcd_hidden_extrap_f32_sm86` (`9.2 KiB`, `Goodfire` outlier channel guard `|h| > 8*rms`), and quantile-calibrated `p233c_outlier_safe_halt_sm86` with zero overhead on fixed `K=1`/`K=3` paths when `omega_k1 == 0`.
