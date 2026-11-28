@@ -166,6 +166,7 @@ _PROBE_TEARDOWN_ABORT_RE = re.compile(
     r"(?:\bABORTED_AT_TEARDOWN\b|"
     r"\[POST_RUN_VRAM_LEAK\]|"
     r"\b(?:[A-Z0-9_]*_)?VRAM_LEAK\b[^\n]{0,60}\ballocated=[1-9][0-9]*|"
+    r"Isolated\s+GPU\s+teardown\s+leaked\s+[1-9][0-9]*\s+bytes|"
     r"\[POST_VRAM\]\s*[0-9]+(?:\.[0-9]+)?\s*MiB\s*>\s*[0-9]+|"
     r"\bPOST_TORCH_ALLOC\b[^\n]{0,80}>|"
     r"\baborted\s+at\b[^\n]{0,120}\b(?:before\s+writing\s+STAGE1_VERDICT|memory_allocated\s*=\s*[1-9][0-9]*|POST_VRAM|teardown))",
@@ -174,7 +175,16 @@ _PROBE_TEARDOWN_ABORT_RE = re.compile(
 _PROBE_LIVE_GPU_FAIL_RE = re.compile(
     r"(?:\btorch\.OutOfMemoryError\b|"
     r"\bCUDA\s+out\s+of\s+memory\b|"
-    r"RuntimeError:\s*Error\(s\)\s+in\s+loading\s+state_dict\b)",
+    r"RuntimeError:\s*Error\(s\)\s+in\s+loading\s+state_dict\b|"
+    r"RuntimeError:\s*The\s+size\s+of\s+tensor\s+[a-z]\s+\(|"
+    r"RuntimeError:\s*[^\n]{0,120}\b(?:CUDA|NCCL|cuBLAS|cuDNN|device-side\s+assert)\b|"
+    r"TypeError:\s*view\(\)\s+received\s+an\s+invalid\s+combination\s+of\s+arguments\b|"
+    r"HygieneError:\s*(?:Symlink\s+rejected|HF\s+snapshot\s+symlink)\b|"
+    r"GateFailureError:\s*[^\n]{0,160}\b(?:Non-finite|SQNR|NLL|parity|Stage\s+[AB]\s+bench(?:mark)?\s+failed|Mock\s+negative\s+control\s+failed)\b|"
+    r"CUDA\s+error\s+[^\n]{0,120}\b(?:illegal\s+memory\s+access|invalid|misaligned|assert|timeout|launch\s+failure)\b|"
+    r"Stage\s+[AB]\s+benchmark\s+failed\b|"
+    r"SAFE_HALT\s+on\s+[^\n]{0,80}\bmismatch=[1-9]|"
+    r"\bCUDA_BENCH_FAIL\b)",
     re.IGNORECASE,
 )
 _AUDIT_DISP_LINE_RE = re.compile(
@@ -225,7 +235,12 @@ _K03_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         "O_NOFOLLOW",
         re.compile(
             r"\bO_NOFOLLOW\b|symlink[- ]?(?:dir|ancestor|escape)|lstat.*st_nlink|parent walk|"
-            r"--write[^.\n]*overwrite",
+            r"--write[^.\n]*overwrite|logical[- ]?(?:CWD|symlink)|"
+            r"(?:absent|stale)\s+\$?PWD|\bO_NONBLOCK\b|FIFO\s+read\s+block|"
+            r"std::ifstream[^\n]{0,80}(?:without|missing|O_NOFOLLOW)|"
+            r"\bS_ISREG\b[^\n]{0,40}(?:missing|without)|"
+            r"uint64_t[^\n]{0,40}overflow|a\s*\+\s*b\s*>\s*limit|"
+            r"untrusted\s+header\s+counts\s+(?:prior\s+to|before)|post-read\s+fstat",
             re.IGNORECASE,
         ),
     ),
@@ -270,9 +285,29 @@ _K03_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
             r"\bLEAN4?_AMBIG_INTERP\b|theorem[- ]to[- ]report\s+drift|"
             r"\bPINNED_LEAN_SHA256\b|True\s*:=\s*trivial|"
             r"Theorem[- ]?\d+[^.\n]{0,50}overclaim|"
-            r"\bsorryAx\b|s!\"\{[^\"\n]{0,60}\}\"|binder[- ]form[^\n]{0,40}vacuous|"
-            r"\(h\s*:\s*0\s*=\s*1\)|local\s+instance[^\n]{0,60}shadowing|"
-            r"trailing[^\n]{0,30}Spec\b|bare\s+leaf[^\n]{0,30}#print\s+axioms",
+            r"\bsorryAx\b|s!\"\{[^\"\n]{0,60}\}\"|s!\s+\"|println!\s+\"|"
+            r"whitespace[- ]interpolation|binder[- ]form[^\n]{0,40}vacuous|"
+            r"\(h\s*:\s*0\s*=\s*1\)|strict[- ]implicit|\u2983[^}\n]{0,40}\u2984|"
+            r"\{\{[^}\n]{0,40}\}\}|local\s+instance[^\n]{0,60}shadowing|"
+            r"open\s+[^\n]{0,30}\bin\b[^\n]{0,40}(?:private|notation|set_option|macro)|"
+            r"@\[[^\]]+\][^\n]{0,40}(?:partial|macro|set_option)|"
+            r"\brun_cmd\b|\baddDecl\b|\bimport\s+Lean\b|variable(?:/|\s*\+\s*)include|"
+            r"attribute\s+\[(?:instance|extern)|mid[- ]?file\s+import|"
+            r"theorem\s+[^\n]{0,30}\.\{|VerifyAxioms\.lean[^\n]{0,40}unscanned|"
+            r"duplicate\s+(?:public\s+)?theorems?|meta\.json\[?[\"']axioms[\"']\]?|"
+            r"trailing[^\n]{0,30}Spec\b|bare\s+leaf[^\n]{0,30}#print\s+axioms|"
+            r"zero-hash\s+raw\s+string|r\"\\\\\"|"
+            r"same-line[^\n]{0,40}(?:instance|variable|include|export)|"
+            r"term-level\s+open|signature\s+match|"
+            r"LIVE_LEAN_VERIFIED[^\n]{0,60}(?:skips|kernel_verified\s*=\s*False|forged)|"
+            r"unbracketed\s+(?:\u2200|forall)|named-Pi|show\s+Prop\s+from|"
+            r":\s*Prop\)[^\n]{0,30}(?:ascription|evade)|"
+            r"(?:let|have|suffices)[^\n]{0,40}(?:wrapping\s+True|binder\s+premises|Prefixed\s+Propositions)|"
+            r"\bletI\b[^\n]{0,40}\bhaveI\b|nested\s+universe\s+ascriptions?|"
+            r"_root_\.(?:False|True)|expression-level\s+open\b|"
+            r"conjunctive\s+(?:premises|absurd)|interpolated[- ]string[^\n]{0,50}_tokenize_lean_with_locs|"
+            r"transitive\s+local\s+imports?[^\n]{0,60}(?:Evil\.lean|omitted|skips|unbound)|"
+            r"nomatch[^\n]{0,40}alt_stack",
             re.IGNORECASE,
         ),
     ),
@@ -299,7 +334,8 @@ _K03_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         re.compile(
             r"\bvacuous\b|zero\s+(?:live\s+)?(?:callers|call\s+sites)|"
             r"uninstantiated\s+template|SASS\s+(?:audit|coverage)|"
-            r"never\s+re-?derives?\s+kill\s+gates",
+            r"SASS[^\n]{0,30}(?:evidence|telemetry|register|spill)|"
+            r"omitting[^\n]{0,60}ptxas|never\s+re-?derives?\s+kill\s+gates",
             re.IGNORECASE,
         ),
     ),
@@ -324,7 +360,12 @@ _K03_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
             r"self[- ]?attested\s+[`'\"]?\*?_?wired|"
             r"guards\s+[^\n]{0,60}\bwith\s+[`'\"]?if\s+[^\n]{0,40}\bin\s+anc:|"
             r"[\"']PASS[\"']\s+in\s+v_upper|substring[- ]gaming[^\n]{0,40}PASS|"
-            r"skipped[^\n]{0,50}(?:driver|referee)_model|kernel_decide_count\s+misnomer)",
+            r"skipped[^\n]{0,50}(?:driver|referee)_model|kernel_decide_count\s+misnomer|"
+            r"omits\s+PREREG\s+threshold|never\s+comparing\s+rederived|"
+            r"hardcodes[^\n]{0,50}(?:booleans|literal\s+True|telemetry\s+literals)|"
+            r"fails\s+to\s+enforce\s+[^\n]{0,50}True\s+values|"
+            r"without\s+multiplying\s+by\s+batch_cap|omits\s+live\s+sec_cnt\s+readback|"
+            r"pos\s*%\s*T_cap|omits\s+[^\n]{0,50}nvml_hz)",
             re.IGNORECASE,
         ),
     ),
@@ -334,7 +375,10 @@ _K03_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
             r"(?:iris_mismatch_count_u32[^.\n]{0,60}(?:no\s+device\s+writer|unwritten|never\s+populates)|"
             r"(?:no\s+CUDA\s+kernel\s+writes|only\s+reads)\s+iris_mismatch_count_u32|"
             r"(?:echoes\s+host\s+arg|host[- ]echoed)[^.\n]{0,60}IRIS|"
-            r"no\s+on-device\s+hashing[^.\n]{0,80}IRIS)",
+            r"no\s+on-device\s+hashing[^.\n]{0,80}IRIS|"
+            r"expected_base_iris_fmix32[^\n]{0,60}never\s+compared|"
+            r"hashes\s+only\s+[0-9.]+%\s+of[^\n]{0,40}weights|"
+            r"iris_full_device_fmix32\s*=\s*base_fmix32)",
             re.IGNORECASE,
         ),
     ),
@@ -1178,6 +1222,17 @@ def _extract_audit_round_tag(filename: str) -> str:
     if delta_m.group(1) or delta_m.group(2):
         return f"DELTA{delta_m.group(1) or delta_m.group(2)}"
     return f"R{delta_m.group(3)}"
+
+
+_AUDIT_CLOSED_ROW_RE = re.compile(
+    r"^\s*\|[^\n]*\|\s*(?:\*{0,2}`?(?:CLOSED|VERIFIED(?:\s+CLOSED)?)`?\*{0,2})\s*\|\s*$",
+    re.MULTILINE | re.IGNORECASE,
+)
+
+
+def _strip_closed_audit_table_rows(text: str) -> str:
+    """Drop closed remediation-matrix rows so historical fixes do not re-trigger K-03."""
+    return _AUDIT_CLOSED_ROW_RE.sub("", text)
 
 
 def _is_clean_zero_finding_audit(text: str) -> bool:
@@ -2085,6 +2140,50 @@ def _classify_ci_codeql_command(cmd: str) -> tuple[bool, bool, bool, bool]:
     return has_ds, has_patch_off, has_rerun, has_git_rm
 
 
+def _parse_optional_line_num(raw: Any) -> int | None:
+    if type(raw) is int and raw >= 1:
+        return raw
+    if type(raw) is str and raw.strip().isdigit():
+        val = int(raw.strip())
+        return val if val >= 1 else None
+    return None
+
+
+_UNBOUNDED_BULK_SUFFIXES = (".py", ".cu", ".hpp", ".c", ".cpp", ".lean", ".tex", ".json", ".jsonl")
+_UNBOUNDED_BULK_EXACT_NAMES = frozenset(
+    {"EXPERIMENTATION_QUEUE.md", "AUDIT_LOG.md", "frontier_portals.md", "KAIZEN_CHANGELOG.md", "AGENTS.md"}
+)
+_UNBOUNDED_SAFE_EXACT_NAMES = frozenset({"Makefile", "plugin.json", "hooks.json", "README.md"})
+
+
+def _is_worker_bulk_read_call(tc: dict[str, Any]) -> bool:
+    """Return True when a worker `read_file` call grabs `>120` lines, unbounded source/ledger files, or `steps/*/output.txt`."""
+    if tc.get("name") != "read_file":
+        return False
+    args = tc.get("args")
+    if type(args) is not dict:
+        return False
+    raw_path = args.get("Path")
+    clean_path = raw_path.strip().strip('"').strip("'") if type(raw_path) is str else ""
+    if clean_path and (("/steps/" in clean_path and clean_path.endswith("/output.txt")) or clean_path.endswith("/audit_check.py")):
+        return True
+    s_line = _parse_optional_line_num(args.get("StartLine"))
+    e_line = _parse_optional_line_num(args.get("EndLine"))
+    if e_line is not None:
+        return (e_line - (s_line or 1) + 1) > 120
+    if not clean_path:
+        return False
+    basename = Path(clean_path).name
+    if basename.startswith("BRIEF_") or "/profiles/" in clean_path or basename in _UNBOUNDED_SAFE_EXACT_NAMES:
+        return False
+    return (
+        clean_path.endswith(_UNBOUNDED_BULK_SUFFIXES)
+        or clean_path.endswith("_REPORT.md")
+        or basename.startswith(("AUDIT-", "PORTALS_", "STAGE"))
+        or basename in _UNBOUNDED_BULK_EXACT_NAMES
+    )
+
+
 def _collect_worker_transcript_telemetry(
     members: dict[str, dict[str, Any]],
     *,
@@ -2137,6 +2236,7 @@ def _collect_worker_transcript_telemetry(
         ci_last_ts = ""
         worker_peak_tok = 0
         worker_cp_count = 0
+        worker_bulk_reads = 0
         k02_last_ts = ""
 
         for ev in tail_evs:
@@ -2176,7 +2276,7 @@ def _collect_worker_transcript_telemetry(
                         has_sarif_conflict = True
                         if type(ts_str) is str and ts_str:
                             ci_last_ts = ts_str
-                    if "Command exited with code 0" not in txt[:300]:
+                    if "Command exited with code 0" not in txt[:400]:
                         teardown_m = _PROBE_TEARDOWN_ABORT_RE.search(txt)
                         if teardown_m is not None:
                             teardown_hits.append((str(ts_str or ""), ev.get("step_index"), teardown_m.group(0)))
@@ -2192,7 +2292,11 @@ def _collect_worker_transcript_telemetry(
             launched_here = False
             selftest_here = False
             for tc in tcalls:
-                if type(tc) is dict and tc.get("name") == "run_command" and type(tc.get("args")) is dict:
+                if type(tc) is not dict:
+                    continue
+                if _is_worker_bulk_read_call(tc):
+                    worker_bulk_reads += 1
+                if tc.get("name") == "run_command" and type(tc.get("args")) is dict:
                     cmd_str = tc["args"].get("CommandLine")
                     if type(cmd_str) is not str:
                         continue
@@ -2317,6 +2421,7 @@ def _collect_worker_transcript_telemetry(
                     "agent": name,
                     "peak_tokens": worker_peak_tok,
                     "compaction_checkpoints": worker_cp_count,
+                    "bulk_read_count": worker_bulk_reads,
                     "last_created_at": k02_last_ts,
                     "killed": is_killed,
                 }
@@ -2868,8 +2973,9 @@ def run_scan(
         rounds_by_track[track_id].add(_extract_audit_round_tag(fname))
 
         if not _is_clean_zero_finding_audit(txt):
+            k03_txt = _strip_closed_audit_table_rows(txt)
             for pat_name, rx in _K03_PATTERNS:
-                if rx.search(txt):
+                if rx.search(k03_txt):
                     k03_tracks_by_pattern[pat_name].add(track_id)
                     k03_files_by_pattern[pat_name].append(fname)
 
@@ -5702,6 +5808,357 @@ def run_self_test() -> dict[str, Any]:
             c39_repeat["triggered_ids"] == [] and c39_repeat["cursor"]["new_items_scanned"] == 0,
             "SELF_TEST_FAILED",
             f"Cycle-39 detectors re-triggered post-advance: {c39_repeat['detectors']}",
+        )
+
+        # 2w. Cycle-40 K-03 CLOSED-row exclusion + strict-implicit/whitespace/run_cmd/logical-CWD + K-04 Stage-B/teardown + K-02 bulk_read_count
+        c40_closed_dir = tmp / "c40_closed_aud"
+        c40_closed_dir.mkdir()
+        (c40_closed_dir / "AUDIT-S931-R2.md").write_text(
+            "# R2 Audit\n- **Joint Adjudicated R2 Disposition:** **`NEEDS-FIX | HIGH=1, MED=0, LOW=0`**\n"
+            "| **`R1-M1`** | `MED` | Enforces `O_NOFOLLOW` + `fstat` | **CLOSED** |\n"
+            "### HIGH (1)\n"
+            "1. R2-H1: `s! \"{(sorry : Nat)}\"` whitespace interpolation and `run_cmd` `addDecl` under `import Lean`.\n",
+            encoding="utf-8",
+        )
+        (c40_closed_dir / "AUDIT-S932-R3.md").write_text(
+            "# R3 Audit\n- **Joint Adjudicated R3 Disposition:** **`NEEDS-FIX | HIGH=0, MED=1, LOW=1`**\n"
+            "| **`R2-L1`** | `LOW` | `O_NOFOLLOW` leaf check | **CLOSED** |\n"
+            "### MED (1)\n"
+            "1. R3-M1: Strict-implicit binders `\u2983_ : False\u2984` and `{{_ : False}}` evade vacuity.\n",
+            encoding="utf-8",
+        )
+        c40_closed_scan = run_scan(
+            watermark_file=tmp / "c40_closed_wm.json",
+            audit_dir=c40_closed_dir,
+            skip_temp_scan=True,
+            advance=True,
+        )
+        c40_k03_pats = {x["pattern"] for x in c40_closed_scan["detectors"]["K-03"]["evidence"]}
+        _require(
+            "lean-interp-or-drift" in c40_k03_pats and "O_NOFOLLOW" not in c40_k03_pats,
+            "SELF_TEST_FAILED",
+            f"Cycle-40 CLOSED-row exclusion or Lean K-03 mismatch: {c40_closed_scan['detectors']['K-03']}",
+        )
+
+        c40_pos_dir = tmp / "c40_pos_aud"
+        c40_pos_dir.mkdir()
+        (c40_pos_dir / "AUDIT-S933-R3.md").write_text(
+            "# R3 Audit\n- **Joint Adjudicated R3 Disposition:** **`NEEDS-FIX | HIGH=0, MED=1, LOW=1`**\n"
+            "1. R3-M1: `open Nat in set_option` and strict-implicit `{{_ : False}}` bypass.\n"
+            "2. R3-L1: Absent $PWD fallback skips logical symlink ancestry; mid-file import hoisted.\n",
+            encoding="utf-8",
+        )
+        (c40_pos_dir / "AUDIT-S934-R2.md").write_text(
+            "# R2 Audit\n- **Joint Adjudicated R2 Disposition:** **`NEEDS-FIX | HIGH=1, MED=1, LOW=1`**\n"
+            "1. R2-H1: `println! \"{(sorry : Nat)}\"` whitespace interpolation and `VerifyAxioms.lean` unscanned.\n"
+            "2. R2-L1: FIFO read block without `O_NONBLOCK` and logical CWD resolution gap.\n",
+            encoding="utf-8",
+        )
+        c40_brain = tmp / "c40_brain"
+        c40_board = tmp / "c40_board.jsonl"
+        c40_board.write_text(
+            json.dumps({"seq": 605, "agent": "s933-gpu", "text": "@coordinator [done] Finished.", "time": "2026-11-28 13:10:00"}) + "\n",
+            encoding="utf-8",
+        )
+        c40_gpu_log = c40_brain / "conv-s933-gpu" / ".system_generated" / "logs" / "transcript.jsonl"
+        c40_gpu_log.parent.mkdir(parents=True)
+        c40_gpu_log.write_text(
+            "\n".join(
+                [
+                    json.dumps({"step_index": 1, "type": "PLANNER_RESPONSE", "created_at": "2026-11-28T19:00:00Z", "input_tokens": 460000, "cache_read_tokens": 1000, "tool_calls": [{"name": "read_file", "args": {"Path": "/tmp/big.py", "StartLine": "1", "EndLine": "400"}}]}),
+                    json.dumps({"step_index": 2, "type": "SYSTEM_MESSAGE", "created_at": "2026-11-28T19:02:00Z", "content": "Command exited with code 1\nGateFailureError: Isolated GPU teardown leaked 404615680 bytes"}),
+                    json.dumps({"step_index": 3, "type": "SYSTEM_MESSAGE", "created_at": "2026-11-28T19:05:00Z", "content": "Command exited with code 1\nGateFailureError: Stage B benchmark failed:\nSAFE_HALT on b16_k1_g32_t128: ded=0 poisoned=1 mismatch=1"}),
+                    json.dumps({"step_index": 4, "type": "PLANNER_RESPONSE", "created_at": "2026-11-28T19:08:00Z", "input_tokens": 1000, "cache_read_tokens": 1000, "tool_calls": [{"name": "post_message", "args": {"text": "@coordinator [done]"}}]}),
+                ]
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        c40_members = tmp / "c40_members.json"
+        c40_members.write_text(
+            json.dumps({"members": {"s933-gpu": {"conversation_id": "conv-s933-gpu", "killed": True, "phase": "KILLED", "wait_since": 605}}}) + "\n",
+            encoding="utf-8",
+        )
+        c40_wm = tmp / "c40_wm.json"
+        c40_wm.write_text(
+            json.dumps(
+                {
+                    "schema": SCHEMA_WATERMARK,
+                    "scan_count": 1,
+                    "board_seq": 600,
+                    "board_lines": 1,
+                    "transcript_line": 0,
+                    "transcript_step_index": 0,
+                    "audit_files": {},
+                    "audit_glob": "AUDIT-*.md",
+                    "last_event_timestamp": "2026-11-28T18:55:00Z",
+                    "last_finding_ids": [],
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        c40_pos_scan = run_scan(
+            watermark_file=c40_wm,
+            board_log=c40_board,
+            members_file=c40_members,
+            audit_dir=c40_pos_dir,
+            brain_root=c40_brain,
+            skip_temp_scan=True,
+            advance=True,
+        )
+        c40_pos_pats = {x["pattern"] for x in c40_pos_scan["detectors"]["K-03"]["evidence"]}
+        c40_ov = c40_pos_scan["detectors"]["K-02"]["evidence"]["worker_context_overflows"]
+        _require(
+            {"O_NOFOLLOW", "lean-interp-or-drift"}.issubset(c40_pos_pats)
+            and c40_pos_scan["detectors"]["K-04"]["metrics"]["probe_teardown_abort_count"] == 1
+            and c40_pos_scan["detectors"]["K-04"]["metrics"]["probe_live_gpu_failure_count"] == 1
+            and len(c40_ov) == 1
+            and c40_ov[0]["bulk_read_count"] == 1,
+            "SELF_TEST_FAILED",
+            f"Cycle-40 positive K-02/K-03/K-04 controls failed: {c40_pos_scan['detectors']}",
+        )
+        c40_repeat = run_scan(
+            watermark_file=c40_wm,
+            board_log=c40_board,
+            members_file=c40_members,
+            audit_dir=c40_pos_dir,
+            brain_root=c40_brain,
+            skip_temp_scan=True,
+            advance=True,
+        )
+        _require(
+            c40_repeat["triggered_ids"] == [] and c40_repeat["cursor"]["new_items_scanned"] == 0,
+            "SELF_TEST_FAILED",
+            f"Cycle-40 detectors re-triggered post-advance: {c40_repeat['detectors']}",
+        )
+
+        # 2x. Cycle-41 K-04 Symlink/Non-finite GPU failures, K-02 <=120L/unbounded bulk reads, & K-03 Lean/CUDA/PREREG patterns
+        c41_aud_dir = tmp / "c41_aud"
+        c41_aud_dir.mkdir()
+        (c41_aud_dir / "AUDIT-S941-R3.md").write_text(
+            "# R3 Audit\n- **Joint Adjudicated R3 Disposition:** **`NEEDS-FIX | HIGH=1, MED=2, LOW=1`**\n"
+            "1. R3-H1: zero-hash raw string r\"\\\" desync.\n"
+            "2. R3-M1: same-line instance/variable bypass and LIVE_LEAN_VERIFIED skips binding.\n"
+            "3. R3-L2: audit_portal_checkouts hardcodes literal True booleans.\n",
+            encoding="utf-8",
+        )
+        (c41_aud_dir / "AUDIT-S942-R4.md").write_text(
+            "# R4 Audit\n- **Joint Adjudicated R4 Disposition:** **`NEEDS-FIX | HIGH=0, MED=2, LOW=0`**\n"
+            "1. R4-M1: unbracketed ∀ and named-Pi bypasses.\n"
+            "2. R4-M2: (False : Prop) ascription evade, show Prop from, and let wrapping True.\n",
+            encoding="utf-8",
+        )
+        (c41_aud_dir / "AUDIT-S943-R1.md").write_text(
+            "# R1 Audit\n- **Combined External Audit Disposition:** **`FAIL / NEEDS-FIX`** (`HIGH=3`)\n"
+            "1. H2: std::ifstream without O_NOFOLLOW or S_ISREG.\n"
+            "2. H3: omits PREREG threshold binding and omitting ptxas register/spill telemetry.\n",
+            encoding="utf-8",
+        )
+        c41_brain = tmp / "c41_brain"
+        c41_board = tmp / "c41_board.jsonl"
+        c41_board.write_text(
+            json.dumps({"seq": 705, "agent": "s943-gpu", "text": "@coordinator [done] Finished.", "time": "2026-11-28 14:10:00"}) + "\n",
+            encoding="utf-8",
+        )
+        c41_gpu_log = c41_brain / "conv-s943-gpu" / ".system_generated" / "logs" / "transcript.jsonl"
+        c41_gpu_log.parent.mkdir(parents=True)
+        c41_gpu_log.write_text(
+            "\n".join(
+                [
+                    json.dumps({
+                        "step_index": 1,
+                        "type": "PLANNER_RESPONSE",
+                        "created_at": "2026-11-28T20:00:00Z",
+                        "input_tokens": 460000,
+                        "cache_read_tokens": 1000,
+                        "tool_calls": [
+                            {"name": "read_file", "args": {"Path": "/tmp/BRIEF_s943.md"}},
+                            {"name": "read_file", "args": {"Path": "/tmp/ok.py", "StartLine": "1", "EndLine": "120"}},
+                            {"name": "read_file", "args": {"Path": "/tmp/mid.py", "StartLine": "1", "EndLine": "150"}},
+                            {"name": "read_file", "args": {"Path": "/tmp/PREREG_S943.json"}},
+                        ],
+                    }),
+                    json.dumps({"step_index": 2, "type": "SYSTEM_MESSAGE", "created_at": "2026-11-28T20:02:00Z", "content": "Command exited with code 0\nGateFailureError: Non-finite SQNR terms"}),
+                    json.dumps({"step_index": 3, "type": "SYSTEM_MESSAGE", "created_at": "2026-11-28T20:03:00Z", "content": "Command exited with code 1\nHygieneError: Symlink rejected: /tmp/snapshots/123/model.safetensors"}),
+                    json.dumps({"step_index": 4, "type": "SYSTEM_MESSAGE", "created_at": "2026-11-28T20:05:00Z", "content": "Command exited with code 1\nGateFailureError: Non-finite SQNR terms"}),
+                    json.dumps({"step_index": 5, "type": "PLANNER_RESPONSE", "created_at": "2026-11-28T20:08:00Z", "input_tokens": 1000, "cache_read_tokens": 1000, "tool_calls": [{"name": "post_message", "args": {"text": "@coordinator [done]"}}]}),
+                ]
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        c41_members = tmp / "c41_members.json"
+        c41_members.write_text(
+            json.dumps({"members": {"s943-gpu": {"conversation_id": "conv-s943-gpu", "killed": True, "phase": "KILLED", "wait_since": 705}}}) + "\n",
+            encoding="utf-8",
+        )
+        c41_wm = tmp / "c41_wm.json"
+        c41_wm.write_text(
+            json.dumps(
+                {
+                    "schema": SCHEMA_WATERMARK,
+                    "scan_count": 1,
+                    "board_seq": 700,
+                    "board_lines": 1,
+                    "transcript_line": 0,
+                    "transcript_step_index": 0,
+                    "audit_files": {},
+                    "audit_glob": "AUDIT-*.md",
+                    "last_event_timestamp": "2026-11-28T19:55:00Z",
+                    "last_finding_ids": [],
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        c41_scan = run_scan(
+            watermark_file=c41_wm,
+            board_log=c41_board,
+            members_file=c41_members,
+            audit_dir=c41_aud_dir,
+            brain_root=c41_brain,
+            skip_temp_scan=True,
+            advance=True,
+        )
+        c41_k03_pats = {x["pattern"] for x in c41_scan["detectors"]["K-03"]["evidence"]}
+        c41_ov = c41_scan["detectors"]["K-02"]["evidence"]["worker_context_overflows"]
+        _require(
+            {"lean-interp-or-drift", "gate-or-state-bleed"}.issubset(c41_k03_pats)
+            and c41_scan["detectors"]["K-04"]["metrics"]["probe_live_gpu_failure_count"] == 2
+            and len(c41_ov) == 1
+            and c41_ov[0]["bulk_read_count"] == 2,
+            "SELF_TEST_FAILED",
+            f"Cycle-41 K-02/K-03/K-04 controls failed: {c41_scan['detectors']}",
+        )
+        c41_repeat = run_scan(
+            watermark_file=c41_wm,
+            board_log=c41_board,
+            members_file=c41_members,
+            audit_dir=c41_aud_dir,
+            brain_root=c41_brain,
+            skip_temp_scan=True,
+            advance=True,
+        )
+        _require(
+            c41_repeat["triggered_ids"] == [] and c41_repeat["cursor"]["new_items_scanned"] == 0,
+            "SELF_TEST_FAILED",
+            f"Cycle-41 detectors re-triggered post-advance: {c41_repeat['detectors']}",
+        )
+
+        # 2y. Cycle-42 K-04 Python/CUDA/HF-blob GPU failures, K-02 unbounded AGENTS.md read, & K-03 R6/R4/S194 patterns
+        c42_aud_dir = tmp / "c42_aud"
+        c42_aud_dir.mkdir()
+        (c42_aud_dir / "AUDIT-S951-R6.md").write_text(
+            "# R6 Audit\n- **Joint Adjudicated R6 Disposition:** **`NEEDS-FIX | HIGH=0, MED=4, LOW=0`**\n"
+            "1. R6-M1: letI / haveI local-instance bindings and _root_.False bypasses.\n"
+            "2. R6-M3: expression-level open in signatures and conjunctive premises.\n",
+            encoding="utf-8",
+        )
+        (c42_aud_dir / "AUDIT-S952-R4.md").write_text(
+            "# R4 Audit\n- **Joint Adjudicated R4 Disposition:** **`NEEDS-FIX | HIGH=1, MED=2, LOW=0`**\n"
+            "1. R4-H1: interpolated-string brace desync in _tokenize_lean_with_locs.\n"
+            "2. R4-M1: transitive local imports omitted; nomatch corrupts alt_stack.\n",
+            encoding="utf-8",
+        )
+        (c42_aud_dir / "AUDIT-S954-R1.md").write_text(
+            "# R1 Audit\n- **Combined External Audit Disposition:** **`FAIL / NEEDS-FIX`** (`HIGH=4`)\n"
+            "1. H1: uint64_t overflowable a + b > limit; untrusted header counts prior to CRC; post-read fstat missing.\n"
+            "2. H2: --verify fails to enforce KG-SQ2-1 True values; expected_base_iris_fmix32 never compared.\n"
+            "3. H4: without multiplying by batch_cap; hardcodes telemetry literals and omits live sec_cnt readback.\n",
+            encoding="utf-8",
+        )
+        c42_brain = tmp / "c42_brain"
+        c42_board = tmp / "c42_board.jsonl"
+        c42_board.write_text(
+            json.dumps({"seq": 805, "agent": "s954-gpu", "text": "@coordinator [done] Finished.", "time": "2026-11-28 15:10:00"}) + "\n",
+            encoding="utf-8",
+        )
+        c42_gpu_log = c42_brain / "conv-s954-gpu" / ".system_generated" / "logs" / "transcript.jsonl"
+        c42_gpu_log.parent.mkdir(parents=True)
+        c42_gpu_log.write_text(
+            "\n".join(
+                [
+                    json.dumps({
+                        "step_index": 1,
+                        "type": "PLANNER_RESPONSE",
+                        "created_at": "2026-11-28T21:00:00Z",
+                        "input_tokens": 465000,
+                        "cache_read_tokens": 1000,
+                        "tool_calls": [
+                            {"name": "read_file", "args": {"Path": "/tmp/AGENTS.md", "StartLine": "1"}},
+                            {"name": "read_file", "args": {"Path": "/tmp/profiles/probe.md"}},
+                        ],
+                    }),
+                    json.dumps({"step_index": 2, "type": "SYSTEM_MESSAGE", "created_at": "2026-11-28T21:02:00Z", "content": "Command exited with code 0\nHygieneError: HF snapshot symlink must resolve"}),
+                    json.dumps({"step_index": 3, "type": "SYSTEM_MESSAGE", "created_at": "2026-11-28T21:03:00Z", "content": "Command exited with code 1\nTypeError: view() received an invalid combination of arguments - got (type)"}),
+                    json.dumps({"step_index": 4, "type": "SYSTEM_MESSAGE", "created_at": "2026-11-28T21:04:00Z", "content": "Command exited with code 1\nGateFailureError: Stage B bench failed:\nCUDA error s954_bench_sm86.cu:100: an illegal memory access was encountered"}),
+                    json.dumps({"step_index": 5, "type": "SYSTEM_MESSAGE", "created_at": "2026-11-28T21:05:00Z", "content": "Command exited with code 1\nHygieneError: HF snapshot symlink must resolve canonically into hub blobs/"}),
+                    json.dumps({"step_index": 6, "type": "PLANNER_RESPONSE", "created_at": "2026-11-28T21:08:00Z", "input_tokens": 1000, "cache_read_tokens": 1000, "tool_calls": [{"name": "post_message", "args": {"text": "@coordinator [done]"}}]}),
+                ]
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        c42_members = tmp / "c42_members.json"
+        c42_members.write_text(
+            json.dumps({"members": {"s954-gpu": {"conversation_id": "conv-s954-gpu", "killed": True, "phase": "KILLED", "wait_since": 805}}}) + "\n",
+            encoding="utf-8",
+        )
+        c42_wm = tmp / "c42_wm.json"
+        c42_wm.write_text(
+            json.dumps(
+                {
+                    "schema": SCHEMA_WATERMARK,
+                    "scan_count": 1,
+                    "board_seq": 800,
+                    "board_lines": 1,
+                    "transcript_line": 0,
+                    "transcript_step_index": 0,
+                    "audit_files": {},
+                    "audit_glob": "AUDIT-*.md",
+                    "last_event_timestamp": "2026-11-28T20:55:00Z",
+                    "last_finding_ids": [],
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        c42_scan = run_scan(
+            watermark_file=c42_wm,
+            board_log=c42_board,
+            members_file=c42_members,
+            audit_dir=c42_aud_dir,
+            brain_root=c42_brain,
+            skip_temp_scan=True,
+            advance=True,
+        )
+        c42_k03_pats = {x["pattern"] for x in c42_scan["detectors"]["K-03"]["evidence"]}
+        c42_ov = c42_scan["detectors"]["K-02"]["evidence"]["worker_context_overflows"]
+        _require(
+            "lean-interp-or-drift" in c42_k03_pats
+            and c42_scan["detectors"]["K-04"]["metrics"]["probe_live_gpu_failure_count"] == 3
+            and len(c42_ov) == 1
+            and c42_ov[0]["bulk_read_count"] == 1
+            and _K03_PATTERNS[0][1].search("uint64_t overflow a + b > limit") is not None
+            and any(pn == "gate-or-state-bleed" and rx.search("without multiplying by batch_cap; omits live sec_cnt readback") for pn, rx in _K03_PATTERNS)
+            and any(pn == "iris-or-watchdog-gap" and rx.search("expected_base_iris_fmix32 never compared") for pn, rx in _K03_PATTERNS),
+            "SELF_TEST_FAILED",
+            f"Cycle-42 K-02/K-03/K-04 controls failed: {c42_scan['detectors']}",
+        )
+        c42_repeat = run_scan(
+            watermark_file=c42_wm,
+            board_log=c42_board,
+            members_file=c42_members,
+            audit_dir=c42_aud_dir,
+            brain_root=c42_brain,
+            skip_temp_scan=True,
+            advance=True,
+        )
+        _require(
+            c42_repeat["triggered_ids"] == [] and c42_repeat["cursor"]["new_items_scanned"] == 0,
+            "SELF_TEST_FAILED",
+            f"Cycle-42 detectors re-triggered post-advance: {c42_repeat['detectors']}",
         )
 
         # 3. Synthetic detection of ALL K-01..K-06

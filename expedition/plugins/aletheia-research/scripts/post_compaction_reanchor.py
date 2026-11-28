@@ -22,8 +22,8 @@ REMINDER_TEXT = (
     "[aletheia-research post-compaction re-anchor] A new context compaction checkpoint "
     "was detected. Before launching new tracks, writing reports, or opening PRs, "
     "immediately loop back to The Aletheia Method (Section 4 of `skills/aletheia-research/SKILL.md`): "
-    "(1) keep orchestrator reads bounded (<=40 lines / <=4096 B per CS-29, using <=20-line `read_file` slices or `head -n <=20 | cut -c1-160` on wide-line `*_REPORT.md`/`BRIEF_*.md`/`PORTALS_*.md`/`*VERDICT*.json` >=3.6 KiB) and NEVER run inline "
-    "`python3 -c` transcript/goldmine-recovery scripts in `@coordinator` — offload transcript extraction, "
+    "(1) keep orchestrator reads bounded (<=40 lines / <=4096 B per CS-29, using `read_board limit=2`, `<=8-line` `read_file` slices on wide tables like `EXPERIMENTATION_QUEUE.md`, `<=20-line` `read_file` slices or `head -n <=12 | cut -c1-160` on wide-line `*_REPORT.md`/`BRIEF_*.md`/`PORTALS_*.md`/`*VERDICT*.json` >=3.6 KiB, and NEVER run inline `hf datasets/models ls`, `search_web`, or inline "
+    "`python3 -c` transcript/goldmine-recovery scripts in `@coordinator` — offload searches, transcript extraction, "
     "re-reads of `skills/aletheia-research/SKILL.md`, `skills/aletheia-research/references/QUICK_REFERENCE.md`, "
     "`cartography/frontier_portals.md`, `verification/AUDIT_LOG.md`, `aletheia diagnose`, "
     "and `BRIEF_*.md` drafting (using `$HOME`/relative paths, zero `unix_home_path` leaks) to a fresh "
@@ -41,9 +41,20 @@ REMINDER_TEXT = (
     "+ ephemeral `kaizen-optimizer` verified auto-fixes with fail-closed backup/rollback without stalling); "
     "(4) sync `Foundation-0/aletheia-corpus` immediately whenever a new finding is even suspected "
     "so traces are preserved against data loss (honoring strict secret scrubbing and privacy isolation); "
-    "and (5) surface a concise 2-4 line visible Post-Compaction Re-Anchor & Active-Portal Retention receipt "
+    "and (5) in `@coordinator` surface a concise 2-4 line visible Post-Compaction Re-Anchor & Active-Portal Retention receipt "
     "(verifying `PORTALS_*`/`frontier_portals.md`/`EXPERIMENTATION_QUEUE.md` SHA-256s + `CS-01..CS-31` status) "
-    "in chat before parking on `swarm_wait` (never silent compaction recovery)."
+    "in chat before parking on `swarm_wait` (never silent compaction recovery) — whereas swarm workers MUST NEVER "
+    "end a turn with plain text (`tool_calls=[]`): always close via `post_message` (`<=12`-line `[done]`) + `swarm_wait` "
+    "in the same final turn."
+)
+_HIGH_CONTEXT_TOKENS_THRESHOLD = 240_000
+_CONTEXT_GUARD_TEXT = (
+    "[aletheia-context-guard] Session context reached >=240K tokens without a recent compaction checkpoint. "
+    "(1) If `@coordinator`: run `/compact` at your next natural pause (`>=180K` budget), keep `read_board limit=2`, "
+    "`<=8L` wide-table / `<=20L` report slices, and offload heavy searches/scripts to `thin-worker`/`scout`. "
+    "(2) If a swarm worker: keep reads `<=120L` targeted slices (zero `EndLine=None` or `steps/*/output.txt`), "
+    "persist verified outputs to disk, and ALWAYS close with `post_message` (`<=12L` `[done]`) + `swarm_wait` "
+    "in the same final turn (NEVER end with plain text `tool_calls=[]`)."
 )
 
 
@@ -67,23 +78,30 @@ def _load_state(path: Path) -> dict[str, int]:
         raw = path.read_text(encoding="utf-8")
         data = json.loads(raw)
         if not isinstance(data, dict):
-            return {"offset": 0, "last_checkpoint_step": -1}
+            return {"offset": 0, "last_checkpoint_step": -1, "high_ctx_warned_cp": -2}
         offset = data.get("offset", 0)
         last_cp = data.get("last_checkpoint_step", -1)
+        warned_cp = data.get("high_ctx_warned_cp", -2)
         if type(offset) is not int or offset < 0:
             offset = 0
         if type(last_cp) is not int:
             last_cp = -1
-        return {"offset": offset, "last_checkpoint_step": last_cp}
+        if type(warned_cp) is not int:
+            warned_cp = -2
+        return {"offset": offset, "last_checkpoint_step": last_cp, "high_ctx_warned_cp": warned_cp}
     except Exception:
-        return {"offset": 0, "last_checkpoint_step": -1}
+        return {"offset": 0, "last_checkpoint_step": -1, "high_ctx_warned_cp": -2}
 
 
-def _save_state(path: Path, offset: int, last_checkpoint_step: int) -> None:
+def _save_state(path: Path, offset: int, last_checkpoint_step: int, high_ctx_warned_cp: int = -2) -> None:
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         payload = json.dumps(
-            {"offset": offset, "last_checkpoint_step": last_checkpoint_step},
+            {
+                "offset": offset,
+                "last_checkpoint_step": last_checkpoint_step,
+                "high_ctx_warned_cp": high_ctx_warned_cp,
+            },
             separators=(",", ":"),
             sort_keys=True,
         )
@@ -144,6 +162,43 @@ def _scan_new_checkpoints(transcript_path: Path, start_offset: int) -> tuple[int
     return new_offset, highest_cp
 
 
+def _latest_context_tokens(transcript_path: Path, *, tail_bytes: int = 32768) -> int:
+    """Return latest positive `input_tokens + cache_read_tokens` from the tail of `transcript_path`."""
+    try:
+        size = transcript_path.stat().st_size
+    except OSError:
+        return 0
+    if size <= 0:
+        return 0
+    offset = max(0, size - tail_bytes)
+    try:
+        with transcript_path.open("rb") as handle:
+            if offset > 0:
+                handle.seek(offset)
+            raw = handle.read(tail_bytes)
+    except OSError:
+        return 0
+    if not raw:
+        return 0
+    if offset > 0 and b"\n" in raw:
+        raw = raw.split(b"\n", 1)[1]
+    for raw_line in reversed(raw.splitlines()):
+        if not raw_line.strip() or (b"input_tokens" not in raw_line and b"cache_read_tokens" not in raw_line):
+            continue
+        try:
+            ev = json.loads(raw_line.decode("utf-8", errors="replace"))
+        except Exception:
+            continue
+        if not isinstance(ev, dict):
+            continue
+        inp = ev.get("input_tokens")
+        cache = ev.get("cache_read_tokens")
+        total = (inp if type(inp) is int and inp >= 0 else 0) + (cache if type(cache) is int and cache >= 0 else 0)
+        if total > 0:
+            return total
+    return 0
+
+
 def process_event(payload: dict[str, Any]) -> dict[str, Any]:
     conv_id = payload.get("conversationId")
     transcript_raw = payload.get("transcriptPath")
@@ -161,8 +216,9 @@ def process_event(payload: dict[str, Any]) -> dict[str, Any]:
     new_offset, found_cp = _scan_new_checkpoints(transcript_path, state["offset"])
 
     last_cp = state["last_checkpoint_step"]
+    warned_cp = state["high_ctx_warned_cp"]
     if found_cp > last_cp:
-        _save_state(state_path, new_offset, found_cp)
+        _save_state(state_path, new_offset, found_cp, -2)
         return {
             "injectSteps": [
                 {
@@ -173,8 +229,21 @@ def process_event(payload: dict[str, Any]) -> dict[str, Any]:
             ]
         }
 
+    latest_tokens = _latest_context_tokens(transcript_path)
+    if latest_tokens >= _HIGH_CONTEXT_TOKENS_THRESHOLD and warned_cp != last_cp:
+        _save_state(state_path, new_offset, last_cp, last_cp)
+        return {
+            "injectSteps": [
+                {
+                    "systemMessage": {
+                        "systemMessage": _CONTEXT_GUARD_TEXT,
+                    }
+                }
+            ]
+        }
+
     if new_offset != state["offset"]:
-        _save_state(state_path, new_offset, last_cp)
+        _save_state(state_path, new_offset, last_cp, warned_cp)
     return {}
 
 
@@ -202,8 +271,10 @@ def _self_test() -> dict[str, Any]:
         raise ValueError("REMINDER_TEXT missing K-03 unix_home_path guard")
     if "| cut -c1-160" not in REMINDER_TEXT or "visible Post-Compaction Re-Anchor" not in REMINDER_TEXT:
         raise ValueError("REMINDER_TEXT missing Cycle-27 cut-160 or visible post-compaction receipt guard")
-    if "<=20-line" not in REMINDER_TEXT or "BRIEF_*.md" not in REMINDER_TEXT:
-        raise ValueError("REMINDER_TEXT missing Cycle-30 wide-line read_file slice guard")
+    if "<=20-line" not in REMINDER_TEXT or "BRIEF_*.md" not in REMINDER_TEXT or "read_board limit=2" not in REMINDER_TEXT:
+        raise ValueError("REMINDER_TEXT missing Cycle-30/41 wide-line read_file or read_board limit=2 guard")
+    if "tool_calls=[]" not in REMINDER_TEXT or "tool_calls=[]" not in _CONTEXT_GUARD_TEXT:
+        raise ValueError("Missing Cycle-42 non-empty tool_calls worker flush guard")
     with tempfile.TemporaryDirectory(prefix="reanchor_selftest_") as tmp_str:
         tpath = Path(tmp_str) / "transcript.jsonl"
         tpath.write_text(
@@ -215,6 +286,23 @@ def _self_test() -> dict[str, Any]:
         try:
             r1 = process_event({"conversationId": "selftest-conv", "transcriptPath": str(tpath)})
             r2 = process_event({"conversationId": "selftest-conv", "transcriptPath": str(tpath)})
+            with tpath.open("a", encoding="utf-8") as handle:
+                handle.write(
+                    json.dumps(
+                        {
+                            "type": "PLANNER_RESPONSE",
+                            "step_index": 8,
+                            "input_tokens": 5000,
+                            "cache_read_tokens": 245000,
+                        }
+                    )
+                    + "\n"
+                )
+            r3 = process_event({"conversationId": "selftest-conv", "transcriptPath": str(tpath)})
+            r4 = process_event({"conversationId": "selftest-conv", "transcriptPath": str(tpath)})
+            with tpath.open("a", encoding="utf-8") as handle:
+                handle.write(json.dumps({"type": "CHECKPOINT", "step_index": 9}) + "\n")
+            r5 = process_event({"conversationId": "selftest-conv", "transcriptPath": str(tpath)})
         finally:
             if old_pd is None:
                 os.environ.pop("PLUGIN_DATA", None)
@@ -222,6 +310,10 @@ def _self_test() -> dict[str, Any]:
                 os.environ["PLUGIN_DATA"] = old_pd
         if "injectSteps" not in r1 or r2 != {}:
             raise ValueError("checkpoint re-anchor idempotency check failed")
+        if "injectSteps" not in r3 or "[aletheia-context-guard]" not in r3["injectSteps"][0]["systemMessage"]["systemMessage"]:
+            raise ValueError("240K context guard did not fire")
+        if r4 != {} or "injectSteps" not in r5:
+            raise ValueError("240K context guard idempotency or post-compaction reset failed")
     return {"schema": "aletheia.post_compaction_reanchor.self_test.v1", "passed": True}
 
 

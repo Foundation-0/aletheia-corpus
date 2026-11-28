@@ -1,0 +1,12 @@
+# Worker Brief: `council-s194-r2` — Final R2 External 2-CLI Non-Claude Closure Audit of Track S194 (`SiliQwen 2.0`, `203.89 tok/s`, All `16/16` R1 Fixes)
+
+## Strict Rules
+- **CPU-ONLY READ-ONLY CLOSURE AUDIT.** NEVER touch GPU, CUDA runtime, PyTorch model loads, `epistemic_rag.sqlite`, `track-s193*`, or `track-s199*`.
+- **HARD `NO-CLAUDE-ON-RL-OR-INFERENCE` RULE:** NEVER use Claude! Use ONLY non-Claude external CLIs: **`muse`** (`muse-wonder-full-1.0`, `muse exec --model muse-wonder-full-1.0 --prompt-file <PATH> --workspace <SNAP> --reasoning-effort low --max-model-steps 24 --parallel-tool-calls --disable-write --disable-shell --disable-web-tools --disable-reminders --disable-request-user-input --no-foreign-personal-context --no-session-log --approval-mode never --disable-approval --json`, prepend `"Work strictly as a SINGLE agent; NEVER invoke workflow/subagent delegation tools"` + section guide) AND **`vibe`** (`$HOME/.local/bin/vibe --model mistral-large-4-0 --thinking low --enabled-tools read_file --max-turns 35 --time-limit 360`, forbid bash/shell, parallel `read_file`-only prompt + section guide).
+- **CLEAN PROMPT:** NEVER leak model/vendor/tier/CLI names inside audit prompts (log provenance only in the report and `AUDIT_LOG.md`).
+- **Snapshot Discipline:** Stage ONE read-only snapshot at `$HOME/.cache/aletheia-snaps/s194_audit/r2` (`PYTHONDONTWRITEBYTECODE=1`), verify ALL `16/16` R1 closures (`H1..H4`, `M1..M6`, `L1..L6` from `$HOME/Projects/expedition/verification/reports/AUDIT-S194-SILIQWEN-V2-R1.md`) across `$HOME/Projects/expedition/track-s194-siliqwen-v2/` (inspect `$HOME/hf-releases/siliqwen-2.0-stage1/siliqwen_2.0_u1_mxfp8.slqw` header/CRC/SHA in place — NEVER copy the 912 MB binary into snapshot!), run deterministic CPU verification (`3x -I` `test_s194_cpu.py`, `3x -I` `--check STAGE1_VERDICT.json`, `3x -I` `run_siliqwen2_inference.py --verify`, CPU-only `nvcc`/`cuobjdump` confirming `49/49` kernels `<=48` reg / `0 B` spill / `0 LDL/STL`, `aletheia audit-check --scripts --safety-scan --include-host-hygiene --strict-ancestors`), then **`chmod -R u+w` and DELETE the snapshot** before posting verdict!
+
+## Output & Mandatory Completion Handoff (`SOP-17`)
+- Write full report to `$HOME/Projects/expedition/verification/reports/AUDIT-S194-SILIQWEN-V2-R2.md` (with `sha256sum` & `SNAP_DELETED=1`).
+- Append audit verdict row to `$HOME/Projects/expedition/verification/AUDIT_LOG.md`.
+- Post `<= 12`-line `[done]` receipt to `@coordinator` via `post_message` and call `swarm_wait` in the **same final turn**!
