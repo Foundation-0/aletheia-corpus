@@ -213,8 +213,24 @@ def _check_sass_and_prereg_gate_neg_controls(mod: Any) -> dict[str, Any]:
             "arena_128k_layout_with_ecc72_bytes": mod.ARENA_128K_LAYOUT_WITH_ECC72_BYTES, "arena_128k_layout_with_ecc72_mib": 2158.80,
             "arena_vs_live_malloc_delta_bytes": 4161140, "arena_vs_live_malloc_delta_mib": 3.97,
             "device_mem_info_128k_mib": 2280.0, "arena_128k_vram_mib": 2154.83,
-            "secded_sec_cnt": 0, "secded_ded_cnt": 0, "iris_poisoned": 0, "iris_live_verified": True, "iris_check_arms_passed": 29, "iris_check_arms_total": 29,
+            "secded_sec_cnt": 0, "secded_ded_cnt": 0, "iris_poisoned": 0, "iris_live_verified": True, "iris_check_arms_passed": 27, "iris_check_arms_total": 27,
+            "iris_mismatch_count": 0, "iris_multistep_loop_steps_verified": 1352,
             "ple_dma_stall_pct": 0.1, "woodbury_overhead_pct": 0.5, "rho_cuda": 0.12, "u4_loaded": True,
+        },
+        "r4_harness_hardening": {
+            "cpu_and_sass_verified": True,
+            "iris_exact_arms_required": 27,
+            "iris_loop_steps_verified": 1352,
+            "iris_mismatch_count": 0,
+            "iris_mismatch_writer_wired": True,
+            "live_gpu_rerun_pending": False,
+            "multistep_iris_loop_wired": True,
+            "pending_reason": "mock live run",
+            "r3_baseline_metrics_preserved": True,
+            "repack_fail_closed_code": "REPACK_16X16_DEFERRED",
+            "repack_fail_closed_note": "immutable Block-H4 archive",
+            "sec_cnt_excluded_from_iris_crc": True,
+            "shadowed_stub_removed": True,
         },
         "nvml_energy": {"arms": mock_arms},
         "logit_parity": {"b1_k1": {"max_abs_err": 1e-4, "top1_str": "6/6"}, "b16_k1": {"max_abs_err": 1e-4, "top1_str": "48/48"}, "b1_k2_loopcd": {"max_abs_err": 1e-4, "top1_str": "6/6", "max_abs_delta_vs_k1": 0.05}, "b1_k3_dgs": {"max_abs_err": 1e-4, "top1_str": "6/6"}},
@@ -269,7 +285,40 @@ def _check_sass_and_prereg_gate_neg_controls(mod: Any) -> dict[str, Any]:
     except KeyError:
         missing_prereg_raised = True
     _require(missing_prereg_raised, "PREREG missing gates key was silently skipped")
-    return {"sass_empty_ctrl": "PASS", "rho_token_gate_ctrl": "PASS", "prereg_uncond_ctrl": "PASS"}
+
+    # LOW-2 negative control: iris_check_arms_total = 13 (< 27) must fail secded_iris_zero_poison and V_IRIS_LIVE
+    mock_iris_low = json.loads(json.dumps(mock_bad))
+    mock_iris_low["pillar2_recurrent"]["k3_double_gs_qr"]["rho_damped_token_max"] = 0.45
+    mock_iris_low["pillar1_runtime"]["iris_check_arms_passed"] = 13
+    mock_iris_low["pillar1_runtime"]["iris_check_arms_total"] = 13
+    kg_iris = mod._compute_kill_gates(mock_iris_low, prereg, live_v1_slgb_sha=prereg["immutable_anchors"]["v1_slgb_sha256"])
+    _require(kg_iris["secded_iris_zero_poison"] is False, "LOW-2 iris_check_arms_total=13 did not fail secded_iris_zero_poison")
+    mock_iris_low["kill_gates"] = {**kg_iris, "secded_iris_zero_poison": True}
+    with tempfile.TemporaryDirectory(prefix="s187_iris_ctrl_") as td:
+        td_p = Path(td)
+        vp = td_p / "iris_bad.json"
+        rp = td_p / "iris_bad.md"
+        vp.write_text(json.dumps(mock_iris_low), encoding="utf-8")
+        rp.write_text(mod._build_report_md(mock_iris_low), encoding="utf-8")
+        iris_caught = False
+        try:
+            mod._check_artifacts_flow(prereg, vp, report_path=rp, require_clean_build=False)
+        except ValueError as exc:
+            iris_caught = "V_IRIS_LIVE" in str(exc)
+        _require(iris_caught, "_check_artifacts_flow failed to reject iris_check_arms_total=13 != 27")
+
+    # MED-2 negative control: shadowed duplicate top-level def must raise AST_DUP_DEF
+    dup_raised = False
+    with tempfile.TemporaryDirectory(prefix="s187_dup_ctrl_") as td:
+        dup_p = Path(td) / "dup_def.py"
+        dup_p.write_text("def foo():\n    return 1\n\ndef foo():\n    return 2\n", encoding="utf-8")
+        try:
+            mod._audit_python_ast_scopes([dup_p])
+        except ValueError as exc:
+            dup_raised = "AST_DUP_DEF" in str(exc)
+    _require(dup_raised, "_audit_python_ast_scopes failed to reject shadowed duplicate top-level def")
+
+    return {"sass_empty_ctrl": "PASS", "rho_token_gate_ctrl": "PASS", "prereg_uncond_ctrl": "PASS", "iris_27_ctrl": "PASS", "ast_dup_def_ctrl": "PASS"}
 
 
 def _extract_makefile_clean_block(mk_text: str) -> list[str]:

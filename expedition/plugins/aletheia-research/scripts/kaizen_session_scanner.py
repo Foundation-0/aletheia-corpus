@@ -257,7 +257,8 @@ _K03_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
             r"verify_pure_q_ast[^.\n]{0,50}miss|AST[^.\n]{0,30}bypass|"
             r"\bBOOL_INT_EQ_RISK\b|incomplete\s+slot\s+restoration|"
             r"same-size[^.\n]{0,20}mtime[^.\n]{0,30}overwrite|"
-            r"1st-order[^.\n]{0,30}2nd-order",
+            r"1st-order[^.\n]{0,30}2nd-order|"
+            r"shadowed[^.\n]{0,40}stub|duplicate\s+top-level\s+(?:def|definition)",
             re.IGNORECASE,
         ),
     ),
@@ -290,7 +291,19 @@ _K03_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
             r"(?:does\s+not\s+re-?derive|silently\s+skips\s+validation|"
             r"share\s+(?:warm|accumulated)\s+HYST-2|"
             r"check_iris\s*=\s*false|batch[- ]median\s+max|"
-            r"unweighted\s+per-?example|never\s+(?:asserted|re-?derives?))",
+            r"unweighted\s+per-?example|never\s+(?:asserted|re-?derives?)|"
+            r"does\s+not\s+re-?render|report\s+drift\s+passes\s+--check|"
+            r"mismatched\s+input\s+lengths)",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "iris-or-watchdog-gap",
+        re.compile(
+            r"(?:iris_mismatch_count_u32[^.\n]{0,60}(?:no\s+device\s+writer|unwritten|never\s+populates)|"
+            r"(?:no\s+CUDA\s+kernel\s+writes|only\s+reads)\s+iris_mismatch_count_u32|"
+            r"(?:echoes\s+host\s+arg|host[- ]echoed)[^.\n]{0,60}IRIS|"
+            r"no\s+on-device\s+hashing[^.\n]{0,80}IRIS)",
             re.IGNORECASE,
         ),
     ),
@@ -333,7 +346,7 @@ _WAKEUP_SYS_RE = re.compile(
     re.IGNORECASE,
 )
 _KAIZEN_META_RE = re.compile(
-    r"(?:kaizen_session_scanner|K-01\.\.K-06|Domain-Silo / Depth-0 Miss|Kaizen Cycle #|Kaizen Notification Card|\[FRESH\s+CYCLE-\d+\s+SIGNAL\b)",
+    r"(?:kaizen_session_scanner|K-01\.\.K-06|Domain-Silo / Depth-0 Miss|Kaizen(?:\s+Cycle)?\s+#\d*|Kaizen Notification Card|\[FRESH\s+CYCLE-\d+\s+SIGNAL\b)",
     re.IGNORECASE,
 )
 
@@ -2082,10 +2095,19 @@ def _collect_worker_transcript_telemetry(
                 continue
             if etype in ("GENERIC", "SYSTEM_MESSAGE"):
                 txt = ev.get("content") if type(ev.get("content")) is str else ""
+                is_board_read = etype == "GENERIC" and '{"messages":[' in txt[:1200]
+                is_wakeup_brief = (
+                    etype == "SYSTEM_MESSAGE"
+                    and ("You have just started." in txt[:600] or "[swarm] new board message #" in txt[:600])
+                    and not _BG_TASK_SENDER_RE.search(txt)
+                    and "Command exited with code" not in txt[:300]
+                )
                 if (
                     txt
                     and not _KAIZEN_META_RE.search(txt)
                     and "Showing lines " not in txt[:300]
+                    and not is_board_read
+                    and not is_wakeup_brief
                 ):
                     if etype == "GENERIC" and _CODEQL_SARIF_CONFLICT_RE.search(txt):
                         has_sarif_conflict = True
@@ -5251,6 +5273,131 @@ def run_self_test() -> dict[str, Any]:
             vg_neg_scan["triggered_ids"] == [],
             "SELF_TEST_FAILED",
             f"Cycle-36 --verify-gpu / POST_RUN_VRAM_LEAK negative control failed: {vg_neg_scan['detectors']}",
+        )
+
+        # 2t. Cycle-37 read_board/brief teardown false-positive guard & K-03 iris-or-watchdog-gap controls
+        c37_brain = tmp / "c37_brain"
+        c37_aud_dir = tmp / "c37_aud"
+        c37_aud_dir.mkdir()
+        (c37_aud_dir / "AUDIT-S922-IRIS.md").write_text(
+            "H2: no on-device hashing for IRIS (echoes host arg) and never populates iris_mismatch_count_u32; shadowed stub\n",
+            encoding="utf-8",
+        )
+        (c37_aud_dir / "AUDIT-S923-IRIS.md").write_text(
+            "R3-F1: No CUDA kernel writes iris_mismatch_count_u32; duplicate top-level def stub\n",
+            encoding="utf-8",
+        )
+        c37_wm = tmp / "c37_wm.json"
+        c37_wm.write_text(
+            json.dumps(
+                {
+                    "schema": SCHEMA_WATERMARK,
+                    "scan_count": 1,
+                    "board_seq": 400,
+                    "board_lines": 1,
+                    "transcript_line": 0,
+                    "transcript_step_index": 0,
+                    "audit_files": {},
+                    "audit_glob": "AUDIT-*.md",
+                    "last_event_timestamp": "2026-11-28T16:00:00Z",
+                    "last_finding_ids": [],
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        c37_board = tmp / "c37_board.jsonl"
+        c37_board.write_text(
+            json.dumps({"seq": 405, "agent": "s922-gpu", "text": "@coordinator [done] Verified.", "time": "2026-11-28 10:15:00"}) + "\n",
+            encoding="utf-8",
+        )
+        c37_pos_log = c37_brain / "conv-s922-gpu" / ".system_generated" / "logs" / "transcript.jsonl"
+        c37_pos_log.parent.mkdir(parents=True)
+        c37_pos_log.write_text(
+            "\n".join(
+                [
+                    json.dumps({"step_index": 1, "type": "SYSTEM_MESSAGE", "created_at": "2026-11-28T16:05:00Z", "content": "[Message] sender=s922-gpu/task-12 content=[POST_RUN_VRAM_LEAK] allocated=4096"}),
+                    json.dumps({"step_index": 2, "type": "PLANNER_RESPONSE", "created_at": "2026-11-28T16:14:00Z", "input_tokens": 1000, "cache_read_tokens": 1000, "tool_calls": [{"name": "post_message", "args": {"text": "@coordinator [done]"}}]}),
+                ]
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        c37_neg_log = c37_brain / "conv-carto-fp" / ".system_generated" / "logs" / "transcript.jsonl"
+        c37_neg_log.parent.mkdir(parents=True)
+        c37_neg_log.write_text(
+            "\n".join(
+                [
+                    json.dumps({"step_index": 1, "type": "SYSTEM_MESSAGE", "created_at": "2026-11-28T16:06:00Z", "content": "[Message] sender=coord content=You have just started. Your assignment: fold Kaizen #36 ([POST_RUN_VRAM_LEAK] teardown guards)."}),
+                    json.dumps({"step_index": 2, "type": "GENERIC", "created_at": "2026-11-28T16:07:00Z", "content": 'Created At: 2026-11-28\n{"messages":[{"seq":401,"agent":"s920","text":"[POST_RUN_VRAM_LEAK] old report"}]}'}),
+                    json.dumps({"step_index": 3, "type": "PLANNER_RESPONSE", "created_at": "2026-11-28T16:14:00Z", "input_tokens": 1000, "cache_read_tokens": 1000, "tool_calls": [{"name": "post_message", "args": {"text": "@coordinator [done]"}}]}),
+                ]
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        c37_members = tmp / "c37_members.json"
+        c37_members.write_text(
+            json.dumps(
+                {
+                    "members": {
+                        "s922-gpu": {"conversation_id": "conv-s922-gpu", "killed": True, "phase": "KILLED", "wait_since": 405},
+                        "carto-fp": {"conversation_id": "conv-carto-fp", "killed": False, "phase": "RUNNING"},
+                    }
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        c37_pos_scan = run_scan(
+            watermark_file=c37_wm,
+            board_log=c37_board,
+            members_file=c37_members,
+            audit_dir=c37_aud_dir,
+            brain_root=c37_brain,
+            skip_temp_scan=True,
+            advance=True,
+        )
+        c37_k03_pats = {x["pattern"] for x in c37_pos_scan["detectors"]["K-03"]["evidence"]}
+        _require(
+            c37_pos_scan["detectors"]["K-04"]["triggered"] is True
+            and c37_pos_scan["detectors"]["K-04"]["metrics"]["probe_teardown_abort_count"] == 1
+            and c37_pos_scan["detectors"]["K-04"]["evidence"]["probe_teardown_aborts"][0]["agent"] == "s922-gpu"
+            and c37_pos_scan["detectors"]["K-03"]["triggered"] is True
+            and {"iris-or-watchdog-gap", "ast-or-slot-bypass"}.issubset(c37_k03_pats),
+            "SELF_TEST_FAILED",
+            f"Cycle-37 teardown FP guard or K-03 iris-or-watchdog-gap check failed: {c37_pos_scan['detectors']}",
+        )
+        c37_repeat = run_scan(
+            watermark_file=c37_wm,
+            board_log=c37_board,
+            members_file=c37_members,
+            audit_dir=c37_aud_dir,
+            brain_root=c37_brain,
+            skip_temp_scan=True,
+            advance=True,
+        )
+        _require(
+            c37_repeat["triggered_ids"] == [] and c37_repeat["cursor"]["new_items_scanned"] == 0,
+            "SELF_TEST_FAILED",
+            f"Cycle-37 detectors re-triggered post-advance: {c37_repeat['detectors']}",
+        )
+        c37_neg_members = tmp / "c37_neg_members.json"
+        c37_neg_members.write_text(
+            json.dumps({"members": {"carto-fp": {"conversation_id": "conv-carto-fp", "killed": False, "phase": "RUNNING"}}}) + "\n",
+            encoding="utf-8",
+        )
+        c37_neg_scan = run_scan(
+            watermark_file=c37_wm,
+            board_log=c37_board,
+            members_file=c37_neg_members,
+            brain_root=c37_brain,
+            skip_temp_scan=True,
+        )
+        _require(
+            c37_neg_scan["triggered_ids"] == [],
+            "SELF_TEST_FAILED",
+            f"Cycle-37 read_board/brief false-positive negative control failed: {c37_neg_scan['detectors']}",
         )
 
         # 3. Synthetic detection of ALL K-01..K-06
