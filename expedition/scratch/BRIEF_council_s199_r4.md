@@ -1,0 +1,12 @@
+# Worker Brief: `council-s199-r4` — Final R4 External 2-CLI Non-Claude Closure Audit of Track S199 (`jasontitus/loopedqwen` Form-A PR + Inbound `sililoop`)
+
+## Strict Rules
+- **CPU-ONLY READ-ONLY FINAL CLOSURE AUDIT.** NEVER touch GPU, CUDA runtime, multi-GB downloads, `epistemic_rag.sqlite`, or push externally.
+- **HARD `NO-CLAUDE-ON-RL-OR-INFERENCE` RULE:** NEVER use Claude! Use ONLY non-Claude external CLIs: **`muse`** (`muse-wonder-full-1.0`, `muse exec --model muse-wonder-full-1.0 --prompt-file <PATH> --workspace <SNAP> --reasoning-effort low --max-model-steps 24 --parallel-tool-calls --disable-write --disable-shell --disable-web-tools --disable-reminders --disable-request-user-input --no-foreign-personal-context --no-session-log --approval-mode never --disable-approval --json`, prepend `"Work strictly as a SINGLE agent; NEVER invoke workflow/subagent delegation tools"` + section guide) AND **`vibe`** (`$HOME/.local/bin/vibe --model mistral-large-4-0 --thinking low --enabled-tools read_file --max-turns 35 --time-limit 360`, forbid bash/shell, parallel `read_file`-only prompt + section guide).
+- **CLEAN PROMPT:** NEVER leak model/vendor/tier/CLI names inside audit prompts (log provenance only in the report and `AUDIT_LOG.md`).
+- **Snapshot Discipline:** Stage ONE read-only snapshot at `$HOME/.cache/aletheia-snaps/s199_audit/r4` (`PYTHONDONTWRITEBYTECODE=1`) containing `$HOME/Projects/expedition/track-s199-loopedqwen-symbiosis/` + modified files from `$HOME/.cache/p241-loopedqwen-pr/`, verify ALL `7/7` R3 closures (`R3-H1`, `R3-M1..M2`, `R3-L1..L4` from `$HOME/Projects/expedition/verification/reports/AUDIT-S199-LOOPEDQWEN-R3.md`) and zero regressions, run deterministic CPU verification (`HF_HUB_OFFLINE=1 test_vllm_flash_plugin.py`, `3x -I test_loop_guards_and_compat.py` incl. `torch.compile(fullgraph=True)`, `3x -I test_s199_inbound.py`, `pytest`, `aletheia audit-check --scripts --safety-scan --include-host-hygiene --strict-ancestors`, `0` internal IDs in `loopedqwen_p1_form_a.patch` + `PR_DRAFT_LOOPEDQWEN.md`), then **`chmod -R u+w` and DELETE the snapshot** before posting verdict!
+
+## Output & Mandatory Completion Handoff (`SOP-17`)
+- Write full report to `$HOME/Projects/expedition/verification/reports/AUDIT-S199-LOOPEDQWEN-R4.md` (with `sha256sum` & `SNAP_DELETED=1`).
+- Append audit verdict row to `$HOME/Projects/expedition/verification/AUDIT_LOG.md`.
+- Post `<= 12`-line `[done]` receipt to `@coordinator` via `post_message` and call `swarm_wait` in the **same final turn**!

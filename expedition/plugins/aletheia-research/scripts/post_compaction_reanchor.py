@@ -22,12 +22,12 @@ REMINDER_TEXT = (
     "[aletheia-research post-compaction re-anchor] A new context compaction checkpoint "
     "was detected. Before launching new tracks, writing reports, or opening PRs, "
     "immediately loop back to The Aletheia Method (Section 4 of `skills/aletheia-research/SKILL.md`): "
-    "(1) keep orchestrator reads bounded (<=40 lines / <=4096 B per CS-29, using `read_board limit=2`, `<=8-line` `read_file` slices on wide tables like `EXPERIMENTATION_QUEUE.md`, `<=20-line` `read_file` slices or `head -n <=12 | cut -c1-160` on wide-line `*_REPORT.md`/`BRIEF_*.md`/`PORTALS_*.md`/`*VERDICT*.json` >=3.6 KiB, and NEVER run inline `hf datasets/models ls`, `search_web`, or inline "
+    "(1) keep orchestrator reads bounded (<=40 lines / <=4096 B per CS-29, using `read_board limit=1` [`limit=2` only on short pings], `<=8-line` `read_file` slices on wide tables like `EXPERIMENTATION_QUEUE.md`, `<=20-line` `read_file` slices or `sed`/`head -n <=25 | cut -c1-160` [leaving room for the 5-7-line tool wrapper so total <=40L] on wide-line `*_REPORT.md`/`BRIEF_*.md`/`PORTALS_*.md`/`*VERDICT*.json` >=3.6 KiB, and NEVER run inline `hf datasets/models ls`, `search_web`, or inline "
     "`python3 -c` transcript/goldmine-recovery scripts in `@coordinator` — offload searches, transcript extraction, "
     "re-reads of `skills/aletheia-research/SKILL.md`, `skills/aletheia-research/references/QUICK_REFERENCE.md`, "
     "`cartography/frontier_portals.md`, `verification/AUDIT_LOG.md`, `aletheia diagnose`, "
     "and `BRIEF_*.md` drafting (using `$HOME`/relative paths, zero `unix_home_path` leaks) to a fresh "
-    "0-context ephemeral `thin-worker` (`hydrogen-xhigh`, returning <=8 lines + disk paths + SHA-256s); "
+    "0-context ephemeral `thin-worker` (`hydrogen-xhigh`, returning <=8 lines / <=1500 B + disk paths + SHA-256s); "
     "when parsing truncated `steps/*/output.txt` overflow files, strip leading `Created At:`/`Completed At:` "
     "lines before `json.loads()`; pipe `grep`/`tail` over wide cartography/log lines "
     "(`frontier_portals.md`, `EXPERIMENTATION_QUEUE.md`, `AUDIT_LOG.md`) through `| cut -c1-160 | tail -n <=8` "
@@ -44,16 +44,19 @@ REMINDER_TEXT = (
     "and (5) in `@coordinator` surface a concise 2-4 line visible Post-Compaction Re-Anchor & Active-Portal Retention receipt "
     "(verifying `PORTALS_*`/`frontier_portals.md`/`EXPERIMENTATION_QUEUE.md` SHA-256s + `CS-01..CS-31` status) "
     "in chat before parking on `swarm_wait` (never silent compaction recovery) — whereas swarm workers MUST NEVER "
-    "end a turn with plain text (`tool_calls=[]`): always close via `post_message` (`<=12`-line `[done]`) + `swarm_wait` "
+    "end a turn with plain text (`tool_calls=[]`): always close via `post_message` (`<=8`-line / `<=1500 B` `[done]`, tables/URLs on disk) + `swarm_wait` "
     "in the same final turn."
 )
 _HIGH_CONTEXT_TOKENS_THRESHOLD = 240_000
 _CONTEXT_GUARD_TEXT = (
     "[aletheia-context-guard] Session context reached >=240K tokens without a recent compaction checkpoint. "
-    "(1) If `@coordinator`: run `/compact` at your next natural pause (`>=180K` budget), keep `read_board limit=2`, "
-    "`<=8L` wide-table / `<=20L` report slices, and offload heavy searches/scripts to `thin-worker`/`scout`. "
-    "(2) If a swarm worker: keep reads `<=120L` targeted slices (zero `EndLine=None` or `steps/*/output.txt`), "
-    "persist verified outputs to disk, and ALWAYS close with `post_message` (`<=12L` `[done]`) + `swarm_wait` "
+    "(1) If `@coordinator`: run `/compact` at your next natural pause (`>=180K` budget; do NOT coast to >=400K), keep `read_board limit=1`, "
+    "`<=8L` wide-table / `<=20L` report / `<=25L` `sed|cut -c1-160` slices, and offload heavy searches/scripts to `thin-worker`/`scout`. "
+    "(2) If a swarm worker: run CPU `torch`/`safetensors`/`numpy`/`pytest` via `$HOME/.venvs/aletheia-gpu/bin/python3 -I -B` (not bare `/usr/bin/python3`; note `.venvs/aletheia-gpu` lacks `datasets`/`bs4`), "
+    "run `aletheia` via `PYTHONPATH=$HOME/Projects/expedition/publish/aletheia-s168-velocity-engine python3 -B -m aletheia` (NEVER exec `.local/libexec/aletheia` dir), "
+    "write multi-line Python helpers via `write_file` (avoid `python3 -c` f-string backslash/backtick `SyntaxError`s), normalize `torch.device('cuda:0')` + 8 GiB VRAM chunking, "
+    "keep `read_file` to `<=120L` targeted slices (zero `EndLine=None` or `steps/*/output.txt`), "
+    "persist verbose outputs to disk, and ALWAYS close with `post_message` (`<=8L` / `<=1500 B` `[done]`) + `swarm_wait` "
     "in the same final turn (NEVER end with plain text `tool_calls=[]`)."
 )
 
@@ -271,10 +274,14 @@ def _self_test() -> dict[str, Any]:
         raise ValueError("REMINDER_TEXT missing K-03 unix_home_path guard")
     if "| cut -c1-160" not in REMINDER_TEXT or "visible Post-Compaction Re-Anchor" not in REMINDER_TEXT:
         raise ValueError("REMINDER_TEXT missing Cycle-27 cut-160 or visible post-compaction receipt guard")
-    if "<=20-line" not in REMINDER_TEXT or "BRIEF_*.md" not in REMINDER_TEXT or "read_board limit=2" not in REMINDER_TEXT:
-        raise ValueError("REMINDER_TEXT missing Cycle-30/41 wide-line read_file or read_board limit=2 guard")
+    if "<=20-line" not in REMINDER_TEXT or "BRIEF_*.md" not in REMINDER_TEXT or "read_board limit=1" not in REMINDER_TEXT:
+        raise ValueError("REMINDER_TEXT missing Cycle-30/44 wide-line read_file or read_board limit=1 guard")
     if "tool_calls=[]" not in REMINDER_TEXT or "tool_calls=[]" not in _CONTEXT_GUARD_TEXT:
         raise ValueError("Missing Cycle-42 non-empty tool_calls worker flush guard")
+    if "<=25" not in REMINDER_TEXT or "aletheia-gpu/bin/python3" not in _CONTEXT_GUARD_TEXT:
+        raise ValueError("Missing Cycle-43 <=25-line sed/cut or venv python3 guard")
+    if "<=1500 B" not in REMINDER_TEXT or ".local/libexec/aletheia" not in _CONTEXT_GUARD_TEXT or "torch.device('cuda:0')" not in _CONTEXT_GUARD_TEXT:
+        raise ValueError("Missing Cycle-44 <=1500 B receipt, libexec, or cuda:0 guard")
     with tempfile.TemporaryDirectory(prefix="reanchor_selftest_") as tmp_str:
         tpath = Path(tmp_str) / "transcript.jsonl"
         tpath.write_text(

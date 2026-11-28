@@ -1,8 +1,8 @@
 # Wave-22 Recursive Forward-Unlock Frontier (`SOP-22` / `CS-31`)
 
 - **Schema:** `aletheia.sop22.forward_unlock_tree.v1`
-- **Deterministic Payload SHA-256:** `589c8a84718ad54dadb199e5e8ec4a78fa118c22ec3611a88929a5da64b977b7`
-- **Indexed Corpus Coupled Read-Only (`Track S178` + Wave-22 Winners):** `1053` `OPERATOR_CARD_V1` cards
+- **Deterministic Payload SHA-256:** `dc58b9458b5c94d9501f90bf634923ee26deaa1caf967e55f6df55ffc770f3de`
+- **Indexed Corpus Coupled Read-Only (`Track S178` + Wave-22 Winners):** `1074` `OPERATOR_CARD_V1` cards
 - **Seeds Expanded (`17`):** `track:S168`, `track:S175d`, `track:S171`, `track:S172`, `track:S173`, `track:S174`, `track:S176`, `track:S177`, `track:S178`, `track:S179`, `track:S180c`, `track:S181`, `track:S182`, `track:S183b`, `track:S184`, `track:S184b`, `portal:P212`
 - **Counts:** Depth-1=`126`, Depth-2 (`U-5`)=`497`, Total=`623` (`VERIFIED_BRIDGE=471`, `CANDIDATE_LEAD=152`, Law-5 Rejections=`40`)
 - **`U-1..U-5` Class Coverage:** `U-1` (`COMPOSITIONAL_MULTIPLY`)=`623`, `U-2` (`PARAMETER_FREE_GENERALIZATION`)=`523`, `U-3` (`CROSSOVER_HORIZON_NSTAR`)=`511`, `U-4` (`DUAL_LOCK_KEY_UNLOCK`)=`598`, `U-5` (`RECURSIVE_DEPTH2_EXPANSION`)=`497`
@@ -89,8 +89,6 @@
 | `track:S171` -> `repo:Foundation-0/hawking` -> `portal:P220` | `LAW5_TRANSITIVE_REGIME_CONTRADICTION` | terrestrial_finite_n |
 | `track:S171` -> `repo:Foundation-0/quantum` -> `portal:P212` | `LAW5_TRANSITIVE_REGIME_CONTRADICTION` | gpu_ptx_register_kernel, infinite_mode_continuum_ccr |
 
----
-
 ## 5. Pass 89–90 `SOP-22` `U-1` Compositional Unlock Outcomes (`Sloane Had.16.3` $\circ$ Zero-Perm `ActGram-EF` $\to$ `Track S193` & `Track S194` `SiliQwen 2.0`)
 
 - **Pass 89 Origin (`Track S190` / `EXP-Q88b` `STAGE1_VERDICT.json` `65f0ed3e...`):** Partition-invariant `ActGram-EF` (`+4.5074 dB` Rand-EF / `+4.5444 dB` Gram-EF Output SQNR over `4.0 bpw A_16`) composed with `Sloane Had.16.3` (`-3/7` vs `-1/3` minimax margin) to form **`SOP-22 U-1`**.
@@ -109,3 +107,29 @@
 | **`Portal 241` / `Track S199` (`EXP-Q95` Inbound + `EXP-Q95b` Outbound)** | `portal:P241` (`(p_idx, rem_idx)`) $\times$ `track:S195` (`EchoLock ICI`) $\to$ `sililoop` / `jasontitus/loopedqwen` | `21/5` (`4.2000`) | `(p_idx, rem_idx)` scratchpad/commit conditioning + `</think>` KL guard (`lam_stop=0.50`, `kl=0.957923`) + `M_out` + Riccati `p>=3` (`rho=0.58<0.618`) + `EchoLock ICI` (`2.38x` MSE cut, `T_min=2`) + Form-A `U-1` `53.79->15.72 GB`; R2 `16/16` closed (`9986df65...`), `council-s199-r2` active | `KILL_IF(EXP-Q95)`: `GSM8K`/`Countdown` $K=3$ NLL gain `< 0.015` nats vs isotropic `RankRLoopGate` (`3/3` seeds) or `rho_hat >= 0.618034` |
 | **`Foundation-0/aletheia` Formal Auditors (`S191 R7` + `S192 R5`)** | `track:S191` (`spec_proof_referee.py`) $\times$ `track:S192` (`lean_public_coverage_auditor.py`) $\to$ `Foundation-0/aletheia` | `4/1` (`4.0000`) | `Foundation-0/math0#53` MERGED (`29655494...`, `6/6` GREEN, `24/24` `Lean 4.36.0` pure-`Init` thms); surgical R7 (`0H/4M/3L` `letI`/`haveI`, `(Prop:Type 0)`, term `open..in`, `∧`) & R5 (`1H/2M/1L` `s!"..."` `interp_stack`, transitive local imports/`comparator.json`, `nomatch` `alt_stack`) unblock `aletheia` PR | `KILL_IF`: any live `Lean 4.36.0` `0`-warning vacuity/lexer bypass survives `audit-check` or `3x -I` parity fails |
 
+---
+
+## 7. Pass 91 Wave-23 + `SOP-10` Backfill Pure-$\mathbb{Q}$ Forward-Unlock Frontier (`Portals 242..258`, `6` Operator Triangles, & `EXP-Q96..Q102b` / `BACKFILL-L1..L3`)
+
+- **Source Synthesis (`WAVE23_UNIFIED_CONVERGENCE_MAP.md` `9f6389dc...`, `5/5` Cycle-Free Link DAGs `224` Nodes / `241` Edges, `isPrivate==false`, `aletheia-corpus` Excluded):** Scored uniformly via `tools/forward_unlock_explorer._score_path_smith_pure_q` (`SMITH_ORDER_VALIDATED_PASS`) and split into **GPU (`K-06` RTX 3080)** and **CPU / Math / Infra** lanes.
+- **Shipped Wave-22/23 PRs & Live Dispatches:** `jasontitus/loopedqwen#1` (`514681aa`, `OPEN`, R4 `0H/0M/6L`), `Foundation-0/cave-expedition#32` (`3a0c08c9`, `13/13` GREEN, `#31`), `Foundation-0/continuum#20` (`2958ad1a`, `15/15` GREEN, tracker `#21`), `Foundation-0/bayt-al-hikma#21` (`b4e45188`, `6/6` GREEN, `#14`), `Foundation-0/point-charges#30` (`f692e15c`, `5/5` GREEN, tracker `#31`); active tracks **`Track S200` (`EXP-Q100a` GPU)**, **`Track S201` (`EXP-Q102a + BACKFILL-L3` CPU)**, **`Track S202` (`EXP-Q101a` CPU)**.
+
+| Lane / Rank | Queue ID | Status | Pure-`Q` Smith `EV/cost` (`Q` / Dec) | Wave-23 / Backfill Bridge (`SOP-22`) | Falsifiable Kill Gate & `Law 5` Boundary |
+|---|---|---|---|---|---|
+| `GPU #1` | **`EXP-Q99a`** | **TOP GPU NEXT #1** | `162/25` (`6.4800`) | `P242a` (`Tess-4.5` `145` BF16 `attn+unembed` deltas) $\times$ `P242b` (`IK2_KV_HASH`) $\to$ `Silqing`/`SiliQuant` `.slqi` delta + `U-1` | `KILL_IF`: `>1.5 GiB` or `U-1` loses `>2%` of `0.054`-nat gain |
+| `GPU (LIVE)` | **`EXP-Q100a`** | **LIVE `Track S200`** | `756/125` (`6.0480`) | `P242g` (`DCLM L_ans` vs `L_MCF` + `ANPI` + `rl-no-backward#1 FO-NPG`) $\to$ `SiliQwen 2.0` + `SiliTrain` + `aletheia CS-04` | `KILL_IF`: fails `p<0.05` `L_ans` gain or `<2.0x` `acc_01` ES SNR (`p<0.01`) |
+| `GPU #2` | **`EXP-Q96`** | **TOP GPU NEXT #2** | `657/125` (`5.2560`) | `Foundation-0/quotient-lp-bounds#5` 1-cochain Farkas peeling + §4.4 $1/D$ flooring $\to$ `Gemma-4-E4B-it` / `Silqing V2` | `KILL_IF`: raw HF cos `<0.902` (`0.8824` held) or loses to `#15550` |
+| `GPU #3` | **`EXP-Q97`** | **TOP GPU NEXT #3** | `603/125` (`4.8240`) | `Foundation-0/fractals` (`probe4` $\Delta_{\mathrm{EP2}} = \gamma_{\mathrm{eff}} - 2g_{\mathrm{eff}}$ + Zeno Schur) $\to$ `SiliLoop` / `Silqing` | `KILL_IF`: fails `WT2 3.2704 -> <=2.65` or `90°` period-2 detection |
+| `GPU #4` | **`EXP-Q100b`** | `QUEUED` | `567/125` (`4.5360`) | `P242e` (`Integral DeltaNet` `1024x` slow-state `ActGram-EF` + $X^{(p)}$) $\to$ `SiliQuant` + `SiliLoop` (`K=3`) | `KILL_IF`: `<+3.0 dB` at $\lambda=1/1024$ or `<0.010` nat gain (`Law 5`: no WY on PLE) |
+| `GPU #5` | **`EXP-Q98`** | `QUEUED` | `432/125` (`3.4560`) | `Foundation-0/{incentre-lattices,continuum}` ($C_4^{\mathrm{nilp}}$ $J^2=0$ & $H_8$ Woodbury) $\to$ `SiliSphere V5` | `KILL_IF`: `woodbury >= 2.5%` (`3.245%`) or BPB `+>0.005` |
+| `CPU #1` | **`EXP-Q102a`** | **LIVE `Track S201`** | `186/25` (`7.4400`) | `P244a` (`demolab` + `langgraph` + `#3` RTL) $\to$ pure-stdlib `aletheia/research_dag.py` + `bayt-al-hikma` | `KILL_IF`: any of `6` negative escapes or `aletheia mutate` mutant survives |
+| `CPU #2` | **`EXP-Q101a`** | **LIVE `Track S202`** | `729/100` (`7.2900`) | `P243d` (`Exact16 U8U8` $n\le 33{,}025$ + `Freivalds`/`spare-row` + `SECDED(72,64)` `120` LUT-6) $\to$ `SiliQuant`/`SiliKernels` | `KILL_IF`: `>=1/250` fault miss, `>5%` ops, or `>0`-ULP `3x -I` drift |
+| `CPU #3` | **`EXP-Q101b`** | **TOP CPU NEXT #3** | `162/25` (`6.4800`) | `P243e` ($P_{10}$ `4/3`) + `P243b/c` (`TAA`/`W10`/`unit-dials`) $\to$ pure-`Init` `Lean 4.36.0` `math0`/`quotient-lp-bounds` | `KILL_IF`: `Classical.choice`/`sorryAx` or `3x -I` fail |
+| `CPU #4` | **`EXP-Q102b`** | `QUEUED` | `297/50` (`5.9400`) | `P244b` (`nvidia-idle-clock` `P0+135 MHz` clamp, `SETTLE_S=0.3s`, Xid-79) $\to$ read-only `SiliSense` & `host_resource_guard.py` | `KILL_IF`: silent `135 MHz` clamp, UUID swap, or mutant survives (`0` mutations) |
+| `CPU #5` | **`EXP-Q99b`** | `QUEUED` | `123/25` (`4.9200`) | `P242d` (`uzu` $H_N(D H_{32})$ + `AsyncStager`) $\times$ `P242b` (split `[K|fp16]` + `8x8` AVX2) $\to$ `SiliQuant`/`SiliTok`/`SiliKernels` | `KILL_IF`: `>0`-ULP drift vs `a16_v2_avx512_swar.c` (`Law 5`: `uzu` rejects SWA/biases) |
+| `CPU #6` | **`BACKFILL-L3`** | **PARTIAL `Track S201`** | `3159/800` (`3.9488`) | `pequalnp` (`runner-strips`/`rejudge-from-main`/`outside-guard`) + `kenwu-lab#27` + `LuminaBench` `+4` solves + `gaia-dr4` | `KILL_IF`: mutant escapes `lean_r13b.py` or pure-`Init` `math0` fails `3x -I` |
+| `CPU #7` | **`EXP-Q100c`** | `QUEUED` | `3087/800` (`3.8588`) | `P242f` (`DetDLP` pure-`Init` `Lean 4.36.0` arith core) + `P242g` (`aletheia CS-04` MCF gate) $\to$ `math0`/`aletheia` | `KILL_IF`: `Classical.choice` or missed MCF skew (`Law 5`: `char=2` vs `char=0`) |
+| `CPU #8` | **`EXP-Q101c`** | `QUEUED` | `189/50` (`3.7800`) | `P243a` Type-II$_1$ $\perp$ `P212` dual cert + `P243b/c` (`W5`+`N*`) `SiliLoop` period-2 trace pre-screen | `KILL_IF`: `Law 5` Type-II$_1$ conflation or FN miss |
+| `CPU #9` | **`EXP-Q99c`** | `QUEUED` | `14094/4375` (`3.2215`) | `P242b` (`05-ebpf-jev` `21 KB` INT8 + `04-ring1`) $\times$ `P242c` (`36-bit` `hi-lo-hi <=50 us` + `NO_READ`) $\to$ `SiliSense`/`Aletheia` | `KILL_IF`: `>0`-ULP `3x -I` or wrap/opcode miss (`Law 5`: GV100 BAR0 non-portable) |
+| `CPU #10` | **`BACKFILL-L2`** | `QUEUED` | `728271/320000` (`2.2758`) | `0thernes/{apollonian-sandpile,quantum-phasespace,monodromia}` $\to$ `HoloSphere`/`SiliLoop`/`OptiFab`/`Foundation-0` | `KILL_IF`: `ldlt_exact` `n_neg=0` or $d\ge 4$ Soddy mismatch |
+| `CPU #11` | **`BACKFILL-L1`** | `QUEUED` | `2187/1000` (`2.1870`) | `0thernes/{coded-pir-mlwe,barker-hadamard}` + `kenwu-lab` `Had.16.3 -3/7` (`8,008` duals) / `TLP-35` $\to$ `SiliQuant`/`math0` | `KILL_IF`: `8,008` LP dual or `Block-H4` failure (`Law 5`: `TLP-35` non-power-of-2) |

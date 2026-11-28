@@ -46,6 +46,7 @@ _READ_CHUNK_BYTES = 65536
 K01_MAX_INLINE_BYTES = 4096
 K01_MAX_INLINE_LINES = 40
 K01_MAX_INLINE_TRACEBACKS = 2
+K01_MAX_BOARD_POST_BYTES = 2048
 AGENTS_MD_MAX_BYTES = 24_000
 AGENTS_MD_WARN_BYTES = 23_500
 K02_MAX_CONTEXT_TOKENS = 150_000
@@ -176,6 +177,7 @@ _PROBE_LIVE_GPU_FAIL_RE = re.compile(
     r"(?:\btorch\.OutOfMemoryError\b|"
     r"\bCUDA\s+out\s+of\s+memory\b|"
     r"RuntimeError:\s*Error\(s\)\s+in\s+loading\s+state_dict\b|"
+    r"RuntimeError:\s*Invalid\s+device\s+argument\b|"
     r"RuntimeError:\s*The\s+size\s+of\s+tensor\s+[a-z]\s+\(|"
     r"RuntimeError:\s*[^\n]{0,120}\b(?:CUDA|NCCL|cuBLAS|cuDNN|device-side\s+assert)\b|"
     r"TypeError:\s*view\(\)\s+received\s+an\s+invalid\s+combination\s+of\s+arguments\b|"
@@ -185,6 +187,14 @@ _PROBE_LIVE_GPU_FAIL_RE = re.compile(
     r"Stage\s+[AB]\s+benchmark\s+failed\b|"
     r"SAFE_HALT\s+on\s+[^\n]{0,80}\bmismatch=[1-9]|"
     r"\bCUDA_BENCH_FAIL\b)",
+    re.IGNORECASE,
+)
+_WORKER_ENV_MISMATCH_RE = re.compile(
+    r"(?:(?:ModuleNotFoundError:\s*)?No\s+module\s+named\s+['\"]?(?:torch|safetensors|transformers|numpy|huggingface_hub|pytest|vllm|aletheia|datasets|bs4|scipy|pyarrow|sympy|pyyaml|yaml)['\"]?|"
+    r"\bwhich:\s*no\s+pytest\s+in\b|"
+    r"\.local/libexec/aletheia:\s*Is\s+a\s+directory|"
+    r"SyntaxError:\s*unexpected\s+character\s+after\s+line\s+continuation\s+character|"
+    r"\"gap_id\":\s*\"CYA-GAP-06\"[\s\S]{0,160}\"(?:tokenizer|vocab)\.json\")",
     re.IGNORECASE,
 )
 _AUDIT_DISP_LINE_RE = re.compile(
@@ -240,7 +250,10 @@ _K03_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
             r"std::ifstream[^\n]{0,80}(?:without|missing|O_NOFOLLOW)|"
             r"\bS_ISREG\b[^\n]{0,40}(?:missing|without)|"
             r"uint64_t[^\n]{0,40}overflow|a\s*\+\s*b\s*>\s*limit|"
-            r"untrusted\s+header\s+counts\s+(?:prior\s+to|before)|post-read\s+fstat",
+            r"untrusted\s+header\s+counts\s+(?:prior\s+to|before)|post-read\s+fstat|"
+            r"lacks?\s+O_NOFOLLOW|bare\s+open\(\)|plain\s+open\(\)|"
+            r"omits?\s+preload\s+validation|\bopenat2\b|leaf\s+O_NOFOLLOW\s+only|"
+            r"non-adversarial\s+parent",
             re.IGNORECASE,
         ),
     ),
@@ -263,9 +276,10 @@ _K03_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "stale-results",
         re.compile(
-            r"stale[- ]results|table[^.\n]*mismatch|off by 10\^|63-char|"
+            r"stale[- ]results|table[^.\n]*mismatch|off by 10\^|6[0-3]-char|"
             r"broken provenance|rows?\s+wrong|discrepanc(?:y|ies)|"
-            r"count[^\n]{0,20}misstated|\b9/9\s+vs\s+11\b|\b60/60\s+vs\s+58\b",
+            r"count[^\n]{0,20}misstated|\b9/9\s+vs\s+11\b|\b60/60\s+vs\s+58\b|"
+            r"uncaught\s+std::stoi",
             re.IGNORECASE,
         ),
     ),
@@ -365,7 +379,22 @@ _K03_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
             r"hardcodes[^\n]{0,50}(?:booleans|literal\s+True|telemetry\s+literals)|"
             r"fails\s+to\s+enforce\s+[^\n]{0,50}True\s+values|"
             r"without\s+multiplying\s+by\s+batch_cap|omits\s+live\s+sec_cnt\s+readback|"
-            r"pos\s*%\s*T_cap|omits\s+[^\n]{0,50}nvml_hz)",
+            r"pos\s*%\s*T_cap|omits\s+[^\n]{0,50}nvml_hz|"
+            r"non-atomic[^\n]{0,50}(?:reload|update_slices_|hot[- ]?swap)|"
+            r"mutates?\s+live\s+weights\s+before|"
+            r"zeroes?\s+(?:slices|every\s+live\s+adapter)[^\n]{0,40}before|"
+            r"bleeds?[^\n]{0,50}(?:across\s+(?:packed\s+)?sequence|1D\s+flattened)|"
+            r"cross-sequence\s+bleed|"
+            r"(?:fullgraph=True|CUDA[- ]Graph)[^\n]{0,60}\.item\(\)|\.item\(\)\s+host\s+syncs?|"
+            r"bypass(?:es)?\s+(?:zero-norm\s+prev_delta|n_prev\s*<=\s*1e-12)|"
+            r"without\s+running\s+C\+\+[^\n]{0,40}(?:--verify|verification)|"
+            r"omits?\s+the\s+\d+\s+non-cosine\s+[`'\"]?KG-|std::exit\(3\)[^\n]{0,50}without\s+pre-step\s+KV\s+rollback|"
+            r"query_start_loc[^\n]{0,60}(?:never\s+(?:read|consulted)|untrimmed|out-of-range)|"
+            r"(?:forward\s+jumps?|equal\s+positions?)[^\n]{0,40}(?:bleed|positions)|"
+            r"argparse\s+(?:abbreviation|prefix)[^\n]{0,40}(?:--tensor|--ten)|pass(?:es)?\s+into\s+EXTRA|"
+            r"(?:first-load|__init__)[^\n]{0,60}(?:slice-dimension|width-1\s+broadcast)|"
+            r"lacks?\s+[^\n]{0,20}math\.isfinite|math\.isfinite\(lora_alpha\)|"
+            r"unbound\s+variable[^\n]{0,40}shift|lack\s+\$#\s*-lt\s*2)",
             re.IGNORECASE,
         ),
     ),
@@ -1169,7 +1198,13 @@ def _validate_audit_glob(pattern: Any) -> str:
         "INVALID_AUDIT_GLOB",
         f"invalid audit_glob pattern: {pattern!r}",
     )
-    return pattern
+    parts = [part.strip() for part in pattern.split(",")]
+    _require(
+        bool(parts) and all(bool(part) for part in parts),
+        "INVALID_AUDIT_GLOB",
+        f"empty sub-pattern in audit_glob: {pattern!r}",
+    )
+    return ",".join(parts)
 
 
 def _scan_audit_dir_incremental(
@@ -1180,6 +1215,7 @@ def _scan_audit_dir_incremental(
 ) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
     """Scan only new or changed audit reports matching `audit_glob` (zero duplicate rescanning)."""
     clean_glob = _validate_audit_glob(audit_glob)
+    glob_parts = tuple(clean_glob.split(","))
     updated_map = dict(prev_audits)
     if audit_dir is None:
         return [], updated_map
@@ -1192,7 +1228,7 @@ def _scan_audit_dir_incremental(
 
     new_docs: list[dict[str, Any]] = []
     for name in entries:
-        if not fnmatch.fnmatchcase(name, clean_glob):
+        if not any(fnmatch.fnmatchcase(name, pat) for pat in glob_parts):
             continue
         fpath = audit_dir / name
         raw = _open_regular_nofollow_bytes(fpath, max_bytes=MAX_AUDIT_FILE_BYTES, label=f"audit_report({name})")
@@ -1225,7 +1261,8 @@ def _extract_audit_round_tag(filename: str) -> str:
 
 
 _AUDIT_CLOSED_ROW_RE = re.compile(
-    r"^\s*\|[^\n]*\|\s*(?:\*{0,2}`?(?:CLOSED|VERIFIED(?:\s+CLOSED)?)`?\*{0,2})\s*\|\s*$",
+    r"^\s*\|(?![^\n]*\|\s*\*{0,2}`?(?:PARTIAL|OPEN|FAIL|NEEDS-FIX)`?\*{0,2}\s*\|)[^\n]*\|\s*"
+    r"\*{0,2}`?(?:CLOSED|VERIFIED(?:\s+CLOSED)?)`?\*{0,2}(?:\s*\*{0,2}\([^|\n]*\)\*{0,2})?\s*\|(?:[^\n]*\|\s*)?$",
     re.MULTILINE | re.IGNORECASE,
 )
 
@@ -2191,19 +2228,28 @@ def _collect_worker_transcript_telemetry(
     brain_root: Path | None = None,
     prev_board_seq: int = 0,
     prev_event_epoch: int | None = None,
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], str]:
-    """Single-pass scan of in-window worker transcripts for K-04 GPU/teardown/CI churn & K-02 context overflows."""
+) -> tuple[
+    list[dict[str, Any]],
+    list[dict[str, Any]],
+    list[dict[str, Any]],
+    list[dict[str, Any]],
+    list[dict[str, Any]],
+    list[dict[str, Any]],
+    str,
+]:
+    """Single-pass scan of in-window worker transcripts for K-04 GPU/teardown/CI/env churn & K-02 context overflows."""
     if not members:
-        return [], [], [], [], [], ""
+        return [], [], [], [], [], [], ""
     eff_brain = _resolve_brain_root(board_log, brain_root)
     if eff_brain is None:
-        return [], [], [], [], [], ""
+        return [], [], [], [], [], [], ""
 
     churn_items: list[dict[str, Any]] = []
     ci_items: list[dict[str, Any]] = []
     k02_overflow_items: list[dict[str, Any]] = []
     teardown_items: list[dict[str, Any]] = []
     live_gpu_fail_items: list[dict[str, Any]] = []
+    env_mismatch_items: list[dict[str, Any]] = []
     max_ts = ""
     max_ep: int | None = None
     for name, info in sorted(members.items()):
@@ -2228,6 +2274,7 @@ def _collect_worker_transcript_telemetry(
         selftest_launches: list[tuple[str, Any]] = []
         teardown_hits: list[tuple[str, Any, str]] = []
         gpu_fail_hits: list[tuple[str, Any, str]] = []
+        env_fail_hits: list[tuple[str, Any, str]] = []
         has_sarif_conflict = False
         has_ds_ref = False
         has_patch_off = False
@@ -2269,6 +2316,7 @@ def _collect_worker_transcript_telemetry(
                     txt
                     and not _KAIZEN_META_RE.search(txt)
                     and "Showing lines " not in txt[:300]
+                    and "Partial read " not in txt[:300]
                     and not is_board_read
                     and not is_wakeup_brief
                 ):
@@ -2283,6 +2331,10 @@ def _collect_worker_transcript_telemetry(
                         gpu_fail_m = _PROBE_LIVE_GPU_FAIL_RE.search(txt)
                         if gpu_fail_m is not None:
                             gpu_fail_hits.append((str(ts_str or ""), ev.get("step_index"), gpu_fail_m.group(0)))
+                        env_fail_m = _WORKER_ENV_MISMATCH_RE.search(txt)
+                        if env_fail_m is not None:
+                            env_sig = " ".join(env_fail_m.group(0).split())[:120]
+                            env_fail_hits.append((str(ts_str or ""), ev.get("step_index"), env_sig))
                 continue
             if etype != "PLANNER_RESPONSE":
                 continue
@@ -2386,6 +2438,23 @@ def _collect_worker_transcript_telemetry(
                     max_ep = gf_ep
                     max_ts = gf_ts
 
+        for ef_ts, ef_step, ef_sig in env_fail_hits:
+            env_mismatch_items.append(
+                {
+                    "source": "worker_transcript",
+                    "agent": name,
+                    "step_index": ef_step,
+                    "signal": ef_sig,
+                    "created_at": ef_ts,
+                    "killed": is_killed,
+                }
+            )
+            if is_killed and ef_ts:
+                ef_ep = _parse_ts_epoch_seconds(ef_ts) if _has_tz_suffix(ef_ts) else None
+                if ef_ep is not None and (max_ep is None or ef_ep > max_ep):
+                    max_ep = ef_ep
+                    max_ts = ef_ts
+
         is_ci_collision = has_sarif_conflict or (
             has_ds_ref and (has_git_rm or (has_patch_off and has_rerun))
         )
@@ -2432,7 +2501,7 @@ def _collect_worker_transcript_telemetry(
                     max_ep = k02_ep
                     max_ts = k02_last_ts
 
-    return churn_items, ci_items, k02_overflow_items, teardown_items, live_gpu_fail_items, max_ts
+    return churn_items, ci_items, k02_overflow_items, teardown_items, live_gpu_fail_items, env_mismatch_items, max_ts
 
 
 def _collect_worker_k04_churn(
@@ -2444,7 +2513,7 @@ def _collect_worker_k04_churn(
     prev_event_epoch: int | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], str]:
     """Single-pass scan of in-window worker transcripts for K-04 GPU rerun churn and CodeQL default-setup collisions."""
-    churn_items, ci_items, _, _, _, max_ts = _collect_worker_transcript_telemetry(
+    churn_items, ci_items, _, _, _, _, max_ts = _collect_worker_transcript_telemetry(
         members,
         board_log=board_log,
         brain_root=brain_root,
@@ -2635,6 +2704,7 @@ def run_scan(
     # K-01: Inline Coordinator Bloat (CS-29: > 4096 bytes OR > 40 lines inline OR traceback/inline-python loops / AGENTS.md headroom)
     k01_tool_events = 0
     k01_violations: list[dict[str, Any]] = []
+    k01_oversize_posts: list[dict[str, Any]] = []
     k01_max_bytes = 0
     k01_max_lines = 0
     k01_violation_bytes = 0
@@ -2659,6 +2729,7 @@ def run_scan(
     k04_probe_teardown_aborts: list[dict[str, Any]] = []
     k04_live_gpu_failures: list[dict[str, Any]] = []
     k04_ci_config_churn: list[dict[str, Any]] = []
+    k04_env_mismatches: list[dict[str, Any]] = []
     k05_misses: list[dict[str, Any]] = []
     k06_stalls: list[dict[str, Any]] = []
     k06_wait_gaps: list[dict[str, Any]] = []
@@ -2870,6 +2941,15 @@ def run_scan(
         # Check explicit >150K context token disclosures in board messages/events
         is_kaizen_or_carto = agent.startswith(("kaizen-", "cartographer-")) or bool(_KAIZEN_META_RE.search(text))
         is_brief_msg = (ev.get("kind") == "brief") or (agent == "coordinator" and "Load `" in text)
+        post_bytes = len(text.encode("utf-8"))
+        if (
+            agent
+            and agent != "coordinator"
+            and not is_kaizen_or_carto
+            and not is_brief_msg
+            and post_bytes > K01_MAX_BOARD_POST_BYTES
+        ):
+            k01_oversize_posts.append({"seq": seq, "agent": agent, "bytes": post_bytes})
         ev_toks = _extract_context_tokens(ev)
         if ev_toks > K02_MAX_CONTEXT_TOKENS:
             k02_worker_token_mentions.append({"seq": seq, "agent": agent, "tokens": ev_toks})
@@ -3053,7 +3133,7 @@ def run_scan(
                 if c_epoch is not None and (max_utc_epoch is None or c_epoch > max_utc_epoch):
                     max_utc_epoch = c_epoch
                     last_event_ts = str(c_ts)
-        worker_churn, worker_ci_churn, k02_worker_overflows, worker_teardown_aborts, worker_gpu_fails, worker_churn_max_ts = _collect_worker_transcript_telemetry(
+        worker_churn, worker_ci_churn, k02_worker_overflows, worker_teardown_aborts, worker_gpu_fails, worker_env_fails, worker_churn_max_ts = _collect_worker_transcript_telemetry(
             members,
             board_log=board_log,
             brain_root=brain_root,
@@ -3068,7 +3148,16 @@ def run_scan(
             k04_probe_teardown_aborts.extend(worker_teardown_aborts)
         if worker_gpu_fails:
             k04_live_gpu_failures.extend(worker_gpu_fails)
-        if (worker_churn or worker_ci_churn or k02_worker_overflows or worker_teardown_aborts or worker_gpu_fails) and worker_churn_max_ts:
+        if worker_env_fails:
+            k04_env_mismatches.extend(worker_env_fails)
+        if (
+            worker_churn
+            or worker_ci_churn
+            or k02_worker_overflows
+            or worker_teardown_aborts
+            or worker_gpu_fails
+            or worker_env_fails
+        ) and worker_churn_max_ts:
             wc_epoch = _parse_ts_epoch_seconds(worker_churn_max_ts) if _has_tz_suffix(worker_churn_max_ts) else None
             if wc_epoch is not None and (max_utc_epoch is None or wc_epoch > max_utc_epoch):
                 max_utc_epoch = wc_epoch
@@ -3078,6 +3167,7 @@ def run_scan(
     k01_agents_breach = agents_md_bytes is not None and agents_md_bytes >= AGENTS_MD_MAX_BYTES
     k01_triggered = bool(
         k01_violations
+        or k01_oversize_posts
         or k01_traceback_count >= K01_MAX_INLINE_TRACEBACKS
         or k01_inline_script_count >= 1
         or k01_agents_warn
@@ -3085,6 +3175,7 @@ def run_scan(
     k01_metrics: dict[str, Any] = {
         "tool_events_scanned": k01_tool_events,
         "violation_count": len(k01_violations),
+        "oversize_board_post_count": len(k01_oversize_posts),
         "violation_bytes": k01_violation_bytes,
         "max_bytes": k01_max_bytes,
         "max_lines": k01_max_lines,
@@ -3106,11 +3197,12 @@ def run_scan(
                 "max_inline_bytes": K01_MAX_INLINE_BYTES,
                 "max_inline_lines": K01_MAX_INLINE_LINES,
                 "max_inline_tracebacks": K01_MAX_INLINE_TRACEBACKS,
+                "max_board_post_bytes": K01_MAX_BOARD_POST_BYTES,
                 "agents_md_warn_bytes": AGENTS_MD_WARN_BYTES,
                 "agents_md_max_bytes": AGENTS_MD_MAX_BYTES,
             },
             "metrics": k01_metrics,
-            "evidence": k01_violations[:10],
+            "evidence": (k01_violations or k01_oversize_posts)[:10],
         },
         "K-02": {
             "name": "Idle/Post-Done Worker Context Bloat (CS-26)",
@@ -3174,6 +3266,7 @@ def run_scan(
                 or k04_probe_teardown_aborts
                 or k04_live_gpu_failures
                 or k04_ci_config_churn
+                or k04_env_mismatches
             ),
             "severity": "HIGH"
             if (
@@ -3183,7 +3276,17 @@ def run_scan(
                 or k04_live_gpu_failures
                 or len(k04_ci_config_churn) >= 3
             )
-            else ("MED" if (k04_multi_delta or k04_cli_timeout_retries or k04_probe_wall_overruns or k04_ci_config_churn) else "OK"),
+            else (
+                "MED"
+                if (
+                    k04_multi_delta
+                    or k04_cli_timeout_retries
+                    or k04_probe_wall_overruns
+                    or k04_ci_config_churn
+                    or k04_env_mismatches
+                )
+                else "OK"
+            ),
             "thresholds": {
                 "max_mutate_seconds": K04_MAX_MUTATE_SECONDS,
                 "max_probe_wall_seconds": K04_MAX_PROBE_WALL_SECONDS,
@@ -3200,6 +3303,7 @@ def run_scan(
                 "probe_teardown_abort_count": len(k04_probe_teardown_aborts),
                 "probe_live_gpu_failure_count": len(k04_live_gpu_failures),
                 "ci_config_churn_count": len(k04_ci_config_churn),
+                "env_mismatch_count": len(k04_env_mismatches),
             },
             "evidence": {
                 "slow_mutates": k04_slow_mutates[:10],
@@ -3210,6 +3314,7 @@ def run_scan(
                 "probe_teardown_aborts": k04_probe_teardown_aborts[:10],
                 "probe_live_gpu_failures": k04_live_gpu_failures[:10],
                 "ci_config_churn": k04_ci_config_churn[:10],
+                "env_mismatches": k04_env_mismatches[:10],
             },
         },
         "K-05": {
@@ -6159,6 +6264,223 @@ def run_self_test() -> dict[str, Any]:
             c42_repeat["triggered_ids"] == [] and c42_repeat["cursor"]["new_items_scanned"] == 0,
             "SELF_TEST_FAILED",
             f"Cycle-42 detectors re-triggered post-advance: {c42_repeat['detectors']}",
+        )
+
+        # 2z. Cycle-43 multi-col CLOSED exclusion, S193/S194/S199 K-03 patterns, & K-04 worker Python/CYA-GAP-06 env mismatches
+        c43_aud_dir = tmp / "c43_aud"
+        c43_aud_dir.mkdir()
+        (c43_aud_dir / "AUDIT-S963-R2.md").write_text(
+            "# R2 Audit\n- **Joint Adjudicated R2 Disposition:** **`NEEDS-FIX (HIGH=0, MED=3, LOW=5)`**\n"
+            "| **`H3`** | `HIGH` | **`CLOSED`** *(with `R2-M1`, `R2-L2`)* | binds `PREREG` thresholds and SASS telemetry |\n"
+            "1. R2-M1: classifier omits the 9 non-cosine KG-E4B-1 clauses.\n"
+            "2. R2-M2: --verify exits without running C++ .slgb verification.\n"
+            "3. R2-L1: eval_slgb_v3_prompt uses bare open() and _load_tensor_raw_slice lacks O_NOFOLLOW.\n",
+            encoding="utf-8",
+        )
+        (c43_aud_dir / "AUDIT-S964-R2.md").write_text(
+            "# R2 Audit\n- **Joint Adjudicated R2 Disposition:** **`PASS` (`HIGH=0, MED=2, LOW=6`)**\n"
+            "| **`L1`** | `LOW` | **`CLOSED`** | implements O_NOFOLLOW + post-read fstat |\n"
+            "1. R2-M2: eval_slqw_prompt_python omits preload validation with plain open().\n"
+            "2. R2-L5: uncaught std::stoi in CLI parser.\n",
+            encoding="utf-8",
+        )
+        (c43_aud_dir / "AUDIT-S969-R2.md").write_text(
+            "# R2 Audit\n- **Combined Adjudicated R2 Disposition:** **`NEEDS-FIX (HIGH=1, MED=3, LOW=3)`**\n"
+            "| **`H1`** | `HIGH` | `--tp` partial | **PARTIAL** |\n"
+            "1. R2-H1: cross-sequence bleed across 1D flattened packed batches.\n"
+            "2. R2-M2: mutates live weights before sync_loop_cd_buffers.\n"
+            "3. R2-M3: bypasses n_prev <= 1e-12 zero-norm Riccati damping.\n"
+            "4. R2-L2: 62-char truncated SHA in STAGE1_VERDICT.json.\n",
+            encoding="utf-8",
+        )
+        c43_brain = tmp / "c43_brain"
+        c43_board = tmp / "c43_board.jsonl"
+        c43_board.write_text(
+            json.dumps({"seq": 905, "agent": "s969-eng", "text": "@coordinator [done] Fixed.", "time": "2026-11-28 16:00:00"}) + "\n",
+            encoding="utf-8",
+        )
+        c43_eng_log = c43_brain / "conv-s969-eng" / ".system_generated" / "logs" / "transcript.jsonl"
+        c43_eng_log.parent.mkdir(parents=True)
+        c43_eng_log.write_text(
+            "\n".join(
+                [
+                    json.dumps({"step_index": 1, "type": "SYSTEM_MESSAGE", "created_at": "2026-11-28T22:01:00Z", "content": "Command exited with code 0\nModuleNotFoundError: No module named 'safetensors'"}),
+                    json.dumps({"step_index": 2, "type": "SYSTEM_MESSAGE", "created_at": "2026-11-28T22:02:00Z", "content": "Command exited with code 1\nModuleNotFoundError: No module named 'safetensors'"}),
+                    json.dumps({"step_index": 3, "type": "SYSTEM_MESSAGE", "created_at": "2026-11-28T22:03:00Z", "content": 'Command exited with code 1\n{"gap_id": "CYA-GAP-06",\n  "file": "tokenizer.json"}'}),
+                    json.dumps({"step_index": 4, "type": "PLANNER_RESPONSE", "created_at": "2026-11-28T22:04:00Z", "input_tokens": 1000, "cache_read_tokens": 1000, "tool_calls": [{"name": "post_message", "args": {"text": "@coordinator [done]"}}]}),
+                ]
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        c43_members = tmp / "c43_members.json"
+        c43_members.write_text(
+            json.dumps({"members": {"s969-eng": {"conversation_id": "conv-s969-eng", "killed": True, "phase": "KILLED", "wait_since": 905}}}) + "\n",
+            encoding="utf-8",
+        )
+        c43_wm = tmp / "c43_wm.json"
+        c43_wm.write_text(
+            json.dumps(
+                {
+                    "schema": SCHEMA_WATERMARK,
+                    "scan_count": 1,
+                    "board_seq": 900,
+                    "board_lines": 1,
+                    "transcript_line": 0,
+                    "transcript_step_index": 0,
+                    "audit_files": {},
+                    "audit_glob": "AUDIT-*.md",
+                    "last_event_timestamp": "2026-11-28T21:55:00Z",
+                    "last_finding_ids": [],
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        c43_scan = run_scan(
+            watermark_file=c43_wm,
+            board_log=c43_board,
+            members_file=c43_members,
+            audit_dir=c43_aud_dir,
+            brain_root=c43_brain,
+            skip_temp_scan=True,
+            advance=True,
+        )
+        c43_k03_pats = {x["pattern"] for x in c43_scan["detectors"]["K-03"]["evidence"]}
+        _require(
+            {"O_NOFOLLOW", "gate-or-state-bleed", "stale-results"}.issubset(c43_k03_pats)
+            and "vacuous-or-sass-gap" not in c43_k03_pats
+            and c43_scan["detectors"]["K-04"]["metrics"]["env_mismatch_count"] == 2
+            and c43_scan["detectors"]["K-04"]["triggered"] is True,
+            "SELF_TEST_FAILED",
+            f"Cycle-43 K-03/K-04 controls failed: {c43_scan['detectors']}",
+        )
+        c43_repeat = run_scan(
+            watermark_file=c43_wm,
+            board_log=c43_board,
+            members_file=c43_members,
+            audit_dir=c43_aud_dir,
+            brain_root=c43_brain,
+            skip_temp_scan=True,
+            advance=True,
+        )
+        _require(
+            c43_repeat["triggered_ids"] == [] and c43_repeat["cursor"]["new_items_scanned"] == 0,
+            "SELF_TEST_FAILED",
+            f"Cycle-43 detectors re-triggered post-advance: {c43_repeat['detectors']}",
+        )
+
+        # 2aa. Cycle-44 multi-glob S2xx support, Invalid device argument, libexec/SyntaxError/aletheia env mismatches, Partial read exclusion, oversize board post, & S199 R3/R4 K-03
+        bad_glob_rejected = False
+        try:
+            _validate_audit_glob("AUDIT-S1[6-9]*.md,")
+        except KaizenScannerError as exc:
+            if exc.code == "INVALID_AUDIT_GLOB":
+                bad_glob_rejected = True
+        _require(bad_glob_rejected, "SELF_TEST_FAILED", "empty comma sub-pattern in audit_glob failed to reject")
+
+        c44_aud_dir = tmp / "c44_aud"
+        c44_aud_dir.mkdir()
+        (c44_aud_dir / "AUDIT-S20C-EXT.md").write_text("LEGACY S20C plain open() O_NOFOLLOW\n", encoding="utf-8")
+        (c44_aud_dir / "AUDIT-S970-R3.md").write_text(
+            "# R3 Audit\n- **Joint Adjudicated R3 Disposition:** **`NEEDS-FIX (HIGH=1, MED=2, LOW=0)`**\n"
+            "| **`R2-M2`** | `MED` | **`CLOSED`** | validate_loop_cd_buffers |\n"
+            "1. R3-H1: ForwardContext query_start_loc never read so equal positions bleed <think>.\n"
+            "2. R3-M1: argparse prefix --tensor 2 passes into EXTRA.\n",
+            encoding="utf-8",
+        )
+        (c44_aud_dir / "AUDIT-S200-R1.md").write_text(
+            "# R1 Audit\n- **Joint Adjudicated R1 Disposition:** **`NEEDS-FIX (HIGH=0, MED=2, LOW=2)`**\n"
+            "1. R1-M1: first-load __init__ omits slice-dimension checks causing width-1 broadcast.\n"
+            "2. R1-L1: lacks math.isfinite(lora_alpha) and shift causes unbound variable ($# -lt 2).\n",
+            encoding="utf-8",
+        )
+        c44_brain = tmp / "c44_brain"
+        c44_board = tmp / "c44_board.jsonl"
+        c44_board.write_text(
+            json.dumps(
+                {
+                    "seq": 910,
+                    "agent": "s200-probe",
+                    "text": "@coordinator [done] OK " + ("x" * 2100),
+                    "time": "2026-11-28 17:00:00",
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        c44_log = c44_brain / "conv-s200-probe" / ".system_generated" / "logs" / "transcript.jsonl"
+        c44_log.parent.mkdir(parents=True)
+        c44_log.write_text(
+            "\n".join(
+                [
+                    json.dumps({"step_index": 1, "type": "GENERIC", "created_at": "2026-11-28T23:01:00Z", "content": "Partial read (lines 1-50 of 200).\nModuleNotFoundError: No module named 'datasets'"}),
+                    json.dumps({"step_index": 2, "type": "GENERIC", "created_at": "2026-11-28T23:02:00Z", "content": "Command exited with code 1\n/usr/bin/python3: No module named aletheia"}),
+                    json.dumps({"step_index": 3, "type": "GENERIC", "created_at": "2026-11-28T23:03:00Z", "content": "Command exited with code 126\nbash: $HOME/.local/libexec/aletheia: Is a directory"}),
+                    json.dumps({"step_index": 4, "type": "GENERIC", "created_at": "2026-11-28T23:04:00Z", "content": "Command exited with code 1\nSyntaxError: unexpected character after line continuation character"}),
+                    json.dumps({"step_index": 5, "type": "GENERIC", "created_at": "2026-11-28T23:05:00Z", "content": "Command exited with code 1\nRuntimeError: Invalid device argument"}),
+                    json.dumps({"step_index": 6, "type": "PLANNER_RESPONSE", "created_at": "2026-11-28T23:06:00Z", "input_tokens": 1000, "cache_read_tokens": 1000, "tool_calls": [{"name": "post_message", "args": {"text": "@coordinator [done]"}}]}),
+                ]
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        c44_members = tmp / "c44_members.json"
+        c44_members.write_text(
+            json.dumps({"members": {"s200-probe": {"conversation_id": "conv-s200-probe", "killed": True, "phase": "KILLED", "wait_since": 910}}}) + "\n",
+            encoding="utf-8",
+        )
+        c44_wm = tmp / "c44_wm.json"
+        c44_wm.write_text(
+            json.dumps(
+                {
+                    "schema": SCHEMA_WATERMARK,
+                    "scan_count": 1,
+                    "board_seq": 909,
+                    "board_lines": 0,
+                    "transcript_line": 0,
+                    "transcript_step_index": 0,
+                    "audit_files": {},
+                    "audit_glob": "AUDIT-S1[6-9]*.md,AUDIT-S2[0-9][0-9]*.md,AUDIT-S9[0-9][0-9]*.md",
+                    "last_event_timestamp": "2026-11-28T23:00:00Z",
+                    "last_finding_ids": [],
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        c44_scan = run_scan(
+            watermark_file=c44_wm,
+            board_log=c44_board,
+            members_file=c44_members,
+            audit_dir=c44_aud_dir,
+            brain_root=c44_brain,
+            skip_temp_scan=True,
+            advance=True,
+        )
+        c44_k03_pats = {x["pattern"] for x in c44_scan["detectors"]["K-03"]["evidence"]}
+        _require(
+            sorted(c44_scan["watermark"]["audit_files"]) == ["AUDIT-S200-R1.md", "AUDIT-S970-R3.md"]
+            and c44_scan["detectors"]["K-01"]["metrics"]["oversize_board_post_count"] == 1
+            and "gate-or-state-bleed" in c44_k03_pats
+            and c44_scan["detectors"]["K-04"]["metrics"]["env_mismatch_count"] == 3
+            and c44_scan["detectors"]["K-04"]["metrics"]["probe_live_gpu_failure_count"] == 1,
+            "SELF_TEST_FAILED",
+            f"Cycle-44 K-01/K-03/K-04 controls failed: {c44_scan['detectors']} audits={c44_scan['watermark']['audit_files']}",
+        )
+        c44_repeat = run_scan(
+            watermark_file=c44_wm,
+            board_log=c44_board,
+            members_file=c44_members,
+            audit_dir=c44_aud_dir,
+            brain_root=c44_brain,
+            skip_temp_scan=True,
+            advance=True,
+        )
+        _require(
+            c44_repeat["triggered_ids"] == [] and c44_repeat["cursor"]["new_items_scanned"] == 0,
+            "SELF_TEST_FAILED",
+            f"Cycle-44 detectors re-triggered post-advance: {c44_repeat['detectors']}",
         )
 
         # 3. Synthetic detection of ALL K-01..K-06
