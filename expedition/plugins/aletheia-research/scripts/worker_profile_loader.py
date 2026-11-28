@@ -449,6 +449,7 @@ def run_self_test() -> dict[str, Any]:
         "council-router",
         "kaizen-optimizer",
         "probe",
+        "scout",
         "shipper",
         "thin-worker",
         "verifier",

@@ -56,9 +56,12 @@ K04_MIN_DELTA_ROUNDS = 2
 K06_STALL_SECONDS = 600
 K06_RUNAWAY_ELAPSED_SECONDS = 180
 K06_RUNAWAY_RSS_MIB = 512
+K06_MONITOR_LAG_SEQS = 10
+K06_WORKER_TAIL_BYTES = 131_072
 
 _TOOL_ROLES = frozenset({"tool", "tool_result", "tool_output"})
 _SAFE_FIX_ID_RE = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9._-]{0,95}\Z")
+_SAFE_CONV_ID_RE = re.compile(r"\A[A-Za-z0-9._-]{8,96}\Z")
 _TRACK_ID_RE = re.compile(r"\b(S\d{2,4}[A-Za-z]?)\b", re.IGNORECASE)
 _DELTA_ROUND_RE = re.compile(r"(?:DELTA[-_ ]?(\d+)|round[-_ ]?(\d+))", re.IGNORECASE)
 _ISO_TS_RE = re.compile(r"(\d{4}-\d{2}-\d{2})[T ](\d{2}):(\d{2}):(\d{2})")
@@ -114,9 +117,9 @@ _PROBE_CHURN_RE = re.compile(
     re.IGNORECASE,
 )
 _PROBE_WALL_RE = re.compile(
-    r"(?:\bgpu_wall(?:_clock_s)?\s*[=:]\s*([0-9]+(?:\.[0-9]+)?)\s*s?"
-    r"(?:\s*(<=?|>=?)\s*([0-9]+(?:\.[0-9]+)?)\s*s?)?\b|"
-    r"\brun\s+took\s*`?~?([0-9]+(?:\.[0-9]+)?)\s*s?`?\s*\(`?(<=?|>=?)\s*([0-9]+(?:\.[0-9]+)?)\s*s?`?\))",
+    r"(?:\bgpu_wall(?:_clock_s|_s)?\s*[=:]\s*([0-9]+(?:\.[0-9]+)?)(?:\s*s)?"
+    r"(?:\b`?\s*\(?\s*`?\s*(<=?|>=?)\s*`?([0-9]+(?:\.[0-9]+)?)(?:\s*s)?)?\b|"
+    r"\brun\s+took\s*`?~?([0-9]+(?:\.[0-9]+)?)(?:\s*s)?`?\s*\(`?(<=?|>=?)\s*`?([0-9]+(?:\.[0-9]+)?)(?:\s*s)?`?\))",
     re.IGNORECASE,
 )
 _PROBE_TEARDOWN_ABORT_RE = re.compile(
@@ -140,7 +143,7 @@ _MUTATE_NEGATED_RE = re.compile(
     re.IGNORECASE,
 )
 _MULTI_PHASE_BRIEF_RE = re.compile(
-    r"(?:profiles/(?:verifier|probe|council-router|shipper|cartographer)\.md|"
+    r"(?:profiles/(?:verifier|probe|council-router|shipper|cartographer|scout)\.md|"
     r"Stage-[12]\s+Fortress|\bREPORT\.md\b|\bAUDIT-[A-Z0-9._-]+\.md\b)",
     re.IGNORECASE,
 )
@@ -249,6 +252,10 @@ _NON_INGEST_BRIEF_RE = re.compile(
 _QUOTA_WARN_RE = re.compile(r"\[quota\][^\n]*low on quota|quota_remaining", re.IGNORECASE)
 _QUOTA_EXHAUSTED_RE = re.compile(
     r"(?:RESOURCE_EXHAUSTED\s*\(\s*code\s*429\s*\)|Third-party\s+quota\s+reached)",
+    re.IGNORECASE,
+)
+_WORKER_BLOCKED_RE = re.compile(
+    r"(?:blocked by Gemini(?:'s|\u2019s)? filters|RESOURCE_EXHAUSTED\s*\(\s*code\s*429\s*\)|Third-party\s+quota\s+reached)",
     re.IGNORECASE,
 )
 _WORKER_ERR_NAME_RE = re.compile(r"Swarm\s+Worker\s+\(([a-z0-9][a-z0-9_-]*)\)", re.IGNORECASE)
@@ -1550,6 +1557,174 @@ def _collect_runaway_worker_procs(*, ignore_pids: set[int] | None = None) -> lis
     return found
 
 
+def _resolve_brain_root(board_log: Path | None, brain_root: Path | None) -> Path | None:
+    """Resolve `<brain>` directory from explicit override or `<brain>/<id>/.system_generated/swarm/board.jsonl`."""
+    if brain_root is not None:
+        return brain_root
+    if (
+        board_log is not None
+        and board_log.parent.name == "swarm"
+        and board_log.parent.parent.name == ".system_generated"
+    ):
+        return board_log.parent.parent.parent.parent
+    return None
+
+
+def _read_transcript_tail_events(
+    transcript_path: Path,
+    *,
+    max_bytes: int = K06_WORKER_TAIL_BYTES,
+) -> list[dict[str, Any]]:
+    """Read up to `max_bytes` trailing JSONL events from a worker transcript via `O_NOFOLLOW`."""
+    try:
+        leaf_fd = _open_regular_nofollow_fd(transcript_path, label="worker_transcript")
+    except KaizenScannerError as exc:
+        if exc.code in ("FILE_NOT_FOUND", "DIR_NOT_FOUND"):
+            return []
+        raise
+    try:
+        st = os.fstat(leaf_fd)
+        offset = max(0, int(st.st_size) - max_bytes)
+        if offset > 0:
+            os.lseek(leaf_fd, offset, os.SEEK_SET)
+        chunks: list[bytes] = []
+        total = 0
+        read_cap = max_bytes + 4096
+        while total < read_cap:
+            chunk = os.read(leaf_fd, min(_READ_CHUNK_BYTES, read_cap - total))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            total += len(chunk)
+    finally:
+        try:
+            os.close(leaf_fd)
+        except OSError:
+            pass
+
+    raw = b"".join(chunks)
+    if not raw:
+        return []
+    if offset > 0:
+        if b"\n" not in raw:
+            return []
+        raw = raw.split(b"\n", 1)[1]
+    lines = [ln for ln in raw.splitlines() if ln.strip()]
+    out: list[dict[str, Any]] = []
+    for idx, raw_line in enumerate(lines):
+        try:
+            txt = _decode_strict_utf8(raw_line, "worker_transcript_tail")
+            ev = _parse_strict_json_text(txt, "worker_transcript_tail", allow_float=True)
+        except KaizenScannerError:
+            # Tolerate a half-flushed final JSONL line on an actively writing worker.
+            if idx == len(lines) - 1:
+                continue
+            raise
+        if type(ev) is dict:
+            out.append(ev)
+    return out
+
+
+def _collect_active_worker_anomalies(
+    members: dict[str, dict[str, Any]],
+    *,
+    board_log: Path | None = None,
+    brain_root: Path | None = None,
+    head_seq: int = 0,
+    reference_epoch: int | None = None,
+    prev_board_seq: int = 0,
+    prev_event_epoch: int | None = None,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Detect silent worker filter/API crashes (active or killed in delta window) and dormant `@monitor` workers."""
+    if not members:
+        return [], []
+    eff_brain = _resolve_brain_root(board_log, brain_root)
+    candidate_members = [
+        (name, info)
+        for name, info in sorted(members.items())
+        if name != "coordinator" and not name.startswith("kaizen-")
+    ]
+    active_non_monitor_count = sum(
+        1
+        for name, info in candidate_members
+        if name != "monitor" and not (info.get("killed") is True or info.get("phase") == "KILLED")
+    )
+
+    worker_crashes: list[dict[str, Any]] = []
+    dormant_monitors: list[dict[str, Any]] = []
+    for name, info in candidate_members:
+        is_killed = info.get("killed") is True or info.get("phase") == "KILLED"
+        if is_killed and prev_board_seq <= 0 and prev_event_epoch is None:
+            continue
+        conv_id = info.get("conversation_id")
+        tail_evs: list[dict[str, Any]] = []
+        if eff_brain is not None and type(conv_id) is str and _SAFE_CONV_ID_RE.fullmatch(conv_id):
+            w_log = eff_brain / conv_id / ".system_generated" / "logs" / "transcript.jsonl"
+            tail_evs = _read_transcript_tail_events(w_log)
+        if not tail_evs:
+            continue
+
+        last_ev = tail_evs[-1]
+        last_txt = last_ev.get("content") if type(last_ev.get("content")) is str else ""
+        is_filter_or_api_crash = (
+            last_ev.get("type") == "PLANNER_RESPONSE"
+            and not last_ev.get("tool_calls")
+            and _extract_context_tokens(last_ev) == 0
+            and bool(_WORKER_BLOCKED_RE.search(last_txt))
+        )
+        is_unrecovered_quota_err = (
+            last_ev.get("type") == "SYSTEM_MESSAGE"
+            and bool(_QUOTA_EXHAUSTED_RE.search(last_txt))
+        )
+        if is_filter_or_api_crash or is_unrecovered_quota_err:
+            in_window = True
+            if is_killed:
+                crash_ts = last_ev.get("created_at")
+                crash_epoch = _parse_ts_epoch_seconds(crash_ts) if _has_tz_suffix(crash_ts) else None
+                wait_since = info.get("wait_since")
+                if prev_event_epoch is not None and crash_epoch is not None:
+                    in_window = crash_epoch > prev_event_epoch
+                elif prev_board_seq > 0 and type(wait_since) is int:
+                    in_window = wait_since > prev_board_seq
+                else:
+                    in_window = False
+            if in_window:
+                kind = "safety_filter_block" if "filter" in last_txt.lower() else "quota_or_api_block"
+                worker_crashes.append(
+                    {
+                        "agent": name,
+                        "step_index": last_ev.get("step_index"),
+                        "created_at": str(last_ev.get("created_at", "")),
+                        "kind": kind,
+                        "wake_mode": str(info.get("wake_mode", "")),
+                        "killed": is_killed,
+                    }
+                )
+
+        if not is_killed and name == "monitor" and active_non_monitor_count >= 1 and head_seq > 0:
+            last_read = info.get("last_read_seq")
+            lag_seqs = (head_seq - last_read) if type(last_read) is int else 0
+            mon_epoch: int | None = None
+            for m_ev in reversed(tail_evs):
+                m_ts = m_ev.get("created_at")
+                if _has_tz_suffix(m_ts):
+                    mon_epoch = _parse_ts_epoch_seconds(m_ts)
+                    if mon_epoch is not None:
+                        break
+            stale_s = (reference_epoch - mon_epoch) if (reference_epoch is not None and mon_epoch is not None) else 0
+            if lag_seqs >= K06_MONITOR_LAG_SEQS and stale_s > K06_STALL_SECONDS:
+                dormant_monitors.append(
+                    {
+                        "agent": name,
+                        "last_read_seq": last_read,
+                        "head_seq": head_seq,
+                        "lag_seqs": lag_seqs,
+                        "stale_seconds": stale_s,
+                    }
+                )
+    return worker_crashes, dormant_monitors
+
+
 def _classify_temp_residues(
     residues: list[dict[str, Any]],
     members: dict[str, dict[str, Any]],
@@ -1664,6 +1839,8 @@ def run_scan(
     pid_alive_fn: Any = None,
     proc_refs_fn: Any = None,
     runaway_procs_fn: Any = None,
+    worker_anomalies_fn: Any = None,
+    brain_root: Path | None = None,
 ) -> dict[str, Any]:
     """Execute one cursor-watermarked Kaizen scan over `[watermark+1 .. head]`."""
     _require(type(max_window) is int and max_window >= 0, "INVALID_MAX_WINDOW", "max_window must be non-negative int")
@@ -1741,6 +1918,10 @@ def run_scan(
     wait_intervals: list[tuple[int, int]] = []
 
     last_event_ts = prev_wm["last_event_timestamp"]
+    max_utc_epoch: int | None = (
+        _parse_ts_epoch_seconds(last_event_ts) if _has_tz_suffix(last_event_ts) else None
+    )
+    prev_event_epoch: int | None = max_utc_epoch
     prev_t_epoch: int | None = None
     prev_was_swarm_wait = False
     prev_was_parked_reply = False
@@ -1753,6 +1934,9 @@ def run_scan(
             last_event_ts = ts_str
         content_txt = ev.get("content") if type(ev.get("content")) is str else ""
         epoch = _parse_ts_epoch_seconds(ts_str)
+        if epoch is not None and _has_tz_suffix(ts_str):
+            if max_utc_epoch is None or epoch > max_utc_epoch:
+                max_utc_epoch = epoch
         is_monotonic = epoch is None or prev_t_epoch is None or epoch >= prev_t_epoch
         if epoch is not None:
             if prev_t_epoch is None:
@@ -1891,6 +2075,8 @@ def run_scan(
         raw_epoch = _parse_ts_epoch_seconds(ts_raw)
         epoch = None if raw_epoch is None else raw_epoch + (board_to_utc_shift if not _has_tz_suffix(ts_raw) else 0)
         if epoch is not None:
+            if max_utc_epoch is None or epoch > max_utc_epoch:
+                max_utc_epoch = epoch
             if prev_b_epoch is None:
                 prev_b_epoch = epoch
             elif epoch >= prev_b_epoch:
@@ -2086,6 +2272,25 @@ def run_scan(
         if len(rnds) >= K04_MIN_DELTA_ROUNDS
     ]
     k04_cli_retry_total = sum(item["count"] for item in k04_cli_timeout_retries)
+    if worker_anomalies_fn is not None:
+        k06_worker_crashes, k06_dormant_monitors = worker_anomalies_fn()
+    else:
+        k06_worker_crashes, k06_dormant_monitors = _collect_active_worker_anomalies(
+            members,
+            board_log=board_log,
+            brain_root=brain_root,
+            head_seq=head_seq,
+            reference_epoch=max_utc_epoch,
+            prev_board_seq=prev_wm["board_seq"],
+            prev_event_epoch=prev_event_epoch,
+        )
+        for crash in k06_worker_crashes:
+            if crash.get("killed") is True:
+                c_ts = crash.get("created_at")
+                c_epoch = _parse_ts_epoch_seconds(c_ts) if _has_tz_suffix(c_ts) else None
+                if c_epoch is not None and (max_utc_epoch is None or c_epoch > max_utc_epoch):
+                    max_utc_epoch = c_epoch
+                    last_event_ts = str(c_ts)
 
     k01_agents_warn = agents_md_bytes is not None and agents_md_bytes > AGENTS_MD_WARN_BYTES
     k01_agents_breach = agents_md_bytes is not None and agents_md_bytes >= AGENTS_MD_MAX_BYTES
@@ -2209,21 +2414,31 @@ def run_scan(
         },
         "K-06": {
             "name": "Silent Stall / Orphaned Temp Residue",
-            "triggered": bool(temp_residues or k06_stalls or k06_quota_stalls or k06_oom_crashes or runaway_procs),
+            "triggered": bool(
+                temp_residues
+                or k06_stalls
+                or k06_quota_stalls
+                or k06_oom_crashes
+                or runaway_procs
+                or k06_worker_crashes
+                or k06_dormant_monitors
+            ),
             "severity": "HIGH"
             if (
                 k06_quota_stalls
                 or k06_oom_crashes
+                or k06_worker_crashes
                 or any(
                     int(p.get("elapsed_seconds", 0)) >= K06_STALL_SECONDS or int(p.get("rss_mib", 0)) >= 1024
                     for p in runaway_procs
                 )
             )
-            else ("MED" if (temp_residues or k06_stalls or runaway_procs) else "OK"),
+            else ("MED" if (temp_residues or k06_stalls or runaway_procs or k06_dormant_monitors) else "OK"),
             "thresholds": {
                 "stall_seconds": K06_STALL_SECONDS,
                 "runaway_elapsed_seconds": K06_RUNAWAY_ELAPSED_SECONDS,
                 "runaway_rss_mib": K06_RUNAWAY_RSS_MIB,
+                "monitor_lag_seqs": K06_MONITOR_LAG_SEQS,
             },
             "metrics": {
                 "orphaned_temp_count": len(temp_residues),
@@ -2234,6 +2449,8 @@ def run_scan(
                 "quota_stall_count": len(k06_quota_stalls),
                 "oom_crash_count": len(k06_oom_crashes),
                 "runaway_proc_count": len(runaway_procs),
+                "silent_worker_crash_count": len(k06_worker_crashes),
+                "dormant_monitor_count": len(k06_dormant_monitors),
             },
             "evidence": {
                 "temp_residues": temp_residues[:15],
@@ -2243,6 +2460,8 @@ def run_scan(
                 "quota_stalls": k06_quota_stalls[:10],
                 "oom_crash_events": k06_oom_crashes[:10],
                 "runaway_procs": runaway_procs[:10],
+                "silent_worker_crashes": k06_worker_crashes[:10],
+                "dormant_monitors": k06_dormant_monitors[:5],
             },
         },
     }
@@ -2891,6 +3110,76 @@ def run_self_test() -> dict[str, Any]:
             f"K-04 probe wall overrun negative control failed: {wall_neg_scan['detectors']['K-04']}",
         )
 
+        wall_s_pos_board = tmp / "wall_s_pos_board.jsonl"
+        wall_s_pos_board.write_text(
+            "\n".join(
+                [
+                    json.dumps(
+                        {
+                            "seq": 314,
+                            "agent": "s908-run",
+                            "text": "@coordinator [done] KG-IA4: `gpu_wall_s=1198.793` (`>900.0s` cap -> `updates_run=0`).",
+                            "time": "2026-11-27 09:17:30",
+                        }
+                    ),
+                    json.dumps(
+                        {
+                            "seq": 315,
+                            "agent": "s908b-run",
+                            "text": "@coordinator [done] Timing: gpu_wall_clock_s=750.5s.",
+                            "time": "2026-11-27 09:17:45",
+                        }
+                    ),
+                ]
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        wall_s_pos_scan = run_scan(
+            watermark_file=tmp / "wall_s_pos_wm.json",
+            board_log=wall_s_pos_board,
+            skip_temp_scan=True,
+        )
+        _require(
+            wall_s_pos_scan["detectors"]["K-04"]["triggered"] is True
+            and wall_s_pos_scan["detectors"]["K-04"]["metrics"]["probe_wall_overrun_count"] == 2
+            and wall_s_pos_scan["detectors"]["K-04"]["evidence"]["probe_wall_overruns"][0]["seconds"] == 1198
+            and wall_s_pos_scan["detectors"]["K-04"]["evidence"]["probe_wall_overruns"][0]["budget_seconds"] == 900
+            and wall_s_pos_scan["detectors"]["K-04"]["evidence"]["probe_wall_overruns"][1]["seconds"] == 750
+            and wall_s_pos_scan["detectors"]["K-04"]["evidence"]["probe_wall_overruns"][1]["budget_seconds"] == 720,
+            "SELF_TEST_FAILED",
+            f"K-04 gpu_wall_s positive control failed: {wall_s_pos_scan['detectors']['K-04']}",
+        )
+
+        wall_s_neg_board = tmp / "wall_s_neg_board.jsonl"
+        wall_s_neg_board.write_text(
+            "\n".join(
+                [
+                    json.dumps(
+                        {
+                            "seq": 316,
+                            "agent": "s909-run",
+                            "text": "@coordinator [done] PASS: `gpu_wall_s=526.13s <= 580s`; `gpu_wall_s=800.0` (`<=900.0s` cap); `gpu_wall_budget_s=950.0`.",
+                            "time": "2026-11-27 09:18:00",
+                        }
+                    ),
+                ]
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        wall_s_neg_scan = run_scan(
+            watermark_file=tmp / "wall_s_neg_wm.json",
+            board_log=wall_s_neg_board,
+            skip_temp_scan=True,
+        )
+        _require(
+            wall_s_neg_scan["detectors"]["K-04"]["triggered"] is False
+            and wall_s_neg_scan["detectors"]["K-04"]["metrics"]["probe_wall_overrun_count"] == 0,
+            "SELF_TEST_FAILED",
+            f"K-04 gpu_wall_s negative control failed: {wall_s_neg_scan['detectors']['K-04']}",
+        )
+
         glob_aud = tmp / "glob_aud"
         glob_aud.mkdir()
         (glob_aud / "AUDIT-OLD-LEGACY.md").write_text("O_NOFOLLOW\n", encoding="utf-8")
@@ -3187,6 +3476,217 @@ def run_self_test() -> dict[str, Any]:
             and _has_brief_leak("unix_home_path=01", is_brief_msg=False) is True,
             "SELF_TEST_FAILED",
             f"K-03 brief-leak isolation failed: {bl_neg_scan['detectors']['K-03']}",
+        )
+
+        # 2k. K-06 active-worker silent safety-filter crash & dormant @monitor detection (positive + negative controls)
+        wk_brain = tmp / "wk_brain"
+        wk_coord_swarm = wk_brain / "coord_conv_0001" / ".system_generated" / "swarm"
+        wk_coord_swarm.mkdir(parents=True)
+        wk_board = wk_coord_swarm / "board.jsonl"
+        wk_board.write_text(
+            json.dumps({"seq": 20, "agent": "coordinator", "text": "Dispatch @p999-bio-scout", "time": "2026-11-27 20:10:00"}) + "\n",
+            encoding="utf-8",
+        )
+        wk_coord_t = tmp / "wk_coord_t.jsonl"
+        wk_coord_t.write_text(
+            json.dumps({"step_index": 1, "type": "PLANNER_RESPONSE", "input_tokens": 1000, "created_at": "2026-11-28T02:10:00Z"}) + "\n",
+            encoding="utf-8",
+        )
+        for cid, rows in (
+            (
+                "conv_p999_dead01",
+                [
+                    {"step_index": 0, "type": "SYSTEM_MESSAGE", "content": "New board message #20", "created_at": "2026-11-28T02:08:45Z"},
+                    {"step_index": 1, "type": "PLANNER_RESPONSE", "content": "This request was blocked by Gemini's filters. They can occasionally trigger by mistake on safe coding, security, or biology-related queries.", "created_at": "2026-11-28T02:08:53Z"},
+                ],
+            ),
+            (
+                "conv_bg_ship01",
+                [
+                    {"step_index": 0, "type": "GENERIC", "content": "Tool is running as a background task with task id: conv_bg_ship01/task-102", "created_at": "2026-11-28T02:09:00Z"},
+                    {"step_index": 1, "type": "PLANNER_RESPONSE", "input_tokens": 2000, "cache_read_tokens": 320000, "content": "Waiting for upload task-102.", "created_at": "2026-11-28T02:09:05Z"},
+                ],
+            ),
+            (
+                "conv_killed_01",
+                [
+                    {"step_index": 0, "type": "PLANNER_RESPONSE", "content": "This request was blocked by Gemini's filters.", "created_at": "2026-11-28T01:00:00Z"},
+                ],
+            ),
+            (
+                "conv_monitor_01",
+                [
+                    {"step_index": 100, "type": "PLANNER_RESPONSE", "content": "", "tool_calls": [{"name": "swarm_wait"}], "created_at": "2026-11-27T10:56:43Z"},
+                    {"step_index": 101, "type": "GENERIC", "content": "Waiting for a message that calls on you by name.", "created_at": "2026-11-27T10:56:50Z"},
+                ],
+            ),
+        ):
+            t_dir = wk_brain / cid / ".system_generated" / "logs"
+            t_dir.mkdir(parents=True)
+            (t_dir / "transcript.jsonl").write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+
+        tail_cropped = _read_transcript_tail_events(
+            wk_brain / "conv_p999_dead01" / ".system_generated" / "logs" / "transcript.jsonl",
+            max_bytes=320,
+        )
+        _require(
+            len(tail_cropped) == 1 and tail_cropped[0]["step_index"] == 1,
+            "SELF_TEST_FAILED",
+            f"tail seek line-boundary crop failed: {tail_cropped}",
+        )
+
+        wk_members = wk_coord_swarm / "members.json"
+        wk_members.write_text(
+            json.dumps(
+                {
+                    "members": {
+                        "coordinator": {"conversation_id": "coord_conv_0001", "role": "coordinator", "phase": "RUNNING", "killed": False},
+                        "p999-bio-scout": {"conversation_id": "conv_p999_dead01", "role": "worker", "phase": "RUNNING", "wake_mode": "mentions", "killed": False},
+                        "bg-shipper": {"conversation_id": "conv_bg_ship01", "role": "worker", "phase": "RUNNING", "wake_mode": "mentions", "killed": False},
+                        "old-dead-scout": {"conversation_id": "conv_killed_01", "role": "worker", "phase": "KILLED", "killed": True},
+                        "monitor": {"conversation_id": "conv_monitor_01", "role": "worker", "phase": "RUNNING", "wake_mode": "mentions", "last_read_seq": 5, "killed": False},
+                    }
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        wk_scan = run_scan(
+            watermark_file=tmp / "wk_wm.json",
+            board_log=wk_board,
+            transcript=wk_coord_t,
+            skip_temp_scan=True,
+            runaway_procs_fn=lambda: [],
+        )
+        wk_k06 = wk_scan["detectors"]["K-06"]
+        _require(
+            wk_k06["triggered"] is True
+            and wk_k06["severity"] == "HIGH"
+            and wk_k06["metrics"]["silent_worker_crash_count"] == 1
+            and wk_k06["metrics"]["dormant_monitor_count"] == 1
+            and wk_k06["evidence"]["silent_worker_crashes"][0]["agent"] == "p999-bio-scout"
+            and wk_k06["evidence"]["silent_worker_crashes"][0]["kind"] == "safety_filter_block"
+            and wk_k06["evidence"]["silent_worker_crashes"][0]["killed"] is False
+            and wk_k06["evidence"]["dormant_monitors"][0]["lag_seqs"] == 15,
+            "SELF_TEST_FAILED",
+            f"K-06 active-worker crash / dormant monitor detection mismatch: {wk_k06}",
+        )
+
+        # Positive + negative control for killed-in-window crash vs prior-window killed crash + cursor advance
+        kd_dir = wk_brain / "conv_killed_in_win" / ".system_generated" / "logs"
+        kd_dir.mkdir(parents=True)
+        (kd_dir / "transcript.jsonl").write_text(
+            "\n".join(
+                [
+                    json.dumps({"step_index": 1, "type": "SYSTEM_MESSAGE", "content": "New board message #22", "created_at": "2026-11-28T02:11:00Z"}),
+                    json.dumps({"step_index": 2, "type": "PLANNER_RESPONSE", "content": "This request was blocked by Gemini's filters.", "created_at": "2026-11-28T02:11:01Z"}),
+                ]
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        wk_board.write_text(
+            "\n".join(
+                [
+                    json.dumps({"seq": 15, "agent": "coordinator", "text": "Old dispatch", "time": "2026-11-27 20:05:00"}),
+                    json.dumps({"seq": 22, "agent": "coordinator", "text": "Dispatch @p998-killed-in-win", "time": "2026-11-27 20:11:00"}),
+                ]
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        wk_members.write_text(
+            json.dumps(
+                {
+                    "members": {
+                        "coordinator": {"conversation_id": "coord_conv_0001", "role": "coordinator", "phase": "RUNNING", "killed": False},
+                        "old-dead-scout": {"conversation_id": "conv_killed_01", "role": "worker", "phase": "KILLED", "wait_since": 10, "killed": True},
+                        "p998-killed-in-win": {"conversation_id": "conv_killed_in_win", "role": "worker", "phase": "KILLED", "wait_since": 22, "killed": True},
+                    }
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        kd_wm = tmp / "kd_wm.json"
+        kd_wm.write_text(
+            json.dumps(
+                {
+                    "schema": SCHEMA_WATERMARK,
+                    "scan_count": 1,
+                    "board_seq": 15,
+                    "board_lines": 1,
+                    "transcript_line": 1,
+                    "transcript_step_index": 1,
+                    "audit_files": {},
+                    "last_event_timestamp": "2026-11-28T02:05:00Z",
+                    "last_finding_ids": [],
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        kd_scan = run_scan(
+            watermark_file=kd_wm,
+            board_log=wk_board,
+            transcript=wk_coord_t,
+            skip_temp_scan=True,
+            runaway_procs_fn=lambda: [],
+            advance=True,
+        )
+        kd_k06 = kd_scan["detectors"]["K-06"]
+        _require(
+            kd_k06["triggered"] is True
+            and kd_k06["severity"] == "HIGH"
+            and kd_k06["metrics"]["silent_worker_crash_count"] == 1
+            and kd_k06["evidence"]["silent_worker_crashes"][0]["agent"] == "p998-killed-in-win"
+            and kd_k06["evidence"]["silent_worker_crashes"][0]["killed"] is True,
+            "SELF_TEST_FAILED",
+            f"K-06 killed-in-window crash detection mismatch: {kd_k06}",
+        )
+        kd_repeat = run_scan(
+            watermark_file=kd_wm,
+            board_log=wk_board,
+            transcript=wk_coord_t,
+            skip_temp_scan=True,
+            runaway_procs_fn=lambda: [],
+        )
+        _require(
+            kd_repeat["cursor"]["new_items_scanned"] == 0
+            and kd_repeat["detectors"]["K-06"]["metrics"]["silent_worker_crash_count"] == 0,
+            "SELF_TEST_FAILED",
+            f"killed-in-window crash re-reported after watermark advance: {kd_repeat['detectors']['K-06']}",
+        )
+        wk_board.write_text(
+            json.dumps({"seq": 20, "agent": "coordinator", "text": "Dispatch @p999-bio-scout", "time": "2026-11-27 20:10:00"}) + "\n",
+            encoding="utf-8",
+        )
+
+        # Negative control: monitor alone with zero other active workers may remain dormant cleanly
+        wk_members.write_text(
+            json.dumps(
+                {
+                    "members": {
+                        "coordinator": {"conversation_id": "coord_conv_0001", "role": "coordinator", "phase": "RUNNING", "killed": False},
+                        "monitor": {"conversation_id": "conv_monitor_01", "role": "worker", "phase": "RUNNING", "wake_mode": "mentions", "last_read_seq": 5, "killed": False},
+                    }
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        wk_mon_alone = run_scan(
+            watermark_file=tmp / "wk_wm_alone.json",
+            board_log=wk_board,
+            transcript=wk_coord_t,
+            skip_temp_scan=True,
+            runaway_procs_fn=lambda: [],
+        )
+        _require(
+            wk_mon_alone["detectors"]["K-06"]["triggered"] is False
+            and wk_mon_alone["detectors"]["K-06"]["metrics"]["dormant_monitor_count"] == 0,
+            "SELF_TEST_FAILED",
+            f"dormant monitor alone false-positived: {wk_mon_alone['detectors']['K-06']}",
         )
 
         # 3. Synthetic detection of ALL K-01..K-06

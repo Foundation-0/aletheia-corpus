@@ -41,6 +41,7 @@ Universal role-profile library and deterministic brief compiler for the `alethei
 - `council-router` — External cross-family CLI verification router (`SOP-11`)
 - `verifier` — Independent zero-shared-code adversarial tomography oracle (`R1–R7`)
 - `cartographer` — Portal-keeper, recursive link/portfolio excavator & Turn-0 interposer (`SOP-9/10/16/18/19`)
+- `scout` — Read-only Turn-0 portal & `SOP-22` `U-1..U-5` forward-unlock excavator (`SOP-9/10/16/18/19/22`)
 - `shipper` — PR/release hygiene, safety scan, and public artifact publisher (`SOP-13/14/15`)
 - `probe` — First-principles domain experiment and formal proof builder
 - `kaizen-optimizer` — Autonomous rolling-window Kaizen self-optimizer (`SOP-21` / `CS-30`)
