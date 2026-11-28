@@ -116,6 +116,7 @@ DEFAULT_ACTIVE_PR_REPOS: tuple[str, ...] = (
     "Moissanite-Labs/weft",
     "Moissanite-Labs/siliquant",
     "Moissanite-Labs/siligemma",
+    "Moissanite-Labs/silqing",
     "Moissanite-Labs/siliqwen",
     "Moissanite-Labs/warp-drive",
     "Moissanite-Labs/fractal-neural-synthesis",

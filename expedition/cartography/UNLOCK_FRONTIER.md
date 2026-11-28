@@ -1,8 +1,8 @@
 # Wave-22 Recursive Forward-Unlock Frontier (`SOP-22` / `CS-31`)
 
 - **Schema:** `aletheia.sop22.forward_unlock_tree.v1`
-- **Deterministic Payload SHA-256:** `c717f3cbfb7229b6b6785dffb6b9dedec508b2a51ac7d45b081367faab465695`
-- **Indexed Corpus Coupled Read-Only (`Track S178` + Wave-22 Winners):** `1057` `OPERATOR_CARD_V1` cards
+- **Deterministic Payload SHA-256:** `c62bbdfc5c7304fd9a9b92745ba573a7f5cc2aab924934b53555e14425086ead`
+- **Indexed Corpus Coupled Read-Only (`Track S178` + Wave-22 Winners):** `1060` `OPERATOR_CARD_V1` cards
 - **Seeds Expanded (`17`):** `track:S168`, `track:S175d`, `track:S171`, `track:S172`, `track:S173`, `track:S174`, `track:S176`, `track:S177`, `track:S178`, `track:S179`, `track:S180c`, `track:S181`, `track:S182`, `track:S183b`, `track:S184`, `track:S184b`, `portal:P212`
 - **Counts:** Depth-1=`126`, Depth-2 (`U-5`)=`497`, Total=`623` (`VERIFIED_BRIDGE=466`, `CANDIDATE_LEAD=157`, Law-5 Rejections=`40`)
 - **`U-1..U-5` Class Coverage:** `U-1` (`COMPOSITIONAL_MULTIPLY`)=`623`, `U-2` (`PARAMETER_FREE_GENERALIZATION`)=`522`, `U-3` (`CROSSOVER_HORIZON_NSTAR`)=`511`, `U-4` (`DUAL_LOCK_KEY_UNLOCK`)=`602`, `U-5` (`RECURSIVE_DEPTH2_EXPANSION`)=`497`

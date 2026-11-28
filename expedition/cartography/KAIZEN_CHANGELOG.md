@@ -984,3 +984,34 @@
 ### 4. Zero-Wait Active Status
 - **Status:** `ACTIVE` — `SOP-21 / CS-30` Cycle #27 auto-applied & verified (`post_compaction_reanchor.py` visible receipt + `| cut -c1-160` wide-line guard across `AGENTS.md`/`SKILL.md`); watermark advanced cleanly.
 - **Cursor State:** `scan_count=28`, `board_seq=4684`, `transcript_line=26487`, `transcript_step_index=26491`, `audits_pinned=31` (`AUDIT-S1[6-9]*.md`).
+
+---
+
+## Scan #29 (Cycle #28) — `kaizen-c28-clean-noop-k02-advisory` (`2026-11-28T07:19Z`)
+
+### 1. Problem Identified + Evidence
+- **Window Scanned (`[watermark + 1 .. head]`):**
+  - Board (`board.jsonl`): `seq 4685..4692` (`8` msgs: `#4685` `kaizen-v27`, `#4686` `p233-math-loop-scout`, `#4687` `p233-sys-stack-scout`, `#4688`/`#4690`/`#4692` `@coordinator` briefs, `#4689` `cartographer-p82`, `#4691` `corpus-p82`; `prev_seq=4684`)
+  - Coordinator transcript (`transcript.jsonl`): `lines 26488..26563` (`76` events, `prev_line=26487`, `step_index=26567`)
+  - Audit reports (`verification/reports/AUDIT-S1[6-9]*.md`): `0` new reports (`31` total pinned; `84` total new items scanned)
+- **Quantitative Findings (`5/6` detectors `OK`; `K-02` `MED` advisory-only -> clean `NO_OP` scan):**
+  - **`K-01` Inline Coordinator Bloat (`OK`):** `0/31` tool events violated (`max_bytes=3,214 <= 4,096`, `max_lines=19 <= 40`, `inline_script_count=0`, `inline_traceback_count=0`, `rules/AGENTS.md` `22,794 B < 23,500 B` warn / `< 24,000 B` cap, `+1,206 B` headroom); Cycle #27 `| cut -c1-160` wide-line guard held cleanly across `6` bounded GPU/host checks.
+  - **`K-02` Context Growth (`MED`, advisory-only):** `high_token_step_count=1`, `peak_context_tokens=151,538` (`line 26562`, `step_index=26566`, `2,169` input + `149,369` cache_read just crossing `150,000` on `@kaizen-v28` dispatch/park), `compact_recommended=true`, `compaction_checkpoint_count=0`, `unretired_done_count=0` (`kaizen-v27`, `p233-math-loop-scout`, `p233-sys-stack-scout`, `cartographer-p82`, `corpus-p82` all closed via `post_message` + `swarm_wait` and retired via `swarm kill`; `silqing-s2-gpu` actively running in `track-s185b-silqing-formb-s2/`, untouched), `quota_warning_count=0`, `quota_exhausted_count=0`.
+  - **`K-03`/`K-04`/`K-05`/`K-06` (`ALL OK`):** `0` recurring audit patterns or brief leaks (`K-03`); `0` slow mutates / multi-delta tracks / CLI timeout retries / probe rerun churn / wall overruns / teardown aborts (`K-04`); `0` `K-05` depth-0/interposition misses (`P233a..g` excavated under `SOP-9/10/16/18/19/22` and folded in Pass 82); `0` silent stalls (`4` wait gaps covered: `966s`/`719s` transcript, `1,362s`/`753s` board), `0` silent worker crashes, `0` dormant monitors, `0` OOM crashes, `0` runaway `/proc` processes (`runaway_proc_count=0`), `0` active/orphaned `/dev/shm` or `$HOME/.cache/aletheia-snaps/` residues (`0 B`, `K-06`).
+
+### 2. Implemented Fix + Verification + Rollback
+- **Fix Applied (`kaizen-c28-clean-noop-k02-advisory`, `0` code/plugin edits):** `NO_OP` — delta window has `0` actionable code, profile, or temp-residue defects; zero plugin or workspace code files were mutated and active WIP `track-s185b-silqing-formb-s2/` was left completely untouched.
+- **Watermark Advanced:** `cartography/kaizen_watermark.json` (`3f41ae0b2004688ebdd77b05fca9ef2b0800a8d193c57ac388e75d5bb8d6e507`, `4,951 B`, `scan_count=29`, `board_seq=4692`, `transcript_line=26563`, `transcript_step_index=26567`, `audits_pinned=31`, `last_finding_ids=["K-02"]`).
+- **Verification Gates (`0` errors, `0` warnings):**
+  - `3x -I` bit-identical parity (`-I -B`, `-I -O -B`, `-I -B -W error`): `kaizen_session_scanner.py --self-test` (`7e2af409f8e8e75688109d554d02fab6560e4ccfd2b4f26481a48744230c7d68` x3), `worker_profile_loader.py --self-test` (`64ac48b0f99f723013943eecc4d12ea9dd3eb81fc660fbb776f6a4f00ed057d0` x3), `post_compaction_reanchor.py --self-test` (`0f35c66d3cc62b6090d0f92978e19c0eb29c5611f5924026e06de05cd807d2aa` x3) & zero-arg (`ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356` x3), `host_resource_guard.py --self-test` (`1271a10c624fa7af035544d177c801d60a1b5c969e23647fdd08b815ad3a9195` x3); post-advance `--no-temp-scan` dry-run `new_items_scanned=0`.
+  - `PYTHONPATH=$HOME/Projects/expedition/publish/aletheia-s168-velocity-engine python3 -B -m aletheia audit-check <SINGLE_PATH> --safety-scan --strict-unseeded --strict-ancestors`: **`PASS`** across all `22/22` files in `aletheia-research`, `cartography/kaizen_watermark.json`, & `cartography/KAIZEN_CHANGELOG.md` (`0` leaks, `0` CRLF, `0` safety/ancestor findings).
+  - `agy plugin validate --strict $HOME/.gemini/config/plugins/aletheia-research`: **`PASS`** (`0` errors, `0` warnings), `PYCACHE=0`.
+- **Rollback:** `NO_OP` (`0` plugin/source files modified; prior cursor `scan_count=28`, `board_seq=4684`, `transcript_line=26487`, `transcript_step_index=26491`, SHA-256 `218d856d7e3b372c70e756ac20d3e181df288113dfc26fc67daad2021152d5b1`).
+
+### 3. Alternative Options (B / C)
+- **Option B (`Execute Coordinator /compact Between Waves`):** Run manual `/compact` on `@coordinator` (`151,538` peak tokens `> 150K`, `compact_recommended=true`) before launching the next heavy wave (`S185b` fold / Gemma V2 follow-on) to reset `K-02` to `OK`.
+- **Option C (`Cycle #27 --append-changelog Helper`):** Optionally add an atomic `--append-changelog` helper to `kaizen_session_scanner.py` (with built-in `unix_home_path`/LF guard) during the next substantive scanner change.
+
+### 4. Zero-Wait Active Status
+- **Status:** `ACTIVE` — `SOP-21 / CS-30` Cycle #28 verified clean `NO_OP` (`5/6` `OK`, `K-02` `MED` advisory-only, `0` code mutations); watermark advanced cleanly.
+- **Cursor State:** `scan_count=29`, `board_seq=4692`, `transcript_line=26563`, `transcript_step_index=26567`, `audits_pinned=31` (`AUDIT-S1[6-9]*.md`).
