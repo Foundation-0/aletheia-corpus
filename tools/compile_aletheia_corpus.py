@@ -202,6 +202,7 @@ TORUS_TRACK_PREFIXES: tuple[str, ...] = (
 WIP_TRACK_PREFIXES: tuple[str, ...] = (
     "track-s175f-",
     "track-s187-",
+    "track-s188-",
 )
 WIP_SCRATCH_WAVE22_DIRS: frozenset[str] = frozenset()
 NO_BINARY_PDF_PORTAL_PREFIXES: tuple[str, ...] = (
@@ -234,6 +235,9 @@ MANAGED_TOP_DIRS: tuple[str, ...] = (
 CARRY_FORWARD_EXPEDITION_SUBTREES: tuple[str, ...] = (
     "symbiosis/round3",
     "symbiosis/round4",
+)
+CARRY_FORWARD_MISSING_FILE_SUBTREES: tuple[str, ...] = (
+    "standalone-projects/silikernels",
 )
 
 
@@ -1118,7 +1122,19 @@ class CorpusBuilder:
             require_ok(src.is_dir(), "MISSING_PUBLISH_ALETHEIA", f"missing {src}")
             self._copy_filtered_tree(src, f"expedition/publish/{sub_name}", "expedition")
 
-        for standalone_name in ("holoemit", "holosphere", "silikernels", "silisense", "silqing"):
+        for standalone_name in (
+            "holoemit",
+            "holosphere",
+            "siligemma",
+            "silikernels",
+            "sililoop",
+            "siliquant",
+            "silisense",
+            "silistack",
+            "silitok",
+            "silitrain",
+            "silqing",
+        ):
             standalone_src = self.expedition_root.parent / standalone_name
             if standalone_src.is_dir() and not is_private_isolated_segment(standalone_name):
                 if (standalone_src / ".git").exists():
@@ -1134,7 +1150,7 @@ class CorpusBuilder:
                         "expedition",
                     )
 
-        for pub_name in ("siligemma", "siliqwen"):
+        for pub_name in ("siliqwen",):
             pub_src = self.expedition_root.parent / "publish" / pub_name
             if pub_src.is_dir() and not is_private_isolated_segment(pub_name):
                 if (pub_src / ".git").exists():
@@ -1163,12 +1179,72 @@ class CorpusBuilder:
         require_ok(self.plugin_root.is_dir(), "MISSING_PLUGIN_DIR", f"missing {self.plugin_root}")
         self._copy_filtered_tree(self.plugin_root, "expedition/plugins/aletheia-research", "expedition")
 
+    def _carry_forward_tree_prefix(
+        self,
+        resolved_ref: str,
+        tree_prefix: str,
+        *,
+        skip_paths: set[str] | None = None,
+    ) -> None:
+        ls_proc = subprocess.run(
+            ["git", "-C", str(self.corpus_root), "ls-tree", "-r", "-z", resolved_ref, "--", tree_prefix],
+            capture_output=True,
+            check=False,
+        )
+        if ls_proc.returncode != 0 or not ls_proc.stdout:
+            return
+        restored_count = 0
+        for entry in ls_proc.stdout.split(b"\x00"):
+            if not entry:
+                continue
+            meta_part, _, path_b = entry.partition(b"\t")
+            parts = meta_part.decode("ascii", errors="strict").split()
+            if len(parts) != 3 or parts[1] != "blob":
+                continue
+            mode_str, _, blob_oid = parts
+            rel_path = path_b.decode("utf-8", errors="strict")
+            if skip_paths is not None and rel_path in skip_paths:
+                continue
+            segs = rel_path.split("/")
+            if any(
+                s in EXCLUDED_DIR_NAMES or s.startswith("intake-") or is_private_isolated_segment(s)
+                for s in segs[:-1]
+            ):
+                self._note_excluded("carry_forward:forbidden_dir")
+                continue
+            fname = segs[-1]
+            if is_excluded_secret_filename(fname) or is_private_isolated_segment(fname):
+                self._note_excluded("carry_forward:forbidden_file")
+                continue
+            if fname.lower().endswith(EXCLUDED_FILE_SUFFIXES):
+                self._note_excluded(f"carry_forward:ext:{Path(fname).suffix.lower()}")
+                continue
+            cat_proc = subprocess.run(
+                ["git", "-C", str(self.corpus_root), "cat-file", "blob", blob_oid],
+                capture_output=True,
+                check=False,
+            )
+            require_ok(cat_proc.returncode == 0, "CARRY_FORWARD_CAT_FAIL", f"git cat-file failed for {rel_path}")
+            raw = cat_proc.stdout
+            if is_elf_bytes(raw):
+                self._note_excluded("carry_forward:elf_binary")
+                continue
+            is_exec = mode_str == "100755" and fname.endswith((".sh", ".py"))
+            self._emit_bytes(rel_path, "expedition", raw, executable=is_exec)
+            restored_count += 1
+        if restored_count > 0:
+            self.carried_forward_subtrees.append({
+                "subtree": tree_prefix,
+                "source_commit": resolved_ref,
+                "files_carried_forward": restored_count,
+            })
+
     def _carry_forward_missing_expedition_subtrees(self) -> None:
         """
         Losslessly carry forward historical slim-migrated expedition subtrees
-        (e.g. `symbiosis/round3`, `symbiosis/round4`) from `self.carry_forward_ref`
-        when absent from local disk, passing every blob through the exact same
-        exclusion and secret/privacy scrubbing pipeline.
+        (e.g. `symbiosis/round3`, `symbiosis/round4`) and missing PR-branch files
+        from `self.carry_forward_ref` when absent from local disk, passing every
+        blob through the exact same exclusion and secret/privacy scrubbing pipeline.
         """
         if not self.carry_forward_ref or not (self.corpus_root / ".git").exists():
             return
@@ -1185,57 +1261,15 @@ class CorpusBuilder:
             local_dir = self.expedition_root / sub_rel
             if local_dir.is_dir():
                 continue
-            tree_prefix = f"expedition/{sub_rel}"
-            ls_proc = subprocess.run(
-                ["git", "-C", str(self.corpus_root), "ls-tree", "-r", "-z", resolved_ref, "--", tree_prefix],
-                capture_output=True,
-                check=False,
+            self._carry_forward_tree_prefix(resolved_ref, f"expedition/{sub_rel}")
+
+        emitted_rels = {r.rel_path for r in self.records}
+        for sub_rel in CARRY_FORWARD_MISSING_FILE_SUBTREES:
+            self._carry_forward_tree_prefix(
+                resolved_ref,
+                f"expedition/{sub_rel}",
+                skip_paths=emitted_rels,
             )
-            if ls_proc.returncode != 0 or not ls_proc.stdout:
-                continue
-            restored_count = 0
-            for entry in ls_proc.stdout.split(b"\x00"):
-                if not entry:
-                    continue
-                meta_part, _, path_b = entry.partition(b"\t")
-                parts = meta_part.decode("ascii", errors="strict").split()
-                if len(parts) != 3 or parts[1] != "blob":
-                    continue
-                mode_str, _, blob_oid = parts
-                rel_path = path_b.decode("utf-8", errors="strict")
-                segs = rel_path.split("/")
-                if any(
-                    s in EXCLUDED_DIR_NAMES or s.startswith("intake-") or is_private_isolated_segment(s)
-                    for s in segs[:-1]
-                ):
-                    self._note_excluded("carry_forward:forbidden_dir")
-                    continue
-                fname = segs[-1]
-                if is_excluded_secret_filename(fname) or is_private_isolated_segment(fname):
-                    self._note_excluded("carry_forward:forbidden_file")
-                    continue
-                if fname.lower().endswith(EXCLUDED_FILE_SUFFIXES):
-                    self._note_excluded(f"carry_forward:ext:{Path(fname).suffix.lower()}")
-                    continue
-                cat_proc = subprocess.run(
-                    ["git", "-C", str(self.corpus_root), "cat-file", "blob", blob_oid],
-                    capture_output=True,
-                    check=False,
-                )
-                require_ok(cat_proc.returncode == 0, "CARRY_FORWARD_CAT_FAIL", f"git cat-file failed for {rel_path}")
-                raw = cat_proc.stdout
-                if is_elf_bytes(raw):
-                    self._note_excluded("carry_forward:elf_binary")
-                    continue
-                is_exec = mode_str == "100755" and fname.endswith((".sh", ".py"))
-                self._emit_bytes(rel_path, "expedition", raw, executable=is_exec)
-                restored_count += 1
-            if restored_count > 0:
-                self.carried_forward_subtrees.append({
-                    "subtree": tree_prefix,
-                    "source_commit": resolved_ref,
-                    "files_carried_forward": restored_count,
-                })
 
     def _compile_publish_branches_index(self) -> None:
         pub_root = self.expedition_root / "publish"
@@ -1672,6 +1706,7 @@ class CorpusBuilder:
             "sync-s20-s185-wave22-pass82": "Incremental Rule-8 Sync Snapshot (25 Agents + Complete Contiguous Track S20a..S185 incl. Track S185 Stage-1 Complete [EXP-Q83 Silqing Form B: 32/32 <=48-reg 0 B-spill 0 LDL/STL sm_86, 0.0 GPU-vs-AVX-512 parity, 0-ULP tree_reduce, 3/3 SEC+DED+1/1 IRIS, 11.239 GiB .slqi, B=1 K=3 21.39 tok/s (5.93x vs Form A) / 2.4799 J/tok (-78.7%) / 91.71% HYST_2 hit / 6.186 GiB VRAM UNCONTROLLED_LAPTOP_NOT_CLAIMED, K=4 CD 1.490->1.035 / WT2 2.886->2.686 / l17_cos -0.0008->+0.843, honest FAIL KG-SQB1..4 -> spawned Stage-2 Track S185b] + Portals 234-240 [P233a..g PORTALS_P233_MATH_LOOP.md & p233_math_link_dag.json (37n/37e: WMDP++ Boundary/PAIR, LuminaBench 9 Lean 4.33.1 solves, dlouapre norm gate + Goodfire d_2027 FP32 + GLM-5.4 Sparse-KV, Apple LoopCD-Hidden 1.000x/9.2 KiB, EXP-Q85a..g) + PORTALS_P233_SYS_STACK.md & p233_sys_link_dag.json (34n/33e: endpointmaxxing S_TILE=8 1.87 tok/J @ 220W/EMX-GW/FusedMHC/MaleCNS, llama.cpp v1.1.0 ClassLRU+cpu_share o Monna 2^7/#33207 SWAR/pure-Q #15550 Pareto BPW/#26348 VNNI, unsloth #2921 sm_86 64-row cutoff/#401 __fmul_rn/#448 F32/sm80+sm89 spill wall, EXP-Q86a..g)] + PI_ROADMAP_DIRECTIVE_V2.md [skip P232a..c; S185b -> Silqing V1 pre-audit -> Silqing V2 S186 + single R5 audit -> SiliGemma V2 S187 + audit -> SiliSphere/E4B/math/connectome] [active WIP track-s185b-* & superseded track-s175f-* excluded] + Kaizen #25-#27 [scan_count=28, kaizen_watermark b4684 / t26487, 31 audits, silent_completion + cut -c1-160 + visible receipt guard] + Hyperspheric Fold Pass 82 [Portals 1-240, 935 Web Nodes, 106,079 Cross-Org Edges, 44,072 SOP-16, 988 RAG Nodes Pinned, UNLOCK_TREE 1,057 Cards / 17 Seeds / 623 Paths, UNLOCK_FRONTIER.md, VALUE_CAPTURE_LEDGER v1.2.76 (217 tracks, 308 repos, 45 HF, 249 queue), SHARED_WORKSPACE.md, UNIFIED_OPERATOR_ATLAS sec 6.85, EXPERIMENTATION_QUEUE.md, frontier_portals.md, AUDIT_LOG.md] + Living Docs)",
             "sync-s20-s185b-wave22-pass83": "Incremental Rule-8 Sync Snapshot (25 Agents + Complete Contiguous Track S20a..S185b incl. Milestone 5 Silqing V1 Stage-2 Complete [Track S185b EXP-Q83b: KG-SQB1 PASS (B=1 8.58e-6 1/1, B=16 5.74e-4 16/16, VRAM 6.181 GiB, 0 dyn/SECDED, <=48-reg 0 B-spill 0 LDL/STL across 37+129 kernels, 0-ULP tree_reduce, 0.0 AVX-512 parity, 3/3 SEC+DED+1/1 IRIS), B=1 K=3 45.66 tok/s (12.66x Form A) / 1.6746 J/tok (-85.6%) / 76.44 W / 75.0 C, B=1 K=1 95.97 tok/s, B=16 K=3 151.45 tok/s (0.5115 J/tok, UNCONTROLLED_LAPTOP_NOT_CLAIMED), HYST_2 94.79% hit / 95.20% chatter cut / 90.03% recall, Riccati K=3 drift=0.0 / K=4 rho=0.3485 / L17_cos=0.9179 / WT2=2.6438 / CD=0.9671, Law-4 honest ceilings -> spawned Track S186 Silqing V2] + LIVE Public Ships [ahrazzle/Silqing @ 5bce2997f244 (Apache-2.0, 12.09 GB, 8/8 SHA256SUMS OK, GATE_INTERNAL_IDS=PASS, SiliQuant Flagships pos 2, Pre-Audit V1) + Moissanite-Labs/silqing @ 9fa33b768b (isPrivate=false, CI #46123082189 & CodeQL #46123082213 PASS 0 alerts, Issue #1 OPEN)] [active WIP track-s186-* & superseded track-s175f-* excluded] + Kaizen #28 [scan_count=29, kaizen_watermark b4692 / t26563, 31 audits, clean NO_OP, 5/6 OK, K-02 151,538 tok advisory] + Hyperspheric Fold Pass 83 [Portals 1-240, 938 Web Nodes, 106,950 Cross-Org Edges, 44,218 SOP-16, 991 RAG Nodes Pinned, UNLOCK_TREE 1,060 Cards / 17 Seeds / 623 Paths, UNLOCK_FRONTIER.md, VALUE_CAPTURE_LEDGER v1.2.77 (218 tracks, 309 repos, 46 HF, 249 queue), SHARED_WORKSPACE.md, UNIFIED_OPERATOR_ATLAS sec 6.86, EXPERIMENTATION_QUEUE.md, AUDIT_LOG.md] + Living Docs)",
             "sync-s20-s186b-wave22-pass84": "Incremental Rule-8 Sync Snapshot (25 Agents + Complete Contiguous Track S20a..S186b incl. Track S186 Silqing V2 [V2_VERDICT f00841aa: KG-SQB2 PASS stall 0.2712 / chatter 97.41% / hit 94.58% / recall 89.96% / SWAR127 cold_cpu 34.56 ms, B=16 2.88e-4, s97_leak 1.81e-7, K=5 rho 0.5600 < 0.618, Goodfire d_2027 38.34x, hot_moe 90.62 ms -> spawned S186b] + Track S186b Silqing V2.1 Pareto Fusion & 15-Item R2 Hardening [V2_1_VERDICT 1079c2c9: restored IMMA K=64 hot_moe 51.55 ms, B=1 9.06e-6 / B=16(seq_pos=0) 3.36e-4, 6.179 GiB VRAM, 39/135/135 <=48-reg 0 B-spill/LDL/STL sm_86, B=1 K=3 46.16 tok/s (12.79x Form A, 1.6578 J/tok), B=1 Adapt 61.81 tok/s (2.05x V1), B=1 K=1 91.34 tok/s, B=16 K=3 151.26 tok/s (0.4998 J/tok / 2.0008 tok/J, UNCONTROLLED_LAPTOP_NOT_CLAIMED), K=4 WT2=2.6194 / CD=0.9660 / GSM=1.3874 (>1.2832 FAIL)] + 2-CLI Non-Claude R5 Audit & 15-Item R2 Hardening [AUDIT-S185-S186B-SILQING-V2.md 8af33fb2 NEEDS-FIX 4H/7M/4L -> all 15 remediated CPU+SASS-verified (p223c reclassified null/KG-SQB1=false pending 1 post-S187 GPU re-check); Moissanite-Labs/silqing#2 @ b3ce9d9235 CI #46134353597 + CodeQL #46134353618 4/4 GREEN, 309-entry .so+bench SASS PASS; ahrazzle/Silqing @ 63a3f26e08 GATE_INTERNAL_IDS=PASS, 8/8 SHA256SUMS OK, SiliQuant Flagships pos 2] [active WIP track-s187-* & superseded track-s175f-* excluded] + Kaizen #29-#31 [scan_count=32, kaizen_watermark 8997fabc b4722/t26784, 32 audits, profiles/engineer.md, host_resource_guard.py --timeout-seconds, vibe parallel read_file batching, <=20L wide-readfile guard, K-04/K-06 scanner detectors] + Hyperspheric Fold Pass 84 [Portals 1-240, 941 Web Nodes, 107,553 Cross-Org Edges, 44,334 SOP-16, 994 RAG Nodes Pinned, UNLOCK_TREE 1,063 Cards / 17 Seeds / 623 Paths, UNLOCK_FRONTIER.md, VALUE_CAPTURE_LEDGER v1.2.78 (220 tracks, 309 repos +silqing#1, 46 HF, 249 queue), SHARED_WORKSPACE.md, UNIFIED_OPERATOR_ATLAS sec 6.87, EXPERIMENTATION_QUEUE.md, AUDIT_LOG.md] + Living Docs)",
+            "sync-s20-s186b-wave22-pass85": "Incremental Rule-8 Sync Snapshot (25 Agents + Complete Contiguous Track S20a..S186b incl. 8-Layer Moissanite-Labs Stack [SILISTACK_REPO_ARCHITECTURE_PLAN a0523ee2: 4 NEW repos silitrain 732a7b6296, silitok 28753d4af9, sililoop bfad53c5f9, silistack 73b7004956 (isPrivate=false, Apache-2.0, CI+CodeQL PASS, Issue #1 OPEN) + 3 sync PRs siliquant#129 0bb9f6efb9, silikernels#16 79edc9e220, silisense#11 144c1b93dd] + Silqing V2 Post-R2 Live GPU & HIGH=0 R2 Re-Audit [V2_1_VERDICT b3c2849a: 46.38 tok/s B=1 K=3, 60.93 Adapt, 85.60 K=1, 144.13 B=16 K=3 UNCONTROLLED_LAPTOP_NOT_CLAIMED, 96.22% filtered chatter, 95.07% hit, 31.65% stall, 3/3 traps, 309 SASS PASS, silqing#2 @ 4fd54762 7/7 GREEN, ahrazzle/Silqing @ 2303a7aa; AUDIT-S185-S186B-SILQING-V2-R2.md 698016b8 NEEDS-FIX HIGH=0/MED=2/LOW=4 11/15 closed] + SiliGemma V2 Initial HF & R5 Audit [ahrazzle/SiliGemma-2.0 @ ee0893bc9c Flagships pos 1, AUDIT-S187-SILIGEMMA-V2.md 4b8a03d7 FAIL/NEEDS-FIX 7H/9M/6L, BRIEF_S187_R2_SILIGEMMA_V2_FIX.md da74e5dc] + PI_INSIGHT_S188_CELLULAR_WEIGHT_TESSELLATION.md [2332a389] [active WIP track-s187-*, track-s188-*, & superseded track-s175f-* excluded] + Kaizen #32-#33 [scan_count=34, b4751/t26975, 34 audits, AST+dry-run preflight, CodeQL default-setup guard, self-match-audit-gap] + Hyperspheric Fold Pass 85 [Portals 1-240, 952 Web Nodes, 110,287 Cross-Org Edges, 44,603 SOP-16, 1,005 RAG Nodes Pinned, UNLOCK_TREE 1,074 Cards / 17 Seeds / 623 Paths, UNLOCK_FRONTIER.md, VALUE_CAPTURE_LEDGER v1.2.79 (221 tracks, 316 repos, 48 HF, 250 queue), org_Moissanite-Labs_public.jsonl, SHARED_WORKSPACE.md, UNIFIED_OPERATOR_ATLAS sec 6.88, EXPERIMENTATION_QUEUE.md, AUDIT_LOG.md] + Living Docs)",
             "stage2-dryrun": "Stage 2 Dry-Run Snapshot (20 Agents + Track S19a..S19d, Pre-Final Freeze)",
             "stage1": "Stage 1 Snapshot (Pre-Torus Integration)",
         }
@@ -1701,7 +1736,7 @@ class CorpusBuilder:
             "swarm": "Verbatim `board.jsonl`, `members.json`, `swarm.json` at recorded cutoff seq",
             "transcripts": "Both `transcript.jsonl` and `transcript_full.jsonl` for all archived swarm agents",
             "tasks": "All coordinator `task-*.log` runs (incl. East-Asia DeepSeek/GLM/Muse Zone-B runs) + `learning_proposal`",
-            "expedition": "All authored expedition tracks (`track-s15c..s18`, `track-s20a..s186b` incl. `S166` [`aletheia#132` `15/15` CI GREEN, Delta-6 `PASS 0/0/0`], `S167` [Delta-2 `PASS 0/0/8`, `siliquant#128` `5/5` CI GREEN], `S168` [`aletheia#133` `15/15` CI GREEN, Delta-5 `PASS 0/0/7`, `14/14` Lean `4.36.0`], `S168b` [`EXP-Q56b`], `S169`/`S169b` [Stage-1 EEG Kills + `94.35%` Krein], `S170` [`EXP-Q62a..c` `3/3 PROMOTE`], `S171` [`EXP-Q61a/b`], `S172` [`KG-A1` `3.0 bpw` KL `rho=+0.7339` & `EXP-Q63b` `PROMOTE`], `S173` [`EXP-Q64a/b` `2/2 PROMOTE`], `S174` Stage-1/Stage-2 [`EXP-Q60a/b` Delta-3 `PASS 0/0/5`, `continuum#13` `6/6` CI GREEN], `S175` [`EXP-Q55` `KG-3 PASS`], `S175b` [`EXP-Q55b` `KG-E3 PASS`], `S175c` [`EXP-Q55c` `KG-L1 PASS` zero-backprop `7/7`], `S175d` [`EXP-Q55d` `2/2 PROMOTE`, `126.6%` mid-stack], `S175e` [`EXP-Q55e` `PARTIAL_PROMOTE_SELECTIVE`, `KG-S1 PASS`/`KG-S2 KILL`], `S176` [`EXP-Q52a/b` `PROMOTE`], `S177` [`EXP-Q71a/b/c` `3/3 PROMOTE` fluid/PLC flow engine], `S178` [`EXP-Q72a/b/c` `3/3 PROMOTE` `20/20` Convergence Engine + `ULTIMATE_FORM_BLUEPRINT.md`], `S179` [`EXP-Q73a..d` tomography `C1` `+0 B` `101.8%`, `BLOCKH4=CONFIRMED`, `D1` `10.16%`, Gemini-clean], `S180`/`S180b` [`EXP-Q74a..d` `SiliNative`/`HoloSphere-V5` `16/16` `0 B`-spill, `4.38e-8` Woodbury, `1,443.55 tok/s` `sm_86`, `0.6687 ms` boot], `S180c` [`EXP-Q74e` `PROMOTE_ALL_TO_STAGE2`, hoisted `256 B` Woodbury, `HoloSphere-V5 6L` `1,894.91 tok/s`, `1.4915x` `0.0`-err frozen `L0..9` hoist], `S181` [`EXP-Q75a..c` `2I` 11-design, `240/240` `E_8`, `0.0` ES var, `Phi_d` QMC], `S182` [`EXP-Q76a/b` `Gemma-4-E2B-it` prep, `276` live linears `A_16-BlockH4`, `QWEN_TO_GEMMA4_FUNCTOR_FULL.md`, `PRE_COMPACTION_GOLDMINE_TURNS.md`], `S182b`/`S182b2`/`S182b3`/`S182b4` [Milestone 2 COMPLETE `Gemma-4-E2B-it` Form A, `bos=2` fix, `H1_L10_27_Anchor` `CD 1.3979->1.2532` `p=1e-4`], `S182c`/`S182e`/`S182f`/`S182g` [Milestone 1 LIVE `SiliQwen 1.0` `ahrazzle/SiliQwen-1.0 @ 6b7ea258` + `Moissanite-Labs/siliqwen @ 391e8e5ae4` CI GREEN Issue `#1`, `WT2_PPL=13.9783`, `GSM8K=0.62318/9.38%`, `CD=0.52415`, `0` SECDED, `S182g` `CD=0.51340/7.03%`], `S182d` [`EXP-Q78c` `DESIGN_S182D_SILILOOP.md`], `S183` [`EXP-Q77` `Inkling-2-Mini` pure-`Q` roofline], `S183b` [`EXP-Q77b` `Inkling-2-Mini` `A_16-BlockH4` `3.18x–5.29x` > RTN, `2.5836 GiB` RSS H1 stream + `INKLING2_DEEP_FUSION_PLAN.md`], `S183c`/`S183d` [Milestone 4 LIVE & Audited `Inkling-2-Mini` Form A `ahrazzle/SiliInkling-2-Mini-FormA @ b240c53ef5b82a83226eb12a900d6a6ae2d59ee6`, `10.8829 GiB` `0` SECDED `168` BF16, `HYST_2` `86.07%`, `15` full-orbit `[6..17]` ES updates `K=3` CD `25%->50%` GSM `0%->50%`, pre-hardening NVML `3.608 tok/s` / `11.668 J/tok` / `42.103 W` / `63 C` `UNCONTROLLED_LAPTOP_NOT_CLAIMED`, receipt `ec28dd63...`], `S184` [Milestone 3 Stage-1 `EXP-Q81` `SiliGemma-Native sm_86` Form B: `KG-GFB2 PASS` `20/20`, `KG-GFB4 PASS` `0 B`-KV `L25..33` `K=2` `WT2 -0.2079`], `S184b` [Milestone 3 Stage-2 `EXP-Q81b` `SiliGemma 1.0` `sm_86`: `KG-GFB1 PASS` `dp4a22` `6.509e-5` / `cos=0.9999999999993` / `2.33 GiB @ 128K` / `0.802%` PLE stall, `KG-GFB2 PASS` `33/33` `<=48`-reg `0 B`-spill / `1.89%` Woodbury, `KG-GFB4 PASS` Joint `H1 x L25..33 K=2` `WT2 128.413` / `GSM -0.2559` `p=9.999e-5`, `B=16` `873.20 tok/s` `3.87x`, honest `KG-GFB3` `B=1` `135.02 tok/s` `FAIL`], `S185` [Stage-1 `EXP-Q83` `Silqing` Form B: `32/32` `<=48`-reg `0 B`-spill `sm_86`, `0.0` `AVX-512` parity, `3/3` SEC+DED+`1/1` IRIS, `11.239 GiB` `.slqi`, `B=1 K=3 21.39 tok/s` / `2.4799 J/tok` / `91.71%` `HYST_2` / `6.186 GiB` VRAM `UNCONTROLLED_LAPTOP_NOT_CLAIMED`, `K=4 CD 1.035`, honest `FAIL` `KG-SQB1..4` -> spawned `S185b`], `S185b` [Milestone 5 `Silqing V1` Stage-2 `EXP-Q83b` + `ahrazzle/Silqing @ 5bce2997f244` (`SiliQuant Flagships` pos 2, Pre-Audit V1): `KG-SQB1 PASS` (`8.58e-6`/`5.74e-4` `16/16`, `6.181 GiB`), `B=1 K=3 45.66 tok/s` (`12.66x` Form A) / `1.6746 J/tok`, `B=1 K=1 95.97`, `B=16 K=3 151.45` (`0.5115 J/tok`), `HYST_2` `94.79%`/`95.20%`, Riccati `K=4 WT2=2.6438`/`CD=0.9671`/`rho=0.3485` -> spawned `S186`], `S186` [`EXP-Q86v2` `Silqing V2`: `KG-SQB2 PASS` `stall 0.2712` / `chatter 97.41%` / `hit 94.58%` / `recall 89.96%`, `B=16 2.88e-4`, `s97_leak 1.81e-7`, `K=5 rho 0.5600`, `Goodfire d_2027 38.34x`, `hot_moe 90.62 ms` -> spawned `S186b`], `S186b` [`EXP-Q86b` `Silqing V2.1` Pareto Fusion + 15-Item R2 Hardening + `ahrazzle/Silqing @ 63a3f26e08`: restored `IMMA K=64` `hot_moe 51.55 ms`, `B=1 9.06e-6`/`B=16(seq_pos=0) 3.36e-4`, `6.179 GiB`, `39/135/135` `<=48`-reg `0`-spill/`LDL`/`STL`, `B=1 K=3 46.16 tok/s` (`12.79x` Form A, `1.6578 J/tok`), `Adapt 61.81` (`2.05x` V1), `K=1 91.34`, `B=16 K=3 151.26` (`0.4998 J/tok`, `UNCONTROLLED_LAPTOP_NOT_CLAIMED`), `K=4 WT2=2.6194`/`CD=0.9660`/`GSM=1.3874` (`>1.2832` FAIL), all 15 R5 items CPU+SASS-remediated (`p223c=null`/`KG-SQB1=false` pending 1 post-S187 GPU re-check)], `track-s21h` & `S160`, `S106`–`S113` [raw `local_raw_av/`, `.npz`/`.npy`/`.s32le`/`.yuyv`/`.grey` and binaries strictly excluded], standalone `holoemit`, `holosphere`, `siligemma` (`Moissanite-Labs/siligemma` PR `#2`/`#3 @ d71a5cbf` `3/3` CI+CodeQL GREEN), `silikernels`, `silqing` (`Moissanite-Labs/silqing` PR `#2 @ b3ce9d9235` CI `#46134353597` + CodeQL `#46134353618` `4/4` GREEN, Issue `#1` updated), `silisense`, `siliqwen`, and shipped public Ready PRs), research notes (`notes/sphere_pi_forces_2026_11_25/`..`notes/portals_wave20_2026_11_26/`, `notes/portal_{a,b}_*`, `notes/epistemic_web_index_2026_11_26/` incl. `org_Moissanite-Labs_public.jsonl`), Wave-22 dossiers, portals, audits & specs (`portal_vixhal_baraiya/`, `portal_riemann_rev/`, `portal_a105720_maymin/`, `portal_batch_216_222/` covering `Portals 212–222` [`BINARY_PDF=0`], `scratch/wave22/pod_{a,b,c,d}/`, `scratch/wave22/portal_*` incl. `Portal 208`..`211` [`BINARY_PDF=0` on marked portals], `scratch/wave22/PROFILE_RESET_ARCHITECTURE.md`, `scratch/POST_REBOOT_AUDIT_20261127.md`, `scratch/PORTALS_P223_LOOP_TUNE_ZED.md`, `scratch/p223_link_dag.json`, `scratch/PORTALS_P224_CHIP_SAT_SGM.md`, `scratch/p224_link_dag.json`, `scratch/FORWARD_UNLOCKS_P223_P224_INKLING_SILIQWEN.md`, `scratch/PORTALS_P231_ULTRAMETRIC_2ADIC_TENSOR.md`, `scratch/p231_link_dag.json`, `scratch/PORTALS_P233_MATH_LOOP.md`, `scratch/p233_math_link_dag.json`, `scratch/PORTALS_P233_SYS_STACK.md`, `scratch/p233_sys_link_dag.json`, `scratch/PI_ROADMAP_DIRECTIVE_V2.md`, `scratch/BRIEF_S186_SILQING_V2.md`, `scratch/BRIEF_S186B_SILQING_V2_1.md`, `scratch/BRIEF_S187_SILIGEMMA_V2.md`, `scratch/NVML_ENERGY_THERMAL_FLAGSHIPS.{json,md}`, `scratch/pass65_manifest.txt`..`scratch/pass68_manifest.txt`), preregistrations (`verification/prereg/`), publications (`PUBLISHED_REGISTRY.json` + Papers #1-#9 + `s161-affine-zpoly-counterexample`), `tools/` & `tests/` (incl. `SOP-22`/`CS-31` `forward_unlock_explorer.py`), primary portal snapshots (`portals/wave4-20261124/`, `portals/wave4b-20261124/`), living docs (`EXPEDITION_LIVING_LEDGER.md`, `docs/`, `peer-web/`, `verification/AUDIT_LOG.md`, `verification/reports/` incl. `AUDIT-*` through Pass 84 / `AUDIT-S185-S186B-SILQING-V2.md` [`NEEDS-FIX 4H/7M/4L -> 15/15 CPU+SASS remediated`] / `AUDIT-S183CD-INKLING-FORMA.md` [`PASS H=0/M=0`] / `AUDIT-S182B4-S184-SILIGEMMA.md` [`PASS H=0/M=0`] / `AUDIT-S182FG-SILIQWEN-V1.md` / `S168` D5 / `S174` D2–D3 / `FORENSIC-CLAUDE-SWITCH-POLLUTION-AUDIT.md`), `cartography/` incl. `SHARED_WORKSPACE.md`, `EXPERIMENTATION_QUEUE.md` (`EXP-Q57`/`Q77c`/`Q82b`/`Q83`/`Q83b`/`Q84a..c`/`Q85a..g`/`Q86a..g`/`Q86v2`/`Q87`/`Q88`), `VALUE_CAPTURE_LEDGER.json` (`v1.2.78`), `UNLOCK_FRONTIER.md` & `UNLOCK_TREE.json` (`SOP-22`/`CS-31`, `1,063` cards, `17` seeds, `623` paths), `KAIZEN_CHANGELOG.md` (Cycles `#1-#31`), `kaizen_watermark.json` (`scan_count=32`, `8997fabc`, `32` audits), `UNIFIED_OPERATOR_ATLAS.md` (`§6.87`), `frontier_portals.md` (Portals `1-240`), `EPISTEMIC_WEB_INDEX.json/.md` (Hyperspheric Fold Pass 84 Portals 1-240, `941` web nodes / `107,553` cross-org edges / `44,334` `SOP-16`; `epistemic_rag.sqlite` `994` RAG nodes strictly excluded as `.sqlite`), `aletheia-v2`, `aletheia-v21-proposals`, and `aletheia-research` plugin (incl. `SOP-18..22`, `NO-CLAUDE-ON-RL`, `Kaizen #10–#31` `profiles/{corpus-compiler,cartographer,engineer,shipper,scout,kaizen-optimizer}.md`/`probe.md` Invariant 9/`AGENTS.md`/`host_resource_guard.py --timeout-seconds`/`kaizen_session_scanner.py`/`post_compaction_reanchor.py`/`worker_profile_loader.py`, strictly excluding active WIP `track-s187-*` and superseded WIP `track-s175f-*`, `.sqlite`/`.db`, `private-publish/`, `local_raw_av/`, third-party portal clones, `.lake/`, `.safetensors`/weights, `hf-datasets/`, raw EEG/neuro binaries, ELF/Mach-O binaries, archives, private-org files/identifiers, and credential files)",
+            "expedition": "All authored expedition tracks (`track-s15c..s18`, `track-s20a..s186b` incl. `S166` [`aletheia#132` `15/15` CI GREEN, Delta-6 `PASS 0/0/0`], `S167` [Delta-2 `PASS 0/0/8`, `siliquant#128` `5/5` CI GREEN], `S168` [`aletheia#133` `15/15` CI GREEN, Delta-5 `PASS 0/0/7`, `14/14` Lean `4.36.0`], `S168b` [`EXP-Q56b`], `S169`/`S169b` [Stage-1 EEG Kills + `94.35%` Krein], `S170` [`EXP-Q62a..c` `3/3 PROMOTE`], `S171` [`EXP-Q61a/b`], `S172` [`KG-A1` `3.0 bpw` KL `rho=+0.7339` & `EXP-Q63b` `PROMOTE`], `S173` [`EXP-Q64a/b` `2/2 PROMOTE`], `S174` Stage-1/Stage-2 [`EXP-Q60a/b` Delta-3 `PASS 0/0/5`, `continuum#13` `6/6` CI GREEN], `S175` [`EXP-Q55` `KG-3 PASS`], `S175b` [`EXP-Q55b` `KG-E3 PASS`], `S175c` [`EXP-Q55c` `KG-L1 PASS` zero-backprop `7/7`], `S175d` [`EXP-Q55d` `2/2 PROMOTE`, `126.6%` mid-stack], `S175e` [`EXP-Q55e` `PARTIAL_PROMOTE_SELECTIVE`, `KG-S1 PASS`/`KG-S2 KILL`], `S176` [`EXP-Q52a/b` `PROMOTE`], `S177` [`EXP-Q71a/b/c` `3/3 PROMOTE` fluid/PLC flow engine], `S178` [`EXP-Q72a/b/c` `3/3 PROMOTE` `20/20` Convergence Engine + `ULTIMATE_FORM_BLUEPRINT.md`], `S179` [`EXP-Q73a..d` tomography `C1` `+0 B` `101.8%`, `BLOCKH4=CONFIRMED`, `D1` `10.16%`, Gemini-clean], `S180`/`S180b` [`EXP-Q74a..d` `SiliNative`/`HoloSphere-V5` `16/16` `0 B`-spill, `4.38e-8` Woodbury, `1,443.55 tok/s` `sm_86`, `0.6687 ms` boot], `S180c` [`EXP-Q74e` `PROMOTE_ALL_TO_STAGE2`, hoisted `256 B` Woodbury, `HoloSphere-V5 6L` `1,894.91 tok/s`, `1.4915x` `0.0`-err frozen `L0..9` hoist], `S181` [`EXP-Q75a..c` `2I` 11-design, `240/240` `E_8`, `0.0` ES var, `Phi_d` QMC], `S182` [`EXP-Q76a/b` `Gemma-4-E2B-it` prep, `276` live linears `A_16-BlockH4`, `QWEN_TO_GEMMA4_FUNCTOR_FULL.md`, `PRE_COMPACTION_GOLDMINE_TURNS.md`], `S182b`/`S182b2`/`S182b3`/`S182b4` [Milestone 2 COMPLETE `Gemma-4-E2B-it` Form A, `bos=2` fix, `H1_L10_27_Anchor` `CD 1.3979->1.2532` `p=1e-4`], `S182c`/`S182e`/`S182f`/`S182g` [Milestone 1 LIVE `SiliQwen 1.0` `ahrazzle/SiliQwen-1.0 @ 6b7ea258` + `Moissanite-Labs/siliqwen @ 391e8e5ae4` CI GREEN Issue `#1`, `WT2_PPL=13.9783`, `GSM8K=0.62318/9.38%`, `CD=0.52415`, `0` SECDED, `S182g` `CD=0.51340/7.03%`], `S182d` [`EXP-Q78c` `DESIGN_S182D_SILILOOP.md`], `S183` [`EXP-Q77` `Inkling-2-Mini` pure-`Q` roofline], `S183b` [`EXP-Q77b` `Inkling-2-Mini` `A_16-BlockH4` `3.18x–5.29x` > RTN, `2.5836 GiB` RSS H1 stream + `INKLING2_DEEP_FUSION_PLAN.md`], `S183c`/`S183d` [Milestone 4 LIVE & Audited `Inkling-2-Mini` Form A `ahrazzle/SiliInkling-2-Mini-FormA @ b240c53ef5b82a83226eb12a900d6a6ae2d59ee6`, `10.8829 GiB` `0` SECDED `168` BF16, `HYST_2` `86.07%`, `15` full-orbit `[6..17]` ES updates `K=3` CD `25%->50%` GSM `0%->50%`, pre-hardening NVML `3.608 tok/s` / `11.668 J/tok` / `42.103 W` / `63 C` `UNCONTROLLED_LAPTOP_NOT_CLAIMED`, receipt `ec28dd63...`], `S184` [Milestone 3 Stage-1 `EXP-Q81` `SiliGemma-Native sm_86` Form B: `KG-GFB2 PASS` `20/20`, `KG-GFB4 PASS` `0 B`-KV `L25..33` `K=2` `WT2 -0.2079`], `S184b` [Milestone 3 Stage-2 `EXP-Q81b` `SiliGemma 1.0` `sm_86`: `KG-GFB1 PASS` `dp4a22` `6.509e-5` / `cos=0.9999999999993` / `2.33 GiB @ 128K` / `0.802%` PLE stall, `KG-GFB2 PASS` `33/33` `<=48`-reg `0 B`-spill / `1.89%` Woodbury, `KG-GFB4 PASS` Joint `H1 x L25..33 K=2` `WT2 128.413` / `GSM -0.2559` `p=9.999e-5`, `B=16` `873.20 tok/s` `3.87x`, honest `KG-GFB3` `B=1` `135.02 tok/s` `FAIL`], `S185` [Stage-1 `EXP-Q83` `Silqing` Form B: `32/32` `<=48`-reg `0 B`-spill `sm_86`, `0.0` `AVX-512` parity, `3/3` SEC+DED+`1/1` IRIS, `11.239 GiB` `.slqi`, `B=1 K=3 21.39 tok/s` / `2.4799 J/tok` / `91.71%` `HYST_2` / `6.186 GiB` VRAM `UNCONTROLLED_LAPTOP_NOT_CLAIMED`, `K=4 CD 1.035`, honest `FAIL` `KG-SQB1..4` -> spawned `S185b`], `S185b` [Milestone 5 `Silqing V1` Stage-2 `EXP-Q83b` + `ahrazzle/Silqing @ 5bce2997f244` (`SiliQuant Flagships` pos 2, Pre-Audit V1): `KG-SQB1 PASS` (`8.58e-6`/`5.74e-4` `16/16`, `6.181 GiB`), `B=1 K=3 45.66 tok/s` (`12.66x` Form A) / `1.6746 J/tok`, `B=1 K=1 95.97`, `B=16 K=3 151.45` (`0.5115 J/tok`), `HYST_2` `94.79%`/`95.20%`, Riccati `K=4 WT2=2.6438`/`CD=0.9671`/`rho=0.3485` -> spawned `S186`], `S186` [`EXP-Q86v2` `Silqing V2`: `KG-SQB2 PASS` `stall 0.2712` / `chatter 97.41%` / `hit 94.58%` / `recall 89.96%`, `B=16 2.88e-4`, `s97_leak 1.81e-7`, `K=5 rho 0.5600`, `Goodfire d_2027 38.34x`, `hot_moe 90.62 ms` -> spawned `S186b`], `S186b` [`EXP-Q86b` `Silqing V2.1` Post-R2 Live GPU + `ahrazzle/Silqing @ 2303a7aafa`: `B=1 9.06e-6`/`B=16 pos=0 2.35e-4`/`B=2 1.055e-3`/`P223c 1.61e-4`, `6.179 GiB`, `39/135/135` `<=48`-reg `0`-spill/`LDL`/`STL`, `KG-SQB2=True` `chatter_cut=96.22%`/`hit=95.07%`/`recall=89.67%`/`stall=31.65%`, `B=1 K=3 46.38 tok/s` (`1.6534 J/tok`), `Adapt 60.93`, `K=1 85.60`, `B=16 K=3 144.13` (`1.9472 tok/J`, `UNCONTROLLED_LAPTOP_NOT_CLAIMED`), `K=4 WT2=2.6194`/`CD=0.9660`/`GSM=1.3874` (`>1.2832` honest FAIL), `Moissanite-Labs/silqing#2 @ 4fd54762a0` `7/7` CI+CodeQL GREEN, `AUDIT-S185-S186B-SILQING-V2-R2.md` `HIGH=0/MED=2/LOW=4` (`11/15` closed)], `track-s21h` & `S160`, `S106`–`S113` [raw `local_raw_av/`, `.npz`/`.npy`/`.s32le`/`.yuyv`/`.grey` and binaries strictly excluded], standalone `holoemit`, `holosphere`, `siligemma` (`Moissanite-Labs/siligemma` PR `#2`/`#3 @ b511d55` `3/3` CI+CodeQL GREEN + `ahrazzle/SiliGemma-2.0 @ ee0893bc9c` Flagships pos 1), `silikernels` (`#16 @ 79edc9e220` CI+CodeQL PASS), `sililoop` (`bfad53c5f9` CI+CodeQL PASS Issue `#1`), `siliquant` (`#129 @ 0bb9f6efb9` CI+CodeQL PASS), `silisense` (`#11 @ 144c1b93dd` CI+CodeQL PASS), `silistack` (`73b7004956` `13` pinned repos + Flagships DAG CI+CodeQL PASS Issue `#1`), `silitok` (`28753d4af9` CI+CodeQL PASS Issue `#1`), `silitrain` (`732a7b6296` CI+CodeQL PASS Issue `#1`), `silqing`, `siliqwen`, and shipped public Ready PRs), research notes (`notes/sphere_pi_forces_2026_11_25/`..`notes/portals_wave20_2026_11_26/`, `notes/portal_{a,b}_*`, `notes/epistemic_web_index_2026_11_26/` incl. `org_Moissanite-Labs_public.jsonl` `43` public repos), Wave-22 dossiers, portals, audits & specs (`portal_vixhal_baraiya/`, `portal_riemann_rev/`, `portal_a105720_maymin/`, `portal_batch_216_222/` covering `Portals 212–222` [`BINARY_PDF=0`], `scratch/wave22/pod_{a,b,c,d}/`, `scratch/wave22/portal_*` incl. `Portal 208`..`211` [`BINARY_PDF=0` on marked portals], `scratch/wave22/PROFILE_RESET_ARCHITECTURE.md`, `scratch/POST_REBOOT_AUDIT_20261127.md`, `scratch/PORTALS_P223_LOOP_TUNE_ZED.md`..`scratch/p233_sys_link_dag.json`, `scratch/PI_ROADMAP_DIRECTIVE_V2.md`, `scratch/SILISTACK_REPO_ARCHITECTURE_PLAN.md` [`a0523ee2...`], `scratch/BRIEF_STACK_DECOMPOSITION.md`, `scratch/BRIEF_S186_SILQING_V2.md`, `scratch/BRIEF_S186B_SILQING_V2_1.md`, `scratch/BRIEF_S187_SILIGEMMA_V2.md`, `scratch/BRIEF_S187_R2_SILIGEMMA_V2_FIX.md` [`da74e5dc...`], `scratch/PI_INSIGHT_S188_CELLULAR_WEIGHT_TESSELLATION.md` [`2332a389...`], `scratch/NVML_ENERGY_THERMAL_FLAGSHIPS.{json,md}`, `scratch/pass65_manifest.txt`..`scratch/pass68_manifest.txt`), preregistrations (`verification/prereg/`), publications (`PUBLISHED_REGISTRY.json` + Papers #1-#9 + `s161-affine-zpoly-counterexample`), `tools/` & `tests/` (incl. `SOP-22`/`CS-31` `forward_unlock_explorer.py`), primary portal snapshots (`portals/wave4-20261124/`, `portals/wave4b-20261124/`), living docs (`EXPEDITION_LIVING_LEDGER.md`, `docs/`, `peer-web/`, `verification/AUDIT_LOG.md`, `verification/reports/` incl. `AUDIT-*` through Pass 85 / `AUDIT-S185-S186B-SILQING-V2-R2.md` [`NEEDS-FIX HIGH=0/MED=2/LOW=4`] / `AUDIT-S187-SILIGEMMA-V2.md` [`FAIL/NEEDS-FIX 7H/9M/6L`] / `AUDIT-S185-S186B-SILQING-V2.md` / `AUDIT-S183CD-INKLING-FORMA.md` [`PASS H=0/M=0`] / `AUDIT-S182B4-S184-SILIGEMMA.md` [`PASS H=0/M=0`] / `AUDIT-S182FG-SILIQWEN-V1.md` / `FORENSIC-CLAUDE-SWITCH-POLLUTION-AUDIT.md`), `cartography/` incl. `SHARED_WORKSPACE.md`, `EXPERIMENTATION_QUEUE.md` (`EXP-Q57`/`Q77c`/`Q82b`..`Q88b`), `VALUE_CAPTURE_LEDGER.json` (`v1.2.79`), `UNLOCK_FRONTIER.md` & `UNLOCK_TREE.json` (`SOP-22`/`CS-31`, `1,074` cards, `17` seeds, `623` paths), `KAIZEN_CHANGELOG.md` (Cycles `#1-#33`), `kaizen_watermark.json` (`scan_count=34`, `3c3b3261`, `34` audits), `UNIFIED_OPERATOR_ATLAS.md` (`§6.88`), `frontier_portals.md` (Portals `1-240`), `EPISTEMIC_WEB_INDEX.json/.md` (Hyperspheric Fold Pass 85 Portals 1-240, `952` web nodes / `110,287` cross-org edges / `44,603` `SOP-16`; `epistemic_rag.sqlite` `1,005` RAG nodes strictly excluded as `.sqlite`), `aletheia-v2`, `aletheia-v21-proposals`, and `aletheia-research` plugin (incl. `SOP-18..22`, `NO-CLAUDE-ON-RL`, `Kaizen #10–#33` `profiles/{corpus-compiler,cartographer,engineer,probe,shipper,scout,kaizen-optimizer}.md`/`SKILL.md`/`AGENTS.md`/`host_resource_guard.py`/`kaizen_session_scanner.py`/`post_compaction_reanchor.py`/`worker_profile_loader.py`, strictly excluding active WIP `track-s187-*`, active WIP `track-s188-*`, and superseded WIP `track-s175f-*`, `.sqlite`/`.db`, `private-publish/`, `local_raw_av/`, third-party portal clones, `.lake/`, `.safetensors`/weights, `hf-datasets/`, raw EEG/neuro binaries, ELF/Mach-O binaries, archives, private-org files/identifiers, and credential files)",
             "publish-branches-index": "Exact `git diff <base>...HEAD` patches & commit metadata for every public local PR branch in `publish/` (strictly excluding `private-publish/` & private-org remotes)",
             "torus-knot-analysis": "Reflexive magnetic-field / torus-knot tracks (`track-s19a`..`track-s19d`)",
         }
@@ -2208,6 +2243,8 @@ def run_self_test() -> dict[str, Any]:
         (src_exp / "track-s186b-silqing-v2-1-test" / "ok.txt").write_text("done\n", encoding="utf-8")
         (src_exp / "track-s187-siligemma-v2-test").mkdir(parents=True)
         (src_exp / "track-s187-siligemma-v2-test" / "wip.txt").write_text("wip\n", encoding="utf-8")
+        (src_exp / "track-s188-cellular-weight-clouds-test").mkdir(parents=True)
+        (src_exp / "track-s188-cellular-weight-clouds-test" / "wip.txt").write_text("wip\n", encoding="utf-8")
         (src_exp / "portal_vixhal_baraiya").mkdir(parents=True)
         (src_exp / "portal_vixhal_baraiya" / "DOSSIER_NULL_CLOCK_OBSTRUCTION.md").write_text("# dossier\n", encoding="utf-8")
         (src_exp / "portal_riemann_rev").mkdir(parents=True)
@@ -2327,6 +2364,7 @@ def run_self_test() -> dict[str, Any]:
                 "expedition/portals/thirdparty-clone/clone.py",
                 "expedition/track-s175f-qwen-finale-hf-test/wip.txt",
                 "expedition/track-s187-siligemma-v2-test/wip.txt",
+                "expedition/track-s188-cellular-weight-clouds-test/wip.txt",
                 "expedition/portal_batch_216_222/ext.pdf",
                 "expedition/scratch/wave22/portal_arxiv_2509_24372/ext.pdf",
                 "expedition/scratch/wave22/portal_arxiv_2509_24372/src/src.tar.gz",

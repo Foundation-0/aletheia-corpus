@@ -38,6 +38,10 @@
 |  silisense/razor.py            30 kHz BER-Canary Razor Controller       |
 |                                + N=256 Epoch Hysteresis & 16 B Rollback |
 |                                + Non-Scalar Krein-Holonomy Detector K_t |
+|  silisense/nvml_profiler.py    100 Hz NVML 4-Field Energy & Thermal     |
+|                                + Fail-Closed Guards & Disclaimer Tag    |
+|  silisense/resource_guard.py   Single-Loader flock + O_NOFOLLOW + PSI   |
+|                                + GPU-Idle Check & --timeout-seconds     |
 |  silisense/holosphere_bridge.py Canonical SHA256 One-Way Step Bridge    |
 |  include/razor_abi_4byte_sys.h 64 B Cacheline .sys Canary & 16 B Pi ABI |
 +------------------------------------+------------------------------------+
@@ -53,10 +57,11 @@
 
 `silisense/razor.py` and [`include/razor_abi_4byte_sys.h`](include/razor_abi_4byte_sys.h) close the `~10 Hz` NVML zero-order hold (`ZOH`) observability ceiling (`100 ms` blind window) using inline `[16, 11, 4]` Block-H4 SECDED bit-error detection sampled at **`30 kHz` (`33.33 us/tok`, `3,000×` faster than NVML)** over a cacheline-aligned **`64 B` `.sys` D2H canary (`sizeof=64, alignof=64`)** that executes **`0` PCIe atomic writes on clean cycles**:
 
-- **Companion Live RTX 3080 (`GA104M`, `sm_86`) `.sys` Canary Receipts (recorded in companion [`Moissanite-Labs/holosphere#3`](https://github.com/Moissanite-Labs/holosphere/pull/3) @ `6f75548d` & `Moissanite-Labs/silikernels`, not derived inside `silisense`):**
-  - *V1 Inline SECDED Kernel (`249.32 us/tok` baseline):* `0` PCIe atomic writes on clean cycles, **`16/16` single-bit LSB faults healed inline (`max_abs_diff = 0.0`, bit-exact output byte)**, and **`1/1` DED double-bit fault flagged with zero silent miscorrection**.
-  - *V2 `16`-Warp `d=512` Fused Kernel (`26.23 us/tok` CellOp, `27.43 us/tok` / `0.989 mJ/tok` E2E with `0 B` tied `FWHT256` LM head, `9.091×` over V1 `249.32 us/tok`, `1.83e-7` parity vs FP64 dense; Zone-B `receipt_sha256 = 2fccfe50…`):* `0` PCIe atomic writes on clean cycles, **`16/16` SEC `0.0` bit-exact across all `512` hidden floats, `256` logits, and output byte**, and **`1/1` DED flagged with zero silent miscorrection**.
-  - *V3 `16`-Warp `d=512` Frontier Kernel (`20.51 us/tok` `T=8192` CUDA-graph CellOp, `21.52 us/tok` / `1.3076 mJ/tok` `T=16384` E2E; Zone-B `receipt_sha256 = 7655e610…`):* `0` clean PCIe writes, **`16/16` SEC `0.0` bit-exact**, and **`1/1` DED flagged**.
+- **Companion Live RTX 3080 (`GA104M`, `sm_86`) `.sys` Canary Receipts (latency and canary figures pinned to [`Moissanite-Labs/silikernels`](https://github.com/Moissanite-Labs/silikernels) main [`b3712675`](https://github.com/Moissanite-Labs/silikernels/commit/b37126752e948a2dbf5d6275d52c2a5200ec65db), the merge of [`silikernels#4`](https://github.com/Moissanite-Labs/silikernels/pull/4) @ [`437e52c0`](https://github.com/Moissanite-Labs/silikernels/commit/437e52c069fb3fd0042b0b4d137d22189152a481) with the same tree; companion kernel PR [`Moissanite-Labs/holosphere#3`](https://github.com/Moissanite-Labs/holosphere/pull/3) @ `6f75548d`; not derived inside `silisense`):**
+  - *V1 Inline SECDED Kernel ([`249.37 us/tok`](https://github.com/Moissanite-Labs/silikernels/blob/b37126752e948a2dbf5d6275d52c2a5200ec65db/receipts/s117_live_rtx3080_zone_b_results.json) baseline, receipt `uniform_cell_16warp_d512.t8192_us_per_tok = 249.3671`):* `0` PCIe atomic writes on clean cycles, **`16/16` single-bit LSB faults healed inline (`max_abs_diff = 0.0`, bit-exact output byte)**, and **`1/1` DED double-bit fault flagged with zero silent miscorrection**.
+  - *V2 `16`-Warp `d=512` Fused Kernel ([`26.21 us/tok`](https://github.com/Moissanite-Labs/silikernels/blob/b37126752e948a2dbf5d6275d52c2a5200ec65db/receipts/s117_live_v2_d512_zone_b_results.json) CellOp, receipt `cellop_only_12L_d512.t8192_us_per_tok = 26.2082`; [`27.41 us/tok`](https://github.com/Moissanite-Labs/silikernels/blob/b37126752e948a2dbf5d6275d52c2a5200ec65db/receipts/s117_live_v2_d512_zone_b_results.json) E2E with `0 B` tied `FWHT256` LM head, receipt `full_e2e_fwht256_12L_d512.t8192_us_per_tok = 27.4079`, [`9.097×`](https://github.com/Moissanite-Labs/silikernels/blob/b37126752e948a2dbf5d6275d52c2a5200ec65db/receipts/s117_live_v2_d512_zone_b_results.json) over V1, receipt `speedup_vs_v1_249_32us = 9.0967`, `1.83e-7` parity vs FP64 dense; Zone-B [`receipt_sha256 = 699c3d05…`](https://github.com/Moissanite-Labs/silikernels/blob/b37126752e948a2dbf5d6275d52c2a5200ec65db/receipts/mlos_zone_b_s117_v2_d512.json)):* `0` PCIe atomic writes on clean cycles, **`16/16` SEC `0.0` bit-exact across all `512` hidden floats, `256` logits, and output byte**, and **`1/1` DED flagged with zero silent miscorrection**.
+  - *V3 `16`-Warp `d=512` Frontier Kernel ([`20.50 us/tok`](https://github.com/Moissanite-Labs/silikernels/blob/b37126752e948a2dbf5d6275d52c2a5200ec65db/receipts/s117_v3_frontier_live_gpu_results.json) `T=8192` CUDA-graph CellOp, receipt `v3_d512.cellop_graph_us_per_tok_8192 = 20.5038`; [`21.52 us/tok`](https://github.com/Moissanite-Labs/silikernels/blob/b37126752e948a2dbf5d6275d52c2a5200ec65db/receipts/s117_v3_frontier_live_gpu_results.json) `T=16384` E2E, receipt `v3_d512.e2e_graph_us_per_tok_16384 = 21.5184`; Zone-B [`receipt_sha256 = feecc748…`](https://github.com/Moissanite-Labs/silikernels/blob/b37126752e948a2dbf5d6275d52c2a5200ec65db/receipts/mlos_zone_b_s117_v3_frontier.json)):* `0` clean PCIe writes, **`16/16` SEC `0.0` bit-exact**, and **`1/1` DED flagged**.
+  - **Energy figures in those receipts are uncontrolled and provisional.** Recent laptop runs were not controlled (the machine was moved, in use, or unplugged). Neither the previous pin nor the replay at `b3712675` is a controlled energy result, and the `mJ/tok` fields are not reported here as a result.
 - **Honest `0/48 -> 48/48` Vmin Carry-Path Upper-Bit Closure:** Standard `[16, 11, 4]` LSB parity detects `16/16` LSB flips and `120/120` 2-bit LSB pairs, but detects **`0/48`** single bit flips in signed-nibble upper bits `1..3` (which carry-path timing violations can flip directly). `silisense/razor.py` and `include/razor_abi_4byte_sys.h` close **`48/48` (`100%`)** of upper-bit single faults via:
   1. **Folded `bit1 ^ bit2 ^ bit3` upper-bit parity** (`1` separate side-channel parity bit outside the 16-bit `[16, 11, 4]` codeword, `0` extra DRAM weight bytes when carried in metadata/registers; catches **`48/48` on every epoch including epoch `0`**),
   2. **Epoch-rotated nibble bit-plane checks** (`b = epoch & 3`; catches **`0/48` on epoch `0 mod 4`** where plane `0` is already the `[16, 11, 4]` LSB plane, **`16/48` on each of epochs `1, 2, 3 mod 4`**, and closes **`48/48` union across any `4` consecutive epochs**), and
@@ -76,6 +81,13 @@ Evaluated live in Mode 1 (`telemetry-only`, `0` audio/camera/IR opens) across `3
 
 ---
 
+## NVML 4-Field Energy & Thermal Profiler + Host Resource Guard
+
+- **NVML 4-Field Energy & Thermal Contract (`silisense/nvml_profiler.py`, `silisense-nvml`):** `NvmlEnergyProfiler` (`NvmlEnergyMonitor`) integrates `libnvidia-ml.so.1` power samples via trapezoidal quadrature and outputs canonical `nvml_avg_power_w`, `energy_j_per_tok`, `energy_tok_per_j`, `energy_wh_run`, and `peak_temp_c` fields alongside fail-closed init/sample/duration/non-finite/thermal-ceiling/consistency checks (`validate_nvml_energy_report`). Every report unconditionally embeds `energy_power_status = "UNCONTROLLED_LAPTOP_NOT_CLAIMED"` and the mandatory uncontrolled-variables disclaimer.
+- **Single-Loader Host Resource Guard (`silisense/resource_guard.py`, `silisense-guard`):** Enforces exclusive `fcntl.flock` serialization (`0o600`, `st_nlink == 1`) with `O_DIRECTORY | O_NOFOLLOW` ancestor traversal, `/proc/meminfo` `MemAvailable` headroom, `/proc/pressure/memory` PSI `some avg10` limits, competing heavy-loader process checks, optional `--require-gpu-idle` (`nvidia-smi` MiB + compute-app checks), and `--exec` process-group `--timeout-seconds` termination with clean lock release.
+
+---
+
 ## Quickstart (Stock Python `>= 3.11`, Zero External Packages Required)
 
 ```bash
@@ -84,6 +96,10 @@ make test-3mode
 
 # Run deterministic synthetic CPU selftest (evidence_class = cpu_synthetic_preflight)
 make bench-cpu
+
+# Run standalone NVML profiler and host resource guard CPU self-tests
+python3 -I -B silisense/nvml_profiler.py --self-test --json
+python3 -I -B silisense/resource_guard.py --self-test --json
 ```
 
 ## License

@@ -53,6 +53,7 @@ K03_MIN_TRACKS = 2
 K04_MAX_MUTATE_SECONDS = 600
 K04_MAX_PROBE_WALL_SECONDS = 720
 K04_MIN_DELTA_ROUNDS = 2
+K04_MAX_LIVE_GPU_RUNS = 2
 K06_STALL_SECONDS = 600
 K06_RUNAWAY_ELAPSED_SECONDS = 180
 K06_RUNAWAY_RSS_MIB = 512
@@ -127,6 +128,26 @@ _PROBE_CHURN_RE = re.compile(
     r"\b(?:[3-9]|\d{2,})\+?\s+(?:full\s+)?GPU\s+re-?runs?\b)",
     re.IGNORECASE,
 )
+_INSPECT_CMD_PREFIX_RE = re.compile(
+    r"^\s*(?:rg|grep|egrep|fgrep|git\s+grep|echo|printf|cat|sed|awk|head|tail)\b"
+)
+_PYTHON_C_SEGMENT_RE = re.compile(
+    r"^\s*(?:[A-Z_][A-Z0-9_]*=\S*\s+)*(?:env\s+)?(?:[^\s/]+/)?python3?(?:\.\d+)?\b[^;\n]{0,40}\s-c\b"
+)
+_LIVE_GPU_SCRIPT_CMD_RE = re.compile(
+    r"(?:^|\s|/)([A-Za-z0-9_.-]+\.py)(?:\s+[^\n\"';|&`]*)?\s--run-live-gpu(?:\s|$|;|&&|\|\||['\"])"
+)
+_CODEQL_SARIF_CONFLICT_RE = re.compile(
+    r"(?:##\[error\]Code\s+Scanning\s+could\s+not\s+process|"
+    r"Analysis\s+upload\s+status\s+is\s+failed[^\n]{0,200}"
+    r"CodeQL\s+analyses\s+from\s+advanced\s+configurations\s+cannot\s+be\s+processed)",
+    re.IGNORECASE | re.DOTALL,
+)
+_CODEQL_DEFAULT_SETUP_RE = re.compile(r"code-scanning/default-setup", re.IGNORECASE)
+_CODEQL_PATCH_METHOD_RE = re.compile(r"(?:-X\s*PATCH|--method(?:=|\s+)PATCH)\b", re.IGNORECASE)
+_CODEQL_NOT_CONFIGURED_RE = re.compile(r"state(?:=|\":\s*\")not-configured", re.IGNORECASE)
+_CODEQL_RERUN_RE = re.compile(r"\bgh\s+run\s+rerun\b", re.IGNORECASE)
+_CODEQL_GIT_RM_RE = re.compile(r"\bgit\s+rm\b[^\n;|&]*codeql\.ya?ml", re.IGNORECASE)
 _PROBE_WALL_RE = re.compile(
     r"(?:\bgpu_wall(?:_clock_s|_s)?\s*[=:]\s*([0-9]+(?:\.[0-9]+)?)(?:\s*s)?"
     r"(?:\b`?\s*\(?\s*`?\s*(<=?|>=?)\s*`?([0-9]+(?:\.[0-9]+)?)(?:\s*s)?)?\b|"
@@ -238,6 +259,22 @@ _K03_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         "unix-home-path",
         re.compile(
             _UNIX_HOME_PATH_PAT + r"|\bunix_home_path\b|personal\s+path\s+or\s+credential\s+leaks",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "vacuous-or-sass-gap",
+        re.compile(
+            r"\bvacuous\b|zero\s+(?:live\s+)?(?:callers|call\s+sites)|"
+            r"uninstantiated\s+template|SASS\s+(?:audit|coverage)|"
+            r"never\s+re-?derives?\s+kill\s+gates",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "self-match-audit-gap",
+        re.compile(
+            r"(?:self[- ]?match(?:ing)?\s+[\"'`]|self[- ]?exempt\w*|backprop_bytes_0\s*=\s*false)",
             re.IGNORECASE,
         ),
     ),
@@ -1822,6 +1859,210 @@ def _collect_active_worker_anomalies(
     return worker_crashes, dormant_monitors
 
 
+def _is_live_gpu_run_command(cmd: str) -> bool:
+    """Return True when a shell command invokes a Python script with `--run-live-gpu` (ignoring grep/inline-c inspection)."""
+    if "--run-live-gpu" not in cmd or _KAIZEN_META_RE.search(cmd):
+        return False
+    raw_cmd = cmd.strip()
+    if len(raw_cmd) >= 2 and raw_cmd[0] == raw_cmd[-1] and raw_cmd[0] in ("'", '"'):
+        raw_cmd = raw_cmd[1:-1]
+    segments = raw_cmd.split("&&") if "&&" in raw_cmd else [raw_cmd]
+    for raw_seg in segments:
+        seg = raw_seg.strip()
+        if not seg or "--run-live-gpu" not in seg:
+            continue
+        if _INSPECT_CMD_PREFIX_RE.match(seg) or _PYTHON_C_SEGMENT_RE.match(seg):
+            continue
+        if re.search(r"\b(?:rg|grep|egrep|fgrep|git\s+grep)\b[^\n;|&]*--run-live-gpu", seg):
+            continue
+        if _LIVE_GPU_SCRIPT_CMD_RE.search(seg):
+            return True
+    return False
+
+
+def _classify_ci_codeql_command(cmd: str) -> tuple[bool, bool, bool, bool]:
+    """Return `(has_default_setup_ref, has_patch_off, has_rerun, has_git_rm_codeql)` for non-inspect segments."""
+    if _KAIZEN_META_RE.search(cmd):
+        return False, False, False, False
+    raw_cmd = cmd.strip()
+    if len(raw_cmd) >= 2 and raw_cmd[0] == raw_cmd[-1] and raw_cmd[0] in ("'", '"'):
+        raw_cmd = raw_cmd[1:-1]
+    has_ds = False
+    has_patch_off = False
+    has_rerun = False
+    has_git_rm = False
+    for raw_seg in re.split(r"(?:&&|\|\||;|\n|\\n)", raw_cmd):
+        seg = raw_seg.strip()
+        if not seg:
+            continue
+        if _INSPECT_CMD_PREFIX_RE.match(seg) or _PYTHON_C_SEGMENT_RE.match(seg):
+            continue
+        seg_ds = bool(_CODEQL_DEFAULT_SETUP_RE.search(seg))
+        if seg_ds:
+            has_ds = True
+            if (
+                re.search(r"\bgh\s+api\b", seg, re.IGNORECASE)
+                and _CODEQL_PATCH_METHOD_RE.search(seg)
+                and _CODEQL_NOT_CONFIGURED_RE.search(seg)
+            ):
+                has_patch_off = True
+        if _CODEQL_RERUN_RE.search(seg):
+            has_rerun = True
+        if _CODEQL_GIT_RM_RE.search(seg):
+            has_git_rm = True
+    return has_ds, has_patch_off, has_rerun, has_git_rm
+
+
+def _collect_worker_k04_churn(
+    members: dict[str, dict[str, Any]],
+    *,
+    board_log: Path | None = None,
+    brain_root: Path | None = None,
+    prev_board_seq: int = 0,
+    prev_event_epoch: int | None = None,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], str]:
+    """Single-pass scan of in-window worker transcripts for K-04 GPU rerun churn and CodeQL default-setup collisions."""
+    if not members:
+        return [], [], ""
+    eff_brain = _resolve_brain_root(board_log, brain_root)
+    if eff_brain is None:
+        return [], [], ""
+
+    churn_items: list[dict[str, Any]] = []
+    ci_items: list[dict[str, Any]] = []
+    max_ts = ""
+    max_ep: int | None = None
+    for name, info in sorted(members.items()):
+        if name == "coordinator" or name.startswith("kaizen-"):
+            continue
+        is_killed = info.get("killed") is True or info.get("phase") == "KILLED"
+        if is_killed:
+            if prev_board_seq <= 0 and prev_event_epoch is None:
+                continue
+            wait_since = info.get("wait_since")
+            if prev_board_seq > 0 and type(wait_since) is int and wait_since <= prev_board_seq:
+                continue
+        conv_id = info.get("conversation_id")
+        if type(conv_id) is not str or not _SAFE_CONV_ID_RE.fullmatch(conv_id):
+            continue
+        w_log = eff_brain / conv_id / ".system_generated" / "logs" / "transcript.jsonl"
+        tail_evs = _read_transcript_tail_events(w_log, max_bytes=K06_WORKER_BG_TAIL_BYTES)
+        if not tail_evs:
+            continue
+
+        launches: list[tuple[str, Any]] = []
+        has_sarif_conflict = False
+        has_ds_ref = False
+        has_patch_off = False
+        has_rerun = False
+        has_git_rm = False
+        ci_last_ts = ""
+
+        for ev in tail_evs:
+            ts_str = ev.get("created_at")
+            if prev_event_epoch is not None and _has_tz_suffix(ts_str):
+                ev_epoch = _parse_ts_epoch_seconds(ts_str)
+                if ev_epoch is not None and ev_epoch <= prev_event_epoch:
+                    continue
+            etype = ev.get("type")
+            if etype == "GENERIC":
+                txt = ev.get("content") if type(ev.get("content")) is str else ""
+                if (
+                    txt
+                    and not _KAIZEN_META_RE.search(txt)
+                    and "Showing lines " not in txt[:300]
+                    and _CODEQL_SARIF_CONFLICT_RE.search(txt)
+                ):
+                    has_sarif_conflict = True
+                    if type(ts_str) is str and ts_str:
+                        ci_last_ts = ts_str
+                continue
+            if etype != "PLANNER_RESPONSE":
+                continue
+            tcalls = ev.get("tool_calls")
+            if type(tcalls) is not list:
+                continue
+            launched_here = False
+            for tc in tcalls:
+                if type(tc) is dict and tc.get("name") == "run_command" and type(tc.get("args")) is dict:
+                    cmd_str = tc["args"].get("CommandLine")
+                    if type(cmd_str) is not str:
+                        continue
+                    if not launched_here and _is_live_gpu_run_command(cmd_str):
+                        launches.append((str(ts_str or ""), ev.get("step_index")))
+                        launched_here = True
+                    ds_f, patch_f, rerun_f, rm_f = _classify_ci_codeql_command(cmd_str)
+                    if ds_f or patch_f or rerun_f or rm_f:
+                        has_ds_ref = has_ds_ref or ds_f
+                        has_patch_off = has_patch_off or patch_f
+                        has_rerun = has_rerun or rerun_f
+                        has_git_rm = has_git_rm or rm_f
+                        if type(ts_str) is str and ts_str:
+                            ci_last_ts = ts_str
+
+        if len(launches) > K04_MAX_LIVE_GPU_RUNS:
+            churn_items.append(
+                {
+                    "source": "worker_transcript",
+                    "agent": name,
+                    "launch_count": len(launches),
+                    "signal": f"--run-live-gpu x{len(launches)}",
+                    "first_created_at": launches[0][0],
+                    "last_created_at": launches[-1][0],
+                    "killed": is_killed,
+                }
+            )
+            if is_killed:
+                last_ts = launches[-1][0]
+                last_ep = _parse_ts_epoch_seconds(last_ts) if _has_tz_suffix(last_ts) else None
+                if last_ep is not None and (max_ep is None or last_ep > max_ep):
+                    max_ep = last_ep
+                    max_ts = last_ts
+
+        is_ci_collision = has_sarif_conflict or (
+            has_ds_ref and (has_git_rm or (has_patch_off and has_rerun))
+        )
+        if is_ci_collision:
+            ci_items.append(
+                {
+                    "source": "worker_transcript",
+                    "agent": name,
+                    "signal": "codeql_default_setup_collision",
+                    "sarif_conflict": has_sarif_conflict,
+                    "patch_off_rerun": has_patch_off and has_rerun,
+                    "git_rm_codeql": has_git_rm,
+                    "last_created_at": ci_last_ts,
+                    "killed": is_killed,
+                }
+            )
+            if is_killed and ci_last_ts:
+                ci_ep = _parse_ts_epoch_seconds(ci_last_ts) if _has_tz_suffix(ci_last_ts) else None
+                if ci_ep is not None and (max_ep is None or ci_ep > max_ep):
+                    max_ep = ci_ep
+                    max_ts = ci_last_ts
+
+    return churn_items, ci_items, max_ts
+
+
+def _collect_worker_probe_churn(
+    members: dict[str, dict[str, Any]],
+    *,
+    board_log: Path | None = None,
+    brain_root: Path | None = None,
+    prev_board_seq: int = 0,
+    prev_event_epoch: int | None = None,
+) -> tuple[list[dict[str, Any]], str]:
+    """Detect workers launching `--run-live-gpu` more than `K04_MAX_LIVE_GPU_RUNS` times in-window."""
+    churn_items, _, max_ts = _collect_worker_k04_churn(
+        members,
+        board_log=board_log,
+        brain_root=brain_root,
+        prev_board_seq=prev_board_seq,
+        prev_event_epoch=prev_event_epoch,
+    )
+    return churn_items, max_ts
+
+
 def _classify_temp_residues(
     residues: list[dict[str, Any]],
     members: dict[str, dict[str, Any]],
@@ -2006,6 +2247,7 @@ def run_scan(
     k04_probe_churn: list[dict[str, Any]] = []
     k04_probe_wall_overruns: list[dict[str, Any]] = []
     k04_probe_teardown_aborts: list[dict[str, Any]] = []
+    k04_ci_config_churn: list[dict[str, Any]] = []
     k05_misses: list[dict[str, Any]] = []
     k06_stalls: list[dict[str, Any]] = []
     k06_wait_gaps: list[dict[str, Any]] = []
@@ -2391,6 +2633,22 @@ def run_scan(
                 if c_epoch is not None and (max_utc_epoch is None or c_epoch > max_utc_epoch):
                     max_utc_epoch = c_epoch
                     last_event_ts = str(c_ts)
+        worker_churn, worker_ci_churn, worker_churn_max_ts = _collect_worker_k04_churn(
+            members,
+            board_log=board_log,
+            brain_root=brain_root,
+            prev_board_seq=prev_wm["board_seq"],
+            prev_event_epoch=prev_event_epoch,
+        )
+        if worker_churn:
+            k04_probe_churn.extend(worker_churn)
+        if worker_ci_churn:
+            k04_ci_config_churn.extend(worker_ci_churn)
+        if (worker_churn or worker_ci_churn) and worker_churn_max_ts:
+            wc_epoch = _parse_ts_epoch_seconds(worker_churn_max_ts) if _has_tz_suffix(worker_churn_max_ts) else None
+            if wc_epoch is not None and (max_utc_epoch is None or wc_epoch > max_utc_epoch):
+                max_utc_epoch = wc_epoch
+                last_event_ts = worker_churn_max_ts
 
     k01_agents_warn = agents_md_bytes is not None and agents_md_bytes > AGENTS_MD_WARN_BYTES
     k01_agents_breach = agents_md_bytes is not None and agents_md_bytes >= AGENTS_MD_MAX_BYTES
@@ -2479,14 +2737,16 @@ def run_scan(
                 or k04_probe_churn
                 or k04_probe_wall_overruns
                 or k04_probe_teardown_aborts
+                or k04_ci_config_churn
             ),
             "severity": "HIGH"
-            if (k04_slow_mutates or k04_probe_churn or k04_probe_teardown_aborts)
-            else ("MED" if (k04_multi_delta or k04_cli_timeout_retries or k04_probe_wall_overruns) else "OK"),
+            if (k04_slow_mutates or k04_probe_churn or k04_probe_teardown_aborts or len(k04_ci_config_churn) >= 3)
+            else ("MED" if (k04_multi_delta or k04_cli_timeout_retries or k04_probe_wall_overruns or k04_ci_config_churn) else "OK"),
             "thresholds": {
                 "max_mutate_seconds": K04_MAX_MUTATE_SECONDS,
                 "max_probe_wall_seconds": K04_MAX_PROBE_WALL_SECONDS,
                 "min_delta_rounds": K04_MIN_DELTA_ROUNDS,
+                "max_live_gpu_runs": K04_MAX_LIVE_GPU_RUNS,
             },
             "metrics": {
                 "slow_mutate_count": len(k04_slow_mutates),
@@ -2495,6 +2755,7 @@ def run_scan(
                 "probe_rerun_churn_count": len(k04_probe_churn),
                 "probe_wall_overrun_count": len(k04_probe_wall_overruns),
                 "probe_teardown_abort_count": len(k04_probe_teardown_aborts),
+                "ci_config_churn_count": len(k04_ci_config_churn),
             },
             "evidence": {
                 "slow_mutates": k04_slow_mutates[:10],
@@ -2503,6 +2764,7 @@ def run_scan(
                 "probe_rerun_churn": k04_probe_churn[:10],
                 "probe_wall_overruns": k04_probe_wall_overruns[:10],
                 "probe_teardown_aborts": k04_probe_teardown_aborts[:10],
+                "ci_config_churn": k04_ci_config_churn[:10],
             },
         },
         "K-05": {
@@ -4128,6 +4390,430 @@ def run_self_test() -> dict[str, Any]:
             unstick_neg_scan["triggered_ids"] == [],
             "SELF_TEST_FAILED",
             f"K-04/K-05/K-06 negative control failed on engineer.md/[unstick] quote: {unstick_neg_scan['detectors']}",
+        )
+
+        # 2o. Worker transcript K-04 --run-live-gpu rerun churn positive + negative + monotonicity controls
+        churn_brain = tmp / "churn_brain"
+        churn_wm = tmp / "churn_wm.json"
+        churn_board = tmp / "churn_board.jsonl"
+        churn_members = tmp / "churn_members.json"
+        churn_wm.write_text(
+            json.dumps(
+                {
+                    "schema": SCHEMA_WATERMARK,
+                    "scan_count": 1,
+                    "board_seq": 90,
+                    "board_lines": 1,
+                    "transcript_line": 0,
+                    "transcript_step_index": 0,
+                    "audit_files": {},
+                    "audit_glob": "AUDIT-*.md",
+                    "last_event_timestamp": "2026-11-28T10:00:00Z",
+                    "last_finding_ids": [],
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        churn_board.write_text(
+            json.dumps(
+                {
+                    "seq": 95,
+                    "agent": "s912-gpu",
+                    "text": "@coordinator [done] Stage-1 PASS.",
+                    "time": "2026-11-28 04:08:00",
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        s912_log = churn_brain / "conv-s912-gpu-churn" / ".system_generated" / "logs" / "transcript.jsonl"
+        s912_log.parent.mkdir(parents=True)
+        s912_rows = [
+            {
+                "step_index": 1,
+                "type": "PLANNER_RESPONSE",
+                "created_at": "2026-11-28T09:55:00Z",
+                "tool_calls": [{"name": "run_command", "args": {"CommandLine": "python3 -I -B verify_s912.py --run-live-gpu"}}],
+            },
+            {
+                "step_index": 2,
+                "type": "PLANNER_RESPONSE",
+                "created_at": "2026-11-28T10:05:00Z",
+                "tool_calls": [{"name": "run_command", "args": {"CommandLine": '"timeout 420 python3 -I -B host_resource_guard.py --exec -- python3 -I -B verify_s912.py --run-live-gpu"'}}],
+            },
+            {
+                "step_index": 3,
+                "type": "PLANNER_RESPONSE",
+                "created_at": "2026-11-28T10:06:00Z",
+                "tool_calls": [{"name": "run_command", "args": {"CommandLine": '"python3 -I -B -c \\"import ast; print(1)\\" && date && timeout 420 python3 -I -B verify_s912.py --run-live-gpu"'}}],
+            },
+            {
+                "step_index": 4,
+                "type": "PLANNER_RESPONSE",
+                "created_at": "2026-11-28T10:07:00Z",
+                "tool_calls": [{"name": "run_command", "args": {"CommandLine": "python3 -I -B verify_s912.py --run-live-gpu"}}],
+            },
+            {
+                "step_index": 5,
+                "type": "PLANNER_RESPONSE",
+                "created_at": "2026-11-28T10:08:00Z",
+                "input_tokens": 1000,
+                "cache_read_tokens": 1000,
+                "tool_calls": [{"name": "post_message", "args": {"text": "@coordinator [done]"}}],
+            },
+        ]
+        s912_log.write_text("\n".join(json.dumps(r) for r in s912_rows) + "\n", encoding="utf-8")
+        churn_members.write_text(
+            json.dumps(
+                {
+                    "members": {
+                        "s912-gpu": {
+                            "conversation_id": "conv-s912-gpu-churn",
+                            "killed": True,
+                            "phase": "KILLED",
+                            "wait_since": 95,
+                        }
+                    }
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        churn_pos_scan = run_scan(
+            watermark_file=churn_wm,
+            board_log=churn_board,
+            members_file=churn_members,
+            brain_root=churn_brain,
+            skip_temp_scan=True,
+            advance=True,
+        )
+        _require(
+            churn_pos_scan["detectors"]["K-04"]["triggered"] is True
+            and churn_pos_scan["detectors"]["K-04"]["severity"] == "HIGH"
+            and churn_pos_scan["detectors"]["K-04"]["metrics"]["probe_rerun_churn_count"] == 1
+            and churn_pos_scan["detectors"]["K-04"]["evidence"]["probe_rerun_churn"][0]["launch_count"] == 3
+            and churn_pos_scan["detectors"]["K-04"]["evidence"]["probe_rerun_churn"][0]["agent"] == "s912-gpu",
+            "SELF_TEST_FAILED",
+            f"K-04 worker --run-live-gpu churn positive control failed: {churn_pos_scan['detectors']['K-04']}",
+        )
+        churn_repeat_scan = run_scan(
+            watermark_file=churn_wm,
+            board_log=churn_board,
+            members_file=churn_members,
+            brain_root=churn_brain,
+            skip_temp_scan=True,
+            advance=True,
+        )
+        _require(
+            churn_repeat_scan["triggered_ids"] == [],
+            "SELF_TEST_FAILED",
+            f"K-04 worker churn re-triggered post-advance: {churn_repeat_scan['detectors']['K-04']}",
+        )
+
+        # Negative controls: <=2 launches, rg/python -c inspect commands, and kaizen-* worker
+        s913_log = churn_brain / "conv-s913-gpu-ok" / ".system_generated" / "logs" / "transcript.jsonl"
+        s913_log.parent.mkdir(parents=True)
+        s913_rows = [
+            {
+                "step_index": 1,
+                "type": "PLANNER_RESPONSE",
+                "created_at": "2026-11-28T10:11:00Z",
+                "tool_calls": [{"name": "run_command", "args": {"CommandLine": "python3 -I -B verify_s913.py --run-live-gpu"}}],
+            },
+            {
+                "step_index": 2,
+                "type": "PLANNER_RESPONSE",
+                "created_at": "2026-11-28T10:12:00Z",
+                "tool_calls": [{"name": "run_command", "args": {"CommandLine": "python3 -I -B verify_s913.py --run-live-gpu"}}],
+            },
+            {
+                "step_index": 3,
+                "type": "PLANNER_RESPONSE",
+                "created_at": "2026-11-28T10:13:00Z",
+                "tool_calls": [{"name": "run_command", "args": {"CommandLine": "rg -n --run-live-gpu verify_s913.py"}}],
+            },
+            {
+                "step_index": 4,
+                "type": "PLANNER_RESPONSE",
+                "created_at": "2026-11-28T10:14:00Z",
+                "tool_calls": [{"name": "run_command", "args": {"CommandLine": '"python3 -I -B -c \'print(\\"verify_s913.py --run-live-gpu\\")\'"'}}],
+            },
+            {
+                "step_index": 5,
+                "type": "PLANNER_RESPONSE",
+                "created_at": "2026-11-28T10:15:00Z",
+                "input_tokens": 1000,
+                "cache_read_tokens": 1000,
+                "tool_calls": [{"name": "post_message", "args": {"text": "@coordinator [done]"}}],
+            },
+        ]
+        s913_log.write_text("\n".join(json.dumps(r) for r in s913_rows) + "\n", encoding="utf-8")
+        kaizen_log = churn_brain / "conv-kaizen-99" / ".system_generated" / "logs" / "transcript.jsonl"
+        kaizen_log.parent.mkdir(parents=True)
+        kaizen_log.write_text(
+            "\n".join(
+                json.dumps(
+                    {
+                        "step_index": idx,
+                        "type": "PLANNER_RESPONSE",
+                        "created_at": f"2026-11-28T10:1{idx}:00Z",
+                        "tool_calls": [{"name": "run_command", "args": {"CommandLine": "python3 -I -B verify.py --run-live-gpu"}}],
+                    }
+                )
+                for idx in range(1, 5)
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        churn_neg_members = tmp / "churn_neg_members.json"
+        churn_neg_members.write_text(
+            json.dumps(
+                {
+                    "members": {
+                        "s913-gpu": {"conversation_id": "conv-s913-gpu-ok", "killed": False, "phase": "RUNNING"},
+                        "kaizen-v99": {"conversation_id": "conv-kaizen-99", "killed": False, "phase": "RUNNING"},
+                    }
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        churn_neg_scan = run_scan(
+            watermark_file=churn_wm,
+            board_log=churn_board,
+            members_file=churn_neg_members,
+            brain_root=churn_brain,
+            skip_temp_scan=True,
+        )
+        _require(
+            churn_neg_scan["triggered_ids"] == [],
+            "SELF_TEST_FAILED",
+            f"K-04 worker churn negative control failed: {churn_neg_scan['detectors']['K-04']}",
+        )
+
+        vac_aud_dir = tmp / "vac_aud"
+        vac_aud_dir.mkdir()
+        (vac_aud_dir / "AUDIT-S914-A.md").write_text("H1: parity is vacuous; zero live callers; SASS audit coverage gap\n", encoding="utf-8")
+        (vac_aud_dir / "AUDIT-S915-B.md").write_text("H1: vacuous self-test; uninstantiated template misses SASS audit\n", encoding="utf-8")
+        vac_scan = run_scan(watermark_file=tmp / "vac_wm.json", audit_dir=vac_aud_dir, skip_temp_scan=True)
+        vac_pats = {x["pattern"] for x in vac_scan["detectors"]["K-03"]["evidence"]}
+        _require(
+            vac_scan["detectors"]["K-03"]["triggered"] is True and "vacuous-or-sass-gap" in vac_pats,
+            "SELF_TEST_FAILED",
+            f"K-03 vacuous-or-sass-gap check failed: {vac_scan['detectors']['K-03']}",
+        )
+
+        # 2p. K-04 CodeQL default-setup collision churn & K-03 self-match-audit-gap controls
+        ci_brain = tmp / "ci_brain"
+        ci_wm = tmp / "ci_wm.json"
+        ci_board = tmp / "ci_board.jsonl"
+        ci_members = tmp / "ci_members.json"
+        ci_wm.write_text(
+            json.dumps(
+                {
+                    "schema": SCHEMA_WATERMARK,
+                    "scan_count": 1,
+                    "board_seq": 100,
+                    "board_lines": 1,
+                    "transcript_line": 0,
+                    "transcript_step_index": 0,
+                    "audit_files": {},
+                    "audit_glob": "AUDIT-*.md",
+                    "last_event_timestamp": "2026-11-28T10:00:00Z",
+                    "last_finding_ids": [],
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        ci_board.write_text(
+            json.dumps({"seq": 105, "agent": "eng-a", "text": "@coordinator [done] Repo A live.", "time": "2026-11-28 04:08:00"}) + "\n",
+            encoding="utf-8",
+        )
+        eng_a_log = ci_brain / "conv-eng-a-codeql" / ".system_generated" / "logs" / "transcript.jsonl"
+        eng_a_log.parent.mkdir(parents=True)
+        eng_a_log.write_text(
+            "\n".join(
+                [
+                    json.dumps(
+                        {
+                            "step_index": 1,
+                            "type": "PLANNER_RESPONSE",
+                            "created_at": "2026-11-28T10:05:00Z",
+                            "tool_calls": [
+                                {
+                                    "name": "run_command",
+                                    "args": {"CommandLine": "gh api -X PATCH repos/org/repo_a/code-scanning/default-setup -f state=not-configured && gh run rerun 123"},
+                                }
+                            ],
+                        }
+                    ),
+                    json.dumps(
+                        {
+                            "step_index": 2,
+                            "type": "PLANNER_RESPONSE",
+                            "created_at": "2026-11-28T10:06:00Z",
+                            "input_tokens": 1000,
+                            "cache_read_tokens": 1000,
+                            "tool_calls": [{"name": "post_message", "args": {"text": "@coordinator [done]"}}],
+                        }
+                    ),
+                ]
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        eng_b_log = ci_brain / "conv-eng-b-codeql" / ".system_generated" / "logs" / "transcript.jsonl"
+        eng_b_log.parent.mkdir(parents=True)
+        eng_b_log.write_text(
+            "\n".join(
+                [
+                    json.dumps(
+                        {
+                            "step_index": 1,
+                            "type": "PLANNER_RESPONSE",
+                            "created_at": "2026-11-28T10:05:10Z",
+                            "tool_calls": [{"name": "run_command", "args": {"CommandLine": "gh api repos/org/repo_b/code-scanning/default-setup"}}],
+                        }
+                    ),
+                    json.dumps(
+                        {
+                            "step_index": 2,
+                            "type": "PLANNER_RESPONSE",
+                            "created_at": "2026-11-28T10:06:10Z",
+                            "tool_calls": [{"name": "run_command", "args": {"CommandLine": "cd repo_b && git rm -f .github/workflows/codeql.yml"}}],
+                        }
+                    ),
+                ]
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        eng_c_log = ci_brain / "conv-eng-c-sarif" / ".system_generated" / "logs" / "transcript.jsonl"
+        eng_c_log.parent.mkdir(parents=True)
+        eng_c_log.write_text(
+            json.dumps(
+                {
+                    "step_index": 1,
+                    "type": "GENERIC",
+                    "created_at": "2026-11-28T10:07:00Z",
+                    "content": "##[error]Code Scanning could not process the submitted SARIF file:\nCodeQL analyses from advanced configurations cannot be processed when the default setup is enabled",
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        ci_members.write_text(
+            json.dumps(
+                {
+                    "members": {
+                        "eng-a": {"conversation_id": "conv-eng-a-codeql", "killed": True, "phase": "KILLED", "wait_since": 105},
+                        "eng-b": {"conversation_id": "conv-eng-b-codeql", "killed": True, "phase": "KILLED", "wait_since": 106},
+                        "eng-c": {"conversation_id": "conv-eng-c-sarif", "killed": False, "phase": "RUNNING"},
+                    }
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        ci_pos_scan = run_scan(
+            watermark_file=ci_wm,
+            board_log=ci_board,
+            members_file=ci_members,
+            brain_root=ci_brain,
+            skip_temp_scan=True,
+            advance=True,
+        )
+        _require(
+            ci_pos_scan["detectors"]["K-04"]["triggered"] is True
+            and ci_pos_scan["detectors"]["K-04"]["severity"] == "HIGH"
+            and ci_pos_scan["detectors"]["K-04"]["metrics"]["ci_config_churn_count"] == 3,
+            "SELF_TEST_FAILED",
+            f"K-04 CodeQL collision positive control failed: {ci_pos_scan['detectors']['K-04']}",
+        )
+        ci_members.write_text(
+            json.dumps(
+                {
+                    "members": {
+                        "eng-a": {"conversation_id": "conv-eng-a-codeql", "killed": True, "phase": "KILLED", "wait_since": 105},
+                        "eng-b": {"conversation_id": "conv-eng-b-codeql", "killed": True, "phase": "KILLED", "wait_since": 106},
+                    }
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        ci_repeat_scan = run_scan(
+            watermark_file=ci_wm,
+            board_log=ci_board,
+            members_file=ci_members,
+            brain_root=ci_brain,
+            skip_temp_scan=True,
+            advance=True,
+        )
+        _require(ci_repeat_scan["triggered_ids"] == [], "SELF_TEST_FAILED", f"K-04 CodeQL churn re-triggered post-advance: {ci_repeat_scan['detectors']['K-04']}")
+
+        # Negative control: proactive PATCH pre-push (no rerun/git-rm) & read_file of profiles/engineer.md
+        eng_pro_log = ci_brain / "conv-eng-proactive" / ".system_generated" / "logs" / "transcript.jsonl"
+        eng_pro_log.parent.mkdir(parents=True)
+        eng_pro_log.write_text(
+            "\n".join(
+                [
+                    json.dumps(
+                        {
+                            "step_index": 1,
+                            "type": "PLANNER_RESPONSE",
+                            "created_at": "2026-11-28T10:11:00Z",
+                            "tool_calls": [
+                                {
+                                    "name": "run_command",
+                                    "args": {"CommandLine": "gh api repos/org/repo_c/code-scanning/default-setup --jq .state && gh api -X PATCH repos/org/repo_c/code-scanning/default-setup -f state=not-configured"},
+                                }
+                            ],
+                        }
+                    ),
+                    json.dumps(
+                        {
+                            "step_index": 2,
+                            "type": "GENERIC",
+                            "created_at": "2026-11-28T10:12:00Z",
+                            "content": "Created At: 2026-11-28\nShowing lines 1-16 of 16\n13: **GitHub CodeQL Default-Setup Pre-Push Guard:** prevents CodeQL analyses from advanced configurations cannot be processed when the default setup is enabled",
+                        }
+                    ),
+                ]
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        ci_neg_members = tmp / "ci_neg_members.json"
+        ci_neg_members.write_text(
+            json.dumps({"members": {"eng-proactive": {"conversation_id": "conv-eng-proactive", "killed": False, "phase": "RUNNING"}}}) + "\n",
+            encoding="utf-8",
+        )
+        ci_neg_scan = run_scan(
+            watermark_file=ci_wm,
+            board_log=ci_board,
+            members_file=ci_neg_members,
+            brain_root=ci_brain,
+            skip_temp_scan=True,
+        )
+        _require(
+            ci_neg_scan["triggered_ids"] == [],
+            "SELF_TEST_FAILED",
+            f"K-04 CodeQL collision negative control failed: {ci_neg_scan['detectors']['K-04']}",
+        )
+
+        sm_aud_dir = tmp / "sm_aud"
+        sm_aud_dir.mkdir()
+        (sm_aud_dir / "AUDIT-S916-A.md").write_text('R1: self-matching "backward(" check; self-exempts from leak scan\n', encoding="utf-8")
+        (sm_aud_dir / "AUDIT-S917-B.md").write_text("R1: backprop_bytes_0 = false due to self-exempt check\n", encoding="utf-8")
+        sm_scan = run_scan(watermark_file=tmp / "sm_wm.json", audit_dir=sm_aud_dir, skip_temp_scan=True)
+        sm_pats = {x["pattern"] for x in sm_scan["detectors"]["K-03"]["evidence"]}
+        _require(
+            sm_scan["detectors"]["K-03"]["triggered"] is True and "self-match-audit-gap" in sm_pats,
+            "SELF_TEST_FAILED",
+            f"K-03 self-match-audit-gap check failed: {sm_scan['detectors']['K-03']}",
         )
 
         # 3. Synthetic detection of ALL K-01..K-06
