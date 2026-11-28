@@ -878,3 +878,109 @@
 ### 4. Zero-Wait Active Status
 - **Status:** `ACTIVE` — `SOP-21 / CS-30` Cycle #24 auto-applied & verified (`K-06` killed-in-window crash detector, Turn-0 `BRIEF_*.md` offload/circuit-breaker, and canonical `aletheia` CLI sync live); watermark advanced cleanly.
 - **Cursor State:** `scan_count=25`, `board_seq=4671`, `transcript_line=26329`, `transcript_step_index=26333`, `audits_pinned=31` (`AUDIT-S1[6-9]*.md`).
+
+
+---
+
+## Scan #26 (Cycle #25) — `kaizen-c25-silent-worker-completion-wait-regex` (`2026-11-28T04:24Z`)
+
+### 1. Problem Identified + Evidence
+- **Window Scanned (`[watermark + 1 .. head]`):**
+  - Board (`board.jsonl`): `seq 4672..4678` (`7` msgs, `prev_seq=4671`)
+  - Coordinator transcript (`transcript.jsonl`): `lines 26330..26411` (`82` events, `prev_line=26329`, `step_index=26415`)
+  - Audit reports (`verification/reports/AUDIT-S1[6-9]*.md`): `0` new reports (`31` total pinned; `89` total new items scanned)
+- **Quantitative Findings (`3/6` detectors triggered post-fix: `K-01` `HIGH`, `K-02` `MED`, `K-06` `HIGH`; `K-03`/`K-04`/`K-05` `OK`):**
+  - **`K-06` Silent Worker Completion (`HIGH` — `silqing-formb-gpu`, `step_index=976`):** `silqing-formb-gpu` (`5c05769d-562b-47e2-b459-e4944e305421`, `2026-11-28T04:08:51Z`, `175,062` cache + `6,302` input = `181,364` ctx tokens `> 150K`, `killed=True` at `wait_since=4675`) completed its live GPU pass, separated `update_steps` (`step 974`) from reporting, confused `<swarm_worker>`'s user-reply clause, and emitted a `5,629`-output-token plain `PLANNER_RESPONSE` (`tool_calls=[]`) without calling `post_message` (`0` board posts) or `swarm_wait` — forcing `@coordinator` (`steps 26386..26392`) to inspect `nvidia-smi` idle and scrape `STAGE1_VERDICT.json` manually. Pre-fix `kaizen_session_scanner.py` missed it (`silent_worker_crash_count=0`) because `_collect_active_worker_anomalies` only checked `0`-token filter/429 blocks.
+  - **`K-06` `_SWARM_WAIT_RECEIPT_RE` `mentions_only=false` False-Positive Triple-Stall (Fixed):** Pre-fix `_SWARM_WAIT_RECEIPT_RE` (`L150`) only matched `"Waiting for a message that calls on you"` (`mentions_only=true`) and missed `"Waiting for any message posted after"` (`mentions_only=false`), generating `3/3` false-positive `silent_stalls` (`transcript L26373` `618s`, `board #4674` `601s`, `board #4676` `858s`), all of which resolved cleanly (`silent_stall_count=0`, `wait_gap_count=5`) once fixed.
+  - **`K-01` Inline Coordinator Bloat (`CS-29`, `HIGH`, `5/41` tool events, `12,838 B`, `max_bytes=4,120`, `max_lines=52`):** `line 26346`/`step 26350` (`4,119 B`, `35L`, post-compaction `read_file` of `QUICK_REFERENCE.md`), `line 26348`/`step 26352` (`4,120 B`, `10L`, `swarm status` ~100-member truncation dump), and `lines 26390/26392/26394` (`steps 26394/26396/26398`: `52/52/43L` from `head -n 45` + 4-line `Created At:` header); `inline_script_count=0`, `inline_traceback_count=0`, `rules/AGENTS.md` `22,896 B < 24,000 B` (`+1,104 B` headroom).
+  - **`K-02` Context Growth (`MED`):** `4` pre-compaction coordinator steps `> 150K` peaking at `513,410` tokens (`line 26343`, `step 26347`) before `CHECKPOINT` compaction (`compaction_checkpoint_count=1`, `compact_recommended=false`), resetting to `31,980..71,696`; `0` unretired `[done]` workers, `0` quota warnings/429s.
+  - **`K-03`/`K-04`/`K-05` (`OK`):** `0` recurring audit patterns or brief leaks, `0` slow mutates / CLI retries / probe churn / wall overruns / teardown aborts, `0` `K-05` misses, `0` orphaned temp residues or runaway procs.
+
+### 2. Implemented Fix + Verification + Rollback
+- **Fix Applied (`kaizen-c25-silent-worker-completion-wait-regex`, 12 files backed up before edit):**
+  - `$HOME/.gemini/config/plugins/aletheia-research/scripts/kaizen_session_scanner.py` (`a02b1177...` -> `086f35abd3383b50c672ddfa05e979e9f25fbcf875a10228081c9b6980e34d19`, `199,725 B`): extended `_SWARM_WAIT_RECEIPT_RE` to cover `mentions_only=false` (`"Waiting for any message posted after"`), added `_has_pending_background_task` (`512 KiB` tail guard + `schedule`/timer tracking) and `_saw_post_message_since_wakeup` + `done_agents` cross-check in `_collect_active_worker_anomalies` to flag `silent_completion_no_post_message` (`tokens > 0`, `tool_calls=[]`, zero pending bg tasks/posts, delta-window cursor-filtered), and added `2l` positive/negative/monotonicity controls in `run_self_test()`.
+  - `$HOME/.gemini/config/plugins/aletheia-research/rules/AGENTS.md` (`e192a58c...` -> `42072525f9460a994a9bea90e569c96a97598ddb27fa742b715e0f352ef920fc`, `22,896 B < 24,000 B`) & `$HOME/.gemini/config/plugins/aletheia-research/skills/aletheia-research/SKILL.md` (`c8d50444...` -> `c69c951901e1d001019e0f036ab5ef691e05977b929bac07b5d07cfc411dccbd`, `20,493 B`): added mandatory worker `post_message` (`[done]`) + `swarm_wait` same-turn handoff rule (never plain text `tool_calls=[]`), `head -n <=32` + `jq -c`, `jq 'select(.value.killed!=true)'` on `members.json` instead of `4 KiB+` `swarm status` dumps, and `thin-worker` offload for post-compaction `QUICK_REFERENCE.md`/`aletheia diagnose` re-reads while keeping `AGENTS.md` `> 1 KB` below `24,000 B`.
+  - `$HOME/.gemini/config/plugins/aletheia-research/profiles/{probe,thin-worker,verifier,cartographer,shipper,council-router,scout,corpus-compiler,kaizen-optimizer}.md` (`9/9` synced, `d2b3cca8...` on `probe.md`, `9,212 B`): unified Flush & Handoff Contract requiring explicit `post_message` + `swarm_wait` in the same final turn (after any `update_steps`; never plain-text reply / `tool_calls=[]`).
+  - `cartography/kaizen_watermark.json`: `623d19203eaa04fc9db3799143abc0619ee420b3503f087782b8e50c7ae46e1c` (`4,975 B`, `scan_count=26`, `board_seq=4678`, `transcript_line=26411`, `transcript_step_index=26415`, `audits_pinned=31`, `last_finding_ids=["K-01", "K-02", "K-06"]`).
+- **Verification Gates (`0` errors, `0` warnings):**
+  - Live Cycle #25 scan caught `silqing-formb-gpu` (`step_index=976`, `04:08:51Z`, `tokens=181364`, `kind=silent_completion_no_post_message`, `killed=True`) with `0` false positives (`silqing-s2-gpu` running `task-73`, `corpus-p81`, `cartographer-p81`, historical killed workers) and eliminated all `3` false-positive `silent_stalls` (`0` stalls, `5` wait gaps); post-advance `--no-temp-scan` dry-run confirmed `new_items_scanned=0` and `silent_worker_crash_count=0`.
+  - `3x -I` bit-identical parity (`-I -B`, `-I -O -B`, `-I -B -W error`): `kaizen_session_scanner.py --self-test` & zero-arg (`7e2af409f8e8e75688109d554d02fab6560e4ccfd2b4f26481a48744230c7d68` x3; `r4_stdout_sha256=30f82bbf9db237701f7aeecd7d12917a8560e871a060903ad1f458ee25c8a4d9`), `worker_profile_loader.py --self-test` (`64ac48b0f99f723013943eecc4d12ea9dd3eb81fc660fbb776f6a4f00ed057d0` x3) & `--role probe --format json` (`342367c0c4e64f29a370710bbaf9561f7016b85b78fb3eaf9` x3), `host_resource_guard.py` (`1271a10c624fa7af035544d177c801d60a1b5c969e23647fdd08b815ad3a9195` x3), `post_compaction_reanchor.py` (`0f35c66d3cc62b6090d0f92978e19c0eb29c5611f5924026e06de05cd807d2aa` x3).
+  - `PYTHONPATH=$HOME/Projects/expedition/publish/aletheia-s168-velocity-engine python3 -B -m aletheia audit-check <SINGLE_PATH> --safety-scan --strict-unseeded --strict-ancestors`: **`PASS`** across all `22/22` files in `aletheia-research`, `kaizen_watermark.json`, & `KAIZEN_CHANGELOG.md` (`0` leaks, `0` CRLF, `0` safety/ancestor findings).
+  - `agy plugin validate --strict $HOME/.gemini/config/plugins/aletheia-research`: **`PASS`** (`0` errors, `0` warnings), `PYCACHE=0`.
+- **Rollback:** `python3 -I -B $HOME/.gemini/config/plugins/aletheia-research/scripts/kaizen_session_scanner.py --rollback --fix-id kaizen-c25-silent-worker-completion-wait-regex` (manifest `$HOME/.cache/aletheia-kaizen/backups/kaizen-c25-silent-worker-completion-wait-regex/manifest.json`, SHA-256 `00276426e76a71ac05a57cd81098a42d5940f667da30c8718e9b3ee0f6eab7f9`).
+
+### 3. Alternative Options (B / C)
+- **Option B (Coordinator Query Hygiene & Post-Compaction Offload):** Replace `swarm{action:"status"}` and `head -n 45` checks inside `@coordinator` with `jq -r '.members | to_entries[] | select(.value.killed!=true)'` and `head -n <=32` + `jq -c`, and delegate post-compaction `QUICK_REFERENCE.md` + `aletheia diagnose` re-reads to `thin-worker`.
+- **Option C (Optional `PreToolUse` / `Stop` Hook Guard for `swarm_wait` & `aletheia` Launcher):** Optionally add a lightweight `Stop` hook / `$HOME/.local/bin/aletheia` wrapper alongside `post_compaction_reanchor.py` if plain-text worker completions recur after profile hardening.
+
+### 4. Zero-Wait Active Status
+- **Status:** `ACTIVE` — `SOP-21 / CS-30` Cycle #25 auto-applied & verified (`K-06` `mentions_only=false` wait fix, `silent_completion_no_post_message` detector, and `9/9` worker profile `post_message` + `swarm_wait` handoff contract live); watermark advanced cleanly.
+- **Cursor State:** `scan_count=26`, `board_seq=4678`, `transcript_line=26411`, `transcript_step_index=26415`, `audits_pinned=31` (`AUDIT-S1[6-9]*.md`).
+
+
+---
+
+## Scan #27 (Cycle #26) — `kaizen-c26-noop-clean-window` (`2026-11-28T05:17Z`)
+
+### 1. Problem Identified + Evidence
+- **Window Scanned (`[watermark + 1 .. head]`):**
+  - Board (`board.jsonl`): `seq 4679..4680` (`2` msgs, `prev_seq=4678`)
+  - Coordinator transcript (`transcript.jsonl`): `lines 26412..26441` (`30` events, `prev_line=26411`, `step_index=26445`)
+  - Audit reports (`verification/reports/AUDIT-S1[6-9]*.md`): `0` new reports (`31` total pinned; `32` total new items scanned)
+- **Quantitative Findings (`0/6` detectors triggered; `K-01..K-06` all `OK`):**
+  - **`K-01` Inline Coordinator Bloat (`OK`):** `13` tool events scanned, `max_bytes=2,409`, `max_lines=22`, `violation_count=0`, `inline_script_count=0`, `inline_traceback_count=0`, `rules/AGENTS.md` `22,896 B < 23,500 B` warn / `< 24,000 B` cap (`+1,104 B` headroom).
+  - **`K-02` Context & Lifecycle (`OK`):** `peak_context_tokens=87,345 < 150,000`, `high_token_step_count=0`, `compaction_checkpoint_count=0`, `compact_recommended=false`, `unretired_done_count=0`, `quota_warning_count=0`, `quota_exhausted_count=0` (`kaizen-v25` retired cleanly; `silqing-s2-gpu` actively running in `track-s185b-silqing-formb-s2/`).
+  - **`K-03`/`K-04`/`K-05` (`OK`):** `0` recurring audit patterns or brief leaks, `0` slow mutates / CLI retries / probe churn / wall overruns / teardown aborts, `0` `K-05` depth-0/interposition misses.
+  - **`K-06` Stalls & Residues (`OK`):** `0` silent stalls (`4` normal periodic wait gaps, `2,989s` covered vs `3,064s` board gap), `0` silent worker crashes, `0` dormant monitors, `0` OOM crashes, `0` runaway procs, `0` active/orphaned `/dev/shm` or `$HOME/.cache/aletheia-snaps/` residues (`0 B`).
+
+### 2. Implemented Fix + Verification + Rollback
+- **Fix Applied (`kaizen-c26-noop-clean-window`, `0` code/plugin edits):** Delta window is clean (`0` actionable defects); zero plugin or workspace code files were mutated and active WIP `track-s185b-silqing-formb-s2/` was left completely untouched.
+- **Watermark Advanced:** `cartography/kaizen_watermark.json` (`322d9f0f069c060f7df6d20c2b0f623f4e55f4f9debf05707b39d1f0638c289a`, `4,937 B`, `scan_count=27`, `board_seq=4680`, `transcript_line=26441`, `transcript_step_index=26445`, `audits_pinned=31`, `last_finding_ids=[]`).
+- **Verification Gates (`0` errors, `0` warnings):**
+  - `3x -I` bit-identical parity (`-I -B`, `-I -O -B`, `-I -B -W error`) on `kaizen_session_scanner.py --self-test` (`7e2af409f8e8e75688109d554d02fab6560e4ccfd2b4f26481a48744230c7d68` x3).
+  - `PYTHONPATH=$HOME/Projects/expedition/publish/aletheia-s168-velocity-engine python3 -B -m aletheia audit-check <SINGLE_PATH> --safety-scan --strict-unseeded --strict-ancestors`: **`PASS`** across `aletheia-research`, `cartography/kaizen_watermark.json`, & `cartography/KAIZEN_CHANGELOG.md` (`0` leaks, `0` CRLF, `0` safety/ancestor findings).
+  - `agy plugin validate --strict $HOME/.gemini/config/plugins/aletheia-research`: **`PASS`** (`0` errors, `0` warnings), `PYCACHE=0`, post-advance `--no-temp-scan` dry-run `new_items_scanned=0`.
+- **Rollback:** `N/A` (no-op clean window; `0` code/plugin files edited; prior cursor `scan_count=26`, `board_seq=4678`, `transcript_line=26411`).
+
+### 3. Alternative Options (B / C)
+- **Option B (`Monitor Active S185b Worker & Bounded Cron Checks`):** Maintain `<= 40`-line / `jq -c` monitoring of `silqing-s2-gpu` (`track-s185b-silqing-formb-s2/`) until `[done]` + `STAGE2_VERDICT.json`, keeping `31` audits pinned.
+- **Option C (`Cadence Tuning During Long Single-Worker GPU Builds`):** Optionally widen Kaizen scan cadence during sustained single-worker builds if consecutive windows stay clean, keeping `kaizen_session_scanner.py` strictly `O(delta)`.
+
+### 4. Zero-Wait Active Status
+- **Status:** `ACTIVE` — `SOP-21 / CS-30` Cycle #26 verified clean no-op (`0` defects, `0` code mutations); watermark advanced cleanly.
+- **Cursor State:** `scan_count=27`, `board_seq=4680`, `transcript_line=26441`, `transcript_step_index=26445`, `audits_pinned=31` (`AUDIT-S1[6-9]*.md`).
+
+
+---
+
+## Scan #28 (Cycle #27) — `kaizen-c27-post-compaction-receipt-cut160-guard` (`2026-11-28T06:20Z`)
+
+### 1. Problem Identified + Evidence
+- **Window Scanned (`[watermark + 1 .. head]`):**
+  - Board (`board.jsonl`): `seq 4681..4684` (`4` msgs, `prev_seq=4680`)
+  - Coordinator transcript (`transcript.jsonl`): `lines 26442..26487` (`46` events, `prev_line=26441`, `step_index=26491`)
+  - Audit reports (`verification/reports/AUDIT-S1[6-9]*.md`): `0` new reports (`31` total pinned; `50` total new items scanned)
+- **Quantitative Findings (`1/6` scanner detector triggered: `K-01` `MED` + silent post-compaction re-anchor receipt gap `L26463`; `K-02..K-06` `OK`):**
+  - **`K-01` Wide-Line Cartography `grep` Truncation Overflow (`CS-29`, `MED`, `L26467`):** `1/22` tool events (`line 26467`, `step_index=26471`, `4,120 B`, `25` lines) exceeded `4,096 B` (`violation_bytes=4,120`, `inline_script_count=0`, `inline_traceback_count=0`). In `L26465`, `@coordinator` piped `AUDIT_LOG.md` through `cut -c1-150` but omitted `| cut -c1-160` on `grep -E` over `frontier_portals.md` (`509`–`697 B` lines) and `EXPERIMENTATION_QUEUE.md` (`1,106 B` rows), emitting `16,013 B` (`steps/26471/output.txt`) and tripping the IDE `4,120 B` truncation wrapper (recurring pattern with Cycle #22 `L26196` and Cycle #25 `L26346`/`L26348`).
+  - **Silent Post-Compaction Re-Anchor Receipt Gap (`L26463` / `L26469`):** At `L26463` (`06:06:07Z`), the user explicitly flagged `"didnt see post compaction protocol activated - please make sure all aletheia SOPs are being minded plus last round of portal mapping is retained"`, because `@coordinator` had silently run post-compaction checks (`L26344..26352`) and parked on `swarm_wait` (`L26353`) without emitting a visible user-facing receipt — and `scripts/post_compaction_reanchor.py` (`REMINDER_TEXT`), `rules/AGENTS.md` (Rule 6), and `SKILL.md` (`§4.1`) lacked both the visible receipt requirement and the `| cut -c1-160` wide-line guard.
+  - **`K-02`..`K-06` (`OK`):** `K-02` `peak_context_tokens=118,162 < 150,000`, `high_token_step_count=0`, `unretired_done_count=0`, `quota_warning_count=0`, `quota_exhausted_count=0`; `K-03` `0` recurring patterns / `0` brief leaks; `K-04` `0` slow mutates / CLI retries / probe churn / wall overruns / teardown aborts; `K-05` `0` misses (`P233a..g` briefs enforce `SOP-9`/`10`/`16`/`18`/`19`/`22`); `K-06` `0` silent stalls (`3` wait gaps covered: `1,596s`/`888s` transcript, `3,304s` board with `3,161s` covered wait), `0` silent worker crashes (`silqing-s2-gpu`, `p233-math-loop-scout`, `p233-sys-stack-scout` actively running, untouched), `0` dormant monitors / OOM crashes / runaway procs / temp residues (`0 B`).
+
+### 2. Implemented Fix + Verification + Rollback
+- **Fix Applied (`kaizen-c27-post-compaction-receipt-cut160-guard`, `3` files backed up pre-edit):**
+  - `$HOME/.gemini/config/plugins/aletheia-research/scripts/post_compaction_reanchor.py` (`379001ef...` -> `2b8494640372ad9bbe5d23fb957d5dc94895ebaaf2801e65f1e77bab9aa617bb`, `10,526 B`): extended `REMINDER_TEXT` with `| cut -c1-160 | tail -n <=8` for wide cartography/log `grep`/`tail`, `jq 'select(.value.killed!=true)'` on `members.json`, and item `(5)` mandating a concise 2–4 line visible Post-Compaction Re-Anchor & Active-Portal Retention receipt (`PORTALS_*`/`frontier_portals.md`/`EXPERIMENTATION_QUEUE.md` SHA-256s + `CS-01..CS-31` status) before parking on `swarm_wait`, plus positive guards in `_self_test()`.
+  - `$HOME/.gemini/config/plugins/aletheia-research/rules/AGENTS.md` (`42072525...` -> `f97aa8d470ab377c31c77a2b2dd588472bdc3a7c3bfc13734d0b449c1e684864`, `22,794 B`, `+1,206 B` headroom `< 24,000 B` / `< 23,500 B` warn): synced Rule 6 visible re-anchor + portal-retention receipt and Rule 20 `| cut -c1-160 | tail -n <=8` wide-line guard while tightening wording to gain `+102 B` net headroom (`22,896 B` -> `22,794 B`).
+  - `$HOME/.gemini/config/plugins/aletheia-research/skills/aletheia-research/SKILL.md` (`c69c9519...` -> `690542b25dbf77c01971e73b1eefc32b90dd3c6974fb134124354a132d56265e`, `20,869 B`): synced `§4.1` visible post-compaction receipt and `§4.16` `| cut -c1-160 | tail -n <=8` guard.
+  - `cartography/kaizen_watermark.json`: `218d856d7e3b372c70e756ac20d3e181df288113dfc26fc67daad2021152d5b1` (`4,951 B`, `scan_count=28`, `board_seq=4684`, `transcript_line=26487`, `transcript_step_index=26491`, `audits_pinned=31`, `last_finding_ids=["K-01"]`).
+- **Verification Gates (`0` errors, `0` warnings):**
+  - `3x -I` bit-identical parity (`-I -B`, `-I -O -B`, `-I -B -W error`): `post_compaction_reanchor.py --self-test` (`0f35c66d3cc62b6090d0f92978e19c0eb29c5611f5924026e06de05cd807d2aa` x3) & zero-arg `{}` (`ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356` x3), `kaizen_session_scanner.py --self-test` (`7e2af409f8e8e75688109d554d02fab6560e4ccfd2b4f26481a48744230c7d68` x3), `worker_profile_loader.py --self-test` (`64ac48b0f99f723013943eecc4d12ea9dd3eb81fc660fbb776f6a4f00ed057d0` x3), `host_resource_guard.py --self-test` (`1271a10c624fa7af035544d177c801d60a1b5c969e23647fdd08b815ad3a9195` x3); post-advance `--no-temp-scan` dry-run `new_items_scanned=0`.
+  - `PYTHONPATH=$HOME/Projects/expedition/publish/aletheia-s168-velocity-engine python3 -B -m aletheia audit-check <SINGLE_PATH> --safety-scan --strict-unseeded --strict-ancestors`: **`PASS`** across `22/22` files in `aletheia-research`, `cartography/kaizen_watermark.json`, & `cartography/KAIZEN_CHANGELOG.md` (`0` leaks, `0` CRLF, `0` safety/ancestor findings).
+  - `agy plugin validate --strict $HOME/.gemini/config/plugins/aletheia-research`: **`PASS`** (`0` errors, `0` warnings), `PYCACHE=0`.
+- **Rollback:** `python3 -I -B $HOME/.gemini/config/plugins/aletheia-research/scripts/kaizen_session_scanner.py --rollback --fix-id kaizen-c27-post-compaction-receipt-cut160-guard` (manifest `$HOME/.cache/aletheia-kaizen/backups/kaizen-c27-post-compaction-receipt-cut160-guard/manifest.json`, SHA-256 `87671f265abc3163558a35398272b50711db54ceff5d3c97ea2ded9348cec66c`).
+
+### 3. Alternative Options (B / C)
+- **Option B (`Active Worker Lifecycle Watch`):** Keep bounded (`<= 32L` / `| cut -c1-160` / `jq -c`) monitoring on `silqing-s2-gpu` (`~470K` active context in `track-s185b-silqing-formb-s2/`), `p233-math-loop-scout`, and `p233-sys-stack-scout` for prompt `SOP-17` kill upon `[done]`.
+- **Option C (`Automated Kaizen Card Helper`):** Optionally add a `--append-changelog` atomic helper to `kaizen_session_scanner.py` if manual changelog edits ever risk CRLF or `unix_home_path` drift.
+
+### 4. Zero-Wait Active Status
+- **Status:** `ACTIVE` — `SOP-21 / CS-30` Cycle #27 auto-applied & verified (`post_compaction_reanchor.py` visible receipt + `| cut -c1-160` wide-line guard across `AGENTS.md`/`SKILL.md`); watermark advanced cleanly.
+- **Cursor State:** `scan_count=28`, `board_seq=4684`, `transcript_line=26487`, `transcript_step_index=26491`, `audits_pinned=31` (`AUDIT-S1[6-9]*.md`).

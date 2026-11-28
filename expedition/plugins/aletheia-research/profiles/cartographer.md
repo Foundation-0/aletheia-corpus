@@ -18,4 +18,4 @@ Mine raw notes, codebases, papers, datasets, and open issues as live portals int
 
 ## Flush & Handoff Contract
 - Persist the full portal index, link DAG, and steelmanned hypotheses on disk in `cartography/` and update the bounded rolling state card (`<= 40` lines / `4096` bytes) before rotation.
-- Post concise `[done]` receipts pointing peers to exact file/line/equation anchors and rotate cleanly at wave boundaries.
+- Invoke `post_message` (concise `[done]` receipt pointing peers to exact file/line/equation anchors) AND `swarm_wait` in the same final turn (after any `update_steps`; NEVER end a worker turn with a plain-text reply / `tool_calls=[]`) and rotate cleanly at wave boundaries.

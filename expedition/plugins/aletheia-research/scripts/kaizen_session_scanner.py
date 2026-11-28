@@ -58,6 +58,7 @@ K06_RUNAWAY_ELAPSED_SECONDS = 180
 K06_RUNAWAY_RSS_MIB = 512
 K06_MONITOR_LAG_SEQS = 10
 K06_WORKER_TAIL_BYTES = 131_072
+K06_WORKER_BG_TAIL_BYTES = 524_288
 
 _TOOL_ROLES = frozenset({"tool", "tool_result", "tool_output"})
 _SAFE_FIX_ID_RE = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9._-]{0,95}\Z")
@@ -147,7 +148,10 @@ _MULTI_PHASE_BRIEF_RE = re.compile(
     r"Stage-[12]\s+Fortress|\bREPORT\.md\b|\bAUDIT-[A-Z0-9._-]+\.md\b)",
     re.IGNORECASE,
 )
-_SWARM_WAIT_RECEIPT_RE = re.compile(r"Waiting for a message that calls on you", re.IGNORECASE)
+_SWARM_WAIT_RECEIPT_RE = re.compile(
+    r"Waiting for (?:a message that calls on you|any message posted after)",
+    re.IGNORECASE,
+)
 _DONE_TAG_RE = re.compile(r"^\s*(?:@[a-z0-9][a-z0-9_-]*\s+)*\[done\](?:\s|$)", re.IGNORECASE)
 _KILL_HINT_RE = re.compile(r"(?:swarm\s+kill|retired\s+per\s+sop-17|\bkilled\b)", re.IGNORECASE)
 _BOARD_SEQ_JSON_RE = re.compile(r'"seq"\s*:\s*(\d+)')
@@ -259,6 +263,12 @@ _WORKER_BLOCKED_RE = re.compile(
     re.IGNORECASE,
 )
 _WORKER_ERR_NAME_RE = re.compile(r"Swarm\s+Worker\s+\(([a-z0-9][a-z0-9_-]*)\)", re.IGNORECASE)
+_BG_TASK_RUNNING_RE = re.compile(r"\btask\s+id:\s*([A-Za-z0-9._-]+/task-\d+)\b")
+_BG_TASK_SENDER_RE = re.compile(r"\bsender=([A-Za-z0-9._-]+/task-\d+)\b")
+_WAKEUP_SYS_RE = re.compile(
+    r"(?:\[swarm\]\s+new\s+board\s+message|You\s+have\s+just\s+started|\bWakeup\b)",
+    re.IGNORECASE,
+)
 _KAIZEN_META_RE = re.compile(
     r"(?:kaizen_session_scanner|K-01\.\.K-06|Domain-Silo / Depth-0 Miss|Kaizen Cycle #|Kaizen Notification Card|\[FRESH\s+CYCLE-\d+\s+SIGNAL\b)",
     re.IGNORECASE,
@@ -1625,6 +1635,58 @@ def _read_transcript_tail_events(
     return out
 
 
+def _has_pending_background_task(events: list[dict[str, Any]]) -> bool:
+    """Return True when worker events leave an unresolved background task or timer pending."""
+    pending_ids: set[str] = set()
+    anon_running = False
+    pending_schedule = False
+    for ev in events:
+        etype = ev.get("type")
+        txt = ev.get("content") if type(ev.get("content")) is str else ""
+        if etype == "GENERIC":
+            is_running = ev.get("status") == "RUNNING"
+            m_bg = _BG_TASK_RUNNING_RE.search(txt) if txt else None
+            if m_bg is not None:
+                pending_ids.add(m_bg.group(1))
+            elif is_running:
+                anon_running = True
+        elif etype == "PLANNER_RESPONSE":
+            tcalls = ev.get("tool_calls")
+            if type(tcalls) is list:
+                for tc in tcalls:
+                    if type(tc) is dict and tc.get("name") == "schedule":
+                        pending_schedule = True
+        elif etype == "SYSTEM_MESSAGE" and txt:
+            m_sender = _BG_TASK_SENDER_RE.search(txt)
+            if m_sender is not None:
+                pending_ids.discard(m_sender.group(1))
+            for tid in list(pending_ids):
+                if tid in txt:
+                    pending_ids.discard(tid)
+            low = txt.lower()
+            if "timer" in low or "cron" in low or "schedule" in low:
+                pending_schedule = False
+            anon_running = False
+    return bool(pending_ids or anon_running or pending_schedule)
+
+
+def _saw_post_message_since_wakeup(events: list[dict[str, Any]]) -> bool:
+    """Return True if the worker invoked `post_message` after its latest board/start wakeup."""
+    saw_post = False
+    for ev in events:
+        etype = ev.get("type")
+        txt = ev.get("content") if type(ev.get("content")) is str else ""
+        if etype == "SYSTEM_MESSAGE" and txt and _WAKEUP_SYS_RE.search(txt):
+            saw_post = False
+        elif etype == "PLANNER_RESPONSE":
+            tcalls = ev.get("tool_calls")
+            if type(tcalls) is list:
+                for tc in tcalls:
+                    if type(tc) is dict and tc.get("name") == "post_message":
+                        saw_post = True
+    return saw_post
+
+
 def _collect_active_worker_anomalies(
     members: dict[str, dict[str, Any]],
     *,
@@ -1634,8 +1696,9 @@ def _collect_active_worker_anomalies(
     reference_epoch: int | None = None,
     prev_board_seq: int = 0,
     prev_event_epoch: int | None = None,
+    done_agents: set[str] | frozenset[str] = frozenset(),
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Detect silent worker filter/API crashes (active or killed in delta window) and dormant `@monitor` workers."""
+    """Detect silent worker filter/API crashes, silent completions without `post_message`, and dormant `@monitor` workers."""
     if not members:
         return [], []
     eff_brain = _resolve_brain_root(board_log, brain_root)
@@ -1658,6 +1721,7 @@ def _collect_active_worker_anomalies(
             continue
         conv_id = info.get("conversation_id")
         tail_evs: list[dict[str, Any]] = []
+        w_log: Path | None = None
         if eff_brain is not None and type(conv_id) is str and _SAFE_CONV_ID_RE.fullmatch(conv_id):
             w_log = eff_brain / conv_id / ".system_generated" / "logs" / "transcript.jsonl"
             tail_evs = _read_transcript_tail_events(w_log)
@@ -1666,17 +1730,34 @@ def _collect_active_worker_anomalies(
 
         last_ev = tail_evs[-1]
         last_txt = last_ev.get("content") if type(last_ev.get("content")) is str else ""
+        last_tokens = _extract_context_tokens(last_ev)
         is_filter_or_api_crash = (
             last_ev.get("type") == "PLANNER_RESPONSE"
             and not last_ev.get("tool_calls")
-            and _extract_context_tokens(last_ev) == 0
+            and last_tokens == 0
             and bool(_WORKER_BLOCKED_RE.search(last_txt))
         )
         is_unrecovered_quota_err = (
             last_ev.get("type") == "SYSTEM_MESSAGE"
             and bool(_QUOTA_EXHAUSTED_RE.search(last_txt))
         )
-        if is_filter_or_api_crash or is_unrecovered_quota_err:
+        is_silent_completion = False
+        if (
+            not (is_filter_or_api_crash or is_unrecovered_quota_err)
+            and w_log is not None
+            and last_ev.get("type") == "PLANNER_RESPONSE"
+            and not last_ev.get("tool_calls")
+            and bool(last_txt.strip())
+            and last_tokens > 0
+            and not _WORKER_BLOCKED_RE.search(last_txt)
+            and name not in done_agents
+            and not _saw_post_message_since_wakeup(tail_evs)
+        ):
+            bg_evs = _read_transcript_tail_events(w_log, max_bytes=K06_WORKER_BG_TAIL_BYTES)
+            if not _has_pending_background_task(bg_evs):
+                is_silent_completion = True
+
+        if is_filter_or_api_crash or is_unrecovered_quota_err or is_silent_completion:
             in_window = True
             if is_killed:
                 crash_ts = last_ev.get("created_at")
@@ -1689,17 +1770,23 @@ def _collect_active_worker_anomalies(
                 else:
                     in_window = False
             if in_window:
-                kind = "safety_filter_block" if "filter" in last_txt.lower() else "quota_or_api_block"
-                worker_crashes.append(
-                    {
-                        "agent": name,
-                        "step_index": last_ev.get("step_index"),
-                        "created_at": str(last_ev.get("created_at", "")),
-                        "kind": kind,
-                        "wake_mode": str(info.get("wake_mode", "")),
-                        "killed": is_killed,
-                    }
-                )
+                if is_silent_completion:
+                    kind = "silent_completion_no_post_message"
+                elif "filter" in last_txt.lower():
+                    kind = "safety_filter_block"
+                else:
+                    kind = "quota_or_api_block"
+                rec: dict[str, Any] = {
+                    "agent": name,
+                    "step_index": last_ev.get("step_index"),
+                    "created_at": str(last_ev.get("created_at", "")),
+                    "kind": kind,
+                    "wake_mode": str(info.get("wake_mode", "")),
+                    "killed": is_killed,
+                }
+                if last_tokens > 0:
+                    rec["tokens"] = last_tokens
+                worker_crashes.append(rec)
 
         if not is_killed and name == "monitor" and active_non_monitor_count >= 1 and head_seq > 0:
             last_read = info.get("last_read_seq")
@@ -2283,6 +2370,7 @@ def run_scan(
             reference_epoch=max_utc_epoch,
             prev_board_seq=prev_wm["board_seq"],
             prev_event_epoch=prev_event_epoch,
+            done_agents=set(done_by_agent),
         )
         for crash in k06_worker_crashes:
             if crash.get("killed") is True:
@@ -3687,6 +3775,161 @@ def run_self_test() -> dict[str, Any]:
             and wk_mon_alone["detectors"]["K-06"]["metrics"]["dormant_monitor_count"] == 0,
             "SELF_TEST_FAILED",
             f"dormant monitor alone false-positived: {wk_mon_alone['detectors']['K-06']}",
+        )
+
+        # 2l. K-06 mentions_only=false wait coverage & silent worker completion without post_message
+        mw_board = tmp / "mw_board.jsonl"
+        mw_board.write_text(
+            "\n".join(
+                [
+                    json.dumps({"seq": 50, "agent": "coordinator", "kind": "brief", "text": "@corpus-test Sync.", "time": "2026-11-27 21:56:36"}),
+                    json.dumps({"seq": 51, "agent": "corpus-test", "text": "@coordinator [done] Synced.", "time": "2026-11-27 22:10:54"}),
+                ]
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        mw_t = tmp / "mw_t.jsonl"
+        mw_t.write_text(
+            "\n".join(
+                [
+                    json.dumps({"step_index": 1, "type": "GENERIC", "content": '{"messages":[{"seq":50}]}', "created_at": "2026-11-28T03:56:40Z"}),
+                    json.dumps({"step_index": 2, "type": "GENERIC", "content": "Waiting for any message posted after #50.", "created_at": "2026-11-28T04:00:37Z"}),
+                    json.dumps({"step_index": 3, "type": "SYSTEM_MESSAGE", "content": "[swarm] new board message #51", "created_at": "2026-11-28T04:10:55Z"}),
+                ]
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        mw_scan = run_scan(
+            watermark_file=tmp / "mw_wm.json",
+            board_log=mw_board,
+            transcript=mw_t,
+            skip_temp_scan=True,
+        )
+        _require(
+            mw_scan["detectors"]["K-06"]["triggered"] is False
+            and mw_scan["detectors"]["K-06"]["metrics"]["silent_stall_count"] == 0
+            and mw_scan["detectors"]["K-06"]["metrics"]["wait_gap_count"] == 2,
+            "SELF_TEST_FAILED",
+            f"mentions_only=false wait coverage failed: {mw_scan['detectors']['K-06']}",
+        )
+
+        # Silent worker completion (PLANNER_RESPONSE with tokens>0, no tool_calls, resolved bg task, no post_message)
+        sc_brain = tmp / "sc_brain"
+        sc_swarm = sc_brain / "coord_sc" / ".system_generated" / "swarm"
+        sc_swarm.mkdir(parents=True)
+        sc_board = sc_swarm / "board.jsonl"
+        sc_board.write_text(
+            "\n".join(
+                [
+                    json.dumps({"seq": 60, "agent": "coordinator", "kind": "brief", "text": "@gpu-silent Run pass", "time": "2026-11-27 22:00:00"}),
+                    json.dumps({"seq": 61, "agent": "good-worker", "text": "@coordinator [done] Clean.", "time": "2026-11-27 22:05:00"}),
+                ]
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        sc_coord_t = tmp / "sc_coord_t.jsonl"
+        sc_coord_t.write_text(
+            json.dumps({"step_index": 1, "type": "PLANNER_RESPONSE", "input_tokens": 500, "created_at": "2026-11-28T04:00:00Z"}) + "\n",
+            encoding="utf-8",
+        )
+        big_read = "x" * 140_000
+        for cid, rows in (
+            (
+                "conv_gpu_silent",
+                [
+                    {"step_index": 968, "type": "GENERIC", "status": "RUNNING", "content": "Tool is running as a background task with task id: conv_gpu_silent/task-968", "created_at": "2026-11-28T04:07:39Z"},
+                    {"step_index": 970, "type": "SYSTEM_MESSAGE", "content": "sender=conv_gpu_silent/task-968 completed", "created_at": "2026-11-28T04:08:16Z"},
+                    {"step_index": 974, "type": "PLANNER_RESPONSE", "input_tokens": 3500, "cache_read_tokens": 171495, "tool_calls": [{"name": "update_steps"}], "created_at": "2026-11-28T04:08:26Z"},
+                    {"step_index": 976, "type": "PLANNER_RESPONSE", "input_tokens": 6302, "cache_read_tokens": 175062, "content": "Completed pass. Posting the [done] receipt to @coordinator and parking on swarm_wait.", "created_at": "2026-11-28T04:08:51Z"},
+                ],
+            ),
+            (
+                "conv_bg_deep",
+                [
+                    {"step_index": 10, "type": "GENERIC", "status": "RUNNING", "content": "Tool is running as a background task with task id: conv_bg_deep/task-10", "created_at": "2026-11-28T04:07:00Z"},
+                    {"step_index": 11, "type": "GENERIC", "status": "DONE", "content": big_read, "created_at": "2026-11-28T04:07:05Z"},
+                    {"step_index": 12, "type": "PLANNER_RESPONSE", "input_tokens": 2000, "cache_read_tokens": 50000, "content": "Waiting for task-10 to complete.", "created_at": "2026-11-28T04:07:06Z"},
+                ],
+            ),
+            (
+                "conv_good_worker",
+                [
+                    {"step_index": 20, "type": "PLANNER_RESPONSE", "input_tokens": 1500, "cache_read_tokens": 20000, "tool_calls": [{"name": "post_message"}], "created_at": "2026-11-28T04:05:00Z"},
+                    {"step_index": 21, "type": "PLANNER_RESPONSE", "input_tokens": 800, "cache_read_tokens": 21000, "content": "Posted [done].", "created_at": "2026-11-28T04:05:05Z"},
+                ],
+            ),
+        ):
+            t_dir = sc_brain / cid / ".system_generated" / "logs"
+            t_dir.mkdir(parents=True)
+            (t_dir / "transcript.jsonl").write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+
+        sc_members = sc_swarm / "members.json"
+        sc_members.write_text(
+            json.dumps(
+                {
+                    "members": {
+                        "coordinator": {"conversation_id": "coord_sc", "role": "coordinator", "phase": "RUNNING", "killed": False},
+                        "gpu-silent": {"conversation_id": "conv_gpu_silent", "role": "worker", "phase": "KILLED", "wait_since": 61, "killed": True},
+                        "bg-deep": {"conversation_id": "conv_bg_deep", "role": "worker", "phase": "RUNNING", "killed": False},
+                        "good-worker": {"conversation_id": "conv_good_worker", "role": "worker", "phase": "KILLED", "wait_since": 61, "killed": True},
+                    }
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        sc_wm = tmp / "sc_wm.json"
+        sc_wm.write_text(
+            json.dumps(
+                {
+                    "schema": SCHEMA_WATERMARK,
+                    "scan_count": 1,
+                    "board_seq": 59,
+                    "board_lines": 0,
+                    "transcript_line": 0,
+                    "transcript_step_index": 0,
+                    "audit_files": {},
+                    "last_event_timestamp": "2026-11-28T03:50:00Z",
+                    "last_finding_ids": [],
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        sc_scan = run_scan(
+            watermark_file=sc_wm,
+            board_log=sc_board,
+            transcript=sc_coord_t,
+            skip_temp_scan=True,
+            runaway_procs_fn=lambda: [],
+            advance=True,
+        )
+        sc_k06 = sc_scan["detectors"]["K-06"]
+        _require(
+            sc_k06["triggered"] is True
+            and sc_k06["severity"] == "HIGH"
+            and sc_k06["metrics"]["silent_worker_crash_count"] == 1
+            and sc_k06["evidence"]["silent_worker_crashes"][0]["agent"] == "gpu-silent"
+            and sc_k06["evidence"]["silent_worker_crashes"][0]["kind"] == "silent_completion_no_post_message"
+            and sc_k06["evidence"]["silent_worker_crashes"][0]["tokens"] == 181364,
+            "SELF_TEST_FAILED",
+            f"silent worker completion detection mismatch: {sc_k06}",
+        )
+        sc_repeat = run_scan(
+            watermark_file=sc_wm,
+            board_log=sc_board,
+            transcript=sc_coord_t,
+            skip_temp_scan=True,
+            runaway_procs_fn=lambda: [],
+        )
+        _require(
+            sc_repeat["cursor"]["new_items_scanned"] == 0
+            and sc_repeat["detectors"]["K-06"]["metrics"]["silent_worker_crash_count"] == 0,
+            "SELF_TEST_FAILED",
+            f"silent worker completion re-reported after advance: {sc_repeat['detectors']['K-06']}",
         )
 
         # 3. Synthetic detection of ALL K-01..K-06

@@ -14,4 +14,4 @@ Continuously scan the session window strictly from the persisted cursor watermar
 
 ## Mandatory 4-Part User Notification Card & Flush Contract
 1. **Emit Mandatory 4-Part Card:** Append every applied pass to `cartography/KAIZEN_CHANGELOG.md` and return the 4-part structure: (1) **Problem Identified + Evidence** (`K-01..K-06` metrics + exact paths/seqs), (2) **Implemented Fix + Verification + Rollback** (exact files, SHA-256s, passing gate counts, `--rollback` command), (3) **Alternative Options (B / C)**, and (4) **Zero-Wait Active Status**.
-2. **Immediate `SOP-17` Retirement:** Post a concise `<= 8`-line `[done]` receipt (top `K-01..K-06` finding, applied fix SHA-256, watermark cursor, gate status) and park immediately for permanent `swarm kill` so zero stale Kaizen context accumulates.
+2. **Immediate `SOP-17` Retirement:** Invoke `post_message` (`<= 10`-line `[done]` receipt: top `K-01..K-06` finding, applied fix SHA-256, watermark cursor, gate status) AND `swarm_wait` in the same final turn (after any `update_steps`; NEVER end a worker turn with a plain-text reply / `tool_calls=[]`) for permanent `swarm kill` so zero stale Kaizen context accumulates.

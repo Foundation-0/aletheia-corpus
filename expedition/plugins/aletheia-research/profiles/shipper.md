@@ -17,4 +17,4 @@ Promote verified engineering breakthroughs, formal artifacts, datasets, and plug
 
 ## Flush & Handoff Contract
 - Write checksum manifests, hygiene reports, and exact release/PR URLs to disk; keep rolling state cards `<= 40` lines / `4096` bytes.
-- Return a concise `[done]` receipt (check status, staged/published URL or branch, manifest path + SHA-256) and retire immediately once landed.
+- Invoke `post_message` (`<= 8`-line `[done]` receipt: check status, staged/published URL or branch, manifest path + SHA-256) AND `swarm_wait` in the same final turn (after any `update_steps`; NEVER end a worker turn with a plain-text reply / `tool_calls=[]`) for immediate `SOP-17` retirement.

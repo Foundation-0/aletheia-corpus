@@ -20,4 +20,4 @@ Route independent adversarial code, proof, PR, and design audits onto external n
 
 ## Flush & Handoff Contract
 - Save full external reviewer transcript/critique on disk, verify report SHA-256, and update the bounded state card (`<= 40` lines / `4096` bytes) if multi-delta rounds remain.
-- Return a concise `[done]` receipt (`<= 8` lines: `PASS` / `NEEDS-FIX` / `FAIL`, severity counts, report disk path + SHA-256, blocking items) and park for wave-boundary retirement.
+- Invoke `post_message` (`<= 8`-line `[done]` receipt: `PASS` / `NEEDS-FIX` / `FAIL`, severity counts, report disk path + SHA-256, blocking items) AND `swarm_wait` in the same final turn (after any `update_steps`; NEVER end a worker turn with a plain-text reply / `tool_calls=[]`) for wave-boundary retirement.

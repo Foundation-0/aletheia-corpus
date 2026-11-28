@@ -29,15 +29,21 @@ REMINDER_TEXT = (
     "and `BRIEF_*.md` drafting (using `$HOME`/relative paths, zero `unix_home_path` leaks) to a fresh "
     "0-context ephemeral `thin-worker` (`hydrogen-xhigh`, returning <=8 lines + disk paths + SHA-256s); "
     "when parsing truncated `steps/*/output.txt` overflow files, strip leading `Created At:`/`Completed At:` "
-    "lines before `json.loads()`; "
+    "lines before `json.loads()`; pipe `grep`/`tail` over wide cartography/log lines "
+    "(`frontier_portals.md`, `EXPERIMENTATION_QUEUE.md`, `AUDIT_LOG.md`) through `| cut -c1-160 | tail -n <=8` "
+    "and inspect `members.json` via `jq 'select(.value.killed!=true)'` (never `4 KiB+` `swarm status` or "
+    "`4,120 B` truncation wrappers); "
     "(2) verify `CS-01..CS-31` drift, Host CPU-RAM + GPU Single-Loader Serialization (`heavy_model_loader.lock`, "
     "`MemAvailable >= 12 GiB`, `nvidia-smi < 300 MiB`, max 1 multi-GB model worker at a time to prevent `systemd-oomd` kills), "
     "and live `isPrivate`/`state`/`headRefOid`; "
     "(3) actively document new findings/obstructions on disk and enforce SOP-17/SOP-20/SOP-21 context, cache, "
     "and rolling-window Kaizen discipline (kill [done] / >150K idle workers, run `kaizen_session_scanner.py` "
-    "+ ephemeral `kaizen-optimizer` verified auto-fixes with fail-closed backup/rollback without stalling); and "
+    "+ ephemeral `kaizen-optimizer` verified auto-fixes with fail-closed backup/rollback without stalling); "
     "(4) sync `Foundation-0/aletheia-corpus` immediately whenever a new finding is even suspected "
-    "so traces are preserved against data loss (honoring strict secret scrubbing and privacy isolation)."
+    "so traces are preserved against data loss (honoring strict secret scrubbing and privacy isolation); "
+    "and (5) surface a concise 2-4 line visible Post-Compaction Re-Anchor & Active-Portal Retention receipt "
+    "(verifying `PORTALS_*`/`frontier_portals.md`/`EXPERIMENTATION_QUEUE.md` SHA-256s + `CS-01..CS-31` status) "
+    "in chat before parking on `swarm_wait` (never silent compaction recovery)."
 )
 
 
@@ -194,6 +200,8 @@ def _self_test() -> dict[str, Any]:
         raise ValueError("REMINDER_TEXT missing Cycle-8 inline-python or K-06 single-loader guard")
     if "unix_home_path" not in REMINDER_TEXT:
         raise ValueError("REMINDER_TEXT missing K-03 unix_home_path guard")
+    if "| cut -c1-160" not in REMINDER_TEXT or "visible Post-Compaction Re-Anchor" not in REMINDER_TEXT:
+        raise ValueError("REMINDER_TEXT missing Cycle-27 cut-160 or visible post-compaction receipt guard")
     with tempfile.TemporaryDirectory(prefix="reanchor_selftest_") as tmp_str:
         tpath = Path(tmp_str) / "transcript.jsonl"
         tpath.write_text(

@@ -17,4 +17,4 @@ Protect the expedition from confirmation bias, floating-point hallucinations, su
 
 ## Flush & Handoff Contract
 - Log every verdict permanently in `verification/AUDIT_LOG.md` (including `PARTIAL/FRAGILE` and `FALSIFIED` passes) and save detailed checks on disk.
-- Post a concise `<= 8`-line `[done]` receipt (verdict, oracle class, novelty tag, audit file path + SHA-256, minimal defect/repair; keep multi-file SHA manifests on disk) and retire cleanly between audit rounds so each re-audit starts with zero confirmation bias.
+- Invoke `post_message` (`<= 8`-line `[done]` receipt: verdict, oracle class, novelty tag, audit file path + SHA-256, minimal defect/repair; keep multi-file SHA manifests on disk) AND `swarm_wait` in the same final turn (after any `update_steps`; NEVER end a worker turn with a plain-text reply / `tool_calls=[]`) so each re-audit starts with zero confirmation bias.

@@ -16,4 +16,4 @@ Absorb heavy reads, multi-file edits, repository/CI sweeps, API retrievals, and 
 
 ## Flush & Handoff Contract
 - If multi-round continuity is needed, update the assigned workspace state card concisely within the strict `<= 40`-line / `4096`-byte ceiling (goal, pinned file paths + SHA-256s, verified verdicts, open blockers, exact next action).
-- Post a concise `<= 8`-line `[done]` receipt containing: verdict/outcome, exact disk artifact path(s), SHA-256 digest(s), and any blocker, then park for immediate `SOP-17` retirement (`kill` + zero-context respawn on next task).
+- Invoke `post_message` (`<= 8`-line `[done]` receipt containing verdict/outcome, exact disk artifact path(s), SHA-256 digest(s), and any blocker) AND `swarm_wait` in the same final turn (after any `update_steps`; NEVER end a worker turn with a plain-text user reply / `tool_calls=[]`) for immediate `SOP-17` retirement (`kill` + zero-context respawn on next task).

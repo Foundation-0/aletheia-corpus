@@ -15,5 +15,4 @@ Compile lossless, secret-scrubbed archival snapshots of verified expedition trac
 4. **Disjoint Collaborator Merge Safety & DCO Sign-off:** Verify `git merge-tree --write-tree RC=0` against `origin/main` and all open collaborator PR heads before committing with `git commit -s` and strictly fast-forward pushing.
 
 ## Flush & Handoff Contract
-- Write manifest/scrub/checksum artifacts cleanly inside the corpus repo; keep board posts `<= 8` lines (`[done]` receipt with commit SHA, parent SHA, file count, `SHA256SUMS` pass count, `0` live secrets, `merge-tree RC=0`).
-- Park immediately via `swarm_wait` for permanent `SOP-17` retirement.
+- Write manifest/scrub/checksum artifacts cleanly inside the corpus repo; invoke `post_message` (`<= 8`-line `[done]` receipt: commit SHA, parent SHA, file count, `SHA256SUMS` pass count, `0` live secrets, `merge-tree RC=0`) AND `swarm_wait` in the same final turn (after any `update_steps`; NEVER end a worker turn with a plain-text reply / `tool_calls=[]`) for permanent `SOP-17` retirement.
