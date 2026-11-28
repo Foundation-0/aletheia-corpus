@@ -4,7 +4,7 @@
 - **Model:** `google/gemma-4-E2B-it` (`35L`, `H=1536`, `V=262144`, `PLE_DIM=256`, `20x` KV sharing `L15..L34`, zero-KV `L25..L33` loop replay `K in {1, 2, 3}`).
 - **Hardware Envelope:** Single NVIDIA RTX 3080 Laptop (`sm_86`, `8 GiB` VRAM, `48` SMs).
 - **Register & Memory Invariants:** ALL kernels strictly `<= 48` registers, `0 B` stack frame, `0 B` spill stores/loads, `0` SASS `LDL`/`STL`, `0 B` dynamic decode VRAM delta across `1,000` steps, and `<= 2.40 GiB` VRAM @ `128K` context (`BF16` KV cache).
-- **Safety & Integrity:** Inline Hamming(16,11) SECDED (`3/3` SEC + `3/3` DED), rolling 64-bit IRIS canary (`1/1` poison detection), `0`-ULP `tree_reduce_128_sm86`, and fail-closed `Gemma4Tokenizer` explicit `bos=2` guard (`ValueError` on missing BOS).
+- **Safety & Integrity:** Inline Hamming(72,64) SECDED (`3/3` + `1/1` SEC + `3/3` DED) + `[16, 11, 4]` weight-space code, live `check_iris=true` rolling 64-bit IRIS canary (`1/1` golden verification + `1/1` poison detection), `0`-ULP `tree_reduce_128_sm86`, and fail-closed `Gemma4Tokenizer` explicit `bos=2` guard (`ValueError` on missing BOS).
 
 ## 2. Pillar 1: Zero-Regression CUDA Graph Kernel Suite (`B=1` & `B=16`)
 - **`B=1` Decode Optimization (`KG-GFB3` Closure >= 150 tok/s):**
@@ -19,7 +19,7 @@
 - **Goodfire Residual Outlier Guard (`FP32`):** Profile top residual outlier dimensions across `L0..L34` and loop passes (`d in {438, 1295, 221, 850}` verified on `google/gemma-4-E2B-it`); guard in `FP32` during halting and residual extrapolation.
 - **`LoopCD-Hidden` (`6 KiB * B` Scratch, `1.000x` Coda/Head FLOPs):** Store `L33^(1)` exit `h_b` and compute `h' = h_R + w * M_out(h_R - h_b)` before `L34`, calibrating `(U-4, w)` strictly on disjoint calibration splits (`wt2_val`, `cd_train`, `gsm_train`).
 - **`P233c` Adaptive `K in {1, 2}`:** Outlier-guarded normalized convergence probe (`sr_clean`, `cos_clean`) halting converged tokens at `K=1` (`35L`) and routing harder tokens to `K=2` (`44L`).
-- **`K=3` Double-GS QR (`53L` `0 B`-KV):** Two-pass Gram-Schmidt orthogonal projection (`v2::riccati_cayley_extrap_f32_sm86`) guaranteeing `s97_leak <= 1.0e-6` and contractive step ratio `rho < 0.6180`.
+- **`K=3` Double-GS QR (`53L` `0 B`-KV):** Two-pass Gram-Schmidt orthogonal projection (`v2::riccati_cayley_extrap_f32_sm86`, fixed geometric damping `gamma_k3=0.30`, zero norm clamping) guaranteeing `s97_leak <= 1.0e-6` and token-wise contractive step ratio `rho_damped_token_max < 0.6180`.
 
 ## 4. Pillar 3: Sloane `Had.16.3` & Pure-Q `#15550` Pareto-BPW Decision Gate
 - **Exact Pure-Q Rational Verification (`fractions.Fraction`):** Canonical Sloane `Had.16.3`, `Block-H4 (2x)`, and `Sylvester H_16` verified exact (`H @ H^T == 16 * I`). Exact rational `#15550` Pareto-Lagrangian solver over `{3.125, 4.125, 4.500, 16.000}` bpw at matched `1,282,203,648 B` budget.

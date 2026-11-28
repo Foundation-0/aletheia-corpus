@@ -1,6 +1,7 @@
 NVCC ?= nvcc
 CXX ?= g++
-BUILD_DIR ?= /tmp/s187_build
+CACHE_ROOT := $(if $(XDG_CACHE_HOME),$(XDG_CACHE_HOME),$(HOME)/.cache)
+BUILD_DIR ?= $(CACHE_ROOT)/s187_build
 BENCH_BIN := $(BUILD_DIR)/siligemma_v2_bench
 KERNEL_SO := $(BUILD_DIR)/libsiligemma_v2_kernels.so
 CPU_TEST_BIN := $(BUILD_DIR)/siligemma_v2_cpu_test
@@ -48,10 +49,10 @@ audit-sass: bench-build kernel-so
 	  '    locs = [int(m.group(1)) for m in re.finditer(r"LOCAL:(\d+)", txt)]' \
 	  '    sass = pathlib.Path(sa_p).read_text()' \
 	  '    ldl = len(re.findall(r"\b(?:LDL|STL)\b", sass))' \
-	  '    print(f"{label}: kernels={len(regs)} max_reg={max(regs) if regs else -1} max_stack={max(stacks) if stacks else -1} max_local={max(locs) if locs else -1} ldl_stl={ldl}")' \
-	  '    ok = ok and bool(regs) and max(regs) <= 48 and max(stacks) == 0 and max(locs) == 0 and ldl == 0' \
+	  '    print(f"{label}: kernels={len(regs)} max_reg={max(regs, default=-1)} max_stack={max(stacks, default=-1)} max_local={max(locs, default=-1)} ldl_stl={ldl}")' \
+	  '    ok = ok and bool(regs) and len(stacks) == len(regs) and len(locs) == len(regs) and max(regs, default=999) <= 48 and max(stacks, default=-1) == 0 and max(locs, default=-1) == 0 and ldl == 0' \
 	  'sys.exit(0 if ok else 1)' | python3 -I -B -
 
 clean:
 	rm -f $(BENCH_BIN) $(KERNEL_SO) $(CPU_TEST_BIN) $(BUILD_DIR)/res_usage.txt $(BUILD_DIR)/sass.txt $(BUILD_DIR)/so_res_usage.txt $(BUILD_DIR)/so_sass.txt
-	@if [ -d "$(BUILD_DIR)" ]; then rmdir "$(BUILD_DIR)" 2>/dev/null || true; fi
+	@if [ -d "$(BUILD_DIR)" ]; then rmdir "$(BUILD_DIR)"; fi

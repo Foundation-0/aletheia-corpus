@@ -7,6 +7,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
@@ -116,28 +117,159 @@ def _check_pure_q_hadamards_and_pareto(mod: Any) -> dict[str, Any]:
     return {"had_checks": 4, "pareto_alloc_bytes": res["allocated_bytes"], "pareto_mse_delta_pct": res["mse_delta_pct"]}
 
 
-def _check_tokenizer_bos_guard() -> dict[str, Any]:
-    def encode_strict(ids: list[int], bos_id: int = 2) -> list[int]:
-        if bos_id != 2:
-            raise ValueError(f"Expected bos_token_id=2, got {bos_id}")
-        seq = [bos_id] + list(ids)
-        if not seq or seq[0] != 2:
-            raise ValueError("Missing explicit BOS=2")
-        return seq
+def _check_tokenizer_bos_guard(mod: Any) -> dict[str, Any]:
+    """Test shipped BOS=2 guard & _tokenize_splits directly (zero local duplicate helper)."""
+    class _FakeTok:
+        eos_token_id = 1
 
-    def verify_bos_or_raise(seq: list[int]) -> None:
-        if not seq or seq[0] != 2:
-            raise ValueError(f"BOS=2 guard tripped: got {seq[:1]}")
+        def __call__(self, text: str, add_special_tokens: bool = False) -> dict[str, list[int]]:
+            words = text.split() or ["tok"]
+            base = [100 + (sum(ord(c) for c in w) % 9000) + i for i, w in enumerate(words)]
+            return {"input_ids": ([2] + base) if add_special_tokens else base}
 
-    ok_seq = encode_strict([107, 108], bos_id=2)
-    verify_bos_or_raise(ok_seq)
-    raised = False
+    ok_seq = mod.enforce_bos_prefix([107, 108], bos_id=2)
+    mod.verify_seq_bos(ok_seq)
+
+    neg_no_bos = False
     try:
-        verify_bos_or_raise([107, 108])
+        mod.verify_seq_bos([107, 108])
     except ValueError:
-        raised = True
-    _require(raised, "BOS=2 guard failed to raise ValueError on missing BOS")
-    return {"bos_guard": "PASS", "sample_len": len(ok_seq)}
+        neg_no_bos = True
+    _require(neg_no_bos, "Shipped verify_seq_bos failed to raise ValueError on missing BOS=2")
+
+    neg_bad_bos = False
+    try:
+        mod.enforce_bos_prefix([107, 108], bos_id=1)
+    except ValueError:
+        neg_bad_bos = True
+    _require(neg_bad_bos, "Shipped enforce_bos_prefix failed to raise ValueError on bos_id != 2")
+
+    prereg = json.loads((TRACK_DIR / "PREREG_W22_SILIGEMMA_V2.json").read_text(encoding="utf-8"))
+    da = prereg["dataset_anchors"]
+    synth_ds = {
+        "wt2_val_texts": [f"WikiText validation paragraph {i} " * 40 for i in range(60)],
+        "wt2_tst_texts": [f"WikiText heldout test article {i} " * 40 for i in range(100)],
+        "cd_train": [{"prompt": f"CD train {i}", "completion": f" ans {i}"} for i in range(int(da["cd_train_n"]))],
+        "cd_test": [{"prompt": f"CD test {i}", "completion": f" sol {i}"} for i in range(int(da["cd_test_n"]))],
+        "gsm_train": [{"prompt": f"GSM train {i}", "completion": f" 42{i}"} for i in range(int(da["gsm_train_n"]))],
+        "gsm_test": [{"prompt": f"GSM test {i}", "completion": f" 99{i}"} for i in range(int(da["gsm_test_n"]))],
+    }
+    tok_splits = mod._tokenize_splits(_FakeTok(), synth_ds, prereg)
+    _require(all(ex["ids"][0] == 2 for sp in tok_splits.values() for ex in sp), "Tokenized split missing BOS=2")
+
+    # R3/M7 negative control: overlapping calibration & eval sequence must raise ValueError
+    bad_splits = {k: [dict(x) for x in v] for k, v in tok_splits.items()}
+    bad_splits["cd_test"][0]["ids"] = list(bad_splits["cd_train"][0]["ids"])
+    overlap_raised = False
+    try:
+        mod.verify_split_disjointness(bad_splits, prereg)
+    except ValueError:
+        overlap_raised = True
+    _require(overlap_raised, "verify_split_disjointness failed to reject overlapping cal/eval splits")
+
+    return {"bos_guard": "PASS", "sample_len": len(ok_seq), "split_disjoint_neg": "PASS"}
+
+
+def _check_sass_and_prereg_gate_neg_controls(mod: Any) -> dict[str, Any]:
+    """R4/R10 negative controls: unguarded empty SASS lists & raw-gate PREREG tamper detection."""
+    empty_sass_raised = False
+    try:
+        mod._parse_sass_metrics_text("REG:32\n" * 35, "", "EMPTY_STACK_CTRL")
+    except ValueError as exc:
+        empty_sass_raised = "SASS_GATE_EMPTY_STACK_CTRL" in str(exc)
+    _require(empty_sass_raised, "SASS parser failed to fail closed cleanly on missing STACK/LOCAL lines")
+
+    prereg = json.loads((TRACK_DIR / "PREREG_W22_SILIGEMMA_V2.json").read_text(encoding="utf-8"))
+    st_mock = {"n": 16, "mean_baseline": 3.5, "mean_candidate": 3.4, "mean_delta": -0.1, "ci95": [-0.2, 0.0], "boot_p": 0.01, "perm_p": 0.01}
+    arm_t = {"toks": 160.0, "ms": 6.25, "nvml_avg_power_w": 80.0, "energy_j_per_tok": 0.5, "energy_tok_per_j": 2.0, "energy_wh_run": 0.03, "peak_temp_c": 61.0, "nvml_hz": 100.0, "mean_k": 1.0, "nvml_samples": 150}
+    mock_arms = {
+        "b1_k1_g32_t128": dict(arm_t),
+        "b1_k1_bf16_t128": dict(arm_t, toks=125.0, ms=8.0),
+        "b1_k2_g32_t128": dict(arm_t, toks=122.0, ms=8.2, mean_k=2.0),
+        "b1_adaptive_live": dict(arm_t, toks=146.0, ms=6.85, mean_k=1.35),
+        "b16_k1_g32_t128": dict(arm_t, toks=1000.0, ms=16.0),
+        "b16_k1_bf16_t128": dict(arm_t, toks=820.0, ms=19.5),
+        "b16_k2_g32_t128": dict(arm_t, toks=770.0, ms=20.8, mean_k=2.0),
+    }
+    mock_bad = {
+        "track": prereg["track"], "experiment_id": prereg["experiment_id"], "model": "SiliGemma V2",
+        "verdict": "PASS", "provenance_tag": prereg["provenance_tag"], "energy_disclaimer": prereg["energy_disclaimer"],
+        "upload_authorized": False, "prereg_sha256": mod.EXPECTED_PREREG_SHA256, "arch_sha256": mod.EXPECTED_ARCH_SHA256,
+        "v1_slgb_sha256": prereg["immutable_anchors"]["v1_slgb_sha256"], "v1_slgb_bytes": prereg["immutable_anchors"]["v1_slgb_bytes"],
+        "h1_config_sha256": prereg["immutable_anchors"]["h1_config_sha256"],
+        "h1_model_safetensors_sha256": prereg["immutable_anchors"]["h1_model_safetensors_sha256"],
+        "base_config_sha256": prereg["immutable_anchors"]["base_config_sha256"],
+        "dataset_anchors": prereg["dataset_anchors"], "v1_baseline": prereg["v1_baseline"],
+        "sass_ptx_audit": {"kernels": 47, "so_kernels": 47, "max_regs": 48, "so_max_regs": 48, "max_stack_bytes": 0, "max_local_bytes": 0, "sass_ldl_stl": 0},
+        "selftest_gpu": {"secded_sec_check": "3/3", "ecc_sec_check": "1/1", "secded_ded_check": "3/3", "iris_poison_check": "1/1", "max_ulp": 0},
+        "pillar1_runtime": {
+            "b1_k1_g32_t128_toks": 160.0, "b1_k1_g32_t128_ms": 6.25, "b1_k1_g32_adv_toks": 159.0,
+            "b1_k2_g32_t128_toks": 122.0, "b1_k2_g32_t128_ms": 8.20, "b1_k3_g32_t128_toks": 100.0,
+            "b1_adaptive_toks": 146.0, "b1_adaptive_ms": 6.85, "b1_adaptive_mean_k": 1.35,
+            "b16_k1_g32_t128_toks": 1000.0, "b16_k1_g32_t128_ms": 16.0,
+            "b16_k2_g32_t128_toks": 770.0, "b16_k2_g32_t128_ms": 20.8,
+            "dynamic_vram_delta_bytes_1k": 0, "p5_128k_off_bytes": mod.ARENA_P5_128K_BF16_BYTES, "p5_128k_off_verified": True,
+            "exact_128k_alloc_bytes": 2259499660, "exact_128k_alloc_mib": 2154.83,
+            "arena_128k_layout_with_ecc72_bytes": mod.ARENA_128K_LAYOUT_WITH_ECC72_BYTES, "arena_128k_layout_with_ecc72_mib": 2158.80,
+            "arena_vs_live_malloc_delta_bytes": 4161140, "arena_vs_live_malloc_delta_mib": 3.97,
+            "device_mem_info_128k_mib": 2280.0, "arena_128k_vram_mib": 2154.83,
+            "secded_sec_cnt": 0, "secded_ded_cnt": 0, "iris_poisoned": 0, "iris_live_verified": True, "iris_check_arms_passed": 29, "iris_check_arms_total": 29,
+            "ple_dma_stall_pct": 0.1, "woodbury_overhead_pct": 0.5, "rho_cuda": 0.12, "u4_loaded": True,
+        },
+        "nvml_energy": {"arms": mock_arms},
+        "logit_parity": {"b1_k1": {"max_abs_err": 1e-4, "top1_str": "6/6"}, "b16_k1": {"max_abs_err": 1e-4, "top1_str": "48/48"}, "b1_k2_loopcd": {"max_abs_err": 1e-4, "top1_str": "6/6", "max_abs_delta_vs_k1": 0.05}, "b1_k3_dgs": {"max_abs_err": 1e-4, "top1_str": "6/6"}},
+        "pillar2_recurrent": {
+            "goodfire_guard_dims": list(mod.GOODFIRE_GUARD_DIMS),
+            "goodfire_outlier_dims_top8": [{"dim": d, "absmax": 100.0 - i} for i, d in enumerate(mod.GOODFIRE_GUARD_DIMS)],
+            "u4_loopcd_cal": {"loopcd_w_opt": -0.20},
+            "adaptive_thresholds": {"tau_sr": 0.25, "tau_cos": 0.90},
+            "heldout_metrics": {
+                "nll_weighting": "uniform_token_weighted",
+                "k1": {"wt2_test_nll": 3.5, "cd_test_nll": 1.0, "gsm_test_nll": 2.0},
+                "k2_raw": {"wt2_test_nll": 3.45, "cd_test_nll": 0.98, "gsm_test_nll": 1.98},
+                "k2_u4": {"wt2_test_nll": 3.42, "cd_test_nll": 0.97, "gsm_test_nll": 1.96},
+                "k2_u4_loopcd": {"wt2_test_nll": 3.40, "cd_test_nll": 0.95, "gsm_test_nll": 1.95},
+                "adaptive_k12": {"wt2_test_nll": 3.42, "cd_test_nll": 0.96, "gsm_test_nll": 2.00, "mean_k": 1.35},
+                "k3_dgs_qr": {"wt2_test_nll": 3.39, "cd_test_nll": 0.94, "gsm_test_nll": 1.94},
+            },
+            "paired_stats": {"wt2_test_k1_vs_k2_loopcd": st_mock, "cd_test_k1_vs_k2_loopcd": st_mock, "gsm_test_k1_vs_k2_loopcd": st_mock},
+            "k3_double_gs_qr": {"gamma_k3": mod.GAMMA_K3, "sgs_leak_max": 1e-4, "dgs_leak_max": 1e-7, "rho_raw_batch_median_max": 0.85, "rho_raw_token_max": 1.50, "rho_damped_batch_median_max": 0.25, "rho_damped_token_max": 0.75},
+        },
+        "pillar3_hadamard_ablation": {
+            "pure_q_orth_checks": "3/3", "tensors_evaluated": 277, "sloane_beats_block_h4_all3": False, "repack_triggered": False, "pack_time_s": 0.0, "repack_scope_note": "immutable",
+            "pareto_15550": {"effective_bpw": 4.5, "within_cap": True, "allocated_bytes": 1280000000, "cap_bytes": 1282203648, "mse_delta_pct": 0.0, "tensor_counts": {"total": 277}},
+            "weight_277_stats": {"block_h4": {"sqnr_db": 22.0, "linf": 0.1}, "sylvester_h16": {"sqnr_db": 22.5, "linf": 0.08}, "sloane_had16_3": {"sqnr_db": 22.4, "linf": 0.09}},
+            "live_heldout_eval": {"block_h4": {"wt2_test_ppl": 300.0, "cd_test_nll": 1.0, "gsm_test_nll": 2.0}, "sylvester_h16": {"wt2_test_ppl": 290.0, "cd_test_nll": 0.95, "gsm_test_nll": 1.95}, "sloane_had16_3": {"wt2_test_ppl": 292.0, "cd_test_nll": 0.96, "gsm_test_nll": 1.96}},
+        },
+    }
+    kg = mod._compute_kill_gates(mock_bad, prereg, live_v1_slgb_sha=prereg["immutable_anchors"]["v1_slgb_sha256"])
+    _require(kg["riccati_rho_damped_lt_0618"] is False, "R2 token_max >= 0.618 did not trip riccati_rho_damped_lt_0618")
+
+    # Tampered verdict claiming kill_gates=True despite raw token_max=0.75 must fail _check_artifacts_flow
+    mock_bad["kill_gates"] = {**kg, "riccati_rho_damped_lt_0618": True}
+    with tempfile.TemporaryDirectory(prefix="s187_neg_chk_") as td:
+        td_p = Path(td)
+        vp = td_p / "bad_v.json"
+        rp = td_p / "bad_r.md"
+        vp.write_text(json.dumps(mock_bad), encoding="utf-8")
+        rp.write_text(mod._build_report_md(mock_bad), encoding="utf-8")
+        tamper_caught = False
+        try:
+            mod._check_artifacts_flow(prereg, vp, report_path=rp, require_clean_build=False)
+        except ValueError as exc:
+            tamper_caught = "V_KG_MISMATCH" in str(exc)
+        _require(tamper_caught, "_check_artifacts_flow failed to reject tampered raw rho_damped_token_max")
+
+    # Missing PREREG key must raise fail-closed without optional skip
+    bad_prereg = dict(prereg)
+    bad_prereg.pop("gates")
+    missing_prereg_raised = False
+    try:
+        mod._compute_kill_gates(mock_bad, bad_prereg, live_v1_slgb_sha=prereg["immutable_anchors"]["v1_slgb_sha256"])
+    except KeyError:
+        missing_prereg_raised = True
+    _require(missing_prereg_raised, "PREREG missing gates key was silently skipped")
+    return {"sass_empty_ctrl": "PASS", "rho_token_gate_ctrl": "PASS", "prereg_uncond_ctrl": "PASS"}
 
 
 def _extract_makefile_clean_block(mk_text: str) -> list[str]:
@@ -211,10 +343,11 @@ def _run_cpp_selftest() -> str:
 def main() -> int:
     mod = _load_verifier_module()
     p_res = _check_pure_q_hadamards_and_pareto(mod)
-    b_res = _check_tokenizer_bos_guard()
+    b_res = _check_tokenizer_bos_guard(mod)
+    neg_res = _check_sass_and_prereg_gate_neg_controls(mod)
     h_res = _check_static_hygiene_and_verifier(mod)
     c_res = _run_cpp_selftest()
-    print(json.dumps({"status": "S187_CPU_TESTS_PASS", "pure_q": p_res, "bos": b_res, "hygiene": h_res, "cpp": c_res}, sort_keys=True))
+    print(json.dumps({"status": "S187_CPU_TESTS_PASS", "pure_q": p_res, "bos": b_res, "neg": neg_res, "hygiene": h_res, "cpp": c_res}, sort_keys=True))
     return 0
 
 

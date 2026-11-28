@@ -29,12 +29,15 @@ HOME_DIR = Path.home()
 TRACK_DIR = Path(__file__).resolve().parent
 PREREG_PATH = TRACK_DIR / "PREREG_W22_SILIGEMMA_V2.json"
 ARCH_PATH = TRACK_DIR / "ARCHITECTURE_SILIGEMMA_V2.md"
-BUILD_DIR = Path("/tmp/s187_build")
+BUILD_DIR = Path(os.environ.get("XDG_CACHE_HOME") or str(HOME_DIR / ".cache")) / "s187_build"
 VERDICT_PATH = TRACK_DIR / "V2_VERDICT.json"
 REPORT_PATH = TRACK_DIR / "V2_REPORT.md"
 
-EXPECTED_PREREG_SHA256 = "9d94fee5e38fb2ceadb2584e2ad434665f1d0e1f80c502c0f7698c585cb55b5c"
-EXPECTED_ARCH_SHA256 = "b047f14809cdadd4e909a363caca9a2306a975f9876cbf109bed1c990e959d68"
+EXPECTED_PREREG_SHA256 = "1cd8478db530ca8a00c6d207df396d8197f030634e053ba5ed3c3a2a4bb04a73"
+EXPECTED_ARCH_SHA256 = "5daedd406633715278f6ea47bd30c0979331f26c65b489588bae3aa0763450bd"
+GAMMA_K3 = 0.30
+ARENA_P5_128K_BF16_BYTES = 811597824
+ARENA_128K_LAYOUT_WITH_ECC72_BYTES = 2263660800
 
 SLGB_MAGIC = 0x534C4734
 SLU4_MAGIC = 0x34554C53
@@ -87,6 +90,21 @@ def _require(cond: bool, code: str, msg: str) -> None:
     """Fail-closed invariant guard avoiding bare assert statements."""
     if not cond:
         raise ValueError(f"[{code}] {msg}")
+
+
+def verify_seq_bos(seq: list[int]) -> None:
+    """Fail closed with ValueError if sequence lacks leading BOS=2."""
+    if not seq or int(seq[0]) != GEMMA4_BOS_ID:
+        raise ValueError(f"[BOS_GUARD] Missing explicit BOS={GEMMA4_BOS_ID}: prefix={seq[:1]}")
+
+
+def enforce_bos_prefix(ids: list[int], bos_id: int = GEMMA4_BOS_ID) -> list[int]:
+    """Prepend explicit BOS=2 and fail closed if bos_id mismatch or empty."""
+    if int(bos_id) != GEMMA4_BOS_ID:
+        raise ValueError(f"[BOS_ID] Expected bos_token_id={GEMMA4_BOS_ID}, got {bos_id}")
+    seq = [int(bos_id)] + [int(x) for x in ids]
+    verify_seq_bos(seq)
+    return seq
 
 
 def _sha256_file(path: Path) -> str:
@@ -546,10 +564,16 @@ def _load_and_verify_datasets(prereg: dict[str, Any], load_parquets: bool = True
     cd_train, cd_test = _build_disjoint_countdown_splits(
         int(da["cd_train_n"]), int(da["cd_test_n"]), int(da["cd_train_seed"]), int(da["cd_test_seed"])
     )
+    _require(len(cd_train) == int(da["cd_train_n"]) and len(cd_test) == int(da["cd_test_n"]), "CD_LEN", "Countdown split length mismatch")
     _require(
         not ({tuple(sorted(x["nums"])) for x in cd_train} & {tuple(sorted(x["nums"])) for x in cd_test}),
         "CD_OVERLAP",
-        "Countdown train/test overlap",
+        "Countdown train/test number-set overlap",
+    )
+    _require(
+        not ({x["prompt"] for x in cd_train} & {x["prompt"] for x in cd_test}),
+        "CD_PROMPT_OVERLAP",
+        "Countdown train/test prompt overlap",
     )
     if not load_parquets:
         return {"cd_train": cd_train, "cd_test": cd_test, "sha_verified": True}
@@ -558,6 +582,7 @@ def _load_and_verify_datasets(prereg: dict[str, Any], load_parquets: bool = True
 
     wt2_val_texts = [str(x) for x in pq.read_table(paths["wt2_val"])["text"].to_pylist() if len(str(x).strip()) > 60]
     wt2_tst_texts = [str(x) for x in pq.read_table(paths["wt2_test"])["text"].to_pylist() if len(str(x).strip()) > 60]
+    _require(not (set(wt2_val_texts) & set(wt2_tst_texts)), "WT2_TEXT_OVERLAP", "WT2 val/test text overlap")
 
     def _parse_gsm(tab: Any, lim: int) -> list[dict[str, str]]:
         out: list[dict[str, str]] = []
@@ -569,11 +594,16 @@ def _load_and_verify_datasets(prereg: dict[str, Any], load_parquets: bool = True
                 break
         return out
 
+    gsm_train = _parse_gsm(pq.read_table(paths["gsm_train"]), int(da["gsm_train_n"]))
+    gsm_test = _parse_gsm(pq.read_table(paths["gsm_test"]), int(da["gsm_test_n"]))
+    _require(len(gsm_train) == int(da["gsm_train_n"]) and len(gsm_test) == int(da["gsm_test_n"]), "GSM_LEN", "GSM8K split length mismatch")
+    _require(not ({x["prompt"] for x in gsm_train} & {x["prompt"] for x in gsm_test}), "GSM_OVERLAP", "GSM8K train/test overlap")
+
     return {
         "wt2_val_texts": wt2_val_texts,
         "wt2_tst_texts": wt2_tst_texts,
-        "gsm_train": _parse_gsm(pq.read_table(paths["gsm_train"]), int(da["gsm_train_n"])),
-        "gsm_test": _parse_gsm(pq.read_table(paths["gsm_test"]), int(da["gsm_test_n"])),
+        "gsm_train": gsm_train,
+        "gsm_test": gsm_test,
         "cd_train": cd_train,
         "cd_test": cd_test,
         "sha_verified": True,
@@ -585,19 +615,12 @@ def _check_gemma4_tokenizer_bos_guard(tok_dir: Path) -> Any:
     from transformers import AutoTokenizer
 
     tok = AutoTokenizer.from_pretrained(str(tok_dir), local_files_only=True)
-    if int(getattr(tok, "bos_token_id", -1) or -1) != GEMMA4_BOS_ID:
-        raise ValueError(f"Gemma4Tokenizer bos_token_id={getattr(tok, 'bos_token_id', None)} != {GEMMA4_BOS_ID}")
+    bos_val = getattr(tok, "bos_token_id", None)
+    _require(isinstance(bos_val, int) and bos_val == GEMMA4_BOS_ID, "TOK_BOS_ID", f"Gemma4Tokenizer bos_token_id={bos_val} != {GEMMA4_BOS_ID}")
 
     def encode_bos_strict(text: str) -> list[int]:
-        ids = list(tok(text, add_special_tokens=False)["input_ids"])
-        seq = [GEMMA4_BOS_ID] + ids
-        if not seq or seq[0] != GEMMA4_BOS_ID:
-            raise ValueError("Explicit BOS=2 guard violated")
-        return seq
-
-    def verify_seq_bos(seq: list[int]) -> None:
-        if not seq or int(seq[0]) != GEMMA4_BOS_ID:
-            raise ValueError(f"BOS=2 guard failed: prefix={seq[:1]}")
+        ids = [int(x) for x in tok(text, add_special_tokens=False)["input_ids"]]
+        return enforce_bos_prefix(ids, bos_id=int(bos_val))
 
     sample = encode_bos_strict("Hello SiliGemma V2")
     verify_seq_bos(sample)
@@ -608,6 +631,29 @@ def _check_gemma4_tokenizer_bos_guard(tok_dir: Path) -> Any:
         neg_raised = True
     _require(neg_raised, "BOS_NEG_GUARD", "verify_seq_bos did not raise ValueError without BOS=2")
     return tok
+
+
+def _parse_sass_metrics_text(res_txt: str, sass_txt: str, label: str) -> dict[str, int]:
+    """Parse cuobjdump -res-usage and -sass output fail-closed without unguarded max()."""
+    regs = [int(m.group(1)) for m in re.finditer(r"REG:(\d+)", res_txt)]
+    stacks = [int(m.group(1)) for m in re.finditer(r"STACK:(\d+)", res_txt)]
+    locs = [int(m.group(1)) for m in re.finditer(r"LOCAL:(\d+)", res_txt)]
+    ldl_stl = len(re.findall(r"\b(?:LDL|STL)\b", sass_txt))
+    max_regs = max(regs, default=999)
+    max_stack = max(stacks, default=-1)
+    max_local = max(locs, default=-1)
+    _require(
+        len(regs) >= 30
+        and len(stacks) == len(regs)
+        and len(locs) == len(regs)
+        and max_regs <= 48
+        and max_stack == 0
+        and max_local == 0
+        and ldl_stl == 0,
+        f"SASS_GATE_{label}",
+        f"kernels={len(regs)} stacks={len(stacks)} locs={len(locs)} regs={max_regs} stack={max_stack} loc={max_local} ldl_stl={ldl_stl}",
+    )
+    return {"kernels": len(regs), "max_regs": max_regs, "max_stack": max_stack, "max_local": max_local, "ldl_stl": ldl_stl}
 
 
 def _parse_audit_sass_and_build(rebuild: bool = False) -> dict[str, Any]:
@@ -621,22 +667,16 @@ def _parse_audit_sass_and_build(rebuild: bool = False) -> dict[str, Any]:
     r1 = subprocess.run(["make", "audit-sass"], cwd=str(TRACK_DIR), env=env, text=True, capture_output=True, check=False)
     _require(r1.returncode == 0, "MAKE_AUDIT_SASS", (r1.stdout + r1.stderr)[-1500:])
 
-    def _parse_pair(res_p: Path, sass_p: Path, label: str) -> dict[str, int]:
-        res_txt = res_p.read_text(encoding="utf-8")
-        sass_txt = sass_p.read_text(encoding="utf-8", errors="replace")
-        regs = [int(m.group(1)) for m in re.finditer(r"REG:(\d+)", res_txt)]
-        stacks = [int(m.group(1)) for m in re.finditer(r"STACK:(\d+)", res_txt)]
-        locs = [int(m.group(1)) for m in re.finditer(r"LOCAL:(\d+)", res_txt)]
-        ldl_stl = len(re.findall(r"\b(?:LDL|STL)\b", sass_txt))
-        _require(
-            len(regs) >= 30 and max(regs) <= 48 and max(stacks) == 0 and max(locs) == 0 and ldl_stl == 0,
-            f"SASS_GATE_{label}",
-            f"kernels={len(regs)} regs={max(regs) if regs else 0} stack={max(stacks) if stacks else -1} loc={max(locs) if locs else -1} ldl_stl={ldl_stl}",
-        )
-        return {"kernels": len(regs), "max_regs": max(regs), "max_stack": max(stacks), "max_local": max(locs), "ldl_stl": ldl_stl}
-
-    b_stat = _parse_pair(BUILD_DIR / "res_usage.txt", BUILD_DIR / "sass.txt", "BENCH")
-    s_stat = _parse_pair(BUILD_DIR / "so_res_usage.txt", BUILD_DIR / "so_sass.txt", "SO")
+    b_stat = _parse_sass_metrics_text(
+        (BUILD_DIR / "res_usage.txt").read_text(encoding="utf-8"),
+        (BUILD_DIR / "sass.txt").read_text(encoding="utf-8", errors="replace"),
+        "BENCH",
+    )
+    s_stat = _parse_sass_metrics_text(
+        (BUILD_DIR / "so_res_usage.txt").read_text(encoding="utf-8"),
+        (BUILD_DIR / "so_sass.txt").read_text(encoding="utf-8", errors="replace"),
+        "SO",
+    )
     return {
         "kernels": b_stat["kernels"],
         "so_kernels": s_stat["kernels"],
@@ -710,23 +750,42 @@ def _dry_run_mock_verdict_and_report() -> dict[str, Any]:
     }
     st_mock = {"n": 16, "mean_baseline": 3.5, "mean_candidate": 3.4, "mean_delta": -0.1, "ci95": [-0.2, 0.0], "boot_p": 0.01, "perm_p": 0.01}
     mock_v = {
+        "track": "S187",
+        "experiment_id": "EXP-Q87",
+        "model": "SiliGemma V2",
         "verdict": "PASS",
         "provenance_tag": "UNCONTROLLED_LAPTOP_NOT_CLAIMED",
-        "energy_disclaimer": "DRY_RUN_MOCK_DISCLAIMER",
+        "energy_disclaimer": "UNCONTROLLED_LAPTOP_NOT_CLAIMED: RTX 3080 Laptop thermal/power cap unconstrained; NVML 100 Hz readings are empirical observations rather than controlled power-efficiency claims.",
+        "upload_authorized": False,
         "prereg_sha256": EXPECTED_PREREG_SHA256,
         "arch_sha256": EXPECTED_ARCH_SHA256,
         "v1_slgb_sha256": "0" * 64,
-        "v1_baseline": {"b1_k1_toks": 135.42, "b1_k1_ms": 7.38, "b1_k2_toks": 108.0, "b1_k2_ms": 9.26, "b16_k1_toks": 871.13, "b16_k1_ms": 18.37, "b16_k2_toks": 700.0, "b16_k2_ms": 22.86},
+        "v1_slgb_bytes": 2094062080,
+        "h1_config_sha256": "0" * 64,
+        "h1_model_safetensors_sha256": "0" * 64,
+        "base_config_sha256": "0" * 64,
+        "dataset_anchors": {
+            "wt2_val_chunks": 8, "wt2_test_chunks": 16, "chunk_len": 256,
+            "cd_train_n": 64, "cd_test_n": 128, "cd_train_seed": 175301, "cd_test_seed": 175302,
+            "gsm_train_n": 64, "gsm_test_n": 128,
+        },
+        "v1_baseline": {"b1_k1_toks": 136.215, "b1_k1_ms": 7.34131, "b1_k2_toks": 107.839, "b1_k2_ms": 9.27309, "b16_k1_toks": 883.449, "b16_k1_ms": 18.1108, "b16_k2_toks": 709.228, "b16_k2_ms": 22.5597, "arena_128k_vram_mib": 2194.94},
         "sass_ptx_audit": {"kernels": 47, "so_kernels": 47, "max_regs": 48, "so_max_regs": 48, "max_stack_bytes": 0, "max_local_bytes": 0, "sass_ldl_stl": 0},
+        "selftest_gpu": {"secded_sec_check": "3/3", "ecc_sec_check": "1/1", "secded_ded_check": "3/3", "iris_poison_check": "1/1", "max_ulp": 0},
         "pillar1_runtime": {
             "b1_k1_g32_t128_toks": 160.0, "b1_k1_g32_t128_ms": 6.25, "b1_k1_g32_adv_toks": 159.0,
             "b1_k2_g32_t128_toks": 122.0, "b1_k2_g32_t128_ms": 8.20, "b1_k3_g32_t128_toks": 100.0,
             "b1_adaptive_toks": 146.0, "b1_adaptive_ms": 6.85, "b1_adaptive_mean_k": 1.35,
             "b16_k1_g32_t128_toks": 1000.0, "b16_k1_g32_t128_ms": 16.0,
             "b16_k2_g32_t128_toks": 770.0, "b16_k2_g32_t128_ms": 20.8,
-            "dynamic_vram_delta_bytes_1k": 0, "exact_128k_alloc_mib": 2158.8, "device_mem_info_128k_mib": 2280.0,
-            "arena_128k_vram_mib": 2158.8, "secded_sec_cnt": 0, "secded_ded_cnt": 0, "iris_poisoned": 0,
-            "ple_dma_stall_pct": 0.1, "woodbury_overhead_pct": 0.5, "rho_cuda": 0.12,
+            "dynamic_vram_delta_bytes_1k": 0, "p5_128k_off_bytes": ARENA_P5_128K_BF16_BYTES, "p5_128k_off_verified": True,
+            "exact_128k_alloc_bytes": 2259499660, "exact_128k_alloc_mib": 2154.83,
+            "arena_128k_layout_with_ecc72_bytes": ARENA_128K_LAYOUT_WITH_ECC72_BYTES, "arena_128k_layout_with_ecc72_mib": 2158.80,
+            "arena_vs_live_malloc_delta_bytes": 4161140, "arena_vs_live_malloc_delta_mib": 3.97,
+            "device_mem_info_128k_mib": 2280.0, "arena_128k_vram_mib": 2154.83,
+            "secded_sec_cnt": 0, "secded_ded_cnt": 0, "iris_poisoned": 0,
+            "iris_live_verified": True, "iris_check_arms_passed": 29, "iris_check_arms_total": 29, "iris_golden_check": "1/1",
+            "ple_dma_stall_pct": 0.1, "woodbury_overhead_pct": 0.5, "rho_cuda": 0.12, "u4_loaded": True,
         },
         "nvml_energy": {"arms": mock_arms},
         "logit_parity": {
@@ -736,10 +795,12 @@ def _dry_run_mock_verdict_and_report() -> dict[str, Any]:
             "b16_k1": {"max_abs_err": 1e-4, "top1_str": "48/48"},
         },
         "pillar2_recurrent": {
-            "goodfire_outlier_dims_top8": [{"dim": 438, "absmax": 130.0}],
+            "goodfire_guard_dims": list(GOODFIRE_GUARD_DIMS),
+            "goodfire_outlier_dims_top8": [{"dim": d, "absmax": 100.0 - i * 10.0} for i, d in enumerate(GOODFIRE_GUARD_DIMS)],
             "u4_loopcd_cal": {"loopcd_w_opt": -0.20},
             "adaptive_thresholds": {"tau_sr": 0.25, "tau_cos": 0.90},
             "heldout_metrics": {
+                "nll_weighting": "uniform_token_weighted",
                 "k1": {"wt2_test_nll": 3.5, "cd_test_nll": 1.0, "gsm_test_nll": 2.0},
                 "k2_raw": {"wt2_test_nll": 3.45, "cd_test_nll": 0.98, "gsm_test_nll": 1.98},
                 "k2_u4": {"wt2_test_nll": 3.42, "cd_test_nll": 0.97, "gsm_test_nll": 1.96},
@@ -748,14 +809,22 @@ def _dry_run_mock_verdict_and_report() -> dict[str, Any]:
                 "k3_dgs_qr": {"wt2_test_nll": 3.39, "cd_test_nll": 0.94, "gsm_test_nll": 1.94},
             },
             "paired_stats": {"wt2_test_k1_vs_k2_loopcd": st_mock, "cd_test_k1_vs_k2_loopcd": st_mock, "gsm_test_k1_vs_k2_loopcd": st_mock},
-            "k3_double_gs_qr": {"sgs_leak_max": 1e-4, "dgs_leak_max": 1e-7, "rho_raw_max": 0.85, "rho_damped_max": 0.35},
+            "k3_double_gs_qr": {
+                "gamma_k3": GAMMA_K3,
+                "sgs_leak_max": 1e-4, "dgs_leak_max": 1e-7,
+                "rho_raw_batch_median_max": 0.85, "rho_raw_token_max": 1.50,
+                "rho_damped_batch_median_max": 0.25, "rho_damped_token_max": 0.45,
+            },
         },
         "pillar3_hadamard_ablation": {
             "pure_q_orth_checks": "3/3",
+            "tensors_evaluated": 277,
+            "sloane_beats_block_h4_all3": False,
+            "sylvester_beats_block_h4_all3": True,
             "repack_triggered": False,
             "pack_time_s": 0.0,
             "repack_scope_note": "immutable Block-H4 artifact",
-            "pareto_15550": {"effective_bpw": 4.49, "allocated_bytes": 1280000000, "cap_bytes": WIRE_PLUS_LM_CAP_BYTES, "mse_delta_pct": -1.5},
+            "pareto_15550": {"effective_bpw": 4.49, "allocated_bytes": 1280000000, "cap_bytes": WIRE_PLUS_LM_CAP_BYTES, "mse_delta_pct": 0.0, "within_cap": True, "tensor_counts": {"total": 277}},
             "weight_277_stats": {
                 "block_h4": {"sqnr_db": 22.0, "linf": 0.1},
                 "sylvester_h16": {"sqnr_db": 22.5, "linf": 0.08},
@@ -769,10 +838,14 @@ def _dry_run_mock_verdict_and_report() -> dict[str, Any]:
         },
         "kill_gates": {"mock": True},
     }
+    prereg_mock = json.loads(PREREG_PATH.read_text(encoding="utf-8"))
+    mock_v["v1_slgb_sha256"] = prereg_mock["immutable_anchors"]["v1_slgb_sha256"]
+    mock_v["kill_gates"] = _compute_kill_gates(mock_v, prereg_mock, live_v1_slgb_sha=mock_v["v1_slgb_sha256"])
+    _require(all(mock_v["kill_gates"].values()), "DRY_RUN_GATES", f"Mock gates failed: {mock_v['kill_gates']}")
     txt = _build_report_md(mock_v)
     js = json.dumps(mock_v, sort_keys=True, allow_nan=False)
     _require("UNCONTROLLED_LAPTOP_NOT_CLAIMED" in txt and "160.00" in txt and len(js) > 100, "DRY_RUN_FAIL", "Mock report dry run invalid")
-    return {"report_bytes": len(txt), "json_bytes": len(js)}
+    return {"report_bytes": len(txt), "json_bytes": len(js), "mock_gates": len(mock_v["kill_gates"])}
 
 
 def _cpu_selftest_flow(prereg: dict[str, Any]) -> dict[str, Any]:
@@ -812,7 +885,7 @@ def _torch_selftest_flow(prereg: dict[str, Any]) -> dict[str, Any]:
     from transformers.models.gemma4 import Gemma4ForCausalLM
 
     _require(torch.cuda.is_available(), "NO_CUDA", "CUDA unavailable")
-    sass = _parse_audit_sass_and_build(rebuild=False)
+    sass = _parse_audit_sass_and_build(rebuild=not (BUILD_DIR / "siligemma_v2_bench").is_file())
     bench_bin = str(BUILD_DIR / "siligemma_v2_bench")
     v1_slgb = HOME_DIR / prereg["immutable_anchors"]["v1_slgb_rel"]
     base_snap = HOME_DIR / prereg["immutable_anchors"]["base_snap_rel"]
@@ -830,6 +903,18 @@ def _torch_selftest_flow(prereg: dict[str, Any]) -> dict[str, Any]:
     r_bos_fail = subprocess.run(["timeout", "-k", "5", "60", bench_bin, "--run-slgb", str(v1_slgb), "--prompt-ids", "107,108"],
                                 capture_output=True, text=True, check=False)
     _require(r_bos_fail.returncode != 0 and "BOS_GATE_FAIL" in r_bos_fail.stderr, "BOS_RAW_REJECT", r_bos_fail.stderr)
+
+    # Kaizen #34 standalone CUDA binary 1-step --dump-logits + check_iris=true smoke
+    smoke_logits = BUILD_DIR / "smoke_logits_selftest.bin"
+    try:
+        r_smoke = subprocess.run(
+            ["timeout", "-k", "5", "60", bench_bin, "--run-slgb", str(v1_slgb), "--prompt-ids", "2,107", "--dump-logits", str(smoke_logits), "--dump-b", "1", "--dump-k", "1", "--dump-lm-bf16", "0"],
+            capture_output=True, text=True, check=False,
+        )
+        _require(r_smoke.returncode == 0 and "iris_verified=1" in r_smoke.stdout and smoke_logits.is_file(), "CUDA_BENCH_SMOKE", r_smoke.stdout + r_smoke.stderr)
+    finally:
+        if smoke_logits.exists():
+            smoke_logits.unlink()
 
     # Tiny-4L synthetic Gemma4ForCausalLM smoke
     cfg = AutoConfig.from_pretrained(str(base_snap), local_files_only=True)
@@ -870,16 +955,18 @@ def _torch_selftest_flow(prereg: dict[str, Any]) -> dict[str, Any]:
             good_m[0, 0, gd] = 0.0
         hoist_s = _forward_k1_and_hoist(lm_s, ple_s, tok_splits["wt2_val"][:1], batch_size=1, keep_hoist=True)
         r_k2 = _replay_l25_34_hoisted(lm_s, hoist_s["hoist"], k_passes=2, loopcd_w=-0.20, good_mask=good_m, u4_params=None)
-        r_k3 = _replay_l25_34_hoisted(lm_s, hoist_s["hoist"], k_passes=3, loopcd_w=-0.20, good_mask=good_m, u4_params=None, gamma_k3=0.45)
-        _require(r_k3["dgs_leak_max"] <= 1.0e-6 and r_k3["rho_damped_max"] < 0.618,
-                 "SELFTEST_K3_STAB", f"dgs={r_k3['dgs_leak_max']} rho_damped={r_k3['rho_damped_max']}")
+        r_k3 = _replay_l25_34_hoisted(lm_s, hoist_s["hoist"], k_passes=3, loopcd_w=-0.20, good_mask=good_m, u4_params=None, gamma_k3=GAMMA_K3)
+        _require(r_k3["dgs_leak_max"] <= 1.0e-6 and r_k3["rho_damped_token_max"] < 0.618,
+                 "SELFTEST_K3_STAB", f"dgs={r_k3['dgs_leak_max']} rho_damped_token_max={r_k3['rho_damped_token_max']}")
         one_chunk_stats = {
             "k1_nll": float(hoist_s["nll"]),
             "k2_raw_nll": float(r_k2["nll"]),
             "k3_nll": float(r_k3["nll"]),
             "dgs_leak_max": float(r_k3["dgs_leak_max"]),
-            "rho_raw_max": float(r_k3["rho_raw_max"]),
-            "rho_damped_max": float(r_k3["rho_damped_max"]),
+            "rho_raw_batch_median_max": float(r_k3["rho_raw_batch_median_max"]),
+            "rho_raw_token_max": float(r_k3["rho_raw_token_max"]),
+            "rho_damped_batch_median_max": float(r_k3["rho_damped_batch_median_max"]),
+            "rho_damped_token_max": float(r_k3["rho_damped_token_max"]),
         }
     finally:
         del lm_s, ple_s, good_m, hoist_s
@@ -982,7 +1069,7 @@ def _apply_dgs_k3_torch(
     h2: Any,
     h3_raw: Any,
     valid_mask: Any | None = None,
-    gamma_k3: float = 0.45,
+    gamma_k3: float = GAMMA_K3,
 ) -> dict[str, Any]:
     """Vectorized per-token 2-mode Double-GS QR orthogonalization & fixed geometric damping (NO norm clamping)."""
     import torch
@@ -1251,7 +1338,7 @@ def _verify_slgb_fp32_parity(
                                 h = h2 + float(loopcd_w) * (h2 - h_b33) * good_mask
                             else:
                                 h3_raw = run_l25_33_chain(h2.clone(), steer_u4=True)
-                                h = _apply_dgs_k3_torch(h_pre24, h_b33, h2, h3_raw, valid_mask=None, gamma_k3=0.45)["h_k3"]
+                                h = _apply_dgs_k3_torch(h_pre24, h_b33, h2, h3_raw, valid_mask=None, gamma_k3=GAMMA_K3)["h_k3"]
 
                     hn = rmsnorm(h, final_nw)
                     logits_out = torch.empty((S_, B_, GEMMA4_VOCAB), dtype=torch.float32, device="cuda")
@@ -1441,6 +1528,7 @@ def _forward_k1_and_hoist(
     scale_ple = float(lm.model.embed_tokens_per_layer._buffers["embed_scale"].item())
     ch_absmax = torch.zeros((GEMMA4_NUM_LAYERS, GEMMA4_HIDDEN), device="cuda", dtype=torch.float32)
     ex_nlls: list[float] = []
+    ex_toks: list[float] = []
     hoist_batches: list[dict[str, Any]] = []
     tot_loss = 0.0
     tot_tok = 0.0
@@ -1502,6 +1590,7 @@ def _forward_k1_and_hoist(
             ex_nlls.extend(b_ex)
             for bi, bn in enumerate(b_ex):
                 nt = float(msk[bi, 1:].sum().item())
+                ex_toks.append(nt)
                 tot_loss += bn * nt
                 tot_tok += nt
 
@@ -1525,6 +1614,8 @@ def _forward_k1_and_hoist(
         "nll": tot_loss / max(tot_tok, 1.0),
         "ppl": math.exp(min(tot_loss / max(tot_tok, 1.0), 20.0)),
         "ex_nll": ex_nlls,
+        "ex_toks": ex_toks,
+        "tot_tok": tot_tok,
         "ch_absmax": ch_absmax,
         "hoist": hoist_batches,
     }
@@ -1537,13 +1628,14 @@ def _replay_l25_34_hoisted(
     loopcd_w: float,
     good_mask: Any,
     u4_params: tuple[Any, Any, Any] | None = None,
-    gamma_k3: float = 0.45,
+    gamma_k3: float = GAMMA_K3,
 ) -> dict[str, Any]:
     """Run chained L25..34 pass 2 (U-4 + LoopCD-Hidden) and optional pass 3 (Double-GS QR Riccati) on hoisted prefix."""
     import torch
     from transformers.models.gemma4 import modeling_gemma4
 
     ex_nlls: list[float] = []
+    ex_toks: list[float] = []
     tot_loss = 0.0
     tot_tok = 0.0
     sr_all: list[float] = []
@@ -1637,6 +1729,7 @@ def _replay_l25_34_hoisted(
             ex_nlls.extend(b_ex)
             for bi, bn in enumerate(b_ex):
                 nt = float(msk[bi, 1:].sum().item())
+                ex_toks.append(nt)
                 tot_loss += bn * nt
                 tot_tok += nt
 
@@ -1644,13 +1737,15 @@ def _replay_l25_34_hoisted(
         "nll": tot_loss / max(tot_tok, 1.0),
         "ppl": math.exp(min(tot_loss / max(tot_tok, 1.0), 20.0)),
         "ex_nll": ex_nlls,
+        "ex_toks": ex_toks,
+        "tot_tok": tot_tok,
         "sr_vals": sr_all,
         "cos_vals": cos_all,
         "sgs_leak_max": sgs_leak_max,
         "dgs_leak_max": dgs_leak_max,
-        "rho_raw_max": max(rho_raw_vals) if rho_raw_vals else 0.0,
+        "rho_raw_batch_median_max": max(rho_raw_vals) if rho_raw_vals else 0.0,
         "rho_raw_token_max": max(rho_raw_max_vals) if rho_raw_max_vals else 0.0,
-        "rho_damped_max": max(rho_damped_vals) if rho_damped_vals else 0.0,
+        "rho_damped_batch_median_max": max(rho_damped_vals) if rho_damped_vals else 0.0,
         "rho_damped_token_max": max(rho_damped_max_vals) if rho_damped_max_vals else 0.0,
     }
 
@@ -1750,8 +1845,35 @@ def _pillar3_weight_metrics(h1_dir: Path, cap_bytes: int = WIRE_PLUS_LM_CAP_BYTE
     return {"tensors_evaluated": n_tensors, "weight_277_stats": weight_stats, "pareto_15550": pareto_res}
 
 
+def verify_split_disjointness(tok_splits: dict[str, list[dict[str, Any]]], prereg: dict[str, Any]) -> None:
+    """R3/M7: Enforce exact PREREG calibration/eval lengths and zero sequence overlap across cal & eval splits."""
+    da = prereg["dataset_anchors"]
+    exp_counts = {
+        "wt2_val": int(da["wt2_val_chunks"]),
+        "wt2_test": int(da["wt2_test_chunks"]),
+        "cd_train": int(da["cd_train_n"]),
+        "cd_test": int(da["cd_test_n"]),
+        "gsm_train": int(da["gsm_train_n"]),
+        "gsm_test": int(da["gsm_test_n"]),
+    }
+    for sp_name, exp_n in exp_counts.items():
+        _require(sp_name in tok_splits, "SPLIT_MISSING", f"Missing split {sp_name}")
+        _require(len(tok_splits[sp_name]) == exp_n, "SPLIT_LEN", f"{sp_name}: len={len(tok_splits[sp_name])} != {exp_n}")
+
+    for cal_name, eval_name in (("wt2_val", "wt2_test"), ("cd_train", "cd_test"), ("gsm_train", "gsm_test")):
+        cal_seqs = {tuple(int(t) for t in ex["ids"]) for ex in tok_splits[cal_name]}
+        eval_seqs = {tuple(int(t) for t in ex["ids"]) for ex in tok_splits[eval_name]}
+        overlap = cal_seqs & eval_seqs
+        _require(not overlap, "CAL_EVAL_OVERLAP", f"Calibration/eval overlap between {cal_name} and {eval_name}: {len(overlap)}")
+
+    all_cal = {tuple(int(t) for t in ex["ids"]) for k in ("wt2_val", "cd_train", "gsm_train") for ex in tok_splits[k]}
+    all_eval = {tuple(int(t) for t in ex["ids"]) for k in ("wt2_test", "cd_test", "gsm_test") for ex in tok_splits[k]}
+    cross_overlap = all_cal & all_eval
+    _require(not cross_overlap, "CAL_EVAL_CROSS_OVERLAP", f"Cross-split cal/eval overlap: {len(cross_overlap)}")
+
+
 def _tokenize_splits(tok: Any, ds: dict[str, Any], prereg: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
-    """Tokenize WT2 chunks + GSM8K/Countdown train/test splits with explicit BOS=2 enforcement."""
+    """Tokenize WT2 chunks + GSM8K/Countdown train/test splits with explicit BOS=2 enforcement & disjointness guard."""
     da = prereg["dataset_anchors"]
 
     def pack_wt2(texts: list[str], n_chunks: int) -> list[dict[str, Any]]:
@@ -1762,15 +1884,15 @@ def _tokenize_splits(tok: Any, ds: dict[str, Any], prereg: dict[str, Any]) -> di
                 break
         chunks: list[dict[str, Any]] = []
         for i in range(n_chunks):
-            seq = [GEMMA4_BOS_ID] + [int(x) for x in ids_all[i * 255 : (i + 1) * 255]]
-            _require(len(seq) == 256 and seq[0] == GEMMA4_BOS_ID, "WT2_BOS", "invalid WT2 chunk")
+            seq = enforce_bos_prefix([int(x) for x in ids_all[i * 255 : (i + 1) * 255]])
+            _require(len(seq) == 256, "WT2_LEN", f"WT2 chunk len={len(seq)} != 256")
             chunks.append({"ids": seq, "loss_start": 1})
         return chunks
 
     def pack_qa(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
         out: list[dict[str, Any]] = []
         for r in rows:
-            p_ids = [GEMMA4_BOS_ID] + [int(x) for x in tok(r["prompt"], add_special_tokens=False)["input_ids"]]
+            p_ids = enforce_bos_prefix([int(x) for x in tok(r["prompt"], add_special_tokens=False)["input_ids"]])
             c_ids = [int(x) for x in tok(r["completion"], add_special_tokens=False)["input_ids"]]
             if not c_ids:
                 c_ids = [int(tok.eos_token_id or 1)]
@@ -1778,11 +1900,12 @@ def _tokenize_splits(tok: Any, ds: dict[str, Any], prereg: dict[str, Any]) -> di
             if len(seq) > 384:
                 c_ids = c_ids[: max(8, 384 - len(p_ids))]
                 seq = p_ids + c_ids
-            _require(seq[0] == GEMMA4_BOS_ID and len(seq) > len(p_ids), "QA_BOS", "bad QA tokenization")
+            verify_seq_bos(seq)
+            _require(len(seq) > len(p_ids), "QA_BOS", "bad QA tokenization")
             out.append({"ids": seq, "loss_start": len(p_ids)})
         return out
 
-    return {
+    splits = {
         "wt2_val": pack_wt2(ds["wt2_val_texts"], int(da["wt2_val_chunks"])),
         "wt2_test": pack_wt2(ds["wt2_tst_texts"], int(da["wt2_test_chunks"])),
         "cd_train": pack_qa(ds["cd_train"]),
@@ -1790,6 +1913,8 @@ def _tokenize_splits(tok: Any, ds: dict[str, Any], prereg: dict[str, Any]) -> di
         "gsm_train": pack_qa(ds["gsm_train"]),
         "gsm_test": pack_qa(ds["gsm_test"]),
     }
+    verify_split_disjointness(splits, prereg)
+    return splits
 
 
 def _build_report_md(verdict: dict[str, Any]) -> str:
@@ -1834,18 +1959,18 @@ def _build_report_md(verdict: dict[str, Any]) -> str:
         f"| `B=16 K=1 g=32` | {p1b['b16_k1_toks']:.2f} / {p1b['b16_k1_ms']:.3f} | **{p1['b16_k1_g32_t128_toks']:.2f}** / {p1['b16_k1_g32_t128_ms']:.3f} | **{b16_delta_pct:+.2f}%** | {nv_b16['nvml_avg_power_w']:.2f} W | {nv_b16['energy_j_per_tok']:.4f} | {nv_b16['energy_tok_per_j']:.2f} | {nv_b16['energy_wh_run']:.5f} | {nv_b16['nvml_hz']:.1f} |",
         f"| `B=16 K=2 g=32` | {p1b['b16_k2_toks']:.2f} / {p1b['b16_k2_ms']:.3f} | **{p1['b16_k2_g32_t128_toks']:.2f}** / {p1['b16_k2_g32_t128_ms']:.3f} | {100.0*(p1['b16_k2_g32_t128_toks']-p1b['b16_k2_toks'])/p1b['b16_k2_toks']:+.2f}% | {nv_b16k2['nvml_avg_power_w']:.2f} W | {nv_b16k2['energy_j_per_tok']:.4f} | {nv_b16k2['energy_tok_per_j']:.2f} | {nv_b16k2['energy_wh_run']:.5f} | {nv_b16k2['nvml_hz']:.1f} |",
         "",
-        f"- **VRAM, Adv Decode & SECDED(72,64):** `dynamic_vram_delta_bytes_1k={p1['dynamic_vram_delta_bytes_1k']} B`, `b1_k1_adv={p1['b1_k1_g32_adv_toks']:.2f} tok/s`, `b1_k3={p1['b1_k3_g32_t128_toks']:.2f} tok/s`, `exact_128k_alloc_mib={p1['exact_128k_alloc_mib']:.2f} MiB` (`<= 2457.6`, `device_mem_info={p1['device_mem_info_128k_mib']:.2f} MiB`), `secded_sec={p1['secded_sec_cnt']}`, `ded={p1['secded_ded_cnt']}`, `iris_poisoned={p1['iris_poisoned']}`, `ple_dma_stall={p1['ple_dma_stall_pct']:+.2f}%`, `woodbury_overhead={p1['woodbury_overhead_pct']:+.2f}%`, `rho_cuda={p1['rho_cuda']:.4f}`.",
+        f"- **VRAM, Adv Decode & SECDED(72,64):** `dynamic_vram_delta_bytes_1k={p1['dynamic_vram_delta_bytes_1k']} B`, `b1_k1_adv={p1['b1_k1_g32_adv_toks']:.2f} tok/s`, `b1_k3={p1['b1_k3_g32_t128_toks']:.2f} tok/s`, `p5_128k_off={p1['p5_128k_off_bytes']} B (verified={p1['p5_128k_off_verified']})`, `exact_128k_alloc_mib={p1['exact_128k_alloc_mib']:.2f} MiB` vs `arena_layout+ecc72={p1['arena_128k_layout_with_ecc72_mib']:.2f} MiB` (delta `{p1['arena_vs_live_malloc_delta_mib']:+.2f} MiB` from P4/P6/P8 vs FP32 U-4/Woodbury, `<= 2457.6`, `device_mem_info={p1['device_mem_info_128k_mib']:.2f} MiB`), `secded_sec={p1['secded_sec_cnt']}`, `ded={p1['secded_ded_cnt']}`, `iris_poisoned={p1['iris_poisoned']}`, `iris_live_verified={p1['iris_live_verified']} ({p1['iris_check_arms_passed']}/{p1['iris_check_arms_total']} check_iris=true)`, `ple_dma_stall={p1['ple_dma_stall_pct']:+.2f}%`, `woodbury_overhead={p1['woodbury_overhead_pct']:+.2f}%`, `rho_cuda={p1['rho_cuda']:.4f}`.",
         f"- **FP32 .slgb Parity:** `B=1 K=1 max_err={par['b1_k1']['max_abs_err']:.3e} ({par['b1_k1']['top1_str']})`, `B=1 K=2 U4+LoopCD max_err={par['b1_k2_loopcd']['max_abs_err']:.3e} ({par['b1_k2_loopcd']['top1_str']}, delta_vs_k1={par['b1_k2_loopcd']['max_abs_delta_vs_k1']:.3e})`, `B=1 K=3 DGS max_err={par['b1_k3_dgs']['max_abs_err']:.3e} ({par['b1_k3_dgs']['top1_str']})`, `B=16 K=1 max_err={par['b16_k1']['max_abs_err']:.3e} ({par['b16_k1']['top1_str']})`.",
         "",
         "## Pillar 2 — Goodfire Outlier Guard + U-4 ES + LoopCD-Hidden + P233c Adaptive + K=3 Double-GS QR",
         "",
         f"- **Goodfire Top-8 Outlier Channels:** `{p2['goodfire_outlier_dims_top8']}` (top-4 `{list(GOODFIRE_GUARD_DIMS)}` kept FP32-invariant inside CUDA `LoopCD-Hidden` & `P233c` kernels).",
-        f"- **Calibrated Parameters (disjoint `wt2_val`/`cd_train`/`gsm_train`):** `loopcd_w*={p2['u4_loopcd_cal']['loopcd_w_opt']:.3f}`, `tau_sr={p2['adaptive_thresholds']['tau_sr']:.4f}`, `tau_cos={p2['adaptive_thresholds']['tau_cos']:.4f}`.",
-        f"- **Held-Out NLL (`K=1` -> `K=2+U4+LoopCD` -> `Adaptive` -> `K=3 DGS-QR`):**",
+        f"- **Calibrated Parameters (disjoint `wt2_val[8]`/`cd_train[64]`/`gsm_train[64]`):** `loopcd_w*={p2['u4_loopcd_cal']['loopcd_w_opt']:.3f}`, `tau_sr={p2['adaptive_thresholds']['tau_sr']:.4f}`, `tau_cos={p2['adaptive_thresholds']['tau_cos']:.4f}`.",
+        f"- **Held-Out NLL (uniform token-weighted denominator across `K=1`, `K=2`, `Adaptive K in {{1,2}}`, `K=3 DGS-QR`):**",
         f"  - `WT2 test` (`N=16`): `K=1={p2['heldout_metrics']['k1']['wt2_test_nll']:.4f}`, `K=2_raw={p2['heldout_metrics']['k2_raw']['wt2_test_nll']:.4f}`, `K=2+U4+LoopCD={p2['heldout_metrics']['k2_u4_loopcd']['wt2_test_nll']:.4f}` (`delta={wt2_st['mean_delta']:+.4f}`, `95% CI=[{wt2_st['ci95'][0]:+.4f}, {wt2_st['ci95'][1]:+.4f}]`, `boot_p={wt2_st['boot_p']:.4g}`, `perm_p={wt2_st['perm_p']:.4g}`), `Adaptive={p2['heldout_metrics']['adaptive_k12']['wt2_test_nll']:.4f}`, `K=3_DGS={p2['heldout_metrics']['k3_dgs_qr']['wt2_test_nll']:.4f}`.",
         f"  - `Countdown test` (`N=128`): `K=1={p2['heldout_metrics']['k1']['cd_test_nll']:.4f}`, `K=2+U4+LoopCD={p2['heldout_metrics']['k2_u4_loopcd']['cd_test_nll']:.4f}` (`delta={cd_st['mean_delta']:+.4f}`, `perm_p={cd_st['perm_p']:.4g}`), `Adaptive={p2['heldout_metrics']['adaptive_k12']['cd_test_nll']:.4f}`, `K=3_DGS={p2['heldout_metrics']['k3_dgs_qr']['cd_test_nll']:.4f}`.",
         f"  - `GSM8K test` (`N=128`): `K=1={p2['heldout_metrics']['k1']['gsm_test_nll']:.4f}`, `K=2+U4+LoopCD={p2['heldout_metrics']['k2_u4_loopcd']['gsm_test_nll']:.4f}` (`delta={gsm_st['mean_delta']:+.4f}`, `perm_p={gsm_st['perm_p']:.4g}`), `Adaptive={p2['heldout_metrics']['adaptive_k12']['gsm_test_nll']:.4f}`, `K=3_DGS={p2['heldout_metrics']['k3_dgs_qr']['gsm_test_nll']:.4f}`.",
-        f"- **K=3 Double-GS QR Stability:** `sgs_leak={p2['k3_double_gs_qr']['sgs_leak_max']:.3e}`, `dgs_leak={p2['k3_double_gs_qr']['dgs_leak_max']:.3e}` (`<= 1e-6`), `rho_raw={p2['k3_double_gs_qr']['rho_raw_max']:.4f}`, `rho_damped={p2['k3_double_gs_qr']['rho_damped_max']:.4f}` (`< 0.618`).",
+        f"- **K=3 Double-GS QR Stability (`gamma_k3={p2['k3_double_gs_qr']['gamma_k3']:.2f}`, zero norm clamping):** `sgs_leak={p2['k3_double_gs_qr']['sgs_leak_max']:.3e}`, `dgs_leak={p2['k3_double_gs_qr']['dgs_leak_max']:.3e}` (`<= 1e-6`), `rho_raw_batch_median_max={p2['k3_double_gs_qr']['rho_raw_batch_median_max']:.4f}` (`token_max={p2['k3_double_gs_qr']['rho_raw_token_max']:.4f}`), `rho_damped_batch_median_max={p2['k3_double_gs_qr']['rho_damped_batch_median_max']:.4f}`, **`rho_damped_token_max={p2['k3_double_gs_qr']['rho_damped_token_max']:.4f}`** (`< 0.618`).",
         "",
         "## Pillar 3 — Pure-Q Hadamard (`Block-H4` vs `Sylvester H_16` vs `Sloane Had.16.3`) & `#15550` Pareto-BPW",
         "",
@@ -1873,12 +1998,17 @@ def _run_pillar2_gpu(h1_dir: Path, tok_splits: dict[str, list[dict[str, Any]]], 
     try:
         lm, ple_cpu, _ = _load_gemma4_model_gpu(h1_dir, rot16=None)
         cal_wt2 = _forward_k1_and_hoist(lm, ple_cpu, tok_splits["wt2_val"], batch_size=4, keep_hoist=True)
-        cal_cd = _forward_k1_and_hoist(lm, ple_cpu, tok_splits["cd_train"][:32], batch_size=4, keep_hoist=True)
-        cal_gsm = _forward_k1_and_hoist(lm, ple_cpu, tok_splits["gsm_train"][:32], batch_size=4, keep_hoist=True)
+        cal_cd = _forward_k1_and_hoist(lm, ple_cpu, tok_splits["cd_train"], batch_size=4, keep_hoist=True)
+        cal_gsm = _forward_k1_and_hoist(lm, ple_cpu, tok_splits["gsm_train"], batch_size=4, keep_hoist=True)
 
         ch_peak = torch.maximum(cal_wt2["ch_absmax"], torch.maximum(cal_cd["ch_absmax"], cal_gsm["ch_absmax"])).amax(dim=0)
         top8_v, top8_i = torch.topk(ch_peak, 8)
         top8_list = [{"dim": int(i), "absmax": float(v)} for i, v in zip(top8_i.tolist(), top8_v.tolist())]
+        _require(
+            [x["dim"] for x in top8_list[:4]] == list(GOODFIRE_GUARD_DIMS),
+            "GOODFIRE_TOP4_MISMATCH",
+            f"top4={[x['dim'] for x in top8_list[:4]]} != {list(GOODFIRE_GUARD_DIMS)}",
+        )
 
         good_mask = torch.ones((1, 1, GEMMA4_HIDDEN), device="cuda", dtype=torch.float32)
         for gd in GOODFIRE_GUARD_DIMS:
@@ -1940,11 +2070,12 @@ def _run_pillar2_gpu(h1_dir: Path, tok_splits: dict[str, list[dict[str, Any]]], 
         k2_raw_ex_map: dict[str, list[float]] = {}
         k2_lcd_ex_map: dict[str, list[float]] = {}
         k3_stats: dict[str, float] = {
+            "gamma_k3": float(GAMMA_K3),
             "sgs_leak_max": 0.0,
             "dgs_leak_max": 0.0,
-            "rho_raw_max": 0.0,
+            "rho_raw_batch_median_max": 0.0,
             "rho_raw_token_max": 0.0,
-            "rho_damped_max": 0.0,
+            "rho_damped_batch_median_max": 0.0,
             "rho_damped_token_max": 0.0,
         }
         adaptive_ex_map: dict[str, list[float]] = {}
@@ -1956,24 +2087,35 @@ def _run_pillar2_gpu(h1_dir: Path, tok_splits: dict[str, list[dict[str, Any]]], 
             r_k2_raw = _replay_l25_34_hoisted(lm, sp_hoist, k_passes=2, loopcd_w=0.0, good_mask=good_mask, u4_params=None)
             r_k2_u4 = _replay_l25_34_hoisted(lm, sp_hoist, k_passes=2, loopcd_w=0.0, good_mask=good_mask, u4_params=u4_tuple)
             r_k2_lcd = _replay_l25_34_hoisted(lm, sp_hoist, k_passes=2, loopcd_w=best_w, good_mask=good_mask, u4_params=u4_tuple)
-            r_k3 = _replay_l25_34_hoisted(lm, sp_hoist, k_passes=3, loopcd_w=best_w, good_mask=good_mask, u4_params=u4_tuple, gamma_k3=0.45)
+            r_k3 = _replay_l25_34_hoisted(lm, sp_hoist, k_passes=3, loopcd_w=best_w, good_mask=good_mask, u4_params=u4_tuple, gamma_k3=GAMMA_K3)
 
             k3_stats["sgs_leak_max"] = max(k3_stats["sgs_leak_max"], float(r_k3["sgs_leak_max"]))
             k3_stats["dgs_leak_max"] = max(k3_stats["dgs_leak_max"], float(r_k3["dgs_leak_max"]))
-            k3_stats["rho_raw_max"] = max(k3_stats["rho_raw_max"], float(r_k3["rho_raw_max"]))
+            k3_stats["rho_raw_batch_median_max"] = max(k3_stats["rho_raw_batch_median_max"], float(r_k3["rho_raw_batch_median_max"]))
             k3_stats["rho_raw_token_max"] = max(k3_stats["rho_raw_token_max"], float(r_k3["rho_raw_token_max"]))
-            k3_stats["rho_damped_max"] = max(k3_stats["rho_damped_max"], float(r_k3["rho_damped_max"]))
+            k3_stats["rho_damped_batch_median_max"] = max(k3_stats["rho_damped_batch_median_max"], float(r_k3["rho_damped_batch_median_max"]))
             k3_stats["rho_damped_token_max"] = max(k3_stats["rho_damped_token_max"], float(r_k3["rho_damped_token_max"]))
 
+            ex_toks = sp_hoist_res["ex_toks"]
+            _require(len(ex_toks) == len(sp_hoist_res["ex_nll"]) == len(r_k2_lcd["ex_nll"]), "ADP_LEN", "adaptive length mismatch")
+            _require(ex_toks == r_k2_lcd["ex_toks"], "ADP_TOKS", "adaptive k1 vs k2 ex_toks mismatch")
             adp_ex: list[float] = []
+            adp_tot_loss = 0.0
+            adp_tot_tok = 0.0
             for idx_e in range(len(sp_hoist_res["ex_nll"])):
+                nt = float(ex_toks[idx_e])
                 halt1 = (r_k2_lcd["sr_vals"][idx_e] <= tau_sr) and (r_k2_lcd["cos_vals"][idx_e] >= tau_cos)
                 if halt1:
-                    adp_ex.append(float(sp_hoist_res["ex_nll"][idx_e]))
+                    ex_val = float(sp_hoist_res["ex_nll"][idx_e])
                     adaptive_k_list.append(1)
                 else:
-                    adp_ex.append(float(r_k2_lcd["ex_nll"][idx_e]))
+                    ex_val = float(r_k2_lcd["ex_nll"][idx_e])
                     adaptive_k_list.append(2)
+                adp_ex.append(ex_val)
+                adp_tot_loss += ex_val * nt
+                adp_tot_tok += nt
+            _require(abs(adp_tot_tok - float(sp_hoist_res["tot_tok"])) < 1.0e-6, "ADP_DENOM", "adaptive token denominator mismatch")
+            adp_nll = adp_tot_loss / max(adp_tot_tok, 1.0)
 
             k1_ex_map[split_nm] = list(sp_hoist_res["ex_nll"])
             k2_raw_ex_map[split_nm] = list(r_k2_raw["ex_nll"])
@@ -1984,7 +2126,7 @@ def _run_pillar2_gpu(h1_dir: Path, tok_splits: dict[str, list[dict[str, Any]]], 
                 "k2_raw": {"nll": float(r_k2_raw["nll"]), "ppl": float(r_k2_raw["ppl"])},
                 "k2_u4": {"nll": float(r_k2_u4["nll"]), "ppl": float(r_k2_u4["ppl"])},
                 "k2_u4_loopcd": {"nll": float(r_k2_lcd["nll"]), "ppl": float(r_k2_lcd["ppl"])},
-                "adaptive_k12": {"nll": float(np.mean(adp_ex)), "ppl": math.exp(min(float(np.mean(adp_ex)), 20.0))},
+                "adaptive_k12": {"nll": float(adp_nll), "ppl": math.exp(min(float(adp_nll), 20.0))},
                 "k3_dgs_qr": {"nll": float(r_k3["nll"]), "ppl": float(r_k3["ppl"])},
             }
             del sp_hoist_res, sp_hoist
@@ -2208,137 +2350,425 @@ def _run_live_gpu_flow(prereg: dict[str, Any]) -> dict[str, Any]:
         all(k in arm and float(arm[k]) > 0.0 for k in nvml_req) and float(arm.get("nvml_hz", 0.0)) >= 95.0
         for arm in nv_arms.values()
     )
-    kill_gates = {
-        "b1_k1_ge_135": bool(p1_cuda["b1_k1_g32_t128_toks"] >= float(gates["b1_k1_toks_min"])),
-        "b1_k1_ge_150_kg_gfb3": bool(p1_cuda["b1_k1_g32_t128_toks"] >= float(gates["b1_k1_kg_gfb3_target_toks"])),
-        "b16_k1_ge_870": bool(p1_cuda["b16_k1_g32_t128_toks"] >= float(gates["b16_k1_toks_min"])),
-        "b16_k1_ge_920_v2": bool(p1_cuda["b16_k1_g32_t128_toks"] >= float(gates["b16_k1_v2_target_toks"])),
-        "sass_regs_le_48": bool(sass_audit["max_regs"] <= int(gates["max_regs"])),
-        "sass_zero_stack_spill_ldl_stl": bool(
-            sass_audit["max_stack_bytes"] == 0 and sass_audit["max_local_bytes"] == 0 and sass_audit["sass_ldl_stl"] == 0
+def _compute_kill_gates(verdict: dict[str, Any], prereg: dict[str, Any], live_v1_slgb_sha: str) -> dict[str, bool]:
+    """Unconditionally re-derive ALL 20 kill gates from raw measurements against PREREG thresholds."""
+    anc = prereg["immutable_anchors"]
+    gates = prereg["gates"]
+    nvml_req = prereg["nvml_telemetry_fields"]
+
+    p1 = verdict["pillar1_runtime"]
+    sass = verdict["sass_ptx_audit"]
+    st_gpu = verdict["selftest_gpu"]
+    nv_arms = verdict["nvml_energy"]["arms"]
+    par = verdict["logit_parity"]
+    p2 = verdict["pillar2_recurrent"]
+    k3_stats = p2["k3_double_gs_qr"]
+    p3 = verdict["pillar3_hadamard_ablation"]
+
+    nvml_all_present = bool("b1_adaptive_live" in nv_arms and len(nv_arms) >= 7 and "b1_adaptive_weighted" not in nv_arms) and all(
+        all(k in arm and float(arm[k]) > 0.0 for k in nvml_req) and float(arm["nvml_hz"]) >= 95.0
+        for arm in nv_arms.values()
+    )
+    return {
+        "b1_k1_ge_135": bool(float(p1["b1_k1_g32_t128_toks"]) >= float(gates["b1_k1_toks_min"])),
+        "b1_k1_ge_150_kg_gfb3": bool(float(p1["b1_k1_g32_t128_toks"]) >= float(gates["b1_k1_kg_gfb3_target_toks"])),
+        "b16_k1_ge_870": bool(float(p1["b16_k1_g32_t128_toks"]) >= float(gates["b16_k1_toks_min"])),
+        "b16_k1_ge_920_v2": bool(float(p1["b16_k1_g32_t128_toks"]) >= float(gates["b16_k1_v2_target_toks"])),
+        "sass_regs_le_48": bool(
+            int(sass["kernels"]) >= 30
+            and int(sass["so_kernels"]) >= 30
+            and int(sass["max_regs"]) <= int(gates["max_regs"])
+            and int(sass["so_max_regs"]) <= int(gates["max_regs"])
         ),
-        "zero_dynamic_alloc_1k": bool(int(p1_cuda["dynamic_vram_delta_bytes_1k"]) == 0),
-        "arena_128k_le_cap": bool(float(p1_cuda["exact_128k_alloc_mib"]) <= float(gates["max_128k_vram_mib"])),
-        "secded_iris_zero_poison": bool(int(p1_cuda["secded_ded_cnt"]) == 0 and int(p1_cuda["iris_poisoned"]) == 0),
+        "sass_zero_stack_spill_ldl_stl": bool(
+            int(sass["max_stack_bytes"]) == int(gates["max_stack_bytes"])
+            and int(sass["max_local_bytes"]) == int(gates["max_spill_bytes"])
+            and int(sass["sass_ldl_stl"]) == int(gates["max_sass_ldl_stl"])
+        ),
+        "zero_dynamic_alloc_1k": bool(int(p1["dynamic_vram_delta_bytes_1k"]) == 0),
+        "arena_128k_le_cap": bool(
+            bool(p1["p5_128k_off_verified"])
+            and int(p1["p5_128k_off_bytes"]) == ARENA_P5_128K_BF16_BYTES
+            and float(p1["exact_128k_alloc_mib"]) <= float(gates["max_128k_vram_mib"])
+            and float(p1["arena_128k_layout_with_ecc72_mib"]) <= float(gates["max_128k_vram_mib"])
+            and float(p1["device_mem_info_128k_mib"]) <= float(gates["max_128k_vram_mib"])
+        ),
+        "secded_iris_zero_poison": bool(
+            int(p1["secded_ded_cnt"]) == 0
+            and int(p1["iris_poisoned"]) == 0
+            and bool(p1["iris_live_verified"])
+            and int(p1["iris_check_arms_passed"]) == int(p1["iris_check_arms_total"])
+            and int(p1["iris_check_arms_total"]) >= 13
+            and st_gpu["secded_sec_check"] == gates["secded_sec_check"]
+            and st_gpu["secded_ded_check"] == gates["secded_ded_check"]
+            and st_gpu["iris_poison_check"] == gates["iris_poison_check"]
+        ),
         "parity_b1_top1_and_err": bool(
-            parity["b1_k1"]["top1_str"] == gates["top1_match_b1_min"] and parity["b1_k1"]["max_abs_err"] <= float(gates["max_logit_err_b1"])
+            par["b1_k1"]["top1_str"] == gates["top1_match_b1_min"] and float(par["b1_k1"]["max_abs_err"]) <= float(gates["max_logit_err_b1"])
         ),
         "parity_b16_top1_and_err": bool(
-            parity["b16_k1"]["top1_str"] == gates["top1_match_b16_min"] and parity["b16_k1"]["max_abs_err"] <= float(gates["max_logit_err_b16"])
+            par["b16_k1"]["top1_str"] == gates["top1_match_b16_min"] and float(par["b16_k1"]["max_abs_err"]) <= float(gates["max_logit_err_b16"])
         ),
         "parity_b1_k2_loopcd_top1_and_err": bool(
-            parity["b1_k2_loopcd"]["top1_str"] == gates["top1_match_b1_min"] and parity["b1_k2_loopcd"]["max_abs_err"] <= float(gates["max_logit_err_b1"])
+            par["b1_k2_loopcd"]["top1_str"] == gates["top1_match_b1_min"] and float(par["b1_k2_loopcd"]["max_abs_err"]) <= float(gates["max_logit_err_b1"])
         ),
         "parity_b1_k3_dgs_top1_and_err": bool(
-            parity["b1_k3_dgs"]["top1_str"] == gates["top1_match_b1_min"] and parity["b1_k3_dgs"]["max_abs_err"] <= float(gates["max_logit_err_b1"])
+            par["b1_k3_dgs"]["top1_str"] == gates["top1_match_b1_min"] and float(par["b1_k3_dgs"]["max_abs_err"]) <= float(gates["max_logit_err_b1"])
         ),
         "non_vacuous_k2_u4_loopcd": bool(
-            parity["b1_k2_loopcd"]["max_abs_delta_vs_k1"] > 1.0e-3 and float(p1_cuda["rho_cuda"]) > 0.0 and bool(p1_cuda.get("u4_loaded"))
+            float(par["b1_k2_loopcd"]["max_abs_delta_vs_k1"]) > 1.0e-3 and float(p1["rho_cuda"]) > 0.0 and p1["u4_loaded"] is True
         ),
-        "s97_double_gs_leak_le_1e6": bool(k3_stats["dgs_leak_max"] <= float(gates["s97_orth_leak_max"])),
-        "riccati_rho_damped_lt_0618": bool(k3_stats["rho_damped_max"] < float(gates["riccati_rho_max"])),
-        "pure_q_had_3of3": bool(pq_orth["orth_checks_passed"] == 3),
-        "pareto_15550_within_cap": bool(p3_weights["pareto_15550"]["within_cap"] and p3_weights["tensors_evaluated"] == 277),
+        "s97_double_gs_leak_le_1e6": bool(float(k3_stats["dgs_leak_max"]) <= float(gates["s97_orth_leak_max"])),
+        "riccati_rho_damped_lt_0618": bool(
+            float(k3_stats["rho_damped_token_max"]) < float(gates["riccati_rho_max"])
+            and float(k3_stats["rho_damped_batch_median_max"]) < float(gates["riccati_rho_max"])
+        ),
+        "pure_q_had_3of3": bool(p3["pure_q_orth_checks"] == "3/3"),
+        "pareto_15550_within_cap": bool(
+            bool(p3["pareto_15550"]["within_cap"])
+            and int(p3["pareto_15550"]["allocated_bytes"]) <= int(p3["pareto_15550"]["cap_bytes"])
+            and int(p3["tensors_evaluated"]) == 277
+            and int(p3["pareto_15550"]["tensor_counts"]["total"]) == 277
+        ),
         "nvml_100hz_all_arms_present": bool(nvml_all_present),
-        "v1_slgb_unmodified": bool(_sha256_file(v1_slgb) == anc["v1_slgb_sha256"]),
-    }
-    all_pass = all(kill_gates.values())
-
-    verdict: dict[str, Any] = {
-        "track": "S187",
-        "experiment_id": "EXP-Q87",
-        "model": "SiliGemma V2",
-        "provenance_tag": "UNCONTROLLED_LAPTOP_NOT_CLAIMED",
-        "energy_disclaimer": prereg["energy_disclaimer"],
-        "upload_authorized": False,
-        "prereg_sha256": EXPECTED_PREREG_SHA256,
-        "arch_sha256": EXPECTED_ARCH_SHA256,
-        "v1_slgb_sha256": anc["v1_slgb_sha256"],
-        "v1_slgb_bytes": int(anc["v1_slgb_bytes"]),
-        "h1_config_sha256": anc["h1_config_sha256"],
-        "h1_model_safetensors_sha256": anc["h1_model_safetensors_sha256"],
-        "base_config_sha256": anc["base_config_sha256"],
-        "dataset_anchors": prereg["dataset_anchors"],
-        "v1_baseline": prereg["v1_baseline"],
-        "sass_ptx_audit": sass_audit,
-        "pillar1_runtime": {k: v for k, v in p1_cuda.items() if k != "nvml_arms"},
-        "nvml_energy": {
-            "energy_control_tag": "UNCONTROLLED_LAPTOP_NOT_CLAIMED",
-            "energy_disclaimer": prereg["energy_disclaimer"],
-            "arms": nv_arms,
-        },
-        "logit_parity": parity,
-        "pillar2_recurrent": {
-            "goodfire_guard_dims": list(GOODFIRE_GUARD_DIMS),
-            "goodfire_outlier_dims_top8": top8_list,
-            "u4_loopcd_cal": {"loopcd_w_opt": float(best_w), "cal_w_sweep_joint": w_sweep, "u4_alpha_norm": float(u4_alpha_norm)},
-            "adaptive_thresholds": {"tau_sr": tau_sr, "tau_cos": tau_cos},
-            "heldout_metrics": heldout_summary,
-            "paired_stats": paired_stats,
-            "k3_double_gs_qr": k3_stats,
-        },
-        "pillar3_hadamard_ablation": {
-            "pure_q_orth_checks": f"{pq_orth['orth_checks_passed']}/3",
-            "tensors_evaluated": p3_weights["tensors_evaluated"],
-            "weight_277_stats": p3_weights["weight_277_stats"],
-            "pareto_15550": p3_weights["pareto_15550"],
-            "live_heldout_eval": p3_live,
-            "best_rotation_live": best_rot_live,
-            "sylvester_beats_block_h4_all3": syl_beats_all3,
-            "sloane_beats_block_h4_all3": sloane_beats_all3,
-            "repack_triggered": repack_triggered,
-            "pack_time_s": 0.0,
-            "repack_scope_note": repack_scope_note,
-            "slgb_deployed_path": slgb_deployed,
-        },
-        "kill_gates": kill_gates,
-        "verdict": "PASS" if all_pass else "FAIL",
+        "v1_slgb_unmodified": bool(verdict["v1_slgb_sha256"] == anc["v1_slgb_sha256"] and live_v1_slgb_sha == anc["v1_slgb_sha256"]),
     }
 
-    gc.collect()
-    torch.cuda.empty_cache()
-    _require(int(torch.cuda.memory_allocated()) == 0, "VRAM_LEAK_EXIT", f"allocated={torch.cuda.memory_allocated()}")
-    _write_json_strict(VERDICT_PATH, verdict)
-    _atomic_write_text(REPORT_PATH, _build_report_md(verdict))
-    return verdict
 
-
-def _check_artifacts_flow(prereg: dict[str, Any], verdict_path: Path) -> dict[str, Any]:
-    """Offline artifact, hygiene, schema, R2 contract, and anchor verification (--check, 3x -I deterministic)."""
-    hygiene = _check_repo_hygiene(require_clean_build=True)
-    ast_res = _audit_python_ast_scopes([TRACK_DIR / "verify_s187_siligemma_v2.py", TRACK_DIR / "test_s187_cpu.py"])
-    _require(verdict_path.is_file() and REPORT_PATH.is_file(), "MISSING_OUT", "Verdict or Report missing")
-    v = json.loads(verdict_path.read_text(encoding="utf-8"))
-    rep_txt = REPORT_PATH.read_text(encoding="utf-8")
+def _run_live_gpu_flow(prereg: dict[str, Any]) -> dict[str, Any]:
+    """Single clean live GPU run: P2 calibration -> isolated CUDA sole-occupant bench/dumps -> P1 parity + P3 -> flush."""
     anc = prereg["immutable_anchors"]
-    _require(v.get("prereg_sha256") == EXPECTED_PREREG_SHA256, "V_PREREG_SHA", "mismatch")
-    _require(v.get("arch_sha256") == EXPECTED_ARCH_SHA256, "V_ARCH_SHA", "mismatch")
-    _require(v.get("v1_slgb_sha256") == anc["v1_slgb_sha256"], "V_SLGB_SHA", "mismatch")
-    _require(v.get("upload_authorized") is False, "V_UPLOAD_AUTH", "must be False")
-    _require(v.get("provenance_tag") == "UNCONTROLLED_LAPTOP_NOT_CLAIMED", "V_PROV", "unexpected tag")
+    v1_slgb = HOME_DIR / anc["v1_slgb_rel"]
+    h1_dir = HOME_DIR / anc["h1_dir_rel"]
+    base_snap = HOME_DIR / anc["base_snap_rel"]
+    bench_bin = str(BUILD_DIR / "siligemma_v2_bench")
+    ds = _load_and_verify_datasets(prereg)
+    pq_orth = _check_pure_q_hadamard_and_pareto()
+
+    sass_audit = _parse_audit_sass_and_build(rebuild=True)
+
+    r_selftest_gpu = subprocess.run(["timeout", "-k", "5", "60", bench_bin, "--selftest-gpu"], capture_output=True, text=True, check=False)
+    _require(r_selftest_gpu.returncode == 0 and "GPU_SELFTEST_PASS" in r_selftest_gpu.stdout, "LIVE_GPU_SELFTEST", r_selftest_gpu.stdout + r_selftest_gpu.stderr)
+    st_line = r_selftest_gpu.stdout.strip().splitlines()[-1]
+    m_st = re.search(r"max_ulp=(\d+).*?sec=(\d+/\d+)\s+ecc_sec=(\d+/\d+).*?ded=(\d+/\d+)\s+iris=(\d+/\d+)", st_line)
+    _require(m_st is not None, "GPU_SELFTEST_PARSE", f"Could not parse GPU_SELFTEST_PASS: {st_line}")
+    selftest_gpu_stats = {
+        "max_ulp": int(m_st.group(1)),
+        "secded_sec_check": m_st.group(2),
+        "ecc_sec_check": m_st.group(3),
+        "secded_ded_check": m_st.group(4),
+        "iris_poison_check": m_st.group(5),
+    }
+
+    u4_sidecar_bin = BUILD_DIR / "u4_sidecar.bin"
+    p2_results_json = BUILD_DIR / "p2_results.json"
+    ple_b1_bin = BUILD_DIR / "ple_b1.bin"
+    ple_b16_bin = BUILD_DIR / "ple_b16.bin"
+    cuda_bench_json = BUILD_DIR / "v2_cuda_bench.json"
+    logits_b1_bin = BUILD_DIR / "logits_b1_k1.bin"
+    logits_b1_lcd_bin = BUILD_DIR / "logits_b1_k2_lcd.bin"
+    logits_b1_k3_bin = BUILD_DIR / "logits_b1_k3_dgs.bin"
+    logits_b16_bin = BUILD_DIR / "logits_b16_k1.bin"
+    temp_files = [
+        u4_sidecar_bin, p2_results_json, ple_b1_bin, ple_b16_bin, cuda_bench_json,
+        logits_b1_bin, logits_b1_lcd_bin, logits_b1_k3_bin, logits_b16_bin,
+    ]
+
+    try:
+        # 1. Calibrate Pillar 2 + export SLU4 sidecar in clean subprocess BEFORE parent touches CUDA
+        r_p2 = subprocess.run(
+            [sys.executable, "-I", "-B", str(Path(__file__).resolve()), "--internal-p2-gpu", "--out-p2-dir", str(BUILD_DIR)],
+            capture_output=True, text=True, check=False,
+        )
+        _require(r_p2.returncode == 0, "P2_SUBPROCESS_FAIL", r_p2.stdout + r_p2.stderr)
+        p2_res = json.loads(p2_results_json.read_text(encoding="utf-8"))
+        best_w = float(p2_res["best_w"])
+        tau_sr = float(p2_res["tau_sr"])
+        tau_cos = float(p2_res["tau_cos"])
+
+        from transformers import AutoTokenizer
+
+        tok = AutoTokenizer.from_pretrained(str(base_snap), local_files_only=True)
+        _require(int(getattr(tok, "bos_token_id", -1) or -1) == GEMMA4_BOS_ID, "BOS_GUARD", "bos_token_id != 2")
+        p_ids_raw = [int(x) for x in tok("Explain the Hadamard transform cleanly.", add_special_tokens=False)["input_ids"]]
+        b1_seq = enforce_bos_prefix(p_ids_raw)[:6]
+        _require(len(b1_seq) == 6, "B1_SEQ", "bad B=1 seq")
+        verify_seq_bos(b1_seq)
+        b16_seqs: list[list[int]] = []
+        for b_i in range(16):
+            s_ids = enforce_bos_prefix([107 + (b_i % 37), 500 + (b_i * 19) % 2000])
+            verify_seq_bos(s_ids)
+            b16_seqs.append(s_ids)
+
+        _extract_ple_bin_numpy(h1_dir, [b1_seq], ple_b1_bin)
+        _extract_ple_bin_numpy(h1_dir, b16_seqs, ple_b16_bin)
+
+        # 2. Pure C++/CUDA sole-occupant benchmark (--bench-all) + 4x logit dumps (with timeout -k 5 guards)
+        cmd_bench = [
+            "timeout", "-k", "5", "120",
+            bench_bin,
+            "--run-slgb", str(v1_slgb),
+            "--u4-sidecar", str(u4_sidecar_bin),
+            "--loopcd-w", f"{best_w:.6f}",
+            "--tau-sr", f"{tau_sr:.6f}",
+            "--tau-cos", f"{tau_cos:.6f}",
+            "--bench-all",
+            "--out-json", str(cuda_bench_json),
+        ]
+        r_bench = subprocess.run(cmd_bench, capture_output=True, text=True, check=False)
+        _require(r_bench.returncode == 0 and cuda_bench_json.is_file(), "CUDA_BENCH_FAIL", r_bench.stdout + r_bench.stderr)
+        p1_cuda = json.loads(cuda_bench_json.read_text(encoding="utf-8"))
+
+        b1_csv = ",".join(str(x) for x in b1_seq)
+        b16_csv = ",".join(str(x) for seq in b16_seqs for x in seq)
+        for extra in (
+            ["--prompt-ids", b1_csv, "--ple-tok-bin", str(ple_b1_bin), "--dump-logits", str(logits_b1_bin), "--dump-b", "1", "--dump-k", "1", "--dump-lm-bf16", "0"],
+            ["--u4-sidecar", str(u4_sidecar_bin), "--prompt-ids", b1_csv, "--ple-tok-bin", str(ple_b1_bin), "--dump-logits", str(logits_b1_lcd_bin), "--dump-b", "1", "--dump-k", "2", "--loopcd-w", f"{best_w:.6f}", "--dump-lm-bf16", "0"],
+            ["--u4-sidecar", str(u4_sidecar_bin), "--prompt-ids", b1_csv, "--ple-tok-bin", str(ple_b1_bin), "--dump-logits", str(logits_b1_k3_bin), "--dump-b", "1", "--dump-k", "3", "--dump-lm-bf16", "0"],
+            ["--prompt-ids", b16_csv, "--ple-tok-bin", str(ple_b16_bin), "--dump-logits", str(logits_b16_bin), "--dump-b", "16", "--dump-k", "1", "--dump-lm-bf16", "0"],
+        ):
+            r_d = subprocess.run(["timeout", "-k", "5", "60", bench_bin, "--run-slgb", str(v1_slgb)] + extra,
+                                 capture_output=True, text=True, check=False)
+            _require(r_d.returncode == 0 and "iris_verified=1" in r_d.stdout, "DUMP_LOGITS_FAIL", r_d.stdout + r_d.stderr)
+
+        # 3. Verify FP32 .slgb parity (K=1, K=2+U4+LoopCD, K=3+DGS, B=16) + Pillar 3 metrics & live comparison
+        import torch
+
+        parity = _verify_slgb_fp32_parity(
+            v1_slgb=v1_slgb,
+            h1_dir=h1_dir,
+            b1_seq=b1_seq,
+            b16_seqs=b16_seqs,
+            logits_b1_bin=logits_b1_bin,
+            logits_b1_lcd_bin=logits_b1_lcd_bin,
+            logits_b1_k3_bin=logits_b1_k3_bin,
+            logits_b16_bin=logits_b16_bin,
+            loopcd_w_ref=best_w,
+            u4_sidecar_path=u4_sidecar_bin,
+        )
+        tok_splits = _tokenize_splits(tok, ds, prereg)
+
+        top8_list = p2_res["top8_list"]
+        w_sweep = p2_res["w_sweep"]
+        u4_alpha_norm = p2_res["u4_alpha_norm"]
+        held_out = p2_res["held_out"]
+        k1_ex_map = p2_res["k1_ex_map"]
+        k2_raw_ex_map = p2_res["k2_raw_ex_map"]
+        k2_lcd_ex_map = p2_res["k2_lcd_ex_map"]
+        adaptive_ex_map = p2_res["adaptive_ex_map"]
+        adaptive_k_list = p2_res["adaptive_k_list"]
+        k3_stats = p2_res["k3_stats"]
+
+        mean_k_adp = float(sum(adaptive_k_list) / max(len(adaptive_k_list), 1))
+        heldout_summary = {
+            "nll_weighting": "uniform_token_weighted",
+            "k1": {f"{s}_nll": held_out[s]["k1"]["nll"] for s in ("wt2_test", "cd_test", "gsm_test")},
+            "k2_raw": {f"{s}_nll": held_out[s]["k2_raw"]["nll"] for s in ("wt2_test", "cd_test", "gsm_test")},
+            "k2_u4": {f"{s}_nll": held_out[s]["k2_u4"]["nll"] for s in ("wt2_test", "cd_test", "gsm_test")},
+            "k2_u4_loopcd": {f"{s}_nll": held_out[s]["k2_u4_loopcd"]["nll"] for s in ("wt2_test", "cd_test", "gsm_test")},
+            "adaptive_k12": {**{f"{s}_nll": held_out[s]["adaptive_k12"]["nll"] for s in ("wt2_test", "cd_test", "gsm_test")}, "mean_k": mean_k_adp},
+            "k3_dgs_qr": {f"{s}_nll": held_out[s]["k3_dgs_qr"]["nll"] for s in ("wt2_test", "cd_test", "gsm_test")},
+        }
+        paired_stats = {
+            "wt2_test_k1_vs_k2_loopcd": _paired_bootstrap_and_perm(k1_ex_map["wt2_test"], k2_lcd_ex_map["wt2_test"]),
+            "cd_test_k1_vs_k2_loopcd": _paired_bootstrap_and_perm(k1_ex_map["cd_test"], k2_lcd_ex_map["cd_test"]),
+            "gsm_test_k1_vs_k2_loopcd": _paired_bootstrap_and_perm(k1_ex_map["gsm_test"], k2_lcd_ex_map["gsm_test"]),
+            "wt2_test_k1_vs_adaptive": _paired_bootstrap_and_perm(k1_ex_map["wt2_test"], adaptive_ex_map["wt2_test"]),
+            "wt2_test_k2raw_vs_k2loopcd": _paired_bootstrap_and_perm(k2_raw_ex_map["wt2_test"], k2_lcd_ex_map["wt2_test"]),
+        }
+
+        nv_arms = dict(p1_cuda["nvml_arms"])
+        p3_weights = _pillar3_weight_metrics(base_snap, cap_bytes=WIRE_PLUS_LM_CAP_BYTES)
+        p3_live = _run_pillar3_live_gpu(base_snap, tok_splits)
+
+        syl_beats_all3 = bool(
+            p3_live["sylvester_h16"]["wt2_test_ppl"] < p3_live["block_h4"]["wt2_test_ppl"]
+            and p3_live["sylvester_h16"]["cd_test_nll"] < p3_live["block_h4"]["cd_test_nll"]
+            and p3_live["sylvester_h16"]["gsm_test_nll"] < p3_live["block_h4"]["gsm_test_nll"]
+        )
+        sloane_beats_all3 = bool(
+            p3_live["sloane_had16_3"]["wt2_test_ppl"] < p3_live["block_h4"]["wt2_test_ppl"]
+            and p3_live["sloane_had16_3"]["cd_test_nll"] < p3_live["block_h4"]["cd_test_nll"]
+            and p3_live["sloane_had16_3"]["gsm_test_nll"] < p3_live["block_h4"]["gsm_test_nll"]
+        )
+        best_rot_live = min(("block_h4", "sylvester_h16", "sloane_had16_3"), key=lambda r: p3_live[r]["wt2_test_ppl"])
+        pareto_beats = float(p3_weights["pareto_15550"]["mse_delta_pct"]) < 0.0
+        repack_triggered = bool(sloane_beats_all3 or pareto_beats)
+        pack_time_s = 0.0
+        if repack_triggered:
+            _require(False, "REPACK_16X16_DEFERRED", "16x16 Sloane/Pareto packer requires explicit V2 repack path")
+
+        repack_scope_note = (
+            f"Immutable SiliGemma 1.0 archive gemma4_formb_g32.slgb uses pinned Block-H4 wiring; "
+            f"16x16 runtime FWHT kernels and offline Sylvester/Sloane re-packing are deferred out of V2 scope "
+            f"(best_rot_live={best_rot_live}, sylvester_beats_all3={syl_beats_all3}, sloane_beats_all3={sloane_beats_all3})."
+        )
+        slgb_deployed = "$HOME/hf-releases/staging-siligemma-1.0/gemma4_formb_g32.slgb"
+        live_v1_slgb_sha = _sha256_file(v1_slgb)
+
+        verdict: dict[str, Any] = {
+            "track": prereg["track"],
+            "experiment_id": prereg["experiment_id"],
+            "model": "SiliGemma V2",
+            "provenance_tag": prereg["provenance_tag"],
+            "energy_disclaimer": prereg["energy_disclaimer"],
+            "upload_authorized": False,
+            "prereg_sha256": EXPECTED_PREREG_SHA256,
+            "arch_sha256": EXPECTED_ARCH_SHA256,
+            "v1_slgb_sha256": anc["v1_slgb_sha256"],
+            "v1_slgb_bytes": int(anc["v1_slgb_bytes"]),
+            "h1_config_sha256": anc["h1_config_sha256"],
+            "h1_model_safetensors_sha256": anc["h1_model_safetensors_sha256"],
+            "base_config_sha256": anc["base_config_sha256"],
+            "dataset_anchors": prereg["dataset_anchors"],
+            "v1_baseline": prereg["v1_baseline"],
+            "sass_ptx_audit": sass_audit,
+            "selftest_gpu": selftest_gpu_stats,
+            "pillar1_runtime": {k: v for k, v in p1_cuda.items() if k != "nvml_arms"},
+            "nvml_energy": {
+                "energy_control_tag": prereg["provenance_tag"],
+                "energy_disclaimer": prereg["energy_disclaimer"],
+                "arms": nv_arms,
+            },
+            "logit_parity": parity,
+            "pillar2_recurrent": {
+                "goodfire_guard_dims": list(GOODFIRE_GUARD_DIMS),
+                "goodfire_outlier_dims_top8": top8_list,
+                "u4_loopcd_cal": {"loopcd_w_opt": float(best_w), "cal_w_sweep_joint": w_sweep, "u4_alpha_norm": float(u4_alpha_norm)},
+                "adaptive_thresholds": {"tau_sr": tau_sr, "tau_cos": tau_cos},
+                "heldout_metrics": heldout_summary,
+                "paired_stats": paired_stats,
+                "k3_double_gs_qr": k3_stats,
+            },
+            "pillar3_hadamard_ablation": {
+                "pure_q_orth_checks": f"{pq_orth['orth_checks_passed']}/3",
+                "tensors_evaluated": p3_weights["tensors_evaluated"],
+                "weight_277_stats": p3_weights["weight_277_stats"],
+                "pareto_15550": p3_weights["pareto_15550"],
+                "live_heldout_eval": p3_live,
+                "best_rotation_live": best_rot_live,
+                "sylvester_beats_block_h4_all3": syl_beats_all3,
+                "sloane_beats_block_h4_all3": sloane_beats_all3,
+                "repack_triggered": repack_triggered,
+                "pack_time_s": float(pack_time_s),
+                "repack_scope_note": repack_scope_note,
+                "slgb_deployed_path": slgb_deployed,
+            },
+        }
+        kill_gates = _compute_kill_gates(verdict, prereg, live_v1_slgb_sha=live_v1_slgb_sha)
+        all_pass = all(kill_gates.values())
+        verdict["kill_gates"] = kill_gates
+        verdict["verdict"] = "PASS" if all_pass else "FAIL"
+
+        # Atomically flush V2_VERDICT.json + V2_REPORT.md BEFORE CUDA teardown & VRAM-zero assertion
+        _write_json_strict(VERDICT_PATH, verdict)
+        _atomic_write_text(REPORT_PATH, _build_report_md(verdict))
+
+        gc.collect()
+        torch.cuda.empty_cache()
+        _require(int(torch.cuda.memory_allocated()) == 0, "VRAM_LEAK_EXIT", f"allocated={torch.cuda.memory_allocated()}")
+        return verdict
+    finally:
+        for tf in temp_files:
+            if tf.exists():
+                tf.unlink()
+
+
+def _check_artifacts_flow(
+    prereg: dict[str, Any],
+    verdict_path: Path,
+    report_path: Path = REPORT_PATH,
+    require_clean_build: bool = True,
+) -> dict[str, Any]:
+    """Offline artifact, hygiene, schema, unconditional PREREG gate re-derivation, and anchor verification (--check, 3x -I deterministic)."""
+    hygiene = _check_repo_hygiene(require_clean_build=require_clean_build)
+    ast_res = _audit_python_ast_scopes([TRACK_DIR / "verify_s187_siligemma_v2.py", TRACK_DIR / "test_s187_cpu.py"])
+    _require(verdict_path.is_file() and report_path.is_file(), "MISSING_OUT", "Verdict or Report missing")
+    v = json.loads(verdict_path.read_text(encoding="utf-8"))
+    rep_txt = report_path.read_text(encoding="utf-8")
+
+    # Unconditionally require every PREREG top-level key and cross-field match (zero optional skips)
+    for req_p in (
+        "track", "experiment_id", "provenance_tag", "architecture_doc_sha256",
+        "immutable_anchors", "dataset_anchors", "v1_baseline", "gates",
+        "nvml_telemetry_fields", "energy_disclaimer",
+    ):
+        _require(req_p in prereg, "PREREG_KEY", f"Missing PREREG key {req_p}")
+    anc = prereg["immutable_anchors"]
+    _require(v["track"] == prereg["track"], "V_TRACK", "track mismatch")
+    _require(v["experiment_id"] == prereg["experiment_id"], "V_EXP", "experiment_id mismatch")
+    _require(v["prereg_sha256"] == EXPECTED_PREREG_SHA256, "V_PREREG_SHA", "prereg_sha256 mismatch")
+    _require(v["arch_sha256"] == prereg["architecture_doc_sha256"] == EXPECTED_ARCH_SHA256, "V_ARCH_SHA", "arch_sha256 mismatch")
+    _require(v["v1_slgb_sha256"] == anc["v1_slgb_sha256"], "V_SLGB_SHA", "v1_slgb_sha256 mismatch")
+    _require(int(v["v1_slgb_bytes"]) == int(anc["v1_slgb_bytes"]), "V_SLGB_BYTES", "v1_slgb_bytes mismatch")
+    _require(v["h1_config_sha256"] == anc["h1_config_sha256"], "V_H1_CFG_SHA", "h1_config_sha256 mismatch")
+    _require(v["h1_model_safetensors_sha256"] == anc["h1_model_safetensors_sha256"], "V_H1_ST_SHA", "h1_model_safetensors_sha256 mismatch")
+    _require(v["base_config_sha256"] == anc["base_config_sha256"], "V_BASE_CFG_SHA", "base_config_sha256 mismatch")
+    _require(v["dataset_anchors"] == prereg["dataset_anchors"], "V_DA", "dataset_anchors mismatch")
+    _require(v["v1_baseline"] == prereg["v1_baseline"], "V_BASE", "v1_baseline mismatch")
+    _require(v["upload_authorized"] is False, "V_UPLOAD_AUTH", "must be False")
+    _require(v["provenance_tag"] == prereg["provenance_tag"] == "UNCONTROLLED_LAPTOP_NOT_CLAIMED", "V_PROV", "unexpected tag")
+    _require(v["energy_disclaimer"] == prereg["energy_disclaimer"], "V_DISC", "disclaimer mismatch")
     _require(prereg["energy_disclaimer"] in rep_txt and "UNCONTROLLED_LAPTOP_NOT_CLAIMED" in rep_txt, "REP_DISC", "missing disclaimer in report")
 
-    sass = v.get("sass_ptx_audit", {})
-    _require(sass.get("kernels", 0) >= 30 and sass.get("so_kernels", 0) >= 30 and sass.get("sass_ldl_stl", -1) == 0, "V_SASS", f"bad sass audit {sass}")
-    p1 = v.get("pillar1_runtime", {})
-    _require(float(p1.get("rho_cuda", 0.0)) > 0.0 and p1.get("u4_loaded") is True, "V_RHO_CUDA", "rho_cuda must be > 0 with U4 loaded")
-    _require(float(p1.get("exact_128k_alloc_mib", 99999.0)) <= float(prereg["gates"]["max_128k_vram_mib"]), "V_128K", "exact 128K exceeded cap")
-    par = v.get("logit_parity", {})
-    _require(float(par.get("b1_k2_loopcd", {}).get("max_abs_delta_vs_k1", 0.0)) > 1.0e-3, "V_VACUOUS_K2", "k2 parity delta too small")
+    p1 = v["pillar1_runtime"]
+    _require(p1["p5_128k_off_verified"] is True and int(p1["p5_128k_off_bytes"]) == ARENA_P5_128K_BF16_BYTES, "V_P5_OFF", "bad p5_off check")
+    _require(int(p1["arena_128k_layout_with_ecc72_bytes"]) == ARENA_128K_LAYOUT_WITH_ECC72_BYTES, "V_ARENA_ECC72", "bad arena+ecc72 bytes")
+    _require(
+        int(p1["arena_128k_layout_with_ecc72_bytes"]) - int(p1["exact_128k_alloc_bytes"]) == int(p1["arena_vs_live_malloc_delta_bytes"]),
+        "V_ARENA_DELTA",
+        "arena vs live malloc delta inconsistent",
+    )
+    _require(p1["arena_128k_vram_mib"] == p1["exact_128k_alloc_mib"], "V_ARENA_MIB", "arena_128k_vram_mib != exact_128k_alloc_mib")
+    _require(
+        p1["iris_live_verified"] is True
+        and int(p1["iris_check_arms_passed"]) == int(p1["iris_check_arms_total"])
+        and int(p1["iris_check_arms_total"]) >= 13,
+        "V_IRIS_LIVE",
+        f"iris_live_verified={p1['iris_live_verified']} ({p1['iris_check_arms_passed']}/{p1['iris_check_arms_total']})",
+    )
+    _require(float(p1["rho_cuda"]) > 0.0 and p1["u4_loaded"] is True, "V_RHO_CUDA", "rho_cuda must be > 0 with U4 loaded")
 
-    nv_req = prereg["nvml_telemetry_fields"]
-    arms = v.get("nvml_energy", {}).get("arms", {})
-    _require(len(arms) >= 7 and "b1_adaptive_live" in arms and "b1_adaptive_weighted" not in arms, "V_NVML_ARMS", f"bad arms {sorted(arms.keys())}")
+    arms = v["nvml_energy"]["arms"]
     for arm_nm, arm in arms.items():
-        for k in nv_req:
-            _require(k in arm and float(arm[k]) > 0.0, "V_NVML_FIELD", f"{arm_nm}.{k} invalid")
-        _require(float(arm.get("nvml_hz", 0.0)) >= 95.0, "V_NVML_HZ", f"{arm_nm}.nvml_hz={arm.get('nvml_hz')}")
+        b_arm = 16.0 if arm_nm.startswith("b16_") else 1.0
+        exp_toks = (1000.0 * b_arm) / float(arm["ms"])
+        _require(abs(float(arm["toks"]) - exp_toks) <= 0.05 * exp_toks, "V_ARM_TOKS", f"{arm_nm}: toks={arm['toks']} vs {exp_toks}")
+        ej = float(arm["energy_j_per_tok"]) * float(arm["energy_tok_per_j"])
+        _require(abs(ej - 1.0) <= 1.0e-3, "V_ARM_ENERGY", f"{arm_nm}: J/tok*tok/J={ej}")
 
-    _require(f"{p1['b1_k1_g32_t128_toks']:.2f}" in rep_txt and f"{p1['b16_k1_g32_t128_toks']:.2f}" in rep_txt, "REP_MATCH", "Report numbers mismatch JSON")
-    kg = v.get("kill_gates", {})
-    _require(bool(kg), "V_KG", "missing kill_gates")
-    expected_verdict = "PASS" if all(kg.values()) else "FAIL"
-    _require(v.get("verdict") == expected_verdict, "V_VERDICT_CONSISTENCY", f"{v.get('verdict')} != {expected_verdict}")
+    p2 = v["pillar2_recurrent"]
+    _require(p2["goodfire_guard_dims"] == list(GOODFIRE_GUARD_DIMS), "V_GOODFIRE_DIMS", "goodfire_guard_dims mismatch")
+    _require([int(x["dim"]) for x in p2["goodfire_outlier_dims_top8"][:4]] == list(GOODFIRE_GUARD_DIMS), "V_TOP4_DIMS", "top4 outlier dims mismatch")
+    _require(p2["heldout_metrics"]["nll_weighting"] == "uniform_token_weighted", "V_NLL_WEIGHT", "nll_weighting must be uniform_token_weighted")
+    k3 = p2["k3_double_gs_qr"]
+    _require(abs(float(k3["gamma_k3"]) - GAMMA_K3) < 1.0e-9, "V_GAMMA_K3", f"gamma_k3={k3['gamma_k3']} != {GAMMA_K3}")
+
+    p3 = v["pillar3_hadamard_ablation"]
+    _require(
+        p3["repack_triggered"] == (bool(p3["sloane_beats_block_h4_all3"]) or float(p3["pareto_15550"]["mse_delta_pct"]) < 0.0),
+        "V_REPACK_TRIG",
+        "repack_triggered inconsistent with ablation/pareto outcomes",
+    )
+
+    _require(
+        f"{p1['b1_k1_g32_t128_toks']:.2f}" in rep_txt
+        and f"{p1['b16_k1_g32_t128_toks']:.2f}" in rep_txt
+        and f"{p1['exact_128k_alloc_mib']:.2f}" in rep_txt
+        and f"{k3['rho_damped_token_max']:.4f}" in rep_txt
+        and f"{p2['heldout_metrics']['adaptive_k12']['gsm_test_nll']:.4f}" in rep_txt,
+        "REP_MATCH",
+        "Report numbers mismatch JSON",
+    )
+
+    live_v1_slgb_sha = _sha256_file(HOME_DIR / anc["v1_slgb_rel"])
+    recomputed_kg = _compute_kill_gates(v, prereg, live_v1_slgb_sha=live_v1_slgb_sha)
+    kg = v["kill_gates"]
+    _require(set(kg.keys()) == set(recomputed_kg.keys()) and len(kg) == 20, "V_KG_KEYS", f"kill_gates keys mismatch: {sorted(kg.keys())}")
+    for gname, exp_bool in recomputed_kg.items():
+        _require(type(kg[gname]) is bool and kg[gname] is exp_bool, "V_KG_MISMATCH", f"Gate {gname}: stored={kg[gname]} != recomputed={exp_bool}")
+    expected_verdict = "PASS" if all(recomputed_kg.values()) else "FAIL"
+    _require(v["verdict"] == expected_verdict, "V_VERDICT_CONSISTENCY", f"{v['verdict']} != {expected_verdict}")
     return {
         "mode": "check",
         "status": "PASS",
