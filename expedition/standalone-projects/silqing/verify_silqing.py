@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reproducible CPU, CUDA SASS, and live-SLQI verification script for Silqing V1.
+"""Reproducible CPU, CUDA SASS, and live-SLQI verification script for Silqing V2.
 
 Modes:
   --cpu-selftest : Pure-CPU verification (hygiene, receipt checks, C++20/AVX-512 tests).
@@ -27,7 +27,7 @@ sys.dont_write_bytecode = True
 
 REPO_ROOT = Path(__file__).resolve().parent
 BUILD_DIR = Path("/tmp/silqing_build")
-RECEIPT_PATH = REPO_ROOT / "docs" / "V1_BENCHMARK_RECEIPT.json"
+RECEIPT_PATH = REPO_ROOT / "docs" / "V2_BENCHMARK_RECEIPT.json"
 
 ENERGY_CONTROL_TAG = "UNCONTROLLED_LAPTOP_NOT_CLAIMED"
 ENERGY_DISCLAIMER = (
@@ -56,22 +56,32 @@ def _sha256_file(path: Path) -> str:
 
 
 def check_receipt_and_hygiene() -> dict[str, Any]:
-    """Verify V1 benchmark receipt schema, energy disclaimer, and zero-artifact repo hygiene."""
+    """Verify V2 benchmark receipt schema, energy disclaimer, and zero-artifact repo hygiene."""
     _require(RECEIPT_PATH.is_file(), "MISSING_RECEIPT", f"Missing {RECEIPT_PATH}")
     receipt = json.loads(RECEIPT_PATH.read_text(encoding="utf-8"))
-    _require(receipt.get("schema") == "silqing.v1.benchmark_receipt", "BAD_SCHEMA", "Unexpected receipt schema")
-    _require(receipt.get("release_status") == "PRE_AUDIT_V1", "BAD_STATUS", "Must state PRE_AUDIT_V1")
+    _require(receipt.get("schema") == "silqing.v2.benchmark_receipt", "BAD_SCHEMA", "Unexpected receipt schema")
+    _require(receipt.get("release_status") == "V2_INDEPENDENT_2CLI_AUDIT_IN_PROGRESS", "BAD_STATUS", "Unexpected release_status")
     _require(receipt.get("energy_control_tag") == ENERGY_CONTROL_TAG, "BAD_ENERGY_TAG", "Unexpected energy tag")
     _require(receipt.get("energy_disclaimer") == ENERGY_DISCLAIMER, "BAD_DISCLAIMER", "Missing disclaimer")
     _require(receipt.get("artifact", {}).get("slqi_sha256") == EXPECTED_SLQI_SHA256, "BAD_SLQI_SHA", "SHA256 mismatch")
     _require(receipt.get("artifact", {}).get("slqi_bytes") == EXPECTED_SLQI_BYTES, "BAD_SLQI_BYTES", "Byte count mismatch")
+    parity_r = receipt.get("parity_and_safety", {})
+    _require(
+        "loop_collapse_parity_err" in parity_r and parity_r.get("loop_collapse_parity_err") is None,
+        "BAD_COLLAPSE_PARITY_SCOPE",
+        "loop_collapse_parity_err must remain null until post-R2 live GPU A/B re-check",
+    )
+    ric = receipt.get("riccati_loopcd_and_adaptive", receipt.get("riccati_loopcd_adaptive", {}))
+    base_gsm = float(ric.get("base_nll_anchors", {}).get("gsm8k", 0.0))
+    k4_gsm = float(ric.get("k4_gsm8k_nll", 0.0))
+    _require(k4_gsm > base_gsm > 0.0, "BAD_GSM_INEQUALITY", f"Expected k4_gsm8k_nll > baseline, got {k4_gsm} vs {base_gsm}")
 
     readme_path = REPO_ROOT / "README.md"
     _require(readme_path.is_file(), "MISSING_README", "Missing README.md")
     readme_txt = readme_path.read_text(encoding="utf-8")
     _require(ENERGY_DISCLAIMER in readme_txt, "README_DISCLAIMER", "README missing mandatory energy disclaimer")
     _require("https://huggingface.co/ahrazzle/Silqing" in readme_txt, "README_HF_LINK", "README missing HF link")
-    _require("V1 Pre-Audit Release" in readme_txt, "README_PREAUDIT", "README missing V1 Pre-Audit Release marker")
+    _require("Independent 2-CLI Audit" in readme_txt, "README_AUDIT_STATUS", "README missing independent 2-CLI audit status")
 
     return {
         "mode": "check",
@@ -123,14 +133,20 @@ def run_cuda_audit() -> dict[str, Any]:
         r"\nptxas info\s+: Used (\d+) registers"
     )
     entries = []
-    for log_name in ("ptxas_kernels.log", "ptxas_bench.log"):
+    for log_name in ("ptxas_kernels.log", "ptxas_bench.log", "ptxas_shared.log"):
         log_txt = (BUILD_DIR / log_name).read_text(encoding="utf-8")
-        entries.extend(pat.findall(log_txt))
-    _require(len(entries) >= 37, "KERNEL_COUNT", f"Expected >= 37 ptxas kernel entries, got {len(entries)}")
+        raw_hdrs = re.findall(r"Function properties for [^\n]+", log_txt)
+        parsed = pat.findall(log_txt)
+        _require(len(parsed) == len(raw_hdrs), "PTX_PARSE_INCOMPLETE", f"{log_name}: parsed={len(parsed)} raw={len(raw_hdrs)}")
+        entries.extend(parsed)
+    _require(len(entries) >= 39 + 135 + 135, "KERNEL_COUNT", f"Expected >= 309 ptxas kernel entries across kernels/bench/shared, got {len(entries)}")
     max_regs = max(int(e[4]) for e in entries)
     max_stack = max(int(e[1]) for e in entries)
     spill = sum(int(e[2]) + int(e[3]) for e in entries)
     _require(max_regs <= 48 and max_stack == 0 and spill == 0, "SPILL_OR_REGS", f"regs={max_regs} stack={max_stack} spill={spill}")
+    for sname in ("silqing_kernels_sm86.sass", "silqing_bench_sm86.sass", "silqing_shared_sm86.sass"):
+        stxt = (BUILD_DIR / sname).read_text(encoding="utf-8", errors="replace")
+        _require(not re.search(r"\b(LDL|STL)(\.[A-Z0-9]+)?\b", stxt), "SASS_LDL_STL", f"LDL/STL found in {sname}")
     return {
         "mode": "audit-cuda",
         "status": "PASS",
@@ -172,7 +188,7 @@ def run_slqi_bench(slqi_path: Path, batch: int, tokens: int) -> dict[str, Any]:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Silqing V1 Verification Suite")
+    parser = argparse.ArgumentParser(description="Silqing V2 Verification Suite")
     parser.add_argument("--cpu-selftest", action="store_true")
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--audit-cuda", action="store_true")

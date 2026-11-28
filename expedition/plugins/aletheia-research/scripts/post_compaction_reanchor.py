@@ -22,7 +22,7 @@ REMINDER_TEXT = (
     "[aletheia-research post-compaction re-anchor] A new context compaction checkpoint "
     "was detected. Before launching new tracks, writing reports, or opening PRs, "
     "immediately loop back to The Aletheia Method (Section 4 of `skills/aletheia-research/SKILL.md`): "
-    "(1) keep orchestrator reads bounded (<=40 lines / <=4096 B per CS-29) and NEVER run inline "
+    "(1) keep orchestrator reads bounded (<=40 lines / <=4096 B per CS-29, using <=20-line `read_file` slices or `head -n <=20 | cut -c1-160` on wide-line `*_REPORT.md`/`BRIEF_*.md`/`PORTALS_*.md`/`*VERDICT*.json` >=3.6 KiB) and NEVER run inline "
     "`python3 -c` transcript/goldmine-recovery scripts in `@coordinator` — offload transcript extraction, "
     "re-reads of `skills/aletheia-research/SKILL.md`, `skills/aletheia-research/references/QUICK_REFERENCE.md`, "
     "`cartography/frontier_portals.md`, `verification/AUDIT_LOG.md`, `aletheia diagnose`, "
@@ -202,6 +202,8 @@ def _self_test() -> dict[str, Any]:
         raise ValueError("REMINDER_TEXT missing K-03 unix_home_path guard")
     if "| cut -c1-160" not in REMINDER_TEXT or "visible Post-Compaction Re-Anchor" not in REMINDER_TEXT:
         raise ValueError("REMINDER_TEXT missing Cycle-27 cut-160 or visible post-compaction receipt guard")
+    if "<=20-line" not in REMINDER_TEXT or "BRIEF_*.md" not in REMINDER_TEXT:
+        raise ValueError("REMINDER_TEXT missing Cycle-30 wide-line read_file slice guard")
     with tempfile.TemporaryDirectory(prefix="reanchor_selftest_") as tmp_str:
         tpath = Path(tmp_str) / "transcript.jsonl"
         tpath.write_text(

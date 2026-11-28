@@ -29,6 +29,7 @@ import json
 import os
 from pathlib import Path
 import re
+import signal
 import stat
 import subprocess
 import sys
@@ -867,14 +868,124 @@ def run_self_test() -> dict[str, Any]:
             f"CUDA alloc env default/override check failed: {(gpu_default_env, gpu_override_env, cpu_only_env)}",
         )
 
+        # 12. --timeout-seconds bounds hung children fail-closed with EXEC_TIMEOUT and releases lock
+        _expect_error("INVALID_ARGUMENT", lambda: _require_pos_number(-1, "timeout_seconds", allow_zero=True))
+        _expect_error("INVALID_ARGUMENT", lambda: _require_pos_number(True, "timeout_seconds", allow_zero=True))
+        to_ok = subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                "-B",
+                str(script_path),
+                "--lock-file",
+                str(exec_lock),
+                "--meminfo-file",
+                str(mem_ok),
+                "--psi-file",
+                str(psi_ok),
+                "--skip-proc-scan",
+                "--timeout-seconds",
+                "5",
+                "--exec",
+                "--",
+                sys.executable,
+                "-I",
+                "-B",
+                "-c",
+                "import sys; sys.exit(0)",
+            ],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=15,
+            check=False,
+        )
+        _require(
+            to_ok.returncode == 0,
+            "SELF_TEST_FAILED",
+            f"--timeout-seconds positive control failed rc={to_ok.returncode}: {to_ok.stderr.decode('utf-8', errors='replace')}",
+        )
+        to_fail = subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                "-B",
+                str(script_path),
+                "--lock-file",
+                str(exec_lock),
+                "--meminfo-file",
+                str(mem_ok),
+                "--psi-file",
+                str(psi_ok),
+                "--skip-proc-scan",
+                "--timeout-seconds",
+                "0.2",
+                "--exec",
+                "--",
+                sys.executable,
+                "-I",
+                "-B",
+                "-c",
+                "import time; time.sleep(10)",
+            ],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=15,
+            check=False,
+        )
+        _require(
+            to_fail.returncode == 2 and b"EXEC_TIMEOUT" in to_fail.stderr,
+            "SELF_TEST_FAILED",
+            f"--timeout-seconds negative control expected EXEC_TIMEOUT rc=2, got rc={to_fail.returncode} err={to_fail.stderr!r}",
+        )
+        rep_after_to, held_after_to = evaluate_host_resources(
+            min_mem_gib=12.0,
+            lock_path=exec_lock,
+            meminfo_path=mem_ok,
+            psi_path=psi_ok,
+            skip_proc_scan=True,
+            hold_lock=False,
+        )
+        _require(
+            rep_after_to["passed"] is True and held_after_to is None,
+            "SELF_TEST_FAILED",
+            "lock was not released cleanly after EXEC_TIMEOUT",
+        )
+
     return {
         "schema": SCHEMA_SELF_TEST,
         "passed": True,
-        "negative_controls_passed": 8,
+        "negative_controls_passed": 9,
         "exec_env_exported": True,
         "r4_parity": True,
         "r4_canonical_sha256": next(iter(r4_hashes)),
     }
+
+
+def _run_guarded_subprocess(cmd: list[str], *, env: dict[str, str], timeout_seconds: float) -> int:
+    """Run guarded child command, killing its whole process group on `timeout_seconds` expiry."""
+    if timeout_seconds <= 0.0:
+        return int(subprocess.run(cmd, env=env, check=False).returncode)
+    proc = subprocess.Popen(cmd, env=env, start_new_session=(os.name == "posix"))
+    try:
+        return int(proc.wait(timeout=timeout_seconds))
+    except subprocess.TimeoutExpired:
+        if os.name == "posix":
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            except OSError:
+                proc.kill()
+        else:
+            proc.kill()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            pass
+        raise HostResourceGuardError(
+            "EXEC_TIMEOUT",
+            f"guarded command exceeded timeout_seconds={timeout_seconds:g}",
+        ) from None
 
 
 class _GuardArgumentParser(argparse.ArgumentParser):
@@ -898,6 +1009,12 @@ def _build_parser() -> _GuardArgumentParser:
     parser.add_argument("--max-gpu-mib", type=float, default=DEFAULT_MAX_GPU_MIB, help="Maximum allowed GPU memory.used MiB when --require-gpu-idle.")
     parser.add_argument("--max-psi-avg10", type=float, default=DEFAULT_MAX_PSI_AVG10, help="Maximum /proc/pressure/memory some avg10 %% (default: 25.0).")
     parser.add_argument("--wait-seconds", type=int, default=DEFAULT_WAIT_SECONDS, help="Seconds to wait for heavy_model_loader.lock (default: 0 fail-closed).")
+    parser.add_argument(
+        "--timeout-seconds",
+        type=float,
+        default=0.0,
+        help="Optional wall-clock timeout in seconds for --exec (kills child process group on expiry; 0 = unbounded).",
+    )
     parser.add_argument("--lock-file", type=Path, help="Override lockfile path.")
     parser.add_argument("--meminfo-file", type=Path, help="Override /proc/meminfo path.")
     parser.add_argument("--psi-file", type=Path, help="Override /proc/pressure/memory path.")
@@ -956,6 +1073,7 @@ def main(argv: list[str] | None = None) -> int:
         if exec_cmd is not None:
             cmd = list(exec_cmd)
             _require(bool(cmd), "MISSING_EXEC_COMMAND", "--exec requires a command after `--`")
+            timeout_s = _require_pos_number(args.timeout_seconds, "timeout_seconds", allow_zero=True)
             rep, held_fd = evaluate_host_resources(
                 min_mem_gib=args.min_mem_gib,
                 require_gpu_idle=args.require_gpu_idle,
@@ -974,15 +1092,15 @@ def main(argv: list[str] | None = None) -> int:
                 require_gpu_idle=bool(args.require_gpu_idle),
             )
             try:
-                proc = subprocess.run(cmd, env=child_env, check=False)
+                rc = _run_guarded_subprocess(cmd, env=child_env, timeout_seconds=timeout_s)
                 if args.json:
                     payload = {
                         "schema": SCHEMA_EXEC,
                         "guard": rep,
-                        "returncode": proc.returncode,
+                        "returncode": rc,
                     }
                     sys.stdout.write(json.dumps(payload, sort_keys=True) + "\n")
-                return proc.returncode
+                return rc
             finally:
                 if held_fd is not None:
                     _release_lock(held_fd)

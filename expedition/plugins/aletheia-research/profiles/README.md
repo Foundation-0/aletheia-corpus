@@ -37,6 +37,7 @@ Universal role-profile library and deterministic brief compiler for the `alethei
 ## 4. Shipped Profiles & CLI Usage
 
 - `thin-worker` — Context-absorbing reads, edits, sweeps, and test runs (`SOP-20`)
+- `engineer` — C++/CUDA/Python engineering remediation, SASS/parity gating, & repo porting (`SOP-11`, `SOP-14`, `SOP-17`, `SOP-20`)
 - `corpus-compiler` — Secret-scrubbed Rule-8 `aletheia-corpus` archival compiler (`SOP-8`, `SOP-17`, `SOP-20`)
 - `council-router` — External cross-family CLI verification router (`SOP-11`)
 - `verifier` — Independent zero-shared-code adversarial tomography oracle (`R1–R7`)

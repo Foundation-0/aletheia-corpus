@@ -447,6 +447,7 @@ def run_self_test() -> dict[str, Any]:
         "cartographer",
         "corpus-compiler",
         "council-router",
+        "engineer",
         "kaizen-optimizer",
         "probe",
         "scout",
@@ -456,6 +457,11 @@ def run_self_test() -> dict[str, Any]:
     ]
     if roles != expected_roles:
         raise ProfileLoaderError("SELF_TEST_FAILED", f"roles mismatch: {roles!r} != {expected_roles!r}")
+
+    # Verify new engineer role compiles cleanly with zero leaks/control errors.
+    b_eng = compile_worker_brief(role="engineer", profiles_dir=pdir)
+    if b_eng["role"] != "engineer" or not b_eng["brief"].startswith("[ALETHEIA-PROFILE role=engineer"):
+        raise ProfileLoaderError("SELF_TEST_FAILED", "engineer role failed profile compilation")
 
     # 1. Immutable prefix stability across distinct task deltas.
     b_no_task = compile_worker_brief(role="thin-worker", profiles_dir=pdir)

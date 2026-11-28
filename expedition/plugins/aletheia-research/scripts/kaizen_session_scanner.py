@@ -109,7 +109,17 @@ def _has_brief_leak(text: str, *, is_brief_msg: bool) -> bool:
         return True
     return False
 _UNIX_HOME_PATH_PAT = chr(47) + "ho" + "me" + chr(47) + r"[A-Za-z0-9._-]+"
-_CLI_TIMEOUT_RETRY_RE = re.compile(r"(?:MUSE_(?:R\d+_)?RC=124|VIBE_(?:R\d+_)?RC=3\b|CLAUDE_(?:R\d+_)?RC=124)")
+_CLI_TIMEOUT_RETRY_RE = re.compile(
+    r"(?:MUSE_(?:R\d+_)?RC=124|VIBE_(?:R\d+_)?RC=3\b|CLAUDE_(?:R\d+_)?RC=124|"
+    r"(?:`|\b)(?:vibe|muse|claude)(?:\s+\d+(?:\.\d+)*)?[^\n]{0,600}`?RC=(?:3|124)\b"
+    r"(?:\s*`?\s*\(`?Stopped:\s*(?:turn_limit|deadline)\b)?|"
+    r"\bStopped:\s*(?:turn_limit|deadline)\b)",
+    re.IGNORECASE,
+)
+_DEADLOCK_UNSTICK_RE = re.compile(
+    r"(?:\[unstick\]|\bdeadlocked\b[^\n]{0,160}\b(?:terminated|kill(?:ed)?)\s+PID\b)",
+    re.IGNORECASE,
+)
 _PROBE_CHURN_RE = re.compile(
     r"(?:\[\s*PRIORITY\s+WRAP-UP\s+CHECK\s*\]|"
     r"\biterating\s+for\s+~?\d+(?:\.\d+)?\s*(?:h(?=\d|\b|\s)|hrs?\b|hours?\b)|"
@@ -144,7 +154,7 @@ _MUTATE_NEGATED_RE = re.compile(
     re.IGNORECASE,
 )
 _MULTI_PHASE_BRIEF_RE = re.compile(
-    r"(?:profiles/(?:verifier|probe|council-router|shipper|cartographer|scout)\.md|"
+    r"(?:profiles/(?:verifier|probe|council-router|shipper|cartographer|scout|engineer)\.md|"
     r"Stage-[12]\s+Fortress|\bREPORT\.md\b|\bAUDIT-[A-Z0-9._-]+\.md\b)",
     re.IGNORECASE,
 )
@@ -249,7 +259,7 @@ _K05_INTERPOSE_MARK_RE = re.compile(
     re.IGNORECASE,
 )
 _NON_INGEST_BRIEF_RE = re.compile(
-    r"(?:profiles/(?:council-router|verifier|shipper|kaizen-optimizer)\.md|"
+    r"(?:profiles/(?:council-router|verifier|shipper|engineer|kaizen-optimizer)\.md|"
     r"Disjoint\s+External\b|Delta-\d+\s+Audit\b)",
     re.IGNORECASE,
 )
@@ -2205,19 +2215,19 @@ def run_scan(
             done_by_agent[agent] = seq
 
         # Check explicit >150K context token disclosures in board messages/events
+        is_kaizen_or_carto = agent.startswith(("kaizen-", "cartographer-")) or bool(_KAIZEN_META_RE.search(text))
+        is_brief_msg = (ev.get("kind") == "brief") or (agent == "coordinator" and "Load `" in text)
         ev_toks = _extract_context_tokens(ev)
         if ev_toks > K02_MAX_CONTEXT_TOKENS:
             k02_worker_token_mentions.append({"seq": seq, "agent": agent, "tokens": ev_toks})
-        for tm in _TOKEN_MENTION_RE.finditer(text):
-            if tm.group(1):
-                val = int(tm.group(1).replace(",", "").replace("_", ""))
-            else:
-                val = int(tm.group(2)) * 1000
-            if val > K02_MAX_CONTEXT_TOKENS:
-                k02_worker_token_mentions.append({"seq": seq, "agent": agent, "tokens": val})
-
-        is_kaizen_or_carto = agent.startswith(("kaizen-", "cartographer-")) or bool(_KAIZEN_META_RE.search(text))
-        is_brief_msg = (ev.get("kind") == "brief") or (agent == "coordinator" and "Load `" in text)
+        if not is_kaizen_or_carto and not is_brief_msg:
+            for tm in _TOKEN_MENTION_RE.finditer(text):
+                if tm.group(1):
+                    val = int(tm.group(1).replace(",", "").replace("_", ""))
+                else:
+                    val = int(tm.group(2)) * 1000
+                if val > K02_MAX_CONTEXT_TOKENS:
+                    k02_worker_token_mentions.append({"seq": seq, "agent": agent, "tokens": val})
         if not is_kaizen_or_carto and not is_brief_msg:
             churn_m = _PROBE_CHURN_RE.search(text)
             if churn_m is not None:
@@ -2254,6 +2264,8 @@ def run_scan(
             k03_brief_leaks.append({"source": "board", "seq": seq, "agent": agent})
         if not is_kaizen_or_carto and _OOM_CRASH_RE.search(text):
             k06_oom_crashes.append({"source": "board", "seq": seq, "agent": agent, "kind": "oom_or_reboot_signal"})
+        if not is_kaizen_or_carto and not is_brief_msg and _DEADLOCK_UNSTICK_RE.search(text):
+            k06_stalls.append({"source": "board_unstick", "seq": seq, "agent": agent, "kind": "deadlock_unstick"})
         if not is_kaizen_or_carto and _MUTATE_HINT_RE.search(text) and not _MUTATE_NEGATED_RE.search(text):
             dur = _extract_mutate_duration_seconds(text)
             if dur > K04_MAX_MUTATE_SECONDS:
@@ -3930,6 +3942,192 @@ def run_self_test() -> dict[str, Any]:
             and sc_repeat["detectors"]["K-06"]["metrics"]["silent_worker_crash_count"] == 0,
             "SELF_TEST_FAILED",
             f"silent worker completion re-reported after advance: {sc_repeat['detectors']['K-06']}",
+        )
+
+        # 2m. K-02 historical kaizen/cartographer/brief token quote isolation vs real worker alerts
+        tm_members = tmp / "tm_members.json"
+        tm_members.write_text(
+            json.dumps(
+                {
+                    "members": {
+                        "cartographer-p99": {"phase": "KILLED", "killed": True},
+                        "kaizen-v99": {"phase": "KILLED", "killed": True},
+                        "s909-worker": {"phase": "KILLED", "killed": True},
+                    }
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        tm_neg_board = tmp / "tm_neg_board.jsonl"
+        tm_neg_board.write_text(
+            "\n".join(
+                [
+                    json.dumps(
+                        {
+                            "seq": 70,
+                            "agent": "cartographer-p99",
+                            "text": "@coordinator [done] Folded Kaizen #28 (NO_OP, K-02 151,538 tok advisory).",
+                            "time": "2026-11-28 02:09:51",
+                        }
+                    ),
+                    json.dumps(
+                        {
+                            "seq": 71,
+                            "agent": "kaizen-v99",
+                            "text": "@coordinator [done] Kaizen Cycle #29: peak 189,570 tokens advisory.",
+                            "time": "2026-11-28 02:16:00",
+                        }
+                    ),
+                    json.dumps(
+                        {
+                            "seq": 72,
+                            "agent": "coordinator",
+                            "kind": "brief",
+                            "text": "@s909-worker Load profiles/probe.md. Retire before >180K tokens.",
+                            "time": "2026-11-28 02:16:10",
+                        }
+                    ),
+                ]
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        tm_neg_scan = run_scan(
+            watermark_file=tmp / "tm_neg_wm.json",
+            board_log=tm_neg_board,
+            members_file=tm_members,
+            skip_temp_scan=True,
+        )
+        _require(
+            tm_neg_scan["detectors"]["K-02"]["triggered"] is False
+            and tm_neg_scan["detectors"]["K-02"]["metrics"]["worker_token_alert_count"] == 0,
+            "SELF_TEST_FAILED",
+            f"K-02 false-positived on kaizen/cartographer/brief token quote: {tm_neg_scan['detectors']['K-02']}",
+        )
+
+        tm_pos_board = tmp / "tm_pos_board.jsonl"
+        tm_pos_board.write_text(
+            "\n".join(
+                [
+                    json.dumps(
+                        {
+                            "seq": 73,
+                            "agent": "s909-worker",
+                            "text": "@coordinator [done] Finished pass at 195,000 tokens.",
+                            "time": "2026-11-28 02:16:20",
+                        }
+                    ),
+                    json.dumps(
+                        {
+                            "seq": 74,
+                            "agent": "cartographer-p99",
+                            "context_tokens": 162000,
+                            "text": "@coordinator [done] Folded wave.",
+                            "time": "2026-11-28 02:16:30",
+                        }
+                    ),
+                ]
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        tm_pos_scan = run_scan(
+            watermark_file=tmp / "tm_pos_wm.json",
+            board_log=tm_pos_board,
+            members_file=tm_members,
+            skip_temp_scan=True,
+        )
+        _require(
+            tm_pos_scan["detectors"]["K-02"]["triggered"] is True
+            and tm_pos_scan["detectors"]["K-02"]["metrics"]["worker_token_alert_count"] == 2,
+            "SELF_TEST_FAILED",
+            f"K-02 worker token alert positive control failed: {tm_pos_scan['detectors']['K-02']}",
+        )
+
+        # 2n. K-04 table-format vibe RC=3 turn_limit, K-06 [unstick] deadlock, & profiles/engineer.md brief controls
+        vibe_aud_dir = tmp / "vibe_aud"
+        vibe_aud_dir.mkdir()
+        (vibe_aud_dir / "AUDIT-S910-VIBE-TURN.md").write_text(
+            "| **R5 (Run 1 — Interrupted)** | `vibe 3.1.4` | `m-4` | `--max-turns 35` | `deadbeef` | `RC=3` (`Stopped: turn_limit`; `59` sequential `read_file` calls) |\n"
+            "| **R5 (Run 2 — Complete)** | `vibe 3.1.4` | `m-4` | `--max-turns 35` | `deadbeef` | `RC=0`, `PASS` |\n",
+            encoding="utf-8",
+        )
+        vibe_scan = run_scan(
+            watermark_file=tmp / "vibe_wm.json",
+            audit_dir=vibe_aud_dir,
+            skip_temp_scan=True,
+        )
+        _require(
+            vibe_scan["detectors"]["K-04"]["triggered"] is True
+            and vibe_scan["detectors"]["K-04"]["severity"] == "MED"
+            and vibe_scan["detectors"]["K-04"]["metrics"]["cli_timeout_retry_count"] == 1,
+            "SELF_TEST_FAILED",
+            f"K-04 table-format vibe RC=3 turn_limit mismatch: {vibe_scan['detectors']['K-04']}",
+        )
+
+        unstick_pos_board = tmp / "unstick_pos_board.jsonl"
+        unstick_pos_board.write_text(
+            json.dumps(
+                {
+                    "seq": 80,
+                    "agent": "coordinator",
+                    "text": "@s910-gpu [unstick] `/tmp/test_v2` deadlocked (`100%` GPU, `0 B` stdout for `25m23s`), so I terminated PID `1234`.",
+                    "time": "2026-11-28 04:16:38",
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        unstick_pos_scan = run_scan(
+            watermark_file=tmp / "unstick_pos_wm.json",
+            board_log=unstick_pos_board,
+            skip_temp_scan=True,
+        )
+        _require(
+            unstick_pos_scan["detectors"]["K-06"]["triggered"] is True
+            and unstick_pos_scan["detectors"]["K-06"]["metrics"]["silent_stall_count"] == 1
+            and unstick_pos_scan["detectors"]["K-06"]["evidence"]["silent_stalls"][0]["kind"] == "deadlock_unstick",
+            "SELF_TEST_FAILED",
+            f"K-06 [unstick] deadlock positive control failed: {unstick_pos_scan['detectors']['K-06']}",
+        )
+
+        unstick_neg_board = tmp / "unstick_neg_board.jsonl"
+        unstick_neg_board.write_text(
+            "\n".join(
+                [
+                    json.dumps(
+                        {
+                            "seq": 81,
+                            "agent": "coordinator",
+                            "kind": "brief",
+                            "text": "@s911-eng Load profiles/engineer.md. Remediate Portal 220 and avoid [unstick] deadlocked PID stalls; never run aletheia mutate.",
+                            "time": "2026-11-28 04:16:40",
+                        }
+                    ),
+                    json.dumps(
+                        {
+                            "seq": 82,
+                            "agent": "kaizen-v99",
+                            "text": "@coordinator [done] Kaizen Cycle #99: saw [unstick] deadlocked terminated PID 1234.",
+                            "time": "2026-11-28 04:16:45",
+                        }
+                    ),
+                ]
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        unstick_neg_scan = run_scan(
+            watermark_file=tmp / "unstick_neg_wm.json",
+            board_log=unstick_neg_board,
+            members_file=tm_members,
+            skip_temp_scan=True,
+        )
+        _require(
+            unstick_neg_scan["triggered_ids"] == [],
+            "SELF_TEST_FAILED",
+            f"K-04/K-05/K-06 negative control failed on engineer.md/[unstick] quote: {unstick_neg_scan['detectors']}",
         )
 
         # 3. Synthetic detection of ALL K-01..K-06
