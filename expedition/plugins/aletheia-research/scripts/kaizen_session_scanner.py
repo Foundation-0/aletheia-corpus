@@ -55,6 +55,7 @@ K04_MAX_MUTATE_SECONDS = 600
 K04_MAX_PROBE_WALL_SECONDS = 720
 K04_MIN_DELTA_ROUNDS = 2
 K04_MAX_LIVE_GPU_RUNS = 2
+K04_MAX_SELFTEST_RUNS = 5
 K06_STALL_SECONDS = 600
 K06_RUNAWAY_ELAPSED_SECONDS = 180
 K06_RUNAWAY_RSS_MIB = 512
@@ -139,7 +140,10 @@ _PYTHON_C_SEGMENT_RE = re.compile(
     r"^\s*(?:[A-Z_][A-Z0-9_]*=\S*\s+)*(?:env\s+)?(?:[^\s/]+/)?python3?(?:\.\d+)?\b[^;\n]{0,40}\s-c\b"
 )
 _LIVE_GPU_SCRIPT_CMD_RE = re.compile(
-    r"(?:^|\s|/)([A-Za-z0-9_.-]+\.py)(?:\s+[^\n\"';|&`]*)?\s(--(?:run-live|verify)-gpu)(?:\s|$|[;|&>)'\"])"
+    r"(?:^|\s|/)([A-Za-z0-9_.-]+\.py)['\"]?(?:\s+[^\n\"';|&`]*)?\s(--(?:run-live|verify)-gpu)(?:\s|$|[;|&>)'\"])"
+)
+_LIVE_GPU_SELFTEST_CMD_RE = re.compile(
+    r"(?:^|\s|/)([A-Za-z0-9_.-]+\.py)['\"]?(?:\s+[^\n\"';|&`]*)?\s(--torch-selftest)(?:\s|$|[;|&>)'\"])"
 )
 _CODEQL_SARIF_CONFLICT_RE = re.compile(
     r"(?:##\[error\]Code\s+Scanning\s+could\s+not\s+process|"
@@ -161,12 +165,29 @@ _PROBE_WALL_RE = re.compile(
 _PROBE_TEARDOWN_ABORT_RE = re.compile(
     r"(?:\bABORTED_AT_TEARDOWN\b|"
     r"\[POST_RUN_VRAM_LEAK\]|"
-    r"\bPOST_RUN_VRAM_LEAK\b[^\n]{0,60}\ballocated=[1-9][0-9]*|"
+    r"\b(?:[A-Z0-9_]*_)?VRAM_LEAK\b[^\n]{0,60}\ballocated=[1-9][0-9]*|"
     r"\[POST_VRAM\]\s*[0-9]+(?:\.[0-9]+)?\s*MiB\s*>\s*[0-9]+|"
     r"\bPOST_TORCH_ALLOC\b[^\n]{0,80}>|"
     r"\baborted\s+at\b[^\n]{0,120}\b(?:before\s+writing\s+STAGE1_VERDICT|memory_allocated\s*=\s*[1-9][0-9]*|POST_VRAM|teardown))",
     re.IGNORECASE,
 )
+_PROBE_LIVE_GPU_FAIL_RE = re.compile(
+    r"(?:\btorch\.OutOfMemoryError\b|"
+    r"\bCUDA\s+out\s+of\s+memory\b|"
+    r"RuntimeError:\s*Error\(s\)\s+in\s+loading\s+state_dict\b)",
+    re.IGNORECASE,
+)
+_AUDIT_DISP_LINE_RE = re.compile(
+    r"(?:Joint\s+Adjudicated|Overall\s+(?:Verdict|Disposition)|Final\s+(?:Verdict|Disposition))",
+    re.IGNORECASE,
+)
+_AUDIT_ZERO_FINDINGS_RE = re.compile(
+    r"\bPASS\b[^\n]{0,80}(?:\bHIGH\s*[=:]?\s*0\b[^\n]{0,30}\bMED(?:IUM)?\s*[=:]?\s*0\b[^\n]{0,30}\bLOW\s*[=:]?\s*0\b|\b0H\s*/\s*0M\s*/\s*0L\b)",
+    re.IGNORECASE,
+)
+_AUDIT_BAD_DISP_RE = re.compile(r"\b(?:NEEDS-FIX|FAIL|FALSIFIED|PARTIAL/FRAGILE)\b", re.IGNORECASE)
+_AUDIT_OPEN_HEADING_RE = re.compile(r"^\s*#{2,4}\s*(?:HIGH|MED(?:IUM)?)\s*\(\s*[1-9]", re.MULTILINE | re.IGNORECASE)
+_AUDIT_OPEN_ITEM_RE = re.compile(r"^\s*(?:[-*]|\d+\.)\s+(?:HIGH|MED)-\d+\b", re.MULTILINE | re.IGNORECASE)
 _MUTATE_HINT_RE = re.compile(
     r"(?:aletheia\s+(?:v\d+(?:\.\d+)*\s+)?mutate\b|--max-mutants\s+0|\bfast_mutate(?:\.py)?\b|\bmutate\s+completed\b)",
     re.IGNORECASE,
@@ -228,7 +249,8 @@ _K03_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         "stale-results",
         re.compile(
             r"stale[- ]results|table[^.\n]*mismatch|off by 10\^|63-char|"
-            r"broken provenance|rows?\s+wrong|discrepancy",
+            r"broken provenance|rows?\s+wrong|discrepanc(?:y|ies)|"
+            r"count[^\n]{0,20}misstated|\b9/9\s+vs\s+11\b|\b60/60\s+vs\s+58\b",
             re.IGNORECASE,
         ),
     ),
@@ -247,7 +269,10 @@ _K03_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
             r"throwError(?:At)?[^.\n]{0,50}(?:escape|desync|bypass)|"
             r"\bLEAN4?_AMBIG_INTERP\b|theorem[- ]to[- ]report\s+drift|"
             r"\bPINNED_LEAN_SHA256\b|True\s*:=\s*trivial|"
-            r"Theorem[- ]?\d+[^.\n]{0,50}overclaim",
+            r"Theorem[- ]?\d+[^.\n]{0,50}overclaim|"
+            r"\bsorryAx\b|s!\"\{[^\"\n]{0,60}\}\"|binder[- ]form[^\n]{0,40}vacuous|"
+            r"\(h\s*:\s*0\s*=\s*1\)|local\s+instance[^\n]{0,60}shadowing|"
+            r"trailing[^\n]{0,30}Spec\b|bare\s+leaf[^\n]{0,30}#print\s+axioms",
             re.IGNORECASE,
         ),
     ),
@@ -293,7 +318,13 @@ _K03_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
             r"check_iris\s*=\s*false|batch[- ]median\s+max|"
             r"unweighted\s+per-?example|never\s+(?:asserted|re-?derives?)|"
             r"does\s+not\s+re-?render|report\s+drift\s+passes\s+--check|"
-            r"mismatched\s+input\s+lengths)",
+            r"mismatched\s+input\s+lengths|"
+            r"fail[- ]?open\s+on\s+missing|skips\s+missing\s+[`'\"]?\.[a-z0-9]+|"
+            r"never\s+verifies\s+[`'\"]?hf_rcpt|not\s+source[- ]?derived\s+by\s+[`'\"]?--check|"
+            r"self[- ]?attested\s+[`'\"]?\*?_?wired|"
+            r"guards\s+[^\n]{0,60}\bwith\s+[`'\"]?if\s+[^\n]{0,40}\bin\s+anc:|"
+            r"[\"']PASS[\"']\s+in\s+v_upper|substring[- ]gaming[^\n]{0,40}PASS|"
+            r"skipped[^\n]{0,50}(?:driver|referee)_model|kernel_decide_count\s+misnomer)",
             re.IGNORECASE,
         ),
     ),
@@ -1149,6 +1180,21 @@ def _extract_audit_round_tag(filename: str) -> str:
     return f"R{delta_m.group(3)}"
 
 
+def _is_clean_zero_finding_audit(text: str) -> bool:
+    """Return True when an audit report explicitly passes with 0 HIGH, 0 MED, and 0 LOW findings."""
+    stripped_lines = [ln.replace("`", "").replace("*", "") for ln in text.splitlines()[:45]]
+    has_clean_disp = any(
+        _AUDIT_DISP_LINE_RE.search(ln)
+        and _AUDIT_ZERO_FINDINGS_RE.search(ln)
+        and not _AUDIT_BAD_DISP_RE.search(ln)
+        for ln in stripped_lines
+    )
+    if not has_clean_disp:
+        return False
+    stripped_full = text.replace("`", "").replace("*", "")
+    return not (_AUDIT_OPEN_HEADING_RE.search(stripped_full) or _AUDIT_OPEN_ITEM_RE.search(stripped_full))
+
+
 def _extract_duration_seconds(text: str) -> int:
     best = 0
     for m in _DURATION_MIN_RE.finditer(text):
@@ -1976,21 +2022,35 @@ def _split_shell_segments(cmd: str) -> list[str]:
     return segments
 
 
-def _extract_live_gpu_flag(cmd: str) -> str | None:
-    """Return matched `--run-live-gpu` or `--verify-gpu` flag when a shell command invokes a script, else None."""
-    if ("--run-live-gpu" not in cmd and "--verify-gpu" not in cmd) or _KAIZEN_META_RE.search(cmd):
+def _extract_script_flag(cmd: str, needle: str, flag_rx: re.Pattern[str]) -> str | None:
+    """Return matched script CLI flag when a non-inspection shell command invokes a Python script with `needle`."""
+    if needle not in cmd or _KAIZEN_META_RE.search(cmd):
         return None
     for seg in _split_shell_segments(cmd):
-        if "--run-live-gpu" not in seg and "--verify-gpu" not in seg:
+        if needle not in seg:
             continue
         if _INSPECT_CMD_PREFIX_RE.match(seg) or _PYTHON_C_SEGMENT_RE.match(seg):
             continue
-        if re.search(r"\b(?:rg|grep|egrep|fgrep|git\s+grep)\b[^\n;|&]*--(?:run-live|verify)-gpu", seg):
+        if re.search(r"\b(?:rg|grep|egrep|fgrep|git\s+grep)\b[^\n;|&]*" + re.escape(needle), seg):
             continue
-        match = _LIVE_GPU_SCRIPT_CMD_RE.search(seg)
+        match = flag_rx.search(seg)
         if match is not None:
             return match.group(2)
     return None
+
+
+def _extract_live_gpu_flag(cmd: str) -> str | None:
+    """Return matched `--run-live-gpu` or `--verify-gpu` flag when a shell command invokes a script, else None."""
+    if "--run-live-gpu" not in cmd and "--verify-gpu" not in cmd:
+        return None
+    return _extract_script_flag(cmd, "--run-live-gpu", _LIVE_GPU_SCRIPT_CMD_RE) or _extract_script_flag(
+        cmd, "--verify-gpu", _LIVE_GPU_SCRIPT_CMD_RE
+    )
+
+
+def _extract_selftest_flag(cmd: str) -> str | None:
+    """Return `--torch-selftest` when a shell command invokes a script with `--torch-selftest`, else None."""
+    return _extract_script_flag(cmd, "--torch-selftest", _LIVE_GPU_SELFTEST_CMD_RE)
 
 
 def _is_live_gpu_run_command(cmd: str) -> bool:
@@ -2032,18 +2092,19 @@ def _collect_worker_transcript_telemetry(
     brain_root: Path | None = None,
     prev_board_seq: int = 0,
     prev_event_epoch: int | None = None,
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], str]:
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], str]:
     """Single-pass scan of in-window worker transcripts for K-04 GPU/teardown/CI churn & K-02 context overflows."""
     if not members:
-        return [], [], [], [], ""
+        return [], [], [], [], [], ""
     eff_brain = _resolve_brain_root(board_log, brain_root)
     if eff_brain is None:
-        return [], [], [], [], ""
+        return [], [], [], [], [], ""
 
     churn_items: list[dict[str, Any]] = []
     ci_items: list[dict[str, Any]] = []
     k02_overflow_items: list[dict[str, Any]] = []
     teardown_items: list[dict[str, Any]] = []
+    live_gpu_fail_items: list[dict[str, Any]] = []
     max_ts = ""
     max_ep: int | None = None
     for name, info in sorted(members.items()):
@@ -2065,7 +2126,9 @@ def _collect_worker_transcript_telemetry(
             continue
 
         launches: list[tuple[str, Any, str]] = []
+        selftest_launches: list[tuple[str, Any]] = []
         teardown_hits: list[tuple[str, Any, str]] = []
+        gpu_fail_hits: list[tuple[str, Any, str]] = []
         has_sarif_conflict = False
         has_ds_ref = False
         has_patch_off = False
@@ -2113,10 +2176,13 @@ def _collect_worker_transcript_telemetry(
                         has_sarif_conflict = True
                         if type(ts_str) is str and ts_str:
                             ci_last_ts = ts_str
-                    if etype == "SYSTEM_MESSAGE" or "Command exited with code 0" not in txt[:300]:
+                    if "Command exited with code 0" not in txt[:300]:
                         teardown_m = _PROBE_TEARDOWN_ABORT_RE.search(txt)
                         if teardown_m is not None:
                             teardown_hits.append((str(ts_str or ""), ev.get("step_index"), teardown_m.group(0)))
+                        gpu_fail_m = _PROBE_LIVE_GPU_FAIL_RE.search(txt)
+                        if gpu_fail_m is not None:
+                            gpu_fail_hits.append((str(ts_str or ""), ev.get("step_index"), gpu_fail_m.group(0)))
                 continue
             if etype != "PLANNER_RESPONSE":
                 continue
@@ -2124,6 +2190,7 @@ def _collect_worker_transcript_telemetry(
             if type(tcalls) is not list:
                 continue
             launched_here = False
+            selftest_here = False
             for tc in tcalls:
                 if type(tc) is dict and tc.get("name") == "run_command" and type(tc.get("args")) is dict:
                     cmd_str = tc["args"].get("CommandLine")
@@ -2133,6 +2200,9 @@ def _collect_worker_transcript_telemetry(
                     if not launched_here and gpu_flag is not None:
                         launches.append((str(ts_str or ""), ev.get("step_index"), gpu_flag))
                         launched_here = True
+                    if not selftest_here and _extract_selftest_flag(cmd_str) is not None:
+                        selftest_launches.append((str(ts_str or ""), ev.get("step_index")))
+                        selftest_here = True
                     ds_f, patch_f, rerun_f, rm_f = _classify_ci_codeql_command(cmd_str)
                     if ds_f or patch_f or rerun_f or rm_f:
                         has_ds_ref = has_ds_ref or ds_f
@@ -2142,28 +2212,37 @@ def _collect_worker_transcript_telemetry(
                         if type(ts_str) is str and ts_str:
                             ci_last_ts = ts_str
 
-        if len(launches) > K04_MAX_LIVE_GPU_RUNS:
-            flag_counts: dict[str, int] = {}
-            for _, _, flg in launches:
-                flag_counts[flg] = flag_counts.get(flg, 0) + 1
-            if len(flag_counts) == 1:
-                sig_str = f"{next(iter(flag_counts))} x{len(launches)}"
-            else:
-                parts = ", ".join(f"{flg} x{cnt}" for flg, cnt in sorted(flag_counts.items()))
-                sig_str = f"live-gpu({parts}) x{len(launches)}"
+        gpu_churn_hit = len(launches) > K04_MAX_LIVE_GPU_RUNS
+        selftest_churn_hit = len(selftest_launches) > K04_MAX_SELFTEST_RUNS
+        if gpu_churn_hit or selftest_churn_hit:
+            sig_parts: list[str] = []
+            if gpu_churn_hit:
+                flag_counts: dict[str, int] = {}
+                for _, _, flg in launches:
+                    flag_counts[flg] = flag_counts.get(flg, 0) + 1
+                if len(flag_counts) == 1:
+                    sig_parts.append(f"{next(iter(flag_counts))} x{len(launches)}")
+                else:
+                    parts = ", ".join(f"{flg} x{cnt}" for flg, cnt in sorted(flag_counts.items()))
+                    sig_parts.append(f"live-gpu({parts}) x{len(launches)}")
+            if selftest_churn_hit:
+                sig_parts.append(f"--torch-selftest x{len(selftest_launches)}")
+            sig_str = "; ".join(sig_parts)
+            span_src = launches if gpu_churn_hit else selftest_launches
             churn_items.append(
                 {
                     "source": "worker_transcript",
                     "agent": name,
-                    "launch_count": len(launches),
+                    "launch_count": len(launches) if gpu_churn_hit else len(selftest_launches),
+                    "selftest_count": len(selftest_launches),
                     "signal": sig_str,
-                    "first_created_at": launches[0][0],
-                    "last_created_at": launches[-1][0],
+                    "first_created_at": span_src[0][0],
+                    "last_created_at": span_src[-1][0],
                     "killed": is_killed,
                 }
             )
             if is_killed:
-                last_ts = launches[-1][0]
+                last_ts = span_src[-1][0]
                 last_ep = _parse_ts_epoch_seconds(last_ts) if _has_tz_suffix(last_ts) else None
                 if last_ep is not None and (max_ep is None or last_ep > max_ep):
                     max_ep = last_ep
@@ -2185,6 +2264,23 @@ def _collect_worker_transcript_telemetry(
                 if td_ep is not None and (max_ep is None or td_ep > max_ep):
                     max_ep = td_ep
                     max_ts = td_ts
+
+        for gf_ts, gf_step, gf_sig in gpu_fail_hits:
+            live_gpu_fail_items.append(
+                {
+                    "source": "worker_transcript",
+                    "agent": name,
+                    "step_index": gf_step,
+                    "signal": gf_sig,
+                    "created_at": gf_ts,
+                    "killed": is_killed,
+                }
+            )
+            if is_killed and gf_ts:
+                gf_ep = _parse_ts_epoch_seconds(gf_ts) if _has_tz_suffix(gf_ts) else None
+                if gf_ep is not None and (max_ep is None or gf_ep > max_ep):
+                    max_ep = gf_ep
+                    max_ts = gf_ts
 
         is_ci_collision = has_sarif_conflict or (
             has_ds_ref and (has_git_rm or (has_patch_off and has_rerun))
@@ -2231,7 +2327,7 @@ def _collect_worker_transcript_telemetry(
                     max_ep = k02_ep
                     max_ts = k02_last_ts
 
-    return churn_items, ci_items, k02_overflow_items, teardown_items, max_ts
+    return churn_items, ci_items, k02_overflow_items, teardown_items, live_gpu_fail_items, max_ts
 
 
 def _collect_worker_k04_churn(
@@ -2243,7 +2339,7 @@ def _collect_worker_k04_churn(
     prev_event_epoch: int | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], str]:
     """Single-pass scan of in-window worker transcripts for K-04 GPU rerun churn and CodeQL default-setup collisions."""
-    churn_items, ci_items, _, _, max_ts = _collect_worker_transcript_telemetry(
+    churn_items, ci_items, _, _, _, max_ts = _collect_worker_transcript_telemetry(
         members,
         board_log=board_log,
         brain_root=brain_root,
@@ -2456,6 +2552,7 @@ def run_scan(
     k04_probe_churn: list[dict[str, Any]] = []
     k04_probe_wall_overruns: list[dict[str, Any]] = []
     k04_probe_teardown_aborts: list[dict[str, Any]] = []
+    k04_live_gpu_failures: list[dict[str, Any]] = []
     k04_ci_config_churn: list[dict[str, Any]] = []
     k05_misses: list[dict[str, Any]] = []
     k06_stalls: list[dict[str, Any]] = []
@@ -2770,10 +2867,11 @@ def run_scan(
         new_tracks.add(track_id)
         rounds_by_track[track_id].add(_extract_audit_round_tag(fname))
 
-        for pat_name, rx in _K03_PATTERNS:
-            if rx.search(txt):
-                k03_tracks_by_pattern[pat_name].add(track_id)
-                k03_files_by_pattern[pat_name].append(fname)
+        if not _is_clean_zero_finding_audit(txt):
+            for pat_name, rx in _K03_PATTERNS:
+                if rx.search(txt):
+                    k03_tracks_by_pattern[pat_name].add(track_id)
+                    k03_files_by_pattern[pat_name].append(fname)
 
         if _MUTATE_HINT_RE.search(txt):
             dur = _extract_mutate_duration_seconds(txt)
@@ -2849,7 +2947,7 @@ def run_scan(
                 if c_epoch is not None and (max_utc_epoch is None or c_epoch > max_utc_epoch):
                     max_utc_epoch = c_epoch
                     last_event_ts = str(c_ts)
-        worker_churn, worker_ci_churn, k02_worker_overflows, worker_teardown_aborts, worker_churn_max_ts = _collect_worker_transcript_telemetry(
+        worker_churn, worker_ci_churn, k02_worker_overflows, worker_teardown_aborts, worker_gpu_fails, worker_churn_max_ts = _collect_worker_transcript_telemetry(
             members,
             board_log=board_log,
             brain_root=brain_root,
@@ -2862,7 +2960,9 @@ def run_scan(
             k04_ci_config_churn.extend(worker_ci_churn)
         if worker_teardown_aborts:
             k04_probe_teardown_aborts.extend(worker_teardown_aborts)
-        if (worker_churn or worker_ci_churn or k02_worker_overflows or worker_teardown_aborts) and worker_churn_max_ts:
+        if worker_gpu_fails:
+            k04_live_gpu_failures.extend(worker_gpu_fails)
+        if (worker_churn or worker_ci_churn or k02_worker_overflows or worker_teardown_aborts or worker_gpu_fails) and worker_churn_max_ts:
             wc_epoch = _parse_ts_epoch_seconds(worker_churn_max_ts) if _has_tz_suffix(worker_churn_max_ts) else None
             if wc_epoch is not None and (max_utc_epoch is None or wc_epoch > max_utc_epoch):
                 max_utc_epoch = wc_epoch
@@ -2966,16 +3066,24 @@ def run_scan(
                 or k04_probe_churn
                 or k04_probe_wall_overruns
                 or k04_probe_teardown_aborts
+                or k04_live_gpu_failures
                 or k04_ci_config_churn
             ),
             "severity": "HIGH"
-            if (k04_slow_mutates or k04_probe_churn or k04_probe_teardown_aborts or len(k04_ci_config_churn) >= 3)
+            if (
+                k04_slow_mutates
+                or k04_probe_churn
+                or k04_probe_teardown_aborts
+                or k04_live_gpu_failures
+                or len(k04_ci_config_churn) >= 3
+            )
             else ("MED" if (k04_multi_delta or k04_cli_timeout_retries or k04_probe_wall_overruns or k04_ci_config_churn) else "OK"),
             "thresholds": {
                 "max_mutate_seconds": K04_MAX_MUTATE_SECONDS,
                 "max_probe_wall_seconds": K04_MAX_PROBE_WALL_SECONDS,
                 "min_delta_rounds": K04_MIN_DELTA_ROUNDS,
                 "max_live_gpu_runs": K04_MAX_LIVE_GPU_RUNS,
+                "max_selftest_runs": K04_MAX_SELFTEST_RUNS,
             },
             "metrics": {
                 "slow_mutate_count": len(k04_slow_mutates),
@@ -2984,6 +3092,7 @@ def run_scan(
                 "probe_rerun_churn_count": len(k04_probe_churn),
                 "probe_wall_overrun_count": len(k04_probe_wall_overruns),
                 "probe_teardown_abort_count": len(k04_probe_teardown_aborts),
+                "probe_live_gpu_failure_count": len(k04_live_gpu_failures),
                 "ci_config_churn_count": len(k04_ci_config_churn),
             },
             "evidence": {
@@ -2993,6 +3102,7 @@ def run_scan(
                 "probe_rerun_churn": k04_probe_churn[:10],
                 "probe_wall_overruns": k04_probe_wall_overruns[:10],
                 "probe_teardown_aborts": k04_probe_teardown_aborts[:10],
+                "probe_live_gpu_failures": k04_live_gpu_failures[:10],
                 "ci_config_churn": k04_ci_config_churn[:10],
             },
         },
@@ -5398,6 +5508,200 @@ def run_self_test() -> dict[str, Any]:
             c37_neg_scan["triggered_ids"] == [],
             "SELF_TEST_FAILED",
             f"Cycle-37 read_board/brief false-positive negative control failed: {c37_neg_scan['detectors']}",
+        )
+
+        # 2u. Cycle-38 cross-track fail-open --verify/--check & self-attested bool controls
+        c38_aud_dir = tmp / "c38_aud"
+        c38_aud_dir.mkdir()
+        (c38_aud_dir / "AUDIT-S924-FAILOPEN.md").write_text(
+            "R2-M2: Anchor checks fail open on missing pin keys (`if \"v5_modeling_sha256\" in anc:`) and skips missing `.slhs`.\n",
+            encoding="utf-8",
+        )
+        (c38_aud_dir / "AUDIT-S925-SELFATTEST.md").write_text(
+            "R4-N2: Self-attested `*_wired` flags not source-derived by `--check`.\n",
+            encoding="utf-8",
+        )
+        c38_wm = tmp / "c38_wm.json"
+        c38_pos_scan = run_scan(
+            watermark_file=c38_wm,
+            audit_dir=c38_aud_dir,
+            skip_temp_scan=True,
+            advance=True,
+        )
+        c38_k03_pats = {x["pattern"] for x in c38_pos_scan["detectors"]["K-03"]["evidence"]}
+        _require(
+            c38_pos_scan["detectors"]["K-03"]["triggered"] is True
+            and "gate-or-state-bleed" in c38_k03_pats,
+            "SELF_TEST_FAILED",
+            f"Cycle-38 fail-open --verify/--check K-03 control failed: {c38_pos_scan['detectors']['K-03']}",
+        )
+        c38_repeat = run_scan(
+            watermark_file=c38_wm,
+            audit_dir=c38_aud_dir,
+            skip_temp_scan=True,
+            advance=True,
+        )
+        _require(
+            c38_repeat["triggered_ids"] == [] and c38_repeat["cursor"]["new_items_scanned"] == 0,
+            "SELF_TEST_FAILED",
+            f"Cycle-38 detector re-triggered post-advance: {c38_repeat['detectors']}",
+        )
+        c38_neg_aud = tmp / "c38_neg_aud"
+        c38_neg_aud.mkdir()
+        (c38_neg_aud / "AUDIT-S926-CLEAN.md").write_text(
+            "All hf_rcpt status/gates verified pre-load; required .slhs present; wiring checks source-derived by --check.\n",
+            encoding="utf-8",
+        )
+        (c38_neg_aud / "AUDIT-S927-CLEAN.md").write_text(
+            "Unconditional anchor checks verified cleanly with zero optional skips.\n",
+            encoding="utf-8",
+        )
+        c38_neg_scan = run_scan(
+            watermark_file=tmp / "c38_neg_wm.json",
+            audit_dir=c38_neg_aud,
+            skip_temp_scan=True,
+        )
+        _require(
+            c38_neg_scan["triggered_ids"] == [],
+            "SELF_TEST_FAILED",
+            f"Cycle-38 clean audit negative control failed: {c38_neg_scan['detectors']}",
+        )
+
+        # 2v. Cycle-39 K-03 0H/0M/0L closure exclusion + S191 Lean/gate patterns & K-04 GPU OOM/VRAM_LEAK/selftest controls
+        c39_aud_dir = tmp / "c39_aud"
+        c39_aud_dir.mkdir()
+        (c39_aud_dir / "AUDIT-S928-R3.md").write_text(
+            "# R3 Final Closure Audit\n"
+            "- **Joint Adjudicated R3 Disposition:** **UNANIMOUS `PASS` (`HIGH=0, MED=0, LOW=0`) — `8/8` R2 Findings `CLOSED`**\n"
+            "| `R2-M3` | **CLOSED** | Enforces `O_NOFOLLOW` + `fstat` |\n"
+            "## 3. Adjudicated Findings (`HIGH=0, MED=0, LOW=0`)\n",
+            encoding="utf-8",
+        )
+        (c39_aud_dir / "AUDIT-S929-R1.md").write_text(
+            "# R1 Audit\n- **Joint Adjudicated R1 Disposition:** **`NEEDS-FIX | HIGH=3, MED=8, LOW=5`**\n"
+            "### HIGH (3)\n"
+            "1. R1-H1: binder-form vacuous `(h : 0 = 1)` bypass; `s!\"{(sorry : Nat)}\"` hides `sorryAx`; `O_NOFOLLOW` ancestor gap.\n"
+            "2. R1-M2: `\"PASS\" in v_upper` substring check; `noncomputable` discrepancies & count misstated.\n",
+            encoding="utf-8",
+        )
+        c39_only_r1 = run_scan(
+            watermark_file=tmp / "c39_excl_wm.json",
+            audit_dir=c39_aud_dir,
+            skip_temp_scan=True,
+            advance=True,
+        )
+        _require(
+            c39_only_r1["detectors"]["K-03"]["triggered"] is False,
+            "SELF_TEST_FAILED",
+            f"Cycle-39 clean 0H/0M/0L closure audit caused K-03 false positive: {c39_only_r1['detectors']['K-03']}",
+        )
+        (c39_aud_dir / "AUDIT-S930-R1.md").write_text(
+            "# R1 Audit\n- **Joint Adjudicated R1 Disposition:** **`NEEDS-FIX | HIGH=1, MED=2, LOW=0`**\n"
+            "### HIGH (1)\n"
+            "1. R1-H1: `s!\"{(sorry : Nat)}\"` `sorryAx` bypass; skipped `driver_model != referee_model`; `60/60 vs 58` discrepancies; leaf `O_NOFOLLOW`.\n",
+            encoding="utf-8",
+        )
+        c39_wm = tmp / "c39_wm.json"
+        c39_wm.write_text(
+            json.dumps(
+                {
+                    "schema": SCHEMA_WATERMARK,
+                    "scan_count": 1,
+                    "board_seq": 500,
+                    "board_lines": 1,
+                    "transcript_line": 0,
+                    "transcript_step_index": 0,
+                    "audit_files": {},
+                    "audit_glob": "AUDIT-*.md",
+                    "last_event_timestamp": "2026-11-28T17:45:00Z",
+                    "last_finding_ids": [],
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        c39_brain = tmp / "c39_brain"
+        c39_board = tmp / "c39_board.jsonl"
+        c39_board.write_text(
+            json.dumps({"seq": 505, "agent": "s929-gpu", "text": "@coordinator [done] Verified.", "time": "2026-11-28 12:00:00"}) + "\n",
+            encoding="utf-8",
+        )
+        c39_gpu_log = c39_brain / "conv-s929-gpu" / ".system_generated" / "logs" / "transcript.jsonl"
+        c39_gpu_log.parent.mkdir(parents=True)
+        c39_gpu_log.write_text(
+            "\n".join(
+                [
+                    json.dumps({"step_index": i, "type": "PLANNER_RESPONSE", "created_at": f"2026-11-28T17:50:0{i}Z", "tool_calls": [{"name": "run_command", "args": {"CommandLine": 'python3 -I -B "$TDIR/probe.py" --torch-selftest'}}]})
+                    for i in range(1, 7)
+                ]
+                + [
+                    json.dumps({"step_index": 7, "type": "SYSTEM_MESSAGE", "created_at": "2026-11-28T17:52:00Z", "content": "Command exited with code 1\nS929Error: EXP_A_VRAM_LEAK: allocated=40308224"}),
+                    json.dumps({"step_index": 8, "type": "SYSTEM_MESSAGE", "created_at": "2026-11-28T17:55:00Z", "content": "Command exited with code 1\ntorch.OutOfMemoryError: CUDA out of memory."}),
+                    json.dumps({"step_index": 9, "type": "PLANNER_RESPONSE", "created_at": "2026-11-28T17:59:00Z", "input_tokens": 1000, "cache_read_tokens": 1000, "tool_calls": [{"name": "post_message", "args": {"text": "@coordinator [done]"}}]}),
+                ]
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        c39_ok_log = c39_brain / "conv-s930-ok" / ".system_generated" / "logs" / "transcript.jsonl"
+        c39_ok_log.parent.mkdir(parents=True)
+        c39_ok_log.write_text(
+            "\n".join(
+                [
+                    json.dumps({"step_index": 1, "type": "PLANNER_RESPONSE", "created_at": "2026-11-28T18:01:00Z", "tool_calls": [{"name": "run_command", "args": {"CommandLine": "python3 -I -B ok.py --torch-selftest"}}]}),
+                    json.dumps({"step_index": 2, "type": "SYSTEM_MESSAGE", "created_at": "2026-11-28T18:02:00Z", "content": "Command exited with code 0\nverified torch.OutOfMemoryError guard"}),
+                    json.dumps({"step_index": 3, "type": "PLANNER_RESPONSE", "created_at": "2026-11-28T18:03:00Z", "input_tokens": 1000, "cache_read_tokens": 1000, "tool_calls": [{"name": "post_message", "args": {"text": "@coordinator [done]"}}]}),
+                ]
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        c39_members = tmp / "c39_members.json"
+        c39_members.write_text(
+            json.dumps(
+                {
+                    "members": {
+                        "s929-gpu": {"conversation_id": "conv-s929-gpu", "killed": True, "phase": "KILLED", "wait_since": 505},
+                        "s930-ok": {"conversation_id": "conv-s930-ok", "killed": False, "phase": "RUNNING"},
+                    }
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        c39_pos_scan = run_scan(
+            watermark_file=c39_wm,
+            board_log=c39_board,
+            members_file=c39_members,
+            audit_dir=c39_aud_dir,
+            brain_root=c39_brain,
+            skip_temp_scan=True,
+            advance=True,
+        )
+        c39_k03_pats = {x["pattern"] for x in c39_pos_scan["detectors"]["K-03"]["evidence"]}
+        _require(
+            {"O_NOFOLLOW", "lean-interp-or-drift", "gate-or-state-bleed", "stale-results"}.issubset(c39_k03_pats)
+            and c39_pos_scan["detectors"]["K-04"]["triggered"] is True
+            and c39_pos_scan["detectors"]["K-04"]["severity"] == "HIGH"
+            and c39_pos_scan["detectors"]["K-04"]["metrics"]["probe_rerun_churn_count"] == 1
+            and c39_pos_scan["detectors"]["K-04"]["metrics"]["probe_teardown_abort_count"] == 1
+            and c39_pos_scan["detectors"]["K-04"]["metrics"]["probe_live_gpu_failure_count"] == 1,
+            "SELF_TEST_FAILED",
+            f"Cycle-39 S191 K-03 / GPU OOM+selftest K-04 positive control failed: {c39_pos_scan['detectors']}",
+        )
+        c39_repeat = run_scan(
+            watermark_file=c39_wm,
+            board_log=c39_board,
+            members_file=c39_members,
+            audit_dir=c39_aud_dir,
+            brain_root=c39_brain,
+            skip_temp_scan=True,
+            advance=True,
+        )
+        _require(
+            c39_repeat["triggered_ids"] == [] and c39_repeat["cursor"]["new_items_scanned"] == 0,
+            "SELF_TEST_FAILED",
+            f"Cycle-39 detectors re-triggered post-advance: {c39_repeat['detectors']}",
         )
 
         # 3. Synthetic detection of ALL K-01..K-06

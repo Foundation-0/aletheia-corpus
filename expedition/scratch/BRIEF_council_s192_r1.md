@@ -1,0 +1,19 @@
+# Worker Brief: `council-s192-r1` — R1 External 2-CLI Adversarial Audit of Track S192 (`EXP-Q84c`: Portals 231–233 `ultrametrica` + `kenwu-lab` + `openai/math` `oaM`)
+
+## Strict Rules
+- **CPU-ONLY READ-ONLY AUDIT.** NEVER touch GPU, PyTorch, HF models, `track-s190-cellular-es-actquant/`, or `track-s191-luminabench-exact/`.
+- **NO CLAUDE:** Use ONLY non-Claude external CLIs: **`muse`** (`muse-wonder-full-1.0`, `muse exec --model muse-wonder-full-1.0 --prompt-file <PATH> --workspace <SNAP> --reasoning-effort low --max-model-steps 24 --parallel-tool-calls --disable-write --disable-shell --disable-web-tools --disable-reminders --disable-request-user-input --no-foreign-personal-context --no-session-log --approval-mode never --disable-approval --json`, prepend `"Work strictly as a SINGLE agent; NEVER invoke workflow/subagent delegation tools"` + section guide) AND **`vibe`** (`$HOME/.local/bin/vibe --model mistral-large-4-0 --thinking low --enabled-tools read_file --max-turns 35 --time-limit 360`, forbid bash/shell, parallel `read_file`-only prompt + section guide).
+- **CLEAN PROMPT:** NEVER leak model/vendor/tier/CLI names inside audit prompts (log provenance only in the final audit report and `AUDIT_LOG.md`).
+- **Snapshot Discipline:** Stage ONE read-only snapshot at `$HOME/.cache/aletheia-snaps/s192_audit/r1` (`PYTHONDONTWRITEBYTECODE=1`), audit all files in `$HOME/Projects/expedition/track-s192-p231-exact-math/`, run deterministic CPU verification (`3x -I` parity on `test_s192_exact.py` and `s192_verify_all.py`, live `Lean 4.36.0` compile on `S192ExactCompanion.lean`, `aletheia audit-check --scripts --lean-audit --safety-scan --include-host-hygiene --strict-unseeded --strict-ancestors`), then **`chmod -R u+w` and DELETE the snapshot** before posting verdict!
+
+## Adversarial Checklist for Both External CLIs
+1. **Lean Public-Theorem Coverage Auditor (`lean_public_coverage_auditor.py`):** Hunt for lexer/parser bypasses (string interpolation `s!"{(sorry : Nat)}"`, `namespace`/`open`/`private`/`local instance`/`set_option` shadowing, vacuous binders `(h : 0 = 1)`, `O_NOFOLLOW`/ancestor-symlink TOCTOU, Unicode homoglyphs, bare `assert` on trust paths, hard-coded theorem counts vs live parsing).
+2. **`CS-09` Small-Index Detector (`cs09_small_index_detector.py`):** Verify mathematical soundness (pure `int`/`Fraction`, zero float thresholds, non-vacuous detection of `[2..18]->19`, `k=2 mod 4`, Karatsuba regimes, `S161 q<25`, false-positive/false-negative adversarial controls).
+3. **Pure-$\mathbb{Q}$ Exact Oracles (`s192_exact_oracles.py`):** Check zero float contamination, genuine mathematical proofs for `ultrametrica` (`2^7=128` Monna, `12,288` ultrametric triples, `18` picket-fence, `24` Kozyrev-Haar, $\mathbb{Q}(i)$ SM), `kenwu-lab` triple Dyck evaluators (`0..9`/`0..40`, `expected.json` exact parity), `openai/math` `oaM` $\underline{R}(T_n) \ge n^{9/4}$ + `CAT(0)` tripod vs `CAT(+1)` $S^3$ + `W12-OBS-3` scope claims, and `SOP-16` heritage exact checks.
+4. **Lean 4 Companion (`S192ExactCompanion.lean`):** Verify all 11 pure-`Init` theorems are genuinely non-trivial (no tautologies), compile cleanly under `Lean 4.36.0` (`0` warnings, verified `#print axioms` with `0` `sorryAx`/`Lean.ofReduceBool`).
+5. **Cross-Doc Parity & Hygiene:** Verify `STAGE1_VERDICT.json` vs `S192_REPORT.md` exact numeric parity, `0` leaks/`unix_home_path`, `AST_DUP_DEF`, and `3x -I` determinism.
+
+## Output & Mandatory Completion Handoff (`SOP-17`)
+- Write full report to `$HOME/Projects/expedition/verification/reports/AUDIT-S192-P231-MATH-R1.md` (with `sha256sum` & `SNAP_DELETED=1`).
+- Append audit verdict row to `$HOME/Projects/expedition/verification/AUDIT_LOG.md`.
+- Post `<= 12`-line `[done]` receipt to `@coordinator` via `post_message` and call `swarm_wait` in the **same final turn**!

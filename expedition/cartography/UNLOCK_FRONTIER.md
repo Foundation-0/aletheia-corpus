@@ -1,11 +1,11 @@
 # Wave-22 Recursive Forward-Unlock Frontier (`SOP-22` / `CS-31`)
 
 - **Schema:** `aletheia.sop22.forward_unlock_tree.v1`
-- **Deterministic Payload SHA-256:** `8c2bffca917c41cf02ee9ab8664fdf23a6a0757fc82cecc107f18bedece5d15a`
+- **Deterministic Payload SHA-256:** `d51236693b20aa917c43d91e3025acb2cebd132d4f944adac56537452d5a6f66`
 - **Indexed Corpus Coupled Read-Only (`Track S178` + Wave-22 Winners):** `1045` `OPERATOR_CARD_V1` cards
 - **Seeds Expanded (`17`):** `track:S168`, `track:S175d`, `track:S171`, `track:S172`, `track:S173`, `track:S174`, `track:S176`, `track:S177`, `track:S178`, `track:S179`, `track:S180c`, `track:S181`, `track:S182`, `track:S183b`, `track:S184`, `track:S184b`, `portal:P212`
 - **Counts:** Depth-1=`126`, Depth-2 (`U-5`)=`497`, Total=`623` (`VERIFIED_BRIDGE=471`, `CANDIDATE_LEAD=152`, Law-5 Rejections=`40`)
-- **`U-1..U-5` Class Coverage:** `U-1` (`COMPOSITIONAL_MULTIPLY`)=`623`, `U-2` (`PARAMETER_FREE_GENERALIZATION`)=`523`, `U-3` (`CROSSOVER_HORIZON_NSTAR`)=`511`, `U-4` (`DUAL_LOCK_KEY_UNLOCK`)=`600`, `U-5` (`RECURSIVE_DEPTH2_EXPANSION`)=`497`
+- **`U-1..U-5` Class Coverage:** `U-1` (`COMPOSITIONAL_MULTIPLY`)=`623`, `U-2` (`PARAMETER_FREE_GENERALIZATION`)=`523`, `U-3` (`CROSSOVER_HORIZON_NSTAR`)=`511`, `U-4` (`DUAL_LOCK_KEY_UNLOCK`)=`598`, `U-5` (`RECURSIVE_DEPTH2_EXPANSION`)=`497`
 
 ---
 
@@ -88,3 +88,16 @@
 | `track:S171` -> `repo:Foundation-0/hawking` -> `portal:P218` | `LAW5_TRANSITIVE_REGIME_CONTRADICTION` | gpu_ptx_register_kernel, proof_assistant_type_kernel |
 | `track:S171` -> `repo:Foundation-0/hawking` -> `portal:P220` | `LAW5_TRANSITIVE_REGIME_CONTRADICTION` | terrestrial_finite_n |
 | `track:S171` -> `repo:Foundation-0/quantum` -> `portal:P212` | `LAW5_TRANSITIVE_REGIME_CONTRADICTION` | gpu_ptx_register_kernel, infinite_mode_continuum_ccr |
+
+---
+
+## 5. Pass 89 `SOP-22` `U-1` Compositional Unlock Delta (`Track S190` `ActGram-EF` $\times$ `Sloane Had.16.3` $\to$ `Track S193` `Gemma-4-E4B-it` & `SiliQwen V2`)
+
+- **Structural Discovery Feeding `U-1` (`Track S190` / `EXP-Q88b`, `STAGE1_VERDICT.json` `65f0ed3e...`):** While rank-8 cellular ES (`KG-S190-A`) and cellular-vs-random cluster gain (`+0.0370 dB < +0.10 dB`, `KG-S190-B`) were honestly `KILL_FALSIFIED`, `Track S190` proved an exact `N1` partition-invariance law: **Activation-Gram Error Feedback (`ActGram-EF`)** captures **`+4.5074 dB` (`~+4.51 dB`) Random-Block EF / `+4.5444 dB` Gram-EF** Output SQNR over best contiguous `4.0 bpw A_16` (`19.6200 dB`, zero extra runtime bits/FLOPs), slashing `Qwen2.5-1.5B` live `WT2 NLL 2.84830 -> 2.70170` (`PPL 17.258 -> 14.905`, `-0.1466 nats`) and lifting `Gemma-4-E2B-it` mean Output SQNR by `+5.24..+5.30 dB` (`20.4289 -> 25.6559..25.7244 dB`) regardless of block permutation.
+- **Compositional `U-1` Operator (`Sloane Had.16.3` $\circ$ Zero-Permutation `ActGram-EF`):** Composing `Track S184`/`S192` minimax `Sloane Had.16.3` (`-3/7` vs `-1/3` worst-case subset margin, `2,048` `[16,11,4]` SECDED codewords) with zero-permutation `ActGram-EF` offline rounding eliminates permutation metadata overhead while retaining both worst-case outlier smoothing and activation-weighted quantization cancellation.
+
+| Queue / Target | `SOP-22` Chain (`U-1..U-4`) | Smith `EV/cost` (`Q`) | Primary Operators & Bounds | Falsifiable Stage-1 Kill Gate (`EXP-Q90`) |
+|---|---|---|---|---|
+| **`Track S193` (`Gemma-4-E4B-it`, `EXP-Q90`)** | `track:S190` (`ActGram-EF`) $\times$ `track:S184` (`Form B 0 B-KV`) $\to$ `track:S184-Gemma4-E4B-it` (`Track S193`) | `19/5` (`3.8000`) | `Sloane Had.16.3` + zero-perm `ActGram-EF` + `S184` `0 B`-KV sanctuary loop (`~4.5 GiB` VRAM, `<= 48`-reg `0 B`-spill `sm_86`) | `KILL_IF(Track S193)`: held-out `Output SQNR` gain `< +3.5 dB` vs contiguous `Block-H4` at matched `4.0/4.5 bpw`, `WT2` regresses vs `Block-H4`, `VRAM > 6.5 GiB` @ `128K`, or `SECDED > 0` |
+| **`SiliQwen V2` (`EXP-Q90`)** | `track:S190` (`ActGram-EF`) $\times$ `portal:P232` (`Had.16.3`) $\to$ `repo:Moissanite-Labs/siliqwen` (`SiliQwen V2`) | `4/1` (`4.0000`) | `Sloane Had.16.3` + zero-perm `ActGram-EF` (`Qwen2.5-1.5B WT2 2.84830 -> 2.70170` baseline) + `L0/L27 MXFP8` + `L0..9` hoist | `KILL_IF(SiliQwen V2)`: fails to hold `>= +3.5 dB` Output SQNR or `<= 2.71` `WT2 NLL` at `4.0 bpw` (or beats `V1` on `4.5 bpw` parity/NLL) with `0` SECDED & `0 B` backprop |
+
