@@ -120,7 +120,12 @@ _CLI_TIMEOUT_RETRY_RE = re.compile(
     r"(?:MUSE_(?:R\d+_)?RC=124|VIBE_(?:R\d+_)?RC=3\b|CLAUDE_(?:R\d+_)?RC=124|"
     r"(?:`|\b)(?:vibe|muse|claude)(?:\s+\d+(?:\.\d+)*)?[^\n]{0,600}`?RC=(?:3|124)\b"
     r"(?:\s*`?\s*\(`?Stopped:\s*(?:turn_limit|deadline)\b)?|"
-    r"\bStopped:\s*(?:turn_limit|deadline)\b)",
+    r"\bStopped:\s*(?:turn_limit|deadline)\b|"
+    r"\bFatalBudgetExceededError\b|\bwall-clock\s+budget\s+of\s+\d+\s*s\s+exceeded\b|"
+    r"\baborted[^\n]{0,40}\b(?:RC=|code\s+)55\b|"
+    r"\bSubscription\s+quota\s+exhausted\b[^\n]{0,120}\bHTTP\s*429\b|"
+    r"\bHTTP\s*429\b[^\n]{0,80}\bSubscription\s+quota\s+exhausted\b|"
+    r"(?:HTTP\s*`?429`?|returned\s+`?429`?)[^\n]{0,30}\bweekly\s+quota\b)",
     re.IGNORECASE,
 )
 _DEADLOCK_UNSTICK_RE = re.compile(
@@ -179,10 +184,13 @@ _PROBE_LIVE_GPU_FAIL_RE = re.compile(
     r"RuntimeError:\s*Error\(s\)\s+in\s+loading\s+state_dict\b|"
     r"RuntimeError:\s*Invalid\s+device\s+argument\b|"
     r"RuntimeError:\s*The\s+size\s+of\s+tensor\s+[a-z]\s+\(|"
+    r"RuntimeError:\s*expected\s+mat1\s+and\s+mat2\s+to\s+have\s+the\s+same\s+dtype\b|"
     r"RuntimeError:\s*[^\n]{0,120}\b(?:CUDA|NCCL|cuBLAS|cuDNN|device-side\s+assert)\b|"
     r"TypeError:\s*view\(\)\s+received\s+an\s+invalid\s+combination\s+of\s+arguments\b|"
+    r"struct\.error:\s*pack\s+expected\s+\d+\s+items|"
     r"HygieneError:\s*(?:Symlink\s+rejected|HF\s+snapshot\s+symlink)\b|"
-    r"GateFailureError:\s*[^\n]{0,160}\b(?:Non-finite|SQNR|NLL|parity|Stage\s+[AB]\s+bench(?:mark)?\s+failed|Mock\s+negative\s+control\s+failed)\b|"
+    r"GateFailureError:\s*[^\n]{0,160}\b(?:Non-finite|SQNR|NLL|parity|Stage\s+[AB]\s+bench(?:mark)?\s+failed|Mock\s+negative\s+control\s+failed|Mock\s+SL(?:QW|GB)\s+[^\n]{0,60}mismatch|LoRA\s+vector\s+length\s+mismatch|PREREG\s+sha\s+mismatch|cal/eval\s+overlap)\b|"
+    r"ATen/native/cuda/[^\n]{0,120}\bAssertion\b[^\n]{0,160}\bfailed\.|"
     r"CUDA\s+error\s+[^\n]{0,120}\b(?:illegal\s+memory\s+access|invalid|misaligned|assert|timeout|launch\s+failure)\b|"
     r"Stage\s+[AB]\s+benchmark\s+failed\b|"
     r"SAFE_HALT\s+on\s+[^\n]{0,80}\bmismatch=[1-9]|"
@@ -190,12 +198,14 @@ _PROBE_LIVE_GPU_FAIL_RE = re.compile(
     re.IGNORECASE,
 )
 _WORKER_ENV_MISMATCH_RE = re.compile(
-    r"(?:(?:ModuleNotFoundError:\s*)?No\s+module\s+named\s+['\"]?(?:torch|safetensors|transformers|numpy|huggingface_hub|pytest|vllm|aletheia|datasets|bs4|scipy|pyarrow|sympy|pyyaml|yaml)['\"]?|"
+    r"(?:(?:ModuleNotFoundError:\s*)?No\s+module\s+named\s+['\"]?(?:torch|safetensors|transformers|numpy|huggingface_hub|pytest|vllm|aletheia|datasets|bs4|scipy|pyarrow|sympy|pyyaml|yaml|run_s\d+_[A-Za-z0-9_]+|research_dag)['\"]?|"
     r"\bBASELINE_TEST_FAILED[^\n]{0,160}No\s+module\s+named\s+['\"]?test_[A-Za-z0-9_]+['\"]?|"
     r"\bwhich:\s*no\s+pytest\s+in\b|"
     r"\baletheia:\s*command\s+not\s+found\b|"
     r"\.local/libexec/aletheia:\s*Is\s+a\s+directory|"
-    r"SyntaxError:\s*unexpected\s+character\s+after\s+line\s+continuation\s+character|"
+    r"SyntaxError:\s*(?:unexpected\s+character\s+after\s+line\s+continuation\s+character|cannot\s+delete\s+function\s+call|invalid\s+syntax)|"
+    r"SyntaxWarning:\s*['\"]?\\|"
+    r"Error:\s*Workflow\s+mode\s+is\s+unsupported\s+for\s+this\s+session|"
     r"\"gap_id\":\s*\"CYA-GAP-06\"[\s\S]{0,160}\"(?:tokenizer|vocab)\.json\")",
     re.IGNORECASE,
 )
@@ -295,8 +305,9 @@ _K03_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         re.compile(
             r"prose[- ]?drift|nonexistent[^.\n]*theorem|scope overclaim|"
             r"overstated[^.\n]*theorem|Law[- ]?5[^.\n]*(?:phrasing|overclaim)|tautological|"
-            r"stale\s+inline\s+comment|"
-            r"(?:PATCH_READINESS_REPORT\.md|timing\s+note|inline\s+comment)[^\n]{0,60}(?:drift|inaccurac|understates|stale)",
+            r"stale\s+inline\s+comment|stale[^\n]{0,40}(?:NVML[^\n]{0,20})?timing\s+range|"
+            r"exceed(?:s|ing)[^\n]{0,50}`?PATCH_READINESS_REPORT\.md`?[^\n]{0,30}scope|"
+            r"`?(?:PATCH_READINESS_REPORT\.md|timing\s+note|inline\s+comment)`?[^\n]{0,80}(?:drift|inaccurac|understates|stale|anchor\s+errors?|mis-?cites|exceed(?:s|ing)[^\n]{0,30}scope|cites\s+external\s+gates)",
             re.IGNORECASE,
         ),
     ),
@@ -337,11 +348,24 @@ _K03_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "ast-or-slot-bypass",
         re.compile(
-            r"verify_pure_q_ast[^.\n]{0,50}miss|AST[^.\n]{0,30}bypass|"
+            r"verify_pure_q_ast[^.\n]{0,50}miss|AST[^.\n]{0,30}(?:bypass|gate\s+bypass)|"
             r"\bBOOL_INT_EQ_RISK\b|incomplete\s+slot\s+restoration|"
             r"same-size[^.\n]{0,20}mtime[^.\n]{0,30}overwrite|"
             r"1st-order[^.\n]{0,30}2nd-order|"
-            r"shadowed[^.\n]{0,40}stub|duplicate\s+top-level\s+(?:def|definition)",
+            r"shadowed[^.\n]{0,40}stub|duplicate\s+top-level\s+(?:def|definition)|"
+            r"(?:__truediv__|Fraction\s+as\s+F|\bimportlib\b[^\n]{0,40}bypass)",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "unicode-or-text-gate-gap",
+        re.compile(
+            r"(?:_ALL_HIDDEN_UNICODE|unicode\s+`?Cf`?|hidden[- ]unicode[^\n]{0,60}(?:omit|skip|bypass|split)|"
+            r"omits?\s+(?:unicodedata\.normalize\([\"']NFKC[\"']|NFKC)|no\s+NFKC\b|"
+            r"fullwidth[^\n]{0,40}homoglyph|math[- ]bold[^\n]{0,40}homoglyph|"
+            r"exotic\s+apostrophes|evade\s+`?_expand_contractions`?|"
+            r"whole-doc\s+fallback[^\n]{0,60}_conflict_evidence_opposes|"
+            r"multiline/newline-split\s+calls|erase\s+argument\s+tokens)",
             re.IGNORECASE,
         ),
     ),
@@ -412,6 +436,11 @@ _K03_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
             r"(?:unhandled|unknown)[^\n]{0,40}throttle\s+bits|"
             r"vacuous[^\n]{0,30}`?all\(|"
             r"allow_nan\s*=\s*True|emits\s+[^\n]{0,30}NaN|"
+            r"(?:does\s+not\s+dynamically\s+validate|never\s+(?:inspected|bound\s+by|reads?\s+or\s+asserts?))[^\n]{0,90}(?:PREREG|required_r5_controls|mutation_gate|budget_spec|thresholds)|"
+            r"PREREG[^\n]{0,80}\bnever\s+bound\s+by\b|"
+            r"duplicate\s+JSON\s+keys?|object_pairs_hook|"
+            r"subprocess\.CalledProcessError|"
+            r"inherit(?:s|ing)?\s+caller\s+environment[^\n]{0,40}\.git/config|"
             r"propagate[^\n]{0,50}(?:Error|TimeoutExpired)\b|"
             r"int_max_str_digits|raises?\s+raw\s+`?ValueError`?)",
             re.IGNORECASE,
@@ -3016,6 +3045,18 @@ def run_scan(
                         "signal": teardown_m.group(0),
                     }
                 )
+            if "[BLOCKER]" in text:
+                b_cli = _CLI_TIMEOUT_RETRY_RE.findall(text)
+                if b_cli:
+                    k04_cli_timeout_retries.append(
+                        {
+                            "source": "board",
+                            "seq": seq,
+                            "agent": agent,
+                            "codes": sorted(set(b_cli)),
+                            "count": len(b_cli),
+                        }
+                    )
         if not is_kaizen_or_carto and _has_brief_leak(text, is_brief_msg=is_brief_msg):
             k03_brief_leaks.append({"source": "board", "seq": seq, "agent": agent})
         if not is_kaizen_or_carto and _OOM_CRASH_RE.search(text):
@@ -6608,6 +6649,208 @@ def run_self_test() -> dict[str, Any]:
             c45_repeat["triggered_ids"] == [] and c45_repeat["cursor"]["new_items_scanned"] == 0,
             "SELF_TEST_FAILED",
             f"Cycle-45 detectors re-triggered post-advance: {c45_repeat['detectors']}",
+        )
+
+        # 2ac. Cycle-46 PREREG unbinding & PATCH_READINESS_REPORT drift (K-03), GPU selftest dtype/struct/CRC/LoRA/IndexKernel + SyntaxError/SyntaxWarning + CLI quota/budget aborts (K-04)
+        c46_aud_dir = tmp / "c46_aud"
+        c46_aud_dir.mkdir()
+        (c46_aud_dir / "AUDIT-S990-R3.md").write_text(
+            "# R3 Audit\n- **Joint Adjudicated R3 Disposition:** **`NEEDS-FIX (HIGH=0, MED=2, LOW=1)`**\n"
+            "1. R3-M6: PREREG `required_r5_controls` and `budget_spec` are never bound by `run_s990_check.py`.\n"
+            "2. R3-M1: Uncited prose passes, exceeding `PATCH_READINESS_REPORT.md:11` scope phrasing.\n"
+            "CLI: `qwen` aborted code 55 (`FatalBudgetExceededError`).\n",
+            encoding="utf-8",
+        )
+        (c46_aud_dir / "AUDIT-S991-R3.md").write_text(
+            "# R3 Audit\n- **Joint Adjudicated R3 Disposition:** **`NEEDS-FIX (HIGH=0, MED=1, LOW=1)`**\n"
+            "1. R3-M1: `run_s991_check.py` does not dynamically validate `PREREG` `required_r5_controls`, `thresholds`, or `mutation_gate`.\n"
+            "2. R3-L1: `PATCH_READINESS_REPORT.md:44` stale NVML ioctl timing range.\n"
+            "CLI: `muse` aborted (HTTP 429 weekly quota).\n",
+            encoding="utf-8",
+        )
+        (c46_aud_dir / "AUDIT-S992-R3.md").write_text(
+            "# R3 Audit\n- **Joint Adjudicated R3 Disposition:** **`PASS (HIGH=0, MED=0, LOW=0)`**\n"
+            "Clean zero-finding audit.\n",
+            encoding="utf-8",
+        )
+        c46_brain = tmp / "c46_brain"
+        c46_board = tmp / "c46_board.jsonl"
+        c46_board.write_text(
+            json.dumps(
+                {
+                    "seq": 930,
+                    "agent": "council-s991",
+                    "text": "@coordinator [BLOCKER] muse exec failed with HTTP 429: Subscription quota exhausted.",
+                    "time": "2026-11-28 19:00:00",
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        c46_log = c46_brain / "conv-s990-gpu" / ".system_generated" / "logs" / "transcript.jsonl"
+        c46_log.parent.mkdir(parents=True)
+        c46_log.write_text(
+            "\n".join(
+                [
+                    json.dumps({"step_index": 1, "type": "GENERIC", "created_at": "2026-11-29T01:01:00Z", "content": "Command exited with code 1\nSyntaxError: cannot delete function call"}),
+                    json.dumps({"step_index": 2, "type": "GENERIC", "created_at": "2026-11-29T01:02:00Z", "content": "Command exited with code 1\n<stdin>:13: SyntaxWarning: \"\\|\" is an invalid escape sequence"}),
+                    json.dumps({"step_index": 3, "type": "GENERIC", "created_at": "2026-11-29T01:03:00Z", "content": "Command exited with code 1\n/__w/pytorch/pytorch/aten/src/ATen/native/cuda/IndexKernel.cu:111: Assertion `idx` failed."}),
+                    json.dumps({"step_index": 4, "type": "GENERIC", "created_at": "2026-11-29T01:04:00Z", "content": "Command exited with code 1\nRuntimeError: expected mat1 and mat2 to have the same dtype"}),
+                    json.dumps({"step_index": 5, "type": "GENERIC", "created_at": "2026-11-29T01:05:00Z", "content": "Command exited with code 1\nstruct.error: pack expected 28 items for packing (got 30)"}),
+                    json.dumps({"step_index": 6, "type": "GENERIC", "created_at": "2026-11-29T01:06:00Z", "content": "Command exited with code 1\nGateFailureError: Mock SLQW header CRC mismatch"}),
+                    json.dumps({"step_index": 7, "type": "GENERIC", "created_at": "2026-11-29T01:07:00Z", "content": "Command exited with code 1\nGateFailureError: LoRA vector length mismatch"}),
+                    json.dumps({"step_index": 8, "type": "GENERIC", "created_at": "2026-11-29T01:08:00Z", "content": "Command exited with code 0\nSyntaxError: cannot delete function call"}),
+                    json.dumps({"step_index": 9, "type": "PLANNER_RESPONSE", "created_at": "2026-11-29T01:09:00Z", "input_tokens": 1000, "cache_read_tokens": 1000, "tool_calls": [{"name": "post_message", "args": {"text": "@coordinator [done]"}}]}),
+                ]
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        c46_members = tmp / "c46_members.json"
+        c46_members.write_text(
+            json.dumps({"members": {"s990-gpu": {"conversation_id": "conv-s990-gpu", "killed": True, "phase": "KILLED", "wait_since": 930}}}) + "\n",
+            encoding="utf-8",
+        )
+        c46_wm = tmp / "c46_wm.json"
+        c46_wm.write_text(
+            json.dumps(
+                {
+                    "schema": SCHEMA_WATERMARK,
+                    "scan_count": 1,
+                    "board_seq": 929,
+                    "board_lines": 0,
+                    "transcript_line": 0,
+                    "transcript_step_index": 0,
+                    "audit_files": {},
+                    "audit_glob": "AUDIT-S9[0-9][0-9]*.md",
+                    "last_event_timestamp": "2026-11-29T01:00:00Z",
+                    "last_finding_ids": [],
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        c46_scan = run_scan(
+            watermark_file=c46_wm,
+            board_log=c46_board,
+            members_file=c46_members,
+            audit_dir=c46_aud_dir,
+            brain_root=c46_brain,
+            skip_temp_scan=True,
+            advance=True,
+        )
+        c46_k03_pats = {x["pattern"] for x in c46_scan["detectors"]["K-03"]["evidence"]}
+        _require(
+            {"gate-or-state-bleed", "prose-drift"}.issubset(c46_k03_pats)
+            and c46_scan["detectors"]["K-04"]["metrics"]["env_mismatch_count"] == 2
+            and c46_scan["detectors"]["K-04"]["metrics"]["probe_live_gpu_failure_count"] == 5
+            and c46_scan["detectors"]["K-04"]["metrics"]["cli_timeout_retry_count"] >= 3,
+            "SELF_TEST_FAILED",
+            f"Cycle-46 K-03/K-04 controls failed: {c46_scan['detectors']}",
+        )
+        c46_repeat = run_scan(
+            watermark_file=c46_wm,
+            board_log=c46_board,
+            members_file=c46_members,
+            audit_dir=c46_aud_dir,
+            brain_root=c46_brain,
+            skip_temp_scan=True,
+            advance=True,
+        )
+        _require(
+            c46_repeat["triggered_ids"] == [] and c46_repeat["cursor"]["new_items_scanned"] == 0,
+            "SELF_TEST_FAILED",
+            f"Cycle-46 detectors re-triggered post-advance: {c46_repeat['detectors']}",
+        )
+
+        # 2ad. Cycle-47 Unicode NFKC/Cf & text-gate patterns (K-03) + python3 -c SyntaxError / SyntaxWarning / -I CWD ModuleNotFoundError (K-04)
+        c47_aud_dir = tmp / "c47_aud"
+        c47_aud_dir.mkdir()
+        (c47_aud_dir / "AUDIT-S993-R5.md").write_text(
+            "# R5 Audit\n- **Joint Adjudicated R5 Disposition:** **`NEEDS-FIX (HIGH=2, MED=2, LOW=0)`**\n"
+            "1. R5-H1: primary_docs omit `_ALL_HIDDEN_UNICODE` scan (`n\\u200bot` passes); `NFKC` omitted for fullwidth homoglyphs.\n"
+            "2. R5-M1: whole-doc fallback in `_conflict_evidence_opposes` and exotic apostrophes evade `_expand_contractions`.\n",
+            encoding="utf-8",
+        )
+        (c47_aud_dir / "AUDIT-S994-R2.md").write_text(
+            "# R2 Audit\n- **Joint Adjudicated R2 Disposition:** **`NEEDS-FIX (HIGH=1, MED=1, LOW=0)`**\n"
+            "1. R2-H1: Unicode `Cf` hidden-unicode split bypasses gate because `no NFKC` folding was applied.\n"
+            "2. R2-M1: multiline/newline-split calls erase argument tokens.\n",
+            encoding="utf-8",
+        )
+        c47_brain = tmp / "c47_brain"
+        c47_board = tmp / "c47_board.jsonl"
+        c47_board.write_text(
+            json.dumps({"seq": 940, "agent": "s993-worker", "text": "@coordinator [done] OK", "time": "2026-11-28 20:00:00"}) + "\n",
+            encoding="utf-8",
+        )
+        c47_log = c47_brain / "conv-s993-worker" / ".system_generated" / "logs" / "transcript.jsonl"
+        c47_log.parent.mkdir(parents=True)
+        c47_log.write_text(
+            "\n".join(
+                [
+                    json.dumps({"step_index": 1, "type": "GENERIC", "created_at": "2026-11-29T02:01:00Z", "content": "Command exited with code 1\nSyntaxError: unexpected character after line continuation character"}),
+                    json.dumps({"step_index": 2, "type": "GENERIC", "created_at": "2026-11-29T02:02:00Z", "content": 'Command exited with code 0\n<stdin>:12: SyntaxWarning: "\\u" is an invalid escape sequence'}),
+                    json.dumps({"step_index": 3, "type": "GENERIC", "created_at": "2026-11-29T02:03:00Z", "content": "Command exited with code 1\nModuleNotFoundError: No module named 'run_s993_check'"}),
+                    json.dumps({"step_index": 4, "type": "PLANNER_RESPONSE", "created_at": "2026-11-29T02:04:00Z", "input_tokens": 1000, "cache_read_tokens": 1000, "tool_calls": [{"name": "post_message", "args": {"text": "@coordinator [done]"}}]}),
+                ]
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        c47_members = tmp / "c47_members.json"
+        c47_members.write_text(
+            json.dumps({"members": {"s993-worker": {"conversation_id": "conv-s993-worker", "killed": True, "phase": "KILLED", "wait_since": 940}}}) + "\n",
+            encoding="utf-8",
+        )
+        c47_wm = tmp / "c47_wm.json"
+        c47_wm.write_text(
+            json.dumps(
+                {
+                    "schema": SCHEMA_WATERMARK,
+                    "scan_count": 1,
+                    "board_seq": 939,
+                    "board_lines": 0,
+                    "transcript_line": 0,
+                    "transcript_step_index": 0,
+                    "audit_files": {},
+                    "audit_glob": "AUDIT-S9[0-9][0-9]*.md",
+                    "last_event_timestamp": "2026-11-29T02:00:00Z",
+                    "last_finding_ids": [],
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        c47_scan = run_scan(
+            watermark_file=c47_wm,
+            board_log=c47_board,
+            members_file=c47_members,
+            audit_dir=c47_aud_dir,
+            brain_root=c47_brain,
+            skip_temp_scan=True,
+            advance=True,
+        )
+        c47_k03_pats = {x["pattern"] for x in c47_scan["detectors"]["K-03"]["evidence"]}
+        _require(
+            "unicode-or-text-gate-gap" in c47_k03_pats
+            and c47_scan["detectors"]["K-04"]["metrics"]["env_mismatch_count"] == 2,
+            "SELF_TEST_FAILED",
+            f"Cycle-47 K-03/K-04 controls failed: {c47_scan['detectors']}",
+        )
+        c47_repeat = run_scan(
+            watermark_file=c47_wm,
+            board_log=c47_board,
+            members_file=c47_members,
+            audit_dir=c47_aud_dir,
+            brain_root=c47_brain,
+            skip_temp_scan=True,
+            advance=True,
+        )
+        _require(
+            c47_repeat["triggered_ids"] == [] and c47_repeat["cursor"]["new_items_scanned"] == 0,
+            "SELF_TEST_FAILED",
+            f"Cycle-47 detectors re-triggered post-advance: {c47_repeat['detectors']}",
         )
 
         # 3. Synthetic detection of ALL K-01..K-06

@@ -52,10 +52,11 @@ _CONTEXT_GUARD_TEXT = (
     "[aletheia-context-guard] Session context reached >=240K tokens without a recent compaction checkpoint. "
     "(1) If `@coordinator`: run `/compact` at your next natural pause (`>=180K` budget; do NOT coast to >=400K), keep `read_board limit=1`, "
     "`<=8L` wide-table / `<=20L` report / `<=25L` `sed|cut -c1-160` slices, and offload heavy searches/scripts to `thin-worker`/`scout`. "
-    "(2) If a swarm worker: run CPU `torch`/`safetensors`/`numpy`/`pytest` via `$HOME/.venvs/aletheia-gpu/bin/python3 -I -B` (not bare `/usr/bin/python3`; note `.venvs/aletheia-gpu` lacks `datasets`/`bs4`), "
+    "(2) If a swarm worker: run CPU `torch`/`safetensors`/`numpy`/`pytest` via `$HOME/.venvs/aletheia-gpu/bin/python3 -I -B` (not bare `/usr/bin/python3`; note `.venvs/aletheia-gpu` lacks `datasets`/`bs4`; pass `PYTHONPATH=.` whenever `-I` imports CWD modules!), "
     "run `aletheia` via `PYTHONPATH=$HOME/Projects/expedition/publish/aletheia-s168-velocity-engine python3 -B -m aletheia` (NEVER bare `aletheia` or exec `.local/libexec/aletheia` dir; use `python3 -I -B test_*.py` for `mutate --test-cmd` since `-I` drops CWD on `-m unittest test_*`), "
-    "write Python helpers via `write_file` or `<< 'PY'` heredoc (NEVER `\\\"` inside `python3 -c` f-strings), force CUDA context init (`dev=torch.device('cuda:0'); torch.cuda.set_device(dev); del torch.empty((1,), device=dev)`) before `reset_peak_memory_stats(dev)` + iterate `--cpu-selftest` first (`<=2` `--torch-selftest`), "
-    "enforce strict-type JSON parity (`type(a) is type(b)`, `allow_nan=False`, `--check` verifying `STAGE1_REPORT.md`), keep `read_file` to `<=120L` targeted slices (zero `EndLine=None` or `steps/*/output.txt` / `tasks/*.log`), "
+    "write Python helpers via `write_file` to `scratch/` or `<< 'PY'` heredoc with raw `r\"...\"` strings (NEVER `\\\"` inside single-quoted `python3 -c '...'` f-strings [`SyntaxError`] or unescaped `\\u`/`\\s` in non-raw strings [`SyntaxWarning`]), keep stdout `< 40 KiB` (avoid `steps/*/output.txt` overflow pagination), force CUDA context init (`dev=torch.device('cuda:0'); torch.cuda.set_device(dev); _ = torch.empty((1,), device=dev); del _`) before `reset_peak_memory_stats(dev)` + iterate `--cpu-selftest` first (`<=2` `--torch-selftest`, clamp mock `ids % vocab` & match `w_emb.to(hidden.dtype)`), assert `w_emb`/`lm_head == (vocab, hidden)` + run a 1-batch `.slgb`/`.slqw` dry-smoke **BEFORE** multi-minute BF16 baselines, "
+    "enforce universal `NFKC` + Unicode `Cf` (`_ALL_HIDDEN_UNICODE`) across `claim_text`/`excerpt_text`/`primary_docs`/manifests + strict-type JSON parity (`type(a) is type(b)`, `object_pairs_hook` dup-key reject, `allow_nan=False`, `--check` dynamically verifying `PREREG` `required_r5_controls`/`thresholds`/`mutation_gate` & `STAGE1_REPORT.md`), keep `read_file` to `<=120L` targeted slices (zero `EndLine=None` or `steps/*/output.txt` / `tasks/*.log`), "
+    "route external non-Claude audits onto `qwen -m qwen4-max --max-wall-time 600s` (never `--workflow-mode off` or `320s`/`360s`) + `vibe` (`muse`/`opencode-go` `429` fallback), "
     "persist verbose outputs to disk, and ALWAYS close with `post_message` (`<=8L` / `<=1500 B` `[done]`) + `swarm_wait` "
     "in the same final turn (NEVER end with plain text `tool_calls=[]`)."
 )
@@ -283,13 +284,21 @@ def _self_test() -> dict[str, Any]:
     if "<=1500 B" not in REMINDER_TEXT or ".local/libexec/aletheia" not in _CONTEXT_GUARD_TEXT or "torch.device('cuda:0')" not in _CONTEXT_GUARD_TEXT:
         raise ValueError("Missing Cycle-44 <=1500 B receipt, libexec, or cuda:0 guard")
     if (
-        "del torch.empty((1,), device=dev)" not in _CONTEXT_GUARD_TEXT
+        "_ = torch.empty((1,), device=dev); del _" not in _CONTEXT_GUARD_TEXT
+        or "del torch.empty(" in _CONTEXT_GUARD_TEXT
         or "type(a) is type(b)" not in _CONTEXT_GUARD_TEXT
         or "STAGE1_REPORT.md" not in _CONTEXT_GUARD_TEXT
         or "tasks/*.log" not in _CONTEXT_GUARD_TEXT
         or "python3 -I -B test_*.py" not in _CONTEXT_GUARD_TEXT
+        or "object_pairs_hook" not in _CONTEXT_GUARD_TEXT
+        or "required_r5_controls" not in _CONTEXT_GUARD_TEXT
+        or "--max-wall-time 600s" not in _CONTEXT_GUARD_TEXT
+        or "PYTHONPATH=." not in _CONTEXT_GUARD_TEXT
+        or "SyntaxError" not in _CONTEXT_GUARD_TEXT
+        or "_ALL_HIDDEN_UNICODE" not in _CONTEXT_GUARD_TEXT
+        or "1-batch `.slgb`/`.slqw` dry-smoke" not in _CONTEXT_GUARD_TEXT
     ):
-        raise ValueError("Missing Cycle-45 CUDA init, strict-type/report check, tasks/*.log, or unittest -I guard")
+        raise ValueError("Missing Cycle-45/46/47 CUDA init, strict-type/PREREG/NFKC check, PYTHONPATH=., SyntaxError, or slqw dry-smoke guard")
     with tempfile.TemporaryDirectory(prefix="reanchor_selftest_") as tmp_str:
         tpath = Path(tmp_str) / "transcript.jsonl"
         tpath.write_text(
