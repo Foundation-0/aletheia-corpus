@@ -37,6 +37,8 @@ KERNEL_FILENAME = "s216_had16_avx512_kernel.c"
 VERDICT_FILENAME = "STAGE1_VERDICT.json"
 REPORT_FILENAME = "STAGE1_REPORT.md"
 BENCH_APPENDIX_MARKER = "<!-- S216_UNCONTROLLED_BENCH_APPENDIX -->"
+ELF_MAGIC = b"\x7f" + b"ELF"
+AR_MAGIC = b"!<arch>\n"
 
 STATIC_INPUT_FILES = (
     PREREG_FILENAME,
@@ -133,6 +135,21 @@ BANNED_PYTHON_REFLECTION_NAMES = frozenset({
     "__code__",
     "__closure__",
     "__subclasses__",
+    "__dict__",
+    "__class__",
+    "__bases__",
+    "__mro__",
+    "__getattribute__",
+    "__reduce__",
+    "__reduce_ex__",
+    "__truediv__",
+    "__rtruediv__",
+    "__itruediv__",
+    "__pow__",
+    "__rpow__",
+    "__ipow__",
+    "__float__",
+    "__complex__",
 })
 
 NON_EXACT_FRACTION_STR_RE = re.compile(r"(?:[.eE]|inf|nan)", re.IGNORECASE)
@@ -197,19 +214,30 @@ def floor_centi_db(sig_num: int, err_num: int) -> int:
         "BAD_CDB_INPUT",
         "Expected positive strict ints for SNR ratio",
     )
-    if sig_num <= err_num:
-        return 0
     lhs_pow = int_pow(sig_num, 1000)
     den_pow = int_pow(err_num, 1000)
-    lo = 0
+    max_scale = int_pow(10, 12000)
+    if sig_num >= err_num:
+        require_ok(lhs_pow <= max_scale * den_pow, "BAD_CDB_RANGE", "SNR exceeds +120.00 dB range")
+        lo = 0
+        hi = 12000
+        while lo < hi:
+            mid = (lo + hi + 1) >> 1
+            if int_pow(10, mid) * den_pow <= lhs_pow:
+                lo = mid
+            else:
+                hi = mid - 1
+        return lo
+    require_ok(lhs_pow * max_scale >= den_pow, "BAD_CDB_RANGE", "SNR below -120.00 dB range")
+    lo = 1
     hi = 12000
     while lo < hi:
-        mid = (lo + hi + 1) >> 1
-        if int_pow(10, mid) * den_pow <= lhs_pow:
-            lo = mid
+        mid = (lo + hi) >> 1
+        if lhs_pow * int_pow(10, mid) >= den_pow:
+            hi = mid
         else:
-            hi = mid - 1
-    return lo
+            lo = mid + 1
+    return -lo
 
 
 def fmt_centi_db(cdb: int) -> str:
@@ -275,7 +303,16 @@ def loads_strict_json(raw: str) -> Any:
 
 
 def canonical_json_text(obj: Any) -> str:
-    return json.dumps(obj, sort_keys=True, indent=2, ensure_ascii=True) + "\n"
+    return json.dumps(obj, sort_keys=True, indent=2, ensure_ascii=True, allow_nan=False) + "\n"
+
+
+def parse_exact_fraction_str(raw: Any, code: str) -> Fraction:
+    require_ok(isinstance(raw, str) and len(raw) > 0, code, "Expected non-empty rational string")
+    require_ok(NON_EXACT_FRACTION_STR_RE.search(raw) is None, code, f"Non-exact rational string: {raw}")
+    try:
+        return Fraction(raw)
+    except (ValueError, ZeroDivisionError) as exc:
+        raise S216VerificationError(code, f"Invalid rational string {raw}: {exc}") from exc
 
 
 def strict_json_equal(a: Any, b: Any) -> bool:
@@ -296,40 +333,87 @@ def strict_json_equal(a: Any, b: Any) -> bool:
 # AST, Repo Hygiene, & Preregistration Lock
 # ---------------------------------------------------------------------------
 
-def _scan_expr_pure_q(node: ast.AST, path: str, fallback_line: int) -> None:
-    for sub in ast.walk(node):
+def _collect_store_names(node: ast.AST) -> list[str]:
+    names: list[str] = []
+    if isinstance(node, ast.Name):
+        names.append(node.id)
+    elif isinstance(node, (ast.Tuple, ast.List)):
+        for elt in node.elts:
+            names.extend(_collect_store_names(elt))
+    elif isinstance(node, ast.Starred):
+        names.extend(_collect_store_names(node.value))
+    return names
+
+
+def _expr_refs_any(expr: ast.AST, names_set: set[str], attr_names: tuple[str, ...]) -> bool:
+    if isinstance(expr, ast.Name):
+        return expr.id in names_set
+    if isinstance(expr, ast.Attribute):
+        if expr.attr in attr_names:
+            is_re_compile = expr.attr == "compile" and isinstance(expr.value, ast.Name) and expr.value.id == "re"
+            return not is_re_compile
+        return _expr_refs_any(expr.value, names_set, attr_names)
+    if isinstance(expr, ast.Subscript):
+        return _expr_refs_any(expr.value, names_set, attr_names)
+    if isinstance(expr, (ast.List, ast.Tuple)):
+        return any(_expr_refs_any(elt, names_set, attr_names) for elt in expr.elts)
+    return False
+
+
+def _check_fraction_arg_node(arg: ast.AST, path: str, lineno: int) -> None:
+    if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+        if NON_EXACT_FRACTION_STR_RE.search(arg.value) is not None:
+            raise S216VerificationError("AST_FRACTION_FLOAT_STR", f"Non-exact Fraction string at {path}:{lineno}")
+    elif isinstance(arg, ast.Starred):
+        _check_fraction_arg_node(arg.value, path, lineno)
+    elif isinstance(arg, (ast.List, ast.Tuple)):
+        for elt in arg.elts:
+            _check_fraction_arg_node(elt, path, lineno)
+
+
+def _scan_ast_pure_q(
+    tree: ast.AST,
+    path: str,
+    fraction_aliases: set[str],
+    banned_call_aliases: set[str],
+) -> None:
+    banned_call_attrs = tuple(BANNED_PYTHON_CALL_NAMES)
+    for sub in ast.walk(tree):
+        lineno = sub.lineno if hasattr(sub, "lineno") else 1
         if isinstance(sub, ast.Constant) and isinstance(sub.value, (float, complex)):
-            raise S216VerificationError("AST_FLOAT_LITERAL", f"Float/complex literal at {path}:{sub.lineno}")
+            raise S216VerificationError("AST_FLOAT_LITERAL", f"Float/complex literal at {path}:{lineno}")
         if isinstance(sub, ast.BinOp) and isinstance(sub.op, ast.Div):
-            raise S216VerificationError("AST_DIV_OP", f"True division `/` forbidden at {path}:{sub.lineno}")
+            raise S216VerificationError("AST_DIV_OP", f"True division `/` forbidden at {path}:{lineno}")
         if isinstance(sub, ast.BinOp) and isinstance(sub.op, ast.Pow):
-            raise S216VerificationError("AST_POW_OP", f"Exponentiation `**` forbidden at {path}:{sub.lineno}")
+            raise S216VerificationError("AST_POW_OP", f"Exponentiation `**` forbidden at {path}:{lineno}")
         if isinstance(sub, ast.AugAssign) and isinstance(sub.op, (ast.Div, ast.Pow)):
             code = "AST_DIV_OP" if isinstance(sub.op, ast.Div) else "AST_POW_OP"
-            raise S216VerificationError(code, f"Augmented `/=` or `**=` forbidden at {path}:{sub.lineno}")
+            raise S216VerificationError(code, f"Augmented `/=` or `**=` forbidden at {path}:{lineno}")
         if isinstance(sub, ast.Name) and sub.id in BANNED_PYTHON_REFLECTION_NAMES:
-            raise S216VerificationError("AST_REFLECTION", f"Banned reflection name {sub.id} at {path}:{sub.lineno}")
+            raise S216VerificationError("AST_REFLECTION", f"Banned reflection name {sub.id} at {path}:{lineno}")
         if isinstance(sub, ast.Attribute) and sub.attr in BANNED_PYTHON_REFLECTION_NAMES:
-            raise S216VerificationError("AST_REFLECTION_ATTR", f"Banned reflection attr {sub.attr} at {path}:{sub.lineno}")
-        if isinstance(sub, ast.Attribute) and sub.attr == "__new__" and isinstance(sub.value, ast.Name) and sub.value.id == "Fraction":
-            raise S216VerificationError("AST_FRACTION_NEW", f"Fraction.__new__ forbidden at {path}:{sub.lineno}")
+            raise S216VerificationError("AST_REFLECTION_ATTR", f"Banned reflection attr {sub.attr} at {path}:{lineno}")
+        if isinstance(sub, ast.Attribute) and sub.attr == "__new__" and _expr_refs_any(sub.value, fraction_aliases, ("Fraction",)):
+            raise S216VerificationError("AST_FRACTION_NEW", f"Fraction.__new__ forbidden at {path}:{lineno}")
         if isinstance(sub, ast.Call):
             if isinstance(sub.func, ast.Name):
-                if sub.func.id in BANNED_PYTHON_CALL_NAMES:
-                    raise S216VerificationError("AST_BANNED_CALL", f"Banned call {sub.func.id} at {path}:{sub.lineno}")
-                if sub.func.id == "Fraction":
-                    for arg in list(sub.args) + [kw.value for kw in sub.keywords]:
-                        if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
-                            if NON_EXACT_FRACTION_STR_RE.search(arg.value) is not None:
-                                raise S216VerificationError("AST_FRACTION_FLOAT_STR", f"Non-exact Fraction string at {path}:{fallback_line}")
-            elif isinstance(sub.func, ast.Attribute) and sub.func.attr in BANNED_PYTHON_CALL_NAMES:
-                is_re_compile = (
-                    sub.func.attr == "compile"
-                    and isinstance(sub.func.value, ast.Name)
-                    and sub.func.value.id == "re"
-                )
-                if not is_re_compile:
-                    raise S216VerificationError("AST_BANNED_METHOD", f"Banned method {sub.func.attr} at {path}:{sub.lineno}")
+                if sub.func.id in banned_call_aliases:
+                    raise S216VerificationError("AST_BANNED_CALL", f"Banned call {sub.func.id} at {path}:{lineno}")
+            elif isinstance(sub.func, ast.Attribute):
+                if sub.func.attr in banned_call_aliases:
+                    is_re_compile = (
+                        sub.func.attr == "compile"
+                        and isinstance(sub.func.value, ast.Name)
+                        and sub.func.value.id == "re"
+                    )
+                    if not is_re_compile:
+                        raise S216VerificationError("AST_BANNED_METHOD", f"Banned method {sub.func.attr} at {path}:{lineno}")
+            elif _expr_refs_any(sub.func, banned_call_aliases, banned_call_attrs):
+                raise S216VerificationError("AST_BANNED_CALL", f"Banned indirect call at {path}:{lineno}")
+
+            if _expr_refs_any(sub.func, fraction_aliases, ("Fraction",)):
+                for arg in list(sub.args) + [kw.value for kw in sub.keywords]:
+                    _check_fraction_arg_node(arg, path, lineno)
 
 
 def audit_python_source_ast(src: str, path_label: str = "verify_s216_exact.py") -> dict[str, Any]:
@@ -345,6 +429,10 @@ def audit_python_source_ast(src: str, path_label: str = "verify_s216_exact.py") 
                 raise S216VerificationError("AST_DUP_DEF", f"Duplicate top-level def {stmt.name} at {path_label}:{stmt.lineno}")
             top_defs.add(stmt.name)
 
+    fraction_aliases: set[str] = {"Fraction"}
+    banned_call_aliases: set[str] = set(BANNED_PYTHON_CALL_NAMES)
+    assign_edges: list[tuple[list[str], ast.AST]] = []
+
     for node in ast.walk(tree):
         if isinstance(node, ast.Assert):
             raise S216VerificationError("AST_BARE_ASSERT", f"Bare assert forbidden at {path_label}:{node.lineno}")
@@ -357,8 +445,42 @@ def audit_python_source_ast(src: str, path_label: str = "verify_s216_exact.py") 
             mod = (node.module or "").split(".")[0]
             if mod in BANNED_PYTHON_MODULES:
                 raise S216VerificationError("AST_BANNED_IMPORT", f"Banned import-from {node.module} at {path_label}:{node.lineno}")
-        if isinstance(node, (ast.Expr, ast.Assign, ast.AugAssign, ast.AnnAssign, ast.Return, ast.If, ast.NamedExpr, ast.Subscript)):
-            _scan_expr_pure_q(node, path_label, node.lineno)
+            if node.module == "fractions":
+                for alias in node.names:
+                    if alias.name == "*":
+                        raise S216VerificationError("AST_BANNED_IMPORT", f"Star import from fractions forbidden at {path_label}:{node.lineno}")
+                    if alias.name == "Fraction":
+                        fraction_aliases.add(alias.asname or "Fraction")
+        if isinstance(node, ast.Assign):
+            targets: list[str] = []
+            for t in node.targets:
+                targets.extend(_collect_store_names(t))
+            if targets:
+                assign_edges.append((targets, node.value))
+        elif isinstance(node, ast.AnnAssign) and node.value is not None:
+            targets = _collect_store_names(node.target)
+            if targets:
+                assign_edges.append((targets, node.value))
+        elif isinstance(node, ast.NamedExpr):
+            assign_edges.append(([node.target.id], node.value))
+
+    banned_attrs = tuple(BANNED_PYTHON_CALL_NAMES)
+    changed = True
+    while changed:
+        changed = False
+        for targets, val_node in assign_edges:
+            if _expr_refs_any(val_node, fraction_aliases, ("Fraction",)):
+                for name in targets:
+                    if name not in fraction_aliases:
+                        fraction_aliases.add(name)
+                        changed = True
+            if _expr_refs_any(val_node, banned_call_aliases, banned_attrs):
+                for name in targets:
+                    if name not in banned_call_aliases:
+                        banned_call_aliases.add(name)
+                        changed = True
+
+    _scan_ast_pure_q(tree, path_label, fraction_aliases, banned_call_aliases)
 
     return {
         "asserts": 0,
@@ -376,7 +498,8 @@ def verify_repo_hygiene(root: str) -> dict[str, Any]:
     pycache_items: list[str] = []
     crlf_files: list[str] = []
     leak_files: list[str] = []
-    scanned = 0
+    total_scanned = 0
+    static_scanned = 0
     for cur_root, dirs, files in os.walk(root):
         for d in dirs:
             if d == "__pycache__":
@@ -388,11 +511,12 @@ def verify_repo_hygiene(root: str) -> dict[str, Any]:
                 pycache_items.append(rel)
                 continue
             raw = read_bytes(fpath)
+            total_scanned += 1
             if rel not in (VERDICT_FILENAME, REPORT_FILENAME):
-                scanned += 1
-            if raw.startswith(b"\x7fELF"):
+                static_scanned += 1
+            if ELF_MAGIC in raw or raw.startswith(AR_MAGIC):
                 elf_files.append(rel)
-            if b"\r\n" in raw:
+            if b"\r" in raw:
                 crlf_files.append(rel)
             try:
                 text = raw.decode("utf-8")
@@ -403,14 +527,15 @@ def verify_repo_hygiene(root: str) -> dict[str, Any]:
 
     require_ok(len(elf_files) == 0, "HYGIENE_ELF_FOUND", f"Unexpected ELF files in track dir: {elf_files}")
     require_ok(len(pycache_items) == 0, "HYGIENE_PYCACHE", f"Unexpected pycache files: {pycache_items}")
-    require_ok(len(crlf_files) == 0, "HYGIENE_CRLF", f"CRLF line endings found: {crlf_files}")
+    require_ok(len(crlf_files) == 0, "HYGIENE_CRLF", f"CR/CRLF line endings found: {crlf_files}")
     require_ok(len(leak_files) == 0, "HYGIENE_HOST_LEAK", f"Host home path leak found: {leak_files}")
     return {
         "crlf_count": 0,
         "elf_count": 0,
-        "files_scanned": scanned,
+        "files_scanned": total_scanned,
         "host_leak_count": 0,
         "pycache_count": 0,
+        "static_files_scanned": static_scanned,
     }
 
 
@@ -421,17 +546,80 @@ def extract_prereg_config(prereg_text: str) -> dict[str, Any]:
     require_ok(isinstance(cfg, dict), "PREREG_JSON_DICT", "PREREGISTRATION JSON block must be an object")
     require_ok(cfg.get("track") == "S216", "PREREG_TRACK", "Unexpected prereg track")
     require_ok(cfg.get("experiment") == "EXP-Q99b", "PREREG_EXP", "Unexpected prereg experiment")
-    require_ok(cfg.get("expected_r5_controls") == 20, "PREREG_R5_COUNT", "Expected 20 R5 controls")
+    require_ok(is_strict_int(cfg.get("expected_r5_controls")) and cfg["expected_r5_controls"] == 20, "PREREG_R5_COUNT", "Expected 20 R5 controls")
     r5_list = cfg.get("r5_controls")
-    require_ok(isinstance(r5_list, list) and len(r5_list) == 20, "PREREG_R5_LIST", "Expected 20 R5 control names")
+    require_ok(
+        isinstance(r5_list, list)
+        and len(r5_list) == 20
+        and len(set(r5_list)) == 20
+        and all(isinstance(x, str) and len(x) > 0 for x in r5_list),
+        "PREREG_R5_LIST",
+        "Expected 20 distinct non-empty R5 control names",
+    )
     had_spec = cfg.get("hadamard_spec")
     require_ok(isinstance(had_spec, dict), "PREREG_HAD_SPEC", "Missing hadamard_spec")
     require_ok(had_spec.get("had16_3_s0_vald_q") == "-3/7", "PREREG_VALD_H3", "Expected -3/7 in prereg")
     require_ok(had_spec.get("sylvester_s0_vald_q") == "-1/3", "PREREG_VALD_SYLV", "Expected -1/3 in prereg")
-    require_ok(had_spec.get("cal_seed_16") != had_spec.get("eval_seed_16"), "PREREG_CAL_EVAL_16", "cal_seed_16 must differ from eval_seed_16")
-    require_ok(had_spec.get("cal_seed_256") != had_spec.get("eval_seed_256"), "PREREG_CAL_EVAL_256", "cal_seed_256 must differ from eval_seed_256")
+    for k in (
+        "d_seed_16",
+        "d_seed_256",
+        "cal_blocks_16",
+        "eval_blocks_16",
+        "cal_blocks_256",
+        "eval_blocks_256",
+        "cal_seed_16",
+        "eval_seed_16",
+        "cal_seed_256",
+        "eval_seed_256",
+    ):
+        v = had_spec.get(k)
+        require_ok(is_strict_int(v) and v > 0, "PREREG_HAD_FIELDS", f"Invalid hadamard_spec.{k}")
+    for k, exp_v in (("block_order", 16), ("higher_order", 256), ("grid_denom", 16)):
+        v = had_spec.get(k)
+        require_ok(is_strict_int(v) and v == exp_v, "PREREG_HAD_FIELDS", f"Unexpected hadamard_spec.{k}")
+    s0_cols = had_spec.get("s0_cols")
+    require_ok(
+        isinstance(s0_cols, list) and len(s0_cols) == 6 and all(is_strict_int(c) for c in s0_cols) and s0_cols == [0, 1, 2, 4, 8, 15],
+        "PREREG_HAD_FIELDS",
+        "Unexpected hadamard_spec.s0_cols",
+    )
+    require_ok(had_spec["cal_seed_16"] != had_spec["eval_seed_16"], "PREREG_CAL_EVAL_16", "cal_seed_16 must differ from eval_seed_16")
+    require_ok(had_spec["cal_seed_256"] != had_spec["eval_seed_256"], "PREREG_CAL_EVAL_256", "cal_seed_256 must differ from eval_seed_256")
+
     c_spec = cfg.get("c11_spec")
-    require_ok(isinstance(c_spec, dict) and c_spec.get("maddubs_safe_u_max_s128") == 128, "PREREG_U128", "Expected maddubs_safe_u_max_s128 == 128")
+    require_ok(isinstance(c_spec, dict) and is_strict_int(c_spec.get("maddubs_safe_u_max_s128")) and c_spec["maddubs_safe_u_max_s128"] == 128, "PREREG_U128", "Expected maddubs_safe_u_max_s128 == 128")
+    for k, exp_v in (
+        ("kernel_source", KERNEL_FILENAME),
+        ("freivalds_gf_prime_exp", 61),
+        ("maddubs_unsafe_u_inject", 129),
+        ("split_scale_group_size", 16),
+        ("swar127_min", 1),
+        ("swar127_max", 127),
+        ("require_asan_ubsan_clean", True),
+        ("require_zero_elf_in_track", True),
+    ):
+        require_ok(type(c_spec.get(k)) is type(exp_v) and c_spec.get(k) == exp_v, "PREREG_C_SPEC", f"Unexpected c11_spec.{k}")
+
+    for k, exp_v, code in (
+        ("schema", "aletheia.prereg.w26.s216_had16_avx512_rht.v1", "PREREG_SCHEMA"),
+        ("execution_mode", "cpu_only_pure_q_and_c11_avx512", "PREREG_EXEC_MODE"),
+        ("oracle_class", "exact", "PREREG_ORACLE_CLASS"),
+        ("smith_priority_q", "123/25", "PREREG_SMITH"),
+    ):
+        require_ok(cfg.get(k) == exp_v, code, f"Unexpected {k}")
+    require_ok(isinstance(cfg.get("title"), str) and len(cfg["title"].strip()) > 0, "PREREG_TITLE", "Missing prereg title")
+    kg_spec = cfg.get("kill_gates")
+    req_kg_keys = (
+        "kg1_had16_orth_and_minimax_exact_q",
+        "kg2_anticollapse_and_sqnr_clipping_gain",
+        "kg3_c11_avx512_parity_u128_ubsan_zero_elf",
+        "kg4_pure_q_ast_r5_mutate_parity_audit",
+    )
+    require_ok(
+        isinstance(kg_spec, dict) and all(isinstance(kg_spec.get(k), str) and len(kg_spec[k].strip()) > 0 for k in req_kg_keys),
+        "PREREG_KILL_GATES",
+        "Missing or empty prereg kill_gates descriptions",
+    )
     return cfg
 
 
@@ -507,6 +695,7 @@ def verify_minimax_s0_certificates(
 
     l1_sylv = sum((abs(v) for v in dual_sylv.values()), Fraction(0, 1))
     require_ok(l1_sylv == Fraction(1, 1), "SYLV_DUAL_L1", "Sylvester dual L1 must equal 1")
+    require_ok(all(is_strict_int(r) and 1 <= r <= 15 for r in dual_sylv), "SYLV_DUAL_ROWS", "Sylvester dual rows must lie in 1..15")
     for c in s0_cols:
         col_val = sum((yr * Fraction(sylv_16[r][c], 1) for r, yr in dual_sylv.items()), Fraction(0, 1))
         require_ok(col_val == Fraction(1, 3), "SYLV_DUAL_COL", f"Expected Sylvester dual sum 1/3 at col {c}, got {col_val}")
@@ -550,42 +739,51 @@ def apply_16_2stage_int(
     return apply_16_int(m2, signed)
 
 
+def _dot16_off(row: Sequence[int], vec: Sequence[int], off: int) -> int:
+    return (
+        row[0] * vec[off] + row[1] * vec[off + 1] + row[2] * vec[off + 2] + row[3] * vec[off + 3]
+        + row[4] * vec[off + 4] + row[5] * vec[off + 5] + row[6] * vec[off + 6] + row[7] * vec[off + 7]
+        + row[8] * vec[off + 8] + row[9] * vec[off + 9] + row[10] * vec[off + 10] + row[11] * vec[off + 11]
+        + row[12] * vec[off + 12] + row[13] * vec[off + 13] + row[14] * vec[off + 14] + row[15] * vec[off + 15]
+    )
+
+
+def apply_256_1stage_int(mat: Sequence[Sequence[int]], vec: Sequence[int]) -> list[int]:
+    """Compute exact (mat (x) mat) * vec (norm factor 256)."""
+    tmp = [0] * 256
+    for r in range(16):
+        off = r * 16
+        for c in range(16):
+            tmp[off + c] = _dot16_off(mat[c], vec, off)
+    out = [0] * 256
+    for r in range(16):
+        r0, r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11, r12, r13, r14, r15 = mat[r]
+        off = r * 16
+        for c in range(16):
+            out[off + c] = (
+                r0 * tmp[c] + r1 * tmp[16 + c] + r2 * tmp[32 + c] + r3 * tmp[48 + c]
+                + r4 * tmp[64 + c] + r5 * tmp[80 + c] + r6 * tmp[96 + c] + r7 * tmp[112 + c]
+                + r8 * tmp[128 + c] + r9 * tmp[144 + c] + r10 * tmp[160 + c] + r11 * tmp[176 + c]
+                + r12 * tmp[192 + c] + r13 * tmp[208 + c] + r14 * tmp[224 + c] + r15 * tmp[240 + c]
+            )
+    return out
+
+
 def apply_256_factorized_int(
     m_outer: Sequence[Sequence[int]],
     d256: Sequence[int],
     m_inner: Sequence[Sequence[int]],
     vec: Sequence[int],
 ) -> list[int]:
-    """Compute exact (M_outer (x) M_outer) * diag(d256) * (I_16 (x) M_inner) * vec (norm factor 64)."""
+    """Compute exact (M_outer (x) M_outer) * diag(d256) * (I_16 (x) M_inner) * vec (norm factor 4096)."""
     for dv in d256:
         require_ok(dv == 1 or dv == -1, "DIAG_D256_ENTRY", f"Diagonal D256 entry must be +-1, got {dv}")
     u = [0] * 256
     for blk in range(16):
         off = blk * 16
         for i in range(16):
-            row = m_inner[i]
-            acc = 0
-            for j in range(16):
-                acc += row[j] * vec[off + j]
-            u[off + i] = d256[off + i] * acc
-    tmp = [0] * 256
-    for r in range(16):
-        off = r * 16
-        for c in range(16):
-            row = m_outer[c]
-            acc = 0
-            for k in range(16):
-                acc += row[k] * u[off + k]
-            tmp[off + c] = acc
-    out = [0] * 256
-    for r in range(16):
-        row = m_outer[r]
-        for c in range(16):
-            acc = 0
-            for k in range(16):
-                acc += row[k] * tmp[k * 16 + c]
-            out[r * 16 + c] = acc
-    return out
+            u[off + i] = d256[off + i] * _dot16_off(m_inner[i], vec, off)
+    return apply_256_1stage_int(m_outer, u)
 
 
 def check_parseval_int(vec: Sequence[int], out: Sequence[int], factor: int, code: str) -> None:
@@ -610,21 +808,90 @@ def check_anticollapse_metrics(
     *,
     mean_sylv_16: Fraction,
     mean_h3_16: Fraction,
-    non_collapse_count_h3: int,
+    non_collapse_rows_h3: Sequence[int],
     sylv_2stage_id_collapsed: bool,
     max_e_2s_crest_sq: Fraction,
+    uns_ek_max_csq: Fraction,
+    uns_ek_min_nz: int,
+    anti_ek_max_csq: Fraction,
+    anti_ek_min_nz: int,
     uns_strided_max_csq: Fraction,
     uns_strided_min_nz: int,
     anti_strided_max_csq: Fraction,
     anti_strided_min_nz: int,
+    uns_1stage_global_max_csq: Fraction,
+    uns_1stage_global_min_nz: int,
+    anti_global_max_csq: Fraction,
+    anti_global_min_nz: int,
 ) -> None:
     require_ok(mean_sylv_16 == Fraction(16, 1), "SYLV_16_CREST", f"Expected mean Sylv crest^2 == 16, got {mean_sylv_16}")
     require_ok(mean_h3_16 == Fraction(43, 4), "HAD3_16_CREST", f"Expected mean Had16.3 crest^2 == 43/4, got {mean_h3_16}")
-    require_ok(non_collapse_count_h3 == 7, "HAD3_NON_COLLAPSE_CNT", f"Expected 7 non-collapsing Walsh rows, got {non_collapse_count_h3}")
+    require_ok(
+        list(non_collapse_rows_h3) == [9, 10, 11, 12, 13, 14, 15],
+        "HAD3_NON_COLLAPSE_CNT",
+        f"Expected non-collapsing Walsh rows [9..15], got {list(non_collapse_rows_h3)}",
+    )
     require_ok(sylv_2stage_id_collapsed is True, "SYLV_2STAGE_ID_COLLAPSE", "Unsigned 2-stage Sylvester did not collapse to 16*I")
     require_ok(max_e_2s_crest_sq < Fraction(16, 1), "HAD3_D_HS_E_COLLAPSE", f"Expected Had3*D*H16 crest^2 < 16 on e_k, got {max_e_2s_crest_sq}")
-    require_ok(uns_strided_max_csq == Fraction(256, 1) and uns_strided_min_nz == 1, "UNSIG_256_COLLAPSE_TRAP", "Expected unsigned 256 strided collapse crest^2 == 256")
-    require_ok(anti_strided_max_csq < Fraction(16, 1) and anti_strided_min_nz > 64, "ANTI_256_DISPERSION", f"Expected anti-collapse crest^2 < 16, got {anti_strided_max_csq}")
+    require_ok(
+        uns_ek_max_csq == Fraction(16, 1) and uns_ek_min_nz == 16,
+        "UNSIG_256_EK_TRAP",
+        f"Expected unsigned 256 e_k collapse (nz=16, csq=16), got ({uns_ek_min_nz}, {uns_ek_max_csq})",
+    )
+    require_ok(
+        uns_strided_max_csq == Fraction(256, 1) and uns_strided_min_nz == 1,
+        "UNSIG_256_COLLAPSE_TRAP",
+        "Expected unsigned 256 strided collapse crest^2 == 256",
+    )
+    require_ok(
+        uns_1stage_global_max_csq == Fraction(256, 1) and uns_1stage_global_min_nz == 1,
+        "UNSIG_256_GLOBAL_TRAP",
+        "Expected unsigned 1-stage 256 global Walsh collapse crest^2 == 256",
+    )
+    for label, anti_csq, anti_nz in (
+        ("e_k", anti_ek_max_csq, anti_ek_min_nz),
+        ("strided_walsh", anti_strided_max_csq, anti_strided_min_nz),
+        ("global_walsh", anti_global_max_csq, anti_global_min_nz),
+    ):
+        require_ok(
+            anti_csq < Fraction(16, 1) and anti_nz > 64,
+            "ANTI_256_DISPERSION",
+            f"Expected anti-collapse {label} crest^2 < 16 and nz > 64, got ({anti_csq}, {anti_nz})",
+        )
+
+
+def _eval_256_pair_stats(
+    had_16_3: Sequence[Sequence[int]],
+    d256: Sequence[int],
+    sylv_16: Sequence[Sequence[int]],
+    ones256: Sequence[int],
+    vectors: Sequence[Sequence[int]],
+    norm_l2_in: int,
+) -> tuple[int, Fraction, int, Fraction]:
+    uns_min_nz = 256
+    anti_min_nz = 256
+    uns_max_csq = Fraction(0, 1)
+    anti_max_csq = Fraction(0, 1)
+    for x in vectors:
+        yu = apply_256_factorized_int(sylv_16, ones256, sylv_16, x)
+        ya = apply_256_factorized_int(had_16_3, d256, sylv_16, x)
+        check_parseval_int(x, yu, 4096, "ORTH_PARSEVAL")
+        check_parseval_int(x, ya, 4096, "ORTH_PARSEVAL")
+        nzu = sum(1 for v in yu if v != 0)
+        nza = sum(1 for v in ya if v != 0)
+        if nzu < uns_min_nz:
+            uns_min_nz = nzu
+        if nza < anti_min_nz:
+            anti_min_nz = nza
+        mu = max((-v if v < 0 else v) for v in yu)
+        ma = max((-v if v < 0 else v) for v in ya)
+        cu = Fraction(256 * mu * mu, 4096 * norm_l2_in)
+        ca = Fraction(256 * ma * ma, 4096 * norm_l2_in)
+        if cu > uns_max_csq:
+            uns_max_csq = cu
+        if ca > anti_max_csq:
+            anti_max_csq = ca
+    return uns_min_nz, uns_max_csq, anti_min_nz, anti_max_csq
 
 
 def verify_anticollapse_q(
@@ -640,7 +907,7 @@ def verify_anticollapse_q(
     sylv_walsh_crest_sq: list[Fraction] = []
     h3_walsh_crest_sq: list[Fraction] = []
     h3dhs_walsh_crest_sq: list[Fraction] = []
-    non_collapse_count_h3 = 0
+    non_collapse_rows_h3: list[int] = []
     for k in range(16):
         w = sylv_16[k]
         l2_x = sum(v * v for v in w)
@@ -658,12 +925,14 @@ def verify_anticollapse_q(
         h3_walsh_crest_sq.append(c_3)
         h3dhs_walsh_crest_sq.append(c_2s)
         if c_3 < c_s:
-            non_collapse_count_h3 += 1
+            non_collapse_rows_h3.append(k)
 
-    mean_sylv_16 = Fraction(sum((c * 16 for c in sylv_walsh_crest_sq), Fraction(0, 1)).numerator, 256)
+    mean_sylv_16 = sum(sylv_walsh_crest_sq, Fraction(0, 1)) * Fraction(1, 16)
     mean_h3_16 = sum(h3_walsh_crest_sq, Fraction(0, 1)) * Fraction(1, 16)
 
     max_e_2s_crest_sq = Fraction(0, 1)
+    max_e_2s_abs = 0
+    ek_crest_le_2_count = 0
     sylv_2stage_id_collapsed = True
     for k in range(16):
         ek = [1 if i == k else 0 for i in range(16)]
@@ -673,62 +942,99 @@ def verify_anticollapse_q(
         y32 = apply_16_2stage_int(had_16_3, d16, sylv_16, ek)
         mx = max(abs(v) for v in y32)
         csq = Fraction(16 * mx * mx, 256)
+        if csq <= Fraction(4, 1):
+            ek_crest_le_2_count += 1
+        if mx > max_e_2s_abs:
+            max_e_2s_abs = mx
         if csq > max_e_2s_crest_sq:
             max_e_2s_crest_sq = csq
 
     check_unsig_256_identity(sylv_16)
 
-    uns_strided_max_csq = Fraction(0, 1)
-    anti_strided_max_csq = Fraction(0, 1)
-    uns_strided_min_nz = 256
-    anti_strided_min_nz = 256
-    for p in range(16):
-        for q in (0, 5, 15):
-            x = [sylv_16[p][i >> 4] if (i & 15) == q else 0 for i in range(256)]
-            yu = apply_256_factorized_int(sylv_16, ones256, sylv_16, x)
-            ya = apply_256_factorized_int(had_16_3, d256, sylv_16, x)
-            check_parseval_int(x, ya, 4096, "ORTH_PARSEVAL")
-            nzu = sum(1 for v in yu if v != 0)
-            nza = sum(1 for v in ya if v != 0)
-            if nzu < uns_strided_min_nz:
-                uns_strided_min_nz = nzu
-            if nza < anti_strided_min_nz:
-                anti_strided_min_nz = nza
-            mu = max(abs(v) for v in yu)
-            ma = max(abs(v) for v in ya)
-            cu = Fraction(256 * mu * mu, 4096 * 16)
-            ca = Fraction(256 * ma * ma, 4096 * 16)
-            if cu > uns_strided_max_csq:
-                uns_strided_max_csq = cu
-            if ca > anti_strided_max_csq:
-                anti_strided_max_csq = ca
+    # All 768 256-D test vectors: 256 e_k + 256 strided Walsh + 256 global Walsh
+    ek_vecs = [[1 if i == col else 0 for i in range(256)] for col in range(256)]
+    uns_ek_min_nz, uns_ek_max_csq, anti_ek_min_nz, anti_ek_max_csq = _eval_256_pair_stats(
+        had_16_3, d256, sylv_16, ones256, ek_vecs, 1
+    )
+
+    strided_vecs = [
+        [sylv_16[p][i >> 4] if (i & 15) == q else 0 for i in range(256)]
+        for p in range(16)
+        for q in range(16)
+    ]
+    uns_strided_min_nz, uns_strided_max_csq, anti_strided_min_nz, anti_strided_max_csq = _eval_256_pair_stats(
+        had_16_3, d256, sylv_16, ones256, strided_vecs, 16
+    )
+
+    global_vecs = [
+        [sylv_16[p][i >> 4] * sylv_16[q][i & 15] for i in range(256)]
+        for p in range(16)
+        for q in range(16)
+    ]
+    uns_gl_min_nz, uns_gl_max_csq, anti_gl_min_nz, anti_gl_max_csq = _eval_256_pair_stats(
+        had_16_3, d256, sylv_16, ones256, global_vecs, 256
+    )
+    uns_1stage_global_min_nz = 256
+    uns_1stage_global_max_csq = Fraction(0, 1)
+    for x in global_vecs:
+        y1 = apply_256_1stage_int(sylv_16, x)
+        check_parseval_int(x, y1, 256, "ORTH_PARSEVAL")
+        nz1 = sum(1 for v in y1 if v != 0)
+        if nz1 < uns_1stage_global_min_nz:
+            uns_1stage_global_min_nz = nz1
+        m1 = max((-v if v < 0 else v) for v in y1)
+        c1 = Fraction(256 * m1 * m1, 256 * 256)
+        if c1 > uns_1stage_global_max_csq:
+            uns_1stage_global_max_csq = c1
 
     check_anticollapse_metrics(
         mean_sylv_16=mean_sylv_16,
         mean_h3_16=mean_h3_16,
-        non_collapse_count_h3=non_collapse_count_h3,
+        non_collapse_rows_h3=non_collapse_rows_h3,
         sylv_2stage_id_collapsed=sylv_2stage_id_collapsed,
         max_e_2s_crest_sq=max_e_2s_crest_sq,
+        uns_ek_max_csq=uns_ek_max_csq,
+        uns_ek_min_nz=uns_ek_min_nz,
+        anti_ek_max_csq=anti_ek_max_csq,
+        anti_ek_min_nz=anti_ek_min_nz,
         uns_strided_max_csq=uns_strided_max_csq,
         uns_strided_min_nz=uns_strided_min_nz,
         anti_strided_max_csq=anti_strided_max_csq,
         anti_strided_min_nz=anti_strided_min_nz,
+        uns_1stage_global_max_csq=uns_1stage_global_max_csq,
+        uns_1stage_global_min_nz=uns_1stage_global_min_nz,
+        anti_global_max_csq=anti_gl_max_csq,
+        anti_global_min_nz=anti_gl_min_nz,
     )
 
     return {
         "dim16": {
-            "had16_3_non_collapsing_walsh_rows": non_collapse_count_h3,
-            "had16_3_walsh_mean_crest_sq_q": str(mean_h3_16),
-            "sylvester_walsh_mean_crest_sq_q": str(mean_sylv_16),
+            "had16_3_d_h16_ek_crest_le_2_count": ek_crest_le_2_count,
+            "had16_3_d_h16_max_ek_crest_q": str(Fraction(max_e_2s_abs, 4)),
             "had16_3_d_h16_max_ek_crest_sq_q": str(max_e_2s_crest_sq),
             "had16_3_d_h16_walsh_max_crest_sq_q": str(max(h3dhs_walsh_crest_sq)),
+            "had16_3_non_collapsing_walsh_row_indices": non_collapse_rows_h3,
+            "had16_3_non_collapsing_walsh_rows": len(non_collapse_rows_h3),
+            "had16_3_walsh_mean_crest_sq_q": str(mean_h3_16),
+            "sylvester_walsh_mean_crest_sq_q": str(mean_sylv_16),
         },
         "dim256": {
+            "had16_3_256_d_h16_ek_max_crest_sq_q": str(anti_ek_max_csq),
+            "had16_3_256_d_h16_ek_min_nz": anti_ek_min_nz,
+            "had16_3_256_d_h16_global_max_crest_sq_q": str(anti_gl_max_csq),
+            "had16_3_256_d_h16_global_min_nz": anti_gl_min_nz,
+            "had16_3_256_d_h16_strided_max_crest_sq_q": str(anti_strided_max_csq),
+            "had16_3_256_d_h16_strided_min_nz": anti_strided_min_nz,
+            "total_cases_verified": 768,
+            "unsigned_1stage_global_max_crest_sq_q": str(uns_1stage_global_max_csq),
+            "unsigned_1stage_global_min_nz": uns_1stage_global_min_nz,
+            "unsigned_2stage_ek_max_crest_sq_q": str(uns_ek_max_csq),
+            "unsigned_2stage_ek_min_nz": uns_ek_min_nz,
+            "unsigned_2stage_global_max_crest_sq_q": str(uns_gl_max_csq),
+            "unsigned_2stage_global_min_nz": uns_gl_min_nz,
             "unsigned_h256_o_h16_eq_16_kron_h16_i16": True,
             "unsigned_strided_max_crest_sq_q": str(uns_strided_max_csq),
             "unsigned_strided_min_nz": uns_strided_min_nz,
-            "had16_3_256_d_h16_strided_max_crest_sq_q": str(anti_strided_max_csq),
-            "had16_3_256_d_h16_strided_min_nz": anti_strided_min_nz,
         },
     }
 
@@ -750,7 +1056,7 @@ def gen_activation_blocks_int16(seed: int, n_blocks: int, dim: int) -> list[list
             for j in range(dim):
                 vec[j] += 128 * SYLVESTER_H16_INT[row][j & 15]
         elif mode == 1:
-            # Sparse heavy spikes (1.5x and -1.125x in 1/16 units = 384 and -288)
+            # Sparse heavy spikes (+384 and -288 in 1/16 units = +24 and -18; +1.5x and -1.125x of 256)
             rng, r1 = splitmix64_next(rng)
             k1 = int(r1 % dim)
             k2 = (k1 + 5) % dim
@@ -777,8 +1083,14 @@ def eval_split_quant_pretransformed(
 ) -> dict[str, Any]:
     """Exact pure-Q dynamic absmax & cal-calibrated static INT4/INT8 SQNR + clipping on pre-transformed vectors."""
     require_ok(bits == 4 or bits == 8, "QUANT_BITS", f"Expected 4 or 8 bits, got {bits}")
-    qmax = (1 << (bits - 1)) - 1
+    require_ok(len(cal_yt) > 0 and len(eval_yt) > 0, "QUANT_EMPTY_INPUT", "cal_yt and eval_yt must be non-empty")
     dim = len(cal_yt[0])
+    require_ok(dim > 0, "QUANT_EMPTY_DIM", "Vector dimension must be positive")
+    for yt in cal_yt:
+        require_ok(len(yt) == dim, "QUANT_DIM_MISMATCH", "cal_yt row dimension mismatch")
+    for yt in eval_yt:
+        require_ok(len(yt) == dim, "QUANT_DIM_MISMATCH", "eval_yt row dimension mismatch")
+    qmax = (1 << (bits - 1)) - 1
 
     cal_abs_sum = 0
     for yt in cal_yt:
@@ -790,7 +1102,7 @@ def eval_split_quant_pretransformed(
     require_ok(cmax_num > 0, "CAL_ZERO", "Calibration threshold must be positive")
 
     sig_dyn = 0
-    err_dyn_q = Fraction(0, 1)
+    err_dyn_num = 0
     sig_stat = 0
     err_stat_num = 0
     clip_stat_num = 0
@@ -809,8 +1121,8 @@ def eval_split_quant_pretransformed(
                 qd = qmax
             elif qd < -qmax:
                 qd = -qmax
-            diff_d = Fraction(z * qmax - qd * amax, qmax)
-            err_dyn_q += diff_d * diff_d
+            diff_d_num = z * qmax - qd * amax
+            err_dyn_num += diff_d_num * diff_d_num
 
             z_scaled = z * stat_den
             c_scaled = cmax_num * qmax
@@ -832,8 +1144,12 @@ def eval_split_quant_pretransformed(
             err_d = z_scaled - qs * cmax_num
             err_stat_num += err_d * err_d
 
-    dyn_snr_q = Fraction(sig_dyn * err_dyn_q.denominator, err_dyn_q.numerator)
     stat_sig_scaled = sig_stat * stat_den_sq
+    require_ok(sig_dyn > 0 and stat_sig_scaled > 0, "QUANT_ZERO_SIGNAL", "Evaluation signal energy must be positive")
+    require_ok(err_dyn_num > 0, "QUANT_ZERO_ERR_DYN", "Dynamic quantization error must be positive")
+    require_ok(err_stat_num > 0, "QUANT_ZERO_ERR_STAT", "Static quantization error must be positive")
+
+    dyn_snr_q = Fraction(sig_dyn * qmax * qmax, err_dyn_num)
     stat_snr_q = Fraction(stat_sig_scaled, err_stat_num)
     clip_frac_q = Fraction(clip_stat_num, stat_sig_scaled)
     dyn_cdb = floor_centi_db(dyn_snr_q.numerator, dyn_snr_q.denominator)
@@ -876,12 +1192,21 @@ def check_cal_eval_gains(res16: dict[str, Any], res256: dict[str, Any]) -> None:
         "QUANT_16_INT8_GAIN",
         "Had.16.3 / 2-stage INT8 SQNR must beat Sylvester H_16",
     )
+    for arm in ("had16_3", "had16_3_d_h16"):
+        for bits_key in ("int4", "int8"):
+            arm_clip = parse_exact_fraction_str(res16[arm][bits_key]["clip_frac_q"], "QUANT_16_CLIP")
+            sylv_clip = parse_exact_fraction_str(res16["sylvester_h16"][bits_key]["clip_frac_q"], "QUANT_16_CLIP")
+            require_ok(arm_clip < sylv_clip, "QUANT_16_CLIP", f"16D {arm}.{bits_key} clip_frac must beat Sylvester H_16")
     require_ok(
         res256["had16_3_256_d_h16"]["int4"]["static_sqnr_cdb"] > res256["unsigned_h256_o_h16"]["int4"]["static_sqnr_cdb"]
         and res256["had16_3_256_d_h16"]["int8"]["dyn_sqnr_cdb"] > res256["unsigned_h256_o_h16"]["int8"]["dyn_sqnr_cdb"],
         "QUANT_256_GAIN",
         "Had.16.3_256 * D * H_16 must beat collapsed unsigned H_256 o H_16",
     )
+    for bits_key in ("int4", "int8"):
+        anti_clip = parse_exact_fraction_str(res256["had16_3_256_d_h16"][bits_key]["clip_frac_q"], "QUANT_256_CLIP")
+        uns_clip = parse_exact_fraction_str(res256["unsigned_h256_o_h16"][bits_key]["clip_frac_q"], "QUANT_256_CLIP")
+        require_ok(anti_clip < uns_clip, "QUANT_256_CLIP", f"256D {bits_key} clip_frac must beat unsigned H_256 o H_16")
 
 
 def verify_cal_eval_quant_suite(had_spec: dict[str, Any]) -> dict[str, Any]:
@@ -938,8 +1263,108 @@ def verify_cal_eval_quant_suite(had_spec: dict[str, Any]) -> dict[str, Any]:
 # Pillar 2: Pure-Q u <= 128 Proof, Oracle Checksums & C11/AVX-512 Parity
 # ---------------------------------------------------------------------------
 
-def verify_u128_and_oracle_exact(u_max_expected: int = 128) -> dict[str, Any]:
-    """Exhaustive pure-integer proof of VPMADDUBSW u <= 128 safety & Python oracle checksums."""
+def _verify_freivalds_gf61_oracle(
+    gf_prime_exp: int,
+    *,
+    expected_faults: int = 64,
+    corrupt_y: bool = False,
+) -> tuple[list[int], list[int], list[int], list[int]]:
+    gf_p = (1 << gf_prime_exp) - 1
+    f_rng = 0x5216F61B
+    fm, fk, fb, fg = 64, 128, 16, 8
+    f_w: list[list[int]] = []
+    f_wsc: list[list[int]] = []
+    for _m in range(fm):
+        row_w: list[int] = []
+        for _k in range(fk):
+            f_rng, r = splitmix64_next(f_rng)
+            row_w.append(int(r % 255) - 127)
+        row_sc: list[int] = []
+        for _g in range(fg):
+            f_rng, r = splitmix64_next(f_rng)
+            row_sc.append(int(r % 15) + 1)
+        f_w.append(row_w)
+        f_wsc.append(row_sc)
+
+    f_x: list[list[int]] = []
+    f_xsc: list[list[int]] = []
+    for _b in range(fb):
+        row_x: list[int] = []
+        for _k in range(fk):
+            f_rng, r = splitmix64_next(f_rng)
+            row_x.append(int(r % 129))
+        row_sc_x: list[int] = []
+        for _g in range(fg):
+            f_rng, r = splitmix64_next(f_rng)
+            row_sc_x.append(int(r % 15) + 1)
+        f_x.append(row_x)
+        f_xsc.append(row_sc_x)
+
+    f_y: list[list[int]] = []
+    for m_idx in range(fm):
+        wm = f_w[m_idx]
+        wsm = f_wsc[m_idx]
+        y_row: list[int] = []
+        for b_idx in range(fb):
+            xb = f_x[b_idx]
+            xsb = f_xsc[b_idx]
+            tot = 0
+            for g_idx in range(fg):
+                off = g_idx * 16
+                gdot = sum(xb[off + j] * wm[off + j] for j in range(16))
+                tot += gdot * xsb[g_idx] * wsm[g_idx]
+            y_row.append(tot)
+        f_y.append(y_row)
+    if corrupt_y:
+        f_y[0][0] += 1
+
+    r1: list[int] = []
+    r2: list[int] = []
+    for _m in range(fm):
+        f_rng, ra = splitmix64_next(f_rng)
+        r1.append(int(ra % (gf_p - 1)) + 1)
+        f_rng, rb = splitmix64_next(f_rng)
+        r2.append(int(rb % (gf_p - 1)) + 1)
+
+    rw1 = [
+        sum(r1[m_idx] * (f_w[m_idx][k_idx] * f_wsc[m_idx][k_idx >> 4]) for m_idx in range(fm)) % gf_p
+        for k_idx in range(fk)
+    ]
+    rw2 = [
+        sum(r2[m_idx] * (f_w[m_idx][k_idx] * f_wsc[m_idx][k_idx >> 4]) for m_idx in range(fm)) % gf_p
+        for k_idx in range(fk)
+    ]
+    rhs1 = [
+        sum(rw1[k_idx] * (f_x[b_idx][k_idx] * f_xsc[b_idx][k_idx >> 4]) for k_idx in range(fk)) % gf_p
+        for b_idx in range(fb)
+    ]
+    rhs2 = [
+        sum(rw2[k_idx] * (f_x[b_idx][k_idx] * f_xsc[b_idx][k_idx >> 4]) for k_idx in range(fk)) % gf_p
+        for b_idx in range(fb)
+    ]
+    lhs1 = [sum(r1[m_idx] * f_y[m_idx][b_idx] for m_idx in range(fm)) % gf_p for b_idx in range(fb)]
+    lhs2 = [sum(r2[m_idx] * f_y[m_idx][b_idx] for m_idx in range(fm)) % gf_p for b_idx in range(fb)]
+    require_ok(lhs1 == rhs1 and lhs2 == rhs2, "FREIVALDS_ORACLE_PARITY", "Python GF(2^61-1) Freivalds clean check failed")
+
+    py_detected = 0
+    for t in range(64):
+        f_rng, r_m = splitmix64_next(f_rng)
+        mr = int(r_m % fm)
+        f_rng, r_b = splitmix64_next(f_rng)
+        mb = int(r_b % fb)
+        f_rng, r_d = splitmix64_next(f_rng)
+        delta = int((r_d & 0xFFFF) + 1)
+        signed_delta = delta if (t & 1) == 1 else -delta
+        l1_fault = (lhs1[mb] + r1[mr] * signed_delta) % gf_p
+        l2_fault = (lhs2[mb] + r2[mr] * signed_delta) % gf_p
+        if l1_fault != rhs1[mb] or l2_fault != rhs2[mb]:
+            py_detected += 1
+    require_ok(py_detected == expected_faults, "FREIVALDS_ORACLE_FAULTS", f"Python Freivalds detected {py_detected}/{expected_faults} faults")
+    return lhs1, lhs2, rhs1, rhs2
+
+
+def verify_u128_and_oracle_exact(u_max_expected: int = 128, gf_prime_exp: int = 61) -> dict[str, Any]:
+    """Exhaustive pure-integer proof of VPMADDUBSW u <= 128 safety & Python oracle checksums + GF(2^61-1)."""
     u_safe_max = 0
     for u_hi in range(256):
         worst_neg = 2 * u_hi * (-128)
@@ -947,6 +1372,7 @@ def verify_u128_and_oracle_exact(u_max_expected: int = 128) -> dict[str, Any]:
         if worst_neg >= -32768 and worst_pos <= 32767:
             u_safe_max = u_hi
     require_ok(is_strict_int(u_max_expected) and u_safe_max == u_max_expected, "UMAX_PROOF", f"Expected safe ceiling {u_max_expected}, got {u_safe_max}")
+    require_ok(is_strict_int(gf_prime_exp) and gf_prime_exp == 61, "GF_PRIME_EXP", f"Expected gf_prime_exp == 61, got {gf_prime_exp}")
 
     u128_neg_exact = 2 * 128 * (-128)
     u129_neg_exact = 2 * 129 * (-128)
@@ -964,8 +1390,24 @@ def verify_u128_and_oracle_exact(u_max_expected: int = 128) -> dict[str, Any]:
         for v in y16:
             had_chk = (had_chk * 1315423911 + (v & MASK32)) & MASK64
 
-    for _ in range(256 + 256):
+    for _ in range(256):
         rng, _ = splitmix64_next(rng)
+
+    # Exact 256-D d256 draws & strided Walsh (p=1, q=0) matching s216_had16_avx512_kernel.c (S216-M5)
+    d256_c: list[int] = []
+    for _ in range(256):
+        rng, r = splitmix64_next(rng)
+        d256_c.append(1 if (r & 1) == 0 else -1)
+    strided_p1_q0 = [SYLVESTER_H16_INT[1][i >> 4] if (i & 15) == 0 else 0 for i in range(256)]
+    y_uns_256 = apply_256_factorized_int(SYLVESTER_H16_INT, [1] * 256, SYLVESTER_H16_INT, strided_p1_q0)
+    y_anti_256 = apply_256_factorized_int(SLOANE_HAD_16_3_INT, d256_c, SYLVESTER_H16_INT, strided_p1_q0)
+    rht256_uns_nz = sum(1 for v in y_uns_256 if v != 0)
+    rht256_uns_max_abs = max((-v if v < 0 else v) for v in y_uns_256)
+    rht256_anti_nz = sum(1 for v in y_anti_256 if v != 0)
+    rht256_anti_max_abs = max((-v if v < 0 else v) for v in y_anti_256)
+    rht256_anti_chk = 0
+    for v in y_anti_256:
+        rht256_anti_chk = (rht256_anti_chk * 1315423911 + (v & MASK64)) & MASK64
 
     split_chk = 0
     for _ in range(256):
@@ -991,8 +1433,21 @@ def verify_u128_and_oracle_exact(u_max_expected: int = 128) -> dict[str, Any]:
 
     swar_valid = 0x7F01402010080402
     swar_neg_expected = ((~swar_valid) & MASK64) + 0x0101010101010101
+
+    lhs1, lhs2, rhs1, rhs2 = _verify_freivalds_gf61_oracle(gf_prime_exp)
+
     return {
+        "freivalds_gf_prime_exp": gf_prime_exp,
+        "freivalds_lhs1": lhs1,
+        "freivalds_lhs2": lhs2,
+        "freivalds_rhs1": rhs1,
+        "freivalds_rhs2": rhs2,
         "had16_3_probe_checksum": f"0x{had_chk:016x}",
+        "rht256_anti_checksum": f"0x{rht256_anti_chk:016x}",
+        "rht256_anti_max_abs": rht256_anti_max_abs,
+        "rht256_anti_nz": rht256_anti_nz,
+        "rht256_uns_max_abs": rht256_uns_max_abs,
+        "rht256_uns_nz": rht256_uns_nz,
         "split_scale16_checksum": f"0x{split_chk:016x}",
         "swar127_valid_neg_hex": f"0x{swar_neg_expected:016x}",
         "u128_worst_neg": u128_neg_exact,
@@ -1003,6 +1458,13 @@ def verify_u128_and_oracle_exact(u_max_expected: int = 128) -> dict[str, Any]:
     }
 
 
+def _require_exact_int_fields(obj: Any, expected: Sequence[tuple[str, int]], code: str, msg: str) -> None:
+    require_ok(isinstance(obj, dict), code, msg)
+    for k, v in expected:
+        got = obj.get(k)
+        require_ok(is_strict_int(got) and got == v, code, f"{msg} ({k}={got} != {v})")
+
+
 def validate_c11_probe_result(
     parsed: dict[str, Any],
     oracle: dict[str, Any],
@@ -1010,93 +1472,150 @@ def validate_c11_probe_result(
     expect_bench: bool = False,
 ) -> None:
     require_ok(isinstance(parsed, dict), "C11_JSON_DICT", "C11 output must be JSON object")
-    orth = parsed.get("orthogonality")
-    require_ok(
-        isinstance(orth, dict) and orth.get("had16_3_err") == 0 and orth.get("sylvester_err") == 0,
+    _require_exact_int_fields(
+        parsed.get("cpu_features"),
+        (("avx2", 1), ("avx512f", 1), ("avx512bw", 1), ("avx512vl", 1), ("avx512vnni", 1)),
+        "C11_CPU_FEATURES",
+        "All required host SIMD ISA paths (AVX2, AVX-512F/BW/VL/VNNI) must execute",
+    )
+    _require_exact_int_fields(
+        parsed.get("c_arg_bounds"),
+        (("ok", 1), ("simd_mask", 7)),
+        "C11_ARG_BOUNDS",
+        "C11 boundary/NULL/n<=0 kernel guard checks failed",
+    )
+    _require_exact_int_fields(
+        parsed.get("orthogonality"),
+        (("had16_3_err", 0), ("sylvester_err", 0)),
         "C11_ORTH",
         "C11 orthogonality check failed",
     )
+
     had_p = parsed.get("had16_3_matvec_parity")
-    require_ok(
-        isinstance(had_p, dict)
-        and had_p.get("avx2_max_abs_err") == 0
-        and had_p.get("avx512_max_abs_err") == 0
-        and had_p.get("checksum") == oracle["had16_3_probe_checksum"],
+    _require_exact_int_fields(
+        had_p,
+        (("avx2_max_abs_err", 0), ("avx512_max_abs_err", 0), ("sylvester_avx2_max_abs_err", 0), ("sylvester_avx512_max_abs_err", 0)),
         "C11_HAD16_PARITY",
-        "C11 Had.16.3 SIMD/scalar/Python checksum parity failed",
+        "C11 Had.16.3/Sylvester SIMD/scalar parity failed",
     )
-    tr_p = parsed.get("transpose_16x16_parity")
-    require_ok(isinstance(tr_p, dict) and tr_p.get("max_abs_err") == 0, "C11_TRANSPOSE_PARITY", "C11 16x16 transpose parity failed")
+    require_ok(
+        had_p.get("checksum") == oracle["had16_3_probe_checksum"],
+        "C11_HAD16_PARITY",
+        "C11 Had.16.3 Python checksum parity failed",
+    )
+
+    _require_exact_int_fields(
+        parsed.get("transpose_16x16_parity"),
+        (("avx2_executed", 1), ("max_abs_err", 0)),
+        "C11_TRANSPOSE_PARITY",
+        "C11 16x16 AVX2 transpose parity failed",
+    )
 
     rht256 = parsed.get("rht256_strided_walsh")
-    require_ok(
-        isinstance(rht256, dict)
-        and rht256.get("unsigned_nz") == 1
-        and rht256.get("unsigned_max_abs") == 256
-        and is_strict_int(rht256.get("anticollapse_nz"))
-        and rht256["anticollapse_nz"] > 64
-        and is_strict_int(rht256.get("anticollapse_max_abs"))
-        and rht256["anticollapse_max_abs"] < 256,
+    _require_exact_int_fields(
+        rht256,
+        (
+            ("unsigned_nz", oracle["rht256_uns_nz"]),
+            ("unsigned_max_abs", oracle["rht256_uns_max_abs"]),
+            ("anticollapse_nz", oracle["rht256_anti_nz"]),
+            ("anticollapse_max_abs", oracle["rht256_anti_max_abs"]),
+        ),
         "C11_RHT256_COLLAPSE",
-        "C11 256-D anti-collapse check failed",
+        "C11 256-D anti-collapse Python parity failed",
+    )
+    require_ok(
+        rht256.get("anticollapse_checksum") == oracle["rht256_anti_checksum"],
+        "C11_RHT256_COLLAPSE",
+        "C11 256-D anti-collapse checksum mismatch",
     )
 
     sp_p = parsed.get("split_scale16_parity")
-    require_ok(
-        isinstance(sp_p, dict)
-        and sp_p.get("avx2_max_abs_err") == 0
-        and sp_p.get("avx512bw_max_abs_err") == 0
-        and sp_p.get("avx512vnni_max_abs_err") == 0
-        and sp_p.get("checksum") == oracle["split_scale16_checksum"],
+    _require_exact_int_fields(
+        sp_p,
+        (("k", 256), ("n_vecs", 256), ("avx2_max_abs_err", 0), ("avx512bw_max_abs_err", 0), ("avx512vnni_max_abs_err", 0)),
         "C11_SPLIT_SCALE_PARITY",
-        "C11 split-scale16 SIMD/scalar/Python parity failed",
+        "C11 split-scale16 SIMD/scalar parity failed",
+    )
+    require_ok(
+        sp_p.get("checksum") == oracle["split_scale16_checksum"],
+        "C11_SPLIT_SCALE_PARITY",
+        "C11 split-scale16 Python checksum parity failed",
     )
 
     ug = parsed.get("u128_maddubs_guard")
-    require_ok(
-        isinstance(ug, dict)
-        and ug.get("u128_rc") == 0
-        and ug.get("u128_scalar") == oracle["u128_worst_neg"]
-        and ug.get("u128_avx512bw") == oracle["u128_worst_neg"]
-        and ug.get("u129_guard_rc") == -2
-        and ug.get("u129_bw_guarded_rc") == -2
-        and ug.get("u129_scalar") == oracle["u129_worst_neg_exact"]
-        and ug.get("u129_raw_maddubs") == oracle["u129_worst_neg_sat"]
-        and ug.get("u129_vnni") == oracle["u129_worst_neg_exact"]
-        and ug.get("full_u8_vnni_drift_vecs") == 0,
+    _require_exact_int_fields(
+        ug,
+        (
+            ("u128_rc", 0),
+            ("u128_scalar", oracle["u128_worst_neg"]),
+            ("u128_avx2", oracle["u128_worst_neg"]),
+            ("u128_avx512bw", oracle["u128_worst_neg"]),
+            ("u128_vnni", oracle["u128_worst_neg"]),
+            ("u129_guard_rc", -2),
+            ("u129_avx2_guarded_rc", -2),
+            ("u129_bw_guarded_rc", -2),
+            ("u129_scalar", oracle["u129_worst_neg_exact"]),
+            ("u129_avx2_raw_maddubs", oracle["u129_worst_neg_sat"]),
+            ("u129_raw_maddubs", oracle["u129_worst_neg_sat"]),
+            ("u129_vnni", oracle["u129_worst_neg_exact"]),
+            ("full_u8_vnni_drift_vecs", 0),
+        ),
         "C11_U128_GUARD",
         "C11 u<=128 / u=129 saturation guard parity failed",
     )
+    for drift_key in ("full_u8_avx2_drift_vecs", "full_u8_bw_drift_vecs"):
+        dv = ug.get(drift_key)
+        require_ok(is_strict_int(dv) and dv > 0, "C11_U128_GUARD", f"Expected positive drift count for {drift_key}, got {dv}")
 
     sw = parsed.get("swar127_guard")
-    require_ok(
-        isinstance(sw, dict)
-        and sw.get("valid_rc") == 0
-        and sw.get("valid_neg_hex") == oracle["swar127_valid_neg_hex"]
-        and sw.get("zero_rc") == -3
-        and sw.get("val128_rc") == -3,
+    _require_exact_int_fields(
+        sw,
+        (("valid_rc", 0), ("zero_rc", -3), ("val128_rc", -3), ("lane_sweep_ok", 1)),
         "C11_SWAR127",
         "C11 SWAR127 domain guard failed",
     )
+    require_ok(sw.get("valid_neg_hex") == oracle["swar127_valid_neg_hex"], "C11_SWAR127", "C11 SWAR127 negation hex mismatch")
 
     fr = parsed.get("freivalds_gf61")
-    require_ok(
-        isinstance(fr, dict) and fr.get("injected_faults") == 64 and fr.get("detected_faults") == 64,
+    _require_exact_int_fields(
+        fr,
+        (
+            ("gf_prime_exp", oracle["freivalds_gf_prime_exp"]),
+            ("clean_ok", 1),
+            ("simd_paths_mask", 7),
+            ("injected_faults", 64),
+            ("detected_faults", 64),
+        ),
         "C11_FREIVALDS",
-        "C11 GF(2^61-1) Freivalds missed injected faults",
+        "C11 GF(2^61-1) Freivalds gate failed",
     )
+    for vec_key in ("lhs1", "lhs2", "rhs1", "rhs2"):
+        got_vec = fr.get(vec_key)
+        exp_vec = oracle[f"freivalds_{vec_key}"]
+        require_ok(
+            isinstance(got_vec, list)
+            and len(got_vec) == len(exp_vec)
+            and all(is_strict_int(x) and x == y for x, y in zip(got_vec, exp_vec)),
+            "C11_FREIVALDS",
+            f"C11 GF(2^61-1) Freivalds {vec_key} Python oracle mismatch",
+        )
 
     if expect_bench:
         bench = parsed.get("uncontrolled_bench_ps")
-        require_ok(
-            isinstance(bench, dict)
-            and is_strict_int(bench.get("had16_scalar"))
-            and bench["had16_scalar"] > 0
-            and is_strict_int(bench.get("transpose16_avx2"))
-            and bench["transpose16_avx2"] > 0,
-            "C11_BENCH_MISSING",
-            "Missing integer benchmark telemetry in --bench output",
-        )
+        require_ok(isinstance(bench, dict), "C11_BENCH_MISSING", "Missing benchmark telemetry in --bench output")
+        for bkey in (
+            "had16_scalar",
+            "had16_avx2",
+            "had16_avx512",
+            "split_dot4096_scalar",
+            "split_dot4096_avx2",
+            "split_dot4096_avx512bw",
+            "split_dot4096_avx512vnni",
+            "transpose16_scalar",
+            "transpose16_avx2",
+        ):
+            bv = bench.get(bkey)
+            require_ok(is_strict_int(bv) and bv > 0, "C11_BENCH_MISSING", f"Invalid benchmark field {bkey}: {bv}")
 
 
 def run_and_verify_c11_kernel(
@@ -1136,26 +1655,34 @@ def run_and_verify_c11_kernel(
 
     require_ok(mode == "live_c", "SCOPE_INVALID_MODE", f"Unknown mode: {mode}")
 
-    def _exec(cmd: list[str]) -> subprocess.CompletedProcess[str]:
+    san_env = dict(os.environ)
+    san_env["UBSAN_OPTIONS"] = "halt_on_error=1:print_stacktrace=1"
+    san_env["ASAN_OPTIONS"] = "detect_leaks=1:halt_on_error=1:abort_on_error=1"
+
+    def _exec(cmd: list[str], *, use_san_env: bool = False) -> subprocess.CompletedProcess[str]:
         if c_runner is not None:
             return c_runner(cmd)
-        return subprocess.run(cmd, capture_output=True, text=True, check=False)
+        return subprocess.run(cmd, capture_output=True, text=True, check=False, env=(san_env if use_san_env else None))
 
     with tempfile.TemporaryDirectory() as td:
         bin_o2 = os.path.join(td, "s216_o2")
         bin_san = os.path.join(td, "s216_san")
         cp_cc_o2 = _exec(["gcc", "-O2", "-std=c11", "-Wall", "-Wextra", "-Werror", src_path, "-o", bin_o2])
         require_ok(cp_cc_o2.returncode == 0, "C11_COMPILE_O2", f"gcc -O2 failed: {cp_cc_o2.stderr}")
+        require_ok(cp_cc_o2.stderr == "", "C11_COMPILE_O2_STDERR", f"gcc -O2 emitted stderr: {cp_cc_o2.stderr}")
         cp_cc_san = _exec([
             "gcc", "-O1", "-g", "-std=c11", "-Wall", "-Wextra", "-Werror",
-            "-fsanitize=address,undefined", src_path, "-o", bin_san,
+            "-fsanitize=address,undefined", "-fno-sanitize-recover=all", src_path, "-o", bin_san,
         ])
         require_ok(cp_cc_san.returncode == 0, "C11_COMPILE_SAN", f"gcc ASan/UBSan failed: {cp_cc_san.stderr}")
+        require_ok(cp_cc_san.stderr == "", "C11_COMPILE_SAN_STDERR", f"gcc ASan/UBSan emitted stderr: {cp_cc_san.stderr}")
 
         cp_run_o2 = _exec([bin_o2])
         require_ok(cp_run_o2.returncode == 0, "C11_RUN_O2", f"O2 binary failed: {cp_run_o2.stderr}")
-        cp_run_san = _exec([bin_san])
+        require_ok(cp_run_o2.stderr == "", "C11_RUN_O2_STDERR", f"O2 binary emitted stderr: {cp_run_o2.stderr}")
+        cp_run_san = _exec([bin_san], use_san_env=True)
         require_ok(cp_run_san.returncode == 0, "C11_RUN_SAN", f"ASan/UBSan binary failed: {cp_run_san.stderr}")
+        require_ok(cp_run_san.stderr == "", "C11_RUN_SAN_STDERR", f"ASan/UBSan binary emitted stderr: {cp_run_san.stderr}")
         require_ok(cp_run_o2.stdout == cp_run_san.stdout, "C11_SAN_PARITY", "O2 stdout differed from ASan/UBSan stdout")
 
         c11_det = loads_strict_json(cp_run_o2.stdout)
@@ -1165,6 +1692,7 @@ def run_and_verify_c11_kernel(
         if include_bench:
             cp_bench = _exec([bin_o2, "--bench"])
             require_ok(cp_bench.returncode == 0, "C11_RUN_BENCH", f"--bench failed: {cp_bench.stderr}")
+            require_ok(cp_bench.stderr == "", "C11_RUN_BENCH_STDERR", f"--bench emitted stderr: {cp_bench.stderr}")
             bench_parsed = loads_strict_json(cp_bench.stdout)
             validate_c11_probe_result(bench_parsed, oracle, expect_bench=True)
             bench_res = bench_parsed["uncontrolled_bench_ps"]
@@ -1264,6 +1792,84 @@ def _expect_fail(fn: Callable[[], Any], expected_code: str, name: str) -> dict[s
     raise S216VerificationError("R5_CONTROL_SURVIVED", f"R5 control {name} did NOT raise {expected_code}")
 
 
+def _make_sample_c11(oracle: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "cpu_features": {"avx2": 1, "avx512f": 1, "avx512bw": 1, "avx512vl": 1, "avx512vnni": 1},
+        "c_arg_bounds": {"ok": 1, "simd_mask": 7},
+        "orthogonality": {"had16_3_err": 0, "sylvester_err": 0},
+        "had16_3_matvec_parity": {
+            "avx2_max_abs_err": 0,
+            "avx512_max_abs_err": 0,
+            "sylvester_avx2_max_abs_err": 0,
+            "sylvester_avx512_max_abs_err": 0,
+            "checksum": oracle["had16_3_probe_checksum"],
+        },
+        "transpose_16x16_parity": {"avx2_executed": 1, "max_abs_err": 0},
+        "rht256_strided_walsh": {
+            "unsigned_nz": oracle["rht256_uns_nz"],
+            "unsigned_max_abs": oracle["rht256_uns_max_abs"],
+            "anticollapse_nz": oracle["rht256_anti_nz"],
+            "anticollapse_max_abs": oracle["rht256_anti_max_abs"],
+            "anticollapse_checksum": oracle["rht256_anti_checksum"],
+        },
+        "split_scale16_parity": {
+            "k": 256,
+            "n_vecs": 256,
+            "avx2_max_abs_err": 0,
+            "avx512bw_max_abs_err": 0,
+            "avx512vnni_max_abs_err": 0,
+            "checksum": oracle["split_scale16_checksum"],
+        },
+        "u128_maddubs_guard": {
+            "u128_rc": 0,
+            "u128_scalar": oracle["u128_worst_neg"],
+            "u128_avx2": oracle["u128_worst_neg"],
+            "u128_avx512bw": oracle["u128_worst_neg"],
+            "u128_vnni": oracle["u128_worst_neg"],
+            "u129_guard_rc": -2,
+            "u129_avx2_guarded_rc": -2,
+            "u129_bw_guarded_rc": -2,
+            "u129_scalar": oracle["u129_worst_neg_exact"],
+            "u129_avx2_raw_maddubs": oracle["u129_worst_neg_sat"],
+            "u129_raw_maddubs": oracle["u129_worst_neg_sat"],
+            "u129_vnni": oracle["u129_worst_neg_exact"],
+            "full_u8_avx2_drift_vecs": 253,
+            "full_u8_bw_drift_vecs": 253,
+            "full_u8_vnni_drift_vecs": 0,
+        },
+        "swar127_guard": {
+            "valid_rc": 0,
+            "valid_neg_hex": oracle["swar127_valid_neg_hex"],
+            "zero_rc": -3,
+            "val128_rc": -3,
+            "lane_sweep_ok": 1,
+        },
+        "freivalds_gf61": {
+            "gf_prime_exp": oracle["freivalds_gf_prime_exp"],
+            "clean_ok": 1,
+            "simd_paths_mask": 7,
+            "detected_faults": 64,
+            "injected_faults": 64,
+            "lhs1": list(oracle["freivalds_lhs1"]),
+            "lhs2": list(oracle["freivalds_lhs2"]),
+            "rhs1": list(oracle["freivalds_rhs1"]),
+            "rhs2": list(oracle["freivalds_rhs2"]),
+        },
+    }
+
+
+def _r5_ast_bypass_suite() -> None:
+    for bad_src, exp_code in (
+        ("x = 1.5\n", "AST_FLOAT_LITERAL"),
+        ("x = 2 ** 3\n", "AST_POW_OP"),
+        ("assert True\n", "AST_BARE_ASSERT"),
+        ("for _ in [1.5]:\n    pass\n", "AST_FLOAT_LITERAL"),
+        ("from fractions import Fraction as F\nx = F('0.5')\n", "AST_FRACTION_FLOAT_STR"),
+    ):
+        _expect_fail(lambda s=bad_src: audit_python_source_ast(s, "probe_ast.py"), exp_code, "r5_ast_sub")
+    audit_python_source_ast("x = 1 / 2\n", "probe_div.py")
+
+
 def run_r5_negative_controls(
     prereg_cfg: dict[str, Any],
     oracle: dict[str, Any],
@@ -1281,28 +1887,7 @@ def run_r5_negative_controls(
     dual_h3 = {1: Fraction(1, 7), 2: Fraction(1, 7), 3: Fraction(1, 7), 9: Fraction(2, 7), 15: Fraction(-2, 7)}
     dual_sylv = {5: Fraction(1, 3), 10: Fraction(1, 3), 15: Fraction(-1, 3)}
 
-    sample_c11 = base_c11 if base_c11 is not None else {
-        "cpu_features": {"avx2": 1, "avx512f": 1, "avx512bw": 1, "avx512vl": 1, "avx512vnni": 1},
-        "orthogonality": {"had16_3_err": 0, "sylvester_err": 0},
-        "had16_3_matvec_parity": {"avx2_max_abs_err": 0, "avx512_max_abs_err": 0, "checksum": oracle["had16_3_probe_checksum"]},
-        "transpose_16x16_parity": {"max_abs_err": 0},
-        "rht256_strided_walsh": {"unsigned_nz": 1, "unsigned_max_abs": 256, "anticollapse_nz": 228, "anticollapse_max_abs": 52},
-        "split_scale16_parity": {"k": 256, "n_vecs": 256, "avx2_max_abs_err": 0, "avx512bw_max_abs_err": 0, "avx512vnni_max_abs_err": 0, "checksum": oracle["split_scale16_checksum"]},
-        "u128_maddubs_guard": {
-            "u128_rc": 0,
-            "u128_scalar": oracle["u128_worst_neg"],
-            "u128_avx512bw": oracle["u128_worst_neg"],
-            "u129_guard_rc": -2,
-            "u129_bw_guarded_rc": -2,
-            "u129_scalar": oracle["u129_worst_neg_exact"],
-            "u129_raw_maddubs": oracle["u129_worst_neg_sat"],
-            "u129_vnni": oracle["u129_worst_neg_exact"],
-            "full_u8_bw_drift_vecs": 253,
-            "full_u8_vnni_drift_vecs": 0,
-        },
-        "swar127_guard": {"valid_rc": 0, "valid_neg_hex": oracle["swar127_valid_neg_hex"], "zero_rc": -3, "val128_rc": -3},
-        "freivalds_gf61": {"detected_faults": 64, "injected_faults": 64},
-    }
+    sample_c11 = base_c11 if base_c11 is not None else _make_sample_c11(oracle)
 
     controls_executed: list[dict[str, Any]] = []
 
@@ -1405,7 +1990,7 @@ def run_r5_negative_controls(
     controls_executed.append(_expect_fail(lambda: int_pow(True, 2), "BAD_INT_POW", "r5_bool_as_int_trap"))
 
     # 18. r5_ast_float_div_pow_assert_bypass
-    controls_executed.append(_expect_fail(lambda: audit_python_source_ast("x = 1 / 2\n", "probe_div.py"), "AST_DIV_OP", "r5_ast_float_div_pow_assert_bypass"))
+    controls_executed.append(_expect_fail(_r5_ast_bypass_suite, "AST_DIV_OP", "r5_ast_float_div_pow_assert_bypass"))
 
     # 19. r5_prereg_sha_mismatch
     controls_executed.append(_expect_fail(lambda: verify_prereg_lock(BASE_DIR, "0" * 64), "PREREG_SHA_MISMATCH", "r5_prereg_sha_mismatch"))
@@ -1454,6 +2039,7 @@ def render_report(verdict: dict[str, Any], bench: dict[str, Any] | None = None) 
     kg = verdict["kill_gates"]
     mm = verdict["pillar1_anticollapse"]["minimax_s0"]
     ac = verdict["pillar1_anticollapse"]["anticollapse"]
+    rec = verdict["pillar1_anticollapse"]["prereg_reconciliation"]
     qn = verdict["pillar1_anticollapse"]["cal_eval_quant"]
     q16 = qn["dim16"]
     q256 = qn["dim256"]
@@ -1472,19 +2058,21 @@ def render_report(verdict: dict[str, Any], bench: dict[str, Any] | None = None) 
         "",
         "## Kill Gates (`KG-1..KG-4`)",
         f"- `KG-1`: `{kg['KG-1']}` (exact `H^T H = 16 I`, `Sloane Had.16.3` `valD = {mm['had16_3_s0_vald_q']}` `<` `Sylvester H_16` `{mm['sylvester_s0_vald_q']}`)",
-        f"- `KG-2`: `{kg['KG-2']}` (`Had.16.3` non-collapsing Walsh rows `7/16`, `256-D` `Had.16.3_256*D*H_16` strided crest^2 `{ac['dim256']['had16_3_256_d_h16_strided_max_crest_sq_q']}` vs collapsed `{ac['dim256']['unsigned_strided_max_crest_sq_q']}`)",
-        f"- `KG-3`: `{kg['KG-3']}` (C11 `-O2 -Werror` + ASan/UBSan 0-error, `u <= 128` safety & `u = 129` fail-closed, `GF(2^61-1)` Freivalds `64/64`, `0` ELFs)",
+        f"- `KG-2`: `{kg['KG-2']}` (`Had.16.3` non-collapsing Walsh rows `7/16` (`9..15`), `256-D` `768/768` cases verified, `Had.16.3_256*D*H_16` strided crest^2 `{ac['dim256']['had16_3_256_d_h16_strided_max_crest_sq_q']}` vs collapsed `{ac['dim256']['unsigned_strided_max_crest_sq_q']}`, INT4/INT8 SQNR + `clip_frac_q` gains)",
+        f"- `KG-3`: `{kg['KG-3']}` (C11 `-O2 -Werror` + ASan/UBSan `-fno-sanitize-recover=all` `0` stderr, live AVX2/AVX-512BW/VNNI executed, `u <= 128` safety & `u = 129` fail-closed, Python `GF(2^61-1)` Freivalds oracle `64/64`, `0` ELFs)",
         f"- `KG-4`: `{kg['KG-4']}` (pure-`Q` AST clean, `R5 {r5['killed_count']}/{r5['total_controls']}` killed, hygiene clean)",
         "",
         "## Pillar 1: Exact Pure-Q Anti-Collapse RHT & `cal/eval` SQNR",
-        f"- **16-D Walsh Traps:** `Sylvester H_16` mean squared crest `{ac['dim16']['sylvester_walsh_mean_crest_sq_q']}` (`16/16` collapse) vs `Sloane Had.16.3` `{ac['dim16']['had16_3_walsh_mean_crest_sq_q']}` (`7/16` dispersed); `Had.16.3 * D * H_16` max `e_k` crest^2 `{ac['dim16']['had16_3_d_h16_max_ek_crest_sq_q']}` (vs `16` identity collapse).",
-        f"- **256-D Anti-Collapse (`trymirai/uzu` `P242d`):** Unsigned `H_256 o (I_16 x H_16) == 16*(H_16 x I_16)` (`{ac['dim256']['unsigned_h256_o_h16_eq_16_kron_h16_i16']}`) collapses strided Walsh to `{ac['dim256']['unsigned_strided_min_nz']}/256` (`crest^2={ac['dim256']['unsigned_strided_max_crest_sq_q']}`); `Had.16.3_256 * D * H_16` maintains `>={ac['dim256']['had16_3_256_d_h16_strided_min_nz']}/256` nonzeros (`max crest^2={ac['dim256']['had16_3_256_d_h16_strided_max_crest_sq_q']}`).",
-        f"- **16-D `cal/eval` Static INT4:** `Sylv H_16` `{q16['sylvester_h16']['int4']['static_sqnr_str']}` (`clip={q16['sylvester_h16']['int4']['clip_frac_q']}`) -> `Had.16.3` `{q16['had16_3']['int4']['static_sqnr_str']}` (`clip={q16['had16_3']['int4']['clip_frac_q']}`) | `Had.16.3*D*H_16` `{q16['had16_3_d_h16']['int4']['static_sqnr_str']}`.",
+        f"- **16-D Walsh & `e_k` Traps:** `Sylvester H_16` mean squared crest `{ac['dim16']['sylvester_walsh_mean_crest_sq_q']}` (`16/16` collapse) vs `Sloane Had.16.3` `{ac['dim16']['had16_3_walsh_mean_crest_sq_q']}` (`7/16` dispersed, rows `{ac['dim16']['had16_3_non_collapsing_walsh_row_indices']}`); `Had.16.3 * D * H_16` max `e_k` crest `{ac['dim16']['had16_3_d_h16_max_ek_crest_q']}` (`crest^2={ac['dim16']['had16_3_d_h16_max_ek_crest_sq_q']} < 16`, `{ac['dim16']['had16_3_d_h16_ek_crest_le_2_count']}/16` with `crest<=2`).",
+        f"- **256-D Anti-Collapse (`{ac['dim256']['total_cases_verified']}/768` Exact Vectors):** Unsigned `H_256 o (I_16 x H_16) == 16*(H_16 x I_16)` (`{ac['dim256']['unsigned_h256_o_h16_eq_16_kron_h16_i16']}`) collapses `256` strided Walsh to `{ac['dim256']['unsigned_strided_min_nz']}/256` (`crest^2={ac['dim256']['unsigned_strided_max_crest_sq_q']}`), `256` `e_k` to `{ac['dim256']['unsigned_2stage_ek_min_nz']}/256` (`crest^2={ac['dim256']['unsigned_2stage_ek_max_crest_sq_q']}`), and 1-stage `H_256` `256` global Walsh to `{ac['dim256']['unsigned_1stage_global_min_nz']}/256` (`crest^2={ac['dim256']['unsigned_1stage_global_max_crest_sq_q']}`); `Had.16.3_256 * D * H_16` disperses all classes (`e_k nz>={ac['dim256']['had16_3_256_d_h16_ek_min_nz']}`, `crest^2={ac['dim256']['had16_3_256_d_h16_ek_max_crest_sq_q']}`; `strided nz>={ac['dim256']['had16_3_256_d_h16_strided_min_nz']}`, `crest^2={ac['dim256']['had16_3_256_d_h16_strided_max_crest_sq_q']}`; `global nz>={ac['dim256']['had16_3_256_d_h16_global_min_nz']}`, `crest^2={ac['dim256']['had16_3_256_d_h16_global_max_crest_sq_q']}`).",
+        f"- **16-D `cal/eval` Static INT4:** `Sylv H_16` `{q16['sylvester_h16']['int4']['static_sqnr_str']}` (`clip={q16['sylvester_h16']['int4']['clip_frac_q']}`) -> `Had.16.3` `{q16['had16_3']['int4']['static_sqnr_str']}` (`clip={q16['had16_3']['int4']['clip_frac_q']}`) | `Had.16.3*D*H_16` `{q16['had16_3_d_h16']['int4']['static_sqnr_str']}` (`clip={q16['had16_3_d_h16']['int4']['clip_frac_q']}`).",
         f"- **16-D `cal/eval` INT8:** `Sylv H_16` dyn `{q16['sylvester_h16']['int8']['dyn_sqnr_str']}` / static `{q16['sylvester_h16']['int8']['static_sqnr_str']}` -> `Had.16.3` dyn `{q16['had16_3']['int8']['dyn_sqnr_str']}` / static `{q16['had16_3']['int8']['static_sqnr_str']}` -> `Had.16.3*D*H_16` dyn `{q16['had16_3_d_h16']['int8']['dyn_sqnr_str']}` / static `{q16['had16_3_d_h16']['int8']['static_sqnr_str']}`.",
-        f"- **256-D `cal/eval` INT4/INT8:** Collapsed `H_256 o H_16` static INT4 `{q256['unsigned_h256_o_h16']['int4']['static_sqnr_str']}` / dyn INT8 `{q256['unsigned_h256_o_h16']['int8']['dyn_sqnr_str']}` -> `Had.16.3_256*D*H_16` static INT4 `{q256['had16_3_256_d_h16']['int4']['static_sqnr_str']}` / dyn INT8 `{q256['had16_3_256_d_h16']['int8']['dyn_sqnr_str']}`.",
+        f"- **256-D `cal/eval` INT4/INT8:** Collapsed `H_256 o H_16` static INT4 `{q256['unsigned_h256_o_h16']['int4']['static_sqnr_str']}` (`clip={q256['unsigned_h256_o_h16']['int4']['clip_frac_q']}`) / dyn INT8 `{q256['unsigned_h256_o_h16']['int8']['dyn_sqnr_str']}` -> `Had.16.3_256*D*H_16` static INT4 `{q256['had16_3_256_d_h16']['int4']['static_sqnr_str']}` (`clip={q256['had16_3_256_d_h16']['int4']['clip_frac_q']}`) / dyn INT8 `{q256['had16_3_256_d_h16']['int8']['dyn_sqnr_str']}`.",
+        f"- **Preregistration Reconciliation (`PREREGISTRATION.md` Untouched):** `PREREG:15` — {rec['prereg_line15_crest_note']}",
+        f"- **Preregistration Unit Reconciliation (`PREREGISTRATION.md` Untouched):** `PREREG:17` — {rec['prereg_line17_unit_note']}",
         "",
         "## Pillar 2: Exact-16 Split-Scale C11 / AVX-512 Parity & `u <= 128` Guard",
-        f"- **Python Exact Integer Oracle:** `U_max = {p2['oracle']['u_safe_max']}` (`u=129` worst-case exact `{p2['oracle']['u129_worst_neg_exact']}` vs VPMADDUBSW clamp `{p2['oracle']['u129_worst_neg_sat']}`, drift `+{p2['oracle']['u129_drift']}`); checksums `had16_3={p2['oracle']['had16_3_probe_checksum']}`, `split16={p2['oracle']['split_scale16_checksum']}`, `swar127={p2['oracle']['swar127_valid_neg_hex']}`.",
+        f"- **Python Exact Integer Oracle:** `U_max = {p2['oracle']['u_safe_max']}` (`u=129` worst-case exact `{p2['oracle']['u129_worst_neg_exact']}` vs VPMADDUBSW clamp `{p2['oracle']['u129_worst_neg_sat']}`, drift `+{p2['oracle']['u129_drift']}`); checksums `had16_3={p2['oracle']['had16_3_probe_checksum']}`, `rht256={p2['oracle']['rht256_anti_checksum']}` (`nz={p2['oracle']['rht256_anti_nz']}, max={p2['oracle']['rht256_anti_max_abs']}`), `split16={p2['oracle']['split_scale16_checksum']}`, `swar127={p2['oracle']['swar127_valid_neg_hex']}`, `GF(2^{p2['oracle']['freivalds_gf_prime_exp']}-1)` Freivalds oracle verified.",
     ]
 
     c11 = p2.get("live_c11_probe")
@@ -1494,11 +2082,13 @@ def render_report(verdict: dict[str, Any], bench: dict[str, Any] | None = None) 
         lines.append(
             f"- **Live C11 + ASan/UBSan Parity:** `cpu_features=({cpu_str})`, "
             f"`Had.16.3 max_abs_err=(avx2={c11['had16_3_matvec_parity']['avx2_max_abs_err']}, avx512={c11['had16_3_matvec_parity']['avx512_max_abs_err']})`, "
+            f"`Sylvester max_abs_err=(avx2={c11['had16_3_matvec_parity']['sylvester_avx2_max_abs_err']}, avx512={c11['had16_3_matvec_parity']['sylvester_avx512_max_abs_err']})`, "
             f"`transpose16 max_abs_err={c11['transpose_16x16_parity']['max_abs_err']}`, "
             f"`split16 max_abs_err=({ug_err(c11['split_scale16_parity'])})`, "
-            f"`u129_guard_rc={ug['u129_guard_rc']}` (`raw_maddubs={ug['u129_raw_maddubs']}` vs `vnni={ug['u129_vnni']}`), "
-            f"`full_u8_bw_drift={ug['full_u8_bw_drift_vecs']}/256` vs `vnni={ug['full_u8_vnni_drift_vecs']}/256`, "
-            f"`freivalds_gf61={c11['freivalds_gf61']['detected_faults']}/{c11['freivalds_gf61']['injected_faults']}`."
+            f"`u129_guard_rc=(avx2={ug['u129_avx2_guarded_rc']}, bw={ug['u129_bw_guarded_rc']})` (`raw_maddubs={ug['u129_raw_maddubs']}` vs `vnni={ug['u129_vnni']}`), "
+            f"`full_u8_drift=(avx2={ug['full_u8_avx2_drift_vecs']}/256, bw={ug['full_u8_bw_drift_vecs']}/256, vnni={ug['full_u8_vnni_drift_vecs']}/256)`, "
+            f"`c_arg_bounds_ok={c11['c_arg_bounds']['ok']}`, `swar_lane_sweep={c11['swar127_guard']['lane_sweep_ok']}`, "
+            f"`freivalds_gf61={c11['freivalds_gf61']['detected_faults']}/{c11['freivalds_gf61']['injected_faults']}` (SIMD mask `{c11['freivalds_gf61']['simd_paths_mask']}`)."
         )
     else:
         lines.append("- **C11 Probe Status:** `static_c` mode (`live C11 + ASan/UBSan not executed in this run`).")
@@ -1526,12 +2116,20 @@ def ug_err(sp: dict[str, Any]) -> str:
     return f"avx2={sp['avx2_max_abs_err']},bw={sp['avx512bw_max_abs_err']},vnni={sp['avx512vnni_max_abs_err']}"
 
 
+BENCH_TAIL_RE = re.compile(
+    r"^\n\n## Uncontrolled Laptop Micro-Benchmark Telemetry \(`ps/op`, Non-Claimed\)\n"
+    r"- `had16_matvec`: scalar `\d+ ps`, avx2 `\d+ ps`, avx512 `\d+ ps`\n"
+    r"- `split_scale16_dot4096`: scalar `\d+ ps`, avx2 `\d+ ps`, avx512bw `\d+ ps`, avx512vnni `\d+ ps`\n"
+    r"- `transpose_16x16`: scalar `\d+ ps`, avx2 `\d+ ps` \(sink `0x[0-9a-f]{16}`\)\n$"
+)
+
+
 def verify_report_parity(report_text: str, verdict: dict[str, Any]) -> None:
     expected_det = render_report(verdict, bench=None)
     if BENCH_APPENDIX_MARKER in report_text:
         det_part, tail_part = report_text.split(BENCH_APPENDIX_MARKER, 1)
         require_ok(det_part == expected_det, "REPORT_PARITY_MISMATCH", "Deterministic STAGE1_REPORT.md prefix mismatch")
-        require_ok("Uncontrolled Laptop Micro-Benchmark Telemetry" in tail_part, "REPORT_BENCH_APPENDIX", "Malformed bench appendix")
+        require_ok(BENCH_TAIL_RE.fullmatch(tail_part) is not None, "REPORT_BENCH_APPENDIX", "Malformed bench appendix")
     else:
         require_ok(report_text == expected_det, "REPORT_PARITY_MISMATCH", "STAGE1_REPORT.md mismatch")
 
@@ -1554,6 +2152,7 @@ def run_all_gates(
     verify_hadamard16_matrix_q(SLOANE_HAD_16_3_INT, "SLOANE_HAD_16_3")
     verify_hadamard16_matrix_q(SYLVESTER_H16_INT, "SYLVESTER_H16")
     had_spec = prereg_cfg["hadamard_spec"]
+    c_spec = prereg_cfg["c11_spec"]
     s0 = tuple(had_spec["s0_cols"])
     w_star = (
         Fraction(1, 7),
@@ -1569,7 +2168,10 @@ def run_all_gates(
     anticollapse_info = verify_anticollapse_q(SLOANE_HAD_16_3_INT, SYLVESTER_H16_INT, had_spec["d_seed_16"], had_spec["d_seed_256"])
     quant_info = verify_cal_eval_quant_suite(had_spec)
 
-    oracle_info = verify_u128_and_oracle_exact(prereg_cfg["c11_spec"]["maddubs_safe_u_max_s128"])
+    oracle_info = verify_u128_and_oracle_exact(
+        c_spec["maddubs_safe_u_max_s128"],
+        c_spec["freivalds_gf_prime_exp"],
+    )
     c11_det, bench_res, scope_meta = run_and_verify_c11_kernel(
         root,
         oracle_info,
@@ -1584,6 +2186,7 @@ def run_all_gates(
     kg2 = (
         anticollapse_info["dim16"]["had16_3_non_collapsing_walsh_rows"] == 7
         and anticollapse_info["dim256"]["unsigned_h256_o_h16_eq_16_kron_h16_i16"] is True
+        and anticollapse_info["dim256"]["total_cases_verified"] == 768
     )
     kg3 = mode == "live_c" and isinstance(c11_det, dict) and hygiene_info["elf_count"] == 0
     kg4 = (
@@ -1592,13 +2195,33 @@ def run_all_gates(
         and ast_info["pows"] == 0
         and ast_info["asserts"] == 0
         and r5_info["all_killed"] is True
-        and r5_info["killed_count"] == 20
+        and r5_info["killed_count"] == prereg_cfg["expected_r5_controls"]
         and hygiene_info["pycache_count"] == 0
         and hygiene_info["host_leak_count"] == 0
     )
 
     overall_pass = bool(kg1 and kg2 and kg3 and kg4)
     decision = "PROMOTE_TO_STAGE2" if overall_pass else "PASS_STATIC_ONLY_LIVE_C_NOT_EXECUTED"
+
+    prereg_reconciliation = {
+        "prereg_line15_crest_note": (
+            "Locked PREREGISTRATION.md:15 (fcdd5b60..., untouched) states e_k crest <= 2 vs 4; "
+            "with locked d_seed_16=216016, 14/16 e_k vectors achieve crest <= 2 (crest^2=4) and 2/16 (k in {10,12}) "
+            "achieve crest=3 (crest^2=9 < 16 identity collapse H_16*H_16=16I)."
+        ),
+        "prereg_line17_unit_note": (
+            "Locked PREREGISTRATION.md:17 prose mentions milli-dB; code and verdict compute exact integer "
+            "centi-dB (0.01 dB, floor(1000 * log10(sig/err)))."
+        ),
+    }
+    verdict_hygiene = {
+        "artifacts_checked_on_verify": True,
+        "crlf_count": 0,
+        "elf_count": 0,
+        "host_leak_count": 0,
+        "pycache_count": 0,
+        "static_files_scanned": hygiene_info["static_files_scanned"],
+    }
 
     payload = {
         "ast_hygiene": ast_info,
@@ -1616,6 +2239,7 @@ def run_all_gates(
             "anticollapse": anticollapse_info,
             "cal_eval_quant": quant_info,
             "minimax_s0": minimax_info,
+            "prereg_reconciliation": prereg_reconciliation,
         },
         "pillar2_c11_simd": {
             "live_c11_probe": c11_det,
@@ -1623,7 +2247,7 @@ def run_all_gates(
         },
         "prereg_sha256": prereg_sha,
         "r5_controls": r5_info,
-        "repo_hygiene": hygiene_info,
+        "repo_hygiene": verdict_hygiene,
         "schema": "aletheia.track_s216.had16_avx512.verdict.v1",
         "track": "S216",
         "verification_scope": scope_meta,
@@ -1640,11 +2264,22 @@ def run_all_gates(
     if write_artifacts:
         write_text(verdict_path, canonical_json_text(verdict))
         write_text(report_path, render_report(verdict, bench=bench_res))
+        post_hygiene = verify_repo_hygiene(root)
+        require_ok(
+            post_hygiene["files_scanned"] == len(STATIC_INPUT_FILES) + 2,
+            "HYGIENE_ARTIFACT_COUNT",
+            f"Expected 5 files scanned post-write, got {post_hygiene['files_scanned']}",
+        )
         return verdict
 
     if check_written_artifacts:
         require_ok(os.path.isfile(verdict_path), "VERDICT_MISSING", "STAGE1_VERDICT.json missing")
         require_ok(os.path.isfile(report_path), "REPORT_MISSING", "STAGE1_REPORT.md missing")
+        require_ok(
+            hygiene_info["files_scanned"] == len(STATIC_INPUT_FILES) + 2,
+            "HYGIENE_ARTIFACT_COUNT",
+            f"Expected all 5 files scanned on --check, got {hygiene_info['files_scanned']}",
+        )
         loaded = loads_strict_json(read_text(verdict_path))
         gate_verification_scope(loaded, mode)
         require_ok(strict_json_equal(verdict, loaded), "VERDICT_PARITY_MISMATCH", "Rederived verdict != STAGE1_VERDICT.json")
@@ -1657,8 +2292,60 @@ def run_all_gates(
 # Unit & Mutation-Killing Self-Tests (--test)
 # ---------------------------------------------------------------------------
 
-def _set_nested(obj: dict[str, Any], key: str, val: Any) -> None:
-    obj[key] = val
+def _set_nested(obj: dict[str, Any], path: tuple[str, ...], val: Any) -> None:
+    cur: dict[str, Any] = obj
+    for key in path[:-1]:
+        cur = cur[key]
+    cur[path[-1]] = val
+
+
+def _make_valid_prereg_dict() -> dict[str, Any]:
+    return {
+        "schema": "aletheia.prereg.w26.s216_had16_avx512_rht.v1",
+        "track": "S216",
+        "experiment": "EXP-Q99b",
+        "execution_mode": "cpu_only_pure_q_and_c11_avx512",
+        "oracle_class": "exact",
+        "smith_priority_q": "123/25",
+        "title": "Test S216",
+        "expected_r5_controls": 20,
+        "r5_controls": [f"c{i}" for i in range(20)],
+        "kill_gates": {
+            "kg1_had16_orth_and_minimax_exact_q": "k1",
+            "kg2_anticollapse_and_sqnr_clipping_gain": "k2",
+            "kg3_c11_avx512_parity_u128_ubsan_zero_elf": "k3",
+            "kg4_pure_q_ast_r5_mutate_parity_audit": "k4",
+        },
+        "hadamard_spec": {
+            "block_order": 16,
+            "higher_order": 256,
+            "grid_denom": 16,
+            "s0_cols": [0, 1, 2, 4, 8, 15],
+            "had16_3_s0_vald_q": "-3/7",
+            "sylvester_s0_vald_q": "-1/3",
+            "d_seed_16": 216016,
+            "d_seed_256": 216256,
+            "cal_blocks_16": 64,
+            "eval_blocks_16": 128,
+            "cal_blocks_256": 32,
+            "eval_blocks_256": 64,
+            "cal_seed_16": 1,
+            "eval_seed_16": 2,
+            "cal_seed_256": 3,
+            "eval_seed_256": 4,
+        },
+        "c11_spec": {
+            "kernel_source": KERNEL_FILENAME,
+            "freivalds_gf_prime_exp": 61,
+            "maddubs_safe_u_max_s128": 128,
+            "maddubs_unsafe_u_inject": 129,
+            "split_scale_group_size": 16,
+            "swar127_min": 1,
+            "swar127_max": 127,
+            "require_asan_ubsan_clean": True,
+            "require_zero_elf_in_track": True,
+        },
+    }
 
 
 class S216VerifierTests(unittest.TestCase):
@@ -1668,7 +2355,16 @@ class S216VerifierTests(unittest.TestCase):
         self.assertEqual(round_half_even_ratio(7, 2), 4)
         self.assertEqual(round_half_even_ratio(-7, 2), -4)
         self.assertEqual(floor_centi_db(100, 1), 2000)
-        self.assertEqual(floor_centi_db(1, 2), 0)
+        self.assertEqual(floor_centi_db(1, 1), 0)
+        self.assertEqual(floor_centi_db(1, 2), -302)
+        self.assertEqual(floor_centi_db(1, 10), -1000)
+        lim = int_pow(10, 12)
+        self.assertEqual(floor_centi_db(lim, 1), 12000)
+        self.assertEqual(floor_centi_db(1, lim), -12000)
+        with self.assertRaisesRegex(S216VerificationError, "BAD_CDB_RANGE"):
+            floor_centi_db(lim + 1, 1)
+        with self.assertRaisesRegex(S216VerificationError, "BAD_CDB_RANGE"):
+            floor_centi_db(1, lim + 1)
         self.assertEqual(fmt_centi_db(-125), "-1.25 dB")
         with self.assertRaisesRegex(S216VerificationError, "BAD_ROUND_RATIO"):
             round_half_even_ratio(1, 0)
@@ -1696,13 +2392,28 @@ class S216VerifierTests(unittest.TestCase):
             ("x = 2\nx **= 3\n", "AST_POW_OP"),
             ("x = __builtins__\n", "AST_REFLECTION"),
             ("x = obj.__globals__\n", "AST_REFLECTION_ATTR"),
+            ("x = (1).__truediv__(2)\n", "AST_REFLECTION_ATTR"),
             ("x = Fraction.__new__(Fraction, 1, 2)\n", "AST_FRACTION_NEW"),
             ("x = float(1)\n", "AST_BANNED_CALL"),
+            ("fl = float\nx = fl(1)\n", "AST_BANNED_CALL"),
+            ("x = [float][0](1)\n", "AST_BANNED_CALL"),
             ("x = Fraction('0.1')\n", "AST_FRACTION_FLOAT_STR"),
+            ("x = Fraction(*['0.5'])\n", "AST_FRACTION_FLOAT_STR"),
+            ("from fractions import Fraction as F\nx = F('0.5')\n", "AST_FRACTION_FLOAT_STR"),
+            ("import fractions\nx = fractions.Fraction('0.5')\n", "AST_FRACTION_FLOAT_STR"),
+            ("F = Fraction\nx = F('0.5')\n", "AST_FRACTION_FLOAT_STR"),
+            ("x = [Fraction][0]('0.5')\n", "AST_FRACTION_FLOAT_STR"),
+            ("for _ in [1.5]:\n    pass\n", "AST_FLOAT_LITERAL"),
+            ("for _ in [1 / 2]:\n    pass\n", "AST_DIV_OP"),
+            ("while 0.5:\n    break\n", "AST_FLOAT_LITERAL"),
+            ("def f(x=1.5):\n    return x\n", "AST_FLOAT_LITERAL"),
+            ("with (1 / 2) as x:\n    pass\n", "AST_DIV_OP"),
+            ("raise ValueError(1 / 2)\n", "AST_DIV_OP"),
             ("x = obj.eval('1')\n", "AST_BANNED_METHOD"),
             ("assert True\n", "AST_BARE_ASSERT"),
             ("import math\n", "AST_BANNED_IMPORT"),
             ("from random import randint\n", "AST_BANNED_IMPORT"),
+            ("from fractions import *\n", "AST_BANNED_IMPORT"),
             ("def f(): pass\ndef f(): pass\n", "AST_DUP_DEF"),
             ("def bad(:\n", "AST_SYNTAX_ERROR"),
         ):
@@ -1724,28 +2435,56 @@ class S216VerifierTests(unittest.TestCase):
             ('{"track": "S216", "experiment": "EXP-Q99b", "expected_r5_controls": 20, "r5_controls": ' + json.dumps([f"c{i}" for i in range(20)]) + '}', "PREREG_HAD_SPEC"),
             ('{"track": "S216", "experiment": "EXP-Q99b", "expected_r5_controls": 20, "r5_controls": ' + json.dumps([f"c{i}" for i in range(20)]) + ', "hadamard_spec": {"had16_3_s0_vald_q": "-1/3"}}', "PREREG_VALD_H3"),
             ('{"track": "S216", "experiment": "EXP-Q99b", "expected_r5_controls": 20, "r5_controls": ' + json.dumps([f"c{i}" for i in range(20)]) + ', "hadamard_spec": {"had16_3_s0_vald_q": "-3/7", "sylvester_s0_vald_q": "-3/7"}}', "PREREG_VALD_SYLV"),
-            ('{"track": "S216", "experiment": "EXP-Q99b", "expected_r5_controls": 20, "r5_controls": ' + json.dumps([f"c{i}" for i in range(20)]) + ', "hadamard_spec": {"had16_3_s0_vald_q": "-3/7", "sylvester_s0_vald_q": "-1/3", "cal_seed_16": 1, "eval_seed_16": 1}}', "PREREG_CAL_EVAL_16"),
-            ('{"track": "S216", "experiment": "EXP-Q99b", "expected_r5_controls": 20, "r5_controls": ' + json.dumps([f"c{i}" for i in range(20)]) + ', "hadamard_spec": {"had16_3_s0_vald_q": "-3/7", "sylvester_s0_vald_q": "-1/3", "cal_seed_16": 1, "eval_seed_16": 2, "cal_seed_256": 3, "eval_seed_256": 3}}', "PREREG_CAL_EVAL_256"),
-            ('{"track": "S216", "experiment": "EXP-Q99b", "expected_r5_controls": 20, "r5_controls": ' + json.dumps([f"c{i}" for i in range(20)]) + ', "hadamard_spec": {"had16_3_s0_vald_q": "-3/7", "sylvester_s0_vald_q": "-1/3", "cal_seed_16": 1, "eval_seed_16": 2, "cal_seed_256": 3, "eval_seed_256": 4}, "c11_spec": {"maddubs_safe_u_max_s128": 127}}', "PREREG_U128"),
         ):
             with self.assertRaisesRegex(S216VerificationError, pat):
                 extract_prereg_config(f"```json\n{bad_cfg}\n```")
+
+        for mut_path, bad_val, pat in (
+            (("hadamard_spec", "d_seed_16"), 0, "PREREG_HAD_FIELDS"),
+            (("hadamard_spec", "block_order"), 8, "PREREG_HAD_FIELDS"),
+            (("hadamard_spec", "s0_cols"), [0, 1, 2, 4, 8, 14], "PREREG_HAD_FIELDS"),
+            (("hadamard_spec", "eval_seed_16"), 1, "PREREG_CAL_EVAL_16"),
+            (("hadamard_spec", "eval_seed_256"), 3, "PREREG_CAL_EVAL_256"),
+            (("c11_spec", "maddubs_safe_u_max_s128"), 127, "PREREG_U128"),
+            (("c11_spec", "freivalds_gf_prime_exp"), 31, "PREREG_C_SPEC"),
+            (("c11_spec", "require_asan_ubsan_clean"), False, "PREREG_C_SPEC"),
+            (("schema",), "bad", "PREREG_SCHEMA"),
+            (("execution_mode",), "bad", "PREREG_EXEC_MODE"),
+            (("oracle_class",), "approx", "PREREG_ORACLE_CLASS"),
+            (("smith_priority_q",), "1/1", "PREREG_SMITH"),
+            (("title",), " ", "PREREG_TITLE"),
+            (("kill_gates", "kg1_had16_orth_and_minimax_exact_q"), "", "PREREG_KILL_GATES"),
+        ):
+            cfg_m = _make_valid_prereg_dict()
+            _set_nested(cfg_m, mut_path, bad_val)
+            with self.assertRaisesRegex(S216VerificationError, pat):
+                extract_prereg_config(f"```json\n{json.dumps(cfg_m)}\n```")
 
     def test_hygiene_and_quant_and_pillar_failures(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             write_text(os.path.join(td, "ok.txt"), "clean\n")
             self.assertEqual(verify_repo_hygiene(td)["files_scanned"], 1)
             with open(os.path.join(td, "bad_elf"), "wb") as fh:
-                fh.write(b"\x7fELF\x00\x00")
+                fh.write(b"prefix" + ELF_MAGIC + b"\x00\x00")
             with self.assertRaisesRegex(S216VerificationError, "HYGIENE_ELF_FOUND"):
                 verify_repo_hygiene(td)
             os.remove(os.path.join(td, "bad_elf"))
+            with open(os.path.join(td, "bad_ar.a"), "wb") as fh:
+                fh.write(AR_MAGIC + b"member\n")
+            with self.assertRaisesRegex(S216VerificationError, "HYGIENE_ELF_FOUND"):
+                verify_repo_hygiene(td)
+            os.remove(os.path.join(td, "bad_ar.a"))
+            with open(os.path.join(td, "x.pyc"), "wb") as fh:
+                fh.write(b"0")
+            with self.assertRaisesRegex(S216VerificationError, "HYGIENE_PYCACHE"):
+                verify_repo_hygiene(td)
+            os.remove(os.path.join(td, "x.pyc"))
             os.mkdir(os.path.join(td, "__pycache__"))
             with self.assertRaisesRegex(S216VerificationError, "HYGIENE_PYCACHE"):
                 verify_repo_hygiene(td)
             os.rmdir(os.path.join(td, "__pycache__"))
             with open(os.path.join(td, "crlf.txt"), "wb") as fh:
-                fh.write(b"a\r\nb\n")
+                fh.write(b"a\rb\n")
             with self.assertRaisesRegex(S216VerificationError, "HYGIENE_CRLF"):
                 verify_repo_hygiene(td)
             os.remove(os.path.join(td, "crlf.txt"))
@@ -1777,6 +2516,10 @@ class S216VerifierTests(unittest.TestCase):
             verify_minimax_s0_certificates(SLOANE_HAD_16_3_INT, SLOANE_HAD_16_3_INT, s0, w_star, dual_h3, dual_sylv)
         with self.assertRaisesRegex(S216VerificationError, "SYLV_DUAL_L1"):
             verify_minimax_s0_certificates(SLOANE_HAD_16_3_INT, SYLVESTER_H16_INT, s0, w_star, dual_h3, {5: Fraction(2, 3), 10: Fraction(1, 3), 15: Fraction(-1, 3)})
+        with self.assertRaisesRegex(S216VerificationError, "SYLV_DUAL_ROWS"):
+            verify_minimax_s0_certificates(SLOANE_HAD_16_3_INT, SYLVESTER_H16_INT, s0, w_star, dual_h3, {0: Fraction(1, 3), 5: Fraction(1, 3), 10: Fraction(1, 3)})
+        with self.assertRaisesRegex(S216VerificationError, "SYLV_DUAL_ROWS"):
+            verify_minimax_s0_certificates(SLOANE_HAD_16_3_INT, SYLVESTER_H16_INT, s0, w_star, dual_h3, {True: Fraction(1, 3), 5: Fraction(1, 3), 10: Fraction(1, 3)})  # type: ignore[dict-item]
         with self.assertRaisesRegex(S216VerificationError, "SYLV_DUAL_COL"):
             verify_minimax_s0_certificates(SLOANE_HAD_16_3_INT, SYLVESTER_H16_INT, s0, w_star, dual_h3, {5: Fraction(-1, 3), 10: Fraction(1, 3), 15: Fraction(1, 3)})
         with self.assertRaisesRegex(S216VerificationError, "HAD_MINIMAX_ORDER"):
@@ -1792,23 +2535,36 @@ class S216VerifierTests(unittest.TestCase):
         base_ac = {
             "mean_sylv_16": Fraction(16, 1),
             "mean_h3_16": Fraction(43, 4),
-            "non_collapse_count_h3": 7,
+            "non_collapse_rows_h3": [9, 10, 11, 12, 13, 14, 15],
             "sylv_2stage_id_collapsed": True,
             "max_e_2s_crest_sq": Fraction(9, 1),
+            "uns_ek_max_csq": Fraction(16, 1),
+            "uns_ek_min_nz": 16,
+            "anti_ek_max_csq": Fraction(9, 1),
+            "anti_ek_min_nz": 112,
             "uns_strided_max_csq": Fraction(256, 1),
             "uns_strided_min_nz": 1,
             "anti_strided_max_csq": Fraction(225, 16),
             "anti_strided_min_nz": 220,
+            "uns_1stage_global_max_csq": Fraction(256, 1),
+            "uns_1stage_global_min_nz": 1,
+            "anti_global_max_csq": Fraction(9, 1),
+            "anti_global_min_nz": 112,
         }
         for k_bad, v_bad, pat in (
             ("mean_sylv_16", Fraction(15, 1), "SYLV_16_CREST"),
             ("mean_h3_16", Fraction(11, 1), "HAD3_16_CREST"),
-            ("non_collapse_count_h3", 6, "HAD3_NON_COLLAPSE_CNT"),
+            ("non_collapse_rows_h3", [8, 9, 10, 11, 12, 13, 14], "HAD3_NON_COLLAPSE_CNT"),
             ("sylv_2stage_id_collapsed", False, "SYLV_2STAGE_ID_COLLAPSE"),
             ("max_e_2s_crest_sq", Fraction(16, 1), "HAD3_D_HS_E_COLLAPSE"),
+            ("uns_ek_max_csq", Fraction(8, 1), "UNSIG_256_EK_TRAP"),
+            ("uns_ek_min_nz", 32, "UNSIG_256_EK_TRAP"),
             ("uns_strided_max_csq", Fraction(128, 1), "UNSIG_256_COLLAPSE_TRAP"),
+            ("uns_1stage_global_max_csq", Fraction(128, 1), "UNSIG_256_GLOBAL_TRAP"),
+            ("anti_ek_max_csq", Fraction(16, 1), "ANTI_256_DISPERSION"),
             ("anti_strided_max_csq", Fraction(16, 1), "ANTI_256_DISPERSION"),
             ("anti_strided_min_nz", 64, "ANTI_256_DISPERSION"),
+            ("anti_global_min_nz", 64, "ANTI_256_DISPERSION"),
         ):
             ac_bad = dict(base_ac)
             ac_bad[k_bad] = v_bad
@@ -1819,17 +2575,46 @@ class S216VerifierTests(unittest.TestCase):
             eval_split_quant_q([[1] * 16], [[1] * 16], lambda x: list(x), 1, 6)
         with self.assertRaisesRegex(S216VerificationError, "QUANT_SCALE"):
             eval_split_quant_q([[1] * 16], [[1] * 16], lambda x: list(x), 0, 4)
+        with self.assertRaisesRegex(S216VerificationError, "QUANT_EMPTY_INPUT"):
+            eval_split_quant_pretransformed([], [[1] * 16], 4)
+        with self.assertRaisesRegex(S216VerificationError, "QUANT_EMPTY_DIM"):
+            eval_split_quant_pretransformed([[]], [[]], 4)
+        with self.assertRaisesRegex(S216VerificationError, "QUANT_DIM_MISMATCH"):
+            eval_split_quant_pretransformed([[1] * 16, [1] * 15], [[1] * 16], 4)
+        with self.assertRaisesRegex(S216VerificationError, "QUANT_DIM_MISMATCH"):
+            eval_split_quant_pretransformed([[1] * 16], [[1] * 15], 4)
         with self.assertRaisesRegex(S216VerificationError, "CAL_ZERO"):
             eval_split_quant_q([[0] * 16], [[1] * 16], lambda x: list(x), 1, 4)
+        with self.assertRaisesRegex(S216VerificationError, "QUANT_ZERO_SIGNAL"):
+            eval_split_quant_pretransformed([[1] * 16], [[0] * 16], 4)
+        with self.assertRaisesRegex(S216VerificationError, "QUANT_ZERO_ERR_DYN"):
+            eval_split_quant_pretransformed([[1] * 16], [[7] * 16], 4)
+        with self.assertRaisesRegex(S216VerificationError, "QUANT_ZERO_ERR_STAT"):
+            eval_split_quant_pretransformed([[7] * 16], [[4] * 15 + [8]], 4)
 
         b16 = {
-            "sylvester_h16": {"int4": {"static_sqnr_cdb": 1000}, "int8": {"dyn_sqnr_cdb": 4000, "static_sqnr_cdb": 1000}},
-            "had16_3": {"int4": {"static_sqnr_cdb": 2000}, "int8": {"dyn_sqnr_cdb": 4500, "static_sqnr_cdb": 2000}},
-            "had16_3_d_h16": {"int4": {"static_sqnr_cdb": 1600}, "int8": {"dyn_sqnr_cdb": 4800, "static_sqnr_cdb": 4000}},
+            "sylvester_h16": {
+                "int4": {"static_sqnr_cdb": 1000, "clip_frac_q": "1/10"},
+                "int8": {"dyn_sqnr_cdb": 4000, "static_sqnr_cdb": 1000, "clip_frac_q": "1/10"},
+            },
+            "had16_3": {
+                "int4": {"static_sqnr_cdb": 2000, "clip_frac_q": "1/100"},
+                "int8": {"dyn_sqnr_cdb": 4500, "static_sqnr_cdb": 2000, "clip_frac_q": "1/100"},
+            },
+            "had16_3_d_h16": {
+                "int4": {"static_sqnr_cdb": 1600, "clip_frac_q": "0"},
+                "int8": {"dyn_sqnr_cdb": 4800, "static_sqnr_cdb": 4000, "clip_frac_q": "0"},
+            },
         }
         b256 = {
-            "unsigned_h256_o_h16": {"int4": {"static_sqnr_cdb": 200}, "int8": {"dyn_sqnr_cdb": 3700}},
-            "had16_3_256_d_h16": {"int4": {"static_sqnr_cdb": 1600}, "int8": {"dyn_sqnr_cdb": 4500}},
+            "unsigned_h256_o_h16": {
+                "int4": {"static_sqnr_cdb": 200, "clip_frac_q": "1/2"},
+                "int8": {"dyn_sqnr_cdb": 3700, "clip_frac_q": "1/2"},
+            },
+            "had16_3_256_d_h16": {
+                "int4": {"static_sqnr_cdb": 1600, "clip_frac_q": "1/50"},
+                "int8": {"dyn_sqnr_cdb": 4500, "clip_frac_q": "1/50"},
+            },
         }
         check_cal_eval_gains(b16, b256)
         b16_eq = _clone_json(b16)
@@ -1840,19 +2625,43 @@ class S216VerifierTests(unittest.TestCase):
         b16_i8["had16_3"]["int8"]["dyn_sqnr_cdb"] = 4000
         with self.assertRaisesRegex(S216VerificationError, "QUANT_16_INT8_GAIN"):
             check_cal_eval_gains(b16_i8, b256)
+        b16_clip = _clone_json(b16)
+        b16_clip["had16_3"]["int4"]["clip_frac_q"] = "1/10"
+        with self.assertRaisesRegex(S216VerificationError, "QUANT_16_CLIP"):
+            check_cal_eval_gains(b16_clip, b256)
+        b16_bad_q = _clone_json(b16)
+        b16_bad_q["had16_3"]["int4"]["clip_frac_q"] = "1/0"
+        with self.assertRaisesRegex(S216VerificationError, "QUANT_16_CLIP"):
+            check_cal_eval_gains(b16_bad_q, b256)
         b256_eq = _clone_json(b256)
         b256_eq["had16_3_256_d_h16"]["int4"]["static_sqnr_cdb"] = 200
         with self.assertRaisesRegex(S216VerificationError, "QUANT_256_GAIN"):
             check_cal_eval_gains(b16, b256_eq)
+        b256_clip = _clone_json(b256)
+        b256_clip["had16_3_256_d_h16"]["int8"]["clip_frac_q"] = "1/2"
+        with self.assertRaisesRegex(S216VerificationError, "QUANT_256_CLIP"):
+            check_cal_eval_gains(b16, b256_clip)
 
         with self.assertRaisesRegex(S216VerificationError, "UMAX_PROOF"):
             verify_u128_and_oracle_exact(127)
         with self.assertRaisesRegex(S216VerificationError, "UMAX_PROOF"):
             verify_u128_and_oracle_exact(True)
+        with self.assertRaisesRegex(S216VerificationError, "GF_PRIME_EXP"):
+            verify_u128_and_oracle_exact(128, 31)
+        with self.assertRaisesRegex(S216VerificationError, "^BAD_FRAC:"):
+            parse_exact_fraction_str(123, "BAD_FRAC")
+        with self.assertRaisesRegex(S216VerificationError, "^BAD_FRAC:"):
+            parse_exact_fraction_str("", "BAD_FRAC")
+        with self.assertRaisesRegex(S216VerificationError, "^BAD_FRAC:"):
+            parse_exact_fraction_str("0.5", "BAD_FRAC")
+        with self.assertRaisesRegex(S216VerificationError, "^FREIVALDS_ORACLE_PARITY:"):
+            _verify_freivalds_gf61_oracle(61, corrupt_y=True)
+        with self.assertRaisesRegex(S216VerificationError, "^FREIVALDS_ORACLE_FAULTS:"):
+            _verify_freivalds_gf61_oracle(61, expected_faults=63)
 
     def test_r5_20_and_scope_and_roundtrip(self) -> None:
         prereg_cfg, _ = verify_prereg_lock(BASE_DIR)
-        oracle = verify_u128_and_oracle_exact(128)
+        oracle = verify_u128_and_oracle_exact(128, 61)
         r5 = run_r5_negative_controls(prereg_cfg, oracle)
         self.assertEqual(r5["killed_count"], 20)
         self.assertTrue(r5["all_killed"])
@@ -1866,13 +2675,13 @@ class S216VerifierTests(unittest.TestCase):
         with self.assertRaisesRegex(S216VerificationError, "R5_NAME_ORDER_MISMATCH"):
             run_r5_negative_controls(bad_prereg, oracle)
 
-        # CLI mode resolution + conflicts
-        self.assertEqual(resolve_c_mode(["--check"]), "live_c")
-        self.assertEqual(resolve_c_mode(["--write"]), "live_c")
-        self.assertEqual(resolve_c_mode(["--check", "--static-c"]), "static_c")
-        self.assertEqual(resolve_c_mode([]), "static_c")
+        # CLI mode resolution + conflicts (parsed Namespace)
+        self.assertEqual(resolve_c_mode(argparse.Namespace(live_c=False, static_c=False, write=False, check=True)), "live_c")
+        self.assertEqual(resolve_c_mode(argparse.Namespace(live_c=False, static_c=False, write=True, check=False)), "live_c")
+        self.assertEqual(resolve_c_mode(argparse.Namespace(live_c=False, static_c=True, write=False, check=True)), "static_c")
+        self.assertEqual(resolve_c_mode(argparse.Namespace(live_c=False, static_c=False, write=False, check=False)), "static_c")
         with self.assertRaisesRegex(S216VerificationError, "CLI_CONFLICTING_MODES"):
-            resolve_c_mode(["--live-c", "--static-c"])
+            resolve_c_mode(argparse.Namespace(live_c=True, static_c=True, write=False, check=False))
 
         # Isolated scope checks
         base_gs = {
@@ -1922,55 +2731,53 @@ class S216VerifierTests(unittest.TestCase):
             with self.assertRaisesRegex(S216VerificationError, pat):
                 gate_verification_scope(sc_bad, m_arg)
 
-        for mut_fn, m_arg, pat in (
-            (lambda s: _set_nested(s, "gate_verification_scope", None), "live_c", "SCOPE_GATE_SCOPE_MISSING"),
-            (lambda s: _set_nested(s["gate_verification_scope"], "in_script_checks", None), "live_c", "SCOPE_IN_SCRIPT_MISSING"),
-            (lambda s: _set_nested(s["gate_verification_scope"]["in_script_checks"], "r5_negative_controls", False), "live_c", "SCOPE_IN_SCRIPT_FLAG"),
-            (lambda s: _set_nested(s["gate_verification_scope"], "external_cli_gates_required", []), "live_c", "SCOPE_EXTERNAL_GATES_LIST"),
-            (lambda s: _set_nested(s["gate_verification_scope"], "external_cli_gates_executed_by_script", True), "live_c", "SCOPE_EXTERNAL_EXECUTED_FLAG"),
-            (lambda s: _set_nested(s, "asan_ubsan_executed", False), "live_c", "SCOPE_ASAN_FLAG"),
-            (lambda s: _set_nested(s, "live_c_verified_by_this_run", False), "live_c", "SCOPE_LIVE_THIS_RUN_FLAG"),
-            (lambda s: _set_nested(s["gate_verification_scope"]["in_script_checks"], "c11_compile_and_ubsan_asan", False), "live_c", "SCOPE_IN_SCRIPT_LIVE_FLAG"),
-            (lambda s: _set_nested(s, "live_c_exit_codes", None), "live_c", "SCOPE_RCS_MISSING"),
-            (lambda s: _set_nested(s["live_c_exit_codes"], "gcc_o2_werror", 1), "live_c", "SCOPE_RC_NONZERO"),
-            (lambda s: _set_nested(s, "live_c_verified_by_this_run", True), "static_c", "SCOPE_STATIC_LIVE_FLAG"),
-            (lambda s: _set_nested(s, "live_c_exit_codes", {}), "static_c", "SCOPE_STATIC_RCS_NOT_NONE"),
-            (lambda s: _set_nested(s["gate_verification_scope"]["in_script_checks"], "c11_compile_and_ubsan_asan", True), "static_c", "SCOPE_STATIC_IN_SCRIPT_LIVE_FLAG"),
+        for mut_path, m_arg, bad_val, pat in (
+            (("gate_verification_scope",), "live_c", None, "SCOPE_GATE_SCOPE_MISSING"),
+            (("gate_verification_scope", "in_script_checks"), "live_c", None, "SCOPE_IN_SCRIPT_MISSING"),
+            (("gate_verification_scope", "in_script_checks", "r5_negative_controls"), "live_c", False, "SCOPE_IN_SCRIPT_FLAG"),
+            (("gate_verification_scope", "external_cli_gates_required"), "live_c", [], "SCOPE_EXTERNAL_GATES_LIST"),
+            (("gate_verification_scope", "external_cli_gates_executed_by_script"), "live_c", True, "SCOPE_EXTERNAL_EXECUTED_FLAG"),
+            (("asan_ubsan_executed",), "live_c", False, "SCOPE_ASAN_FLAG"),
+            (("live_c_verified_by_this_run",), "live_c", False, "SCOPE_LIVE_THIS_RUN_FLAG"),
+            (("gate_verification_scope", "in_script_checks", "c11_compile_and_ubsan_asan"), "live_c", False, "SCOPE_IN_SCRIPT_LIVE_FLAG"),
+            (("live_c_exit_codes",), "live_c", None, "SCOPE_RCS_MISSING"),
+            (("live_c_exit_codes", "gcc_o2_werror"), "live_c", 1, "SCOPE_RC_NONZERO"),
+            (("live_c_verified_by_this_run",), "static_c", True, "SCOPE_STATIC_LIVE_FLAG"),
+            (("live_c_exit_codes",), "static_c", {}, "SCOPE_STATIC_RCS_NOT_NONE"),
+            (("gate_verification_scope", "in_script_checks", "c11_compile_and_ubsan_asan"), "static_c", True, "SCOPE_STATIC_IN_SCRIPT_LIVE_FLAG"),
         ):
             src_v = _clone_json(v_live if m_arg == "live_c" else v_stat)
-            mut_fn(src_v["verification_scope"])
+            _set_nested(src_v["verification_scope"], mut_path, bad_val)
             with self.assertRaisesRegex(S216VerificationError, pat):
                 gate_verification_scope(src_v, m_arg)
 
         # C11 validator & runner failure paths
-        mock_c11 = {
-            "cpu_features": {"avx2": 1, "avx512f": 1, "avx512bw": 1, "avx512vl": 1, "avx512vnni": 1},
-            "orthogonality": {"had16_3_err": 0, "sylvester_err": 0},
-            "had16_3_matvec_parity": {"avx2_max_abs_err": 0, "avx512_max_abs_err": 0, "checksum": oracle["had16_3_probe_checksum"]},
-            "transpose_16x16_parity": {"max_abs_err": 0},
-            "rht256_strided_walsh": {"unsigned_nz": 1, "unsigned_max_abs": 256, "anticollapse_nz": 228, "anticollapse_max_abs": 52},
-            "split_scale16_parity": {"k": 256, "n_vecs": 256, "avx2_max_abs_err": 0, "avx512bw_max_abs_err": 0, "avx512vnni_max_abs_err": 0, "checksum": oracle["split_scale16_checksum"]},
-            "u128_maddubs_guard": {
-                "u128_rc": 0,
-                "u128_scalar": oracle["u128_worst_neg"],
-                "u128_avx512bw": oracle["u128_worst_neg"],
-                "u129_guard_rc": -2,
-                "u129_bw_guarded_rc": -2,
-                "u129_scalar": oracle["u129_worst_neg_exact"],
-                "u129_raw_maddubs": oracle["u129_worst_neg_sat"],
-                "u129_vnni": oracle["u129_worst_neg_exact"],
-                "full_u8_bw_drift_vecs": 253,
-                "full_u8_vnni_drift_vecs": 0,
-            },
-            "swar127_guard": {"valid_rc": 0, "valid_neg_hex": oracle["swar127_valid_neg_hex"], "zero_rc": -3, "val128_rc": -3},
-            "freivalds_gf61": {"detected_faults": 64, "injected_faults": 64},
-        }
+        mock_c11 = _make_sample_c11(oracle)
+        validate_c11_probe_result(mock_c11, oracle, expect_bench=False)
         with self.assertRaisesRegex(S216VerificationError, "C11_JSON_DICT"):
             validate_c11_probe_result([], oracle)  # type: ignore[arg-type]
-        c_orth = _clone_json(mock_c11)
-        c_orth["orthogonality"]["had16_3_err"] = 1
-        with self.assertRaisesRegex(S216VerificationError, "C11_ORTH"):
-            validate_c11_probe_result(c_orth, oracle)
+
+        for mut_path, bad_val, pat in (
+            (("cpu_features",), [], "C11_CPU_FEATURES"),
+            (("cpu_features", "avx512vnni"), 0, "C11_CPU_FEATURES"),
+            (("cpu_features", "avx2"), True, "C11_CPU_FEATURES"),
+            (("c_arg_bounds", "ok"), 0, "C11_ARG_BOUNDS"),
+            (("orthogonality", "had16_3_err"), 1, "C11_ORTH"),
+            (("had16_3_matvec_parity", "sylvester_avx512_max_abs_err"), -1, "C11_HAD16_PARITY"),
+            (("had16_3_matvec_parity", "checksum"), "0x0", "C11_HAD16_PARITY"),
+            (("transpose_16x16_parity", "avx2_executed"), 0, "C11_TRANSPOSE_PARITY"),
+            (("rht256_strided_walsh", "anticollapse_checksum"), "0x0", "C11_RHT256_COLLAPSE"),
+            (("split_scale16_parity", "k"), 128, "C11_SPLIT_SCALE_PARITY"),
+            (("u128_maddubs_guard", "full_u8_bw_drift_vecs"), 0, "C11_U128_GUARD"),
+            (("swar127_guard", "lane_sweep_ok"), 0, "C11_SWAR127"),
+            (("swar127_guard", "valid_neg_hex"), "0x0", "C11_SWAR127"),
+            (("freivalds_gf61", "lhs1"), [0] * 16, "C11_FREIVALDS"),
+        ):
+            c_bad = _clone_json(mock_c11)
+            _set_nested(c_bad, mut_path, bad_val)
+            with self.assertRaisesRegex(S216VerificationError, f"^{pat}:"):
+                validate_c11_probe_result(c_bad, oracle)
+
         with self.assertRaisesRegex(S216VerificationError, "C11_BENCH_MISSING"):
             validate_c11_probe_result(mock_c11, oracle, expect_bench=True)
 
@@ -1993,25 +2800,41 @@ class S216VerifierTests(unittest.TestCase):
             "transpose16_avx2": 17000,
             "sink": "0x0000000000000001",
         }
+        b_bad = _clone_json(mock_bench)
+        b_bad["uncontrolled_bench_ps"]["had16_avx512"] = -1
+        with self.assertRaisesRegex(S216VerificationError, "C11_BENCH_MISSING"):
+            validate_c11_probe_result(b_bad, oracle, expect_bench=True)
 
         def _make_runner(fail_stage: str) -> Callable[[list[str]], subprocess.CompletedProcess[str]]:
             def _run(cmd: list[str]) -> subprocess.CompletedProcess[str]:
                 if cmd[0] == "gcc":
                     is_san = "-fsanitize=address,undefined" in cmd
+                    if is_san and "-fno-sanitize-recover=all" not in cmd:
+                        return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="missing no-sanitize-recover")
                     if fail_stage == "cc_o2" and not is_san:
-                        return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="err")
+                        return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="")
+                    if fail_stage == "cc_o2_stderr" and not is_san:
+                        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="warn")
                     if fail_stage == "cc_san" and is_san:
-                        return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="err")
+                        return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="")
+                    if fail_stage == "cc_san_stderr" and is_san:
+                        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="warn")
                     return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
                 is_san_bin = cmd[0].endswith("s216_san")
                 if "--bench" in cmd:
                     if fail_stage == "bench":
-                        return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="err")
+                        return subprocess.CompletedProcess(cmd, 1, stdout=canonical_json_text(mock_bench), stderr="")
+                    if fail_stage == "bench_stderr":
+                        return subprocess.CompletedProcess(cmd, 0, stdout=canonical_json_text(mock_bench), stderr="ub")
                     return subprocess.CompletedProcess(cmd, 0, stdout=canonical_json_text(mock_bench), stderr="")
                 if fail_stage == "run_o2" and not is_san_bin:
-                    return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="err")
+                    return subprocess.CompletedProcess(cmd, 1, stdout=canonical_json_text(mock_c11), stderr="")
+                if fail_stage == "run_o2_stderr" and not is_san_bin:
+                    return subprocess.CompletedProcess(cmd, 0, stdout=canonical_json_text(mock_c11), stderr="warn")
                 if fail_stage == "run_san" and is_san_bin:
-                    return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="err")
+                    return subprocess.CompletedProcess(cmd, 1, stdout=canonical_json_text(mock_c11), stderr="")
+                if fail_stage == "run_san_stderr" and is_san_bin:
+                    return subprocess.CompletedProcess(cmd, 0, stdout=canonical_json_text(mock_c11), stderr="runtime error: signed integer overflow")
                 if fail_stage == "parity_san" and is_san_bin:
                     return subprocess.CompletedProcess(cmd, 0, stdout="{}", stderr="")
                 return subprocess.CompletedProcess(cmd, 0, stdout=canonical_json_text(mock_c11), stderr="")
@@ -2019,14 +2842,29 @@ class S216VerifierTests(unittest.TestCase):
 
         for stg, pat in (
             ("cc_o2", "C11_COMPILE_O2"),
+            ("cc_o2_stderr", "C11_COMPILE_O2_STDERR"),
             ("cc_san", "C11_COMPILE_SAN"),
+            ("cc_san_stderr", "C11_COMPILE_SAN_STDERR"),
             ("run_o2", "C11_RUN_O2"),
+            ("run_o2_stderr", "C11_RUN_O2_STDERR"),
             ("run_san", "C11_RUN_SAN"),
+            ("run_san_stderr", "C11_RUN_SAN_STDERR"),
             ("parity_san", "C11_SAN_PARITY"),
             ("bench", "C11_RUN_BENCH"),
+            ("bench_stderr", "C11_RUN_BENCH_STDERR"),
         ):
-            with self.assertRaisesRegex(S216VerificationError, pat):
-                run_and_verify_c11_kernel(BASE_DIR, oracle, mode="live_c", include_bench=(stg == "bench"), c_runner=_make_runner(stg))
+            with self.assertRaisesRegex(S216VerificationError, f"^{pat}:"):
+                run_and_verify_c11_kernel(BASE_DIR, oracle, mode="live_c", include_bench=("bench" in stg), c_runner=_make_runner(stg))
+
+        # Live UBSan non-recoverable fail-closed check (S216-H1)
+        with tempfile.TemporaryDirectory() as ub_td:
+            ub_src = os.path.join(ub_td, KERNEL_FILENAME)
+            write_text(
+                ub_src,
+                "#include <limits.h>\nint main(void){ volatile int x = INT_MAX; x = x + 1; return 0; }\n",
+            )
+            with self.assertRaisesRegex(S216VerificationError, "C11_RUN_SAN"):
+                run_and_verify_c11_kernel(ub_td, oracle, mode="live_c")
 
         # Full --write / --check / tamper round-trip with mocked live C11 runner
         ok_c_runner = _make_runner("none")
@@ -2072,15 +2910,20 @@ class S216VerifierTests(unittest.TestCase):
             with self.assertRaisesRegex(S216VerificationError, "VERDICT_MISSING"):
                 run_all_gates(mode="static_c", write_artifacts=False, check_written_artifacts=True, root=td)
 
+            # Stray file triggers HYGIENE_ARTIFACT_COUNT on both --write and --check
+            write_text(os.path.join(td, "stray.txt"), "extra\n")
+            with self.assertRaisesRegex(S216VerificationError, "HYGIENE_ARTIFACT_COUNT"):
+                run_all_gates(mode="static_c", write_artifacts=True, check_written_artifacts=True, root=td)
+            with self.assertRaisesRegex(S216VerificationError, "HYGIENE_ARTIFACT_COUNT"):
+                run_all_gates(mode="static_c", write_artifacts=False, check_written_artifacts=True, root=td)
 
-def resolve_c_mode(argv: Sequence[str]) -> str:
-    has_live = "--live-c" in argv
-    has_static = "--static-c" in argv
-    if has_live and has_static:
+
+def resolve_c_mode(parsed: argparse.Namespace) -> str:
+    if parsed.live_c and parsed.static_c:
         raise S216VerificationError("CLI_CONFLICTING_MODES", "Cannot combine --live-c and --static-c")
-    if has_static:
+    if parsed.static_c:
         return "static_c"
-    if has_live or "--write" in argv or "--check" in argv:
+    if parsed.live_c or parsed.write or parsed.check:
         return "live_c"
     return "static_c"
 
@@ -2104,7 +2947,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     c_grp.add_argument("--static-c", action="store_true", help="Skip C11 compilation (unit/mutation mode)")
     parsed = parser.parse_args(args_list)
 
-    mode = resolve_c_mode(args_list)
+    mode = resolve_c_mode(parsed)
     if parsed.test:
         return run_self_tests()
 
@@ -2115,7 +2958,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         root=BASE_DIR,
     )
     out_summary = {
-        "mode": "WRITE_PASS" if parsed.write else "CHECK_PASS",
+        "mode": "WRITE_PASS" if parsed.write else ("CHECK_PASS" if parsed.check else "VERIFY_PASS"),
         "c_verification_mode": mode,
         "decision": verdict["decision"],
         "overall_pass": verdict["overall_pass"],
