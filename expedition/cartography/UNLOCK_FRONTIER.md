@@ -1,8 +1,8 @@
 # Wave-22 Recursive Forward-Unlock Frontier (`SOP-22` / `CS-31`)
 
 - **Schema:** `aletheia.sop22.forward_unlock_tree.v1`
-- **Deterministic Payload SHA-256:** `2e420ef5e45d167e9d5e1e563b224b4569321f4b9eadfb08f2d73e4f1b3fd072`
-- **Indexed Corpus Coupled Read-Only (`Track S178` + Wave-22 Winners):** `1105` `OPERATOR_CARD_V1` cards
+- **Deterministic Payload SHA-256:** `55a921b2e1dece3b066abf879c4b9c8456bb3066ff944f38b22b486917ffa4d2`
+- **Indexed Corpus Coupled Read-Only (`Track S178` + Wave-22 Winners):** `1107` `OPERATOR_CARD_V1` cards
 - **Seeds Expanded (`17`):** `track:S168`, `track:S175d`, `track:S171`, `track:S172`, `track:S173`, `track:S174`, `track:S176`, `track:S177`, `track:S178`, `track:S179`, `track:S180c`, `track:S181`, `track:S182`, `track:S183b`, `track:S184`, `track:S184b`, `portal:P212`
 - **Counts:** Depth-1=`126`, Depth-2 (`U-5`)=`497`, Total=`623` (`VERIFIED_BRIDGE=471`, `CANDIDATE_LEAD=152`, Law-5 Rejections=`40`)
 - **`U-1..U-5` Class Coverage:** `U-1` (`COMPOSITIONAL_MULTIPLY`)=`623`, `U-2` (`PARAMETER_FREE_GENERALIZATION`)=`523`, `U-3` (`CROSSOVER_HORIZON_NSTAR`)=`511`, `U-4` (`DUAL_LOCK_KEY_UNLOCK`)=`598`, `U-5` (`RECURSIVE_DEPTH2_EXPANSION`)=`497`
@@ -180,3 +180,23 @@
 | `CPU (LIVE #1)` | **`EXP-Q105c`** | **LIVE `Track S208` (#1 Open CPU)** | `567/100` (`5.6700`) | `W25A-P6/P5` (`cmHC` KM Birkhoff + `S206 eta=3/8` + `Al-Kāshī 1/625` + `OS2-Xe` INT8 CRT vs `assay-gpu 76%` ABFT) | `KILL_IF`: any Lean axiom, `3x -I` drift, `mutate < 100%`, or CRT mismatch (`Law 5`: Birkhoff `!= SU(2)`) |
 | `CPU #2` | **`EXP-Q106a`** | **TOP WAVE-25 CPU #2** | `904689/280000` (`3.2310`) | `P271..P275` (`formal-conjectures` `C1a`/`OQP` + `erdos#881` + `LuminaBench +4` + `SafeVerify` + `OpenITI`/`ISMI` `/text/130763`) | `KILL_IF`: axioms/`3x -I` fail, `R5` kill `< 100%`, or ISMI/OpenITI SHA fail (`SOP-16` non-analogy) |
 | `CPU #3` | **`EXP-Q106b`** | **TOP WAVE-25 CPU #3** | `15309/5000` (`3.0618`) | `P266/P268/P270` pure-$\mathbb{Q}$ (`QuZO Q-RGE1/2` seed bug, `CAQ-ZO 0`-res, `FisherEdit` vs `AlphaEdit P_tau~I`, `ZO-BOLT 1/mu^2`) | `KILL_IF`: fails to separate `CAQ-ZO 0`-res, `Q-RGE2` unbiasedness, or $P_\tau \approx I$ across `3x -I` |
+
+---
+
+## 10. Pass 94 Hyperspheric Fold Frontier (`aletheia#136`, `math0#57`, `Track S207`, `Track S209`, & CPU-Only `Xid 119` Dispatch State)
+
+- **Synchronized Corpus & Parity (`CUDA_VISIBLE_DEVICES=""` CPU-Only):** `1,107` coupled `OPERATOR_CARD_V1` cards (`1,091` S178 base [`1,038` RAG SQLite + `12` Atlas + `41` W22] + `16` W22 winners), `17` seeds, `623` paths (`471 VERIFIED_BRIDGE` / `152 CANDIDATE_LEAD`, `Law-5=40`), deterministic payload `55a921b2e1dece3b066abf879c4b9c8456bb3066ff944f38b22b486917ffa4d2`, `3x -I --self-test` bit-identical `bf94c277c80a22c293597c7e444d24843e0f795d6fa6eb400abe6444909f6e75`.
+- **Newly Shipped Open PRs (`Foundation-0/aletheia#136` & `Foundation-0/math0#57`) & Active Tracks (`S207`, `S209`):**
+  - **`Foundation-0/aletheia#136` (`OPEN`, `MERGEABLE`, `isPrivate=false`, `HEAD 2a63504fc6`, `15/15` CI+CodeQL GREEN):** Backed by `Track S201` R8 (`0f1f1c2b...`, `PASS 0H/1M/14L`, `vibe 0H/0M/0L`, `358/358` mutate, `71/71+1/1` R5+R7 `Q=1`, `3x -I b23c195c...`), folding `R8-M1` (`len(next_words - _STANDALONE_NEGATIONS) > 2`, `20` tests) and shipping pure-stdlib `aletheia/research_dag.py` + `aletheia research-verify` CLI (`6` files `+6544/-4`).
+  - **`Foundation-0/math0#57` (`OPEN`, `MERGEABLE`, `isPrivate=false`, `HEAD 5456dbf4ab`, `12/12` CI+CodeQL GREEN):** Backed by `Track S208` R2 (`c039c36a...`, `PASS 0H/2M/7L`, `15/17` R1 closed, `20/20` pure-`Init` zero-axiom Lean `4.36.0`, `24/24` R5, `194/194` mutate, `3x -I eca38097...` track / `8c92d148...` study), folding `R2-M1/M2/L6` (`12` files `+6228/-0`) and updating `math0#54` (`comment 7251038067`) & `bayt-al-hikma#14` (`comment 7251038317`).
+  - **`Track S207` (`EXP-Q103b` + `P259d` + `S206` Cure, `6891b3e0...`):** Pre-`Xid 119` `PARTIAL_UNLOCK` (`KG-1=True`, `KG-2=False`, `KG-3=True`, `es_backprop_bytes=0 B`, `peak_vram=6.007 GiB`): `G*C^{-1}` preserves `WT2 PPL 23.700 -> 23.708` (`L_ans +0.0123 p=0.00020`), `SiliQwen 2.0 K=2` cure `+0.09 pp` (`L_ans +0.0468 p=0.00080`), `s200_lans_es` (`0.3500`, `WT2 23.696`) beats `fwd_kl_replay` (`0.3312`); pending post-`Xid 119`-reset re-verification.
+  - **`Track S209` (`EXP-Q106a`, `52b44e6d...`):** `21/21` pure-`Init` zero-axiom Lean `4.36.0` (`live_lean_verified`) + pure-`Q` (`20/20` R5, `0` AST float/div/pow/assert) covering Sidon/Singer/`C1a`/`OQP#23`, `LuminaBench +4`, & `ISMI`/`OpenITI` (Ibn al-Haytham `denom=30` catch vs brief typo `15`), with R1 remediation (`808a6112...` `1H/6M/6L`) / R2 closure in flight.
+
+| Lane / Rank | Queue ID | Status | Pure-`Q` Smith `EV/cost` (`Q` / Dec) | Pass 94 Frontier Disposition (`SOP-22`) | Kill Gate / Evidence Anchor |
+|---|---|---|---|---|---|
+| `CPU (Shipped)` | **`EXP-Q102a` + `BACKFILL-L3`** | **OPEN PR `aletheia#136`** | `186/25` (`7.4400`) / `3159/800` (`3.9488`) | `Track S201` R8 (`0H/1M/14L`, `358/358` mutate) + `R8-M1` folded (`20` tests) $\to$ `Foundation-0/aletheia#136` | `15/15` CI+CodeQL GREEN (`2a63504fc6`, `MERGEABLE`); `LuminaBench +4` slice executed in `S209` |
+| `CPU (Shipped)` | **`EXP-Q105c`** | **OPEN PR `math0#57`** | `567/100` (`5.6700`) | `Track S208` R2 (`0H/2M/7L`, `20/20` zero-axiom pure-`Init` Lean `4.36.0`, `cmHC` + Al-Kāshī `1/625` + `OS2-Xe` CRT) $\to$ `math0#57` | `12/12` CI+CodeQL GREEN (`5456dbf4ab`, `MERGEABLE`); `math0#54` & `bayt-al-hikma#14` updated |
+| `CPU (In Flight)` | **`EXP-Q106a`** | **LIVE `Track S209` (R1 Fix)** | `904689/280000` (`3.2310`) | `P271..P275` (`21/21` pure-`Init` Lean `4.36.0` + `LuminaBench +4` + `ISMI`/`OpenITI` `denom=30`) $\to$ `math0`/`bayt-al-hikma` | `STAGE1_VERDICT.json` (`52b44e6d...`); R1 closure (`808a6112...`) / R2 re-audit in flight |
+| `CPU #1` | **`EXP-Q106b`** | **TOP OPEN CPU NEXT #1** | `15309/5000` (`3.0618`) | `P266/P268/P270` pure-$\mathbb{Q}$ (`QuZO Q-RGE1/2`, `CAQ-ZO 0`-res, `FisherEdit` vs `AlphaEdit P_tau~I`, `ZO-BOLT 1/mu^2`) | `KILL_IF`: fails to separate `CAQ-ZO 0`-res, `Q-RGE2` unbiasedness, or $P_\tau \approx I$ (`3x -I`) |
+| `GPU (Paused)` | **`EXP-Q103b`** | **`Track S207` `PARTIAL_UNLOCK`** | `136/25` (`5.4400`) | `P259d` (`G*C^{-1}` + `SiliQwen 2.0 K=2` cure) + `P259b/c` (`s200_lans_es` vs `fwd_kl_replay`) | `KG-1=True, KG-2=False, KG-3=True`; host GPU0 paused on `Xid 119` (pending post-reset re-verify) |
+| `GPU (Paused)` | **`EXP-Q105a,105b,105d,106c,106d`** | **PAUSED (`Xid 119`)** | `162/25`..`729/625` | `LoopQuant`/`orthoinj` (`6.4800`), `2.0625b SRFT` (`6.1200`), `DAQ+Tetra+HMLA` (`4.1600`), `CAQ-ZO` (`1.2442`), `AlphaSteer` (`1.1664`) | Strictly deferred until host GPU0 `Xid 119` reset & `silisense` clock stability gate PASS |

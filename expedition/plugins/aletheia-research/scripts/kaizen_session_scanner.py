@@ -118,8 +118,10 @@ def _has_brief_leak(text: str, *, is_brief_msg: bool) -> bool:
 _UNIX_HOME_PATH_PAT = chr(47) + "ho" + "me" + chr(47) + r"[A-Za-z0-9._-]+"
 _CLI_TIMEOUT_RETRY_RE = re.compile(
     r"(?:MUSE_(?:R\d+_)?RC=124|VIBE_(?:R\d+_)?RC=3\b|CLAUDE_(?:R\d+_)?RC=124|"
-    r"(?:`|\b)(?:vibe|muse|claude)(?:\s+\d+(?:\.\d+)*)?[^\n]{0,600}`?RC=(?:3|124)\b"
+    r"(?:`|\b)(?:vibe|muse|claude|qwen)(?:\s+\d+(?:\.\d+)*)?[^\n]{0,600}`?RC=(?:3|53|124)\b"
     r"(?:\s*`?\s*\(`?Stopped:\s*(?:turn_limit|deadline)\b)?|"
+    r"\b(?:hit|exited(?:\s+with)?)\s+(?:code\s+|RC=)?53\b|"
+    r"Command\s+exited\s+with\s+code\s+(?:53|55)\b|"
     r"\bStopped:\s*(?:turn_limit|deadline)\b|"
     r"\bFatalBudgetExceededError\b|\bwall-clock\s+budget\s+of\s+\d+\s*s\s+exceeded\b|"
     r"\baborted[^\n]{0,40}\b(?:RC=|code\s+)55\b|"
@@ -194,7 +196,9 @@ _PROBE_LIVE_GPU_FAIL_RE = re.compile(
     r"CUDA\s+error\s+[^\n]{0,120}\b(?:illegal\s+memory\s+access|invalid|misaligned|assert|timeout|launch\s+failure)\b|"
     r"Stage\s+[AB]\s+benchmark\s+failed\b|"
     r"SAFE_HALT\s+on\s+[^\n]{0,80}\bmismatch=[1-9]|"
-    r"\bCUDA_BENCH_FAIL\b)",
+    r"\bCUDA_BENCH_FAIL\b|"
+    r"\bXid\s+(?:31|43|48|79|119)\b|\bNV_ERR_RESET_REQUIRED\b|\[GPU\s+requires\s+reset\]|"
+    r"\bGPU_NEEDS_RESET\b|\bGPU_COMPUTE_BUSY\b[^\n]{0,80}\[N/A\])",
     re.IGNORECASE,
 )
 _WORKER_ENV_MISMATCH_RE = re.compile(
@@ -202,8 +206,13 @@ _WORKER_ENV_MISMATCH_RE = re.compile(
     r"\bBASELINE_TEST_FAILED[^\n]{0,160}No\s+module\s+named\s+['\"]?test_[A-Za-z0-9_]+['\"]?|"
     r"\bwhich:\s*no\s+pytest\s+in\b|"
     r"\baletheia:\s*command\s+not\s+found\b|"
+    r"\btime:\s*command\s+not\s+found\b|"
+    r"\brg:\s*regex\s+parse\s+error:|"
+    r"\bERROR\s+NULL_MUTANT_KILLED\b|"
+    r"\bLEAN4_NON_INIT_IMPORT\b|"
+    r"\"pycache_count\":\s*[1-9]\d*\b|"
     r"\.local/libexec/aletheia:\s*Is\s+a\s+directory|"
-    r"SyntaxError:\s*(?:unexpected\s+character\s+after\s+line\s+continuation\s+character|cannot\s+delete\s+function\s+call|invalid\s+syntax)|"
+    r"SyntaxError:\s*(?:unexpected\s+character\s+after\s+line\s+continuation\s+character|cannot\s+delete\s+function\s+call|invalid\s+syntax|['\"]?\\[^\n]{0,40}invalid\s+escape\s+sequence)|"
     r"SyntaxWarning:\s*['\"]?\\|"
     r"Error:\s*Workflow\s+mode\s+is\s+unsupported\s+for\s+this\s+session|"
     r"\"gap_id\":\s*\"CYA-GAP-06\"[\s\S]{0,160}\"(?:tokenizer|vocab)\.json\")",
@@ -341,7 +350,11 @@ _K03_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
             r"_root_\.(?:False|True)|expression-level\s+open\b|"
             r"conjunctive\s+(?:premises|absurd)|interpolated[- ]string[^\n]{0,50}_tokenize_lean_with_locs|"
             r"transitive\s+local\s+imports?[^\n]{0,60}(?:Evil\.lean|omitted|skips|unbound)|"
-            r"nomatch[^\n]{0,40}alt_stack",
+            r"nomatch[^\n]{0,40}alt_stack|"
+            r"unstripped\s+(?:src_text|source)|"
+            r"char\s+literal[^\n]{0,40}sorry|"
+            r"(?:not\s+a\s+Lean\s+lexer|re\.sub\([^\n]{0,40}/-\.\*\?-/)|"
+            r"mask(?:s|ing)?\s+real\s+imports?",
             re.IGNORECASE,
         ),
     ),
@@ -363,9 +376,15 @@ _K03_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
             r"(?:_ALL_HIDDEN_UNICODE|unicode\s+`?Cf`?|hidden[- ]unicode[^\n]{0,60}(?:omit|skip|bypass|split)|"
             r"omits?\s+(?:unicodedata\.normalize\([\"']NFKC[\"']|NFKC)|no\s+NFKC\b|"
             r"fullwidth[^\n]{0,40}homoglyph|math[- ]bold[^\n]{0,40}homoglyph|"
+            r"combining\s+(?:marks?|diacritics?)|\b(?:Mn|Mc|Me)\b[^\n]{0,40}(?:CGJ|U\+034F|U\+2800|combining)|"
+            r"\bU\+034F\b|\bU\+2800\b|unmapped\s+non-ASCII\s+Latin|"
             r"exotic\s+apostrophes|evade\s+`?_expand_contractions`?|"
             r"whole-doc\s+fallback[^\n]{0,60}_conflict_evidence_opposes|"
-            r"multiline/newline-split\s+calls|erase\s+argument\s+tokens)",
+            r"multiline/newline-split\s+calls|erase\s+argument\s+tokens|"
+            r"_is_short_retraction_sentence|"
+            r"exempts?\s+short\s+(?:follow-?up\s+)?retractions?|"
+            r"single-char\s+`?a`?\s+lookarounds?|"
+            r"@media[^\n]{0,40}:dir\(rtl\))",
             re.IGNORECASE,
         ),
     ),
@@ -442,7 +461,10 @@ _K03_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
             r"subprocess\.CalledProcessError|"
             r"inherit(?:s|ing)?\s+caller\s+environment[^\n]{0,40}\.git/config|"
             r"propagate[^\n]{0,50}(?:Error|TimeoutExpired)\b|"
-            r"int_max_str_digits|raises?\s+raw\s+`?ValueError`?)",
+            r"int_max_str_digits|raises?\s+raw\s+`?ValueError`?|"
+            r"pure_q_ast_and_r5_and_audit_pass|"
+            r"(?:static[- ]only|run_live_lean\s*=\s*False)[^\n]{0,90}(?:unconditionally|claims?\s+[^\n]{0,40}leanchecker|STAGE1_REPORT)|"
+            r"(?:silently\s+renamed|over-?claim)[^\n]{0,80}(?:kill_gates|STAGE1_REPORT))",
             re.IGNORECASE,
         ),
     ),
@@ -2280,6 +2302,7 @@ def _collect_worker_transcript_telemetry(
     brain_root: Path | None = None,
     prev_board_seq: int = 0,
     prev_event_epoch: int | None = None,
+    cli_retry_out: list[dict[str, Any]] | None = None,
 ) -> tuple[
     list[dict[str, Any]],
     list[dict[str, Any]],
@@ -2327,6 +2350,7 @@ def _collect_worker_transcript_telemetry(
         teardown_hits: list[tuple[str, Any, str]] = []
         gpu_fail_hits: list[tuple[str, Any, str]] = []
         env_fail_hits: list[tuple[str, Any, str]] = []
+        cli_fail_hits: list[tuple[str, Any, list[str]]] = []
         has_sarif_conflict = False
         has_ds_ref = False
         has_patch_off = False
@@ -2376,7 +2400,13 @@ def _collect_worker_transcript_telemetry(
                         has_sarif_conflict = True
                         if type(ts_str) is str and ts_str:
                             ci_last_ts = ts_str
-                    if "Command exited with code 0" not in txt[:400]:
+                    is_manage_task_status = (
+                        txt.startswith("Created At:")
+                        and "\nTask: " in txt[:300]
+                        and "\nLog output:" in txt[:450]
+                    )
+                    has_nonzero_rc_echo = bool(re.search(r"(?:^|\n)RC=[1-9]\d*\b", txt))
+                    if not is_manage_task_status and ("Command exited with code 0" not in txt[:800] or has_nonzero_rc_echo):
                         teardown_m = _PROBE_TEARDOWN_ABORT_RE.search(txt)
                         if teardown_m is not None:
                             teardown_hits.append((str(ts_str or ""), ev.get("step_index"), teardown_m.group(0)))
@@ -2387,6 +2417,14 @@ def _collect_worker_transcript_telemetry(
                         if env_fail_m is not None:
                             env_sig = " ".join(env_fail_m.group(0).split())[:120]
                             env_fail_hits.append((str(ts_str or ""), ev.get("step_index"), env_sig))
+                        if cli_retry_out is not None and (
+                            etype == "SYSTEM_MESSAGE" or "Command exited with code " in txt[:800]
+                        ):
+                            w_cli = _CLI_TIMEOUT_RETRY_RE.findall(txt)
+                            if w_cli:
+                                cli_fail_hits.append(
+                                    (str(ts_str or ""), ev.get("step_index"), sorted(set(w_cli)))
+                                )
                 continue
             if etype != "PLANNER_RESPONSE":
                 continue
@@ -2506,6 +2544,25 @@ def _collect_worker_transcript_telemetry(
                 if ef_ep is not None and (max_ep is None or ef_ep > max_ep):
                     max_ep = ef_ep
                     max_ts = ef_ts
+
+        if cli_retry_out is not None:
+            for cf_ts, cf_step, cf_codes in cli_fail_hits:
+                cli_retry_out.append(
+                    {
+                        "source": "worker_transcript",
+                        "agent": name,
+                        "step_index": cf_step,
+                        "codes": cf_codes,
+                        "count": len(cf_codes),
+                        "created_at": cf_ts,
+                        "killed": is_killed,
+                    }
+                )
+                if is_killed and cf_ts:
+                    cf_ep = _parse_ts_epoch_seconds(cf_ts) if _has_tz_suffix(cf_ts) else None
+                    if cf_ep is not None and (max_ep is None or cf_ep > max_ep):
+                        max_ep = cf_ep
+                        max_ts = cf_ts
 
         is_ci_collision = has_sarif_conflict or (
             has_ds_ref and (has_git_rm or (has_patch_off and has_rerun))
@@ -3045,7 +3102,7 @@ def run_scan(
                         "signal": teardown_m.group(0),
                     }
                 )
-            if "[BLOCKER]" in text:
+            if "[blocker]" in text.lower():
                 b_cli = _CLI_TIMEOUT_RETRY_RE.findall(text)
                 if b_cli:
                     k04_cli_timeout_retries.append(
@@ -3055,6 +3112,16 @@ def run_scan(
                             "agent": agent,
                             "codes": sorted(set(b_cli)),
                             "count": len(b_cli),
+                        }
+                    )
+                b_gpuf = _PROBE_LIVE_GPU_FAIL_RE.search(text)
+                if b_gpuf is not None:
+                    k04_live_gpu_failures.append(
+                        {
+                            "source": "board",
+                            "seq": seq,
+                            "agent": agent,
+                            "signal": b_gpuf.group(0),
                         }
                     )
         if not is_kaizen_or_carto and _has_brief_leak(text, is_brief_msg=is_brief_msg):
@@ -3175,7 +3242,6 @@ def run_scan(
         for tr, rnds in sorted(rounds_by_track.items())
         if len(rnds) >= K04_MIN_DELTA_ROUNDS
     ]
-    k04_cli_retry_total = sum(item["count"] for item in k04_cli_timeout_retries)
     k02_worker_overflows: list[dict[str, Any]] = []
     if worker_anomalies_fn is not None:
         k06_worker_crashes, k06_dormant_monitors = worker_anomalies_fn()
@@ -3197,12 +3263,14 @@ def run_scan(
                 if c_epoch is not None and (max_utc_epoch is None or c_epoch > max_utc_epoch):
                     max_utc_epoch = c_epoch
                     last_event_ts = str(c_ts)
+        worker_cli_retries: list[dict[str, Any]] = []
         worker_churn, worker_ci_churn, k02_worker_overflows, worker_teardown_aborts, worker_gpu_fails, worker_env_fails, worker_churn_max_ts = _collect_worker_transcript_telemetry(
             members,
             board_log=board_log,
             brain_root=brain_root,
             prev_board_seq=prev_wm["board_seq"],
             prev_event_epoch=prev_event_epoch,
+            cli_retry_out=worker_cli_retries,
         )
         if worker_churn:
             k04_probe_churn.extend(worker_churn)
@@ -3214,6 +3282,8 @@ def run_scan(
             k04_live_gpu_failures.extend(worker_gpu_fails)
         if worker_env_fails:
             k04_env_mismatches.extend(worker_env_fails)
+        if worker_cli_retries:
+            k04_cli_timeout_retries.extend(worker_cli_retries)
         if (
             worker_churn
             or worker_ci_churn
@@ -3221,11 +3291,13 @@ def run_scan(
             or worker_teardown_aborts
             or worker_gpu_fails
             or worker_env_fails
+            or worker_cli_retries
         ) and worker_churn_max_ts:
             wc_epoch = _parse_ts_epoch_seconds(worker_churn_max_ts) if _has_tz_suffix(worker_churn_max_ts) else None
             if wc_epoch is not None and (max_utc_epoch is None or wc_epoch > max_utc_epoch):
                 max_utc_epoch = wc_epoch
                 last_event_ts = worker_churn_max_ts
+    k04_cli_retry_total = sum(item["count"] for item in k04_cli_timeout_retries)
 
     k01_agents_warn = agents_md_bytes is not None and agents_md_bytes > AGENTS_MD_WARN_BYTES
     k01_agents_breach = agents_md_bytes is not None and agents_md_bytes >= AGENTS_MD_MAX_BYTES
@@ -6851,6 +6923,215 @@ def run_self_test() -> dict[str, Any]:
             c47_repeat["triggered_ids"] == [] and c47_repeat["cursor"]["new_items_scanned"] == 0,
             "SELF_TEST_FAILED",
             f"Cycle-47 detectors re-triggered post-advance: {c47_repeat['detectors']}",
+        )
+
+        # 2ae. Cycle-48 Mn/U+034F/U+2800 (K-03), Qwen RC=53 + Xid 119 / GPU_NEEDS_RESET + -W error invalid escape + >400B exit-0 header false-positive guard (K-04)
+        c48_aud_dir = tmp / "c48_aud"
+        c48_aud_dir.mkdir()
+        (c48_aud_dir / "AUDIT-S995-R6.md").write_text(
+            "# R6 Audit\n- **Joint Adjudicated R6 Disposition:** **`NEEDS-FIX (HIGH=1, MED=0, LOW=0)`**\n"
+            "1. R6-H1: combining marks (`Mn`), `U+034F`, `U+2800`, and unmapped non-ASCII Latin pass gate.\n"
+            "qwen qwen4-max initial 14-turn run exited RC=53.\n",
+            encoding="utf-8",
+        )
+        (c48_aud_dir / "AUDIT-S996-R1.md").write_text(
+            "# R1 Audit\n- **Joint Adjudicated R1 Disposition:** **`NEEDS-FIX (HIGH=1, MED=0, LOW=0)`**\n"
+            "1. R1-H1: combining diacritics (`Mn`) and CGJ `U+034F` bypass negation scanner.\n",
+            encoding="utf-8",
+        )
+        c48_brain = tmp / "c48_brain"
+        c48_board = tmp / "c48_board.jsonl"
+        c48_board.write_text(
+            json.dumps(
+                {
+                    "seq": 950,
+                    "agent": "s995-gpu",
+                    "text": "@coordinator [blocker] Blocked on host GPU0 Xid 119 (NV_ERR_RESET_REQUIRED); nvidia-smi [GPU requires reset].",
+                    "time": "2026-11-28 21:00:00",
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        trunc_hdr = (
+            "Created At: 2026-11-28T21:00:00-06:00\nCompleted At: 2026-11-28T21:00:01-06:00\n"
+            + "The tool's output was truncated due to being too long. You can find the full output in a file at "
+            + "file:///tmp/" + ("x" * 220) + "/steps/37/output.txt.\n\n"
+            + "Here is a preview with the middle of the output truncated:\n"
+            + "Created At: 2026-11-28T21:00:00-06:00\nCompleted At: 2026-11-28T21:00:01-06:00\n"
+            + "Command exited with code 0.\n\nCommand output:\nSyntaxError: cannot delete function call\n"
+        )
+        c48_log = c48_brain / "conv-s995-worker" / ".system_generated" / "logs" / "transcript.jsonl"
+        c48_log.parent.mkdir(parents=True)
+        c48_log.write_text(
+            "\n".join(
+                [
+                    json.dumps({"step_index": 1, "type": "GENERIC", "created_at": "2026-11-29T03:01:00Z", "content": trunc_hdr}),
+                    json.dumps({"step_index": 2, "type": "GENERIC", "created_at": "2026-11-29T03:02:00Z", "content": "Created At: 2026-11-28T21:02:00-06:00\nTask: conv-s995-worker/task-10\nStatus: DONE\nLog output:\n/usr/bin/python3: No module named aletheia"}),
+                    json.dumps({"step_index": 3, "type": "SYSTEM_MESSAGE", "created_at": "2026-11-29T03:03:00Z", "content": "Task id \"conv-s995-worker/task-10\" finished with result:\nCommand exited with code 1.\n\nCommand output:\n/usr/bin/python3: No module named aletheia"}),
+                    json.dumps({"step_index": 4, "type": "GENERIC", "created_at": "2026-11-29T03:04:00Z", "content": 'Command exited with code 1\nSyntaxError: "\\m" is an invalid escape sequence.'}),
+                    json.dumps({"step_index": 5, "type": "GENERIC", "created_at": "2026-11-29T03:05:00Z", "content": "Command exited with code 2\nERROR[GPU_COMPUTE_BUSY]: active GPU compute apps present: ['[N/A], [N/A], [N/A]']"}),
+                    json.dumps({"step_index": 6, "type": "SYSTEM_MESSAGE", "created_at": "2026-11-29T03:06:00Z", "content": "Task id \"conv-s995-worker/task-20\" finished with result:\nCommand exited with code 53."}),
+                    json.dumps({"step_index": 7, "type": "PLANNER_RESPONSE", "created_at": "2026-11-29T03:07:00Z", "input_tokens": 1000, "cache_read_tokens": 1000, "tool_calls": [{"name": "post_message", "args": {"text": "@coordinator [done]"}}]}),
+                ]
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        c48_members = tmp / "c48_members.json"
+        c48_members.write_text(
+            json.dumps({"members": {"s995-gpu": {"conversation_id": "conv-s995-worker", "killed": True, "phase": "KILLED", "wait_since": 950}}}) + "\n",
+            encoding="utf-8",
+        )
+        c48_wm = tmp / "c48_wm.json"
+        c48_wm.write_text(
+            json.dumps(
+                {
+                    "schema": SCHEMA_WATERMARK,
+                    "scan_count": 1,
+                    "board_seq": 949,
+                    "board_lines": 0,
+                    "transcript_line": 0,
+                    "transcript_step_index": 0,
+                    "audit_files": {},
+                    "audit_glob": "AUDIT-S9[0-9][0-9]*.md",
+                    "last_event_timestamp": "2026-11-29T03:00:00Z",
+                    "last_finding_ids": [],
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        c48_scan = run_scan(
+            watermark_file=c48_wm,
+            board_log=c48_board,
+            members_file=c48_members,
+            audit_dir=c48_aud_dir,
+            brain_root=c48_brain,
+            skip_temp_scan=True,
+            advance=True,
+        )
+        c48_k03_pats = {x["pattern"] for x in c48_scan["detectors"]["K-03"]["evidence"]}
+        _require(
+            "unicode-or-text-gate-gap" in c48_k03_pats
+            and c48_scan["detectors"]["K-04"]["metrics"]["env_mismatch_count"] == 2
+            and c48_scan["detectors"]["K-04"]["metrics"]["probe_live_gpu_failure_count"] == 2
+            and c48_scan["detectors"]["K-04"]["metrics"]["cli_timeout_retry_count"] == 2,
+            "SELF_TEST_FAILED",
+            f"Cycle-48 K-03/K-04 controls failed: {c48_scan['detectors']}",
+        )
+        c48_repeat = run_scan(
+            watermark_file=c48_wm,
+            board_log=c48_board,
+            members_file=c48_members,
+            audit_dir=c48_aud_dir,
+            brain_root=c48_brain,
+            skip_temp_scan=True,
+            advance=True,
+        )
+        _require(
+            c48_repeat["triggered_ids"] == [] and c48_repeat["cursor"]["new_items_scanned"] == 0,
+            "SELF_TEST_FAILED",
+            f"Cycle-48 detectors re-triggered post-advance: {c48_repeat['detectors']}",
+        )
+
+        # 2af. Cycle-49 PREREG gate-scope split + Lean comment/string lexer + retraction (K-03), NULL_MUTANT_KILLED/LEAN4_NON_INIT_IMPORT/pycache_count/time RC=127/Qwen RC=55 (K-04)
+        c49_aud_dir = tmp / "c49_aud"
+        c49_aud_dir.mkdir()
+        (c49_aud_dir / "AUDIT-S997-R1.md").write_text(
+            "# R1 Audit\n- **Joint Adjudicated R1 Disposition:** **`NEEDS-FIX (HIGH=1, MED=2, LOW=0)`**\n"
+            "1. R1-H1: `pure_q_ast_and_r5_and_audit_pass` silently renamed to `pure_q_ast_and_r5_pass`; `STAGE1_REPORT.md` claims `leanchecker` on static-only path.\n"
+            "2. R1-M1: `parse_lean_constants` uses unstripped `src_text` and misparses char literal `'\"'` swallowing `sorry`.\n",
+            encoding="utf-8",
+        )
+        (c49_aud_dir / "AUDIT-S998-R1.md").write_text(
+            "# R1 Audit\n- **Joint Adjudicated R1 Disposition:** **`NEEDS-FIX (HIGH=1, MED=1, LOW=0)`**\n"
+            "1. R1-H1: `pure_q_ast_and_r5_and_audit_pass` unbound and `run_live_lean=False` unconditionally writes `STAGE1_REPORT` pass.\n"
+            "2. R1-M1: `strip_lean_comments` is not a Lean lexer and masks real imports; CSS `@media { :dir(rtl) { margin-left: 8px; } }` bypasses check.\n",
+            encoding="utf-8",
+        )
+        (c49_aud_dir / "AUDIT-S999-R8.md").write_text(
+            "# R8 Audit\n- **Joint Adjudicated R8 Disposition:** **`PASS (HIGH=0, MED=1, LOW=2)`**\n"
+            "1. R8-M1: `_is_short_retraction_sentence` exempts short follow-up retractions.\n",
+            encoding="utf-8",
+        )
+        c49_brain = tmp / "c49_brain"
+        c49_board = tmp / "c49_board.jsonl"
+        c49_board.write_text(
+            json.dumps({"seq": 960, "agent": "s997-cpu", "text": "@coordinator [done] OK", "time": "2026-11-28 22:00:00"}) + "\n",
+            encoding="utf-8",
+        )
+        c49_log = c49_brain / "conv-s997-worker" / ".system_generated" / "logs" / "transcript.jsonl"
+        c49_log.parent.mkdir(parents=True)
+        c49_log.write_text(
+            "\n".join(
+                [
+                    json.dumps({"step_index": 1, "type": "GENERIC", "created_at": "2026-11-29T04:01:00Z", "content": "Command exited with code 2\n[aletheia] ERROR NULL_MUTANT_KILLED: STAGE1_VERDICT_PARITY"}),
+                    json.dumps({"step_index": 2, "type": "GENERIC", "created_at": "2026-11-29T04:02:00Z", "content": 'Command exited with code 1\n"code": "LEAN4_NON_INIT_IMPORT"'}),
+                    json.dumps({"step_index": 3, "type": "GENERIC", "created_at": "2026-11-29T04:03:00Z", "content": 'Command exited with code 1\n"pycache_count": 3'}),
+                    json.dumps({"step_index": 4, "type": "GENERIC", "created_at": "2026-11-29T04:04:00Z", "content": "Command exited with code 0\nbash: line 1: time: command not found\nRC=127"}),
+                    json.dumps({"step_index": 5, "type": "GENERIC", "created_at": "2026-11-29T04:05:00Z", "content": 'Command exited with code 0\n"pycache_count": 0'}),
+                    json.dumps({"step_index": 6, "type": "SYSTEM_MESSAGE", "created_at": "2026-11-29T04:06:00Z", "content": 'Task id "conv-s997-worker/task-58" finished with result:\nCommand exited with code 55.'}),
+                    json.dumps({"step_index": 7, "type": "PLANNER_RESPONSE", "created_at": "2026-11-29T04:07:00Z", "input_tokens": 1000, "cache_read_tokens": 1000, "tool_calls": [{"name": "post_message", "args": {"text": "@coordinator [done]"}}]}),
+                ]
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        c49_members = tmp / "c49_members.json"
+        c49_members.write_text(
+            json.dumps({"members": {"s997-cpu": {"conversation_id": "conv-s997-worker", "killed": True, "phase": "KILLED", "wait_since": 960}}}) + "\n",
+            encoding="utf-8",
+        )
+        c49_wm = tmp / "c49_wm.json"
+        c49_wm.write_text(
+            json.dumps(
+                {
+                    "schema": SCHEMA_WATERMARK,
+                    "scan_count": 1,
+                    "board_seq": 959,
+                    "board_lines": 0,
+                    "transcript_line": 0,
+                    "transcript_step_index": 0,
+                    "audit_files": {},
+                    "audit_glob": "AUDIT-S9[0-9][0-9]*.md",
+                    "last_event_timestamp": "2026-11-29T04:00:00Z",
+                    "last_finding_ids": [],
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        c49_scan = run_scan(
+            watermark_file=c49_wm,
+            board_log=c49_board,
+            members_file=c49_members,
+            audit_dir=c49_aud_dir,
+            brain_root=c49_brain,
+            skip_temp_scan=True,
+            advance=True,
+        )
+        c49_k03_pats = {x["pattern"] for x in c49_scan["detectors"]["K-03"]["evidence"]}
+        _require(
+            {"gate-or-state-bleed", "lean-interp-or-drift", "unicode-or-text-gate-gap"}.issubset(c49_k03_pats)
+            and c49_scan["detectors"]["K-04"]["metrics"]["env_mismatch_count"] == 4
+            and c49_scan["detectors"]["K-04"]["metrics"]["cli_timeout_retry_count"] == 1,
+            "SELF_TEST_FAILED",
+            f"Cycle-49 K-03/K-04 controls failed: {c49_scan['detectors']}",
+        )
+        c49_repeat = run_scan(
+            watermark_file=c49_wm,
+            board_log=c49_board,
+            members_file=c49_members,
+            audit_dir=c49_aud_dir,
+            brain_root=c49_brain,
+            skip_temp_scan=True,
+            advance=True,
+        )
+        _require(
+            c49_repeat["triggered_ids"] == [] and c49_repeat["cursor"]["new_items_scanned"] == 0,
+            "SELF_TEST_FAILED",
+            f"Cycle-49 detectors re-triggered post-advance: {c49_repeat['detectors']}",
         )
 
         # 3. Synthetic detection of ALL K-01..K-06

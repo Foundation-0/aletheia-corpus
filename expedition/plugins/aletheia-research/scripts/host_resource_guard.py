@@ -339,6 +339,39 @@ def find_competing_heavy_loaders(
     return competing
 
 
+_GPU_RESET_SIGNAL_RE = re.compile(
+    r"(?:\[\s*GPU\s+requires\s+reset\s*\]|\bERR!(?!\w)|\bNV_ERR_RESET_REQUIRED\b|"
+    r"\A\s*\[\s*N/A\s*\](?:\s*,\s*\[\s*N/A\s*\])*\s*\Z)",
+    re.IGNORECASE,
+)
+
+
+def _has_gpu_reset_signal(text: str) -> bool:
+    """Return True when nvidia-smi reports a wedged/reset-required GPU fault (e.g., Xid 119)."""
+    return _GPU_RESET_SIGNAL_RE.search(text.strip()) is not None
+
+
+def _parse_gpu_memory_rows(stdout: str) -> float:
+    """Parse `nvidia-smi --query-gpu=memory.used` rows fail-closed, surfacing GPU_NEEDS_RESET on faults."""
+    rows = [ln.strip() for ln in stdout.splitlines() if ln.strip()]
+    _require(bool(rows), "NVIDIA_SMI_FAILED", "nvidia-smi returned no GPU memory rows")
+    for row in rows:
+        if _has_gpu_reset_signal(row) or "[N/A]" in row:
+            raise HostResourceGuardError(
+                "GPU_NEEDS_RESET",
+                f"GPU requires reset / driver fault ({row!r}); pause GPU jobs and run CPU-only until GPU0 reset/reboot",
+            )
+    vals: list[float] = []
+    for row in rows:
+        try:
+            val = float(row)
+        except ValueError:
+            raise HostResourceGuardError("NVIDIA_SMI_FAILED", f"unexpected nvidia-smi memory row: {row!r}") from None
+        _require(val >= 0.0 and val == val and val != float("inf"), "NVIDIA_SMI_FAILED", f"non-finite GPU memory row: {row!r}")
+        vals.append(val)
+    return max(vals)
+
+
 def _default_gpu_probe() -> tuple[float, list[str]]:
     mem_proc = subprocess.run(
         ["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader,nounits"],
@@ -348,10 +381,13 @@ def _default_gpu_probe() -> tuple[float, list[str]]:
         timeout=10,
         check=False,
     )
+    if _has_gpu_reset_signal(mem_proc.stdout) or _has_gpu_reset_signal(mem_proc.stderr):
+        raise HostResourceGuardError(
+            "GPU_NEEDS_RESET",
+            f"GPU requires reset / driver fault: {(mem_proc.stdout or mem_proc.stderr).strip()}",
+        )
     _require(mem_proc.returncode == 0, "NVIDIA_SMI_FAILED", f"nvidia-smi memory query failed: {mem_proc.stderr.strip()}")
-    vals = [float(ln.strip()) for ln in mem_proc.stdout.splitlines() if ln.strip()]
-    _require(bool(vals), "NVIDIA_SMI_FAILED", "nvidia-smi returned no GPU memory rows")
-    used_mib = max(vals)
+    used_mib = _parse_gpu_memory_rows(mem_proc.stdout)
 
     app_proc = subprocess.run(
         ["nvidia-smi", "--query-compute-apps=pid,process_name,used_memory", "--format=csv,noheader"],
@@ -361,6 +397,11 @@ def _default_gpu_probe() -> tuple[float, list[str]]:
         timeout=10,
         check=False,
     )
+    if _has_gpu_reset_signal(app_proc.stdout) or _has_gpu_reset_signal(app_proc.stderr):
+        raise HostResourceGuardError(
+            "GPU_NEEDS_RESET",
+            f"GPU requires reset / driver fault: {(app_proc.stdout or app_proc.stderr).strip()}",
+        )
     _require(app_proc.returncode == 0, "NVIDIA_SMI_FAILED", f"nvidia-smi apps query failed: {app_proc.stderr.strip()}")
     apps = [ln.strip() for ln in app_proc.stdout.splitlines() if ln.strip()]
     return used_mib, apps
@@ -507,6 +548,11 @@ def evaluate_host_resources(
                 f"GPU memory.used={gpu_used_mib:.1f} MiB >= {max_gpu:.1f} MiB",
             )
             if gpu_apps:
+                if any(_has_gpu_reset_signal(row) for row in gpu_apps):
+                    raise HostResourceGuardError(
+                        "GPU_NEEDS_RESET",
+                        f"GPU requires reset / driver fault ({gpu_apps}); pause GPU jobs and run CPU-only until GPU0 reset/reboot",
+                    )
                 raise HostResourceGuardError(
                     "GPU_COMPUTE_BUSY",
                     f"active GPU compute apps present: {gpu_apps}",
@@ -670,6 +716,24 @@ def run_self_test() -> dict[str, Any]:
                 gpu_probe=lambda: (10.0, ["12345, python, 4280 MiB"]),
             ),
         )
+        for fault_rows in (
+            ["[N/A], [N/A], [N/A]"],
+            ["[GPU requires reset], 2 MiB, [N/A]"],
+        ):
+            _expect_error(
+                "GPU_NEEDS_RESET",
+                lambda rows=fault_rows: evaluate_host_resources(
+                    min_mem_gib=12.0,
+                    require_gpu_idle=True,
+                    lock_path=lock_ok,
+                    meminfo_path=mem_ok,
+                    psi_path=psi_ok,
+                    skip_proc_scan=True,
+                    gpu_probe=lambda r=rows: (2.0, list(r)),
+                ),
+            )
+        _expect_error("GPU_NEEDS_RESET", lambda: _parse_gpu_memory_rows("ERR!\n"))
+        _expect_error("GPU_NEEDS_RESET", lambda: _parse_gpu_memory_rows("[N/A]\n"))
 
         # 6. R5 Negative Control: symlink lockfile refused
         sym_lock = tmp / "sym.lock"
@@ -1031,7 +1095,7 @@ def run_self_test() -> dict[str, Any]:
     return {
         "schema": SCHEMA_SELF_TEST,
         "passed": True,
-        "negative_controls_passed": 11,
+        "negative_controls_passed": 15,
         "exec_env_exported": True,
         "r4_parity": True,
         "r4_canonical_sha256": next(iter(r4_hashes)),

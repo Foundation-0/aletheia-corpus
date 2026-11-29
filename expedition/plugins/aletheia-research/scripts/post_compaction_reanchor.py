@@ -53,10 +53,10 @@ _CONTEXT_GUARD_TEXT = (
     "(1) If `@coordinator`: run `/compact` at your next natural pause (`>=180K` budget; do NOT coast to >=400K), keep `read_board limit=1`, "
     "`<=8L` wide-table / `<=20L` report / `<=25L` `sed|cut -c1-160` slices, and offload heavy searches/scripts to `thin-worker`/`scout`. "
     "(2) If a swarm worker: run CPU `torch`/`safetensors`/`numpy`/`pytest` via `$HOME/.venvs/aletheia-gpu/bin/python3 -I -B` (not bare `/usr/bin/python3`; note `.venvs/aletheia-gpu` lacks `datasets`/`bs4`; pass `PYTHONPATH=.` whenever `-I` imports CWD modules!), "
-    "run `aletheia` via `PYTHONPATH=$HOME/Projects/expedition/publish/aletheia-s168-velocity-engine python3 -B -m aletheia` (NEVER bare `aletheia` or exec `.local/libexec/aletheia` dir; use `python3 -I -B test_*.py` for `mutate --test-cmd` since `-I` drops CWD on `-m unittest test_*`), "
-    "write Python helpers via `write_file` to `scratch/` or `<< 'PY'` heredoc with raw `r\"...\"` strings (NEVER `\\\"` inside single-quoted `python3 -c '...'` f-strings [`SyntaxError`] or unescaped `\\u`/`\\s` in non-raw strings [`SyntaxWarning`]), keep stdout `< 40 KiB` (avoid `steps/*/output.txt` overflow pagination), force CUDA context init (`dev=torch.device('cuda:0'); torch.cuda.set_device(dev); _ = torch.empty((1,), device=dev); del _`) before `reset_peak_memory_stats(dev)` + iterate `--cpu-selftest` first (`<=2` `--torch-selftest`, clamp mock `ids % vocab` & match `w_emb.to(hidden.dtype)`), assert `w_emb`/`lm_head == (vocab, hidden)` + run a 1-batch `.slgb`/`.slqw` dry-smoke **BEFORE** multi-minute BF16 baselines, "
-    "enforce universal `NFKC` + Unicode `Cf` (`_ALL_HIDDEN_UNICODE`) across `claim_text`/`excerpt_text`/`primary_docs`/manifests + strict-type JSON parity (`type(a) is type(b)`, `object_pairs_hook` dup-key reject, `allow_nan=False`, `--check` dynamically verifying `PREREG` `required_r5_controls`/`thresholds`/`mutation_gate` & `STAGE1_REPORT.md`), keep `read_file` to `<=120L` targeted slices (zero `EndLine=None` or `steps/*/output.txt` / `tasks/*.log`), "
-    "route external non-Claude audits onto `qwen -m qwen4-max --max-wall-time 600s` (never `--workflow-mode off` or `320s`/`360s`) + `vibe` (`muse`/`opencode-go` `429` fallback), "
+    "run `aletheia` via `PYTHONPATH=$HOME/Projects/expedition/publish/aletheia-s168-velocity-engine python3 -B -m aletheia` (NEVER `-I` which strips `PYTHONPATH`, bare `aletheia`, or `.local/libexec/aletheia` dir for BOTH `audit-check` [pass `--allow-project-import <Lib>` for local Lean modules] & `mutate`; use `python3 -I -B test_*.py` for `mutate --test-cmd` since `-I` drops CWD on `-m unittest test_*` and NEVER check `STAGE1_VERDICT.json` parity inside `--test-cmd` [`NULL_MUTANT_KILLED`]; always pass `-B` on all `python3` commands so `pycache_count=0`), "
+    "write Python helpers via `write_file` to `scratch/` or `<< 'PY'` heredoc with raw `r\"...\"` strings (NEVER `\\\"` inside single-quoted `python3 -c '...'` f-strings [`SyntaxError`] or unescaped `\\u`/`\\s` in non-raw strings [`SyntaxWarning`]; put builtin `time` FIRST in `time env VAR=val ...`, never `VAR=val time ...` [`RC=127`]), keep stdout `< 40 KiB` (avoid `steps/*/output.txt` overflow pagination), force CUDA context init (`dev=torch.device('cuda:0'); torch.cuda.set_device(dev); _ = torch.empty((1,), device=dev); del _`) before `reset_peak_memory_stats(dev)` + iterate `--cpu-selftest` first (`<=2` `--torch-selftest`, clamp mock `ids % vocab` & match `w_emb.to(hidden.dtype)`), assert `w_emb`/`lm_head == (vocab, hidden)` + run a 1-batch `.slgb`/`.slqw` dry-smoke **BEFORE** multi-minute BF16 baselines (if `host_resource_guard.py` exits `GPU_NEEDS_RESET` / `Xid 119` / `[GPU requires reset]`, stop GPU retries immediately & switch to CPU-only), "
+    "enforce universal `NFKC` + Unicode `Cf`/`Mn`/`Mc`/`Me`/`U+034F`/`U+2800`/`_ALL_HIDDEN_UNICODE` + mixed-ASCII-Latin + follow-up retraction checks across `claim_text`/`excerpt_text`/`primary_docs`/manifests + strict-type JSON parity (`type(a) is type(b)`, `object_pairs_hook` dup-key reject, `allow_nan=False`, `--check` preserving `PREREG` keys verbatim with explicit `gate_verification_scope`, persisted `axiom_verification_mode`, `required_r5_controls`/`thresholds`/`mutation_gate`, & mode-conditional `STAGE1_REPORT.md`) + nested/string/char-aware Lean lexer (`cleaned_src` for all regexes, never `re.sub` `/-.*?-/`), keep `read_file` to `<=120L` targeted slices (zero `EndLine=None` or `steps/*/output.txt` / `tasks/*.log`), "
+    "route external non-Claude audits onto `qwen -m qwen4-max --max-session-turns 36..48 --max-wall-time 600s` (`900s` on `>=15`-thm/`>2500L` tracks) with parallel `<=500L` (`450..500L`) slice batching + terse 1L/thm rows (qwen truncates `~605L`, preventing `RC=53/55`; never `--workflow-mode off` or `320s`/`360s`) + `vibe` (`muse`/`opencode-go` `429` fallback), "
     "persist verbose outputs to disk, and ALWAYS close with `post_message` (`<=8L` / `<=1500 B` `[done]`) + `swarm_wait` "
     "in the same final turn (NEVER end with plain text `tool_calls=[]`)."
 )
@@ -293,12 +293,21 @@ def _self_test() -> dict[str, Any]:
         or "object_pairs_hook" not in _CONTEXT_GUARD_TEXT
         or "required_r5_controls" not in _CONTEXT_GUARD_TEXT
         or "--max-wall-time 600s" not in _CONTEXT_GUARD_TEXT
+        or "--max-session-turns 36..48" not in _CONTEXT_GUARD_TEXT
+        or "NEVER `-I` which strips `PYTHONPATH`" not in _CONTEXT_GUARD_TEXT
+        or "GPU_NEEDS_RESET" not in _CONTEXT_GUARD_TEXT
+        or "U+034F" not in _CONTEXT_GUARD_TEXT
         or "PYTHONPATH=." not in _CONTEXT_GUARD_TEXT
         or "SyntaxError" not in _CONTEXT_GUARD_TEXT
         or "_ALL_HIDDEN_UNICODE" not in _CONTEXT_GUARD_TEXT
         or "1-batch `.slgb`/`.slqw` dry-smoke" not in _CONTEXT_GUARD_TEXT
+        or "<=500L" not in _CONTEXT_GUARD_TEXT
+        or "NULL_MUTANT_KILLED" not in _CONTEXT_GUARD_TEXT
+        or "--allow-project-import" not in _CONTEXT_GUARD_TEXT
+        or "gate_verification_scope" not in _CONTEXT_GUARD_TEXT
+        or "cleaned_src" not in _CONTEXT_GUARD_TEXT
     ):
-        raise ValueError("Missing Cycle-45/46/47 CUDA init, strict-type/PREREG/NFKC check, PYTHONPATH=., SyntaxError, or slqw dry-smoke guard")
+        raise ValueError("Missing Cycle-45..49 CUDA/GPU_NEEDS_RESET, strict-type/PREREG/NFKC/U+034F, PYTHONPATH/no-I, Qwen <=500L slices, NULL_MUTANT_KILLED, or Lean lexer guard")
     with tempfile.TemporaryDirectory(prefix="reanchor_selftest_") as tmp_str:
         tpath = Path(tmp_str) / "transcript.jsonl"
         tpath.write_text(
