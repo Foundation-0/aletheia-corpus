@@ -87,7 +87,9 @@ _SOP20_INLINE_SCRIPT_RE = re.compile(
 _PYTHON_INLINE_CMD_RE = re.compile(r"\bpython3?(?:\.\d+)?\b[^;\n]{0,40}(?:\s-c\b|<<)", re.IGNORECASE)
 _OOM_CRASH_RE = re.compile(
     r"(?:\bsystemd-oomd\b|\boom[- ]?kill(?:ed)?\b|\bout\s+of\s+memory\b|"
-    r"\bmemory\s+pressure\b|\bsession/terminal\s+crashed\b|\bpost-reboot\b)",
+    r"\bmemory\s+pressure\b|\bsession/terminal\s+crashed\b|"
+    r"\b(?:unexpected|hard|forced|crash(?:ed)?)\s+reboot\b|"
+    r"\bpost-reboot\b[^\n]{0,40}\b(?:crash(?:ed)?|oom|kill(?:ed)?|panic|lost|hung|recover(?:y|ing)\s+from)\b)",
     re.IGNORECASE,
 )
 _BRIEF_LEAK_RE = re.compile(
@@ -213,7 +215,9 @@ _WORKER_ENV_MISMATCH_RE = re.compile(
     r"\"pycache_count\":\s*[1-9]\d*\b|"
     r"\.local/libexec/aletheia:\s*Is\s+a\s+directory|"
     r"SyntaxError:\s*(?:unexpected\s+character\s+after\s+line\s+continuation\s+character|cannot\s+delete\s+function\s+call|invalid\s+syntax|['\"]?\\[^\n]{0,40}invalid\s+escape\s+sequence)|"
-    r"SyntaxWarning:\s*['\"]?\\|"
+    r"SyntaxWarning:\s*(?:['\"]?\\|invalid\s+escape\s+sequence)|"
+    r"Permission\s+prompt\s+for\s+action\s+[^\n]{0,120}\btimed\s+out\b|"
+    r"\btimed\s+out\s+waiting\s+for\s+user\s+response\b|"
     r"Error:\s*Workflow\s+mode\s+is\s+unsupported\s+for\s+this\s+session|"
     r"\"gap_id\":\s*\"CYA-GAP-06\"[\s\S]{0,160}\"(?:tokenizer|vocab)\.json\")",
     re.IGNORECASE,
@@ -354,7 +358,8 @@ _K03_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
             r"unstripped\s+(?:src_text|source)|"
             r"char\s+literal[^\n]{0,40}sorry|"
             r"(?:not\s+a\s+Lean\s+lexer|re\.sub\([^\n]{0,40}/-\.\*\?-/)|"
-            r"mask(?:s|ing)?\s+real\s+imports?",
+            r"mask(?:s|ing)?\s+real\s+imports?|"
+            r"r#\"[^\"\n]*\"#|\bleanOptions\b|set_option[^\n]{0,40}\bbypass\b",
             re.IGNORECASE,
         ),
     ),
@@ -366,7 +371,8 @@ _K03_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
             r"same-size[^.\n]{0,20}mtime[^.\n]{0,30}overwrite|"
             r"1st-order[^.\n]{0,30}2nd-order|"
             r"shadowed[^.\n]{0,40}stub|duplicate\s+top-level\s+(?:def|definition)|"
-            r"(?:__truediv__|Fraction\s+as\s+F|\bimportlib\b[^\n]{0,40}bypass)",
+            r"(?:__truediv__|Fraction\s+as\s+F|\bimportlib\b[^\n]{0,40}bypass)|"
+            r"(?:__(?:globals|builtins|subclasses|class|dict|base)__|Fraction\.__new__|AnnAssign|NamedExpr)[^\n]{0,50}(?:bypass|evade|escape|omit|miss|allow|unblocked)",
             re.IGNORECASE,
         ),
     ),
@@ -398,7 +404,7 @@ _K03_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "vacuous-or-sass-gap",
         re.compile(
-            r"\bvacuous\b|zero\s+(?:live\s+)?(?:callers|call\s+sites)|"
+            r"(?<!non[- ])\bvacuous\b|zero\s+(?:live\s+)?(?:callers|call\s+sites)|"
             r"uninstantiated\s+template|SASS\s+(?:audit|coverage)|"
             r"SASS[^\n]{0,30}(?:evidence|telemetry|register|spill)|"
             r"omitting[^\n]{0,60}ptxas|never\s+re-?derives?\s+kill\s+gates",
@@ -2247,6 +2253,53 @@ def _classify_ci_codeql_command(cmd: str) -> tuple[bool, bool, bool, bool]:
     return has_ds, has_patch_off, has_rerun, has_git_rm
 
 
+def _has_unsandboxed_shell_chain(cmd: str) -> bool:
+    """Return True when an unsandboxed command chains commands via unquoted `&&`/`||`/`;`/newline or `$(...)`/backtick."""
+    in_single = False
+    in_double = False
+    escaped = False
+    n = len(cmd)
+    i = 0
+    while i < n:
+        ch = cmd[i]
+        if escaped:
+            escaped = False
+            i += 1
+            continue
+        if in_single:
+            if ch == "'":
+                in_single = False
+            i += 1
+            continue
+        if ch == "\\":
+            escaped = True
+            i += 1
+            continue
+        if in_double:
+            if ch == '"':
+                in_double = False
+            elif ch == "`":
+                return True
+            elif ch == "$" and i + 1 < n and cmd[i + 1] == "(":
+                return True
+            i += 1
+            continue
+        if ch == "'":
+            in_single = True
+        elif ch == '"':
+            in_double = True
+        elif ch in ("\n", ";", "`"):
+            return True
+        elif ch == "&" and i + 1 < n and cmd[i + 1] == "&":
+            return True
+        elif ch == "|" and i + 1 < n and cmd[i + 1] == "|":
+            return True
+        elif ch == "$" and i + 1 < n and cmd[i + 1] == "(":
+            return True
+        i += 1
+    return False
+
+
 def _parse_optional_line_num(raw: Any) -> int | None:
     if type(raw) is int and raw >= 1:
         return raw
@@ -2442,6 +2495,13 @@ def _collect_worker_transcript_telemetry(
                     cmd_str = tc["args"].get("CommandLine")
                     if type(cmd_str) is not str:
                         continue
+                    if (
+                        tc["args"].get("BypassSandbox") is True
+                        and _has_unsandboxed_shell_chain(cmd_str)
+                        and not _KAIZEN_META_RE.search(cmd_str)
+                    ):
+                        env_sig = f"unsandboxed_shell_chain: {' '.join(cmd_str.split())[:90]}"
+                        env_fail_hits.append((str(ts_str or ""), ev.get("step_index"), env_sig))
                     gpu_flag = _extract_live_gpu_flag(cmd_str)
                     if not launched_here and gpu_flag is not None:
                         launches.append((str(ts_str or ""), ev.get("step_index"), gpu_flag))
@@ -2939,6 +2999,20 @@ def run_scan(
                     cmd_str = tc["args"].get("CommandLine")
                     if type(cmd_str) is str and _PYTHON_INLINE_CMD_RE.search(cmd_str) and not _KAIZEN_META_RE.search(cmd_str):
                         k01_inline_script_count += 1
+                    if (
+                        type(cmd_str) is str
+                        and tc["args"].get("BypassSandbox") is True
+                        and _has_unsandboxed_shell_chain(cmd_str)
+                        and not _KAIZEN_META_RE.search(cmd_str)
+                    ):
+                        k04_env_mismatches.append(
+                            {
+                                "source": "transcript",
+                                "line": lineno,
+                                "step_index": ev.get("step_index"),
+                                "signal": f"unsandboxed_shell_chain: {' '.join(cmd_str.split())[:90]}",
+                            }
+                        )
 
         toks = _extract_context_tokens(ev)
         if toks > k02_max_tokens:
@@ -7132,6 +7206,267 @@ def run_self_test() -> dict[str, Any]:
             c49_repeat["triggered_ids"] == [] and c49_repeat["cursor"]["new_items_scanned"] == 0,
             "SELF_TEST_FAILED",
             f"Cycle-49 detectors re-triggered post-advance: {c49_repeat['detectors']}",
+        )
+
+        # 2ag. Cycle-50 controls: BypassSandbox chaining (#5077), Permission prompt timeout,
+        #      SyntaxWarning invalid escape, S208/S209 AST+Lean patterns, & false-positive suppression
+        #      for planned post-reboot headers + "non-vacuous" audits.
+        _require(_has_unsandboxed_shell_chain('cd "$HOME/r" && git push') is True, "SELF_TEST_FAILED", "chain check missed &&")
+        _require(_has_unsandboxed_shell_chain('git -C "$HOME/r" push origin main') is False, "SELF_TEST_FAILED", "chain check FP on -C")
+        _require(_has_unsandboxed_shell_chain('git commit -s -m "a && b; ok"') is False, "SELF_TEST_FAILED", "chain check FP on double-quoted &&")
+        _require(_has_unsandboxed_shell_chain("git commit -s -m 'a && b; $(ok)'") is False, "SELF_TEST_FAILED", "chain check FP on single-quoted $(")
+        _require(_has_unsandboxed_shell_chain('git commit -s -m "bad $(date)"') is True, "SELF_TEST_FAILED", "chain check missed double-quoted $(")
+
+        c50_aud_dir = tmp / "c50_audits"
+        c50_aud_dir.mkdir()
+        (c50_aud_dir / "AUDIT-S996C50-R2.md").write_text(
+            "Overall Verdict: PASS (0H / 1M / 1L)\n"
+            "All 18/18 pure-Init theorems verified non-vacuous.\n"
+            "MED-1: pure_q_ast __globals__ bypass and Fraction.__new__ allow arbitrary calls; set_option bypass.\n",
+            encoding="utf-8",
+        )
+        (c50_aud_dir / "AUDIT-S997C50-R2.md").write_text(
+            "Overall Verdict: PASS (0H / 0M / 2L)\n"
+            "All 21/21 theorems verified non-vacuous.\n"
+            'LOW-1: AnnAssign NamedExpr bypass in AST gate; r#"sorry"# delimiter and leanOptions missed.\n',
+            encoding="utf-8",
+        )
+        c50_brain = tmp / "c50_brain"
+        c50_board = tmp / "c50_board.jsonl"
+        c50_board.write_text(
+            json.dumps({"seq": 970, "agent": "s998-shipper", "text": "@coordinator [done] OK", "time": "2026-11-29 00:10:00"}) + "\n",
+            encoding="utf-8",
+        )
+        c50_wlog = c50_brain / "conv-s998-shipper" / ".system_generated" / "logs" / "transcript.jsonl"
+        c50_wlog.parent.mkdir(parents=True)
+        c50_wlog.write_text(
+            "\n".join(
+                [
+                    json.dumps(
+                        {
+                            "step_index": 1,
+                            "type": "PLANNER_RESPONSE",
+                            "created_at": "2026-11-29T05:01:00Z",
+                            "input_tokens": 1000,
+                            "cache_read_tokens": 1000,
+                            "tool_calls": [
+                                {
+                                    "name": "run_command",
+                                    "args": {
+                                        "BypassSandbox": True,
+                                        "CommandLine": 'cd "$HOME/repo" && git push origin br && gh pr view 1',
+                                    },
+                                }
+                            ],
+                        }
+                    ),
+                    json.dumps(
+                        {
+                            "step_index": 2,
+                            "type": "GENERIC",
+                            "created_at": "2026-11-29T05:02:00Z",
+                            "content": "Permission prompt for action 'command' timed out waiting for user response",
+                        }
+                    ),
+                    json.dumps(
+                        {
+                            "step_index": 3,
+                            "type": "GENERIC",
+                            "created_at": "2026-11-29T05:03:00Z",
+                            "content": "Command exited with code 1\nSyntaxWarning: invalid escape sequence '\\m'",
+                        }
+                    ),
+                    json.dumps(
+                        {
+                            "step_index": 4,
+                            "type": "PLANNER_RESPONSE",
+                            "created_at": "2026-11-29T05:04:00Z",
+                            "input_tokens": 1000,
+                            "cache_read_tokens": 1000,
+                            "tool_calls": [{"name": "post_message", "args": {"text": "@coordinator [done] OK"}}],
+                        }
+                    ),
+                ]
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        c50_clog = tmp / "c50_coord_transcript.jsonl"
+        c50_clog.write_text(
+            "\n".join(
+                [
+                    json.dumps({"step_index": 1, "type": "USER_INPUT", "created_at": "2026-11-29T05:05:00Z", "content": "post-reboot crash recovery after kernel panic"}),
+                    json.dumps(
+                        {
+                            "step_index": 2,
+                            "type": "PLANNER_RESPONSE",
+                            "created_at": "2026-11-29T05:06:00Z",
+                            "tool_calls": [
+                                {
+                                    "name": "run_command",
+                                    "args": {
+                                        "BypassSandbox": True,
+                                        "CommandLine": "git -C $HOME/repo push origin br && gh pr view 1",
+                                    },
+                                }
+                            ],
+                        }
+                    ),
+                ]
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        c50_members = tmp / "c50_members.json"
+        c50_members.write_text(
+            json.dumps({"members": {"s998-shipper": {"conversation_id": "conv-s998-shipper", "killed": True, "phase": "KILLED", "wait_since": 970}}}) + "\n",
+            encoding="utf-8",
+        )
+        c50_wm = tmp / "c50_wm.json"
+        c50_wm.write_text(
+            json.dumps(
+                {
+                    "schema": SCHEMA_WATERMARK,
+                    "scan_count": 1,
+                    "board_seq": 969,
+                    "board_lines": 0,
+                    "transcript_line": 0,
+                    "transcript_step_index": 0,
+                    "audit_files": {},
+                    "audit_glob": "AUDIT-S99[67]C50*.md",
+                    "last_event_timestamp": "2026-11-29T05:00:00Z",
+                    "last_finding_ids": [],
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        c50_pos = run_scan(
+            watermark_file=c50_wm,
+            board_log=c50_board,
+            members_file=c50_members,
+            transcript=c50_clog,
+            audit_dir=c50_aud_dir,
+            brain_root=c50_brain,
+            skip_temp_scan=True,
+            advance=True,
+        )
+        c50_pos_pats = {x["pattern"] for x in c50_pos["detectors"]["K-03"]["evidence"]}
+        _require(
+            {"ast-or-slot-bypass", "lean-interp-or-drift"}.issubset(c50_pos_pats)
+            and "vacuous-or-sass-gap" not in c50_pos_pats
+            and c50_pos["detectors"]["K-04"]["metrics"]["env_mismatch_count"] == 4
+            and c50_pos["detectors"]["K-06"]["metrics"]["oom_crash_count"] == 1,
+            "SELF_TEST_FAILED",
+            f"Cycle-50 positive controls failed: {c50_pos['detectors']}",
+        )
+        c50_repeat = run_scan(
+            watermark_file=c50_wm,
+            board_log=c50_board,
+            members_file=c50_members,
+            transcript=c50_clog,
+            audit_dir=c50_aud_dir,
+            brain_root=c50_brain,
+            skip_temp_scan=True,
+            advance=True,
+        )
+        _require(
+            c50_repeat["triggered_ids"] == [] and c50_repeat["cursor"]["new_items_scanned"] == 0,
+            "SELF_TEST_FAILED",
+            f"Cycle-50 detectors re-triggered post-advance: {c50_repeat['detectors']}",
+        )
+
+        # Negative controls: standalone BypassSandbox commands, planned post-reboot headers, non-vacuous audits
+        c50n_aud_dir = tmp / "c50n_audits"
+        c50n_aud_dir.mkdir()
+        (c50n_aud_dir / "AUDIT-S994C50-R2.md").write_text(
+            "Joint Adjudicated Verdict: PASS (HIGH=0, MED=0, LOW=1)\nAll 21/21 theorems verified non-vacuous.\n",
+            encoding="utf-8",
+        )
+        (c50n_aud_dir / "AUDIT-S995C50-R2.md").write_text(
+            "Final Verdict: PASS (0H / 0M / 1L)\nAll 18/18 theorems verified non vacuous.\n",
+            encoding="utf-8",
+        )
+        c50n_board = tmp / "c50n_board.jsonl"
+        c50n_board.write_text(
+            json.dumps({"seq": 980, "agent": "s999-shipper", "text": "@coordinator [done] OK", "time": "2026-11-29 00:15:00"}) + "\n",
+            encoding="utf-8",
+        )
+        c50n_wlog = c50_brain / "conv-s999-shipper" / ".system_generated" / "logs" / "transcript.jsonl"
+        c50n_wlog.parent.mkdir(parents=True)
+        c50n_wlog.write_text(
+            "\n".join(
+                [
+                    json.dumps(
+                        {
+                            "step_index": 1,
+                            "type": "PLANNER_RESPONSE",
+                            "created_at": "2026-11-29T06:01:00Z",
+                            "input_tokens": 1000,
+                            "cache_read_tokens": 1000,
+                            "tool_calls": [
+                                {"name": "run_command", "args": {"BypassSandbox": True, "CommandLine": 'git -C "$HOME/repo" push origin br'}},
+                                {"name": "post_message", "args": {"text": "@coordinator [done] OK"}},
+                            ],
+                        }
+                    ),
+                ]
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        c50n_clog = tmp / "c50n_coord_transcript.jsonl"
+        c50n_clog.write_text(
+            "\n".join(
+                [
+                    json.dumps({"step_index": 1, "type": "SYSTEM_MESSAGE", "created_at": "2026-11-29T06:02:00Z", "content": "Queued Immediately Post-Reboot — GPU0 Online"}),
+                    json.dumps({"step_index": 2, "type": "PLANNER_RESPONSE", "created_at": "2026-11-29T06:03:00Z", "content": "Post-Reboot Hardware & Automation Restored.", "tool_calls": [{"name": "run_command", "args": {"BypassSandbox": True, "CommandLine": "gh pr view 1 --json headRefOid 2>/dev/null"}}]}),
+                ]
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        c50n_members = tmp / "c50n_members.json"
+        c50n_members.write_text(
+            json.dumps({"members": {"s999-shipper": {"conversation_id": "conv-s999-shipper", "killed": True, "phase": "KILLED", "wait_since": 980}}}) + "\n",
+            encoding="utf-8",
+        )
+        c50n_wm = tmp / "c50n_wm.json"
+        c50n_wm.write_text(
+            json.dumps(
+                {
+                    "schema": SCHEMA_WATERMARK,
+                    "scan_count": 1,
+                    "board_seq": 979,
+                    "board_lines": 0,
+                    "transcript_line": 0,
+                    "transcript_step_index": 0,
+                    "audit_files": {},
+                    "audit_glob": "AUDIT-S99[45]C50*.md",
+                    "last_event_timestamp": "2026-11-29T06:00:00Z",
+                    "last_finding_ids": [],
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        c50_neg = run_scan(
+            watermark_file=c50n_wm,
+            board_log=c50n_board,
+            members_file=c50n_members,
+            transcript=c50n_clog,
+            audit_dir=c50n_aud_dir,
+            brain_root=c50_brain,
+            skip_temp_scan=True,
+            advance=True,
+        )
+        _require(
+            c50_neg["detectors"]["K-03"]["metrics"]["new_audits_scanned"] == 2
+            and c50_neg["detectors"]["K-03"]["metrics"]["recurring_pattern_count"] == 0
+            and c50_neg["detectors"]["K-04"]["metrics"]["env_mismatch_count"] == 0
+            and c50_neg["detectors"]["K-06"]["metrics"]["oom_crash_count"] == 0,
+            "SELF_TEST_FAILED",
+            f"Cycle-50 negative controls false-positived: {c50_neg['detectors']}",
         )
 
         # 3. Synthetic detection of ALL K-01..K-06
