@@ -122,7 +122,7 @@ _CLI_TIMEOUT_RETRY_RE = re.compile(
     r"(?:MUSE_(?:R\d+_)?RC=124|VIBE_(?:R\d+_)?RC=3\b|CLAUDE_(?:R\d+_)?RC=124|"
     r"(?:`|\b)(?:vibe|muse|claude|qwen)(?:\s+\d+(?:\.\d+)*)?[^\n]{0,600}`?RC=(?:3|53|124)\b"
     r"(?:\s*`?\s*\(`?Stopped:\s*(?:turn_limit|deadline)\b)?|"
-    r"\b(?:hit|exited(?:\s+with)?)\s+(?:code\s+|RC=)?53\b|"
+    r"\b(?:hit|exited(?:\s+with)?)\s+`?(?:code\s+|RC=)?(?:53|55)\b|"
     r"Command\s+exited\s+with\s+code\s+(?:53|55)\b|"
     r"\bStopped:\s*(?:turn_limit|deadline)\b|"
     r"\bFatalBudgetExceededError\b|\bwall-clock\s+budget\s+of\s+\d+\s*s\s+exceeded\b|"
@@ -227,7 +227,8 @@ _AUDIT_DISP_LINE_RE = re.compile(
     re.IGNORECASE,
 )
 _AUDIT_ZERO_FINDINGS_RE = re.compile(
-    r"\bPASS\b[^\n]{0,80}(?:\bHIGH\s*[=:]?\s*0\b[^\n]{0,30}\bMED(?:IUM)?\s*[=:]?\s*0\b[^\n]{0,30}\bLOW\s*[=:]?\s*0\b|\b0H\s*/\s*0M\s*/\s*0L\b)",
+    r"\bPASS\b[^\n]{0,320}(?:\bHIGH\s*[=:]?\s*0\b[^\n]{0,30}\bMED(?:IUM)?\s*[=:]?\s*0\b[^\n]{0,30}\bLOW\s*[=:]?\s*0\b|"
+    r"\b0\s+HIGH\b[^\n]{0,30}\b0\s+MED(?:IUM)?\b[^\n]{0,30}\b0\s+LOW\b|\b0H\s*/\s*0M\s*/\s*0L\b)",
     re.IGNORECASE,
 )
 _AUDIT_BAD_DISP_RE = re.compile(r"\b(?:NEEDS-FIX|FAIL|FALSIFIED|PARTIAL/FRAGILE)\b", re.IGNORECASE)
@@ -285,7 +286,11 @@ _K03_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "bool==int",
         re.compile(
-            r"bool(?:ean)?[- ]?(?:==|for|as|/)[- ]?int|BOOL_SPOOF|type\([^)]+\)\s+is\s+int|"
+            r"bool(?:ean)?[`'\"]?[- ]?(?:==|for|as|/|subclasses)[`'\"]?[- ]?[`'\"]?int\b|BOOL_SPOOF|"
+            r"(?:rather\s+than|instead\s+of|without|omits?|missing|lacks?)\s+[`'\"]?type\([^)]+\)\s+is\s+int\b|"
+            r"bool[`'\"]?\s+subclasses\s+[`'\"]?int\b|accepts\s+[`'\"]?bool[`'\"]?(?:/float)?|"
+            r"int\([^\n]{0,40}\)\s+accepts\s+bool\b|"
+            r"\[True\]|non-?binary[^\n]{0,30}(?:accepted|passed|surviv\w*)|not\s+restricted\s+to\s+\{0,\s*1\}|"
             r"false\s*->\s*0|true\s*->\s*1|cert\s*==\s*(?:payload|live_cert)|"
             r"equat(?:es?|ing)\s+[`'\"]?(?:bool|True)[`'\"/ ]+(?:with|and|==)\s+[`'\"]?(?:int|1)\b|"
             r"(?:True|False)\s*==\s*[01]\b|\b1\b[^\n]{0,20}==[^\n]{0,20}\bTrue\b|"
@@ -317,7 +322,9 @@ _K03_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         "prose-drift",
         re.compile(
             r"prose[- ]?drift|nonexistent[^.\n]*theorem|scope overclaim|"
-            r"overstated[^.\n]*theorem|Law[- ]?5[^.\n]*(?:phrasing|overclaim)|tautological|"
+            r"overstated[^.\n]*theorem|Law[- ]?5[^.\n]*(?:phrasing|overclaim)|"
+            r"`?analytical_guarantee`?[^\n]{0,40}overstates|overstates[^\n]{0,30}proof\s+scope|"
+            r"(?<!\bno\s)(?<!\bnot\s)(?<!\bnot\sa\s)(?<!\bzero\s)(?<!\b0\s)(?<!\bwithout\s)(?<!non-)(?<!bug/)\btautolog(?:ical|y)\b|"
             r"stale\s+inline\s+comment|stale[^\n]{0,40}(?:NVML[^\n]{0,20})?timing\s+range|"
             r"exceed(?:s|ing)[^\n]{0,50}`?PATCH_READINESS_REPORT\.md`?[^\n]{0,30}scope|"
             r"`?(?:PATCH_READINESS_REPORT\.md|timing\s+note|inline\s+comment)`?[^\n]{0,80}(?:drift|inaccurac|understates|stale|anchor\s+errors?|mis-?cites|exceed(?:s|ing)[^\n]{0,30}scope|cites\s+external\s+gates)",
@@ -332,7 +339,9 @@ _K03_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
             r"\bLEAN4?_AMBIG_INTERP\b|theorem[- ]to[- ]report\s+drift|"
             r"\bPINNED_LEAN_SHA256\b|True\s*:=\s*trivial|"
             r"Theorem[- ]?\d+[^.\n]{0,50}overclaim|"
-            r"\bsorryAx\b|s!\"\{[^\"\n]{0,60}\}\"|s!\s+\"|println!\s+\"|"
+            r"(?:\bsorryAx\b[^\n]{0,40}(?:bypass|escape|hid|leak|emit|found|depend|used|omits?|unbanned|present|inject)|"
+            r"(?:hides?|depends?\s+on(?:\s+axioms?)?:?|omits?|uses?|contains?|found|unbanned|leaks?|injects?|accepts?)[^\n]{0,40}\bsorryAx\b)|"
+            r"s!\"\{[^\"\n]{0,60}\}\"|s!\s+\"|println!\s+\"|"
             r"whitespace[- ]interpolation|binder[- ]form[^\n]{0,40}vacuous|"
             r"\(h\s*:\s*0\s*=\s*1\)|strict[- ]implicit|\u2983[^}\n]{0,40}\u2984|"
             r"\{\{[^}\n]{0,40}\}\}|local\s+instance[^\n]{0,60}shadowing|"
@@ -359,7 +368,15 @@ _K03_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
             r"char\s+literal[^\n]{0,40}sorry|"
             r"(?:not\s+a\s+Lean\s+lexer|re\.sub\([^\n]{0,40}/-\.\*\?-/)|"
             r"mask(?:s|ing)?\s+real\s+imports?|"
-            r"r#\"[^\"\n]*\"#|\bleanOptions\b|set_option[^\n]{0,40}\bbypass\b",
+            r"(?:r#\"[^\"\n]*\"#[^.\n,;]{0,40}\b(?:miss(?:ed|es|ing)?|omit(?:s|ted|ting)?|abort(?:s|ed|ing)?|unhandled|bypass(?:ed|es|ing)?|delim(?:iter)?\s+(?:miss|fail|error))|"
+            r"(?:aborts?\s+on|fails?\s+(?:on|closed\s+on)|omits?|misses?|breaks?\s+on|not\s+(?:model|handle|support)|ignores?|desynchroniz[^\n]{0,30})[^\n]{0,120}(?<!handles )r#\"[^\"\n]*\"#)|"
+            r"\bleanOptions\b|set_option[^\n]{0,40}\bbypass\b|"
+            r"\bmoreLeanArgs\b|\[\[lean_lib\]\][^\n]{0,50}(?:ignore|allow|arbitrary|AttributeError)|"
+            r"unlisted[^\n]{0,30}(?:theorem|constant)|"
+            r"(?:evad(?:es?|ing)|omits?|misses?)[^\n]{0,30}`?dsimp`?|"
+            r"`?'\\''`?[^\n]{0,40}(?:fail|unterminated|exclud)|"
+            r"hardcoded[^\n]{0,40}literals\s+disconnected|self-differences[^\n]{0,30}X\s*-\s*X\s*=\s*0|"
+            r"degenerate\s+over\s+`?Int`?|without\s+proving\s+any\s+2x2\s+minor|skips?\s+`?protected\s+theorem`?",
             re.IGNORECASE,
         ),
     ),
@@ -372,7 +389,14 @@ _K03_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
             r"1st-order[^.\n]{0,30}2nd-order|"
             r"shadowed[^.\n]{0,40}stub|duplicate\s+top-level\s+(?:def|definition)|"
             r"(?:__truediv__|Fraction\s+as\s+F|\bimportlib\b[^\n]{0,40}bypass)|"
-            r"(?:__(?:globals|builtins|subclasses|class|dict|base)__|Fraction\.__new__|AnnAssign|NamedExpr)[^\n]{0,50}(?:bypass|evade|escape|omit|miss|allow|unblocked)",
+            r"(?:__(?:globals|builtins|subclasses|class|dict|base)__|Fraction\.__new__|AnnAssign|NamedExpr)[^\n]{0,50}(?:bypass|evade|escape|omit|miss|allow|unblocked)|"
+            r"(?:skip(?:s|ping)|ignor(?:es?|ing)|miss(?:es|ing)|omit(?:s|ting))[^\n]{0,60}(?:(?-i:`?(?:If|For|AsyncFor|While|With|AsyncWith|Try|TryStar|Match|Raise|ClassDef|FunctionDef)`?\b)|\b(?:NamedExpr|AugAssign|compound\s+statements?|nested\s+defs?)\b)|"
+            r"Fraction[^\n]{0,20}\*\*\s*Fraction|fractional\s+powers|"
+            r"`?ast\.Div`?[^\n]{0,40}(?:int|float)|raw\s+`?int`?\s+division[^\n]{0,30}exact|"
+            r"(?:`?\b(?:vars|dir|setattr|delattr)\b`?)[^\n]{0,40}(?:reflection|bypass|omit|miss)|"
+            r"relative\s+(?:`?ImportFrom`?|imports?)[^\n]{0,40}(?:skip|omit|miss|node\.module\s+is\s+None)|"
+            r"non-recursive[^\n]{0,60}(?:walk|iterdir|hygiene|suffix)|"
+            r"(?:omits?|lacks?|without\s+(?:explicitly\s+)?scanning)[^\n]{0,40}(?:\\x7fELF|ELF\s+magic)",
             re.IGNORECASE,
         ),
     ),
@@ -458,19 +482,29 @@ _K03_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
             r"(?:4/5|kill_gates|overall_pass)[^\n]{0,40}\b(?:are\s+)?literal\s+`?True`?|"
             r"hardcodes\s+[`'\"]?[A-Za-z0-9_]+=[0-9]+[`'\"]?|"
             r"silently\s+(?:degrade|passes)\b|"
-            r"(?:unhandled|unknown)[^\n]{0,40}throttle\s+bits|"
+            r"(?<!checks\s)(?<!rejects\s)(?<!enforces\s)(?<!handles\s)(?:unhandled|unknown)[^\n]{0,40}throttle\s+bits|"
             r"vacuous[^\n]{0,30}`?all\(|"
             r"allow_nan\s*=\s*True|emits\s+[^\n]{0,30}NaN|"
             r"(?:does\s+not\s+dynamically\s+validate|never\s+(?:inspected|bound\s+by|reads?\s+or\s+asserts?))[^\n]{0,90}(?:PREREG|required_r5_controls|mutation_gate|budget_spec|thresholds)|"
             r"PREREG[^\n]{0,80}\bnever\s+bound\s+by\b|"
-            r"duplicate\s+JSON\s+keys?|object_pairs_hook|"
+            r"(?:accepts?|skips?|omits?|without|allow(?:s|ing)?)\s+duplicate\s+JSON\s+keys?|"
+            r"(?:missing|without|omits?|lacks?|no|skips?|bypass(?:es)?)\s+[^\n]{0,40}object_pairs_hook|"
+            r"object_pairs_hook[^\n]{0,40}(?:missing|absent|omitted|bypass|uncheck)|"
             r"subprocess\.CalledProcessError|"
             r"inherit(?:s|ing)?\s+caller\s+environment[^\n]{0,40}\.git/config|"
             r"propagate[^\n]{0,50}(?:Error|TimeoutExpired)\b|"
             r"int_max_str_digits|raises?\s+raw\s+`?ValueError`?|"
             r"pure_q_ast_and_r5_and_audit_pass|"
             r"(?:static[- ]only|run_live_lean\s*=\s*False)[^\n]{0,90}(?:unconditionally|claims?\s+[^\n]{0,40}leanchecker|STAGE1_REPORT)|"
-            r"(?:silently\s+renamed|over-?claim)[^\n]{0,80}(?:kill_gates|STAGE1_REPORT))",
+            r"(?:silently\s+renamed|over-?claim)[^\n]{0,80}(?:kill_gates|STAGE1_REPORT)|"
+            r"--static-lean[^\n]{0,60}(?:KG-1[^\n]{0,20}PASS|overall_pass\s*=\s*True)|"
+            r"without\s+-fno-sanitize-recover=all|ignores?\s+[^\n]{0,30}cpu_features|"
+            r"accept(?:s|ed)\s+[^\n]{0,20}0\.0\s*GiB|"
+            r"\bunpreregistered\b|\bunvalidated\s+passthrough\b|checks?\s+only[^\n]{0,40}substrings?|"
+            r"(?:never\s+reads?\s+(?:or\s+checks?\s+)?|unused\s+`?PREREG`?\s+)[^\n]{0,40}(?:PREREG|rank1_sepi_bits|operators\.)|"
+            r"1e999\s*(?:->|parses?\s+to)\s*(?:float\([\"']?)?inf|parse_float\s+(?:default|missing|omits?)|_strict_json_eq[^\n]{0,40}inf\s*==\s*inf|"
+            r"(?:missing|omits?|lacks?)\s+[^\n]{0,30}(?:scalar\s+)?domain\s+bounds|silently\s+truncates|"
+            r"validate_nvml_telemetry[^\n]{0,40}lacks?|nvml_telemetry[^\n]{0,50}(?:unvalidated|not\s+cross-?checked|lacks?\s+physical))",
             re.IGNORECASE,
         ),
     ),
@@ -484,6 +518,16 @@ _K03_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
             r"expected_base_iris_fmix32[^\n]{0,60}never\s+compared|"
             r"hashes\s+only\s+[0-9.]+%\s+of[^\n]{0,40}weights|"
             r"iris_full_device_fmix32\s*=\s*base_fmix32)",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "r5-self-throw-or-guard-mask",
+        re.compile(
+            r"(?<!\bno\s)(?<!\bzero\s)(?<!\b0\s)(?<!\bwithout\s)\bself-throw(?:s|ing)?\b|"
+            r"require_ok\(False\b|"
+            r"(?:early|trivial)\s+(?:input|parameter|range|domain|type)[-/ ]?(?:bounds?|range)?\s*guards?[^\n]{0,50}(?:instead\s+of|mask)|"
+            r"self-referential[^\n]{0,50}(?:parity|assert)",
             re.IGNORECASE,
         ),
     ),
@@ -1337,8 +1381,12 @@ def _extract_audit_round_tag(filename: str) -> str:
 
 
 _AUDIT_CLOSED_ROW_RE = re.compile(
-    r"^\s*\|(?![^\n]*\|\s*\*{0,2}`?(?:PARTIAL|OPEN|FAIL|NEEDS-FIX)`?\*{0,2}\s*\|)[^\n]*\|\s*"
-    r"\*{0,2}`?(?:CLOSED|VERIFIED(?:\s+CLOSED)?)`?\*{0,2}(?:\s*\*{0,2}\([^|\n]*\)\*{0,2})?\s*\|(?:[^\n]*\|\s*)?$",
+    r"^\s*\|(?![^\n]*\|\s*\*{0,2}`?(?:PARTIAL|OPEN|FAIL|NEEDS-FIX)`?\*{0,2}(?:\s*\*\([^|\n]*\)\*)?(?:\s*/\s*\*{0,2}`?(?:CLOSED|PARTIAL|OPEN|FAIL|NEEDS-FIX)`?\*{0,2})?\s*\|)"
+    r"(?![^\n]*\|\s*\*{0,2}`?(?:CLOSED|VERIFIED(?:\s+CLOSED)?)`?\*{0,2}\s*/\s*\*{0,2}`?(?:PARTIAL|OPEN|FAIL|NEEDS-FIX)`?\*{0,2}(?:\s*\*?\([^|\n]*\)\*?)?\s*\|)"
+    r"[^\n]*\|\s*"
+    r"\*{0,2}`?(?:CLOSED|VERIFIED(?:\s+CLOSED)?)`?\*{0,2}"
+    r"(?:\s*/\s*\*{0,2}`?(?:CLOSED|VERIFIED(?:\s+CLOSED)?)`?\*{0,2})?"
+    r"(?:\s*\*{0,2}\([^|\n]*\)\*{0,2})?\s*\|(?:[^\n]*\|\s*)?$",
     re.MULTILINE | re.IGNORECASE,
 )
 
@@ -7467,6 +7515,212 @@ def run_self_test() -> dict[str, Any]:
             and c50_neg["detectors"]["K-06"]["metrics"]["oom_crash_count"] == 0,
             "SELF_TEST_FAILED",
             f"Cycle-50 negative controls false-positived: {c50_neg['detectors']}",
+        )
+
+        # 2ah. Cycle-51 controls: K-03 sorryAx / r#"..."# passing-prose false-positive suppression,
+        #      plus R5 self-throw/range-guard mask, bool-as-int variants, tautology, AST For/While/With,
+        #      non-recursive ELF hygiene, moreLeanArgs, & C11 sanitizer/ISA/static-lean gates.
+        c51_aud_dir = tmp / "c51_audits"
+        c51_aud_dir.mkdir()
+        (c51_aud_dir / "AUDIT-S992C51-R1.md").write_text(
+            "Joint Adjudicated R1 Disposition: NEEDS-FIX (HIGH=1, MED=2, LOW=1)\n"
+            "1. HIGH-1: unconditional require_ok(False, 'bad') self-throw; bool subclasses int; tautology.\n"
+            "2. MED-1: AST scanner skips For, While, With; non-recursive walk lacks ELF magic scan.\n"
+            "3. MED-2: lakefile allows moreLeanArgs; --static-lean emits KG-1 PASS; without -fno-sanitize-recover=all.\n",
+            encoding="utf-8",
+        )
+        (c51_aud_dir / "AUDIT-S993C51-R1.md").write_text(
+            "Joint Adjudicated R1 Disposition: NEEDS-FIX (HIGH=1, MED=2, LOW=1)\n"
+            "1. HIGH-1: early parameter/range guards instead of named semantic invariants; `bool`-as-`int`; tautological.\n"
+            "2. MED-1: skipping For, While, With in AST gate; omits \\x7fELF magic scan; accepted 0.0 GiB VRAM.\n"
+            "3. MED-2: ignores [[lean_lib]] moreLeanArgs; ignores cpu_features; evades dsimp.\n",
+            encoding="utf-8",
+        )
+        c51_wm = tmp / "c51_wm.json"
+        c51_wm.write_text(
+            json.dumps(
+                {
+                    "schema": SCHEMA_WATERMARK,
+                    "scan_count": 1,
+                    "board_seq": 0,
+                    "board_lines": 0,
+                    "transcript_line": 0,
+                    "transcript_step_index": 0,
+                    "audit_files": {},
+                    "audit_glob": "AUDIT-S99[23]C51*.md",
+                    "last_event_timestamp": "2026-11-29T18:00:00Z",
+                    "last_finding_ids": [],
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        c51_pos = run_scan(watermark_file=c51_wm, audit_dir=c51_aud_dir, skip_temp_scan=True, advance=True)
+        c51_pats = {x["pattern"] for x in c51_pos["detectors"]["K-03"]["evidence"]}
+        _require(
+            {
+                "bool==int",
+                "prose-drift",
+                "lean-interp-or-drift",
+                "ast-or-slot-bypass",
+                "gate-or-state-bleed",
+                "r5-self-throw-or-guard-mask",
+            }.issubset(c51_pats),
+            "SELF_TEST_FAILED",
+            f"Cycle-51 positive controls missing expected K-03 patterns: {c51_pos['detectors']['K-03']}",
+        )
+        c51_repeat = run_scan(watermark_file=c51_wm, audit_dir=c51_aud_dir, skip_temp_scan=True, advance=True)
+        _require(
+            c51_repeat["triggered_ids"] == [] and c51_repeat["cursor"]["new_items_scanned"] == 0,
+            "SELF_TEST_FAILED",
+            f"Cycle-51 detectors re-triggered post-advance: {c51_repeat['detectors']}",
+        )
+
+        c51n_aud_dir = tmp / "c51n_audits"
+        c51n_aud_dir.mkdir()
+        (c51n_aud_dir / "AUDIT-S990C51-R2.md").write_text(
+            "Joint Adjudicated R2 Disposition: PASS (HIGH=0, MED=0, LOW=1)\n"
+            "VerifyAxioms.lean RC=0 (LIVE_AXIOM_EXACT_MATCH=1, 0 Classical.choice/propext/Quot.sound/sorryAx).\n"
+            'Live probes verified S212-L2 Char/r#"..."# succeed, S212-L3 PG_CERT_LEN fails (no self-throws).\n',
+            encoding="utf-8",
+        )
+        (c51n_aud_dir / "AUDIT-S991C51-R2.md").write_text(
+            "Joint Adjudicated R2 Disposition: PASS (HIGH=0, MED=0, LOW=1)\n"
+            "lake env lean VerifyAxioms.lean RC=0 (0 Classical.choice/propext/Quot.sound/sorryAx).\n"
+            'strip_lean_comments handles s!"..." and m!"..." plus r#"..."# raw literals; handles r#"..."#/s!"..."/m!"..." and fails closed on foo!"bad".\n',
+            encoding="utf-8",
+        )
+        c51n_wm = tmp / "c51n_wm.json"
+        c51n_wm.write_text(
+            json.dumps(
+                {
+                    "schema": SCHEMA_WATERMARK,
+                    "scan_count": 1,
+                    "board_seq": 0,
+                    "board_lines": 0,
+                    "transcript_line": 0,
+                    "transcript_step_index": 0,
+                    "audit_files": {},
+                    "audit_glob": "AUDIT-S99[01]C51*.md",
+                    "last_event_timestamp": "2026-11-29T18:05:00Z",
+                    "last_finding_ids": [],
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        c51_neg = run_scan(watermark_file=c51n_wm, audit_dir=c51n_aud_dir, skip_temp_scan=True, advance=True)
+        _require(
+            c51_neg["detectors"]["K-03"]["metrics"]["new_audits_scanned"] == 2
+            and c51_neg["detectors"]["K-03"]["metrics"]["recurring_pattern_count"] == 0,
+            "SELF_TEST_FAILED",
+            f"Cycle-51 negative controls false-positived on sorryAx/r#: {c51_neg['detectors']['K-03']}",
+        )
+
+        # 2ai. Cycle-52 controls: K-03 false-positive suppression (CLOSED/CLOSED rows, 0 HIGH / 0 MED / 0 LOW,
+        #      Not a Bug/Tautology, type(x) is int Fix prose, object_pairs_hook enforcement, -1e999 blocked),
+        #      plus Wave-27 recurring patterns (unpreregistered KG, 1e999->inf, Fraction**Fraction, TryStar,
+        #      raw int ast.Div, vars/dir reflection, NVML physical bounds, ZSqrt2/2x2 minor/X-X=0, hit `RC=55`).
+        c52_aud_dir = tmp / "c52_audits"
+        c52_aud_dir.mkdir()
+        (c52_aud_dir / "AUDIT-S994C52-R1.md").write_text(
+            "Joint Adjudicated R1 Disposition: NEEDS-FIX (HIGH=1, MED=3, LOW=1)\n"
+            "1. H1: hardcoded `(6+5*phi)` literals disconnected; `X - X = 0` self-differences tautology; `acc_01 = [True]*10`.\n"
+            "2. M1: unpreregistered `KG-2` conjunct; `1e999 -> inf` via `parse_float` default.\n"
+            "3. M2: `Fraction(2, 1) ** Fraction(1, 2)` fractional powers; omits `ast.TryStar`; `validate_nvml_telemetry` lacks physical bounds.\n"
+            "Note: initial qwen run hit `RC=55` at 600.798s.\n",
+            encoding="utf-8",
+        )
+        (c52_aud_dir / "AUDIT-S995C52-R1.md").write_text(
+            "Joint Adjudicated R1 Disposition: NEEDS-FIX (HIGH=0, MED=4, LOW=1)\n"
+            "1. M1: unvalidated passthrough `rank1_sepi_bits`; missing scalar domain bounds; `uses == rather than type(x) is int`.\n"
+            "2. M2: `raw int division` in exact-Q (`ast.Div`); `vars`/`dir` reflection bypass; `nvml_telemetry` not cross-checked.\n"
+            "3. M3: `u*u = 2*d*d` degenerate over `Int`; without proving any 2x2 minor; `analytical_guarantee` overstates proof scope.\n",
+            encoding="utf-8",
+        )
+        c52_wm = tmp / "c52_wm.json"
+        c52_wm.write_text(
+            json.dumps(
+                {
+                    "schema": SCHEMA_WATERMARK,
+                    "scan_count": 1,
+                    "board_seq": 0,
+                    "board_lines": 0,
+                    "transcript_line": 0,
+                    "transcript_step_index": 0,
+                    "audit_files": {},
+                    "audit_glob": "AUDIT-S99[45]C52*.md",
+                    "last_event_timestamp": "2026-11-29T21:00:00Z",
+                    "last_finding_ids": [],
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        c52_pos = run_scan(watermark_file=c52_wm, audit_dir=c52_aud_dir, skip_temp_scan=True, advance=True)
+        c52_pats = {x["pattern"] for x in c52_pos["detectors"]["K-03"]["evidence"]}
+        _require(
+            {
+                "bool==int",
+                "prose-drift",
+                "lean-interp-or-drift",
+                "ast-or-slot-bypass",
+                "gate-or-state-bleed",
+            }.issubset(c52_pats)
+            and c52_pos["detectors"]["K-04"]["metrics"]["cli_timeout_retry_count"] == 1,
+            "SELF_TEST_FAILED",
+            f"Cycle-52 positive controls mismatch: {c52_pos['detectors']}",
+        )
+        c52_repeat = run_scan(watermark_file=c52_wm, audit_dir=c52_aud_dir, skip_temp_scan=True, advance=True)
+        _require(
+            c52_repeat["triggered_ids"] == [] and c52_repeat["cursor"]["new_items_scanned"] == 0,
+            "SELF_TEST_FAILED",
+            f"Cycle-52 detectors re-triggered post-advance: {c52_repeat['detectors']}",
+        )
+
+        c52n_aud_dir = tmp / "c52n_audits"
+        c52n_aud_dir.mkdir()
+        (c52n_aud_dir / "AUDIT-S990C52-R2.md").write_text(
+            "Joint Adjudicated R2 Disposition: PASS (ALL 8/8 R1 CLOSED; 0 HIGH / 0 MED / 0 LOW DEFECTS) — HIGH=0, MED=0, LOW=0\n"
+            "| **`S990-L4`** | Skips `protected theorem` | **`CLOSED`** | `CLOSED` / `CLOSED` | `VerifyAxioms.lean` matches |\n",
+            encoding="utf-8",
+        )
+        (c52n_aud_dir / "AUDIT-S991C52-R2.md").write_text(
+            "Joint Adjudicated R2 Disposition: PASS (HIGH=0, MED=0, LOW=2)\n"
+            "| **`S991-M2`** | `MED` | `CLOSED` / `CLOSED` | **CLOSED** (`x.py:1`): strict `type(x) is int` rejects `bool`; `unknown 64-bit throttle bits` enforced |\n"
+            "Ledger: Direct `cap_upper_viol` parity `< 1e-12`; -1e999 JSON overflow (`nonbinary_acc_norm`, `bool_acc_01`) all 17/17 blocked.\n",
+            encoding="utf-8",
+        )
+        (c52n_aud_dir / "AUDIT-S992C52-R1.md").write_text(
+            "Joint Adjudicated R1 Disposition: PASS (HIGH=0, MED=0, LOW=1)\n"
+            "Verified Genuine Validation-Rollback (Not a Bug/Tautology); loads_strict_json enforces `object_pairs_hook` duplicate-key rejection; checks unknown 64-bit throttle bits.\n",
+            encoding="utf-8",
+        )
+        c52n_wm = tmp / "c52n_wm.json"
+        c52n_wm.write_text(
+            json.dumps(
+                {
+                    "schema": SCHEMA_WATERMARK,
+                    "scan_count": 1,
+                    "board_seq": 0,
+                    "board_lines": 0,
+                    "transcript_line": 0,
+                    "transcript_step_index": 0,
+                    "audit_files": {},
+                    "audit_glob": "AUDIT-S99[012]C52*.md",
+                    "last_event_timestamp": "2026-11-29T21:05:00Z",
+                    "last_finding_ids": [],
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        c52_neg = run_scan(watermark_file=c52n_wm, audit_dir=c52n_aud_dir, skip_temp_scan=True, advance=True)
+        _require(
+            c52_neg["detectors"]["K-03"]["metrics"]["new_audits_scanned"] == 3
+            and c52_neg["detectors"]["K-03"]["metrics"]["recurring_pattern_count"] == 0,
+            "SELF_TEST_FAILED",
+            f"Cycle-52 negative controls false-positived: {c52_neg['detectors']['K-03']}",
         )
 
         # 3. Synthetic detection of ALL K-01..K-06

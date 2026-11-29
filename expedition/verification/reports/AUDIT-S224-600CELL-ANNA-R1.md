@@ -1,0 +1,136 @@
+# SOP-11 / SOP-20 R1 External 2-CLI Adversarial Audit Report — Track S224 (`silistack#1` 600-Cell / `V720` / `64 B` / RoPE-Hopf + `ANNA` vs `EpiJEPA` + `SOP-16` Heritage in Pure-`Init` Lean `4.36.0`)
+
+- **Audit Target:** `$HOME/Projects/expedition/track-s224-silistack-600cell-lean/` (`12` files, `4,487` lines, `216,905` B) — R1 external adversarial audit of `Track S224`.
+- **Upstream Claimed Verdict:** `STAGE1_VERDICT.json` (`4,752` B, `139` L, SHA-256 `827f8ac2367b5091bffbede4557ce263a9a031bc9c0db5900c495fd4b415ef19`): `overall_pass=true`, `KG-1..KG-4=true`, `lean_verification_mode="live_lean_verified"`, `execution_mode="cpu_only_pure_q_and_pure_init_lean436"`, `24/24` zero-axiom Lean `4.36.0` theorems (`lake_build_rc=0`, `leanchecker_rc=0`, `verify_axioms_rc=0`), `24/24` `R5` controls killed, `preregistration_md_sha256=6203a3381b1d2bf6000f12aa51edeeacb7f5845a5f10e62e50ba4da2fa4b6c45`, `payload_sha256=c0c2ac83c097f27ed407620c0214523e291b2da2154b303a0a015d0646dbf14b`.
+- **CPU-Only & Anti-Monoculture Compliance:** Strictly CPU-only (`CUDA_VISIBLE_DEVICES=""`, `OPENBLAS_NUM_THREADS=1`, `0` GPU/PyTorch/Claude/Muse invocations, `0` `__pycache__`/`.lake`/symlinks retained in target dir), blind prompt (`BLIND_PROMPT_OK=1`, zero model/vendor/tier/CLI/SOP/council/home-path strings; `prompt_blind.txt` `34` L, `6,275` B, SHA-256 `e8a2ecd09dffe615a6ad8cd2f4313dac6f50f4b9350e79dbfb6b81d8375c73be`), isolated read-only snapshot `$HOME/.cache/aletheia-snaps/s224_audit/r1/` (`PYTHONDONTWRITEBYTECODE=1`, `chmod -R a-w`, `TARGET_PARITY_OK=1`, `SNAP_COUNT=12`, manifest SHA-256 `688617802e3fc0b338bcb75a38a331f32fb412ca63740a77c22e5ad228b59deb`, `POST_AUDIT_SNAP_PARITY=1`), deleted cleanly with empty parent `rmdir` post-verdict (**`SNAP_DELETED=1`**, **`SNAP_PARENT_RMDIR=1`**).
+- **Joint Adjudicated R1 Disposition:** **`NEEDS-FIX (HOLD PROMOTION PENDING R1 FIXER PASS FOR V720 VORONOI GEOMETRIC BRIDGE, ANNA DIRICHLET / PREREG / AST / STATIC-LEXER GAPS; CORE 24/24 PURE-INIT ZERO-AXIOM LEAN 4.36.0 BUILD & UNDERLYING GEOMETRY VERIFIED)`** — **`HIGH=1, MED=5, LOW=8`**
+  - **Raw External Verdicts:**
+    - `vibe` (`3.1.4`, `mistral-large-4-0`): **`PASS | HIGH=0 | MED=3 | LOW=4`** (`RC=0`, `3` steps, `36` `read_file` calls across `<=480L` slices, `4,487/4,487` L, `129,606` total tok, `204.0s`)
+    - `qwen` (`0.29.0`, `qwen4-max`): **`NEEDS-FIX | HIGH=1 | MED=5 | LOW=9`** (`RC=0`, `6` turns, `23` `read_file` + `6` `grep_search`, `permission_denials=[]`, `625,562` total tok, `510.3s`)
+  - **Adjudication Summary:** Deterministic verification confirms a **genuine, constructive `24/24` zero-axiom pure-`Init` Lean `4.36.0` build** and **sound underlying mathematics**: isolated `lake build` (`6 jobs`), `lake env leanchecker --fresh S224` (`RC=0`), and `lake env lean VerifyAxioms.lean` (`RC=0`, `LIVE_AXIOM_EXACT_MATCH=1` across `24/24` theorems with `0` `propext`/`Classical.choice`/`Quot.sound`/`sorryAx`/`Lean.ofReduceBool` and `packages=[]`) all pass; `3x -I --check` (`-I -B`, `-I -O -B`, `-I -B -W error`) produces bit-identical `payload_sha256=c0c2ac83c097f27ed407620c0214523e291b2da2154b303a0a015d0646dbf14b` (`0` `.lake`/`__pycache__` retained); `test_s224.py` passes `17/17` in `3.586s` (`-I -B -W error`); `aletheia mutate` kills `189/189` (`100.0%`, `0` survivors, `null_mutant=passed`); `aletheia audit-check --lean-audit --allow-project-import S224 --safety-scan --include-host-hygiene --strict-ancestors` passes (`12/12` files, `3/3` Lean files, `0` leaks/asserts/safety/CRLF); all `24/24` `R5` controls fire genuine domain `VerifyError`s; and independent 60-digit `Decimal` + $\mathbb{Z}[\phi,\sqrt{2}]$ checks confirm $|V_{120}|=120, |V_{600}|=600, V_{120}\cap V_{600}=\emptyset$, and the `q*` corner achieving dot `0.9707488475085700...` (`cos^2 = 0.94235332...`, `13.892278 deg > 13.6 deg`) on `1+5` points and `<= 0.9264779...` on all other `714` points (`diff=5.3e-49`). However, **`1` `HIGH` formalization-bridge gap** (`S224-H1`: neither Lean Theorem 7 nor Python constructs $V_{600}$ or the `V720` Voronoi corner $q_*$, instead bracketing hardcoded `(6+5*phi, 3+4*phi, 1+phi)` disconnected from $V_{720}$), **`5` `MED` gaps** (`S224-M1..M5`), and **`8` `LOW` defects** (`S224-L1..L8`) require an R1 fixer pass before promotion.
+
+---
+
+## 1. CLI Provenance & Snapshot Isolation Log
+
+| Verifier CLI | Model ID | Exact Invocation Flags | Snapshot Manifest SHA-256 (`12` files) | Usage / Exit | Raw External Verdict |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **`vibe` (`3.1.4`)** | `mistral-large-4-0` | `PYTHONDONTWRITEBYTECODE=1 CUDA_VISIBLE_DEVICES="" OPENBLAS_NUM_THREADS=1 $HOME/.local/bin/vibe --workdir <RO_SNAP_DIR> --model mistral-large-4-0 --thinking low --enabled-tools read_file --disabled-tools bash --disabled-tools write_file --disabled-tools edit --disabled-tools git_bash --disabled-tools task --auto-approve --trust --max-turns 35 --time-limit 360 --output text --output-dir <OUT_DIR> --prompt-file <BLIND_PROMPT>` | `688617802e3fc0b338bcb75a38a331f32fb412ca63740a77c22e5ad228b59deb` (`12` files, `a-w`) | `RC=0` (`3` steps, `outcome=finished`, `36` `read_file`-only slices covering `4,487/4,487` L; `120,136` in / `15,360` cached / `9,470` out / `129,606` total tok; `204.0s`; stdout `49` L, `6,838` B, SHA-256 `7181e555...`) | **`PASS \| HIGH=0 \| MED=3 \| LOW=4`** |
+| **`qwen` (`0.29.0`)** | `qwen4-max` | `env -C <RO_SNAP_DIR> PYTHONDONTWRITEBYTECODE=1 CUDA_VISIBLE_DEVICES="" OPENBLAS_NUM_THREADS=1 qwen -m qwen4-max --approval-mode plan --chat-recording=false --safe-mode --advisor off --allowed-tools read_file grep_search glob --exclude-tools edit write_file run_shell_command enter_worktree exit_worktree agent save_memory manage_memory --max-session-turns 48 --max-wall-time 600 --output-format stream-json -p "Execute the audit specified on stdin." < <BLIND_PROMPT>` | `688617802e3fc0b338bcb75a38a331f32fb412ca63740a77c22e5ad228b59deb` (`12` files, `a-w`) | `RC=0`, `subtype=success, is_error=false` (`6` turns, `23` `read_file` + `6` `grep_search`, `permission_denials=[]`; `571,386` in / `324,142` cache read / `54,176` out / `625,562` total tok; `510,269 ms`; JSONL `47` L, `211,219` B, `60e73733...` / result `106` L, `12,763` B, `304fef93...`) | **`NEEDS-FIX \| HIGH=1 \| MED=5 \| LOW=9`** |
+
+### Audited `Track S224` File Manifest (`TARGET_PARITY_OK=1`, `POST_AUDIT_SNAP_PARITY=1`, `SNAP_DELETED=1`)
+- `PREREGISTRATION.md` (`6203a3381b1d2bf6000f12aa51edeeacb7f5845a5f10e62e50ba4da2fa4b6c45`, `8,439` B, `94` L)
+- `S224.lean` (`1e5b35b052117872a7040c5c7aedc2896072512043065eb9d20cd33e9d1b4764`, `68,514` B, `1,296` L)
+- `S224/Poly.lean` (`2c92ef449a3177c05ce233e4bf2b3964174ccbd95108fe6fc30f0a5abc07c478`, `34,620` B, `871` L)
+- `STAGE1_REPORT.md` (`4a6775841e330746c3855f1aa2473e65c0ebbaf5850276a736024e3944eda4b0`, `2,694` B, `28` L)
+- `STAGE1_VERDICT.json` (`827f8ac2367b5091bffbede4557ce263a9a031bc9c0db5900c495fd4b415ef19`, `4,752` B, `139` L)
+- `VerifyAxioms.lean` (`b313c1d576fa36fbec5f908e4149c867f137000faa5c6929ccad229f5bf8db46`, `1,994` B, `33` L)
+- `axiom_audit.log` (`feb7157e6b8933e51eab693bc5d4b149ea8307d0b2c369ba2ab90a8103dd55fc`, `2,068` B, `24` L)
+- `lake-manifest.json` (`956f476bf097db1c1bab168656fecb1353c7538f62fdd31c5d560b8f43569ad8`, `118` B, `7` L)
+- `lakefile.toml` (`76100ea680beb479c5bc19824589be9f85753f1c7e487a72529f47c4cb1c7036`, `86` B, `6` L)
+- `lean-toolchain` (`582a63f8f9c5128067b88778c1051cf1464c3ca9d57b9325025c051c29b774a`, `25` B, `1` L)
+- `test_s224.py` (`44878e1745cb9b2d6b58ef31af782856319316214e0287e7f62fb42d0a2452f8`, `34,464` B, `572` L)
+- `verify_s224_exact.py` (`443d96a89f1eee89b5ee7fe4aafb6ec58d67b4b2850cbad545f2f539f22cb47e`, `59,131` B, `1,416` L)
+
+---
+
+## 2. Adjudicated `HIGH` (`1`) & `MED` (`5`) Findings
+
+### `HIGH` Findings (`1` — Hold Promotion Pending R1 Fixer Pass)
+
+1. **`S224-H1` [`Qwen H1` + `Vibe MED-1` + `Own Direct & 60-Digit Verification`] — `V720 = V120 U V600` union disjointness and `13.8923 deg` (`CS-06`) Voronoi corner identification are never formalized or geometrically checked in Lean Theorem 7 or `verify_s224_exact.py`; both bracket hardcoded `(6+5*phi, 3+4*phi, 1+phi)` literals disconnected from $V_{720}$.**
+   - **Location:** `S224.lean:673-702`; `verify_s224_exact.py:509-520, 544`; `PREREGISTRATION.md:40, 54-56`; `STAGE1_REPORT.md:13`.
+   - **Evidence:** Theorem 7 (`v720_dual_union_covering_refinement_and_1389_corner_witness`) checks `120 + 600 = 720`, checks the edge-midpoint `mEdge := v0Cell + v1Cell` against `wStar` (`(3+4*phi)/10`), and then introduces hardcoded `zX := {a:=6, b:=5}`, `zY := {a:=3, b:=4}`, `zPhi2 := {a:=1, b:=1}` (`:675-677`) to prove `9423/10000 < phi^2/(4*(zX - zY*sqrt(2))) < 9424/10000 < 9447/10000`. Neither Lean nor Python constructs the `600` normalized dual centers $V_{600}$, verifies $V_{120} \cap V_{600} = \emptyset$ (`v720_union_count` at `:544` is `120 + 600`), constructs the Voronoi corner $q_*$, proves equidistance from `1` $V_{120}$ vertex and `5` $V_{600}$ cell centers, checks $\langle q_*, u \rangle \le \cos\theta_*$ across all `720` points of $V_{720}$, or derives `9447/10000 < cos^2(13.6 deg)`. Changing `zX, zY` to any unrelated values bracketing `[0.9423, 0.9424]` would still pass both Lean Theorem 7 and Python `KG-1`. *(Note: Our independent 60-digit `Decimal` and exact $\mathbb{Z}[\phi,\sqrt{2}]$ verification confirmed the underlying geometry is **100% mathematically true**: $|V_{120}|=120$, $|V_{600}|=600$, $|V_{120}\cap V_{600}|=0$, `q_ex = B*v0 + A*m` achieves equal dot `0.9707488475085700...` on `v0` + `5` incident `V600` centers and `<= 0.9264779...` on all other `714` points, matching `phi^2/(4*((6+5*phi)-(3+4*phi)*sqrt(2)))` to `5.3e-49`, `13.892278 deg`, and `cos^2(13.6 deg) = 0.94470819 > 9447/10000`.)*
+   - **Fix:** Construct $V_{600}$ (from the 600 tetrahedral cell sums) and verify `|V120 U V600| = 720` (`0` overlap) in Python (and/or Lean); represent `q_ex = B*v0 + A*m` explicitly in exact $\mathbb{Z}[\phi, \sqrt{2}]^4$ (4-tuple `(a,b,c,d)` with zero floats/divisions), prove its `1+5` equal maximal dot product across all `720` points of $V_{720}$, derive `(zX, zY, zPhi2)` directly from `||q_ex||^2` and `<q_ex, v0>^2`, and certify `9447/10000 < cos^2(13.6 deg)` via an exact rational Taylor bracket.
+
+### `MED` Findings (`5` — Hold Promotion Pending R1 Fixer Pass)
+
+1. **`S224-M1` [`Qwen M1` + `Vibe MED-1`, Directly Verified] — `V120` covering-radius *equality* (`cos^2(theta_cov) = (2+3*phi)/8`) is overclaimed relative to what Theorem 5 proves (a sound lower bound via `w*`), and exhaustive 600-cell enumeration is Python-only.**
+   - **Location:** `S224.lean:27, 619-643`; `verify_s224_exact.py:425-446`; `PREREGISTRATION.md:53`; `STAGE1_REPORT.md:13`.
+   - **Evidence:** Theorem 5 (`v120_tetrahedral_cell_and_circumcenter_covering_radius`) constructs `wStar`, checks its norm and `dot wStar v <= 2+4*phi` across all `120` antipodal-closed vertices of `V120` (`countWhere = 4`), which genuinely proves the **lower bound** $\theta_{\text{cov}}(V_{120}) \ge 22.2388^\circ > 18^\circ$. However, `PREREGISTRATION.md:53` states equality `cos^2(theta_cov(V120)) = (2+3*phi)/8` without proving a global spherical upper bound / 600-cell tiling over all $x \in S^3$, and Lean checks only 1 canonical cell `{v0..v3}` (`v120CellCount = 600` appears in Lean only inside `120 + 600 = 720`), leaving the 600-cell enumeration in Python (`verify_v120_closure_and_cells:425-446`).
+   - **Fix:** State Theorem 5 and `PREREGISTRATION.md:53` precisely as an exhaustive `V120` witness **lower bound** $\theta_{\text{cov}}(V_{120}) \ge \arccos\sqrt{(2+3\phi)/8} \approx 22.2388^\circ$ (or prove cell-tiling/Voronoi completeness) and document the Python vs Lean division of labor on the 600 cells.
+
+2. **`S224-M2` [`Qwen M2` + `Own Direct Inspection`, Directly Verified] — Lean Theorem 19 (`anna_rank1_antipodal_collapse_zero_dirichlet_witness`, `S224.lean:1040-1058`) checks self-differences `vPlus - vPlus = 0` and `vMinus - vMinus = 0` (`X - X = 0`) rather than the `j != i` minimum-neighbor Dirichlet sum `L_ANNA = 0`, and `offset_share = 0` is undefined.**
+   - **Location:** `S224.lean:1039-1058`; `verify_s224_exact.py:830-841, 857-878`; `PREREGISTRATION.md:64`; `STAGE1_REPORT.md:15`.
+   - **Evidence:** Lines `:1047-1048` assert `Q4Int.normSq (Q4Int.sub vPlus vPlus) = 0 ∧ Q4Int.normSq (Q4Int.sub vMinus vMinus) = 0`, which are `x - x = 0` self-differences without a 4-row matrix `[vPlus, vPlus, vMinus, vMinus]` or a `j != i` minimum-neighbor `L_ANNA` definition (whereas Python `verify_dirichlet_zero` `:830-841` properly checks `min_{j != i}`). Furthermore, `offset_share = 0` appears in comments/reports (`S224.lean:1039`, `PREREGISTRATION.md:64`, `STAGE1_REPORT.md:15`) without any formal definition in Lean or Python. (The `mean=0`, `var=1`, `normSq=4`, and all `2x2` minor `det2 = 0` conjuncts in Theorem 19 are sound.)
+   - **Fix:** Define an explicit multi-row list `rows := [vPlus, vPlus, vMinus, vMinus]` and `j != i` nearest-neighbor Dirichlet sum `dirichletEnergy` in Lean (proving `dirichletEnergy rows = 0`), and either formally define and verify `offset_share` (`0`) or drop `offset_share=0` from claims.
+
+3. **`S224-M3` [`Qwen M3` + `Own Live-Reproduced`] — `PREREGISTRATION.md` cross-binding checks only `"KG-1"` and `"KG-4"` substrings plus SHA-256 (`verify_s224_exact.py:1226-1229`); the 32-row constant table and 24-theorem inventory are not dynamically parsed.**
+   - **Location:** `verify_s224_exact.py:1226-1229`; `PREREGISTRATION.md:10-94`.
+   - **Evidence:** Live probe overwriting `PREREGISTRATION.md` in a temp copy with `"# Fake\nKG-1 KG-4\n"` passed `verify_all(t, run_live_lean=False)` up to SHA recording (`PREREG_MINIMAL_ACCEPTED: sha=1e25cc995083723d`). Editing any constant in `PREREGISTRATION.md` §1 or theorem name in §4 followed by `--write` would still pass all gates.
+   - **Fix:** Parse §1's markdown table and §4's numbered theorem inventory from `PREREGISTRATION.md` and assert exact equality with `EXPECTED_CONSTANTS`, `EXPECTED_THEOREMS`, and kill gates `KG-1..KG-4`.
+
+4. **`S224-M4` [`Vibe MED-2` + `Qwen M4` + `Own Live-Reproduced`] — Pure-Q Python AST hygiene gate (`audit_python_source_text`, `verify_s224_exact.py:1106-1136`) inspects only direct `ast.Name` calls and plain imports, allowing attribute/dunder/alias float & division bypasses.**
+   - **Location:** `verify_s224_exact.py:1106-1136`.
+   - **Evidence:** Live probes confirmed all of the following pass `audit_python_source_text` with `0` flags (`AST_BYPASS_PASS`): `(1).__truediv__(2)`, `import builtins; builtins.float(1)`, `import operator; operator.truediv(1, 2)`, `import sys; sys.modules['builtins'].float(1)`, `from fractions import Fraction; Fraction('0.5')`, `from fractions import Fraction as F; F('0.5')`, `round(1)`, `divmod(5, 2)`, `__import__('math')`, and `'/Us'+'ers/alice/x'`. *(Shipped `verify_s224_exact.py` and `test_s224.py` are verified clean of any float/div/banned usage.)*
+   - **Fix:** Check `ast.Attribute` call chains/dunder attrs (`__truediv__`, `__rtruediv__`, `__itruediv__`, `__pow__`, `__float__`, `__builtins__`, `__globals__`, `__subclasses__`), ban `operator`, `builtins`, `round`, `divmod`, `__import__`, resolve `Fraction` aliases and ban non-integer `Fraction` args/strings, and check `/Users/` alongside `/home/`.
+
+5. **`S224-M5` [`Vibe MED-3` + `Qwen M5` + `Qwen L1` + `Own Live-Reproduced`] — Static Lean lexer char-literal off-by-one (`'"'` swallows `sorry`), interpolation/raw-string gaps, omitted banned tokens, duplicate `def` acceptance, and `lakefile.toml` substring checks (mitigated by mandatory live Lean gates).**
+   - **Location:** `verify_s224_exact.py:234-260, 916-973, 1000-1028`.
+   - **Evidence:** Live probes verified: (a) `:962` (`j = i + 2 if src[i+1] == '\\' else i + 1`) points at the char content rather than the closing `'`, so `'a'`, `'\n'`, `'\x27'` pass unstripped and `let q := '"' ++ sorry` opens an unclosed `"` string that blanks `sorry` (`cleaned="let q := '           "`, `banned=[]`); (b) `s!"{"}" ++ sorry"` blanks `sorry` (`banned=[]`) and `r#" " sorry "#` splits at inner `"`; (c) `macro`, `elab`, `syntax`, `opaque`, `grind`, `Grind.BVDecide`, `decide` are absent from `BANNED_LEAN_TOKENS`; (d) duplicate `def v120TotalCount : Nat := 999` after `120` passes `re.search` (`DUP_LEAN_CONST_PASS`); (e) `lakefile.toml` `moreLeanArgs = ["-DwarningAsError=false"]` passes `:1002` (`LAKEFILE_MORELEANARGS_PASS`). *(Default `--write`/`--check` executes live `lake build` + `leanchecker --fresh` + `VerifyAxioms.lean`, which caught none of these in the clean shipped sources.)*
+   - **Fix:** Fix char-literal parsing (including escapes and `'\x..'`), handle raw strings and `{...}` interpolation stacks properly, add `macro`/`elab`/`syntax`/`opaque`/`grind`/`Grind.BVDecide`/`decide`, reject duplicate `def`s, and parse `lakefile.toml` with `tomllib` whitelisting only allowed keys (`name`, `version`, `defaultTargets`, `[[lean_lib]]` `name`).
+
+---
+
+## 3. Adjudicated `LOW` Findings (`8`)
+
+1. **`S224-L1` [`Own Live-Reproduced` + `Vibe LOW-1` + `Qwen L8`] — `verify_s224_exact.py` fails `aletheia audit-check --scripts verify_s224_exact.py` (`RC=1`) on zero-arg invocation, and `check_unlisted_files` omits explicit symlink rejection.**
+   - Live `aletheia audit-check ... --scripts verify_s224_exact.py` exited `1` (`r4_scripts_checked=1, r4_scripts_passed=0`, `failures: ['one or more scripts failed R4 3-mode parity']`) because `main()` (`:1401-1416`) raises uncaught `VerifyError` when `argv=[]` (`test_s224.py` passes `--scripts` `RC=0`). Also `check_unlisted_files` (`:1372-1378`) uses `is_file()` which follows symlinks (covered externally by `audit-check --allow-symlinks=False`). Default zero-arg `main()` to `--check` (or clean usage `exit(2)` if non-R4) and reject `p.is_symlink()`.
+2. **`S224-L2` [`Qwen L2` + `Own Live-Reproduced`] — `r5_09_v720_index_9bit_overflow` is masked by the `512`-bit check, and `must_fail_control` checks no error-message regex.**
+   - Live check confirmed `verify_family2_hardware_layout(v720_idx_bits=9)` (`:1193`) fails with `"V720 packet bits != 512"` (`:582`) before reaching `"V720 index width cannot address codebook"` (`:585`). Pass `v720_idx_bits=9, v720_rad_bits=7` or `codebook_size=1025` to hit `:585`, and assert expected error regexes per R5 control.
+3. **`S224-L3` [`Qwen L3` + `Vibe LOW-2`] — `uint16_t` packing layout `(rad << 10) | idx` and Theorem 11 missing `hrad2 : rad2 < 64`.**
+   - `verify_s224_exact.py:556` and `S224.lean:798` consistently use `idx + 1024 * rad` (`(rad << 10) | idx`), which is bijective for `idx < 1024, rad < 64`. In `S224.lean:794-797`, `hrad2 : rad2 < 64` is omitted from `c4_v720_codebook_bit_packing_injective_and_bounds`; the theorem remains sound and strictly stronger (injectivity holds from `idx1, idx2 < 1024` alone, while `< 65536` uses `hrad1`).
+4. **`S224-L4` [`Qwen L4` + `Own Direct Inspection`] — Al-Kashi `1/625` (`R=50, B=1`) is proved in Lean Theorem 23 (`S224.lean:1215`) and cited in `STAGE1_REPORT.md:15`, but omitted from Python `verify_sop16_heritage`.**
+   - `verify_s224_exact.py:806-828` verifies only `1/225` (`R=60, B=2`). Add the `(50, 1) -> 1/625` check to `verify_sop16_heritage`.
+5. **`S224-L5` [`Qwen L5` + `Own Direct Inspection`] — Lean Theorems 13 & 15 prove general scaled polynomial identities without explicit unit-rotor corollaries.**
+   - `S224.lean:881-888` (`normSq (rope4 ...)` scaled by `cA^2+sA^2`, `cB^2+sB^2`) and `:923-933` (`Vec3Int.scale nL`, `nR * z`) prove the exact scaled identities over `Int`, leaving `c^2+s^2 = 1` specialization in Python (`:681`).
+6. **`S224-L6` [`Qwen L6` + `Qwen L7` + `Own Live-Reproduced`] — `parse_bounded_int` Unicode `.isdigit()` `ValueError`, hardcoded verdict flags, and `==` in `kg1..kg4`.**
+   - Live probe `parse_bounded_int("²")` (`:60`) raised uncaught `ValueError` instead of `VerifyError` (add `body.isascii()`); `:528, 759, 903, 907, 1098` return hardcoded literals backed by preceding `require_ok` guards; `:1243-1267` uses `==` rather than `type(...) is int` (`strict_json_eq` handles disk JSON strictly).
+7. **`S224-L7` [`Qwen L9` + `Own Direct Inspection`] — Minor Lean theorem scope/label nuances (`S224.lean`).**
+   - Thm 3 (`:586-592`) proves generator closure (`4` gens $\times 120 \times 2$ sides) while Python checks all `14,400` pairs (`:398-400`); Thm 4 (`:604-616`) checks `12` nearest neighbors from `v0Cell` only; `v120CellCount = 600` (`:27`) is referenced in Lean only in Thm 7 (`120 + 600 = 720`); Thm 22 (`:1186`) refers to `(1/2)Z[phi]` closure for the 6-term Chebyshev cosine recurrence + coordinate bounds; Thm 24 (`:1276-1277`) includes two trivial ring conjuncts (`R*cL+R*cL = 2*R*cL`, `R*sL+R*(-sL)=0`).
+8. **`S224-L8` [`Vibe LOW-3` + `Qwen Scope Note`] — External read-only CLI execution limitation closed by deterministic live replay.**
+   - Read-only external CLIs could not invoke `lean`, `lake`, or `python3` directly; fully closed via isolated `lake build` + `leanchecker --fresh S224` + `VerifyAxioms.lean` (`LIVE_AXIOM_EXACT_MATCH=1`), `3x -I --check`, `test_s224.py` (`17/17`), `189/189` `aletheia mutate`, and `aletheia audit-check`.
+
+---
+
+## 4. All `24/24` Lean `4.36.0` Theorems Soundness & Axiom Matrix
+
+| # | Theorem (`S224.lean:line`) | 0-Axiom | Sound & Non-Vacuous | Scope / Adjudication Note |
+|---|---|---|---|---|
+| 1 | `zphi_ring_laws_and_golden_identity` (`524`) | `0` | Yes | $\phi^2=\phi+1$, $\phi\phi^{-1}=1$ (`rfl`) + `PExpr` comm/assoc/distrib |
+| 2 | `v120_cardinality_strata_and_unit_norm` (`573`) | `0` | Yes | `8+16+96=120`, `2*60`, distinctness, norm$^2=4$, antipodal closure (`rfl`) |
+| 3 | `v120_binary_icosahedral_2I_closure_and_generators` (`586`) | `0` | Yes | Universal Euler 4-square + `4`-gen $\times 120 \times 2$ closure (full `14,400` in Python; `L7`) |
+| 4 | `v120_nearest_neighbor_packing_cos36_and_half_angle_18` (`604`) | `0` | Yes | `dot <= 2*phi` over `V120`, `12` neighbors from `v0Cell`, `(2+phi)/4=(4+2phi)/8` |
+| 5 | `v120_tetrahedral_cell_and_circumcenter_covering_radius` (`619`) | `0` | Partial | `w*` checked vs all `120` verts (`4` hits, sound lower bound); `600` cells Python-only (`M1`) |
+| 6 | `v120_covering_strictly_exceeds_packing_obstruction` (`646`) | `0` | Yes | Exact `ZPhiPos` gap `(2-phi)/8 > 0`, `[8567,8568]/10^4`, `[9045,9046]/10^4`, `>123%` chord |
+| 7 | `v720_dual_union_covering_refinement_and_1389_corner_witness` (`673`) | `0` | Partial | `mEdge` `(3+4phi)/10` & `120+600=720` sound; corner brackets hardcoded `(zX,zY)` (`H1`) |
+| 8 | `c4_table1_66b_cacheline_misalignment_obstruction` (`710`) | `0` | Yes | `528b=66B`, `66%64=2!=0`, `2` lines, strides `1..31` misaligned vs `32` |
+| 9 | `v720_uint16_64b_exact_cacheline_alignment_and_vram_4x` (`724`) | `0` | Yes | `32*(10+6)=512b=64B`, `720<=2^10`, `4x` 32k KV VRAM (`4->1` GiB, `1152->288` MiB) |
+| 10 | `lut60_axis_major_spill_vs_token_transposed_30x_register_bound` (`740`) | `0` | Yes | `60>48` vs `ceil(60/32)=2<=48`, `30x` cut, universal `q<=2` ceil bound |
+| 11 | `c4_v720_codebook_bit_packing_injective_and_bounds` (`794`) | `0` | Yes | `<65536` + universal injectivity + `(719+1024*63)` round-trip (`L3`) |
+| 12 | `quaternion_rope_two_sided_exact_identity` (`851`) | `0` | Yes | Universal `pL*q*pR = rope4(a+b,a-b)`, `pR^-1` swaps, `-2*sL*sR` delta |
+| 13 | `quaternion_rope_basis_action_and_isometry` (`881`) | `0` | Yes | Action on `{1,i,j,k}` + general scaled `SO(4)` norm identity (`L5`) |
+| 14 | `hopf_fibration_s3_to_s2_sphere_identity` (`916`) | `0` | Yes | Universal `||hopfMap q||^2 = ||q||^4` (`PExpr`) |
+| 15 | `hopf_left_fiber_invariance_and_right_2beta_doubling` (`923`) | `0` | Yes | Left `S^1` `nL` scaling + right `rotZ(c2B, s2B)` `2*beta` doubling (`L5`) |
+| 16 | `rope_linear_kbias_separation_and_zero_bpw_residual` (`948`) | `0` | Yes | Universal linearity `rope4(x+b)` & exact `k_bias` cancellation in residual |
+| 17 | `rope_adjoint_query_key_inner_product_invariance` (`995`) | `0` | Yes | Universal `dot q (rope4 cA sA cB sB k) = dot (rope4 cA (-sA) cB (-sB) q) k` + `Z[phi]` split |
+| 18 | `anna_spherical_chordal_dirichlet_identity` (`1022`) | `0` | Yes | Universal `||za - zb||^2 = 2*(R2 - <za, zb>)` under `ha, hb` sphere hyps |
+| 19 | `anna_rank1_antipodal_collapse_zero_dirichlet_witness` (`1040`) | `0` | Partial | `mean=0, var=1, normSq=4`, `det2=0` sound; `vPlus-vPlus=0` tautology, `offset_share` absent (`M2`) |
+| 20 | `epijepa_gram_det_rank1_vs_orthogonal_exact_inequality` (`1062`) | `0` | Yes | `det2=1+2eta`, `det3=1+3eta`, universal induction `q^(n-1)(q+np) < (q+p)^n` |
+| 21 | `epijepa_gram_det_4x4_antipodal_witness_separation` (`1148`) | `0` | Yes | `det4` Rank-1 `1+4eta` vs Ortho `(1+eta)^4`, strict `<` for all `0 < eta` |
+| 22 | `sop16_girih_half_zphi_closure_and_v120_bridge` (`1186`) | `0` | Yes | 6-term Chebyshev cosine recurrence `c1*ck = ck+1 + ck-1` + `V120` coord bounds (`L7`) |
+| 23 | `sop16_kashi_rational_chord_and_cubic_contraction` (`1208`) | `0` | Yes | Chord doubling, `x^3-y^3`, `<=6B^2`, `1/225` (`60,2`) & `1/625` (`50,1`) (`L4`) |
+| 24 | `sop16_tusi_couple_sum_difference_and_isoclinic_bridge` (`1271`) | `0` | Yes | `cA^2+sA^2`, `cB^2+sB^2`, sum/diff `2*cL*cR`, `2*sL*sR`, `2*sL*cR`, `2*cL*sR` (`L7`) |
+
+---
+
+## 5. Deterministic Verification Ledger
+
+| Check | Command / Mode | Result | Key Metrics / Artifacts |
+|---|---|---|---|
+| **Isolated Lean `4.36.0` Replay** | `lake build`, `lake env leanchecker --fresh S224`, `lake env lean VerifyAxioms.lean` in clean tempdir | **PASS (`RC=0`)** | `Build completed successfully (6 jobs)`; `leanchecker --fresh` `RC=0`; `diff -u axiom_audit.log live_ax.log` exact (`LIVE_AXIOM_EXACT_MATCH=1`, `24/24` zero-axiom, `packages=[]`, `0` `.lake` retained) |
+| **`3x -I` Parity (`--check`)** | `python3 -I -B`, `-I -O -B`, `-I -B -W error` on `verify_s224_exact.py --check` | **PASS (`3/3`)** | Bit-identical `payload_sha256=c0c2ac83c097f27ed407620c0214523e291b2da2154b303a0a015d0646dbf14b`; `0` `.lake` / `0` `__pycache__` |
+| **Unit & R5 Suite** | `python3 -I -B -W error test_s224.py -v` | **PASS (`17/17`)** | `Ran 17 tests in 3.586s — OK` (`24/24` R5 controls verified individually on exact domain `VerifyError`s) |
+| **`aletheia mutate`** | `python3 -B -m aletheia mutate --test-cmd "python3 -I -B test_s224.py" --work-root ... --guards require_ok --max-mutants 0 --workers 4 --json` | **PASS (`100.0%`)** | `verdict=PASS`, `null_mutant=passed`, `189/189` killed (`0` survived, `truncated=False`) |
+| **`aletheia audit-check` (Target)** | `audit-check $HOME/Projects/expedition/track-s224-silistack-600cell-lean --lean-audit --allow-project-import S224 --safety-scan --include-host-hygiene --strict-ancestors` | **PASS (`12/12`)** | `files_scanned=12`, `lean_files_checked=3`, `0` leaks/asserts/safety/CRLF/pycache/symlinks; `--scripts test_s224.py` **PASS** (`1/1`); `--scripts verify_s224_exact.py` **FAIL** (`RC=1`, `S224-L1`) |
+| **Independent Math Check** | 60-digit `Decimal` + $\mathbb{Z}[\phi,\sqrt{2}]$ `V120 U V600` & Voronoi corner script | **VERIFIED** | `|V120|=120`, `|V600|=600`, `overlap=0`; `q_ex` matches `(6+5phi, 3+4phi)` to `5.3e-49` (`13.892278 deg`, `cos^2(13.6)=0.94470819`); `V120` `theta_cov=22.238756 deg`, `chord_ratio=1.232809` |
