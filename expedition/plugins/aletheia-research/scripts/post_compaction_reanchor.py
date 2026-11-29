@@ -53,9 +53,9 @@ _CONTEXT_GUARD_TEXT = (
     "(1) If `@coordinator`: run `/compact` at your next natural pause (`>=180K` budget; do NOT coast to >=400K), keep `read_board limit=1`, "
     "`<=8L` wide-table / `<=20L` report / `<=25L` `sed|cut -c1-160` slices, and offload heavy searches/scripts to `thin-worker`/`scout`. "
     "(2) If a swarm worker: run CPU `torch`/`safetensors`/`numpy`/`pytest` via `$HOME/.venvs/aletheia-gpu/bin/python3 -I -B` (not bare `/usr/bin/python3`; note `.venvs/aletheia-gpu` lacks `datasets`/`bs4`), "
-    "run `aletheia` via `PYTHONPATH=$HOME/Projects/expedition/publish/aletheia-s168-velocity-engine python3 -B -m aletheia` (NEVER exec `.local/libexec/aletheia` dir), "
-    "write multi-line Python helpers via `write_file` (avoid `python3 -c` f-string backslash/backtick `SyntaxError`s), normalize `torch.device('cuda:0')` + 8 GiB VRAM chunking, "
-    "keep `read_file` to `<=120L` targeted slices (zero `EndLine=None` or `steps/*/output.txt`), "
+    "run `aletheia` via `PYTHONPATH=$HOME/Projects/expedition/publish/aletheia-s168-velocity-engine python3 -B -m aletheia` (NEVER bare `aletheia` or exec `.local/libexec/aletheia` dir; use `python3 -I -B test_*.py` for `mutate --test-cmd` since `-I` drops CWD on `-m unittest test_*`), "
+    "write Python helpers via `write_file` or `<< 'PY'` heredoc (NEVER `\\\"` inside `python3 -c` f-strings), force CUDA context init (`dev=torch.device('cuda:0'); torch.cuda.set_device(dev); del torch.empty((1,), device=dev)`) before `reset_peak_memory_stats(dev)` + iterate `--cpu-selftest` first (`<=2` `--torch-selftest`), "
+    "enforce strict-type JSON parity (`type(a) is type(b)`, `allow_nan=False`, `--check` verifying `STAGE1_REPORT.md`), keep `read_file` to `<=120L` targeted slices (zero `EndLine=None` or `steps/*/output.txt` / `tasks/*.log`), "
     "persist verbose outputs to disk, and ALWAYS close with `post_message` (`<=8L` / `<=1500 B` `[done]`) + `swarm_wait` "
     "in the same final turn (NEVER end with plain text `tool_calls=[]`)."
 )
@@ -282,6 +282,14 @@ def _self_test() -> dict[str, Any]:
         raise ValueError("Missing Cycle-43 <=25-line sed/cut or venv python3 guard")
     if "<=1500 B" not in REMINDER_TEXT or ".local/libexec/aletheia" not in _CONTEXT_GUARD_TEXT or "torch.device('cuda:0')" not in _CONTEXT_GUARD_TEXT:
         raise ValueError("Missing Cycle-44 <=1500 B receipt, libexec, or cuda:0 guard")
+    if (
+        "del torch.empty((1,), device=dev)" not in _CONTEXT_GUARD_TEXT
+        or "type(a) is type(b)" not in _CONTEXT_GUARD_TEXT
+        or "STAGE1_REPORT.md" not in _CONTEXT_GUARD_TEXT
+        or "tasks/*.log" not in _CONTEXT_GUARD_TEXT
+        or "python3 -I -B test_*.py" not in _CONTEXT_GUARD_TEXT
+    ):
+        raise ValueError("Missing Cycle-45 CUDA init, strict-type/report check, tasks/*.log, or unittest -I guard")
     with tempfile.TemporaryDirectory(prefix="reanchor_selftest_") as tmp_str:
         tpath = Path(tmp_str) / "transcript.jsonl"
         tpath.write_text(

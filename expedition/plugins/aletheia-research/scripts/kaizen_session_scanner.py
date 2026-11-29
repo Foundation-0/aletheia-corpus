@@ -191,7 +191,9 @@ _PROBE_LIVE_GPU_FAIL_RE = re.compile(
 )
 _WORKER_ENV_MISMATCH_RE = re.compile(
     r"(?:(?:ModuleNotFoundError:\s*)?No\s+module\s+named\s+['\"]?(?:torch|safetensors|transformers|numpy|huggingface_hub|pytest|vllm|aletheia|datasets|bs4|scipy|pyarrow|sympy|pyyaml|yaml)['\"]?|"
+    r"\bBASELINE_TEST_FAILED[^\n]{0,160}No\s+module\s+named\s+['\"]?test_[A-Za-z0-9_]+['\"]?|"
     r"\bwhich:\s*no\s+pytest\s+in\b|"
+    r"\baletheia:\s*command\s+not\s+found\b|"
     r"\.local/libexec/aletheia:\s*Is\s+a\s+directory|"
     r"SyntaxError:\s*unexpected\s+character\s+after\s+line\s+continuation\s+character|"
     r"\"gap_id\":\s*\"CYA-GAP-06\"[\s\S]{0,160}\"(?:tokenizer|vocab)\.json\")",
@@ -261,7 +263,12 @@ _K03_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         "bool==int",
         re.compile(
             r"bool(?:ean)?[- ]?(?:==|for|as|/)[- ]?int|BOOL_SPOOF|type\([^)]+\)\s+is\s+int|"
-            r"false\s*->\s*0|true\s*->\s*1|cert\s*==\s*(?:payload|live_cert)",
+            r"false\s*->\s*0|true\s*->\s*1|cert\s*==\s*(?:payload|live_cert)|"
+            r"equat(?:es?|ing)\s+[`'\"]?(?:bool|True)[`'\"/ ]+(?:with|and|==)\s+[`'\"]?(?:int|1)\b|"
+            r"(?:True|False)\s*==\s*[01]\b|\b1\b[^\n]{0,20}==[^\n]{0,20}\bTrue\b|"
+            r"loaded\s*==\s*payload|rederived\s*==\s*verdict[^\n]{0,60}(?:bool|True|1)|"
+            r"accepts?\s+`?bool`?\s+via\s+`?isinstance\([^\n]{0,30}int\)|"
+            r"\btrue\b[`'\"]?\s+to\s+[`'\"]?1\b",
             re.IGNORECASE,
         ),
     ),
@@ -287,7 +294,9 @@ _K03_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         "prose-drift",
         re.compile(
             r"prose[- ]?drift|nonexistent[^.\n]*theorem|scope overclaim|"
-            r"overstated[^.\n]*theorem|Law[- ]?5[^.\n]*(?:phrasing|overclaim)|tautological",
+            r"overstated[^.\n]*theorem|Law[- ]?5[^.\n]*(?:phrasing|overclaim)|tautological|"
+            r"stale\s+inline\s+comment|"
+            r"(?:PATCH_READINESS_REPORT\.md|timing\s+note|inline\s+comment)[^\n]{0,60}(?:drift|inaccurac|understates|stale)",
             re.IGNORECASE,
         ),
     ),
@@ -394,7 +403,17 @@ _K03_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
             r"argparse\s+(?:abbreviation|prefix)[^\n]{0,40}(?:--tensor|--ten)|pass(?:es)?\s+into\s+EXTRA|"
             r"(?:first-load|__init__)[^\n]{0,60}(?:slice-dimension|width-1\s+broadcast)|"
             r"lacks?\s+[^\n]{0,20}math\.isfinite|math\.isfinite\(lora_alpha\)|"
-            r"unbound\s+variable[^\n]{0,40}shift|lack\s+\$#\s*-lt\s*2)",
+            r"unbound\s+variable[^\n]{0,40}shift|lack\s+\$#\s*-lt\s*2|"
+            r"--check[^\n]{0,80}(?:skips?|ignores?|without\s+verifying)\s+[`'\"]?STAGE1_REPORT\.md|"
+            r"fail[- ]?open\s+`?\.get\(\)`?\s+defaults?|"
+            r"(?:4/5|kill_gates|overall_pass)[^\n]{0,40}\b(?:are\s+)?literal\s+`?True`?|"
+            r"hardcodes\s+[`'\"]?[A-Za-z0-9_]+=[0-9]+[`'\"]?|"
+            r"silently\s+(?:degrade|passes)\b|"
+            r"(?:unhandled|unknown)[^\n]{0,40}throttle\s+bits|"
+            r"vacuous[^\n]{0,30}`?all\(|"
+            r"allow_nan\s*=\s*True|emits\s+[^\n]{0,30}NaN|"
+            r"propagate[^\n]{0,50}(?:Error|TimeoutExpired)\b|"
+            r"int_max_str_digits|raises?\s+raw\s+`?ValueError`?)",
             re.IGNORECASE,
         ),
     ),
@@ -2202,7 +2221,11 @@ def _is_worker_bulk_read_call(tc: dict[str, Any]) -> bool:
         return False
     raw_path = args.get("Path")
     clean_path = raw_path.strip().strip('"').strip("'") if type(raw_path) is str else ""
-    if clean_path and (("/steps/" in clean_path and clean_path.endswith("/output.txt")) or clean_path.endswith("/audit_check.py")):
+    if clean_path and (
+        ("/steps/" in clean_path and clean_path.endswith("/output.txt"))
+        or ("/tasks/" in clean_path and clean_path.endswith(".log"))
+        or clean_path.endswith("/audit_check.py")
+    ):
         return True
     s_line = _parse_optional_line_num(args.get("StartLine"))
     e_line = _parse_optional_line_num(args.get("EndLine"))
@@ -4226,6 +4249,8 @@ def run_self_test() -> dict[str, Any]:
         )
 
         # 2h. K-06 live-PID /proc reference protection vs unreferenced stale snap-cache negative control
+        proc_shm = tmp / "proc_shm"
+        proc_shm.mkdir()
         proc_snap = tmp / "proc_snap"
         proc_snap.mkdir()
         (proc_snap / "audit_prompt_v5.txt").write_text("prompt\n", encoding="utf-8")
@@ -4236,6 +4261,7 @@ def run_self_test() -> dict[str, Any]:
         proc_wm = tmp / "proc_wm.json"
         live_snap_scan = run_scan(
             watermark_file=proc_wm,
+            shm_dir=proc_shm,
             snap_cache_dir=proc_snap,
             proc_refs_fn=lambda _roots: [
                 (424242, (str(proc_snap / "audit_prompt_v5.txt"), str(proc_snap / "muse_r5_final.jsonl"))),
@@ -4253,6 +4279,7 @@ def run_self_test() -> dict[str, Any]:
         )
         stale_snap_scan = run_scan(
             watermark_file=proc_wm,
+            shm_dir=proc_shm,
             snap_cache_dir=proc_snap,
             proc_refs_fn=lambda _roots: [],
             runaway_procs_fn=lambda: [],
@@ -6481,6 +6508,106 @@ def run_self_test() -> dict[str, Any]:
             c44_repeat["triggered_ids"] == [] and c44_repeat["cursor"]["new_items_scanned"] == 0,
             "SELF_TEST_FAILED",
             f"Cycle-44 detectors re-triggered post-advance: {c44_repeat['detectors']}",
+        )
+
+        # 2ab. Cycle-45 K-03 bool==int/STAGE1_REPORT.md/fail-open/prose-drift & K-04 aletheia/unittest-I & K-02 tasks/*.log bulk-read
+        c45_aud_dir = tmp / "c45_aud"
+        c45_aud_dir.mkdir()
+        (c45_aud_dir / "AUDIT-S980-R1.md").write_text(
+            "# R1 Audit\n- **Joint Adjudicated R1 Disposition:** **`FAIL (HIGH=1, MED=2, LOW=1)`**\n"
+            "1. R1-H1: Fail-open `.get()` defaults pass empty manifests and `--check` skips `STAGE1_REPORT.md`.\n"
+            "2. R1-M1: Python `==` equates `True == 1` on `loaded == payload`.\n"
+            "3. R1-L1: `PATCH_READINESS_REPORT.md` anchor inaccuracies.\n",
+            encoding="utf-8",
+        )
+        (c45_aud_dir / "AUDIT-S981-R1.md").write_text(
+            "# R1 Audit\n- **Joint Adjudicated R1 Disposition:** **`NEEDS-FIX (HIGH=1, MED=2, LOW=1)`**\n"
+            "1. R1-H1: Unhandled 64-bit throttle bits silently degrade and `--check` ignores `STAGE1_REPORT.md`.\n"
+            "2. R1-M1: `rederived == verdict` masks `true` to `1` and accepts `bool` via `isinstance(x, int)`.\n"
+            "3. R1-L1: Stale inline comment and timing note drift in `PATCH_READINESS_REPORT.md`.\n",
+            encoding="utf-8",
+        )
+        (c45_aud_dir / "AUDIT-S982-R2.md").write_text(
+            "# R2 Audit\n- **Joint Adjudicated R2 Disposition:** **`PASS (HIGH=0, MED=0, LOW=0)`**\n"
+            "Verified 0 false positives.\n",
+            encoding="utf-8",
+        )
+        c45_brain = tmp / "c45_brain"
+        c45_board = tmp / "c45_board.jsonl"
+        c45_board.write_text(
+            json.dumps({"seq": 920, "agent": "s980-worker", "text": "@coordinator [done] OK", "time": "2026-11-28 18:00:00"}) + "\n",
+            encoding="utf-8",
+        )
+        c45_log = c45_brain / "conv-s980-worker" / ".system_generated" / "logs" / "transcript.jsonl"
+        c45_log.parent.mkdir(parents=True)
+        c45_log.write_text(
+            "\n".join(
+                [
+                    json.dumps({"step_index": 1, "type": "GENERIC", "created_at": "2026-11-29T00:01:00Z", "content": "Command exited with code 127\nbash: line 1: aletheia: command not found"}),
+                    json.dumps({"step_index": 2, "type": "GENERIC", "created_at": "2026-11-29T00:02:00Z", "content": "Command exited with code 2\nBASELINE_TEST_FAILED: ModuleNotFoundError: No module named 'test_clock_regime_telemetry'"}),
+                    json.dumps({"step_index": 3, "type": "GENERIC", "created_at": "2026-11-29T00:03:00Z", "content": "Command exited with code 0\nbash: line 1: aletheia: command not found"}),
+                    json.dumps({"step_index": 4, "type": "PLANNER_RESPONSE", "created_at": "2026-11-29T00:04:00Z", "input_tokens": 1000, "cache_read_tokens": 460000, "tool_calls": [{"name": "read_file", "args": {"Path": "/tmp/conv/.system_generated/tasks/task-12.log"}}]}),
+                    json.dumps({"step_index": 5, "type": "PLANNER_RESPONSE", "created_at": "2026-11-29T00:05:00Z", "input_tokens": 1000, "cache_read_tokens": 1000, "tool_calls": [{"name": "post_message", "args": {"text": "@coordinator [done]"}}]}),
+                ]
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        c45_members = tmp / "c45_members.json"
+        c45_members.write_text(
+            json.dumps({"members": {"s980-worker": {"conversation_id": "conv-s980-worker", "killed": True, "phase": "KILLED", "wait_since": 920}}}) + "\n",
+            encoding="utf-8",
+        )
+        c45_wm = tmp / "c45_wm.json"
+        c45_wm.write_text(
+            json.dumps(
+                {
+                    "schema": SCHEMA_WATERMARK,
+                    "scan_count": 1,
+                    "board_seq": 919,
+                    "board_lines": 0,
+                    "transcript_line": 0,
+                    "transcript_step_index": 0,
+                    "audit_files": {},
+                    "audit_glob": "AUDIT-S9[0-9][0-9]*.md",
+                    "last_event_timestamp": "2026-11-29T00:00:00Z",
+                    "last_finding_ids": [],
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        c45_scan = run_scan(
+            watermark_file=c45_wm,
+            board_log=c45_board,
+            members_file=c45_members,
+            audit_dir=c45_aud_dir,
+            brain_root=c45_brain,
+            skip_temp_scan=True,
+            advance=True,
+        )
+        c45_k03_pats = {x["pattern"] for x in c45_scan["detectors"]["K-03"]["evidence"]}
+        _require(
+            {"bool==int", "gate-or-state-bleed", "prose-drift"}.issubset(c45_k03_pats)
+            and c45_scan["detectors"]["K-04"]["metrics"]["env_mismatch_count"] == 2
+            and c45_scan["detectors"]["K-02"]["metrics"]["worker_context_overflow_count"] == 1
+            and c45_scan["detectors"]["K-02"]["evidence"]["worker_context_overflows"][0]["bulk_read_count"] == 1,
+            "SELF_TEST_FAILED",
+            f"Cycle-45 K-02/K-03/K-04 controls failed: {c45_scan['detectors']}",
+        )
+        c45_repeat = run_scan(
+            watermark_file=c45_wm,
+            board_log=c45_board,
+            members_file=c45_members,
+            audit_dir=c45_aud_dir,
+            brain_root=c45_brain,
+            skip_temp_scan=True,
+            advance=True,
+        )
+        _require(
+            c45_repeat["triggered_ids"] == [] and c45_repeat["cursor"]["new_items_scanned"] == 0,
+            "SELF_TEST_FAILED",
+            f"Cycle-45 detectors re-triggered post-advance: {c45_repeat['detectors']}",
         )
 
         # 3. Synthetic detection of ALL K-01..K-06
