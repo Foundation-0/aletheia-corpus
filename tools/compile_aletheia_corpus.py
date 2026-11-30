@@ -205,7 +205,6 @@ TORUS_TRACK_PREFIXES: tuple[str, ...] = (
 WIP_TRACK_PREFIXES: tuple[str, ...] = (
     "track-s175f-",
     "track-s207-",
-    "track-s232-",
 )
 WIP_SCRATCH_WAVE22_DIRS: frozenset[str] = frozenset()
 NO_BINARY_PDF_PORTAL_PREFIXES: tuple[str, ...] = (
@@ -2404,7 +2403,7 @@ def run_self_test() -> dict[str, Any]:
         (src_exp / "track-s231-qa-selfdistill-k2-test").mkdir(parents=True)
         (src_exp / "track-s231-qa-selfdistill-k2-test" / "ok.txt").write_text("done\n", encoding="utf-8")
         (src_exp / "track-s232-silqing-v2-test").mkdir(parents=True)
-        (src_exp / "track-s232-silqing-v2-test" / "wip.txt").write_text("wip\n", encoding="utf-8")
+        (src_exp / "track-s232-silqing-v2-test" / "ok.txt").write_text("done\n", encoding="utf-8")
         (src_exp / "portal_vixhal_baraiya").mkdir(parents=True)
         (src_exp / "portal_vixhal_baraiya" / "DOSSIER_NULL_CLOCK_OBSTRUCTION.md").write_text("# dossier\n", encoding="utf-8")
         (src_exp / "portal_riemann_rev").mkdir(parents=True)
@@ -2537,6 +2536,7 @@ def run_self_test() -> dict[str, Any]:
                 and "expedition/track-s229-anna-epijepa-gpu-test/ok.txt" in emitted_rels
                 and "expedition/track-s230-hinged-anna-gpu-test/ok.txt" in emitted_rels
                 and "expedition/track-s231-qa-selfdistill-k2-test/ok.txt" in emitted_rels
+                and "expedition/track-s232-silqing-v2-test/ok.txt" in emitted_rels
                 and "expedition/portal_vixhal_baraiya/DOSSIER_NULL_CLOCK_OBSTRUCTION.md" in emitted_rels
                 and "expedition/portal_riemann_rev/DOSSIER_RIEMANN_REV.md" in emitted_rels
                 and "expedition/portal_a105720_maymin/DOSSIER_A105720_AND_MAYMIN.md" in emitted_rels
@@ -2574,7 +2574,6 @@ def run_self_test() -> dict[str, Any]:
                 "expedition/portals/thirdparty-clone/clone.py",
                 "expedition/track-s175f-qwen-finale-hf-test/wip.txt",
                 "expedition/track-s207-cues-rollouts-test/wip.txt",
-                "expedition/track-s232-silqing-v2-test/wip.txt",
                 "expedition/portal_batch_216_222/ext.pdf",
                 "expedition/scratch/pr_tmp_clone/upstream.py",
                 "expedition/scratch/pr_no_git/wip.txt",

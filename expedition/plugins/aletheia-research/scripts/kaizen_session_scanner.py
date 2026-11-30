@@ -63,6 +63,7 @@ K06_RUNAWAY_RSS_MIB = 512
 K06_MONITOR_LAG_SEQS = 10
 K06_WORKER_TAIL_BYTES = 131_072
 K06_WORKER_BG_TAIL_BYTES = 524_288
+K04_WORKER_TELEMETRY_TAIL_BYTES = 4 * 1024 * 1024
 
 _TOOL_ROLES = frozenset({"tool", "tool_result", "tool_output"})
 _SAFE_FIX_ID_RE = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9._-]{0,95}\Z")
@@ -2435,7 +2436,7 @@ def _is_worker_bulk_read_call(tc: dict[str, Any]) -> bool:
         return False
     return (
         clean_path.endswith(_UNBOUNDED_BULK_SUFFIXES)
-        or clean_path.endswith("_REPORT.md")
+        or clean_path.endswith(("_REPORT.md", "_PLAN.md", "_MAP.md", "_RECEIPT.md"))
         or basename.startswith(("AUDIT-", "PORTALS_", "STAGE"))
         or basename in _UNBOUNDED_BULK_EXACT_NAMES
     )
@@ -2488,7 +2489,7 @@ def _collect_worker_transcript_telemetry(
         if type(conv_id) is not str or not _SAFE_CONV_ID_RE.fullmatch(conv_id):
             continue
         w_log = eff_brain / conv_id / ".system_generated" / "logs" / "transcript.jsonl"
-        tail_evs = _read_transcript_tail_events(w_log, max_bytes=K06_WORKER_BG_TAIL_BYTES)
+        tail_evs = _read_transcript_tail_events(w_log, max_bytes=K04_WORKER_TELEMETRY_TAIL_BYTES)
         if not tail_evs:
             continue
 
@@ -8184,6 +8185,127 @@ def run_self_test() -> dict[str, Any]:
             and c54_neg["detectors"]["K-03"]["metrics"]["recurring_pattern_count"] == 0,
             "SELF_TEST_FAILED",
             f"Cycle-54 negative controls false-positived: {c54_neg['detectors']['K-03']}",
+        )
+
+        # 2al. Cycle-56 controls: worker transcript >512 KiB retains early K-04 SyntaxError
+        #      and early *_PLAN.md / .json bulk reads instead of tail-truncation blindspot.
+        c56_brain = tmp / "c56_brain"
+        c56_board = tmp / "c56_board.jsonl"
+        c56_board.write_text(
+            json.dumps(
+                {
+                    "seq": 3001,
+                    "agent": "coordinator",
+                    "text": "@striker-c56 Execute Wave-1 strikes.",
+                    "time": "2026-11-30T03:00:00Z",
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        c56_w1 = c56_brain / "conv-c56-w1" / ".system_generated" / "logs" / "transcript.jsonl"
+        c56_w1.parent.mkdir(parents=True)
+        c56_pad = "x" * 2048
+        c56_lines = [
+            json.dumps(
+                {
+                    "step_index": 2,
+                    "type": "PLANNER_RESPONSE",
+                    "created_at": "2026-11-30T03:00:05Z",
+                    "tool_calls": [
+                        {"name": "read_file", "args": {"Path": "scratch/LEFTTOSOLVE_CROSSREF_PLAN.md"}},
+                        {"name": "read_file", "args": {"Path": "scratch/LEFTTOSOLVE_MATCHES.json"}},
+                    ],
+                }
+            ),
+            json.dumps(
+                {
+                    "step_index": 20,
+                    "type": "GENERIC",
+                    "created_at": "2026-11-30T03:01:00Z",
+                    "content": (
+                        "Command exited with code 1\n"
+                        'SyntaxError: unexpected character after line continuation character\n'
+                    ),
+                }
+            ),
+        ]
+        # Pad >512 KiB so old K06_WORKER_BG_TAIL_BYTES would have truncated steps 2 and 20
+        for p_idx in range(280):
+            c56_lines.append(
+                json.dumps(
+                    {
+                        "step_index": 30 + p_idx,
+                        "type": "GENERIC",
+                        "created_at": "2026-11-30T03:02:00Z",
+                        "content": f"Command exited with code 0\npad_{p_idx}={c56_pad}",
+                    }
+                )
+            )
+        c56_lines.append(
+            json.dumps(
+                {
+                    "step_index": 310,
+                    "type": "PLANNER_RESPONSE",
+                    "created_at": "2026-11-30T03:15:00Z",
+                    "input_tokens": 5000,
+                    "cache_read_tokens": 452_000,
+                    "tool_calls": [],
+                }
+            )
+        )
+        c56_w1.write_text("\n".join(c56_lines) + "\n", encoding="utf-8")
+        c56_members = tmp / "c56_members.json"
+        c56_members.write_text(
+            json.dumps(
+                {
+                    "members": {
+                        "striker-c56": {
+                            "conversation_id": "conv-c56-w1",
+                            "killed": False,
+                            "phase": "RUNNING",
+                        }
+                    }
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        c56_wm = tmp / "c56_wm.json"
+        c56_wm.write_text(
+            json.dumps(
+                {
+                    "schema": SCHEMA_WATERMARK,
+                    "scan_count": 1,
+                    "board_seq": 3000,
+                    "board_lines": 0,
+                    "transcript_line": 0,
+                    "transcript_step_index": 0,
+                    "audit_files": {},
+                    "audit_glob": "AUDIT-S999C56*.md",
+                    "last_event_timestamp": "2026-11-30T02:59:00Z",
+                    "last_finding_ids": [],
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        c56_pos = run_scan(
+            watermark_file=c56_wm,
+            board_log=c56_board,
+            members_file=c56_members,
+            brain_root=c56_brain,
+            skip_temp_scan=True,
+            advance=True,
+        )
+        c56_ov = c56_pos["detectors"]["K-02"]["evidence"]["worker_context_overflows"]
+        _require(
+            c56_pos["detectors"]["K-04"]["metrics"]["env_mismatch_count"] == 1
+            and c56_pos["detectors"]["K-02"]["metrics"]["worker_context_overflow_count"] == 1
+            and len(c56_ov) == 1
+            and c56_ov[0]["bulk_read_count"] == 2,
+            "SELF_TEST_FAILED",
+            f"Cycle-56 >512KiB worker telemetry mismatch: {c56_pos['detectors']}",
         )
 
         # 3. Synthetic detection of ALL K-01..K-06
