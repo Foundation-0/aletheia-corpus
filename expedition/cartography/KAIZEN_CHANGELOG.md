@@ -2022,3 +2022,32 @@
 ### 4. Zero-Wait Active Status
 - **Status:** `ACTIVE` — `SOP-21 / CS-30` Cycle #56 (`Scan #57`) applied, verified, watermark advanced (`board_seq=5361`, `transcript_line=30868`), temp `$HOME/.cache/kaizen_c56*.json` deleted, and logged.
 - **Cursor State:** `scan_count=57`, `board_seq=5361`, `board_lines=5361`, `transcript_line=30868`, `transcript_step_index=30876`, `audits_pinned=115` (`AUDIT-S1[6-9]*.md,AUDIT-S2[0-9][0-9]*.md`).
+
+
+---
+
+## Scan #58 (Cycle #57) — 2026-11-30 (UTC)
+- **Window & Environment:** Strictly `[watermark + 1 .. head]` (`board seq 5362..5461`, `100` new msgs; coordinator transcript `lines 31110..31609`, `500` events, `step_index=31613`; `21` new `S232..S236` audit reports, `136` total pinned; `621` new items scanned; strictly CPU-only, ZERO GPU, ZERO Claude).
+
+### 1. Problem Identified + Evidence
+- **`K-03` (`HIGH`, `recurring_pattern_count=2`) & `K-04` (`HIGH`, `multi_delta_track_count=5`, `env_mismatch_count=14`, `cli_timeout_retry_count=13`, `probe_rerun_churn_count=3`, `probe_wall_overrun_count=2`):**
+  - `S232..S236` multi-round audit churn (`S232` 5R, `S233` 2R, `S234` 6R, `S235` 2R, `S236` 6R) centered on: (1) unclosed staging receipt keysets / internal ID leaks (`STAGING_INTERNAL_ID_RE`), unbound `.slqw/.slhs/.slgb/.slqi` on-disk SHA-256s, and vacuous `make test-cpu` stubs; (2) SECDED `p_all==1 && syn7>71` misclassification as SEC instead of DED rollback, non-failing-closed NVML `fn_thr_`, `silqing#4` root `config.json` & live `trackDownloads=True`, and Bartleby RoPE parity; (3) Lean statement-fidelity bypasses (`let`/`have`/`suffices`/`open` in sig/local binders, `variable`/`include`, prefix `And`/`Exists` NonVacuity, and `Prop`-valued `structure`/`inductive`/`Prop` aliases polluting `data_types`); (4) `>24`-char swarm worker names & shared 3rd-party 429 quota (`claude-*` + `gpt-oss-120b-medium`).
+- **`K-01` (`MED`, `1` `4,118 B` inline event; `AGENTS.md` `23,424 B < 24,000 B`), `K-02` (`MED`, `peak_context_tokens=279,223`, `worker_context_overflow_count=4`), `K-06` (`MED`, `silent_stall_count=4`, `wait_gap_count=26`, `0` OOM/orphans); `K-05` `OK`.**
+
+### 2. Implemented Fix + Verification + Rollback
+- **Backup & Rollback:** `fix_id = kaizen-c57`; manifest `$HOME/.cache/aletheia-kaizen/backups/kaizen-c57/manifest.json` (`sha256 = 4fa5ae47cf567fc1f3fcaa9d794433c79a95a99bdf52270f518a66ae8cc4b4e4`); rollback via `python3 -I -B $HOME/.gemini/config/plugins/aletheia-research/scripts/kaizen_session_scanner.py --rollback --fix-id kaizen-c57`.
+- **Applied Edits (`3` profiles; `AGENTS.md` untouched at `23,424 B < 24,000 B`):**
+  - `profiles/engineer.md` (`16,304 B -> 16,270 B <= 16,384 B`, `sha256=73a1d177e67c92bbd148a9b6d150f2af116f1a7b5f9877a4de0192db1290f04f`): distilled `build_expected_staging_receipt()` + `STAGING_INTERNAL_ID_RE` + `.slqw/.slhs/.slgb/.slqi` SHA-256 binding, real `make test-cpu` ASan/UBSan (`0` empty stubs), SECDED `p_all==1 && syn7>71 -> DED`, fail-closed `fn_thr_`, Bartleby RoPE parity, Lean `FAIL_TYPE_SIG_LOCAL_BINDING` + `variable`/`include` + positive-conjunct NonVacuity (`And`/`Exists`) + `_is_nonprop_type_decl` allowlist, `<=24`-char names & 429 quota note.
+  - `profiles/probe.md` (`16,338 B -> 16,381 B <= 16,384 B`, `sha256=1607271b5c0ee4fefaf7695b30b5a15c8d16ac3e5db3b51267131e5c458fcd1d`): distilled SECDED `p_all==1 && syn7>71 -> DED`, fail-closed `fn_thr_`, real `make test-cpu`, Bartleby RoPE parity, Lean `FAIL_TYPE_SIG_LOCAL_BINDING` + positive-conjunct NonVacuity + `_is_nonprop_type_decl`, `<=24`-char names & 429 quota note.
+  - `profiles/shipper.md` (`8,334 B -> 8,737 B <= 16,384 B`, `sha256=1cd45e6f017b01751e1bf902c7d828e0503169b5f8205bd6a4ee86eeac9cc32d`): distilled closed-keyset `build_expected_staging_receipt()` + `STAGING_INTERNAL_ID_RE` + `.slqw/.slhs/.slgb/.slqi` SHA-256 binding + `SHA256SUMS` 64-hex/extra-file check, `silqing#4` root `config.json` & live `trackDownloads=True`, `<=24`-char names & 429 quota note.
+- **Verification (`CPU-only`, `0` `__pycache__`):**
+  - `5/5` `3x -I` (`-I -B`, `-I -O -B`, `-I -B -W error`) bit-identical parity **`PASS`**: `kaizen_session_scanner.py --self-test` (`5dba67d2a4d8264c`), `worker_profile_loader.py --self-test` (`dc79f22a68307893`), and `--role {engineer,probe,shipper} --format json` (`5a457ee320b553ea`, `92be05df57f1843d`, `2982f8e95352d52a`).
+  - `aletheia audit-check <SINGLE_PATH> --safety-scan --strict-ancestors` **`PASS`** on all `3` edited profiles, `kaizen_watermark.json`, and `KAIZEN_CHANGELOG.md`; `agy plugin validate --strict` **`PASS`** (`0` errors).
+
+### 3. Alternative Options (B / C)
+- **Option B (Alert-Only Telemetry):** Run `kaizen_session_scanner.py --advance --render-card` without profile edits.
+- **Option C (Rule-Level Enforcement):** Move checks into `AGENTS.md` (deferred to preserve `23,424 B < 24,000 B` headroom).
+
+### 4. Zero-Wait Active Status
+- **Status:** `ACTIVE` — `SOP-21 / CS-30` Cycle #57 (`Scan #58`) applied, verified, watermark advanced (`board_seq=5460`, `transcript_line=31605`), and logged.
+- **Cursor State:** `scan_count=58`, `board_seq=5460`, `board_lines=5460`, `transcript_line=31605`, `transcript_step_index=31613`, `audits_pinned=136` (`AUDIT-S1[6-9]*.md,AUDIT-S2[0-9][0-9]*.md`).

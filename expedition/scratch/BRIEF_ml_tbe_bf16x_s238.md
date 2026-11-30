@@ -1,0 +1,26 @@
+# Worker Brief: `ml-tbe-bf16x-s238` — Pillar A `SiliStack` / `Silqing` Track S238 (`EXP-Q115c` `GeoRefine TBE` $\times$ `EXP-Q115a` `TensorFold 12-bit bf16x` Lossless BF16 Operators on `sm_86`)
+
+## 0. Mandatory Profile, `K-06` Solo GPU0 & Strict Rules
+- First read `$HOME/.gemini/config/plugins/aletheia-research/profiles/probe.md` (`L1..120`, freshly hardened by Kaizen Cycle #57!).
+- **HARD NO-CLAUDE-ON-RL-OR-INFERENCE RULE:** Strictly ZERO Claude!
+- **NO HF UPLOAD OR GIT PUSH** — Stage-1 R2-ready engineering & live RTX 3080 verification track ONLY!
+- **You own solo GPU0 (`K-06`, currently `2 MiB / 8192 MiB` idle).** Wrap EVERY multi-GB PyTorch/CUDA/bench execution inside:
+  `time env PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True "$HOME/.venvs/aletheia-gpu/bin/python3" -I -B "$HOME/.gemini/config/plugins/aletheia-research/scripts/host_resource_guard.py" --exec --min-mem-gib 12 --require-gpu-idle --timeout-seconds 900 -- ...`
+- Write ALL deliverables exclusively inside `$HOME/Projects/expedition/track-s238-tbe-bf16x/` (ZERO model weights inside `expedition/`, ZERO `.pyc`, ZERO ELF binaries left after `make clean`, ZERO host-path leaks!).
+
+## 1. Scientific Mission (Read `WAVE29_ML_TENSORFOLD_FRACTAL_TSOTCHKE.md` First!)
+Read `$HOME/Projects/expedition/scratch/WAVE29_ML_TENSORFOLD_FRACTAL_TSOTCHKE.md` (`<=120L` slices) — specifically the exact mechanisms discovered for **`GeoRefine TBE` (`tsotchke`)** and **`TensorFold 12-bit bf16x 8x32` exponent-offset tiles + `48 KiB` 3-stage SMEM ring (`MiaAI-Lab/Inkling-2-Mini-DGX-Spark-TensorFold`)**!
+
+Build `$HOME/Projects/expedition/track-s238-tbe-bf16x/` to rigorously **steelman, benchmark, and adversarially falsify** BOTH **bit-exact lossless BF16 compression operators** on our real flagship model weights (`Inkling-2-Mini / Silqing`, `Gemma-4-E4B`, `Qwen` — read-only from local HF cache / `$HOME/hf-releases/`!) AND on RTX 3080 `sm_86` CUDA kernels:
+1. **Exact Algebraic & Bit-Exact Reference Implementations (CPU + CUDA `sm_86`):**
+   - **Operator 1 (`bf16x` 12-bit `8x32` Exponent-Offset Tiles — `TensorFold`):** Implement exact C++/CUDA `sm_86` pack & unpack (including fallback/escape path for tiles whose exponent span exceeds 4-bit offset range, proving **100% bit-exact (`0` ULP, `0` bit mismatch)** lossless round-trip across normal, subnormal, `-0.0`, `±Inf`, and `NaN` bit patterns!) + fused `48 KiB` 3-stage `cp.async` SMEM ring GEMV kernel (`<=48` regs, `0 B` spill/stack, `0` LDL/STL verified via `cuobjdump`/`nvdisasm`!).
+   - **Operator 2 (`GeoRefine TBE` — Tensor Byte-Plane / Exponent Entropy Coding — `tsotchke`):** Implement exact lossless BF16 byte-plane / exponent-mantissa bit-stream compression (measuring true compressed size on real `Inkling-2-Mini` / `Gemma-4-E4B` / `Qwen` BF16 tensors vs raw BF16, vs `bf16x`, and vs `SiliQuant` lossy 4-bit `.slqi`/`.slqw`!).
+   - **Operator 3 (Head-to-Head Exact Law-5 Comparison & Hybrid Composition):** Test whether `bf16x` (random-access GPU-fused `~0.75-0.78x` lossless) and `TBE` (storage/PCIe/disk `~0.65-0.72x` lossless) compose cleanly with **our `SiliQuant` sensitive-layer / `embed` / `lm_head` / `KV-cache` BF16 tensors** (where `Silqing-2.0` / `SiliGemma-3.0` currently keep unquantized BF16 `embed`/`lm_head` or BF16-KV!).
+2. **Preregistered Falsifiable Stage-1 Kill Gates (`PREREGISTRATION.json` — Write BEFORE Live Runs!):**
+   - **`KG-TB-1` (Bit-Exactness — `0` ULP):** `0 / N` bit mismatches across ALL real flagship BF16 tensors AND adversarial edge-case patterns (`-0.0`, subnormals, `Inf`, `NaN`, max-exponent-spread tiles) for BOTH `bf16x` and `TBE`!
+   - **`KG-TB-2` (Real Compression Ratio on Flagship Weights):** Measure exact lossless ratio on real `Inkling-2-Mini` (or cached flagship BF16 tensors) — check whether `TBE >= 1.35x` (vs `tsotchke`'s `1.395-1.531x` claim!) AND `bf16x >= 1.25x` (`<= 0.80x` raw size, vs `TensorFold`'s `0.772x` claim!), reporting honestly if real tensors beat or miss those claims!
+   - **`KG-TB-3` (`sm_86` Zero-Spill SASS & Real RTX 3080 Speedup):** `100%` of compiled `sm_86` kernels `<= 48` regs, `0 B` spill/stack, `0` LDL/STL, AND matched-window `100 Hz` NVML benchmark (`unk=0`, `UNCONTROLLED_LAPTOP_NOT_CLAIMED`, `fn_thr_` fail-closed!) measuring fused `bf16x` `48 KiB` ring GEMV vs raw BF16 GEMV on `sm_86` (honestly testing whether `bf16x` reduces HBM bandwidth wall on RTX 3080 `760 GB/s`!).
+   - **`KG-TB-4` (Real ASan+UBSan, R5 Controls, `3x -I` Parity, `audit-check`):** Real C++17 ASan+UBSan `make test-cpu` (`stderr == ""`, exit 0 — NO empty `main()` stub!), `>= 30` domain-valid R5 must-fail controls (corrupt bit flips, exponent-span overflow without escape, OOB tile bounds, invalid NVML throttle bits, synthetic float drift), `3x -I` (`--check` `_strict_json_eq`), `make clean`, `aletheia audit-check PASS`, `nvidia-smi < 50 MiB`!
+
+## 2. Handoff
+Write `PREREGISTRATION.json`, `STAGE1_VERDICT.json`, and `STAGE1_REPORT.md` (with synced prose + honest Law-4 transfer table to `Silqing`/`SiliKernels`/`SiliQuant`), then close with `post_message` (`<=8L / <=1,500 B` `[done]` with kill-gate verdicts, exact compression ratios on real weights, `sm_86` GEMV speedup/BW & SASS regs/spill, `3x -I`, R5 count, `audit-check PASS`, GPU0 MiB, and SHA-256s) + `swarm_wait` in the same final turn.
