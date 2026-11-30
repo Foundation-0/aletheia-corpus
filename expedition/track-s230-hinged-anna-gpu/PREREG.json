@@ -1,0 +1,191 @@
+{
+  "schema": "aletheia.track_s230.prereg.v1",
+  "track_id": "S230",
+  "experiment_id": "EXP-Q111c",
+  "title": "Law-2 Steelman of Track S229: Hinged Intrinsic-Dimension Spectral Floor ANNA + lam * max(0, H_min - S_epi)^2",
+  "upstream_anchors": {
+    "anna_repo": "github.com/the-puzzler/ANNA",
+    "anna_commit": "7d2f109b22e354c0d9d2502bd41289be8039bb20",
+    "epijepa_repo": "github.com/the-puzzler/epijepa",
+    "formal_proof_track": "Track S224 (S224.lean Theorems 18-21)",
+    "parent_track": "Track S229 (EXP-Q111b, track-s229-anna-epijepa-gpu)",
+    "parent_s229_prereg_sha256": "d097472bce8c1380bdc9d32d99411daaf0b3d588e02db90394867bc047625b77"
+  },
+  "seeds": [101, 202, 303],
+  "device_policy": {
+    "single_gpu_pass": true,
+    "peak_vram_max_gib": 2.0,
+    "cuda_alloc_after_bytes_required": 0,
+    "post_run_nvidia_smi_max_mib": 50.0,
+    "nvml_min_hz": 50.0,
+    "nvml_min_samples": 10,
+    "nvml_known_throttle_mask_hex": "0x7ff",
+    "nvml_provenance_tag": "UNCONTROLLED_LAPTOP_NOT_CLAIMED",
+    "nvml_disclaimer": "Energy readings are not guaranteed to be consistent due to uncontrollable variables (thermal state, ambient temperature, fan curve, and dynamic power limits)."
+  },
+  "operators": {
+    "col_bn_eps": 1e-6,
+    "sphere_norm_eps": 1e-8,
+    "epijepa_eta": 10.0,
+    "anna_formula": "L_ANNA(H) = (1/L) sum_l mean_{a, b in TopK_detached(Z_hat_l, k_l)} ||z_a - z_b||_2^2",
+    "epijepa_unconstrained_formula": "L_EpiJEPA_S229(Z_hat) = 0.5*log2(1 + eta) - (1/(2*d))*log2 det(I_d + eta*(d/n)*Z_hat^T Z_hat)",
+    "hinged_epi_formula": "L_hinge(Z_hat; r_floor) = (1/L) sum_l max(0, H_min(r_floor, eta) - S_epi(Z_hat_l))^2, S_epi(Z) = 0.5*log2 det(I_d + eta*(1/n)*Z^T Z), H_min(r_floor, eta) = 0.5*r_floor*log2(1 + eta/r_floor)",
+    "r_floor_primary": 6,
+    "h_min_primary_bits": 4.2451124978365315,
+    "r_floor_mod": 10,
+    "h_min_mod_bits": 5.0,
+    "rank1_sepi_bits": 1.7297158093186485,
+    "analytical_guarantee": "Dimension-invariant covariance coding rate S_epi(Z) = 0.5*log2 det(I + eta*(1/n)Z^T Z) with eta=10 guarantees r_eff(Z) >= r_floor whenever S_epi(Z) >= H_min(r_floor, 10) for every ambient dimension d >= r_floor, while nabla L_hinge == 0 identically above H_min.",
+    "antipodal_collapse_threshold_abs_cos": 0.99
+  },
+  "probe0_rank1_collapse": {
+    "name": "R5_RANK1_COLLAPSE_INJECT",
+    "n_samples": 256,
+    "dim": 32,
+    "k_neighbors": 32,
+    "init_noise_eps": 0.05,
+    "steps": 400,
+    "lr": 0.05,
+    "lam_anna": 1.0,
+    "lam_epi_unconstrained": 3.5,
+    "lam_hinge": 10.0,
+    "mlp_in_dim": 16,
+    "mlp_hidden_dim": 32,
+    "mlp_task_mse_weight": 0.05,
+    "arms": [
+      "ANNA_ORIG",
+      "ANNA_EPI_UNCONSTRAINED",
+      "ANNA_HINGED_FLOOR",
+      "ANNA_HINGED_MOD",
+      "R5_WRONG_SIGN_HINGE"
+    ]
+  },
+  "task1_grokking": {
+    "name": "modular_addition_mod_97",
+    "modulus": 97,
+    "train_fraction": 0.5,
+    "n_train": 4704,
+    "n_val": 4705,
+    "data_split_seed": 42,
+    "d_emb": 64,
+    "d_model": 128,
+    "n_layers": 3,
+    "batch_size": 512,
+    "max_steps": 8000,
+    "eval_every_steps": 50,
+    "grok_acc_threshold": 0.995,
+    "s229_ref_acc_threshold": 0.99,
+    "lr": 1e-3,
+    "lr_warmup_steps": 10,
+    "betas": [0.9, 0.98],
+    "adam_eps": 1e-8,
+    "weight_decay": 1.0,
+    "reg_ramp_start": 250,
+    "reg_ramp_end": 500,
+    "anna_k_first": 64,
+    "anna_k_last": 5,
+    "anna_ks": [64, 18, 5],
+    "lam_anna": 1.0,
+    "lam_epi_unconstrained": 0.5,
+    "lam_hinge": 5.0,
+    "arms": [
+      "BASELINE_STD",
+      "ANNA_ORIG",
+      "ANNA_EPI_UNCONSTRAINED",
+      "ANNA_HINGED_FLOOR",
+      "ANNA_HINGED_MOD",
+      "R5_WRONG_SIGN_HINGE",
+      "R5_SHUFFLED_LABELS"
+    ]
+  },
+  "task2_manifold_ae": {
+    "name": "torus_sphere_multiscale_asymmetric_ae",
+    "ambient_dim": 24,
+    "encoder_dims": [64, 64, 64, 32],
+    "decoder_dims": [64, 64, 24],
+    "n_train": 4096,
+    "n_val": 2048,
+    "train_data_seed": 22901,
+    "val_data_seed": 22902,
+    "sym_probe_n": 512,
+    "intrinsic_knn_k": 16,
+    "batch_size": 512,
+    "max_steps": 2500,
+    "lr": 3e-3,
+    "lr_min": 1e-4,
+    "lr_decay_start_frac": 0.8,
+    "reg_ramp_start": 250,
+    "reg_ramp_end": 500,
+    "anna_k_first": 64,
+    "anna_k_last": 6,
+    "anna_ks": [64, 29, 13, 6],
+    "lam_anna": 0.5,
+    "lam_epi_unconstrained": 0.5,
+    "lam_hinge": 5.0,
+    "anna_unit_grad": true,
+    "arms": [
+      "BASELINE_STD",
+      "ANNA_ORIG",
+      "ANNA_EPI_UNCONSTRAINED",
+      "ANNA_HINGED_FLOOR",
+      "ANNA_HINGED_MOD",
+      "R5_WRONG_SIGN_HINGE"
+    ]
+  },
+  "kill_gates": {
+    "KG-1": {
+      "name": "Rank-1 Collapse Immunity Without Ambient Over-Inflation",
+      "description": "On Probe 0 (R5_RANK1), ANNA_HINGED_FLOOR achieves collapse_frac == 0.0 and r_eff >= r_floor * 0.9 across all 3 seeds (vs ANNA_ORIG collapse_frac == 1.0, r_eff == 1.0 and R5_WRONG_SIGN_HINGE collapse_frac > 0.5), AND on Task 2 achieves strictly lower rank inflation than ANNA_EPI_UNCONSTRAINED (r_hinged < 0.6 * r_unconstrained, paired one-sided t-test p < 0.01).",
+      "cand_max_collapse_frac": 0.0,
+      "cand_min_rank_floor_ratio": 0.9,
+      "anna_r5_min_collapse_frac": 0.99,
+      "wrong_sign_r5_min_collapse_frac": 0.5,
+      "task2_max_rank_ratio_vs_unconstrained": 0.6,
+      "task2_rank_ratio_alpha": 0.01
+    },
+    "KG-2": {
+      "name": "Task 1 Grokking Restored and Beats Baseline",
+      "description": "Across all 3 seeds on (a+b) mod 97, ANNA_HINGED_FLOOR achieves 3/3 grokking with final_val_acc >= 99.5% on EVERY seed AND strictly fewer mean steps-to-grok than BASELINE_STD, while R5_SHUFFLED_LABELS stays at chance (< 5% val acc on every seed).",
+      "min_final_val_acc": 0.995,
+      "grok_acc_threshold": 0.995,
+      "max_shuffled_label_val_acc": 0.05
+    },
+    "KG-3": {
+      "name": "Task 2 Pareto Win Over Both ANNA_ORIG and ANNA_EPI_UNCONSTRAINED",
+      "description": "Across all 3 seeds on Torus/Sphere AE, ANNA_HINGED_FLOOR strictly beats ANNA_EPI_UNCONSTRAINED on BOTH held-out MSE (>= 25% lower) AND intrinsic Dirichlet E_Dir (>= 30% lower), AND strictly beats ANNA_ORIG on held-out MSE (>= 15% lower) while preserving strictly better (lower) E_Dir than BASELINE_STD across all 3 seeds, and R5_WRONG_SIGN_HINGE fails vs ANNA_HINGED_FLOOR.",
+      "min_mse_reduction_vs_unconstrained": 0.25,
+      "min_edir_reduction_vs_unconstrained": 0.30,
+      "min_mse_reduction_vs_anna": 0.15
+    },
+    "KG-4": {
+      "name": "Hardware, NVML Telemetry, and R1-R7 Hygiene",
+      "description": "Peak VRAM <= 2.0 GiB (> 0 GiB), teardown cuda_alloc_after_bytes == 0, live NVML telemetry complete with mandatory disclaimer, >= 28 offline R5/closure probes blocked, exact-Q proofs PASS, AST/text/unlisted-file hygiene PASS, strict verdict/report parity PASS (external CLI gates: 6x -I --check bit-identical, audit-check PASS, post-run nvidia-smi < 50 MiB).",
+      "min_r5_closure_probes": 28,
+      "peak_vram_max_gib": 2.0,
+      "cuda_alloc_after_bytes_required": 0
+    }
+  },
+  "gate_verification_scope": {
+    "in_script": [
+      "prereg_sha256_pin",
+      "exact_q_hinged_anna_proofs",
+      "r5_32_offline_closure_probes",
+      "python_ast_and_track_hygiene",
+      "strict_json_verdict_rederivation_parity",
+      "stage1_report_md_exact_parity",
+      "nvml_telemetry_completeness_and_disclaimer",
+      "cuda_vram_and_zero_teardown_bounds"
+    ],
+    "external_cli_gates_required": [
+      "host_resource_guard_k06_single_loader_exec",
+      "post_run_nvidia_smi_lt_50mib",
+      "six_mode_isolated_check_bit_identical",
+      "aletheia_audit_check_safety_host_hygiene_pass"
+    ]
+  },
+  "required_r5_controls": [
+    "R5_RANK1_COLLAPSE_INJECT",
+    "R5_WRONG_SIGN_HINGE",
+    "R5_SHUFFLED_LABELS"
+  ]
+}

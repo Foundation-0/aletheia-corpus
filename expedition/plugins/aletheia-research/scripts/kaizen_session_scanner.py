@@ -172,6 +172,10 @@ _PROBE_WALL_RE = re.compile(
     r"\brun\s+took\s*`?~?([0-9]+(?:\.[0-9]+)?)(?:\s*s)?`?\s*\(`?(<=?|>=?)\s*`?([0-9]+(?:\.[0-9]+)?)(?:\s*s)?`?\))",
     re.IGNORECASE,
 )
+_EXEC_TIMEOUT_RE = re.compile(
+    r"\bERROR\[EXEC_TIMEOUT\]:[^\n]{0,80}\btimeout_seconds=([1-9][0-9]*)\b",
+    re.IGNORECASE,
+)
 _PROBE_TEARDOWN_ABORT_RE = re.compile(
     r"(?:\bABORTED_AT_TEARDOWN\b|"
     r"\[POST_RUN_VRAM_LEAK\]|"
@@ -219,6 +223,7 @@ _WORKER_ENV_MISMATCH_RE = re.compile(
     r"Permission\s+prompt\s+for\s+action\s+[^\n]{0,120}\btimed\s+out\b|"
     r"\btimed\s+out\s+waiting\s+for\s+user\s+response\b|"
     r"Error:\s*Workflow\s+mode\s+is\s+unsupported\s+for\s+this\s+session|"
+    r"\"reason\":\s*\"file_size_limit_exceeded\"|"
     r"\"gap_id\":\s*\"CYA-GAP-06\"[\s\S]{0,160}\"(?:tokenizer|vocab)\.json\")",
     re.IGNORECASE,
 )
@@ -262,6 +267,27 @@ _BOARD_SEQ_JSON_RE = re.compile(r'"seq"\s*:\s*(\d+)')
 _BOARD_SEQ_MSG_RE = re.compile(r"\bnew\s+board\s+message\s+#(\d+)\b", re.IGNORECASE)
 _TZ_SUFFIX_RE = re.compile(r"(?:Z|[+-]\d{2}:?\d{2})\s*$")
 _TOKEN_MENTION_RE = re.compile(r"\b([0-9][0-9_,]{4,})\s*(?:tokens?|toks?)\b|\b([1-9][0-9]{2,3})\s*[kK]\s*(?:tokens?|toks?|-tok)\b")
+_NON_CTX_TOKEN_RIGHT_RE = re.compile(
+    r"^\s*(?:sum\b|processed\b|per\s+arm\b|/\s*J\b|,\s*[1-9]\d*\s+(?:steps?|turns?)\b)",
+    re.IGNORECASE,
+)
+_NON_CTX_TOKEN_LEFT_RE = re.compile(
+    r"(?:tokens_processed|cal(?:ibration)?\s+tokens?|token\s+sum|\btotal\s+tok(?:ens)?\s*[=:]?\s*$|"
+    r"\b(?:vibe|qwen|qwen4-max|mistral-large-4-0|muse|claude|grok|hermes|opencode|deepseek-v4|zai-glm)\b[^\n]{0,120}\b(?:PASS|NEEDS-FIX|FAIL|RC=)\b[^\n]{0,60}$|"
+    r"\bin\s*/\s*[^\n]{0,40}\bout\s*/\s*$)",
+    re.IGNORECASE,
+)
+
+
+def _is_non_context_token_mention(text: str, start: int, end: int) -> bool:
+    """Return True when a token count denotes benchmark throughput or external CLI billing rather than worker context."""
+    line_start = text.rfind("\n", 0, start) + 1
+    line_end = text.find("\n", end)
+    if line_end < 0:
+        line_end = len(text)
+    left = text[max(line_start, start - 140) : start]
+    right = text[end : min(line_end, end + 36)]
+    return bool(_NON_CTX_TOKEN_RIGHT_RE.search(right) or _NON_CTX_TOKEN_LEFT_RE.search(left))
 _MUT_TEMP_DIR_RE = re.compile(r"\A(?:aletheia|fast)_mut_([1-9][0-9]*)_")
 _RUNAWAY_TRACK_GLOB_RE = re.compile(r"(?:track-(?:s?\d|\*)|/expedition/?(?:\s|$))")
 _STEM_IGNORE_TOKENS = frozenset({"cr", "audit", "snap", "snaps", "cache", "tmp", "temp", "ro", "ext", "d2", "d3", "d4", "d5"})
@@ -327,7 +353,9 @@ _K03_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
             r"(?<!\bno\s)(?<!\bnot\s)(?<!\bnot\sa\s)(?<!\bzero\s)(?<!\b0\s)(?<!\bwithout\s)(?<!non-)(?<!bug/)\btautolog(?:ical|y)\b|"
             r"stale\s+inline\s+comment|stale[^\n]{0,40}(?:NVML[^\n]{0,20})?timing\s+range|"
             r"exceed(?:s|ing)[^\n]{0,50}`?PATCH_READINESS_REPORT\.md`?[^\n]{0,30}scope|"
-            r"`?(?:PATCH_READINESS_REPORT\.md|timing\s+note|inline\s+comment)`?[^\n]{0,80}(?:drift|inaccurac|understates|stale|anchor\s+errors?|mis-?cites|exceed(?:s|ing)[^\n]{0,30}scope|cites\s+external\s+gates)",
+            r"`?(?:PATCH_READINESS_REPORT\.md|timing\s+note|inline\s+comment)`?[^\n]{0,80}(?:drift|inaccurac|understates|stale|anchor\s+errors?|mis-?cites|exceed(?:s|ing)[^\n]{0,30}scope|cites\s+external\s+gates)|"
+            r"analytical_guarantee_scope[^\n]{0,80}(?:false|without\s+implementing|omits?\s+unit[- ]trace)|"
+            r"changes?\s+sign\s+on\s+\(0,\s*1\]|false\s+(?:domain\s+(?:claim|theorem)|analytical\s+prose)",
             re.IGNORECASE,
         ),
     ),
@@ -396,7 +424,18 @@ _K03_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
             r"(?:`?\b(?:vars|dir|setattr|delattr)\b`?)[^\n]{0,40}(?:reflection|bypass|omit|miss)|"
             r"relative\s+(?:`?ImportFrom`?|imports?)[^\n]{0,40}(?:skip|omit|miss|node\.module\s+is\s+None)|"
             r"non-recursive[^\n]{0,60}(?:walk|iterdir|hygiene|suffix)|"
-            r"(?:omits?|lacks?|without\s+(?:explicitly\s+)?scanning)[^\n]{0,40}(?:\\x7fELF|ELF\s+magic)",
+            r"(?:omits?|lacks?|without\s+(?:explicitly\s+)?scanning)[^\n]{0,40}(?:\\x7fELF|ELF\s+magic)|"
+            r"ast\.AugAssign[^\n]{0,40}(?:omit|miss|bypass|Div|Pow)|"
+            r"(?:spawnl\*|spawnv\*|execl\*|execv\*|bad_global_attrs)[^\n]{0,60}(?:omit|miss|allow|bypass)|"
+            r"LABEL_FREE_GUARDED_FUNCS|split-literal\s+label|"
+            r"ast\.Subscript[^\n]{0,40}(?:skip|omit|miss|never\s+resolves?|backprop)|"
+            r"(?:skip(?:s|ping)|omit(?:s|ting)|miss(?:es|ing))[^\n]{0,40}Lambda\b[^\n]{0,30}default|"
+            r"\[float\]\[0\]|variable-alias\s+float|\bf\s*=\s*float\b|"
+            r"(?:q_bad_names|exact[- ]Q[^\n]{0,40}denylist)[^\n]{0,60}(?:omit|miss|allow|bypass)|"
+            r"(?:bad_mod_names|bad_file_write_names|allowed_path_fns)[^\n]{0,60}(?:omit|miss|allow|bypass|runpy|copy_into|move_into|write_text)|"
+            r"(?:chained\s+attr(?:ibute)?s?|nested\s+`?ast\.Attribute`?|1st-level\s+`?ast\.Name`?)[^\n]{0,60}(?:bypass|allow|skip|only|omit|from_address|_dump_snapshot)|"
+            r"(?:stdlib_attr_only_mods|_torch_modules|F\.torch)[^\n]{0,60}(?:omit|miss|allow|bypass|alias)|"
+            r"(?:q_module_unshadowable|tree\.body)[^\n]{0,60}(?:only|skip|omit|allow|bypass|shadow)",
             re.IGNORECASE,
         ),
     ),
@@ -504,7 +543,12 @@ _K03_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
             r"(?:never\s+reads?\s+(?:or\s+checks?\s+)?|unused\s+`?PREREG`?\s+)[^\n]{0,40}(?:PREREG|rank1_sepi_bits|operators\.)|"
             r"1e999\s*(?:->|parses?\s+to)\s*(?:float\([\"']?)?inf|parse_float\s+(?:default|missing|omits?)|_strict_json_eq[^\n]{0,40}inf\s*==\s*inf|"
             r"(?:missing|omits?|lacks?)\s+[^\n]{0,30}(?:scalar\s+)?domain\s+bounds|silently\s+truncates|"
-            r"validate_nvml_telemetry[^\n]{0,40}lacks?|nvml_telemetry[^\n]{0,50}(?:unvalidated|not\s+cross-?checked|lacks?\s+physical))",
+            r"validate_nvml_telemetry[^\n]{0,40}lacks?|nvml_telemetry[^\n]{0,50}(?:unvalidated|not\s+cross-?checked|lacks?\s+physical)|"
+            r"1e-999\s*(?:->|underflow)|exponent\s+underflow[^\n]{0,30}0\.0|"
+            r"-0\.0\s*==\s*0\.0|(?<!checks\s)(?<!with\s)\bmath\.copysign\b[^\n]{0,40}(?:miss|omit)|"
+            r"immutable_anchors[^\n]{0,40}(?:partially\s+)?unbound|"
+            r"PARTIAL_UNLOCK[^\n]{0,40}hardcod(?:es?|ed)|"
+            r"enforce_full_eval_count\s*=\s*False)",
             re.IGNORECASE,
         ),
     ),
@@ -565,6 +609,7 @@ _WORKER_BLOCKED_RE = re.compile(
 _WORKER_ERR_NAME_RE = re.compile(r"Swarm\s+Worker\s+\(([a-z0-9][a-z0-9_-]*)\)", re.IGNORECASE)
 _BG_TASK_RUNNING_RE = re.compile(r"\btask\s+id:\s*([A-Za-z0-9._-]+/task-\d+)\b")
 _BG_TASK_SENDER_RE = re.compile(r"\bsender=([A-Za-z0-9._-]+/task-\d+)\b")
+_BG_TASK_FINISHED_RE = re.compile(r'\bTask\s+id\s+"([A-Za-z0-9._-]+/task-\d+)"\s+finished\b')
 _WAKEUP_SYS_RE = re.compile(
     r"(?:\[swarm\]\s+new\s+board\s+message|You\s+have\s+just\s+started|\bWakeup\b)",
     re.IGNORECASE,
@@ -2404,6 +2449,7 @@ def _collect_worker_transcript_telemetry(
     prev_board_seq: int = 0,
     prev_event_epoch: int | None = None,
     cli_retry_out: list[dict[str, Any]] | None = None,
+    wall_overrun_out: list[dict[str, Any]] | None = None,
 ) -> tuple[
     list[dict[str, Any]],
     list[dict[str, Any]],
@@ -2452,6 +2498,7 @@ def _collect_worker_transcript_telemetry(
         gpu_fail_hits: list[tuple[str, Any, str]] = []
         env_fail_hits: list[tuple[str, Any, str]] = []
         cli_fail_hits: list[tuple[str, Any, list[str]]] = []
+        wall_hits: list[tuple[str, Any, int, int]] = []
         has_sarif_conflict = False
         has_ds_ref = False
         has_patch_off = False
@@ -2462,6 +2509,7 @@ def _collect_worker_transcript_telemetry(
         worker_cp_count = 0
         worker_bulk_reads = 0
         k02_last_ts = ""
+        seen_bg_sigs: set[tuple[str, str, str]] = set()
 
         for ev in tail_evs:
             ts_str = ev.get("created_at")
@@ -2508,24 +2556,60 @@ def _collect_worker_transcript_telemetry(
                     )
                     has_nonzero_rc_echo = bool(re.search(r"(?:^|\n)RC=[1-9]\d*\b", txt))
                     if not is_manage_task_status and ("Command exited with code 0" not in txt[:800] or has_nonzero_rc_echo):
+                        m_bg = (
+                            _BG_TASK_RUNNING_RE.search(txt)
+                            or _BG_TASK_SENDER_RE.search(txt)
+                            or _BG_TASK_FINISHED_RE.search(txt)
+                        )
+                        bg_tid = m_bg.group(1) if m_bg is not None else ""
+                        exec_to_m = _EXEC_TIMEOUT_RE.search(txt)
+                        if exec_to_m is not None:
+                            cap_s = int(exec_to_m.group(1))
+                            bg_key = (bg_tid, "wall", str(cap_s))
+                            if not bg_tid or bg_key not in seen_bg_sigs:
+                                if bg_tid:
+                                    seen_bg_sigs.add(bg_key)
+                                wall_hits.append((str(ts_str or ""), ev.get("step_index"), cap_s, cap_s))
                         teardown_m = _PROBE_TEARDOWN_ABORT_RE.search(txt)
                         if teardown_m is not None:
-                            teardown_hits.append((str(ts_str or ""), ev.get("step_index"), teardown_m.group(0)))
+                            td_sig = teardown_m.group(0)
+                            bg_key = (bg_tid, "teardown", td_sig.lower())
+                            if not bg_tid or bg_key not in seen_bg_sigs:
+                                if bg_tid:
+                                    seen_bg_sigs.add(bg_key)
+                                teardown_hits.append((str(ts_str or ""), ev.get("step_index"), td_sig))
                         gpu_fail_m = _PROBE_LIVE_GPU_FAIL_RE.search(txt)
                         if gpu_fail_m is not None:
-                            gpu_fail_hits.append((str(ts_str or ""), ev.get("step_index"), gpu_fail_m.group(0)))
+                            gf_sig = gpu_fail_m.group(0)
+                            bg_key = (bg_tid, "gpu_fail", gf_sig.lower())
+                            if not bg_tid or bg_key not in seen_bg_sigs:
+                                if bg_tid:
+                                    seen_bg_sigs.add(bg_key)
+                                gpu_fail_hits.append((str(ts_str or ""), ev.get("step_index"), gf_sig))
                         env_fail_m = _WORKER_ENV_MISMATCH_RE.search(txt)
                         if env_fail_m is not None:
                             env_sig = " ".join(env_fail_m.group(0).split())[:120]
-                            env_fail_hits.append((str(ts_str or ""), ev.get("step_index"), env_sig))
-                        if cli_retry_out is not None and (
-                            etype == "SYSTEM_MESSAGE" or "Command exited with code " in txt[:800]
+                            bg_key = (bg_tid, "env", env_sig)
+                            if not bg_tid or bg_key not in seen_bg_sigs:
+                                if bg_tid:
+                                    seen_bg_sigs.add(bg_key)
+                                env_fail_hits.append((str(ts_str or ""), ev.get("step_index"), env_sig))
+                        is_audit_check_json = '"safety_scan":' in txt and ('"path_findings":' in txt or '"leak_findings":' in txt)
+                        if (
+                            cli_retry_out is not None
+                            and not is_audit_check_json
+                            and (etype == "SYSTEM_MESSAGE" or "Command exited with code " in txt[:800])
                         ):
                             w_cli = _CLI_TIMEOUT_RETRY_RE.findall(txt)
                             if w_cli:
-                                cli_fail_hits.append(
-                                    (str(ts_str or ""), ev.get("step_index"), sorted(set(w_cli)))
-                                )
+                                cli_codes = sorted(set(w_cli))
+                                bg_key = (bg_tid, "cli", ",".join(cli_codes))
+                                if not bg_tid or bg_key not in seen_bg_sigs:
+                                    if bg_tid:
+                                        seen_bg_sigs.add(bg_key)
+                                    cli_fail_hits.append(
+                                        (str(ts_str or ""), ev.get("step_index"), cli_codes)
+                                    )
                 continue
             if etype != "PLANNER_RESPONSE":
                 continue
@@ -2652,6 +2736,25 @@ def _collect_worker_transcript_telemetry(
                 if ef_ep is not None and (max_ep is None or ef_ep > max_ep):
                     max_ep = ef_ep
                     max_ts = ef_ts
+
+        if wall_overrun_out is not None:
+            for w_ts, w_step, w_sec, w_bud in wall_hits:
+                wall_overrun_out.append(
+                    {
+                        "source": "worker_transcript",
+                        "agent": name,
+                        "step_index": w_step,
+                        "seconds": w_sec,
+                        "budget_seconds": w_bud,
+                        "created_at": w_ts,
+                        "killed": is_killed,
+                    }
+                )
+                if is_killed and w_ts:
+                    w_ep = _parse_ts_epoch_seconds(w_ts) if _has_tz_suffix(w_ts) else None
+                    if w_ep is not None and (max_ep is None or w_ep > max_ep):
+                        max_ep = w_ep
+                        max_ts = w_ts
 
         if cli_retry_out is not None:
             for cf_ts, cf_step, cf_codes in cli_fail_hits:
@@ -3186,6 +3289,8 @@ def run_scan(
             k02_worker_token_mentions.append({"seq": seq, "agent": agent, "tokens": ev_toks})
         if not is_kaizen_or_carto and not is_brief_msg:
             for tm in _TOKEN_MENTION_RE.finditer(text):
+                if _is_non_context_token_mention(text, tm.start(), tm.end()):
+                    continue
                 if tm.group(1):
                     val = int(tm.group(1).replace(",", "").replace("_", ""))
                 else:
@@ -3386,6 +3491,7 @@ def run_scan(
                     max_utc_epoch = c_epoch
                     last_event_ts = str(c_ts)
         worker_cli_retries: list[dict[str, Any]] = []
+        worker_wall_overruns: list[dict[str, Any]] = []
         worker_churn, worker_ci_churn, k02_worker_overflows, worker_teardown_aborts, worker_gpu_fails, worker_env_fails, worker_churn_max_ts = _collect_worker_transcript_telemetry(
             members,
             board_log=board_log,
@@ -3393,6 +3499,7 @@ def run_scan(
             prev_board_seq=prev_wm["board_seq"],
             prev_event_epoch=prev_event_epoch,
             cli_retry_out=worker_cli_retries,
+            wall_overrun_out=worker_wall_overruns,
         )
         if worker_churn:
             k04_probe_churn.extend(worker_churn)
@@ -3406,6 +3513,8 @@ def run_scan(
             k04_env_mismatches.extend(worker_env_fails)
         if worker_cli_retries:
             k04_cli_timeout_retries.extend(worker_cli_retries)
+        if worker_wall_overruns:
+            k04_probe_wall_overruns.extend(worker_wall_overruns)
         if (
             worker_churn
             or worker_ci_churn
@@ -3414,6 +3523,7 @@ def run_scan(
             or worker_gpu_fails
             or worker_env_fails
             or worker_cli_retries
+            or worker_wall_overruns
         ) and worker_churn_max_ts:
             wc_epoch = _parse_ts_epoch_seconds(worker_churn_max_ts) if _has_tz_suffix(worker_churn_max_ts) else None
             if wc_epoch is not None and (max_utc_epoch is None or wc_epoch > max_utc_epoch):
@@ -7721,6 +7831,359 @@ def run_self_test() -> dict[str, Any]:
             and c52_neg["detectors"]["K-03"]["metrics"]["recurring_pattern_count"] == 0,
             "SELF_TEST_FAILED",
             f"Cycle-52 negative controls false-positived: {c52_neg['detectors']['K-03']}",
+        )
+
+        # 2aj. Cycle-53 controls: K-02 benchmark/external-CLI token FP suppression,
+        #      K-04 ERROR[EXEC_TIMEOUT] + file_size_limit_exceeded + audit-check RC=55 isolation,
+        #      and Wave-28 K-03 AST/underflow/copysign/scope patterns.
+        c53_aud_dir = tmp / "c53_audits"
+        c53_aud_dir.mkdir()
+        (c53_aud_dir / "AUDIT-S996C53-R1.md").write_text(
+            "Joint Adjudicated R1 Disposition: NEEDS-FIX (HIGH=0, MED=2, LOW=2)\n"
+            "1. M1: exact-Q omits `ast.AugAssign`; `bad_global_attrs` omits `spawnv*`; `[float][0]` bypass.\n"
+            "2. M2: `1e-999 -> 0.0` underflow; `-0.0 == 0.0`; `analytical_guarantee_scope` claims `phi''(t)` changes sign on (0, 1].\n",
+            encoding="utf-8",
+        )
+        (c53_aud_dir / "AUDIT-S997C53-R1.md").write_text(
+            "Joint Adjudicated R1 Disposition: NEEDS-FIX (HIGH=0, MED=2, LOW=2)\n"
+            "1. M1: `LABEL_FREE_GUARDED_FUNCS` skips `ast.Subscript` split-literal label; skips `Lambda` default expressions.\n"
+            "2. M2: `immutable_anchors` partially unbound; `PARTIAL_UNLOCK` hardcodes 0.05; `enforce_full_eval_count=False`; false domain claim; exponent underflow to 0.0.\n",
+            encoding="utf-8",
+        )
+        c53_brain = tmp / "c53_brain"
+        c53_board = tmp / "c53_board.jsonl"
+        c53_board.write_text(
+            "\n".join(
+                [
+                    json.dumps(
+                        {
+                            "seq": 1001,
+                            "agent": "council-s996",
+                            "text": (
+                                "@coordinator [done] vibe 3.1.4 (mistral-large-4-0) PASS 0H/0M/1L (155,265 tok, 3 steps); "
+                                "qwen 0.29.0 (qwen4-max) NEEDS-FIX 0H/1M/5L (2,525,293 tok, 6 turns). "
+                                "M1 3,510,060 token sum verified."
+                            ),
+                            "time": "2026-11-29 22:05:00",
+                        }
+                    ),
+                    json.dumps(
+                        {
+                            "seq": 1002,
+                            "agent": "probe-s996",
+                            "text": "@coordinator [done] GPU run finished cleanly.",
+                            "time": "2026-11-29 22:10:00",
+                        }
+                    ),
+                ]
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        c53_w1 = c53_brain / "conv-c53-probe" / ".system_generated" / "logs" / "transcript.jsonl"
+        c53_w1.parent.mkdir(parents=True)
+        c53_w1.write_text(
+            json.dumps(
+                {
+                    "step_index": 10,
+                    "type": "SYSTEM_MESSAGE",
+                    "created_at": "2026-11-29T22:08:00Z",
+                    "content": "Command exited with code 2\nERROR[EXEC_TIMEOUT]: guarded command exceeded timeout_seconds=900",
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        c53_w2 = c53_brain / "conv-c53-council" / ".system_generated" / "logs" / "transcript.jsonl"
+        c53_w2.parent.mkdir(parents=True)
+        c53_w2.write_text(
+            json.dumps(
+                {
+                    "step_index": 12,
+                    "type": "GENERIC",
+                    "created_at": "2026-11-29T22:04:00Z",
+                    "content": (
+                        "Command exited with code 1\n"
+                        "qwen aborted `RC=55`\n"
+                        '{"safety_scan": {"clean": false, "skipped_files": [{"file": "AUDIT_LOG.md", "reason": "file_size_limit_exceeded"}]}, "leak_findings": []}'
+                    ),
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        c53_members = tmp / "c53_members.json"
+        c53_members.write_text(
+            json.dumps(
+                {
+                    "members": {
+                        "probe-s996": {"conversation_id": "conv-c53-probe", "killed": True, "phase": "KILLED", "wait_since": 1002},
+                        "council-s996": {"conversation_id": "conv-c53-council", "killed": True, "phase": "KILLED", "wait_since": 1001},
+                    }
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        c53_wm = tmp / "c53_wm.json"
+        c53_wm.write_text(
+            json.dumps(
+                {
+                    "schema": SCHEMA_WATERMARK,
+                    "scan_count": 1,
+                    "board_seq": 1000,
+                    "board_lines": 0,
+                    "transcript_line": 0,
+                    "transcript_step_index": 0,
+                    "audit_files": {},
+                    "audit_glob": "AUDIT-S99[67]C53*.md",
+                    "last_event_timestamp": "2026-11-29T22:00:00Z",
+                    "last_finding_ids": [],
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        c53_pos = run_scan(
+            watermark_file=c53_wm,
+            board_log=c53_board,
+            members_file=c53_members,
+            audit_dir=c53_aud_dir,
+            brain_root=c53_brain,
+            skip_temp_scan=True,
+            advance=True,
+        )
+        c53_pats = {x["pattern"] for x in c53_pos["detectors"]["K-03"]["evidence"]}
+        _require(
+            c53_pos["detectors"]["K-02"]["metrics"]["worker_token_alert_count"] == 0
+            and c53_pos["detectors"]["K-02"]["metrics"]["peak_context_tokens"] == 0
+            and {"ast-or-slot-bypass", "gate-or-state-bleed", "prose-drift"}.issubset(c53_pats)
+            and c53_pos["detectors"]["K-04"]["metrics"]["probe_wall_overrun_count"] == 1
+            and c53_pos["detectors"]["K-04"]["metrics"]["env_mismatch_count"] == 1
+            and c53_pos["detectors"]["K-04"]["metrics"]["cli_timeout_retry_count"] == 0,
+            "SELF_TEST_FAILED",
+            f"Cycle-53 controls mismatch: {c53_pos['detectors']}",
+        )
+        c53_repeat = run_scan(
+            watermark_file=c53_wm,
+            board_log=c53_board,
+            members_file=c53_members,
+            audit_dir=c53_aud_dir,
+            brain_root=c53_brain,
+            skip_temp_scan=True,
+            advance=True,
+        )
+        _require(
+            c53_repeat["triggered_ids"] == [] and c53_repeat["cursor"]["new_items_scanned"] == 0,
+            "SELF_TEST_FAILED",
+            f"Cycle-53 detectors re-triggered post-advance: {c53_repeat['detectors']}",
+        )
+
+        c53n_aud_dir = tmp / "c53n_audits"
+        c53n_aud_dir.mkdir()
+        (c53n_aud_dir / "AUDIT-S998C53-R2.md").write_text(
+            "Joint Adjudicated R2 Disposition: PASS (HIGH=0, MED=0, LOW=1)\n"
+            "| **`S998-L1`** | `1e-999 -> 0.0` & `-0.0 == 0.0` | **`CLOSED`** | `CLOSED` / `CLOSED` | Fixed with `math.copysign` |\n"
+            "Summary: checks math.copysign for signed zero.\n",
+            encoding="utf-8",
+        )
+        (c53n_aud_dir / "AUDIT-S999C53-R2.md").write_text(
+            "Joint Adjudicated R2 Disposition: PASS (HIGH=0, MED=0, LOW=0)\n"
+            "Summary: `phi''(t) > 1/14 > 0` on `(0, 1]`; `math.copysign` verified.\n",
+            encoding="utf-8",
+        )
+        c53n_wm = tmp / "c53n_wm.json"
+        c53n_wm.write_text(
+            json.dumps(
+                {
+                    "schema": SCHEMA_WATERMARK,
+                    "scan_count": 1,
+                    "board_seq": 0,
+                    "board_lines": 0,
+                    "transcript_line": 0,
+                    "transcript_step_index": 0,
+                    "audit_files": {},
+                    "audit_glob": "AUDIT-S99[89]C53*.md",
+                    "last_event_timestamp": "2026-11-29T22:15:00Z",
+                    "last_finding_ids": [],
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        c53_neg = run_scan(watermark_file=c53n_wm, audit_dir=c53n_aud_dir, skip_temp_scan=True, advance=True)
+        _require(
+            c53_neg["detectors"]["K-03"]["metrics"]["new_audits_scanned"] == 2
+            and c53_neg["detectors"]["K-03"]["metrics"]["recurring_pattern_count"] == 0,
+            "SELF_TEST_FAILED",
+            f"Cycle-53 negative controls false-positived: {c53_neg['detectors']['K-03']}",
+        )
+
+        # 2ak. Cycle-54 controls: background-task GENERIC + SYSTEM_MESSAGE dedup (K-04),
+        #      and Wave-29 S230-R6/R7 AST/Path allowlist patterns (K-03).
+        c54_aud_dir = tmp / "c54_audits"
+        c54_aud_dir.mkdir()
+        (c54_aud_dir / "AUDIT-S994C54-R1.md").write_text(
+            "Joint Adjudicated R1 Disposition: NEEDS-FIX (HIGH=0, MED=2, LOW=2)\n"
+            "1. M1: exact-Q denylist omits stdlib `math`/`json` in `q_bad_names`.\n"
+            "2. M2: `bad_mod_names` omits `runpy`; `bad_file_write_names` omits Python 3.14 `copy_into` and `move_into`.\n",
+            encoding="utf-8",
+        )
+        (c54_aud_dir / "AUDIT-S995C54-R1.md").write_text(
+            "Joint Adjudicated R1 Disposition: NEEDS-FIX (HIGH=0, MED=0, LOW=3)\n"
+            "1. L1: chained attributes allow `ctypes.c_void_p.from_address` and `_dump_snapshot` bypass.\n"
+            "2. L2: `stdlib_attr_only_mods` omits `torch` alias and `F.torch`.\n"
+            "3. L3: `tree.body` only scan skips nested `q_module_unshadowable` builtin shadow.\n",
+            encoding="utf-8",
+        )
+        c54_brain = tmp / "c54_brain"
+        c54_board = tmp / "c54_board.jsonl"
+        c54_board.write_text(
+            json.dumps(
+                {
+                    "seq": 2001,
+                    "agent": "f0core-c54",
+                    "text": "@coordinator [done] PR checks finished cleanly.",
+                    "time": "2026-11-29 23:45:00",
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        c54_w1 = c54_brain / "conv-c54-w1" / ".system_generated" / "logs" / "transcript.jsonl"
+        c54_w1.parent.mkdir(parents=True)
+        c54_w1.write_text(
+            "\n".join(
+                [
+                    json.dumps(
+                        {
+                            "step_index": 62,
+                            "type": "GENERIC",
+                            "created_at": "2026-11-29T23:40:21Z",
+                            "content": (
+                                "Tool is running as a background task with task id: conv-c54-w1/task-62\n"
+                                "Command exited with code 1\n"
+                                'verify.py:10: SyntaxWarning: "\\m" is an invalid escape sequence.\n'
+                            ),
+                        }
+                    ),
+                    json.dumps(
+                        {
+                            "step_index": 84,
+                            "type": "SYSTEM_MESSAGE",
+                            "created_at": "2026-11-29T23:42:12Z",
+                            "content": (
+                                "[Message] sender=conv-c54-w1/task-62\n"
+                                'Task id "conv-c54-w1/task-62" finished with result:\n'
+                                "Command exited with code 1\n"
+                                'verify.py:10: SyntaxWarning: "\\m" is an invalid escape sequence.\n'
+                            ),
+                        }
+                    ),
+                ]
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        c54_members = tmp / "c54_members.json"
+        c54_members.write_text(
+            json.dumps(
+                {
+                    "members": {
+                        "f0core-c54": {"conversation_id": "conv-c54-w1", "killed": True, "phase": "KILLED", "wait_since": 2001}
+                    }
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        c54_wm = tmp / "c54_wm.json"
+        c54_wm.write_text(
+            json.dumps(
+                {
+                    "schema": SCHEMA_WATERMARK,
+                    "scan_count": 1,
+                    "board_seq": 2000,
+                    "board_lines": 0,
+                    "transcript_line": 0,
+                    "transcript_step_index": 0,
+                    "audit_files": {},
+                    "audit_glob": "AUDIT-S99[45]C54*.md",
+                    "last_event_timestamp": "2026-11-29T23:35:00Z",
+                    "last_finding_ids": [],
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        c54_pos = run_scan(
+            watermark_file=c54_wm,
+            board_log=c54_board,
+            members_file=c54_members,
+            audit_dir=c54_aud_dir,
+            brain_root=c54_brain,
+            skip_temp_scan=True,
+            advance=True,
+        )
+        c54_pats = {x["pattern"] for x in c54_pos["detectors"]["K-03"]["evidence"]}
+        _require(
+            "ast-or-slot-bypass" in c54_pats
+            and c54_pos["detectors"]["K-04"]["metrics"]["env_mismatch_count"] == 1,
+            "SELF_TEST_FAILED",
+            f"Cycle-54 positive controls mismatch (expected bg dedup env=1 & ast-or-slot-bypass): {c54_pos['detectors']}",
+        )
+        c54_repeat = run_scan(
+            watermark_file=c54_wm,
+            board_log=c54_board,
+            members_file=c54_members,
+            audit_dir=c54_aud_dir,
+            brain_root=c54_brain,
+            skip_temp_scan=True,
+            advance=True,
+        )
+        _require(
+            c54_repeat["triggered_ids"] == [] and c54_repeat["cursor"]["new_items_scanned"] == 0,
+            "SELF_TEST_FAILED",
+            f"Cycle-54 repeat scan re-triggered: {c54_repeat['detectors']}",
+        )
+        c54n_aud_dir = tmp / "c54n_audits"
+        c54n_aud_dir.mkdir()
+        (c54n_aud_dir / "AUDIT-S992C54-R2.md").write_text(
+            "Joint Adjudicated R2 Disposition: PASS (HIGH=0, MED=0, LOW=1)\n"
+            "| **`S992-M1`** | `q_bad_names` & `bad_mod_names` | **`CLOSED`** | `CLOSED` / `CLOSED` | Enforces `q_allowed_attr_calls` allowlist |\n"
+            "Summary: resolves nested `ast.Attribute` root names and checks `F.torch`.\n",
+            encoding="utf-8",
+        )
+        (c54n_aud_dir / "AUDIT-S993C54-R2.md").write_text(
+            "Joint Adjudicated R2 Disposition: PASS (HIGH=0, MED=0, LOW=0)\n"
+            "Summary: enforces `Path` read-only `allowed_path_fns` and walks nested blocks beyond `tree.body`.\n",
+            encoding="utf-8",
+        )
+        c54n_wm = tmp / "c54n_wm.json"
+        c54n_wm.write_text(
+            json.dumps(
+                {
+                    "schema": SCHEMA_WATERMARK,
+                    "scan_count": 1,
+                    "board_seq": 0,
+                    "board_lines": 0,
+                    "transcript_line": 0,
+                    "transcript_step_index": 0,
+                    "audit_files": {},
+                    "audit_glob": "AUDIT-S99[23]C54*.md",
+                    "last_event_timestamp": "2026-11-29T23:50:00Z",
+                    "last_finding_ids": [],
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        c54_neg = run_scan(watermark_file=c54n_wm, audit_dir=c54n_aud_dir, skip_temp_scan=True, advance=True)
+        _require(
+            c54_neg["detectors"]["K-03"]["metrics"]["new_audits_scanned"] == 2
+            and c54_neg["detectors"]["K-03"]["metrics"]["recurring_pattern_count"] == 0,
+            "SELF_TEST_FAILED",
+            f"Cycle-54 negative controls false-positived: {c54_neg['detectors']['K-03']}",
         )
 
         # 3. Synthetic detection of ALL K-01..K-06
