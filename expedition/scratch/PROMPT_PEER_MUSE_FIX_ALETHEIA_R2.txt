@@ -1,0 +1,21 @@
+Work strictly as ONE agent; NEVER invoke workflow/subagent tools and NEVER run `git push` or `gh` write commands.
+Close ALL remaining R2 review findings on the two ALREADY-CHECKED-OUT `Foundation-0/aletheia` PR branches inside `$HOME/.cache/pr-fixes/`:
+1. `$HOME/.cache/pr-fixes/aletheia-140` (PR #140 — read full findings in `$HOME/Projects/expedition/scratch/reviews/Foundation-0_aletheia_pr140.json`)
+2. `$HOME/.cache/pr-fixes/aletheia-141` (PR #141 — read full findings in `$HOME/Projects/expedition/scratch/reviews/Foundation-0_aletheia_pr141.json`)
+
+Fix EVERY High, Medium, and Low finding cleanly (with targeted R5 negative tests for each!):
+
+### PR #140 (`aletheia-140`):
+1. HIGH: Remove uninhabited/trivial types (`Empty`, `PEmpty`, `Fin`, `PUnit`, `Unit`) from the non-vacuity data-type allowlist, and do NOT allowlist arbitrary `structure`/`inductive` declarations purely by sort annotation without checking they are non-empty or restricting allowlisted non-Prop data types to known inhabited base types (`Nat`, `Int`, `Bool`, `String`, `List`, `Array`, `BitVec`) + explicitly instantiated structures. Add R5 negative test for `Empty` / empty inductive bypass.
+2. MEDIUM 1: In `_extract_declarations`, NEVER silently skip a `def`/`instance`/`abbrev` whose `toks[j][1] != ':'` or `_find_decl_body_sep == -1` — parse/audit its full declaration span fail-closed (or reject malformed untyped `def`/`instance` cleanly). Add R5 negative test for untyped `def bad := sorryAx`.
+3. MEDIUM 2: Make `audit_lean_spec_module(path, profile, lean_bin=None)` clearly distinguish static-only mode from live Lean mode (return `"status": "STATIC_PASS"`, `"axiom_verification_mode": "static_only"`, `"live_lean_verified": False` when `lean_bin is None`, vs `"status": "PASS"`, `"axiom_verification_mode": "live_lean"`, `"live_lean_verified": True` when live `lean_bin` runs!). Update tests/callers to assert this distinction explicitly.
+4. MEDIUM 3: Enforce `MAX_MANIFEST_BYTES` (1 MiB) strictly on manifest files BEFORE parsing AND wrap `os.fstat` + `os.read` inside `read_text_strict`'s `OSError -> GateError('FAIL_IO')` handler!
+5. LOW: Reject bare `False` in `_is_trivial_nonvacuity_concl` as well as `True`, `¬False`, `Not False`, `x = x`.
+
+### PR #141 (`aletheia-141`):
+1. MEDIUM 1: In `verify_ldlt_block`, strictly type-check every `d_vec` and `l_strict` entry via `require_fraction` (accepting ONLY `Fraction` or exact `int` with `type(x) is int`, rejecting `float` and `bool` fail-closed!). Add R5 negative test passing a `float` in `d_vec` and `l_strict`.
+2. MEDIUM 2: In `verify_ramsey_dual_tokens`, validate & explicitly scope block-vs-`SDP_SUM` binding: verify that every PSD block referenced by the stream has a verified exact inner-product / witness contribution or explicitly return `"scope": "psd_blocks_and_farkas_gap_only"` AND verify explicit `BLOCK_WEIGHT` / inner-product binding where encoded (and update docstrings/tests transparently so zero overclaim exists between block PSD and Farkas gap!).
+3. LOW: Validate `thm_id`, `bname`, and ALL raw tokens in `verify_ramsey_dual_tokens` (`isinstance(t, str)` and bounded length e.g. `<= 256` for identifiers, `<= 4096` for numeric tokens, returning structured refusal instead of `TypeError`/`AttributeError`). Add R5 negative tests for non-string and oversized tokens.
+
+Note on remotes: verify `git remote -v` in `aletheia-141` points to `https://github.com/Foundation-0/aletheia.git` (or leave local commit cleanly on `feat/exact-psd-dual-cert`).
+For BOTH branches: run `python3 -I -B`, `-I -O -B`, and `-I -B -W error` across the full test suite, run `PYTHONPATH=$HOME/Projects/expedition/publish/aletheia-s168-velocity-engine python3 -B -m aletheia audit-check` on modified paths, verify 0 `.pyc`/`__pycache__`, and commit cleanly with `git commit -s`! Return a concise <=8 line summary with the two new commit SHAs.

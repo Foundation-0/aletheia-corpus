@@ -502,6 +502,45 @@ def compute_arm_footprint_exact_q(arm_name: str, legacy_executed: bool = False) 
     }
 
 
+def arm3_spec_sha256(legacy_executed: bool) -> str:
+    """SHA-256 of the canonical Arm 3 quant schedule (preregistered or executed-legacy)."""
+    _require_strict_bool(legacy_executed, "ARM3_PROV_FLAG_TYPE", "legacy_executed")
+    return payload_sha256(get_arm_quant_spec("arm3_inverted_matched_null", legacy_executed=legacy_executed))
+
+
+def verify_arm3_schedule_provenance(provenance: Any) -> bool:
+    """Fail-closed verification of authenticated Arm 3 schedule provenance; returns the executed-legacy flag."""
+    _require(isinstance(provenance, dict), "CACHE_ARM3_PROVENANCE_MISSING", "Arm 3 cache schedule provenance missing or not an object")
+    legacy = _require_strict_bool(provenance.get("legacy_executed"), "CACHE_ARM3_PROVENANCE_TYPE", "arm3_schedule_provenance.legacy_executed")
+    _require(
+        provenance.get("spec_sha256") == arm3_spec_sha256(legacy),
+        "CACHE_ARM3_PROVENANCE_MISMATCH",
+        "arm3_schedule_provenance.spec_sha256 does not bind the declared Arm 3 schedule",
+    )
+    return legacy
+
+
+def derive_arm3_protocol_deviations(legacy_executed: bool) -> list[dict[str, Any]]:
+    """Honestly derive Arm 3 protocol-deviation disclosures from the executed-vs-preregistered schedule."""
+    _require_strict_bool(legacy_executed, "ARM3_PROV_FLAG_TYPE", "legacy_executed")
+    if not legacy_executed:
+        return []
+    fp_legacy = compute_arm_footprint_exact_q("arm3_inverted_matched_null", legacy_executed=True)
+    fp_prereg = compute_arm_footprint_exact_q("arm3_inverted_matched_null", legacy_executed=False)
+    qk_delta = fp_legacy["attn_bytes"] - fp_prereg["attn_bytes"]
+    lm_bytes = fp_legacy["lm_head_bytes"]
+    return [
+        {
+            "id": "arm3_q_k_proj_swap",
+            "summary": f"Executed S240 Arm 3 used q_proj=6.5 bpw (6b, g=32) and k_proj=8.5 bpw (8b, g=32), swapped vs PREREGISTRATION.json (8.5/6.5 bpw; delta={qk_delta} B). Code now enforces preregistered 8.5/6.5 bpw for future runs.",
+        },
+        {
+            "id": "arm3_lm_head_tier_width_reversal",
+            "summary": f"Executed S240 Arm 3 reversed lm_head tier widths (0..68986 @ 2b, ..., 191866..200058 @ 8b) rather than bits on the exact Arm 2 row counts (which would exceed +-0.5% budget at +2.14%), preserving exact lm_head byte parity ({lm_bytes:,} B) while putting top-8K in 2b and tail-8K in 8b.",
+        },
+    ]
+
+
 def _home_leak_needles() -> tuple[str, ...]:
     u = os.environ.get("USER", "shahid")
     return ("/ho" + "me/" + u, "/Us" + "ers/")
@@ -798,8 +837,39 @@ def _make_synthetic_valid_verdict(prereg: dict[str, Any]) -> dict[str, Any]:
     return v
 
 
-def _load_and_validate_cache_bundle(cache_dir: Path, prereg: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any], int, int]:
-    """Load and SHA-256-authenticate cached arm results, teardown VRAM, and Arm 2 core NVML telemetry."""
+def _write_synthetic_cache_bundle(cache_dir: Path, prereg: dict[str, Any], arm3_provenance: Any) -> None:
+    """Write a SHA-256-authenticated synthetic 4-arm cache bundle (CPU-only) for Arm 3 provenance fail-closed probes."""
+    prereg_sha = payload_sha256(prereg)
+    syn = _make_synthetic_valid_verdict(prereg)
+    q = syn["quality"]
+    arm2_tokens = 100
+    all_arms = ("arm0_bf16_ref", "arm1_uniform_siliquant", "arm2_lamq_siliquant", "arm3_inverted_matched_null")
+    files_sha: dict[str, str] = {}
+    for arm_k in all_arms:
+        payload: dict[str, Any] = {
+            "prereg_sha256": prereg_sha,
+            "quality": q[arm_k],
+            "tokens": arm2_tokens,
+            "post_teardown_alloc_bytes": 0,
+            "post_exit_nvidia_smi_mib": 2,
+        }
+        if arm_k == "arm3_inverted_matched_null" and arm3_provenance is not None:
+            payload["arm3_schedule_provenance"] = arm3_provenance
+        raw = canonical_json_bytes(payload)
+        _atomic_write_bytes_nofollow(cache_dir / f"{arm_k}.json", raw)
+        files_sha[f"{arm_k}.json"] = hashlib.sha256(raw).hexdigest()
+    nvml = dict(syn["arm2_core_nvml_telemetry"])
+    nvml["prereg_sha256"] = prereg_sha
+    nvml["total_tokens"] = arm2_tokens
+    nvml_raw = canonical_json_bytes(nvml)
+    _atomic_write_bytes_nofollow(cache_dir / "arm2_lamq_siliquant_core_nvml.json", nvml_raw)
+    files_sha["arm2_lamq_siliquant_core_nvml.json"] = hashlib.sha256(nvml_raw).hexdigest()
+    manifest = {"prereg_sha256": prereg_sha, "files_sha256": files_sha}
+    _atomic_write_bytes_nofollow(cache_dir / "cache_manifest.json", canonical_json_bytes(manifest))
+
+
+def _load_and_validate_cache_bundle(cache_dir: Path, prereg: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any], int, int, dict[str, Any]]:
+    """Load and SHA-256-authenticate cached arm results, teardown VRAM, Arm 2 core NVML, and Arm 3 schedule provenance."""
     expected_prereg_sha = payload_sha256(prereg)
     manifest_path = cache_dir / "cache_manifest.json"
     _require(manifest_path.is_file(), "CACHE_MANIFEST_MISSING", f"missing {manifest_path}")
@@ -823,6 +893,7 @@ def _load_and_validate_cache_bundle(cache_dir: Path, prereg: dict[str, Any]) -> 
     teardown_vals: list[int] = []
     gpu_mibs: list[int] = []
     arm2_core_tokens = 0
+    arm3_provenance: Any = None
     for arm_k in all_arms:
         if (cache_dir / f"{arm_k}.json").is_file():
             obj = _load_verified_cache(f"{arm_k}.json")
@@ -831,6 +902,8 @@ def _load_and_validate_cache_bundle(cache_dir: Path, prereg: dict[str, Any]) -> 
             gpu_mibs.append(_require_strict_int(obj.get("post_exit_nvidia_smi_mib"), "CACHE_GPU_MIB", arm_k))
             if arm_k == "arm2_lamq_siliquant":
                 arm2_core_tokens = _require_strict_int(obj.get("tokens"), "CACHE_TOKENS", arm_k)
+            if arm_k == "arm3_inverted_matched_null":
+                arm3_provenance = obj.get("arm3_schedule_provenance")
             quality[arm_k] = obj["quality"]
         else:
             core_obj = _load_verified_cache(f"{arm_k}_core.json")
@@ -840,6 +913,8 @@ def _load_and_validate_cache_bundle(cache_dir: Path, prereg: dict[str, Any]) -> 
             core_q = core_obj["quality"]
             if arm_k == "arm2_lamq_siliquant":
                 arm2_core_tokens = _require_strict_int(core_obj.get("tokens"), "CACHE_TOKENS", arm_k)
+            if arm_k == "arm3_inverted_matched_null":
+                arm3_provenance = core_obj.get("arm3_schedule_provenance")
             if (cache_dir / f"{arm_k}_pk0.json").is_file():
                 pk0_obj = _load_verified_cache(f"{arm_k}_pk0.json")
                 _require("post_teardown_alloc_bytes" in pk0_obj, "CACHE_MISSING_TEARDOWN", f"{arm_k}_pk0.json missing post_teardown_alloc_bytes")
@@ -870,7 +945,8 @@ def _load_and_validate_cache_bundle(cache_dir: Path, prereg: dict[str, Any]) -> 
     nvml_res["thr_cnt_meaning"] = "nvml_api_poll_success_failure_counts"
     nvml_toks = _require_strict_int(nvml_res.get("total_tokens"), "CACHE_NVML_TOKENS", "nvml total_tokens")
     _require(nvml_toks == arm2_core_tokens, "CACHE_TOKENS_MISMATCH", f"nvml tokens {nvml_toks} != arm2 core tokens {arm2_core_tokens}")
-    return quality, nvml_res, max(teardown_vals), max(gpu_mibs)
+    verify_arm3_schedule_provenance(arm3_provenance)
+    return quality, nvml_res, max(teardown_vals), max(gpu_mibs), arm3_provenance
 
 
 def _expect_gate_code(fn: Any, expected_code: str, label: str) -> None:
@@ -992,6 +1068,23 @@ def run_r5_must_fail_probes(prereg: dict[str, Any]) -> int:
             "files_sha256": {"arm0_bf16_ref.json": "0" * 64},
         }))
         _p(lambda: _load_and_validate_cache_bundle(cdir, prereg), "CACHE_AUTH_MISMATCH", "cache_auth_mismatch")
+
+        # 42-48: Arm 3 schedule provenance fail-closed probes (R2-M1)
+        _p(lambda: verify_arm3_schedule_provenance(None), "CACHE_ARM3_PROVENANCE_MISSING", "arm3_prov_missing")
+        _p(lambda: verify_arm3_schedule_provenance({"spec_sha256": arm3_spec_sha256(True)}), "CACHE_ARM3_PROVENANCE_TYPE", "arm3_prov_no_flag")
+        _p(lambda: verify_arm3_schedule_provenance({"legacy_executed": 1, "spec_sha256": arm3_spec_sha256(True)}), "CACHE_ARM3_PROVENANCE_TYPE", "arm3_prov_int_flag")
+        _p(lambda: verify_arm3_schedule_provenance({"legacy_executed": True, "spec_sha256": "0" * 64}), "CACHE_ARM3_PROVENANCE_MISMATCH", "arm3_prov_tampered_sha")
+        _p(lambda: verify_arm3_schedule_provenance({"legacy_executed": False, "spec_sha256": arm3_spec_sha256(True)}), "CACHE_ARM3_PROVENANCE_MISMATCH", "arm3_prov_flag_sha_inconsistent")
+
+        cdir3_missing = tp / "cache_arm3_missing"
+        cdir3_missing.mkdir()
+        _write_synthetic_cache_bundle(cdir3_missing, prereg, None)
+        _p(lambda: _load_and_validate_cache_bundle(cdir3_missing, prereg), "CACHE_ARM3_PROVENANCE_MISSING", "cache_arm3_prov_missing")
+
+        cdir3_tamper = tp / "cache_arm3_tamper"
+        cdir3_tamper.mkdir()
+        _write_synthetic_cache_bundle(cdir3_tamper, prereg, {"legacy_executed": True, "spec_sha256": "0" * 64})
+        _p(lambda: _load_and_validate_cache_bundle(cdir3_tamper, prereg), "CACHE_ARM3_PROVENANCE_MISMATCH", "cache_arm3_prov_tampered")
 
     return count
 
@@ -1694,6 +1787,8 @@ def _run_live_gpu_flow(prereg: dict[str, Any], single_arm: str | None = None, ph
         existing["prereg_sha256"] = prereg_sha
         existing["post_teardown_alloc_bytes"] = alloc_after
         existing["post_exit_nvidia_smi_mib"] = gpu_mib
+        if arm_k == "arm3_inverted_matched_null":
+            existing["arm3_schedule_provenance"] = {"legacy_executed": False, "spec_sha256": arm3_spec_sha256(False)}
         cbytes = canonical_json_bytes(existing)
         _atomic_write_bytes_nofollow(cpath, cbytes)
         manifest["files_sha256"][cpath.name] = hashlib.sha256(cbytes).hexdigest()
@@ -1708,14 +1803,20 @@ def _run_live_gpu_flow(prereg: dict[str, Any], single_arm: str | None = None, ph
 
     _atomic_write_bytes_nofollow(manifest_path, canonical_json_bytes(manifest))
     quality = {arm_k: strict_json_loads(_read_regular_bytes_nofollow(cache_dir / f"{arm_k}.json"))["quality"] for arm_k in all_arms}
-    return _finalize_verdict(prereg, quality, nvml_res, alloc_after, gpu_mib)
+    arm3_provenance = strict_json_loads(_read_regular_bytes_nofollow(cache_dir / "arm3_inverted_matched_null.json")).get("arm3_schedule_provenance")
+    return _finalize_verdict(prereg, quality, nvml_res, alloc_after, gpu_mib, arm3_provenance)
 
 
-def _finalize_verdict(prereg: dict[str, Any], quality: dict[str, Any], nvml_res: dict[str, Any], alloc_after: int, gpu_mib: int) -> dict[str, Any]:
+def _finalize_verdict(prereg: dict[str, Any], quality: dict[str, Any], nvml_res: dict[str, Any], alloc_after: int, gpu_mib: int, arm3_provenance: Any) -> dict[str, Any]:
     anc = prereg["immutable_anchors"]
     r5_cnt = run_r5_must_fail_probes(prereg)
     hyg = scan_track_hygiene(TRACK_DIR)
-    fps = {k: compute_arm_footprint_exact_q(k) for k in ("arm0_bf16_ref", "arm1_uniform_siliquant", "arm2_lamq_siliquant", "arm3_inverted_matched_null")}
+    arm3_legacy = verify_arm3_schedule_provenance(arm3_provenance)
+    devs = derive_arm3_protocol_deviations(arm3_legacy)
+    fps = {
+        k: compute_arm_footprint_exact_q(k, legacy_executed=(arm3_legacy and k == "arm3_inverted_matched_null"))
+        for k in ("arm0_bf16_ref", "arm1_uniform_siliquant", "arm2_lamq_siliquant", "arm3_inverted_matched_null")
+    }
     verdict: dict[str, Any] = {
         "experiment": prereg["experiment"],
         "prereg_sha256": payload_sha256(prereg),
@@ -1725,7 +1826,7 @@ def _finalize_verdict(prereg: dict[str, Any], quality: dict[str, Any], nvml_res:
         "quality": quality,
         "arm2_core_nvml_telemetry": nvml_res,
         "energy_disclaimer": prereg["governance"]["energy_disclaimer"],
-        "protocol_deviations": [],
+        "protocol_deviations": devs,
         "hygiene": hyg,
         "r5_probes_blocked": r5_cnt,
         "post_teardown_alloc_bytes": alloc_after,
@@ -1771,6 +1872,7 @@ def _check_flow(prereg: dict[str, Any]) -> dict[str, Any]:
     _require(test_py.is_file(), "MISSING_TEST_SUITE", "missing test_s240_cpu.py")
     scan_python_ast_self(test_py)
     r5_cnt = run_r5_must_fail_probes(prereg)
+    _require(_require_strict_int(verdict.get("r5_probes_blocked"), "R5_CNT", "verdict r5_probes_blocked") == r5_cnt, "R5_CNT_SYNC", "STAGE1_VERDICT.json r5_probes_blocked != live R5 count")
     return {"mode": "check", "status": "PASS", "r5_probes_blocked": r5_cnt, "hygiene": hyg, "ast": ast_res}
 
 
@@ -1795,8 +1897,8 @@ def main() -> int:
         res = _run_live_gpu_flow(prereg, single_arm=args.arm, phase=args.phase)
     elif args.finalize_from_cache:
         cache_dir = HOME_DIR / ".cache" / "s240_arms"
-        quality, nvml_res, alloc_after, gpu_mib = _load_and_validate_cache_bundle(cache_dir, prereg)
-        res = _finalize_verdict(prereg, quality, nvml_res, alloc_after, gpu_mib)
+        quality, nvml_res, alloc_after, gpu_mib, arm3_provenance = _load_and_validate_cache_bundle(cache_dir, prereg)
+        res = _finalize_verdict(prereg, quality, nvml_res, alloc_after, gpu_mib, arm3_provenance)
     else:
         res = _check_flow(prereg)
     sys.stdout.write(canonical_json_bytes(res).decode("utf-8"))

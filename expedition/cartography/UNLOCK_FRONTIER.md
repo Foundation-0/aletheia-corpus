@@ -382,3 +382,20 @@
 | `D2 #3` | `U-1,U-2` | **Pillar A `SiliStack`: `Silqing-2.1` hybrid sensitivity (`3.0–3.5 bpw` `L0..5` + `6b–8b` `v_proj`/`o_proj` & top-`8K` `lm_head`, avoiding `S240` `2b` WT2 cliff) (`EXP-Q117b`)** | `p=9/10, G=25/8, C=5/2` | **`9/8` (`1.1250`)** | `KILL_IF`: `WT2` NLL regression `> +0.02` nats vs `Silqing-2.0` or `SECDED` parity failure |
 | `D1 #4` | `U-4` | **Pillar B `Foundation-0`: `math0` PR `#1` (`153` Lean results) `OEIS-frontier/A278212` LP-dual + `A127755`/`A127767` pure-`Init` extraction (`EXP-Q116c`)** | `p=9/10, G=5/2, C=2/1` | **`9/8` (`1.1250`)** | `KILL_IF`: Fails `lake build` without Mathlib or `aletheia audit-check --lean-audit` |
 | `D1 #5` | `U-4` | **Pillar A `SiliStack`: Remediate `Track S240` `R2-M1` (`legacy_executed` provenance in `cache_manifest.json`) & rerun live GPU teardown (`EXP-S240-R3`)** | `p=19/20, G=2/1, C=1/1` | **`19/10` (`1.9000`)** | `KILL_IF`: `--finalize-from-cache` drops `protocol_deviations` or `post_teardown_alloc_bytes != 0` |
+
+## 20. Pass 104 Hyperspheric Fold Frontier (Wave-31/32/33 Continuum Revival, `LOCK-C1..C16`, `STRIKE-0..6`, `SOP-23`/`CS-32`)
+
+Canonical lock registry `LOCK-C1..C16` and convergences (A)–(E) are recorded in `UNIFIED_OPERATOR_ATLAS.md` §6.117; queue preregistrations are `EXP-Q118a..g`. Every card below requires the exact-`Q` oracle kill-gate to pass **before** Lean compilation, and blinded independent verification before any `SOP-23` upstream submission or `N2` tag (`Law-4`).
+
+| Depth / Rank | `SOP-22` Class | Unlock Card (`S -> M -> D` / Target) | Locks | Falsifiable Stage-1 / Release Kill Gate |
+|---|---|---|---|---|
+| `D1 #0` | `U-2,U-4` | **`STRIKE-0` Schur–Steklov `pi` Galois descent (`EXP-Q118a`) -> `Foundation-0/continuum` + `SOP-23` crown-portal upstream** | `C1,C4` | `KILL_IF`: classical-axiom leak, oracle/Lean disagreement (even `N<=24`), or `N=12` row/sum mismatch |
+| `D1 #1` | `U-2,U-4` | **`STRIKE-1` 4-design Zener + `V120` `pi`-defect + `V720` covering + `F_16` Hall classification (`EXP-Q118b`)** | `C5,C10` | `KILL_IF`: Bernstein cert `>=30 s`/`<10x`; all-Hall failure pivots to 16D no-go; beaten `V720` vertex publishes true radius |
+| `D1 #2` | `U-1,U-4` | **`STRIKE-2` `Q(i)` Kähler–Schur SOS + Berry leakage + `CholeskyDD` + Gate-5 functor (`EXP-Q118c`)** | `C1,C12,C7` | `KILL_IF`: no nonzero-leakage singular witness; `>60 s` at `n=16`; prior-art hit downgrades to `N1` |
+| `D1 #3` | `U-1,U-3` | **`STRIKE-3` Bruhat–Tits RG dichotomy + `k`-jet rigidity + conic Bregman (`EXP-Q118d`)** | `C14,C4,C3` | `KILL_IF`: pre-Lean oracle deviates from resistance law; any copied non-commercial line; Bernstein sign failure |
+| `D2 #4` | `U-1,U-5` | **`STRIKE-4` Strassen catalysis + 3-regime bath + `BetTree` DSI (`EXP-Q118e`)** | `C13,C6,C1` | `KILL_IF`: surrogate hitting rate `>5%`; detection power `<0.90`; axiom leak |
+| `D2 #5` | `U-2,U-4` | **`STRIKE-5` Boltzmann/peeling/`4N/7`/CAR algebraic bundle (`EXP-Q118f`)** | `C2,C7,C8a,C15` | `KILL_IF`: base case exceeds `4N/7`; finite-`decide` fallback; peeling bound failure |
+| `D1 #6` | `U-4,U-5` | **`STRIKE-6` Non-vacuous hypergraph + `FarkasHorizon` + Tier-A→B bridge + 4 live verdicts (`EXP-Q118g`)** | `C11,C7,C9,C16` | `KILL_IF`: fixture edge disagreement; forged-stub acceptance; horizon certification failure |
+| `D2 #7` | `U-4` | **`SOP-23`/`CS-32` propagation PR into `Foundation-0/aletheia` + 12-repo upstream plan (Grand Synthesis §7)** | `C11,C16` | `KILL_IF`: any upstream item filed before blinded verification, license/toolchain mismatch, or vendored code across a legal wall |
+
+**Exact invariants carried as frontier anchors:** `A_N` Galois-descent set `{2,4,6,8,12}` (`N=12` maximal ring); `V120` split `theta_pack/pi = 1/10 in Q` vs `theta_cov/pi notin Q` (`4y^2+2y-11=0`); Zador `1/(d+2)`; Chern `(1/2pi)∬Omega in Z`; Zener `alpha = 3 beta`.

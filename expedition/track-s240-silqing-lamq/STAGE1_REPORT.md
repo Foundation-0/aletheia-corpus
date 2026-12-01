@@ -24,7 +24,7 @@
 
 - **Arm 2 Core-Only NVML (`scope=arm2_core_only`, NOT full 4-arm run):** `avg_power=62.04 W`, `energy_j_per_tok=1.6590`, `energy_tok_per_j=0.6028`, `energy_wh_run=8.088917 Wh`, `max_temp=76.0 C`, `nvml_api_ok_samples=46025`, `nvml_api_fail_cnt=0`, `unk_throttle=0`.
 - **Mandatory Energy Disclaimer:** Energy readings are not guaranteed to be consistent due to uncontrollable variables (thermal state, ambient temperature, fan curve, and dynamic power limits).
-- **Hygiene & R5:** `R5 probes blocked=41`, `weights=0`, `elf=0`, `pycache=0`, `home_leaks=0`, `post_teardown_alloc_bytes=None`, `post_exit_nvidia_smi_mib=2`.
+- **Hygiene & R5:** `R5 probes blocked=48`, `weights=0`, `elf=0`, `pycache=0`, `home_leaks=0`, `post_teardown_alloc_bytes=None`, `post_exit_nvidia_smi_mib=2`.
 
 ## 4. Protocol Deviations (Executed S240 vs `PREREGISTRATION.json`)
 

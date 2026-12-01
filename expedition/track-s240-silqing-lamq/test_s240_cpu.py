@@ -6,6 +6,7 @@ from __future__ import annotations
 import math
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 
 sys.dont_write_bytecode = True
@@ -46,6 +47,40 @@ class TestS240Cpu(unittest.TestCase):
         self.assertEqual(spec["attn_bits"]["k_proj"], (6, 32))
         self.assertEqual(spec["lm_head_tiers"][0], (0, 68986, 2, 256))
         self.assertEqual(spec["lm_head_tiers"][-1], (191866, s240.UNPADDED_VOCAB, 8, 32))
+
+    def test_arm3_cache_provenance_fails_closed(self) -> None:
+        with self.assertRaises(s240.GateError) as cm:
+            s240.verify_arm3_schedule_provenance(None)
+        self.assertEqual(cm.exception.code, "CACHE_ARM3_PROVENANCE_MISSING")
+        with self.assertRaises(s240.GateError) as cm:
+            s240.verify_arm3_schedule_provenance({"legacy_executed": True, "spec_sha256": "0" * 64})
+        self.assertEqual(cm.exception.code, "CACHE_ARM3_PROVENANCE_MISMATCH")
+        for legacy in (False, True):
+            prov = {"legacy_executed": legacy, "spec_sha256": s240.arm3_spec_sha256(legacy)}
+            self.assertEqual(s240.verify_arm3_schedule_provenance(prov), legacy)
+        self.assertEqual(s240.derive_arm3_protocol_deviations(False), [])
+        devs = s240.derive_arm3_protocol_deviations(True)
+        self.assertEqual({d["id"] for d in devs}, {"arm3_q_k_proj_swap", "arm3_lm_head_tier_width_reversal"})
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            ok_dir = base / "ok"
+            ok_dir.mkdir()
+            prov = {"legacy_executed": True, "spec_sha256": s240.arm3_spec_sha256(True)}
+            s240._write_synthetic_cache_bundle(ok_dir, self.prereg, prov)
+            _, _, _, _, got_prov = s240._load_and_validate_cache_bundle(ok_dir, self.prereg)
+            self.assertEqual(got_prov, prov)
+            miss_dir = base / "miss"
+            miss_dir.mkdir()
+            s240._write_synthetic_cache_bundle(miss_dir, self.prereg, None)
+            with self.assertRaises(s240.GateError) as cm:
+                s240._load_and_validate_cache_bundle(miss_dir, self.prereg)
+            self.assertEqual(cm.exception.code, "CACHE_ARM3_PROVENANCE_MISSING")
+            tam_dir = base / "tam"
+            tam_dir.mkdir()
+            s240._write_synthetic_cache_bundle(tam_dir, self.prereg, {"legacy_executed": True, "spec_sha256": "0" * 64})
+            with self.assertRaises(s240.GateError) as cm:
+                s240._load_and_validate_cache_bundle(tam_dir, self.prereg)
+            self.assertEqual(cm.exception.code, "CACHE_ARM3_PROVENANCE_MISMATCH")
 
     def test_strict_json_eq_edge_cases(self) -> None:
         self.assertFalse(s240._strict_json_eq(True, 1))

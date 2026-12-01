@@ -81,6 +81,7 @@ EXCLUDED_DIR_NAMES: frozenset[str] = frozenset({
     "repos",
     "private-publish",
     "local_raw_av",
+    "w31_src",
 })
 
 EXCLUDED_TOP_EXPEDITION_DIRS: frozenset[str] = frozenset({
