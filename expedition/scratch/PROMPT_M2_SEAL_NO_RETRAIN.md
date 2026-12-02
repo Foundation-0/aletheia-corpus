@@ -1,0 +1,10 @@
+# Task: Fast Seal M2 (`aletheia-vacuity-radar`) — Fix `safe_read_bytes`, `val`-Threshold Check, Report, & `3x -I` (<= 8 turns, ZERO retrain!)
+
+Work strictly in `$HOME/Projects/expedition` (cwd) as a single autonomous researcher. CPU-only, ZERO model retraining, `WEIGHTS=0` & `ELF=0` in `expedition/`, zero raw `/home/` paths.
+
+## Exact Fixes (<= 8 turns!)
+1. In `track-s254-aletheia-micromodels/m2_vacuity_radar/test_vacuity_radar.py`: fix the `RuntimeError: input too large` in `t_live_metric_reproduction` by raising the safe read cap cleanly (e.g., `8 * 1024 * 1024` for `test_predictions_aligned.jsonl` while keeping `O_NOFOLLOW` + bounded cap!).
+2. Check on **`val` predictions ONLY** whether a slightly tighter `p_vacuous` decision threshold improves `obfuscated` precision (`>= 0.85`) without hurting `val` macro-F1 — if `val` predictions are saved, log both default (`P 0.8075 / R 0.9451 / F1 0.8709`) and `val`-calibrated threshold honestly; otherwise keep `KG-1` marked **honestly** as `PARTIAL (obf-F1 0.8709, lift +0.830 vs B0, obf-P 0.8075 < 0.85 stretch)` — NEVER fudge or tune on `test`!
+3. Rewrite `track-s254-aletheia-micromodels/m2_vacuity_radar/STAGE_M2_REPORT.md` so EVERY number matches `STAGE_M2_VERDICT.json` (`0.6592 MiB`, `3.06/7.23 ms`, `M2 0.9109/0.9928` vs `B0 0.4610` / `B1 0.5130` / `B2 0.4096`, `obf F1 0.8709`, aligned `real_audit_catch n=64 F1 0.7425`, honest `obf-P 0.8075` caveat!).
+4. Run **`3x -I`** (`-I -B`, `-I -O -B`, `-I -B -W error` via `$HOME/.venvs/aletheia-gpu/bin/python3`) on BOTH `test_build_vacuity_corpus.py` and `test_vacuity_radar.py` + `PYTHONPATH=$HOME/Projects/expedition/publish/aletheia-s168-velocity-engine python3 -B -m aletheia audit-check track-s254-aletheia-micromodels/m2_vacuity_radar --safety-scan` + `(cd $HOME/hf-releases/aletheia-micromodels/m2-vacuity-radar && sha256sum -c SHA256SUMS)` — ALL PASS!
+5. Append `S254-M2-V2-VERIFIED` row to `verification/AUDIT_LOG.md` & write `<= 12 line` receipt `scratch/M2_SEAL_RECEIPT.md` with exact `3x -I` count, `audit-check` PASS, `SHA256SUMS` OK, exact metrics, and SHA-256s.

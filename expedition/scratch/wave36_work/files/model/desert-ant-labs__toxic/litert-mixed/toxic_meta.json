@@ -1,0 +1,108 @@
+{
+  "schema": 4,
+  "version": "0.2.2",
+  "model": {
+    "id": "toxic",
+    "variant": "litert-mixed",
+    "runtime": "litert",
+    "weights": "the embedding table at 4-bit in groups of 16 rows, the linear layers at 8-bit"
+  },
+  "graph": {
+    "file": "toxic.tflite",
+    "compute_units": "cpu",
+    "batch": 1,
+    "signature": "serving_default"
+  },
+  "inputs": [
+    {
+      "name": "embeddings",
+      "dtype": "float32",
+      "shape": [
+        1,
+        128,
+        384
+      ]
+    },
+    {
+      "name": "attention_mask",
+      "dtype": "float32",
+      "shape": [
+        1,
+        128
+      ]
+    }
+  ],
+  "table": {
+    "file": "toxic_table.bin",
+    "format": "TXTB",
+    "rows": 256000,
+    "cols": 384,
+    "group": 16,
+    "levels": 16,
+    "lookup": "a text's embeddings are its window's ids' rows in order, the pad id's row where the mask is 0; row r reads palette r // group, value c is palette[index[r, c]]"
+  },
+  "output": {
+    "name": "probabilities",
+    "dtype": "float32",
+    "shape": [
+      1,
+      11
+    ],
+    "heads": [
+      "HATEFUL",
+      "ABUSIVE",
+      "THREAT",
+      "RACE",
+      "RELIGION",
+      "NATIONAL_ETHNIC_ORIGIN",
+      "SEXUAL_ORIENTATION",
+      "GENDER",
+      "DISABILITY",
+      "AGE",
+      "OTHER"
+    ]
+  },
+  "tokenizer": {
+    "file": "toxic_tokenizer.bin",
+    "format": "TXTK",
+    "max_length": 128,
+    "normalizer": null,
+    "bos": 2,
+    "eos": 1,
+    "pad": 0,
+    "unk": 3,
+    "encoding": "bos, the text's pieces cut to max_length - 2, eos, then pad to max_length; the mask is 1 on the real tokens"
+  },
+  "labels": {
+    "content": [
+      "HATEFUL",
+      "ABUSIVE",
+      "THREAT"
+    ],
+    "target": [
+      "RACE",
+      "RELIGION",
+      "NATIONAL_ETHNIC_ORIGIN",
+      "SEXUAL_ORIENTATION",
+      "GENDER",
+      "DISABILITY",
+      "AGE",
+      "OTHER"
+    ]
+  },
+  "thresholds": {
+    "HATEFUL": 0.46,
+    "ABUSIVE": 0.44,
+    "THREAT": 0.35,
+    "RACE": 0.53,
+    "RELIGION": 0.47,
+    "NATIONAL_ETHNIC_ORIGIN": 0.37,
+    "SEXUAL_ORIENTATION": 0.39,
+    "GENDER": 0.45,
+    "DISABILITY": 0.34,
+    "AGE": 0.5,
+    "OTHER": 0.21
+  },
+  "thresholds_from": "the training pool's validation rows, scored by the weights as shipped: the best macro-F1 threshold per head on a 0.01 grid, or 0.5 for a head with fewer than 30 positives or negatives there; an app may override",
+  "disabled_heads": []
+}

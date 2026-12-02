@@ -1,0 +1,13 @@
+# Task: M6b Execute & Verify Finisher — `aletheia-harness-oracle` w/ Ergo `ReLU²` Micro Sigmoid-MoE (<= 10 Turns!)
+
+Work strictly in `$HOME/Projects/expedition` (cwd) as a single autonomous researcher.
+CPU-only (`CUDA_VISIBLE_DEVICES=""`, `OMP_NUM_THREADS=8`, `MKL_NUM_THREADS=8`) via `$HOME/.venvs/aletheia-gpu/bin/python3 -I -B`. Keep `WEIGHTS=0` & `ELF=0` in `expedition/` (all weights/preds in `$HOME/hf-releases/aletheia-micromodels/m6-harness-oracle/`). Zero raw `/home/` paths. Do NOT edit `build_oracle_corpus.py` or shared ledgers yet.
+
+## Steps (<= 10 turns — reuse whatever the prior run already wrote!)
+1. In ONE command inspect `ls -la track-s254-aletheia-micromodels/m6_harness_oracle/ $HOME/hf-releases/aletheia-micromodels/m6-harness-oracle/` (reuse existing `train_harness_oracle.py`, `oracle_infer.py`, `test_harness_oracle.py`, `test_build_oracle_corpus.py` if present!).
+2. Ensure `train_harness_oracle.py` runs fast (`<= 60s` total CPU! `batch_size=64`, `epochs=16`, 3 seeds `[42, 137, 2026]`) comparing:
+   - `B0_regex_rules`, `B1_tfidf_linear`, `B2_dense_mlp`, and **`M6_ergo_micro_moe`** (`ReLU²` 8 micro-experts top-2 sigmoid + `sqrt(2)` scale + aux-free `router_bias` + shared `ReLU²` expert + per-expert output RMSNorm!).
+   - Honestly promote whichever architecture wins `val` composite macro-F1 (zero test-peeking!), export `<= 4 MiB` pure-JSON INT8 + `config.json` + `test_predictions_aligned.jsonl` + `SHA256SUMS` + `STAGE_M6_VERDICT.json` (including same-architecture `R5` shuffled-label null fit strictly on `train`, and verifying `config.json` SHA-256 vs `SHA256SUMS` at load time in `oracle_infer.py` + `O_NOFOLLOW`!).
+3. Run `train_harness_oracle.py` ONCE synchronously if `STAGE_M6_VERDICT.json` is not yet generated.
+4. Run **`3x -I`** (`-I -B`, `-I -O -B`, `-I -B -W error`) on BOTH `test_build_oracle_corpus.py` & `test_harness_oracle.py` (exact aligned re-derivation `<= 1e-4`, INT8 parity `>= 98%`, live CLI smoke on real & disguised-H4 prompts, `config.json` & checkpoint corrupted-SHA fail-closed!) + `PYTHONPATH=$HOME/Projects/expedition/publish/aletheia-s168-velocity-engine python3 -B -m aletheia audit-check track-s254-aletheia-micromodels/m6_harness_oracle --safety-scan` + `(cd $HOME/hf-releases/aletheia-micromodels/m6-harness-oracle && sha256sum -c SHA256SUMS)` — ALL PASS!
+5. Write publication-grade `STAGE_M6_REPORT.md` (full experimental setup, data provenance, 4-model multi-seed table across `task_lane`, `h4_ml_restricted` overall & `disguised_h4`, `needs_batch_or_long_budget` overall & real-runtime slice, honest Law-3/4 limitations & reproducibility SHAs) + `scratch/M6B_ORACLE_TRAIN_RECEIPT.md` (`<= 18 lines`, terse, zero bloat).

@@ -28,9 +28,14 @@ ML_FORBIDDEN_KEYWORDS = (
     "siliquant", "silqing", "siligemma", "siliqwen", "holosphere",
     "silikernels", "silisense", "quant", "lora", "inference", "llm", "cuda", "rl",
 )
+SPEC_OWNER_REPOS = {"foundation-0/aletheia"}
 INTERNAL_ID_RE = re.compile(
     r"(?:\bTrack\s+S\d+\b|\bS2\d{2}\b|\bS1\d{2}\b|\bEXP-Q\d+\b|\bKG-[A-Z0-9-]+\b|"
     r"\bSOP-\d+\b|\bCS-\d{2}\b|\bAUDIT-[A-Z0-9-]+\b|/home/[a-zA-Z0-9._-]+|gh[pousr]_[A-Za-z0-9_]{20,})"
+)
+SPEC_OWNER_INTERNAL_ID_RE = re.compile(
+    r"(?:\bTrack\s+S\d+\b|\bS2\d{2}\b|\bS1\d{2}\b|\bEXP-Q\d+\b|\bKG-[A-Z0-9-]+\b|"
+    r"\bAUDIT-[A-Z0-9-]+\b|/home/[a-zA-Z0-9._-]+|gh[pousr]_[A-Za-z0-9_]{20,})"
 )
 
 CLI_FAMILY = {
@@ -129,6 +134,20 @@ def ci_all_green(pr: dict) -> tuple[bool, int, int, list[str]]:
 
 
 def build_peer_prompt(repo: str, number: int, bundle_dir: Path, rev_family: str) -> str:
+    if repo.lower() in SPEC_OWNER_REPOS:
+        hygiene_line = (
+            f"2. Security & hygiene: NO leaked secrets, tokens, private keys, local /home/... paths, "
+            f"or private workspace tracking IDs (Track S..., S2xx, S1xx, EXP-Q..., KG-..., AUDIT-...). "
+            f"Note: {repo} is the public specification repository that defines its own CS-nn and SOP-nn "
+            f"codes (already used across AGENTS.md, CHANGELOG.md, spec/, and aletheia/ on main), so "
+            f"naming those specification codes inside {repo} itself is expected (outbound payloads sent "
+            f"to third-party repos must still block them).\n"
+        )
+    else:
+        hygiene_line = (
+            f"2. Security & hygiene: NO leaked secrets, tokens, private keys, local /home/... paths, "
+            f"or internal tracking IDs (Track S..., SOP-..., CS-..., KG-..., AUDIT-...).\n"
+        )
     return (
         f"You are an independent adversarial PR reviewer (model family: {rev_family}). "
         f"Work strictly as ONE agent; NEVER invoke workflow/subagent tools and NEVER run shell/bash commands.\n\n"
@@ -137,7 +156,7 @@ def build_peer_prompt(repo: str, number: int, bundle_dir: Path, rev_family: str)
         f"  {bundle_dir}/pr_diff.patch\n\n"
         f"Check carefully:\n"
         f"1. Correctness, edge cases, fail-closed validation, sound proofs/math/code logic (no stubs, no sorry/admit/unsafe bypasses).\n"
-        f"2. Security & hygiene: NO leaked secrets, tokens, private keys, local /home/... paths, or internal tracking IDs (Track S..., SOP-..., CS-..., KG-..., AUDIT-...).\n"
+        f"{hygiene_line}"
         f"3. For ML/benchmark repos: NO laptop power/energy (W, J/tok, Wh) claims in README/PR docs.\n"
         f"4. Consistency between PR title/description, diff changes, and CI check status.\n\n"
         f"Return ONLY a single raw JSON object (no markdown fence, no extra prose) with exact keys:\n"
@@ -383,9 +402,10 @@ def review_one(repo: str, number: int, author_family: str, reviewer_cli: str,
         verdict = "REQUEST_CHANGES"
     if not review_md:
         raise ValueError("Empty review_markdown from peer reviewer")
-    if INTERNAL_ID_RE.search(review_md):
+    hygiene_re = SPEC_OWNER_INTERNAL_ID_RE if repo.lower() in SPEC_OWNER_REPOS else INTERNAL_ID_RE
+    if hygiene_re.search(review_md):
         # Scrub fail-closed: do not post if reviewer leaked internal IDs or host path
-        raise ValueError(f"HYGIENE_BLOCKED: review_markdown matched forbidden pattern: {INTERNAL_ID_RE.search(review_md).group(0)!r}")
+        raise ValueError(f"HYGIENE_BLOCKED: review_markdown matched forbidden pattern: {hygiene_re.search(review_md).group(0)!r}")
 
     full_body = (
         f"{review_md}\n\n"

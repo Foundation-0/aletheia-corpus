@@ -1,0 +1,14 @@
+# EXT S247 R2 receipt: StrassenSpectrumDSI closure of R1 Peer A (0C/2H/7M/9L) + Peer B (0C/1H/1M/2L)
+- Licensing (A-H1, B-M2): 21-line MIT `LICENSE`, `ATTRIBUTION.md` (no 2026 preprint), SPDX on all .lean/.py/.toml/.md.
+- IDs (A-H2, B-L3): `Strike4`→`StrassenSpectrumDSI` (dir, namespace, lakefile, manifest); old .py/.md/.lake deleted; scrub clean.
+- Constructive (B-H1): 16 `by_cases`/`Int.le_total` → decidable `if h :`; omega-induced `Classical.choice` in new lemma removed.
+- M1/M3/M6/M7/L4-L8: soundness-only wording, period-2 first-order caveat, classical-channel rescope + renames, 4 determinacy eqs in witness, docstrings fixed.
+- M2: `MatMul22RankCert`, `strassenCert` (proof needs `strassen_mm222_exact_identity`), `rank_cert_spectral_bound`; `hrank` stated as model hypothesis.
+- L8: `z2_asymptotic_amortization_witness` exercises `asymptotic_amortization_sound` in Lean.
+- M4: R5-1 (N×N), R5-2 (N_<=100 setup checks), R5-7 (γ=0 hits strict-contraction gate) rebuilt on genuine objects.
+- M5/B-L4/L1-L3: nested comment+string stripper, 19 word-boundary bans, decl parser (private/protected/@[..]), SHA-256 receipt binding, lake build before axioms, static-only => STATIC_ONLY_UNVERIFIED (exit 2), q<=0 fail-closed, typed inputs.
+- lake build (cold): RC=0, 0 warnings. VerifyAxioms: 292/292 (197 thm + 95 def/inst) ⊆ [propext, Quot.sound]; 85/69/1/137; 0 Classical.choice.
+- verify_strassen_spectrum_dsi.py live: PASS ×3 modes (identical stdout). test_strassen_spectrum_dsi_r5.py: 22/22 groups ×3 modes; 0 __pycache__.
+- aletheia mutate --max-mutants 0 --workers 4: 175/175 killed (100%), null mutant passed.
+- audit-check (clean copy, --safety-scan --include-host-hygiene --lean-audit --allow-project-import StrassenSpectrumDSI): PASS, 0 findings; copy deleted.
+- VERIFICATION_RECEIPT.md: scope per part + SHA-256 of 14 shipped files (verified live by the verifier).

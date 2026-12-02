@@ -1,0 +1,691 @@
+#!/usr/bin/env python3
+"""Tests for the aletheia-hygiene bounded-behavior system (stdlib unittest only).
+
+Run (R4 parity, from the plugin root):
+    python3 -I -B -m unittest discover -s tests -p 'test_context_hygiene.py'
+    python3 -I -O -B -m unittest discover -s tests -p 'test_context_hygiene.py'
+    python3 -I -B -W error -m unittest discover -s tests -p 'test_context_hygiene.py'
+"""
+
+from __future__ import annotations
+
+import ast
+import json
+import os
+import re
+import shutil
+import statistics
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+PLUGIN = Path(__file__).resolve().parent.parent
+HOOKS = PLUGIN / "hooks"
+SCRIPTS = PLUGIN / "scripts"
+sys.path.insert(0, str(HOOKS))
+import hygiene_core as hc  # noqa: E402
+
+COORD = "c0000000-0000-4000-8000-000000000001"
+WORKER = "w0000000-0000-4000-8000-000000000002"
+ROOT = "r0000000-0000-4000-8000-000000000003"
+H3_RE = re.compile(
+    r"^\[HYGIENE-H3 BLOCKED\] Coordinator per-turn inspection budget exhausted \(calls=\d+/2, bytes=\d+/4096\)\. "
+    r"Stop slicing files in @coordinator; synthesize from existing receipts or delegate via scripts/ext_worker_run\.py\.$"
+)
+
+
+class Fixture:
+    def __init__(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory(prefix="hygiene_test_")
+        self.root = Path(self.tmp.name)
+        self.brain = self.root / "brain"
+        self.state = self.root / "state"
+        self.ws = self.root / "ws"
+        (self.ws / "scratch").mkdir(parents=True)
+        self.sg = {}
+        for conv in (COORD, WORKER, ROOT):
+            sg = self.brain / conv / ".system_generated"
+            (sg / "logs").mkdir(parents=True)
+            (sg / "steps").mkdir()
+            (sg / "logs" / "transcript.jsonl").write_text(
+                json.dumps({"step_index": 1, "type": "USER_INPUT", "content": "hi"}) + "\n", encoding="utf-8")
+            self.sg[conv] = sg
+        swarm = self.sg[COORD] / "swarm"
+        swarm.mkdir()
+        (swarm / "swarm.json").write_text(json.dumps({"version": 1, "swarm_id": COORD}), encoding="utf-8")
+        (swarm / "members.json").write_text(json.dumps({"title": "t", "members": {
+            "coordinator": {"conversation_id": COORD, "role": "coordinator"},
+            "w1": {"conversation_id": WORKER, "role": "worker"}}}), encoding="utf-8")
+        (self.sg[COORD] / "subagents").mkdir()
+        (self.sg[COORD] / "subagents" / f"{WORKER}.json").write_text(
+            json.dumps({"conversationId": WORKER, "subagentDescriptor": {"typeName": "worker"}}), encoding="utf-8")
+        w = self.ws
+        (w / "scratch" / "WAVE9_BIG_REPORT.md").write_text("".join(f"report line {i} " + "x" * 60 + "\n" for i in range(200)), encoding="utf-8")
+        (w / "AUDIT_LOG.md").write_text("".join(f"audit {i}\n" for i in range(400)), encoding="utf-8")
+        (w / "big.py").write_text("".join(f"x_{i} = {i}  # padding padding padding\n" for i in range(300)), encoding="utf-8")
+        (w / "small.txt").write_text("".join(f"s{i}\n" for i in range(60)), encoding="utf-8")
+        (w / "AGENTS.md").write_text("".join(f"rule {i}\n" for i in range(60)), encoding="utf-8")
+        (w / "data.json").write_text(json.dumps({f"k{i}": "v" * 40 for i in range(120)}, indent=1), encoding="utf-8")
+        (w / "tiny.json").write_text(json.dumps({f"k{i}": i for i in range(30)}, indent=1), encoding="utf-8")
+        (w / "scratch" / "X_RECEIPT.md").write_text("".join(f"r{i}\n" for i in range(60)), encoding="utf-8")
+        (w / "shot.png").write_bytes(b"\x89PNG" + b"\0" * 9000)
+        (w / "scratch" / "PROMPT_QUANT.md").write_text("Implement 4-bit quantization kernels and an RL reward loop for LoRA post-training.\n", encoding="utf-8")
+        (w / "scratch" / "PROMPT_UI.md").write_text("Polish the Qt Quick settings panel layout and keyboard focus order.\n", encoding="utf-8")
+        (w / "scratch" / "PROMPT_SCOPED.md").write_text("ALETHEIA-SCOPE: systems\nHook harness that forbids quantization code paths.\n", encoding="utf-8")
+        (w / "scratch" / "PROMPT_LEAN.md").write_text("Prove the lemma in pure Lean 4 (Mathlib), no sorry.\n", encoding="utf-8")
+        self.env = {k: v for k, v in os.environ.items() if not k.startswith("ALETHEIA_HYGIENE")}
+        self.env["ALETHEIA_HYGIENE_STATE_DIR"] = str(self.state)
+        self.step = 100
+        self.call = 0
+
+    def close(self) -> None:
+        self.tmp.cleanup()
+
+    def payload(self, conv: str, event: str, tool: str = "", args: dict | None = None, user: str = "do the thing", **extra) -> dict:
+        self.call += 1
+        p = {
+            "conversationId": conv,
+            "transcriptPath": str(self.sg[conv] / "logs" / "transcript.jsonl"),
+            "cwd": str(self.ws),
+            "workspacePaths": [str(self.ws)],
+            "lastUserInput": user,
+            "hookEventName": event,
+        }
+        if tool:
+            p["toolCall"] = {"id": f"call-{self.call}", "name": tool, "args": args or {}}
+            p["stepIdx"] = extra.pop("step", self.step)
+        p.update(extra)
+        return p
+
+    def run_hook(self, script: str, payload: dict, hooks_dir: Path = HOOKS) -> dict:
+        cp = subprocess.run([sys.executable, "-I", "-B", str(hooks_dir / script)], input=json.dumps(payload).encode(),
+                            capture_output=True, env=self.env, timeout=30)
+        if cp.returncode != 0:
+            raise RuntimeError(f"hook rc={cp.returncode}: {cp.stderr.decode()[:400]}")
+        return json.loads(cp.stdout.decode())
+
+    def pre(self, conv: str, tool: str, args: dict, **kw) -> dict:
+        return self.run_hook("context_hygiene_pre.py", self.payload(conv, "PreToolUse", tool, args, **kw))
+
+    def post(self, conv: str, tool: str, args: dict, out_bytes: int, **kw) -> dict:
+        self.step += 2
+        d = self.sg[conv] / "steps" / str(self.step)
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "output.txt").write_bytes(b"y" * (out_bytes - 1) + b"\n")
+        return self.run_hook("context_hygiene_post.py", self.payload(conv, "PostToolUse", tool, args, step=self.step, **kw))
+
+    def reset(self, conv: str, **kw) -> dict:
+        p = self.payload(conv, "PreInvocation", **kw)
+        p.update({"invocationNum": 1, "initialNumSteps": 1})
+        return self.run_hook("context_hygiene_reset.py", p)
+
+    def append_transcript(self, conv: str, entry: dict) -> None:
+        with open(self.sg[conv] / "logs" / "transcript.jsonl", "a", encoding="utf-8") as handle:
+            handle.write(json.dumps(entry) + "\n")
+
+    def state_of(self, conv: str) -> dict:
+        return json.loads((self.state / f"{conv}.json").read_text(encoding="utf-8"))
+
+    def cmd(self, conv: str, command: str, **kw) -> dict:
+        return self.pre(conv, "run_command", {"CommandLine": command}, **kw)
+
+
+class Base(unittest.TestCase):
+    def setUp(self) -> None:
+        self.fx = Fixture()
+        self.fx.reset(COORD)
+
+    def tearDown(self) -> None:
+        self.fx.close()
+
+    def denied(self, out: dict, tag: str) -> None:
+        self.assertEqual(out.get("decision"), "deny", out)
+        self.assertIn(tag, out.get("reason", ""))
+        self.assertTrue(out.get("reason", "").strip(), out)
+
+    def passed(self, out: dict) -> None:
+        # PostToolUse/PreInvocation pass-through is {}; PreToolUse must emit the
+        # explicit policy passthrough decision (agy blank-denies on {} / unknown).
+        self.assertTrue(out == {} or out == hc.passthrough(hc.load_policy()), out)
+
+
+class TestScope(Base):
+    def test_role_detection(self) -> None:
+        pol = hc.load_policy()
+        os.environ.pop("ALETHEIA_HYGIENE_ROLE", None)
+        for conv, role in ((COORD, "coordinator"), (WORKER, "worker"), (ROOT, "root")):
+            self.assertEqual(hc.detect_role(self.fx.payload(conv, "PreToolUse"), pol), role)
+        self.assertEqual(hc.detect_role({"conversationId": COORD}, pol), "root")
+
+    def test_worker_exempt_from_h1_h2_h3(self) -> None:
+        fx = self.fx
+        self.passed(fx.pre(WORKER, "search_web", {"query": "x"}))
+        self.passed(fx.pre(WORKER, "read_file", {"Path": str(fx.ws / "big.py")}))
+        self.passed(fx.cmd(WORKER, "curl -s https://example.org | head"))
+        self.passed(fx.cmd(WORKER, f"sed -n '1,200p' {fx.ws}/scratch/WAVE9_BIG_REPORT.md"))
+        self.passed(fx.pre(WORKER, "read_board", {"limit": 50}))
+        for _ in range(5):
+            self.passed(fx.cmd(WORKER, "cat small.txt"))
+        self.assertEqual(fx.state_of(WORKER)["role"], "worker")
+
+    def test_unswarmed_root_not_enforced_by_default(self) -> None:
+        self.passed(self.fx.pre(ROOT, "search_web", {"query": "x"}))
+        self.passed(self.fx.pre(ROOT, "read_file", {"Path": "big.py"}))
+
+    def test_env_override_forces_role(self) -> None:
+        self.fx.env["ALETHEIA_HYGIENE_ROLE"] = "coordinator"
+        self.denied(self.fx.pre(ROOT, "search_web", {"query": "x"}), "HYGIENE-H2")
+
+
+class TestH1(Base):
+    def test_unbounded_large_blocked(self) -> None:
+        self.denied(self.fx.pre(COORD, "read_file", {"Path": str(self.fx.ws / "big.py")}), "HYGIENE-H1")
+        self.denied(self.fx.pre(COORD, "read_file", {"Path": "big.py", "StartLine": 5}), "HYGIENE-H1")
+
+    def test_span_over_40_blocked(self) -> None:
+        self.denied(self.fx.pre(COORD, "read_file", {"Path": "big.py", "StartLine": 1, "EndLine": 41}), "span 41L > 40L")
+        self.passed(self.fx.pre(COORD, "read_file", {"Path": "big.py", "StartLine": 1, "EndLine": 40}))
+
+    def test_json_encoded_args(self) -> None:
+        self.denied(self.fx.pre(COORD, "read_file", {"Path": json.dumps(str(self.fx.ws / "big.py")), "StartLine": "1", "EndLine": "60"}), "HYGIENE-H1")
+
+    def test_wide_report_over_20_blocked(self) -> None:
+        self.denied(self.fx.pre(COORD, "read_file", {"Path": "scratch/WAVE9_BIG_REPORT.md", "StartLine": 1, "EndLine": 21}), "wide ledger")
+        self.passed(self.fx.pre(COORD, "read_file", {"Path": "scratch/WAVE9_BIG_REPORT.md", "StartLine": 1, "EndLine": 20}))
+
+    def test_wide_agents_md_and_large_json(self) -> None:
+        self.fx.reset(COORD, user="turn agents")
+        self.denied(self.fx.pre(COORD, "read_file", {"Path": "AGENTS.md", "StartLine": 1, "EndLine": 25}, user="turn agents"), "wide ledger")
+        self.denied(self.fx.pre(COORD, "read_file", {"Path": "AGENTS.md"}, user="turn agents"), "wide ledger")
+        self.denied(self.fx.pre(COORD, "read_file", {"Path": "data.json", "StartLine": 1, "EndLine": 30}, user="turn agents"), "wide ledger")
+        self.passed(self.fx.pre(COORD, "read_file", {"Path": "tiny.json", "StartLine": 1, "EndLine": 30}, user="turn agents"))
+
+    def test_small_receipt_and_images_allowed(self) -> None:
+        self.passed(self.fx.pre(COORD, "read_file", {"Path": "scratch/X_RECEIPT.md"}))
+        for _ in range(4):
+            self.passed(self.fx.pre(COORD, "read_file", {"Path": "shot.png"}))
+        self.assertEqual(self.fx.state_of(COORD)["turn_inspections"], 1)
+
+
+class TestH2(Base):
+    def test_search_web_blocked(self) -> None:
+        self.denied(self.fx.pre(COORD, "search_web", {"query": "dolphin clicks"}), "HYGIENE-H2")
+
+    def test_network_and_gh_blocked(self) -> None:
+        for c in ("curl -s https://x.org/a.json", "wget -q https://x.org", "hf datasets ls foo", "huggingface-cli download a/b",
+                  "gh api repos/a/b/pulls", "gh pr view 12 --json body", "gh repo view a/b", "gh issue view 3", "gh search repos lean",
+                  "X=$(curl -s https://x.org) && echo ok", "timeout 30 env A=1 curl https://x.org"):
+            self.denied(self.fx.cmd(COORD, c), "HYGIENE-H2")
+
+    def test_report_slicing_blocked(self) -> None:
+        r = "scratch/WAVE9_BIG_REPORT.md"
+        for c in (f"sed -n '1,20p' {r}", f'R="$HOME/x"; R2="{self.fx.ws}/{r}"; grep -n "^## " "$R2" | cut -c1-160',
+                  "awk 'NR<5' AUDIT_LOG.md", "jq . scratch/run_LOG.md", "tail -n 50 AUDIT_LOG.md", f"cat {r}",
+                  "cat big.py", "rg foo AUDIT_LOG.md"):
+            self.denied(self.fx.cmd(COORD, c, user=c), "HYGIENE-H2")
+
+    def test_bounded_report_reads_allowed(self) -> None:
+        self.passed(self.fx.cmd(COORD, "tail -n 8 AUDIT_LOG.md | cut -c1-160", user="a"))
+        self.passed(self.fx.cmd(COORD, "grep -c audit AUDIT_LOG.md", user="b"))
+        self.passed(self.fx.cmd(COORD, "sed -i 's/a/b/' AUDIT_LOG.md", user="c"))
+
+    def test_inline_python(self) -> None:
+        self.denied(self.fx.cmd(COORD, "python3 -c 'import json\nprint(1)'"), "multi-line `python3 -c`")
+        self.passed(self.fx.cmd(COORD, "python3 -c 'print(1)'"))
+
+    def test_allowlist_never_blocked_nor_counted(self) -> None:
+        fx = self.fx
+        fx.cmd(COORD, "cat small.txt")
+        fx.cmd(COORD, "ls scratch")
+        allowed = (
+            f"python3 -I -B $HOME/.gemini/config/plugins/aletheia-research/scripts/ext_worker_run.py --cli qwen --prompt scratch/PROMPT_QUANT.md --log scratch/q.log --receipt scratch/Q_RECEIPT.md",
+            "python3 -I -B scripts/reanchor_receipt.py",
+            "python3 -I -B scripts/host_resource_guard.py --status",
+            'EXP="$HOME/x"\nPROMPT="scratch/PROMPT_QUANT.md"\nLOG="scratch/q.log"\nPYTHONDONTWRITEBYTECODE=1 qwen -m qwen4-max --approval-mode yolo -o stream-json -p "$(cat "$PROMPT")" > "$LOG" 2>&1',
+            'nohup vibe --prompt-file scratch/PROMPT_UI.md --trust &> scratch/v.log &',
+            "hyprctl monitors -j", "grim -o DP-3 /tmp/s.png", "aletheion-brightness-sync --apply", "aletheion-display status",
+            "pkill -x qwen", "systemctl --user status foo", "nvidia-smi --query-gpu=memory.used --format=csv", "pgrep -af qwen",
+            'ps -eo pid,etime,comm | grep -E "qwen|node" | head -n 5', "sha256sum AUDIT_LOG.md scratch/WAVE9_BIG_REPORT.md", "wc -c AUDIT_LOG.md",
+        )
+        for c in allowed:
+            self.passed(fx.cmd(COORD, c))
+        self.assertEqual(fx.state_of(COORD)["turn_inspections"], 2)
+
+    def test_shell_wrappers_and_continuations_analyzed(self) -> None:
+        r = "scratch/WAVE9_BIG_REPORT.md"
+        self.denied(self.fx.cmd(COORD, f"bash -c 'sed -n \"86,126p\" {r} | cut -c1-160'"), "HYGIENE-H2")
+        self.denied(self.fx.cmd(COORD, "eval 'curl -s https://x.org'"), "HYGIENE-H2")
+        self.denied(self.fx.cmd(COORD, "cd scratch && \\\n  qwen -m qwen4-max \\\n  -p \"$(cat PROMPT_UI.md)\""), "stdout streaming")
+        self.passed(self.fx.cmd(COORD, "bash -lc 'hyprctl monitors -j | jq -r .[].name'"))
+
+    def test_pipeline_bounded_ledger_grep_allowed_and_counted(self) -> None:
+        self.passed(self.fx.cmd(COORD, "grep -n audit AUDIT_LOG.md | tail -n 3 | cut -c1-160"))
+        self.denied(self.fx.cmd(COORD, "grep -n audit AUDIT_LOG.md | tail -n 30", user="x"), "HYGIENE-H2")
+        self.assertEqual(self.fx.state_of(COORD)["turn_inspections"], 0)
+
+    def test_inline_python_heredoc_counts_as_inspection(self) -> None:
+        self.passed(self.fx.cmd(COORD, "python3 - <<'PY'\nprint(open('small.txt').read())\nPY"))
+        self.assertEqual(self.fx.state_of(COORD)["turn_inspections"], 1)
+
+    def test_worker_cli_help_is_not_a_launch(self) -> None:
+        self.passed(self.fx.cmd(COORD, "muse exec --help 2>&1 | head -n 20"))
+
+    def test_worker_cli_without_redirect_blocked(self) -> None:
+        self.denied(self.fx.cmd(COORD, 'qwen -m qwen4-max -p "$(cat scratch/PROMPT_UI.md)"'), "stdout streaming")
+
+    def test_write_file_prompt_never_blocked(self) -> None:
+        for _ in range(3):
+            self.fx.cmd(COORD, "cat small.txt")
+        self.passed(self.fx.pre(COORD, "write_file", {"Path": "scratch/PROMPT_NEW.md", "Content": "x" * 9000}))
+        self.passed(self.fx.pre(COORD, "write_file", {"Path": "scratch/BRIEF_NEW.md", "Content": "y"}))
+        self.passed(self.fx.pre(COORD, "edit_file", {"Path": "scratch/PROMPT_NEW.md", "OldString": "a", "NewString": "b"}))
+
+    def test_worker_launches_do_not_consume_budget(self) -> None:
+        fx = self.fx
+        launch = ("python3 -I -B scripts/ext_worker_run.py --cli qwen --prompt scratch/PROMPT_QUANT.md "
+                  "--log scratch/q.log --receipt scratch/Q_RECEIPT.md")
+        redirected = 'qwen -m qwen4-max -p "$(cat scratch/PROMPT_UI.md)" > scratch/q.log 2>&1'
+        for _ in range(4):
+            self.passed(fx.cmd(COORD, launch))
+            self.passed(fx.cmd(COORD, redirected))
+        self.assertEqual(fx.state_of(COORD)["turn_inspections"], 0)
+        self.assertEqual(fx.state_of(COORD)["turn_bytes"], 0)
+
+
+class TestH3(Base):
+    def test_third_inspection_blocked(self) -> None:
+        fx = self.fx
+        self.passed(fx.cmd(COORD, "cat small.txt"))
+        self.passed(fx.pre(COORD, "read_file", {"Path": "big.py", "StartLine": 1, "EndLine": 10}))
+        out = fx.pre(COORD, "read_file", {"Path": "big.py", "StartLine": 11, "EndLine": 20})
+        self.denied(out, "calls=2/2")
+        self.assertRegex(out["reason"], H3_RE)
+        self.denied(fx.cmd(COORD, "ls -la"), "HYGIENE-H3")
+
+    def test_byte_budget_blocks(self) -> None:
+        fx = self.fx
+        args = {"Path": "big.py", "StartLine": 1, "EndLine": 30}
+        self.passed(fx.pre(COORD, "read_file", args))
+        fx.post(COORD, "read_file", args, 4120)
+        out = fx.pre(COORD, "read_file", {"Path": "big.py", "StartLine": 31, "EndLine": 40})
+        self.denied(out, "calls=1/2, bytes=4120/4096")
+        self.assertRegex(out["reason"], H3_RE)
+
+    def test_user_turn_resets_budget(self) -> None:
+        fx = self.fx
+        fx.cmd(COORD, "cat small.txt")
+        fx.cmd(COORD, "cat small.txt")
+        self.denied(fx.cmd(COORD, "cat small.txt"), "HYGIENE-H3")
+        fx.append_transcript(COORD, {"step_index": 500, "type": "USER_INPUT", "content": "do the thing"})
+        self.passed(fx.reset(COORD))
+        self.assertEqual(fx.state_of(COORD)["turn_inspections"], 0)
+        self.passed(fx.cmd(COORD, "cat small.txt"))
+
+    def test_last_user_input_change_resets_in_pre(self) -> None:
+        fx = self.fx
+        fx.cmd(COORD, "cat small.txt")
+        fx.cmd(COORD, "cat small.txt")
+        self.denied(fx.cmd(COORD, "cat small.txt"), "HYGIENE-H3")
+        self.passed(fx.cmd(COORD, "cat small.txt", user="a brand new prompt"))
+
+    def test_user_prompt_submit_event_resets(self) -> None:
+        fx = self.fx
+        fx.cmd(COORD, "cat small.txt")
+        fx.cmd(COORD, "cat small.txt")
+        p = fx.payload(COORD, "UserPromptSubmit")
+        fx.run_hook("context_hygiene_reset.py", p)
+        self.assertEqual(fx.state_of(COORD)["turn_inspections"], 0)
+
+    def test_compaction_resets_session(self) -> None:
+        fx = self.fx
+        args = {"Path": "big.py", "StartLine": 1, "EndLine": 5}
+        fx.pre(COORD, "read_file", args)
+        fx.post(COORD, "read_file", args, 900)
+        self.assertEqual(fx.state_of(COORD)["session_bytes"], 900)
+        fx.append_transcript(COORD, {"step_index": 600, "type": "CHECKPOINT", "content": "<CONTEXT_SUMMARY>..."})
+        fx.reset(COORD)
+        st = fx.state_of(COORD)
+        self.assertEqual(st["session_bytes"], 0)
+        self.assertEqual(st["turn_bytes"], 900)
+
+    def test_read_board_cap(self) -> None:
+        fx = self.fx
+        self.denied(fx.pre(COORD, "read_board", {"limit": "5", "since": "10"}), "HYGIENE-RB")
+        self.denied(fx.pre(COORD, "read_board", {"since": 10}), "HYGIENE-RB")
+        self.denied(fx.pre(COORD, "read_board", {"seqs": [1, 2, 3]}), "HYGIENE-RB")
+        self.passed(fx.pre(COORD, "read_board", {"limit": 2}))
+        self.passed(fx.pre(COORD, "read_board", {"limit": 10, "seqs": [4, 5]}))
+
+
+class TestPostWatermarks(Base):
+    def test_quiet_on_small_calls(self) -> None:
+        args = {"Path": "big.py", "StartLine": 1, "EndLine": 5}
+        self.fx.pre(COORD, "read_file", args)
+        self.passed(self.fx.post(COORD, "read_file", args, 300))
+        self.passed(self.fx.reset(COORD))
+
+    def test_turn_and_session_pings_once(self) -> None:
+        fx = self.fx
+        args = {"Path": "big.py", "StartLine": 1, "EndLine": 5}
+        fx.pre(COORD, "read_file", args)
+        fx.post(COORD, "read_file", args, 3100)
+        out = fx.reset(COORD)
+        msg = out["injectSteps"][0]["systemMessage"]["systemMessage"]
+        self.assertTrue(msg.startswith("[HYGIENE-WATERMARK] turn inspection 3100/4096 B (75%)"), msg)
+        self.assertEqual(msg.count("\n"), 0)
+        self.passed(fx.reset(COORD))
+        fx.post(COORD, "run_command", {"CommandLine": "python3 -I -B scripts/reanchor_receipt.py"}, 100_000)
+        msg = fx.reset(COORD)["injectSteps"][0]["systemMessage"]["systemMessage"]
+        self.assertIn(">= 100000 B", msg)
+        fx.post(COORD, "run_command", {"CommandLine": "python3 -I -B scripts/reanchor_receipt.py"}, 60_000)
+        msg = fx.reset(COORD)["injectSteps"][0]["systemMessage"]["systemMessage"]
+        self.assertIn("/compact", msg)
+        self.passed(fx.reset(COORD))
+        self.assertLess(fx.state_of(COORD)["turn_bytes"], 4096 + 3100)
+
+
+class TestH4(Base):
+    def launch(self, prompt: str, cli: str = "claude") -> str:
+        return (f'PROMPT="{self.fx.ws}/scratch/{prompt}"\nLOG="{self.fx.ws}/scratch/c.log"\n'
+                f'PYTHONDONTWRITEBYTECODE=1 {cli} -p --model claude-opus-5-5 --effort high "$(cat "$PROMPT")" > "$LOG" 2>&1')
+
+    def test_claude_on_quant_blocked(self) -> None:
+        self.denied(self.fx.cmd(COORD, self.launch("PROMPT_QUANT.md")), "HYGIENE-H4")
+        self.denied(self.fx.cmd(WORKER, self.launch("PROMPT_QUANT.md")), "HYGIENE-H4")
+        self.denied(self.fx.cmd(COORD, 'claude -p "tune the GRPO reward for the policy" > x.log 2>&1'), "HYGIENE-H4")
+
+    def test_claude_on_ui_systems_lean_allowed(self) -> None:
+        for p in ("PROMPT_UI.md", "PROMPT_SCOPED.md", "PROMPT_LEAN.md"):
+            self.passed(self.fx.cmd(COORD, self.launch(p)))
+
+    def test_qwen_on_quant_allowed(self) -> None:
+        self.passed(self.fx.cmd(COORD, self.launch("PROMPT_QUANT.md", cli="qwen").replace("--model claude-opus-5-5 --effort high ", "")))
+
+    def test_ext_worker_run_claude_quant_blocked_by_hook(self) -> None:
+        c = f"python3 -I -B scripts/ext_worker_run.py --cli claude --prompt {self.fx.ws}/scratch/PROMPT_QUANT.md --log x.log"
+        self.denied(self.fx.cmd(COORD, c), "HYGIENE-H4")
+
+    def test_unverifiable_prompt_fails_closed(self) -> None:
+        self.denied(self.fx.cmd(COORD, 'claude -p "$(cat "$UNKNOWN_PROMPT")" > x.log 2>&1'), "unverifiable")
+
+    def test_claude_inside_bash_c_and_stdin_prompt(self) -> None:
+        self.denied(self.fx.cmd(WORKER, f"bash -c 'claude -p < {self.fx.ws}/scratch/PROMPT_QUANT.md > o.log 2>&1'"), "HYGIENE-H4")
+        self.passed(self.fx.cmd(WORKER, f"claude -p --max-turns 9 < {self.fx.ws}/scratch/PROMPT_UI.md > o.log 2>&1"))
+
+
+class TestExtWorkerRun(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory(prefix="ewr_test_")
+        self.d = Path(self.tmp.name)
+        self.bin = self.d / "bin"
+        self.bin.mkdir()
+        fake = self.bin / "qwen"
+        fake.write_text(
+            "#!/bin/sh\n"
+            "i=0; while [ $i -lt 400 ]; do echo '{\"type\":\"assistant\",\"message\":\"noise noise noise noise\"}'; i=$((i+1)); done\n"
+            "echo '{\"type\":\"result\",\"result\":\"FINAL: all good\\\\nline two\"}'\n"
+            "printf 'artifact' > \"$PWD/out.txt\"\n", encoding="utf-8")
+        fake.chmod(0o755)
+        (self.d / "PROMPT_UI.md").write_text("Fix the panel layout.\n", encoding="utf-8")
+        (self.d / "PROMPT_QUANT.md").write_text("Run int4 quantization sweeps on the inference kernels.\n", encoding="utf-8")
+        self.env = dict(os.environ)
+        self.env["PATH"] = f"{self.bin}{os.pathsep}{self.env.get('PATH', '')}"
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def ewr(self, *args: str) -> subprocess.CompletedProcess:
+        return subprocess.run([sys.executable, "-I", "-B", str(SCRIPTS / "ext_worker_run.py"), *args],
+                              capture_output=True, env=self.env, timeout=120, cwd=str(self.d))
+
+    def bounded(self, text: str) -> None:
+        self.assertLessEqual(len(text.splitlines()), 18, text)
+        self.assertLessEqual(len(text.encode()), 1800, text)
+
+    def test_dry_run(self) -> None:
+        cp = self.ewr("--cli", "qwen", "--prompt", "PROMPT_QUANT.md", "--log", "q.log", "--dry-run")
+        self.assertEqual(cp.returncode, 0, cp.stdout)
+        out = cp.stdout.decode()
+        self.assertIn("DRY-RUN cli=qwen", out)
+        self.assertIn("--approval-mode yolo", out)
+        self.bounded(out)
+        self.assertFalse((self.d / "q.log").exists())
+
+    def test_no_claude_on_ml(self) -> None:
+        cp = self.ewr("--cli", "claude", "--prompt", "PROMPT_QUANT.md", "--log", "c.log")
+        self.assertEqual(cp.returncode, 3)
+        self.assertIn("HYGIENE-H4", cp.stdout.decode())
+        self.assertFalse((self.d / "c.log").exists())
+        ok = self.ewr("--cli", "claude", "--prompt", "PROMPT_UI.md", "--log", "c.log", "--dry-run")
+        self.assertEqual(ok.returncode, 0, ok.stdout)
+        scoped = self.ewr("--cli", "claude", "--prompt", "PROMPT_QUANT.md", "--log", "c.log", "--scope", "systems", "--dry-run")
+        self.assertEqual(scoped.returncode, 0, scoped.stdout)
+
+    def test_real_run_bounded_receipt(self) -> None:
+        receipt = self.d / "Q_RECEIPT.md"
+        receipt.write_text("".join(f"receipt row {i} " + "z" * 200 + "\n" for i in range(300)), encoding="utf-8")
+        cp = self.ewr("--cli", "qwen", "--prompt", "PROMPT_QUANT.md", "--log", "q.log", "--receipt", str(receipt),
+                      "--expect", "out.txt", "--cwd", str(self.d), "--timeout", "60")
+        out = cp.stdout.decode()
+        self.assertEqual(cp.returncode, 0, out + cp.stderr.decode())
+        self.bounded(out)
+        self.assertIn("rc=0", out)
+        self.assertIn("out.txt=", out)
+        self.assertIn("receipt lines on disk", out)
+        self.assertGreater((self.d / "q.log").stat().st_size, 10_000)
+
+    def test_result_from_log_and_missing_expect(self) -> None:
+        cp = self.ewr("--cli", "qwen", "--prompt", "PROMPT_UI.md", "--log", "q.log", "--expect", "nope.bin", "--cwd", str(self.d), "--timeout", "60")
+        out = cp.stdout.decode()
+        self.assertEqual(cp.returncode, 4, out)
+        self.assertIn("FINAL: all good", out)
+        self.assertIn("nope.bin=MISSING", out)
+        self.bounded(out)
+
+    def test_bounded_summary_unit(self) -> None:
+        sys.path.insert(0, str(SCRIPTS))
+        import ext_worker_run as ewr
+        text = ewr.bounded_summary(["h" * 500, "second"], ["b" * 300] * 500)
+        self.bounded(text)
+
+    def test_routing_guards_cli_and_unit(self) -> None:
+        from datetime import datetime, timezone
+        # Blocked via CLI --dry-run (rc=2)
+        bad_cases = [
+            ("opencode", "opencode-go/qwen4-max", "ONLY permitted on --cli qwen"),
+            ("opencode", "opencode/qwen4-max", "ONLY permitted on --cli qwen"),
+            ("vibe", "QWEN4-MAX", "ONLY permitted on --cli qwen"),
+            ("opencode", "opencode-go/deepseek-v4-pro", "opencode-go is reserved"),
+            ("opencode", "opencode-go/kimi-k3.1-pro", "opencode-go is reserved"),
+            ("opencode", "opencode-go/grok-4.7", "opencode-go is reserved"),
+            ("opencode", "opencode-go/glm-5.2", "opencode-go is reserved"),
+            ("opencode", "opencode/glm-5.2", "deprecated"),
+            ("opencode", "opencode-go/gpt-6-luna", "retired"),
+            ("commandcode", "gpt-6-luna", "retired"),
+            ("opencode", "opencode-go/muse-spark-1.3-contributor", "opencode-go is reserved"),
+            ("opencode", "opencode/iceman-free", "trains on prompt data"),
+            ("commandcode", "deepseek/deepseek-v4.1-flash-ultrafast", "latency markup"),
+            ("commandcode", "glm-5.3-flashx", "latency markup"),
+            ("qwen", "opencode-go/glm-5.3", "require --cli opencode"),
+        ]
+        for cli, model, needle in bad_cases:
+            cp = self.ewr("--cli", cli, "--model", model, "--prompt", "PROMPT_UI.md", "--log", "x.log", "--dry-run")
+            out = cp.stdout.decode()
+            self.assertEqual(cp.returncode, 2, (cli, model, out))
+            self.assertIn("[ROUTING-GUARD]", out)
+            self.assertIn(needle, out)
+
+        # Allowed via CLI --dry-run (rc=0)
+        good_cases = [
+            ("qwen", "qwen4-max"),
+            ("opencode", "opencode-go/glm-5.3"),
+            ("opencode", "opencode-go/glm-5.3-flash"),
+            ("opencode", "opencode/deepseek-v4.1-flash-free"),
+            ("opencode", ""),  # defaults to opencode-go/glm-5.3
+            ("vibe", "mistral-large-4-0"),
+            ("commandcode", "thinkingmachines/inkling-2-mini"),
+            ("hermes", "tencent/hy4-flash:free"),
+        ]
+        for cli, model in good_cases:
+            args = ["--cli", cli, "--prompt", "PROMPT_QUANT.md", "--log", "x.log", "--dry-run"]
+            if model:
+                args += ["--model", model]
+            cp = self.ewr(*args)
+            self.assertEqual(cp.returncode, 0, (cli, model, cp.stdout.decode()))
+            self.assertIn("route=PASS", cp.stdout.decode())
+
+        # Cross-CLI H4 No-Claude-on-ML guard (rc=3 even via hermes/commandcode/opencode)
+        for cli, model in (("hermes", "anthropic/claude-opus-5-5"), ("commandcode", "claude-sonnet-5-5"),
+                           ("opencode", "opencode/claude-fable-5-2")):
+            cp = self.ewr("--cli", cli, "--model", model, "--prompt", "PROMPT_QUANT.md", "--log", "x.log", "--dry-run")
+            self.assertEqual(cp.returncode, 3, (cli, model, cp.stdout.decode()))
+            self.assertIn("HYGIENE-H4", cp.stdout.decode())
+
+        # Deterministic UTC peak/off-peak DeepSeek guard tests
+        sys.path.insert(0, str(SCRIPTS))
+        import ext_worker_run as ewr
+        peak_mon = datetime(2026, 12, 7, 2, 30, tzinfo=timezone.utc)      # Mon 02:30 UTC (peak)
+        peak_fri = datetime(2026, 12, 11, 7, 0, tzinfo=timezone.utc)      # Fri 07:00 UTC (peak)
+        off_wed = datetime(2026, 12, 2, 0, 15, tzinfo=timezone.utc)       # Wed 00:15 UTC (off-peak)
+        off_sat = datetime(2026, 12, 5, 2, 30, tzinfo=timezone.utc)       # Sat 02:30 UTC (weekend off-peak)
+        self.assertIsNotNone(ewr.routing_guard("opencode", "opencode-go/deepseek-v4.1-flash", now_utc=peak_mon))
+        self.assertIsNotNone(ewr.routing_guard("opencode", "opencode-go/deepseek-v4.1-flash", now_utc=peak_fri))
+        self.assertIsNone(ewr.routing_guard("opencode", "opencode-go/deepseek-v4.1-flash", now_utc=off_wed))
+        self.assertIsNone(ewr.routing_guard("opencode", "opencode-go/deepseek-v4.1-flash", now_utc=off_sat))
+        self.assertIsNotNone(ewr.routing_guard("commandcode", "deepseek/deepseek-v4.1-flash", now_utc=peak_mon))
+        self.assertIsNone(ewr.routing_guard("commandcode", "deepseek/deepseek-v4.1-flash", now_utc=off_wed))
+        self.assertIsNone(ewr.routing_guard("opencode", "opencode-go/glm-5.3#high", now_utc=peak_mon))
+
+
+class TestReanchor(unittest.TestCase):
+    def test_bounded_output(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="reanchor_t_") as tmp:
+            cp = subprocess.run([sys.executable, "-I", "-B", str(SCRIPTS / "reanchor_receipt.py"), "--expedition", tmp],
+                                capture_output=True, timeout=120)
+        out = cp.stdout.decode()
+        self.assertEqual(cp.returncode, 0)
+        self.assertLessEqual(len(out.splitlines()), 12, out)
+        self.assertLess(len(out.encode()), 1200, out)
+        for key in ("ledgers:", "AGENTS.md:", "MemAvailable=", "diagnose:", "display:", "gh:", "hygiene:"):
+            self.assertIn(key, out)
+
+
+class TestRobustness(Base):
+    def test_malformed_stdin_fails_open(self) -> None:
+        for blob in (b"", b"not json", b"[1,2]"):
+            cp = subprocess.run([sys.executable, "-I", "-B", str(HOOKS / "context_hygiene_pre.py")], input=blob,
+                                capture_output=True, env=self.fx.env, timeout=30)
+            self.assertEqual(cp.returncode, 0)
+            self.assertEqual(json.loads(cp.stdout.decode()), {"decision": "allow"})
+
+    def test_internal_crash_fails_open_and_logs(self) -> None:
+        broken = self.fx.root / "hooks_copy"
+        shutil.copytree(HOOKS, broken)
+        (broken / "hygiene_policy.json").write_text("{broken", encoding="utf-8")
+        out = self.fx.run_hook("context_hygiene_pre.py", self.fx.payload(COORD, "PreToolUse", "search_web", {"query": "x"}), hooks_dir=broken)
+        self.assertEqual(out, {"decision": "allow"})
+        log = (self.fx.state / "hook_errors.log").read_text(encoding="utf-8")
+        self.assertIn("internal error", log)
+        warn = self.fx.reset(COORD)
+        self.assertIn("HYGIENE-WARN", json.dumps(warn))
+
+    def test_bootstrap_crash_fails_open_explicit(self) -> None:
+        # Regression: a half-written hygiene_core.py mid-edit must NOT produce a
+        # blank `tool call denied by pre-tool hook: ` (the live 2026-12-01 incident).
+        broken = self.fx.root / "hooks_broken_core"
+        shutil.copytree(HOOKS, broken)
+        (broken / "hygiene_core.py").write_text("def broken(:\n", encoding="utf-8")
+        payload = self.fx.payload(COORD, "PreToolUse", "read_file", {"Path": "big.py"})
+        out = self.fx.run_hook("context_hygiene_pre.py", payload, hooks_dir=broken)
+        self.assertEqual(out, {"decision": "allow"})
+        log = (self.fx.state / "hook_errors.log").read_text(encoding="utf-8")
+        self.assertIn("bootstrap error", log)
+        for script in ("context_hygiene_post.py", "context_hygiene_reset.py"):
+            self.assertEqual(self.fx.run_hook(script, payload, hooks_dir=broken), {})
+
+    def test_loader_import_crash_fails_open(self) -> None:
+        broken = self.fx.root / "hooks_broken_loader"
+        shutil.copytree(HOOKS, broken)
+        (broken / "_core_loader.py").write_text("def broken(:\n", encoding="utf-8")
+        out = self.fx.run_hook("context_hygiene_pre.py", self.fx.payload(COORD, "PreToolUse", "search_web", {"query": "x"}), hooks_dir=broken)
+        self.assertEqual(out, {"decision": "allow"})
+        self.assertIn("bootstrap error", (self.fx.state / "hook_errors.log").read_text(encoding="utf-8"))
+
+    def test_passthrough_decision_knob(self) -> None:
+        copy = self.fx.root / "hooks_ask"
+        shutil.copytree(HOOKS, copy)
+        pol = json.loads((copy / "hygiene_policy.json").read_text(encoding="utf-8"))
+        pol["pretool_passthrough_decision"] = "ask"
+        (copy / "hygiene_policy.json").write_text(json.dumps(pol), encoding="utf-8")
+        out = self.fx.run_hook("context_hygiene_pre.py", self.fx.payload(COORD, "PreToolUse", "run_command", {"CommandLine": "hyprctl monitors -j"}), hooks_dir=copy)
+        self.assertEqual(out, {"decision": "ask"})
+
+    def test_symlinked_state_not_followed(self) -> None:
+        target = self.fx.root / "victim.json"
+        target.write_text('{"keep": true}', encoding="utf-8")
+        st = self.fx.state / f"{COORD}.json"
+        st.unlink()
+        st.symlink_to(target)
+        self.denied(self.fx.pre(COORD, "search_web", {"query": "x"}), "HYGIENE-H2")
+        self.assertEqual(target.read_text(encoding="utf-8"), '{"keep": true}')
+        self.assertFalse(st.is_symlink())
+
+    def test_policy_valid(self) -> None:
+        pol = hc.load_policy()
+        self.assertEqual(pol["h3_budget"]["max_turn_inspections"], 2)
+        self.assertEqual(pol["h3_budget"]["max_turn_bytes"], 4096)
+        with self.assertRaises(hc.HygieneError):
+            json.loads('{"a":1,"a":2}', object_pairs_hook=hc._reject_dup_keys)
+
+    def test_hooks_json_wiring(self) -> None:
+        hooks = json.loads((PLUGIN / "hooks.json").read_text(encoding="utf-8"))
+        hy = hooks["aletheia-context-hygiene"]
+        self.assertIn("aletheia-post-compaction-reanchor", hooks)
+        self.assertEqual({g["matcher"] for g in hy["PreToolUse"]}, {"read_file", "run_command", "search_web", "read_board"})
+        self.assertEqual({g["matcher"] for g in hy["PostToolUse"]}, {"read_file", "run_command", "read_board"})
+        self.assertIn("context_hygiene_reset.py", hy["PreInvocation"][0]["command"])
+
+    def test_no_bare_asserts_and_no_home_literals(self) -> None:
+        home_literal = os.path.expanduser("~")
+        files = [HOOKS / "hygiene_core.py", HOOKS / "_core_loader.py", HOOKS / "context_hygiene_pre.py", HOOKS / "context_hygiene_post.py",
+                 HOOKS / "context_hygiene_reset.py", SCRIPTS / "ext_worker_run.py", SCRIPTS / "reanchor_receipt.py"]
+        for f in files:
+            src = f.read_text(encoding="utf-8")
+            tree = ast.parse(src)
+            self.assertFalse(any(isinstance(n, ast.Assert) for n in ast.walk(tree)), f.name)
+            self.assertNotIn(home_literal, src, f.name)
+        for f in (HOOKS / "hygiene_policy.json", PLUGIN / "hooks.json", HOOKS / "HYGIENE.md", Path(__file__)):
+            if f.exists():
+                self.assertNotIn(home_literal, f.read_text(encoding="utf-8"), f.name)
+
+    def test_latency_budget(self) -> None:
+        p = json.dumps(self.fx.payload(COORD, "PreToolUse", "run_command", {"CommandLine": "hyprctl monitors -j"})).encode()
+        hook_argv = [sys.executable, "-I", "-B", str(HOOKS / "context_hygiene_pre.py")]
+        subprocess.run(hook_argv, input=p, capture_output=True, env=self.fx.env, timeout=30)  # warm the marshal code cache
+        cache = [n for n in os.listdir(self.fx.state) if n.startswith(".core-") and n.endswith(".marshal")]
+        self.assertEqual(len(cache), 1, cache)
+        self.assertFalse(any((HOOKS / d).exists() for d in ("__pycache__",)))
+
+        def median_s(argv: list, feed: bytes | None) -> float:
+            times = []
+            for _ in range(11):
+                t0 = time.perf_counter()
+                subprocess.run(argv, input=feed, capture_output=True, env=self.fx.env, timeout=30)
+                times.append(time.perf_counter() - t0)
+            return statistics.median(times)
+
+        hook = median_s(hook_argv, p)
+        # Absolute wall-clock inflates under the suite's own subprocess churn and laptop
+        # thermal load, so bound the hook's OVERHEAD above a same-run bare-interpreter
+        # baseline (both scale together with host speed). The gate must stay fast no
+        # matter how busy the host is; the absolute cap still catches a genuinely slow hook.
+        bare = median_s([sys.executable, "-I", "-B", "-c", "pass"], None)
+        self.assertLess(hook - bare, 0.025, (hook, bare))
+        self.assertLess(hook, 0.060, hook)
+
+
+if __name__ == "__main__":
+    unittest.main()

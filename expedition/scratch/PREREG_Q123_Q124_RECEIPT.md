@@ -1,0 +1,13 @@
+# PREREG Q123/Q124 Lock Receipt (2026-12-01 22:06Z)
+- PREREG_Q124.md SHA-256: `ef002e166fece37453a6ab2c00247b9996fe6d80ac93da36aad6e8cd803982d6`
+- PREREG_Q123.md SHA-256: `79246628e1377acef7268345a015fe6c69cefe90a336ca591a531a7f72478f94`
+- INTERPOSE_Q124.json SHA-256: `839a9538e0a904e0139a8809ad27f0eae02afc98300b0d1930bb979037fcee93` (12283 B)
+- INTERPOSE_Q123.json SHA-256: `d0fd4ab4b6b6b6524f158d102f5aec1367db59514a82b1bd8c9de94f000a1cad` (11202 B)
+- PI_INSIGHT_FLUID_SURGE_OPT.md SHA-256: `8c0f51e18467f3b509264dcc97304d3d4b0927448cb8c3e226fad5b1e6e94967`
+- M5_R2_AUDIT_SUMMARY.md SHA-256: `518a58d581d02d0e22e66dec60efcec582c420c015dc732270755ccc4357c2e0 (PREFIX MISMATCH vs 1ecb0a3216cf4e59)` — R2 blinded audit PASS (5 gates)
+- SOP-19 Q124 top pillars (5/7): architecture_silicon 5, optimization_quantization 3, pure_math_formal 2, verification_swarm 2, bio_connectome 1
+- SOP-19 Q123 top pillars (4/7): pure_math_formal 4, physical_engineering 3, architecture_silicon 1, bio_connectome 1
+- audit-check --safety-scan PREREG_Q124.md: PASS (rc 0)
+- audit-check --safety-scan PREREG_Q123.md: PASS (rc 0)
+- Ledgers: EXPERIMENTATION_QUEUE.md += EXP-Q123 (Arms A-D) + EXP-Q124; AUDIT_LOG.md += S254-M5-R2-PASS + PREREG-Q123-Q124-LOCKED
+- WEIGHTS=0 / ELF=0 in expedition/; binaries staged only under $HOME/hf-releases/{s255-silicon-impedance,s256-resistance-solg-lean}/

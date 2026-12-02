@@ -1,0 +1,12 @@
+# ALETHEION PR RECEIPT — 2026-12-01
+- PR: https://github.com/Foundation-0/aletheion/pull/20 (OPEN, MERGEABLE; repo isPrivate=false verified via gh api)
+- Branch: feat/stage-v2-native-console-worker-radar-display-sync | commit c50217581216c04ce219bd28094f6dc9e17fdeac (ahrazzle <38987266+ahrazzle@users.noreply.github.com>)
+- Diff: 72 files, +16477/−142 — cockpit-stage v2.0, aletheion-console, worker radar (+HUD/bar widget), brightness-sync + DP-3 wake-guard v2, keybind snippet/docs/README
+- Python 3x -I (-I -B / -I -O -B / -I -B -W error): worker radar 52, dp3 wake 25, display-thermal r5 4 — all OK ×3; existing shell/exoskeleton suites OK
+- C++/Qt: qmake6+make out-of-tree, 4 targets (stage app/tests, console app/tests) 0 errors / 0 warnings; offscreen QtTest 10/10 + 7/7
+- Hygiene: 0 raw host paths, 0 internal IDs (STRIKE/track-s/AUDIT/Wave-33 renamed to neutral discovery names), 0 secrets, 0 binaries/build artifacts in diff
+- CI: Analyze (python) pass (1m5s), CodeQL pass; no duplicate codeql.yml (default setup already "configured")
+- /tmp/aletheion_pr_stage/ and /tmp/aletheion_build_stage/ deleted; temp helper files removed
+- Display safety: eDP-1 still disabled=true, DP-3 awake (dpmsStatus=true); running aletheion-console window untouched
+- Radar verifier receipt absent after full 240s wait; included finalized 10:34 aletheion-worker-radar + tests (52×3 green)
+- Stacking: PR #20 supersedes PR #10's display-guard hunks (noted in PR body); deck/screen-sleep widget/bridge remain exclusive to #10

@@ -1,0 +1,13 @@
+# M5b — `aletheia-lean-triage` EXECUTE + VERIFY (2026-12-01, SEALED)
+- Promoted **B2_dense_mlp seed 137**, val mean macro-F1 **0.439764**; M5_ergo_micro_moe best 0.438745 → margin 0.001019. Honest val-argmax, zero cherry-pick, zero test tuning.
+- Corpus `c68cfd67…` 16,537 thm; **25 R5-leak goals quarantined** (16 train/0 val/9 test) → 10,524/2,882/3,106. Builder + shared ledgers untouched.
+- Test n=3106 (tier F1/AUROC · family F1 · lines MAE): B0 0.3781/0.5653·0.2022·0.8531 | B1 0.4773/0.6843·0.3143·0.7100 | **B2 0.5023/0.7062·0.3274·0.6926** | M5 0.4955/0.7247·0.3424·0.6887 | R5 null 0.2879/0.5069·0.1465·0.8652.
+- Law-3: M5 beats promoted B2 on test family F1, tier AUROC, lines MAE, route F1; B2 wins tier F1. `route_tau=0.35` (grid floor) ⇒ UNCERTAIN fires 0.45% — abstention effectively dead.
+- M5 = ReLU² 8 micro-experts top-2 sigmoid + sqrt(2) scale + aux-free router_bias + shared ReLU² expert + per-expert output RMSNorm; 278,034 params (ablated, not promoted).
+- Shipped: **239,242 params · INT8 0.347750 MiB · CPU p50/p99 0.394/0.826 ms · INT8↔FP32 agreement 0.999034** (max err 0.006319) · train **41.64 s** (epochs 16, bs 64, seeds 42/137/2026) · GPU 0.
+- **KG-1 PASS** (tier lift +0.124182, family +0.125138, MAE ≤ B0) · **KG-2 PASS** · **KG-3 PASS** (null collapses, corrupted-SHA + meta joint-swap fail-closed).
+- Verify ALL PASS: `test_lean_triage.py` **22/22 ×3 -I** · `test_build_lean_corpus.py` **17/17 ×3 -I** · `audit-check --safety-scan` **status=PASS** (0 findings) · `sha256sum -c` **5/5 OK** · WEIGHTS=0 / ELF=0 in track dir.
+- Exact aligned re-derivation ≤1e-4 from shipped INT8 **and** FP32; live CLI `--lean-file` / `--stdin` / `--self-test` smoke OK.
+- SHA-256: int8 `695ffb20…` · fp32 `d947d8dc…` · config `aa5d718b…` · preds `a2d248ab…` · corpus `c68cfd67…`.
+- Weights/preds only in `$HOME/hf-releases/aletheia-micromodels/m5-lean-triage/`. Report: `track-s254-aletheia-micromodels/m5_lean_triage/STAGE_M5_REPORT.md`.
+- **Advisory only — Tier-0 Lean kernel remains the sole accept authority.**

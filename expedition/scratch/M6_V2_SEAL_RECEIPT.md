@@ -1,0 +1,15 @@
+# M6-v2 Seal Receipt — `aletheia-harness-oracle`
+- **Winner (Val Argmax, n=136):** `B2_dense_mlp` (`seed=42`, `87,081` params, `val=0.8106` vs `B0=0.6444` / `B1=0.7794` / `M6=0.7980`); frozen corpus `N=906` (`589/136/181`, `471` disjoint groups)
+- **`B0_regex_rules` (test, n=181):** `lane=0.6421` | `h4=0.5690` (`disguised n=26: 0.0000`) | `bud=0.5680` | `comp=0.5930`
+- **`B1_tfidf_linear` (test):** `lane=0.6702` | `h4=0.9034` (`disguised=0.8846`) | `bud=0.7714` | `comp=0.7817`
+- **`B2_dense_mlp` FP32 (winner):** `lane=0.6484` (`acc=0.7680, AUROC=0.9386`) | `h4=0.8975` (`AUROC=0.9682, disguised=1.0000, p=0.9404`) | `bud=0.7792` (`AUROC=0.8540`) | `comp=0.7751`
+- **`B2_dense_mlp_int8` (shipped):** `lane=0.6484` | `h4=0.8975` (`disguised=1.0000, p=0.9408`) | `bud=0.7792` | `comp=0.7751`
+- **`M6_ergo_micro_moe` (s137):** `lane=0.6510` | `h4=0.8857` (`disguised=1.0000, p=0.9804`) | `bud=0.7213` | `comp=0.7527`
+- **`R5_null` (3-seed shuffled `B2`):** `lane=0.1792` | `h4=0.6464` | `bud=0.4839` | `comp=0.4365` (collapse `-0.3386` vs winner)
+- **INT8 Size & Parity:** `0.1142 MiB` | joint 3-head `agreement=1.0000` | `max_abs_err=0.014547` (`lane=0.00695, h4=0.00573, bud=0.01455`) | `lane_f1_diff=0.0000` | `deq_vs_infer=1.77e-07`
+- **Pure-Stdlib Latency:** `p50=0.4257 ms` (`<2ms`), `p99=1.3367 ms` (`<5ms`), `max=3.2051 ms`; `train=8.13 s` (`gpu=0`, `weights_loaded=0`, advisory only)
+- **Kill Gates:** `KG-1=PARTIAL` (`h4 +0.3285 PASS`, `disguised 1.00 PASS`, `bud +0.2113`, `lane +0.0063 < +0.05` -> hybrid Tier-0 regex + neural advisory; Law-4 disclosed) | `KG-2=PASS` | `KG-3=PASS`
+- **3x `-I` Verification:** `test_build_oracle_corpus.py` `14/14 x3 PASS`; `test_harness_oracle.py` `25/25 x3 PASS`; `/usr/bin/python3 -I -B oracle_infer.py --self-test PASS`; `sha256sum -c SHA256SUMS` `6/6 OK`
+- **`audit-check --safety-scan`:** `PASS` (`0` leaks/`0` asserts/`0` findings) on all 5 edited files; dir `safety_scan.clean=True` (`1` pre-existing scrubber-regex match at untouched `build_oracle_corpus.py:72`)
+- **Track SHAs (`$HOME/Projects/expedition/track-s254-aletheia-micromodels/m6_harness_oracle/`):** `train=233d4fe82da2aaa1` `infer=c86fec3fd8de5636` `test=e79c7bf05d271ed3` `verdict=e13ffcff72312a56` `report=8f6ff9c55ff2ebcc`
+- **Export SHAs (`$HOME/hf-releases/aletheia-micromodels/m6-harness-oracle/`):** `SHA256SUMS=e5f2228f4a8db997` `config=3ec140f87fbb684b` `int8=611c2c73aaed6be2` `fp32=c96dcc77f6146de5` `preds=b20748e5e17579fa` `corpus=7aeb00cfcc2bb040`

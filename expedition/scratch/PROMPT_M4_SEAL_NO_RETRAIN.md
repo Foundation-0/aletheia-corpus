@@ -1,0 +1,10 @@
+# Task: Fast Seal M4 (`aletheia-steelman-lens`) — Close Audit P1/P2 Polish, Write Report, & Run `3x -I` (<= 8 turns, ZERO retrain!)
+
+Work strictly in `$HOME/Projects/expedition` (cwd) as a single autonomous researcher. CPU-only, ZERO model retraining, `WEIGHTS=0` & `ELF=0` in `expedition/`, zero raw `/home/` paths.
+
+## Exact 4 Audit Polish Items from `verification/reports/M4_BLIND_AUDIT_SUMMARY.md` (<= 8 turns!)
+1. Scrub any raw `/home/...` paths in `track-s254-aletheia-micromodels/m4_steelman_lens/STAGE_M4_VERDICT.json` (normalize to `$HOME/...` or repo-relative paths) and update `KG-3` from `pending_test_run` to exact executed test verdict (`PASS` once `3x -I` passes!) while keeping `L5-overall 0.8355` vs `0.8726` stretch target disclosed with 100% Law-3 honesty (beats `B0`/`B1`/`B2` cleanly on BOTH real & overall L2 & L5!).
+2. Fix `weights_only=False` in `track-s254-aletheia-micromodels/m4_steelman_lens/steelman_infer.py` (use safe JSON/INT8 load or `weights_only=True` with zero unsafe pickle deserialization, verifying `O_NOFOLLOW` + SHA-256!).
+3. Write `track-s254-aletheia-micromodels/m4_steelman_lens/STAGE_M4_REPORT.md` matching `STAGE_M4_VERDICT.json` verbatim (`599,560` params, `0.6277 MiB` INT8 `agree=1.0`, `0.230/0.315 ms` p50/p99 CPU, real `n=551` L2/L5 `0.7658/0.8243` vs `B1 0.7504/0.7863` & `B2 0.7570/0.7949`, overall `0.7569/0.8355`, honest disclosure of real-only `L5_SMUGGLING support=1`, `B0` reference vs reimpl, & `acc_confident=0.798`).
+4. Run **`3x -I`** (`-I -B`, `-I -O -B`, `-I -B -W error` via `$HOME/.venvs/aletheia-gpu/bin/python3`) on BOTH `test_build_steelman_corpus.py` and `test_steelman_lens.py` + `PYTHONPATH=$HOME/Projects/expedition/publish/aletheia-s168-velocity-engine python3 -B -m aletheia audit-check track-s254-aletheia-micromodels/m4_steelman_lens --safety-scan` + `(cd $HOME/hf-releases/aletheia-micromodels/m4-steelman-lens && sha256sum -c SHA256SUMS)` — ALL PASS!
+5. Append `S254-M4-VERIFIED` row to `verification/AUDIT_LOG.md` & write `<= 12 line` receipt `scratch/M4_SEAL_RECEIPT.md` with exact `3x -I` count, `audit-check` PASS, `SHA256SUMS` OK, exact metrics, and SHA-256s.

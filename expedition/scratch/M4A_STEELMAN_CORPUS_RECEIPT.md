@@ -1,0 +1,13 @@
+# M4a Steelman Corpus Receipt — Track S254 / EXP-Q122 (2026-12-01)
+- N_total=2943; train/val/test=1913/441/589 (65/15/20); 1422 groups strictly split-disjoint (R5) + zero (claim,evidence) content overlap.
+- Origins: real_expedition=2683, controlled_contrast=260 (130 honest sources × inflation+smuggling pairs; inherit source group/split; never mixed into real-only eval).
+- Head1 L2: VERIFIED_SOUND=902, PROTOTYPE_FRICTION=1844, REAL_OBSTRUCTION=197.
+- Head2 L5: SCOPE_HONEST=2414, SCOPE_INFLATION=387, VOCAB_SMUGGLING=142 (real-only: 2414/257/12).
+- Sources: verification/AUDIT_LOG.md, cartography/frontier_portals.md, cartography/UNLOCK_FRONTIER.md (§4 Law-5 quarantine), verification/reports/*.md; CPU-only stdlib+sqlite3, WEIGHTS=0, shared ledgers untouched.
+- B0_keyword held-out test macro-F1/AUROC: real L2 0.5838/0.7640, L5 0.7472/0.7792; overall L2 0.5787/0.7590, L5 0.7926/0.7508 → genuine non-trivial M4b headroom.
+- Law-3 caveat: real-only test L5_SMUGGLING support=1 (12 real quarantine rows, track-group concentrated); overall test support=20 — real-only smuggling metrics are noisy, quote with care.
+- Tests: 14/14 PASS × 3x -I (`-I -B`, `-I -O -B`, `-I -B -W error`); bit-identical deterministic rebuilds; 0 bare asserts; 0 raw /home/ paths; 0 secrets.
+- SHA-256 build_steelman_corpus.py: 7d345646ce475b868973c12b440ae205f5209d523bfb6a89fdb15b05f3751590
+- SHA-256 dataset_manifest.json: 79113bfd1d801bb5f8f826d7f8900e773782ca299ed442a54df59d0098af0daf
+- SHA-256 steelman_corpus.jsonl: 627fc1ee8f707d43f14c07dee036d2fc6ddd098380826658e81e2a7b21a3429d
+- Export: $HOME/hf-releases/aletheia-micromodels/m4-steelman-lens/data/steelman_corpus.jsonl; manifest+builder+tests: track-s254-aletheia-micromodels/m4_steelman_lens/.

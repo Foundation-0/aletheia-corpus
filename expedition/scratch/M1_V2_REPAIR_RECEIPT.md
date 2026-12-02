@@ -1,0 +1,12 @@
+# M1_V2_REPAIR_RECEIPT — aletheia-homing-cx (S254 / EXP-Q122, 2026-12-01)
+- Fix 1: pin fresh `libhoming_cx.so` in SHA256SUMS before `load_model` parity export (fail-closed ordering bug; first train attempt aborted there, no check weakened). Fix 2: report `~/` → `$HOME/` (CYA-GAP-05).
+- Trainer: 1 successful CPU-only run (22.05 s, 1.04 GiB). Promoted **gru seed 2026**, 20,481 params, INT8 86.57 KiB. KG-1 PASS · KG-2 PASS (lift t4 +0.0662 / t8 +0.1000) · KG-3 PASS · KG-4 PASS. Null t8 AUROC 0.4655 < 0.58.
+- Test AUROC t8/t20: B0_heur 0.3410/0.7304 · B1_logreg 0.6211/0.6741 · B2_gru 0.7288/0.7918 · CX_homing 0.7135/0.7592. Full 4-model table (PR-AUC/F1/Brier) + stall slice: `STAGE_M1_REPORT.md`.
+- Unseen STALL_TIMEOUT (n=20): B2 recall@t20 0.000, CX 0.050, B0 0.850 — honest weakness; advisory only, Tier-0 guards authoritative.
+- Parity n=50: FP32↔INT8 p max_abs_err 0.004388 (≤0.015), score 0.008775 (≤0.03); C11↔Python 2.22e-16 (≤1e-6).
+- Latency `python3 -I -S -B` C11+ctypes: full-20 p50/p95/p99 0.202/0.206/0.210 ms; single-step p99 0.019 ms; CLI `--log` 0.2502 ms (<2.0), valid JSON.
+- Gates: `test_homing_cx.py` 15/15 ×3 -I (`-B`/`-O -B`/`-W error`) OK · ASan+UBSan SELFTEST PASS stderr=0 (`/tmp/test_homing_c11` deleted) · `audit-check --safety-scan` PASS (0 ELF/0 bare asserts/0 leaks) · `sha256sum -c` 10/10 OK · WEIGHTS=0 in expedition.
+- SHA-256 int8: `1bcfc3b47e791d02380849a121733a57ccde6310c9a57b0ef807d70713e96b10`
+- SHA-256 fp32: `ab290d339e65fc1b7e4716f018a2387e4b969c17d2640489cd22a8f995a64d50`
+- SHA-256 so: `c4dcb50d54ff7020be0c777d176c6296cfcf9a367ca510e340285512df27dbe4`
+- Artifacts: `STAGE_M1_VERDICT.json`, `model_int8`=`homing_cx_int8.json`, `config.json`, `test_predictions_aligned.jsonl`, `SHA256SUMS` under `$HOME/hf-releases/aletheia-micromodels/m1-homing-cx/`.

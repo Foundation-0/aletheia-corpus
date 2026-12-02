@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: MIT
 /-
 KahlerSchurPTKrein.GaussInt
 Pure-Init Lean 4.36.0 exact Gaussian integers Z[i], finite Fin-indexed sums,
@@ -110,8 +111,8 @@ theorem normSq_neg (a : GaussInt) : normSq (-a) = normSq a := by
 
 theorem normSq_mul (a b : GaussInt) : normSq (a * b) = normSq a * normSq b := by
   unfold normSq
-  simp only [mul_re, mul_im, Int.sub_eq_add_neg, Int.mul_add, Int.add_mul,
-    Int.mul_neg, Int.neg_mul, Int.neg_neg, Int.mul_comm, Int.mul_left_comm]
+  simp only [mul_re, mul_im, Int.sub_eq_add_neg, Int.mul_add,
+    Int.mul_neg, Int.neg_neg, Int.mul_comm, Int.mul_left_comm]
   omega
 
 theorem mul_eq_zero {a b : GaussInt} (h : a * b = 0) : a = 0 ∨ b = 0 := by
@@ -154,8 +155,8 @@ theorem mul_comm (a b : GaussInt) : a * b = b * a := by
   apply ext <;> simp only [mul_re, mul_im, Int.mul_comm] <;> omega
 
 theorem mul_assoc (a b c : GaussInt) : (a * b) * c = a * (b * c) := by
-  apply ext <;> simp only [mul_re, mul_im, Int.sub_eq_add_neg, Int.mul_add, Int.add_mul,
-    Int.mul_neg, Int.neg_mul, Int.neg_neg, Int.mul_comm, Int.mul_left_comm] <;> omega
+  apply ext <;> simp only [mul_re, mul_im, Int.sub_eq_add_neg, Int.mul_add,
+    Int.mul_neg, Int.mul_comm, Int.mul_left_comm] <;> omega
 
 theorem zero_mul (a : GaussInt) : 0 * a = 0 := by
   apply ext <;> simp only [mul_re, mul_im, zero_re, zero_im, Int.zero_mul, Int.sub_self, Int.add_zero]
@@ -165,14 +166,14 @@ theorem mul_zero (a : GaussInt) : a * 0 = 0 := by
 
 theorem one_mul (a : GaussInt) : 1 * a = a := by
   apply ext <;> simp only [mul_re, mul_im, one_re, one_im, Int.one_mul, Int.zero_mul,
-    Int.sub_zero, Int.add_zero, Int.zero_add]
+    Int.sub_zero, Int.add_zero]
 
 theorem mul_one (a : GaussInt) : a * 1 = a := by
   rw [mul_comm]; exact one_mul a
 
 theorem mul_add (a b c : GaussInt) : a * (b + c) = a * b + a * c := by
   apply ext <;> simp only [mul_re, mul_im, add_re, add_im, Int.sub_eq_add_neg,
-    Int.mul_add, Int.mul_neg, Int.neg_add] <;> omega
+    Int.mul_add, Int.neg_add] <;> omega
 
 theorem add_mul (a b c : GaussInt) : (a + b) * c = a * c + b * c := by
   rw [mul_comm, mul_add, mul_comm c a, mul_comm c b]
@@ -217,7 +218,7 @@ theorem conj_mul_self (a : GaussInt) : conj a * a = ofInt (normSq a) := by
   apply ext
   · simp only [mul_re, conj_re, conj_im, ofInt, normSq, Int.neg_mul]
     omega
-  · simp only [mul_im, conj_re, conj_im, ofInt, Int.neg_mul, Int.mul_comm]
+  · simp only [mul_im, conj_re, conj_im, ofInt, Int.mul_neg, Int.mul_comm]
     omega
 
 theorem mul_conj_self (a : GaussInt) : a * conj a = ofInt (normSq a) := by
@@ -256,9 +257,10 @@ theorem im_eq_zero_of_conj_eq {a : GaussInt} (h : conj a = a) : a.im = 0 := by
 theorem conj_eq_zero_iff (a : GaussInt) : conj a = 0 ↔ a = 0 := by
   constructor
   · intro h
-    have hre : a.re = 0 := congrArg GaussInt.re h
-    have him : -a.im = 0 := congrArg GaussInt.im h
-    exact ext hre (by omega)
+    have hre : (conj a).re = (0 : GaussInt).re := congrArg GaussInt.re h
+    have him : (conj a).im = (0 : GaussInt).im := congrArg GaussInt.im h
+    simp only [conj_re, conj_im, zero_re, zero_im] at hre him
+    exact ext (by simp only [zero_re]; exact hre) (by simp only [zero_im]; omega)
   · intro h; rw [h]; rfl
 
 end GaussInt
@@ -346,11 +348,10 @@ theorem finSumInt_eq_zero_iff_of_nonneg {n : Nat} (f : Fin n → Int) (h : ∀ i
       have h2 : f ⟨k, Nat.lt_succ_self k⟩ = 0 := by omega
       have hall := (ih (fun i => f i.castSucc) (fun i => h i.castSucc)).mp h1
       by_cases hik : i.val < k
-      · have heq : i = (⟨i.val, hik⟩ : Fin k).castSucc := by
-          apply Fin.ext; rfl
+      · have heq : i = (⟨i.val, hik⟩ : Fin k).castSucc := Fin.ext rfl
         rw [heq]; exact hall ⟨i.val, hik⟩
-      · have heq : i = ⟨k, Nat.lt_succ_self k⟩ := by
-          apply Fin.ext; omega
+      · have hilt := i.isLt
+        have heq : i = ⟨k, Nat.lt_succ_self k⟩ := Fin.ext (show i.val = k by omega)
         rw [heq]; exact h2
     · intro hall
       have h1 : finSumInt (fun i : Fin k => f i.castSucc) = 0 :=
@@ -376,34 +377,38 @@ theorem finSumInt_single {n : Nat} (j : Fin n) (v : Int) :
   | zero => exact Fin.elim0 j
   | succ k ih =>
     simp only [finSumInt]
+    have hjlt := j.isLt
     by_cases hjk : j.val < k
     · have hj_ne : (⟨k, Nat.lt_succ_self k⟩ : Fin (k + 1)) ≠ j := by
-        intro heq; have := congrArg Fin.val heq; omega
-      rw [if_neg hj_ne, Int.add_zero]
+        intro heq; have hval : k = j.val := congrArg Fin.val heq; omega
+      simp only [hj_ne, ite_false, Int.add_zero]
       let j' : Fin k := ⟨j.val, hjk⟩
       have hcongr : (fun i : Fin k => if i.castSucc = j then v else 0) =
           (fun i : Fin k => if i = j' then v else 0) := by
         funext i
         by_cases h : i = j'
         · subst h
-          have : i.castSucc = j := Fin.ext rfl
-          rw [if_pos this, if_pos rfl]
-        · have hne : i.castSucc ≠ j := by
-            intro heq; apply h; exact Fin.ext (congrArg Fin.val heq)
-          rw [if_neg hne, if_neg h]
+          have heq : Fin.castSucc j' = j := Fin.ext rfl
+          simp only [heq, ite_true]
+        · have hne : Fin.castSucc i ≠ j := by
+            intro heq
+            apply h
+            have hval : (Fin.castSucc i).val = j.val := congrArg Fin.val heq
+            exact Fin.ext hval
+          simp only [hne, h, ite_false]
       rw [hcongr]
       exact ih j'
-    · have hj_eq : (⟨k, Nat.lt_succ_self k⟩ : Fin (k + 1)) = j := by
-        apply Fin.ext; omega
-      rw [if_pos hj_eq]
-      have hzero : finSumInt (fun i : Fin k => if i.castSucc = j then v else 0) = 0 := by
-        trans finSumInt (fun _ : Fin k => (0 : Int))
-        · apply finSumInt_congr
-          intro i
-          have hne : i.castSucc ≠ j := by
-            intro heq; have := congrArg Fin.val heq; omega
-          rw [if_neg hne]
-        · exact finSumInt_zero
+    · have hj_eq : (⟨k, Nat.lt_succ_self k⟩ : Fin (k + 1)) = j :=
+        Fin.ext (show k = j.val by omega)
+      simp only [hj_eq, ite_true]
+      have hzero : finSumInt (fun i : Fin k => if i.castSucc = j then v else 0) = 0 :=
+        Eq.trans
+          (finSumInt_congr _ (fun _ => 0) fun i => by
+            have hilt := i.isLt
+            have hne : i.castSucc ≠ j := by
+              intro heq; have hval : i.val = j.val := congrArg Fin.val heq; omega
+            simp only [hne, ite_false])
+          finSumInt_zero
       rw [hzero, Int.zero_add]
 
 theorem finSumG_congr {n : Nat} (f g : Fin n → GaussInt) (h : ∀ i, f i = g i) :
@@ -494,13 +499,13 @@ theorem finSumG_single {n : Nat} (j : Fin n) (v : GaussInt) :
     finSumG (fun i : Fin n => if i = j then v else 0) = v := by
   apply GaussInt.ext
   · rw [finSumG_re]
-    trans finSumInt (fun i : Fin n => if i = j then v.re else 0)
-    · apply finSumInt_congr; intro i; split <;> rfl
-    · exact finSumInt_single j v.re
+    exact Eq.trans
+      (finSumInt_congr _ (fun i => if i = j then v.re else 0) fun i => by split <;> rfl)
+      (finSumInt_single j v.re)
   · rw [finSumG_im]
-    trans finSumInt (fun i : Fin n => if i = j then v.im else 0)
-    · apply finSumInt_congr; intro i; split <;> rfl
-    · exact finSumInt_single j v.im
+    exact Eq.trans
+      (finSumInt_congr _ (fun i => if i = j then v.im else 0) fun i => by split <;> rfl)
+      (finSumInt_single j v.im)
 
 /-! ### Arbitrary-dimension Gaussian integer matrix & Hermitian form algebra -/
 
@@ -547,41 +552,45 @@ def gQuadFormRe {n : Nat} (G : GMat n n) (v : GVec n) : Int :=
 def IsHermitian {n : Nat} (G : GMat n n) : Prop :=
   gConjTrans G = G
 
-def IsHermPSD {n : Nat} (G : GMat n n) : Prop :=
+/-- Hermitian and positive semidefinite on GAUSSIAN-INTEGER test vectors:
+    `0 ≤ Re(v* G v)` for every `v ∈ ℤ[i]ⁿ`. This is the notion used throughout the bundle;
+    the extension to all `v ∈ ℂⁿ` (by homogeneity and density) is not formalized. -/
+def IsHermIntPSD {n : Nat} (G : GMat n n) : Prop :=
   IsHermitian G ∧ ∀ v : GVec n, 0 ≤ gQuadFormRe G v
 
 theorem gMatMul_assoc {m k p n : Nat} (A : GMat m k) (B : GMat k p) (C : GMat p n) :
     gMatMul (gMatMul A B) C = gMatMul A (gMatMul B C) := by
   funext i j
   simp only [gMatMul]
-  trans finSumG (fun t => finSumG (fun s => A i s * B s t * C t j))
-  · apply finSumG_congr; intro t; rw [← finSumG_mul_right]
-  · rw [finSumG_comm]
-    apply finSumG_congr; intro s
-    rw [← finSumG_mul_left]
-    apply finSumG_congr; intro t
-    exact GaussInt.mul_assoc (A i s) (B s t) (C t j)
+  calc finSumG (fun t => finSumG (fun s => A i s * B s t) * C t j)
+      = finSumG (fun t => finSumG (fun s => A i s * B s t * C t j)) :=
+          finSumG_congr _ _ (fun t => (finSumG_mul_right _ _).symm)
+    _ = finSumG (fun s => finSumG (fun t => A i s * B s t * C t j)) := finSumG_comm _
+    _ = finSumG (fun s => A i s * finSumG (fun t => B s t * C t j)) := by
+          apply finSumG_congr; intro s
+          rw [← finSumG_mul_left]
+          exact finSumG_congr _ _ (fun t => GaussInt.mul_assoc (A i s) (B s t) (C t j))
 
 theorem gMatMul_id_left {m n : Nat} (A : GMat m n) : gMatMul (gMatId m) A = A := by
   funext i j
   simp only [gMatMul, gMatId]
-  trans finSumG (fun t : Fin m => if t = i then A i j else 0)
-  · apply finSumG_congr; intro t
-    by_cases h : i = t
-    · subst h; rw [if_pos rfl, if_pos rfl, GaussInt.one_mul]
-    · have h' : t ≠ i := fun heq => h heq.symm
-      rw [if_neg h, if_neg h', GaussInt.zero_mul]
-  · exact finSumG_single i (A i j)
+  exact Eq.trans
+    (finSumG_congr _ (fun t : Fin m => if t = i then A i j else 0) fun t => by
+      by_cases h : i = t
+      · subst h; simp only [ite_true, GaussInt.one_mul]
+      · have h' : t ≠ i := fun heq => h heq.symm
+        simp only [h, h', ite_false, GaussInt.zero_mul])
+    (finSumG_single i (A i j))
 
 theorem gMatMul_id_right {m n : Nat} (A : GMat m n) : gMatMul A (gMatId n) = A := by
   funext i j
   simp only [gMatMul, gMatId]
-  trans finSumG (fun t : Fin n => if t = j then A i j else 0)
-  · apply finSumG_congr; intro t
-    by_cases h : t = j
-    · subst h; rw [if_pos rfl, GaussInt.mul_one]
-    · rw [if_neg h, GaussInt.mul_zero]
-  · exact finSumG_single j (A i j)
+  exact Eq.trans
+    (finSumG_congr _ (fun t : Fin n => if t = j then A i j else 0) fun t => by
+      by_cases h : t = j
+      · subst h; simp only [ite_true, GaussInt.mul_one]
+      · simp only [h, ite_false, GaussInt.mul_zero])
+    (finSumG_single j (A i j))
 
 theorem gConjTrans_conjTrans {m n : Nat} (A : GMat m n) :
     gConjTrans (gConjTrans A) = A := by
@@ -615,9 +624,9 @@ theorem gConjTrans_id (n : Nat) : gConjTrans (gMatId n) = gMatId n := by
   funext i j
   simp only [gConjTrans, gMatId]
   by_cases h : j = i
-  · subst h; rw [if_pos rfl]; rfl
+  · subst h; simp only [ite_true]; rfl
   · have h' : i ≠ j := fun heq => h heq.symm
-    rw [if_neg h, if_neg h']; rfl
+    simp only [h, h', ite_false]; rfl
 
 theorem gMatMul_add_left {m k n : Nat} (A : GMat m k) (B C : GMat k n) :
     gMatMul A (gMatAdd B C) = gMatAdd (gMatMul A B) (gMatMul A C) := by
@@ -665,24 +674,25 @@ theorem gMatVecMul_mul {m k n : Nat} (A : GMat m k) (B : GMat k n) (v : GVec n) 
     gMatVecMul (gMatMul A B) v = gMatVecMul A (gMatVecMul B v) := by
   funext i
   simp only [gMatVecMul, gMatMul]
-  trans finSumG (fun j => finSumG (fun t => A i t * B t j * v j))
-  · apply finSumG_congr; intro j; rw [← finSumG_mul_right]
-  · rw [finSumG_comm]
-    apply finSumG_congr; intro t
-    rw [← finSumG_mul_left]
-    apply finSumG_congr; intro j
-    exact GaussInt.mul_assoc (A i t) (B t j) (v j)
+  calc finSumG (fun j => finSumG (fun t => A i t * B t j) * v j)
+      = finSumG (fun j => finSumG (fun t => A i t * B t j * v j)) :=
+          finSumG_congr _ _ (fun j => (finSumG_mul_right _ _).symm)
+    _ = finSumG (fun t => finSumG (fun j => A i t * B t j * v j)) := finSumG_comm _
+    _ = finSumG (fun t => A i t * finSumG (fun j => B t j * v j)) := by
+          apply finSumG_congr; intro t
+          rw [← finSumG_mul_left]
+          exact finSumG_congr _ _ (fun j => GaussInt.mul_assoc (A i t) (B t j) (v j))
 
 theorem gMatVecMul_id {n : Nat} (v : GVec n) : gMatVecMul (gMatId n) v = v := by
   funext i
   simp only [gMatVecMul, gMatId]
-  trans finSumG (fun j : Fin n => if j = i then v i else 0)
-  · apply finSumG_congr; intro j
-    by_cases h : i = j
-    · subst h; rw [if_pos rfl, if_pos rfl, GaussInt.one_mul]
-    · have h' : j ≠ i := fun heq => h heq.symm
-      rw [if_neg h, if_neg h', GaussInt.zero_mul]
-  · exact finSumG_single i (v i)
+  exact Eq.trans
+    (finSumG_congr _ (fun j : Fin n => if j = i then v i else 0) fun j => by
+      by_cases h : i = j
+      · subst h; simp only [ite_true, GaussInt.one_mul]
+      · have h' : j ≠ i := fun heq => h heq.symm
+        simp only [h, h', ite_false, GaussInt.zero_mul])
+    (finSumG_single i (v i))
 
 theorem gMatVecMul_add {m n : Nat} (A : GMat m n) (u v : GVec n) :
     gMatVecMul A (gVecAdd u v) = gVecAdd (gMatVecMul A u) (gMatVecMul A v) := by
@@ -799,15 +809,17 @@ theorem gInner_smulInt_right {n : Nat} (k : Int) (u v : GVec n) :
 theorem gInner_matVecMul_left {m n : Nat} (A : GMat m n) (u : GVec n) (v : GVec m) :
     gInner (gMatVecMul A u) v = gInner u (gMatVecMul (gConjTrans A) v) := by
   simp only [gInner, gMatVecMul, gConjTrans]
-  trans finSumG (fun i => finSumG (fun j => GaussInt.conj (u j) * (GaussInt.conj (A i j) * v i)))
-  · apply finSumG_congr; intro i
-    rw [finSumG_conj, ← finSumG_mul_right]
-    apply finSumG_congr; intro j
-    rw [GaussInt.conj_mul, GaussInt.mul_comm (GaussInt.conj (A i j)) (GaussInt.conj (u j)),
-      GaussInt.mul_assoc]
-  · rw [finSumG_comm]
-    apply finSumG_congr; intro j
-    rw [finSumG_mul_left]
+  calc finSumG (fun i => GaussInt.conj (finSumG (fun j => A i j * u j)) * v i)
+      = finSumG (fun i => finSumG (fun j => GaussInt.conj (u j) * (GaussInt.conj (A i j) * v i))) := by
+          apply finSumG_congr; intro i
+          rw [finSumG_conj, ← finSumG_mul_right]
+          apply finSumG_congr; intro j
+          rw [GaussInt.conj_mul, GaussInt.mul_comm (GaussInt.conj (A i j)) (GaussInt.conj (u j)),
+            GaussInt.mul_assoc]
+    _ = finSumG (fun j => finSumG (fun i => GaussInt.conj (u j) * (GaussInt.conj (A i j) * v i))) :=
+          finSumG_comm _
+    _ = finSumG (fun j => GaussInt.conj (u j) * finSumG (fun i => GaussInt.conj (A i j) * v i)) :=
+          finSumG_congr _ _ (fun j => finSumG_mul_left _ _)
 
 theorem gInner_self_re {n : Nat} (v : GVec n) :
     (gInner v v).re = finSumInt (fun i => GaussInt.normSq (v i)) := by

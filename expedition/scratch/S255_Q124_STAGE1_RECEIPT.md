@@ -1,0 +1,18 @@
+# Receipt: Track S255 / EXP-Q124 Stage-1 (`STAGE1_PASS`, Law-4 `N0`)
+- **Host:** Intel i9-11900H (L1d 48 KiB / L2 1280 KiB / L3 24 MiB, pinned core 0, loadavg `1.73->2.18`, `RAPL_UNAVAILABLE` -> `NULL_RAPL` + 45 W TDP UB; RTX 3080 Laptop 8192 MiB metadata-only).
+- **Roofline (med/31):** L1d `284.90 GB/s` (`1.28 ns`) · L2 `147.79 GB/s` (`3.15 ns`) · L3 `57.13 GB/s` (`13.21 ns`) · DRAM `22.33 GB/s` (`112.43 ns`); AVX2/FMA FP32 `153.23 GFLOP/s`, FP64 `76.61 GFLOP/s`, INT32 `76.62 GOP/s`, INT8-MAC `128.94 GOP/s`, Bitwise `3676.97 Gbit-ops/s`.
+- **P1 (`int8_t` matvec, `diff=0`):** `256x336` `2728.7x` (`eta 1.53`), `512x696` `3198.8x` (`1.42`), `768x860` `3224.4x` (`1.41`) AVX2 vs Python (`eta 4173..4555`, Scalar `22.45..22.89`); H2 sweep L1d->DRAM monotonic (`1.73..1.11`).
+- **P2 (3-SAT `65536x128`, `diff=0`):** AVX2 `39.49 us` (`212.4 cl/ns`, `eta 2.89`), `24062x` vs Python full (`1807x` short-circuit), `4.97x` vs `uint64_t` (`eta 14.33`).
+- **P3 (Exact-Q `__int128`, `diff=0`):** `193.91 us` vs `2238.41 us` Python `Fraction` (`11.54x`, `eta 15.02` vs `173.40`, `0/64` mismatches).
+- **P4 (MoE top-2/8 vs dense `8d`):** speedups `3.38x/3.58x/3.86x/6.47x/4.78x` for `d=32..512`; exact L2/L3 split **`N*=256`** (`6.47x` peak, dense `4 MiB` L3 vs sparse `1 MiB` L2, H4 direction reversed for `B=1`).
+- **P5 (SOLG RK4 + Physarum, `err<=2.22e-16`):** AVX2 `2.97/3.40/5.58 ns/gs` (`3.36e8/2.94e8/1.79e8 gs/s`, `eta 2.85/3.25/5.34`, `498x/436x/303x` vs Python) for `N=64/256/1024` (feeds `EXP-Q123`).
+- **Controls & Gates:** `R5-A` 5/5 1-bit flip PASS; `R5-B` `6.56x` cold/warm (`96.0/14.6 us`) PASS; `R5-C`/`KG-4` `min_eta_hw=1.060` (`39/39 >= 1.0`) PASS; ASan+UBSan `rc=0, stderr=""`; `3x -I` `11/11` PASS; `audit-check --safety-scan` PASS (`0` leaks/ELF/pyc/bare-asserts).
+- **SHA-256 (`track-s255-silicon-impedance/`):**
+  - `silicon_impedance.c`: `12abb0ceacd1381a0bd7d333cb6b5f9d0247d0f71a9ae08249bf59db4d05531d`
+  - `silicon_impedance_bench.py`: `f020233cba4915be4a88d611f01bf74d2d38e6286abe5d91ef66526fd8db1580`
+  - `test_silicon_impedance.py`: `d7dddd39a1e018b93320abf750656d1decafd0e12173d60418fb6b035975cf14`
+  - `STAGE1_VERDICT.json`: `af91e3ea97267b13171eb2e0f17988250ac92fe5d90bce2d43dd3085b423b653`
+  - `STAGE1_REPORT.md`: `67a879ea604dcf0aa58bb2ac665e1fe41c3b336aafd38883d536ff6b22e788d8`
+- **SHA-256 (`$HOME/hf-releases/s255-silicon-impedance/`, `sha256sum -c SHA256SUMS` OK):**
+  - `libsilicon_impedance.so`: `0e4cb3b9f914adabf6dabaf911831d79f686d975b70921576220e8951f4c7919`
+  - `silicon_impedance_san`: `87ca1c59e67696fb3c0f846c902516c73d6ae2dce3ef1e25bf5c48292ba6fb04`

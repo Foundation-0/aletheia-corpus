@@ -1,0 +1,13 @@
+# S245 R3 closure receipt (2026-12-01): all PEER-C findings closed (H1 M3 M4 M5 M6 M7 L8 L9 L10 L11)
+- lake build (clean .lake/build): PASS, 14/14 jobs, 0 errors, 0 warnings.
+- VerifyAxioms.lean: RC=0, 266/266 public theorems (static inventory == #print targets == live output, set equality); all <= [propext, Quot.sound] (39 none, 41 propext, 9 Quot.sound, 177 both); 0 Classical.choice.
+- New theorems: ratqi_singular_schur_associator_closed_form, ep2_hamiltonian_defective, nonvacuity_scaled_ldlt_2x2; renames cleared_ldlt_psd_sound, ptkrein_schur_preserves_intertwining, octahedron_bargmann_product, IsHermIntPSD/IsBlockHermIntPSD.
+- aletheia mutate --max-mutants 0 --workers 4: 151/151 killed (100%), 0 survivors, null mutant passed.
+- 3x -I (-I -B / -I -O -B / -I -B -W error) on verifier + test: 6/6 PASS; 0 bare asserts, 0 float arithmetic, 0 __pycache__.
+- aletheia audit-check (--safety-scan --include-host-hygiene --lean-audit --allow-project-import KahlerSchurPTKrein) on /tmp/check_s245_clean: PASS, 0 findings; temp dir deleted.
+- Old files deleted: verify_strike2.py, test_strike2_r5.py, STRIKE2_RECEIPT.md; 0 internal IDs / tool names / host paths in the 15 shipped files.
+- SHA-256 VERIFICATION_RECEIPT.md: 39566106e8878822420f5cb318718878b562c88ab5699d2c4f1563da34f7a497
+- SHA-256 verify_kahler_schur_ptkrein.py: c5e02b0027ecb75c669ae6596d586084e89d95dbd042dd6e1b43faa25fb8c6a8
+- SHA-256 test_kahler_schur_ptkrein_r5.py: 28864a20b527ba324300bb83f29203c70d0cfdda87ec28254cd6aa76780af9c2
+- SHA-256 VerifyAxioms.lean: e096981aa3ac748d808b3268565d9761117de0ee9ffa506bd6f6d6d84a9bd098
+- Full 14-file manifest: section 6 of VERIFICATION_RECEIPT.md (cross-checked against sha256sum, 14/14 OK).

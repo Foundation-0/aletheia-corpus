@@ -1,0 +1,6 @@
+Task: Remove split-string internal tracking IDs and vendor/tool names from `LEAK_NEEDLES` in `verify_boltzmann_hn_shield.py` (lines 1008-1015) so the shipped bundle contains zero split tracking IDs or vendor names (even in regex/needle lists).
+
+In `verify_boltzmann_hn_shield.py` lines 1008-1015, replace `LEAK_NEEDLES` so it ONLY checks host-path leaks via split host-path components (`("/ho", "me/")`, `("/Us", "ers/")`, `("/ro", "ot/")`, `("$HO", "ME")`) — removing `track-`, `wave`, `str`/`ike`, `alet`/`heia`, `clau`/`de`, `anthr`/`opic`, `open`/`ai`, `chat`/`gpt`, `gpt`, `gem`/`ini`, `cod`/`ex`, `found`/`ation-0`.
+Check `test_boltzmann_hn_shield_r5.py` passes (it already tests `LEAK_NEEDLES[0]`, also test `("/Us", "ers/")` and `("$HO", "ME")` if clean, keeping 100% mutate kill rate).
+Update `VERIFICATION_RECEIPT.md` section 5 SHA-256 and line count for `verify_boltzmann_hn_shield.py` (and `test_boltzmann_hn_shield_r5.py` if touched) so `check_receipt_manifest` passes!
+Re-run `3x -I` on both Python files, re-run `PYTHONPATH=$HOME/Projects/expedition/publish/aletheia-s168-velocity-engine python3 -B -m aletheia mutate verify_boltzmann_hn_shield.py --test-cmd "python3 -I -B test_boltzmann_hn_shield_r5.py" --max-mutants 0 --workers 4`, and re-run `audit-check` on a clean copy without `.lake`/`__pycache__` (then delete the clean copy).

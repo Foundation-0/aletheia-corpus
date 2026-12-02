@@ -1,0 +1,12 @@
+# EXT S245 R2 Receipt — audit closure (Peer A 1H/5M/7L, Peer B 1M/1L)
+- H1 novelty: Berry-leakage associator and PTKrein functor retagged N1 (receipt §3 + Lean docstrings). Cites Albert 1969, Ostrowski quotient formula, Tian 2004–2010, Anderson–Trapp 1975. No N2 claims remain.
+- M2/M3: renamed `kahler_dark_mode_strengthened_bound`→`kahler_dark_mode_split_bound` and `al_biruni_octahedron_chern_one`→`al_biruni_octahedron_bargmann_product`. Docstrings now say the split bound is "incomparable, not stronger" and "no Chern number". Statements unchanged.
+- M4 R5: R5-1 and R5-2 are now non-PSD with explicit witnesses (x^T Z x = -2, x^* M x = -2). R5-3 calls the real associator verifier on a range-violating input and on DCZ / vanishing claims.
+- M5/L13: Z[i]-only scope, RatQI usage, and integer-test-vector PSD documented. M6/PeerB-M: IDs/paths scrubbed, LICENSE (MIT) + ATTRIBUTION.md + SPDX headers added; hygiene scan covers .lean/.py/.md/.toml/.json.
+- L7: VerifyAxioms wording fixed ("46 headline theorems"). L8: parser needs exactly the 46 targets and handles the "does not depend" form. L9: integer ns timing, 0 floats.
+- L10/PeerB-L: scratch comments removed; det V = -1/2 checked. L11: LDLᵀ renamed (not Bareiss), computed certs added, by-construction tests labelled. L12: unused/redundant hypotheses documented, not removed.
+- lake build: 14/14, 0 warnings. VerifyAxioms: 46/46 ⊆ [propext, Quot.sound] (40 both, 6 propext only); Python live parser = 46.
+- 3x -I parity (-I -B, -I -O -B, -I -B -W error) on verify_strike2.py + test_strike2_r5.py: all rc=0. 0 bare asserts, 0 floats, 0 __pycache__.
+- aletheia mutate --max-mutants 0: 125/125 killed, 100%, 0 survivors.
+- audit-check --safety-scan --lean-audit: PASS, 0 findings. `.lake/` removed first; its binary .oleans are flagged undecodable. Run `lake build` to regenerate.
+- Caveat: gate-injection tests patch `ok_*` predicates per call site; the site manifest is pinned in test_strike2_r5.py and must be updated when gates are added.

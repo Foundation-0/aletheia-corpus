@@ -1,0 +1,17 @@
+# Track S256 / EXP-Q123 — Arms B & D Receipt (`PASS_IN_SCOPE`, `N0`)
+- **Dir:** `$HOME/Projects/expedition/track-s256-resistance-solg-lean/arm_bd_solg_physarum/` (`PYTHONDONTWRITEBYTECODE=1`, stdlib `python3 -I -B`, `0` `.pyc`/ELF/raw home paths)
+- **Arm B (`ARM_B_RESULTS.json`, reused & parity-verified):** `N in {10,20,30}`, `alpha=4.26`, `delta in {0,5,10,20%}`, `sigma in {0,0.01,0.05}`; `60/60` (`100%`) solve in all 12 locked cells (`NO_CLIFF_IN_GRID`), `N=30` med. steps `100.5 -> 143.0` (`+42.3%` at `20%`/`0.05`); `B0` `0%` at `N=30`, `B1`/`B2` `100%`; `silicon_calibration = PENDING_Q124_CALIBRATION`.
+- **Arm B R5 / KG-2:** `R5-UNSAT` `0/120` false-SAT (`0.0%`, `10/10` DPLL UNSAT); `R5-sign-flip` `0/60` (`0.0%`) vs `60/60` (`100.0%`) reference.
+- **Arm D (`fluid_physarum_sim.py` -> `ARM_D_RESULTS.json`, `9.51 s < 15 s`):** `30` chaotic mazes (`V in {80,160,300}`, `50..75%` dead ends); compacted core CG + `R`-space damped IRLS (`18/18` `p=1..6` sweep converged, `V=160` max load `1.000 -> 0.532`).
+- **Arm D Operators:** `F_darcy_p2` res `8.72e-14`, sub `56.98%`; `F_turbulent_p3` res `9.79e-13`, sub `61.88%`; `F_physarum_p1` res `2.89e-14`, `30/30` `< 1e-6` Dijkstra (`max_rel_gap=7.90e-10`), sub `max=2.45e-8`; `F_backpressure` `0` post-prune dead evals & `0.746x` amortized `Q=10` evals vs Dijkstra (`0/300` mismatch; vs `B0_bfs` `285.5` evals/`105.5` dead/`1.032x` cost).
+- **Exact-`Q` & Trap PDE:** `3/3` graphs (`V in {19,25,31}`) exact `Fraction(0)` Kirchhoff residual & exact `0` dead-edge flux across Darcy/Turbulent/Physarum; blind-trap acoustic PDE drops trap/route flux ratio `7.62 -> 3.63e-10` (`p_trap -> 1.0000`).
+- **Arm D R5 & Kill-Gates:** `KG-D1..D3` PASS (`KG-D4` Arm C out of scope); `R5-DISCONN` `10/10` `INFEASIBLE_DISCONNECTED` (`0` hallucinations, `0.0` flux, exact-`Q` singular `ZeroDivisionError`); `R5-SIGN-FLIP` `7/7` real-solver `ValueError`; `R5-GAMMA0` stalls at `32.72%` vs `3.14e-9`.
+- **Law-5 Obstruction:** Single-commodity fluid conservation solves OR-choices/convex LPs, NOT non-local AND-couplings (no P=NP claim).
+- **Verification:** `test_arm_bd.py` `12/12` PASS **3× `-I`** (`-I -B`, `-I -O -B`, `-I -B -W error`, `0` bare asserts); `audit-check --safety-scan` **PASS** (`8` files, `0` leaks/asserts/pycache/safety).
+- **SHA-256:**
+  - `ARM_B_RESULTS.json`: `72c2be54c5f4aaf362b7ba50e94c8c76b81293d2ef5fde114738b949df5766a1`
+  - `ARM_D_RESULTS.json`: `485b15e75b960bc4442f1592fde678728d6f5edaccd76b02706caf8d67fc68ac`
+  - `ARM_BD_VERDICT.json`: `dc0b939bdeffea6b9f75d7449b3aa1dd450752cc54bd4010b03c17d9f0de1575`
+  - `ARM_BD_REPORT.md`: `1bbb897aae7dec624655f71fe9aadfd61f4c302f2294f705d61f07f573936878`
+  - `fluid_physarum_sim.py`: `2a45d9a8138defd156c89645cbd24a2cbe80c04182286f0165e5ca6877b70791`
+  - `test_arm_bd.py`: `ef704d13de528590cdca7a20b75062f71cfaa561897ef24de36c0eea0d594bfb`

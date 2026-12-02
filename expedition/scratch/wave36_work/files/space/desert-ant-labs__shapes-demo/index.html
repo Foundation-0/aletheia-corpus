@@ -1,0 +1,379 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Shapes — on-device shape recognition</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <style>
+    :root {
+      --bg:        #f7f5f1;
+      --bg-card:   #ffffff;
+      --text:      #1a1916;
+      --text-dim:  #5e5b54;
+      --text-fade: #94908a;
+      --border:    #e3dfd8;
+      --accent:    #2d52c8;
+      --mono:      ui-monospace, "SF Mono", Menlo, monospace;
+      --sans:      -apple-system, "SF Pro Text", "Hanken Grotesk", system-ui, sans-serif;
+      --serif:     "Instrument Serif", Georgia, serif;
+      --shadow:    0 1px 2px rgba(0,0,0,0.04), 0 4px 18px rgba(0,0,0,0.05);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg:        #15140f;
+        --bg-card:   #1f1d18;
+        --text:      #f1eee6;
+        --text-dim:  #b4afa3;
+        --text-fade: #6e6a60;
+        --border:    #2c2a23;
+        --accent:    #6b8df0;
+      }
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; max-width: 100vw; overflow-x: hidden; }
+    body {
+      font-family: var(--sans);
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+    header {
+      padding: 28px 24px 8px;
+      display: flex;
+      align-items: baseline;
+      gap: 12px;
+      max-width: 720px;
+      margin: 0 auto;
+      width: 100%;
+    }
+    h1 {
+      font-family: var(--serif);
+      font-weight: 400;
+      font-size: 38px;
+      margin: 0;
+      letter-spacing: -0.01em;
+    }
+    .sub {
+      font-family: var(--mono);
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--text-fade);
+    }
+    main {
+      flex: 1;
+      max-width: 720px;
+      margin: 0 auto;
+      width: 100%;
+      padding: 24px 24px 80px;
+    }
+    .canvas-wrap {
+      position: relative;
+      margin-top: 8px;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      box-shadow: var(--shadow);
+      overflow: hidden;
+      aspect-ratio: 4 / 3;
+      min-height: 340px;
+      touch-action: none;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+    .canvas-wrap.drawing {
+      border-color: var(--accent);
+      box-shadow: 0 1px 2px rgba(0,0,0,0.04), 0 4px 18px rgba(45,82,200,0.10);
+    }
+    canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: crosshair; }
+    .center-state {
+      position: absolute;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      pointer-events: none;
+      text-align: center;
+      color: var(--text-fade);
+      padding: 24px;
+      font-size: 14px;
+    }
+    .center-state .pulse {
+      display: inline-block;
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--accent);
+      margin-right: 10px;
+      animation: pulse 1.2s ease-in-out infinite;
+      vertical-align: -1px;
+    }
+    @keyframes pulse { 0%, 100% { transform: scale(.5); opacity: .35; } 50% { transform: scale(1); opacity: 1; } }
+    .center-state .label {
+      font-family: var(--mono);
+      font-size: 12px;
+      letter-spacing: 0.04em;
+      text-transform: lowercase;
+    }
+    .meta-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-top: 14px;
+      font-family: var(--mono);
+      font-size: 11px;
+      letter-spacing: 0.04em;
+      color: var(--text-fade);
+      text-transform: lowercase;
+      gap: 12px;
+    }
+    .shape-pill {
+      color: var(--text-dim);
+      text-transform: lowercase;
+    }
+    .footer-note {
+      max-width: 720px;
+      margin: 24px auto 0;
+      padding: 0 24px 28px;
+      font-family: var(--mono);
+      font-size: 10px;
+      letter-spacing: 0.04em;
+      color: var(--text-fade);
+      text-align: center;
+    }
+    .footer-note a { color: var(--text-dim); text-decoration: none; }
+    .footer-note a:hover { color: var(--accent); }
+    @media (max-width: 520px) {
+      header { align-items: flex-start; flex-direction: column; gap: 2px; }
+      main { padding-left: 16px; padding-right: 16px; }
+      .canvas-wrap { aspect-ratio: 3 / 4; min-height: 430px; }
+      .meta-row { align-items: flex-start; flex-direction: column; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Shapes</h1>
+    <span class="sub">on-device shape recognition</span>
+  </header>
+  <main>
+    <div class="canvas-wrap" id="box">
+      <canvas id="canvas"></canvas>
+      <div class="center-state" id="center-state">
+        <div>
+          <span class="pulse" id="pulse"></span>
+          <span class="label" id="center-label">loading model…</span>
+        </div>
+      </div>
+    </div>
+    <div class="meta-row">
+      <span id="status">initializing</span>
+      <span><span class="shape-pill" id="shape">waiting</span><span id="latency"></span></span>
+    </div>
+  </main>
+  <div class="footer-note">
+    inference runs entirely on your device · <a href="https://huggingface.co/desert-ant-labs/shapes" target="_blank">model</a> · <a href="https://github.com/Desert-Ant-Labs/shapes" target="_blank">swift sdk</a> · <a href="https://github.com/Desert-Ant-Labs/shapes" target="_blank">kotlin sdk</a> · <a href="https://github.com/Desert-Ant-Labs/shapes" target="_blank">js sdk</a>
+  </div>
+
+<script type="importmap">
+{
+  "imports": {
+    "@desert-ant-labs/shapes": "./lib/shapes/index.js",
+    "@bjorn3/browser_wasi_shim": "./lib/wasi/index.js",
+    "@litertjs/core": "./lib/litert/core/index.js",
+    "@litertjs/wasm-utils": "./lib/litert/wasm-utils/index.js"
+  }
+}
+</script>
+<script type="module">
+// Self-hosted wasm-core SDK + LiteRT.js (a CDN cannot serve the wasm loads).
+import { Shapes } from '@desert-ant-labs/shapes';
+
+// Polyline outline of a recognized shape for canvas rendering (kind + {x,y}).
+function outline(shape, samples = 96) {
+  const P = (p) => [p.x, p.y];
+  switch (shape.kind) {
+    case 'line': return [P(shape.from), P(shape.to)];
+    case 'rectangle': return shape.corners.map(P);
+    case 'triangle': return shape.vertices.map(P);
+    case 'ellipse': {
+      const cx = shape.center.x, cy = shape.center.y;
+      const c = Math.cos(shape.rotation), s = Math.sin(shape.rotation);
+      const out = [];
+      for (let i = 0; i < samples; i++) {
+        const t = (2 * Math.PI * i) / samples;
+        const x = shape.semiMajor * Math.cos(t), y = shape.semiMinor * Math.sin(t);
+        out.push([cx + x * c - y * s, cy + x * s + y * c]);
+      }
+      return out;
+    }
+    case 'star': {
+      const cx = shape.center.x, cy = shape.center.y;
+      const out = [];
+      const steps = shape.pointCount * 2;
+      for (let i = 0; i < steps; i++) {
+        const a = shape.rotation - Math.PI / 2 + (i * Math.PI) / shape.pointCount;
+        const r = i % 2 === 0 ? shape.outerRadius : shape.innerRadius;
+        out.push([cx + r * Math.cos(a), cy + r * Math.sin(a)]);
+      }
+      return out;
+    }
+    default: return [];
+  }
+}
+
+const $ = (s) => document.querySelector(s);
+const canvas = $('#canvas');
+const box = $('#box');
+const center = $('#center-state');
+const centerLabel = $('#center-label');
+const pulse = $('#pulse');
+const status = $('#status');
+const shapeEl = $('#shape');
+const latency = $('#latency');
+const ctx = canvas.getContext('2d');
+
+let model = null;
+let drawing = false;
+let stroke = [];
+let fitted = null;
+let fadeStart = 0;
+let raf = 0;
+
+function setCenter(text, loading = false, show = true) {
+  centerLabel.textContent = text;
+  pulse.style.display = loading ? 'inline-block' : 'none';
+  center.style.display = show ? 'grid' : 'none';
+}
+
+async function loadModel() {
+  // Uses the self-hosted wasm-core SDK; LiteRT.js runs inference and the model
+  // is fetched from desert-ant-labs/shapes at the revision the package pins.
+  return Shapes.load({
+    litertWasmDir: new URL('./lib/litert/core/wasm/', document.baseURI).href,
+  });
+}
+
+function resize() {
+  const r = box.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = Math.round(r.width * dpr);
+  canvas.height = Math.round(r.height * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  draw();
+}
+new ResizeObserver(resize).observe(box);
+
+function point(e) {
+  const r = canvas.getBoundingClientRect();
+  return [e.clientX - r.left, e.clientY - r.top];
+}
+
+canvas.addEventListener('pointerdown', (e) => {
+  if (!model) return;
+  canvas.setPointerCapture(e.pointerId);
+  box.classList.add('drawing');
+  drawing = true;
+  stroke = [point(e)];
+  fitted = null;
+  fadeStart = 0;
+  setCenter('', false, false);
+  shapeEl.textContent = 'drawing';
+  latency.textContent = '';
+  status.textContent = 'lift to run recognition';
+  draw();
+});
+
+canvas.addEventListener('pointermove', (e) => {
+  if (!drawing) return;
+  stroke.push(point(e));
+  draw();
+});
+
+canvas.addEventListener('pointerup', async (e) => {
+  if (!drawing) return;
+  drawing = false;
+  box.classList.remove('drawing');
+  stroke.push(point(e));
+
+  // The canvas collects [x, y] pairs; the SDK takes a flat [x0, y0, ...] array.
+  const flat = stroke.flat();
+  const t0 = performance.now();
+  const result = await model.recognize(flat);
+  const ms = performance.now() - t0;
+  latency.textContent = ` · ${ms.toFixed(1)} ms`;
+
+  if (result) {
+    fitted = result;
+    stroke = [];
+    shapeEl.textContent = result.kind;
+    status.textContent = 'snapped';
+  } else {
+    shapeEl.textContent = 'no shape';
+    status.textContent = 'rejected';
+  }
+  fadeStart = performance.now() + 1000;
+  animate();
+  draw();
+});
+
+function animate() {
+  cancelAnimationFrame(raf);
+  const tick = () => {
+    draw();
+    if (fadeStart && performance.now() < fadeStart + 450) raf = requestAnimationFrame(tick);
+    else if (fadeStart) {
+      stroke = [];
+      fitted = null;
+      fadeStart = 0;
+      status.textContent = 'draw one stroke';
+      shapeEl.textContent = 'waiting';
+      latency.textContent = '';
+      setCenter('draw a line, rectangle, triangle, ellipse, or star', false, true);
+      draw();
+    }
+  };
+  raf = requestAnimationFrame(tick);
+}
+
+function drawPolyline(points, { color = getComputedStyle(document.documentElement).getPropertyValue('--text').trim(), width = 4, alpha = 1, close = false } = {}) {
+  if (points.length < 2) return;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(points[0][0], points[0][1]);
+  for (const p of points.slice(1)) ctx.lineTo(p[0], p[1]);
+  if (close) ctx.closePath();
+  ctx.stroke();
+  ctx.restore();
+}
+
+function draw() {
+  const r = box.getBoundingClientRect();
+  ctx.clearRect(0, 0, r.width, r.height);
+  if (stroke.length) drawPolyline(stroke, { width: 4, alpha: 0.92 });
+  if (fitted) {
+    let alpha = 1;
+    if (fadeStart && performance.now() > fadeStart) alpha = Math.max(0, 1 - (performance.now() - fadeStart) / 450);
+    drawPolyline(outline(fitted, 128), { color: getComputedStyle(document.documentElement).getPropertyValue('--accent').trim(), width: 5, alpha, close: fitted.kind !== 'line' });
+  }
+}
+
+(async () => {
+  try {
+    model = await loadModel();
+    status.textContent = 'draw one stroke';
+    setCenter('draw a line, rectangle, triangle, ellipse, or star', false, true);
+  } catch (err) {
+    console.error(err);
+    status.textContent = 'failed';
+    setCenter('failed to load — check console', false, true);
+  }
+})();
+</script>
+</body>
+</html>

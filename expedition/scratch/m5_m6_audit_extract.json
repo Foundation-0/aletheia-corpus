@@ -1,0 +1,452 @@
+{
+ "logs": {
+  "M5_R2": {
+   "path": "$HOME/Projects/expedition/scratch/M5_R2_AUDIT_vibe.log",
+   "bytes": 100661,
+   "sha256": "647a58625435ecad3f7813450027beb33a12d8855817da7c25c32424ba8ad22e",
+   "format": "json-array",
+   "n_entries": 9,
+   "n_assistant_messages": 1,
+   "wall_seconds_from_timestamps": 30.825,
+   "rc": null,
+   "footer": "",
+   "final_assistant_text": "All five sealed files read. Cross-checking each R2 item against code and verdict:\n\n1. **P1 config SHA** — `train_lean_triage.py` `load_model` reads `config.json` bytes, then `check(sha(cfg_raw) == sums[\"config.json\"], \"config.json SHA-256 mismatch...\")` *before* `json.loads`; `test_23` tampers vocab/idf/num_std and asserts loader + live-CLI fail-closed with no `theorems` and no `/home/`. CLOSED.\n2. **P2 file disjointness** — `load_corpus` checks track, `(track_group, file)`, and bare-relpath pairwise disjointness; `test_24` independently re-derives all three pairs (0 overlap) plus single-owner over all rows with `len(owner) == n_files` (1,261). CLOSED.\n3. **P2 INT8 parity** — `test_09` bounds both heads (tier 0.006319 / family 0.007218, ≤0.05); verdict's legacy `max_abs_err` = tier-only 0.006319016218185425, explicitly scope-labeled in report KG-2. CLOSED (disclosed scope note).\n4. **P2 R5 oracle** — `test_25` never touches `r5_leak`/`FORBID`: `:=` absent in all 16,537 goals, token-marker flag set ⊆ 25 quarantined ids, `goal_features` replay 0 mismatches. Verdict: 25 ids (16/0/9), retained 10,524/2,882/3,106 = 16,512 + 25 = 16,537. CLOSED.\n5. **Consistency** — verdict: promoted `B2_dense_mlp` seed 137 (val 0.43976366 vs M5 0.43874482), int8 0.3477497 MiB, p50/p99 0.39386/0.82570 ms, KG-1/2/3 all `pass:true`, `weights_loaded:0`; report matches all numbers; 0 bare asserts (only `check`/`require`/`self.assert*`); 0 raw `/home/` (redaction + tests assert absence). Doc rigor: honest MoE-loss, dead-abstention, and oracle-caveat disclosures present.\n\nR2_AUDIT_VERDICT: PASS\np1_config_sha: PASS\np2_file_disjoint: PASS\np2_joint_parity: PASS (verdict field tier-only, disclosed)\np2_r5_oracle: PASS\nconsistency: PASS\ndoc_rigor: PASS\nDEFECTS: NONE"
+  },
+  "M6_R1": {
+   "path": "$HOME/Projects/expedition/scratch/M6_BLIND_AUDIT_vibe.log",
+   "bytes": 142092,
+   "sha256": "215f35ff2ea4f2f50fbc4ad2dbdc296ded25f72c414c321271e6dde40b900b51",
+   "format": "json-array",
+   "n_entries": 10,
+   "n_assistant_messages": 2,
+   "wall_seconds_from_timestamps": 205.317,
+   "rc": null,
+   "footer": "",
+   "final_assistant_text": "All five files read. Audit complete — checklist items verified against the shipped verdict and code.\n\n```\nAUDIT_VERDICT: CONDITIONAL\n\n1) Leakage/promotion CLEAN: group_id disjointness fail-closed across all split pairs (train_harness_oracle.py load_corpus; test_17; 539/124/166=829, 459 groups); vocab/IDF/num-scalers fit on train only (tensorize); promotion val-only argmax over B0/B1/B2x3seeds/M6x3seeds -> M6:seed137 (0.741125); R5 null same-arch, train-only shuffled labels, collapses (0.3615 < 0.6297-0.10).\n2) Metrics CLEAN: test_08/09 re-derive ID-aligned preds from shipped INT8+FP32 <=1e-4; test_11 recomputes all verdict metrics incl. disguised_h4 (n=26) and measured-runtime (n=2, flagged tiny) slices from test_predictions_aligned.jsonl.\n3) Safety CLEAN: oracle_infer.py load_verified pins config.json SHA-256 vs SHA256SUMS; load_model pins model SHA vs config AND SHA256SUMS + meta; O_NOFOLLOW + capped reads; zero torch.load/weights_only=False; advisory-only vs Tier-0 deterministic H4 documented; 0 bare asserts; 0 raw /home/ paths.\n\n4-model test macro-F1 (task_lane / h4_disguised_recall / needs_batch):\nB0 0.6730 / 0.0 / 0.5622 | B1 0.4787 / 0.0385 / 0.6546 | B2 0.4213 / 0.0 / 0.6471 | M6 0.4430 / 0.0 / 0.6631\nPromoted M6_ergo_micro_moe seed 137: 329489 params, val 0.741125; INT8 0.5317 MiB, label_agreement 1.0, max_abs_err 0.2326; p50 18.96 ms, p99 33.40 ms; KG-1 FAIL, KG-2 FAIL, KG-3 PASS.\n\nDEFECTS:\n- P1 STAGE_M6_VERDICT.json:18,31 — KG-1/KG-2 pass=false (lane lift -0.230, disguised recall 0.0, p99 33.40ms >= 5ms): promoted model fails its own stage gates; fix: withhold stage PASS / retrain or re-gate before promotion.\n- P1 test_harness_oracle.py:296 (test_14 assertTrue kg[\"pass\"]), :314 (test_15 recall>0.0), :225 (test_10 max_abs_err<=0.05) contradict shipped verdict (recall 0.0, err 0.2326): suite cannot pass as shipped; fix: align assertions with verdict or re-run pipeline.\n- P2 train_harness_oracle.py:~386 — dead first calibrate_conf(..., np.ones(...)) call overwritten on next line; fix: delete.\n```"
+  }
+ },
+ "verdict_path": "$HOME/Projects/expedition/track-s254-aletheia-micromodels/m6_harness_oracle/STAGE_M6_VERDICT.json",
+ "directories": {
+  "m6_harness_oracle": {
+   "present": true,
+   "path": "$HOME/Projects/expedition/track-s254-aletheia-micromodels/m6_harness_oracle",
+   "n_files": 12,
+   "total_bytes": 136562,
+   "files": [
+    {
+     "path": ".pytest_cache/.gitignore",
+     "bytes": 37
+    },
+    {
+     "path": ".pytest_cache/CACHEDIR.TAG",
+     "bytes": 191
+    },
+    {
+     "path": ".pytest_cache/README.md",
+     "bytes": 302
+    },
+    {
+     "path": ".pytest_cache/v/cache/lastfailed",
+     "bytes": 860
+    },
+    {
+     "path": ".pytest_cache/v/cache/nodeids",
+     "bytes": 3427
+    },
+    {
+     "path": "STAGE_M6_VERDICT.json",
+     "bytes": 9557
+    },
+    {
+     "path": "build_oracle_corpus.py",
+     "bytes": 44522
+    },
+    {
+     "path": "dataset_manifest.json",
+     "bytes": 4182
+    },
+    {
+     "path": "oracle_infer.py",
+     "bytes": 7402
+    },
+    {
+     "path": "test_build_oracle_corpus.py",
+     "bytes": 12096
+    },
+    {
+     "path": "test_harness_oracle.py",
+     "bytes": 23434
+    },
+    {
+     "path": "train_harness_oracle.py",
+     "bytes": 30552
+    }
+   ]
+  },
+  "m6-harness-oracle_hf": {
+   "present": true,
+   "path": "$HOME/hf-releases/aletheia-micromodels/m6-harness-oracle",
+   "n_files": 7,
+   "total_bytes": 14333081,
+   "files": [
+    {
+     "path": "SHA256SUMS",
+     "bytes": 534
+    },
+    {
+     "path": "config.json",
+     "bytes": 67326
+    },
+    {
+     "path": "data/oracle_corpus.jsonl",
+     "bytes": 2300958
+    },
+    {
+     "path": "data/oracle_corpus_train_frozen.jsonl",
+     "bytes": 2294164
+    },
+    {
+     "path": "model_fp32.json",
+     "bytes": 8744549
+    },
+    {
+     "path": "model_int8.json",
+     "bytes": 557483
+    },
+    {
+     "path": "test_predictions_aligned.jsonl",
+     "bytes": 368067
+    }
+   ]
+  }
+ },
+ "verdict_sha256": "bb4b1dd2063a7899c134a5f4ab9bd5bf9e951858159070ee1ddfa9d6920e498d",
+ "verdict": {
+  "conf_tau": 0.6,
+  "corpus_sha256": "cc0ced34a6fbd7eeeb1cd73c5407f56121d6a20e4b3c5e88318115de6db1efb5",
+  "generated_utc": "2026-12-01T21:40:36Z",
+  "int8_fp32": {
+   "label_agreement": 1.0,
+   "max_abs_err": 0.23263001441955566
+  },
+  "int8_mib": 0.5316572189331055,
+  "kg": {
+   "KG-1": {
+    "budget_f1_lift_vs_b0": 0.10095154845154841,
+    "disguised_recall_gt_b0": false,
+    "h4_f1_lift_vs_b0": 0.18702275025278048,
+    "h4_lift_ge_0.05": true,
+    "lane_f1_lift_vs_b0": -0.23000536457061954,
+    "lane_lift_ge_0.05": false,
+    "pass": false,
+    "promoted_beats_b0_val": true
+   },
+   "KG-2": {
+    "agreement_ge_0.98": true,
+    "gpu": 0,
+    "int8_le_4mib": true,
+    "int8_mib": 0.5316572189331055,
+    "label_agreement": 1.0,
+    "m6_int8_le_2mib": true,
+    "max_abs_err": 0.23263001441955566,
+    "p99_lt_5ms": false,
+    "p99_ms": 33.397358359070495,
+    "pass": false,
+    "train_le_60s": true,
+    "train_wall_seconds": 9.84
+   },
+   "KG-3": {
+    "b0_manifest_replication_exact": true,
+    "cli_smoke_verified_by": "test_harness_oracle.py",
+    "corpus_sha_verified": true,
+    "corrupted_sha_fail_closed": true,
+    "group_disjoint_verified": true,
+    "null_arch": "M6_ergo_micro_moe",
+    "null_collapses": true,
+    "null_composite": 0.3615425309958489,
+    "pass": true
+   }
+  },
+  "latency_ms": {
+   "p50": 18.960149012855254,
+   "p99": 33.397358359070495
+  },
+  "metric_definitions": "macro_f1 over all classes (zero-support=0); auroc rank statistic (0.5 if single-class slice); h4 disguised slice: recall+mean prob (all 26 pinned test, label=1); budget measured slice: n tiny, see report; confidence: min of 3 head max-probs >= conf_tau -> CONFIDENT (tau fit on TRAIN promoted probs vs all-3-correct); B0 probs one-hot; every metric re-derivable from this ID-aligned file",
+  "models": {
+   "B0_regex_rules": {
+    "confidence": {
+     "abstention_macro_f1": 0.2314814814814815,
+     "coverage_all_correct_accuracy": 0.30120481927710846,
+     "tau": 0.6,
+     "uncertain_frac": 0.0
+    },
+    "h4_ml_restricted": {
+     "accuracy": 0.6204819277108434,
+     "auroc": 0.6549647473560517,
+     "disguised_h4_slice": {
+      "mean_prob": 0.0,
+      "n": 26,
+      "recall": 0.0
+     },
+     "macro_f1": 0.5958260869565218,
+     "precision": 0.9393939393939394,
+     "real_only_macro_f1": 0.6369408369408369,
+     "recall": 0.33695652173913043
+    },
+    "needs_batch_or_long_budget": {
+     "accuracy": 0.5662650602409639,
+     "auroc": 0.56412157153447,
+     "macro_f1": 0.5621978021978022,
+     "measured_runtime_slice": {
+      "accuracy": 1.0,
+      "macro_f1": 0.5,
+      "n": 2,
+      "recall": 1.0
+     },
+     "precision": 0.4936708860759494,
+     "recall": 0.5492957746478874
+    },
+    "task_lane": {
+     "accuracy": 0.7048192771084337,
+     "macro_auroc": 0.7714799651532321,
+     "macro_f1": 0.672995560649051
+    }
+   },
+   "B1_tfidf_linear": {
+    "confidence": {
+     "abstention_macro_f1": 0.37434041911653854,
+     "coverage_all_correct_accuracy": 0.3475177304964539,
+     "tau": 0.6,
+     "uncertain_frac": 0.15060240963855423
+    },
+    "h4_ml_restricted": {
+     "accuracy": 0.7710843373493976,
+     "auroc": 0.8798472385428907,
+     "disguised_h4_slice": {
+      "mean_prob": 0.07877203822135925,
+      "n": 26,
+      "recall": 0.038461538461538464
+     },
+     "macro_f1": 0.7698818035896688,
+     "precision": 0.9354838709677419,
+     "real_only_macro_f1": 0.8754578754578755,
+     "recall": 0.6304347826086957
+    },
+    "needs_batch_or_long_budget": {
+     "accuracy": 0.6746987951807228,
+     "auroc": 0.7737583395107487,
+     "macro_f1": 0.6546463245492373,
+     "measured_runtime_slice": {
+      "accuracy": 0.5,
+      "macro_f1": 0.3333333333333333,
+      "n": 2,
+      "recall": 0.5
+     },
+     "precision": 0.6545454545454545,
+     "recall": 0.5070422535211268
+    },
+    "task_lane": {
+     "accuracy": 0.572289156626506,
+     "macro_auroc": 0.7807795921988496,
+     "macro_f1": 0.4786666666666667
+    }
+   },
+   "B2_dense_mlp": {
+    "confidence": {
+     "abstention_macro_f1": 0.5468607825295724,
+     "coverage_all_correct_accuracy": 0.41836734693877553,
+     "tau": 0.6,
+     "uncertain_frac": 0.40963855421686746
+    },
+    "h4_ml_restricted": {
+     "accuracy": 0.7590361445783133,
+     "auroc": 0.8343125734430082,
+     "disguised_h4_slice": {
+      "mean_prob": 0.026531847193837166,
+      "n": 26,
+      "recall": 0.0
+     },
+     "macro_f1": 0.7577703195680723,
+     "precision": 0.9193548387096774,
+     "real_only_macro_f1": 0.8532072368421053,
+     "recall": 0.6195652173913043
+    },
+    "needs_batch_or_long_budget": {
+     "accuracy": 0.6686746987951807,
+     "auroc": 0.7227575982209044,
+     "macro_f1": 0.6471497584541064,
+     "measured_runtime_slice": {
+      "accuracy": 0.5,
+      "macro_f1": 0.3333333333333333,
+      "n": 2,
+      "recall": 0.5
+     },
+     "precision": 0.6481481481481481,
+     "recall": 0.49295774647887325
+    },
+    "task_lane": {
+     "accuracy": 0.5662650602409639,
+     "macro_auroc": 0.8603174813168948,
+     "macro_f1": 0.42133731544594727
+    }
+   },
+   "M6_ergo_micro_moe": {
+    "confidence": {
+     "abstention_macro_f1": 0.47497000763442027,
+     "coverage_all_correct_accuracy": 0.3805309734513274,
+     "tau": 0.6,
+     "uncertain_frac": 0.3192771084337349
+    },
+    "h4_ml_restricted": {
+     "accuracy": 0.7831325301204819,
+     "auroc": 0.8293184488836662,
+     "disguised_h4_slice": {
+      "mean_prob": 0.05993811413645744,
+      "n": 26,
+      "recall": 0.0
+     },
+     "macro_f1": 0.7828488372093023,
+     "precision": 0.9117647058823529,
+     "real_only_macro_f1": 0.8912579957356077,
+     "recall": 0.6739130434782609
+    },
+    "needs_batch_or_long_budget": {
+     "accuracy": 0.6987951807228916,
+     "auroc": 0.7063009636767976,
+     "macro_f1": 0.6631493506493507,
+     "measured_runtime_slice": {
+      "accuracy": 0.5,
+      "macro_f1": 0.3333333333333333,
+      "n": 2,
+      "recall": 0.5
+     },
+     "precision": 0.7560975609756098,
+     "recall": 0.43661971830985913
+    },
+    "task_lane": {
+     "accuracy": 0.5662650602409639,
+     "macro_auroc": 0.7702455533241974,
+     "macro_f1": 0.44299019607843143
+    }
+   },
+   "M6_ergo_micro_moe_int8": {
+    "confidence": {
+     "abstention_macro_f1": 0.46864542412338134,
+     "coverage_all_correct_accuracy": 0.37719298245614036,
+     "tau": 0.6,
+     "uncertain_frac": 0.3132530120481928
+    },
+    "h4_ml_restricted": {
+     "accuracy": 0.7831325301204819,
+     "auroc": 0.8279964747356052,
+     "disguised_h4_slice": {
+      "mean_prob": 0.05951692536473274,
+      "n": 26,
+      "recall": 0.0
+     },
+     "macro_f1": 0.7828488372093023,
+     "precision": 0.9117647058823529,
+     "real_only_macro_f1": 0.8912579957356077,
+     "recall": 0.6739130434782609
+    },
+    "needs_batch_or_long_budget": {
+     "accuracy": 0.6987951807228916,
+     "auroc": 0.7012601927353596,
+     "macro_f1": 0.6631493506493507,
+     "measured_runtime_slice": {
+      "accuracy": 0.5,
+      "macro_f1": 0.3333333333333333,
+      "n": 2,
+      "recall": 0.5
+     },
+     "precision": 0.7560975609756098,
+     "recall": 0.43661971830985913
+    },
+    "task_lane": {
+     "accuracy": 0.5662650602409639,
+     "macro_auroc": 0.7706092195163861,
+     "macro_f1": 0.44299019607843143
+    }
+   },
+   "R5_null": {
+    "confidence": {
+     "abstention_macro_f1": 0.5603813559322034,
+     "coverage_all_correct_accuracy": 0.2647058823529412,
+     "tau": 0.6,
+     "uncertain_frac": 0.5903614457831325
+    },
+    "h4_ml_restricted": {
+     "accuracy": 0.41566265060240964,
+     "auroc": 0.39086368977673325,
+     "disguised_h4_slice": {
+      "mean_prob": 0.9896865487098694,
+      "n": 26,
+      "recall": 1.0
+     },
+     "macro_f1": 0.369315733813795,
+     "precision": 0.4789915966386555,
+     "real_only_macro_f1": 0.4007766603604501,
+     "recall": 0.6195652173913043
+    },
+    "needs_batch_or_long_budget": {
+     "accuracy": 0.5662650602409639,
+     "auroc": 0.47472201630837657,
+     "macro_f1": 0.4905370843989769,
+     "measured_runtime_slice": {
+      "accuracy": 0.0,
+      "macro_f1": 0.0,
+      "n": 2,
+      "recall": 0.0
+     },
+     "precision": 0.4838709677419355,
+     "recall": 0.2112676056338028
+    },
+    "task_lane": {
+     "accuracy": 0.3855421686746988,
+     "macro_auroc": 0.5130833407156665,
+     "macro_f1": 0.22477477477477475
+    }
+   }
+  },
+  "n_test": 166,
+  "n_train": 539,
+  "n_val": 124,
+  "params": {
+   "B0_regex_rules": 0,
+   "B1_tfidf_linear": 18441,
+   "B2_dense_mlp": 547849,
+   "M6_ergo_micro_moe": 329489
+  },
+  "phase_seconds": {
+   "b1": 0.77,
+   "b2_m6_nets": 1.96,
+   "null": 0.39
+  },
+  "promoted": "M6_ergo_micro_moe",
+  "promoted_params": 329489,
+  "promoted_seed": 137,
+  "promoted_val_mean_macro_f1": 0.7411251856231688,
+  "schema_version": "m6-harness-oracle-stage-m6b-v1",
+  "seed_val_macro_f1": {
+   "B0_regex_rules": 0.5906354268342049,
+   "B1_tfidf_linear": 0.7095778680885285,
+   "B2_dense_mlp:seed137": 0.7266862064288085,
+   "B2_dense_mlp:seed2026": 0.7408859295533566,
+   "B2_dense_mlp:seed42": 0.7353663771160491,
+   "M6_ergo_micro_moe:seed137": 0.7411251856231688,
+   "M6_ergo_micro_moe:seed2026": 0.7278379899039877,
+   "M6_ergo_micro_moe:seed42": 0.7410727143344862
+  },
+  "sha256": {
+   "config.json": "485c74262b6ba5cc89bab759b762763f659a9b811c1a1646cc84ef7a80071472",
+   "data/oracle_corpus.jsonl": "cc0ced34a6fbd7eeeb1cd73c5407f56121d6a20e4b3c5e88318115de6db1efb5",
+   "data/oracle_corpus_train_frozen.jsonl": "cc0ced34a6fbd7eeeb1cd73c5407f56121d6a20e4b3c5e88318115de6db1efb5",
+   "model_fp32.json": "c43176e7dae784a327cf741163cc2c9df52aabe6b03103aa29b83b0e8d3afff2",
+   "model_int8.json": "3f4bc75c60579189c07dff36087dae5767734567089fcab9187316dd8b1d7d67",
+   "test_predictions_aligned.jsonl": "6bababc9dc8ad6f9fa21c89d1c78b64a6a9348473b186c219f927b5358b8dec5"
+  },
+  "total_wall_seconds": 13.46,
+  "train_wall_seconds": 9.84,
+  "weights_loaded": 0
+ }
+}
