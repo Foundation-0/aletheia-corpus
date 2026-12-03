@@ -105,16 +105,33 @@ _BRIEF_LEAK_NEG_RIGHT_RE = re.compile(
     r"^\s*(?:\(\s*0\b|(?:=|:)\s*0(?![0-9]))",
     re.IGNORECASE,
 )
+_BRIEF_LEAK_SCRUB_LINE_RE = re.compile(
+    r"(?:\bredactions?\b|\bredacted\b|\bSECRET_SCRUB_RECEIPT\b)",
+    re.IGNORECASE,
+)
+_BRIEF_LEAK_ZERO_REM_RE = re.compile(
+    r"(?:\b0\s+live_secrets_remaining\b|\blive_secrets_remaining\s*[=:]\s*0(?![0-9])|\b0\s+leaks?\b)",
+    re.IGNORECASE,
+)
 
 
 def _has_brief_leak(text: str, *, is_brief_msg: bool) -> bool:
-    """Return True only for positive `unix_home_path` / leak disclosures (never clean 0-leak or brief instructions)."""
+    """Return True only for positive `unix_home_path` / leak disclosures (never clean 0-leak, scrub redaction receipts, or brief instructions)."""
     if is_brief_msg:
         return False
     for match in _BRIEF_LEAK_RE.finditer(text):
         left = text[max(0, match.start() - 32) : match.start()]
         right = text[match.end() : min(len(text), match.end() + 16)]
         if _BRIEF_LEAK_NEG_LEFT_RE.search(left) or _BRIEF_LEAK_NEG_RIGHT_RE.search(right):
+            continue
+        line_start = text.rfind("\n", 0, match.start()) + 1
+        line_end = text.find("\n", match.end())
+        line = text[line_start : len(text) if line_end < 0 else line_end]
+        if (
+            _BRIEF_LEAK_SCRUB_LINE_RE.search(line)
+            and _BRIEF_LEAK_ZERO_REM_RE.search(line)
+            and not re.search(r"^\s*leaks?\b", right, re.IGNORECASE)
+        ):
             continue
         return True
     return False
@@ -229,17 +246,23 @@ _WORKER_ENV_MISMATCH_RE = re.compile(
     re.IGNORECASE,
 )
 _AUDIT_DISP_LINE_RE = re.compile(
-    r"(?:Joint\s+Adjudicated|Overall\s+(?:Verdict|Disposition)|Final\s+(?:Verdict|Disposition))",
+    r"(?:Joint\s+Adjudicated|Overall\s+(?:Verdict|Disposition)|Final\s+(?:Verdict|Disposition)|Audit\s+Verdict|^\s*(?:[-*]\s*)?Verdict\s*:)",
     re.IGNORECASE,
 )
 _AUDIT_ZERO_FINDINGS_RE = re.compile(
-    r"\bPASS\b[^\n]{0,320}(?:\bHIGH\s*[=:]?\s*0\b[^\n]{0,30}\bMED(?:IUM)?\s*[=:]?\s*0\b[^\n]{0,30}\bLOW\s*[=:]?\s*0\b|"
-    r"\b0\s+HIGH\b[^\n]{0,30}\b0\s+MED(?:IUM)?\b[^\n]{0,30}\b0\s+LOW\b|\b0H\s*/\s*0M\s*/\s*0L\b)",
+    r"\bPASS\b[^\n]{0,320}(?:"
+    r"\bHIGH\s*[=:]?\s*0\b[^\n]{0,30}\bMED(?:IUM)?\s*[=:]?\s*0\b[^\n]{0,30}\bLOW\s*[=:]?\s*0\b|"
+    r"\b0\s+HIGH\b[^\n]{0,30}\b0\s+MED(?:IUM)?\b[^\n]{0,30}\b0\s+LOW\b|\b0H\s*/\s*0M\s*/\s*0L\b|"
+    r"\bP0\s*[=:]\s*0\b[^\n]{0,30}\bP1\s*[=:]\s*0\b[^\n]{0,30}\bP2\s*[=:]\s*0\b|"
+    r"\b0\s*P0\b[^\n]{0,30}\b0\s*P1\b[^\n]{0,30}\b0\s*P2\b|\b0P0\s*/\s*0P1\s*/\s*0P2\b|"
+    r"DEFECTS:\s*NONE\b"
+    r")",
     re.IGNORECASE,
 )
 _AUDIT_BAD_DISP_RE = re.compile(r"\b(?:NEEDS-FIX|FAIL|FALSIFIED|PARTIAL/FRAGILE)\b", re.IGNORECASE)
-_AUDIT_OPEN_HEADING_RE = re.compile(r"^\s*#{2,4}\s*(?:HIGH|MED(?:IUM)?)\s*\(\s*[1-9]", re.MULTILINE | re.IGNORECASE)
-_AUDIT_OPEN_ITEM_RE = re.compile(r"^\s*(?:[-*]|\d+\.)\s+(?:HIGH|MED)-\d+\b", re.MULTILINE | re.IGNORECASE)
+_AUDIT_NONZERO_P_RE = re.compile(r"(?:\bP[012]\s*[=:]\s*[1-9]|\b[1-9]\d*\s*P[012]\b)", re.IGNORECASE)
+_AUDIT_OPEN_HEADING_RE = re.compile(r"^\s*#{2,4}\s*(?:HIGH|MED(?:IUM)?|P[012])\s*\(\s*[1-9]", re.MULTILINE | re.IGNORECASE)
+_AUDIT_OPEN_ITEM_RE = re.compile(r"^\s*(?:[-*]|\d+\.)\s+(?:HIGH|MED|P[012])-\d+\b", re.MULTILINE | re.IGNORECASE)
 _MUTATE_HINT_RE = re.compile(
     r"(?:aletheia\s+(?:v\d+(?:\.\d+)*\s+)?mutate\b|--max-mutants\s+0|\bfast_mutate(?:\.py)?\b|\bmutate\s+completed\b)",
     re.IGNORECASE,
@@ -297,7 +320,7 @@ _K03_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "O_NOFOLLOW",
         re.compile(
-            r"\bO_NOFOLLOW\b|symlink[- ]?(?:dir|ancestor|escape)|lstat.*st_nlink|parent walk|"
+            r"(?<!O_DIRECTORY\|)(?<!O_DIRECTORY \| )(?<!O_EXCL\|)(?<!O_EXCL \| )\bO_NOFOLLOW\b|symlink[- ]?(?:dir|ancestor|escape)|lstat.*st_nlink|parent walk|"
             r"--write[^.\n]*overwrite|logical[- ]?(?:CWD|symlink)|"
             r"(?:absent|stale)\s+\$?PWD|\bO_NONBLOCK\b|FIFO\s+read\s+block|"
             r"std::ifstream[^\n]{0,80}(?:without|missing|O_NOFOLLOW)|"
@@ -338,8 +361,8 @@ _K03_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "stale-results",
         re.compile(
-            r"stale[- ]results|table[^.\n]*mismatch|off by 10\^|6[0-3]-char|"
-            r"broken provenance|rows?\s+wrong|discrepanc(?:y|ies)|"
+            r"stale[- ]results|table[^.\n]{0,80}(?<!\b0\s)(?<!`0`\s)(?<!\bno\s)(?<!\bzero\s)\bmismatch|off by 10\^|6[0-3]-char|"
+            r"broken provenance|rows?\s+wrong|(?<!\bno\s)(?<!\bnot\s)(?<!\bzero\s)(?<!\b0\s)(?<!`0`\s)discrepanc(?:y|ies)|"
             r"count[^\n]{0,20}misstated|\b9/9\s+vs\s+11\b|\b60/60\s+vs\s+58\b|"
             r"uncaught\s+std::stoi",
             re.IGNORECASE,
@@ -468,7 +491,7 @@ _K03_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "vacuous-or-sass-gap",
         re.compile(
-            r"(?<!non[- ])\bvacuous\b|zero\s+(?:live\s+)?(?:callers|call\s+sites)|"
+            r"(?<!\bzero\s)(?<!\bno\s)(?<!\bnot\s)(?<!\b0\s)(?<!`0`\s)(?<!non[- ])\bvacuous\b|zero\s+(?:live\s+)?(?:callers|call\s+sites)|"
             r"uninstantiated\s+template|SASS\s+(?:audit|coverage)|"
             r"SASS[^\n]{0,30}(?:evidence|telemetry|register|spill)|"
             r"omitting[^\n]{0,60}ptxas|never\s+re-?derives?\s+kill\s+gates",
@@ -1413,14 +1436,20 @@ def _normalize_track_id(filename: str) -> str:
     if match is not None:
         return match.group(1).upper()
     stem = filename[:-3] if filename.endswith(".md") else filename
+    matches = list(_DELTA_ROUND_RE.finditer(stem))
+    if matches:
+        last = matches[-1]
+        if last.end() == len(stem) or stem[last.end() :].strip("-_").upper() in {"EXT", "BLIND", "AUDIT", "SUMMARY"}:
+            return (stem[: last.start()] + stem[last.end() :]).strip("-_")
     return _DELTA_ROUND_RE.sub("", stem).strip("-_")
 
 
 def _extract_audit_round_tag(filename: str) -> str:
     """Return canonical round tag (`R1`, `R2`, ..., `DELTA2`, ...) for an audit filename."""
-    delta_m = _DELTA_ROUND_RE.search(filename)
-    if delta_m is None:
+    matches = list(_DELTA_ROUND_RE.finditer(filename))
+    if not matches:
         return "R1"
+    delta_m = matches[-1]
     if delta_m.group(1) or delta_m.group(2):
         return f"DELTA{delta_m.group(1) or delta_m.group(2)}"
     return f"R{delta_m.group(3)}"
@@ -1443,13 +1472,17 @@ def _strip_closed_audit_table_rows(text: str) -> str:
 
 
 def _is_clean_zero_finding_audit(text: str) -> bool:
-    """Return True when an audit report explicitly passes with 0 HIGH, 0 MED, and 0 LOW findings."""
+    """Return True when an audit report explicitly passes with 0 HIGH/MED/LOW (or 0 P0/P1/P2) findings."""
     stripped_lines = [ln.replace("`", "").replace("*", "") for ln in text.splitlines()[:45]]
+    windows = list(stripped_lines) + [
+        f"{stripped_lines[i]} {stripped_lines[i + 1]}" for i in range(len(stripped_lines) - 1)
+    ]
     has_clean_disp = any(
         _AUDIT_DISP_LINE_RE.search(ln)
         and _AUDIT_ZERO_FINDINGS_RE.search(ln)
         and not _AUDIT_BAD_DISP_RE.search(ln)
-        for ln in stripped_lines
+        and not _AUDIT_NONZERO_P_RE.search(ln)
+        for ln in windows
     )
     if not has_clean_disp:
         return False
@@ -8306,6 +8339,133 @@ def run_self_test() -> dict[str, Any]:
             and c56_ov[0]["bulk_read_count"] == 2,
             "SELF_TEST_FAILED",
             f"Cycle-56 >512KiB worker telemetry mismatch: {c56_pos['detectors']}",
+        )
+
+        # 2am. Cycle-60 AUDIT[-_]S* underscore glob, P0/P1/P2 zero-finding clean PASS exemption, & scrub-receipt brief_leak isolation
+        c60_aud = tmp / "c60_aud"
+        c60_aud.mkdir()
+        (c60_aud / "AUDIT_S998C60_CLEAN_R2.md").write_text(
+            "- **Audit Verdict:** **`PASS`** (`P0: 0 | P1: 0 | P2: 0`)\n"
+            "All R1 O_NOFOLLOW and dbg_trace items closed cleanly.\n",
+            encoding="utf-8",
+        )
+        (c60_aud / "AUDIT_S999C60_CLEAN2_R2.md").write_text(
+            "**Audit Verdict:** `PASS — DEFECTS: NONE`\n"
+            "**P0: 0 | P1: 0 | P2: 0**\n"
+            "| [P1-1] O_NOFOLLOW | CLOSED |\n",
+            encoding="utf-8",
+        )
+        (c60_aud / "AUDIT_S997C60_OPEN_R2.md").write_text(
+            "- **Audit Verdict:** **`PASS`** (`P0: 0 | P1: 0 | P2: 2`)\n"
+            "P2-1: lacks O_NOFOLLOW on temp write.\n",
+            encoding="utf-8",
+        )
+        (c60_aud / "AUDIT_S996C60_OPEN_R1.md").write_text(
+            "- **Audit Verdict:** **`NEEDS-FIX`** (`P0: 0 | P1: 1 | P2: 0`)\n"
+            "P1-1: plain open() lacks O_NOFOLLOW.\n",
+            encoding="utf-8",
+        )
+        c60_board = tmp / "c60_board.jsonl"
+        c60_board.write_text(
+            json.dumps(
+                {
+                    "seq": 6001,
+                    "agent": "corpus-c60",
+                    "text": "@coordinator [done] Scrub (SECRET_SCRUB_RECEIPT.json abcdef12): passed=true, 100 files, 50 redactions/10 files (40 unix_home_path, 10 private_org_ref, 0 live_secrets_remaining).",
+                    "time": "2026-12-03 04:00:00",
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        c60_wm = tmp / "c60_wm.json"
+        c60_wm.write_text(
+            json.dumps(
+                {
+                    "schema": SCHEMA_WATERMARK,
+                    "scan_count": 1,
+                    "board_seq": 6000,
+                    "board_lines": 0,
+                    "transcript_line": 0,
+                    "transcript_step_index": 0,
+                    "audit_files": {},
+                    "audit_glob": "AUDIT-S1[6-9]*.md,AUDIT[-_]S[29][0-9][0-9]*.md",
+                    "last_event_timestamp": "2026-12-03T03:59:00Z",
+                    "last_finding_ids": [],
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        c60_scan = run_scan(
+            watermark_file=c60_wm,
+            board_log=c60_board,
+            audit_dir=c60_aud,
+            skip_temp_scan=True,
+            advance=True,
+        )
+        c60_k03 = c60_scan["detectors"]["K-03"]
+        c60_ono_files = next((item["files"] for item in c60_k03["evidence"] if item["pattern"] == "O_NOFOLLOW"), [])
+        _require(
+            c60_scan["cursor"]["new_audit_files"] == 4
+            and c60_k03["metrics"]["brief_leak_count"] == 0
+            and sorted(c60_ono_files) == ["AUDIT_S996C60_OPEN_R1.md", "AUDIT_S997C60_OPEN_R2.md"]
+            and _has_brief_leak("redacted 5 unix_home_path; 1 live_secrets_remaining", is_brief_msg=False) is True
+            and _has_brief_leak("redactions (40 unix_home_path leaks, 0 live_secrets_remaining)", is_brief_msg=False) is True,
+            "SELF_TEST_FAILED",
+            f"Cycle-60 underscore audit / P0-P2 clean PASS / scrub receipt isolation failed: {c60_scan['cursor']} {c60_k03}",
+        )
+
+        # 2an. Cycle-61 non-S2 underscore globbing (AUDIT_P*/AUDIT_WC_*), multi-round R03_R1/R2 tag extraction, and zero-negation K-03 isolation
+        c61_aud = tmp / "c61_aud"
+        c61_aud.mkdir()
+        (c61_aud / "AUDIT_WC_C61_R03_R1.md").write_text(
+            "- **Audit Verdict:** **`NEEDS-FIX`** (`P0: 0 | P1: 1 | P2: 0`)\n"
+            "Zero vacuous checks, 186/186 table cells exact match (`0` mismatches), zero discrepancies, sound O_DIRECTORY|O_NOFOLLOW + fstat.\n"
+            "P1-1: missing R5 negative tests.\n",
+            encoding="utf-8",
+        )
+        (c61_aud / "AUDIT_WC_C61_R03_R2.md").write_text(
+            "- **Audit Verdict:** **`PASS`** (`P0: 0 | P1: 0 | P2: 1`)\n"
+            "R2-P2-1: decode(\"utf-8\") normalizes CRLF instead of rejecting \\r.\n",
+            encoding="utf-8",
+        )
+        (c61_aud / "AUDIT-OLD-LEGACY.md").write_text("O_NOFOLLOW missing\n", encoding="utf-8")
+        c61_wm = tmp / "c61_wm.json"
+        c61_wm.write_text(
+            json.dumps(
+                {
+                    "schema": SCHEMA_WATERMARK,
+                    "scan_count": 1,
+                    "board_seq": 6100,
+                    "board_lines": 0,
+                    "transcript_line": 0,
+                    "transcript_step_index": 0,
+                    "audit_files": {},
+                    "audit_glob": "AUDIT-S1[6-9]*.md,AUDIT-S[2-9][0-9][0-9]*.md,AUDIT_*.md",
+                    "last_event_timestamp": "2026-12-03T12:00:00Z",
+                    "last_finding_ids": [],
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        c61_scan = run_scan(
+            watermark_file=c61_wm,
+            audit_dir=c61_aud,
+            skip_temp_scan=True,
+            advance=True,
+        )
+        c61_k03_pats = {item["pattern"] for item in c61_scan["detectors"]["K-03"]["evidence"]}
+        c61_multi = c61_scan["detectors"]["K-04"]["evidence"]["multi_delta_tracks"]
+        _require(
+            c61_scan["cursor"]["new_audit_files"] == 2
+            and c61_k03_pats == set()
+            and len(c61_multi) == 1
+            and c61_multi[0]["track"] == "AUDIT_WC_C61_R03"
+            and c61_multi[0]["rounds"] == ["R1", "R2"],
+            "SELF_TEST_FAILED",
+            f"Cycle-61 glob/multi-round/negation isolation failed: {c61_scan['cursor']} {c61_k03_pats} {c61_multi}",
         )
 
         # 3. Synthetic detection of ALL K-01..K-06

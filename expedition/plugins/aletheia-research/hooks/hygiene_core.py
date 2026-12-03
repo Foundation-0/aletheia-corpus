@@ -554,11 +554,19 @@ def check_read_file(args: dict[str, Any], policy: dict[str, Any], cwd: str) -> t
 
 # --------------------------------------------------------------------------- shell analyzer
 
-_HEREDOC_RE = re.compile(r"(?<!<)<<-?[ \t]*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1")
+_HEREDOC_RE = re.compile(r"(?<!<)<<(?!<)-?[ \t]*(?:(['\"])([A-Za-z_][A-Za-z0-9_]*)\1|\\?([A-Za-z_][A-Za-z0-9_]*))")
 _VAR_RE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)")
+_SHELL_VAR_CHECK_RE = re.compile(r"(?<!\\)\$[A-Za-z_{(]")
 _ASSIGN_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)=(.*)$", re.S)
 _SUB_RE = re.compile(r"__ALSUB(\d+)__")
 _CONT_RE = re.compile(r"\\\r?\n")
+_VENV_PKG_IMPORT_RE = re.compile(
+    r"(?:^|\n|;)\s*(?:from|import)\s+(torch|numpy|scipy|safetensors|transformers|datasets|sympy|huggingface_hub|pytest|vllm|pynvml)\b"
+)
+_VENV_ONLY_MODULES = (
+    "torch", "numpy", "scipy", "safetensors", "transformers",
+    "datasets", "sympy", "huggingface_hub", "pytest", "vllm", "pynvml",
+)
 _PREFIX_WORDS = {"time", "nohup", "exec", "command", "builtin", "then", "do", "else", "elif", "if", "while", "until", "!", "{", "setsid", "sudo"}
 _VALUE_FLAGS = {
     "head": {"-n", "-c"}, "tail": {"-n", "-c"}, "cut": {"-c", "-f", "-d", "-b"}, "sort": {"-k", "-t", "-o"},
@@ -572,15 +580,46 @@ _PATTERN_FIRST = {"grep", "egrep", "fgrep", "rg", "sed", "awk", "gawk", "mawk", 
 _PY_RE = re.compile(r"^python(?:\d+(?:\.\d+)?)?$")
 
 
+def _scan_line_heredocs(line: str, in_sq: bool, in_dq: bool) -> tuple[list[str], bool, bool]:
+    delims: list[str] = []
+    i, n = 0, len(line)
+    while i < n:
+        ch = line[i]
+        if ch == "\\" and not in_sq:
+            i += 2
+            continue
+        if ch == "'" and not in_dq:
+            in_sq = not in_sq
+            i += 1
+            continue
+        if ch == '"' and not in_sq:
+            in_dq = not in_dq
+            i += 1
+            continue
+        if not in_sq and not in_dq:
+            if ch == "#" and (i == 0 or line[i - 1] in " \t;|&()"):
+                break
+            if ch == "<" and i + 1 < n and line[i + 1] == "<":
+                m = _HEREDOC_RE.match(line, i)
+                if m is not None:
+                    delims.append(m.group(2) or m.group(3))
+                    i = m.end()
+                    continue
+        i += 1
+    return delims, in_sq, in_dq
+
+
 def _strip_heredocs(cmd: str) -> tuple[str, list[str]]:
     lines = cmd.split("\n")
     out: list[str] = []
     bodies: list[str] = []
+    in_sq = False
+    in_dq = False
     i = 0
     while i < len(lines):
         line = lines[i]
         out.append(line)
-        delims = [m.group(2) for m in _HEREDOC_RE.finditer(line)]
+        delims, in_sq, in_dq = _scan_line_heredocs(line, in_sq, in_dq)
         i += 1
         for delim in delims:
             body: list[str] = []
@@ -691,7 +730,10 @@ def _expand(text: str, env: dict[str, str]) -> str:
 
 
 class Segment:
-    __slots__ = ("verb", "args", "redirects", "stdin_files", "heredoc", "stdout_to_file", "raw_verb", "subs", "pipe")
+    __slots__ = (
+        "verb", "args", "redirects", "stdin_files", "heredoc",
+        "stdout_to_file", "raw_verb", "subs", "pipe", "local_env", "unset_env", "exported_env",
+    )
 
     def __init__(self) -> None:
         self.verb = ""
@@ -703,6 +745,9 @@ class Segment:
         self.stdout_to_file = False
         self.subs: list[int] = []
         self.pipe = 0
+        self.local_env: dict[str, str] = {}
+        self.unset_env: set[str] = set()
+        self.exported_env: dict[str, str] = {}
 
 
 def parse_command(cmd: str) -> tuple[list[Segment], list[str], list[str], dict[str, str]]:
@@ -711,6 +756,7 @@ def parse_command(cmd: str) -> tuple[list[Segment], list[str], list[str], dict[s
     body, subs = _extract_subs(stripped)
     tokens = _tokenize(body)
     env: dict[str, str] = {}
+    exported_env: dict[str, str] = {}
     segments: list[Segment] = []
     cur: list[tuple[str, str]] = []
     pipe = [0]
@@ -720,6 +766,12 @@ def parse_command(cmd: str) -> tuple[list[Segment], list[str], list[str], dict[s
             seg = _build_segment(cur, env)
             if seg is not None:
                 seg.pipe = pipe[0]
+                if seg.verb in ("export", "declare", "readonly"):
+                    exported_env.update(seg.local_env)
+                elif seg.verb == "unset":
+                    for name in seg.args:
+                        exported_env.pop(name, None)
+                seg.exported_env = dict(exported_env)
                 segments.append(seg)
         cur.clear()
 
@@ -770,7 +822,9 @@ def _build_segment(tokens: list[tuple[str, str]], env: dict[str, str]) -> Segmen
         w = words[idx]
         m = _ASSIGN_RE.match(w)
         if m:
-            env[m.group(1)] = _expand(m.group(2), env)
+            val = _expand(m.group(2), env)
+            env[m.group(1)] = val
+            seg.local_env[m.group(1)] = val
             idx += 1
             continue
         base = os.path.basename(w)
@@ -778,7 +832,9 @@ def _build_segment(tokens: list[tuple[str, str]], env: dict[str, str]) -> Segmen
             for rest in words[idx + 1:]:
                 m2 = _ASSIGN_RE.match(rest)
                 if m2:
-                    env[m2.group(1)] = _expand(m2.group(2), env)
+                    val2 = _expand(m2.group(2), env)
+                    env[m2.group(1)] = val2
+                    seg.local_env[m2.group(1)] = val2
             seg.verb = base
             seg.raw_verb = w
             return seg
@@ -788,7 +844,21 @@ def _build_segment(tokens: list[tuple[str, str]], env: dict[str, str]) -> Segmen
         if base == "env":
             idx += 1
             while idx < len(words) and (words[idx].startswith("-") or _ASSIGN_RE.match(words[idx])):
-                idx += 2 if words[idx] in ("-u", "-C", "-S") else 1
+                tok = words[idx]
+                if tok == "-u" and idx + 1 < len(words):
+                    seg.unset_env.add(words[idx + 1])
+                    idx += 2
+                    continue
+                if tok in ("-i", "--ignore-environment"):
+                    seg.unset_env.add("PYTHONPATH")
+                    idx += 1
+                    continue
+                m_env = _ASSIGN_RE.match(tok)
+                if m_env:
+                    seg.local_env[m_env.group(1)] = _expand(m_env.group(2), env)
+                    idx += 1
+                    continue
+                idx += 2 if tok in ("-C", "-S") else 1
             continue
         if base in ("timeout", "nice", "stdbuf", "ionice", "xargs", "taskset", "chrt"):
             idx += 1
@@ -921,25 +991,138 @@ class CommandVerdict:
         self.notes: list[str] = []
 
 
-def _python_script(seg: Segment) -> tuple[str, list[str], str | None]:
-    """Return (script_basename|'-c'|'-m:<mod>'|'', script_args, inline_code)."""
+def _python_details(seg: Segment) -> tuple[list[str], str, list[str], str | None]:
+    """Return (interpreter_flags, script_basename|'-c'|'-m:<mod>'|'', script_args, inline_code)."""
     args = seg.args
+    flags: list[str] = []
     i = 0
     while i < len(args):
         a = args[i]
         if a in ("-W", "-X") and i + 1 < len(args):
+            flags.extend((a, args[i + 1]))
             i += 2
             continue
         if a == "-m" and i + 1 < len(args):
-            return "-m:" + args[i + 1], args[i + 2:], None
+            return flags, "-m:" + args[i + 1], args[i + 2:], None
         if a.startswith("-") and not a.startswith("--") and a.endswith("c") and a != "-":
+            flags.append(a)
             code = args[i + 1] if i + 1 < len(args) else ""
-            return "-c", args[i + 2:], code
+            return flags, "-c", args[i + 2:], code
         if a.startswith("-") and a != "-":
+            flags.append(a)
             i += 1
             continue
-        return os.path.basename(a), args[i + 1:], None
-    return "", [], None
+        return flags, os.path.basename(a), args[i + 1:], None
+    return flags, "", [], None
+
+
+def _python_script(seg: Segment) -> tuple[str, list[str], str | None]:
+    """Return (script_basename|'-c'|'-m:<mod>'|'', script_args, inline_code)."""
+    _, script, sargs, code = _python_details(seg)
+    return script, sargs, code
+
+
+def _resolve_python_bin(raw_verb: str) -> str:
+    expanded = os.path.expanduser(raw_verb)
+    if "/" in expanded:
+        return expanded
+    for d in os.environ.get("PATH", "").split(os.pathsep):
+        if not d:
+            continue
+        cand = os.path.join(d, expanded)
+        if os.path.isfile(cand) and os.access(cand, os.X_OK):
+            return cand
+    return expanded
+
+
+def _effective_pythonpath(seg: Segment) -> str:
+    if "PYTHONPATH" in seg.local_env:
+        return seg.local_env["PYTHONPATH"]
+    if "PYTHONPATH" in seg.unset_env:
+        return ""
+    return seg.exported_env.get("PYTHONPATH", "")
+
+
+def check_python_command_preflight(cmd: str, policy: dict[str, Any], cwd: str, _depth: int = 0) -> str | None:
+    """Catch deterministic Python CLI footguns pre-exec (inline SyntaxError, PYTHONPATH+-I, bare /usr/bin ML imports)."""
+    if "python" not in cmd:
+        return None
+    segments, subs, heredocs, _env = parse_command(cmd)
+    heredoc_segs = [s for s in segments if s.heredoc]
+    heredoc_map: dict[int, str] = {}
+    if len(heredoc_segs) == len(heredocs):
+        for seg, body in zip(heredoc_segs, heredocs):
+            heredoc_map[id(seg)] = body
+    elif heredocs and heredoc_segs and all(_PY_RE.match(s.verb) for s in heredoc_segs):
+        for seg, body in zip(heredoc_segs, heredocs):
+            heredoc_map[id(seg)] = body
+
+    venv_py = os.path.expanduser("~/.venvs/aletheia-gpu/bin/python3")
+    has_gpu_venv = os.path.isfile(venv_py)
+
+    for seg in segments:
+        inline = _shell_code(seg)
+        if inline is not None and _depth < 3:
+            nested = check_python_command_preflight(inline, policy, cwd, _depth + 1)
+            if nested:
+                return nested
+            continue
+        if not _PY_RE.match(seg.verb):
+            continue
+        py_flags, script, _sargs, code = _python_details(seg)
+        py_sources: list[tuple[str, str]] = []
+        if script == "-c" and code is not None:
+            py_sources.append(("-c", code))
+        if id(seg) in heredoc_map and script in ("", "-"):
+            py_sources.append(("heredoc", heredoc_map[id(seg)]))
+
+        for src_kind, py_src in py_sources:
+            try:
+                compile(py_src, "<pretool>", "exec")
+            except SyntaxError as exc:
+                msg = exc.msg or "invalid syntax"
+                has_shell_subst = bool(_SHELL_VAR_CHECK_RE.search(py_src) or _SUB_RE.search(py_src))
+                if "unexpected character after line continuation" in msg or not has_shell_subst:
+                    return (
+                        f"[HYGIENE-PY BLOCKED] Inline Python ({src_kind}) has SyntaxError ({msg}, line {exc.lineno}). "
+                        f"Bash does not unescape \\\" inside single quotes; write scripts via write_file to scratch/ or use unescaped quotes inside << 'PY'."
+                    )
+
+        pypath = _effective_pythonpath(seg)
+        has_isolated = any(
+            a in ("-I", "-E") or (a.startswith("-") and not a.startswith("--") and ("I" in a[1:] or "E" in a[1:]))
+            for a in py_flags
+        )
+        if pypath and has_isolated and (script != "-c" or "sys.path" not in (code or "")):
+            return (
+                "[HYGIENE-PY BLOCKED] Python `-I`/`-E` ignores `PYTHONPATH` and will raise ModuleNotFoundError. "
+                "Drop `-I` (use `python3 -B`) when setting `PYTHONPATH`, or use `sys.path.insert(0, ...)` inside `-I`."
+            )
+
+        if has_gpu_venv:
+            resolved = _resolve_python_bin(seg.raw_verb)
+            if resolved.startswith("/usr/bin/"):
+                missing_mod = ""
+                if script in ("-m:pytest", *(f"-m:{m}" for m in _VENV_ONLY_MODULES)):
+                    missing_mod = script.split(":", 1)[1]
+                else:
+                    for _, py_src in py_sources:
+                        m_pkg = _VENV_PKG_IMPORT_RE.search(py_src)
+                        if m_pkg:
+                            missing_mod = m_pkg.group(1)
+                            break
+                if missing_mod:
+                    return (
+                        f"[HYGIENE-PY BLOCKED] `{seg.raw_verb}` resolves to system Python ({resolved}), which lacks `{missing_mod}`. "
+                        f"Invoke `$HOME/.venvs/aletheia-gpu/bin/python3 -I -B` instead."
+                    )
+
+    if _depth < 3:
+        for body in subs:
+            nested = check_python_command_preflight(body, policy, cwd, _depth + 1)
+            if nested:
+                return nested
+    return None
 
 
 def classify_command(cmd: str, policy: dict[str, Any], cwd: str, _depth: int = 0) -> CommandVerdict:

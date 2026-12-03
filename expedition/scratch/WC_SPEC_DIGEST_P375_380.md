@@ -1,0 +1,6 @@
+### External Portal Digest (`P375–P380` — `wc-spec`)
+- **`P379` (`PocketRL`, `Apache-2.0` + `rstation.ai` `#40`):** `ActGRA` (`45.5%` retention) + 4-bit `RoundingRemainder` + `vLLM` aliasing (`-84%` 7B RLVR mem) + `+21.4 pp` prompt effect -> prototype `GaugeWhitenedActGRA` extending `P4` (`gauge_whitened_lora.py`, `Q_keep` drift `<= 1e-6`).
+- **`P377` (`Matter-1 / LeMat-GenBench`, `Apache-2.0`):** `TTS` `77.4%->92.6%` (`sg_kl=0.209`) vs naive Best-of-N (`G-Hull` `44.3%->26.9%`) & RL symmetry collapse (`sg_kl=2.228`) -> guard `P5` `R_lex` (`r_lex_oracle.py`) with tactic-AST KL (`<= 1.5 nats`) + held-out `pass@1`.
+- **`P375` (`httpc`, `MIT`):** `Spine.lean` `crt12` ($\mathbb{Z}/12 \cong \mathbb{Z}/3 \times \mathbb{Z}/4$) + `Conjugate.lean` quotient template -> clean Pure-`Init` `T4` CRT bridge for `fresh_lean_gen.py`.
+- **`P378` & `P380` (`LuminaBench/solved-conjectures` `MIT` & `kolinhuang0427/open-math-results` `license:null`):** `P378` 2-ray cone pattern + `Spec = Proof` binding check (`verify_all.sh` gap); **strict `P380` `license:null` quarantine** (`0` code/Lean copied — fresh clean-room $\mathbb{F}_2[x]$ tasks only).
+- **Planned Repo Doc:** Full digest staged cleanly for `docs/PORTAL_AUGMENTATION_P375_380.md` once active GPU branch pushes settle.

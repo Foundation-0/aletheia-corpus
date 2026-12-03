@@ -136,23 +136,53 @@ def _sha(path: str) -> str:
     return h.hexdigest()[:12]
 
 
-def build_argv(cli: str, prompt_path: str, prompt_text: str, cwd: str, timeout: int, model: str) -> list[str]:
+def build_argv(
+    cli: str,
+    prompt_path: str,
+    prompt_text: str,
+    cwd: str,
+    timeout: int,
+    model: str,
+    *,
+    thinking: str = "",
+    read_only: bool = False,
+) -> list[str]:
     m = (model or "").strip() or DEFAULT_MODELS.get(cli, "")
     route_err = routing_guard(cli, m)
     if route_err:
         raise ValueError(route_err)
+    t_level = (thinking or "").strip()
     if cli == "qwen":
-        return ["qwen", "-m", m, "--approval-mode", "yolo", "--chat-recording=false", "--max-session-turns", "48",
+        mode_args = (
+            ["--approval-mode", "plan", "--safe-mode", "--allowed-tools", "read_file", "grep_search", "glob"]
+            if read_only
+            else ["--approval-mode", "yolo"]
+        )
+        return ["qwen", "-m", m, *mode_args, "--chat-recording=false", "--max-session-turns", "48",
                 "--max-wall-time", f"{timeout}s", "--fallback-model", "deepseek-v4-pro-0813,glm-5.3",
                 "-o", "stream-json", "-p", prompt_text]
     if cli == "claude":
-        return ["claude", "-p", "--model", m, "--effort", "high", "--output-format", "stream-json", "--verbose",
+        if read_only:
+            return ["claude", "-p", "--model", m, "--effort", (t_level or "low"), "--output-format", "stream-json",
+                    "--verbose", "--max-turns", "24", "--tools", "Read,Grep,Glob", "--no-session-persistence", prompt_text]
+        return ["claude", "-p", "--model", m, "--effort", (t_level or "high"), "--output-format", "stream-json", "--verbose",
                 "--permission-mode", "bypassPermissions", "--no-session-persistence", prompt_text]
     if cli == "vibe":
-        return ["vibe", "--workdir", cwd, "--trust", "--auto-approve", "--output", "json", "--max-turns", "48",
-                "--time-limit", str(timeout), "--prompt-file", prompt_path] + (["--model", m] if m else [])
+        argv = ["vibe", "--workdir", cwd, "--trust", "--auto-approve", "--output", "json", "--max-turns", "48",
+                "--time-limit", str(timeout), "--thinking", (t_level or "low")]
+        if read_only:
+            argv += ["--enabled-tools", "read_file"]
+        return argv + ["--prompt-file", prompt_path] + (["--model", m] if m else [])
     if cli == "muse":
-        return ["muse", "exec", "--json", "--disable-approval", "--trust-workspace", "--workspace", cwd, "--prompt-file", prompt_path] + (["--model", m] if m else [])
+        ro_args = (
+            ["--reasoning-effort", (t_level or "low"), "--max-model-steps", "24", "--parallel-tool-calls",
+             "--disable-write", "--disable-shell", "--disable-web-tools", "--disable-reminders",
+             "--disable-request-user-input", "--no-foreign-personal-context", "--no-session-log", "--approval-mode", "never"]
+            if read_only
+            else []
+        )
+        return ["muse", "exec", "--json", "--disable-approval", "--trust-workspace", "--workspace", cwd,
+                *ro_args, "--prompt-file", prompt_path] + (["--model", m] if m else [])
     if cli == "opencode":
         return ["opencode", "run", "--auto", "--format", "json"] + (["--model", m] if m else []) + [prompt_text]
     if cli == "hermes":
@@ -283,6 +313,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--timeout", type=int, default=1200)
     ap.add_argument("--model", default="")
     ap.add_argument("--scope", default="", choices=["", "pure-lean", "lean", "ui", "systems"])
+    ap.add_argument("--thinking", default="", choices=["", "off", "low", "medium", "high", "xhigh", "max"])
+    ap.add_argument("--read-only", action="store_true")
     ap.add_argument("--dry-run", action="store_true")
     ns = ap.parse_args(argv)
 
@@ -316,7 +348,16 @@ def main(argv: list[str] | None = None) -> int:
     if blocked:
         print(bounded_summary([f"[ext_worker_run] cli={ns.cli} rc=3 NOT SPAWNED"], [blocked]))
         return 3
-    argv_list = build_argv(ns.cli, prompt_path, prompt_text, cwd, ns.timeout, effective_model)
+    argv_list = build_argv(
+        ns.cli,
+        prompt_path,
+        prompt_text,
+        cwd,
+        ns.timeout,
+        effective_model,
+        thinking=ns.thinking,
+        read_only=ns.read_only,
+    )
     if prompt_text in argv_list and len(prompt_text.encode("utf-8")) > MAX_PROMPT_ARGV:
         print(f"[ext_worker_run] ERROR prompt {len(raw)} B exceeds argv limit for {ns.cli}; use vibe/muse/hermes (--prompt-file)")
         return 2

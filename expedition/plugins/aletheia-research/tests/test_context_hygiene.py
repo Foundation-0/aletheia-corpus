@@ -416,6 +416,39 @@ class TestH4(Base):
         self.passed(self.fx.cmd(WORKER, f"claude -p --max-turns 9 < {self.fx.ws}/scratch/PROMPT_UI.md > o.log 2>&1"))
 
 
+class TestPythonPreflight(Base):
+    def test_inline_syntax_error_blocked_all_roles(self) -> None:
+        bad_c = "python3 -B -c '\nimport json\nprint(f\"{d[\\\"row_id\\\"]}\")\n'"
+        self.denied(self.fx.cmd(WORKER, bad_c), "HYGIENE-PY")
+        self.denied(self.fx.cmd(COORD, bad_c), "HYGIENE-PY")
+        bad_heredoc = (
+            "bash -c '\nPY=\"$HOME/.venvs/aletheia-gpu/bin/python3\"\n"
+            "\"$PY\" -I -B - << \\PY\nsq = f\"{v[\\x27sqnr_db_mean\\x27]:.3f}\"\nPY\n'"
+        )
+        self.denied(self.fx.cmd(WORKER, bad_heredoc), "HYGIENE-PY")
+
+    def test_valid_inline_and_non_python_heredoc_allowed(self) -> None:
+        self.passed(self.fx.cmd(WORKER, "python3 -B -c 'import re; print(bool(re.search(r\"\\\"\", \"a\\\"b\")))'"))
+        self.passed(self.fx.cmd(WORKER, "python3 -B -c \"x = $COUNT; print(x)\""))
+        self.passed(self.fx.cmd(WORKER, "bash -c 'cat << EOF\nnot python {broken\nEOF'"))
+
+    def test_pythonpath_with_isolated_mode_blocked_and_scoped_allowed(self) -> None:
+        self.denied(self.fx.cmd(WORKER, "PYTHONPATH=\"$HOME/src\" python3 -I -B -m aletheia audit-check x"), "HYGIENE-PY")
+        self.denied(self.fx.cmd(WORKER, "env PYTHONPATH=/tmp/pkg python3 -IB -c 'import pkg'"), "HYGIENE-PY")
+        self.denied(self.fx.cmd(WORKER, "export PYTHONPATH=/tmp/pkg; python3 -I -B run.py"), "HYGIENE-PY")
+        self.passed(self.fx.cmd(WORKER, "PYTHONPATH=/tmp/pkg python3 -B -m aletheia audit-check x && python3 -I -B verify.py"))
+        self.passed(self.fx.cmd(WORKER, "PYTHONPATH=\"\" python3 -I -B verify.py"))
+        self.passed(self.fx.cmd(WORKER, "export PYTHONPATH=/tmp/pkg; env -u PYTHONPATH python3 -I -B verify.py"))
+
+    def test_system_python_venv_import_blocked(self) -> None:
+        venv_py = os.path.expanduser("~/.venvs/aletheia-gpu/bin/python3")
+        if os.path.isfile(venv_py):
+            self.denied(self.fx.cmd(WORKER, "/usr/bin/python3 -I -B -c 'import numpy; print(numpy.__version__)'"), "HYGIENE-PY")
+            self.denied(self.fx.cmd(WORKER, "CUDA_VISIBLE_DEVICES=\"\" python3 -B -c '\nimport torch\nprint(1)\n'"), "HYGIENE-PY")
+            self.passed(self.fx.cmd(WORKER, "\"$HOME/.venvs/aletheia-gpu/bin/python3\" -I -B -c 'import numpy; print(1)'"))
+        self.passed(self.fx.cmd(WORKER, "/usr/bin/python3 -I -B -c 'import json; print(json.dumps({\"a\": 1}))'"))
+
+
 class TestExtWorkerRun(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory(prefix="ewr_test_")
@@ -558,6 +591,31 @@ class TestExtWorkerRun(unittest.TestCase):
         self.assertIsNotNone(ewr.routing_guard("commandcode", "deepseek/deepseek-v4.1-flash", now_utc=peak_mon))
         self.assertIsNone(ewr.routing_guard("commandcode", "deepseek/deepseek-v4.1-flash", now_utc=off_wed))
         self.assertIsNone(ewr.routing_guard("opencode", "opencode-go/glm-5.3#high", now_utc=peak_mon))
+
+    def test_vibe_thinking_and_read_only_argv(self) -> None:
+        sys.path.insert(0, str(SCRIPTS))
+        import ext_worker_run as ewr
+        v_def = ewr.build_argv("vibe", "p.md", "hi", ".", 360, "mistral-large-4-0")
+        self.assertIn("--thinking", v_def)
+        self.assertEqual(v_def[v_def.index("--thinking") + 1], "low")
+        self.assertNotIn("--enabled-tools", v_def)
+        v_ro = ewr.build_argv("vibe", "p.md", "hi", ".", 360, "mistral-large-4-0", thinking="medium", read_only=True)
+        self.assertEqual(v_ro[v_ro.index("--thinking") + 1], "medium")
+        self.assertIn("--enabled-tools", v_ro)
+        self.assertEqual(v_ro[v_ro.index("--enabled-tools") + 1], "read_file")
+        m_ro = ewr.build_argv("muse", "p.md", "hi", ".", 360, "muse-wonder-full-1.0", read_only=True)
+        self.assertIn("--disable-write", m_ro)
+        self.assertIn("--disable-shell", m_ro)
+        q_ro = ewr.build_argv("qwen", "p.md", "hi", ".", 360, "qwen4-max", read_only=True)
+        self.assertEqual(q_ro[q_ro.index("--approval-mode") + 1], "plan")
+        self.assertIn("--safe-mode", q_ro)
+        c_ro = ewr.build_argv("claude", "p.md", "hi", ".", 360, "claude-opus-5-5", read_only=True)
+        self.assertEqual(c_ro[c_ro.index("--effort") + 1], "low")
+        self.assertEqual(c_ro[c_ro.index("--tools") + 1], "Read,Grep,Glob")
+        cp = self.ewr("--cli", "vibe", "--prompt", "PROMPT_UI.md", "--log", "v.log", "--read-only", "--dry-run")
+        self.assertEqual(cp.returncode, 0, cp.stdout.decode())
+        self.assertIn("--thinking low", cp.stdout.decode())
+        self.assertIn("--enabled-tools read_file", cp.stdout.decode())
 
 
 class TestReanchor(unittest.TestCase):

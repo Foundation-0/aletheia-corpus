@@ -59,10 +59,15 @@ def decide(payload: dict[str, Any], policy: dict[str, Any]) -> dict[str, Any]:
         role = hc.resolve_role(payload, policy, st)
         enforced = hc.is_enforced(role, policy)
         cmd = args.get("commandline")
-        if name == "run_command" and isinstance(cmd, str) and (enforced or policy["scope"].get("h4_applies_to_all_roles", True)):
-            msg = hc.check_h4_command(cmd, policy, cwd)
-            if msg:
-                return hc.deny(st, msg)
+        if name == "run_command" and isinstance(cmd, str):
+            if enforced or policy["scope"].get("h4_applies_to_all_roles", True):
+                msg = hc.check_h4_command(cmd, policy, cwd)
+                if msg:
+                    return hc.deny(st, msg)
+            if enforced or policy["scope"].get("python_preflight_all_roles", True):
+                msg = hc.check_python_command_preflight(cmd, policy, cwd)
+                if msg:
+                    return hc.deny(st, msg)
         if not enforced:
             return hc.passthrough(policy)
         hc.sync_input_hash(payload, st)
