@@ -1,14 +1,14 @@
 You are an independent adversarial scientific & code auditor performing a blinded verification review.
 Use ONLY `read_file` (NEVER invoke bash or shell commands). Read all files below in parallel batches so you inspect ALL code, netlist, CUDA kernel, tests, verdicts, and report thoroughly:
-1. /home/shahid/Projects/expedition/track-s258-silicon-conductive-medium/arm4_spice_sram/exact_q_circuit_oracle.py
-2. /home/shahid/Projects/expedition/track-s258-silicon-conductive-medium/arm4_spice_sram/solg_physarum_sky130.sp
-3. /home/shahid/Projects/expedition/track-s258-silicon-conductive-medium/arm4_spice_sram/cmos_solg_physics.c
-4. /home/shahid/Projects/expedition/track-s258-silicon-conductive-medium/arm4_spice_sram/sram_kirchhoff_bench.cu
-5. /home/shahid/Projects/expedition/track-s258-silicon-conductive-medium/arm4_spice_sram/run_arm4_spice_sram.py
-6. /home/shahid/Projects/expedition/track-s258-silicon-conductive-medium/arm4_spice_sram/test_arm4_spice_sram.py
-7. /home/shahid/Projects/expedition/track-s258-silicon-conductive-medium/arm4_spice_sram/ARM4_VERDICT.json
-8. /home/shahid/Projects/expedition/track-s258-silicon-conductive-medium/arm4_spice_sram/ARM4_REPORT.md
-(And inspect key sections of /home/shahid/Projects/expedition/track-s258-silicon-conductive-medium/arm4_spice_sram/ARM4_RESULTS.json to verify numerical parity.)
+1. [REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s258-silicon-conductive-medium/arm4_spice_sram/exact_q_circuit_oracle.py
+2. [REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s258-silicon-conductive-medium/arm4_spice_sram/solg_physarum_sky130.sp
+3. [REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s258-silicon-conductive-medium/arm4_spice_sram/cmos_solg_physics.c
+4. [REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s258-silicon-conductive-medium/arm4_spice_sram/sram_kirchhoff_bench.cu
+5. [REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s258-silicon-conductive-medium/arm4_spice_sram/run_arm4_spice_sram.py
+6. [REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s258-silicon-conductive-medium/arm4_spice_sram/test_arm4_spice_sram.py
+7. [REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s258-silicon-conductive-medium/arm4_spice_sram/ARM4_VERDICT.json
+8. [REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s258-silicon-conductive-medium/arm4_spice_sram/ARM4_REPORT.md
+(And inspect key sections of [REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s258-silicon-conductive-medium/arm4_spice_sram/ARM4_RESULTS.json to verify numerical parity.)
 
 Audit checklist (report PASS/FAIL per item with exact file:line citations):
 1. Exact-Q Circuit & Traffic Oracle: Strictly `fractions.Fraction`/`int`, zero float contamination, zero bare `assert`s, non-vacuous KCL/Tellegen/RC-dissipation/SRAM-cliff proofs?

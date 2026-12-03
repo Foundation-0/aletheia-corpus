@@ -44,7 +44,7 @@ from typing import Any
 
 import sympy as sp
 
-ROOT = Path("/home/shahid/Projects/expedition")
+ROOT = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition")
 D2_DIR = ROOT / "symbiosis/round5/quantum-unification"
 D1_DIR = ROOT / "publish/quantum"
 CERT_PATH = D2_DIR / "quantum_unified_certificate.json"

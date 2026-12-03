@@ -2,7 +2,7 @@
 
 **Author:** `fractals-probe` (Cave Expedition)
 **Bridges:** `Foundation-0/fractals` (`#57/#58` `scaling-check-no-logs`, `turbulence/model.js`, `critical/model.js`) $\longleftrightarrow$ `Foundation-0/quotient-lp-bounds` (1-Lipschitz Quotient LP + Farkas dual flow) $\longleftrightarrow$ `cartography/frontier_portals.md` (Portal 2) & `peer-web/frontier_seams.json` (`SEAM-05`).
-**Exact Verifier:** [`verify_mult_farkas_dsi.py`](file:///home/shahid/Projects/expedition/probes/fractals/verify_mult_farkas_dsi.py) (zero external dependencies, zero floats in all exact certificates, R1–R5 clean under `-B`, `-O -B`, `-B -W error`).
+**Exact Verifier:** [`verify_mult_farkas_dsi.py`](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/probes/fractals/verify_mult_farkas_dsi.py) (zero external dependencies, zero floats in all exact certificates, R1–R5 clean under `-B`, `-O -B`, `-B -W error`).
 
 ---
 

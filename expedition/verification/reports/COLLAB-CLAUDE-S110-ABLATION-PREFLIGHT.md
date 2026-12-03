@@ -1,8 +1,8 @@
 # COLLAB-CLAUDE-S110-ABLATION-PREFLIGHT — `PREREG-S110` & `PREREG-S109-AMENDMENT2` ("TerraCore") Anti-`CS-03` & `CS-08` Audit
 
 - **Targets:**
-  - `/home/shahid/Projects/expedition/notes/sphere_pi_forces_2026_11_25/PREREG_S110_GEOSPHERE_PLANETARY_ARCHITECTURE.md`
-  - `/home/shahid/Projects/expedition/notes/sphere_pi_forces_2026_11_25/PREREG_S109_AMENDMENT2_GEODYNAMIC_TERRACORE.md`
+  - `[REDACTED_SECRET:unix_home_path]/Projects/expedition/notes/sphere_pi_forces_2026_11_25/PREREG_S110_GEOSPHERE_PLANETARY_ARCHITECTURE.md`
+  - `[REDACTED_SECRET:unix_home_path]/Projects/expedition/notes/sphere_pi_forces_2026_11_25/PREREG_S109_AMENDMENT2_GEODYNAMIC_TERRACORE.md`
 - **Date (UTC):** `2026-11-25`
 - **External Provenance:** Claude Code CLI `2.1.332` (`claude -p`, `--effort medium`, `--tools "Read,Grep,Glob"`, read-only, zero model/harness identity in prompt)
 - **Verdicts:**

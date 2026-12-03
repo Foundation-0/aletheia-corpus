@@ -1,6 +1,6 @@
 # AUDIT-185R4-GLMFLASH — Track S85 R4 Surgical Delta Verification (Dual-Family Closure)
 
-- **Target:** `/home/shahid/Projects/expedition/track-s85-mesh-transformations-unlock/` (8 frozen files)
+- **Target:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s85-mesh-transformations-unlock/` (8 frozen files)
 - **Date (UTC):** `2026-11-25`
 - **External Provenance:**
   - **Primary Verbatim English Receipts:** `grok-4.7-build-fast` via xAI Grok CLI `1.0.92` (`--reasoning-effort low`, read-only, zero model/harness identity in prompt) — exact auditor that caught the 32-leaf `SEC`/`FR0` gap in R3!

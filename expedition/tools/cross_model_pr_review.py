@@ -136,7 +136,7 @@ def ci_all_green(pr: dict) -> tuple[bool, int, int, list[str]]:
 def build_peer_prompt(repo: str, number: int, bundle_dir: Path, rev_family: str) -> str:
     if repo.lower() in SPEC_OWNER_REPOS:
         hygiene_line = (
-            f"2. Security & hygiene: NO leaked secrets, tokens, private keys, local /home/... paths, "
+            f"2. Security & hygiene: NO leaked secrets, tokens, private keys, local [REDACTED_SECRET:unix_home_path] paths, "
             f"or private workspace tracking IDs (Track S..., S2xx, S1xx, EXP-Q..., KG-..., AUDIT-...). "
             f"Note: {repo} is the public specification repository that defines its own CS-nn and SOP-nn "
             f"codes (already used across AGENTS.md, CHANGELOG.md, spec/, and aletheia/ on main), so "
@@ -145,7 +145,7 @@ def build_peer_prompt(repo: str, number: int, bundle_dir: Path, rev_family: str)
         )
     else:
         hygiene_line = (
-            f"2. Security & hygiene: NO leaked secrets, tokens, private keys, local /home/... paths, "
+            f"2. Security & hygiene: NO leaked secrets, tokens, private keys, local [REDACTED_SECRET:unix_home_path] paths, "
             f"or internal tracking IDs (Track S..., SOP-..., CS-..., KG-..., AUDIT-...).\n"
         )
     return (

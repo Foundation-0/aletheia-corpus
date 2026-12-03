@@ -2,7 +2,7 @@
 
 - **Date:** 2026-11-25T09:10Z
 - **Auditor:** Zhipu **GLM 5.3** (`zai-glm-5-3` via `vibe 3.1.4`, strictly read-only, `PYTHONDONTWRITEBYTECODE=1`, `CUDA_VISIBLE_DEVICES=""`, directory byte-identical)
-- **Target:** `/home/shahid/Projects/expedition/track-s92-raw-arabic-scientific-mesh/` (R3 frozen `#2582`, `10` files, `18` pure-`Init` `Lean 4.36.0` theorems)
+- **Target:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s92-raw-arabic-scientific-mesh/` (R3 frozen `#2582`, `10` files, `18` pure-`Init` `Lean 4.36.0` theorems)
 - **Verdict:** **`PARTIAL / FRAGILE`** — **Verified Core:** `18/18` live scrubbed `Lean 4.36.0` theorems (`rc=0`, `0 B` output/warnings, `0` `Classical.choice`/`sorryAx`, `5` axiom-free + `5 [propext] + 11 [propext, Quot.sound]`, R3 `rasm_lift_reversal_criterion` & Thms 13–15 docstrings aligned), R12 scanner + `_scrubbed_lean_env()` (`0` `LEAN_*`/`ELAN_*` leaked under poisoned env), `C01–C04` (`INVALID_STR`) & `F15–F23` semantic guards closed, `0` mutable globals (`str/int/tuple/frozenset` only), `--standalone | cmp` exact!
 - **3 Crisp Actionable Findings:**
   1. **Raw `ValueError` DoS crash (`verify_s92_raw_arabic_mesh.py:205-215`):** `require_dec6_fraction` has no digit cap before `int(whole)` — `"9"*4301 + ".000000"` in any `*_dec6` leaf crashes `--check` CLI with `rc=1` unhandled `ValueError` traceback (instead of typed `S92VerifyError`, `rc=2`).
@@ -13,7 +13,7 @@
 
 # AUDIT-192R3 — Strict Read-Only Adversarial Verification of Frozen Track S92 R3
 
-**Target:** `/home/shahid/Projects/expedition/track-s92-raw-arabic-scientific-mesh/` (10 frozen files)
+**Target:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s92-raw-arabic-scientific-mesh/` (10 frozen files)
 **Discipline:** `PYTHONDONTWRITEBYTECODE=1` and `CUDA_VISIBLE_DEVICES=""` exported on every probe; no tool wrote any byte inside the repo (all artifacts under `/tmp`, `lean --stdin` only, `lake`/`--write` never invoked — receipts below confirm writes only to `/tmp/audit192r3_*`).
 
 ## Executive Verdict

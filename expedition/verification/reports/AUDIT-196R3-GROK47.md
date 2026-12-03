@@ -1,6 +1,6 @@
 # AUDIT-196R3-GROK47 — Track S96 R3 Surgical Delta Verification
 
-- **Target:** `/home/shahid/Projects/expedition/track-s96-beyond-lora-and-inkling2-loop/` (8 frozen files)
+- **Target:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s96-beyond-lora-and-inkling2-loop/` (8 frozen files)
 - **Date (UTC):** `2026-11-25`
 - **External Provenance:** `grok-4.7-build-fast` via xAI Grok CLI `1.0.92` (`--reasoning-effort low`, read-only, zero model/harness identity in prompt) — exact auditor that discovered both R2 blockers (`X1` & `§5.1`)!
 - **Verdict:** **`VERIFIED`**

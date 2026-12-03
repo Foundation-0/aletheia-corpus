@@ -1,6 +1,6 @@
 # AUDIT-190R2-GLM53 — Cross-family adversarial verification of `track-s90-heritage-exact-operators-lean4/`
 
-Method note: all PoCs ran in `/tmp/audit_s90` (since deleted; repo read-only, no file created/edited under `/home/shahid/Projects/expedition`). Live Lean 4.36.0 (commit 611c117) used for kernel checks. Six audits steps executed in full: complete read of `HeritageExactOperators.lean` (749 lines), `verify_s90_heritage_operators.py` (1102), `test_s90_heritage_operators_r5.py` (1067), `REPORT.md` (242), plus oracle spot reads; live compile; scanner escape matrix; fake-binary env attack; three re-signed forging probes; statement brute-force; R5 suite run.
+Method note: all PoCs ran in `/tmp/audit_s90` (since deleted; repo read-only, no file created/edited under `[REDACTED_SECRET:unix_home_path]/Projects/expedition`). Live Lean 4.36.0 (commit 611c117) used for kernel checks. Six audits steps executed in full: complete read of `HeritageExactOperators.lean` (749 lines), `verify_s90_heritage_operators.py` (1102), `test_s90_heritage_operators_r5.py` (1067), `REPORT.md` (242), plus oracle spot reads; live compile; scanner escape matrix; fake-binary env attack; three re-signed forging probes; statement brute-force; R5 suite run.
 
 ---
 

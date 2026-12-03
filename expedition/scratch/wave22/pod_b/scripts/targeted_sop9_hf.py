@@ -9,7 +9,7 @@ import urllib.error
 from html.parser import HTMLParser
 from pathlib import Path
 
-RAW = Path("/home/shahid/Projects/expedition/scratch/wave22/pod_b/raw")
+RAW = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/wave22/pod_b/raw")
 CRAWL4 = RAW / "crawl4"
 CRAWL4.mkdir(parents=True, exist_ok=True)
 

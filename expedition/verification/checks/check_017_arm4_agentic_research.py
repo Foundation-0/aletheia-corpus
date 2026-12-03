@@ -26,7 +26,7 @@ from pathlib import Path
 
 import sympy as sp
 
-ROOT = Path("/home/shahid/Projects/expedition")
+ROOT = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition")
 ARM4 = ROOT / "symbiosis" / "agentic-research"
 REPOS = ROOT / "symbiosis" / "repos"
 

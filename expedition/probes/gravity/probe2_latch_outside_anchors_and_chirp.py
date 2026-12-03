@@ -11,8 +11,8 @@ Probe 2:
 
 Zero unseeded randomness. All verdicts use explicit checks (python3 -O safe).
 Run:
-  /home/shahid/Projects/expedition/probes/gravity/.venv/bin/python \
-      /home/shahid/Projects/expedition/probes/gravity/probe2_latch_outside_anchors_and_chirp.py
+  [REDACTED_SECRET:unix_home_path]/Projects/expedition/probes/gravity/.venv/bin/python \
+      [REDACTED_SECRET:unix_home_path]/Projects/expedition/probes/gravity/probe2_latch_outside_anchors_and_chirp.py
 """
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ from scipy.optimize import minimize
 from scipy.signal import hilbert, welch
 
 OUT_PATH = Path(__file__).resolve().parent / "probe2_latch_chirp_results.json"
-GRAVITY_REPO = Path("/home/shahid/Projects/expedition/repos/gravity")
+GRAVITY_REPO = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/repos/gravity")
 
 
 def check(cond: bool, msg: str) -> None:

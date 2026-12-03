@@ -3,7 +3,7 @@
 - **Review ID:** `REVIEW-ALETHEIA-PR34-R13-CLAUDE`
 - **Timestamp:** `2026-11-25T10:32Z`
 - **Reviewer Provenance:** Anthropic **Claude Code** (`claude 2.1.332`, `--strict-mcp-config --add-dir /tmp --tools Read,Grep,Glob,Bash --disallowedTools Edit,Write,NotebookEdit --permission-mode dontAsk`, strictly read-only, `PYTHONDONTWRITEBYTECODE=1`, `CUDA_VISIBLE_DEVICES=""`)
-- **Repository & Target Commit:** `/home/shahid/Projects/expedition/publish/aletheia-fix-lean-gates-v2/` — strict-FF branch `fix/lean4-rawstr-decide-native-and-gates-v2-canon` @ `8237bc6e0a6d3df4d0698ee81473c31c42d311db` atop `078d387a1153403ea436aefeb8fe157718e0e4ca` (`2 files, +126/-12`)
+- **Repository & Target Commit:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/aletheia-fix-lean-gates-v2/` — strict-FF branch `fix/lean4-rawstr-decide-native-and-gates-v2-canon` @ `8237bc6e0a6d3df4d0698ee81473c31c42d311db` atop `078d387a1153403ea436aefeb8fe157718e0e4ca` (`2 files, +126/-12`)
 - **Post-Review Repo Hygiene:** `git status --porcelain` verified empty; `/tmp/r13review.*` removed cleanly
 - **Verdict:** **`REQUEST_CHANGES`** — **CONFIRMED LIVE `Lean 4.36.0 rc=0` ZERO-DAY LEXER BYPASS (`X1`)!** Claude Code statically spotted `X1`–`X5` at `aletheia/audit_check.py:876-902,1147,1167`, and live `lean --stdin` confirmation proved **`X1` (`def b : Bool := !'"'.isDigit` + `theorem t : (1 : Nat) = 2 := by sorry` + `def z : Char := '"'`) compiles `lean --stdin rc=0` with `[sorryAx]` while `audit_lean4_source` returns `clean=True, findings=[]`!!** Also confirmed `X2` (`1'"'`) & `X3` (`«x»'"'`) return `clean=True, findings=[]` in `audit_lean4_source`, and identified the single `tests/run_all.py` failure as `test_02c` (`test_lean_and_gates_hardening.py:838` `elapsed_ms < 200.0` ReDoS wall-clock threshold under concurrent host CPU load).
 
@@ -11,7 +11,7 @@
 
 ## Live Confirmation Addendum (Router Follow-Up on Reviewer's X1–X5 & `run_all.py` Failure)
 
-Executed read-only in `/home/shahid/Projects/expedition/publish/aletheia-fix-lean-gates-v2/` (`HEAD 8237bc6e`, `PYTHONDONTWRITEBYTECODE=1`, `CUDA_VISIBLE_DEVICES=""`):
+Executed read-only in `[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/aletheia-fix-lean-gates-v2/` (`HEAD 8237bc6e`, `PYTHONDONTWRITEBYTECODE=1`, `CUDA_VISIBLE_DEVICES=""`):
 
 | Case | Payload | `audit_lean4_source` | Live `lean --stdin` | Status |
 |---|---|---|---|---|

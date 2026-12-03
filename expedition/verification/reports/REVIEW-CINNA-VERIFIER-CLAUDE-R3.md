@@ -3,7 +3,7 @@
 - **Review ID:** `REVIEW-CINNA-VERIFIER-CLAUDE-R3`
 - **Timestamp:** `2026-11-25T10:33Z`
 - **Reviewer Provenance:** Anthropic **Claude Code** (`claude 2.1.332`, `--strict-mcp-config --add-dir /tmp --tools Read,Grep,Glob,Bash --disallowedTools Edit,Write,NotebookEdit --permission-mode dontAsk --effort high`, strictly read-only, `PYTHONDONTWRITEBYTECODE=1`, `CUDA_VISIBLE_DEVICES=""`)
-- **Repository & Target Commit:** `/home/shahid/Projects/expedition/publish/cinna-verifier-hardening/` — branch `fix/lean-build-isolation-axiom-audit-and-parser-hardening` @ `c757aef874397161ce12e4a78e98b63ee9265f5c` vs `origin/main` (`1e009d7a`, `4 files, +620/-76`)
+- **Repository & Target Commit:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/cinna-verifier-hardening/` — branch `fix/lean-build-isolation-axiom-audit-and-parser-hardening` @ `c757aef874397161ce12e4a78e98b63ee9265f5c` vs `origin/main` (`1e009d7a`, `4 files, +620/-76`)
 - **Post-Review Repo Hygiene:** `git status --porcelain` verified empty (`HEAD c757aef874397161ce12e4a78e98b63ee9265f5c` untouched; `/tmp` scratch removed cleanly)
 - **Verdict:** **`APPROVE`** (conditioned on standard pre-merge CI validation on pinned `v4.33.1` and `v4.34.1` toolchains, already written into the commit message; ready for collegial Ready PR push!)
 

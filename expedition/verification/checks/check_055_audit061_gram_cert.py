@@ -32,7 +32,7 @@ from typing import Any
 
 import sympy as sp
 
-ROOT = pathlib.Path("/home/shahid/Projects/expedition")
+ROOT = pathlib.Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition")
 ARM1 = ROOT / "symbiosis" / "round6" / "arm1-gram-cert"
 MAIN_REPO = ROOT / "symbiosis" / "round6" / "repos" / "warp-drive"
 PR1_REPO = ROOT / "symbiosis" / "round6" / "repos" / "warp-drive-pr1"

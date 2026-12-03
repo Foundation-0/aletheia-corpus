@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Audit 015 (AUDIT-022): Independent Adversarial Audit of `Foundation-0/aletheia`
-(`/home/shahid/Projects/expedition/publish/aletheia/`).
+(`[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/aletheia/`).
 
 Tests:
   1. Independent SymPy + `check_003` Descartes mathematical verification of EVERY claim,
@@ -24,7 +24,7 @@ Tests:
      schema alignment check for `compute_handoff.v1`, `audit_receipt.v1`, `frontier_portal.v1`.
 
 Run under all 3 R4 modes:
-  VENV=/home/shahid/Projects/expedition/probes/gravity/.venv/bin/python
+  VENV=[REDACTED_SECRET:unix_home_path]/Projects/expedition/probes/gravity/.venv/bin/python
   "$VENV" -B check_015_aletheia_framework.py
   "$VENV" -O -B check_015_aletheia_framework.py
   "$VENV" -B -W error check_015_aletheia_framework.py
@@ -43,11 +43,11 @@ import sys
 import tempfile
 import sympy as sp
 
-sys.path.insert(0, "/home/shahid/Projects/expedition/verification/checks")
+sys.path.insert(0, "[REDACTED_SECRET:unix_home_path]/Projects/expedition/verification/checks")
 from check_003_seam01_ropt import Qi as VQi, hermitian_inertia_descartes as v_descartes
 
-ALETHEIA_ROOT = Path("/home/shahid/Projects/expedition/publish/aletheia")
-CAVE_ROOT = Path("/home/shahid/Projects/expedition/publish/cave-expedition")
+ALETHEIA_ROOT = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/aletheia")
+CAVE_ROOT = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/cave-expedition")
 
 
 def require(cond: bool, msg: str) -> None:

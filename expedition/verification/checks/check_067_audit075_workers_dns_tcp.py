@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Independent zero-shared-code SymPy + live-repo + adversarial red-team check for AUDIT-075.
 
-Target: /home/shahid/Projects/expedition/symbiosis/round8/arm4-workers-dns-tcp/
+Target: [REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/round8/arm4-workers-dns-tcp/
 Read-only repos:
-  - /home/shahid/Projects/expedition/symbiosis/round8/repos/workers-dns-tcp/
-  - /home/shahid/Projects/expedition/publish/warp-drive-pra/src/warp_modeld/server.py
+  - [REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/round8/repos/workers-dns-tcp/
+  - [REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/warp-drive-pra/src/warp_modeld/server.py
 Zero bare asserts, zero floats in emitted JSON, 3-mode R4 deterministic.
 """
 
@@ -21,9 +21,9 @@ from typing import Any
 
 import sympy as sp
 
-ARM4_DIR = Path("/home/shahid/Projects/expedition/symbiosis/round8/arm4-workers-dns-tcp")
-REPO4_DIR = Path("/home/shahid/Projects/expedition/symbiosis/round8/repos/workers-dns-tcp")
-WARP_SERVER = Path("/home/shahid/Projects/expedition/publish/warp-drive-pra/src/warp_modeld/server.py")
+ARM4_DIR = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/round8/arm4-workers-dns-tcp")
+REPO4_DIR = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/round8/repos/workers-dns-tcp")
+WARP_SERVER = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/warp-drive-pra/src/warp_modeld/server.py")
 
 
 def _load_mod(name: str, path: Path) -> Any:

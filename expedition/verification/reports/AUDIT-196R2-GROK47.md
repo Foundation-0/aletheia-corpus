@@ -1,6 +1,6 @@
 # AUDIT-196R2-GROK47 — Track S96 R2 Adversarial Security & Statement-Parity Audit
 
-- **Target:** `/home/shahid/Projects/expedition/track-s96-beyond-lora-and-inkling2-loop/` (8 frozen files)
+- **Target:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s96-beyond-lora-and-inkling2-loop/` (8 frozen files)
 - **Date (UTC):** `2026-11-25`
 - **External Provenance:** `grok-4.7-build-fast` via xAI Grok CLI `1.0.92` (read-only failover from `opencode-go` 5-hour usage quota; zero model/harness identity in prompt)
 - **Verdict:** **`PARTIAL/FRAGILE`** (Two concrete R3 blocking defects confirmed live: **`#2728` `X1` Lean-4 lexer bypass** + **`REPORT.md §5.1` misstatements on theorems 5, 14, 17, 20**)

@@ -25,7 +25,7 @@ Verified across 3 real physics systems + negative controls:
 
 All checks are python3 -O safe.
 Run:
-  python3 /home/shahid/Projects/expedition/probes/gravity/probe3_nonaffine_inertia_box_certifier.py
+  python3 [REDACTED_SECRET:unix_home_path]/Projects/expedition/probes/gravity/probe3_nonaffine_inertia_box_certifier.py
 """
 from __future__ import annotations
 
@@ -39,7 +39,7 @@ from pathlib import Path
 from typing import Callable, Dict, List, Sequence, Tuple
 
 OUT_PATH = Path(__file__).resolve().parent / "probe3_inertia_boxes_results.json"
-POINT_CHARGES_DIR = Path("/home/shahid/Projects/expedition/repos/point-charges/certificates")
+POINT_CHARGES_DIR = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/repos/point-charges/certificates")
 
 
 def check(cond: bool, msg: str) -> None:

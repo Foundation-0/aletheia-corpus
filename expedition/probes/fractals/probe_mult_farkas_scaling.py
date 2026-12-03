@@ -303,7 +303,7 @@ def main():
     print("\n=== TEST 2: REAL 2D ISING & 9-SEED PERCOLATION ERROR-BAR DATA (LIVE FROM critical/model.js!) ===")
     # Extract live unrounded mean +- err from fractals/critical/model.js via Node!
     node_code = r"""
-    const C = require('/home/shahid/Projects/expedition/repos/fractals/critical/model.js');
+    const C = require('[REDACTED_SECRET:unix_home_path]/Projects/expedition/repos/fractals/critical/model.js');
     const cr = C.studyCritical();
     const p1 = C.studyPercolation();
     const out = {

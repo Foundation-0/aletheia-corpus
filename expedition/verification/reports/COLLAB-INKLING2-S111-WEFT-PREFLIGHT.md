@@ -3,7 +3,7 @@
 - **Report ID:** `COLLAB-INKLING2-S111-WEFT-PREFLIGHT`
 - **Date:** 2026-11-25
 - **External Collaborator Provenance:** Thinking Machines Inkling-2-Mini (`thinkingmachines/inkling-2-mini`, default model via CommandCode CLI `commandcode 1.93.3`, `-t --permission-mode plan --no-session --skip-onboarding`, strict single-file read-only clean-room audit, zero-model-pollution prompt per `SOP-11`)
-- **Target Audited:** `/home/shahid/Projects/expedition/notes/sphere_pi_forces_2026_11_25/PREREG_S111_WEFT_FLUID_PLATES_AND_WEIGHT_REWRITER.md` (`SHA-256: 6174c5fbcf0e800a40822b1406931eaefaa335b976ea26bb0362d7af70f65747`)
+- **Target Audited:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/notes/sphere_pi_forces_2026_11_25/PREREG_S111_WEFT_FLUID_PLATES_AND_WEIGHT_REWRITER.md` (`SHA-256: 6174c5fbcf0e800a40822b1406931eaefaa335b976ea26bb0362d7af70f65747`)
 - **Verdict:** **`AMEND_BEFORE_GPU`** (17 numbered amendments `A–Q` + 9 `< 5 min` CPU/small-GPU sanity gates)
 
 ---

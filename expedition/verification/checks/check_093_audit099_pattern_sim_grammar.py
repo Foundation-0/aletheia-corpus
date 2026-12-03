@@ -23,8 +23,8 @@ import re
 import sys
 from typing import Any
 
-TRACK = Path("/home/shahid/Projects/expedition/symbiosis/stream/track-s3-pattern-sim-grammar")
-INTAKE = Path("/home/shahid/Projects/expedition/symbiosis/stream/intake-2026-11-22/repos")
+TRACK = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/stream/track-s3-pattern-sim-grammar")
+INTAKE = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/stream/intake-2026-11-22/repos")
 APL_DIR = INTAKE / "apl-md"
 SG_DIR = INTAKE / "simgrammar"
 

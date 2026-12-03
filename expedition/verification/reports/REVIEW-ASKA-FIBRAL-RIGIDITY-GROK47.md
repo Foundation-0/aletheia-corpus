@@ -3,7 +3,7 @@
 - **Report ID:** `REVIEW-ASKA-FIBRAL-RIGIDITY-GROK47`
 - **Date (UTC):** `2026-11-25T09:34Z`
 - **Reviewer Provenance:** xAI **Grok 4.7** (`grok-4.7`, `--reasoning-effort medium`, via `grok 1.0.92`, `--no-subagents`, strictly read-only, zero model/harness identity in prompt)
-- **Target Repo & Commit:** `/home/shahid/Projects/expedition/publish/aska-fibral-rigidity-physical-fix` (`HEAD 4202f7e793196844b5aa1a3014f09e2565c4bc2c` vs `origin/main @ d66ea4f`, `5 files, +300/-7`)
+- **Target Repo & Commit:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/aska-fibral-rigidity-physical-fix` (`HEAD 4202f7e793196844b5aa1a3014f09e2565c4bc2c` vs `origin/main @ d66ea4f`, `5 files, +300/-7`)
 - **Verdict:** **`REQUEST_CHANGES`** (Algebra, SP-8007 mechanics, `effective_tube_gain=1.0x`, and `strict_finite_min` all hold; 3 crisp README/test/epistemic-honesty blockers caught)
 - **Repo Hygiene Post-Run:** `git status --porcelain` empty (`0` edits, `0` untracked files)
 

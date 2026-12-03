@@ -1,6 +1,6 @@
 # AUDIT-190R3-GLM53 — Track S90 R3 Adversarial Delta Audit (Dual-Family Closure)
 
-- **Target:** `/home/shahid/Projects/expedition/track-s90-heritage-exact-operators-lean4/` (8 frozen files)
+- **Target:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s90-heritage-exact-operators-lean4/` (8 frozen files)
 - **Date (UTC):** `2026-11-25`
 - **External Provenance:**
   - **Primary (Call 1 — Manifest, CLI, 3-Mode R5, Raw `lean --stdin` Axiom Census, & Full-Source Proof Audit of All 6 Strengthened Lean Theorems `S90-R2-01`):** `zai-glm-5-3` via Mistral Vibe CLI `3.1.4` (read-only, zero model/harness identity in prompt)

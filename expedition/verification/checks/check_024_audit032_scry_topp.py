@@ -35,7 +35,7 @@ from typing import Any
 
 import sympy as sp
 
-ROOT = Path("/home/shahid/Projects/expedition")
+ROOT = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition")
 TARGET_DIR = ROOT / "symbiosis" / "dynamics-cross"
 
 

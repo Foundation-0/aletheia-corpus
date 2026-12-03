@@ -3,7 +3,7 @@
 - **Report ID:** `COLLAB-GLM53-S111-MATH-PREFLIGHT`
 - **Date:** 2026-11-25
 - **External Collaborator Provenance:** Z.ai GLM 5.3 (`zai-glm-5-3`) via Mistral Vibe CLI (`vibe 3.1.4`, shared read-only session `246b7547-b27b-6853-4f1c-9a1dd1d4bb02`, `--enabled-tools read_file` + 2 zero-tool `--resume` harvest turns, zero-model-pollution clean-room prompt per `SOP-11`)
-- **Target Audited:** `/home/shahid/Projects/expedition/notes/sphere_pi_forces_2026_11_25/PREREG_S111_WEFT_FLUID_PLATES_AND_WEIGHT_REWRITER.md` (`SHA-256: 6174c5fbcf0e800a40822b1406931eaefaa335b976ea26bb0362d7af70f65747`)
+- **Target Audited:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/notes/sphere_pi_forces_2026_11_25/PREREG_S111_WEFT_FLUID_PLATES_AND_WEIGHT_REWRITER.md` (`SHA-256: 6174c5fbcf0e800a40822b1406931eaefaa335b976ea26bb0362d7af70f65747`)
 - **Verdict:** **`AMEND_BEFORE_GPU`** (6 exact linear-algebra lemmas, exact narrow-plate spawn inequality `d ≤ 128`, dense-decoder `107M` impossibility, `sm_86` `~0.35–0.5 GiB` steady-state vs `32 GiB` naive-attention OOM & `1.5–30 ms` SHA-256 latency trap, and 9 concrete drop-in amendments `A1–A9`)
 
 ---

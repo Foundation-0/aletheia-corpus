@@ -3,7 +3,7 @@
 - **Report ID:** `REVIEW-OPTIFAB-ISSUE14-GROK47`
 - **Date (UTC):** `2026-11-25T09:27Z`
 - **Reviewer Provenance:** xAI **Grok 4.7 Build Fast** (`grok-4.7-build-fast` via `grok 1.0.92`, `--no-subagents`, strictly read-only, zero model/harness identity in prompt)
-- **Target Repo & Commit:** `/home/shahid/Projects/expedition/publish/optifab-issue14-and-harness-fix` (`HEAD 9ed6abc384ad161f6415bf9ff8b1478a11ce70b9` vs `origin/main`, `16 files, +1163/-80`)
+- **Target Repo & Commit:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/optifab-issue14-and-harness-fix` (`HEAD 9ed6abc384ad161f6415bf9ff8b1478a11ce70b9` vs `origin/main`, `16 files, +1163/-80`)
 - **Cross-Family Companion Review:** `REVIEW-OPTIFAB-ISSUE14-GLM53.md` (`APPROVE`) -> **DUAL `APPROVE`**
 - **Verdict:** **`APPROVE`**
 - **Repo Hygiene Post-Run:** `git status --porcelain` empty (`0` edits, `0` untracked files)

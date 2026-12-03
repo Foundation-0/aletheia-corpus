@@ -32,7 +32,7 @@ Verifies:
        and exact Fraction non-overlap on tightest contacts + norm^2=3 dodecad witness!
 
 Run under all 3 R4 modes:
-  VENV=/home/shahid/Projects/expedition/probes/gravity/.venv/bin/python
+  VENV=[REDACTED_SECRET:unix_home_path]/Projects/expedition/probes/gravity/.venv/bin/python
   "$VENV" -B check_013_bw16_leech24.py
   "$VENV" -O -B check_013_bw16_leech24.py
   "$VENV" -B -W error check_013_bw16_leech24.py
@@ -51,10 +51,10 @@ import sys
 import numpy as np
 import sympy as sp
 
-sys.path.insert(0, "/home/shahid/Projects/expedition/probes/fractals")
+sys.path.insert(0, "[REDACTED_SECRET:unix_home_path]/Projects/expedition/probes/fractals")
 import verify_bw16_leech24 as vbw
 
-CERT_PATH = Path("/home/shahid/Projects/expedition/probes/fractals/bw16_leech24_certificate.json")
+CERT_PATH = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/probes/fractals/bw16_leech24_certificate.json")
 
 
 def require(cond: bool, msg: str) -> None:

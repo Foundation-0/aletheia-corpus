@@ -3,7 +3,7 @@
 - **Report ID:** `REVIEW-ASKA-FUNI-FRAME-GROK47-R2`
 - **Date (UTC):** `2026-11-25T09:50Z`
 - **Reviewer Provenance:** xAI **Grok 4.7** (`grok-4.7`, `--reasoning-effort medium`, via `grok 1.0.92`, `--no-subagents`, strictly read-only, zero model/harness identity in prompt)
-- **Target Repo & Commit:** `/home/shahid/Projects/expedition/publish/aska-funi-frame-physical-fix` (`HEAD 270c626c656cf8c1cbef6d3fb4d79b96a2b57222` vs `origin/main @ 17d05bb`, `4 files, +480/-55`)
+- **Target Repo & Commit:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/aska-funi-frame-physical-fix` (`HEAD 270c626c656cf8c1cbef6d3fb4d79b96a2b57222` vs `origin/main @ 17d05bb`, `4 files, +480/-55`)
 - **Prior Rounds:** `REVIEW-ASKA-FUNI-FRAME-GLMFLASH.md` (`APPROVE`), `REVIEW-ASKA-FUNI-FRAME-GROK47.md` (`REQUEST_CHANGES` — HS24 NTU blocker)
 - **Verdict:** **`REQUEST_CHANGES (tiny 1-line README wording)`** — HS24 NTU isothermal HX rate-vs-inventory physics (`7.769 MW`, `2.231 MW` shortfall, `19.31 min`, `1.2872x`), roof virtual work, wall mPCM ODE, sorption COP, 8 SymPy theorems, `16/16` controls, and `7/7` tests ALL verified closed; ONLY `README.md:16` calls `-93.2 mm` (which is net `dead + prestress` camber `34.964 - 128.179`) "prestress camber" instead of pure prestress-only camber `-117.19 mm` (`34.964 - 152.151`, with `+23.97 mm` dead load).
 - **Repo Hygiene Post-Run:** `git status --porcelain` empty (`0` edits, `0` untracked files)

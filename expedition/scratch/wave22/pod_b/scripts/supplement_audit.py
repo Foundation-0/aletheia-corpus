@@ -4,7 +4,7 @@ import json
 import subprocess
 from pathlib import Path
 
-RAW = Path("/home/shahid/Projects/expedition/scratch/wave22/pod_b/raw")
+RAW = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/wave22/pod_b/raw")
 
 
 def gh_api(ep):

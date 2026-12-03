@@ -2,11 +2,11 @@
 
 **Agent:** `w22-pod-b` (`0`-context ephemeral Wave-22 Portal Excavation Scout)  
 **Date:** `2026-11-26`  
-**Strict Workspace Boundary:** `/home/shahid/Projects/expedition/scratch/wave22/pod_b/` (`0` external edits; `0` CAPTCHA/anti-bot bypass; public sources only)  
+**Strict Workspace Boundary:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/wave22/pod_b/` (`0` external edits; `0` CAPTCHA/anti-bot bypass; public sources only)  
 **Deliverables:**
-- [`nested_link_graph.json`](file:///home/shahid/Projects/expedition/scratch/wave22/pod_b/nested_link_graph.json) (`7,655` unique discovered nodes, `14,648` unique directed edges across depths `0 -> 1 -> 2 -> 3 -> 4`)
-- [`author_portfolios.json`](file:///home/shahid/Projects/expedition/scratch/wave22/pod_b/author_portfolios.json) (`SOP-9` / `SOP-10` / `SOP-18b` inventory across `hustvl` [`136` repos], `Shiweiliuiiiiiii` [`86` repos], `wenhaochai` [`124` repos], `19` coauthor/lab GitHub accounts, and `12` Hugging Face org/author portfolios)
-- [`DOSSIER_POD_B.md`](file:///home/shahid/Projects/expedition/scratch/wave22/pod_b/DOSSIER_POD_B.md) (this Law-5 exact-operator synthesis + `#4213` `EXP-Q43b` bridge + `EXP-Q43*` preregistrations)
+- [`nested_link_graph.json`](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/wave22/pod_b/nested_link_graph.json) (`7,655` unique discovered nodes, `14,648` unique directed edges across depths `0 -> 1 -> 2 -> 3 -> 4`)
+- [`author_portfolios.json`](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/wave22/pod_b/author_portfolios.json) (`SOP-9` / `SOP-10` / `SOP-18b` inventory across `hustvl` [`136` repos], `Shiweiliuiiiiiii` [`86` repos], `wenhaochai` [`124` repos], `19` coauthor/lab GitHub accounts, and `12` Hugging Face org/author portfolios)
+- [`DOSSIER_POD_B.md`](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/wave22/pod_b/DOSSIER_POD_B.md) (this Law-5 exact-operator synthesis + `#4213` `EXP-Q43b` bridge + `EXP-Q43*` preregistrations)
 
 ---
 
@@ -135,7 +135,7 @@ Read-only `--interpose` runs via `epistemic_web_indexer.py` (`raw/sop16_interpos
 
 ## 4. Board Addendum `#4213`: Bridge to `EXP-Q43b` (MaleCNS v1.0 5-Operator Topology Tomography)
 
-Addendum `#4213` targets **`EXP-Q43b`** in [`PREREG_W22_NEURO_FLY_CROSS_POLLINATION.json`](file:///home/shahid/Projects/expedition/verification/prereg/PREREG_W22_NEURO_FLY_CROSS_POLLINATION.json) (`PREREG-W22-NEURO-FLY`, pinned to [`s102_malecns_connectome_certificate.json`](file:///home/shahid/Projects/expedition/track-s102-drosophila-malecns-connectome/s102_malecns_connectome_certificate.json), SHA-256 `25148049f59bef777a9ded709e0b8fc0ae758766d2a91513feda001072aaa472`, `164,740` neurons / `25,568,639` edges / `124,039,080` synapses). The `4` Pod-B portals bridge directly into `EXP-Q43b`'s exact `5` Track-S102 operators via the following coordinate-free mappings and explicit obstructions:
+Addendum `#4213` targets **`EXP-Q43b`** in [`PREREG_W22_NEURO_FLY_CROSS_POLLINATION.json`](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/verification/prereg/PREREG_W22_NEURO_FLY_CROSS_POLLINATION.json) (`PREREG-W22-NEURO-FLY`, pinned to [`s102_malecns_connectome_certificate.json`](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s102-drosophila-malecns-connectome/s102_malecns_connectome_certificate.json), SHA-256 `25148049f59bef777a9ded709e0b8fc0ae758766d2a91513feda001072aaa472`, `164,740` neurons / `25,568,639` edges / `124,039,080` synapses). The `4` Pod-B portals bridge directly into `EXP-Q43b`'s exact `5` Track-S102 operators via the following coordinate-free mappings and explicit obstructions:
 
 1. **`hustvl/MoLT` (`MoLA` Depth $\times$ Sequence Softmax) + `LOOM` (`2610.01153v1`) $\to$ Operators #3 (`normalized_commutator`), #4 (`schur_dark_shadow`), & #5 (`incoherent_ffl`/`3-cycles`):**
    - Treat attention/router transitions over `(layer, loop)` vertices as directed weighted bipartite/unrolled graphs (`LOOM`: `15` layers $\times$ `9` loops $\times$ `30` experts yields `14.6` distinct active experts/token vs `6` under shared routers). Extracting the resulting inter-layer/inter-expert routing transition matrix $W$ exposes exact **non-normality** $\|[W, W^\top]\|_F^2 / \|W\|_F^4$, **directed loop reciprocity / 3-cycle enrichment** vs Maslov-Sneppen degree-matched nulls, and **I/O Schur dark-shadow fraction** $\mathrm{tr}(S_B - L_{BB})/\mathrm{tr}(L_{BB})$ (benchmarking against MaleCNS `8x8`'s `13.5524%` dark shadow and `6x6` CX's `0.473676` signed commutator + `11.197x` reciprocity / `5.326x` 3-cycles!).
@@ -148,7 +148,7 @@ Addendum `#4213` targets **`EXP-Q43b`** in [`PREREG_W22_NEURO_FLY_CROSS_POLLINAT
 
 ## 5. Steelmanned Falsifiable `EXP-Q43*` Preregistration Candidates (`SOP-12`, `CS-08` & Kill Gates)
 
-*(Aligned with [`PREREG_W22_NEURO_FLY_CROSS_POLLINATION.json`](file:///home/shahid/Projects/expedition/verification/prereg/PREREG_W22_NEURO_FLY_CROSS_POLLINATION.json), preserving existing `EXP-Q43a/b/c` IDs and extending `EXP-Q43b` + `EXP-Q43d..g`.)*
+*(Aligned with [`PREREG_W22_NEURO_FLY_CROSS_POLLINATION.json`](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/verification/prereg/PREREG_W22_NEURO_FLY_CROSS_POLLINATION.json), preserving existing `EXP-Q43a/b/c` IDs and extending `EXP-Q43b` + `EXP-Q43d..g`.)*
 
 ### Candidate 1 — `EXP-Q43b` (Pod-B Extension): Signed `NNSTD` + `MoLT`/`LOOM`/`Swarm` 5-Operator MaleCNS v1.0 Tomography
 - **Hypothesis:** Computing Track S102's exact 5 pure-$\mathbb{Q}$ invariants (top-$k$ concentration lift, Maslov-Sneppen triad/reciprocity, Schur dark-shadow fraction, normalized commutator, signed Dale incoherent-FFL/neg-3-cycle fraction) plus signed-vs-unsigned `NNSTD` across MaleCNS `6x6` CX / `8x8` supergraph, `LOOM` cross-loop MoE routing topologies, `MoLT` `MoLA` depth-attention weights, and `predictable-swarm-scaling` DAG motifs quantitatively separates Dale-signed biological E/I feedback from unconstrained learned routing — and tests whether injecting MaleCNS-matched Dale row homogeneity + `11.2x` reciprocity / `6.85x` incoherent-FFL priors into a small looped residual controller lowers `3-sigma` tail failure rate.

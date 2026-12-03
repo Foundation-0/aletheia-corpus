@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Independent zero-shared-code verification & adversarial red-team for AUDIT-069.
 
-Target: /home/shahid/Projects/expedition/symbiosis/round7/arm2-openresearch-index/
+Target: [REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/round7/arm2-openresearch-index/
 Pinned read-only sources:
-  - /home/shahid/Projects/expedition/symbiosis/round7/repos/openresearch-index-blog/
-  - /home/shahid/Projects/expedition/symbiosis/round5/repos/alphaxiv-OpenResearch/ @ 48f42c450ca00ab08fe10358989311193b0f81c6
+  - [REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/round7/repos/openresearch-index-blog/
+  - [REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/round5/repos/alphaxiv-OpenResearch/ @ 48f42c450ca00ab08fe10358989311193b0f81c6
 Zero bare asserts, zero floats in emitted JSON, 3-mode R4 deterministic.
 """
 
@@ -23,9 +23,9 @@ from typing import Any
 
 import sympy as sp
 
-ARM2_DIR = Path("/home/shahid/Projects/expedition/symbiosis/round7/arm2-openresearch-index")
-BLOG_DIR = Path("/home/shahid/Projects/expedition/symbiosis/round7/repos/openresearch-index-blog")
-ORX_DIR = Path("/home/shahid/Projects/expedition/symbiosis/round5/repos/alphaxiv-OpenResearch")
+ARM2_DIR = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/round7/arm2-openresearch-index")
+BLOG_DIR = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/round7/repos/openresearch-index-blog")
+ORX_DIR = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/round5/repos/alphaxiv-OpenResearch")
 PINNED_ORX_SHA = "48f42c450ca00ab08fe10358989311193b0f81c6"
 
 

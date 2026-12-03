@@ -62,7 +62,7 @@ void ConsoleProbeTest::cliToolMatching() {
     // QByteArrayLiteral keeps embedded NULs; the const char* ctor truncates at argv[0].
     QCOMPARE(matchCliTool("claude", QByteArrayLiteral("claude\0-p\0x")), QStringLiteral("claude"));
     QCOMPARE(matchCliTool("node-MainThread",
-                          QByteArrayLiteral("node\0/home/t/.local/share/mise/installs/qwen/latest/cli.js\0-p")),
+                          QByteArrayLiteral("node\0[REDACTED_SECRET:unix_home_path]/.local/share/mise/installs/qwen/latest/cli.js\0-p")),
              QStringLiteral("qwen"));
     QCOMPARE(matchCliTool("opencode", QByteArrayLiteral("opencode.exe\0serve")), QStringLiteral("opencode"));
     QVERIFY(matchCliTool("bash", QByteArrayLiteral("bash\0-c\0qwen -p x")).isEmpty());

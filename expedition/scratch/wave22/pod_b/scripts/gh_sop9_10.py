@@ -4,7 +4,7 @@ import os
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
 
-BASE = "/home/shahid/Projects/expedition/scratch/wave22/pod_b"
+BASE = "[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/wave22/pod_b"
 RAW = os.path.join(BASE, "raw")
 os.makedirs(RAW, exist_ok=True)
 

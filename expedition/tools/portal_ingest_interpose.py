@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import re
 import sqlite3
 import subprocess
@@ -187,8 +188,129 @@ def query_rag_interpose(title: str, text: str, top_k: int) -> dict[str, Any]:
     return {"available": True, "payload": parsed}
 
 
+_MD_LINK_RE = re.compile(r"\[([^\]]{1,120})\]\(https?://[^)\s]+\)")
+_BARE_URL_RE = re.compile(r"https?://\S+")
+_HEX_HASH_RE = re.compile(r"\b[0-9a-f]{12,64}\b", re.IGNORECASE)
+_CITE_BRACKET_RE = re.compile(r"\[\d+\]")
+_NOISE_PUNCT_RE = re.compile(r"[|`*#<>]+")
+_WS_RE = re.compile(r"\s+")
+_FTS_TOKEN_RE = re.compile(r"[0-9A-Za-z\u00C0-\u024F\u0370-\u03FF\u0600-\u06FF\u0900-\u097F\u4E00-\u9FFF]+")
+_FTS_STOPWORDS: frozenset[str] = frozenset(
+    "the and for with from this that into have has had been what which when where "
+    "who whom whose why how can could will would should shall may might must need "
+    "across using used use make made makes show shows shown give gives given take "
+    "about over under above between through while during before after against "
+    "their they them then than only both each some many most other more also such "
+    "these those very just like work works working paper section table figure fig "
+    "http https www com org edu net html pdf github arxiv huggingface blob tree main "
+    "issue issues url title author number state labels created updated comments "
+    "model models data layer layers feature features token tokens text time step "
+    "new all any are was were being been not but out one two three four five six "
+    "per via non full high low real base open code run runs test tests result results"
+    .split()
+)
+
+
+def _strip_urls_and_noise(text: str) -> str:
+    """Remove raw URLs, long hex hashes, and markdown clutter before FTS5 retrieval."""
+    cleaned = _MD_LINK_RE.sub(r"\1", text)
+    cleaned = _BARE_URL_RE.sub(" ", cleaned)
+    cleaned = _HEX_HASH_RE.sub(" ", cleaned)
+    cleaned = _CITE_BRACKET_RE.sub(" ", cleaned)
+    cleaned = _NOISE_PUNCT_RE.sub(" ", cleaned)
+    return _WS_RE.sub(" ", cleaned).strip()
+
+
+def _stratified_chunk(text: str, budget: int = 8000) -> str:
+    """Keep head, middle, and tail slices when text exceeds budget."""
+    if len(text) <= budget:
+        return text
+    head_len = int(budget * 0.40)
+    mid_len = int(budget * 0.30)
+    tail_len = max(0, budget - head_len - mid_len - 10)
+    mid_start = max(head_len, (len(text) - mid_len) // 2)
+    return text[:head_len] + " ... " + text[mid_start:mid_start + mid_len] + " ... " + text[-tail_len:]
+
+
+def _build_fts_anchor_expr(anchors: tuple[str, ...]) -> str:
+    """Convert pillar anchor phrases into an FTS5 MATCH expression."""
+    parts: list[str] = []
+    for kw in anchors:
+        toks = [
+            t.lower()
+            for t in _FTS_TOKEN_RE.findall(kw)
+            if len(t) >= 2 and t.lower() not in ("and", "or", "not", "near")
+        ]
+        if len(toks) > 1:
+            parts.append("(" + " AND ".join(f'"{t}"' for t in toks) + ")")
+        elif len(toks) == 1:
+            parts.append(f'"{toks[0]}"')
+    return " OR ".join(parts)
+
+
+def _extract_idf_anchor_keywords(text: str, db_path: Path, limit: int = 24) -> str:
+    """Select top TF*IDF in-vocabulary tokens so FTS5's 32-token cap avoids stopwords."""
+    tokens = _FTS_TOKEN_RE.findall(text)
+    if len(tokens) <= 24 or not db_path.is_file():
+        return ""
+    tf: dict[str, int] = {}
+    first_pos: dict[str, int] = {}
+    for idx, tok in enumerate(tokens):
+        low = tok.lower()
+        if len(low) < 2 or low in ("and", "or", "not", "near") or low in _FTS_STOPWORDS:
+            continue
+        if low.isdigit() and len(low) <= 4:
+            continue
+        tf[low] = tf.get(low, 0) + 1
+        if low not in first_pos:
+            first_pos[low] = idx
+    if not tf:
+        return ""
+    con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    try:
+        has_fts = con.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='fts_chunks'"
+        ).fetchone()
+        if not has_fts:
+            return ""
+        rows = con.execute("SELECT title, summary, tags_text FROM fts_chunks").fetchall()
+    except sqlite3.Error:
+        return ""
+    finally:
+        con.close()
+    n_docs = len(rows)
+    if n_docs == 0:
+        return ""
+    df: dict[str, int] = {}
+    for title_s, summary_s, tags_s in rows:
+        doc_toks = {m.lower() for m in _FTS_TOKEN_RE.findall(f"{title_s} {summary_s} {tags_s}") if len(m) >= 2}
+        for tok in doc_toks:
+            if tok in tf:
+                df[tok] = df.get(tok, 0) + 1
+    if not df:
+        return ""
+    scored = [
+        (tok, tf[tok] * math.log((n_docs + 1.0) / (cnt + 0.5)), -first_pos[tok])
+        for tok, cnt in df.items()
+    ]
+    scored.sort(key=lambda item: (-item[1], -item[2], item[0]))
+    return " ".join(tok for tok, _, _ in scored[:limit])
+
+
+def _prepare_rag_query_text(title: str, body: str, db_path: Path, *, budget: int = 8000) -> str:
+    """Build URL-stripped, stratified Head/Mid/Tail text with IDF anchor priming."""
+    clean = _strip_urls_and_noise(body)
+    if not clean:
+        clean = body.strip()
+    chunk = _stratified_chunk(clean, budget=budget)
+    kws = _extract_idf_anchor_keywords(f"{title}\n{clean[:20000]}", db_path, limit=24)
+    if kws:
+        return f"{kws}\n{chunk}"
+    return chunk
+
+
 def query_pillar_archive_nodes(pillar_id: str, limit: int = 4) -> list[dict[str, Any]]:
-    """Query the live persistent SQLite epistemic archive for prior tracks/repos/portals in a hit pillar."""
+    """Query the live persistent SQLite epistemic archive via FTS5 BM25 (with LIKE fallback)."""
     if not RAG_DB.is_file():
         return []
     anchors = PILLAR_ARCHIVE_ANCHORS.get(pillar_id, ())
@@ -196,6 +318,29 @@ def query_pillar_archive_nodes(pillar_id: str, limit: int = 4) -> list[dict[str,
         return []
     con = sqlite3.connect(f"file:{RAG_DB}?mode=ro", uri=True)
     try:
+        has_fts = con.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='fts_chunks'"
+        ).fetchone()
+        expr = _build_fts_anchor_expr(anchors) if has_fts else ""
+        if expr:
+            try:
+                rows = con.execute(
+                    "SELECT n.id, n.node_type, n.title "
+                    "FROM fts_chunks JOIN nodes n ON n.id = fts_chunks.node_id "
+                    "WHERE fts_chunks MATCH ? AND n.node_type NOT IN ('exact_operator', 'obstruction') "
+                    "ORDER BY (CASE n.node_type "
+                    "WHEN 'track' THEN 0 WHEN 'repo' THEN 1 WHEN 'portal' THEN 2 "
+                    "WHEN 'primary_treatise' THEN 3 WHEN 'hf_artifact' THEN 4 ELSE 9 END), "
+                    "bm25(fts_chunks), n.id LIMIT ?",
+                    (expr, limit),
+                ).fetchall()
+                return [
+                    {"node_id": str(nid), "kind": str(ntype), "title": str(title)[:115]}
+                    for nid, ntype, title in rows
+                ]
+            except sqlite3.Error:
+                pass
+
         seen: set[str] = set()
         hits: list[dict[str, Any]] = []
         # Prefer tracks, repos, and portals over auxiliary artifacts for concise high-signal surfacing.
@@ -248,7 +393,8 @@ def main(argv: list[str] | None = None) -> int:
         if not p.is_file():
             print(json.dumps({"error": f"file not found: {args.file}"}), file=sys.stderr)
             return 2
-        body = (body + "\n" + p.read_text(encoding="utf-8", errors="replace")[:20000]).strip()
+        raw_file = p.read_text(encoding="utf-8", errors="replace")[:200000]
+        body = (body + "\n" + _stratified_chunk(raw_file, budget=20000)).strip()
     if not body.strip():
         print(json.dumps({"error": "empty portal text"}), file=sys.stderr)
         return 2
@@ -260,7 +406,8 @@ def main(argv: list[str] | None = None) -> int:
             row["archive_nodes"] = query_pillar_archive_nodes(row["pillar"], limit=4)
         else:
             row["archive_nodes"] = []
-    rag = query_rag_interpose(args.title, body[:4000], args.top_k)
+    rag_body = _prepare_rag_query_text(args.title, body, RAG_DB, budget=8000)
+    rag = query_rag_interpose(args.title, rag_body, args.top_k)
 
     # Extract concise RAG hits across all three schema buckets (verified hits, candidates, lexical leads).
     rag_hits: list[dict[str, Any]] = []

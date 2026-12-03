@@ -3,7 +3,7 @@
 - **Report ID:** `REVIEW-ASKA-VENTURI-COLLARS-GROK47`
 - **Date (UTC):** `2026-11-25T09:46Z`
 - **Reviewer Provenance:** xAI **Grok 4.7** (`grok-4.7`, `--reasoning-effort medium`, via `grok 1.0.92`, `--no-subagents`, strictly read-only, zero model/harness identity in prompt)
-- **Target Repo & Commit:** `/home/shahid/Projects/expedition/publish/aska-venturi-collars-physical-fix` (`HEAD bfc252b20efbbd2a20cef295fd2d974b3cf3b793` vs `origin/main @ 73e1c7de`, `8 files, +363/-44`)
+- **Target Repo & Commit:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/aska-venturi-collars-physical-fix` (`HEAD bfc252b20efbbd2a20cef295fd2d974b3cf3b793` vs `origin/main @ 73e1c7de`, `8 files, +363/-44`)
 - **Cross-Family Companion Review:** `REVIEW-ASKA-VENTURI-COLLARS-GLMFLASH.md` (`APPROVE`, flagged the same `52.56` vs `52.662 Pa` doc drift)
 - **Verdict:** **`REQUEST_CHANGES`** (All fluid/Hopf/diffuser-$C^0$/Mach-gate physics 100% verified; 3 crisp prose/control-predicate mismatches to fix in a 2-minute R2)
 - **Repo Hygiene Post-Run:** `git status --porcelain` empty (`0` edits, `0` untracked files)

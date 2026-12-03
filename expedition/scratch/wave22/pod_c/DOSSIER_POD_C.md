@@ -1,11 +1,11 @@
 # Wave-22 Portal Excavation Dossier — Pod C (`#4210` + `#4214`)
 
 **Target Portals:** `Model Carving` (`KadenZheng/model-carving`, `arXiv:2611.27962v1`, `kadenzheng.com/model-carving/`) × `Floodgates` (`arXiv:2611.33896v1`, `MisakiTaro0414/floodgates`, `huggingface.co/MisakiTaro0414/floodgates`) × Full GH/HF Portfolios (`SOP-9`, `SOP-10`, `SOP-18a`, `SOP-18b`) × `Bayt al-Ḥikma` (`SOP-16`) × `Track S102` MaleCNS (`#4214` / `EXP-Q43b`)
-**Scope & Ethics Verification:** Zero edits outside `/home/shahid/Projects/expedition/scratch/wave22/pod_c/`; strictly public sources (`0` private GH leaks verified); zero CAPTCHA/anti-bot bypass (`401_auth_gated_skipped` on HF `/likes`, `/posts`, `/upvotes`; `404` on `huggingface.co/KadenZheng`).
+**Scope & Ethics Verification:** Zero edits outside `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/wave22/pod_c/`; strictly public sources (`0` private GH leaks verified); zero CAPTCHA/anti-bot bypass (`401_auth_gated_skipped` on HF `/likes`, `/posts`, `/upvotes`; `404` on `huggingface.co/KadenZheng`).
 **Artifact Manifest:**
-- [hf_github_portfolios.json](file:///home/shahid/Projects/expedition/scratch/wave22/pod_c/hf_github_portfolios.json)
-- [nested_link_graph.json](file:///home/shahid/Projects/expedition/scratch/wave22/pod_c/nested_link_graph.json) (`51` nodes, `51` edges, crawl depth `0..3`)
-- [DOSSIER_POD_C.md](file:///home/shahid/Projects/expedition/scratch/wave22/pod_c/DOSSIER_POD_C.md) (this dossier)
+- [hf_github_portfolios.json](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/wave22/pod_c/hf_github_portfolios.json)
+- [nested_link_graph.json](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/wave22/pod_c/nested_link_graph.json) (`51` nodes, `51` edges, crawl depth `0..3`)
+- [DOSSIER_POD_C.md](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/wave22/pod_c/DOSSIER_POD_C.md) (this dossier)
 
 ---
 

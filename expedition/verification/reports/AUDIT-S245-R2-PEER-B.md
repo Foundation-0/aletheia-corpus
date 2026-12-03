@@ -29,7 +29,7 @@ All 16 files read. Audit complete — here is the report.
 - `test_strike2_r5.py`: direct refusal tests on every guard, gate-injection over every `require(ok_*(...))` site pinned by `GATE_MANIFEST` (:167-180), plus hygiene/axiom-parser fixture tests; no bare asserts (uses raising `expect`).
 
 ### Criterion 4 — Public Hygiene & Licensing: PASS (with Low findings below)
-- Clean MIT `LICENSE` (21 lines, standard text); `ATTRIBUTION.md` clean; SPDX headers on all `.lean`/`.py`. No `/home/...`, `$HOME`, or model/vendor names in code files.
+- Clean MIT `LICENSE` (21 lines, standard text); `ATTRIBUTION.md` clean; SPDX headers on all `.lean`/`.py`. No `[REDACTED_SECRET:unix_home_path]`, `$HOME`, or model/vendor names in code files.
 
 ---
 

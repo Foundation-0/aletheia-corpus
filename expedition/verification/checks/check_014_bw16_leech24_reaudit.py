@@ -30,10 +30,10 @@ from pathlib import Path
 import random
 import sys
 
-sys.path.insert(0, "/home/shahid/Projects/expedition/probes/fractals")
+sys.path.insert(0, "[REDACTED_SECRET:unix_home_path]/Projects/expedition/probes/fractals")
 import verify_bw16_leech24 as vbw
 
-CERT_PATH = Path("/home/shahid/Projects/expedition/probes/fractals/bw16_leech24_certificate.json")
+CERT_PATH = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/probes/fractals/bw16_leech24_certificate.json")
 
 
 def require(cond: bool, msg: str) -> None:

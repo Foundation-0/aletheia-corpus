@@ -42,7 +42,7 @@ from typing import Any
 import sympy as sp
 from sympy.combinatorics.named_groups import AlternatingGroup, SymmetricGroup
 
-ROOT = Path("/home/shahid/Projects/expedition")
+ROOT = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition")
 ARM_DIR = ROOT / "symbiosis/round5/alphaxiv-math-formal"
 REPOS_DIR = ROOT / "symbiosis/round5/repos"
 CERT_PATH = ARM_DIR / "alphaxiv_math_formal_certificate.json"

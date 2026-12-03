@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Independent zero-shared-code verification & adversarial red-team for AUDIT-068.
 
-Target: /home/shahid/Projects/expedition/symbiosis/round7/arm1-magnitude/
+Target: [REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/round7/arm1-magnitude/
 Upstream read-only target: magnitudedev/magnitude @ d89dfffcbb2f27251e99163934c04770b453339c
 Zero bare asserts, zero floats in output JSON, 3-mode R4 deterministic.
 """
@@ -19,8 +19,8 @@ from typing import Any
 
 import sympy as sp
 
-ARM1_DIR = Path("/home/shahid/Projects/expedition/symbiosis/round7/arm1-magnitude")
-REPO_DIR = Path("/home/shahid/Projects/expedition/symbiosis/round7/repos/magnitude")
+ARM1_DIR = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/round7/arm1-magnitude")
+REPO_DIR = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/round7/repos/magnitude")
 PINNED_COMMIT = "d89dfffcbb2f27251e99163934c04770b453339c"
 
 

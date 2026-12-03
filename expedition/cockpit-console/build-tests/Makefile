@@ -14,7 +14,7 @@ EQ            = =
 
 CC            = gcc
 CXX           = g++
-DEFINES       = -DQT_NO_DEBUG -DQT_QUICK_LIB -DQT_OPENGL_LIB -DQT_GUI_LIB -DQT_QML_LIB -DQT_QMLINTEGRATION_LIB -DQT_NETWORK_LIB -DQT_TESTLIB_LIB -DQT_CORE_LIB -DQT_TESTCASE_BUILDDIR='"/home/shahid/Projects/expedition/cockpit-console/build-tests"'
+DEFINES       = -DQT_NO_DEBUG -DQT_QUICK_LIB -DQT_OPENGL_LIB -DQT_GUI_LIB -DQT_QML_LIB -DQT_QMLINTEGRATION_LIB -DQT_NETWORK_LIB -DQT_TESTLIB_LIB -DQT_CORE_LIB -DQT_TESTCASE_BUILDDIR='"[REDACTED_SECRET:unix_home_path]/Projects/expedition/cockpit-console/build-tests"'
 CFLAGS        = -pipe -O2 -Wall -Wextra -mno-direct-extern-access -D_REENTRANT $(DEFINES)
 CXXFLAGS      = -pipe -O2 -std=gnu++2a -Wall -Wextra -mno-direct-extern-access -D_REENTRANT $(DEFINES)
 INCPATH       = -I../tests -I. -I../src -I../../cockpit-native/src -I/usr/include/qt6 -I/usr/include/qt6/QtQuick -I/usr/include/qt6/QtOpenGL -I/usr/include/qt6/QtGui -I/usr/include/qt6/QtQml -I/usr/include/qt6/QtQmlIntegration -I/usr/include/qt6/QtNetwork -I/usr/include/qt6/QtTest -I/usr/include/qt6/QtCore -I. -I/usr/lib/qt6/mkspecs/linux-g++
@@ -37,7 +37,7 @@ MOVE          = mv -f
 TAR           = tar -cf
 COMPRESS      = gzip -9f
 DISTNAME      = aletheion-console_tests1.0.0
-DISTDIR = /home/shahid/Projects/expedition/cockpit-console/build-tests/.tmp/aletheion-console_tests1.0.0
+DISTDIR = [REDACTED_SECRET:unix_home_path]/Projects/expedition/cockpit-console/build-tests/.tmp/aletheion-console_tests1.0.0
 LINK          = g++
 LFLAGS        = -Wl,-O1 -Wl,-rpath,/usr/lib -Wl,-rpath-link,/usr/lib
 LIBS          = $(SUBLIBS) -lvterm -lutil /usr/lib/libQt6Quick.so /usr/lib/libQt6OpenGL.so /usr/lib/libQt6Gui.so /usr/lib/libGLX.so /usr/lib/libOpenGL.so /usr/lib/libQt6Qml.so /usr/lib/libQt6Network.so /usr/lib/libQt6Test.so /usr/lib/libQt6Core.so -lpthread -lGLX -lOpenGL   
@@ -847,14 +847,14 @@ clean: compiler_clean
 
 distclean: clean 
 	-$(DEL_FILE) $(TARGET) 
-	-$(DEL_FILE) /home/shahid/Projects/expedition/cockpit-console/build-tests/target_wrapper.sh .qmake.stash
+	-$(DEL_FILE) [REDACTED_SECRET:unix_home_path]/Projects/expedition/cockpit-console/build-tests/target_wrapper.sh .qmake.stash
 	-$(DEL_FILE) Makefile
 
 
 ####### Sub-libraries
 
 check: first
-	/home/shahid/Projects/expedition/cockpit-console/build-tests/target_wrapper.sh $(TESTRUNNER) ./$(QMAKE_TARGET) $(TESTARGS)
+	[REDACTED_SECRET:unix_home_path]/Projects/expedition/cockpit-console/build-tests/target_wrapper.sh $(TESTRUNNER) ./$(QMAKE_TARGET) $(TESTARGS)
 
 mocclean: compiler_moc_header_clean compiler_moc_objc_header_clean compiler_moc_source_clean
 
@@ -882,29 +882,29 @@ compiler_moc_header_clean:
 moc_pty_terminal.cpp: ../src/pty_terminal.h \
 		moc_predefs.h \
 		/usr/lib/qt6/moc
-	/usr/lib/qt6/moc $(DEFINES) --include /home/shahid/Projects/expedition/cockpit-console/build-tests/moc_predefs.h -I/usr/lib/qt6/mkspecs/linux-g++ -I/home/shahid/Projects/expedition/cockpit-console/tests -I/home/shahid/Projects/expedition/cockpit-console/src -I/home/shahid/Projects/expedition/cockpit-native/src -I/usr/include/qt6 -I/usr/include/qt6/QtQuick -I/usr/include/qt6/QtOpenGL -I/usr/include/qt6/QtGui -I/usr/include/qt6/QtQml -I/usr/include/qt6/QtQmlIntegration -I/usr/include/qt6/QtNetwork -I/usr/include/qt6/QtTest -I/usr/include/qt6/QtCore -I. -I/usr/include/c++/16 -I/usr/include/c++/16/x86_64-pc-linux-gnu -I/usr/include/c++/16/backward -I/usr/lib/gcc/x86_64-pc-linux-gnu/16/include -I/usr/local/include -I/usr/include ../src/pty_terminal.h -o moc_pty_terminal.cpp
+	/usr/lib/qt6/moc $(DEFINES) --include [REDACTED_SECRET:unix_home_path]/Projects/expedition/cockpit-console/build-tests/moc_predefs.h -I/usr/lib/qt6/mkspecs/linux-g++ -I[REDACTED_SECRET:unix_home_path]/Projects/expedition/cockpit-console/tests -I[REDACTED_SECRET:unix_home_path]/Projects/expedition/cockpit-console/src -I[REDACTED_SECRET:unix_home_path]/Projects/expedition/cockpit-native/src -I/usr/include/qt6 -I/usr/include/qt6/QtQuick -I/usr/include/qt6/QtOpenGL -I/usr/include/qt6/QtGui -I/usr/include/qt6/QtQml -I/usr/include/qt6/QtQmlIntegration -I/usr/include/qt6/QtNetwork -I/usr/include/qt6/QtTest -I/usr/include/qt6/QtCore -I. -I/usr/include/c++/16 -I/usr/include/c++/16/x86_64-pc-linux-gnu -I/usr/include/c++/16/backward -I/usr/lib/gcc/x86_64-pc-linux-gnu/16/include -I/usr/local/include -I/usr/include ../src/pty_terminal.h -o moc_pty_terminal.cpp
 
 moc_terminal_item.cpp: ../src/terminal_item.h \
 		../src/pty_terminal.h \
 		moc_predefs.h \
 		/usr/lib/qt6/moc
-	/usr/lib/qt6/moc $(DEFINES) --include /home/shahid/Projects/expedition/cockpit-console/build-tests/moc_predefs.h -I/usr/lib/qt6/mkspecs/linux-g++ -I/home/shahid/Projects/expedition/cockpit-console/tests -I/home/shahid/Projects/expedition/cockpit-console/src -I/home/shahid/Projects/expedition/cockpit-native/src -I/usr/include/qt6 -I/usr/include/qt6/QtQuick -I/usr/include/qt6/QtOpenGL -I/usr/include/qt6/QtGui -I/usr/include/qt6/QtQml -I/usr/include/qt6/QtQmlIntegration -I/usr/include/qt6/QtNetwork -I/usr/include/qt6/QtTest -I/usr/include/qt6/QtCore -I. -I/usr/include/c++/16 -I/usr/include/c++/16/x86_64-pc-linux-gnu -I/usr/include/c++/16/backward -I/usr/lib/gcc/x86_64-pc-linux-gnu/16/include -I/usr/local/include -I/usr/include ../src/terminal_item.h -o moc_terminal_item.cpp
+	/usr/lib/qt6/moc $(DEFINES) --include [REDACTED_SECRET:unix_home_path]/Projects/expedition/cockpit-console/build-tests/moc_predefs.h -I/usr/lib/qt6/mkspecs/linux-g++ -I[REDACTED_SECRET:unix_home_path]/Projects/expedition/cockpit-console/tests -I[REDACTED_SECRET:unix_home_path]/Projects/expedition/cockpit-console/src -I[REDACTED_SECRET:unix_home_path]/Projects/expedition/cockpit-native/src -I/usr/include/qt6 -I/usr/include/qt6/QtQuick -I/usr/include/qt6/QtOpenGL -I/usr/include/qt6/QtGui -I/usr/include/qt6/QtQml -I/usr/include/qt6/QtQmlIntegration -I/usr/include/qt6/QtNetwork -I/usr/include/qt6/QtTest -I/usr/include/qt6/QtCore -I. -I/usr/include/c++/16 -I/usr/include/c++/16/x86_64-pc-linux-gnu -I/usr/include/c++/16/backward -I/usr/lib/gcc/x86_64-pc-linux-gnu/16/include -I/usr/local/include -I/usr/include ../src/terminal_item.h -o moc_terminal_item.cpp
 
 moc_theme_palette.cpp: ../src/theme_palette.h \
 		moc_predefs.h \
 		/usr/lib/qt6/moc
-	/usr/lib/qt6/moc $(DEFINES) --include /home/shahid/Projects/expedition/cockpit-console/build-tests/moc_predefs.h -I/usr/lib/qt6/mkspecs/linux-g++ -I/home/shahid/Projects/expedition/cockpit-console/tests -I/home/shahid/Projects/expedition/cockpit-console/src -I/home/shahid/Projects/expedition/cockpit-native/src -I/usr/include/qt6 -I/usr/include/qt6/QtQuick -I/usr/include/qt6/QtOpenGL -I/usr/include/qt6/QtGui -I/usr/include/qt6/QtQml -I/usr/include/qt6/QtQmlIntegration -I/usr/include/qt6/QtNetwork -I/usr/include/qt6/QtTest -I/usr/include/qt6/QtCore -I. -I/usr/include/c++/16 -I/usr/include/c++/16/x86_64-pc-linux-gnu -I/usr/include/c++/16/backward -I/usr/lib/gcc/x86_64-pc-linux-gnu/16/include -I/usr/local/include -I/usr/include ../src/theme_palette.h -o moc_theme_palette.cpp
+	/usr/lib/qt6/moc $(DEFINES) --include [REDACTED_SECRET:unix_home_path]/Projects/expedition/cockpit-console/build-tests/moc_predefs.h -I/usr/lib/qt6/mkspecs/linux-g++ -I[REDACTED_SECRET:unix_home_path]/Projects/expedition/cockpit-console/tests -I[REDACTED_SECRET:unix_home_path]/Projects/expedition/cockpit-console/src -I[REDACTED_SECRET:unix_home_path]/Projects/expedition/cockpit-native/src -I/usr/include/qt6 -I/usr/include/qt6/QtQuick -I/usr/include/qt6/QtOpenGL -I/usr/include/qt6/QtGui -I/usr/include/qt6/QtQml -I/usr/include/qt6/QtQmlIntegration -I/usr/include/qt6/QtNetwork -I/usr/include/qt6/QtTest -I/usr/include/qt6/QtCore -I. -I/usr/include/c++/16 -I/usr/include/c++/16/x86_64-pc-linux-gnu -I/usr/include/c++/16/backward -I/usr/lib/gcc/x86_64-pc-linux-gnu/16/include -I/usr/local/include -I/usr/include ../src/theme_palette.h -o moc_theme_palette.cpp
 
 moc_deck_controller.cpp: ../src/deck_controller.h \
 		../src/system_commands.h \
 		moc_predefs.h \
 		/usr/lib/qt6/moc
-	/usr/lib/qt6/moc $(DEFINES) --include /home/shahid/Projects/expedition/cockpit-console/build-tests/moc_predefs.h -I/usr/lib/qt6/mkspecs/linux-g++ -I/home/shahid/Projects/expedition/cockpit-console/tests -I/home/shahid/Projects/expedition/cockpit-console/src -I/home/shahid/Projects/expedition/cockpit-native/src -I/usr/include/qt6 -I/usr/include/qt6/QtQuick -I/usr/include/qt6/QtOpenGL -I/usr/include/qt6/QtGui -I/usr/include/qt6/QtQml -I/usr/include/qt6/QtQmlIntegration -I/usr/include/qt6/QtNetwork -I/usr/include/qt6/QtTest -I/usr/include/qt6/QtCore -I. -I/usr/include/c++/16 -I/usr/include/c++/16/x86_64-pc-linux-gnu -I/usr/include/c++/16/backward -I/usr/lib/gcc/x86_64-pc-linux-gnu/16/include -I/usr/local/include -I/usr/include ../src/deck_controller.h -o moc_deck_controller.cpp
+	/usr/lib/qt6/moc $(DEFINES) --include [REDACTED_SECRET:unix_home_path]/Projects/expedition/cockpit-console/build-tests/moc_predefs.h -I/usr/lib/qt6/mkspecs/linux-g++ -I[REDACTED_SECRET:unix_home_path]/Projects/expedition/cockpit-console/tests -I[REDACTED_SECRET:unix_home_path]/Projects/expedition/cockpit-console/src -I[REDACTED_SECRET:unix_home_path]/Projects/expedition/cockpit-native/src -I/usr/include/qt6 -I/usr/include/qt6/QtQuick -I/usr/include/qt6/QtOpenGL -I/usr/include/qt6/QtGui -I/usr/include/qt6/QtQml -I/usr/include/qt6/QtQmlIntegration -I/usr/include/qt6/QtNetwork -I/usr/include/qt6/QtTest -I/usr/include/qt6/QtCore -I. -I/usr/include/c++/16 -I/usr/include/c++/16/x86_64-pc-linux-gnu -I/usr/include/c++/16/backward -I/usr/lib/gcc/x86_64-pc-linux-gnu/16/include -I/usr/local/include -I/usr/include ../src/deck_controller.h -o moc_deck_controller.cpp
 
 moc_status_probe.cpp: ../src/status_probe.h \
 		moc_predefs.h \
 		/usr/lib/qt6/moc
-	/usr/lib/qt6/moc $(DEFINES) --include /home/shahid/Projects/expedition/cockpit-console/build-tests/moc_predefs.h -I/usr/lib/qt6/mkspecs/linux-g++ -I/home/shahid/Projects/expedition/cockpit-console/tests -I/home/shahid/Projects/expedition/cockpit-console/src -I/home/shahid/Projects/expedition/cockpit-native/src -I/usr/include/qt6 -I/usr/include/qt6/QtQuick -I/usr/include/qt6/QtOpenGL -I/usr/include/qt6/QtGui -I/usr/include/qt6/QtQml -I/usr/include/qt6/QtQmlIntegration -I/usr/include/qt6/QtNetwork -I/usr/include/qt6/QtTest -I/usr/include/qt6/QtCore -I. -I/usr/include/c++/16 -I/usr/include/c++/16/x86_64-pc-linux-gnu -I/usr/include/c++/16/backward -I/usr/lib/gcc/x86_64-pc-linux-gnu/16/include -I/usr/local/include -I/usr/include ../src/status_probe.h -o moc_status_probe.cpp
+	/usr/lib/qt6/moc $(DEFINES) --include [REDACTED_SECRET:unix_home_path]/Projects/expedition/cockpit-console/build-tests/moc_predefs.h -I/usr/lib/qt6/mkspecs/linux-g++ -I[REDACTED_SECRET:unix_home_path]/Projects/expedition/cockpit-console/tests -I[REDACTED_SECRET:unix_home_path]/Projects/expedition/cockpit-console/src -I[REDACTED_SECRET:unix_home_path]/Projects/expedition/cockpit-native/src -I/usr/include/qt6 -I/usr/include/qt6/QtQuick -I/usr/include/qt6/QtOpenGL -I/usr/include/qt6/QtGui -I/usr/include/qt6/QtQml -I/usr/include/qt6/QtQmlIntegration -I/usr/include/qt6/QtNetwork -I/usr/include/qt6/QtTest -I/usr/include/qt6/QtCore -I. -I/usr/include/c++/16 -I/usr/include/c++/16/x86_64-pc-linux-gnu -I/usr/include/c++/16/backward -I/usr/lib/gcc/x86_64-pc-linux-gnu/16/include -I/usr/local/include -I/usr/include ../src/status_probe.h -o moc_status_probe.cpp
 
 compiler_moc_objc_header_make_all:
 compiler_moc_objc_header_clean:
@@ -915,7 +915,7 @@ tst_console.moc: ../tests/tst_console.cpp \
 		../src/status_probe.h \
 		moc_predefs.h \
 		/usr/lib/qt6/moc
-	/usr/lib/qt6/moc $(DEFINES) --include /home/shahid/Projects/expedition/cockpit-console/build-tests/moc_predefs.h -I/usr/lib/qt6/mkspecs/linux-g++ -I/home/shahid/Projects/expedition/cockpit-console/tests -I/home/shahid/Projects/expedition/cockpit-console/src -I/home/shahid/Projects/expedition/cockpit-native/src -I/usr/include/qt6 -I/usr/include/qt6/QtQuick -I/usr/include/qt6/QtOpenGL -I/usr/include/qt6/QtGui -I/usr/include/qt6/QtQml -I/usr/include/qt6/QtQmlIntegration -I/usr/include/qt6/QtNetwork -I/usr/include/qt6/QtTest -I/usr/include/qt6/QtCore -I. -I/usr/include/c++/16 -I/usr/include/c++/16/x86_64-pc-linux-gnu -I/usr/include/c++/16/backward -I/usr/lib/gcc/x86_64-pc-linux-gnu/16/include -I/usr/local/include -I/usr/include ../tests/tst_console.cpp -o tst_console.moc
+	/usr/lib/qt6/moc $(DEFINES) --include [REDACTED_SECRET:unix_home_path]/Projects/expedition/cockpit-console/build-tests/moc_predefs.h -I/usr/lib/qt6/mkspecs/linux-g++ -I[REDACTED_SECRET:unix_home_path]/Projects/expedition/cockpit-console/tests -I[REDACTED_SECRET:unix_home_path]/Projects/expedition/cockpit-console/src -I[REDACTED_SECRET:unix_home_path]/Projects/expedition/cockpit-native/src -I/usr/include/qt6 -I/usr/include/qt6/QtQuick -I/usr/include/qt6/QtOpenGL -I/usr/include/qt6/QtGui -I/usr/include/qt6/QtQml -I/usr/include/qt6/QtQmlIntegration -I/usr/include/qt6/QtNetwork -I/usr/include/qt6/QtTest -I/usr/include/qt6/QtCore -I. -I/usr/include/c++/16 -I/usr/include/c++/16/x86_64-pc-linux-gnu -I/usr/include/c++/16/backward -I/usr/lib/gcc/x86_64-pc-linux-gnu/16/include -I/usr/local/include -I/usr/include ../tests/tst_console.cpp -o tst_console.moc
 
 compiler_yacc_decl_make_all:
 compiler_yacc_decl_clean:

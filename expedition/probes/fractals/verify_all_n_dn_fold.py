@@ -6,7 +6,7 @@ Continuous Folding Theorem (F_n -> D_n for all n >= 3) and the Clifford-nilpoten
 Zero external dependencies (Python standard library only: fractions, math, itertools, random, json).
 Zero floating-point arithmetic in ALL exact certificates and lemma checks.
 
-Theorem proved analytically in /home/shahid/Projects/expedition/probes/fractals/ALL_N_DN_FOLD_PROOF.md:
+Theorem proved analytically in [REDACTED_SECRET:unix_home_path]/Projects/expedition/probes/fractals/ALL_N_DN_FOLD_PROOF.md:
   For EVERY integer n >= 3, let C_n be the n x n integer matrix of the twisted n-cycle:
     C_n[0, 1] = C_n[0, n-1] = -1,
     C_n[1, 0] = C_n[n-1, 0] = +1,

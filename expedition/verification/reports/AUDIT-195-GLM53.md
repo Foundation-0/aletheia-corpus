@@ -1,6 +1,6 @@
 # AUDIT-195-GLM53 — Track S95 Aletheia Specialist Foundry Adversarial Audit
 
-- **Target:** `/home/shahid/Projects/expedition/track-s95-aletheia-specialist-foundry/` (12 frozen files)
+- **Target:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s95-aletheia-specialist-foundry/` (12 frozen files)
 - **Date (UTC):** `2026-11-25`
 - **External Provenance:** `zai-glm-5-3` via Mistral Vibe CLI `3.1.4` (read-only, CPU-only, zero model/harness identity in prompt)
 - **External Verbatim Verdict:** **`VERIFIED`** *(with explicit scope caveat: `FR1` rejects **`476/476` = 100%**, while `SEC` & `FR0` `full_replay=False` reject **`362/476`** and allow **`114/476`** unpinned informational/metadata leaves!)*

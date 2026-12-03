@@ -20,8 +20,8 @@ import sys
 import tempfile
 from typing import Any
 
-REPO = Path("/home/shahid/Projects/expedition/publish/aletheia-v2")
-REPLY = Path("/home/shahid/Projects/expedition/symbiosis/wave3/aletheia-v2-release/REPLY_REVIEW_6010931420.md")
+REPO = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/aletheia-v2")
+REPLY = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/wave3/aletheia-v2-release/REPLY_REVIEW_6010931420.md")
 EXPECTED_HEAD = "1513e0f3322cf0c9899b92732f656e14a87e9b41"
 EXPECTED_FAMILIES = [
     "T1_GAUGE_SIMILARITY",

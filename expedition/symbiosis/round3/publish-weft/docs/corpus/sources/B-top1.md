@@ -8,7 +8,7 @@ No secret values are reproduced; sensitive material is cited by location only.
 
 # Inventory B-top1: README.md, almalga.md, launch.md, imprint.md, terrafab.md, terrafab-calc.md, terraweft.md, MOISSANITE-SYNTHESIS.md, WEFT-ARCHITECTURE-LOCK.md
 
-All paths are relative to `/home/user/weft/weft/`. Every line of all 9 files was read (4,300 lines in total). The extracted code I compared against: `runtime/ledger/*.sol`, `runtime/core/weft_plasm.py`, `runtime/mac/{darwin_sysctl.py,metal_loom.py}`, `runtime/aywa/github_harvester.py`, `runtime/core/weft_ic_vm.py`.
+All paths are relative to `[REDACTED_SECRET:unix_home_path]/weft/weft/`. Every line of all 9 files was read (4,300 lines in total). The extracted code I compared against: `runtime/ledger/*.sol`, `runtime/core/weft_plasm.py`, `runtime/mac/{darwin_sysctl.py,metal_loom.py}`, `runtime/aywa/github_harvester.py`, `runtime/core/weft_ic_vm.py`.
 
 **What kind of material this is.** Seven of the nine files are pasted transcripts from **Google Search "AI Mode"/Gemini**. The evidence is in the files themselves: the "Share / Good response / Bad response / … Google may use account and system data …" footer (launch 352, 660, 805, 1011; imprint 159, 212, 248, 280, 352; terrafab 54, 82, 157, 165, 173, 182, 363; terrafab-calc 112, 166; terraweft 67), dumps of web search results (imprint 165-169, 218-222), "Something went wrong and an AI response wasn't generated" (terrafab 163, 171, 180), and citation-tag residue such as `[candid]`, `[filegen-via-code]`, `[local]` and `[finance]`. The other two files, MOISSANITE-SYNTHESIS.md and WEFT-ARCHITECTURE-LOCK.md, are short governance/meta documents dated 2026-11-07 that the team wrote.
 

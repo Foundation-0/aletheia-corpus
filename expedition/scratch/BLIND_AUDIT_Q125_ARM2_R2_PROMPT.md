@@ -1,10 +1,10 @@
 You are an independent adversarial auditor performing a focused Round-2 confirmation review after two P2 report-fidelity defects were patched.
 Use ONLY `read_file` (NEVER invoke bash or shell commands). Read the updated files in parallel:
-1. /home/shahid/Projects/expedition/track-s257-resistance-model-opt/arm2_impedance_quant/ARM2_REPORT.md
-2. /home/shahid/Projects/expedition/track-s257-resistance-model-opt/arm2_impedance_quant/ARM2_VERDICT.json
-3. /home/shahid/Projects/expedition/track-s257-resistance-model-opt/arm2_impedance_quant/test_arm2_impedance_quant.py
-4. /home/shahid/Projects/expedition/track-s257-resistance-model-opt/arm2_impedance_quant/impedance_sp_quant.py (especially `render_report_md` and surrounding lines)
-5. /home/shahid/Projects/expedition/track-s257-resistance-model-opt/arm2_impedance_quant/ARM2_RESULTS.json (check `n_test` and `total_working_set_bytes` fields)
+1. [REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s257-resistance-model-opt/arm2_impedance_quant/ARM2_REPORT.md
+2. [REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s257-resistance-model-opt/arm2_impedance_quant/ARM2_VERDICT.json
+3. [REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s257-resistance-model-opt/arm2_impedance_quant/test_arm2_impedance_quant.py
+4. [REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s257-resistance-model-opt/arm2_impedance_quant/impedance_sp_quant.py (especially `render_report_md` and surrounding lines)
+5. [REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s257-resistance-model-opt/arm2_impedance_quant/ARM2_RESULTS.json (check `n_test` and `total_working_set_bytes` fields)
 
 Confirm specifically:
 1. Are BOTH prior P2 defects closed (exact measured post-quarantine `n_test=3,106` and exact `total_working_set_bytes=52,144` / `49,132` derived programmatically from `ARM2_RESULTS.json`, zero hardcoded stale numbers)?

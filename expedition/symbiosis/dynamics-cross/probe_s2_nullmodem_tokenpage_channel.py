@@ -12,8 +12,8 @@
 ZERO floats in Part 2 exact theorems).
 
 Run cleanly under:
-    python3 -I -B -W error /home/shahid/Projects/expedition/symbiosis/dynamics-cross/probe_s2_nullmodem_tokenpage_channel.py
-    python3 -I -O -B -W error /home/shahid/Projects/expedition/symbiosis/dynamics-cross/probe_s2_nullmodem_tokenpage_channel.py
+    python3 -I -B -W error [REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/dynamics-cross/probe_s2_nullmodem_tokenpage_channel.py
+    python3 -I -O -B -W error [REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/dynamics-cross/probe_s2_nullmodem_tokenpage_channel.py
 """
 
 from __future__ import annotations

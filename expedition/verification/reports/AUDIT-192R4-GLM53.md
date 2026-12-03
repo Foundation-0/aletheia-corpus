@@ -3,7 +3,7 @@
 - **Audit ID:** `AUDIT-192R4-GLM53`
 - **Timestamp:** `2026-11-25T10:09Z`
 - **Auditor Provenance:** Zhipu **GLM 5.3** (`zai-glm-5-3` via Mistral Vibe CLI `vibe 3.1.4`, `--trust --auto-approve --disabled-tools edit --disabled-tools write_file`, strictly read-only, `PYTHONDONTWRITEBYTECODE=1`, `CUDA_VISIBLE_DEVICES=""`)
-- **Target Track:** `/home/shahid/Projects/expedition/track-s92-raw-arabic-scientific-mesh/` (frozen R4: exact 10 files; 7/10 untouched from R3, 3/10 updated in R4: `verify_s92_raw_arabic_mesh.py`, `test_s92_raw_arabic_mesh_r5.py`, `REPORT.md`)
+- **Target Track:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s92-raw-arabic-scientific-mesh/` (frozen R4: exact 10 files; 7/10 untouched from R3, 3/10 updated in R4: `verify_s92_raw_arabic_mesh.py`, `test_s92_raw_arabic_mesh_r5.py`, `REPORT.md`)
 - **Post-Audit Track Hygiene:** Verified exact 10 untouched files (`0` extra files, `0` `__pycache__`, `0` `/tmp` leftovers; single transient `/tmp` fixture created for CLI `--check` test was unlinked inside the same probe)
 - **Verdict:** **`VERIFIED`** — All 3 prior R3 findings (`MAX_INT_DIGITS=80` pre-`int()` dec6 DoS cap incl. CLI `--check` `rc=2`, `EXPECTED_TREATISE_METADATA` + `EXPECTED_THEMATIC_ROOT_KEYS` exact FR0/SEC pins, and `BANNED_LEAN_CHARS` Char/raw-string/guillemet zero-day Lean lexer immunity with `0` FP on real 18-theorem Lean) are demonstrably CLOSED with live receipts. Freeze integrity is 10/10 exact (`9/9` `REPORT.md` §7 manifest match, `--standalone` byte-identical, `--check` OK, `--verify-lean` 18/18, 3-mode `-I` replay `rc=0 ×3`), with `0/100` single-leaf sweep bypasses surviving full replay. Informational non-blocking note: ~100 range-checked numeric leaves still pass `secondary_audit_payload` / `full_replay=False` (0 bypass shipped full-replay CLI/suite paths; optional R5 hardening candidate).
 
@@ -13,7 +13,7 @@
 
 # AUDIT-192R4 — Delta Re-Audit of Frozen Track S92 R4 (read-only, clean-room adversarial)
 
-**Scope:** `/home/shahid/Projects/expedition/track-s92-raw-arabic-scientific-mesh/`, frozen R4 = 10 files; 7/10 claimed bit-identical to R3, 3/10 updated in R4 (`verify_s92_raw_arabic_mesh.py`, `test_s92_raw_arabic_mesh_r5.py`, `REPORT.md`). Exactly 2 bash calls were executed (Call 1: manifest/CLI receipts, 40 s wall; Call 2: single inline `python3 -I -B -` probe, 33.2 s), with `PYTHONDONTWRITEBYTECODE=1`, `CUDA_VISIBLE_DEVICES=""`. No repo file was created, edited, or deleted; the only write in the entire audit was one transient CLI-fixture file under `/tmp` (required by the `--check` file-path API), unlinked in the same probe; post-probe `listdir` confirms the repo still contains exactly the expected 10-file set.
+**Scope:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s92-raw-arabic-scientific-mesh/`, frozen R4 = 10 files; 7/10 claimed bit-identical to R3, 3/10 updated in R4 (`verify_s92_raw_arabic_mesh.py`, `test_s92_raw_arabic_mesh_r5.py`, `REPORT.md`). Exactly 2 bash calls were executed (Call 1: manifest/CLI receipts, 40 s wall; Call 2: single inline `python3 -I -B -` probe, 33.2 s), with `PYTHONDONTWRITEBYTECODE=1`, `CUDA_VISIBLE_DEVICES=""`. No repo file was created, edited, or deleted; the only write in the entire audit was one transient CLI-fixture file under `/tmp` (required by the `--check` file-path API), unlinked in the same probe; post-probe `listdir` confirms the repo still contains exactly the expected 10-file set.
 
 ---
 

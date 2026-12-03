@@ -17,9 +17,9 @@ import re
 import subprocess
 import sys
 
-CE_REPO = pathlib.Path("/home/shahid/Projects/expedition/publish/cave-expedition")
-COLLAB_SYNC = pathlib.Path("/home/shahid/Projects/expedition/symbiosis/stream/collab-sync")
-STREAM_ROOT = pathlib.Path("/home/shahid/Projects/expedition/symbiosis/stream")
+CE_REPO = pathlib.Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/cave-expedition")
+COLLAB_SYNC = pathlib.Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/stream/collab-sync")
+STREAM_ROOT = pathlib.Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/stream")
 
 EXPECTED_HEAD = "8dfe2d82fa048b7457693c665c2bcc04f476cc6c"
 EXPECTED_BRANCH = "expedition/sync-audit-020r-and-pr-links"
@@ -51,7 +51,7 @@ STREAM_PARITY_FILES = (
     "track-s5-generalised-si/GENERALISED_SI_CATALOG.md",
 )
 
-LEAK_RE = re.compile(r"/home/shahid|file:///|/Users/")
+LEAK_RE = re.compile(r"[REDACTED_SECRET:unix_home_path]|file:///|/Users/")
 LINK_RE = re.compile(r"\[[^\]]*\]\(([^)]+)\)")
 
 

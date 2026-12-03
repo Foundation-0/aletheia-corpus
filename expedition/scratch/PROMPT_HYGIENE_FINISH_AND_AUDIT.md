@@ -5,8 +5,8 @@ A prior worker built most of `aletheia-hygiene-v1` (writing `hooks/hygiene_polic
 
 STRICT RULES:
 - Work strictly as ONE agent. Do NOT spawn subagents.
-- Use `PYTHONDONTWRITEBYTECODE=1` and `python3 -I -B`. Zero bare `assert`s in production code. Zero `/home/shahid` literals in committed plugin files (use `$HOME` / `os.path.expanduser("~")`). Keep `AGENTS.md` strictly `< 24,000 B`.
-- Read `/home/shahid/.gemini/antigravity-cli/builtin/skills/agy-customizations/SKILL.md` (hooks section) so you verify the EXACT Antigravity hook response schema (how a `PreToolUse` deny passes a non-empty `reason` / `systemMessage` / stderr so Antigravity displays the actionable reason instead of blank `denied by pre-tool hook: `!).
+- Use `PYTHONDONTWRITEBYTECODE=1` and `python3 -I -B`. Zero bare `assert`s in production code. Zero `[REDACTED_SECRET:unix_home_path]` literals in committed plugin files (use `$HOME` / `os.path.expanduser("~")`). Keep `AGENTS.md` strictly `< 24,000 B`.
+- Read `[REDACTED_SECRET:unix_home_path]/.gemini/antigravity-cli/builtin/skills/agy-customizations/SKILL.md` (hooks section) so you verify the EXACT Antigravity hook response schema (how a `PreToolUse` deny passes a non-empty `reason` / `systemMessage` / stderr so Antigravity displays the actionable reason instead of blank `denied by pre-tool hook: `!).
 
 TASKS:
 1. Inspect ALL new/modified files in `$HOME/.gemini/config/plugins/aletheia-research/` (git status / mtime, `plugin.json` / `hooks/`, `scripts/`, `tests/`).
@@ -26,7 +26,7 @@ TASKS:
    - `python3 -I -O -B -m unittest discover -s $HOME/.gemini/config/plugins/aletheia-research/tests -v`
    - `python3 -I -B -W error -m unittest discover -s $HOME/.gemini/config/plugins/aletheia-research/tests -v`
    - `agy plugin validate --strict $HOME/.gemini/config/plugins/aletheia-research` (MUST be 0 errors, 0 warnings!)
-   - `PYTHONPATH=$HOME/Projects/expedition/publish/aletheia-s168-velocity-engine python3 -B -m aletheia audit-check <each new python file> --safety-scan` (0 issues, 0 `/home/shahid` leaks!)
+   - `PYTHONPATH=$HOME/Projects/expedition/publish/aletheia-s168-velocity-engine python3 -B -m aletheia audit-check <each new python file> --safety-scan` (0 issues, 0 `[REDACTED_SECRET:unix_home_path]` leaks!)
    - Live smoke test of `scripts/reanchor_receipt.py` (`<=15L / <=1,500 B`) and `scripts/ext_worker_run.py --help` / dry-run!
 4. Write a concise `<=15`-line receipt to `$HOME/Projects/expedition/scratch/HYGIENE_SYSTEM_BUILD_RECEIPT.md` listing files, SHA-256 prefixes, exact hook events wired, `3x -I` test pass counts, `agy plugin validate --strict` verdict, and fixes applied during audit.
 

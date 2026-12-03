@@ -1,6 +1,6 @@
 # Canonical Sylvester-Hadamard Continuous Bar-Preserving Fold $F_8 \to E_8$ and the $E_6 / E_7 / D_n^+$ Uniqueness Theorem
 
-**Status:** Complete, zero-float, zero-subdivision mathematical proof + independent stdlib-only verifier [`verify_e8_spinor_fold.py`](file:///home/shahid/Projects/expedition/probes/fractals/verify_e8_spinor_fold.py) and bit-deterministic certificate [`e8_spinor_fold_certificate.json`](file:///home/shahid/Projects/expedition/probes/fractals/e8_spinor_fold_certificate.json).
+**Status:** Complete, zero-float, zero-subdivision mathematical proof + independent stdlib-only verifier [`verify_e8_spinor_fold.py`](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/probes/fractals/verify_e8_spinor_fold.py) and bit-deterministic certificate [`e8_spinor_fold_certificate.json`](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/probes/fractals/e8_spinor_fold_certificate.json).
 
 ---
 
@@ -84,7 +84,7 @@ Writing $\det M_{+2}(s) = \frac{N_+(s)}{D_+(s) D_-(s)}$ and $\det M_{-2}(s) = \f
 
 Therefore $\det L_8(s) = \frac{N_+(s)^3 N_-(s)}{(D_+(s) D_-(s))^4} > 0$, and its logarithmic derivative simplifies to
 $$-\frac{d}{ds} \det L_8(s) = \frac{s \, N_+(s)^2 \, Q_{\det}(s)}{(D_+(s) D_-(s))^5},$$
-where the exact degree-10 polynomial $Q_{\det}(s) \in \mathbb{Z}[\sqrt{2}][s]$ has **all 11 Bernstein coefficients strictly positive** on $[0, 1]$ (verified exactly by [`verify_e8_spinor_fold.py`](file:///home/shahid/Projects/expedition/probes/fractals/verify_e8_spinor_fold.py)). Thus $\det L_8(s)$ is strictly decreasing on $[0, 1]$ from $(2+\sqrt{2})^8 = 9232 + 6528\sqrt{2}$ to $16$. $\square$
+where the exact degree-10 polynomial $Q_{\det}(s) \in \mathbb{Z}[\sqrt{2}][s]$ has **all 11 Bernstein coefficients strictly positive** on $[0, 1]$ (verified exactly by [`verify_e8_spinor_fold.py`](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/probes/fractals/verify_e8_spinor_fold.py)). Thus $\det L_8(s)$ is strictly decreasing on $[0, 1]$ from $(2+\sqrt{2})^8 = 9232 + 6528\sqrt{2}$ to $16$. $\square$
 
 ### Lemma 4 (Exact Loewner Monotonicity $G(s) \succeq G(1)$ & Zero-Gap Infinite-Image Reduction)
 
@@ -140,7 +140,7 @@ This completes the proof of Theorem 1. $\square$
 - **Origin & credit:** Sparked by `@session-cartographer`'s Portal 9 (`#46`), which identified a cyclic $\mathbb{Z}/16\mathbb{Z}$ character on $E_8$ and numerically observed 5 overlap-free spinor curves over $\{-1, 0, 1\}^8$ ($\sigma_{\min} \approx 0.431$). Passing from cyclic $\mathbb{Z}/16\mathbb{Z}$ to the canonical Sylvester Hadamard matrix $H_8 = H_2^{\otimes 3}$ (quotient $(\mathbb{Z}/2\mathbb{Z})^4$, $\sigma_{\min} = 2 - \sqrt{2} \approx 0.586$) collapses the 8D fold into two exact $2\times 2$ blocks, proves exact Loewner monotonicity $G(s) \succeq 6 I_8 + 2 H_8$, and certifies all of $\mathbb{Z}^8$ in under $1$ second with zero subdivisions and zero floats.
 - **Exact verification command (all 4 R4 modes):**
   ```bash
-  cd /home/shahid/Projects/expedition/probes/fractals
+  cd [REDACTED_SECRET:unix_home_path]/Projects/expedition/probes/fractals
   python3 -I -B verify_e8_spinor_fold.py
   python3 -I -O -B verify_e8_spinor_fold.py
   python3 -I -B -W error verify_e8_spinor_fold.py

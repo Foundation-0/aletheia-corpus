@@ -12,23 +12,23 @@
 
 ### 1.1 Exact Lean Endpoints & Verifier Receipt Integrity
 
-Verification of local staged files against [`verification/source-fluctuations/receipt.json`](file:///home/shahid/Projects/expedition/scratch/wave22/portal_solved_conjectures_pr902/receipt.json) and raw commit `ee5321fb8227ba7fc24474ee86e5795718e5bb83` establishes:
+Verification of local staged files against [`verification/source-fluctuations/receipt.json`](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/wave22/portal_solved_conjectures_pr902/receipt.json) and raw commit `ee5321fb8227ba7fc24474ee86e5795718e5bb83` establishes:
 
 1. **Cryptographic & Axiom Hygiene (`PASS`):**
-   - **Schema / Toolchain:** `target-complete-closure-verification-v1`, `leanprover/lean4:v4.35.0` (Mathlib `v4.35.0` in [`raw/pr902/lean/lakefile.toml`](file:///home/shahid/Projects/expedition/scratch/wave22/portal_solved_conjectures_pr902/raw/pr902/lean/lakefile.toml)), `manifest_sha256 = 02e7d705d4ea86c9cfdc22f5eceb2b5bbe5a2c14806c1f3b0f6f1c251c6f2953`, `full_repository_gate = "not run by this target-scoped helper"`.
+   - **Schema / Toolchain:** `target-complete-closure-verification-v1`, `leanprover/lean4:v4.35.0` (Mathlib `v4.35.0` in [`raw/pr902/lean/lakefile.toml`](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/wave22/portal_solved_conjectures_pr902/raw/pr902/lean/lakefile.toml)), `manifest_sha256 = 02e7d705d4ea86c9cfdc22f5eceb2b5bbe5a2c14806c1f3b0f6f1c251c6f2953`, `full_repository_gate = "not run by this target-scoped helper"`.
    - **Input & Module Closure:** `105 / 105` `input_sha256` entries (`99` `Conjectures.PomeranceSarkozy*` Lean modules + `lake-manifest.json`, `lakefile.toml`, `lean-toolchain`, `audit_lean_all_owned.py`, `replay_lean.py`, `verify_lean_target.py`) match raw files at `ee5321fb` with **`0` mismatches, `0` missing files**.
    - **Regex Hygiene Scan:** Scanning all `99` `PomeranceSarkozy*` `.lean` files for `\bsorry\b`, `\badmit\b`, `\baxiom\b`, `native_decide`, `bv_decide`, `ofReduceBool`, `ofReduceNat`, `Lean\.trustCompiler`, and `\bunsafe\b` yields **`0` hits**.
    - **All-Owned Axiom & Replay Footprint:** `receipt.json` `all_owned_audit` records `modules = 99`, `declarations = 837`, `theorems = 701`, `private_declarations = 321`, `raw_declarations = 837`, `required = 2`, `allowed_axioms = ["propext", "Classical.choice", "Quot.sound"]`, `status = "PASS"`. `replay_lean.py` executes `leanchecker -v Conjectures` over hardlinked `.olean`, `.olean.server`, `.olean.private` artifacts in an isolated temporary directory, and `verify_lean_target.py` builds with `lake env lean -j1 -DwarningAsError=true`.
 
 2. **Exact Source Definitions & Headline Statements (Zero Hidden Hypotheses):**
-   - In [`PomeranceSarkozyOffsets.lean`](file:///home/shahid/Projects/expedition/scratch/wave22/portal_solved_conjectures_pr902/raw/pr902/lean/Conjectures/PomeranceSarkozyOffsets.lean#L12-L16):
+   - In [`PomeranceSarkozyOffsets.lean`](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/wave22/portal_solved_conjectures_pr902/raw/pr902/lean/Conjectures/PomeranceSarkozyOffsets.lean#L12-L16):
      ```lean
      def distinctPrimeCount (m : ℕ) : ℕ := m.primeFactors.card
      def sourceG (n : ℕ) : ℕ := ((Icc 1 n).filter fun m => n < m + distinctPrimeCount m).card
      ```
      This matches Erdős–Pomerance–Sárközy (1987, §3, pp. 5–6) literally: $g(n) = \#\{1 \le m \le n : m + \omega(m) > n\}$.
-   - In [`PomeranceSarkozySourceSample.lean`](file:///home/shahid/Projects/expedition/scratch/wave22/portal_solved_conjectures_pr902/raw/pr902/lean/Conjectures/PomeranceSarkozySourceSample.lean#L29-L49), `sourceFullSample X` is the uniform `ProbabilityMeasure ℕ` on `Finset.Icc 1 (max X 1)` (equals `[1, X]` for all $X \ge 1$) and `sourceWindowSample X` is uniform on `Finset.Icc ⌈Real.sqrt (X : ℝ)⌉₊ X`.
-   - In [`PomeranceSarkozySourceFluctuations.lean`](file:///home/shahid/Projects/expedition/scratch/wave22/portal_solved_conjectures_pr902/raw/pr902/lean/Conjectures/PomeranceSarkozySourceFluctuations.lean#L16-L51):
+   - In [`PomeranceSarkozySourceSample.lean`](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/wave22/portal_solved_conjectures_pr902/raw/pr902/lean/Conjectures/PomeranceSarkozySourceSample.lean#L29-L49), `sourceFullSample X` is the uniform `ProbabilityMeasure ℕ` on `Finset.Icc 1 (max X 1)` (equals `[1, X]` for all $X \ge 1$) and `sourceWindowSample X` is uniform on `Finset.Icc ⌈Real.sqrt (X : ℝ)⌉₊ X`.
+   - In [`PomeranceSarkozySourceFluctuations.lean`](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/wave22/portal_solved_conjectures_pr902/raw/pr902/lean/Conjectures/PomeranceSarkozySourceFluctuations.lean#L16-L51):
      ```lean
      theorem source_arithmetic_quarter_gaussian :
          Tendsto (fun X : ℕ ↦ (sourceFullSample X).map (fun n : ℕ ↦
@@ -45,7 +45,7 @@ Verification of local staged files against [`verification/source-fluctuations/re
 
 ### 1.2 Coverage Boundaries (`Partial` Rating in `docs/lean-status.md`)
 
-[`docs/lean-status.md`](file:///home/shahid/Projects/expedition/scratch/wave22/portal_solved_conjectures_pr902/raw/pr902/docs/lean-status.md#L267) honestly marks Pomerance–Sárközy **`Partial`**, and [`FORMALIZATION.md`](file:///home/shahid/Projects/expedition/scratch/wave22/portal_solved_conjectures_pr902/FORMALIZATION.md) enumerates exact unformalized boundaries:
+[`docs/lean-status.md`](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/wave22/portal_solved_conjectures_pr902/raw/pr902/docs/lean-status.md#L267) honestly marks Pomerance–Sárközy **`Partial`**, and [`FORMALIZATION.md`](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/wave22/portal_solved_conjectures_pr902/FORMALIZATION.md) enumerates exact unformalized boundaries:
 
 | Component | Status in `#902` (`ee5321fb`) | Exact Status / Provenance |
 |---|---|---|
@@ -68,7 +68,7 @@ The central mathematical innovation explaining why Pomerance–Sárközy beats f
 2. **Two Elementary Shifted Factorial Tail Bounds (`PomeranceSarkozyFiniteSieve`, `PomeranceSarkozyDiscardedOffsets`, `GrowingDiscardedOffsets`, `OmittedPrimeMass`/`Event`):**
    - Instead of second-moment prime independence, `shifted_prime_tail_reciprocal` proves purely combinatorially that for any finite prime set `P` and offset `h`, the count of $n \in [L, L+N)$ with $n - h \ge 1$ and $\omega_P(n-h) \ge a$ satisfies:
      $$\frac{\#\{n : \omega_P(n-h) \ge a\}}{N} \le \frac{\mu_P^a}{a!} + \frac{1}{N} \dots \quad (\text{and divisor-sum bound }\le 2 \mu_P^a / a!).$$
-   - Choosing cutoffs in [`PomeranceSarkozyGrowingCutoffs.lean`](file:///home/shahid/Projects/expedition/scratch/wave22/portal_solved_conjectures_pr902/raw/pr902/lean/Conjectures/PomeranceSarkozyGrowingCutoffs.lean#L14-L25):
+   - Choosing cutoffs in [`PomeranceSarkozyGrowingCutoffs.lean`](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/wave22/portal_solved_conjectures_pr902/raw/pr902/lean/Conjectures/PomeranceSarkozyGrowingCutoffs.lean#L14-L25):
      `psH X = ⌊10 * psL X⌋₊`, `psY X = ⌊psL X ^ 6⌋₊`, `psZ X = X ^ (1 / psL X ^ 6)`, `psR X = ⌊psL X ^ 3⌋₊`, `psPrimes X = (Ioc (psY X) ⌊psZ X⌋₊).filter Nat.Prime`, `psRate X = ∑ p ∈ psPrimes X, p⁻¹`:
      - **Offset $h = 0$:** always contributes `1` whenever `n > 1` (`sourceG_truncation_bounds`).
      - **Far offsets $h > H$:** Mertens' bound (`primeReciprocalSum_logLog_bounded`) gives $\mu_{\le X} \le 2L$, so $\sum_{h > 10L} (2L)^h / h!$ decays geometrically (`growing_discarded_offset_probability`).
@@ -138,18 +138,18 @@ Live GitHub REST enumeration confirms **`44` public repositories** under [`1337i
 ### 3.1 Bridge A: `Foundation-0/math0` (`Track S22a/b/c`, `Track S25`, `AUDIT-098`)
 
 1. **`AUDIT-098` (`stream-alpoge-deligne-audit098r`) $\leftrightarrow$ `riemann-hypothesis-solved` + `alpoge-rh-replay`:**
-   - [`AUDIT_098_ALPOGE_DELIGNE_REPORT.md`](file:///home/shahid/Projects/expedition/scratch/wave22/portal_solved_conjectures_pr902/raw/math0_audit098_report.md) audits `hexagonmath.org/2611.00789v1` (`deligne_sign_only_v5.tex`), which explicitly lifts Alpöge's `alpo.ge/remark.pdf` footnote 3 (`qN = M^k + R` path-quadric trace cancellation) into a weight-free proof of Deligne's Weil II bound.
+   - [`AUDIT_098_ALPOGE_DELIGNE_REPORT.md`](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/wave22/portal_solved_conjectures_pr902/raw/math0_audit098_report.md) audits `hexagonmath.org/2611.00789v1` (`deligne_sign_only_v5.tex`), which explicitly lifts Alpöge's `alpo.ge/remark.pdf` footnote 3 (`qN = M^k + R` path-quadric trace cancellation) into a weight-free proof of Deligne's Weil II bound.
    - **Exact Operator & Erratum Bridge:** `AUDIT-098` isolates three Lean-ready `N1` components (`HS-01/02` rational generating function, `HS-03` finite-field Parseval bound $K_i K_i^* = Q^d I$, `AD-03` $2\times 2$ indecomposable Kummer counterexample refuting the Hexagon diff's false claim about Lafforgue `Corollaire VII.8`, plus perverse-sheaf elimination `AD-02b`). Pairing `AUDIT-098`'s weight-free core with `alpoge-rh-replay`'s `ExpectedStatements.lean` + Comparator infrastructure closes an unformalized gap between `alpo.ge/remark.pdf` (chain of $\sqrt{X}$ lifts) and `2611.00789v1` (sign-only Frobenius).
 2. **`Track S22a` $\Theta_{\Lambda_{24}} = E_4^3 - 720\Delta$ $\leftrightarrow$ `solved-conjectures#889/#890` (Leech Cold Spots):**
-   - [`PERFECT_QUASI_MODULAR_REPORT.md`](file:///home/shahid/Projects/expedition/track-s22a-perfect-quasi-modular-e2-e4-bridge/PERFECT_QUASI_MODULAR_REPORT.md) certifies pure-$\mathbb{Z}$ Leech shell counts `[1, 0, 196560, 16773120, 398034000]` via $\Theta_{\Lambda_{24}} = (7 E_4^3 + 5 E_6^2)/12$. Meanwhile `#889/#890` optimizes the inhomogeneous shifted Leech theta function $\sum_{x\in \Lambda_{24}} e^{-\pi \alpha \|x - z\|^2}$ at large $\alpha$ near deep holes ($E_8^3$ vs $D_{24}$).
+   - [`PERFECT_QUASI_MODULAR_REPORT.md`](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s22a-perfect-quasi-modular-e2-e4-bridge/PERFECT_QUASI_MODULAR_REPORT.md) certifies pure-$\mathbb{Z}$ Leech shell counts `[1, 0, 196560, 16773120, 398034000]` via $\Theta_{\Lambda_{24}} = (7 E_4^3 + 5 E_6^2)/12$. Meanwhile `#889/#890` optimizes the inhomogeneous shifted Leech theta function $\sum_{x\in \Lambda_{24}} e^{-\pi \alpha \|x - z\|^2}$ at large $\alpha$ near deep holes ($E_8^3$ vs $D_{24}$).
    - **Law-5 Obstruction:** Homogeneous $\Theta_{\Lambda_{24}}(q)$ counts shells around $0$ (weight-12 modular form); shifted cold spots probe deep-hole shifted coset theta shells $\Theta_{\Lambda_{24} - c}(q)$ governed by Weyl vectors / affine Dynkin marks rather than a single weight-12 cusp projection.
 3. **`Track S22b/S25` $\omega(m) / \Phi_d(p) / \sigma_1(m)$ $\leftrightarrow$ `PomeranceSarkozy#902` & `integer-factoring`:**
-   - Both `PomeranceSarkozyOffsets` (`distinctPrimeCount m = m.primeFactors.card`) and [`ODD_PERFECT_CYCLOTOMIC_REPORT.md`](file:///home/shahid/Projects/expedition/track-s22b-odd-perfect-cyclotomic-spoofs/ODD_PERFECT_CYCLOTOMIC_REPORT.md) / [`ALIQUOT_TRANSFER_REPORT.md`](file:///home/shahid/Projects/expedition/track-s25-catalan-dickson-aliquot-transfer/ALIQUOT_TRANSFER_REPORT.md) operate over prime-divisor supports and multiplicative prime powers (`S22b` $\omega(N)\ge 5$, solitary-10 $\omega(m)\ge 7$, `S25` $s(n) = \sigma_1(n) - n$ Markov drift `0.9686 < 1` vs `integer-factoring` rough-input polynomial fibers & parity-refined cyclotomic bounds).
+   - Both `PomeranceSarkozyOffsets` (`distinctPrimeCount m = m.primeFactors.card`) and [`ODD_PERFECT_CYCLOTOMIC_REPORT.md`](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s22b-odd-perfect-cyclotomic-spoofs/ODD_PERFECT_CYCLOTOMIC_REPORT.md) / [`ALIQUOT_TRANSFER_REPORT.md`](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s25-catalan-dickson-aliquot-transfer/ALIQUOT_TRANSFER_REPORT.md) operate over prime-divisor supports and multiplicative prime powers (`S22b` $\omega(N)\ge 5$, solitary-10 $\omega(m)\ge 7$, `S25` $s(n) = \sigma_1(n) - n$ Markov drift `0.9686 < 1` vs `integer-factoring` rough-input polynomial fibers & parity-refined cyclotomic bounds).
    - **Law-5 Obstruction:** Multiplicative abundancy $I(m) = \sigma_1(m)/m = \prod_{p^a \parallel m} \frac{1-p^{-a-1}}{1-p^{-1}}$ is dominated by **small primes** ($p=2,3,5$) and 2-adic LTE valuations ($v_2(\sigma_1)$), whereas `sourceG(n)`'s Gaussian limit is governed by **intermediate primes** $(L^6, X^{1/L^6}]$ (`psPrimes X`) after deliberately truncating out $p \le L^6$ (`psOmittedPrimes`) so CRT correlations vanish!
 
 ### 3.2 Bridge B: `Foundation-0/aletheia` (`R1..R7`, `audit-check --lean-audit`) $\leftrightarrow$ `#902` Verifier & `alpoge-rh-replay`
 
-Comparing [`TargetAudit.lean`](file:///home/shahid/Projects/expedition/scratch/wave22/portal_solved_conjectures_pr902/raw/pr902/results/pomerance-sarkozy-fluctuations/verification/source-fluctuations/TargetAudit.lean) + [`audit_lean_all_owned.py`](file:///home/shahid/Projects/expedition/scratch/wave22/portal_solved_conjectures_pr902/raw/pr902/scripts/audit_lean_all_owned.py) + [`replay_lean.py`](file:///home/shahid/Projects/expedition/scratch/wave22/portal_solved_conjectures_pr902/raw/pr902/scripts/replay_lean.py) against [`Foundation-0/aletheia`](file:///home/shahid/Projects/expedition/scratch/wave22/portal_solved_conjectures_pr902/raw/f0_aletheia/LAWS_AND_GATES.md) (`audit_check.py`, `lean_r13b.py`) and [`alpoge-rh-replay/comparator_README.md`](file:///home/shahid/Projects/expedition/scratch/wave22/portal_solved_conjectures_pr902/raw/alpoge-rh-replay/comparator_README.md) reveals **strict complementarity**:
+Comparing [`TargetAudit.lean`](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/wave22/portal_solved_conjectures_pr902/raw/pr902/results/pomerance-sarkozy-fluctuations/verification/source-fluctuations/TargetAudit.lean) + [`audit_lean_all_owned.py`](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/wave22/portal_solved_conjectures_pr902/raw/pr902/scripts/audit_lean_all_owned.py) + [`replay_lean.py`](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/wave22/portal_solved_conjectures_pr902/raw/pr902/scripts/replay_lean.py) against [`Foundation-0/aletheia`](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/wave22/portal_solved_conjectures_pr902/raw/f0_aletheia/LAWS_AND_GATES.md) (`audit_check.py`, `lean_r13b.py`) and [`alpoge-rh-replay/comparator_README.md`](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/wave22/portal_solved_conjectures_pr902/raw/alpoge-rh-replay/comparator_README.md) reveals **strict complementarity**:
 
 | Security / Integrity Vector | `solved-conjectures#902` Stack | `Foundation-0/aletheia` Stack | Exact Residual Gap / Fusion |
 |---|---|---|---|
@@ -160,7 +160,7 @@ Comparing [`TargetAudit.lean`](file:///home/shahid/Projects/expedition/scratch/w
 
 ### 3.3 Bridge C: `Foundation-0/bayt-al-hikma` (`SOP-16`) — Classical Divisor-Sum & Amicable Arithmetic Gap
 
-Inspecting [`BAYT_AL_HIKMA_POLYMATH_REPORT.md`](file:///home/shahid/Projects/expedition/scratch/wave22/portal_solved_conjectures_pr902/raw/f0_bayt/POLYMATH_REPORT.md) and [`Track S90` `REPORT.md`](file:///home/shahid/Projects/expedition/track-s90-heritage-exact-operators-lean4/REPORT.md) confirms:
+Inspecting [`BAYT_AL_HIKMA_POLYMATH_REPORT.md`](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/wave22/portal_solved_conjectures_pr902/raw/f0_bayt/POLYMATH_REPORT.md) and [`Track S90` `REPORT.md`](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s90-heritage-exact-operators-lean4/REPORT.md) confirms:
 - **What IS formalized in `Foundation-0/bayt-al-hikma` & `Track S90`:** **Thābit ibn Qurra**'s amicable theorem (`n=2` $\to (220, 284)$, `n=4` $\to (17296, 18416)$, composite `n=3` $r=287=7\cdot 41$, plus pure-`Init` Lean 4.36.0 universal divisor-sum identity in `HeritageExactOperators.lean`), **Ibn al-Haytham**'s optical mirror quartic (*Kitāb al-Manāẓir*), and **Kamāl al-Dīn al-Fārisī**'s rainbow optics (*Tanqīḥ al-Manāẓir* in `README.md` & `S90`).
 - **Exact `SOP-16` Gap Discovered (`0` hits for `Tadhkirat` / `17296` in `raw/f0_bayt/`):**
   1. **Kamāl al-Dīn al-Fārisī's *Tadhkirat al-aḥbāb fī bayān al-taḥābb* (c. 1300 CE):** Proved Thābit's rule and discovered $(17{,}296, 18{,}416)$ by establishing prime-power factorization existence/uniqueness foundations and general multiplicativity $\sigma_1(\prod p_i^{a_i}) = \prod \sigma_1(p_i^{a_i})$ — the exact same prime-factorization lattice (`m.primeFactors`) underlying `distinctPrimeCount m` (`PomeranceSarkozyOffsets`) and `Track S22b` cyclotomic $\sigma(q^a)$!
@@ -170,7 +170,7 @@ Inspecting [`BAYT_AL_HIKMA_POLYMATH_REPORT.md`](file:///home/shahid/Projects/exp
 
 ## 4. Four Steelmanned Falsifiable Experiment Candidates (`EXP-Q46a`–`EXP-Q46d`)
 
-*(Note: `EXP-Q45a..d` are already queued in [`EXPERIMENTATION_QUEUE.md`](file:///home/shahid/Projects/expedition/cartography/EXPERIMENTATION_QUEUE.md#L127-L130); next open slots are **`EXP-Q46a..d`**.)*
+*(Note: `EXP-Q45a..d` are already queued in [`EXPERIMENTATION_QUEUE.md`](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/cartography/EXPERIMENTATION_QUEUE.md#L127-L130); next open slots are **`EXP-Q46a..d`**.)*
 
 | ID | Bridge / Exact Operator & Hypothesis | Required Positive & Negative Controls | Quantitative Kill Gates |
 |---|---|---|---|

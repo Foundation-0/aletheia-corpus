@@ -39,7 +39,7 @@ from typing import Any
 import sympy as sp
 
 CERT_PATH = Path(
-    "/home/shahid/Projects/expedition/symbiosis/round4/continuum-double-slit/"
+    "[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/round4/continuum-double-slit/"
     "double_slit_continuum_certificate.json"
 )
 

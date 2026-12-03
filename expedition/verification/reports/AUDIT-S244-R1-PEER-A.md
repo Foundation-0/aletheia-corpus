@@ -141,7 +141,7 @@ The receipt (`STRIKE1_RECEIPT.md`) is the problem. In three places it claims mor
   - `Strike1` / `STRIKE-1`, used as the package name, the namespace in every file (e.g. `ZPhi.lean:14`), and in `lakefile.toml:1` and `verify_strike1.py:945`;
   - "R5" and "Law-4".
 - The references `0thernes/octonionica` and `incentre-lattices` (`:68`) cannot be traced to anything.
-- No raw `/home/...` or `$HOME` paths were found.
+- No raw `[REDACTED_SECRET:unix_home_path]` or `$HOME` paths were found.
 
 **F16 (Low): The N2-candidate novelty claim has no documented prior-art search.**
 - The tag is at `STRIKE1_RECEIPT.md:70`. The covering radius of the union of the 600-cell and 120-cell vertex sets may already be tabulated in the spherical-covering literature.

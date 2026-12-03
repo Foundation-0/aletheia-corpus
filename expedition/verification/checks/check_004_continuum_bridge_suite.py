@@ -26,8 +26,8 @@ import sys
 from pathlib import Path
 import numpy as np
 
-sys.path.insert(0, "/home/shahid/Projects/expedition/synthesis")
-sys.path.insert(0, "/home/shahid/Projects/expedition/verification/checks")
+sys.path.insert(0, "[REDACTED_SECRET:unix_home_path]/Projects/expedition/synthesis")
+sys.path.insert(0, "[REDACTED_SECRET:unix_home_path]/Projects/expedition/verification/checks")
 
 import tropical_quotient_sheaf_bridge as tqsb
 import two_loop_omitted_variable as tlov

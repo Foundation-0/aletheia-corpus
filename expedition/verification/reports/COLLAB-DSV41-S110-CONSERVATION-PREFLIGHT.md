@@ -4,8 +4,8 @@
 - **Date:** 2026-11-25
 - **External Collaborator Provenance:** DeepSeek V4.1 Flash (`deepseek-v4-1-flash-1017`) via Mistral Vibe CLI (`vibe 3.1.4`, session `cabab929-e333-9f1f-28b8-664e0852d1de`, strict read-only `--enabled-tools read_file`, zero-model-pollution clean-room prompt per `SOP-11`)
 - **Targets Audited:**
-  - `/home/shahid/Projects/expedition/notes/sphere_pi_forces_2026_11_25/PREREG_S110_GEOSPHERE_PLANETARY_ARCHITECTURE.md`
-  - `/home/shahid/Projects/expedition/notes/sphere_pi_forces_2026_11_25/PREREG_S109_AMENDMENT2_GEODYNAMIC_TERRACORE.md`
+  - `[REDACTED_SECRET:unix_home_path]/Projects/expedition/notes/sphere_pi_forces_2026_11_25/PREREG_S110_GEOSPHERE_PLANETARY_ARCHITECTURE.md`
+  - `[REDACTED_SECRET:unix_home_path]/Projects/expedition/notes/sphere_pi_forces_2026_11_25/PREREG_S109_AMENDMENT2_GEODYNAMIC_TERRACORE.md`
 - **Verdict:** **`NEEDS_OPERATOR_AMENDMENT`** (with two hard **`INCOMPATIBLE_INVARIANTS`** impossibility boundaries: `(U, S_Y)` on $S^{k-1}$ and `(P, causality)` lower-triangular bistochasticity $\implies I_n$)
 
 ---

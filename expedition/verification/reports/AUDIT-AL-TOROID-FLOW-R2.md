@@ -1,8 +1,8 @@
 # `AUDIT-AL-TOROID-FLOW-R2` — Independent Clean-Room R2 Sign-Off Audit of `publish/aletheia-continual-toroid-flow/ @ 73d4cef4`
 
 - **Timestamp:** `2026-11-24T12:07Z`
-- **Auditor:** `torus-telemetry` (`#1775` / `#1780`, isolated `0o700` snaps `/home/shahid/.cache/aletheia-snaps/tt-al-flow-r2` & `tt-al-flow-r2-iso3` deleted immediately after verification; source repo verified untouched `SRC_HEAD=73d4cef4...`, `SRC_DIRTY=0`, `SRC_PYC=0`; `0` GitHub pushes/writes)
-- **Target Repo / Branch:** `/home/shahid/Projects/expedition/publish/aletheia-continual-toroid-flow/` (`feat/continual-toroid-flow-diagnostics`, `Refs #27`)
+- **Auditor:** `torus-telemetry` (`#1775` / `#1780`, isolated `0o700` snaps `[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/tt-al-flow-r2` & `tt-al-flow-r2-iso3` deleted immediately after verification; source repo verified untouched `SRC_HEAD=73d4cef4...`, `SRC_DIRTY=0`, `SRC_PYC=0`; `0` GitHub pushes/writes)
+- **Target Repo / Branch:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/aletheia-continual-toroid-flow/` (`feat/continual-toroid-flow-diagnostics`, `Refs #27`)
 - **Oracle Class / Verdict:** `exact` / **`VERIFIED`** (**`0` defects, `0` bypasses, `0` crashes — cleared for immediate Ready PR push to `Foundation-0/aletheia`!**)
 
 ---

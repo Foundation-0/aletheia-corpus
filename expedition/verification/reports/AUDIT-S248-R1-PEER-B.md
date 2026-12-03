@@ -28,7 +28,7 @@
 
 ## 4. Law-4 Prior-Art & Public Hygiene — CONDITIONAL (findings below)
 
-Citations (Kemeny–Snell 1960, Harder–Narasimhan 1975, Bost/Grayson, Fujishige 2005) are present with honest N0/N1 scope boundaries and an explicit "No overclaimed N2 tag asserted" note. No `/home/...` or `$HOME` paths. However, internal tracking IDs and missing licensing files are present.
+Citations (Kemeny–Snell 1960, Harder–Narasimhan 1975, Bost/Grayson, Fujishige 2005) are present with honest N0/N1 scope boundaries and an explicit "No overclaimed N2 tag asserted" note. No `[REDACTED_SECRET:unix_home_path]` or `$HOME` paths. However, internal tracking IDs and missing licensing files are present.
 
 ---
 

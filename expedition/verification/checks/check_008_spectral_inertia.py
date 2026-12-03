@@ -24,7 +24,7 @@ Audit 008: Independent Zero-Shared-Code Adversarial Verification of spectral-pro
       * Full replay of all 6 AUDIT-001 exploits + R1/R2/R3 parser boundary probe (including "2/4", "0/5", "3/1")
 
 Run under all 3 R4 modes (using gravity venv for SymPy + stdlib):
-  VENV=/home/shahid/Projects/expedition/probes/gravity/.venv/bin/python
+  VENV=[REDACTED_SECRET:unix_home_path]/Projects/expedition/probes/gravity/.venv/bin/python
   "$VENV" -B check_008_spectral_inertia.py
   "$VENV" -O -B check_008_spectral_inertia.py
   "$VENV" -B -W error check_008_spectral_inertia.py
@@ -38,8 +38,8 @@ import random
 import sys
 import sympy as sp
 
-sys.path.insert(0, "/home/shahid/Projects/expedition/branches/spectral-inertia")
-sys.path.insert(0, "/home/shahid/Projects/expedition/verification/checks")
+sys.path.insert(0, "[REDACTED_SECRET:unix_home_path]/Projects/expedition/branches/spectral-inertia")
+sys.path.insert(0, "[REDACTED_SECRET:unix_home_path]/Projects/expedition/verification/checks")
 
 import spectral_inertia.exact_qi as eqi
 import spectral_inertia.dual_oracle as dora

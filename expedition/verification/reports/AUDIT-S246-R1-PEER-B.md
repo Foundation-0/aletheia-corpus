@@ -36,7 +36,7 @@ All 13 files read in full. Compiling the audit report.
 2. **[Medium] Repo root** — No `LICENSE`, `ATTRIBUTION.md`, or SPDX headers anywhere in the bundle (the receipt's own 13-file manifest confirms none exists).
 3. **[Low] `STRIKE3_RECEIPT.md:3`** — Internal tracking ID `track-s246-bruhat-tits-kjet-bregman` embedded in a public-facing document.
 
-No raw `/home/...` or `$HOME` paths found in any file.
+No raw `[REDACTED_SECRET:unix_home_path]` or `$HOME` paths found in any file.
 
 ---
 

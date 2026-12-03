@@ -33,7 +33,7 @@ from typing import Any
 import sympy as sp
 
 HT_CERT = Path(
-    "/home/shahid/Projects/expedition/symbiosis/round4/hawking-theorem/"
+    "[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/round4/hawking-theorem/"
     "boundary_double_schur_hodge_certificate.json"
 )
 

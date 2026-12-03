@@ -3,7 +3,7 @@
 - **Report ID:** `REVIEW-ASKA-CFRP-MASTS-GLMFLASH`
 - **Date (UTC):** `2026-11-25T09:28Z`
 - **Reviewer Provenance:** Zhipu **GLM 5.3 Flash** (`zai-glm-5-3-flash` via Mistral Vibe CLI `3.1.4`, strictly read-only, zero model/harness identity in prompt)
-- **Target Repo & Commit:** `/home/shahid/Projects/expedition/publish/aska-cfrp-masts-physical-fix` (`HEAD a22d002efaf5baa151bb7632797f79813a200884` vs `origin/main`, `4 files, +230/-12`)
+- **Target Repo & Commit:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/aska-cfrp-masts-physical-fix` (`HEAD a22d002efaf5baa151bb7632797f79813a200884` vs `origin/main`, `4 files, +230/-12`)
 - **Cross-Family Status:** Leg 1 (`APPROVE`) — awaiting physical/buckling leg `REVIEW-ASKA-CFRP-MASTS-GROK47.md`
 - **Verdict:** **`APPROVE`**
 - **Repo Hygiene Post-Run:** `git status --porcelain` empty (`0` edits, `0` untracked files)

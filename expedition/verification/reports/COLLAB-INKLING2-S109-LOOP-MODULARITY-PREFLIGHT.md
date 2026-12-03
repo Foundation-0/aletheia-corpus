@@ -1,6 +1,6 @@
 # COLLAB-INKLING2-S109-LOOP-MODULARITY-PREFLIGHT — `PREREG-S109` Modularity, `CS-21`, & Loop Red-Team
 
-- **Target:** `/home/shahid/Projects/expedition/notes/sphere_pi_forces_2026_11_25/PREREG_S109_MINIMAL_MEDIUM_CORE_AND_TRANSLATOR.md`
+- **Target:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/notes/sphere_pi_forces_2026_11_25/PREREG_S109_MINIMAL_MEDIUM_CORE_AND_TRANSLATOR.md`
 - **Date (UTC):** `2026-11-25`
 - **External Provenance:** `thinkingmachines/inkling-2-mini` via CommandCode CLI `1.93.3` (`--permission-mode plan`, read-only, zero model/harness identity in prompt)
 - **Readiness Verdict:** **`REVISE_BEFORE_GPU`**

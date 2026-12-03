@@ -28,7 +28,7 @@ from typing import Any
 import sympy as sp
 
 
-EXPEDITION_ROOT = Path("/home/shahid/Projects/expedition")
+EXPEDITION_ROOT = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition")
 ARM5_DIR = EXPEDITION_ROOT / "symbiosis/round9/arm5-rl-triad-synthesis"
 REPOS_DIR = EXPEDITION_ROOT / "symbiosis/round9/repos"
 TARGET_PY = ARM5_DIR / "rl_triad_composition_audit.py"

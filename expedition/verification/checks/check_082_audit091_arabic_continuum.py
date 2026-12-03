@@ -26,7 +26,7 @@ from typing import Any
 
 import sympy as sp
 
-EXPEDITION_ROOT = Path("/home/shahid/Projects/expedition")
+EXPEDITION_ROOT = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition")
 WAVE3_DIR = EXPEDITION_ROOT / "symbiosis" / "wave3"
 ARM_DIR = WAVE3_DIR / "bayt-al-hikma-arabic"
 CORPUS_DIR = WAVE3_DIR / "repos" / "arabic"

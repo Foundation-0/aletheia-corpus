@@ -2,7 +2,7 @@
 
 - **Scout ID:** `w22-pod-a` (0-context ephemeral Wave-22 portal scout)
 - **Date (UTC):** `2026-11-26`
-- **Crawl Graph Artifact:** `/home/shahid/Projects/expedition/scratch/wave22/pod_a/nested_link_graph.json` (`85` DAG-verified nodes, `85` edges, Depths `0 -> 1 -> 2 -> 3`, `T1_CRITICAL=47`, `T2_HIGH=14`, `T3_MEDIUM=10`, `T4_LOW_NOISE=14`)
+- **Crawl Graph Artifact:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/wave22/pod_a/nested_link_graph.json` (`85` DAG-verified nodes, `85` edges, Depths `0 -> 1 -> 2 -> 3`, `T1_CRITICAL=47`, `T2_HIGH=14`, `T3_MEDIUM=10`, `T4_LOW_NOISE=14`)
 - **Governance & Epistemic Discipline:** Strictly public sources (`0` CAPTCHA/anti-bot bypasses); **Law 4** explicit `N0` vs. `N1` novelty separation; **Law 5** exact typed mathematical/algorithmic operators and explicit failure/obstruction accounting (**zero vocabulary smuggling**); zero uncontrolled power/energy claims.
 
 ---

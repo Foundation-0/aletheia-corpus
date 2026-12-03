@@ -3,7 +3,7 @@
 - **Review ID:** `REVIEW-ASKA-CFRP-TRUSS-GROK47-R2`
 - **Timestamp:** `2026-11-25T10:09Z`
 - **Reviewer Provenance:** xAI **Grok 4.7** (`grok-4.7`, `--reasoning-effort medium`, via `grok 1.0.92`, `--no-subagents --disallowed-tools search_replace`, strictly read-only, `PYTHONDONTWRITEBYTECODE=1`, `CUDA_VISIBLE_DEVICES=""`)
-- **Repository & Target Commit:** `/home/shahid/Projects/expedition/publish/aska-cfrp-truss-physical-fix/` — branch `fix/physical-truss-hardening` @ `125486fd1fd36815580c171e780896523c0694bd` vs `origin/main` (`8 files, +405/-41`)
+- **Repository & Target Commit:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/aska-cfrp-truss-physical-fix/` — branch `fix/physical-truss-hardening` @ `125486fd1fd36815580c171e780896523c0694bd` vs `origin/main` (`8 files, +405/-41`)
 - **Post-Review Repo Hygiene:** `git status --porcelain` verified empty (`HEAD 125486fd1fd36815580c171e780896523c0694bd` untouched)
 - **Verdict:** **`REQUEST_CHANGES`** — **Blockers 1 & 2 (all solver physics, unmixed free bodies A & B, true ISO 898-1 `A_se = 36.609 mm²`, and live `results/certificate.json`) are 100% CLOSED.** Remaining blocker is strictly documentation/test sync (`HANDOFF.md:13-14` still publishes stale pre-fix `0.947 <= 1.0` pass on bare `12×8` and `0.518` on `2×8`, plus `494.55`, `228.07`, `22.16 <= 43.93` and literal checks missing across `CHANGELOG.md`, `HANDOFF.md`, and `tests/test_physical_hardening.py`).
 

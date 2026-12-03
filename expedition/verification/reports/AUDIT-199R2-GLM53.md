@@ -3,7 +3,7 @@
 - **Report ID:** `AUDIT-199R2-GLM53`
 - **Date (UTC):** `2026-11-25T09:26Z`
 - **Auditor Provenance:** Zhipu **GLM 5.3** (`zai-glm-5-3` via Mistral Vibe CLI `3.1.4`, strictly read-only, zero model/harness identity in prompt)
-- **Target Directory:** `/home/shahid/Projects/expedition/track-s99-optifab-5org-convergence/` (`8` frozen files; `4/8` core R1 files untouched + `4/8` R2 updates)
+- **Target Directory:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s99-optifab-5org-convergence/` (`8` frozen files; `4/8` core R1 files untouched + `4/8` R2 updates)
 - **Verdict:** **`VERIFIED`** (`8/8` manifest exact; `18/18` live Lean 4.36.0; `7/7` upstream pins; `6/6 ×3` `-I` replay; `S99-VER-01..03` + `S99-NOTE-02` closed live; `1,190/1,190` payload forgery probes rejected)
 - **Directory Hygiene Post-Run:** Exact `8` files unchanged (`TREE_DELTA=NONE`), `0` `__pycache__`, `0` `/tmp` scratch
 
@@ -33,7 +33,7 @@ All 8 frozen files hash-identical to the manifest, all 4 verification gates gree
 - `--standalone | cmp -s`: **STANDALONE_BIT_IDENTICAL** (byte-exact vs frozen certificate)
 - `--check`: **RC=0**, `PASS ... cert_sha256=ccab2dcf72bc3c49 lean_live=True thms=18`
 - `--verify-lean`: **RC=0**, `PASS_LEAN thms=18 sha256=dea818157f634fd3` (matches frozen Lean file)
-- `--verify-upstream /home/shahid/Projects/expedition`: **RC=0**, `PASS_UPSTREAM matched=7/7` (S51,S53,S58,S61,S83,S86,S94 pins)
+- `--verify-upstream [REDACTED_SECRET:unix_home_path]/Projects/expedition`: **RC=0**, `PASS_UPSTREAM matched=7/7` (S51,S53,S58,S61,S83,S86,S94 pins)
 - 3-mode replay (`-I -B`, `-I -O -B`, `-I -B -W error`): **all RC=0, PASS_R5 tests=6/6 skips=0**
 
 ## R1 blocker closure (live probe receipts)

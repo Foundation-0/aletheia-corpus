@@ -3594,7 +3594,7 @@ var FS = {
   createDefaultDirectories() {
     FS.mkdir("/tmp");
     FS.mkdir("/home");
-    FS.mkdir("/home/web_user");
+    FS.mkdir("[REDACTED_SECRET:unix_home_path]");
   },
   createDefaultDevices() {
     // create /dev
@@ -7615,7 +7615,7 @@ var getEnvStrings = () => {
       "LOGNAME": "web_user",
       "PATH": "/",
       "PWD": "/",
-      "HOME": "/home/web_user",
+      "HOME": "[REDACTED_SECRET:unix_home_path]",
       "LANG": lang,
       "_": getExecutableName()
     };

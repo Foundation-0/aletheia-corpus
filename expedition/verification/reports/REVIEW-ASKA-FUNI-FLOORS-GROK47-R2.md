@@ -3,7 +3,7 @@
 - **Report ID:** `REVIEW-ASKA-FUNI-FLOORS-GROK47-R2`
 - **Date (UTC):** `2026-11-25T09:34Z`
 - **Reviewer Provenance:** xAI **Grok 4.7** (`grok-4.7`, `--reasoning-effort medium`, via `grok 1.0.92`, `--no-subagents`, strictly read-only, zero model/harness identity in prompt)
-- **Target Repo & Commit:** `/home/shahid/Projects/expedition/publish/aska-funi-floors-physical-fix` (`HEAD ff1a5fae8c54575c33fc4bd6fe776eaf37b105f3` vs `origin/main @ ae324547`, `5 files, +359/-24`)
+- **Target Repo & Commit:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/aska-funi-floors-physical-fix` (`HEAD ff1a5fae8c54575c33fc4bd6fe776eaf37b105f3` vs `origin/main @ ae324547`, `5 files, +359/-24`)
 - **Prior Rounds:** `REVIEW-ASKA-FUNI-FLOORS-GLMFLASH.md` (`APPROVE`), `REVIEW-ASKA-FUNI-FLOORS-GROK47.md` (`REQUEST_CHANGES` — 3 structural/ACI blockers)
 - **Verdict:** **`APPROVE`** (**DUAL CROSS-FAMILY `APPROVE`** complete — all 3 prior structural/ACI blockers independently verified closed!)
 - **Repo Hygiene Post-Run:** `git status --porcelain` empty (`0` edits, `0` untracked files)

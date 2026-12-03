@@ -3,7 +3,7 @@
 - **Audit ID:** `AUDIT-197R2-GLMFLASH`
 - **Timestamp:** `2026-11-25T10:57Z`
 - **Auditor Provenance:** Zhipu **GLM 5.3 Flash** (`zai-glm-5-3-flash` via Mistral Vibe CLI `vibe 3.1.4`, `--trust --auto-approve --disabled-tools edit --disabled-tools write_file`, strictly read-only, `PYTHONDONTWRITEBYTECODE=1`, `CUDA_VISIBLE_DEVICES=""`)
-- **Target Track:** `/home/shahid/Projects/expedition/track-s97-recursive-weight-space-hill-climb/` (11 frozen files: all 10 non-`REPORT.md` files bit-identical untouched vs `AUDIT-197-KIMI`; `REPORT.md` SHA `6188f185951408883053c87a9de035778e40fff1b60d3cf5abd9453cec7c7b79`)
+- **Target Track:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s97-recursive-weight-space-hill-climb/` (11 frozen files: all 10 non-`REPORT.md` files bit-identical untouched vs `AUDIT-197-KIMI`; `REPORT.md` SHA `6188f185951408883053c87a9de035778e40fff1b60d3cf5abd9453cec7c7b79`)
 - **Post-Audit Track Hygiene:** Verified exact 11 untouched files (`0` subdirectories, `0` `__pycache__`, `3× 0600` JSONs)
 - **Verdict:** **`VERIFIED`** — Closes the sole `AUDIT-197-KIMI` defect (`REPORT.md:101` `verify_s97_wse_hc.py` SHA healed to exact `03b3648a6303b3c9429c4478d78a8fb00561ab09bfc939d5379de465d86b3988`; all `10/10` manifest rows match live disk bit-for-bit on lines, bytes, mode, and full SHA-256). Paired with `AUDIT-197-KIMI`'s full `18/18` Lean `4.36.0` + `682/682` + `341/341` leaf sweep + empirical integrity pass, `Track S97` R2 is 100% cleared for `Foundation-0/aletheia` staging!
 

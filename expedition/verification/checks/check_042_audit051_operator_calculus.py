@@ -7,7 +7,7 @@ Independent zero-shared-code SymPy + adversarial torture test for AUDIT-051
 Independently verifies:
   1. Zero floats in aletheia_calculus_certificate.json & glyph_registry.json.
   2. Live Unicode Sm category, exact UTF-8 hex, 8 distinct codepoints, AND live zero-collision
-     verification across /home/shahid/gemini-sessions/!
+     verification across [REDACTED_SECRET:unix_home_path]/gemini-sessions/!
   3. Zero-shared-code SymPy verification of qpinv_sym vs sp.Matrix.pinv() and qinertia vs
      SymPy Descartes across 15 FRESH random singular INDEFINITE (incl. hyperbolic zero-diag) matrices.
   4. Independent SymPy torture tests of ALL 6 commutator/composition probes C1..C6 on
@@ -37,8 +37,8 @@ from typing import Any
 
 import sympy as sp
 
-OP_DIR = Path("/home/shahid/Projects/expedition/symbiosis/round4/operator-calculus")
-SESSIONS_DIR = Path("/home/shahid/gemini-sessions")
+OP_DIR = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/round4/operator-calculus")
+SESSIONS_DIR = Path("[REDACTED_SECRET:unix_home_path]/gemini-sessions")
 
 
 def must(cond: bool, msg: str) -> None:
@@ -122,7 +122,7 @@ def verify_registry_and_sessions_zero_collision() -> dict[str, Any]:
         chars.append(ch)
     must(len(set(chars)) == 8, "Duplicate glyph codepoints")
 
-    # Independent live zero-collision check across /home/shahid/gemini-sessions/
+    # Independent live zero-collision check across [REDACTED_SECRET:unix_home_path]/gemini-sessions/
     session_hits = 0
     files_scanned = 0
     if SESSIONS_DIR.is_dir():

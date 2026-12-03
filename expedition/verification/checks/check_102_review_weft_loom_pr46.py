@@ -29,10 +29,10 @@ import subprocess
 import sys
 import tempfile
 
-WL_REPO = pathlib.Path("/home/shahid/Projects/expedition/publish/weft-loom-pr46")
+WL_REPO = pathlib.Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/weft-loom-pr46")
 EXP = WL_REPO / "experiments" / "repair-signal-train-2026-11-21"
 PILOT = EXP / "pilot" / "pilot-2026-11-22-a"
-REV = pathlib.Path("/home/shahid/Projects/expedition/symbiosis/stream/reviews/WEFT_LOOM_PR46_REVIEW.md")
+REV = pathlib.Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/stream/reviews/WEFT_LOOM_PR46_REVIEW.md")
 
 EXPECTED_HEAD = "3b05df9458aba3db3624c8bfd08e05e4d50dee65"
 EXPECTED_REV_SHA = "0a319a0bc22a1a18ddd61056d0c793690de951f8cb3b82bd78dbe56a5e70295a"
@@ -40,7 +40,7 @@ EXPECTED_SEEDS_SHA = "1efed27b66cab78de8854b1151fab226c35e828d328693a59af41c903d
 EXPECTED_FACTS_SHA = "4d6035b8f5e65ecd340d5bb84e30ae044bd830604857ffbac2977e29b38bcdc4"
 EXPECTED_SUMM_SHA = "c3851d180e2ea21abbed6ae032cbd355e829601896652b0a97e234469c751014"
 
-LEAK_RE = re.compile(r"/home/shahid|file:///|/Users/")
+LEAK_RE = re.compile(r"[REDACTED_SECRET:unix_home_path]|file:///|/Users/")
 
 
 def sha256_file(path: pathlib.Path) -> str:

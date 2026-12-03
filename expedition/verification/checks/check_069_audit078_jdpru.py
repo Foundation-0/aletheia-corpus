@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Independent zero-shared-code SymPy + live-repo + adversarial red-team check for AUDIT-078.
 
-Target: /home/shahid/Projects/expedition/symbiosis/round9/arm1-jdpru/
-Read-only clones: /home/shahid/Projects/expedition/symbiosis/round9/repos/jdpru/
+Target: [REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/round9/arm1-jdpru/
+Read-only clones: [REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/round9/repos/jdpru/
 Zero bare asserts, zero floats in emitted JSON, 3-mode R4 deterministic.
 """
 
@@ -22,8 +22,8 @@ import zipfile
 
 import sympy as sp
 
-ARM1_DIR = Path("/home/shahid/Projects/expedition/symbiosis/round9/arm1-jdpru")
-REPOS_DIR = Path("/home/shahid/Projects/expedition/symbiosis/round9/repos/jdpru")
+ARM1_DIR = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/round9/arm1-jdpru")
+REPOS_DIR = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/round9/repos/jdpru")
 
 
 def _load_mod(name: str, path: Path) -> Any:

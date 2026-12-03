@@ -14,7 +14,7 @@ import torch
 from safetensors import safe_open
 
 MODEL_PATH = (
-    "/home/shahid/.cache/huggingface/hub/models--Qwen--Qwen2.5-0.5B/"
+    "[REDACTED_SECRET:unix_home_path]/.cache/huggingface/hub/models--Qwen--Qwen2.5-0.5B/"
     "snapshots/060db6499f32faf8b98477b0a26969ef7d8b9987/model.safetensors"
 )
 
@@ -321,7 +321,7 @@ def main():
     print("4. ELECTROMAGNETIC / HODGE DECOMPOSITION OF E_8 BALL ERROR (Radial vs Transverse on S^7)")
     print("=" * 94)
     import sys
-    sys.path.insert(0, "/home/shahid/.gemini/antigravity-cli/brain/e0430754-5639-4194-91e2-3172eb96863c/scratch")
+    sys.path.insert(0, "[REDACTED_SECRET:unix_home_path]/.gemini/antigravity-cli/brain/e0430754-5639-4194-91e2-3172eb96863c/scratch")
     import bench_gersho_sphere_warp as B
     for label, W in [("Gaussian N(0,1)", W_gauss), ("L12 gate_proj + SphereMap", W12_sp), ("L23 o_proj + SphereMap", W23_sp)]:
         rms = torch.sqrt(torch.mean(W * W))

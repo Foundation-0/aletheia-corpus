@@ -3,7 +3,7 @@
 - **Report ID:** `REVIEW-ASKA-CFRP-MASTS-GROK47`
 - **Date (UTC):** `2026-11-25T09:38Z`
 - **Reviewer Provenance:** xAI **Grok 4.7** (`grok-4.7`, `--reasoning-effort medium`, via `grok 1.0.92`, `--no-subagents`, strictly read-only, zero model/harness identity in prompt)
-- **Target Repo & Commit:** `/home/shahid/Projects/expedition/publish/aska-cfrp-masts-physical-fix` (`HEAD a22d002efaf5baa151bb7632797f79813a200884` vs `origin/main @ 1ace3e2`, `4 files, +230/-12`)
+- **Target Repo & Commit:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/aska-cfrp-masts-physical-fix` (`HEAD a22d002efaf5baa151bb7632797f79813a200884` vs `origin/main @ 1ace3e2`, `4 files, +230/-12`)
 - **Cross-Family Companion Review:** `REVIEW-ASKA-CFRP-MASTS-GLMFLASH.md` (`APPROVE`) -> **DUAL CROSS-FAMILY `APPROVE`**
 - **Verdict:** **`APPROVE`**
 - **Repo Hygiene Post-Run:** `git status --porcelain` empty (`0` edits, `0` untracked files)

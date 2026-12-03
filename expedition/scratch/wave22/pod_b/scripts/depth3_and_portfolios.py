@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from html.parser import HTMLParser
 from urllib.parse import urljoin
 
-BASE = "/home/shahid/Projects/expedition/scratch/wave22/pod_b"
+BASE = "[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/wave22/pod_b"
 RAW = os.path.join(BASE, "raw")
 CRAWL3 = os.path.join(RAW, "crawl3")
 os.makedirs(CRAWL3, exist_ok=True)

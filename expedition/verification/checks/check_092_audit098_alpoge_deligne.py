@@ -28,8 +28,8 @@ from pathlib import Path
 import sys
 from typing import Any
 
-TRACK = Path("/home/shahid/Projects/expedition/symbiosis/stream/track-s2-alpoge-deligne")
-SOURCES = Path("/home/shahid/Projects/expedition/symbiosis/stream/intake-2026-11-22/sources")
+TRACK = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/stream/track-s2-alpoge-deligne")
+SOURCES = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/stream/intake-2026-11-22/sources")
 
 EXPECTED_SOURCE_SHAS = {
     "hexagon_2611_00789v1_src/deligne_sign_only_v5.tex": "52d5e171cf7ec01d7958d1e2961dac8e018a47aabe706b5429a12376a548597f",

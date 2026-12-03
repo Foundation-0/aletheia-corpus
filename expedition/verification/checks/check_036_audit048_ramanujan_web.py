@@ -26,7 +26,7 @@ from typing import Any
 
 import sympy as sp
 
-WEB_DIR = Path("/home/shahid/Projects/expedition/symbiosis/round4/ramanujan-web")
+WEB_DIR = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/round4/ramanujan-web")
 RESULTS_PATH = WEB_DIR / "ramanujan_symbiosis_results.json"
 MOD_PATH = WEB_DIR / "ramanujan_cross_org_symbiosis.py"
 

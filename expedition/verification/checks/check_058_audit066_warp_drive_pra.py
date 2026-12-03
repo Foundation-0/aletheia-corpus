@@ -28,7 +28,7 @@ from typing import Any
 
 sys.dont_write_bytecode = True
 
-ROOT = Path("/home/shahid/Projects/expedition")
+ROOT = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition")
 PRA = ROOT / "publish" / "warp-drive-pra"
 STUDY = PRA / "studies" / "expedition-trust-boundary-verifier"
 

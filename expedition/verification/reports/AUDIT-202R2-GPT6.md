@@ -3,7 +3,7 @@
 - **Report ID:** `AUDIT-202R2-GPT6`
 - **Date (UTC):** `2026-11-25T09:28Z`
 - **Auditor Provenance:** OpenAI **GPT-6 Luna** (`opencode-go/gpt-6-luna` via `opencode v2.4.1`, strictly read-only, zero model/harness identity in prompt)
-- **Target Directory:** `/home/shahid/Projects/expedition/track-s102-drosophila-malecns-connectome/` (`10` frozen files; `6/10` core R1 files matched + `4/10` R2 updates)
+- **Target Directory:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s102-drosophila-malecns-connectome/` (`10` frozen files; `6/10` core R1 files matched + `4/10` R2 updates)
 - **Verdict:** **`VERIFIED`** (Implementation & live replay checks 100% `VERIFIED`; all 4 prior `AUDIT-202-GPT6` blockers closed live; `702/702` re-signed payload leaves rejected across SEC & FR0; `18/18` live Lean 4.36.0; `8/8 OK ×3` `-I` modes; standard note that frozen dir has no `.git` history so R1 bit-identity is checked against pinned hashes)
 - **Directory Hygiene Post-Run:** Exact `10` files unchanged, `0` `.feather` files, `0` `__pycache__`, `0` `/tmp` scratch
 

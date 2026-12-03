@@ -27,7 +27,7 @@ from typing import Any
 import sympy as sp
 
 
-EXPEDITION_ROOT = Path("/home/shahid/Projects/expedition")
+EXPEDITION_ROOT = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition")
 ARM3_DIR = EXPEDITION_ROOT / "symbiosis/round9/arm3-score-centering"
 REPOS_DIR = EXPEDITION_ROOT / "symbiosis/round9/repos"
 TARGET_PY = ARM3_DIR / "score_centering_tomography.py"

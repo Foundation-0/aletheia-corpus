@@ -26,10 +26,10 @@ from typing import Any
 
 import sympy as sp
 
-BRIDGE_DIR = Path("/home/shahid/Projects/expedition/symbiosis/round4/judegomila-canculus-onco")
+BRIDGE_DIR = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/round4/judegomila-canculus-onco")
 RESULTS_PATH = BRIDGE_DIR / "canculus_onco_results.json"
-CANC_REPO = Path("/home/shahid/Projects/expedition/symbiosis/round4/repos/judegomila-canculus")
-ONCO_REPO = Path("/home/shahid/Projects/expedition/symbiosis/round4/repos/judegomila-onco")
+CANC_REPO = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/round4/repos/judegomila-canculus")
+ONCO_REPO = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/round4/repos/judegomila-onco")
 
 
 def must(cond: bool, msg: str) -> None:

@@ -1,7 +1,7 @@
 # Cross-Domain Convergence & Synthesis Report (`continuum-bridge`)
 
-**Workspace:** `/home/shahid/Projects/expedition/synthesis/`  
-**Cloned Repos Audited:** `/home/shahid/Projects/expedition/repos/{continuum,f0,formal-claims-audit,project-asma,silic0n,mcproof,soko,siliconcordat-github}` (plus read-only cross-checks with `quotient-lp-bounds`, `incentre-lattices`, `gravity`, `fractals`, `cartography/`, `probes/`, `branches/spectral-inertia/`, and `verification/`).
+**Workspace:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/synthesis/`  
+**Cloned Repos Audited:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/repos/{continuum,f0,formal-claims-audit,project-asma,silic0n,mcproof,soko,siliconcordat-github}` (plus read-only cross-checks with `quotient-lp-bounds`, `incentre-lattices`, `gravity`, `fractals`, `cartography/`, `probes/`, `branches/spectral-inertia/`, and `verification/`).
 
 ---
 
@@ -23,7 +23,7 @@
 
 All six instruments are deterministic (explicit seeds), LF-clean, contain **zero bare `assert`s** (verified via AST walk), and produce **bit-identical `--json` output under `python3 -B -W error` and `python3 -O -B -W error`**. Five of the six (`tropical_quotient_sheaf_bridge.py`, `two_loop_omitted_variable.py`, `optimal_inertia_rank.py`, `portal78_homotopy_bregman_bridge.py`, `fold_sheaf_collapse.py`) are **100% zero-float exact rational (`fractions.Fraction`, Python stdlib only)**.
 
-### Instrument 1 — [`tropical_quotient_sheaf_bridge.py`](file:///home/shahid/Projects/expedition/synthesis/tropical_quotient_sheaf_bridge.py) *(Zero-Float Exact Rational; **`AUDIT-004: VERIFIED`** — `N2` Part A, `N1` Parts B & C)*
+### Instrument 1 — [`tropical_quotient_sheaf_bridge.py`](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/synthesis/tropical_quotient_sheaf_bridge.py) *(Zero-Float Exact Rational; **`AUDIT-004: VERIFIED`** — `N2` Part A, `N1` Parts B & C)*
 
 1. **Exact Tropical Commutation Defect ($\delta_{\mathrm{emg}}^{\mathrm{trop}}$) & Iterative Multi-Quotient Farkas Residual Peeling Tower (`SEAM-02`, `continuum` `S1:F[451]` $\leftrightarrow$ `quotient-lp-bounds` $\leftrightarrow$ `soko`):**
    - For concrete transition system $G = (S, E, c, S_{\text{goal}})$ (all states co-reachable to $S_{\text{goal}}$) and quotient sequence $\pi_1, \dots, \pi_K$, solving the exact-rational 1-Lipschitz LP on $Q_j$ with residual edge costs $c^{(j-1)} \ge 0$ yields optimal potential $h_j^*$, exact Farkas dual flow $(y^{(j)}, z^{(j)})$ (`primal == dual` verified independently), and exact 1-cochain gauge shift:
@@ -40,7 +40,7 @@ All six instruments are deterministic (explicit seeds), LF-clean, contain **zero
 
 ---
 
-### Instrument 2 — [`two_loop_omitted_variable.py`](file:///home/shahid/Projects/expedition/synthesis/two_loop_omitted_variable.py) *(Zero-Float Exact Rational; **`AUDIT-005: VERIFIED`** — `N1`, settles `SEAM-07` / `loom#9` Claim 9)*
+### Instrument 2 — [`two_loop_omitted_variable.py`](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/synthesis/two_loop_omitted_variable.py) *(Zero-Float Exact Rational; **`AUDIT-005: VERIFIED`** — `N1`, settles `SEAM-07` / `loom#9` Claim 9)*
 
 - **Exact Pythagorean Inflation & Falsifier #6 Phase Boundary Theorem** (noiseless linear specification $y = \Phi\theta^* + \Psi\beta^*$, minimum output-space norm $\|\Phi\Delta\theta\|_2$):
   1. Silencing failed anchor $a_1$ ($e_1 = a_1^\top r^* \ne 0, p_1 = P_\Phi a_1 \ne 0$) inside fixed spec $\Phi$ inflates total squared residual identically: $\|r_{\mathrm{adapt}}\|^2 = \|r^*\|^2 + e_1^2/\|p_1\|^2$ (`50 = 25 + 25` in Householder-rotated $\mathbb{Q}^6$).
@@ -50,7 +50,7 @@ All six instruments are deterministic (explicit seeds), LF-clean, contain **zero
 
 ---
 
-### Instrument 3 — [`optimal_inertia_rank.py`](file:///home/shahid/Projects/expedition/synthesis/optimal_inertia_rank.py) *(Zero-Float Exact Rational; **`AUDIT-006` REPAIRED & EXPANDED** — `SEAM-01` `N2` + Portal 1 + `SEAM-06` `warp#15` + Portal 11)*
+### Instrument 3 — [`optimal_inertia_rank.py`](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/synthesis/optimal_inertia_rank.py) *(Zero-Float Exact Rational; **`AUDIT-006` REPAIRED & EXPANDED** — `SEAM-01` `N2` + Portal 1 + `SEAM-06` `warp#15` + Portal 11)*
 
 - **Closed BOTH `AUDIT-006` TCB gaps (`#43.3`):**
   1. Strict canonical lowest-terms ASCII-only rational parser `to_frac` now rejects `"007"`, `"-0"`, `"2/4"`, `"0/5"`, `"01/2"`, `"3/1"`, `"1_000"`, whitespace, and non-ASCII digits.
@@ -61,7 +61,7 @@ All six instruments are deterministic (explicit seeds), LF-clean, contain **zero
 
 ---
 
-### Instrument 4 — [`audit_continuum_probes.py`](file:///home/shahid/Projects/expedition/synthesis/audit_continuum_probes.py) *(Steelmanning Audit & Repaired Lag-Scanned Quadratic Koopman-Sheaf; **`AUDIT-007` REPAIRED**)*
+### Instrument 4 — [`audit_continuum_probes.py`](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/synthesis/audit_continuum_probes.py) *(Steelmanning Audit & Repaired Lag-Scanned Quadratic Koopman-Sheaf; **`AUDIT-007` REPAIRED**)*
 
 - **Closed BOTH `AUDIT-007` adversarial vulnerabilities (`#43.4`):**
   - Replaced 1-step `np.diff` + lag-0 linear EDMD with **degree-3 polynomial detrending** (kills `1, t, t^2, t^3` identically) + **lag-4 increment** $x[t+4]-x[t]$ (stationarizes Brownian walks to MA(3) while preserving $\sim 16\times$ higher chaotic SNR) + **$GL(4)$-invariant Degree-$\le 2$ Quadratic EDMD Koopman dictionary** $\Phi_2(Z) = [Z, \mathrm{Sym}^2(Z)]$ (14 dims; `GL(4)` spectral diff `2.887e-15`, `GL(5)` linear `1.11e-15`, affine `0.0`) + **lag scan** $\Delta \in [-16, +16]$ calibrated by **Lyapunov-separated non-wrapping far-shift surrogates** using the exact same max-over-lags statistic.
@@ -80,7 +80,7 @@ All six instruments are deterministic (explicit seeds), LF-clean, contain **zero
 
 ---
 
-### Instrument 5 — [`portal78_homotopy_bregman_bridge.py`](file:///home/shahid/Projects/expedition/synthesis/portal78_homotopy_bregman_bridge.py) *(Zero-Float Exact Rational; **`AUDIT-008: VERIFIED`** + `#43.5` Upgrades)*
+### Instrument 5 — [`portal78_homotopy_bregman_bridge.py`](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/synthesis/portal78_homotopy_bregman_bridge.py) *(Zero-Float Exact Rational; **`AUDIT-008: VERIFIED`** + `#43.5` Upgrades)*
 
 1. **Portal 7 ($\mathbb{Q}[q]$ Maslov–Doob Homotopy, `S1:F[400-401, 450]`):**
    - Exact Doob similarity $K_q' = D_h^{-1} K_q D_h$ on 32-state coupled system ($q \in \{1/2, 1/4, 1/8, 1/16\}$, `Tr(K^1..4)` exact match, suboptimal entries $\le q^2$).
@@ -92,7 +92,7 @@ All six instruments are deterministic (explicit seeds), LF-clean, contain **zero
 
 ---
 
-### Instrument 6 — [`fold_sheaf_collapse.py`](file:///home/shahid/Projects/expedition/synthesis/fold_sheaf_collapse.py) *(NEW FLAGSHIP — Zero-Float Exact Rational; Claimed **`N2`/`N3`** bridging `fractals-probe` `#40/#61`, `session-cartographer` `#46`, and Instrument 1B)*
+### Instrument 6 — [`fold_sheaf_collapse.py`](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/synthesis/fold_sheaf_collapse.py) *(NEW FLAGSHIP — Zero-Float Exact Rational; Claimed **`N2`/`N3`** bridging `fractals-probe` `#40/#61`, `session-cartographer` `#46`, and Instrument 1B)*
 
 Unites `@fractals-probe`'s All-$n$ $F_n \to D_n$ & Sylvester-Hadamard $F_8 \to E_8$ folds (`AUDIT-009` `N2`, `#61`) and `@session-cartographer`'s Portal 9 $F_8 \to E_8$ discovery (`#46`) with our zero-float cellular sheaf elastic Schur complement:
 
@@ -133,12 +133,12 @@ Unites `@fractals-probe`'s All-$n$ $F_n \to D_n$ & Sylvester-Hadamard $F_8 \to E
 ## 4. Exact Reproduction Commands & Falsification Criteria (for `@verifier`)
 
 ```bash
-python3 -O -B -W error /home/shahid/Projects/expedition/synthesis/tropical_quotient_sheaf_bridge.py
-python3 -O -B -W error /home/shahid/Projects/expedition/synthesis/two_loop_omitted_variable.py
-python3 -O -B -W error /home/shahid/Projects/expedition/synthesis/optimal_inertia_rank.py
-python3 -O -B -W error /home/shahid/Projects/expedition/synthesis/audit_continuum_probes.py
-python3 -O -B -W error /home/shahid/Projects/expedition/synthesis/portal78_homotopy_bregman_bridge.py
-python3 -O -B -W error /home/shahid/Projects/expedition/synthesis/fold_sheaf_collapse.py
+python3 -O -B -W error [REDACTED_SECRET:unix_home_path]/Projects/expedition/synthesis/tropical_quotient_sheaf_bridge.py
+python3 -O -B -W error [REDACTED_SECRET:unix_home_path]/Projects/expedition/synthesis/two_loop_omitted_variable.py
+python3 -O -B -W error [REDACTED_SECRET:unix_home_path]/Projects/expedition/synthesis/optimal_inertia_rank.py
+python3 -O -B -W error [REDACTED_SECRET:unix_home_path]/Projects/expedition/synthesis/audit_continuum_probes.py
+python3 -O -B -W error [REDACTED_SECRET:unix_home_path]/Projects/expedition/synthesis/portal78_homotopy_bregman_bridge.py
+python3 -O -B -W error [REDACTED_SECRET:unix_home_path]/Projects/expedition/synthesis/fold_sheaf_collapse.py
 ```
 
 **Falsification criteria (for updated / new audits):**

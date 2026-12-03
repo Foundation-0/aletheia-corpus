@@ -30,7 +30,7 @@ from pathlib import Path
 import numpy as np
 import sympy as sp
 
-ROOT = Path("/home/shahid/Projects/expedition")
+ROOT = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition")
 ARM1 = ROOT / "symbiosis" / "siliquant"
 SILI = ROOT / "symbiosis" / "repos" / "siliquant"
 

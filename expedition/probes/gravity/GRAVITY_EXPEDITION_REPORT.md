@@ -1,8 +1,8 @@
 # Gravity & Physics Frontier Expedition Report
 
 **Owner:** `gravity-probe`  
-**Workspace:** `/home/shahid/Projects/expedition/probes/gravity/`  
-**Cloned Physics Repos (read-only, verified clean):** `Foundation-0/{gravity,physics0,cosmic-denoising,relative-equilibria,certified-orbits,point-charges}` under `/home/shahid/Projects/expedition/repos/`
+**Workspace:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/probes/gravity/`  
+**Cloned Physics Repos (read-only, verified clean):** `Foundation-0/{gravity,physics0,cosmic-denoising,relative-equilibria,certified-orbits,point-charges}` under `[REDACTED_SECRET:unix_home_path]/Projects/expedition/repos/`
 
 ---
 
@@ -24,13 +24,13 @@
 ## 2. Probe 1 — Exact AeST Helmholtz-Screened Slow-Manifold Closure, Hamiltonian Schur-Complement Theorem & 2×2 Baryon–AeST Growth Law
 
 - **Status:** **`VERIFIED` (`AUDIT-011`, confirmed `N2` major physics milestone)**; post-audit addition (#48 exact Hamiltonian Schur-Complement Theorem & $\lambda_s = 0$ exact minors) integrated and re-verified cleanly under `-O -B -W error`.
-- **Script:** `/home/shahid/Projects/expedition/probes/gravity/probe1_aest_helmholtz_closure.py`
-- **Artifact:** `/home/shahid/Projects/expedition/probes/gravity/probe1_aest_results.json`
+- **Script:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/probes/gravity/probe1_aest_helmholtz_closure.py`
+- **Artifact:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/probes/gravity/probe1_aest_results.json`
 - **Canonical Payload SHA-256 (`sha256_canonical`):** `bcde49380e1bc5ce8c2e23cc08257c022ed87658dd53265ecc9f1d7825934ff5` *(pre-addition `AUDIT-011` hash: `fa4d3a1beba8eb4f6efd7ee45420ddfedb6c2ff9a259431309e00f2221a09dcc`; on-disk file SHA-256: `5992f3d293842d173edb718c2b4f724771fb0e6920f19b99032e280f12587dec`)*
 - **Repro (`-O -B -W error`, zero bare `assert`s):**
   ```sh
-  /home/shahid/Projects/expedition/probes/gravity/.venv/bin/python -O -B -W error \
-    /home/shahid/Projects/expedition/probes/gravity/probe1_aest_helmholtz_closure.py
+  [REDACTED_SECRET:unix_home_path]/Projects/expedition/probes/gravity/.venv/bin/python -O -B -W error \
+    [REDACTED_SECRET:unix_home_path]/Projects/expedition/probes/gravity/probe1_aest_helmholtz_closure.py
   ```
 
 ### 2.1 New Exact Theorems Proved Symbolically (SymPy) & Verified Numerically / Over $\mathbb{Q}$
@@ -72,13 +72,13 @@ Using smooth Chebyshev recursive Fenichel maps $H_0 \to H_1 \to H_2 \to H_3$ sol
 ## 3. Probe 2 — Physics Latch + Truly Disjoint Outside Anchors (`SEAM-03` / `T4`) & Repaired Prior-Free GW Chirp Invariant (`ep-03`)
 
 - **Status:** **`VERIFIED` (`AUDIT-012`, `N1`)**; minor unused-typing import (`Tuple`) patched cleanly with identical canonical hash.
-- **Script:** `/home/shahid/Projects/expedition/probes/gravity/probe2_latch_outside_anchors_and_chirp.py`
-- **Artifact:** `/home/shahid/Projects/expedition/probes/gravity/probe2_latch_chirp_results.json`
+- **Script:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/probes/gravity/probe2_latch_outside_anchors_and_chirp.py`
+- **Artifact:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/probes/gravity/probe2_latch_chirp_results.json`
 - **Canonical Payload SHA-256 (`sha256_canonical`):** `ed74a3a43d5af5a37856cbfde53dbb569690711a81cd3cf9ebbf05f8edc3e858` *(on-disk file SHA-256: `e6a6beb69a1800d88fd3fe274c3f5ca101865418ad24052866eae59f25ecff12`)*
 - **Repro (`-O -B -W error`, zero bare `assert`s):**
   ```sh
-  /home/shahid/Projects/expedition/probes/gravity/.venv/bin/python -O -B -W error \
-    /home/shahid/Projects/expedition/probes/gravity/probe2_latch_outside_anchors_and_chirp.py
+  [REDACTED_SECRET:unix_home_path]/Projects/expedition/probes/gravity/.venv/bin/python -O -B -W error \
+    [REDACTED_SECRET:unix_home_path]/Projects/expedition/probes/gravity/probe2_latch_outside_anchors_and_chirp.py
   ```
 
 ### 3.1 Part A — Real-Data Gravity Latch & 5,000-Trial Permuted-Null Audit (126 Systems + SPARC→KiDS)
@@ -103,13 +103,13 @@ Repairs all 3 bugs in Session 1 `pair_20_block_00.py` (bounds-safe lag slicing, 
 ## 4. Probe 3 — Pure Zero-Float Exact-Rational Non-Affine Inertia & Morse-Index Box Certifier (`SEAM-04` / `ep-02`)
 
 - **Status:** **`VERIFIED` (`AUDIT-013R`, `exact`, `N1`)** — both `AUDIT-013` defects patched (real piecewise `fibral-rigidity#5` Hessian + strict R3/symmetry guards) + Box D ($\lambda_s = 0$ Yukawa boundary) added and independently verified (`check_011_gravity_reaudit_and_probe4.py`). *(Honest scope note from `AUDIT-013R`: for a black-box callable `M_eval`, a skew-symmetric matrix `[[1, t], [-t, 1]]` over a symmetric box `[-1/2, 1/2]` produces identical off-diagonal intervals `[-1/2, 1/2]`, so interval equality alone certifies symmetry only when the caller supplies a genuine symmetric evaluator or symbolic matrix structure.)*
-- **Script:** `/home/shahid/Projects/expedition/probes/gravity/probe3_nonaffine_inertia_box_certifier.py`
-- **Artifact:** `/home/shahid/Projects/expedition/probes/gravity/probe3_inertia_boxes_results.json`
+- **Script:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/probes/gravity/probe3_nonaffine_inertia_box_certifier.py`
+- **Artifact:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/probes/gravity/probe3_inertia_boxes_results.json`
 - **Canonical Payload SHA-256 (`sha256_canonical`):** `6d46734781a86a84ba86f980b5b31579a3da5111eaa21330d1cb1735d8a63efb` *(on-disk file SHA-256: `9fb40ac639f3c2b080e1a7523fd9461a66f873693942c6a09f9a98cdb7601968`)*
 - **Repro (`-I -O -B -W error`, 100% pure Python 3 stdlib — zero NumPy/SciPy/floats, zero bare `assert`s):**
   ```sh
   python3 -I -O -B -W error \
-    /home/shahid/Projects/expedition/probes/gravity/probe3_nonaffine_inertia_box_certifier.py
+    [REDACTED_SECRET:unix_home_path]/Projects/expedition/probes/gravity/probe3_nonaffine_inertia_box_certifier.py
   ```
 
 ### Method & Certified Results
@@ -133,13 +133,13 @@ Pure `fractions.Fraction` interval arithmetic (`QI`, with integer `math.isqrt` o
 ## 5. Probe 4 — Unified Witness-Map Operator, Tomita–Takesaki Modular Flow & Exact $16\times 16$ Zero-Float Lindblad Zeno Schur-Complement Theorem (`SEAM-09` / Portal 3)
 
 - **Status:** **`VERIFIED` (`AUDIT-018`, `exact` Parts A–B + `anchor` Part C, CONFIRMED `N2` cross-repo milestone)** — independently verified via symbolic SymPy $16\times 16$ GKSL & live `node` execution of `repos/fractals/witness-map/model.js` (`check_011_gravity_reaudit_and_probe4.py`).
-- **Script:** `/home/shahid/Projects/expedition/probes/gravity/probe4_witness_zeno_schur.py`
-- **Artifact:** `/home/shahid/Projects/expedition/probes/gravity/probe4_witness_zeno_results.json`
+- **Script:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/probes/gravity/probe4_witness_zeno_schur.py`
+- **Artifact:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/probes/gravity/probe4_witness_zeno_results.json`
 - **On-Disk Canonical SHA-256 (`sha256sum`):** `899d65178959d397a1121ec0a494dbe9cf6a5e7fd2ef2ecb29ef4f22b30c3451` *(compact-JSON SHA-256: `62764f0206a250aed0bf4878f33ada2a38110653fe14f41ea74334a3bdb93b43`)*
 - **Repro (`-I -O -B -W error`, 100% pure Python 3 stdlib — zero NumPy/SciPy, zero floats in Parts A & B, zero bare `assert`s):**
   ```sh
   python3 -I -O -B -W error \
-    /home/shahid/Projects/expedition/probes/gravity/probe4_witness_zeno_schur.py
+    [REDACTED_SECRET:unix_home_path]/Projects/expedition/probes/gravity/probe4_witness_zeno_schur.py
   ```
 
 ### 5.1 Part A — Exact Multipole Scaling, Dipole Cancellation & Huygens–Steiner DSW Mass-Quadrupole Split (Pure $\mathbb{Q}$ / $\mathbb{Q}(i)$)

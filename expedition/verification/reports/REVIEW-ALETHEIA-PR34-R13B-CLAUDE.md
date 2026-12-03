@@ -3,7 +3,7 @@
 - **Review ID:** `REVIEW-ALETHEIA-PR34-R13B-CLAUDE`
 - **Timestamp:** `2026-11-25T10:54Z`
 - **Reviewer Provenance:** Anthropic **Claude Code** (`claude 2.1.332`, `--strict-mcp-config --add-dir /tmp --tools Read,Grep,Glob,Bash --disallowedTools Edit,Write,NotebookEdit --permission-mode dontAsk --effort high`, strictly read-only, `PYTHONDONTWRITEBYTECODE=1`, `CUDA_VISIBLE_DEVICES=""`)
-- **Repository & Target Commit:** `/home/shahid/Projects/expedition/publish/aletheia-fix-lean-gates-v2/` — strict-FF branch `fix/lean4-rawstr-decide-native-and-gates-v2-canon` @ `bb594dd1daed8a9106a1cc03f0770bd582bac92c` atop `078d387a1153403ea436aefeb8fe157718e0e4ca` (`2 files, +213/-52`)
+- **Repository & Target Commit:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/aletheia-fix-lean-gates-v2/` — strict-FF branch `fix/lean4-rawstr-decide-native-and-gates-v2-canon` @ `bb594dd1daed8a9106a1cc03f0770bd582bac92c` atop `078d387a1153403ea436aefeb8fe157718e0e4ca` (`2 files, +213/-52`)
 - **Post-Review Repo Hygiene:** `git status --porcelain` verified empty (`HEAD bb594dd1daed8a9106a1cc03f0770bd582bac92c` untouched; `/tmp/r13b_rt_*` removed cleanly)
 - **Verdict:** **`APPROVE`** — Zero blocking issues. Verified `X1` (`!'"'`, `!!'"'`, `s!"{if !'}'...}"` live `rc=0` `[sorryAx]`) and `X2`–`X5` ALL closed cleanly by strictly `O(1)` `in_ident` state (`935` `isIdFirst`, `981` `isIdRest` exact Lean 4.36.0 parity), `178/178` `tests/run_all.py` OK (zero `test_02c` flake), `9/9` hardening tests OK, `0` new live `rc=0` bypasses, `0` FP on clean controls, linear-time scaling (`~112 ms` worst case at 20k repeats). Unlocks immediate strict-FF push to `Foundation-0/aletheia#34`!
 

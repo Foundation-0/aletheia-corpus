@@ -3,7 +3,7 @@
 - **Audit ID:** `AUDIT-191R4-GLM53`
 - **Timestamp:** `2026-11-25T10:47Z`
 - **Auditor Provenance:** Zhipu **GLM 5.3** (`zai-glm-5-3` via Mistral Vibe CLI `vibe 3.1.4`, `--trust --auto-approve --disabled-tools edit --disabled-tools write_file`, strictly read-only, `PYTHONDONTWRITEBYTECODE=1`, `CUDA_VISIBLE_DEVICES=""`)
-- **Target Track:** `/home/shahid/Projects/expedition/track-s91-transhistorical-k26-convergence/` (10 frozen files: 7 untouched R3 + 3 updated R4: `verify_s91_transhistorical_k26.py`, `test_s91_transhistorical_k26_r5.py`, `REPORT.md`)
+- **Target Track:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s91-transhistorical-k26-convergence/` (10 frozen files: 7 untouched R3 + 3 updated R4: `verify_s91_transhistorical_k26.py`, `test_s91_transhistorical_k26_r5.py`, `REPORT.md`)
 - **Post-Audit Track Hygiene:** Verified exact 10 untouched files (`0` subdirectories, `0` `__pycache__`, `0` changed SHAs, `0` `/tmp` leftovers, both `.json` files mode `0600`)
 - **Verdict:** **`VERIFIED`** — Exhaustive **`492/492` single-leaf re-signed tamper sweep rejected on BOTH `SEC` and `FR0` (`984/984`, `0` bypasses, `0` no-op mutations)**, proving the terminal constant-time `EXPECTED_PAYLOAD_SHA256` pin (`verify_s91_transhistorical_k26.py:87,999-1003`) catches all 5 prior range-only scalars (`init_err_q`, `live_cpu/gpu_rosen_discriminant_q`, `raw_rho_q`, `zero_deadband_chatter_switches: 9->10`) plus trailing-zero decimal strings (`53` pin-caught on both surfaces). Pre-`int()` 4,301-digit DoS rejected in `0.122 ms` (`INT_TOO_LARGE`); `#2645` Char-quote+`sorry` blocked (`LEAN4_TRUST_ESCAPE`, `0` FP on clean controls & frozen `.lean`); live 7-var poisoned-env `--check` passes `rc=0`; `9/9` `REPORT.md` §7 manifest exact; `--standalone | cmp` exact; `12/12 ×3 -I` bare `OK`.
 
@@ -13,7 +13,7 @@
 
 # AUDIT-191R4 — Clean-Room R4 Adversarial Delta Re-Audit (Read-Only) — FINAL
 
-**Target:** `/home/shahid/Projects/expedition/track-s91-transhistorical-k26-convergence/` (10 frozen files; R4 deltas: `verify_s91_transhistorical_k26.py`, `test_s91_transhistorical_k26_r5.py`, `REPORT.md`)
+**Target:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s91-transhistorical-k26-convergence/` (10 frozen files; R4 deltas: `verify_s91_transhistorical_k26.py`, `test_s91_transhistorical_k26_r5.py`, `REPORT.md`)
 **Method:** `PYTHONDONTWRITEBYTECODE=1`, `CUDA_VISIBLE_DEVICES=""`, `python3 -I -B` throughout, zero track writes. Receipts below are quoted verbatim from live session stdout.
 
 ---
@@ -37,7 +37,7 @@ entries=10 subdirs=0 pycache_pyc=0 hidden=0
 | `verify_s91_transhistorical_k26.py` | 1208 | 66671 | `3db63b7981dbc3185a86aa1c8b1d7833adf718194a8a516fae84e5db1c06a335` | OK |
 | `REPORT.md` | 154 | 26884 | `354675ca48af8fc95399ba367b42915b5a28f587a9c84bc9ce9c481cd662363c` | *(self)* OK |
 
-**REPORT.md §7 manifest parity: 9/9 companion rows exact (lines + bytes + SHA-256).** Permissions: `perm 600` on both `.json` files, live-observed twice. Lean binary: `/home/shahid/.local/bin/lean` → `Lean (version 4.36.0, x86_64-unknown-linux-gnu, commit 611c117..., Release)`.
+**REPORT.md §7 manifest parity: 9/9 companion rows exact (lines + bytes + SHA-256).** Permissions: `perm 600` on both `.json` files, live-observed twice. Lean binary: `[REDACTED_SECRET:unix_home_path]/.local/bin/lean` → `Lean (version 4.36.0, x86_64-unknown-linux-gnu, commit 611c117..., Release)`.
 
 ## 2. CLI Face & 3-Mode Test Parity — LIVE (call 1)
 

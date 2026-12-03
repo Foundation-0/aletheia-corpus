@@ -19,9 +19,9 @@ import sys
 import tempfile
 from typing import Any
 
-REPO = Path("/home/shahid/Projects/expedition/publish/bayt-al-hikma")
-DRAFT = Path("/home/shahid/Projects/expedition/symbiosis/wave3/bayt-al-hikma-review-closure/REPLY_AND_PR1_BODY_6011346623.md")
-CORP = Path("/home/shahid/Projects/expedition/symbiosis/wave3/repos/arabic")
+REPO = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/bayt-al-hikma")
+DRAFT = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/wave3/bayt-al-hikma-review-closure/REPLY_AND_PR1_BODY_6011346623.md")
+CORP = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/wave3/repos/arabic")
 EXPECTED_HEAD = "15d48261df82fe010a9731c6cc174001c34f9284"
 
 

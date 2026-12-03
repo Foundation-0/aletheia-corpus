@@ -12,8 +12,8 @@ Part C calibrates the exact N^3 CM amplification and 1/N^2 Zeno scaling against
 Foundation-0/fractals/witness-map/model.js constants and Foundation-0/gravity C-03.
 
 Run cleanly under:
-    python3 -I -B -W error /home/shahid/Projects/expedition/probes/gravity/probe4_witness_zeno_schur.py
-    python3 -I -O -B -W error /home/shahid/Projects/expedition/probes/gravity/probe4_witness_zeno_schur.py
+    python3 -I -B -W error [REDACTED_SECRET:unix_home_path]/Projects/expedition/probes/gravity/probe4_witness_zeno_schur.py
+    python3 -I -O -B -W error [REDACTED_SECRET:unix_home_path]/Projects/expedition/probes/gravity/probe4_witness_zeno_schur.py
 """
 
 from __future__ import annotations
@@ -1250,7 +1250,7 @@ def run_part_c_witness_map_calibration() -> Dict[str, Any]:
 
 
 def main() -> None:
-    out_path = Path("/home/shahid/Projects/expedition/probes/gravity/probe4_witness_zeno_results.json")
+    out_path = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/probes/gravity/probe4_witness_zeno_results.json")
     payload: Dict[str, Any] = {
         "probe": "probe4_witness_zeno_schur",
         "seam": "SEAM-09 / Portal 3 (witness-map unified operator + exact 16x16 Lindblad Zeno Schur complement)",

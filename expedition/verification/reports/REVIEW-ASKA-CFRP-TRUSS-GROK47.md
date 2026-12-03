@@ -3,7 +3,7 @@
 - **Report ID:** `REVIEW-ASKA-CFRP-TRUSS-GROK47`
 - **Date (UTC):** `2026-11-25T09:52Z`
 - **Reviewer Provenance:** xAI **Grok 4.7** (`grok-4.7`, `--reasoning-effort medium`, via `grok 1.0.92`, `--no-subagents`, strictly read-only, zero model/harness identity in prompt)
-- **Target Repo & Commit:** `/home/shahid/Projects/expedition/publish/aska-cfrp-truss-physical-fix` (`HEAD ae3bea3846150d6d3c469d9aea3a1ec093c8b9e9` vs `origin/main`, `8 files, +376/-41`)
+- **Target Repo & Commit:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/aska-cfrp-truss-physical-fix` (`HEAD ae3bea3846150d6d3c469d9aea3a1ec093c8b9e9` vs `origin/main`, `8 files, +376/-41`)
 - **Cross-Family Companion Review:** `REVIEW-ASKA-CFRP-TRUSS-GLMFLASH.md` (`APPROVE`, code/R4 leg) — **OVERRIDDEN BY GENUINE FREE-BODY EQUILIBRIUM & ISO 898-1 `A_s` CATCH BELOW**
 - **Verdict:** **`REQUEST_CHANGES`** (Pad-friction fix `77.34 -> 128.89 kN` & `12×8` ACI §17.8 failure `1.0266` verified exact; blocking error in `verify.py:707-713, 722-727` mixes non-conjugate free-body components `(T_ult=182.28, V_bar=127.60)` whose resultant is `222.50 kN != 180.45 kN`, plus M8×1.25 `A_s = 36.6 mm²` vs `0.75 A_g` and prose rounding sync)
 - **Repo Hygiene Post-Run:** `git status --porcelain` empty (`0` edits, `0` untracked files)

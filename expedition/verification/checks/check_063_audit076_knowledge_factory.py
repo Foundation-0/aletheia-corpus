@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Independent zero-shared-code verification & adversarial red-team for AUDIT-076.
 
-Target: /home/shahid/Projects/expedition/symbiosis/round8/arm5-langchain-knowledge-factory/
-Read-only sources: /home/shahid/Projects/expedition/symbiosis/round8/repos/langchain-knowledge-factory/
+Target: [REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/round8/arm5-langchain-knowledge-factory/
+Read-only sources: [REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/round8/repos/langchain-knowledge-factory/
 Zero bare asserts, zero floats in emitted JSON, 3-mode R4 deterministic.
 """
 
@@ -18,8 +18,8 @@ from typing import Any
 
 import sympy as sp
 
-ARM5_DIR = Path("/home/shahid/Projects/expedition/symbiosis/round8/arm5-langchain-knowledge-factory")
-SRC_DIR = Path("/home/shahid/Projects/expedition/symbiosis/round8/repos/langchain-knowledge-factory")
+ARM5_DIR = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/round8/arm5-langchain-knowledge-factory")
+SRC_DIR = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/round8/repos/langchain-knowledge-factory")
 
 
 def _load_mod(name: str, path: Path) -> Any:

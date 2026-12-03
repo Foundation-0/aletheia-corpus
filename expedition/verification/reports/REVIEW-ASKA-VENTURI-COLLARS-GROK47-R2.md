@@ -3,7 +3,7 @@
 - **Report ID:** `REVIEW-ASKA-VENTURI-COLLARS-GROK47-R2`
 - **Date (UTC):** `2026-11-25T10:02Z`
 - **Reviewer Provenance:** xAI **Grok 4.7** (`grok-4.7`, `--reasoning-effort medium`, via `grok 1.0.92`, `--no-subagents`, strictly read-only, zero model/harness identity in prompt)
-- **Target Repo & Commit:** `/home/shahid/Projects/expedition/publish/aska-venturi-collars-physical-fix` (`HEAD f91e8960c18bc7ff7f2d50df9acbfe4d27bc7430` vs `origin/main`, `8 files, +363/-44`)
+- **Target Repo & Commit:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/aska-venturi-collars-physical-fix` (`HEAD f91e8960c18bc7ff7f2d50df9acbfe4d27bc7430` vs `origin/main`, `8 files, +363/-44`)
 - **Prior Rounds:** `REVIEW-ASKA-VENTURI-COLLARS-GLMFLASH.md` (`APPROVE`), `REVIEW-ASKA-VENTURI-COLLARS-GROK47.md` (`REQUEST_CHANGES` — 3 prose/control mismatches)
 - **Verdict:** **`APPROVE`** (**DUAL CROSS-FAMILY `APPROVE`** complete — all 3 prior mismatches verified closed by live receipts!)
 - **Repo Hygiene Post-Run:** `git status --porcelain` empty (`0` edits, `0` untracked files, verified independently post-run)

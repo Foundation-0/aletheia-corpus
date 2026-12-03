@@ -9,7 +9,7 @@ Read both audit reports first, then fix ALL items cleanly (pure math / formal ve
    - Add `SPDX-License-Identifier: MIT` headers to all `.lean`, `.py`, `.toml`, and `.md` files (`lake-manifest.json` and `lean-toolchain` covered by `LICENSE`).
    - Remove `arXiv:2611.36584v1` and `3D-global.tex L2855` everywhere (Peer B M1 + Peer A H2).
    - Remove all internal tracking/methodology IDs from all prose/comments/headers/output: `"STRIKE-3"`, `"track-s246-bruhat-tits-kjet-bregman"`, `"R5"` (in prose; keep the filename `test_strike3_r5.py`), `"Law-4"`, `"N0"`/`"N1"`/`"N1+"`/`"N2"` internal grading jargon, `"E1-E6"`. Keep the Lean library name `Strike3` (`Strike3.lean`, `Strike3/*.lean`, `lakefile.toml`) intact so `lake build` and `--allow-project-import Strike3` work identically.
-   - Zero `/home/...`, zero `$HOME/...`, zero model/vendor/CLI names in any file.
+   - Zero `[REDACTED_SECRET:unix_home_path]`, zero `$HOME/...`, zero model/vendor/CLI names in any file.
 
 2. **Lean Mathematical & Formal Rigor Fixes (Peer A H2, M1, M3, M5, L3, L4):**
    - **H2 (`Strike3/WaterWaveJets.lean`, `Strike3/NonVacuity.lean`, `verify_strike3.py`, `STRIKE3_RECEIPT.md`):** Do NOT claim to refute an unformalized external lemma. Reframe `lem_hw_quadratic_resonance_counterexample` honestly as a sharpness witness showing the constant-1 inequality `min(r1, r2) <= r1 + r2 - r3` (which holds when `r3 <= min(r1, r2)`) fails outside that regime at `r1 = r2 = 1, r3^2 = 2` (bracketed rationally by `7/5` and `10/7`).

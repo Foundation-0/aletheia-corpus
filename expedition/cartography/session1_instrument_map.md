@@ -1,6 +1,6 @@
 # Session 1 Cartography: Sensory Limits, Ten-Form Atlas, Operator/Sheaf Formalisms & Instrument Blueprints
 
-- **Source Directory:** `/home/shahid/gemini-sessions/gemini-session-488274c3e0040dac/`
+- **Source Directory:** `[REDACTED_SECRET:unix_home_path]/gemini-sessions/gemini-session-488274c3e0040dac/`
 - **Transcript:** `session_verbatim_transcript.md` (34 pairs, 68 turns, 3,465 lines, 238,256 bytes)
 - **Formulas:** `formulas_verbatim.json` (818 extracted math elements = **515 unique/original** in Pairs 19–30, 33 + **303 duplicates** re-rendered inside Pair 32's self-export code block; zero mismatches)
 - **Code Blocks:** `code_blocks/` (31 files = **16 distinct blocks** in Pairs 19–29 + 14 fragmented/duplicated artifacts of Pair 32's Python export script + `pair_32_block_14.txt` = exact 114,704-byte UTF-8 JSON export `session_raw_verbatim_export.json` covering active-context turns 1–41 / Pairs 12–32, SHA-256 `0278e1396aebbe6f3fd639577c4c72f72a24215fe4d6ae4ae6fe48fa9b6eb63f`)

@@ -43,10 +43,10 @@ from typing import Any
 
 import sympy as sp
 
-DBN_REPO = Path("/home/shahid/Projects/expedition/symbiosis/round4/repos/judegomila-dbn-audit")
-ZETA_REPO = Path("/home/shahid/Projects/expedition/symbiosis/round4/repos/judegomila-zeta-explorer")
-ARM_DIR = Path("/home/shahid/Projects/expedition/symbiosis/round4/judegomila-zeta-dbn")
-ALETHEIA_DIR = Path("/home/shahid/Projects/expedition/publish/aletheia")
+DBN_REPO = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/round4/repos/judegomila-dbn-audit")
+ZETA_REPO = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/round4/repos/judegomila-zeta-explorer")
+ARM_DIR = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/round4/judegomila-zeta-dbn")
+ALETHEIA_DIR = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/aletheia")
 
 EXPECTED_DBN_SHA = "a74738deb6d5e0f76887cb36901da08b68dca705"
 EXPECTED_ZETA_SHA = "694eb35f9144ad223d6f8a6afa7398a116146b1b"

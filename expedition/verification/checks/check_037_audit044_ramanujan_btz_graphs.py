@@ -34,10 +34,10 @@ from sympy.polys.rings import ring
 from sympy.polys.ring_series import rs_mul, rs_pow
 
 CERT_PATH = Path(
-    "/home/shahid/Projects/expedition/symbiosis/round4/ramanujan-btz-graphs/"
+    "[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/round4/ramanujan-btz-graphs/"
     "ramanujan_btz_graphs_certificate.json"
 )
-FLT_REPO = Path("/home/shahid/Projects/expedition/symbiosis/round3/repos/anthropics-flt")
+FLT_REPO = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/round3/repos/anthropics-flt")
 
 
 def must(cond: bool, msg: str) -> None:

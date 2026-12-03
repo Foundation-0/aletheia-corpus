@@ -2,7 +2,7 @@
 
 - **Date:** 2026-11-25T08:56Z
 - **Reviewer:** Zhipu **GLM 5.3 Flash** (`zai-glm-5-3-flash` via `vibe 3.1.4`, strictly read-only, `PYTHONDONTWRITEBYTECODE=1`, `git status` clean)
-- **Target:** `/home/shahid/Projects/expedition/publish/siliconcordat-loom-hardening/` (`HEAD d2b602d7e998a86c54b16e999cefb51ab68f3e20`, `4 files, +250/-13`)
+- **Target:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/siliconcordat-loom-hardening/` (`HEAD d2b602d7e998a86c54b16e999cefb51ab68f3e20`, `4 files, +250/-13`)
 - **Verdict:** **`APPROVE`** — Live `23/23` unit tests OK across default & `-O`, `9/9` `-W error`, plus 48 live adversarial probes (300 framing fuzz cases, 31 manifest bypass attempts, edge-case `NaN`/`Inf`/`bool`/empty/bad-bank-size vectors — **all rejected fail-closed**). Confirmed non-vacuous per-bank RMSNorm bleed test (`perbank_slot_on_norm > 1.0`, global bleed `> 0.15`, per-bank bleed `== 0.0`, live global-norm mutation killed), 128-bit `CAPABILITY_TAG_HEX_LEN = 32` + JSON array framing `[manifest_hash, z_idx, z, mask]`, docs/05 consistency, and zero bare asserts. Two minor non-blocking nits noted.
 
 ---

@@ -34,7 +34,7 @@ from typing import Any
 
 import sympy as sp
 
-ROOT = pathlib.Path("/home/shahid/Projects/expedition")
+ROOT = pathlib.Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition")
 ARM4 = ROOT / "symbiosis" / "round6" / "arm4-weight-iteration"
 REPO = ROOT / "symbiosis" / "round6" / "repos" / "warp-drive"
 HTML_4B = ROOT / "symbiosis" / "round5" / "repos" / "qwen-neuron-map-site" / "4b.html"

@@ -3,7 +3,7 @@
 - **Report ID:** `REVIEW-SILICONCORDAT-EXO-GLMFLASH`
 - **Date (UTC):** `2026-11-25T09:47Z`
 - **Reviewer Provenance:** Zhipu **GLM 5.3 Flash** (`zai-glm-5-3-flash` via Mistral Vibe CLI `3.1.4`, strictly read-only, zero model/harness identity in prompt)
-- **Target Repo & Commit:** `/home/shahid/Projects/expedition/publish/siliconcordat-exo-ledger-hardening` (`HEAD 17c80e821784488a519aa03d5db0dbf484f5fc1d` vs `origin/main`, `2 files, +351/-37`)
+- **Target Repo & Commit:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/siliconcordat-exo-ledger-hardening` (`HEAD 17c80e821784488a519aa03d5db0dbf484f5fc1d` vs `origin/main`, `2 files, +351/-37`)
 - **Cross-Family Status:** Leg 1 (`APPROVE`) — awaiting POSIX-locking/durability leg `REVIEW-SILICONCORDAT-EXO-GROK47.md`
 - **Verdict:** **`APPROVE`**
 - **Repo Hygiene Post-Run:** `git status --porcelain` empty (`0` edits, `0` untracked files)

@@ -1,8 +1,8 @@
 # COLLAB-CLAUDE-S107-S108-CS08-PREFLIGHT — `PREREG-S107` & `PREREG-S108` `CS-08`, `BPB` Gauge, & Experimental-Control Red-Team Audit
 
 - **Targets:**
-  - `/home/shahid/Projects/expedition/notes/sphere_pi_forces_2026_11_25/PREREG_S107_NATIVE_HYPERSPHERE_TRANSFORMER.md` (`89` lines)
-  - `/home/shahid/Projects/expedition/notes/sphere_pi_forces_2026_11_25/PREREG_S108_TOKENIZER_CROSS_POLLINATION_INKLING_LOOP.md` (`100` lines)
+  - `[REDACTED_SECRET:unix_home_path]/Projects/expedition/notes/sphere_pi_forces_2026_11_25/PREREG_S107_NATIVE_HYPERSPHERE_TRANSFORMER.md` (`89` lines)
+  - `[REDACTED_SECRET:unix_home_path]/Projects/expedition/notes/sphere_pi_forces_2026_11_25/PREREG_S108_TOKENIZER_CROSS_POLLINATION_INKLING_LOOP.md` (`100` lines)
 - **Date (UTC):** `2026-11-25`
 - **External Provenance:** Claude Code CLI `2.1.332` (`claude -p`, `--effort medium`, `--tools "Read,Grep,Glob"`, two clean single-file read-only passes, zero model/harness identity in prompts)
 - **Verdicts:**

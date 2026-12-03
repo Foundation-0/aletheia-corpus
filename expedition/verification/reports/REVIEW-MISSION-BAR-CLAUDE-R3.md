@@ -3,7 +3,7 @@
 - **Report ID:** `REVIEW-MISSION-BAR-CLAUDE-R3`
 - **Date (UTC):** `2026-11-25T09:20Z`
 - **Reviewer Provenance:** Anthropic **Claude Code** (`claude 2.1.332`, `--effort high`, `--tools "Read,Grep,Glob,Bash" --disallowedTools "Edit,Write,NotebookEdit"`, strictly read-only, zero model/harness identity in prompt)
-- **Target Repo & Commit:** `/home/shahid/Projects/expedition/publish/proven-commons-mission-bar-hardening` (`HEAD 88f0a7528c60330e68b77fa18d65a13e707fecab` vs `origin/main @ 7a9e13a`)
+- **Target Repo & Commit:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/proven-commons-mission-bar-hardening` (`HEAD 88f0a7528c60330e68b77fa18d65a13e707fecab` vs `origin/main @ 7a9e13a`)
 - **Prior Rounds:** `REVIEW-MISSION-BAR-ML4.md` (`APPROVE`), `REVIEW-MISSION-BAR-CLAUDE.md` (`REQUEST_CHANGES` — B1/B2), `REVIEW-MISSION-BAR-CLAUDE-R2.md` (`REQUEST_CHANGES (small)` — R1–R4)
 - **Verdict:** **`APPROVE`** (with one non-blocking pre-existing follow-up to file)
 - **Repo Hygiene Post-Run:** `git status --porcelain` empty (`0` edits, `0` untracked files; `/tmp` scratch deleted)

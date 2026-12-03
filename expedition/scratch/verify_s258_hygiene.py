@@ -4,7 +4,7 @@ import hashlib
 import os
 from pathlib import Path
 
-TRACK = Path("/home/shahid/Projects/expedition/track-s258-silicon-conductive-medium")
+TRACK = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s258-silicon-conductive-medium")
 BAD_EXTS = {".pyc", ".pyo", ".npy", ".npz", ".pkl", ".pt", ".pth", ".bin", ".safetensors", ".so", ".o", ".a", ".gguf"}
 
 files_checked = 0
@@ -41,13 +41,13 @@ print("HYGIENE_PASS")
 
 print("\n=== FINAL RECEIPT SHA-256 ===")
 TARGETS = [
-    Path("/home/shahid/Projects/expedition/verification/reports/S258_Q126_ARM1_R2_BLIND_AUDIT_SUMMARY.md"),
-    Path("/home/shahid/Projects/expedition/track-s258-silicon-conductive-medium/STAGE1_SUMMARY.md"),
-    Path("/home/shahid/Projects/expedition/verification/AUDIT_LOG.md"),
-    Path("/home/shahid/Projects/expedition/cartography/EXPERIMENTATION_QUEUE.md"),
-    Path("/home/shahid/Projects/expedition/cartography/UNLOCK_FRONTIER.md"),
-    Path("/home/shahid/Projects/expedition/scratch/COMMENT_SILISENSE_19.md"),
-    Path("/home/shahid/Projects/expedition/scratch/COMMENT_OPTIFAB_28.md"),
+    Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/verification/reports/S258_Q126_ARM1_R2_BLIND_AUDIT_SUMMARY.md"),
+    Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s258-silicon-conductive-medium/STAGE1_SUMMARY.md"),
+    Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/verification/AUDIT_LOG.md"),
+    Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/cartography/EXPERIMENTATION_QUEUE.md"),
+    Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/cartography/UNLOCK_FRONTIER.md"),
+    Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/COMMENT_SILISENSE_19.md"),
+    Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/COMMENT_OPTIFAB_28.md"),
 ]
 for p in TARGETS:
     h = hashlib.sha256(p.read_bytes()).hexdigest()

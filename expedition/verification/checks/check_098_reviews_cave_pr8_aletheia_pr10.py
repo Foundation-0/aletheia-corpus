@@ -23,9 +23,9 @@ import warnings
 
 import numpy as np
 
-CAVE_REPO = pathlib.Path("/home/shahid/Projects/expedition/publish/cave-pr8")
+CAVE_REPO = pathlib.Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/cave-pr8")
 STUDY = CAVE_REPO / "verification" / "outside" / "continuum-four-transformations"
-REVIEWS = pathlib.Path("/home/shahid/Projects/expedition/symbiosis/stream/reviews")
+REVIEWS = pathlib.Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/stream/reviews")
 CAVE_REV = REVIEWS / "CAVE_PR8_REVIEW.md"
 ALETHEIA_REV = REVIEWS / "ALETHEIA_PR10_TECHNICAL_REVIEW.md"
 EMPIRICAL_MD = REVIEWS / "aletheia_pr10_EMPIRICAL_CLAIMS.md"

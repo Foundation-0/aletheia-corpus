@@ -4,8 +4,8 @@
 - **Date:** 2026-11-25
 - **External Collaborator Provenance:** xAI Grok 4.7 (`grok-4.7` Part 1 + `grok-4.7-build-fast` `--reasoning-effort low` Part 2 continuation on shared read-only session `01a2128a-525e-7c00-8963-9ccddc06135f` via Grok CLI `1.0.92`, zero-model-pollution clean-room prompt per `SOP-11`)
 - **Targets Audited:**
-  - `/home/shahid/Projects/expedition/notes/sphere_pi_forces_2026_11_25/PREREG_S110_GEOSPHERE_PLANETARY_ARCHITECTURE.md`
-  - `/home/shahid/Projects/expedition/notes/sphere_pi_forces_2026_11_25/PREREG_S109_AMENDMENT2_GEODYNAMIC_TERRACORE.md`
+  - `[REDACTED_SECRET:unix_home_path]/Projects/expedition/notes/sphere_pi_forces_2026_11_25/PREREG_S110_GEOSPHERE_PLANETARY_ARCHITECTURE.md`
+  - `[REDACTED_SECRET:unix_home_path]/Projects/expedition/notes/sphere_pi_forces_2026_11_25/PREREG_S109_AMENDMENT2_GEODYNAMIC_TERRACORE.md`
 - **Verdict:** **`PRUNE_SHELLS_BEFORE_GPU`**
 
 ---

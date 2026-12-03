@@ -3,7 +3,7 @@
 - **Report ID:** `REVIEW-MCPROOF-PR3-CLAUDE`
 - **Date (UTC):** `2026-11-25T09:58Z`
 - **Reviewer Provenance:** Anthropic **Claude Code** (`claude 2.1.332`, `--strict-mcp-config --add-dir /tmp --effort medium`, strictly read-only, zero model/harness identity in prompt)
-- **Target Repo & Commit:** `/home/shahid/Projects/expedition/publish/mcproof-pr3-r12-hardening` (`HEAD 116789ccae4166f76ec61341ad13a03a8f9f55da` vs `origin/feat/formal-verification-mde-v0.1`, `5 files, +819/-76`)
+- **Target Repo & Commit:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/mcproof-pr3-r12-hardening` (`HEAD 116789ccae4166f76ec61341ad13a03a8f9f55da` vs `origin/feat/formal-verification-mde-v0.1`, `5 files, +819/-76`)
 - **Cross-Family Companion Status:** Leg 1 (`APPROVE`) — awaiting Hermes Agent leg `REVIEW-MCPROOF-PR3-HERMES.md`
 - **Verdict:** **`APPROVE`** (Zero fail-open holes; every hardening claim held under live probes including `#2649` `Char := '"'` / `r#" " "#` / `s!"..."` / `«a"b»` / `«/-»` / `«--»` `soko` handoff; `9/9 OK ×3` `-I` modes; note: bare `pytest` wasn't on system PATH so `test_candidate_confinement.py` wasn't re-run here, previously verified `7/7 passed` in venv)
 - **Repo Hygiene Post-Run:** `git status --porcelain` empty (`0` edits, `0` untracked files)

@@ -1,13 +1,13 @@
 Work strictly as ONE agent; NEVER invoke workflow/subagent tools.
 You are an independent adversarial scientific & code auditor performing a blinded verification review.
 Read-only inspection ONLY (NEVER modify files or run shell commands). Read all files below in parallel batches so you inspect ALL code, tests, verdicts, and report thoroughly:
-1. /home/shahid/Projects/expedition/track-s258-silicon-conductive-medium/arm1_bitwise_cascade/exact_q_cascade_oracle.py
-2. /home/shahid/Projects/expedition/track-s258-silicon-conductive-medium/arm1_bitwise_cascade/bitwise_cascade.c
-3. /home/shahid/Projects/expedition/track-s258-silicon-conductive-medium/arm1_bitwise_cascade/run_arm1_bitwise_cascade.py
-4. /home/shahid/Projects/expedition/track-s258-silicon-conductive-medium/arm1_bitwise_cascade/test_arm1_bitwise_cascade.py
-5. /home/shahid/Projects/expedition/track-s258-silicon-conductive-medium/arm1_bitwise_cascade/ARM1_VERDICT.json
-6. /home/shahid/Projects/expedition/track-s258-silicon-conductive-medium/arm1_bitwise_cascade/ARM1_REPORT.md
-(And inspect key sections of /home/shahid/Projects/expedition/track-s258-silicon-conductive-medium/arm1_bitwise_cascade/ARM1_RESULTS.json to verify numerical fidelity.)
+1. [REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s258-silicon-conductive-medium/arm1_bitwise_cascade/exact_q_cascade_oracle.py
+2. [REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s258-silicon-conductive-medium/arm1_bitwise_cascade/bitwise_cascade.c
+3. [REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s258-silicon-conductive-medium/arm1_bitwise_cascade/run_arm1_bitwise_cascade.py
+4. [REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s258-silicon-conductive-medium/arm1_bitwise_cascade/test_arm1_bitwise_cascade.py
+5. [REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s258-silicon-conductive-medium/arm1_bitwise_cascade/ARM1_VERDICT.json
+6. [REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s258-silicon-conductive-medium/arm1_bitwise_cascade/ARM1_REPORT.md
+(And inspect key sections of [REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s258-silicon-conductive-medium/arm1_bitwise_cascade/ARM1_RESULTS.json to verify numerical fidelity.)
 
 Audit checklist (report PASS/FAIL per item with exact file:line citations):
 1. Exact-Q Oracle Integrity: Strictly `fractions.Fraction`/`int`, zero floats, zero bare `assert`s, non-vacuous Series-Parallel variance dilution, impedance-ladder latency, and bit-pack round-trip proofs?

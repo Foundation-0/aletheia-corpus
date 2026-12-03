@@ -23,7 +23,7 @@ _spec = importlib.util.spec_from_loader("worker_radar", _loader)
 radar = importlib.util.module_from_spec(_spec)
 _loader.exec_module(radar)
 
-QWEN_SCRIPT = "/home/test/.local/share/mise/installs/qwen/latest/node_modules/@qwen-code/qwen-code/cli-entry.js"
+QWEN_SCRIPT = "[REDACTED_SECRET:unix_home_path]/.local/share/mise/installs/qwen/latest/node_modules/@qwen-code/qwen-code/cli-entry.js"
 
 
 def make_proc(root, pid, comm, argv, ppid=1, utime=100, stime=50, starttime=1000,
@@ -79,7 +79,7 @@ class TestClassify(unittest.TestCase):
         self.assertEqual(radar.classify(["claude", "--model", "sonnet"]), ("claude", "tui"))
 
     def test_claude_native_mise_path(self):
-        argv = ["/home/test/.local/share/mise/installs/claude/latest/claude", "--effort", "high"]
+        argv = ["[REDACTED_SECRET:unix_home_path]/.local/share/mise/installs/claude/latest/claude", "--effort", "high"]
         self.assertEqual(radar.classify(argv), ("claude", "tui"))
 
     def test_qwen_node_hosted_headless(self):
@@ -90,16 +90,16 @@ class TestClassify(unittest.TestCase):
         self.assertEqual(radar.classify(["node", QWEN_SCRIPT]), ("qwen", "tui"))
 
     def test_vibe_uv_python_hosted(self):
-        argv = ["/home/test/.local/share/uv/tools/mistral-vibe/bin/python",
-                "/home/test/.local/share/uv/tools/mistral-vibe/bin/vibe", "--model", "mistral-large"]
+        argv = ["[REDACTED_SECRET:unix_home_path]/.local/share/uv/tools/mistral-vibe/bin/python",
+                "[REDACTED_SECRET:unix_home_path]/.local/share/uv/tools/mistral-vibe/bin/vibe", "--model", "mistral-large"]
         self.assertEqual(radar.classify(argv), ("vibe", "tui"))
 
     def test_muse(self):
-        argv = ["/home/test/.local/share/mise/installs/muse/latest/muse", "--model", "muse-x", "-p", "go"]
+        argv = ["[REDACTED_SECRET:unix_home_path]/.local/share/mise/installs/muse/latest/muse", "--model", "muse-x", "-p", "go"]
         self.assertEqual(radar.classify(argv), ("muse", "worker"))
 
     def test_opencode_run_is_worker(self):
-        argv = ["node", "/home/test/.local/share/mise/installs/opencode/latest/bin/opencode", "run", "-m", "anthropic/claude"]
+        argv = ["node", "[REDACTED_SECRET:unix_home_path]/.local/share/mise/installs/opencode/latest/bin/opencode", "run", "-m", "anthropic/claude"]
         self.assertEqual(radar.classify(argv), ("opencode", "worker"))
 
     def test_opencode_serve_is_daemon(self):

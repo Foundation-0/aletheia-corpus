@@ -25,7 +25,7 @@ Independently verifies using SymPy, independent Q(sqrt(2)) arithmetic, direct E_
   5. Expanded-radius R2_cutoff=12 check & exact C4=912 verification & Cartan determinant verification.
 
 Run under all 3 R4 modes (using gravity venv for SymPy):
-  VENV=/home/shahid/Projects/expedition/probes/gravity/.venv/bin/python
+  VENV=[REDACTED_SECRET:unix_home_path]/Projects/expedition/probes/gravity/.venv/bin/python
   "$VENV" -B check_009_e8_spinor_fold.py
   "$VENV" -O -B check_009_e8_spinor_fold.py
   "$VENV" -B -W error check_009_e8_spinor_fold.py
@@ -41,13 +41,13 @@ import random
 import sys
 import sympy as sp
 
-sys.path.insert(0, "/home/shahid/Projects/expedition/probes/fractals")
-sys.path.insert(0, "/home/shahid/Projects/expedition/verification/checks")
+sys.path.insert(0, "[REDACTED_SECRET:unix_home_path]/Projects/expedition/probes/fractals")
+sys.path.insert(0, "[REDACTED_SECRET:unix_home_path]/Projects/expedition/verification/checks")
 
 import verify_e8_spinor_fold as ve8
 from check_006_fractals_deliverables import Qs2
 
-FRAC_DIR = Path("/home/shahid/Projects/expedition/probes/fractals")
+FRAC_DIR = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/probes/fractals")
 
 
 def require(cond: bool, msg: str) -> None:

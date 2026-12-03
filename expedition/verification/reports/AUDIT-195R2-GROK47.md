@@ -1,6 +1,6 @@
 # AUDIT-195R2-GROK47 — Track S95 R2 Surgical Delta Verification
 
-- **Target:** `/home/shahid/Projects/expedition/track-s95-aletheia-specialist-foundry/` (12 frozen files)
+- **Target:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s95-aletheia-specialist-foundry/` (12 frozen files)
 - **Date (UTC):** `2026-11-25`
 - **External Provenance:** `grok-4.7-build-fast` via xAI Grok CLI `1.0.92` (`--reasoning-effort low`, read-only, CPU-only, zero model/harness identity in prompt) — cross-family closure complementing R1 `AUDIT-195-GLM53` (`zai-glm-5-3`)!
 - **Verdict:** **`VERIFIED`**

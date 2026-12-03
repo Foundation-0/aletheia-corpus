@@ -17,8 +17,8 @@ import sys
 
 import sympy as sp
 
-WORK_DIR = "/home/shahid/Projects/expedition/symbiosis/wave3/bayt-al-hikma-arabic-lexicon"
-CORPUS_DIR = "/home/shahid/Projects/expedition/symbiosis/wave3/repos/arabic"
+WORK_DIR = "[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/wave3/bayt-al-hikma-arabic-lexicon"
+CORPUS_DIR = "[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/wave3/repos/arabic"
 
 EXPECTED_FILES = (
     "arabic_lexicon_oracle.py",

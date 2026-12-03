@@ -32,7 +32,7 @@ Audit 007: Independent Zero-Shared-Code Adversarial Verification of gravity-prob
         formula, Descartes cross-check on interior points, and wider `z["box"]` test!)
 
 Run under all 3 R4 modes with gravity venv python:
-  VENV=/home/shahid/Projects/expedition/probes/gravity/.venv/bin/python
+  VENV=[REDACTED_SECRET:unix_home_path]/Projects/expedition/probes/gravity/.venv/bin/python
   "$VENV" -B check_007_gravity_probes.py
   "$VENV" -O -B check_007_gravity_probes.py
   "$VENV" -B -W error check_007_gravity_probes.py
@@ -50,17 +50,17 @@ import sys
 import numpy as np
 import sympy as sp
 
-sys.path.insert(0, "/home/shahid/Projects/expedition/probes/gravity")
-sys.path.insert(0, "/home/shahid/Projects/expedition/verification/checks")
+sys.path.insert(0, "[REDACTED_SECRET:unix_home_path]/Projects/expedition/probes/gravity")
+sys.path.insert(0, "[REDACTED_SECRET:unix_home_path]/Projects/expedition/verification/checks")
 
 import probe1_aest_helmholtz_closure as p1
 import probe2_latch_outside_anchors_and_chirp as p2
 import probe3_nonaffine_inertia_box_certifier as p3
 from check_003_seam01_ropt import Qi, hermitian_inertia_descartes
 
-PROBES_DIR = Path("/home/shahid/Projects/expedition/probes/gravity")
-GRAVITY_REPO = Path("/home/shahid/Projects/expedition/repos/gravity")
-POINT_CHARGES_DIR = Path("/home/shahid/Projects/expedition/repos/point-charges/certificates")
+PROBES_DIR = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/probes/gravity")
+GRAVITY_REPO = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/repos/gravity")
+POINT_CHARGES_DIR = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/repos/point-charges/certificates")
 
 
 def require(cond: bool, msg: str) -> None:

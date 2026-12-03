@@ -1,6 +1,6 @@
 # Session 2 Cartography: Formal Verification Consolidation, TCB Architecture & Indefinite Quadratic-Form / Chimeric Rank Bounds
 
-- **Source Directory:** `/home/shahid/gemini-sessions/20261120-155823_2cf295ad46d56eb5_formal-verification-consolidation/`
+- **Source Directory:** `[REDACTED_SECRET:unix_home_path]/gemini-sessions/20261120-155823_2cf295ad46d56eb5_formal-verification-consolidation/`
 - **Transcript:** `session_verbatim_transcript.md` (7 pairs, 14 turns, 796 lines, 51,513 bytes)
 - **Formulas:** `formulas_verbatim.json` (176 math elements across Pairs 2–6; 2 display equations: `F[62]` in Pair 5, `F[96]` in Pair 6; zero mismatches)
 - **Code Blocks:** `code_blocks/` (2 distinct executable/config blocks):

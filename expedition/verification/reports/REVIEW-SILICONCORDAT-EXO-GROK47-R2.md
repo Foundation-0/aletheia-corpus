@@ -3,7 +3,7 @@
 - **Review ID:** `REVIEW-SILICONCORDAT-EXO-GROK47-R2`
 - **Timestamp:** `2026-11-25T10:15Z`
 - **Reviewer Provenance:** xAI **Grok 4.7** (`grok-4.7`, `--reasoning-effort medium`, via `grok 1.0.92`, `--no-subagents --disallowed-tools search_replace`, strictly read-only, `PYTHONDONTWRITEBYTECODE=1`, `CUDA_VISIBLE_DEVICES=""`)
-- **Repository & Target Commit:** `/home/shahid/Projects/expedition/publish/siliconcordat-exo-ledger-hardening/` — branch `fix/ledger-locked-fsync-append` @ `d064bedeb207dc31e7174464ec49ba193ef44b4f` vs `origin/main` (`37def77`, `2 files, +733/-38`, `src/exo/gate.py` 0 diff lines)
+- **Repository & Target Commit:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/siliconcordat-exo-ledger-hardening/` — branch `fix/ledger-locked-fsync-append` @ `d064bedeb207dc31e7174464ec49ba193ef44b4f` vs `origin/main` (`37def77`, `2 files, +733/-38`, `src/exo/gate.py` 0 diff lines)
 - **Post-Review Repo Hygiene:** `git status --porcelain` verified empty (`HEAD d064bedeb207dc31e7174464ec49ba193ef44b4f` untouched)
 - **Verdict:** **`APPROVE`** (**DUAL CROSS-FAMILY `APPROVE` COMPLETE** alongside `REVIEW-SILICONCORDAT-EXO-GLMFLASH.md` — ready for public Ready PR push!)
 

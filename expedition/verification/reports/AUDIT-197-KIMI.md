@@ -3,7 +3,7 @@
 - **Audit ID:** `AUDIT-197-KIMI`
 - **Timestamp:** `2026-11-25T10:51Z`
 - **Auditor Provenance:** Moonshot **Kimi K3.1 Pro** (`opencode-go/kimi-k3.1-pro` via `opencode v2.4.1`, strictly read-only, `PYTHONDONTWRITEBYTECODE=1`, `CUDA_VISIBLE_DEVICES=""`)
-- **Target Track:** `/home/shahid/Projects/expedition/track-s97-recursive-weight-space-hill-climb/` (11 frozen files; `REPORT.md` SHA `3161ffa3653391e838b550c64ff6e37145b66f56cd0058f37d947f64a25ce994`)
+- **Target Track:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s97-recursive-weight-space-hill-climb/` (11 frozen files; `REPORT.md` SHA `3161ffa3653391e838b550c64ff6e37145b66f56cd0058f37d947f64a25ce994`)
 - **Post-Audit Track Hygiene:** Verified exact 11 untouched files (`0` subdirectories, `0` `__pycache__`, all 3 JSONs `0600`; `/tmp/opencode/audit197_work` cleaned by router immediately post-audit)
 - **Auditor Verbatim Verdict:** **`FALSIFIED` (strict frozen-manifest standard — SOLE REAL TRACK DEFECT IS A 2-HEX-CHAR TYPO IN `REPORT.md:101`!)**
   - **Confirmed live by router:** `REPORT.md:101` prints `verify_s97_wse_hc.py` SHA-256 as `...478d80a8...` whereas the true file digest is `03b3648a6303b3c9429c4478d78a8fb00561ab09bfc939d5379de465d86b3988` (`...478d78a8...`).

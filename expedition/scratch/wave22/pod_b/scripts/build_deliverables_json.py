@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-POD_B = Path("/home/shahid/Projects/expedition/scratch/wave22/pod_b")
+POD_B = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/wave22/pod_b")
 RAW = POD_B / "raw"
 
 

@@ -19,7 +19,7 @@ The current local time is: 2026-11-27T03:26:01-06:00.
 
 #### 1. New Hard Rule Codified Immediately (`rl-noclude-audit` `#4477`, 100% Gemini)
 - **Permanent Policy:** **NEVER route any Claude model (hosted or standalone `claude -p`) to RL, post-training, ES/`LoRA-ES`, quantization, model-architecture, or inference-stack work or audits.** All RL/inference work and external verification now routes strictly to Gemini + non-Claude external families (`muse`, `vibe` [`mistral-large-4-0`, `zai-glm-5-3`, `deepseek-v4-1-flash`], `qwen4-max`, `hermes`, and `grok-4.7` once reset).
-- `rl-noclude-audit` (`gemini-4-hydrogen-xhigh`) is updating [AGENTS.md](file:///home/shahid/.gemini/config/plugins/aletheia-research/rules/AGENTS.md) (`< 24 KB`), [SKILL.md](file:///home/shahid/.gemini/config/plugins/aletheia-research/skills/aletheia-research/SKILL.md), and `profiles/{council-router,probe,verifier}.md` with `3× -I` + `audit-check` + `agy plugin validate --strict`.
+- `rl-noclude-audit` (`gemini-4-hydrogen-xhigh`) is updating [AGENTS.md](file://[REDACTED_SECRET:unix_home_path]/.gemini/config/plugins/aletheia-research/rules/AGENTS.md) (`< 24 KB`), [SKILL.md](file://[REDACTED_SECRET:unix_home_path]/.gemini/config/plugins/aletheia-research/skills/aletheia-research/SKILL.md), and `profiles/{council-router,probe,verifier}.md` with `3× -I` + `audit-check` + `agy plugin validate --strict`.
 
 ---
 
@@ -67,7 +67,7 @@ Run /swarm board (default shortcut alt+s) to open the live board.
 - **Laminar Mid-Stack vs Edge & `Q73d` SVD-4 Init:**
   - `B2_MidStack` beat iso-$d/P$ `B3_EdgeOnly` on `3/3` seeds (`0.4753` vs `0.4944`, `p_item = 0.0001`, WT2 `+0.0335` vs `+0.0566`), and parameter-free `B4_InvCurvature` beat uniform `B1` (`+0.0519` vs `+0.0372`, WT2 `+0.0610` vs `+0.0768`).
   - `D1` (`Q73d` SVD-4 init + ES) posted the **strongest raw 4-update numbers overall** (**`0.4727` GT NLL, `10.16%` Pass@1, `+0.0315` WT2 drift**; zero-shot `D0a` lifted Pass@1 `7.03% -> 7.81%`), while honestly failing its strict preregistered margin gate.
-- **Artifacts:** [STAGE1_REPORT.md](file:///home/shahid/Projects/expedition/track-s179-lora-a16-tomography/STAGE1_REPORT.md) (`9c2f0ea4...`), [STAGE1_VERDICT.json](file:///home/shahid/Projects/expedition/track-s179-lora-a16-tomography/STAGE1_VERDICT.json) (`74205241...`). Retired `s179-gpu-tomography`.
+- **Artifacts:** [STAGE1_REPORT.md](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s179-lora-a16-tomography/STAGE1_REPORT.md) (`9c2f0ea4...`), [STAGE1_VERDICT.json](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s179-lora-a16-tomography/STAGE1_VERDICT.json) (`74205241...`). Retired `s179-gpu-tomography`.
 
 ---
 
@@ -79,7 +79,7 @@ Run /swarm board (default shortcut alt+s) to open the live board.
 - **`EXP-Q75c` (`PROMOTE_TO_STAGE2` — Zero-Variance Spherical-Design & $\phi_d$ ES!):**
   - In `d=4`, `D4_24Cell` cuts quartic ES variance **`100.0%`**, **`H4_600Cell_2I` (`P=60`) hits EXACT `0.0` variance** (`100.0%` cut vs Gaussian, `H_4`, AND `D_4` on degree-6 curvature!), and `E8_Icosian` (`d=8, P=120`) hits `0.0`.
   - In high-dim `d=64` ($P < d$), **`Plastic_PhiD_QMC` ($\phi_d^{d+1}=\phi_d+1$) cuts ES variance `+14.6%–19.2%` vs Gaussian** — an immediate **`SOP-22` forward unlock** to plug directly into `LoRA-ES`!
-- **Artifacts:** [STAGE1_REPORT.md](file:///home/shahid/Projects/expedition/track-s181-golden-polytopes-s1/STAGE1_REPORT.md) (`1f4cece9...`), [STAGE1_VERDICT.json](file:///home/shahid/Projects/expedition/track-s181-golden-polytopes-s1/STAGE1_VERDICT.json) (`889f5c4b...`). Retired `s181-golden-polytopes-s1`.
+- **Artifacts:** [STAGE1_REPORT.md](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s181-golden-polytopes-s1/STAGE1_REPORT.md) (`1f4cece9...`), [STAGE1_VERDICT.json](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s181-golden-polytopes-s1/STAGE1_VERDICT.json) (`889f5c4b...`). Retired `s181-golden-polytopes-s1`.
 
 ---
 
@@ -129,7 +129,7 @@ Checked live public Hugging Face metadata & local disk (`830 GiB` free) — **bo
 ---
 
 ### Just Cleared (`SOP-11` External Audit `PASS`!)
-- **`Track S174` (`EXP-Q60a/b` Galactic Shadow) Delta-3 Audit `PASS` (`HIGH: 0 · MED: 0 · LOW: 5`):** [AUDIT-S174-EXP-Q60-S2-DELTA3.md](file:///home/shahid/Projects/expedition/verification/reports/AUDIT-S174-EXP-Q60-S2-DELTA3.md) (`cefca25f...`, `mistral-large-4-0 PASS 0/0/0`, `muse-wonder-full-1.0 PASS 0/0/0`, `12/12` Lean `4.36.0`, `528/528` dual mutate). Retired `s174-d3-auditor` and launched **`s174-shipper`** (`#4485`) to ship the Ready PR to `Foundation-0/continuum` + cross-link `cave-expedition#31`.
+- **`Track S174` (`EXP-Q60a/b` Galactic Shadow) Delta-3 Audit `PASS` (`HIGH: 0 · MED: 0 · LOW: 5`):** [AUDIT-S174-EXP-Q60-S2-DELTA3.md](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/verification/reports/AUDIT-S174-EXP-Q60-S2-DELTA3.md) (`cefca25f...`, `mistral-large-4-0 PASS 0/0/0`, `muse-wonder-full-1.0 PASS 0/0/0`, `12/12` Lean `4.36.0`, `528/528` dual mutate). Retired `s174-d3-auditor` and launched **`s174-shipper`** (`#4485`) to ship the Ready PR to `Foundation-0/continuum` + cross-link `cave-expedition#31`.
 - **Active Workers (`6` + `monitor`, ALL `100%` Gemini `hydrogen-xhigh`):** `s180-silinative-gpu-s1` (RTX 3080), `s182-gemma4-siliquant-s1`, `s183-inkling2-arch-scout`, `rl-noclude-audit`, `s174-shipper`, `s168-delta5-fix`.
 
 Run /swarm board (default shortcut alt+s) to open the live board.
@@ -140,7 +140,7 @@ Run /swarm board (default shortcut alt+s) to open the live board.
 
 ### Forensic Claude $\leftrightarrow$ Gemini Switch Audit Complete (`100%` Gemini) + Permanent `NO-CLAUDE-ON-RL-OR-INFERENCE` Rule Live
 
-Your instinct to audit the switch seams was **100% vindicated** — the clean-room audit ([FORENSIC-CLAUDE-SWITCH-POLLUTION-AUDIT.md](file:///home/shahid/Projects/expedition/verification/reports/FORENSIC-CLAUDE-SWITCH-POLLUTION-AUDIT.md), `26,985 B`, `ba6ea2ad...`, `audit-check PASS`) caught real pre-run RL/inference pollution in **`s179-gpu-tomography`** (luckily caught and remediated by Gemini upon takeover!) and quantified sharp behavioral differences across all 7 sessions:
+Your instinct to audit the switch seams was **100% vindicated** — the clean-room audit ([FORENSIC-CLAUDE-SWITCH-POLLUTION-AUDIT.md](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/verification/reports/FORENSIC-CLAUDE-SWITCH-POLLUTION-AUDIT.md), `26,985 B`, `ba6ea2ad...`, `audit-check PASS`) caught real pre-run RL/inference pollution in **`s179-gpu-tomography`** (luckily caught and remediated by Gemini upon takeover!) and quantified sharp behavioral differences across all 7 sessions:
 
 #### 1. Per-Worker Pollution Verdict
 - **`s179-gpu-tomography` (RL / `H-QERR`) — `POLLUTED_PRE_RUN_REMEDIATED_BY_GEMINI -> Final CLEAN`:**
@@ -161,7 +161,7 @@ Your instinct to audit the switch seams was **100% vindicated** — the clean-ro
 - **Token/thinking bloat:** Claude emitted **`2.5×–60×` thinking bloat** (burning `62,854` thinking chars / `57,721` output tokens on `s181`'s single turn before hitting `429`), favored inline python/`sed`, and locked out on `4/6` workers (`146h` `429` masking stale `100%` quota).
 
 #### 3. Permanent Rule Live & Verified
-- **`NO-CLAUDE-ON-RL-OR-INFERENCE`** codified across [AGENTS.md](file:///home/shahid/.gemini/config/plugins/aletheia-research/rules/AGENTS.md) (`23,887 B < 24 KB`), [SKILL.md](file:///home/shahid/.gemini/config/plugins/aletheia-research/skills/aletheia-research/SKILL.md), and `profiles/{council-router,probe,verifier}.md` (backup `fix_id=no-claude-rl-inference-rule`, `3× -I PASS`, `19/19` plugin files `r4=3/3` `0` leaks, `agy plugin validate --strict` **`0` err / `0` warn**). Retired `rl-noclude-audit`.
+- **`NO-CLAUDE-ON-RL-OR-INFERENCE`** codified across [AGENTS.md](file://[REDACTED_SECRET:unix_home_path]/.gemini/config/plugins/aletheia-research/rules/AGENTS.md) (`23,887 B < 24 KB`), [SKILL.md](file://[REDACTED_SECRET:unix_home_path]/.gemini/config/plugins/aletheia-research/skills/aletheia-research/SKILL.md), and `profiles/{council-router,probe,verifier}.md` (backup `fix_id=no-claude-rl-inference-rule`, `3× -I PASS`, `19/19` plugin files `r4=3/3` `0` leaks, `agy plugin validate --strict` **`0` err / `0` warn**). Retired `rl-noclude-audit`.
 
 ---
 
@@ -182,7 +182,7 @@ Live bare-metal C++20/CUDA execution (`0` Python/PyTorch in binary, `ELF=0` post
 - **`KG-CU1 = PROMOTE_TO_STAGE2` (Zero-Spill Live Hardware Exactness):** **`16/16` kernels `0 B` stack/spill, `0` `LDL`/`STL`** (max SMEM `20,480 B`); live `2,048/2,048` `[16, 11, 4]` SECDED (`16/16` SEC healed `8.45e-8`, `3/3` DED $\to$ live GPU `0`-cycle `SafeHalt`); `7/7` shapes FP32 parity `<= 1.19e-7`; **`10,000` `G-ALIGN-2` Cayley–Woodbury vectors hit `4.38e-8` norm² drift** (`4/4` singular corners `<= 4.50e-7` vs **Euclidean LoRA drift `11.60`!**).
 - **`KG-CU3 = PROMOTE_TO_STAGE2` (Full Zero-Malloc Static-Arena `HoloSphere-V5 6L` Decode):** Full `6L` (`54` `A_16` layers / `936,960` blocks + `6` Woodbury + `Monarch-2`) `CUDA Graph` runs at **`1,443.55 tok/s` (`0.6927 ms/tok` median)**, **`0.6687 ms < 2 ms` boot contract**, **`1,240,064 B` static arena** (`610,308 B` snapshot, **`0 B` host/VRAM delta across `1,000` steps**), `5/5` `30 kHz` PLC checks.
 - **`KG-CU2 = KILL_FALSIFIED` (Actionable Silicon Profiling Catch):** `s180_dp4a_r8` beat unfused FP32 `1.14×–1.64×` (`6/7 >= 1.15×`), while `s180_fp32_r8` (`100` vs `48` regs + `26.9 MB` redundant `A_rot` L2 reads) missed `1.15×`, and serial Warp-0 `8×8` Gauss–Jordan added `+180%–309%` (`14.34` vs `5.12 µs`) — pinpointing the exact `CS-06` cure: **precompute the tiny `8×8` Woodbury inverse once per parameter update** (not per token!) to drop decode overhead near `0%`.
-- **Artifacts:** [STAGE1_REPORT.md](file:///home/shahid/Projects/expedition/track-s180b-silinative-gpu-s1/STAGE1_REPORT.md) (`3ed040ef...`), [STAGE1_VERDICT.json](file:///home/shahid/Projects/expedition/track-s180b-silinative-gpu-s1/STAGE1_VERDICT.json) (`4a949052...`). Retired `s180-silinative-gpu-s1` (`SOP-17`).
+- **Artifacts:** [STAGE1_REPORT.md](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s180b-silinative-gpu-s1/STAGE1_REPORT.md) (`3ed040ef...`), [STAGE1_VERDICT.json](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s180b-silinative-gpu-s1/STAGE1_VERDICT.json) (`4a949052...`). Retired `s180-silinative-gpu-s1` (`SOP-17`).
 
 **Active Workers (`3` + `monitor`, ALL `100%` Gemini `hydrogen-xhigh`, RTX 3080 ready for `Gemma-4`):** `s182-gemma4-siliquant-s1`, `s183-inkling2-arch-scout`, `s168-delta5-fix`.
 
@@ -194,7 +194,7 @@ Run /swarm board (default shortcut alt+s) to open the live board.
 
 ### Track S183 (`EXP-Q77`) — `thinkingmachines/Inkling-2-Mini` Excavation & Pure-$\mathbb{Q}$ Roofline (`4/4` Kill Gates `PASS` — **Fits Locally on Our Machine!**)
 
-Full architecture & exact pure-$\mathbb{Q}$ roofline audit ([DOSSIER_INKLING2_MINI_ROOFLINE.md](file:///home/shahid/Projects/expedition/track-s183-inkling2-mini-s1/DOSSIER_INKLING2_MINI_ROOFLINE.md), `35a1d267...`, `3× -I` bit-identical `7/7` R5, `audit-check PASS`, `WEIGHTS=0`):
+Full architecture & exact pure-$\mathbb{Q}$ roofline audit ([DOSSIER_INKLING2_MINI_ROOFLINE.md](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s183-inkling2-mini-s1/DOSSIER_INKLING2_MINI_ROOFLINE.md), `35a1d267...`, `3× -I` bit-identical `7/7` R5, `audit-check PASS`, `WEIGHTS=0`):
 
 #### 1. Uncanny Structural Convergence With Our Wave-22 Discoveries
 - **Architecture (`Inkling2LoopForConditionalGeneration`, `gated=False`, `apache-2.0`):** `24` physical layers (`20` SWA `1024` + `4` full; `h = 2304`, `24Q/8KV`, `128` experts `top-8`, `inter = 1152`) running **`3` loop passes over the mid-stack `[6, 18)`** with `message_input` + **rank-64 `tanh` gates** (`48` effective layers; `3.11B` 1-pass $\to$ `5.35B` 3-pass active text params out of `26.39B` total).
@@ -206,10 +206,10 @@ Full architecture & exact pure-$\mathbb{Q}$ roofline audit ([DOSSIER_INKLING2_MI
 - **VRAM Pinning + AVX-512 Streaming:** `6.5 GiB` usable `sm_86` VRAM pins **`1,910 / 3,072` (`62.17%`) experts — covering `91.16%` of Zipf-1 traffic**, with cold experts served via `AVX-512` (`B* = 2` vs PCIe) + `Track S173` `HYST_2` anti-chatter $\to$ **roofline `62.15–104.71 tok/s`** for a **`26.4B` looped MoE** right on this laptop!
 - **3-Path Triage:** **Path A (`SiliQuant A_16` + `SiliNative sm_86` + `AVX-512` + `HYST_2`) RECOMMENDED** for local weights; **Path C (`commandcode` `thinkingmachines/inkling-2-mini`)** is live **right now** as a `0`-VRAM oracle (`Path B` GGUF has no local `llama.cpp`/`ollama`).
 
-- **Artifacts:** [PREREG_W22_INKLING2_MINI.json](file:///home/shahid/Projects/expedition/track-s183-inkling2-mini-s1/PREREG_W22_INKLING2_MINI.json) (`23fd779d...`), [verify_s183_roofline.py](file:///home/shahid/Projects/expedition/track-s183-inkling2-mini-s1/verify_s183_roofline.py) (`c81f7482...`). Retired `s183-inkling2-arch-scout` (`SOP-17`).
+- **Artifacts:** [PREREG_W22_INKLING2_MINI.json](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s183-inkling2-mini-s1/PREREG_W22_INKLING2_MINI.json) (`23fd779d...`), [verify_s183_roofline.py](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s183-inkling2-mini-s1/verify_s183_roofline.py) (`c81f7482...`). Retired `s183-inkling2-arch-scout` (`SOP-17`).
 - **Active Workers (`3` + `monitor`, ALL `100%` Gemini `hydrogen-xhigh`):** `s182-gemma4-siliquant-s1` (preparing `Gemma-4-E2B-it` for RTX 3080), `cartographer-p75` (Pass 75), `s168-delta5-fix`.
 
-Want me to kick off **Path A shard-by-shard `SiliQuant A_16` streaming quantization of `Inkling-2-Mini`** (`19.53 GB` open download $\to$ `10.06 GiB` `H1` in `/home/shahid/hf-releases/`) right after `Gemma-4-E2B-it` completes?
+Want me to kick off **Path A shard-by-shard `SiliQuant A_16` streaming quantization of `Inkling-2-Mini`** (`19.53 GB` open download $\to$ `10.06 GiB` `H1` in `[REDACTED_SECRET:unix_home_path]/hf-releases/`) right after `Gemma-4-E2B-it` completes?
 
 Run /swarm board (default shortcut alt+s) to open the live board.
 
@@ -241,12 +241,12 @@ Generalizing *"precompute once per parameter update, never per token"* across ev
 ### 2. Deep Local `Inkling-2-Mini` Stack Fusion (`Path A` Only — `Path C` Dropped! `#4498`)
 - **`s183b-inkling2-stream`** (`Track S183b` / `EXP-Q77b`, CPU/disk-only while `s180c` finishes GPU):
   - Downloading open `thinkingmachines/Inkling-2-Mini` (`19.53 GB`, `gated=False`, `apache-2.0`) to standard HF cache (`WEIGHTS=0` in `expedition/`).
-  - Inspecting native `NVFP4` (`L0..19`) + `MXFP8` (`L20..23`) + `[6, 18)` 3-loop `message_input` / rank-64 `tanh` gates, running shard-by-shard streaming `SiliQuant A_16` `H1` quantization (`<= 13 GiB` peak RAM $\to$ `/home/shahid/hf-releases/Inkling-2-Mini-Siliquant-A16-H1/`), measuring `E_l` rank-4 residual needles, and locking the full 4-layer deep-fusion spec (hybrid `6.5 GiB` VRAM + `AVX-512` cold experts + `HYST_2` + hoisted `L0..5` prefix + `[6, 18)` loop-gate `LoRA-ES` + `+0 B` `FT_PIWL` + `Plastic_PhiD_QMC`).
+  - Inspecting native `NVFP4` (`L0..19`) + `MXFP8` (`L20..23`) + `[6, 18)` 3-loop `message_input` / rank-64 `tanh` gates, running shard-by-shard streaming `SiliQuant A_16` `H1` quantization (`<= 13 GiB` peak RAM $\to$ `[REDACTED_SECRET:unix_home_path]/hf-releases/Inkling-2-Mini-Siliquant-A16-H1/`), measuring `E_l` rank-4 residual needles, and locking the full 4-layer deep-fusion spec (hybrid `6.5 GiB` VRAM + `AVX-512` cold experts + `HYST_2` + hoisted `L0..5` prefix + `[6, 18)` loop-gate `LoRA-ES` + `+0 B` `FT_PIWL` + `Plastic_PhiD_QMC`).
 
 ### 3. Final Flagship Qwen Public HF Publication (`SOP-13` + Non-Claude `SOP-11` Audit, `#4497`)
 - **`qwen-hf-pub-audit`** (`100%` Gemini orchestrator + **strictly non-Claude** external audit via `muse-wonder-full-1.0` & `mistral-large-4-0`):
   - Auditing `Track S175e` + staged `+4.17 MiB` `adapter.safetensors` (`a355379e...`) fail-closed first.
-  - Upon `PASS`, packaging via [aletheia-hf-publish/SKILL.md](file:///home/shahid/.agents/skills/aletheia-hf-publish/SKILL.md) with verified inherited `apache-2.0` license, SHA-256 receipts, and an honest Law-4 model card (`5.18 GiB` VRAM, `0 B` backprop, `13.54%` Countdown Pass@1, explicitly disclosing `0.6420 -> 0.6870` GSM8K OOD regression), publishing to public **`ahrazzle/Qwen2.5-1.5B-Siliquant-A16-MidStack-LoRA-ES`** + collection — closing out Qwen as we pivot primary experimentation to **`Gemma-4` + `Inkling-2-Mini` + `HoloSphere-V5`**.
+  - Upon `PASS`, packaging via [aletheia-hf-publish/SKILL.md](file://[REDACTED_SECRET:unix_home_path]/.agents/skills/aletheia-hf-publish/SKILL.md) with verified inherited `apache-2.0` license, SHA-256 receipts, and an honest Law-4 model card (`5.18 GiB` VRAM, `0 B` backprop, `13.54%` Countdown Pass@1, explicitly disclosing `0.6420 -> 0.6870` GSM8K OOD regression), publishing to public **`ahrazzle/Qwen2.5-1.5B-Siliquant-A16-MidStack-LoRA-ES`** + collection — closing out Qwen as we pivot primary experimentation to **`Gemma-4` + `Inkling-2-Mini` + `HoloSphere-V5`**.
 
 ### 4. Active `Gemma-4` Pivot & Hygiene (`6` Workers + `monitor`, ALL `100%` Gemini `hydrogen-xhigh`)
 - **`s182-gemma4-siliquant-s1`:** Already cached `google/gemma-4-E2B-it` (`gated=False`, `apache-2.0`, `35L`) and running CPU `SiliQuant A_16` + `E_l` prep — next in line for the RTX 3080 immediately after `s180c` finishes!
@@ -304,7 +304,7 @@ Full CPU prep completed on cached `google/gemma-4-E2B-it` (`gated=False`, `apach
 - **`SiliQuant A_16-BlockH4` Shines Even Brighter on `Gemma-4-E2B-it`:**
   - `276/276` live 2D text linears (`2.280B` eff. text) are **`100%` `A_16-BlockH4` (`g=128`) compatible**; with `embed_tokens_per_layer` (`2.349B`, `4.375 GiB`) kept in exact CPU RAM lookup (`0 B` VRAM), the entire quantized `Gemma-4-E2B-it` backbone fits in just **`~2.47 GiB` GPU VRAM (`<< 6.5 GiB`)**!
   - Across `5` measured layers (`16` matrices): **`0` SECDED, `0` OOB**, **`rel_err = 0.0518–0.0519`** (cleaner than Qwen's `0.0651`!), beating **`RTN-4.5` by `2.5609×`** (up to **`4.513×` on `L14.v`!**) / **`3.8248×`** (`qmax=9`), with **`0` rank-4 residual needles** (`cos_max_r4 <= 0.2367` — `Gemma-4`'s sandwich norms make `E_l` completely isotropic!).
-- **Artifacts & Ready GPU Prereg:** [GEMMA4_PREP_REPORT.md](file:///home/shahid/Projects/expedition/track-s182-gemma4-siliquant-s1/GEMMA4_PREP_REPORT.md) (`0105b267...`), [PREREG_W22_GEMMA4_SILIQUANT.json](file:///home/shahid/Projects/expedition/track-s182-gemma4-siliquant-s1/PREREG_W22_GEMMA4_SILIQUANT.json) (`6c838e02...`). Retired `s182-gemma4-siliquant-s1` (`SOP-17`).
+- **Artifacts & Ready GPU Prereg:** [GEMMA4_PREP_REPORT.md](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s182-gemma4-siliquant-s1/GEMMA4_PREP_REPORT.md) (`0105b267...`), [PREREG_W22_GEMMA4_SILIQUANT.json](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s182-gemma4-siliquant-s1/PREREG_W22_GEMMA4_SILIQUANT.json) (`6c838e02...`). Retired `s182-gemma4-siliquant-s1` (`SOP-17`).
 
 ---
 
@@ -335,7 +335,7 @@ The current local time is: 2026-11-27T04:10:22-06:00.
 
 ### Focusing Now on **`google/gemma-4-E2B-it`** (Then `Inkling-2-Mini`)
 
-Looking closely at [GEMMA4_PREP_REPORT.md](file:///home/shahid/Projects/expedition/track-s182-gemma4-siliquant-s1/GEMMA4_PREP_REPORT.md), `Gemma-4-E2B-it` isn't just "Qwen with different weights" — its internal architecture creates **four unique, hyper-aligned optimization levers** we can exploit directly:
+Looking closely at [GEMMA4_PREP_REPORT.md](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s182-gemma4-siliquant-s1/GEMMA4_PREP_REPORT.md), `Gemma-4-E2B-it` isn't just "Qwen with different weights" — its internal architecture creates **four unique, hyper-aligned optimization levers** we can exploit directly:
 
 1. **Exact `0 B` VRAM CPU-RAM Offload for Per-Layer Embeddings (`PLE` = `45.85%` of the model!):**
    - `2.349B` of `Gemma-4-E2B-it`'s `5.12B` parameters (`4.375 GiB`) are sparse token-indexed `embed_tokens_per_layer` tables. Each token reads only **one `256`-d row per layer** (`~18 KiB/tok` over PCIe, `< 0.002 ms`) — keeping `PLE` in pinned CPU RAM cuts GPU VRAM down to **`~2.47 GiB`** under `SiliQuant A_16` (`276/276` live 2D linears `100%` compatible, `0` SECDED, **`2.56×–4.51×` lower MSE than `RTN-4.5`**, and `0` rank-4 residual needles!).
@@ -375,7 +375,7 @@ The current local time is: 2026-11-27T04:13:47-06:00.
 ---
 ## [ASSISTANT · step 25322] (11898 chars)
 
-Both models share the exact same residual width ($d = 1536$), $\varepsilon_{\mathrm{RMS}} = 10^{-6}$, tied embeddings, and `g = 128`-divisible linear weights — yet their internal operator dynamics are **radically different**. Below is the exact mathematical transformation $\mathcal{T}_{\mathrm{Qwen2.5} \to \mathrm{Gemma4}}$ pinned directly to [cpu_prep_measurements.json](file:///home/shahid/Projects/expedition/track-s179-lora-a16-tomography/cpu_prep_measurements.json), [gemma4_cpu_prep_measurements.json](file:///home/shahid/Projects/expedition/track-s182-gemma4-siliquant-s1/gemma4_cpu_prep_measurements.json), and `Gemma4TextDecoderLayer.forward` (`transformers 5.24.0`).
+Both models share the exact same residual width ($d = 1536$), $\varepsilon_{\mathrm{RMS}} = 10^{-6}$, tied embeddings, and `g = 128`-divisible linear weights — yet their internal operator dynamics are **radically different**. Below is the exact mathematical transformation $\mathcal{T}_{\mathrm{Qwen2.5} \to \mathrm{Gemma4}}$ pinned directly to [cpu_prep_measurements.json](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s179-lora-a16-tomography/cpu_prep_measurements.json), [gemma4_cpu_prep_measurements.json](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s182-gemma4-siliquant-s1/gemma4_cpu_prep_measurements.json), and `Gemma4TextDecoderLayer.forward` (`transformers 5.24.0`).
 
 ---
 
@@ -476,7 +476,7 @@ The current local time is: 2026-11-27T04:18:06-06:00.
 
 Ready for `/compact` — zero ground truth at risk:
 
-- **Persisted to disk:** [QWEN_TO_GEMMA4_FUNCTOR.md](file:///home/shahid/Projects/expedition/track-s182-gemma4-siliquant-s1/QWEN_TO_GEMMA4_FUNCTOR.md) (full exact 6-component $\mathcal{T}_{\mathrm{Qwen2.5}\to\mathrm{Gemma4}}$ functor, measured `28L`/`35L` `step_norm_rel` & `state_turn` arrays, invariant vs model-specific causes, and active lane state), alongside `aletheia-corpus#1` Pass 75 (`f2227726`, `6,811` files, `0` secrets) and `VALUE_CAPTURE_LEDGER v1.2.69`.
+- **Persisted to disk:** [QWEN_TO_GEMMA4_FUNCTOR.md](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s182-gemma4-siliquant-s1/QWEN_TO_GEMMA4_FUNCTOR.md) (full exact 6-component $\mathcal{T}_{\mathrm{Qwen2.5}\to\mathrm{Gemma4}}$ functor, measured `28L`/`35L` `step_norm_rel` & `state_turn` arrays, invariant vs model-specific causes, and active lane state), alongside `aletheia-corpus#1` Pass 75 (`f2227726`, `6,811` files, `0` secrets) and `VALUE_CAPTURE_LEDGER v1.2.69`.
 - **Active Background Workers (`5` + `monitor`, ALL `100%` Gemini `hydrogen-xhigh`, zero Claude on RL/inference):** `s175f-qwen-finale` (autonomous Qwen grand finale + non-Claude audit + HF publish), `s180c-hoist-gpu-s1`, `s183b-inkling2-stream` (`Path A` deep local Inkling-2-Mini fusion), `s168-d5-auditor`, `kaizen-v7`.
 - **Next turn post-compaction:** Rule-6 re-anchor (`references/QUICK_REFERENCE.md`), harvest completed board receipts (`> #4506`), and immediately continue our **`Gemma-4-E2B-it` $\to$ `Inkling-2-Mini`** deep dive.
 

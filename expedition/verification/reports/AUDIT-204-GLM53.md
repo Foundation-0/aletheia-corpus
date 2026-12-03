@@ -2,13 +2,13 @@
 
 - **Date:** 2026-11-25T09:05Z
 - **Auditor:** Zhipu **GLM 5.3** (`zai-glm-5-3` via `vibe 3.1.4`, strictly read-only, `PYTHONDONTWRITEBYTECODE=1`, `CUDA_VISIBLE_DEVICES=""`, directory byte-identical pre/post)
-- **Target:** `/home/shahid/Projects/expedition/track-s104-kronecker-factored-embeddings-and-triple-gate/` (frozen at `#2576`, `9` files, `25` pure-`Init` `Lean 4.36.0` theorems)
+- **Target:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s104-kronecker-factored-embeddings-and-triple-gate/` (frozen at `#2576`, `9` files, `25` pure-`Init` `Lean 4.36.0` theorems)
 - **Verdict:** **`VERIFIED` (`6/6` DIMENSIONS FIRST TRY — `0` BYPASSES!)** — `18`-rule R12 scanner + `7`-var live poisoned-env compilation immunity + zero-TOCTOU `lean --stdin`; **`792/792`** (`396` FR0 + `396` FR1) re-signed payload-leaf & narrative mutations rejected (`0` bypasses, `13/13` unique semantic codes); `>4300`-digit linear rejection across all parser entry points (`0` tracebacks); `0` mutable global aliases; `39/39` OK ×3 `-I` modes (`0` skips, `0` dataset/weight copies); exact `9/9` SHA-256 + line-count manifest match + byte-identical `--standalone | cmp`.
 
 ---
 
 # AUDIT-204 — Adversarial TCB, Security & Verification-Gate Audit
-**Target:** `/home/shahid/Projects/expedition/track-s104-kronecker-factored-embeddings-and-triple-gate/` (9 frozen files, 25 claimed pure-`Init` Lean 4.36.0 theorems)
+**Target:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s104-kronecker-factored-embeddings-and-triple-gate/` (9 frozen files, 25 claimed pure-`Init` Lean 4.36.0 theorems)
 **Mode:** STRICT READ-ONLY — `PYTHONDONTWRITEBYTECODE=1`, `CUDA_VISIBLE_DEVICES=""` exported on every probe; all probes ran from `/tmp` via `python3 -I -B` heredocs; all fixtures in `tempfile` dirs; zero repo writes. Pre/post directory inventory + SHA diff confirm the tree is byte-identical after the audit. `elan show`: `leanprover/lean4:v4.36.0` active (resolved from `stable` + `lean-toolchain`), Python 3.14.8.
 
 ---

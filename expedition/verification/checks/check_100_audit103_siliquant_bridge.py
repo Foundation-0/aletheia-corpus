@@ -28,8 +28,8 @@ import random
 import subprocess
 import sys
 
-S6 = pathlib.Path("/home/shahid/Projects/expedition/symbiosis/stream/track-s6-siliquant")
-SQ_REPO = pathlib.Path("/home/shahid/Projects/expedition/publish/siliquant")
+S6 = pathlib.Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/stream/track-s6-siliquant")
+SQ_REPO = pathlib.Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/siliquant")
 
 EXPECTED_FILE_SHAS = {
     "siliquant_bridge_oracle.py": "48ee9c227d103d33d22681532efea7d28dc85543d5da03e4ba0097acbb4b2454",

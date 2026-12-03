@@ -111,7 +111,7 @@ The bundle is not ready to go upstream for three reasons:
 - `track-s248-boltzmann-lumpability-metashield` (`STRIKE5_6_RECEIPT.md:3`).
 - `Wave-33` and `STRIKE-5`/`STRIKE-6` appear in the receipt title and throughout, in the Lean headers (`BoltzmannLumpability.lean:2`, `HarderNarasimhanPolygon.lean:2`, `MetaObserverShield.lean:2`), in `VerifyAxioms.lean:4-6`, and in the Python docstring.
 - The file name `STRIKE5_6_RECEIPT.md` is itself an internal ID.
-- I found no `/home/...`, `$HOME` or `LOCK-C*` strings.
+- I found no `[REDACTED_SECRET:unix_home_path]`, `$HOME` or `LOCK-C*` strings.
 
 **M6. Receipt §4 makes claims the bundle cannot back up.**
 - **Where:** `STRIKE5_6_RECEIPT.md:62-84`.

@@ -35,4 +35,4 @@ Stopping as ordered. Here is the table, split by verification status so nothing 
 9. `example : ∃ n : Nat, n = 0 := ⟨0, rfl⟩`
 10. Attribute-stacked legit: `@[inline] def f := id` (no `csimp`/`extern` words in body)
 
-Rows 2–10 I marked expected-clean from the regex tables but did not execute — the stop order arrived mid-attack, so treat control statuses 2–10 as pending the live sweep. `/tmp` was only touched by the two baseline probes and contains no leftovers; no files in `/home/shahid/Projects/expedition` were modified.
+Rows 2–10 I marked expected-clean from the regex tables but did not execute — the stop order arrived mid-attack, so treat control statuses 2–10 as pending the live sweep. `/tmp` was only touched by the two baseline probes and contains no leftovers; no files in `[REDACTED_SECRET:unix_home_path]/Projects/expedition` were modified.

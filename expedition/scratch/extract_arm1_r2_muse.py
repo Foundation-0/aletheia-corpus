@@ -5,8 +5,8 @@ import json
 import sys
 from pathlib import Path
 
-SRC = Path("/home/shahid/Projects/expedition/scratch/BLIND_AUDIT_Q126_ARM1_R2_MUSE.json")
-DST = Path("/home/shahid/Projects/expedition/verification/reports/S258_Q126_ARM1_R2_BLIND_AUDIT_SUMMARY.md")
+SRC = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/BLIND_AUDIT_Q126_ARM1_R2_MUSE.json")
+DST = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/verification/reports/S258_Q126_ARM1_R2_BLIND_AUDIT_SUMMARY.md")
 
 
 def main() -> int:
@@ -118,9 +118,9 @@ def main() -> int:
     seq, pt, k, body = chosen
     terminal_events = [ev for ev in events if ev.get("payload_type") == "run.terminal.completed"]
     term_status = "run.terminal.completed" if terminal_events else "UNKNOWN"
-    if "/home/shahid" in body:
-        print("NOTE: replacing /home/shahid with $HOME in extracted body")
-        body = body.replace("/home/shahid", "$HOME")
+    if "[REDACTED_SECRET:unix_home_path]" in body:
+        print("NOTE: replacing [REDACTED_SECRET:unix_home_path] with $HOME in extracted body")
+        body = body.replace("[REDACTED_SECRET:unix_home_path]", "$HOME")
 
     md = (
         "# BLIND_AUDIT_Q126_ARM1_R2_MUSE\n\n"

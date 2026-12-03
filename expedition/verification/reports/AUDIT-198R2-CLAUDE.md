@@ -1,6 +1,6 @@
 # AUDIT-198R2-CLAUDE — Track S98 R2 Lean-4 Lexer Security & Trust-Boundary Delta Re-Audit
 
-- **Target:** `/home/shahid/Projects/expedition/track-s98-5org-trust-boundary-unification/` (9 frozen files)
+- **Target:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s98-5org-trust-boundary-unification/` (9 frozen files)
 - **Date (UTC):** `2026-11-25`
 - **External Provenance:** Claude Code CLI `2.1.332` (`claude -p`, `--effort high`, read-only, zero model/harness identity in prompt)
 - **External Verbatim Verdict:** **`PARTIAL`** *(Lexer & Trust Boundary: **`VERIFIED`** — `0` live compiling `[sorryAx]` bypasses and `0` false positives across `49` live `Lean 4.36.0` cases! The sole reason Claude marked `PARTIAL` was a router prompt typo asking for `verify_s98_trust_boundary.py --standalone --json` instead of the documented `s98_trust_boundary_oracle.py --standalone --json` at `REPORT.md:166`, which router verification confirmed `EXACT` byte-identical!)*

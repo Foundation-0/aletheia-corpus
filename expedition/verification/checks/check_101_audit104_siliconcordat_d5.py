@@ -22,8 +22,8 @@ import pathlib
 import subprocess
 import sys
 
-S7 = pathlib.Path("/home/shahid/Projects/expedition/symbiosis/stream/track-s7-siliconcordat-d5")
-INTAKE_D5 = pathlib.Path("/home/shahid/Projects/expedition/symbiosis/stream/intake-siliconcordat-d5")
+S7 = pathlib.Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/stream/track-s7-siliconcordat-d5")
+INTAKE_D5 = pathlib.Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/stream/intake-siliconcordat-d5")
 
 EXPECTED_FILE_SHAS = {
     "siliconcordat_d5_oracle.py": "c8b44093ff085e686810833c6fc7d6e0cdcfddacf431477c39dd37768fb0377f",

@@ -10,7 +10,7 @@
 
 ## 1. Frozen 8-File SHA-256 & Hygiene Lock (`PASS`)
 
-All 8 files matched `#2235` verbatim before and after audit (`PYC=0`, `WEIGHTS=0`, `ELF=0`, `CRLF=0`, `BARE_ASSERTS=0`, zero `/home/shahid` or credential leaks; dual `aletheia audit-check --strict-ancestors --safety-scan` on both `aletheia-fix-lean-gates-v2` R9 `e06992dd` and `aletheia-fast-mutate`: **`2/2 PASS`**, `0` findings).
+All 8 files matched `#2235` verbatim before and after audit (`PYC=0`, `WEIGHTS=0`, `ELF=0`, `CRLF=0`, `BARE_ASSERTS=0`, zero `[REDACTED_SECRET:unix_home_path]` or credential leaks; dual `aletheia audit-check --strict-ancestors --safety-scan` on both `aletheia-fix-lean-gates-v2` R9 `e06992dd` and `aletheia-fast-mutate`: **`2/2 PASS`**, `0` findings).
 
 | File | Lines | Bytes | SHA-256 | Matches `#2235` |
 |---|---:|---:|---|:---:|
@@ -96,4 +96,4 @@ All 8 files matched `#2235` verbatim before and after audit (`PYC=0`, `WEIGHTS=0
 
 ## 4. Recommended Gate for Phase B Wave 1 Exports
 
-Once `@silicon-architect` closes `S74-F1` through `S74-F7` and adds regression tests covering each reproducer (`perm_in` dup/neg, CSR rowptr/col/val/partial, `int16` shift overflow, `colscale == 0`, `load_state_dict` cache invalidation, `K = 960` AVX-512 ASAN, `siliquant_dequant` unlisted/traversal, YAML duplicate license key, non-divisible permuter guard), run a quick `AUDIT-174AR2` delta re-check and clear Phase B full-model exports to `/home/shahid/hf-releases/`.
+Once `@silicon-architect` closes `S74-F1` through `S74-F7` and adds regression tests covering each reproducer (`perm_in` dup/neg, CSR rowptr/col/val/partial, `int16` shift overflow, `colscale == 0`, `load_state_dict` cache invalidation, `K = 960` AVX-512 ASAN, `siliquant_dequant` unlisted/traversal, YAML duplicate license key, non-divisible permuter guard), run a quick `AUDIT-174AR2` delta re-check and clear Phase B full-model exports to `[REDACTED_SECRET:unix_home_path]/hf-releases/`.

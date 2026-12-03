@@ -3,7 +3,7 @@
 - **Report ID:** `REVIEW-SILICONCORDAT-EXO-GROK47`
 - **Date (UTC):** `2026-11-25T09:58Z`
 - **Reviewer Provenance:** xAI **Grok 4.7 Build Fast** (`grok-4.7-build-fast` via `grok 1.0.92`, `--no-subagents`, strictly read-only, zero model/harness identity in prompt)
-- **Target Repo & Commit:** `/home/shahid/Projects/expedition/publish/siliconcordat-exo-ledger-hardening` (`HEAD 17c80e821784488a519aa03d5db0dbf484f5fc1d` vs `origin/main`, `2 files, +351/-37`)
+- **Target Repo & Commit:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/siliconcordat-exo-ledger-hardening` (`HEAD 17c80e821784488a519aa03d5db0dbf484f5fc1d` vs `origin/main`, `2 files, +351/-37`)
 - **Cross-Family Companion Review:** `REVIEW-SILICONCORDAT-EXO-GLMFLASH.md` (`APPROVE`, flagged missing `ftruncate` rollback as non-blocking) — **OVERRIDDEN BY 3 GENUINE DURABILITY/RESYNC BLOCKERS BELOW**
 - **Verdict:** **`REQUEST_CHANGES`** (Lock ordering, `O_NOFOLLOW` + `S_ISREG`, `5/5` tests & `67/67` suite OK, `gate.py` untouched all hold; 3 blocking durability/resync gaps: no `ftruncate` rollback on write/`fsync` failure, unterminated/torn tail wedges `append` or glues records on `SEEK_END`, and second-instance `entries()`/`head_sha256` never resync!)
 - **Repo Hygiene Post-Run:** `git status --porcelain` empty (`0` edits, `0` untracked files)

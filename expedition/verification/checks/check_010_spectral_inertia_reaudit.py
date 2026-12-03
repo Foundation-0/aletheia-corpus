@@ -20,7 +20,7 @@ from fractions import Fraction
 import json
 import sys
 
-sys.path.insert(0, "/home/shahid/Projects/expedition/branches/spectral-inertia")
+sys.path.insert(0, "[REDACTED_SECRET:unix_home_path]/Projects/expedition/branches/spectral-inertia")
 
 import spectral_inertia.exact_qi as eqi
 import spectral_inertia.box_certifier as bc

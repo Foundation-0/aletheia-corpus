@@ -10,7 +10,7 @@ All five files read in full. Static adversarial review complete; findings below.
 
 **Area 3 — Tests:** 12 `unittest` methods, zero bare `assert`s, no tautologies; strict duplicate-key/NaN-rejecting JSON loader, bit-exact verdict re-derivation, sha256 integrity, live exact-Q conservation, Dijkstra parity, and live R5 rejections. **Clean.**
 
-**Area 4 — Verdict/Report:** Spot-checked every reported number against `ARM_BD_VERDICT.json` verbatim (100.5/143.0 steps, 9.79e-13, 7.90e-10 gap, 2.45e-8, 0.746×, 7.617→3.63e-10, all sha256s, N=10..30 gate-step products 3,160.5/11,475/38,592) — all match. Law-4 `N0` prior-art list is accurate and consistent; Law-5 AND-coupling obstruction is explicitly stated with zero P=NP smuggling in both files. No raw `/home/...` paths or secrets (report uses `$HOME`; the test constructs the forbidden literal by concatenation). One static discrepancy noted below.
+**Area 4 — Verdict/Report:** Spot-checked every reported number against `ARM_BD_VERDICT.json` verbatim (100.5/143.0 steps, 9.79e-13, 7.90e-10 gap, 2.45e-8, 0.746×, 7.617→3.63e-10, all sha256s, N=10..30 gate-step products 3,160.5/11,475/38,592) — all match. Law-4 `N0` prior-art list is accurate and consistent; Law-5 AND-coupling obstruction is explicitly stated with zero P=NP smuggling in both files. No raw `[REDACTED_SECRET:unix_home_path]` paths or secrets (report uses `$HOME`; the test constructs the forbidden literal by concatenation). One static discrepancy noted below.
 
 ```
 AUDIT_VERDICT: PASS

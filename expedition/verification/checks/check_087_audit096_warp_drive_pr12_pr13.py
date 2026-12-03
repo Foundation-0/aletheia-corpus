@@ -16,9 +16,9 @@ import re
 import subprocess
 import sys
 
-PR12_REPO = Path("/home/shahid/Projects/expedition/publish/warp-drive-pr12")
-PR13_REPO = Path("/home/shahid/Projects/expedition/publish/warp-drive-pr13")
-REPLIES_DIR = Path("/home/shahid/Projects/expedition/symbiosis/wave3/warp-drive-pr12-pr13-replies")
+PR12_REPO = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/warp-drive-pr12")
+PR13_REPO = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/warp-drive-pr13")
+REPLIES_DIR = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/wave3/warp-drive-pr12-pr13-replies")
 
 PR12_BRANCH = "feat/governed-weight-iteration-and-gram-upgrades"
 PR13_BRANCH = "feat/frozen-contract-and-bounded-controller"

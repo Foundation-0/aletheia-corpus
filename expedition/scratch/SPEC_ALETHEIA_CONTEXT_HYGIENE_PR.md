@@ -1,6 +1,6 @@
 # Task Spec: Deeply Encode Context-Lifecycle & Cold-Cache Hygiene (`CS-15`) into `Foundation-0/aletheia`
 
-- **Target Clone:** `/home/shahid/Projects/expedition/publish/aletheia-context-lifecycle`
+- **Target Clone:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/aletheia-context-lifecycle`
 - **Branch:** `feat/context-lifecycle-and-cache-hygiene` (strict `+1` DCO commit off live `origin/main @ 49abcbac6641328f8a980690ee4dbbe05008a779`; ZERO pushes — leave committed locally for independent cross-family verification).
 - **Strict Non-Collision:** Do NOT touch `studies/` or `tests/test_study_*` (zero conflict with open PRs `#124`, `#109`, `#107`, `#96`) and do NOT alter any `twin_contract.json`-pinned lines (e.g., `LICENSE`, `` `14` verifier scripts `` in `README.md`, or add unknown `AUDIT-xxx` IDs in `spec/**/*.md` / `README.md`).
 

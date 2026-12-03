@@ -1,6 +1,6 @@
 # Adversarial Confirmation Audit — `s243_r3_audit` Bundle
 
-**Scope:** blinded, read-only audit of all 17 files in `/home/shahid/.cache/aletheia-snaps/s243_r3_audit/`. Note on method: shell execution was policy-denied in this environment, so SHA-256 manifest re-hashing, `lake build`, and live Python execution could not be re-run; all file-content, count, cross-reference, and mathematical checks below were performed by direct full reads of every file plus exact integer/rational recomputation.
+**Scope:** blinded, read-only audit of all 17 files in `[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s243_r3_audit/`. Note on method: shell execution was policy-denied in this environment, so SHA-256 manifest re-hashing, `lake build`, and live Python execution could not be re-run; all file-content, count, cross-reference, and mathematical checks below were performed by direct full reads of every file plus exact integer/rational recomputation.
 
 ## VERDICT: **CONDITIONAL_PASS**
 
@@ -12,7 +12,7 @@
 
 2. **[Low] Unverifiable receipt claims (environmental, not file defects)** — `VERIFICATION_RECEIPT.md` §4 SHA-256 manifest (16 hashes) and the "`lake build` RC=0 (16 jobs)" claim could not be independently recomputed in this read-only sandbox (no shell). Internal consistency of all other receipt claims was verified (see below).
 
-3. **[Low] No other hygiene leaks found** — no raw `/home/...` paths, usernames, machine names, or environment leaks in any of the 17 files; LICENSE is a complete MIT text; ATTRIBUTION.md contains upstream repo URL (`https://github.com/aquariuslab/aquarius`), commit `689d62f`, Zenodo DOIs `10.5281/zenodo.24660792` / `10.5281/zenodo.24620018`, the CC BY 4.0 license-text link, full bibliographic references (Niven 1956, Archimedes/Heath 1897, Euler E41, Cauchy 1821), and `paper.tex` line locators (`:183`, `:565-570`, `:690`, `:758`). Filenames and all cross-references (README links, `SchurSteklov.lean` imports, `lakefile.toml` globs, `VerifyAxioms.lean` imports) are consistent.
+3. **[Low] No other hygiene leaks found** — no raw `[REDACTED_SECRET:unix_home_path]` paths, usernames, machine names, or environment leaks in any of the 17 files; LICENSE is a complete MIT text; ATTRIBUTION.md contains upstream repo URL (`https://github.com/aquariuslab/aquarius`), commit `689d62f`, Zenodo DOIs `10.5281/zenodo.24660792` / `10.5281/zenodo.24620018`, the CC BY 4.0 license-text link, full bibliographic references (Niven 1956, Archimedes/Heath 1897, Euler E41, Cauchy 1821), and `paper.tex` line locators (`:183`, `:565-570`, `:690`, `:758`). Filenames and all cross-references (README links, `SchurSteklov.lean` imports, `lakefile.toml` globs, `VerifyAxioms.lean` imports) are consistent.
 
 ## Criterion-by-criterion results
 

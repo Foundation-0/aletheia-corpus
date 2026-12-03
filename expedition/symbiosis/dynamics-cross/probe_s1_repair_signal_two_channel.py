@@ -7,8 +7,8 @@ and Exact Rational Constraint-Excess Dynamics on LIVE Moissanite-Labs/weft-loom 
 difference-constraint residuals; ZERO third-party dependencies; ZERO bare asserts).
 
 Run cleanly under:
-    python3 -I -B -W error /home/shahid/Projects/expedition/symbiosis/dynamics-cross/probe_s1_repair_signal_two_channel.py
-    python3 -I -O -B -W error /home/shahid/Projects/expedition/symbiosis/dynamics-cross/probe_s1_repair_signal_two_channel.py
+    python3 -I -B -W error [REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/dynamics-cross/probe_s1_repair_signal_two_channel.py
+    python3 -I -O -B -W error [REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/dynamics-cross/probe_s1_repair_signal_two_channel.py
 """
 
 from __future__ import annotations

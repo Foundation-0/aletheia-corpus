@@ -3,10 +3,10 @@
 import hashlib, json, re, subprocess, sys
 from pathlib import Path
 
-BUILD = Path("/home/shahid/.cache/ground0-build")
+BUILD = Path("[REDACTED_SECRET:unix_home_path]/.cache/ground0-build")
 NOREPLY = "38987266+ahrazzle@users.noreply.github.com"
 REPO = "Foundation-0/ground0"
-OUT = Path("/home/shahid/Projects/expedition/scratch/publish_result.json")
+OUT = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/publish_result.json")
 
 
 def run(cmd, cwd=BUILD, **kw):

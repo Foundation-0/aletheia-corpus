@@ -3,7 +3,7 @@
 - **Audit ID:** `AUDIT-186R3-GLMFLASH`
 - **Timestamp:** `2026-11-25T10:46Z`
 - **Auditor Provenance:** Zhipu **GLM 5.3 Flash** (`zai-glm-5-3-flash` via Mistral Vibe CLI `vibe 3.1.4`, `--trust --auto-approve --disabled-tools edit --disabled-tools write_file`, strictly read-only, `PYTHONDONTWRITEBYTECODE=1`, `CUDA_VISIBLE_DEVICES=""`)
-- **Target Track:** `/home/shahid/Projects/expedition/track-s86-sovereign-8gb-fourth-order-stack/` (11 frozen files: 7 untouched R2 + 4 updated R3)
+- **Target Track:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s86-sovereign-8gb-fourth-order-stack/` (11 frozen files: 7 untouched R2 + 4 updated R3)
 - **Post-Audit Track Hygiene:** Verified exact 11 untouched files (`0` subdirectories, `0` `__pycache__`, `0` `/tmp` residue)
 - **Verdict:** **`VERIFIED`** — Exhaustive `203/203` single-leaf re-signed tamper sweep yields **`0` bypasses across ALL THREE surfaces (`SEC`, `FR0`, `FR1`)** with `caller_object_immutable: True`; `22/22` R12 + `#2645` Char-quote/raw/interp/guillemet snippets blocked (`0` FP on 353-line `.lean` including Theorem 5 `init` parameter); live `/tmp` shim confirms zero poison leakage on BOTH `lean --version` & `lean <tmp>`; pre-`int()` `MAX_INT_DIGITS=617` caps reject 4,400-digit DoS cleanly (`INT_TOO_LARGE`); `PINNED_LIVE_ANCHORS` & `UPSTREAM_CERT_PINS` verified immutable (`mappingproxy`/`tuple`); `_crosscheck_empirical_anchors` rejects 3 tampered copies (`EMPIRICAL_ANCHOR_MISMATCH`); `10/10` hashed files match `REPORT.md` §8 (`3× 0600` JSONs), `--standalone | cmp` `R1_CMP_OK`, `--check` OK, `--verify-lean` `LEAN_OK 17`, `9/9 ×3 -I`.
 

@@ -2,7 +2,7 @@
 
 - **Date:** 2026-11-25T09:17Z
 - **Auditor:** xAI **Grok 4.7** (`grok-4.7` via `grok 1.0.92`, `--reasoning-effort medium --no-subagents`, strictly read-only, `PYTHONDONTWRITEBYTECODE=1`, `CUDA_VISIBLE_DEVICES=""`, directory clean)
-- **Target:** `/home/shahid/Projects/expedition/track-s101-bend2-ptx-loom-compiler-tomography/` (frozen `#2585`, `8` files, `18` pure-`Init` `Lean 4.36.0` theorems)
+- **Target:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s101-bend2-ptx-loom-compiler-tomography/` (frozen `#2585`, `8` files, `18` pure-`Init` `Lean 4.36.0` theorems)
 - **Verdict:** **`PARTIAL / FRAGILE` (4/5 Technical Dimensions `VERIFIED` Live; ONLY Missing Full 8-File Manifest Table in `REPORT.md`!)**
   - **Verified Live:** PTX/SASS `sm_86` occupancy (`16 -> 48/48`, `52 -> 36/48`) + live `verify_ptx_kernels_live()` (`PTX_SM86_VERIFIED` across all 3 kernels, `10/16/16` regs, `32/32/40` SASS); `18/18` scrubbed `Lean 4.36.0` theorems (`rc=0`, `0 B` stderr, `0` warnings, `4 [] + 14 [propext]`, `0` `Classical.choice`/`Quot.sound`/`sorryAx`); R12 scanner + 4-tool `_scrubbed_tool_env()` (`LD_PRELOAD`/`LEAN_*`/`ELAN_*`/`GIT_*` dropped); semantic + **`92/92`** re-signed narrative string leaves rejected on FR0 (`0` accepted!); `618/4300/4301/5000`-digit `INT_DIGIT_LIMIT`; `0` mutable globals/aliasing; `8/8` tests OK across `-I -B`, `-I -B -E -s`, and bare `env -i`; `0` external repo copies.
   - **Sole Gap for Full `VERIFIED`:** `REPORT.md` publishes only 3 digests (cert/payload/lean — all 3 match disk!) and lacks the full 8-file SHA-256 + line-count manifest table (2-min `REPORT.md`-only polish; optional nit: pin `CUDA_VISIBLE_DEVICES=""` in `_scrubbed_tool_env`).

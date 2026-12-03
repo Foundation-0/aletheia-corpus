@@ -2,7 +2,7 @@
 
 - **Date:** 2026-11-25T08:39Z
 - **Collaborator:** Nous Research **Hermes Agent** (`hermes v0.23.4`, strictly read-only, `PYTHONDONTWRITEBYTECODE=1`)
-- **Targets:** `/home/shahid/Projects/expedition/publish/mcproof-hardening/` (`HEAD 8695c9e`, PR #3) & `/home/shahid/Projects/expedition/repos/siliconcordat-loom/` (`HEAD 0214e87`)
+- **Targets:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/mcproof-hardening/` (`HEAD 8695c9e`, PR #3) & `[REDACTED_SECRET:unix_home_path]/Projects/expedition/repos/siliconcordat-loom/` (`HEAD 0214e87`)
 - **Summary Verdict:** **`REQUEST_CHANGES / 8 BLOCKING P0–P1 BUGS + 5 NEW BLIND SPOTS (X-1..X-5) + 6 PRIOR-REPORT CORRECTIONS`** — Verified line-by-line against live source; corrected 6 errors in prior `AUDIT-MCPROOF-PR3-R12-GLMFLASH.md` & `AUDIT-MISSION-LOOM-MCPROOF-GLMFLASH.md`, confirmed `P0-1..P0-6` (`mcproof`) + `P0-7`/`P1-8` (`loom`), uncovered 5 missed blind spots (unscrubbed `_lean_env()`, public-API quadratic `int()` before `10^60` cap, symlink/TOCTOU on `lean-toolchain` & `.resolve()`, untested `elab_rules` bwrap confinement across 6 kernels, soko `exec_module`), and delivered 11 concrete fail-closed mutation-kill tests (`T1..T11`).
 
 ---
@@ -10,9 +10,9 @@
 INDEPENDENT TRIAGE — read-only, PYTHONDONTWRITEBYTECODE=1, no files written.
 
 Verification basis: both reports' line citations were checked against actual sources at
-/home/shahid/Projects/expedition/publish/mcproof-hardening/ HEAD 8695c9e (BAR rules :24-74,
+[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/mcproof-hardening/ HEAD 8695c9e (BAR rules :24-74,
 LEAN_PATH :185-187, comparator :1821-1834, canonical encoders :68/:97 all match exactly) and
-/home/shahid/Projects/expedition/repos/siliconcordat-loom/ HEAD 0214e87 (byte-identical to the
+[REDACTED_SECRET:unix_home_path]/Projects/expedition/repos/siliconcordat-loom/ HEAD 0214e87 (byte-identical to the
 dataset clone — diff -q returned nothing).
 
 REPORT CORRECTIONS (GLM 5.3 Flash errors)

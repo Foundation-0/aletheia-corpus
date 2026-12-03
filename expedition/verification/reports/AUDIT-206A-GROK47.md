@@ -2,7 +2,7 @@
 
 - **Report ID:** `AUDIT-206A-GROK47`
 - **Date:** 2026-11-25
-- **Target:** `/home/shahid/Projects/expedition/track-s106-sphere-denom-pi-forces/formal_and_physics/` (9 frozen files, `0` subdirs; verified 9/9 SHA-256 unchanged pre/post)
+- **Target:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s106-sphere-denom-pi-forces/formal_and_physics/` (9 frozen files, `0` subdirs; verified 9/9 SHA-256 unchanged pre/post)
 - **External Collaborator Provenance:** xAI Grok 4.7 Build Fast (`grok-4.7-build-fast`, `--reasoning-effort low`, Grok CLI `1.0.92`, session `01a21298-e107-7e11-919c-5f4029d1e236`, strict read-only `--disallowed-tools search_replace`, CPU-only, zero-model-pollution clean-room prompt per `SOP-11`)
 - **Verdict:** **`VERIFIED`** — Matches its frozen 9-file manifest, fail-closed `2,070/2,070` certificate gates, `13/13` R12+/`#2645`/`#2728` Lean red-team & live `Init.olean` hijack immunity, `34/34` live `Lean 4.36.0` `#print axioms` (`3 [] + 2 [propext] + 29 [propext, Quot.sound]`), independent zero-shared-code 30-digit `Decimal` `H2b` & Hopf recomputation, and honest `PARTIAL` scope parity.
 

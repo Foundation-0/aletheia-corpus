@@ -21,7 +21,7 @@ import sys
 import tempfile
 from typing import Any
 
-ROOT = pathlib.Path("/home/shahid/Projects/expedition")
+ROOT = pathlib.Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition")
 ARM2 = ROOT / "symbiosis" / "round6" / "arm2-runtime-sandbox"
 REPO = ROOT / "symbiosis" / "round6" / "repos" / "warp-drive"
 ALETHEIA = ROOT / "publish" / "aletheia"

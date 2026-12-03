@@ -19,7 +19,7 @@ import json
 import random
 import sys
 
-sys.path.insert(0, "/home/shahid/Projects/expedition/synthesis")
+sys.path.insert(0, "[REDACTED_SECRET:unix_home_path]/Projects/expedition/synthesis")
 import portal78_homotopy_bregman_bridge as p78
 
 

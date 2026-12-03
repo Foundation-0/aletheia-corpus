@@ -2,7 +2,7 @@ Catalog all verified public breakthroughs across our public GitHub organizations
 
 HARD CONSTRAINTS:
 - STRICTLY PUBLIC ONLY: verify `isPrivate == false` on EVERY GitHub repo before inspecting or recording it. NEVER inspect, reference, or link any private repository.
-- ZERO LEAKS: ZERO raw user home directory paths (no `/home/...`), ZERO secrets/tokens, ZERO internal tracking IDs (no `Track S*`, `EXP-Q*`, `KG-*`, `SOP-*`, `CS-*`, `AUDIT-*`, `#45xx` board numbers).
+- ZERO LEAKS: ZERO raw user home directory paths (no `[REDACTED_SECRET:unix_home_path]`), ZERO secrets/tokens, ZERO internal tracking IDs (no `Track S*`, `EXP-Q*`, `KG-*`, `SOP-*`, `CS-*`, `AUDIT-*`, `#45xx` board numbers).
 - Do NOT create `Foundation-0/ground0` yet — this phase is pure search, collection, extraction, and provenance verification.
 
 TASKS:

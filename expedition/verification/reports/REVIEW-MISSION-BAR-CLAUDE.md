@@ -2,7 +2,7 @@
 
 - **Date:** 2026-11-25T08:43Z
 - **Reviewer:** Anthropic **Claude Code** (`claude 2.1.332`, strictly read-only, `PYTHONDONTWRITEBYTECODE=1`; live `unittest` executed: `test_bar_hardening` `15 OK`, `test_check` `82 OK / 10 skipped`, `test_required_checks` `23 OK`)
-- **Target:** `/home/shahid/Projects/expedition/publish/proven-commons-mission-bar-hardening/` (`HEAD 9461aed0`, diff vs `origin/main`: `bar/check.py` + `bar/tests/test_bar_hardening.py`)
+- **Target:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/proven-commons-mission-bar-hardening/` (`HEAD 9461aed0`, diff vs `origin/main`: `bar/check.py` + `bar/tests/test_bar_hardening.py`)
 - **Verdict:** **`REQUEST_CHANGES`** — Confirmed **2 blocking bypasses** of the PR's headline claims, both reproduced live and cheaply fixable:
   - **B1 (`bar/check.py:339-340`):** `value.replace("\\", "/")` allows `srcDir = ".\\"`, `"./\\"`, `".\\."` in the checker, whereas Lean 4 / Lake on Linux (`Init/System/FilePath.lean:57-58`) treats `\` as a literal filename character and reads from literal directory `.\`, desyncing `spec_hash` and `statement_dependencies`. Fix: exact allowlist `value not in (".", "./")`.
   - **B2 (`bar/check.py:234, :242`):** Unframed line-by-line `spec_hash` + unvalidated `spec.code` lets a review-time newline `code = ["Clamp.clamp\ntrusted [...]"]` hash identically to a post-approval `[[trusted]]` exemption (`check_spec` returned `PASS` end-to-end with mocks!). Fix: reject whitespace/control characters in `spec.code` and control characters in hashed path fields via a `validate_bar` helper applied to BOTH local `bar` and remote `then` (`:642`).

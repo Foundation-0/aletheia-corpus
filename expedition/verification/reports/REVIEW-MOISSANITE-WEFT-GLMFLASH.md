@@ -7,7 +7,7 @@
 | Suite | Interpreter | Result |
 |---|---|---|
 | `test_invariants_overflow_zeno` | python3.14 (stock) | 6 tests OK (torch test skipped, correctly via `ImportError` guard — test:246-249) |
-| `test_invariants_overflow_zeno` | `/home/shahid/.venvs/aletheia-gpu/bin/python -B` (torch 2.15.0+cu132) | 6 tests OK, including `test_torch_fast_path_scaled_norm_and_zeno_parity` |
+| `test_invariants_overflow_zeno` | `[REDACTED_SECRET:unix_home_path]/.venvs/aletheia-gpu/bin/python -B` (torch 2.15.0+cu132) | 6 tests OK, including `test_torch_fast_path_scaled_norm_and_zeno_parity` |
 | `test_invariants` (pre-existing, regression) | python3.14 (stock) | 8 tests OK (3 skipped: C-compiler/platform skips, pre-existing) |
 
 Note: the requested invocation `python3 -I -B -m unittest weft/runtime/invariants/test_invariants_overflow_zeno.py` fails with `ModuleNotFoundError: No module named 'weft'` on both interpreters: `-I` implies `-E` (ignores `PYTHONPATH`) and strips cwd from `sys.path`, and `weft` is a namespace package with no `weft/__init__.py`. Non-blocking; the equivalent `python3 -B -m unittest weft.runtime.invariants.test_invariants_overflow_zeno` from the repo root is the working form.

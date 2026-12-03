@@ -3,7 +3,7 @@
 - **Review ID:** `REVIEW-OPTIFAB-V04-P0-GROK47`
 - **Timestamp:** `2026-11-25T10:58Z`
 - **Reviewer Provenance:** xAI **Grok 4.7 Build Fast** (`grok-4.7-build-fast`, `--reasoning-effort low`, via `grok 1.0.92`, `--no-subagents --disallowed-tools search_replace`, strictly read-only, `PYTHONDONTWRITEBYTECODE=1`, `CUDA_VISIBLE_DEVICES=""`)
-- **Repository & Target Commit:** `/home/shahid/Projects/expedition/publish/optifab-v04-p0-q-core/` — branch `feat/v04-p0-golden-and-q-core` @ `13bca8765145e8018bd2c987003c1c9abd07a94f` vs `origin/main` (`012f8bbf`, `11 additive files, +1985/-0`)
+- **Repository & Target Commit:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/optifab-v04-p0-q-core/` — branch `feat/v04-p0-golden-and-q-core` @ `13bca8765145e8018bd2c987003c1c9abd07a94f` vs `origin/main` (`012f8bbf`, `11 additive files, +1985/-0`)
 - **Post-Review Repo Hygiene:** `git status --porcelain` verified empty (`HEAD 13bca8765145e8018bd2c987003c1c9abd07a94f` untouched)
 - **Verdict:** **`REQUEST_CHANGES`** — Independently reproduced BOTH live interval defects flagged alongside Claude Code: (1) `ln_q(Fraction(10**300))` **AND** `exp_q(Fraction(1, 10**200))` raise raw uncaught `ValueError: Exceeds the limit (4300 digits) for integer string conversion` instead of `QError`; (2) `exp_q(Fraction(-67))` and `exp_q(Fraction(-100))` underflow `lo` to `0` (`QI(0, 1/2**96)`), breaking `qi_ln(exp_q(Fraction(-100)))` with `QError: DOMAIN_ERROR: qi_ln requires iv.lo > 0, got 0`. Independently confirmed live `verify.py` `[PASS] optifab v0.3.3: 30/30`, `10/10 OK ×3 -I`, `0` diff on existing files, `PI_QI` & moderate 100-digit Decimal checks, forged `verify_ldlt_admit` rejection, and `q_from_str` 4,301-digit `QError: DIGIT_CAP`.
 

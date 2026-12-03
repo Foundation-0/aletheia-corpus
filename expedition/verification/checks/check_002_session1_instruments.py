@@ -20,7 +20,7 @@ from pathlib import Path
 import numpy as np
 from scipy.signal import welch
 
-S1_DIR = Path("/home/shahid/gemini-sessions/gemini-session-488274c3e0040dac/code_blocks")
+S1_DIR = Path("[REDACTED_SECRET:unix_home_path]/gemini-sessions/gemini-session-488274c3e0040dac/code_blocks")
 
 
 def require(cond: bool, msg: str) -> None:

@@ -1,6 +1,6 @@
 # COLLAB-GLM53-S109-INFO-THEORY-PREFLIGHT — `PREREG-S109` Shannon, DPI, & $S^{d-1}$ Gauge Identifiability Audit
 
-- **Target:** `/home/shahid/Projects/expedition/notes/sphere_pi_forces_2026_11_25/PREREG_S109_MINIMAL_MEDIUM_CORE_AND_TRANSLATOR.md` (74 lines)
+- **Target:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/notes/sphere_pi_forces_2026_11_25/PREREG_S109_MINIMAL_MEDIUM_CORE_AND_TRANSLATOR.md` (74 lines)
 - **Date (UTC):** `2026-11-25`
 - **External Provenance:** `zai-glm-5-3` via Mistral Vibe CLI `3.1.4` (`--enabled-tools read_file`, read-only, zero model/harness identity in prompt)
 - **Verdict:** **`NEEDS_THEORY_AMENDMENT`** *(architecture is theoretically viable — dual-channel is the exact shape respecting both the Redundancy-Conservation Law and DPI — but Amendments `A1–A7` are required before GPU execution!)*

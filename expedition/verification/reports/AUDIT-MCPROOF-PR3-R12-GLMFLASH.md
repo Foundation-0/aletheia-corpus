@@ -1,6 +1,6 @@
 ## R11/R12 Audit — proven-commons/mcproof PR #3 (`feat/formal-verification-mde-v0.1` @ `7023ccaf`)
 
-Preconditions checked: repo `isPrivate == false` (public, verified via `gh api`), local snapshot under `/home/shahid/hf-datasets/.../deep-excavation/` confirmed present. All analysis was read-only on the PR head; the repo at `/home/shahid/Projects/expedition` was never written.
+Preconditions checked: repo `isPrivate == false` (public, verified via `gh api`), local snapshot under `[REDACTED_SECRET:unix_home_path]/hf-datasets/.../deep-excavation/` confirmed present. All analysis was read-only on the PR head; the repo at `[REDACTED_SECRET:unix_home_path]/Projects/expedition` was never written.
 
 ### R11 — Lean 4 escape-hatch coverage in `src/mcproof/lean_harness.py`
 

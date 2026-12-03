@@ -3,7 +3,7 @@
 - **Report ID:** `REVIEW-SPLICEWARE-GROK47`
 - **Date (UTC):** `2026-11-25T09:45Z`
 - **Reviewer Provenance:** xAI **Grok 4.7 Build Fast** (`grok-4.7-build-fast` via `grok 1.0.92`, `--no-subagents`, strictly read-only in repo, out-of-tree `/tmp` build cleaned, zero model/harness identity in prompt)
-- **Target Repo & Commit:** `/home/shahid/Projects/expedition/publish/moissanite-spliceware-c11-rust-hardening` (`HEAD 5e09330d1959c0301748235b46866e439a0b8493` vs `origin/main @ 06368320`, `10 files, +1630/-208`)
+- **Target Repo & Commit:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/moissanite-spliceware-c11-rust-hardening` (`HEAD 5e09330d1959c0301748235b46866e439a0b8493` vs `origin/main @ 06368320`, `10 files, +1630/-208`)
 - **Cross-Family Companion Review:** `REVIEW-SPLICEWARE-CLAUDE.md` (`REQUEST_CHANGES`) — **BOTH REVIEWERS INDEPENDENTLY CONVERGE ON `REQUEST_CHANGES`**
 - **Verdict:** **`REQUEST_CHANGES`** (S1–S4 C11 & default S5 path hold live: `v1..v4` `-std=c11 -Werror` clean, `cargo test` `6 passed`; blocking live failure `cargo check --features extiroh-real` -> `EC=101` five `E0432` unresolved imports + `set_fail_next_import` shim-only test hook)
 - **Repo Hygiene Post-Run:** `git status --porcelain` empty (`0` edits, `0` untracked files, `/tmp/spliceware_grok_*` removed)

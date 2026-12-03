@@ -34,11 +34,11 @@ from typing import Any
 
 import sympy as sp
 
-ARM_DIR = Path("/home/shahid/Projects/expedition/symbiosis/round4/buckmaster-fluid-lean")
-ALETHEIA_DIR = Path("/home/shahid/Projects/expedition/publish/aletheia")
-NS_REPO = Path("/home/shahid/Projects/expedition/symbiosis/round4/repos/tristanbuckmaster-navier-stokes")
-FL_REPO = Path("/home/shahid/Projects/expedition/symbiosis/round4/repos/tristanbuckmaster-fluid_lean")
-OA_REPO = Path("/home/shahid/Projects/expedition/symbiosis/round3/repos/openai-NavierStokesAndEuler")
+ARM_DIR = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/round4/buckmaster-fluid-lean")
+ALETHEIA_DIR = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/aletheia")
+NS_REPO = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/round4/repos/tristanbuckmaster-navier-stokes")
+FL_REPO = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/round4/repos/tristanbuckmaster-fluid_lean")
+OA_REPO = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/round3/repos/openai-NavierStokesAndEuler")
 
 EXPECTED_SHAS = {
     "tristanbuckmaster/navier-stokes": (NS_REPO, "ad53419de079eb8f95f60313473374624a348546"),

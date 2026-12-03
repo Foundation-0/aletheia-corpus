@@ -3,7 +3,7 @@
 - **Report ID:** `REVIEW-ASKA-FUNI-FRAME-GROK47`
 - **Date (UTC):** `2026-11-25T09:30Z`
 - **Reviewer Provenance:** xAI **Grok 4.7 Build Fast** (`grok-4.7-build-fast` via `grok 1.0.92`, `--no-subagents`, strictly read-only, zero model/harness identity in prompt)
-- **Target Repo & Commit:** `/home/shahid/Projects/expedition/publish/aska-funi-frame-physical-fix` (`HEAD b2bc674a9fe64372a9b70409b09af2c82cbaa70c` vs `origin/main`, `4 files, +461/-55`)
+- **Target Repo & Commit:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/aska-funi-frame-physical-fix` (`HEAD b2bc674a9fe64372a9b70409b09af2c82cbaa70c` vs `origin/main`, `4 files, +461/-55`)
 - **Cross-Family Companion Review:** `REVIEW-ASKA-FUNI-FRAME-GLMFLASH.md` (`APPROVE`, code/R4 leg) — **OVERRIDDEN BY GENUINE HEAT-EXCHANGER PHYSICS CATCH BELOW**
 - **Verdict:** **`REQUEST_CHANGES`** (1 genuine thermodynamic blocker: NTU steady-flow effectiveness misapplied as latent-inventory derating fraction at fixed 10 MW rate)
 - **Repo Hygiene Post-Run:** `git status --porcelain` empty (`0` edits, `0` untracked files)
@@ -91,6 +91,6 @@ Self-cooling needs `COP ≥ 1.5/8.5 = 0.176471`. Closed form and a 60-step bisec
 
 `literal_certificate_fields()` (`verify.py:35-58`) matches `declared_inputs` with an empty symmetric difference on all five domains. Eleven controls are marked partly declared and control 10 is declared-only, matching `README.md:36`. All **16/16** must-fail booleans are true, including the retargeted convection control (`verify.py:460-465`).
 
-`/home/shahid/.venvs/aletheia-gpu/bin/python -B -m unittest tests/test_physical_hardening.py tests/test_verify_o_mode.py` under `PYTHONDONTWRITEBYTECODE=1`: **Ran 7 tests, OK** (14.566 s). `git status --porcelain` produced no lines. The hardening test only brackets crown deflection (`tests/test_physical_hardening.py:55-62`, 30–40 mm, >140 mm, >115 mm). The certificate equality check in `tests/test_verify_o_mode.py:38-43` is what pins 34.96 / 152.15 / 128.18.
+`[REDACTED_SECRET:unix_home_path]/.venvs/aletheia-gpu/bin/python -B -m unittest tests/test_physical_hardening.py tests/test_verify_o_mode.py` under `PYTHONDONTWRITEBYTECODE=1`: **Ran 7 tests, OK** (14.566 s). `git status --porcelain` produced no lines. The hardening test only brackets crown deflection (`tests/test_physical_hardening.py:55-62`, 30–40 mm, >140 mm, >115 mm). The certificate equality check in `tests/test_verify_o_mode.py:38-43` is what pins 34.96 / 152.15 / 128.18.
 
 The NTU rate-versus-inventory fix is the change that blocks approval.

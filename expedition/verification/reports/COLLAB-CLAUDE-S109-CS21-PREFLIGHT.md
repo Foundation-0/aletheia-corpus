@@ -1,6 +1,6 @@
 # COLLAB-CLAUDE-S109-CS21-PREFLIGHT — `PREREG-S109` `CS-21`, `CS-08`, & Swappability Audit
 
-- **Target:** `/home/shahid/Projects/expedition/notes/sphere_pi_forces_2026_11_25/PREREG_S109_MINIMAL_MEDIUM_CORE_AND_TRANSLATOR.md` (75 lines)
+- **Target:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/notes/sphere_pi_forces_2026_11_25/PREREG_S109_MINIMAL_MEDIUM_CORE_AND_TRANSLATOR.md` (75 lines)
 - **Date (UTC):** `2026-11-25`
 - **External Provenance:** Claude Code CLI `2.1.332` (`claude -p`, `--effort medium`, `--tools "Read,Grep,Glob"`, read-only, zero model/harness identity in prompt)
 - **Verdict:** **`AMEND_BEFORE_GPU`** *(question is sound and testable; becomes `BLOCK_INVALID_DESIGN` only if `B2` modular contract is rejected; applying `B1–B5`, `H1–H3`, and `H5` reaches `CLEAN_TO_RUN`!)*

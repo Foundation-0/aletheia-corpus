@@ -8,7 +8,7 @@ No secret values are reproduced; sensitive material is cited by location only.
 
 # G-splicers: inventory of `thread1-splicers-genesis-90133B.md`
 
-Scope: `/home/user/weft/weft/browser-sources/thread1-splicers-genesis-90133B.md` (4103 lines, read in full), plus `/home/user/weft/weft/browser-sources/README.md` for context. Repo comparison targets: `weft/runtime/core/weft_plasm.py`, `weft/runtime/mac/metal_loom.py`, `weft/runtime/mac/darwin_sysctl.py`, `weft/runtime/aywa/weft_daemon.py`.
+Scope: `[REDACTED_SECRET:unix_home_path]/weft/weft/browser-sources/thread1-splicers-genesis-90133B.md` (4103 lines, read in full), plus `[REDACTED_SECRET:unix_home_path]/weft/weft/browser-sources/README.md` for context. Repo comparison targets: `weft/runtime/core/weft_plasm.py`, `weft/runtime/mac/metal_loom.py`, `weft/runtime/mac/darwin_sysctl.py`, `weft/runtime/aywa/weft_daemon.py`.
 
 Short form used below: `G:<line>` means a line in the transcript.
 

@@ -46,7 +46,7 @@ python scripts/merge_lossless.py selftest
 2. **What is the data?** Rows of `{"messages": [...], "tools": [...], "group": "<session-id>"}` in JSONL. Check the five data rules in [references/training.md](references/training.md):
    - Full tool registry declared on every row (`--tools-file` if needed).
    - Grounded `<|thinking|>` on every assistant turn carrying loss weight (`reasoning_content` is normalized automatically).
-   - Exact serving system prompt, with paths/usernames **randomized per session** (never a constant `/home/user`).
+   - Exact serving system prompt, with paths/usernames **randomized per session** (never a constant `[REDACTED_SECRET:unix_home_path]`).
    - Session IDs in `"group"` so windows of one session never straddle train and val.
 
 ### 2. Validate, Render, and Split the Dataset (Offline)

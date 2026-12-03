@@ -1,7 +1,7 @@
 # Option-II Tier-1 Classical Lakefile Specification Template
-# Activate in Step 5 by renaming to `lakefile.toml` and generating a pinned
+# Activate by renaming to `lakefile.toml` and generating a pinned
 # `lake-manifest.json` where EVERY external git dependency carries an exact
-# 40-hex commit SHA (never a floating branch).
+# 40-hex commit SHA (never a floating branch or tag).
 #
 # Firewall rule: `../core` MUST NEVER reference or import `AnalyticBridge`.
 
@@ -16,7 +16,7 @@ path = "../core"
 [[require]]
 name = "mathlib"
 git = "https://github.com/leanprover-community/mathlib4.git"
-rev = "v4.36.0"
+rev = "fc4f59e577feb1a4956671bc04ac18aaaf8cd842"
 
 [[lean_lib]]
 name = "AnalyticBridge"

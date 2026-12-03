@@ -18,8 +18,8 @@ import tempfile
 import sympy as sp
 from sympy.ntheory.continued_fraction import continued_fraction_convergents, continued_fraction_periodic
 
-WORK_DIR = Path("/home/shahid/Projects/expedition/symbiosis/wave3/bayt-al-hikma-veins-and-branches")
-SYMBIOSIS_ROOT = Path("/home/shahid/Projects/expedition/symbiosis")
+WORK_DIR = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/wave3/bayt-al-hikma-veins-and-branches")
+SYMBIOSIS_ROOT = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis")
 
 EXPECTED_FILES = (
     "bayt_al_hikma_veins_certifier.py",

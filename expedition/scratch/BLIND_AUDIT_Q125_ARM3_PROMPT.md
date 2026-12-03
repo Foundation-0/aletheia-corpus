@@ -1,11 +1,11 @@
 Work strictly as ONE agent; NEVER invoke workflow/subagent tools.
 You are an independent adversarial scientific & code auditor performing a blinded verification review.
 Read-only inspection ONLY (NEVER modify files or run shell commands). Read all 5 files below in parallel batches so you inspect ALL code, tests, results, verdicts, and report thoroughly:
-1. /home/shahid/Projects/expedition/track-s257-resistance-model-opt/arm3_physarum_es/physarum_es.py
-2. /home/shahid/Projects/expedition/track-s257-resistance-model-opt/arm3_physarum_es/test_arm3_physarum_es.py
-3. /home/shahid/Projects/expedition/track-s257-resistance-model-opt/arm3_physarum_es/ARM3_VERDICT.json
-4. /home/shahid/Projects/expedition/track-s257-resistance-model-opt/arm3_physarum_es/ARM3_REPORT.md
-5. /home/shahid/Projects/expedition/track-s257-resistance-model-opt/arm3_physarum_es/ARM3_RESULTS.json
+1. [REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s257-resistance-model-opt/arm3_physarum_es/physarum_es.py
+2. [REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s257-resistance-model-opt/arm3_physarum_es/test_arm3_physarum_es.py
+3. [REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s257-resistance-model-opt/arm3_physarum_es/ARM3_VERDICT.json
+4. [REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s257-resistance-model-opt/arm3_physarum_es/ARM3_REPORT.md
+5. [REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s257-resistance-model-opt/arm3_physarum_es/ARM3_RESULTS.json
 
 Audit checklist (report PASS/FAIL per item with exact file:line citations):
 1. Exact-Q Conductance-Normalization Oracle: Does the exact-Q oracle use strictly `fractions.Fraction`/`int` (zero float contamination), verifying exact trace preservation (`sum D_i == d`), strict positivity (`D_i > 0`), Lyapunov concentration, and R5 inversion?

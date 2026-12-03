@@ -36,8 +36,8 @@ Main New Mathematical Result (Jointly Scale-and-Weight Optimal Trace-Inertia Ran
     for all rational lam > 0, whereas R_G collapses under rescaling.
 
 Run:
-  python3 -O -B /home/shahid/Projects/expedition/synthesis/optimal_inertia_rank.py
-  python3 -O -B /home/shahid/Projects/expedition/synthesis/optimal_inertia_rank.py --json
+  python3 -O -B [REDACTED_SECRET:unix_home_path]/Projects/expedition/synthesis/optimal_inertia_rank.py
+  python3 -O -B [REDACTED_SECRET:unix_home_path]/Projects/expedition/synthesis/optimal_inertia_rank.py --json
 """
 from __future__ import annotations
 

@@ -3,7 +3,7 @@
 - **Report ID:** `REVIEW-ASKA-FIBRAL-RIGIDITY-GLM53`
 - **Date (UTC):** `2026-11-25T09:39Z`
 - **Reviewer Provenance:** Zhipu **GLM 5.3** (`zai-glm-5-3` via Mistral Vibe CLI `3.1.4`, strictly read-only, zero model/harness identity in prompt)
-- **Target Repo & Commit:** `/home/shahid/Projects/expedition/publish/aska-fibral-rigidity-physical-fix` (`HEAD 4202f7e793196844b5aa1a3014f09e2565c4bc2c` vs `origin/main`, `5 files, +300/-7`)
+- **Target Repo & Commit:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/aska-fibral-rigidity-physical-fix` (`HEAD 4202f7e793196844b5aa1a3014f09e2565c4bc2c` vs `origin/main`, `5 files, +300/-7`)
 - **Cross-Family Companion Review:** `REVIEW-ASKA-FIBRAL-RIGIDITY-GROK47.md` (`REQUEST_CHANGES`) — **INDEPENDENTLY CORROBORATES THE SAME `2,346 -> 2,225.54 MPa` & `4,209 -> 4,230.25 MPa` README/TEST PARITY DEFECT**
 - **Verdict:** **`REQUEST_CHANGES`**
 

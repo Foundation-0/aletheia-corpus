@@ -3,7 +3,7 @@
 - **Review ID:** `REVIEW-ASKA-FUNI-FRAME-GROK47-R4`
 - **Timestamp:** `2026-11-25T10:18Z`
 - **Reviewer Provenance:** xAI **Grok 4.7 Build Fast** (`grok-4.7-build-fast`, `--reasoning-effort medium`, via `grok 1.0.92`, `--no-subagents --disallowed-tools search_replace`, strictly read-only, `PYTHONDONTWRITEBYTECODE=1`, `CUDA_VISIBLE_DEVICES=""`)
-- **Repository & Target Commit:** `/home/shahid/Projects/expedition/publish/aska-funi-frame-physical-fix/` — branch `fix/virtual-work-roof-pcm-convection-ntu-and-cop-ta` @ `2547213b4663baef426adcd2a9b914bebb36da0e` (additive DCO commit atop `42d798e4091d9a3d4be5f134731e9c1e44dae140`; delta `4 files, +44/-4`; total vs `origin/main` `4 files, +520/-55`)
+- **Repository & Target Commit:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/aska-funi-frame-physical-fix/` — branch `fix/virtual-work-roof-pcm-convection-ntu-and-cop-ta` @ `2547213b4663baef426adcd2a9b914bebb36da0e` (additive DCO commit atop `42d798e4091d9a3d4be5f134731e9c1e44dae140`; delta `4 files, +44/-4`; total vs `origin/main` `4 files, +520/-55`)
 - **Post-Review Repo Hygiene:** `git status --porcelain` verified empty (`HEAD 2547213b4663baef426adcd2a9b914bebb36da0e` untouched)
 - **Verdict:** **`APPROVE`** (**UNANIMOUS DUAL CROSS-FAMILY `APPROVE` COMPLETE** alongside `REVIEW-ASKA-FUNI-FRAME-GLM53.md` — ready for public Ready PR push!)
 

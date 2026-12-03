@@ -3,7 +3,7 @@
 - **Report ID:** `AUDIT-193R2-GPT6`
 - **Date (UTC):** `2026-11-25T09:26Z`
 - **Auditor Provenance:** OpenAI **GPT-6 Luna** (`opencode-go/gpt-6-luna` via `opencode v2.4.1`, strictly read-only, zero model/harness identity in prompt)
-- **Target Directory:** `/home/shahid/Projects/expedition/track-s93-openai-omega94-vs-vpvnp-forensics/` (`8` frozen files; `3/8` Lean companion files untouched + `5/8` R2 updates)
+- **Target Directory:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s93-openai-omega94-vs-vpvnp-forensics/` (`8` frozen files; `3/8` Lean companion files untouched + `5/8` R2 updates)
 - **Verdict:** **`VERIFIED, with a security-hardening caveat`** (`8/8` manifest exact; `18/18` live Lean 4.36.0; `599/599` leaves -> `1,797/1,797` SEC/FR0/FR1 rejections; `15/15 ×3` `-I` replay; caveat: 7-var denylist env scrub passes `LEAN_SRC_PATH`/`LD_LIBRARY_PATH`/`LD_PRELOAD` through, plus minor Thm 10 Lean docstring integer-division prose)
 - **Directory Hygiene Post-Run:** Exact `8` files unchanged, `0` `__pycache__`, `0` `/tmp` scratch
 

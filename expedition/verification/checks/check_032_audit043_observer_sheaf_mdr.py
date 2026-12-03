@@ -28,7 +28,7 @@ from typing import Any
 
 import sympy as sp
 
-TARGET_DIR = Path("/home/shahid/Projects/expedition/symbiosis/round3/hawking-bridge/observer_sheaf_mdr")
+TARGET_DIR = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/round3/hawking-bridge/observer_sheaf_mdr")
 
 
 def fail(msg: str) -> None:

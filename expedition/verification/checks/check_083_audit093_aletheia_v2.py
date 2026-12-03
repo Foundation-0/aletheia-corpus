@@ -1,7 +1,7 @@
 """Independent zero-shared-code git + schema + CLI + adversarial verifier for AUDIT-093 / AUDIT-093R (Wave 3 Lane 1: aletheia v2.0.0).
 
-Verifies /home/shahid/Projects/expedition/publish/aletheia-v2/ &
-/home/shahid/Projects/expedition/symbiosis/wave3/aletheia-v2-release/GITHUB_REVIEW_AND_MERGE_NOTES.md:
+Verifies [REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/aletheia-v2/ &
+[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/wave3/aletheia-v2-release/GITHUB_REVIEW_AND_MERGE_NOTES.md:
   1. Git lineage (base aa471867, --no-ff merges of PR #8 aa920b1a & PR #9 ffa0ed42, v2.0.0 8efd7ace -> 0df94094),
      zero dirty files, zero __pycache__, untouched publish/aletheia @ 85830ca0 & aletheia-live.
   2. Version 2.0.0 sync across package/plugins/spec/CHANGELOG/README, zero broken relative MD links,
@@ -26,7 +26,7 @@ import sys
 import tempfile
 from typing import Any
 
-EXPEDITION_ROOT = Path("/home/shahid/Projects/expedition")
+EXPEDITION_ROOT = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition")
 V2_REPO = EXPEDITION_ROOT / "publish" / "aletheia-v2"
 V1_REPO = EXPEDITION_ROOT / "publish" / "aletheia"
 LIVE_REPO = EXPEDITION_ROOT / "symbiosis" / "round10" / "repos" / "aletheia-live"

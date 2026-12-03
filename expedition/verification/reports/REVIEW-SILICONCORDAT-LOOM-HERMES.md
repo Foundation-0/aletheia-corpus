@@ -2,7 +2,7 @@
 
 - **Date:** 2026-11-25T08:58Z
 - **Reviewer:** Nous Research **Hermes Agent** (`hermes v0.23.4`, strictly read-only, `PYTHONDONTWRITEBYTECODE=1`, `git status` clean)
-- **Target:** `/home/shahid/Projects/expedition/publish/siliconcordat-loom-hardening/` (`HEAD d2b602d7e998a86c54b16e999cefb51ab68f3e20`, `4 files, +250/-13`)
+- **Target:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/siliconcordat-loom-hardening/` (`HEAD d2b602d7e998a86c54b16e999cefb51ab68f3e20`, `4 files, +250/-13`)
 - **Verdict:** **`APPROVE`** — `23/23` live tests passing (`-I -B`, `-I -O -B`, `-I -B -W error`), `P0-7/T10` (non-vacuous per-bank RMSNorm bleed + global-norm mutation kill) and `P1-8/T11` (128-bit 32-hex JSON-framed capability tags + strict manifest validation) genuinely closed and live-probed. Three minor non-blocking nits noted (`docs/05:40` cross-ref Section 4.2 vs 4.3, extra top-level manifest keys accepted, colon-zone delimiter test width-vs-framing precision).
 
 ---

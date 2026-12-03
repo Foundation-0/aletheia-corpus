@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 
-vcl_path = Path("/home/shahid/Projects/expedition/cartography/VALUE_CAPTURE_LEDGER.json")
+vcl_path = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/cartography/VALUE_CAPTURE_LEDGER.json")
 with vcl_path.open("r", encoding="utf-8") as f:
     d = json.load(f)
 

@@ -1,6 +1,6 @@
 # AUDIT-205-GROK47 — Track S105 Adversarial Security, MRD-Duality, & Sturm Audit
 
-- **Target:** `/home/shahid/Projects/expedition/track-s105-dual-chow-matroid-tomography/` (8 frozen files)
+- **Target:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s105-dual-chow-matroid-tomography/` (8 frozen files)
 - **Date (UTC):** `2026-11-25`
 - **External Provenance:** `grok-4.7-build-fast` via xAI Grok CLI `1.0.92` (read-only failover from `opencode-go` 5-hour usage quota; zero model/harness identity in prompt)
 - **Verdict:** **`VERIFIED`**

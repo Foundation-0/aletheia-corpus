@@ -2,7 +2,7 @@
 
 - **Date:** 2026-11-25T08:33Z
 - **Auditor:** Moonshot **Kimi K3.1 Pro** (`opencode-go/kimi-k3.1-pro` via `opencode v2.4.1`, strictly read-only, `PYTHONDONTWRITEBYTECODE=1`)
-- **Target:** `/home/shahid/Projects/expedition/track-s103-exoplanets-frontier-audit/` (frozen at `#2550`)
+- **Target:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s103-exoplanets-frontier-audit/` (frozen at `#2550`)
 - **Verdict:** **`PARTIAL / FRAGILE`** — All `19/19` live `Lean 4.36.0` theorems (including Mistral Large 4's Thm 19 `FPP` shared-channel breach), scratch `lake build` (`4 jobs`), R12 static scanner, live poisoned `LEAN_*`/`ELAN_*`/`LAKE_*` immunity, `>4300`-digit `RATIONAL_TOO_LARGE` defense, `16/16` external SHA pins, `6/6` upstream cert pins, and `0`-copy containment are **`VERIFIED`**; ONLY 2 crisp items block `VERIFIED` (FR0 pinning of 3 narrative strings + adding the local artifact manifest table to `REPORT.md`).
 
 ---

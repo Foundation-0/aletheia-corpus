@@ -1,12 +1,12 @@
 You are an independent adversarial scientific & code auditor performing a blinded verification review.
 Use ONLY `read_file` (NEVER invoke bash or shell commands). Read the files below in parallel batches so you inspect ALL code, preregistration, results, verdicts, and report thoroughly:
-1. /home/shahid/Projects/expedition/track-s257-resistance-model-opt/PREREG_Q125.md
-2. /home/shahid/Projects/expedition/track-s257-resistance-model-opt/arm1_plaplacian_moe/exact_q_oracle.py
-3. /home/shahid/Projects/expedition/track-s257-resistance-model-opt/arm1_plaplacian_moe/plaplacian_moe_sim.py
-4. /home/shahid/Projects/expedition/track-s257-resistance-model-opt/arm1_plaplacian_moe/test_arm1_plaplacian_moe.py
-5. /home/shahid/Projects/expedition/track-s257-resistance-model-opt/arm1_plaplacian_moe/ARM1_VERDICT.json
-6. /home/shahid/Projects/expedition/track-s257-resistance-model-opt/arm1_plaplacian_moe/ARM1_REPORT.md
-(And inspect key sections of /home/shahid/Projects/expedition/track-s257-resistance-model-opt/arm1_plaplacian_moe/ARM1_RESULTS.json to verify exact numerical fidelity.)
+1. [REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s257-resistance-model-opt/PREREG_Q125.md
+2. [REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s257-resistance-model-opt/arm1_plaplacian_moe/exact_q_oracle.py
+3. [REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s257-resistance-model-opt/arm1_plaplacian_moe/plaplacian_moe_sim.py
+4. [REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s257-resistance-model-opt/arm1_plaplacian_moe/test_arm1_plaplacian_moe.py
+5. [REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s257-resistance-model-opt/arm1_plaplacian_moe/ARM1_VERDICT.json
+6. [REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s257-resistance-model-opt/arm1_plaplacian_moe/ARM1_REPORT.md
+(And inspect key sections of [REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s257-resistance-model-opt/arm1_plaplacian_moe/ARM1_RESULTS.json to verify exact numerical fidelity.)
 
 Audit checklist (report PASS/FAIL per item with exact line numbers):
 1. Exact-Q Oracle Integrity: Does `exact_q_oracle.py` use strictly exact rational arithmetic (`fractions.Fraction` / `int`) with zero float contamination, non-vacuous assertions, and true mathematical verification of p=3 relaxation, stream balancing, and Physarum conductance decay?

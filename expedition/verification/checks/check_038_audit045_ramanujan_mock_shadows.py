@@ -16,9 +16,9 @@ import sympy as sp
 from sympy.polys.rings import ring
 from sympy.polys.ring_series import rs_diff, rs_mul, rs_pow, rs_series_inversion, rs_trunc
 
-DIR = Path("/home/shahid/Projects/expedition/symbiosis/round4/ramanujan-mock-shadows")
+DIR = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/round4/ramanujan-mock-shadows")
 CERT_PATH = DIR / "ramanujan_mock_shadows_certificate.json"
-REPOS_ROOT = Path("/home/shahid/Projects/expedition/symbiosis/round3/repos")
+REPOS_ROOT = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/round3/repos")
 
 
 def must(cond: bool, msg: str) -> None:

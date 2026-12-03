@@ -22,7 +22,7 @@ from pathlib import Path
 import numpy as np
 import sympy as sp
 
-ROOT = Path("/home/shahid/Projects/expedition")
+ROOT = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition")
 ARM5 = ROOT / "symbiosis" / "dynamics-cross"
 WEFT = ROOT / "symbiosis" / "repos" / "weft-loom"
 HEEDLE = ROOT / "symbiosis" / "repos" / "heedle"

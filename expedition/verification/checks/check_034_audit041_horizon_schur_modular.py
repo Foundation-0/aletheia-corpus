@@ -33,7 +33,7 @@ from typing import Any
 import sympy as sp
 
 RESULTS_PATH = Path(
-    "/home/shahid/Projects/expedition/symbiosis/round3/hawking-bridge/"
+    "[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/round3/hawking-bridge/"
     "horizon_schur_modular/probe_h1_horizon_schur_modular_results.json"
 )
 

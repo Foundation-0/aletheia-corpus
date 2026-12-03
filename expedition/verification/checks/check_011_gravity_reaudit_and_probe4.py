@@ -27,7 +27,7 @@ Verifies:
        scaling laws, and exact crossover masses m*(tau=tLump) and m*(tau=age))!
 
 Run under all 3 R4 modes:
-  VENV=/home/shahid/Projects/expedition/probes/gravity/.venv/bin/python
+  VENV=[REDACTED_SECRET:unix_home_path]/Projects/expedition/probes/gravity/.venv/bin/python
   "$VENV" -B check_011_gravity_reaudit_and_probe4.py
   "$VENV" -O -B check_011_gravity_reaudit_and_probe4.py
   "$VENV" -B -W error check_011_gravity_reaudit_and_probe4.py
@@ -44,15 +44,15 @@ import subprocess
 import sys
 import sympy as sp
 
-sys.path.insert(0, "/home/shahid/Projects/expedition/probes/gravity")
-sys.path.insert(0, "/home/shahid/Projects/expedition/verification/checks")
+sys.path.insert(0, "[REDACTED_SECRET:unix_home_path]/Projects/expedition/probes/gravity")
+sys.path.insert(0, "[REDACTED_SECRET:unix_home_path]/Projects/expedition/verification/checks")
 
 import probe3_nonaffine_inertia_box_certifier as p3
 import probe4_witness_zeno_schur as p4
 from check_003_seam01_ropt import Qi as VQi, hermitian_inertia_descartes as v_descartes
 
-PDIR = Path("/home/shahid/Projects/expedition/probes/gravity")
-MODEL_JS = Path("/home/shahid/Projects/expedition/repos/fractals/witness-map/model.js")
+PDIR = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/probes/gravity")
+MODEL_JS = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/repos/fractals/witness-map/model.js")
 
 
 def require(cond: bool, msg: str) -> None:

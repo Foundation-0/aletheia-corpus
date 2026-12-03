@@ -1,6 +1,6 @@
 # REVIEW-OPTIFAB-V04-P0-CLAUDE-R2 — `aska-physical/optifab` v0.4 Phase P0 + `L0` R2 Delta Sign-Off
 
-- **Target:** `/home/shahid/Projects/expedition/publish/optifab-v04-p0-q-core/`
+- **Target:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/optifab-v04-p0-q-core/`
 - **Branch / Commit:** `feat/v04-p0-golden-and-q-core` @ `7d879cf663b710772c7bdb40a6a44a4f54f216d8` (atop `origin/main` @ `012f8bbf757849d0fffa2057ef2bb7bbb755760d`)
 - **Date (UTC):** `2026-11-25`
 - **External Provenance:** Claude Code CLI `2.1.332` (`claude -p`, `--effort high`, read-only, zero model/harness identity in prompt)
@@ -20,7 +20,7 @@ All blocking R1 defects (**`B1`** lazy safe error formatting via `_short_q`, **`
 - **Purity:** Zero `math`/`numpy`/`decimal`/`random` imports, zero `float(`, zero bare `assert` in `optifab/q/*.py`.
 - **Test & CI Suites (all `rc=0`):**
   - `tests/test_optifab_v04_p0_q_core.py` (`-I -B`, `-I -O -B`, `-I -B -W error`, AND `env -i`): **`10/10 OK` ×4**.
-  - `/home/shahid/.venvs/aletheia-gpu/bin/python -B verify.py`: **`[PASS] optifab v0.3.3: 30/30 controls ... Lean replay 3072 decisions 0 mismatches`**.
+  - `[REDACTED_SECRET:unix_home_path]/.venvs/aletheia-gpu/bin/python -B verify.py`: **`[PASS] optifab v0.3.3: 30/30 controls ... Lean replay 3072 decisions 0 mismatches`**.
   - `tests/test_nan_and_zoneb_hardening.py`: **`OK`**.
   - `formal/tests/test_issue14_and_harness.py`: **`10/10 OK`**.
 

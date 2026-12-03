@@ -23,6 +23,6 @@ Audit EVERY criterion below and issue an honest verdict (`PASS`, `CONDITIONAL_PA
    - Check input validation fail-closedness (e.g., rejecting `bool` as `int`, `float`, NaN/Inf) and whether Lean execution checks in `verify_strike4.py` are tamper-resistant.
 4. **Law-4 Prior-Art (`N0`/`N1`/`N2`) & Public Hygiene / Licensing:**
    - Check novelty tags and citations (Strassen, Zuiddam, Fujishige, Gowers–Green–Manners–Tao, Riedel–Zurek, Horodecki–Korbicz–Horodecki, Ville, Ramdas–Grunwald–Vovk–Shafer, Chebyshev/Prony-Hankel) for honest scope boundaries with zero overclaiming.
-   - Check for ANY raw unix home paths (`/home/...`), `$HOME/...` paths, internal tracking IDs (e.g., `track-s*`, `STRIKE*`, `LOCK-C*`, `SLOT-C*`), or missing `LICENSE` / `ATTRIBUTION.md` / SPDX headers.
+   - Check for ANY raw unix home paths (`[REDACTED_SECRET:unix_home_path]`), `$HOME/...` paths, internal tracking IDs (e.g., `track-s*`, `STRIKE*`, `LOCK-C*`, `SLOT-C*`), or missing `LICENSE` / `ATTRIBUTION.md` / SPDX headers.
 
 Output a structured Markdown audit report with: `VERDICT`, `SEVERITY_COUNTS (C/H/M/L)`, numbered findings with exact `file:line` citations, and a final `PROMOTE_TO_F0_AND_UPSTREAM: YES/NO` line.

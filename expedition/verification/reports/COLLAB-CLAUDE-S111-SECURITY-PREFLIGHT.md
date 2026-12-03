@@ -3,7 +3,7 @@
 - **Report ID:** `COLLAB-CLAUDE-S111-SECURITY-PREFLIGHT`
 - **Date:** 2026-11-25
 - **External Collaborator Provenance:** Claude Code (`claude 2.1.332`, `-p --strict-mcp-config --tools "Read,Grep,Glob" --effort medium`, strict read-only single-file audit, zero-model-pollution clean-room prompt per `SOP-11`)
-- **Target Audited:** `/home/shahid/Projects/expedition/notes/sphere_pi_forces_2026_11_25/PREREG_S111_WEFT_FLUID_PLATES_AND_WEIGHT_REWRITER.md` (`SHA-256: 6174c5fbcf0e800a40822b1406931eaefaa335b976ea26bb0362d7af70f65747`)
+- **Target Audited:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/notes/sphere_pi_forces_2026_11_25/PREREG_S111_WEFT_FLUID_PLATES_AND_WEIGHT_REWRITER.md` (`SHA-256: 6174c5fbcf0e800a40822b1406931eaefaa335b976ea26bb0362d7af70f65747`)
 - **Verdict:** **`AMEND_BEFORE_GPU`** (4 critical safety/statistical blockers `F1`, `F2/F2a`, `F3`, `F4` + 13 numbered drop-in amendments `A1–A13`)
 
 ---

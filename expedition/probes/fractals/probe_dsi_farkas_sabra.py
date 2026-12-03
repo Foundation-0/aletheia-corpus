@@ -104,7 +104,7 @@ def run_sabra_dsi_and_farkas() -> Dict:
     for BOTH standard helical CI forcing (shell 0 only) and non-helical forcing (shells 0 & 1),
     then run exact zero-log Portal 2 DSI Null-Equivalence & Farkas multifractal certification."""
     node_code = r"""
-    const T = require('/home/shahid/Projects/expedition/repos/fractals/turbulence/model.js');
+    const T = require('[REDACTED_SECRET:unix_home_path]/Projects/expedition/repos/fractals/turbulence/model.js');
     function extract(cfg) {
       const res = T.simulate(cfg);
       const nb = res.stats.nBlocks, N = res.stats.N;
@@ -249,7 +249,7 @@ def run_percolation_9seed_farkas() -> Dict:
     # Use the 9-seed exact values from fractals/critical/model.js (fast? ~40s if run live,
     # let's run 3 seeds live or pull the 4-seed fast pool? Actually let's check runtime of 4 seeds!)
     node_code = r"""
-    const C = require('/home/shahid/Projects/expedition/repos/fractals/critical/model.js');
+    const C = require('[REDACTED_SECRET:unix_home_path]/Projects/expedition/repos/fractals/critical/model.js');
     // Run studyPercolation on the first 3 seeds [401, 5010, 5020] (takes ~15s) or full 9?
     // Actually check 5 seeds [401, 5010, 5020, 5030, 5040]
     const seeds = [401, 5010, 5020, 5030, 5040];

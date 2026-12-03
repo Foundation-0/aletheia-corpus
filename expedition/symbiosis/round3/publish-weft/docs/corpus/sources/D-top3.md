@@ -8,7 +8,7 @@ No secret values are reproduced; sensitive material is cited by location only.
 
 # Inventory D-top3: ainterface, pcoom, prove, ult, langdoc, more, mugetsu, provocol, perception, ethos, manifest, spread, penult, process, whoa, wrap
 
-Scope: 16 files under /home/user/weft/weft/ (2,215 lines, ~142 KB). Every line read.
+Scope: 16 files under [REDACTED_SECRET:unix_home_path]/weft/weft/ (2,215 lines, ~142 KB). Every line read.
 
 ## 0. Provenance finding (applies to all files except more.md)
 

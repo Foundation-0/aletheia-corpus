@@ -3,7 +3,7 @@
 - **Audit ID:** `AUDIT-193R3-GPT6`
 - **Timestamp:** `2026-11-25T10:13Z`
 - **Auditor Provenance:** **GPT-6 Luna** (`opencode-go/gpt-6-luna` via `opencode v2.4.1`, strictly read-only, `PYTHONDONTWRITEBYTECODE=1`, `CUDA_VISIBLE_DEVICES=""`)
-- **Target Track:** `/home/shahid/Projects/expedition/track-s93-openai-omega94-vs-vpvnp-forensics/` (8 frozen files; `REPORT.md` SHA `69ef39bbd31b23472a7b77e72ed18d6810afc1b08c37829d8c5ecc60f3e7ec82`)
+- **Target Track:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s93-openai-omega94-vs-vpvnp-forensics/` (8 frozen files; `REPORT.md` SHA `69ef39bbd31b23472a7b77e72ed18d6810afc1b08c37829d8c5ecc60f3e7ec82`)
 - **Post-Audit Track Hygiene:** Verified exact 8 untouched files (`0` subdirectories, `0` `__pycache__`, `0` `/tmp` leftovers)
 - **Auditor Verbatim Verdict:** **`PARTIAL/FRAGILE`** *(Zero security bypasses demonstrated; all R2 residuals — strict 5-key `SAFE_LEAN_ENV_KEYS` allowlist scrubbing `LD_PRELOAD`/`LD_LIBRARY_PATH`/`LD_AUDIT`/`LEAN_PATH`/`LEAN_SRC_PATH`, broad `\bLean\.` + R12 banned tokens, `#2645` quote-desync/raw-string/guillemet rejection, `PAYLOAD_CANONICAL_PIN_MISMATCH` on FR0 re-signed mutation, `--standalone | cmp`, `--check` live 18-theorem Lean 4.36.0 audit, `15/15 ×3` `-I` tests, and `7/7` manifest match — PASSED 100%. The 3 flagged caveats are prompt/design artifacts: (1) our audit prompt mentioned `--verify-lean`, whereas S93's CLI performs live Lean verification directly inside `--check`; (2) rejecting clean `def c : Char := '"'` is the deliberate conservative fail-closed `"` ban with 0 FP on the real 18-theorem companion; (3) `ALETHEIA_LEAN_BIN`/`PATH` is the intentional caller Lean-binary hook.)*
 

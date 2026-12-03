@@ -19,7 +19,7 @@ from scipy.special import gammainc, gammaincinv
 from safetensors import safe_open
 
 MODEL_PATH = (
-    "/home/shahid/.cache/huggingface/hub/models--Qwen--Qwen2.5-0.5B/"
+    "[REDACTED_SECRET:unix_home_path]/.cache/huggingface/hub/models--Qwen--Qwen2.5-0.5B/"
     "snapshots/060db6499f32faf8b98477b0a26969ef7d8b9987/model.safetensors"
 )
 

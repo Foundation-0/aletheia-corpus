@@ -2,7 +2,7 @@
 
 - **Date:** 2026-11-25T08:42Z
 - **Reviewer:** Mistral **Large 4** (`mistral-large-4-0` via `vibe 3.1.4`, strictly read-only, `PYTHONDONTWRITEBYTECODE=1`)
-- **Target:** `/home/shahid/Projects/expedition/publish/proven-commons-mission-bar-hardening/` (`HEAD 9461aed0`, diff vs `origin/main`: `bar/check.py` + `bar/tests/test_bar_hardening.py`)
+- **Target:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/proven-commons-mission-bar-hardening/` (`HEAD 9461aed0`, diff vs `origin/main`: `bar/check.py` + `bar/tests/test_bar_hardening.py`)
 - **Verdict:** **`APPROVE`** — All three fixes fail closed, close the targeted bypasses (empty trust/recheck sections, `.lake`/`srcDir` hiding + non-array table skip, post-approval `[[trusted]]` smuggling via pre-recorded hashes), preserve exact backward compatibility for projects without `[[trusted]]`, and are covered by 14 targeted tests. *(Caveat: headless bash approval callback prevented live `unittest` execution inside this session — static line-by-line audit + full hand-trace; CI / peer verification must confirm `unittest` execution.)*
 
 ---

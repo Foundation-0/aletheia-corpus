@@ -70,8 +70,8 @@ Main New Mathematical Discoveries (100% Zero-Float Exact Rational Proofs & Certi
            (C11 = 9, C12 = C44_voigt = 3, A(E_8) = 1), contrasting with D_8's A(D_8) = 1/3!
 
 Run:
-  python3 -O -B -W error /home/shahid/Projects/expedition/synthesis/fold_sheaf_collapse.py
-  python3 -O -B -W error /home/shahid/Projects/expedition/synthesis/fold_sheaf_collapse.py --json
+  python3 -O -B -W error [REDACTED_SECRET:unix_home_path]/Projects/expedition/synthesis/fold_sheaf_collapse.py
+  python3 -O -B -W error [REDACTED_SECRET:unix_home_path]/Projects/expedition/synthesis/fold_sheaf_collapse.py --json
 """
 from __future__ import annotations
 

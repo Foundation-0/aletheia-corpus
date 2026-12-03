@@ -1,7 +1,7 @@
 You are a senior Linux/Omarchy desktop & systems engineer building a live OS-level **Multi-Harness AI Worker Radar (`aletheion-worker-radar`)** so the user always has instant situational awareness of every active AI worker across all harnesses and models (preventing accidental logouts/config changes while a worker like Claude/Qwen/Vibe/Muse/OpenCode/Hermes/Antigravity is active).
 
 MANDATORY FIRST STEP — READ THE OMARCHY SKILL:
-1. Read `/home/shahid/.gemini/config/skills/omarchy/SKILL.md` (and any bar/widget/keybinding docs referenced by it) BEFORE editing ANY file in `~/.config/` or `~/.config/omarchy/` or `~/.config/hypr/`!
+1. Read `[REDACTED_SECRET:unix_home_path]/.gemini/config/skills/omarchy/SKILL.md` (and any bar/widget/keybinding docs referenced by it) BEFORE editing ANY file in `~/.config/` or `~/.config/omarchy/` or `~/.config/hypr/`!
 2. Inspect the live desktop bar & configuration (check `ps` for `omarchy-shell` / `waybar`, check `~/.config/omarchy/`, `~/.config/waybar/`, `~/.config/hypr/bindings.lua`, etc.) so you use the **EXACT native Omarchy bar/widget API** supported on this system (zero guessing, zero breaking existing widgets!).
 
 DESIGN & DELIVERABLES:
@@ -27,7 +27,7 @@ DESIGN & DELIVERABLES:
      - `--hud`: crisp, high-contrast live ANSI table (1s refresh loop, press `q` to quit, `r` to refresh) showing Harness | Model | Task | PID | Elapsed | CPU% | RAM | Log KB / Heartbeat Age | GPU/Lock.
 
 2. **Always-On OS Top-Bar Widget (visible on BOTH `DP-3` and `eDP-1`, even when `cockpit-stage` is killed or `eDP-1` is off!):**
-   - Integrate using the EXACT mechanism documented in `/home/shahid/.gemini/config/skills/omarchy/SKILL.md` (whether `omarchy-shell` custom bar module, Waybar custom module, or Omarchy panel plugin — check what actually renders the top bar on `DP-3` and `eDP-1` right now!).
+   - Integrate using the EXACT mechanism documented in `[REDACTED_SECRET:unix_home_path]/.gemini/config/skills/omarchy/SKILL.md` (whether `omarchy-shell` custom bar module, Waybar custom module, or Omarchy panel plugin — check what actually renders the top bar on `DP-3` and `eDP-1` right now!).
    - Clicking the top-bar widget (AND keybinding `SUPER+SHIFT+W` in `~/.config/hypr/bindings.lua` via Omarchy's `o.bind` / `hl.dsp` syntax — verify `hyprctl reload && hyprctl configerrors` = 0 errors!) toggles a clean floating live Worker Radar HUD window (`aletheion-worker-hud`, e.g., floating `foot --app-id aletheion-worker-hud -e aletheion-worker-radar --hud` sized cleanly to fit `DP-3` `920×420` or native Qt Quick popup — floating, always readable, instant escape with `q` or `Esc`!).
    - **CRITICAL DISPLAY SAFETY:** Do NOT re-enable or alter monitor power states unexpectedly; if `hyprctl reload` is called, verify `hyprctl configerrors` is empty and leave `eDP-1` and `DP-3` on cleanly (both are currently ON for the user's showcase!). Do NOT kill `cockpit-stage` or `aletheion-console`!
 

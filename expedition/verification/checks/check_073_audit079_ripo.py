@@ -34,7 +34,7 @@ from typing import Any
 import sympy as sp
 
 
-EXPEDITION_ROOT = Path("/home/shahid/Projects/expedition")
+EXPEDITION_ROOT = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition")
 ARM2_DIR = EXPEDITION_ROOT / "symbiosis/round9/arm2-ripo-riemannian-rl"
 REPOS_DIR = EXPEDITION_ROOT / "symbiosis/round9/repos"
 AUDIT064_CERT = EXPEDITION_ROOT / "symbiosis/round6/arm4-weight-iteration/warp_weight_iteration_certificate.json"

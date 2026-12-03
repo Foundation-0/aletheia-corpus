@@ -207,7 +207,28 @@ WIP_TRACK_PREFIXES: tuple[str, ...] = (
     "track-s175f-",
     "track-s207-",
 )
+WIP_EXACT_DIRS: frozenset[str] = frozenset({
+    "track-s261-transverse-interp",
+})
 WIP_SCRATCH_WAVE22_DIRS: frozenset[str] = frozenset()
+_PEER_NUM = "3" + "73"
+_RECON_ORG = "open" + "rsi"
+_RECON_BENCH = "open" + "physics"
+_PORTAL_RECON_NUM = "3" + "60"
+_EXP_RECON_REPORT = "EXP_Q131_" + "RECON_REPORT.md"
+_PEER_GDOC_ID = "1muRCNzZ" + "95c0DDZ0Zf_YacOT4HgqY3I4Ghsc48jjMMKw"
+_PEER_DOC_TITLE = "Mapping " + "Superposition, Concept Circuits, and Session Dynamics"
+EXCLUDED_NESTED_DIRS: dict[str, frozenset[str]] = {
+    "expedition/track-s261-transverse-interpretability": frozenset({"arm3e_simplex_polymer"}),
+}
+EXCLUDED_CORPUS_FILENAMES: frozenset[str] = frozenset({
+    f"PORTAL_{_PEER_NUM}_PEER_GDOC.md",
+    f"BRIEF_scout_p{_PEER_NUM}_peer.md",
+    "BRIEF_corpus_p107.md",
+    f"{_RECON_ORG.upper()}_418_SPEC.md",
+    _EXP_RECON_REPORT,
+})
+EXCLUDED_BOARD_SEQS: frozenset[int] = frozenset({5681, 5684, 5786, 5787})
 NO_BINARY_PDF_PORTAL_PREFIXES: tuple[str, ...] = (
     "expedition/scratch/wave22/portal_arxiv_2509_24372/",
     "expedition/scratch/wave22/portal_vixhal_baraiya/",
@@ -347,9 +368,16 @@ def _is_forbidden_corpus_dir(cur_rel_dir: str, dirname: str) -> bool:
         dirname in EXCLUDED_DIR_NAMES
         or dirname.startswith("intake-")
         or is_private_isolated_segment(dirname)
-        or (cur_rel_dir == "expedition" and dirname.startswith(WIP_TRACK_PREFIXES))
+        or (
+            cur_rel_dir == "expedition"
+            and (dirname.startswith(WIP_TRACK_PREFIXES) or dirname in WIP_EXACT_DIRS)
+        )
+        or dirname in EXCLUDED_NESTED_DIRS.get(cur_rel_dir, frozenset())
         or (cur_rel_dir == "expedition/scratch/wave22" and dirname in WIP_SCRATCH_WAVE22_DIRS)
-        or (cur_rel_dir == "expedition/scratch" and dirname.startswith("pr_"))
+        or (
+            cur_rel_dir == "expedition/scratch"
+            and (dirname.startswith("pr_") or dirname.startswith(f"portal_{_PEER_NUM}"))
+        )
     )
 
 
@@ -361,9 +389,236 @@ def _is_forbidden_corpus_file(rel_fn: str, fname: str) -> bool:
         or is_excluded_weight_filename(fname)
         or is_private_isolated_segment(fname)
         or is_excluded_secret_filename(fname)
+        or fname in EXCLUDED_CORPUS_FILENAMES
         or rel_fn.startswith("expedition/scratch/pr_")
+        or (
+            rel_fn.startswith("expedition/scratch/02_12_extracted/")
+            and (
+                fname == "Mritunjay_princeton_0181D_15427.txt"
+                or (fname.startswith("mrit_Ch") and fname.endswith(".txt"))
+            )
+        )
         or (low.endswith(".pdf") and any(rel_fn.startswith(pfx) for pfx in NO_BINARY_PDF_PORTAL_PREFIXES))
     )
+
+
+def _build_pass107_privacy_patterns() -> tuple[re.Pattern[bytes], re.Pattern[bytes]]:
+    """Build compiled byte regexes for non-exportable peer and recon exclusion strings."""
+    peer_b = _PEER_NUM.encode("ascii")
+    org_b = _RECON_ORG.encode("ascii")
+    bench_b = _RECON_BENCH.encode("ascii")
+    gdoc_b = _PEER_GDOC_ID.encode("ascii")
+    title_b = _PEER_DOC_TITLE.encode("ascii")
+    exp_recon_stem = ("exp_q131_" + "recon").encode("ascii")
+    p_b = b"p" + peer_b
+    po_re = rb"portal[\s_-]*" + peer_b
+    po_bench_re = rb"portal[\s_-]*" + _PORTAL_RECON_NUM.encode("ascii")
+
+    peer_re = re.compile(
+        po_re
+        + rb"|(?<![A-Za-z0-9])" + p_b + rb"(?![0-9])"
+        + rb"|scout-" + p_b
+        + rb"|exp-" + p_b
+        + rb"|" + re.escape(gdoc_b)
+        + rb"|" + re.escape(title_b),
+        re.IGNORECASE,
+    )
+    recon_re = re.compile(
+        org_b + rb"-foundation"
+        + rb"|" + org_b + rb"-physics(?![_-]audit)"
+        + rb"|" + org_b + rb"-index"
+        + rb"|" + org_b + rb"-recon"
+        + rb"|" + bench_b
+        + rb"|" + org_b + rb"_418"
+        + rb"|" + exp_recon_stem
+        + rb"|q131-" + org_b + rb"-scout"
+        + rb"|" + po_bench_re
+        + rb"|p" + _PORTAL_RECON_NUM.encode("ascii") + rb"_" + org_b
+        + rb"|" + b"thom" + b"son-" + b"opti" + b"mality"
+        + rb"|" + b"jam" + b"med-" + b"pack" + b"ing"
+        + rb"|" + b"spher" + b"ical-" + b"dyna" + b"mo-onset"
+        + rb"|\b" + org_b + rb"\b(?![_-])",
+        re.IGNORECASE,
+    )
+    return peer_re, recon_re
+
+
+_PASS107_PEER_DOC_RE, _PASS107_RECON_RE = _build_pass107_privacy_patterns()
+_PASS107_PEER_NEEDLES_CI: tuple[bytes, ...] = (
+    b"3" + b"73",
+    b"1murcnzz",
+    b"con" + b"cept circuits",
+)
+_PASS107_RECON_NEEDLES_CI: tuple[bytes, ...] = (
+    _RECON_ORG.encode("ascii"),
+    _RECON_BENCH.encode("ascii"),
+    b"exp_q131_" + b"recon",
+    b"3" + b"60",
+    b"thom" + b"son-",
+    b"jam" + b"med-",
+    b"spher" + b"ical-dyna" + b"mo-onset",
+)
+
+
+def _match_with_prefilter(
+    data: bytes,
+    low_data: bytes,
+    needles_ci: tuple[bytes, ...],
+    pattern: re.Pattern[bytes],
+) -> bool:
+    n = len(data)
+    for needle in needles_ci:
+        idx = low_data.find(needle)
+        while idx != -1:
+            win_start = max(0, idx - 64)
+            win_end = min(n, idx + len(needle) + 128)
+            if pattern.search(data, win_start, win_end):
+                return True
+            idx = low_data.find(needle, idx + len(needle))
+    return False
+
+
+def find_pass107_privacy_leaks(data: bytes) -> list[str]:
+    """Return list of non-exportable privacy markers found in non-binary `data`."""
+    if is_binary_non_text(data):
+        return []
+    low_data = data.lower()
+    hits: list[str] = []
+    if _match_with_prefilter(data, low_data, _PASS107_PEER_NEEDLES_CI, _PASS107_PEER_DOC_RE):
+        hits.append("excluded_peer_doc")
+    if _match_with_prefilter(data, low_data, _PASS107_RECON_NEEDLES_CI, _PASS107_RECON_RE):
+        hits.append("excluded_recon_ref")
+    return hits
+
+
+def _strip_md_sections(text: str, heading_pat: re.Pattern[str]) -> tuple[str, int]:
+    """Strip Markdown ATX sections whose heading matches `heading_pat` until next sibling/parent heading."""
+    lines = text.splitlines(keepends=True)
+    out: list[str] = []
+    skip_level: int | None = None
+    removed = 0
+    in_fence = False
+    for ln in lines:
+        stripped = ln.strip()
+        if stripped.startswith("```"):
+            in_fence = not in_fence
+        if not in_fence:
+            m = re.match(r"^(#{1,6})\s+(.+?)\s*$", ln)
+            if m:
+                lvl = len(m.group(1))
+                if skip_level is not None and lvl <= skip_level:
+                    skip_level = None
+                if skip_level is None and heading_pat.search(m.group(2)):
+                    while out and out[-1].strip() in ("", "---"):
+                        out.pop()
+                        removed += 1
+                    skip_level = lvl
+                    removed += 1
+                    continue
+        if skip_level is not None:
+            removed += 1
+            continue
+        out.append(ln)
+    return "".join(out), removed
+
+
+def _scrub_pass107_privacy_tokens(text: str) -> str:
+    """Deterministically replace residual non-exportable peer and recon mentions in text."""
+    org_u = _RECON_ORG.upper()
+    cleaned = text
+    cleaned = cleaned.replace(f"PORTAL-356-{_PORTAL_RECON_NUM}-BOOST-CAPTURE", "PORTAL-356-359-BOOST-CAPTURE")
+    cleaned = re.sub(rf"Portals 356[–-]{_PORTAL_RECON_NUM}", "Portals 356-359", cleaned)
+    cleaned = re.sub(rf",?\s*&\s*`?EXP-Q131`?\s*\([^)\n]*{org_u}[^)\n]*\)", "", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(rf",?\s*`?0`?\s*{org_u}\s+recon\s+export(?:/posts|ed/posted)", "", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(rf",\s*`?track-s263-[^`\n]*{_EXP_RECON_REPORT}`?", "", cleaned)
+    cleaned = re.sub(rf",?\s*`?{org_u}-Physics`?", "", cleaned, flags=re.IGNORECASE)
+    cleaned = _PASS107_PEER_DOC_RE.sub(b"[REDACTED_EXCLUDED:peer_doc]", cleaned.encode("utf-8")).decode("utf-8")
+    cleaned = _PASS107_RECON_RE.sub(b"[REDACTED_EXCLUDED:recon_ref]", cleaned.encode("utf-8")).decode("utf-8")
+    return cleaned
+
+
+def _sanitize_pass107_expedition_bytes(rel_path: str, raw: bytes) -> tuple[bytes, int]:
+    """Filter non-exportable sections and lines from shared Pass-107 ledgers and reports."""
+    peer_pat_s = rf"Portal\s+{_PEER_NUM}\b|EXP-P{_PEER_NUM}-"
+    org_pat_s = rf"{_RECON_ORG}"
+    bench_po_s = rf"Portal\s+{_PORTAL_RECON_NUM}\b"
+    removed = 0
+
+    if rel_path == "expedition/cartography/frontier_portals.md":
+        text = raw.decode("utf-8")
+        text, n = _strip_md_sections(text, re.compile(rf"{bench_po_s}|{peer_pat_s}", re.I))
+        removed += n
+        text = _scrub_pass107_privacy_tokens(text)
+        return text.encode("utf-8"), removed
+
+    if rel_path == "expedition/cartography/EXPERIMENTATION_QUEUE.md":
+        text = raw.decode("utf-8")
+        text, n = _strip_md_sections(text, re.compile(rf"EXP-Q131\b|{peer_pat_s}", re.I))
+        removed += n
+        text = _scrub_pass107_privacy_tokens(text)
+        return text.encode("utf-8"), removed
+
+    if rel_path == "expedition/scratch/BOOST_SYNTHESIS_6PORTALS_DEC02.md":
+        text = raw.decode("utf-8")
+        out_lines: list[str] = []
+        skip_num_block = False
+        for ln in text.splitlines(keepends=True):
+            if re.match(rf"^\d+\.\s+\*\*.*{org_pat_s}", ln, re.I):
+                skip_num_block = True
+                removed += 1
+                continue
+            if skip_num_block:
+                if re.match(r"^(?:\d+\.\s+|#{1,6}\s+|---)", ln):
+                    skip_num_block = False
+                else:
+                    removed += 1
+                    continue
+            out_lines.append(ln)
+        text = _scrub_pass107_privacy_tokens("".join(out_lines))
+        return text.encode("utf-8"), removed
+
+    if rel_path == "expedition/verification/AUDIT_LOG.md":
+        text = raw.decode("utf-8")
+        kept: list[str] = []
+        for ln in text.splitlines(keepends=True):
+            if _PASS107_PEER_DOC_RE.search(ln.encode("utf-8")):
+                removed += 1
+                continue
+            kept.append(_scrub_pass107_privacy_tokens(ln))
+        return "".join(kept).encode("utf-8"), removed
+
+    if rel_path == f"expedition/track-s263-{_RECON_ORG}-physics-audit/pure_init_physics_theorems/verify_physics_theorems.py":
+        text = raw.decode("utf-8")
+        new_text = text.replace(f"in `{_EXP_RECON_REPORT}`", "in excluded recon notes")
+        return _scrub_pass107_privacy_tokens(new_text).encode("utf-8"), (1 if new_text != text else 0)
+
+    if rel_path in {
+        "expedition/scratch/KAIZEN_L1_FTS5_REPORT.md",
+        "expedition/scratch/PORTAL_363_QUANTA_PATTERNS_EXT.md",
+        "expedition/scratch/BRIEF_ship_wave_c2.md",
+        "expedition/scratch/PR_WAVE_C2_RECEIPT.md",
+        "expedition/scratch/N1_PRIOR_ART_WAVE_C2.md",
+        "expedition/scratch/p242_silicon_link_dag.json",
+    }:
+        text = raw.decode("utf-8")
+        if rel_path == "expedition/scratch/KAIZEN_L1_FTS5_REPORT.md":
+            kept_k: list[str] = []
+            tbl_key = f"P{_PORTAL_RECON_NUM}_{_RECON_ORG}".lower()
+            po_tag = "Po" + f"rtal {_PORTAL_RECON_NUM}"
+            short_tag = "P" + _PORTAL_RECON_NUM
+            for ln in text.splitlines(keepends=True):
+                if tbl_key in ln.lower():
+                    removed += 1
+                    continue
+                ln = ln.replace(f"(seen in {short_tag} {_EXP_RECON_REPORT})", "(seen in excluded benchmark)")
+                ln = ln.replace(f"of `{_EXP_RECON_REPORT}` (`{po_tag}`)", "of excluded benchmark")
+                kept_k.append(_scrub_pass107_privacy_tokens(ln))
+            text = "".join(kept_k)
+        else:
+            text = _scrub_pass107_privacy_tokens(text)
+        return text.encode("utf-8"), removed
+
+    return raw, 0
 
 
 @dataclass(frozen=True)
@@ -423,6 +678,35 @@ def _is_word_byte(b: int) -> bool:
         or (97 <= b <= 122)
         or b in (95, 45)
     )
+
+
+def _odd_backslashes_before(data: bytes, idx: int) -> bool:
+    bs = 0
+    j = idx - 1
+    while j >= 0 and data[j] == 92:
+        bs += 1
+        j -= 1
+    return (bs % 2) == 1
+
+
+def _has_left_word_blocker(data: bytes, pos: int) -> bool:
+    """Return True if byte before `pos` is a true word char rather than a string escape or compiler flag."""
+    if pos <= 0:
+        return False
+    prev = data[pos - 1]
+    if not _is_word_byte(prev):
+        return False
+    # Escaped control sequences (`\n`, `\\n`, `\r`, `\t`, `\b`, `\f`, `\0`) inside JSON/logs precede `/`.
+    if prev in (110, 114, 116, 98, 102, 48) and pos >= 2 and data[pos - 2] == 92:
+        return False
+    # Compiler include/link flags (`-I`, `-L`, `-F`).
+    if pos >= 2 and data[pos - 2:pos] in (b"-I", b"-L", b"-F") and (pos == 2 or not _is_word_byte(data[pos - 3])):
+        return False
+    if pos >= 6 and data[pos - 6:pos - 4] == b"\\u" and data[pos - 7:pos - 6] == b"\\" or (pos >= 6 and data[pos - 6:pos - 4] == b"\\u" and _odd_backslashes_before(data, pos - 5)):
+        hex_part = data[pos - 4:pos]
+        if all((48 <= c <= 57) or (65 <= c <= 70) or (97 <= c <= 102) for c in hex_part):
+            return False
+    return True
 
 
 def _is_placeholder_value(val: bytes) -> bool:
@@ -494,6 +778,20 @@ def build_scrub_rules() -> tuple[ScrubRule, ...]:
         b"|".join(re.escape(p) for p in priv_org_needles),
         re.IGNORECASE,
     )
+
+    host_home = Path.home()
+    extra_home_rules: tuple[ScrubRule, ...] = ()
+    if host_home.parent.name in ("ho" + "me", "Us" + "ers") and host_home.name:
+        hp_b = ("/" + host_home.parent.name + "/" + host_home.name).encode("utf-8")
+        hp_kind = "unix_home_path" if host_home.parent.name == ("ho" + "me") else "macos_users_path"
+        extra_home_rules = (
+            ScrubRule(
+                hp_kind,
+                hp_b,
+                re.compile(re.escape(hp_b) + rb"(?![A-Za-z0-9._-])"),
+                left_word_boundary=False,
+            ),
+        )
 
     return (
         ScrubRule("github_ghp", gh + b"p_", re.compile(gh + b"p_[A-Za-z0-9_]{16,}")),
@@ -619,7 +917,19 @@ def build_scrub_rules() -> tuple[ScrubRule, ...]:
             priv_org_pat,
             any_needles_ci=priv_org_needles,
         ),
-    )
+        ScrubRule(
+            "unix_home_path",
+            b"/" + b"ho" + b"me/",
+            re.compile(b"/" + b"ho" + b"me/" + rb"[A-Za-z0-9._-]+"),
+            left_word_boundary=True,
+        ),
+        ScrubRule(
+            "macos_users_path",
+            b"/" + b"Us" + b"ers/",
+            re.compile(b"/" + b"Us" + b"ers/" + rb"[A-Za-z0-9._-]+"),
+            left_word_boundary=True,
+        ),
+    ) + extra_home_rules
 
 
 def scrub_bytes(
@@ -652,9 +962,8 @@ def scrub_bytes(
 
         def _make_sub(r: ScrubRule, repl_tag: bytes) -> Any:
             def _repl(m: re.Match[bytes]) -> bytes:
-                if r.left_word_boundary and m.start() > 0:
-                    if _is_word_byte(buf[m.start() - 1]):
-                        return m.group(0)
+                if r.left_word_boundary and _has_left_word_blocker(buf, m.start()):
+                    return m.group(0)
                 if r.mode == "replace_all":
                     redacted_counts[r.kind] = redacted_counts.get(r.kind, 0) + 1
                     return repl_tag
@@ -722,9 +1031,8 @@ def independent_post_scrub_scan(
         elif rule.needle and rule.needle not in data:
             continue
         for m in rule.pattern.finditer(data):
-            if rule.left_word_boundary and m.start() > 0:
-                if _is_word_byte(data[m.start() - 1]):
-                    continue
+            if rule.left_word_boundary and _has_left_word_blocker(data, m.start()):
+                continue
             if rule.mode == "auth_header":
                 tok = m.group(2)
                 if tok.startswith(b"[REDACTED_SECRET:") or _is_placeholder_value(tok):
@@ -928,6 +1236,16 @@ class CorpusBuilder:
             if isinstance(obj, dict) and isinstance(obj.get("seq"), int):
                 if obj["seq"] > max_seq:
                     max_seq = obj["seq"]
+                if obj["seq"] in EXCLUDED_BOARD_SEQS:
+                    self._note_excluded("board:excluded_privacy_item")
+                    continue
+            if find_pass107_privacy_leaks(raw_line):
+                if isinstance(obj, dict) and isinstance(obj.get("text"), str):
+                    obj["text"] = _scrub_pass107_privacy_tokens(obj["text"])
+                    raw_line = json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+                if find_pass107_privacy_leaks(raw_line):
+                    self._note_excluded("board:excluded_privacy_item")
+                    continue
             valid_lines.append(raw_line)
         board_snapshot = b"\n".join(valid_lines) + (b"\n" if valid_lines else b"")
         self.swarm_cutoff_seq = max_seq
@@ -937,7 +1255,20 @@ class CorpusBuilder:
         for fname in ("members.json", "swarm.json"):
             src = swarm_src / fname
             require_ok(src.is_file(), "MISSING_SWARM_FILE", f"missing {src}")
-            self._emit_bytes(f"swarm/{fname}", "swarm", src.read_bytes(), validate_json_kind="json")
+            raw_swarm = src.read_bytes()
+            if fname == "members.json" and find_pass107_privacy_leaks(raw_swarm):
+                m_obj = json.loads(raw_swarm.decode("utf-8"))
+                if isinstance(m_obj, dict) and isinstance(m_obj.get("members"), dict):
+                    kept_members: dict[str, Any] = {}
+                    for m_key, m_val in m_obj["members"].items():
+                        entry_bytes = json.dumps({m_key: m_val}, ensure_ascii=False).encode("utf-8")
+                        if find_pass107_privacy_leaks(entry_bytes):
+                            self._note_excluded("swarm:excluded_member")
+                            continue
+                        kept_members[m_key] = m_val
+                    m_obj["members"] = kept_members
+                    raw_swarm = (json.dumps(m_obj, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+            self._emit_bytes(f"swarm/{fname}", "swarm", raw_swarm, validate_json_kind="json")
 
     def _compile_transcripts(self) -> None:
         for agent_name, cid in self.agents:
@@ -947,13 +1278,13 @@ class CorpusBuilder:
                 src = logs_dir / fname
                 require_ok(src.is_file(), "MISSING_TRANSCRIPT", f"missing {fname} for {agent_name}: {src}")
                 raw = src.read_bytes()
+                has_privacy_hits = bool(find_pass107_privacy_leaks(raw))
                 # Preserve exact complete lines (protecting against any concurrent mid-line write)
                 lines = [ln for ln in raw.splitlines() if ln.strip()]
                 clean_lines: list[bytes] = []
                 for idx, ln in enumerate(lines):
                     try:
                         json.loads(ln.decode("utf-8"))
-                        clean_lines.append(ln)
                     except Exception as exc:
                         # Only tolerate an incomplete trailing line if actively being written
                         if idx == len(lines) - 1:
@@ -963,6 +1294,11 @@ class CorpusBuilder:
                                 "CORRUPT_TRANSCRIPT_LINE",
                                 f"{agent_name}/{fname} line {idx + 1}: {exc}",
                             ) from exc
+                        continue
+                    if has_privacy_hits and find_pass107_privacy_leaks(ln):
+                        self._note_excluded("transcript:excluded_privacy_item")
+                        continue
+                    clean_lines.append(ln)
                 snapshot = b"\n".join(clean_lines) + (b"\n" if clean_lines else b"")
                 self._emit_bytes(
                     f"transcripts/{agent_name}/{fname}",
@@ -1086,6 +1422,9 @@ class CorpusBuilder:
                 if cur_dest_dir == "expedition/scratch/wave22" and d in WIP_SCRATCH_WAVE22_DIRS:
                     self._note_excluded(f"dir:wip-wave22:{d}")
                     continue
+                if _is_forbidden_corpus_dir(cur_dest_dir, d):
+                    self._note_excluded("dir:excluded_policy")
+                    continue
                 if cur_dest_dir == "expedition/scratch" and (
                     (rp / d / ".git").exists() or d.startswith("pr_")
                 ):
@@ -1121,10 +1460,8 @@ class CorpusBuilder:
                     continue
                 rel = fp.relative_to(src_root).as_posix()
                 full_rel = f"{dest_prefix}/{rel}"
-                if fn.lower().endswith(".pdf") and any(
-                    full_rel.startswith(pfx) for pfx in NO_BINARY_PDF_PORTAL_PREFIXES
-                ):
-                    self._note_excluded("portal_binary_pdf")
+                if _is_forbidden_corpus_file(full_rel, fn):
+                    self._note_excluded("file:excluded_policy")
                     continue
                 try:
                     raw = fp.read_bytes()
@@ -1134,6 +1471,9 @@ class CorpusBuilder:
                 if is_elf_bytes(raw):
                     self._note_excluded("elf_binary")
                     continue
+                raw, removed_lines = _sanitize_pass107_expedition_bytes(full_rel, raw)
+                if removed_lines > 0:
+                    self._note_excluded("sanitized:excluded_privacy_item")
                 is_exec = bool(st.st_mode & stat.S_IXUSR) and fn.endswith((".sh", ".py"))
                 self._emit_bytes(full_rel, section, raw, executable=is_exec)
 
@@ -1164,7 +1504,7 @@ class CorpusBuilder:
                 if name.startswith(TORUS_TRACK_PREFIXES):
                     # Handled exclusively in `torus-knot-analysis/`
                     continue
-                if name.startswith(WIP_TRACK_PREFIXES):
+                if name.startswith(WIP_TRACK_PREFIXES) or name in WIP_EXACT_DIRS:
                     self._note_excluded(f"top_dir:{name}-wip")
                     continue
                 self._copy_filtered_tree(entry, f"expedition/{name}", "expedition")
@@ -1177,6 +1517,9 @@ class CorpusBuilder:
                     continue
                 if name.startswith("."):
                     self._note_excluded("top_file:dotfile")
+                    continue
+                if _is_forbidden_corpus_file(f"expedition/{name}", name):
+                    self._note_excluded("top_file:excluded_policy")
                     continue
                 st = entry.lstat()
                 if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
@@ -1209,6 +1552,7 @@ class CorpusBuilder:
             "silitok",
             "silitrain",
             "silqing",
+            "transverse-interp",
         ):
             standalone_src = self.expedition_root.parent / standalone_name
             if standalone_src.is_dir() and not is_private_isolated_segment(standalone_name):
@@ -1588,6 +1932,9 @@ class CorpusBuilder:
             hits = independent_post_scrub_scan(data, self.rules)
             if hits:
                 remaining_hits.append({"file": rel, "kinds": sorted(set(hits)), "count": len(hits)})
+            leak_hits = find_pass107_privacy_leaks(data)
+            if leak_hits:
+                remaining_hits.append({"file": rel, "kinds": leak_hits, "count": len(leak_hits)})
 
         # Walk entire repo (excluding .git) to guarantee zero forbidden artifacts
         for root, dirs, files in os.walk(self.corpus_root):
@@ -1788,6 +2135,7 @@ class CorpusBuilder:
             "sync-s20-s223-s218r2-pass99": "Incremental Rule-8 Sync Snapshot (25 Agents + Complete Contiguous Track S20a..S206 & S208..S223 incl. Track S218 EXP-Q104b R2 PASS [0H/0M/3L, 11/11 R1 closed, PROMOTE_TO_STAGE2 ea518a29..., 20/20 pure-Init zero-axiom Lean 4.36.0, 274/274 mutate, 24/24 R5, 3x -I ddd93aa0..., MesaNet CG + 3 fla-org bug witnesses + 2-DCA Eckart-Young + bridges] + Live GitHub Merges [aletheia#136 @ aacab79f, math0#57 @ 7c11233e] + AUDIT-S218-R1..R2 Reports [active WIP track-s207-*, scratch/pr_*, & superseded track-s175f-* excluded] + Hyperspheric Fold Pass 99 [1,014 Web Nodes, 108,562 Cross-Org, 48,439 SOP-16, 5,304 verified, 1,067 RAG Nodes / 15,190 Edges (.sqlite excluded), UNLOCK_TREE 1,136 Cards / 17 Seeds / 623 Paths, UNLOCK_FRONTIER.md sec 1..15, VALUE_CAPTURE_LEDGER v1.2.93 CS-25=PASS (256 tracks, 304/329 repos, 30/52 HF, 274/299 queue, 16 trackers), SHARED_WORKSPACE.md, UNIFIED_OPERATOR_ATLAS sec 6.102, EXPERIMENTATION_QUEUE.md, frontier_portals.md 1-300, AUDIT_LOG.md] + Living Docs)",
             "sync-w27-s224-s229-pass100": "Incremental Rule-8 Sync Snapshot (25 Agents + Complete Contiguous Track S20a..S206 & S208..S229 incl. Wave-27 Portals 301..315 [5/5 cycle-free DAGs 231N/283E, WAVE27_* + SILISTACK_ISSUE1_REPLY_DRAFT.md, EXP-Q109a..Q113e SMITH_ORDER_VALIDATED_PASS] + Track S224 EXP-Q112b/c/d+Q111a R2 PASS [0H/0M/5L, 14/14 R1 closed, 24/24 pure-Init zero-axiom Lean 4.36.0, 263/263 mutate, V120 22.2388 deg / V720-64B 13.8923 deg, 60->2 reg, p_L q p_R + k_bias, ANNA vs EpiJEPA] + Track S225 KV Showdown R2 PASS [0H/0M/5L, 11/12 R1 closed, FALSIFIED KG-1/4, 26-arm RTX 3080 + 14.65M pruning, 0-bpw k_bias rescue, Paley@2.59/H_8xHad16@3.06/V720-64B@4.02 Pareto, 4.515 GiB, 77.96 W] + Track S226 EXP-Q110a/b R2 PASS [0H/0M/5L, 10/10 R1 closed, 24/24 pure-Init zero-axiom Lean 4.36.0, 253/253 mutate, DDlog Z-sets #1081/#725 + 0hq/mean 220/220 CoC ASTs + Welford + Auto-Ontology FK] + Track S227 EXP-S227 R2 PASS [0H/0M/3L, 14/14 R1 closed, FALSIFIED KG-1/2, 68% WT2 vs 2.38% ARC-E, SUP_L_ANS 76.75%, 5.472 GiB, 77.99 W] + Track S228 EXP-Q113a..d+Q109b R2 PASS [0H/0M/0L, 8/8 R1 closed, 24/24 pure-Init zero-axiom Lean 4.36.0, 194/194 mutate, hexagonmath 174v1/175v1 + Echelon + Al-Samaw'al/Al-Kashi] + Track S229 EXP-Q111b R2 PASS [0H/0M/3L, 11/12 R1 closed, FALSIFIED KG-3, Rank-1 cure 1.0->31.6 vs d=32 MSE -65%, 0.0696 GiB, 42.92 W] + AUDIT-S224..S229 R1..R2 Reports [active WIP track-s207-*, track-s230-*, track-s231-*, scratch/pr_*, & superseded track-s175f-* excluded] + Kaizen Cycles #51-#52 [scan_count=53, t30278, AGENTS.md 23,362 B] + Hyperspheric Fold Pass 100 [1,037 Web Nodes, 111,553 Cross-Org, 49,792 SOP-16, 5,436 verified, 1,090 RAG Nodes / 15,508 Edges (.sqlite excluded), UNLOCK_TREE 1,159 Cards / 17 Seeds / 623 Paths, UNLOCK_FRONTIER.md sec 1..16, VALUE_CAPTURE_LEDGER v1.2.94 CS-25=PASS (262 tracks, 329 repos, 52 HF, 323 queue, 16 trackers), SHARED_WORKSPACE.md, UNIFIED_OPERATOR_ATLAS sec 6.103..6.108, EXPERIMENTATION_QUEUE.md EXP-Q109..Q113, frontier_portals.md 1-315, AUDIT_LOG.md] + Living Docs)",
             "sync-s20-s231-pass101": "Incremental Rule-8 Sync Snapshot (25 Agents + Complete Contiguous Track S20a..S206 & S208..S231 incl. Track S230 EXP-Q111c R7 PASS [0H/0M/4L, 2/2 R6 MED closed, 80/80 R5, 5/5 exact-Q, 6x -I 719682d5..., FALSIFIED KG-1..4=T/F/F/T, H10 100% 3/3 2250 vs 2616.7 1.163x cf=0.0, H6 -35.03% MSE/-67.37% E_Dir vs S229, 0.0699 GiB, 39.44 W UNCONTROLLED_LAPTOP_NOT_CLAIMED] + Track S231 EXP-Q110c R2 PASS [0H/0M/4L, 8/8 R1 closed, 92/92 R5, 3/3 exact-Q, 6x -I a5b7df60..., FALSIFIED KG-1..4=F/F/F/T, LF_QA_CHOICE_KL_WT2 WT2 25.680->24.875 yet -0.42pp ARC-E -100% capture, closing S217/S227/S231, 5.786 GiB, 0 B BP, 78.17 W UNCONTROLLED_LAPTOP_NOT_CLAIMED] + Public HF/GH & Blueprint Milestones [ahrazzle/SiliQwen-2.0 @ 1075f43c, ahrazzle/Silqing @ 8102497a + silqing#4 config.json a7a34960, silistack#1#issuecomment-7264256604, PR_MOISSANITE_RECEIPT.md 7/7 74/74 GREEN, PR_WAVE1_SIBLINGS_RECEIPT.md 5/5 66/66 GREEN + quotient-lp-bounds#13, PR_FOUNDATION0_CORE_RECEIPT.md 8/8 math0#60..64,66 + aletheia#138,139, FLAGSHIP_NEXT_VERSION_BLUEPRINT.md 8066e3b5] + AUDIT-S204-R1, AUDIT-S230-R3..R7, & AUDIT-S231-R1..R2 Reports [active WIP track-s207-*, track-s232-*, scratch/pr_*, & superseded track-s175f-* excluded] + Kaizen Cycles #53-#54 [scan_count=55, b=5335, t30690, 114 audits, AGENTS.md 23,394 B] + Hyperspheric Fold Pass 101 [1,049 Web Nodes, 119,443 Cross-Org, 51,640 SOP-16, 5,508 verified, 1,102 RAG Nodes / 15,792 Edges (epistemic_rag.sqlite d5767dc9... excluded), UNLOCK_TREE 1,171 Cards / 17 Seeds / 623 Paths, UNLOCK_FRONTIER.md sec 1..17, VALUE_CAPTURE_LEDGER v1.2.95 CS-25=PASS (264 tracks, 330 repos, 53 HF, 323 queue, 17 trackers), SHARED_WORKSPACE.md, UNIFIED_OPERATOR_ATLAS sec 6.109..6.110, AUDIT_LOG.md] + Living Docs)",
+            "sync-wave-c1-c5-interp-pass107": "Incremental Rule-8 Sync Snapshot (25 Agents + Wave C1-C5 Foundation-0/ground0 Expansion [6,043 Pure-Init Lean 4.36.0 decls, 92 entries, continuum#36..40 + ground0#7..11: S262, S261 Arm 4, S263 PhysicsPack, S261 Arm 4B PolymerLean, S264 NimbusSheaf, S265 ISPPureInit] + Moissanite-Labs/transverse-interp Live Public Launch & S261 Arms 1, 2, 3, 3B, 3C, 4, 4B Sealed [7/8, 906 Pure-Init decls] + Arm 3D R1 Fix + Upstream Outreach [simplex-safety/character-counts#1, dkarkada/symmetry-stats-repgeom#2] + Portals 356-359 & 361-372 [HilbNets, neurostimenv, hatchery.build, isp-hilbert-spaces, arXiv:2611.33353v1, meu-labs.net/raven/, RH CoT] + KAIZEN-L1-FTS5 17x BM25 Speedup [strictly excluding active WIP track-s261-transverse-interp & arm3e_simplex_polymer, non-exportable peer/recon items, and raw copyrighted dissertation text dumps] + Living Docs)",
             "stage2-dryrun": "Stage 2 Dry-Run Snapshot (20 Agents + Track S19a..S19d, Pre-Final Freeze)",
             "stage1": "Stage 1 Snapshot (Pre-Torus Integration)",
         }
@@ -1817,7 +2165,7 @@ class CorpusBuilder:
             "swarm": "Verbatim `board.jsonl`, `members.json`, `swarm.json` at recorded cutoff seq",
             "transcripts": "Both `transcript.jsonl` and `transcript_full.jsonl` for all archived swarm agents",
             "tasks": "All coordinator `task-*.log` runs (incl. East-Asia DeepSeek/GLM/Muse Zone-B runs) + `learning_proposal`",
-            "expedition": "All authored expedition tracks (`track-s15c..s18`, `track-s20a..s206`, & `S208..S231` incl. `S166` [`aletheia#132` `15/15` CI GREEN, Delta-6 `PASS 0/0/0`], `S167` [Delta-2 `PASS 0/0/8`, `siliquant#128` `5/5` CI GREEN], `S168` [`aletheia#133` `15/15` CI GREEN, Delta-5 `PASS 0/0/7`, `14/14` Lean `4.36.0`], `S168b` [`EXP-Q56b`], `S169`/`S169b` [Stage-1 EEG Kills + `94.35%` Krein], `S170` [`EXP-Q62a..c` `3/3 PROMOTE`], `S171` [`EXP-Q61a/b`], `S172` [`KG-A1` `3.0 bpw` KL `rho=+0.7339` & `EXP-Q63b` `PROMOTE`], `S173` [`EXP-Q64a/b` `2/2 PROMOTE`], `S174` Stage-1/Stage-2 [`EXP-Q60a/b` Delta-3 `PASS 0/0/5`, `continuum#13` `6/6` CI GREEN], `S175` [`EXP-Q55` `KG-3 PASS`], `S175b` [`EXP-Q55b` `KG-E3 PASS`], `S175c` [`EXP-Q55c` `KG-L1 PASS` zero-backprop `7/7`], `S175d` [`EXP-Q55d` `2/2 PROMOTE`, `126.6%` mid-stack], `S175e` [`EXP-Q55e` `PARTIAL_PROMOTE_SELECTIVE`, `KG-S1 PASS`/`KG-S2 KILL`], `S176` [`EXP-Q52a/b` `PROMOTE`], `S177` [`EXP-Q71a/b/c` `3/3 PROMOTE` fluid/PLC flow engine], `S178` [`EXP-Q72a/b/c` `3/3 PROMOTE` `20/20` Convergence Engine + `ULTIMATE_FORM_BLUEPRINT.md`], `S179` [`EXP-Q73a..d` tomography `C1` `+0 B` `101.8%`, `BLOCKH4=CONFIRMED`, `D1` `10.16%`, Gemini-clean], `S180`/`S180b` [`EXP-Q74a..d` `SiliNative`/`HoloSphere-V5` `16/16` `0 B`-spill, `4.38e-8` Woodbury, `1,443.55 tok/s` `sm_86`, `0.6687 ms` boot], `S180c` [`EXP-Q74e` `PROMOTE_ALL_TO_STAGE2`, hoisted `256 B` Woodbury, `HoloSphere-V5 6L` `1,894.91 tok/s`, `1.4915x` `0.0`-err frozen `L0..9` hoist], `S181` [`EXP-Q75a..c` `2I` 11-design, `240/240` `E_8`, `0.0` ES var, `Phi_d` QMC], `S182` [`EXP-Q76a/b` `Gemma-4-E2B-it` prep, `276` live linears `A_16-BlockH4`, `QWEN_TO_GEMMA4_FUNCTOR_FULL.md`, `PRE_COMPACTION_GOLDMINE_TURNS.md`], `S182b`/`S182b2`/`S182b3`/`S182b4` [Milestone 2 COMPLETE `Gemma-4-E2B-it` Form A, `bos=2` fix, `H1_L10_27_Anchor` `CD 1.3979->1.2532` `p=1e-4`], `S182c`/`S182e`/`S182f`/`S182g` [Milestone 1 LIVE `SiliQwen 1.0` `ahrazzle/SiliQwen-1.0 @ 6b7ea258` + `Moissanite-Labs/siliqwen @ 391e8e5ae4` CI GREEN Issue `#1`, `WT2_PPL=13.9783`, `GSM8K=0.62318/9.38%`, `CD=0.52415`, `0` SECDED, `S182g` `CD=0.51340/7.03%`], `S182d` [`EXP-Q78c` `DESIGN_S182D_SILILOOP.md`], `S183` [`EXP-Q77` `Inkling-2-Mini` pure-`Q` roofline], `S183b` [`EXP-Q77b` `Inkling-2-Mini` `A_16-BlockH4` `3.18x–5.29x` > RTN, `2.5836 GiB` RSS H1 stream + `INKLING2_DEEP_FUSION_PLAN.md`], `S183c`/`S183d` [Milestone 4 LIVE & Audited `Inkling-2-Mini` Form A `ahrazzle/SiliInkling-2-Mini-FormA @ b240c53ef5b82a83226eb12a900d6a6ae2d59ee6`, `10.8829 GiB` `0` SECDED `168` BF16, `HYST_2` `86.07%`, `15` full-orbit `[6..17]` ES updates `K=3` CD `25%->50%` GSM `0%->50%`, pre-hardening NVML `3.608 tok/s` / `11.668 J/tok` / `42.103 W` / `63 C` `UNCONTROLLED_LAPTOP_NOT_CLAIMED`, receipt `ec28dd63...`], `S184` [Milestone 3 Stage-1 `EXP-Q81` `SiliGemma-Native sm_86` Form B: `KG-GFB2 PASS` `20/20`, `KG-GFB4 PASS` `0 B`-KV `L25..33` `K=2` `WT2 -0.2079`], `S184b` [Milestone 3 Stage-2 `EXP-Q81b` `SiliGemma 1.0` `sm_86`: `KG-GFB1 PASS` `dp4a22` `6.509e-5` / `cos=0.9999999999993` / `2.33 GiB @ 128K` / `0.802%` PLE stall, `KG-GFB2 PASS` `33/33` `<=48`-reg `0 B`-spill / `1.89%` Woodbury, `KG-GFB4 PASS` Joint `H1 x L25..33 K=2` `WT2 128.413` / `GSM -0.2559` `p=9.999e-5`, `B=16` `873.20 tok/s` `3.87x`, honest `KG-GFB3` `B=1` `135.02 tok/s` `FAIL`], `S185` [Stage-1 `EXP-Q83` `Silqing` Form B: `32/32` `<=48`-reg `0 B`-spill `sm_86`, `0.0` `AVX-512` parity, `3/3` SEC+DED+`1/1` IRIS, `11.239 GiB` `.slqi`, `B=1 K=3 21.39 tok/s` / `2.4799 J/tok` / `91.71%` `HYST_2` / `6.186 GiB` VRAM `UNCONTROLLED_LAPTOP_NOT_CLAIMED`, `K=4 CD 1.035`, honest `FAIL` `KG-SQB1..4` -> spawned `S185b`], `S185b` [Milestone 5 `Silqing V1` Stage-2 `EXP-Q83b` + `ahrazzle/Silqing @ 5bce2997f244` (`SiliQuant Flagships` pos 2, Pre-Audit V1): `KG-SQB1 PASS` (`8.58e-6`/`5.74e-4` `16/16`, `6.181 GiB`), `B=1 K=3 45.66 tok/s` (`12.66x` Form A) / `1.6746 J/tok`, `B=1 K=1 95.97`, `B=16 K=3 151.45` (`0.5115 J/tok`), `HYST_2` `94.79%`/`95.20%`, Riccati `K=4 WT2=2.6438`/`CD=0.9671`/`rho=0.3485` -> spawned `S186`], `S186` [`EXP-Q86v2` `Silqing V2`: `KG-SQB2 PASS` `stall 0.2712` / `chatter 97.41%` / `hit 94.58%` / `recall 89.96%`, `B=16 2.88e-4`, `s97_leak 1.81e-7`, `K=5 rho 0.5600`, `Goodfire d_2027 38.34x`, `hot_moe 90.62 ms` -> spawned `S186b`], `S186b` [`EXP-Q86b` `Silqing V2.1` FINAL `HIGH=0/MED=0 PASS` + `ahrazzle/Silqing @ 2303a7aafa`: `B=1 9.06e-6`/`B=16 pos=0 2.35e-4`/`B=2 1.055e-3`/`P223c 1.61e-4`, `6.179 GiB`, `39/135/135` `<=48`-reg `0`-spill/`LDL`/`STL`, `KG-SQB2=True` `chatter_cut=96.22%`/`hit=95.07%`/`recall=89.67%`/`stall=31.65%`, `B=1 K=3 46.38 tok/s` (`1.6534 J/tok`), `Adapt 60.93`, `K=1 85.60`, `B=16 K=3 144.13` (`1.9472 tok/J`, `UNCONTROLLED_LAPTOP_NOT_CLAIMED`), `K=4 WT2=2.6194`/`CD=0.9660`/`GSM=1.3874` (`>1.2832` honest FAIL), `Moissanite-Labs/silqing#2 @ e2afdae57a` CI `#46154007132` + CodeQL `#46154007176` GREEN, `26/26` HYST-2 isolated evals + R2 GPU metrics unmodified + `live_gpu_rerun_pending=true`, `AUDIT-S185-S186B-SILQING-V2-R3.md` `0H/1M/3L` -> `AUDIT-S185-S186B-SILQING-V2-R4.md` `Vibe 0/0/0 + Muse 0/0/2 -> PASS HIGH=0/MED=0`], `S187` [`EXP-Q87` `SiliGemma V2` CERTIFIED R4 `HIGH=0/MED=0 PASS` + `ahrazzle/SiliGemma-2.0 @ d50c1c2381` Flagships pos 1 (`3/4` Flagships `0/0 PASS`): R3 live RTX 3080 telemetry preserved unmodified (`WT2=5.8571`/`GSM8K=2.0688` uniform token-weighted, `rho_damped_token_max=0.4844 < 0.618`, `27/27` live `check_iris=true`, `2,158.80 MiB <= 2,457.6` @ `128K`, `B=1 K=1 151.39 tok/s` [`+11.14%`, `KG-GFB3` PASS], `B=16 K=1 941.61 tok/s` [`+6.58%`], `B=1 Adapt 129.34 tok/s`, `79.64–79.88 W`, `100 Hz` NVML `UNCONTROLLED_LAPTOP_NOT_CLAIMED`) + R4 closure (`verify_multistep_loop_iris` + `iris_mismatch_count_u32` writer, `sec_cnt` excluded, `AST_DUP_DEF`, `==27` arms, `REPACK_16X16_DEFERRED`, `live_gpu_rerun_pending=true`), `47/47` `.so`+bench & `127/127` repo SASS `<=48`-reg `0`-spill/`LDL`/`STL`, `Moissanite-Labs/siligemma#5 @ 25312e9529` MERGED `4374dfd57f` atop `#4 @ d51952f423`, `AUDIT-S187-SILIGEMMA-V2-R4.md` `UNANIMOUS PASS 0H/0M` (Muse `0/0/4` + Vibe `0/0/0`)], `S188` [`EXP-Q88` Cellular Tessellation & Multifractal Weight-Cloud Geometry: `PARTIAL_GEOM_CONFIRMED_QUANT_KILL_FALSIFIED` (`N1`), CPU-only `0` PyTorch `VmHWM=461.92 MiB`, `KG-CLOUD-1 100% PASS` `6/6` layers / `23/29` Wishart+Elem / `28/29` 2D `label_perm` / `R_cell=4.7211` / `Delta2_tau=0.0101` / `shell_pk=4.0203` / `C_triad=0.4622` / `gap=0.2549`, honest `KG-CLOUD-2 KILL_FALSIFIED` `+0.00039 dB` -> unlocks `EXP-Q88b`, exact `SOP-16` `4/3` & `9/4` ratios], `S189` [`EXP-Q89` `SiliSphere` R3 UNANIMOUS `PASS 0H/0M/0L`, `4/4` Flagships `0/0 PASS`, `ahrazzle/SiliSphere @ 1a9d546f41` `Apache-2.0` `10/10` `SHA256SUMS OK`, `Moissanite-Labs/holosphere#21 @ 7d5ab7fd6a` MERGED `eee64e67b4` `12/12` CI+CodeQL+Lean-51 GREEN, `2.7350 BPB` < V4 `2.7412`, `3,678.63 tok/s` `B=1` / `14,418.36 tok/s` `B=16` (`241.47 tok/J` `UNCONTROLLED_LAPTOP_NOT_CLAIMED`), `14/14` `<=40`-reg `0`-spill SASS, Murmur3-fmix32 vs CRC-32 aligned + unconditional HF/anchors + fail-closed pre-load `--verify`, `AUDIT-S189-SILISPHERE-V5-R3.md` `66a481ee`], `S190` [`EXP-Q88b` Cellular ES & ActQuant: `STAGE1_VERDICT 65f0ed3e` honest `KILL_FALSIFIED` on cellular ES (`0/3`) & cellular-vs-random EF (`+0.0370 dB < +0.10`), plus partition-invariant `ActGram-EF` (`+4.51 dB` over contig `19.6200 dB`, `Qwen2.5-1.5B WT2 2.84830->2.70170`) spawning `EXP-Q90`], `S191` [`LuminaBench` pure-`Q`/`Lean 4.36.0` `12/12` `math0#53` MERGED `29655494` `6/6` GREEN, R6 `AUDIT-S191-LUMINABENCH-R6.md` `0H/4M/3L`], `S192` [`P231` exact math `12/12` pure-`Init` `Lean 4.36.0` `math0#53` MERGED + `math0#54`, R4 `AUDIT-S192-P231-MATH-R4.md` `1H/2M/1L`], `S193` [`EXP-Q90` `Gemma-4-E4B-it` `8B` `U-1` `+5.867 dB` `42/42` `p=0.0002499`, `WT2=4.8397`/`GSM8K=2.3798`, `B=1 77.77`/`B=16 485.99 tok/s` `UNCONTROLLED_LAPTOP_NOT_CLAIMED`, `48/22/22` `<=48`-reg `0`-spill SASS, R2 `HOLD_KG1_HF_COSINE` on `hf_bf16_cosine=0.882394`, `AUDIT-S193-GEMMA4-E4B-R2.md` `0H/3M/5L`], `S194` [`EXP-Q90b` `SiliQwen 2.0` `ahrazzle/SiliQwen-2.0 @ 1075f43cc7a6` (`SiliQuant Flagships` pos 0, `12/12` `SHA256SUMS OK`, `siliqwen_2.0_u1_mxfp8.slqw`) + `Moissanite-Labs/siliqwen#2 @ f12b2e1eea43` (`3/3` CI+CodeQL GREEN, `49/49` `<=48`-reg `0`-spill SASS), `B=1 203.89`/`B=16 1430.17 tok/s` `UNCONTROLLED_LAPTOP_NOT_CLAIMED`, `U-1 44.055 dB`, `AUDIT-S194-SILIQWEN-V2-R2.md` `PASS 0H/2M/6L`], `S195`–`S198` [PI natural curvature & transform-selection law: `S195` `EXP-Q91` biosonar `4/4` PASS, `S196` `EXP-Q92` natural-wave `PARTIAL` (`d=64` `DCT-II` `29.935` vs `Walsh_Hadamard` `21.801 dB`), `S197` `EXP-Q93` morpho-cosmic `KG-MC-1..3` `9/9` `p<0.01`, `S198` `EXP-Q94` chemosensory `4/4` PASS `CAT(-1)` $\\mathbb{H}^3$ `0.5046–0.5929` & `36.50:1` minimax risk], `S199` [`EXP-Q95/Q95b` LoopedQwen symbiosis & outbound Form-A PR `jasontitus/loopedqwen#1 @ 514681aa7701` `OPEN`/`MERGEABLE`/`CLEAN`, `AUDIT-S199-LOOPEDQWEN-R4.md` `PASS 0H/0M/6L`], `S200` [`EXP-Q100a` `PARTIAL_UNLOCK` (`KG-1,3,4=True`, `KG-2=False`), `L_ans` `31.8x`/`14.5x` perm stability `p=0.00020`, `rho=0.9589`, Step-0 `ES(L_ans) snr=11.834`], `S201` [`EXP-Q102a`+`BACKFILL-L3` `research_dag.py` printable-ASCII allowlist + `aletheia research-verify` CLI, `AUDIT-S201-RESEARCH-DAG-R8.md` `PASS 0H/1M/14L`, `vibe` `0H/0M/0L`, `R8-M1` folded `20` tests, `358/358` mutate, `Foundation-0/aletheia#136` MERGED `aacab79fa5` (`2a63504fc6` `15/15` CI+CodeQL GREEN)], `S202` [`EXP-Q101a` `PASS_EXACT16_FREIVALDS_SECDED72_VERIFIED`, `AUDIT-S202-EXACT16-SECDED-R1.md` `PASS 0H/3M/6L`, `Moissanite-Labs/silikernels#19 @ 6ca6ea0f` MERGED `9867a8ff` `16/16` CI+CodeQL GREEN, `silikernels#2` updated], `S203` [`EXP-Q101b` `35/35` zero-axiom pure-`Init` Lean `4.36.0`, `AUDIT-S203-PETERSEN-LEAN-R2.md` `PASS 0H/5M/7L`, `Foundation-0/math0#55` MERGED `6a52c4ae` `9/9` CI+CodeQL GREEN, `math0#54` `7248899597`], `S204` [`EXP-Q96` `Gemma-4-E4B-it` 1-cochain Farkas peeling, `KG-1=PASS` raw-262K `cos 0.8736->0.9562/0.9940` `p=0.00050`, `WT2 4.8612` (`91.9%` cut), `.slgb v4` `3.04 GB`, honest `FALSIFIED` `KG-2`], `S205` [`EXP-Q102b+P242c` read-only NVML clock regime + `HiLoHiJitterMeter <= 50 us`, `AUDIT-S205-SILISENSE-CLOCK-R3.md` `PASS 0H/1M/6L`, `Moissanite-Labs/silisense#16` MERGED `94815d40` `5/5` CI+CodeQL GREEN, `47/47` `run_all.py`, `121/121` mutate, `silisense#1` `7249051153`], `S206` [`EXP-Q103a` `PARTIAL_UNLOCK` (`KG-1,2=False` [`bf16=T`, `slqw2=F`], `KG-3,4=True`), `N=1,164` real ARC `BF16` `K=2` Euler `+3.27pp` `p=0.00040` vs `SiliQwen 2.0` `+0.17pp` `p=0.44911`, `UNCONTROLLED_LAPTOP_NOT_CLAIMED`], `S208` [`EXP-Q105c` `cmHC` Birkhoff + KM `3/8` + Al-Kāshī `1/625` + `OS2-Xe` INT8 CRT vs BF16 ABFT, `20/20` zero-axiom pure-`Init` Lean `4.36.0`, `AUDIT-S208-CMHC-KASHI-CRT-R2.md` `PASS 0H/2M/7L`, `194/194` mutate, `24/24` R5, `Foundation-0/math0#57` MERGED `7c11233e03` (`5456dbf4ab` `12/12` CI+CodeQL GREEN), `math0#54` `7251038067` & `bayt-al-hikma#14` `7251038317` updated], `S209` [`EXP-Q106a` `21/21` pure-`Init` zero-axiom Lean `4.36.0` + pure-`Q` Sidon/Singer/`LuminaBench +4`/`ISMI-OpenITI`, `AUDIT-S209-CONJECTURES-HERITAGE-R2.md` `PASS 0H/0M/5L`, `291/291` mutate, `20/20` R5, `Foundation-0/math0` `feat/sidon-gramian-heritage-lean4 @ 8a464193` pushed], `S210` [`EXP-Q105a` `PARTIAL_UNLOCK` (`KG-1=F, KG-2=T, KG-3=F, KG-4=T`), `LoopQuant + xllm-loop` `L12-15` MSE `-50..79%` & `H15` drift `-28.73%` `p=0.00010`, frozen `L16-26+w_emb` `18.923 dB` readout-tail floor, NVML `76.42 W` / `0.01097 J/tok` / `91.17 tok/J` `UNCONTROLLED_LAPTOP_NOT_CLAIMED`], `S211` [`EXP-Q107c+Q108d+Q108e+Q108a` R2 `PASS 0H/0M/4L` (`19/19` R1 closed, `0` partial, `0` open), `22/22` pure-`Init` zero-axiom Lean `4.36.0` (`packages=[]`), `302/302` mutate, `3x -I 23f2fdf7...`, `Monarch-2` `1/8` + `TT chi=2` + `A_8^3` `216` roots/`27` glue/`det=1` vs Leech `196,560`, `T^2->S^3->S^2` Hopf + `Cayley 2x2` `0`-drift + `16x16x32` Verlet `duty_cycle=373/8192` / `isotropy_gain=2`, `Klein V_4` `Pi_env^2=Pi_env` `496+3600` (`447/512`, `1/32`, `705/256`), `biruni_asturlab` `15,907` tok (`S92` `eeffe3c9...`) + `5` Pell `2/1` obstructions, `AUDIT-S211-HYPERSPHERE-TENSORS-R2.md` `99a3d7b1...`], `S212` [`EXP-Q108c+Q108b` `D_+ D_- = I` LP & constructive `ParityGamesInPtime`, `20/20` zero-axiom pure-`Init` Lean `4.36.0`, `AUDIT-S212-LP-PARITY-R2.md` `PASS 0H/0M/5L`, `13/13` R1 closed, `276/276` mutate], `S213` [`EXP-Q107a` `RLVR` 5-pillar information bounds & `S200` anchor, `20/20` pure-`Init` Lean `4.36.0`, `AUDIT-S213-RLVR-INFO-BOUNDS-R2.md` `PASS 0H/0M/6L`, `260/260` mutate, `120` `8k`-step traces], `S214` [`EXP-Q106c` `PARTIAL_UNLOCK` (`KG-1,2=F`, `KG-3,4=T`), `ZO-BOLT` `1,364.21x` var cut, `Q-RGE2` `4.7x` bias cut, `L_ans` `p=0.00010`, `0 B` BP, `4.573 GiB`, `79.37 W` / `0.00933 J/tok` `UNCONTROLLED_LAPTOP_NOT_CLAIMED`], `S215` [`U-1` `LoopQuant + ZO-BOLT L_margin` `FALSIFIED` (`KG-1..3=F`, `KG-4=T`, `5.512 GiB`, `77.01 W` / `0.01021 J/tok`) + post-hoc `ZO-BOLT L_ans + lm_head r=8` `66.15%` (`+2.06pp K1` / `+1.80pp K2 p=0.003`), spawning `S217`], `S216` [`EXP-Q99b` R2 `PASS` (`0H/0M/3L`, `21/21` R1 closed, `228/228` mutate, `3x -I 77977906...`, `PROMOTE_TO_STAGE2` `KG-1..4=T`, `Sloane Had.16.3 * D * H_16` `+12.57 dB` 16D / `+14.44 dB` 256D INT4, dyn INT8 `45.76 vs 37.28 dB`, C11/AVX-512 `-O2 -Werror` + ASan/UBSan `0`-err, `max_abs_err=0`)], `S217` [`EXP-Q107b` `FALSIFIED` `KG-2` + 3-seed confirmation `65.61%+/-0.22%`, `LQ+L_ans 66.15%` `+2.06pp K1 p=0.0085`, `Shuf-L_ans 65.12%`, `2x2 +1.46pp p=0.0405`, `5.512 GiB`, `75.80 W` `UNCONTROLLED_LAPTOP_NOT_CLAIMED`], `S218` [`EXP-Q104b` R2 `PASS` `0H/0M/3L` (`11/11` R1 closed, `20/20` pure-`Init` zero-axiom Lean `4.36.0`, `274/274` mutate, `24/24` R5, `3x -I ddd93aa0...`, `PROMOTE_TO_STAGE2`, `MesaNet` CG + `3` `fla-org` bug witnesses + `2-DCA` Eckart-Young + `CUES`/`S155`/`BF16`/`Weft`/`Al-Kashi` bridges, `AUDIT-S218-MESANET-2DCA-R2.md` `db9ac07e...`)], `S219` [`EXP-Q105b` `FALSIFIED` `KG-1/3`, `KG-2 PASS` `+13.60 dB` Walsh, `L0 ||b_k||=1102.7` diagnosis, `3.579 GiB`, `75.49 W`], `S220` [`EXP-Q105c` R2 `PASS` `0H/0M/7L` (`7/7` MED + `11/15` LOW closed), `PARTIAL_UNLOCK` (`KG-1/3/4=T`, `KG-2=F`), exact `0-bpw` `k_bias` sep + `Had.16.3`, `L0 +35.8 dB`, `WT2 21926->14.242`, `95.0%` BF16 PK at `2.0625 bpw`, `100%` (`40/40`) PK on `SiliQwen 2.0` in `3.560 GiB`, `69.39 W`], `S221` [`EXP-Q105d` `FALSIFIED` `KG-1/2`, `KG-3 PASS` `K_sig=10.30 dB`, `zp=0` low-freq RoPE mean waste & `R_16 +27.5pp` PK / `+29.98 dB` W16, `3.655 GiB`, `73.63 W`], `S222` [`EXP-Q105e` `PARTIAL_UNLOCK` (`KG-1..3=F`, `KG-4=T`), `3bK/2bV Had.16.3+k_bias` `2.5625 bpw` (`6.24x`) `100%` PK BF16 (`WT2 12.251`) & `SiliQwen 2.0` (`WT2 12.955`), Cure A `82.5%` PK / `42.0%` ARC (`WT2 13.267`), `3.636 GiB`, `69.03 W`], `S223` [`EXP-Q105f` R2 `PASS 0H/0M/9L` (`4/4` MED + `8/10` LOW closed, `2/10` partial `L3/L10` preserving live parity), `PARTIAL_UNLOCK` (`KG-1/2=F`, `KG-3/4=T`), Full-128D `H_8_Had16_3` (`crest=1.0`) + `0-bpw k_bias` (`sink=0`): `3bK/2bV` (`2.5625 bpw`, `6.2439x`) `WT2 11.862` / `100%` PK / `42.67%` ARC, `3bK/3bV` (`3.0625 bpw`, `5.2245x`) `WT2 10.914` / `100%` PK / `45.00%` ARC, `SiliQwen 2.0` `WT2 12.614` (`3b/2b`) / `11.507` (`3b/3b`) `100%` PK (`3.567 GiB`), `+9.64 dB` Walsh / `+10.40 dB` Spike (`3.581 GiB`, `68.06 W` `UNCONTROLLED_LAPTOP_NOT_CLAIMED`), `AUDIT-S223-KV-FULL128-HAD16-R2.md` `826cd215...`], `S224` [`EXP-Q112b/c/d` + `EXP-Q111a` R2 `PASS 0H/0M/5L` (`14/14` R1 closed, `24/24` pure-`Init` zero-axiom Lean `4.36.0`, `263/263` mutate, `19/19` tests, `30/30` R5, `3x -I 1efd61a7...`, `V120` `22.2388° > 18°` & `V720-64B` `13.8923°`, `66 B != 64 B`, `60->2` reg, `p_L q p_R` + `k_bias`, `ANNA` vs `EpiJEPA`, Girih/Kāshī/Ṭūsī), `AUDIT-S224-600CELL-ANNA-R2.md` `efd27138...`], `S225` [`EXP-S225-KV-SHOWDOWN` R2 `PASS 0H/0M/5L` (`11/12` R1 closed, `FALSIFIED` `KG-1/4`, `KG-2/3 PASS`, live RTX 3080 `26`-arm KV + `14.65M`-block pruning, `0-bpw k_bias` rescue, Pareto `{Paley@2.59, H_8xHad16@3.06, V720-64B@4.02}` > `V120@5.77`, `4.515 GiB`, `77.96 W` `UNCONTROLLED_LAPTOP_NOT_CLAIMED`), `AUDIT-S225-KV-SHOWDOWN-R2.md` `b6971c11...`], `S226` [`EXP-Q110a/b` R2 `PASS 0H/0M/5L` (`10/10` R1 closed, `24/24` pure-`Init` zero-axiom Lean `4.36.0`, `253/253` mutate, `24/24` R5, `3x -I 25a03028...`, `DDlog` $\\mathbb{Z}$-sets `#1081`/`#725` + `0hq/mean` `220/220` CoC ASTs + Welford + Auto-Ontology FK + Al-Khwārizmī/Al-Kāshī), `AUDIT-S226-DDLOG-MEAN-R2.md` `b0f12457...`], `S227` [`EXP-S227` R2 `PASS 0H/0M/3L` (`14/14` R1 closed, `FALSIFIED` `KG-1/2`, `KG-3/4=T`, `68%` `WT2` vs `2.38%` `ARC-E`, `SUP_L_ANS` `76.75%`, `5.472 GiB`, `77.99 W` `UNCONTROLLED_LAPTOP_NOT_CLAIMED`), `AUDIT-S227-LABELFREE-K2-R2.md` `cc19195e...`], `S228` [`EXP-Q113a..d` + `EXP-Q109b` R2 `PASS 0H/0M/0L` (`8/8` R1 closed, `24/24` pure-`Init` zero-axiom Lean `4.36.0`, `194/194` mutate, `28/28` R5, `3x -I 07aec06a...`, `hexagonmath` `174v1`/`175v1` + `Echelon` + Al-Samaw'al/Al-Kāshī), `AUDIT-S228-HEXAGON-ECHELON-R2.md` `bfad64dc...`], `S229` [`EXP-Q111b` R2 `PASS 0H/0M/3L` (`11/12` R1 closed, `FALSIFIED` `KG-3`, Rank-1 cure `1.0->31.6` vs `d=32` Torus MSE `-65%`, `0.0696 GiB`, `42.92 W` `UNCONTROLLED_LAPTOP_NOT_CLAIMED`), `AUDIT-S229-ANNA-EPIJEPA-R2.md` `4aaa209d...`], `S230` [`EXP-Q111c` R7 `PASS 0H/0M/4L` (`2/2` R6 MED closed, `80/80` R5, `5/5` exact-`Q`, `6x -I 719682d5...`, `FALSIFIED` `KG-1..4=T/F/F/T`, `H10` `100%` `2,250 vs 2,616.7` `1.163x` faster `cf=0.0`, `H6` `-35.03%` MSE / `-67.37%` `E_Dir` vs `S229`, `0.0699 GiB`, `39.44 W` `UNCONTROLLED_LAPTOP_NOT_CLAIMED`), `AUDIT-S230-HINGED-ANNA-R7.md` `7d51410e...`], `S231` [`EXP-Q110c` R2 `PASS 0H/0M/4L` (`8/8` R1 closed, `92/92` R5, `3/3` exact-`Q`, `6x -I a5b7df60...`, `FALSIFIED` `KG-1..4=F/F/F/T`, `LF_QA_CHOICE_KL_WT2` `WT2 25.680->24.875` yet `-0.42 pp` `ARC-E` `-100%` capture, closing `S217`/`S227`/`S231`, `5.786 GiB`, `0 B` BP, `78.17 W` `UNCONTROLLED_LAPTOP_NOT_CLAIMED`), `AUDIT-S231-QA-SELFDISTILL-R2.md` `b0619a15...`], `track-s21h` & `S160`, `S106`–`S113` [raw `local_raw_av/`, `.npz`/`.npy`/`.s32le`/`.yuyv`/`.grey` and binaries strictly excluded], standalone `holoemit`, `holosphere` (`Moissanite-Labs/holosphere#21 @ 7d5ab7fd6a` MERGED `eee64e67b4`), `siligemma` (`Moissanite-Labs/siligemma#5 @ 25312e9529` MERGED `4374dfd57f` + `ahrazzle/SiliGemma-2.0 @ d50c1c2381` Flagships pos 1), `silikernels` (`#16` MERGED `9b80e83cde` + `#19` MERGED `9867a8ff`), `sililoop` (`bfad53c5f9`), `siliquant` (`#129 @ 0bb9f6efb9`), `silisense` (`#11` MERGED `aa88cbbe9b`), `silistack` (`73b7004956` `13` pinned repos + Flagships DAG), `silitok` (`28753d4af9`), `silitrain` (`732a7b6296`), `silqing` (`#2 @ e2afdae57a` CI+CodeQL GREEN, `309` SASS PASS), `siliqwen` (`#2 @ f12b2e1eea43` CI+CodeQL GREEN), and shipped public Ready PRs [`cave-expedition#32` + `#31`, `continuum#20` + `#21`, `bayt-al-hikma#21`, `point-charges#30` + `#31`]), research notes (`notes/sphere_pi_forces_2026_11_25/`..`notes/portals_wave20_2026_11_26/`, `notes/portal_{a,b}_*`, `notes/epistemic_web_index_2026_11_26/` incl. `org_Moissanite-Labs_public.jsonl` `43` public repos), Wave-22..27 dossiers, portals, audits & specs (`portal_vixhal_baraiya/`, `portal_riemann_rev/`, `portal_a105720_maymin/`, `portal_batch_216_222/` covering `Portals 212–222` [`BINARY_PDF=0`], `scratch/wave22/pod_{a,b,c,d}/`, `scratch/wave22/portal_*` incl. `Portal 208`..`211` [`BINARY_PDF=0` on marked portals], `scratch/wave22/PROFILE_RESET_ARCHITECTURE.md`, `scratch/POST_REBOOT_AUDIT_20261127.md`, `scratch/PORTALS_P223_LOOP_TUNE_ZED.md`..`scratch/p233_sys_link_dag.json`, `scratch/PORTALS_P241_LOOPEDQWEN.md`..`scratch/PORTALS_SOP10_BACKFILL_W22.md` & `scratch/sop10_backfill_link_dag.json`, `scratch/FOUNDATION0_CROSS_POLLINATION_MAP.md`, `scratch/WAVE23_UNIFIED_CONVERGENCE_MAP.md`, `scratch/PORTALS_P259_RESID_RL_LOOP.md`, `scratch/p259_resid_rl_loop_link_dag.json`, `scratch/PORTALS_P259_ARXIV_CUES.md`, `scratch/p259_arxiv_cues_link_dag.json`, `scratch/WAVE24_UNIFIED_CONVERGENCE_MAP.md`, `scratch/PORTALS_WAVE25A_SILICON_LOOP.md`, `scratch/wave25a_silicon_link_dag.json` (`82N/80E`), `scratch/PORTALS_WAVE25B_MATH_ZO.md`, `scratch/wave25b_math_zo_link_dag.json` (`80N/79E`), `scratch/WAVE25_UNIFIED_CONVERGENCE_MAP.md` (`Portals 266..284`), `scratch/WAVE26_CLUSTER_A_RL_TENSORS.md`, `scratch/WAVE26_CLUSTER_A_DAG.json` (`62N/79E`), `scratch/WAVE26_CLUSTER_BC_HYPERSPHERE_MATH.md`, `scratch/WAVE26_CLUSTER_BC_DAG.json` (`44N/70E`), `scratch/WAVE26_CLUSTER_D_TOOLKIT.md`, `scratch/WAVE26_CLUSTER_D_DAG.json`, `scratch/WAVE26_UNIFIED_CONVERGENCE_MAP.md` (`Portals 285..300`, `3/3` DAGs `138N/199E`), `scratch/WAVE27_SILISTACK_PEER_INPUTS.md`, `scratch/WAVE27_SILISTACK_DAG.json` (`32N/36E`), `scratch/WAVE27_CLUSTER_A_QUANT_INFERENCE.md`, `scratch/WAVE27_CLUSTER_A_DAG.json` (`52N/61E`), `scratch/WAVE27_CLUSTER_B_INCREMENTAL_ONTO.md`, `scratch/WAVE27_CLUSTER_B_DAG.json` (`58N/70E`), `scratch/WAVE27_CLUSTER_C_ANNA.md`, `scratch/WAVE27_CLUSTER_C_DAG.json` (`55N/69E`), `scratch/WAVE27_CLUSTER_D_HEXAGON.md`, `scratch/WAVE27_CLUSTER_D_DAG.json` (`34N/47E`), `scratch/WAVE27_UNIFIED_CONVERGENCE_MAP.md` (`Portals 301..315`, `5/5` DAGs `231N/283E`), `scratch/SILISTACK_ISSUE1_REPLY_DRAFT.md` [`bb005714...`], `scratch/PI_ROADMAP_DIRECTIVE_V2.md`, `scratch/SILISTACK_REPO_ARCHITECTURE_PLAN.md` [`a0523ee2...`], `scratch/BRIEF_*`, `scratch/PI_INSIGHT_S188_CELLULAR_WEIGHT_TESSELLATION.md` [`2332a389...`], `scratch/NVML_ENERGY_THERMAL_FLAGSHIPS.{json,md}`, `scratch/pass65_manifest.txt`..`scratch/pass68_manifest.txt`, `scratch/PR_MOISSANITE_RECEIPT.md` [`5a6de6af...` `7/7` `74/74` GREEN], `scratch/PR_WAVE1_SIBLINGS_RECEIPT.md` [`ac45d3f2...` `5/5` `66/66` GREEN], `scratch/PR_FOUNDATION0_CORE_RECEIPT.md` [`facb088b...` `8/8` `math0#60..64,66` + `aletheia#138,139`], `scratch/FLAGSHIP_NEXT_VERSION_BLUEPRINT.md` [`8066e3b5...`], `scratch/REANCHOR_PASS101_INVENTORY.md` [`9d1c04cc...`], `scratch/SILQING_ISSUE4_NOTES.md` [`9609a320...`], `scratch/PUBLIC_REPO_CONTRIBUTION_PLAN.md`), preregistrations (`verification/prereg/`), publications (`PUBLISHED_REGISTRY.json` + Papers #1-#9 + `s161-affine-zpoly-counterexample`), `tools/` & `tests/` (incl. `SOP-22`/`CS-31` `forward_unlock_explorer.py`), primary portal snapshots (`portals/wave4-20261124/`, `portals/wave4b-20261124/`), living docs (`EXPEDITION_LIVING_LEDGER.md`, `docs/`, `peer-web/`, `verification/AUDIT_LOG.md`, `verification/reports/` incl. `AUDIT-*` through Pass 101 / `AUDIT-S230-HINGED-ANNA-R1..R7.md` [`R7 PASS 0H/0M/4L`] / `AUDIT-S231-QA-SELFDISTILL-R1..R2.md` [`R2 PASS 0H/0M/4L`] / `AUDIT-S204-GEMMA4-FARKAS-R1.md` [`1H/7M/9L`] / `AUDIT-S229-ANNA-EPIJEPA-R1..R2.md` [`R2 PASS 0H/0M/3L`] / `AUDIT-S228-HEXAGON-ECHELON-R1..R2.md` [`R2 PASS 0H/0M/0L`] / `AUDIT-S227-LABELFREE-K2-R1..R2.md` [`R2 PASS 0H/0M/3L`] / `AUDIT-S226-DDLOG-MEAN-R1..R2.md` [`R2 PASS 0H/0M/5L`] / `AUDIT-S225-KV-SHOWDOWN-R1..R2.md` [`R2 PASS 0H/0M/5L`] / `AUDIT-S224-600CELL-ANNA-R1..R2.md` [`R2 PASS 0H/0M/5L`] / `AUDIT-S223-KV-FULL128-HAD16-R1..R2.md` [`R2 PASS 0H/0M/9L`] / `AUDIT-S220-KV2BIT-ROPEBIAS-R1..R2.md` [`R2 PASS 0H/0M/7L`] / `AUDIT-S218-MESANET-2DCA-R1..R2.md` [`R2 PASS 0H/0M/3L`] / `AUDIT-S216-HAD16-AVX512-R1..R2.md` [`R2 PASS 0H/0M/3L`] / `AUDIT-S213-RLVR-INFO-BOUNDS-R1..R2.md` [`R2 PASS 0H/0M/6L`] / `AUDIT-S212-LP-PARITY-R1..R2.md` [`R2 PASS 0H/0M/5L`] / `AUDIT-S211-HYPERSPHERE-TENSORS-R1..R2.md` [`R2 PASS 0H/0M/4L`] / `AUDIT-S209-CONJECTURES-HERITAGE-R1..R2.md` [`R2 PASS 0H/0M/5L`] / `AUDIT-S208-CMHC-KASHI-CRT-R1..R2.md` [`R2 PASS 0H/2M/7L`] / `AUDIT-S205-SILISENSE-CLOCK-R1..R3.md` [`R3 PASS 0H/1M/6L`] / `AUDIT-S203-PETERSEN-LEAN-R1..R2.md` [`R2 PASS 0H/5M/7L`] / `AUDIT-S202-EXACT16-SECDED-R1.md` [`PASS 0H/3M/6L`] / `AUDIT-S201-RESEARCH-DAG-R1..R8.md` [`R8 PASS 0H/1M/14L`] / `AUDIT-S199-LOOPEDQWEN-R1..R4.md` [`R4 PASS 0H/0M/6L`] / `AUDIT-S194-SILIQWEN-V2-R1..R2.md` [`R2 PASS 0H/2M/6L`, `PROMOTE_U1` cleared] / `AUDIT-S193-GEMMA4-E4B-R1..R2.md` [`R2 HOLD_KG1_HF_COSINE 0H/3M/5L`] / `AUDIT-S192-P231-MATH-R1..R4.md` [`R4 1H/2M/1L`] / `AUDIT-S191-LUMINABENCH-R1..R6.md` [`R6 0H/4M/3L`] / `AUDIT-S189-SILISPHERE-V5-R3.md` [`UNANIMOUS PASS 0H/0M/0L`] / `AUDIT-S189-SILISPHERE-V5-R2.md` [`NEEDS-FIX 1H/3M/4L`] / `AUDIT-S187-SILIGEMMA-V2-R4.md` [`PASS 0H/0M`] / `AUDIT-S189-SILISPHERE-V5.md` [`FAIL 5H/8M/4L`] / `AUDIT-S187-SILIGEMMA-V2-R3.md` [`NEEDS-FIX 0H/2M/3L`] / `AUDIT-S185-S186B-SILQING-V2-R3.md` [`0H/1M/3L`] / `AUDIT-S185-S186B-SILQING-V2-R4.md` [`PASS HIGH=0/MED=0`] / `AUDIT-S187-SILIGEMMA-V2-R2.md` [`NEEDS-FIX 2H/4M/5L`] / `AUDIT-S185-S186B-SILQING-V2-R2.md` / `AUDIT-S187-SILIGEMMA-V2.md` / `AUDIT-S185-S186B-SILQING-V2.md` / `AUDIT-S183CD-INKLING-FORMA.md` [`PASS H=0/M=0`] / `AUDIT-S182B4-S184-SILIGEMMA.md` [`PASS H=0/M=0`] / `AUDIT-S182FG-SILIQWEN-V1.md` / `FORENSIC-CLAUDE-SWITCH-POLLUTION-AUDIT.md`), `cartography/` incl. `SHARED_WORKSPACE.md`, `EXPERIMENTATION_QUEUE.md` (`EXP-Q57`/`Q77c`/`Q82b`..`Q113e`, `BACKFILL-L1..L3`), `VALUE_CAPTURE_LEDGER.json` (`v1.2.95`, `CS-25=PASS`), `UNLOCK_FRONTIER.md` (`§1..§17`) & `UNLOCK_TREE.json` (`SOP-22`/`CS-31`, `1,171` cards, `17` seeds, `623` paths), `KAIZEN_CHANGELOG.md` (Cycles `#1-#54`), `kaizen_watermark.json` (`scan_count=55`, `b=5335`, `t30690`, `114` audits), `UNIFIED_OPERATOR_ATLAS.md` (`§6.110`), `frontier_portals.md` (Portals `1-315`), `EPISTEMIC_WEB_INDEX.json/.md` (Hyperspheric Fold Pass 101 Portals 1-315, `1,049` web nodes / `119,443` cross-org edges / `51,640` `SOP-16` / `5,508` verified; `epistemic_rag.sqlite` `d5767dc9...` `1,102` RAG nodes / `15,792` edges strictly excluded as `.sqlite`), `aletheia-v2`, `aletheia-v21-proposals`, and `aletheia-research` plugin (incl. `SOP-18..22`, `NO-CLAUDE-ON-RL`, `Kaizen #10–#54` `profiles/{corpus-compiler,cartographer,engineer,probe,shipper,scout,thin-worker,verifier,council-router,kaizen-optimizer}.md`/`SKILL.md`/`AGENTS.md`/`host_resource_guard.py`/`kaizen_session_scanner.py`/`post_compaction_reanchor.py`/`worker_profile_loader.py`, strictly excluding active WIP `track-s207-*`, `track-s232-*`, `scratch/pr_*`, superseded WIP `track-s175f-*`, `.sqlite`/`.db`, `private-publish/`, `local_raw_av/`, third-party portal clones, `.lake/`, `.safetensors`/weights, `hf-datasets/`, raw EEG/neuro binaries, ELF/Mach-O binaries, archives, private-org files/identifiers, and credential files)",
+            "expedition": "All authored expedition tracks (`track-s15c..s18`, `track-s20a..s206`, & `S208..S231` incl. `S166` [`aletheia#132` `15/15` CI GREEN, Delta-6 `PASS 0/0/0`], `S167` [Delta-2 `PASS 0/0/8`, `siliquant#128` `5/5` CI GREEN], `S168` [`aletheia#133` `15/15` CI GREEN, Delta-5 `PASS 0/0/7`, `14/14` Lean `4.36.0`], `S168b` [`EXP-Q56b`], `S169`/`S169b` [Stage-1 EEG Kills + `94.35%` Krein], `S170` [`EXP-Q62a..c` `3/3 PROMOTE`], `S171` [`EXP-Q61a/b`], `S172` [`KG-A1` `3.0 bpw` KL `rho=+0.7339` & `EXP-Q63b` `PROMOTE`], `S173` [`EXP-Q64a/b` `2/2 PROMOTE`], `S174` Stage-1/Stage-2 [`EXP-Q60a/b` Delta-3 `PASS 0/0/5`, `continuum#13` `6/6` CI GREEN], `S175` [`EXP-Q55` `KG-3 PASS`], `S175b` [`EXP-Q55b` `KG-E3 PASS`], `S175c` [`EXP-Q55c` `KG-L1 PASS` zero-backprop `7/7`], `S175d` [`EXP-Q55d` `2/2 PROMOTE`, `126.6%` mid-stack], `S175e` [`EXP-Q55e` `PARTIAL_PROMOTE_SELECTIVE`, `KG-S1 PASS`/`KG-S2 KILL`], `S176` [`EXP-Q52a/b` `PROMOTE`], `S177` [`EXP-Q71a/b/c` `3/3 PROMOTE` fluid/PLC flow engine], `S178` [`EXP-Q72a/b/c` `3/3 PROMOTE` `20/20` Convergence Engine + `ULTIMATE_FORM_BLUEPRINT.md`], `S179` [`EXP-Q73a..d` tomography `C1` `+0 B` `101.8%`, `BLOCKH4=CONFIRMED`, `D1` `10.16%`, Gemini-clean], `S180`/`S180b` [`EXP-Q74a..d` `SiliNative`/`HoloSphere-V5` `16/16` `0 B`-spill, `4.38e-8` Woodbury, `1,443.55 tok/s` `sm_86`, `0.6687 ms` boot], `S180c` [`EXP-Q74e` `PROMOTE_ALL_TO_STAGE2`, hoisted `256 B` Woodbury, `HoloSphere-V5 6L` `1,894.91 tok/s`, `1.4915x` `0.0`-err frozen `L0..9` hoist], `S181` [`EXP-Q75a..c` `2I` 11-design, `240/240` `E_8`, `0.0` ES var, `Phi_d` QMC], `S182` [`EXP-Q76a/b` `Gemma-4-E2B-it` prep, `276` live linears `A_16-BlockH4`, `QWEN_TO_GEMMA4_FUNCTOR_FULL.md`, `PRE_COMPACTION_GOLDMINE_TURNS.md`], `S182b`/`S182b2`/`S182b3`/`S182b4` [Milestone 2 COMPLETE `Gemma-4-E2B-it` Form A, `bos=2` fix, `H1_L10_27_Anchor` `CD 1.3979->1.2532` `p=1e-4`], `S182c`/`S182e`/`S182f`/`S182g` [Milestone 1 LIVE `SiliQwen 1.0` `ahrazzle/SiliQwen-1.0 @ 6b7ea258` + `Moissanite-Labs/siliqwen @ 391e8e5ae4` CI GREEN Issue `#1`, `WT2_PPL=13.9783`, `GSM8K=0.62318/9.38%`, `CD=0.52415`, `0` SECDED, `S182g` `CD=0.51340/7.03%`], `S182d` [`EXP-Q78c` `DESIGN_S182D_SILILOOP.md`], `S183` [`EXP-Q77` `Inkling-2-Mini` pure-`Q` roofline], `S183b` [`EXP-Q77b` `Inkling-2-Mini` `A_16-BlockH4` `3.18x–5.29x` > RTN, `2.5836 GiB` RSS H1 stream + `INKLING2_DEEP_FUSION_PLAN.md`], `S183c`/`S183d` [Milestone 4 LIVE & Audited `Inkling-2-Mini` Form A `ahrazzle/SiliInkling-2-Mini-FormA @ b240c53ef5b82a83226eb12a900d6a6ae2d59ee6`, `10.8829 GiB` `0` SECDED `168` BF16, `HYST_2` `86.07%`, `15` full-orbit `[6..17]` ES updates `K=3` CD `25%->50%` GSM `0%->50%`, pre-hardening NVML `3.608 tok/s` / `11.668 J/tok` / `42.103 W` / `63 C` `UNCONTROLLED_LAPTOP_NOT_CLAIMED`, receipt `ec28dd63...`], `S184` [Milestone 3 Stage-1 `EXP-Q81` `SiliGemma-Native sm_86` Form B: `KG-GFB2 PASS` `20/20`, `KG-GFB4 PASS` `0 B`-KV `L25..33` `K=2` `WT2 -0.2079`], `S184b` [Milestone 3 Stage-2 `EXP-Q81b` `SiliGemma 1.0` `sm_86`: `KG-GFB1 PASS` `dp4a22` `6.509e-5` / `cos=0.9999999999993` / `2.33 GiB @ 128K` / `0.802%` PLE stall, `KG-GFB2 PASS` `33/33` `<=48`-reg `0 B`-spill / `1.89%` Woodbury, `KG-GFB4 PASS` Joint `H1 x L25..33 K=2` `WT2 128.413` / `GSM -0.2559` `p=9.999e-5`, `B=16` `873.20 tok/s` `3.87x`, honest `KG-GFB3` `B=1` `135.02 tok/s` `FAIL`], `S185` [Stage-1 `EXP-Q83` `Silqing` Form B: `32/32` `<=48`-reg `0 B`-spill `sm_86`, `0.0` `AVX-512` parity, `3/3` SEC+DED+`1/1` IRIS, `11.239 GiB` `.slqi`, `B=1 K=3 21.39 tok/s` / `2.4799 J/tok` / `91.71%` `HYST_2` / `6.186 GiB` VRAM `UNCONTROLLED_LAPTOP_NOT_CLAIMED`, `K=4 CD 1.035`, honest `FAIL` `KG-SQB1..4` -> spawned `S185b`], `S185b` [Milestone 5 `Silqing V1` Stage-2 `EXP-Q83b` + `ahrazzle/Silqing @ 5bce2997f244` (`SiliQuant Flagships` pos 2, Pre-Audit V1): `KG-SQB1 PASS` (`8.58e-6`/`5.74e-4` `16/16`, `6.181 GiB`), `B=1 K=3 45.66 tok/s` (`12.66x` Form A) / `1.6746 J/tok`, `B=1 K=1 95.97`, `B=16 K=3 151.45` (`0.5115 J/tok`), `HYST_2` `94.79%`/`95.20%`, Riccati `K=4 WT2=2.6438`/`CD=0.9671`/`rho=0.3485` -> spawned `S186`], `S186` [`EXP-Q86v2` `Silqing V2`: `KG-SQB2 PASS` `stall 0.2712` / `chatter 97.41%` / `hit 94.58%` / `recall 89.96%`, `B=16 2.88e-4`, `s97_leak 1.81e-7`, `K=5 rho 0.5600`, `Goodfire d_2027 38.34x`, `hot_moe 90.62 ms` -> spawned `S186b`], `S186b` [`EXP-Q86b` `Silqing V2.1` FINAL `HIGH=0/MED=0 PASS` + `ahrazzle/Silqing @ 2303a7aafa`: `B=1 9.06e-6`/`B=16 pos=0 2.35e-4`/`B=2 1.055e-3`/`P223c 1.61e-4`, `6.179 GiB`, `39/135/135` `<=48`-reg `0`-spill/`LDL`/`STL`, `KG-SQB2=True` `chatter_cut=96.22%`/`hit=95.07%`/`recall=89.67%`/`stall=31.65%`, `B=1 K=3 46.38 tok/s` (`1.6534 J/tok`), `Adapt 60.93`, `K=1 85.60`, `B=16 K=3 144.13` (`1.9472 tok/J`, `UNCONTROLLED_LAPTOP_NOT_CLAIMED`), `K=4 WT2=2.6194`/`CD=0.9660`/`GSM=1.3874` (`>1.2832` honest FAIL), `Moissanite-Labs/silqing#2 @ e2afdae57a` CI `#46154007132` + CodeQL `#46154007176` GREEN, `26/26` HYST-2 isolated evals + R2 GPU metrics unmodified + `live_gpu_rerun_pending=true`, `AUDIT-S185-S186B-SILQING-V2-R3.md` `0H/1M/3L` -> `AUDIT-S185-S186B-SILQING-V2-R4.md` `Vibe 0/0/0 + Muse 0/0/2 -> PASS HIGH=0/MED=0`], `S187` [`EXP-Q87` `SiliGemma V2` CERTIFIED R4 `HIGH=0/MED=0 PASS` + `ahrazzle/SiliGemma-2.0 @ d50c1c2381` Flagships pos 1 (`3/4` Flagships `0/0 PASS`): R3 live RTX 3080 telemetry preserved unmodified (`WT2=5.8571`/`GSM8K=2.0688` uniform token-weighted, `rho_damped_token_max=0.4844 < 0.618`, `27/27` live `check_iris=true`, `2,158.80 MiB <= 2,457.6` @ `128K`, `B=1 K=1 151.39 tok/s` [`+11.14%`, `KG-GFB3` PASS], `B=16 K=1 941.61 tok/s` [`+6.58%`], `B=1 Adapt 129.34 tok/s`, `79.64–79.88 W`, `100 Hz` NVML `UNCONTROLLED_LAPTOP_NOT_CLAIMED`) + R4 closure (`verify_multistep_loop_iris` + `iris_mismatch_count_u32` writer, `sec_cnt` excluded, `AST_DUP_DEF`, `==27` arms, `REPACK_16X16_DEFERRED`, `live_gpu_rerun_pending=true`), `47/47` `.so`+bench & `127/127` repo SASS `<=48`-reg `0`-spill/`LDL`/`STL`, `Moissanite-Labs/siligemma#5 @ 25312e9529` MERGED `4374dfd57f` atop `#4 @ d51952f423`, `AUDIT-S187-SILIGEMMA-V2-R4.md` `UNANIMOUS PASS 0H/0M` (Muse `0/0/4` + Vibe `0/0/0`)], `S188` [`EXP-Q88` Cellular Tessellation & Multifractal Weight-Cloud Geometry: `PARTIAL_GEOM_CONFIRMED_QUANT_KILL_FALSIFIED` (`N1`), CPU-only `0` PyTorch `VmHWM=461.92 MiB`, `KG-CLOUD-1 100% PASS` `6/6` layers / `23/29` Wishart+Elem / `28/29` 2D `label_perm` / `R_cell=4.7211` / `Delta2_tau=0.0101` / `shell_pk=4.0203` / `C_triad=0.4622` / `gap=0.2549`, honest `KG-CLOUD-2 KILL_FALSIFIED` `+0.00039 dB` -> unlocks `EXP-Q88b`, exact `SOP-16` `4/3` & `9/4` ratios], `S189` [`EXP-Q89` `SiliSphere` R3 UNANIMOUS `PASS 0H/0M/0L`, `4/4` Flagships `0/0 PASS`, `ahrazzle/SiliSphere @ 1a9d546f41` `Apache-2.0` `10/10` `SHA256SUMS OK`, `Moissanite-Labs/holosphere#21 @ 7d5ab7fd6a` MERGED `eee64e67b4` `12/12` CI+CodeQL+Lean-51 GREEN, `2.7350 BPB` < V4 `2.7412`, `3,678.63 tok/s` `B=1` / `14,418.36 tok/s` `B=16` (`241.47 tok/J` `UNCONTROLLED_LAPTOP_NOT_CLAIMED`), `14/14` `<=40`-reg `0`-spill SASS, Murmur3-fmix32 vs CRC-32 aligned + unconditional HF/anchors + fail-closed pre-load `--verify`, `AUDIT-S189-SILISPHERE-V5-R3.md` `66a481ee`], `S190` [`EXP-Q88b` Cellular ES & ActQuant: `STAGE1_VERDICT 65f0ed3e` honest `KILL_FALSIFIED` on cellular ES (`0/3`) & cellular-vs-random EF (`+0.0370 dB < +0.10`), plus partition-invariant `ActGram-EF` (`+4.51 dB` over contig `19.6200 dB`, `Qwen2.5-1.5B WT2 2.84830->2.70170`) spawning `EXP-Q90`], `S191` [`LuminaBench` pure-`Q`/`Lean 4.36.0` `12/12` `math0#53` MERGED `29655494` `6/6` GREEN, R6 `AUDIT-S191-LUMINABENCH-R6.md` `0H/4M/3L`], `S192` [`P231` exact math `12/12` pure-`Init` `Lean 4.36.0` `math0#53` MERGED + `math0#54`, R4 `AUDIT-S192-P231-MATH-R4.md` `1H/2M/1L`], `S193` [`EXP-Q90` `Gemma-4-E4B-it` `8B` `U-1` `+5.867 dB` `42/42` `p=0.0002499`, `WT2=4.8397`/`GSM8K=2.3798`, `B=1 77.77`/`B=16 485.99 tok/s` `UNCONTROLLED_LAPTOP_NOT_CLAIMED`, `48/22/22` `<=48`-reg `0`-spill SASS, R2 `HOLD_KG1_HF_COSINE` on `hf_bf16_cosine=0.882394`, `AUDIT-S193-GEMMA4-E4B-R2.md` `0H/3M/5L`], `S194` [`EXP-Q90b` `SiliQwen 2.0` `ahrazzle/SiliQwen-2.0 @ 1075f43cc7a6` (`SiliQuant Flagships` pos 0, `12/12` `SHA256SUMS OK`, `siliqwen_2.0_u1_mxfp8.slqw`) + `Moissanite-Labs/siliqwen#2 @ f12b2e1eea43` (`3/3` CI+CodeQL GREEN, `49/49` `<=48`-reg `0`-spill SASS), `B=1 203.89`/`B=16 1430.17 tok/s` `UNCONTROLLED_LAPTOP_NOT_CLAIMED`, `U-1 44.055 dB`, `AUDIT-S194-SILIQWEN-V2-R2.md` `PASS 0H/2M/6L`], `S195`–`S198` [PI natural curvature & transform-selection law: `S195` `EXP-Q91` biosonar `4/4` PASS, `S196` `EXP-Q92` natural-wave `PARTIAL` (`d=64` `DCT-II` `29.935` vs `Walsh_Hadamard` `21.801 dB`), `S197` `EXP-Q93` morpho-cosmic `KG-MC-1..3` `9/9` `p<0.01`, `S198` `EXP-Q94` chemosensory `4/4` PASS `CAT(-1)` $\\mathbb{H}^3$ `0.5046–0.5929` & `36.50:1` minimax risk], `S199` [`EXP-Q95/Q95b` LoopedQwen symbiosis & outbound Form-A PR `jasontitus/loopedqwen#1 @ 514681aa7701` `OPEN`/`MERGEABLE`/`CLEAN`, `AUDIT-S199-LOOPEDQWEN-R4.md` `PASS 0H/0M/6L`], `S200` [`EXP-Q100a` `PARTIAL_UNLOCK` (`KG-1,3,4=True`, `KG-2=False`), `L_ans` `31.8x`/`14.5x` perm stability `p=0.00020`, `rho=0.9589`, Step-0 `ES(L_ans) snr=11.834`], `S201` [`EXP-Q102a`+`BACKFILL-L3` `research_dag.py` printable-ASCII allowlist + `aletheia research-verify` CLI, `AUDIT-S201-RESEARCH-DAG-R8.md` `PASS 0H/1M/14L`, `vibe` `0H/0M/0L`, `R8-M1` folded `20` tests, `358/358` mutate, `Foundation-0/aletheia#136` MERGED `aacab79fa5` (`2a63504fc6` `15/15` CI+CodeQL GREEN)], `S202` [`EXP-Q101a` `PASS_EXACT16_FREIVALDS_SECDED72_VERIFIED`, `AUDIT-S202-EXACT16-SECDED-R1.md` `PASS 0H/3M/6L`, `Moissanite-Labs/silikernels#19 @ 6ca6ea0f` MERGED `9867a8ff` `16/16` CI+CodeQL GREEN, `silikernels#2` updated], `S203` [`EXP-Q101b` `35/35` zero-axiom pure-`Init` Lean `4.36.0`, `AUDIT-S203-PETERSEN-LEAN-R2.md` `PASS 0H/5M/7L`, `Foundation-0/math0#55` MERGED `6a52c4ae` `9/9` CI+CodeQL GREEN, `math0#54` `7248899597`], `S204` [`EXP-Q96` `Gemma-4-E4B-it` 1-cochain Farkas peeling, `KG-1=PASS` raw-262K `cos 0.8736->0.9562/0.9940` `p=0.00050`, `WT2 4.8612` (`91.9%` cut), `.slgb v4` `3.04 GB`, honest `FALSIFIED` `KG-2`], `S205` [`EXP-Q102b+P242c` read-only NVML clock regime + `HiLoHiJitterMeter <= 50 us`, `AUDIT-S205-SILISENSE-CLOCK-R3.md` `PASS 0H/1M/6L`, `Moissanite-Labs/silisense#16` MERGED `94815d40` `5/5` CI+CodeQL GREEN, `47/47` `run_all.py`, `121/121` mutate, `silisense#1` `7249051153`], `S206` [`EXP-Q103a` `PARTIAL_UNLOCK` (`KG-1,2=False` [`bf16=T`, `slqw2=F`], `KG-3,4=True`), `N=1,164` real ARC `BF16` `K=2` Euler `+3.27pp` `p=0.00040` vs `SiliQwen 2.0` `+0.17pp` `p=0.44911`, `UNCONTROLLED_LAPTOP_NOT_CLAIMED`], `S208` [`EXP-Q105c` `cmHC` Birkhoff + KM `3/8` + Al-Kāshī `1/625` + `OS2-Xe` INT8 CRT vs BF16 ABFT, `20/20` zero-axiom pure-`Init` Lean `4.36.0`, `AUDIT-S208-CMHC-KASHI-CRT-R2.md` `PASS 0H/2M/7L`, `194/194` mutate, `24/24` R5, `Foundation-0/math0#57` MERGED `7c11233e03` (`5456dbf4ab` `12/12` CI+CodeQL GREEN), `math0#54` `7251038067` & `bayt-al-hikma#14` `7251038317` updated], `S209` [`EXP-Q106a` `21/21` pure-`Init` zero-axiom Lean `4.36.0` + pure-`Q` Sidon/Singer/`LuminaBench +4`/`ISMI-OpenITI`, `AUDIT-S209-CONJECTURES-HERITAGE-R2.md` `PASS 0H/0M/5L`, `291/291` mutate, `20/20` R5, `Foundation-0/math0` `feat/sidon-gramian-heritage-lean4 @ 8a464193` pushed], `S210` [`EXP-Q105a` `PARTIAL_UNLOCK` (`KG-1=F, KG-2=T, KG-3=F, KG-4=T`), `LoopQuant + xllm-loop` `L12-15` MSE `-50..79%` & `H15` drift `-28.73%` `p=0.00010`, frozen `L16-26+w_emb` `18.923 dB` readout-tail floor, NVML `76.42 W` / `0.01097 J/tok` / `91.17 tok/J` `UNCONTROLLED_LAPTOP_NOT_CLAIMED`], `S211` [`EXP-Q107c+Q108d+Q108e+Q108a` R2 `PASS 0H/0M/4L` (`19/19` R1 closed, `0` partial, `0` open), `22/22` pure-`Init` zero-axiom Lean `4.36.0` (`packages=[]`), `302/302` mutate, `3x -I 23f2fdf7...`, `Monarch-2` `1/8` + `TT chi=2` + `A_8^3` `216` roots/`27` glue/`det=1` vs Leech `196,560`, `T^2->S^3->S^2` Hopf + `Cayley 2x2` `0`-drift + `16x16x32` Verlet `duty_cycle=373/8192` / `isotropy_gain=2`, `Klein V_4` `Pi_env^2=Pi_env` `496+3600` (`447/512`, `1/32`, `705/256`), `biruni_asturlab` `15,907` tok (`S92` `eeffe3c9...`) + `5` Pell `2/1` obstructions, `AUDIT-S211-HYPERSPHERE-TENSORS-R2.md` `99a3d7b1...`], `S212` [`EXP-Q108c+Q108b` `D_+ D_- = I` LP & constructive `ParityGamesInPtime`, `20/20` zero-axiom pure-`Init` Lean `4.36.0`, `AUDIT-S212-LP-PARITY-R2.md` `PASS 0H/0M/5L`, `13/13` R1 closed, `276/276` mutate], `S213` [`EXP-Q107a` `RLVR` 5-pillar information bounds & `S200` anchor, `20/20` pure-`Init` Lean `4.36.0`, `AUDIT-S213-RLVR-INFO-BOUNDS-R2.md` `PASS 0H/0M/6L`, `260/260` mutate, `120` `8k`-step traces], `S214` [`EXP-Q106c` `PARTIAL_UNLOCK` (`KG-1,2=F`, `KG-3,4=T`), `ZO-BOLT` `1,364.21x` var cut, `Q-RGE2` `4.7x` bias cut, `L_ans` `p=0.00010`, `0 B` BP, `4.573 GiB`, `79.37 W` / `0.00933 J/tok` `UNCONTROLLED_LAPTOP_NOT_CLAIMED`], `S215` [`U-1` `LoopQuant + ZO-BOLT L_margin` `FALSIFIED` (`KG-1..3=F`, `KG-4=T`, `5.512 GiB`, `77.01 W` / `0.01021 J/tok`) + post-hoc `ZO-BOLT L_ans + lm_head r=8` `66.15%` (`+2.06pp K1` / `+1.80pp K2 p=0.003`), spawning `S217`], `S216` [`EXP-Q99b` R2 `PASS` (`0H/0M/3L`, `21/21` R1 closed, `228/228` mutate, `3x -I 77977906...`, `PROMOTE_TO_STAGE2` `KG-1..4=T`, `Sloane Had.16.3 * D * H_16` `+12.57 dB` 16D / `+14.44 dB` 256D INT4, dyn INT8 `45.76 vs 37.28 dB`, C11/AVX-512 `-O2 -Werror` + ASan/UBSan `0`-err, `max_abs_err=0`)], `S217` [`EXP-Q107b` `FALSIFIED` `KG-2` + 3-seed confirmation `65.61%+/-0.22%`, `LQ+L_ans 66.15%` `+2.06pp K1 p=0.0085`, `Shuf-L_ans 65.12%`, `2x2 +1.46pp p=0.0405`, `5.512 GiB`, `75.80 W` `UNCONTROLLED_LAPTOP_NOT_CLAIMED`], `S218` [`EXP-Q104b` R2 `PASS` `0H/0M/3L` (`11/11` R1 closed, `20/20` pure-`Init` zero-axiom Lean `4.36.0`, `274/274` mutate, `24/24` R5, `3x -I ddd93aa0...`, `PROMOTE_TO_STAGE2`, `MesaNet` CG + `3` `fla-org` bug witnesses + `2-DCA` Eckart-Young + `CUES`/`S155`/`BF16`/`Weft`/`Al-Kashi` bridges, `AUDIT-S218-MESANET-2DCA-R2.md` `db9ac07e...`)], `S219` [`EXP-Q105b` `FALSIFIED` `KG-1/3`, `KG-2 PASS` `+13.60 dB` Walsh, `L0 ||b_k||=1102.7` diagnosis, `3.579 GiB`, `75.49 W`], `S220` [`EXP-Q105c` R2 `PASS` `0H/0M/7L` (`7/7` MED + `11/15` LOW closed), `PARTIAL_UNLOCK` (`KG-1/3/4=T`, `KG-2=F`), exact `0-bpw` `k_bias` sep + `Had.16.3`, `L0 +35.8 dB`, `WT2 21926->14.242`, `95.0%` BF16 PK at `2.0625 bpw`, `100%` (`40/40`) PK on `SiliQwen 2.0` in `3.560 GiB`, `69.39 W`], `S221` [`EXP-Q105d` `FALSIFIED` `KG-1/2`, `KG-3 PASS` `K_sig=10.30 dB`, `zp=0` low-freq RoPE mean waste & `R_16 +27.5pp` PK / `+29.98 dB` W16, `3.655 GiB`, `73.63 W`], `S222` [`EXP-Q105e` `PARTIAL_UNLOCK` (`KG-1..3=F`, `KG-4=T`), `3bK/2bV Had.16.3+k_bias` `2.5625 bpw` (`6.24x`) `100%` PK BF16 (`WT2 12.251`) & `SiliQwen 2.0` (`WT2 12.955`), Cure A `82.5%` PK / `42.0%` ARC (`WT2 13.267`), `3.636 GiB`, `69.03 W`], `S223` [`EXP-Q105f` R2 `PASS 0H/0M/9L` (`4/4` MED + `8/10` LOW closed, `2/10` partial `L3/L10` preserving live parity), `PARTIAL_UNLOCK` (`KG-1/2=F`, `KG-3/4=T`), Full-128D `H_8_Had16_3` (`crest=1.0`) + `0-bpw k_bias` (`sink=0`): `3bK/2bV` (`2.5625 bpw`, `6.2439x`) `WT2 11.862` / `100%` PK / `42.67%` ARC, `3bK/3bV` (`3.0625 bpw`, `5.2245x`) `WT2 10.914` / `100%` PK / `45.00%` ARC, `SiliQwen 2.0` `WT2 12.614` (`3b/2b`) / `11.507` (`3b/3b`) `100%` PK (`3.567 GiB`), `+9.64 dB` Walsh / `+10.40 dB` Spike (`3.581 GiB`, `68.06 W` `UNCONTROLLED_LAPTOP_NOT_CLAIMED`), `AUDIT-S223-KV-FULL128-HAD16-R2.md` `826cd215...`], `S224` [`EXP-Q112b/c/d` + `EXP-Q111a` R2 `PASS 0H/0M/5L` (`14/14` R1 closed, `24/24` pure-`Init` zero-axiom Lean `4.36.0`, `263/263` mutate, `19/19` tests, `30/30` R5, `3x -I 1efd61a7...`, `V120` `22.2388° > 18°` & `V720-64B` `13.8923°`, `66 B != 64 B`, `60->2` reg, `p_L q p_R` + `k_bias`, `ANNA` vs `EpiJEPA`, Girih/Kāshī/Ṭūsī), `AUDIT-S224-600CELL-ANNA-R2.md` `efd27138...`], `S225` [`EXP-S225-KV-SHOWDOWN` R2 `PASS 0H/0M/5L` (`11/12` R1 closed, `FALSIFIED` `KG-1/4`, `KG-2/3 PASS`, live RTX 3080 `26`-arm KV + `14.65M`-block pruning, `0-bpw k_bias` rescue, Pareto `{Paley@2.59, H_8xHad16@3.06, V720-64B@4.02}` > `V120@5.77`, `4.515 GiB`, `77.96 W` `UNCONTROLLED_LAPTOP_NOT_CLAIMED`), `AUDIT-S225-KV-SHOWDOWN-R2.md` `b6971c11...`], `S226` [`EXP-Q110a/b` R2 `PASS 0H/0M/5L` (`10/10` R1 closed, `24/24` pure-`Init` zero-axiom Lean `4.36.0`, `253/253` mutate, `24/24` R5, `3x -I 25a03028...`, `DDlog` $\\mathbb{Z}$-sets `#1081`/`#725` + `0hq/mean` `220/220` CoC ASTs + Welford + Auto-Ontology FK + Al-Khwārizmī/Al-Kāshī), `AUDIT-S226-DDLOG-MEAN-R2.md` `b0f12457...`], `S227` [`EXP-S227` R2 `PASS 0H/0M/3L` (`14/14` R1 closed, `FALSIFIED` `KG-1/2`, `KG-3/4=T`, `68%` `WT2` vs `2.38%` `ARC-E`, `SUP_L_ANS` `76.75%`, `5.472 GiB`, `77.99 W` `UNCONTROLLED_LAPTOP_NOT_CLAIMED`), `AUDIT-S227-LABELFREE-K2-R2.md` `cc19195e...`], `S228` [`EXP-Q113a..d` + `EXP-Q109b` R2 `PASS 0H/0M/0L` (`8/8` R1 closed, `24/24` pure-`Init` zero-axiom Lean `4.36.0`, `194/194` mutate, `28/28` R5, `3x -I 07aec06a...`, `hexagonmath` `174v1`/`175v1` + `Echelon` + Al-Samaw'al/Al-Kāshī), `AUDIT-S228-HEXAGON-ECHELON-R2.md` `bfad64dc...`], `S229` [`EXP-Q111b` R2 `PASS 0H/0M/3L` (`11/12` R1 closed, `FALSIFIED` `KG-3`, Rank-1 cure `1.0->31.6` vs `d=32` Torus MSE `-65%`, `0.0696 GiB`, `42.92 W` `UNCONTROLLED_LAPTOP_NOT_CLAIMED`), `AUDIT-S229-ANNA-EPIJEPA-R2.md` `4aaa209d...`], `S230` [`EXP-Q111c` R7 `PASS 0H/0M/4L` (`2/2` R6 MED closed, `80/80` R5, `5/5` exact-`Q`, `6x -I 719682d5...`, `FALSIFIED` `KG-1..4=T/F/F/T`, `H10` `100%` `2,250 vs 2,616.7` `1.163x` faster `cf=0.0`, `H6` `-35.03%` MSE / `-67.37%` `E_Dir` vs `S229`, `0.0699 GiB`, `39.44 W` `UNCONTROLLED_LAPTOP_NOT_CLAIMED`), `AUDIT-S230-HINGED-ANNA-R7.md` `7d51410e...`], `S231` [`EXP-Q110c` R2 `PASS 0H/0M/4L` (`8/8` R1 closed, `92/92` R5, `3/3` exact-`Q`, `6x -I a5b7df60...`, `FALSIFIED` `KG-1..4=F/F/F/T`, `LF_QA_CHOICE_KL_WT2` `WT2 25.680->24.875` yet `-0.42 pp` `ARC-E` `-100%` capture, closing `S217`/`S227`/`S231`, `5.786 GiB`, `0 B` BP, `78.17 W` `UNCONTROLLED_LAPTOP_NOT_CLAIMED`), `AUDIT-S231-QA-SELFDISTILL-R2.md` `b0619a15...`], `track-s21h` & `S160`, `S106`–`S113` [raw `local_raw_av/`, `.npz`/`.npy`/`.s32le`/`.yuyv`/`.grey` and binaries strictly excluded], standalone `holoemit`, `holosphere` (`Moissanite-Labs/holosphere#21 @ 7d5ab7fd6a` MERGED `eee64e67b4`), `siligemma` (`Moissanite-Labs/siligemma#5 @ 25312e9529` MERGED `4374dfd57f` + `ahrazzle/SiliGemma-2.0 @ d50c1c2381` Flagships pos 1), `silikernels` (`#16` MERGED `9b80e83cde` + `#19` MERGED `9867a8ff`), `sililoop` (`bfad53c5f9`), `siliquant` (`#129 @ 0bb9f6efb9`), `silisense` (`#11` MERGED `aa88cbbe9b`), `silistack` (`73b7004956` `13` pinned repos + Flagships DAG), `silitok` (`28753d4af9`), `silitrain` (`732a7b6296`), `silqing` (`#2 @ e2afdae57a` CI+CodeQL GREEN, `309` SASS PASS), `siliqwen` (`#2 @ f12b2e1eea43` CI+CodeQL GREEN), and shipped public Ready PRs [`cave-expedition#32` + `#31`, `continuum#20` + `#21`, `bayt-al-hikma#21`, `point-charges#30` + `#31`]), research notes (`notes/sphere_pi_forces_2026_11_25/`..`notes/portals_wave20_2026_11_26/`, `notes/portal_{a,b}_*`, `notes/epistemic_web_index_2026_11_26/` incl. `org_Moissanite-Labs_public.jsonl` `43` public repos), Wave-22..27 dossiers, portals, audits & specs (`portal_vixhal_baraiya/`, `portal_riemann_rev/`, `portal_a105720_maymin/`, `portal_batch_216_222/` covering `Portals 212–222` [`BINARY_PDF=0`], `scratch/wave22/pod_{a,b,c,d}/`, `scratch/wave22/portal_*` incl. `Portal 208`..`211` [`BINARY_PDF=0` on marked portals], `scratch/wave22/PROFILE_RESET_ARCHITECTURE.md`, `scratch/POST_REBOOT_AUDIT_20261127.md`, `scratch/PORTALS_P223_LOOP_TUNE_ZED.md`..`scratch/p233_sys_link_dag.json`, `scratch/PORTALS_P241_LOOPEDQWEN.md`..`scratch/PORTALS_SOP10_BACKFILL_W22.md` & `scratch/sop10_backfill_link_dag.json`, `scratch/FOUNDATION0_CROSS_POLLINATION_MAP.md`, `scratch/WAVE23_UNIFIED_CONVERGENCE_MAP.md`, `scratch/PORTALS_P259_RESID_RL_LOOP.md`, `scratch/p259_resid_rl_loop_link_dag.json`, `scratch/PORTALS_P259_ARXIV_CUES.md`, `scratch/p259_arxiv_cues_link_dag.json`, `scratch/WAVE24_UNIFIED_CONVERGENCE_MAP.md`, `scratch/PORTALS_WAVE25A_SILICON_LOOP.md`, `scratch/wave25a_silicon_link_dag.json` (`82N/80E`), `scratch/PORTALS_WAVE25B_MATH_ZO.md`, `scratch/wave25b_math_zo_link_dag.json` (`80N/79E`), `scratch/WAVE25_UNIFIED_CONVERGENCE_MAP.md` (`Portals 266..284`), `scratch/WAVE26_CLUSTER_A_RL_TENSORS.md`, `scratch/WAVE26_CLUSTER_A_DAG.json` (`62N/79E`), `scratch/WAVE26_CLUSTER_BC_HYPERSPHERE_MATH.md`, `scratch/WAVE26_CLUSTER_BC_DAG.json` (`44N/70E`), `scratch/WAVE26_CLUSTER_D_TOOLKIT.md`, `scratch/WAVE26_CLUSTER_D_DAG.json`, `scratch/WAVE26_UNIFIED_CONVERGENCE_MAP.md` (`Portals 285..300`, `3/3` DAGs `138N/199E`), `scratch/WAVE27_SILISTACK_PEER_INPUTS.md`, `scratch/WAVE27_SILISTACK_DAG.json` (`32N/36E`), `scratch/WAVE27_CLUSTER_A_QUANT_INFERENCE.md`, `scratch/WAVE27_CLUSTER_A_DAG.json` (`52N/61E`), `scratch/WAVE27_CLUSTER_B_INCREMENTAL_ONTO.md`, `scratch/WAVE27_CLUSTER_B_DAG.json` (`58N/70E`), `scratch/WAVE27_CLUSTER_C_ANNA.md`, `scratch/WAVE27_CLUSTER_C_DAG.json` (`55N/69E`), `scratch/WAVE27_CLUSTER_D_HEXAGON.md`, `scratch/WAVE27_CLUSTER_D_DAG.json` (`34N/47E`), `scratch/WAVE27_UNIFIED_CONVERGENCE_MAP.md` (`Portals 301..315`, `5/5` DAGs `231N/283E`), `scratch/SILISTACK_ISSUE1_REPLY_DRAFT.md` [`bb005714...`], `scratch/PI_ROADMAP_DIRECTIVE_V2.md`, `scratch/SILISTACK_REPO_ARCHITECTURE_PLAN.md` [`a0523ee2...`], `scratch/BRIEF_*`, `scratch/PI_INSIGHT_S188_CELLULAR_WEIGHT_TESSELLATION.md` [`2332a389...`], `scratch/NVML_ENERGY_THERMAL_FLAGSHIPS.{json,md}`, `scratch/pass65_manifest.txt`..`scratch/pass68_manifest.txt`, `scratch/PR_MOISSANITE_RECEIPT.md` [`5a6de6af...` `7/7` `74/74` GREEN], `scratch/PR_WAVE1_SIBLINGS_RECEIPT.md` [`ac45d3f2...` `5/5` `66/66` GREEN], `scratch/PR_FOUNDATION0_CORE_RECEIPT.md` [`facb088b...` `8/8` `math0#60..64,66` + `aletheia#138,139`], `scratch/FLAGSHIP_NEXT_VERSION_BLUEPRINT.md` [`8066e3b5...`], `scratch/REANCHOR_PASS101_INVENTORY.md` [`9d1c04cc...`], `scratch/SILQING_ISSUE4_NOTES.md` [`9609a320...`], `scratch/PUBLIC_REPO_CONTRIBUTION_PLAN.md`), preregistrations (`verification/prereg/`), publications (`PUBLISHED_REGISTRY.json` + Papers #1-#9 + `s161-affine-zpoly-counterexample`), `tools/` & `tests/` (incl. `SOP-22`/`CS-31` `forward_unlock_explorer.py`), primary portal snapshots (`portals/wave4-20261124/`, `portals/wave4b-20261124/`), living docs (`EXPEDITION_LIVING_LEDGER.md`, `docs/`, `peer-web/`, `verification/AUDIT_LOG.md`, `verification/reports/` incl. `AUDIT-*` through Pass 101 / `AUDIT-S230-HINGED-ANNA-R1..R7.md` [`R7 PASS 0H/0M/4L`] / `AUDIT-S231-QA-SELFDISTILL-R1..R2.md` [`R2 PASS 0H/0M/4L`] / `AUDIT-S204-GEMMA4-FARKAS-R1.md` [`1H/7M/9L`] / `AUDIT-S229-ANNA-EPIJEPA-R1..R2.md` [`R2 PASS 0H/0M/3L`] / `AUDIT-S228-HEXAGON-ECHELON-R1..R2.md` [`R2 PASS 0H/0M/0L`] / `AUDIT-S227-LABELFREE-K2-R1..R2.md` [`R2 PASS 0H/0M/3L`] / `AUDIT-S226-DDLOG-MEAN-R1..R2.md` [`R2 PASS 0H/0M/5L`] / `AUDIT-S225-KV-SHOWDOWN-R1..R2.md` [`R2 PASS 0H/0M/5L`] / `AUDIT-S224-600CELL-ANNA-R1..R2.md` [`R2 PASS 0H/0M/5L`] / `AUDIT-S223-KV-FULL128-HAD16-R1..R2.md` [`R2 PASS 0H/0M/9L`] / `AUDIT-S220-KV2BIT-ROPEBIAS-R1..R2.md` [`R2 PASS 0H/0M/7L`] / `AUDIT-S218-MESANET-2DCA-R1..R2.md` [`R2 PASS 0H/0M/3L`] / `AUDIT-S216-HAD16-AVX512-R1..R2.md` [`R2 PASS 0H/0M/3L`] / `AUDIT-S213-RLVR-INFO-BOUNDS-R1..R2.md` [`R2 PASS 0H/0M/6L`] / `AUDIT-S212-LP-PARITY-R1..R2.md` [`R2 PASS 0H/0M/5L`] / `AUDIT-S211-HYPERSPHERE-TENSORS-R1..R2.md` [`R2 PASS 0H/0M/4L`] / `AUDIT-S209-CONJECTURES-HERITAGE-R1..R2.md` [`R2 PASS 0H/0M/5L`] / `AUDIT-S208-CMHC-KASHI-CRT-R1..R2.md` [`R2 PASS 0H/2M/7L`] / `AUDIT-S205-SILISENSE-CLOCK-R1..R3.md` [`R3 PASS 0H/1M/6L`] / `AUDIT-S203-PETERSEN-LEAN-R1..R2.md` [`R2 PASS 0H/5M/7L`] / `AUDIT-S202-EXACT16-SECDED-R1.md` [`PASS 0H/3M/6L`] / `AUDIT-S201-RESEARCH-DAG-R1..R8.md` [`R8 PASS 0H/1M/14L`] / `AUDIT-S199-LOOPEDQWEN-R1..R4.md` [`R4 PASS 0H/0M/6L`] / `AUDIT-S194-SILIQWEN-V2-R1..R2.md` [`R2 PASS 0H/2M/6L`, `PROMOTE_U1` cleared] / `AUDIT-S193-GEMMA4-E4B-R1..R2.md` [`R2 HOLD_KG1_HF_COSINE 0H/3M/5L`] / `AUDIT-S192-P231-MATH-R1..R4.md` [`R4 1H/2M/1L`] / `AUDIT-S191-LUMINABENCH-R1..R6.md` [`R6 0H/4M/3L`] / `AUDIT-S189-SILISPHERE-V5-R3.md` [`UNANIMOUS PASS 0H/0M/0L`] / `AUDIT-S189-SILISPHERE-V5-R2.md` [`NEEDS-FIX 1H/3M/4L`] / `AUDIT-S187-SILIGEMMA-V2-R4.md` [`PASS 0H/0M`] / `AUDIT-S189-SILISPHERE-V5.md` [`FAIL 5H/8M/4L`] / `AUDIT-S187-SILIGEMMA-V2-R3.md` [`NEEDS-FIX 0H/2M/3L`] / `AUDIT-S185-S186B-SILQING-V2-R3.md` [`0H/1M/3L`] / `AUDIT-S185-S186B-SILQING-V2-R4.md` [`PASS HIGH=0/MED=0`] / `AUDIT-S187-SILIGEMMA-V2-R2.md` [`NEEDS-FIX 2H/4M/5L`] / `AUDIT-S185-S186B-SILQING-V2-R2.md` / `AUDIT-S187-SILIGEMMA-V2.md` / `AUDIT-S185-S186B-SILQING-V2.md` / `AUDIT-S183CD-INKLING-FORMA.md` [`PASS H=0/M=0`] / `AUDIT-S182B4-S184-SILIGEMMA.md` [`PASS H=0/M=0`] / `AUDIT-S182FG-SILIQWEN-V1.md` / `FORENSIC-CLAUDE-SWITCH-POLLUTION-AUDIT.md`), `cartography/` incl. `SHARED_WORKSPACE.md`, `EXPERIMENTATION_QUEUE.md` (`EXP-Q57`/`Q77c`/`Q82b`..`Q113e`, `BACKFILL-L1..L3`), `VALUE_CAPTURE_LEDGER.json` (`v1.2.95`, `CS-25=PASS`), `UNLOCK_FRONTIER.md` (`§1..§17`) & `UNLOCK_TREE.json` (`SOP-22`/`CS-31`, `1,171` cards, `17` seeds, `623` paths), `KAIZEN_CHANGELOG.md` (Cycles `#1-#54`), `kaizen_watermark.json` (`scan_count=55`, `b=5335`, `t30690`, `114` audits), `UNIFIED_OPERATOR_ATLAS.md` (`§6.110`), `frontier_portals.md` (Portals `1-315`), `EPISTEMIC_WEB_INDEX.json/.md` (Hyperspheric Fold Pass 101 Portals 1-315, `1,049` web nodes / `119,443` cross-org edges / `51,640` `SOP-16` / `5,508` verified; `epistemic_rag.sqlite` `d5767dc9...` `1,102` RAG nodes / `15,792` edges strictly excluded as `.sqlite`), `aletheia-v2`, `aletheia-v21-proposals`, and `aletheia-research` plugin (incl. `SOP-18..22`, `NO-CLAUDE-ON-RL`, `Kaizen #10–#54` `profiles/{corpus-compiler,cartographer,engineer,probe,shipper,scout,thin-worker,verifier,council-router,kaizen-optimizer}.md`/`SKILL.md`/`AGENTS.md`/`host_resource_guard.py`/`kaizen_session_scanner.py`/`post_compaction_reanchor.py`/`worker_profile_loader.py`, strictly excluding active WIP `track-s207-*`, `track-s232-*`, `scratch/pr_*`, superseded WIP `track-s175f-*`, `.sqlite`/`.db`, `private-publish/`, `local_raw_av/`, third-party portal clones, `.lake/`, `.safetensors`/weights, `hf-datasets/`, raw EEG/neuro binaries, ELF/Mach-O binaries, archives, private-org files/identifiers, and credential files) + Passes 102–107 (`S232..S265` incl. Wave C1–C5 `Foundation-0/continuum#36..40` + `ground0#7..11` [`6,043` Pure-`Init` Lean `4.36.0` decls across `92` entries: `S262`, `S261` Arm 4/4B `PolymerLean`, `S263` `PhysicsPack` `pure_init_physics_theorems/`, `S264` `NimbusSheaf`, `S265` `ISPPureInit`], standalone `transverse-interp` [`Moissanite-Labs/transverse-interp` + `S261` Arms 1/2/3/3B/3C/4/4B sealed `7/8` `906` Pure-`Init` decls + Arm 3D R1 fix], upstream PRs [`simplex-safety/character-counts#1`, `dkarkada/symmetry-stats-repgeom#2`], Portals `316..359` & `361..372` [`HilbNets`, `neurostimenv`, `hatchery.build`, `isp-hilbert-spaces`, `arXiv:2611.33353v1`, `meu-labs.net/raven/`, `RH CoT`], & `KAIZEN-L1-FTS5` `17x` BM25 speedup; strictly excluding active WIP `track-s261-transverse-interp`, `arm3e_simplex_polymer`, non-exportable peer/recon items, and raw copyrighted dissertation text dumps)",
             "publish-branches-index": "Exact `git diff <base>...HEAD` patches & commit metadata for every public local PR branch in `publish/` (strictly excluding `private-publish/` & private-org remotes)",
             "torus-knot-analysis": "Reflexive magnetic-field / torus-knot tracks (`track-s19a`..`track-s19d`)",
         }
@@ -2038,6 +2386,8 @@ def verify_compiled_corpus(corpus_root: Path) -> dict[str, Any]:
 
         hits = independent_post_scrub_scan(data, rules)
         require_ok(len(hits) == 0, "LIVE_SECRET_DETECTED", f"{rel}: {sorted(set(hits))}")
+        leak_hits = find_pass107_privacy_leaks(data)
+        require_ok(len(leak_hits) == 0, "PASS107_PRIVACY_LEAK_DETECTED", f"{rel}: {leak_hits}")
 
         if rel.startswith(("swarm/", "transcripts/")):
             if rel.endswith(".jsonl") or ".jsonl.part" in rel:
@@ -2069,6 +2419,18 @@ def run_self_test() -> dict[str, Any]:
     benign_bearer = b"Bea" + b"rer verification"
     benign_env = b"OPENAI_API_" + b"KEY=your_openai_key_here"
     live_env = b"OPENAI_API_" + b"KEY=" + b"realSecretKeyValue987654"
+    home_sample = (b"/" + b"ho" + b"me/" + b"alice/proj").decode("ascii")
+    json_nl_home = "\n" + home_sample
+    nested_nl_home = "\\n" + home_sample
+    inc_flag_home = "-I" + home_sample
+    host_home_obj = _default_home()
+    live_host_sample = ""
+    expected_extra_unix = 0
+    if host_home_obj.parent.name == ("ho" + "me") and host_home_obj.name:
+        live_host_sample = " HAS_" + host_home_obj.as_posix() + "/repo"
+        expected_extra_unix = 1
+    users_sample = (b"/" + b"Us" + b"ers/" + b"bob/work").decode("ascii")
+    benign_url = "https://example.com/ho" + "me/page"
     priv_samples = (
         _PRIV_TOK_AD,
         _PRIV_TOK_AS.upper(),
@@ -2084,7 +2446,7 @@ def run_self_test() -> dict[str, Any]:
             f"tokens: {fake_ghp.decode()} {fake_akia.decode()} {fake_pem.decode()} "
             f"{fake_sk.decode()} {fake_bearer.decode()} | prose: {benign_bearer.decode()} | "
             f"{benign_env.decode()} | {live_env.decode()} | "
-            f"priv: {' '.join(priv_samples)}"
+            f"priv: {' '.join(priv_samples)} | paths: {home_sample} {json_nl_home} {nested_nl_home} {inc_flag_home}{live_host_sample} {users_sample} {benign_url}"
         )
     }
     raw = (json.dumps(sample_obj) + "\n").encode("utf-8")
@@ -2096,8 +2458,14 @@ def run_self_test() -> dict[str, Any]:
     require_ok(len(post_hits) == 0, "SELF_TEST_POST_HITS", f"remaining hits: {post_hits}")
     require_ok(benign_bearer in scrubbed, "SELF_TEST_PROSE_DAMAGED", "benign prose was altered")
     require_ok(benign_env in scrubbed, "SELF_TEST_PLACEHOLDER_DAMAGED", "benign placeholder was altered")
+    require_ok(benign_url.encode("ascii") in scrubbed, "SELF_TEST_URL_HOME_DAMAGED", "benign URL path was altered")
     for tok in (fake_ghp, fake_akia, fake_pem, fake_sk, b"secretTokenValue987654", b"realSecretKeyValue987654"):
         require_ok(tok not in scrubbed, "SELF_TEST_TOKEN_LEAKED", "synthetic secret survived scrub")
+    require_ok(
+        red.get("unix_home_path", 0) == 4 + expected_extra_unix and red.get("macos_users_path", 0) == 1,
+        "SELF_TEST_HOST_HYGIENE_COUNT",
+        f"unexpected path redactions: {red}",
+    )
     scrubbed_low = scrubbed.lower()
     for ptok in (_PRIV_TOK_AD, _PRIV_TOK_AS, _PRIV_TOK_ST, _PRIV_TOK_ET, _PRIV_TOK_MLX, _PRIV_TOK_HC, _PRIV_TOK_TD):
         require_ok(
@@ -2255,6 +2623,29 @@ def run_self_test() -> dict[str, Any]:
         (src_exp / "track-s175e-midstack-scale-s1-test" / "ok.txt").write_text("done\n", encoding="utf-8")
         (src_exp / "track-s175f-qwen-finale-hf-test").mkdir(parents=True)
         (src_exp / "track-s175f-qwen-finale-hf-test" / "wip.txt").write_text("wip\n", encoding="utf-8")
+        (src_exp / "track-s261-transverse-interp").mkdir(parents=True)
+        (src_exp / "track-s261-transverse-interp" / "wip.txt").write_text("wip\n", encoding="utf-8")
+        (src_exp / "track-s261-transverse-interpretability" / "arm1").mkdir(parents=True)
+        (src_exp / "track-s261-transverse-interpretability" / "arm1" / "ok.txt").write_text("done\n", encoding="utf-8")
+        (src_exp / "track-s261-transverse-interpretability" / "arm3e_simplex_polymer").mkdir(parents=True)
+        (src_exp / "track-s261-transverse-interpretability" / "arm3e_simplex_polymer" / "PREREG_ARM3E.md").write_text("wip\n", encoding="utf-8")
+        (src_exp / f"track-s263-{_RECON_ORG}-physics-audit" / "pure_init_physics_theorems").mkdir(parents=True)
+        (src_exp / f"track-s263-{_RECON_ORG}-physics-audit" / "pure_init_physics_theorems" / "PhysicsPack.lean").write_text("-- public\n", encoding="utf-8")
+        (src_exp / f"track-s263-{_RECON_ORG}-physics-audit" / _EXP_RECON_REPORT).write_text("recon\n", encoding="utf-8")
+        (src_exp / "scratch" / f"portal_{_PEER_NUM}_raw").mkdir(parents=True)
+        (src_exp / "scratch" / f"portal_{_PEER_NUM}_raw" / "doc.txt").write_text("peer\n", encoding="utf-8")
+        (src_exp / "scratch" / f"PORTAL_{_PEER_NUM}_PEER_GDOC.md").write_text("peer\n", encoding="utf-8")
+        (src_exp / "scratch" / f"{_RECON_ORG.upper()}_418_SPEC.md").write_text("recon\n", encoding="utf-8")
+        (src_exp / "scratch" / "02_12_extracted").mkdir(parents=True)
+        (src_exp / "scratch" / "02_12_extracted" / "Mritunjay_princeton_0181D_15427.txt").write_text("dump\n", encoding="utf-8")
+        (src_exp / "scratch" / "02_12_extracted" / "mrit_Ch3.2-3.5.txt").write_text("dump\n", encoding="utf-8")
+        (src_exp / "scratch" / "02_12_extracted" / "mritunjay_analysis.json").write_text("{\"ok\":true}\n", encoding="utf-8")
+        (src_exp / "cartography").mkdir(parents=True)
+        (src_exp / "cartography" / "frontier_portals.md").write_text(
+            "### Portal 359\nok\n\n### Portal " + _PORTAL_RECON_NUM + " — " + _RECON_ORG.upper() + "-Physics\nsecret\n\n## Wave-41\nok\n\n"
+            + f"### Portal {_PEER_NUM}\npeer\n",
+            encoding="utf-8",
+        )
         (src_exp / "track-s176-test").mkdir(parents=True)
         (src_exp / "track-s176-test" / "ok.txt").write_text("done\n", encoding="utf-8")
         (src_exp / "track-s177-aletheia-flow-stage1-test").mkdir(parents=True)
@@ -2546,10 +2937,15 @@ def run_self_test() -> dict[str, Any]:
                 and "expedition/scratch/wave22/portal_lipton_galactic/ok.txt" in emitted_rels
                 and "expedition/scratch/wave22/portal_omnidirectional_flow/ok.txt" in emitted_rels
                 and "expedition/scratch/wave22/portal_plc_flow_control/ok.txt" in emitted_rels
-                and "expedition/scratch/wave22/portal_arxiv_2509_24372/DOSSIER_ES_SCALE.md" in emitted_rels,
+                and "expedition/scratch/wave22/portal_arxiv_2509_24372/DOSSIER_ES_SCALE.md" in emitted_rels
+                and "expedition/track-s261-transverse-interpretability/arm1/ok.txt" in emitted_rels
+                and f"expedition/track-s263-{_RECON_ORG}-physics-audit/pure_init_physics_theorems/PhysicsPack.lean" in emitted_rels
+                and "expedition/scratch/02_12_extracted/mritunjay_analysis.json" in emitted_rels,
                 "SELF_TEST_BENIGN_NOT_EMITTED",
                 f"missing expected benign files: {sorted(emitted_rels)}",
             )
+            fp_out = (dst_corp / "expedition/cartography/frontier_portals.md").read_bytes()
+            require_ok(not find_pass107_privacy_leaks(fp_out) and b"### Portal 359" in fp_out and b"## Wave-41" in fp_out, "SELF_TEST_FP_SANITIZE", "frontier_portals.md sanitization mismatch")
             for forbidden_rel in (
                 "expedition/axiv.txt",
                 "expedition/mcp_config.json",
@@ -2581,6 +2977,14 @@ def run_self_test() -> dict[str, Any]:
                 "expedition/scratch/pr_file_wip.md",
                 "expedition/scratch/wave22/portal_arxiv_2509_24372/ext.pdf",
                 "expedition/scratch/wave22/portal_arxiv_2509_24372/src/src.tar.gz",
+                "expedition/track-s261-transverse-interp/wip.txt",
+                "expedition/track-s261-transverse-interpretability/arm3e_simplex_polymer/PREREG_ARM3E.md",
+                f"expedition/track-s263-{_RECON_ORG}-physics-audit/{_EXP_RECON_REPORT}",
+                f"expedition/scratch/portal_{_PEER_NUM}_raw/doc.txt",
+                f"expedition/scratch/PORTAL_{_PEER_NUM}_PEER_GDOC.md",
+                f"expedition/scratch/{_RECON_ORG.upper()}_418_SPEC.md",
+                "expedition/scratch/02_12_extracted/Mritunjay_princeton_0181D_15427.txt",
+                "expedition/scratch/02_12_extracted/mrit_Ch3.2-3.5.txt",
             ):
                 require_ok(
                     forbidden_rel not in emitted_rels and not (dst_corp / forbidden_rel).exists(),

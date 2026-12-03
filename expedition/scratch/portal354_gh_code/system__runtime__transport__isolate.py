@@ -15,8 +15,8 @@ One round's directory (run) on the host:
                                             and only after the leak scan), tools/, templates/
   run/work/ideas/       -> /work/ideas      read-write: card pool, mail, verdicts
   run/work/out/         -> /work/out        read-write: outputs of naming and similar tasks
-  run/homes/<agent>/    -> /home/agent      one per agent
-  ~/.claude/projects/-insightpro-<tag>-<agent>/ -> /home/agent/.claude/projects/-work
+  run/homes/<agent>/    -> [REDACTED_SECRET:unix_home_path]      one per agent
+  ~/.claude/projects/-insightpro-<tag>-<agent>/ -> [REDACTED_SECRET:unix_home_path]/.claude/projects/-work
                                             session jsonl lands on the host, so the frontend, agit and audits find it as usual
   run/gate/<agent>.sock -> /run/gate/egress.sock   (the api_gate.py socket; its log is run/gate/egress.log)
 
@@ -494,7 +494,7 @@ def agent_env():
     CLAUDE_CODE_SUBPROCESS_ENV_SCRUB is not set: it forces the permission mode back to default (observed), and the
     token here is fake anyway."""
     local = f'http://127.0.0.1:{PORT}'
-    env = {'HOME': '/home/agent', 'USER': 'agent', 'LOGNAME': 'agent', 'SHELL': '/usr/bin/bash',
+    env = {'HOME': '[REDACTED_SECRET:unix_home_path]', 'USER': 'agent', 'LOGNAME': 'agent', 'SHELL': '/usr/bin/bash',
            'PATH': f'{PY_PREFIX}/bin:/usr/bin:/bin', 'LANG': 'C.UTF-8', 'LC_ALL': 'C.UTF-8', 'TERM': 'dumb',
            'ANTHROPIC_BASE_URL': local, 'ANTHROPIC_AUTH_TOKEN': 'isolated-no-secret',
            'HTTPS_PROXY': local, 'HTTP_PROXY': local, 'https_proxy': local, 'http_proxy': local,
@@ -552,8 +552,8 @@ def bwrap(run, tag, agent, prog='/opt/claude/claude'):
             '--ro-bind', work, '/work',                       # library, full texts, tools, templates: all read-only
             '--bind', f'{work}/ideas', '/work/ideas',          # card pool, mail, verdicts
             '--bind', f'{work}/out', '/work/out',              # outputs of naming and similar tasks
-            '--bind', home, '/home/agent',
-            '--bind', proj, '/home/agent/.claude/projects/-work',
+            '--bind', home, '[REDACTED_SECRET:unix_home_path]',
+            '--bind', proj, '[REDACTED_SECRET:unix_home_path]/.claude/projects/-work',
             '--ro-bind', sock_path, '/run/gate/egress.sock',
             *pool_mount,
             '--chdir', '/work',
@@ -693,10 +693,10 @@ def run_codex(run, tag, agent, prompt, thread_id=None, resume=False, model=None,
     open(f'{home}/.codex/config.toml', 'w').write(config)
     args = ['exec', '--json', '--skip-git-repo-check', '-C', '/work', '-s', 'danger-full-access']   # bwrap already wraps it, so codex's own sandbox is turned off
     args += ['resume', thread_id, '-'] if resume and thread_id else ['-']
-    env = dict(agent_env(), CODEX_HOME='/home/agent/.codex', OPENAI_API_KEY='[REDACTED_SECRET:env_secret]',
-               HOME='/home/agent', TMPDIR='/tmp', XDG_CACHE_HOME='/home/agent/.cache',
-               XDG_CONFIG_HOME='/home/agent/.config', XDG_DATA_HOME='/home/agent/.local/share',
-               AI_TOOLS_HOME='/home/agent')
+    env = dict(agent_env(), CODEX_HOME='[REDACTED_SECRET:unix_home_path]/.codex', OPENAI_API_KEY='[REDACTED_SECRET:env_secret]',
+               HOME='[REDACTED_SECRET:unix_home_path]', TMPDIR='/tmp', XDG_CACHE_HOME='[REDACTED_SECRET:unix_home_path]/.cache',
+               XDG_CONFIG_HOME='[REDACTED_SECRET:unix_home_path]/.config', XDG_DATA_HOME='[REDACTED_SECRET:unix_home_path]/.local/share',
+               AI_TOOLS_HOME='[REDACTED_SECRET:unix_home_path]')
     usage, last, err, tid, items = {}, '', '', thread_id, 0
     stdout, stderr, returncode = '', '', None
     try:

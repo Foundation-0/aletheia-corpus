@@ -3,7 +3,7 @@
 - **Report ID:** `REVIEW-SILICONCORDAT-WARP-GROK47`
 - **Date (UTC):** `2026-11-25T09:51Z`
 - **Reviewer Provenance:** xAI **Grok 4.7 Build Fast** (`grok-4.7-build-fast` via `grok 1.0.92`, `--no-subagents`, strictly read-only, zero model/harness identity in prompt)
-- **Target Repo & Commit:** `/home/shahid/Projects/expedition/publish/siliconcordat-warp-rpc-hardening` (`HEAD 4093986cd2c8af53cce62cbdb51d002dbaa498d7` vs `origin/main @ 97c4e26`, `2 files, +282/-12`)
+- **Target Repo & Commit:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/siliconcordat-warp-rpc-hardening` (`HEAD 4093986cd2c8af53cce62cbdb51d002dbaa498d7` vs `origin/main @ 97c4e26`, `2 files, +282/-12`)
 - **Cross-Family Companion Review:** `REVIEW-SILICONCORDAT-WARP-GLMFLASH.md` (`APPROVE`, executed all 3 `-I` modes `3/3 OK ×3`) -> **DUAL CROSS-FAMILY `APPROVE`**
 - **Verdict:** **`APPROVE`**
 - **Repo Hygiene Post-Run:** `git status --porcelain` empty (`0` edits, `0` untracked files)

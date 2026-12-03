@@ -3,7 +3,7 @@
 - **Report ID:** `REVIEW-ASKA-VENTURI-COLLARS-GLMFLASH`
 - **Date (UTC):** `2026-11-25T09:39Z`
 - **Reviewer Provenance:** Zhipu **GLM 5.3 Flash** (`zai-glm-5-3-flash` via Mistral Vibe CLI `3.1.4`, strictly read-only, zero model/harness identity in prompt)
-- **Target Repo & Commit:** `/home/shahid/Projects/expedition/publish/aska-venturi-collars-physical-fix` (`HEAD bfc252b20efbbd2a20cef295fd2d974b3cf3b793` vs `origin/main`, `8 files, +363/-44`)
+- **Target Repo & Commit:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/aska-venturi-collars-physical-fix` (`HEAD bfc252b20efbbd2a20cef295fd2d974b3cf3b793` vs `origin/main`, `8 files, +363/-44`)
 - **Cross-Family Status:** Leg 1 (`APPROVE`) — awaiting fluid-mechanics/aeroelasticity leg `REVIEW-ASKA-VENTURI-COLLARS-GROK47.md`
 - **Verdict:** **`APPROVE`** (notes non-blocking doc-only `52.56` vs `52.662 Pa` rounding note on 45° baffle)
 - **Repo Hygiene Post-Run:** `git status --porcelain` empty (`0` edits, `0` untracked files)

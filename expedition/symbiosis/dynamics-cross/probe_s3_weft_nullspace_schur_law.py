@@ -9,8 +9,8 @@ and CBC Budget-Curve Saturation Audit (budget-curve.json).
 ZERO bare asserts; ZERO floats in exact Farkas & pencil inertia certificates).
 
 Run cleanly under:
-    python3 -I -B -W error /home/shahid/Projects/expedition/symbiosis/dynamics-cross/probe_s3_weft_nullspace_schur_law.py
-    python3 -I -O -B -W error /home/shahid/Projects/expedition/symbiosis/dynamics-cross/probe_s3_weft_nullspace_schur_law.py
+    python3 -I -B -W error [REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/dynamics-cross/probe_s3_weft_nullspace_schur_law.py
+    python3 -I -O -B -W error [REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/dynamics-cross/probe_s3_weft_nullspace_schur_law.py
 """
 
 from __future__ import annotations
@@ -31,7 +31,7 @@ def check(cond: bool, msg: str) -> None:
 
 WEFT_LOOM_ROOT = Path(
     os.environ.get("WEFT_LOOM_ROOT")
-    or "/home/shahid/Projects/expedition/symbiosis/repos/weft-loom"
+    or "[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/repos/weft-loom"
 )
 CALIB_DIR = WEFT_LOOM_ROOT / "experiments" / "gate-metric-calibration-2026-11-15"
 CBC_DIR = WEFT_LOOM_ROOT / "experiments" / "committed-behaviour-change-2026-11-15"

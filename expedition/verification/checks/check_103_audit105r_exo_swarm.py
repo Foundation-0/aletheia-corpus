@@ -22,7 +22,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-EXP = Path("/home/shahid/Projects/expedition")
+EXP = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition")
 S8 = EXP / "symbiosis/stream/track-s8-exo-swarm"
 INTAKE = EXP / "symbiosis/stream/intake-exo-d934"
 

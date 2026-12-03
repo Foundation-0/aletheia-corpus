@@ -2,7 +2,7 @@
 
 - **Report ID:** `AUDIT-210-CLAUDE`
 - **Date:** 2026-11-25
-- **Target:** `/home/shahid/Projects/expedition/track-s110-geosphere-weft-conservation/GeosphereWeftConservation.lean` (1,652 lines, 38 public theorems, 23 private helper lemmas)
+- **Target:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s110-geosphere-weft-conservation/GeosphereWeftConservation.lean` (1,652 lines, 38 public theorems, 23 private helper lemmas)
 - **External Collaborator Provenance:** Claude Code (`claude 2.1.332`, `-p --strict-mcp-config --tools "Read,Grep,Glob" --effort medium`, strict single-file read-only formal proof audit, zero-model-pollution prompt per `SOP-11`)
 - **Verdict:** **`VERIFIED_WITH_SCOPE_NOTES`** (Zero escape hatches, zero contradictory hypotheses, zero false statements; 100% sound mathematical algebra over $\mathbb{Z}$; transparent documentation notes on integer vs continuous/real abstractions)
 

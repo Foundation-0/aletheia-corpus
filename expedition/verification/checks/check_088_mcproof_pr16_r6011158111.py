@@ -20,8 +20,8 @@ import sys
 import tempfile
 from typing import Any
 
-REPO = Path("/home/shahid/Projects/expedition/publish/mcproof-hardening")
-DRAFT = Path("/home/shahid/Projects/expedition/symbiosis/wave3/mcproof/pr16_review_reply_and_body.md")
+REPO = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/mcproof-hardening")
+DRAFT = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/wave3/mcproof/pr16_review_reply_and_body.md")
 EXPECTED_HEAD = "d8e92d84201ae5d840816cbd2733bdb4755b18fa"
 EXPECTED_DRAFT_SHA = "7c32b8093dc508ccdd9589b6445ff77cad91f811ab1121e2e817bbedaf2d0720"
 HEX64 = "a" * 64

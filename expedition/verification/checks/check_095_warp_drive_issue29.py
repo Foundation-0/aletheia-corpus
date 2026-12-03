@@ -18,9 +18,9 @@ import subprocess
 import sys
 from typing import Any
 
-REPO = Path("/home/shahid/Projects/expedition/publish/warp-drive-issue29")
+REPO = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/warp-drive-issue29")
 STUDY = REPO / "studies/expedition-bounded-controller"
-BODY = Path("/home/shahid/Projects/expedition/symbiosis/wave3/warp-drive-issue29/PR_ISSUE29_BODY.md")
+BODY = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/wave3/warp-drive-issue29/PR_ISSUE29_BODY.md")
 EXPECTED_HEAD = "2eacc43cd4cd208c282461e92a75bfdaf527dc3b"
 
 
@@ -71,7 +71,7 @@ def main() -> int:
 
     body_txt = BODY.read_text(encoding="utf-8")
     checks["pr_body_clean_and_closes_29"] = (
-        "Closes #29" in body_txt and "/home/shahid" not in body_txt and "/Users/" not in body_txt and "file:///" not in body_txt
+        "Closes #29" in body_txt and "[REDACTED_SECRET:unix_home_path]" not in body_txt and "/Users/" not in body_txt and "file:///" not in body_txt
     )
 
     # 2. Item 1: Narrowed egress enums/regex & compare() bounded text + base64 48-byte rejection

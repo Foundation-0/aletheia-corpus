@@ -94,7 +94,7 @@ The problem is that the receipt claims more than the formal and computational ev
 - **L5. The 11-design check relies on an unstated assumption.** It uses the distance distribution from a single vector (`LeechDecoupling.lean:71–85`, `py:1001–1053`). That is valid only via distance-invariance plus Delsarte's criterion, which is assumed and not stated.
 - **L6. Tautological conjunct.** `nonvacuity_pi_dichotomy` includes `E6_cartan_inverse_certified = rfl` (`UniversalTheorem.lean:95`), which is true by proof irrelevance and proves nothing.
 - **L7. Axiom coverage is not complete.** `VerifyAxioms.lean:3` says it covers "EVERY exported theorem". About 40 public lemmas are not printed, including the `ZPhi`/`ZPhiSqrt2`/`ZSqrt2` simp lemmas, `ext`, `mul_comm`, `mul_assoc`, `one_mul`, `conj_*` and `ofInt_mul`. Those that are used are covered transitively.
-- **L8. Internal tracking ID.** `track-s249` appears at `RECEIPT:1` and `verify_pi_dichotomy.py:4`. There are no `/home/...`, `$HOME`, `STRIKE*` or `LOCK-C*` strings.
+- **L8. Internal tracking ID.** `track-s249` appears at `RECEIPT:1` and `verify_pi_dichotomy.py:4`. There are no `[REDACTED_SECRET:unix_home_path]`, `$HOME`, `STRIKE*` or `LOCK-C*` strings.
 - **L9. Novelty tags and citations.**
   - `N0` for Niven, Lehmer, Kronecker, Coxeter and Conway–Sloane is honest.
   - The "`N2` candidate" tag for the Leech decoupling overstates things, since it is a standard Delsarte / Fazekas–Levenshtein linear-programming argument with one witness.

@@ -2,7 +2,7 @@
 
 - **Date:** 2026-11-25T09:01Z
 - **Reviewer:** Zhipu **GLM 5.3 Flash** (`zai-glm-5-3-flash` via `vibe 3.1.4`, strictly read-only, `PYTHONDONTWRITEBYTECODE=1`, `CUDA_VISIBLE_DEVICES=""`, `git status` clean)
-- **Target:** `/home/shahid/Projects/expedition/publish/exoplanets-frontier-audit-fixes/` (`HEAD dd35be60ed23ef567eb64335fec37a76ce657637`, `7 files, +788/-77`)
+- **Target:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/exoplanets-frontier-audit-fixes/` (`HEAD dd35be60ed23ef567eb64335fec37a76ce657637`, `7 files, +788/-77`)
 - **Verdict:** **`APPROVE`** — All 6 code modules (`hz_core.py`, `cool_io.py`, `mdwarf_hunt.py`, `ttv_track.py`, `report_v3.py`, `vetter.py`) and `tests/test_scientific_hardening.py` audited line-by-line; live `14/14` tests OK (`0.150s`), `cool_vet.py` & `.github/` verified untouched, fail-closed NaN propagation, BLS alignment, TTV look-elsewhere/amplitude cap, deterministic provenance, and vetting logic all sound. Five minor non-blocking observations noted.
 
 ---

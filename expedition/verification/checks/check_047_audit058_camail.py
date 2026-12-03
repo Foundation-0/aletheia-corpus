@@ -32,7 +32,7 @@ import numpy as np
 import scipy.linalg as la
 import sympy as sp
 
-ROOT = Path("/home/shahid/Projects/expedition")
+ROOT = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition")
 ARM_DIR = ROOT / "symbiosis/round5/camail-math-ai"
 REPOS_DIR = ROOT / "symbiosis/round5/repos"
 CERT_PATH = ARM_DIR / "camail_math_ai_certificate.json"

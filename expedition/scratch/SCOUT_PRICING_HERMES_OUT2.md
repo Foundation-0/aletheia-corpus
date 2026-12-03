@@ -79,7 +79,7 @@
 │ +| DeepSeek: DeepSeek V4.1 Flash | $0.11 / $0.51 | 1,048,576 |
 │ +
 │ … omitted 139 diff line(s) across 1 additional file(s)/section(s)
-Done. Report at `/home/shahid/Projects/expedition/scratch/CLI_PRICING_SCOUT_HERMES.md` (15.2 KB, printed 10-line summary above).
+Done. Report at `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/CLI_PRICING_SCOUT_HERMES.md` (15.2 KB, printed 10-line summary above).
 
 What was verified vs. sourced:
 - **Local ground truth** (allowed, non-secret): `endpoint_model_metadata.json` (`at`≈2026-12-01T10:32Z, 822 slugs) and `models_dev_cache.json` gave exact per-token prices, context lengths, and the `:free`/`:batch`/`:US`/dated-pin structure with measured multipliers (batch = clean 50% on premium tier). `hermes status/portal info/moa list` gave providers, active model, Tool Gateway state, and MoA slots.

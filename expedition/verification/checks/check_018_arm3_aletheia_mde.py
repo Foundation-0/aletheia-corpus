@@ -31,7 +31,7 @@ from pathlib import Path
 import numpy as np
 import sympy as sp
 
-ROOT = Path("/home/shahid/Projects/expedition")
+ROOT = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition")
 ARM3 = ROOT / "symbiosis" / "aletheia-mde"
 HEEDLE = ROOT / "symbiosis" / "repos" / "heedle"
 

@@ -2,7 +2,7 @@
 
 - **Report ID:** `AUDIT-210-GROK47`
 - **Date:** 2026-11-25
-- **Target:** `/home/shahid/Projects/expedition/track-s110-geosphere-weft-conservation/` (8 frozen files, `0` subdirs; verified 8/8 SHA-256 unchanged pre/post)
+- **Target:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s110-geosphere-weft-conservation/` (8 frozen files, `0` subdirs; verified 8/8 SHA-256 unchanged pre/post)
 - **External Collaborator Provenance:** xAI Grok 4.7 Build Fast (`grok-4.7-build-fast`, `--reasoning-effort low`, Grok CLI `1.0.92`, session `01a212ba-48e3-7672-adcd-2905a72f35b3`, strict read-only `--disallowed-tools search_replace`, CPU-only, zero-model-pollution clean-room prompt per `SOP-11`)
 - **Verdict:** **`VERIFIED`** (with standard Lean scope precision note on Theorem 11 row-level entry restriction)
 

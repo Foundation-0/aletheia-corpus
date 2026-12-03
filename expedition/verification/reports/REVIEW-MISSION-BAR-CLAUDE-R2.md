@@ -2,7 +2,7 @@
 
 - **Date:** 2026-11-25T08:56Z
 - **Reviewer:** Anthropic **Claude Code** (`claude 2.1.332`, strictly read-only, `PYTHONDONTWRITEBYTECODE=1`, `git status` clean; static audit of `HEAD b73c9e4e` — note headless Bash tool was denied in this session; peer `@torus-telemetry` ran live `122 OK` + `138 OK` on `pr-25` merge across 3 `-I` modes)
-- **Target:** `/home/shahid/Projects/expedition/publish/proven-commons-mission-bar-hardening/` (`HEAD b73c9e4e48d33331ea9f8fe7de287b4f59593fb8`, `4 files, +522/-36`)
+- **Target:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/proven-commons-mission-bar-hardening/` (`HEAD b73c9e4e48d33331ea9f8fe7de287b4f59593fb8`, `4 files, +522/-36`)
 - **Verdict:** **`REQUEST_CHANGES (small)`** — **BOTH prior security blockers `B1` (`srcDir` exact allowlist `(".", "./")`) and `B2` (`spec_hash` framing / newline forgery + `default=str` removal + `validate_bar` on local/direct/`then`) are CLOSED!** Only 4 small polish/test items (`R1–R4`) remain:
   - **R1:** `reason` in `[[trusted]]` is optional in `bar/check.py:174`, whereas `playbook/verified-bar.md:15` states each exception is listed "with its reason" — align code (require `reason`) or playbook text.
   - **R2:** `file` and `feature` accept whitespace-only `" "` (`:172` checks `not val`), while `reason` uses `.strip()` (`:176`) — apply `.strip()` uniformly to all three.

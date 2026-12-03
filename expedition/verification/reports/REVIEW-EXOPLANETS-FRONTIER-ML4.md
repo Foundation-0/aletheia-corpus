@@ -2,7 +2,7 @@
 
 - **Date:** 2026-11-25T09:12Z
 - **Reviewer:** Mistral **Large 4** (`mistral-large-4-0` via `vibe 3.1.4`, strictly read-only, `PYTHONDONTWRITEBYTECODE=1`, `CUDA_VISIBLE_DEVICES=""`, `git status` clean)
-- **Target:** `/home/shahid/Projects/expedition/publish/exoplanets-frontier-audit-fixes/` (`HEAD dd35be60ed23ef567eb64335fec37a76ce657637`, `7 files, +788/-77`)
+- **Target:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/exoplanets-frontier-audit-fixes/` (`HEAD dd35be60ed23ef567eb64335fec37a76ce657637`, `7 files, +788/-77`)
 - **Verdict:** **`APPROVE`** (**DUAL `APPROVE`** paired with `REVIEW-EXOPLANETS-FRONTIER-GLMFLASH.md`!) — Live `14/14` tests OK (`0.142s`), `cool_vet.py` & `.github/` verified untouched, `git status` empty; all 6 code modules (`hz_core.py`, `cool_io.py`, `mdwarf_hunt.py`, `ttv_track.py`, `report_v3.py`, `vetter.py`) confirmed fail-closed, deterministic, and scientifically sound. Three informational non-blocking observations noted.
 
 ---

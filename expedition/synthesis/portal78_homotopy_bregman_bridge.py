@@ -46,8 +46,8 @@ Session 1 Portals 7 & 8 (#38, S1:F[400-401, 412-415, 450-451]):
        for Falsifier #6 on curved manifolds!
 
 Run:
-  python3 -O -B -W error /home/shahid/Projects/expedition/synthesis/portal78_homotopy_bregman_bridge.py
-  python3 -O -B -W error /home/shahid/Projects/expedition/synthesis/portal78_homotopy_bregman_bridge.py --json
+  python3 -O -B -W error [REDACTED_SECRET:unix_home_path]/Projects/expedition/synthesis/portal78_homotopy_bregman_bridge.py
+  python3 -O -B -W error [REDACTED_SECRET:unix_home_path]/Projects/expedition/synthesis/portal78_homotopy_bregman_bridge.py --json
 """
 from __future__ import annotations
 

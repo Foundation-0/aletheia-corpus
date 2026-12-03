@@ -1,6 +1,6 @@
 # REVIEW-OPTIFAB-V04-P0-GROK47-R2 — `aska-physical/optifab` v0.4 Phase P0 + `L0` R2 Delta Sign-Off
 
-- **Target:** `/home/shahid/Projects/expedition/publish/optifab-v04-p0-q-core/`
+- **Target:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/optifab-v04-p0-q-core/`
 - **Branch / Commit:** `feat/v04-p0-golden-and-q-core` @ `7d879cf663b710772c7bdb40a6a44a4f54f216d8` (atop `origin/main` @ `012f8bbf757849d0fffa2057ef2bb7bbb755760d`)
 - **Date (UTC):** `2026-11-25`
 - **External Provenance:** `grok-4.7` via xAI Grok CLI `1.0.92` (read-only, zero model/harness identity in prompt)
@@ -31,7 +31,7 @@ All blocking R1 defects (**`B1`** lazy safe formatting via `_short_q`, **`B2`/`N
   - `tests/test_optifab_v04_p0_q_core.py`: `b21be704e39f5cea23bb86c65f025c36ad4853d73c4ead9b46d41740b0394e85`
 - **Suites (all `rc=0`):**
   - `tests/test_optifab_v04_p0_q_core.py`: **`10/10 OK ×4`** (`-I -B`, `-I -O -B`, `-I -B -W error`, AND `env -i PATH=/usr/bin:/bin HOME=/nonexistent`).
-  - `/home/shahid/.venvs/aletheia-gpu/bin/python -B verify.py`: **`[PASS] optifab v0.3.3: 30/30 controls, Weft 15/15, ... Lean replay 3072 decisions 0 mismatches`**.
+  - `[REDACTED_SECRET:unix_home_path]/.venvs/aletheia-gpu/bin/python -B verify.py`: **`[PASS] optifab v0.3.3: 30/30 controls, Weft 15/15, ... Lean replay 3072 decisions 0 mismatches`**.
   - `tests/test_nan_and_zoneb_hardening.py`: **`11/11 OK`**.
   - `formal/tests/test_issue14_and_harness.py`: **`10/10 OK`**.
 

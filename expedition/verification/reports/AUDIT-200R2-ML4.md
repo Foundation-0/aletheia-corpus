@@ -3,7 +3,7 @@
 - **Report ID:** `AUDIT-200R2-ML4`
 - **Date (UTC):** `2026-11-25T09:28Z`
 - **Auditor Provenance:** Mistral **Large 4** (`mistral-large-4-0` via Vibe CLI `3.1.4`, strictly read-only, zero model/harness identity in prompt)
-- **Target Directory:** `/home/shahid/Projects/expedition/track-s100-tokenpage-abios-scry-and-m1max-handoff/` (`10` frozen files; `7/10` core R1 files untouched + `3/10` R2 updates)
+- **Target Directory:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s100-tokenpage-abios-scry-and-m1max-handoff/` (`10` frozen files; `7/10` core R1 files untouched + `3/10` R2 updates)
 - **Verdict:** **`VERIFIED`** (`0` PARTIAL/FRAGILE, `0` FALSIFIED; `10/10` manifest exact; `18/18` live Lean 4.36.0; `11/11 OK ×3` `-I` replay; live poisoned-env immunity; `MAX_INT_DIGITS=617` coded rejection; `574/574` payload leaves `0` bypasses; `REPORT.md` §2.4 / M1-H1 / M1-H3 verified)
 - **Directory Hygiene Post-Run:** Exact `10` files unchanged, `0` `__pycache__`, `0` `.pyc`
 
@@ -42,7 +42,7 @@ All 7 core files are bit-identical to the R1 prefixes you supplied; exactly the 
 
 ## 3. Inline probe receipts
 
-**(a) Poisoned-env immunity — PASS.** With `LEAN_PATH`/`LEAN_HOME`/`ELAN_HOME`/`ELAN_TOOLCHAIN`/`LAKE_HOME`/`LD_PRELOAD`/`LD_LIBRARY_PATH` poisoned in `os.environ`: `_scrubbed_lean_env()` (`verify_s100_tokenpage_handoff.py:1527-1532`, allowlist `_LEAN_ENV_ALLOWLIST = ("PATH","LANG","LC_ALL","TMPDIR")` at :1525) returned only `{LANG, PATH}` — **zero leaks**. R12 static scanner (`audit_lean_source_static` :1481; R12 spec comment :113) on the frozen `.lean`: `{'clean': True, 'findings': [], 'imports': []}`; lean binary resolved to `/home/shahid/.local/bin/lean` (`resolve_lean_binary` :1506).
+**(a) Poisoned-env immunity — PASS.** With `LEAN_PATH`/`LEAN_HOME`/`ELAN_HOME`/`ELAN_TOOLCHAIN`/`LAKE_HOME`/`LD_PRELOAD`/`LD_LIBRARY_PATH` poisoned in `os.environ`: `_scrubbed_lean_env()` (`verify_s100_tokenpage_handoff.py:1527-1532`, allowlist `_LEAN_ENV_ALLOWLIST = ("PATH","LANG","LC_ALL","TMPDIR")` at :1525) returned only `{LANG, PATH}` — **zero leaks**. R12 static scanner (`audit_lean_source_static` :1481; R12 spec comment :113) on the frozen `.lean`: `{'clean': True, 'findings': [], 'imports': []}`; lean binary resolved to `[REDACTED_SECRET:unix_home_path]/.local/bin/lean` (`resolve_lean_binary` :1506).
 
 **(b) >4300-digit rational rejection — PASS (stricter than claimed).** `MAX_INT_DIGITS = 617`, so the cap fires well below 4300. `parse_canonical_q` (:164-177) rejected `9`×4300, `9`×4301, `1/9…`×5000, `1…1/7`×4301 — all with coded rejection (`msg=PROBE`, i.e. the audit code, `raw-int-limit=False` on every probe): the length guard fires *before* `int()`, so CPython's raw "Exceeds the limit (4300 digits)" `ValueError` never surfaces. CLI/FR0 path: `--check` on a cert with a 5000-digit q → rc=2, coded `ERROR: NON_CANONICAL_JSON_BYTES`, no traceback, no int-limit leak.
 

@@ -43,8 +43,8 @@ bridging three concrete mathematical objects across Foundation-0 repositories:
        C_44 = 0, nu_100 = 1/(n^2 - n - 1), t-invariance, and exact congruence PSD inertia!
 
 Run:
-  python3 -O -B /home/shahid/Projects/expedition/synthesis/tropical_quotient_sheaf_bridge.py
-  python3 -O -B /home/shahid/Projects/expedition/synthesis/tropical_quotient_sheaf_bridge.py --json
+  python3 -O -B [REDACTED_SECRET:unix_home_path]/Projects/expedition/synthesis/tropical_quotient_sheaf_bridge.py
+  python3 -O -B [REDACTED_SECRET:unix_home_path]/Projects/expedition/synthesis/tropical_quotient_sheaf_bridge.py --json
 """
 from __future__ import annotations
 

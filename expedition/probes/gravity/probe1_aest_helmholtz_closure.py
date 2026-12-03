@@ -6,8 +6,8 @@ for Foundation-0/gravity (research/aest-response-gate-20261112).
 
 Zero fitted parameters. All verdicts use explicit checks (python3 -O safe).
 Run:
-  /home/shahid/Projects/expedition/probes/gravity/.venv/bin/python \
-      /home/shahid/Projects/expedition/probes/gravity/probe1_aest_helmholtz_closure.py
+  [REDACTED_SECRET:unix_home_path]/Projects/expedition/probes/gravity/.venv/bin/python \
+      [REDACTED_SECRET:unix_home_path]/Projects/expedition/probes/gravity/probe1_aest_helmholtz_closure.py
 """
 from __future__ import annotations
 

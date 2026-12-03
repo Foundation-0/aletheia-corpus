@@ -3,7 +3,7 @@
 - **Report ID:** `AUDIT-198-CLAUDE`
 - **Date (UTC):** `2026-11-25T09:27Z`
 - **Auditor Provenance:** Anthropic **Claude Code** (`claude 2.1.332`, `--tools "Read,Grep,Glob,Bash" --disallowedTools "Edit,Write,NotebookEdit"`, strictly read-only, zero model/harness identity in prompt)
-- **Target Directory:** `/home/shahid/Projects/expedition/track-s98-5org-trust-boundary-unification/` (`9` frozen files)
+- **Target Directory:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s98-5org-trust-boundary-unification/` (`9` frozen files)
 - **Verdict:** **`PARTIAL` (`scan_lean4_r10_plus` standalone "0 bypass" claim `FALSIFIED` via live `Char` literal `'"'` bypass hiding `sorry` with `[sorryAx]`!)**
 - **Directory Hygiene Post-Run:** Exact `9` files unchanged (same SHA-256, mode, mtime), `0` `__pycache__`, `0` `/tmp` scratch
 

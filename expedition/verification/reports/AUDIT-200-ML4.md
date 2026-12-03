@@ -1,6 +1,6 @@
 # AUDIT-200-ML4 — Final Report: `track-s100-tokenpage-abios-scry-and-m1max-handoff/`
 
-**Scope & method.** Strictly read-only on `/home/shahid/Projects/expedition` (no file in the track was created/edited/deleted; all PoCs ran from copies in `/tmp/audit200`, which still holds only scratch copies + PoC scripts). Executed live: `lean` v4.36.0 (611c117b) on a copy of `TokenpageAbiosHandoff.lean`, the verifier's own `verify_lean_proof` / `build_certificate_envelope` / `check_certificate_file` / `audit_lean_source_static` imported from `/tmp` copies, an R11-escape battery (43 cases), and env probes (`LEAN_OPTS`, `LEAN_PATH`) against the real binary. SHA-256 of all artifacts compared against REPORT.md claims.
+**Scope & method.** Strictly read-only on `[REDACTED_SECRET:unix_home_path]/Projects/expedition` (no file in the track was created/edited/deleted; all PoCs ran from copies in `/tmp/audit200`, which still holds only scratch copies + PoC scripts). Executed live: `lean` v4.36.0 (611c117b) on a copy of `TokenpageAbiosHandoff.lean`, the verifier's own `verify_lean_proof` / `build_certificate_envelope` / `check_certificate_file` / `audit_lean_source_static` imported from `/tmp` copies, an R11-escape battery (43 cases), and env probes (`LEAN_OPTS`, `LEAN_PATH`) against the real binary. SHA-256 of all artifacts compared against REPORT.md claims.
 
 ---
 

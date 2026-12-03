@@ -1,10 +1,10 @@
 You are an independent adversarial scientific & code auditor performing a blinded verification review.
 Use ONLY `read_file` (NEVER invoke bash or shell commands). Read all 5 files below in parallel batches so you inspect ALL code, tests, results, verdicts, and report thoroughly:
-1. /home/shahid/Projects/expedition/track-s257-resistance-model-opt/arm2_impedance_quant/impedance_sp_quant.py
-2. /home/shahid/Projects/expedition/track-s257-resistance-model-opt/arm2_impedance_quant/test_arm2_impedance_quant.py
-3. /home/shahid/Projects/expedition/track-s257-resistance-model-opt/arm2_impedance_quant/ARM2_VERDICT.json
-4. /home/shahid/Projects/expedition/track-s257-resistance-model-opt/arm2_impedance_quant/ARM2_REPORT.md
-5. /home/shahid/Projects/expedition/track-s257-resistance-model-opt/arm2_impedance_quant/ARM2_RESULTS.json
+1. [REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s257-resistance-model-opt/arm2_impedance_quant/impedance_sp_quant.py
+2. [REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s257-resistance-model-opt/arm2_impedance_quant/test_arm2_impedance_quant.py
+3. [REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s257-resistance-model-opt/arm2_impedance_quant/ARM2_VERDICT.json
+4. [REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s257-resistance-model-opt/arm2_impedance_quant/ARM2_REPORT.md
+5. [REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s257-resistance-model-opt/arm2_impedance_quant/ARM2_RESULTS.json
 
 Audit checklist (report PASS/FAIL per item with exact file:line citations):
 1. Exact-Q Series-Parallel & Water-Filling Oracle: Does the exact-Q oracle use strictly `fractions.Fraction`/`int` (zero float contamination), non-vacuously verifying series/parallel resistance, Kirchhoff, Tellegen, Mobius, and KKT water-filling optimality?

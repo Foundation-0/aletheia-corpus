@@ -18,7 +18,7 @@ import sys
 from pathlib import Path
 
 TARGET_PATH = Path(
-    "/home/shahid/gemini-sessions/"
+    "[REDACTED_SECRET:unix_home_path]/gemini-sessions/"
     "20261120-155823_2cf295ad46d56eb5_formal-verification-consolidation/"
     "code_blocks/pair_06_block_00.py"
 )

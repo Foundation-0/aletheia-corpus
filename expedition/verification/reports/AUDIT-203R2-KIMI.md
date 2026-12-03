@@ -3,7 +3,7 @@
 - **Report ID:** `AUDIT-203R2-KIMI`
 - **Date (UTC):** `2026-11-25T09:22Z`
 - **Auditor Provenance:** Moonshot **Kimi K3.1 Pro** (`opencode-go/kimi-k3.1-pro` via `opencode v2.4.1`, strictly read-only, zero model/harness identity in prompt)
-- **Target Directory:** `/home/shahid/Projects/expedition/track-s103-exoplanets-frontier-audit/` (`8` frozen files; `5/8` core R1 files untouched + `3/8` R2 updates)
+- **Target Directory:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s103-exoplanets-frontier-audit/` (`8` frozen files; `5/8` core R1 files untouched + `3/8` R2 updates)
 - **Verdict:** **`VERIFIED`** (All prior blockers closed; `367/367` single-leaf re-signed SEC & FR0 probes `734/734` rejected; `19/19` live Lean 4.36.0; `22/22` live pins; `8/8 OK ×3` `-I` modes)
 - **Directory Hygiene Post-Run:** Exact `8` files unchanged, `0` `__pycache__`, `0` `/tmp` scratch
 
@@ -90,7 +90,7 @@ The revised phrasing is therefore supported by live behavior.
 
 ### Real on-disk pins
 
-Using the actual clones root and `/home/shahid/Projects/expedition`:
+Using the actual clones root and `[REDACTED_SECRET:unix_home_path]/Projects/expedition`:
 
 - RC `0`, `status:"PINS_VERIFIED"`
 - **16/16 external files + 6/6 upstream certificates = 22/22**

@@ -1,6 +1,6 @@
 import sys, time
 from pathlib import Path
-LOG = Path("/home/shahid/Projects/expedition/scratch/poll74_long.log")
+LOG = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/poll74_long.log")
 budget = float(sys.argv[1]) if len(sys.argv) > 1 else 540.0
 end = time.time() + budget
 while time.time() < end:

@@ -3,7 +3,7 @@
 - **Report ID:** `REVIEW-CINNA-VERIFIER-CLAUDE`
 - **Date (UTC):** `2026-11-25T10:01Z`
 - **Reviewer Provenance:** Anthropic **Claude Code** (`claude 2.1.332`, `--strict-mcp-config --add-dir /tmp --effort medium`, strictly read-only, zero model/harness identity in prompt)
-- **Target Repo & Commit:** `/home/shahid/Projects/expedition/publish/cinna-verifier-hardening` (`HEAD bec1d1b7` vs `origin/main`, `4 files`: `scripts/AuditAxioms.lean`, `scripts/inside.py`, `scripts/verifier.py`, `tests/test_hardening.py`)
+- **Target Repo & Commit:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/cinna-verifier-hardening` (`HEAD bec1d1b7` vs `origin/main`, `4 files`: `scripts/AuditAxioms.lean`, `scripts/inside.py`, `scripts/verifier.py`, `tests/test_hardening.py`)
 - **Verdict:** **`REQUEST_CHANGES`** (`93/93` tests pass across `-I -B`, `-I -O -B`, `-I -B -W error`, `0` bare `assert`s, `git status` clean, per-phase `build-lean`/`build-nanoda` & scratch isolation holds; caught real `prelude import`/`module import` one-line Fix 4 bypass, explicit `(loadExts := false)` guard needed in `AuditAxioms.lean:13`, `!"{" == "x"` false-positive in `strip_comments`, and commit-claim/Actions-evidence scoping on pinned v4.33.1/v4.34.1!)
 - **Repo Hygiene Post-Run:** `git status --porcelain` empty (`0` edits, `0` untracked files)
 

@@ -23,6 +23,6 @@ Audit EVERY criterion below and issue an honest verdict (`PASS`, `CONDITIONAL_PA
    - Check explicit `196,560` Leech + `720` `V_720` + `E_6/E_7/E_8` checks and `--static-lean` behavior.
 4. **Law-4 Prior-Art (`N0`/`N1`/`N2`) & Public Hygiene / Licensing:**
    - Check novelty tags (`N0`/`N1`/`N2` candidate) and citations (Niven, Lehmer, Kronecker, Coxeter, Conway-Sloane, Conway-Parker-Sloane, Bannai-Bannai, Fazekas-Levenshtein, Dutour Sikiric-Schurmann-Vallentin) for honest scope boundaries.
-   - Check for ANY raw unix home paths (`/home/...`), `$HOME/...` paths, internal tracking IDs (e.g., `track-s*`, `STRIKE*`, `LOCK-C*`), or missing `LICENSE` / `ATTRIBUTION.md` / SPDX headers.
+   - Check for ANY raw unix home paths (`[REDACTED_SECRET:unix_home_path]`), `$HOME/...` paths, internal tracking IDs (e.g., `track-s*`, `STRIKE*`, `LOCK-C*`), or missing `LICENSE` / `ATTRIBUTION.md` / SPDX headers.
 
 Output a structured Markdown audit report with: `VERDICT`, `SEVERITY_COUNTS (C/H/M/L)`, numbered findings with exact `file:line` citations, and a final `PROMOTE_TO_F0_AND_UPSTREAM: YES/NO` line.

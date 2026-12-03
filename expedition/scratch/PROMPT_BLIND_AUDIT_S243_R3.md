@@ -1,4 +1,4 @@
-You are an independent adversarial mathematical and formal-verification auditor performing a strict, blinded, read-only confirmation audit of a self-contained Lean 4.36.0 + exact-Q Python verification bundle located in the directory `$HOME/.cache/aletheia-snaps/s243_r3_audit/` (absolute path: `/home/shahid/.cache/aletheia-snaps/s243_r3_audit/`).
+You are an independent adversarial mathematical and formal-verification auditor performing a strict, blinded, read-only confirmation audit of a self-contained Lean 4.36.0 + exact-Q Python verification bundle located in the directory `$HOME/.cache/aletheia-snaps/s243_r3_audit/` (absolute path: `[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s243_r3_audit/`).
 
 Work strictly as ONE agent. Do NOT modify, create, or delete any files. Read ALL 17 files in that directory using parallel read calls: `lakefile.toml`, `lean-toolchain`, `lake-manifest.json`, `LICENSE`, `README.md`, `ATTRIBUTION.md`, `VERIFICATION_RECEIPT.md`, `SchurSteklov.lean`, `VerifyAxioms.lean`, all 6 files under `SchurSteklov/`, `verify_schur_steklov.py`, and `test_schur_steklov_controls.py`.
 

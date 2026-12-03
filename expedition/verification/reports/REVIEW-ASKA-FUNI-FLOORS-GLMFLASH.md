@@ -2,14 +2,14 @@
 
 - **Date:** 2026-11-25T09:13Z
 - **Reviewer:** Zhipu **GLM 5.3 Flash** (`zai-glm-5-3-flash` via `vibe 3.1.4`, strictly read-only, `PYTHONDONTWRITEBYTECODE=1`, `git status` clean)
-- **Target:** `/home/shahid/Projects/expedition/publish/aska-funi-floors-physical-fix/` (`HEAD d01fcbc78dbc032e1d900a8afa49f6cda5c684cb`, `5 files, +324/-24`)
+- **Target:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/aska-funi-floors-physical-fix/` (`HEAD d01fcbc78dbc032e1d900a8afa49f6cda5c684cb`, `5 files, +324/-24`)
 - **Verdict:** **`APPROVE`** — Live `23/23` tests passed across `-B`, `-O -B`, and `-B -W error`, `0` bare asserts (`ast.Assert`), `studies/` untouched, exact consistency across `verify.py ↔ results/certificate.json ↔ README.md` (`238.49 kN` CFRP shear with `eps_fe <= 0.004`, ACI 318-19 unbalanced punching `v_u = 2.7295 > 2.4635 MPa = 110.80%` honest fail). Two minor non-blocking prose/test notes.
 
 ---
 
 ## APPROVE
 
-Strict read-only review of `d01fcbc` vs `origin/main` at `/home/shahid/Projects/expedition/publish/aska-funi-floors-physical-fix` (this checkout is HEAD `d01fcbc...`, on branch `fix/cfrp-shear-dimension-aci440-and-aci318-eccentric-punching`).
+Strict read-only review of `d01fcbc` vs `origin/main` at `[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/aska-funi-floors-physical-fix` (this checkout is HEAD `d01fcbc...`, on branch `fix/cfrp-shear-dimension-aci440-and-aci318-eccentric-punching`).
 
 ### Read-only hygiene — PASS
 - `PYTHONDONTWRITEBYTECODE=1` exported; all Python runs used `-B`. `git status --porcelain` empty before and after all test runs.

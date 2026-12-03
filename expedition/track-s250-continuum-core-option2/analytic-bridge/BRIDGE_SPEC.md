@@ -1,10 +1,10 @@
 # Option-II Tier-1 Analytic Bridge Specification (`AnalyticBridge`)
 
-- **Schema Anchor:** `TIER1_MANIFEST.json` (`aletheia.lean_tier_manifest.v1`)
+- **Schema Anchor:** `TIER1_MANIFEST.json` (`continuum_core.lean_tier_manifest.v1`)
 - **Required Toolchain:** `leanprover/lean4:v4.36.0`
 - **Axiom Ceiling:** `[propext, Classical.choice, Quot.sound]` ONLY (`Tier1_Classical`; zero `sorryAx`, zero `Lean.ofReduceBool`, zero `Lean.ofReduceNat`, zero `Lean.trustCompiler`)
 - **Dependency Direction:** Strictly one-way `AnalyticBridge -> ContinuumCore (../core)` + pinned `Mathlib v4.36.0`
-- **License & Clean-Room Boundary:** 100% clean-room `Apache-2.0` (`Foundation-0`). Zero lines copied from `atlas-lean`, `ultrametrica`, or `aquariuslab`. All mathematical prior art is cited strictly as `N0`.
+- **License & Clean-Room Boundary:** 100% clean-room `Apache-2.0`. Zero lines copied from any external repository. All classical mathematical results are cited strictly as prior art.
 
 ---
 
@@ -31,9 +31,9 @@ Connects the pure-`Init` Tier-0 carrier types (`ContinuumCore.RatQ`, `ContinuumC
 
 ---
 
-## Module 2: `AnalyticBridge/SteklovRealBridge.lean` — Flagship Bridge #1 (`STRIKE-0` $\hookrightarrow \mathbb{R}$)
+## Module 2: `AnalyticBridge/SteklovRealBridge.lean` — Flagship Bridge #1 (Steklov Continuum Limit $\hookrightarrow \mathbb{R}$)
 
-- **`N0` Prior Art:** Classical Chebyshev trigonometric identity, Euler Basel odd-square series $\sum_{j=0}^\infty \frac{1}{(2j+1)^2} = \frac{\pi^2}{8}$, Machin's formula $\pi = 16\arctan(1/5) - 4\arctan(1/239)$.
+- **Prior Art:** Classical Chebyshev trigonometric identity, Euler Basel odd-square series $\sum_{j=0}^\infty \frac{1}{(2j+1)^2} = \frac{\pi^2}{8}$, Machin's formula $\pi = 16\arctan(1/5) - 4\arctan(1/239)$.
 - **Target Flagship Theorems:**
   ```lean
   theorem steklov_chebyshev_root_eq_cos (M : ℕ) (θ : ℝ) :
@@ -51,13 +51,13 @@ Connects the pure-`Init` Tier-0 carrier types (`ContinuumCore.RatQ`, `ContinuumC
 - **Clean-Room Proof Strategy:**
   - `steklov_chebyshev_root_eq_cos`: 2-step induction on `M` via Mathlib `Real.cos_add` and `Real.cos_sub`.
   - `piCReal_toReal_eq_real_pi`: Combine Mathlib's `Real.arctan` alternating Taylor remainder bound (`|arctan x - S_m(x)| ≤ x^(2m+1)/(2m+1)` for `0 < x ≤ 1`) with `Real.tan_add` / Machin identity `4 * arctan(1/5) - arctan(1/239) = pi / 4` to show `Real.pi ∈ (piMachinTower.iv n).containsReal` for all `n`, then apply `abs_approx_sub_toReal_le`.
-  - `steklov_normalized_tendsto_riesz`: Either lift Tier-0's `steklov_continuum_limit_constructive` via `piCReal_toReal_eq_real_pi` and the Maclaurin bracket for $\sin^2\theta$, or prove directly via `Real.tendsto_sin_div_self` and verify agreement with `rieszLimitCReal.toReal`.
+  - `steklov_normalized_tendsto_riesz`: Combine Tier-0's `steklov_continuum_limit_constructive` and `steklovCouplingAt_mem` with `piCReal_toReal_eq_real_pi` and Mathlib's alternating Taylor bracket for `Real.sin`, or prove directly via `Real.tendsto_sin_div_self` and verify agreement with `rieszLimitCReal.toReal`.
 
 ---
 
-## Module 3: `AnalyticBridge/PeriodizedGaussianBridge.lean` — Flagship Bridge #2 (`Portal x/π` Continuous Anchor)
+## Module 3: `AnalyticBridge/PeriodizedGaussianBridge.lean` — Flagship Bridge #2 (Periodized Gaussian Self-Duality)
 
-- **`N0` Prior Art:** Poisson summation formula, Jacobi theta inversion, Fourier self-duality of $e^{-\pi\|x\|^2}$. Zero copying from any external Lean repository.
+- **Prior Art:** Poisson summation formula, Jacobi theta inversion, Fourier self-duality of $e^{-\pi\|x\|^2}$. Zero copying from any external Lean repository.
 - **Target Flagship Theorems:**
   ```lean
   theorem gaussian_pi_fourier_self_dual (d : ℕ) (t : ℝ) (ht : 0 < t)
@@ -81,10 +81,10 @@ Connects the pure-`Init` Tier-0 carrier types (`ContinuumCore.RatQ`, `ContinuumC
 
 ---
 
-## Module 4: `AnalyticBridge/KahlerBregmanBridge.lean` — Flagship Bridge #3 (`STRIKE-2` / `STRIKE-3` $\hookrightarrow$ Smooth Manifolds)
+## Module 4: `AnalyticBridge/KahlerBregmanBridge.lean` — Flagship Bridge #3 (Kähler–QGT & Bregman Convexity $\hookrightarrow$ Smooth Manifolds)
 
-- **Law-5 Separation:** Complex Hermitian Kähler–QGT geometry (`ℂ`) and real $C^2$ convex Bregman divergence (`ℝ`) are kept strictly distinct by type — zero conflation!
-- **`N0` Prior Art:** Gershgorin / Cholesky diagonal dominance, Provost–Vallee Quantum Geometric Tensor inequality, Amari–Nagaoka / Bregman strong-convexity quadratic lower bound.
+- **Type-Level Separation:** Complex Hermitian Kähler–QGT geometry (`ℂ`) and real $C^2$ convex Bregman divergence (`ℝ`) are kept strictly distinct by type — zero conflation!
+- **Prior Art:** Gershgorin / Cholesky diagonal dominance, Provost–Vallee Quantum Geometric Tensor inequality, Amari–Nagaoka / Bregman strong-convexity quadratic lower bound.
 - **Target Flagship Theorems:**
   ```lean
   theorem cholesky_dd_lifts_to_real_posSemidef {n r D b : ℕ} (hD : 0 < D)
@@ -108,9 +108,9 @@ Connects the pure-`Init` Tier-0 carrier types (`ContinuumCore.RatQ`, `ContinuumC
       bregmanDiv F gradF y x ≥ (c / 2) * ‖y - x‖ ^ 2
   ```
 - **Clean-Room Proof Strategy:**
-  - `cholesky_dd_lifts_to_real_posSemidef`: Lift the exact integer Cholesky + diagonally dominant decomposition directly to `ℝ` via quadratic form positivity $v^\top Z v \ge 0$ (no density trick even needed once the exact rational certificate holds identically for all real vectors $v \in \mathbb{R}^n$!).
+  - `cholesky_dd_lifts_to_real_posSemidef`: Lift the exact integer Cholesky + diagonally dominant decomposition directly to `ℝ` via quadratic form positivity $v^\top Z v \ge 0$.
   - `smooth_kahler_qgt_uncertainty`: Prove the all-$d$ complex un-conjugated Plücker Lagrange SOS directly over `ℂ` (`g00 * g11 - normSq ip = ∑_{p < q} normSq (w0 p * w1 q - w0 q * w1 p) ≥ 0`), lifting Tier-0's `kahler_lagrange_plucker_sos_2d`.
-  - `bregman_quadratic_lower_of_cholesky_dd`: Define the 1D segment function $\phi(t) = F(x + t(y-x)) - F(x) - t\langle \nabla F(x), y-x\rangle - \frac{c}{2} t^2 \|y-x\|^2$ on $[0, 1]$, show $\phi(0) = \phi'(0) = 0$ and $\phi''(t) \ge 0$ from `hHessPSD`, and conclude $\phi(1) \ge 0$ via Mathlib's mean-value / monotonicity theorem (non-tautological!).
+  - `bregman_quadratic_lower_of_cholesky_dd`: Define the 1D segment function $\phi(t) = F(x + t(y-x)) - F(x) - t\langle \nabla F(x), y-x\rangle - \frac{c}{2} t^2 \|y-x\|^2$ on $[0, 1]$, show $\phi(0) = \phi'(0) = 0$ and $\phi''(t) \ge 0$ from `hHessPSD`, and conclude $\phi(1) \ge 0$ via Mathlib's mean-value / monotonicity theorem.
 
 ---
 

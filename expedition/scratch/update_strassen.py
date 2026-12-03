@@ -4,9 +4,9 @@ then regenerate the whole ground0 tree from the single source of truth."""
 import json, subprocess, sys
 from pathlib import Path
 
-WORK = Path("/home/shahid/.cache/ground0-work")
-BUILD = Path("/home/shahid/.cache/ground0-build")
-SHIP = Path("/home/shahid/.cache/ground0-ship")
+WORK = Path("[REDACTED_SECRET:unix_home_path]/.cache/ground0-work")
+BUILD = Path("[REDACTED_SECRET:unix_home_path]/.cache/ground0-build")
+SHIP = Path("[REDACTED_SECRET:unix_home_path]/.cache/ground0-ship")
 SLUG = "strassen-spectrum-dsi"
 OLD = "95a08186b821f479bf15ef88b3dfe7e92b9ece90"
 

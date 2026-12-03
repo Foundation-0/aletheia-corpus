@@ -24,6 +24,6 @@ Audit EVERY criterion below and issue an honest verdict (`PASS`, `CONDITIONAL_PA
    - Verify `test_strike3_r5.py` covers positive, boundary, and all rejection/guard paths cleanly.
 4. **Licensing, Citations & Public Hygiene:**
    - Check `LICENSE` (MIT), `ATTRIBUTION.md`, SPDX headers across `.lean`/`.py`/`.toml`/`.md`, and verifiable real mathematical citations (zero fabricated/unverifiable references, zero unlinked repo slugs).
-   - Check for ANY raw home paths (`/home/...`, `$HOME`), internal project/track/process identifiers, or stale counts/hashes in `STRIKE3_RECEIPT.md`.
+   - Check for ANY raw home paths (`[REDACTED_SECRET:unix_home_path]`, `$HOME`), internal project/track/process identifiers, or stale counts/hashes in `STRIKE3_RECEIPT.md`.
 
 Output a structured Markdown audit report with: `VERDICT`, `SEVERITY_COUNTS (C/H/M/L)`, numbered findings with exact `file:line` citations, and a final `PROMOTE_TO_F0_AND_UPSTREAM: YES/NO` line.

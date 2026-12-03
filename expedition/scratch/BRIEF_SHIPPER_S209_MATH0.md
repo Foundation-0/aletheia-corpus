@@ -6,7 +6,7 @@ Promote the verified `21/21` pure-`Init` zero-axiom Lean `4.36.0` & exact-ration
 ## Mandatory Public-Hygiene & Engineering Rules (`SOP-14` / `SOP-15`)
 1. **Verify Public Status First:** Run `gh api repos/Foundation-0/math0 --jq .private` and `gh api repos/Foundation-0/bayt-al-hikma --jq .private` (`false` required!).
 2. **CodeQL Check:** Run `gh api repos/Foundation-0/math0/code-scanning/default-setup --jq .state 2>/dev/null`; NEVER add a duplicate `codeql.yml` if default-setup is `"configured"`.
-3. **ZERO Internal IDs / Leaks:** Scrub ALL public PR code, Lean comments, Python verifiers, README/docs, commit messages, PR body, and issue tracker comments so there are **ZERO** internal IDs (`Track S*`, `S209`, `EXP-Q*`, `KG-*`, `SOP-*`, `CS-*`, `AUDIT-*`, `#50xx`, `PREREGISTRATION`, `STAGE1_VERDICT`, `council-*`, `swarm`, `unix_home_path` `/home/...`, or secrets).
+3. **ZERO Internal IDs / Leaks:** Scrub ALL public PR code, Lean comments, Python verifiers, README/docs, commit messages, PR body, and issue tracker comments so there are **ZERO** internal IDs (`Track S*`, `S209`, `EXP-Q*`, `KG-*`, `SOP-*`, `CS-*`, `AUDIT-*`, `#50xx`, `PREREGISTRATION`, `STAGE1_VERDICT`, `council-*`, `swarm`, `unix_home_path` `[REDACTED_SECRET:unix_home_path]`, or secrets).
    - Use clean public module & script naming matching `Foundation-0/math0#55` & `#57` (inspect `git log -n 5` / recent merged PR files in `Foundation-0/math0` first so directory layout, CI hooks, Lean `lakefile.toml`/module registration, and tests match 100%!).
 4. **Full Local Pre-Push Verification:**
    - Work in a clean temporary clone/worktree under `$HOME/Projects/expedition/scratch/pr_math0_conjectures_heritage/` (and DELETE this temp dir completely once the PR is open and CI is GREEN!).

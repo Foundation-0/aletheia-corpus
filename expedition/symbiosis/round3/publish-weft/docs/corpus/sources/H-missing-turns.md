@@ -8,7 +8,7 @@ No secret values are reproduced; sensitive material is cited by location only.
 
 # Inventory H: `weft/browser-sources/missing-turns-supplement.md`
 
-Scope: `/home/user/weft/weft/browser-sources/missing-turns-supplement.md` (4656 lines, read in full), with `/home/user/weft/weft/browser-sources/README.md` (36 lines) for context. Line numbers below refer to the supplement unless another file is named.
+Scope: `[REDACTED_SECRET:unix_home_path]/weft/weft/browser-sources/missing-turns-supplement.md` (4656 lines, read in full), with `[REDACTED_SECRET:unix_home_path]/weft/weft/browser-sources/README.md` (36 lines) for context. Line numbers below refer to the supplement unless another file is named.
 How I checked: I diffed every turn section against the three thread files in `browser-sources/`. I pulled all 17 Python blocks into the scratchpad (`.../scratchpad/h/py/`) and parsed them with `ast.parse` only; nothing was executed. I also ran small numpy simulations to test the numerical claims (plasticity mask, selection scores, tension growth). Nothing in the repo was modified.
 
 ---

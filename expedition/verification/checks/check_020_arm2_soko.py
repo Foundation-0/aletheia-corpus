@@ -30,7 +30,7 @@ import numpy as np
 import sympy as sp
 from scipy.optimize import linprog
 
-ROOT = Path("/home/shahid/Projects/expedition")
+ROOT = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition")
 ARM2 = ROOT / "symbiosis" / "soko"
 SOKO = ROOT / "symbiosis" / "repos" / "soko"
 ALETHEIA = ROOT / "publish" / "aletheia"

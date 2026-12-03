@@ -1,5 +1,5 @@
 """Independent adversarial verification for Wave 2 Round 2 — AUDIT-030 (Foundation-0/aletheia v1.1):
-  Target: /home/shahid/Projects/expedition/publish/aletheia/ (67 files)
+  Target: [REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/aletheia/ (67 files)
 
 Tests:
 1. mutator.py v1.1 LIVE against unmodified third-party repo `symbiosis/repos/soko` (lean4_auditor.py,
@@ -29,7 +29,7 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
-ROOT = Path("/home/shahid/Projects/expedition")
+ROOT = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition")
 ALETHEIA_ROOT = ROOT / "publish" / "aletheia"
 SOKO_ROOT = ROOT / "symbiosis" / "repos" / "soko"
 ABIOS_ROOT = ROOT / "symbiosis" / "repos" / "abios"

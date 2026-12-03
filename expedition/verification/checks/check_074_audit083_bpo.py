@@ -20,7 +20,7 @@ from typing import Any
 
 import sympy as sp
 
-EXPEDITION_ROOT = Path("/home/shahid/Projects/expedition")
+EXPEDITION_ROOT = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition")
 ARM6_DIR = EXPEDITION_ROOT / "symbiosis" / "round9" / "arm6-bellman-bpo"
 REPO_BPO_DIR = EXPEDITION_ROOT / "symbiosis" / "round9" / "repos" / "bpo"
 

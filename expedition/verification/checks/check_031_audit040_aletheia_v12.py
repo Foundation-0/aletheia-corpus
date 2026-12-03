@@ -1,5 +1,5 @@
 """Independent adversarial verification for Wave 2 Round 3 — AUDIT-040 (`Foundation-0/aletheia` v1.2.0):
-  Target: /home/shahid/Projects/expedition/publish/aletheia/
+  Target: [REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/aletheia/
 
 Comprehensive Adversarial Gate Battery:
 1. Version & Law-4 DeepMind *Aletheia* (`google-deepmind/superhuman@9b620a9`) disambiguation check
@@ -32,7 +32,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-ALETHEIA_DIR = Path("/home/shahid/Projects/expedition/publish/aletheia")
+ALETHEIA_DIR = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/aletheia")
 
 
 def fail(msg: str) -> None:

@@ -2,7 +2,7 @@
 
 - **Date:** 2026-11-25T09:05Z
 - **Auditor:** Zhipu **GLM 5.3** (`zai-glm-5-3` via `vibe 3.1.4`, strictly read-only, `PYTHONDONTWRITEBYTECODE=1`, `CUDA_VISIBLE_DEVICES=""`)
-- **Target:** `/home/shahid/Projects/expedition/track-s91-transhistorical-k26-convergence/` (R2 frozen `#2578`, `10` files, `18` pure-`Init` `Lean 4.36.0` theorems)
+- **Target:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s91-transhistorical-k26-convergence/` (R2 frozen `#2578`, `10` files, `18` pure-`Init` `Lean 4.36.0` theorems)
 - **Verdict:** **`PARTIAL / FRAGILE`** (NO `FALSIFIED` findings!) — **Verified:** `18/18` live Lean `4.36.0` theorems (`rc=0, 0 B stderr, 0 warnings`, strictly `[propext, Quot.sound]`, replaced Theorem 9 genuinely universal & Theorem 15 docstring exact), exact `10/10` file SHA-256 + line-count manifest, strong semantic SEC & `>4300`-digit code-level bounds.
 - **3 Actionable Residual Items:**
   1. **FR0 narrative gap:** `law5_analog_vs_discrete_obstruction` (`verify:886`), `law5_valved_asymmetry_obstruction` (`verify:903`), and `worst_puzzle_id` (`~782–784`) are not content-pinned at `full_replay=False` (FR1 catches them, FR0 checks only `len > 0` / `startswith`).
@@ -13,7 +13,7 @@
 ---
 
 # AUDIT-191R2 — Adversarial Verification Audit, Frozen Track S91 R2
-**Target:** `/home/shahid/Projects/expedition/track-s91-transhistorical-k26-convergence/` (10 frozen files)
+**Target:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s91-transhistorical-k26-convergence/` (10 frozen files)
 **Environment:** Lean 4.36.0 (commit `611c117`), elan shim, Python 3.14.8, `PYTHONDONTWRITEBYTECODE=1`, `CUDA_VISIBLE_DEVICES=""`, all probes from `/tmp` scratch (`/tmp/audit191r2.*`); no repo file was edited, created, or deleted; the repo copy used for the private-temp Lean elaboration was `cmp`-verified bit-identical (`COPY_OK` receipt) before compilation.
 
 ## Overall verdict: **PARTIAL**

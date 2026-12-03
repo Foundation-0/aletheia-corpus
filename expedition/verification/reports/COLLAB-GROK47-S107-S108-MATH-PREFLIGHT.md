@@ -4,8 +4,8 @@
 - **Date:** 2026-11-25
 - **External Collaborator Provenance:** xAI Grok 4.7 (`grok-4.7` read/analysis + `grok-4.7-build-fast` `--reasoning-effort low` synthesis on shared read-only session `01a21290-5189-7662-a434-80d64a7ad2d9` via Grok CLI `1.0.92`, zero-model-pollution clean-room prompt per `SOP-11`)
 - **Targets Audited:**
-  - `/home/shahid/Projects/expedition/notes/sphere_pi_forces_2026_11_25/PREREG_S107_NATIVE_HYPERSPHERE_TRANSFORMER.md`
-  - `/home/shahid/Projects/expedition/notes/sphere_pi_forces_2026_11_25/PREREG_S108_TOKENIZER_CROSS_POLLINATION_INKLING_LOOP.md`
+  - `[REDACTED_SECRET:unix_home_path]/Projects/expedition/notes/sphere_pi_forces_2026_11_25/PREREG_S107_NATIVE_HYPERSPHERE_TRANSFORMER.md`
+  - `[REDACTED_SECRET:unix_home_path]/Projects/expedition/notes/sphere_pi_forces_2026_11_25/PREREG_S108_TOKENIZER_CROSS_POLLINATION_INKLING_LOOP.md`
 - **Verdict:** **`NEEDS_THEORY_AMENDMENT`** (headline geometry claims in `H7a` "intrinsic $S^3$ curvature", `H7b` "non-Abelian relative Hopf RoPE", and `H8b` "geodesic curvature router" are **`OBSTRUCTED`** as written)
 
 ---

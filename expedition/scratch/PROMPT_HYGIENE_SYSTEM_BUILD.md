@@ -3,11 +3,11 @@ You are a senior systems engineer building a mechanical, bounded-behavior Contex
 STRICT CONTEXT & SCOPE:
 - Pure systems engineering / Antigravity CLI plugin hooks / deterministic state-machine enforcement (zero ML/RL/quantization/inference code).
 - Work strictly as ONE agent. Do NOT spawn subagents.
-- Use PYTHONDONTWRITEBYTECODE=1 and python3 -I -B for all Python checks/tests. Zero bare `assert`s in production code. Zero raw `/home/shahid` literals in committed plugin docs/rules/policies (use `$HOME` or `os.path.expanduser("~")`).
+- Use PYTHONDONTWRITEBYTECODE=1 and python3 -I -B for all Python checks/tests. Zero bare `assert`s in production code. Zero raw `[REDACTED_SECRET:unix_home_path]` literals in committed plugin docs/rules/policies (use `$HOME` or `os.path.expanduser("~")`).
 - Keep `AGENTS.md` strictly `< 24,000 B` (only touch `AGENTS.md` if adding a tiny <=2-line pointer, or leave `AGENTS.md` untouched if already near 23,830 B!).
 
 STEP 1 — INSPECT EXACT ANTIGRAVITY HOOK & PLUGIN SPECIFICATION (ZERO GUESSING):
-1. Read `/home/shahid/.gemini/antigravity-cli/builtin/skills/agy-customizations/SKILL.md` (and any referenced hook/plugin docs in that skill directory) to determine the EXACT supported:
+1. Read `[REDACTED_SECRET:unix_home_path]/.gemini/antigravity-cli/builtin/skills/agy-customizations/SKILL.md` (and any referenced hook/plugin docs in that skill directory) to determine the EXACT supported:
    - Plugin manifest & hooks configuration schema (`plugin.json`, `hooks/hooks.json`, etc.)
    - Exact hook event names (e.g., `PreToolUse`, `PostToolUse`, `PreInvocation`, `UserPromptSubmit`, etc.)
    - Exact stdin JSON payload fields (specifically: how to detect tool name, tool args, tool output, conversation/session ID, and crucially how to distinguish the root `@coordinator` from subagents/swarm workers so workers are NOT blocked from deep excavation!)
@@ -77,7 +77,7 @@ STEP 3 — RIGOROUS VERIFICATION:
      - `python3 -I -O -B -m unittest ...`
      - `python3 -I -B -W error -m unittest ...`
 2. Run `agy plugin validate --strict $HOME/.gemini/config/plugins/aletheia-research` and verify **0 errors, 0 warnings**!
-3. Run `aletheia` safety/audit check on our new plugin files (`PYTHONPATH=$HOME/Projects/expedition/publish/aletheia-s168-velocity-engine python3 -B -m aletheia audit-check <file> --safety-scan`) and verify 0 issues & 0 `/home/shahid` leaks!
+3. Run `aletheia` safety/audit check on our new plugin files (`PYTHONPATH=$HOME/Projects/expedition/publish/aletheia-s168-velocity-engine python3 -B -m aletheia audit-check <file> --safety-scan`) and verify 0 issues & 0 `[REDACTED_SECRET:unix_home_path]` leaks!
 4. Write a concise `<=15`-line summary receipt to:
    `$HOME/Projects/expedition/scratch/HYGIENE_SYSTEM_BUILD_RECEIPT.md`
    listing every file created/modified, exact SHA-256 prefixes, exact hook events wired, test pass counts across `3x -I`, and `agy plugin validate --strict` result.

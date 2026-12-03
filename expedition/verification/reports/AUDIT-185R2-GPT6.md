@@ -2,7 +2,7 @@
 
 - **Date:** 2026-11-25T08:28Z
 - **Auditor:** OpenAI **GPT-6 Luna** (`opencode-go/gpt-6-luna` via `opencode v2.4.1`, strictly read-only, `PYTHONDONTWRITEBYTECODE=1`)
-- **Target:** `/home/shahid/Projects/expedition/track-s85-mesh-transformations-unlock/` (`R2` frozen at `#2549`)
+- **Target:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s85-mesh-transformations-unlock/` (`R2` frozen at `#2549`)
 - **Verdict:** **`PARTIAL / FRAGILE`** (NOT `VERIFIED` — triggers crisp `S85` R3 closure of all live SEC/FR0 forgeries, rational-string `ValueError`, `LEAN_PATH`/`ELAN_*` env scrub, R12 Lean static scanner, manifest SHA refresh, and honest Lean-vs-REPORT theorem scoping!)
 
 ---

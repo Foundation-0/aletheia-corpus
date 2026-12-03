@@ -2,7 +2,7 @@ Create and populate the public repository **`Foundation-0/ground0`** — the per
 
 HARD RULES:
 - STRICTLY PUBLIC ONLY: verify `isPrivate == false` on EVERY referenced repo before linking or tagging. NEVER reference any private repo.
-- ZERO LEAKS: ZERO internal tracking IDs (`Track S*`, `S243..S250`, `STRIKE-*`, `EXP-Q*`, `KG-*`, `SOP-*`, `CS-*`, `AUDIT-*`, `#45xx`), ZERO raw user home paths (`/home/...`), ZERO secrets/tokens.
+- ZERO LEAKS: ZERO internal tracking IDs (`Track S*`, `S243..S250`, `STRIKE-*`, `EXP-Q*`, `KG-*`, `SOP-*`, `CS-*`, `AUDIT-*`, `#45xx`), ZERO raw user home paths (`[REDACTED_SECRET:unix_home_path]`), ZERO secrets/tokens.
 - Use Apache-2.0 license for `Foundation-0/ground0` (acknowledging inherited SPDX licenses of each originating repo in `PROVENANCE.json`).
 - Check `gh api repos/Foundation-0/ground0/code-scanning/default-setup --jq .state 2>/dev/null` after repo creation before adding any workflow.
 

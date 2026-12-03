@@ -2,7 +2,7 @@
 
 - **Date:** 2026-11-25T09:10Z
 - **Auditor:** Mistral **Large 4** (`mistral-large-4-0` via `vibe 3.1.4`, strictly read-only, `PYTHONDONTWRITEBYTECODE=1`, `CUDA_VISIBLE_DEVICES=""`)
-- **Target:** `/home/shahid/Projects/expedition/track-s104-kronecker-factored-embeddings-and-triple-gate/` (frozen `#2576`, `9` files, `25` pure-`Init` `Lean 4.36.0` theorems, `13` verdicts)
+- **Target:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s104-kronecker-factored-embeddings-and-triple-gate/` (frozen `#2576`, `9` files, `25` pure-`Init` `Lean 4.36.0` theorems, `13` verdicts)
 - **Verdict:** **`VERIFIED`** (Dual First-Try `VERIFIED` with `AUDIT-204-GLM53`!) — Independently re-derived all `13/13` verdicts (`KRON-01..04`, `EXPD-01..05`, `TG-01..02`, `WIRE-01..02`) in zero-shared-code exact `int`/`Fraction`; compiled all `25/25` `Lean 4.36.0` theorems live under scrubbed env (`rc=0`, empty stderr, `0` warnings, `0` `sorryAx`/`Classical.choice`, `2` axiom-free + `23` `⊆ {propext, Quot.sound}`, 1:1 aligned with `REPORT.md §7`); verified full FR1 `--check` replay (`cert_sha256=1886e37b…`); verified `exp_delta_latent_repair_spec.json` (`PREREGISTERED_NOT_EXECUTED`) and `--evaluate-results` across 20/20 edge cases + 7/7 selftest + CLI. *(Companion `AUDIT-204-GLM53` independently verified `39/39 ×3 -I` test replay & post-run hash identity.)*
 
 ---
@@ -21,7 +21,7 @@ Line-number convention: Lean-file lines are grep-confirmed exact; REPORT.md line
 | # | Probe | Result |
 |---|---|---|
 | R1 | `sha256sum` of 9 files vs REPORT.md §9 manifest (lines ~133-148) | 8/8 manifest SHAs match (`292b1593…`, `f4fbfda9…`, `582a63f8…`, `b78d7ee4…`, `b8d475d1…`, `cec92b7b…`, `c6552174…`, `634e1f54…`); cert internal `payload_sha256=5b6d7298…`, `certificate_sha256=1886e37b…` recomputed from canonical JSON and match |
-| R2 | `env -u LEAN_PATH -u LEAN_OPTS -u LEAN_SRC_PATH -u LEAN_CC -u LEAN_SYSROOT -u ELAN_TOOLCHAIN -u ELAN_HOME /home/shahid/.local/bin/lean --version` | `Lean (version 4.36.0, x86_64-unknown-linux-gnu, commit 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9, Release)` |
+| R2 | `env -u LEAN_PATH -u LEAN_OPTS -u LEAN_SRC_PATH -u LEAN_CC -u LEAN_SYSROOT -u ELAN_TOOLCHAIN -u ELAN_HOME [REDACTED_SECRET:unix_home_path]/.local/bin/lean --version` | `Lean (version 4.36.0, x86_64-unknown-linux-gnu, commit 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9, Release)` |
 | R3 | same env, `lean --stdin < KroneckerFactoredEmbeddings.lean` | **rc=0, stderr empty, 0 "warning" occurrences**, 25 `#print axioms` lines (lean file lines 473-497) |
 | R4 | `python3 -I -B verify_s104_kronecker_triple_gate.py --check s104_kronecker_triple_gate_certificate.json` (scrubbed env + `ALETHEIA_LEAN_BIN`) | **rc=0**, stdout `OK TRACK-S104-KRONECKER-FACTORED-EMBEDDINGS-AND-TRIPLE-GATE cert_sha256=1886e37bbf14262b1ae0af878d57512c3e77f4e1fbe840163fe71a6d79ed970d` — full FR1 replay incl. live Lean gate, toolchain bytes, lakefile SHA, spec bytes, Lean SHA pin, SEC 13 re-derivations + type-strict deep-equal of every payload leaf vs fresh oracle rebuild |
 | R5 | Independent exact re-derivation `/tmp/audit204/independent_math_check.py` (`python3 -I -B`, int/Fraction only, own LCG/gram/Schur/det/rank/VLP/digest code, no oracle helpers) | **all repo claims OK** (60+ checks; the single FAIL line was a bug in my own probe — I compared the appended root's Kronecker-row sqnorm 36 against the root's own sqnorm 9; the certificate's actual claim `appended_root_inherits_calibration` = C_row(appended table)=1, which passed) |

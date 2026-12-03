@@ -3,7 +3,7 @@
 - **Review ID:** `REVIEW-CINNA-VERIFIER-CLAUDE-R2`
 - **Timestamp:** `2026-11-25T10:23Z`
 - **Reviewer Provenance:** Anthropic **Claude Code** (`claude 2.1.332`, `--strict-mcp-config --add-dir /tmp --tools Read,Grep,Glob,Bash --disallowedTools Edit,Write,NotebookEdit --permission-mode dontAsk --effort high`, strictly read-only, `PYTHONDONTWRITEBYTECODE=1`, `CUDA_VISIBLE_DEVICES=""`)
-- **Repository & Target Commit:** `/home/shahid/Projects/expedition/publish/cinna-verifier-hardening/` — branch `fix/lean-build-isolation-axiom-audit-and-parser-hardening` @ `ed934885bb4b8b0fe2cadc006fa80591ca940da1` vs `origin/main` (`4 files, +742/-74`)
+- **Repository & Target Commit:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/cinna-verifier-hardening/` — branch `fix/lean-build-isolation-axiom-audit-and-parser-hardening` @ `ed934885bb4b8b0fe2cadc006fa80591ca940da1` vs `origin/main` (`4 files, +742/-74`)
 - **Post-Review Repo Hygiene:** `git status --porcelain` verified empty (`HEAD ed934885bb4b8b0fe2cadc006fa80591ca940da1` untouched; `/tmp` probe directories auto-deleted)
 - **Verdict:** **`REQUEST_CHANGES`** — **1 real blocking header-parser bypass remains (`B1`):** `import«VerifierChallenge»` / `import«Submission.Hidden»` (no space before `«`) is read as one unknown token by `_next_header_token` (`scripts/verifier.py:299`), causing `parse_imports()` to stop and return `[]` while Lean's tokenizer still lexes `import` + `«VerifierChallenge»`, bypassing `plan_sources()` reserved-module, cycle, and build-chain checks. All other R1 items (`AuditAxioms.lean:13` `(loadExts := false)`, `parse_axiom_audit()`, `_phase_dirs` `exist_ok=False`, dead `return`s in `inside.py`, `96/96 OK ×3`) are **CLOSED**.
 

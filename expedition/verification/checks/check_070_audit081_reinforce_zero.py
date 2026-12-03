@@ -29,7 +29,7 @@ from typing import Any
 import sympy as sp
 
 
-EXPEDITION_ROOT = Path("/home/shahid/Projects/expedition")
+EXPEDITION_ROOT = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition")
 ARM4_DIR = EXPEDITION_ROOT / "symbiosis/round9/arm4-reinforce-zero-tii"
 STAGING_DIR = EXPEDITION_ROOT / "symbiosis/round9/repos/reinforce-zero"
 AUDIT_PY = ARM4_DIR / "reinforce_zero_tii_audit.py"

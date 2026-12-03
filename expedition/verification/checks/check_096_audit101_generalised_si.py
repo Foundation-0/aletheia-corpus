@@ -25,8 +25,8 @@ import sys
 import tempfile
 from typing import Any
 
-TRACK = Path("/home/shahid/Projects/expedition/symbiosis/stream/track-s5-generalised-si")
-INTAKE = Path("/home/shahid/Projects/expedition/symbiosis/stream/intake-generalised-si")
+TRACK = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/stream/track-s5-generalised-si")
+INTAKE = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/stream/intake-generalised-si")
 
 
 def _sha256_file(path: Path) -> str:

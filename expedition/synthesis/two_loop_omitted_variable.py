@@ -38,8 +38,8 @@ Theorem (Exact Pythagorean Gap & Falsifier #6 Phase Boundary):
         on ALL fresh unseen anchors when Psi_perp beta* in Col(P_rev_perp)!
 
 Run:
-  python3 -O -B /home/shahid/Projects/expedition/synthesis/two_loop_omitted_variable.py
-  python3 -O -B /home/shahid/Projects/expedition/synthesis/two_loop_omitted_variable.py --json
+  python3 -O -B [REDACTED_SECRET:unix_home_path]/Projects/expedition/synthesis/two_loop_omitted_variable.py
+  python3 -O -B [REDACTED_SECRET:unix_home_path]/Projects/expedition/synthesis/two_loop_omitted_variable.py --json
 """
 from __future__ import annotations
 

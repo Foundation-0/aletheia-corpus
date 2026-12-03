@@ -36,7 +36,7 @@ from typing import Any
 import numpy as np
 import sympy as sp
 
-ROOT = Path("/home/shahid/Projects/expedition")
+ROOT = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition")
 ARM_DIR = ROOT / "symbiosis/round5/qwen-neuron-map"
 REPOS_DIR = ROOT / "symbiosis/round5/repos"
 SITE_DIR = REPOS_DIR / "qwen-neuron-map-site"

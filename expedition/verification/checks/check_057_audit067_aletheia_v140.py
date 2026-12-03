@@ -32,7 +32,7 @@ from typing import Any
 
 sys.dont_write_bytecode = True
 
-ROOT = Path("/home/shahid/Projects/expedition")
+ROOT = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition")
 ALETHEIA = ROOT / "publish" / "aletheia"
 PR1_GATE = ROOT / "symbiosis" / "round6" / "repos" / "warp-drive-pr1" / "studies" / "expedition-bareiss-gram-cert" / "bareiss_gram_gate.py"
 

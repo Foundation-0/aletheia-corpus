@@ -60,7 +60,7 @@ def session(rng, i, long_results):
 
 def chat(rng, i):
     return {"messages": [
-        {"role": "system", "content": SYSTEM.format(cwd=f"/home/dev/proj-chat-{i}")},
+        {"role": "system", "content": SYSTEM.format(cwd=f"[REDACTED_SECRET:unix_home_path]/proj-chat-{i}")},
         {"role": "user", "content": "Hey there!"},
         {"role": "assistant", "content": [
             {"type": "thinking", "thinking": "A greeting with no task. No reason to touch the repo; say hello and ask."},

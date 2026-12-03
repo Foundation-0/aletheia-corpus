@@ -2,7 +2,7 @@
 r"""
 check_046_audit055_aletheia_v130.py
 Independent zero-shared-code adversarial pre-push verification for AUDIT-055
-(Foundation-0/aletheia v1.3.0 in /home/shahid/Projects/expedition/publish/aletheia/).
+(Foundation-0/aletheia v1.3.0 in [REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/aletheia/).
 
 Adversarially verifies:
   1. Version 1.3.0 parity across __init__.py, pyproject.toml, both plugin.json files,
@@ -42,7 +42,7 @@ import unicodedata
 from pathlib import Path
 from typing import Any
 
-ALETHEIA_ROOT = Path("/home/shahid/Projects/expedition/publish/aletheia")
+ALETHEIA_ROOT = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/aletheia")
 
 
 def must(cond: bool, msg: str) -> None:

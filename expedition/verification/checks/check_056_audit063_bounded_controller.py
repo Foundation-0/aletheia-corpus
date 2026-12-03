@@ -26,7 +26,7 @@ from typing import Any
 
 sys.dont_write_bytecode = True
 
-ROOT = Path("/home/shahid/Projects/expedition")
+ROOT = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition")
 ARM3 = ROOT / "symbiosis" / "round6" / "arm3-bounded-controller"
 WARP_REPO = ROOT / "symbiosis" / "round6" / "repos" / "warp-drive"
 EXPECTED_WARP_SHA = "e3899d3e0ef7697052e74e7a4f99f510d2b63ad5"

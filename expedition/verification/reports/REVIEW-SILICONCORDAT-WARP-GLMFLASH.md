@@ -3,7 +3,7 @@
 - **Report ID:** `REVIEW-SILICONCORDAT-WARP-GLMFLASH`
 - **Date (UTC):** `2026-11-25T09:47Z`
 - **Reviewer Provenance:** Zhipu **GLM 5.3 Flash** (`zai-glm-5-3-flash` via Mistral Vibe CLI `3.1.4`, strictly read-only, zero model/harness identity in prompt)
-- **Target Repo & Commit:** `/home/shahid/Projects/expedition/publish/siliconcordat-warp-rpc-hardening` (`HEAD 4093986cd2c8af53cce62cbdb51d002dbaa498d7` vs `origin/main`, `2 files, +282/-12`)
+- **Target Repo & Commit:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/siliconcordat-warp-rpc-hardening` (`HEAD 4093986cd2c8af53cce62cbdb51d002dbaa498d7` vs `origin/main`, `2 files, +282/-12`)
 - **Cross-Family Status:** Leg 1 (`APPROVE`) — awaiting systems/security leg `REVIEW-SILICONCORDAT-WARP-GROK47.md`
 - **Verdict:** **`APPROVE`**
 - **Repo Hygiene Post-Run:** `git status --porcelain` empty (`0` edits, `0` untracked files)

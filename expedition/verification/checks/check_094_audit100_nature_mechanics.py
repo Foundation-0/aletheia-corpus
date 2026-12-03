@@ -29,9 +29,9 @@ import pathlib
 import subprocess
 import sys
 
-TRACK_S4 = pathlib.Path("/home/shahid/Projects/expedition/symbiosis/stream/track-s4-nature-mechanics")
-GRAPH_PATH = pathlib.Path("/home/shahid/Projects/expedition/symbiosis/cartography/cross_pollination_graph.json")
-CATALOG_PATH = pathlib.Path("/home/shahid/Projects/expedition/symbiosis/stream/intake-nature-mechanics/nature_catalog.json")
+TRACK_S4 = pathlib.Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/stream/track-s4-nature-mechanics")
+GRAPH_PATH = pathlib.Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/cartography/cross_pollination_graph.json")
+CATALOG_PATH = pathlib.Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/stream/intake-nature-mechanics/nature_catalog.json")
 
 EXPECTED_GRAPH_SHA = "512ea78c2f5c9043eec67ae9a9e1d2181e79b580628740f43598cc8760767159"
 EXPECTED_CATALOG_SHA = "3a8ee13514008628998fc344b06cf23a62681739e773bc5cd0d83beda3869a5b"

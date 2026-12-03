@@ -2,7 +2,7 @@
 
 - **Date:** 2026-11-25T09:13Z
 - **Reviewer:** Zhipu **GLM 5.3 Flash** (`zai-glm-5-3-flash` via `vibe 3.1.4`, strictly read-only, `PYTHONDONTWRITEBYTECODE=1`, `git status` clean)
-- **Target:** `/home/shahid/Projects/expedition/publish/aska-funi-frame-physical-fix/` (`HEAD b2bc674a9fe64372a9b70409b09af2c82cbaa70c`, `4 files, +461/-55`)
+- **Target:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/aska-funi-frame-physical-fix/` (`HEAD b2bc674a9fe64372a9b70409b09af2c82cbaa70c`, `4 files, +461/-55`)
 - **Verdict:** **`APPROVE`** — Live `7 passed + 4 subtests` across `-B`, `-O -B`, and `-B -W error`, plus `python -O verify.py` (`16/16 controls PASS`), `0` bare asserts (`ast.Assert`), exact `verify.py ↔ results/certificate.json ↔ README.md` consistency (`34.96`/`152.15`/`128.18 mm`, `2.08 min` wall mPCM, `11.65 min`/`1,942.17 kWh` NTU skid, `COP_ads` `0.2174` @ 40°C / `0.1279` fail @ 45°C / `42.04°C` ceiling).
 
 ---

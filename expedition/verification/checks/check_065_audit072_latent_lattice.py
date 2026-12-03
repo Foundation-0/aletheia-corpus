@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Independent zero-shared-code SymPy + anchor + adversarial red-team check for AUDIT-072.
 
-Target: /home/shahid/Projects/expedition/symbiosis/round8/arm1-latent-lattice/
+Target: [REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/round8/arm1-latent-lattice/
 Read-only sources:
-  - /home/shahid/Projects/expedition/symbiosis/round8/repos/latent-lattice/
-  - /home/shahid/Projects/expedition/symbiosis/round6/repos/warp-drive/
-  - /home/shahid/Projects/expedition/symbiosis/round7/repos/magnitude/
+  - [REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/round8/repos/latent-lattice/
+  - [REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/round6/repos/warp-drive/
+  - [REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/round7/repos/magnitude/
 Zero bare asserts, zero floats in emitted JSON, 3-mode R4 deterministic.
 """
 
@@ -22,11 +22,11 @@ from typing import Any
 
 import sympy as sp
 
-ARM1_DIR = Path("/home/shahid/Projects/expedition/symbiosis/round8/arm1-latent-lattice")
-STAGING_DIR = Path("/home/shahid/Projects/expedition/symbiosis/round8/repos/latent-lattice")
-WARP_DIR = Path("/home/shahid/Projects/expedition/symbiosis/round6/repos/warp-drive")
+ARM1_DIR = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/round8/arm1-latent-lattice")
+STAGING_DIR = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/round8/repos/latent-lattice")
+WARP_DIR = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/round6/repos/warp-drive")
 MAG_COMP = Path(
-    "/home/shahid/Projects/expedition/symbiosis/round7/repos/magnitude/"
+    "[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/round7/repos/magnitude/"
     "inference/seismic/runtime/src/native/comparison.rs"
 )
 

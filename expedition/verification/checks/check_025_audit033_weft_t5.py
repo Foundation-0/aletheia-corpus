@@ -35,7 +35,7 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
-ROOT = Path("/home/shahid/Projects/expedition")
+ROOT = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition")
 WEFT_T5_DIR = ROOT / "symbiosis" / "weft-t5"
 ML_WEFT_DIR = ROOT / "symbiosis" / "repos" / "ml-weft"
 SOKO_DIR = ROOT / "symbiosis" / "repos" / "soko"

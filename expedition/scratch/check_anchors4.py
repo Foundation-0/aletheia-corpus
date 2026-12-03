@@ -2,7 +2,7 @@ import json, subprocess, sys
 def gh(*a):
     r = subprocess.run(["gh","api",*a], capture_output=True, text=True)
     return r.returncode, r.stdout, r.stderr
-items = json.load(open("/home/shahid/Projects/expedition/scratch/merged_four.json"))
+items = json.load(open("[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/merged_four.json"))
 out=[]
 for e in items:
     repo,slug,sha,pr = e["repo"],e["slug"],e["sha"],e["pr"]
@@ -33,6 +33,6 @@ for e in items:
         r["author"]=c["author"]; r["committer"]=c["committer"]
         r["dates_match"]= c["author"]["date"]==e["author_date_utc"] and c["committer"]["date"]==e["committer_date_utc"]
     out.append(r); print(json.dumps(r),flush=True)
-json.dump(out,open("/home/shahid/Projects/expedition/scratch/anchors4.json","w"),indent=1)
+json.dump(out,open("[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/anchors4.json","w"),indent=1)
 ok=all(r.get("tag_ok") and r.get("annotated") and r.get("label_ok") and r.get("comment_ok") and r.get("public") and r.get("dates_match") for r in out)
 print("FOUR_ANCHORS_OK" if ok else "FOUR_ANCHOR_GAPS",flush=True)

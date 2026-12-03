@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Independent zero-shared-code verification & adversarial red-team for AUDIT-070.
 
-Target: /home/shahid/Projects/expedition/symbiosis/round7/arm3-zenodo-rns-pnp/
-Read-only Zenodo staging: /home/shahid/Projects/expedition/symbiosis/round7/repos/zenodo-23644664/
+Target: [REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/round7/arm3-zenodo-rns-pnp/
+Read-only Zenodo staging: [REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/round7/repos/zenodo-23644664/
 Zero bare asserts, zero floats in emitted JSON, 3-mode R4 deterministic.
 """
 
@@ -21,8 +21,8 @@ from typing import Any
 
 import sympy as sp
 
-ARM3_DIR = Path("/home/shahid/Projects/expedition/symbiosis/round7/arm3-zenodo-rns-pnp")
-Z_DIR = Path("/home/shahid/Projects/expedition/symbiosis/round7/repos/zenodo-23644664")
+ARM3_DIR = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/round7/arm3-zenodo-rns-pnp")
+Z_DIR = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/round7/repos/zenodo-23644664")
 
 
 def _load_mod(name: str, path: Path) -> Any:

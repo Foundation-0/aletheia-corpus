@@ -23,7 +23,7 @@ import sys
 import tempfile
 from typing import Any
 
-EXPEDITION_ROOT = Path("/home/shahid/Projects/expedition")
+EXPEDITION_ROOT = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition")
 WD_DIR = EXPEDITION_ROOT / "symbiosis" / "wave3" / "warp-drive"
 LIVE_REPO = EXPEDITION_ROOT / "symbiosis" / "wave3" / "warp-drive-live"
 

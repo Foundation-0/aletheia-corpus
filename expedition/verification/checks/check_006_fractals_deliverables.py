@@ -23,8 +23,8 @@ import subprocess
 import sys
 import numpy as np
 
-sys.path.insert(0, "/home/shahid/Projects/expedition/probes/fractals")
-sys.path.insert(0, "/home/shahid/Projects/expedition/verification/checks")
+sys.path.insert(0, "[REDACTED_SECRET:unix_home_path]/Projects/expedition/probes/fractals")
+sys.path.insert(0, "[REDACTED_SECRET:unix_home_path]/Projects/expedition/verification/checks")
 
 import verify_all_n_dn_fold as vfold
 import verify_mult_farkas_dsi as vdsi
@@ -374,7 +374,7 @@ def audit_deliverable_2() -> dict:
 
     # 2D. Out-of-sample fresh seeds on LIVE Sabra (seed=13, seed=42) & LIVE Percolation (two fresh 5-seed sets!)
     node_oos_sabra = r"""
-    const T = require('/home/shahid/Projects/expedition/repos/fractals/turbulence/model.js');
+    const T = require('[REDACTED_SECRET:unix_home_path]/Projects/expedition/repos/fractals/turbulence/model.js');
     function extract(cfg) {
       const res = T.simulate(cfg);
       const nb = res.stats.nBlocks, N = res.stats.N;
@@ -422,7 +422,7 @@ def audit_deliverable_2() -> dict:
         }
 
     node_oos_perc = r"""
-    const C = require('/home/shahid/Projects/expedition/repos/fractals/critical/model.js');
+    const C = require('[REDACTED_SECRET:unix_home_path]/Projects/expedition/repos/fractals/critical/model.js');
     function pool(seeds) {
       const each = seeds.map(s => C.studyPercolation(s));
       const Ls = each[0].Ls;

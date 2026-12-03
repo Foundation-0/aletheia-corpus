@@ -3,7 +3,7 @@
 - **Review ID:** `REVIEW-SPLICEWARE-GROK47-R3`
 - **Timestamp:** `2026-11-25T10:15Z`
 - **Reviewer Provenance:** xAI **Grok 4.7 Build Fast** (`grok-4.7-build-fast`, `--reasoning-effort medium`, via `grok 1.0.92`, `--no-subagents --disallowed-tools search_replace`, strictly read-only on repo; builds executed strictly out-of-tree in `/tmp` and deleted, `PYTHONDONTWRITEBYTECODE=1`, `CUDA_VISIBLE_DEVICES=""`)
-- **Repository & Target Commit:** `/home/shahid/Projects/expedition/publish/moissanite-spliceware-c11-rust-hardening/` — branch `fix/c11-ub-uninit-oob-and-rust-dashmap-deadlock` @ `d128e39470e22221daa564a2b00b0a3f3f79b600` vs `origin/main` (`10 files, +1971/-218`)
+- **Repository & Target Commit:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/moissanite-spliceware-c11-rust-hardening/` — branch `fix/c11-ub-uninit-oob-and-rust-dashmap-deadlock` @ `d128e39470e22221daa564a2b00b0a3f3f79b600` vs `origin/main` (`10 files, +1971/-218`)
 - **Post-Review Repo Hygiene:** `git status --porcelain` verified empty; `substrates/extiroh/target` & `Cargo.lock` absent; `/tmp/splice_r3_*` deleted cleanly; `substrates/mithrax` diff = 0 lines
 - **Verdict:** **`APPROVE`** (**UNANIMOUS DUAL CROSS-FAMILY `APPROVE` COMPLETE** alongside `REVIEW-SPLICEWARE-CLAUDE-R2.md` — ready for public Ready PR push!)
 

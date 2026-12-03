@@ -21,7 +21,7 @@ from typing import Any
 
 import sympy as sp
 
-EXPEDITION_ROOT = Path("/home/shahid/Projects/expedition")
+EXPEDITION_ROOT = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition")
 SYMBIOSIS_ROOT = EXPEDITION_ROOT / "symbiosis"
 ARM4_DIR = SYMBIOSIS_ROOT / "round10" / "arm4-prereg-raw-data"
 

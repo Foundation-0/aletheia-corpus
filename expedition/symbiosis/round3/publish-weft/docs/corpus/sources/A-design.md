@@ -8,9 +8,9 @@ No secret values are reproduced; sensitive material is cited by location only.
 
 # Inventory A — weft/design/ (19 files)
 
-Files: alive, anew, arrival, art, aywa, baryonic, bio, build, combine, converge, core, craft, create, custom, discovery, done, eh, feeed, feel (all `/home/user/weft/weft/design/*.md`). Total 5,012 lines, ~309 KB. I read every line.
+Files: alive, anew, arrival, art, aywa, baryonic, bio, build, combine, converge, core, craft, create, custom, discovery, done, eh, feeed, feel (all `[REDACTED_SECRET:unix_home_path]/weft/weft/design/*.md`). Total 5,012 lines, ~309 KB. I read every line.
 
-**Provenance (important for versioning):** each of the 19 files is a contiguous excerpt of `/home/user/weft/weft/browser-sources/thread2-design-main-6C083A.md` (5,135 lines). The first line of each file appears there at the line shown below. That gives the true chronological order, which tells later versions from earlier ones:
+**Provenance (important for versioning):** each of the 19 files is a contiguous excerpt of `[REDACTED_SECRET:unix_home_path]/weft/weft/browser-sources/thread2-design-main-6C083A.md` (5,135 lines). The first line of each file appears there at the line shown below. That gives the true chronological order, which tells later versions from earlier ones:
 
 | order | file | thread2 line | | order | file | thread2 line |
 |---|---|---|---|---|---|---|
@@ -101,7 +101,7 @@ Language tags are as written. "S#" refers to systems in §4. Shell one-liners an
 | 6 | aywa.md:17-57 | yaml | `.github/workflows/deploy.yml` "Deploy Sovereign Monolith Core" | On push and cron every 15 min: copy index.html to dist, `touch` empty data files, deploy to gh-pages | near-complete (runs; behaviour is destructive, see §6) | NOT EXTRACTED. The repo has `.github/workflows/pages-seed-deploy.yml` instead (manual, artifact-only) | S4 |
 | 7 | aywa.md:65-96 | wgsl | `TextLinePack{chars: vec4<u>}`, `renderLabelString` | "16-char" label rendering from a storage buffer | fragment, invalid (`vec4<u>` is not a type; loop covers 4 chars) | Superseded: docs `dashboard_layout.wgsl:15-20` declares `array<u32,16>` but never uses it | S7 |
 | 8 | aywa.md:104-118 | js | `repoLabelsTextMatrix` + storage buffer upload | Packs ASCII labels into a Uint32Array storage buffer | fragment, syntax error (`[, //` at 107) | Labels exist in `docs/data/moissanite_telemetry.json` (space = 32). No storage buffer is created in docs JS | S7 |
-| 9 | baryonic.md:30-86 | js | `class AestheticMixer` | N-way weight normalisation → fused rounding, density, hue, contrast | complete-runnable (hue blend is wrong) | EXTRACTED: `/home/user/weft/docs/assets/js/aesthetic-mixer.js`. Near-identical: adds `setSliceWeight`, renames key `hue_shift`→`hue`, **keeps the linear-hue bug** | S5 |
+| 9 | baryonic.md:30-86 | js | `class AestheticMixer` | N-way weight normalisation → fused rounding, density, hue, contrast | complete-runnable (hue blend is wrong) | EXTRACTED: `[REDACTED_SECRET:unix_home_path]/weft/docs/assets/js/aesthetic-mixer.js`. Near-identical: adds `setSliceWeight`, renames key `hue_shift`→`hue`, **keeps the linear-hue bug** | S5 |
 | 10 | bio.md:126-130 | glsl | nerve-signal snippet | Sine "axon pulse" path | fragment | NOT EXTRACTED | S11 |
 | 11 | build.md:25-66 | yaml+python | step "Calculate Advanced Cognitive Telemetry" | Mock owner_ratio, label, Gini (O(n²)), resonance, capture → SYM-2P line → `public/data/telemetry.jsonl` | fragment (mock constants; YAML indent of the `- name` line is off) | Partially, diverged: Gini lives in `weft/runtime/aywa/github_harvester.py:44-55` (rank formula); the other four metrics are absent | S3 |
 | 12 | build.md:75-96 | js | `frame` (32-byte pack) | Packs 8 floats (5 new metrics) | fragment | NOT EXTRACTED (docs packs a different 16-float layout) | S1 |
@@ -340,7 +340,7 @@ Format: **name**, `file:line`: claim. [category] *Falsified by:* …
 
 ### 5.2 Pages-site requirements
 
-"All guiding direction should be inside the design folder." Below is every concrete requirement my 19 files set for the GitHub Pages site, checked against the actual `/home/user/weft/docs/` tree (index.html, assets/js/{weft-loom, sym2p-parse, aesthetic-mixer}.js, assets/workers/telemetry-worker.js, assets/shaders/dashboard_layout.wgsl, data/{telemetry.jsonl, moissanite_telemetry.json, .bin}, widgets/, seed-manifest.json, .nojekyll) and `.github/workflows/pages-seed-deploy.yml`.
+"All guiding direction should be inside the design folder." Below is every concrete requirement my 19 files set for the GitHub Pages site, checked against the actual `[REDACTED_SECRET:unix_home_path]/weft/docs/` tree (index.html, assets/js/{weft-loom, sym2p-parse, aesthetic-mixer}.js, assets/workers/telemetry-worker.js, assets/shaders/dashboard_layout.wgsl, data/{telemetry.jsonl, moissanite_telemetry.json, .bin}, widgets/, seed-manifest.json, .nojekyll) and `.github/workflows/pages-seed-deploy.yml`.
 
 Legend: **YES** = satisfied; **PARTIAL** = partly satisfied; **NO** = absent; **CONFLICT** = docs contradicts the design or the design cannot be met on Pages.
 

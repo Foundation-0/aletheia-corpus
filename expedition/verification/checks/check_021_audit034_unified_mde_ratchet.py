@@ -23,7 +23,7 @@ import sys
 from fractions import Fraction
 from pathlib import Path
 
-ROOT = Path("/home/shahid/Projects/expedition")
+ROOT = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition")
 TARGET_DIR = ROOT / "symbiosis" / "unified-mde-ratchet"
 WEFT_PR38_S = ROOT / "symbiosis" / "dynamics-cross" / "data" / "weft_loom_pr38" / "Qwen3.8-27B-AD-Q4_K_M-S.jsonl"
 

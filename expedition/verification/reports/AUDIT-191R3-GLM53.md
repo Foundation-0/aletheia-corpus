@@ -3,7 +3,7 @@
 - **Report ID:** `AUDIT-191R3-GLM53`
 - **Date (UTC):** `2026-11-25T09:56Z`
 - **Auditor Provenance:** Zhipu **GLM 5.3** (`zai-glm-5-3` via Mistral Vibe CLI `3.1.4`, strictly read-only, zero model/harness identity in prompt)
-- **Target Directory:** `/home/shahid/Projects/expedition/track-s91-transhistorical-k26-convergence/` (`10` frozen files; `7/10` untouched vs R2 + `3/10` R3 updates)
+- **Target Directory:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s91-transhistorical-k26-convergence/` (`10` frozen files; `7/10` untouched vs R2 + `3/10` R3 updates)
 - **Verdict:** **`PARTIAL / FRAGILE`** — All 3 prior `AUDIT-191R2-GLM53` residual items (`worst_puzzle_id`/`bm_law5`/`nf_law5` FR0 pins, `_SAFE_LEAN_ENV_KEYS` 7-var poisoned-env immunity, `_LEAN4_BANNED_RE` `Lean.*` + `#2645` `Char := '"'` zero-day immunity), `10/10` manifest, and `12/12 ×3` `-I` replay are `VERIFIED`; however, exhaustive single-leaf re-signed sweep found **`46/492` SEC & FR0 bypasses** (`~41` trailing-zero decimal canonicality leaks + `>=5` value-altering range-only scalar forgeries: `raw_rho_q`, `live_cpu_rosen_discriminant_q`, `live_gpu_rosen_discriminant_q`, `init_err_q`, `zero_deadband_chatter_switches`). *(Note: the `--standalone` empty-stdout observation came from invoking `s91_transhistorical_k26_oracle.py --standalone` instead of `verify_s91_transhistorical_k26.py --standalone`.)*
 - **Directory Hygiene Post-Run:** Exact `10` files unchanged, `0` `__pycache__`, `0` temp files
 
@@ -11,7 +11,7 @@
 
 # AUDIT-191R3 — Delta Re-Audit Report: Frozen Track S91 R3
 
-**Target:** `/home/shahid/Projects/expedition/track-s91-transhistorical-k26-convergence/` (10 frozen files)
+**Target:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s91-transhistorical-k26-convergence/` (10 frozen files)
 **Mode:** Strictly read-only delta re-audit — `PYTHONDONTWRITEBYTECODE=1`, `CUDA_VISIBLE_DEVICES=""` on every invocation, zero repo writes, zero temp JSON files (all receipts printed to stdout), exactly **2 bash calls** used.
 
 ---

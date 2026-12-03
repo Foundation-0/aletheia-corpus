@@ -2,7 +2,7 @@
 
 - **Report ID:** `AUDIT-205-CLAUDE` *(complements `verification/reports/AUDIT-205-GROK47.md` which independently verified `746/746` SEC/FR0/FR1 leaf sweep, R12+/`#2645`/`#2728` Lean lexer, live poisoned-env `24/24` `Lean 4.36.0` compilation & `#print axioms`, Gabidulin MRD `F_2`/`F_3`, and `M_{16}`/`M_{17}`/`A_{5,17}` rational Sturm chains)*
 - **Date:** 2026-11-25
-- **Target:** `/home/shahid/Projects/expedition/track-s105-dual-chow-matroid-tomography/` (8 frozen files; verified 8/8 untouched, zero `__pycache__`/`.lake`, pre/post SHA-256 identical)
+- **Target:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s105-dual-chow-matroid-tomography/` (8 frozen files; verified 8/8 untouched, zero `__pycache__`/`.lake`, pre/post SHA-256 identical)
 - **External Collaborator Provenance (Dual Cross-Family, Zero Model Identity in Prompts per `SOP-11`):**
   1. **36-Theorem Static Soundness & Non-Tautology Audit:** Claude Code (`claude 2.1.332`, `-p --strict-mcp-config --tools "Read,Grep,Glob" --effort medium`, strict single-file read-only audit of `DualChowMatroidTomography.lean`).
   2. **First-Principles Geometric & Sturm Recomputation:** xAI Grok 4.7 Build Fast (`grok-4.7-build-fast`, `--reasoning-effort low`, Grok CLI `1.0.92`, session `01a21292-03de-7193-a22e-27096bb2820e`, zero shared oracle code, `python3 -I -B`).

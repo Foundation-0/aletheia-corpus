@@ -8,7 +8,7 @@ Finish all remaining fixes from `../verification/reports/AUDIT-S246-R1-PEER-A.md
 
 2. **Harden `verify_strike3.py` (Peer A H1, H2, H3, M1, M2, M4, Peer B M1):**
    - Add `# SPDX-License-Identifier: MIT` on line 2 (after `#!/usr/bin/env python3`).
-   - Remove ALL internal tracking/methodology IDs from comments/docstrings/output/JSON: remove `"STRIKE-3"`, `"track-s246-..."`, `"R5"` (in prose/labels/JSON keys; e.g. use `must_fail_controls`), `"Law-4"`, `"E1-E6"`, `"arXiv:2611.36584v1"`, `"L2855"`. Zero `/home/...` or `$HOME/...` or model/vendor/CLI names.
+   - Remove ALL internal tracking/methodology IDs from comments/docstrings/output/JSON: remove `"STRIKE-3"`, `"track-s246-..."`, `"R5"` (in prose/labels/JSON keys; e.g. use `must_fail_controls`), `"Law-4"`, `"E1-E6"`, `"arXiv:2611.36584v1"`, `"L2855"`. Zero `[REDACTED_SECRET:unix_home_path]` or `$HOME/...` or model/vendor/CLI names.
    - **H1 (Genuine computational must-fail controls — NO synthetic early input guards or straw-man helpers):**
      - Critical/supercritical pinch control (`ERR_CRITICAL_OR_SUPERCRITICAL_PINCH`): replace early `if rho >= Fraction(p): raise` with `certify_uniform_resistance_bound(p, rho, claimed_bound, max_depth)` that computes `schur_res(p, rho, L)` iteratively and fails when `r_L >= claimed_bound` (tested at `rho=p=2` and `rho=4>p=3` and a tight wrong subcritical bound).
      - Constant-1 3-wave inequality (`ERR_QUAD_RESONANCE_CONST1_VIOLATED`): unify with Lean's exact inequality `c * min(r1, r2) <= r1 + r2 - r3` in `certify_box_inequality(r1, r2, r3, c)` (matching `threeWave_box_a_sharp` / `threeWave_box_b_sharp_const` / `threeWave_const_one_sharpness_witness`, NOT `max(r1,r2,r3)`!), and run the must-fail control with `(1, 1, Fraction(7, 5), Fraction(1))`.

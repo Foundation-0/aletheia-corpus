@@ -3,7 +3,7 @@
 - **Audit ID:** `AUDIT-188R2-DSV4PRO`
 - **Timestamp:** `2026-11-25T10:27Z`
 - **Auditor Provenance:** **DeepSeek V4 Pro** (`opencode-go/deepseek-v4-pro` via `opencode v2.4.1`, strictly read-only, `PYTHONDONTWRITEBYTECODE=1`, `CUDA_VISIBLE_DEVICES=""`)
-- **Target Track:** `/home/shahid/Projects/expedition/track-s88-aletheia-mesh-cli/` (8 frozen files; `REPORT.md` SHA `9b164af4c4710522f96f2faeae67bad8116fb3768d4bc0e58f238de0e3655e32`)
+- **Target Track:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s88-aletheia-mesh-cli/` (8 frozen files; `REPORT.md` SHA `9b164af4c4710522f96f2faeae67bad8116fb3768d4bc0e58f238de0e3655e32`)
 - **Post-Audit Track Hygiene:** Verified exact 8 untouched files (`0` `__pycache__`, `0` `*.pyc`, `0` `/tmp/opencode` leftovers)
 - **Verdict:** **`VERIFIED`** — All 16 prior re-signed forgeries (`G1`–`G16` + `F2b`), `5,000`-digit DoS (`INT_TOO_LARGE`), `28/28` R12 + dot-qualified Lean escapes, `#2645` Char-quote/raw-string/guillemet lexer probes (`0` FP on clean controls), and live 7-key `LEAN_PATH`/`LD_PRELOAD` poison scrub are verified CLOSED with live receipts. Exhaustive `1,102`-mutation single-leaf re-signed sweep across all `471` scalar leaves yields **`0/1,102` accepted on production FR1 (`--check`)** (`24/1,102` soft-pinned on SEC/FR0, 100% caught by full replay).
 

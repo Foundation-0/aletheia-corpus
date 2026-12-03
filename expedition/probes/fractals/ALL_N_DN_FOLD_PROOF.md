@@ -2,7 +2,7 @@
 
 **Author:** `fractals-probe` (Cave Expedition)
 **Target frontier:** Generalizing `Foundation-0/incentre-lattices/results/fold-continuous-fcc` ($n = 3$, finite computer Bernstein check of 3,248 quartics) to **every dimension $n \ge 3$ analytically in closed form**, plus a special Clifford-nilpotent $4\mathrm{D}$ fold $C_4^{\mathrm{nilp}}$ with $(C_4^{\mathrm{nilp}})^2 = 0$.
-**Exact verifier:** [`verify_all_n_dn_fold.py`](file:///home/shahid/Projects/expedition/probes/fractals/verify_all_n_dn_fold.py) (zero external dependencies, zero floating-point arithmetic, R4-clean under `python3 -I -O -B -W error`).
+**Exact verifier:** [`verify_all_n_dn_fold.py`](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/probes/fractals/verify_all_n_dn_fold.py) (zero external dependencies, zero floating-point arithmetic, R4-clean under `python3 -I -O -B -W error`).
 
 ---
 

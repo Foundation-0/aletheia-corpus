@@ -3,7 +3,7 @@
 - **Report ID:** `REVIEW-SPLICEWARE-CLAUDE-R2`
 - **Date (UTC):** `2026-11-25T09:57Z`
 - **Reviewer Provenance:** Anthropic **Claude Code** (`claude 2.1.332`, `--strict-mcp-config --add-dir /tmp --effort medium`, strictly read-only in repo, out-of-tree `/tmp` build cleaned, zero model/harness identity in prompt)
-- **Target Repo & Commit:** `/home/shahid/Projects/expedition/publish/moissanite-spliceware-c11-rust-hardening` (`HEAD e83c8a458a1371fe1aceff55c44cdcde2e5f30a7` vs `origin/main @ 06368320`, `10 files, +1927/-220`)
+- **Target Repo & Commit:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/moissanite-spliceware-c11-rust-hardening` (`HEAD e83c8a458a1371fe1aceff55c44cdcde2e5f30a7` vs `origin/main @ 06368320`, `10 files, +1927/-220`)
 - **Cross-Family Companion Status:** Leg 1 (`APPROVE`) — awaiting Grok 4.7 R2 leg `REVIEW-SPLICEWARE-GROK47-R2.md`
 - **Verdict:** **`APPROVE`** (All 4 prior blockers verified closed live: `make test` `4/4` ASan/UBSan `-fno-sanitize-recover=all` PASS, `cargo test` `9/9` PASS, `#![forbid(unsafe_code)]`, atomic CAS `CapacityReservation`, exact `Entry::Vacant`/`Occupied` + `Arc::ptr_eq` rollback, isolated trial `Plugin`, poisoned-mutex `remove_if` eviction)
 - **Repo Hygiene Post-Run:** `git status --porcelain` empty, `/tmp/spliceware_claude_r2*` deleted, `mithrax-splicing-session/` untouched

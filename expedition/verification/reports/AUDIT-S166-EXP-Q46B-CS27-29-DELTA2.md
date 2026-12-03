@@ -1,7 +1,7 @@
 # Adversarial External & Deterministic Audit — `Track S166` Delta-2 (`EXP-Q46b` & `CS-27..CS-29`, `#4283`)
 
-- **Target Directory:** `/home/shahid/Projects/expedition/track-s166-aletheia-cs27-cs29-hardening/` (`18` delivered files; CPU-only; `0` `.lake/`, `0` `__pycache__/`, `0` symlinks)
-- **Prior Round:** [AUDIT-S166-EXP-Q46B-CS27-29.md](file:///home/shahid/Projects/expedition/verification/reports/AUDIT-S166-EXP-Q46B-CS27-29.md) (`NEEDS-FIX` — `HIGH 1 · MED 3 · LOW 7`)
+- **Target Directory:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s166-aletheia-cs27-cs29-hardening/` (`18` delivered files; CPU-only; `0` `.lake/`, `0` `__pycache__/`, `0` symlinks)
+- **Prior Round:** [AUDIT-S166-EXP-Q46B-CS27-29.md](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/verification/reports/AUDIT-S166-EXP-Q46B-CS27-29.md) (`NEEDS-FIX` — `HIGH 1 · MED 3 · LOW 7`)
 - **External Auditor (Disjoint Architecture):** `muse` (`1.4.25` / `muse-wonder-full-1.0`, `MUSE_S166_D2_RC=0`, disjoint from author/Round-1 `mistral-large-4-0` and coordinator Gemini), executed under strict vendor-blind read-only snapshot (`/dev/shm/cr_s166_d2`, `chmod -R a-w`, `PYTHONDONTWRITEBYTECODE=1`, `CUDA_VISIBLE_DEVICES=""`)
 - **Raw External Summary:** `VERDICT: NEEDS-FIX | HIGH: 3 | MED: 14 | LOW: 24`
 - **Combined Verified Verdict (`#4100` Threat Model):** **`NEEDS-FIX`** (**`HIGH: 2 · MED: 12 · LOW: 24`** — `1` external `HIGH` live-disproven in `Lean 4.36.0`, `1` external `HIGH` triaged to `MED`, `2` conditional `MED`s live-confirmed as `Lean 4.36.0` `sorry`-smuggling `HIGH` blockers)

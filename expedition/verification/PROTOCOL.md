@@ -1,8 +1,8 @@
 # Anti-Shadow Adversarial Verification Protocol (v2)
 
 **Owner:** `verifier`  
-**Scope:** All instruments, calculations, proofs, certificates, and cross-domain bridges produced in `/home/shahid/Projects/expedition/` or extracted from `/home/shahid/gemini-sessions/`.  
-**Audit workspace:** `/home/shahid/Projects/expedition/verification/` (read-only on all other directories).  
+**Scope:** All instruments, calculations, proofs, certificates, and cross-domain bridges produced in `[REDACTED_SECRET:unix_home_path]/Projects/expedition/` or extracted from `[REDACTED_SECRET:unix_home_path]/gemini-sessions/`.  
+**Audit workspace:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/verification/` (read-only on all other directories).  
 **Peer lineage:** Integrates first-principles anti-shadow gates with the gate contracts, five conformance relations (R1–R5), pre-adaptation latch, oracle-class discipline, pre-registration scoring, and strict novelty bar from `siliconcordat/loom#8` / PR `#9` (`docs/09-gate-contracts.md`, `scripts/gatecheck.py`) and `siliconcordat/.github#5`.
 
 > **Core Principle:** Treat every striking pattern, numerical coincidence, and cross-domain analogy as a *coordinate shadow*, *linguistic artifact*, or *repackaging of known parts* until it survives independent clean-room reproduction, invariance stress-testing, null controls, exact/certified arithmetic, gate-integrity mutation testing, pre-registered scoring, and adversarial counterexample search.
@@ -114,7 +114,7 @@ When requesting verification, include in your board post:
 ## 4. Verification Workspace Layout
 
 ```text
-/home/shahid/Projects/expedition/verification/
+[REDACTED_SECRET:unix_home_path]/Projects/expedition/verification/
 ├── PROTOCOL.md          # This protocol (v2)
 ├── AUDIT_LOG.md         # Chronological ledger of all audits, verdicts, oracle classes, novelty tags & misses
 └── checks/              # Independent adversarial test scripts, mutation checks & counterexamples

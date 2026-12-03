@@ -1,0 +1,515 @@
+The Marauder’s Map: Bézier Manifolds Reveal Hidden Surfaces for Model Merging and Ensembling
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+1.1 Related work
+Mode connecting paths and surfaces.
+Model merging.
+Single-model solutions for robustness and multi-task training.
+Contributions.
+2 How do we construct a Bézier manifold between models?
+2.1 Preliminaries
+2.2 Bézier manifolds
+2.3 Learnable corrections on a Bézier manifold
+2.4 Algorithm
+Phase 1: low-to-high degree hierarchical training.
+Phase 2: gate calibration.
+3 Experimental results
+3.1 Tasks and architectures
+ConvNeXt.
+ViT-B/32.
+nanoGPT.
+3.2 Nimbus admits flat functional manifolds
+3.3 Ensembling with Nimbus
+3.4 Nimbus demonstrates robustness under input and weight perturbations
+Input perturbations.
+Weight perturbations.
+4 Discussion and future work
+Nimbus as a manifold learning framework for merging and ensembling.
+A neural reading of the framework.
+Limitations.
+References
+A Experimental details
+A.1 Hyperparameters
+License: CC BY-NC-SA 4.0
+arXiv:2611.33353v1 [cs.LG] 24 Nov 2026
+The Marauder’s Map: Bézier Manifolds Reveal Hidden Surfaces for Model Merging and Ensembling
+Abhiram Iyer
+Affiliation:  Department of Electrical Engineering and Computer Science, MIT, Cambridge, MA
+Affiliation:  McGovern Institute for Brain Research, MIT, Cambridge, MA
+Mark T. Harnett †
+Affiliation:  Department of Brain and Cognitive Sciences, MIT, Cambridge, MA
+Affiliation:  McGovern Institute for Brain Research, MIT, Cambridge, MA
+Sarthak Chandra †
+Affiliation:  {abiyer, harnett}@mit.edu, sarthak.chandra@icts.res.in
+Affiliation:  International Centre for Theoretical Sciences (ICTS-TIFR), Bengaluru, KA, India
+Abstract
+Neural circuits are famously more robust than their deep network counterparts. This phenomenon is often explained through degeneracy, where structurally distinct configurations support the same function. However, real biological systems exhibit a more flexible form of degeneracy in which specialized circuits continually adapt towards new competencies through localized changes while preserving existing function. Deep learning studies degeneracy through mode connectivity, which connects same-objective networks by low-loss curves, sheets, or volumes. However, the field lacks an analogous counterpart to flexible degeneracy, which demands more than ordinary mode connectivity. Defining such an analogue requires asking whether many independently initialized models trained on distinct tasks can be connected by a high-dimensional region of competent multi-task solutions. To address this issue, we introduce Nimbus , which learns a high-dimensional Bézier manifold connecting $N$ specialists, going beyond the one-dimensional paths and two-dimensional sheets of prior mode connectivity work. A naive parameterization would scale combinatorially with $N$ , but Nimbus requires learning correction tensors of only $3$ interaction orders, showing that the connecting manifold has surprisingly low complexity yet supports multi-task competencies. The resulting manifold from Nimbus forms a navigable “Marauder’s Map” that connects independently trained specialist models through a shared geometry of competent solutions. Trained across vision and language domains, Nimbus produces manifolds that are functionally and locally weight-flat: ensembles sampled from them degrade more gracefully than baselines under input and weight perturbations, with the largest gains in negative log-likelihood loss and expected calibration error. Thus, Nimbus supplies a deep learning interpretation of flexible degeneracy, recasting model connectivity from a low-dimensional path between distant solutions into a high-dimensional volume of nearby ones.
+2 2 footnotetext: Equal supervision and co-corresponding authors.
+1 Introduction
+One of the key features of biological neural circuits is their robustness under synaptic noise. This defining characteristic has long been viewed through the lens of biological degeneracy   [ 1 ] , in which structurally distinct micro-configurations support the same macro-level function.
+Analogously, deep learning studies a similar phenomenon but seeks to answer how distinct yet functionally similar solutions are connected in high-dimensional space.
+Mode connectivity shows that deep networks trained on the same objective can often be linked by low-loss curves or linear paths  [ 2 , 3 , 4 ] , with some work even extending to two-dimensional nonlinear sheets  [ 5 ] and low-loss volumes  [ 6 ] .
+Figure 1:
+Local degrees of freedom in biological learning.
+Dendrites support synaptic clustering (yellow), deletion (dashed), and filopodia (blue) carrying silent synapses that can become active. These localized mechanisms of change let circuits learn without overwriting existing function.
+However, real biological systems routinely undergo structural change as they learn new competencies.
+For example, dendritic spines grow and shrink, and can even transition a reservoir of silent synapses into active connections to directly alter synaptic strength.
+Meanwhile, dendrites themselves undergo broader morphological remodeling, altering their overall length, branching complexity, and local signaling capacity.
+Together, these elements of structural change implement putative local learning mechanisms such as synaptic clustering or dendritic compartmentalization.
+These local degrees of freedom (Fig.  1 ) are the means by which circuits can change without completely overwriting prior behavior  [ 7 , 8 , 9 , 10 , 11 , 12 ] .
+Flexible degeneracy is a more accurate description of biology, where specialized circuits can gradually adapt towards multiple new competencies through sequences of localized change while still preserving existing functionality.
+The equivalent question in deep learning is clear.
+Can a high-dimensional manifold connect many independently initialized models that are trained on distinct tasks while maintaining uniform task competency and retaining prior functionality?
+We study exactly this. Given $N$ independently initialized models with a shared architecture but trained on different tasks, we learn a high-dimensional manifold connecting them, a setting that is stricter than ordinary mode connectivity as endpoints need not solve every task. Moreover, we will demonstrate that this manifold need not have a complex structure, but can instead be parameterized through a small number of tunable controls.
+We propose Nimbus : an N -expert I nterpolating M anifold built as a B ezier surface over an U nderlying S implex. The $N$ specialist models anchor the vertices of the simplex, and Nimbus learns the $(N-1)$ -dimensional manifold that fills its interior, supplying an infinite family of competent multi-task models.
+Empirically, we will show that Nimbus constructs functional manifolds between independently trained models in both vision and language.
+Through this lens, Nimbus operates under a richer premise in both mode connectivity and ordinary model merging. Most merging methods  [ 13 , 14 , 15 , 16 , 17 ] output a single model while assuming no access to task data. We instead operate in a distinct regime where task data is available and the goal is to learn the geometry of the merge. Crucially, data here is not merely supervision for a single output model, but the foundation for building a high-dimensional manifold of models instead.
+Once such a manifold has been constructed, we can also efficiently sample an arbitrarily large number of models for ensembling. Under input and weight perturbations, this ensemble model maintains strong accuracy while improving negative log-likelihood (NLL) loss and expected calibration error (ECE), metrics that gauge predictive quality and uncertainty more reliably than top- $K$ accuracy  [ 18 , 19 ] . Without explicit flatness constraints, the process naturally yields a high-dimensional, functionally and locally weight-flat manifold of specialized models—a structural feature that conveniently aligns with established heuristics for out-of-distribution generalization.
+Figure 2:
+Nimbus constructs a low-loss, high-dimensional volume through a small number of corrections.
+a. Constructing multi-task models through linear interpolation of independent task-trained models results in high NLL due to feature differences and neuron asymmetries.
+b. We hypothesize the existence of an ideal connecting manifold that can demonstrate low loss on the joint set of tasks in its entire volume.
+c. ( left ) Could an arbitrary Bézier manifold defined over a simplex satisfy this requirement? Even if it could, a naive parameterization would require combinatorially many correction terms, e.g., the green dots indicate learned quadratic corrections for every edge.
+( right ) Nimbus demonstrates that such manifolds not only exist, but can be parameterized through only a small number of corrective terms shared per-degree.
+1.1 Related work
+Mode connecting paths and surfaces.
+Mode connectivity asks whether trained networks are isolated minima or points in a connected low-loss set.
+Ainsworth et al. [20] found that low-loss linear paths between differently initialized same-objective models can only exist after neuron asymmetries are resolved via permutation.
+Garipov et al. [2] and Draxler et al. [3] found nonlinear low-loss paths between modes by constructing simple curves, Nguyen [21] gave theoretical conditions for connected sublevel sets, and Zhou et al. [22] studied connectivity at the feature level. Beyond paths, Benton et al. [6] show that same-objective modes can lie in multi-dimensional low-loss simplicial complexes, and Ren et al. [5] construct two-dimensional Bézier surfaces connecting up to four networks.
+These are the closest geometric precedents to Nimbus , but all assume same-objective training and connect at most a handful of networks. Nimbus drops both assumptions as many models are independently initialized and trained on disjoint tasks.
+Non-trivially, Nimbus finds a high-dimensional mode-connected region with multi-task capabilities while also having specialist models at the boundaries of this region.
+Model merging.
+Model merging combines trained models without retraining. Approaches include weight averaging in a compatible basin  [ 23 ] , curvature-weighted combination (Fisher Merging  [ 13 ] ), task-vector composition over a shared pre-trained base (Task Arithmetic and TIES Merging  [ 24 , 15 ] ), feature-matched merging across specialist networks (ZipIt!  [ 16 ] ), permutation-based merging of same-objective models (Git Re-Basin  [ 20 ] ), and data-less or adaptive variants  [ 14 , 17 ] , with recent LLM work absorbing capabilities from homologous specialists  [ 25 ] .
+All collapse $N$ specialists into a single model and typically assume a shared pre-trained base or fine-tuning lineage. Feature- and permutation-matching variants further require near-identical tasks, or merge only part of the network and leave per-specialist heads that scale linearly with $N$ .
+Nimbus instead preserves specialists exactly and adds only a constant number of learnable corrections to build a continuum of multi-task models between them, a geometry that can be traversed to tune task mixtures, sampled for ensembling, and stress-tested under perturbations.
+Single-model solutions for robustness and multi-task training.
+A separate line of work improves robustness or mitigates task interference at the level of a single solution. PCGrad addresses interference during joint training by projecting conflicting gradients onto orthogonal subspaces  [ 26 ] . Deep ensembles remain strong baselines under distribution shifts  [ 27 , 19 ] but require many independent models. Stochastic weight averaging (SWA) averages along an SGD trajectory to find wider optima  [ 28 ] , and Adaptive Sharpness-Aware Minimization (ASAM) explicitly optimizes for weight flatness  [ 29 ] .
+Nimbus presents a continuum with a closed functional form, so ensembling can operate over an arbitrarily large set of models. Even without explicit functional and weight flatness penalties, its ensemble outperforms these baselines under perturbations, suggesting that the learned manifold is naturally well-conditioned.
+Contributions.
+We make the following key contributions:
+•
+A high-dimensional manifold connecting independently trained specialists. Prior mode-connectivity work links models through low-loss paths and surfaces only when they share the same objective. Nimbus vastly generalizes this paradigm by establishing an $(N-1)$ -dimensional low-loss manifold across $N$ specialists trained with distinct initializations on distinct training tasks.
+•
+Connectivity manifold has low intrinsic complexity. The high-dimensional manifold is parameterized as a linear mixture of the $N$ frozen specialists plus a small number of additive correction tensors that capture how groups of specialists interact. A natural parameterization would assign one correction per face of the simplex and would grow exponentially in $N$ . Non-trivially, Nimbus finds that just $3$ interaction orders are sufficient to build competent manifolds, keeping the construction tractable at scale.
+•
+Functionally and locally weight-flat manifolds. When Nimbus is trained across vision and language domains, sampling from its manifold yields ensembles that degrade more gracefully than baselines under input and weight perturbations, with the largest gains in NLL and ECE, metrics that best capture predictive-distribution quality.
+•
+A deep learning instantiation of flexible neural degeneracy.
+Just as a neural circuit uses localized mechanisms to acquire new competencies in high-dimensional space without catastrophic overwriting (i.e., flexible degeneracy), a specialist can smoothly accumulate new task competencies on Nimbus ’s manifold while small synaptic perturbations on the same manifold yield functionally equivalent yet differently configured models. Our work fundamentally unifies neural degeneracy with mode connectivity and model merging, consequently recasting degeneracy from low-dimensional surfaces to high-dimensional volumes.
+2 How do we construct a Bézier manifold between models?
+2.1 Preliminaries
+We are given $N$ models $\{f_{\theta_{i}}\}_{i=1}^{N}$ that share a single
+architecture $f_{\theta}$ and have been trained independently on different tasks
+$\{\mathcal{T}_{i}\}_{i=1}^{N}$ with independent arbitrary initializations.
+Our goal is to construct a single parameter map $\theta:\Delta^{N-1}\to\mathbb{R}^{|\theta|}$ , where $\Delta^{N-1}$ is the $(N-1)$ -simplex ( $\Delta^{N-1}=\{\bm{w}\in\mathbb{R}^{N}:w_{i}\geq 0,\sum_{i=1}^{N}w_{i}=1\}$ ), such that $\theta(\bm{w})$ at any mixing weight $\bm{w}\in\Delta^{N-1}$ yields a model that performs well on the combination of tasks corresponding to the nonzero entries of $\bm{w}$ . Specifically, this demands that the vertices $\bm{e}_{i}$ of the simplex $\Delta$ are recovered exactly, i.e., $\theta(\bm{w}=\bm{e}_{i})=\theta_{i}$ , and that interior $\bm{w}$ yields models that behave like genuine multi-task models rather than naive parameter averages.
+Model soups and linear mode connectivity  [ 23 , 4 ] typically employ a linear combination of weights (i.e., the parameter map $\theta(\bm{w})=\sum_{i}w_{i}\theta_{i}$ ). However, when tasks are disjointly defined and models are free to start from arbitrary initializations, linear combinations are insufficient due to conflicting features and neuron asymmetries (Fig.  2 a). Given this practical constraint, we seek to construct parameter maps through nonlinear combinations of model weights to answer whether such a low-loss manifold spanning specialist models can be constructed automatically (Fig.  2 b).
+2.2 Bézier manifolds
+We consider an $N$ -variate, $d$ -degree Bézier surface as our natural starting point. Such a manifold is typically written in the form of:
+$\textstyle\theta(\bm{w})=\sum_{|\bm{\alpha}|=d}b_{\bm{\alpha}}^{d}(\bm{w})P_{\bm{\alpha}},\quad b_{\bm{\alpha}}^{d}=\frac{d!}{\alpha_{1}!\alpha_{2}!~\text{...}~\alpha_{N}!}\prod_{i=1}^{N}w_{i}^{\alpha_{i}}$
+(1)
+where $\bm{\alpha}$ is a multi-index that iterates over all interaction terms on the $(N-1)$ -simplex, $b_{\bm{\alpha}}^{d}$ are the Bernstein basis polynomials, and $P_{\bm{\alpha}}$ are the Bézier (or Bernstein) coefficients (conventionally referred to in mathematical literature as “control points”). We note that when $\bm{\alpha}=d\bm{e}_{i}$ for unit basis vector $\bm{e}_{i}\in\mathbb{R}^{N}$ , $P_{\bm{\alpha}}=\theta_{i}$ is the original $i$ -th vertex model exactly. We can reinterpret Eq.  1 as a linear combination of vertex models plus additive correction terms applied to each face of the simplex (see Supp. Sec.  for an expanded proof).
+$\textstyle\theta(\bm{w})=\sum_{i=1}^{N}w_{i}\theta_{i}+\sum_{|\bm{\alpha}|=d}b_{\bm{\alpha}}^{d}(\bm{w})\,\tilde{P}_{\bm{\alpha}},\qquad\tilde{P}_{\bm{\alpha}}:=P_{\bm{\alpha}}-\sum_{i=1}^{N}\frac{\alpha_{i}}{d}\theta_{i}.$
+(2)
+Here, $\tilde{P}_{\bm{\alpha}}$ is the residual Bernstein coefficient after subtracting the affine interpolation of the vertex models. If $N=3$ , for instance, these corrections are added to the three pairwise edges and the single $2$ -face of the $\{\theta_{0},\theta_{1},\theta_{2}\}$ triangle.
+2.3 Learnable corrections on a Bézier manifold
+Our method falls directly out of Eq.  2 given a specific choice of $b_{\bm{\alpha}}^{d}$ and learnable $\tilde{P}_{\bm{\alpha}}$ , where $|\tilde{P}_{\bm{\alpha}}|=|\theta|$ . We use $\tilde{b}_{\bm{\alpha}}^{d}=\frac{b_{\bm{\alpha}}^{d}(\bm{w})}{b_{\bm{\alpha}}^{d}(\frac{\bm{\alpha}}{d})}=\prod_{i}\left(\frac{dw_{i}}{\alpha_{i}}\right)^{\alpha_{i}}$ , which is normalized by the maximum value that the Bernstein basis polynomial can take under the function $\bm{w}\mapsto\prod_{i}(w_{i})^{\alpha_{i}}$ .
+We model $\tilde{P}_{\bm{\alpha}}$ by trying to strike the right balance between maximizing expressivity and minimizing space complexity. If we take Eq.  2 as is, then the number of $\tilde{P}_{\bm{\alpha}}$ parameters is exorbitantly high and scales as $\mathcal{O}\left(|\theta|\cdot\binom{N+d-1}{d}\right)=\mathcal{O}\left(|\theta|\cdot{d^{N-1}}\right)$ .
+First, we restrict $\bm{\alpha}\in\{0,1\}^{N}$ to shrink the per-degree basis from $\binom{N+d-1}{d}$ to $\binom{N}{d}$ , eliminating self- and cross-interaction terms (e.g., $w_{i}^{2}$ and $w_{i}^{2}w_{j}$ ) that do not add considerable expressivity beyond the linear term (i.e., $\sum_{i}w_{i}\theta_{i}$ ) and multilinear terms (e.g., $w_{i}w_{j}$ ). As a consequence, the highest interaction order is capped at $N$ . Second, given this ceiling, we choose which interaction orders we require from $\{2,...,N\}$ instead of operating with a fixed degree $d$ . Third, we share $\tilde{P}_{\bm{\alpha}}$ for all interaction terms within a single degree. These decisions not only collapse the parameter count to $\mathcal{O}\left(|\theta|\cdot|\mathcal{D}|\right)$ , independent of $d$ , but also impose a permutation symmetry across vertex models at each interaction order (Fig.  2 c). This symmetry crucially encodes the prior that the order of an interaction matters but the identity of which vertices participate at that order does not.
+Further discussion of these design choices is included in Supp. Sec.  .
+Taken together, we turn Eq.  2 into:
+$\textstyle\theta(\bm{w})=\sum_{i=1}^{N}w_{i}\theta_{i}+\sum_{r\in\mathcal{D}}~\sum_{\begin{subarray}{c}\bm{\alpha}\in\{0,1\}^{N}\\
+|\bm{\alpha}|=r\end{subarray}}\tilde{b}_{\bm{\alpha}}^{r}(\bm{w})\,\tilde{P}_{r}.$
+(3)
+Geometrically, this construction iterates through faces of the simplex by dimension: each $r\in\mathcal{D}$ contributes a correction supported on the $(r-1)$ -faces of $\Delta^{N-1}$ . Therefore, $\mathcal{D}$ ultimately selects which face dimensions carry learnable structure. For an $N$ -vertex Bézier manifold, we found that $\mathcal{D}=\{2,N-1,N\}$ was sufficient to capture the salient interactions between all vertices as this included both the dominant and highest-order interactions. Because $|\mathcal{D}|\leq 3$ , the parameter count ultimately reduces to $\mathcal{O}\left(|\theta|\right)$ , independent of both $d$ and $N$ . In-depth ablations of each $r\in\mathcal{D}$ are included in Supp. Sec.  .
+2.4 Algorithm
+In practice, we augment the parameter map of ( 3 ) with one learnable scalar gate per degree, $g_{r}\in\mathbb{R}$ for $r\in\mathcal{D}$ , that multiplicatively rescales each correction:
+$\textstyle\theta(\bm{w})=\sum_{i=1}^{N}w_{i}\,\theta_{i}+\sum_{r\in\mathcal{D}}e^{g_{r}}\sum_{\begin{subarray}{c}\bm{\alpha}\in\{0,1\}^{N}\\
+|\bm{\alpha}|=r\end{subarray}}\tilde{b}_{\bm{\alpha}}^{r}(\bm{w})\,\tilde{P}_{r}.$
+(4)
+Gates are initialized to $0$ (so $e^{g_{r}}=1$ ) and provide a small, cheap handle for calibrating each correction’s magnitude once the correction for a degree has been learned. We train Nimbus in two phases: Phase 1 fits the correction terms $\{\tilde{P}_{r}\}$ while Phase 2 freezes these corrections and tunes only the gates. The original $\{\theta_{i}\}$ always remain frozen. The full pseudocode is outlined in Supp. Sec.  , but we include a summary here:
+Phase 1: low-to-high degree hierarchical training.
+We take inspiration from  Kobayashi et al. [30] , which proposes fitting optimization problems on a simplex from lower faces to higher faces. We therefore fit our correction terms in increasing order of degree. Additionally, when training a particular correction, the gates of all previous degrees are unfrozen for joint refinement.
+Each step draws one minibatch per task and samples a small subset of degree- $r$ faces. On each face, we sample a set of $\bm{w}$ from a $50:50$ mixture of $\mathrm{Dirichlet}(r\cdot\mathbf{1}_{r})$ and $\mathrm{Dirichlet}(\mathbf{1}_{r})$ . The first term puts its mass at each face’s center (where the interaction we are correcting has the highest mass), while the second term spreads samples across the rest of the face, including near its lower-dimensional edges.
+Weighting the $\mathrm{Dirichlet}$ terms equally trains each degree across its entire face, ensuring correction tensors neither overfit the face center nor ignore the boundaries where they must blend smoothly into fixed lower-order edge residuals.
+On each sampled $\theta\left({\bm{w}}\right)$ , we minimize a cross-entropy loss on the combined labels from the tasks on the face, plus a KL-divergence to each task’s vertex model evaluated on that task’s own data.
+Phase 2: gate calibration.
+We freeze all correction terms and only train the gates $\{g_{r}\}$ . We sample a set of $\bm{w}$ uniformly across degrees $r\in\mathcal{D}$ and uniformly among all faces within each degree. On the pooled data of all tasks across the sampled faces, we minimize the mean (i) cross-entropy of the averaged logits, (ii) NLL of the averaged probabilities, and (iii) KL-divergence to each task’s vertex model evaluated on that task’s own data.
+We ablate these design choices in Supp. Sec.  and conclude that Nimbus ’s shared-by-degree corrections (covering pairwise and highest-order interactions), KL distillation losses, and Phase 2 training all contribute to a uniformly low-loss manifold.
+3 Experimental results
+3.1 Tasks and architectures
+We evaluate Nimbus across both vision and language modalities.
+ConvNeXt.
+For vision tasks, we train separate, randomly initialized ConvNeXt models  [ 31 ] on subsets of CIFAR-100  [ 32 ] , where each task consists of $10$ disjoint classes selected under a fixed random permutation across $10N$ total classes ( $N\in\{3,5,7,10\}$ ). All models have a $10N$ -node output head. The $|\mathcal{D}|\leq 3$ correction tensors $\tilde{P}_{r}$ use the same architecture.
+ViT-B/32.
+We additionally consider the ViT-B/32 vision encoder from OpenAI CLIP  [ 33 ] , a large-scale vision transformer ( $32\times 32$ patch size, $224\times 224$ input image size, and approximately $87.5$ M parameters) that was jointly pre-trained with a transformer text encoder on roughly $400$ M image-text pairs. We fine-tune separate, pre-trained ViT-B/32 models via LoRA  [ 34 ] (rank $=64$ , applied only to the attention projections and MLPs) on $N=8$ vision tasks discussed in Task Arithmetic  [ 24 ] , which include MNIST (digits), SVHN (digits), GTSRB (traffic signs), DTD (perceptual textures), EuroSAT (satellite imagery), Cars, RESISC45 (satellite imagery), and SUN397 (naturalistic scenes). The $|\mathcal{D}|=3$ correction tensors $\tilde{P}_{r}$ use the same architecture and are optimized similarly with LoRA under the same setting.
+To perform zero-shot classification, we replace the final linear layer with class embeddings generated by CLIP’s text encoder using task-specific prompt templates. Given an input image, the vision encoder extracts a feature vector, and the model assigns the class label whose normalized text embedding ( $512$ -dim) yields the highest cosine similarity with the image feature.
+nanoGPT.
+For language, we train separate, randomly initialized nanoGPT models  [ 35 ] on $N=7$ different pieces of text, which include Early Modern English (Shakespeare, the KJV, Milton, Jonson, and other in-period authors) from Project Gutenberg  [ 36 ] , WikiText-103  [ 37 ] , TinyStories  [ 38 ] , Python source code (CPython stdlib  [ 39 ] and CodeParrot  [ 40 ] ), arXiv papers  [ 41 ] , U.S. legal text (Pile of Law  [ 42 ] , English-only subsets), and French/German literature (Project Gutenberg  [ 36 ] ). All domains are tokenized with a shared $2048$ -token BPE vocabulary ( $2048$ -node output head) fit on a concatenation of the corpora. The $|\mathcal{D}|=3$ correction tensors $\tilde{P}_{r}$ use the same architecture.
+Hyperparameters, experimental settings, and code are given in Supp. Sec.  A.1 .
+3.2 Nimbus admits flat functional manifolds
+We begin by considering Nimbus instantiated as ConvNeXt ( $N=3$ , $\mathcal{D}=\{2,3\}$ ) and visualize the loss manifold induced by Nimbus over $\Delta^{2}$ , where vertices of the triangle are given by the $3$ task specialists and mixing weight $\bm{w}\in\Delta^{2}$ refers to points in this triangle. Fig.  3 a demonstrates that naive linear interpolation across these specialists encounters high-loss barriers, while Nimbus is uniformly low in NLL loss despite models starting from different initializations and learning entirely different tasks. As $\bm{w}$ approaches a particular vertex, we also recover that vertex and its task performance through our parameter map $\theta(\bm{w})$ .
+Remarkably, building manifolds through Nimbus demonstrates that it suffices to move a small synaptic distance from any vertex towards the centroid of the manifold in order to access an infinite set of competent solutions. We can validate this theory by tracing and averaging the loss along $N$ different “rays”, each starting from a vertex and moving toward the manifold centroid (see Fig.  3 b). Distance along each ray is measured in Euclidean parameter space and normalized by the mean pairwise inter-expert distance. While the multi-task NLL loss near any one expert is $\approx 10.0$ ( $\approx 3.4$ is chance), moving roughly half an inter-expert distance along Nimbus ’s manifold collapses the loss to $\approx 1.0$ . The average loss across these rays then stays in a broad, flat low-loss basin all the way across the interior. By contrast, the linear weight-average crosses many high-loss barriers, reaching a multi-task NLL of $\approx 4.0$ near the interpolation centroid.
+Fig.  3 c demonstrates functional flatness through uniformly high top-3 and top-5 accuracy and uniformly low ECE, indicating that any convex combination of specialists (plus learned corrections) yields a competent merged multi-task model. Even when Nimbus is optimized over $N=4$ specialists, the low-loss volume visualized as a $\Delta^{3}$ tetrahedron is bounded by lower-dimensional surfaces, each of which effectively merges subsets of specialist models (see Fig.  3 d). Thus, faces of the tetrahedron correspond to unique sets of $N=3$ tasks that are also uniformly low in NLL loss. Despite a simplex face count that grows exponentially (here, $\binom{4}{4}+\binom{4}{3}+\binom{4}{2}+\binom{4}{1}=15$ ), we conclude that a small number of correction tensors shared per order ( $|\mathcal{D}|=|\{2,3,4\}|=3$ ) suffices to populate the simplex with competent models.
+Figure 3:
+The Bézier manifold induced by Nimbus is flat in loss.
+a. Each point in the triangle heatmap corresponds to a mixing weight $\bm{w}\in\Delta^{2}$ . For ConvNeXt ( $N=3$ , $\mathcal{D}=\{2,3\}$ ), linear connectivity between $3$ disjoint models crosses many high-loss barriers, while Nimbus is uniformly low in NLL loss (lower is better). NLL $\approx 3.4$ is chance.
+b. We can compare the linear paths towards the vertex average and the paths towards Nimbus ’s centroid starting from any vertex. After moving roughly half an inter-expert distance, linear interpolation produces poorly functioning models while the path along Nimbus ’s manifold yields access to an infinite set of highly competent solutions.
+c. Top-3 and top-5 accuracy (higher is better) stay uniformly high across the interior, while ECE (lower is better) stays uniformly low, indicating that any convex combination of specialists (plus learned corrections) yields a competent merged multi-task model.
+d. Even when Nimbus is optimized over $N=4$ specialists, the low-loss $\Delta^{3}$ tetrahedron is bounded by lower-dimensional surfaces, each of which effectively merges subsets of specialist models. We visualize here two unique sets of $N=3$ tasks as two faces of the tetrahedron. NLL $\approx 3.7$ is chance.
+3.3 Ensembling with Nimbus
+Nimbus ’s manifold admits a continuum of models, so we can use it for ensembling under both logit and softmax averaging. Under both rules, we fix a sampling budget split approximately equally across $r\in\mathcal{D}$ , then uniformly across the faces within each degree, with weights drawn from a Dirichlet over the vertices of each sampled face.
+Fig.  4 compares Nimbus against a baseline ensemble of $|\mathcal{D}|$ arbitrarily initialized jointly trained models, each trained over all tasks. For simplicity, we report logit ensembling here and include full results (softmax ensembling, raw parameter averaging) in Supp. Sec.  along with further discussion on the differences between the ensembling rules. On logit ensembling, Nimbus crucially achieves lower NLL on every task across ConvNeXt ( $N=7$ ), ViT-B/32 ( $N=8$ ), and nanoGPT ( $N=7$ ), and is comparably well-calibrated.
+Figure 4:
+Per-task metrics for ensembling on Nimbus ’s manifold versus an ensemble of jointly trained models.
+a. ConvNeXt ( $N=7$ ), b. ViT-B/32 ( $N=8$ ), and c. nanoGPT ( $N=7$ ) per-task metrics such as top-3 accuracy (higher is better), NLL (lower is better), and ECE (lower is better) under logit ensembling for Nimbus (purple) versus a baseline ensemble of jointly trained models (orange). Nimbus achieves lower NLL and comparable or higher top-3 accuracy than the baseline on every task in all settings and is well-calibrated under logit ensembling.
+3.4 Nimbus demonstrates robustness under input and weight perturbations
+Next, we evaluate Nimbus under distribution shifts simulated by input and weight perturbations, which probe functional and synaptic weight flatness, respectively.
+We compare against three baselines matched to Nimbus on both total learnable parameters and total training compute, under progressively more conservative accounting of what a practitioner is responsible for (see Supp. Sec.  for a rigorous treatment of this topic). The first is an ensemble of $|\mathcal{D}|$ models fine-tuned jointly on all tasks, splitting Nimbus ’s budget evenly among them. The second charges Nimbus for the cost of training its $N$ vertices as well, expanding the ensemble to $|\mathcal{D}|+N$ models at the same per-model budget (effectively $\frac{N}{|\mathcal{D}|}\times$ more compute). The third assumes the practitioner does not want to ensemble at all and thus trains a single joint model with $2\times$ the compute and $2\times$ the parameters of Nimbus (effectively $4\times$ the compute). Additional baselines such as linear interpolation, ASAM, SWA, PCGrad, Fisher Merging, TIES Merging, and Task Arithmetic  [ 29 , 28 , 26 , 13 , 15 , 24 ] are included with the full results in Supp. Sec.  ; Nimbus outperforms each substantially.
+Input perturbations.
+Within the vision modality, we perturb input images with additive Gaussian noise of magnitude $\varepsilon$ relative to the $\ell_{2}$ -norm of each test image (see Fig.  5 a).
+Within the language modality, we randomly substitute each input token with probability $p\in[0,1]$ (see Fig.  5 b).
+Figure 5:
+Input corruption for vision and language experiments.
+a. Sample image tasks for ViT-B/32 experiments. Gaussian noise of magnitude $\varepsilon\in\{0.0,0.05,0.1,0.2,0.3,0.5,0.75,1.0\}$ relative to each image’s $\ell_{2}$ -norm is added.
+b. Sample text tasks for nanoGPT experiments. Input tokens are independently replaced with a uniform random token from the BPE vocabulary with probability $p\in\{0.0,0.05,0.1,0.25,0.5,0.75,1.0\}$ . Corrupted tokens are highlighted in red.
+Relative to every compute-matched and extra-compute baseline, Nimbus instantiated as ConvNeXt and ViT degrades more gracefully, with the largest gaps in NLL and ECE (see Fig.  6 a–b). On language modeling, Nimbus is comparable to or better than the baselines while achieving superior calibration (see Fig.  6 c). Nimbus thus produces a more functionally flat manifold than baselines, crucially without any explicit optimization for functional flatness.
+Figure 6:
+Nimbus is more robust to input perturbations than baselines.
+a. ConvNeXt ( $N=7$ ), b. ViT-B/32 ( $N=8$ ), and c. nanoGPT ( $N=7$ ) robustness to input perturbations under logit ensembling for metrics such as top-3 accuracy (higher is better), NLL (lower is better), and ECE (lower is better). We compare between Nimbus (purple) versus a baseline ensemble of $|\mathcal{D}|$ jointly trained models (orange) and $|\mathcal{D}|+N$ jointly trained models (green), and versus a single jointly trained model with $4\times$ the effective compute (gold) as Nimbus (only computationally feasible to run for ConvNeXt). Nimbus finds a more functionally flat manifold than baselines.
+Weight perturbations.
+Across all modalities, we perturb model weights with additive Gaussian noise of magnitude $\varepsilon$ relative to the $\ell_{2}$ -norm of the full model.
+We again compare Nimbus against every compute-matched and extra-compute baseline, and find that on ConvNeXt and nanoGPT, Nimbus degrades significantly more gracefully, with the largest gaps in NLL and ECE (see Fig.  7 a, c). Nimbus even outperforms ASAM, which is explicitly optimized for finding weight-flat minima (see Supp. Sec.  ).
+On ViT-B/32, Nimbus is comparable to or better than the baselines for varying levels of weight noise (see Fig.  7 b).
+We include a sensitivity analysis of our input and weight robustness experiments in Supp. Sec.  .
+Figure 7:
+Nimbus is more robust to weight perturbations than baselines.
+a. ConvNeXt ( $N=7$ ), b. ViT-B/32 ( $N=8$ ), and c. nanoGPT ( $N=7$ ) robustness to weight perturbations under logit ensembling for metrics such as top-3 accuracy (higher is better), NLL (lower is better), and ECE (lower is better).
+Weight perturbations are additive Gaussian noise $\varepsilon$ relative to the norm of the model’s own weights.
+We compare between Nimbus (purple) versus a baseline ensemble of $|\mathcal{D}|$ jointly trained models (orange) and $|\mathcal{D}|+N$ jointly trained models (green), and versus a single jointly trained model with $4\times$ the effective compute (gold) as Nimbus (only computationally feasible to run for ConvNeXt). Nimbus finds a more weight-flat manifold than baselines.
+4 Discussion and future work
+Nimbus as a manifold learning framework for merging and ensembling.
+Where prior connectivity work links specialists by one-dimensional paths or two-dimensional sheets between a handful of same-objective networks, Nimbus shows that an $(N-1)$ -dimensional manifold of uniformly low loss exists between $N$ disjointly trained ones, effectively reframing model merging as a traversable geometry instead of producing a single solution. As a consequence, the explicit manifolds that Nimbus builds are also superior for robustness through arbitrarily large ensembles.
+As we show, our method naturally extends to post-training of transformer models. Since fine-tuned specialists share a pre-training recipe, the linear sum $\sum_{i}w_{i}\theta_{i}$ naturally lies close to a competent initialization, so the correction terms need only repair residual interference rather than resolve systemic neuron asymmetries.
+A potential future direction is utilizing only the KL term in Algorithm  ’s objective; eliminating the cross-entropy weight would test how much of the manifold’s behavior can be carried through distillation alone, extending Nimbus to regimes where source labels are scarce or unavailable.
+A neural reading of the framework.
+The vertices $\{\theta_{i}\}$ map naturally onto specialized neural pathways.
+Biology realizes flexible degeneracy through localized mechanisms such as dendritic compartmentalization  [ 8 , 7 ] , synaptic clustering  [ 9 , 10 , 11 ] , and the activation of silent synapses  [ 12 ] , all of which adapt circuit computation without overwriting existing pathways.
+Nimbus approaches this problem through a deep learning lens.
+Just as specialized circuits undergo structural changes to accumulate new capabilities, specialist models at the vertices of Nimbus ’s manifold move away from boundaries to smoothly accumulate new task competencies.
+Since a continuous family of models lies on the high-dimensional manifold induced by Nimbus , a small synaptic perturbation can reach equally competent configurations with a minimal metabolic cost of synaptic change.
+Our work fundamentally unifies concepts from neural degeneracy with mode connectivity and model merging, yielding a deep learning framework for flexible degeneracy.
+This flexible degeneracy appears in both vision and language tasks, as Nimbus is both functionally and locally weight-flat, with nearby points on the high-dimensional manifold close in parameter space and matched in behavior.
+Limitations.
+While Nimbus is quite performant in a within-modality heterogeneous setting (ViT fine-tuning tasks are visually unrelated domains), we have yet to test Nimbus in a truly cross-modal setting, such as across language and vision simultaneously.
+Additionally, we are still searching for a core theoretical explanation of why or when constructing such a Nimbus manifold is possible among arbitrary models.
+Acknowledgements
+AI would like to thank Cynthia Rais, Raul Mojica Soto-Albors, Courtney Yaeger, and Akhilan Boopathy for invaluable help in figure making and for very useful scientific discussions. AI was supported by the MathWorks Graduate Research Fellowship.
+SC acknowledges support of the Department of Atomic Energy, Government of India, under Project No. RTI4001, the Murty Science Fellowship, and the Centre for Artificial Learning and Intelligence for Biological Research and Education, ICTS-TIFR.
+References
+[1]
+G. Tononi, O. Sporns, and G. M. Edelman (1999)
+Measures of degeneracy and redundancy in biological networks .
+Proceedings of the National Academy of Sciences 96 ( 6 ), pp. 3257–3262 .
+Cited by: §1 .
+[2]
+T. Garipov, P. Izmailov, D. Podoprikhin, D. P. Vetrov, and A. G. Wilson (2018)
+Loss surfaces, mode connectivity, and fast ensembling of dnns .
+Advances in neural information processing systems 31 .
+Cited by: §1.1 ,
+§1 .
+[3]
+F. Draxler, K. Veschgini, M. Salmhofer, and F. Hamprecht (2018)
+Essentially no barriers in neural network energy landscape .
+In International conference on machine learning ,
+pp. 1309–1318 .
+Cited by: §1.1 ,
+§1 .
+[4]
+J. Frankle, G. K. Dziugaite, D. Roy, and M. Carbin (2020)
+Linear mode connectivity and the lottery ticket hypothesis .
+In International conference on machine learning ,
+pp. 3259–3269 .
+Cited by: §1 ,
+§2.1 .
+[5]
+J. Ren, P. Chen, and R. Wang (2025)
+Revisiting mode connectivity in neural networks with bezier surface. .
+In ICLR ,
+Cited by: §1.1 ,
+§1 .
+[6]
+G. Benton, W. Maddox, S. Lotfi, and A. G. G. Wilson (2021)
+Loss surface simplexes for mode connecting volumes and fast ensembling .
+In International Conference on Machine Learning ,
+pp. 769–779 .
+Cited by: §1.1 ,
+§1 .
+[7]
+J. C. Magee and C. Grienberger (2020)
+Synaptic plasticity forms and functions .
+Annual review of neuroscience 43 ( 1 ), pp. 95–117 .
+Cited by: §1 ,
+§4 .
+[8]
+Y. Otor, S. Achvat, N. Cermak, H. Benisty, M. Abboud, O. Barak, Y. Schiller, A. Poleg-Polsky, and J. Schiller (2022)
+Dynamic compartmental computations in tuft dendrites of layer 5 neurons during motor behavior .
+Science 376 ( 6590 ), pp. 267–275 .
+Cited by: §1 ,
+§4 .
+[9]
+J. P. Weber, B. K. Andrásfalvy, M. Polito, Á. Magó, B. B. Ujfalussy, and J. K. Makara (2016)
+Location-dependent synaptic plasticity rules by dendritic spine cooperativity .
+Nature communications 7 ( 1 ), pp. 11380 .
+Cited by: §1 ,
+§4 .
+[10]
+N. G. Hedrick, Z. Lu, E. Bushong, S. Singhi, P. Nguyen, Y. Magaña, S. Jilani, B. K. Lim, M. Ellisman, and T. Komiyama (2022)
+Learning binds new inputs into functional synaptic clusters via spinogenesis .
+Nature neuroscience 25 ( 6 ), pp. 726–737 .
+Cited by: §1 ,
+§4 .
+[11]
+N. G. Hedrick, W. J. Wright, and T. Komiyama (2024)
+Local and global predictors of synapse elimination during motor learning .
+Science Advances 10 ( 11 ), pp. eadk0540 .
+Cited by: §1 ,
+§4 .
+[12]
+D. Vardalaki, C. E. Yaeger, and M. T. Harnett (2025)
+Silent synapses in the adult brain .
+Annual Review of Neuroscience 48 .
+Cited by: §1 ,
+§4 .
+[13]
+M. S. Matena and C. A. Raffel (2022)
+Merging models with fisher-weighted averaging .
+Advances in Neural Information Processing Systems 35 , pp. 17703–17716 .
+Cited by: §1.1 ,
+§1 ,
+§3.4 .
+[14]
+X. Jin, X. Ren, D. Preotiuc-Pietro, and P. Cheng (2022)
+Dataless knowledge fusion by merging weights of language models .
+arXiv preprint arXiv:2212.09849 .
+Cited by: §1.1 ,
+§1 .
+[15]
+P. Yadav, D. Tam, L. Choshen, C. A. Raffel, and M. Bansal (2023)
+Ties-merging: resolving interference when merging models .
+Advances in neural information processing systems 36 , pp. 7093–7115 .
+Cited by: §1.1 ,
+§1 ,
+§3.4 .
+[16]
+G. Stoica, D. Bolya, J. Bjorner, P. Ramesh, T. Hearn, and J. Hoffman (2023)
+Zipit! merging models from different tasks without training .
+arXiv preprint arXiv:2305.03053 .
+Cited by: §1.1 ,
+§1 .
+[17]
+E. Yang, Z. Wang, L. Shen, S. Liu, G. Guo, X. Wang, and D. Tao (2023)
+Adamerging: adaptive model merging for multi-task learning .
+arXiv preprint arXiv:2310.02575 .
+Cited by: §1.1 ,
+§1 .
+[18]
+C. Guo, G. Pleiss, Y. Sun, and K. Q. Weinberger (2017)
+On calibration of modern neural networks .
+In International conference on machine learning ,
+pp. 1321–1330 .
+Cited by: §1 .
+[19]
+Y. Ovadia, E. Fertig, J. Ren, Z. Nado, D. Sculley, S. Nowozin, J. Dillon, B. Lakshminarayanan, and J. Snoek (2019)
+Can you trust your model’s uncertainty? evaluating predictive uncertainty under dataset shift .
+Advances in neural information processing systems 32 .
+Cited by: §1.1 ,
+§1 .
+[20]
+S. K. Ainsworth, J. Hayase, and S. Srinivasa (2022)
+Git re-basin: merging models modulo permutation symmetries .
+arXiv preprint arXiv:2209.04836 .
+Cited by: §1.1 ,
+§1.1 .
+[21]
+Q. Nguyen (2019)
+On connected sublevel sets in deep learning .
+In International conference on machine learning ,
+pp. 4790–4799 .
+Cited by: §1.1 .
+[22]
+Z. Zhou, Y. Yang, X. Yang, J. Yan, and W. Hu (2023)
+Going beyond linear mode connectivity: the layerwise linear feature connectivity .
+Advances in neural information processing systems 36 , pp. 60853–60877 .
+Cited by: §1.1 .
+[23]
+M. Wortsman, G. Ilharco, S. Y. Gadre, R. Roelofs, R. Gontijo-Lopes, A. S. Morcos, H. Namkoong, A. Farhadi, Y. Carmon, S. Kornblith, et al. (2022)
+Model soups: averaging weights of multiple fine-tuned models improves accuracy without increasing inference time .
+In International conference on machine learning ,
+pp. 23965–23998 .
+Cited by: §1.1 ,
+§2.1 .
+[24]
+G. Ilharco, M. T. Ribeiro, M. Wortsman, S. Gururangan, L. Schmidt, H. Hajishirzi, and A. Farhadi (2022)
+Editing models with task arithmetic .
+arXiv preprint arXiv:2212.04089 .
+Cited by: §1.1 ,
+§3.1 ,
+§3.4 .
+[25]
+L. Yu, B. Yu, H. Yu, F. Huang, and Y. Li (2024)
+Language models are super mario: absorbing abilities from homologous models as a free lunch .
+In Forty-first International Conference on Machine Learning ,
+Cited by: §1.1 .
+[26]
+T. Yu, S. Kumar, A. Gupta, S. Levine, K. Hausman, and C. Finn (2020)
+Gradient surgery for multi-task learning .
+Advances in neural information processing systems 33 , pp. 5824–5836 .
+Cited by: §1.1 ,
+§3.4 .
+[27]
+B. Lakshminarayanan, A. Pritzel, and C. Blundell (2017)
+Simple and scalable predictive uncertainty estimation using deep ensembles .
+Advances in neural information processing systems 30 .
+Cited by: §1.1 .
+[28]
+P. Izmailov, D. Podoprikhin, T. Garipov, D. Vetrov, and A. G. Wilson (2018)
+Averaging weights leads to wider optima and better generalization .
+arXiv preprint arXiv:1803.05407 .
+Cited by: §1.1 ,
+§3.4 .
+[29]
+J. Kwon, J. Kim, H. Park, and I. K. Choi (2021)
+Asam: adaptive sharpness-aware minimization for scale-invariant learning of deep neural networks .
+In International conference on machine learning ,
+pp. 5905–5914 .
+Cited by: §1.1 ,
+§3.4 .
+[30]
+K. Kobayashi, N. Hamada, A. Sannai, A. Tanaka, K. Bannai, and M. Sugiyama (2019)
+Bézier simplex fitting: describing pareto fronts of simplicial problems with small samples in multi-objective optimization .
+In Proceedings of the AAAI Conference on Artificial Intelligence ,
+Vol. 33 , pp. 2304–2313 .
+Cited by: §2.4 .
+[31]
+Z. Liu, H. Mao, C. Wu, C. Feichtenhofer, T. Darrell, and S. Xie (2022)
+A convnet for the 2020s .
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition ,
+pp. 11976–11986 .
+Cited by: §3.1 .
+[32]
+A. Krizhevsky G. Hinton et al. (2009)
+Learning multiple layers of features from tiny images .
+Cited by: §3.1 .
+[33]
+A. Radford, J. W. Kim, C. Hallacy, A. Ramesh, G. Goh, S. Agarwal, G. Sastry, A. Askell, P. Mishkin, J. Clark, G. Krueger, and I. Sutskever (2021)
+Learning transferable visual models from natural language supervision .
+In Proceedings of the 38th International Conference on Machine Learning , M. Meila and T. Zhang (Eds.) ,
+Proceedings of Machine Learning Research , Vol. 139 , pp. 8748–8763 .
+External Links: Link
+Cited by: §3.1 .
+[34]
+E. J. Hu, Y. Shen, P. Wallis, Z. Allen-Zhu, Y. Li, S. Wang, L. Wang, and W. Chen (2021)
+Lora: low-rank adaptation of large language models .
+arXiv preprint arXiv:2106.09685 .
+Cited by: §3.1 .
+[35]
+A. Karpathy (2022)
+NanoGPT .
+GitHub .
+Note: https://github.com/karpathy/nanoGPT
+Cited by: §3.1 .
+[36]
+Project Gutenberg (2026)
+Project Gutenberg .
+Note: https://www.gutenberg.org Accessed: May 2, 2026
+Cited by: §3.1 .
+[37]
+S. Merity, C. Xiong, J. Bradbury, and R. Socher (2016)
+Pointer sentinel mixture models .
+arXiv preprint arXiv:1609.07843 .
+Cited by: §3.1 .
+[38]
+R. Eldan and Y. Li (2023)
+Tinystories: how small can language models be and still speak coherent english? .
+arXiv preprint arXiv:2305.07759 .
+Cited by: §3.1 .
+[39]
+CPython
+Note: Accessed: 2026-05-02
+External Links: Link
+Cited by: §3.1 .
+[40]
+CodeParrot (Hugging Face) (2022)
+CodeParrot: a cleaned Python code dataset .
+Note: https://huggingface.co/datasets/codeparrot/codeparrot-clean Accessed: 2026-05-02
+Cited by: §3.1 .
+[41]
+J. He, L. Wang, L. Liu, J. Feng, and H. Wu (2019)
+Long document classification from local word glimpses via recurrent attention learning .
+IEEE Access 7 , pp. 40707–40718 .
+External Links: Document
+Cited by: §3.1 .
+[42]
+P. Henderson, M. S. Krass, L. Zheng, N. Guha, C. D. Manning, D. Jurafsky, and D. E. Ho (2022)
+Pile of law: learning responsible data filtering from the law and a 256GB open-source legal dataset .
+In Advances in Neural Information Processing Systems (NeurIPS) ,
+Vol. 35 , pp. 29217–29234 .
+Cited by: §3.1 .
+Appendix A Experimental details
+A.1 Hyperparameters
+We include all the relevant hyperparameters from our experiments in Table  . Our code can be found at https://github.com/abhi-iyer/nimbus . All experiments were run on a single NVIDIA RTX 4090 GPU; in total, all experiments took about 10–12 hours to run.
+CIFAR-100
+ViT
+Language modeling
+\endfirsthead      Table  (continued)
+CIFAR-100
+ViT
+Language modeling
+\endhead          continued on next page
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues . We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion , and welcome developer contributions .
+We gratefully acknowledge support from our major funders ,
+member institutions , ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

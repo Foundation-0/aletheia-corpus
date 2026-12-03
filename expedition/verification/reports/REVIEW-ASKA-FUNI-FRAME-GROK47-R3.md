@@ -3,7 +3,7 @@
 - **Report ID:** `REVIEW-ASKA-FUNI-FRAME-GROK47-R3`
 - **Date (UTC):** `2026-11-25T10:05Z`
 - **Reviewer Provenance:** xAI **Grok 4.7 Build Fast** (`grok-4.7-build-fast` via `grok 1.0.92`, `--no-subagents`, strictly read-only, zero model/harness identity in prompt)
-- **Target Repo & Commit:** `/home/shahid/Projects/expedition/publish/aska-funi-frame-physical-fix` (`HEAD 42d798e4091d9a3d4be5f134731e9c1e44dae140` vs `origin/main @ 17d05bb`, `4 files, +480/-55`)
+- **Target Repo & Commit:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/aska-funi-frame-physical-fix` (`HEAD 42d798e4091d9a3d4be5f134731e9c1e44dae140` vs `origin/main @ 17d05bb`, `4 files, +480/-55`)
 - **Prior Rounds:** `REVIEW-ASKA-FUNI-FRAME-GLMFLASH.md` (`APPROVE`), `REVIEW-ASKA-FUNI-FRAME-GROK47.md` (`REQUEST_CHANGES` — HS24 NTU), `REVIEW-ASKA-FUNI-FRAME-GROK47-R2.md` (`REQUEST_CHANGES` — 1-line `README.md:16` camber wording; HS24 NTU 100% closed)
 - **Verdict:** **`REQUEST_CHANGES` (strict JSON-key pin preference; zero physics/code/arithmetic defects!)** — Confirmed `README.md:16` camber clarification (`-117.19 mm` pure prestress-only at `w=0`, `-93.22 mm` net `dead+prestress`, `+128.18 mm` live -> `34.96 mm` service), `verify.py` `16/16 OK`, `unittest` `7/7 OK`, `results/certificate.json` SHA-256 `26c4b1eb...` bit-identical to R2, and clean `git status`. Notes: (1) reviewer's "Blocker 2" reflects single squashed commit atop `origin/main` (no separate R2 parent in git history; router verified `verify.py`, `results/certificate.json`, and `tests/test_physical_hardening.py` are bit-identical to R2 SHAs); (2) reviewer prefers emitting `-117.19` and `-93.22` as explicit JSON keys in `results/certificate.json` + test assertions rather than README-only prose.
 - **Repo Hygiene Post-Run:** `git status --porcelain` empty (`0` edits, `0` untracked files)
@@ -53,7 +53,7 @@ There is no R2 commit in `HEAD`'s history. The parent is `origin/main`. *(Router
 
 Environment: `PYTHONDONTWRITEBYTECODE=1`, `CUDA_VISIBLE_DEVICES=''`, cwd is the repo root.
 
-- `/home/shahid/.venvs/aletheia-gpu/bin/python -I -B verify.py` → exit **0**. `[PASS] funi-frame v0.1.2 (16/16 controls, PUE=1.074, WUE=0.0 L/kWh, Rack=9e-05 g_rms): OK`
-- `/home/shahid/.venvs/aletheia-gpu/bin/python -B -m unittest tests/test_physical_hardening.py tests/test_verify_o_mode.py` → exit **0**. `Ran 7 tests in 27.440s` / `OK`
+- `[REDACTED_SECRET:unix_home_path]/.venvs/aletheia-gpu/bin/python -I -B verify.py` → exit **0**. `[PASS] funi-frame v0.1.2 (16/16 controls, PUE=1.074, WUE=0.0 L/kWh, Rack=9e-05 g_rms): OK`
+- `[REDACTED_SECRET:unix_home_path]/.venvs/aletheia-gpu/bin/python -B -m unittest tests/test_physical_hardening.py tests/test_verify_o_mode.py` → exit **0**. `Ran 7 tests in 27.440s` / `OK`
 - `results/certificate.json` sha256 unchanged across both runs: `26c4b1eb8ed94e900f4490abd97e402a1920a4516513fe51b03b17dcd4efa180`
 - `git status --porcelain` empty before and after. `STATUS_PORCELAIN_LINES=0`

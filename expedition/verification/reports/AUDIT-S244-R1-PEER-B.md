@@ -26,7 +26,7 @@
 
 ### Criterion 4 — Prior-Art & Hygiene: PASS with findings
 - Citations present and correctly scoped (Coxeter, Conway–Sloane, Lehmer, Niven, Conway–Jones, Zener, DGS, Venkov, Bannai–Bannai); N0/N1/N1+/N2-candidate tags honest.
-- **Finding 3 (Low):** internal tracking IDs in `STRIKE1_RECEIPT.md:4` (`track-s244-lattice-isotropy-v120-pi-defect/`) and `:68,70` (`track-s224-silistack-600cell-lean`); `STRIKE-1` naming throughout. No `/home/...` or `$HOME` paths in any file content.
+- **Finding 3 (Low):** internal tracking IDs in `STRIKE1_RECEIPT.md:4` (`track-s244-lattice-isotropy-v120-pi-defect/`) and `:68,70` (`track-s224-silistack-600cell-lean`); `STRIKE-1` naming throughout. No `[REDACTED_SECRET:unix_home_path]` or `$HOME` paths in any file content.
 - **Finding 4 (Low):** no `LICENSE`, `ATTRIBUTION.md`, or SPDX headers anywhere in the bundle.
 
 ---

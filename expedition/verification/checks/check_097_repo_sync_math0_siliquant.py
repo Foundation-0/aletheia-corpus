@@ -16,11 +16,11 @@ import re
 import subprocess
 import sys
 
-MATH0_REPO = pathlib.Path("/home/shahid/Projects/expedition/publish/math0-stream1")
-SILIQUANT_REPO = pathlib.Path("/home/shahid/Projects/expedition/publish/siliquant-stream1")
-COLLAB_SYNC = pathlib.Path("/home/shahid/Projects/expedition/symbiosis/stream/collab-sync")
-STREAM_S2 = pathlib.Path("/home/shahid/Projects/expedition/symbiosis/stream/track-s2-alpoge-deligne")
-STREAM_S5 = pathlib.Path("/home/shahid/Projects/expedition/symbiosis/stream/track-s5-generalised-si")
+MATH0_REPO = pathlib.Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/math0-stream1")
+SILIQUANT_REPO = pathlib.Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/siliquant-stream1")
+COLLAB_SYNC = pathlib.Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/stream/collab-sync")
+STREAM_S2 = pathlib.Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/stream/track-s2-alpoge-deligne")
+STREAM_S5 = pathlib.Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/stream/track-s5-generalised-si")
 
 EXPECTED_MATH0_HEAD = "d616b04027a29d1b452fcf5972205223065b28b2"
 EXPECTED_MATH0_BRANCH = "feat/stream-alpoge-deligne-and-generalised-si"

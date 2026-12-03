@@ -23,5 +23,5 @@ Required Actions:
    - `verification/AUDIT_LOG.md` (append Pass #104 Wave-33 Preregistration & `SOP-23` / `arXiv:2611.36584v1` entry with SHA-256 receipts).
 2. Refresh `epistemic_rag.sqlite` if an indexer script exists in `$HOME/Projects/expedition/tools/` (verify clean exit).
 3. Run the secret-scrubbed `aletheia-corpus` archival compiler (check `$HOME/Projects/expedition/publish/aletheia-corpus` or `tools/*corpus*`) with `3x -I --verify-only`, `sha256sum -c SHA256SUMS`, `SECRET_SCRUB_RECEIPT.json` (`0` secrets, `WEIGHTS=0`), and stage cleanly locally (DO NOT git push — coordinator will push standalone with `BypassSandbox: true`).
-4. Ensure ZERO raw unix home paths (`/home/...`), ZERO secrets, and ZERO model/vendor names in all updated public/archival files.
+4. Ensure ZERO raw unix home paths (`[REDACTED_SECRET:unix_home_path]`), ZERO secrets, and ZERO model/vendor names in all updated public/archival files.
 5. Write a concise receipt (<=25 lines) to `$HOME/Projects/expedition/scratch/EXT_PASS104_FOLD_RECEIPT.md` with updated file SHA-256s, RAG status, and `aletheia-corpus` verification status.

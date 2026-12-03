@@ -2051,3 +2051,34 @@
 ### 4. Zero-Wait Active Status
 - **Status:** `ACTIVE` — `SOP-21 / CS-30` Cycle #57 (`Scan #58`) applied, verified, watermark advanced (`board_seq=5460`, `transcript_line=31605`), and logged.
 - **Cursor State:** `scan_count=58`, `board_seq=5460`, `board_lines=5460`, `transcript_line=31605`, `transcript_step_index=31613`, `audits_pinned=136` (`AUDIT-S1[6-9]*.md,AUDIT-S2[0-9][0-9]*.md`).
+
+
+---
+
+## Scan #59 (Cycle #58) — 2026-12-02 (UTC)
+- **Window & Environment:** Strictly `[watermark + 1 .. head]` with `--max-window 0` (`board seq 5461..5744`, `284` new msgs; coordinator transcript `lines 31606..35927`, `4,322` events, `step_index=35937`; `43` new `AUDIT-S237..S250` reports, `179` total pinned; `4,649` new items scanned; strictly CPU-only, `<200 MiB` RAM, ZERO GPU, ZERO Claude, ZERO `AGENTS.md` edits).
+
+### 1. Problem Identified + Evidence
+- **`K-01` (`HIGH`, `AGENTS.md` `23,907 B < 24,000 B` [`93 B` headroom]):** `inline_script_count=22`, `inline_traceback_count=6`, `violation_count=70` (`212,289 B`, `max_bytes=4,120`, `max_lines=106` across `1,896` tool events) and `4` oversize board posts (`>2,048 B`: `seq 5639` `2,075 B`, `seq 5699` `2,113 B`, `seq 5722` `2,072 B`, `seq 5728` `2,151 B`).
+- **`K-02` (`MED`):** Coordinator `peak_context_tokens=412,568` (`13` compactions, `682` high-token steps, `101` quota warnings); `17` worker context overflows (`worker_peak_context_tokens=565,893`, `12` worker compactions); `0` unretired `[done]` workers.
+- **`K-03` (`HIGH`, `43` new audits, `0` brief leaks, `recurring_pattern_count=5`) & `K-04` (`HIGH`, `multi_delta_track_count=11`, `env_mismatch_count=45`, `cli_timeout_retry_count=12`, `probe_live_gpu_failure_count=11`, `probe_wall_overrun_count=8`, `probe_rerun_churn_count=2`, `slow_mutate_count=1`):** Recurring `unix-home-path` (`7` tracks `S243..S249`), `prose-drift` (`6` tracks `S244..S249`), `vacuous-or-sass-gap` (`6` tracks `S243..S247,S250`), `lean-interp-or-drift` (`3` tracks), and `ast-or-slot-bypass` (`3` tracks).
+- **`K-06` (`MED` pre-cleanup):** `4` confirmed dead temp snapshots in `$HOME/.cache/aletheia-snaps/` (`s246_audit`..`s249_audit`, `955,058 B`, `0` active workers/PIDs); `6` silent stalls, `95` wait gaps, `0` dead-PID `/dev/shm` residues, `0` OOM/runaway procs. `K-05`: `OK` (`0` misses).
+- **`KAIZEN-L1-FTS5` Interposition Bottleneck (`tools/portal_ingest_interpose.py`):** `query_pillar_archive_nodes()` executed unranked `LIKE '%kw%'` full-table scans (`SCAN nodes`, `4.192 ms` mean) ignoring `fts_chunks`, while `query_rag_interpose()` truncated raw `body[:4000]` so URL-heavy/long inputs (`Moissanite-Labs/transverse-interp#2`, `Mritunjay` PDF) flooded `epistemic_rag_graph.py`'s 32-token FTS5 cap and dropped mathematical sections (`0/8` hits on baseline).
+
+### 2. Implemented Fix + Verification + Rollback
+- **Backup & Rollback:** `fix_id = kaizen-c58-l1-fts5-snap`; manifest `$HOME/.cache/aletheia-kaizen/backups/kaizen-c58-l1-fts5-snap/manifest.json` (`sha256 = e9d3c2368f7df916e32e5229bcb5371a0ccda11f7582f6aeb409a3e68092f69d`); rollback via `python3 -I -B $HOME/.gemini/config/plugins/aletheia-research/scripts/kaizen_session_scanner.py --rollback --fix-id kaizen-c58-l1-fts5-snap`.
+- **Applied Edits (`AGENTS.md` untouched at `23,907 B` / `93 B` headroom; `epistemic_rag.sqlite` untouched `sha256:cecd134a178e6f6c3a6376a2edfd4cd0c9f11c5427362aed9542ea9a598099ea`):**
+  - `$HOME/Projects/expedition/tools/portal_ingest_interpose.py` (`604eb6b1982da0346646fbee2d74a20099264db7c71e64dfc32aab16654caa24` -> `e8a0b7a06d4dead15a21d0fd08df52d685367dd693b9bdf7312f999055c35062`): (1) upgraded `query_pillar_archive_nodes()` to `fts_chunks` BM25 (`bm25(fts_chunks)`, **`0.246 ms` vs `4.192 ms`**, **`17.0x` speedup**, with automatic `LIKE` fallback); (2) added `_strip_urls_and_noise()`, `_stratified_chunk(..., budget=8000)`, and `_extract_idf_anchor_keywords()` (in-vocab TF*IDF priming over `fts_chunks`, lifting E2E CLI `rel@8` `4/13 (30.8%) -> 7/13 (53.8%)`, `MRR` `0.1885 -> 0.2974`, `transverse-interp#2` `0 -> 8/8` hits, `Mritunjay` `0 -> 7` hits).
+  - **`K-06` Snapshot Cleanup:** Removed the `4` confirmed dead snapshot dirs `$HOME/.cache/aletheia-snaps/s246_audit..s249_audit`, reclaiming **`955,058 B`** (`orphaned_temp_count: 4 -> 0`, `orphaned_temp_bytes: 955,058 -> 0`).
+- **Verification (`CPU-only`, `0` `__pycache__`):**
+  - `3x -I` bit-identical parity (`-I -B`, `-I -O -B`, `-I -B -W error`): `portal_ingest_interpose.py` on `transverse-interp#2` (`ee833e0751d7198f370ffac1866a9688ed2ea8fa7f64bb5651b9cdc7a7011aa3` x3), `kaizen_session_scanner.py --self-test` (`fa2595d1ac662bd0955e658c017c17efb20ac223fbdd9763d2909d659cdc0071` x3), `worker_profile_loader.py --self-test` (`c7230c3cb23d4f8f50d690256d45c28a2d7da8dcc0c5a9c9d5b0afb5f0dedfd1` x3), and `tests/test_epistemic_rag_graph_r5.py` (`5/5 OK` x3).
+  - `pytest -q tests/test_context_hygiene.py`: **`55 passed`**; `agy plugin validate --strict`: **`PASS`** (`0` errors / `0` warnings).
+  - `aletheia audit-check <SINGLE_PATH> --safety-scan --strict-ancestors`: **`PASS`** on `portal_ingest_interpose.py`, `kaizen_watermark.json`, `KAIZEN_CHANGELOG.md`, and `scratch/KAIZEN_L1_FTS5_REPORT.md`.
+
+### 3. Alternative Options (B / C)
+- **Option B (Report-Only Benchmark):** Leave `portal_ingest_interpose.py` unpatched (`rel@8 = 30.8%`, `LIKE` scans) and log only `KAIZEN_L1_FTS5_REPORT.md`.
+- **Option C (Full `L2` Schema Mutation in `epistemic_rag.sqlite` + `epistemic_rag_graph.py`):** Add `l2_log_chunks` (`100%` Recall@5, `1.125 ms`) and `_NEGATION_SPAN_RE` / `set_authorizer` patches directly to production SQLite/RAG engine (staged as benchmarked blueprint in `scratch/KAIZEN_L1_FTS5_REPORT.md` per brief guardrails).
+
+### 4. Zero-Wait Active Status
+- **Status:** `ACTIVE` — `SOP-21 / CS-30` Cycle #58 (`Scan #59`) applied, verified, watermark advanced (`board_seq=5744`, `transcript_line=35927`), and logged.
+- **Cursor State:** `scan_count=59`, `board_seq=5744`, `board_lines=5744`, `transcript_line=35927`, `transcript_step_index=35937`, `audits_pinned=179` (`AUDIT-S1[6-9]*.md,AUDIT-S2[0-9][0-9]*.md`).

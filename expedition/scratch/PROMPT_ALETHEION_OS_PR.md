@@ -6,7 +6,7 @@ STRICT RULES:
   - Verify `isPrivate == false` via `gh api` on the target repo before pushing/opening the PR.
   - Verify `gh auth status` has `ahrazzle` active; set commit author/email to `ahrazzle <38987266+ahrazzle@users.noreply.github.com>`.
   - **ZERO compiled binaries, ZERO `build/` directories, ZERO `.o`/`.moc`/`.pyc`/`__pycache__`, ZERO screenshots/videos, ZERO weights!** Source code, build files, tests, configs/templates, and docs ONLY!
-  - **ZERO internal IDs** (`Track S*`, `EXP-Q*`, `KG-*`, `SOP-*`, `CS-*`, `AUDIT-*`, `WAVE-*`, `STRIKE-*`, `#45xx`), **ZERO raw `/home/shahid` paths** (use `$HOME` / `~` / `os.path.expanduser("~")`), **ZERO secrets**, **ZERO model/CLI brand leaks** in commit messages, PR body, comments, or code!
+  - **ZERO internal IDs** (`Track S*`, `EXP-Q*`, `KG-*`, `SOP-*`, `CS-*`, `AUDIT-*`, `WAVE-*`, `STRIKE-*`, `#45xx`), **ZERO raw `[REDACTED_SECRET:unix_home_path]` paths** (use `$HOME` / `~` / `os.path.expanduser("~")`), **ZERO secrets**, **ZERO model/CLI brand leaks** in commit messages, PR body, comments, or code!
   - Check `gh api repos/Foundation-0/<repo>/code-scanning/default-setup --jq .state 2>/dev/null` before touching any GitHub workflow files (do NOT add duplicate `codeql.yml` if already `"configured"`!).
 - **CRITICAL DISPLAY SAFETY:** Do NOT touch display power states (`eDP-1` stays disabled, `DP-3` stays awake) and do NOT kill the user's running `aletheion-console` window!
 - Use `PYTHONDONTWRITEBYTECODE=1` and `python3 -I -B`. Work inside a clean temporary clone `/tmp/aletheion_pr_stage/` (delete `/tmp/aletheion_pr_stage/` when finished!).
@@ -25,7 +25,7 @@ STEP 3 — PACKAGE ALL 4 NEW ADDITIONS CLEANLY:
 4. **OS Multi-Harness AI Worker Radar (`aletheion-worker-radar`)** (from `$HOME/.local/bin/aletheion-worker-radar`, `$HOME/Projects/expedition/tests/test_worker_radar.py`, plus the sanitized Omarchy top-bar widget integration & `SUPER+SHIFT+W` HUD toggle docs/config!).
 
 STEP 4 — VERIFY BEFORE PUSHING:
-- Verify zero `/home/shahid` leaks, zero internal IDs (`Track S`, `EXP-Q`, `SOP-`, `CS-`, `AUDIT-`, `WAVE-`, `KG-`), zero secrets, zero binaries/build artifacts in `git diff` / `git status`!
+- Verify zero `[REDACTED_SECRET:unix_home_path]` leaks, zero internal IDs (`Track S`, `EXP-Q`, `SOP-`, `CS-`, `AUDIT-`, `WAVE-`, `KG-`), zero secrets, zero binaries/build artifacts in `git diff` / `git status`!
 - Run `3x -I` (`-I -B`, `-I -O -B`, `-I -B -W error`) on ALL Python tests (worker radar + display guard) inside `/tmp/aletheion_pr_stage/`.
 - Verify C++/Qt builds (`qmake6`/`make` in a `/tmp` out-of-tree build dir, then delete the build dir!) compile cleanly with `0` errors (`0` warnings if feasible).
 - Update `README.md` concisely (if appropriate) to document the new modules clearly for visitors coming from the demo video!

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Independent zero-shared-code SymPy + staged-PDF + adversarial red-team check for AUDIT-077.
 
-Target: /home/shahid/Projects/expedition/symbiosis/round8/arm6-cpu-arc/
+Target: [REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/round8/arm6-cpu-arc/
 Read-only sources:
-  - /home/shahid/Projects/expedition/symbiosis/round8/repos/cpu-arc/
-  - /home/shahid/Projects/expedition/publish/warp-drive-pra/blueprints/sandbox/warp-sandbox-exec.sh
+  - [REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/round8/repos/cpu-arc/
+  - [REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/warp-drive-pra/blueprints/sandbox/warp-sandbox-exec.sh
 Zero bare asserts, zero floats in emitted JSON, 3-mode R4 deterministic.
 """
 
@@ -20,10 +20,10 @@ from typing import Any
 
 import sympy as sp
 
-ARM6_DIR = Path("/home/shahid/Projects/expedition/symbiosis/round8/arm6-cpu-arc")
-REPO6_DIR = Path("/home/shahid/Projects/expedition/symbiosis/round8/repos/cpu-arc")
+ARM6_DIR = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/round8/arm6-cpu-arc")
+REPO6_DIR = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/round8/repos/cpu-arc")
 WARP_SANDBOX = Path(
-    "/home/shahid/Projects/expedition/publish/warp-drive-pra/blueprints/sandbox/warp-sandbox-exec.sh"
+    "[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/warp-drive-pra/blueprints/sandbox/warp-sandbox-exec.sh"
 )
 
 

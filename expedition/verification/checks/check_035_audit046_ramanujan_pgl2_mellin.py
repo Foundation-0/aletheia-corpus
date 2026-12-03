@@ -43,7 +43,7 @@ from sympy.polys.rings import ring
 from sympy.polys.ring_series import rs_mul, rs_pow, rs_series_inversion, rs_trunc
 
 SCRIPT_PATH = Path(
-    "/home/shahid/Projects/expedition/symbiosis/round4/ramanujan-pgl2-mellin/ramanujan_pgl2_mellin.py"
+    "[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/round4/ramanujan-pgl2-mellin/ramanujan_pgl2_mellin.py"
 )
 
 

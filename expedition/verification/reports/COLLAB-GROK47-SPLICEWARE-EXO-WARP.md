@@ -2,7 +2,7 @@
 
 - **Date:** 2026-11-25T09:13Z
 - **Collaborator:** xAI **Grok 4.7 Build Fast** (`grok-4.7-build-fast` via `grok 1.0.92`, `--no-subagents`, strictly read-only, `PYTHONDONTWRITEBYTECODE=1`)
-- **Targets:** `/home/shahid/Projects/expedition/symbiosis/repos/spliceware`, `/home/shahid/Projects/expedition/repos/siliconcordat-exo`, `/home/shahid/Projects/expedition/repos/siliconcordat-warp`
+- **Targets:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/repos/spliceware`, `[REDACTED_SECRET:unix_home_path]/Projects/expedition/repos/siliconcordat-exo`, `[REDACTED_SECRET:unix_home_path]/Projects/expedition/repos/siliconcordat-warp`
 - **Summary Verdict:** **`6 CONFIRMED BUGS (S1..S6) + 1 EXO CONCURRENCY GAP + 8 HONEST FALSIFICATIONS`** — Confirmed high-severity C11 UB & Rust retention/locking bugs in `spliceware` (`S1` uninitialized `h[32]` read at `v3_evogenesis.c:207-214`, `S2` full-arena silent overwrite / dangling hash `v3:147-164` & `v1:62-76`, `S3` alignment/strict-aliasing casts `v1:33-35,:53,:174-180`, `S4` unchecked `&arena[-1]` OOB `v1:230-234,:274`, `S5` DashMap shard lock held across Wasm `plugin.call` + unbounded rejected-candidate retention `runtime_loop.rs:43-59,:70-83`), confirmed `siliconcordat/warp` `server.py:207-234` non-finite float / unbounded int RPC acceptance (`S6`), identified unsynchronized JSONL append in `siliconcordat/exo/src/exo/ledger.py:234`, and falsified 8 non-bugs (including `exo` HMAC/NaN bypasses and `warp` cert wrap).
 
 ---

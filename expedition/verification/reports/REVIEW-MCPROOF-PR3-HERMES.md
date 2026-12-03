@@ -3,7 +3,7 @@
 - **Report ID:** `REVIEW-MCPROOF-PR3-HERMES`
 - **Date (UTC):** `2026-11-25T10:00Z`
 - **Reviewer Provenance:** Nous **Hermes Agent** (`hermes v0.23.4`, `--oneshot -Q --run-budget 240 -t file,terminal --ignore-rules`, strictly read-only, zero model/harness identity in prompt)
-- **Target Repo & Commit:** `/home/shahid/Projects/expedition/publish/mcproof-pr3-r12-hardening` (`HEAD 116789ccae4166f76ec61341ad13a03a8f9f55da` vs `origin/feat/formal-verification-mde-v0.1`, `5 files, +819/-76`)
+- **Target Repo & Commit:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/mcproof-pr3-r12-hardening` (`HEAD 116789ccae4166f76ec61341ad13a03a8f9f55da` vs `origin/feat/formal-verification-mde-v0.1`, `5 files, +819/-76`)
 - **Cross-Family Companion Review:** `REVIEW-MCPROOF-PR3-CLAUDE.md` (`APPROVE`) -> **DUAL CROSS-FAMILY `APPROVE`**
 - **Verdict:** **`APPROVE`** (All 11 prior triage items `P0-1..P0-6` + `X-1..X-5` AND `#2649` `Char := '"'` `soko` handoff verified closed live; `9/9 OK ×3` `-I` modes; `0` bare `assert`s; `git status` clean)
 - **Repo Hygiene Post-Run:** `git status --porcelain` empty, scratch probe deleted from `~/.hermes/cache/scratch`
@@ -36,7 +36,7 @@ X-1 env scrub: lean_harness.py:1425-1437 (11 vars), 1440-1444 (_lean_env pops al
 
 P0-4 soko load cleanup: lean_harness.py:438-450 — exec_module wrapped at 445-449, sys.modules.pop at 448, RuntimeError re-raise; test at tests:280-288 proves cleanup.
 
-X-5 soko report schema: lean_harness.py:1354-1381 — handoff text sanitized at 1354; Mapping check 1356, findings-list check 1358-1360, ok/passed bool at 1361-1368, finding_count consistency 1369-1372, contradiction/fail-open checks 1373-1376, per-finding mapping check 1379-1381. Matches the real auditor schema at /home/shahid/Projects/expedition/repos/soko/soko_mcp/lean4_auditor.py:137-141 (ok, finding_count, findings). Tests at tests:257-278 cover 8 malformed reports.
+X-5 soko report schema: lean_harness.py:1354-1381 — handoff text sanitized at 1354; Mapping check 1356, findings-list check 1358-1360, ok/passed bool at 1361-1368, finding_count consistency 1369-1372, contradiction/fail-open checks 1373-1376, per-finding mapping check 1379-1381. Matches the real auditor schema at [REDACTED_SECRET:unix_home_path]/Projects/expedition/repos/soko/soko_mcp/lean4_auditor.py:137-141 (ok, finding_count, findings). Tests at tests:257-278 cover 8 malformed reports.
 
 P0-5 static rules: lean_harness.py:63-87 — init/builtin_init at 64-67, FORBIDDEN_EXPORT_ATTR 68-72, FORBIDDEN_DBG 73-77, FORBIDDEN_PANIC 78-82, #guard/#guard_msgs in FORBIDDEN_EVAL_COMMAND 83-87. COMPILE_BLOCKING_LINT_RULES at 93-103 includes all five; comparator token coverage extended (finding_blocks_comparator / _LAKE_COMMAND_RE near 1961-1983). Tests at tests:149-199 cover 14 positive cases + 2 clean controls and assert set membership.
 

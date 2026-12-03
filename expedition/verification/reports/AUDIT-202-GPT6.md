@@ -2,7 +2,7 @@
 
 - **Date:** 2026-11-25T08:55Z
 - **Auditor:** OpenAI **GPT-6 Luna** (`opencode-go/gpt-6-luna` via `opencode v2.4.1`, strictly read-only, `PYTHONDONTWRITEBYTECODE=1`, zero repo edits, zero `.feather` copies verified)
-- **Target:** `/home/shahid/Projects/expedition/track-s102-drosophila-malecns-connectome/` (frozen at `#2566`, `10` files, `18/18` `Lean 4.36.0` theorems)
+- **Target:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s102-drosophila-malecns-connectome/` (frozen at `#2566`, `10` files, `18/18` `Lean 4.36.0` theorems)
 - **Verdict:** **`PARTIAL / FRAGILE` (`FALSIFIED` for strict 6/6 gate)** — **Verified Controls:** `18/18` live scrubbed `Lean 4.36.0` theorems (`0` `Classical.choice`/`sorryAx`, exact axioms `2 [propext] + 16 [propext, Quot.sound]`), 6-var live poisoned-env scrub immunity, `lean --stdin` zero-TOCTOU, nested comments + private/protected discovery, **`702/702`** re-signed payload-scalar/narrative mutations rejected (`0` accepted!), FR0/FR1/CLI `4,301`-digit `RATIONAL_STR_TOO_LONG` rejection, `8/8` test replay, and `0` `.feather` copies!
 - **4 Crisp Blocking Items for `S102` R2:**
   1. **Anchor parser large-int DoS (`s102_malecns_connectome_oracle.py:268-287`):** `load_anchor_from_bytes` uses bare `json.loads` without bounded `parse_int` — a 4,301-digit integer raises raw `ValueError` and an oversized rational string passes when `check_pinned_sha=False`.
@@ -63,7 +63,7 @@ The read-only replay passed **8/8** (`test_s102_malecns_connectome_r5.py`, suite
 - Changing `FRUITFLY_CALC_CONSTANTS["quiet_step_us"]` changed the next pillar build: **`mutable_global_changes_next_build True`** (`oracle.py:103-125, 725-778`).
 - The pillar-3 output’s arm dictionary aliases the global `FLY_RACER_ARMS` entry: **`p3_arm_alias_to_global True`** (`oracle.py:136-141, 779-806`).
 
-The probes restored all altered values. `copy.deepcopy` in the tests isolates forgery cases (`test_s102_malecns_connectome_r5.py:50-62`); it does not establish production immutability. No `.feather` files were found anywhere under `/home/shahid/Projects/expedition/`.
+The probes restored all altered values. `copy.deepcopy` in the tests isolates forgery cases (`test_s102_malecns_connectome_r5.py:50-62`); it does not establish production immutability. No `.feather` files were found anywhere under `[REDACTED_SECRET:unix_home_path]/Projects/expedition/`.
 
 ## 6. Live 10-file SHA-256 and line counts
 

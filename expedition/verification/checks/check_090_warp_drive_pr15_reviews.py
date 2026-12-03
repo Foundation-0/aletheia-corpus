@@ -21,8 +21,8 @@ import tempfile
 from types import SimpleNamespace
 from typing import Any
 
-REPO = Path("/home/shahid/Projects/expedition/publish/warp-drive-pr15")
-DRAFTS_DIR = Path("/home/shahid/Projects/expedition/symbiosis/wave3/warp-drive-pr15-review-closure")
+REPO = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/warp-drive-pr15")
+DRAFTS_DIR = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/wave3/warp-drive-pr15-review-closure")
 EXPECTED_HEAD = "1117bbdcd0160bed91d2916161e86698137e12cb"
 HEX1, HEX2, HEX3 = "1" * 64, "2" * 64, "3" * 64
 

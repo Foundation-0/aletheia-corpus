@@ -337,7 +337,7 @@ def run_live_fractals_checks() -> Dict:
     """Reproduce live Sabra K41 +-5*SE sheaf obstructions & DSI period-2 vs period-3 test (seed=1 & seed=7)
     plus live 5-seed percolation +-2*SE non-local 4-point Farkas upward-drift certification."""
     node_sabra = r"""
-    const T = require('/home/shahid/Projects/expedition/repos/fractals/turbulence/model.js');
+    const T = require('[REDACTED_SECRET:unix_home_path]/Projects/expedition/repos/fractals/turbulence/model.js');
     function extract(cfg) {
       const res = T.simulate(cfg);
       const nb = res.stats.nBlocks, N = res.stats.N;
@@ -394,7 +394,7 @@ def run_live_fractals_checks() -> Dict:
 
     # Live 5-seed percolation exact 4-ray Farkas check at +-2*SE
     node_perc = r"""
-    const C = require('/home/shahid/Projects/expedition/repos/fractals/critical/model.js');
+    const C = require('[REDACTED_SECRET:unix_home_path]/Projects/expedition/repos/fractals/critical/model.js');
     const seeds = [401, 5010, 5020, 5030, 5040];
     const each = seeds.map(s => C.studyPercolation(s));
     const Ls = each[0].Ls;

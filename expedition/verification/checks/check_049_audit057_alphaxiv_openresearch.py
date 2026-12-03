@@ -34,7 +34,7 @@ import tempfile
 from typing import Any
 import warnings
 
-ROOT = Path("/home/shahid/Projects/expedition")
+ROOT = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition")
 ARM_DIR = ROOT / "symbiosis/round5/alphaxiv-openresearch"
 REPOS_DIR = ROOT / "symbiosis/round5/repos"
 CERT_PATH = ARM_DIR / "alphaxiv_openresearch_results.json"
@@ -235,7 +235,7 @@ def verify_live_sibling_repros() -> dict[str, Any]:
     must(base_crashed, "PI-B2 handle_base('x_1') did not raise ValueError")
 
     snli_lines = (REPOS_DIR / "alphaxiv-paper-implementations/attention_is_not_all_you_need/scripts/update_snli_models.py").read_text(encoding="utf-8").splitlines()
-    must("/home/ubuntu/" in snli_lines[10], f"SNLI path leak L11 mismatch: {snli_lines[10]}")
+    must("[REDACTED_SECRET:unix_home_path]/" in snli_lines[10], f"SNLI path leak L11 mismatch: {snli_lines[10]}")
 
     return {
         "rhi_b1_b2_live_ok": True,

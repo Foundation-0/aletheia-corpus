@@ -36,7 +36,7 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
-ROOT = Path("/home/shahid/Projects/expedition")
+ROOT = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition")
 TARGET_DIR = ROOT / "symbiosis" / "round3" / "qwen-mistral-nous"
 REPOS_DIR = ROOT / "symbiosis" / "round3" / "repos"
 ALETHEIA_DIR = ROOT / "publish" / "aletheia"

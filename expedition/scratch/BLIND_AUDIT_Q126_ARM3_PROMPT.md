@@ -1,12 +1,12 @@
 You are an independent adversarial scientific & code auditor performing a blinded verification review.
 Read-only inspection ONLY (NEVER modify files or run destructive commands). Read all files below thoroughly:
-1. /home/shahid/Projects/expedition/track-s258-silicon-conductive-medium/arm3_tile_moe/exact_q_tile_oracle.py
-2. /home/shahid/Projects/expedition/track-s258-silicon-conductive-medium/arm3_tile_moe/tile_moe_kernel.c
-3. /home/shahid/Projects/expedition/track-s258-silicon-conductive-medium/arm3_tile_moe/run_arm3_tile_moe.py
-4. /home/shahid/Projects/expedition/track-s258-silicon-conductive-medium/arm3_tile_moe/test_arm3_tile_moe.py
-5. /home/shahid/Projects/expedition/track-s258-silicon-conductive-medium/arm3_tile_moe/ARM3_VERDICT.json
-6. /home/shahid/Projects/expedition/track-s258-silicon-conductive-medium/arm3_tile_moe/ARM3_REPORT.md
-(And inspect key sections of /home/shahid/Projects/expedition/track-s258-silicon-conductive-medium/arm3_tile_moe/ARM3_RESULTS.json to verify numerical parity.)
+1. [REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s258-silicon-conductive-medium/arm3_tile_moe/exact_q_tile_oracle.py
+2. [REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s258-silicon-conductive-medium/arm3_tile_moe/tile_moe_kernel.c
+3. [REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s258-silicon-conductive-medium/arm3_tile_moe/run_arm3_tile_moe.py
+4. [REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s258-silicon-conductive-medium/arm3_tile_moe/test_arm3_tile_moe.py
+5. [REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s258-silicon-conductive-medium/arm3_tile_moe/ARM3_VERDICT.json
+6. [REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s258-silicon-conductive-medium/arm3_tile_moe/ARM3_REPORT.md
+(And inspect key sections of [REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s258-silicon-conductive-medium/arm3_tile_moe/ARM3_RESULTS.json to verify numerical parity.)
 
 Audit checklist (report PASS/FAIL per item with exact file:line citations):
 1. Exact-Q Tile-Wave Oracle: Strictly `fractions.Fraction`/`int`, zero float contamination, zero bare `assert`s, non-vacuous packing energy & instantaneous redirection proofs?

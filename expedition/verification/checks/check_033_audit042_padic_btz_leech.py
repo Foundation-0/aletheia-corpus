@@ -31,8 +31,8 @@ from typing import Any
 
 import sympy as sp
 
-TARGET_DIR = Path("/home/shahid/Projects/expedition/symbiosis/round3/hawking-bridge/padic_btz_leech_holography")
-PADIC_ML_DIR = Path("/home/shahid/Projects/expedition/symbiosis/round3/repos/deepmind-padic-ml")
+TARGET_DIR = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/round3/hawking-bridge/padic_btz_leech_holography")
+PADIC_ML_DIR = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/round3/repos/deepmind-padic-ml")
 
 
 def fail(msg: str) -> None:

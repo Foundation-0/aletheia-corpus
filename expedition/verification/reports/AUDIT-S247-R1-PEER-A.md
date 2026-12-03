@@ -48,7 +48,7 @@ I found no mathematical error and no unsound Lean construct. Every major stateme
 - `LOCK-C13`, `LOCK-C15`, `LOCK-C1` and `SLOT-C9` appear at `STRIKE4_RECEIPT.md:20,30,42`, `StrassenSpectrum.lean:4,195`, `Chi2DPIPolymatroid.lean:3,470` and `RatBetTreeDSI.lean:4`.
 - `STRIKE-4` appears at `verify_strike4.py:4` and `STRIKE4_RECEIPT.md:1`, and the module name itself is `Strike4`.
 
-There are no `/home/...`, `$HOME` or `~/` paths.
+There are no `[REDACTED_SECRET:unix_home_path]`, `$HOME` or `~/` paths.
 
 ### Medium
 

@@ -32,8 +32,8 @@ from typing import Any
 
 import sympy as sp
 
-PDF_PATH = Path("/home/shahid/Projects/expedition/symbiosis/round4/repos/tristanbuckmaster-cc.pdf")
-RES_PATH = Path("/home/shahid/Projects/expedition/symbiosis/round4/buckmaster-euler-cc/buckmaster_euler_cc_results.json")
+PDF_PATH = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/round4/repos/tristanbuckmaster-cc.pdf")
+RES_PATH = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/round4/buckmaster-euler-cc/buckmaster_euler_cc_results.json")
 EXPECTED_PDF_SHA = "414f5af635c78e807d674a1bab49a440c3cf1173bc3bc7cd12f8686f80a077a3"
 
 

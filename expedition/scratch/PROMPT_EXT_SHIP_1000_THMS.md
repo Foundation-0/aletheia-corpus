@@ -2,7 +2,7 @@ Publish our 4 independently audited, PUBLIC_RELEASE_READY pure-mathematics Lean 
 
 HARD RULES:
 - Verify `isPrivate == false` via `gh repo view <repo> --json isPrivate` BEFORE touching or pushing to ANY repo!
-- ZERO internal tracking IDs (`Track S*`, `S243..S250`, `STRIKE-*`, `EXP-Q*`, `KG-*`, `SOP-*`, `CS-*`, `AUDIT-*`, `#45xx`), ZERO raw home paths (`/home/...`), ZERO `.lake/`, ZERO `__pycache__/`, ZERO secrets.
+- ZERO internal tracking IDs (`Track S*`, `S243..S250`, `STRIKE-*`, `EXP-Q*`, `KG-*`, `SOP-*`, `CS-*`, `AUDIT-*`, `#45xx`), ZERO raw home paths (`[REDACTED_SECRET:unix_home_path]`), ZERO `.lake/`, ZERO `__pycache__/`, ZERO secrets.
 - Check `gh api repos/<owner>/<repo>/code-scanning/default-setup --jq .state 2>/dev/null` before touching any workflow file.
 - Use clean temporary clones under `$HOME/.cache/ground0-ship/<repo-name>/` (delete when done).
 

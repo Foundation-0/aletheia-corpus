@@ -29,7 +29,7 @@ Audit 012: Independent Zero-Shared-Code Adversarial Verification of `continuum-b
       * Independent verification of curved Pythagorean cone [3,4,5]->[5,12,13] + FRESH [8,15,17]->[7,24,25]!
 
 Run under all 3 R4 modes:
-  VENV=/home/shahid/Projects/expedition/probes/gravity/.venv/bin/python
+  VENV=[REDACTED_SECRET:unix_home_path]/Projects/expedition/probes/gravity/.venv/bin/python
   "$VENV" -B check_012_continuum_bridge_reaudit_and_fold_sheaf.py
   "$VENV" -O -B check_012_continuum_bridge_reaudit_and_fold_sheaf.py
   "$VENV" -B -W error check_012_continuum_bridge_reaudit_and_fold_sheaf.py
@@ -44,8 +44,8 @@ import sys
 import numpy as np
 import sympy as sp
 
-sys.path.insert(0, "/home/shahid/Projects/expedition/synthesis")
-sys.path.insert(0, "/home/shahid/Projects/expedition/verification/checks")
+sys.path.insert(0, "[REDACTED_SECRET:unix_home_path]/Projects/expedition/synthesis")
+sys.path.insert(0, "[REDACTED_SECRET:unix_home_path]/Projects/expedition/verification/checks")
 
 import audit_continuum_probes as acp
 import fold_sheaf_collapse as fsc
@@ -53,7 +53,7 @@ import optimal_inertia_rank as oir
 import portal78_homotopy_bregman_bridge as p78
 from check_003_seam01_ropt import Qi as VQi, hermitian_inertia_descartes as v_descartes
 
-LEAN_ASMA = Path("/home/shahid/Projects/expedition/repos/project-asma/formal/AsmaIdentifiabilityProofs.lean")
+LEAN_ASMA = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/repos/project-asma/formal/AsmaIdentifiabilityProofs.lean")
 
 
 def require(cond: bool, msg: str) -> None:

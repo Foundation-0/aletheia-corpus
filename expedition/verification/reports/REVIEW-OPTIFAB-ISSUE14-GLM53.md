@@ -2,7 +2,7 @@
 
 - **Date:** 2026-11-25T08:51Z
 - **Reviewer:** Zhipu **GLM 5.3** (`zai-glm-5-3` via `vibe 3.1.4`, strictly read-only, `PYTHONDONTWRITEBYTECODE=1`, `git status` clean)
-- **Target:** `/home/shahid/Projects/expedition/publish/optifab-issue14-and-harness-fix/` (`HEAD 9ed6abc384ad161f6415bf9ff8b1478a11ce70b9`, branch `fix/issue14-lex-wellformed-asymmetric-gate-and-harness-len`, `16 files, +1163/-80`)
+- **Target:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/optifab-issue14-and-harness-fix/` (`HEAD 9ed6abc384ad161f6415bf9ff8b1478a11ce70b9`, branch `fix/issue14-lex-wellformed-asymmetric-gate-and-harness-len`, `16 files, +1163/-80`)
 - **Verdict:** **`APPROVE`** — Clause-by-clause Lean 4 ↔ Python oracle parity exact (`lexImproves`, `accepts`/`design_step`, `WellFormedPlant` 23 conjuncts, `WellFormedGenome` 7 conjuncts, `posDiff`/`posDistSq`/`noNewExcess`, `gateAsymmetric`/`evolveAsymmetric`, `w`/`a` wire formats); fail-closed stdout length checks in `run_tests.py` & `verify.py` confirmed sound; `24/24` `comparator.json` ↔ `Spec.lean` theorems & `formal_sources_hash` exact; `test_issue14_and_harness.py` `10/10 OK` across all 3 `-I` modes + `must_fail_30` reproduced (`961695` / `1023079`). Only 5 minor non-blocking notes (`Main.lean` header doc for `w`/`a`, pinning new test file, deduplicating `lex_improves` in `oracle.py`, `wellFormedBool <-> WellFormed` Prop/Bool iff, `runAsymmetric` Python mirror).
 
 ---

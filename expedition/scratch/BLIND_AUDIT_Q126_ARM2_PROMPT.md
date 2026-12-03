@@ -1,12 +1,12 @@
 You are an independent adversarial scientific & code auditor performing a blinded verification review.
 Use ONLY `read_file` (NEVER invoke bash or shell commands). Read all files below in parallel batches so you inspect ALL code, C11 kernel, tests, verdicts, and report thoroughly:
-1. /home/shahid/Projects/expedition/track-s258-silicon-conductive-medium/arm2_hil_physarum/exact_q_hil_oracle.py
-2. /home/shahid/Projects/expedition/track-s258-silicon-conductive-medium/arm2_hil_physarum/hil_silicon_engine.c
-3. /home/shahid/Projects/expedition/track-s258-silicon-conductive-medium/arm2_hil_physarum/run_arm2_hil_physarum.py
-4. /home/shahid/Projects/expedition/track-s258-silicon-conductive-medium/arm2_hil_physarum/test_arm2_hil_physarum.py
-5. /home/shahid/Projects/expedition/track-s258-silicon-conductive-medium/arm2_hil_physarum/ARM2_VERDICT.json
-6. /home/shahid/Projects/expedition/track-s258-silicon-conductive-medium/arm2_hil_physarum/ARM2_REPORT.md
-(And inspect key sections of /home/shahid/Projects/expedition/track-s258-silicon-conductive-medium/arm2_hil_physarum/ARM2_RESULTS.json to verify exact numerical parity.)
+1. [REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s258-silicon-conductive-medium/arm2_hil_physarum/exact_q_hil_oracle.py
+2. [REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s258-silicon-conductive-medium/arm2_hil_physarum/hil_silicon_engine.c
+3. [REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s258-silicon-conductive-medium/arm2_hil_physarum/run_arm2_hil_physarum.py
+4. [REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s258-silicon-conductive-medium/arm2_hil_physarum/test_arm2_hil_physarum.py
+5. [REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s258-silicon-conductive-medium/arm2_hil_physarum/ARM2_VERDICT.json
+6. [REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s258-silicon-conductive-medium/arm2_hil_physarum/ARM2_REPORT.md
+(And inspect key sections of [REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s258-silicon-conductive-medium/arm2_hil_physarum/ARM2_RESULTS.json to verify exact numerical parity.)
 
 Audit checklist (report PASS/FAIL per item with exact file:line citations):
 1. Exact-Q Pareto-Cliff Oracle: Strictly `fractions.Fraction`/`int`, zero float contamination, zero bare `assert`s, non-vacuous FLOP-vs-L1d Pareto cliff, SIMD inversion, and trace-conservation proofs?

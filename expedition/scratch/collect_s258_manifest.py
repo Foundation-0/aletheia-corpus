@@ -4,9 +4,9 @@ import hashlib
 import json
 from pathlib import Path
 
-ROOT = Path("/home/shahid/Projects/expedition")
+ROOT = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition")
 TRACK = ROOT / "track-s258-silicon-conductive-medium"
-HF_REL = Path("/home/shahid/hf-releases/s258-silicon-conductive-medium")
+HF_REL = Path("[REDACTED_SECRET:unix_home_path]/hf-releases/s258-silicon-conductive-medium")
 REPORTS = ROOT / "verification/reports"
 
 def sha(p: Path) -> str:

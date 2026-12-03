@@ -32,9 +32,9 @@ import sympy as sp
 
 sys.dont_write_bytecode = True
 
-ROOT = Path("/home/shahid/Projects/expedition")
+ROOT = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition")
 ARM4 = ROOT / "symbiosis" / "round7" / "arm4-frobenius-sat"
-IMG_PATH = Path("/home/shahid/Pictures/work/sat-solver.jpg")
+IMG_PATH = Path("[REDACTED_SECRET:unix_home_path]/Pictures/work/sat-solver.jpg")
 EXPECTED_IMG_SHA = "1af95eb5a4e57c65e5dc15d42780451b9be66cef83efe4e32ccd83528f98355d"
 
 if str(ARM4) not in sys.path:

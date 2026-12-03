@@ -3,7 +3,7 @@
 - **Report ID:** `REVIEW-SPLICEWARE-CLAUDE`
 - **Date (UTC):** `2026-11-25T09:40Z`
 - **Reviewer Provenance:** Anthropic **Claude Code** (`claude 2.1.332`, `--strict-mcp-config --effort medium`, `--tools "Read,Grep,Glob,Bash" --disallowedTools "Edit,Write,NotebookEdit"`, strictly read-only, zero model/harness identity in prompt)
-- **Target Repo & Commit:** `/home/shahid/Projects/expedition/publish/moissanite-spliceware-c11-rust-hardening` (`HEAD 5e09330d1959c0301748235b46866e439a0b8493` vs `origin/main @ 06368320`, `10 files, +1630/-208`)
+- **Target Repo & Commit:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/moissanite-spliceware-c11-rust-hardening` (`HEAD 5e09330d1959c0301748235b46866e439a0b8493` vs `origin/main @ 06368320`, `10 files, +1630/-208`)
 - **Cross-Family Companion Review:** `REVIEW-SPLICEWARE-GROK47.md` (in flight — running live ASan/UBSan + `cargo test` + `triad_shim.rs`)
 - **Verdict:** **`REQUEST_CHANGES`** (4 genuine build/UBSan/Rust-concurrency blockers caught statically: missing `-fno-sanitize-recover=all`, broken `--features extiroh-real` + `err.into()`, TOCTOU soft-vs-hard cap race, and rollback deleting another caller's occupied entry)
 - **Repo Hygiene Post-Run:** `git status --porcelain` empty (`0` edits, `0` untracked files, `/tmp` clean)
