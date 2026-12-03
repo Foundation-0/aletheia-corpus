@@ -83,7 +83,14 @@ Derived from `$HOME/Projects/expedition/scratch/CLI_PRICING_MASTER_MATRIX.md` (+
 | **`commandcode`** (`1.93.6`) | **GOAT ($10→$100 = 10x)** | `deepseek-v4-pro`, `glm-5.3` | Boosted `deepseek-v4.1-flash` (off-peak), `qwen3.7-flash` ($0.03/$0.13) | Unique scarce-elsewhere: **`thinkingmachines/inkling-2-mini`** ($0.075/$0.30, 1M ctx), `mimo-v2.6`, `hy4`/`hy4-flash` | **BLOCKED:** `-ultrafast`/`-ultraspeed`/`-fast`/`flashx`/`max-prime`/`highspeed` (2–16x latency markup), peak DeepSeek (Mon–Fri 01–04/06–10 UTC), `qwen4-max`, `gpt-*-luna`, Max tiers for volume (1.5x vs 10x), free/stealth (`flint`/`glyph-cluster`) on private code |
 | **`hermes`** (`v0.23.4`) | Nous Portal (`:free` + `:batch`) | `:free` (`tencent/hy4-flash:free` 1M ctx 50 RPM, `upstage/solar-mini4:free`, `stepfun/step-3.7-flash:free`) | Ultra-cheap (`solar-mini4.5` $0.01/$0.04, `deepseek-v4.1-flash-1017` $0.03/$0.12) & async **`:batch`** (~50% off: GLM-5.3 $0.28/$1.25, DS-Flash $0.05/$0.15, Kimi $0.37/$5.58) | Paid deep (`deepseek-v4-pro`, `glm-5.3`), Portal Tool Gateway & Hermes Cloud cron | Avoid Hermes-4 open weights as agent brain (poor tool loop), mid-chat `/model` switches (breaks 75–90% cache discount), `:US`/`latest` aliases when dated pins are cheaper, API keys on plans (bill credits only, never plan usage), `qwen4-max`, `gpt-*-luna` |
 
-## 7. Key Repository Paths
+## 7. Two-Lane Deployment Matrix (`SOP-11b` — Push-First Team Collab vs Public Release)
+
+| Lane | Scope (`isPrivate`) | Pre-Push Gate | Status Tag & Signpost | External Audit (`SOP-11`) |
+|---|---|---|---|---|
+| **Private Team Collab** | `isPrivate == true` (team collab repos) | Fast hygiene & integrity (`0` secrets, `0` host paths, `WEIGHTS=0`, `3x -I`, `leanchecker RC=0` if Lean, `0` quarantined code) | **`[PRE-AUDIT / TEAM-OPEN]`** + 5–8L issue signpost -> **`[BLINDED PASS]`** | **Concurrent / post-push** (NEVER hold locally waiting for R1->R2!) |
+| **Public / HF / Upstream PR** | `isPrivate == false` (`SOP-13`, `SOP-14`, `SOP-23`) | Full blinded verification `PASS` + `SHA256SUMS` + zero-leak / zero-internal-ID / license gates | **`[BLINDED PASS]`** (or Law-4 Draft PR scope) | **Strict pre-publish** blocking gate before release/PR post |
+
+## 8. Key Repository Paths
 
 - Role prompts: [prompts/coordinator.md](../../../../../../prompts/coordinator.md), [prompts/portal-keeper.md](../../../../../../prompts/portal-keeper.md), [prompts/domain-probe.md](../../../../../../prompts/domain-probe.md), [prompts/synthesizer.md](../../../../../../prompts/synthesizer.md), [prompts/verifier-tomography.md](../../../../../../prompts/verifier-tomography.md), [prompts/peer-weaver.md](../../../../../../prompts/peer-weaver.md)
 - Domain packs: [domains/README.md](../../../../../../domains/README.md)

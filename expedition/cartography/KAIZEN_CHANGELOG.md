@@ -2153,3 +2153,33 @@
 ### 4. Zero-Wait Active Status
 - **Status:** `ACTIVE` — `SOP-21 / CS-30` Cycle #60 (`Scan #61`) applied, verified, watermark advanced (`scan_count=61`, `board_seq=5932`, `transcript_line=37117`), and logged.
 - **Cursor State:** `scan_count=61`, `board_seq=5932`, `board_lines=5932`, `transcript_line=37117`, `transcript_step_index=37127`, `audits_pinned=229` (`AUDIT-S1[6-9]*.md,AUDIT-S[2-9][0-9][0-9]*.md,AUDIT_*.md`).
+
+
+---
+
+## Kaizen #62 (PI Directive: Rapid Team-Collab Deployment `SOP-11b`) — 2026-12-03 (UTC)
+- **Window & Environment:** PI-directed permanent methodology upgrade (`board #5995`, `kaizen-rapid-deploy`, strictly CPU-only, `0` GPU launches, `0` `__pycache__`). Pre-edit backup in `$HOME/.cache/aletheia-snaps/kaizen62_bak/` (purged after verification `SNAP_GONE=1`).
+
+### 1. Problem Identified + Evidence
+- **Local Pre-Audit Bottleneck on Private Team Repos (`SOP-11` vs `isPrivate == true`):** Existing rules (`AGENTS.md`, `SKILL.md`, `QUICK_REFERENCE.md`, `profiles/engineer.md`, `profiles/shipper.md`) required blocking local R1->R2 external-CLI audits and/or explicit sign-off uniformly before pushing to GitHub, stalling collaborative team iteration instead of letting teammates inspect and audit pushed data, scripts, proofs, and reports concurrently.
+- **Tight Byte Budgets:** `rules/AGENTS.md` stood at `23,907 B` (`93 B` headroom under `24,000 B`), `SKILL.md` at `23,851 B` (`149 B` under `24,000 B`), and `profiles/engineer.md` at `16,270 B` (`114 B` under `MAX_PROFILE_BYTES = 16,384 B`).
+
+### 2. Implemented Fix + Verification + Rollback
+- **Permanent 2-Lane Push-First Rule (`SOP-11b`) Baked Across `5` Plugin Files:**
+  - `$HOME/.gemini/config/plugins/aletheia-research/rules/AGENTS.md` (`23,907 B -> 23,749 B < 24,000 B`, `251 B` headroom; `sha256:d065b9406ec186d2c2f9414a5f941d7cb8d73ac73c17f45a9b34e70578270edd`): tightened prose without dropping invariants and baked `SOP-11b` into Rules 11, 14, and 15 (**Lane 1 `isPrivate==true`:** push raw data, scripts, proofs, & reports straight to repo immediately after fast hygiene/integrity pass [`0` secrets, `0` host paths, `WEIGHTS=0`, `3x -I`, `leanchecker RC=0` if Lean, `0` quarantined code] tagged `[PRE-AUDIT / TEAM-OPEN]` + 5–8L issue signpost, running blinded `SOP-11` audits concurrently/post-push -> `[BLINDED PASS]`; **Lane 2 `isPrivate==false`:** keep strict pre-publish blinded `PASS` + zero-leak gates).
+  - `$HOME/.gemini/config/plugins/aletheia-research/skills/aletheia-research/SKILL.md` (`23,851 B -> 21,577 B < 24,000 B`, `sha256:7142a63d04e965f3a791f03f876cbfa0025555f538f1ca9104c1b3c0dff83568`): added subsection `Two-Lane Deployment Velocity: Push-First Team Collab vs Public Release Gates (SOP-11b)` and synced items 10–11.
+  - `$HOME/.gemini/config/plugins/aletheia-research/skills/aletheia-research/references/QUICK_REFERENCE.md` (`16,304 B -> 17,162 B`, `sha256:ef6acd87734adac5b8e2df178dbd362b0070b96fd8a3018c8f0b2a1def87682f`): added §7 `Two-Lane Deployment Matrix` table and shifted `Key Repository Paths` to §8.
+  - `$HOME/.gemini/config/plugins/aletheia-research/profiles/engineer.md` (`16,270 B -> 15,606 B <= 16,384 B`, `sha256:87bb76b5b973970613218341e94ed43c9df3d22792b297b729fe9db7bab99434`): tightened boilerplate (100% invariant parity verified) and added Operating Invariant #5 (`SOP-11b`).
+  - `$HOME/.gemini/config/plugins/aletheia-research/profiles/shipper.md` (`8,944 B -> 10,144 B <= 16,384 B`, `sha256:b1198ac256ca160f9365997822a377bad198bc111cde456d12c5f3e943a73405`): updated Mission, Two-Lane Ownership, and added Operating Invariant #7 (`SOP-11b`).
+- **Verification (`CPU-only`, `0` `__pycache__`):**
+  - `agy plugin validate --strict "$HOME/.gemini/config/plugins/aletheia-research"`: **`PASS`** (`0` errors, `0` warnings).
+  - `aletheia audit-check <SINGLE_PATH> --safety-scan --include-host-hygiene`: **`PASS`** (`0` findings, `0` `unix_home_path`) across all `5` plugin files.
+  - `3x -I` parity (`-I -B`, `-I -O -B`, `-I -B -W error`): **`PASS`** on `worker_profile_loader.py --self-test` (`dc79f22a68307893...`, plus `--role engineer` & `--role shipper`), `post_compaction_reanchor.py --self-test` (`0f35c66d3cc62b60...`), `tests/test_context_hygiene.py`, and `reanchor_receipt.py` (`AGENTS.md: 23749 B`).
+
+### 3. Alternative Options (B / C)
+- **Option B (Profile-Only Note):** Add push-first text only to `profiles/shipper.md` without updating `AGENTS.md`, `SKILL.md`, `QUICK_REFERENCE.md`, or `profiles/engineer.md` (fails to bake `SOP-11b` into default coordinator/engineer behavior).
+- **Option C (Auto-Push Everywhere):** Relax pre-publish verification for public/HF/upstream repos (`isPrivate == false`) as well (violates `SOP-13` / `SOP-23` public zero-leak & blinded-gate invariants).
+
+### 4. Zero-Wait Active Status
+- **Status:** `ACTIVE` — Kaizen #62 (`SOP-11b` rapid push-first team-collab deployment ethos) baked into Aletheia rules, skill, reference matrix, and engineer/shipper profiles; all plugin & hygiene gates green.
+- **Cursor State:** Watermark unchanged (`kaizen_watermark.json` untouched; PI-directive structural upgrade logged in `KAIZEN_CHANGELOG.md` + `scratch/KAIZEN_62_RAPID_DEPLOY_RECEIPT.md`).
