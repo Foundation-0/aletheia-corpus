@@ -126,3 +126,19 @@
   - Wave-2 Modal total **`$11.5629` (`$11.56`)** -> remaining Modal runway **`~$14.34`**.
 - **Baseten (`EXP-HALO-LOOM-CREATIVE-PRIME`, R3 `PASS` `db7c8d44`):** **`$0.002149` (`$0.0021`)** (`74.515s`, `halo-loom-w2-fa9ef66b7a`, `BASETEN_SPEND_RECEIPT.json` `2d0fb51a...`, **`active_sandboxes=0`**, `$0.00` commodity LLM spend); remaining Baseten runway **`~$99.99`**.
 - **Nebius:** **`$0.00`** spent in Wave-2 (`$25.00` AI Cloud untouched + `~$117.98` Token Factory).
+
+---
+
+## 7. Tavily `51,000` Credits Zero-Secret Setup & Grand Convergence Credit Allocation (`2026-12-04`)
+
+- **Tavily API (`51,000` Credits Pool — LIVE VERIFIED `HTTP 200 OK`, ZERO Key Printed/Logged!):**
+  - **Account & Pool Composition:** `Researcher` plan (`1,000` monthly credits: `plan_usage=0 / plan_limit=1000`) **`+ 50,000` promotional/grant PAYGO pool** (`paygo_usage=0, paygo_limit=null, key.usage=0, key.limit=null` via live `GET https://api.tavily.com/usage` `572 ms` `200 OK`; track cumulative burn locally from per-response `usage.credits` fields per Law-4 accounting receipt).
+  - **Zero-Secret Credential & Client Hygiene:** Canonical key file `$HOME/Documents/aletheia/setup/chabi/tavily.txt` (`58 B`, hardened to **`chmod 600`**, NEVER echoed/printed/passed via CLI args); reusable pure-Python-3-stdlib helper `$HOME/Projects/expedition/tools/tavily_client.py` (`sha256: 5482907dbbe557c4d7f8f2bd04e61910f32bd6c3ea2794b90f00d0e50220f018`, `0` bare asserts, `-I -B -W error` & `-I -O -B -W error` clean, `Authorization: Bearer` header only, automatic key/regex `_redact()` on errors). Live smoke test `POST /extract` returned `200 OK` (`173 ms`, `11,622 B`, `0` cr). Receipt: `$HOME/Projects/expedition/scratch/TAVILY_SETUP_RECEIPT.md` (`sha256: 00c6d0ce37196af4777283699c8c8d7e0c0931386b7a718a298c497fb492cb47`).
+  - **Escalation Discipline:** Conserves Firecrawl (`11,400 cr`; legacy `/v2/extract` sunsets `2026-12-10 15:00 UTC`) strictly for heavy `/v2/parse` PDFs: `$0` arXiv/GitHub/HF direct $\to$ Tavily `/extract`/`/search`/`/map` (JS blogs, OpenReview anti-bot, `aletheia cite-audit` Zone-B fallback; always cross-check `<ul>` lists against raw HTML/LaTeX) $\to$ Firecrawl `/v2/parse`.
+- **IC-Reconciled Grand Convergence Cloud Allocation (`$141.06` Committed / `$415.40` GPU+API Available — `$274.34` Preserved/Lapsed; Gate 0 `PASS` Unblocks Brev `sm_120a`!):**
+  - **NVIDIA Brev (`$89.72` remaining $\to$ `$89.72` committed):** `$64.64` (`16.0h` RTX PRO 6000 `96 GB sm_120a` @ `$4.04/hr`) for `DetReduce-Core` PP1/PP2 + `Qwen/Qwen4-35B-A3B` CPU-PLE probes; `$25.08` (`3.87h` `H200 141 GB` @ `$6.48/hr`) for PP3 `Gemma-4-31B` 30-step `KL=0` `J_q-CISPO` RLVR + `Nemotron-3.5-30B` MoE parity (`BREV_INSTANCES=0` post-teardown).
+  - **Modal (`$14.34` remaining $\to$ `$14.34` committed):** Single surgical `~1.5h` `B200 sm_100` certificate-portability test on Day 6 (strictly gated on D1–D5 PASS).
+  - **Baseten (`$99.99` remaining $\to$ `$9.00` committed, `$90.99` held):** `$3.00` `gVisor` PP1/PP2 `Oracle-Lock` receipts + `$6.00` `M4-Lite` Zone-B PDF airlock (`$0` commodity LLM spend).
+  - **Meta API (`$93.37` remaining, EXPIRES `2026-12-09 15:00 PST` $\to$ HARD CAP `<=$28.00`, HARD STOP Dec 8, `$65.37` intentionally lapsed):** Decoupled `#2b` `M4-Lite` (`3,200–4,000` leakage-free rows + `>=600` benign samples, max `0.5` eng-day, zero `#1` critical-path bleed).
+  - **Nebius (`$117.98` Token Factory + `$25.00` untouched AI Cloud $\to$ `$0.00` committed):** Standby; unusable for raw PTX/SASS verification.
+  - **OpenRouter (`$15.00`):** Reserved strictly for `top_logprobs` tomography & `mistral-ocr`.

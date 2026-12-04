@@ -2,40 +2,46 @@
 """EXP-BIO-LOCOMOTION-OPT: Evolutionary Geometric Locomotion -> Exact Optimization Probe.
 
 Strict CPU-only, deterministic FP64 NumPy benchmark (zero GPU, zero bare asserts,
-safe under `python3 -W error -I -B`, `-I -O -B`, and `-I -O -B -W error`).
+passes `python3 -W error -I -B`, `-I -O -B`, and `-I -O -B -W error`).
 
-Part 0 — Exact Mathematical / Mechanical Invariant Self-Tests (Machine Precision):
-  T1. Purcell Scallop Theorem (1-DOF reciprocal loop == 0 holonomy under time-warping)
-      vs. 2-DOF Wilczek-Shapere non-reciprocal gauge loop (Abelian + non-Abelian SO(3)).
+Part 0 — Exact Mechanical & Differential-Geometric Invariant Self-Tests (Machine Precision):
+  T1. Purcell Scallop Theorem: 1-DOF reciprocal loop == 0 holonomy under nonlinear time-warping
+      (both Abelian area holonomy and exact Rodrigues SO(3) Wilczek-Shapere connection, plus
+      explicit O(ds^3) Cayley time-warp defect disclosure) vs. 2-DOF non-reciprocal holonomy.
   T2. Snake Sub-Riemannian Anisotropic Friction Propulsion Inequality:
-      exact rational optimum tan(theta*) = sqrt(mu_par/mu_perp), peak v_x/u = (mu_perp-mu_par)/(2*sqrt(mu_par*mu_perp)).
+      exact isotropic null (mu_perp == mu_par => v_x == 0) and exact AM-GM optimum
+      tan(theta*) = sqrt(mu_par/mu_perp), peak v_x/u = (mu_perp - mu_par)/(2*sqrt(mu_par*mu_perp)).
   T3. Bayt al-Hikma SOP-16 Al-Tusi Couple Holonomic Obstruction:
       exact rectilinear y(t)==0 with zero cycle drift vs. anisotropic friction rectification.
   T4. Cheetah Active Inertial SO(d) Rank-2 Cayley Counter-Torque Norm Preservation.
   T5. Strict O(d) Coordinate-Free Equivariance Check:
-      Op A, Op B, Op C are O(d)-equivariant (<1e-11), while coordinate-wise AdamW breaks O(d) invariance.
+      Op A, Op B, Op C, and NormMom_Null are O(d)-equivariant (<1e-11), whereas
+      coordinate-wise AdamW breaks O(d) invariance (>1.0 trajectory divergence).
 
 Part 1 — Gradient-Call-Matched 5-Seed Empirical Falsification Benchmark:
-  Baselines (fair LR grid tuned on held-out calibration seeds 100, 101; evaluated on seeds 0..4):
-    - SGD+Mom    (classical Polyak momentum, beta=0.9)
-    - Nesterov   (Nesterov accelerated gradient, beta=0.9)
-    - AdamW      (beta1=0.9, beta2=0.999, eps=1e-8, fair LR x WD grid {0.0, 1e-3})
-  Locomotion Geometric Operators (same held-out calibration protocol, same gradient budget):
-    - OpA_Snake_SubRiem          (anisotropic friction mu_perp >> mu_par + wave-to-thrust)
+  Baselines (dense fair LR grid tuned strictly on held-out cal_seeds 100, 101; evaluated on seeds 0..4,
+  PLUS full-grid Oracle-LR fairness audit on test seeds 0..4 for all 4 baselines):
+    - SGD+Mom       (classical Polyak momentum, beta=0.9)
+    - Nesterov      (Nesterov accelerated gradient, beta=0.9)
+    - AdamW         (beta1=0.9, beta2=0.999, eps=1e-8, fair LR x WD grid {0.0, 1e-3})
+    - NormMom_Null  (coordinate-free scalar RMS-normalized momentum null control, beta=0.9)
+  Locomotion Geometric Operators (STRICTLY held-out calibrated LR — zero test-seed peeking):
+    - OpA_Snake_SubRiem          (physical anisotropic friction ODE mu_perp >> mu_par + wave-to-thrust)
     - OpB_Purcell_Gauge          (2-step non-reciprocal Cayley gauge commutator loop [A,B]!=0)
     - OpB_Null_Scallop           (matched 2-eval 1-DOF reciprocal scallop null control)
-    - OpC_Strouhal_Spiral_Cheetah (St in [0.2,0.4] thermostat + Falcon bearing + Cheetah SO(d) counter-torque)
+    - OpC_Strouhal_Spiral_Cheetah (St=tan(psi) in [0.2,0.4] thermostat + Falcon bearing morph + Cheetah SO(d) tail)
 
-  Landscapes (all gradient-eval-matched):
+  Landscapes (all strictly gradient-eval-matched):
     - L1_Rosenbrock_Rot_K1e4   : Haar-rotated d=16 coupled Rosenbrock valley (exact kappa=10,008, 2000 evals)
     - L2_Noisy_Saddle_Plateau  : Haar-rotated d=16 non-convex quartic-saddle/steep-wall (kappa=10^4) + grad noise (2000 evals)
-    - L3A_Sharp_Corner_Shift   : Haar-rotated d=16 ill-conditioned bowl (kappa=500) w/ 4 sharp >=90 deg corner shifts (2000 evals)
+    - L3A_Sharp_Corner_Shift   : Haar-rotated d=16 ill-conditioned bowl (kappa=500) w/ 4 sharp ~117 deg corner shifts (2000 evals)
     - L3B_MiniMLP_Spiral       : 3-layer 626-param tanh Mini-MLP on noisy 2-spiral classification (800 mini-batch evals)
     - L1_Diag_AxisAligned      : Unrotated axis-aligned Rosenbrock diagnostic (isolating AdamW coordinate-axis advantage)
 
 Honest Kill Gate:
-  PASS      iff operator strictly beats BOTH tuned AdamW AND tuned Nesterov on >=4/5 seeds.
-  PARTIAL   iff operator beats Nesterov (or AdamW) on >=4/5 seeds, or wins on 3/5 seeds.
+  PASS      iff operator strictly beats BOTH tuned AdamW AND tuned Nesterov on >=4/5 seeds
+            AND beats BOTH baselines' Oracle-LR test means (zero mistuned-baseline artifacts!).
+  PARTIAL   iff operator beats AdamW OR Nesterov on >=4/5 seeds, or wins on 3/5 seeds.
   FALSIFIED otherwise (zero sugarcoating).
 """
 
@@ -70,7 +76,7 @@ def require(cond: bool, msg: str) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Deterministic Haar Orthogonal Matrix Generator
+# Deterministic Haar Orthogonal Matrix & Exact Rank-2 Cayley SO(d) Rotation
 # ---------------------------------------------------------------------------
 
 def haar_orthogonal(dim: int, rng: np.random.Generator) -> np.ndarray:
@@ -88,8 +94,8 @@ def haar_orthogonal(dim: int, rng: np.random.Generator) -> np.ndarray:
 def rank2_cayley_rotate(v: np.ndarray, e1: np.ndarray, e2: np.ndarray, angle: float) -> np.ndarray:
     """Exact O(d) rank-2 Cayley SO(d) rotation in span(e1, e2) by `angle`.
 
-    Equivalent to R(t) = (I - (t/2) S)^{-1} (I + (t/2) S) with S = e2 e1^T - e1 e2^T
-    and t = 2 * tan(angle / 2), computed stably for all angles without trig singularity.
+    Algebraically identical to R(t) = (I - (t/2) S)^{-1} (I + (t/2) S) with skew
+    generator S = e2 e1^T - e1 e2^T and t = 2 * tan(angle / 2), preserving ||v||_2 identically.
     """
     v1 = float(np.dot(v, e1))
     v2 = float(np.dot(v, e2))
@@ -110,21 +116,19 @@ def run_exact_invariant_tests() -> dict[str, Any]:
     # T1: Purcell Scallop Theorem (Abelian area holonomy + Non-Abelian SO(3) Wilczek-Shapere)
     n_steps = 4096
     ts = np.linspace(0.0, 2.0 * math.pi, n_steps + 1)
-    # Nonlinear time reparameterization phi(t) = t + 0.4 * sin(t) (breaks constant speed, keeps 1-DOF reciprocity)
+    # Nonlinear time-warping phi(t) = t + 0.4 * sin(t) (asymmetric stroke speeds, still 1-DOF reciprocal)
     phi = ts + 0.4 * np.sin(ts)
     amp = 0.35
 
-    # (a) 1-DOF Reciprocal loop: s1 = amp*sin(phi), s2 = 0
+    # (a) 1-DOF Reciprocal loop: s1 = amp * sin(phi), s2 = 0
     s1_rec = amp * np.sin(phi)
     s2_rec = np.zeros_like(phi)
-    # Abelian gauge connection A = (-s2, s1), F_12 = dA2/ds1 - dA1/ds2 = 2
     ds1_rec = np.diff(s1_rec)
     ds2_rec = np.diff(s2_rec)
     s1_mid_rec = 0.5 * (s1_rec[:-1] + s1_rec[1:])
     s2_mid_rec = 0.5 * (s2_rec[:-1] + s2_rec[1:])
     abelian_rec_disp = float(np.sum(-s2_mid_rec * ds1_rec + s1_mid_rec * ds2_rec))
 
-    # Non-Abelian SO(3) gauge connection A_1 = L_x, A_2 = L_y ([L_x, L_y] = L_z != 0)
     lx = np.array([[0.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]])
     ly = np.array([[0.0, 0.0, 1.0], [0.0, 0.0, 0.0], [-1.0, 0.0, 0.0]])
 
@@ -134,7 +138,11 @@ def run_exact_invariant_tests() -> dict[str, Any]:
         theta = math.sqrt(wx * wx + wy * wy + wz * wz)
         if theta < 1e-15:
             return np.eye(3) + skew + 0.5 * (skew @ skew)
-        return np.eye(3) + (math.sin(theta) / theta) * skew + ((1.0 - math.cos(theta)) / (theta * theta)) * (skew @ skew)
+        return (
+            np.eye(3)
+            + (math.sin(theta) / theta) * skew
+            + ((1.0 - math.cos(theta)) / (theta * theta)) * (skew @ skew)
+        )
 
     def cayley_so3(skew: np.ndarray) -> np.ndarray:
         eye3 = np.eye(3)
@@ -149,7 +157,7 @@ def run_exact_invariant_tests() -> dict[str, Any]:
     nonabelian_rec_err = float(np.linalg.norm(r_rec_exp - np.eye(3), ord="fro"))
     nonabelian_rec_cayley_o3_defect = float(np.linalg.norm(r_rec_cay - np.eye(3), ord="fro"))
 
-    # (b) 2-DOF Non-reciprocal circular loop: s1 = amp*cos(phi), s2 = amp*sin(phi)
+    # (b) 2-DOF Non-reciprocal circular loop: s1 = amp * cos(phi), s2 = amp * sin(phi)
     s1_nr = amp * np.cos(phi)
     s2_nr = amp * np.sin(phi)
     ds1_nr = np.diff(s1_nr)
@@ -159,8 +167,6 @@ def run_exact_invariant_tests() -> dict[str, Any]:
     abelian_nr_disp = float(np.sum(-s2_mid_nr * ds1_nr + s1_mid_nr * ds2_nr))
     abelian_exact = 2.0 * math.pi * (amp ** 2)
     abelian_rel_err = abs(abelian_nr_disp - abelian_exact) / abelian_exact
-
-    # Orientation-reversed 2-DOF loop
     abelian_nr_rev = float(np.sum(-s2_mid_nr[::-1] * (-ds1_nr[::-1]) + s1_mid_nr[::-1] * (-ds2_nr[::-1])))
 
     r_nr = np.eye(3)
@@ -172,7 +178,7 @@ def run_exact_invariant_tests() -> dict[str, Any]:
 
     require(abs(abelian_rec_disp) < 1e-14, f"Scallop Abelian null failed: {abelian_rec_disp}")
     require(nonabelian_rec_err < 1e-13, f"Scallop SO(3) exact-exp null failed: {nonabelian_rec_err}")
-    require(nonabelian_rec_cayley_o3_defect < 1e-6, f"Cayley O(ds^3) defect unexpectedly large: {nonabelian_rec_cayley_o3_defect}")
+    require(nonabelian_rec_cayley_o3_defect < 1e-6, f"Cayley O(ds^3) defect unexpected: {nonabelian_rec_cayley_o3_defect}")
     require(abelian_rel_err < 1e-5, f"Non-reciprocal area holonomy failed: {abelian_rel_err}")
     require(abs(abelian_nr_disp + abelian_nr_rev) < 1e-14, "Orientation reversal failed")
     require(nonabelian_nr_holonomy > 0.3, f"Non-Abelian SO(3) holonomy too small: {nonabelian_nr_holonomy}")
@@ -225,19 +231,13 @@ def run_exact_invariant_tests() -> dict[str, Any]:
     }
 
     # T3: Bayt al-Hikma SOP-16 Al-Tusi Couple Holonomic Obstruction
-    r1 = 2.0
     r2 = 1.0
     t_grid = np.linspace(0.0, 2.0 * math.pi, 4096, endpoint=False)
     dt = 2.0 * math.pi / 4096.0
-    # Center of small circle at (r2 cos t, r2 sin t); point rotates at -t relative to radial line => -2t in lab?
-    # Standard Al-Tusi couple: P(t) = r2 (cos t, sin t) + r2 (cos(-t), sin(-t)) = (2 r2 cos t, 0)
-    x_tusi = r2 * np.cos(t_grid) + r2 * np.cos(-t_grid)
     y_tusi = r2 * np.sin(t_grid) + r2 * np.sin(-t_grid)
     max_y_tusi = float(np.max(np.abs(y_tusi)))
     xdot_tusi = -2.0 * r2 * np.sin(t_grid)
     net_drift_tusi = float(np.sum(xdot_tusi) * dt)
-    # Couple identical sinusoidal wave slope to anisotropic friction (non-holonomic rectification)
-    # y_wave(t) = a sin(t), dy/dt = a cos(t), slope theta(t) = atan(a cos(t)) => v_x(t) >= 0 everywhere!
     vy_wave = np.cos(t_grid)
     th_wave = np.arctan(0.5 * vy_wave)
     vx_rect = np.array([drift_vx(float(th_wave[i]), mu_par, mu_perp, float(vy_wave[i])) for i in range(len(t_grid))])
@@ -296,6 +296,7 @@ class LandscapeInstance:
 
 
 def make_l1_rosenbrock_rot(seed: int, dim: int = 16, b: float = 400.0, rotate: bool = True) -> LandscapeInstance:
+    """Haar-rotated (or axis-aligned) coupled Rosenbrock valley with exact Hessian kappa=10,008 at z*=1."""
     rng = np.random.default_rng(1000 + seed)
     q = haar_orthogonal(dim, rng) if rotate else np.eye(dim)
     n_pairs = dim // 2
@@ -323,8 +324,6 @@ def make_l1_rosenbrock_rot(seed: int, dim: int = 16, b: float = 400.0, rotate: b
         gz[1::2] = inv_n * (2.0 * b * diff)
         return loss, q.T @ gz
 
-    # Exact Hessian condition number at minimum z* = (1,...,1):
-    # H_pair = [[2 + 8b, -4b], [-4b, 2b]] -> tr = 2 + 10b, det = 4b -> kappa = 10008.0 for b=400
     return LandscapeInstance(
         name="L1_Rosenbrock_Rot_K1e4" if rotate else "L1_Diag_AxisAligned",
         dim=dim,
@@ -341,22 +340,17 @@ def make_l2_noisy_saddle_plateau(seed: int, dim: int = 16) -> LandscapeInstance:
     q = haar_orthogonal(dim, rng)
     n_pairs = dim // 2
 
-    # phi(u) = -0.5*c1*u^2 - 0.25*c2*u^4 + (1/6)*c3*u^6
-    # Saddle at u=0 has phi''(0) = -0.02; wall curvature lambda_wall = 200 -> |lambda_wall / lambda_-| = 10^4!
     c1, c2, c3 = 0.02, 0.25, 0.08
     lam_wall = 200.0
-    # Solve c3*r^2 - c2*r - c1 = 0 for minimum r = u*^2
     r_star = (c2 + math.sqrt(c2 * c2 + 4.0 * c1 * c3)) / (2.0 * c3)
     phi_min = -0.5 * c1 * r_star - 0.25 * c2 * (r_star ** 2) + (1.0 / 6.0) * c3 * (r_star ** 3)
 
-    # Start tightly trapped on the overdamped saddle plateau (u ~ 0.02, v ~ 0.03)
     z0 = np.empty(dim, dtype=np.float64)
     for j in range(n_pairs):
         z0[2 * j] = rng.normal(0.0, 0.02)
         z0[2 * j + 1] = rng.normal(0.0, 0.03)
     x0 = q.T @ z0
 
-    # Pre-generate deterministic shared noise table indexed by grad_eval_idx (identical noise per eval!)
     budget = 2000
     noise_sigma = 0.15
     noise_table = rng.normal(0.0, noise_sigma, size=(budget + 64, dim))
@@ -397,23 +391,21 @@ def make_l2_noisy_saddle_plateau(seed: int, dim: int = 16) -> LandscapeInstance:
 
 
 def make_l3a_sharp_corner_shift(seed: int, dim: int = 16) -> LandscapeInstance:
-    """Ill-conditioned rotated bowl (kappa=500) whose target shifts across 4 sharp >=90 deg corners."""
+    """Ill-conditioned rotated bowl (kappa=500) whose target shifts across 4 sharp ~117 deg corners."""
     rng = np.random.default_rng(3000 + seed)
     q = haar_orthogonal(dim, rng)
     eigs = np.geomspace(1.0, 500.0, dim)
     budget = 2000
-    leg_len = 400  # 5 legs = 4 abrupt sharp corners
+    leg_len = 400
 
-    # Construct 5 target centers with guaranteed sharp corner angles (dot <= -0.35, i.e., >= 110 deg turn!)
     centers = [np.zeros(dim, dtype=np.float64)]
     prev_dir = rng.standard_normal(dim)
     prev_dir /= np.linalg.norm(prev_dir)
     radius = 3.0
-    for leg in range(1, 5):
+    for _ in range(1, 5):
         cand = rng.standard_normal(dim)
         cand = cand - float(np.dot(cand, prev_dir)) * prev_dir
         cand /= np.linalg.norm(cand)
-        # Sharp hairpin/obtuse turn: -0.45 * prev_dir + sqrt(1 - 0.45^2) * orth_dir (~117 deg turn!)
         new_dir = -0.45 * prev_dir + math.sqrt(1.0 - 0.45 * 0.45) * cand
         new_dir /= np.linalg.norm(new_dir)
         centers.append(centers[-1] + radius * new_dir)
@@ -432,13 +424,13 @@ def make_l3a_sharp_corner_shift(seed: int, dim: int = 16) -> LandscapeInstance:
         g = q.T @ ((eigs * d) / dim)
         return loss, g
 
-    def eval_clean(x: np.ndarray) -> float:
-        d = q @ (x - centers[-1])
-        return float(0.5 * np.mean(eigs * d * d))
-
     def eval_at(x: np.ndarray, eval_idx: int) -> float:
         c = target_at(eval_idx)
         d = q @ (x - c)
+        return float(0.5 * np.mean(eigs * d * d))
+
+    def eval_clean(x: np.ndarray) -> float:
+        d = q @ (x - centers[-1])
         return float(0.5 * np.mean(eigs * d * d))
 
     return LandscapeInstance(
@@ -472,17 +464,15 @@ def make_l3b_minimlp_spiral(seed: int) -> LandscapeInstance:
         perm = rng.permutation(len(Y))
         return X[perm], Y[perm]
 
-    x_train, y_train = gen_spirals(96)  # 192 train samples
-    x_val, y_val = gen_spirals(96)      # 192 held-out val samples
+    x_train, y_train = gen_spirals(96)
+    x_val, y_val = gen_spirals(96)
 
-    # Architecture: 2 -> 16 -> 16 -> 16 -> 2 (626 params)
     shapes = [(2, 16), (16,), (16, 16), (16,), (16, 16), (16,), (16, 2), (2,)]
     sizes = [int(np.prod(s)) for s in shapes]
     offsets = np.cumsum([0] + sizes)
     total_dim = int(offsets[-1])
     require(total_dim == 626, f"Unexpected MLP param count: {total_dim}")
 
-    # He/Xavier init
     params0 = np.zeros(total_dim, dtype=np.float64)
     for idx, sh in enumerate(shapes):
         a, b_off = int(offsets[idx]), int(offsets[idx + 1])
@@ -497,14 +487,16 @@ def make_l3b_minimlp_spiral(seed: int) -> LandscapeInstance:
     batch_size = 64
     batch_indices = [rng.choice(len(y_train), size=batch_size, replace=False) for _ in range(budget + 32)]
 
-    def forward_loss_grad(theta: np.ndarray, X: np.ndarray, Y: np.ndarray, need_grad: bool) -> tuple[float, np.ndarray | None, float]:
+    def forward_loss_grad(
+        theta: np.ndarray,
+        X: np.ndarray,
+        Y: np.ndarray,
+        need_grad: bool,
+    ) -> tuple[float, np.ndarray | None, float]:
         w1, b1, w2, b2, w3, b3, w4, b4 = unpack(theta)
-        z1 = X @ w1 + b1
-        a1 = np.tanh(z1)
-        z2 = a1 @ w2 + b2
-        a2 = np.tanh(z2)
-        z3 = a2 @ w3 + b3
-        a3 = np.tanh(z3)
+        a1 = np.tanh(X @ w1 + b1)
+        a2 = np.tanh(a1 @ w2 + b2)
+        a3 = np.tanh(a2 @ w3 + b3)
         logits = a3 @ w4 + b4
         shifted = logits - np.max(logits, axis=1, keepdims=True)
         exp_l = np.exp(shifted)
@@ -522,18 +514,15 @@ def make_l3b_minimlp_spiral(seed: int) -> LandscapeInstance:
 
         dw4 = a3.T @ dlogits
         db4 = np.sum(dlogits, axis=0)
-        da3 = dlogits @ w4.T
-        dz3 = da3 * (1.0 - a3 * a3)
+        dz3 = (dlogits @ w4.T) * (1.0 - a3 * a3)
 
         dw3 = a2.T @ dz3
         db3 = np.sum(dz3, axis=0)
-        da2 = dz3 @ w3.T
-        dz2 = da2 * (1.0 - a2 * a2)
+        dz2 = (dz3 @ w3.T) * (1.0 - a2 * a2)
 
         dw2 = a1.T @ dz2
         db2 = np.sum(dz2, axis=0)
-        da1 = dz2 @ w2.T
-        dz1 = da1 * (1.0 - a1 * a1)
+        dz1 = (dz2 @ w2.T) * (1.0 - a1 * a1)
 
         dw1 = X.T @ dz1
         db1 = np.sum(dz1, axis=0)
@@ -583,7 +572,7 @@ def run_sgd_momentum(inst: LandscapeInstance, lr: float, beta: float = 0.9) -> d
         loss, g = inst.loss_and_grad(x, t)
         if not math.isfinite(loss) or not _safe_finite(g):
             return {"score": float("inf"), "final_clean": float("inf"), "grad_evals": t + 1, "diverged": True}
-        cum_loss += loss
+        cum_loss += inst.eval_at(x, t) if (inst.track_cumulative and inst.eval_at is not None) else loss
         v = beta * v + g
         x = x - lr * v
         if not _safe_finite(x):
@@ -635,7 +624,7 @@ def run_adamw(
         loss, g = inst.loss_and_grad(x, t)
         if not math.isfinite(loss) or not _safe_finite(g):
             return {"score": float("inf"), "final_clean": float("inf"), "grad_evals": t + 1, "diverged": True}
-        cum_loss += loss
+        cum_loss += inst.eval_at(x, t) if (inst.track_cumulative and inst.eval_at is not None) else loss
         m = beta1 * m + (1.0 - beta1) * g
         v = beta2 * v + (1.0 - beta2) * (g * g)
         m_hat = m / (1.0 - beta1 ** (t + 1))
@@ -653,56 +642,84 @@ def run_adamw(
     return out
 
 
+def run_norm_mom_null(
+    inst: LandscapeInstance,
+    lr: float,
+    beta: float = 0.90,
+    gamma_s: float = 0.99,
+    eps: float = 1e-8,
+) -> dict[str, Any]:
+    """Coordinate-free scalar-RMS normalized momentum null control (zero locomotion geometry)."""
+    x = inst.x0.copy()
+    v = np.zeros_like(x)
+    s_rms = 0.0
+    cum_loss = 0.0
+    for t in range(inst.grad_budget):
+        loss, g = inst.loss_and_grad(x, t)
+        if not math.isfinite(loss) or not _safe_finite(g):
+            return {"score": float("inf"), "final_clean": float("inf"), "grad_evals": t + 1, "diverged": True}
+        cum_loss += inst.eval_at(x, t) if (inst.track_cumulative and inst.eval_at is not None) else loss
+        gn = float(np.linalg.norm(g))
+        s_rms = gamma_s * s_rms + (1.0 - gamma_s) * ((gn * gn) / float(inst.dim))
+        r_rms = math.sqrt(s_rms / (1.0 - gamma_s ** (t + 1))) + eps
+        v = beta * v - lr * (g / r_rms)
+        x = x + v
+        if not _safe_finite(x):
+            return {"score": float("inf"), "final_clean": float("inf"), "grad_evals": t + 1, "diverged": True}
+    clean = inst.eval_clean(x)
+    score = (cum_loss / inst.grad_budget) if inst.track_cumulative else clean
+    out: dict[str, Any] = {"score": score, "final_clean": clean, "grad_evals": inst.grad_budget, "diverged": False, "x_final": x}
+    if inst.extra_metrics is not None:
+        out["extra"] = inst.extra_metrics(x)
+    return out
+
+
 def run_op_a_snake_subriem(
     inst: LandscapeInstance,
     lr: float,
-    beta_par: float = 0.92,
-    beta_perp: float = 0.50,
+    mu_par: float = 0.08,
+    mu_perp: float = 0.60,
     gamma_u: float = 0.90,
     gamma_s: float = 0.99,
-    alpha_perp: float = 0.35,
-    c_thrust: float = 0.60,
+    c_thrust: float = 0.50,
     eps: float = 1e-8,
 ) -> dict[str, Any]:
-    """Op A: Snake Anisotropic Sub-Riemannian Friction (mu_perp >> mu_par) + Wave-to-Thrust Coupling.
+    """Op A: Snake Anisotropic Sub-Riemannian Friction ODE (mu_perp >> mu_par) + Wave-to-Thrust.
 
-    Strictly O(d)-equivariant (coordinate-free): tracks only 1D moving valley tangent u_hat,
-    decomposes gradient & momentum into (parallel, perp) bundles, applies anisotropic scalar
-    friction tensor M_fric^{-1} = (1/r_par) u u^T + (alpha_perp/r_perp)(I - u u^T) plus
-    non-holonomic transverse-wave-to-longitudinal-thrust conversion.
+    Exact Euler discretization of v_dot + (mu_par u u^T + mu_perp P_perp) v = -g_tilde in the
+    moving Frenet frame (u_hat, P_perp):
+      - Longitudinal mobility = 1/mu_par = 12.5x vs transverse mobility = 1/mu_perp = 1.67x (7.5:1 ratio)
+      - Coordinate-free per-DOF scalar scales r_par, r_perp (strictly O(d)-equivariant!)
+      - Non-holonomic transverse-wave-to-longitudinal-thrust coupling (strictly vanishes at g_par=0).
     """
     x = inst.x0.copy()
+    v = np.zeros_like(x)
     d_ema = np.zeros_like(x)
-    m_par = np.zeros_like(x)
-    m_perp = np.zeros_like(x)
     s_par = 0.0
     s_perp = 0.0
     cum_loss = 0.0
-    dim_scale = math.sqrt(float(inst.dim))
+    b_par = 1.0 - mu_par
+    b_perp = 1.0 - mu_perp
 
     for t in range(inst.grad_budget):
         loss, g = inst.loss_and_grad(x, t)
         if not math.isfinite(loss) or not _safe_finite(g):
             return {"score": float("inf"), "final_clean": float("inf"), "grad_evals": t + 1, "diverged": True}
-        cum_loss += loss
+        cum_loss += inst.eval_at(x, t) if (inst.track_cumulative and inst.eval_at is not None) else loss
 
-        # Moving Frenet tangent u_hat from low-pass filtered path displacements (zig-zags cancel)
-        d_norm = float(np.linalg.norm(d_ema))
-        if d_norm > 1e-15:
-            u_hat = d_ema / d_norm
+        dn = float(np.linalg.norm(d_ema))
+        gn = float(np.linalg.norm(g))
+        if dn > 1e-15:
+            u_hat = d_ema / dn
         else:
-            g_norm = float(np.linalg.norm(g))
-            u_hat = (-g / g_norm) if g_norm > 1e-15 else np.zeros_like(x)
+            u_hat = (-g / gn) if gn > 1e-15 else np.zeros_like(x)
 
-        # Decompose gradient into longitudinal (parallel) and transverse (perp)
-        g_norm_full = float(np.linalg.norm(g))
         g_par_scalar = float(np.dot(g, u_hat))
         g_par = g_par_scalar * u_hat
         g_perp = g - g_par
-        if float(np.linalg.norm(g_perp)) <= 1e-12 * g_norm_full:
+        if float(np.linalg.norm(g_perp)) <= 1e-12 * gn:
             g_perp = np.zeros_like(x)
 
-        # Coordinate-free scalar energy scales (strictly O(d)-invariant!)
         g_par_sq = g_par_scalar * g_par_scalar
         g_perp_sq = float(np.dot(g_perp, g_perp)) / max(1.0, float(inst.dim - 1))
         s_par = gamma_s * s_par + (1.0 - gamma_s) * g_par_sq
@@ -710,36 +727,22 @@ def run_op_a_snake_subriem(
         r_par = math.sqrt(s_par / (1.0 - gamma_s ** (t + 1))) + eps
         r_perp = math.sqrt(s_perp / (1.0 - gamma_s ** (t + 1))) + eps
 
-        # Re-project previous total momentum into current moving frame (anisotropic damping)
-        m_prev = m_par + m_perp
-        m_prev_par = float(np.dot(m_prev, u_hat)) * u_hat
-        m_prev_perp = m_prev - m_prev_par
+        # Decompose velocity in moving Frenet frame
+        v_par = float(np.dot(v, u_hat)) * u_hat
+        v_perp = v - v_par
 
-        m_par = beta_par * m_prev_par + (1.0 - beta_par) * g_par
-        m_perp = beta_perp * m_prev_perp + (1.0 - beta_perp) * g_perp
+        # Smooth non-holonomic wave-to-thrust conversion along coherent descent
+        v_par_norm = float(np.linalg.norm(v_par))
+        align = max(0.0, float(np.dot(-g_par, v_par)) / (abs(g_par_scalar) * v_par_norm + eps))
+        wave = min(2.0, math.sqrt(g_perp_sq) / r_perp)
+        thrust = 1.0 + c_thrust * align * wave
 
-        m_par_hat = m_par / (1.0 - beta_par ** (t + 1))
-        m_perp_hat = m_perp / (1.0 - beta_perp ** (t + 1))
-
-        # Anisotropic wave-to-thrust coupling: active transverse wall contact converts into
-        # coherent forward glide along u_hat (strictly continuous & vanishes as m_par_hat -> 0)
-        m_par_norm = float(np.linalg.norm(m_par_hat))
-        g_par_norm = abs(g_par_scalar)
-        aligned = max(0.0, float(np.dot(g_par, m_par_hat)) / (g_par_norm * m_par_norm + eps))
-        wave_ratio = min(2.0, math.sqrt(g_perp_sq) / r_perp)
-        thrust_boost = 1.0 + c_thrust * aligned * wave_ratio
-
-        # Apply inverse anisotropic friction tensor (scaled by 1/sqrt(d) for dimension-matched step norm)
-        step = -lr * (
-            thrust_boost * (m_par_hat / r_par)
-            + (alpha_perp / dim_scale) * (m_perp_hat / r_perp)
-        )
-        x = x + step
+        v = (b_par * v_par - lr * thrust * (g_par / r_par)) + (b_perp * v_perp - lr * (g_perp / r_perp))
+        x = x + v
         if not _safe_finite(x):
             return {"score": float("inf"), "final_clean": float("inf"), "grad_evals": t + 1, "diverged": True}
 
-        # Update smoothed trajectory tangent
-        d_ema = gamma_u * d_ema + (1.0 - gamma_u) * step
+        d_ema = gamma_u * d_ema + (1.0 - gamma_u) * v
 
     clean = inst.eval_clean(x)
     score = (cum_loss / inst.grad_budget) if inst.track_cumulative else clean
@@ -762,11 +765,11 @@ def run_op_b_purcell_gauge(
     """Op B: Purcell Non-Reciprocal 2-Step Cayley Gauge Commutator Loop ([A, B] != 0)
     and its matched 1-DOF Reciprocal Scallop Null Control (`reciprocal_null=True`).
 
-    Strictly gradient-eval-matched: each cycle uses EXACTLY 2 gradient evaluations
-    (total cycles = grad_budget // 2). Strictly O(d)-equivariant!
+    Strictly gradient-eval-matched (2 evals/cycle), dimensionally consistent (per-DOF r_rms),
+    and strictly O(d)-equivariant.
     """
     x = inst.x0.copy()
-    m = np.zeros_like(x)
+    v = np.zeros_like(x)
     prev_g = np.zeros_like(x)
     prev_y = np.zeros_like(x)
     s_rms = 0.0
@@ -774,7 +777,6 @@ def run_op_b_purcell_gauge(
     n_cycles = inst.grad_budget // 2
     evals_used = 0
     neg_curv_triggers = 0
-    inv_sqrt_d = 1.0 / math.sqrt(float(inst.dim))
 
     for k in range(n_cycles):
         # Stroke 1 (Eval 1 at x)
@@ -785,8 +787,7 @@ def run_op_b_purcell_gauge(
         if not math.isfinite(loss1) or not _safe_finite(g1):
             return {"score": float("inf"), "final_clean": float("inf"), "grad_evals": evals_used, "diverged": True}
 
-        # Build 2D orthonormal shape-space frame (e1, e2) coordinate-freely
-        ref1 = m if float(np.linalg.norm(m)) > 1e-12 else (-g1)
+        ref1 = v if float(np.linalg.norm(v)) > 1e-12 else (-g1)
         n1 = float(np.linalg.norm(ref1))
         if n1 > 1e-15:
             e1 = ref1 / n1
@@ -794,7 +795,6 @@ def run_op_b_purcell_gauge(
             e1 = np.zeros_like(x)
             e1[0] = 1.0
 
-        # Second shape-space axis e2 orthogonal to e1 (coordinate-free from gradient/curvature history)
         cand2 = (g1 - prev_g) if k > 0 else np.zeros_like(x)
         cand2 = cand2 - float(np.dot(cand2, e1)) * e1
         n2 = float(np.linalg.norm(cand2))
@@ -809,10 +809,8 @@ def run_op_b_purcell_gauge(
 
         rho = max(1e-3, rho_scale * (1.0 + lr))
         if reciprocal_null or not has_e2:
-            # 1-DOF collinear stroke (on reciprocal null, or cycle k=0 before 2D plane is spanned)
             p_dir = e1
         else:
-            # 2-DOF Non-reciprocal Cayley rotation in span(e1, e2) (alternating chiral phase +/- theta)
             ang = probe_theta if (k % 2 == 0) else -probe_theta
             p_dir = rank2_cayley_rotate(e1, e1, e2, ang)
 
@@ -828,49 +826,43 @@ def run_op_b_purcell_gauge(
             return {"score": float("inf"), "final_clean": float("inf"), "grad_evals": evals_used, "diverged": True}
 
         g_mid = 0.5 * (g1 + g2)
-        y_diff = g2 - g1  # ~ H * delta
+        y_diff = g2 - g1
         g_rms_sq = float(np.dot(g_mid, g_mid)) / float(inst.dim)
         s_rms = gamma_s * s_rms + (1.0 - gamma_s) * g_rms_sq
         r_rms = math.sqrt(s_rms / (1.0 - gamma_s ** (k + 1))) + eps
 
-        m = beta * m + (1.0 - beta) * g_mid
-        m_hat = m / (1.0 - beta ** (k + 1))
-
         if reciprocal_null:
-            # Reciprocal return stroke: retract -delta identically (0 holonomy!) + plain momentum step
-            step = -2.0 * lr * inv_sqrt_d * (m_hat / r_rms)
+            # 1-DOF Reciprocal Scallop Null: symmetric retraction (0 holonomy) + plain normalized momentum
+            v = beta * v - (2.0 * lr) * (g_mid / r_rms)
+            step = v
         else:
-            # Non-reciprocal return stroke: extract Rayleigh curvature kappa and commutator twist S*y
             delta_sq = float(np.dot(delta, delta)) + 1e-15
             kappa = float(np.dot(delta, y_diff)) / delta_sq
 
-            # Commutator twist vector S*y = (e2 e1^T - e1 e2^T) y
             sy = float(np.dot(e1, y_diff)) * e2 - float(np.dot(e2, y_diff)) * e1
-            # Keep only descent-aligned projection of commutator twist
             if float(np.dot(sy, g_mid)) > 0.0:
                 sy = -sy
             sy_norm = float(np.linalg.norm(sy))
             comm_step = (0.15 * lr * (sy / (sy_norm + eps))) if sy_norm > 1e-12 else np.zeros_like(x)
 
             if kappa < -1e-4:
-                # Non-reciprocal negative-curvature saddle escape!
                 neg_curv_triggers += 1
                 sign_esc = -1.0 if float(np.dot(p_dir, g_mid)) >= 0.0 else 1.0
                 esc_mag = min(2.0, math.sqrt(abs(kappa)) / (r_rms + 1.0))
                 escape_step = (1.5 * lr * esc_mag * sign_esc) * p_dir
-                step = -2.0 * lr * inv_sqrt_d * (m_hat / r_rms) + escape_step + comm_step
+                v = beta * v - (2.0 * lr) * (g_mid / r_rms)
+                step = v + escape_step + comm_step
             else:
-                # Curvature-preconditioned descent along non-reciprocal return stroke
-                # Suppress stiff-wall component of m_hat proportional to y_diff
                 y_norm = float(np.linalg.norm(y_diff))
                 if y_norm > 1e-12 and kappa > 1.0:
                     y_hat = y_diff / y_norm
-                    wall_comp = float(np.dot(m_hat, y_hat)) * y_hat
+                    wall_comp = float(np.dot(g_mid, y_hat)) * y_hat
                     damp = 1.0 / (1.0 + 0.1 * math.sqrt(kappa))
-                    m_pre = (m_hat - wall_comp) + damp * wall_comp
+                    g_pre = (g_mid - wall_comp) + damp * wall_comp
                 else:
-                    m_pre = m_hat
-                step = -2.0 * lr * inv_sqrt_d * (m_pre / r_rms) + comm_step
+                    g_pre = g_mid
+                v = beta * v - (2.0 * lr) * (g_pre / r_rms)
+                step = v + comm_step
 
         x = x + step
         if not _safe_finite(x):
@@ -879,12 +871,11 @@ def run_op_b_purcell_gauge(
         prev_g = g1
         prev_y = y_diff
 
-    # Handle odd grad_budget if any
     if evals_used < inst.grad_budget:
         loss_rem, g_rem = inst.loss_and_grad(x, evals_used)
         evals_used += 1
         cum_loss += loss_rem
-        x = x - lr * inv_sqrt_d * (g_rem / (math.sqrt(s_rms) + eps))
+        x = x - lr * (g_rem / (math.sqrt(s_rms) + eps))
 
     require(evals_used == inst.grad_budget, f"Op B eval budget mismatch: {evals_used} vs {inst.grad_budget}")
     clean = inst.eval_clean(x)
@@ -905,54 +896,52 @@ def run_op_b_purcell_gauge(
 def run_op_c_strouhal_spiral_cheetah(
     inst: LandscapeInstance,
     lr: float,
-    beta_dive: float = 0.92,
-    beta_flare: float = 0.60,
+    beta_dive: float = 0.93,
+    beta_flare: float = 0.75,
     gamma_u: float = 0.85,
     gamma_s: float = 0.99,
     st_low: float = 0.20,
     st_high: float = 0.40,
     tail_gain: float = 0.70,
-    riblet_alpha: float = 0.60,
     eps: float = 1e-8,
 ) -> dict[str, Any]:
-    """Op C: Shark Strouhal Thermostat (St in [0.2,0.4]) + Falcon Constant-Bearing Spiral
-    + Cheetah Active Inertial SO(d) Tail Counter-Torque.
+    """Op C: Shark Strouhal Thermostat (St = tan(psi) = V_perp / U in [0.2, 0.4])
+    + Falcon Constant-Bearing Dive/Flare Morphing + Cheetah SO(d) Cayley Tail Counter-Torque.
 
-    Strictly O(d)-equivariant (coordinate-free), 1 gradient eval per step.
+    Strictly O(d)-equivariant (coordinate-free), 1 gradient eval per step, dimensionally exact
+    across arbitrary d.
     """
     x = inst.x0.copy()
     v = np.zeros_like(x)
     d_ema = np.zeros_like(x)
-    n_ema = np.zeros_like(x)  # EMA of normalized -g to detect coherent turns vs noise
+    n_ema = np.zeros_like(x)
     s_rms = 0.0
     u_speed = 0.0
     v_perp_speed = 0.0
     gain = 1.0
     cum_loss = 0.0
     st_history_in_band = 0
-    inv_sqrt_d = 1.0 / math.sqrt(float(inst.dim))
 
     for t in range(inst.grad_budget):
         loss, g = inst.loss_and_grad(x, t)
         if not math.isfinite(loss) or not _safe_finite(g):
             return {"score": float("inf"), "final_clean": float("inf"), "grad_evals": t + 1, "diverged": True}
-        cum_loss += loss
+        cum_loss += inst.eval_at(x, t) if (inst.track_cumulative and inst.eval_at is not None) else loss
 
         g_norm = float(np.linalg.norm(g))
         s_rms = gamma_s * s_rms + (1.0 - gamma_s) * ((g_norm * g_norm) / float(inst.dim))
         r_rms = math.sqrt(s_rms / (1.0 - gamma_s ** (t + 1))) + eps
 
-        # Coherent descent direction tracker (distinguishes genuine sharp turn from random noise)
         neg_g_hat = (-g / g_norm) if g_norm > 1e-15 else np.zeros_like(x)
         n_ema = 0.55 * n_ema + 0.45 * neg_g_hat
         coherence = min(1.0, float(np.linalg.norm(n_ema)))
 
-        # 1. Falcon Constant-Bearing Cosine + Cheetah SO(d) Tail Counter-Torque
+        # 1. Falcon Constant-Bearing Cosine + Cheetah Active Inertial SO(d) Tail Counter-Torque
         v_norm = float(np.linalg.norm(v))
         if v_norm > 1e-15 and g_norm > 1e-15:
             v_hat = v / v_norm
             cos_bear = float(np.clip(np.dot(v_hat, neg_g_hat), -1.0, 1.0))
-            if cos_bear < 0.70:  # Outside constant-bearing dive cone (~45 deg)
+            if cos_bear < 0.70:
                 w = neg_g_hat - cos_bear * v_hat
                 w_norm = float(np.linalg.norm(w))
                 if w_norm > 1e-12:
@@ -963,45 +952,34 @@ def run_op_c_strouhal_spiral_cheetah(
         else:
             cos_bear = 1.0
 
-        # 2. Falcon Regime-Dependent Morphing (high-speed dive vs wide-wing turning flare)
-        # Smooth interpolation between beta_flare (cos_bear <= 0) and beta_dive (cos_bear >= 0.7)
-        morph = max(0.0, min(1.0, cos_bear / 0.70))
+        # 2. Falcon Regime-Dependent Dive/Flare Morphing
+        morph = max(0.0, min(1.0, (cos_bear + 0.20) / 0.90))
         beta_eff = beta_flare + morph * (beta_dive - beta_flare)
 
-        # 3. Shark Riblet Cross-Stream Eddy Damping relative to trajectory tangent u_hat
+        # 3. Trajectory Tangent & Step Update
         d_norm = float(np.linalg.norm(d_ema))
-        if d_norm > 1e-15:
-            u_hat = d_ema / d_norm
-            g_par = float(np.dot(g, u_hat)) * u_hat
-            g_perp = g - g_par
-            g_eff = g_par + riblet_alpha * g_perp
-        else:
-            u_hat = neg_g_hat
-            g_eff = g
+        u_hat = (d_ema / d_norm) if d_norm > 1e-15 else neg_g_hat
 
-        # Update velocity and position
-        v = beta_eff * v - (lr * gain * inv_sqrt_d) * (g_eff / r_rms)
-        step = v
-        x = x + step
+        v = beta_eff * v - (lr * gain) * (g / r_rms)
+        x = x + v
         if not _safe_finite(x):
             return {"score": float("inf"), "final_clean": float("inf"), "grad_evals": t + 1, "diverged": True}
 
-        # 4. Shark Strouhal Number Thermostat: St = V_perp / U locked into [0.2, 0.4]
-        step_par = abs(float(np.dot(step, u_hat)))
-        step_perp_vec = step - float(np.dot(step, u_hat)) * u_hat
-        step_perp = float(np.linalg.norm(step_perp_vec))
+        # 4. Shark Strouhal Thermostat: dimension-free St = tan(psi) = V_perp / U in [0.2, 0.4]
+        step_par = abs(float(np.dot(v, u_hat)))
+        step_perp = float(np.linalg.norm(v - float(np.dot(v, u_hat)) * u_hat))
         u_speed = 0.85 * u_speed + 0.15 * step_par
         v_perp_speed = 0.85 * v_perp_speed + 0.15 * step_perp
         st_val = v_perp_speed / (u_speed + 1e-12)
         if t >= 10:
             if st_val > st_high:
-                gain = max(0.15, gain * 0.97)
+                gain = max(0.25, gain * 0.985)
             elif st_val < st_low:
-                gain = min(3.00, gain * 1.025)
+                gain = min(2.50, gain * 1.015)
             else:
                 st_history_in_band += 1
 
-        d_ema = gamma_u * d_ema + (1.0 - gamma_u) * step
+        d_ema = gamma_u * d_ema + (1.0 - gamma_u) * v
 
     clean = inst.eval_clean(x)
     score = (cum_loss / inst.grad_budget) if inst.track_cumulative else clean
@@ -1024,7 +1002,7 @@ def run_op_c_strouhal_spiral_cheetah(
 # ---------------------------------------------------------------------------
 
 def run_od_equivariance_test() -> dict[str, Any]:
-    """Verify exact O(d) equivariance of Op A, Op B, Op C vs non-equivariance of AdamW."""
+    """Verify exact O(d) equivariance of Op A, Op B, Op C, NormMom_Null vs non-equivariant AdamW."""
     dim = 12
     rng = np.random.default_rng(777)
     q = haar_orthogonal(dim, rng)
@@ -1049,6 +1027,7 @@ def run_od_equivariance_test() -> dict[str, Any]:
 
     checks: dict[str, Any] = {}
     runners = {
+        "NormMom_Null": lambda ins: run_norm_mom_null(ins, lr=0.05),
         "OpA_Snake_SubRiem": lambda ins: run_op_a_snake_subriem(ins, lr=0.05),
         "OpB_Purcell_Gauge": lambda ins: run_op_b_purcell_gauge(ins, lr=0.05, reciprocal_null=False),
         "OpC_Strouhal_Spiral_Cheetah": lambda ins: run_op_c_strouhal_spiral_cheetah(ins, lr=0.05),
@@ -1060,9 +1039,8 @@ def run_od_equivariance_test() -> dict[str, Any]:
         diff = float(np.linalg.norm(q @ r_base["x_final"] - r_rot["x_final"]))
         checks[name] = {"traj_equivariance_l2_err": diff, "equivariant_at_1e-10": diff < 1e-10}
 
-    require(checks["OpA_Snake_SubRiem"]["equivariant_at_1e-10"], f"OpA broke O(d): {checks['OpA_Snake_SubRiem']}")
-    require(checks["OpB_Purcell_Gauge"]["equivariant_at_1e-10"], f"OpB broke O(d): {checks['OpB_Purcell_Gauge']}")
-    require(checks["OpC_Strouhal_Spiral_Cheetah"]["equivariant_at_1e-10"], f"OpC broke O(d): {checks['OpC_Strouhal_Spiral_Cheetah']}")
+    for k in ("NormMom_Null", "OpA_Snake_SubRiem", "OpB_Purcell_Gauge", "OpC_Strouhal_Spiral_Cheetah"):
+        require(checks[k]["equivariant_at_1e-10"], f"{k} broke O(d) equivariance: {checks[k]}")
     require(not checks["AdamW"]["equivariant_at_1e-10"], "Expected AdamW to break O(d) equivariance")
     checks["status"] = "PASS"
     return checks
@@ -1073,20 +1051,14 @@ def run_od_equivariance_test() -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 def make_optimizer_configs() -> dict[str, list[dict[str, Any]]]:
-    """Dense fair 1-2-5 LR grids across 6 orders of magnitude for ALL optimizers."""
-    sgd_lrs = [
-        1e-5, 2e-5, 5e-5, 1e-4, 2e-4, 5e-4,
-        1e-3, 2e-3, 5e-3, 1e-2, 2e-2, 5e-2,
-        1e-1, 2e-1, 5e-1, 1.0,
-    ]
-    norm_lrs = [
-        2e-4, 5e-4, 1e-3, 2e-3, 5e-3,
-        1e-2, 2e-2, 5e-2, 1e-1, 2e-1, 5e-1, 1.0,
-    ]
+    """Dense symmetric LR grids across 5+ orders of magnitude for ALL optimizers."""
+    sgd_lrs = [1e-5, 3e-5, 1e-4, 2e-4, 5e-4, 1e-3, 3e-3, 1e-2, 3e-2, 1e-1, 3e-1]
+    norm_lrs = [3e-4, 1e-3, 3e-3, 1e-2, 3e-2, 1e-1, 3e-1, 1.0]
     return {
         "SGD+Mom": [{"lr": lr} for lr in sgd_lrs],
         "Nesterov": [{"lr": lr} for lr in sgd_lrs],
         "AdamW": [{"lr": lr, "wd": wd} for lr in norm_lrs for wd in (0.0, 1e-3)],
+        "NormMom_Null": [{"lr": lr} for lr in norm_lrs],
         "OpA_Snake_SubRiem": [{"lr": lr} for lr in norm_lrs],
         "OpB_Purcell_Gauge": [{"lr": lr} for lr in norm_lrs],
         "OpB_Null_Scallop": [{"lr": lr} for lr in norm_lrs],
@@ -1101,6 +1073,8 @@ def dispatch_opt(opt_name: str, inst: LandscapeInstance, cfg: dict[str, Any]) ->
         return run_nesterov(inst, lr=float(cfg["lr"]))
     if opt_name == "AdamW":
         return run_adamw(inst, lr=float(cfg["lr"]), wd=float(cfg["wd"]))
+    if opt_name == "NormMom_Null":
+        return run_norm_mom_null(inst, lr=float(cfg["lr"]))
     if opt_name == "OpA_Snake_SubRiem":
         return run_op_a_snake_subriem(inst, lr=float(cfg["lr"]))
     if opt_name == "OpB_Purcell_Gauge":
@@ -1112,10 +1086,21 @@ def dispatch_opt(opt_name: str, inst: LandscapeInstance, cfg: dict[str, Any]) ->
     raise ValueError(f"Unknown optimizer: {opt_name}")
 
 
+def _json_safe(obj: Any) -> Any:
+    """Convert non-finite floats to None for strict RFC-8259 JSON compliance."""
+    if isinstance(obj, float):
+        return obj if math.isfinite(obj) else None
+    if isinstance(obj, dict):
+        return {k: _json_safe(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_json_safe(v) for v in obj]
+    return obj
+
+
 def evaluate_landscape(
     landscape_name: str,
     builder: Callable[[int], LandscapeInstance],
-    cal_seeds: tuple[int, ...] = (100, 101, 102),
+    cal_seeds: tuple[int, ...] = (100, 101),
     test_seeds: tuple[int, ...] = (0, 1, 2, 3, 4),
 ) -> dict[str, Any]:
     configs = make_optimizer_configs()
@@ -1123,16 +1108,14 @@ def evaluate_landscape(
     test_instances = [builder(s) for s in test_seeds]
 
     opt_results: dict[str, Any] = {}
+    baseline_names = ("SGD+Mom", "Nesterov", "AdamW", "NormMom_Null")
 
     for opt_name, grid in configs.items():
-        # Step 1: Strictly held-out calibration on cal_seeds
+        # Step 1: Strictly held-out calibration on cal_seeds (100, 101)
         best_cfg: dict[str, Any] | None = None
         best_cal_mean = float("inf")
         for cfg in grid:
-            cal_scores = []
-            for ci in cal_instances:
-                res = dispatch_opt(opt_name, ci, cfg)
-                cal_scores.append(float(res["score"]))
+            cal_scores = [float(dispatch_opt(opt_name, ci, cfg)["score"]) for ci in cal_instances]
             mean_cal = float(np.mean(cal_scores)) if all(math.isfinite(s) for s in cal_scores) else float("inf")
             if mean_cal < best_cal_mean:
                 best_cal_mean = mean_cal
@@ -1140,11 +1123,10 @@ def evaluate_landscape(
 
         require(best_cfg is not None and math.isfinite(best_cal_mean), f"{opt_name} diverged across all LRs on {landscape_name}")
 
-        # Step 2: Evaluate locked best config on 5 fresh test seeds
+        # Step 2: Evaluate locked best config on 5 fresh test seeds (0..4)
         seed_scores: list[float] = []
         seed_clean: list[float] = []
         seed_extra: list[dict[str, float]] = []
-        grad_evals_list: list[int] = []
         for ti in test_instances:
             res = dispatch_opt(opt_name, ti, best_cfg)  # type: ignore[arg-type]
             require(
@@ -1153,27 +1135,28 @@ def evaluate_landscape(
             )
             seed_scores.append(float(res["score"]))
             seed_clean.append(float(res["final_clean"]))
-            grad_evals_list.append(int(res["grad_evals"]))
             if "extra" in res:
                 seed_extra.append(res["extra"])
 
         finite_scores = [s for s in seed_scores if math.isfinite(s)]
         mean_val = float(np.mean(seed_scores)) if len(finite_scores) == len(seed_scores) else float("inf")
         std_val = float(np.std(seed_scores, ddof=1)) if len(finite_scores) == len(seed_scores) else float("inf")
-        med_val = float(np.median(seed_scores)) if finite_scores else float("inf")
+        med_val = float(np.median(finite_scores)) if finite_scores else float("inf")
         clean_mean_val = (
             float(np.mean(seed_clean)) if all(math.isfinite(s) for s in seed_clean) else float("inf")
         )
 
-        # Step 3: Sensitivity / Oracle-LR audit on test seeds (prevents claiming victory over mistuned baseline!)
-        oracle_best_mean = float("inf")
+        # Step 3: Full-grid Oracle-LR fairness audit for all 4 baselines (zero test-seed peeking for locomotion ops)
+        oracle_best_mean = mean_val
         oracle_best_cfg: dict[str, Any] = best_cfg  # type: ignore[assignment]
-        for cfg in grid:
-            s_list = [float(dispatch_opt(opt_name, ti, cfg)["score"]) for ti in test_instances]
-            m_val = float(np.mean(s_list)) if all(math.isfinite(s) for s in s_list) else float("inf")
-            if m_val < oracle_best_mean:
-                oracle_best_mean = m_val
-                oracle_best_cfg = cfg
+        if opt_name in baseline_names:
+            oracle_best_mean = float("inf")
+            for cfg in grid:
+                s_list = [float(dispatch_opt(opt_name, ti, cfg)["score"]) for ti in test_instances]
+                m_val = float(np.mean(s_list)) if all(math.isfinite(s) for s in s_list) else float("inf")
+                if m_val < oracle_best_mean:
+                    oracle_best_mean = m_val
+                    oracle_best_cfg = cfg
 
         opt_results[opt_name] = {
             "cal_best_cfg": best_cfg,
@@ -1199,6 +1182,7 @@ def evaluate_landscape(
     adam_scores = opt_results["AdamW"]["test_scores"]
     nest_scores = opt_results["Nesterov"]["test_scores"]
     sgd_scores = opt_results["SGD+Mom"]["test_scores"]
+    nm_scores = opt_results["NormMom_Null"]["test_scores"]
     null_scores = opt_results["OpB_Null_Scallop"]["test_scores"]
 
     for op_name in ("OpA_Snake_SubRiem", "OpB_Purcell_Gauge", "OpC_Strouhal_Spiral_Cheetah"):
@@ -1206,13 +1190,13 @@ def evaluate_landscape(
         wins_adam = sum(1 for a, b in zip(sc, adam_scores) if a < b)
         wins_nest = sum(1 for a, b in zip(sc, nest_scores) if a < b)
         wins_sgd = sum(1 for a, b in zip(sc, sgd_scores) if a < b)
+        wins_nm = sum(1 for a, b in zip(sc, nm_scores) if a < b)
         wins_both = sum(1 for a, b, c in zip(sc, adam_scores, nest_scores) if a < b and a < c)
         wins_null = sum(1 for a, b in zip(sc, null_scores) if a < b)
         ratio_vs_adam = opt_results[op_name]["test_mean"] / max(1e-15, opt_results["AdamW"]["test_mean"])
         ratio_vs_nest = opt_results[op_name]["test_mean"] / max(1e-15, opt_results["Nesterov"]["test_mean"])
+        ratio_vs_nm = opt_results[op_name]["test_mean"] / max(1e-15, opt_results["NormMom_Null"]["test_mean"])
 
-        # Strict honest kill gate: PASS iff beats BOTH AdamW AND Nesterov on >=4/5 seeds
-        # AND check oracle-LR fairness!
         beats_oracle_both = (
             opt_results[op_name]["test_mean"] < opt_results["AdamW"]["oracle_test_mean"]
             and opt_results[op_name]["test_mean"] < opt_results["Nesterov"]["oracle_test_mean"]
@@ -1230,10 +1214,12 @@ def evaluate_landscape(
             "wins_vs_AdamW": f"{wins_adam}/5",
             "wins_vs_Nesterov": f"{wins_nest}/5",
             "wins_vs_SGD+Mom": f"{wins_sgd}/5",
+            "wins_vs_NormMom_Null": f"{wins_nm}/5",
             "wins_vs_BOTH_AdamW_and_Nesterov": f"{wins_both}/5",
             "wins_vs_OpB_Null_Scallop": f"{wins_null}/5",
             "mean_ratio_vs_AdamW": ratio_vs_adam,
             "mean_ratio_vs_Nesterov": ratio_vs_nest,
+            "mean_ratio_vs_NormMom_Null": ratio_vs_nm,
             "beats_oracle_LR_AdamW_and_Nesterov": beats_oracle_both,
             "verdict": verdict,
         }
@@ -1264,25 +1250,30 @@ def main() -> int:
 
     bench_results: list[dict[str, Any]] = []
     for name, builder in landscapes:
-        bench_results.append(evaluate_landscape(name, builder))
+        t_l = time.perf_counter()
+        res_l = evaluate_landscape(name, builder)
+        bench_results.append(res_l)
+        print(f"  [done] {name} in {time.perf_counter() - t_l:.1f}s", flush=True)
 
     elapsed = time.perf_counter() - t0
-    payload = {
-        "schema": "aletheia.bio_locomotion_opt_probe.v1",
-        "python": sys.version.split()[0],
-        "numpy": np.__version__,
-        "cuda_visible_devices": os.environ.get("CUDA_VISIBLE_DEVICES", ""),
-        "elapsed_sec": round(elapsed, 3),
-        "exact_invariants": invariants,
-        "benchmarks": bench_results,
-    }
+    # Keep deterministic payload separate from runtime wall-clock for 3-mode bit-identical parity!
+    deterministic_payload = _json_safe(
+        {
+            "schema": "aletheia.bio_locomotion_opt_probe.v2",
+            "python": sys.version.split()[0],
+            "numpy": np.__version__,
+            "cuda_visible_devices": os.environ.get("CUDA_VISIBLE_DEVICES", ""),
+            "exact_invariants": invariants,
+            "benchmarks": bench_results,
+        }
+    )
 
     out_path = Path(__file__).resolve().parent / "bio_locomotion_opt_results.json"
-    encoded = json.dumps(payload, indent=2, sort_keys=True) + "\n"
+    encoded = json.dumps(deterministic_payload, indent=2, sort_keys=True, allow_nan=False) + "\n"
     out_path.write_text(encoded, encoding="utf-8")
     digest = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
-    print(f"[EXP-BIO-LOCOMOTION-OPT] Completed in {elapsed:.2f}s | results_sha256={digest}")
+    print(f"[EXP-BIO-LOCOMOTION-OPT] Completed in {elapsed:.2f}s | deterministic_json_sha256={digest}")
     print("\n=== PART 0: EXACT INVARIANTS ===")
     for k, v in invariants.items():
         print(f"  {k}: {v['status']}")
@@ -1295,17 +1286,20 @@ def main() -> int:
             extra_str = ""
             if stats["extra_mean"]:
                 extra_str = f" | val_acc={stats['extra_mean']['val_acc']:.4f}"
+            m_str = f"{stats['test_mean']:10.5f}" if math.isfinite(stats["test_mean"]) else "       DIV"
+            s_str = f"{stats['test_std']:9.5f}" if math.isfinite(stats["test_std"]) else "      DIV"
+            o_str = f"{stats['oracle_test_mean']:10.5f}" if math.isfinite(stats["oracle_test_mean"]) else "       DIV"
             print(
-                f"  {opt_name:28s} | mean={stats['test_mean']:10.5f} ± {stats['test_std']:9.5f} "
-                f"| oracle={stats['oracle_test_mean']:10.5f} | cfg=({cfg_str}){extra_str}"
+                f"  {opt_name:28s} | mean={m_str} ± {s_str} "
+                f"| oracle={o_str} | cfg=({cfg_str}){extra_str}"
             )
-        print("  --- Kill-Gate Verdicts (vs tuned AdamW & Nesterov) ---")
+        print("  --- Kill-Gate Verdicts (vs tuned AdamW & Nesterov + NormMom_Null) ---")
         for op_name, vd in b["verdicts"].items():
             print(
                 f"  {op_name:28s} => {vd['verdict']:21s} | vsAdam={vd['wins_vs_AdamW']} "
                 f"vsNest={vd['wins_vs_Nesterov']} vsBOTH={vd['wins_vs_BOTH_AdamW_and_Nesterov']} "
-                f"vsNull={vd['wins_vs_OpB_Null_Scallop']} "
-                f"| ratio(Adam)={vd['mean_ratio_vs_AdamW']:.3f}x ratio(Nest)={vd['mean_ratio_vs_Nesterov']:.3f}x"
+                f"vsNM={vd['wins_vs_NormMom_Null']} vsNull={vd['wins_vs_OpB_Null_Scallop']} "
+                f"| rAdam={vd['mean_ratio_vs_AdamW']:.3f}x rNest={vd['mean_ratio_vs_Nesterov']:.3f}x rNM={vd['mean_ratio_vs_NormMom_Null']:.3f}x"
             )
     return 0
 
