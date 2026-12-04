@@ -721,17 +721,65 @@ def run_suite() -> Dict[str, Any]:
         ("uniform_rank3", [Fraction(1, 3), Fraction(1, 3), Fraction(1, 3), Fraction(0)]),
         ("scan23848_split", [Fraction(6404, 10000) ** 2, Fraction(3596, 10000) ** 2, Fraction(0)]),
     ]
+    def _ln_bracket_1_to_2(u: Fraction, terms: int = 22) -> Tuple[Fraction, Fraction]:
+        if u == 1:
+            return Fraction(0), Fraction(0)
+        z = (u - 1) / (u + 1)
+        z2 = z * z
+        pow_z = z
+        s = Fraction(0)
+        for k in range(terms):
+            s += pow_z / (2 * k + 1)
+            pow_z *= z2
+        lo = 2 * s
+        rem = 2 * pow_z / ((2 * terms + 1) * (1 - z2))
+        return lo, lo + rem
+
+    ln2_lo, ln2_hi = _ln_bracket_1_to_2(Fraction(2))
+
+    def _ln_bracket(x: Fraction) -> Tuple[Fraction, Fraction]:
+        if x <= 0:
+            raise ValueError(f"ln argument must be positive: {x}")
+        if x == 1:
+            return Fraction(0), Fraction(0)
+        m = 0
+        u = x
+        while u >= 2:
+            u /= 2
+            m += 1
+        while u < 1:
+            u *= 2
+            m -= 1
+        u_lo, u_hi = _ln_bracket_1_to_2(u)
+        if m >= 0:
+            return m * ln2_lo + u_lo, m * ln2_hi + u_hi
+        return m * ln2_hi + u_lo, m * ln2_lo + u_hi
+
     entropy_bridge = []
     for label, eigs in spectra:
         n = len(eigs)
         G_sp = [[eigs[i] if i == j else Fraction(0) for j in range(n)] for i in range(n)]
         r_exact = sum(1 for e in eigs if e > 0)
         r2_exact = r_opt_bound(trace(G_sp), Fraction(0), hs_norm_sq(G_sp), 0)["bound"]
-        tot = float(sum(eigs, Fraction(0)))
+        tot_q = sum(eigs, Fraction(0))
+        probs_q = [e / tot_q for e in eigs if e > 0]
+        h1_lo = Fraction(0)
+        h1_hi = Fraction(0)
+        for pq in probs_q:
+            l_lo, l_hi = _ln_bracket(Fraction(1) / pq)
+            h1_lo += pq * l_lo
+            h1_hi += pq * l_hi
+        ln_r2_lo, ln_r2_hi = _ln_bracket(r2_exact)
+        ln_r_lo, ln_r_hi = _ln_bracket(Fraction(r_exact))
+        if all(pq == probs_q[0] for pq in probs_q):
+            if r2_exact != Fraction(r_exact):
+                raise RuntimeError(f"Uniform entropy hierarchy mismatch on {label}")
+        else:
+            if not (ln_r_lo > h1_hi and h1_lo > ln_r2_hi):
+                raise RuntimeError(f"Entropy hierarchy violated on {label}")
+        tot = float(tot_q)
         probs = [float(e) / tot for e in eigs if e > 0]
         r_eff = math.exp(-sum(p * math.log(p) for p in probs))
-        if not (r_exact + 1e-12 >= r_eff >= float(r2_exact) - 1e-12):
-            raise RuntimeError(f"Entropy hierarchy violated on {label}")
         entropy_bridge.append({
             "case": label,
             "exact_rank_exp_H0": r_exact,

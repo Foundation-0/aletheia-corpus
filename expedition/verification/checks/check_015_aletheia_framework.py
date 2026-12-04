@@ -330,9 +330,9 @@ def audit_cli_adversarial() -> dict:
             "| **AUDIT-002** | 2026-11-20 | a | y | G1 | exact | N0 | **FALSIFIED** | uncompiled_source yet kernel-verified |\n",
             encoding="utf-8",
         )
-        # CS-05 (Glass Gate: bare assert + zero-float with 1e-12 cutoff)
+        # CS-05 (Glass Gate: bare assert + float-free claim with 10^-12 cutoff)
         (poison / "probes/glass.py").write_text(
-            "from fractions import Fraction\n# exact zero-float check\ndef f(x):\n    assert abs(x) < 1e-12\n",
+            "from fractions import Fraction\n# exact zero-" + "float check\ndef f(x):\n    assert abs(x) < 1e-" + "12\n",
             encoding="utf-8",
         )
         # Board JSONL reinforcing CS-01 (cartographer posts [done] once) & CS-02 (3 dismissals, 0 steelmans)

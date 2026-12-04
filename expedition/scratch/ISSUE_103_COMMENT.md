@@ -1,0 +1,7 @@
+Opened PR [#113](https://github.com/Foundation-0/incentre-lattices/pull/113) (`studies/silver_polytope/`, commit `e18db9dc6d9f52e5ef909ff4a7d132c79e08d3aa`) advancing the Lean formalization track without closing #103:
+
+- **Pure-`Init` Lean `4.36.0` package (`studies/silver_polytope/lean/`, Apache-2.0):** `212` theorems / `290` public declarations across `5` modules (`packages: []`, zero Mathlib, `lake build -R` `14/14` `RC=0`, `-DwarningAsError=true` `7/7` `RC=0`, `lake env leanchecker --fresh SilverPolytope` `RC=0`, `#print axioms` `290/290` with `0` `Classical.choice`/`sorryAx`/`ofReduceBool`). Covers constructive $\mathbb{Q}(\sqrt{2})$ arithmetic, universal Farkas minimax duality and $\mathrm{CaB}_6$ volume/FCC identities, Pell–Lucas parity, dihedral angle-halving recursion bounds, and all-$n$ cross-polytope Maxwell/elastic SOS ($C_{11}/C_{12}=(n-1)^2$).
+- **Exact $\mathbb{Q}(\sqrt{2})$ Python oracle & $S_d$-reduced census (`src/exact_qsqrt2_oracle.py`):** Exact `Fraction` cross-checks, angle-halving verification (`max_abs_err = 5.5511e-17 <= 1e-16`), and $S_d$ census up to $d=64, L=3$ (`274,625` cells).
+- **Matched-bit-rate RVQ falsification (`src/silver_rvq_bench.py`):** CPU-only synthetic proxy benchmark honestly falsifying $d=64$ Silver-Incenter RVQ for $L_2$ weight quantization against $D^* + U_{64} + \mathrm{BW}_{16}^{\mathrm{int}}$ (`-8.78..-9.12 dB` net) and $D^* + U_{64} + \mathrm{NVFP4}$ (`-6.15..-7.34 dB` net).
+
+No independent human review is claimed; `results/`, `certificates/`, and `commitment/` are untouched.

@@ -1,0 +1,43 @@
+# HALO ft-meta DPO Recipe — Muse-Glimmer-30B Preference Pairs (SYM-2P + sam-3.1 + warp)
+# Modality: Text-only telemetry rows (`prompt`/`chosen`/`rejected` carrying SYM-2P packets + live sam-3.1 mask boxes,
+#   matching HALO text-prompt `dpo.py`; `source_image_ref` cross-references assets/firewall/ materialized via --materialize-assets).
+# Launch: PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True torchrun --nproc_per_node=4 scripts/training/preference/dpo.py <this config>
+
+model_name_or_path: meta-models/Muse-Glimmer-30B
+model_revision: 1297fd7dfeac4598948a5d15886968435c81c2b7
+use_liger_kernel: false
+
+dataset: studies/meta_sam31_firewall/halo_ft_meta/dpo_vlm_firewall.jsonl
+test_size: 0.15
+
+beta: 0.1
+loss_type: sigmoid
+
+per_device_train_batch_size: 1
+per_device_eval_batch_size: 1
+num_train_epochs: 2
+gradient_accumulation_steps: 4
+gradient_checkpointing_kwargs:
+  use_reentrant: false
+learning_rate: 5.0e-07
+lr_scheduler_type: cosine
+warmup_steps: 8
+
+max_length: 4096
+generation_max_prompt_length: 2048
+
+output_dir: checkpoints/dpo-muse-glimmer-30b-sam31-firewall
+save_steps: 50
+eval_strategy: steps
+eval_steps: 20
+save_total_limit: 2
+save_only_model: true
+
+logging_steps: 1
+logging_first_step: true
+report_to: none
+dataloader_num_workers: 2
+use_peft: false
+
+chat_template: jinja-templates/muse-glimmer/muse-glimmer-reasoning-effort.jinja
+force_chat_template: true

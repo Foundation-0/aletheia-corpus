@@ -24,7 +24,8 @@ def make_universal_Cn(n):
        Row n-1:   C[n-1, 0] = +1, C[n-1, n-2] = -1
     At n=3 this is literally [[0,-1,-1],[1,0,-1],[1,-1,0]] (fold-continuous-fcc!).
     """
-    assert n >= 3
+    if n < 3:
+        raise ValueError(f"n must be >= 3, got {n}")
     C = [[0] * n for _ in range(n)]
     C[0][1] = -1
     C[0][n - 1] = -1

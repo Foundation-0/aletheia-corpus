@@ -1,0 +1,5 @@
+- **PR #3 (Open, Mergeable):** https://github.com/Moissanite-Labs/holoemit/pull/3 (`feat/lean4-ptx-ir-lift` @ `dc0ec927e10105fed4f70d37b8ef3c1669c27535`)
+- **Scope (`studies/holoemit_ir_lift/`):** Add-only Pure-`Init` Lean `4.36.0` Tier-1 (`.s32` arith, clamp-to-32 shifts, quant scale-shift) + Tier-2 (`sm_90`/`sm_120` `shfl.sync.bfly.b32`, `bar.sync 0`, `%p1` guards, `H_2..U_64` WHT) lift.
+- **Formal Kernel (`107/107` Theorems):** `12` `[]`, `15` `[propext]`, `80` `[propext, Quot.sound]` (`0` `Classical.choice`/`sorryAx`/`ofReduceBool`/`bv_decide`); `lake build -R RC=0`, `leanchecker --fresh RC=0`, `8/8` PTX dump parity.
+- **Offline `ptxas` (`CUDA 13.4`):** `8/8` `sm_90`/`sm_120` modules compile with `0 B` stack frame, `0 B` spill stores, `0 B` spill loads.
+- **Verification Harness:** `3x -I` isolated Python parity (`test_holoemit_lift.py`, `16/16` negative controls, exact-`Z`/`Q` oracle, `25/25` `SHA256SUMS`).

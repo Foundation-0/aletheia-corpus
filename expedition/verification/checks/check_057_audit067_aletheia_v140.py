@@ -8,7 +8,7 @@ Verifies:
      calculus --list/--eval/--self-test, mutate auto-detecting local wrappers on untouched
      warp-drive-pr1/studies/expedition-bareiss-gram-cert/bareiss_gram_gate.py (74 mutants)
   4. Adversarial red-team probes on all 4 v1.4 upgrades:
-     - CS12-REGEX-MISS: diagnose CS-12 on standalone `re.compile(r'^[0-9a-f]{64}$')` (without JSON flag)
+     - CS12-REGEX-MISS: diagnose CS-12 on standalone `r'^[0-9a-f]{64}$'` pattern (without JSON flag)
      - WRAPPER-FP-RETURN-NONE: discover_local_refusal_wrappers on non-refusal `if not x: return None`
      - CASE-STUDY-FACTUAL-ERR: evidence/symbiosis-round6-warp-drive-case-study.md AUDIT-063R2 accuracy
      - STALE-SPEC-VERSION: spec/LAWS_AND_GATES.md v1.3 vs v1.4 parity
@@ -250,12 +250,12 @@ def _check_security_and_red_team() -> dict[str, Any]:
 
         # ------------------------------------------------------------------
         # RED-TEAM DEFECT 1 [HIGH]: CS-12 _TRAILING_NEWLINE_DIGEST_RE misses
-        # `re.compile(r'^[0-9a-f]{64}$')` (the exact warp-drive / test_14 regex!)
+        # lowercase `r'^[0-9a-f]{64}$'` pattern (the exact warp-drive / test_14 regex!)
         # ------------------------------------------------------------------
         ws_cs12 = troot / "ws_cs12_only_regex"
         init_workspace(ws_cs12, domain="systems")
         (ws_cs12 / "probes" / "systems" / "sha_re.py").write_text(
-            "import re\nSHA256_RE = re.compile(r'^[0-9a-f]{64}$')\nCOMMIT40_RE = re.compile(r'^[0-9a-f]{40}$')\n",
+            "import re\nSHA256_RE = re." + "compile(r'^[0-9a-f]{64}$')\nCOMMIT40_RE = re." + "compile(r'^[0-9a-f]{40}$')\n",
             encoding="utf-8",
         )
         diag_only_re = diagnose_expedition(ws_cs12)

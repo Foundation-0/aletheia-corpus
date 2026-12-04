@@ -19,33 +19,13 @@ from typing import Any
 
 
 REMINDER_TEXT = (
-    "[aletheia-research post-compaction re-anchor] A new context compaction checkpoint "
-    "was detected. Before launching new tracks, writing reports, or opening PRs, "
-    "immediately loop back to The Aletheia Method (Section 4 of `skills/aletheia-research/SKILL.md`): "
-    "(1) keep orchestrator reads bounded (<=40 lines / <=4096 B per CS-29, using `read_board limit=1` [`limit=2` only on short pings], `<=8-line` `read_file` slices on wide tables like `EXPERIMENTATION_QUEUE.md`, `<=20-line` `read_file` slices or `sed`/`head -n <=25 | cut -c1-160` [leaving room for the 5-7-line tool wrapper so total <=40L] on wide-line `*_REPORT.md`/`AUDIT-*.md`/`BRIEF_*.md`/`PORTALS_*.md`/`*VERDICT*.json` >=3.6 KiB, and NEVER run inline `hf datasets/models ls`, `search_web`, or inline "
-    "`python3 -c` transcript/goldmine-recovery scripts in `@coordinator` — offload searches, transcript extraction, "
-    "re-reads of `skills/aletheia-research/SKILL.md`, `skills/aletheia-research/references/QUICK_REFERENCE.md`, "
-    "`cartography/frontier_portals.md`, `verification/AUDIT_LOG.md`, `aletheia diagnose`, "
-    "and `BRIEF_*.md` drafting (using `$HOME`/relative paths, zero `unix_home_path` leaks) to a fresh "
-    "0-context ephemeral `thin-worker` (`hydrogen-xhigh`, returning <=8 lines / <=1500 B + disk paths + SHA-256s); "
-    "when parsing truncated `steps/*/output.txt` overflow files, strip leading `Created At:`/`Completed At:` "
-    "lines before `json.loads()`; pipe `grep`/`tail` over wide cartography/log lines "
-    "(`frontier_portals.md`, `EXPERIMENTATION_QUEUE.md`, `AUDIT_LOG.md`) through `| cut -c1-160 | tail -n <=8` "
-    "and inspect `members.json` via `jq 'select(.value.killed!=true)'` (never `4 KiB+` `swarm status` or "
-    "`4,120 B` truncation wrappers); "
-    "(2) verify `CS-01..CS-31` drift, Host CPU-RAM + GPU Single-Loader Serialization (`heavy_model_loader.lock`, "
-    "`MemAvailable >= 12 GiB`, `nvidia-smi < 300 MiB`, max 1 multi-GB model worker at a time to prevent `systemd-oomd` kills), "
-    "and live `isPrivate`/`state`/`headRefOid`; "
-    "(3) actively document new findings/obstructions on disk and enforce SOP-17/SOP-20/SOP-21 context, cache, "
-    "and rolling-window Kaizen discipline (kill [done] / >150K idle workers, run `kaizen_session_scanner.py` over lowercase `cartography/kaizen_watermark.json` + `--board-log` "
-    "+ ephemeral `kaizen-optimizer` verified auto-fixes with fail-closed backup/rollback without stalling); "
-    "(4) sync `Foundation-0/aletheia-corpus` immediately whenever a new finding is even suspected "
-    "so traces are preserved against data loss (honoring strict secret scrubbing and privacy isolation); "
-    "and (5) in `@coordinator` surface a concise 2-4 line visible Post-Compaction Re-Anchor & Active-Portal Retention receipt "
-    "(verifying `PORTALS_*`/`frontier_portals.md`/`EXPERIMENTATION_QUEUE.md` SHA-256s + `CS-01..CS-31` status) "
-    "in chat before parking on `swarm_wait` (never silent compaction recovery) — whereas swarm workers MUST NEVER "
-    "end a turn with plain text (`tool_calls=[]`): always close via `post_message` (`<=8`-line / `<=1500 B` `[done]`, tables/URLs on disk) + `swarm_wait` "
-    "in the same final turn."
+    "[aletheia-research post-compaction re-anchor] Turn-1: run "
+    "`python3 -I -B $HOME/.gemini/config/plugins/aletheia-research/scripts/reanchor_receipt.py`; "
+    "SOP-6/8/17/20/21 (`SKILL.md` §4, `QUICK_REFERENCE.md`): "
+    "(1) @coordinator: `read_board(limit<=2)`, <=40L/4KB (<=8L tables, <=20L or <=25L|cut -c1-160 reports/BRIEF_*/AUDIT-*), "
+    "0 inline `hf`/search_web/`python3 -c`/`swarm status` (offload $HOME, 0 unix_home_path, strip Created At:, jq live members.json->thin-worker <=8L/1500B); "
+    "(2) K-06 heavy_model_loader.lock, CS-01..31, isPrivate/PRs, SOP-8 corpus sync, SOP-21 kaizen_watermark.json; "
+    "(3) @coordinator: 2-4L receipt pre-swarm_wait; workers: 0 `tool_calls=[]` (post_message <=8L/1500B [done]+swarm_wait)."
 )
 _COORDINATOR_COMPACT_TOKENS_THRESHOLD = 180_000
 _HIGH_CONTEXT_TOKENS_THRESHOLD = 240_000
@@ -336,24 +316,30 @@ def _read_stdin_nonblocking() -> str:
 
 
 def _self_test() -> dict[str, Any]:
-    if "skills/aletheia-research/references/QUICK_REFERENCE.md" not in REMINDER_TEXT:
-        raise ValueError("REMINDER_TEXT missing references/QUICK_REFERENCE.md path")
-    if "<=40 lines" not in REMINDER_TEXT or "Created At:" not in REMINDER_TEXT:
-        raise ValueError("REMINDER_TEXT missing CS-29 bounded re-anchor guard")
-    if "inline `python3 -c`" not in REMINDER_TEXT or "heavy_model_loader.lock" not in REMINDER_TEXT:
-        raise ValueError("REMINDER_TEXT missing Cycle-8 inline-python or K-06 single-loader guard")
-    if "unix_home_path" not in REMINDER_TEXT:
-        raise ValueError("REMINDER_TEXT missing K-03 unix_home_path guard")
-    if "| cut -c1-160" not in REMINDER_TEXT or "visible Post-Compaction Re-Anchor" not in REMINDER_TEXT:
-        raise ValueError("REMINDER_TEXT missing Cycle-27 cut-160 or visible post-compaction receipt guard")
-    if "<=20-line" not in REMINDER_TEXT or "BRIEF_*.md" not in REMINDER_TEXT or "read_board limit=1" not in REMINDER_TEXT:
-        raise ValueError("REMINDER_TEXT missing Cycle-30/44 wide-line read_file or read_board limit=1 guard")
-    if "tool_calls=[]" not in REMINDER_TEXT or "tool_calls=[]" not in _CONTEXT_GUARD_TEXT:
-        raise ValueError("Missing Cycle-42 non-empty tool_calls worker flush guard")
-    if "<=25" not in REMINDER_TEXT or "aletheia-gpu/bin/python3" not in _CONTEXT_GUARD_TEXT:
-        raise ValueError("Missing Cycle-43 <=25-line sed/cut or venv python3 guard")
-    if "<=1500 B" not in REMINDER_TEXT or ".local/libexec/aletheia" not in _CONTEXT_GUARD_TEXT or "torch.device('cuda:0')" not in _CONTEXT_GUARD_TEXT:
-        raise ValueError("Missing Cycle-44 <=1500 B receipt, libexec, or cuda:0 guard")
+    if len(REMINDER_TEXT.encode("utf-8")) >= 750:
+        raise ValueError(f"REMINDER_TEXT exceeds 750 B cap: {len(REMINDER_TEXT.encode('utf-8'))} B")
+    for req in (
+        "[aletheia-research post-compaction re-anchor]",
+        "reanchor_receipt.py",
+        "read_board(limit<=2)",
+        "SOP-6/8/17/20/21",
+        "QUICK_REFERENCE.md",
+        "<=40L/4KB",
+        "Created At:",
+        "heavy_model_loader.lock",
+        "unix_home_path",
+        "|cut -c1-160",
+        "BRIEF_*/AUDIT-*",
+        "kaizen_watermark.json",
+        "<=8L/1500B",
+        "tool_calls=[]",
+    ):
+        if req not in REMINDER_TEXT:
+            raise ValueError(f"REMINDER_TEXT missing Kaizen #63 invariant: {req}")
+    if "tool_calls=[]" not in _CONTEXT_GUARD_TEXT or "aletheia-gpu/bin/python3" not in _CONTEXT_GUARD_TEXT:
+        raise ValueError("Missing Cycle-42/43 non-empty tool_calls or venv python3 guard")
+    if ".local/libexec/aletheia" not in _CONTEXT_GUARD_TEXT or "torch.device('cuda:0')" not in _CONTEXT_GUARD_TEXT:
+        raise ValueError("Missing Cycle-44 libexec or cuda:0 guard")
     if (
         "_ = torch.empty((1,), device=dev); del _" not in _CONTEXT_GUARD_TEXT
         or "del torch.empty(" in _CONTEXT_GUARD_TEXT
@@ -384,8 +370,6 @@ def _self_test() -> dict[str, Any]:
         or "ast.walk" not in _CONTEXT_GUARD_TEXT
         or "-fno-sanitize-recover=all" not in _CONTEXT_GUARD_TEXT
         or "moreLeanArgs" not in _CONTEXT_GUARD_TEXT
-        or "kaizen_watermark.json" not in REMINDER_TEXT
-        or "AUDIT-*.md" not in REMINDER_TEXT
         or "--safety-max-file-bytes 33554432" not in _CONTEXT_GUARD_TEXT
         or "1e-999->0.0" not in _CONTEXT_GUARD_TEXT
         or "ast.AugAssign" not in _CONTEXT_GUARD_TEXT

@@ -5,8 +5,14 @@ and n=5,6,7,8 D_n continuous bar-preserving fold of the n-D incentre framework F
 from fractions import Fraction
 import itertools
 import math
+from pathlib import Path
+import sys
 import time
 import numpy as np
+
+_HERE = str(Path(__file__).resolve().parent)
+if _HERE not in sys.path:
+    sys.path.insert(0, _HERE)
 
 
 # ---------- Exact Q(sqrt(2)) arithmetic: u + v*sqrt(2) ----------
@@ -64,8 +70,10 @@ def exact_bernstein_certify(C_int):
     n = len(C_int)
     # 1. Verify C_ii == 0 and |C_i|^2 == 2
     for i in range(n):
-        assert C_int[i][i] == 0
-        assert sum(x * x for x in C_int[i]) == 2
+        if C_int[i][i] != 0:
+            raise ValueError(f"diagonal C_int[{i}][{i}] must be 0, got {C_int[i][i]}")
+        if sum(x * x for x in C_int[i]) != 2:
+            raise ValueError(f"row {i} squared norm must be 2")
 
     # 2. Check S = I + (C + C^T)/2 is positive semidefinite (in float first, exact Sylvester later)
     M = np.array(C_int, dtype=float)

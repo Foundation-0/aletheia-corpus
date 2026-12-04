@@ -2183,3 +2183,34 @@
 ### 4. Zero-Wait Active Status
 - **Status:** `ACTIVE` — Kaizen #62 (`SOP-11b` rapid push-first team-collab deployment ethos) baked into Aletheia rules, skill, reference matrix, and engineer/shipper profiles; all plugin & hygiene gates green.
 - **Cursor State:** Watermark unchanged (`kaizen_watermark.json` untouched; PI-directive structural upgrade logged in `KAIZEN_CHANGELOG.md` + `scratch/KAIZEN_62_RAPID_DEPLOY_RECEIPT.md`).
+
+
+---
+
+## Kaizen #63 (Post-Compaction Re-Anchor Upgrade + Live Baseten `$100` Capability Probe) — 2026-12-03 (UTC)
+- **Window & Environment:** Task-directed permanent plugin & cartography upgrade (`board #6024`/`#6029`, `kaizen63-baseten`, CPU-only, `0` local GPU usage, `0` `__pycache__`). Pre-edit backups stored in `$HOME/.cache/aletheia-kaizen/backups/kaizen-63/`.
+
+### 1. Problem Identified + Evidence
+- **Post-Compaction Re-Entry Gap & Verbose Hook Bloat:** `scripts/reanchor_receipt.py` omitted `heavy_model_loader.lock` holder inspection, root-cause snippets for flagged `aletheia diagnose` `CS-*` codes, live swarm roster/board head auto-discovery, active repo git/PR pulse, and compute-credit runway/expiry alarms. Meanwhile, `scripts/post_compaction_reanchor.py` injected a `2,491 B` `REMINDER_TEXT` wall of text on `CHECKPOINT` detection.
+- **`aletheia diagnose` `CS-05/10/12` Triage:** Verified `CS-10` (`verification/checks/check_031_audit040_aletheia_v12.py`) and `CS-12` (`verification/checks/check_057_audit067_aletheia_v140.py`) are adversarial self-test fixture strings inside historical verification scripts (stale-pattern noise, not open ledger bugs), while `CS-05` hits `1` test string (`check_015_aletheia_framework.py`) + `5` legacy `probes/`/`synthesis/` files (`0` hits in active `studies/`).
+
+### 2. Implemented Fix + Verification + Rollback
+- **Upgraded Plugin Files (`4` files) + Secret-Free Credit Ledger:**
+  - `$HOME/.gemini/config/plugins/aletheia-research/scripts/reanchor_receipt.py` (`7,035 B -> 22,576 B`, `sha256:1ce390305161775bc43e4531e6906907459e2f568df383623825e2229a261166`): parallel Turn-1 receipt (`2.64 s < 10 s`, `15/22` lines, `154/160` cols, `1,279 B < 3,200 B`) covering ledgers, `AGENTS.md`, `MemAvailable`/GPU/`heavy_model_loader.lock` (`/proc/locks` PID+comm), `diagnose` + 1-line `CS-*` root-cause snippets, live swarm auto-discovery (cord+worker resolution, `killed!=true`, `<=200 B`), 5-repo git+batched GraphQL PR pulse (`--no-net` skip), and `COMPUTE_CREDITS.md` `<=7d` expiry alarm.
+  - `$HOME/.gemini/config/plugins/aletheia-research/scripts/post_compaction_reanchor.py` (`28,236 B -> 26,625 B`, `sha256:32395fc75becea127afdb0d4d4ce23006f7080225c0a0efd1a1df0e8031d61a9`): tightened `REMINDER_TEXT` from `2,491 B` to **`706 B < 750 B`** (`-71.7%`), pointing directly to `reanchor_receipt.py`, `read_board(limit<=2)`, and `SOP-6/8/17/20/21` while preserving every behavioral invariant.
+  - `$HOME/.gemini/config/plugins/aletheia-research/hooks/HYGIENE.md` (`4,962 B -> 4,975 B`, `sha256:2f95c150399c7875b7d15a643e6854226eaedf8238b966fc4d0c94a42cadbb72`): synced `reanchor_receipt.py` bounds.
+  - `$HOME/.gemini/config/plugins/aletheia-research/tests/test_context_hygiene.py` (`42,513 B -> 48,703 B`, `sha256:efcfa1ee57825cde541b63c828d5b689e6f34161bbcee7d6f07d0fb33ac84bd`): added unit tests for lock holder, swarm filtering/cap, `CS-*` snippets, repo pulse, `<=7d` expiry alarms, and `<750 B` hook check (`62/62` tests).
+  - `$HOME/Projects/expedition/cartography/COMPUTE_CREDITS.md` (`7,937 B`, `sha256:23bbe3ce8e4b54313d0506daf8ec6aeadf927601d3aaf9ac28d1336202828874`): secret-free credit ledger incorporating live `$100` Baseten capability probe (`b10.txt`, `~$0.00001` spend, `24` open-weight/decision models, `0` Claude, Truss + Training + Sandboxes `HTTP 200 OK`) and `2026-12-09` Meta `$100` urgent deadline.
+- **Verification (`CPU-only`, `PYCACHE=0`):**
+  - `3x -I` (`-I -B`, `-I -O -B`, `-I -B -W error`): **`PASS`** (`62/62` `test_context_hygiene.py` x 3; bit-identical `post_compaction_reanchor.py --self-test` & `reanchor_receipt.py --no-net` deterministic diff; `kaizen_session_scanner.py --self-test` `f1e7b50a...`).
+  - `agy plugin validate --strict`: **`PASS`** (`0` errors, `0` warnings).
+  - `pytest -p no:cacheprovider -q`: **`62 passed in 7.01s`** (`PYCACHE=0`).
+  - `aletheia audit-check <SINGLE_PATH> --safety-scan --include-host-hygiene --strict-ancestors`: **`PASS` (`0` findings)** on all changed files, full plugin tree (`34` files), `COMPUTE_CREDITS.md`, `KAIZEN_CHANGELOG.md`, and `scratch/KAIZEN_63_BASETEN_RECEIPT.md`.
+
+### 3. Alternative Options (B / C)
+- **Option B (Modify `diagnose.py` to Suppress `checks/`):** Skip `verification/checks/` inside `aletheia diagnose` so `CS-10`/`CS-12` clear (`ALERT -> CLEAR`), rejected to avoid weakening real source checks (`diagnose` root-cause snippets diagnose the noise cleanly without mutating `diagnose.py`).
+- **Option C (Unbounded Live Git/GH Sequential Probe):** Query `gh pr list` sequentially per repo in `reanchor_receipt.py`, rejected (`5x` latency vs single `0.57 s` batched GraphQL call).
+
+### 4. Zero-Wait Active Status
+- **Status:** `ACTIVE` — Kaizen #63 + live Baseten `$100` capability probe + `cartography/COMPUTE_CREDITS.md` verified and deployed (`receipt: scratch/KAIZEN_63_BASETEN_RECEIPT.md`).
+- **Cursor State:** `kaizen_watermark.json` unchanged (structural task upgrade).

@@ -38,14 +38,16 @@ def spinor_roots_in_ker_phi():
         else:
             k = 1
             y = [(z - 1) // 2 for z in x2]
-        assert sum(y) % 2 == 0, f"not in E_8: x2={x2}"
+        if sum(y) % 2 != 0:
+            raise ValueError(f"not in E_8: x2={x2}")
         val = 2 * k - (sum(y) // 2) + sum(2 * j * y[j] for j in range(8))
         return val % 16
 
     # Check P_8 - e_0 (in doubled coords: 2*(p - e_0))
     P8 = [tuple((s if j == i else 0) for j in range(8)) for i in range(8) for s in (1, -1)]
     vals = [phi_e8([2 * (p[j] - (1 if j == 0 else 0)) for j in range(8)]) for p in P8]
-    assert sorted(vals) == list(range(16)), f"phi not bijection on P_8 - e_0: {vals}"
+    if sorted(vals) != list(range(16)):
+        raise ValueError(f"phi not bijection on P_8 - e_0: {vals}")
     print("Verified: Portal 9 character phi maps P_8 - e_0 bijectively onto Z/16Z!")
 
     # For each row i=0..7, find ALL E_8 spinor roots c (doubled: c2 in {+-1}^8, even # of -1's)

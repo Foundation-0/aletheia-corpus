@@ -61,5 +61,5 @@ import/load-time crashes (e.g. a half-written core mid-edit) so they can never y
 ## Helpers
 * `scripts/ext_worker_run.py --cli qwen|claude|vibe|muse|opencode|hermes|commandcode --prompt P --log L
   [--receipt R] [--expect F ...] [--cwd D] [--timeout 1200] [--scope ...] [--dry-run]` — <=18 L / <=1,800 B summary.
-* `scripts/reanchor_receipt.py` — <=12 L / <1,200 B Turn-1 re-anchor.
+* `scripts/reanchor_receipt.py` — <=22 L / <=160 cols / <3,200 B Turn-1 re-anchor.
 * Tests: `python3 -I -B -m unittest discover -s tests -p 'test_context_hygiene.py'` (also `-O`, `-W error`).

@@ -621,14 +621,131 @@ class TestExtWorkerRun(unittest.TestCase):
 class TestReanchor(unittest.TestCase):
     def test_bounded_output(self) -> None:
         with tempfile.TemporaryDirectory(prefix="reanchor_t_") as tmp:
-            cp = subprocess.run([sys.executable, "-I", "-B", str(SCRIPTS / "reanchor_receipt.py"), "--expedition", tmp],
-                                capture_output=True, timeout=120)
-        out = cp.stdout.decode()
+            cp = subprocess.run(
+                [sys.executable, "-I", "-B", str(SCRIPTS / "reanchor_receipt.py"), "--expedition", tmp, "--no-net"],
+                capture_output=True,
+                timeout=30,
+            )
+        out = cp.stdout.decode("utf-8")
+        lines = out.splitlines()
         self.assertEqual(cp.returncode, 0)
-        self.assertLessEqual(len(out.splitlines()), 12, out)
-        self.assertLess(len(out.encode()), 1200, out)
-        for key in ("ledgers:", "AGENTS.md:", "MemAvailable=", "diagnose:", "display:", "gh:", "hygiene:"):
+        self.assertLessEqual(len(lines), 22, out)
+        self.assertLess(len(out.encode("utf-8")), 3200, out)
+        self.assertTrue(all(len(line) <= 160 for line in lines), lines)
+        for key in ("ledgers:", "AGENTS.md:", "host:", "MemAvailable=", "lock=", "diagnose:", "swarm:", "repos:", "prs(open):", "credits:", "display:", "gh:", "hygiene:"):
             self.assertIn(key, out)
+
+    def test_swarm_lock_credits_repos_and_cs_snippets(self) -> None:
+        import datetime as _dt
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location("reanchor_receipt", str(SCRIPTS / "reanchor_receipt.py"))
+        self.assertIsNotNone(spec)
+        rr = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(rr)
+
+        with tempfile.TemporaryDirectory(prefix="reanchor_unit_") as tmp_s:
+            tmp = Path(tmp_s)
+            brain = tmp / "brain"
+            coord_id = "c1111111-0000-4000-8000-000000000001"
+            worker_id = "w2222222-0000-4000-8000-000000000002"
+            sw = brain / coord_id / ".system_generated" / "swarm"
+            sub = brain / coord_id / ".system_generated" / "subagents"
+            sw.mkdir(parents=True)
+            sub.mkdir(parents=True)
+            (sub / f"{worker_id}.json").write_text("{}", encoding="utf-8")
+            (sw / "board.jsonl").write_text('{"seq": 100}\n{"seq": 6024}\n', encoding="utf-8")
+            members = {"coordinator": {"killed": False}, "dead-worker": {"killed": True}}
+            for i in range(25):
+                members[f"long-worker-name-{i:02d}-suffix"] = {"killed": False}
+            (sw / "members.json").write_text(json.dumps({"members": members}), encoding="utf-8")
+
+            s_coord = rr.swarm_status(brain_dir=brain, conv_id=coord_id)
+            s_worker = rr.swarm_status(brain_dir=brain, conv_id=worker_id)
+            s_auto = rr.swarm_status(brain_dir=brain)
+            self.assertEqual(s_coord, s_worker)
+            self.assertEqual(s_coord, s_auto)
+            self.assertIn("head=#6024", s_coord)
+            self.assertIn("active=26", s_coord)
+            self.assertNotIn("dead-worker", s_coord)
+            self.assertLessEqual(len(s_coord.encode("utf-8")), 200)
+
+            exp = tmp / "exp"
+            (exp / "cartography").mkdir(parents=True)
+            (exp / "cartography" / "COMPUTE_CREDITS.md").write_text(
+                "| Provider | Active Balance / Quota | Status | Expiry / Hard Deadline | Credential Path | Use |\n"
+                "|---|---|---|---|---|---|\n"
+                "| **Meta** | **`$100.00`** | `ACTIVE` | **`2026-12-09`** | env | meta |\n"
+                "| **OpenRouter** | **`$15.00`** | `ACTIVE` | **`2027-01-02`** | file | or |\n",
+                encoding="utf-8",
+            )
+            c_alarm = rr.credits_line(exp, today=_dt.date(2026, 12, 3))
+            self.assertIn("EXP<=7d: Meta $100 exp 2026-12-09 (6d)", c_alarm)
+            self.assertNotIn("2027-01-02", c_alarm)
+            c_far = rr.credits_line(exp, today=_dt.date(2026, 11, 20))
+            self.assertIn("exp<=7d: none", c_far)
+
+            snip = rr._compact_cs_snippet({
+                "id": "CS-12",
+                "status": "ALERT",
+                "evidence": ["verification/checks/check_057_audit067_aletheia_v140.py: hex-digest regex uses `$` instead of `\\Z` (allows trailing-newline smuggling)"],
+            })
+            self.assertLessEqual(len(snip), 160)
+            self.assertIn("CS-12 ALERT (1 checks): check_057_audit067_aletheia_v140.py", snip)
+
+            lock_path = tmp / "heavy_model_loader.lock"
+            lock_path.write_text("", encoding="utf-8")
+            self.assertEqual(rr.loader_lock(lock_path), "lock=idle")
+            holder = subprocess.Popen(
+                [
+                    sys.executable,
+                    "-I",
+                    "-B",
+                    "-c",
+                    "import fcntl,sys,time; f=open(sys.argv[1],'r+'); fcntl.flock(f, fcntl.LOCK_EX); print('OK', flush=True); time.sleep(10)",
+                    str(lock_path),
+                ],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
+            try:
+                self.assertEqual(holder.stdout.readline().decode().strip(), "OK")
+                held = rr.loader_lock(lock_path)
+                self.assertTrue(held.startswith(f"lock=HELD(pid={holder.pid}"), held)
+            finally:
+                holder.terminate()
+                holder.wait(timeout=5)
+                holder.stdout.close()
+                holder.stderr.close()
+
+            proj = tmp / "Projects"
+            repo = proj / "wc-opti"
+            repo.mkdir(parents=True)
+            subprocess.run(["git", "-C", str(repo), "init", "-q"], check=True)
+            subprocess.run(["git", "-C", str(repo), "config", "user.email", "t@example.com"], check=True)
+            subprocess.run(["git", "-C", str(repo), "config", "user.name", "T"], check=True)
+            (repo / "f.txt").write_text("a\n", encoding="utf-8")
+            subprocess.run(["git", "-C", str(repo), "add", "f.txt"], check=True)
+            subprocess.run(["git", "-C", str(repo), "commit", "-q", "-m", "init"], check=True)
+            clean_lines = rr.repo_pulse_lines(proj, no_net=True)
+            self.assertIn("wc-opti=", clean_lines[0])
+            self.assertNotIn("*", clean_lines[0])
+            (repo / "f.txt").write_text("b\n", encoding="utf-8")
+            dirty_lines = rr.repo_pulse_lines(proj, no_net=True)
+            self.assertIn("* ", dirty_lines[0])
+            self.assertEqual(dirty_lines[1], "prs(open): skipped(--no-net)")
+
+    def test_post_compaction_hook_compact(self) -> None:
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location("post_compaction_reanchor", str(SCRIPTS / "post_compaction_reanchor.py"))
+        self.assertIsNotNone(spec)
+        pcr = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(pcr)
+        self.assertLess(len(pcr.REMINDER_TEXT.encode("utf-8")), 750)
+        cp = subprocess.run([sys.executable, "-I", "-B", str(SCRIPTS / "post_compaction_reanchor.py"), "--self-test"], capture_output=True, timeout=30)
+        self.assertEqual(cp.returncode, 0, cp.stderr.decode())
+        self.assertTrue(json.loads(cp.stdout.decode()).get("passed"))
 
 
 class TestRobustness(Base):
@@ -709,7 +826,7 @@ class TestRobustness(Base):
     def test_no_bare_asserts_and_no_home_literals(self) -> None:
         home_literal = os.path.expanduser("~")
         files = [HOOKS / "hygiene_core.py", HOOKS / "_core_loader.py", HOOKS / "context_hygiene_pre.py", HOOKS / "context_hygiene_post.py",
-                 HOOKS / "context_hygiene_reset.py", SCRIPTS / "ext_worker_run.py", SCRIPTS / "reanchor_receipt.py"]
+                 HOOKS / "context_hygiene_reset.py", SCRIPTS / "ext_worker_run.py", SCRIPTS / "reanchor_receipt.py", SCRIPTS / "post_compaction_reanchor.py"]
         for f in files:
             src = f.read_text(encoding="utf-8")
             tree = ast.parse(src)

@@ -1,0 +1,23 @@
+# PR Receipt: `Foundation-0/bayt-al-hikma` Choice-Zero + `VerifyAxioms` + `107`-Theorem `C1+C2` Study
+
+- **Target Repository:** `https://github.com/Foundation-0/bayt-al-hikma` (`isPrivate: false`, `defaultBranch: main`, `code-scanning/default-setup: configured`)
+- **PR URL & Branch:** `https://github.com/Foundation-0/bayt-al-hikma/pull/26` (`feat/pure-init-choice-zero-and-c1-c2` -> `main`, `state: OPEN`, `mergeable: MERGEABLE`)
+- **Head Commit SHA:** `090f9112ac00f824748db9a65951a6fb17126e27` (base `main@a66b43d1f897b689b29d62331be09cdcc0a4f741`; `26` files changed, `+5478/-33`)
+- **Breakthrough Tracker Comment:** `https://github.com/Foundation-0/bayt-al-hikma/issues/14#issuecomment-7394927692`
+- **GitHub Actions CI (`6/6` Successful, `0` Failing/Skipped):**
+  - `CodeQL/Analyze (actions)` (38s), `CodeQL/Analyze (python)` (1m6s), `CodeQL` (2s), `verify/Offline verifier, 3 isolated modes` (1m14s), `verify-socratic-seminar` (28s), `verify-classical-exact-witnesses` (10s)
+- **Disjoint Merge-Tree Checks:** Clean (`RC=0`) against PR #23 (`origin/feat/classical-laurent-biruni-kashi-lean4`, tree `1438c88d78266ccf5309273ef8ddbd4908493d06`) and PR #19 (`origin/feat/study-malecns-wave22-neuro-bridge`, tree `fb0417d58a5894e3579c49cc6c1909e61854827f`).
+- **4/4 Existing Lean `4.36.0` Packages (Cold `lake build -R` + `VerifyAxioms`/`AxiomAudit -DwarningAsError` + `leanchecker --fresh` + Full-Env `Lean.collectAxioms`):**
+  - `heritage-corpus-atlas` (`VerifyAxioms.lean` added): `build=0 va=0 lc=0 consts=114 choices=0 badOther=0`
+  - `heritage-exact-operators` (`VerifyAxioms.lean` added): `build=0 va=0 lc=0 consts=169 choices=0 badOther=0`
+  - `raw-arabic-scientific-mesh` (`VerifyAxioms.lean` added): `build=0 va=0 lc=0 consts=44 choices=0 badOther=0`
+  - `socratic-operator-seminar/lean_pilot1_theorems` (`Topic2ValveKhipu.lean:132` `2 -> 0` Choice fix + `s150_lean_theorems_certificate.json` + acyclic seminar/root pins): `build=0 va=0 lc=0 consts=810 choices=0 badOther=0`
+  - **Total across `4/4` packages:** `1,137/1,137` compiled constants, **`0` `Classical.choice` leaks (`2 -> 0`)**, `0` bad axioms.
+- **New `C1+C2` Package (`studies/c1_c2_hurwitz_tusi/`):**
+  - Cold `lake build -R` + `VerifyAxioms.lean -DwarningAsError=true` + `leanchecker --fresh F0BaytC1Unify` & `VerifyAxioms`: `RC=0`, **`107/107` literal `[]`** (`0` axioms, `packages=[]`).
+  - `3x -I -B` (`-I -B`, `-I -O -B`, `-I -B -W error`) bit-identical: `test_oracle.py` PASS, `oracle.py --test` (`12/12` R5, `ae1bd55daf7fcbe00a1bb97aba23d704245a5bf85ac86ccb6f72a708c74aaa32`), `oracle.py` (`1988171531504c39b1b9d9d9a4f1c055ffddc0de6ad326704209e322002fb852`), `oracle.py --live-lean --check` (`4b3c4cc1209f94acd67a1c49791d06a6b34b7554cb9d491eeea3fdee0cb7e380`).
+  - `aletheia mutate oracle.py`: `157/157 (100.0%)` killed, `survived=0`, `truncated=False`; `SHA256SUMS`: `14/14` OK.
+- **Root & Seminar CI Parity (`3x -I -B`):**
+  - `verify_all_standalone.py`: `8/8` studies, `63/63` files `PASS` (`56e510c4985ecfaec2870f7e56504fc951be8a8465daaf20b5c4a2115183a9ab`); `test_verify_all_standalone.py`: `PASS`.
+  - `verify_all_seminar.py --json`: `4/4` pillars, `42/42` files `PASS` (`be5752f76fd2bf66f1ded465f51baa790dfd44b4acdac9b2e8a3d4845e3630d4`).
+- **Hygiene (`audit-check --safety-scan --include-host-hygiene`):** `status=PASS` (`0` findings, `PYCACHE=0`, `.lake=0`, `WEIGHTS=0`, `CRLF=0`, `leak_count=0`) across `studies/c1_c2_hurwitz_tusi` (`--lean-audit --scripts --strict-ancestors`, `r4=2/2`, `lean=6/6`), `socratic-operator-seminar`, `heritage-*`, `raw-arabic-scientific-mesh`, `verify_all_standalone.py`, and `README.md`.

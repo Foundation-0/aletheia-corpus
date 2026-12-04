@@ -1,0 +1,907 @@
+Are UFOs Real?Introducing Unified Factored Organizers
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Background
+2.1 Picbreeder, FER, & UFR
+2.2 Grokking
+3 Method: Unified Factored Organizers (UFOs)
+3.1 Motivation
+3.2 Training with a UFO
+3.2.1 Training a Primary Network with UFO Regularization
+3.2.2 UFO Regularization Warm-up
+3.2.3 Selective UFO Updates
+3.3 Intracomponent and Intercomponent UFOs
+3.4 Regularizing Attention with UFOs
+3.5 Summary
+4 Picbreeder Experiments
+4.1 Picbreeder Experimental Setup
+4.2 Picbreeder Results
+5 Grokking Experiments
+5.1 Grokking Experimental Setup
+5.2 Grokking Results
+6 Limitations
+7 Related Regularization Methods
+8 Discussion and Conclusion
+References
+A Normalizing Constants for UFO Losses
+B Additional Representation Visualizations From the Picbreeder Image Regression Domain
+C Additional Grokking Division Modulo 97 Training Details
+D UFO Reconstruction Error During Grokking
+License: arXiv.org perpetual non-exclusive license
+arXiv:2611.11862v1 [cs.LG] 09 Nov 2026
+
+## [H1] Are UFOs Real?
+Introducing Unified Factored Organizers
+Thomas X. Sheppard
+Alon Albalak
+Joel Lehman
+Kenneth O. Stanley
+Affiliation: Lila Sciences
+Email: tsheppard@lila.ai
+Abstract
+Implicit in much research in deep learning is the assumption that if a neural network achieves low loss, then it must have learned a good representation of its training data. Recent work by Kumar et al. (2025) questions this assumption, arguing that neural networks trained with conventional gradient descent achieve low loss despite learning fractured entangled representations (FER), leaving related concepts disconnected and unrelated concepts entangled inappropriately. Kumar et al. (2025) further show that dramatically better representations are possible: a network evolved through an open-ended, human-in-the-loop process learned unified factored representations (UFR) that capture the regularities of the domain far better than a counterpart with nearly identical outputs trained with conventional gradient descent. Inspired by UFR, this paper introduces unified factored organizers (UFOs), neural networks that are specially trained to model regularities in the representations of other neural networks. A neural network can then be trained both to achieve low loss on its task objective and to align its representations with the model learned by the UFO. Neural networks trained with UFOs are shown to learn qualitatively superior representations in an image-regression domain where representations are easily interpretable. To provide quantitative evidence for the impact of UFOs on representation learning, a transformer is trained with and without UFO regularization to grok a modular arithmetic problem set. When UFOs are combined with weight decay, UFOs can reduce the number of transformer training steps needed to grok by more than 10×10\times relative to a baseline regularized with weight decay alone. Without weight decay, UFOs can reduce the number of transformer training steps needed to grok by more than 100×100\times relative to an unregularized baseline. If UFOs are real, they suggest a new paradigm where loss functions themselves are trained to learn an effective model of good representation.
+††footnotetext: Code for the grokking experiments is available at github.com/fl97inc/are-ufos-real.
+Figure 1: Representations from networks trained with and without UFO regularization.
+Both depicted networks are trained to output a butterfly, but the blue network is also trained with a
+unified factored organizer (UFO) that encourages regular representations. Each square
+within the two large circles shows the activation pattern of one hidden node. Although the two networks
+produce nearly identical outputs, the blue (UFO-regularized) network’s representations better respect the underlying regularities of the butterfly.
+
+## [H2] 1 Introduction
+Neural networks trained with conventional gradient descent can reliably achieve low loss on their training objective, yet often still exhibit surprising deficiencies. Neural networks can have dangerous failure modes when evaluated beyond their training data distribution (Koh et al., 2021; Wei et al., 2023), catastrophically forget what they previously learned when tasked with integrating new data (McCloskey & Cohen, 1989; Kemker et al., 2018; Luo et al., 2025), or can be severely miscalibrated, giving confidently wrong outputs (Guo et al., 2017; Xiong et al., 2024; Damani et al., 2026). Recent work by Kumar et al. (2025) argues that these surprising deficiencies result from the fractured entangled representations (FER) that models tend to learn through conventional gradient descent, despite achieving low loss. FER means that the underlying representations of trained networks leave related concepts disconnected, while unrelated concepts are entangled inappropriately. Kumar et al. (2025) suggest that neural networks should learn unified factored representations (UFR) that respect the underlying regularities of the training data. Until now, no general method has existed to encourage UFR.
+Representational quality is clearly important, but FER and UFR remain challenging to study. Although mechanistic interpretability has made some progress in describing specific features or circuits, neural network representations are still largely opaque (Räuker et al., 2023; Sharkey et al., 2025). Even if neural network representations are easier to understand than originally thought, as recently suggested by Cammarata (2026), mechanistic interpretability today focuses to a large extent on describing, rather than evaluating, representations. This presumption that the field need only develop a descriptive theory of representation reflects widespread representational optimism, the view that networks that achieve low loss invariably learn good representations. Representational optimism may in turn cause the field to overlook the potential importance of evaluating representations to distinguish between FER and UFR. Kumar et al. (2025) argue that low loss is not a reliable indicator of representational quality by contrasting example networks with identical outputs but representations of radically different quality.
+Given that a mechanistic understanding of FER and UFR is still undeveloped and that loss alone cannot adjudicate representational quality, rare example networks that are known to have virtuous representations or have uniquely interpretable representations are particularly valuable to the study of FER and UFR. For this purpose, networks evolved through Picbreeder (Secretan et al., 2008; Secretan et al., 2011) stand out as perhaps the best such example. Picbreeder was an experimental website where users could interactively evolve pictures, and each picture was output by a corresponding neural network. Interestingly, networks evolved in Picbreeder are adaptable, evolvable, and amenable to continual learning, providing evidence of UFR (Huizinga et al., 2018; Kumar et al., 2025; Lehman & Stanley, 2026). Furthermore, conveniently, their representations can be explicitly visualized as images. Motivated by the simplicity and regularity of Picbreeder hidden node activation patterns, this paper builds on the hypothesis that such regularity is essential to good representation.
+To further explore the implications of this hypothesis, the main idea is to learn an auxiliary loss function that models and encourages regular representations. This auxiliary loss function is an autoencoder (Rumelhart et al., 1986; Hinton & Salakhutdinov, 2006) that is trained to reconstruct the representations of a primary neural network. The primary neural network is trained both to minimize a task objective and to make its representations compressible by the autoencoder. Because regular representations are more likely to be compressible in this way, the primary neural network is encouraged not only to achieve low loss on its primary task objective, but also to achieve such low loss with regular, compressible representations. The autoencoder-based auxiliary loss function is intended to lead to UFR as seen in Picbreeder networks, so we refer to the autoencoder in this context as a unified factored organizer (UFO).
+In addition to showing that UFOs can encourage qualitatively superior representations in neural networks trained to reproduce Picbreeder images, experiments in this paper also demonstrate that UFOs can dramatically reduce the number of training steps a transformer (Vaswani et al., 2017) needs to grok modular division problems, establishing concrete and significant implications for learning. Grokking, originally introduced by Power et al. (2022), refers to the phenomenon of delayed generalization to the validation data after a neural network has already fit its training data. Grokking is often demonstrated on modular arithmetic problem sets. As an arithmetic operation ∘\circ and a prime pp determine a fixed, finite set of modular arithmetic problems, when a network “groks” and generalizes to the validation data, it has learned to solve all problems in the domain. As such, grokking modular arithmetic problems gives strong evidence that a neural network has learned good representations of its training domain. When UFOs are combined with weight decay, they can reduce the number of transformer training steps needed to grok by more than 10×10\times relative to a baseline regularized with weight decay alone, and without weight decay UFOs can reduce the number of transformer training steps needed to grok by more than 100×100\times relative to an unregularized baseline. The median grokking speedup for the fastest UFO treatment relative to a baseline trained with weight decay alone is depicted in Figure 2.
+Figure 2: Median grokking speedup caused by the fastest UFO treatment combined with weight decay when compared to a transformer trained with weight decay alone. Two transformers with matching hyperparameters are trained on division modulo 9797, one with UFO regularization and weight decay (gold) and one with weight decay alone (gray). The transformer trained with UFO regularization groks (i.e. achieves ≥99%\geq 99\% validation accuracy) in ∼12.25×\sim 12.25\times fewer transformer training steps than the transformer trained with weight decay alone. This pair of runs is highlighted because each run grokked at its treatment’s median grok step across eight seeds, showing the median grokking speedup induced by the fastest UFO treatment.
+The important question raised by these results that we hope will inspire further research is what the downstream implications are for such UFO-induced representations. The qualitative improvements in the underlying representations of networks trained to reproduce Picbreeder images plus the dramatic acceleration of grokking hint at implications for generalization, continual learning, and creativity, as argued by Kumar et al. (2025) for UFR. In effect, while Picbreeder showed that UFR exists, until now there has been no straightforward method to induce UFR.
+While Kumar et al. (2025) hinted that an explicitly open-ended search process like in Picbreeder might be necessary to arrive at UFR, the results herein suggest that it may actually be possible to encourage gradient descent to walk a more representation-friendly trajectory through clever regularization.
+With such a method now at hand with the UFOs introduced in this paper, it is possible to explore UFR’s implications across many domains and architectures, including for LLMs.
+
+## [H2] 2 Background
+This section first reviews Picbreeder and its connection to FER and UFR. It then turns to grokking and the representational changes that underlie it. Related regularization methods are discussed in Section 7 after UFOs have been explained in greater detail.
+
+## [H3] 2.1 Picbreeder, FER, & UFR
+Picbreeder (Secretan et al., 2008; Secretan et al., 2011) was an experimental website where users could select pictures to breed and produce offspring pictures, which are then presented for a subsequent round of selection and breeding. By repeatedly selecting pictures for breeding, users can evolve abstract geometric patterns into recognizable pictures of butterflies, skulls, cars, and more. Each picture in Picbreeder is rendered by a separate compositional pattern producing network (CPPN), a kind of neural network inspired by evolutionary developmental biology (Stanley, 2007). CPPNs whose corresponding picture is selected for breeding are then evolved to form the next generation of pictures based on a version of the NeuroEvolution of Augmenting Topologies (NEAT) algorithm (Stanley & Miikkulainen, 2002).
+CPPNs render images by mapping each pixel coordinate to a color. Specifically, an input tuple consisting of pixel coordinates xx, yy, distance from the origin d=x2+y2d=\sqrt{x^{2}+y^{2}}, and a scalar bias is mapped to a hue, saturation, and value output tuple. As each pixel in the image corresponds to an input-output pair for the CPPN, the CPPN-rendered image is a visualization of its behavior over all inputs. As such, a CPPN image can be regarded as a metaphor for the total possible output behavior of a much larger neural network.
+Conveniently for interpretability, just as the output of the CPPN can be visualized as an image, the activations of any hidden node can be visualized as an image as well, simply by recording that hidden node’s activation intensity for each pixel-coordinate input. Figure 3 illustrates how a CPPN’s output and hidden node activations can be visualized as images. While it is intractable to visualize how an LLM responds across the vast space of possible inputs, CPPNs offer a microcosm for studying how internal representations relate to output behavior.
+Figure 3: Visualizing CPPN outputs and hidden node activations as images. This figure visualizes a CPPN that evolved in Picbreeder to output a butterfly. An input tuple of pixel coordinates xx, yy, a distance from the origin d=x2+y2d=\sqrt{x^{2}+y^{2}}, and a scalar bias is passed into the CPPN. The CPPN then outputs a hue, saturation, value output tuple. This output tuple corresponds to the output image’s pixel color at those pixel coordinates xx, yy. The CPPN’s entire output behavior can then be visualized as an image by showing the output pixel color for all pixel-coordinate inputs. Likewise, the activations of any hidden node can be visualized as an image by recording the hidden node’s activations over all pixel-coordinate inputs. The activation map images of three hidden nodes from the Picbreeder butterfly network are shown on the bottom left. For these hidden nodes, a line connects a hidden node’s activation for input pixel coordinates xx, yy to its corresponding position on the activation map image. This figure is inspired by visualizations from Kumar et al. (2025).
+CPPNs that map pixel coordinates to colors afford the rare opportunity for intuitive visualizations of the entirety of a network’s internal representation across its dataset. Figure 4 visualizes the activations of each hidden node in a CPPN that evolved in Picbreeder to output a butterfly. The activation patterns respect the underlying symmetry of the butterfly — activation maps of individual hidden nodes are highly symmetric, and the patterns within and across layers are regular and simple. For this reason (and based on weight sweep experiments within the weight space of such networks), Kumar et al. (2025) conclude that the Picbreeder network has learned unified factored representations (UFR) of the butterfly.
+Figure 4: Representations of a CPPN that evolved in Picbreeder to output a butterfly. This visualization approach was inspired by Kumar et al. (2025), although individual hidden node activation maps may differ in color scheme from the original presented in that work. Each row in the figure corresponds to a hidden layer in the Picbreeder CPPN, and each square corresponds to an individual hidden node. As the CPPN maps pixel coordinates to pixel colors, the butterfly image is the network’s output over all pixel-coordinate inputs. Likewise, the image for each hidden node captures that hidden node’s activations over all pixel-coordinate inputs. Each hidden node’s activations are rescaled independently, and red is used for the lowest activation, blue for the highest activation, and white for the midpoint of the activation range. Constant or unused nodes are left white. As can be seen, hidden node activations respect the symmetry and structure of the butterfly, which led Kumar et al. (2025) to conclude that this Picbreeder network has learned unified factored representations (UFR) of the butterfly. This representation visualization is over an MLP architecture that is computationally equivalent to the original Picbreeder-evolved CPPN architecture. This MLP version is constructed through a layerization process.
+Layerization for Picbreeder networks is described in Kumar et al. (2025); a similar process was first described in chapter 3.2 of Büdenbender (2021).
+Because this paper builds on Kumar et al. (2025), it is important to review their findings. Beyond establishing the Picbreeder butterfly (among other Picbreeder networks) as having UFR, Kumar et al. (2025) also compare these UFR to the representations of networks trained with conventional gradient descent. A network trained with conventional gradient descent to reproduce the Picbreeder butterfly image shows far less representational regularity than the original Picbreeder network, despite achieving low loss and outputting a nearly identical image (Kumar et al., 2025). Kumar et al. (2025) propose that this conventional gradient descent network has learned fractured entangled representations (FER) of the butterfly — activation patterns are asymmetric, high-frequency, and do not respect the salient structures of the butterfly. This experiment is recreated in Section 4, and the representations of a network trained with conventional gradient descent to output the butterfly are shown in Figure 11. In addition, entirely new kinds of improved representations caused by UFOs are shown in Figures 12(a) and 12(b). In short, the UFO method introduced here aims to enable gradient descent to achieve improved internal representations (like those of the Picbreeder networks).
+In this way, this paper can be seen as contributing to a growing body of literature on better understanding Picbreeder and using image-rendering CPPNs to study representation. For example, Earle et al. (2026) recreate the original Picbreeder site and let AI agents evolve images to see if they can match the creative outputs of the original, human-driven Picbreeder experiment. Other works aim to explain and improve representations in image-rendering CPPNs by applying image analysis techniques such as total variation to network activations (Xu, 2026) or characterizing representational quality as a function of network depth and sparsity (Do et al., 2026). Overall, Picbreeder images rendered by CPPNs provide a convenient, intuitive context for understanding and visualizing the impact of different training approaches on representation, which is why it is chosen as an experimental domain in this paper.
+
+## [H3] 2.2 Grokking
+Grokking, the phenomenon of delayed generalization after initially fitting the training data, was discovered by Power et al. (2022) when training small transformers on algorithmically generated datasets. Grokking can require training long after the model achieves 100%100\% accuracy on the training data. Based on validation accuracy alone, grokking seems to occur suddenly because the validation accuracy begins to rise rapidly after being near zero for many steps. Figure 5 shows train and validation accuracy curves that illustrate the grokking phenomenon.
+Figure 5: Train and validation accuracy curves that demonstrate grokking with a transformer trained on division modulo 97. To demonstrate typical grokking behavior, a transformer is trained on division modulo 9797 with weight decay and without UFO regularization until it groks (i.e. reaches ≥99%\geq 99\% validation accuracy). The transformer fits the training data and achieves ≥99%\geq 99\% training accuracy in less than 11,000000 steps. After ∼79\sim 79,000000 steps, the transformer generalizes to the validation data and groks. For tens of thousands of steps after the transformer has fit the training data, validation accuracy stays near 0%0\%. Although the network’s delayed generalization appears sudden, the representations of the transformer when it has grokked emerge gradually, as reported by Nanda et al. (2023) and depicted in Figure 6. This transformer is trained with the same settings as the weight decay control runs in Section 5.
+Although grokking may appear sudden, Nanda et al. (2023) analyze a small transformer that is trained with weight decay to grok modular addition and reveal that the highly regular representations underlying grokking emerge gradually over training. Consistent with this analysis, Figure 6 shows regular structure incrementally taking shape in activations and attention weights from the same transformer training run depicted in Figure 5. This observation, that the regular activation and attention patterns that lead to grokking are gradually refined during training, helps motivate UFOs, which are intended to model representational regularities as they emerge throughout training and accelerate their formation when they are in a nascent stage.
+Figure 6: Gradually emerging representations of a transformer trained on division modulo 97. Response maps are shown for select components from the same 22-layer transformer training run shown in Figure 5, which uses weight decay without UFO regularization and is trained with the same settings as the weight decay control runs in Section 5. The transformer is trained to predict the correct next token z for an equation of the form x/y=z(mod97)x/y=z\pmod{97}. For each square in the above graphic, the xx and yy axes span from 00 to 9797, and each (x,y)(x,y) position captures a component’s response for the operands xx and yy. Analogous to the hidden node activation maps in Figure 4, each square captures a component’s response over all operand pairs (x,y)(x,y), thus showing a component’s response for all inputs in the domain. The first two rows show hidden nodes from the first and second transformer layers respectively, and the intensity at each (x,y)(x,y) position records the hidden node’s activation for that (x,y)(x,y) input. The third row shows an attention edge in the second layer, where an attention edge describes the query-key connection between two fixed sequence positions in a given attention head. Here, the edge connects the = and x tokens, and the intensity at each (x,y)(x,y) position records the corresponding attention weight for that (x,y)(x,y) input. Each component response map is scaled independently; dark colors indicate a low response and light colors a high response. Each column denotes a different training step, and accordingly each row shows how the responses of a component evolve over training. Although grokking appears sudden in Figure 5, the highly regular response patterns of each component at the grok step are apparent in fuzzy and partial ways earlier in training, consistent with Nanda et al. (2023). Because these representational regularities are refined gradually, the UFO network can potentially detect and amplify these regularities prior to grokking.
+Much prior research has emphasized the importance of weight decay for accelerating grokking (Power et al., 2022; Nanda et al., 2023; Liu et al., 2023). Although weight decay is the best understood method for accelerating grokking, grokking can occur without it (Thilak et al., 2022; Gromov, 2023), and even when the norm of the weights is increasing (which is what weight decay counteracts; Kumar et al., 2024). Highlighting that UFOs are an independent method for accelerating grokking, later results show that UFOs are effective even without weight decay.
+UFOs may encourage representations to lie near a low-dimensional activation manifold, so they relate to previous research connecting such low-dimensional structure to grokking and generalization. The intrinsic or effective dimensionality of hidden layer activations, especially at the deepest hidden layer, drops sharply prior to or around the onset of grokking (Brown et al., 2022; Kazanskii, 2026). Beyond the context of grokking, hidden layer activations of trained networks lie near low-dimensional, curved manifolds with an intrinsic dimension that can be orders of magnitude smaller than the layer width (Recanatesi et al., 2019; Ansuini et al., 2019), and the last hidden layer’s intrinsic dimensionality can strongly predict test accuracy (Ansuini et al., 2019).
+In addition to weight decay and the UFOs presented here, other work introduces techniques to accelerate grokking (Lee et al., 2024; Xu et al., 2025; Kazanskii, 2026). In contrast to these methods, UFOs are motivated by a new hypothesis about grokking and representation learning: the representations of a network that generalizes should be regular and therefore learnable by a separate, capacity-limited network. Conceptually, if a network has arrived at a memorized solution and there are no regularities between the representations used for one training example and another, then its representations should be less learnable by a separate, capacity-limited network.
+
+## [H2] 3 Method: Unified Factored Organizers (UFOs)
+The UFO method, depicted in Figure 7, augments the training of a primary network with an auxiliary UFO network. The primary network is trained with gradient descent both to achieve low loss on some task objective and to make its internal representations compressible by the UFO network. The UFO itself is trained with the intent to model and amplify regular representations from the primary network. While the UFO could be implemented with many different architectures, in this paper the UFO is a non-linear autoencoder.
+Figure 7: The UFO method. The activations of each hidden node for a training batch are extracted, normalized, and inputted into the UFO autoencoder. In networks trained to output Picbreeder images, the activations of each hidden node can be visualized as a 2D image. The reconstruction errors from the UFO are used to update the primary parameters (Section 3.2.1), and select reconstruction errors update the UFO parameters (Section 3.2.3). Specifically, this figure depicts intracomponent UFO regularization of hidden node activations, and other UFO regularization techniques are introduced in Sections 3.3 and 3.4.
+
+## [H3] 3.1 Motivation
+To motivate UFO regularization, Figure 8 shows that hidden node activation maps from the original Picbreeder butterfly network (Figure 4 and left side of Figure 8) are far more regular than those from a network trained with conventional gradient descent to output the same image (right side of Figure 8 and Figure 11). Similarly, hidden node activation maps from a transformer trained on division modulo 9797 are more regular when the network has grokked than when it has only fit the training data (Figure 6). With the intent for gradient descent to find such regular representations, UFO-augmented training asks that a primary network produce hidden node activations that are compressible by the UFO autoencoder. Intuitively, if the activations of each hidden node are more easily reconstructed by the UFO autoencoder, then these hidden node activations are more likely to be regular like those in Picbreeder networks.
+Figure 8: UFO motivation — regular versus irregular hidden node functions of pixel-coordinate inputs. Each square shows the activations of an individual hidden node as a function of the network’s pixel-coordinate inputs.
+Hidden node activation maps from the original Picbreeder butterfly network (left and in Figure 4) are far more regular than those from a network trained with conventional gradient descent to output the same butterfly (right and in Figure 11). Motivated by the symmetry of individual hidden node activation maps in Picbreeder networks, UFO regularization aims to encourage each hidden node to also compute a regular function of the network inputs.
+
+## [H3] 3.2 Training with a UFO
+This section explains UFO regularization in three parts: how a UFO gϕg_{\phi} regularizes a primary network fθf_{\theta},
+how a warm-up schedule prevents the regularization pressure from being too strong early in training,
+and how the UFO is updated selectively in an attempt to avoid reducing regularization pressure on the primary network’s irregular representations.
+The UFO regularization approach described first aims to directly encourage individual hidden node activation maps like those found in Picbreeder networks. Later sections introduce additional kinds of UFO regularization.
+
+## [H4] 3.2.1 Training a Primary Network with UFO Regularization
+The main idea of UFO regularization is to encourage a primary network fθf_{\theta} to fit its training data while making its representations compressible by a UFO autoencoder gϕg_{\phi}. At each training step tt, fθf_{\theta}’s representations are extracted and reconstructed by gϕg_{\phi}. To begin, let a representation rkr_{k} from fθf_{\theta} capture the activations of an individual hidden node across all examples in a training batch ℬ\mathcal{B}, where each hidden node’s activations are zz-score normalized independently over ℬ\mathcal{B} to have zero mean and unit variance. For networks trained to output Picbreeder images, these rkr_{k} capture the activations of an individual hidden node over all pixel-coordinate inputs, and thus correspond to a hidden node activation map image (Figure 3). Associated metadata mkm_{k} is also created for each rkr_{k}. For example, mkm_{k} can be a one-hot vector describing the layer from which rkr_{k} was extracted. The UFO autoencoder gϕg_{\phi} then reconstructs rkr_{k} as r^k=gϕ​([mk;rk])\widehat{r}_{k}=g_{\phi}([m_{k};r_{k}]). Let ℒaux​(θ,ϕ,ℬ)\mathcal{L}_{\mathrm{aux}}(\theta,\phi;\mathcal{B}) be the mean-squared reconstruction error of the UFO autoencoder gϕg_{\phi} on the representations rkr_{k} extracted from fθf_{\theta} during batch ℬ\mathcal{B},
+ℒaux​(θ,ϕ,ℬ)=1K​n​∑k=1K‖r^k−rk‖22,\mathcal{L}_{\mathrm{aux}}(\theta,\phi;\mathcal{B})=\frac{1}{Kn}\sum_{k=1}^{K}\left\lVert\widehat{r}_{k}-r_{k}\right\rVert_{2}^{2},
+(1)
+where KK is the total number of representations r1,…,rKr_{1},...,r_{K} extracted from fθf_{\theta} for a batch ℬ\mathcal{B} and n=|ℬ|n=|\mathcal{B}| is the number of examples in the batch.
+ℒaux\mathcal{L}_{\mathrm{aux}} then serves as an auxiliary loss for the primary network fθf_{\theta}. The primary network fθf_{\theta} is trained to minimize the composite loss
+ℒcomposite​(θ,ϕ,ℬ)=ℒtask​(θ,ℬ)+λ⁡(t)​ℒaux​(θ,ϕ,ℬ),\mathcal{L}_{\mathrm{composite}}(\theta,\phi;\mathcal{B})=\mathcal{L}_{\mathrm{task}}(\theta;\mathcal{B})+\lambda(t)\,\mathcal{L}_{\mathrm{aux}}(\theta,\phi;\mathcal{B}),
+(2)
+where ℒtask​(θ,ℬ)\mathcal{L}_{\mathrm{task}}(\theta;\mathcal{B}) is a task loss (e.g. mean-squared error of pixels for image regression, cross entropy for next token prediction etc.) and λ⁡(t)\lambda(t) determines a UFO regularization schedule. By minimizing ℒcomposite\mathcal{L}_{\mathrm{composite}}, fθf_{\theta} is encouraged to achieve low task loss ℒtask\mathcal{L}_{\mathrm{task}} with representations that gϕg_{\phi} can compress (i.e. low ℒaux\mathcal{L}_{\mathrm{aux}}). In contrast to a bottleneck layer within fθf_{\theta}, a hard constraint that would risk overly constraining learning, ℒaux\mathcal{L}_{\mathrm{aux}} is a soft constraint on fθf_{\theta}’s activations. Because ℒaux\mathcal{L}_{\mathrm{aux}} is just a soft constraint, the UFO autoencoder gϕg_{\phi} can feature a small, aggressive bottleneck, and learning for fθf_{\theta} remains tractable. Furthermore, because each rkr_{k} is normalized to have zero mean and unit variance, fθf_{\theta} cannot trivially minimize ℒaux\mathcal{L}_{\mathrm{aux}} by shrinking its activation magnitude.11
+1
+Related representation regularizers similarly attempt to prevent shrinking activation norms (Bhalodia et al., 2019; Sanyal et al., 2020; Lai & Heimersheim, 2025). Instead, fθf_{\theta} must change the shape of its activations rather than just their scale.
+When fθf_{\theta} is updated using ℒcomposite\mathcal{L}_{\mathrm{composite}}, the UFO parameters ϕ\phi are held fixed and are not updated. Although the UFO parameters ϕ\phi are frozen, gradients still pass through gϕg_{\phi} to update the primary parameters θ\theta. The UFO parameters ϕ\phi are updated separately after this primary update.
+
+## [H4] 3.2.2 UFO Regularization Warm-up
+Strong UFO regularization early in training risks preventing the primary network fθf_{\theta} from fitting the training data at all. To mitigate this risk, UFO regularization is “warmed up.” The UFO regularization schedule λ⁡(t)\lambda(t) starts at zero and then is raised gradually to the steady-state level λset\lambda_{\mathrm{set}}. During this λ⁡(t)\lambda(t) warm-up, the primary network fθf_{\theta} can begin to fit the training data with little or no UFO regularization pressure.
+
+## [H4] 3.2.3 Selective UFO Updates
+If the UFO gϕg_{\phi} were updated to better reconstruct all activations from the primary network fθf_{\theta}, gϕg_{\phi} would risk overly accommodating fθf_{\theta}’s least regular activations. Because irregular activations are likely to have high reconstruction error, they could potentially dominate the UFO update and incentivize gϕg_{\phi} to accommodate them more than anything else. In effect, updating the UFO parameters ϕ\phi on all activations risks training away the exact regularization pressure that gϕg_{\phi} is intended to impose. Rather than adapting to irregular activations itself, gϕg_{\phi} should pressure fθf_{\theta} to make its irregular activations more compressible.
+In an attempt to avoid training away the UFO’s regularization pressure on irregular activations, the UFO parameters ϕ\phi are updated selectively. That is, for each hidden node, training examples that lead to activations with high reconstruction error are not used to update the UFO parameters ϕ\phi. Instead, fθf_{\theta} must adjust so that these activations are compressible by gϕg_{\phi}.
+To make selective UFO updates more precise, note that each entry rk​[i]r_{k}[i] in a representation vector rkr_{k} corresponds to an activation from a hidden node for a training example xi∈ℬx_{i}\in\mathcal{B}. A selectivity schedule s⁡(t)∈[0,1]s(t)\in[0,1] sets the number of examples used to update the UFO parameters ϕ\phi per rkr_{k} as nsel=s⁡(t)⋅nn_{\mathrm{sel}}=s(t)\cdot n (rounded to the nearest integer). For each rkr_{k} independently, a binary mask Mk,t∈{0,1}nM_{k,t}\in\{0,1\}^{n} selects the nseln_{\mathrm{sel}} entries rk​[i]r_{k}[i] with the lowest reconstruction error (rk​[i]−r^k​[i])2(r_{k}[i]-\widehat{r}_{k}[i])^{2}. The UFO parameters ϕ\phi are then updated to minimize the selective loss
+ℒselect​(θ,ϕ,ℬ)=1K​nsel​∑k=1K‖Mk,t⊙(r^k−rk)‖22,\mathcal{L}_{\mathrm{select}}(\theta,\phi;\mathcal{B})=\frac{1}{Kn_{\mathrm{sel}}}\sum_{k=1}^{K}\left\lVert M_{k,t}\odot\bigl(\widehat{r}_{k}-r_{k}\bigr)\right\rVert_{2}^{2},
+(3)
+where ⊙\odot denotes elementwise multiplication. Note that the mask Mk,tM_{k,t} only determines which entries rk​[i]r_{k}[i] contribute to ℒselect\mathcal{L}_{\mathrm{select}}, and the UFO gϕg_{\phi} still receives the full representation rkr_{k} as input.
+In most experiments below, the selectivity schedule s⁡(t)s(t) is gradually lowered over training. By starting off less selective, gϕg_{\phi} is intended to develop a better initial model of fθf_{\theta}’s representations across a wider set of inputs before becoming more restrictive.
+When this selective update is applied to the UFO parameters ϕ\phi, a stop-gradient is placed on the representations rkr_{k} so that the primary network fθf_{\theta} is not updated a second time. At each step tt there are two updates: a primary update that trains fθf_{\theta} to lower its task loss with hidden node activations that are compressible by gϕg_{\phi}, and a selective UFO update that is intended to train gϕg_{\phi} to model representational regularity in fθf_{\theta} while preventing gϕg_{\phi} from reducing regularization pressure on fθf_{\theta}’s irregular activations.
+
+## [H3] 3.3 Intracomponent and Intercomponent UFOs
+So far only intracomponent UFO regularization has been described. The term “intracomponent” refers to the fact that a representation rk,intrar_{k,\mathrm{intra}} captures activations within one hidden node for all xi∈ℬx_{i}\in\mathcal{B}. In addition to intracomponent UFO regularization, intercomponent UFO regularization is also possible, wherein each representation rk,interr_{k,\mathrm{inter}} instead captures a layer’s activations across hidden nodes for a given xi∈ℬx_{i}\in\mathcal{B}. Intracomponent and intercomponent representation extraction is depicted in Figure 9. In subsequent sections, we refer to a representation as rkr_{k} in general, and as rk,intrar_{k,\mathrm{intra}} or rk,interr_{k,\mathrm{inter}} when the distinction between intracomponent and intercomponent representations matters. With intercomponent UFO regularization, depicted in Figure 10, fθf_{\theta} is encouraged to produce representations rk,interr_{k,\mathrm{inter}} that are compressible by the UFO autoencoder gϕg_{\phi}.
+(a) Intracomponent
+(b) Intercomponent
+Figure 9: Constructing intracomponent and intercomponent representations. In panel (a), the activations of a particular hidden node are captured across inputs x1,x2,…,xnx_{1},x_{2},\ldots,x_{n} and after normalization are transformed into an intracomponent representation rk,intrar_{k,\mathrm{intra}}. When fθf_{\theta} is trained with minibatches, the hidden node’s activations may be further transformed before becoming rk,intrar_{k,\mathrm{intra}}, as explained later in Section 5.1. In panel (b), a layer’s activations are captured for a particular training input xix_{i} and are normalized to become an intercomponent representation rk,interr_{k,\mathrm{inter}}.
+Figure 10: Intercomponent UFO regularization. For each training example xi∈ℬx_{i}\in\mathcal{B}, each hidden layer’s activations are extracted and normalized to form representations rk,interr_{k,\mathrm{inter}}. These representations rk,interr_{k,\mathrm{inter}} are then input into the UFO autoencoder gϕg_{\phi}. The reconstruction errors from the UFO gϕg_{\phi} are used to update the primary parameters θ\theta, and select reconstruction errors update the UFO parameters ϕ\phi.
+The intracomponent approach is appealing because it focuses explicitly on the activation patterns of individual nodes, which were the clues to UFR in Picbreeder.
+However, a shortcoming of intracomponent UFO regularization is its limited scalability to large domains. Because each intracomponent representation rk,intrar_{k,\mathrm{intra}} is intended to model a hidden node’s activations across inputs in the domain, the size of rk,intrar_{k,\mathrm{intra}} is tied to the number of inputs it covers. As a result, intracomponent UFO regularization (as currently conceived) is impractical for large domains. Intercomponent UFO regularization is designed to address this limitation. Each intercomponent representation rk,interr_{k,\mathrm{inter}} captures a layer’s activations for just one input in the domain, so although the number of representations rk,interr_{k,\mathrm{inter}} grows with the size of the domain, each rk,interr_{k,\mathrm{inter}} is always only the size of a layer’s width. Because the size of each intercomponent representation rk,interr_{k,\mathrm{inter}} is not tied to the size of the domain, intercomponent UFO regularization is more scalable to large domains.
+To better understand the relationship between intracomponent and intercomponent representations, let Rθ(ℓ)​(ℬ)∈ℝn×cR_{\theta}^{(\ell)}(\mathcal{B})\in\mathbb{R}^{n\times c} capture the activations of cc-many hidden nodes in layer ℓ\ell of fθf_{\theta}22
+2
+In all experiments in this paper, every layer of fθf_{\theta} has the same width cc, so each rk,interr_{k,\mathrm{inter}} has length cc and a single UFO gϕg_{\phi} can reconstruct intercomponent representations from every layer. over all nn training examples in ℬ\mathcal{B}, where each column of Rθ(ℓ)​(ℬ)R_{\theta}^{(\ell)}(\mathcal{B}) is zz-score normalized to have zero mean and unit variance. A column of Rθ(ℓ)​(ℬ)R_{\theta}^{(\ell)}(\mathcal{B}) corresponds to an intracomponent representation vector rk,intrar_{k,\mathrm{intra}}, and a row of Rθ(ℓ)​(ℬ)R_{\theta}^{(\ell)}(\mathcal{B}) corresponds to an intercomponent representation vector rk,interr_{k,\mathrm{inter}}. In this way, intracomponent and intercomponent regularization are two different ways of regularizing the same hidden node activation matrix Rθ(ℓ)​(ℬ)R_{\theta}^{(\ell)}(\mathcal{B}).
+As in the intracomponent case, intercomponent UFO updates are applied selectively so that training examples xix_{i} that lead to high reconstruction error are not used to update the UFO parameters ϕ\phi. In the intracomponent case, each training example xix_{i} maps to a single entry rk,intra​[i]r_{k,\mathrm{intra}}[i], but in the intercomponent case, each training example xix_{i} maps to an entire representation rk,interr_{k,\mathrm{inter}}. So for intercomponent UFO regularization, within each layer only the nseln_{\mathrm{sel}} representations rk,interr_{k,\mathrm{inter}} with the lowest reconstruction error ∥r^k−rk∥22\lVert\widehat{r}_{k}-r_{k}\rVert_{2}^{2} are used to update ϕ\phi. That means that nseln_{\mathrm{sel}} training examples are used per layer, just as nseln_{\mathrm{sel}} are used per hidden node in the intracomponent case.
+Two small changes adapt ℒaux\mathcal{L}_{\mathrm{aux}} (Equation 1) and ℒselect\mathcal{L}_{\mathrm{select}} (Equation 3) to intercomponent regularization. First, each mask Mk,t∈{0,1}cM_{k,t}\in\{0,1\}^{c} now selects an entire representation rather than individual entries, so a mask is all ones if rk,interr_{k,\mathrm{inter}} is selected and all zeros otherwise. Second, the normalizing constants are adjusted so that both ℒaux\mathcal{L}_{\mathrm{aux}} (Equation 1) and ℒselect\mathcal{L}_{\mathrm{select}} (Equation 3) remain mean-squared errors. See Appendix A for more details on normalizing constants.
+
+## [H3] 3.4 Regularizing Attention with UFOs
+In addition to regularizing hidden node activations, intracomponent and intercomponent UFOs can regularize attention weights. In fact, the term component was chosen because it can refer to both hidden nodes and attention edges, where an attention edge describes the query-key connection between two fixed sequence positions in a given attention head. For example, an attention edge corresponding to the connection between the = token and x token is shown in the third row of Figure 6, and regularity can be seen incrementally taking shape for this attention edge, similarly to the hidden nodes depicted in the same figure. With intracomponent UFO regularization of attention, a representation rk,intrar_{k,\mathrm{intra}} captures the attention weights for a given attention edge across all xi∈ℬx_{i}\in\mathcal{B}; in the intercomponent attention case, a representation rk,interr_{k,\mathrm{inter}} captures the attention weights across multiple attention edges in a given layer of fθf_{\theta} for a training example xi∈ℬx_{i}\in\mathcal{B}.
+
+## [H3] 3.5 Summary
+UFOs are motivated by the regular representations of Picbreeder networks and grokked transformers. With a UFO gϕg_{\phi}, a primary network fθf_{\theta} is trained to minimize a task loss while making its representations compressible by gϕg_{\phi}. Because these representations are normalized before being passed to gϕg_{\phi}, fθf_{\theta} must make its representations compressible by adjusting their shape rather than merely their scale. The UFO regularization schedule λ⁡(t)\lambda(t) is warmed up with the intent that early regularization pressure does not disrupt task learning. The UFO gϕg_{\phi} is updated selectively with the intent that it does not accommodate fθf_{\theta}’s irregular representations, instead pressuring fθf_{\theta} to adjust these irregular representations. UFOs can regularize intracomponent representations rk,intrar_{k,\mathrm{intra}}, which capture a single hidden node’s activations across all training examples in a batch ℬ\mathcal{B}, or intercomponent representations rk,interr_{k,\mathrm{inter}}, which capture a layer’s activations for a single training example. In addition to hidden node activations, UFOs can also regularize attention weights. A general algorithm that applies to both intracomponent and intercomponent UFOs that regularize either hidden node activations or attention weights is given in Algorithm 1.
+Algorithm 1 Training a primary network fθf_{\theta} with a UFO gϕg_{\phi}.
+1:
+Primary network fθf_{\theta}, UFO gϕg_{\phi}, training data 𝒟\mathcal{D}, regularization schedule λ⁡(t)\lambda(t), selectivity schedule s⁡(t)s(t), number of steps TT
+2:
+for t=1,…,Tt=1,\ldots,T do
+3:
+Sample a training batch ℬ⊆𝒟\mathcal{B}\subseteq\mathcal{D} with n=|ℬ|n=|\mathcal{B}| examples
+4:
+Extract normalized representations r1,…,rKr_{1},\ldots,r_{K} from fθf_{\theta} on ℬ\mathcal{B}, with metadata mkm_{k} ⊳\triangleright Sec. 3.2.1
+5:
+Reconstruct r^k←gϕ​([mk;rk])\widehat{r}_{k}\leftarrow g_{\phi}([m_{k};r_{k}]) for all kk
+6:
+Primary update
+7:
+Compute task loss ℒtask\mathcal{L}_{\mathrm{task}} and auxiliary loss ℒaux\mathcal{L}_{\mathrm{aux}} ⊳\triangleright Eq. (1)
+8:
+ℒcomposite←ℒtask+λ⁡(t)​ℒaux\mathcal{L}_{\mathrm{composite}}\leftarrow\mathcal{L}_{\mathrm{task}}+\lambda(t)\,\mathcal{L}_{\mathrm{aux}} ⊳\triangleright Eq. (2)
+9:
+Update θ\theta using ∇θℒcomposite\nabla_{\theta}\mathcal{L}_{\mathrm{composite}}, with ϕ\phi held fixed
+10:
+Selective UFO update
+11:
+nsel←s⁡(t)⋅nn_{\mathrm{sel}}\leftarrow s(t)\cdot n
+12:
+Compute masks Mk,tM_{k,t} selecting the nseln_{\mathrm{sel}} lowest-error reconstructions ⊳\triangleright Sec. 3.2.3
+13:
+Compute selective loss ℒselect\mathcal{L}_{\mathrm{select}} with a stop-gradient on each rkr_{k} ⊳\triangleright Eq. (3)
+14:
+Update ϕ\phi using ∇ϕℒselect\nabla_{\phi}\mathcal{L}_{\mathrm{select}}, with θ\theta held fixed
+15:
+end for
+
+## [H2] 4 Picbreeder Experiments
+The idea behind the experimental regime in this paper is first to establish the qualitative, visually recognizable improvements that the UFO produces. Picbreeder images are a useful domain for such a demonstration because there are already not only examples of networks with UFR for Picbreeder images from the original Picbreeder itself, but also evidence that conventional gradient descent on its own does not produce such UFR (Kumar et al., 2025).
+Once the qualitative benefits are established, the experiments in Section 5 turn to a quantitative analysis in grokking that establishes that the more regular representation seen in the Picbreeder domain indeed translates to downstream impact in a domain where representation is likely to matter.
+
+## [H3] 4.1 Picbreeder Experimental Setup
+To demonstrate the qualitative representational improvements induced by UFOs, CPPNs are trained to render the Picbreeder butterfly image without regularization, with intracomponent UFO regularization, and with intercomponent UFO regularization. All of these CPPNs are trained for 50,000 steps with the Adam optimizer (Kingma & Ba, 2015). Loss relative to the target butterfly image is measured as pixel-level mean-squared error, and the networks are trained with full batches so at each step all 256×256256\times 256 pixels in the butterfly image contribute to the loss. To facilitate comparison to the original Picbreeder network, networks use a layerized MLP architecture that is computationally equivalent to the Picbreeder-evolved architecture for the butterfly. Layerization for Picbreeder networks is described in Kumar et al. (2025); a similar process was first described in chapter 3.2 of Büdenbender (2021). This layerized MLP network is then the primary network fθf_{\theta}.
+In both the intracomponent and intercomponent cases, the UFO network gϕg_{\phi} is a non-linear autoencoder. In the intracomponent case, gϕg_{\phi} has a 22-dimensional bottleneck layer, and a 128128-dimensional hidden layer for both the encoder and decoder. In the intercomponent case, gϕg_{\phi} has a 44-dimensional bottleneck layer and a 6464-dimensional hidden layer for both the encoder and decoder. In both cases, the UFO regularization schedule λ⁡(t)\lambda(t) is “warmed up” so that λ⁡(t)=0\lambda(t)=0 for the first 11,000000 steps, λ⁡(t)\lambda(t) is raised linearly to λset\lambda_{\mathrm{set}} from step 11,000000 to 55,000000, and λ⁡(t)=λset\lambda(t)=\lambda_{\mathrm{set}} thereafter. In the intracomponent case, λset=0.1\lambda_{\mathrm{set}}=0.1, and in the intercomponent case λset=0.3\lambda_{\mathrm{set}}=0.3. Both UFO-regularized networks use a selectivity schedule s⁡(t)s(t). In the intracomponent case, s⁡(t)=0.25s(t)=0.25 is constant throughout training. In the intercomponent case, s⁡(t)s(t) is lowered linearly over the first 2020,000000 steps from 11 to 0.10.1 and s⁡(t)=0.1s(t)=0.1 thereafter. All hyperparameters were determined through empirical trial and error testing.
+In the intracomponent case, a representation vector rk,intrar_{k,\mathrm{intra}}
+is extracted for each hidden node and captures that hidden node’s activations for all 256×256256\times 256 pixel coordinates in the domain. As a result, each rk,intrar_{k,\mathrm{intra}} corresponds to a hidden node activation map, as depicted in Figure 3. In the intercomponent case, for each layer in fθf_{\theta} and for each pixel coordinate in the 256×256256\times 256 input domain, a representation vector rk,interr_{k,\mathrm{inter}} is extracted capturing that layer’s hidden node activations at that pixel coordinate.
+In both cases, metadata mkm_{k} is created for each rkr_{k}. In the intracomponent case, mk,intram_{k,\mathrm{intra}} is a vector indexing both the layer from which rk,intrar_{k,\mathrm{intra}} is extracted and the activation function for the hidden node associated with rk,intrar_{k,\mathrm{intra}}. The layerized MLP architecture that is trained to output the butterfly uses the heterogeneous activation functions from the original Picbreeder-evolved architecture, including sigmoid, sine, Gaussian, and the identity. To assist the intracomponent UFO gϕg_{\phi} in compressing rk,intrar_{k,\mathrm{intra}}, this metadata mk,intram_{k,\mathrm{intra}} is inserted at both the encoder and decoder. In the intercomponent case, mk,interm_{k,\mathrm{inter}} is a one-hot vector giving an index for the layer from which rk,interr_{k,\mathrm{inter}} was extracted, and mk,interm_{k,\mathrm{inter}} is only passed to the encoder.
+
+## [H3] 4.2 Picbreeder Results
+Figure 11 shows the representations of a representative conventional gradient descent baseline network. In keeping with the results from Kumar et al. (2025), the conventional gradient descent baseline exhibits FER — hidden node activations are irregular and high-frequency, and the network’s representations fail to consistently capture the salient symmetries of the butterfly. Although UFO-regularized results are not always consistent (the random seed used for network initialization can influence representational quality and poorly tuned hyperparameters can lead to underfitting), representations shown in Figures 12(a) and 12(b) illustrate successful intracomponent and intercomponent UFO-regularized networks, respectively. These representations are particularly interesting because Kumar et al. (2025) call into question the very possibility of acquiring good representations of Picbreeder images with gradient descent. In contrast to the conventional gradient descent baseline, the intracomponent and intercomponent UFO-regularized networks’ hidden node activations better respect the regularities of the butterfly — select nodes construct prominent, regular features of the butterfly and are more likely to have symmetric activation maps than the conventional gradient descent baseline. The UFO-regularized networks also have distinct styles of their own: the intracomponent network has many redundant and regular hidden nodes while the intercomponent network’s hidden nodes emphasize the butterfly’s main shape.
+In both cases, and in the intracomponent case in particular, gϕg_{\phi} is asked to radically compress fθf_{\theta}’s activations. Importantly, this demand for radical compression is only a soft constraint on fθf_{\theta}, and fθf_{\theta} is still able to output the target butterfly despite gϕg_{\phi}’s aggressive bottleneck. However, both UFO-regularized networks slightly underfit the small butterfly body compared to the unregularized network, suggesting that during the optimization process the network traded off lower pixel mean-squared error for a lower UFO regularization loss. For its part, the UFO gϕg_{\phi} reconstructs the activations of fθf_{\theta} reasonably well. To illustrate the fidelity of the UFO’s reconstruction, Figure 15(a) and Figure 15(b) in Appendix B visualize the UFO’s reconstructed activations for the intracomponent and intercomponent regularized CPPNs shown in Figures 12(a) and 12(b). Appendix B also shows additional representations from UFO-regularized CPPNs that output the butterfly.
+Figure 11: Representations of a conventional gradient descent baseline network trained to output the butterfly. Hidden node activations are irregular and high-frequency and fail to capture the symmetries of the butterfly. This visualization follows the same layerized architecture and visualization scheme as the original Picbreeder butterfly network shown in Figure 4.
+(a) Intracomponent
+(b) Intercomponent
+Figure 12: Representations of UFO-regularized networks trained to output the butterfly. Notice that the intracomponent UFO-regularized network (a) features many redundant, regular hidden node activation maps, and the intercomponent UFO-regularized network (b) has many hidden nodes that emphasize the butterfly’s main shape. These networks follow the same layerized architecture and visualization scheme as the original Picbreeder butterfly network shown in Figure 4.
+Overall, the sharp qualitative difference between representations in UFO-regularized networks and conventional gradient descent networks hints at the potential for UFOs to enable us to investigate the implications of UFR for different kinds of learning. In that spirit, the next section explores the UFO’s impact on grokking.
+
+## [H2] 5 Grokking Experiments
+To complement the qualitative results presented in Section 4, this section shows that UFOs can significantly accelerate grokking of modular division problems, providing concrete, quantitative evidence for the potential of UFOs in inducing good representations. More details on the grokking experiments are in Appendix C.
+
+## [H3] 5.1 Grokking Experimental Setup
+To further test the UFO’s influence on representation learning, a 2-layer, decoder-only transformer fθf_{\theta} is trained to grok division modulo 97. This task, modulus, and architecture mirror a canonical setting in which grokking was first reported by Power et al. (2022). Division modulo 97 defines a fixed set of 97⋅96=997\cdot 96=9,312312 problems of the form x/y=z(mod97)x/y=z\pmod{97}, where x,z∈ℤ97x,z\in\mathbb{Z}_{97} and y∈ℤ97∖{0}y\in\mathbb{Z}_{97}\setminus\{0\}. After defining tokens for each element of ℤ97\mathbb{Z}_{97}, as well as for /, =, and a special end-of-sequence token <|eos|>, fθf_{\theta} is trained to predict the correct next token z when given the token sequence <|eos|> x / y = by minimizing cross-entropy loss. In the following experiments, fθf_{\theta} is trained on half of the total 99,312312 modular division problems and its accuracy on the held-out, validation half of problems is measured every 11,000000 training steps. A key metric is the “grok step,” the first recorded step at which fθf_{\theta} achieves ≥99%\geq 99\% validation accuracy.
+The primary network fθf_{\theta} is trained with minibatches of 512512 problems per step and AdamW is the optimizer (Loshchilov & Hutter, 2019) (see Appendix C for architecture and optimizer details). Because grokking of modular arithmetic problems can be accelerated significantly with weight decay (Power et al., 2022), fθf_{\theta} is trained with UFO-based regularization both with and without weight decay. All experiments with weight decay use a weight decay of 0.030.03. This weight decay value is chosen because it is on the higher end of what might be used in practice, and when paired with a training data fraction of 50%50\% it causes fθf_{\theta} to grok reliably in approximately 100100,000000 training steps without additional UFO regularization. With this consistent grokking timing with weight decay alone, the speedup from adding UFO regularization to weight decay can be measured cleanly.
+Intracomponent and intercomponent UFOs are tested with two representation modalities, MLP activations and attention weights, for a total of four UFO types: intracomponent MLP, intracomponent attention, intercomponent MLP, and intercomponent attention. For all UFO types, the UFO gϕg_{\phi} is a non-linear autoencoder with one hidden layer for the encoder and decoder and a 22-dimensional bottleneck, and gϕg_{\phi} is trained with the Adam optimizer and no weight decay. In all cases, fθf_{\theta}’s representations rkr_{k} are extracted and input into gϕg_{\phi} when fθf_{\theta} is processing the = token to predict the next token z in an equation x / y = z.
+For both attention cases, only attention edges from a =-query row are regularized (see Appendix C for more details). The UFO regularization hyperparameters and autoencoder architectures for each treatment were determined through empirical trial and error testing.
+To set up intracomponent UFO regularization, every division modulo 9797 problem is assigned a fixed position between 00 and 99,311311. A hidden node’s activation or an attention edge’s weight is assigned to its corresponding position for each problem in the batch ℬ\mathcal{B}, and all positions corresponding to a problem not in ℬ\mathcal{B} are filled with zeros; this process yields rk,intra−MLPr_{k,\mathrm{intra-MLP}} or rk,intra−attnr_{k,\mathrm{intra-attn}}, respectively. Reconstruction losses are computed using only the coordinates of rk,intrar_{k,\mathrm{intra}} that correspond to component responses and not the 00-filled positions. In the intracomponent MLP and attention cases, gϕg_{\phi} is an autoencoder with a 128128-dimensional hidden layer for both the encoder and decoder. In both intracomponent cases, the selectivity schedule s⁡(t)s(t) decreases linearly from 0.500.50 to 0.100.10 over the first 3333,333333 steps, and then s⁡(t)=0.10s(t)=0.10 thereafter.
+In the intercomponent MLP case, each representation vector rk,inter−MLPr_{k,\mathrm{inter-MLP}} captures a layer’s normalized MLP activations for one problem in the training batch ℬ\mathcal{B}. In the intercomponent attention case, a representation vector rk,inter−attnr_{k,\mathrm{inter-attn}} concatenates the attention weights at the =-query row across all heads in a layer, also for one problem in ℬ\mathcal{B}. The representation vector rk,inter−attnr_{k,\mathrm{inter-attn}} is significantly smaller than rk,inter−MLPr_{k,\mathrm{inter-MLP}}, so the intercomponent attention UFO uses a smaller, 88-dimensional hidden layer for both the encoder and the decoder while the intercomponent MLP UFO uses a 128128-dimensional hidden layer. For both intercomponent cases, the selectivity schedule s⁡(t)s(t) decreases linearly from 0.250.25 to 0.100.10 over the first 22,000000 steps, and then s⁡(t)=0.10s(t)=0.10 thereafter.
+For all UFO treatments, the regularization schedule λ⁡(t)\lambda(t) is 00 from step 00–250250, increases linearly over steps 250250–500500 to some set amount λset\lambda_{\mathrm{set}}, and then λ⁡(t)=λset\lambda(t)=\lambda_{\mathrm{set}} thereafter. The λset\lambda_{\mathrm{set}} values for each treatment are in Tables 1 and 2. Additionally, for all UFO treatments the metadata mkm_{k} is a 22-dimensional one-hot vector that indexes the layer from which a representation vector rkr_{k} was extracted. Unlike in the Picbreeder intracomponent case described in Section 4.1, this metadata mkm_{k} does not also communicate the activation function type because all hidden nodes in fθf_{\theta} use ReLU activations. Also, mkm_{k} is only included at the encoder and is not reinserted at the bottleneck layer for the decoder.
+Three controls provide baselines for the four UFO treatments described above: a weight-decay-only baseline with no UFO regularization, a UFO network that is randomly initialized and does not update during training, and a non-selective UFO network that updates on every primary network representation at each step (i.e. s⁡(t)=1s(t)=1 for all steps tt). The fixed and non-selective controls use the same autoencoder architecture and regularization schedule λ⁡(t)\lambda(t) as the selective UFO treatments described above. All of these treatments use a weight decay of 0.030.03. Each treatment is tested using eight seeds that vary the primary parameters θ\theta, the UFO parameters ϕ\phi, and the minibatch data shuffling.
+Three key statistics are recorded:
+(1) each treatment’s median grok step over these eight seeds, (2) the grok rate, i.e. the fraction of seeds for which the network grokked in an allocated 150150,000000 transformer training step budget, and (3) each treatment’s median grokking speedup, computed as the weight-decay-only control’s median grok step divided by the treatment’s median grok step. Specifically, each median grok step is calculated using the Kaplan–Meier method (i.e. as the earliest step by which at least half of a treatment’s eight runs grokked, which means runs that did not grok within the step budget are included in the median calculation).
+To determine if UFO regularization alone can accelerate grokking, the four selective UFO treatments are also tested without weight decay. Other than removing weight decay, all other hyperparameters are the same as in the weight decay case outlined above, with the exception that instead of running for a maximum of 150150,000000 steps, these experiments run for a maximum of 44,000000,000000 steps because grokking can take longer without weight decay. These selective UFO treatments without weight decay are compared to an unregularized control that does not use weight decay or UFO regularization, and each treatment’s median grokking speedup is computed as the unregularized control’s median grok step divided by the treatment’s median grok step.
+
+## [H3] 5.2 Grokking Results
+As shown in Table 1, selective UFO treatments achieve a speedup relative to weight decay alone of ∼2\sim 2–12×12\times, beating all control treatments in median grok step across matched settings. Overall, that selective UFOs lead to dramatic speedups in all cases suggests both that inducing regular representation is helpful and that a selectivity schedule helps to make the process more effective. The transformer’s representations also become more compressible by the UFO over training. To show how this compressibility develops alongside grokking, Appendix D plots the UFO reconstruction error ℒaux\mathcal{L}_{\mathrm{aux}} and the transformer’s validation accuracy over training for each selective UFO treatment with weight decay, using the seed with the median grok step.
+Across these treatments, regularizing attention can lead to greater grokking acceleration than regularizing MLP activations (though MLP setups still perform multiple times better than weight decay alone). This difference between attention and MLP effectiveness may suggest that attention is especially important for the general algorithm learned by fθf_{\theta}. Another possibility is that the smaller number of representation vectors for attention in the intracomponent case or the relatively small representation vectors in the intercomponent case make it easier for the UFO to encourage good representations.
+Table 1:
+Grokking results with weight decay set to 0.03 for all treatments.
+The last column reports each treatment’s median speedup, computed as the 98k-step weight-decay-only baseline’s median grok step divided by the treatment’s median grok step. In the fixed intracomponent attention case (marked with an asterisk) only one of the 8 seeds grokked within the budget, so the Kaplan–Meier median is undefined. The grok step for that seed is reported but the speedup is not included.
+Treatment
+Modality
+𝝀set\boldsymbol{\lambda}_{\mathrm{set}}
+Selectivity
+schedule
+Median
+grok step
+Grok
+rate
+Speedup
+vs. WD only
+(a) Intracomponent
+Selective
+MLP
+1
+50%→10%50\%\rightarrow 10\% over 33,333
+48k
+7/8
+2.04×\boldsymbol{2.04\times}
+Selective
+Attention
+3
+50%→10%50\%\rightarrow 10\% over 33,333
+8k
+8/8
+12.25×\boldsymbol{12.25\times}
+Fixed
+MLP
+1
+–
+92k
+8/8
+1.07×1.07\times
+Fixed
+Attention
+3
+–
+131k∗
+1/8
+–
+Non-Selective
+MLP
+1
+Always 100%100\%
+79k
+8/8
+1.24×1.24\times
+Non-Selective
+Attention
+3
+Always 100%100\%
+38k
+8/8
+2.58×2.58\times
+(b) Intercomponent
+Selective
+MLP
+1
+25%→10%25\%\rightarrow 10\% over 2,000
+31k
+8/8
+3.16×\boldsymbol{3.16\times}
+Selective
+Attention
+5
+25%→10%25\%\rightarrow 10\% over 2,000
+13k
+8/8
+7.54×\boldsymbol{7.54\times}
+Fixed
+MLP
+1
+–
+41k
+8/8
+2.39×2.39\times
+Fixed
+Attention
+5
+–
+33k
+8/8
+2.97×2.97\times
+Non-Selective
+MLP
+1
+Always 100%100\%
+59k
+8/8
+1.66×1.66\times
+Non-Selective
+Attention
+5
+Always 100%100\%
+41k
+8/8
+2.39×2.39\times
+WD only
+–
+–
+–
+98k
+8/8
+1.00×1.00\times
+Notably, the selective treatments always outperform their non-selective counterparts in median grok step. As discussed in Section 3.2.3, the explanation for this disparity may be the non-selective UFO gϕg_{\phi} “chasing” the representations of the primary network fθf_{\theta}. That is, gϕg_{\phi} updates so as to achieve low error on fθf_{\theta}’s least compressible representations, effectively reducing the regularization pressure on these least compressible representations, rather than forcing fθf_{\theta} to make these potentially troublesome representations more compressible. In the selective treatment, gϕg_{\phi} is instead trained with the intent to model only the most regular representations from fθf_{\theta}, and fθf_{\theta} is thus encouraged to correct irregular representations by aligning them with the model learned by gϕg_{\phi}.
+Perhaps surprisingly, the fixed treatment (wherein weights in gϕg_{\phi} do not update from their small initialization) achieves a lower median grok step than both the weight-decay-only control and the non-selective control in the intercomponent cases. One hypothesis is that even a randomly initialized UFO imposes a low-dimensional constraint that is useful in this setting. Because every representation must pass through the same fixed 22-dimensional bottleneck, a fixed gϕg_{\phi} may still push fθf_{\theta} to make its layer activations differ across problems in only a few shared ways. This constraint perhaps encourages a common algorithm to be applied to all problems rather than an idiosyncratic representation for each problem. However, the fixed intracomponent treatment does not lead to a notable grokking speedup for MLP activations and fails to grok within the step budget for seven of eight seeds for attention weights, suggesting that a fixed autoencoder risks imposing a constraint that hinders fθf_{\theta}’s learning.
+Interestingly, although weight decay is a fundamental mechanism in many systems designed to grok, Table 2 shows that UFOs can also accelerate grokking without weight decay, leading to a one to two order-of-magnitude grokking speedup compared to the unregularized baseline.
+Figure 13 shows the median speedup caused by selective intracomponent attention UFOs, the fastest treatment in this setting, when used without weight decay and compared to an unregularized baseline. However, in the intracomponent case, the UFO can cause the transformer not to grok. In particular, the intracomponent MLP case only leads to grokking for one of eight seeds, suggesting that this treatment requires further adaptation to the no-weight-decay setting to recover its effectiveness.
+Table 2:
+Grokking results with UFO regularization alone (i.e. no weight decay).
+The last column reports each treatment’s median speedup, computed as the 1.255M-step unregularized baseline’s median grok step divided by the treatment’s median grok step. In the selective intracomponent MLP case (marked with an asterisk)
+only one of the 8 seeds grokked within the budget, so the Kaplan–Meier median is undefined. The grok step for that seed is reported but the speedup is not included.
+Treatment
+Modality
+𝝀set\boldsymbol{\lambda}_{\mathrm{set}}
+Selectivity
+schedule
+Median
+grok step
+Grok
+rate
+Speedup vs.
+unregularized
+(a) Intracomponent
+Selective
+MLP
+1
+50%→10%50\%\rightarrow 10\% over 33,333
+68k∗
+1/8
+–
+Selective
+Attention
+3
+50%→10%50\%\rightarrow 10\% over 33,333
+11k
+6/8
+114.09×\boldsymbol{114.09\times}
+(b) Intercomponent
+Selective
+MLP
+1
+25%→10%25\%\rightarrow 10\% over 2,000
+66k
+8/8
+19.02×\boldsymbol{19.02\times}
+Selective
+Attention
+5
+25%→10%25\%\rightarrow 10\% over 2,000
+16k
+8/8
+78.44×\boldsymbol{78.44\times}
+Unregularized
+–
+–
+–
+1.255M
+8/8
+1.00×1.00\times
+Figure 13: Median grokking speedup caused by the fastest UFO treatment (selective intracomponent attention) when compared to an unregularized transformer. Two transformers with matching hyperparameters are trained on division modulo 9797, one with UFO regularization (gold) and one without UFO regularization or weight decay (gray). The transformer trained with UFO regularization groks in ∼114.1×\sim 114.1\times fewer transformer training steps than the unregularized transformer. This pair of runs is highlighted because each run grokked at its treatment’s median grok step across eight seeds, showing the median grokking speedup induced by the fastest UFO treatment, selective intracomponent attention UFOs.
+To better contextualize the grokking speedups induced by UFOs, we compare to the grokking speedups reported by Lee et al. (2024) and Kazanskii (2026) when training transformers to grok modular arithmetic problems. However,
+speedup multiples cannot be compared directly because different task and hyperparameter settings are used in each work. Lee et al. (2024), who accelerate grokking by amplifying the slow-varying component of gradients, report that their method reduces the number of transformer training iterations needed to achieve grokking by ∼13.6×\sim 13.6\times when used without weight decay and compared to an unregularized baseline, or by ∼20.8×\sim 20.8\times when applied only after the model has overfit. As seen in Table 2, UFOs can accelerate grokking by more than 100×100\times when used without weight decay and compared to an unregularized baseline. Lee et al. (2024) also show that their method can accelerate grokking by ∼50.5×\sim 50.5\times when combined with weight decay and compared to an unregularized baseline. Although not explicitly reported in Table 1 or 2, the combined speedup caused by weight decay and the selective intracomponent attention UFO is ∼157×\sim 157\times when compared to an unregularized baseline without weight decay, greater than the ∼50.5×\sim 50.5\times reported by Lee et al. (2024). Kazanskii (2026)’s method (described in Section 7) when combined with weight decay can accelerate grokking in transformers by ∼2×\sim 2\times when compared with a weight-decay-only baseline,33
+3
+Kazanskii (2026)’s method can accelerate grokking by larger multiples in residual MLPs, by up to 52×52\times compared to ∼2×\sim 2\times in transformers. The UFO experiments here were tested on transformers only. while intracomponent attention UFOs can accelerate grokking by ∼12.3×\sim 12.3\times when combined with weight decay and compared with a weight-decay-only baseline. As such, UFOs compare favorably to other methods designed to accelerate grokking. Moreover, as UFOs may leverage a different mechanism to accelerate grokking, they plausibly complement other methods in addition to weight decay. That said, the aim of the grokking experiments here is not simply to maximize the efficiency of grokking, but rather to provide further evidence for the influence of regular representation on learning, whose implications may extend well beyond grokking.
+On the whole, the dramatic grokking speedups induced by UFOs suggest that UFOs are a novel method for improving generalization and the underlying quality of representations.
+
+## [H2] 6 Limitations
+The UFO method requires additional complexity and computational overhead because the UFO gϕg_{\phi} must be trained and used to compute gradients to update the primary network fθf_{\theta}. This additional computational overhead is most pronounced in the intracomponent case because the large input and output dimensionality significantly increases the UFO parameter count compared to the intercomponent case. A particular shortcoming of the intracomponent implementation is that it requires a fixed input position in the representation vector rk,intrar_{k,\mathrm{intra}} for every possible input in the domain, which is not scalable to arbitrarily large domains. Moreover, the intracomponent case in the modular arithmetic setting has the shortcoming that only some of the inputs to rk,intra−MLPr_{k,\mathrm{intra-MLP}} or rk,intra−attnr_{k,\mathrm{intra-attn}} are filled with hidden node activations or attention weights, and the zero-filled positions are likely to make gϕg_{\phi}’s learning more difficult.
+On the whole, in the grokking modular division experiments the intercomponent treatments are more reliable and scalable than their intracomponent counterparts. Nevertheless, the intracomponent approach presented here may be a stepping stone to more scalable approaches to regularizing individual network components. The possibility of regularizing each component to compute a regular function of the network inputs remains intriguing, as it would imply that the neural network that is composed of these regular components would itself compute a regular function.
+Another issue is that the implementations presented here rely on fixed-length sequences wherein there are consistent roles for each position in the sequence across inputs. Overall, UFOs may need to be adapted in the future to work with larger networks and in contexts with more diverse data.
+
+## [H2] 7 Related Regularization Methods
+Related to UFOs, some prior work also regularizes networks through shaping their representations. Some methods encourage activation sparsity (e.g. through L1 penalties on activations) (Glorot et al., 2011; Georgiadis, 2019; Kurtz et al., 2020; Song et al., 2025); other methods penalize activation norms or the distance between hidden states at consecutive timesteps (Merity et al., 2017) or minimize the correlation between hidden units (Cogswell et al., 2016). Unlike these fixed penalties, UFOs aim to learn the representation regularizer itself.
+More closely related to UFOs, another line of work explores regularizers that encourage low-dimensional hidden layer activation geometry (Zhu et al., 2018; Sanyal et al., 2020; Bhalodia et al., 2019; Kazanskii, 2026). In particular, prior work by Sanyal et al. (2020) and Bhalodia et al. (2019) and concurrent work by Kazanskii (2026) are similar in approach to intercomponent MLP UFOs. Like UFOs, Sanyal et al. (2020) and Bhalodia et al. (2019) co-train a low-capacity auxiliary model to reconstruct a hidden layer’s activations of a primary network and backpropagate the reconstruction error to the primary network, pushing the primary network to have hidden layer activations that the low-capacity auxiliary model can capture. Sanyal et al. (2020)’s auxiliary model is linear, and Kazanskii (2026) similarly pushes each hidden layer’s activations toward a low-dimensional linear subspace. Rather than training a capacity-limited auxiliary model like Sanyal et al. (2020), Kazanskii (2026) penalizes activation variance within a layer that is not captured by top principal components, and notably Kazanskii (2026)’s regularizer also accelerates grokking (see Section 5.2). Because the activations of networks that generalize well tend to lie near curved manifolds (Ansuini et al., 2019), a non-linear autoencoder is likely to better model layer activations than the linear approaches of Sanyal et al. (2020) and Kazanskii (2026). Bhalodia et al. (2019) use a non-linear autoencoder, and their method most closely resembles the intercomponent MLP UFOs introduced here.
+However, UFOs differ from this prior work in key ways, perhaps most centrally in their motivations. UFOs are rooted in the concepts of UFR and FER, and in attempting to promote UFR connect to a broader view of representational quality introduced by Kumar et al. (2025). While prior methods (Zhu et al., 2018; Sanyal et al., 2020; Bhalodia et al., 2019; Kazanskii, 2026) are motivated by the hypothesis that regularizers should encourage low-dimensional structure in hidden layer activations, UFOs are motivated by the more general hypothesis that regularizers should encourage regular representations that can be modeled by an auxiliary UFO network. These prior methods only regularize hidden layer activations, but this more general hypothesis leads to novel UFO designs that also regularize attention patterns, individual attention edges, and how individual hidden nodes respond across training examples.
+Even intercomponent MLP UFOs, the UFO variant that is most similar to these prior methods, differ in how they are trained and applied. Sanyal et al. (2020) and Bhalodia et al. (2019) train their auxiliary models to reconstruct hidden layer activations from all training examples, and the principal components used by Kazanskii (2026)’s penalty are also determined by all training examples. In contrast, the UFO is trained selectively in an attempt to provide greater regularization pressure on irregular representations, rather than accommodating them (Section 3.2.3). Further, Sanyal et al. (2020) and Bhalodia et al. (2019) apply their regularizer to only one or two hidden layers in their experiments, but the UFO regularizer, like that of Kazanskii (2026), is applied to all layers. By regularizing every layer, UFOs aim to mitigate FER throughout the network.
+Also related is a method by Lai & Heimersheim (2025), who co-train a small transformer together with sparse autoencoders (SAEs) (Cunningham et al., 2024; Bricken et al., 2023) placed throughout the network, instead of training SAEs post hoc on an already-trained transformer as is typical. In contrast to UFOs, these SAEs target residual stream activations rather than MLP activations or attention weights. The co-trained SAEs encourage the transformer’s residual stream activations to be sparsely decomposable into features of an overcomplete SAE, rather than compressible by a low-dimensional bottleneck as in UFOs. Further, the co-trained SAEs are intended to make the model more interpretable and to reduce SAE reconstruction error, not to improve the capabilities of the transformer (although Lai & Heimersheim (2025) do observe a slight improvement in the transformer’s loss as well).
+Related to the grokking experiments in this paper, a smaller body of prior work explores methods that directly regularize attention patterns (Xu et al., 2015; Lin et al., 2017; Attanasio et al., 2022). Most similar to UFOs that regularize attention, Deshpande & Narasimhan (2020) encourage attention heads to follow a pre-determined set of patterns. Each of these prior methods pre-specifies a property of good attention and designs a regularizer to encourage it. In contrast, the regularities in attention encouraged in UFO-based training are not pre-specified but are instead learned by the UFO network.
+Additionally, UFOs are related to methods that train a network to model the representations of another network. For example, Ganin et al. (2016) improve domain transfer by training a network so that a co-trained classifier cannot distinguish which domain the hidden features of that main network came from. Other methods instead train a model to predict its own hidden states or the hidden states of a moving-average copy of itself and observe that
+this approach can lead to useful representations
+(Grill et al., 2020; Baevski et al., 2022; Assran et al., 2023), more compact representations (Teoh et al., 2026), or reduced network complexity (Premakumar et al., 2024), findings that are consistent with UFOs inducing better representations.
+Similarly, UFOs are related to methods where one network interacts with the weights of another network. For example, Schmidhuber (1992) introduces a “fast weights” method wherein one network updates the weights of another, and in Hypernetworks (Ha et al., 2017) and its predecessor HyperNEAT (Stanley et al., 2009) one network encodes the weights of another. In contrast to these methods, UFOs do not directly write or update weights, but instead partially influence the weights by learning to compress representations found in patterns of activations. UFOs can leverage such representations as a form of training data to better influence (but not completely dominate) the primary network. More broadly, activation-level patterns may be a large, potentially underexplored source of training data for improving model capability.
+On the whole, representation regularizers that directly influence a network’s hidden activations or attention patterns have shown promising results in improving network robustness (Sanyal et al., 2020), sample efficiency (Zhu et al., 2018; Bhalodia et al., 2019; Deshpande & Narasimhan, 2020), and generalization (Cogswell et al., 2016; Kazanskii, 2026), providing grounds for the belief that representation regularization may be helpful in encouraging UFR.
+Nevertheless, representation regularizers are far less common than their weight-based counterparts (such as weight decay). Representation regularizers may be overlooked in part because there is no overarching theory for why they would be uniquely important. By providing such a framework, the concepts of FER and UFR offer a novel lens for recognizing their significance. In this way, this paper aims to connect related methods to FER and UFR and highlight the potential of representation regularization to address fundamental shortcomings of neural network training.
+
+## [H2] 8 Discussion and Conclusion
+The original paper from Kumar et al. (2025) introducing the fractured entangled representation hypothesis (FERH) speculated that the circuitous, open-ended trajectory (or path) of search in Picbreeder (which is very different from conventional gradient descent) is likely a key part of the explanation for the UFR its representations exhibit. In short, it could be that the path matters as much as the destination for the purpose of learning good representations. However, this argument left a profound problem unresolved: what kind of algorithm can induce more Picbreeder-like trajectories through the weight space? The open-ended nature of search in Picbreeder seems to imply that conventional gradient descent may even be disqualified from producing such trajectories by being so rigidly objective-driven.
+The results with UFOs in this paper are exciting in part because they seem to offer a surprisingly simple solution to this problem that does not require discarding gradient descent. In effect, UFOs pull the trajectory of the search away from simply climbing the task optimization gradient towards a more elegant representational ideal. This tug of war between task-driven representation learning and regularity in representation seems to be enough to dramatically impact underlying representation and ultimately yield activation patterns that look more like those in Picbreeder-evolved networks. The experiments in grokking, which echo related work in representation regularization (Zhu et al., 2018; Bhalodia et al., 2019; Sanyal et al., 2020; Deshpande & Narasimhan, 2020; Kazanskii, 2026), confirm that the effect is not only aesthetic and indeed has significant downstream implications for learning and generalization. We expect further implications to be uncovered in the future regarding continual learning and creativity.
+UFOs are motivated by the hypothesis that regular activation and attention patterns are essential to good representation. The FER evident in the conventional gradient descent baseline representations shown in Figure 11 suggests that we should not expect UFR to emerge from conventional training. Consequently, a natural question is the extent to which FER is present in frontier LLMs and whether it is at least to some extent corrected by scaling data and compute.
+One clue from Goodfire, Anthropic, and others is the identification of structured activation manifolds corresponding to LLM representations of counting, days of the week, color, and more (Gurnee et al., 2025; Bhalla et al., 2026; Modell et al., 2025; Engels et al., 2025). Consistent with the hypothesis that regular activations are essential to good representation, these low-dimensional activation manifolds suggest that LLMs have learned good representations of these topics.
+However, despite these findings of regular activation patterns and the increasingly impressive performance of LLMs, at the same time LLMs continue to show evidence of FER. For example, Dong et al. (2026) show that GPT-5’s instruction-following performance drops by 18.3% when non-semantic changes are made to a prompt. More striking evidence of FER is prevalent in older or smaller models. GPT-3’s performance on simple counting tasks could swing wildly depending on the type of object that was being counted, suggesting that the model learned disparate, object-dependent heuristics for counting, rather than a unified representation of counting (Kumar et al., 2025). As tasks that previously showed evidence of FER inevitably enter the training pipelines for the next generation of LLMs, evidence for FER becomes more difficult to identify. Modern LLMs can also obfuscate underlying FER by achieving broad competency through combining a large number of jumbled heuristics, rather than learning general representations. Better measures of FER are needed and must continue to evolve to keep pace with rapid LLM development.
+One possible explanation of the contradictory evidence for FER or UFR in LLMs could be the amount of training data available for specific topics. It is possible that well-covered topics more closely approach UFR while sparsely covered topics tend towards FER. Consistent with this hypothesis,
+Power et al. (2022) observe that the number of training steps needed to grok increases exponentially as the training data size decreases. Further, work by Morris et al. (2026) argues that language models memorize their training data until dataset size passes a threshold relative to model size, after which a grokking-like transition to generalization begins. In domains where there is less training data available, a much larger set of functions is likely to fit the data, and many of those functions are likely to exhibit FER.
+While the implication of this analysis seems to be that representation is at the mercy of the quantity and quality of data available for a given topic, UFOs potentially offer a way out. In effect, typical loss functions (e.g. cross entropy or mean-squared error) are underspecified. That is, these loss functions ask that the network fit the training data, but do not additionally request that the network fit the training data with regular representations. As depicted in Figure 14, the UFO method aims to address this shortcoming by providing an additional, learned constraint on the representations of the network fitting the training data. If FER is more likely in low-data regimes, UFOs may be particularly valuable in such settings, a finding that would be consistent with results of the representation regularizers introduced by
+Zhu et al. (2018), Bhalodia et al. (2019),
+and Deshpande & Narasimhan (2020). If UFOs improve underlying representation without the need for so much data, then UFOs could significantly improve the sample efficiency of neural networks, a potentially exciting area for future investigation. Furthermore, techniques that improve the sample efficiency of LLMs may be crucial for enabling greater LLM creativity. Because data is inevitably limited at the frontier of knowledge, creatively pushing forward that frontier requires forming good representations without the crutch of big data. To be truly creative, models must form representations with regularities that extend beyond the limited data that has been observed, capturing the world as it could be, rather than merely how it has been.
+Figure 14: UFOs help navigate to parts of function space that fit the data with regular representations. The light blue rectangle depicts all of function space, and the darker blue shape depicts the functions that fit the training data. In some sense, conventional loss functions are underspecified — they will guide training towards a function that fits the data, but do not additionally specify that the function that fits the data should also be regular. When a loss function is augmented with a UFO, it can better guide search to a location in function space that both fits the data and has regular representations.
+Although in this paper UFOs are only applied to small models in small domains, UFOs may be powerful in regularizing large models. Intuitively, if two models both achieve the same training loss, one small and one large, the small model is more likely to generalize well because it has fewer parameters for overfitting. However, in practice, it is difficult to train small models to achieve the same low loss as large models; the small model’s optimization landscape is much less forgiving, and even if optimization finds the global minimum, the small model may lack the capacity to match the large model’s loss. Perhaps what we want then is the easy optimization of a large model and the compressed representations of a small model, where possible. In asking that a model compress its representation as much as possible while achieving low loss, UFOs may be able to achieve this desirable combination of optimization ease and representation quality. An important area of future work is to focus on scaling up and adapting UFOs to larger models and domains, including LLMs.
+Even though learning good representations is clearly critical for AI, the mechanistic underpinnings of FER and UFR remain underinvestigated. The field of mechanistic interpretability has made notable progress in better understanding neural net representations (Räuker et al., 2023; Sharkey et al., 2025), but mechanistic interpretability focuses to a large extent on describing representations, without passing a value judgment on whether a representation is high or low quality. For example, in contrast to UFO autoencoders that are co-trained with another network to encourage better representations in that network, SAEs are commonly trained post hoc to describe the internal activations of an already-trained network (Cunningham et al., 2024; Bricken et al., 2023).
+When attempting to describe representations, researchers may implicitly adopt an attitude of representational optimism (Kumar et al., 2025), assuming that the network under study has learned good representations. Such representational optimism may lead researchers to conclude that uninterpretable representations suggest a shortcoming in their interpretability tools, rather than a shortcoming of the network’s representations, inferring that the network has learned alien or opaque representations but not low-quality representations. And yet, if a network has learned FER, then of course it will be difficult to neatly model the network’s representations because the network has only learned a jumble of heuristics. That is not to say that uninterpretable representations are bad representations, or that the characteristics that make representations difficult to interpret (e.g. polysemanticity; Olah et al., 2020) are correlated with FER. Rather, an insufficient mechanistic understanding of what is essential to good representation prevents us from properly adjudicating between the case where the network has learned FER and the case where the network has learned alien but nevertheless high-quality representations.
+Furthermore, if we assume that deep learning inevitably leads to high-quality representations, we rob ourselves of the opportunity to develop a mechanistic understanding of the shortcomings of modern neural networks. Of course, neural networks can achieve extraordinary performance, but human-level sample efficiency, continual learning, and creativity are still presently challenging. The field of mechanistic interpretability should be more ambitious and aim to develop a normative theory of representation that builds on the descriptive theory that the field is currently developing. With such a theory, the field would go beyond describing representations as they are and evaluate how they should be. Developing this mechanistic theory of UFR and FER may be an important step in correcting FER and ultimately making deep learning even more powerful.
+Interestingly, the UFO’s results suggest that promoting regular representations that are learnable by another capacity-limited network can be a powerful lever in improving representations and accelerating generalization. Under certain conditions, interpretable representations may be a signature of UFR, presenting the intriguing possibility that a model could be trained to be more capable because it was trained to be more interpretable by a UFO. Prior work has explored methods that train a network to be more interpretable but often implies that interpretability is orthogonal to capability (Tamkin et al., 2024; Jermyn et al., 2022; Chen et al., 2025; Lai & Heimersheim, 2025). Chen et al. (2025) and Lai & Heimersheim (2025) train a language model to be interpretable by an SAE, but both methods aim to improve the reconstruction fidelity of the SAE, not the capabilities of the language model. UFO designs that make models both more capable and more interpretable may be an exciting direction for future work.
+To intuitively illustrate why interpretable representation may be a signature of more capable representation in some settings, consider the following analogy. Suppose there are two students, both of whom receive the same score on their math exam. While the first student can clearly explain her solution to every question on the exam to her classmates, the second student is completely incapable of explaining his solutions to anyone (even with the painstaking effort of his classmates over many conversations). Although their exam scores alone cannot distinguish their understanding, the rest of the class will likely conclude that the first student has learned more powerful representations because her representations are more interpretable to them. Even if the second student has learned equally powerful representations, his representations may be improved through the exercise of clear explanation. Indeed, explaining a subject clearly to others is an effective way to learn that subject better (Bargh & Schul, 1980; Fiorella & Mayer, 2013). Analogously, neural net representations that are more easily modeled by an auxiliary UFO network may be evidence of more capable representations, and the pressure to make these representations more interpretable may further improve learning.
+Perhaps the most intriguing question is
+what it would imply for the capabilities of LLMs if they could represent their pretraining data with the same simplicity and regularity as seen in the original Picbreeder network representing the butterfly, as shown in Figure 4. If the FERH is correct and LLMs are still riddled with FER, then even frontier LLM capabilities could potentially be dramatically advanced by promoting UFR. How well networks generalize, learn, and imagine is ultimately a function of their representations. We believe that there is significant room remaining to improve UFOs in the future and thereby train loss functions that promote UFR. Our hope is that this work will serve as a stepping stone to better UFO designs than those presented here, and to further research that explores the implications of UFO-induced representations.
+
+## [H2] References
+Ansuini et al. (2019)
+Alessio Ansuini, Alessandro Laio, Jakob H Macke, and Davide Zoccolan.
+Intrinsic dimension of data representations in deep neural networks.
+In H. Wallach, H. Larochelle, A. Beygelzimer, F. d'Alché-Buc, E. Fox, and R. Garnett (eds.), Advances in Neural Information Processing Systems, volume 32. Curran Associates, Inc., 2019.
+URL https://proceedings.neurips.cc/paper_files/paper/2019/file/cfcce0621b49c983991ead4c3d4d3b6b-Paper.pdf.
+Assran et al. (2023)
+Mahmoud Assran, Quentin Duval, Ishan Misra, Piotr Bojanowski, Pascal Vincent, Michael Rabbat, Yann LeCun, and Nicolas Ballas.
+Self-supervised learning from images with a joint-embedding predictive architecture.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR), pp. 15619–15629, June 2023.
+Attanasio et al. (2022)
+Giuseppe Attanasio, Debora Nozza, Dirk Hovy, and Elena Baralis.
+Entropy-based attention regularization frees unintended bias mitigation from lists.
+In Smaranda Muresan, Preslav Nakov, and Aline Villavicencio (eds.), Findings of the Association for Computational Linguistics: ACL 2022, pp. 1105–1119, Dublin, Ireland, May 2022. Association for Computational Linguistics.
+doi: 10.18653/v1/2022.findings-acl.88.
+URL https://aclanthology.org/2022.findings-acl.88/.
+Ba et al. (2016)
+Jimmy Lei Ba, Jamie Ryan Kiros, and Geoffrey E. Hinton.
+Layer normalization, 2016.
+URL https://arxiv.org/abs/1607.06450.
+Baevski et al. (2022)
+Alexei Baevski, Wei-Ning Hsu, Qiantong Xu, Arun Babu, Jiatao Gu, and Michael Auli.
+data2vec: A general framework for self-supervised learning in speech, vision and language.
+In Kamalika Chaudhuri, Stefanie Jegelka, Le Song, Csaba Szepesvari, Gang Niu, and Sivan Sabato (eds.), Proceedings of the 39th International Conference on Machine Learning, volume 162 of Proceedings of Machine Learning Research, pp. 1298–1312. PMLR, 17–23 Jul 2022.
+URL https://proceedings.mlr.press/v162/baevski22a.html.
+Bargh & Schul (1980)
+John A. Bargh and Yaacov Schul.
+On the cognitive benefits of teaching.
+Journal of Educational Psychology, 72:593–604, 1980.
+URL https://api.semanticscholar.org/CorpusID:146338612.
+Bhalla et al. (2026)
+Usha Bhalla, Thomas Fel, Can Rager, Sheridan Feucht, Tal Haklay, Daniel Wurgaft, Siddharth Boppana, Matthew Kowal, Vasudev Shyam, Jack Merullo, Atticus Geiger, and Ekdeep Singh Lubana.
+Do sparse autoencoders capture concept manifolds?, 2026.
+URL https://arxiv.org/abs/2604.28119.
+Bhalodia et al. (2019)
+Riddhish Bhalodia, Shireen Elhabian, Ladislav Kavan, and Ross Whitaker.
+CoopSubNet: Cooperating subnetwork for data-driven regularization of deep networks under limited training budgets, 2019.
+URL https://arxiv.org/abs/1906.05441.
+Bricken et al. (2023)
+Trenton Bricken, Adly Templeton, Joshua Batson, Brian Chen, Adam Jermyn, Tom Conerly, Nick Turner, Cem Anil, Carson Denison, Amanda Askell, Robert Lasenby, Yifan Wu, Shauna Kravec, Nicholas Schiefer, Tim Maxwell, Nicholas Joseph, Zac Hatfield-Dodds, Alex Tamkin, Karina Nguyen, Brayden McLean, Josiah E Burke, Tristan Hume, Shan Carter, Tom Henighan, and Christopher Olah.
+Towards monosemanticity: Decomposing language models with dictionary learning.
+Transformer Circuits Thread, 2023.
+https://transformer-circuits.pub/2023/monosemantic-features/index.html.
+Brown et al. (2022)
+Bradley CA Brown, Jordan Juravsky, Anthony L. Caterini, and Gabriel Loaiza-Ganem.
+Relating regularization and generalization through the intrinsic dimension of activations.
+In Has it Trained Yet? NeurIPS 2022 Workshop, 2022.
+URL https://openreview.net/forum?id=3ajyK7Mvl7.
+Büdenbender (2021)
+Silvan Tristan Büdenbender.
+Revisiting NEAT: A detailed analysis and modern implementation with a strong focus on formal and programmatic correctness.
+Thesis, Technical University of Cologne (TH Köln), February 2021.
+Code available at https://github.com/SilvanCodes/set-neat.
+Cammarata (2026)
+Nick Cammarata.
+Neural networks are already clean.
+Goodfire, 2026.
+URL https://already-clean.goodfire.com/.
+Chen et al. (2025)
+Matthew Chen, Joshua Engels, and Max Tegmark.
+Low-rank adapting models for sparse autoencoders.
+In Aarti Singh, Maryam Fazel, Daniel Hsu, Simon Lacoste-Julien, Felix Berkenkamp, Tegan Maharaj, Kiri Wagstaff, and Jerry Zhu (eds.), Proceedings of the 42nd International Conference on Machine Learning, volume 267 of Proceedings of Machine Learning Research, pp. 8077–8092. PMLR, 13–19 Jul 2025.
+URL https://proceedings.mlr.press/v267/chen25r.html.
+Cogswell et al. (2016)
+Michael Cogswell, Faruk Ahmed, Ross B. Girshick, Larry Zitnick, and Dhruv Batra.
+Reducing Overfitting in Deep Networks by Decorrelating Representations.
+In International Conference on Learning Representations, 2016.
+URL https://mlanthology.org/iclr/2016/cogswell2016iclr-reducing/.
+Cunningham et al. (2024)
+Hoagy Cunningham, Aidan Ewart, Logan Riggs, Robert Huben, and Lee Sharkey.
+Sparse autoencoders find highly interpretable features in language models.
+In B. Kim, Y. Yue, S. Chaudhuri, K. Fragkiadaki, M. Khan, and Y. Sun (eds.), International Conference on Learning Representations, volume 2024, pp. 7827–7845, 2024.
+URL https://proceedings.iclr.cc/paper_files/paper/2024/file/1fa1ab11f4bd5f94b2ec20e794dbfa3b-Paper-Conference.pdf.
+Damani et al. (2026)
+Mehul Damani, Isha Puri, Stewart Slocum, Idan Shenfeld, Leshem Choshen, Yoon Kim, and Jacob Andreas.
+Beyond binary rewards: Training LMs to reason about their uncertainty.
+In The Fourteenth International Conference on Learning Representations, 2026.
+URL https://openreview.net/forum?id=ASQ649zdHm.
+Deshpande & Narasimhan (2020)
+Ameet Deshpande and Karthik Narasimhan.
+Guiding attention for self-supervised learning with transformers.
+In Trevor Cohn, Yulan He, and Yang Liu (eds.), Findings of the Association for Computational Linguistics: EMNLP 2020, pp. 4676–4686, Online, November 2020. Association for Computational Linguistics.
+doi: 10.18653/v1/2020.findings-emnlp.419.
+URL https://aclanthology.org/2020.findings-emnlp.419/.
+Do et al. (2026)
+Dat H. Do, Rushi Shah, Duc V. Le, and Dianbo Liu.
+Compositionality emerges in a narrow depth-connectivity regime: Architecture constraints and solution manifolds, 2026.
+URL https://arxiv.org/abs/2606.19941.
+Dong et al. (2026)
+Jianshuo Dong, Yutong Zhang, Liu Yan, Zhenyu Zhong, Tao Wei, Chao Zhang, and Han Qiu.
+Revisiting the reliability of language models in instruction-following.
+In Maria Liakata, Viviane P. Moreira, Jiajun Zhang, and David Jurgens (eds.), Proceedings of the 64th Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers), pp. 7784–7812, San Diego, California, United States, July 2026. Association for Computational Linguistics.
+ISBN 979-8-89176-390-6.
+doi: 10.18653/v1/2026.acl-long.354.
+URL https://aclanthology.org/2026.acl-long.354/.
+Earle et al. (2026)
+Sam Earle, Kai Arulkumaran, Akarsh Kumar, Andrew Dai, Julian Togelius, and Sebastian Risi.
+In search of the ingredients of open-endedness: Replicating Picbreeder with large vision-language models.
+In Proceedings of the Genetic and Evolutionary Computation Conference, GECCO ’26, pp. 106–114, New York, NY, USA, 2026. Association for Computing Machinery.
+ISBN 9798400724879.
+doi: 10.1145/3795095.3805186.
+URL https://doi.org/10.1145/3795095.3805186.
+Engels et al. (2025)
+Joshua Engels, Eric J Michaud, Isaac Liao, Wes Gurnee, and Max Tegmark.
+Not all language model features are one-dimensionally linear.
+In The Thirteenth International Conference on Learning Representations, 2025.
+URL https://openreview.net/forum?id=d63a4AM4hb.
+Fiorella & Mayer (2013)
+Logan Fiorella and Richard E. Mayer.
+The relative benefits of learning by teaching and teaching expectancy.
+Contemporary Educational Psychology, 38(4):281–288, 2013.
+ISSN 0361-476X.
+doi: https://doi.org/10.1016/j.cedpsych.2013.06.001.
+URL https://www.sciencedirect.com/science/article/pii/S0361476X13000209.
+Ganin et al. (2016)
+Yaroslav Ganin, Evgeniya Ustinova, Hana Ajakan, Pascal Germain, Hugo Larochelle, François Laviolette, Mario Marchand, and Victor Lempitsky.
+Domain-adversarial training of neural networks.
+Journal of Machine Learning Research, 17(59):1–35, 2016.
+URL http://jmlr.org/papers/v17/15-239.html.
+Georgiadis (2019)
+Georgios Georgiadis.
+Accelerating convolutional neural networks via activation map compression.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR), June 2019.
+Glorot et al. (2011)
+Xavier Glorot, Antoine Bordes, and Yoshua Bengio.
+Deep sparse rectifier neural networks.
+In Geoffrey Gordon, David Dunson, and Miroslav Dudík (eds.), Proceedings of the Fourteenth International Conference on Artificial Intelligence and Statistics, volume 15 of Proceedings of Machine Learning Research, pp. 315–323, Fort Lauderdale, FL, USA, 11–13 Apr 2011. PMLR.
+URL https://proceedings.mlr.press/v15/glorot11a.html.
+Grill et al. (2020)
+Jean-Bastien Grill, Florian Strub, Florent Altché, Corentin Tallec, Pierre Richemond, Elena Buchatskaya, Carl Doersch, Bernardo Avila Pires, Zhaohan Guo, Mohammad Gheshlaghi Azar, Bilal Piot, Koray Kavukcuoglu, Remi Munos, and Michal Valko.
+Bootstrap your own latent - a new approach to self-supervised learning.
+In H. Larochelle, M. Ranzato, R. Hadsell, M.F. Balcan, and H. Lin (eds.), Advances in Neural Information Processing Systems, volume 33, pp. 21271–21284. Curran Associates, Inc., 2020.
+URL https://proceedings.neurips.cc/paper_files/paper/2020/file/f3ada80d5c4ee70142b17b8192b2958e-Paper.pdf.
+Gromov (2023)
+Andrey Gromov.
+Grokking modular arithmetic, 2023.
+URL https://arxiv.org/abs/2301.02679.
+Guo et al. (2017)
+Chuan Guo, Geoff Pleiss, Yu Sun, and Kilian Q. Weinberger.
+On calibration of modern neural networks.
+In Doina Precup and Yee Whye Teh (eds.), Proceedings of the 34th International Conference on Machine Learning, volume 70 of Proceedings of Machine Learning Research, pp. 1321–1330. PMLR, 06–11 Aug 2017.
+URL https://proceedings.mlr.press/v70/guo17a.html.
+Gurnee et al. (2025)
+Wes Gurnee, Emmanuel Ameisen, Isaac Kauvar, Julius Tarng, Adam Pearce, Chris Olah, and Joshua Batson.
+When models manipulate manifolds: The geometry of a counting task.
+Transformer Circuits Thread, 2025.
+URL https://transformer-circuits.pub/2025/linebreaks/index.html.
+Ha et al. (2017)
+David Ha, Andrew M. Dai, and Quoc V. Le.
+HyperNetworks.
+In International Conference on Learning Representations, 2017.
+URL https://openreview.net/forum?id=rkpACe1lx.
+Hinton & Salakhutdinov (2006)
+G. E. Hinton and R. R. Salakhutdinov.
+Reducing the dimensionality of data with neural networks.
+Science, 313(5786):504–507, 2006.
+doi: 10.1126/science.1127647.
+URL https://www.science.org/doi/abs/10.1126/science.1127647.
+Huizinga et al. (2018)
+Joost Huizinga, Kenneth O. Stanley, and Jeff Clune.
+The emergence of canalization and evolvability in an open-ended, interactive evolutionary system.
+Artificial Life, 24(3):157–181, 11 2018.
+ISSN 1064-5462.
+doi: 10.1162/artl_a_00263.
+URL https://doi.org/10.1162/artl_a_00263.
+Jermyn et al. (2022)
+Adam S. Jermyn, Nicholas Schiefer, and Evan Hubinger.
+Engineering monosemanticity in toy models, 2022.
+URL https://arxiv.org/abs/2211.09169.
+Kazanskii (2026)
+Maksim A Kazanskii.
+How to tame grokking: Representation geometry as a control signal, 2026.
+URL https://arxiv.org/abs/2607.11666.
+Kemker et al. (2018)
+Ronald Kemker, Marc McClure, Angelina Abitino, Tyler L. Hayes, and Christopher Kanan.
+Measuring Catastrophic Forgetting in Neural Networks.
+In AAAI Conference on Artificial Intelligence, pp. 3390–3398, 2018.
+doi: 10.1609/AAAI.V32I1.11651.
+URL https://mlanthology.org/aaai/2018/kemker2018aaai-measuring/.
+Kingma & Ba (2015)
+Diederik P. Kingma and Jimmy Ba.
+Adam: A method for stochastic optimization.
+In Yoshua Bengio and Yann LeCun (eds.), 3rd International Conference on Learning Representations, ICLR 2015, San Diego, CA, USA, May 7-9, 2015, Conference Track Proceedings, 2015.
+doi: 10.48550/ARXIV.1412.6980.
+URL https://doi.org/10.48550/arXiv.1412.6980.
+Koh et al. (2021)
+Pang Wei Koh, Shiori Sagawa, Henrik Marklund, Sang Michael Xie, Marvin Zhang, Akshay Balsubramani, Weihua Hu, Michihiro Yasunaga, Richard Lanas Phillips, Irena Gao, Tony Lee, Etienne David, Ian Stavness, Wei Guo, Berton Earnshaw, Imran Haque, Sara M Beery, Jure Leskovec, Anshul Kundaje, Emma Pierson, Sergey Levine, Chelsea Finn, and Percy Liang.
+WILDS: A benchmark of in-the-wild distribution shifts.
+In Marina Meila and Tong Zhang (eds.), Proceedings of the 38th International Conference on Machine Learning, volume 139 of Proceedings of Machine Learning Research, pp. 5637–5664. PMLR, 18–24 Jul 2021.
+URL https://proceedings.mlr.press/v139/koh21a.html.
+Kumar et al. (2025)
+Akarsh Kumar, Jeff Clune, Joel Lehman, and Kenneth O. Stanley.
+Questioning representational optimism in deep learning: The fractured entangled representation hypothesis, 2025.
+URL https://arxiv.org/abs/2505.11581.
+Kumar et al. (2024)
+Tanishq Kumar, Blake Bordelon, Samuel J. Gershman, and Cengiz Pehlevan.
+Grokking as the transition from lazy to rich training dynamics.
+In The Twelfth International Conference on Learning Representations, 2024.
+URL https://openreview.net/forum?id=vt5mnLVIVo.
+Kurtz et al. (2020)
+Mark Kurtz, Justin Kopinsky, Rati Gelashvili, Alexander Matveev, John Carr, Michael Goin, William Leiserson, Sage Moore, Nir Shavit, and Dan Alistarh.
+Inducing and exploiting activation sparsity for fast inference on deep neural networks.
+In Hal Daumé III and Aarti Singh (eds.), Proceedings of the 37th International Conference on Machine Learning, volume 119 of Proceedings of Machine Learning Research, pp. 5533–5543. PMLR, 13–18 Jul 2020.
+URL https://proceedings.mlr.press/v119/kurtz20a.html.
+Lai & Heimersheim (2025)
+Peter Lai and Stefan Heimersheim.
+SAE regularization produces more interpretable models.
+LessWrong, January 2025.
+URL https://www.lesswrong.com/posts/sYFNGRdDQYQrSJAd8/sae-regularization-produces-more-interpretable-models.
+Blog post.
+Lee et al. (2024)
+Jaerin Lee, Bong Gyun Kang, Kihoon Kim, and Kyoung Mu Lee.
+Grokfast: Accelerated grokking by amplifying slow gradients, 2024.
+URL https://arxiv.org/abs/2405.20233.
+Lehman & Stanley (2026)
+Joel Lehman and Kenneth O. Stanley.
+Unified factored representations resist catastrophic forgetting.
+Technical report, Lila Sciences, 2026.
+Forthcoming on arXiv.
+Lin et al. (2017)
+Zhouhan Lin, Minwei Feng, Cícero Nogueira dos Santos, Mo Yu, Bing Xiang, Bowen Zhou, and Yoshua Bengio.
+A structured self-attentive sentence embedding.
+In 5th International Conference on Learning Representations, ICLR 2017, Toulon, France, April 24-26, 2017, Conference Track Proceedings. OpenReview.net, 2017.
+URL https://openreview.net/forum?id=BJC_jUqxe.
+Liu et al. (2023)
+Ziming Liu, Eric J Michaud, and Max Tegmark.
+Omnigrok: Grokking beyond algorithmic data.
+In The Eleventh International Conference on Learning Representations, 2023.
+URL https://openreview.net/forum?id=zDiHoIWa0q1.
+Loshchilov & Hutter (2019)
+Ilya Loshchilov and Frank Hutter.
+Decoupled weight decay regularization.
+In International Conference on Learning Representations, 2019.
+URL https://openreview.net/forum?id=Bkg6RiCqY7.
+Luo et al. (2025)
+Yun Luo, Zhen Yang, Fandong Meng, Yafu Li, Jie Zhou, and Yue Zhang.
+An empirical study of catastrophic forgetting in large language models during continual fine-tuning.
+IEEE Transactions on Audio, Speech and Language Processing, 33:3776–3786, 2025.
+doi: 10.1109/TASLPRO.2025.3606231.
+McCloskey & Cohen (1989)
+Michael McCloskey and Neal J. Cohen.
+Catastrophic interference in connectionist networks: The sequential learning problem.
+In Gordon H. Bower (ed.), Psychology of Learning and Motivation, volume 24, pp. 109–165. Academic Press, 1989.
+doi: https://doi.org/10.1016/S0079-7421(08)60536-8.
+URL https://www.sciencedirect.com/science/article/pii/S0079742108605368.
+Merity et al. (2017)
+Stephen Merity, Bryan McCann, and Richard Socher.
+Revisiting activation regularization for language RNNs, 2017.
+URL https://arxiv.org/abs/1708.01009.
+Presented at the 1st Workshop on Learning to Generate Natural Language, ICML 2017.
+Modell et al. (2025)
+Alexander Modell, Patrick Rubin-Delanchy, and Nick Whiteley.
+The origins of representation manifolds in large language models, 2025.
+URL https://arxiv.org/abs/2505.18235.
+Morris et al. (2026)
+John Xavier Morris, Chawin Sitawarin, Chuan Guo, Narine Kokhlikyan, G. Edward Suh, Alexander M Rush, Kamalika Chaudhuri, and Saeed Mahloujifar.
+How much can language models memorize?
+In Tong Zhang, Miroslav Dudik, Martin Jaggi, Alekh Agarwal, Sharon Li, Dale Schuurmans, Jerry Zhu, Felix Berkenkamp, Hanze Dong, and Alberto Bietti (eds.), Proceedings of the 43rd International Conference on Machine Learning, volume 306 of Proceedings of Machine Learning Research, pp. 90392–90411. PMLR, 06–11 Jul 2026.
+URL https://proceedings.mlr.press/v306/morris26a.html.
+Nanda et al. (2023)
+Neel Nanda, Lawrence Chan, Tom Lieberum, Jess Smith, and Jacob Steinhardt.
+Progress measures for grokking via mechanistic interpretability.
+In The Eleventh International Conference on Learning Representations, 2023.
+URL https://openreview.net/forum?id=9XFSbDPmdW.
+Olah et al. (2020)
+Chris Olah, Nick Cammarata, Ludwig Schubert, Gabriel Goh, Michael Petrov, and Shan Carter.
+Zoom in: An introduction to circuits.
+Distill, 2020.
+doi: 10.23915/distill.00024.001.
+https://distill.pub/2020/circuits/zoom-in.
+Power et al. (2022)
+Alethea Power, Yuri Burda, Harri Edwards, Igor Babuschkin, and Vedant Misra.
+Grokking: Generalization beyond overfitting on small algorithmic datasets, 2022.
+URL https://arxiv.org/abs/2201.02177.
+Premakumar et al. (2024)
+Vickram N. Premakumar, Michael Vaiana, Florin Pop, Judd Rosenblatt, Diogo Schwerz de Lucena, Kirsten Ziman, and Michael S. A. Graziano.
+Unexpected benefits of self-modeling in neural systems, 2024.
+URL https://arxiv.org/abs/2407.10188.
+Recanatesi et al. (2019)
+Stefano Recanatesi, Matthew Farrell, Madhu Advani, Timothy Moore, Guillaume Lajoie, and Eric Shea-Brown.
+Dimensionality compression and expansion in deep neural networks, 2019.
+URL https://arxiv.org/abs/1906.00443.
+Rumelhart et al. (1986)
+David E. Rumelhart, Geoffrey E. Hinton, and Ronald J. Williams.
+Learning internal representations by error propagation.
+In David E. Rumelhart and James L. McClelland (eds.), Parallel Distributed Processing: Explorations in the Microstructure of Cognition, Volume 1: Foundations, pp. 318–362. MIT Press, Cambridge, MA, 1986.
+Räuker et al. (2023)
+Tilman Räuker, Anson Ho, Stephen Casper, and Dylan Hadfield-Menell.
+Toward transparent AI: A survey on interpreting the inner structures of deep neural networks.
+In 2023 IEEE Conference on Secure and Trustworthy Machine Learning (SaTML), pp. 464–483, 2023.
+doi: 10.1109/SaTML54575.2023.00039.
+Sanyal et al. (2020)
+Amartya Sanyal, Varun Kanade, Philip H. S. Torr, and Puneet K. Dokania.
+Robustness via deep low-rank representations, 2020.
+URL https://arxiv.org/abs/1804.07090.
+Schmidhuber (1992)
+Jürgen Schmidhuber.
+Learning to control fast-weight memories: An alternative to dynamic recurrent networks.
+Neural Computation, 4(1):131–139, 01 1992.
+ISSN 0899-7667.
+doi: 10.1162/neco.1992.4.1.131.
+URL https://doi.org/10.1162/neco.1992.4.1.131.
+Secretan et al. (2008)
+Jimmy Secretan, Nicholas Beato, David B. D’Ambrosio, Adelein Rodriguez, Adam Campbell, and Kenneth O. Stanley.
+Picbreeder: evolving pictures collaboratively online.
+In Proceedings of the SIGCHI Conference on Human Factors in Computing Systems, CHI ’08, pp. 1759–1768, New York, NY, USA, 2008. Association for Computing Machinery.
+ISBN 9781605580111.
+doi: 10.1145/1357054.1357328.
+URL https://doi.org/10.1145/1357054.1357328.
+Secretan et al. (2011)
+Jimmy Secretan, Nicholas Beato, David B. D’Ambrosio, Adelein Rodriguez, Adam Campbell, Jeremiah T. Folsom-Kovarik, and Kenneth O. Stanley.
+Picbreeder: A case study in collaborative evolutionary exploration of design space.
+Evolutionary Computation, 19(3):373–403, 09 2011.
+ISSN 1063-6560.
+doi: 10.1162/EVCO_a_00030.
+URL https://doi.org/10.1162/EVCO_a_00030.
+Sharkey et al. (2025)
+Lee Sharkey, Bilal Chughtai, Joshua Batson, Jack Lindsey, Jeffrey Wu, Lucius Bushnaq, Nicholas Goldowsky-Dill, Stefan Heimersheim, Alejandro Ortega, Joseph Isaac Bloom, Stella Biderman, Adrià Garriga-Alonso, Arthur Conmy, Neel Nanda, Jessica Mary Rumbelow, Martin Wattenberg, Nandi Schoots, Joseph Miller, William Saunders, Eric J Michaud, Stephen Casper, Max Tegmark, David Bau, Eric Todd, Atticus Geiger, Mor Geva, Jesse Hoogland, Daniel Murfet, and Thomas McGrath.
+Open problems in mechanistic interpretability.
+Transactions on Machine Learning Research, 2025.
+ISSN 2835-8856.
+URL https://openreview.net/forum?id=91H76m9Z94.
+Survey Certification.
+Song et al. (2025)
+Chenyang Song, Xu Han, Zhengyan Zhang, Shengding Hu, Xiyu Shi, Kuai Li, Chen Chen, Zhiyuan Liu, Guangli Li, Tao Yang, and Maosong Sun.
+ProSparse: Introducing and enhancing intrinsic activation sparsity within large language models.
+In Owen Rambow, Leo Wanner, Marianna Apidianaki, Hend Al-Khalifa, Barbara Di Eugenio, and Steven Schockaert (eds.), Proceedings of the 31st International Conference on Computational Linguistics, pp. 2626–2644, Abu Dhabi, UAE, January 2025. Association for Computational Linguistics.
+URL https://aclanthology.org/2025.coling-main.180/.
+Stanley (2007)
+Kenneth O. Stanley.
+Compositional pattern producing networks: A novel abstraction of development.
+Genetic Programming and Evolvable Machines, 8(2):131–162, 2007.
+doi: 10.1007/s10710-007-9028-8.
+URL https://doi.org/10.1007/s10710-007-9028-8.
+Stanley & Miikkulainen (2002)
+Kenneth O. Stanley and Risto Miikkulainen.
+Evolving neural networks through augmenting topologies.
+Evolutionary Computation, 10(2):99–127, 06 2002.
+ISSN 1063-6560.
+doi: 10.1162/106365602320169811.
+URL https://doi.org/10.1162/106365602320169811.
+Stanley et al. (2009)
+Kenneth O. Stanley, David B. D’Ambrosio, and Jason Gauci.
+A hypercube-based encoding for evolving large-scale neural networks.
+Artificial Life, 15(2):185–212, 2009.
+doi: 10.1162/artl.2009.15.2.15202.
+Tamkin et al. (2024)
+Alex Tamkin, Mohammad Taufeeque, and Noah Goodman.
+Codebook features: Sparse and discrete interpretability for neural networks.
+In Ruslan Salakhutdinov, Zico Kolter, Katherine Heller, Adrian Weller, Nuria Oliver, Jonathan Scarlett, and Felix Berkenkamp (eds.), Proceedings of the 41st International Conference on Machine Learning, volume 235 of Proceedings of Machine Learning Research, pp. 47535–47563. PMLR, 21–27 Jul 2024.
+URL https://proceedings.mlr.press/v235/tamkin24a.html.
+Teoh et al. (2026)
+Jayden Teoh, Manan Tomar, Kwangjun Ahn, Edward S. Hu, Tim Pearce, Pratyusha Sharma, Akshay Krishnamurthy, Riashat Islam, Alex Lamb, and John Langford.
+Next-latent prediction transformers learn compact world models, 2026.
+URL https://arxiv.org/abs/2511.05963.
+Thilak et al. (2022)
+Vimal Thilak, Etai Littwin, Shuangfei Zhai, Omid Saremi, Roni Paiss, and Josh Susskind.
+The slingshot mechanism: An empirical study of adaptive optimizers and the grokking phenomenon.
+In Has it Trained Yet? NeurIPS 2022 Workshop, 2022.
+URL https://arxiv.org/abs/2206.04817.
+Vaswani et al. (2017)
+Ashish Vaswani, Noam Shazeer, Niki Parmar, Jakob Uszkoreit, Llion Jones, Aidan N Gomez, Ł ukasz Kaiser, and Illia Polosukhin.
+Attention is all you need.
+In I. Guyon, U. Von Luxburg, S. Bengio, H. Wallach, R. Fergus, S. Vishwanathan, and R. Garnett (eds.), Advances in Neural Information Processing Systems, volume 30. Curran Associates, Inc., 2017.
+URL https://proceedings.neurips.cc/paper_files/paper/2017/file/3f5ee243547dee91fbd053c1c4a845aa-Paper.pdf.
+Wei et al. (2023)
+Alexander Wei, Nika Haghtalab, and Jacob Steinhardt.
+Jailbroken: How does LLM safety training fail?
+In Thirty-seventh Conference on Neural Information Processing Systems, 2023.
+URL https://openreview.net/forum?id=jA235JGM09.
+Xiong et al. (2024)
+Miao Xiong, Zhiyuan Hu, Xinyang Lu, Yifei Li, Jie Fu, Junxian He, and Bryan Hooi.
+Can LLMs express their uncertainty? an empirical evaluation of confidence elicitation in LLMs.
+In The Twelfth International Conference on Learning Representations, 2024.
+URL https://openreview.net/forum?id=gjeQKFxFpZ.
+Xu et al. (2015)
+Kelvin Xu, Jimmy Ba, Ryan Kiros, Kyunghyun Cho, Aaron Courville, Ruslan Salakhutdinov, Richard S. Zemel, and Yoshua Bengio.
+Show, attend and tell: Neural image caption generation with visual attention.
+In Francis Bach and David Blei (eds.), Proceedings of the 32nd International Conference on Machine Learning, volume 37 of Proceedings of Machine Learning Research, pp. 2048–2057, Lille, France, 07–09 Jul 2015. PMLR.
+URL https://proceedings.mlr.press/v37/xuc15.html.
+Xu (2026)
+Kevin Xu.
+Measuring and mitigating fractured entangled representations in neural networks.
+Undergraduate honors thesis, Department of Computer Sciences, The University of Texas at Austin, Austin, Texas, May 2026.
+URL http://nn.cs.utexas.edu/?xu:honorsthesis26.
+Xu et al. (2025)
+Zhiwei Xu, Zhiyu Ni, Yixin Wang, and Wei Hu.
+Let me grok for you: Accelerating grokking via embedding transfer from a weaker model.
+In The Thirteenth International Conference on Learning Representations, ICLR 2025, Singapore, April 24-28, 2025. OpenReview.net, 2025.
+URL https://openreview.net/forum?id=4rEI2JdHH6.
+Zhu et al. (2018)
+Wei Zhu, Qiang Qiu, Jiaji Huang, A. Robert Calderbank, Guillermo Sapiro, and Ingrid Daubechies.
+LDMNet: Low dimensional manifold regularized neural networks.
+In 2018 IEEE Conference on Computer Vision and Pattern Recognition, CVPR 2018, Salt Lake City, UT, USA, June 18-22, 2018, pp. 2743–2751. Computer Vision Foundation / IEEE Computer Society, 2018.
+doi: 10.1109/CVPR.2018.00290.
+URL http://openaccess.thecvf.com/content_cvpr_2018/html/Zhu_LDMNet_Low_Dimensional_CVPR_2018_paper.html.
+
+## [H2] Appendix A Normalizing Constants for UFO Losses
+Both ℒaux\mathcal{L}_{\mathrm{aux}} and ℒselect\mathcal{L}_{\mathrm{select}} are mean-squared errors, so both ℒaux\mathcal{L}_{\mathrm{aux}} and ℒselect\mathcal{L}_{\mathrm{select}} are normalized by the number of squared errors they sum. In the intracomponent case, there are KK representations, one per hidden component, and each has nn entries, one per training example in ℬ\mathcal{B}. ℒaux\mathcal{L}_{\mathrm{aux}} therefore sums K​nKn squared errors, and ℒselect\mathcal{L}_{\mathrm{select}} sums K​nselKn_{\mathrm{sel}} squared errors because nseln_{\mathrm{sel}} entries are selected in each representation.
+In the intercomponent case, let LL be the number of layers in fθf_{\theta} and cc the number of chosen components in each layer. Each layer contributes one representation per training example, so there are K=n​LK=nL representations, each with cc entries. ℒaux\mathcal{L}_{\mathrm{aux}} therefore sums K​cKc squared errors and is normalized by K​cKc. Because nseln_{\mathrm{sel}} representations are selected in each of the LL layers, ℒselect\mathcal{L}_{\mathrm{select}} sums L​nsel​cL\,n_{\mathrm{sel}}\,c squared errors and is normalized by L​nsel​cL\,n_{\mathrm{sel}}\,c.
+
+## [H2] Appendix B Additional Representation Visualizations From the Picbreeder Image Regression Domain
+This appendix provides additional representation visualizations from the Picbreeder image regression domain and discussion to complement the Picbreeder experiments presented in Section 4.
+To illustrate the fidelity with which the UFO autoencoder gϕg_{\phi} can reconstruct the primary network fθf_{\theta}’s activations, Figure 15 visualizes the activations that are reconstructed by the autoencoder gϕg_{\phi} for the intracomponent and intercomponent regularized CPPNs featured in Section 4. These reconstructed activations can be compared to the actual activations visualized in Figure 12. As can be seen, despite aggressive bottlenecks (a 22-dimensional bottleneck in the intracomponent case and a 44-dimensional bottleneck in the intercomponent case), the UFO gϕg_{\phi} does reasonably well in reconstructing fθf_{\theta}’s activations, although in the intracomponent case, reconstructed hidden node activation maps are fuzzier and less well-defined than in the intercomponent case.
+As mentioned in Section 4, the representational quality of UFO-regularized networks can vary depending on the random seed used for network initialization, and if hyperparameters are not tuned appropriately the UFO can lead to considerable underfitting. Figure 16 shows examples where UFO regularization led to such underfitting.
+The representations shown in Figure 12 visualize the results of UFO regularization. Different kinds of regular representations can also be obtained through UFO regularization, and Figure 17 provides additional representation visualizations from UFO-regularized networks. Networks with different representations will have different affordances, and UFOs provide a mechanism to explore the space of representations of a given training dataset. An exciting area of future work is to better understand the implications of different UFO-induced representations, which in turn could help develop better UFO designs.
+Although this paper emphasizes the irregular representations learned by conventional gradient descent, select hidden nodes from the conventional gradient descent trained network shown in Figure 11 do capture some of the symmetries of the butterfly.
+Some of these more regular hidden nodes are shown in Figure 18. That conventional gradient descent leads to some representational regularity is promising because the UFO may be able to identify and amplify these regularities.
+(a) Intracomponent
+(b) Intercomponent
+Figure 15: Representations reconstructed by UFO autoencoders. These representation visualizations depict reconstructed activations from the intracomponent (a) and intercomponent (b) UFO autoencoders in Section 4. As can be seen, the UFO autoencoders do reasonably well at reconstructing the activations of the networks they regularize, and these reconstructed activations can be compared to the actual activations shown in Figures 12(a) and 12(b).
+(a) Intracomponent
+(b) Intercomponent
+Figure 16: UFO-regularized networks that underfit the target butterfly. These visualizations show the output and representations of intracomponent (a) and intercomponent (b) UFO-regularized networks that underfit the target butterfly. If hyperparameters are not tuned appropriately or there is an unlucky seed, UFO regularization can lead to considerable underfitting or subpar representations. These networks use the same layerized architecture and visualization scheme as the original Picbreeder butterfly network shown in Figure 4.
+(a) Intracomponent
+(b) Intercomponent
+Figure 17: Representations of additional UFO-regularized networks trained to output the butterfly. Notice that the intracomponent UFO-regularized network (a) features many redundant hidden node activation maps, and the butterfly’s main shape is constructed by a small number of hidden nodes; the intercomponent UFO-regularized network (b) has many hidden nodes that elaborate different parts of the butterfly’s structure. These networks use the same layerized architecture and visualization scheme as the original Picbreeder butterfly network shown in Figure 4.
+Figure 18: Regular hidden node activation maps from the conventional gradient
+descent trained network in Figure 11.
+Although this paper emphasizes the irregular representations learned by conventional gradient descent, select hidden nodes from the conventional gradient descent trained network shown in Figure 11 do capture some of the symmetry of the butterfly. That conventional gradient descent leads to some representational regularity is helpful for the UFO because it may be able to identify and amplify these regularities.
+
+## [H2] Appendix C Additional Grokking Division Modulo 97 Training Details
+This appendix provides additional training details for the grokking modular division experiments presented in Section 5.
+The primary network fθf_{\theta} is a 2-layer, decoder-only transformer with a model embedding dimension of 128, MLP blocks with 512 hidden nodes and ReLU activations, attention blocks with four attention heads, and layer norm (Ba et al., 2016) after each attention and MLP block. Token embeddings are learnable parameters, and the positional embeddings are fixed and sinusoidal. Minibatches of 512512 problems per step train fθf_{\theta} and AdamW is the optimizer with Adam betas of (0.90, 0.98) and an Adam epsilon of 10−810^{-8}. The learning rate is 10−310^{-3} and it is raised linearly over 10 warm-up steps. Experiments with weight decay use a weight decay of 0.03 and the decay is “to zero” rather than “to init,” and is applied to all learnable parameters.
+Like the transformer fθf_{\theta}, the UFO autoencoder gϕg_{\phi} is trained with a learning rate of 10−310^{-3}, but without a learning rate warmup. The UFO gϕg_{\phi} is trained with the Adam optimizer with PyTorch’s default Adam betas of (0.90, 0.999) and does not use weight decay or other regularization.
+As described in Section 5.1, there are tokens for each element of ℤ97\mathbb{Z}_{97}, for the = and / symbols, and a special end-of-sequence token <|eos|>. The division modulo 97 dataset consists of token sequences of the form <|eos|> x / y = z <|eos|>. The transformer fθf_{\theta} is tasked with minimizing the cross entropy loss over the correct next token z when given the prefix <|eos|> x / y = and predicting <|eos|> when given the prefix <|eos|> x / y = z. In calculating train and validation accuracy, a problem is counted as correct only if both the z token and <|eos|> token are predicted correctly.
+There are a total of 97⋅96=997\cdot 96=9,312312 problems of division modulo 9797, and fθf_{\theta} is trained on half (44,656656) of these problems and evaluated on the other half. A fixed train-val data split is used across all runs, and for seed-matched comparisons the same eight seeds that control the transformer init, UFO init, and minibatch data shuffling are used for each treatment. To include each problem in the training set the same number of times per epoch, a partial batch of 4848 problems is used at the end of each epoch. In the intracomponent case, this partial batch is skipped for UFO regularization and updating, as a representation vector rk,intrar_{k,\mathrm{intra}} would only have 4848 positions filled in, and such a sparse representation vector may disrupt learning. Because each epoch has nine full batches followed by this partial batch, the intracomponent selectivity schedule spans 3030,000000 UFO updates over the first 3333,333333 transformer training steps.
+Section 3 explains that the columns of the component response matrix Rθ(ℓ)​(ℬ)R_{\theta}^{(\ell)}(\mathcal{B}) are zz-score normalized. Specifically, Rθ(ℓ)​(ℬ)R_{\theta}^{(\ell)}(\mathcal{B}) is normalized over a batch ℬ\mathcal{B} by taking each column jj of Rθ(ℓ)​(ℬ)R_{\theta}^{(\ell)}(\mathcal{B}), subtracting its column mean μj(ℓ)\mu_{j}^{(\ell)}, and dividing by its column standard deviation σj(ℓ)\sigma_{j}^{(\ell)}, yielding a normalized component response matrix. In our implementation, each column jj of Rθ(ℓ)​(ℬ)R_{\theta}^{(\ell)}(\mathcal{B}) is divided by the maximum of the column standard deviation σj(ℓ)\sigma_{j}^{(\ell)} and a small ϵ=10−6\epsilon=10^{-6} for numerical stability.
+To facilitate describing the responses of individual network components in the intracomponent case, every division problem modulo 9797 is assigned a fixed position between 00 and 99,311311 based on the expression h⁡(x,y)=96​x+(y−1)h(x,y)=96x+(y-1), where x∈ℤ97x\in\mathbb{Z}_{97} and y∈ℤ97∖{0}y\in\mathbb{Z}_{97}\setminus\{0\}. A component’s normalized hidden node activation or attention weight for each problem in a batch ℬ\mathcal{B} is assigned to its corresponding position in a 99,312312-dimensional vector, where positions corresponding to problems that did not appear in ℬ\mathcal{B} are filled with 00s. This process yields rk,intra−MLPr_{k,\mathrm{intra-MLP}} or rk,intra−attnr_{k,\mathrm{intra-attn}}, respectively.
+In the intercomponent MLP case, a representation vector rk,inter−MLPr_{k,\mathrm{inter-MLP}} is a 512-dimensional vector capturing a layer’s normalized MLP activations at the = position, and an intercomponent attention representation vector rk,inter−attnr_{k,\mathrm{inter-attn}} is 20-dimensional. Under the causal mask, the = query in <|eos|> x / y = attends to 5 positions, including itself, so the =-query row of each attention head is 5-dimensional, and these rows are concatenated across the 4 heads in a layer to form rk,inter−attnr_{k,\mathrm{inter-attn}}. As with MLP activations, attention weights are extracted only at the = position, where fθf_{\theta} predicts z, so only the =-query row is regularized. In the second layer of fθf_{\theta}, the =-query row contains every attention edge that can influence the prediction of z. In the first layer, the attention edges of the earlier queries (<|eos|>, x, /, and y), like the MLP activations at those positions, also influence the prediction of z, but only indirectly, through the second layer’s = query reading from those positions. Regularizing these earlier attention edges as well would give the two layers different numbers of attention edges (1515 per head in the first layer vs. 55 per head in the second layer) and so different dimensions for rk,inter−attnr_{k,\mathrm{inter-attn}}, which would complicate the design of the intercomponent UFO autoencoder gϕg_{\phi} used for both layers. In the intracomponent case, each attention edge yields its own 99,312312-dimensional rk,intra−attnr_{k,\mathrm{intra-attn}}, so a single UFO autoencoder gϕg_{\phi} could regularize every edge that influences z, but for consistency with the intercomponent case, we still regularize only the =-query row.
+Note that in all selective UFO treatments in the grokking experiments, the selectivity schedule s⁡(t)s(t) decreases over time, rather than remaining constant as in the Picbreeder intracomponent case described in Section 4.1. Also observe that in the intracomponent case s⁡(t)s(t) starts off less selective and decreases more slowly than in the intercomponent case. Empirically, this selectivity schedule produced better results for the intracomponent case, suggesting that intracomponent regularities may emerge more slowly or take longer for gϕg_{\phi} to model than intercomponent regularities in this setting.
+Our implementation of the UFO method in the modular division domain builds on the original grokking code from Power et al. (2022), which was used to train small transformers on a range of algorithmically generated datasets. For ease of extensibility to other domains, our publicly available code (github.com/fl97inc/are-ufos-real) also includes tokens for other algorithmically generated datasets from Power et al. (2022).
+
+## [H2] Appendix D UFO Reconstruction Error During Grokking
+To illustrate that the transformer’s representations become more compressible by the UFO over training, Figure 19 plots ℒaux\mathcal{L}_{\mathrm{aux}} for each selective UFO treatment with weight decay, using the seed with the median grok step, alongside validation accuracy so that changes in ℒaux\mathcal{L}_{\mathrm{aux}} can be compared with grokking progress. In all four treatments, ℒaux\mathcal{L}_{\mathrm{aux}} decreases substantially over training, ending far below its starting value by the transformer’s grok step.
+Figure 19: UFO reconstruction error falls over training. Each panel shows one selective UFO treatment with weight decay, using the seed with the median grok step, until the transformer groks. Blue lines plot the UFO reconstruction error ℒaux\mathcal{L}_{\mathrm{aux}} on all of the transformer’s representations, averaged over 200-step windows (left axis). Gold lines plot validation accuracy (right axis).
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+
+## [H2] Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" () button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)
