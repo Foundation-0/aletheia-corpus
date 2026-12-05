@@ -1,0 +1,15 @@
+import MultiChannelQSIContraction
+
+#print axioms MultiChannelQSIContraction.T1_rank_deficient_channel_evasion
+#print axioms MultiChannelQSIContraction.T1b_rank_deficient_general_persistence
+#print axioms MultiChannelQSIContraction.T2_diagonal_gershgorin_qsi_contraction
+#print axioms MultiChannelQSIContraction.T2b_gershgorin_geometric_rate
+#print axioms MultiChannelQSIContraction.T3_exact_fixed_point_zero_drift
+#print axioms MultiChannelQSIContraction.T3b_detReduce_splitK_exact
+#print axioms MultiChannelQSIContraction.T4_concrete_d4_witnesses
+#print axioms MultiChannelQSIContraction.hillSat_le_id
+#print axioms MultiChannelQSIContraction.hillSat_self
+#print axioms MultiChannelQSIContraction.hillSat_ge_of_ge
+#print axioms MultiChannelQSIContraction.divFloor_add_modRem
+#print axioms MultiChannelQSIContraction.modRem_lt
+#print axioms MultiChannelQSIContraction.detReduceVec_perm
