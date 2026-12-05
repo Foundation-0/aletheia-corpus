@@ -1,4 +1,4 @@
-"""SiliQwen 2.0: Sloane Had.16.3 + Zero-Perm ActGram-EF, MXFP8 cliff protection, Hamming(72,64) SECDED, IRIS, & SiliQwen 1.0 stack."""
+"""SiliQwen 3.0: 0-bpw k_bias + H_8 x Had.16.3 KV cache, Sloane Had.16.3 + U-1, MXFP8, SECDED, IRIS, & SiliQwen stack."""
 
 from __future__ import annotations
 
@@ -51,8 +51,17 @@ from .v2_u1 import (
     verify_orthogonal_q,
 )
 from .verify_v2 import SiliQwen2VerifyPreloadError, validate_slqw_header_and_metadata, verify_release_bundle_pre_load
+from .v3_kv import (
+    EXPECTED_CONFIG_PARITY as V3_EXPECTED_CONFIG_PARITY,
+    compute_qwen2_v3_arena_bytes,
+    prove_h8_had163_and_kbias_exact_q,
+    prove_kv_bpw_and_arena_exact_q,
+    verify_bartleby_config_parity,
+    verify_bundle as verify_v3_bundle,
+    verify_slqw_container as verify_v3_slqw_container,
+)
 
-__version__ = "2.0.0"
+__version__ = "3.0.0"
 
 __all__ = [
     "__version__",
@@ -102,6 +111,13 @@ __all__ = [
     "SiliQwen2VerifyPreloadError",
     "validate_slqw_header_and_metadata",
     "verify_release_bundle_pre_load",
+    "V3_EXPECTED_CONFIG_PARITY",
+    "compute_qwen2_v3_arena_bytes",
+    "prove_h8_had163_and_kbias_exact_q",
+    "prove_kv_bpw_and_arena_exact_q",
+    "verify_bartleby_config_parity",
+    "verify_v3_bundle",
+    "verify_v3_slqw_container",
     "SiliquantConfig",
     "SiliquantForCausalLM",
     "SiliquantLinear",
@@ -117,6 +133,12 @@ __all__ = [
     "SiliQwen4Runtime",
     "NvmlEnergyMonitorV4",
     "PLEOptConfig",
+    "PLEOptHeaderV4",
+    "pack_slqw4_ple_descriptor",
+    "unpack_slqw4_ple_descriptor",
+    "compute_slqw4ple_and_q5_b2_pro_summary",
+    "decide_slqw4ple_mode",
+    "qsa_fix_a_hadamard_scores_torch",
 ]
 
 _LAZY_MODELING_EXPORTS = {
@@ -134,7 +156,13 @@ _LAZY_MODELING_EXPORTS = {
     "SiliLoopV4Config": (".siliqwen4_runtime", "SiliLoopV4Config"),
     "SiliQwen4Runtime": (".siliqwen4_runtime", "SiliQwen4Runtime"),
     "NvmlEnergyMonitorV4": (".siliqwen4_runtime", "NvmlEnergyMonitorV4"),
+    "qsa_fix_a_hadamard_scores_torch": (".siliqwen4_runtime", "qsa_fix_a_hadamard_scores_torch"),
     "PLEOptConfig": (".siliqwen4_quant_packer", "PLEOptConfig"),
+    "PLEOptHeaderV4": (".siliqwen4_ple_tokgroup", "PLEOptHeaderV4"),
+    "pack_slqw4_ple_descriptor": (".siliqwen4_ple_tokgroup", "pack_slqw4_ple_descriptor"),
+    "unpack_slqw4_ple_descriptor": (".siliqwen4_ple_tokgroup", "unpack_slqw4_ple_descriptor"),
+    "compute_slqw4ple_and_q5_b2_pro_summary": (".siliqwen4_ple_tokgroup", "compute_slqw4ple_and_q5_b2_pro_summary"),
+    "decide_slqw4ple_mode": (".siliqwen4_ple_tokgroup", "decide_slqw4ple_mode"),
 }
 
 

@@ -27,7 +27,7 @@
 | :--- | :--- | :--- | :--- |
 | Preregistration Lock (`v2` pre-blind) | `scratch/PREREG_QWEN4_SILILOOP.json` | `37c55c04f720a8e4b36b12a64715bfe82c62411a3f6f4829d111c90bb7c6b86f` | Supersedes pre-run `v1` (`2416346c...`) strictly prior to any blind seed run |
 | Probe & Exact Oracle Script | `scratch/probe_qwen4_sililoop.py` | `0c3a12c7a0f62952ec42be20e8bb2918f887b82ed15b119e2cf3b32a3f63774b` | Zero-float `int`/`Fraction` oracle + `15`-seed CPU benchmark + `6/6` R5 self-tests |
-| Verified Full Results JSON | `scratch/qwen4_sililoop_results.json` | `PENDING_PARITY_HASH` | Canonical `15`-seed JSON (`payload_sha256: aa56812aed118fc7772aebc1ac329ef33cbfcd869809c76df8ec7e935a5ad893`) |
+| Verified Full Results JSON | `scratch/qwen4_sililoop_results.json` | `367ad1b82253f096b1c6c52582c8351ed3d1f6978b6b7d87314d7a3cd67b2658` | Canonical `15`-seed JSON (`payload_sha256: aa56812aed118fc7772aebc1ac329ef33cbfcd869809c76df8ec7e935a5ad893`) |
 | This Probe Report | `scratch/QWEN4_SILILOOP_VALUE_PROBE.md` | (computed post-write) | Full synthesis, exact VRAM/architecture tables, Brev cost & BANKAI ruling |
 
 ---
@@ -148,6 +148,6 @@ Why did `SiliLoop K=2` consistently beat iso-parameter `K=1` LoRA on **clean BF1
 
 - **R5 Self-Tests (`6/6` PASS):** `r5_1_exact_oracle` (`56,823,261,843` total, `2,814,866,595` active, `D₄` `0` cubic moment), `r5_2_hadamard_d4_roundtrip` (`||H^T H - I|| < 1e-12`, `rt_err == 0.0`), `r5_3_step0_identity_and_isoparam` (`0.0` drift across `K=1,2,3`, `1,232/99,168 = 1.242%`), `r5_4_shadow_vec_seq_parity_and_naive_sep` (`vec_vs_seq_shadow_max_err = 1e-6`, `Shadow != Naive`), `r5_5_disjoint_program_splits` (`0` overlap), `r5_6_fail_closed_neg_controls` (`LOOP_K_INVALID`, `BAD_LOOP_MODE`, `BAD_BPW`).
 - **`3x -I` Bit-Exact Parity (`-I -B`, `-I -O -B`, `-I -B -W error`):**
-  - Self-test `3x -I`: `PASS` bit-identical (`4363a4ccda63308b1c2771ae0670fba47c93468355c326e168ee1d68568e7af2`).
-  - Full `15`-seed benchmark `3x -I`: `PARITY_RECEIPT_PENDING_TASK_207`
+  - Self-test `3x -I` (`-I -B`, `-I -O -B`, `-I -B -W error`): **`3/3` PASS bit-identical** (`payload_sha256: 4363a4ccda63308b1c2771ae0670fba47c93468355c326e168ee1d68568e7af2`).
+  - Full `15`-seed benchmark `3x -I` (`-I -B --workers 4` `15m22s`, `-I -O -B --workers 6` `14m05s`, `-I -B -W error --workers 6` `14m38s`): **`3/3` PASS bit-identical & worker-count invariant** (`payload_sha256: aa56812aed118fc7772aebc1ac329ef33cbfcd869809c76df8ec7e935a5ad893`).
 - **Hygiene Gate:** `PYTHONPATH=$HOME/Projects/expedition/publish/aletheia-s168-velocity-engine python3 -B -m aletheia audit-check` (`--safety-scan --include-host-hygiene`) run post-parity; `0` bare `assert`s, `0` secrets, `0` host paths, `PYCACHE=0`, `WEIGHTS=0`, `H4` zero-Claude verified.

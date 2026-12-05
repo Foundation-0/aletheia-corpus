@@ -72,10 +72,18 @@ FLAG_SILILOOP_ATTACHED = 1 << 2
 FLAG_DETREDUCE_FIX_A = 1 << 3
 FLAG_PLE_TOKEN_MAJOR_ZIPF = 1 << 4
 FLAG_PLE_GL_WHITENED = 1 << 5
+FLAG_PLE_MXFP8_PROJ = 1 << 6
+FLAG_PLE_CENTROID_RESIDUAL = 1 << 7
+FLAG_QSA_Q5_BLOCK4_D4 = 1 << 8
 
 PLE_LAYOUT_SHARDED = "sharded"
 PLE_LAYOUT_TOKEN_MAJOR_ZIPF = "token_major_zipf"
-PLE_VALID_LAYOUTS: tuple[str, ...] = (PLE_LAYOUT_SHARDED, PLE_LAYOUT_TOKEN_MAJOR_ZIPF)
+PLE_LAYOUT_CENTROID_TOKENPAGE = "centroid_tokenpage"
+PLE_VALID_LAYOUTS: tuple[str, ...] = (
+    PLE_LAYOUT_SHARDED,
+    PLE_LAYOUT_TOKEN_MAJOR_ZIPF,
+    PLE_LAYOUT_CENTROID_TOKENPAGE,
+)
 
 # Codec identifiers
 CODEC_D4_4D4STAR_H64 = 1  # 1.5625 bpw (25 B / 128 el)
@@ -85,6 +93,7 @@ CODEC_MXFP8_G32 = 4       # 8.2500 bpw (33 B / 32 el)
 CODEC_FP32_RAW = 5        # 32.000 bpw (4 B / el)
 CODEC_INT64_RAW = 6       # 64.000 bpw (8 B / el)
 CODEC_E8_PLE_OFFLINE = 7  # 4.1250 bpw (33 B / 64 el, no online H64)
+CODEC_D4_SHIFT256_H64 = 8 # 2.1250 bpw (17 B / 64 el, shifted D4+(1/2)^4 256-pt ball)
 
 CODEC_NAME_TO_ID: dict[str, int] = {
     "d4_4d4star_h64": CODEC_D4_4D4STAR_H64,
@@ -94,6 +103,7 @@ CODEC_NAME_TO_ID: dict[str, int] = {
     "fp32_raw": CODEC_FP32_RAW,
     "int64_raw": CODEC_INT64_RAW,
     "e8_ple_offline": CODEC_E8_PLE_OFFLINE,
+    "d4_shift256_h64": CODEC_D4_SHIFT256_H64,
 }
 CODEC_ID_TO_NAME: dict[int, str] = {v: k for k, v in CODEC_NAME_TO_ID.items()}
 
@@ -105,6 +115,7 @@ CODEC_RATES_BPW: dict[int, Fraction] = {
     CODEC_FP32_RAW: Fraction(32, 1),          # 32.0000
     CODEC_INT64_RAW: Fraction(64, 1),         # 64.0000
     CODEC_E8_PLE_OFFLINE: Fraction(33, 8),    # 4.1250
+    CODEC_D4_SHIFT256_H64: Fraction(17, 8),   # 2.1250
 }
 
 RESIDENCY_GPU = "gpu"
@@ -349,6 +360,60 @@ def atomic_write_bytes_safe(path: Path, data: bytes) -> str:
         os.replace(tmp_name, leaf, src_dir_fd=parent_fd, dst_dir_fd=parent_fd)
         created = False
         return hashlib.sha256(data).hexdigest()
+    except OSError as exc:
+        raise SiliQwen4Error("ATOMIC_WRITE_FAILED", f"{leaf}: {exc}") from exc
+    finally:
+        if fd >= 0:
+            os.close(fd)
+        if created:
+            try:
+                os.unlink(tmp_name, dir_fd=parent_fd)
+            except OSError:
+                pass
+        os.close(parent_fd)
+
+
+def atomic_write_chunks_safe(path: Path, chunks: Sequence[bytes | bytearray | memoryview]) -> tuple[int, str]:
+    """Stream-write chunks atomically via O_DIRECTORY|O_NOFOLLOW + O_CREAT|O_EXCL|O_NOFOLLOW .tmp + os.replace."""
+    o_nofollow, _, _, o_cloexec = _require_posix_open_flags()
+    parent_fd, leaf = _open_parent_dir_fd_nofollow(path)
+    pid = os.getpid()
+    tag = f"{pid}.{os.urandom(6).hex()}"
+    tmp_name = f".{leaf}.{tag}.tmp"
+    fd = -1
+    created = False
+    hasher = hashlib.sha256()
+    total_written = 0
+    try:
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | o_nofollow | o_cloexec
+        for attempt in range(32):
+            cand = tmp_name if attempt == 0 else f".{leaf}.{tag}.{attempt}.tmp"
+            try:
+                fd = os.open(cand, flags, 0o644, dir_fd=parent_fd)
+                tmp_name = cand
+                created = True
+                break
+            except FileExistsError:
+                continue
+        require(created and fd >= 0, "TMP_CREATE_FAILED", f"could not allocate unique temp file for {leaf}")
+        step = 16 * MIB
+        for chunk in chunks:
+            view = memoryview(chunk)
+            pos = 0
+            clen = len(view)
+            while pos < clen:
+                sub = view[pos : min(pos + step, clen)]
+                n = os.write(fd, sub)
+                require(n > 0, "SHORT_WRITE", f"zero-byte write for {leaf}")
+                hasher.update(sub[:n])
+                pos += n
+                total_written += n
+        os.fsync(fd)
+        os.close(fd)
+        fd = -1
+        os.replace(tmp_name, leaf, src_dir_fd=parent_fd, dst_dir_fd=parent_fd)
+        created = False
+        return total_written, hasher.hexdigest()
     except OSError as exc:
         raise SiliQwen4Error("ATOMIC_WRITE_FAILED", f"{leaf}: {exc}") from exc
     finally:
@@ -750,11 +815,20 @@ def compute_qwen4_8gb_budget(
     explicit_shadow_gdn: bool = False,
     ple_codec_id: int = CODEC_E8_PLE_OFFLINE,
     ple_hot_gpu_rows_frac: Fraction = Fraction(0, 1),
+    ple_mxfp8_proj: bool = False,
+    ple_gpu_cache_bytes: int = 0,
+    ple_effective_bytes: int | None = None,
+    qsa_indexer_mode: str = "fp8_uncomp",
 ) -> dict[str, Any]:
-    """Exact pure-int/Fraction 8 GiB VRAM + 31 GiB RAM budget verification for B1, B2, and B2-Max."""
+    """Exact pure-int/Fraction 8 GiB VRAM + 31 GiB RAM budget verification for B1, B2, and B2-Max.
+
+    Supports baseline FP8 uncompressed QSA indexer (7,040 B/tok) as well as SLQW4PLE
+    (MXFP8 PLE proj + GPU hot cache + compressed Host PLE) and Q5 QSA Indexer
+    (85 B/tok Block-4 D4+H64 unlocking 128K in 8 GiB VRAM, or 165 B/tok E8+H64, or tiered Host-KV).
+    """
     require(sku in SKU_NAME_TO_ID, "BAD_SKU", f"unknown sku {sku!r}, expected one of {tuple(SKU_NAME_TO_ID)}")
     require(
-        ple_codec_id in (CODEC_E8_PLE_OFFLINE, CODEC_D4_4D4_H64, CODEC_D4_4D4STAR_H64),
+        ple_codec_id in (CODEC_E8_PLE_OFFLINE, CODEC_D4_4D4_H64, CODEC_D4_4D4STAR_H64, CODEC_D4_SHIFT256_H64),
         "BAD_PLE_CODEC",
         f"unsupported ple_codec_id={ple_codec_id}",
     )
@@ -762,6 +836,13 @@ def compute_qwen4_8gb_budget(
         isinstance(ple_hot_gpu_rows_frac, Fraction) and Fraction(0, 1) <= ple_hot_gpu_rows_frac <= Fraction(1, 1),
         "BAD_PLE_HOT_FRAC",
         "ple_hot_gpu_rows_frac must be Fraction in [0, 1]",
+    )
+    require_exact_int(ple_gpu_cache_bytes, "BAD_PLE_GPU_CACHE", "ple_gpu_cache_bytes")
+    require(ple_gpu_cache_bytes >= 0, "BAD_PLE_GPU_CACHE", "ple_gpu_cache_bytes must be >= 0")
+    require(
+        qsa_indexer_mode in ("fp8_uncomp", "q5_d4_h64", "q5_e8_h64", "q5_tiered_host_kv"),
+        "BAD_QSA_MODE",
+        f"unsupported qsa_indexer_mode={qsa_indexer_mode!r}",
     )
     gp = QWEN4_GROUP_PARAMS
     if sku == "B1":
@@ -793,9 +874,9 @@ def compute_qwen4_8gb_budget(
         + gp["hyper_connection_mat"]
         + gp["qsa_full_attn_mat"]
         + gp["moe_shared_expert_mat"]
-        + gp["ple_overhead_mat"]
+        + (0 if ple_mxfp8_proj else gp["ple_overhead_mat"])
     )
-    mxfp8_gpu_params = gp["moe_router"] + gp["qsa_indexer_mat"]
+    mxfp8_gpu_params = gp["moe_router"] + gp["qsa_indexer_mat"] + (gp["ple_overhead_mat"] if ple_mxfp8_proj else 0)
     fp32_gpu_params = (
         gp["gdn_linear_attn_small"]
         + gp["hyper_connection_norm"]
@@ -810,35 +891,57 @@ def compute_qwen4_8gb_budget(
         + quant_bytes_exact(fp32_gpu_params, fp32_bpw)
     )
 
-    ple_total_bytes = quant_bytes_exact(gp["ple_ngram_table"], ple_bpw)
-    ple_hot_gpu_bytes = _ceil_div(
-        ple_total_bytes * ple_hot_gpu_rows_frac.numerator,
-        ple_hot_gpu_rows_frac.denominator,
-    )
-    ple_cpu_bytes = ple_total_bytes - ple_hot_gpu_bytes
+    if ple_effective_bytes is not None:
+        require_exact_int(ple_effective_bytes, "BAD_PLE_EFF_BYTES", "ple_effective_bytes")
+        require(ple_effective_bytes >= 0, "BAD_PLE_EFF_BYTES", "ple_effective_bytes must be >= 0")
+        ple_total_bytes = ple_effective_bytes
+    else:
+        ple_total_bytes = quant_bytes_exact(gp["ple_ngram_table"], ple_bpw)
+
+    if ple_gpu_cache_bytes > 0:
+        ple_hot_gpu_bytes = ple_gpu_cache_bytes
+        ple_cpu_bytes = ple_total_bytes
+    else:
+        ple_hot_gpu_bytes = _ceil_div(
+            ple_total_bytes * ple_hot_gpu_rows_frac.numerator,
+            ple_hot_gpu_rows_frac.denominator,
+        )
+        ple_cpu_bytes = ple_total_bytes - ple_hot_gpu_bytes
     gpu_weights_bytes = routed_vram_bytes + dense_gpu_bytes + ple_hot_gpu_bytes
     embed_cpu_bytes = quant_bytes_exact(gp["embed_tokens"], mxfp8_bpw)
     cpu_weights_bytes = ple_cpu_bytes + embed_cpu_bytes + routed_cpu_bytes
 
+    if qsa_indexer_mode == "fp8_uncomp":
+        kv_idx_bpt = NVFP4_KV_FP8_IDX_BYTES_PER_TOK  # 5760 KV + 1280 Idx = 7040 B/tok
+        qsa_const_bytes = 0
+        qsa_idx_bpt = 1280
+    elif qsa_indexer_mode == "q5_d4_h64":
+        kv_idx_bpt = 5760 + 85                       # 5845 B/tok
+        qsa_const_bytes = 7680                       # 3-tok rolling tail across 10 layers
+        qsa_idx_bpt = 85
+    elif qsa_indexer_mode == "q5_e8_h64":
+        kv_idx_bpt = 5760 + 165                      # 5925 B/tok
+        qsa_const_bytes = 7680
+        qsa_idx_bpt = 165
+    else:  # q5_tiered_host_kv
+        kv_idx_bpt = 85
+        qsa_const_bytes = 7680 + 2051 * 5760         # rolling tail + 11.27 MiB hot KV staging
+        qsa_idx_bpt = 85
+
     loop_delta = compute_sililoop_vram_delta(
         sililoop_layers, explicit_shadow_gdn=explicit_shadow_gdn
     )
-    vram_32k_bytes = (
+    fixed_vram = (
         gpu_weights_bytes
         + CUDA_CTX_OVERHEAD_BYTES
         + STATIC_SCRATCH_BYTES
         + CONSTANT_RECURRENT_BYTES
-        + 32768 * NVFP4_KV_FP8_IDX_BYTES_PER_TOK
+        + qsa_const_bytes
         + loop_delta["total_vram_delta_bytes"]
     )
-    vram_64k_bytes = (
-        gpu_weights_bytes
-        + CUDA_CTX_OVERHEAD_BYTES
-        + STATIC_SCRATCH_BYTES
-        + CONSTANT_RECURRENT_BYTES
-        + 65536 * NVFP4_KV_FP8_IDX_BYTES_PER_TOK
-        + loop_delta["total_vram_delta_bytes"]
-    )
+    vram_32k_bytes = fixed_vram + 32768 * kv_idx_bpt
+    vram_64k_bytes = fixed_vram + 65536 * kv_idx_bpt
+    vram_128k_bytes = fixed_vram + 131072 * kv_idx_bpt
 
     return {
         "sku": sku,
@@ -847,8 +950,11 @@ def compute_qwen4_8gb_budget(
         "routed_bpw": frac_to_decimal_str(routed_bpw, 4),
         "ple_codec": CODEC_ID_TO_NAME[ple_codec_id],
         "ple_bpw": frac_to_decimal_str(ple_bpw, 4),
+        "ple_mxfp8_proj": bool(ple_mxfp8_proj),
         "ple_hot_gpu_bytes": ple_hot_gpu_bytes,
         "ple_cpu_bytes": ple_cpu_bytes,
+        "qsa_indexer_mode": qsa_indexer_mode,
+        "qsa_indexer_bytes_per_tok": qsa_idx_bpt,
         "routed_vram_experts": vram_experts,
         "routed_cpu_experts": cpu_experts,
         "gpu_weights_bytes": gpu_weights_bytes,
@@ -859,11 +965,15 @@ def compute_qwen4_8gb_budget(
         "vram_total_32k_gib": frac_to_decimal_str(Fraction(vram_32k_bytes, GIB), 4),
         "vram_total_64k_bytes": vram_64k_bytes,
         "vram_total_64k_gib": frac_to_decimal_str(Fraction(vram_64k_bytes, GIB), 4),
+        "vram_total_128k_bytes": vram_128k_bytes,
+        "vram_total_128k_gib": frac_to_decimal_str(Fraction(vram_128k_bytes, GIB), 4),
         "vram_free_32k_mib": frac_to_decimal_str(Fraction(8 * GIB - vram_32k_bytes, MIB), 2),
         "vram_free_64k_mib": frac_to_decimal_str(Fraction(8 * GIB - vram_64k_bytes, MIB), 2),
+        "vram_free_128k_mib": frac_to_decimal_str(Fraction(8 * GIB - vram_128k_bytes, MIB), 2),
         "fits_7p5gib_weights": gpu_weights_bytes <= int(Fraction(15, 2) * GIB),
         "fits_8gib_32k": vram_32k_bytes <= 8 * GIB,
         "fits_8gib_64k": vram_64k_bytes <= 8 * GIB,
+        "fits_8gib_128k": vram_128k_bytes <= 8 * GIB,
         "fits_31gib_ram_with_8gib_os": cpu_weights_bytes <= 23 * GIB,
         "sililoop_delta_bytes": loop_delta["total_vram_delta_bytes"],
         "sililoop_under_60mb": loop_delta["under_60mb"],
@@ -1416,16 +1526,18 @@ def _fp8_lut_torch(device: Any) -> Any:
     return torch.tensor(safe_vals, dtype=torch.float64, device=device)
 
 
-def _quantize_pos_scales_to_fp8_torch(scales: Any) -> tuple[Any, Any]:
-    """Map positive float64 scales tensor to exact FP8 E4M3FN byte in [1..126] and float64 value."""
+def _quantize_pos_scales_to_fp8_torch(scales: Any, *, pos_lut: Any | None = None) -> tuple[Any, Any]:
+    """Map positive float scales tensor to exact FP8 E4M3FN byte in [1..126] and float value."""
     import torch
 
-    pos_lut = torch.tensor(
-        [fp8_e4m3fn_byte_to_float_py(b) for b in range(1, 127)],
-        dtype=torch.float64,
-        device=scales.device,
-    )
-    clamped = scales.to(torch.float64).clamp(min=2.0 ** -9, max=448.0)
+    dt = scales.dtype if scales.dtype in (torch.float32, torch.float64) else torch.float64
+    if pos_lut is None:
+        pos_lut = torch.tensor(
+            [fp8_e4m3fn_byte_to_float_py(b) for b in range(1, 127)],
+            dtype=dt,
+            device=scales.device,
+        )
+    clamped = scales.to(dt).clamp(min=2.0 ** -9, max=448.0)
     # Nearest neighbor on sorted 126-entry LUT (vectorized searchsorted)
     idx_hi = torch.searchsorted(pos_lut, clamped).clamp(min=0, max=125)
     idx_lo = (idx_hi - 1).clamp(min=0)
@@ -1475,10 +1587,14 @@ def _decode_e8_torch(x: Any) -> Any:
 def pack_tensor_torch(
     tensor: Any,
     codec_id: int,
+    *,
+    chunk_groups: int = 32768,
+    return_dq: bool = True,
+    work_dtype: str = "float64",
 ) -> tuple[bytes, Any, float, float]:
-    """Quantize & pack any PyTorch tensor using exact codec_id.
+    """Quantize & pack any PyTorch tensor using exact codec_id (chunked for bounded VRAM/RAM).
 
-    Returns (packed_bytes, dequantized_f32_tensor, sqnr_db_f64, max_lattice_rt_err).
+    Returns (packed_bytes, dequantized_f32_tensor_or_None, sqnr_db_f64, max_lattice_rt_err).
     """
     import torch
 
@@ -1486,237 +1602,281 @@ def pack_tensor_torch(
     if codec_id == CODEC_FP32_RAW:
         t32 = tensor.detach().to(device="cpu", dtype=torch.float32).contiguous()
         raw = bytes(t32.numpy().tobytes())
-        return raw, t32, 120.0, 0.0
+        return raw, (t32 if return_dq else None), 120.0, 0.0
 
     if codec_id == CODEC_INT64_RAW:
         t64 = tensor.detach().to(device="cpu", dtype=torch.int64).contiguous()
         raw = bytes(t64.numpy().tobytes())
-        return raw, t64, 120.0, 0.0
+        return raw, (t64 if return_dq else None), 120.0, 0.0
 
-    w64_orig = tensor.detach().to(dtype=torch.float64).contiguous()
-    flat = w64_orig.reshape(-1)
-    n_el = int(flat.numel())
-    dev = w64_orig.device
-
-    if codec_id == CODEC_MXFP8_G32:
-        require(n_el % CLIFF_MXFP8_GROUP == 0, "MXFP8_NEL", f"numel {n_el} not multiple of 32")
-        wg = flat.reshape(-1, 32)
-        amax = wg.abs().amax(dim=-1, keepdim=True)
-        e_exp = torch.where(
-            amax <= 0.0,
-            torch.zeros_like(amax),
-            torch.ceil(torch.log2(amax.clamp_min(1e-30) / 448.0)).clamp(min=-127.0, max=127.0),
-        )
-        ue8m0 = (e_exp.squeeze(-1).to(torch.int64) + 127).to(torch.uint8)
-        sc = torch.pow(2.0, e_exp)
-        scaled = wg / sc
-        # Vectorized FP8 E4M3FN encode via 126-entry positive table + sign bit
-        pos_lut = torch.tensor(
-            [fp8_e4m3fn_byte_to_float_py(b) for b in range(127)],
-            dtype=torch.float64,
-            device=dev,
-        )
-        abs_s = scaled.abs().clamp(max=448.0)
-        idx_hi = torch.searchsorted(pos_lut, abs_s).clamp(min=0, max=126)
-        idx_lo = (idx_hi - 1).clamp(min=0)
-        v_lo = pos_lut[idx_lo]
-        v_hi = pos_lut[idx_hi]
-        d_lo = abs_s - v_lo
-        d_hi = v_hi - abs_s
-        use_hi = (d_hi < d_lo) | ((d_hi == d_lo) & ((idx_hi & 1) == 0))
-        mag_idx = torch.where(use_hi, idx_hi, idx_lo).to(torch.uint8)
-        sign_bit = torch.where((scaled < 0.0) & (mag_idx > 0), torch.tensor(0x80, dtype=torch.uint8, device=dev), torch.tensor(0, dtype=torch.uint8, device=dev))
-        q_bytes = (mag_idx | sign_bit).to(torch.uint8)
-        dq_mag = pos_lut[mag_idx.to(torch.int64)]
-        dq = torch.where(scaled < 0.0, -dq_mag, dq_mag) * sc
-        # Pack per-group: 1 byte UE8M0 + 32 bytes E4M3FN = 33 B/group
-        packed = torch.cat((ue8m0.unsqueeze(-1), q_bytes), dim=-1).to(device="cpu").contiguous()
-        raw = bytes(packed.numpy().tobytes())
-        dq_f32 = dq.reshape(orig_shape).to(dtype=torch.float32)
-        sig = float((w64_orig ** 2).sum().item())
-        err = float(((w64_orig - dq.reshape(orig_shape)) ** 2).sum().item())
-        sqnr = 120.0 if (sig <= 0.0 or err <= 1e-30) else 10.0 * math.log10(sig / err)
-        return raw, dq_f32, sqnr, 0.0
-
-    if codec_id == CODEC_D4_4D4STAR_H64:
-        require(n_el % 128 == 0, "D4_15_NEL", f"numel {n_el} not multiple of 128")
-        rot = fwht_orth_torch(flat.reshape(-1, 64), 64).reshape(-1, 128)
-        n_grp = int(rot.shape[0])
-        shift = torch.tensor(_D4_15_SHIFT, dtype=torch.float64, device=dev)
-        rms = torch.sqrt((rot ** 2).mean(dim=-1)).clamp_min(1e-12)
-        best_mse = torch.full((n_grp,), float("inf"), dtype=torch.float64, device=dev)
-        best_sb = torch.ones((n_grp,), dtype=torch.uint8, device=dev)
-        best_codes = torch.zeros((n_grp, 32), dtype=torch.uint8, device=dev)
-        best_dec = torch.zeros_like(rot)
-        max_rt = 0.0
-
-        for mult in (0.55, 0.85, 1.20):
-            sb, sc = _quantize_pos_scales_to_fp8_torch(rms * mult)
-            y = (rot / sc.unsqueeze(-1)).reshape(n_grp, 32, 4)
-            c = _decode_dn_torch(y + shift)
-            in_v = (_decode_d4star_torch((c - shift) * 0.25).abs().amax(dim=-1) < 1e-9)
-            if not bool(in_v.all()):
-                lo = torch.zeros((n_grp, 32, 1), dtype=torch.float64, device=dev)
-                hi = torch.ones((n_grp, 32, 1), dtype=torch.float64, device=dev)
-                c_ok = torch.where(in_v.unsqueeze(-1), c, torch.zeros_like(c))
-                for _ in range(14):
-                    mid = 0.5 * (lo + hi)
-                    cm = _decode_dn_torch(mid * y + shift)
-                    ok = (_decode_d4star_torch((cm - shift) * 0.25).abs().amax(dim=-1) < 1e-9).unsqueeze(-1)
-                    need = (~in_v.unsqueeze(-1)) & ok
-                    c_ok = torch.where(need, cm, c_ok)
-                    lo = torch.where(ok, mid, lo)
-                    hi = torch.where(ok, hi, mid)
-                c = c_ok
-            ci = torch.round(c).to(torch.int64) & 3
-            flip = ci[..., 0] >= 2
-            ci = torch.where(flip.unsqueeze(-1), (ci + 2) & 3, ci)
-            codes = (
-                (ci[..., 0] & 1)
-                | ((ci[..., 1] & 3) << 1)
-                | ((ci[..., 2] & 3) << 3)
-                | (((ci[..., 3] >> 1) & 1) << 5)
-            ).to(torch.uint8)
-            # Verify bit-exact decode roundtrip
-            c_dec = _d4_15_decode_codes_torch(codes, shift)
-            rt = float((c - c_dec).abs().amax().item())
-            if rt > max_rt:
-                max_rt = rt
-            dec_rot = ((c_dec - shift) * sc.unsqueeze(-1).unsqueeze(-1)).reshape(n_grp, 128)
-            mse = ((rot - dec_rot) ** 2).sum(dim=-1)
-            better = mse < best_mse
-            best_mse = torch.where(better, mse, best_mse)
-            best_sb = torch.where(better, sb, best_sb)
-            best_codes = torch.where(better.unsqueeze(-1), codes, best_codes)
-            best_dec = torch.where(better.unsqueeze(-1), dec_rot, best_dec)
-
-        # Pack 32 x 6-bit codes -> 24 bytes + 1 scale byte = 25 B/group
-        c4 = best_codes.reshape(n_grp, 8, 4).to(torch.int32)
-        v24 = c4[..., 0] | (c4[..., 1] << 6) | (c4[..., 2] << 12) | (c4[..., 3] << 18)
-        b0 = (v24 & 0xFF).to(torch.uint8)
-        b1 = ((v24 >> 8) & 0xFF).to(torch.uint8)
-        b2 = ((v24 >> 16) & 0xFF).to(torch.uint8)
-        packed_codes = torch.stack((b0, b1, b2), dim=-1).reshape(n_grp, 24)
-        packed = torch.cat((best_sb.unsqueeze(-1), packed_codes), dim=-1).to(device="cpu").contiguous()
-        dq = fwht_orth_torch(best_dec.reshape(-1, 64), 64).reshape(orig_shape)
-        sig = float((w64_orig ** 2).sum().item())
-        err = float(((w64_orig - dq) ** 2).sum().item())
-        sqnr = 120.0 if (sig <= 0.0 or err <= 1e-30) else 10.0 * math.log10(sig / err)
-        return bytes(packed.numpy().tobytes()), dq.to(dtype=torch.float32), sqnr, max_rt
-
-    if codec_id == CODEC_D4_4D4_H64:
-        require(n_el % 64 == 0, "D4_20_NEL", f"numel {n_el} not multiple of 64")
-        rot = fwht_orth_torch(flat.reshape(-1, 64), 64)
-        n_grp = int(rot.shape[0])
-        shift = torch.tensor(_D4_20_SHIFT, dtype=torch.float64, device=dev)
-        rms = torch.sqrt((rot ** 2).mean(dim=-1)).clamp_min(1e-12)
-        best_mse = torch.full((n_grp,), float("inf"), dtype=torch.float64, device=dev)
-        best_sb = torch.ones((n_grp,), dtype=torch.uint8, device=dev)
-        best_codes = torch.zeros((n_grp, 16), dtype=torch.uint8, device=dev)
-        best_dec = torch.zeros_like(rot)
-        max_rt = 0.0
-
-        for mult in (0.45, 0.70, 1.05):
-            sb, sc = _quantize_pos_scales_to_fp8_torch(rms * mult)
-            y = (rot / sc.unsqueeze(-1)).reshape(n_grp, 16, 4)
-            c = _decode_dn_torch(y + shift)
-            in_v = (_decode_dn_torch((c - shift) * 0.25).abs().amax(dim=-1) < 1e-9)
-            if not bool(in_v.all()):
-                lo = torch.zeros((n_grp, 16, 1), dtype=torch.float64, device=dev)
-                hi = torch.ones((n_grp, 16, 1), dtype=torch.float64, device=dev)
-                c_ok = torch.where(in_v.unsqueeze(-1), c, torch.zeros_like(c))
-                for _ in range(14):
-                    mid = 0.5 * (lo + hi)
-                    cm = _decode_dn_torch(mid * y + shift)
-                    ok = (_decode_dn_torch((cm - shift) * 0.25).abs().amax(dim=-1) < 1e-9).unsqueeze(-1)
-                    need = (~in_v.unsqueeze(-1)) & ok
-                    c_ok = torch.where(need, cm, c_ok)
-                    lo = torch.where(ok, mid, lo)
-                    hi = torch.where(ok, hi, mid)
-                c = c_ok
-            ci = torch.round(c).to(torch.int64)
-            z3 = ci[..., 3]
-            z2 = ci[..., 2] + z3
-            z1 = ci[..., 1] + z2
-            z0 = torch.div(ci[..., 0] + z1, 2, rounding_mode="trunc")
-            codes = ((z0 & 3) | ((z1 & 3) << 2) | ((z2 & 3) << 4) | ((z3 & 3) << 6)).to(torch.uint8)
-            c_dec = _d4_20_decode_codes_torch(codes, shift)
-            rt = float((c - c_dec).abs().amax().item())
-            if rt > max_rt:
-                max_rt = rt
-            dec_rot = ((c_dec - shift) * sc.unsqueeze(-1).unsqueeze(-1)).reshape(n_grp, 64)
-            mse = ((rot - dec_rot) ** 2).sum(dim=-1)
-            better = mse < best_mse
-            best_mse = torch.where(better, mse, best_mse)
-            best_sb = torch.where(better, sb, best_sb)
-            best_codes = torch.where(better.unsqueeze(-1), codes, best_codes)
-            best_dec = torch.where(better.unsqueeze(-1), dec_rot, best_dec)
-
-        packed = torch.cat((best_sb.unsqueeze(-1), best_codes), dim=-1).to(device="cpu").contiguous()
-        dq = fwht_orth_torch(best_dec, 64).reshape(orig_shape)
-        sig = float((w64_orig ** 2).sum().item())
-        err = float(((w64_orig - dq) ** 2).sum().item())
-        sqnr = 120.0 if (sig <= 0.0 or err <= 1e-30) else 10.0 * math.log10(sig / err)
-        return bytes(packed.numpy().tobytes()), dq.to(dtype=torch.float32), sqnr, max_rt
-
+    require(work_dtype in ("float64", "float32"), "BAD_WORK_DTYPE", f"work_dtype={work_dtype!r}")
+    # E8 Voronoi modulo-16 boundary arithmetic requires float64 for exact 0.0 roundtrip
     if codec_id in (CODEC_E8_H64, CODEC_E8_PLE_OFFLINE):
-        require(n_el % 64 == 0, "E8_NEL", f"numel {n_el} not multiple of 64")
-        apply_h64 = codec_id == CODEC_E8_H64
-        rot = fwht_orth_torch(flat.reshape(-1, 64), 64) if apply_h64 else flat.reshape(-1, 64)
-        n_grp = int(rot.shape[0])
-        shift = torch.tensor(_E8_SHIFT, dtype=torch.float64, device=dev)
-        b_mat = torch.tensor(_E8_B, dtype=torch.float64, device=dev)
-        rms = torch.sqrt((rot ** 2).mean(dim=-1)).clamp_min(1e-12)
-        base = (2.0 * rms) / 16.0
-        best_mse = torch.full((n_grp,), float("inf"), dtype=torch.float64, device=dev)
-        best_sb = torch.ones((n_grp,), dtype=torch.uint8, device=dev)
-        best_nibs = torch.zeros((n_grp, 8, 8), dtype=torch.uint8, device=dev)
-        best_dec = torch.zeros_like(rot)
-        max_rt = 0.0
+        w_dt = torch.float64
+    else:
+        w_dt = torch.float64 if work_dtype == "float64" else torch.float32
+    flat_src = tensor.detach().reshape(-1)
+    n_el = int(flat_src.numel())
+    dev = flat_src.device
 
-        for mult in (1.6, 2.4, 3.4):
-            sb, sc = _quantize_pos_scales_to_fp8_torch(base * mult)
-            y = (rot / sc.unsqueeze(-1)).reshape(n_grp, 8, 8)
-            c = _decode_e8_torch(y + shift)
-            in_v = (_decode_e8_torch((c - shift) / 16.0).abs().amax(dim=-1) < 1e-9)
-            if not bool(in_v.all()):
-                lo = torch.zeros((n_grp, 8, 1), dtype=torch.float64, device=dev)
-                hi = torch.ones((n_grp, 8, 1), dtype=torch.float64, device=dev)
-                c_ok = torch.where(in_v.unsqueeze(-1), c, torch.zeros_like(c))
-                for _ in range(14):
-                    mid = 0.5 * (lo + hi)
-                    cm = _decode_e8_torch(mid * y + shift)
-                    ok = (_decode_e8_torch((cm - shift) / 16.0).abs().amax(dim=-1) < 1e-9).unsqueeze(-1)
-                    need = (~in_v.unsqueeze(-1)) & ok
-                    c_ok = torch.where(need, cm, c_ok)
-                    lo = torch.where(ok, mid, lo)
-                    hi = torch.where(ok, hi, mid)
-                c = c_ok
-            nibs = _e8_encode_points_torch(c)
-            c_dec = _e8_decode_nibbles_torch(nibs, b_mat, shift)
-            rt = float((c - c_dec).abs().amax().item())
-            if rt > max_rt:
-                max_rt = rt
-            dec_rot = ((c_dec - shift) * sc.unsqueeze(-1).unsqueeze(-1)).reshape(n_grp, 64)
-            mse = ((rot - dec_rot) ** 2).sum(dim=-1)
-            better = mse < best_mse
-            best_mse = torch.where(better, mse, best_mse)
-            best_sb = torch.where(better, sb, best_sb)
-            best_nibs = torch.where(better.unsqueeze(-1).unsqueeze(-1), nibs, best_nibs)
-            best_dec = torch.where(better.unsqueeze(-1), dec_rot, best_dec)
+    grp_size = 32 if codec_id == CODEC_MXFP8_G32 else (128 if codec_id == CODEC_D4_4D4STAR_H64 else 64)
+    require(n_el % grp_size == 0, "PACK_NEL_DIV", f"numel {n_el} not multiple of {grp_size} for codec {codec_id}")
+    n_total_grp = n_el // grp_size
+    cg = max(1, int(chunk_groups))
 
-        # Pack 8x8 nibbles -> 32 bytes + 1 scale byte = 33 B/group
-        lo_n = best_nibs[..., 0::2] & 15
-        hi_n = (best_nibs[..., 1::2] & 15) << 4
-        nib_bytes = (lo_n | hi_n).reshape(n_grp, 32).to(torch.uint8)
-        packed = torch.cat((best_sb.unsqueeze(-1), nib_bytes), dim=-1).to(device="cpu").contiguous()
-        dq = (fwht_orth_torch(best_dec, 64) if apply_h64 else best_dec).reshape(orig_shape)
-        sig = float((w64_orig ** 2).sum().item())
-        err = float(((w64_orig - dq) ** 2).sum().item())
-        sqnr = 120.0 if (sig <= 0.0 or err <= 1e-30) else 10.0 * math.log10(sig / err)
-        return bytes(packed.numpy().tobytes()), dq.to(dtype=torch.float32), sqnr, max_rt
+    # Precompute small constant LUTs once per tensor call
+    pos_lut_0_126 = torch.tensor(
+        [fp8_e4m3fn_byte_to_float_py(b) for b in range(127)], dtype=w_dt, device=dev
+    )
+    pos_lut_1_126 = pos_lut_0_126[1:127]
 
-    raise SiliQwen4Error("UNKNOWN_CODEC_ID", f"unknown codec_id={codec_id}")
+    cb_shift256 = None
+    cb_shift256_sq = None
+    if codec_id == CODEC_D4_SHIFT256_H64:
+        cb_vals = (-2.5, -1.5, -0.5, 0.5, 1.5, 2.5)
+        cb_pts = [
+            (a, b, c, d)
+            for a in cb_vals for b in cb_vals for c in cb_vals for d in cb_vals
+            if (int(round(a + b + c + d)) % 2 == 0) and (a * a + b * b + c * c + d * d <= 9.0 + 1e-9)
+        ]
+        require(len(cb_pts) == 256, "D4_SHIFT256_CB", f"expected 256, got {len(cb_pts)}")
+        cb_shift256 = torch.tensor(cb_pts, dtype=w_dt, device=dev)
+        cb_shift256_sq = (cb_shift256 * cb_shift256).sum(dim=-1)
+
+    b_mat_e8 = torch.tensor(_E8_B, dtype=w_dt, device=dev) if codec_id in (CODEC_E8_H64, CODEC_E8_PLE_OFFLINE) else None
+    shift_vec = None
+    if codec_id == CODEC_D4_4D4STAR_H64:
+        shift_vec = torch.tensor(_D4_15_SHIFT, dtype=w_dt, device=dev)
+    elif codec_id == CODEC_D4_4D4_H64:
+        shift_vec = torch.tensor(_D4_20_SHIFT, dtype=w_dt, device=dev)
+    elif codec_id in (CODEC_E8_H64, CODEC_E8_PLE_OFFLINE):
+        shift_vec = torch.tensor(_E8_SHIFT, dtype=w_dt, device=dev)
+
+    bpg = expected_packed_bytes([grp_size], codec_id)
+    packed_out = bytearray(n_total_grp * bpg)
+    dq_out = torch.empty((n_el,), dtype=torch.float32, device=dev) if return_dq else None
+    sig_sum = 0.0
+    err_sum = 0.0
+    max_rt = 0.0
+    rt_tol = 1e-5 if w_dt == torch.float32 else 1e-9
+
+    with torch.no_grad():
+        for g0 in range(0, n_total_grp, cg):
+            g1 = min(n_total_grp, g0 + cg)
+            n_grp = g1 - g0
+            e0 = g0 * grp_size
+            e1 = g1 * grp_size
+            w_chunk = flat_src[e0:e1].to(dtype=w_dt).contiguous()
+
+            if codec_id == CODEC_MXFP8_G32:
+                wg = w_chunk.reshape(n_grp, 32)
+                amax = wg.abs().amax(dim=-1, keepdim=True)
+                e_exp = torch.where(
+                    amax <= 0.0,
+                    torch.zeros_like(amax),
+                    torch.ceil(torch.log2(amax.clamp_min(1e-30) / 448.0)).clamp(min=-127.0, max=127.0),
+                )
+                ue8m0 = (e_exp.squeeze(-1).to(torch.int64) + 127).to(torch.uint8)
+                sc = torch.pow(2.0, e_exp)
+                scaled = wg / sc
+                abs_s = scaled.abs().clamp(max=448.0)
+                idx_hi = torch.searchsorted(pos_lut_0_126, abs_s).clamp(min=0, max=126)
+                idx_lo = (idx_hi - 1).clamp(min=0)
+                v_lo = pos_lut_0_126[idx_lo]
+                v_hi = pos_lut_0_126[idx_hi]
+                d_lo = abs_s - v_lo
+                d_hi = v_hi - abs_s
+                use_hi = (d_hi < d_lo) | ((d_hi == d_lo) & ((idx_hi & 1) == 0))
+                mag_idx = torch.where(use_hi, idx_hi, idx_lo).to(torch.uint8)
+                sign_bit = torch.where(
+                    (scaled < 0.0) & (mag_idx > 0),
+                    torch.tensor(0x80, dtype=torch.uint8, device=dev),
+                    torch.tensor(0, dtype=torch.uint8, device=dev),
+                )
+                q_bytes = (mag_idx | sign_bit).to(torch.uint8)
+                dq_mag = pos_lut_0_126[mag_idx.to(torch.int64)]
+                dq = (torch.where(scaled < 0.0, -dq_mag, dq_mag) * sc).reshape(-1)
+                packed_chunk = torch.cat((ue8m0.unsqueeze(-1), q_bytes), dim=-1).to(device="cpu").contiguous()
+
+            elif codec_id == CODEC_D4_4D4STAR_H64:
+                rot = fwht_orth_torch(w_chunk.reshape(-1, 64), 64).reshape(n_grp, 128)
+                rms = torch.sqrt((rot * rot).mean(dim=-1)).clamp_min(1e-12)
+                best_mse = torch.full((n_grp,), float("inf"), dtype=w_dt, device=dev)
+                best_sb = torch.ones((n_grp,), dtype=torch.uint8, device=dev)
+                best_codes = torch.zeros((n_grp, 32), dtype=torch.uint8, device=dev)
+                best_dec = torch.zeros_like(rot)
+                for mult in (0.55, 0.85, 1.20):
+                    sb, sc = _quantize_pos_scales_to_fp8_torch(rms * mult, pos_lut=pos_lut_1_126)
+                    y = (rot / sc.unsqueeze(-1)).reshape(n_grp, 32, 4)
+                    c = _decode_dn_torch(y + shift_vec)
+                    in_v = (_decode_d4star_torch((c - shift_vec) * 0.25).abs().amax(dim=-1) < rt_tol)
+                    if not bool(in_v.all()):
+                        lo = torch.zeros((n_grp, 32, 1), dtype=w_dt, device=dev)
+                        hi = torch.ones((n_grp, 32, 1), dtype=w_dt, device=dev)
+                        c_ok = torch.where(in_v.unsqueeze(-1), c, torch.zeros_like(c))
+                        for _ in range(14):
+                            mid = 0.5 * (lo + hi)
+                            cm = _decode_dn_torch(mid * y + shift_vec)
+                            ok = (_decode_d4star_torch((cm - shift_vec) * 0.25).abs().amax(dim=-1) < rt_tol).unsqueeze(-1)
+                            need = (~in_v.unsqueeze(-1)) & ok
+                            c_ok = torch.where(need, cm, c_ok)
+                            lo = torch.where(ok, mid, lo)
+                            hi = torch.where(ok, hi, mid)
+                        c = c_ok
+                    ci = torch.round(c).to(torch.int64) & 3
+                    flip = ci[..., 0] >= 2
+                    ci = torch.where(flip.unsqueeze(-1), (ci + 2) & 3, ci)
+                    codes = (
+                        (ci[..., 0] & 1)
+                        | ((ci[..., 1] & 3) << 1)
+                        | ((ci[..., 2] & 3) << 3)
+                        | (((ci[..., 3] >> 1) & 1) << 5)
+                    ).to(torch.uint8)
+                    c_dec = _d4_15_decode_codes_torch(codes, shift_vec)
+                    rt = float((c - c_dec).abs().amax().item())
+                    if rt > max_rt:
+                        max_rt = rt
+                    dec_rot = ((c_dec - shift_vec) * sc.unsqueeze(-1).unsqueeze(-1)).reshape(n_grp, 128)
+                    mse = ((rot - dec_rot) ** 2).sum(dim=-1)
+                    better = mse < best_mse
+                    best_mse = torch.where(better, mse, best_mse)
+                    best_sb = torch.where(better, sb, best_sb)
+                    best_codes = torch.where(better.unsqueeze(-1), codes, best_codes)
+                    best_dec = torch.where(better.unsqueeze(-1), dec_rot, best_dec)
+                c4 = best_codes.reshape(n_grp, 8, 4).to(torch.int32)
+                v24 = c4[..., 0] | (c4[..., 1] << 6) | (c4[..., 2] << 12) | (c4[..., 3] << 18)
+                b0 = (v24 & 0xFF).to(torch.uint8)
+                b1 = ((v24 >> 8) & 0xFF).to(torch.uint8)
+                b2 = ((v24 >> 16) & 0xFF).to(torch.uint8)
+                packed_codes = torch.stack((b0, b1, b2), dim=-1).reshape(n_grp, 24)
+                packed_chunk = torch.cat((best_sb.unsqueeze(-1), packed_codes), dim=-1).to(device="cpu").contiguous()
+                dq = fwht_orth_torch(best_dec.reshape(-1, 64), 64).reshape(-1)
+
+            elif codec_id == CODEC_D4_4D4_H64:
+                rot = fwht_orth_torch(w_chunk.reshape(n_grp, 64), 64)
+                rms = torch.sqrt((rot * rot).mean(dim=-1)).clamp_min(1e-12)
+                best_mse = torch.full((n_grp,), float("inf"), dtype=w_dt, device=dev)
+                best_sb = torch.ones((n_grp,), dtype=torch.uint8, device=dev)
+                best_codes = torch.zeros((n_grp, 16), dtype=torch.uint8, device=dev)
+                best_dec = torch.zeros_like(rot)
+                for mult in (0.45, 0.70, 1.05):
+                    sb, sc = _quantize_pos_scales_to_fp8_torch(rms * mult, pos_lut=pos_lut_1_126)
+                    y = (rot / sc.unsqueeze(-1)).reshape(n_grp, 16, 4)
+                    c = _decode_dn_torch(y + shift_vec)
+                    in_v = (_decode_dn_torch((c - shift_vec) * 0.25).abs().amax(dim=-1) < rt_tol)
+                    if not bool(in_v.all()):
+                        lo = torch.zeros((n_grp, 16, 1), dtype=w_dt, device=dev)
+                        hi = torch.ones((n_grp, 16, 1), dtype=w_dt, device=dev)
+                        c_ok = torch.where(in_v.unsqueeze(-1), c, torch.zeros_like(c))
+                        for _ in range(14):
+                            mid = 0.5 * (lo + hi)
+                            cm = _decode_dn_torch(mid * y + shift_vec)
+                            ok = (_decode_dn_torch((cm - shift_vec) * 0.25).abs().amax(dim=-1) < rt_tol).unsqueeze(-1)
+                            need = (~in_v.unsqueeze(-1)) & ok
+                            c_ok = torch.where(need, cm, c_ok)
+                            lo = torch.where(ok, mid, lo)
+                            hi = torch.where(ok, hi, mid)
+                        c = c_ok
+                    ci = torch.round(c).to(torch.int64)
+                    z3 = ci[..., 3]
+                    z2 = ci[..., 2] + z3
+                    z1 = ci[..., 1] + z2
+                    z0 = torch.div(ci[..., 0] + z1, 2, rounding_mode="trunc")
+                    codes = ((z0 & 3) | ((z1 & 3) << 2) | ((z2 & 3) << 4) | ((z3 & 3) << 6)).to(torch.uint8)
+                    c_dec = _d4_20_decode_codes_torch(codes, shift_vec)
+                    rt = float((c - c_dec).abs().amax().item())
+                    if rt > max_rt:
+                        max_rt = rt
+                    dec_rot = ((c_dec - shift_vec) * sc.unsqueeze(-1).unsqueeze(-1)).reshape(n_grp, 64)
+                    mse = ((rot - dec_rot) ** 2).sum(dim=-1)
+                    better = mse < best_mse
+                    best_mse = torch.where(better, mse, best_mse)
+                    best_sb = torch.where(better, sb, best_sb)
+                    best_codes = torch.where(better.unsqueeze(-1), codes, best_codes)
+                    best_dec = torch.where(better.unsqueeze(-1), dec_rot, best_dec)
+                packed_chunk = torch.cat((best_sb.unsqueeze(-1), best_codes), dim=-1).to(device="cpu").contiguous()
+                dq = fwht_orth_torch(best_dec, 64).reshape(-1)
+
+            elif codec_id == CODEC_D4_SHIFT256_H64:
+                rot = fwht_orth_torch(w_chunk.reshape(n_grp, 64), 64)
+                rms = torch.sqrt((rot * rot).mean(dim=-1)).clamp_min(1e-12)
+                best_mse = torch.full((n_grp,), float("inf"), dtype=w_dt, device=dev)
+                best_sb = torch.ones((n_grp,), dtype=torch.uint8, device=dev)
+                best_codes = torch.zeros((n_grp, 16), dtype=torch.uint8, device=dev)
+                best_dec = torch.zeros_like(rot)
+                for mult in (0.65, 0.85, 1.10):
+                    sb, sc = _quantize_pos_scales_to_fp8_torch(rms * mult, pos_lut=pos_lut_1_126)
+                    y = (rot / sc.unsqueeze(-1)).reshape(-1, 4)
+                    dists = (y * y).sum(dim=-1, keepdim=True) - 2.0 * (y @ cb_shift256.t()) + cb_shift256_sq.unsqueeze(0)
+                    codes = torch.argmin(dists, dim=-1).reshape(n_grp, 16).to(torch.uint8)
+                    dec_rot = (cb_shift256[codes.to(torch.int64)] * sc.unsqueeze(-1).unsqueeze(-1)).reshape(n_grp, 64)
+                    mse = ((rot - dec_rot) ** 2).sum(dim=-1)
+                    better = mse < best_mse
+                    best_mse = torch.where(better, mse, best_mse)
+                    best_sb = torch.where(better, sb, best_sb)
+                    best_codes = torch.where(better.unsqueeze(-1), codes, best_codes)
+                    best_dec = torch.where(better.unsqueeze(-1), dec_rot, best_dec)
+                packed_chunk = torch.cat((best_sb.unsqueeze(-1), best_codes), dim=-1).to(device="cpu").contiguous()
+                dq = fwht_orth_torch(best_dec, 64).reshape(-1)
+
+            elif codec_id in (CODEC_E8_H64, CODEC_E8_PLE_OFFLINE):
+                apply_h64 = codec_id == CODEC_E8_H64
+                rot = fwht_orth_torch(w_chunk.reshape(n_grp, 64), 64) if apply_h64 else w_chunk.reshape(n_grp, 64)
+                rms = torch.sqrt((rot * rot).mean(dim=-1)).clamp_min(1e-12)
+                base = (2.0 * rms) / 16.0
+                best_mse = torch.full((n_grp,), float("inf"), dtype=w_dt, device=dev)
+                best_sb = torch.ones((n_grp,), dtype=torch.uint8, device=dev)
+                best_nibs = torch.zeros((n_grp, 8, 8), dtype=torch.uint8, device=dev)
+                best_dec = torch.zeros_like(rot)
+                for mult in (1.6, 2.4, 3.4):
+                    sb, sc = _quantize_pos_scales_to_fp8_torch(base * mult, pos_lut=pos_lut_1_126)
+                    y = (rot / sc.unsqueeze(-1)).reshape(n_grp, 8, 8)
+                    c = _decode_e8_torch(y + shift_vec)
+                    in_v = (_decode_e8_torch((c - shift_vec) / 16.0).abs().amax(dim=-1) < rt_tol)
+                    if not bool(in_v.all()):
+                        lo = torch.zeros((n_grp, 8, 1), dtype=w_dt, device=dev)
+                        hi = torch.ones((n_grp, 8, 1), dtype=w_dt, device=dev)
+                        c_ok = torch.where(in_v.unsqueeze(-1), c, torch.zeros_like(c))
+                        for _ in range(14):
+                            mid = 0.5 * (lo + hi)
+                            cm = _decode_e8_torch(mid * y + shift_vec)
+                            ok = (_decode_e8_torch((cm - shift_vec) / 16.0).abs().amax(dim=-1) < rt_tol).unsqueeze(-1)
+                            need = (~in_v.unsqueeze(-1)) & ok
+                            c_ok = torch.where(need, cm, c_ok)
+                            lo = torch.where(ok, mid, lo)
+                            hi = torch.where(ok, hi, mid)
+                        c = c_ok
+                    nibs = _e8_encode_points_torch(c)
+                    c_dec = _e8_decode_nibbles_torch(nibs, b_mat_e8, shift_vec)
+                    rt = float((c - c_dec).abs().amax().item())
+                    if rt > max_rt:
+                        max_rt = rt
+                    dec_rot = ((c_dec - shift_vec) * sc.unsqueeze(-1).unsqueeze(-1)).reshape(n_grp, 64)
+                    mse = ((rot - dec_rot) ** 2).sum(dim=-1)
+                    better = mse < best_mse
+                    best_mse = torch.where(better, mse, best_mse)
+                    best_sb = torch.where(better, sb, best_sb)
+                    best_nibs = torch.where(better.unsqueeze(-1).unsqueeze(-1), nibs, best_nibs)
+                    best_dec = torch.where(better.unsqueeze(-1), dec_rot, best_dec)
+                lo_n = best_nibs[..., 0::2] & 15
+                hi_n = (best_nibs[..., 1::2] & 15) << 4
+                nib_bytes = (lo_n | hi_n).reshape(n_grp, 32).to(torch.uint8)
+                packed_chunk = torch.cat((best_sb.unsqueeze(-1), nib_bytes), dim=-1).to(device="cpu").contiguous()
+                dq = (fwht_orth_torch(best_dec, 64) if apply_h64 else best_dec).reshape(-1)
+            else:
+                raise SiliQwen4Error("UNKNOWN_CODEC_ID", f"unknown codec_id={codec_id}")
+
+            packed_out[g0 * bpg : g1 * bpg] = packed_chunk.numpy().tobytes()
+            w64_c = w_chunk.to(torch.float64)
+            dq64_c = dq.to(torch.float64)
+            sig_sum += float((w64_c * w64_c).sum().item())
+            diff_c = w64_c - dq64_c
+            err_sum += float((diff_c * diff_c).sum().item())
+            if dq_out is not None:
+                dq_out[e0:e1] = dq.to(dtype=torch.float32)
+
+    sqnr = 120.0 if (sig_sum <= 0.0 or err_sum <= 1e-30) else 10.0 * math.log10(sig_sum / err_sum)
+    return bytes(packed_out), (dq_out.reshape(orig_shape) if dq_out is not None else None), sqnr, max_rt
 
 
 def _d4_15_decode_codes_torch(codes: Any, shift: Any) -> Any:
@@ -1728,7 +1888,7 @@ def _d4_15_decode_codes_torch(codes: Any, shift: Any) -> Any:
     r2 = (ci >> 3) & 3
     r3_hi = (ci >> 5) & 1
     r3 = (r3_hi << 1) | ((r0 ^ r1 ^ r2) & 1)
-    c_mod = torch.stack((r0, r1, r2, r3), dim=-1).to(torch.float64)
+    c_mod = torch.stack((r0, r1, r2, r3), dim=-1).to(shift.dtype)
     q = _decode_d4star_torch((c_mod - shift) * 0.25)
     return c_mod - 4.0 * q
 
@@ -1741,7 +1901,7 @@ def _d4_20_decode_codes_torch(codes: Any, shift: Any) -> Any:
     k1 = (ci >> 2) & 3
     k2 = (ci >> 4) & 3
     k3 = (ci >> 6) & 3
-    c_mod = torch.stack((2 * k0 - k1, k1 - k2, k2 - k3, k3), dim=-1).to(torch.float64)
+    c_mod = torch.stack((2 * k0 - k1, k1 - k2, k2 - k3, k3), dim=-1).to(shift.dtype)
     q = _decode_dn_torch((c_mod - shift) * 0.25)
     return c_mod - 4.0 * q
 
@@ -1749,22 +1909,23 @@ def _d4_20_decode_codes_torch(codes: Any, shift: Any) -> Any:
 def _e8_encode_points_torch(c: Any) -> Any:
     import torch
 
+    dt = c.dtype
     z7 = torch.round(2.0 * c[..., 7]).to(torch.int64)
-    hz7 = 0.5 * z7.to(torch.float64)
+    hz7 = 0.5 * z7.to(dt)
     z6 = torch.round(c[..., 6] - hz7).to(torch.int64)
-    z5 = torch.round(c[..., 5] + z6.to(torch.float64) - hz7).to(torch.int64)
-    z4 = torch.round(c[..., 4] + z5.to(torch.float64) - hz7).to(torch.int64)
-    z3 = torch.round(c[..., 3] + z4.to(torch.float64) - hz7).to(torch.int64)
-    z2 = torch.round(c[..., 2] + z3.to(torch.float64) - hz7).to(torch.int64)
-    z1 = torch.round(c[..., 1] + z2.to(torch.float64) - hz7).to(torch.int64)
-    z0 = torch.round((c[..., 0] + z1.to(torch.float64) - hz7) * 0.5).to(torch.int64)
+    z5 = torch.round(c[..., 5] + z6.to(dt) - hz7).to(torch.int64)
+    z4 = torch.round(c[..., 4] + z5.to(dt) - hz7).to(torch.int64)
+    z3 = torch.round(c[..., 3] + z4.to(dt) - hz7).to(torch.int64)
+    z2 = torch.round(c[..., 2] + z3.to(dt) - hz7).to(torch.int64)
+    z1 = torch.round(c[..., 1] + z2.to(dt) - hz7).to(torch.int64)
+    z0 = torch.round((c[..., 0] + z1.to(dt) - hz7) * 0.5).to(torch.int64)
     return (torch.stack((z0, z1, z2, z3, z4, z5, z6, z7), dim=-1) & 15).to(torch.uint8)
 
 
 def _e8_decode_nibbles_torch(nibs: Any, b_mat: Any, shift: Any) -> Any:
     import torch
 
-    c_mod = torch.matmul(nibs.to(torch.float64), b_mat)
+    c_mod = torch.matmul(nibs.to(b_mat.dtype), b_mat)
     q = _decode_e8_torch((c_mod - shift) / 16.0)
     return c_mod - 16.0 * q
 
@@ -1830,6 +1991,21 @@ def unpack_tensor_torch(
         dec_rot = ((c_dec - shift) * sc.unsqueeze(-1).unsqueeze(-1)).reshape(n_grp, 64)
         return fwht_orth_torch(dec_rot, 64).reshape(shape_t).to(dtype=torch.float32)
 
+    if codec_id == CODEC_D4_SHIFT256_H64:
+        n_grp = n_el // 64
+        require(len(raw) == n_grp * 17, "D4_SHIFT256_UNPACK_LEN", f"{len(raw)} != {n_grp * 17}")
+        g = raw_u8.reshape(n_grp, 17)
+        sc = fp8_lut[g[:, 0].to(torch.int64)]
+        cb_vals = (-2.5, -1.5, -0.5, 0.5, 1.5, 2.5)
+        cb_pts = [
+            (a, b, c, d)
+            for a in cb_vals for b in cb_vals for c in cb_vals for d in cb_vals
+            if (int(round(a + b + c + d)) % 2 == 0) and (a * a + b * b + c * c + d * d <= 9.0 + 1e-9)
+        ]
+        cb = torch.tensor(cb_pts, dtype=torch.float64, device=dev)
+        dec_rot = (cb[g[:, 1:].to(torch.int64)] * sc.unsqueeze(-1).unsqueeze(-1)).reshape(n_grp, 64)
+        return fwht_orth_torch(dec_rot, 64).reshape(shape_t).to(dtype=torch.float32)
+
     if codec_id in (CODEC_E8_H64, CODEC_E8_PLE_OFFLINE):
         n_grp = n_el // 64
         require(len(raw) == n_grp * 33, "E8_UNPACK_LEN", f"{len(raw)} != {n_grp * 33}")
@@ -1862,8 +2038,8 @@ def expected_packed_bytes(shape: Sequence[int], codec_id: int) -> int:
     if codec_id == CODEC_D4_4D4STAR_H64:
         require(n_el % 128 == 0, "BAD_SHAPE_DIV", f"D4/4D4* requires numel%128==0, got {n_el}")
         return (n_el // 128) * 25
-    if codec_id == CODEC_D4_4D4_H64:
-        require(n_el % 64 == 0, "BAD_SHAPE_DIV", f"D4/4D4 requires numel%64==0, got {n_el}")
+    if codec_id in (CODEC_D4_4D4_H64, CODEC_D4_SHIFT256_H64):
+        require(n_el % 64 == 0, "BAD_SHAPE_DIV", f"D4 requires numel%64==0, got {n_el}")
         return (n_el // 64) * 17
     if codec_id in (CODEC_E8_H64, CODEC_E8_PLE_OFFLINE):
         require(n_el % 64 == 0, "BAD_SHAPE_DIV", f"E8 requires numel%64==0, got {n_el}")
@@ -2094,11 +2270,14 @@ def write_slqw4_archive(
         payload_sha256_bytes=payload_sha_digest,
     )
 
-    archive_bytes = b"".join([hdr, manifest_raw, b"\x00" * pad_len, *payload_chunks])
-    archive_sha256 = atomic_write_bytes_safe(out_path, archive_bytes)
+    write_chunks: list[bytes | bytearray | memoryview] = [hdr, manifest_raw]
+    if pad_len > 0:
+        write_chunks.append(b"\x00" * pad_len)
+    write_chunks.extend(payload_chunks)
+    archive_len, archive_sha256 = atomic_write_chunks_safe(out_path, write_chunks)
     return {
         "archive_path": str(out_path),
-        "archive_bytes": len(archive_bytes),
+        "archive_bytes": archive_len,
         "archive_sha256": archive_sha256,
         "payload_bytes": cur_off,
         "payload_crc32": payload_crc,
@@ -2209,7 +2388,17 @@ def verify_slqw4_archive(
                 rem -= len(chunk)
             require(t_crc == t_crc_exp, "SLQW4_TENSOR_CRC_MISMATCH", f"{tname}: 0x{t_crc:08x} != 0x{t_crc_exp:08x}")
             if residency == RESIDENCY_GPU:
-                gpu_bytes += t_nb
+                if (
+                    entry.get("group") == "moe_routed_experts"
+                    and hdr["routed_cpu_experts"] > 0
+                    and len(shape) >= 1
+                    and shape[0] == hdr["routed_vram_experts"] + hdr["routed_cpu_experts"]
+                ):
+                    hot_nb = (t_nb * hdr["routed_vram_experts"]) // shape[0]
+                    gpu_bytes += hot_nb
+                    cpu_bytes += t_nb - hot_nb
+                else:
+                    gpu_bytes += t_nb
             else:
                 cpu_bytes += t_nb
             expected_off += t_nb
