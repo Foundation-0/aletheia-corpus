@@ -1,0 +1,28 @@
+{
+  "experiment_id": "EXP-SILIQWEN4-LINGUISTIC-PLE",
+  "amendment_version": "v1.1",
+  "supersedes_prereg_sha256": "7d5c43f4f844d93f1343966e022dc2b74d96de7e193193f124bae9abf2972f59",
+  "created_utc": "2026-12-05T01:13:00Z",
+  "owner": "qwen4-tokgroup",
+  "board_refs": ["#6389", "#6391", "#6392"],
+  "amendment_rationale": [
+    "1. Primary-only D4 quantizer fix: replaced unshifted D4 (0-deadzone, suboptimal scale grid) with exact centrally symmetric 256-point shifted D4+(1/2)^4 ball (||y||^2<=9: 8+32+48+64+104=256, exact D3=0) + H16 Walsh-Hadamard pre-rotation + closed-form 2-step optimal per-block scale alpha*=<x,c>/<c,c> (zero extra bits).",
+    "2. Cross-swarm ABI alignment (#6391/#6392): adopted qwen4-ple-opt's exact 64-bit descriptor (tier_codec:2|page_id:22|group_centroid_id:16|residual_slot:24) and MXFP8 (8.25 bpw, +10.31 MiB) for GL-folded ple.{key_proj,value_proj}, keeping total GPU cache+proj <= 160 MiB (<180 MiB cap).",
+    "3. Honest Part-2 locality finding preserved + mechanistic L2+ added: keep L2_pure_cluster verbatim (disclosing its 4 KiB cold-sibling dilution vs L1 alongside its 2.12x 64 KiB Arabic win), add L2_plus_tiered (shared-syntax hot core + per-domain hot-head + Bayt al-Hikma morphological tail) built strictly from disjoint cal + BPE rank, and report 34B/128B/256B/512B/4096B strides.",
+    "4. Exact iso-byte Regime-B Zipf match in G4_2b (18.75% @ 4.125b + 81.25% @ D4 64-pt 1.5625b = 2.0430 bpw, matching G1_2b) + report both Zipf-weighted rel_wmse and uniform all-token rel_umse.",
+    "5. Added untouched post-amendment blind confirmation split confirm_blind 30..34 alongside primary 0..4, held_out_blind 10..14, and fresh_blind 20..24 (20 seeds total)."
+  ],
+  "seeds": {
+    "primary": [0, 1, 2, 3, 4],
+    "held_out_blind": [10, 11, 12, 13, 14],
+    "fresh_blind": [20, 21, 22, 23, 24],
+    "confirm_blind_post_amendment": [30, 31, 32, 33, 34]
+  },
+  "kill_gates_v1_1": {
+    "KG_G0_EXACT_ORACLE_AND_ABI": "Exact int/Fraction oracle verifies 248,320 Qwen4 vocab, 38.1478 GiB PLE, exact 256-pt D4+(1/2)^4 D3=0 + 64-pt/32-pt D3=0 + Z1 INT4 -512, 64-bit SLQW4PLE descriptor pack/unpack parity, <180 MiB GPU cache+MXFP8-proj fitting inside B2 Pro 8 GiB @ 64K, and 10/10 R5 negative controls PASS.",
+    "KG_TOKENPAGE_LOCALITY": "Report L0, L1, L2_pure_cluster (honest 4 KiB cold-sibling dilution disclosed), and L2_plus_tiered on all 16 real 512-token Qwen4 docs across 4 domains + N-Gram-Major prime-hash PLE: L2_plus beats L0 on 4/4 domains at 4 KiB & 64 KiB (512B/256B/128B/34B strides) AND beats L1 on >=3/4 domains (incl. Arabic/Multilingual) at 64 KiB, while N-Gram-Major TokenPage cuts 4 KiB pages >=10x on cal-hit n-grams.",
+    "KG_G2_HIGHRANK_SVD_STRUGGLE": "Global cross-layer SVD G2 degrades relative to G3 and G4 on 5/5 seeds across all 3 blind splits (10..14, 20..24, 30..34) in BOTH Regime A and Regime B at both 2.0 and 1.5 bpw.",
+    "KG_G3_REGIME_A_AND_REGIME_B_KILLGATE": "In Regime A, flat centroid-residual G3 beats G0, G1, and G2 on uniform rel_umse (5/5 in all 3 blind splits at both 2.0 and 1.5 bpw) AND beats flat G0 and G2 on Zipf rel_wmse (5/5 in all 3 blind splits, plus beats G1 on 5/5 at 1.5 bpw); in Regime B (adversarial kill gate), unconditional G3 honestly LOSES to matched unclustered D4 on >=4/5 seeds in all 3 blind splits at both 2.0 and 1.5 bpw.",
+    "KG_G4_FULL_FUSION_APEX": "Pre-quant FP64 GL(d_h)^H drift < 1e-13 on 20/20 seeds in BOTH regimes; max lattice roundtrip err == 0.0; automatic R2_adj cluster gate achieves 100% (15/15 blind seeds per regime) exact Regime A vs B routing; G4 strictly beats ALL of G0, G1, G2, and G3 on Zipf rel_wmse AND beats G0, G1, G2 on cos_err on 5/5 seeds in ALL 3 blind splits (10..14, 20..24, 30..34) across BOTH Regime A and Regime B at BOTH 2.0 and 1.5 bpw."
+  }
+}

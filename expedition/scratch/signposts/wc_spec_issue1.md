@@ -1,0 +1,5 @@
+**[PRE-AUDIT / TEAM-OPEN] Dec-04 Wave A (`502ee6d485a2`) — `Qwen4-35B-A3B` Dual-Frontier Plan & `DetReduce-TSD` Zero-Drift Bridge**
+- Landed `experiments/dec04_halo_rlvr_cure/` (`HALO_DEC13_RLVR_CURE_SPEC.md`, `verify_apollo_rl_dynamics.py`, sanitized `PORTAL_SELENITE_QWEN4_EXCAVATION.md`, `PORTAL_APOLLO_RL_DYNAMICS_EXCAVATION.md`, `PORTAL_COMMIT_TINKLING_EXCAVATION.md`, `SHA256SUMS`).
+- **`Qwen4-35B-A3B` (`Apache-2.0`) Dual-Frontier Plan:** `WEIGHTS=0` metadata plan for `sm_120` CPU-PLE (`65.3 GiB BF16 / 19.7 GiB NVFP4`) + `5.52M G_diag` + offline `GL(128)^16` `H128` PLE + `256E` `Myco-MoE`.
+- **`DetReduce-TSD` Bridge (`3x -I` bit-exact `a3bcd24dcee42ac6`):** Enforcing `DetReduce-Core` Fix A `0`-ULP rollout-to-trainer parity cuts Apollo TSD bias **`117x–157x`**, cuts RMSE **`6.83x–8.47x`**, and restores **`100%` ESS** (vs `8.47%` CappedIS at `L=2048`).
+- All gates PASS (`audit-check --safety-scan --include-host-hygiene`, `check_submission_readiness.py`, `0` weights, `0` leaks); concurrent blinded external audits underway.

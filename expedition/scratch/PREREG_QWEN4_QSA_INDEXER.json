@@ -1,0 +1,117 @@
+{
+  "experiment_id": "EXP-SILIQWEN4-QSA-INDEXER",
+  "created_utc": "2026-12-05T00:52:00Z",
+  "owner": "qwen4-qsa-opt",
+  "board_ref": "#6384 + #6385",
+  "governance": {
+    "cpu_only": true,
+    "cuda_visible_devices": "",
+    "weights_downloaded": 0,
+    "h4_zero_claude": true,
+    "pythondontwritebytecode": 1,
+    "bare_asserts_allowed": 0,
+    "parity_modes": ["-I -B", "-I -O -B", "-I -B -W error"],
+    "zero_peeking_rule": "All quantization scales, D3/D2/D1 adaptive refresh thresholds, and Q4 tiny-calibration parameters selected strictly on primary seeds 0..4 ONLY; frozen verbatim and evaluated ONCE on held_out_blind 10..14 and fresh_blind 20..24."
+  },
+  "seeds": {
+    "primary": [0, 1, 2, 3, 4],
+    "held_out_blind": [10, 11, 12, 13, 14],
+    "fresh_blind": [20, 21, 22, 23, 24]
+  },
+  "exact_upstream_qsa_anatomy": {
+    "source_repo": "Qwen/Qwen4-35B-A3B",
+    "source_code_refs": [
+      "scratch/qwen4_meta/config.json",
+      "scratch/qwen4_meta/tensor_shapes_exact.json",
+      "scratch/qwen4_meta/qwen4_fp8_config.json",
+      "transformers/models/qwen4_exp/modeling_qwen4_exp.py (L160-184, L650-792, L857-915)",
+      "vllm/models/qwen4_exp/nvidia/indexer_qsa.py"
+    ],
+    "num_hidden_layers": 40,
+    "qsa_layer_indices": [3, 7, 11, 15, 19, 23, 27, 31, 35, 39],
+    "num_qsa_layers": 10,
+    "mtp_qsa_layers": 1,
+    "main_attention": {
+      "num_attention_heads": 16,
+      "num_key_value_heads": 2,
+      "head_dim": 256,
+      "rotary_dim": 64,
+      "partial_rotary_factor": 0.25,
+      "rope_theta": 10000000,
+      "mrope_section": [11, 11, 10],
+      "mrope_interleaved": true,
+      "output_gate_type": "sigmoid"
+    },
+    "mqa_indexer": {
+      "indexer_n_heads": 4,
+      "indexer_kv_heads": 1,
+      "indexer_head_dim": 128,
+      "indexer_rotary_dim": 64,
+      "indexer_compress_ratio": 4,
+      "indexer_budget_tokens": 2048,
+      "indexer_block_topk": 512,
+      "max_selected_tokens": 2051,
+      "projection_shape": [640, 2048],
+      "layernorm_type": "Qwen4ExpTextRMSNorm ((1.0 + w) in FP32, eps=1e-6)",
+      "key_pipeline": "pool_mean_fp32(4 tokens) -> cast -> k_layernorm -> apply_rotary_pos_emb(pos=4*block_idx)",
+      "scoring_formula": "sum_{h=0}^{3} ReLU(dot(q_h, k_blk[b])) / sqrt(128) (weight-free across heads)",
+      "params_10l_exact": 13109760,
+      "params_mtp_exact": 1310976
+    }
+  },
+  "benchmark_protocol": {
+    "scope_disclosure": "Controlled CPU benchmark executing exact Qwen4ExpTextQSAIndexer scoring formula (H_idx=4, kv_heads=1, d_idx=128, rotary_dim=64, compress_ratio=4, GemmaRMSNorm, ReLU head sum / sqrt(128)) + downstream GQA attention on synthetic long-context multi-needle + distractor-cluster + curved-reasoning + topic-shift trajectories (CS-04 compliant; WEIGHTS=0, not pretrained 35B weights).",
+    "context_lengths": [1024, 2048, 4096],
+    "primary_decode_horizon": {
+      "T_ctx": 4096,
+      "n_blocks": 1024,
+      "block_topk": 64,
+      "sparsity_ratio_exact": "64/1024 = 1/16 = 6.25% (matches Qwen4 2048/32768 at 32K)",
+      "decode_steps": 48,
+      "n_needles_per_query": 6,
+      "n_distractor_clusters": 16,
+      "splitk_perturbations": 20
+    },
+    "high_noise_stress_control": true,
+    "post_rope_jerk_ablation": true
+  },
+  "arms": {
+    "Q0": [
+      "Q0_fp32_exact",
+      "Q0_bf16_splitk",
+      "Q0_fp16_splitk",
+      "Q0_fp8_e4m3_comp4",
+      "Q0_z1_scalar_4125bpw",
+      "Q0_z1_scalar_2125bpw"
+    ],
+    "Q1": ["Q1_detreduce_fix_a_int64"],
+    "Q2": ["Q2_d4_4d4_h64_2125bpw", "Q2_e8_16e8_h64_4125bpw"],
+    "Q3": [
+      "Q3_fixed_stride",
+      "Q3_d1_vel",
+      "Q3_d2_acc",
+      "Q3_d3_raw",
+      "Q3_d3_ema_pre_rope",
+      "Q3_d3_ema_post_rope_ablation"
+    ],
+    "Q4": [
+      "Q4a_zeroshot_snowflake_b055",
+      "Q4b_zeroshot_cataglyphis_ring",
+      "Q4c_zeroshot_asym_bg_centroid",
+      "Q4d_tinycal_cataglyphis_snowflake"
+    ],
+    "Q5": ["Q5_dropin_d4_2125bpw", "Q5_dropin_e8_4125bpw"]
+  },
+  "kill_gates": {
+    "KG_Q0_BASELINE": "Both blind splits (10..14, 20..24): Q0_fp32_exact needle_recall >= 0.90 mean and attn_l2_vs_dense <= 0.05; naive BF16/FP16 split-K perturbation exhibits nonzero Top-K boundary flips (> 0% flip rate on >= 4/5 seeds).",
+    "KG_Q1_FIXA_ZERO_ULP": "Both blind splits: Q1_detreduce_fix_a_int64 achieves 1/20 unique Top-K sets (0.0% flip rate, 0 ULP max score diff across all 20 split-K/perm/batch orders on 5/5 seeds) with |delta_needle_recall| <= 0.001 vs Q0_fp32_exact.",
+    "KG_Q2_LATTICE_KEYS": "Exact 0.0 bit-exact pack/unpack round-trip and exact 0/1 Fraction D^3=0 cubic cancellation for D4/4D4 and E8 vs Z1 INT4 (-512 != 0). Both blind splits: Q2_d4_4d4_h64_2125bpw beats matched-bpw Q0_z1_scalar_2125bpw on key MSE, needle recall, and attn_l2 on >= 4/5 seeds; Q2_e8_16e8_h64_4125bpw beats Q0_z1_scalar_4125bpw on key MSE on >= 4/5 seeds with >= 98% recall retention; exact int/Fraction budget confirms B2 Pro 128K VRAM fit (+44.36 MiB free).",
+    "KG_Q3_D3_ADAPTIVE_CACHE": "Iso-scan budget thresholds frozen from primary 0..4 ONLY (~25-35% full scans = 2.8x-4.0x reduction). Both blind splits: Q3_d3_ema_pre_rope strictly beats Q3_fixed_stride AND Q3_d1_vel on needle recall and attn_l2 on >= 4/5 seeds at matched scan rate (within +/-0.05). Honest reporting of Q3_d2_acc, Q3_d3_raw, high-noise stress wall, and post-RoPE ablation.",
+    "KG_Q4_NON_EUCLIDEAN_HONEST_SPLIT": "Honest zero-shot vs tiny-cal split on both blind splits: explicitly mark KILL_ZERO_SHOT if Q4a/Q4b degrades pretrained MQA dot-product recall or attn_l2 vs Q0_fp32_exact; independently grade Q4c zero-shot asym-BG and Q4d tiny-cal (fit ONLY on primary 0..4 cal split) on hard distractor-cluster needles (>= 4/5 seeds win on both blind splits for PASS).",
+    "KG_Q5_DROPIN_SYNTHESIS": "Both blind splits: zero-retrain drop-in Q5 (Q1+Q2+Q3) achieves 1/20 unique Top-K sets (0.0% flips on 5/5 seeds), >= 2.5x full-scan reduction, >= 3.76x indexer VRAM reduction vs comp-FP8 (15.06x vs B2 Pro baseline, 30.12x vs upstream BF16), and < 1.0% (< 0.010) mean attention output rel-L2 error vs Q0_fp32_exact (or report honest CONDITIONAL if 1-2% and KILL if >= 2%)."
+  },
+  "decision_rule": {
+    "Q1_Q2_Q3_Q5_DROPIN": "GO_MERGE_SLQW_V4 if KG_Q0..KG_Q3 & KG_Q5 PASS on both blind splits; CONDITIONAL if Q5 attn_l2 is 1%-2% (recommend Q5-E8-4b or tighter D3 budget); KILL if Q5 fails stability or >= 2% attn error.",
+    "Q4_NON_EUCLIDEAN": "Zero-retrain Q4a/Q4b gated independently; tiny-cal Q4d gated strictly as optional Brev micro-calibration add-on, never required for zero-retrain drop-in."
+  }
+}

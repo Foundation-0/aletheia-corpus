@@ -13,9 +13,9 @@
 >   - **Nebius (`$25` AI Cloud + `~$117.98` TF standby):** `$25` AI Cloud reserved strictly for **`B300` Blackwell hardware**; TF held strictly as standby overflow only if Tier-1 subscriptions exhaust.
 >   - **Modal (`H200`):** Custom Triton / LoRA / `CISPO`+`G10_BBP` training & `compare.py` sweeps.
 
-- **Last Updated (UTC):** `2026-12-04`
+- **Last Updated (UTC):** `2026-12-05`
 - **Verified Credential Directory (`chabi`):** `$HOME/Documents/aletheia/setup/chabi/` (`$HOME/chabi/` does not exist on disk).
-- **Present Opaque Provider Filenames (`chabi/`):** `b10.txt` (Baseten), `brev.txt`, `brev.odt` (NVIDIA Brev), `firecrawl.txt`, `firecrawl.odt`, `meta.txt` (Meta Model API), `meta.odt`, `nebius.txt`, `nebius.odt`, `openrouter.txt`, `openrouter.odt`, `scaledown` (ODT).
+- **Present Opaque Provider Filenames (`chabi/`):** `b10.txt` (Baseten), `brev.txt`, `brev.odt` (NVIDIA Brev), `firecrawl.txt`, `firecrawl.odt`, **`halo.txt` (`chmod 600`), `halo.odt`** (White Circle HALO), `meta.txt` (Meta Model API), `meta.odt`, `nebius.txt`, `nebius.odt`, `openrouter.txt`, `openrouter.odt`, `scaledown` (ODT), `tavily.txt` (`chmod 600`), `tavily.odt`.
 
 ---
 
@@ -34,9 +34,10 @@
 | **Firecrawl (`v2`)** | **`11,400 cr` (`$0` Research/Gov)** | `ACTIVE` | **`2027-01-03`** *(cycle; `/extract` `2026-12-10`)* | `$HOME/Documents/aletheia/setup/chabi/firecrawl.txt` | `firecrawl` track: Alexandria discovery, `/v2/parse` PDF blocks, post-cutoff Lean/math |
 | **Mistral** | **`$100.00 + 2 mo Pro`** | `ACTIVE` | `2mo-pro` | Pending local drop | `opt-mistral`, `ft-mistral` evals + Vibe coding/chat Pro |
 | **Lovable** | **`100 cr`** | `ACTIVE` | `none` | Web workspace | `lovable` track: public interactive competition writeup & telemetry UI |
+| **White Circle HALO API** | **`$500.00` remaining** *(`500,000,000` micros promo pool; `total_micros=0`, `message.count=1` via live `GET /api/usage`)* | `ACTIVE (LIVE VERIFIED, chmod 600)` | `2026-12-10 22:59 UTC` *(HALO comp)* / `2026-12-13` *(Showcase)* | `$HOME/Documents/aletheia/setup/chabi/halo.txt` | **Policy Guardrail & GRPO Reward API (`us.whitecircle.com`, `whitecircle-version: 2026-06-01`, `tools/halo_client.py`):** Flagship #1 `WhiteCircleScorer` / `PacedWhiteCircleGate` (`<=5 ev/s`) + Co-Entry #2 Zone-B PDF/VLM policy gate (`0` Claude models `H4`) |
 | **HuggingFace** | **`150 cr`** | `PENDING` | `none` | `$HOME/.hf-cli` / `hf` CLI | `opt-hf`, `ft-hf`: HF Jobs (`RTX 6000 PRO` `$2.75/hr`, `H200` `$5/hr`) & writeup Spaces |
 
-*(Additional HALO Portal 374 grants referenced in `scratch/PORTAL_374_WHITECIRCLE_HALO.md`: White Circle `$500`, OpenAI `$100`, Tavily `50,000 cr` [pending]. NVIDIA Brev `$100` is now live CLI-verified in Section 4.)*
+*(Additional HALO Portal 374 grants referenced in `scratch/PORTAL_374_WHITECIRCLE_HALO.md`: OpenAI `$100` [pending]. White Circle `$500` [Section 8], Tavily `51,000 cr` [Section 7], and NVIDIA Brev `$100` [Section 4] are all live verified.)*
 
 ---
 
@@ -142,3 +143,17 @@
   - **Meta API (`$93.37` remaining, EXPIRES `2026-12-09 15:00 PST` $\to$ HARD CAP `<=$28.00`, HARD STOP Dec 8, `$65.37` intentionally lapsed):** Decoupled `#2b` `M4-Lite` (`3,200–4,000` leakage-free rows + `>=600` benign samples, max `0.5` eng-day, zero `#1` critical-path bleed).
   - **Nebius (`$117.98` Token Factory + `$25.00` untouched AI Cloud $\to$ `$0.00` committed):** Standby; unusable for raw PTX/SASS verification.
   - **OpenRouter (`$15.00`):** Reserved strictly for `top_logprobs` tomography & `mistral-ocr`.
+
+---
+
+## 8. White Circle HALO API (`$500.00`) Zero-Secret Setup & Live Endpoints (`2026-12-05 UTC`)
+
+- **White Circle HALO API: `$500.00` LIVE (`chmod 600`, `tools/halo_client.py`):**
+  - **Credential Hardening & Zero-Leak Client:** Canonical key file `$HOME/Documents/aletheia/setup/chabi/halo.txt` (`39 B`, verified `-rw-------` / `chmod 600`; companion `$HOME/Documents/aletheia/setup/chabi/halo.odt` `8,972 B` untouched/never parsed). Reusable pure-Python-3-stdlib client `$HOME/Projects/expedition/tools/halo_client.py` (`sha256: 77987612cf0d91d274baeb0d2ed4baf2e8f896d6cff99c7dc76019600e0970d5`, `0` bare `assert`s, `O_RDONLY|O_NOFOLLOW|O_NONBLOCK` + `utf-8-sig` in-memory read, `3x -I` bit-exact selftest `8/8 PASS` `ad4038e535572828...`, `aletheia audit-check` `PASS` with `0` secrets/leaks/host paths).
+  - **Live Auth, Endpoints & Balance (`$0.000000` Probe Spend):**
+    - Base URL: **`https://us.whitecircle.com`** with `Authorization: Bearer <in-memory>` + `whitecircle-version: 2026-06-01` (`https://eu.whitecircle.com` returns `401 Invalid API key`, confirming US workspace).
+    - `GET /api/usage?period=30` -> **`HTTP 200 OK`** (`from: 2026-11-06`, `to: 2026-12-05`, `total_micros: 0`, `message.count: 1`, `artifact/tool/agent/function/reasoning: 0`; `$500.00 = 500,000,000 micros` remaining).
+    - `GET /api/policy/list` -> **`HTTP 200 OK`** (`1` active prod input policy `prompt-injection`, `id: 7a0a874e-a3e8-44d1-8614-b793ac95d3ea`, `role_list: ["user"]`, `event_selector_list: [message.content, message.delta, artifact(text), artifact(image)]`); `GET /api/metric/list` -> **`HTTP 200 OK`** (`[]`); `GET /api/condition/list` -> **`HTTP 200 OK`** (`1` active condition `Default`, `id: 0fcc4ba2-f80a-419b-9b9c-9f34894c93cd`, `environment_ids: ["23ef9924-f657-4a65-a67d-08a0593e4207"]`, `policy_ids: []`).
+    - `GET /v1/models` -> **`HTTP 404`** — confirming White Circle's `$500` API is **strictly the Policy/Guardrail Verification API** (`/api/event`, `/api/events`, `/api/artifact`, `/api/policy/*`, `/api/metric/*`, `/api/condition/*`, `/api/runs/{id}/graph`, `/api/usage`, `/api/user/*`), **NOT** a hosted LLM inference gateway.
+  - **Rates, Limits & Operational Catch:** Costs (`total_micros`, `*.cost_micros`) are billed in millionths of `1 USD` (`1 USD = 1,000,000 micros`; `artifact.video` & `artifact.website` counted, not billed; unit rates live inside workspace account settings per `whitecircle.com/terms`). Promo projects enforce **`~5 Events/sec`** across all keys (`POST /api/events` max `50` events/req; burst overruns return `HTTP 200` with per-event `status: "failed"` `#327`), handled deterministically by `tools/halo_client.py` `TokenBucketLimiter` + `parse_events_rate_limit(x-ratelimit-events-*)`. **Catch:** `Default` condition currently has `policy_ids: []`, so `POST /api/events` requires attaching policies via `create-whitecircle-policies` / `POST /api/condition/update` or passing `inline_policies`.
+  - **Hard `H4` Zero-Claude Model Matrix (`whitecircle/halo@competition` `v1.3.0`, `0` Claude models):** `Gemma 4` (`google/gemma-4-26B-A4B-it`, `Gemma-4-31B-it` — Flagship #1), `Qwen4 / Qwen3.8-Flash-Next & Qwen3.5/3.6/3` (`Qwen/Qwen4-35B-A3B`, `Qwen/Qwen3.5-35B-A3B`), `Meta Muse Glimmer & Muse Spark Open` (`meta-models/Muse-Glimmer-30B` — Co-Entry #2 pre-Dec-9), `NVIDIA Nemotron-H` (`3.5-Super-VL`, `Lightning-30B-A3B`), `Inkling-2 / Inkling-2-Mini`, `DeepSeek-V4`, `GLM-4.7-Flash / GLM-5.3-Flash`, `GPT-OSS`, and `Mistral Small 4 / Ministral 3`. Receipt: `$HOME/Projects/expedition/scratch/HALO_500_SETUP_RECEIPT.md`.

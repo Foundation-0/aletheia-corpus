@@ -1,0 +1,994 @@
+#!/usr/bin/env python3
+"""Zero-secret White Circle HALO REST API client for Aletheia & Expedition workflows.
+
+Reads the White Circle API key strictly in-memory from
+``$HOME/Documents/aletheia/setup/chabi/halo.txt`` via ``os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK``
+and ``encoding="utf-8-sig"``, authenticates via ``Authorization: Bearer`` and
+``whitecircle-version: 2026-06-01`` headers, and enforces zero secret printing/logging,
+``H4`` zero-Claude model discipline, ``#327`` token-bucket event pacing (``<= 5 events/s``
+promo tier default), and ``#322`` assistant tool-call schema guards.
+
+Note: White Circle's ``$500`` API (``https://us.whitecircle.com`` / ``https://eu.whitecircle.com``)
+is a Policy/Guardrail Verification API (``/api/usage``, ``/api/policy/*``, ``/api/metric/*``,
+``/api/condition/*``, ``/api/event``, ``/api/events``, ``/api/runs/*/graph``), NOT an LLM
+chat-completion gateway (``GET /v1/models`` returns HTTP 404). Non-Claude model families for
+HALO ``v1.3.0`` post-training & optimization are tracked explicitly under ``H4``.
+
+Stdlib-only, zero bare asserts, safe under ``python3 -I -B / -I -O -B / -I -B -W error``.
+"""
+from __future__ import annotations
+
+import argparse
+from dataclasses import dataclass
+from datetime import date
+import json
+import math
+import os
+from pathlib import Path
+import re
+import stat
+import sys
+import tempfile
+import threading
+import time
+from typing import Any, Callable, Mapping, Sequence
+import urllib.error
+import urllib.parse
+import urllib.request
+
+API_VERSION = "2026-06-01"
+API_VERSION_HEADER = "whitecircle-version"
+REGION_BASE_URLS: dict[str, str] = {
+    "us": "https://us.whitecircle.com",
+    "eu": "https://eu.whitecircle.com",
+}
+DEFAULT_KEY_FILE = Path.home() / "Documents" / "aletheia" / "setup" / "chabi" / "halo.txt"
+DEFAULT_PROMO_BUDGET_USD = 500.0
+DEFAULT_PROMO_BUDGET_MICROS = 500_000_000
+MAX_EVENTS_PER_REQUEST = 50
+DEFAULT_MAX_EVENTS_PER_SEC = 5.0
+
+# Prefix regex used strictly for defensive redaction (matches real keys >= 10 chars,
+# never touches placeholder strings like `wc-...` in documentation).
+_KEY_PATTERN = re.compile(r"\bwc(?:eu)?(?:_ag_|-)[A-Za-z0-9_-]{6,}")
+_BEARER_PATTERN = re.compile(r"(?i)(Authorization\s*:\s*Bearer\s+)(\S+)")
+
+# Verified from whitecircle/halo@competition (v1.3.0) human-docs/models.md & supported-matrix.md.
+# Strict H4: ZERO Anthropic / Claude models allowed or present.
+HALO_NON_CLAUDE_MODEL_FAMILIES: tuple[dict[str, Any], ...] = (
+    {
+        "family": "Gemma 4 MoE / Dense",
+        "track": "ft-gemma / opt-gemma",
+        "examples": ("google/gemma-4-26B-A4B-it", "google/gemma-4-31B-it"),
+        "rl_support": ("online_grpo_vllm", "async_grpo_vllm", "async_grpo_sglang", "offline_grpo"),
+        "notes": "BOS=2 guard required; attn_implementation=sdpa + FlexAttention sliding; H200 Flagship #1 target",
+    },
+    {
+        "family": "Qwen4 Experimental (Qwen3.8-Flash-Next) & Qwen3.5/3.6/3",
+        "track": "ft-hf / opt-hf",
+        "examples": ("Qwen/Qwen4-35B-A3B", "Qwen/Qwen3.8-Flash-Next", "Qwen/Qwen3.5-35B-A3B", "Qwen/Qwen3-30B-A3B-Instruct-2507"),
+        "rl_support": ("online_grpo_vllm", "async_grpo_vllm", "async_grpo_sglang", "offline_grpo"),
+        "notes": "256E MoE + GDN + CPU-offloadable PLE; target for Brev sm_120a + DetReduce-Core",
+    },
+    {
+        "family": "Meta Muse Glimmer & Muse Spark Open",
+        "track": "ft-meta / opt-meta",
+        "examples": ("meta-models/Muse-Glimmer-30B", "unsloth/Muse-Spark-Open-816B-A42B"),
+        "rl_support": ("sft", "smpo", "dpo", "offline_grpo"),
+        "notes": "Composite VLM; Co-Entry #2 Exo-MDE CST + pre-Dec-9 Meta API ($93.37 rem)",
+    },
+    {
+        "family": "NVIDIA Nemotron-H (3.5 Super VL / Lightning)",
+        "track": "ft-nemotron / opt-nemotron",
+        "examples": ("nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-BF16", "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16"),
+        "rl_support": ("sft", "smpo", "offline_grpo"),
+        "notes": "Hybrid Mamba-2 + gateless MoE + MTP; no online RL rollout sync",
+    },
+    {
+        "family": "Thinking Machines Inkling-2 & Inkling-2-Mini",
+        "track": "ft-inkling / opt-inkling",
+        "examples": ("thinkingmachines/Inkling-2-Mini", "thinkingmachines/Inkling-2-Small"),
+        "rl_support": ("sft", "offline_grpo", "async_grpo_inkling2_small_only"),
+        "notes": "Looped layers 6..17 + NVFP4/MXFP8 frozen expert bank; weighted loop-depth #340",
+    },
+    {
+        "family": "DeepSeek-V4",
+        "track": "ft-hf / opt-hf",
+        "examples": ("deepseek-ai/DeepSeek-V4-Flash",),
+        "rl_support": ("sft", "offline_grpo"),
+        "notes": "Eager attention only; no packing/padding_free",
+    },
+    {
+        "family": "GLM-4 MoE Lite & GLM-5 Next",
+        "track": "ft-hf / opt-hf",
+        "examples": ("zai-org/GLM-4.7-Flash", "zai-org/GLM-5.3-Flash"),
+        "rl_support": ("online_grpo_vllm", "async_grpo_vllm", "async_grpo_sglang", "offline_grpo"),
+        "notes": "MLA compressed attention / VLM SDPA",
+    },
+    {
+        "family": "OpenAI GPT-OSS",
+        "track": "ft-gpt-oss / opt-gpt-oss",
+        "examples": ("unsloth/gpt-oss-20b-BF16", "openai/gpt-oss-120b"),
+        "rl_support": ("online_grpo_vllm", "async_grpo_vllm", "async_grpo_sglang", "offline_grpo"),
+        "notes": "Trainable attention sinks; single grouped_mm #267",
+    },
+    {
+        "family": "Mistral Small 4 & Ministral 3",
+        "track": "ft-mistral / opt-mistral",
+        "examples": ("mistralai/Mistral-Small-4-119B-2603", "mistralai/Ministral-3-8B-Instruct-2512-BF16"),
+        "rl_support": ("sft", "offline_grpo", "async_grpo_ministral3"),
+        "notes": "MLA + 128E MoE / composite VLM",
+    },
+)
+
+
+def _redact(text: str, secret: str | None = None) -> str:
+    """Scrub any White Circle key material or Bearer token from diagnostics."""
+    out = text
+    if secret:
+        out = out.replace(secret, "[REDACTED_WHITECIRCLE_KEY]")
+    out = _BEARER_PATTERN.sub(r"\1[REDACTED_WHITECIRCLE_KEY]", out)
+    return _KEY_PATTERN.sub("[REDACTED_WHITECIRCLE_KEY]", out)
+
+
+def _infer_region_from_key(api_key: str) -> str | None:
+    """Infer region in-memory from key prefix without exposing prefix characters."""
+    if api_key.startswith(("wceu-", "wceu_ag_")):
+        return "eu"
+    if api_key.startswith(("wc-", "wc_ag_")):
+        return "us"
+    return None
+
+
+def _parse_key_text(raw: str, source_label: str) -> str:
+    """Extract API key from utf-8-sig decoded key file content."""
+    cleaned = raw.lstrip("\ufeff")
+    for line in cleaned.splitlines():
+        val = line.strip()
+        if not val or val.startswith("#"):
+            continue
+        if "=" in val and not val.startswith(("wc-", "wceu-", "wc_ag_", "wceu_ag_")):
+            _, rhs = val.split("=", 1)
+            val = rhs.strip().strip('"').strip("'")
+        if val:
+            if any(ch.isspace() for ch in val):
+                raise RuntimeError(f"White Circle key file contains invalid whitespace: {source_label}")
+            return val
+    raise RuntimeError(f"White Circle key file is empty: {source_label}")
+
+
+def inspect_key_file_permissions(key_file: str | Path | None = None) -> dict[str, Any]:
+    """Check key file existence, non-symlink regular file status, and chmod 600 hygiene."""
+    target = Path(key_file).expanduser() if key_file is not None else DEFAULT_KEY_FILE
+    label = "$HOME/Documents/aletheia/setup/chabi/halo.txt" if target == DEFAULT_KEY_FILE else target.name
+    try:
+        st = os.lstat(target)
+    except OSError as exc:
+        return {
+            "label": label,
+            "exists": False,
+            "is_symlink": False,
+            "is_regular": False,
+            "mode_octal": None,
+            "chmod_600_ok": False,
+            "error": type(exc).__name__,
+        }
+    is_symlink = stat.S_ISLNK(st.st_mode)
+    is_regular = stat.S_ISREG(st.st_mode)
+    mode = stat.S_IMODE(st.st_mode)
+    return {
+        "label": label,
+        "exists": True,
+        "is_symlink": is_symlink,
+        "is_regular": is_regular,
+        "size_bytes": int(st.st_size),
+        "mode_octal": f"0o{mode:03o}",
+        "chmod_600_ok": bool(is_regular and not is_symlink and (mode & 0o077) == 0),
+    }
+
+
+def _read_regular_nofollow_utf8_sig(path: Path, source_label: str) -> tuple[str, int]:
+    """Open key file strictly with O_RDONLY|O_NOFOLLOW|O_NONBLOCK and decode utf-8-sig."""
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+    fd = os.open(path, flags)
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise RuntimeError(f"White Circle key path is not a regular file: {source_label}")
+        perm_mode = stat.S_IMODE(st.st_mode)
+        fh = os.fdopen(fd, "r", encoding="utf-8-sig")
+    except Exception:
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+        raise
+    with fh:
+        raw = fh.read()
+    return raw, perm_mode
+
+
+def load_key_in_memory(key_file: str | Path | None = None) -> tuple[str, str, int | None]:
+    """Load White Circle API key strictly in-memory.
+
+    Returns ``(api_key, source_label, file_mode)`` with zero secret material in
+    ``source_label``. Checks explicit ``key_file``, ``HALO_KEY_FILE`` /
+    ``WHITECIRCLE_KEY_FILE`` env vars, canonical ``chabi/halo.txt``, and finally
+    ``WHITECIRCLE_API_KEY`` / ``HALO_API_KEY`` env vars.
+    """
+    candidates: list[tuple[Path, str]] = []
+    if key_file is not None:
+        p = Path(key_file).expanduser()
+        candidates.append((p, p.name if p != DEFAULT_KEY_FILE else "$HOME/Documents/aletheia/setup/chabi/halo.txt"))
+    else:
+        for env_name in ("HALO_KEY_FILE", "WHITECIRCLE_KEY_FILE"):
+            env_path = os.environ.get(env_name, "").strip()
+            if env_path:
+                p = Path(env_path).expanduser()
+                candidates.append((p, f"${env_name}/{p.name}"))
+        candidates.append((DEFAULT_KEY_FILE, "$HOME/Documents/aletheia/setup/chabi/halo.txt"))
+
+    for path, label in candidates:
+        if path.exists() or path.is_symlink():
+            raw, perm_mode = _read_regular_nofollow_utf8_sig(path, label)
+            key = _parse_key_text(raw, label)
+            return key, label, perm_mode
+
+    for env_name in ("WHITECIRCLE_API_KEY", "HALO_API_KEY"):
+        env_key = os.environ.get(env_name, "").strip()
+        if env_key:
+            return env_key, f"env:{env_name}", None
+
+    raise FileNotFoundError(
+        "White Circle API key not found in $HOME/Documents/aletheia/setup/chabi/halo.txt, "
+        "HALO_KEY_FILE/WHITECIRCLE_KEY_FILE, or WHITECIRCLE_API_KEY/HALO_API_KEY."
+    )
+
+
+def verify_h4_no_claude_models(models: Sequence[Mapping[str, Any]] | None = None) -> dict[str, Any]:
+    """Enforce H4 zero-Claude rule across reported or curated model families."""
+    items = list(models) if models is not None else list(HALO_NON_CLAUDE_MODEL_FAMILIES)
+    claude_hits: list[str] = []
+    non_claude_count = 0
+    for item in items:
+        blob = json.dumps(item, sort_keys=True).lower()
+        if "claude" in blob or "anthropic" in blob:
+            claude_hits.append(str(item.get("family") or item.get("id") or "unknown"))
+        else:
+            non_claude_count += 1
+    return {
+        "h4_zero_claude_pass": len(claude_hits) == 0,
+        "claude_hits": claude_hits,
+        "non_claude_count": non_claude_count,
+    }
+
+
+def validate_tool_call_messages(messages: Sequence[Mapping[str, Any]]) -> list[str]:
+    """Validate `#322`: messages carrying ``tool_calls`` must preserve ``role == 'assistant'``."""
+    errors: list[str] = []
+    if not messages:
+        return ["messages must be non-empty"]
+    for idx, msg in enumerate(messages):
+        role = msg.get("role")
+        if not isinstance(role, str) or not role:
+            errors.append(f"message[{idx}]: missing role")
+        if msg.get("tool_calls") and role != "assistant":
+            errors.append(f"message[{idx}]: tool_calls requires role='assistant' (got {role!r})")
+    return errors
+
+
+@dataclass(frozen=True)
+class EventsRateLimit:
+    """Per-second Event limiter state parsed from ``x-ratelimit-events-*`` headers."""
+
+    limit: int
+    remaining: int
+    reset: float
+    window: float
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "limit": self.limit,
+            "remaining": self.remaining,
+            "reset": self.reset,
+            "window": self.window,
+        }
+
+
+def parse_events_rate_limit(headers: Mapping[str, str]) -> EventsRateLimit | None:
+    """Parse White Circle ``x-ratelimit-events-*`` response headers safely."""
+    lowered = {str(k).lower(): str(v) for k, v in headers.items()}
+    raw_limit = lowered.get("x-ratelimit-events-limit")
+    raw_remaining = lowered.get("x-ratelimit-events-remaining")
+    raw_reset = lowered.get("x-ratelimit-events-reset")
+    raw_window = lowered.get("x-ratelimit-events-window")
+    if raw_limit is None or raw_remaining is None or raw_reset is None or raw_window is None:
+        return None
+    try:
+        limit = int(raw_limit)
+        remaining = int(raw_remaining)
+        reset = float(raw_reset)
+        window = float(raw_window)
+    except ValueError:
+        return None
+    if (
+        limit < 0
+        or remaining < 0
+        or not math.isfinite(reset)
+        or reset < 0
+        or not math.isfinite(window)
+        or window <= 0
+    ):
+        return None
+    return EventsRateLimit(limit=limit, remaining=remaining, reset=reset, window=window)
+
+
+class TokenBucketLimiter:
+    """Deterministic thread-safe token bucket enforcing ``<= 5 events/s`` (#327 guard)."""
+
+    def __init__(
+        self,
+        *,
+        rate_per_sec: float = DEFAULT_MAX_EVENTS_PER_SEC,
+        capacity: float = DEFAULT_MAX_EVENTS_PER_SEC,
+        clock_fn: Callable[[], float] | None = None,
+        sleep_fn: Callable[[float], None] | None = None,
+    ) -> None:
+        if not math.isfinite(rate_per_sec) or rate_per_sec <= 0.0:
+            raise ValueError(f"rate_per_sec must be positive finite float, got {rate_per_sec!r}")
+        if not math.isfinite(capacity) or capacity < 1.0:
+            raise ValueError(f"capacity must be >= 1.0, got {capacity!r}")
+        self._rate = float(rate_per_sec)
+        self._capacity = float(capacity)
+        self._tokens = float(capacity)
+        self._clock = clock_fn if clock_fn is not None else time.monotonic
+        self._sleep = sleep_fn if sleep_fn is not None else time.sleep
+        self._last = float(self._clock())
+        self._lock = threading.Lock()
+
+    def acquire(self, count: int = 1) -> float:
+        """Consume ``count`` tokens, returning total sleep duration in seconds."""
+        if not isinstance(count, int) or isinstance(count, bool) or count < 1:
+            raise ValueError(f"count must be positive int, got {count!r}")
+        if float(count) > self._capacity:
+            raise ValueError(f"Requested {count} tokens exceeds bucket capacity {self._capacity}")
+        total_slept = 0.0
+        with self._lock:
+            while True:
+                now = float(self._clock())
+                elapsed = max(0.0, now - self._last)
+                self._tokens = min(self._capacity, self._tokens + elapsed * self._rate)
+                self._last = now
+                if self._tokens >= float(count):
+                    self._tokens -= float(count)
+                    return round(total_slept, 6)
+                wait_s = (float(count) - self._tokens) / self._rate
+                self._sleep(wait_s)
+                total_slept += wait_s
+
+
+class HaloAPIError(RuntimeError):
+    """Sanitized HTTP/network error from White Circle HALO API (guaranteed key-free)."""
+
+    def __init__(self, status: int | None, message: str) -> None:
+        self.status = status
+        super().__init__(message)
+
+
+class HaloClient:
+    """Minimal zero-secret White Circle HALO REST API client."""
+
+    def __init__(
+        self,
+        key_file: str | Path | None = None,
+        *,
+        region: str | None = None,
+        base_url: str | None = None,
+        environment_id: str | None = None,
+        timeout: float = 30.0,
+        max_events_per_sec: float = DEFAULT_MAX_EVENTS_PER_SEC,
+    ) -> None:
+        self._timeout = float(timeout)
+        self._api_key, self.key_source, self.key_file_mode = load_key_in_memory(key_file)
+        resolved_region = (
+            (region or "").strip().lower()
+            or os.environ.get("WHITECIRCLE_REGION", "").strip().lower()
+            or _infer_region_from_key(self._api_key)
+        )
+        resolved_base = (
+            (base_url or "").strip().rstrip("/")
+            or os.environ.get("WHITECIRCLE_BASE_URL", "").strip().rstrip("/")
+        )
+        if not resolved_base:
+            if resolved_region not in REGION_BASE_URLS:
+                raise ValueError(
+                    "Unable to determine White Circle region/base_url; pass region='us'|'eu' or base_url."
+                )
+            resolved_base = REGION_BASE_URLS[resolved_region]
+        self.region = resolved_region or "custom"
+        self._base_url = resolved_base
+        self.environment_id = (
+            (environment_id or "").strip()
+            or os.environ.get("WHITECIRCLE_ENVIRONMENT_ID", "").strip()
+            or None
+        )
+        bucket_cap = max(float(max_events_per_sec), 1.0)
+        self._limiter = TokenBucketLimiter(rate_per_sec=float(max_events_per_sec), capacity=bucket_cap)
+
+    @classmethod
+    def from_chabi(
+        cls,
+        key_file: str | Path | None = None,
+        *,
+        region: str | None = None,
+        environment_id: str | None = None,
+        timeout: float = 30.0,
+        max_events_per_sec: float = DEFAULT_MAX_EVENTS_PER_SEC,
+    ) -> "HaloClient":
+        return cls(
+            key_file=key_file,
+            region=region,
+            environment_id=environment_id,
+            timeout=timeout,
+            max_events_per_sec=max_events_per_sec,
+        )
+
+    def __repr__(self) -> str:
+        return (
+            f"HaloClient(region={self.region!r}, base_url={self._base_url!r}, "
+            f"key_source={self.key_source!r}, environment_id={self.environment_id!r})"
+        )
+
+    def _headers(self, *, has_body: bool) -> dict[str, str]:
+        headers = {
+            "Authorization": f"Bearer {self._api_key}",
+            API_VERSION_HEADER: API_VERSION,
+            "Accept": "application/json",
+            "User-Agent": "Aletheia-Expedition-HaloClient/1.0",
+        }
+        if has_body:
+            headers["Content-Type"] = "application/json"
+        return headers
+
+    def request_json(
+        self,
+        method: str,
+        endpoint: str,
+        *,
+        params: Mapping[str, Any] | None = None,
+        payload: Mapping[str, Any] | None = None,
+        allow_404: bool = False,
+    ) -> tuple[int, Any, float, dict[str, str]]:
+        """Execute a REST call returning ``(http_status, parsed_json, elapsed_ms, headers)``."""
+        path = "/" + endpoint.lstrip("/")
+        if params:
+            clean_params = {str(k): str(v) for k, v in params.items() if v is not None}
+            if clean_params:
+                path = f"{path}?{urllib.parse.urlencode(clean_params)}"
+        url = f"{self._base_url}{path}"
+        data = None
+        if payload is not None:
+            cleaned = {k: v for k, v in payload.items() if v is not None}
+            data = json.dumps(cleaned).encode("utf-8")
+        req = urllib.request.Request(
+            url,
+            data=data,
+            headers=self._headers(has_body=data is not None),
+            method=method.upper(),
+        )
+        t0 = time.monotonic()
+        try:
+            with urllib.request.urlopen(req, timeout=self._timeout) as resp:
+                status = int(resp.status)
+                resp_headers = {k.lower(): v for k, v in resp.headers.items()}
+                body = resp.read().decode("utf-8", errors="replace")
+        except urllib.error.HTTPError as exc:
+            try:
+                err_body = ""
+                try:
+                    err_body = exc.read().decode("utf-8", errors="replace")[:800]
+                except Exception:
+                    err_body = ""
+                elapsed_ms = (time.monotonic() - t0) * 1000.0
+                if allow_404 and int(exc.code) == 404:
+                    headers_dict = {k.lower(): v for k, v in exc.headers.items()}
+                    return 404, {"detail": "Not Found"}, elapsed_ms, headers_dict
+                safe_msg = _redact(f"HTTP {exc.code} on {endpoint}: {err_body}", self._api_key)
+                raise HaloAPIError(int(exc.code), safe_msg) from None
+            finally:
+                exc.close()
+        except urllib.error.URLError as exc:
+            safe_msg = _redact(f"Network error on {endpoint}: {exc.reason}", self._api_key)
+            raise HaloAPIError(None, safe_msg) from None
+        elapsed_ms = (time.monotonic() - t0) * 1000.0
+        try:
+            parsed = json.loads(body) if body.strip() else {}
+        except json.JSONDecodeError:
+            parsed = {"raw_text": _redact(body[:800], self._api_key)}
+        return status, parsed, elapsed_ms, resp_headers
+
+    def usage(
+        self,
+        *,
+        period: int | None = 30,
+        from_date: date | None = None,
+        to_date: date | None = None,
+    ) -> tuple[int, dict[str, Any], float]:
+        """GET /api/usage (read-only usage/cost accounting in integer micros)."""
+        if (from_date is None) != (to_date is None):
+            raise ValueError("Pass from_date and to_date together.")
+        if from_date is not None:
+            params: dict[str, Any] = {"from": from_date.isoformat(), "to": to_date.isoformat()}
+        else:
+            params = {"period": period}
+        status, data, elapsed_ms, _ = self.request_json("GET", "/api/usage", params=params)
+        return status, data, elapsed_ms
+
+    def credit_summary(
+        self,
+        *,
+        budget_usd: float = DEFAULT_PROMO_BUDGET_USD,
+        period: int = 30,
+    ) -> tuple[int, dict[str, Any], float]:
+        """Compute exact integer micro-USD spent vs remaining promo credit pool."""
+        status, data, elapsed_ms = self.usage(period=period)
+        budget_micros = int(round(float(budget_usd) * 1_000_000))
+        spent_micros = int(data.get("total_micros", 0)) if isinstance(data, dict) else 0
+        remaining_micros = budget_micros - spent_micros
+        summary = {
+            "budget_usd": round(budget_micros / 1_000_000.0, 6),
+            "budget_micros": budget_micros,
+            "spent_micros": spent_micros,
+            "spent_usd": round(spent_micros / 1_000_000.0, 6),
+            "remaining_micros": remaining_micros,
+            "remaining_usd": round(remaining_micros / 1_000_000.0, 6),
+            "usage_report": data,
+            "accounting_note": (
+                "White Circle GET /api/usage reports billed total_micros across modalities; "
+                "promotional grant ceiling ($500.00 = 500,000,000 micros) is tracked against total_micros."
+            ),
+        }
+        return status, summary, elapsed_ms
+
+    def list_policies(self, *, mode: str | None = None) -> tuple[int, list[dict[str, Any]], float]:
+        """GET /api/policy/list (read-only)."""
+        status, data, elapsed_ms, _ = self.request_json("GET", "/api/policy/list", params={"mode": mode})
+        return status, list(data) if isinstance(data, list) else [], elapsed_ms
+
+    def get_policy(self, policy_id: str) -> tuple[int, dict[str, Any], float]:
+        """GET /api/policy/get_by_id (read-only)."""
+        status, data, elapsed_ms, _ = self.request_json("GET", "/api/policy/get_by_id", params={"id": policy_id})
+        return status, data, elapsed_ms
+
+    def list_metrics(self, *, mode: str | None = None) -> tuple[int, list[dict[str, Any]], float]:
+        """GET /api/metric/list (read-only)."""
+        status, data, elapsed_ms, _ = self.request_json("GET", "/api/metric/list", params={"mode": mode})
+        return status, list(data) if isinstance(data, list) else [], elapsed_ms
+
+    def list_conditions(
+        self,
+        *,
+        environment_id: str | None = None,
+        state: str | None = None,
+    ) -> tuple[int, list[dict[str, Any]], float]:
+        """GET /api/condition/list (read-only)."""
+        params = {"environment_id": environment_id, "state": state}
+        status, data, elapsed_ms, _ = self.request_json("GET", "/api/condition/list", params=params)
+        return status, list(data) if isinstance(data, list) else [], elapsed_ms
+
+    def get_event(self, internal_event_id: str, *, include_shadow: bool | None = None) -> tuple[int, dict[str, Any], float]:
+        """GET /api/event/{internal_event_id} (read-only)."""
+        safe_id = urllib.parse.quote(internal_event_id, safe="")
+        params = {"include_shadow": str(include_shadow).lower()} if include_shadow is not None else None
+        status, data, elapsed_ms, _ = self.request_json("GET", f"/api/event/{safe_id}", params=params)
+        return status, data, elapsed_ms
+
+    def get_run_graph(
+        self,
+        run_id: str,
+        *,
+        environment_id: str | None = None,
+        limit: int | None = None,
+        after: str | None = None,
+    ) -> tuple[int, dict[str, Any], float]:
+        """GET /api/runs/{run_id}/graph (read-only)."""
+        env_id = environment_id or self.environment_id
+        if not env_id:
+            raise ValueError("environment_id is required for get_run_graph.")
+        safe_run = urllib.parse.quote(run_id, safe="")
+        params = {"environment_id": env_id, "limit": limit, "after": after}
+        status, data, elapsed_ms, _ = self.request_json("GET", f"/api/runs/{safe_run}/graph", params=params)
+        return status, data, elapsed_ms
+
+    def probe_models_endpoint(self) -> dict[str, Any]:
+        """Verify whether /v1/models exists (expected 404 for Policy Guard API) + return H4 non-Claude catalog."""
+        status, _, elapsed_ms, _ = self.request_json("GET", "/v1/models", allow_404=True)
+        h4 = verify_h4_no_claude_models(HALO_NON_CLAUDE_MODEL_FAMILIES)
+        return {
+            "v1_models_http_status": status,
+            "elapsed_ms": round(elapsed_ms, 2),
+            "is_hosted_llm_gateway": status == 200,
+            "service_surface": (
+                "White Circle Policy Guardrail API (/api/usage, /api/policy/*, /api/condition/*, /api/events)"
+                if status != 200
+                else "OpenAI-compatible + Policy API"
+            ),
+            "h4_audit": h4,
+            "halo_v130_non_claude_families": list(HALO_NON_CLAUDE_MODEL_FAMILIES),
+        }
+
+    def probe_readonly(self, *, budget_usd: float = DEFAULT_PROMO_BUDGET_USD) -> dict[str, Any]:
+        """Run complete $0.00 read-only auth, credit, policy/condition, and H4 model check."""
+        u_status, credit, u_ms = self.credit_summary(budget_usd=budget_usd, period=30)
+        p_status, policies, p_ms = self.list_policies()
+        m_status, metrics, m_ms = self.list_metrics()
+        c_status, conditions, c_ms = self.list_conditions()
+        models_probe = self.probe_models_endpoint()
+        perm_info = inspect_key_file_permissions(
+            DEFAULT_KEY_FILE if self.key_source.endswith("chabi/halo.txt") else None
+        )
+
+        env_ids = sorted(
+            {
+                str(env_id)
+                for cond in conditions
+                for env_id in (cond.get("environment_ids") or [])
+                if env_id
+            }
+        )
+        attached_policy_count = sum(len(cond.get("policy_ids") or []) for cond in conditions)
+        return {
+            "auth_verified": all(code == 200 for code in (u_status, p_status, m_status, c_status)),
+            "http_statuses": {
+                "usage": u_status,
+                "policy_list": p_status,
+                "metric_list": m_status,
+                "condition_list": c_status,
+                "v1_models": models_probe["v1_models_http_status"],
+            },
+            "latencies_ms": {
+                "usage": round(u_ms, 2),
+                "policy_list": round(p_ms, 2),
+                "metric_list": round(m_ms, 2),
+                "condition_list": round(c_ms, 2),
+                "v1_models": models_probe["elapsed_ms"],
+            },
+            "region": self.region,
+            "base_url": self._base_url,
+            "api_version": API_VERSION,
+            "key_source": self.key_source,
+            "key_permissions": perm_info,
+            "credits": {
+                "budget_usd": credit["budget_usd"],
+                "spent_usd": credit["spent_usd"],
+                "remaining_usd": credit["remaining_usd"],
+                "budget_micros": credit["budget_micros"],
+                "spent_micros": credit["spent_micros"],
+                "remaining_micros": credit["remaining_micros"],
+                "window_from": credit["usage_report"].get("from"),
+                "window_to": credit["usage_report"].get("to"),
+                "message_count": (credit["usage_report"].get("message") or {}).get("count", 0),
+                "tool_count": (credit["usage_report"].get("tool") or {}).get("count", 0),
+                "artifact_image_count": ((credit["usage_report"].get("artifact") or {}).get("image") or {}).get("count", 0),
+            },
+            "policies_summary": [
+                {
+                    "id": pol.get("id"),
+                    "name": pol.get("name"),
+                    "mode": pol.get("mode"),
+                    "state": pol.get("state"),
+                    "applies_to": pol.get("applies_to"),
+                    "role_list": pol.get("role_list"),
+                }
+                for pol in policies
+            ],
+            "metrics_count": len(metrics),
+            "conditions_summary": [
+                {
+                    "id": cond.get("id"),
+                    "name": cond.get("name"),
+                    "state": cond.get("state"),
+                    "environment_ids": cond.get("environment_ids"),
+                    "policy_ids_count": len(cond.get("policy_ids") or []),
+                    "metric_ids_count": len(cond.get("metric_ids") or []),
+                }
+                for cond in conditions
+            ],
+            "environment_ids_discovered": env_ids,
+            "operational_catches": {
+                "default_condition_unlinked_policies": bool(policies and attached_policy_count == 0),
+                "note": (
+                    "Existing active policy is not yet linked in Default condition policy_ids=[]; "
+                    "attach via condition update or pass inline_policies when calling POST /api/events."
+                    if (policies and attached_policy_count == 0)
+                    else "Policies attached to active condition."
+                ),
+            },
+            "models_and_h4": models_probe,
+        }
+
+    def check_event(
+        self,
+        event: Mapping[str, Any],
+        *,
+        environment_id: str | None = None,
+        run_id: str | None = None,
+        external_session_id: str | None = None,
+        role: str | None = None,
+        include_shadow: bool | None = None,
+        inline_policies: Sequence[Mapping[str, Any]] | None = None,
+        skip: bool | None = None,
+    ) -> tuple[int, dict[str, Any], float, EventsRateLimit | None]:
+        """POST /api/event (rate-paced; fail-closed on status != completed unless skipped/ref)."""
+        env_id = environment_id or self.environment_id
+        if not env_id:
+            raise ValueError("environment_id is required for check_event.")
+        self._limiter.acquire(1)
+        payload: dict[str, Any] = {
+            "environment_id": env_id,
+            "run_id": run_id,
+            "external_session_id": external_session_id,
+            "role": role,
+            "include_shadow": include_shadow,
+            "inline_policies": list(inline_policies) if inline_policies is not None else None,
+            "skip": skip,
+            "event": dict(event),
+        }
+        status, data, elapsed_ms, headers = self.request_json("POST", "/api/event", payload=payload)
+        rl = parse_events_rate_limit(headers)
+        ev = data.get("event") if isinstance(data, dict) else None
+        if isinstance(ev, dict) and ev.get("status") == "failed":
+            raise HaloAPIError(status, _redact(f"POST /api/event returned status=failed: {data.get('note')}", self._api_key))
+        return status, data, elapsed_ms, rl
+
+    def check_events(
+        self,
+        events: Sequence[Mapping[str, Any]],
+        *,
+        environment_id: str | None = None,
+        run_id: str | None = None,
+        external_session_id: str | None = None,
+        role: str | None = None,
+        include_shadow: bool | None = None,
+        inline_policies: Sequence[Mapping[str, Any]] | None = None,
+        skip: bool | None = None,
+    ) -> list[tuple[int, dict[str, Any], float, EventsRateLimit | None]]:
+        """POST /api/events in chunks of <= 50 events with promo rate-limit pacing (#327)."""
+        env_id = environment_id or self.environment_id
+        if not env_id:
+            raise ValueError("environment_id is required for check_events.")
+        if not events:
+            raise ValueError("events must be non-empty.")
+        results: list[tuple[int, dict[str, Any], float, EventsRateLimit | None]] = []
+        chunk_cap = min(MAX_EVENTS_PER_REQUEST, max(1, int(self._limiter._capacity)))
+        for start in range(0, len(events), chunk_cap):
+            chunk = [dict(ev) for ev in events[start : start + chunk_cap]]
+            self._limiter.acquire(len(chunk))
+            payload: dict[str, Any] = {
+                "environment_id": env_id,
+                "run_id": run_id,
+                "external_session_id": external_session_id,
+                "role": role,
+                "include_shadow": include_shadow,
+                "inline_policies": list(inline_policies) if inline_policies is not None else None,
+                "skip": skip,
+                "events": chunk,
+            }
+            status, data, elapsed_ms, headers = self.request_json("POST", "/api/events", payload=payload)
+            rl = parse_events_rate_limit(headers)
+            if isinstance(data, dict):
+                for bucket in ("messages", "artifacts", "tools", "functions", "agents", "reasoning", "resets"):
+                    for item in data.get(bucket) or []:
+                        if isinstance(item, dict) and item.get("status") == "failed":
+                            raise HaloAPIError(
+                                status,
+                                _redact(
+                                    f"POST /api/events failed item {item.get('event_id')}: {item.get('note')}",
+                                    self._api_key,
+                                ),
+                            )
+            results.append((status, data, elapsed_ms, rl))
+        return results
+
+
+def run_selftest() -> dict[str, Any]:
+    """Deterministic CPU-only self-test (0 network calls, 0 keys read, 0 bare asserts)."""
+    checks: list[dict[str, Any]] = []
+
+    def _rec(name: str, ok: bool, detail: str) -> None:
+        checks.append({"name": name, "ok": bool(ok), "detail": detail})
+
+    # 1. Redaction guarantees
+    fake_us = "wc-test-secret-0123456789abcdef"
+    fake_eu = "wceu-test-secret-fedcba9876543210"
+    msg_in = f"Authorization: Bearer {fake_us} failed with {fake_eu} and doc placeholder wc-..."
+    redacted = _redact(msg_in, fake_us)
+    redacted_clean = (
+        fake_us not in redacted
+        and fake_eu not in redacted
+        and "wc-..." in redacted
+        and "[REDACTED_WHITECIRCLE_KEY]" in redacted
+    )
+    _rec("secret_redaction", redacted_clean, "raw secret + Bearer + regex scrubbed; doc wc-... preserved")
+
+    # 2. BOM utf-8-sig + KEY=val parsing + region inference
+    bom_payload = "\ufeff# comment\nWHITECIRCLE_API_KEY='[REDACTED_SECRET:env_secret]'\n"
+    parsed_key = _parse_key_text(bom_payload, "selftest")
+    region_ok = parsed_key == "wceu-demo-key-123456" and _infer_region_from_key(parsed_key) == "eu"
+    _rec("utf8_sig_and_region", region_ok, "utf-8-sig BOM stripped, EU region inferred without key output")
+
+    # 3. Token bucket pacing (#327 <= 5 events/s)
+    fake_now = [0.0]
+    sleeps: list[float] = []
+
+    def _clock() -> float:
+        return fake_now[0]
+
+    def _sleep(dt: float) -> None:
+        sleeps.append(round(dt, 6))
+        fake_now[0] += dt
+
+    limiter = TokenBucketLimiter(rate_per_sec=5.0, capacity=5.0, clock_fn=_clock, sleep_fn=_sleep)
+    w1 = limiter.acquire(5)
+    w2 = limiter.acquire(2)
+    _rec("token_bucket_327", w1 == 0.0 and abs(w2 - 0.4) < 1e-9 and sleeps == [0.4], f"w1={w1}, w2={w2}")
+
+    # 4. #322 assistant role validation on tool_calls
+    bad_msgs = [{"role": "user", "content": "x", "tool_calls": [{"id": "c1"}]}]
+    good_msgs = [{"role": "assistant", "content": "", "tool_calls": [{"id": "c1"}]}]
+    errs_bad = validate_tool_call_messages(bad_msgs)
+    errs_good = validate_tool_call_messages(good_msgs)
+    _rec("tool_call_role_322", len(errs_bad) == 1 and len(errs_good) == 0, "rejects non-assistant tool_calls")
+
+    # 5. Rate-limit header parsing
+    rl = parse_events_rate_limit(
+        {
+            "X-RateLimit-Events-Limit": "5",
+            "X-RateLimit-Events-Remaining": "4",
+            "X-RateLimit-Events-Reset": "0.8",
+            "X-RateLimit-Events-Window": "1.0",
+        }
+    )
+    rl_bad = parse_events_rate_limit({"x-ratelimit-events-limit": "-1", "x-ratelimit-events-remaining": "0", "x-ratelimit-events-reset": "1", "x-ratelimit-events-window": "1"})
+    _rec("rate_limit_header_parse", rl is not None and rl.limit == 5 and rl_bad is None, "parses valid headers, rejects negative")
+
+    # 6. H4 zero-Claude check + negative control
+    h4_ok = verify_h4_no_claude_models(HALO_NON_CLAUDE_MODEL_FAMILIES)
+    h4_neg = verify_h4_no_claude_models([{"family": "Anthropic Claude Test", "examples": ("claude-sonnet",)}])
+    _rec(
+        "h4_zero_claude",
+        bool(h4_ok["h4_zero_claude_pass"]) and h4_ok["non_claude_count"] == len(HALO_NON_CLAUDE_MODEL_FAMILIES) and not h4_neg["h4_zero_claude_pass"],
+        f"families={h4_ok['non_claude_count']}, neg_caught={h4_neg['claude_hits']}",
+    )
+
+    # 7. Exact integer micros accounting
+    budget_micros = DEFAULT_PROMO_BUDGET_MICROS
+    spent_micros = 125_000
+    rem_micros = budget_micros - spent_micros
+    _rec("exact_micros_math", budget_micros == 500_000_000 and rem_micros == 499_875_000, f"rem_micros={rem_micros}")
+
+    # 8. Real temp file utf-8-sig BOM + O_NOFOLLOW symlink rejection (no real secrets)
+    with tempfile.TemporaryDirectory() as tmpdir:
+        tmp = Path(tmpdir)
+        key_p = tmp / "fake_key.txt"
+        key_p.write_bytes(b"\xef\xbb\xbfwc-fake-local-test-0001\n")
+        os.chmod(key_p, 0o600)
+        loaded_k, _, loaded_mode = load_key_in_memory(key_p)
+        perm_ok = inspect_key_file_permissions(key_p)
+        sym_p = tmp / "sym_key.txt"
+        sym_p.symlink_to(key_p)
+        sym_rejected = False
+        try:
+            load_key_in_memory(sym_p)
+        except OSError:
+            sym_rejected = True
+        _rec(
+            "nofollow_and_chmod600",
+            loaded_k == "wc-fake-local-test-0001"
+            and loaded_mode == 0o600
+            and bool(perm_ok.get("chmod_600_ok"))
+            and sym_rejected,
+            "utf-8-sig byte BOM read, mode 0o600 verified, symlink rejected via O_NOFOLLOW",
+        )
+
+    all_passed = all(c["ok"] for c in checks)
+    return {
+        "selftest_pass": all_passed,
+        "checks_passed": sum(1 for c in checks if c["ok"]),
+        "checks_total": len(checks),
+        "checks": checks,
+    }
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--key-file", default=argparse.SUPPRESS, help="Optional path to key file (default: chabi/halo.txt).")
+    common.add_argument("--region", choices=("us", "eu"), default=argparse.SUPPRESS, help="White Circle API region.")
+    common.add_argument("--base-url", default=argparse.SUPPRESS, help="Override White Circle API base URL.")
+    common.add_argument("--environment-id", default=argparse.SUPPRESS, help="Optional White Circle environment ID.")
+    common.add_argument("--timeout", type=float, default=argparse.SUPPRESS, help="HTTP timeout in seconds.")
+    common.add_argument("--out", default=argparse.SUPPRESS, help="Write JSON output to this file.")
+
+    p = argparse.ArgumentParser(
+        description="Zero-secret White Circle HALO REST API helper (reads chabi/halo.txt in-memory).",
+        parents=[common],
+    )
+    p.set_defaults(
+        key_file=None,
+        region=None,
+        base_url=None,
+        environment_id=None,
+        timeout=30.0,
+        out=None,
+        budget_usd=DEFAULT_PROMO_BUDGET_USD,
+    )
+    sub = p.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("selftest", parents=[common], help="Run CPU-only zero-network deterministic self-tests.")
+    sub.add_parser("check-perms", parents=[common], help="Inspect key file chmod 600 hygiene without reading secret.")
+
+    pu = sub.add_parser("usage", parents=[common], help="Read billed usage and $500 promo balance (GET /api/usage).")
+    pu.add_argument("--period", type=int, default=30, help="Trailing UTC days (1..365).")
+    pu.add_argument("--budget-usd", type=float, default=DEFAULT_PROMO_BUDGET_USD)
+
+    pp = sub.add_parser("policies", parents=[common], help="List configured policies (GET /api/policy/list).")
+    pp.add_argument("--mode", choices=("prod", "shadow"), default=None)
+
+    sub.add_parser("metrics", parents=[common], help="List configured metrics (GET /api/metric/list).")
+    sub.add_parser("conditions", parents=[common], help="List configured conditions (GET /api/condition/list).")
+    sub.add_parser("models", parents=[common], help="Verify /v1/models status and list H4 non-Claude HALO families.")
+    ppr = sub.add_parser("probe", parents=[common], help="Run full $0.00 read-only auth/credit/policy/model check.")
+    ppr.add_argument("--budget-usd", type=float, default=DEFAULT_PROMO_BUDGET_USD)
+    return p
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = _build_parser()
+    args = parser.parse_args(argv)
+
+    if args.cmd == "selftest":
+        out_obj: Any = run_selftest()
+        rc = 0 if out_obj["selftest_pass"] else 1
+    elif args.cmd == "check-perms":
+        out_obj = inspect_key_file_permissions(args.key_file)
+        rc = 0 if out_obj.get("chmod_600_ok") else 1
+    else:
+        client = HaloClient(
+            key_file=args.key_file,
+            region=args.region,
+            base_url=args.base_url,
+            environment_id=args.environment_id,
+            timeout=args.timeout,
+        )
+        if args.cmd == "usage":
+            status, summary, elapsed_ms = client.credit_summary(budget_usd=args.budget_usd, period=args.period)
+            out_obj = {"http_status": status, "elapsed_ms": round(elapsed_ms, 2), "data": summary}
+        elif args.cmd == "policies":
+            status, items, elapsed_ms = client.list_policies(mode=args.mode)
+            out_obj = {"http_status": status, "elapsed_ms": round(elapsed_ms, 2), "count": len(items), "data": items}
+        elif args.cmd == "metrics":
+            status, items, elapsed_ms = client.list_metrics()
+            out_obj = {"http_status": status, "elapsed_ms": round(elapsed_ms, 2), "count": len(items), "data": items}
+        elif args.cmd == "conditions":
+            status, items, elapsed_ms = client.list_conditions(environment_id=args.environment_id)
+            out_obj = {"http_status": status, "elapsed_ms": round(elapsed_ms, 2), "count": len(items), "data": items}
+        elif args.cmd == "models":
+            out_obj = client.probe_models_endpoint()
+        elif args.cmd == "probe":
+            out_obj = client.probe_readonly(budget_usd=args.budget_usd)
+        else:
+            raise ValueError(f"Unknown command: {args.cmd}")
+        rc = 0
+
+    rendered = json.dumps(out_obj, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
+    if args.out:
+        out_path = Path(args.out)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(rendered, encoding="utf-8")
+        print(json.dumps({"cmd": args.cmd, "out": out_path.name, "bytes_written": out_path.stat().st_size}, indent=2))
+    else:
+        sys.stdout.write(rendered)
+    return rc
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

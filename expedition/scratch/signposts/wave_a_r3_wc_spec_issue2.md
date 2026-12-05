@@ -1,0 +1,5 @@
+**[BLINDED PASS] Wave A R3 Multi-Architecture Verification Cleared (`wc-spec@9d3823ed7bd6`, `P0=0 | P1=0 | P2=5`)**
+
+- **Audit Receipt:** `AUDIT_WAVE_A_R3_DEC04.md` (`sha256: 822af26eb34f2d03b25ddca1f34a15b35228b568ca7767b901b6331a8e4e5e9d`), **10/10** Wave A R2 P1 findings verified **CLOSED** (`vibe / mistral-large-4-0`, `qwen / qwen4-max`, `hermes / tencent/hy4`).
+- **`wc-spec` P1-10 & Formal Lean `4.36.0` Verification:** `probe_psychophysics_residual.py:1272-1287` docstring synced to decoupled `-1.5*log1p`, `1.5*tanh`, damped rank-4 curl, and `beta=0.55` (`SHA256SUMS` `10/10`); live `lake build RC=0` + `leanchecker --fresh RC=0` PASS across all 4 `wc-spec` Dec-04 packages (`Sop12ZeroDrop` `11/11 []`, `Law2bTransformRescue` `11/11 []`, `UniversalJerkConservation` `8/8` `0` Choice, `QuasimetricHolonomy` `25/25` `0` Choice; `0` `.lake` committed).
+- **Deterministic & Hygiene Gates:** `3/3` `wc-spec` `SHA256SUMS` 100% OK, `4/4` `wc-spec` verifier scripts `3x -I` bit-exact (`-I -B`, `-I -O -B`, `-I -B -W error`), `check_submission_readiness.py` (`334` files, `errors=0`) & `audit-check --safety-scan --include-host-hygiene` **PASS**.

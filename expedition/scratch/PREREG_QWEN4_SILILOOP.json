@@ -1,0 +1,96 @@
+{
+  "experiment_id": "EXP-SILIQWEN4-LOOP-MOE",
+  "prereg_version": "v2_pre_blind_amendment",
+  "supersedes_prereg_sha256": "2416346cbceb73d30cdd82bc4571d24a128866800b90f2eda4ca7c1ed46e6f95",
+  "amendment_utc": "2026-12-05T01:13:00Z",
+  "amendment_reason_pre_blind": "Zero blind seeds (10..14, 20..24) run prior to amendment. Primary seed-0 smoke revealed exact linear-algebraic rank bottleneck M=8 > d_head=4 in GDN S_t (acc_easy=0.25 on S_8). Updated micro-task strictly pre-blind to 65,536-program 4-register (f,g) composition (M=4 == d_head=4 lossless GDN capacity, T=11: Q1=f(k) easy, Q2=g(f(k)) hard-2, Q3=f(g(f(k))) hard-3), d_model=16, E=32 top-2 MoE (6.25% active), lora_rank=1, loop_gate_rank=1 (1,232/99,168=1.242% < 1.5% exact iso-param), and Pass-1 Commit Read-Only Shadow-GDN/QSA (0.0 step-0 drift, 0 B state growth, exact vectorized-vs-sequential parity 1e-6). All 6 kill gates, 15 seeds, 11 arms, and GO/CONDITIONAL/KILL rules are 100% unchanged.",
+  "owner": "qwen4-loop-probe",
+  "board_ref": "#6378 + #6379",
+  "governance": {
+    "cpu_only": true,
+    "cuda_visible_devices": "",
+    "weights_downloaded": 0,
+    "h4_zero_claude": true,
+    "pythondontwritebytecode": 1,
+    "bare_asserts_allowed": 0,
+    "parity_modes": ["-I -B", "-I -O -B", "-I -B -W error"],
+    "zero_peeking_rule": "All hyperparameter and halting-threshold selections strictly on primary seeds 0..4; frozen and evaluated ONCE on held_out_blind 10..14 and fresh_blind 20..24."
+  },
+  "seeds": {
+    "primary": [0, 1, 2, 3, 4],
+    "held_out_blind": [10, 11, 12, 13, 14],
+    "fresh_blind": [20, 21, 22, 23, 24]
+  },
+  "exact_oracle_inputs": {
+    "qwen4_config": "scratch/qwen4_meta/config.json",
+    "qwen4_tensor_shapes": "scratch/qwen4_meta/tensor_shapes_exact.json",
+    "inkling2_config": "scratch/w34_inkling_base_config.json",
+    "arithmetic": "exact int and fractions.Fraction only"
+  },
+  "micro_architecture": {
+    "scope_disclosure": "structural_micro_benchmark (sampled CPU control; not 35B pretrained weights, CS-04 compliant)",
+    "d_model": 16,
+    "vocab_size": 16,
+    "seq_len": 11,
+    "n_classes": 4,
+    "n_layers": 6,
+    "layer_types": ["gdn", "gdn", "gdn", "gdn", "qsa", "qsa"],
+    "loop_core_indices": [1, 2, 3, 4],
+    "loop_core_layout": "3x GDN + 1x QSA (exact 3:1 Qwen4 hybrid block)",
+    "shadow_gdn_semantics": "Pass-1 Commit + Read-Only Shadow-GDN & QSA on passes 2..K (0 B persistent state growth, 0.0 step-0 drift)",
+    "hc_streams": 4,
+    "gdn_heads": 4,
+    "gdn_head_dim": 4,
+    "gdn_conv_kernel": 4,
+    "qsa_q_heads": 4,
+    "qsa_kv_heads": 2,
+    "qsa_head_dim": 4,
+    "moe_num_experts": 32,
+    "moe_top_k": 2,
+    "moe_expert_ff": 8,
+    "shared_expert_ff": 8,
+    "lora_rank": 1,
+    "loop_gate_rank": 1,
+    "trainable_adapter_params_exact": 1232,
+    "total_params_exact": 99168,
+    "adapter_param_fraction_cap": 0.015,
+    "quantization_l5": {
+      "routed_experts": "exact W(F4)-invariant D4 ball ||z||^2<=8 (169 codewords <= 256 -> 8 bits/4D = 2.0 bpw) + orthogonal Sylvester Hadamard H16/H8",
+      "dense_core_and_shared": "exact Conway-Sloane D4 4.0 bpw (16 bits/4D) + Sylvester Hadamard",
+      "router_norms_embed_lmhead": "FP32/BF16 preserved"
+    }
+  },
+  "task": {
+    "name": "Mixed Easy/Hard 4-Register (f, g) Compositional Pointer Chasing (65,536 programs)",
+    "sequence_format": "[f(0..3), g(0..3), Q1(k1), Q2(k2), Q3(k3)]",
+    "easy_query": "Q1: 1-hop lookup f(k1)",
+    "hard_queries": "Q2: 2-hop g(f(k2)); Q3: 3-hop f(g(f(k3)))",
+    "split_disjointness": "Strictly program-disjoint hash mod-10 partitions for train (0..5) / val (6..7) / test (8..9)"
+  },
+  "arms": [
+    "L0_bf16_k1",
+    "L0_q2bpw_k1",
+    "L1_naive_loop_k2",
+    "L2_shadow_gdn_zeroshot_k2",
+    "L3_ctrl_bf16_k1_lora_isoparam",
+    "L3_sililoop_bf16_k2",
+    "L3_sililoop_bf16_k3",
+    "L4_adaptive_halt_d3_m3",
+    "L5_ctrl_q2bpw_k1_lora_isoparam",
+    "L5_sililoop_q2bpw_k2",
+    "L5_sililoop_q2bpw_k3"
+  ],
+  "kill_gates": {
+    "KG_L0_BASE": "Both blind splits: L0_bf16_k1 easy_acc >= 0.90 mean AND L0_q2bpw_k1 NLL > L0_bf16_k1 NLL on >= 4/5 seeds.",
+    "KG_L1_CORRUPTION": "Both blind splits: L1_naive_loop_k2 NLL > L0_bf16_k1 NLL on 5/5 seeds (honest kill gate for naive GDN+KV looping).",
+    "KG_L2_SHADOW_ISOLATION": "Both blind splits: L2_shadow_gdn_zeroshot_k2 NLL < L1_naive_loop_k2 NLL on 5/5 seeds (isolates Shadow-GDN fix vs pretrained depth-shift).",
+    "KG_L3_BF16_LOOP_VALUE": "Exact step-0 identity (max |diff| <= 1e-6); exact integer iso-param parity(L3_sililoop_bf16_k2 == L3_ctrl_bf16_k1_lora_isoparam); both blind splits: L3_sililoop_bf16_k2 or k3 beats L0_bf16_k1 AND L3_ctrl_bf16_k1_lora_isoparam on overall NLL (>= 4/5 seeds, lower mean NLL) AND hard_acc, with novel_expert_fraction >= 0.15 and effective_active_experts > 2.0 on 5/5 seeds.",
+    "KG_L4_ADAPTIVE_PARETO": "Threshold selected strictly on primary seeds 0..4; both blind splits: avg_loops < 0.85 * K_max (meaningful compute cut) while retaining >= 90% of fixed-loop NLL gain over L0_bf16_k1.",
+    "KG_L5_QUANT_RECOVERY_KILLER": "Exact integer iso-param parity(L5_sililoop_q2bpw_k2 == L5_ctrl_q2bpw_k1_lora_isoparam) with adapter params < 1.5% of total; both blind splits: L5_sililoop_q2bpw_k2 beats L0_q2bpw_k1 on 5/5 seeds AND strictly beats L5_ctrl_q2bpw_k1_lora_isoparam on overall NLL (>= 4/5 seeds, lower mean NLL) AND recovers >= +5.0% additional fraction of quantization NLL loss beyond L5_ctrl."
+  },
+  "decision_rule": {
+    "GO": "KG_L0_BASE, KG_L1_CORRUPTION, KG_L2_SHADOW_ISOLATION, KG_L3_BF16_LOOP_VALUE, KG_L4_ADAPTIVE_PARETO, and KG_L5_QUANT_RECOVERY_KILLER ALL PASS on both blind splits.",
+    "CONDITIONAL": "KG_L3 or KG_L5 passes partially (e.g., beats iso-param control on hard reasoning or BF16 or K=2 works while L4 Pareto misses), warranting opt-in or restricted deployment only.",
+    "KILL": "L5_sililoop fails to beat iso-param L5_ctrl on both blind splits AND L3_sililoop fails to beat iso-param L3_ctrl."
+  }
+}

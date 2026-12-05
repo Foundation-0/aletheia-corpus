@@ -1,0 +1,25 @@
+{
+  "amendment_id": "PREREG-SILIQWEN4-PLE-OPT-AMENDMENT1",
+  "parent_prereg": "scratch/PREREG_QWEN4_PLE_OPT.json",
+  "parent_prereg_sha256": "88e3a159abd0eabb6ccbda45185ff856d2a746e177f91d32d79117d3f4e6fc55",
+  "created_utc": "2026-12-05T01:04:00Z",
+  "reason": "SOP-12 transparent pre-final amendment based strictly on Run-1 implementation bug catch and primary seed-0 diagnostic (zero tuning on blind seeds 10..14 or 20..24).",
+  "amendments": [
+    {
+      "item": "A1_E8_SHIFT_DECODE_BUGFIX",
+      "detail": "Fix E8 Voronoi decode bug in quantize_e8_mod16_4bpw: subtract _E8_SHIFT ([0.5, 0..0] + dither) from c_dec before rescaling (previously omitted, causing a +0.5*scale constant bias on coord 0 and inflating E8 MSE by +41% from 0.00783 to 0.01107 on unit Gaussian)."
+    },
+    {
+      "item": "A2_MXFP8_PLE_OVERHEAD_MAT_DISCOVERY",
+      "detail": "Run-1 seed-0 diagnostic proved that folding GL(d)^H inverse M_h^-1 (kappa=4..12) into 4.125 bpw quantized key_proj/value_proj injects +0.047 projection MSE (destroying >50% of GL(d) whitening gain). Because ple_overhead_mat (key_proj + value_proj) is only 20,971,520 params (0.04% of Qwen4), protecting it at MXFP8 8.25 bpw (matching moe_router and qsa_indexer_mat) costs only +10.31 MiB (+0.0101 GiB) VRAM while keeping B2 Pro + PLE-Opt @ 64K at 7.7668 GiB (+238.80 MiB free > 200 MiB). Keep 4.125 bpw projection arm (P1_ablation_4b_proj) in output to document the discovery honestly."
+    },
+    {
+      "item": "A3_REGIME_B_TRUE_HIGHRANK_PROJECTION",
+      "detail": "In Run-1, Regime B used the same 15x singular-value decay (geomspace(1.8, 0.12)) in W_key/W_val as Regime A, accidentally making the output-weighted canonical Gram Sigma^{1/2} G Sigma^{1/2} low-rank (eff_rank=9.33/64, eta_half=0.988) even when E_h was full-rank. Fix Regime B to use well-conditioned high-rank projections (geomspace(1.6, 0.55)) with full-rank E_h (j^-0.10) and 3.0..5.5x channel outliers so output-weighted eff_rank >= 30/64 and P2 fixed low-rank SVD faces a genuine high-rank adversarial kill test."
+    },
+    {
+      "item": "A4_P4_REGIME_A_RANK_PARITY",
+      "detail": "In Regime A, P4 adaptive hybrid uses half-rank r = d_head // 2 (32/64 in micro, matching exact 64/128 in Qwen4 B2 Pro + PLE-Opt Regime A KPI) + Zipf 3-tier E8/D4/D4* (0.945 bpw < P2's 1.031 bpw), so P4 matches/beats P2 at strictly lower bpw in Regime A while falling back to full-rank GL(d) + Zipf 3-tier in Regime B."
+    }
+  ]
+}
