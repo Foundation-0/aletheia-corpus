@@ -171,6 +171,7 @@ EXCLUDED_FILE_SUFFIXES: tuple[str, ...] = (
     ".tar",
     ".gz",
     ".zip",
+    ".bundle",
     ".edf",
     ".bdf",
     ".set",
@@ -238,9 +239,15 @@ EXCLUDED_NESTED_DIRS: dict[str, frozenset[str]] = {
         "eka1_adapter",
         "eqb_tmp",
         "fv_codegen_raw",
+        "hbri_lean4",
         "live_halo_flagship_v5",
         "live_track2b_v5",
         "platos_key_excavation",
+        "soko_packed24_transfer",
+    }),
+    "expedition/scratch/meta_wave2_synth/staged": frozenset({
+        "archive_r6_canary",
+        "results_chat",
     }),
 }
 EXCLUDED_CORPUS_FILENAMES: frozenset[str] = frozenset({
@@ -2239,6 +2246,7 @@ class CorpusBuilder:
             "sync-dec05-portals-p436-p441-pass116": "Incremental Rule-8 Sync Snapshot (25 Agents + Dec-05 Portals P436-P441 [openai/math Family381 + Family381Companion.lean, arXiv:2612.04683, Goedel-Prover-V3, Gunes-Dili v2 + GunesDelimiterCleanRoom.lean, OT/OpenReview cluster, Frontier-Gov Atlantic-CC/Anthropic pacing] + Exact UTC First-to-Push Precedence Audit [PRECEDENCE_AUDIT_DEC04.md] + Live PR/HF Releases & Blinded Audits [Foundation-0/aletheia#146 ad8ea09b7bb4 R8 hotfix + Wave-B R7 report, Moissanite-Labs/tokenpage#14 8d4cfa19e429 + ahrazzle/qwen4-linguistic-tokenpage-ple, Moissanite-Labs/siliqwen#5 660e425 + tokgroup live audit, Moissanite-Labs/siliquant#139] + SOP-7 Ledger Sync & CORPUS_PASS115_RECEIPT [strictly excluding chabi/*, raw tokenizer.json/vocab.json, fv_codegen_raw WIP/null-license cache, cluster_a_cache, Stage-B3 private IR, weights, and non-exportable peer/recon items])",
             "sync-dec05-causal-endocrine-qsi-braids-b2pro-pass117": "Incremental Rule-8 Sync Snapshot (25 Agents + 3 Pure-Init Lean 4.36.0 Studies [38/38 zero-axiom: studies/causal_endocrine_fv CausalEndocrineGate.lean 17/17 [], studies/qsi_halo_safety QuorumQuenchingSafety.lean 8/8 [], studies/emergent_braids MultiChannelQSIContraction.lean 13/13 []] + Cartography & Synthesis [ROADMAP_3TRACK_CONVERGENCE_DEC04.md, EMERGENT_BRAID_ATLAS_DEC04.md, COMPUTE_CREDITS.md, EXPERIMENTATION_QUEUE.md, frontier_portals.md] + Live SiliQwen-4 B2-Pro & R2 Hotfix [BREV_SILIQWEN4_B2PRO_LIVE_RECEIPT.md, AUDIT_SILIQWEN4_B2PRO_LIVE_DEC04.md, B2PRO_HOTFIX_R2_RECEIPT.md, siliqwen@6b1eea66] + Dual-Center Neuromod / QSI-HALO / Bend Causal-Endocrine Expeditions, Clean Probes, Wave-B aletheia#146 R8/CI Green, & CORPUS_PASS116_RECEIPT [strictly excluding chabi/*, raw tokenizer.json/vocab.json, fv_codegen_raw WIP/null-license cache, cluster_a_cache, Stage-B3 private IR, weights, .lake, __pycache__, and non-exportable peer/recon items])",
             "sync-dec05-p451-p473-w4-frontier-pass118": "Incremental Rule-8 Sync Snapshot (25 Agents + Public Release Foundation-0/aletheia-frontier-specs [isPrivate=false, main @ ba65f0db, Apache-2.0, 38/38 [] Lean 4.36.0] + 79jke/radius-three-parity#1 Live Open [AUDIT_RADIUS3_PR_R1..R2] + ahrazzle/SiliGoedel-V3 [BLINDED PASS] R4 @ 2df1ddff + kindelia/Kindelia #332-#334 & PR3 R4 @ 34756b61 [119/119 [] Lean 4.36.0] + apros skill / SOP-24 & model_pareto_db [PARETO_MODEL_DB_RECEIPT, APROS_WIRE_RECEIPT] + Portals P451..P473 & 87->89 Operator-Card Merge + Whole-89 Native C11 braid_hypergraph Parity [0.0779 ms = 146.08x, FNV-1a 0xc21593b033f2901d, UNLOCK_FRONTIER sec 32] + Track 2B .slqw v5 R6 CLEAR_FOR_LIVE_SPEND [0|0|3] & Meta Wave-2 R3 CLEAR_FOR_LIVE_SPEND [0|0|7] + CS-10 Check Diagnosis + CORPUS_PASS117_RECEIPT [strictly excluding eqb_tmp, active WIP eka1_adapter/platos_key_excavation/live_halo_flagship_v5/live_track2b_v5, chabi/*, raw tokenizer.json/vocab.json, fv_codegen_raw, cluster_a_cache, Stage-B3 private IR, weights, .lake, __pycache__, and license:null sources])",
+            "sync-dec05-hbri-reality-r13-pass119": "Incremental Rule-8 Sync Snapshot (Blinded PASS 0|0 R3 Council Sign-Offs: HBRI Portal+Plato's Key [AUDIT_HBRI_STAGE1_R3_DEC05 7430ea52] + Reality Spelunking Wave-A R1..R7 [AUDIT_REALITY_WAVEA_R3_DEC05 52c3a196] + Wave-B R8..R13 [AUDIT_REALITY_WAVEB_R3_DEC05 1bb47fc3] + 89->106 Operator-Card Merge [P475..P491, cartography/operator_cards.json 592ae5cb] + Whole-106 Deterministic braid_matcher & Native C11 braid_hypergraph Parity [353 pairs, 553 triples, 24 firewall rejections, 63 unresolved locks, 0.1037 ms = 142.63x, FNV-1a 0x49042ddeb33660f7, UNLOCK_FRONTIER sec 33, REALITY_SPELUNKING_ATLAS STAGE1_BLINDED_PASS, frontier_portals P475..P491] + Settled Live Receipts [LIVE_HALO_BATCHED_EVAL, LIVE_TRACK2B_STAGE2, HF_CORE6_PUBLIC_LIVE, SILI_VERTICAL_PUBLIC_LIVE, SOKO_PACKED24_R2_CLOSURE] + CORPUS_PASS118_RECEIPT [strictly excluding eqb_tmp, active WIP hbri_lean4/soko_packed24_transfer/meta_wave2_synth/staged/{results_chat,archive_r6_canary}/eka1_adapter/platos_key_excavation/live_halo_flagship_v5/live_track2b_v5, chabi/*, raw tokenizer.json/vocab.json, fv_codegen_raw, cluster_a_cache, Stage-B3 private IR, weights, .lake, __pycache__, and license:null sources])",
             "stage2-dryrun": "Stage 2 Dry-Run Snapshot (20 Agents + Track S19a..S19d, Pre-Final Freeze)",
             "stage1": "Stage 1 Snapshot (Pre-Torus Integration)",
         }

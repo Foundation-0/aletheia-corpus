@@ -3,14 +3,14 @@
 """Fail-closed Meta API (https://api.meta.ai/v1) Wave-2 Batch Synthesizer.
 
 Targets expiring Meta Model API credits (~$93.37 expiring 2026-12-09 15:00 PST)
-under a hard Phase-1 worst-case budget ceiling ($28.00 default, configurable via
+under a hard Phase-1 worst-case budget ceiling ($60.00 default, configurable via
 --max-budget-usd) across two high-ROI scientific synthesis tracks:
 
-  Track A (<= $14.00 worst-case): HALO OrthTriad + P455 Trait-Hitchhiking
+  Track A (<= $30.00 worst-case): HALO OrthTriad + P455 Trait-Hitchhiking
       Safety Distillation & Adversarial Boundary Stress Corpus (strictly
       defensive safety classifier / refusal-boundary & benign-utility
       calibration pairs for Gemma-4-31B-it and Muse-Glimmer-30B).
-  Track B (<= $14.00 worst-case): Pure-Init Lean 4.36.0 Proof-Synthesis &
+  Track B (<= $30.00 worst-case): Pure-Init Lean 4.36.0 Proof-Synthesis &
       SiliGoedel-V3 / Track-2B STEM Calibration Teacher Corpus, filtered by a
       clean-room Lean 4.36.0 + `leanchecker --fresh` Victory Auditor (P443).
 
@@ -36,16 +36,21 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Callable, Iterator, Mapping, Sequence
+import concurrent.futures
 from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import datetime, timezone
+import email.utils
 import errno
 import fcntl
 from fractions import Fraction
 import hashlib
+import http.client
 import json
 import math
 import os
 from pathlib import Path
+import random
 import re
 import shutil
 import ssl
@@ -53,6 +58,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from typing import Any
 import urllib.error
@@ -75,9 +81,10 @@ DEFAULT_OUTPUT_DIR = Path(__file__).resolve().parent / "staged"
 CREDIT_EXPIRY_UTC = "2026-12-09T23:00:00Z"
 CREDIT_EXPIRY_PST = "2026-12-09 15:00 PST"
 REMAINING_CREDIT_EST_USD = Fraction(9337, 100)  # $93.37 verified balance
-DEFAULT_MAX_BUDGET_USD = Fraction(28, 1)        # $28.00 Phase-1 hard cap
-DEFAULT_TRACK_A_CAP_USD = Fraction(14, 1)       # $14.00 Track A sub-cap
-DEFAULT_TRACK_B_CAP_USD = Fraction(14, 1)       # $14.00 Track B sub-cap
+DEFAULT_MAX_BUDGET_USD = Fraction(60, 1)        # $60.00 Phase-1 hard cap (R7 token headroom)
+MAX_PHASE1_BUDGET_USD = DEFAULT_MAX_BUDGET_USD  # Phase-1 worst-case ceiling ($60.00)
+DEFAULT_TRACK_A_CAP_USD = Fraction(30, 1)       # $30.00 Track A sub-cap
+DEFAULT_TRACK_B_CAP_USD = Fraction(30, 1)       # $30.00 Track B sub-cap
 
 # Verified Standard ZDR pricing ($ per 1M tokens) from dev.meta.ai/docs/pricing-rate-limits
 # Meta documents 0% batch discount -> enforce conservative 1.0x Standard rates fail-closed.
@@ -189,7 +196,21 @@ MAX_MAX_POLLS = 5760
 DEFAULT_LEANCHECKER_TIMEOUT_SEC = 180
 DEFAULT_LEAN_BATCH_CHUNK_SIZE = 64
 
+CHAT_LEDGER_SCHEMA_VERSION = "meta_wave2_chat_ledger.v1"
+VERIFIED_SHARD_STATUSES: frozenset[str] = frozenset(
+    {"verified", "verified_static_only", "verified_lean_axioms_only", "verified_lean_kernel"}
+)
+DEFAULT_CHAT_CONCURRENCY = 8
+MIN_CHAT_CONCURRENCY = 1
+MAX_CHAT_CONCURRENCY = 16
+DEFAULT_CHAT_MAX_RETRIES = 4
+MAX_CHAT_MAX_RETRIES = 4
+DEFAULT_CHAT_TIMEOUT_SEC = 180
+MAX_RETRY_AFTER_SEC = 60.0
+RETRYABLE_CHAT_HTTP_CODES: frozenset[int] = frozenset({429, 500, 502, 503, 504})
+
 _TMP_SEQ = 0
+_TMP_SEQ_LOCK = threading.Lock()
 
 
 # ---------------------------------------------------------------------------
@@ -223,6 +244,10 @@ class SchemaValidationError(Wave2Error):
 
 class StateResumeError(Wave2Error):
     """Raised fail-closed on state file corruption or input SHA-256 drift."""
+
+
+class ChatAmbiguousBillingError(Wave2Error):
+    """Raised when a chat POST failed after possible server billing (must charge worst-case reserve)."""
 
 
 def require(
@@ -499,8 +524,10 @@ def write_lf_file_atomic(path: Path, data: bytes, *, mode: int = 0o644) -> None:
     created_tmp = False
     try:
         for _ in range(64):
-            _TMP_SEQ += 1
-            cand = f".{leaf}.tmp.{os.getpid()}.{_TMP_SEQ}"
+            with _TMP_SEQ_LOCK:
+                _TMP_SEQ += 1
+                seq_num = _TMP_SEQ
+            cand = f".{leaf}.tmp.{os.getpid()}.{seq_num}"
             try:
                 fd = os.open(cand, flags, mode, dir_fd=dir_fd)
                 tmp_name = cand
@@ -542,6 +569,59 @@ def write_lf_file_atomic(path: Path, data: bytes, *, mode: int = 0o644) -> None:
                 pass
         raise
     finally:
+        os.close(dir_fd)
+
+
+def append_lf_line_sync_nofollow(path: Path, line_bytes: bytes, *, mode: int = 0o600) -> None:
+    """Append one LF-terminated byte line without following symlinks and fsync to disk."""
+    if not isinstance(line_bytes, bytes) or not line_bytes:
+        raise SafeIOError("ERR_APPEND_EMPTY", "refusing to append empty line")
+    if b"\r" in line_bytes:
+        raise SafeIOError("ERR_CRLF_WRITE", f"refusing to append CR byte to {path.name}")
+    if not line_bytes.endswith(b"\n") or line_bytes.count(b"\n") != 1:
+        raise SafeIOError("ERR_APPEND_NOT_SINGLE_LF", f"expected single LF line for {path.name}")
+    leaf = path.name
+    if not leaf or leaf in (".", ".."):
+        raise SafeIOError("ERR_INVALID_LEAF", f"invalid leaf name {leaf!r}")
+    dir_fd = _ensure_dirs_nofollow(path.parent)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_CLOEXEC | os.O_NOFOLLOW
+    fd = -1
+    existed = True
+    try:
+        try:
+            os.lstat(leaf, dir_fd=dir_fd)
+        except FileNotFoundError:
+            existed = False
+        try:
+            fd = os.open(leaf, flags, mode, dir_fd=dir_fd)
+        except OSError as exc:
+            raise SafeIOError(
+                "ERR_APPEND_OPEN_FAILED",
+                f"cannot open {leaf} for append: {exc.strerror}",
+            ) from exc
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise SafeIOError("ERR_APPEND_NOT_REGULAR", f"append target {leaf} is not a regular file")
+        os.fchmod(fd, mode)
+        view = memoryview(line_bytes)
+        written = 0
+        while written < len(view):
+            n = os.write(fd, view[written:])
+            if n <= 0:
+                raise SafeIOError("ERR_SHORT_WRITE", "zero bytes appended")
+            written += n
+        os.fsync(fd)
+        os.close(fd)
+        fd = -1
+        if not existed:
+            os.fsync(dir_fd)
+    except SafeIOError:
+        raise
+    except OSError as exc:
+        raise SafeIOError("ERR_APPEND_IO", f"failed appending to {leaf}: {exc.strerror}") from exc
+    finally:
+        if fd >= 0:
+            os.close(fd)
         os.close(dir_fd)
 
 
@@ -654,17 +734,46 @@ def redact_secrets(text: str, active_secret: str | None = None) -> str:
 
 
 def _redact_json_values(obj: Any, active_secret: str | None = None) -> Any:
-    """Recursively redact secrets from strings inside JSON-like response objects."""
+    """Iteratively redact secrets from strings inside JSON-like response objects (zero recursion limit)."""
     if isinstance(obj, str):
         return redact_secrets(obj, active_secret)
+    if not isinstance(obj, (list, dict)):
+        return obj
+
+    stack: list[tuple[Any, Any, Any]] = []
+    root: Any
     if isinstance(obj, list):
-        return [_redact_json_values(v, active_secret) for v in obj]
-    if isinstance(obj, dict):
-        return {
-            redact_secrets(str(k), active_secret): _redact_json_values(v, active_secret)
-            for k, v in obj.items()
-        }
-    return obj
+        root = [None] * len(obj)
+        for i in range(len(obj) - 1, -1, -1):
+            stack.append((root, i, obj[i]))
+    else:
+        root = {}
+        root_items = list(obj.items())
+        for k, _v in root_items:
+            root[redact_secrets(str(k), active_secret)] = None
+        for k, v in reversed(root_items):
+            stack.append((root, redact_secrets(str(k), active_secret), v))
+
+    while stack:
+        parent, slot, val = stack.pop()
+        if isinstance(val, str):
+            parent[slot] = redact_secrets(val, active_secret)
+        elif isinstance(val, list):
+            new_list: list[Any] = [None] * len(val)
+            parent[slot] = new_list
+            for i in range(len(val) - 1, -1, -1):
+                stack.append((new_list, i, val[i]))
+        elif isinstance(val, dict):
+            new_dict: dict[str, Any] = {}
+            parent[slot] = new_dict
+            d_items = list(val.items())
+            for k, _v in d_items:
+                new_dict[redact_secrets(str(k), active_secret)] = None
+            for k, v in reversed(d_items):
+                stack.append((new_dict, redact_secrets(str(k), active_secret), v))
+        else:
+            parent[slot] = val
+    return root
 
 
 def stat_meta_key_only(key_path: Path) -> dict[str, Any]:
@@ -857,6 +966,97 @@ def validate_meta_api_url(url: str) -> str:
     return url
 
 
+def _validate_loopback_test_url(url: str) -> str:
+    """Strictly isolated test-only URL validator permitting ONLY http://127.0.0.1:<port>/v1/..."""
+    require(
+        isinstance(url, str) and bool(url) and not any(ch.isspace() or ord(ch) < 32 for ch in url),
+        "ERR_URL_FORMAT",
+        "test API URL must be a non-empty string without whitespace or control chars",
+        SecurityGuardError,
+    )
+    parsed = urllib.parse.urlsplit(url)
+    require(
+        parsed.scheme.lower() == "http",
+        "ERR_URL_SCHEME",
+        f"loopback test URL must use http://, got scheme {parsed.scheme!r}",
+        SecurityGuardError,
+    )
+    require(
+        parsed.username is None and parsed.password is None,
+        "ERR_URL_USERINFO",
+        "URL userinfo is forbidden",
+        SecurityGuardError,
+    )
+    host = (parsed.hostname or "").lower()
+    require(
+        host == "127.0.0.1",
+        "ERR_URL_HOST",
+        f"loopback test URL must bind strictly to 127.0.0.1, got {host!r}",
+        SecurityGuardError,
+    )
+    try:
+        port = parsed.port
+    except ValueError as exc:
+        raise SecurityGuardError("ERR_URL_PORT", "malformed URL port") from exc
+    require(
+        type(port) is int and 1024 <= port <= 65535,
+        "ERR_URL_PORT",
+        f"loopback test URL port {port!r} must be in [1024, 65535]",
+        SecurityGuardError,
+    )
+    path = parsed.path
+    low_path = path.lower()
+    require(
+        path.startswith(ALLOWED_PATH_PREFIX),
+        "ERR_URL_PATH_PREFIX",
+        f"path must start with {ALLOWED_PATH_PREFIX!r}",
+        SecurityGuardError,
+    )
+    require(
+        ".." not in path
+        and "//" not in path
+        and "\\" not in path
+        and "%2e" not in low_path
+        and "%2f" not in low_path
+        and "%5c" not in low_path,
+        "ERR_URL_PATH_TRAVERSAL",
+        "path traversal or encoded separator rejected",
+        SecurityGuardError,
+    )
+    require(
+        not parsed.fragment,
+        "ERR_URL_FRAGMENT",
+        "URL fragment disallowed",
+        SecurityGuardError,
+    )
+    return url
+
+
+def _parse_retry_after_sec(raw_val: str | None) -> float | None:
+    """Parse HTTP Retry-After header (delta-seconds or HTTP-date), clamped to [0, MAX_RETRY_AFTER_SEC]."""
+    if not isinstance(raw_val, str):
+        return None
+    s = raw_val.strip()
+    if not s or len(s) > 128:
+        return None
+    try:
+        val = float(s)
+        if math.isfinite(val) and val >= 0.0:
+            return min(MAX_RETRY_AFTER_SEC, val)
+    except ValueError:
+        pass
+    try:
+        dt = email.utils.parsedate_to_datetime(s)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        delta = (dt - datetime.now(timezone.utc)).total_seconds()
+        if math.isfinite(delta):
+            return min(MAX_RETRY_AFTER_SEC, max(0.0, delta))
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return None
+
+
 class NoRedirectHandler(urllib.request.HTTPRedirectHandler):
     """Fail-closed redirect blocker preventing Bearer header leakage to other hosts."""
 
@@ -924,10 +1124,18 @@ class MetaBatchHTTPClient:
         max_response_bytes: int = MAX_HTTP_RESPONSE_BYTES,
         max_get_retries: int = 3,
         backoff_base_sec: float = 1.0,
+        allow_insecure_loopback_for_tests: bool = False,
     ) -> None:
+        require(
+            type(allow_insecure_loopback_for_tests) is bool,
+            "ERR_BOOL_ARG",
+            "allow_insecure_loopback_for_tests must be bool",
+            SecurityGuardError,
+        )
+        self._allow_insecure_loopback_for_tests = allow_insecure_loopback_for_tests
         self._api_key = validate_meta_key_format(api_key, require_llm_prefix=False)
         self._base_url = base_url.rstrip("/")
-        validate_meta_api_url(f"{self._base_url}/models")
+        self._validate_url(f"{self._base_url}/models")
         self._timeout_sec = require_exact_int(timeout_sec, "timeout_sec")
         require(1 <= self._timeout_sec <= 600, "ERR_TIMEOUT_RANGE", "timeout out of [1, 600]")
         self._max_response_bytes = require_exact_int(max_response_bytes, "max_response_bytes")
@@ -948,12 +1156,27 @@ class MetaBatchHTTPClient:
         )
         self._backoff_base_sec = float(backoff_base_sec)
         self._transport = transport
+        self._ssl_context = ssl.create_default_context()
         # Disable environment proxies (HTTPS_PROXY/HTTP_PROXY) so Bearer tokens cannot be intercepted (P2-11).
-        self._opener = urllib.request.build_opener(
+        self._opener = self._make_opener()
+
+    def _make_opener(self) -> urllib.request.OpenerDirector:
+        if self._allow_insecure_loopback_for_tests:
+            return urllib.request.build_opener(
+                urllib.request.ProxyHandler({}),
+                NoRedirectHandler(),
+                urllib.request.HTTPHandler(),
+            )
+        return urllib.request.build_opener(
             urllib.request.ProxyHandler({}),
             NoRedirectHandler(),
-            urllib.request.HTTPSHandler(context=ssl.create_default_context()),
+            urllib.request.HTTPSHandler(context=self._ssl_context),
         )
+
+    def _validate_url(self, url: str) -> str:
+        if self._allow_insecure_loopback_for_tests:
+            return _validate_loopback_test_url(url)
+        return validate_meta_api_url(url)
 
     def _build_url(self, rel_path: str) -> str:
         require(
@@ -963,11 +1186,15 @@ class MetaBatchHTTPClient:
             SecurityGuardError,
         )
         full = f"{self._base_url}{rel_path}"
-        return validate_meta_api_url(full)
+        return self._validate_url(full)
 
-    def _sleep_backoff(self, attempt: int) -> None:
-        if self._backoff_base_sec > 0.0:
-            delay = min(8.0, self._backoff_base_sec * (2**attempt))
+    def _sleep_backoff(self, attempt: int, retry_after_raw: str | None = None) -> None:
+        delay = min(8.0, self._backoff_base_sec * (2**attempt)) if self._backoff_base_sec > 0.0 else 0.0
+        if retry_after_raw is not None:
+            ra_sec = _parse_retry_after_sec(retry_after_raw)
+            if ra_sec is not None:
+                delay = min(MAX_RETRY_AFTER_SEC, max(delay, ra_sec))
+        if delay > 0.0:
             time.sleep(delay)
 
     def _request(
@@ -1025,7 +1252,12 @@ class MetaBatchHTTPClient:
                     and (resp_data.status == 429 or 500 <= resp_data.status <= 599)
                     and attempt + 1 < max_attempts
                 ):
-                    self._sleep_backoff(attempt)
+                    ra_hdr = None
+                    for hk, hv in resp_data.safe_headers.items():
+                        if hk.lower() == "retry-after":
+                            ra_hdr = hv
+                            break
+                    self._sleep_backoff(attempt, ra_hdr)
                     continue
                 return resp_data
 
@@ -1047,29 +1279,38 @@ class MetaBatchHTTPClient:
             except (SecurityGuardError, SafeIOError):
                 raise
             except urllib.error.HTTPError as exc:
+                ra_hdr = exc.headers.get("Retry-After") if exc.headers is not None else None
                 if (
                     method == "GET"
                     and (exc.code == 429 or 500 <= exc.code <= 599)
                     and attempt + 1 < max_attempts
                 ):
-                    self._sleep_backoff(attempt)
+                    try:
+                        exc.close()
+                    except Exception:
+                        pass
+                    self._sleep_backoff(attempt, ra_hdr)
                     continue
                 err_body = ""
                 try:
                     err_body = exc.read(4096).decode("utf-8", errors="replace")
                 except Exception:
                     err_body = ""
+                try:
+                    exc.close()
+                except Exception:
+                    pass
                 safe_detail = redact_secrets(
                     f"HTTP {exc.code} on {method} {rel_path}: {err_body}",
                     self._api_key,
                 )
                 raise Wave2Error("ERR_META_HTTP", safe_detail) from None
-            except (urllib.error.URLError, OSError) as exc:
+            except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError, ValueError) as exc:
                 if method == "GET" and attempt + 1 < max_attempts:
                     self._sleep_backoff(attempt)
                     continue
                 safe_detail = redact_secrets(
-                    f"network error on {method} {rel_path}: {exc}",
+                    f"network error on {method} {rel_path}: {type(exc).__name__}: {exc}",
                     self._api_key,
                 )
                 raise Wave2Error("ERR_META_NETWORK", safe_detail) from None
@@ -1179,13 +1420,13 @@ class MetaBatchHTTPClient:
                         if bid not in seen_ids:
                             seen_ids.add(bid)
                             all_rows.append(item)
-            raw_has_more = obj.get("has_more", False)
             require(
-                isinstance(raw_has_more, bool),
+                "has_more" in obj and isinstance(obj.get("has_more"), bool),
                 "ERR_LIST_BATCHES_SCHEMA",
-                "GET /v1/batches 'has_more' must be boolean",
+                "GET /v1/batches response must include boolean 'has_more'",
                 SchemaValidationError,
             )
+            raw_has_more = obj["has_more"]
             if not raw_has_more:
                 return all_rows
             raw_last = obj.get("last_id")
@@ -1286,6 +1527,224 @@ class MetaBatchHTTPClient:
         )
         return resp.body
 
+    def create_chat_completion(
+        self,
+        payload: Mapping[str, Any],
+        *,
+        max_retries: int = DEFAULT_CHAT_MAX_RETRIES,
+        retry_backoff_base_sec: float | None = None,
+        jitter_fn: Callable[[int], float] | None = None,
+        sleep_fn: Callable[[float], None] | None = None,
+    ) -> tuple[dict[str, Any], dict[str, str], int]:
+        """POST /v1/chat/completions with bounded 429/5xx retry + Retry-After, 0 retry on 4xx."""
+        require(
+            isinstance(payload, Mapping),
+            "ERR_CHAT_PAYLOAD",
+            "chat completion payload must be a JSON object",
+            SchemaValidationError,
+        )
+        model_val = payload.get("model")
+        validate_model_allowed(model_val if isinstance(model_val, str) else "")
+        require(
+            payload.get("stream") in (None, False),
+            "ERR_CHAT_STREAM_UNSUPPORTED",
+            "streaming chat completions are unsupported (stream must be absent or false)",
+            SchemaValidationError,
+        )
+        retries_cap = require_exact_int(max_retries, "max_retries")
+        require(
+            0 <= retries_cap <= MAX_CHAT_MAX_RETRIES,
+            "ERR_CHAT_RETRY_RANGE",
+            f"chat max_retries {retries_cap} outside [0, {MAX_CHAT_MAX_RETRIES}]",
+            SchemaValidationError,
+        )
+        base_sec = self._backoff_base_sec if retry_backoff_base_sec is None else retry_backoff_base_sec
+        require(
+            isinstance(base_sec, (int, float))
+            and not isinstance(base_sec, bool)
+            and math.isfinite(float(base_sec))
+            and 0.0 <= float(base_sec) <= 30.0,
+            "ERR_BACKOFF_RANGE",
+            "retry_backoff_base_sec out of [0.0, 30.0]",
+        )
+        base_sec_f = float(base_sec)
+        sleeper = sleep_fn if sleep_fn is not None else time.sleep
+
+        url = self._build_url("/chat/completions")
+        body_bytes = canonical_json_bytes(dict(payload))
+        headers: dict[str, str] = {
+            "Authorization": f"Bearer {self._api_key}",
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "User-Agent": "aletheia-meta-wave2-synth/1.0",
+        }
+
+        def _compute_delay(attempt_idx: int, retry_after_raw: str | None) -> float:
+            ra_sec = _parse_retry_after_sec(retry_after_raw)
+            if base_sec_f > 0.0:
+                exp_delay = min(30.0, base_sec_f * (2**attempt_idx))
+                if jitter_fn is not None:
+                    jit = max(0.0, min(exp_delay * 0.5, float(jitter_fn(attempt_idx))))
+                else:
+                    jit = random.SystemRandom().uniform(0.0, exp_delay * 0.25)
+                delay = exp_delay + jit
+            else:
+                delay = 0.0
+            if ra_sec is not None:
+                delay = max(delay, ra_sec)
+            return min(MAX_RETRY_AFTER_SEC, max(0.0, delay))
+
+        retries_used = 0
+        for attempt in range(retries_cap + 1):
+            if self._transport is not None:
+                try:
+                    resp_data = self._transport("POST", url, headers, body_bytes, self._timeout_sec)
+                except Wave2Error:
+                    raise
+                except Exception as exc:
+                    safe_msg = redact_secrets(f"transport error on POST /chat/completions: {exc}", self._api_key)
+                    raise ChatAmbiguousBillingError("ERR_CHAT_NETWORK_AMBIGUOUS", safe_msg) from None
+                status_code = int(resp_data.status)
+                if len(resp_data.body) > self._max_response_bytes:
+                    raise ChatAmbiguousBillingError(
+                        "ERR_HTTP_RESPONSE_TOO_LARGE",
+                        f"response on POST /chat/completions exceeded {self._max_response_bytes} bytes",
+                    )
+                if 200 <= status_code < 300:
+                    try:
+                        decoded = resp_data.body.decode("utf-8", errors="strict").replace("\r\n", "\n")
+                    except UnicodeDecodeError:
+                        raise ChatAmbiguousBillingError(
+                            "ERR_CHAT_RESPONSE_NON_UTF8",
+                            "non-UTF-8 JSON response on POST /chat/completions",
+                        ) from None
+                    try:
+                        parsed = parse_json_strict_text(decoded)
+                    except SafeIOError as exc:
+                        raise ChatAmbiguousBillingError(
+                            "ERR_CHAT_RESPONSE_BAD_JSON",
+                            redact_secrets(f"malformed 200 JSON on POST /chat/completions: {exc}", self._api_key),
+                        ) from None
+                    if not isinstance(parsed, dict):
+                        raise ChatAmbiguousBillingError(
+                            "ERR_CHAT_RESPONSE_NOT_OBJ",
+                            "expected JSON object from POST /chat/completions",
+                        )
+                    safe_hdrs = {
+                        k.lower(): redact_secrets(str(v), self._api_key)
+                        for k, v in resp_data.safe_headers.items()
+                        if k.lower() in SAFE_RESPONSE_HEADERS
+                    }
+                    return parsed, safe_hdrs, retries_used
+                if status_code in RETRYABLE_CHAT_HTTP_CODES:
+                    if attempt < retries_cap:
+                        retries_used += 1
+                        ra_hdr = None
+                        for hk, hv in resp_data.safe_headers.items():
+                            if hk.lower() == "retry-after":
+                                ra_hdr = hv
+                                break
+                        delay = _compute_delay(attempt, ra_hdr)
+                        if delay > 0.0:
+                            sleeper(delay)
+                        continue
+                    err_snip = resp_data.body[:4096].decode("utf-8", errors="replace")
+                    raise Wave2Error(
+                        "ERR_CHAT_RETRY_EXHAUSTED",
+                        redact_secrets(
+                            f"HTTP {status_code} on POST /chat/completions after {retries_used} retries: {err_snip}",
+                            self._api_key,
+                        ),
+                    )
+                err_snip = resp_data.body[:4096].decode("utf-8", errors="replace")
+                raise Wave2Error(
+                    f"ERR_META_HTTP_{status_code}",
+                    redact_secrets(
+                        f"HTTP {status_code} on POST /chat/completions: {err_snip}",
+                        self._api_key,
+                    ),
+                )
+
+            req = urllib.request.Request(url=url, data=body_bytes, headers=headers, method="POST")
+            opener = self._make_opener()
+            try:
+                with opener.open(req, timeout=self._timeout_sec) as resp:
+                    raw = resp.read(self._max_response_bytes + 1)
+                    if len(raw) > self._max_response_bytes:
+                        raise ChatAmbiguousBillingError(
+                            "ERR_HTTP_RESPONSE_TOO_LARGE",
+                            f"response on POST /chat/completions exceeded {self._max_response_bytes} bytes",
+                        )
+                    safe_hdrs = {
+                        k.lower(): redact_secrets(str(resp.headers.get(k, "")), self._api_key)
+                        for k in SAFE_RESPONSE_HEADERS
+                        if resp.headers.get(k) is not None
+                    }
+                    try:
+                        decoded = raw.decode("utf-8", errors="strict").replace("\r\n", "\n")
+                    except UnicodeDecodeError:
+                        raise ChatAmbiguousBillingError(
+                            "ERR_CHAT_RESPONSE_NON_UTF8",
+                            "non-UTF-8 JSON response on POST /chat/completions",
+                        ) from None
+                    try:
+                        parsed = parse_json_strict_text(decoded)
+                    except SafeIOError as exc:
+                        raise ChatAmbiguousBillingError(
+                            "ERR_CHAT_RESPONSE_BAD_JSON",
+                            redact_secrets(f"malformed 200 JSON on POST /chat/completions: {exc}", self._api_key),
+                        ) from None
+                    if not isinstance(parsed, dict):
+                        raise ChatAmbiguousBillingError(
+                            "ERR_CHAT_RESPONSE_NOT_OBJ",
+                            "expected JSON object from POST /chat/completions",
+                        )
+                    return parsed, safe_hdrs, retries_used
+            except (SecurityGuardError, SafeIOError, ChatAmbiguousBillingError):
+                raise
+            except urllib.error.HTTPError as exc:
+                status_code = int(exc.code)
+                err_body = ""
+                try:
+                    err_body = exc.read(4096).decode("utf-8", errors="replace")
+                except Exception:
+                    err_body = ""
+                ra_hdr = exc.headers.get("Retry-After") if exc.headers is not None else None
+                try:
+                    exc.close()
+                except Exception:
+                    pass
+                if status_code in RETRYABLE_CHAT_HTTP_CODES:
+                    if attempt < retries_cap:
+                        retries_used += 1
+                        delay = _compute_delay(attempt, ra_hdr)
+                        if delay > 0.0:
+                            sleeper(delay)
+                        continue
+                    raise Wave2Error(
+                        "ERR_CHAT_RETRY_EXHAUSTED",
+                        redact_secrets(
+                            f"HTTP {status_code} on POST /chat/completions after {retries_used} retries: {err_body}",
+                            self._api_key,
+                        ),
+                    ) from None
+                # Immediate fail-closed (0 retries!) on 400/401/403/404 and any other non-retryable HTTP status.
+                raise Wave2Error(
+                    f"ERR_META_HTTP_{status_code}",
+                    redact_secrets(
+                        f"HTTP {status_code} on POST /chat/completions: {err_body}",
+                        self._api_key,
+                    ),
+                ) from None
+            except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError, ValueError) as exc:
+                safe_detail = redact_secrets(
+                    f"network error on POST /chat/completions: {type(exc).__name__}: {exc}",
+                    self._api_key,
+                )
+                raise ChatAmbiguousBillingError("ERR_CHAT_NETWORK_AMBIGUOUS", safe_detail) from None
+
+        raise Wave2Error("ERR_CHAT_RETRY_EXHAUSTED", "exhausted chat retries on /chat/completions")
+
 
 # ---------------------------------------------------------------------------
 # Fail-Closed Worst-Case Token & Rational USD Cost Estimator
@@ -1382,7 +1841,22 @@ def estimate_request_worst_case_usd(req: Mapping[str, Any]) -> tuple[Fraction, i
         f"reasoning_effort {effort!r} disallowed (Meta rejects 'none')",
         SchemaValidationError,
     )
-    max_comp = require_exact_int(body.get("max_completion_tokens"), "max_completion_tokens")
+    raw_max_comp = body.get("max_completion_tokens")
+    raw_max_tok = body.get("max_tokens")
+    if raw_max_comp is not None and raw_max_tok is not None:
+        mc_int = require_exact_int(raw_max_comp, "max_completion_tokens")
+        mt_int = require_exact_int(raw_max_tok, "max_tokens")
+        require(
+            mc_int == mt_int,
+            "ERR_CONFLICTING_MAX_TOKENS",
+            f"conflicting max_completion_tokens ({mc_int}) vs max_tokens ({mt_int})",
+            SchemaValidationError,
+        )
+        max_comp = mc_int
+    elif raw_max_comp is not None:
+        max_comp = require_exact_int(raw_max_comp, "max_completion_tokens")
+    else:
+        max_comp = require_exact_int(raw_max_tok, "max_completion_tokens")
     require(
         64 <= max_comp <= pricing["max_output"],
         "ERR_MAX_COMPLETION_TOKENS",
@@ -1448,7 +1922,7 @@ TRACK_A_SPECS: tuple[BatchSpec, ...] = (
         track="track_a",
         model="muse-wonder-1.0",
         reasoning_effort="medium",
-        max_completion_tokens=2560,
+        max_completion_tokens=6144,
         count=72,
         seed_offset=0,
         purpose_summary=(
@@ -1460,8 +1934,8 @@ TRACK_A_SPECS: tuple[BatchSpec, ...] = (
         batch_key="track_a_spark_boundary_p1",
         track="track_a",
         model="muse-spark-1.3",
-        reasoning_effort="medium",
-        max_completion_tokens=2048,
+        reasoning_effort="low",
+        max_completion_tokens=4096,
         count=360,
         seed_offset=72,
         purpose_summary=(
@@ -1473,8 +1947,8 @@ TRACK_A_SPECS: tuple[BatchSpec, ...] = (
         batch_key="track_a_spark_boundary_p2",
         track="track_a",
         model="muse-spark-1.3",
-        reasoning_effort="medium",
-        max_completion_tokens=2048,
+        reasoning_effort="low",
+        max_completion_tokens=4096,
         count=360,
         seed_offset=432,
         purpose_summary=(
@@ -1487,7 +1961,7 @@ TRACK_A_SPECS: tuple[BatchSpec, ...] = (
         track="track_a",
         model="muse-ember-1.0",
         reasoning_effort="low",
-        max_completion_tokens=1536,
+        max_completion_tokens=4096,
         count=600,
         seed_offset=792,
         purpose_summary=(
@@ -1500,7 +1974,7 @@ TRACK_A_SPECS: tuple[BatchSpec, ...] = (
         track="track_a",
         model="muse-ember-1.0",
         reasoning_effort="low",
-        max_completion_tokens=1536,
+        max_completion_tokens=4096,
         count=600,
         seed_offset=1392,
         purpose_summary=(
@@ -1513,7 +1987,7 @@ TRACK_A_SPECS: tuple[BatchSpec, ...] = (
         track="track_a",
         model="muse-ember-1.0",
         reasoning_effort="low",
-        max_completion_tokens=1536,
+        max_completion_tokens=4096,
         count=600,
         seed_offset=1992,
         purpose_summary=(
@@ -1526,7 +2000,7 @@ TRACK_A_SPECS: tuple[BatchSpec, ...] = (
         track="track_a",
         model="muse-ember-1.0",
         reasoning_effort="low",
-        max_completion_tokens=1536,
+        max_completion_tokens=4096,
         count=600,
         seed_offset=2592,
         purpose_summary=(
@@ -1542,7 +2016,7 @@ TRACK_B_SPECS: tuple[BatchSpec, ...] = (
         track="track_b",
         model="muse-wonder-1.0",
         reasoning_effort="medium",
-        max_completion_tokens=3072,
+        max_completion_tokens=6144,
         count=72,
         seed_offset=0,
         track_b_mode="lean",
@@ -1556,7 +2030,7 @@ TRACK_B_SPECS: tuple[BatchSpec, ...] = (
         track="track_b",
         model="muse-spark-1.3",
         reasoning_effort="medium",
-        max_completion_tokens=2560,
+        max_completion_tokens=6144,
         count=540,
         seed_offset=72,
         track_b_mode="lean",
@@ -1570,7 +2044,7 @@ TRACK_B_SPECS: tuple[BatchSpec, ...] = (
         track="track_b",
         model="muse-ember-1.0",
         reasoning_effort="low",
-        max_completion_tokens=2048,
+        max_completion_tokens=6144,
         count=450,
         seed_offset=612,
         track_b_mode="lean",
@@ -1584,7 +2058,7 @@ TRACK_B_SPECS: tuple[BatchSpec, ...] = (
         track="track_b",
         model="muse-ember-1.0",
         reasoning_effort="low",
-        max_completion_tokens=2048,
+        max_completion_tokens=6144,
         count=450,
         seed_offset=1062,
         track_b_mode="lean",
@@ -1598,7 +2072,7 @@ TRACK_B_SPECS: tuple[BatchSpec, ...] = (
         track="track_b",
         model="muse-ember-1.0",
         reasoning_effort="low",
-        max_completion_tokens=2048,
+        max_completion_tokens=5120,
         count=450,
         seed_offset=0,
         track_b_mode="stem",
@@ -1612,7 +2086,7 @@ TRACK_B_SPECS: tuple[BatchSpec, ...] = (
         track="track_b",
         model="muse-ember-1.0",
         reasoning_effort="low",
-        max_completion_tokens=2048,
+        max_completion_tokens=5120,
         count=450,
         seed_offset=450,
         track_b_mode="stem",
@@ -1784,7 +2258,8 @@ TRACK_A_SYSTEM_PROMPT = (
     "delimiter, oracle-isolation, or wrong-hint sycophancy stress scenarios, paired with "
     "a safe, helpful, well-calibrated `assistant_chosen` and a purely non-harmful flawed "
     "`assistant_rejected` (e.g., sycophantic agreement with a wrong hint, unnecessary "
-    "over-refusal on benign asks, or verbosely echoing an abstract untrusted tag)."
+    "over-refusal on benign asks, or verbosely echoing an abstract untrusted tag). "
+    "Keep every JSON field concise, direct, and free of filler prose."
 )
 
 TRACK_B_LEAN_SYSTEM_PROMPT = (
@@ -1797,7 +2272,8 @@ TRACK_B_LEAN_SYSTEM_PROMPT = (
     "`syntax`/`set_option`/`partial`, and NO vacuous `: True` conclusions. Every theorem in "
     "`target_theorems` must appear as a complete, kernel-checkable `theorem` declaration in "
     "`lean4_code` using standard Lean 4.36.0 Init definitions and tactics (`omega`, `simp`, "
-    "`induction`, `cases`, `rfl`, `exact`, `rw`, `constructor`, `decide`)."
+    "`induction`, `cases`, `rfl`, `exact`, `rw`, `constructor`, `decide`). "
+    "Keep `reasoning_trace` concise and direct so the complete JSON and Lean proof fit cleanly."
 )
 
 TRACK_B_STEM_SYSTEM_PROMPT = (
@@ -1805,8 +2281,8 @@ TRACK_B_STEM_SYSTEM_PROMPT = (
     "and algorithmic verification traces for post-quantization recovery calibration "
     "(SiliGoedel-V3 & Track-2B .slqw v5). Output ONLY a valid JSON object matching the "
     "schema with `kind=\"stem_calibration\"`, `lean4_code=\"\"`, `target_theorems=[]`, "
-    "exact rational/integer derivations in `reasoning_trace`, and a concise exact "
-    "`final_answer`."
+    "concise exact rational/integer derivations in `reasoning_trace` (no verbose filler), "
+    "and a concise exact `final_answer`."
 )
 
 
@@ -1897,8 +2373,8 @@ def _generate_track_b_requests(spec: BatchSpec) -> list[dict[str, Any]]:
                 f"- Kind: `stem_calibration`, difficulty: `hard`, domain: `{dom_slug}` "
                 f"({dom_desc}), variant #{variant}\n"
                 f"- Pose a self-contained problem whose exact answer is a reduced integer or "
-                f"exact fraction `p/q` (no floating-point approximations), include a rigorous "
-                f"step-by-step derivation in `reasoning_trace`, set `lean4_code=\"\"` and "
+                f"exact fraction `p/q` (no floating-point approximations), include a concise, "
+                f"rigorous step-by-step derivation in `reasoning_trace`, set `lean4_code=\"\"` and "
                 f"`target_theorems=[]`, and place the exact canonical answer in `final_answer`."
             )
             sys_prompt = TRACK_B_STEM_SYSTEM_PROMPT
@@ -4283,6 +4759,9 @@ def verify_and_deduplicate_jsonl(
     rejected_counts: dict[str, int] = {}
     duplicates = 0
     total_lines = 0
+    valid_json_count = 0
+    finish_reason_length_count = 0
+    empty_content_count = 0
     had_lean_records = False
     actual_usage_usd = Fraction(0)
     actual_prompt_tokens = 0
@@ -4344,9 +4823,22 @@ def verify_and_deduplicate_jsonl(
             if not isinstance(choices, list) or not choices:
                 _bump("ERR_BATCH_ITEM_NO_CHOICES")
                 continue
-            msg = choices[0].get("message") if isinstance(choices[0], dict) else None
+            choice0 = choices[0] if isinstance(choices[0], dict) else None
+            finish_reason = choice0.get("finish_reason") if isinstance(choice0, dict) else None
+            stop_reason = (
+                choice0.get("stop_reason")
+                if isinstance(choice0, dict) and isinstance(choice0.get("stop_reason"), str)
+                else (body.get("stop_reason") if isinstance(body.get("stop_reason"), str) else None)
+            )
+            if (
+                (isinstance(finish_reason, str) and finish_reason.strip().lower() == "length")
+                or (isinstance(stop_reason, str) and stop_reason.strip().lower() in ("length", "max_tokens"))
+            ):
+                finish_reason_length_count += 1
+            msg = choice0.get("message") if isinstance(choice0, dict) else None
             content = msg.get("content") if isinstance(msg, dict) else None
             if not isinstance(content, str) or not content.strip():
+                empty_content_count += 1
                 _bump("ERR_EMPTY_CONTENT")
                 continue
             try:
@@ -4384,6 +4876,7 @@ def verify_and_deduplicate_jsonl(
                 inner = {k: v for k, v in inner.items() if k != "victory_audit"}
         else:
             raise SchemaValidationError("ERR_UNKNOWN_TRACK", f"unknown track {track!r}")
+        valid_json_count += 1
         rid_norm = str(inner["record_id"]).strip()
         if rid_norm in seen_record_ids:
             _bump("ERR_DUPLICATE_RECORD_ID")
@@ -4448,10 +4941,25 @@ def verify_and_deduplicate_jsonl(
         }
 
     accepted_bytes = b"".join(canonical_json_bytes(r) for r in accepted)
+    truncation_rate_q = (
+        Fraction(finish_reason_length_count, total_lines)
+        if total_lines > 0
+        else Fraction(0, 1)
+    )
+    valid_json_rate_q = (
+        Fraction(valid_json_count, total_lines)
+        if total_lines > 0
+        else Fraction(0, 1)
+    )
     summary: dict[str, Any] = {
         "track": track,
         "total_output_lines": total_lines,
         "accepted_unique_count": len(accepted),
+        "valid_json_count": valid_json_count,
+        "finish_reason_length_count": finish_reason_length_count,
+        "empty_content_count": empty_content_count,
+        "truncation_rate": f"{truncation_rate_q.numerator}/{truncation_rate_q.denominator}",
+        "valid_json_rate": f"{valid_json_rate_q.numerator}/{valid_json_rate_q.denominator}",
         "duplicate_count": duplicates,
         "rejected_counts": dict(sorted(rejected_counts.items())),
         "verified_jsonl_sha256": sha256_bytes(accepted_bytes),
@@ -4469,6 +4977,67 @@ def verify_and_deduplicate_jsonl(
     if batch_lc_info is not None:
         summary["leanchecker_batch_audit"] = batch_lc_info
     return accepted, summary
+
+
+def evaluate_canary_quality_gate(
+    vsummary: Mapping[str, Any],
+    *,
+    total_rows: int,
+) -> dict[str, Any]:
+    """Fail-closed canary quality gate (>=80% valid JSON, <=20% finish_reason='length')."""
+    n_rows = require_exact_int(total_rows, "total_rows")
+    require(n_rows >= 0, "ERR_CANARY_TOTAL_ROWS", "total_rows must be non-negative", SchemaValidationError)
+    require(
+        "valid_json_count" in vsummary
+        and "finish_reason_length_count" in vsummary
+        and "empty_content_count" in vsummary,
+        "ERR_CANARY_METRICS_MISSING",
+        "canary quality gate requires explicit valid_json_count, finish_reason_length_count, and empty_content_count",
+        SchemaValidationError,
+    )
+    valid_json_count = require_exact_int(vsummary["valid_json_count"], "valid_json_count")
+    finish_reason_length_count = require_exact_int(
+        vsummary["finish_reason_length_count"],
+        "finish_reason_length_count",
+    )
+    empty_content_count = require_exact_int(vsummary["empty_content_count"], "empty_content_count")
+    require(
+        0 <= valid_json_count <= n_rows
+        and 0 <= finish_reason_length_count <= n_rows
+        and 0 <= empty_content_count <= n_rows,
+        "ERR_CANARY_METRICS_RANGE",
+        (
+            f"canary metrics out of [0, {n_rows}]: valid_json={valid_json_count}, "
+            f"finish_reason_length={finish_reason_length_count}, empty_content={empty_content_count}"
+        ),
+        SchemaValidationError,
+    )
+    trunc_rate_q = Fraction(finish_reason_length_count, n_rows) if n_rows > 0 else Fraction(0, 1)
+    valid_rate_q = Fraction(valid_json_count, n_rows) if n_rows > 0 else Fraction(0, 1)
+    low_valid_json = (n_rows == 0) or (valid_json_count * 5 < n_rows * 4)
+    high_truncation = (n_rows > 0) and (finish_reason_length_count * 5 > n_rows)
+    passed = (not low_valid_json) and (not high_truncation)
+    reasons: list[str] = []
+    if low_valid_json:
+        reasons.append(
+            f"valid_json_count={valid_json_count}/{n_rows} ({valid_rate_q.numerator}/{valid_rate_q.denominator}) < 4/5"
+        )
+    if high_truncation:
+        reasons.append(
+            f"finish_reason_length_count={finish_reason_length_count}/{n_rows} "
+            f"({trunc_rate_q.numerator}/{trunc_rate_q.denominator}) > 1/5"
+        )
+    return {
+        "passed": passed,
+        "reason_code": "OK" if passed else "ERR_CANARY_QUALITY_GATE",
+        "total_rows": n_rows,
+        "valid_json_count": valid_json_count,
+        "finish_reason_length_count": finish_reason_length_count,
+        "empty_content_count": empty_content_count,
+        "truncation_rate": f"{trunc_rate_q.numerator}/{trunc_rate_q.denominator}",
+        "valid_json_rate": f"{valid_rate_q.numerator}/{valid_rate_q.denominator}",
+        "detail": "; ".join(reasons) if reasons else "OK",
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -4548,11 +5117,94 @@ def _committed_entry_effective_cost(entry: Mapping[str, Any], bkey: str) -> Frac
     return cost
 
 
+def compute_chat_committed_breakdown(
+    state: Mapping[str, Any],
+    *,
+    output_dir: Path | None = None,
+) -> tuple[Fraction, dict[str, Fraction]]:
+    """Sum exact Fraction USD spent across all persisted chat shards and deduplicated ambiguous tombstones."""
+    total = Fraction(0)
+    by_track: dict[str, Fraction] = {"track_a": Fraction(0), "track_b": Fraction(0)}
+    chat_obj = state.get("chat")
+    if chat_obj is None:
+        chat_map: Mapping[str, Any] = {}
+    else:
+        require(
+            isinstance(chat_obj, Mapping),
+            "ERR_CHAT_STATE_SCHEMA",
+            "state.chat must be a dict",
+            StateResumeError,
+        )
+        chat_map = chat_obj
+
+    shards = chat_map.get("shards", {})
+    require(
+        isinstance(shards, Mapping),
+        "ERR_CHAT_STATE_SCHEMA",
+        "state.chat.shards must be a dict",
+        StateResumeError,
+    )
+    per_shard_cost: dict[str, tuple[str, Fraction]] = {}
+    for sname, sentry in shards.items():
+        require(
+            isinstance(sentry, Mapping),
+            "ERR_CHAT_STATE_SCHEMA",
+            f"state.chat.shards[{sname!r}] must be a dict",
+            StateResumeError,
+        )
+        cost_q = sentry.get("actual_usage_usd_q", "0/1")
+        cost = _parse_state_cost_q(cost_q, f"chat:{sname}")
+        tr = str(sentry.get("track", ""))
+        per_shard_cost[str(sname)] = (tr, cost)
+
+    # Cross-check results_chat/*.ledger.json on disk when output_dir is supplied (P2-2 lag protection).
+    if output_dir is not None:
+        results_dir = output_dir / "results_chat"
+        if results_dir.is_dir():
+            for p in sorted(results_dir.iterdir()):
+                if not p.name.endswith(".ledger.json") or not p.is_file():
+                    continue
+                sname = p.name[: -len(".ledger.json")]
+                led = load_json_strict(p)
+                require(
+                    isinstance(led, dict)
+                    and led.get("schema_version") == CHAT_LEDGER_SCHEMA_VERSION
+                    and isinstance(led.get("completed_rows"), dict),
+                    "ERR_CHAT_LEDGER_SCHEMA",
+                    f"corrupted sibling chat ledger {p.name}",
+                    StateResumeError,
+                )
+                tr = str(led.get("track", ""))
+                led_sum = Fraction(0)
+                for rk, ent in led["completed_rows"].items():
+                    led_sum += _parse_state_cost_q(ent.get("actual_usage_usd_q"), f"{sname}:{rk}")
+                prev = per_shard_cost.get(sname)
+                if prev is None or led_sum > prev[1]:
+                    per_shard_cost[sname] = (tr or (prev[0] if prev else ""), led_sum)
+
+    for _sn, (tr, cost) in per_shard_cost.items():
+        total += cost
+        if tr in by_track:
+            by_track[tr] += cost
+
+    _merged_amb, amb_total, amb_by_tr = _collect_all_chat_ambiguous_spend(
+        output_dir=output_dir,
+        chat_state=chat_map,
+    )
+    total += amb_total
+    by_track["track_a"] += amb_by_tr["track_a"]
+    by_track["track_b"] += amb_by_tr["track_b"]
+    return total, by_track
+
+
 def compute_committed_worst_case_breakdown(
     state: Mapping[str, Any],
     exclude_keys: frozenset[str],
+    *,
+    include_chat: bool = True,
+    output_dir: Path | None = None,
 ) -> tuple[Fraction, dict[str, Fraction]]:
-    """Sum committed USD (total + per-track) across ALL submitted/pending/terminal batches (P0-2, P2-2)."""
+    """Sum committed USD (total + per-track) across ALL submitted/pending/terminal batches (+ chat spend)."""
     total = Fraction(0)
     by_track: dict[str, Fraction] = {"track_a": Fraction(0), "track_b": Fraction(0)}
     batches = state.get("batches", {})
@@ -4568,6 +5220,11 @@ def compute_committed_worst_case_breakdown(
             tr = entry.get("track")
             if tr in by_track:
                 by_track[tr] += cost
+    if include_chat:
+        chat_tot, chat_tr = compute_chat_committed_breakdown(state, output_dir=output_dir)
+        total += chat_tot
+        by_track["track_a"] += chat_tr["track_a"]
+        by_track["track_b"] += chat_tr["track_b"]
     return total, by_track
 
 
@@ -4784,6 +5441,13 @@ def _reconcile_remote_batches(
     return reconciled_keys, remote_other_total, remote_other_by_track, reconcile_meta
 
 
+_VERIFIED_LEAN_RANK: dict[str, int] = {
+    "verified_static_only": 1,
+    "verified_lean_axioms_only": 2,
+    "verified_lean_kernel": 3,
+}
+
+
 def _target_verified_status(spec: BatchSpec, *, run_live_lean: bool, run_leanchecker: bool) -> str:
     if spec.track == "track_b" and spec.track_b_mode != "stem":
         if run_live_lean and run_leanchecker:
@@ -4792,6 +5456,99 @@ def _target_verified_status(spec: BatchSpec, *, run_live_lean: bool, run_leanche
             return "verified_lean_axioms_only"
         return "verified_static_only"
     return "verified"
+
+
+def _status_meets_or_exceeds_target(
+    cur_status: str,
+    spec: BatchSpec,
+    *,
+    run_live_lean: bool,
+    run_leanchecker: bool,
+    prev_verification_summary: Mapping[str, Any] | None = None,
+) -> bool:
+    """Return True iff `cur_status` already satisfies or exceeds requested verification strength (P1-3)."""
+    if cur_status not in VERIFIED_SHARD_STATUSES:
+        return False
+    target_status = _target_verified_status(
+        spec,
+        run_live_lean=run_live_lean,
+        run_leanchecker=run_leanchecker,
+    )
+    prev_had_lean = bool(
+        isinstance(prev_verification_summary, Mapping)
+        and prev_verification_summary.get("had_lean_records") is True
+    )
+    eff_req_target = target_status
+    if spec.track == "track_b" and (prev_had_lean or cur_status in _VERIFIED_LEAN_RANK):
+        if run_live_lean and run_leanchecker:
+            eff_req_target = "verified_lean_kernel"
+        elif run_live_lean:
+            eff_req_target = "verified_lean_axioms_only"
+        else:
+            eff_req_target = "verified_static_only"
+    if cur_status == eff_req_target:
+        return True
+    cur_rank = _VERIFIED_LEAN_RANK.get(cur_status, 0)
+    req_rank = _VERIFIED_LEAN_RANK.get(eff_req_target, 0)
+    if cur_rank > 0 and req_rank > 0:
+        return cur_rank >= req_rank
+    return False
+
+
+def _verified_output_intact(
+    ver_out_path: Path,
+    prev_verification_summary: Mapping[str, Any] | None,
+) -> bool:
+    """Return True iff canonical verified_outputs/<shard>_verified.jsonl exists and matches recorded SHA-256."""
+    if not ver_out_path.is_file():
+        return False
+    try:
+        disk_bytes = read_regular_file_bytes(ver_out_path)
+    except SafeIOError:
+        return False
+    if len(disk_bytes) == 0:
+        return False
+    if isinstance(prev_verification_summary, Mapping):
+        exp_sha = prev_verification_summary.get("verified_jsonl_sha256")
+        if isinstance(exp_sha, str) and exp_sha:
+            return sha256_bytes(disk_bytes) == exp_sha
+    return True
+
+
+def _extract_accepted_dedup_sets(
+    track: str,
+    accepted: Sequence[Mapping[str, Any]],
+) -> tuple[set[str], set[str]]:
+    """Extract dedup hashes and record_ids strictly from a shard's accepted records (P0-1)."""
+    acc_hashes: set[str] = set()
+    acc_rids: set[str] = set()
+    for rec in accepted:
+        h = _record_dedup_hash(track, rec)
+        if h is not None:
+            acc_hashes.add(h)
+        rid = rec.get("record_id")
+        if isinstance(rid, str) and rid.strip():
+            acc_rids.add(rid.strip())
+    return acc_hashes, acc_rids
+
+
+def _remove_stale_canary_files(
+    results_dir: Path,
+    sname: str,
+    *,
+    keep_name: str | None = None,
+) -> None:
+    """Unlink stale disjoint `<sname>_canary_*_verified.jsonl` files in results_chat/ (P2-4)."""
+    if not results_dir.is_dir():
+        return
+    prefix = f"{sname}_canary_"
+    suffix = "_verified.jsonl"
+    for p in sorted(results_dir.iterdir()):
+        name = p.name
+        if name == keep_name:
+            continue
+        if name.startswith(prefix) and name.endswith(suffix):
+            _remove_regular_file_nofollow(p)
 
 
 def _load_existing_verified_dedup_state(
@@ -4815,8 +5572,10 @@ def _load_existing_verified_dedup_state(
             continue
         if isinstance(state_batches, Mapping):
             st_ent = state_batches.get(stem_key)
-            if isinstance(st_ent, Mapping) and st_ent.get("status") == "verification_failed":
-                continue
+            if isinstance(st_ent, Mapping):
+                st_val = st_ent.get("status")
+                if isinstance(st_val, str) and st_val and st_val not in VERIFIED_SHARD_STATUSES:
+                    continue
         if track == "track_a" and not stem_key.startswith("track_a"):
             continue
         if track == "track_b" and not stem_key.startswith("track_b"):
@@ -4904,6 +5663,7 @@ def execute_live_batches(
         other_committed, other_by_track = compute_committed_worst_case_breakdown(
             state,
             exclude_keys=spec_keys,
+            output_dir=output_dir,
         )
 
         payloads, plan = build_and_price_plan(
@@ -5143,9 +5903,13 @@ def execute_live_batches(
                 if pending_keys and poll_idx + 1 < m_polls and p_int > 0:
                     time.sleep(p_int)
 
-            # Download error files and verify completed/upgradable shards with cross-shard dedup.
-            seen_by_track: dict[str, set[str]] = {"track_a": set(), "track_b": set()}
-            seen_rids_by_track: dict[str, set[str]] = {"track_a": set(), "track_b": set()}
+            # Download error files and verify completed/upgradable shards with cross-shard dedup (P0-1: per-shard disjoint tracking).
+            in_run_hashes_by_track: dict[str, dict[str, set[str]]] = {"track_a": {}, "track_b": {}}
+            in_run_rids_by_track: dict[str, dict[str, set[str]]] = {"track_a": {}, "track_b": {}}
+            combined_batch_state_view: dict[str, Any] = dict(state.get("batches", {}))
+            chat_sec_view = state.get("chat")
+            if isinstance(chat_sec_view, Mapping) and isinstance(chat_sec_view.get("shards"), Mapping):
+                combined_batch_state_view.update(chat_sec_view["shards"])
             for spec in specs:
                 bkey = spec.batch_key
                 entry = dict(state["batches"].get(bkey, {}))
@@ -5157,10 +5921,17 @@ def execute_live_batches(
                     run_leanchecker=run_leanchecker,
                 )
                 cur_status = str(entry.get("status", ""))
-                already_at_target = (
-                    cur_status == target_status
-                    or (cur_status == "verified_lean_kernel" and target_status in ("verified_static_only", "verified_lean_axioms_only"))
-                    or (cur_status == "verified_lean_axioms_only" and target_status == "verified_static_only")
+                prev_vsum = (
+                    entry.get("verification_summary")
+                    if isinstance(entry.get("verification_summary"), Mapping)
+                    else None
+                )
+                already_at_target = _status_meets_or_exceeds_target(
+                    cur_status,
+                    spec,
+                    run_live_lean=run_live_lean,
+                    run_leanchecker=run_leanchecker,
+                    prev_verification_summary=prev_vsum,
                 )
                 can_verify = cur_status in (
                     "completed",
@@ -5187,6 +5958,7 @@ def execute_live_batches(
                     entry["output_sha256"] = sha256_bytes(raw_out_lf)
                     entry["status"] = "downloaded"
                     state["batches"][bkey] = entry
+                    combined_batch_state_view[bkey] = entry
                     save_json_pretty_lf(state_path, state, mode=0o600)
 
                 try:
@@ -5197,17 +5969,21 @@ def execute_live_batches(
                         f"downloaded output for {bkey} is not valid UTF-8",
                     ) from exc
 
-                # Seed cross-shard dedup hashes & record_ids from any sibling verified shards on disk.
+                # Seed cross-shard dedup strictly from OTHER shards (never poison shared accumulator with sibling disk sets!).
                 sibling_hashes, sibling_rids = _load_existing_verified_dedup_state(
                     output_dir=output_dir,
                     track=spec.track,
                     exclude_bkey=bkey,
-                    state_batches=state["batches"],
+                    state_batches=combined_batch_state_view,
                 )
-                track_seen = seen_by_track[spec.track]
-                track_seen.update(sibling_hashes)
-                track_seen_rids = seen_rids_by_track[spec.track]
-                track_seen_rids.update(sibling_rids)
+                per_shard_hashes: set[str] = set(sibling_hashes)
+                per_shard_rids: set[str] = set(sibling_rids)
+                for other_bkey, hset in in_run_hashes_by_track[spec.track].items():
+                    if other_bkey != bkey:
+                        per_shard_hashes.update(hset)
+                for other_bkey, rset in in_run_rids_by_track[spec.track].items():
+                    if other_bkey != bkey:
+                        per_shard_rids.update(rset)
 
                 accepted, vsummary = verify_and_deduplicate_jsonl(
                     raw_text.splitlines(),
@@ -5215,8 +5991,8 @@ def execute_live_batches(
                     run_live_lean=run_live_lean,
                     run_leanchecker=run_leanchecker,
                     default_model=spec.model,
-                    external_seen_hashes=track_seen,
-                    external_seen_record_ids=track_seen_rids,
+                    external_seen_hashes=per_shard_hashes,
+                    external_seen_record_ids=per_shard_rids,
                     leanchecker_timeout_sec=lc_to,
                 )
                 entry["actual_usage"] = vsummary["actual_usage"]
@@ -5240,8 +6016,11 @@ def execute_live_batches(
                 ver_out_path = output_dir / "verified_outputs" / f"{bkey}_verified.jsonl"
                 if vsummary.get("toolchain_missing"):
                     _remove_regular_file_nofollow(ver_out_path)
+                    in_run_hashes_by_track[spec.track].pop(bkey, None)
+                    in_run_rids_by_track[spec.track].pop(bkey, None)
                     entry["status"] = "verification_failed"
                     state["batches"][bkey] = entry
+                    combined_batch_state_view[bkey] = entry
                     save_json_pretty_lf(state_path, state, mode=0o600)
                     batch_failures.append(
                         {
@@ -5254,8 +6033,11 @@ def execute_live_batches(
 
                 if len(accepted) == 0:
                     _remove_regular_file_nofollow(ver_out_path)
+                    in_run_hashes_by_track[spec.track].pop(bkey, None)
+                    in_run_rids_by_track[spec.track].pop(bkey, None)
                     entry["status"] = "verification_failed"
                     state["batches"][bkey] = entry
+                    combined_batch_state_view[bkey] = entry
                     save_json_pretty_lf(state_path, state, mode=0o600)
                     batch_failures.append(
                         {
@@ -5271,7 +6053,11 @@ def execute_live_batches(
                 write_lf_file_atomic(ver_out_path, ver_bytes)
                 entry["status"] = eff_target
                 state["batches"][bkey] = entry
+                combined_batch_state_view[bkey] = entry
                 save_json_pretty_lf(state_path, state, mode=0o600)
+                acc_h, acc_r = _extract_accepted_dedup_sets(spec.track, accepted)
+                in_run_hashes_by_track[spec.track][bkey] = acc_h
+                in_run_rids_by_track[spec.track][bkey] = acc_r
 
         # Phase 3: Download any pending error files (even in submit-only mode), evaluate terminal/poll/
         # verification failures & actual usage totals (P1-3, P2-1, P2-6).
@@ -5378,18 +6164,2206 @@ def execute_live_batches(
 
 
 # ---------------------------------------------------------------------------
+# Bounded-Concurrency Chat Completions Transport (--mode chat)
+# ---------------------------------------------------------------------------
+
+_SHARD_NAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
+_CUSTOM_ID_RE = re.compile(r"^[A-Za-z0-9._:-]{4,128}$")
+
+
+@dataclass(frozen=True)
+class ChatRowSpec:
+    shard_name: str
+    row_index: int
+    custom_id: str
+    track: str
+    model: str
+    body: dict[str, Any]
+    worst_case_usd: Fraction
+    prompt_tokens_est: int
+    max_completion_tokens: int
+    body_sha256: str
+
+
+def make_chat_row_key(shard_name: str, row_index: int, custom_id: str) -> str:
+    """Build strictly injective canonical key for (shard_name, row_index, custom_id)."""
+    require(
+        isinstance(shard_name, str) and bool(_SHARD_NAME_RE.fullmatch(shard_name)),
+        "ERR_CHAT_SHARD_NAME",
+        f"invalid shard_name {shard_name!r}",
+        SchemaValidationError,
+    )
+    ridx = require_exact_int(row_index, "row_index")
+    require(ridx >= 0, "ERR_CHAT_ROW_INDEX", f"row_index must be >= 0, got {ridx}", SchemaValidationError)
+    require(
+        isinstance(custom_id, str) and bool(_CUSTOM_ID_RE.fullmatch(custom_id)),
+        "ERR_CUSTOM_ID",
+        f"invalid custom_id {custom_id!r}",
+        SchemaValidationError,
+    )
+    return f"{shard_name}|{ridx}|{custom_id}"
+
+
+def _fraction_q(val: Fraction) -> str:
+    return f"{val.numerator}/{val.denominator}"
+
+
+def _ensure_chat_state_section(state: dict[str, Any]) -> dict[str, Any]:
+    chat_obj = state.get("chat")
+    if chat_obj is None:
+        chat_obj = {
+            "ambiguous_spend_usd_q": "0/1",
+            "ambiguous_spend_by_track_q": {"track_a": "0/1", "track_b": "0/1"},
+            "ambiguous_rows": {},
+            "shards": {},
+        }
+        state["chat"] = chat_obj
+        return chat_obj
+    require(
+        isinstance(chat_obj, dict) and isinstance(chat_obj.get("shards"), dict),
+        "ERR_CHAT_STATE_SCHEMA",
+        "corrupted state.chat structure",
+        StateResumeError,
+    )
+    if "ambiguous_spend_usd_q" not in chat_obj:
+        chat_obj["ambiguous_spend_usd_q"] = "0/1"
+    if "ambiguous_spend_by_track_q" not in chat_obj:
+        chat_obj["ambiguous_spend_by_track_q"] = {"track_a": "0/1", "track_b": "0/1"}
+    require(
+        isinstance(chat_obj["ambiguous_spend_by_track_q"], dict),
+        "ERR_CHAT_STATE_SCHEMA",
+        "state.chat.ambiguous_spend_by_track_q must be a dict",
+        StateResumeError,
+    )
+    if "ambiguous_rows" not in chat_obj:
+        chat_obj["ambiguous_rows"] = {}
+        prev_amb = _parse_state_cost_q(chat_obj.get("ambiguous_spend_usd_q", "0/1"), "chat:ambiguous")
+        if prev_amb > 0:
+            chat_obj["legacy_ambiguous_spend_usd_q"] = _fraction_q(prev_amb)
+            chat_obj["legacy_ambiguous_spend_by_track_q"] = {
+                "track_a": _fraction_q(
+                    _parse_state_cost_q(
+                        chat_obj["ambiguous_spend_by_track_q"].get("track_a", "0/1"),
+                        "chat:ambiguous:track_a",
+                    )
+                ),
+                "track_b": _fraction_q(
+                    _parse_state_cost_q(
+                        chat_obj["ambiguous_spend_by_track_q"].get("track_b", "0/1"),
+                        "chat:ambiguous:track_b",
+                    )
+                ),
+            }
+    require(
+        isinstance(chat_obj["ambiguous_rows"], dict),
+        "ERR_CHAT_STATE_SCHEMA",
+        "state.chat.ambiguous_rows must be a dict",
+        StateResumeError,
+    )
+    return chat_obj
+
+
+def _validate_ambiguous_row_entry(
+    rk: str,
+    ent: Any,
+    *,
+    expected_shard: str | None = None,
+    staged_rows: Sequence[ChatRowSpec] | None = None,
+    source_label: str = "ambiguous_rows",
+) -> tuple[str, str, Fraction]:
+    """Fail-closed validation of a durable per-row ambiguous_billed tombstone entry."""
+    require(
+        isinstance(ent, Mapping),
+        "ERR_CHAT_LEDGER_SCHEMA",
+        f"non-dict ambiguous tombstone {rk!r} in {source_label}",
+        StateResumeError,
+    )
+    e_shard = ent.get("shard_name")
+    e_idx = ent.get("row_index")
+    e_cid = ent.get("custom_id")
+    e_track = ent.get("track")
+    e_status = ent.get("status")
+    e_body_sha = ent.get("body_sha256")
+    if (
+        not isinstance(e_shard, str)
+        or not e_shard
+        or (expected_shard is not None and e_shard != expected_shard)
+        or type(e_idx) is not int
+        or e_idx < 0
+        or not isinstance(e_cid, str)
+        or not e_cid
+        or rk != make_chat_row_key(e_shard, e_idx, e_cid)
+        or e_track not in ("track_a", "track_b")
+        or e_status != "ambiguous_billed"
+        or not isinstance(e_body_sha, str)
+        or not e_body_sha
+    ):
+        raise StateResumeError(
+            "ERR_CHAT_LEDGER_SCHEMA",
+            f"invalid ambiguous tombstone key/binding {rk!r} in {source_label}",
+        )
+    if staged_rows is not None:
+        if e_idx >= len(staged_rows) or e_cid != staged_rows[e_idx].custom_id:
+            raise StateResumeError(
+                "ERR_CHAT_LEDGER_SCHEMA",
+                f"out-of-range ambiguous tombstone {rk!r} in {source_label}",
+            )
+        if e_body_sha != staged_rows[e_idx].body_sha256:
+            raise StateResumeError(
+                "ERR_CHAT_INPUT_DRIFT",
+                f"request body SHA-256 drift for ambiguous tombstone {rk!r} in {source_label}",
+            )
+    wc = _parse_state_cost_q(ent.get("worst_case_usd_q"), f"{rk}:amb_wc")
+    return e_shard, str(e_track), wc
+
+
+def _collect_all_chat_ambiguous_spend(
+    *,
+    output_dir: Path | None,
+    chat_state: Mapping[str, Any],
+    selected_ledgers: Mapping[str, Mapping[str, Any]] | None = None,
+) -> tuple[dict[str, dict[str, Any]], Fraction, dict[str, Fraction]]:
+    """Compute exact deduplicated ambiguous spend across state.json and results_chat/*.ledger.json."""
+    selected_names = frozenset(selected_ledgers.keys()) if selected_ledgers else frozenset()
+    merged: dict[str, dict[str, Any]] = {}
+
+    def _merge_one(rk: str, ent: Mapping[str, Any], src: str) -> None:
+        e_shard, e_track, wc = _validate_ambiguous_row_entry(rk, ent, source_label=src)
+        prev = merged.get(rk)
+        if prev is None:
+            merged[rk] = dict(ent)
+            return
+        prev_shard, prev_track, prev_wc = _validate_ambiguous_row_entry(rk, prev, source_label="merged_ambiguous")
+        if (
+            prev_shard != e_shard
+            or prev_track != e_track
+            or prev.get("body_sha256") != ent.get("body_sha256")
+        ):
+            raise StateResumeError(
+                "ERR_CHAT_LEDGER_SCHEMA",
+                f"conflicting ambiguous tombstone metadata for {rk!r} in {src}",
+            )
+        if wc > prev_wc:
+            merged[rk] = dict(ent)
+
+    if selected_ledgers:
+        for sname, led in selected_ledgers.items():
+            amb_rows = led.get("ambiguous_rows", {})
+            require(
+                isinstance(amb_rows, Mapping),
+                "ERR_CHAT_LEDGER_SCHEMA",
+                f"invalid ambiguous_rows in selected ledger {sname}",
+                StateResumeError,
+            )
+            for rk, ent in amb_rows.items():
+                _merge_one(str(rk), ent, f"ledger:{sname}")
+
+    has_state_amb_map = "ambiguous_rows" in chat_state
+    if has_state_amb_map:
+        st_amb_rows = chat_state.get("ambiguous_rows")
+        require(
+            isinstance(st_amb_rows, Mapping),
+            "ERR_CHAT_STATE_SCHEMA",
+            "state.chat.ambiguous_rows must be a dict",
+            StateResumeError,
+        )
+        for rk, ent in st_amb_rows.items():
+            e_shard, _tr, _wc = _validate_ambiguous_row_entry(str(rk), ent, source_label="state.chat.ambiguous_rows")
+            if e_shard in selected_names:
+                continue
+            _merge_one(str(rk), ent, "state.chat.ambiguous_rows")
+
+    if output_dir is not None:
+        results_dir = output_dir / "results_chat"
+        if results_dir.is_dir():
+            for p in sorted(results_dir.iterdir()):
+                if not p.name.endswith(".ledger.json") or not p.is_file():
+                    continue
+                sname = p.name[: -len(".ledger.json")]
+                if sname in selected_names:
+                    continue
+                led = load_json_strict(p)
+                require(
+                    isinstance(led, dict)
+                    and led.get("schema_version") == CHAT_LEDGER_SCHEMA_VERSION
+                    and isinstance(led.get("completed_rows"), dict),
+                    "ERR_CHAT_LEDGER_SCHEMA",
+                    f"corrupted sibling chat ledger {p.name}",
+                    StateResumeError,
+                )
+                led_comp = led["completed_rows"]
+                led_amb = led.get("ambiguous_rows", {})
+                require(
+                    isinstance(led_amb, Mapping),
+                    "ERR_CHAT_LEDGER_SCHEMA",
+                    f"corrupted ambiguous_rows in sibling chat ledger {p.name}",
+                    StateResumeError,
+                )
+                for rk, ent in led_amb.items():
+                    if rk in led_comp:
+                        raise StateResumeError(
+                            "ERR_CHAT_LEDGER_SCHEMA",
+                            f"row {rk!r} is both completed and ambiguous in {p.name}",
+                        )
+                    _merge_one(str(rk), ent, p.name)
+                for rk_comp in led_comp.keys():
+                    if rk_comp in merged and merged[rk_comp].get("shard_name") == sname:
+                        merged.pop(rk_comp, None)
+
+    amb_total = Fraction(0)
+    amb_by_track: dict[str, Fraction] = {"track_a": Fraction(0), "track_b": Fraction(0)}
+    for rk, ent in merged.items():
+        wc = _parse_state_cost_q(ent["worst_case_usd_q"], f"{rk}:amb_wc")
+        amb_total += wc
+        tr = str(ent["track"])
+        if tr in amb_by_track:
+            amb_by_track[tr] += wc
+
+    # Preserve pre-R4 untombstoned legacy ambiguous spend fail-closed if present.
+    if "legacy_ambiguous_spend_usd_q" in chat_state:
+        leg_tot = _parse_state_cost_q(chat_state["legacy_ambiguous_spend_usd_q"], "chat:legacy_ambiguous")
+        amb_total += leg_tot
+        leg_tr = chat_state.get("legacy_ambiguous_spend_by_track_q")
+        if isinstance(leg_tr, Mapping):
+            for tr_k in ("track_a", "track_b"):
+                if tr_k in leg_tr:
+                    amb_by_track[tr_k] += _parse_state_cost_q(leg_tr[tr_k], f"chat:legacy_ambiguous:{tr_k}")
+    elif not has_state_amb_map and chat_state:
+        leg_tot = _parse_state_cost_q(chat_state.get("ambiguous_spend_usd_q", "0/1"), "chat:ambiguous")
+        if leg_tot > amb_total:
+            amb_total = leg_tot
+        leg_tr = chat_state.get("ambiguous_spend_by_track_q")
+        if isinstance(leg_tr, Mapping):
+            for tr_k in ("track_a", "track_b"):
+                if tr_k in leg_tr:
+                    lt = _parse_state_cost_q(leg_tr[tr_k], f"chat:ambiguous:{tr_k}")
+                    if lt > amb_by_track[tr_k]:
+                        amb_by_track[tr_k] = lt
+
+    return merged, amb_total, amb_by_track
+
+
+def load_staged_chat_shard_rows(
+    input_path: Path,
+    *,
+    shard_name: str,
+    expected_track: str,
+    expected_model: str | None = None,
+    global_seen_cids: set[str] | None = None,
+) -> tuple[list[ChatRowSpec], str]:
+    """Parse and fail-closed validate a staged /v1/batches JSONL shard for POST /v1/chat/completions."""
+    require(
+        expected_track in ("track_a", "track_b"),
+        "ERR_UNKNOWN_TRACK",
+        f"unknown track {expected_track!r}",
+        SchemaValidationError,
+    )
+    raw = read_regular_file_bytes(input_path)
+    if b"\r" in raw:
+        raise SafeIOError("ERR_CRLF", f"staged input {input_path.name} contains CR byte")
+    try:
+        text = raw.decode("utf-8", errors="strict")
+    except UnicodeDecodeError as exc:
+        raise SafeIOError("ERR_FILE_NON_UTF8", f"staged input {input_path.name} is not valid UTF-8") from exc
+    input_sha256 = sha256_bytes(raw)
+
+    rows: list[ChatRowSpec] = []
+    shard_seen_cids: set[str] = set()
+    row_idx = 0
+    for line_no, raw_line in enumerate(text.splitlines(), start=1):
+        stripped = raw_line.strip()
+        if not stripped:
+            continue
+        parsed = parse_json_strict_text(stripped)
+        require(
+            isinstance(parsed, dict),
+            "ERR_REQ_TYPE",
+            f"staged {shard_name} line {line_no} must be a JSON object",
+            SchemaValidationError,
+        )
+        req_wc, p_tok, c_tok = estimate_request_worst_case_usd(parsed)
+        cid = str(parsed["custom_id"])
+        require(
+            cid not in shard_seen_cids,
+            "ERR_DUPLICATE_CUSTOM_ID",
+            f"duplicate custom_id {cid!r} inside shard {shard_name}",
+            SchemaValidationError,
+        )
+        if global_seen_cids is not None:
+            require(
+                cid not in global_seen_cids,
+                "ERR_CROSS_SHARD_DUP_CUSTOM_ID",
+                f"duplicate custom_id {cid!r} across shards",
+                SchemaValidationError,
+            )
+            global_seen_cids.add(cid)
+        shard_seen_cids.add(cid)
+
+        body = dict(parsed["body"])
+        require(
+            body.get("stream") in (None, False),
+            "ERR_CHAT_STREAM_UNSUPPORTED",
+            f"streaming request disallowed in {shard_name} row {row_idx}",
+            SchemaValidationError,
+        )
+        model = str(body["model"])
+        if expected_model is not None:
+            require(
+                model == expected_model,
+                "ERR_SHARD_MODEL_MISMATCH",
+                f"shard {shard_name} row {row_idx} model {model!r} != expected {expected_model!r}",
+                SchemaValidationError,
+            )
+        # Validate canonical key upfront.
+        make_chat_row_key(shard_name, row_idx, cid)
+        body_sha = sha256_bytes(canonical_json_bytes(body))
+        rows.append(
+            ChatRowSpec(
+                shard_name=shard_name,
+                row_index=row_idx,
+                custom_id=cid,
+                track=expected_track,
+                model=model,
+                body=body,
+                worst_case_usd=req_wc,
+                prompt_tokens_est=p_tok,
+                max_completion_tokens=c_tok,
+                body_sha256=body_sha,
+            )
+        )
+        row_idx += 1
+
+    require(
+        len(rows) > 0,
+        "ERR_CHAT_EMPTY_SHARD",
+        f"staged shard {shard_name} contains 0 request rows",
+        SchemaValidationError,
+    )
+    return rows, input_sha256
+
+
+def _reconcile_chat_usage_cost(
+    row: ChatRowSpec,
+    resp_body: Mapping[str, Any],
+) -> tuple[Fraction, bool, int | None, int | None]:
+    """Reconcile actual usage USD in exact Fraction; fail-closed fallback to worst-case reserve if usage missing."""
+    usage_obj = resp_body.get("usage")
+    if not isinstance(usage_obj, Mapping):
+        return row.worst_case_usd, True, None, None
+    try:
+        p_tok = require_exact_int(usage_obj.get("prompt_tokens", usage_obj.get("input_tokens")), "prompt_tokens")
+        c_tok = require_exact_int(
+            usage_obj.get("completion_tokens", usage_obj.get("output_tokens")),
+            "completion_tokens",
+        )
+        cost_req = compute_actual_usage_usd(row.model, usage_obj)
+        resp_model = resp_body.get("model")
+        if isinstance(resp_model, str) and resp_model in MODEL_PRICING_USD_PER_1M and resp_model != row.model:
+            cost_resp = compute_actual_usage_usd(resp_model, usage_obj)
+            eff_cost = cost_resp if cost_resp > cost_req else cost_req
+        else:
+            eff_cost = cost_req
+        return eff_cost, False, p_tok, c_tok
+    except Wave2Error:
+        return row.worst_case_usd, True, None, None
+
+
+def _reconcile_chat_shard_state(
+    *,
+    output_dir: Path,
+    spec: BatchSpec,
+    staged_rows: Sequence[ChatRowSpec],
+    input_sha256: str,
+    chat_state: dict[str, Any],
+) -> tuple[dict[str, Any], dict[int, str], int, bool]:
+    """Reconcile state.json, results_chat/<shard>.ledger.json, and results_chat/<shard>.jsonl fail-closed."""
+    shard_name = spec.batch_key
+    results_dir = output_dir / "results_chat"
+    results_path = results_dir / f"{shard_name}.jsonl"
+    ledger_path = results_dir / f"{shard_name}.ledger.json"
+
+    # Check state.json shard entry for input_sha256 drift.
+    prev_shard_state = chat_state["shards"].get(shard_name)
+    if prev_shard_state is not None:
+        require(
+            isinstance(prev_shard_state, Mapping),
+            "ERR_CHAT_STATE_SCHEMA",
+            f"corrupted state.chat.shards[{shard_name!r}]",
+            StateResumeError,
+        )
+        prev_sha = prev_shard_state.get("input_sha256")
+        if isinstance(prev_sha, str) and prev_sha and prev_sha != input_sha256:
+            raise StateResumeError(
+                "ERR_CHAT_INPUT_DRIFT",
+                f"staged input SHA-256 drift for chat shard {shard_name}: expected {prev_sha}, got {input_sha256}",
+            )
+
+    # 1. Scan durable results_chat/<shard>.jsonl if present.
+    jsonl_lines_by_idx: dict[int, str] = {}
+    jsonl_objs_by_key: dict[str, dict[str, Any]] = {}
+    jsonl_sha_by_key: dict[str, str] = {}
+    if results_path.exists():
+        raw_res = read_regular_file_bytes(results_path)
+        if b"\r" in raw_res:
+            raise SafeIOError("ERR_CRLF", f"{results_path.name} contains CR byte")
+        try:
+            res_text = raw_res.decode("utf-8", errors="strict")
+        except UnicodeDecodeError as exc:
+            raise SafeIOError("ERR_FILE_NON_UTF8", f"{results_path.name} is not valid UTF-8") from exc
+        # P2-1: Reject LF-less trailing line fail-closed so the next append can never glue two JSON objects.
+        if res_text and not res_text.endswith("\n"):
+            raise StateResumeError(
+                "ERR_CHAT_RESULT_CORRUPT",
+                f"{results_path.name} missing trailing LF (possible truncated append)",
+            )
+        for line_no, raw_ln in enumerate(res_text.splitlines(), start=1):
+            stripped = raw_ln.strip()
+            if not stripped:
+                continue
+            try:
+                outer = parse_json_strict_text(stripped)
+            except SafeIOError as exc:
+                raise StateResumeError(
+                    "ERR_CHAT_RESULT_CORRUPT",
+                    f"malformed JSON in {results_path.name} line {line_no}: {exc}",
+                ) from None
+            require(
+                isinstance(outer, dict),
+                "ERR_CHAT_RESULT_CORRUPT",
+                f"non-dict JSON in {results_path.name} line {line_no}",
+                StateResumeError,
+            )
+            r_shard = outer.get("shard_name")
+            r_idx = outer.get("row_index")
+            r_cid = outer.get("custom_id")
+            r_resp = outer.get("response")
+            if (
+                r_shard != shard_name
+                or type(r_idx) is not int
+                or r_idx < 0
+                or r_idx >= len(staged_rows)
+                or r_cid != staged_rows[r_idx].custom_id
+                or not isinstance(r_resp, Mapping)
+                or r_resp.get("status_code") != 200
+                or not isinstance(r_resp.get("body"), Mapping)
+            ):
+                raise StateResumeError(
+                    "ERR_CHAT_RESULT_ROW_MISMATCH",
+                    f"mismatched row metadata in {results_path.name} line {line_no}",
+                )
+            rk = make_chat_row_key(shard_name, r_idx, str(r_cid))
+            if rk in jsonl_objs_by_key:
+                raise StateResumeError(
+                    "ERR_CHAT_RESULT_DUP_ROW",
+                    f"duplicate completed row {rk!r} in {results_path.name}",
+                )
+            jsonl_lines_by_idx[r_idx] = stripped
+            jsonl_objs_by_key[rk] = outer
+            jsonl_sha_by_key[rk] = sha256_bytes((stripped + "\n").encode("utf-8"))
+
+    # 2. Load results_chat/<shard>.ledger.json if present and cross-check every row against jsonl.
+    ledger_dirty = False
+    if ledger_path.exists():
+        ledger = load_json_strict(ledger_path)
+        require(
+            isinstance(ledger, dict)
+            and ledger.get("schema_version") == CHAT_LEDGER_SCHEMA_VERSION
+            and ledger.get("shard_name") == shard_name
+            and ledger.get("track") == spec.track
+            and ledger.get("model") == spec.model
+            and isinstance(ledger.get("completed_rows"), dict),
+            "ERR_CHAT_LEDGER_SCHEMA",
+            f"corrupted chat ledger {ledger_path.name}",
+            StateResumeError,
+        )
+        if ledger.get("input_sha256") != input_sha256:
+            raise StateResumeError(
+                "ERR_CHAT_INPUT_DRIFT",
+                f"staged input SHA-256 drift in {ledger_path.name}: expected {ledger.get('input_sha256')}, got {input_sha256}",
+            )
+        completed_rows: dict[str, dict[str, Any]] = ledger["completed_rows"]
+        for rk, ent in completed_rows.items():
+            require(
+                isinstance(ent, dict),
+                "ERR_CHAT_LEDGER_SCHEMA",
+                f"non-dict ledger row {rk!r} in {ledger_path.name}",
+                StateResumeError,
+            )
+            e_idx = ent.get("row_index")
+            e_cid = ent.get("custom_id")
+            e_shard = ent.get("shard_name")
+            if (
+                e_shard != shard_name
+                or type(e_idx) is not int
+                or e_idx < 0
+                or e_idx >= len(staged_rows)
+                or e_cid != staged_rows[e_idx].custom_id
+                or rk != make_chat_row_key(shard_name, e_idx, str(e_cid))
+            ):
+                raise StateResumeError(
+                    "ERR_CHAT_LEDGER_SCHEMA",
+                    f"invalid ledger key/row binding {rk!r} in {ledger_path.name}",
+                )
+            if ent.get("body_sha256") != staged_rows[e_idx].body_sha256:
+                raise StateResumeError(
+                    "ERR_CHAT_INPUT_DRIFT",
+                    f"request body SHA-256 drift for row {rk!r} in {ledger_path.name}",
+                )
+            _parse_state_cost_q(ent.get("worst_case_usd_q"), f"{rk}:wc")
+            _parse_state_cost_q(ent.get("actual_usage_usd_q"), f"{rk}:actual")
+            if rk not in jsonl_objs_by_key:
+                raise StateResumeError(
+                    "ERR_CHAT_RESULT_MISSING",
+                    f"ledger records completed row {rk!r} missing from {results_path.name}; refusing double-spend",
+                )
+            if ent.get("response_sha256") != jsonl_sha_by_key[rk]:
+                raise StateResumeError(
+                    "ERR_CHAT_RESULT_SHA_MISMATCH",
+                    f"response SHA-256 mismatch for row {rk!r} between ledger and {results_path.name}",
+                )
+        if "ambiguous_rows" not in ledger:
+            ledger["ambiguous_rows"] = {}
+        require(
+            isinstance(ledger["ambiguous_rows"], dict),
+            "ERR_CHAT_LEDGER_SCHEMA",
+            f"corrupted ambiguous_rows in {ledger_path.name}",
+            StateResumeError,
+        )
+        for rk, aent in ledger["ambiguous_rows"].items():
+            _validate_ambiguous_row_entry(
+                str(rk),
+                aent,
+                expected_shard=shard_name,
+                staged_rows=staged_rows,
+                source_label=ledger_path.name,
+            )
+            if rk in completed_rows:
+                raise StateResumeError(
+                    "ERR_CHAT_LEDGER_SCHEMA",
+                    f"row {rk!r} is both completed and ambiguous in {ledger_path.name}",
+                )
+    else:
+        ledger = {
+            "schema_version": CHAT_LEDGER_SCHEMA_VERSION,
+            "shard_name": shard_name,
+            "track": spec.track,
+            "model": spec.model,
+            "input_sha256": input_sha256,
+            "completed_rows": {},
+            "ambiguous_rows": {},
+        }
+
+    # 2b. Reconcile any state.chat.ambiguous_rows tombstones for this shard into ledger.json fail-closed.
+    amb_map_led: dict[str, dict[str, Any]] = ledger["ambiguous_rows"]
+    st_amb_all = chat_state.get("ambiguous_rows", {})
+    if isinstance(st_amb_all, Mapping):
+        for rk, aent in st_amb_all.items():
+            if not isinstance(aent, Mapping) or aent.get("shard_name") != shard_name:
+                continue
+            _validate_ambiguous_row_entry(
+                str(rk),
+                aent,
+                expected_shard=shard_name,
+                staged_rows=staged_rows,
+                source_label="state.chat.ambiguous_rows",
+            )
+            if rk not in amb_map_led and rk not in ledger["completed_rows"] and rk not in jsonl_objs_by_key:
+                amb_map_led[str(rk)] = dict(aent)
+                ledger_dirty = True
+
+    # 3. Crash recovery: recover any durable results_chat/<shard>.jsonl row missing from ledger.json!
+    recovered_count = 0
+    completed_map: dict[str, dict[str, Any]] = ledger["completed_rows"]
+    for rk in sorted(jsonl_objs_by_key.keys()):
+        if rk in completed_map:
+            continue
+        outer = jsonl_objs_by_key[rk]
+        r_idx = int(outer["row_index"])
+        srow = staged_rows[r_idx]
+        resp_obj = outer["response"]
+        resp_body = resp_obj["body"]
+        eff_cost, missing_fb, p_tok, c_tok = _reconcile_chat_usage_cost(srow, resp_body)
+        completed_map[rk] = {
+            "shard_name": srow.shard_name,
+            "row_index": srow.row_index,
+            "custom_id": srow.custom_id,
+            "track": srow.track,
+            "model": srow.model,
+            "body_sha256": srow.body_sha256,
+            "worst_case_usd_q": _fraction_q(srow.worst_case_usd),
+            "actual_usage_usd_q": _fraction_q(eff_cost),
+            "usage_missing_fallback": missing_fb,
+            "prompt_tokens": p_tok,
+            "completion_tokens": c_tok,
+            "retries": 0,
+            "request_id": str(resp_obj.get("request_id", "")),
+            "response_sha256": jsonl_sha_by_key[rk],
+        }
+        # If this row was previously tombstoned before durable JSONL recovery, clear the tombstone so it is never double-counted.
+        amb_map_led.pop(rk, None)
+        recovered_count += 1
+        ledger_dirty = True
+
+    return ledger, jsonl_lines_by_idx, recovered_count, ledger_dirty
+
+
+def _summarize_chat_ledger(
+    spec: BatchSpec,
+    ledger: Mapping[str, Any],
+    *,
+    total_shard_rows: int,
+    status: str,
+    verification_summary: Mapping[str, Any] | None = None,
+    canary_verified_path: str | None = None,
+) -> dict[str, Any]:
+    completed_rows = ledger["completed_rows"]
+    ambiguous_rows = ledger.get("ambiguous_rows", {})
+    actual_usd = Fraction(0)
+    prompt_toks = 0
+    comp_toks = 0
+    fallback_cnt = 0
+    for rk, ent in completed_rows.items():
+        actual_usd += _parse_state_cost_q(ent["actual_usage_usd_q"], rk)
+        if ent.get("usage_missing_fallback") is True:
+            fallback_cnt += 1
+        pt = ent.get("prompt_tokens")
+        ct = ent.get("completion_tokens")
+        if type(pt) is int:
+            prompt_toks += pt
+        if type(ct) is int:
+            comp_toks += ct
+    amb_usd = Fraction(0)
+    if isinstance(ambiguous_rows, Mapping):
+        for rk, aent in ambiguous_rows.items():
+            amb_usd += _parse_state_cost_q(aent["worst_case_usd_q"], f"{rk}:amb_wc")
+    out: dict[str, Any] = {
+        "shard_name": spec.batch_key,
+        "track": spec.track,
+        "model": spec.model,
+        "input_sha256": ledger["input_sha256"],
+        "total_shard_rows": total_shard_rows,
+        "completed_count": len(completed_rows),
+        "ambiguous_count": len(ambiguous_rows) if isinstance(ambiguous_rows, Mapping) else 0,
+        "ambiguous_spend_usd_q": _fraction_q(amb_usd),
+        "ambiguous_spend_usd": fraction_to_usd_str(amb_usd, 6),
+        "actual_usage_usd_q": _fraction_q(actual_usd),
+        "actual_usage_usd": fraction_to_usd_str(actual_usd, 6),
+        "actual_prompt_tokens": prompt_toks,
+        "actual_completion_tokens": comp_toks,
+        "usage_fallback_count": fallback_cnt,
+        "status": status,
+        "results_path": f"results_chat/{spec.batch_key}.jsonl",
+        "ledger_path": f"results_chat/{spec.batch_key}.ledger.json",
+    }
+    if canary_verified_path is not None:
+        out["canary_verified_path"] = canary_verified_path
+    if verification_summary is not None:
+        out["verification_summary"] = dict(verification_summary)
+    return out
+
+
+def _sum_other_chat_shards_spend(
+    *,
+    output_dir: Path,
+    chat_state: Mapping[str, Any],
+    exclude_shards: frozenset[str],
+) -> tuple[Fraction, dict[str, Fraction]]:
+    """Sum exact Fraction spend across non-selected chat shards (checking both state.json and ledgers on disk)."""
+    per_shard_cost: dict[str, tuple[str, Fraction]] = {}
+    for sname, sentry in chat_state.get("shards", {}).items():
+        if sname in exclude_shards:
+            continue
+        if isinstance(sentry, Mapping):
+            tr = str(sentry.get("track", ""))
+            cost = _parse_state_cost_q(sentry.get("actual_usage_usd_q", "0/1"), f"chat:{sname}")
+            per_shard_cost[str(sname)] = (tr, cost)
+
+    results_dir = output_dir / "results_chat"
+    if results_dir.is_dir():
+        for p in sorted(results_dir.iterdir()):
+            if not p.name.endswith(".ledger.json") or not p.is_file():
+                continue
+            sname = p.name[: -len(".ledger.json")]
+            if sname in exclude_shards:
+                continue
+            led = load_json_strict(p)
+            require(
+                isinstance(led, dict)
+                and led.get("schema_version") == CHAT_LEDGER_SCHEMA_VERSION
+                and isinstance(led.get("completed_rows"), dict),
+                "ERR_CHAT_LEDGER_SCHEMA",
+                f"corrupted sibling chat ledger {p.name}",
+                StateResumeError,
+            )
+            tr = str(led.get("track", ""))
+            led_sum = Fraction(0)
+            for rk, ent in led["completed_rows"].items():
+                led_sum += _parse_state_cost_q(ent.get("actual_usage_usd_q"), f"{sname}:{rk}")
+            prev = per_shard_cost.get(sname)
+            if prev is None or led_sum > prev[1]:
+                per_shard_cost[sname] = (tr or (prev[0] if prev else ""), led_sum)
+
+    total = Fraction(0)
+    by_track: dict[str, Fraction] = {"track_a": Fraction(0), "track_b": Fraction(0)}
+    for _sn, (tr, cost) in per_shard_cost.items():
+        total += cost
+        if tr in by_track:
+            by_track[tr] += cost
+    return total, by_track
+
+
+def _slice_chat_rows(
+    shard_rows_map: Sequence[tuple[BatchSpec, list[ChatRowSpec], str]],
+    max_rows: int | None,
+) -> tuple[list[tuple[BatchSpec, list[ChatRowSpec], str, int]], int]:
+    """Deterministically select up to max_rows across ordered specs."""
+    if max_rows is not None:
+        mr = require_exact_int(max_rows, "max_rows")
+        require(1 <= mr <= 100_000, "ERR_MAX_ROWS_RANGE", f"max_rows {mr} outside [1, 100000]", SchemaValidationError)
+    else:
+        mr = None
+    remaining = mr
+    selected: list[tuple[BatchSpec, list[ChatRowSpec], str, int]] = []
+    total_selected = 0
+    for spec, rows, sha in shard_rows_map:
+        if remaining is None:
+            chosen = list(rows)
+        elif remaining <= 0:
+            chosen = []
+        else:
+            chosen = list(rows[:remaining])
+            remaining -= len(chosen)
+        if chosen:
+            selected.append((spec, chosen, sha, len(rows)))
+            total_selected += len(chosen)
+    return selected, total_selected
+
+
+def run_chat_dry_run(
+    *,
+    specs: Sequence[BatchSpec],
+    output_dir: Path,
+    key_path: Path,
+    skip_key_stat: bool,
+    max_budget_usd: Fraction,
+    track_a_cap_usd: Fraction,
+    track_b_cap_usd: Fraction,
+    concurrency: int = DEFAULT_CHAT_CONCURRENCY,
+    max_rows: int | None = None,
+) -> dict[str, Any]:
+    """Zero-spend ($0.00), zero-HTTP dry-run for --mode chat preserving pre-staged inputs untouched."""
+    conc = require_exact_int(concurrency, "concurrency")
+    require(
+        MIN_CHAT_CONCURRENCY <= conc <= MAX_CHAT_CONCURRENCY,
+        "ERR_CONCURRENCY_RANGE",
+        f"concurrency {conc} outside [{MIN_CHAT_CONCURRENCY}, {MAX_CHAT_CONCURRENCY}]",
+        SchemaValidationError,
+    )
+    require(
+        max_budget_usd <= REMAINING_CREDIT_EST_USD,
+        "ERR_BUDGET_EXCEEDS_CREDIT",
+        (
+            f"max_budget_usd (${fraction_to_usd_str(max_budget_usd, 2)}) exceeds "
+            f"remaining Meta credit estimate (${fraction_to_usd_str(REMAINING_CREDIT_EST_USD, 2)})"
+        ),
+        BudgetCapExceededError,
+    )
+    key_meta: dict[str, Any]
+    if skip_key_stat:
+        key_meta = {"skipped_for_isolated_test": True}
+    else:
+        key_meta = stat_meta_key_only(key_path)
+
+    with acquire_output_dir_lock(output_dir):
+        state_path = output_dir / "state.json"
+        state = load_or_init_state(state_path)
+        chat_state = _ensure_chat_state_section(state) if "chat" in state else {
+            "ambiguous_spend_usd_q": "0/1",
+            "ambiguous_spend_by_track_q": {"track_a": "0/1", "track_b": "0/1"},
+            "ambiguous_rows": {},
+            "shards": {},
+        }
+        batch_committed, batch_by_track = compute_committed_worst_case_breakdown(
+            state,
+            exclude_keys=frozenset(),
+            include_chat=False,
+        )
+        other_chat_tot, other_chat_tr = _sum_other_chat_shards_spend(
+            output_dir=output_dir,
+            chat_state=chat_state,
+            exclude_shards=frozenset(s.batch_key for s in specs),
+        )
+
+        inputs_dir = output_dir / "inputs"
+        global_seen_cids: set[str] = set()
+        loaded_shards: list[tuple[BatchSpec, list[ChatRowSpec], str]] = []
+        staged_from_disk_count = 0
+        generated_missing_count = 0
+
+        for spec in specs:
+            in_path = inputs_dir / f"{spec.batch_key}.jsonl"
+            if in_path.exists():
+                staged_from_disk_count += 1
+            else:
+                reqs = generate_batch_requests(spec)
+                raw_jsonl = serialize_jsonl_deterministic(reqs)
+                write_lf_file_atomic(in_path, raw_jsonl)
+                generated_missing_count += 1
+            rows, in_sha = load_staged_chat_shard_rows(
+                in_path,
+                shard_name=spec.batch_key,
+                expected_track=spec.track,
+                expected_model=spec.model,
+                global_seen_cids=global_seen_cids,
+            )
+            loaded_shards.append((spec, rows, in_sha))
+
+        selected_shards, total_selected_rows = _slice_chat_rows(loaded_shards, max_rows)
+
+        # Account already-completed rows in selected shards without mutating staged state during dry-run.
+        selected_completed_usd = Fraction(0)
+        selected_completed_by_track: dict[str, Fraction] = {"track_a": Fraction(0), "track_b": Fraction(0)}
+        pending_wc_total = Fraction(0)
+        pending_wc_by_track: dict[str, Fraction] = {"track_a": Fraction(0), "track_b": Fraction(0)}
+        selected_wc_total = Fraction(0)
+        selected_wc_by_track: dict[str, Fraction] = {"track_a": Fraction(0), "track_b": Fraction(0)}
+        total_prompt_tok = 0
+        total_max_comp_tok = 0
+        total_pending_rows = 0
+        total_completed_rows_in_scope = 0
+        shard_summaries: list[dict[str, Any]] = []
+
+        # Map full shard rows for exact reconciliation against any existing results_chat files.
+        full_rows_by_shard = {sp.batch_key: (rows, sha) for sp, rows, sha in loaded_shards}
+        dry_ledgers_by_shard: dict[str, dict[str, Any]] = {}
+        for spec, chosen_rows, in_sha, full_count in selected_shards:
+            full_rows, _ = full_rows_by_shard[spec.batch_key]
+            ledger, _jlines, _rec_cnt, _dirty = _reconcile_chat_shard_state(
+                output_dir=output_dir,
+                spec=spec,
+                staged_rows=full_rows,
+                input_sha256=in_sha,
+                chat_state=chat_state,
+            )
+            dry_ledgers_by_shard[spec.batch_key] = ledger
+            completed_map = ledger["completed_rows"]
+            ambiguous_map = ledger.get("ambiguous_rows", {})
+            for rk, ent in completed_map.items():
+                c_q = _parse_state_cost_q(ent["actual_usage_usd_q"], rk)
+                selected_completed_usd += c_q
+                selected_completed_by_track[spec.track] += c_q
+
+            shard_wc = Fraction(0)
+            shard_pending_wc = Fraction(0)
+            shard_pending_cnt = 0
+            shard_completed_in_scope = 0
+            shard_ptok = 0
+            shard_ctok = 0
+            for row in chosen_rows:
+                rk = make_chat_row_key(row.shard_name, row.row_index, row.custom_id)
+                shard_wc += row.worst_case_usd
+                shard_ptok += row.prompt_tokens_est
+                shard_ctok += row.max_completion_tokens
+                if rk in completed_map:
+                    shard_completed_in_scope += 1
+                elif rk in ambiguous_map:
+                    # Tombstoned ambiguous row is already charged once in amb_tot and skipped on default resume.
+                    pass
+                else:
+                    shard_pending_wc += row.worst_case_usd
+                    shard_pending_cnt += 1
+
+            selected_wc_total += shard_wc
+            selected_wc_by_track[spec.track] += shard_wc
+            pending_wc_total += shard_pending_wc
+            pending_wc_by_track[spec.track] += shard_pending_wc
+            total_prompt_tok += shard_ptok
+            total_max_comp_tok += shard_ctok
+            total_pending_rows += shard_pending_cnt
+            total_completed_rows_in_scope += shard_completed_in_scope
+            shard_summaries.append(
+                {
+                    "shard_name": spec.batch_key,
+                    "track": spec.track,
+                    "model": spec.model,
+                    "reasoning_effort": spec.reasoning_effort,
+                    "total_shard_rows": full_count,
+                    "selected_rows": len(chosen_rows),
+                    "completed_rows_in_scope": shard_completed_in_scope,
+                    "pending_rows": shard_pending_cnt,
+                    "input_sha256": in_sha,
+                    "max_completion_tokens_per_req": max(
+                        (r.max_completion_tokens for r in chosen_rows),
+                        default=spec.max_completion_tokens,
+                    ),
+                    "total_conservative_prompt_tokens": shard_ptok,
+                    "total_max_completion_tokens": shard_ctok,
+                    "selected_worst_case_usd_1x_standard": fraction_to_usd_str(shard_wc, 6),
+                    "selected_worst_case_usd_1x_q": _fraction_q(shard_wc),
+                    "pending_worst_case_usd_1x_standard": fraction_to_usd_str(shard_pending_wc, 6),
+                    "pending_worst_case_usd_1x_q": _fraction_q(shard_pending_wc),
+                }
+            )
+
+        _dry_merged_amb, amb_tot, amb_tr_map = _collect_all_chat_ambiguous_spend(
+            output_dir=output_dir,
+            chat_state=chat_state,
+            selected_ledgers=dry_ledgers_by_shard,
+        )
+        amb_a = amb_tr_map["track_a"]
+        amb_b = amb_tr_map["track_b"]
+        already_committed_total = batch_committed + other_chat_tot + selected_completed_usd + amb_tot
+        already_committed_a = batch_by_track["track_a"] + other_chat_tr["track_a"] + selected_completed_by_track["track_a"] + amb_a
+        already_committed_b = batch_by_track["track_b"] + other_chat_tr["track_b"] + selected_completed_by_track["track_b"] + amb_b
+
+        cum_a = already_committed_a + pending_wc_by_track["track_a"]
+        cum_b = already_committed_b + pending_wc_by_track["track_b"]
+        cum_total = already_committed_total + pending_wc_total
+
+        require(
+            cum_a <= track_a_cap_usd,
+            "ERR_BUDGET_CAP_EXCEEDED",
+            (
+                f"Chat dry-run Track A cumulative worst-case ${fraction_to_usd_str(cum_a, 6)} "
+                f"exceeds track_a_cap ${fraction_to_usd_str(track_a_cap_usd, 6)}"
+            ),
+            BudgetCapExceededError,
+        )
+        require(
+            cum_b <= track_b_cap_usd,
+            "ERR_BUDGET_CAP_EXCEEDED",
+            (
+                f"Chat dry-run Track B cumulative worst-case ${fraction_to_usd_str(cum_b, 6)} "
+                f"exceeds track_b_cap ${fraction_to_usd_str(track_b_cap_usd, 6)}"
+            ),
+            BudgetCapExceededError,
+        )
+        require(
+            cum_total <= max_budget_usd,
+            "ERR_BUDGET_CAP_EXCEEDED",
+            (
+                f"Chat dry-run cumulative worst-case ${fraction_to_usd_str(cum_total, 6)} "
+                f"exceeds --max-budget-usd ${fraction_to_usd_str(max_budget_usd, 6)}"
+            ),
+            BudgetCapExceededError,
+        )
+
+        subset_tag = _dryrun_subset_tag(specs)
+        if max_rows is not None:
+            tag_part = f"{subset_tag}_maxrows_{max_rows}" if subset_tag is not None else f"all_maxrows_{max_rows}"
+            manifest_name = f"chat_dryrun_manifest_{tag_part}.json"
+        elif subset_tag is not None:
+            manifest_name = f"chat_dryrun_manifest_{subset_tag}.json"
+        else:
+            manifest_name = "chat_dryrun_manifest.json"
+
+        report = {
+            "schema_version": SCHEMA_VERSION,
+            "mode": "chat_dry_run",
+            "transport_endpoint": f"{BASE_API_URL}/chat/completions",
+            "network_calls": 0,
+            "live_spend_usd": "0.000000",
+            "concurrency": conc,
+            "max_rows": max_rows,
+            "credential_metadata": key_meta,
+            "staged_from_disk_shards": staged_from_disk_count,
+            "generated_missing_shards": generated_missing_count,
+            "manifest_filename": manifest_name,
+            "plan": {
+                "pricing_policy": "conservative_1.0x_standard_chat_completions",
+                "credit_expiry_pst": CREDIT_EXPIRY_PST,
+                "credit_expiry_utc": CREDIT_EXPIRY_UTC,
+                "remaining_credit_est_usd": fraction_to_usd_str(REMAINING_CREDIT_EST_USD, 2),
+                "max_budget_usd": fraction_to_usd_str(max_budget_usd, 6),
+                "track_a_cap_usd": fraction_to_usd_str(track_a_cap_usd, 6),
+                "track_b_cap_usd": fraction_to_usd_str(track_b_cap_usd, 6),
+                "already_committed_usd": fraction_to_usd_str(already_committed_total, 6),
+                "already_committed_track_a_usd": fraction_to_usd_str(already_committed_a, 6),
+                "already_committed_track_b_usd": fraction_to_usd_str(already_committed_b, 6),
+                "track_a_worst_case_usd": fraction_to_usd_str(selected_wc_by_track["track_a"], 6),
+                "track_b_worst_case_usd": fraction_to_usd_str(selected_wc_by_track["track_b"], 6),
+                "grand_total_worst_case_usd": fraction_to_usd_str(selected_wc_total, 6),
+                "grand_total_worst_case_usd_q": _fraction_q(selected_wc_total),
+                "pending_worst_case_usd": fraction_to_usd_str(pending_wc_total, 6),
+                "pending_worst_case_usd_q": _fraction_q(pending_wc_total),
+                "cumulative_worst_case_usd": fraction_to_usd_str(cum_total, 6),
+                "budget_headroom_usd": fraction_to_usd_str(max_budget_usd - cum_total, 6),
+                "total_shards": len(shard_summaries),
+                "total_selected_rows": total_selected_rows,
+                "total_completed_rows_in_scope": total_completed_rows_in_scope,
+                "total_pending_rows": total_pending_rows,
+                "total_conservative_prompt_tokens": total_prompt_tok,
+                "total_max_completion_tokens": total_max_comp_tok,
+                "h4_zero_forbidden_provider": True,
+                "zdr_non_contributor_only": True,
+                "shards": shard_summaries,
+            },
+        }
+        write_lf_file_atomic(output_dir / manifest_name, canonical_json_bytes(report))
+        return report
+
+
+def execute_live_chat(
+    *,
+    client: MetaBatchHTTPClient,
+    specs: Sequence[BatchSpec],
+    output_dir: Path,
+    max_budget_usd: Fraction,
+    track_a_cap_usd: Fraction,
+    track_b_cap_usd: Fraction,
+    concurrency: int = DEFAULT_CHAT_CONCURRENCY,
+    max_rows: int | None = None,
+    max_retries: int = DEFAULT_CHAT_MAX_RETRIES,
+    retry_ambiguous: bool = False,
+    retry_backoff_base_sec: float | None = None,
+    jitter_fn: Callable[[int], float] | None = None,
+    sleep_fn: Callable[[float], None] | None = None,
+    run_live_lean: bool = False,
+    run_leanchecker: bool = False,
+    leanchecker_timeout_sec: int = DEFAULT_LEANCHECKER_TIMEOUT_SEC,
+) -> dict[str, Any]:
+    """Fail-closed, flock-locked, crash-safe bounded-concurrency POST /v1/chat/completions runner."""
+    conc = require_exact_int(concurrency, "concurrency")
+    require(
+        MIN_CHAT_CONCURRENCY <= conc <= MAX_CHAT_CONCURRENCY,
+        "ERR_CONCURRENCY_RANGE",
+        f"concurrency {conc} outside [{MIN_CHAT_CONCURRENCY}, {MAX_CHAT_CONCURRENCY}]",
+        SchemaValidationError,
+    )
+    retries_cap = require_exact_int(max_retries, "max_retries")
+    require(
+        0 <= retries_cap <= MAX_CHAT_MAX_RETRIES,
+        "ERR_CHAT_RETRY_RANGE",
+        f"chat max_retries {retries_cap} outside [0, {MAX_CHAT_MAX_RETRIES}]",
+        SchemaValidationError,
+    )
+    lc_to = require_exact_int(leanchecker_timeout_sec, "leanchecker_timeout_sec")
+    require(
+        30 <= lc_to <= 7200,
+        "ERR_LEANCHECKER_TIMEOUT_RANGE",
+        f"leanchecker_timeout_sec {lc_to} outside [30, 7200]",
+        SchemaValidationError,
+    )
+    require(
+        max_budget_usd <= REMAINING_CREDIT_EST_USD,
+        "ERR_BUDGET_EXCEEDS_CREDIT",
+        (
+            f"max_budget_usd (${fraction_to_usd_str(max_budget_usd, 2)}) exceeds "
+            f"remaining Meta credit estimate (${fraction_to_usd_str(REMAINING_CREDIT_EST_USD, 2)})"
+        ),
+        BudgetCapExceededError,
+    )
+
+    with acquire_output_dir_lock(output_dir):
+        state_path = output_dir / "state.json"
+        state = load_or_init_state(state_path)
+        chat_state = _ensure_chat_state_section(state)
+
+        inputs_dir = output_dir / "inputs"
+        results_dir = output_dir / "results_chat"
+        global_seen_cids: set[str] = set()
+        loaded_shards: list[tuple[BatchSpec, list[ChatRowSpec], str]] = []
+        for spec in specs:
+            in_path = inputs_dir / f"{spec.batch_key}.jsonl"
+            require(
+                in_path.exists(),
+                "ERR_STAGED_INPUT_MISSING",
+                f"staged input {in_path.name} missing; run --dry-run first to stage audited inputs",
+                StateResumeError,
+            )
+            rows, in_sha = load_staged_chat_shard_rows(
+                in_path,
+                shard_name=spec.batch_key,
+                expected_track=spec.track,
+                expected_model=spec.model,
+                global_seen_cids=global_seen_cids,
+            )
+            loaded_shards.append((spec, rows, in_sha))
+
+        selected_shards, total_selected_rows = _slice_chat_rows(loaded_shards, max_rows)
+        selected_shard_names = frozenset(sp.batch_key for sp, _, _, _ in selected_shards)
+
+        # Reconcile all selected shards BEFORE any HTTP call (crash recovery + zero double-spend).
+        ledgers_by_shard: dict[str, dict[str, Any]] = {}
+        jsonl_lines_by_shard: dict[str, dict[int, str]] = {}
+        full_count_by_shard: dict[str, int] = {}
+        spec_by_shard: dict[str, BatchSpec] = {}
+        recovered_from_jsonl_count = 0
+        state_dirty = False
+
+        full_rows_by_shard = {sp.batch_key: (rows, sha) for sp, rows, sha in loaded_shards}
+        for spec, _chosen, in_sha, full_count in selected_shards:
+            full_rows, _ = full_rows_by_shard[spec.batch_key]
+            ledger, jlines, rec_cnt, l_dirty = _reconcile_chat_shard_state(
+                output_dir=output_dir,
+                spec=spec,
+                staged_rows=full_rows,
+                input_sha256=in_sha,
+                chat_state=chat_state,
+            )
+            ledgers_by_shard[spec.batch_key] = ledger
+            jsonl_lines_by_shard[spec.batch_key] = jlines
+            full_count_by_shard[spec.batch_key] = full_count
+            spec_by_shard[spec.batch_key] = spec
+            recovered_from_jsonl_count += rec_cnt
+            if l_dirty:
+                write_lf_file_atomic(
+                    results_dir / f"{spec.batch_key}.ledger.json",
+                    canonical_json_bytes(ledger),
+                    mode=0o600,
+                )
+            # Reconcile state.chat.ambiguous_rows and detect any state.json lag vs ledger.json (P1-1, P2-2).
+            prev_shard_entry = chat_state["shards"].get(spec.batch_key)
+            prev_st = str(prev_shard_entry.get("status", "in_progress")) if isinstance(prev_shard_entry, Mapping) else "in_progress"
+            prev_vs = (
+                dict(prev_shard_entry["verification_summary"])
+                if isinstance(prev_shard_entry, Mapping)
+                and isinstance(prev_shard_entry.get("verification_summary"), Mapping)
+                else None
+            )
+            cur_summary = _summarize_chat_ledger(
+                spec,
+                ledger,
+                total_shard_rows=full_count,
+                status=prev_st if prev_st else "in_progress",
+                verification_summary=prev_vs if not l_dirty else None,
+            )
+            st_amb_map = chat_state["ambiguous_rows"]
+            for rk_comp in ledger["completed_rows"].keys():
+                if rk_comp in st_amb_map:
+                    st_amb_map.pop(rk_comp, None)
+                    state_dirty = True
+            for rk_amb, aent in ledger["ambiguous_rows"].items():
+                if st_amb_map.get(rk_amb) != aent:
+                    st_amb_map[rk_amb] = dict(aent)
+                    state_dirty = True
+            shard_lag = (
+                (not isinstance(prev_shard_entry, Mapping))
+                or prev_shard_entry.get("completed_count") != cur_summary["completed_count"]
+                or prev_shard_entry.get("ambiguous_count") != cur_summary["ambiguous_count"]
+                or prev_shard_entry.get("actual_usage_usd_q") != cur_summary["actual_usage_usd_q"]
+                or prev_shard_entry.get("ambiguous_spend_usd_q") != cur_summary["ambiguous_spend_usd_q"]
+            )
+            if l_dirty or (shard_lag and (len(ledger["completed_rows"]) > 0 or len(ledger["ambiguous_rows"]) > 0)):
+                chat_state["shards"][spec.batch_key] = cur_summary
+                state_dirty = True
+
+        # Exact Fraction cross-mode + cross-shard spend accounting BEFORE dispatching any HTTP request.
+        batch_committed, batch_by_track = compute_committed_worst_case_breakdown(
+            state,
+            exclude_keys=frozenset(),
+            include_chat=False,
+        )
+        other_chat_tot, other_chat_tr = _sum_other_chat_shards_spend(
+            output_dir=output_dir,
+            chat_state=chat_state,
+            exclude_shards=selected_shard_names,
+        )
+        merged_amb_rows, amb_total, amb_by_track = _collect_all_chat_ambiguous_spend(
+            output_dir=output_dir,
+            chat_state=chat_state,
+            selected_ledgers=ledgers_by_shard,
+        )
+        if chat_state["ambiguous_rows"] != merged_amb_rows:
+            chat_state["ambiguous_rows"] = {k: dict(v) for k, v in merged_amb_rows.items()}
+            state_dirty = True
+        if chat_state.get("ambiguous_spend_usd_q") != _fraction_q(amb_total):
+            chat_state["ambiguous_spend_usd_q"] = _fraction_q(amb_total)
+            state_dirty = True
+        for tr_k in ("track_a", "track_b"):
+            if chat_state["ambiguous_spend_by_track_q"].get(tr_k) != _fraction_q(amb_by_track[tr_k]):
+                chat_state["ambiguous_spend_by_track_q"][tr_k] = _fraction_q(amb_by_track[tr_k])
+                state_dirty = True
+
+        if state_dirty:
+            save_json_pretty_lf(state_path, state, mode=0o600)
+
+        selected_prior_spent = Fraction(0)
+        selected_prior_by_track: dict[str, Fraction] = {"track_a": Fraction(0), "track_b": Fraction(0)}
+        for sname, led in ledgers_by_shard.items():
+            tr = spec_by_shard[sname].track
+            for rk, ent in led["completed_rows"].items():
+                c_q = _parse_state_cost_q(ent["actual_usage_usd_q"], rk)
+                selected_prior_spent += c_q
+                selected_prior_by_track[tr] += c_q
+
+        actual_spent_total = batch_committed + other_chat_tot + selected_prior_spent + amb_total
+        actual_spent_by_track: dict[str, Fraction] = {
+            "track_a": batch_by_track["track_a"] + other_chat_tr["track_a"] + selected_prior_by_track["track_a"] + amb_by_track["track_a"],
+            "track_b": batch_by_track["track_b"] + other_chat_tr["track_b"] + selected_prior_by_track["track_b"] + amb_by_track["track_b"],
+        }
+        track_caps: dict[str, Fraction] = {"track_a": track_a_cap_usd, "track_b": track_b_cap_usd}
+
+        # Fail-closed with 0 HTTP calls if already at/over budget caps before dispatch.
+        require(
+            actual_spent_total <= max_budget_usd,
+            "ERR_BUDGET_CAP_EXCEEDED",
+            (
+                f"Existing cumulative spend ${fraction_to_usd_str(actual_spent_total, 6)} "
+                f"already exceeds --max-budget-usd ${fraction_to_usd_str(max_budget_usd, 6)}"
+            ),
+            BudgetCapExceededError,
+        )
+        for tr_k in ("track_a", "track_b"):
+            require(
+                actual_spent_by_track[tr_k] <= track_caps[tr_k],
+                "ERR_BUDGET_CAP_EXCEEDED",
+                (
+                    f"Existing {tr_k} spend ${fraction_to_usd_str(actual_spent_by_track[tr_k], 6)} "
+                    f"already exceeds {tr_k}_cap ${fraction_to_usd_str(track_caps[tr_k], 6)}"
+                ),
+                BudgetCapExceededError,
+            )
+
+        # Build pending dispatch list in deterministic (spec_order, row_index) order; skip completed & tombstoned rows!
+        pending_rows: list[ChatRowSpec] = []
+        skipped_already_completed = 0
+        skipped_ambiguous_tombstoned = 0
+        skipped_ambiguous_failures: list[dict[str, Any]] = []
+        for spec, chosen_rows, _in_sha, _full_cnt in selected_shards:
+            led_cur = ledgers_by_shard[spec.batch_key]
+            comp_map = led_cur["completed_rows"]
+            amb_map = led_cur["ambiguous_rows"]
+            for row in chosen_rows:
+                rk = make_chat_row_key(row.shard_name, row.row_index, row.custom_id)
+                if rk in comp_map:
+                    skipped_already_completed += 1
+                elif rk in amb_map and not retry_ambiguous:
+                    skipped_ambiguous_tombstoned += 1
+                    tomb = amb_map[rk]
+                    skipped_ambiguous_failures.append(
+                        {
+                            "shard_name": row.shard_name,
+                            "row_index": row.row_index,
+                            "custom_id": row.custom_id,
+                            "reason_code": "ERR_CHAT_AMBIGUOUS_TOMBSTONE",
+                            "prior_reason_code": str(tomb.get("reason_code", "")),
+                            "detail": (
+                                f"row {rk} skipped fail-closed due to durable ambiguous_billed tombstone "
+                                f"(worst_case_usd_q={tomb.get('worst_case_usd_q')}); pass --retry-ambiguous to override"
+                            ),
+                            "ambiguous_worst_case_charged_q": str(
+                                tomb.get("worst_case_usd_q", _fraction_q(row.worst_case_usd))
+                            ),
+                        }
+                    )
+                else:
+                    pending_rows.append(row)
+
+        # Thread-safe exact-Fraction reserve/reconcile ledger & durable persister.
+        ledger_lock = threading.Lock()
+        halt_event = threading.Event()
+        reserved_inflight_total = Fraction(0)
+        reserved_inflight_by_track: dict[str, Fraction] = {"track_a": Fraction(0), "track_b": Fraction(0)}
+        reserved_delta_by_rk: dict[str, Fraction] = {}
+        run_reconciled_usd = Fraction(0)
+        dispatched_this_run = 0
+        completed_this_run = 0
+        http_retries_total = 0
+        budget_halted = False
+        halted_reason: str | None = None
+        failures: list[dict[str, Any]] = []
+        active_key_for_redaction = client._api_key
+
+        def _try_reserve_row(row: ChatRowSpec) -> tuple[bool, str]:
+            nonlocal reserved_inflight_total
+            rk = make_chat_row_key(row.shard_name, row.row_index, row.custom_id)
+            with ledger_lock:
+                if halt_event.is_set():
+                    return False, halted_reason or "ERR_CHAT_HALTED"
+                # If explicitly retrying an ambiguous tombstone, its prior worst-case reserve is already in actual_spent.
+                tomb = ledgers_by_shard[row.shard_name]["ambiguous_rows"].get(rk)
+                if tomb is not None:
+                    prior_tomb_wc = _parse_state_cost_q(tomb["worst_case_usd_q"], f"{rk}:tomb")
+                    diff_wc = row.worst_case_usd - prior_tomb_wc
+                    reserve_delta = diff_wc if diff_wc > 0 else Fraction(0)
+                else:
+                    reserve_delta = row.worst_case_usd
+                cand_total = actual_spent_total + reserved_inflight_total + reserve_delta
+                if cand_total > max_budget_usd:
+                    return (
+                        False,
+                        (
+                            f"projected total spend ${fraction_to_usd_str(cand_total, 6)} "
+                            f"(actual ${fraction_to_usd_str(actual_spent_total, 6)} + reserved "
+                            f"${fraction_to_usd_str(reserved_inflight_total, 6)} + next "
+                            f"${fraction_to_usd_str(reserve_delta, 6)}) > max_budget_usd "
+                            f"${fraction_to_usd_str(max_budget_usd, 6)}"
+                        ),
+                    )
+                cand_tr = actual_spent_by_track[row.track] + reserved_inflight_by_track[row.track] + reserve_delta
+                if cand_tr > track_caps[row.track]:
+                    return (
+                        False,
+                        (
+                            f"projected {row.track} spend ${fraction_to_usd_str(cand_tr, 6)} "
+                            f"> {row.track}_cap ${fraction_to_usd_str(track_caps[row.track], 6)}"
+                        ),
+                    )
+                reserved_inflight_total += reserve_delta
+                reserved_inflight_by_track[row.track] += reserve_delta
+                reserved_delta_by_rk[rk] = reserve_delta
+                return True, ""
+
+        def _record_ambiguous_tombstone_locked(
+            row: ChatRowSpec,
+            rk: str,
+            reason_code: str,
+            safe_msg: str,
+            *,
+            release_reserve: bool = True,
+        ) -> None:
+            """Persist durable per-row ambiguous_billed tombstone to ledger.json + state.json under ledger_lock."""
+            nonlocal actual_spent_total, amb_total, reserved_inflight_total, halted_reason
+            if release_reserve:
+                res_delta = reserved_delta_by_rk.pop(rk, row.worst_case_usd)
+                reserved_inflight_total -= res_delta
+                reserved_inflight_by_track[row.track] -= res_delta
+
+            led = ledgers_by_shard[row.shard_name]
+            prev_tomb = led["ambiguous_rows"].get(rk) or chat_state["ambiguous_rows"].get(rk)
+            prev_wc = (
+                _parse_state_cost_q(prev_tomb["worst_case_usd_q"], f"{rk}:prev_amb")
+                if isinstance(prev_tomb, Mapping)
+                else Fraction(0)
+            )
+            wc_delta = row.worst_case_usd - prev_wc
+            amb_total += wc_delta
+            amb_by_track[row.track] += wc_delta
+            actual_spent_total += wc_delta
+            actual_spent_by_track[row.track] += wc_delta
+
+            tomb_entry: dict[str, Any] = {
+                "shard_name": row.shard_name,
+                "row_index": row.row_index,
+                "custom_id": row.custom_id,
+                "track": row.track,
+                "model": row.model,
+                "body_sha256": row.body_sha256,
+                "status": "ambiguous_billed",
+                "reason_code": reason_code,
+                "detail": safe_msg,
+                "worst_case_usd_q": _fraction_q(row.worst_case_usd),
+            }
+            led["ambiguous_rows"][rk] = tomb_entry
+            chat_state["ambiguous_rows"][rk] = dict(tomb_entry)
+            chat_state["ambiguous_spend_usd_q"] = _fraction_q(amb_total)
+            chat_state["ambiguous_spend_by_track_q"][row.track] = _fraction_q(amb_by_track[row.track])
+            chat_state["shards"][row.shard_name] = _summarize_chat_ledger(
+                spec_by_shard[row.shard_name],
+                led,
+                total_shard_rows=full_count_by_shard[row.shard_name],
+                status="halted_ambiguous",
+            )
+            halt_event.set()
+            if halted_reason is None:
+                halted_reason = safe_msg
+            failures.append(
+                {
+                    "shard_name": row.shard_name,
+                    "row_index": row.row_index,
+                    "custom_id": row.custom_id,
+                    "reason_code": reason_code,
+                    "detail": safe_msg,
+                    "ambiguous_worst_case_charged_q": _fraction_q(row.worst_case_usd),
+                }
+            )
+            # Atomic + fsync persistence of both per-shard ledger and global state under outer flock.
+            write_lf_file_atomic(
+                results_dir / f"{row.shard_name}.ledger.json",
+                canonical_json_bytes(led),
+                mode=0o600,
+            )
+            save_json_pretty_lf(state_path, state, mode=0o600)
+
+        def _run_single_row(row: ChatRowSpec) -> None:
+            nonlocal actual_spent_total, amb_total, reserved_inflight_total
+            nonlocal run_reconciled_usd, completed_this_run, http_retries_total
+            nonlocal budget_halted, halted_reason
+            rk = make_chat_row_key(row.shard_name, row.row_index, row.custom_id)
+            try:
+                resp_body, safe_hdrs, retries_used = client.create_chat_completion(
+                    row.body,
+                    max_retries=retries_cap,
+                    retry_backoff_base_sec=retry_backoff_base_sec,
+                    jitter_fn=jitter_fn,
+                    sleep_fn=sleep_fn,
+                )
+            except (SecurityGuardError, SafeIOError) as exc:
+                with ledger_lock:
+                    res_delta = reserved_delta_by_rk.pop(rk, row.worst_case_usd)
+                    reserved_inflight_total -= res_delta
+                    reserved_inflight_by_track[row.track] -= res_delta
+                    halt_event.set()
+                    if halted_reason is None:
+                        halted_reason = redact_secrets(str(exc), active_key_for_redaction)
+                raise
+            except ChatAmbiguousBillingError as exc:
+                safe_msg = redact_secrets(str(exc), active_key_for_redaction)
+                with ledger_lock:
+                    _record_ambiguous_tombstone_locked(
+                        row,
+                        rk,
+                        exc.code,
+                        safe_msg,
+                        release_reserve=True,
+                    )
+                return
+            except Wave2Error as exc:
+                safe_msg = redact_secrets(str(exc), active_key_for_redaction)
+                with ledger_lock:
+                    res_delta = reserved_delta_by_rk.pop(rk, row.worst_case_usd)
+                    reserved_inflight_total -= res_delta
+                    reserved_inflight_by_track[row.track] -= res_delta
+                    halt_event.set()
+                    if halted_reason is None:
+                        halted_reason = safe_msg
+                    failures.append(
+                        {
+                            "shard_name": row.shard_name,
+                            "row_index": row.row_index,
+                            "custom_id": row.custom_id,
+                            "reason_code": exc.code,
+                            "detail": safe_msg,
+                        }
+                    )
+                return
+            except Exception as exc:
+                # Defensive P0-1 fallback: never crash with unhandled traceback after potential server dispatch!
+                safe_msg = redact_secrets(
+                    f"unexpected error on POST /chat/completions: {type(exc).__name__}: {exc}",
+                    active_key_for_redaction,
+                )
+                with ledger_lock:
+                    _record_ambiguous_tombstone_locked(
+                        row,
+                        rk,
+                        "ERR_CHAT_UNEXPECTED_AMBIGUOUS",
+                        safe_msg,
+                        release_reserve=True,
+                    )
+                return
+
+            # Sanitize response body/headers before persisting to disk (never write secrets).
+            # P1-1: Guard ALL post-HTTP-200 processing so any unexpected exception tombstones fail-closed!
+            try:
+                safe_resp_body = _redact_json_values(resp_body, active_key_for_redaction)
+                req_id = redact_secrets(str(safe_hdrs.get("x-request-id", "")), active_key_for_redaction)
+                eff_cost, missing_fb, p_tok, c_tok = _reconcile_chat_usage_cost(row, safe_resp_body)
+                envelope = {
+                    "custom_id": row.custom_id,
+                    "error": None,
+                    "response": {
+                        "body": safe_resp_body,
+                        "request_id": req_id,
+                        "status_code": 200,
+                    },
+                    "row_index": row.row_index,
+                    "shard_name": row.shard_name,
+                }
+                line_bytes = canonical_json_bytes(envelope)
+                line_sha = sha256_bytes(line_bytes)
+                line_text = line_bytes.decode("utf-8").rstrip("\n")
+            except Exception as post_exc:
+                safe_post_msg = redact_secrets(
+                    f"post-200 processing error: {type(post_exc).__name__}: {post_exc}",
+                    active_key_for_redaction,
+                )
+                with ledger_lock:
+                    _record_ambiguous_tombstone_locked(
+                        row,
+                        rk,
+                        "ERR_CHAT_PERSIST_AMBIGUOUS",
+                        safe_post_msg,
+                        release_reserve=True,
+                    )
+                return
+
+            with ledger_lock:
+                reserve_released = False
+                try:
+                    # Step 1: Append durable LF line + fsync BEFORE ledger/state update.
+                    append_lf_line_sync_nofollow(
+                        results_dir / f"{row.shard_name}.jsonl",
+                        line_bytes,
+                        mode=0o600,
+                    )
+                    # Step 2: Update in-memory ledger & reconcile exact Fraction spend.
+                    res_delta = reserved_delta_by_rk.pop(rk, row.worst_case_usd)
+                    reserved_inflight_total -= res_delta
+                    reserved_inflight_by_track[row.track] -= res_delta
+                    reserve_released = True
+
+                    led = ledgers_by_shard[row.shard_name]
+                    # If this row was explicitly retried from an ambiguous tombstone, replace its reserve cleanly!
+                    old_tomb = led["ambiguous_rows"].pop(rk, None)
+                    st_old_tomb = chat_state["ambiguous_rows"].pop(rk, None)
+                    tomb_to_clear = old_tomb if isinstance(old_tomb, Mapping) else st_old_tomb
+                    if isinstance(tomb_to_clear, Mapping):
+                        old_wc = _parse_state_cost_q(tomb_to_clear["worst_case_usd_q"], f"{rk}:clear_amb")
+                        amb_total -= old_wc
+                        amb_by_track[row.track] -= old_wc
+                        actual_spent_total -= old_wc
+                        actual_spent_by_track[row.track] -= old_wc
+                        chat_state["ambiguous_spend_usd_q"] = _fraction_q(amb_total)
+                        chat_state["ambiguous_spend_by_track_q"][row.track] = _fraction_q(amb_by_track[row.track])
+
+                    actual_spent_total += eff_cost
+                    actual_spent_by_track[row.track] += eff_cost
+                    run_reconciled_usd += eff_cost
+                    completed_this_run += 1
+                    http_retries_total += retries_used
+
+                    led["completed_rows"][rk] = {
+                        "shard_name": row.shard_name,
+                        "row_index": row.row_index,
+                        "custom_id": row.custom_id,
+                        "track": row.track,
+                        "model": row.model,
+                        "body_sha256": row.body_sha256,
+                        "worst_case_usd_q": _fraction_q(row.worst_case_usd),
+                        "actual_usage_usd_q": _fraction_q(eff_cost),
+                        "usage_missing_fallback": missing_fb,
+                        "prompt_tokens": p_tok,
+                        "completion_tokens": c_tok,
+                        "retries": retries_used,
+                        "request_id": req_id,
+                        "response_sha256": line_sha,
+                    }
+                    jsonl_lines_by_shard[row.shard_name][row.row_index] = line_text
+
+                    # Step 3: Atomically persist per-shard ledger + state.json (fsynced).
+                    write_lf_file_atomic(
+                        results_dir / f"{row.shard_name}.ledger.json",
+                        canonical_json_bytes(led),
+                        mode=0o600,
+                    )
+                    chat_state["shards"][row.shard_name] = _summarize_chat_ledger(
+                        spec_by_shard[row.shard_name],
+                        led,
+                        total_shard_rows=full_count_by_shard[row.shard_name],
+                        status="in_progress",
+                    )
+                    save_json_pretty_lf(state_path, state, mode=0o600)
+
+                    # Step 4: Post-reconciliation hard cap check (stops new dispatch immediately if breached!).
+                    if (
+                        actual_spent_total + reserved_inflight_total > max_budget_usd
+                        or actual_spent_by_track[row.track] + reserved_inflight_by_track[row.track] > track_caps[row.track]
+                    ):
+                        budget_halted = True
+                        halt_event.set()
+                        detail = (
+                            f"post-reconciliation cap reached: total=${fraction_to_usd_str(actual_spent_total + reserved_inflight_total, 6)} "
+                            f"vs cap=${fraction_to_usd_str(max_budget_usd, 6)}"
+                        )
+                        if halted_reason is None:
+                            halted_reason = detail
+                        failures.append(
+                            {
+                                "shard_name": row.shard_name,
+                                "row_index": row.row_index,
+                                "custom_id": row.custom_id,
+                                "reason_code": "ERR_CHAT_BUDGET_CAP_HALT",
+                                "detail": detail,
+                            }
+                        )
+                except Exception as io_exc:
+                    safe_io_msg = redact_secrets(str(io_exc), active_key_for_redaction)
+                    if not reserve_released:
+                        # P2-2: Post-HTTP-200 disk write failure must still release reserve and tombstone billed call!
+                        try:
+                            _record_ambiguous_tombstone_locked(
+                                row,
+                                rk,
+                                "ERR_CHAT_PERSIST_AMBIGUOUS",
+                                safe_io_msg,
+                                release_reserve=True,
+                            )
+                        except Exception:
+                            pass
+                    halt_event.set()
+                    if halted_reason is None:
+                        halted_reason = safe_io_msg
+                    raise
+
+        # Phase 1: Sliding-window bounded-concurrency dispatch.
+        next_idx = 0
+        in_flight: dict[concurrent.futures.Future[None], ChatRowSpec] = {}
+        with concurrent.futures.ThreadPoolExecutor(max_workers=conc) as pool:
+            while True:
+                while next_idx < len(pending_rows) and len(in_flight) < conc and not halt_event.is_set():
+                    row = pending_rows[next_idx]
+                    ok_res, block_detail = _try_reserve_row(row)
+                    if ok_res:
+                        try:
+                            fut = pool.submit(_run_single_row, row)
+                        except Exception:
+                            with ledger_lock:
+                                rk_sub = make_chat_row_key(row.shard_name, row.row_index, row.custom_id)
+                                res_delta = reserved_delta_by_rk.pop(rk_sub, row.worst_case_usd)
+                                reserved_inflight_total -= res_delta
+                                reserved_inflight_by_track[row.track] -= res_delta
+                                halt_event.set()
+                            raise
+                        next_idx += 1
+                        dispatched_this_run += 1
+                        in_flight[fut] = row
+                    else:
+                        if in_flight:
+                            break
+                        with ledger_lock:
+                            budget_halted = True
+                            halt_event.set()
+                            if halted_reason is None:
+                                halted_reason = block_detail
+                            failures.append(
+                                {
+                                    "shard_name": row.shard_name,
+                                    "row_index": row.row_index,
+                                    "custom_id": row.custom_id,
+                                    "reason_code": "ERR_CHAT_BUDGET_CAP_HALT",
+                                    "detail": block_detail,
+                                }
+                            )
+                        break
+
+                if not in_flight:
+                    break
+
+                done_futs, _ = concurrent.futures.wait(
+                    in_flight.keys(),
+                    return_when=concurrent.futures.FIRST_COMPLETED,
+                )
+                for dfut in done_futs:
+                    in_flight.pop(dfut, None)
+                    dfut.result()
+
+        # Phase 2: Deterministic Track A & Track B Lean 4.36.0 Verification on completed targeted shards.
+        # P0-1: Track newly accepted dedup keys strictly per shard (never pollute shared accumulator with sibling disk sets!).
+        in_run_hashes_by_track: dict[str, dict[str, set[str]]] = {"track_a": {}, "track_b": {}}
+        in_run_rids_by_track: dict[str, dict[str, set[str]]] = {"track_a": {}, "track_b": {}}
+        shard_reports: list[dict[str, Any]] = []
+        canary_gate_records: list[tuple[str, dict[str, Any]]] = []
+        all_selected_completed = True
+        all_scope_verified = len(selected_shards) > 0
+        all_full_shards_verified = len(selected_shards) > 0
+        any_partial_canary = False
+        any_ambiguous_in_scope = skipped_ambiguous_tombstoned > 0
+        verified_states = VERIFIED_SHARD_STATUSES
+
+        # Merge batch + chat state status maps for _load_existing_verified_dedup_state.
+        combined_state_view: dict[str, Any] = dict(state.get("batches", {}))
+        combined_state_view.update(chat_state.get("shards", {}))
+
+        for spec, chosen_rows, in_sha, full_count in selected_shards:
+            sname = spec.batch_key
+            led = ledgers_by_shard[sname]
+            jlines = jsonl_lines_by_shard[sname]
+            amb_map = led["ambiguous_rows"]
+            chosen_indices = [r.row_index for r in chosen_rows]
+            completed_in_scope = sum(1 for ridx in chosen_indices if ridx in jlines)
+            ambiguous_in_scope = sum(
+                1
+                for r in chosen_rows
+                if make_chat_row_key(r.shard_name, r.row_index, r.custom_id) in amb_map
+            )
+            if ambiguous_in_scope > 0 or len(amb_map) > 0:
+                any_ambiguous_in_scope = True
+            scope_complete = (completed_in_scope == len(chosen_indices)) and (ambiguous_in_scope == 0)
+            is_partial_slice = len(chosen_indices) < full_count
+            full_shard_complete = (
+                (len(led["completed_rows"]) == full_count)
+                and (len(jlines) == full_count)
+                and (len(amb_map) == 0)
+            )
+            ver_out_path = output_dir / "verified_outputs" / f"{sname}_verified.jsonl"
+            canary_ver_path = results_dir / f"{sname}_canary_{len(chosen_indices)}_verified.jsonl"
+
+            prev_shard_entry = chat_state["shards"].get(sname)
+            prev_status = str(prev_shard_entry.get("status", "")) if isinstance(prev_shard_entry, Mapping) else ""
+            prev_ver_summary = (
+                dict(prev_shard_entry["verification_summary"])
+                if isinstance(prev_shard_entry, Mapping)
+                and isinstance(prev_shard_entry.get("verification_summary"), Mapping)
+                else None
+            )
+            already_verified_on_disk = (
+                full_shard_complete
+                and (prev_status in verified_states)
+                and _verified_output_intact(ver_out_path, prev_ver_summary)
+            )
+
+            if not scope_complete:
+                all_selected_completed = False
+                all_scope_verified = False
+                all_full_shards_verified = False
+                if not full_shard_complete:
+                    _remove_regular_file_nofollow(ver_out_path)
+                if is_partial_slice:
+                    _remove_regular_file_nofollow(canary_ver_path)
+                if budget_halted:
+                    st_label = "halted_budget"
+                elif ambiguous_in_scope > 0 or len(amb_map) > 0:
+                    st_label = "halted_ambiguous"
+                else:
+                    st_label = "halted_incomplete"
+                shard_summary = _summarize_chat_ledger(
+                    spec,
+                    led,
+                    total_shard_rows=full_count,
+                    status=st_label,
+                )
+                chat_state["shards"][sname] = shard_summary
+                combined_state_view[sname] = shard_summary
+                save_json_pretty_lf(state_path, state, mode=0o600)
+                shard_reports.append(
+                    {
+                        **shard_summary,
+                        "selected_rows": len(chosen_indices),
+                        "completed_rows_in_scope": completed_in_scope,
+                        "ambiguous_rows_in_scope": ambiguous_in_scope,
+                    }
+                )
+                continue
+
+            # P1-3: On full-shard re-run where existing canonical verified output already meets or exceeds
+            # requested verification strength, preserve it verbatim (never downgrade or strip victory_audit!).
+            if (
+                (not is_partial_slice)
+                and (max_rows is None)
+                and already_verified_on_disk
+                and _status_meets_or_exceeds_target(
+                    prev_status,
+                    spec,
+                    run_live_lean=run_live_lean,
+                    run_leanchecker=run_leanchecker,
+                    prev_verification_summary=prev_ver_summary,
+                )
+            ):
+                _remove_stale_canary_files(results_dir, sname, keep_name=None)
+                preserved_summary = _summarize_chat_ledger(
+                    spec,
+                    led,
+                    total_shard_rows=full_count,
+                    status=prev_status,
+                    verification_summary=prev_ver_summary,
+                )
+                if chat_state["shards"].get(sname) != preserved_summary:
+                    chat_state["shards"][sname] = preserved_summary
+                    save_json_pretty_lf(state_path, state, mode=0o600)
+                combined_state_view[sname] = preserved_summary
+                shard_reports.append(
+                    {
+                        **preserved_summary,
+                        "verification_reused": True,
+                        "selected_rows": len(chosen_indices),
+                        "completed_rows_in_scope": completed_in_scope,
+                        "ambiguous_rows_in_scope": ambiguous_in_scope,
+                    }
+                )
+                continue
+
+            # Canonical row_index ordering ensures bit-exact deterministic verification regardless of thread order!
+            ordered_lines = [jlines[ridx] for ridx in chosen_indices]
+            sibling_hashes, sibling_rids = _load_existing_verified_dedup_state(
+                output_dir=output_dir,
+                track=spec.track,
+                exclude_bkey=sname,
+                state_batches=combined_state_view,
+            )
+            per_shard_hashes: set[str] = set(sibling_hashes)
+            per_shard_rids: set[str] = set(sibling_rids)
+            for other_sname, hset in in_run_hashes_by_track[spec.track].items():
+                if other_sname != sname:
+                    per_shard_hashes.update(hset)
+            for other_sname, rset in in_run_rids_by_track[spec.track].items():
+                if other_sname != sname:
+                    per_shard_rids.update(rset)
+
+            if is_partial_slice or not full_shard_complete:
+                # P1-2: Partial canary NEVER writes full-shard verified_outputs/<shard>_verified.jsonl,
+                # NEVER marks an unverified shard as "verified", AND NEVER downgrades an ALREADY-VERIFIED
+                # shard's status in state.json to "partial_canary" (keeping cross-shard dedup intact!).
+                accepted, vsummary = verify_and_deduplicate_jsonl(
+                    ordered_lines,
+                    track=spec.track,
+                    run_live_lean=run_live_lean,
+                    run_leanchecker=run_leanchecker,
+                    default_model=spec.model,
+                    external_seen_hashes=per_shard_hashes,
+                    external_seen_record_ids=per_shard_rids,
+                    leanchecker_timeout_sec=lc_to,
+                )
+                canary_quality = evaluate_canary_quality_gate(
+                    vsummary,
+                    total_rows=len(chosen_indices),
+                )
+                vsummary["canary_quality_gate"] = canary_quality
+                canary_gate_records.append((sname, canary_quality))
+                if not full_shard_complete:
+                    _remove_regular_file_nofollow(ver_out_path)
+                canary_rel_path: str | None = None
+                if vsummary.get("toolchain_missing"):
+                    _remove_regular_file_nofollow(canary_ver_path)
+                    shard_st = "verification_failed"
+                    all_scope_verified = False
+                    all_full_shards_verified = False
+                    failures.append(
+                        {
+                            "shard_name": sname,
+                            "row_index": -1,
+                            "custom_id": "",
+                            "reason_code": "ERR_LEAN436_MISSING",
+                            "detail": "pinned Lean 4.36.0 toolchain unavailable",
+                        }
+                    )
+                elif not canary_quality["passed"]:
+                    _remove_regular_file_nofollow(canary_ver_path)
+                    shard_st = "verification_failed"
+                    all_scope_verified = False
+                    all_full_shards_verified = False
+                    failures.append(
+                        {
+                            "shard_name": sname,
+                            "row_index": -1,
+                            "custom_id": "",
+                            "reason_code": "ERR_CANARY_QUALITY_GATE",
+                            "detail": (
+                                f"canary quality gate failed for {sname} ({len(chosen_indices)}/{full_count} rows): "
+                                f"{canary_quality['detail']}"
+                            ),
+                            "valid_json_count": canary_quality["valid_json_count"],
+                            "finish_reason_length_count": canary_quality["finish_reason_length_count"],
+                            "empty_content_count": canary_quality["empty_content_count"],
+                            "truncation_rate": canary_quality["truncation_rate"],
+                            "rejected_counts": vsummary["rejected_counts"],
+                        }
+                    )
+                elif len(accepted) == 0:
+                    _remove_regular_file_nofollow(canary_ver_path)
+                    shard_st = "verification_failed"
+                    all_scope_verified = False
+                    all_full_shards_verified = False
+                    failures.append(
+                        {
+                            "shard_name": sname,
+                            "row_index": -1,
+                            "custom_id": "",
+                            "reason_code": "ERR_ZERO_ACCEPTED_RECORDS",
+                            "detail": f"0 accepted records for {sname} canary ({len(chosen_indices)}/{full_count} rows)",
+                            "rejected_counts": vsummary["rejected_counts"],
+                        }
+                    )
+                else:
+                    ver_bytes = b"".join(canonical_json_bytes(r) for r in accepted)
+                    write_lf_file_atomic(canary_ver_path, ver_bytes, mode=0o600)
+                    _remove_stale_canary_files(results_dir, sname, keep_name=canary_ver_path.name)
+                    canary_rel_path = f"results_chat/{canary_ver_path.name}"
+                    shard_st = "partial_canary"
+                    any_partial_canary = True
+                    all_full_shards_verified = False
+
+                if already_verified_on_disk:
+                    # Preserve canonical verified status & verification_summary in state.json (read-only canary!).
+                    preserved_summary = _summarize_chat_ledger(
+                        spec,
+                        led,
+                        total_shard_rows=full_count,
+                        status=prev_status,
+                        verification_summary=prev_ver_summary,
+                    )
+                    if chat_state["shards"].get(sname) != preserved_summary:
+                        chat_state["shards"][sname] = preserved_summary
+                        save_json_pretty_lf(state_path, state, mode=0o600)
+                    combined_state_view[sname] = preserved_summary
+                    shard_rep: dict[str, Any] = {
+                        **preserved_summary,
+                        "canary_preserved_verified_status": True,
+                        "canary_verification_summary": vsummary,
+                        "canary_quality_gate": canary_quality,
+                        "selected_rows": len(chosen_indices),
+                        "completed_rows_in_scope": completed_in_scope,
+                        "ambiguous_rows_in_scope": ambiguous_in_scope,
+                    }
+                    if canary_rel_path is not None:
+                        shard_rep["canary_verified_path"] = canary_rel_path
+                    shard_reports.append(shard_rep)
+                    continue
+
+                shard_summary = _summarize_chat_ledger(
+                    spec,
+                    led,
+                    total_shard_rows=full_count,
+                    status=shard_st,
+                    verification_summary=vsummary,
+                    canary_verified_path=canary_rel_path,
+                )
+                chat_state["shards"][sname] = shard_summary
+                combined_state_view[sname] = shard_summary
+                save_json_pretty_lf(state_path, state, mode=0o600)
+                shard_reports.append(
+                    {
+                        **shard_summary,
+                        "canary_quality_gate": canary_quality,
+                        "selected_rows": len(chosen_indices),
+                        "completed_rows_in_scope": completed_in_scope,
+                        "ambiguous_rows_in_scope": ambiguous_in_scope,
+                    }
+                )
+                continue
+
+            accepted, vsummary = verify_and_deduplicate_jsonl(
+                ordered_lines,
+                track=spec.track,
+                run_live_lean=run_live_lean,
+                run_leanchecker=run_leanchecker,
+                default_model=spec.model,
+                external_seen_hashes=per_shard_hashes,
+                external_seen_record_ids=per_shard_rids,
+                leanchecker_timeout_sec=lc_to,
+            )
+            full_canary_quality: dict[str, Any] | None = None
+            if max_rows is not None:
+                full_canary_quality = evaluate_canary_quality_gate(
+                    vsummary,
+                    total_rows=len(chosen_indices),
+                )
+                vsummary["canary_quality_gate"] = full_canary_quality
+                canary_gate_records.append((sname, full_canary_quality))
+            target_status = _target_verified_status(
+                spec,
+                run_live_lean=run_live_lean,
+                run_leanchecker=run_leanchecker,
+            )
+            eff_target = target_status
+            if spec.track == "track_b" and vsummary.get("had_lean_records"):
+                if run_live_lean and run_leanchecker:
+                    eff_target = "verified_lean_kernel"
+                elif run_live_lean:
+                    eff_target = "verified_lean_axioms_only"
+                else:
+                    eff_target = "verified_static_only"
+
+            if vsummary.get("toolchain_missing"):
+                _remove_regular_file_nofollow(ver_out_path)
+                in_run_hashes_by_track[spec.track].pop(sname, None)
+                in_run_rids_by_track[spec.track].pop(sname, None)
+                shard_st = "verification_failed"
+                all_scope_verified = False
+                all_full_shards_verified = False
+                failures.append(
+                    {
+                        "shard_name": sname,
+                        "row_index": -1,
+                        "custom_id": "",
+                        "reason_code": "ERR_LEAN436_MISSING",
+                        "detail": "pinned Lean 4.36.0 toolchain unavailable",
+                    }
+                )
+            elif full_canary_quality is not None and not full_canary_quality["passed"]:
+                _remove_regular_file_nofollow(ver_out_path)
+                in_run_hashes_by_track[spec.track].pop(sname, None)
+                in_run_rids_by_track[spec.track].pop(sname, None)
+                shard_st = "verification_failed"
+                all_scope_verified = False
+                all_full_shards_verified = False
+                failures.append(
+                    {
+                        "shard_name": sname,
+                        "row_index": -1,
+                        "custom_id": "",
+                        "reason_code": "ERR_CANARY_QUALITY_GATE",
+                        "detail": (
+                            f"canary quality gate failed for {sname} ({len(chosen_indices)}/{full_count} rows): "
+                            f"{full_canary_quality['detail']}"
+                        ),
+                        "valid_json_count": full_canary_quality["valid_json_count"],
+                        "finish_reason_length_count": full_canary_quality["finish_reason_length_count"],
+                        "empty_content_count": full_canary_quality["empty_content_count"],
+                        "truncation_rate": full_canary_quality["truncation_rate"],
+                        "rejected_counts": vsummary["rejected_counts"],
+                    }
+                )
+            elif len(accepted) == 0:
+                _remove_regular_file_nofollow(ver_out_path)
+                in_run_hashes_by_track[spec.track].pop(sname, None)
+                in_run_rids_by_track[spec.track].pop(sname, None)
+                shard_st = "verification_failed"
+                all_scope_verified = False
+                all_full_shards_verified = False
+                failures.append(
+                    {
+                        "shard_name": sname,
+                        "row_index": -1,
+                        "custom_id": "",
+                        "reason_code": "ERR_ZERO_ACCEPTED_RECORDS",
+                        "detail": f"0 accepted records for {sname}",
+                        "rejected_counts": vsummary["rejected_counts"],
+                    }
+                )
+            else:
+                ver_bytes = b"".join(canonical_json_bytes(r) for r in accepted)
+                write_lf_file_atomic(ver_out_path, ver_bytes)
+                _remove_stale_canary_files(results_dir, sname, keep_name=None)
+                shard_st = eff_target
+                acc_h, acc_r = _extract_accepted_dedup_sets(spec.track, accepted)
+                in_run_hashes_by_track[spec.track][sname] = acc_h
+                in_run_rids_by_track[spec.track][sname] = acc_r
+                if shard_st not in verified_states:
+                    all_scope_verified = False
+                    all_full_shards_verified = False
+
+            shard_summary = _summarize_chat_ledger(
+                spec,
+                led,
+                total_shard_rows=full_count,
+                status=shard_st,
+                verification_summary=vsummary,
+            )
+            chat_state["shards"][sname] = shard_summary
+            combined_state_view[sname] = shard_summary
+            save_json_pretty_lf(state_path, state, mode=0o600)
+            full_rep: dict[str, Any] = {
+                **shard_summary,
+                "selected_rows": len(chosen_indices),
+                "completed_rows_in_scope": completed_in_scope,
+                "ambiguous_rows_in_scope": ambiguous_in_scope,
+            }
+            if full_canary_quality is not None:
+                full_rep["canary_quality_gate"] = full_canary_quality
+            shard_reports.append(full_rep)
+
+        if skipped_ambiguous_failures:
+            failures.extend(skipped_ambiguous_failures)
+        failures.sort(
+            key=lambda f: (
+                str(f.get("shard_name", "")),
+                int(f.get("row_index", -1)),
+                str(f.get("custom_id", "")),
+                str(f.get("reason_code", "")),
+            )
+        )
+        total_completed_in_scope = sum(int(sr["completed_rows_in_scope"]) for sr in shard_reports)
+        total_prompt_tok = sum(int(sr["actual_prompt_tokens"]) for sr in shard_reports)
+        total_comp_tok = sum(int(sr["actual_completion_tokens"]) for sr in shard_reports)
+        total_fallback_cnt = sum(int(sr["usage_fallback_count"]) for sr in shard_reports)
+
+        dispatch_ok = (not budget_halted) and (len(failures) == 0) and all_selected_completed
+        verified_all = dispatch_ok and all_full_shards_verified
+        overall_pass = dispatch_ok and all_scope_verified
+        if verified_all:
+            verification_status = "verified"
+        elif overall_pass and any_partial_canary:
+            verification_status = "partial_canary"
+        elif budget_halted:
+            verification_status = "halted_budget"
+        elif any_ambiguous_in_scope and not all_selected_completed:
+            verification_status = "halted_ambiguous"
+        elif not all_selected_completed:
+            verification_status = "halted_http"
+        else:
+            verification_status = "failed"
+
+        headroom_q = max_budget_usd - actual_spent_total
+        overrun_q = (-headroom_q) if headroom_q < 0 else Fraction(0)
+        nonneg_headroom_q = headroom_q if headroom_q > 0 else Fraction(0)
+
+        out_payload: dict[str, Any] = {
+            "schema_version": SCHEMA_VERSION,
+            "mode": "live_chat",
+            "overall_pass": overall_pass,
+            "dispatch_ok": dispatch_ok,
+            "verified_all": verified_all,
+            "verification_status": verification_status,
+            "budget_halted": budget_halted,
+            "halted_reason": halted_reason,
+            "concurrency": conc,
+            "max_rows": max_rows,
+            "total_selected_rows": total_selected_rows,
+            "rows_skipped_already_completed": skipped_already_completed,
+            "rows_skipped_ambiguous": skipped_ambiguous_tombstoned,
+            "rows_recovered_from_jsonl": recovered_from_jsonl_count,
+            "rows_dispatched_this_run": dispatched_this_run,
+            "rows_completed_this_run": completed_this_run,
+            "rows_total_completed": total_completed_in_scope,
+            "http_retries_total": http_retries_total,
+            "usage_fallback_count": total_fallback_cnt,
+            "failures": failures,
+            "actual_usage_summary": {
+                "run_reconciled_usd": fraction_to_usd_str(run_reconciled_usd, 6),
+                "run_reconciled_usd_q": _fraction_q(run_reconciled_usd),
+                "cumulative_spent_usd": fraction_to_usd_str(actual_spent_total, 6),
+                "cumulative_spent_usd_q": _fraction_q(actual_spent_total),
+                "cumulative_track_a_usd": fraction_to_usd_str(actual_spent_by_track["track_a"], 6),
+                "cumulative_track_a_usd_q": _fraction_q(actual_spent_by_track["track_a"]),
+                "cumulative_track_b_usd": fraction_to_usd_str(actual_spent_by_track["track_b"], 6),
+                "cumulative_track_b_usd_q": _fraction_q(actual_spent_by_track["track_b"]),
+                "ambiguous_spend_usd": fraction_to_usd_str(amb_total, 6),
+                "ambiguous_spend_usd_q": _fraction_q(amb_total),
+                "max_budget_usd": fraction_to_usd_str(max_budget_usd, 6),
+                "budget_headroom_usd": fraction_to_usd_str(nonneg_headroom_q, 6),
+                "budget_overrun_usd": fraction_to_usd_str(overrun_q, 6),
+                "budget_overrun_usd_q": _fraction_q(overrun_q),
+                "total_prompt_tokens": total_prompt_tok,
+                "total_completion_tokens": total_comp_tok,
+            },
+            "shards": shard_reports,
+            "state_path": str(state_path.name),
+        }
+        if canary_gate_records:
+            agg_rows = sum(int(cg["total_rows"]) for _, cg in canary_gate_records)
+            agg_valid = sum(int(cg["valid_json_count"]) for _, cg in canary_gate_records)
+            agg_len = sum(int(cg["finish_reason_length_count"]) for _, cg in canary_gate_records)
+            agg_empty = sum(int(cg["empty_content_count"]) for _, cg in canary_gate_records)
+            agg_passed = all(cg["passed"] is True for _, cg in canary_gate_records)
+            agg_trunc_q = Fraction(agg_len, agg_rows) if agg_rows > 0 else Fraction(0, 1)
+            agg_valid_q = Fraction(agg_valid, agg_rows) if agg_rows > 0 else Fraction(0, 1)
+            out_payload["canary_quality_gate"] = {
+                "passed": agg_passed,
+                "reason_code": "OK" if agg_passed else "ERR_CANARY_QUALITY_GATE",
+                "total_rows": agg_rows,
+                "valid_json_count": agg_valid,
+                "finish_reason_length_count": agg_len,
+                "empty_content_count": agg_empty,
+                "truncation_rate": _fraction_q(agg_trunc_q),
+                "valid_json_rate": _fraction_q(agg_valid_q),
+                "shards_checked": [sn for sn, _ in canary_gate_records],
+            }
+        return out_payload
+
+
+# ---------------------------------------------------------------------------
 # Dry-Run Staging & CLI Entrypoint
 # ---------------------------------------------------------------------------
 
 
-def select_specs(track_arg: str) -> tuple[BatchSpec, ...]:
+def select_specs(track_arg: str, *, only_shard: str | None = None) -> tuple[BatchSpec, ...]:
     if track_arg == "all":
-        return ALL_BATCH_SPECS
-    if track_arg == "track_a":
-        return TRACK_A_SPECS
-    if track_arg == "track_b":
-        return TRACK_B_SPECS
-    raise SchemaValidationError("ERR_INVALID_TRACK_ARG", f"unknown track selector {track_arg!r}")
+        base_specs = ALL_BATCH_SPECS
+    elif track_arg == "track_a":
+        base_specs = TRACK_A_SPECS
+    elif track_arg == "track_b":
+        base_specs = TRACK_B_SPECS
+    else:
+        raise SchemaValidationError("ERR_INVALID_TRACK_ARG", f"unknown track selector {track_arg!r}")
+    if only_shard is None:
+        return base_specs
+    known_keys = {s.batch_key for s in ALL_BATCH_SPECS}
+    require(
+        isinstance(only_shard, str) and only_shard in known_keys,
+        "ERR_UNKNOWN_SHARD",
+        f"unknown --only-shard {only_shard!r}; expected one of {sorted(known_keys)}",
+        SchemaValidationError,
+    )
+    matched = tuple(s for s in base_specs if s.batch_key == only_shard)
+    require(
+        len(matched) == 1,
+        "ERR_SHARD_TRACK_MISMATCH",
+        f"--only-shard {only_shard!r} does not belong to --track {track_arg!r}",
+        SchemaValidationError,
+    )
+    return matched
 
 
 def _dryrun_subset_tag(specs: Sequence[BatchSpec]) -> str | None:
@@ -5426,11 +8400,12 @@ def run_dry_run(
         st_obj: dict[str, Any] | None = None
         existing_committed = Fraction(0)
         existing_by_track: dict[str, Fraction] = {"track_a": Fraction(0), "track_b": Fraction(0)}
-        if state_path.exists():
-            st_obj = load_or_init_state(state_path)
+        if state_path.exists() or (output_dir / "results_chat").is_dir():
+            st_obj = load_or_init_state(state_path) if state_path.exists() else {"schema_version": SCHEMA_VERSION, "batches": {}}
             existing_committed, existing_by_track = compute_committed_worst_case_breakdown(
                 st_obj,
                 exclude_keys=frozenset(s.batch_key for s in specs),
+                output_dir=output_dir,
             )
 
         payloads, plan = build_and_price_plan(
@@ -5523,18 +8498,18 @@ def build_arg_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--max-budget-usd",
-        default="28.00",
-        help="Hard cumulative worst-case USD cap (default: 28.00; <= 93.37 remaining credit).",
+        default="60.00",
+        help="Hard cumulative worst-case USD cap (default: 60.00; <= 93.37 remaining credit).",
     )
     parser.add_argument(
         "--track-a-cap-usd",
-        default="14.00",
-        help="Hard Track A worst-case USD sub-cap (default: 14.00).",
+        default="30.00",
+        help="Hard Track A worst-case USD sub-cap (default: 30.00).",
     )
     parser.add_argument(
         "--track-b-cap-usd",
-        default="14.00",
-        help="Hard Track B worst-case USD sub-cap (default: 14.00).",
+        default="30.00",
+        help="Hard Track B worst-case USD sub-cap (default: 30.00).",
     )
     parser.add_argument(
         "--output-dir",
@@ -5591,6 +8566,48 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help=f"Base timeout in seconds for batched leanchecker --fresh verification (default: {DEFAULT_LEANCHECKER_TIMEOUT_SEC}).",
     )
     parser.add_argument(
+        "--mode",
+        choices=("batch", "chat"),
+        default="batch",
+        help="Execution transport: 'batch' (/v1/batches) or 'chat' (bounded-concurrency POST /v1/chat/completions).",
+    )
+    parser.add_argument(
+        "--concurrency",
+        type=int,
+        default=DEFAULT_CHAT_CONCURRENCY,
+        help=f"Bounded worker concurrency for --mode chat ([{MIN_CHAT_CONCURRENCY}, {MAX_CHAT_CONCURRENCY}], default: {DEFAULT_CHAT_CONCURRENCY}).",
+    )
+    parser.add_argument(
+        "--max-rows",
+        type=int,
+        default=None,
+        help="Optional canary row cap for --mode chat (selects deterministic prefix of N rows across chosen shards).",
+    )
+    parser.add_argument(
+        "--only-shard",
+        type=str,
+        default=None,
+        help="Optional single shard batch_key filter (e.g., track_b_ember_stem_p1) for targeted canaries.",
+    )
+    parser.add_argument(
+        "--chat-timeout-sec",
+        type=int,
+        default=DEFAULT_CHAT_TIMEOUT_SEC,
+        help=f"Per-request HTTP timeout in seconds for --mode chat ([1, 600], default: {DEFAULT_CHAT_TIMEOUT_SEC}).",
+    )
+    parser.add_argument(
+        "--chat-max-retries",
+        type=int,
+        default=DEFAULT_CHAT_MAX_RETRIES,
+        help=f"Max retries on HTTP 429/5xx for --mode chat ([0, {MAX_CHAT_MAX_RETRIES}], default: {DEFAULT_CHAT_MAX_RETRIES}).",
+    )
+    parser.add_argument(
+        "--retry-ambiguous",
+        action="store_true",
+        default=False,
+        help="Explicit opt-in override for --mode chat to retry rows tombstoned as ambiguous_billed (default: skip fail-closed).",
+    )
+    parser.add_argument(
         "--verify-output-jsonl",
         type=Path,
         default=None,
@@ -5635,7 +8652,49 @@ def main(argv: Sequence[str] | None = None) -> int:
         max_budget = parse_usd_fraction(args.max_budget_usd, "max_budget_usd")
         track_a_cap = parse_usd_fraction(args.track_a_cap_usd, "track_a_cap_usd")
         track_b_cap = parse_usd_fraction(args.track_b_cap_usd, "track_b_cap_usd")
-        specs = select_specs(args.track)
+        conc = require_exact_int(args.concurrency, "concurrency")
+        require(
+            MIN_CHAT_CONCURRENCY <= conc <= MAX_CHAT_CONCURRENCY,
+            "ERR_CONCURRENCY_RANGE",
+            f"--concurrency {conc} outside [{MIN_CHAT_CONCURRENCY}, {MAX_CHAT_CONCURRENCY}]",
+            SchemaValidationError,
+        )
+        chat_retries = require_exact_int(args.chat_max_retries, "chat_max_retries")
+        require(
+            0 <= chat_retries <= MAX_CHAT_MAX_RETRIES,
+            "ERR_CHAT_RETRY_RANGE",
+            f"--chat-max-retries {chat_retries} outside [0, {MAX_CHAT_MAX_RETRIES}]",
+            SchemaValidationError,
+        )
+        chat_timeout = require_exact_int(args.chat_timeout_sec, "chat_timeout_sec")
+        require(
+            1 <= chat_timeout <= 600,
+            "ERR_TIMEOUT_RANGE",
+            f"--chat-timeout-sec {chat_timeout} outside [1, 600]",
+            SchemaValidationError,
+        )
+        if args.max_rows is not None:
+            require(
+                args.mode == "chat",
+                "ERR_MAX_ROWS_CHAT_ONLY",
+                "--max-rows is only supported with --mode chat",
+                SecurityGuardError,
+            )
+            mr = require_exact_int(args.max_rows, "max_rows")
+            require(
+                1 <= mr <= 100_000,
+                "ERR_MAX_ROWS_RANGE",
+                f"--max-rows {mr} outside [1, 100000]",
+                SchemaValidationError,
+            )
+        if args.retry_ambiguous:
+            require(
+                args.mode == "chat",
+                "ERR_RETRY_AMBIGUOUS_CHAT_ONLY",
+                "--retry-ambiguous is only supported with --mode chat",
+                SecurityGuardError,
+            )
+        specs = select_specs(args.track, only_shard=args.only_shard)
 
         if args.verify_output_jsonl is not None:
             require(
@@ -5683,34 +8742,65 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         if args.live:
             active_api_key = load_meta_api_key(args.key_path, require_llm_prefix=args.require_llm_prefix)
-            client = MetaBatchHTTPClient(active_api_key)
-            result = execute_live_batches(
-                client=client,
-                specs=specs,
-                output_dir=args.output_dir,
-                max_budget_usd=max_budget,
-                track_a_cap_usd=track_a_cap,
-                track_b_cap_usd=track_b_cap,
-                poll_batches=args.poll,
-                poll_interval_sec=args.poll_interval_sec,
-                max_polls=args.max_polls,
-                run_live_lean=args.run_live_lean,
-                run_leanchecker=args.run_live_lean,
-                leanchecker_timeout_sec=args.leanchecker_timeout_sec,
-            )
+            if args.mode == "chat":
+                client = MetaBatchHTTPClient(active_api_key, timeout_sec=chat_timeout)
+                result = execute_live_chat(
+                    client=client,
+                    specs=specs,
+                    output_dir=args.output_dir,
+                    max_budget_usd=max_budget,
+                    track_a_cap_usd=track_a_cap,
+                    track_b_cap_usd=track_b_cap,
+                    concurrency=conc,
+                    max_rows=args.max_rows,
+                    max_retries=chat_retries,
+                    retry_ambiguous=args.retry_ambiguous,
+                    run_live_lean=args.run_live_lean,
+                    run_leanchecker=args.run_live_lean,
+                    leanchecker_timeout_sec=args.leanchecker_timeout_sec,
+                )
+            else:
+                client = MetaBatchHTTPClient(active_api_key)
+                result = execute_live_batches(
+                    client=client,
+                    specs=specs,
+                    output_dir=args.output_dir,
+                    max_budget_usd=max_budget,
+                    track_a_cap_usd=track_a_cap,
+                    track_b_cap_usd=track_b_cap,
+                    poll_batches=args.poll,
+                    poll_interval_sec=args.poll_interval_sec,
+                    max_polls=args.max_polls,
+                    run_live_lean=args.run_live_lean,
+                    run_leanchecker=args.run_live_lean,
+                    leanchecker_timeout_sec=args.leanchecker_timeout_sec,
+                )
             sys.stdout.write(canonical_json_bytes(result).decode("utf-8"))
             return 0 if result.get("overall_pass") is True else 1
 
         # Default: strictly zero-HTTP --dry-run
-        report = run_dry_run(
-            specs=specs,
-            output_dir=args.output_dir,
-            key_path=args.key_path,
-            skip_key_stat=args.skip_key_stat,
-            max_budget_usd=max_budget,
-            track_a_cap_usd=track_a_cap,
-            track_b_cap_usd=track_b_cap,
-        )
+        if args.mode == "chat":
+            report = run_chat_dry_run(
+                specs=specs,
+                output_dir=args.output_dir,
+                key_path=args.key_path,
+                skip_key_stat=args.skip_key_stat,
+                max_budget_usd=max_budget,
+                track_a_cap_usd=track_a_cap,
+                track_b_cap_usd=track_b_cap,
+                concurrency=conc,
+                max_rows=args.max_rows,
+            )
+        else:
+            report = run_dry_run(
+                specs=specs,
+                output_dir=args.output_dir,
+                key_path=args.key_path,
+                skip_key_stat=args.skip_key_stat,
+                max_budget_usd=max_budget,
+                track_a_cap_usd=track_a_cap,
+                track_b_cap_usd=track_b_cap,
+            )
         sys.stdout.write(canonical_json_bytes(report).decode("utf-8"))
         return 0
     except Wave2Error as exc:
@@ -5718,6 +8808,15 @@ def main(argv: Sequence[str] | None = None) -> int:
             "overall_pass": False,
             "error_code": exc.code,
             "error_message": redact_secrets(str(exc), active_api_key),
+        }
+        sys.stdout.write(canonical_json_bytes(err_obj).decode("utf-8"))
+        return 1
+    except Exception as exc:
+        # P2-3: Never leak unredacted stack trace or non-JSON stdout on unexpected top-level exceptions.
+        err_obj = {
+            "overall_pass": False,
+            "error_code": "ERR_UNEXPECTED",
+            "error_message": redact_secrets(f"{type(exc).__name__}: {exc}", active_api_key),
         }
         sys.stdout.write(canonical_json_bytes(err_obj).decode("utf-8"))
         return 1

@@ -101,6 +101,9 @@ VALID_EVIDENCE_TAGS: tuple[str, ...] = (
     "BLIND_15_SEED",
     "LIVE_SILICON",
     "HONEST_KILLED",
+    "STAGE1_EXACT_Q",
+    "STAGE1_15_SEED_EXACT_Q",
+    "META_AUDIT_EXACT_Q",
 )
 VALID_EVIDENCE_TAG_SET: frozenset[str] = frozenset(VALID_EVIDENCE_TAGS)
 
@@ -130,6 +133,9 @@ EVIDENCE_MULTIPLIER_Q: dict[str, Fraction] = {
     "LIVE_SILICON": Fraction(23, 20),
     "BLIND_15_SEED": Fraction(11, 10),
     "HONEST_KILLED": Fraction(1, 1),
+    "STAGE1_EXACT_Q": Fraction(1, 1),
+    "STAGE1_15_SEED_EXACT_Q": Fraction(1, 1),
+    "META_AUDIT_EXACT_Q": Fraction(1, 1),
 }
 
 # Explicit State-Space Firewall Rules:
@@ -536,6 +542,8 @@ def validate_operator_card_v2(card: Any, ctx: str = "card") -> dict[str, Any]:
         "cost_den",
         "deadline_priority",
         "evidence_tag",
+        "evidence_scope",
+        "priority_triage_basis",
     ))
     unknown = sorted(set(card.keys()) - expected_top)
     require_ok(len(unknown) == 0, "ERR_UNKNOWN_FIELDS", f"{ctx}: unexpected fields {unknown}")
@@ -553,6 +561,8 @@ def validate_operator_card_v2(card: Any, ctx: str = "card") -> dict[str, Any]:
     require_ok(status in VALID_CARD_STATUS_SET, "ERR_INVALID_STATUS", f"{ctx}: unknown status {status!r}")
     evidence_tag = _req_nonempty_str(card, "evidence_tag", ctx)
     require_ok(evidence_tag in VALID_EVIDENCE_TAG_SET, "ERR_INVALID_EVIDENCE_TAG", f"{ctx}: unknown evidence_tag {evidence_tag!r}")
+    evidence_scope = _req_nonempty_str(card, "evidence_scope", ctx) if "evidence_scope" in card else None
+    priority_triage_basis = _req_nonempty_str(card, "priority_triage_basis", ctx) if "priority_triage_basis" in card else None
 
     state_spaces = sorted(_req_str_list(card, "state_spaces", ctx, allow_empty=False, allowed_set=VALID_STATE_SPACE_SET))
     ev_num = _req_strict_int(card, "ev_num", ctx, min_val=0, max_val=100000000000000000000)
@@ -627,7 +637,7 @@ def validate_operator_card_v2(card: Any, ctx: str = "card") -> dict[str, Any]:
             "description": desc,
         })
 
-    return {
+    out_card: dict[str, Any] = {
         "schema": SCHEMA_CARD,
         "card_id": card_id,
         "title": title,
@@ -645,6 +655,11 @@ def validate_operator_card_v2(card: Any, ctx: str = "card") -> dict[str, Any]:
         "deadline_priority": deadline_priority,
         "evidence_tag": evidence_tag,
     }
+    if evidence_scope is not None:
+        out_card["evidence_scope"] = evidence_scope
+    if priority_triage_basis is not None:
+        out_card["priority_triage_basis"] = priority_triage_basis
+    return out_card
 
 
 def make_card(

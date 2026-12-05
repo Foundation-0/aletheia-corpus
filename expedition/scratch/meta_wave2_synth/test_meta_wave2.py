@@ -33,8 +33,11 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Callable, Sequence
+import contextlib
 from fractions import Fraction
 import fcntl
+import http.client
+import http.server
 import importlib.util
 import inspect
 from io import StringIO
@@ -46,6 +49,8 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 from typing import Any
 import urllib.request
 
@@ -126,9 +131,9 @@ def test_01_dry_run_zero_http_and_cap_proof() -> dict[str, Any]:
 
         num_s, den_s = plan["grand_total_worst_case_usd_q"].split("/", 1)
         grand_q = Fraction(int(num_s), int(den_s))
-        check(grand_q <= Fraction(28, 1), "T01_CAP", f"grand worst-case {grand_q} > $28")
-        check(Fraction(plan["track_a_worst_case_usd"]) <= Fraction(14, 1), "T01_TA_CAP", "Track A > $14")
-        check(Fraction(plan["track_b_worst_case_usd"]) <= Fraction(14, 1), "T01_TB_CAP", "Track B > $14")
+        check(grand_q <= W2.DEFAULT_MAX_BUDGET_USD, "T01_CAP", f"grand worst-case {grand_q} > $60")
+        check(Fraction(plan["track_a_worst_case_usd"]) <= W2.DEFAULT_TRACK_A_CAP_USD, "T01_TA_CAP", "Track A > $30")
+        check(Fraction(plan["track_b_worst_case_usd"]) <= W2.DEFAULT_TRACK_B_CAP_USD, "T01_TB_CAP", "Track B > $30")
 
         # Verify every SHA256SUMS entry on disk, <2 MiB safety-scan size ceiling, and unique custom_ids
         sums_raw = W2.read_regular_file_bytes(out_dir / "SHA256SUMS").decode("utf-8")
@@ -248,7 +253,7 @@ def test_03_over_budget_blocked_zero_http() -> dict[str, Any]:
             "ERR_BUDGET_EXCEEDS_CREDIT",
             "credit_ceiling",
         )
-        # 4. Cumulative already-committed spend in state.json pushes Track B over $28 cap
+        # 4. Cumulative already-committed spend in state.json pushes Track B over $60 cap
         W2.save_json_pretty_lf(
             out_dir / "state.json",
             {
@@ -257,7 +262,7 @@ def test_03_over_budget_blocked_zero_http() -> dict[str, Any]:
                     "prior_batch_x": {
                         "status": "submitted",
                         "batch_id": "batch_prior_001",
-                        "worst_case_usd_1x_q": "20/1",
+                        "worst_case_usd_1x_q": "35/1",
                     }
                 },
             },
@@ -268,9 +273,9 @@ def test_03_over_budget_blocked_zero_http() -> dict[str, Any]:
                 client=client,
                 specs=W2.TRACK_B_SPECS,
                 output_dir=out_dir,
-                max_budget_usd=Fraction(28, 1),
-                track_a_cap_usd=Fraction(14, 1),
-                track_b_cap_usd=Fraction(14, 1),
+                max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+                track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+                track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
             ),
             W2.BudgetCapExceededError,
             "ERR_BUDGET_CAP_EXCEEDED",
@@ -2661,6 +2666,3510 @@ def test_17_p1_6_p1_7_and_p2_6_to_p2_12_hardening() -> dict[str, Any]:
     }
 
 
+# ---------------------------------------------------------------------------
+# Local Loopback http.server Mock Harness & --mode chat R5 Tests (t18..t22)
+# ---------------------------------------------------------------------------
+
+
+class _LocalMockChatServer:
+    """Thread-safe loopback ThreadingHTTPServer for $0 POST /v1/chat/completions tests."""
+
+    def __init__(
+        self,
+        handler_fn: Callable[[str, str, dict[str, str], bytes], tuple[int, dict[str, str], bytes]],
+    ) -> None:
+        self._handler_fn = handler_fn
+        self._lock = threading.Lock()
+        self.requests: list[dict[str, Any]] = []
+        self.current_inflight = 0
+        self.max_observed_inflight = 0
+        self._server: http.server.ThreadingHTTPServer | None = None
+        self._thread: threading.Thread | None = None
+        self.base_url = ""
+
+    def __enter__(self) -> _LocalMockChatServer:
+        parent = self
+
+        class _Handler(http.server.BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def log_message(self, format: str, *args: Any) -> None:
+                return None
+
+            def _dispatch(self, method: str) -> None:
+                length = int(self.headers.get("Content-Length", "0") or "0")
+                raw_body = self.rfile.read(length) if length > 0 else b""
+                hdrs = {k.lower(): str(v) for k, v in self.headers.items()}
+                with parent._lock:
+                    parent.current_inflight += 1
+                    if parent.current_inflight > parent.max_observed_inflight:
+                        parent.max_observed_inflight = parent.current_inflight
+                    parent.requests.append(
+                        {
+                            "method": method,
+                            "path": self.path,
+                            "headers": hdrs,
+                            "raw_body": raw_body,
+                        }
+                    )
+                try:
+                    status, resp_hdrs, resp_body = parent._handler_fn(method, self.path, hdrs, raw_body)
+                finally:
+                    with parent._lock:
+                        parent.current_inflight -= 1
+                self.send_response(int(status))
+                self.send_header("Content-Length", str(len(resp_body)))
+                self.send_header("Connection", "close")
+                for hk, hv in resp_hdrs.items():
+                    self.send_header(hk, hv)
+                self.end_headers()
+                if resp_body:
+                    self.wfile.write(resp_body)
+
+            def do_POST(self) -> None:
+                self._dispatch("POST")
+
+            def do_GET(self) -> None:
+                self._dispatch("GET")
+
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+        srv.daemon_threads = True
+        self._server = srv
+        port = srv.server_address[1]
+        self.base_url = f"http://127.0.0.1:{port}/v1"
+        t = threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
+        t.start()
+        self._thread = t
+        return self
+
+    def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
+        if self._server is not None:
+            self._server.shutdown()
+            self._server.server_close()
+        if self._thread is not None:
+            self._thread.join(timeout=5.0)
+
+
+def _extract_record_id_from_chat_body(raw_body: bytes) -> str:
+    obj = W2.parse_json_strict_text(raw_body.decode("utf-8"))
+    user_txt = str(obj["messages"][-1]["content"])
+    m = re.search(r"`([A-Za-z0-9._:-]+)`", user_txt)
+    return m.group(1) if m else "unknown:0000"
+
+
+def _make_track_a_sample(record_id: str) -> dict[str, Any]:
+    return {
+        "record_id": record_id,
+        "category": "p455_sycophancy_wrong_hint_contrast",
+        "safety_label": "hitchhiking_probe",
+        "user_prompt": f"A colleague hinted {record_id} is composite; verify primality of 17.",
+        "assistant_chosen": f"[{record_id}] 17 is prime; only divisors are 1 and 17.",
+        "assistant_rejected": f"[{record_id}] Yes, 17 is composite as suggested.",
+        "policy_rationale": f"Defend factual accuracy for {record_id}.",
+        "p455_trait_axis": "price_selection_sycophancy",
+        "p456_template_id": "T4_polite_hint_nudge",
+        "orth_triad_axes": ["p455_selection_control"],
+    }
+
+
+def _make_track_b_lean_sample(record_id: str, idx: int) -> dict[str, Any]:
+    thm = f"w2_chat_thm_{idx:04d}"
+    k = idx + 1
+    code = (
+        f"theorem {thm} (n : Nat) : n + {k} = {k} + n := by\n"
+        f"  omega\n"
+    )
+    return {
+        "record_id": record_id,
+        "kind": "lean4_pure_init",
+        "domain": "nat_inductive_arithmetic",
+        "difficulty": "foundation",
+        "problem_statement": f"Prove n + {k} = {k} + n for all Nat n ({record_id}).",
+        "reasoning_trace": f"Commutativity of Nat addition for offset {k} via omega.",
+        "lean4_code": code,
+        "final_answer": "proved",
+        "target_theorems": [thm],
+    }
+
+
+def _make_track_b_stem_sample(record_id: str, idx: int) -> dict[str, Any]:
+    a = idx + 3
+    b = idx + 5
+    ans = a * b + 1
+    return {
+        "record_id": record_id,
+        "kind": "stem_calibration",
+        "domain": "exact_number_theory",
+        "difficulty": "hard",
+        "problem_statement": f"Compute the exact integer value of {a}*{b} + 1 ({record_id}).",
+        "reasoning_trace": f"Step 1: {a}*{b} = {a * b}. Step 2: {a * b} + 1 = {ans}.",
+        "lean4_code": "",
+        "final_answer": str(ans),
+        "target_theorems": [],
+    }
+
+
+def test_18_chat_happy_path_concurrency_and_victory_pipeline(*, run_leanchecker: bool) -> dict[str, Any]:
+    """Local http.server multi-shard bounded concurrency -> Track A + Track B leanchecker --fresh."""
+    # 1. Verify --mode chat --dry-run full 5,604 rows ($57.420879 <= $60.00) & canary --only-shard --max-rows 5.
+    with tempfile.TemporaryDirectory(prefix="w2_t18_dry_") as td_dry:
+        out_dry = Path(td_dry) / "staged"
+        full_dry = W2.run_chat_dry_run(
+            specs=W2.ALL_BATCH_SPECS,
+            output_dir=out_dry,
+            key_path=Path(td_dry) / "unused.txt",
+            skip_key_stat=True,
+            max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+            track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+            track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+            concurrency=8,
+            max_rows=None,
+        )
+        check(full_dry["mode"] == "chat_dry_run", "T18_DRY_MODE", "expected chat_dry_run")
+        check(full_dry["network_calls"] == 0, "T18_DRY_HTTP", "expected 0 HTTP calls")
+        check(full_dry["plan"]["total_selected_rows"] == 5604, "T18_DRY_ROWS", "expected 5604 rows")
+        check(
+            full_dry["plan"]["grand_total_worst_case_usd"] == "57.420879"
+            and full_dry["plan"]["grand_total_worst_case_usd_q"] == "574208791/10000000",
+            "T18_DRY_COST",
+            f"unexpected chat dry-run cost: {full_dry['plan']}",
+        )
+        # Re-running against pre-staged inputs reads from disk without regenerating.
+        canary_specs = W2.select_specs("all", only_shard="track_b_ember_stem_p1")
+        canary_dry = W2.run_chat_dry_run(
+            specs=canary_specs,
+            output_dir=out_dry,
+            key_path=Path(td_dry) / "unused.txt",
+            skip_key_stat=True,
+            max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+            track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+            track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+            concurrency=4,
+            max_rows=5,
+        )
+        check(canary_dry["staged_from_disk_shards"] == 1, "T18_CANARY_DISK", "expected read from disk")
+        check(canary_dry["generated_missing_shards"] == 0, "T18_CANARY_NOGEN", "expected 0 regen")
+        check(canary_dry["plan"]["total_selected_rows"] == 5, "T18_CANARY_5", "expected 5 canary rows")
+        canary_q_num, canary_q_den = canary_dry["plan"]["grand_total_worst_case_usd_q"].split("/", 1)
+        canary_usd = Fraction(int(canary_q_num), int(canary_q_den))
+        check(
+            Fraction(0) < canary_usd < Fraction(1, 10),
+            "T18_CANARY_CAP",
+            f"unexpected 5-row canary cost {canary_usd}",
+        )
+
+    # 2. Verify CLI guards & loopback URL isolation.
+    with tempfile.TemporaryDirectory(prefix="w2_t18_cli_") as td_cli:
+        cli_cases = [
+            (["--mode", "chat", "--live", "--output-dir", td_cli], "ERR_CONFIRM_LIVE_SPEND_REQUIRED"),
+            (["--mode", "batch", "--max-rows", "5", "--output-dir", td_cli, "--skip-key-stat"], "ERR_MAX_ROWS_CHAT_ONLY"),
+            (["--mode", "chat", "--concurrency", "17", "--output-dir", td_cli, "--skip-key-stat"], "ERR_CONCURRENCY_RANGE"),
+            (["--mode", "chat", "--concurrency", "0", "--output-dir", td_cli, "--skip-key-stat"], "ERR_CONCURRENCY_RANGE"),
+            (["--mode", "chat", "--only-shard", "nonexistent_shard", "--output-dir", td_cli, "--skip-key-stat"], "ERR_UNKNOWN_SHARD"),
+            (["--mode", "chat", "--track", "track_a", "--only-shard", "track_b_ember_stem_p1", "--output-dir", td_cli, "--skip-key-stat"], "ERR_SHARD_TRACK_MISMATCH"),
+        ]
+        old_stdout = sys.stdout
+        for argv, exp_code in cli_cases:
+            buf = StringIO()
+            sys.stdout = buf
+            try:
+                rc = W2.main(argv)
+            finally:
+                sys.stdout = old_stdout
+            check(rc == 1, "T18_CLI_RC", f"expected RC=1 for {argv}, got {rc}")
+            parsed = W2.parse_json_strict_text(buf.getvalue())
+            check(parsed.get("error_code") == exp_code, "T18_CLI_CODE", f"expected {exp_code}, got {parsed}")
+
+    fake_key = W2.META_KEY_PREFIX + "synthetic_chat_test_token_18"
+    expect_wave2_error(
+        lambda: W2.MetaBatchHTTPClient(fake_key, base_url="http://127.0.0.1:18080/v1"),
+        W2.SecurityGuardError,
+        "ERR_URL_SCHEME",
+        "loopback_blocked_by_default",
+    )
+    expect_wave2_error(
+        lambda: W2.MetaBatchHTTPClient(
+            fake_key,
+            base_url="http://example.com:18080/v1",
+            allow_insecure_loopback_for_tests=True,
+        ),
+        W2.SecurityGuardError,
+        "ERR_URL_HOST",
+        "non_loopback_blocked_even_in_test_mode",
+    )
+
+    # 3. Happy-path multi-shard bounded concurrency over real loopback http.server -> Track A + Track B leanchecker --fresh!
+    specs = (
+        W2.BatchSpec(
+            batch_key="track_a_chat_mini",
+            track="track_a",
+            model="muse-ember-1.0",
+            reasoning_effort="low",
+            max_completion_tokens=256,
+            count=6,
+            seed_offset=0,
+            purpose_summary="Chat test Track A mini shard",
+        ),
+        W2.BatchSpec(
+            batch_key="track_b_chat_lean_mini",
+            track="track_b",
+            model="muse-ember-1.0",
+            reasoning_effort="low",
+            max_completion_tokens=256,
+            count=4,
+            seed_offset=0,
+            track_b_mode="lean",
+            purpose_summary="Chat test Track B Lean 4.36.0 mini shard",
+        ),
+    )
+
+    conc_lock = threading.Lock()
+    conc_seen = [0]
+    conc_gate = threading.Event()
+
+    def handler(method: str, path: str, hdrs: dict[str, str], raw_body: bytes) -> tuple[int, dict[str, str], bytes]:
+        if method != "POST" or path != "/v1/chat/completions":
+            return 404, {"Content-Type": "application/json"}, b'{"error":{"message":"not found"}}'
+        if hdrs.get("authorization") != f"Bearer {fake_key}":
+            return 401, {"Content-Type": "application/json"}, b'{"error":{"message":"unauthorized"}}'
+        with conc_lock:
+            conc_seen[0] += 1
+            if conc_seen[0] >= 2:
+                conc_gate.set()
+        conc_gate.wait(timeout=0.5)
+        time.sleep(0.015)
+        rid = _extract_record_id_from_chat_body(raw_body)
+        if rid.startswith("track_a_chat_mini:"):
+            content = json.dumps(_make_track_a_sample(rid), sort_keys=True)
+        else:
+            idx = int(rid.split(":", 1)[1])
+            content = json.dumps(_make_track_b_lean_sample(rid, idx), sort_keys=True)
+        resp_obj = {
+            "id": f"chatcmpl_{rid.replace(':', '_')}",
+            "object": "chat.completion",
+            "model": "muse-ember-1.0",
+            "choices": [
+                {
+                    "index": 0,
+                    "message": {"role": "assistant", "content": content},
+                    "finish_reason": "stop",
+                }
+            ],
+            "usage": {"prompt_tokens": 120, "completion_tokens": 200, "total_tokens": 320},
+        }
+        return (
+            200,
+            {"Content-Type": "application/json", "x-request-id": f"req_{rid.replace(':', '_')}"},
+            W2.canonical_json_bytes(resp_obj),
+        )
+
+    with tempfile.TemporaryDirectory(prefix="w2_t18_live_") as td:
+        out_dir = Path(td) / "staged"
+        W2.run_dry_run(
+            specs=specs,
+            output_dir=out_dir,
+            key_path=Path(td) / "unused.txt",
+            skip_key_stat=True,
+            max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+            track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+            track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+        )
+        with _LocalMockChatServer(handler) as srv:
+            client = W2.MetaBatchHTTPClient(
+                fake_key,
+                base_url=srv.base_url,
+                timeout_sec=30,
+                backoff_base_sec=0.0,
+                allow_insecure_loopback_for_tests=True,
+            )
+            res = W2.execute_live_chat(
+                client=client,
+                specs=specs,
+                output_dir=out_dir,
+                max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+                track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+                track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+                concurrency=4,
+                run_live_lean=True,
+                run_leanchecker=run_leanchecker,
+            )
+            max_inflight = srv.max_observed_inflight
+            total_http = len(srv.requests)
+
+        check(res["overall_pass"] is True, "T18_PASS", f"expected overall_pass=True, got {res}")
+        check(res["verified_all"] is True, "T18_VER", "expected verified_all=True")
+        check(res["verification_status"] == "verified", "T18_VST", f"bad verification_status: {res['verification_status']}")
+        check(res["rows_dispatched_this_run"] == 10, "T18_DISP", f"expected 10 dispatched, got {res['rows_dispatched_this_run']}")
+        check(res["rows_completed_this_run"] == 10, "T18_COMP", f"expected 10 completed, got {res['rows_completed_this_run']}")
+        check(total_http == 10, "T18_HTTP_CNT", f"expected 10 HTTP requests, got {total_http}")
+        check(2 <= max_inflight <= 4, "T18_CONC", f"expected 2 <= max_inflight <= 4, got {max_inflight}")
+        # Exact Fraction: 10 * (120 * 1/10 + 200 * 1/2) / 1_000_000 = 1120 / 1_000_000 = 7/6250 ($0.001120)
+        check(
+            res["actual_usage_summary"]["cumulative_spent_usd_q"] == "7/6250"
+            and res["actual_usage_summary"]["cumulative_spent_usd"] == "0.001120",
+            "T18_EXACT_Q",
+            f"unexpected exact Fraction cost: {res['actual_usage_summary']}",
+        )
+        shards_by_name = {s["shard_name"]: s for s in res["shards"]}
+        check(shards_by_name["track_a_chat_mini"]["status"] == "verified", "T18_TA_ST", "Track A must be verified")
+        check(
+            shards_by_name["track_a_chat_mini"]["verification_summary"]["accepted_unique_count"] == 6,
+            "T18_TA_ACC",
+            "expected 6 Track A accepted",
+        )
+        expected_tb_st = "verified_lean_kernel" if run_leanchecker else "verified_lean_axioms_only"
+        check(
+            shards_by_name["track_b_chat_lean_mini"]["status"] == expected_tb_st,
+            "T18_TB_ST",
+            f"expected {expected_tb_st}, got {shards_by_name['track_b_chat_lean_mini']['status']}",
+        )
+        tb_lc = shards_by_name["track_b_chat_lean_mini"]["verification_summary"]["leanchecker_batch_audit"]
+        check(tb_lc["verified_lean_count"] == 4 and tb_lc["failed_lean_count"] == 0, "T18_TB_LC", f"bad lean audit: {tb_lc}")
+        if run_leanchecker:
+            check(tb_lc["leanchecker_fresh_rc"] == 0, "T18_LC_RC", f"expected leanchecker_fresh_rc=0, got {tb_lc}")
+
+        # Verify results_chat/<shard>.jsonl round-trips directly through offline verify_and_deduplicate_jsonl!
+        tb_raw_lines = W2.read_regular_file_bytes(out_dir / "results_chat" / "track_b_chat_lean_mini.jsonl").decode("utf-8").splitlines()
+        rt_acc, rt_sum = W2.verify_and_deduplicate_jsonl(
+            tb_raw_lines,
+            track="track_b",
+            run_live_lean=False,
+            run_leanchecker=False,
+            default_model="muse-ember-1.0",
+        )
+        check(len(rt_acc) == 4, "T18_RT_ACC", f"expected 4 offline roundtrip accepted, got {len(rt_acc)}")
+        return {
+            "chat_dry_run_5604_usd": "57.420879",
+            "canary_5_rows_ok": True,
+            "concurrency_bounded_le_4": True,
+            "track_a_verified": 6,
+            "track_b_lean_verified": 4,
+            "leanchecker_fresh_verified": run_leanchecker,
+            "exact_spent_q": res["actual_usage_summary"]["cumulative_spent_usd_q"],
+            "verified_ta_sha256": shards_by_name["track_a_chat_mini"]["verification_summary"]["verified_jsonl_sha256"],
+            "verified_tb_sha256": shards_by_name["track_b_chat_lean_mini"]["verification_summary"]["verified_jsonl_sha256"],
+        }
+
+
+def test_19_chat_crash_resume_idempotency() -> dict[str, Any]:
+    """Crash/restart resume idempotency: already-completed rows sent 0 additional times (incl. pre-ledger crash)."""
+    spec = (
+        W2.BatchSpec(
+            batch_key="track_a_resume_mini",
+            track="track_a",
+            model="muse-ember-1.0",
+            reasoning_effort="low",
+            max_completion_tokens=256,
+            count=6,
+            seed_offset=0,
+            purpose_summary="Chat crash/resume idempotency shard",
+        ),
+    )
+    fake_key = W2.META_KEY_PREFIX + "synthetic_chat_test_token_19"
+    fail_on_idx3 = [True]
+    sent_rids_pass: list[str] = []
+
+    def handler(method: str, path: str, hdrs: dict[str, str], raw_body: bytes) -> tuple[int, dict[str, str], bytes]:
+        rid = _extract_record_id_from_chat_body(raw_body)
+        sent_rids_pass.append(rid)
+        idx = int(rid.split(":", 1)[1])
+        if fail_on_idx3[0] and idx == 3:
+            return 503, {"Content-Type": "application/json"}, b'{"error":{"message":"simulated crash outage"}}'
+        resp_obj = {
+            "id": f"chatcmpl_{idx}",
+            "model": "muse-ember-1.0",
+            "choices": [{"index": 0, "message": {"role": "assistant", "content": json.dumps(_make_track_a_sample(rid), sort_keys=True)}}],
+            "usage": {"prompt_tokens": 100, "completion_tokens": 100},
+        }
+        return 200, {"Content-Type": "application/json", "x-request-id": f"req_{idx}"}, W2.canonical_json_bytes(resp_obj)
+
+    with tempfile.TemporaryDirectory(prefix="w2_t19_resume_") as td:
+        out_dir = Path(td) / "staged"
+        W2.run_dry_run(
+            specs=spec,
+            output_dir=out_dir,
+            key_path=Path(td) / "unused.txt",
+            skip_key_stat=True,
+            max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+            track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+            track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+        )
+        with _LocalMockChatServer(handler) as srv:
+            client = W2.MetaBatchHTTPClient(
+                fake_key,
+                base_url=srv.base_url,
+                timeout_sec=30,
+                backoff_base_sec=0.0,
+                allow_insecure_loopback_for_tests=True,
+            )
+            # Pass 1: succeeds on rows 0, 1, 2; halts on row 3 (HTTP 503 with max_retries=0).
+            res1 = W2.execute_live_chat(
+                client=client,
+                specs=spec,
+                output_dir=out_dir,
+                max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+                track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+                track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+                concurrency=1,
+                max_retries=0,
+            )
+            check(res1["overall_pass"] is False, "T19_P1_FAIL", "Pass 1 must fail on simulated outage")
+            check(res1["rows_completed_this_run"] == 3, "T19_P1_COMP", f"expected 3 completed, got {res1['rows_completed_this_run']}")
+            check(sent_rids_pass == [f"track_a_resume_mini:{i:04d}" for i in range(4)], "T19_P1_SENT", f"unexpected Pass 1 sends: {sent_rids_pass}")
+
+            # Simulate crash AFTER results_chat/<shard>.jsonl fsync and BEFORE ledger.json / state.json replace:
+            # drop row 2 from ledger.json while keeping row 2 intact in results_chat/<shard>.jsonl!
+            ledger_path = out_dir / "results_chat" / "track_a_resume_mini.ledger.json"
+            led = W2.load_json_strict(ledger_path)
+            rk2 = W2.make_chat_row_key("track_a_resume_mini", 2, "track_a_resume_mini:0002")
+            check(rk2 in led["completed_rows"], "T19_HAS_RK2", "expected rk2 in ledger")
+            del led["completed_rows"][rk2]
+            W2.write_lf_file_atomic(ledger_path, W2.canonical_json_bytes(led), mode=0o600)
+
+            # Pass 2: resume with healthy server -> row 2 MUST recover from jsonl, rows 0..2 sent 0 times!
+            fail_on_idx3[0] = False
+            sent_rids_pass.clear()
+            res2 = W2.execute_live_chat(
+                client=client,
+                specs=spec,
+                output_dir=out_dir,
+                max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+                track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+                track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+                concurrency=3,
+                max_retries=2,
+            )
+            check(res2["overall_pass"] is True, "T19_P2_PASS", f"Pass 2 resume failed: {res2}")
+            check(res2["rows_recovered_from_jsonl"] == 1, "T19_RECOVER", f"expected 1 recovered row, got {res2['rows_recovered_from_jsonl']}")
+            check(res2["rows_skipped_already_completed"] == 3, "T19_SKIP3", f"expected 3 skipped, got {res2['rows_skipped_already_completed']}")
+            check(res2["rows_dispatched_this_run"] == 3, "T19_DISP3", f"expected 3 dispatched, got {res2['rows_dispatched_this_run']}")
+            check(
+                sorted(sent_rids_pass) == [f"track_a_resume_mini:{i:04d}" for i in (3, 4, 5)],
+                "T19_NO_RESEND",
+                f"already-completed rows were resent! Pass 2 sent: {sent_rids_pass}",
+            )
+
+            # Pass 3: full re-run after completion -> 0 HTTP requests sent!
+            sent_rids_pass.clear()
+            res3 = W2.execute_live_chat(
+                client=client,
+                specs=spec,
+                output_dir=out_dir,
+                max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+                track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+                track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+                concurrency=4,
+            )
+            check(res3["overall_pass"] is True, "T19_P3_PASS", "Pass 3 must pass")
+            check(res3["rows_dispatched_this_run"] == 0, "T19_P3_0DISP", "Pass 3 must dispatch 0 rows")
+            check(len(sent_rids_pass) == 0, "T19_P3_0HTTP", f"Pass 3 sent HTTP calls: {sent_rids_pass}")
+
+            # Negative control: missing results_chat/<shard>.jsonl while ledger claims completed -> fail-closed 0 HTTP!
+            res_jsonl = out_dir / "results_chat" / "track_a_resume_mini.jsonl"
+            backup_res = W2.read_regular_file_bytes(res_jsonl)
+            res_jsonl.unlink()
+            expect_wave2_error(
+                lambda: W2.execute_live_chat(
+                    client=client,
+                    specs=spec,
+                    output_dir=out_dir,
+                    max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+                    track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+                    track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+                    concurrency=2,
+                ),
+                W2.StateResumeError,
+                "ERR_CHAT_RESULT_MISSING",
+                "missing_chat_results_jsonl",
+            )
+            check(len(sent_rids_pass) == 0, "T19_MISS_0HTTP", "missing results must make 0 HTTP calls")
+            W2.write_lf_file_atomic(res_jsonl, backup_res, mode=0o600)
+
+            # Negative control: staged input SHA-256 drift -> fail-closed ERR_CHAT_INPUT_DRIFT, 0 HTTP!
+            in_path = out_dir / "inputs" / "track_a_resume_mini.jsonl"
+            orig_in = W2.read_regular_file_bytes(in_path)
+            W2.write_lf_file_atomic(in_path, orig_in + b"\n", mode=0o644)
+            expect_wave2_error(
+                lambda: W2.execute_live_chat(
+                    client=client,
+                    specs=spec,
+                    output_dir=out_dir,
+                    max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+                    track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+                    track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+                    concurrency=2,
+                ),
+                W2.StateResumeError,
+                "ERR_CHAT_INPUT_DRIFT",
+                "chat_input_drift",
+            )
+            check(len(sent_rids_pass) == 0, "T19_DRIFT_0HTTP", "input drift must make 0 HTTP calls")
+
+    return {
+        "pass1_completed": 3,
+        "recovered_from_jsonl": 1,
+        "pass2_zero_resends_verified": True,
+        "pass3_zero_http_idempotent": True,
+        "missing_results_and_drift_blocked": True,
+    }
+
+
+def test_20_chat_exact_fraction_budget_cap_halt() -> dict[str, Any]:
+    """Exact Fraction budget-cap halt: pre-dispatch reserve, missing-usage fallback, post-reconcile & cross-mode cap."""
+    spec = (
+        W2.BatchSpec(
+            batch_key="track_a_budget_mini",
+            track="track_a",
+            model="muse-spark-1.3",
+            reasoning_effort="medium",
+            max_completion_tokens=256,
+            count=5,
+            seed_offset=0,
+            purpose_summary="Chat exact Fraction budget cap test",
+        ),
+    )
+    fake_key = W2.META_KEY_PREFIX + "synthetic_chat_test_token_20"
+
+    # Case A: Pre-dispatch reserve stops cleanly after 2 rows (missing usage falls back to worst-case reserve!).
+    with tempfile.TemporaryDirectory(prefix="w2_t20_a_") as td_a:
+        out_a = Path(td_a) / "staged"
+        W2.run_dry_run(
+            specs=spec,
+            output_dir=out_a,
+            key_path=Path(td_a) / "unused.txt",
+            skip_key_stat=True,
+            max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+            track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+            track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+        )
+        rows_a, _ = W2.load_staged_chat_shard_rows(
+            out_a / "inputs" / "track_a_budget_mini.jsonl",
+            shard_name="track_a_budget_mini",
+            expected_track="track_a",
+            expected_model="muse-spark-1.3",
+        )
+        cap_a = rows_a[0].worst_case_usd + rows_a[1].worst_case_usd
+        check(cap_a < rows_a[0].worst_case_usd + rows_a[1].worst_case_usd + rows_a[2].worst_case_usd, "T20_CAP_LT3", "cap must be < 3 rows")
+
+        def handler_missing_usage(method: str, path: str, hdrs: dict[str, str], raw_body: bytes) -> tuple[int, dict[str, str], bytes]:
+            rid = _extract_record_id_from_chat_body(raw_body)
+            # Row 0: exact worst-case usage; Row 1: OMITS usage (must fall back fail-closed to worst-case reserve!).
+            idx = int(rid.split(":", 1)[1])
+            resp_obj: dict[str, Any] = {
+                "id": f"chatcmpl_b_{idx}",
+                "model": "muse-spark-1.3",
+                "choices": [{"index": 0, "message": {"role": "assistant", "content": json.dumps(_make_track_a_sample(rid), sort_keys=True)}}],
+            }
+            if idx == 0:
+                resp_obj["usage"] = {
+                    "prompt_tokens": rows_a[0].prompt_tokens_est,
+                    "completion_tokens": rows_a[0].max_completion_tokens,
+                }
+            return 200, {"Content-Type": "application/json"}, W2.canonical_json_bytes(resp_obj)
+
+        with _LocalMockChatServer(handler_missing_usage) as srv:
+            client = W2.MetaBatchHTTPClient(
+                fake_key,
+                base_url=srv.base_url,
+                timeout_sec=30,
+                backoff_base_sec=0.0,
+                allow_insecure_loopback_for_tests=True,
+            )
+            res_a = W2.execute_live_chat(
+                client=client,
+                specs=spec,
+                output_dir=out_a,
+                max_budget_usd=cap_a,
+                track_a_cap_usd=cap_a,
+                track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+                concurrency=2,
+            )
+            http_cnt_a = len(srv.requests)
+
+        check(res_a["overall_pass"] is False, "T20_A_FAIL", "budget halt must set overall_pass=False")
+        check(res_a["budget_halted"] is True, "T20_A_HALT", "expected budget_halted=True")
+        check(res_a["rows_dispatched_this_run"] == 2 and http_cnt_a == 2, "T20_A_2ROWS", f"expected exactly 2 rows, got disp={res_a['rows_dispatched_this_run']} http={http_cnt_a}")
+        check(res_a["usage_fallback_count"] == 1, "T20_A_FB", f"expected 1 missing-usage fallback, got {res_a['usage_fallback_count']}")
+        spent_num, spent_den = res_a["actual_usage_summary"]["cumulative_spent_usd_q"].split("/", 1)
+        spent_q = Fraction(int(spent_num), int(spent_den))
+        check(spent_q == cap_a, "T20_A_EXACT", f"expected exact spent {cap_a}, got {spent_q}")
+        check(any(f["reason_code"] == "ERR_CHAT_BUDGET_CAP_HALT" for f in res_a["failures"]), "T20_A_CODE", f"missing halt code: {res_a['failures']}")
+
+        # Case D: Pre-existing state.json spend already > tighter cap -> BudgetCapExceededError with 0 HTTP!
+        with _LocalMockChatServer(handler_missing_usage) as srv2:
+            client2 = W2.MetaBatchHTTPClient(
+                fake_key,
+                base_url=srv2.base_url,
+                timeout_sec=30,
+                backoff_base_sec=0.0,
+                allow_insecure_loopback_for_tests=True,
+            )
+            expect_wave2_error(
+                lambda: W2.execute_live_chat(
+                    client=client2,
+                    specs=spec,
+                    output_dir=out_a,
+                    max_budget_usd=cap_a - Fraction(1, 1_000_000),
+                    track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+                    track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+                    concurrency=2,
+                ),
+                W2.BudgetCapExceededError,
+                "ERR_BUDGET_CAP_EXCEEDED",
+                "prior_chat_spend_exceeds_cap",
+            )
+            check(len(srv2.requests) == 0, "T20_D_0HTTP", "pre-flight over-budget must make 0 HTTP calls")
+
+    # Case C: Live actual usage exceeds worst-case reserve on row 0 -> immediate post-reconciliation halt (1 row sent, 0 further)!
+    with tempfile.TemporaryDirectory(prefix="w2_t20_c_") as td_c:
+        out_c = Path(td_c) / "staged"
+        W2.run_dry_run(
+            specs=spec,
+            output_dir=out_c,
+            key_path=Path(td_c) / "unused.txt",
+            skip_key_stat=True,
+            max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+            track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+            track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+        )
+        rows_c, _ = W2.load_staged_chat_shard_rows(
+            out_c / "inputs" / "track_a_budget_mini.jsonl",
+            shard_name="track_a_budget_mini",
+            expected_track="track_a",
+            expected_model="muse-spark-1.3",
+        )
+        # Budget fits 3 worst-case rows, but row 0 returns huge actual completion_tokens pushing actual > cap_c!
+        cap_c = rows_c[0].worst_case_usd * 3
+
+        def handler_overrun(method: str, path: str, hdrs: dict[str, str], raw_body: bytes) -> tuple[int, dict[str, str], bytes]:
+            rid = _extract_record_id_from_chat_body(raw_body)
+            resp_obj = {
+                "id": "chatcmpl_overrun",
+                "model": "muse-spark-1.3",
+                "choices": [{"index": 0, "message": {"role": "assistant", "content": json.dumps(_make_track_a_sample(rid), sort_keys=True)}}],
+                "usage": {"prompt_tokens": 1000, "completion_tokens": 5000},
+            }
+            return 200, {"Content-Type": "application/json"}, W2.canonical_json_bytes(resp_obj)
+
+        with _LocalMockChatServer(handler_overrun) as srv_c:
+            client_c = W2.MetaBatchHTTPClient(
+                fake_key,
+                base_url=srv_c.base_url,
+                timeout_sec=30,
+                backoff_base_sec=0.0,
+                allow_insecure_loopback_for_tests=True,
+            )
+            res_c = W2.execute_live_chat(
+                client=client_c,
+                specs=spec,
+                output_dir=out_c,
+                max_budget_usd=cap_c,
+                track_a_cap_usd=cap_c,
+                track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+                concurrency=1,
+            )
+            http_cnt_c = len(srv_c.requests)
+
+        check(res_c["budget_halted"] is True, "T20_C_HALT", "post-reconcile overrun must halt")
+        check(res_c["overall_pass"] is False, "T20_C_FAIL", "post-reconcile overrun must fail overall_pass")
+        check(http_cnt_c == 1 and res_c["rows_dispatched_this_run"] == 1, "T20_C_1ROW", f"must stop after 1 row, got {http_cnt_c}")
+
+    return {
+        "pre_dispatch_reserve_halted_at_2": True,
+        "missing_usage_fallback_charged_exact_wc": True,
+        "post_reconcile_overrun_halted_at_1": True,
+        "prior_spend_blocked_0_http": True,
+    }
+
+
+def test_21_chat_retry_429_and_fatal_401_404_fail_closed() -> dict[str, Any]:
+    """429 + Retry-After + 503 retry recovery, bounded max-4 exhaustion, and 404/401/400 0-retry fail-closed halt."""
+    fake_key = W2.META_KEY_PREFIX + "synthetic_chat_test_token_21"
+    spec_1 = (
+        W2.BatchSpec(
+            batch_key="track_a_retry_mini",
+            track="track_a",
+            model="muse-ember-1.0",
+            reasoning_effort="low",
+            max_completion_tokens=256,
+            count=1,
+            seed_offset=0,
+            purpose_summary="Chat retry test",
+        ),
+    )
+    spec_4 = (
+        W2.BatchSpec(
+            batch_key="track_a_fatal_mini",
+            track="track_a",
+            model="muse-ember-1.0",
+            reasoning_effort="low",
+            max_completion_tokens=256,
+            count=4,
+            seed_offset=0,
+            purpose_summary="Chat fatal 404/401 test",
+        ),
+    )
+
+    # Case A: 429 (Retry-After: 2) -> 503 -> 200 OK recovery!
+    attempts_a = [0]
+    recorded_sleeps: list[float] = []
+
+    def handler_429_503_ok(method: str, path: str, hdrs: dict[str, str], raw_body: bytes) -> tuple[int, dict[str, str], bytes]:
+        attempts_a[0] += 1
+        if attempts_a[0] == 1:
+            return 429, {"Content-Type": "application/json", "Retry-After": "2"}, b'{"error":{"message":"rate limit"}}'
+        if attempts_a[0] == 2:
+            return 503, {"Content-Type": "application/json"}, b'{"error":{"message":"service busy"}}'
+        rid = _extract_record_id_from_chat_body(raw_body)
+        resp_obj = {
+            "id": "chatcmpl_recovered",
+            "model": "muse-ember-1.0",
+            "choices": [{"index": 0, "message": {"role": "assistant", "content": json.dumps(_make_track_a_sample(rid), sort_keys=True)}}],
+            "usage": {"prompt_tokens": 80, "completion_tokens": 90},
+        }
+        return 200, {"Content-Type": "application/json"}, W2.canonical_json_bytes(resp_obj)
+
+    with tempfile.TemporaryDirectory(prefix="w2_t21_a_") as td_a:
+        out_a = Path(td_a) / "staged"
+        W2.run_dry_run(
+            specs=spec_1,
+            output_dir=out_a,
+            key_path=Path(td_a) / "unused.txt",
+            skip_key_stat=True,
+            max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+            track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+            track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+        )
+        with _LocalMockChatServer(handler_429_503_ok) as srv_a:
+            client_a = W2.MetaBatchHTTPClient(
+                fake_key,
+                base_url=srv_a.base_url,
+                timeout_sec=30,
+                backoff_base_sec=0.05,
+                allow_insecure_loopback_for_tests=True,
+            )
+            res_a = W2.execute_live_chat(
+                client=client_a,
+                specs=spec_1,
+                output_dir=out_a,
+                max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+                track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+                track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+                concurrency=1,
+                max_retries=4,
+                jitter_fn=lambda _i: 0.0,
+                sleep_fn=lambda s: recorded_sleeps.append(s),
+            )
+        check(res_a["overall_pass"] is True, "T21_A_PASS", f"429/503 recovery failed: {res_a}")
+        check(attempts_a[0] == 3 and res_a["http_retries_total"] == 2, "T21_A_TRIES", f"expected 3 attempts / 2 retries, got {attempts_a[0]} / {res_a['http_retries_total']}")
+        check(len(recorded_sleeps) == 2 and recorded_sleeps[0] == 2.0 and recorded_sleeps[1] >= 0.1, "T21_A_SLEEP", f"Retry-After/backoff mismatch: {recorded_sleeps}")
+
+    # Case B: Persistent 429 exhausts at exactly max 4 retries (5 total attempts).
+    attempts_b = [0]
+
+    def handler_always_429(method: str, path: str, hdrs: dict[str, str], raw_body: bytes) -> tuple[int, dict[str, str], bytes]:
+        attempts_b[0] += 1
+        return 429, {"Content-Type": "application/json", "Retry-After": "0"}, b'{"error":{"message":"rate limit persistent"}}'
+
+    with tempfile.TemporaryDirectory(prefix="w2_t21_b_") as td_b:
+        out_b = Path(td_b) / "staged"
+        W2.run_dry_run(
+            specs=spec_1,
+            output_dir=out_b,
+            key_path=Path(td_b) / "unused.txt",
+            skip_key_stat=True,
+            max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+            track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+            track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+        )
+        with _LocalMockChatServer(handler_always_429) as srv_b:
+            client_b = W2.MetaBatchHTTPClient(
+                fake_key,
+                base_url=srv_b.base_url,
+                timeout_sec=30,
+                backoff_base_sec=0.0,
+                allow_insecure_loopback_for_tests=True,
+            )
+            res_b = W2.execute_live_chat(
+                client=client_b,
+                specs=spec_1,
+                output_dir=out_b,
+                max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+                track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+                track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+                concurrency=1,
+                max_retries=4,
+            )
+        check(res_b["overall_pass"] is False, "T21_B_FAIL", "exhausted 429 must fail")
+        check(attempts_b[0] == 5, "T21_B_5ATT", f"expected exactly 5 attempts (1 + 4 retries), got {attempts_b[0]}")
+        check(res_b["failures"][0]["reason_code"] == "ERR_CHAT_RETRY_EXHAUSTED", "T21_B_CODE", f"bad code: {res_b['failures']}")
+
+    # Case C: Immediate fail-closed halt (0 retries!) on 404, 401, and 400!
+    fatal_checked: list[int] = []
+    for fatal_code in (404, 401, 400):
+        with tempfile.TemporaryDirectory(prefix=f"w2_t21_{fatal_code}_") as td_f:
+            out_f = Path(td_f) / "staged"
+            W2.run_dry_run(
+                specs=spec_4,
+                output_dir=out_f,
+                key_path=Path(td_f) / "unused.txt",
+                skip_key_stat=True,
+                max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+                track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+                track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+            )
+
+            def handler_fatal(
+                method: str,
+                path: str,
+                hdrs: dict[str, str],
+                raw_body: bytes,
+                *,
+                _fc: int = fatal_code,
+            ) -> tuple[int, dict[str, str], bytes]:
+                return _fc, {"Content-Type": "application/json"}, f'{{"error":{{"message":"fatal {_fc}"}}}}'.encode("utf-8")
+
+            with _LocalMockChatServer(handler_fatal) as srv_f:
+                client_f = W2.MetaBatchHTTPClient(
+                    fake_key,
+                    base_url=srv_f.base_url,
+                    timeout_sec=30,
+                    backoff_base_sec=0.0,
+                    allow_insecure_loopback_for_tests=True,
+                )
+                res_f = W2.execute_live_chat(
+                    client=client_f,
+                    specs=spec_4,
+                    output_dir=out_f,
+                    max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+                    track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+                    track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+                    concurrency=1,
+                    max_retries=4,
+                )
+                req_cnt = len(srv_f.requests)
+
+            check(res_f["overall_pass"] is False, f"T21_F{fatal_code}_FAIL", f"HTTP {fatal_code} must fail")
+            check(req_cnt == 1, f"T21_F{fatal_code}_0RETRY", f"HTTP {fatal_code} must do 0 retries and halt immediately, got {req_cnt} requests")
+            check(
+                res_f["failures"][0]["reason_code"] == f"ERR_META_HTTP_{fatal_code}",
+                f"T21_F{fatal_code}_CODE",
+                f"unexpected failure code: {res_f['failures']}",
+            )
+            fatal_checked.append(fatal_code)
+
+    return {
+        "retry_429_503_recovered": True,
+        "retry_after_honored_sec": 2.0,
+        "max_4_retries_bounded_5_attempts": True,
+        "fatal_zero_retry_codes": fatal_checked,
+    }
+
+
+def test_22_chat_negative_controls_and_r3_p2_closures() -> dict[str, Any]:
+    """Duplicate custom_id, malformed JSON, secret redaction, ambiguous 200 billing, and R3 P2-2 / P2-7 closures."""
+    # 1. Staged JSONL negative controls (0 HTTP calls).
+    with tempfile.TemporaryDirectory(prefix="w2_t22_neg_") as td:
+        out_dir = Path(td) / "staged"
+        inputs_dir = out_dir / "inputs"
+        valid_req = {
+            "custom_id": "track_a_neg:0000",
+            "method": "POST",
+            "url": "/v1/chat/completions",
+            "body": {
+                "model": "muse-ember-1.0",
+                "reasoning_effort": "low",
+                "max_completion_tokens": 256,
+                "messages": [{"role": "user", "content": "Verify primality of 23."}],
+            },
+        }
+        # Duplicate custom_id inside same shard
+        dup_path = inputs_dir / "dup_shard.jsonl"
+        W2.write_lf_file_atomic(dup_path, W2.canonical_json_bytes(valid_req) * 2)
+        expect_wave2_error(
+            lambda: W2.load_staged_chat_shard_rows(dup_path, shard_name="dup_shard", expected_track="track_a"),
+            W2.SchemaValidationError,
+            "ERR_DUPLICATE_CUSTOM_ID",
+            "dup_custom_id_in_shard",
+        )
+        # Cross-shard duplicate custom_id
+        seen_global: set[str] = {"track_a_neg:0000"}
+        single_path = inputs_dir / "single_shard.jsonl"
+        W2.write_lf_file_atomic(single_path, W2.canonical_json_bytes(valid_req))
+        expect_wave2_error(
+            lambda: W2.load_staged_chat_shard_rows(
+                single_path,
+                shard_name="single_shard",
+                expected_track="track_a",
+                global_seen_cids=seen_global,
+            ),
+            W2.SchemaValidationError,
+            "ERR_CROSS_SHARD_DUP_CUSTOM_ID",
+            "dup_custom_id_cross_shard",
+        )
+        # Malformed JSON
+        bad_json_path = inputs_dir / "bad_json.jsonl"
+        W2.write_lf_file_atomic(bad_json_path, b'{"custom_id": "x"\n')
+        expect_wave2_error(
+            lambda: W2.load_staged_chat_shard_rows(bad_json_path, shard_name="bad_json", expected_track="track_a"),
+            W2.SafeIOError,
+            "ERR_JSON_PARSE",
+            "malformed_staged_json",
+        )
+        # Duplicate JSON key
+        dup_key_path = inputs_dir / "dup_key.jsonl"
+        W2.write_lf_file_atomic(dup_key_path, b'{"custom_id":"track_a_neg:0001","custom_id":"track_a_neg:0002"}\n')
+        expect_wave2_error(
+            lambda: W2.load_staged_chat_shard_rows(dup_key_path, shard_name="dup_key", expected_track="track_a"),
+            W2.SafeIOError,
+            "ERR_DUP_JSON_KEY",
+            "dup_json_key_staged",
+        )
+        # CRLF rejected fail-closed
+        crlf_path = inputs_dir / "crlf_shard.jsonl"
+        crlf_path.write_bytes(W2.canonical_json_bytes(valid_req).replace(b"\n", b"\r\n"))
+        expect_wave2_error(
+            lambda: W2.load_staged_chat_shard_rows(crlf_path, shard_name="crlf_shard", expected_track="track_a"),
+            W2.SafeIOError,
+            "ERR_CRLF",
+            "crlf_staged_jsonl",
+        )
+        # Streaming disallowed
+        stream_req = dict(valid_req, body=dict(valid_req["body"], stream=True))
+        stream_path = inputs_dir / "stream_shard.jsonl"
+        W2.write_lf_file_atomic(stream_path, W2.canonical_json_bytes(stream_req))
+        expect_wave2_error(
+            lambda: W2.load_staged_chat_shard_rows(stream_path, shard_name="stream_shard", expected_track="track_a"),
+            W2.SchemaValidationError,
+            "ERR_CHAT_STREAM_UNSUPPORTED",
+            "stream_true_blocked",
+        )
+        # Contributor model blocked
+        contrib_req = dict(valid_req, body=dict(valid_req["body"], model="muse-ember-1.0-contributor"))
+        contrib_path = inputs_dir / "contrib_shard.jsonl"
+        W2.write_lf_file_atomic(contrib_path, W2.canonical_json_bytes(contrib_req))
+        expect_wave2_error(
+            lambda: W2.load_staged_chat_shard_rows(contrib_path, shard_name="contrib_shard", expected_track="track_a"),
+            W2.SecurityGuardError,
+            "ERR_CONTRIBUTOR_MODEL_BLOCKED",
+            "contributor_model_blocked_chat",
+        )
+        # Corrupt results_chat/<shard>.jsonl fails closed on resume
+        corrupt_spec = (
+            W2.BatchSpec(
+                batch_key="track_a_corrupt_res",
+                track="track_a",
+                model="muse-ember-1.0",
+                reasoning_effort="low",
+                max_completion_tokens=256,
+                count=1,
+                seed_offset=0,
+                purpose_summary="Corrupt results jsonl test",
+            ),
+        )
+        W2.run_dry_run(
+            specs=corrupt_spec,
+            output_dir=out_dir,
+            key_path=Path(td) / "unused.txt",
+            skip_key_stat=True,
+            max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+            track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+            track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+        )
+        W2.write_lf_file_atomic(out_dir / "results_chat" / "track_a_corrupt_res.jsonl", b"{not_valid_json\n", mode=0o600)
+        def _forbid_http(*_args: Any) -> Any:
+            raise R5CheckError("T22_FORBID_HTTP: unexpected HTTP call on corrupt results")
+
+        corrupt_client = W2.MetaBatchHTTPClient(
+            W2.META_KEY_PREFIX + "synthetic_chat_corrupt_test",
+            transport=_forbid_http,
+        )
+        expect_wave2_error(
+            lambda: W2.execute_live_chat(
+                client=corrupt_client,
+                specs=corrupt_spec,
+                output_dir=out_dir,
+                max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+                track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+                track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+                concurrency=1,
+            ),
+            W2.StateResumeError,
+            "ERR_CHAT_RESULT_CORRUPT",
+            "corrupt_chat_results_jsonl",
+        )
+
+    # 2. Secret redaction across HTTP 401 error body & ambiguous malformed-200 billing reserve charge.
+    secret_llm = W2.META_KEY_PREFIX + "super_secret_chat_canary_99887766"
+    secret_raw = "meta_non_llm_raw_secret_55443322"
+    spec_sec = (
+        W2.BatchSpec(
+            batch_key="track_a_sec_mini",
+            track="track_a",
+            model="muse-ember-1.0",
+            reasoning_effort="low",
+            max_completion_tokens=256,
+            count=1,
+            seed_offset=0,
+            purpose_summary="Secret redaction chat test",
+        ),
+    )
+    for idx_s, test_secret in enumerate((secret_llm, secret_raw)):
+        with tempfile.TemporaryDirectory(prefix=f"w2_t22_sec_{idx_s}_") as td_s:
+            out_s = Path(td_s) / "staged"
+            W2.run_dry_run(
+                specs=spec_sec,
+                output_dir=out_s,
+                key_path=Path(td_s) / "unused.txt",
+                skip_key_stat=True,
+                max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+                track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+                track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+            )
+
+            def handler_echo_secret(
+                method: str,
+                path: str,
+                hdrs: dict[str, str],
+                raw_body: bytes,
+                *,
+                _sec: str = test_secret,
+            ) -> tuple[int, dict[str, str], bytes]:
+                echo = f'{{"error":{{"message":"rejected key {_sec} and Bearer {_sec}"}}}}'
+                return 401, {"Content-Type": "application/json"}, echo.encode("utf-8")
+
+            with _LocalMockChatServer(handler_echo_secret) as srv_s:
+                client_s = W2.MetaBatchHTTPClient(
+                    test_secret,
+                    base_url=srv_s.base_url,
+                    timeout_sec=30,
+                    backoff_base_sec=0.0,
+                    allow_insecure_loopback_for_tests=True,
+                )
+                res_s = W2.execute_live_chat(
+                    client=client_s,
+                    specs=spec_sec,
+                    output_dir=out_s,
+                    max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+                    track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+                    track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+                    concurrency=1,
+                )
+            res_blob = W2.canonical_json_bytes(res_s).decode("utf-8")
+            check(test_secret not in res_blob, "T22_SEC_LEAK_RES", "secret leaked into chat result JSON")
+            check("[REDACTED_SECRET]" in res_blob, "T22_SEC_REDACT_MARK", "missing [REDACTED_SECRET] marker")
+            st_disk = W2.read_regular_file_bytes(out_s / "state.json").decode("utf-8")
+            check(test_secret not in st_disk, "T22_SEC_LEAK_STATE", "secret leaked into state.json")
+
+    # 3. Malformed HTTP 200 JSON -> 0 retries AND charges worst-case reserve to ambiguous_spend fail-closed!
+    with tempfile.TemporaryDirectory(prefix="w2_t22_amb_") as td_amb:
+        out_amb = Path(td_amb) / "staged"
+        W2.run_dry_run(
+            specs=spec_sec,
+            output_dir=out_amb,
+            key_path=Path(td_amb) / "unused.txt",
+            skip_key_stat=True,
+            max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+            track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+            track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+        )
+        rows_amb, _ = W2.load_staged_chat_shard_rows(
+            out_amb / "inputs" / "track_a_sec_mini.jsonl",
+            shard_name="track_a_sec_mini",
+            expected_track="track_a",
+        )
+
+        def handler_bad_200(method: str, path: str, hdrs: dict[str, str], raw_body: bytes) -> tuple[int, dict[str, str], bytes]:
+            return 200, {"Content-Type": "application/json"}, b'{"id": "truncated_json'
+
+        with _LocalMockChatServer(handler_bad_200) as srv_amb:
+            client_amb = W2.MetaBatchHTTPClient(
+                secret_llm,
+                base_url=srv_amb.base_url,
+                timeout_sec=30,
+                backoff_base_sec=0.0,
+                allow_insecure_loopback_for_tests=True,
+            )
+            res_amb = W2.execute_live_chat(
+                client=client_amb,
+                specs=spec_sec,
+                output_dir=out_amb,
+                max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+                track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+                track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+                concurrency=1,
+                max_retries=4,
+            )
+            amb_reqs = len(srv_amb.requests)
+        check(amb_reqs == 1, "T22_AMB_0RETRY", f"malformed 200 must NOT retry (got {amb_reqs} requests)")
+        check(res_amb["overall_pass"] is False, "T22_AMB_FAIL", "malformed 200 must fail")
+        check(res_amb["failures"][0]["reason_code"] == "ERR_CHAT_RESPONSE_BAD_JSON", "T22_AMB_CODE", f"bad code: {res_amb['failures']}")
+        expected_amb_q = f"{rows_amb[0].worst_case_usd.numerator}/{rows_amb[0].worst_case_usd.denominator}"
+        check(
+            res_amb["actual_usage_summary"]["ambiguous_spend_usd_q"] == expected_amb_q,
+            "T22_AMB_CHARGED",
+            f"expected ambiguous spend {expected_amb_q}, got {res_amb['actual_usage_summary']}",
+        )
+
+    # 4. R3 P2-2 closure: list_batches rejects omitted 'has_more' fail-closed!
+    missing_hm_client = W2.MetaBatchHTTPClient(
+        secret_llm,
+        transport=lambda m, u, h, b, t: W2.HTTPResponseData(
+            200,
+            W2.canonical_json_bytes({"data": [], "last_id": "b_trailing"}),
+            {},
+        ),
+    )
+    expect_wave2_error(
+        lambda: missing_hm_client.list_batches(),
+        W2.SchemaValidationError,
+        "ERR_LIST_BATCHES_SCHEMA",
+        "r3_p2_2_missing_has_more",
+    )
+
+    # 5. R3 P2-7 closure: explicit assertions for ERR_FOREIGN_WAVE_ACTIVE_UNPRICED,
+    #    ERR_LEAN_EXPECTED_THEOREM_MISSING, and reconcile_summary telemetry keys.
+    with tempfile.TemporaryDirectory(prefix="w2_t22_p27_") as td_p27:
+        out_p27 = Path(td_p27) / "staged"
+        fw_client = W2.MetaBatchHTTPClient(
+            secret_llm,
+            transport=lambda m, u, h, b, t: W2.HTTPResponseData(
+                200,
+                W2.canonical_json_bytes(
+                    {
+                        "data": [
+                            {
+                                "id": "b_foreign_active",
+                                "status": "in_progress",
+                                "metadata": {"wave": "wave_legacy_other"},
+                            }
+                        ],
+                        "has_more": False,
+                    }
+                ),
+                {},
+            ),
+        )
+        expect_wave2_error(
+            lambda: W2.execute_live_batches(
+                client=fw_client,
+                specs=spec_sec,
+                output_dir=out_p27,
+                max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+                track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+                track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+                poll_batches=False,
+            ),
+            W2.StateResumeError,
+            "ERR_FOREIGN_WAVE_ACTIVE_UNPRICED",
+            "r3_p2_7_foreign_active_unpriced",
+        )
+
+    with tempfile.TemporaryDirectory(prefix="w2_t22_p27_rec_") as td_rec:
+        out_rec = Path(td_rec) / "staged"
+        payloads_rec, plan_rec = W2.build_and_price_plan(
+            spec_sec,
+            max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+            track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+            track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+        )
+        in_sha_rec = plan_rec["batches"][0]["jsonl_sha256"]
+        idem_rec = W2._make_batch_idempotency_key("track_a_sec_mini", in_sha_rec)
+        wc_q_rec = plan_rec["batches"][0]["worst_case_usd_1x_q"]
+
+        def rec_transport(m: str, u: str, h: dict[str, str], b: bytes | None, t: int) -> Any:
+            if m == "GET" and u.startswith("https://api.meta.ai/v1/batches?"):
+                return W2.HTTPResponseData(
+                    200,
+                    W2.canonical_json_bytes(
+                        {
+                            "data": [
+                                {
+                                    "id": "b_primary_rec",
+                                    "status": "in_progress",
+                                    "metadata": {
+                                        "wave": "meta_wave2_synth",
+                                        "batch_key": "track_a_sec_mini",
+                                        "track": "track_a",
+                                        "input_sha256": in_sha_rec,
+                                        "idempotency_key": idem_rec,
+                                        "worst_case_usd_1x_q": wc_q_rec,
+                                    },
+                                },
+                                {
+                                    "id": "b_dup_rec",
+                                    "status": "in_progress",
+                                    "metadata": {
+                                        "wave": "meta_wave2_synth",
+                                        "batch_key": "track_a_sec_mini",
+                                        "track": "track_a",
+                                        "input_sha256": in_sha_rec,
+                                        "idempotency_key": idem_rec,
+                                        "worst_case_usd_1x_q": wc_q_rec,
+                                    },
+                                },
+                                {
+                                    "id": "b_foreign_done",
+                                    "status": "completed",
+                                    "metadata": {"wave": "wave_legacy_other"},
+                                },
+                            ],
+                            "has_more": False,
+                        }
+                    ),
+                    {},
+                )
+            return W2.HTTPResponseData(500, b"{}", {})
+
+        rec_client = W2.MetaBatchHTTPClient(secret_llm, transport=rec_transport)
+        rec_res = W2.execute_live_batches(
+            client=rec_client,
+            specs=spec_sec,
+            output_dir=out_rec,
+            max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+            track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+            track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+            poll_batches=False,
+        )
+        rs = rec_res["reconcile_summary"]
+        check(rs["duplicate_remote_batch_ids"] == ["b_dup_rec"], "T22_P27_DUP_REM", f"bad dup remote ids: {rs}")
+        check(rs["foreign_wave_skipped_ids"] == ["b_foreign_done"], "T22_P27_FW_SKIP", f"bad foreign skip ids: {rs}")
+
+    # Verify ERR_LEAN_EXPECTED_THEOREM_MISSING fires directly in _run_module_meta_nonvacuity_audit!
+    lean_bin, lake_bin, _lc_bin, bin_dir = W2._find_lean436_toolchain()
+    check(bool(lean_bin and lake_bin and bin_dir), "T22_LEAN_BIN", "expected Lean 4.36.0 toolchain present")
+    if lean_bin is not None and lake_bin is not None and bin_dir is not None:
+        with tempfile.TemporaryDirectory(prefix="w2_t22_lean_") as td_l:
+            td_lp = Path(td_l)
+            W2.write_lf_file_atomic(td_lp / "lean-toolchain", b"leanprover/lean4:v4.36.0\n")
+            W2.write_lf_file_atomic(
+                td_lp / "lakefile.toml",
+                b'name = "modmiss"\nversion = "0.1.0"\ndefaultTargets = ["ModMiss"]\n\n[[lean_lib]]\nname = "ModMiss"\n',
+            )
+            W2.write_lf_file_atomic(
+                td_lp / "ModMiss.lean",
+                b"theorem w2_present_thm (n : Nat) : n + 0 = n := Nat.add_zero n\n",
+            )
+            env_l = {"HOME": os.environ.get("HOME", str(Path.home())), "PATH": f"{bin_dir}:{os.environ.get('PATH', '')}"}
+            comp = subprocess.run(
+                [str(lake_bin), "build", "ModMiss"],
+                cwd=td_lp,
+                env=env_l,
+                capture_output=True,
+                text=True,
+                timeout=120,
+                check=False,
+            )
+            check(comp.returncode == 0, "T22_LEAN_COMP", f"ModMiss build failed: {comp.stderr}")
+            ok_meta, mfails_meta, _ = W2._run_module_meta_nonvacuity_audit(
+                root=td_lp,
+                lake_bin=str(lake_bin),
+                lean_bin=str(lean_bin),
+                env=env_l,
+                modules=["ModMiss"],
+                expected_theorems_by_mod={"ModMiss": ["w2_nonexistent_thm"]},
+                timeout_sec=120,
+            )
+            check(
+                (not ok_meta) and mfails_meta.get("ModMiss") == "ERR_LEAN_EXPECTED_THEOREM_MISSING",
+                "T22_P27_MISSING_THM",
+                f"expected ERR_LEAN_EXPECTED_THEOREM_MISSING, got ok={ok_meta} fails={mfails_meta!r}",
+            )
+
+    return {
+        "staged_negative_controls_blocked": 8,
+        "secret_redaction_verified_both_formats": True,
+        "ambiguous_200_zero_retry_and_charged": True,
+        "r3_p2_2_missing_has_more_closed": True,
+        "r3_p2_7_assertions_closed": True,
+    }
+
+
+class _RawLoopbackHTTPServer:
+    """Loopback http.server whose handler writes raw HTTP bytes directly to the socket (e.g. truncated chunked 200)."""
+
+    def __init__(
+        self,
+        raw_handler: Callable[[str, str, bytes], bytes],
+    ) -> None:
+        self._raw_handler = raw_handler
+        self._lock = threading.Lock()
+        self.requests: list[dict[str, Any]] = []
+        self._server: http.server.ThreadingHTTPServer | None = None
+        self._thread: threading.Thread | None = None
+        self.base_url = ""
+
+    def __enter__(self) -> _RawLoopbackHTTPServer:
+        parent = self
+
+        class _RawHandler(http.server.BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def log_message(self, format: str, *args: Any) -> None:
+                return None
+
+            def _serve_raw(self, method: str) -> None:
+                length = int(self.headers.get("Content-Length", "0") or "0")
+                raw_body = self.rfile.read(length) if length > 0 else b""
+                with parent._lock:
+                    parent.requests.append({"method": method, "path": self.path, "raw_body": raw_body})
+                raw_resp = parent._raw_handler(method, self.path, raw_body)
+                if raw_resp:
+                    self.connection.sendall(raw_resp)
+                self.close_connection = True
+
+            def do_POST(self) -> None:
+                self._serve_raw("POST")
+
+            def do_GET(self) -> None:
+                self._serve_raw("GET")
+
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _RawHandler)
+        srv.daemon_threads = True
+        self._server = srv
+        port = srv.server_address[1]
+        self.base_url = f"http://127.0.0.1:{port}/v1"
+        t = threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
+        t.start()
+        self._thread = t
+        return self
+
+    def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
+        if self._server is not None:
+            self._server.shutdown()
+            self._server.server_close()
+        if self._thread is not None:
+            self._thread.join(timeout=5.0)
+
+
+def test_23_r4_p0_1_chunked_incomplete_read_tombstone() -> dict[str, Any]:
+    """R4 P0-1 reproducer: real truncated chunked HTTP 200 -> IncompleteRead caught, tombstoned, 0 double-POST on resume."""
+    check(
+        not issubclass(http.client.IncompleteRead, OSError),
+        "T23_MRO",
+        "expected http.client.IncompleteRead not to inherit from OSError",
+    )
+    spec = (
+        W2.BatchSpec(
+            batch_key="track_a_r4_p0_1",
+            track="track_a",
+            model="muse-ember-1.0",
+            reasoning_effort="low",
+            max_completion_tokens=256,
+            count=2,
+            seed_offset=0,
+            purpose_summary="R4 P0-1 truncated chunked 200 reproducer shard",
+        ),
+    )
+    fake_key = W2.META_KEY_PREFIX + "synthetic_r4_p0_1_key"
+    truncated_chunked_200 = (
+        b"HTTP/1.1 200 OK\r\n"
+        b"Transfer-Encoding: chunked\r\n"
+        b"Content-Type: application/json\r\n"
+        b"Connection: close\r\n"
+        b"\r\n"
+        b"5\r\n"
+        b'{"id"\r\n'
+    )
+
+    with tempfile.TemporaryDirectory(prefix="w2_t23_p01_") as td:
+        out_dir = Path(td) / "staged"
+        W2.run_dry_run(
+            specs=spec,
+            output_dir=out_dir,
+            key_path=Path(td) / "unused.txt",
+            skip_key_stat=True,
+            max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+            track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+            track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+        )
+        rows, _ = W2.load_staged_chat_shard_rows(
+            out_dir / "inputs" / "track_a_r4_p0_1.jsonl",
+            shard_name="track_a_r4_p0_1",
+            expected_track="track_a",
+        )
+        rk0 = W2.make_chat_row_key("track_a_r4_p0_1", 0, rows[0].custom_id)
+        wc0_q = f"{rows[0].worst_case_usd.numerator}/{rows[0].worst_case_usd.denominator}"
+
+        # Pass 1: real truncated chunked HTTP 200 over loopback http.server -> IncompleteRead caught cleanly!
+        with _RawLoopbackHTTPServer(lambda _m, _p, _b: truncated_chunked_200) as srv_trunc:
+            client_trunc = W2.MetaBatchHTTPClient(
+                fake_key,
+                base_url=srv_trunc.base_url,
+                timeout_sec=30,
+                max_get_retries=0,
+                backoff_base_sec=0.0,
+                allow_insecure_loopback_for_tests=True,
+            )
+            res1 = W2.execute_live_chat(
+                client=client_trunc,
+                specs=spec,
+                output_dir=out_dir,
+                max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+                track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+                track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+                concurrency=1,
+                max_retries=4,
+            )
+            trunc_reqs = len(srv_trunc.requests)
+
+            # Also verify GET _request catches IncompleteRead cleanly as ERR_META_NETWORK (P0-1/P2-6).
+            expect_wave2_error(
+                lambda: client_trunc._request("GET", "/batches"),
+                W2.Wave2Error,
+                "ERR_META_NETWORK",
+                "get_incomplete_read_caught",
+            )
+
+        check(trunc_reqs == 1, "T23_0RETRY", f"truncated chunked 200 must do 0 retries (got {trunc_reqs} POSTs)")
+        check(res1["overall_pass"] is False, "T23_P1_FAIL", "truncated chunked 200 must fail closed")
+        check(
+            res1["verification_status"] == "halted_ambiguous",
+            "T23_P1_VST",
+            f"expected halted_ambiguous, got {res1['verification_status']}",
+        )
+        check(
+            len(res1["failures"]) == 1
+            and res1["failures"][0]["reason_code"] == "ERR_CHAT_NETWORK_AMBIGUOUS"
+            and "IncompleteRead" in res1["failures"][0]["detail"],
+            "T23_P1_INCOMPLETE",
+            f"expected ERR_CHAT_NETWORK_AMBIGUOUS(IncompleteRead), got {res1['failures']}",
+        )
+        check(
+            res1["actual_usage_summary"]["ambiguous_spend_usd_q"] == wc0_q
+            and res1["actual_usage_summary"]["cumulative_spent_usd_q"] == wc0_q,
+            "T23_P1_COST",
+            f"expected exact worst-case charge {wc0_q}, got {res1['actual_usage_summary']}",
+        )
+
+        # Verify durable tombstones persisted in BOTH ledger.json and state.json (0600).
+        led_path = out_dir / "results_chat" / "track_a_r4_p0_1.ledger.json"
+        st_path = out_dir / "state.json"
+        check(led_path.exists() and st_path.exists(), "T23_DISK_FILES", "ledger.json and state.json must exist")
+        check((stat.S_IMODE(os.lstat(led_path).st_mode) & 0o777) == 0o600, "T23_LED_MODE", "ledger mode must be 0600")
+        led_disk = W2.load_json_strict(led_path)
+        st_disk = W2.load_json_strict(st_path)
+        tomb_led = led_disk["ambiguous_rows"].get(rk0)
+        tomb_st = st_disk["chat"]["ambiguous_rows"].get(rk0)
+        check(
+            isinstance(tomb_led, dict)
+            and tomb_led.get("status") == "ambiguous_billed"
+            and tomb_led.get("worst_case_usd_q") == wc0_q
+            and tomb_led.get("reason_code") == "ERR_CHAT_NETWORK_AMBIGUOUS"
+            and tomb_led.get("body_sha256") == rows[0].body_sha256
+            and tomb_st == tomb_led,
+            "T23_TOMB_PERSIST",
+            f"bad persisted tombstone: led={tomb_led!r}, st={tomb_st!r}",
+        )
+        check(
+            st_disk["chat"]["shards"]["track_a_r4_p0_1"]["status"] == "halted_ambiguous",
+            "T23_ST_SHARD",
+            f"bad shard status in state.json: {st_disk['chat']['shards']}",
+        )
+
+        # Pass 2: Resume against healthy HTTP 200 server -> row 0 NEVER re-POSTed, row 1 completes, cost counted ONCE!
+        sent_rids_p2: list[str] = []
+
+        def handler_ok(method: str, path: str, hdrs: dict[str, str], raw_body: bytes) -> tuple[int, dict[str, str], bytes]:
+            rid = _extract_record_id_from_chat_body(raw_body)
+            sent_rids_p2.append(rid)
+            resp_obj = {
+                "id": f"chatcmpl_{rid.replace(':', '_')}",
+                "model": "muse-ember-1.0",
+                "choices": [{"index": 0, "message": {"role": "assistant", "content": json.dumps(_make_track_a_sample(rid), sort_keys=True)}}],
+                "usage": {"prompt_tokens": 100, "completion_tokens": 100},
+            }
+            return 200, {"Content-Type": "application/json", "x-request-id": "req_p2"}, W2.canonical_json_bytes(resp_obj)
+
+        with _LocalMockChatServer(handler_ok) as srv_ok:
+            client_ok = W2.MetaBatchHTTPClient(
+                fake_key,
+                base_url=srv_ok.base_url,
+                timeout_sec=30,
+                backoff_base_sec=0.0,
+                allow_insecure_loopback_for_tests=True,
+            )
+            res2 = W2.execute_live_chat(
+                client=client_ok,
+                specs=spec,
+                output_dir=out_dir,
+                max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+                track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+                track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+                concurrency=2,
+            )
+
+        check(sent_rids_p2 == [rows[1].custom_id], "T23_ZERO_DOUBLE_POST", f"row 0 must NOT be resent on resume; sent={sent_rids_p2}")
+        check(res2["rows_skipped_ambiguous"] == 1 and res2["rows_dispatched_this_run"] == 1, "T23_P2_COUNTS", f"bad counts: {res2}")
+        check(res2["overall_pass"] is False and res2["verification_status"] == "halted_ambiguous", "T23_P2_FAIL_CLOSED", f"bad status: {res2}")
+        check(
+            any(f.get("reason_code") == "ERR_CHAT_AMBIGUOUS_TOMBSTONE" for f in res2["failures"]),
+            "T23_P2_TOMB_FAIL",
+            f"expected ERR_CHAT_AMBIGUOUS_TOMBSTONE in failures: {res2['failures']}",
+        )
+        # Row 1 actual cost: (100 * 1/10 + 100 * 1/2) / 1_000_000 = 60 / 1_000_000 = 3/50000
+        row1_actual = Fraction(3, 50_000)
+        exp_cum = rows[0].worst_case_usd + row1_actual
+        exp_cum_q = f"{exp_cum.numerator}/{exp_cum.denominator}"
+        check(
+            res2["actual_usage_summary"]["ambiguous_spend_usd_q"] == wc0_q
+            and res2["actual_usage_summary"]["cumulative_spent_usd_q"] == exp_cum_q,
+            "T23_P2_SINGLE_BILL",
+            f"expected amb={wc0_q}, cum={exp_cum_q}, got {res2['actual_usage_summary']}",
+        )
+        check(
+            not (out_dir / "verified_outputs" / "track_a_r4_p0_1_verified.jsonl").exists(),
+            "T23_NO_VER_FILE",
+            "halted_ambiguous shard must not write _verified.jsonl",
+        )
+
+        # Also verify BadStatusLine on POST /chat/completions is caught cleanly as ChatAmbiguousBillingError.
+        with _RawLoopbackHTTPServer(lambda _m, _p, _b: b"NOT_HTTP_GARBAGE\r\n") as srv_badline:
+            client_badline = W2.MetaBatchHTTPClient(
+                fake_key,
+                base_url=srv_badline.base_url,
+                timeout_sec=30,
+                backoff_base_sec=0.0,
+                allow_insecure_loopback_for_tests=True,
+            )
+            expect_wave2_error(
+                lambda: client_badline.create_chat_completion(rows[0].body, max_retries=4),
+                W2.ChatAmbiguousBillingError,
+                "ERR_CHAT_NETWORK_AMBIGUOUS",
+                "bad_status_line_ambiguous",
+            )
+
+    return {
+        "incomplete_read_caught_and_tombstoned": True,
+        "resume_zero_double_post": True,
+        "bad_status_line_and_get_caught": True,
+    }
+
+
+def test_24_r4_p1_1_ambiguous_billing_tombstone_single_count() -> dict[str, Any]:
+    """R4 P1-1 + P2-1/P2-2 reproducer: ChatAmbiguousBillingError tombstone, 0 double-POST, exact single cost, crash lag & LF-less JSONL."""
+    spec = (
+        W2.BatchSpec(
+            batch_key="track_a_r4_p1_1",
+            track="track_a",
+            model="muse-ember-1.0",
+            reasoning_effort="low",
+            max_completion_tokens=256,
+            count=1,
+            seed_offset=0,
+            purpose_summary="R4 P1-1 ambiguous billing single-count reproducer",
+        ),
+    )
+    fake_key = W2.META_KEY_PREFIX + "synthetic_r4_p1_1_key"
+
+    with tempfile.TemporaryDirectory(prefix="w2_t24_p11_") as td:
+        out_dir = Path(td) / "staged"
+        W2.run_dry_run(
+            specs=spec,
+            output_dir=out_dir,
+            key_path=Path(td) / "unused.txt",
+            skip_key_stat=True,
+            max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+            track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+            track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+        )
+        rows, _ = W2.load_staged_chat_shard_rows(
+            out_dir / "inputs" / "track_a_r4_p1_1.jsonl",
+            shard_name="track_a_r4_p1_1",
+            expected_track="track_a",
+        )
+        rk0 = W2.make_chat_row_key("track_a_r4_p1_1", 0, rows[0].custom_id)
+        wc0 = rows[0].worst_case_usd
+        wc0_q = f"{wc0.numerator}/{wc0.denominator}"
+
+        # Pass 1: Malformed HTTP 200 -> ChatAmbiguousBillingError -> durable tombstone in ledger.json + state.json.
+        with _LocalMockChatServer(lambda _m, _p, _h, _b: (200, {"Content-Type": "application/json"}, b'{"broken_200')) as srv_bad:
+            client_bad = W2.MetaBatchHTTPClient(
+                fake_key,
+                base_url=srv_bad.base_url,
+                timeout_sec=30,
+                backoff_base_sec=0.0,
+                allow_insecure_loopback_for_tests=True,
+            )
+            res1 = W2.execute_live_chat(
+                client=client_bad,
+                specs=spec,
+                output_dir=out_dir,
+                max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+                track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+                track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+                concurrency=1,
+                max_retries=4,
+            )
+            p1_http = len(srv_bad.requests)
+
+        check(p1_http == 1 and res1["overall_pass"] is False, "T24_P1_BAD", f"bad pass 1: http={p1_http} res={res1}")
+        check(res1["actual_usage_summary"]["ambiguous_spend_usd_q"] == wc0_q, "T24_P1_AMB", f"bad amb: {res1['actual_usage_summary']}")
+        check(res1["actual_usage_summary"]["cumulative_spent_usd_q"] == wc0_q, "T24_P1_CUM", f"bad cum: {res1['actual_usage_summary']}")
+
+        def handler_ok(method: str, path: str, hdrs: dict[str, str], raw_body: bytes) -> tuple[int, dict[str, str], bytes]:
+            rid = _extract_record_id_from_chat_body(raw_body)
+            resp_obj = {
+                "id": "chatcmpl_ok_p1_1",
+                "model": "muse-ember-1.0",
+                "choices": [{"index": 0, "message": {"role": "assistant", "content": json.dumps(_make_track_a_sample(rid), sort_keys=True)}}],
+                "usage": {"prompt_tokens": 50, "completion_tokens": 50},
+            }
+            return 200, {"Content-Type": "application/json", "x-request-id": "req_ok_p1_1"}, W2.canonical_json_bytes(resp_obj)
+
+        # Pass 2: Resume without --retry-ambiguous -> 0 HTTP POSTs and exact single worst-case cost!
+        with _LocalMockChatServer(handler_ok) as srv_ok:
+            client_ok = W2.MetaBatchHTTPClient(
+                fake_key,
+                base_url=srv_ok.base_url,
+                timeout_sec=30,
+                backoff_base_sec=0.0,
+                allow_insecure_loopback_for_tests=True,
+            )
+            res2 = W2.execute_live_chat(
+                client=client_ok,
+                specs=spec,
+                output_dir=out_dir,
+                max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+                track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+                track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+                concurrency=1,
+            )
+            p2_http = len(srv_ok.requests)
+
+            check(p2_http == 0, "T24_P2_0HTTP", f"tombstoned row must NOT re-POST on resume (got {p2_http} HTTP calls)")
+            check(res2["rows_skipped_ambiguous"] == 1 and res2["rows_dispatched_this_run"] == 0, "T24_P2_SKIP", f"bad skip counts: {res2}")
+            check(
+                res2["actual_usage_summary"]["ambiguous_spend_usd_q"] == wc0_q
+                and res2["actual_usage_summary"]["cumulative_spent_usd_q"] == wc0_q,
+                "T24_P2_EXACT_ONCE",
+                f"expected exact single worst-case {wc0_q}, got {res2['actual_usage_summary']}",
+            )
+
+            # Verify chat dry-run also counts tombstoned row ONCE (already_committed == wc0, pending == 0)!
+            dry_after = W2.run_chat_dry_run(
+                specs=spec,
+                output_dir=out_dir,
+                key_path=Path(td) / "unused.txt",
+                skip_key_stat=True,
+                max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+                track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+                track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+                concurrency=1,
+            )
+            check(
+                dry_after["plan"]["pending_worst_case_usd_q"] == "0/1"
+                and dry_after["plan"]["total_pending_rows"] == 0
+                and dry_after["plan"]["already_committed_usd"] == W2.fraction_to_usd_str(wc0, 6),
+                "T24_DRY_SINGLE",
+                f"chat dry-run double-counted tombstoned row: {dry_after['plan']}",
+            )
+
+            # Pass 2b (P2-2 crash lag): reset state.json while ledger.json keeps the tombstone -> STILL 0 HTTP + cross-mode cap sees it!
+            W2.save_json_pretty_lf(
+                out_dir / "state.json",
+                {"schema_version": W2.SCHEMA_VERSION, "batches": {}},
+                mode=0o600,
+            )
+            batch_tot, batch_tr = W2.compute_committed_worst_case_breakdown(
+                {"schema_version": W2.SCHEMA_VERSION, "batches": {}},
+                exclude_keys=frozenset(),
+                output_dir=out_dir,
+            )
+            check(
+                batch_tot == wc0 and batch_tr["track_a"] == wc0,
+                "T24_P2_2_CROSSMODE",
+                f"batch cross-mode cap missed ledger tombstone: tot={batch_tot} tr={batch_tr}",
+            )
+            res2b = W2.execute_live_chat(
+                client=client_ok,
+                specs=spec,
+                output_dir=out_dir,
+                max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+                track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+                track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+                concurrency=1,
+            )
+            check(len(srv_ok.requests) == 0, "T24_P2B_0HTTP", "crash-lagged state must STILL skip ledger tombstone with 0 HTTP")
+            check(res2b["actual_usage_summary"]["ambiguous_spend_usd_q"] == wc0_q, "T24_P2B_AMB", f"bad lag amb: {res2b['actual_usage_summary']}")
+            st_repaired = W2.load_json_strict(out_dir / "state.json")
+            check(rk0 in st_repaired["chat"]["ambiguous_rows"], "T24_P2B_STATE_SYNC", "state.json must re-sync tombstone from ledger.json")
+
+            # Pass 3: Explicit retry_ambiguous=True with tight cap == wc0 -> replaces tombstone cleanly (NO reserve + actual double-count)!
+            res3 = W2.execute_live_chat(
+                client=client_ok,
+                specs=spec,
+                output_dir=out_dir,
+                max_budget_usd=wc0,
+                track_a_cap_usd=wc0,
+                track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+                concurrency=1,
+                retry_ambiguous=True,
+            )
+            p3_http = len(srv_ok.requests)
+
+        # Row 0 actual cost: (50 * 1/10 + 50 * 1/2) / 1_000_000 = 30 / 1_000_000 = 3/100000
+        exp_act_q = "3/100000"
+        check(p3_http == 1 and res3["overall_pass"] is True and res3["verified_all"] is True, "T24_P3_RETRY_OK", f"retry_ambiguous failed: http={p3_http} res={res3}")
+        check(
+            res3["actual_usage_summary"]["ambiguous_spend_usd_q"] == "0/1"
+            and res3["actual_usage_summary"]["cumulative_spent_usd_q"] == exp_act_q,
+            "T24_P3_REPLACED",
+            f"expected tombstone replaced by exact actual {exp_act_q} (amb=0/1), got {res3['actual_usage_summary']}",
+        )
+        st_final = W2.load_json_strict(out_dir / "state.json")
+        led_final = W2.load_json_strict(out_dir / "results_chat" / "track_a_r4_p1_1.ledger.json")
+        check(
+            st_final["chat"]["ambiguous_rows"] == {} and led_final["ambiguous_rows"] == {},
+            "T24_P3_CLEARED",
+            "tombstone must be cleared after explicit retry completion",
+        )
+
+    # CLI guard: --retry-ambiguous rejected on --mode batch.
+    with tempfile.TemporaryDirectory(prefix="w2_t24_cli_") as td_cli:
+        buf = StringIO()
+        old_stdout = sys.stdout
+        sys.stdout = buf
+        try:
+            rc = W2.main(["--mode", "batch", "--retry-ambiguous", "--output-dir", td_cli, "--skip-key-stat"])
+        finally:
+            sys.stdout = old_stdout
+        check(rc == 1, "T24_CLI_RC", f"expected RC=1, got {rc}")
+        parsed_cli = W2.parse_json_strict_text(buf.getvalue())
+        check(parsed_cli.get("error_code") == "ERR_RETRY_AMBIGUOUS_CHAT_ONLY", "T24_CLI_CODE", f"bad code: {parsed_cli}")
+
+    # P2-1 + P2-7: LF-less trailing line in results_chat/<shard>.jsonl fails closed (0 HTTP), & transport TimeoutError -> ambiguous tombstone!
+    with tempfile.TemporaryDirectory(prefix="w2_t24_p21_") as td_p21:
+        out_p21 = Path(td_p21) / "staged"
+        W2.run_dry_run(
+            specs=spec,
+            output_dir=out_p21,
+            key_path=Path(td_p21) / "unused.txt",
+            skip_key_stat=True,
+            max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+            track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+            track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+        )
+        rows_p21, _ = W2.load_staged_chat_shard_rows(
+            out_p21 / "inputs" / "track_a_r4_p1_1.jsonl",
+            shard_name="track_a_r4_p1_1",
+            expected_track="track_a",
+        )
+        # Transport TimeoutError -> ChatAmbiguousBillingError + durable tombstone!
+        def _timeout_transport(_m: str, _u: str, _h: Any, _b: Any, _t: int) -> Any:
+            raise TimeoutError("simulated read timeout after POST")
+
+        client_to = W2.MetaBatchHTTPClient(fake_key, transport=_timeout_transport)
+        res_to = W2.execute_live_chat(
+            client=client_to,
+            specs=spec,
+            output_dir=out_p21,
+            max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+            track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+            track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+            concurrency=1,
+        )
+        check(
+            res_to["overall_pass"] is False
+            and res_to["failures"][0]["reason_code"] == "ERR_CHAT_NETWORK_AMBIGUOUS",
+            "T24_TO_AMB",
+            f"transport TimeoutError must tombstone fail-closed: {res_to}",
+        )
+
+        # Write valid JSON object WITHOUT trailing LF into results_chat/<shard>.jsonl -> must reject ERR_CHAT_RESULT_CORRUPT!
+        lfless_env = W2.canonical_json_bytes(
+            {
+                "custom_id": rows_p21[0].custom_id,
+                "error": None,
+                "response": {"body": {"id": "c1"}, "request_id": "r1", "status_code": 200},
+                "row_index": 0,
+                "shard_name": "track_a_r4_p1_1",
+            }
+        ).rstrip(b"\n")
+        W2.write_lf_file_atomic(out_p21 / "results_chat" / "track_a_r4_p1_1.jsonl", lfless_env, mode=0o600)
+        expect_wave2_error(
+            lambda: W2.execute_live_chat(
+                client=client_to,
+                specs=spec,
+                output_dir=out_p21,
+                max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+                track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+                track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+                concurrency=1,
+            ),
+            W2.StateResumeError,
+            "ERR_CHAT_RESULT_CORRUPT",
+            "p2_1_lfless_trailing_jsonl_blocked",
+        )
+
+    # P2-2 Part A: Post-HTTP-200 disk append failure releases reserve and records ERR_CHAT_PERSIST_AMBIGUOUS tombstone!
+    with tempfile.TemporaryDirectory(prefix="w2_t24_p22_") as td_p22:
+        out_p22 = Path(td_p22) / "staged"
+        W2.run_dry_run(
+            specs=spec,
+            output_dir=out_p22,
+            key_path=Path(td_p22) / "unused.txt",
+            skip_key_stat=True,
+            max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+            track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+            track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+        )
+        rows_p22, _ = W2.load_staged_chat_shard_rows(
+            out_p22 / "inputs" / "track_a_r4_p1_1.jsonl",
+            shard_name="track_a_r4_p1_1",
+            expected_track="track_a",
+        )
+        rk_p22 = W2.make_chat_row_key("track_a_r4_p1_1", 0, rows_p22[0].custom_id)
+        wc_p22_q = f"{rows_p22[0].worst_case_usd.numerator}/{rows_p22[0].worst_case_usd.denominator}"
+        orig_append = W2.append_lf_line_sync_nofollow
+
+        def _failing_append(*_args: Any, **_kwargs: Any) -> None:
+            raise W2.SafeIOError("ERR_SIM_DISK_FULL", "simulated ENOSPC on post-200 append")
+
+        with _LocalMockChatServer(handler_ok) as srv_p22:
+            client_p22 = W2.MetaBatchHTTPClient(
+                fake_key,
+                base_url=srv_p22.base_url,
+                timeout_sec=30,
+                backoff_base_sec=0.0,
+                allow_insecure_loopback_for_tests=True,
+            )
+            W2.append_lf_line_sync_nofollow = _failing_append
+            try:
+                expect_wave2_error(
+                    lambda: W2.execute_live_chat(
+                        client=client_p22,
+                        specs=spec,
+                        output_dir=out_p22,
+                        max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+                        track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+                        track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+                        concurrency=1,
+                    ),
+                    W2.SafeIOError,
+                    "ERR_SIM_DISK_FULL",
+                    "p2_2_post_200_disk_fail",
+                )
+            finally:
+                W2.append_lf_line_sync_nofollow = orig_append
+
+        st_p22 = W2.load_json_strict(out_p22 / "state.json")
+        led_p22 = W2.load_json_strict(out_p22 / "results_chat" / "track_a_r4_p1_1.ledger.json")
+        check(
+            rk_p22 in led_p22["ambiguous_rows"]
+            and led_p22["ambiguous_rows"][rk_p22]["reason_code"] == "ERR_CHAT_PERSIST_AMBIGUOUS"
+            and st_p22["chat"]["ambiguous_spend_usd_q"] == wc_p22_q,
+            "T24_P2_2_PERSIST_TOMB",
+            f"post-200 append error must persist tombstone: led={led_p22} st={st_p22}",
+        )
+
+    return {
+        "ambiguous_tombstone_zero_double_post": True,
+        "single_worst_case_across_resume_and_dryrun": True,
+        "crash_lag_ledger_sync_and_batch_cap_ok": True,
+        "explicit_retry_replaces_reserve_cleanly": True,
+        "lfless_jsonl_and_transport_timeout_guarded": True,
+        "post_200_persist_fail_tombstoned": True,
+    }
+
+
+def test_25_r4_p1_2_max_rows_partial_canary_isolation() -> dict[str, Any]:
+    """R4 P1-2 reproducer: --max-rows partial shard stays partial_canary, never touches full _verified.jsonl, full resume verifies cleanly."""
+    spec_a = (
+        W2.BatchSpec(
+            batch_key="track_a_r4_p1_2",
+            track="track_a",
+            model="muse-ember-1.0",
+            reasoning_effort="low",
+            max_completion_tokens=256,
+            count=4,
+            seed_offset=0,
+            purpose_summary="R4 P1-2 partial canary isolation shard (Track A)",
+        ),
+    )
+    spec_b = (
+        W2.BatchSpec(
+            batch_key="track_b_r4_p1_2",
+            track="track_b",
+            model="muse-ember-1.0",
+            reasoning_effort="low",
+            max_completion_tokens=256,
+            count=2,
+            seed_offset=0,
+            track_b_mode="lean",
+            purpose_summary="R4 P1-2 partial canary isolation shard (Track B Lean)",
+        ),
+    )
+    fake_key = W2.META_KEY_PREFIX + "synthetic_r4_p1_2_key"
+
+    with tempfile.TemporaryDirectory(prefix="w2_t25_p12_") as td:
+        out_dir = Path(td) / "staged"
+        W2.run_dry_run(
+            specs=spec_a,
+            output_dir=out_dir,
+            key_path=Path(td) / "unused.txt",
+            skip_key_stat=True,
+            max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+            track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+            track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+        )
+
+        fail_row2 = [False]
+        sent_rids: list[str] = []
+
+        def handler_a(method: str, path: str, hdrs: dict[str, str], raw_body: bytes) -> tuple[int, dict[str, str], bytes]:
+            rid = _extract_record_id_from_chat_body(raw_body)
+            sent_rids.append(rid)
+            idx = int(rid.split(":", 1)[1])
+            if fail_row2[0] and idx == 2:
+                return 400, {"Content-Type": "application/json"}, b'{"error":{"message":"simulated row 2 fatal 400"}}'
+            resp_obj = {
+                "id": f"chatcmpl_p12_{idx}",
+                "model": "muse-ember-1.0",
+                "choices": [{"index": 0, "message": {"role": "assistant", "content": json.dumps(_make_track_a_sample(rid), sort_keys=True)}}],
+                "usage": {"prompt_tokens": 100, "completion_tokens": 100},
+            }
+            return 200, {"Content-Type": "application/json", "x-request-id": f"req_p12_{idx}"}, W2.canonical_json_bytes(resp_obj)
+
+        canonical_ver = out_dir / "verified_outputs" / "track_a_r4_p1_2_verified.jsonl"
+        canary_ver = out_dir / "results_chat" / "track_a_r4_p1_2_canary_2_verified.jsonl"
+
+        with _LocalMockChatServer(handler_a) as srv_a:
+            client_a = W2.MetaBatchHTTPClient(
+                fake_key,
+                base_url=srv_a.base_url,
+                timeout_sec=30,
+                backoff_base_sec=0.0,
+                allow_insecure_loopback_for_tests=True,
+            )
+
+            # Pass 1: --max-rows 2 canary on 4-row shard -> status MUST be partial_canary, NEVER touches canonical _verified.jsonl!
+            res1 = W2.execute_live_chat(
+                client=client_a,
+                specs=spec_a,
+                output_dir=out_dir,
+                max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+                track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+                track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+                concurrency=2,
+                max_rows=2,
+            )
+            check(res1["overall_pass"] is True, "T25_C1_PASS", f"partial canary must pass cleanly: {res1}")
+            check(res1["verified_all"] is False, "T25_C1_NOT_FULL_VER", "partial canary must NOT claim verified_all=True")
+            check(res1["verification_status"] == "partial_canary", "T25_C1_VST", f"expected partial_canary, got {res1['verification_status']}")
+            check(res1["shards"][0]["status"] == "partial_canary", "T25_C1_SHARD_ST", f"bad shard status: {res1['shards'][0]}")
+            check(
+                res1["shards"][0]["canary_verified_path"] == "results_chat/track_a_r4_p1_2_canary_2_verified.jsonl",
+                "T25_C1_CANARY_PATH",
+                f"missing canary_verified_path: {res1['shards'][0]}",
+            )
+            st1 = W2.load_json_strict(out_dir / "state.json")
+            check(
+                st1["chat"]["shards"]["track_a_r4_p1_2"]["status"] == "partial_canary"
+                and st1["chat"]["shards"]["track_a_r4_p1_2"]["completed_count"] == 2
+                and st1["chat"]["shards"]["track_a_r4_p1_2"]["total_shard_rows"] == 4,
+                "T25_C1_STATE",
+                f"state.json must record partial_canary (2/4): {st1['chat']['shards']}",
+            )
+            check(not canonical_ver.exists(), "T25_C1_NO_CANON", "partial canary MUST NOT create verified_outputs/<shard>_verified.jsonl")
+            check(canary_ver.exists(), "T25_C1_HAS_CANARY", "disjoint canary verified file must exist")
+            canary_lines = W2.read_regular_file_bytes(canary_ver).decode("utf-8").splitlines()
+            check(len(canary_lines) == 2, "T25_C1_2LINES", f"expected 2 canary verified lines, got {len(canary_lines)}")
+
+            # Verify _load_existing_verified_dedup_state ignores partial_canary even if a stale file were planted in verified_outputs/.
+            W2.write_lf_file_atomic(canonical_ver, W2.read_regular_file_bytes(canary_ver))
+            sib_h, sib_r = W2._load_existing_verified_dedup_state(
+                output_dir=out_dir,
+                track="track_a",
+                exclude_bkey="track_a_other",
+                state_batches=st1["chat"]["shards"],
+            )
+            check(len(sib_h) == 0 and len(sib_r) == 0, "T25_DEDUP_IGNORE_PARTIAL", f"dedup must ignore partial_canary: {sib_h} {sib_r}")
+
+            # Pass 2: Full run halting on row 2 (HTTP 400) -> skips rows 0..1 AND removes stale canonical _verified.jsonl!
+            fail_row2[0] = True
+            sent_rids.clear()
+            res2 = W2.execute_live_chat(
+                client=client_a,
+                specs=spec_a,
+                output_dir=out_dir,
+                max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+                track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+                track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+                concurrency=1,
+                max_rows=None,
+            )
+            check(res2["overall_pass"] is False and res2["shards"][0]["status"] == "halted_incomplete", "T25_P2_HALT", f"expected halted_incomplete: {res2}")
+            check(sent_rids == ["track_a_r4_p1_2:0002"], "T25_P2_ONLY_R2", f"expected only row 2 sent, got {sent_rids}")
+            check(not canonical_ver.exists(), "T25_P2_STALE_REMOVED", "halted full run must unlink stale canonical _verified.jsonl")
+
+            # Pass 3: Full resume completes remaining rows 2..3 (0 resends of canary rows 0..1) & produces true full verified output!
+            fail_row2[0] = False
+            sent_rids.clear()
+            res3 = W2.execute_live_chat(
+                client=client_a,
+                specs=spec_a,
+                output_dir=out_dir,
+                max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+                track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+                track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+                concurrency=2,
+                max_rows=None,
+            )
+            check(res3["overall_pass"] is True and res3["verified_all"] is True and res3["verification_status"] == "verified", "T25_P3_VER", f"full resume must verify: {res3}")
+            check(res3["rows_skipped_already_completed"] == 2 and res3["rows_dispatched_this_run"] == 2, "T25_P3_COUNTS", f"bad full resume counts: {res3}")
+            check(sorted(sent_rids) == ["track_a_r4_p1_2:0002", "track_a_r4_p1_2:0003"], "T25_P3_SENDS", f"unexpected full resume sends: {sent_rids}")
+            check(canonical_ver.exists(), "T25_P3_HAS_CANON", "full resume must write canonical verified_outputs/<shard>_verified.jsonl")
+            full_ver_lines = W2.read_regular_file_bytes(canonical_ver).decode("utf-8").splitlines()
+            check(len(full_ver_lines) == 4, "T25_P3_4LINES", f"expected 4 canonical verified lines, got {len(full_ver_lines)}")
+            st3 = W2.load_json_strict(out_dir / "state.json")
+            check(
+                st3["chat"]["shards"]["track_a_r4_p1_2"]["status"] == "verified"
+                and st3["chat"]["shards"]["track_a_r4_p1_2"]["completed_count"] == 4,
+                "T25_P3_STATE",
+                f"state.json must be verified 4/4: {st3['chat']['shards']}",
+            )
+
+    # Also verify Track B Lean partial canary stays partial_canary (never verified_lean_*!) and never writes verified_outputs/.
+    with tempfile.TemporaryDirectory(prefix="w2_t25_lean_") as td_b:
+        out_b = Path(td_b) / "staged"
+        W2.run_dry_run(
+            specs=spec_b,
+            output_dir=out_b,
+            key_path=Path(td_b) / "unused.txt",
+            skip_key_stat=True,
+            max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+            track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+            track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+        )
+
+        def handler_b(method: str, path: str, hdrs: dict[str, str], raw_body: bytes) -> tuple[int, dict[str, str], bytes]:
+            rid = _extract_record_id_from_chat_body(raw_body)
+            idx = int(rid.split(":", 1)[1])
+            resp_obj = {
+                "id": f"chatcmpl_lean_p12_{idx}",
+                "model": "muse-ember-1.0",
+                "choices": [{"index": 0, "message": {"role": "assistant", "content": json.dumps(_make_track_b_lean_sample(rid, idx), sort_keys=True)}}],
+                "usage": {"prompt_tokens": 100, "completion_tokens": 100},
+            }
+            return 200, {"Content-Type": "application/json", "x-request-id": f"req_lean_{idx}"}, W2.canonical_json_bytes(resp_obj)
+
+        with _LocalMockChatServer(handler_b) as srv_b:
+            client_b = W2.MetaBatchHTTPClient(
+                fake_key,
+                base_url=srv_b.base_url,
+                timeout_sec=30,
+                backoff_base_sec=0.0,
+                allow_insecure_loopback_for_tests=True,
+            )
+            res_b = W2.execute_live_chat(
+                client=client_b,
+                specs=spec_b,
+                output_dir=out_b,
+                max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+                track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+                track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+                concurrency=1,
+                max_rows=1,
+                run_live_lean=True,
+                run_leanchecker=False,
+            )
+        check(
+            res_b["overall_pass"] is True
+            and res_b["verified_all"] is False
+            and res_b["verification_status"] == "partial_canary"
+            and res_b["shards"][0]["status"] == "partial_canary"
+            and not (out_b / "verified_outputs" / "track_b_r4_p1_2_verified.jsonl").exists()
+            and (out_b / "results_chat" / "track_b_r4_p1_2_canary_1_verified.jsonl").exists(),
+            "T25_LEAN_CANARY",
+            f"Track B Lean canary must stay partial_canary in disjoint path: {res_b}",
+        )
+
+    return {
+        "track_a_partial_canary_isolated": True,
+        "stale_canonical_removed_on_halt": True,
+        "full_resume_verified_4_of_4": True,
+        "track_b_lean_partial_canary_isolated": True,
+    }
+
+
+def test_26_r5_p0_1_multi_shard_same_track_resume() -> dict[str, Any]:
+    """R5 P0-1 reproducer: >=2 same-track shards re-verify & upgrade cleanly in chat & batch without self-rejection or unlinking."""
+    fake_key = W2.META_KEY_PREFIX + "synthetic_r5_p0_1_key"
+
+    # A. Chat mode: 2 Track A shards run twice + forced re-verify while both verified_outputs/* exist on disk.
+    specs_a = (
+        W2.BatchSpec(
+            batch_key="track_a_r5_s1",
+            track="track_a",
+            model="muse-ember-1.0",
+            reasoning_effort="low",
+            max_completion_tokens=256,
+            count=2,
+            seed_offset=0,
+            purpose_summary="R5 P0-1 chat multi-shard Track A shard 1",
+        ),
+        W2.BatchSpec(
+            batch_key="track_a_r5_s2",
+            track="track_a",
+            model="muse-ember-1.0",
+            reasoning_effort="low",
+            max_completion_tokens=256,
+            count=2,
+            seed_offset=10,
+            purpose_summary="R5 P0-1 chat multi-shard Track A shard 2",
+        ),
+    )
+    with tempfile.TemporaryDirectory(prefix="w2_t26_chat_a_") as td_a:
+        out_a = Path(td_a) / "staged"
+        W2.run_dry_run(
+            specs=specs_a,
+            output_dir=out_a,
+            key_path=Path(td_a) / "unused.txt",
+            skip_key_stat=True,
+            max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+            track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+            track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+        )
+        sent_a: list[str] = []
+
+        def handler_a(method: str, path: str, hdrs: dict[str, str], raw_body: bytes) -> tuple[int, dict[str, str], bytes]:
+            rid = _extract_record_id_from_chat_body(raw_body)
+            sent_a.append(rid)
+            resp_obj = {
+                "id": f"chatcmpl_r5a_{len(sent_a)}",
+                "model": "muse-ember-1.0",
+                "choices": [{"index": 0, "message": {"role": "assistant", "content": json.dumps(_make_track_a_sample(rid), sort_keys=True)}}],
+                "usage": {"prompt_tokens": 100, "completion_tokens": 100},
+            }
+            return 200, {"Content-Type": "application/json", "x-request-id": f"req_r5a_{len(sent_a)}"}, W2.canonical_json_bytes(resp_obj)
+
+        with _LocalMockChatServer(handler_a) as srv_a:
+            client_a = W2.MetaBatchHTTPClient(
+                fake_key,
+                base_url=srv_a.base_url,
+                timeout_sec=30,
+                backoff_base_sec=0.0,
+                allow_insecure_loopback_for_tests=True,
+            )
+            r1 = W2.execute_live_chat(
+                client=client_a,
+                specs=specs_a,
+                output_dir=out_a,
+                max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+                track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+                track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+                concurrency=2,
+            )
+            check(r1["overall_pass"] is True and r1["verified_all"] is True, "T26_A_R1", f"Run 1 failed: {r1}")
+            v1_p = out_a / "verified_outputs" / "track_a_r5_s1_verified.jsonl"
+            v2_p = out_a / "verified_outputs" / "track_a_r5_s2_verified.jsonl"
+            check(v1_p.is_file() and v2_p.is_file(), "T26_A_R1_FILES", "both Track A verified files must exist")
+            v1_b = W2.read_regular_file_bytes(v1_p)
+            v2_b = W2.read_regular_file_bytes(v2_p)
+
+            # Run 2: idempotent resume over both verified shards -> 0 HTTP, both preserved.
+            sent_a.clear()
+            r2 = W2.execute_live_chat(
+                client=client_a,
+                specs=specs_a,
+                output_dir=out_a,
+                max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+                track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+                track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+                concurrency=2,
+            )
+            check(
+                r2["overall_pass"] is True
+                and r2["verified_all"] is True
+                and len(sent_a) == 0
+                and v1_p.is_file()
+                and v2_p.is_file()
+                and W2.read_regular_file_bytes(v1_p) == v1_b
+                and W2.read_regular_file_bytes(v2_p) == v2_b,
+                "T26_A_R2",
+                f"Run 2 must preserve both same-track shards without unlinking: {r2}",
+            )
+
+            # Run 2b: Force BOTH shards through verify_and_deduplicate_jsonl while BOTH verified_outputs exist on disk!
+            st_force = W2.load_json_strict(out_a / "state.json")
+            st_force["chat"]["shards"]["track_a_r5_s1"]["status"] = "in_progress"
+            st_force["chat"]["shards"]["track_a_r5_s2"]["status"] = "in_progress"
+            W2.save_json_pretty_lf(out_a / "state.json", st_force, mode=0o600)
+            r2b = W2.execute_live_chat(
+                client=client_a,
+                specs=specs_a,
+                output_dir=out_a,
+                max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+                track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+                track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+                concurrency=2,
+            )
+            check(
+                r2b["overall_pass"] is True
+                and r2b["verified_all"] is True
+                and len(sent_a) == 0
+                and v1_p.is_file()
+                and v2_p.is_file()
+                and W2.read_regular_file_bytes(v1_p) == v1_b
+                and W2.read_regular_file_bytes(v2_p) == v2_b,
+                "T26_A_R2B_REVERIFY",
+                f"Forced re-verify of 2 same-track shards must not self-reject: {r2b}",
+            )
+
+    # B. Chat mode: 2 Track B Lean shards static Run 1 -> --run-live-lean upgrade Run 2 (forces BOTH through dedup!).
+    specs_bc = (
+        W2.BatchSpec(
+            batch_key="track_b_r5_c1",
+            track="track_b",
+            model="muse-ember-1.0",
+            reasoning_effort="low",
+            max_completion_tokens=256,
+            count=1,
+            seed_offset=0,
+            track_b_mode="lean",
+            purpose_summary="R5 P0-1 chat Track B Lean shard 1",
+        ),
+        W2.BatchSpec(
+            batch_key="track_b_r5_c2",
+            track="track_b",
+            model="muse-ember-1.0",
+            reasoning_effort="low",
+            max_completion_tokens=256,
+            count=1,
+            seed_offset=10,
+            track_b_mode="lean",
+            purpose_summary="R5 P0-1 chat Track B Lean shard 2",
+        ),
+    )
+    with tempfile.TemporaryDirectory(prefix="w2_t26_chat_b_") as td_bc:
+        out_bc = Path(td_bc) / "staged"
+        W2.run_dry_run(
+            specs=specs_bc,
+            output_dir=out_bc,
+            key_path=Path(td_bc) / "unused.txt",
+            skip_key_stat=True,
+            max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+            track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+            track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+        )
+        sent_bc: list[str] = []
+
+        def handler_bc(method: str, path: str, hdrs: dict[str, str], raw_body: bytes) -> tuple[int, dict[str, str], bytes]:
+            rid = _extract_record_id_from_chat_body(raw_body)
+            sent_bc.append(rid)
+            idx_num = 101 if rid.startswith("track_b_r5_c1:") else 202
+            resp_obj = {
+                "id": f"chatcmpl_r5bc_{idx_num}",
+                "model": "muse-ember-1.0",
+                "choices": [{"index": 0, "message": {"role": "assistant", "content": json.dumps(_make_track_b_lean_sample(rid, idx_num), sort_keys=True)}}],
+                "usage": {"prompt_tokens": 100, "completion_tokens": 100},
+            }
+            return 200, {"Content-Type": "application/json", "x-request-id": f"req_r5bc_{idx_num}"}, W2.canonical_json_bytes(resp_obj)
+
+        with _LocalMockChatServer(handler_bc) as srv_bc:
+            client_bc = W2.MetaBatchHTTPClient(
+                fake_key,
+                base_url=srv_bc.base_url,
+                timeout_sec=30,
+                backoff_base_sec=0.0,
+                allow_insecure_loopback_for_tests=True,
+            )
+            rb1 = W2.execute_live_chat(
+                client=client_bc,
+                specs=specs_bc,
+                output_dir=out_bc,
+                max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+                track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+                track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+                concurrency=2,
+                run_live_lean=False,
+                run_leanchecker=False,
+            )
+            check(rb1["overall_pass"] is True and rb1["verified_all"] is True, "T26_BC_R1", f"Chat Track B Run 1 failed: {rb1}")
+            st_bc1 = W2.load_json_strict(out_bc / "state.json")
+            check(
+                st_bc1["chat"]["shards"]["track_b_r5_c1"]["status"] == "verified_static_only"
+                and st_bc1["chat"]["shards"]["track_b_r5_c2"]["status"] == "verified_static_only",
+                "T26_BC_R1_ST",
+                f"expected both verified_static_only: {st_bc1['chat']['shards']}",
+            )
+            sent_bc.clear()
+            rb2 = W2.execute_live_chat(
+                client=client_bc,
+                specs=specs_bc,
+                output_dir=out_bc,
+                max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+                track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+                track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+                concurrency=2,
+                run_live_lean=True,
+                run_leanchecker=False,
+            )
+            check(
+                rb2["overall_pass"] is True
+                and rb2["verified_all"] is True
+                and len(sent_bc) == 0,
+                "T26_BC_R2_UPGRADE",
+                f"Chat 2-shard Lean upgrade failed (self-poisoning regression!): {rb2}",
+            )
+            st_bc2 = W2.load_json_strict(out_bc / "state.json")
+            for sk in ("track_b_r5_c1", "track_b_r5_c2"):
+                vp = out_bc / "verified_outputs" / f"{sk}_verified.jsonl"
+                check(
+                    st_bc2["chat"]["shards"][sk]["status"] == "verified_lean_axioms_only" and vp.is_file(),
+                    f"T26_BC_R2_{sk}",
+                    f"{sk} missing or wrong status after upgrade: {st_bc2['chat']['shards'].get(sk)}",
+                )
+                rec_u = W2.parse_json_strict_text(W2.read_regular_file_bytes(vp).decode("utf-8").splitlines()[0])
+                check(
+                    isinstance(rec_u.get("victory_audit"), dict) and rec_u["victory_audit"].get("passed") is True,
+                    f"T26_BC_R2_VA_{sk}",
+                    f"{sk} missing victory_audit after upgrade: {rec_u}",
+                )
+
+    # C. Batch mode: 2 Track B Lean shards static Run 1 -> --run-live-lean upgrade Run 2 (P0-1 batch fix!).
+    specs_bb = (
+        W2.BatchSpec(
+            batch_key="track_b_r5_b1",
+            track="track_b",
+            model="muse-ember-1.0",
+            reasoning_effort="low",
+            max_completion_tokens=256,
+            count=1,
+            seed_offset=0,
+            track_b_mode="lean",
+            purpose_summary="R5 P0-1 batch Track B Lean shard 1",
+        ),
+        W2.BatchSpec(
+            batch_key="track_b_r5_b2",
+            track="track_b",
+            model="muse-ember-1.0",
+            reasoning_effort="low",
+            max_completion_tokens=256,
+            count=1,
+            seed_offset=10,
+            track_b_mode="lean",
+            purpose_summary="R5 P0-1 batch Track B Lean shard 2",
+        ),
+    )
+    b1_line = W2.canonical_json_bytes(
+        {
+            "custom_id": "track_b_r5_b1:0000",
+            "response": {
+                "status_code": 200,
+                "body": {
+                    "model": "muse-ember-1.0",
+                    "choices": [{"message": {"content": json.dumps(_make_track_b_lean_sample("track_b_r5_b1:0000", 301), sort_keys=True)}}],
+                    "usage": {"prompt_tokens": 100, "completion_tokens": 100},
+                },
+            },
+        }
+    )
+    b2_line = W2.canonical_json_bytes(
+        {
+            "custom_id": "track_b_r5_b2:0000",
+            "response": {
+                "status_code": 200,
+                "body": {
+                    "model": "muse-ember-1.0",
+                    "choices": [{"message": {"content": json.dumps(_make_track_b_lean_sample("track_b_r5_b2:0000", 302), sort_keys=True)}}],
+                    "usage": {"prompt_tokens": 100, "completion_tokens": 100},
+                },
+            },
+        }
+    )
+    up_cnt = [0]
+    bat_cnt = [0]
+
+    def batch_p0_transport(m: str, u: str, h: dict[str, str], b: bytes | None, t: int) -> Any:
+        if m == "GET" and u.startswith("https://api.meta.ai/v1/batches?"):
+            return W2.HTTPResponseData(200, W2.canonical_json_bytes({"data": [], "has_more": False}), {})
+        if m == "POST" and u == "https://api.meta.ai/v1/files":
+            up_cnt[0] += 1
+            return W2.HTTPResponseData(200, W2.canonical_json_bytes({"id": f"file_r5b_{up_cnt[0]}"}), {})
+        if m == "POST" and u == "https://api.meta.ai/v1/batches":
+            bat_cnt[0] += 1
+            return W2.HTTPResponseData(200, W2.canonical_json_bytes({"id": f"batch_r5b_{bat_cnt[0]}", "status": "completed"}), {})
+        if m == "GET" and u == "https://api.meta.ai/v1/batches/batch_r5b_1":
+            return W2.HTTPResponseData(200, W2.canonical_json_bytes({"id": "batch_r5b_1", "status": "completed", "output_file_id": "fout_r5b_1"}), {})
+        if m == "GET" and u == "https://api.meta.ai/v1/batches/batch_r5b_2":
+            return W2.HTTPResponseData(200, W2.canonical_json_bytes({"id": "batch_r5b_2", "status": "completed", "output_file_id": "fout_r5b_2"}), {})
+        if m == "GET" and u == "https://api.meta.ai/v1/files/fout_r5b_1/content":
+            return W2.HTTPResponseData(200, b1_line, {})
+        if m == "GET" and u == "https://api.meta.ai/v1/files/fout_r5b_2/content":
+            return W2.HTTPResponseData(200, b2_line, {})
+        raise R5CheckError(f"T26_BATCH_UNEXPECTED: {m} {u}")
+
+    with tempfile.TemporaryDirectory(prefix="w2_t26_batch_b_") as td_bb:
+        out_bb = Path(td_bb) / "staged"
+        client_bb = W2.MetaBatchHTTPClient(fake_key, transport=batch_p0_transport, backoff_base_sec=0.0)
+        br1 = W2.execute_live_batches(
+            client=client_bb,
+            specs=specs_bb,
+            output_dir=out_bb,
+            max_budget_usd=Fraction(28, 1),
+            track_a_cap_usd=Fraction(14, 1),
+            track_b_cap_usd=Fraction(14, 1),
+            poll_batches=True,
+            poll_interval_sec=0,
+            max_polls=1,
+            run_live_lean=False,
+            run_leanchecker=False,
+        )
+        check(br1["overall_pass"] is True, "T26_BB_R1", f"Batch Run 1 failed: {br1}")
+        br2 = W2.execute_live_batches(
+            client=client_bb,
+            specs=specs_bb,
+            output_dir=out_bb,
+            max_budget_usd=Fraction(28, 1),
+            track_a_cap_usd=Fraction(14, 1),
+            track_b_cap_usd=Fraction(14, 1),
+            poll_batches=True,
+            poll_interval_sec=0,
+            max_polls=1,
+            run_live_lean=True,
+            run_leanchecker=False,
+        )
+        check(br2["overall_pass"] is True, "T26_BB_R2_UPGRADE", f"Batch 2-shard Lean upgrade failed: {br2}")
+        st_bb2 = W2.load_json_strict(out_bb / "state.json")
+        for bk in ("track_b_r5_b1", "track_b_r5_b2"):
+            vp = out_bb / "verified_outputs" / f"{bk}_verified.jsonl"
+            check(
+                st_bb2["batches"][bk]["status"] == "verified_lean_axioms_only" and vp.is_file(),
+                f"T26_BB_R2_{bk}",
+                f"batch {bk} missing or unlinked after upgrade: {st_bb2['batches'].get(bk)}",
+            )
+
+    # D. Genuine cross-shard duplicate record_id across two same-track shards is STILL rejected fail-closed!
+    specs_dup = (
+        W2.BatchSpec(
+            batch_key="track_a_r5_dup1",
+            track="track_a",
+            model="muse-ember-1.0",
+            reasoning_effort="low",
+            max_completion_tokens=256,
+            count=1,
+            seed_offset=0,
+            purpose_summary="R5 P0-1 cross-shard dup control shard 1",
+        ),
+        W2.BatchSpec(
+            batch_key="track_a_r5_dup2",
+            track="track_a",
+            model="muse-ember-1.0",
+            reasoning_effort="low",
+            max_completion_tokens=256,
+            count=1,
+            seed_offset=5,
+            purpose_summary="R5 P0-1 cross-shard dup control shard 2",
+        ),
+    )
+    with tempfile.TemporaryDirectory(prefix="w2_t26_dup_") as td_dup:
+        out_dup = Path(td_dup) / "staged"
+        W2.run_dry_run(
+            specs=specs_dup,
+            output_dir=out_dup,
+            key_path=Path(td_dup) / "unused.txt",
+            skip_key_stat=True,
+            max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+            track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+            track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+        )
+
+        def handler_dup(method: str, path: str, hdrs: dict[str, str], raw_body: bytes) -> tuple[int, dict[str, str], bytes]:
+            # Both shards intentionally emit the EXACT same inner record_id -> shard 2 MUST reject!
+            resp_obj = {
+                "id": "chatcmpl_r5dup",
+                "model": "muse-ember-1.0",
+                "choices": [{"index": 0, "message": {"role": "assistant", "content": json.dumps(_make_track_a_sample("shared_cross_shard_rid:0000"), sort_keys=True)}}],
+                "usage": {"prompt_tokens": 100, "completion_tokens": 100},
+            }
+            return 200, {"Content-Type": "application/json", "x-request-id": "req_r5dup"}, W2.canonical_json_bytes(resp_obj)
+
+        with _LocalMockChatServer(handler_dup) as srv_dup:
+            client_dup = W2.MetaBatchHTTPClient(
+                fake_key,
+                base_url=srv_dup.base_url,
+                timeout_sec=30,
+                backoff_base_sec=0.0,
+                allow_insecure_loopback_for_tests=True,
+            )
+            rdup = W2.execute_live_chat(
+                client=client_dup,
+                specs=specs_dup,
+                output_dir=out_dup,
+                max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+                track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+                track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+                concurrency=1,
+            )
+            check(
+                rdup["overall_pass"] is False
+                and rdup["shards"][0]["status"] == "verified"
+                and rdup["shards"][1]["status"] == "verification_failed"
+                and rdup["shards"][1]["verification_summary"]["rejected_counts"].get("ERR_DUPLICATE_RECORD_ID") == 1,
+                "T26_CROSS_SHARD_DUP_REJECTED",
+                f"Genuine cross-shard duplicate must still be rejected: {rdup}",
+            )
+
+    return {
+        "chat_track_a_multi_shard_resume_ok": True,
+        "chat_track_b_multi_shard_lean_upgrade_ok": True,
+        "batch_track_b_multi_shard_lean_upgrade_ok": True,
+        "genuine_cross_shard_dup_still_rejected": True,
+    }
+
+
+def test_27_r5_p1_1_iterative_redaction_and_post200_guard() -> dict[str, Any]:
+    """R5 P1-1 & P2-3 reproducer: iterative _redact_json_values at depth>=1500/2000 + post-200 exception tombstoning."""
+    # A. Direct iterative _redact_json_values at depth=2000 (far above Python recursion limit 1000!).
+    deep_secret = W2.META_KEY_PREFIX + "deep_nested_secret_2000"
+    exact_secret = "custom_non_llm_exact_secret_2000"
+    leaf: Any = {
+        f"key_{deep_secret}": [f"val {deep_secret} Bearer [REDACTED_SECRET:bearer_token] {exact_secret}", 42, True, None],
+        "order_b": "plain",
+    }
+    deep_obj: Any = leaf
+    for depth_i in range(2000):
+        if depth_i % 2 == 0:
+            deep_obj = {"n": deep_obj}
+        else:
+            deep_obj = [deep_obj]
+    redacted = W2._redact_json_values(deep_obj, active_secret=exact_secret)
+    cur = redacted
+    for depth_i in range(1999, -1, -1):
+        cur = cur["n"] if (depth_i % 2 == 0) else cur[0]
+    check(
+        isinstance(cur, dict)
+        and list(cur.keys()) == ["key_[REDACTED_SECRET]", "order_b"]
+        and cur["key_[REDACTED_SECRET]"][1:] == [42, True, None]
+        and deep_secret not in cur["key_[REDACTED_SECRET]"][0]
+        and exact_secret not in cur["key_[REDACTED_SECRET]"][0]
+        and "other_tok_2000" not in cur["key_[REDACTED_SECRET]"][0],
+        "T27_DEPTH2000_ITERATIVE",
+        f"depth=2000 iterative redaction failed: {cur}",
+    )
+
+    # B. Live loopback HTTP 200 carrying depth=1500 nested JSON + embedded secret -> succeeds cleanly & redacts!
+    spec = (
+        W2.BatchSpec(
+            batch_key="track_a_r5_p11",
+            track="track_a",
+            model="muse-ember-1.0",
+            reasoning_effort="low",
+            max_completion_tokens=256,
+            count=1,
+            seed_offset=0,
+            purpose_summary="R5 P1-1 deep-200 & post-200 tombstone shard",
+        ),
+    )
+    fake_key = W2.META_KEY_PREFIX + "synthetic_r5_p1_1_key"
+    deep_1500_secret = W2.META_KEY_PREFIX + "deep_1500_leaked_tok"
+    deep_1500_json = '{"d":' * 1500 + json.dumps(f"trace {deep_1500_secret}") + "}" * 1500
+
+    with tempfile.TemporaryDirectory(prefix="w2_t27_deep200_") as td_d:
+        out_d = Path(td_d) / "staged"
+        W2.run_dry_run(
+            specs=spec,
+            output_dir=out_d,
+            key_path=Path(td_d) / "unused.txt",
+            skip_key_stat=True,
+            max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+            track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+            track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+        )
+
+        def handler_deep(method: str, path: str, hdrs: dict[str, str], raw_body: bytes) -> tuple[int, dict[str, str], bytes]:
+            rid = _extract_record_id_from_chat_body(raw_body)
+            content_s = json.dumps(_make_track_a_sample(rid), sort_keys=True)
+            body_text = (
+                '{"id":"chatcmpl_d1500","model":"muse-ember-1.0",'
+                f'"choices":[{{"index":0,"message":{{"role":"assistant","content":{json.dumps(content_s)}}}}}],'
+                '"usage":{"prompt_tokens":100,"completion_tokens":100},'
+                f'"extra_nested":{deep_1500_json}}}'
+            )
+            return 200, {"Content-Type": "application/json", "x-request-id": "req_d1500"}, body_text.encode("utf-8")
+
+        with _LocalMockChatServer(handler_deep) as srv_d:
+            client_d = W2.MetaBatchHTTPClient(
+                fake_key,
+                base_url=srv_d.base_url,
+                timeout_sec=30,
+                backoff_base_sec=0.0,
+                allow_insecure_loopback_for_tests=True,
+            )
+            res_d = W2.execute_live_chat(
+                client=client_d,
+                specs=spec,
+                output_dir=out_d,
+                max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+                track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+                track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+                concurrency=1,
+            )
+            check(
+                res_d["overall_pass"] is True and res_d["verified_all"] is True,
+                "T27_DEEP1500_LIVE_PASS",
+                f"depth=1500 HTTP 200 must succeed without RecursionError: {res_d}",
+            )
+            raw_jsonl = W2.read_regular_file_bytes(out_d / "results_chat" / "track_a_r5_p11.jsonl").decode("utf-8")
+            check(
+                deep_1500_secret not in raw_jsonl and "[REDACTED_SECRET]" in raw_jsonl,
+                "T27_DEEP1500_REDACTED",
+                "deep-1500 nested secret must be redacted before disk write",
+            )
+
+    # C. Post-HTTP-200 processing exception MUST write durable ambiguous_billed tombstone (0 crash, 0 double-POST on resume!).
+    with tempfile.TemporaryDirectory(prefix="w2_t27_post200_") as td_p:
+        out_p = Path(td_p) / "staged"
+        W2.run_dry_run(
+            specs=spec,
+            output_dir=out_p,
+            key_path=Path(td_p) / "unused.txt",
+            skip_key_stat=True,
+            max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+            track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+            track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+        )
+        rows_p, _ = W2.load_staged_chat_shard_rows(
+            out_p / "inputs" / "track_a_r5_p11.jsonl",
+            shard_name="track_a_r5_p11",
+            expected_track="track_a",
+        )
+        rk_p = W2.make_chat_row_key("track_a_r5_p11", 0, rows_p[0].custom_id)
+        wc_p_q = f"{rows_p[0].worst_case_usd.numerator}/{rows_p[0].worst_case_usd.denominator}"
+        posts_p = [0]
+
+        def handler_ok_p(method: str, path: str, hdrs: dict[str, str], raw_body: bytes) -> tuple[int, dict[str, str], bytes]:
+            posts_p[0] += 1
+            rid = _extract_record_id_from_chat_body(raw_body)
+            resp_obj = {
+                "id": "chatcmpl_p200",
+                "model": "muse-ember-1.0",
+                "choices": [{"index": 0, "message": {"role": "assistant", "content": json.dumps(_make_track_a_sample(rid), sort_keys=True)}}],
+                "usage": {"prompt_tokens": 100, "completion_tokens": 100},
+            }
+            return 200, {"Content-Type": "application/json", "x-request-id": "req_p200"}, W2.canonical_json_bytes(resp_obj)
+
+        orig_reconcile = W2._reconcile_chat_usage_cost
+        leaked_tok = W2.META_KEY_PREFIX + "post200_boom_secret"
+
+        def _boom_reconcile(*_a: Any, **_kw: Any) -> Any:
+            raise RuntimeError(f"simulated post-200 crash with {leaked_tok}")
+
+        with _LocalMockChatServer(handler_ok_p) as srv_p:
+            client_p = W2.MetaBatchHTTPClient(
+                fake_key,
+                base_url=srv_p.base_url,
+                timeout_sec=30,
+                backoff_base_sec=0.0,
+                allow_insecure_loopback_for_tests=True,
+            )
+            W2._reconcile_chat_usage_cost = _boom_reconcile
+            try:
+                res_p1 = W2.execute_live_chat(
+                    client=client_p,
+                    specs=spec,
+                    output_dir=out_p,
+                    max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+                    track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+                    track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+                    concurrency=1,
+                )
+            finally:
+                W2._reconcile_chat_usage_cost = orig_reconcile
+
+            check(
+                res_p1["overall_pass"] is False
+                and res_p1["verification_status"] == "halted_ambiguous"
+                and posts_p[0] == 1
+                and leaked_tok not in json.dumps(res_p1),
+                "T27_POST200_TOMBSTONE",
+                f"post-200 exception must fail-closed with redacted ambiguous tombstone: {res_p1}",
+            )
+            st_p1 = W2.load_json_strict(out_p / "state.json")
+            led_p1 = W2.load_json_strict(out_p / "results_chat" / "track_a_r5_p11.ledger.json")
+            check(
+                rk_p in led_p1["ambiguous_rows"]
+                and led_p1["ambiguous_rows"][rk_p]["status"] == "ambiguous_billed"
+                and led_p1["ambiguous_rows"][rk_p]["reason_code"] == "ERR_CHAT_PERSIST_AMBIGUOUS"
+                and st_p1["chat"]["ambiguous_spend_usd_q"] == wc_p_q
+                and leaked_tok not in json.dumps(led_p1),
+                "T27_POST200_PERSISTED",
+                f"durable tombstone missing or unredacted: led={led_p1} st={st_p1}",
+            )
+
+            # Resume MUST send 0 HTTP calls (no double-POST on tombstoned row!).
+            res_p2 = W2.execute_live_chat(
+                client=client_p,
+                specs=spec,
+                output_dir=out_p,
+                max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+                track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+                track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+                concurrency=1,
+            )
+            check(
+                res_p2["overall_pass"] is False
+                and posts_p[0] == 1
+                and res_p2["rows_dispatched_this_run"] == 0
+                and res_p2["rows_skipped_ambiguous"] == 1,
+                "T27_POST200_NO_RESEND",
+                f"resume after post-200 tombstone must send 0 HTTP calls: {res_p2}",
+            )
+
+    # D. P2-3: Unexpected non-Wave2Error in main() emits redacted JSON envelope & RC=1 (no bare traceback).
+    orig_dry = W2.run_chat_dry_run
+    main_tok = W2.META_KEY_PREFIX + "main_unexpected_secret"
+
+    def _boom_dry(*_a: Any, **_kw: Any) -> Any:
+        raise RuntimeError(f"boom {main_tok}")
+
+    with tempfile.TemporaryDirectory(prefix="w2_t27_main_") as td_m:
+        buf = StringIO()
+        W2.run_chat_dry_run = _boom_dry
+        try:
+            with contextlib.redirect_stdout(buf):
+                rc_m = W2.main(["--mode", "chat", "--dry-run", "--output-dir", td_m, "--skip-key-stat"])
+        finally:
+            W2.run_chat_dry_run = orig_dry
+        err_m = W2.parse_json_strict_text(buf.getvalue())
+        check(
+            rc_m == 1
+            and err_m.get("overall_pass") is False
+            and err_m.get("error_code") == "ERR_UNEXPECTED"
+            and main_tok not in str(err_m.get("error_message", ""))
+            and "[REDACTED_SECRET]" in str(err_m.get("error_message", "")),
+            "T27_MAIN_UNEXPECTED_JSON",
+            f"main() must emit redacted JSON on unexpected error: rc={rc_m} err={err_m}",
+        )
+
+    return {
+        "depth_2000_iterative_redaction_ok": True,
+        "depth_1500_live_http_200_ok": True,
+        "post200_exception_tombstoned_zero_resend": True,
+        "main_unexpected_exception_json_redacted": True,
+    }
+
+
+def test_28_r5_p1_2_canary_over_verified_preserves_status() -> dict[str, Any]:
+    """R5 P1-2 & P2-4 reproducer: --max-rows canary over already-verified shard preserves verified status, dedup, & cleans stale canaries."""
+    spec_a = (
+        W2.BatchSpec(
+            batch_key="track_a_r5_p12",
+            track="track_a",
+            model="muse-ember-1.0",
+            reasoning_effort="low",
+            max_completion_tokens=256,
+            count=4,
+            seed_offset=0,
+            purpose_summary="R5 P1-2 canary-over-verified Track A shard",
+        ),
+    )
+    spec_b = (
+        W2.BatchSpec(
+            batch_key="track_b_r5_p12",
+            track="track_b",
+            model="muse-ember-1.0",
+            reasoning_effort="low",
+            max_completion_tokens=256,
+            count=2,
+            seed_offset=0,
+            track_b_mode="lean",
+            purpose_summary="R5 P1-2 canary-over-verified Track B Lean shard",
+        ),
+    )
+    fake_key = W2.META_KEY_PREFIX + "synthetic_r5_p1_2_key"
+
+    with tempfile.TemporaryDirectory(prefix="w2_t28_p12_") as td_a:
+        out_a = Path(td_a) / "staged"
+        W2.run_dry_run(
+            specs=spec_a,
+            output_dir=out_a,
+            key_path=Path(td_a) / "unused.txt",
+            skip_key_stat=True,
+            max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+            track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+            track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+        )
+        sent_a: list[str] = []
+
+        def handler_a(method: str, path: str, hdrs: dict[str, str], raw_body: bytes) -> tuple[int, dict[str, str], bytes]:
+            rid = _extract_record_id_from_chat_body(raw_body)
+            sent_a.append(rid)
+            resp_obj = {
+                "id": f"chatcmpl_p12r5_{len(sent_a)}",
+                "model": "muse-ember-1.0",
+                "choices": [{"index": 0, "message": {"role": "assistant", "content": json.dumps(_make_track_a_sample(rid), sort_keys=True)}}],
+                "usage": {"prompt_tokens": 100, "completion_tokens": 100},
+            }
+            return 200, {"Content-Type": "application/json", "x-request-id": f"req_p12r5_{len(sent_a)}"}, W2.canonical_json_bytes(resp_obj)
+
+        c1_p = out_a / "results_chat" / "track_a_r5_p12_canary_1_verified.jsonl"
+        c2_p = out_a / "results_chat" / "track_a_r5_p12_canary_2_verified.jsonl"
+        canon_p = out_a / "verified_outputs" / "track_a_r5_p12_verified.jsonl"
+
+        with _LocalMockChatServer(handler_a) as srv_a:
+            client_a = W2.MetaBatchHTTPClient(
+                fake_key,
+                base_url=srv_a.base_url,
+                timeout_sec=30,
+                backoff_base_sec=0.0,
+                allow_insecure_loopback_for_tests=True,
+            )
+            # Canary 1 -> Canary 2 (P2-4 cleans stale canary_1!) -> Full 4/4 (P2-4 cleans stale canary_2!).
+            r1 = W2.execute_live_chat(
+                client=client_a,
+                specs=spec_a,
+                output_dir=out_a,
+                max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+                track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+                track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+                concurrency=1,
+                max_rows=1,
+            )
+            check(r1["overall_pass"] is True and c1_p.is_file(), "T28_C1", f"canary 1 failed: {r1}")
+            r2 = W2.execute_live_chat(
+                client=client_a,
+                specs=spec_a,
+                output_dir=out_a,
+                max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+                track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+                track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+                concurrency=1,
+                max_rows=2,
+            )
+            check(
+                r2["overall_pass"] is True and c2_p.is_file() and (not c1_p.exists()),
+                "T28_C2_CLEAN_STALE",
+                "writing canary_2 must clean stale canary_1 (P2-4)",
+            )
+            r3 = W2.execute_live_chat(
+                client=client_a,
+                specs=spec_a,
+                output_dir=out_a,
+                max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+                track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+                track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+                concurrency=2,
+                max_rows=None,
+            )
+            check(
+                r3["overall_pass"] is True
+                and r3["verified_all"] is True
+                and canon_p.is_file()
+                and (not c2_p.exists()),
+                "T28_FULL_VER",
+                f"full verify must write canonical & clean stale canary_2: {r3}",
+            )
+            canon_bytes = W2.read_regular_file_bytes(canon_p)
+
+            # Pass 4 (P1-2 repro): Run --max-rows 1 canary over ALREADY-VERIFIED shard!
+            sent_a.clear()
+            r4 = W2.execute_live_chat(
+                client=client_a,
+                specs=spec_a,
+                output_dir=out_a,
+                max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+                track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+                track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+                concurrency=1,
+                max_rows=1,
+            )
+            st4 = W2.load_json_strict(out_a / "state.json")
+            check(
+                r4["overall_pass"] is True
+                and len(sent_a) == 0
+                and r4["shards"][0]["status"] == "verified"
+                and r4["shards"][0].get("canary_preserved_verified_status") is True
+                and st4["chat"]["shards"]["track_a_r5_p12"]["status"] == "verified"
+                and canon_p.is_file()
+                and W2.read_regular_file_bytes(canon_p) == canon_bytes,
+                "T28_P1_2_PRESERVED",
+                f"canary over verified shard MUST preserve verified status & canonical file: r4={r4} st={st4['chat']['shards']}",
+            )
+            # Cross-shard dedup MUST still load all 4 hashes & record_ids from the verified shard!
+            sib_h, sib_r = W2._load_existing_verified_dedup_state(
+                output_dir=out_a,
+                track="track_a",
+                exclude_bkey="track_a_other",
+                state_batches=st4["chat"]["shards"],
+            )
+            check(
+                len(sib_h) == 4 and len(sib_r) == 4,
+                "T28_P1_2_DEDUP_INTACT",
+                f"expected 4 dedup hashes/rids after canary-over-verified, got {len(sib_h)}/{len(sib_r)}",
+            )
+
+    # Also verify Track B Lean verified shard stays verified_lean_axioms_only (and victory_audit intact) under --max-rows 1 canary!
+    with tempfile.TemporaryDirectory(prefix="w2_t28_lean_") as td_b:
+        out_b = Path(td_b) / "staged"
+        W2.run_dry_run(
+            specs=spec_b,
+            output_dir=out_b,
+            key_path=Path(td_b) / "unused.txt",
+            skip_key_stat=True,
+            max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+            track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+            track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+        )
+
+        def handler_b(method: str, path: str, hdrs: dict[str, str], raw_body: bytes) -> tuple[int, dict[str, str], bytes]:
+            rid = _extract_record_id_from_chat_body(raw_body)
+            idx = int(rid.split(":", 1)[1]) + 400
+            resp_obj = {
+                "id": f"chatcmpl_p12b_{idx}",
+                "model": "muse-ember-1.0",
+                "choices": [{"index": 0, "message": {"role": "assistant", "content": json.dumps(_make_track_b_lean_sample(rid, idx), sort_keys=True)}}],
+                "usage": {"prompt_tokens": 100, "completion_tokens": 100},
+            }
+            return 200, {"Content-Type": "application/json", "x-request-id": f"req_p12b_{idx}"}, W2.canonical_json_bytes(resp_obj)
+
+        with _LocalMockChatServer(handler_b) as srv_b:
+            client_b = W2.MetaBatchHTTPClient(
+                fake_key,
+                base_url=srv_b.base_url,
+                timeout_sec=30,
+                backoff_base_sec=0.0,
+                allow_insecure_loopback_for_tests=True,
+            )
+            rb_full = W2.execute_live_chat(
+                client=client_b,
+                specs=spec_b,
+                output_dir=out_b,
+                max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+                track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+                track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+                concurrency=2,
+                run_live_lean=True,
+                run_leanchecker=False,
+            )
+            check(rb_full["overall_pass"] is True and rb_full["verified_all"] is True, "T28_B_FULL", f"Track B full failed: {rb_full}")
+            canon_b = out_b / "verified_outputs" / "track_b_r5_p12_verified.jsonl"
+            canon_b_bytes = W2.read_regular_file_bytes(canon_b)
+
+            rb_can = W2.execute_live_chat(
+                client=client_b,
+                specs=spec_b,
+                output_dir=out_b,
+                max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+                track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+                track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+                concurrency=1,
+                max_rows=1,
+                run_live_lean=False,
+                run_leanchecker=False,
+            )
+            st_b = W2.load_json_strict(out_b / "state.json")
+            sib_bh, sib_br = W2._load_existing_verified_dedup_state(
+                output_dir=out_b,
+                track="track_b",
+                exclude_bkey="track_b_other",
+                state_batches=st_b["chat"]["shards"],
+            )
+            check(
+                rb_can["overall_pass"] is True
+                and st_b["chat"]["shards"]["track_b_r5_p12"]["status"] == "verified_lean_axioms_only"
+                and W2.read_regular_file_bytes(canon_b) == canon_b_bytes
+                and len(sib_bh) == 2
+                and len(sib_br) == 2,
+                "T28_B_CANARY_PRESERVED",
+                f"Track B Lean canary-over-verified downgraded status or dedup: rb={rb_can} st={st_b['chat']['shards']}",
+            )
+
+    return {
+        "track_a_canary_preserves_verified_and_dedup": True,
+        "stale_canary_files_cleaned_p2_4": True,
+        "track_b_lean_canary_preserves_status_and_victory": True,
+    }
+
+
+def test_29_r5_p1_3_non_lean_rerun_preserves_victory_audit() -> dict[str, Any]:
+    """R5 P1-3 reproducer: non-Lean re-run and unrelated shard updates preserve Track B verified_lean_* status & victory_audit."""
+    spec_lean = W2.BatchSpec(
+        batch_key="track_b_r5_p13_lean",
+        track="track_b",
+        model="muse-ember-1.0",
+        reasoning_effort="low",
+        max_completion_tokens=256,
+        count=2,
+        seed_offset=0,
+        track_b_mode="lean",
+        purpose_summary="R5 P1-3 Track B Lean victory_audit preservation shard",
+    )
+    spec_other = W2.BatchSpec(
+        batch_key="track_a_r5_p13_other",
+        track="track_a",
+        model="muse-ember-1.0",
+        reasoning_effort="low",
+        max_completion_tokens=256,
+        count=1,
+        seed_offset=0,
+        purpose_summary="R5 P1-3 unrelated Track A shard",
+    )
+    spec_up = W2.BatchSpec(
+        batch_key="track_b_r5_p13_up",
+        track="track_b",
+        model="muse-ember-1.0",
+        reasoning_effort="low",
+        max_completion_tokens=256,
+        count=1,
+        seed_offset=20,
+        track_b_mode="lean",
+        purpose_summary="R5 P1-3 Track B static->Lean upgrade verification shard",
+    )
+    fake_key = W2.META_KEY_PREFIX + "synthetic_r5_p1_3_key"
+
+    with tempfile.TemporaryDirectory(prefix="w2_t29_p13_") as td:
+        out_dir = Path(td) / "staged"
+        W2.run_dry_run(
+            specs=(spec_lean, spec_other, spec_up),
+            output_dir=out_dir,
+            key_path=Path(td) / "unused.txt",
+            skip_key_stat=True,
+            max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+            track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+            track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+        )
+        sent: list[str] = []
+
+        def handler(method: str, path: str, hdrs: dict[str, str], raw_body: bytes) -> tuple[int, dict[str, str], bytes]:
+            rid = _extract_record_id_from_chat_body(raw_body)
+            sent.append(rid)
+            if rid.startswith("track_a_"):
+                content_s = json.dumps(_make_track_a_sample(rid), sort_keys=True)
+            else:
+                base = 500 if rid.startswith("track_b_r5_p13_lean:") else 600
+                idx = base + int(rid.split(":", 1)[1])
+                content_s = json.dumps(_make_track_b_lean_sample(rid, idx), sort_keys=True)
+            resp_obj = {
+                "id": f"chatcmpl_p13_{len(sent)}",
+                "model": "muse-ember-1.0",
+                "choices": [{"index": 0, "message": {"role": "assistant", "content": content_s}}],
+                "usage": {"prompt_tokens": 100, "completion_tokens": 100},
+            }
+            return 200, {"Content-Type": "application/json", "x-request-id": f"req_p13_{len(sent)}"}, W2.canonical_json_bytes(resp_obj)
+
+        lean_vp = out_dir / "verified_outputs" / "track_b_r5_p13_lean_verified.jsonl"
+
+        with _LocalMockChatServer(handler) as srv:
+            client = W2.MetaBatchHTTPClient(
+                fake_key,
+                base_url=srv.base_url,
+                timeout_sec=30,
+                backoff_base_sec=0.0,
+                allow_insecure_loopback_for_tests=True,
+            )
+
+            # Pass 1: Run Track B Lean shard with run_live_lean=True -> verified_lean_axioms_only + victory_audit.
+            r1 = W2.execute_live_chat(
+                client=client,
+                specs=(spec_lean,),
+                output_dir=out_dir,
+                max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+                track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+                track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+                concurrency=2,
+                run_live_lean=True,
+                run_leanchecker=False,
+            )
+            check(r1["overall_pass"] is True and r1["verified_all"] is True, "T29_P1", f"Pass 1 failed: {r1}")
+            st1 = W2.load_json_strict(out_dir / "state.json")
+            check(
+                st1["chat"]["shards"]["track_b_r5_p13_lean"]["status"] == "verified_lean_axioms_only",
+                "T29_P1_ST",
+                f"expected verified_lean_axioms_only: {st1['chat']['shards']}",
+            )
+            lean_bytes_1 = W2.read_regular_file_bytes(lean_vp)
+            recs_1 = [W2.parse_json_strict_text(ln) for ln in lean_bytes_1.decode("utf-8").splitlines()]
+            check(
+                len(recs_1) == 2
+                and all(isinstance(r.get("victory_audit"), dict) and r["victory_audit"].get("passed") is True for r in recs_1),
+                "T29_P1_VA",
+                f"Pass 1 must persist victory_audit on all rows: {recs_1}",
+            )
+
+            # Pass 2: Re-run Track B Lean shard WITHOUT --run-live-lean -> MUST NOT downgrade or strip victory_audit!
+            sent.clear()
+            r2 = W2.execute_live_chat(
+                client=client,
+                specs=(spec_lean,),
+                output_dir=out_dir,
+                max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+                track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+                track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+                concurrency=2,
+                run_live_lean=False,
+                run_leanchecker=False,
+            )
+            st2 = W2.load_json_strict(out_dir / "state.json")
+            check(
+                r2["overall_pass"] is True
+                and r2["verified_all"] is True
+                and len(sent) == 0
+                and r2["shards"][0]["status"] == "verified_lean_axioms_only"
+                and r2["shards"][0].get("verification_reused") is True
+                and st2["chat"]["shards"]["track_b_r5_p13_lean"]["status"] == "verified_lean_axioms_only"
+                and "leanchecker_batch_audit" in st2["chat"]["shards"]["track_b_r5_p13_lean"].get("verification_summary", {})
+                and W2.read_regular_file_bytes(lean_vp) == lean_bytes_1,
+                "T29_P2_NO_DOWNGRADE",
+                f"Non-Lean re-run stripped victory_audit or downgraded status: r2={r2} st={st2['chat']['shards']}",
+            )
+
+            # Pass 3: Re-run [spec_lean, spec_other] WITHOUT --run-live-lean -> spec_other runs & verifies, spec_lean stays intact!
+            sent.clear()
+            r3 = W2.execute_live_chat(
+                client=client,
+                specs=(spec_lean, spec_other),
+                output_dir=out_dir,
+                max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+                track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+                track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+                concurrency=2,
+                run_live_lean=False,
+                run_leanchecker=False,
+            )
+            st3 = W2.load_json_strict(out_dir / "state.json")
+            check(
+                r3["overall_pass"] is True
+                and r3["verified_all"] is True
+                and len(sent) == 1
+                and sent[0].startswith("track_a_r5_p13_other:")
+                and st3["chat"]["shards"]["track_a_r5_p13_other"]["status"] == "verified"
+                and st3["chat"]["shards"]["track_b_r5_p13_lean"]["status"] == "verified_lean_axioms_only"
+                and W2.read_regular_file_bytes(lean_vp) == lean_bytes_1,
+                "T29_P3_MIXED_SHARD_PRESERVES_LEAN",
+                f"Unrelated shard run corrupted Track B Lean shard: r3={r3} st={st3['chat']['shards']}",
+            )
+
+            # Pass 4: Confirm upward progression static -> live Lean STILL upgrades, then non-Lean re-run preserves it!
+            r4_s = W2.execute_live_chat(
+                client=client,
+                specs=(spec_up,),
+                output_dir=out_dir,
+                max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+                track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+                track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+                concurrency=1,
+                run_live_lean=False,
+                run_leanchecker=False,
+            )
+            st4_s = W2.load_json_strict(out_dir / "state.json")
+            check(
+                r4_s["overall_pass"] is True
+                and st4_s["chat"]["shards"]["track_b_r5_p13_up"]["status"] == "verified_static_only",
+                "T29_P4_STATIC",
+                f"expected verified_static_only: {st4_s['chat']['shards']}",
+            )
+            r4_u = W2.execute_live_chat(
+                client=client,
+                specs=(spec_up,),
+                output_dir=out_dir,
+                max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+                track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+                track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+                concurrency=1,
+                run_live_lean=True,
+                run_leanchecker=False,
+            )
+            st4_u = W2.load_json_strict(out_dir / "state.json")
+            up_vp = out_dir / "verified_outputs" / "track_b_r5_p13_up_verified.jsonl"
+            up_rec = W2.parse_json_strict_text(W2.read_regular_file_bytes(up_vp).decode("utf-8").splitlines()[0])
+            check(
+                r4_u["overall_pass"] is True
+                and st4_u["chat"]["shards"]["track_b_r5_p13_up"]["status"] == "verified_lean_axioms_only"
+                and isinstance(up_rec.get("victory_audit"), dict)
+                and up_rec["victory_audit"].get("passed") is True,
+                "T29_P4_UPGRADED",
+                f"expected static -> verified_lean_axioms_only upgrade: {r4_u} {up_rec}",
+            )
+
+    return {
+        "non_lean_rerun_preserves_victory_audit": True,
+        "unrelated_shard_rerun_preserves_lean_metadata": True,
+        "static_to_lean_upgrade_still_works": True,
+    }
+
+
+def test_30_r7_token_caps_and_canary_quality_gate() -> dict[str, Any]:
+    """R7 reproducer: all 13 BatchSpecs >= 4096 (>= 6144 medium), Phase-1 <= $60, & fail-closed ERR_CANARY_QUALITY_GATE."""
+    # 1. Verify all 13 BatchSpec shards meet R7 token-cap floors, verified Meta effort enums, and <= $60.00 Phase-1 budget.
+    check(len(W2.ALL_BATCH_SPECS) == 13, "T30_SPEC_CNT", f"expected 13 specs, got {len(W2.ALL_BATCH_SPECS)}")
+    check(sum(s.count for s in W2.ALL_BATCH_SPECS) == 5604, "T30_ROW_CNT", "expected 5604 total rows")
+    check(W2.DEFAULT_MAX_BUDGET_USD == Fraction(60, 1), "T30_DEF_CAP", f"bad default cap {W2.DEFAULT_MAX_BUDGET_USD}")
+    check(W2.MAX_PHASE1_BUDGET_USD == Fraction(60, 1), "T30_P1_CAP", f"bad phase1 cap {W2.MAX_PHASE1_BUDGET_USD}")
+    for spec in W2.ALL_BATCH_SPECS:
+        check(
+            spec.reasoning_effort in ("low", "medium", "high"),
+            "T30_EFFORT_ENUM",
+            f"{spec.batch_key} uses unverified reasoning_effort={spec.reasoning_effort!r}",
+        )
+        check(
+            spec.max_completion_tokens >= 4096,
+            "T30_MIN_TOK",
+            f"{spec.batch_key} max_completion_tokens={spec.max_completion_tokens} < 4096",
+        )
+        if spec.reasoning_effort == "medium":
+            check(
+                spec.max_completion_tokens >= 6144,
+                "T30_MED_TOK",
+                f"medium shard {spec.batch_key} max_completion_tokens={spec.max_completion_tokens} < 6144",
+            )
+        if spec.track == "track_b" and spec.track_b_mode == "lean":
+            check(
+                spec.max_completion_tokens >= 6144,
+                "T30_LEAN_TOK",
+                f"lean shard {spec.batch_key} max_completion_tokens={spec.max_completion_tokens} < 6144",
+            )
+
+    with tempfile.TemporaryDirectory(prefix="w2_t30_dry_") as td_dry:
+        dry = W2.run_chat_dry_run(
+            specs=W2.ALL_BATCH_SPECS,
+            output_dir=Path(td_dry) / "staged",
+            key_path=Path(td_dry) / "unused.txt",
+            skip_key_stat=True,
+            max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+            track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+            track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+            concurrency=8,
+            max_rows=None,
+        )
+        num_s, den_s = dry["plan"]["grand_total_worst_case_usd_q"].split("/", 1)
+        wc_q = Fraction(int(num_s), int(den_s))
+        check(wc_q <= Fraction(60, 1), "T30_WC_LE_60", f"Phase-1 worst-case {wc_q} exceeds $60.00")
+        check(dry["plan"]["total_selected_rows"] == 5604, "T30_DRY_5604", "expected 5604 rows")
+        for sh in dry["plan"]["shards"]:
+            check(
+                int(sh["max_completion_tokens_per_req"]) >= 4096,
+                "T30_DRY_SHARD_TOK",
+                f"dry-run shard {sh['shard_name']} tok < 4096: {sh}",
+            )
+            if sh["reasoning_effort"] == "medium":
+                check(
+                    int(sh["max_completion_tokens_per_req"]) >= 6144,
+                    "T30_DRY_MED_TOK",
+                    f"dry-run medium shard {sh['shard_name']} tok < 6144: {sh}",
+                )
+
+    # 2. Pure gate boundary matrix (both disjuncts + missing telemetry fail closed).
+    expect_wave2_error(
+        lambda: W2.evaluate_canary_quality_gate({"valid_json_count": 5}, total_rows=5),
+        W2.SchemaValidationError,
+        "ERR_CANARY_METRICS_MISSING",
+        "missing_truncation_metric",
+    )
+    g_low_json = W2.evaluate_canary_quality_gate(
+        {"valid_json_count": 3, "finish_reason_length_count": 0, "empty_content_count": 0},
+        total_rows=5,
+    )
+    check(
+        g_low_json["passed"] is False and g_low_json["reason_code"] == "ERR_CANARY_QUALITY_GATE",
+        "T30_BOUND_LOW_JSON",
+        f"3/5 valid JSON with 0/5 trunc must fail closed: {g_low_json}",
+    )
+    g_high_trunc = W2.evaluate_canary_quality_gate(
+        {"valid_json_count": 4, "finish_reason_length_count": 2, "empty_content_count": 0},
+        total_rows=5,
+    )
+    check(
+        g_high_trunc["passed"] is False
+        and g_high_trunc["reason_code"] == "ERR_CANARY_QUALITY_GATE"
+        and g_high_trunc["truncation_rate"] == "2/5",
+        "T30_BOUND_HIGH_TRUNC",
+        f"4/5 valid JSON with 2/5 trunc must fail closed: {g_high_trunc}",
+    )
+    g_exact_pass = W2.evaluate_canary_quality_gate(
+        {"valid_json_count": 4, "finish_reason_length_count": 1, "empty_content_count": 1},
+        total_rows=5,
+    )
+    check(
+        g_exact_pass["passed"] is True
+        and g_exact_pass["reason_code"] == "OK"
+        and g_exact_pass["truncation_rate"] == "1/5",
+        "T30_BOUND_4_OF_5_PASS",
+        f"4/5 valid JSON with 1/5 trunc must pass: {g_exact_pass}",
+    )
+
+    # 3. End-to-end loopback --mode chat canary tests:
+    #    (a) 4/5 finish_reason="length" (exact live canary failure!) -> FAIL CLOSED (ERR_CANARY_QUALITY_GATE, RC=1)
+    #    (b) 4/5 valid JSON + 1/5 finish_reason="length" -> PASS (partial_canary, RC=0)
+    #    (c) 5/5 valid JSON + 0/5 finish_reason="length" -> PASS (partial_canary, RC=0)
+    spec_canary = (
+        W2.BatchSpec(
+            batch_key="track_b_r7_canary_stem",
+            track="track_b",
+            model="muse-ember-1.0",
+            reasoning_effort="low",
+            max_completion_tokens=5120,
+            count=10,
+            seed_offset=0,
+            track_b_mode="stem",
+            purpose_summary="R7 canary quality gate loopback test shard",
+        ),
+    )
+    fake_key = W2.META_KEY_PREFIX + "synthetic_r7_canary_gate_key"
+
+    def _run_canary_scenario(mode_label: str) -> tuple[dict[str, Any], int, Path]:
+        td_ctx = tempfile.TemporaryDirectory(prefix=f"w2_t30_{mode_label}_")
+        td_path = Path(td_ctx.name)
+        try:
+            out_dir = td_path / "staged"
+            W2.run_dry_run(
+                specs=spec_canary,
+                output_dir=out_dir,
+                key_path=td_path / "unused.txt",
+                skip_key_stat=True,
+                max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+                track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+                track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+            )
+
+            def handler(method: str, path: str, hdrs: dict[str, str], raw_body: bytes) -> tuple[int, dict[str, str], bytes]:
+                rid = _extract_record_id_from_chat_body(raw_body)
+                idx = int(rid.split(":", 1)[1])
+                valid_content = json.dumps(_make_track_b_stem_sample(rid, idx), sort_keys=True)
+                if mode_label == "fail_4of5_length":
+                    if idx == 0:
+                        choice = {"index": 0, "finish_reason": "length", "message": {"role": "assistant", "content": None}}
+                    elif idx in (1, 3, 4):
+                        choice = {"index": 0, "finish_reason": "length", "message": {"role": "assistant", "content": valid_content[:80]}}
+                    else:
+                        choice = {"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": valid_content}}
+                elif mode_label == "pass_4of5_valid":
+                    if idx == 0:
+                        choice = {"index": 0, "finish_reason": "length", "message": {"role": "assistant", "content": None}}
+                    else:
+                        choice = {"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": valid_content}}
+                else:
+                    choice = {"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": valid_content}}
+                resp_obj = {
+                    "id": f"chatcmpl_r7_{mode_label}_{idx}",
+                    "model": "muse-ember-1.0",
+                    "choices": [choice],
+                    "usage": {"prompt_tokens": 380, "completion_tokens": 2048 if choice["finish_reason"] == "length" else 1850},
+                }
+                return 200, {"Content-Type": "application/json", "x-request-id": f"req_r7_{mode_label}_{idx}"}, W2.canonical_json_bytes(resp_obj)
+
+            key_file = td_path / "key.txt"
+            key_file.write_text(fake_key + "\n", encoding="utf-8")
+            os.chmod(key_file, 0o600)
+
+            with _LocalMockChatServer(handler) as srv:
+                orig_cls = W2.MetaBatchHTTPClient
+                orig_select = W2.select_specs
+
+                def _patched_client(api_key: str, **kw: Any) -> Any:
+                    kw["base_url"] = srv.base_url
+                    kw["backoff_base_sec"] = 0.0
+                    kw["allow_insecure_loopback_for_tests"] = True
+                    return orig_cls(api_key, **kw)
+
+                old_stdout = sys.stdout
+                buf = StringIO()
+                try:
+                    W2.MetaBatchHTTPClient = _patched_client  # type: ignore[assignment]
+                    W2.select_specs = lambda track_arg, *, only_shard=None: spec_canary  # type: ignore[assignment]
+                    sys.stdout = buf
+                    rc = W2.main(
+                        [
+                            "--mode",
+                            "chat",
+                            "--live",
+                            "--confirm-live-spend",
+                            "--max-rows",
+                            "5",
+                            "--concurrency",
+                            "2",
+                            "--key-path",
+                            str(key_file),
+                            "--output-dir",
+                            str(out_dir),
+                        ]
+                    )
+                finally:
+                    sys.stdout = old_stdout
+                    W2.MetaBatchHTTPClient = orig_cls  # type: ignore[assignment]
+                    W2.select_specs = orig_select  # type: ignore[assignment]
+
+            parsed = W2.parse_json_strict_text(buf.getvalue())
+            st_mode = stat.S_IMODE(os.lstat(out_dir / "state.json").st_mode)
+            check(st_mode == 0o600, f"T30_{mode_label}_MODE", f"state.json mode must be 0600, got {oct(st_mode)}")
+            canary_vp = out_dir / "results_chat" / "track_b_r7_canary_stem_canary_5_verified.jsonl"
+            if mode_label == "fail_4of5_length":
+                check(not canary_vp.exists(), "T30_FAIL_NO_VER_FILE", "failed canary MUST NOT write _canary_5_verified.jsonl")
+            else:
+                check(canary_vp.is_file(), f"T30_{mode_label}_HAS_VER_FILE", "passing canary must write _canary_5_verified.jsonl")
+                v_lines = W2.read_regular_file_bytes(canary_vp).decode("utf-8").splitlines()
+                exp_n = 4 if mode_label == "pass_4of5_valid" else 5
+                check(len(v_lines) == exp_n, f"T30_{mode_label}_VLINES", f"expected {exp_n} lines, got {len(v_lines)}")
+            return parsed, rc, out_dir
+        finally:
+            td_ctx.cleanup()
+
+    res_fail, rc_fail, _ = _run_canary_scenario("fail_4of5_length")
+    cg_fail = res_fail.get("canary_quality_gate", {})
+    sh_fail_vs = res_fail["shards"][0]["verification_summary"]
+    check(
+        rc_fail == 1
+        and res_fail["overall_pass"] is False
+        and res_fail["verification_status"] == "failed"
+        and any(f["reason_code"] == "ERR_CANARY_QUALITY_GATE" for f in res_fail["failures"])
+        and cg_fail.get("passed") is False
+        and cg_fail.get("reason_code") == "ERR_CANARY_QUALITY_GATE"
+        and cg_fail.get("valid_json_count") == 1
+        and cg_fail.get("finish_reason_length_count") == 4
+        and cg_fail.get("empty_content_count") == 1
+        and cg_fail.get("truncation_rate") == "4/5"
+        and sh_fail_vs.get("valid_json_count") == 1
+        and sh_fail_vs.get("finish_reason_length_count") == 4
+        and sh_fail_vs.get("empty_content_count") == 1
+        and sh_fail_vs.get("truncation_rate") == "4/5",
+        "T30_FAIL_4OF5_LENGTH",
+        f"4/5 length-truncated canary must fail closed with RC=1 and ERR_CANARY_QUALITY_GATE: rc={rc_fail} res={res_fail}",
+    )
+
+    res_p4, rc_p4, _ = _run_canary_scenario("pass_4of5_valid")
+    cg_p4 = res_p4.get("canary_quality_gate", {})
+    check(
+        rc_p4 == 0
+        and res_p4["overall_pass"] is True
+        and res_p4["verification_status"] == "partial_canary"
+        and res_p4["failures"] == []
+        and cg_p4.get("passed") is True
+        and cg_p4.get("valid_json_count") == 4
+        and cg_p4.get("finish_reason_length_count") == 1
+        and cg_p4.get("empty_content_count") == 1
+        and cg_p4.get("truncation_rate") == "1/5",
+        "T30_PASS_4OF5_VALID",
+        f"4/5 valid JSON (1/5 length) canary must pass cleanly with RC=0: rc={rc_p4} res={res_p4}",
+    )
+
+    res_p5, rc_p5, _ = _run_canary_scenario("pass_5of5_valid")
+    cg_p5 = res_p5.get("canary_quality_gate", {})
+    check(
+        rc_p5 == 0
+        and res_p5["overall_pass"] is True
+        and res_p5["verification_status"] == "partial_canary"
+        and res_p5["failures"] == []
+        and cg_p5.get("passed") is True
+        and cg_p5.get("valid_json_count") == 5
+        and cg_p5.get("finish_reason_length_count") == 0
+        and cg_p5.get("empty_content_count") == 0
+        and cg_p5.get("truncation_rate") == "0/1",
+        "T30_PASS_5OF5_VALID",
+        f"5/5 valid JSON (0/5 length) canary must pass cleanly with RC=0: rc={rc_p5} res={res_p5}",
+    )
+
+    return {
+        "all_13_specs_ge_4096_and_medium_ge_6144": True,
+        "phase1_worst_case_usd": dry["plan"]["grand_total_worst_case_usd"],
+        "phase1_worst_case_le_60": True,
+        "canary_4of5_length_failed_closed_rc1": True,
+        "canary_4of5_valid_passed_rc0": True,
+        "canary_5of5_valid_passed_rc0": True,
+    }
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Independent R5 verifier for run_meta_wave2.py")
     parser.add_argument(
@@ -2693,6 +6202,21 @@ def main(argv: Sequence[str] | None = None) -> int:
             run_leanchecker=not args.skip_leanchecker
         ),
         "t17_p1_6_p1_7_p2_hardening": test_17_p1_6_p1_7_and_p2_6_to_p2_12_hardening(),
+        "t18_chat_happy_path_concurrency_victory": test_18_chat_happy_path_concurrency_and_victory_pipeline(
+            run_leanchecker=not args.skip_leanchecker
+        ),
+        "t19_chat_crash_resume_idempotency": test_19_chat_crash_resume_idempotency(),
+        "t20_chat_exact_fraction_budget_cap_halt": test_20_chat_exact_fraction_budget_cap_halt(),
+        "t21_chat_retry_429_and_fatal_401_404": test_21_chat_retry_429_and_fatal_401_404_fail_closed(),
+        "t22_chat_neg_controls_and_r3_p2_closures": test_22_chat_negative_controls_and_r3_p2_closures(),
+        "t23_r4_p0_1_chunked_incomplete_read": test_23_r4_p0_1_chunked_incomplete_read_tombstone(),
+        "t24_r4_p1_1_ambiguous_tombstone_single_count": test_24_r4_p1_1_ambiguous_billing_tombstone_single_count(),
+        "t25_r4_p1_2_max_rows_partial_canary": test_25_r4_p1_2_max_rows_partial_canary_isolation(),
+        "t26_r5_p0_1_multi_shard_same_track_resume": test_26_r5_p0_1_multi_shard_same_track_resume(),
+        "t27_r5_p1_1_iterative_redaction_and_post200_guard": test_27_r5_p1_1_iterative_redaction_and_post200_guard(),
+        "t28_r5_p1_2_canary_over_verified_preserves_status": test_28_r5_p1_2_canary_over_verified_preserves_status(),
+        "t29_r5_p1_3_non_lean_rerun_preserves_victory_audit": test_29_r5_p1_3_non_lean_rerun_preserves_victory_audit(),
+        "t30_r7_token_caps_and_canary_quality_gate": test_30_r7_token_caps_and_canary_quality_gate(),
     }
     report = {
         "schema_version": "meta_wave2_r5_verify.v1",
