@@ -51,6 +51,7 @@ DEFAULT_MAX_EVENTS_PER_SEC = 5.0
 # Prefix regex used strictly for defensive redaction (matches real keys >= 10 chars,
 # never touches placeholder strings like `wc-...` in documentation).
 _KEY_PATTERN = re.compile(r"\bwc(?:eu)?(?:_ag_|-)[A-Za-z0-9_-]{6,}")
+_META_KEY_PATTERN = re.compile(r"(?i)\bLLM\|[A-Za-z0-9|_-]{4,}")
 _BEARER_PATTERN = re.compile(r"(?i)(Authorization\s*:\s*Bearer\s+)(\S+)")
 
 # Verified from whitecircle/halo@competition (v1.3.0) human-docs/models.md & supported-matrix.md.
@@ -123,12 +124,23 @@ HALO_NON_CLAUDE_MODEL_FAMILIES: tuple[dict[str, Any], ...] = (
 
 
 def _redact(text: str, secret: str | None = None) -> str:
-    """Scrub any White Circle key material or Bearer token from diagnostics."""
+    """Scrub any White Circle key material, Meta LLM| key, or Bearer token from diagnostics."""
     out = text
     if secret:
         out = out.replace(secret, "[REDACTED_WHITECIRCLE_KEY]")
     out = _BEARER_PATTERN.sub(r"\1[REDACTED_WHITECIRCLE_KEY]", out)
+    out = _META_KEY_PATTERN.sub("[REDACTED_META_KEY]", out)
     return _KEY_PATTERN.sub("[REDACTED_WHITECIRCLE_KEY]", out)
+
+
+_META_KEY_PREFIX_RE = re.compile(r"^[\s\u200b\ufeff\x00]*LLM\|", re.IGNORECASE)
+_KEY_STRIP_CHARS = " \t\r\n\v\f\ufeff\u200b\x00"
+
+
+def _assert_not_meta_key(api_key: str) -> None:
+    """R7 P1-2 + R8 P2: Strict secret-domain isolation — reject Meta Model API credentials (`LLM|...`) after BOM/NUL/ZWSP normalization."""
+    if _META_KEY_PREFIX_RE.match(api_key):
+        raise ValueError("META_KEY_REJECTED_FOR_HALO_CLIENT")
 
 
 def _infer_region_from_key(api_key: str) -> str | None:
@@ -141,18 +153,20 @@ def _infer_region_from_key(api_key: str) -> str | None:
 
 
 def _parse_key_text(raw: str, source_label: str) -> str:
-    """Extract API key from utf-8-sig decoded key file content."""
-    cleaned = raw.lstrip("\ufeff")
+    """Extract API key from utf-8-sig decoded key file content (BOM/ZWSP/NUL-normalized before LLM| check)."""
+    cleaned = raw.lstrip("\ufeff\u200b\x00")
     for line in cleaned.splitlines():
-        val = line.strip()
+        val = line.strip(_KEY_STRIP_CHARS)
         if not val or val.startswith("#"):
             continue
+        _assert_not_meta_key(val)
         if "=" in val and not val.startswith(("wc-", "wceu-", "wc_ag_", "wceu_ag_")):
             _, rhs = val.split("=", 1)
-            val = rhs.strip().strip('"').strip("'")
+            val = rhs.strip(_KEY_STRIP_CHARS).strip('"').strip("'").strip(_KEY_STRIP_CHARS)
         if val:
-            if any(ch.isspace() for ch in val):
-                raise RuntimeError(f"White Circle key file contains invalid whitespace: {source_label}")
+            _assert_not_meta_key(val)
+            if any(ch.isspace() or ch in ("\ufeff", "\u200b", "\x00") for ch in val):
+                raise RuntimeError(f"White Circle key file contains invalid whitespace/control char: {source_label}")
             return val
     raise RuntimeError(f"White Circle key file is empty: {source_label}")
 
@@ -237,6 +251,7 @@ def load_key_in_memory(key_file: str | Path | None = None) -> tuple[str, str, in
     for env_name in ("WHITECIRCLE_API_KEY", "HALO_API_KEY"):
         env_key = os.environ.get(env_name, "").strip()
         if env_key:
+            _assert_not_meta_key(env_key)
             return env_key, f"env:{env_name}", None
 
     raise FileNotFoundError(
@@ -382,6 +397,8 @@ class HaloClient:
         self,
         key_file: str | Path | None = None,
         *,
+        api_key: str | None = None,
+        key_source: str | None = None,
         region: str | None = None,
         base_url: str | None = None,
         environment_id: str | None = None,
@@ -389,7 +406,14 @@ class HaloClient:
         max_events_per_sec: float = DEFAULT_MAX_EVENTS_PER_SEC,
     ) -> None:
         self._timeout = float(timeout)
-        self._api_key, self.key_source, self.key_file_mode = load_key_in_memory(key_file)
+        if api_key is not None:
+            src_label = (key_source or "explicit:api_key").strip() or "explicit:api_key"
+            self._api_key = _parse_key_text(api_key, src_label)
+            self.key_source = src_label
+            self.key_file_mode = None
+        else:
+            self._api_key, self.key_source, self.key_file_mode = load_key_in_memory(key_file)
+        _assert_not_meta_key(self._api_key)
         resolved_region = (
             (region or "").strip().lower()
             or os.environ.get("WHITECIRCLE_REGION", "").strip().lower()
@@ -440,6 +464,7 @@ class HaloClient:
         )
 
     def _headers(self, *, has_body: bool) -> dict[str, str]:
+        _assert_not_meta_key(self._api_key)
         headers = {
             "Authorization": f"Bearer {self._api_key}",
             API_VERSION_HEADER: API_VERSION,
@@ -530,10 +555,21 @@ class HaloClient:
         budget_usd: float = DEFAULT_PROMO_BUDGET_USD,
         period: int = 30,
     ) -> tuple[int, dict[str, Any], float]:
-        """Compute exact integer micro-USD spent vs remaining promo credit pool."""
+        """Compute exact integer micro-USD spent vs remaining promo credit pool (fail-closed on malformed payloads)."""
         status, data, elapsed_ms = self.usage(period=period)
         budget_micros = int(round(float(budget_usd) * 1_000_000))
-        spent_micros = int(data.get("total_micros", 0)) if isinstance(data, dict) else 0
+        if not isinstance(data, dict) or "total_micros" not in data:
+            raise HaloAPIError(
+                status,
+                "Malformed GET /api/usage payload: missing integer 'total_micros' field.",
+            )
+        raw_total = data["total_micros"]
+        if isinstance(raw_total, bool) or not isinstance(raw_total, int) or raw_total < 0:
+            raise HaloAPIError(
+                status,
+                f"Malformed GET /api/usage payload: invalid 'total_micros' value ({type(raw_total).__name__}).",
+            )
+        spent_micros = raw_total
         remaining_micros = budget_micros - spent_micros
         summary = {
             "budget_usd": round(budget_micros / 1_000_000.0, 6),
@@ -575,6 +611,61 @@ class HaloClient:
         params = {"environment_id": environment_id, "state": state}
         status, data, elapsed_ms, _ = self.request_json("GET", "/api/condition/list", params=params)
         return status, list(data) if isinstance(data, list) else [], elapsed_ms
+
+    def create_policy(
+        self,
+        *,
+        name: str,
+        rules: Sequence[Mapping[str, Any]],
+        content_type: str = "any",
+        applies_to: str = "output",
+        mode: str = "prod",
+    ) -> tuple[int, dict[str, Any], float]:
+        """POST /api/policy/create (White Circle policy management API; $0.00 inference spend)."""
+        payload = {
+            "name": name,
+            "rules": [dict(r) for r in rules],
+            "content_type": content_type,
+            "applies_to": applies_to,
+            "mode": mode,
+        }
+        status, data, elapsed_ms, _ = self.request_json("POST", "/api/policy/create", payload=payload)
+        return status, data if isinstance(data, dict) else {}, elapsed_ms
+
+    def create_condition(
+        self,
+        *,
+        name: str,
+        environment_ids: Sequence[str],
+        policy_ids: Sequence[str],
+    ) -> tuple[int, dict[str, Any], float]:
+        """POST /api/condition/create (White Circle condition management API; $0.00 inference spend)."""
+        payload = {
+            "name": name,
+            "environment_ids": list(environment_ids),
+            "policy_ids": list(policy_ids),
+        }
+        status, data, elapsed_ms, _ = self.request_json("POST", "/api/condition/create", payload=payload)
+        return status, data if isinstance(data, dict) else {}, elapsed_ms
+
+    def update_condition(
+        self,
+        condition_id: str,
+        *,
+        environment_ids: Sequence[str] | None = None,
+        policy_ids: Sequence[str] | None = None,
+        name: str | None = None,
+    ) -> tuple[int, dict[str, Any], float]:
+        """POST /api/condition/update (White Circle condition management API; $0.00 inference spend)."""
+        payload: dict[str, Any] = {"id": condition_id}
+        if environment_ids is not None:
+            payload["environment_ids"] = list(environment_ids)
+        if policy_ids is not None:
+            payload["policy_ids"] = list(policy_ids)
+        if name is not None:
+            payload["name"] = name
+        status, data, elapsed_ms, _ = self.request_json("POST", "/api/condition/update", payload=payload)
+        return status, data if isinstance(data, dict) else {}, elapsed_ms
 
     def get_event(self, internal_event_id: str, *, include_shadow: bool | None = None) -> tuple[int, dict[str, Any], float]:
         """GET /api/event/{internal_event_id} (read-only)."""
@@ -890,6 +981,93 @@ def run_selftest() -> dict[str, Any]:
             and sym_rejected,
             "utf-8-sig byte BOM read, mode 0o600 verified, symlink rejected via O_NOFOLLOW",
         )
+
+    # 9. R6 P1-2 + P2-4: In-memory api_key bypasses chabi/halo.txt & credit_summary fails closed on malformed total_micros
+    inmem_client = HaloClient(api_key="wc-fake-inmem-selftest-0001", key_source="env:WHITECIRCLE_API_KEY")
+    bad_payloads: list[Any] = [{}, {"total_micros": None}, {"total_micros": True}, {"total_micros": -1}, {"total_micros": "12"}, []]
+    bad_rejected = 0
+    for bad_p in bad_payloads:
+        inmem_client.usage = lambda *, period=30, from_date=None, to_date=None, _p=bad_p: (200, _p, 1.0)  # type: ignore[method-assign]
+        try:
+            inmem_client.credit_summary()
+        except HaloAPIError:
+            bad_rejected += 1
+    inmem_client.usage = lambda *, period=30, from_date=None, to_date=None: (200, {"total_micros": 125_000}, 1.0)  # type: ignore[method-assign]
+    ok_st, ok_sum, _ = inmem_client.credit_summary()
+    _rec(
+        "inmem_key_and_credit_summary_failclosed",
+        inmem_client.key_source == "env:WHITECIRCLE_API_KEY"
+        and inmem_client.key_file_mode is None
+        and bad_rejected == len(bad_payloads)
+        and ok_st == 200
+        and ok_sum["spent_micros"] == 125_000
+        and ok_sum["remaining_micros"] == 499_875_000,
+        f"bad_rejected={bad_rejected}/{len(bad_payloads)}, key_source={inmem_client.key_source}",
+    )
+
+    # 10. R7 P1-2: Strict secret-domain isolation — LLM| Meta keys rejected fail-closed with 0 HTTP calls
+    meta_rej_init = False
+    meta_rej_region = False
+    meta_rej_file = False
+    meta_rej_req = False
+    http_attempts = 0
+    orig_urlopen = urllib.request.urlopen
+
+    def _forbidden_urlopen(*args: Any, **kwargs: Any) -> Any:
+        nonlocal http_attempts
+        http_attempts += 1
+        raise RuntimeError("UNEXPECTED_HTTP_CALL_FOR_META_KEY")
+
+    urllib.request.urlopen = _forbidden_urlopen  # type: ignore[assignment]
+    try:
+        try:
+            HaloClient(api_key="LLM|synthetic-meta-test-0001")
+        except ValueError as exc:
+            meta_rej_init = str(exc) == "META_KEY_REJECTED_FOR_HALO_CLIENT"
+        try:
+            HaloClient(api_key="LLM|synthetic-meta-test-0002", region="us", base_url="https://us.whitecircle.com")
+        except ValueError as exc:
+            meta_rej_region = str(exc) == "META_KEY_REJECTED_FOR_HALO_CLIENT"
+        with tempfile.TemporaryDirectory() as tmp_meta_dir:
+            meta_p = Path(tmp_meta_dir) / "fake_meta.txt"
+            meta_p.write_text("LLM|synthetic-meta-file-0003\n", encoding="utf-8")
+            os.chmod(meta_p, 0o600)
+            try:
+                load_key_in_memory(meta_p)
+            except ValueError as exc:
+                meta_rej_file = str(exc) == "META_KEY_REJECTED_FOR_HALO_CLIENT"
+        c_mut = HaloClient(api_key="wc-fake-inmem-selftest-0002", key_source="env:WHITECIRCLE_API_KEY")
+        c_mut._api_key = " \ufeffLLM|synthetic-mutated-0004"
+        try:
+            c_mut.request_json("GET", "/api/usage")
+        except ValueError as exc:
+            meta_rej_req = str(exc) == "META_KEY_REJECTED_FOR_HALO_CLIENT"
+        exotic_meta_samples = (
+            " \ufeffLLM|synthetic-ws-bom-0005",
+            "\x00LLM|synthetic-nul-0006",
+            "\u200bLLM|synthetic-zwsp-0007",
+            "API_KEY=\ufeffLLM|synthetic-eq-bom-0008",
+            'API_KEY="\ufeffLLM|synthetic-q-eq-bom-0009"',
+        )
+        exotic_rejected = 0
+        for bad_sample in exotic_meta_samples:
+            try:
+                HaloClient(api_key=bad_sample, region="us")
+            except ValueError as exc:
+                if str(exc) == "META_KEY_REJECTED_FOR_HALO_CLIENT":
+                    exotic_rejected += 1
+    finally:
+        urllib.request.urlopen = orig_urlopen  # type: ignore[assignment]
+    _rec(
+        "meta_key_domain_isolation",
+        meta_rej_init
+        and meta_rej_region
+        and meta_rej_file
+        and meta_rej_req
+        and exotic_rejected == len(exotic_meta_samples)
+        and http_attempts == 0,
+        f"init={meta_rej_init}, region={meta_rej_region}, file={meta_rej_file}, req={meta_rej_req}, exotic={exotic_rejected}/{len(exotic_meta_samples)}, http={http_attempts}",
+    )
 
     all_passed = all(c["ok"] for c in checks)
     return {

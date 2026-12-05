@@ -1,25 +1,30 @@
-# Mission: Blinded External CLI R1 Audit of `EXP-META-SAM31-FIREWALL-SCALE` (`studies/meta_sam31_firewall_scale/`)
+# Blinded Tier-P1 Pareto Pre-Spend Audit — Meta API Wave-2 Batch Synthesizer (`$26.92 <= $28.00` Cap)
 
-Load `[REDACTED_SECRET:unix_home_path]/.gemini/config/plugins/aletheia-research/profiles/council-router.md` first (bounded read `<=120L`).
-Run an independent, adversarial, blinded R1 audit of `[REDACTED_SECRET:unix_home_path]/Projects/expedition/studies/meta_sam31_firewall_scale/` via **`scripts/ext_worker_run.py`** using **`hermes`** (`tencent/hy4`, flat-rate Tier-1 sub, `$0` cloud credits; fallback `qwen` `qwen4-max` or `vibe` `mistral-large-4-0`; **ZERO Claude `H4`**!).
+You are `@council-router` (`$HOME/.gemini/config/plugins/aletheia-research/profiles/council-router.md`).
+Follow **SOP-11**, **H4 (ZERO Claude — ML/safety/synthesis domain!)**, and **Zero-Waste Pareto Model Selection** (`scripts/select_pareto_model.py`).
 
-## Exact Procedure (`SOP-11` Clean-Prompt & Snapshot Discipline)
-1. Stage an isolated read-only snapshot at `[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/meta_scale_audit/r1/` (`chmod -R u+w` any prior dir first; include all `.py`, `.json`, `.jsonl` or bounded/manifest samples if huge—actually include all study files up to reasonable size and check `du -sh` first so snapshot is clean and complete, zero secrets!).
-2. Construct a **100% clean, neutral, blinded adversarial audit prompt** (ZERO model/vendor/tier/CLI names, ZERO hints to pass!):
-   - Audit `firewall_core.py`, `verify_meta_firewall_scale.py`, `test_*.py`, `STAGE1_VERDICT.json`, `STAGE1_REPORT.md`, `API_SPEND_RECEIPT.json`, `SHA256SUMS`, HALO `EnvironmentBase` harness, and `ft-meta` train/eval JSONL splits (`490`/`114` zero-overlap check).
-   - Specifically hunt for:
-     - Any hardcoded API spend or un-reconciled token/usage math in `API_SPEND_RECEIPT.json`,
-     - Any silent resampling of failed VLM/SAM calls, cherry-picking, or prompt framing leakage in Arm A (`540` scenes) or Arm C (`64` scenes),
-     - Exactness & non-vacuity of chiral `3^t` temporal swap hash (`72/72` catch, `0/72` FPR, `36/36` transpositions vs `0/36` commutative null), TV hysteresis (`0` vs `360`), and blind zero-oracle Arm C (`Girih Z[phi]`, `Sona gcd(m,n)`, `hist0ria W02/W04`),
-     - Strict `verify_meta_firewall_scale.py` hardening: zero bare `assert`s, strict JSON (`object_pairs_hook`/`allow_nan=False`/`type(x) is int`), dynamic kill gates (`12/12`), non-tautological R5 controls (`16/16`), zero train/eval leakage in `1,812` `ft-meta` rows, and zero secret/host-path leaks.
-   - Require explicit `VERDICT: PASS` or `VERDICT: FAIL` with `P0 | P1 | P2` counts and file:line evidence.
-3. Also independently run host verification gates (`3x -I` bit-identical on `verify_meta_firewall_scale.py` + `test_*.py`, `mutate --guards require` on `firewall_core.py` & `verify_meta_firewall_scale.py`, `audit-check --safety-scan --include-host-hygiene --strict-ancestors`, `sha256sum -c SHA256SUMS`).
-4. Write the full verbatim R1 report to `[REDACTED_SECRET:unix_home_path]/Projects/expedition/verification/reports/AUDIT_META_FIREWALL_SCALE_R1.md`.
-5. Delete `[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/meta_scale_audit/r1/` and `rmdir` parent post-verdict per SOP-11.
+## Scope (Target: `$0.00` spend during audit — NEVER run `--live`, NEVER read `chabi/*`!)
+- Directory: `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/meta_wave2_synth/` (`run_meta_wave2.py`, `test_meta_wave2.py`, `staged/` manifests & sample shards)
+- Receipt: `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/META_WAVE2_BUILD_RECEIPT.md`
 
-## Hard Rules
-- **ZERO Claude (`H4`). ZERO edits** to `studies/meta_sam31_firewall_scale/` or `verification/AUDIT_LOG.md`. **ZERO Meta API calls / ZERO GPU.**
-- Keep `@council-router` context `<200K`.
-
-## Handoff
-In your final turn, call `post_message` (`<=8` lines, `<=1,500` bytes, addressing `@coordinator`, tag `[done]`, report path + `sha256sum`, auditor CLI/model, verdict `PASS`/`FAIL`, `P0|P1|P2` counts, host gate status, and top findings if any) AND `swarm_wait` in the same turn.
+## Mandatory Execution Steps
+1. **Pareto Model Selection (`H4` 0-Claude, Tier-P1 Workhorses):**
+   - Run `python3 -I -B $HOME/.gemini/config/plugins/aletheia-research/scripts/select_pareto_model.py --task audit --domain rl --private` to verify active Tier-P1 pair.
+   - Use 2 distinct non-Claude Tier-P1 families via `scripts/ext_worker_run.py` (fail-closed `rc=2`):
+     - **Auditor 1:** `hermes` (`deepseek/deepseek-v4.1-flash-1017`, read-only snapshot)
+     - **Auditor 2:** `vibe` (`mistral-large-4-0`, RO `--thinking low --enabled-tools read_file --max-turns 35 --time-limit 360`, parallel `read_file`-only, `0` bash)
+   - Remember **Clean-Prompt Rule:** ZERO model/vendor/tier/CLI names inside auditor prompts!
+2. **Stage Blinded Snapshot (`$HOME/.cache/aletheia-snaps/meta_wave2_r1_audit/`):**
+   - Copy `run_meta_wave2.py`, `test_meta_wave2.py`, `META_WAVE2_BUILD_RECEIPT.md`, `staged/SHA256SUMS`, and representative sample JSONL lines (redacted/compact — 0 secrets, 0 `chabi` files!) into a clean read-only snapshot (`chmod -R a-w`).
+   - Run independent host checks (`$0`): `3x -I -B` `test_meta_wave2.py`, `3x -I -B` `run_meta_wave2.py --dry-run`, `aletheia audit-check [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/meta_wave2_synth --safety-scan --include-host-hygiene`.
+3. **Adversarial Pre-Spend Audit Focus (Ask Both Blinded Auditors to Hunt P0/P1 Bugs):**
+   - **Double-spend / retry / resume bugs:** Could a partial failure, timeout, Ctrl-C, or shard drift cause `state.json` to re-upload or double-submit an already-billed Meta `/v1/batches` job? Are atomic writes (`fsync` + `os.replace`) used BEFORE/AFTER every POST?
+   - **Budget-cap bypasses:** Is worst-case cost computed via exact `Fraction` on real token counts + `max_completion_tokens` + real model prices (including reasoning/cached/system tokens and 0% batch discount)? Could a malformed JSONL line, huge prompt, or wrong model slug (`*-contributor`!) slip past the cap?
+   - **API schema / live-crash bugs:** Does the batch JSONL format (`custom_id`, `method: POST`, `url: /v1/chat/completions`, `body` fields like `max_tokens` vs `max_completion_tokens`, `model` slugs, file upload multipart encoding, `completion_window`) strictly match `api.meta.ai/v1/batches` so we don't burn `$27` on malformed requests or empty completions?
+   - **Secret & SSRF safety:** Could `chabi/meta.txt` leak into logs, exceptions, tracebacks, `state.json`, HTTP redirects, or non-`api.meta.ai` hosts? Check whitespace/BOM/symlink/`O_NOFOLLOW` handling.
+   - **Data & verifier integrity:** Are Track A prompts strictly defensive (zero harmful content generation), and does Track B's Lean `4.36.0` `leanchecker --fresh` filter block `sorry`/`axiom`/`native_decide`/`ofReduceBool` spoofs?
+4. **Cleanup & Verdict Report (`SOP-11`, `SOP-17`):**
+   - Remove `$HOME/.cache/aletheia-snaps/meta_wave2_r1_audit/` cleanly (`chmod -R u+w`, `rm -rf`, verify `SNAP_GONE=1`).
+   - Write full report to `[REDACTED_SECRET:unix_home_path]/Projects/expedition/verification/reports/AUDIT_META_WAVE2_R1_DEC05.md` and append a compact verdict entry to `[REDACTED_SECRET:unix_home_path]/Projects/expedition/verification/AUDIT_LOG.md`.
+   - Classify strictly as **`CLEAR_FOR_LIVE_SPEND`** (iff `0 P0 | 0 P1`) or **`BLOCK_SPEND`** (with exact P0/P1 file:line list).
+   - Post `<=8L / <=1,500 B` `[done]` message via `post_message` with exact verdict, counts, SHA-256 of report, and `SNAP_GONE=1`, then immediately call `swarm_wait`. Zero `tool_calls=[]`!
