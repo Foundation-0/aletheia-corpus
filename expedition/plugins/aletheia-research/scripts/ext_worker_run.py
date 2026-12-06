@@ -8,10 +8,11 @@
 * Enforces the SOP-11 CLI/pricing routing guard (`rc=2`: `qwen4-max` ONLY on
   `qwen`, `opencode-go` strictly 1st GLM / 2nd off-peak `deepseek-v4.1-flash`,
   retired `gpt-*-luna` / deprecated `glm-5.2` / training contributors /
-  `commandcode` latency-markup traps & DeepSeek 2x peak windows blocked) AND the
-  No-Claude-on-ML/RL/Quant/Inference guard (H4, `rc=3`, shared policy in
-  `hooks/hygiene_policy.json`, enforced across ALL CLIs whenever `cli == "claude"`
-  or `"claude"` appears in `--model`) fail-closed BEFORE spawning.
+  `commandcode` latency-markup traps, DeepSeek 2x peak windows, and Anthropic or
+  opaque `adaptive` models on `devin` blocked) AND the No-Claude-on-ML/RL/Quant/
+  Inference guard (H4, `rc=3`, shared policy in `hooks/hygiene_policy.json`,
+  enforced across ALL CLIs whenever `cli == "claude"` or Anthropic markers
+  appear in `--model`) fail-closed BEFORE spawning.
 * Streams ALL raw worker output to `--log` (stdout stays clean).
 * Uses the narrowest headless approval mode each CLI offers (no blanket bypass
   flags for muse/hermes/commandcode; muse keeps its OS sandbox).
@@ -28,6 +29,7 @@ from datetime import datetime, timezone
 import hashlib
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -37,23 +39,36 @@ from typing import Any
 
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PLUGIN_ROOT / "hooks"))
+RO_DEVIN_CONFIG = str(PLUGIN_ROOT / "data" / "devin_ro_config.json")
 
 MAX_LINES = 18
 MAX_BYTES = 1800
 LINE_COLS = 160
 MAX_PROMPT_ARGV = 120_000
-CLIS = ("qwen", "claude", "vibe", "muse", "opencode", "hermes", "commandcode")
+CLIS = ("qwen", "claude", "vibe", "muse", "opencode", "hermes", "commandcode", "devin")
 DEFAULT_MODELS = {
     "qwen": "qwen4-max",
     "claude": "claude-opus-5-5",
     "opencode": "opencode-go/glm-5.3",
     "vibe": "mistral-large-4-0",
+    "devin": "fusion-gpt-6-2-astra-high-sidekick-swe-2-1-medium",
 }
 OPENCODE_GO_GLM_ALLOWED = frozenset({"opencode-go/glm-5.3", "opencode-go/glm-5.3-flash"})
 OPENCODE_GO_DEEPSEEK_OFFPEAK = frozenset({"opencode-go/deepseek-v4.1-flash"})
-RETIRED_MODELS = ("gpt-6-luna", "gpt-5.6-luna")
+RETIRED_MODELS = ("gpt-6-luna", "gpt-5.6-luna", "gpt-5-6-luna")
+RETIRED_LUNA_RE = re.compile(r"gpt-[a-z0-9._-]*-luna\b")
+ANTHROPIC_MODEL_MARKERS = ("claude", "opus", "sonnet", "haiku", "fable")
+DEVIN_OPAQUE_AUTO_MODELS = ("adaptive",)
 COMMANDCODE_MARKUP_MARKERS = ("-ultrafast", "-ultraspeed", "-fast", "max-prime", "highspeed", "flashx")
 NON_ZDR_TRAIN_MARKERS = ("contributor", "iceman")
+
+
+def resolve_model(cli: str, model: str) -> str:
+    """Resolve empty defaults and safe Devin `fusion` alias before guards/spawn."""
+    m = (model or "").strip() or DEFAULT_MODELS.get(cli, "")
+    if cli == "devin" and m.lower() == "fusion":
+        return DEFAULT_MODELS["devin"]
+    return m
 
 
 def _is_deepseek_peak_utc(now_utc: datetime | None = None) -> bool:
@@ -76,12 +91,18 @@ def routing_guard(cli: str, model: str, *, now_utc: datetime | None = None) -> s
             f"[ROUTING-GUARD] qwen4-max is ONLY permitted on --cli qwen (got --cli {cli}). "
             f"Use --cli qwen --model qwen4-max or pick a native model for {cli}."
         )
-    if any(tok in m_low for tok in RETIRED_MODELS):
+    if any(tok in m_low for tok in RETIRED_MODELS) or RETIRED_LUNA_RE.search(m_low):
         return (
             f"[ROUTING-GUARD] {m} is retired (poor cost/quality & no ZDR). "
             f"Use --cli claude --model claude-sonnet-5-5 (non-ML), --cli vibe --model mistral-large-4-0, "
             f"or --cli opencode --model opencode-go/glm-5.3."
         )
+    if cli == "devin":
+        if any(tok in m_low for tok in ANTHROPIC_MODEL_MARKERS) or base in DEVIN_OPAQUE_AUTO_MODELS:
+            return (
+                f"[ROUTING-GUARD] {m} is blocked on --cli devin (H4 / native-CLI rule: zero Claude/Anthropic or "
+                f"opaque adaptive routing on devin; use --cli claude for non-RL only, or devin fusion/gpt-6-2-astra/swe-2-1/swe-2-flash)."
+            )
     if base.startswith("opencode-go/"):
         if cli != "opencode":
             return f"[ROUTING-GUARD] opencode-go/* models require --cli opencode (got --cli {cli})."
@@ -147,7 +168,7 @@ def build_argv(
     thinking: str = "",
     read_only: bool = False,
 ) -> list[str]:
-    m = (model or "").strip() or DEFAULT_MODELS.get(cli, "")
+    m = resolve_model(cli, model)
     route_err = routing_guard(cli, m)
     if route_err:
         raise ValueError(route_err)
@@ -191,12 +212,49 @@ def build_argv(
     if cli == "commandcode":
         return ["commandcode", "--permission-mode", "accept-edits", "--trust", "--no-session", "--max-turns", "48", "--output-format", "json"] + (
             ["-m", m] if m else []) + ["-p", prompt_text]
+    if cli == "devin":
+        perm_args = (
+            ["--permission-mode", "normal", "--config", RO_DEVIN_CONFIG]
+            if read_only
+            else ["--permission-mode", "dangerous"]
+        )
+        return [
+            "devin", "-p",
+            "--prompt-file", prompt_path,
+            "--respect-workspace-trust", "false",
+            "--process-model", "in-process",
+            "--verbosity", "0",
+            *perm_args,
+        ] + (["--model", m] if m else [])
     raise ValueError(f"unsupported cli {cli!r}")
+
+
+def devin_auth_check() -> str | None:
+    """Fail-closed pre-flight auth check for Devin CLI (prevents interactive login RC=124 hang)."""
+    try:
+        cp = subprocess.run(
+            ["devin", "auth", "status", "--process-model", "in-process"],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+    except FileNotFoundError:
+        return "[ext_worker_run] ERROR devin binary not found on PATH; cannot verify auth."
+    except subprocess.TimeoutExpired:
+        return "[ext_worker_run] ERROR devin auth status timed out (15s); failing closed."
+    except OSError as exc:
+        return f"[ext_worker_run] ERROR devin auth status failed ({exc.strerror})."
+    out = (cp.stdout or "") + "\n" + (cp.stderr or "")
+    if cp.returncode != 0 or "Not logged in" in out or "Logged in" not in out:
+        return "[ext_worker_run] ERROR devin not authenticated; run `devin auth login` first (fail-closed)."
+    return None
 
 
 def h4_check(cli: str, prompt_text: str, scope: str, model: str = "") -> str | None:
     """Fail-closed No-Claude-on-ML guard across ALL CLIs. Returns a block message or None."""
-    if cli != "claude" and "claude" not in (model or "").lower():
+    m_low = (model or "").lower()
+    if cli != "claude" and not any(tok in m_low for tok in ANTHROPIC_MODEL_MARKERS):
         return None
     try:
         import hygiene_core as hc
@@ -230,7 +288,19 @@ def _result_from_log(log_path: str) -> list[str]:
             val = obj.get(key)
             if isinstance(val, str) and val.strip() and (obj.get("type") in (None, "result", "final", "assistant") or key == "result"):
                 return val.strip().splitlines()
-    plain = [ln for ln in lines if ln.strip() and not ln.lstrip().startswith("{")]
+    plain: list[str] = []
+    for ln in lines:
+        s = ln.strip()
+        if not s:
+            continue
+        if s.startswith("{"):
+            try:
+                obj = json.loads(s)
+                if isinstance(obj, dict) and any(k in obj for k in ("type", "session_id", "event", "role")):
+                    continue
+            except ValueError:
+                pass
+        plain.append(ln)
     return plain[-8:] if plain else ["(no final result found in log)"]
 
 
@@ -318,7 +388,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--dry-run", action="store_true")
     ns = ap.parse_args(argv)
 
-    effective_model = (ns.model or "").strip() or DEFAULT_MODELS.get(ns.cli, "")
+    effective_model = resolve_model(ns.cli, ns.model)
     route_err = routing_guard(ns.cli, effective_model)
     if route_err:
         print(route_err)
@@ -369,6 +439,15 @@ def main(argv: list[str] | None = None) -> int:
         ]
         print(bounded_summary(header, [" ".join(shown)]))
         return 0
+
+    if ns.cli == "devin":
+        if ns.read_only and not os.path.isfile(RO_DEVIN_CONFIG):
+            print(f"[ext_worker_run] ERROR missing Devin RO config: {_short(RO_DEVIN_CONFIG)}")
+            return 2
+        auth_err = devin_auth_check()
+        if auth_err:
+            print(auth_err)
+            return 2
 
     os.makedirs(os.path.dirname(log_path) or ".", exist_ok=True)
     env = dict(os.environ)

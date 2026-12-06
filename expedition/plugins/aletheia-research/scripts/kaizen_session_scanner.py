@@ -106,11 +106,11 @@ _BRIEF_LEAK_NEG_RIGHT_RE = re.compile(
     re.IGNORECASE,
 )
 _BRIEF_LEAK_SCRUB_LINE_RE = re.compile(
-    r"(?:\bredactions?\b|\bredacted\b|\bSECRET_SCRUB_RECEIPT\b)",
+    r"(?:\bredactions?\b|\bredacted\b|\bSECRET_SCRUB_RECEIPT\b|\bunchanged\s+historical\b)",
     re.IGNORECASE,
 )
 _BRIEF_LEAK_ZERO_REM_RE = re.compile(
-    r"(?:\b0\s+live_secrets_remaining\b|\blive_secrets_remaining\s*[=:]\s*0(?![0-9])|\b0\s+leaks?\b)",
+    r"(?:\b0\s+live_secrets_remaining\b|\blive_secrets_remaining\s*[=:]\s*0(?![0-9])|\b0\s+leaks?\b|\b0\s+new\s+findings\b)",
     re.IGNORECASE,
 )
 
@@ -617,7 +617,7 @@ _K05_INTERPOSE_MARK_RE = re.compile(
     re.IGNORECASE,
 )
 _NON_INGEST_BRIEF_RE = re.compile(
-    r"(?:profiles/(?:council-router|verifier|shipper|engineer|kaizen-optimizer)\.md|"
+    r"(?:profiles/(?:council-router|verifier|shipper|engineer|kaizen-optimizer|kaizen-weaver|cartographer|corpus-compiler|probe|scout|thin-worker)\.md|"
     r"Disjoint\s+External\b|Delta-\d+\s+Audit\b)",
     re.IGNORECASE,
 )
@@ -8468,6 +8468,43 @@ def run_self_test() -> dict[str, Any]:
             f"Cycle-61 glob/multi-round/negation isolation failed: {c61_scan['cursor']} {c61_k03_pats} {c61_multi}",
         )
 
+        # 2ao. Cycle-67 auto-discovery helper, historical zero-new-findings K-03 scrub, and kaizen-weaver non-ingest filter
+        c67_text = "unchanged historical 385 unix_home_path (<=6907) & 30 safety (<=6453), 0 new findings, 0 secrets."
+        c67_brief = "Load profiles/kaizen-weaver.md and portal ingest new receipts."
+        _require(
+            _has_brief_leak(c67_text, is_brief_msg=False) is False
+            and _has_brief_leak("redacted 5 unix_home_path; 1 live_secrets_remaining", is_brief_msg=False) is True
+            and _NON_INGEST_BRIEF_RE.search(c67_brief) is not None,
+            "SELF_TEST_FAILED",
+            "Cycle-67 historical zero-new-findings or kaizen-weaver filter failed",
+        )
+        c67_brain = tmp / "c67_brain"
+        c67_sw = c67_brain / "conv_coord_001" / ".system_generated" / "swarm"
+        c67_logs = c67_brain / "conv_coord_001" / ".system_generated" / "logs"
+        c67_sw.mkdir(parents=True)
+        c67_logs.mkdir(parents=True)
+        c67_b = c67_sw / "board.jsonl"
+        c67_m = c67_sw / "members.json"
+        c67_t = c67_logs / "transcript.jsonl"
+        c67_b.write_text('{"seq": 1, "agent": "coordinator", "text": "ok"}\n', encoding="utf-8")
+        c67_m.write_text('{"members": {}}\n', encoding="utf-8")
+        c67_t.write_text('{"step_index": 1, "type": "PLANNER_RESPONSE"}\n', encoding="utf-8")
+        c67_exp = tmp / "c67_exp"
+        (c67_exp / "verification" / "reports").mkdir(parents=True)
+        c67_plug = tmp / "c67_plug"
+        (c67_plug / "rules").mkdir(parents=True)
+        (c67_plug / "rules" / "AGENTS.md").write_text("# agents\n", encoding="utf-8")
+        c67_disc = _discover_live_paths(brain_root=c67_brain, expedition_root=c67_exp, plugin_root=c67_plug)
+        _require(
+            c67_disc["board_log"] == c67_b
+            and c67_disc["members_file"] == c67_m
+            and c67_disc["transcript"] == c67_t
+            and c67_disc["audit_dir"] == (c67_exp / "verification" / "reports")
+            and c67_disc["agents_md"] == (c67_plug / "rules" / "AGENTS.md"),
+            "SELF_TEST_FAILED",
+            f"Cycle-67 _discover_live_paths mismatch: {c67_disc}",
+        )
+
         # 3. Synthetic detection of ALL K-01..K-06
         members_path.write_text(
             json.dumps(
@@ -8771,16 +8808,75 @@ class _KaizenArgumentParser(argparse.ArgumentParser):
         raise KaizenScannerError("INVALID_CLI_ARGS", message)
 
 
+_AUTO_SENTINEL = "__AUTO__"
+
+
+def _discover_live_paths(
+    *,
+    brain_root: Path | None = None,
+    expedition_root: Path | None = None,
+    plugin_root: Path | None = None,
+) -> dict[str, Path | None]:
+    """Resolve active swarm board, members.json, coordinator transcript, audit dir, and AGENTS.md."""
+    broot = brain_root if brain_root is not None else Path.home() / ".gemini" / "antigravity-cli" / "brain"
+    eroot = expedition_root if expedition_root is not None else Path.home() / "Projects" / "expedition"
+    proot = plugin_root if plugin_root is not None else Path(__file__).resolve().parent.parent
+
+    best_mtime = -1.0
+    best_swarm: Path | None = None
+    best_conv: Path | None = None
+    if broot.is_dir():
+        try:
+            with os.scandir(broot) as it:
+                for entry in it:
+                    if not entry.is_dir(follow_symlinks=False):
+                        continue
+                    conv_dir = Path(entry.path)
+                    sw = conv_dir / ".system_generated" / "swarm"
+                    bf = sw / "board.jsonl"
+                    if not bf.is_file():
+                        continue
+                    try:
+                        mt = bf.stat(follow_symlinks=False).st_mtime
+                    except OSError:
+                        continue
+                    if mt > best_mtime:
+                        best_mtime = mt
+                        best_swarm = sw
+                        best_conv = conv_dir
+        except OSError:
+            pass
+
+    board_p = (best_swarm / "board.jsonl") if best_swarm is not None and (best_swarm / "board.jsonl").is_file() else None
+    members_p = (best_swarm / "members.json") if best_swarm is not None and (best_swarm / "members.json").is_file() else None
+    trans_p = (
+        best_conv / ".system_generated" / "logs" / "transcript.jsonl"
+        if best_conv is not None and (best_conv / ".system_generated" / "logs" / "transcript.jsonl").is_file()
+        else None
+    )
+    aud_cand = eroot / "verification" / "reports"
+    audit_p = aud_cand if aud_cand.is_dir() else None
+    agents_cand = proot / "rules" / "AGENTS.md"
+    agents_p = agents_cand if agents_cand.is_file() else None
+    return {
+        "board_log": board_p,
+        "members_file": members_p,
+        "transcript": trans_p,
+        "audit_dir": audit_p,
+        "agents_md": agents_p,
+    }
+
+
 def _build_parser() -> _KaizenArgumentParser:
     parser = _KaizenArgumentParser(
         description="Cursor-watermarked rolling-window Kaizen session scanner & fail-closed backup/rollback tool.",
         allow_abbrev=False,
     )
     parser.add_argument("--watermark-file", type=Path, help="Cursor watermark JSON file.")
-    parser.add_argument("--board-log", type=Path, help="Swarm board JSONL log path.")
-    parser.add_argument("--members-file", type=Path, help="Optional swarm members.json path.")
-    parser.add_argument("--transcript", type=Path, help="Session transcript JSONL path.")
-    parser.add_argument("--audit-dir", type=Path, help="Directory containing AUDIT-*.md reports.")
+    parser.add_argument("--board-log", nargs="?", const=_AUTO_SENTINEL, default=None, help="Swarm board JSONL log path (or omit path to auto-discover).")
+    parser.add_argument("--members-file", nargs="?", const=_AUTO_SENTINEL, default=None, help="Optional swarm members.json path (or omit path to auto-discover).")
+    parser.add_argument("--transcript", nargs="?", const=_AUTO_SENTINEL, default=None, help="Session transcript JSONL path (or omit path to auto-discover).")
+    parser.add_argument("--audit-dir", nargs="?", const=_AUTO_SENTINEL, default=None, help="Directory containing AUDIT-*.md reports (or omit path to auto-discover).")
     parser.add_argument(
         "--audit-glob",
         default=None,
@@ -8788,7 +8884,8 @@ def _build_parser() -> _KaizenArgumentParser:
     )
     parser.add_argument("--shm-dir", type=Path, help="Override shared-memory temp directory.")
     parser.add_argument("--snap-cache-dir", type=Path, help="Override snapshot cache directory.")
-    parser.add_argument("--agents-md", type=Path, help="Optional rules/AGENTS.md path to monitor < 24000 B budget headroom.")
+    parser.add_argument("--agents-md", nargs="?", const=_AUTO_SENTINEL, default=None, help="Optional rules/AGENTS.md path to monitor < 24000 B budget headroom.")
+    parser.add_argument("--auto", action="store_true", help="Auto-discover live swarm board, members.json, coordinator transcript, audit dir, and AGENTS.md.")
     parser.add_argument("--no-temp-scan", action="store_true", help="Skip K-06 temp directory scan.")
     parser.add_argument("--max-window", type=int, default=DEFAULT_MAX_WINDOW, help="Max items on cold start / window cap (0=unbounded).")
     parser.add_argument("--advance", action="store_true", help="Atomically advance and persist watermark file.")
@@ -8860,16 +8957,26 @@ def main(argv: list[str] | None = None) -> int:
                 )
             return 0
 
+        use_auto = bool(args.auto or args.board_log == _AUTO_SENTINEL)
+        discovered = _discover_live_paths() if use_auto or _AUTO_SENTINEL in (args.members_file, args.transcript, args.audit_dir, args.agents_md) else {}
+
+        def _resolve_opt_path(raw_val: Any, key: str) -> Path | None:
+            if raw_val == _AUTO_SENTINEL:
+                return discovered.get(key)
+            if raw_val is not None:
+                return Path(raw_val)
+            return discovered.get(key) if use_auto else None
+
         scan_res = run_scan(
             watermark_file=args.watermark_file,
-            board_log=args.board_log,
-            members_file=args.members_file,
-            transcript=args.transcript,
-            audit_dir=args.audit_dir,
+            board_log=_resolve_opt_path(args.board_log, "board_log"),
+            members_file=_resolve_opt_path(args.members_file, "members_file"),
+            transcript=_resolve_opt_path(args.transcript, "transcript"),
+            audit_dir=_resolve_opt_path(args.audit_dir, "audit_dir"),
             audit_glob=args.audit_glob,
             shm_dir=args.shm_dir,
             snap_cache_dir=args.snap_cache_dir,
-            agents_md=args.agents_md,
+            agents_md=_resolve_opt_path(args.agents_md, "agents_md"),
             skip_temp_scan=args.no_temp_scan,
             max_window=args.max_window,
             advance=args.advance,

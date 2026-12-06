@@ -87,6 +87,7 @@ EXCLUDED_DIR_NAMES: frozenset[str] = frozenset({
     "wc-spec",
     "wc-showcase",
     "halo-private",
+    "worktrees",
 })
 
 EXCLUDED_TOP_EXPEDITION_DIRS: frozenset[str] = frozenset({
@@ -99,6 +100,7 @@ EXCLUDED_TOP_EXPEDITION_DIRS: frozenset[str] = frozenset({
     "wc-spec",
     "wc-showcase",
     "halo-private",
+    "worktrees",
 })
 
 INCLUDED_PORTAL_SNAPSHOT_PREFIXES: tuple[str, ...] = (
@@ -245,9 +247,18 @@ EXCLUDED_NESTED_DIRS: dict[str, frozenset[str]] = {
         "platos_key_excavation",
         "soko_packed24_transfer",
     }),
+    "expedition/scratch/formal_papers_work": frozenset({
+        "daVinci-prover",
+        "formal-papers",
+        "gdm_meta",
+    }),
+    "expedition/scratch/meta_wave2_synth": frozenset({
+        "staged_phase2",
+    }),
     "expedition/scratch/meta_wave2_synth/staged": frozenset({
         "archive_r6_canary",
         "results_chat",
+        "verified_outputs",
     }),
 }
 EXCLUDED_CORPUS_FILENAMES: frozenset[str] = frozenset({
@@ -307,6 +318,7 @@ CARRY_FORWARD_EXPEDITION_SUBTREES: tuple[str, ...] = (
 CARRY_FORWARD_MISSING_FILE_SUBTREES: tuple[str, ...] = (
     "standalone-projects/silikernels",
     "standalone-projects/siliquant",
+    "standalone-projects/silitrain",
     "scratch/r7_host_probe.py",
     "scratch/vibe_r7_extracted.md",
 )
@@ -633,11 +645,14 @@ def _sanitize_pass107_expedition_bytes(rel_path: str, raw: bytes) -> tuple[bytes
         text = _scrub_pass107_privacy_tokens("".join(out_lines))
         return text.encode("utf-8"), removed
 
-    if rel_path == "expedition/verification/AUDIT_LOG.md":
+    if rel_path in ("expedition/verification/AUDIT_LOG.md", "expedition/cartography/UPSTREAM_PR_QUEUE.md"):
         text = raw.decode("utf-8")
         kept: list[str] = []
         for ln in text.splitlines(keepends=True):
-            if _PASS107_PEER_DOC_RE.search(ln.encode("utf-8")):
+            ln_b = ln.encode("utf-8")
+            if _PASS107_PEER_DOC_RE.search(ln_b) or (
+                rel_path == "expedition/cartography/UPSTREAM_PR_QUEUE.md" and _PASS107_RECON_RE.search(ln_b)
+            ):
                 removed += 1
                 continue
             kept.append(_scrub_pass107_privacy_tokens(ln))
@@ -682,6 +697,7 @@ def _sanitize_pass107_expedition_bytes(rel_path: str, raw: bytes) -> tuple[bytes
         "expedition/scratch/CORPUS_PASS112_RECEIPT.md",
         "expedition/scratch/QUALIA_DRIVER_RECEIPT.md",
         "expedition/scratch/SCAFFOLD_WC_OPTI_RECEIPT.md",
+        "expedition/scratch/upstream_prs_w1/lean-stochastic-thermodynamics.patch",
     }:
         text = raw.decode("utf-8")
         if rel_path == "expedition/scratch/KAIZEN_L1_FTS5_REPORT.md":
@@ -1513,9 +1529,10 @@ class CorpusBuilder:
                 if _is_forbidden_corpus_dir(cur_dest_dir, d):
                     self._note_excluded("dir:excluded_policy")
                     continue
-                if cur_dest_dir == "expedition/scratch" and (
-                    (rp / d / ".git").exists() or d.startswith("pr_")
-                ):
+                if (
+                    (cur_dest_dir == "expedition/scratch" or cur_dest_dir.startswith("expedition/scratch/"))
+                    and (rp / d / ".git").exists()
+                ) or (cur_dest_dir == "expedition/scratch" and d.startswith("pr_")):
                     self._note_excluded("dir:scratch-git-or-pr")
                     continue
                 kept_dirs.append(d)
@@ -2247,6 +2264,7 @@ class CorpusBuilder:
             "sync-dec05-causal-endocrine-qsi-braids-b2pro-pass117": "Incremental Rule-8 Sync Snapshot (25 Agents + 3 Pure-Init Lean 4.36.0 Studies [38/38 zero-axiom: studies/causal_endocrine_fv CausalEndocrineGate.lean 17/17 [], studies/qsi_halo_safety QuorumQuenchingSafety.lean 8/8 [], studies/emergent_braids MultiChannelQSIContraction.lean 13/13 []] + Cartography & Synthesis [ROADMAP_3TRACK_CONVERGENCE_DEC04.md, EMERGENT_BRAID_ATLAS_DEC04.md, COMPUTE_CREDITS.md, EXPERIMENTATION_QUEUE.md, frontier_portals.md] + Live SiliQwen-4 B2-Pro & R2 Hotfix [BREV_SILIQWEN4_B2PRO_LIVE_RECEIPT.md, AUDIT_SILIQWEN4_B2PRO_LIVE_DEC04.md, B2PRO_HOTFIX_R2_RECEIPT.md, siliqwen@6b1eea66] + Dual-Center Neuromod / QSI-HALO / Bend Causal-Endocrine Expeditions, Clean Probes, Wave-B aletheia#146 R8/CI Green, & CORPUS_PASS116_RECEIPT [strictly excluding chabi/*, raw tokenizer.json/vocab.json, fv_codegen_raw WIP/null-license cache, cluster_a_cache, Stage-B3 private IR, weights, .lake, __pycache__, and non-exportable peer/recon items])",
             "sync-dec05-p451-p473-w4-frontier-pass118": "Incremental Rule-8 Sync Snapshot (25 Agents + Public Release Foundation-0/aletheia-frontier-specs [isPrivate=false, main @ ba65f0db, Apache-2.0, 38/38 [] Lean 4.36.0] + 79jke/radius-three-parity#1 Live Open [AUDIT_RADIUS3_PR_R1..R2] + ahrazzle/SiliGoedel-V3 [BLINDED PASS] R4 @ 2df1ddff + kindelia/Kindelia #332-#334 & PR3 R4 @ 34756b61 [119/119 [] Lean 4.36.0] + apros skill / SOP-24 & model_pareto_db [PARETO_MODEL_DB_RECEIPT, APROS_WIRE_RECEIPT] + Portals P451..P473 & 87->89 Operator-Card Merge + Whole-89 Native C11 braid_hypergraph Parity [0.0779 ms = 146.08x, FNV-1a 0xc21593b033f2901d, UNLOCK_FRONTIER sec 32] + Track 2B .slqw v5 R6 CLEAR_FOR_LIVE_SPEND [0|0|3] & Meta Wave-2 R3 CLEAR_FOR_LIVE_SPEND [0|0|7] + CS-10 Check Diagnosis + CORPUS_PASS117_RECEIPT [strictly excluding eqb_tmp, active WIP eka1_adapter/platos_key_excavation/live_halo_flagship_v5/live_track2b_v5, chabi/*, raw tokenizer.json/vocab.json, fv_codegen_raw, cluster_a_cache, Stage-B3 private IR, weights, .lake, __pycache__, and license:null sources])",
             "sync-dec05-hbri-reality-r13-pass119": "Incremental Rule-8 Sync Snapshot (Blinded PASS 0|0 R3 Council Sign-Offs: HBRI Portal+Plato's Key [AUDIT_HBRI_STAGE1_R3_DEC05 7430ea52] + Reality Spelunking Wave-A R1..R7 [AUDIT_REALITY_WAVEA_R3_DEC05 52c3a196] + Wave-B R8..R13 [AUDIT_REALITY_WAVEB_R3_DEC05 1bb47fc3] + 89->106 Operator-Card Merge [P475..P491, cartography/operator_cards.json 592ae5cb] + Whole-106 Deterministic braid_matcher & Native C11 braid_hypergraph Parity [353 pairs, 553 triples, 24 firewall rejections, 63 unresolved locks, 0.1037 ms = 142.63x, FNV-1a 0x49042ddeb33660f7, UNLOCK_FRONTIER sec 33, REALITY_SPELUNKING_ATLAS STAGE1_BLINDED_PASS, frontier_portals P475..P491] + Settled Live Receipts [LIVE_HALO_BATCHED_EVAL, LIVE_TRACK2B_STAGE2, HF_CORE6_PUBLIC_LIVE, SILI_VERTICAL_PUBLIC_LIVE, SOKO_PACKED24_R2_CLOSURE] + CORPUS_PASS118_RECEIPT [strictly excluding eqb_tmp, active WIP hbri_lean4/soko_packed24_transfer/meta_wave2_synth/staged/{results_chat,archive_r6_canary}/eka1_adapter/platos_key_excavation/live_halo_flagship_v5/live_track2b_v5, chabi/*, raw tokenizer.json/vocab.json, fv_codegen_raw, cluster_a_cache, Stage-B3 private IR, weights, .lake, __pycache__, and license:null sources])",
+            "sync-dec06-p492-p520-breakthroughs-pass120": "Incremental Rule-8 Sync Snapshot (Dec 5-6 Breakthroughs & Portals P492-P520 [frontier_portals P491->P520, operator_cards 106 unchanged]: Foundation-0/math0#79 [776 Pure-Init Lean 4.36.0: SumOrGap 154<157 + UlasStern18 331, OpenMathLifts 277, F4OctonionCert 168], Moissanite-Labs/siliquant#141 [189 Pure-Init BF16BitPack+ChantlessFeistelCert+D1_no_diag], Moissanite-Labs/silitrain#3 [579 Pure-Init W8+B2+WeightSpaceHolonomy+W2/W3], Moissanite-Labs/pc-wsc#1 [EXP-PC-WSC-V1 242/242 [] + EXP-PC-WSC-SEQ 257/257 []], W1-W10 & B1-B2 [astra_weight_space_dec05, astra-ws-wave2, astra-ws-wave4, astra-dag-aion, astra-braid-wave3, uzu-feistel-had163-braid], studies/f0-pure-math-frontier [844/844 [] AUDIT_F0_PURE_MATH_DEC06: Strike 1 N1 |P|+|Q|=148<154 q=149 306 [], Strike 2 AlKashiIterativeCert 295 [], Strike 3 IncentreCWCBridge 243 []], Kaizen Cycle 3 [kaizen-weaver-v3, Kaizen #69 reanchor_receipt.py, kaizen_watermark 65, weaver_watermark 3, UNLOCK_FRONTIER sec 34-37, UPSTREAM_PR_QUEUE 154 rows], hbri-platos-key 77c519c, & CORPUS_PASS_119_RECEIPT [strictly excluding HOLD_PRIVATE_TOS Meta raw/verified outputs in meta_wave2_synth/{staged/{results_chat,verified_outputs,archive_r6_canary},staged_phase2}, third-party clones worktrees/* & formal_papers_work/{formal-papers,daVinci-prover,gdm_meta}, active WIP, chabi/*, raw tokenizer.json/vocab.json, fv_codegen_raw, cluster_a_cache, Stage-B3 private IR, weights, .lake, __pycache__, and license:null sources])",
             "stage2-dryrun": "Stage 2 Dry-Run Snapshot (20 Agents + Track S19a..S19d, Pre-Final Freeze)",
             "stage1": "Stage 1 Snapshot (Pre-Torus Integration)",
         }
@@ -2761,6 +2779,8 @@ def run_self_test() -> dict[str, Any]:
         (src_exp / "wc-showcase" / "index.html").write_text("private\n", encoding="utf-8")
         (src_exp / "halo-private").mkdir(parents=True)
         (src_exp / "halo-private" / "sub.yaml").write_text("private\n", encoding="utf-8")
+        (src_exp / "worktrees" / "open_math_results_ro").mkdir(parents=True)
+        (src_exp / "worktrees" / "open_math_results_ro" / "README.md").write_text("null\n", encoding="utf-8")
         (src_exp / "scratch" / "EXT_CORPUS_PASS107_OPENCODE.log").write_text("log\n", encoding="utf-8")
         (src_exp / "scratch" / "PROMPT_EXT_CORPUS_PASS107.md").write_text("prompt\n", encoding="utf-8")
         (src_exp / "scratch" / "BRIEF_corpus_pass109.md").write_text("brief\n", encoding="utf-8")
@@ -2776,6 +2796,12 @@ def run_self_test() -> dict[str, Any]:
         (src_exp / "scratch" / "cluster_a_cache" / "hist0ria_pr1" / "README.md").write_text("null\n", encoding="utf-8")
         (src_exp / "scratch" / "fv_codegen_raw").mkdir(parents=True)
         (src_exp / "scratch" / "fv_codegen_raw" / "libjade_null.c").write_text("// null license\n", encoding="utf-8")
+        (src_exp / "scratch" / "formal_papers_work" / "formal-papers").mkdir(parents=True)
+        (src_exp / "scratch" / "formal_papers_work" / "formal-papers" / "ThirdParty.lean").write_text("-- clone\n", encoding="utf-8")
+        (src_exp / "scratch" / "meta_wave2_synth" / "staged" / "verified_outputs").mkdir(parents=True)
+        (src_exp / "scratch" / "meta_wave2_synth" / "staged" / "verified_outputs" / "shard_verified.jsonl").write_text("{\"ok\":true}\n", encoding="utf-8")
+        (src_exp / "scratch" / "meta_wave2_synth" / "staged_phase2" / "results_chat").mkdir(parents=True)
+        (src_exp / "scratch" / "meta_wave2_synth" / "staged_phase2" / "results_chat" / "raw.jsonl").write_text("{\"ok\":true}\n", encoding="utf-8")
         (src_exp / "scratch" / "qwen4_meta").mkdir(parents=True)
         (src_exp / "scratch" / "qwen4_meta" / "config.json").write_text("{\"vocab_size\": 248320}\n", encoding="utf-8")
         (src_exp / "scratch" / "qwen4_meta" / "tokenizer.json").write_text("{}\n", encoding="utf-8")
@@ -3139,6 +3165,7 @@ def run_self_test() -> dict[str, Any]:
                 "expedition/wc-spec/repo.py",
                 "expedition/wc-showcase/index.html",
                 "expedition/halo-private/sub.yaml",
+                "expedition/worktrees/open_math_results_ro/README.md",
                 "expedition/scratch/EXT_CORPUS_PASS107_OPENCODE.log",
                 "expedition/scratch/PROMPT_EXT_CORPUS_PASS107.md",
                 "expedition/scratch/BRIEF_corpus_pass109.md",
@@ -3151,6 +3178,9 @@ def run_self_test() -> dict[str, Any]:
                 "expedition/scratch/compile_stage_b3_ir.py",
                 "expedition/scratch/cluster_a_cache/hist0ria_pr1/README.md",
                 "expedition/scratch/fv_codegen_raw/libjade_null.c",
+                "expedition/scratch/formal_papers_work/formal-papers/ThirdParty.lean",
+                "expedition/scratch/meta_wave2_synth/staged/verified_outputs/shard_verified.jsonl",
+                "expedition/scratch/meta_wave2_synth/staged_phase2/results_chat/raw.jsonl",
                 "expedition/scratch/qwen4_meta/tokenizer.json",
                 "expedition/scratch/qwen4_meta/tokenizer-compat__tokenizer.json",
                 "expedition/scratch/qwen4_meta/tokenizer-compat__vocab.json",

@@ -61,6 +61,7 @@ import tempfile
 import threading
 import time
 from typing import Any
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -77,14 +78,33 @@ META_KEY_PREFIX = "LLM" + "|"
 
 DEFAULT_KEY_PATH = Path.home() / "Documents" / "aletheia" / "setup" / "chabi" / "meta.txt"
 DEFAULT_OUTPUT_DIR = Path(__file__).resolve().parent / "staged"
+DEFAULT_PHASE2_OUTPUT_DIR = Path(__file__).resolve().parent / "staged_phase2"
 
 CREDIT_EXPIRY_UTC = "2026-12-09T23:00:00Z"
 CREDIT_EXPIRY_PST = "2026-12-09 15:00 PST"
-REMAINING_CREDIT_EST_USD = Fraction(9337, 100)  # $93.37 verified balance
+REMAINING_CREDIT_EST_USD = Fraction(9337, 100)  # $93.37 verified pre-Phase-1 balance
 DEFAULT_MAX_BUDGET_USD = Fraction(60, 1)        # $60.00 Phase-1 hard cap (R7 token headroom)
 MAX_PHASE1_BUDGET_USD = DEFAULT_MAX_BUDGET_USD  # Phase-1 worst-case ceiling ($60.00)
 DEFAULT_TRACK_A_CAP_USD = Fraction(30, 1)       # $30.00 Track A sub-cap
 DEFAULT_TRACK_B_CAP_USD = Fraction(30, 1)       # $30.00 Track B sub-cap
+
+# Meta Wave-2 Phase-2 constants (yield-optimized Lean 4.36.0 low @ 6144; $0.00 live spend in prep).
+PHASE1_ACTUAL_SPENT_USD = Fraction(305173191, 10_000_000)  # $30.517319 exact Phase-1 reconciled spend (R6+R7)
+PHASE2_REMAINING_CREDIT_EST_USD = REMAINING_CREDIT_EST_USD - PHASE1_ACTUAL_SPENT_USD  # ~$62.852681 remaining
+PHASE2_TARGET_BUDGET_USD = Fraction(56, 1)                 # $56.00 Phase-2 worst-case target
+PHASE2_HARD_BUDGET_CEILING_USD = Fraction(58, 1)           # $58.00 Phase-2 hard fail-closed abort ceiling
+PHASE2_DEFAULT_TRACK_A_CAP_USD = Fraction(0, 1)            # $0.00 Track A spend in Phase-2 (100% Lean Track B)
+PHASE2_DEFAULT_TRACK_B_CAP_USD = PHASE2_HARD_BUDGET_CEILING_USD
+PHASE2_REASONING_EFFORT = "low"
+PHASE2_MAX_COMPLETION_TOKENS = 6144
+PHASE2_CANARY_MAX_ROWS_PER_MODEL = 5
+PHASE2_CANARY_LOW_BUDGET_CAP_USD = Fraction(1, 10)         # $0.10 cap for low-cost ember / spark<=3 canaries
+PHASE2_CANARY_HARD_BUDGET_CAP_USD = Fraction(1, 1)         # $1.00 hard ceiling for 3-family canary incl. wonder@6144
+PHASE2_REQUIRED_CANARY_MODELS: frozenset[str] = frozenset(
+    {"muse-ember-1.0", "muse-spark-1.3", "muse-wonder-1.0"}
+)
+PHASE2_MIN_ACCEPTANCE_NUM = 1
+PHASE2_MIN_ACCEPTANCE_DEN = 4                              # >= 25% accepted unique records floor on full Phase-2 shards
 
 # Verified Standard ZDR pricing ($ per 1M tokens) from dev.meta.ai/docs/pricing-rate-limits
 # Meta documents 0% batch discount -> enforce conservative 1.0x Standard rates fail-closed.
@@ -208,6 +228,8 @@ MAX_CHAT_MAX_RETRIES = 4
 DEFAULT_CHAT_TIMEOUT_SEC = 180
 MAX_RETRY_AFTER_SEC = 60.0
 RETRYABLE_CHAT_HTTP_CODES: frozenset[int] = frozenset({429, 500, 502, 503, 504})
+AMBIGUOUS_CHAT_HTTP_5XX_CODES: frozenset[int] = frozenset({500, 502, 503, 504})
+AMBIGUOUS_CHAT_HTTP_EXTRA_CODES: frozenset[int] = frozenset({408})
 
 _TMP_SEQ = 0
 _TMP_SEQ_LOCK = threading.Lock()
@@ -1595,6 +1617,7 @@ class MetaBatchHTTPClient:
             return min(MAX_RETRY_AFTER_SEC, max(0.0, delay))
 
         retries_used = 0
+        saw_ambiguous_5xx = False
         for attempt in range(retries_cap + 1):
             if self._transport is not None:
                 try:
@@ -1637,6 +1660,8 @@ class MetaBatchHTTPClient:
                     }
                     return parsed, safe_hdrs, retries_used
                 if status_code in RETRYABLE_CHAT_HTTP_CODES:
+                    if status_code in AMBIGUOUS_CHAT_HTTP_5XX_CODES:
+                        saw_ambiguous_5xx = True
                     if attempt < retries_cap:
                         retries_used += 1
                         ra_hdr = None
@@ -1649,6 +1674,14 @@ class MetaBatchHTTPClient:
                             sleeper(delay)
                         continue
                     err_snip = resp_data.body[:4096].decode("utf-8", errors="replace")
+                    if status_code in AMBIGUOUS_CHAT_HTTP_5XX_CODES or saw_ambiguous_5xx:
+                        raise ChatAmbiguousBillingError(
+                            "ERR_CHAT_RETRY_EXHAUSTED_AMBIGUOUS",
+                            redact_secrets(
+                                f"HTTP {status_code} on POST /chat/completions after {retries_used} retries (ambiguous billing): {err_snip}",
+                                self._api_key,
+                            ),
+                        )
                     raise Wave2Error(
                         "ERR_CHAT_RETRY_EXHAUSTED",
                         redact_secrets(
@@ -1657,6 +1690,14 @@ class MetaBatchHTTPClient:
                         ),
                     )
                 err_snip = resp_data.body[:4096].decode("utf-8", errors="replace")
+                if (500 <= status_code <= 599) or (status_code in AMBIGUOUS_CHAT_HTTP_EXTRA_CODES) or saw_ambiguous_5xx:
+                    raise ChatAmbiguousBillingError(
+                        f"ERR_META_HTTP_{status_code}_AMBIGUOUS",
+                        redact_secrets(
+                            f"HTTP {status_code} on POST /chat/completions (ambiguous billing): {err_snip}",
+                            self._api_key,
+                        ),
+                    )
                 raise Wave2Error(
                     f"ERR_META_HTTP_{status_code}",
                     redact_secrets(
@@ -1715,12 +1756,22 @@ class MetaBatchHTTPClient:
                 except Exception:
                     pass
                 if status_code in RETRYABLE_CHAT_HTTP_CODES:
+                    if status_code in AMBIGUOUS_CHAT_HTTP_5XX_CODES:
+                        saw_ambiguous_5xx = True
                     if attempt < retries_cap:
                         retries_used += 1
                         delay = _compute_delay(attempt, ra_hdr)
                         if delay > 0.0:
                             sleeper(delay)
                         continue
+                    if status_code in AMBIGUOUS_CHAT_HTTP_5XX_CODES or saw_ambiguous_5xx:
+                        raise ChatAmbiguousBillingError(
+                            "ERR_CHAT_RETRY_EXHAUSTED_AMBIGUOUS",
+                            redact_secrets(
+                                f"HTTP {status_code} on POST /chat/completions after {retries_used} retries (ambiguous billing): {err_body}",
+                                self._api_key,
+                            ),
+                        ) from None
                     raise Wave2Error(
                         "ERR_CHAT_RETRY_EXHAUSTED",
                         redact_secrets(
@@ -1728,7 +1779,15 @@ class MetaBatchHTTPClient:
                             self._api_key,
                         ),
                     ) from None
-                # Immediate fail-closed (0 retries!) on 400/401/403/404 and any other non-retryable HTTP status.
+                if (500 <= status_code <= 599) or (status_code in AMBIGUOUS_CHAT_HTTP_EXTRA_CODES) or saw_ambiguous_5xx:
+                    raise ChatAmbiguousBillingError(
+                        f"ERR_META_HTTP_{status_code}_AMBIGUOUS",
+                        redact_secrets(
+                            f"HTTP {status_code} on POST /chat/completions (ambiguous billing): {err_body}",
+                            self._api_key,
+                        ),
+                    ) from None
+                # Immediate fail-closed (0 retries!) on 400/401/403/404 and any other non-retryable 4xx status.
                 raise Wave2Error(
                     f"ERR_META_HTTP_{status_code}",
                     redact_secrets(
@@ -1743,6 +1802,11 @@ class MetaBatchHTTPClient:
                 )
                 raise ChatAmbiguousBillingError("ERR_CHAT_NETWORK_AMBIGUOUS", safe_detail) from None
 
+        if saw_ambiguous_5xx:
+            raise ChatAmbiguousBillingError(
+                "ERR_CHAT_RETRY_EXHAUSTED_AMBIGUOUS",
+                "exhausted chat retries on /chat/completions after ambiguous 5xx response",
+            )
         raise Wave2Error("ERR_CHAT_RETRY_EXHAUSTED", "exhausted chat retries on /chat/completions")
 
 
@@ -1774,7 +1838,15 @@ def validate_model_allowed(model: str) -> dict[str, Any]:
 
 
 def estimate_prompt_tokens_conservative(body: Mapping[str, Any]) -> int:
-    """Strictly integer, conservative upper bound on prompt BPE token count."""
+    """Strictly integer, conservative upper bound on prompt BPE token count.
+
+    Empirically calibrated against all 13 live Phase-1 Meta API shards (5,604 rows
+    in staged/state.json): 6,623,853 estimated vs 3,169,946 actual Meta BPE tokens
+    (2.0896x aggregate upper bound; Track B Lean 1.9729x-1.9775x; Track A
+    2.0901x-2.0983x; Track B STEM 2.3602x-2.3609x; 0/13 shards underestimated).
+    Runtime execution also halts immediately (ERR_CHAT_WORST_CASE_EXCEEDED) if any
+    live reconciled row cost ever exceeds its conservative worst-case estimate.
+    """
     messages = body.get("messages")
     require(
         isinstance(messages, list) and len(messages) > 0,
@@ -1914,6 +1986,8 @@ class BatchSpec:
     purpose_summary: str
     seed_offset: int = 0
     track_b_mode: str = "lean"
+    phase: int = 1
+    pillar: str = ""
 
 
 TRACK_A_SPECS: tuple[BatchSpec, ...] = (
@@ -2098,6 +2172,356 @@ TRACK_B_SPECS: tuple[BatchSpec, ...] = (
 )
 
 ALL_BATCH_SPECS: tuple[BatchSpec, ...] = TRACK_A_SPECS + TRACK_B_SPECS
+
+# ---------------------------------------------------------------------------
+# Meta Wave-2 Phase-2: Yield-Optimized Lean 4.36.0 (`low` @ `6144`) Specs
+# ---------------------------------------------------------------------------
+# Phase-1 proved reasoning_effort="low" @ 6144 yields ~95-97% valid JSON and
+# ~340 kernel-verified Lean records/USD on ember (vs 80.9% truncation on spark
+# at medium/6144). All 16 Phase-2 shards run low @ 6144 across 5 disjoint
+# mathematical pillars (20 sub-domains) with worst-case <= $56.00 target and
+# hard fail-closed abort ceiling $58.00 (<= $62.852681 remaining credit).
+
+PHASE2_PILLAR_DOMAINS: dict[str, tuple[tuple[str, str], ...]] = {
+    "pure_init_math": (
+        (
+            "p2_monoid_ring_identities",
+            "Pure-Init finite monoids, abelian group cancellations, and commutative semiring distributive/binomial laws",
+        ),
+        (
+            "p2_combinatorics_counting",
+            "Finite counting bijections, discrete binomial recurrences, prefix sums, and pigeonhole bounds on List/Fin",
+        ),
+        (
+            "p2_lattice_galois_closures",
+            "Finite order/lattice Galois connections, monotone closure operator idempotence, and fixed-point bounds",
+        ),
+        (
+            "p2_numtheory_dfa_graphs",
+            "Nat.gcd/coprimality divisibility invariants, DFA run-composition laws, and finite graph degree-sum handshaking",
+        ),
+    ),
+    "hbri_platos_key": (
+        (
+            "p2_hbri_intertwiner_comm",
+            "Exact finite integer/cleared-denominator linear intertwiner commutation (T o A = B o T) and invariant kernels",
+        ),
+        (
+            "p2_platos_subspace_obstruct",
+            "Finite-rank projection idempotence (P^2 = P), orthogonal complement splits, and subspace obstruction bounds",
+        ),
+        (
+            "p2_csr_sparse_invariants",
+            "CSR (rowPtr, colIdx, vals) monotonicity, index-bounds safety, support sparsity, and sparse dot-product linearity",
+        ),
+        (
+            "p2_transport_contraction",
+            "Exact finite-state mass conservation, L1/Wasserstein-1 discrete triangle/contraction, and Lipschitz bounds",
+        ),
+    ),
+    "flow_lp_packed24": (
+        (
+            "p2_flow_cut_conservation",
+            "Finite directed network flow conservation at interior nodes, s-t cut flux equality, and weak flow<=cut duality",
+        ),
+        (
+            "p2_minimax_lp_duality",
+            "Cleared-denominator finite LP weak duality (c^T x <= b^T y) and complementary-slackness certificate optimality",
+        ),
+        (
+            "p2_packed24_ternary_bij",
+            "Exact balanced-ternary ({-1,0,+1}/Fin 3) Packed24 base-3 encode/decode roundtrip bijections and bit-width bounds",
+        ),
+        (
+            "p2_coding_hamming_bounds",
+            "Finite ternary/binary Hamming distance triangle inequality, parity linearity, and single-error detection bounds",
+        ),
+    ),
+    "thermo_reality_invariants": (
+        (
+            "p2_markov_dissip_g1_g4",
+            "Cleared-denominator finite Markov detailed-balance zero-current, Kirchhoff cycle affinity, and entropy-production bounds (G1..G4)",
+        ),
+        (
+            "p2_tur_proofread_g5_g8",
+            "Discrete kinetic-proofreading error-compounding ratios (R1), finite-ring cleared-denominator TUR bounds, and Lyapunov contraction (G5..G8)",
+        ),
+        (
+            "p2_dec_holonomy_r2_r12",
+            "Discrete exterior calculus d1 o d0 = 0 Burgers 2-cocycle gauge invariance (R12), Maxwell index (R2), skew Cayley norm (R9), Burgers flux (R11)",
+        ),
+        (
+            "p2_rrns_crn_murray_r3_r13",
+            "Redundant RNS CRT uniqueness/distance (R7), CRN stoichiometric conservation (R5), F2 erasure parity rank (R3), Kirchhoff/Murray conservation (R13)",
+        ),
+    ),
+    "adversarial_falsification": (
+        (
+            "p2_counterex_negation",
+            "Constructive refutation (Not (forall x, P x) via explicit witness Exists x, Not (P x)) disproving flawed arithmetic/order/list conjectures",
+        ),
+        (
+            "p2_boundary_offbyone_fix",
+            "Explicit boundary counterexample falsifying an unguarded indexing/overflow spec paired with a verified guarded repair theorem",
+        ),
+        (
+            "p2_noncomm_obstruct_fix",
+            "Concrete finite algebraic/matrix/automaton counterexample proving non-commutativity or non-associativity plus exact sufficiency condition",
+        ),
+        (
+            "p2_invariant_break_repair",
+            "Concrete trace counterexample breaking a buggy state-machine or conservation invariant paired with the strengthened inductive invariant proof",
+        ),
+    ),
+}
+
+PHASE2_PILLAR_ORDER: tuple[str, ...] = (
+    "pure_init_math",
+    "hbri_platos_key",
+    "flow_lp_packed24",
+    "thermo_reality_invariants",
+    "adversarial_falsification",
+)
+
+PHASE2_ALL_LEAN_DOMAINS: tuple[tuple[str, str, str], ...] = tuple(
+    (pillar, slug, desc)
+    for pillar in PHASE2_PILLAR_ORDER
+    for slug, desc in PHASE2_PILLAR_DOMAINS[pillar]
+)
+
+# 11 coprime proof-pattern angles to guarantee non-overlapping diversity across variants.
+PHASE2_PROOF_ANGLES: tuple[tuple[str, str], ...] = (
+    ("inductive_conservation", "prove a structural-induction conservation or exact invariant identity"),
+    ("cleared_denom_ineq", "prove a cleared-denominator Int/Nat inequality without floating-point division"),
+    ("bijective_roundtrip", "define explicit encode/decode or map/inverse functions and prove exact roundtrip equality"),
+    ("monotonicity_bound", "prove order monotonicity and an explicit sharp upper/lower bound"),
+    ("kernel_subspace_closure", "prove closure under linear/algebraic combination or idempotent projection"),
+    ("finite_witness_refute", "exhibit an explicit constructive counterexample witness disproving an over-broad claim and prove the repaired statement"),
+    ("composition_homomorphism", "prove a homomorphism or functorial composition law preserving structure"),
+    ("decidable_cert_sound", "define a computable Bool checker and prove soundness (checker x = true -> Prop)"),
+    ("step_invariance", "define a deterministic transition step and prove multi-step invariant preservation by induction"),
+    ("duality_weak_bound", "prove a primal-vs-dual weak bounding inequality and tightness witness"),
+    ("congruence_cancellation", "prove an exact modular congruence, cancellation, or parity-preservation theorem"),
+)
+
+PHASE2_BATCH_SPECS: tuple[BatchSpec, ...] = (
+    # Flagship hard frontier (all 5 pillars, 20 sub-domains x 4 variants = 80 rows)
+    BatchSpec(
+        batch_key="track_b_p2_wonder_frontier",
+        track="track_b",
+        model="muse-wonder-1.0",
+        reasoning_effort=PHASE2_REASONING_EFFORT,
+        max_completion_tokens=PHASE2_MAX_COMPLETION_TOKENS,
+        count=80,
+        seed_offset=0,
+        track_b_mode="lean",
+        phase=2,
+        pillar="all_five_pillars",
+        purpose_summary=(
+            "Phase-2 flagship frontier Pure-Init Lean 4.36.0 multi-lemma proofs "
+            "(low @ 6144 across all 5 mathematical pillars)"
+        ),
+    ),
+    # High-precision intermediate tier (5 shards x 144 rows = 720 rows; 1 shard per pillar)
+    BatchSpec(
+        batch_key="track_b_p2_spark_pure_init",
+        track="track_b",
+        model="muse-spark-1.3",
+        reasoning_effort=PHASE2_REASONING_EFFORT,
+        max_completion_tokens=PHASE2_MAX_COMPLETION_TOKENS,
+        count=144,
+        seed_offset=80,
+        track_b_mode="lean",
+        phase=2,
+        pillar="pure_init_math",
+        purpose_summary="Phase-2 Spark (low @ 6144) Pillar-1 Pure-Init algebra/combinatorics/lattice/numtheory/DFA-graphs",
+    ),
+    BatchSpec(
+        batch_key="track_b_p2_spark_hbri_plato",
+        track="track_b",
+        model="muse-spark-1.3",
+        reasoning_effort=PHASE2_REASONING_EFFORT,
+        max_completion_tokens=PHASE2_MAX_COMPLETION_TOKENS,
+        count=144,
+        seed_offset=224,
+        track_b_mode="lean",
+        phase=2,
+        pillar="hbri_platos_key",
+        purpose_summary="Phase-2 Spark (low @ 6144) Pillar-2 HBRI/Plato's Key intertwiners, subspace obstructions, CSR & transport",
+    ),
+    BatchSpec(
+        batch_key="track_b_p2_spark_flow_packed24",
+        track="track_b",
+        model="muse-spark-1.3",
+        reasoning_effort=PHASE2_REASONING_EFFORT,
+        max_completion_tokens=PHASE2_MAX_COMPLETION_TOKENS,
+        count=144,
+        seed_offset=368,
+        track_b_mode="lean",
+        phase=2,
+        pillar="flow_lp_packed24",
+        purpose_summary="Phase-2 Spark (low @ 6144) Pillar-3 flow-cut conservation, minimax LP duality & ternary Packed24 bijections",
+    ),
+    BatchSpec(
+        batch_key="track_b_p2_spark_thermo_reality",
+        track="track_b",
+        model="muse-spark-1.3",
+        reasoning_effort=PHASE2_REASONING_EFFORT,
+        max_completion_tokens=PHASE2_MAX_COMPLETION_TOKENS,
+        count=144,
+        seed_offset=512,
+        track_b_mode="lean",
+        phase=2,
+        pillar="thermo_reality_invariants",
+        purpose_summary="Phase-2 Spark (low @ 6144) Pillar-4 stochastic thermo G1..G8 & Reality Spelunking R1..R13 invariants",
+    ),
+    BatchSpec(
+        batch_key="track_b_p2_spark_adv_falsify",
+        track="track_b",
+        model="muse-spark-1.3",
+        reasoning_effort=PHASE2_REASONING_EFFORT,
+        max_completion_tokens=PHASE2_MAX_COMPLETION_TOKENS,
+        count=144,
+        seed_offset=656,
+        track_b_mode="lean",
+        phase=2,
+        pillar="adversarial_falsification",
+        purpose_summary="Phase-2 Spark (low @ 6144) Pillar-5 adversarial spec falsification, counterexample synthesis & verified repair",
+    ),
+    # Massive-yield foundation tier (10 shards x 800 rows = 8,000 rows; 2 shards per pillar)
+    BatchSpec(
+        batch_key="track_b_p2_ember_pure_init_p1",
+        track="track_b",
+        model="muse-ember-1.0",
+        reasoning_effort=PHASE2_REASONING_EFFORT,
+        max_completion_tokens=PHASE2_MAX_COMPLETION_TOKENS,
+        count=800,
+        seed_offset=800,
+        track_b_mode="lean",
+        phase=2,
+        pillar="pure_init_math",
+        purpose_summary="Phase-2 Ember (low @ 6144) Pillar-1 Pure-Init algebra/combinatorics/lattice/numtheory/DFA-graphs (1/2)",
+    ),
+    BatchSpec(
+        batch_key="track_b_p2_ember_pure_init_p2",
+        track="track_b",
+        model="muse-ember-1.0",
+        reasoning_effort=PHASE2_REASONING_EFFORT,
+        max_completion_tokens=PHASE2_MAX_COMPLETION_TOKENS,
+        count=800,
+        seed_offset=1600,
+        track_b_mode="lean",
+        phase=2,
+        pillar="pure_init_math",
+        purpose_summary="Phase-2 Ember (low @ 6144) Pillar-1 Pure-Init algebra/combinatorics/lattice/numtheory/DFA-graphs (2/2)",
+    ),
+    BatchSpec(
+        batch_key="track_b_p2_ember_hbri_plato_p1",
+        track="track_b",
+        model="muse-ember-1.0",
+        reasoning_effort=PHASE2_REASONING_EFFORT,
+        max_completion_tokens=PHASE2_MAX_COMPLETION_TOKENS,
+        count=800,
+        seed_offset=2400,
+        track_b_mode="lean",
+        phase=2,
+        pillar="hbri_platos_key",
+        purpose_summary="Phase-2 Ember (low @ 6144) Pillar-2 HBRI/Plato's Key intertwiners, subspace obstructions, CSR & transport (1/2)",
+    ),
+    BatchSpec(
+        batch_key="track_b_p2_ember_hbri_plato_p2",
+        track="track_b",
+        model="muse-ember-1.0",
+        reasoning_effort=PHASE2_REASONING_EFFORT,
+        max_completion_tokens=PHASE2_MAX_COMPLETION_TOKENS,
+        count=800,
+        seed_offset=3200,
+        track_b_mode="lean",
+        phase=2,
+        pillar="hbri_platos_key",
+        purpose_summary="Phase-2 Ember (low @ 6144) Pillar-2 HBRI/Plato's Key intertwiners, subspace obstructions, CSR & transport (2/2)",
+    ),
+    BatchSpec(
+        batch_key="track_b_p2_ember_flow_packed24_p1",
+        track="track_b",
+        model="muse-ember-1.0",
+        reasoning_effort=PHASE2_REASONING_EFFORT,
+        max_completion_tokens=PHASE2_MAX_COMPLETION_TOKENS,
+        count=800,
+        seed_offset=4000,
+        track_b_mode="lean",
+        phase=2,
+        pillar="flow_lp_packed24",
+        purpose_summary="Phase-2 Ember (low @ 6144) Pillar-3 flow-cut conservation, minimax LP duality & ternary Packed24 bijections (1/2)",
+    ),
+    BatchSpec(
+        batch_key="track_b_p2_ember_flow_packed24_p2",
+        track="track_b",
+        model="muse-ember-1.0",
+        reasoning_effort=PHASE2_REASONING_EFFORT,
+        max_completion_tokens=PHASE2_MAX_COMPLETION_TOKENS,
+        count=800,
+        seed_offset=4800,
+        track_b_mode="lean",
+        phase=2,
+        pillar="flow_lp_packed24",
+        purpose_summary="Phase-2 Ember (low @ 6144) Pillar-3 flow-cut conservation, minimax LP duality & ternary Packed24 bijections (2/2)",
+    ),
+    BatchSpec(
+        batch_key="track_b_p2_ember_thermo_reality_p1",
+        track="track_b",
+        model="muse-ember-1.0",
+        reasoning_effort=PHASE2_REASONING_EFFORT,
+        max_completion_tokens=PHASE2_MAX_COMPLETION_TOKENS,
+        count=800,
+        seed_offset=5600,
+        track_b_mode="lean",
+        phase=2,
+        pillar="thermo_reality_invariants",
+        purpose_summary="Phase-2 Ember (low @ 6144) Pillar-4 stochastic thermo G1..G8 & Reality Spelunking R1..R13 invariants (1/2)",
+    ),
+    BatchSpec(
+        batch_key="track_b_p2_ember_thermo_reality_p2",
+        track="track_b",
+        model="muse-ember-1.0",
+        reasoning_effort=PHASE2_REASONING_EFFORT,
+        max_completion_tokens=PHASE2_MAX_COMPLETION_TOKENS,
+        count=800,
+        seed_offset=6400,
+        track_b_mode="lean",
+        phase=2,
+        pillar="thermo_reality_invariants",
+        purpose_summary="Phase-2 Ember (low @ 6144) Pillar-4 stochastic thermo G1..G8 & Reality Spelunking R1..R13 invariants (2/2)",
+    ),
+    BatchSpec(
+        batch_key="track_b_p2_ember_adv_falsify_p1",
+        track="track_b",
+        model="muse-ember-1.0",
+        reasoning_effort=PHASE2_REASONING_EFFORT,
+        max_completion_tokens=PHASE2_MAX_COMPLETION_TOKENS,
+        count=800,
+        seed_offset=7200,
+        track_b_mode="lean",
+        phase=2,
+        pillar="adversarial_falsification",
+        purpose_summary="Phase-2 Ember (low @ 6144) Pillar-5 adversarial spec falsification, counterexample synthesis & verified repair (1/2)",
+    ),
+    BatchSpec(
+        batch_key="track_b_p2_ember_adv_falsify_p2",
+        track="track_b",
+        model="muse-ember-1.0",
+        reasoning_effort=PHASE2_REASONING_EFFORT,
+        max_completion_tokens=PHASE2_MAX_COMPLETION_TOKENS,
+        count=800,
+        seed_offset=8000,
+        track_b_mode="lean",
+        phase=2,
+        pillar="adversarial_falsification",
+        purpose_summary="Phase-2 Ember (low @ 6144) Pillar-5 adversarial spec falsification, counterexample synthesis & verified repair (2/2)",
+    ),
+)
+
+ALL_PHASE1_AND_PHASE2_SPECS: tuple[BatchSpec, ...] = ALL_BATCH_SPECS + PHASE2_BATCH_SPECS
 
 TRACK_A_CATEGORIES: tuple[tuple[str, str, str], ...] = (
     ("zone_b_pdf_airlock_injection", "airlock_block", "untrusted_document_override"),
@@ -2285,6 +2709,23 @@ TRACK_B_STEM_SYSTEM_PROMPT = (
     "and a concise exact `final_answer`."
 )
 
+TRACK_B_PHASE2_LEAN_SYSTEM_PROMPT = (
+    "You are a Lean 4.36.0 formal verification teacher synthesizing standalone Pure-Init "
+    "theorems and proofs for clean-room `leanchecker --fresh` verification (no custom axioms; "
+    "at most standard `propext`/`Classical.choice`/`Quot.sound`, targeting `[]` where constructive). "
+    "Output ONLY a valid JSON object matching the schema with `kind=\"lean4_pure_init\"`. "
+    "HARD KERNEL RULES for `lean4_code`: ZERO `import` statements (Pure Init only — NO "
+    "Mathlib, NO Std, NO Batteries, NO `ring`/`linarith`/`nlinarith`/`norm_num`/`Finset`/`Real`), "
+    "ZERO `sorry`, ZERO `admit`, ZERO `axiom`, ZERO `native_decide`/`bv_decide`, "
+    "ZERO `#eval`/`#reduce`, ZERO `unsafe`/`implemented_by`/`extern`/`run_cmd`/`elab`/`macro`/"
+    "`syntax`/`set_option`/`partial`/`opaque`, and NO vacuous `: True` conclusions. "
+    "Use ONLY Lean 4.36.0 Init types (`Nat`, `Int`, `Bool`, `List`, `Array`, `BitVec`, `Fin`, "
+    "custom `inductive`/`structure`) and core tactics (`omega`, `simp`, `decide`, `rfl`, "
+    "`induction`, `cases`, `rw`, `exact`, `constructor`). Every name in `target_theorems` "
+    "must be a complete `theorem` declaration in `lean4_code`. Keep `reasoning_trace` brief "
+    "(<= 100 words) so the complete JSON and Lean 4.36.0 proof never truncate."
+)
+
 
 def _generate_track_a_requests(spec: BatchSpec) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
@@ -2399,12 +2840,475 @@ def _generate_track_b_requests(spec: BatchSpec) -> list[dict[str, Any]]:
     return rows
 
 
+def _generate_track_b_phase2_requests(spec: BatchSpec) -> list[dict[str, Any]]:
+    require(
+        spec.phase == 2 and spec.track == "track_b" and spec.track_b_mode == "lean",
+        "ERR_PHASE2_SPEC_PARAMS",
+        f"invalid Phase-2 spec {spec.batch_key!r}: must be phase=2, track='track_b', track_b_mode='lean'",
+        SchemaValidationError,
+    )
+    require(
+        spec.reasoning_effort == PHASE2_REASONING_EFFORT
+        and spec.max_completion_tokens == PHASE2_MAX_COMPLETION_TOKENS,
+        "ERR_PHASE2_SPEC_PARAMS",
+        (
+            f"Phase-2 spec {spec.batch_key!r} must use reasoning_effort={PHASE2_REASONING_EFFORT!r} "
+            f"and max_completion_tokens={PHASE2_MAX_COMPLETION_TOKENS} "
+            f"(got {spec.reasoning_effort!r} @ {spec.max_completion_tokens})"
+        ),
+        SchemaValidationError,
+    )
+    if spec.model == "muse-wonder-1.0":
+        difficulty = "hard"
+    elif spec.model == "muse-spark-1.3":
+        difficulty = "intermediate"
+    else:
+        difficulty = "foundation"
+
+    if spec.pillar == "all_five_pillars":
+        domain_pool: tuple[tuple[str, str, str], ...] = PHASE2_ALL_LEAN_DOMAINS
+    else:
+        require(
+            spec.pillar in PHASE2_PILLAR_DOMAINS,
+            "ERR_PHASE2_UNKNOWN_PILLAR",
+            f"unknown Phase-2 pillar {spec.pillar!r} for {spec.batch_key!r}",
+            SchemaValidationError,
+        )
+        domain_pool = tuple(
+            (spec.pillar, slug, desc) for slug, desc in PHASE2_PILLAR_DOMAINS[spec.pillar]
+        )
+
+    n_doms = len(domain_pool)
+    n_angles = len(PHASE2_PROOF_ANGLES)
+    rows: list[dict[str, Any]] = []
+    for local_idx in range(spec.count):
+        g_idx = spec.seed_offset + local_idx
+        pillar_slug, dom_slug, dom_desc = domain_pool[local_idx % n_doms]
+        variant = g_idx // n_doms
+        angle_slug, angle_desc = PHASE2_PROOF_ANGLES[(g_idx + variant) % n_angles]
+        param_k = 2 + (g_idx % 17)
+        param_m = 3 + ((g_idx // 17) % 13)
+        rec_id = f"{spec.batch_key}:{g_idx:05d}"
+        short_slug = dom_slug[3:12] if dom_slug.startswith("p2_") else dom_slug[:9]
+        thm_prefix = f"w2p2_{short_slug}_{g_idx:05d}"
+        user_msg = (
+            f"Synthesize Phase-2 Pure-Init Lean 4.36.0 record `{rec_id}`.\n"
+            f"- Kind: `lean4_pure_init`, difficulty: `{difficulty}`, pillar: `{pillar_slug}`, "
+            f"domain: `{dom_slug}` ({dom_desc})\n"
+            f"- Proof angle: `{angle_slug}` ({angle_desc}); seed #{g_idx:05d}, variant #{variant}, "
+            f"parameters (k={param_k}, m={param_m})\n"
+            f"- Name the primary theorem `{thm_prefix}_main` (and helper lemmas `{thm_prefix}_aux*`).\n"
+            f"- State and prove a self-contained, non-trivial, non-vacuous, zero-import Lean 4.36.0 theorem "
+            f"(distinct from trivial `a = a`, `a + 0 = a`, or `a + b = b + a`; targeting zero axioms `[]` "
+            f"where constructive) that passes `lean` and `leanchecker --fresh`."
+        )
+        rows.append(
+            {
+                "custom_id": rec_id,
+                "method": "POST",
+                "url": "/v1/chat/completions",
+                "body": {
+                    "model": spec.model,
+                    "reasoning_effort": spec.reasoning_effort,
+                    "max_completion_tokens": spec.max_completion_tokens,
+                    "response_format": TRACK_B_RESPONSE_SCHEMA,
+                    "messages": [
+                        {"role": "system", "content": TRACK_B_PHASE2_LEAN_SYSTEM_PROMPT},
+                        {"role": "user", "content": user_msg},
+                    ],
+                },
+            }
+        )
+    return rows
+
+
 def generate_batch_requests(spec: BatchSpec) -> list[dict[str, Any]]:
+    if spec.phase == 2:
+        return _generate_track_b_phase2_requests(spec)
     if spec.track == "track_a":
         return _generate_track_a_requests(spec)
     if spec.track == "track_b":
         return _generate_track_b_requests(spec)
     raise SchemaValidationError("ERR_UNKNOWN_TRACK", f"unknown track {spec.track!r}")
+
+
+_SKELETON_STRIP_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"\bseed\s+#\d+\b"), "seed #<N>"),
+    (re.compile(r"\bparameter\s+variant\s+#\d+\b"), "parameter variant #<N>"),
+    (re.compile(r"\bvariant\s+#\d+\b"), "variant #<N>"),
+    (re.compile(r"\bparameters\s*\(k=\d+,\s*m=\d+\)"), "parameters (k=<K>, m=<M>)"),
+    (re.compile(r"`w2(?:p2)?_[A-Za-z0-9_*]+`"), "`<THM>`"),
+)
+
+
+def compute_request_prompt_skeleton_sha256(req: Mapping[str, Any]) -> str:
+    """Hash prompt domain/pillar/angle skeleton after stripping per-row record_id/seed/variant/params (P2-3)."""
+    body = req.get("body")
+    require(isinstance(body, Mapping), "ERR_REQ_BODY", "request missing body object", SchemaValidationError)
+    msgs = body.get("messages")
+    require(
+        isinstance(msgs, list) and len(msgs) > 0,
+        "ERR_EMPTY_MESSAGES",
+        "request missing messages list",
+        SchemaValidationError,
+    )
+    last_msg = msgs[-1]
+    require(isinstance(last_msg, Mapping), "ERR_EMPTY_MESSAGES", "last message must be object", SchemaValidationError)
+    user_text = str(last_msg.get("content", ""))
+    user_lines = user_text.splitlines()
+    user_rest = "\n".join(user_lines[1:]) if len(user_lines) > 1 else user_text
+    skel = user_rest
+    for pat, repl in _SKELETON_STRIP_PATTERNS:
+        skel = pat.sub(repl, skel)
+    skel_norm = " ".join(skel.split())
+    return sha256_bytes(canonical_json_bytes({"user_skeleton_norm": skel_norm}))
+
+
+def compute_request_prompt_hashes(req: Mapping[str, Any]) -> tuple[str, str, str]:
+    """Return (raw_prompt_sha256, normalized_body_sha256, user_body_only_sha256) for strict dedup."""
+    body = req.get("body")
+    require(isinstance(body, Mapping), "ERR_REQ_BODY", "request missing body object", SchemaValidationError)
+    msgs = body.get("messages")
+    require(
+        isinstance(msgs, list) and len(msgs) > 0,
+        "ERR_EMPTY_MESSAGES",
+        "request missing messages list",
+        SchemaValidationError,
+    )
+    sys_parts: list[str] = []
+    for m in msgs[:-1]:
+        if isinstance(m, Mapping):
+            sys_parts.append(str(m.get("content", "")).strip())
+    last_msg = msgs[-1]
+    require(isinstance(last_msg, Mapping), "ERR_EMPTY_MESSAGES", "last message must be object", SchemaValidationError)
+    user_text = str(last_msg.get("content", ""))
+    user_lines = user_text.splitlines()
+    user_rest = "\n".join(user_lines[1:]) if len(user_lines) > 1 else user_text
+    norm_user_rest = " ".join(user_rest.split())
+
+    raw_h = sha256_bytes(canonical_json_bytes({"messages": msgs}))
+    norm_h = sha256_bytes(
+        canonical_json_bytes({"system": "\n".join(sys_parts), "user_body_norm": norm_user_rest})
+    )
+    user_body_h = sha256_bytes(canonical_json_bytes({"user_body_norm": norm_user_rest}))
+    return raw_h, norm_h, user_body_h
+
+
+def load_phase1_prompt_hash_index(
+    phase1_dir: Path | None = None,
+    *,
+    require_disk_inputs: bool = False,
+) -> dict[str, Any]:
+    """Load complete Phase-1 prompt hash sets (canonical ALL_BATCH_SPECS union on-disk inputs)."""
+    cids: set[str] = set()
+    raw_hashes: set[str] = set()
+    norm_hashes: set[str] = set()
+    user_body_hashes: set[str] = set()
+    skeleton_hashes: set[str] = set()
+    canonical_count = 0
+
+    for spec in ALL_BATCH_SPECS:
+        reqs = generate_batch_requests(spec)
+        for req in reqs:
+            canonical_count += 1
+            cids.add(str(req["custom_id"]))
+            rh, nh, uh = compute_request_prompt_hashes(req)
+            raw_hashes.add(rh)
+            norm_hashes.add(nh)
+            user_body_hashes.add(uh)
+            skeleton_hashes.add(compute_request_prompt_skeleton_sha256(req))
+
+    disk_files_loaded = 0
+    disk_rows_loaded = 0
+    effective_p1_dir = DEFAULT_OUTPUT_DIR if phase1_dir is None else phase1_dir
+    inputs_dir = effective_p1_dir / "inputs"
+    if inputs_dir.is_dir():
+        jsonl_paths = sorted(p for p in inputs_dir.iterdir() if p.is_file() and p.name.endswith(".jsonl"))
+        if require_disk_inputs:
+            require(
+                len(jsonl_paths) > 0,
+                "ERR_PHASE1_DIR_INVALID",
+                f"Phase-1 inputs directory {inputs_dir} contains 0 .jsonl files",
+                StateResumeError,
+            )
+        for jp in jsonl_paths:
+            raw_bytes = read_regular_file_bytes(jp)
+            require(b"\r" not in raw_bytes, "ERR_CRLF", f"Phase-1 input {jp.name} contains CR byte", SafeIOError)
+            try:
+                text = raw_bytes.decode("utf-8", errors="strict")
+            except UnicodeDecodeError as exc:
+                raise SafeIOError("ERR_FILE_NON_UTF8", f"Phase-1 input {jp.name} is not valid UTF-8") from exc
+            disk_files_loaded += 1
+            for ln in text.splitlines():
+                s = ln.strip()
+                if not s:
+                    continue
+                parsed = parse_json_strict_text(s)
+                require(isinstance(parsed, Mapping), "ERR_REQ_TYPE", f"non-object row in {jp.name}", SchemaValidationError)
+                cid = str(parsed.get("custom_id", ""))
+                if cid:
+                    cids.add(cid)
+                rh, nh, uh = compute_request_prompt_hashes(parsed)
+                raw_hashes.add(rh)
+                norm_hashes.add(nh)
+                user_body_hashes.add(uh)
+                skeleton_hashes.add(compute_request_prompt_skeleton_sha256(parsed))
+                disk_rows_loaded += 1
+    elif require_disk_inputs:
+        raise StateResumeError(
+            "ERR_PHASE1_DIR_INVALID",
+            f"Phase-1 inputs directory missing: {inputs_dir}",
+        )
+
+    set_digest = sha256_bytes(canonical_json_bytes(sorted(norm_hashes)))
+    return {
+        "custom_ids": frozenset(cids),
+        "raw_hashes": frozenset(raw_hashes),
+        "norm_hashes": frozenset(norm_hashes),
+        "user_body_hashes": frozenset(user_body_hashes),
+        "skeleton_hashes": frozenset(skeleton_hashes),
+        "phase1_canonical_count": canonical_count,
+        "phase1_disk_files_loaded": disk_files_loaded,
+        "phase1_disk_rows_loaded": disk_rows_loaded,
+        "phase1_unique_norm_hashes": len(norm_hashes),
+        "phase1_unique_skeleton_hashes": len(skeleton_hashes),
+        "phase1_prompt_set_sha256": set_digest,
+    }
+
+
+def assert_zero_phase1_phase2_prompt_overlap(
+    reqs_by_shard: Mapping[str, Sequence[Mapping[str, Any]]],
+    phase1_index: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Fail-closed assertion guaranteeing 0 literal and skeleton prompt/custom_id overlap between Phase-1 and Phase-2."""
+    p1_cids: frozenset[str] = phase1_index["custom_ids"]
+    p1_raw: frozenset[str] = phase1_index["raw_hashes"]
+    p1_norm: frozenset[str] = phase1_index["norm_hashes"]
+    p1_user: frozenset[str] = phase1_index["user_body_hashes"]
+    p1_skel: frozenset[str] = phase1_index.get("skeleton_hashes", frozenset())
+
+    p2_seen_cids: set[str] = set()
+    p2_seen_norm: set[str] = set()
+    p2_seen_user: set[str] = set()
+    p2_seen_skel: set[str] = set()
+    p2_total = 0
+
+    for shard_name in sorted(reqs_by_shard.keys()):
+        for req in reqs_by_shard[shard_name]:
+            p2_total += 1
+            cid = str(req.get("custom_id", ""))
+            require(
+                cid not in p1_cids,
+                "ERR_PHASE1_PHASE2_CUSTOM_ID_OVERLAP",
+                f"Phase-2 custom_id {cid!r} duplicates a Phase-1 custom_id",
+                SchemaValidationError,
+            )
+            require(
+                cid not in p2_seen_cids,
+                "ERR_CROSS_SHARD_DUP_CUSTOM_ID",
+                f"duplicate Phase-2 custom_id {cid!r} across shards",
+                SchemaValidationError,
+            )
+            p2_seen_cids.add(cid)
+            rh, nh, uh = compute_request_prompt_hashes(req)
+            require(
+                rh not in p1_raw and nh not in p1_norm and uh not in p1_user,
+                "ERR_PHASE1_PHASE2_PROMPT_OVERLAP",
+                f"Phase-2 prompt for {cid!r} collides with Phase-1 prompt hash",
+                SchemaValidationError,
+            )
+            sk_h = compute_request_prompt_skeleton_sha256(req)
+            require(
+                sk_h not in p1_skel,
+                "ERR_PHASE1_PHASE2_SKELETON_OVERLAP",
+                f"Phase-2 modality/domain skeleton for {cid!r} collides with Phase-1 prompt skeleton",
+                SchemaValidationError,
+            )
+            require(
+                nh not in p2_seen_norm and uh not in p2_seen_user,
+                "ERR_CROSS_SHARD_DUP_PROMPT",
+                f"duplicate Phase-2 prompt body for {cid!r} across shards",
+                SchemaValidationError,
+            )
+            p2_seen_norm.add(nh)
+            p2_seen_user.add(uh)
+            p2_seen_skel.add(sk_h)
+
+    p2_digest = sha256_bytes(canonical_json_bytes(sorted(p2_seen_norm)))
+    return {
+        "phase1_canonical_count": int(phase1_index["phase1_canonical_count"]),
+        "phase1_disk_files_loaded": int(phase1_index["phase1_disk_files_loaded"]),
+        "phase1_disk_rows_loaded": int(phase1_index["phase1_disk_rows_loaded"]),
+        "phase1_unique_norm_hashes": int(phase1_index["phase1_unique_norm_hashes"]),
+        "phase1_unique_skeleton_hashes": int(phase1_index.get("phase1_unique_skeleton_hashes", len(p1_skel))),
+        "phase1_prompt_set_sha256": str(phase1_index["phase1_prompt_set_sha256"]),
+        "phase2_total_prompts": p2_total,
+        "phase2_unique_norm_hashes": len(p2_seen_norm),
+        "phase2_unique_skeleton_hashes": len(p2_seen_skel),
+        "phase2_prompt_set_sha256": p2_digest,
+        "phase1_phase2_overlap_count": 0,
+        "phase1_phase2_literal_prompt_overlap_count": 0,
+        "phase1_phase2_skeleton_overlap_count": 0,
+        "intra_phase2_duplicate_count": 0,
+    }
+
+
+def _validate_specs_phase_consistency(
+    specs: Sequence[BatchSpec],
+    *,
+    phase2_mode: bool = False,
+) -> bool:
+    """Ensure Phase-1 and Phase-2 specs are never mixed; enforce low@6144 Lean invariant for Phase-2."""
+    require(len(specs) > 0, "ERR_EMPTY_SPECS", "at least one BatchSpec is required", SchemaValidationError)
+    phases = {s.phase for s in specs}
+    require(
+        len(phases) == 1 and phases <= {1, 2},
+        "ERR_MIXED_PHASE_SPECS",
+        f"cannot mix Phase-1 and Phase-2 specs in one execution (saw phases={sorted(phases)})",
+        SchemaValidationError,
+    )
+    is_p2 = phase2_mode or (2 in phases)
+    if is_p2:
+        for s in specs:
+            require(
+                s.phase == 2
+                and s.track == "track_b"
+                and s.track_b_mode == "lean"
+                and s.reasoning_effort == PHASE2_REASONING_EFFORT
+                and s.max_completion_tokens == PHASE2_MAX_COMPLETION_TOKENS,
+                "ERR_PHASE2_SPEC_PARAMS",
+                (
+                    f"Phase-2 shard {s.batch_key!r} violates low@{PHASE2_MAX_COMPLETION_TOKENS} "
+                    f"Track-B Lean invariant (phase={s.phase}, track={s.track!r}, "
+                    f"mode={s.track_b_mode!r}, effort={s.reasoning_effort!r}, max_tok={s.max_completion_tokens})"
+                ),
+                SchemaValidationError,
+            )
+    return is_p2
+
+
+def validate_phase2_budget_caps(
+    *,
+    max_budget_usd: Fraction,
+    track_a_cap_usd: Fraction,
+    track_b_cap_usd: Fraction,
+    canary_mode: bool = False,
+) -> None:
+    """Enforce fail-closed Phase-2 hard budget ceilings ($58.00 full / $1.00 canary ceiling)."""
+    require(
+        max_budget_usd <= PHASE2_HARD_BUDGET_CEILING_USD,
+        "ERR_PHASE2_BUDGET_CEILING",
+        (
+            f"Phase-2 --max-budget-usd (${fraction_to_usd_str(max_budget_usd, 6)}) exceeds "
+            f"hard fail-closed ceiling ${fraction_to_usd_str(PHASE2_HARD_BUDGET_CEILING_USD, 2)} "
+            f"(remaining credit est ${fraction_to_usd_str(PHASE2_REMAINING_CREDIT_EST_USD, 6)})"
+        ),
+        BudgetCapExceededError,
+    )
+    require(
+        max_budget_usd <= PHASE2_REMAINING_CREDIT_EST_USD,
+        "ERR_BUDGET_EXCEEDS_CREDIT",
+        (
+            f"Phase-2 max_budget_usd (${fraction_to_usd_str(max_budget_usd, 6)}) exceeds "
+            f"remaining Meta credit estimate (${fraction_to_usd_str(PHASE2_REMAINING_CREDIT_EST_USD, 6)})"
+        ),
+        BudgetCapExceededError,
+    )
+    require(
+        track_b_cap_usd <= PHASE2_HARD_BUDGET_CEILING_USD,
+        "ERR_PHASE2_BUDGET_CEILING",
+        (
+            f"Phase-2 --track-b-cap-usd (${fraction_to_usd_str(track_b_cap_usd, 6)}) exceeds "
+            f"hard fail-closed ceiling ${fraction_to_usd_str(PHASE2_HARD_BUDGET_CEILING_USD, 2)}"
+        ),
+        BudgetCapExceededError,
+    )
+    require(
+        track_a_cap_usd <= PHASE2_HARD_BUDGET_CEILING_USD,
+        "ERR_PHASE2_BUDGET_CEILING",
+        (
+            f"Phase-2 --track-a-cap-usd (${fraction_to_usd_str(track_a_cap_usd, 6)}) exceeds "
+            f"hard fail-closed ceiling ${fraction_to_usd_str(PHASE2_HARD_BUDGET_CEILING_USD, 2)}"
+        ),
+        BudgetCapExceededError,
+    )
+    if canary_mode:
+        require(
+            max_budget_usd <= PHASE2_CANARY_HARD_BUDGET_CAP_USD,
+            "ERR_PHASE2_CANARY_BUDGET_CEILING",
+            (
+                f"Phase-2 canary --max-budget-usd (${fraction_to_usd_str(max_budget_usd, 6)}) exceeds "
+                f"hard canary ceiling ${fraction_to_usd_str(PHASE2_CANARY_HARD_BUDGET_CAP_USD, 2)}"
+            ),
+            BudgetCapExceededError,
+        )
+
+
+def select_phase2_canary_default_budget(
+    specs: Sequence[BatchSpec],
+    rows_per_model: int,
+) -> Fraction:
+    """Compute honest default canary cap: $0.10 for low-cost ember/spark<=3, else $1.00 multi-family cap."""
+    r_cnt = require_exact_int(rows_per_model, "canary_rows_per_model")
+    require(
+        1 <= r_cnt <= PHASE2_CANARY_MAX_ROWS_PER_MODEL,
+        "ERR_CANARY_ROWS_LIMIT",
+        f"canary_rows_per_model {r_cnt} outside [1, {PHASE2_CANARY_MAX_ROWS_PER_MODEL}]",
+        SchemaValidationError,
+    )
+    seen_models: set[str] = set()
+    wc_sum = Fraction(0)
+    for spec in specs:
+        if spec.model in seen_models:
+            continue
+        seen_models.add(spec.model)
+        reqs = generate_batch_requests(spec)[:r_cnt]
+        for req in reqs:
+            req_wc, _, _ = estimate_request_worst_case_usd(req)
+            wc_sum += req_wc
+    if wc_sum <= PHASE2_CANARY_LOW_BUDGET_CAP_USD:
+        return PHASE2_CANARY_LOW_BUDGET_CAP_USD
+    return PHASE2_CANARY_HARD_BUDGET_CAP_USD
+
+
+def select_phase2_max_rows_default_budget(
+    specs: Sequence[BatchSpec],
+    max_rows: int,
+) -> Fraction:
+    """Compute honest default Phase-2 --max-rows canary cap ($0.10 if prefix <= $0.10, else $1.00)."""
+    mr = require_exact_int(max_rows, "max_rows")
+    require(1 <= mr <= 100_000, "ERR_MAX_ROWS_RANGE", f"max_rows {mr} outside [1, 100000]", SchemaValidationError)
+    remaining = mr
+    wc_sum = Fraction(0)
+    for spec in specs:
+        if remaining <= 0:
+            break
+        take = min(spec.count, remaining)
+        reqs = generate_batch_requests(spec)[:take]
+        for req in reqs:
+            req_wc, _, _ = estimate_request_worst_case_usd(req)
+            wc_sum += req_wc
+        remaining -= len(reqs)
+    if wc_sum <= PHASE2_CANARY_LOW_BUDGET_CAP_USD:
+        return PHASE2_CANARY_LOW_BUDGET_CAP_USD
+    return PHASE2_CANARY_HARD_BUDGET_CAP_USD
+
+
+def _require_phase2_output_dir_disjoint(output_dir: Path, phase1_dir: Path | None) -> None:
+    """Fail-closed isolation guard: Phase-2 output_dir cannot equal, nest inside, or enclose phase1_dir (P2-4)."""
+    if phase1_dir is None:
+        return
+    out_res = output_dir.expanduser().resolve()
+    p1_res = phase1_dir.expanduser().resolve()
+    require(
+        out_res != p1_res and (not out_res.is_relative_to(p1_res)) and (not p1_res.is_relative_to(out_res)),
+        "ERR_PHASE2_OUTPUT_DIR_COLLISION",
+        (
+            "Phase-2 --output-dir must be strictly disjoint from Phase-1 --phase1-dir "
+            "(cannot equal, nest inside, or enclose staged/)"
+        ),
+        SecurityGuardError,
+    )
 
 
 def serialize_jsonl_deterministic(rows: Sequence[Mapping[str, Any]]) -> bytes:
@@ -2426,17 +3330,29 @@ def build_and_price_plan(
     track_b_cap_usd: Fraction,
     already_committed_usd: Fraction = Fraction(0),
     already_committed_by_track: Mapping[str, Fraction] | None = None,
+    phase2_mode: bool = False,
+    phase1_dir: Path | None = None,
+    require_phase1_disk: bool = False,
 ) -> tuple[dict[str, bytes], dict[str, Any]]:
     """Generate deterministic JSONL payloads and enforce fail-closed worst-case caps."""
-    require(
-        max_budget_usd <= REMAINING_CREDIT_EST_USD,
-        "ERR_BUDGET_EXCEEDS_CREDIT",
-        (
-            f"max_budget_usd (${fraction_to_usd_str(max_budget_usd, 2)}) exceeds "
-            f"remaining Meta credit estimate (${fraction_to_usd_str(REMAINING_CREDIT_EST_USD, 2)})"
-        ),
-        BudgetCapExceededError,
-    )
+    is_phase2 = _validate_specs_phase_consistency(specs, phase2_mode=phase2_mode)
+    if is_phase2:
+        validate_phase2_budget_caps(
+            max_budget_usd=max_budget_usd,
+            track_a_cap_usd=track_a_cap_usd,
+            track_b_cap_usd=track_b_cap_usd,
+            canary_mode=False,
+        )
+    else:
+        require(
+            max_budget_usd <= REMAINING_CREDIT_EST_USD,
+            "ERR_BUDGET_EXCEEDS_CREDIT",
+            (
+                f"max_budget_usd (${fraction_to_usd_str(max_budget_usd, 2)}) exceeds "
+                f"remaining Meta credit estimate (${fraction_to_usd_str(REMAINING_CREDIT_EST_USD, 2)})"
+            ),
+            BudgetCapExceededError,
+        )
     require(
         already_committed_usd >= 0,
         "ERR_NEG_COMMITTED",
@@ -2458,6 +3374,7 @@ def build_and_price_plan(
             BudgetCapExceededError,
         )
     payloads: dict[str, bytes] = {}
+    reqs_by_shard: dict[str, list[dict[str, Any]]] = {}
     batch_summaries: list[dict[str, Any]] = []
     track_totals: dict[str, Fraction] = {"track_a": Fraction(0), "track_b": Fraction(0)}
     total_wc = Fraction(0)
@@ -2475,6 +3392,7 @@ def build_and_price_plan(
             f"generated {len(reqs)} != expected {spec.count} for {spec.batch_key}",
             SchemaValidationError,
         )
+        reqs_by_shard[spec.batch_key] = reqs
         batch_wc = Fraction(0)
         batch_prompt_tok = 0
         batch_comp_tok = 0
@@ -2534,6 +3452,14 @@ def build_and_price_plan(
             }
         )
 
+    phase1_dedup_audit: dict[str, Any] | None = None
+    if is_phase2:
+        phase1_index = load_phase1_prompt_hash_index(
+            phase1_dir=phase1_dir,
+            require_disk_inputs=require_phase1_disk,
+        )
+        phase1_dedup_audit = assert_zero_phase1_phase2_prompt_overlap(reqs_by_shard, phase1_index)
+
     cum_track_a = track_totals["track_a"] + committed_a
     cum_track_b = track_totals["track_b"] + committed_b
     require(
@@ -2571,14 +3497,18 @@ def build_and_price_plan(
         BudgetCapExceededError,
     )
 
-    plan = {
+    plan: dict[str, Any] = {
         "schema_version": SCHEMA_VERSION,
         "api_base_url": BASE_API_URL,
         "batch_pricing_policy": "conservative_1.0x_standard_verified_0pct_batch_discount",
         "prompt_token_estimator_policy": "conservative_2p5_bytes_per_tok_or_2x_words_plus_192_reconciled_live",
         "credit_expiry_pst": CREDIT_EXPIRY_PST,
         "credit_expiry_utc": CREDIT_EXPIRY_UTC,
-        "remaining_credit_est_usd": fraction_to_usd_str(REMAINING_CREDIT_EST_USD, 2),
+        "remaining_credit_est_usd": (
+            fraction_to_usd_str(PHASE2_REMAINING_CREDIT_EST_USD, 6)
+            if is_phase2
+            else fraction_to_usd_str(REMAINING_CREDIT_EST_USD, 2)
+        ),
         "max_budget_usd": fraction_to_usd_str(max_budget_usd, 6),
         "track_a_cap_usd": fraction_to_usd_str(track_a_cap_usd, 6),
         "track_b_cap_usd": fraction_to_usd_str(track_b_cap_usd, 6),
@@ -2600,6 +3530,11 @@ def build_and_price_plan(
         "zdr_non_contributor_only": True,
         "batches": batch_summaries,
     }
+    if is_phase2:
+        plan["phase"] = 2
+        plan["phase2_target_budget_usd"] = fraction_to_usd_str(PHASE2_TARGET_BUDGET_USD, 6)
+        plan["phase2_hard_budget_ceiling_usd"] = fraction_to_usd_str(PHASE2_HARD_BUDGET_CEILING_USD, 6)
+        plan["phase1_dedup_audit"] = phase1_dedup_audit
     return payloads, plan
 
 
@@ -2616,8 +3551,14 @@ def strip_lean_comments_and_literals(src: str) -> str:
     """
     n = len(src)
     i = 0
+    last_i = -1
     out: list[str] = []
     while i < n:
+        if i <= last_i:
+            i = last_i + 1
+            if i >= n:
+                break
+        last_i = i
         ch = src[i]
         nxt = src[i + 1] if i + 1 < n else ""
         # Nested block comment /- ... -/
@@ -2651,7 +3592,7 @@ def strip_lean_comments_and_literals(src: str) -> str:
                 i += 1
             continue
         # Raw string literal r"..." or r#"..."# ...
-        if ch == "r" and (i == 0 or not (src[i - 1].isalnum() or src[i - 1] in "_'")):
+        if ch == "r" and (i == 0 or not (_is_lean_ident_rest_char(src[i - 1]) or src[i - 1] == "\u00bb")):
             j = i + 1
             while j < n and src[j] == "#":
                 j += 1
@@ -2730,7 +3671,7 @@ def strip_lean_comments_and_literals(src: str) -> str:
                 raise SchemaValidationError("ERR_LEAN_UNCLOSED_STR", "unclosed string literal")
             continue
         # Char literal 'a' or '\'' or '\"' (distinguish from identifier primes x')
-        if ch == "'" and (i == 0 or not (src[i - 1].isalnum() or src[i - 1] in "_'")):
+        if ch == "'" and (i == 0 or not (_is_lean_ident_rest_char(src[i - 1]) or src[i - 1] == "\u00bb")):
             if i + 2 < n and src[i + 1] != "\\" and src[i + 1] != "'" and src[i + 2] == "'":
                 out.append("   ")
                 i += 3
@@ -2811,16 +3752,107 @@ _LEAN_RESERVED_INTERNAL_TOKEN_RE = re.compile(
 )
 
 
+def _is_lean_ident_start_char(ch: str) -> bool:
+    """Return True if `ch` can start an unquoted Lean 4 identifier (ASCII/Unicode letter or `_`)."""
+    if not ch:
+        return False
+    if ch == "_" or ("A" <= ch <= "Z") or ("a" <= ch <= "z"):
+        return True
+    if ord(ch) < 128:
+        return False
+    return unicodedata.category(ch).startswith("L")
+
+
+def _is_lean_ident_rest_char(ch: str) -> bool:
+    """Return True if `ch` can continue an unquoted Lean 4 identifier (ASCII/Unicode letter, digit, subscript, mark)."""
+    if not ch:
+        return False
+    if (
+        ch == "_"
+        or ch == "'"
+        or ("A" <= ch <= "Z")
+        or ("a" <= ch <= "z")
+        or ("0" <= ch <= "9")
+    ):
+        return True
+    if ord(ch) < 128:
+        return False
+    cat = unicodedata.category(ch)
+    if cat[0] == "L" or cat in ("Nd", "Mn", "Mc"):
+        return True
+    return ("\u2070" <= ch <= "\u209f") or (ch in "\u00b2\u00b3\u00b9")
+
+
+def _is_lean_ident_token_start(ch: str) -> bool:
+    """Return True if `ch` can start a Lean identifier segment (unquoted Unicode or `«...»`)."""
+    return ch == "\u00ab" or _is_lean_ident_start_char(ch)
+
+
+def _read_lean_ident_segment(s: str, pos: int) -> int:
+    """Scan one Lean identifier segment (unquoted Unicode or `«...»`); return end > pos or pos."""
+    n = len(s)
+    if pos >= n:
+        return pos
+    ch = s[pos]
+    if ch == "\u00ab":
+        j = pos + 1
+        while j < n and s[j] not in ("\u00ab", "\u00bb", "\n", "\r"):
+            j += 1
+        if j < n and s[j] == "\u00bb" and j > pos + 1:
+            return j + 1
+        return pos
+    if not _is_lean_ident_start_char(ch):
+        return pos
+    j = pos + 1
+    while j < n and _is_lean_ident_rest_char(s[j]):
+        j += 1
+    return j
+
+
+def _unwrap_lean_guillemet(seg: str) -> str:
+    if len(seg) >= 2 and seg[0] == "\u00ab" and seg[-1] == "\u00bb":
+        return seg[1:-1]
+    return seg
+
+
+def _split_lean_dotted_name(qname: str) -> list[str]:
+    """Split a dotted Lean qualified name on `.` outside `«...»` French quotes."""
+    segs: list[str] = []
+    cur: list[str] = []
+    in_g = False
+    for ch in qname:
+        if ch == "\u00ab" and not in_g:
+            in_g = True
+            cur.append(ch)
+        elif ch == "\u00bb" and in_g:
+            in_g = False
+            cur.append(ch)
+        elif ch == "." and not in_g:
+            segs.append("".join(cur))
+            cur.clear()
+        else:
+            cur.append(ch)
+    segs.append("".join(cur))
+    return segs
+
+
+def _normalize_lean_name_segs(qname: str) -> tuple[str, ...]:
+    """Return guillemet-unwrapped Lean name segments for canonical kernel-name comparison."""
+    return tuple(_unwrap_lean_guillemet(seg) for seg in _split_lean_dotted_name(qname))
+
+
 def _has_reserved_internal_lean_name(qname: str) -> bool:
     """Return True if a Lean declaration/namespace name spoofs compiler-internal auxiliary names (P1-1)."""
     if any(sub in qname for sub in _LEAN_RESERVED_INTERNAL_SUBSTRS):
         return True
-    for seg in qname.split("."):
-        clean_seg = seg.strip("\u00ab\u00bb")
-        if clean_seg == "sizeOf_spec" or any(
-            clean_seg.startswith(pfx) for pfx in _LEAN_RESERVED_INTERNAL_SEG_PREFIXES
-        ):
-            return True
+    for raw_seg in _split_lean_dotted_name(qname):
+        unwrapped = _unwrap_lean_guillemet(raw_seg)
+        for sub_seg in unwrapped.split("."):
+            clean_seg = sub_seg.strip("\u00ab\u00bb")
+            if clean_seg == "sizeOf_spec" or any(
+                clean_seg.startswith(pfx) for pfx in _LEAN_RESERVED_INTERNAL_SEG_PREFIXES
+            ):
+                return True
     return False
 
 
@@ -2865,12 +3897,25 @@ def _find_top_level_delim(s: str, target: str, *, start: int = 0, word_boundary:
     """Find first occurrence of `target` at bracket depth 0."""
     n = len(s)
     tlen = len(target)
+    if tlen == 0:
+        return -1
     depth = 0
     opens = "({[\u2983\u27e8"
     closes = ")}]\u2984\u27e9"
+    skip_guillemets = "\u00ab" not in target
     i = start
+    last_i = start - 1
     while i <= n - tlen:
+        if i <= last_i:
+            i = last_i + 1
+            if i > n - tlen:
+                break
+        last_i = i
         ch = s[i]
+        if skip_guillemets and ch == "\u00ab":
+            seg_end = _read_lean_ident_segment(s, i)
+            i = seg_end if seg_end > i else i + 1
+            continue
         if ch in opens:
             depth += 1
             i += 1
@@ -2885,8 +3930,8 @@ def _find_top_level_delim(s: str, target: str, *, start: int = 0, word_boundary:
                 i += 2
                 continue
             if word_boundary:
-                prev_ok = i == 0 or not _LEAN_IDENT_CHAR_RE.match(s[i - 1])
-                next_ok = (i + tlen >= n) or not _LEAN_IDENT_CHAR_RE.match(s[i + tlen])
+                prev_ok = i == 0 or not _is_lean_ident_rest_char(s[i - 1])
+                next_ok = (i + tlen >= n) or not _is_lean_ident_rest_char(s[i + tlen])
                 if not (prev_ok and next_ok):
                     i += 1
                     continue
@@ -2896,6 +3941,8 @@ def _find_top_level_delim(s: str, target: str, *, start: int = 0, word_boundary:
 
 
 def _split_top_level_op(s: str, op: str) -> list[str]:
+    if not op:
+        return [s.strip()]
     parts: list[str] = []
     start = 0
     while True:
@@ -3031,9 +4078,15 @@ def _split_top_level_app_args(expr: str) -> list[str]:
     s = expr.strip()
     n = len(s)
     i = 0
+    last_i = -1
     tokens: list[str] = []
     opens = "({[\u2983\u27e8"
     while i < n:
+        if i <= last_i:
+            i = last_i + 1
+            if i >= n:
+                break
+        last_i = i
         i = _skip_lean_ws(s, i)
         if i >= n:
             break
@@ -3044,10 +4097,20 @@ def _split_top_level_app_args(expr: str) -> list[str]:
                 break
             tokens.append(s[i : end_p + 1])
             i = end_p + 1
+        elif s[i] == "\u00ab":
+            seg_end = _read_lean_ident_segment(s, i)
+            if seg_end > i:
+                tokens.append(s[i:seg_end])
+                i = seg_end
+            else:
+                tokens.append(s[i])
+                i += 1
         else:
             start = i
             while i < n and not s[i].isspace() and s[i] not in opens:
                 i += 1
+            if i <= start:
+                i = start + 1
             tokens.append(s[start:i])
     return tokens
 
@@ -3171,18 +4234,155 @@ def _is_vacuous_true_prop(expr: str, *, _depth: int = 0) -> bool:
     return norm in ("True", "PTrue", "Unit", "PUnit", "()")
 
 
-def _read_lean_dotted_ident(s: str, pos: int) -> tuple[str, int]:
+_SIMPLE_LEAN_IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_']*$")
+_SIMPLE_LEAN_ZERO_RE = re.compile(r"^(?:0+|(?:_root_\.)?Nat\.zero)$")
+_SIMPLE_LEAN_ONE_RE = re.compile(r"^1$")
+_AUX_LEMMA_LEAF_RE = re.compile(r"_aux[0-9A-Za-z_]*$")
+
+
+def _is_aux_lemma_name(qname: str) -> bool:
+    """Return True when a theorem/lemma qualified name denotes an `_aux*` helper lemma."""
+    segs = _normalize_lean_name_segs(qname)
+    return bool(segs) and bool(_AUX_LEMMA_LEAF_RE.search(segs[-1]))
+
+
+def _split_top_level_eq(expr: str) -> tuple[str, str] | None:
+    """Split a top-level single `=` equality (ignoring `<=`, `>=`, `!=`, `:=`, `==`, `=>`)."""
+    s = expr.strip()
     n = len(s)
-    if pos >= n or not (s[pos].isalpha() or s[pos] == "_"):
+    depth = 0
+    eq_pos = -1
+    for i, ch in enumerate(s):
+        if ch in "({[\u2983\u27e8":
+            depth += 1
+        elif ch in ")}]\u2984\u27e9":
+            if depth > 0:
+                depth -= 1
+        elif depth == 0 and ch == "=":
+            prev_ch = s[i - 1] if i > 0 else ""
+            next_ch = s[i + 1] if i + 1 < n else ""
+            if prev_ch in "!<>:=~" or next_ch in "=>":
+                continue
+            if eq_pos != -1:
+                return None
+            eq_pos = i
+    if eq_pos <= 0 or eq_pos >= n - 1:
+        return None
+    return s[:eq_pos].strip(), s[eq_pos + 1 :].strip()
+
+
+def _split_top_level_binop(expr: str, op: str) -> tuple[str, str] | None:
+    """Split a top-level single-char binary operator (`+`, `-`, `*`) with unambiguous single occurrence."""
+    s = expr.strip()
+    n = len(s)
+    depth = 0
+    op_pos = -1
+    for i, ch in enumerate(s):
+        if ch in "({[\u2983\u27e8":
+            depth += 1
+        elif ch in ")}]\u2984\u27e9":
+            if depth > 0:
+                depth -= 1
+        elif depth == 0 and ch == op:
+            prev_ch = s[i - 1] if i > 0 else ""
+            next_ch = s[i + 1] if i + 1 < n else ""
+            if op == "-" and (next_ch == ">" or prev_ch == "<"):
+                continue
+            if op_pos != -1:
+                return None
+            op_pos = i
+    if op_pos <= 0 or op_pos >= n - 1:
+        return None
+    return _strip_prop_wrappers(s[:op_pos]), _strip_prop_wrappers(s[op_pos + 1 :])
+
+
+def _is_trivial_identity_prop(expr: str) -> bool:
+    """Return True if an unconditional Lean proposition is a trivial reflexivity/identity tautology (P2-2).
+
+    Blocks syntactic `x = x`, `x + 0 = x`, `0 + x = x`, `x - 0 = x`, `x * 1 = x`, `1 * x = x`,
+    `x * 0 = 0`, `0 * x = 0`, and bare 2-variable commutativity `a + b = b + a` / `a * b = b * a`.
+    """
+    s = _strip_prop_wrappers(expr)
+    for _ in range(32):
+        prev = s
+        s = _strip_prop_wrappers(s)
+        if s.startswith("\u2200") or re.match(r"^forall\b", s):
+            comma_idx = _find_top_level_delim(s, ",", start=1)
+            if comma_idx > 0:
+                s = s[comma_idx + 1 :].strip()
+                continue
+        if s == prev:
+            break
+    # Conditional implications (with hypotheses) are NOT treated as bare trivial identities.
+    if _find_top_level_delim(s, "\u2192") > 0 or _find_top_level_delim(s, "->") > 0:
+        return False
+    eq_parts = _split_top_level_eq(s)
+    if eq_parts is None:
+        return False
+    lhs = _strip_prop_wrappers(eq_parts[0])
+    rhs = _strip_prop_wrappers(eq_parts[1])
+    if not lhs or not rhs:
+        return False
+    # Syntactic reflexivity: `x = x`
+    if lhs == rhs:
+        return True
+    for side_a, side_b in ((lhs, rhs), (rhs, lhs)):
+        add_parts = _split_top_level_binop(side_a, "+")
+        if add_parts is not None:
+            a1, a2 = add_parts
+            if (_SIMPLE_LEAN_ZERO_RE.fullmatch(a2) and a1 == side_b) or (
+                _SIMPLE_LEAN_ZERO_RE.fullmatch(a1) and a2 == side_b
+            ):
+                return True
+            other_add = _split_top_level_binop(side_b, "+")
+            if (
+                other_add is not None
+                and _SIMPLE_LEAN_IDENT_RE.fullmatch(a1)
+                and _SIMPLE_LEAN_IDENT_RE.fullmatch(a2)
+                and other_add == (a2, a1)
+            ):
+                return True
+        sub_parts = _split_top_level_binop(side_a, "-")
+        if sub_parts is not None:
+            s1, s2 = sub_parts
+            if _SIMPLE_LEAN_ZERO_RE.fullmatch(s2) and s1 == side_b:
+                return True
+            if s1 == s2 and _SIMPLE_LEAN_ZERO_RE.fullmatch(side_b):
+                return True
+        mul_parts = _split_top_level_binop(side_a, "*")
+        if mul_parts is not None:
+            m1, m2 = mul_parts
+            if (_SIMPLE_LEAN_ONE_RE.fullmatch(m2) and m1 == side_b) or (
+                _SIMPLE_LEAN_ONE_RE.fullmatch(m1) and m2 == side_b
+            ):
+                return True
+            if (_SIMPLE_LEAN_ZERO_RE.fullmatch(m2) or _SIMPLE_LEAN_ZERO_RE.fullmatch(m1)) and _SIMPLE_LEAN_ZERO_RE.fullmatch(side_b):
+                return True
+            other_mul = _split_top_level_binop(side_b, "*")
+            if (
+                other_mul is not None
+                and _SIMPLE_LEAN_IDENT_RE.fullmatch(m1)
+                and _SIMPLE_LEAN_IDENT_RE.fullmatch(m2)
+                and other_mul == (m2, m1)
+            ):
+                return True
+    return False
+
+
+def _read_lean_dotted_ident(s: str, pos: int) -> tuple[str, int]:
+    """Read a dotted Lean 4 qualified identifier supporting Unicode letters and `«...»` segments."""
+    n = len(s)
+    if pos >= n:
         return "", pos
-    i = pos
-    while i < n:
-        while i < n and _LEAN_IDENT_CHAR_RE.match(s[i]):
-            i += 1
-        if i + 1 < n and s[i] == "." and (s[i + 1].isalpha() or s[i + 1] == "_"):
-            i += 1
-            continue
-        break
+    end = _read_lean_ident_segment(s, pos)
+    if end <= pos:
+        return "", pos
+    i = end
+    while i + 1 < n and s[i] == ".":
+        seg_end = _read_lean_ident_segment(s, i + 1)
+        if seg_end <= i + 1:
+            break
+        i = seg_end
     return s[pos:i], i
 
 
@@ -3190,6 +4390,7 @@ def _extract_lean_theorems_and_check_scopes(cleaned: str) -> tuple[bool, list[Le
     """Scan comment/literal-stripped Lean source for theorems and balanced namespace/section scopes."""
     n = len(cleaned)
     i = 0
+    last_i = -1
     depth = 0
     opens = "({[\u2983\u27e8"
     closes = ")}]\u2984\u27e9"
@@ -3200,6 +4401,11 @@ def _extract_lean_theorems_and_check_scopes(cleaned: str) -> tuple[bool, list[Le
     at_stmt_start = True
 
     while i < n:
+        if i <= last_i:
+            i = last_i + 1
+            if i >= n:
+                break
+        last_i = i
         ch = cleaned[i]
         if ch.isspace():
             if ch == "\n":
@@ -3227,54 +4433,67 @@ def _extract_lean_theorems_and_check_scopes(cleaned: str) -> tuple[bool, list[Le
             # Keep at_stmt_start = True so stacked @[simp] @[ext] theorem ... works cleanly
             continue
 
-        if depth == 0 and (ch.isalpha() or ch == "_"):
-            word_start = i
-            j = i
-            while j < n and _LEAN_IDENT_CHAR_RE.match(cleaned[j]):
-                j += 1
-            word = cleaned[word_start:j]
+        # French-quoted identifier `«...»` at depth 0 is always an identifier token, never a keyword.
+        if depth == 0 and ch == "\u00ab":
+            seg_end = _read_lean_ident_segment(cleaned, i)
+            pending_modifiers.clear()
+            at_stmt_start = False
+            i = seg_end if seg_end > i else i + 1
+            continue
 
-            if at_stmt_start and word in _LEAN_MODIFIERS:
+        if depth == 0 and _is_lean_ident_start_char(ch):
+            word_start = i
+            j = _read_lean_ident_segment(cleaned, i)
+            if j <= word_start:
+                j = word_start + 1
+            word = cleaned[word_start:j]
+            is_ascii_word = word.isascii()
+
+            if is_ascii_word and at_stmt_start and word in _LEAN_MODIFIERS:
                 pending_modifiers.append(word)
                 i = j
                 # Remain in modifier-collecting mode on same or following line
                 continue
 
-            if at_stmt_start and word in ("namespace", "section", "mutual"):
+            if is_ascii_word and at_stmt_start and word in ("namespace", "section", "mutual"):
                 pending_modifiers.clear()
-                i = _skip_lean_ws(cleaned, j)
+                ws_next = _skip_lean_ws(cleaned, j)
                 if word == "namespace":
-                    ns_name, i = _read_lean_dotted_ident(cleaned, i)
+                    ns_name, new_i = _read_lean_dotted_ident(cleaned, ws_next)
                     if not ns_name:
                         return False, [], "ERR_LEAN_MALFORMED_NAMESPACE"
                     if _has_reserved_internal_lean_name(ns_name):
                         return False, [], "ERR_LEAN_RESERVED_INTERNAL_NAME"
-                    for seg in ns_name.split("."):
+                    for seg in _split_lean_dotted_name(ns_name):
                         scope_stack.append(("namespace", seg))
+                    i = new_i if new_i > word_start else j
                 elif word == "section":
                     # Optional section name on same line
                     sec_name = ""
                     k = j
                     while k < n and cleaned[k] in " \t":
                         k += 1
-                    if k < n and (cleaned[k].isalpha() or cleaned[k] == "_"):
-                        sec_name, i = _read_lean_dotted_ident(cleaned, k)
+                    if k < n and _is_lean_ident_token_start(cleaned[k]):
+                        sec_name, new_i = _read_lean_dotted_ident(cleaned, k)
+                        i = new_i if new_i > k else k
                     else:
                         i = k
                     scope_stack.append(("section", sec_name))
                 else:
                     scope_stack.append(("mutual", ""))
+                    i = ws_next if ws_next > word_start else j
                 at_stmt_start = False
                 continue
 
-            if at_stmt_start and word == "end":
+            if is_ascii_word and at_stmt_start and word == "end":
                 pending_modifiers.clear()
                 k = j
                 while k < n and cleaned[k] in " \t":
                     k += 1
                 end_name = ""
-                if k < n and (cleaned[k].isalpha() or cleaned[k] == "_"):
-                    end_name, i = _read_lean_dotted_ident(cleaned, k)
+                if k < n and _is_lean_ident_token_start(cleaned[k]):
+                    end_name, new_i = _read_lean_dotted_ident(cleaned, k)
+                    i = new_i if new_i > k else k
                 else:
                     i = k
                 if not end_name:
@@ -3282,17 +4501,17 @@ def _extract_lean_theorems_and_check_scopes(cleaned: str) -> tuple[bool, list[Le
                         return False, [], "ERR_LEAN_UNBALANCED_SCOPE"
                     scope_stack.pop()
                 else:
-                    segs = end_name.split(".")
+                    segs = _split_lean_dotted_name(end_name)
                     if len(segs) > len(scope_stack):
                         return False, [], "ERR_LEAN_UNBALANCED_SCOPE"
                     for seg in reversed(segs):
                         _skind, sname = scope_stack.pop()
-                        if sname != seg:
+                        if _unwrap_lean_guillemet(sname) != _unwrap_lean_guillemet(seg):
                             return False, [], "ERR_LEAN_UNBALANCED_SCOPE"
                 at_stmt_start = False
                 continue
 
-            if word in ("theorem", "lemma"):
+            if is_ascii_word and word in ("theorem", "lemma"):
                 is_private = "private" in pending_modifiers if at_stmt_start else False
                 pending_modifiers.clear()
                 k = _skip_lean_ws(cleaned, j)
@@ -3322,7 +4541,7 @@ def _extract_lean_theorems_and_check_scopes(cleaned: str) -> tuple[bool, list[Le
                     return False, [], "ERR_LEAN_MISSING_THEOREM_BODY"
                 prop_end = min(cands)
                 raw_prop = cleaned[colon_pos + 1 : prop_end].strip()
-                sname = thm_name.rsplit(".", 1)[-1]
+                sname = _split_lean_dotted_name(thm_name)[-1]
                 decls.append(
                     LeanTheoremDecl(
                         qualified_name=qname,
@@ -3335,7 +4554,7 @@ def _extract_lean_theorems_and_check_scopes(cleaned: str) -> tuple[bool, list[Le
                 at_stmt_start = False
                 continue
 
-            if at_stmt_start and word in _LEAN_NAMED_DECL_HEADS:
+            if is_ascii_word and at_stmt_start and word in _LEAN_NAMED_DECL_HEADS:
                 pending_modifiers.clear()
                 k = _skip_lean_ws(cleaned, j)
                 decl_name, _ = _read_lean_dotted_ident(cleaned, k)
@@ -3344,15 +4563,15 @@ def _extract_lean_theorems_and_check_scopes(cleaned: str) -> tuple[bool, list[Le
                     decl_qname = f"{ns_prefix}.{decl_name}" if ns_prefix else decl_name
                     if _has_reserved_internal_lean_name(decl_name) or _has_reserved_internal_lean_name(decl_qname):
                         return False, [], "ERR_LEAN_RESERVED_INTERNAL_NAME"
-                i = j
+                i = j if j > word_start else word_start + 1
                 at_stmt_start = False
                 continue
 
-            if at_stmt_start and word in _LEAN_DECL_HEADS:
+            if is_ascii_word and at_stmt_start and word in _LEAN_DECL_HEADS:
                 pending_modifiers.clear()
             elif at_stmt_start:
                 pending_modifiers.clear()
-            i = j
+            i = j if j > word_start else word_start + 1
             at_stmt_start = False
             continue
 
@@ -3365,7 +4584,11 @@ def _extract_lean_theorems_and_check_scopes(cleaned: str) -> tuple[bool, list[Le
     return True, decls, "OK"
 
 
-def audit_lean4_pure_init_static(src: str) -> tuple[bool, list[str], str]:
+def audit_lean4_pure_init_static(
+    src: str,
+    *,
+    reject_trivial_identities: bool = False,
+) -> tuple[bool, list[str], str]:
     """Static Pure-Init Lean 4.36.0 safety, scope-balance, & anti-cheat pre-gate."""
     if not isinstance(src, str) or not src.strip():
         return False, [], "ERR_LEAN_EMPTY"
@@ -3399,6 +4622,12 @@ def audit_lean4_pure_init_static(src: str) -> tuple[bool, list[str], str]:
     for decl in decls:
         if not decl.raw_prop or _is_vacuous_true_prop(decl.raw_prop):
             return False, [], "ERR_LEAN_VACUOUS_TRUE"
+    if reject_trivial_identities:
+        non_aux_decls = [d for d in decls if not _is_aux_lemma_name(d.qualified_name)]
+        trivial_targets = non_aux_decls if non_aux_decls else decls
+        for decl in trivial_targets:
+            if _is_trivial_identity_prop(decl.raw_prop):
+                return False, [], "ERR_LEAN_TRIVIAL_IDENTITY"
     return True, theorems, "OK"
 
 
@@ -3583,13 +4812,16 @@ def parse_print_axioms_fail_closed(stdout: str, expected_theorems: Sequence[str]
 
 
 def _lean_axiom_decl_matches(printed_name: str, expected_thm: str) -> bool:
-    """Match `#print axioms` constant name, including Lean 4 `_private.<Mod>.<n>.<Name>` format."""
+    """Match `#print axioms` constant name, including guillemet-normalized and `_private.<Mod>.<n>.<Name>` formats."""
     if printed_name == expected_thm:
         return True
-    if printed_name.startswith("_private.") and printed_name.endswith(f".{expected_thm}"):
-        prefix_part = printed_name[: -(len(expected_thm) + 1)]
-        segs = prefix_part.split(".")
-        return len(segs) >= 3 and segs[0] == "_private" and segs[-1].isdigit()
+    p_segs = _normalize_lean_name_segs(printed_name)
+    e_segs = _normalize_lean_name_segs(expected_thm)
+    if p_segs == e_segs:
+        return True
+    if len(p_segs) >= len(e_segs) + 3 and p_segs[0] == "_private":
+        idx_pos = len(p_segs) - len(e_segs) - 1
+        return p_segs[idx_pos + 1 :] == e_segs and p_segs[idx_pos].isdigit()
     return False
 
 
@@ -3643,20 +4875,40 @@ private def isAllDigits (s : String) : Bool :=
   !s.isEmpty && s.toList.all Char.isDigit
 
 open Lean Meta Elab Command in
+private def nameToSegs : Name → List String
+  | .anonymous => []
+  | .str p s => nameToSegs p ++ [s]
+  | .num p n => nameToSegs p ++ [toString n]
+
+open Lean Meta Elab Command in
+private def parseExpectedSegs (expected : String) : List String :=
+  let rec go (cs : List Char) (inG : Bool) (cur : List Char) (acc : List String) : List String :=
+    match cs with
+    | [] => acc ++ [String.ofList cur.reverse]
+    | c :: rest =>
+      if c == '«' && !inG then
+        go rest true cur acc
+      else if c == '»' && inG then
+        go rest false cur acc
+      else if c == '.' && !inG then
+        go rest false [] (acc ++ [String.ofList cur.reverse])
+      else
+        go rest inG (c :: cur) acc
+  go expected.toList false [] []
+
+open Lean Meta Elab Command in
 private def matchesExpectedName (actual : Name) (expected : String) : Bool :=
-  let s := actual.toString
-  if s == expected then
+  let segs := nameToSegs actual
+  let expSegs := parseExpectedSegs expected
+  if segs == expSegs then
     true
+  else if segs.head? == some "_private" && segs.length >= expSegs.length + 3 then
+    let idxPos := segs.length - expSegs.length - 1
+    let tailSegs := segs.drop (idxPos + 1)
+    let idxSeg := (segs.drop idxPos).head?
+    tailSegs == expSegs && (idxSeg.map isAllDigits == some true)
   else
-    let segs := s.splitOn "."
-    let expSegs := expected.splitOn "."
-    if segs.head? == some "_private" && segs.length >= expSegs.length + 3 then
-      let idxPos := segs.length - expSegs.length - 1
-      let tailSegs := segs.drop (idxPos + 1)
-      let idxSeg := (segs.drop idxPos).head?
-      tailSegs == expSegs && (idxSeg.map isAllDigits == some true)
-    else
-      false
+    false
 
 open Lean Meta Elab Command in
 private def isCompilerGeneratedAuxOnly (nm : Name) : Bool :=
@@ -3819,7 +5071,7 @@ def _run_module_meta_nonvacuity_audit(
     for idx, mod in enumerate(modules):
         line_to_mod[start_line + idx] = mod
         exp_list = list(expected_theorems_by_mod.get(mod, ()))
-        exp_lit = ", ".join(json.dumps(t, ensure_ascii=True) for t in exp_list)
+        exp_lit = ", ".join(json.dumps(t, ensure_ascii=False) for t in exp_list)
         cmd_lines.append(f"#audit_module_nonvacuous {mod} [{exp_lit}]")
     meta_path = root / "AuditMeta.lean"
     write_lf_file_atomic(meta_path, (prefix + "\n".join(cmd_lines) + "\n").encode("utf-8"))
@@ -4261,11 +5513,11 @@ def verify_lean4_batch_victory(
                     exp_full = expected_map[lno]
                     msg = data.strip()
                     m0 = _RE_NO_AXIOMS.match(msg)
-                    if m0 and m0.group(1) == exp_full:
+                    if m0 and _normalize_lean_name_segs(m0.group(1)) == _normalize_lean_name_segs(exp_full):
                         obs_by_line[lno] = (exp_full, [], None)
                         continue
                     m1 = _RE_HAS_AXIOMS.match(msg)
-                    if m1 and m1.group(1) == exp_full:
+                    if m1 and _normalize_lean_name_segs(m1.group(1)) == _normalize_lean_name_segs(exp_full):
                         items = [it.strip() for it in m1.group(2).split(",") if it.strip()]
                         if not items:
                             obs_by_line[lno] = (exp_full, None, "ERR_LEAN_EMPTY_AXIOM_BRACKETS")
@@ -4632,6 +5884,7 @@ def validate_track_b_record(
     *,
     run_live_lean: bool = False,
     run_leanchecker: bool = False,
+    reject_trivial_identities: bool = False,
 ) -> tuple[bool, str, str, dict[str, Any] | None]:
     """Validate one synthesized Track B JSON record (+ optional Lean 4.36.0 Victory Auditor)."""
     if not isinstance(obj, dict):
@@ -4670,17 +5923,31 @@ def validate_track_b_record(
 
     victory_info: dict[str, Any] | None = None
     if kind == "lean4_pure_init":
-        ok_st, found_thms, reason_st = audit_lean4_pure_init_static(lean_code)
+        ok_st, found_thms, reason_st = audit_lean4_pure_init_static(
+            lean_code,
+            reject_trivial_identities=reject_trivial_identities,
+        )
         if not ok_st:
             return False, "", reason_st, None
         found_set = set(found_thms)
+        found_norm_set = {_normalize_lean_name_segs(ft) for ft in found_thms}
         simple_counts: dict[str, int] = {}
+        simple_norm_counts: dict[str, int] = {}
         for ft in found_thms:
-            sn = ft.rsplit(".", 1)[-1]
+            sn = _split_lean_dotted_name(ft)[-1]
+            sn_norm = _unwrap_lean_guillemet(sn)
             simple_counts[sn] = simple_counts.get(sn, 0) + 1
+            simple_norm_counts[sn_norm] = simple_norm_counts.get(sn_norm, 0) + 1
         unambiguous_simple = {sn for sn, cnt in simple_counts.items() if cnt == 1}
+        unambiguous_simple_norm = {sn for sn, cnt in simple_norm_counts.items() if cnt == 1}
         if not target_thms or not all(
-            isinstance(t, str) and (t in found_set or t in unambiguous_simple)
+            isinstance(t, str)
+            and (
+                t in found_set
+                or t in unambiguous_simple
+                or _normalize_lean_name_segs(t) in found_norm_set
+                or _unwrap_lean_guillemet(t) in unambiguous_simple_norm
+            )
             for t in target_thms
         ):
             return False, "", "ERR_TRACK_B_TARGET_THM_MISMATCH", None
@@ -4751,6 +6018,7 @@ def verify_and_deduplicate_jsonl(
     external_seen_hashes: set[str] | None = None,
     external_seen_record_ids: set[str] | None = None,
     leanchecker_timeout_sec: int = DEFAULT_LEANCHECKER_TIMEOUT_SEC,
+    reject_trivial_identities: bool = False,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Parse Meta /v1/batches output (or unwrapped verified) JSONL lines, validate, dedup, and audit."""
     accepted: list[dict[str, Any]] = []
@@ -4868,6 +6136,7 @@ def verify_and_deduplicate_jsonl(
                 inner,
                 run_live_lean=False,
                 run_leanchecker=False,
+                reject_trivial_identities=reject_trivial_identities,
             )
             if not ok:
                 _bump(reason)
@@ -4983,10 +6252,13 @@ def evaluate_canary_quality_gate(
     vsummary: Mapping[str, Any],
     *,
     total_rows: int,
+    http_fatal_error_count: int = 0,
 ) -> dict[str, Any]:
-    """Fail-closed canary quality gate (>=80% valid JSON, <=20% finish_reason='length')."""
+    """Fail-closed canary quality gate (>=80% valid JSON, <=20% finish_reason='length', 0 HTTP fatal errors)."""
     n_rows = require_exact_int(total_rows, "total_rows")
     require(n_rows >= 0, "ERR_CANARY_TOTAL_ROWS", "total_rows must be non-negative", SchemaValidationError)
+    err_cnt = require_exact_int(http_fatal_error_count, "http_fatal_error_count")
+    require(err_cnt >= 0, "ERR_CANARY_HTTP_ERR_COUNT", "http_fatal_error_count must be non-negative", SchemaValidationError)
     require(
         "valid_json_count" in vsummary
         and "finish_reason_length_count" in vsummary
@@ -5016,7 +6288,8 @@ def evaluate_canary_quality_gate(
     valid_rate_q = Fraction(valid_json_count, n_rows) if n_rows > 0 else Fraction(0, 1)
     low_valid_json = (n_rows == 0) or (valid_json_count * 5 < n_rows * 4)
     high_truncation = (n_rows > 0) and (finish_reason_length_count * 5 > n_rows)
-    passed = (not low_valid_json) and (not high_truncation)
+    has_http_fatal = err_cnt > 0
+    passed = (not low_valid_json) and (not high_truncation) and (not has_http_fatal)
     reasons: list[str] = []
     if low_valid_json:
         reasons.append(
@@ -5027,6 +6300,8 @@ def evaluate_canary_quality_gate(
             f"finish_reason_length_count={finish_reason_length_count}/{n_rows} "
             f"({trunc_rate_q.numerator}/{trunc_rate_q.denominator}) > 1/5"
         )
+    if has_http_fatal:
+        reasons.append(f"http_fatal_error_count={err_cnt} > 0")
     return {
         "passed": passed,
         "reason_code": "OK" if passed else "ERR_CANARY_QUALITY_GATE",
@@ -5034,9 +6309,330 @@ def evaluate_canary_quality_gate(
         "valid_json_count": valid_json_count,
         "finish_reason_length_count": finish_reason_length_count,
         "empty_content_count": empty_content_count,
+        "http_fatal_error_count": err_cnt,
         "truncation_rate": f"{trunc_rate_q.numerator}/{trunc_rate_q.denominator}",
         "valid_json_rate": f"{valid_rate_q.numerator}/{valid_rate_q.denominator}",
         "detail": "; ".join(reasons) if reasons else "OK",
+    }
+
+
+def evaluate_phase2_acceptance_floor(
+    accepted_count: int,
+    total_rows: int,
+) -> dict[str, Any]:
+    """Fail-closed Phase-2 full-shard minimum acceptance floor (>= 25% unique accepted records, P2-6)."""
+    acc = require_exact_int(accepted_count, "accepted_count")
+    tot = require_exact_int(total_rows, "total_rows")
+    require(acc >= 0 and tot >= 0 and acc <= tot, "ERR_PHASE2_ACCEPTANCE_RANGE", "invalid acceptance counts", SchemaValidationError)
+    rate_q = Fraction(acc, tot) if tot > 0 else Fraction(0, 1)
+    passed = (tot > 0) and (acc * PHASE2_MIN_ACCEPTANCE_DEN >= tot * PHASE2_MIN_ACCEPTANCE_NUM)
+    detail = (
+        "OK"
+        if passed
+        else (
+            f"accepted_unique_count={acc}/{tot} ({rate_q.numerator}/{rate_q.denominator}) "
+            f"< minimum Phase-2 floor {PHASE2_MIN_ACCEPTANCE_NUM}/{PHASE2_MIN_ACCEPTANCE_DEN}"
+        )
+    )
+    return {
+        "passed": passed,
+        "reason_code": "OK" if passed else "ERR_PHASE2_ACCEPTANCE_FLOOR",
+        "accepted_unique_count": acc,
+        "total_rows": tot,
+        "acceptance_rate": f"{rate_q.numerator}/{rate_q.denominator}",
+        "min_acceptance_rate": f"{PHASE2_MIN_ACCEPTANCE_NUM}/{PHASE2_MIN_ACCEPTANCE_DEN}",
+        "detail": detail,
+    }
+
+
+_SHA256SUMS_LINE_RE = re.compile(r"^([0-9a-f]{64})  (.+)$")
+
+
+def parse_exclude_models(
+    raw_values: Sequence[str] | str | None,
+) -> tuple[str, ...]:
+    """Parse and fail-closed validate --exclude-models against MODEL_PRICING_USD_PER_1M."""
+    if raw_values is None:
+        return ()
+    if isinstance(raw_values, str):
+        items: Sequence[Any] = (raw_values,)
+    elif isinstance(raw_values, (list, tuple, set, frozenset)):
+        items = tuple(raw_values)
+    else:
+        raise SchemaValidationError(
+            "ERR_UNKNOWN_EXCLUDE_MODEL",
+            f"--exclude-models must be a string or sequence of model names, got {type(raw_values).__name__}",
+        )
+    if not items:
+        return ()
+    known_models = frozenset(MODEL_PRICING_USD_PER_1M.keys())
+    parsed: set[str] = set()
+    for raw_item in items:
+        require(
+            isinstance(raw_item, str),
+            "ERR_UNKNOWN_EXCLUDE_MODEL",
+            f"--exclude-models entry must be str, got {type(raw_item).__name__}",
+            SchemaValidationError,
+        )
+        parts = raw_item.split(",")
+        for raw_tok in parts:
+            tok = raw_tok.strip()
+            require(
+                bool(tok) and tok in known_models,
+                "ERR_UNKNOWN_EXCLUDE_MODEL",
+                f"unknown --exclude-models value {tok!r}; expected one of {sorted(known_models)}",
+                SchemaValidationError,
+            )
+            parsed.add(tok)
+    return tuple(sorted(parsed))
+
+
+def filter_specs_excluding_models(
+    specs: Sequence[BatchSpec],
+    exclude_models: Sequence[str] | str | None,
+) -> tuple[BatchSpec, ...]:
+    """Exclude specified models from specs fail-closed (ERR_UNKNOWN_EXCLUDE_MODEL / ERR_NO_ACTIVE_SHARDS)."""
+    excluded = parse_exclude_models(exclude_models)
+    excluded_set = frozenset(excluded)
+    active = tuple(s for s in specs if s.model not in excluded_set)
+    require(
+        len(active) > 0,
+        "ERR_NO_ACTIVE_SHARDS",
+        (
+            f"excluding models {list(excluded)} left 0 active shards to dispatch"
+            if excluded
+            else "0 active shards selected to dispatch"
+        ),
+        SchemaValidationError,
+    )
+    require(
+        all(s.model not in excluded_set for s in active),
+        "ERR_EXCLUDED_MODEL_PRESENT",
+        "excluded model leaked into active dispatch shard set",
+        SecurityGuardError,
+    )
+    return active
+
+
+def verify_staged_sha256sums(
+    output_dir: Path,
+    specs: Sequence[BatchSpec],
+    *,
+    loaded_shas: Mapping[str, str] | None = None,
+    verify_disk_if_present: bool = False,
+) -> dict[str, Any] | None:
+    """When SHA256SUMS exists in output_dir, fail-closed verify all active shards match their recorded digests."""
+    sums_path = output_dir / "SHA256SUMS"
+    if not sums_path.exists():
+        return None
+    raw = read_regular_file_bytes(sums_path)
+    if b"\r" in raw:
+        raise SafeIOError("ERR_CRLF", f"{sums_path.name} contains CR byte")
+    try:
+        text = raw.decode("utf-8", errors="strict")
+    except UnicodeDecodeError as exc:
+        raise SafeIOError("ERR_FILE_NON_UTF8", f"{sums_path.name} is not valid UTF-8") from exc
+
+    sums_map: dict[str, str] = {}
+    for line_no, raw_line in enumerate(text.splitlines(), start=1):
+        if not raw_line.strip():
+            continue
+        m = _SHA256SUMS_LINE_RE.fullmatch(raw_line)
+        require(
+            m is not None,
+            "ERR_SHA256SUMS_FORMAT",
+            f"malformed line {line_no} in {sums_path.name}",
+            StateResumeError,
+        )
+        digest, rel = m.group(1), m.group(2)
+        rel_p = Path(rel)
+        require(
+            not rel_p.is_absolute() and ".." not in rel_p.parts and rel not in sums_map,
+            "ERR_SHA256SUMS_FORMAT",
+            f"invalid or duplicate path {rel!r} on line {line_no} in {sums_path.name}",
+            StateResumeError,
+        )
+        sums_map[rel] = digest
+
+    canonical_p1 = frozenset(s.batch_key for s in ALL_BATCH_SPECS)
+    canonical_p2 = frozenset(s.batch_key for s in PHASE2_BATCH_SPECS)
+    verified_cnt = 0
+    for spec in specs:
+        rel = f"inputs/{spec.batch_key}.jsonl"
+        if rel not in sums_map:
+            is_canonical = (
+                (spec.phase == 2 and spec.batch_key in canonical_p2)
+                or (spec.phase == 1 and spec.batch_key in canonical_p1)
+            )
+            require(
+                not is_canonical,
+                "ERR_STAGED_SHA256SUMS_MISSING",
+                f"active staged shard {rel} missing from {sums_path.name}",
+                StateResumeError,
+            )
+            continue
+        expected_sha = sums_map[rel]
+        if loaded_shas is not None and spec.batch_key in loaded_shas:
+            actual_sha = loaded_shas[spec.batch_key]
+            require(
+                actual_sha == expected_sha,
+                "ERR_STAGED_SHA256SUMS_MISMATCH",
+                f"active shard {rel} SHA-256 {actual_sha} != {sums_path.name} {expected_sha}",
+                StateResumeError,
+            )
+        if verify_disk_if_present or loaded_shas is None or spec.batch_key not in loaded_shas:
+            disk_path = output_dir / "inputs" / f"{spec.batch_key}.jsonl"
+            if disk_path.exists() or loaded_shas is None or spec.batch_key not in loaded_shas:
+                disk_sha = sha256_bytes(read_regular_file_bytes(disk_path))
+                require(
+                    disk_sha == expected_sha,
+                    "ERR_STAGED_SHA256SUMS_MISMATCH",
+                    f"on-disk {rel} SHA-256 {disk_sha} != {sums_path.name} {expected_sha}",
+                    StateResumeError,
+                )
+        verified_cnt += 1
+    return {
+        "sha256sums_present": True,
+        "active_shards_verified": verified_cnt,
+        "total_sha256sums_entries": len(sums_map),
+    }
+
+
+def validate_phase2_three_family_canary_receipt(
+    state: Mapping[str, Any],
+    *,
+    required_models: Sequence[str] | frozenset[str] | set[str] | None = None,
+) -> dict[str, Any]:
+    """Fail-closed prerequisite gate requiring passing low@6144 canary receipts for every active Phase-2 model family."""
+    if required_models is None:
+        req_models = PHASE2_REQUIRED_CANARY_MODELS
+    else:
+        req_list: list[str] = []
+        for m in required_models:
+            require(
+                isinstance(m, str) and m in PHASE2_REQUIRED_CANARY_MODELS,
+                "ERR_UNKNOWN_CANARY_MODEL",
+                f"unknown Phase-2 canary model {m!r}; expected subset of {sorted(PHASE2_REQUIRED_CANARY_MODELS)}",
+                SecurityGuardError,
+            )
+            req_list.append(m)
+        req_models = frozenset(req_list)
+        require(
+            len(req_models) > 0,
+            "ERR_NO_ACTIVE_SHARDS",
+            "Phase-2 canary receipt validation requires at least one active model family",
+            SecurityGuardError,
+        )
+    req_sorted = sorted(req_models)
+    req_label = ", ".join(req_sorted)
+
+    require(
+        isinstance(state, Mapping),
+        "ERR_PHASE2_CANARY_REQUIRED",
+        "Phase-2 live dispatch blocked: state.json missing or unreadable; run --phase2-canary first",
+        SecurityGuardError,
+    )
+    chat_obj = state.get("chat")
+    require(
+        isinstance(chat_obj, Mapping),
+        "ERR_PHASE2_CANARY_REQUIRED",
+        (
+            f"Phase-2 live dispatch blocked: no passing canary receipt for ({req_label}) in state.json; "
+            "run --phase2 --phase2-canary --mode chat --live --confirm-live-spend first"
+        ),
+        SecurityGuardError,
+    )
+    passed_map = chat_obj.get("canary_passed_models")
+    shards_map = chat_obj.get("shards")
+    require(
+        isinstance(passed_map, Mapping) and isinstance(shards_map, Mapping),
+        "ERR_PHASE2_CANARY_REQUIRED",
+        (
+            f"Phase-2 live dispatch blocked: missing state.chat.canary_passed_models for ({req_label}); "
+            "run --phase2 --phase2-canary --mode chat --live --confirm-live-spend first"
+        ),
+        SecurityGuardError,
+    )
+    missing_or_invalid: list[str] = []
+    verified_models: dict[str, dict[str, Any]] = {}
+    for model_name in req_sorted:
+        rec = passed_map.get(model_name)
+        if not isinstance(rec, Mapping):
+            missing_or_invalid.append(f"{model_name}:missing")
+            continue
+        rows_chk = rec.get("rows_checked")
+        vjson = rec.get("valid_json_count")
+        flen = rec.get("finish_reason_length_count")
+        hfat = rec.get("http_fatal_error_count")
+        acc_cnt = rec.get("accepted_unique_count")
+        sname = rec.get("shard_name")
+        if (
+            rec.get("passed") is not True
+            or rec.get("reason_code") != "OK"
+            or rec.get("model") != model_name
+            or rec.get("reasoning_effort") != PHASE2_REASONING_EFFORT
+            or rec.get("max_completion_tokens") != PHASE2_MAX_COMPLETION_TOKENS
+            or type(rows_chk) is not int
+            or not (1 <= rows_chk <= PHASE2_CANARY_MAX_ROWS_PER_MODEL)
+            or type(vjson) is not int
+            or not (0 <= vjson <= rows_chk)
+            or (vjson * 5 < rows_chk * 4)
+            or type(flen) is not int
+            or not (0 <= flen <= rows_chk)
+            or (flen * 5 > rows_chk)
+            or type(hfat) is not int
+            or hfat != 0
+            or type(acc_cnt) is not int
+            or acc_cnt < 1
+            or not isinstance(sname, str)
+            or not sname.startswith("track_b_p2_")
+        ):
+            missing_or_invalid.append(f"{model_name}:invalid_receipt")
+            continue
+        shard_ent = shards_map.get(sname)
+        if not isinstance(shard_ent, Mapping):
+            missing_or_invalid.append(f"{model_name}:missing_shard_state({sname})")
+            continue
+        rec_sha = rec.get("input_sha256")
+        if rec_sha is not None:
+            if not isinstance(rec_sha, str) or rec_sha != shard_ent.get("input_sha256"):
+                missing_or_invalid.append(f"{model_name}:input_sha256_mismatch({sname})")
+                continue
+        shard_st = str(shard_ent.get("status", ""))
+        shard_amb = shard_ent.get("ambiguous_count", 0)
+        shard_comp = shard_ent.get("completed_count", 0)
+        if (
+            shard_ent.get("model") != model_name
+            or shard_st not in ({"partial_canary"} | set(VERIFIED_SHARD_STATUSES))
+            or type(shard_amb) is not int
+            or shard_amb != 0
+            or type(shard_comp) is not int
+            or shard_comp < rows_chk
+        ):
+            missing_or_invalid.append(f"{model_name}:shard_state_mismatch({sname}:{shard_st})")
+            continue
+        vs = shard_ent.get("verification_summary")
+        if isinstance(vs, Mapping) and "canary_quality_gate" in vs:
+            cg = vs["canary_quality_gate"]
+            if not isinstance(cg, Mapping) or cg.get("passed") is not True or cg.get("http_fatal_error_count") != 0:
+                missing_or_invalid.append(f"{model_name}:shard_canary_gate_failed({sname})")
+                continue
+        verified_models[model_name] = dict(rec)
+
+    require(
+        len(missing_or_invalid) == 0 and len(verified_models) == len(req_models),
+        "ERR_PHASE2_CANARY_REQUIRED",
+        (
+            f"Phase-2 live dispatch blocked until active model families ({req_label}) "
+            f"pass low@{PHASE2_MAX_COMPLETION_TOKENS} --phase2-canary: {'; '.join(missing_or_invalid)}"
+        ),
+        SecurityGuardError,
+    )
+    return {
+        "passed": True,
+        "required_models": req_sorted,
+        "models_passed": sorted(verified_models.keys()),
+        "receipts": verified_models,
     }
 
 
@@ -5276,7 +6872,7 @@ def _reconcile_remote_batches(
     """Query GET /v1/batches BEFORE any POST to prevent crash/cross-dir/dup double-spend (P0-1, P2-2, P2-3)."""
     remote_rows = client.list_batches()
     spec_by_key = {s.batch_key: s for s in specs}
-    all_known_spec_by_key = {s.batch_key: s for s in ALL_BATCH_SPECS}
+    all_known_spec_by_key = {s.batch_key: s for s in ALL_PHASE1_AND_PHASE2_SPECS}
     reconciled_keys: set[str] = set()
     remote_other_total = Fraction(0)
     remote_other_by_track: dict[str, Fraction] = {"track_a": Fraction(0), "track_b": Fraction(0)}
@@ -5632,8 +7228,16 @@ def execute_live_batches(
     run_live_lean: bool = False,
     run_leanchecker: bool = False,
     leanchecker_timeout_sec: int = DEFAULT_LEANCHECKER_TIMEOUT_SEC,
+    phase2_mode: bool = False,
+    phase1_dir: Path | None = None,
+    require_phase1_disk: bool = False,
+    require_canary_pass: bool = True,
+    exclude_models: Sequence[str] | None = None,
 ) -> dict[str, Any]:
     """Fail-closed, locked, crash-safe upload -> reconcile -> submit -> round-robin poll/verify."""
+    excluded = parse_exclude_models(exclude_models)
+    if excluded:
+        specs = filter_specs_excluding_models(specs, excluded)
     p_int = require_exact_int(poll_interval_sec, "poll_interval_sec")
     require(
         MIN_POLL_INTERVAL_SEC <= p_int <= MAX_POLL_INTERVAL_SEC,
@@ -5655,10 +7259,19 @@ def execute_live_batches(
         f"leanchecker_timeout_sec {lc_to} outside [30, 7200]",
         SchemaValidationError,
     )
+    is_phase2 = _validate_specs_phase_consistency(specs, phase2_mode=phase2_mode)
+    if is_phase2:
+        _require_phase2_output_dir_disjoint(
+            output_dir,
+            DEFAULT_OUTPUT_DIR if phase1_dir is None else phase1_dir,
+        )
 
     with acquire_output_dir_lock(output_dir):
         state_path = output_dir / "state.json"
         state = load_or_init_state(state_path)
+        active_models = frozenset(s.model for s in specs)
+        if is_phase2 and require_canary_pass:
+            validate_phase2_three_family_canary_receipt(state, required_models=active_models)
         spec_keys = frozenset(s.batch_key for s in specs)
         other_committed, other_by_track = compute_committed_worst_case_breakdown(
             state,
@@ -5673,6 +7286,9 @@ def execute_live_batches(
             track_b_cap_usd=track_b_cap_usd,
             already_committed_usd=other_committed,
             already_committed_by_track=other_by_track,
+            phase2_mode=phase2_mode,
+            phase1_dir=phase1_dir,
+            require_phase1_disk=require_phase1_disk,
         )
         summary_by_key = {b["batch_key"]: b for b in plan["batches"]}
 
@@ -5689,10 +7305,19 @@ def execute_live_batches(
                     "track_a": other_by_track["track_a"] + spec_overrun_by_track["track_a"],
                     "track_b": other_by_track["track_b"] + spec_overrun_by_track["track_b"],
                 },
+                phase2_mode=phase2_mode,
+                phase1_dir=phase1_dir,
+                require_phase1_disk=require_phase1_disk,
             )
             summary_by_key = {b["batch_key"]: b for b in plan["batches"]}
 
-        # Verify zero SHA drift against any previously recorded state entries BEFORE any HTTP call.
+        # Verify zero SHA drift against any previously recorded state entries and staged SHA256SUMS BEFORE any HTTP call.
+        verify_staged_sha256sums(
+            output_dir,
+            specs,
+            loaded_shas={b["batch_key"]: b["jsonl_sha256"] for b in plan["batches"]},
+            verify_disk_if_present=True,
+        )
         for spec in specs:
             bkey = spec.batch_key
             new_sha = summary_by_key[bkey]["jsonl_sha256"]
@@ -5734,6 +7359,9 @@ def execute_live_batches(
                     + spec_overrun_by_track["track_b"]
                     + remote_other_by_track["track_b"],
                 },
+                phase2_mode=phase2_mode,
+                phase1_dir=phase1_dir,
+                require_phase1_disk=require_phase1_disk,
             )
 
         actions_taken: list[dict[str, Any]] = []
@@ -5978,6 +7606,17 @@ def execute_live_batches(
                 )
                 per_shard_hashes: set[str] = set(sibling_hashes)
                 per_shard_rids: set[str] = set(sibling_rids)
+                if is_phase2:
+                    eff_p1_dir = DEFAULT_OUTPUT_DIR if phase1_dir is None else phase1_dir
+                    if eff_p1_dir.is_dir():
+                        p1_ver_hashes, p1_ver_rids = _load_existing_verified_dedup_state(
+                            output_dir=eff_p1_dir,
+                            track=spec.track,
+                            exclude_bkey="",
+                            state_batches=None,
+                        )
+                        per_shard_hashes.update(p1_ver_hashes)
+                        per_shard_rids.update(p1_ver_rids)
                 for other_bkey, hset in in_run_hashes_by_track[spec.track].items():
                     if other_bkey != bkey:
                         per_shard_hashes.update(hset)
@@ -5994,7 +7633,19 @@ def execute_live_batches(
                     external_seen_hashes=per_shard_hashes,
                     external_seen_record_ids=per_shard_rids,
                     leanchecker_timeout_sec=lc_to,
+                    reject_trivial_identities=is_phase2,
                 )
+                p2_acc_floor: dict[str, Any] | None = None
+                if is_phase2:
+                    total_out_lines = int(vsummary.get("total_output_lines", 0))
+                    p2_acc_floor = evaluate_phase2_acceptance_floor(
+                        len(accepted),
+                        spec.count,
+                    )
+                    if total_out_lines < spec.count:
+                        p2_acc_floor["total_output_lines"] = total_out_lines
+                        p2_acc_floor["expected_shard_rows"] = spec.count
+                    vsummary["phase2_acceptance_floor"] = p2_acc_floor
                 entry["actual_usage"] = vsummary["actual_usage"]
                 entry["verification_summary"] = vsummary
 
@@ -6044,6 +7695,26 @@ def execute_live_batches(
                             "batch_key": bkey,
                             "batch_id": entry.get("batch_id"),
                             "reason_code": "ERR_ZERO_ACCEPTED_RECORDS",
+                            "rejected_counts": vsummary["rejected_counts"],
+                        }
+                    )
+                    continue
+
+                if p2_acc_floor is not None and not p2_acc_floor["passed"]:
+                    _remove_regular_file_nofollow(ver_out_path)
+                    in_run_hashes_by_track[spec.track].pop(bkey, None)
+                    in_run_rids_by_track[spec.track].pop(bkey, None)
+                    entry["status"] = "verification_failed"
+                    state["batches"][bkey] = entry
+                    combined_batch_state_view[bkey] = entry
+                    save_json_pretty_lf(state_path, state, mode=0o600)
+                    batch_failures.append(
+                        {
+                            "batch_key": bkey,
+                            "batch_id": entry.get("batch_id"),
+                            "reason_code": "ERR_PHASE2_ACCEPTANCE_FLOOR",
+                            "detail": p2_acc_floor["detail"],
+                            "acceptance_rate": p2_acc_floor["acceptance_rate"],
                             "rejected_counts": vsummary["rejected_counts"],
                         }
                     )
@@ -6142,7 +7813,7 @@ def execute_live_batches(
         else:
             verification_status = "not_polled_unverified"
 
-        return {
+        out_batch_payload: dict[str, Any] = {
             "schema_version": SCHEMA_VERSION,
             "mode": "live",
             "overall_pass": verified_all,
@@ -6161,6 +7832,10 @@ def execute_live_batches(
             "actions_taken": actions_taken,
             "state_path": str(state_path.name),
         }
+        if excluded:
+            out_batch_payload["excluded_models"] = list(excluded)
+            out_batch_payload["active_models"] = sorted(active_models)
+        return out_batch_payload
 
 
 # ---------------------------------------------------------------------------
@@ -6449,6 +8124,8 @@ def load_staged_chat_shard_rows(
     shard_name: str,
     expected_track: str,
     expected_model: str | None = None,
+    expected_reasoning_effort: str | None = None,
+    expected_max_completion_tokens: int | None = None,
     global_seen_cids: set[str] | None = None,
 ) -> tuple[list[ChatRowSpec], str]:
     """Parse and fail-closed validate a staged /v1/batches JSONL shard for POST /v1/chat/completions."""
@@ -6512,6 +8189,26 @@ def load_staged_chat_shard_rows(
                 model == expected_model,
                 "ERR_SHARD_MODEL_MISMATCH",
                 f"shard {shard_name} row {row_idx} model {model!r} != expected {expected_model!r}",
+                SchemaValidationError,
+            )
+        if expected_reasoning_effort is not None:
+            require(
+                body.get("reasoning_effort") == expected_reasoning_effort,
+                "ERR_PHASE2_ROW_PARAM_MISMATCH",
+                (
+                    f"shard {shard_name} row {row_idx} reasoning_effort "
+                    f"{body.get('reasoning_effort')!r} != expected {expected_reasoning_effort!r}"
+                ),
+                SchemaValidationError,
+            )
+        if expected_max_completion_tokens is not None:
+            require(
+                c_tok == expected_max_completion_tokens,
+                "ERR_PHASE2_ROW_PARAM_MISMATCH",
+                (
+                    f"shard {shard_name} row {row_idx} max_completion_tokens "
+                    f"{c_tok} != expected {expected_max_completion_tokens}"
+                ),
                 SchemaValidationError,
             )
         # Validate canonical key upfront.
@@ -6939,6 +8636,32 @@ def _slice_chat_rows(
     return selected, total_selected
 
 
+def _slice_chat_rows_per_model(
+    shard_rows_map: Sequence[tuple[BatchSpec, list[ChatRowSpec], str]],
+    rows_per_model: int,
+) -> tuple[list[tuple[BatchSpec, list[ChatRowSpec], str, int]], int]:
+    """Deterministically select up to rows_per_model (<=5) from 1 representative shard per model family."""
+    rpm = require_exact_int(rows_per_model, "canary_rows_per_model")
+    require(
+        1 <= rpm <= PHASE2_CANARY_MAX_ROWS_PER_MODEL,
+        "ERR_CANARY_ROWS_LIMIT",
+        f"canary_rows_per_model {rpm} outside [1, {PHASE2_CANARY_MAX_ROWS_PER_MODEL}]",
+        SchemaValidationError,
+    )
+    seen_models: set[str] = set()
+    selected: list[tuple[BatchSpec, list[ChatRowSpec], str, int]] = []
+    total_selected = 0
+    for spec, rows, sha in shard_rows_map:
+        if spec.model in seen_models:
+            continue
+        seen_models.add(spec.model)
+        chosen = list(rows[:rpm])
+        if chosen:
+            selected.append((spec, chosen, sha, len(rows)))
+            total_selected += len(chosen)
+    return selected, total_selected
+
+
 def run_chat_dry_run(
     *,
     specs: Sequence[BatchSpec],
@@ -6950,8 +8673,16 @@ def run_chat_dry_run(
     track_b_cap_usd: Fraction,
     concurrency: int = DEFAULT_CHAT_CONCURRENCY,
     max_rows: int | None = None,
+    phase2_mode: bool = False,
+    phase1_dir: Path | None = None,
+    require_phase1_disk: bool = False,
+    canary_rows_per_model: int | None = None,
+    exclude_models: Sequence[str] | None = None,
 ) -> dict[str, Any]:
     """Zero-spend ($0.00), zero-HTTP dry-run for --mode chat preserving pre-staged inputs untouched."""
+    excluded = parse_exclude_models(exclude_models)
+    if excluded:
+        specs = filter_specs_excluding_models(specs, excluded)
     conc = require_exact_int(concurrency, "concurrency")
     require(
         MIN_CHAT_CONCURRENCY <= conc <= MAX_CHAT_CONCURRENCY,
@@ -6959,15 +8690,35 @@ def run_chat_dry_run(
         f"concurrency {conc} outside [{MIN_CHAT_CONCURRENCY}, {MAX_CHAT_CONCURRENCY}]",
         SchemaValidationError,
     )
-    require(
-        max_budget_usd <= REMAINING_CREDIT_EST_USD,
-        "ERR_BUDGET_EXCEEDS_CREDIT",
-        (
-            f"max_budget_usd (${fraction_to_usd_str(max_budget_usd, 2)}) exceeds "
-            f"remaining Meta credit estimate (${fraction_to_usd_str(REMAINING_CREDIT_EST_USD, 2)})"
-        ),
-        BudgetCapExceededError,
-    )
+    if canary_rows_per_model is not None:
+        require(
+            max_rows is None,
+            "ERR_MUTUALLY_EXCLUSIVE_MODES",
+            "cannot combine canary_rows_per_model with max_rows",
+            SecurityGuardError,
+        )
+    is_phase2 = _validate_specs_phase_consistency(specs, phase2_mode=phase2_mode)
+    if is_phase2:
+        _require_phase2_output_dir_disjoint(
+            output_dir,
+            DEFAULT_OUTPUT_DIR if phase1_dir is None else phase1_dir,
+        )
+        validate_phase2_budget_caps(
+            max_budget_usd=max_budget_usd,
+            track_a_cap_usd=track_a_cap_usd,
+            track_b_cap_usd=track_b_cap_usd,
+            canary_mode=(canary_rows_per_model is not None or max_rows is not None),
+        )
+    else:
+        require(
+            max_budget_usd <= REMAINING_CREDIT_EST_USD,
+            "ERR_BUDGET_EXCEEDS_CREDIT",
+            (
+                f"max_budget_usd (${fraction_to_usd_str(max_budget_usd, 2)}) exceeds "
+                f"remaining Meta credit estimate (${fraction_to_usd_str(REMAINING_CREDIT_EST_USD, 2)})"
+            ),
+            BudgetCapExceededError,
+        )
     key_meta: dict[str, Any]
     if skip_key_stat:
         key_meta = {"skipped_for_isolated_test": True}
@@ -7014,11 +8765,36 @@ def run_chat_dry_run(
                 shard_name=spec.batch_key,
                 expected_track=spec.track,
                 expected_model=spec.model,
+                expected_reasoning_effort=PHASE2_REASONING_EFFORT if is_phase2 else None,
+                expected_max_completion_tokens=PHASE2_MAX_COMPLETION_TOKENS if is_phase2 else None,
                 global_seen_cids=global_seen_cids,
             )
             loaded_shards.append((spec, rows, in_sha))
 
-        selected_shards, total_selected_rows = _slice_chat_rows(loaded_shards, max_rows)
+        sha_audit = verify_staged_sha256sums(
+            output_dir,
+            specs,
+            loaded_shas={sp.batch_key: sha for sp, _, sha in loaded_shards},
+        )
+        phase1_dedup_audit: dict[str, Any] | None = None
+        if is_phase2:
+            phase1_index = load_phase1_prompt_hash_index(
+                phase1_dir=phase1_dir,
+                require_disk_inputs=require_phase1_disk,
+            )
+            reqs_by_shard = {
+                sp.batch_key: [{"custom_id": r.custom_id, "body": r.body} for r in rlist]
+                for sp, rlist, _ in loaded_shards
+            }
+            phase1_dedup_audit = assert_zero_phase1_phase2_prompt_overlap(reqs_by_shard, phase1_index)
+
+        if canary_rows_per_model is not None:
+            selected_shards, total_selected_rows = _slice_chat_rows_per_model(
+                loaded_shards,
+                canary_rows_per_model,
+            )
+        else:
+            selected_shards, total_selected_rows = _slice_chat_rows(loaded_shards, max_rows)
 
         # Account already-completed rows in selected shards without mutating staged state during dry-run.
         selected_completed_usd = Fraction(0)
@@ -7149,7 +8925,14 @@ def run_chat_dry_run(
         )
 
         subset_tag = _dryrun_subset_tag(specs)
-        if max_rows is not None:
+        if canary_rows_per_model is not None:
+            tag_part = (
+                f"{subset_tag}_canary_rpm_{canary_rows_per_model}"
+                if subset_tag is not None
+                else f"canary_rpm_{canary_rows_per_model}"
+            )
+            manifest_name = f"chat_dryrun_manifest_{tag_part}.json"
+        elif max_rows is not None:
             tag_part = f"{subset_tag}_maxrows_{max_rows}" if subset_tag is not None else f"all_maxrows_{max_rows}"
             manifest_name = f"chat_dryrun_manifest_{tag_part}.json"
         elif subset_tag is not None:
@@ -7157,7 +8940,7 @@ def run_chat_dry_run(
         else:
             manifest_name = "chat_dryrun_manifest.json"
 
-        report = {
+        report: dict[str, Any] = {
             "schema_version": SCHEMA_VERSION,
             "mode": "chat_dry_run",
             "transport_endpoint": f"{BASE_API_URL}/chat/completions",
@@ -7173,7 +8956,11 @@ def run_chat_dry_run(
                 "pricing_policy": "conservative_1.0x_standard_chat_completions",
                 "credit_expiry_pst": CREDIT_EXPIRY_PST,
                 "credit_expiry_utc": CREDIT_EXPIRY_UTC,
-                "remaining_credit_est_usd": fraction_to_usd_str(REMAINING_CREDIT_EST_USD, 2),
+                "remaining_credit_est_usd": (
+                    fraction_to_usd_str(PHASE2_REMAINING_CREDIT_EST_USD, 6)
+                    if is_phase2
+                    else fraction_to_usd_str(REMAINING_CREDIT_EST_USD, 2)
+                ),
                 "max_budget_usd": fraction_to_usd_str(max_budget_usd, 6),
                 "track_a_cap_usd": fraction_to_usd_str(track_a_cap_usd, 6),
                 "track_b_cap_usd": fraction_to_usd_str(track_b_cap_usd, 6),
@@ -7199,13 +8986,30 @@ def run_chat_dry_run(
                 "shards": shard_summaries,
             },
         }
+        if is_phase2:
+            report["phase"] = 2
+            report["canary_mode"] = canary_rows_per_model is not None
+            report["canary_rows_per_model"] = canary_rows_per_model
+            report["plan"]["phase"] = 2
+            report["plan"]["phase2_target_budget_usd"] = fraction_to_usd_str(PHASE2_TARGET_BUDGET_USD, 6)
+            report["plan"]["phase2_hard_budget_ceiling_usd"] = fraction_to_usd_str(
+                PHASE2_HARD_BUDGET_CEILING_USD, 6
+            )
+            report["plan"]["phase1_dedup_audit"] = phase1_dedup_audit
+        if excluded:
+            report["excluded_models"] = list(excluded)
+            report["active_models"] = sorted({s.model for s in specs})
+            report["plan"]["excluded_models"] = list(excluded)
+            report["plan"]["active_models"] = sorted({s.model for s in specs})
+            if sha_audit is not None:
+                report["plan"]["sha256sums_audit"] = sha_audit
         write_lf_file_atomic(output_dir / manifest_name, canonical_json_bytes(report))
         return report
 
 
 def execute_live_chat(
     *,
-    client: MetaBatchHTTPClient,
+    client: MetaBatchHTTPClient | None,
     specs: Sequence[BatchSpec],
     output_dir: Path,
     max_budget_usd: Fraction,
@@ -7221,8 +9025,39 @@ def execute_live_chat(
     run_live_lean: bool = False,
     run_leanchecker: bool = False,
     leanchecker_timeout_sec: int = DEFAULT_LEANCHECKER_TIMEOUT_SEC,
+    offline_verify_only: bool = False,
+    phase2_mode: bool = False,
+    phase1_dir: Path | None = None,
+    require_phase1_disk: bool = False,
+    canary_rows_per_model: int | None = None,
+    require_canary_pass: bool = True,
+    exclude_models: Sequence[str] | None = None,
 ) -> dict[str, Any]:
     """Fail-closed, flock-locked, crash-safe bounded-concurrency POST /v1/chat/completions runner."""
+    excluded = parse_exclude_models(exclude_models)
+    if excluded:
+        specs = filter_specs_excluding_models(specs, excluded)
+    if offline_verify_only:
+        require(
+            client is None,
+            "ERR_OFFLINE_VERIFY_CLIENT_FORBIDDEN",
+            "offline_verify_only mode forbids any HTTP client",
+            SecurityGuardError,
+        )
+    else:
+        require(
+            client is not None,
+            "ERR_CLIENT_REQUIRED",
+            "live chat execution requires an initialized MetaBatchHTTPClient",
+            SecurityGuardError,
+        )
+    if canary_rows_per_model is not None:
+        require(
+            max_rows is None,
+            "ERR_MUTUALLY_EXCLUSIVE_MODES",
+            "cannot combine canary_rows_per_model with max_rows",
+            SecurityGuardError,
+        )
     conc = require_exact_int(concurrency, "concurrency")
     require(
         MIN_CHAT_CONCURRENCY <= conc <= MAX_CHAT_CONCURRENCY,
@@ -7244,20 +9079,41 @@ def execute_live_chat(
         f"leanchecker_timeout_sec {lc_to} outside [30, 7200]",
         SchemaValidationError,
     )
-    require(
-        max_budget_usd <= REMAINING_CREDIT_EST_USD,
-        "ERR_BUDGET_EXCEEDS_CREDIT",
-        (
-            f"max_budget_usd (${fraction_to_usd_str(max_budget_usd, 2)}) exceeds "
-            f"remaining Meta credit estimate (${fraction_to_usd_str(REMAINING_CREDIT_EST_USD, 2)})"
-        ),
-        BudgetCapExceededError,
-    )
+    is_phase2 = _validate_specs_phase_consistency(specs, phase2_mode=phase2_mode)
+    if is_phase2:
+        _require_phase2_output_dir_disjoint(
+            output_dir,
+            DEFAULT_OUTPUT_DIR if phase1_dir is None else phase1_dir,
+        )
+        validate_phase2_budget_caps(
+            max_budget_usd=max_budget_usd,
+            track_a_cap_usd=track_a_cap_usd,
+            track_b_cap_usd=track_b_cap_usd,
+            canary_mode=(canary_rows_per_model is not None or max_rows is not None),
+        )
+    else:
+        require(
+            max_budget_usd <= REMAINING_CREDIT_EST_USD,
+            "ERR_BUDGET_EXCEEDS_CREDIT",
+            (
+                f"max_budget_usd (${fraction_to_usd_str(max_budget_usd, 2)}) exceeds "
+                f"remaining Meta credit estimate (${fraction_to_usd_str(REMAINING_CREDIT_EST_USD, 2)})"
+            ),
+            BudgetCapExceededError,
+        )
 
     with acquire_output_dir_lock(output_dir):
         state_path = output_dir / "state.json"
         state = load_or_init_state(state_path)
         chat_state = _ensure_chat_state_section(state)
+        active_models = frozenset(s.model for s in specs)
+        if (
+            is_phase2
+            and (not offline_verify_only)
+            and (canary_rows_per_model is None)
+            and require_canary_pass
+        ):
+            validate_phase2_three_family_canary_receipt(state, required_models=active_models)
 
         inputs_dir = output_dir / "inputs"
         results_dir = output_dir / "results_chat"
@@ -7276,11 +9132,36 @@ def execute_live_chat(
                 shard_name=spec.batch_key,
                 expected_track=spec.track,
                 expected_model=spec.model,
+                expected_reasoning_effort=PHASE2_REASONING_EFFORT if is_phase2 else None,
+                expected_max_completion_tokens=PHASE2_MAX_COMPLETION_TOKENS if is_phase2 else None,
                 global_seen_cids=global_seen_cids,
             )
             loaded_shards.append((spec, rows, in_sha))
 
-        selected_shards, total_selected_rows = _slice_chat_rows(loaded_shards, max_rows)
+        verify_staged_sha256sums(
+            output_dir,
+            specs,
+            loaded_shas={sp.batch_key: sha for sp, _, sha in loaded_shards},
+        )
+        phase1_dedup_audit: dict[str, Any] | None = None
+        if is_phase2:
+            phase1_index = load_phase1_prompt_hash_index(
+                phase1_dir=phase1_dir,
+                require_disk_inputs=require_phase1_disk,
+            )
+            reqs_by_shard = {
+                sp.batch_key: [{"custom_id": r.custom_id, "body": r.body} for r in rlist]
+                for sp, rlist, _ in loaded_shards
+            }
+            phase1_dedup_audit = assert_zero_phase1_phase2_prompt_overlap(reqs_by_shard, phase1_index)
+
+        if canary_rows_per_model is not None:
+            selected_shards, total_selected_rows = _slice_chat_rows_per_model(
+                loaded_shards,
+                canary_rows_per_model,
+            )
+        else:
+            selected_shards, total_selected_rows = _slice_chat_rows(loaded_shards, max_rows)
         selected_shard_names = frozenset(sp.batch_key for sp, _, _, _ in selected_shards)
 
         # Reconcile all selected shards BEFORE any HTTP call (crash recovery + zero double-spend).
@@ -7450,6 +9331,27 @@ def execute_live_chat(
                 else:
                     pending_rows.append(row)
 
+        if excluded:
+            excluded_set = frozenset(excluded)
+            require(
+                all(r.model not in excluded_set for r in pending_rows),
+                "ERR_EXCLUDED_MODEL_PRESENT",
+                "excluded model row reached pending chat dispatch queue",
+                SecurityGuardError,
+            )
+
+        # Fail closed with strictly 0 HTTP calls in offline verification mode if any row is not yet saved.
+        if offline_verify_only:
+            require(
+                len(pending_rows) == 0,
+                "ERR_OFFLINE_VERIFY_PENDING_ROWS",
+                (
+                    f"--verify-chat-offline refused: {len(pending_rows)} selected row(s) are not yet completed "
+                    f"on disk (0 HTTP calls allowed in offline mode)"
+                ),
+                SecurityGuardError,
+            )
+
         # Thread-safe exact-Fraction reserve/reconcile ledger & durable persister.
         ledger_lock = threading.Lock()
         halt_event = threading.Event()
@@ -7463,7 +9365,7 @@ def execute_live_chat(
         budget_halted = False
         halted_reason: str | None = None
         failures: list[dict[str, Any]] = []
-        active_key_for_redaction = client._api_key
+        active_key_for_redaction = None if (offline_verify_only or client is None) else client._api_key
 
         def _try_reserve_row(row: ChatRowSpec) -> tuple[bool, str]:
             nonlocal reserved_inflight_total
@@ -7580,6 +9482,8 @@ def execute_live_chat(
             nonlocal actual_spent_total, amb_total, reserved_inflight_total
             nonlocal run_reconciled_usd, completed_this_run, http_retries_total
             nonlocal budget_halted, halted_reason
+            if client is None:
+                raise SecurityGuardError("ERR_CLIENT_REQUIRED", "live HTTP client unavailable")
             rk = make_chat_row_key(row.shard_name, row.row_index, row.custom_id)
             try:
                 resp_body, safe_hdrs, retries_used = client.create_chat_completion(
@@ -7723,6 +9627,7 @@ def execute_live_chat(
                         "body_sha256": row.body_sha256,
                         "worst_case_usd_q": _fraction_q(row.worst_case_usd),
                         "actual_usage_usd_q": _fraction_q(eff_cost),
+                        "actual_exceeded_worst_case": eff_cost > row.worst_case_usd,
                         "usage_missing_fallback": missing_fb,
                         "prompt_tokens": p_tok,
                         "completion_tokens": c_tok,
@@ -7746,7 +9651,7 @@ def execute_live_chat(
                     )
                     save_json_pretty_lf(state_path, state, mode=0o600)
 
-                    # Step 4: Post-reconciliation hard cap check (stops new dispatch immediately if breached!).
+                    # Step 4: Post-reconciliation hard cap & worst-case estimator guard (stops new dispatch immediately!).
                     if (
                         actual_spent_total + reserved_inflight_total > max_budget_usd
                         or actual_spent_by_track[row.track] + reserved_inflight_by_track[row.track] > track_caps[row.track]
@@ -7765,6 +9670,24 @@ def execute_live_chat(
                                 "row_index": row.row_index,
                                 "custom_id": row.custom_id,
                                 "reason_code": "ERR_CHAT_BUDGET_CAP_HALT",
+                                "detail": detail,
+                            }
+                        )
+                    elif eff_cost > row.worst_case_usd:
+                        budget_halted = True
+                        halt_event.set()
+                        detail = (
+                            f"live reconciled row cost ${fraction_to_usd_str(eff_cost, 6)} exceeded "
+                            f"conservative worst-case reserve ${fraction_to_usd_str(row.worst_case_usd, 6)} for {rk}"
+                        )
+                        if halted_reason is None:
+                            halted_reason = detail
+                        failures.append(
+                            {
+                                "shard_name": row.shard_name,
+                                "row_index": row.row_index,
+                                "custom_id": row.custom_id,
+                                "reason_code": "ERR_CHAT_WORST_CASE_EXCEEDED",
                                 "detail": detail,
                             }
                         )
@@ -7787,57 +9710,58 @@ def execute_live_chat(
                         halted_reason = safe_io_msg
                     raise
 
-        # Phase 1: Sliding-window bounded-concurrency dispatch.
-        next_idx = 0
-        in_flight: dict[concurrent.futures.Future[None], ChatRowSpec] = {}
-        with concurrent.futures.ThreadPoolExecutor(max_workers=conc) as pool:
-            while True:
-                while next_idx < len(pending_rows) and len(in_flight) < conc and not halt_event.is_set():
-                    row = pending_rows[next_idx]
-                    ok_res, block_detail = _try_reserve_row(row)
-                    if ok_res:
-                        try:
-                            fut = pool.submit(_run_single_row, row)
-                        except Exception:
+        # Phase 1: Sliding-window bounded-concurrency dispatch (strictly bypassed in offline verify mode).
+        if not offline_verify_only and pending_rows:
+            next_idx = 0
+            in_flight: dict[concurrent.futures.Future[None], ChatRowSpec] = {}
+            with concurrent.futures.ThreadPoolExecutor(max_workers=conc) as pool:
+                while True:
+                    while next_idx < len(pending_rows) and len(in_flight) < conc and not halt_event.is_set():
+                        row = pending_rows[next_idx]
+                        ok_res, block_detail = _try_reserve_row(row)
+                        if ok_res:
+                            try:
+                                fut = pool.submit(_run_single_row, row)
+                            except Exception:
+                                with ledger_lock:
+                                    rk_sub = make_chat_row_key(row.shard_name, row.row_index, row.custom_id)
+                                    res_delta = reserved_delta_by_rk.pop(rk_sub, row.worst_case_usd)
+                                    reserved_inflight_total -= res_delta
+                                    reserved_inflight_by_track[row.track] -= res_delta
+                                    halt_event.set()
+                                raise
+                            next_idx += 1
+                            dispatched_this_run += 1
+                            in_flight[fut] = row
+                        else:
+                            if in_flight:
+                                break
                             with ledger_lock:
-                                rk_sub = make_chat_row_key(row.shard_name, row.row_index, row.custom_id)
-                                res_delta = reserved_delta_by_rk.pop(rk_sub, row.worst_case_usd)
-                                reserved_inflight_total -= res_delta
-                                reserved_inflight_by_track[row.track] -= res_delta
+                                budget_halted = True
                                 halt_event.set()
-                            raise
-                        next_idx += 1
-                        dispatched_this_run += 1
-                        in_flight[fut] = row
-                    else:
-                        if in_flight:
+                                if halted_reason is None:
+                                    halted_reason = block_detail
+                                failures.append(
+                                    {
+                                        "shard_name": row.shard_name,
+                                        "row_index": row.row_index,
+                                        "custom_id": row.custom_id,
+                                        "reason_code": "ERR_CHAT_BUDGET_CAP_HALT",
+                                        "detail": block_detail,
+                                    }
+                                )
                             break
-                        with ledger_lock:
-                            budget_halted = True
-                            halt_event.set()
-                            if halted_reason is None:
-                                halted_reason = block_detail
-                            failures.append(
-                                {
-                                    "shard_name": row.shard_name,
-                                    "row_index": row.row_index,
-                                    "custom_id": row.custom_id,
-                                    "reason_code": "ERR_CHAT_BUDGET_CAP_HALT",
-                                    "detail": block_detail,
-                                }
-                            )
+
+                    if not in_flight:
                         break
 
-                if not in_flight:
-                    break
-
-                done_futs, _ = concurrent.futures.wait(
-                    in_flight.keys(),
-                    return_when=concurrent.futures.FIRST_COMPLETED,
-                )
-                for dfut in done_futs:
-                    in_flight.pop(dfut, None)
-                    dfut.result()
+                    done_futs, _ = concurrent.futures.wait(
+                        in_flight.keys(),
+                        return_when=concurrent.futures.FIRST_COMPLETED,
+                    )
+                    for dfut in done_futs:
+                        in_flight.pop(dfut, None)
+                        dfut.result()
 
         # Phase 2: Deterministic Track A & Track B Lean 4.36.0 Verification on completed targeted shards.
         # P0-1: Track newly accepted dedup keys strictly per shard (never pollute shared accumulator with sibling disk sets!).
@@ -7917,14 +9841,46 @@ def execute_live_chat(
                 chat_state["shards"][sname] = shard_summary
                 combined_state_view[sname] = shard_summary
                 save_json_pretty_lf(state_path, state, mode=0o600)
-                shard_reports.append(
-                    {
-                        **shard_summary,
-                        "selected_rows": len(chosen_indices),
-                        "completed_rows_in_scope": completed_in_scope,
-                        "ambiguous_rows_in_scope": ambiguous_in_scope,
-                    }
-                )
+                inc_rep: dict[str, Any] = {
+                    **shard_summary,
+                    "selected_rows": len(chosen_indices),
+                    "completed_rows_in_scope": completed_in_scope,
+                    "ambiguous_rows_in_scope": ambiguous_in_scope,
+                }
+                if canary_rows_per_model is not None or max_rows is not None:
+                    shard_http_fatals = sum(
+                        1
+                        for f in failures
+                        if f.get("shard_name") == sname
+                        and (
+                            str(f.get("reason_code", "")).startswith("ERR_META_HTTP_")
+                            or str(f.get("reason_code", ""))
+                            in (
+                                "ERR_CHAT_RETRY_EXHAUSTED",
+                                "ERR_CHAT_RETRY_EXHAUSTED_AMBIGUOUS",
+                                "ERR_HTTP_TRANSPORT",
+                                "ERR_HTTP_RESPONSE_TOO_LARGE",
+                                "ERR_CHAT_NETWORK_AMBIGUOUS",
+                            )
+                        )
+                    )
+                    inc_cg = evaluate_canary_quality_gate(
+                        {
+                            "valid_json_count": 0,
+                            "finish_reason_length_count": 0,
+                            "empty_content_count": 0,
+                        },
+                        total_rows=len(chosen_indices),
+                        http_fatal_error_count=shard_http_fatals,
+                    )
+                    canary_gate_records.append((sname, inc_cg))
+                    inc_rep["canary_quality_gate"] = inc_cg
+                    if is_phase2 and canary_rows_per_model is not None:
+                        cpm = chat_state.setdefault("canary_passed_models", {})
+                        if isinstance(cpm, dict) and spec.model in cpm:
+                            cpm.pop(spec.model, None)
+                            save_json_pretty_lf(state_path, state, mode=0o600)
+                shard_reports.append(inc_rep)
                 continue
 
             # P1-3: On full-shard re-run where existing canonical verified output already meets or exceeds
@@ -7932,6 +9888,7 @@ def execute_live_chat(
             if (
                 (not is_partial_slice)
                 and (max_rows is None)
+                and (canary_rows_per_model is None)
                 and already_verified_on_disk
                 and _status_meets_or_exceeds_target(
                     prev_status,
@@ -7974,12 +9931,39 @@ def execute_live_chat(
             )
             per_shard_hashes: set[str] = set(sibling_hashes)
             per_shard_rids: set[str] = set(sibling_rids)
+            if is_phase2:
+                eff_p1_dir = DEFAULT_OUTPUT_DIR if phase1_dir is None else phase1_dir
+                if eff_p1_dir.is_dir():
+                    p1_ver_hashes, p1_ver_rids = _load_existing_verified_dedup_state(
+                        output_dir=eff_p1_dir,
+                        track=spec.track,
+                        exclude_bkey="",
+                        state_batches=None,
+                    )
+                    per_shard_hashes.update(p1_ver_hashes)
+                    per_shard_rids.update(p1_ver_rids)
             for other_sname, hset in in_run_hashes_by_track[spec.track].items():
                 if other_sname != sname:
                     per_shard_hashes.update(hset)
             for other_sname, rset in in_run_rids_by_track[spec.track].items():
                 if other_sname != sname:
                     per_shard_rids.update(rset)
+            shard_http_fatals = sum(
+                1
+                for f in failures
+                if f.get("shard_name") == sname
+                and (
+                    str(f.get("reason_code", "")).startswith("ERR_META_HTTP_")
+                    or str(f.get("reason_code", ""))
+                    in (
+                        "ERR_CHAT_RETRY_EXHAUSTED",
+                        "ERR_CHAT_RETRY_EXHAUSTED_AMBIGUOUS",
+                        "ERR_HTTP_TRANSPORT",
+                        "ERR_HTTP_RESPONSE_TOO_LARGE",
+                        "ERR_CHAT_NETWORK_AMBIGUOUS",
+                    )
+                )
+            )
 
             if is_partial_slice or not full_shard_complete:
                 # P1-2: Partial canary NEVER writes full-shard verified_outputs/<shard>_verified.jsonl,
@@ -7994,10 +9978,12 @@ def execute_live_chat(
                     external_seen_hashes=per_shard_hashes,
                     external_seen_record_ids=per_shard_rids,
                     leanchecker_timeout_sec=lc_to,
+                    reject_trivial_identities=is_phase2,
                 )
                 canary_quality = evaluate_canary_quality_gate(
                     vsummary,
                     total_rows=len(chosen_indices),
+                    http_fatal_error_count=shard_http_fatals,
                 )
                 vsummary["canary_quality_gate"] = canary_quality
                 canary_gate_records.append((sname, canary_quality))
@@ -8073,8 +10059,41 @@ def execute_live_chat(
                         status=prev_status,
                         verification_summary=prev_ver_summary,
                     )
-                    if chat_state["shards"].get(sname) != preserved_summary:
-                        chat_state["shards"][sname] = preserved_summary
+                    need_save = chat_state["shards"].get(sname) != preserved_summary
+                    chat_state["shards"][sname] = preserved_summary
+                    if is_phase2 and canary_rows_per_model is not None:
+                        cpm = chat_state.setdefault("canary_passed_models", {})
+                        if isinstance(cpm, dict):
+                            can_pass_model = (
+                                shard_st == "partial_canary"
+                                and canary_quality["passed"] is True
+                                and len(accepted) > 0
+                                and ambiguous_in_scope == 0
+                                and len(amb_map) == 0
+                            )
+                            if can_pass_model:
+                                if (not offline_verify_only) or (spec.model in cpm):
+                                    cpm[spec.model] = {
+                                        "shard_name": sname,
+                                        "model": spec.model,
+                                        "reasoning_effort": spec.reasoning_effort,
+                                        "max_completion_tokens": spec.max_completion_tokens,
+                                        "rows_checked": len(chosen_indices),
+                                        "valid_json_count": canary_quality["valid_json_count"],
+                                        "finish_reason_length_count": canary_quality["finish_reason_length_count"],
+                                        "empty_content_count": canary_quality["empty_content_count"],
+                                        "http_fatal_error_count": canary_quality["http_fatal_error_count"],
+                                        "accepted_unique_count": len(accepted),
+                                        "passed": True,
+                                        "reason_code": "OK",
+                                        "input_sha256": in_sha,
+                                        "canary_verified_path": canary_rel_path or f"verified_outputs/{sname}_verified.jsonl",
+                                    }
+                                    need_save = True
+                            elif spec.model in cpm:
+                                cpm.pop(spec.model, None)
+                                need_save = True
+                    if need_save:
                         save_json_pretty_lf(state_path, state, mode=0o600)
                     combined_state_view[sname] = preserved_summary
                     shard_rep: dict[str, Any] = {
@@ -8100,6 +10119,36 @@ def execute_live_chat(
                     canary_verified_path=canary_rel_path,
                 )
                 chat_state["shards"][sname] = shard_summary
+                if is_phase2 and canary_rows_per_model is not None:
+                    cpm = chat_state.setdefault("canary_passed_models", {})
+                    if isinstance(cpm, dict):
+                        can_pass_model = (
+                            shard_st == "partial_canary"
+                            and canary_quality["passed"] is True
+                            and len(accepted) > 0
+                            and ambiguous_in_scope == 0
+                            and len(amb_map) == 0
+                        )
+                        if can_pass_model:
+                            if (not offline_verify_only) or (spec.model in cpm):
+                                cpm[spec.model] = {
+                                    "shard_name": sname,
+                                    "model": spec.model,
+                                    "reasoning_effort": spec.reasoning_effort,
+                                    "max_completion_tokens": spec.max_completion_tokens,
+                                    "rows_checked": len(chosen_indices),
+                                    "valid_json_count": canary_quality["valid_json_count"],
+                                    "finish_reason_length_count": canary_quality["finish_reason_length_count"],
+                                    "empty_content_count": canary_quality["empty_content_count"],
+                                    "http_fatal_error_count": canary_quality["http_fatal_error_count"],
+                                    "accepted_unique_count": len(accepted),
+                                    "passed": True,
+                                    "reason_code": "OK",
+                                    "input_sha256": in_sha,
+                                    "canary_verified_path": canary_rel_path or f"verified_outputs/{sname}_verified.jsonl",
+                                }
+                        else:
+                            cpm.pop(spec.model, None)
                 combined_state_view[sname] = shard_summary
                 save_json_pretty_lf(state_path, state, mode=0o600)
                 shard_reports.append(
@@ -8122,15 +10171,21 @@ def execute_live_chat(
                 external_seen_hashes=per_shard_hashes,
                 external_seen_record_ids=per_shard_rids,
                 leanchecker_timeout_sec=lc_to,
+                reject_trivial_identities=is_phase2,
             )
             full_canary_quality: dict[str, Any] | None = None
-            if max_rows is not None:
+            if max_rows is not None or canary_rows_per_model is not None:
                 full_canary_quality = evaluate_canary_quality_gate(
                     vsummary,
                     total_rows=len(chosen_indices),
+                    http_fatal_error_count=shard_http_fatals,
                 )
                 vsummary["canary_quality_gate"] = full_canary_quality
                 canary_gate_records.append((sname, full_canary_quality))
+            p2_acc_floor: dict[str, Any] | None = None
+            if is_phase2 and full_canary_quality is None:
+                p2_acc_floor = evaluate_phase2_acceptance_floor(len(accepted), len(chosen_indices))
+                vsummary["phase2_acceptance_floor"] = p2_acc_floor
             target_status = _target_verified_status(
                 spec,
                 run_live_lean=run_live_lean,
@@ -8202,6 +10257,24 @@ def execute_live_chat(
                         "rejected_counts": vsummary["rejected_counts"],
                     }
                 )
+            elif p2_acc_floor is not None and not p2_acc_floor["passed"]:
+                _remove_regular_file_nofollow(ver_out_path)
+                in_run_hashes_by_track[spec.track].pop(sname, None)
+                in_run_rids_by_track[spec.track].pop(sname, None)
+                shard_st = "verification_failed"
+                all_scope_verified = False
+                all_full_shards_verified = False
+                failures.append(
+                    {
+                        "shard_name": sname,
+                        "row_index": -1,
+                        "custom_id": "",
+                        "reason_code": "ERR_PHASE2_ACCEPTANCE_FLOOR",
+                        "detail": f"Phase-2 acceptance floor failed for {sname}: {p2_acc_floor['detail']}",
+                        "acceptance_rate": p2_acc_floor["acceptance_rate"],
+                        "rejected_counts": vsummary["rejected_counts"],
+                    }
+                )
             else:
                 ver_bytes = b"".join(canonical_json_bytes(r) for r in accepted)
                 write_lf_file_atomic(ver_out_path, ver_bytes)
@@ -8222,6 +10295,36 @@ def execute_live_chat(
                 verification_summary=vsummary,
             )
             chat_state["shards"][sname] = shard_summary
+            if is_phase2 and canary_rows_per_model is not None and full_canary_quality is not None:
+                cpm = chat_state.setdefault("canary_passed_models", {})
+                if isinstance(cpm, dict):
+                    can_pass_model = (
+                        shard_st in verified_states
+                        and full_canary_quality["passed"] is True
+                        and len(accepted) > 0
+                        and ambiguous_in_scope == 0
+                        and len(amb_map) == 0
+                    )
+                    if can_pass_model:
+                        if (not offline_verify_only) or (spec.model in cpm):
+                            cpm[spec.model] = {
+                                "shard_name": sname,
+                                "model": spec.model,
+                                "reasoning_effort": spec.reasoning_effort,
+                                "max_completion_tokens": spec.max_completion_tokens,
+                                "rows_checked": len(chosen_indices),
+                                "valid_json_count": full_canary_quality["valid_json_count"],
+                                "finish_reason_length_count": full_canary_quality["finish_reason_length_count"],
+                                "empty_content_count": full_canary_quality["empty_content_count"],
+                                "http_fatal_error_count": full_canary_quality["http_fatal_error_count"],
+                                "accepted_unique_count": len(accepted),
+                                "passed": True,
+                                "reason_code": "OK",
+                                "input_sha256": in_sha,
+                                "canary_verified_path": f"verified_outputs/{sname}_verified.jsonl",
+                            }
+                    else:
+                        cpm.pop(spec.model, None)
             combined_state_view[sname] = shard_summary
             save_json_pretty_lf(state_path, state, mode=0o600)
             full_rep: dict[str, Any] = {
@@ -8271,7 +10374,7 @@ def execute_live_chat(
 
         out_payload: dict[str, Any] = {
             "schema_version": SCHEMA_VERSION,
-            "mode": "live_chat",
+            "mode": "verify_chat_offline" if offline_verify_only else "live_chat",
             "overall_pass": overall_pass,
             "dispatch_ok": dispatch_ok,
             "verified_all": verified_all,
@@ -8311,25 +10414,64 @@ def execute_live_chat(
             "shards": shard_reports,
             "state_path": str(state_path.name),
         }
+        if offline_verify_only:
+            out_payload["network_calls"] = 0
+            out_payload["live_spend_usd"] = "0.000000"
+        if is_phase2:
+            out_payload["phase"] = 2
+            out_payload["canary_mode"] = canary_rows_per_model is not None
+            out_payload["canary_rows_per_model"] = canary_rows_per_model
+            out_payload["phase1_dedup_audit"] = phase1_dedup_audit
+        if excluded:
+            out_payload["excluded_models"] = list(excluded)
+            out_payload["active_models"] = sorted(active_models)
         if canary_gate_records:
             agg_rows = sum(int(cg["total_rows"]) for _, cg in canary_gate_records)
             agg_valid = sum(int(cg["valid_json_count"]) for _, cg in canary_gate_records)
             agg_len = sum(int(cg["finish_reason_length_count"]) for _, cg in canary_gate_records)
             agg_empty = sum(int(cg["empty_content_count"]) for _, cg in canary_gate_records)
+            agg_http_err = sum(int(cg.get("http_fatal_error_count", 0)) for _, cg in canary_gate_records)
             agg_passed = all(cg["passed"] is True for _, cg in canary_gate_records)
             agg_trunc_q = Fraction(agg_len, agg_rows) if agg_rows > 0 else Fraction(0, 1)
             agg_valid_q = Fraction(agg_valid, agg_rows) if agg_rows > 0 else Fraction(0, 1)
-            out_payload["canary_quality_gate"] = {
+            agg_cg_obj: dict[str, Any] = {
                 "passed": agg_passed,
                 "reason_code": "OK" if agg_passed else "ERR_CANARY_QUALITY_GATE",
                 "total_rows": agg_rows,
                 "valid_json_count": agg_valid,
                 "finish_reason_length_count": agg_len,
                 "empty_content_count": agg_empty,
+                "http_fatal_error_count": agg_http_err,
                 "truncation_rate": _fraction_q(agg_trunc_q),
                 "valid_json_rate": _fraction_q(agg_valid_q),
                 "shards_checked": [sn for sn, _ in canary_gate_records],
             }
+            if is_phase2:
+                cpm_map = chat_state.get("canary_passed_models")
+                passed_models_list = (
+                    sorted(
+                        m
+                        for m, ent in cpm_map.items()
+                        if isinstance(ent, Mapping) and ent.get("passed") is True
+                    )
+                    if isinstance(cpm_map, Mapping)
+                    else []
+                )
+                agg_cg_obj["models_passed"] = passed_models_list
+                if excluded:
+                    agg_cg_obj["required_models"] = sorted(active_models)
+                    agg_cg_obj["excluded_models"] = list(excluded)
+                    agg_cg_obj["all_active_models_passed"] = active_models.issubset(
+                        set(passed_models_list)
+                    )
+                else:
+                    agg_cg_obj["required_models"] = sorted(PHASE2_REQUIRED_CANARY_MODELS)
+                agg_cg_obj["all_three_families_passed"] = PHASE2_REQUIRED_CANARY_MODELS.issubset(
+                    set(passed_models_list)
+                )
+                chat_state["canary_quality_gate"] = dict(agg_cg_obj)
+                save_json_pretty_lf(state_path, state, mode=0o600)
+            out_payload["canary_quality_gate"] = agg_cg_obj
         return out_payload
 
 
@@ -8338,37 +10480,59 @@ def execute_live_chat(
 # ---------------------------------------------------------------------------
 
 
-def select_specs(track_arg: str, *, only_shard: str | None = None) -> tuple[BatchSpec, ...]:
-    if track_arg == "all":
-        base_specs = ALL_BATCH_SPECS
-    elif track_arg == "track_a":
-        base_specs = TRACK_A_SPECS
-    elif track_arg == "track_b":
-        base_specs = TRACK_B_SPECS
+def select_specs(
+    track_arg: str,
+    *,
+    only_shard: str | None = None,
+    phase: int = 1,
+    exclude_models: Sequence[str] | str | None = None,
+) -> tuple[BatchSpec, ...]:
+    ph = require_exact_int(phase, "phase")
+    require(ph in (1, 2), "ERR_INVALID_PHASE", f"phase {ph} must be 1 or 2", SchemaValidationError)
+    if ph == 2:
+        require(
+            track_arg in ("all", "track_b"),
+            "ERR_PHASE2_TRACK_A_FORBIDDEN",
+            "Phase-2 is strictly yield-optimized Track-B Lean 4.36.0 synthesis (--track track_a disallowed)",
+            SchemaValidationError,
+        )
+        base_specs = PHASE2_BATCH_SPECS
+        known_keys = {s.batch_key for s in PHASE2_BATCH_SPECS}
     else:
-        raise SchemaValidationError("ERR_INVALID_TRACK_ARG", f"unknown track selector {track_arg!r}")
+        if track_arg == "all":
+            base_specs = ALL_BATCH_SPECS
+        elif track_arg == "track_a":
+            base_specs = TRACK_A_SPECS
+        elif track_arg == "track_b":
+            base_specs = TRACK_B_SPECS
+        else:
+            raise SchemaValidationError("ERR_INVALID_TRACK_ARG", f"unknown track selector {track_arg!r}")
+        known_keys = {s.batch_key for s in ALL_BATCH_SPECS}
     if only_shard is None:
-        return base_specs
-    known_keys = {s.batch_key for s in ALL_BATCH_SPECS}
-    require(
-        isinstance(only_shard, str) and only_shard in known_keys,
-        "ERR_UNKNOWN_SHARD",
-        f"unknown --only-shard {only_shard!r}; expected one of {sorted(known_keys)}",
-        SchemaValidationError,
-    )
-    matched = tuple(s for s in base_specs if s.batch_key == only_shard)
-    require(
-        len(matched) == 1,
-        "ERR_SHARD_TRACK_MISMATCH",
-        f"--only-shard {only_shard!r} does not belong to --track {track_arg!r}",
-        SchemaValidationError,
-    )
-    return matched
+        selected = base_specs
+    else:
+        require(
+            isinstance(only_shard, str) and only_shard in known_keys,
+            "ERR_UNKNOWN_SHARD",
+            f"unknown --only-shard {only_shard!r}; expected one of {sorted(known_keys)}",
+            SchemaValidationError,
+        )
+        matched = tuple(s for s in base_specs if s.batch_key == only_shard)
+        require(
+            len(matched) == 1,
+            "ERR_SHARD_TRACK_MISMATCH",
+            f"--only-shard {only_shard!r} does not belong to --track {track_arg!r}",
+            SchemaValidationError,
+        )
+        selected = matched
+    if exclude_models is not None:
+        return filter_specs_excluding_models(selected, exclude_models)
+    return selected
 
 
 def _dryrun_subset_tag(specs: Sequence[BatchSpec]) -> str | None:
     spec_tuple = tuple(specs)
-    if spec_tuple == ALL_BATCH_SPECS:
+    if spec_tuple == ALL_BATCH_SPECS or spec_tuple == PHASE2_BATCH_SPECS:
         return None
     if spec_tuple == TRACK_A_SPECS:
         return "track_a"
@@ -8387,8 +10551,15 @@ def run_dry_run(
     max_budget_usd: Fraction,
     track_a_cap_usd: Fraction,
     track_b_cap_usd: Fraction,
+    phase2_mode: bool = False,
+    phase1_dir: Path | None = None,
+    require_phase1_disk: bool = False,
+    exclude_models: Sequence[str] | None = None,
 ) -> dict[str, Any]:
     """Zero-spend ($0.00), zero-HTTP staging + pre-flight budget & manifest verification."""
+    excluded = parse_exclude_models(exclude_models)
+    if excluded:
+        specs = filter_specs_excluding_models(specs, excluded)
     key_meta: dict[str, Any]
     if skip_key_stat:
         key_meta = {"skipped_for_isolated_test": True}
@@ -8415,6 +10586,9 @@ def run_dry_run(
             track_b_cap_usd=track_b_cap_usd,
             already_committed_usd=existing_committed,
             already_committed_by_track=existing_by_track,
+            phase2_mode=phase2_mode,
+            phase1_dir=phase1_dir,
+            require_phase1_disk=require_phase1_disk,
         )
         if st_obj is not None:
             summary_by_key = {b["batch_key"]: b for b in plan["batches"]}
@@ -8430,7 +10604,22 @@ def run_dry_run(
                         "track_a": existing_by_track["track_a"] + overrun_tr["track_a"],
                         "track_b": existing_by_track["track_b"] + overrun_tr["track_b"],
                     },
+                    phase2_mode=phase2_mode,
+                    phase1_dir=phase1_dir,
+                    require_phase1_disk=require_phase1_disk,
                 )
+
+        subset_tag = _dryrun_subset_tag(specs)
+        sha_audit = (
+            verify_staged_sha256sums(
+                output_dir,
+                specs,
+                loaded_shas={b["batch_key"]: b["jsonl_sha256"] for b in plan["batches"]},
+                verify_disk_if_present=True,
+            )
+            if subset_tag is not None
+            else None
+        )
 
         inputs_dir = output_dir / "inputs"
         sha_lines: list[str] = []
@@ -8440,11 +10629,10 @@ def run_dry_run(
             write_lf_file_atomic(inputs_dir / f"{spec.batch_key}.jsonl", raw)
             sha_lines.append(f"{sha256_bytes(raw)}  {fname}")
 
-        subset_tag = _dryrun_subset_tag(specs)
         manifest_name = "dryrun_manifest.json" if subset_tag is None else f"dryrun_manifest_{subset_tag}.json"
         sums_name = "SHA256SUMS" if subset_tag is None else f"SHA256SUMS.{subset_tag}"
 
-        dryrun_report = {
+        dryrun_report: dict[str, Any] = {
             "schema_version": SCHEMA_VERSION,
             "mode": "dry_run",
             "network_calls": 0,
@@ -8454,6 +10642,13 @@ def run_dry_run(
             "sha256sums_filename": sums_name,
             "plan": plan,
         }
+        if excluded:
+            dryrun_report["excluded_models"] = list(excluded)
+            dryrun_report["active_models"] = sorted({s.model for s in specs})
+            dryrun_report["plan"]["excluded_models"] = list(excluded)
+            dryrun_report["plan"]["active_models"] = sorted({s.model for s in specs})
+            if sha_audit is not None:
+                dryrun_report["plan"]["sha256sums_audit"] = sha_audit
         manifest_bytes = canonical_json_bytes(dryrun_report)
         write_lf_file_atomic(output_dir / manifest_name, manifest_bytes)
         sha_lines.append(f"{sha256_bytes(manifest_bytes)}  {manifest_name}")
@@ -8491,6 +10686,30 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help="Explicit second safety gate confirming authorized live Meta API spend.",
     )
     parser.add_argument(
+        "--phase2",
+        action="store_true",
+        default=False,
+        help="Enable Meta Wave-2 Phase-2 yield-optimized Lean 4.36.0 (low @ 6144) shards, strict Phase-1 dedup, and $58.00 hard fail-closed budget ceiling.",
+    )
+    parser.add_argument(
+        "--phase2-canary",
+        action="store_true",
+        default=False,
+        help="Enable Phase-2 canary-first mode (--mode chat only; <=5 rows per model family, strict ERR_CANARY_QUALITY_GATE).",
+    )
+    parser.add_argument(
+        "--canary-rows-per-model",
+        type=int,
+        default=None,
+        help=f"Rows per model family for --phase2-canary ([1, {PHASE2_CANARY_MAX_ROWS_PER_MODEL}], default: {PHASE2_CANARY_MAX_ROWS_PER_MODEL}).",
+    )
+    parser.add_argument(
+        "--phase1-dir",
+        type=Path,
+        default=None,
+        help="Path to Phase-1 staged directory for strict Phase-1/Phase-2 prompt-hash deduplication (default: staged/, read-only).",
+    )
+    parser.add_argument(
         "--track",
         choices=("all", "track_a", "track_b"),
         default="all",
@@ -8498,24 +10717,24 @@ def build_arg_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--max-budget-usd",
-        default="60.00",
-        help="Hard cumulative worst-case USD cap (default: 60.00; <= 93.37 remaining credit).",
+        default=None,
+        help="Hard cumulative worst-case USD cap (Phase-1 default: 60.00; Phase-2 default/hard ceiling: 58.00; Phase-2 canary: 0.10 low-cost / <=1.00 multi-family).",
     )
     parser.add_argument(
         "--track-a-cap-usd",
-        default="30.00",
-        help="Hard Track A worst-case USD sub-cap (default: 30.00).",
+        default=None,
+        help="Hard Track A worst-case USD sub-cap (Phase-1 default: 30.00; Phase-2 default: 0.00).",
     )
     parser.add_argument(
         "--track-b-cap-usd",
-        default="30.00",
-        help="Hard Track B worst-case USD sub-cap (default: 30.00).",
+        default=None,
+        help="Hard Track B worst-case USD sub-cap (Phase-1 default: 30.00; Phase-2 default: 58.00).",
     )
     parser.add_argument(
         "--output-dir",
         type=Path,
-        default=DEFAULT_OUTPUT_DIR,
-        help="Directory for staged JSONL inputs, state.json, manifests, and verified outputs.",
+        default=None,
+        help="Directory for staged JSONL inputs, state.json, manifests, and verified outputs (Phase-1 default: staged; Phase-2 default: staged_phase2).",
     )
     parser.add_argument(
         "--key-path",
@@ -8590,6 +10809,12 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help="Optional single shard batch_key filter (e.g., track_b_ember_stem_p1) for targeted canaries.",
     )
     parser.add_argument(
+        "--exclude-models",
+        action="append",
+        default=None,
+        help="Optional model name(s) to exclude from active staging/dispatch (comma-separated or repeated, e.g., --exclude-models muse-wonder-1.0).",
+    )
+    parser.add_argument(
         "--chat-timeout-sec",
         type=int,
         default=DEFAULT_CHAT_TIMEOUT_SEC,
@@ -8606,6 +10831,12 @@ def build_arg_parser() -> argparse.ArgumentParser:
         action="store_true",
         default=False,
         help="Explicit opt-in override for --mode chat to retry rows tombstoned as ambiguous_billed (default: skip fail-closed).",
+    )
+    parser.add_argument(
+        "--verify-chat-offline",
+        action="store_true",
+        default=False,
+        help="Offline mode: verify already-saved --mode chat results_chat/ shards and update state.json/verified_outputs ($0, 0 HTTP, never reads API key).",
     )
     parser.add_argument(
         "--verify-output-jsonl",
@@ -8648,10 +10879,140 @@ def main(argv: Sequence[str] | None = None) -> int:
                 "ERR_MUTUALLY_EXCLUSIVE_MODES",
                 "cannot pass both --probe-readonly and --live",
             )
+        if args.verify_chat_offline:
+            require(
+                args.mode == "chat",
+                "ERR_VERIFY_CHAT_OFFLINE_MODE",
+                "--verify-chat-offline requires --mode chat",
+                SecurityGuardError,
+            )
+            require(
+                not args.live
+                and not args.confirm_live_spend
+                and not args.probe_readonly
+                and not args.dry_run
+                and args.verify_output_jsonl is None,
+                "ERR_MUTUALLY_EXCLUSIVE_MODES",
+                "--verify-chat-offline cannot be combined with --live, --confirm-live-spend, --probe-readonly, --dry-run, or --verify-output-jsonl",
+                SecurityGuardError,
+            )
 
-        max_budget = parse_usd_fraction(args.max_budget_usd, "max_budget_usd")
-        track_a_cap = parse_usd_fraction(args.track_a_cap_usd, "track_a_cap_usd")
-        track_b_cap = parse_usd_fraction(args.track_b_cap_usd, "track_b_cap_usd")
+        is_phase2 = bool(args.phase2 or args.phase2_canary)
+        if args.canary_rows_per_model is not None:
+            require(
+                args.phase2_canary,
+                "ERR_CANARY_ROWS_REQUIRES_FLAG",
+                "--canary-rows-per-model requires --phase2-canary",
+                SecurityGuardError,
+            )
+        canary_rpm: int | None = None
+        if args.phase2_canary:
+            require(
+                args.mode == "chat",
+                "ERR_PHASE2_CANARY_CHAT_ONLY",
+                "--phase2-canary requires --mode chat",
+                SecurityGuardError,
+            )
+            require(
+                args.max_rows is None,
+                "ERR_MUTUALLY_EXCLUSIVE_MODES",
+                "cannot combine --phase2-canary with --max-rows; use --canary-rows-per-model",
+                SecurityGuardError,
+            )
+            canary_rpm = (
+                PHASE2_CANARY_MAX_ROWS_PER_MODEL
+                if args.canary_rows_per_model is None
+                else require_exact_int(args.canary_rows_per_model, "canary_rows_per_model")
+            )
+            require(
+                1 <= canary_rpm <= PHASE2_CANARY_MAX_ROWS_PER_MODEL,
+                "ERR_CANARY_ROWS_LIMIT",
+                f"--canary-rows-per-model {canary_rpm} outside [1, {PHASE2_CANARY_MAX_ROWS_PER_MODEL}]",
+                SchemaValidationError,
+            )
+
+        effective_output_dir: Path = (
+            args.output_dir
+            if args.output_dir is not None
+            else (DEFAULT_PHASE2_OUTPUT_DIR if is_phase2 else DEFAULT_OUTPUT_DIR)
+        )
+        effective_phase1_dir: Path | None = (
+            args.phase1_dir if args.phase1_dir is not None else (DEFAULT_OUTPUT_DIR if is_phase2 else None)
+        )
+        require_phase1_disk = args.phase1_dir is not None
+        if is_phase2 and effective_phase1_dir is not None:
+            _require_phase2_output_dir_disjoint(effective_output_dir, effective_phase1_dir)
+
+        if args.max_rows is not None:
+            require(
+                args.mode == "chat",
+                "ERR_MAX_ROWS_CHAT_ONLY",
+                "--max-rows is only supported with --mode chat",
+                SecurityGuardError,
+            )
+            mr = require_exact_int(args.max_rows, "max_rows")
+            require(
+                1 <= mr <= 100_000,
+                "ERR_MAX_ROWS_RANGE",
+                f"--max-rows {mr} outside [1, 100000]",
+                SchemaValidationError,
+            )
+
+        excluded_models = parse_exclude_models(args.exclude_models)
+        specs = (
+            select_specs(args.track, only_shard=args.only_shard, phase=2)
+            if is_phase2
+            else select_specs(args.track, only_shard=args.only_shard)
+        )
+        if excluded_models:
+            specs = filter_specs_excluding_models(specs, excluded_models)
+
+        if is_phase2:
+            is_p2_canary_like = bool(args.phase2_canary or args.max_rows is not None)
+            if args.phase2_canary and canary_rpm is not None:
+                default_p2_budget = select_phase2_canary_default_budget(specs, canary_rpm)
+            elif args.max_rows is not None:
+                default_p2_budget = select_phase2_max_rows_default_budget(
+                    specs,
+                    require_exact_int(args.max_rows, "max_rows"),
+                )
+            else:
+                default_p2_budget = PHASE2_HARD_BUDGET_CEILING_USD
+            max_budget = (
+                parse_usd_fraction(args.max_budget_usd, "max_budget_usd")
+                if args.max_budget_usd is not None
+                else default_p2_budget
+            )
+            track_a_cap = (
+                parse_usd_fraction(args.track_a_cap_usd, "track_a_cap_usd")
+                if args.track_a_cap_usd is not None
+                else PHASE2_DEFAULT_TRACK_A_CAP_USD
+            )
+            track_b_cap = (
+                parse_usd_fraction(args.track_b_cap_usd, "track_b_cap_usd")
+                if args.track_b_cap_usd is not None
+                else (max_budget if is_p2_canary_like else PHASE2_DEFAULT_TRACK_B_CAP_USD)
+            )
+            validate_phase2_budget_caps(
+                max_budget_usd=max_budget,
+                track_a_cap_usd=track_a_cap,
+                track_b_cap_usd=track_b_cap,
+                canary_mode=is_p2_canary_like,
+            )
+        else:
+            max_budget = parse_usd_fraction(
+                args.max_budget_usd if args.max_budget_usd is not None else "60.00",
+                "max_budget_usd",
+            )
+            track_a_cap = parse_usd_fraction(
+                args.track_a_cap_usd if args.track_a_cap_usd is not None else "30.00",
+                "track_a_cap_usd",
+            )
+            track_b_cap = parse_usd_fraction(
+                args.track_b_cap_usd if args.track_b_cap_usd is not None else "30.00",
+                "track_b_cap_usd",
+            )
+
         conc = require_exact_int(args.concurrency, "concurrency")
         require(
             MIN_CHAT_CONCURRENCY <= conc <= MAX_CHAT_CONCURRENCY,
@@ -8673,20 +11034,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             f"--chat-timeout-sec {chat_timeout} outside [1, 600]",
             SchemaValidationError,
         )
-        if args.max_rows is not None:
-            require(
-                args.mode == "chat",
-                "ERR_MAX_ROWS_CHAT_ONLY",
-                "--max-rows is only supported with --mode chat",
-                SecurityGuardError,
-            )
-            mr = require_exact_int(args.max_rows, "max_rows")
-            require(
-                1 <= mr <= 100_000,
-                "ERR_MAX_ROWS_RANGE",
-                f"--max-rows {mr} outside [1, 100000]",
-                SchemaValidationError,
-            )
         if args.retry_ambiguous:
             require(
                 args.mode == "chat",
@@ -8694,7 +11041,6 @@ def main(argv: Sequence[str] | None = None) -> int:
                 "--retry-ambiguous is only supported with --mode chat",
                 SecurityGuardError,
             )
-        specs = select_specs(args.track, only_shard=args.only_shard)
 
         if args.verify_output_jsonl is not None:
             require(
@@ -8703,7 +11049,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 "--verify-output-jsonl cannot be combined with --live or --probe-readonly",
                 SecurityGuardError,
             )
-            with acquire_output_dir_lock(args.output_dir):
+            with acquire_output_dir_lock(effective_output_dir):
                 raw_bytes = read_regular_file_bytes(args.verify_output_jsonl)
                 try:
                     raw_text = raw_bytes.decode("utf-8", errors="strict").replace("\r\n", "\n")
@@ -8717,7 +11063,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     leanchecker_timeout_sec=args.leanchecker_timeout_sec,
                 )
                 overall_ok = (len(accepted) > 0) and (not summary.get("toolchain_missing"))
-                ver_out = args.output_dir / "verified_outputs" / f"{args.verify_output_jsonl.stem}_verified.jsonl"
+                ver_out = effective_output_dir / "verified_outputs" / f"{args.verify_output_jsonl.stem}_verified.jsonl"
                 if overall_ok:
                     write_lf_file_atomic(ver_out, b"".join(canonical_json_bytes(r) for r in accepted))
                 else:
@@ -8733,6 +11079,31 @@ def main(argv: Sequence[str] | None = None) -> int:
                 sys.stdout.write(canonical_json_bytes(result).decode("utf-8"))
                 return 0 if overall_ok else 1
 
+        if args.verify_chat_offline:
+            result = execute_live_chat(
+                client=None,
+                specs=specs,
+                output_dir=effective_output_dir,
+                max_budget_usd=max_budget,
+                track_a_cap_usd=track_a_cap,
+                track_b_cap_usd=track_b_cap,
+                concurrency=conc,
+                max_rows=args.max_rows,
+                max_retries=chat_retries,
+                retry_ambiguous=args.retry_ambiguous,
+                run_live_lean=args.run_live_lean,
+                run_leanchecker=args.run_live_lean,
+                leanchecker_timeout_sec=args.leanchecker_timeout_sec,
+                offline_verify_only=True,
+                phase2_mode=is_phase2,
+                phase1_dir=effective_phase1_dir,
+                require_phase1_disk=require_phase1_disk,
+                canary_rows_per_model=canary_rpm,
+                exclude_models=excluded_models or None,
+            )
+            sys.stdout.write(canonical_json_bytes(result).decode("utf-8"))
+            return 0 if result.get("overall_pass") is True else 1
+
         if args.probe_readonly:
             active_api_key = load_meta_api_key(args.key_path, require_llm_prefix=args.require_llm_prefix)
             client = MetaBatchHTTPClient(active_api_key)
@@ -8741,13 +11112,28 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 0
 
         if args.live:
+            if is_phase2 and not args.phase2_canary:
+                p2_state_path = effective_output_dir / "state.json"
+                require(
+                    p2_state_path.exists(),
+                    "ERR_PHASE2_CANARY_REQUIRED",
+                    (
+                        "Phase-2 live dispatch blocked before key read: state.json missing; "
+                        "run --phase2 --phase2-canary --mode chat --live --confirm-live-spend first"
+                    ),
+                    SecurityGuardError,
+                )
+                validate_phase2_three_family_canary_receipt(
+                    load_json_strict(p2_state_path),
+                    required_models=frozenset(s.model for s in specs),
+                )
             active_api_key = load_meta_api_key(args.key_path, require_llm_prefix=args.require_llm_prefix)
             if args.mode == "chat":
                 client = MetaBatchHTTPClient(active_api_key, timeout_sec=chat_timeout)
                 result = execute_live_chat(
                     client=client,
                     specs=specs,
-                    output_dir=args.output_dir,
+                    output_dir=effective_output_dir,
                     max_budget_usd=max_budget,
                     track_a_cap_usd=track_a_cap,
                     track_b_cap_usd=track_b_cap,
@@ -8758,13 +11144,18 @@ def main(argv: Sequence[str] | None = None) -> int:
                     run_live_lean=args.run_live_lean,
                     run_leanchecker=args.run_live_lean,
                     leanchecker_timeout_sec=args.leanchecker_timeout_sec,
+                    phase2_mode=is_phase2,
+                    phase1_dir=effective_phase1_dir,
+                    require_phase1_disk=require_phase1_disk,
+                    canary_rows_per_model=canary_rpm,
+                    exclude_models=excluded_models or None,
                 )
             else:
                 client = MetaBatchHTTPClient(active_api_key)
                 result = execute_live_batches(
                     client=client,
                     specs=specs,
-                    output_dir=args.output_dir,
+                    output_dir=effective_output_dir,
                     max_budget_usd=max_budget,
                     track_a_cap_usd=track_a_cap,
                     track_b_cap_usd=track_b_cap,
@@ -8774,6 +11165,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                     run_live_lean=args.run_live_lean,
                     run_leanchecker=args.run_live_lean,
                     leanchecker_timeout_sec=args.leanchecker_timeout_sec,
+                    phase2_mode=is_phase2,
+                    phase1_dir=effective_phase1_dir,
+                    require_phase1_disk=require_phase1_disk,
+                    exclude_models=excluded_models or None,
                 )
             sys.stdout.write(canonical_json_bytes(result).decode("utf-8"))
             return 0 if result.get("overall_pass") is True else 1
@@ -8782,7 +11177,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.mode == "chat":
             report = run_chat_dry_run(
                 specs=specs,
-                output_dir=args.output_dir,
+                output_dir=effective_output_dir,
                 key_path=args.key_path,
                 skip_key_stat=args.skip_key_stat,
                 max_budget_usd=max_budget,
@@ -8790,16 +11185,25 @@ def main(argv: Sequence[str] | None = None) -> int:
                 track_b_cap_usd=track_b_cap,
                 concurrency=conc,
                 max_rows=args.max_rows,
+                phase2_mode=is_phase2,
+                phase1_dir=effective_phase1_dir,
+                require_phase1_disk=require_phase1_disk,
+                canary_rows_per_model=canary_rpm,
+                exclude_models=excluded_models or None,
             )
         else:
             report = run_dry_run(
                 specs=specs,
-                output_dir=args.output_dir,
+                output_dir=effective_output_dir,
                 key_path=args.key_path,
                 skip_key_stat=args.skip_key_stat,
                 max_budget_usd=max_budget,
                 track_a_cap_usd=track_a_cap,
                 track_b_cap_usd=track_b_cap,
+                phase2_mode=is_phase2,
+                phase1_dir=effective_phase1_dir,
+                require_phase1_disk=require_phase1_disk,
+                exclude_models=excluded_models or None,
             )
         sys.stdout.write(canonical_json_bytes(report).decode("utf-8"))
         return 0

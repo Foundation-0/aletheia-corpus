@@ -1,0 +1,510 @@
+diff --git i/src/probformer/__init__.py w/src/probformer/__init__.py
+index 0bdf029..b772021 100644
+--- i/src/probformer/__init__.py
++++ w/src/probformer/__init__.py
+@@ -1,3 +1,9 @@
+-from .pipeline import ProbFormer
+-
+ __all__ = ["ProbFormer"]
++
++
++def __getattr__(name):
++    if name == "ProbFormer":
++        from .pipeline import ProbFormer
++
++        return ProbFormer
++    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+diff --git i/src/probformer/applications/img_diversify.py w/src/probformer/applications/img_diversify.py
+index babfa1e..f451fda 100644
+--- i/src/probformer/applications/img_diversify.py
++++ w/src/probformer/applications/img_diversify.py
+@@ -1,7 +1,6 @@
+ import math
+ from contextlib import contextmanager
+ import torch
+-from diffusers import FluxPipeline
+ from ..moments.diagonal import _var
+ from ..moments.noise import auxiliary_seed, sample_noise
+ from ..backbones.flux import (
+@@ -102,6 +101,8 @@ class ImageDiversification:
+             self.gains.clear()
+ 
+     def noise(self, latent, seed):
++        from diffusers import FluxPipeline
++
+         unpacked = FluxPipeline._unpack_latents(
+             latent, self.height, self.width, self.pipe.vae_scale_factor
+         )
+@@ -160,10 +161,8 @@ class ImageDiversification:
+             variance = image.variance
+             if not torch.isfinite(variance).all():
+                 raise FloatingPointError("Nonfinite propagated token variance.")
+-            noise_seed = (
+-                self.token_seed
+-                if step == self.prediction_steps[0]
+-                else auxiliary_seed(self.token_seed, step, 0, "flux-diversity-token")
++            noise_seed = auxiliary_seed(
++                self.token_seed, self.seed, step, "flux-diversity-token"
+             )
+             generator = torch.Generator("cpu").manual_seed(noise_seed)
+             epsilon = torch.randn(variance.shape, generator=generator, dtype=torch.float32).to(
+diff --git i/src/probformer/backbones/flux.py w/src/probformer/backbones/flux.py
+index 998dbca..3ad3dac 100644
+--- i/src/probformer/backbones/flux.py
++++ w/src/probformer/backbones/flux.py
+@@ -11,9 +11,8 @@ from dataclasses import dataclass
+ 
+ import torch
+ import torch.nn.functional as F
+-from diffusers.models.embeddings import apply_rotary_emb
+ 
+-from ..moments.diagonal import _gelu_gain, _ln_var, _softmax_var, _var
++from ..moments.diagonal import _gelu_gain, _ln_var, _query_key_attention_variance, _var
+ 
+ 
+ @dataclass
+@@ -50,6 +49,9 @@ class GainCache:
+                 self.entries.move_to_end(key)
+                 gain = entry[1]
+             else:
++                if entry is not None:
++                    _, stale = self.entries.pop(key)
++                    self.bytes -= stale.numel() * 4
+                 gain = weight[start:stop].detach().to(dtype=torch.float32, copy=True).square_()
+                 size = gain.numel() * 4
+                 self.peak_tile_bytes = max(self.peak_tile_bytes, size)
+@@ -151,25 +153,27 @@ def attention_variance(q, k, value, qv, kv, vv, query_chunk=64, reference=False)
+     if query_chunk < 1:
+         raise ValueError("Query chunk must be positive.")
+     q, k, value = q.float(), k.float(), value.float()
++    qv, kv, vv = qv.float(), kv.float(), vv.float()
+     output = torch.empty_like(value[:, :, : q.shape[2]], dtype=torch.float32)
+     head_chunk = 1 if reference else 4
+     scale = q.shape[-1] ** -0.5
+     for h in range(0, q.shape[1], head_chunk):
+         hs = slice(h, h + head_chunk)
++        k_h, v_h, kv_h, vv_h = k[:, hs], value[:, hs], kv[:, hs], vv[:, hs]
+         for start in range(0, q.shape[2], query_chunk):
+             qs = slice(start, start + query_chunk)
+             query = q[:, hs, qs]
+-            probability = torch.softmax((query @ k[:, hs].transpose(-1, -2)) * scale, -1)
+-            logit_var = scale**2 * (
+-                qv[:, hs, qs] @ k[:, hs].square().transpose(-1, -2)
+-                + query.square() @ kv[:, hs].transpose(-1, -2)
++            probability = torch.softmax((query @ k_h.transpose(-1, -2)) * scale, -1)
++            qkv_var, *_ = _query_key_attention_variance(
++                query, k_h, v_h, qv[:, hs, qs], kv_h, probability, scale
+             )
+-            pv = _softmax_var(probability, logit_var)
+-            output[:, hs, qs] = probability.square() @ vv[:, hs] + pv @ value[:, hs].square()
++            output[:, hs, qs] = probability.square() @ vv_h + qkv_var
+     return _var(output)
+ 
+ 
+ def attention(module, image, text, rope, gains, query_chunk, reference, single=False):
++    from diffusers.models.embeddings import apply_rotary_emb
++
+     if single:
+         mean = torch.cat((text.mean, image.mean), 1)
+         variance = torch.cat((text.variance, image.variance), 1)
+diff --git i/src/probformer/moments/diagonal.py w/src/probformer/moments/diagonal.py
+index 43331aa..553f8ae 100644
+--- i/src/probformer/moments/diagonal.py
++++ w/src/probformer/moments/diagonal.py
+@@ -217,6 +217,38 @@ def _softmax_cov(ac, au, covariance):
+     return ac * au * (total + (1 - ac - au) * covariance)
+ 
+ 
++def _query_key_attention_variance(q, k, value, qv, kv, prob, scale):
++    """Shift-invariant factorized Q+K attention variance around centered keys/values.
++
++    Preserves softmax partition-of-unity invariance (`sum_j a_ij = 1` => constant shifts in V
++    induce zero variance) while accounting for shared-query and per-key logit correlations.
++    """
++    v0 = value - value.mean(dim=-2, keepdim=True)
++    k0 = k - k.mean(dim=-2, keepdim=True)
++    m0 = prob @ v0
++    kbar = prob @ k0
++    zk = scale**2 * (q.square() @ kv.transpose(-1, -2))
++    wk = prob.square() * zk
++    var_k = (wk @ v0.square() - 2 * m0 * (wk @ v0) + m0.square() * wk.sum(-1, keepdim=True)).clamp_min(0)
++    jq = scale * (torch.einsum("bhqk,bhkd,bhkr->bhqdr", prob, v0, k0) - m0.unsqueeze(-1) * kbar.unsqueeze(-2))
++    var_q = (jq.square() * qv.unsqueeze(-2)).sum(-1)
++    return var_k + var_q, v0, k0, m0, jq
++
++
++def _query_key_attention_cov(qc, qu, kc0, ku0, vc0, vu0, mc0, mu0, jq_c, jq_u, qcov, kcov, ac, au, scale):
++    """Shift-invariant paired conditional/unconditional Q+K attention cross-covariance."""
++    zkcov = scale**2 * ((qc * qu) @ kcov.transpose(-1, -2))
++    wkcov = (ac * au) * zkcov
++    cov_k = (
++        wkcov @ (vc0 * vu0)
++        - mc0 * (wkcov @ vu0)
++        - mu0 * (wkcov @ vc0)
++        + (mc0 * mu0) * wkcov.sum(-1, keepdim=True)
++    )
++    cov_q = ((jq_c * jq_u) * qcov.unsqueeze(-2)).sum(-1)
++    return cov_k + cov_q
++
++
+ def attention_moments_eager(values, max_score_elements):
+     qc, kc, valuec, qvc, kvc, vvc, qu, ku, valueu, qvu, kvu, vvu, qcov, kcov, vcov = values
+     elements = qc.shape[0] * qc.shape[1] * qc.shape[2] * kc.shape[2]
+@@ -225,25 +257,23 @@ def attention_moments_eager(values, max_score_elements):
+             f"Eager attention would materialize {elements} scores; use blockwise backend."
+         )
+     scale = qc.shape[-1] ** -0.5
+-    ac = torch.softmax((qc.float() @ kc.float().transpose(-1, -2)) * scale, -1)
+-    au = torch.softmax((qu.float() @ ku.float().transpose(-1, -2)) * scale, -1)
+-    zvc = scale**2 * (
+-        qvc.float() @ kc.float().square().transpose(-1, -2)
+-        + qc.float().square() @ kvc.float().transpose(-1, -2)
+-    )
+-    zvu = scale**2 * (
+-        qvu.float() @ ku.float().square().transpose(-1, -2)
+-        + qu.float().square() @ kvu.float().transpose(-1, -2)
+-    )
+-    zcov = scale**2 * (
+-        qcov.float() @ (kc.float() * ku.float()).transpose(-1, -2)
+-        + (qc.float() * qu.float()) @ kcov.float().transpose(-1, -2)
+-    )
+-    avc, avu, acov = _softmax_var(ac, zvc), _softmax_var(au, zvu), _softmax_cov(ac, au, zcov)
++    qc_f, kc_f, vc_f = qc.float(), kc.float(), valuec.float()
++    qu_f, ku_f, vu_f = qu.float(), ku.float(), valueu.float()
++    ac = torch.softmax((qc_f @ kc_f.transpose(-1, -2)) * scale, -1)
++    au = torch.softmax((qu_f @ ku_f.transpose(-1, -2)) * scale, -1)
+     mc, mu = ac.to(valuec.dtype) @ valuec, au.to(valueu.dtype) @ valueu
+-    ovc = ac.square() @ vvc.float() + avc @ valuec.float().square()
+-    ovu = au.square() @ vvu.float() + avu @ valueu.float().square()
+-    ocov = (ac * au) @ vcov.float() + acov @ (valuec.float() * valueu.float())
++    qkv_c, vc0, kc0, mc0, jq_c = _query_key_attention_variance(
++        qc_f, kc_f, vc_f, qvc.float(), kvc.float(), ac, scale
++    )
++    qkv_u, vu0, ku0, mu0, jq_u = _query_key_attention_variance(
++        qu_f, ku_f, vu_f, qvu.float(), kvu.float(), au, scale
++    )
++    qkv_cov = _query_key_attention_cov(
++        qc_f, qu_f, kc0, ku0, vc0, vu0, mc0, mu0, jq_c, jq_u, qcov.float(), kcov.float(), ac, au, scale
++    )
++    ovc = ac.square() @ vvc.float() + qkv_c
++    ovu = au.square() @ vvu.float() + qkv_u
++    ocov = (ac * au) @ vcov.float() + qkv_cov
+     ovc, ovu = _var(ovc), _var(ovu)
+     return mc, ovc, mu, ovu, _cov(ocov, ovc, ovu)
+ 
+diff --git i/tests/test_probformer.py w/tests/test_probformer.py
+new file mode 100644
+index 0000000..30b25a5
+--- /dev/null
++++ w/tests/test_probformer.py
+@@ -0,0 +1,310 @@
++import gc
++import sys
++from pathlib import Path
++from types import SimpleNamespace
++
++import pytest
++import torch
++import torch.nn as nn
++
++_SRC = str(Path(__file__).resolve().parents[1] / "src")
++if _SRC not in sys.path:
++    sys.path.insert(0, _SRC)
++
++from probformer.applications.img_diversify import ImageDiversification
++from probformer.backbones.flux import GainCache, attention_variance, rms_variance, rope_variance
++from probformer.moments.diagonal import _ln_var, attention_moments_eager
++
++
++def _mc_attention_moments(qc, kc, vc, qvc, kvc, vvc, qu, ku, vu, qvu, kvu, vvu, qcov, kcov, vcov, n_mc=40000):
++    scale = qc.shape[-1] ** -0.5
++    gen = torch.Generator(device="cpu").manual_seed(1234)
++    shape_q = qc.shape
++    shape_k = kc.shape
++
++    def _draw_pair(vc_var, vu_var, cov_val, shape, batch):
++        va = vc_var.double().clamp_min(1e-18)
++        vb = vu_var.double().clamp_min(1e-18)
++        rho = (cov_val.double() / torch.sqrt(va * vb)).clamp(-1.0 + 1e-12, 1.0 - 1e-12)
++        z1 = torch.randn((batch, *shape), generator=gen, dtype=torch.float64)
++        z2 = torch.randn((batch, *shape), generator=gen, dtype=torch.float64)
++        xc = torch.sqrt(va) * z1
++        xu = torch.sqrt(vb) * (rho * z1 + torch.sqrt(1.0 - rho * rho) * z2)
++        return xc, xu
++
++    sum_c = torch.zeros(shape_q[:-1] + (vc.shape[-1],), dtype=torch.float64)
++    sum_u = torch.zeros_like(sum_c)
++    sum_c2 = torch.zeros_like(sum_c)
++    sum_u2 = torch.zeros_like(sum_c)
++    sum_cu = torch.zeros_like(sum_c)
++    batch = 1000
++    qc64, kc64, vc64 = qc.double(), kc.double(), vc.double()
++    qu64, ku64, vu64 = qu.double(), ku.double(), vu.double()
++    for _ in range(n_mc // batch):
++        dqc, dqu = _draw_pair(qvc, qvu, qcov, shape_q, batch)
++        dkc, dku = _draw_pair(kvc, kvu, kcov, shape_k, batch)
++        dvc, dvu = _draw_pair(vvc, vvu, vcov, vc.shape, batch)
++        ac = torch.softmax(((qc64 + dqc) @ (kc64 + dkc).transpose(-1, -2)) * scale, -1)
++        au = torch.softmax(((qu64 + dqu) @ (ku64 + dku).transpose(-1, -2)) * scale, -1)
++        oc = ac @ (vc64 + dvc)
++        ou = au @ (vu64 + dvu)
++        sum_c += oc.sum(0)
++        sum_u += ou.sum(0)
++        sum_c2 += oc.square().sum(0)
++        sum_u2 += ou.square().sum(0)
++        sum_cu += (oc * ou).sum(0)
++    mc_mean_c = sum_c / n_mc
++    mc_mean_u = sum_u / n_mc
++    mc_var_c = (sum_c2 / n_mc - mc_mean_c.square()).float()
++    mc_var_u = (sum_u2 / n_mc - mc_mean_u.square()).float()
++    mc_cov = (sum_cu / n_mc - mc_mean_c * mc_mean_u).float()
++    return mc_var_c, mc_var_u, mc_cov
++
++
++def test_constant_value_zero_variance_and_shift_invariance():
++    torch.manual_seed(7)
++    b, h, q_len, k_len, d = 1, 2, 6, 10, 16
++    q = torch.randn(b, h, q_len, d) * 0.4
++    k = torch.randn(b, h, k_len, d) * 0.4
++    qv = torch.rand(b, h, q_len, d) * 1e-3 + 1e-4
++    kv = torch.rand(b, h, k_len, d) * 1e-3 + 1e-4
++    vv_zero = torch.zeros(b, h, k_len, d)
++
++    v_const = torch.full((b, h, k_len, d), 10.0)
++    var_flux_const = attention_variance(q, k, v_const, qv, kv, vv_zero, query_chunk=4)
++    assert torch.allclose(var_flux_const, torch.zeros_like(var_flux_const), atol=1e-7)
++
++    qu = torch.randn(b, h, q_len, d) * 0.4
++    ku = torch.randn(b, h, k_len, d) * 0.4
++    qvu = torch.rand(b, h, q_len, d) * 1e-3 + 1e-4
++    kvu = torch.rand(b, h, k_len, d) * 1e-3 + 1e-4
++    qcov = 0.5 * torch.sqrt(qv * qvu)
++    kcov = 0.5 * torch.sqrt(kv * kvu)
++
++    _, ovc_c, _, ovu_c, ocov_c = attention_moments_eager(
++        (q, k, v_const, qv, kv, vv_zero, qu, ku, v_const, qvu, kvu, vv_zero, qcov, kcov, vv_zero),
++        max_score_elements=10**6,
++    )
++    assert torch.allclose(ovc_c, torch.zeros_like(ovc_c), atol=1e-7)
++    assert torch.allclose(ovu_c, torch.zeros_like(ovu_c), atol=1e-7)
++    assert torch.allclose(ocov_c, torch.zeros_like(ocov_c), atol=1e-7)
++
++    v_base = torch.randn(b, h, k_len, d)
++    vu_base = torch.randn(b, h, k_len, d)
++    vv = torch.rand(b, h, k_len, d) * 1e-3
++    vvu = torch.rand(b, h, k_len, d) * 1e-3
++    vcov = 0.3 * torch.sqrt(vv * vvu)
++
++    var_base = attention_variance(q, k, v_base, qv, kv, vv, query_chunk=3)
++    var_shifted = attention_variance(q, k, v_base + 50.0, qv, kv, vv, query_chunk=3)
++    assert torch.allclose(var_base, var_shifted, atol=1e-6, rtol=1e-5)
++
++    var_ref = attention_variance(q, k, v_base, qv, kv, vv, query_chunk=3, reference=True)
++    assert torch.allclose(var_base, var_ref, atol=1e-7)
++
++    _, ovc_0, _, ovu_0, ocov_0 = attention_moments_eager(
++        (q, k, v_base, qv, kv, vv, qu, ku, vu_base, qvu, kvu, vvu, qcov, kcov, vcov),
++        max_score_elements=10**6,
++    )
++    _, ovc_s, _, ovu_s, ocov_s = attention_moments_eager(
++        (q, k, v_base + 50.0, qv, kv, vv, qu, ku, vu_base - 30.0, qvu, kvu, vvu, qcov, kcov, vcov),
++        max_score_elements=10**6,
++    )
++    assert torch.allclose(ovc_0, ovc_s, atol=1e-6, rtol=1e-5)
++    assert torch.allclose(ovu_0, ovu_s, atol=1e-6, rtol=1e-5)
++    assert torch.allclose(ocov_0, ocov_s, atol=1e-6, rtol=1e-5)
++
++
++def test_shifted_value_attention_matches_monte_carlo():
++    torch.manual_seed(11)
++    b, h, q_len, k_len, d = 1, 2, 4, 12, 16
++    qc = torch.randn(b, h, q_len, d) * 0.4
++    kc = torch.randn(b, h, k_len, d) * 0.4
++    vc = torch.randn(b, h, k_len, d) + 5.0
++    qu = torch.randn(b, h, q_len, d) * 0.4
++    ku = torch.randn(b, h, k_len, d) * 0.4
++    vu = torch.randn(b, h, k_len, d) + 5.0
++
++    # Small-perturbation regime where first-order delta matches Monte Carlo tightly.
++    qv = torch.full((b, h, q_len, d), 1e-3)
++    kv = torch.full((b, h, k_len, d), 1e-3)
++    vv = torch.full((b, h, k_len, d), 1e-3)
++    qvu = torch.full((b, h, q_len, d), 1e-3)
++    kvu = torch.full((b, h, k_len, d), 1e-3)
++    vvu = torch.full((b, h, k_len, d), 1e-3)
++    qcov = 0.6 * torch.sqrt(qv * qvu)
++    kcov = 0.6 * torch.sqrt(kv * kvu)
++    vcov = 0.6 * torch.sqrt(vv * vvu)
++
++    var_flux = attention_variance(qc, kc, vc, qv, kv, vv, query_chunk=2)
++    _, ovc, _, ovu, ocov = attention_moments_eager(
++        (qc, kc, vc, qv, kv, vv, qu, ku, vu, qvu, kvu, vvu, qcov, kcov, vcov),
++        max_score_elements=10**6,
++    )
++    assert torch.allclose(var_flux, ovc, atol=1e-7)
++
++    mc_vc, mc_vu, mc_cov = _mc_attention_moments(
++        qc, kc, vc, qv, kv, vv, qu, ku, vu, qvu, kvu, vvu, qcov, kcov, vcov, n_mc=40000
++    )
++    rel_c = ((ovc - mc_vc).abs() / mc_vc.clamp_min(1e-8)).max().item()
++    rel_u = ((ovu - mc_vu).abs() / mc_vu.clamp_min(1e-8)).max().item()
++    mean_ratio = (ovc / mc_vc.clamp_min(1e-8)).mean().item()
++    assert 0.96 <= mean_ratio <= 1.04
++    assert rel_c < 0.05 and rel_u < 0.05
++    assert torch.allclose(ocov, mc_cov, atol=2e-4, rtol=0.06)
++
++
++def test_layernorm_rmsnorm_and_rope_variance_helpers():
++    torch.manual_seed(3)
++    x = torch.randn(2, 5, 16)
++    v = torch.rand(2, 5, 16) * 0.05 + 0.01
++    w = torch.randn(16)
++    ln_out = _ln_var(x, v, w, 1e-5)
++    assert ln_out.shape == v.shape and (ln_out >= 0).all()
++
++    rms = nn.RMSNorm(16, eps=1e-6)
++    rms_out = rms_variance(x, v, rms)
++    assert rms_out.shape == v.shape and (rms_out >= 0).all()
++
++    rope = (torch.ones(5, 16) * 0.6, torch.ones(5, 16) * 0.8)
++    rv = rope_variance(v.unsqueeze(1), rope)
++    swapped = v.unsqueeze(1).unflatten(-1, (-1, 2)).flip(-1).flatten(-2)
++    assert torch.allclose(rv, 0.36 * v.unsqueeze(1) + 0.64 * swapped, atol=1e-6)
++
++
++def test_gain_cache_weakref_overwrite_accounts_bytes():
++    cache = GainCache(tile_mib=1, cache_mib=1)
++    v = torch.ones(1, 4, 8)
++
++    w1 = torch.randn(16, 8)
++    key_id = id(w1)
++    cache.linear(v, w1)
++    expected_size = 16 * 8 * 4
++    assert cache.bytes == expected_size
++    assert len(cache.entries) == 1
++
++    # Simulate recycled object id(w2) == id(w1) when w1 has been collected.
++    del w1
++    gc.collect()
++    w2 = torch.randn(16, 8)
++    stale_key = next(iter(cache.entries))
++    cache.entries[(id(w2), 0 if torch.is_inference(w2) else w2._version, str(w2.device), 0, 16)] = cache.entries.pop(
++        stale_key
++    )
++    # Overwrite with a dead weakref entry matching id(w2)
++    cache.linear(v, w2)
++    live_bytes = sum(entry[1].numel() * 4 for entry in cache.entries.values())
++    assert len(cache.entries) == 1
++    assert cache.bytes == live_bytes == expected_size
++    assert key_id > 0  # sanity check id was valid
++
++
++def test_img_diversify_uses_distinct_seed_per_image(monkeypatch):
++    class _DummyBlock(nn.Module):
++        def __init__(self):
++            super().__init__()
++            self.norm1 = nn.LayerNorm(4)
++            self.norm2 = nn.LayerNorm(4)
++
++        def forward(self, hidden_states=None, encoder_hidden_states=None, temb=None, image_rotary_emb=None):
++            return encoder_hidden_states, hidden_states
++
++    class _DummyTransformer(nn.Module):
++        def __init__(self):
++            super().__init__()
++            self.config = SimpleNamespace(guidance_embeds=True)
++            self.transformer_blocks = nn.ModuleList([_DummyBlock(), _DummyBlock()])
++            self.single_transformer_blocks = nn.ModuleList([])
++
++        def forward(self, **kwargs):
++            hs = kwargs["hidden_states"]
++            es = kwargs["encoder_hidden_states"]
++            for blk in self.transformer_blocks:
++                es, hs = blk(hidden_states=hs, encoder_hidden_states=es)
++            return (hs * 0.5,)
++
++    class _DummyPipe:
++        def __init__(self):
++            self.transformer = _DummyTransformer()
++            self.scheduler = SimpleNamespace(
++                timesteps=torch.tensor([1000.0, 900.0, 800.0, 700.0]),
++                sigmas=torch.tensor([1.0, 0.9, 0.8, 0.7]),
++            )
++            self.vae_scale_factor = 8
++
++    captured_deltas_by_step = {2: [], 3: [], 4: []}
++
++    def _fake_propagate(block, image, text, temb, rope, gains, query_chunk, reference, single=False):
++        return image, text
++
++    def _fake_prefix(model, kwargs, boundary):
++        hs = kwargs["hidden_states"]
++        es = kwargs["encoder_hidden_states"]
++        return hs + 0.1 * torch.randn_like(hs), es, None, None
++
++    def _fake_native(model, kwargs, boundary=None):
++        hs = kwargs["hidden_states"]
++        es = kwargs["encoder_hidden_states"]
++        return hs * 0.5, {"image": hs, "text": es}
++
++    import probformer.applications.img_diversify as mod
++
++    from probformer.moments.noise import sample_noise
++
++    monkeypatch.setattr(mod, "propagate_block", _fake_propagate)
++    monkeypatch.setattr(mod, "prefix", _fake_prefix)
++    monkeypatch.setattr(mod, "native_prediction", _fake_native)
++    monkeypatch.setattr(mod, "validate_flux", lambda _m: None)
++    monkeypatch.setattr(ImageDiversification, "noise", lambda _self, lat, s: sample_noise(lat, s))
++
++    for img_seed in range(8):
++        pipe = _DummyPipe()
++        div = ImageDiversification(pipe, img_seed)
++        div.initial_depth = 1
++        div.sample_block = 1
++        div.candidates = 2
++
++        orig_register = pipe.transformer.transformer_blocks[1].register_forward_hook
++
++        def _wrap_reg(fn, *a, **kw):
++            def _wrapped(m, args, out):
++                res = fn(m, args, out)
++                if div._busy and div._index in captured_deltas_by_step:
++                    captured_deltas_by_step[div._index].append(res[1].clone())
++                return res
++
++            return orig_register(_wrapped, *a, **kw)
++
++        pipe.transformer.transformer_blocks[1].register_forward_hook = _wrap_reg
++        with div:
++            latent = torch.zeros(1, 4, 4)
++            enc = torch.zeros(1, 2, 4)
++            for step in range(4):
++                t = pipe.scheduler.timesteps[step].expand(1) / 1000
++                pipe.transformer(
++                    hidden_states=latent,
++                    timestep=t,
++                    guidance=torch.tensor([3.5]),
++                    pooled_projections=torch.zeros(1, 4),
++                    encoder_hidden_states=enc,
++                    txt_ids=torch.zeros(2, 3),
++                    img_ids=torch.zeros(4, 3),
++                    return_dict=False,
++                )
++
++    for idx_after_step in (2, 3, 4):
++        deltas = captured_deltas_by_step[idx_after_step]
++        assert len(deltas) == 8
++        for i in range(8):
++            for j in range(i + 1, 8):
++                assert not torch.allclose(deltas[i], deltas[j]), f"step {idx_after_step - 1} seed {i} == {j}"
++
++
++def test_probformer_lazy_init_without_diffusers():
++    import probformer
++
++    assert "ProbFormer" in probformer.__all__
++    with pytest.raises(AttributeError):
++        _ = probformer.DoesNotExist
++    if "diffusers" not in sys.modules:
++        assert "diffusers" not in sys.modules

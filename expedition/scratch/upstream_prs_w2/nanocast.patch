@@ -1,0 +1,346 @@
+diff --git i/src/data_prep.py w/src/data_prep.py
+index 44a7adf..a4c0920 100644
+--- i/src/data_prep.py
++++ w/src/data_prep.py
+@@ -172,7 +172,8 @@ def main():
+     lats = ds["latitude"].values.astype(np.float64)
+     lons = ds["longitude"].values.astype(np.float64)
+     h, w = len(lats), len(lons)
+-    assert (h, w) == (cfg["h"], cfg["w"]), f"Grid mismatch: {(h, w)} vs {(cfg['h'], cfg['w'])}"
++    if (h, w) != (cfg["h"], cfg["w"]):
++        raise ValueError(f"Grid mismatch: {(h, w)} vs {(cfg['h'], cfg['w'])}")
+ 
+     ds_levels = list(ds["level"].values)
+     level_idx = [ds_levels.index(lv) for lv in schema.levels]
+diff --git i/src/gfs_snapshot.py w/src/gfs_snapshot.py
+index 3eb1882..8c36088 100644
+--- i/src/gfs_snapshot.py
++++ w/src/gfs_snapshot.py
+@@ -102,11 +102,13 @@ def decode_grib_240x121(raw_bytes: bytes) -> np.ndarray:
+         vals = eccodes.codes_get_values(gid).reshape(nj, ni)
+     finally:
+         eccodes.codes_release(gid)
+-    assert (nj, ni) == (361, 720), f"Unexpected GFS grid {(nj, ni)}"
++    if (nj, ni) != (361, 720):
++        raise ValueError(f"Unexpected GFS grid {(nj, ni)}")
+     # GFS lat is +90 -> -90 (descending); flip to -90 -> +90, then exact ::3 subsample to 121x240
+     vals_sn = vals[::-1, :]
+     grid = vals_sn[::3, ::3].astype(np.float32)
+-    assert grid.shape == (121, 240)
++    if grid.shape != (121, 240):
++        raise ValueError(f"Unexpected subsampled grid shape {grid.shape}")
+     return grid
+ 
+ 
+@@ -154,7 +156,8 @@ def fetch_gfs_cycle(cycle: dt.datetime, levels: list[int], workers: int = 12) ->
+             out[ch_i] = stored
+             total_bytes += nb
+ 
+-    assert np.isfinite(out).all(), f"NaN/Inf detected in GFS cycle {cycle}"
++    if not np.isfinite(out).all():
++        raise RuntimeError(f"NaN/Inf detected in GFS cycle {cycle}")
+     return out, total_bytes
+ 
+ 
+diff --git i/src/model.py w/src/model.py
+index 3abf426..cacff41 100644
+--- i/src/model.py
++++ w/src/model.py
+@@ -15,22 +15,30 @@ import torch.nn.functional as F
+ from torch.utils.checkpoint import checkpoint
+ 
+ 
++def sphere_pad_lat(x: torch.Tensor, pad_top: int, pad_bot: int) -> torch.Tensor:
++    """WebGPU-safe positive-index across-pole 180-deg shift latitude padding."""
++    if pad_top == 0 and pad_bot == 0:
++        return x
++    h, w = x.shape[-2], x.shape[-1]
++    half = w // 2
++    n_rows = [
++        torch.cat([x[:, :, i:i + 1, half:w], x[:, :, i:i + 1, 0:half]], dim=-1)
++        for i in range(pad_top, 0, -1)
++    ]
++    s_rows = [
++        torch.cat([x[:, :, h - 1 - i:h - i, half:w], x[:, :, h - 1 - i:h - i, 0:half]], dim=-1)
++        for i in range(1, pad_bot + 1)
++    ]
++    return torch.cat(n_rows + [x] + s_rows, dim=-2)
++
++
+ def sphere_pad_v2(x: torch.Tensor, p: int) -> torch.Tensor:
+     """WebGPU-safe spherical padding: across-pole 180-deg shift (lat) + circular wrap (lon)."""
+     if p == 0:
+         return x
+-    h, w = x.shape[-2], x.shape[-1]
+-    half = w // 2
+-    if p == 1:
+-        n_row = torch.cat([x[:, :, 1:2, half:w], x[:, :, 1:2, 0:half]], dim=-1)
+-        s_row = torch.cat([x[:, :, h - 2:h - 1, half:w], x[:, :, h - 2:h - 1, 0:half]], dim=-1)
+-        x = torch.cat([n_row, x, s_row], dim=-2)
+-    else:
+-        n_rows = [torch.cat([x[:, :, i:i + 1, half:w], x[:, :, i:i + 1, 0:half]], dim=-1) for i in range(p, 0, -1)]
+-        s_rows = [torch.cat([x[:, :, h - 1 - i:h - i, half:w], x[:, :, h - 1 - i:h - i, 0:half]], dim=-1) for i in range(1, p + 1)]
+-        x = torch.cat(n_rows + [x] + s_rows, dim=-2)
+-    x = torch.cat([x[:, :, :, w - p:w], x, x[:, :, :, 0:p]], dim=-1)
+-    return x
++    w = x.shape[-1]
++    x = sphere_pad_lat(x, p, p)
++    return torch.cat([x[:, :, :, w - p:w], x, x[:, :, :, 0:p]], dim=-1)
+ 
+ 
+ class SphereConv2d(nn.Module):
+@@ -119,14 +127,19 @@ class SphereUNetFast(nn.Module):
+         norm_type: str = "ln",
+         diff_std_norm: torch.Tensor | None = None,
+         two_step: bool = False,
++        lat_pad_mode: str = "replicate",
++        diag_bias_init: float = 0.0,
+     ):
+         super().__init__()
++        if lat_pad_mode not in ("replicate", "spherical"):
++            raise ValueError(f"Unknown lat_pad_mode {lat_pad_mode!r}; expected 'replicate' or 'spherical'")
+         self.img_h = img_h
+         self.img_w = img_w
+         self.c_prog = c_prog
+         self.c_forc = c_forc
+         self.c_diag = c_diag
+         self.two_step = two_step
++        self.lat_pad_mode = lat_pad_mode
+ 
+         n_down = len(dims) - 1
+         div = 2 ** n_down
+@@ -134,7 +147,8 @@ class SphereUNetFast(nn.Module):
+         self.pad_top = pad_h // 2
+         self.pad_bot = pad_h - self.pad_top
+         self.padded_h = img_h + pad_h
+-        assert img_w % div == 0, f"img_w={img_w} must be divisible by {div}"
++        if img_w % div != 0:
++            raise ValueError(f"img_w={img_w} must be divisible by {div}")
+ 
+         bot_h = self.padded_h // div
+         bot_w = img_w // div
+@@ -166,8 +180,13 @@ class SphereUNetFast(nn.Module):
+             SphereConv2d(dims[0], c_out, k=3),
+         )
+         # Zero-init final head conv so initial forecast starts near exact persistence!
++        # Note: bias=0 gives F.softplus(0)=0.6931 on untrained diag_tp unless diag_bias_init<0
++        # is passed for fresh runs; default 0.0 keeps pretrained checkpoint init unchanged.
+         nn.init.zeros_(self.head[-1].conv.weight)
+         nn.init.zeros_(self.head[-1].conv.bias)
++        if c_diag > 0 and diag_bias_init != 0.0:
++            with torch.no_grad():
++                self.head[-1].conv.bias[c_prog:].fill_(diag_bias_init)
+ 
+         if diff_std_norm is None:
+             ds = torch.ones(1, c_prog, 1, 1)
+@@ -182,7 +201,10 @@ class SphereUNetFast(nn.Module):
+         else:
+             x = torch.cat([x_prog, x_forc], dim=1)
+         if self.pad_top > 0 or self.pad_bot > 0:
+-            x = F.pad(x, (0, 0, self.pad_top, self.pad_bot), mode="replicate")
++            if self.lat_pad_mode == "spherical":
++                x = sphere_pad_lat(x, self.pad_top, self.pad_bot)
++            else:
++                x = F.pad(x, (0, 0, self.pad_top, self.pad_bot), mode="replicate")
+         h = self.stem(x)
+         skips = []
+         for i, stage in enumerate(self.enc):
+@@ -228,6 +250,8 @@ def build_model(
+     diff_std_norm=None,
+     c_prog: int = 29,
+     two_step: bool = False,
++    lat_pad_mode: str = "replicate",
++    diag_bias_init: float = 0.0,
+ ) -> SphereUNetFast:
+     presets = {
+         # Fast 64x32 trial model (~11.7M params, super fast)
+@@ -248,5 +272,7 @@ def build_model(
+         norm_type=norm_type,
+         diff_std_norm=diff_std_norm,
+         two_step=two_step,
++        lat_pad_mode=lat_pad_mode,
++        diag_bias_init=diag_bias_init,
+         **presets[preset],
+     )
+diff --git i/tests/test_nanocast.py w/tests/test_nanocast.py
+new file mode 100644
+index 0000000..f5919f6
+--- /dev/null
++++ w/tests/test_nanocast.py
+@@ -0,0 +1,176 @@
++import datetime as dt
++import importlib
++import sys
++from pathlib import Path
++from types import SimpleNamespace
++
++import numpy as np
++import pytest
++import torch
++import torch.nn.functional as F
++
++_SRC = str(Path(__file__).resolve().parents[1] / "src")
++if _SRC not in sys.path:
++    sys.path.insert(0, _SRC)
++
++import model as nc_model
++import physics as nc_physics
++
++
++def test_sphere_pad_v2_and_lat_wrapping():
++    x = torch.arange(1 * 2 * 6 * 8, dtype=torch.float32).reshape(1, 2, 6, 8)
++    padded1 = nc_model.sphere_pad_v2(x, p=1)
++    assert padded1.shape == (1, 2, 8, 10)
++    # Center matches original tensor
++    assert torch.equal(padded1[:, :, 1:-1, 1:-1], x)
++    # Circular longitude wrap on interior row
++    assert torch.equal(padded1[:, :, 1, 0], x[:, :, 0, -1])
++    assert torch.equal(padded1[:, :, 1, -1], x[:, :, 0, 0])
++    # Across-pole 180-deg shift (half = 4)
++    expected_north = torch.cat([x[:, :, 1, 4:8], x[:, :, 1, 0:4]], dim=-1)
++    assert torch.equal(padded1[:, :, 0, 1:-1], expected_north)
++
++    lat_pad = nc_model.sphere_pad_lat(x, pad_top=2, pad_bot=3)
++    assert lat_pad.shape == (1, 2, 11, 8)
++    assert torch.equal(lat_pad[:, :, 2:8, :], x)
++    expected_n2 = torch.cat([x[:, :, 2, 4:8], x[:, :, 2, 0:4]], dim=-1)
++    assert torch.equal(lat_pad[:, :, 0, :], expected_n2)
++
++
++def test_nanocast_40m_param_count_persistence_and_checkpoint_compat():
++    m40 = nc_model.build_model("g2_40m_v2", 121, 240, norm_type="bn", c_prog=44, two_step=True)
++    assert sum(p.numel() for p in m40.parameters()) == 39_863_341
++
++    m_small = nc_model.build_model("g1_12m", 29, 32, norm_type="ln", c_prog=4, two_step=True)
++    m_small.eval()
++    xp = torch.randn(1, 4, 29, 32)
++    xprev = torch.randn(1, 4, 29, 32)
++    xf = torch.randn(1, 6, 29, 32)
++    with torch.no_grad():
++        nxt, diag = m_small(xp, xf, xprev)
++    assert torch.allclose(nxt, xp, atol=0.0)
++    assert torch.allclose(diag, torch.full_like(diag, float(np.log(2.0))), atol=1e-6)
++
++    # Non-breaking opt-in diag_bias_init and spherical padding
++    m_opt = nc_model.build_model(
++        "g1_12m", 29, 32, norm_type="ln", c_prog=4, two_step=True,
++        lat_pad_mode="spherical", diag_bias_init=-4.0,
++    )
++    m_opt.eval()
++    with torch.no_grad():
++        nxt_opt, diag_opt = m_opt(xp, xf, xprev)
++    assert torch.allclose(nxt_opt, xp, atol=0.0)
++    assert torch.allclose(diag_opt, torch.full_like(diag_opt, float(F.softplus(torch.tensor(-4.0)))), atol=1e-6)
++
++    # Loading weights into default lat_pad_mode="replicate" preserves checkpoint output identically
++    m_loaded = nc_model.build_model("g1_12m", 29, 32, norm_type="ln", c_prog=4, two_step=True)
++    m_loaded.load_state_dict(m_small.state_dict())
++    m_loaded.eval()
++    with torch.no_grad():
++        nxt_loaded, diag_loaded = m_loaded(xp, xf, xprev)
++    assert torch.equal(nxt_loaded, nxt)
++    assert torch.equal(diag_loaded, diag)
++
++    # Spherical padding differs from pole replication when pad_h > 0 and weights are nonzero
++    with torch.no_grad():
++        for p in m_small.parameters():
++            p.normal_(0.0, 0.05)
++    m_sph = nc_model.build_model(
++        "g1_12m", 29, 32, norm_type="ln", c_prog=4, two_step=True, lat_pad_mode="spherical"
++    )
++    m_sph.load_state_dict(m_small.state_dict())
++    m_small.eval()
++    m_sph.eval()
++    with torch.no_grad():
++        out_rep, _ = m_small(xp, xf, xprev)
++        out_sph, _ = m_sph(xp, xf, xprev)
++    assert not torch.allclose(out_rep[:, :, 0, :], out_sph[:, :, 0, :], atol=1e-5)
++
++
++def test_model_guards_hold_without_asserts():
++    with pytest.raises(ValueError, match="divisible by"):
++        nc_model.build_model("g1_12m", 32, 60)
++    with pytest.raises(ValueError, match="lat_pad_mode"):
++        nc_model.build_model("g1_12m", 32, 64, lat_pad_mode="bogus")
++
++
++def test_gfs_snapshot_guards_hold_under_optimized_mode(monkeypatch):
++    state = {"ni": 720, "nj": 361, "vals": np.ones(361 * 720, dtype=np.float64)}
++    fake_eccodes = SimpleNamespace(
++        codes_new_from_message=lambda raw: 1,
++        codes_get_long=lambda gid, key: state["ni"] if key == "Ni" else state["nj"],
++        codes_get_values=lambda gid: state["vals"],
++        codes_release=lambda gid: None,
++    )
++    monkeypatch.setitem(sys.modules, "eccodes", fake_eccodes)
++    gfs = importlib.import_module("gfs_snapshot")
++    importlib.reload(gfs)
++
++    ok_grid = gfs.decode_grib_240x121(b"ok")
++    assert ok_grid.shape == (121, 240)
++
++    state["ni"] = 719
++    state["vals"] = np.ones(361 * 719, dtype=np.float64)
++    with pytest.raises(ValueError, match="Unexpected GFS grid"):
++        gfs.decode_grib_240x121(b"bad")
++
++    state["ni"] = 720
++    state["vals"] = np.full(361 * 720, np.nan, dtype=np.float64)
++    idx_lines = []
++    offset = 0
++    for v in gfs.UPPER_VARS:
++        gfs_var, _ = gfs.UPPER_GFS_MAP[v]
++        for lv in [1000, 850, 700, 500, 250]:
++            idx_lines.append(f"1:{offset}:d=2026120500:{gfs_var}:{lv} mb:anl:")
++            offset += 10
++    for v in gfs.SURFACE_PROG_VARS:
++        gfs_var, gfs_lv, _ = gfs.SURF_GFS_MAP[v]
++        idx_lines.append(f"1:{offset}:d=2026120500:{gfs_var}:{gfs_lv}:anl:")
++        offset += 10
++
++    monkeypatch.setattr(
++        gfs,
++        "http_get",
++        lambda url, byte_range=None, timeout=30: ("\n".join(idx_lines)).encode("utf-8")
++        if url.endswith(".idx")
++        else b"grib",
++    )
++    with pytest.raises(RuntimeError, match="NaN/Inf"):
++        gfs.fetch_gfs_cycle(dt.datetime(2026, 12, 5, 0, tzinfo=dt.timezone.utc), [1000, 850, 700, 500, 250], workers=1)
++
++
++def test_data_prep_grid_guard_holds_under_optimized_mode(monkeypatch, tmp_path):
++    class _Coord:
++        def __init__(self, arr):
++            self.values = arr
++
++    fake_ds = {
++        "time": _Coord(np.array([np.datetime64("2022-01-01T00:00:00")])),
++        "latitude": _Coord(np.linspace(-90, 90, 31)),
++        "longitude": _Coord(np.linspace(0, 354.375, 64)),
++    }
++    fake_xr = SimpleNamespace(open_zarr=lambda *_a, **_kw: fake_ds)
++    monkeypatch.setitem(sys.modules, "xarray", fake_xr)
++    dp = importlib.import_module("data_prep")
++    importlib.reload(dp)
++
++    monkeypatch.setattr(
++        sys,
++        "argv",
++        ["data_prep.py", "--res", "64x32", "--start-date", "2022-01-01T00:00", "--end-date", "2022-01-01T00:00", "--out", str(tmp_path)],
++    )
++    with pytest.raises(ValueError, match="Grid mismatch"):
++        dp.main()
++
++
++def test_physics_schema_lat_weights_and_solar():
++    schema = nc_physics.make_schema(nc_physics.LEVEL_PRESETS[8])
++    assert schema.n_prog == 44
++    lats = np.linspace(-90.0, 90.0, 121)
++    lons = np.linspace(0.0, 358.5, 240)
++    w = nc_physics.weatherbench_lat_weights(lats)
++    assert w.shape == (121,)
++    assert np.isclose(float(w.mean()), 1.0, atol=1e-6)
++    solar = nc_physics.compute_toa_solar_np(np.array([1764892800.0]), lats, lons)
++    assert solar.shape == (1, 121, 240)
++    assert float(solar.min()) >= 0.0 and float(solar.max()) <= 1.05

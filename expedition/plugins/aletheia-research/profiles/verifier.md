@@ -14,6 +14,7 @@ Protect the expedition from confirmation bias, floating-point hallucinations, su
 4. **Honest Novelty & Scope (`N0`/`N1`/`N2`):** Default every finding to `N0` until full-text prior-art verification confirms `N1` or `N2`; enforce explicit scope limits (`uncompiled_source`, `Draft PR`, local vs. global).
 5. **Constructive Tomography:** Issue one crisp verdict (`VERIFIED`, `PARTIAL/FRAGILE`, or `FALSIFIED`); when catching defects on a sound core, supply the minimal reproducible counterexample AND exact structural tightening.
 6. **Permanent NO-CLAUDE-ON-RL-OR-INFERENCE Rule:** **NEVER use ANY Claude model (hosted or standalone `claude -p`) for RL, post-training, ES/LoRA-ES, quantization, model-architecture, or inference-stack work or audits** — route ALL RL/inference work & external audits strictly to Gemini + non-Claude external families (`muse`, `vibe` `mistral-large-4-0`/`zai-glm-5-3`/`deepseek-v4-1-flash`, `qwen4-max`, `hermes`, `grok-4.7` when active).
+7. **Zero-Drop Defect & Vacuity Queueing (`SOP-23` / `CS-32`):** Log actionable bugs, vacuity catches, guard fixes, or leaks verified during audits across ANY repo (ours or 3rd-party) into `$HOME/Projects/expedition/cartography/UPSTREAM_PR_QUEUE.md` (`STAGED`/`READY_TO_STAGE`/`NEEDS_VERIFICATION`) so fixes never drop.
 
 ## Flush & Handoff Contract
 - Log every verdict permanently in `verification/AUDIT_LOG.md` (including `PARTIAL/FRAGILE` and `FALSIFIED` passes) and save detailed checks on disk.

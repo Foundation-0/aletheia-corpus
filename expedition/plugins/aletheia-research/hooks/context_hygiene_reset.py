@@ -3,7 +3,7 @@
 
 Antigravity has no `UserPromptSubmit` event, so before every model call this hook
 incrementally scans `transcriptPath` for new `USER_INPUT` steps (and compares the
-`lastUserInput` hash) to reset `turn_inspections`/`turn_bytes`, and for new
+`lastUserInput` hash) to reset `turn_bytes` (and passive inspection count), and for new
 `CHECKPOINT` steps (`<CONTEXT_SUMMARY>` compaction) to reset `session_bytes`.
 A `hookEventName` of `UserPromptSubmit` (forward-compat) resets the turn directly.
 Pending 1-line watermark pings from the PostToolUse accountant are injected once
@@ -61,11 +61,16 @@ def reset(payload: dict[str, Any], policy: dict[str, Any]) -> dict[str, Any]:
         if payload.get("hookEventName") == "UserPromptSubmit":
             hc.reset_turn(st)
             turn_reset = True
+        if hc.check_turn_ttl(st, policy, reset=not turn_reset):
+            turn_reset = True
+        if hc.sync_invocation_meta(payload, st, reset=not turn_reset):
+            turn_reset = True
         new_turn, compacted = hc.scan_transcript(payload, st)
-        if hc.sync_input_hash(payload, st):
+        if hc.sync_input_hash(payload, st, reset=not turn_reset):
             turn_reset = True
         if new_turn and not turn_reset:
             hc.reset_turn(st)
+        st["inflight"] = {}
         if compacted:
             hc.reset_session(st)
         messages: list[str] = []

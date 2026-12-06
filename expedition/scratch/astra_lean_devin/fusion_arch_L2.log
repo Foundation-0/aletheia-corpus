@@ -1,0 +1,499 @@
+The identities are consistent with the stated tree convention. Three details matter for the lock: the A061313 recurrences start at `k ≥ 1`; the rank factorization must use the same `k − l` orientation as the circulant; and for even `r`, the chord equality alone is not enough—handshaking rules out the extra degree. I’ll make those explicit in the signatures and proof plan.I would lock all four families, with three qualifications that affect what the theorems mean:
+
+- **A:** The trace discrepancy is \(n\cdot1_R\). It is a trace *refutation* only when that element is nonzero. The degree-3 ncIPS refutation has no such characteristic restriction.
+- **C:** Both A061313 recurrences start at `k ≥ 1`. Applying the odd recurrence at `k = 0` would assert `a 1 = a 1 + 2`. The Stern–Brocot root for the requested interval is `n = 2`, not `n = 1`.
+- **D:** Both proposed formulas for `scaledVmin` are correct for `r ≥ 2`. When `r` is even, the chord equality permits one more degree than the final characterization does; **handshaking is essential** to eliminate it.
+
+This is a read-only signature blueprint. The `def` and `structure` declarations give the proposed terms; each `theorem` declaration is its **exact header**, with the proof body intentionally not printed. Thus the response contains neither proof placeholders nor substitute assumptions. I have checked the mathematical identities, but have not run Lean 4.36.0 or obtained a kernel axiom report for completed proofs.
+
+## Common definitions
+
+Start the module directly with this block: no explicit imports and no `prelude` command. This uses Lean's implicit `Init`. I use a small transparent quotient/remainder pair so that the most delicate families need no library division recursion equations in their axiom closure. `modN a s` and `divN a s` mean ordinary natural remainder and quotient, including Lean's conventions at `s = 0`.
+
+```lean
+set_option autoImplicit false
+
+namespace OpenMathLifts
+
+def foldN {α : Type} (z : α) (op : α → α → α) (f : Nat → α) :
+    Nat → α
+  | 0 => z
+  | n + 1 => op (foldN z op f n) (f n)
+
+def sumN (n : Nat) (f : Nat → Nat) : Nat :=
+  foldN 0 Nat.add f n
+
+def sumZ (n : Nat) (f : Nat → Int) : Int :=
+  foldN 0 Int.add f n
+
+def qr (s : Nat) : Nat → Nat × Nat
+  | 0 => (0, 0)
+  | a + 1 =>
+    let t := qr s a
+    if t.2 + 1 = s then (t.1 + 1, 0) else (t.1, t.2 + 1)
+
+def divN (a s : Nat) : Nat := (qr s a).1
+def modN (a s : Nat) : Nat := (qr s a).2
+```
+
+The foundational division lemma is `a = s * divN a s + modN a s`, together with `modN a s < s` for `0 < s`. Prove both by induction on `a`; prove uniqueness by comparing two quotients and using the two strict remainder bounds. Uniqueness then supplies the reduction, periodicity, and parity lemmas used below. There is no need to formalize a general Chinese remainder theorem.
+
+## A. Ring certificates, trace, and shifts
+
+```lean
+namespace A
+
+structure NCRing (R : Type) where
+  zero : R
+  one : R
+  add : R → R → R
+  neg : R → R
+  mul : R → R → R
+  addAssoc : ∀ a b c, add (add a b) c = add a (add b c)
+  addComm : ∀ a b, add a b = add b a
+  addZero : ∀ a, add a zero = a
+  addNeg : ∀ a, add a (neg a) = zero
+  mulAssoc : ∀ a b c, mul (mul a b) c = mul a (mul b c)
+  oneMul : ∀ a, mul one a = a
+  mulOne : ∀ a, mul a one = a
+  leftDist : ∀ a b c, mul a (add b c) = add (mul a b) (mul a c)
+  rightDist : ∀ a b c, mul (add a b) c = add (mul a c) (mul b c)
+
+def NCRing.sub {R : Type} (s : NCRing R) (a b : R) : R :=
+  s.add a (s.neg b)
+
+def NCRing.two {R : Type} (s : NCRing R) : R :=
+  s.add s.one s.one
+
+def ncC {R : Type} (s : NCRing R) (x y z w : R) : R :=
+  s.sub (s.mul x (s.sub (s.mul y z) (s.mul w y))) z
+
+def ncD {R : Type} (s : NCRing R) (x y z w m : R) : R :=
+  s.sub
+    (s.sub (s.mul (s.mul y z) x) (s.mul (s.mul y x) w))
+    (s.mul w (s.sub m s.one))
+
+abbrev Mat (R : Type) := Nat → Nat → R
+
+def matMul {R : Type} (s : NCRing R) (n : Nat) (X Y : Mat R) : Mat R :=
+  fun i j => foldN s.zero s.add (fun k => s.mul (X i k) (Y k j)) n
+
+def matId {R : Type} (s : NCRing R) : Mat R :=
+  fun i j => if i = j then s.one else s.zero
+
+def matAdd {R : Type} (s : NCRing R) (X Y : Mat R) : Mat R :=
+  fun i j => s.add (X i j) (Y i j)
+
+def matSub {R : Type} (s : NCRing R) (X Y : Mat R) : Mat R :=
+  fun i j => s.sub (X i j) (Y i j)
+
+def matTrace {R : Type} (s : NCRing R) (n : Nat) (X : Mat R) : R :=
+  foldN s.zero s.add (fun i => X i i) n
+
+def natOne {R : Type} (s : NCRing R) (n : Nat) : R :=
+  foldN s.zero s.add (fun _ => s.one) n
+
+abbrev Seq := Nat → Int
+
+def SeqEq (f g : Seq) : Prop := ∀ i, f i = g i
+
+def Linear (T : Seq → Seq) : Prop :=
+  (∀ f g : Seq, SeqEq (T (fun i => f i + g i))
+                       (fun i => T f i + T g i)) ∧
+  (∀ (a : Int) (f : Seq), SeqEq (T (fun i => a * f i))
+                                 (fun i => a * T f i))
+
+def leftShift (f : Seq) : Seq := fun i => f (i + 1)
+
+def rightShift (f : Seq) : Seq
+  | 0 => 0
+  | i + 1 => f i
+
+def e0 : Seq
+  | 0 => 1
+  | _ + 1 => 0
+
+def splitSeq (f : Seq) : Seq × Seq :=
+  (fun i => f (2 * i), fun i => f (2 * i + 1))
+
+def weave (a b : Seq) (i : Nat) : Int :=
+  if modN i 2 = 0 then a (divN i 2) else b (divN i 2)
+```
+
+Locked headers, inside `A`:
+
+```lean
+theorem ncC_zero {R : Type} (s : NCRing R) (x y : R) :
+    ncC s x y s.zero s.zero = s.zero
+
+theorem ncC_one {R : Type} (s : NCRing R) (x y : R) :
+    ncC s x y (s.sub (s.mul x y) s.one)
+              (s.sub (s.mul y x) s.two) = s.one
+
+theorem incompatible {R : Type} (s : NCRing R) (h : s.one ≠ s.zero) :
+    ¬ ∃ x y : R, s.mul x y = s.one ∧ s.mul y x = s.two
+
+theorem ncD_zero {R : Type} (s : NCRing R) (x y m : R) :
+    ncD s x y s.zero s.zero m = s.zero
+
+theorem ncD_collapse {R : Type} (s : NCRing R) (x y m : R) :
+    ncD s x y (s.sub (s.mul x y) s.one)
+              (s.sub (s.mul y x) m) m = s.sub (s.mul m m) m
+
+theorem trace_cycle {R : Type} (s : NCRing R)
+    (comm : ∀ a b, s.mul a b = s.mul b a) (n : Nat) (X Y : Mat R) :
+    matTrace s n (matMul s n X Y) = matTrace s n (matMul s n Y X)
+
+theorem trace_discrepancy {R : Type} (s : NCRing R)
+    (comm : ∀ a b, s.mul a b = s.mul b a)
+    (n : Nat) (hn : 1 ≤ n) (X Y : Mat R) :
+    s.sub (matTrace s n (matSub s (matMul s n X Y) (matId s)))
+          (matTrace s n (matSub s (matMul s n Y X)
+                                  (matAdd s (matId s) (matId s)))) =
+      natOne s n
+
+theorem shifts_linear : Linear leftShift ∧ Linear rightShift
+
+theorem shift_left_inverse (f : Seq) : SeqEq (leftShift (rightShift f)) f
+
+theorem shift_failure :
+    rightShift (leftShift e0) 0 = 0 ∧ e0 0 = 1 ∧
+    rightShift (leftShift e0) 0 ≠ e0 0
+
+theorem weave_split (f : Seq) :
+    SeqEq (weave (splitSeq f).1 (splitSeq f).2) f
+
+theorem split_weave (a b : Seq) :
+    SeqEq (splitSeq (weave a b)).1 a ∧ SeqEq (splitSeq (weave a b)).2 b
+
+end A
+```
+
+**Proof route.** Derive additive cancellation first, then zero multiplication and multiplication through subtraction. In `ncC_one` the inner difference is
+\[
+(yxy-y)-(yxy-(y+y))=y.
+\]
+The outer difference is then \(xy-(xy-1)=1\). Each monomial of `ncC` has exactly one placeholder occurrence, and the maximum word length is three. For `ncD_collapse`, put \(t=yx\); the successive expressions are
+\[
+(t^2-t)-t(t-m)=tm-t,\qquad
+(tm-t)-(t-m)(m-1)=m^2-m.
+\]
+In particular **do not commute `t` with `m`**. For `incompatible`, substitute the two alleged equalities into `ncC_one` and apply `ncC_zero`.
+
+For the trace, prove finite-sum congruence from pointwise equality, additivity, and rectangular sum interchange by induction on the bounds. Interchange the indices and commute the **scalar factors**, not the matrices. The identity matrix contributes exactly `natOne s n` even in positive characteristic. For shifts, use index cases and evaluation at zero. The obstruction is deliberately pointwise: it does not smuggle in an `NCRing` instance on raw functions with intensional equality. The separate even/odd split gives the advertised \(V\cong V\oplus V\).
+
+## B. Circulant fooling set and its factors
+
+```lean
+namespace B
+
+def p (m : Nat) : Nat := 2 * m
+def q (m : Nat) : Nat := p m + 1
+def n (m : Nat) : Nat := p m * q m
+
+def u (a : Nat) : Int := if a = 0 then 0 else 1
+def v (m b : Nat) : Int := if b ≤ m then -1 else 0
+
+def c (m j : Nat) : Int :=
+  u (modN j (p m)) + v m (modN j (q m))
+
+def M (m k l : Nat) : Int :=
+  c m (modN (k + n m - l) (n m))
+
+def delta (s a l : Nat) : Nat :=
+  modN (modN a s + s - modN l s) s
+
+def hit (i j : Nat) : Int := if i = j then 1 else 0
+
+def L (m k t : Nat) : Int :=
+  if t < p m then hit (modN k (p m)) t
+  else hit (modN k (q m)) (t - p m)
+
+def R (m t l : Nat) : Int :=
+  let last := v m (delta (q m) (q m - 1) l)
+  if t < p m then u (delta (p m) t l) + last
+  else v m (delta (q m) (t - p m) l) - last
+```
+
+Locked headers:
+
+```lean
+theorem consecutive (m g : Nat)
+    (hp : ∃ a, p m = g * a) (hq : ∃ b, q m = g * b) : g = 1
+
+theorem entry_range (m k l : Nat) (hm : 1 ≤ m)
+    (hk : k < n m) (hl : l < n m) :
+    M m k l = -1 ∨ M m k l = 0 ∨ M m k l = 1
+
+theorem diagonal (m k : Nat) (hm : 1 ≤ m) (hk : k < n m) :
+    M m k k = -1 ∧ M m k k ≠ 0
+
+theorem fooling (m k l : Nat) (hm : 1 ≤ m)
+    (hk : k < n m) (hl : l < n m) (hne : k ≠ l) :
+    M m k l * M m l k = 0
+
+theorem factorization (m k l : Nat) (hm : 1 ≤ m)
+    (hk : k < n m) (hl : l < n m) :
+    sumZ (4 * m) (fun t => L m k t * R m t l) = M m k l
+
+theorem quadratic (m : Nat) :
+    4 * n m = (4 * m) * (4 * m) + 2 * (4 * m)
+
+end B
+```
+
+**Index and coprimality checks.** Let \(j=(k+n-l)\bmod n\). Since \(p,q\mid n\), its residues are `delta p k l` and `delta q k l`. The subtraction in `delta` cannot truncate for positive modulus. For distinct bounded indices, \(0<j<n\), and the reverse displacement is \(n-j\), not `n-1-j`.
+
+A common divisor of \(p,q\) divides \(q-p=1\); in natural arithmetic, subtract the two multiples after ordering their coefficients. The specific consequence needed for fooling also has a short direct proof: if \(j=pa<pq\) and \(q\mid j\), then \(a<q\) and \(q\mid(qa-pa)=a\), so \(a=0\). Thus the residues \(a=j\bmod p\) and \(b=j\bmod q\) cannot both vanish off the diagonal. If \(b=0\), then \(a\ne0\) and the entry is \(1-1=0\). If \(b\ne0\), exactly one of \(b,q-b\) belongs to `1..m`. The two `u` values agree, while the two `v` values are `-1` and `0`; for either possible `u`, one entry vanishes.
+
+**Factor check.** Fix column `l` and write \(w_b=v(m,(b-l)\bmod q)\), \(w_*=w_{q-1}\), where the differences are cyclic. Exactly one of the first `p` indicators selects a coefficient, contributing \(u((k-l)\bmod p)+w_*\). If \(k\bmod q<q-1\), exactly one remaining indicator contributes \(w_{k\bmod q}-w_*\); otherwise none contributes and \(w_{k\bmod q}=w_*\) already. This proves the displayed product using `p + (q-1) = 4*m` columns. The proof needs only sum splitting and a single-indicator selection lemma. A useful orientation check is `M 1 0 1 = 1` but `M 1 1 0 = 0`: transposing just one factor is detectable already at `m = 1`.
+
+## C. A061313 and negative continued fractions
+
+The two sides of the sum identity should be **independent definitions**. In particular, do not define A061313 by subtracting two from a continued-fraction sum. The following bounded history implements earlier-index recursion by ordinary structural recursion, without a well-founded fixpoint or a termination tactic.
+
+```lean
+namespace C
+
+def hist {α : Type} (z : α) (step : Nat → (Nat → α) → α) :
+    Nat → (Nat → α)
+  | 0 => fun _ => z
+  | t + 1 => fun i =>
+    if i = t then step t (hist z step t) else hist z step t i
+
+def earlier {α : Type} (z : α) (step : Nat → (Nat → α) → α)
+    (i : Nat) : α :=
+  hist z step (i + 1) i
+
+def a061313 : Nat → Nat :=
+  earlier 0 (fun i get =>
+    if i < 2 then 0
+    else if modN i 2 = 0 then get (divN i 2) + 1
+    else get (divN i 2 + 1) + 2)
+
+def tree {α : Type} (below root : α) (goL goR : α → α) : Nat → α :=
+  earlier below (fun i get =>
+    if i < 2 then below
+    else if i = 2 then root
+    else if modN i 2 = 0 then goR (get (divN i 2))
+    else goL (get (divN i 2 + 1)))
+
+structure Mat2 where
+  pL : Nat
+  qL : Nat
+  pR : Nat
+  qR : Nat
+
+def rootMat : Mat2 := ⟨0, 1, 1, 1⟩
+
+def leftMat (s : Mat2) : Mat2 :=
+  ⟨s.pL, s.qL, s.pL + s.pR, s.qL + s.qR⟩
+
+def rightMat (s : Mat2) : Mat2 :=
+  ⟨s.pL + s.pR, s.qL + s.qR, s.pR, s.qR⟩
+
+def sbMat : Nat → Mat2 := tree rootMat rootMat leftMat rightMat
+
+def sbMediant (n : Nat) : Nat × Nat :=
+  let s := sbMat n
+  (s.pL + s.pR, s.qL + s.qR)
+
+def bumpFrom (a : Nat) : List Nat → List Nat
+  | [] => [a + 1]
+  | b :: xs => a :: bumpFrom b xs
+
+def bumpLast : List Nat → List Nat
+  | [] => []
+  | a :: xs => bumpFrom a xs
+
+def hirzCF : Nat → List Nat :=
+  tree [1] [1, 2] (fun xs => xs ++ [2]) bumpLast
+
+abbrev Frac := Nat × Nat
+
+def cfStep (s : Frac × Frac) (b : Nat) : Frac × Frac :=
+  let prev := s.1
+  let cur := s.2
+  (cur, (b * cur.1 - prev.1, b * cur.2 - prev.2))
+
+def hirzEval : List Nat → Frac
+  | [] => (1, 0)
+  | h :: xs => (xs.foldl cfStep ((1, 0), (h, 1))).2
+
+def hirzSum : List Nat → Nat
+  | [] => 0
+  | b :: xs => b + hirzSum xs
+
+def GoodTail : List Nat → Prop
+  | [] => True
+  | b :: xs => 2 ≤ b ∧ GoodTail xs
+```
+
+Locked headers:
+
+```lean
+theorem a_one : a061313 1 = 0
+
+theorem a_even (k : Nat) (hk : 1 ≤ k) :
+    a061313 (2 * k) = a061313 k + 1
+
+theorem a_odd (k : Nat) (hk : 1 ≤ k) :
+    a061313 (2 * k + 1) = a061313 (k + 1) + 2
+
+theorem sb_root : sbMat 2 = rootMat
+
+theorem sb_children (n : Nat) (hn : 2 ≤ n) :
+    sbMat (2 * n - 1) = leftMat (sbMat n) ∧
+    sbMat (2 * n) = rightMat (sbMat n)
+
+theorem unimodular (n : Nat) (hn : 2 ≤ n) :
+    (sbMat n).pR * (sbMat n).qL = (sbMat n).pL * (sbMat n).qR + 1
+
+theorem canonical (n : Nat) (hn : 2 ≤ n) :
+    ∃ xs : List Nat, hirzCF n = (1 :: xs) ∧ GoodTail xs
+
+theorem eval_exact (n : Nat) (hn : 2 ≤ n) :
+    hirzEval (hirzCF n) = sbMediant n
+
+theorem zabolotskii (n : Nat) (hn : 2 ≤ n) :
+    hirzSum (hirzCF n) = a061313 n + 2
+
+theorem boundary :
+    hirzCF 1 = [1] ∧ hirzSum [1] = 1 ∧ a061313 1 + 2 = 2 ∧
+    hirzSum [1] ≠ a061313 1 + 2
+
+end C
+```
+
+**Index check.** In the specified A007305/A007306 numerator/denominator convention on `(0,1)`, the first two complete levels after the root give:
+
+| `n` | `sbMediant n` | `hirzCF n` | `a061313 n` |
+|---:|---:|---|---:|
+| 2 | 1/2 | `[1,2]` | 1 |
+| 3 | 1/3 | `[1,2,2]` | 3 |
+| 4 | 2/3 | `[1,3]` | 2 |
+| 5 | 1/4 | `[1,2,2,2]` | 5 |
+| 6 | 2/5 | `[1,2,3]` | 4 |
+| 7 | 3/5 | `[1,3,2]` | 4 |
+| 8 | 3/4 | `[1,4]` | 3 |
+
+Here `n-1` is the ordinary heap index. Doubling that index gives public index `2*n-1`; doubling and adding one gives `2*n`. The matrix values below `n = 2` are totalization defaults, not OEIS assertions. The CF at `1`, by contrast, is intentionally specified.
+
+**Constructive proof route.**
+
+1. Prove **pointwise history stability**: if `i < t`, then `hist z step t i = earlier z step i`. Induct on `t`, distinguishing the newest cell from the old cells. Never assert equality of history functions. At an even index `2*k ≥ 2` the queried index is `k < 2*k`; at an odd index `2*k+1 ≥ 3` it is `k+1 < 2*k+1`. That proves the intended recurrences, not merely termination.
+2. Use complete induction on the public index, implemented by ordinary induction on a bound with an invariant quantified over smaller indices. For the determinant, replacing either endpoint by the mediant adds the same cross term to both sides. For canonicity, strengthen the invariant to a **nonempty** tail of entries at least two. Appending `2` and increasing its last entry preserve it.
+3. For evaluation, track the pair of consecutive convergents, not just their quotient. Write the endpoint vectors as \(L,R\), and \(U=L+R\). The fold state on the **whole** canonical CF is exactly **`(R,U)`**. At `[1,2]` it is `((1,1),(1,2))`. Appending `2` gives `(U,2U-R)=(U,L+U)`, the state for the left child. Increasing the last coefficient gives `(R,U+R)`, the state for the right child. The latter follows by exposing the final fold step; adding one to its coefficient adds the previous convergent. All subtractions are coordinatewise nontruncating: starting at `((1,0),(1,1))`, each tail coefficient is at least two and `prev ≤ cur` in each coordinate. This proves literal numerator **and** denominator equality without quotient types or reduction of fractions.
+4. Appending `2` raises the sum by two; bumping the last entry of a nonempty list raises it by one. Those are exactly the left and right increments of the independently defined `a061313`. The root has `3 = 1 + 2`; the boundary has `1 ≠ 0 + 2`.
+
+## D. Star-tournament minimum and attainment
+
+```lean
+namespace D
+
+def scaledVol (r : Nat) (degs : Nat → Nat) : Nat :=
+  sumN r (fun v => 2 ^ (r - 1 - degs v))
+
+def scaledVmin (r : Nat) : Nat :=
+  let k := divN r 2
+  if r < 2 then 0
+  else if modN r 2 = 0 then (2 * k - 1) * 2 ^ (k - 1) + 1
+  else 3 * k * 2 ^ (k - 1) + 1
+
+def starDeg (r : Nat) (inDeg : Nat → Nat) (v : Nat) : Nat :=
+  if v < r - 1 then 1 + inDeg v else r - 1
+
+def Handshake (r : Nat) (f : Nat → Nat) : Prop :=
+  2 * sumN (r - 1) f = (r - 1) * (r - 2)
+
+def Capped (r : Nat) (f : Nat → Nat) : Prop :=
+  ∀ v, v < r - 1 → f v ≤ r - 2
+
+def Balanced (r : Nat) (f : Nat → Nat) : Prop :=
+  ∀ v, v < r - 1 →
+    f v = divN (r - 2) 2 ∨ f v = divN (r - 1) 2
+
+def circTourn (r i j : Nat) : Bool :=
+  let s := r - 1
+  let h := divN s 2
+  if i < s then
+    if j < s then
+      if i < j then (if j - i ≤ h then true else false)
+      else (if h < i - j then true else false)
+    else false
+  else false
+
+def circIn (r j : Nat) : Nat :=
+  sumN (r - 1) (fun i => if circTourn r i j = true then 1 else 0)
+```
+
+Locked headers:
+
+```lean
+theorem min_even (k : Nat) (hk : 1 ≤ k) :
+    scaledVmin (2 * k) = (2 * k - 1) * 2 ^ (k - 1) + 1
+
+theorem min_odd (k : Nat) (hk : 1 ≤ k) :
+    scaledVmin (2 * k + 1) = 3 * k * 2 ^ (k - 1) + 1
+
+theorem chord (N d q : Nat) (hd : d ≤ N) (hq : q ≤ N) :
+    (2 + q) * 2 ^ (N - q) ≤ 2 * 2 ^ (N - d) + d * 2 ^ (N - q)
+
+theorem chord_eq (N d q : Nat) (hd : d ≤ N) (hq : q ≤ N) :
+    (2 * 2 ^ (N - d) + d * 2 ^ (N - q) = (2 + q) * 2 ^ (N - q)) ↔
+      (d = q ∨ d = q + 1)
+
+theorem star_lower (r : Nat) (hr : 2 ≤ r) (f : Nat → Nat)
+    (hs : Handshake r f) (hc : Capped r f) :
+    scaledVmin r ≤ scaledVol r (starDeg r f)
+
+theorem star_eq (r : Nat) (hr : 2 ≤ r) (f : Nat → Nat)
+    (hs : Handshake r f) (hc : Capped r f) :
+    (scaledVol r (starDeg r f) = scaledVmin r) ↔ Balanced r f
+
+theorem circ_loopless (r i : Nat) : circTourn r i i = false
+
+theorem circ_asymm (r i j : Nat) (h : circTourn r i j = true) :
+    circTourn r j i = false
+
+theorem circ_total (r i j : Nat) (hi : i < r - 1) (hj : j < r - 1)
+    (hne : i ≠ j) :
+    circTourn r i j = true ∨ circTourn r j i = true
+
+theorem circ_degrees (r j : Nat) (hr : 2 ≤ r) (hj : j < r - 1) :
+    circIn r j =
+      (if modN (r - 1) 2 = 0 then
+         (if j < divN (r - 1) 2 then divN (r - 1) 2 - 1
+          else divN (r - 1) 2)
+       else divN (r - 1) 2)
+
+theorem circ_admissible (r : Nat) (hr : 2 ≤ r) :
+    Handshake r (circIn r) ∧ Capped r (circIn r) ∧ Balanced r (circIn r)
+
+theorem circ_attains (r : Nat) (hr : 2 ≤ r) :
+    scaledVol r (starDeg r (circIn r)) = scaledVmin r
+
+end D
+end OpenMathLifts
+```
+
+**Chord proof.** Split on the order of `d` and `q` *before* manipulating truncated powers. If `q = d+t`, cancel the common `d` contribution and the positive factor \(2^{N-q}\); the comparison is \(2+t\le 2\cdot2^t\), strict for \(t>0\) by induction. If `d = q+t`, factor \(2^{N-d}>0\); the comparison is \(2\cdot2^t\le 2+t\,2^t\). It is equality for `t = 0,1` and strict for `t ≥ 2`. This covers `q = N` without introducing a fictitious negative exponent.
+
+**Summation and equality.** Put \(s=r-1,\ N=r-2,\ q=\lfloor N/2\rfloor,\ P=2^{N-q}\), and \(H=\sum_{v<s} f(v)\). The distinguished vertex contributes exactly one. Summing the chords gives
+\[
+s(2+q)P \;\le\; 2(\mathrm{scaledVol}-1)+HP .
+\]
+Using \(2H=sN\), the left side is exactly \(2(\mathrm{scaledVmin}-1)+HP\) in each parity. For a natural-number implementation, equality of the sums of pointwise inequalities is equivalent to pointwise equality: prove this by induction on the bound using strict monotonicity of addition if either summand is strict.
+
+- For `r = 2*k`, \(s=2k-1,\ q=k-1,\ H=sq\). Chord equality allows `q` or `q+1`, but even one `q+1` would force \(H>sq\). Thus all degrees are `k-1`, giving \((2k-1)2^{k-1}+1\).
+- For `r = 2*k+1`, \(s=2k,\ q=k-1\). The two chord contacts are exactly `k-1` and `k`. Handshaking gives `k` occurrences of each at equality, hence \(k2^k+k2^{k-1}+1=3k2^{k-1}+1\).
+
+**Tournament witness.** With `s = r-1` and `h = divN s 2`, use the regular cyclic tournament on `2*h+1` vertices; retain vertices `0,..,s-1`. The comparison in `circTourn` is exactly its forward-distance rule written without modular subtraction. For `i < j`, the alternatives `j-i ≤ h` and `h < j-i` give opposite orientations, proving totality and asymmetry.
+
+For a direct counting proof, in the full tournament the incoming vertices at `j` consist of the smaller indices at distance at most `h` and the larger indices at distance greater than `h`. Their counts are \(\min(j,h)\) and \(h-\min(j,h)\). Prove these interval counts by induction on the finite-sum bound. For even `s = 2*h`, the deleted vertex `2*h` had edges **to** exactly `0,..,h-1`; hence those vertices lose one incoming edge and the other half lose none. This proves `circ_degrees` for the actual counted edges, not just for a proposed degree sequence. `circ_admissible` and `star_eq` then yield attainment. In particular the minima for `r = 2,3,4,5` are `2,4,7,13`.
+
+## Attribution and acceptance
+
+The source attributions are for the **mathematical targets**: Forbes–Shpilka–Tzameret–Wigderson, arXiv:1606.05050 §7 item 4; Friesen–Hamed–Lee–Theis, arXiv:1208.2920 §5 Q2; the Zabolotskii conjecture associated with OEIS A061313 and the specified Stern–Brocot enumeration; and Sloan–Szörényi–Turán, ECCC TR05-023 / *SIDMA*. The Lean representations, locked headers, and proof routes here are clean-room designs. In particular, the B theorem is an explicit factorization, not an attribution of that factorization to the authors who posed the question; the D minimum is for the stated star-tournament model, not a claim about every possible biclique partition.
+
+For acceptance, freeze the headers before implementing any proof. Use structural induction, constructor cases, `congrArg`, equality transport, and explicit arithmetic lemmas; use pointwise congruence for every finite fold. Audit **helper theorems as well as exports** with `#print axioms` on the pinned compiler. Lean reports an empty dependency set as “does not depend on any axioms”; compilation alone, or absence of banned words in the source, is not that check.

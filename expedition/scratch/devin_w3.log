@@ -1,0 +1,35 @@
+The requested interpreter’s CUDA build exceeds 500 MiB just by importing PyTorch. I found a matching CPython 3.12 CPU wheel in the local cache. I’ll use it with the requested interpreter, without installing anything, and measure peak RSS during verification. I’ll report the eight-arm verdict as measured rather than assume the full braid wins.
+
+The standalone tests now include an autograd check of the variance formula that does not reuse the shadow implementation. The benchmark separates two questions: forecast RMSE against held-out field trajectories, and spread calibration against nonlinear Monte Carlo draws with the observed grid held fixed. That distinction matters when interpreting coverage and NLL.
+
+The first run gives a split verdict: FULL_BRAID ties for best forecast RMSE and has zero read-null drift, but it does not beat every arm on every spread statistic. I’ll keep that result and add coverage against the actual held-out fields so conditional Monte Carlo calibration cannot be mistaken for total forecast-error calibration. Unrelated `w1_*` files appeared in the workspace; I’m leaving them untouched.
+
+**SOP-22b verdict: FULL_BRAID passes three of four axes, but not strict all-arm dominance.** It ties for best held-out forecast RMSE (`0.001752`, versus `0.087276` for persistence), preserves variance under value shifts to roundoff, and has exactly zero mean and variance drift under 100× read-null injection. On the matched WS+HBRI model, fixing Eq.(33) reduces the predicted/Monte Carlo variance ratio from **69.260 to 1.00151**.
+
+The spread axis does not strictly pass: `P23_eq33_hbri` is slightly closer to nominal on mean ratio and both coverage rates, although FULL_BRAID has the smaller worst-case relative error. Several arms also have lower raw conditional NLL. Those NLLs score each arm’s own Monte Carlo distribution, not a common forecast target.
+
+**Eight-arm benchmark** — Three held-out trajectories, field offsets `+6/+10/+14`, and 16,384 nonlinear float64 Monte Carlo draws per probe. Shift columns are maximum absolute attention-variance changes; null drift is measured at the forecast output.
+
+| Arm | Area RMSE | Shift Δ at +10 / +50 | MC ratio | Max rel. err. | MC 1σ / 2σ coverage | MC NLL | Null drift: mean / variance |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `B0_random_eq33` | .041334 | 167.9 / 1474 | 146.326 | 677.87 | 98.97% / 99.93% | −5.578 | .01548 / .005291 |
+| `A1_ws_nanocast` | .116954 | 176.7 / 1559 | 75.308 | 324.98 | 99.96% / 100.00% | −0.431 | .42689 / .84994 |
+| `A2_fixed_eq33` | .041334 | 3.6e−15 / 2.6e−15 | 1.07451 | .29569 | 70.13% / 95.74% | −7.138 | .01548 / 5.08e−5 |
+| `A3_hbri_obs` | .041206 | .00338 / .02718 | 91.719 | 208.91 | 98.49% / 99.93% | −10.365 | 0 / 0 |
+| `P12_ws_eq33` | .116954 | 1.3e−15 / 5.3e−15 | 1.08707 | .72917 | 70.33% / 95.35% | −1.775 | .42689 / .03715 |
+| `P13_ws_hbri` | .001752 | .00381 / .03517 | 69.260 | 164.67 | 98.72% / 99.97% | −5.191 | 0 / 0 |
+| `P23_eq33_hbri` | .041206 | 5.4e−20 / 9.0e−20 | 1.00030 | .01716 | 68.24% / 95.46% | −11.920 | 0 / 0 |
+| `FULL_BRAID` | **.001752** | 6.8e−20 / 1.6e−19 | **1.00151** | **.01362** | **68.30% / 95.49%** | −6.582 | **0 / 0** |
+
+**Conditional spread is not total forecast uncertainty.** Against actual held-out fields, FULL_BRAID’s propagated attention variance alone covers only **17.51% / 34.08%** at 1σ / 2σ. Adding a per-field residual variance estimated on three separate calibration trajectories brings coverage to **68.85% / 95.55%**, without using OOD targets for fitting.
+
+**Verification**
+- The independent `Fraction` oracle gives exactly `0` for shift bias, constant-value fixed variance, and both read-null drifts. On the nondegenerate constant-value fixture, Eq.(33) gives `133722607/694575 > 0`. Band-weight mean is exactly `1`; the antipodal shift is an involution.
+- All **12 mutant checks** failed closed across seven codes: `E_SHIFT`, `E_TOPOLOGY`, `E_PERSIST`, `E_READ_NULL`, `E_QUADRATURE`, `E_NEG_VAR`, and `E_NONFINITE`.
+- Each arm has **1,676 parameters**, including 24 fitted ridge coefficients. Programmed persistence error at initialization is exactly `0`. Peak RSS was **413.4 MiB**; the slowest invocation took **9.62 s**, CPU-only and offline.
+- All nine requested invocations exited `0` with **0 B stderr**. All six write/check outputs were byte-identical to the saved JSON; all eight tests passed in each isolated mode. The three files are LF-only UTF-8, with no bare assertions or host-path literals; no bytecode caches were found.
+
+**SHA-256**
+- [w3_micro_braid.py](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/studies/astra_weight_space_dec05/w3_micro_braid.py) `2c18b67f4e4fe6f1544792f003d33d4800e9d361ec7d15c1c1c56a184ffc99f2`
+- [test_w3_micro_braid.py](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/studies/astra_weight_space_dec05/test_w3_micro_braid.py) `98a97981d60e090f2a21046d7195944a52c2fbc8129ec224170edd97cd70913f`
+- [w3_results.json](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/studies/astra_weight_space_dec05/w3_results.json) `cb6ed31b4b6981c4b36a274e97fd4d043dc4f6a4407b97aa38be8aa17f1e12a8`

@@ -3074,7 +3074,8 @@ def test_19_chat_crash_resume_idempotency() -> dict[str, Any]:
         sent_rids_pass.append(rid)
         idx = int(rid.split(":", 1)[1])
         if fail_on_idx3[0] and idx == 3:
-            return 503, {"Content-Type": "application/json"}, b'{"error":{"message":"simulated crash outage"}}'
+            # Use unbilled HTTP 429 (not ambiguous 5xx, which P1-2 tombstones fail-closed) to simulate clean pause.
+            return 429, {"Content-Type": "application/json", "Retry-After": "0"}, b'{"error":{"message":"simulated rate-limit pause"}}'
         resp_obj = {
             "id": f"chatcmpl_{idx}",
             "model": "muse-ember-1.0",
@@ -6170,8 +6171,3572 @@ def test_30_r7_token_caps_and_canary_quality_gate() -> dict[str, Any]:
     }
 
 
+def test_31_r8_unicode_lean_scanner_and_offline_chat_verify(*, run_leanchecker: bool = True) -> dict[str, Any]:
+    """T31 (R8): Unicode/guillemet Lean scanner termination & extraction + $0 --verify-chat-offline."""
+    # 1. Exact depth-0 Unicode `α` / `β` infinite-loop patterns terminate cleanly with zero false bans.
+    src_alpha_beta = (
+        "def f {α β : Type} : α -> β -> α := fun a _ => a\n"
+        "def g (x : α) : α -> β := fun _ => x\n"
+        "theorem t_alpha_beta {α : Type} (x : α) : x = x := rfl\n"
+    )
+    ok_ab, thms_ab, reason_ab = W2.audit_lean4_pure_init_static(src_alpha_beta)
+    check(
+        ok_ab and thms_ab == ["t_alpha_beta"] and reason_ab == "OK",
+        "T31_ALPHA_BETA_STATIC",
+        f"Unicode α/β top-level signature failed: ok={ok_ab} thms={thms_ab} reason={reason_ab}",
+    )
+
+    # 2. Math blackboard bold ℝ/ℕ + quantifiers ∀/∃ + word_boundary Unicode guard (`whereα`).
+    src_math_r = (
+        "abbrev ℝ := Nat\n"
+        "abbrev ℕ := Nat\n"
+        "def whereα (x : ℝ) : ℝ := x\n"
+        "theorem foo (x : ℝ) : x = x := rfl\n"
+        "theorem quant_ex (n : ℕ) : ∀ m : ℕ, ∃ k : ℕ, k = whereα (n + m) :=\n"
+        "  fun m => ⟨n + m, rfl⟩\n"
+    )
+    ok_mr, thms_mr, reason_mr = W2.audit_lean4_pure_init_static(src_math_r)
+    check(
+        ok_mr and thms_mr == ["foo", "quant_ex"] and reason_mr == "OK",
+        "T31_MATH_R_QUANT_STATIC",
+        f"Unicode ℝ/ℕ/∀/∃/whereα failed: ok={ok_mr} thms={thms_mr} reason={reason_mr}",
+    )
+
+    # 3. French-quoted identifiers `«α»`, `«NS.α».«β»`, guillemet-wrapped keyword `«theorem»`, and unclosed `«`.
+    src_guillemet = (
+        "def «theorem» : Nat := 1\n"
+        "def use_kw_ident : Nat := «theorem»\n"
+        "theorem «α» (x : Nat) : x + 0 = x := Nat.add_zero x\n"
+        "namespace «NS.α»\n"
+        "section «sec.β»\n"
+        "theorem «β» (x : Nat) : 0 + x = x := Nat.zero_add x\n"
+        "end «sec.β»\n"
+        "end «NS.α»\n"
+        "namespace α\n"
+        "theorem γ_sub₁ (x : Nat) : x = x := rfl\n"
+        "end α\n"
+    )
+    ok_g, thms_g, reason_g = W2.audit_lean4_pure_init_static(src_guillemet)
+    check(
+        ok_g and thms_g == ["«α»", "«NS.α».«β»", "α.γ_sub₁"] and reason_g == "OK",
+        "T31_GUILLEMET_SCOPES",
+        f"French-quoted / Unicode scopes failed: ok={ok_g} thms={thms_g} reason={reason_g}",
+    )
+    # Unclosed guillemet / orphan combining marks / primes after combining marks MUST terminate cleanly.
+    src_combining_raw = (
+        "def x\u0304 : α\u0304 → β\u0302 := fun u => u\n"
+        "def prime_comb (x\u0304' y' : Nat) : Nat := x\u0304' + y'\n"
+        "\u0304\n"
+        "theorem comb_ok (n : Nat) : n + 0 = n := Nat.add_zero n\n"
+    )
+    ok_cr, thms_cr, reason_cr = W2.audit_lean4_pure_init_static(src_combining_raw)
+    check(
+        ok_cr and thms_cr == ["comb_ok"] and reason_cr == "OK",
+        "T31_COMBINING_MARKS_STATIC",
+        f"Combining marks scanner failed: ok={ok_cr} thms={thms_cr} reason={reason_cr}",
+    )
+    ok_ug, _, _ = W2._extract_lean_theorems_and_check_scopes("def bad := «unclosed\nsection «unclosed\nend\n")
+    check(ok_ug is True, "T31_UNCLOSED_GUILLEMET_TERMINATES", "unclosed guillemet must terminate cleanly")
+    id_dot, pos_dot = W2._read_lean_dotted_ident("Foo.α.«NS.β».γ₁ + 1", 0)
+    check(
+        id_dot == "Foo.α.«NS.β».γ₁" and pos_dot == len("Foo.α.«NS.β».γ₁"),
+        "T31_DOTTED_IDENT_UNICODE",
+        f"unexpected dotted ident parse: {id_dot!r} @ {pos_dot}",
+    )
+    id_univ, pos_univ = W2._read_lean_dotted_ident("Foo.α.{u, v}", 0)
+    check(
+        id_univ == "Foo.α" and pos_univ == len("Foo.α"),
+        "T31_DOTTED_IDENT_UNIV_STOP",
+        f"dotted ident must stop before .{{u}}: {id_univ!r} @ {pos_univ}",
+    )
+
+    # 4. Security & anti-cheat negative controls remain fail-closed with Unicode/guillemets.
+    ok_vac, _, r_vac = W2.audit_lean4_pure_init_static("theorem quant_vac : ∀ _ : Nat, True := fun _ => trivial\n")
+    check(not ok_vac and r_vac == "ERR_LEAN_VACUOUS_TRUE", "T31_NEG_VACUOUS", f"expected vacuous reject, got {r_vac}")
+    ok_res, _, r_res = W2.audit_lean4_pure_init_static("theorem «_proof_0» : 1 = 1 := rfl\n")
+    check(
+        not ok_res and r_res == "ERR_LEAN_RESERVED_INTERNAL_NAME",
+        "T31_NEG_RESERVED_GUILLEMET",
+        f"expected reserved reject, got {r_res}",
+    )
+    ok_forb, _, r_forb = W2.audit_lean4_pure_init_static("theorem «sorry» : 1 = 1 := rfl\n")
+    check(
+        not ok_forb and r_forb == "ERR_LEAN_FORBIDDEN_TOKEN:sorry",
+        "T31_NEG_FORBIDDEN_GUILLEMET",
+        f"expected forbidden token reject, got {r_forb}",
+    )
+    ok_unbal, _, r_unbal = W2.audit_lean4_pure_init_static("namespace α\ntheorem t : 1 = 1 := rfl\n")
+    check(
+        not ok_unbal and r_unbal == "ERR_LEAN_UNBALANCED_SCOPE",
+        "T31_NEG_UNBALANCED_UNICODE_NS",
+        f"expected unbalanced Unicode namespace reject, got {r_unbal}",
+    )
+
+    # 5. Exact track_b_wonder_lean_hard:0007 polymorphic Unicode `α` pattern + live Lean 4.36.0 Victory Auditor.
+    src_0007 = (
+        "def w2_finite_b_0007_iter {α : Type} (f : α → α) (n : Nat) (x : α) : α :=\n"
+        "  Nat.rec (motive := fun _ => α) x (fun _ y => f y) n\n"
+        "\n"
+        "theorem w2_finite_b_0007_aux_step {α : Type} (f : α → α)\n"
+        "    (h : ∀ x, f (f x) = x) :\n"
+        "    ∀ n x, w2_finite_b_0007_iter f (n + 2) x = w2_finite_b_0007_iter f n x := by\n"
+        "  intro n x\n"
+        "  show f (f (w2_finite_b_0007_iter f n x)) = w2_finite_b_0007_iter f n x\n"
+        "  exact h (w2_finite_b_0007_iter f n x)\n"
+        "\n"
+        "theorem w2_finite_b_0007_aux_even {α : Type} (f : α → α)\n"
+        "    (h : ∀ x, f (f x) = x) :\n"
+        "    ∀ n x, w2_finite_b_0007_iter f (2 * n) x = x := by\n"
+        "  intro n\n"
+        "  induction n with\n"
+        "  | zero =>\n"
+        "    intro x\n"
+        "    rfl\n"
+        "  | succ n ih =>\n"
+        "    intro x\n"
+        "    have h2 : 2 * (n + 1) = 2 * n + 2 := by omega\n"
+        "    rw [h2]\n"
+        "    show f (f (w2_finite_b_0007_iter f (2 * n) x)) = x\n"
+        "    rw [ih x]\n"
+        "    exact h x\n"
+        "\n"
+        "theorem w2_finite_b_0007_aux_odd {α : Type} (f : α → α)\n"
+        "    (h : ∀ x, f (f x) = x) :\n"
+        "    ∀ n x, w2_finite_b_0007_iter f (2 * n + 1) x = f x := by\n"
+        "  intro n x\n"
+        "  show f (w2_finite_b_0007_iter f (2 * n) x) = f x\n"
+        "  rw [w2_finite_b_0007_aux_even f h n x]\n"
+        "\n"
+        "theorem w2_finite_b_0007_aux_inj {α : Type} (f : α → α)\n"
+        "    (h : ∀ x, f (f x) = x) :\n"
+        "    ∀ a b, f a = f b → a = b := by\n"
+        "  intro a b hab\n"
+        "  have h1 : f (f a) = f (f b) := congrArg f hab\n"
+        "  rw [h a, h b] at h1\n"
+        "  exact h1\n"
+        "\n"
+        "theorem w2_finite_b_0007_main {α : Type} (f : α → α)\n"
+        "    (h : ∀ x, f (f x) = x) :\n"
+        "    (∀ a b, f a = f b → a = b) ∧\n"
+        "    (∀ y, ∃ x, f x = y) ∧\n"
+        "    (∀ n x, w2_finite_b_0007_iter f (n + 2) x = w2_finite_b_0007_iter f n x) ∧\n"
+        "    (∀ n x, w2_finite_b_0007_iter f (2 * n) x = x) ∧\n"
+        "    (∀ n x, w2_finite_b_0007_iter f (2 * n + 1) x = f x) ∧\n"
+        "    (∀ x, f (f (f x)) = f x) := by\n"
+        "  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩\n"
+        "  · exact w2_finite_b_0007_aux_inj f h\n"
+        "  · intro y\n"
+        "    exact ⟨f y, h y⟩\n"
+        "  · exact w2_finite_b_0007_aux_step f h\n"
+        "  · exact w2_finite_b_0007_aux_even f h\n"
+        "  · exact w2_finite_b_0007_aux_odd f h\n"
+        "  · intro x\n"
+        "    exact h (f x)\n"
+    )
+    ok_07, thms_07, r_07 = W2.audit_lean4_pure_init_static(src_0007)
+    exp_07 = [
+        "w2_finite_b_0007_aux_step",
+        "w2_finite_b_0007_aux_even",
+        "w2_finite_b_0007_aux_odd",
+        "w2_finite_b_0007_aux_inj",
+        "w2_finite_b_0007_main",
+    ]
+    check(
+        ok_07 and thms_07 == exp_07 and r_07 == "OK",
+        "T31_EXACT_0007_STATIC",
+        f"exact 0007 static audit failed: ok={ok_07} thms={thms_07} reason={r_07}",
+    )
+
+    src_comb_quoted = "theorem «x\u0304» (x : Nat) : x + 0 = x := Nat.add_zero x\n"
+    batch_res = W2.verify_lean4_batch_victory(
+        [
+            ("r8_0007", src_0007),
+            ("r8_guillemet", src_guillemet),
+            ("r8_math_r", src_math_r),
+            ("r8_comb_quoted", src_comb_quoted),
+        ],
+        run_leanchecker=run_leanchecker,
+    )
+    check(
+        batch_res["passed"] is True
+        and batch_res["verified_lean_count"] == 4
+        and batch_res["failed_lean_count"] == 0
+        and batch_res["bisect_splits"] == 0
+        and batch_res["passed_ids"] == ["r8_0007", "r8_guillemet", "r8_math_r", "r8_comb_quoted"]
+        and (batch_res["leanchecker_fresh_rc"] == 0 if run_leanchecker else batch_res["leanchecker_fresh_rc"] is None),
+        "T31_BATCH_VICTORY_UNICODE_4OF4",
+        f"live Lean 4.36.0 batch victory failed on Unicode proofs: {batch_res}",
+    )
+
+    # 6. Fail-closed --verify-chat-offline ($0.00, 0 HTTP, never touches API key).
+    with tempfile.TemporaryDirectory(prefix="w2_t31_offline_") as td:
+        td_p = Path(td)
+        out_dir = td_p / "staged"
+        missing_key = td_p / "nonexistent_key.txt"
+        # Mutual-exclusion & mode CLI guards
+        for bad_argv, exp_code in (
+            (["--mode", "batch", "--verify-chat-offline", "--output-dir", str(out_dir)], "ERR_VERIFY_CHAT_OFFLINE_MODE"),
+            (
+                ["--mode", "chat", "--verify-chat-offline", "--live", "--confirm-live-spend", "--output-dir", str(out_dir)],
+                "ERR_MUTUALLY_EXCLUSIVE_MODES",
+            ),
+            (
+                ["--mode", "chat", "--verify-chat-offline", "--dry-run", "--output-dir", str(out_dir)],
+                "ERR_MUTUALLY_EXCLUSIVE_MODES",
+            ),
+        ):
+            old_stdout = sys.stdout
+            buf = StringIO()
+            try:
+                sys.stdout = buf
+                rc_bad = W2.main(bad_argv)
+            finally:
+                sys.stdout = old_stdout
+            err_p = W2.parse_json_strict_text(buf.getvalue())
+            check(
+                rc_bad == 1 and err_p.get("error_code") == exp_code,
+                f"T31_CLI_GUARD_{exp_code}",
+                f"expected {exp_code} for {bad_argv}, got rc={rc_bad} out={err_p}",
+            )
+
+        spec_off = (
+            W2.BatchSpec(
+                batch_key="track_b_r8_unicode_offline",
+                track="track_b",
+                model="muse-ember-1.0",
+                reasoning_effort="low",
+                max_completion_tokens=6144,
+                count=2,
+                seed_offset=0,
+                track_b_mode="lean",
+                purpose_summary="R8 offline Unicode Lean verification test shard",
+            ),
+        )
+        W2.run_dry_run(
+            specs=spec_off,
+            output_dir=out_dir,
+            key_path=missing_key,
+            skip_key_stat=True,
+            max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+            track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+            track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+        )
+        # Incomplete shard MUST fail closed with ERR_OFFLINE_VERIFY_PENDING_ROWS (0 HTTP).
+        expect_wave2_error(
+            lambda: W2.execute_live_chat(
+                client=None,
+                specs=spec_off,
+                output_dir=out_dir,
+                max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+                track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+                track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+                run_live_lean=False,
+                run_leanchecker=False,
+                offline_verify_only=True,
+            ),
+            W2.SecurityGuardError,
+            "ERR_OFFLINE_VERIFY_PENDING_ROWS",
+            "offline_verify_incomplete_shard",
+        )
+
+        # Populate completed saved results_chat/ shard (2 Unicode Lean rows, exact Fraction cost), then run offline verify.
+        staged_rows, in_sha = W2.load_staged_chat_shard_rows(
+            out_dir / "inputs" / "track_b_r8_unicode_offline.jsonl",
+            shard_name="track_b_r8_unicode_offline",
+            expected_track="track_b",
+            expected_model="muse-ember-1.0",
+            global_seen_cids=set(),
+        )
+        res_dir = out_dir / "results_chat"
+        completed_map: dict[str, Any] = {}
+        jsonl_chunks: list[bytes] = []
+        row_payloads = [
+            {
+                "record_id": staged_rows[0].custom_id,
+                "kind": "lean4_pure_init",
+                "domain": "finite_involution_unicode",
+                "difficulty": "hard",
+                "problem_statement": "Prove involution periodicity for polymorphic alpha.",
+                "reasoning_trace": "Define iterator and prove step, even, odd, injectivity, and conjunction.",
+                "lean4_code": src_0007,
+                "final_answer": "All five polymorphic alpha involution theorems verified.",
+                "target_theorems": exp_07,
+            },
+            {
+                "record_id": staged_rows[1].custom_id,
+                "kind": "lean4_pure_init",
+                "domain": "guillemet_unicode_scopes",
+                "difficulty": "foundation",
+                "problem_statement": "Prove additive identity theorems under Unicode/guillemet names.",
+                "reasoning_trace": "Use Nat.add_zero, Nat.zero_add, and rfl under balanced scopes.",
+                "lean4_code": src_guillemet,
+                "final_answer": "Verified guillemet and Unicode namespace theorems.",
+                "target_theorems": ["α", "«NS.α».«β»", "α.γ_sub₁"],
+            },
+        ]
+        for row, rec_obj in zip(staged_rows, row_payloads):
+            resp_body = {
+                "id": f"chatcmpl_r8_off_{row.row_index}",
+                "model": "muse-ember-1.0",
+                "choices": [
+                    {
+                        "index": 0,
+                        "finish_reason": "stop",
+                        "message": {"role": "assistant", "content": json.dumps(rec_obj, sort_keys=True)},
+                    }
+                ],
+                "usage": {"prompt_tokens": 500, "completion_tokens": 1000},
+            }
+            eff_cost, missing_fb, p_tok, c_tok = W2._reconcile_chat_usage_cost(row, resp_body)
+            env_line = W2.canonical_json_bytes(
+                {
+                    "custom_id": row.custom_id,
+                    "error": None,
+                    "response": {"body": resp_body, "request_id": f"req_r8_{row.row_index}", "status_code": 200},
+                    "row_index": row.row_index,
+                    "shard_name": row.shard_name,
+                }
+            )
+            jsonl_chunks.append(env_line)
+            rk = W2.make_chat_row_key(row.shard_name, row.row_index, row.custom_id)
+            completed_map[rk] = {
+                "shard_name": row.shard_name,
+                "row_index": row.row_index,
+                "custom_id": row.custom_id,
+                "track": row.track,
+                "model": row.model,
+                "body_sha256": row.body_sha256,
+                "worst_case_usd_q": W2._fraction_q(row.worst_case_usd),
+                "actual_usage_usd_q": W2._fraction_q(eff_cost),
+                "usage_missing_fallback": missing_fb,
+                "prompt_tokens": p_tok,
+                "completion_tokens": c_tok,
+                "retries": 0,
+                "request_id": f"req_r8_{row.row_index}",
+                "response_sha256": W2.sha256_bytes(env_line),
+            }
+        W2.write_lf_file_atomic(res_dir / "track_b_r8_unicode_offline.jsonl", b"".join(jsonl_chunks), mode=0o600)
+        led_obj = {
+            "schema_version": W2.CHAT_LEDGER_SCHEMA_VERSION,
+            "shard_name": "track_b_r8_unicode_offline",
+            "track": "track_b",
+            "model": "muse-ember-1.0",
+            "input_sha256": in_sha,
+            "total_shard_rows": 2,
+            "completed_rows": completed_map,
+            "ambiguous_rows": {},
+        }
+        W2.write_lf_file_atomic(
+            res_dir / "track_b_r8_unicode_offline.ledger.json",
+            W2.canonical_json_bytes(led_obj),
+            mode=0o600,
+        )
+        prior_spent_q = W2._fraction_q(
+            sum(W2._parse_state_cost_q(e["actual_usage_usd_q"], rk) for rk, e in completed_map.items())
+        )
+        if run_leanchecker:
+            orig_select = W2.select_specs
+            old_stdout = sys.stdout
+            buf = StringIO()
+            try:
+                W2.select_specs = lambda track_arg, *, only_shard=None: spec_off  # type: ignore[assignment]
+                sys.stdout = buf
+                rc_off = W2.main(
+                    [
+                        "--mode",
+                        "chat",
+                        "--verify-chat-offline",
+                        "--run-live-lean",
+                        "--key-path",
+                        str(missing_key),
+                        "--output-dir",
+                        str(out_dir),
+                    ]
+                )
+            finally:
+                sys.stdout = old_stdout
+                W2.select_specs = orig_select  # type: ignore[assignment]
+            off_res = W2.parse_json_strict_text(buf.getvalue())
+            check(rc_off == 0, "T31_OFFLINE_CLI_RC0", f"--verify-chat-offline expected RC=0, got {rc_off}: {off_res}")
+        else:
+            off_res = W2.execute_live_chat(
+                client=None,
+                specs=spec_off,
+                output_dir=out_dir,
+                max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+                track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+                track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+                run_live_lean=True,
+                run_leanchecker=False,
+                offline_verify_only=True,
+            )
+
+        exp_status = "verified_lean_kernel" if run_leanchecker else "verified_lean_axioms_only"
+        st_mode = stat.S_IMODE(os.lstat(out_dir / "state.json").st_mode)
+        ver_path = out_dir / "verified_outputs" / "track_b_r8_unicode_offline_verified.jsonl"
+        ver_lines = W2.read_regular_file_bytes(ver_path).decode("utf-8").splitlines()
+        check(
+            off_res["mode"] == "verify_chat_offline"
+            and off_res["network_calls"] == 0
+            and off_res["live_spend_usd"] == "0.000000"
+            and off_res["rows_dispatched_this_run"] == 0
+            and off_res["overall_pass"] is True
+            and off_res["verified_all"] is True
+            and off_res["actual_usage_summary"]["run_reconciled_usd"] == "0.000000"
+            and off_res["actual_usage_summary"]["cumulative_spent_usd_q"] == prior_spent_q
+            and off_res["shards"][0]["status"] == exp_status
+            and off_res["shards"][0]["verification_summary"]["accepted_unique_count"] == 2
+            and st_mode == 0o600
+            and len(ver_lines) == 2,
+            "T31_OFFLINE_CHAT_VERIFY_PASS",
+            f"offline chat verify mismatch: {off_res}",
+        )
+
+    return {
+        "unicode_alpha_beta_math_r_guillemet_combining_ok": True,
+        "exact_0007_theorems_extracted": len(thms_07),
+        "live_lean_unicode_batch_verified": batch_res["verified_lean_count"],
+        "leanchecker_fresh_ran": run_leanchecker,
+        "offline_chat_verify_zero_http_zero_spend": True,
+    }
+
+
+def test_32_phase2_prompt_generation_and_zero_phase1_overlap() -> dict[str, Any]:
+    """Phase-2 prompt generation, low@6144 invariant, 5 pillars/20 domains, and strict 0 Phase-1 overlap."""
+    check(
+        len(W2.PHASE2_BATCH_SPECS) == 16,
+        "T32_P2_SPEC_CNT",
+        f"expected 16 Phase-2 shards, got {len(W2.PHASE2_BATCH_SPECS)}",
+    )
+    check(
+        sum(s.count for s in W2.PHASE2_BATCH_SPECS) == 8800,
+        "T32_P2_ROW_CNT",
+        f"expected 8800 Phase-2 rows, got {sum(s.count for s in W2.PHASE2_BATCH_SPECS)}",
+    )
+    check(
+        W2.PHASE2_TARGET_BUDGET_USD == Fraction(56, 1)
+        and W2.PHASE2_HARD_BUDGET_CEILING_USD == Fraction(58, 1)
+        and W2.PHASE2_HARD_BUDGET_CEILING_USD < W2.PHASE2_REMAINING_CREDIT_EST_USD,
+        "T32_P2_CONSTANTS",
+        "Phase-2 budget target ($56), hard ceiling ($58), and remaining credit (~$62.85) invariants violated",
+    )
+
+    seen_models: set[str] = set()
+    seen_pillars: set[str] = set()
+    for sp in W2.PHASE2_BATCH_SPECS:
+        check(
+            sp.phase == 2
+            and sp.track == "track_b"
+            and sp.track_b_mode == "lean"
+            and sp.reasoning_effort == "low"
+            and sp.max_completion_tokens == 6144
+            and sp.batch_key.startswith("track_b_p2_"),
+            "T32_P2_SPEC_INVARIANT",
+            f"invalid Phase-2 spec {sp}",
+        )
+        seen_models.add(sp.model)
+        if sp.pillar != "all_five_pillars":
+            seen_pillars.add(sp.pillar)
+    check(
+        seen_models == {"muse-wonder-1.0", "muse-spark-1.3", "muse-ember-1.0"},
+        "T32_P2_MODELS",
+        f"expected all 3 ZDR models, got {sorted(seen_models)}",
+    )
+    check(
+        seen_pillars == set(W2.PHASE2_PILLAR_ORDER) and len(W2.PHASE2_ALL_LEAN_DOMAINS) == 20,
+        "T32_P2_PILLARS",
+        f"expected 5 pillars / 20 sub-domains, got {sorted(seen_pillars)} / {len(W2.PHASE2_ALL_LEAN_DOMAINS)}",
+    )
+
+    with tempfile.TemporaryDirectory(prefix="w2_t32_p2_gen_") as td:
+        td_path = Path(td)
+        p1_dir = td_path / "p1_staged"
+        p2_dir = td_path / "p2_staged"
+        # Stage Phase-1 in isolated tempdir to test explicit --phase1-dir disk loading too.
+        W2.run_dry_run(
+            specs=W2.ALL_BATCH_SPECS,
+            output_dir=p1_dir,
+            key_path=td_path / "unused.txt",
+            skip_key_stat=True,
+            max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+            track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+            track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+        )
+
+        # CLI batch dry-run for full Phase-2 with explicit --phase1-dir.
+        old_stdout = sys.stdout
+        buf = StringIO()
+        try:
+            sys.stdout = buf
+            rc_batch = W2.main(
+                [
+                    "--phase2",
+                    "--dry-run",
+                    "--skip-key-stat",
+                    "--phase1-dir",
+                    str(p1_dir),
+                    "--output-dir",
+                    str(p2_dir),
+                ]
+            )
+        finally:
+            sys.stdout = old_stdout
+        rep_batch = W2.parse_json_strict_text(buf.getvalue())
+        check(rc_batch == 0, "T32_BATCH_DRY_RC0", f"Phase-2 dry-run failed: {rep_batch}")
+        pl = rep_batch["plan"]
+        wc_q = Fraction(pl["grand_total_worst_case_usd_q"])
+        check(
+            rep_batch["network_calls"] == 0
+            and rep_batch["live_spend_usd"] == "0.000000"
+            and pl["phase"] == 2
+            and pl["total_batches"] == 16
+            and pl["total_requests"] == 8800
+            and wc_q <= W2.PHASE2_TARGET_BUDGET_USD
+            and wc_q <= W2.PHASE2_HARD_BUDGET_CEILING_USD
+            and pl["max_budget_usd"] == "58.000000"
+            and pl["track_a_cap_usd"] == "0.000000"
+            and pl["track_b_cap_usd"] == "58.000000",
+            "T32_BATCH_PLAN_BOUNDS",
+            f"Phase-2 batch plan bounds failed: wc={wc_q} plan={pl['grand_total_worst_case_usd']}",
+        )
+        dedup_aud = pl["phase1_dedup_audit"]
+        check(
+            dedup_aud["phase1_canonical_count"] == 5604
+            and dedup_aud["phase1_disk_files_loaded"] == 13
+            and dedup_aud["phase1_disk_rows_loaded"] == 5604
+            and dedup_aud["phase2_total_prompts"] == 8800
+            and dedup_aud["phase2_unique_norm_hashes"] == 8800
+            and dedup_aud["phase1_phase2_overlap_count"] == 0
+            and dedup_aud["intra_phase2_duplicate_count"] == 0,
+            "T32_ZERO_OVERLAP",
+            f"Phase-1/Phase-2 dedup audit mismatch: {dedup_aud}",
+        )
+
+        # Verify all 20 distinct Phase-2 sub-domains appear in generated prompts.
+        found_domains: set[str] = set()
+        for sp in W2.PHASE2_BATCH_SPECS:
+            raw_lines = W2.read_regular_file_bytes(p2_dir / "inputs" / f"{sp.batch_key}.jsonl").decode("utf-8").splitlines()
+            check(len(raw_lines) == sp.count, "T32_SHARD_LINES", f"{sp.batch_key}: {len(raw_lines)} != {sp.count}")
+            for ln in raw_lines[:20]:
+                obj = W2.parse_json_strict_text(ln)
+                user_msg = obj["body"]["messages"][-1]["content"]
+                m_dom = re.search(r"domain: `([a-z0-9_]+)`", user_msg)
+                if m_dom:
+                    found_domains.add(m_dom.group(1))
+        check(
+            len(found_domains) == 20,
+            "T32_ALL_20_DOMAINS",
+            f"expected all 20 Phase-2 sub-domains represented, saw {len(found_domains)}",
+        )
+
+        # CLI chat dry-run on already-staged Phase-2 inputs (0 missing shards regenerated, 0 HTTP).
+        buf2 = StringIO()
+        try:
+            sys.stdout = buf2
+            rc_chat = W2.main(
+                [
+                    "--phase2",
+                    "--mode",
+                    "chat",
+                    "--dry-run",
+                    "--skip-key-stat",
+                    "--phase1-dir",
+                    str(p1_dir),
+                    "--output-dir",
+                    str(p2_dir),
+                ]
+            )
+        finally:
+            sys.stdout = old_stdout
+        rep_chat = W2.parse_json_strict_text(buf2.getvalue())
+        check(
+            rc_chat == 0
+            and rep_chat["network_calls"] == 0
+            and rep_chat["staged_from_disk_shards"] == 16
+            and rep_chat["generated_missing_shards"] == 0
+            and rep_chat["plan"]["phase1_dedup_audit"]["phase1_phase2_overlap_count"] == 0
+            and Fraction(rep_chat["plan"]["grand_total_worst_case_usd_q"]) == wc_q,
+            "T32_CHAT_DRY_PARITY",
+            f"Phase-2 chat dry-run parity mismatch: {rep_chat}",
+        )
+
+        # Negative controls:
+        # (a) Prompt-body overlap with Phase-1 (even with renamed custom_id!) fails closed.
+        p1_index = W2.load_phase1_prompt_hash_index(phase1_dir=p1_dir, require_disk_inputs=True)
+        p1_sample = W2.generate_batch_requests(W2.TRACK_B_SPECS[0])[0]
+        renamed_dup = json.loads(json.dumps(p1_sample))
+        renamed_dup["custom_id"] = "track_b_p2_wonder_frontier:99999"
+        expect_wave2_error(
+            lambda: W2.assert_zero_phase1_phase2_prompt_overlap({"s": [renamed_dup]}, p1_index),
+            W2.SchemaValidationError,
+            "ERR_PHASE1_PHASE2_PROMPT_OVERLAP",
+            "p1_p2_prompt_body_overlap",
+        )
+        # (b) custom_id overlap with Phase-1 fails closed.
+        cid_dup = json.loads(json.dumps(W2.generate_batch_requests(W2.PHASE2_BATCH_SPECS[0])[0]))
+        cid_dup["custom_id"] = p1_sample["custom_id"]
+        expect_wave2_error(
+            lambda: W2.assert_zero_phase1_phase2_prompt_overlap({"s": [cid_dup]}, p1_index),
+            W2.SchemaValidationError,
+            "ERR_PHASE1_PHASE2_CUSTOM_ID_OVERLAP",
+            "p1_p2_cid_overlap",
+        )
+        # (c) Tampered staged Phase-2 disk file injecting Phase-1 prompt fails closed in run_chat_dry_run.
+        tamper_dir = td_path / "p2_tamper_overlap"
+        sp_tiny = W2.BatchSpec(
+            batch_key="track_b_p2_tamper_test",
+            track="track_b",
+            model="muse-ember-1.0",
+            reasoning_effort="low",
+            max_completion_tokens=6144,
+            count=1,
+            purpose_summary="Phase-2 tamper negative control",
+            seed_offset=9000,
+            track_b_mode="lean",
+            phase=2,
+            pillar="pure_init_math",
+        )
+        p1_ember = W2.generate_batch_requests(W2.TRACK_B_SPECS[2])[0]
+        p1_ember_clone = json.loads(json.dumps(p1_ember))
+        p1_ember_clone["custom_id"] = "track_b_p2_tamper_test:09000"
+        W2.write_lf_file_atomic(
+            tamper_dir / "inputs" / "track_b_p2_tamper_test.jsonl",
+            W2.canonical_json_bytes(p1_ember_clone),
+        )
+        expect_wave2_error(
+            lambda: W2.run_chat_dry_run(
+                specs=(sp_tiny,),
+                output_dir=tamper_dir,
+                key_path=td_path / "unused.txt",
+                skip_key_stat=True,
+                max_budget_usd=W2.PHASE2_HARD_BUDGET_CEILING_USD,
+                track_a_cap_usd=W2.PHASE2_DEFAULT_TRACK_A_CAP_USD,
+                track_b_cap_usd=W2.PHASE2_DEFAULT_TRACK_B_CAP_USD,
+                phase2_mode=True,
+                phase1_dir=p1_dir,
+                require_phase1_disk=True,
+            ),
+            W2.SchemaValidationError,
+            "ERR_PHASE1_PHASE2_PROMPT_OVERLAP",
+            "p2_disk_tamper_p1_overlap",
+        )
+        # (d) Tampered staged Phase-2 row with reasoning_effort="medium" fails closed.
+        tamper_param_dir = td_path / "p2_tamper_param"
+        p2_good = W2.generate_batch_requests(sp_tiny)[0]
+        p2_med = json.loads(json.dumps(p2_good))
+        p2_med["body"]["reasoning_effort"] = "medium"
+        W2.write_lf_file_atomic(
+            tamper_param_dir / "inputs" / "track_b_p2_tamper_test.jsonl",
+            W2.canonical_json_bytes(p2_med),
+        )
+        expect_wave2_error(
+            lambda: W2.run_chat_dry_run(
+                specs=(sp_tiny,),
+                output_dir=tamper_param_dir,
+                key_path=td_path / "unused.txt",
+                skip_key_stat=True,
+                max_budget_usd=W2.PHASE2_HARD_BUDGET_CEILING_USD,
+                track_a_cap_usd=W2.PHASE2_DEFAULT_TRACK_A_CAP_USD,
+                track_b_cap_usd=W2.PHASE2_DEFAULT_TRACK_B_CAP_USD,
+                phase2_mode=True,
+                phase1_dir=p1_dir,
+                require_phase1_disk=True,
+            ),
+            W2.SchemaValidationError,
+            "ERR_PHASE2_ROW_PARAM_MISMATCH",
+            "p2_tamper_effort_medium",
+        )
+        # (e) Phase-2 output dir colliding with --phase1-dir, --track track_a, and mixed phases fail closed.
+        for cli_args, exp_code in (
+            (["--phase2", "--dry-run", "--skip-key-stat", "--phase1-dir", str(p1_dir), "--output-dir", str(p1_dir)], "ERR_PHASE2_OUTPUT_DIR_COLLISION"),
+            (["--phase2", "--dry-run", "--skip-key-stat", "--track", "track_a", "--output-dir", str(p2_dir)], "ERR_PHASE2_TRACK_A_FORBIDDEN"),
+        ):
+            buf_err = StringIO()
+            try:
+                sys.stdout = buf_err
+                rc_err = W2.main(cli_args)
+            finally:
+                sys.stdout = old_stdout
+            err_obj = W2.parse_json_strict_text(buf_err.getvalue())
+            check(
+                rc_err == 1 and err_obj["error_code"] == exp_code,
+                f"T32_CLI_{exp_code}",
+                f"expected {exp_code}, got rc={rc_err} {err_obj}",
+            )
+        expect_wave2_error(
+            lambda: W2._validate_specs_phase_consistency((W2.TRACK_B_SPECS[0], W2.PHASE2_BATCH_SPECS[0])),
+            W2.SchemaValidationError,
+            "ERR_MIXED_PHASE_SPECS",
+            "mixed_phase1_phase2",
+        )
+
+    return {
+        "phase2_shards": 16,
+        "phase2_total_rows": 8800,
+        "phase2_worst_case_usd": pl["grand_total_worst_case_usd"],
+        "phase2_domains_verified": 20,
+        "phase1_phase2_overlap_count": 0,
+        "negative_controls_blocked": 6,
+    }
+
+
+def test_33_phase2_budget_ceiling_fail_closed_abort() -> dict[str, Any]:
+    """Phase-2 $58.00 hard fail-closed budget ceiling (static CLI + real-time live cumulative spend abort)."""
+    with tempfile.TemporaryDirectory(prefix="w2_t33_p2_budget_") as td:
+        td_path = Path(td)
+        p1_dir = td_path / "p1_staged"
+        out_dir = td_path / "p2_budget"
+        W2.run_dry_run(
+            specs=W2.ALL_BATCH_SPECS,
+            output_dir=p1_dir,
+            key_path=td_path / "unused.txt",
+            skip_key_stat=True,
+            max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+            track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+            track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+        )
+
+        # 1. CLI fail-closed rejection on > $58.00 full ceiling, > $1.00 canary ceiling, > 5 canary rows,
+        #    and explicit $0.10 cap rejecting 3-family canary (which includes wonder@6144 = $0.79 > $0.10).
+        old_stdout = sys.stdout
+        neg_cases = [
+            (
+                ["--phase2", "--dry-run", "--skip-key-stat", "--max-budget-usd", "58.01", "--phase1-dir", str(p1_dir), "--output-dir", str(out_dir)],
+                "ERR_PHASE2_BUDGET_CEILING",
+            ),
+            (
+                ["--phase2", "--dry-run", "--skip-key-stat", "--track-b-cap-usd", "58.01", "--phase1-dir", str(p1_dir), "--output-dir", str(out_dir)],
+                "ERR_PHASE2_BUDGET_CEILING",
+            ),
+            (
+                ["--phase2", "--phase2-canary", "--mode", "chat", "--dry-run", "--skip-key-stat", "--max-budget-usd", "1.01", "--phase1-dir", str(p1_dir), "--output-dir", str(out_dir)],
+                "ERR_PHASE2_CANARY_BUDGET_CEILING",
+            ),
+            (
+                ["--phase2", "--phase2-canary", "--mode", "chat", "--dry-run", "--skip-key-stat", "--canary-rows-per-model", "6", "--phase1-dir", str(p1_dir), "--output-dir", str(out_dir)],
+                "ERR_CANARY_ROWS_LIMIT",
+            ),
+            (
+                ["--phase2", "--phase2-canary", "--mode", "chat", "--dry-run", "--skip-key-stat", "--max-budget-usd", "0.10", "--phase1-dir", str(p1_dir), "--output-dir", str(out_dir)],
+                "ERR_BUDGET_CAP_EXCEEDED",
+            ),
+            (
+                ["--phase2", "--phase2-canary", "--mode", "batch", "--dry-run", "--skip-key-stat", "--phase1-dir", str(p1_dir), "--output-dir", str(out_dir)],
+                "ERR_PHASE2_CANARY_CHAT_ONLY",
+            ),
+        ]
+        for argv_case, exp_code in neg_cases:
+            buf = StringIO()
+            try:
+                sys.stdout = buf
+                rc = W2.main(argv_case)
+            finally:
+                sys.stdout = old_stdout
+            obj = W2.parse_json_strict_text(buf.getvalue())
+            check(
+                rc == 1 and obj["error_code"] == exp_code,
+                f"T33_NEG_{exp_code}",
+                f"expected {exp_code} for {argv_case}, got rc={rc} {obj}",
+            )
+
+        # 2. Low-cost ember-only canary automatically selects <= $0.10 cap and passes dry-run.
+        ember_can_dir = td_path / "p2_ember_canary"
+        buf_ec = StringIO()
+        try:
+            sys.stdout = buf_ec
+            rc_ec = W2.main(
+                [
+                    "--phase2",
+                    "--phase2-canary",
+                    "--mode",
+                    "chat",
+                    "--only-shard",
+                    "track_b_p2_ember_pure_init_p1",
+                    "--dry-run",
+                    "--skip-key-stat",
+                    "--phase1-dir",
+                    str(p1_dir),
+                    "--output-dir",
+                    str(ember_can_dir),
+                ]
+            )
+        finally:
+            sys.stdout = old_stdout
+        rep_ec = W2.parse_json_strict_text(buf_ec.getvalue())
+        check(
+            rc_ec == 0
+            and rep_ec["plan"]["max_budget_usd"] == "0.100000"
+            and rep_ec["plan"]["total_selected_rows"] == 5
+            and Fraction(rep_ec["plan"]["pending_worst_case_usd_q"]) <= W2.PHASE2_CANARY_LOW_BUDGET_CAP_USD,
+            "T33_EMBER_CANARY_0P10",
+            f"ember canary default $0.10 cap check failed: {rep_ec}",
+        )
+
+        # 3. Real-time cumulative spend tracker abort BEFORE crossing $58.00 hard ceiling (loopback mock, $0 real spend).
+        rt_dir = td_path / "p2_realtime_abort"
+        spec_spark = (
+            W2.BatchSpec(
+                batch_key="track_b_p2_spark_rt_ceiling",
+                track="track_b",
+                model="muse-spark-1.3",
+                reasoning_effort="low",
+                max_completion_tokens=6144,
+                count=3,
+                purpose_summary="Phase-2 realtime $58 ceiling abort control",
+                seed_offset=9100,
+                track_b_mode="lean",
+                phase=2,
+                pillar="pure_init_math",
+            ),
+        )
+        W2.run_dry_run(
+            specs=spec_spark,
+            output_dir=rt_dir,
+            key_path=td_path / "unused.txt",
+            skip_key_stat=True,
+            max_budget_usd=W2.PHASE2_HARD_BUDGET_CEILING_USD,
+            track_a_cap_usd=W2.PHASE2_DEFAULT_TRACK_A_CAP_USD,
+            track_b_cap_usd=W2.PHASE2_DEFAULT_TRACK_B_CAP_USD,
+            phase2_mode=True,
+            phase1_dir=p1_dir,
+            require_phase1_disk=True,
+        )
+        # Pre-seed durable state.json with $57.96 already spent in a prior Phase-2 sibling shard
+        # so 1 spark row (~$0.0277 wc, ~$0.0150 actual -> ~$57.9750) fits <= $58.00,
+        # while row 2 (~$57.9750 + ~$0.0277 = ~$58.0027 > $58.00) MUST halt fail-closed with 0 HTTP!
+        prior_spent = Fraction(5796, 100)
+        seeded_state = {
+            "schema_version": W2.SCHEMA_VERSION,
+            "batches": {},
+            "chat": {
+                "ambiguous_spend_usd_q": "0/1",
+                "ambiguous_spend_by_track_q": {"track_a": "0/1", "track_b": "0/1"},
+                "ambiguous_rows": {},
+                "canary_passed_models": {
+                    "muse-ember-1.0": {
+                        "shard_name": "track_b_p2_ember_can_seed",
+                        "model": "muse-ember-1.0",
+                        "reasoning_effort": "low",
+                        "max_completion_tokens": 6144,
+                        "rows_checked": 5,
+                        "valid_json_count": 5,
+                        "finish_reason_length_count": 0,
+                        "empty_content_count": 0,
+                        "http_fatal_error_count": 0,
+                        "accepted_unique_count": 5,
+                        "passed": True,
+                        "reason_code": "OK",
+                    },
+                    "muse-spark-1.3": {
+                        "shard_name": "track_b_p2_prior_spent_sibling",
+                        "model": "muse-spark-1.3",
+                        "reasoning_effort": "low",
+                        "max_completion_tokens": 6144,
+                        "rows_checked": 5,
+                        "valid_json_count": 5,
+                        "finish_reason_length_count": 0,
+                        "empty_content_count": 0,
+                        "http_fatal_error_count": 0,
+                        "accepted_unique_count": 5,
+                        "passed": True,
+                        "reason_code": "OK",
+                    },
+                    "muse-wonder-1.0": {
+                        "shard_name": "track_b_p2_wonder_can_seed",
+                        "model": "muse-wonder-1.0",
+                        "reasoning_effort": "low",
+                        "max_completion_tokens": 6144,
+                        "rows_checked": 5,
+                        "valid_json_count": 5,
+                        "finish_reason_length_count": 0,
+                        "empty_content_count": 0,
+                        "http_fatal_error_count": 0,
+                        "accepted_unique_count": 5,
+                        "passed": True,
+                        "reason_code": "OK",
+                    },
+                },
+                "shards": {
+                    "track_b_p2_ember_can_seed": {
+                        "shard_name": "track_b_p2_ember_can_seed",
+                        "track": "track_b",
+                        "model": "muse-ember-1.0",
+                        "status": "partial_canary",
+                        "total_shard_rows": 100,
+                        "completed_count": 5,
+                        "ambiguous_count": 0,
+                        "actual_usage_usd_q": "0/1",
+                        "actual_prompt_tokens": 0,
+                        "actual_completion_tokens": 0,
+                        "usage_fallback_count": 0,
+                        "input_sha256": "0" * 64,
+                    },
+                    "track_b_p2_wonder_can_seed": {
+                        "shard_name": "track_b_p2_wonder_can_seed",
+                        "track": "track_b",
+                        "model": "muse-wonder-1.0",
+                        "status": "partial_canary",
+                        "total_shard_rows": 80,
+                        "completed_count": 5,
+                        "ambiguous_count": 0,
+                        "actual_usage_usd_q": "0/1",
+                        "actual_prompt_tokens": 0,
+                        "actual_completion_tokens": 0,
+                        "usage_fallback_count": 0,
+                        "input_sha256": "0" * 64,
+                    },
+                    "track_b_p2_prior_spent_sibling": {
+                        "shard_name": "track_b_p2_prior_spent_sibling",
+                        "track": "track_b",
+                        "model": "muse-spark-1.3",
+                        "status": "verified_lean_kernel",
+                        "total_shard_rows": 100,
+                        "completed_count": 100,
+                        "ambiguous_count": 0,
+                        "actual_usage_usd_q": W2._fraction_q(prior_spent),
+                        "actual_prompt_tokens": 60000,
+                        "actual_completion_tokens": 300000,
+                        "usage_fallback_count": 0,
+                        "input_sha256": "0" * 64,
+                    },
+                },
+            },
+        }
+        W2.save_json_pretty_lf(rt_dir / "state.json", seeded_state, mode=0o600)
+
+        http_calls = 0
+
+        def _rt_handler(method: str, path: str, hdrs: dict[str, str], raw_body: bytes) -> tuple[int, dict[str, str], bytes]:
+            nonlocal http_calls
+            http_calls += 1
+            rid = _extract_record_id_from_chat_body(raw_body)
+            lean_rec = {
+                "record_id": rid,
+                "kind": "lean4_pure_init",
+                "domain": "p2_monoid_ring_identities",
+                "difficulty": "intermediate",
+                "problem_statement": f"Prove Nat add assoc for {rid}.",
+                "reasoning_trace": "Apply omega directly.",
+                "lean4_code": f"theorem w2p2_rt_{http_calls}_main (a b c : Nat) : (a + b) + c = a + (b + c) := by omega\n",
+                "final_answer": "Proven by omega.",
+                "target_theorems": [f"w2p2_rt_{http_calls}_main"],
+            }
+            resp = {
+                "id": f"chatcmpl_p2_rt_{http_calls}",
+                "model": "muse-spark-1.3",
+                "choices": [{"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": json.dumps(lean_rec, sort_keys=True)}}],
+                "usage": {"prompt_tokens": 600, "completion_tokens": 3350},
+            }
+            return 200, {"Content-Type": "application/json", "x-request-id": f"req_p2_rt_{http_calls}"}, W2.canonical_json_bytes(resp)
+
+        fake_key = W2.META_KEY_PREFIX + "synthetic_p2_budget_ceiling_key"
+        with _LocalMockChatServer(_rt_handler) as srv:
+            client = W2.MetaBatchHTTPClient(
+                fake_key,
+                base_url=srv.base_url,
+                backoff_base_sec=0.0,
+                allow_insecure_loopback_for_tests=True,
+            )
+            rt_res = W2.execute_live_chat(
+                client=client,
+                specs=spec_spark,
+                output_dir=rt_dir,
+                max_budget_usd=W2.PHASE2_HARD_BUDGET_CEILING_USD,
+                track_a_cap_usd=W2.PHASE2_DEFAULT_TRACK_A_CAP_USD,
+                track_b_cap_usd=W2.PHASE2_DEFAULT_TRACK_B_CAP_USD,
+                concurrency=1,
+                run_live_lean=False,
+                run_leanchecker=False,
+                phase2_mode=True,
+                phase1_dir=p1_dir,
+                require_phase1_disk=True,
+            )
+
+        cum_q = Fraction(rt_res["actual_usage_summary"]["cumulative_spent_usd_q"])
+        st_mode = stat.S_IMODE(os.lstat(rt_dir / "state.json").st_mode)
+        check(
+            http_calls == 1
+            and rt_res["budget_halted"] is True
+            and rt_res["verification_status"] == "halted_budget"
+            and rt_res["overall_pass"] is False
+            and rt_res["rows_dispatched_this_run"] == 1
+            and rt_res["rows_completed_this_run"] == 1
+            and cum_q <= W2.PHASE2_HARD_BUDGET_CEILING_USD
+            and any(f.get("reason_code") == "ERR_CHAT_BUDGET_CAP_HALT" for f in rt_res["failures"])
+            and st_mode == 0o600,
+            "T33_REALTIME_58_ABORT",
+            f"real-time $58 abort mismatch: calls={http_calls}, cum={cum_q}, res={rt_res}",
+        )
+
+    return {
+        "static_neg_controls_blocked": len(neg_cases),
+        "ember_canary_default_cap_usd": rep_ec["plan"]["max_budget_usd"],
+        "realtime_dispatched_before_58_halt": http_calls,
+        "realtime_cumulative_usd": rt_res["actual_usage_summary"]["cumulative_spent_usd"],
+        "budget_halted": True,
+    }
+
+
+def test_34_phase2_canary_quality_gate_pass_and_reject() -> dict[str, Any]:
+    """Phase-2 --phase2-canary across all 3 model families: length>20%, JSON<80%, HTTP 400 reject, and 3-family pass."""
+    p2_can_specs = (
+        W2.BatchSpec(
+            batch_key="track_b_p2_wonder_can_t34",
+            track="track_b",
+            model="muse-wonder-1.0",
+            reasoning_effort="low",
+            max_completion_tokens=6144,
+            count=8,
+            purpose_summary="Phase-2 canary wonder fixture",
+            seed_offset=9200,
+            track_b_mode="lean",
+            phase=2,
+            pillar="all_five_pillars",
+        ),
+        W2.BatchSpec(
+            batch_key="track_b_p2_spark_can_t34",
+            track="track_b",
+            model="muse-spark-1.3",
+            reasoning_effort="low",
+            max_completion_tokens=6144,
+            count=8,
+            purpose_summary="Phase-2 canary spark fixture",
+            seed_offset=9220,
+            track_b_mode="lean",
+            phase=2,
+            pillar="pure_init_math",
+        ),
+        W2.BatchSpec(
+            batch_key="track_b_p2_ember_can_t34_a",
+            track="track_b",
+            model="muse-ember-1.0",
+            reasoning_effort="low",
+            max_completion_tokens=6144,
+            count=8,
+            purpose_summary="Phase-2 canary ember fixture A",
+            seed_offset=9240,
+            track_b_mode="lean",
+            phase=2,
+            pillar="flow_lp_packed24",
+        ),
+        # Second ember shard verifies _slice_chat_rows_per_model selects ONLY 1 representative shard per model family.
+        W2.BatchSpec(
+            batch_key="track_b_p2_ember_can_t34_b",
+            track="track_b",
+            model="muse-ember-1.0",
+            reasoning_effort="low",
+            max_completion_tokens=6144,
+            count=8,
+            purpose_summary="Phase-2 canary ember fixture B",
+            seed_offset=9260,
+            track_b_mode="lean",
+            phase=2,
+            pillar="hbri_platos_key",
+        ),
+    )
+
+    # Pure unit test of HTTP fatal error rejection in evaluate_canary_quality_gate.
+    g_http_err = W2.evaluate_canary_quality_gate(
+        {"valid_json_count": 5, "finish_reason_length_count": 0, "empty_content_count": 0},
+        total_rows=5,
+        http_fatal_error_count=1,
+    )
+    check(
+        g_http_err["passed"] is False
+        and g_http_err["reason_code"] == "ERR_CANARY_QUALITY_GATE"
+        and g_http_err["http_fatal_error_count"] == 1,
+        "T34_GATE_HTTP_FATAL",
+        f"expected HTTP fatal rejection: {g_http_err}",
+    )
+
+    fake_key = W2.META_KEY_PREFIX + "synthetic_p2_canary_3family_key"
+
+    def _run_p2_canary(scenario: str) -> tuple[dict[str, Any], int, int]:
+        with tempfile.TemporaryDirectory(prefix=f"w2_t34_{scenario}_") as td:
+            td_path = Path(td)
+            p1_dir = td_path / "p1_staged"
+            out_dir = td_path / "p2_staged"
+            W2.run_dry_run(
+                specs=W2.ALL_BATCH_SPECS,
+                output_dir=p1_dir,
+                key_path=td_path / "unused.txt",
+                skip_key_stat=True,
+                max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+                track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+                track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+            )
+            W2.run_dry_run(
+                specs=p2_can_specs,
+                output_dir=out_dir,
+                key_path=td_path / "unused.txt",
+                skip_key_stat=True,
+                max_budget_usd=W2.PHASE2_HARD_BUDGET_CEILING_USD,
+                track_a_cap_usd=W2.PHASE2_DEFAULT_TRACK_A_CAP_USD,
+                track_b_cap_usd=W2.PHASE2_DEFAULT_TRACK_B_CAP_USD,
+                phase2_mode=True,
+                phase1_dir=p1_dir,
+                require_phase1_disk=True,
+            )
+
+            call_cnt = 0
+
+            def _handler(method: str, path: str, hdrs: dict[str, str], raw_body: bytes) -> tuple[int, dict[str, str], bytes]:
+                nonlocal call_cnt
+                call_cnt += 1
+                req_obj = W2.parse_json_strict_text(raw_body.decode("utf-8"))
+                model = str(req_obj["model"])
+                rid = _extract_record_id_from_chat_body(raw_body)
+                g_num = int(rid.split(":", 1)[1])
+                local_i = g_num % 20
+                if scenario == "reject_http_400" and model == "muse-wonder-1.0" and local_i == 0:
+                    return 400, {"Content-Type": "application/json"}, b'{"error":{"message":"bad param"}}'
+                lean_obj = {
+                    "record_id": rid,
+                    "kind": "lean4_pure_init",
+                    "domain": "p2_monoid_ring_identities",
+                    "difficulty": "foundation",
+                    "problem_statement": f"Prove Nat addition congruence #{g_num}.",
+                    "reasoning_trace": "Direct omega proof.",
+                    "lean4_code": f"theorem w2p2_can_{g_num}_main (a : Nat) : a + {local_i + 1} = {local_i + 1} + a := by omega\n",
+                    "final_answer": f"Proven for #{g_num}.",
+                    "target_theorems": [f"w2p2_can_{g_num}_main"],
+                }
+                good_str = json.dumps(lean_obj, sort_keys=True)
+                choice = {"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": good_str}}
+                if scenario == "reject_length_gt20" and model == "muse-spark-1.3" and local_i in (0, 1):
+                    choice = {"index": 0, "finish_reason": "length", "message": {"role": "assistant", "content": good_str[:40]}}
+                elif scenario == "reject_json_lt80" and model == "muse-ember-1.0" and local_i in (0, 1):
+                    choice = {"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": "{not valid json"}}
+                elif scenario == "pass_all_3_families" and model == "muse-spark-1.3" and local_i == 0:
+                    # Exactly 1/5 (20%) length truncation + 4/5 (80%) valid JSON -> boundary PASS.
+                    choice = {"index": 0, "finish_reason": "length", "message": {"role": "assistant", "content": None}}
+                resp_obj = {
+                    "id": f"chatcmpl_t34_{scenario}_{g_num}",
+                    "model": model,
+                    "choices": [choice],
+                    "usage": {"prompt_tokens": 500, "completion_tokens": 1200},
+                }
+                return 200, {"Content-Type": "application/json", "x-request-id": f"req_t34_{g_num}"}, W2.canonical_json_bytes(resp_obj)
+
+            key_file = td_path / "key.txt"
+            key_file.write_text(fake_key + "\n", encoding="utf-8")
+            os.chmod(key_file, 0o600)
+
+            with _LocalMockChatServer(_handler) as srv:
+                orig_cls = W2.MetaBatchHTTPClient
+                orig_select = W2.select_specs
+
+                def _patched_client(api_key: str, **kw: Any) -> Any:
+                    kw["base_url"] = srv.base_url
+                    kw["backoff_base_sec"] = 0.0
+                    kw["allow_insecure_loopback_for_tests"] = True
+                    return orig_cls(api_key, **kw)
+
+                old_stdout = sys.stdout
+                buf = StringIO()
+                try:
+                    W2.MetaBatchHTTPClient = _patched_client  # type: ignore[assignment]
+                    W2.select_specs = lambda track_arg, *, only_shard=None, phase=1: p2_can_specs  # type: ignore[assignment]
+                    sys.stdout = buf
+                    rc = W2.main(
+                        [
+                            "--phase2",
+                            "--phase2-canary",
+                            "--mode",
+                            "chat",
+                            "--live",
+                            "--confirm-live-spend",
+                            "--concurrency",
+                            "1",
+                            "--key-path",
+                            str(key_file),
+                            "--phase1-dir",
+                            str(p1_dir),
+                            "--output-dir",
+                            str(out_dir),
+                        ]
+                    )
+                finally:
+                    sys.stdout = old_stdout
+                    W2.MetaBatchHTTPClient = orig_cls  # type: ignore[assignment]
+                    W2.select_specs = orig_select  # type: ignore[assignment]
+            res = W2.parse_json_strict_text(buf.getvalue())
+            ver_dir = out_dir / "verified_outputs"
+            canon_files = list(ver_dir.iterdir()) if ver_dir.is_dir() else []
+            check(
+                len(canon_files) == 0,
+                f"T34_NO_CANON_{scenario}",
+                f"canary must never write canonical verified_outputs: {canon_files}",
+            )
+            if scenario == "pass_all_3_families":
+                for sname in ("track_b_p2_wonder_can_t34", "track_b_p2_spark_can_t34", "track_b_p2_ember_can_t34_a"):
+                    cpath = out_dir / "results_chat" / f"{sname}_canary_5_verified.jsonl"
+                    check(
+                        cpath.is_file() and stat.S_IMODE(os.lstat(cpath).st_mode) == 0o600,
+                        f"T34_CANARY_OUT_{sname}",
+                        f"missing/bad-mode canary output {cpath}",
+                    )
+            return res, rc, call_cnt
+
+    res_len, rc_len, calls_len = _run_p2_canary("reject_length_gt20")
+    check(
+        rc_len == 1
+        and res_len["overall_pass"] is False
+        and res_len["canary_quality_gate"]["passed"] is False
+        and res_len["canary_quality_gate"]["reason_code"] == "ERR_CANARY_QUALITY_GATE"
+        and calls_len == 15,
+        "T34_REJECT_LEN",
+        f"length>20% rejection mismatch: rc={rc_len} calls={calls_len} res={res_len}",
+    )
+
+    res_js, rc_js, calls_js = _run_p2_canary("reject_json_lt80")
+    check(
+        rc_js == 1
+        and res_js["overall_pass"] is False
+        and res_js["canary_quality_gate"]["passed"] is False
+        and res_js["canary_quality_gate"]["reason_code"] == "ERR_CANARY_QUALITY_GATE"
+        and calls_js == 15,
+        "T34_REJECT_JSON",
+        f"json<80% rejection mismatch: rc={rc_js} calls={calls_js} res={res_js}",
+    )
+
+    res_http, rc_http, calls_http = _run_p2_canary("reject_http_400")
+    check(
+        rc_http == 1
+        and res_http["overall_pass"] is False
+        and res_http["canary_quality_gate"]["passed"] is False
+        and res_http["canary_quality_gate"]["reason_code"] == "ERR_CANARY_QUALITY_GATE"
+        and res_http["canary_quality_gate"]["http_fatal_error_count"] == 1
+        and calls_http == 1,
+        "T34_REJECT_HTTP400",
+        f"HTTP 400 fatal rejection mismatch: rc={rc_http} calls={calls_http} res={res_http}",
+    )
+
+    res_ok, rc_ok, calls_ok = _run_p2_canary("pass_all_3_families")
+    cg_ok = res_ok["canary_quality_gate"]
+    check(
+        rc_ok == 0
+        and res_ok["overall_pass"] is True
+        and res_ok["verification_status"] == "partial_canary"
+        and res_ok["total_selected_rows"] == 15
+        and calls_ok == 15
+        and cg_ok["passed"] is True
+        and cg_ok["reason_code"] == "OK"
+        and cg_ok["http_fatal_error_count"] == 0
+        and cg_ok["valid_json_count"] == 14
+        and cg_ok["finish_reason_length_count"] == 1
+        and cg_ok["shards_checked"] == [
+            "track_b_p2_wonder_can_t34",
+            "track_b_p2_spark_can_t34",
+            "track_b_p2_ember_can_t34_a",
+        ],
+        "T34_PASS_3FAM",
+        f"3-family canary pass mismatch: rc={rc_ok} calls={calls_ok} res={res_ok}",
+    )
+
+    return {
+        "reject_length_gt20_rc": rc_len,
+        "reject_json_lt80_rc": rc_js,
+        "reject_http_400_rc": rc_http,
+        "reject_http_400_fatal_count": res_http["canary_quality_gate"]["http_fatal_error_count"],
+        "pass_3_family_rc": rc_ok,
+        "pass_3_family_rows": calls_ok,
+        "pass_3_family_shards": len(cg_ok["shards_checked"]),
+    }
+
+
+def test_35_phase2_offline_leanchecker_harvest_and_phase1_output_dedup(*, run_leanchecker: bool = True) -> dict[str, Any]:
+    """Phase-2 $0 offline leanchecker --fresh harvest across all 5 pillars + Phase-1 verified-output dedup."""
+    with tempfile.TemporaryDirectory(prefix="w2_t35_p2_offline_lean_") as td:
+        td_path = Path(td)
+        p1_dir = td_path / "p1_staged"
+        p2_dir = td_path / "p2_staged"
+        missing_key = td_path / "must_never_read_key.txt"
+
+        # Stage Phase-1 inputs + 1 pre-existing Phase-1 verified Lean output to verify cross-phase output dedup.
+        W2.run_dry_run(
+            specs=W2.ALL_BATCH_SPECS,
+            output_dir=p1_dir,
+            key_path=td_path / "unused.txt",
+            skip_key_stat=True,
+            max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+            track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+            track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+        )
+        p1_dup_rec = {
+            "record_id": "track_b_ember_lean_p1:0612",
+            "kind": "lean4_pure_init",
+            "domain": "nat_inductive_arithmetic",
+            "difficulty": "foundation",
+            "problem_statement": "Prove Nat zero right identity duplicate sentinel.",
+            "reasoning_trace": "By omega.",
+            "lean4_code": "theorem w2_p1_dup_sentinel (n : Nat) : n + 2 = 2 + n := by omega\n",
+            "final_answer": "Proven.",
+            "target_theorems": ["w2_p1_dup_sentinel"],
+        }
+        W2.write_lf_file_atomic(
+            p1_dir / "verified_outputs" / "track_b_ember_lean_p1_verified.jsonl",
+            W2.canonical_json_bytes(p1_dup_rec),
+        )
+
+        # Stage a 6-row Phase-2 shard (5 distinct pillar Lean 4.36.0 proofs + 1 duplicate of Phase-1 output).
+        spec_p2_off = (
+            W2.BatchSpec(
+                batch_key="track_b_p2_offline_five_pillars",
+                track="track_b",
+                model="muse-ember-1.0",
+                reasoning_effort="low",
+                max_completion_tokens=6144,
+                count=6,
+                purpose_summary="Phase-2 offline 5-pillar leanchecker harvest fixture",
+                seed_offset=9300,
+                track_b_mode="lean",
+                phase=2,
+                pillar="all_five_pillars",
+            ),
+        )
+        W2.run_dry_run(
+            specs=spec_p2_off,
+            output_dir=p2_dir,
+            key_path=td_path / "unused.txt",
+            skip_key_stat=True,
+            max_budget_usd=W2.PHASE2_HARD_BUDGET_CEILING_USD,
+            track_a_cap_usd=W2.PHASE2_DEFAULT_TRACK_A_CAP_USD,
+            track_b_cap_usd=W2.PHASE2_DEFAULT_TRACK_B_CAP_USD,
+            phase2_mode=True,
+            phase1_dir=p1_dir,
+            require_phase1_disk=True,
+        )
+
+        staged_rows, in_sha = W2.load_staged_chat_shard_rows(
+            p2_dir / "inputs" / "track_b_p2_offline_five_pillars.jsonl",
+            shard_name="track_b_p2_offline_five_pillars",
+            expected_track="track_b",
+            expected_model="muse-ember-1.0",
+            expected_reasoning_effort="low",
+            expected_max_completion_tokens=6144,
+        )
+
+        five_pillar_payloads = [
+            {
+                "record_id": staged_rows[0].custom_id,
+                "kind": "lean4_pure_init",
+                "domain": "p2_monoid_ring_identities",
+                "difficulty": "foundation",
+                "problem_statement": "Prove associativity of Nat addition (Pillar 1).",
+                "reasoning_trace": "Linear arithmetic over Nat closes by omega.",
+                "lean4_code": "theorem w2p2_monoid_09300_main (a b c : Nat) : (a + b) + c = a + (b + c) := by\n  omega\n",
+                "final_answer": "Proven zero-axiom.",
+                "target_theorems": ["w2p2_monoid_09300_main"],
+            },
+            {
+                "record_id": staged_rows[1].custom_id,
+                "kind": "lean4_pure_init",
+                "domain": "p2_csr_sparse_invariants",
+                "difficulty": "foundation",
+                "problem_statement": "Prove sparse dot-product linearity (Pillar 2 HBRI/CSR).",
+                "reasoning_trace": "Expand definition and apply Int.mul_add.",
+                "lean4_code": "def w2p2_csr_dot (w x y : Int) : Int := w * x + w * y\ntheorem w2p2_csr_09301_main (w x y : Int) : w2p2_csr_dot w x y = w * (x + y) := by\n  simp [w2p2_csr_dot, Int.mul_add]\n",
+                "final_answer": "Proven zero-axiom.",
+                "target_theorems": ["w2p2_csr_09301_main"],
+            },
+            {
+                "record_id": staged_rows[2].custom_id,
+                "kind": "lean4_pure_init",
+                "domain": "p2_packed24_ternary_bij",
+                "difficulty": "foundation",
+                "problem_statement": "Prove balanced ternary Trit encode/decode roundtrip (Pillar 3 Packed24).",
+                "reasoning_trace": "Case split on the three Trit constructors and close by rfl.",
+                "lean4_code": (
+                    "inductive Trit where\n  | neg\n  | zero\n  | pos\n  deriving DecidableEq\n"
+                    "def tritEnc : Trit -> Nat\n  | .neg => 0\n  | .zero => 1\n  | .pos => 2\n"
+                    "def tritDec : Nat -> Trit\n  | 0 => .neg\n  | 1 => .zero\n  | _ => .pos\n"
+                    "theorem w2p2_packed24_09302_main (t : Trit) : tritDec (tritEnc t) = t := by\n  cases t <;> rfl\n"
+                ),
+                "final_answer": "Proven zero-axiom bijection.",
+                "target_theorems": ["w2p2_packed24_09302_main"],
+            },
+            {
+                "record_id": staged_rows[3].custom_id,
+                "kind": "lean4_pure_init",
+                "domain": "p2_markov_dissip_g1_g4",
+                "difficulty": "foundation",
+                "problem_statement": "Prove detailed balance implies zero net Markov current (Pillar 4 G1..G4).",
+                "reasoning_trace": "Substitute detailed balance identity into netCurrent.",
+                "lean4_code": (
+                    "def netCurrent (piA wAB piB wBA : Int) : Int := piA * wAB - piB * wBA\n"
+                    "theorem w2p2_markov_09303_main (piA wAB piB wBA : Int) (h : piA * wAB = piB * wBA) :\n"
+                    "    netCurrent piA wAB piB wBA = 0 := by\n  simp [netCurrent, h]\n"
+                ),
+                "final_answer": "Proven detailed-balance zero-current.",
+                "target_theorems": ["w2p2_markov_09303_main"],
+            },
+            {
+                "record_id": staged_rows[4].custom_id,
+                "kind": "lean4_pure_init",
+                "domain": "p2_counterex_negation",
+                "difficulty": "foundation",
+                "problem_statement": "Falsify forall n, n < n*n via counterexample n=1 and prove repaired bound n>=2 (Pillar 5).",
+                "reasoning_trace": "Instantiate n=1 for contradiction, then prove repaired inequality via Nat.mul_lt_mul_of_pos_left.",
+                "lean4_code": (
+                    "theorem w2p2_falsify_09304_main : ¬ (∀ n : Nat, n < n * n) := by\n"
+                    "  intro h\n  have h1 := h 1\n  omega\n\n"
+                    "theorem w2p2_falsify_09304_aux_repair (n : Nat) (hn : 2 ≤ n) : n < n * n := by\n"
+                    "  have h2 : n * 1 < n * n := Nat.mul_lt_mul_of_pos_left (by omega) (by omega)\n"
+                    "  simpa using h2\n"
+                ),
+                "final_answer": "Counterexample n=1 and repaired theorem verified.",
+                "target_theorems": ["w2p2_falsify_09304_main", "w2p2_falsify_09304_aux_repair"],
+            },
+            # Row 5: Deliberate content duplicate of Phase-1 verified record (different record_id).
+            {
+                "record_id": staged_rows[5].custom_id,
+                "kind": "lean4_pure_init",
+                "domain": "nat_inductive_arithmetic",
+                "difficulty": "foundation",
+                "problem_statement": "Prove Nat zero right identity duplicate sentinel.",
+                "reasoning_trace": "Duplicate content of Phase-1 verified output.",
+                "lean4_code": "theorem w2_p1_dup_sentinel (n : Nat) : n + 2 = 2 + n := by omega\n",
+                "final_answer": "Proven.",
+                "target_theorems": ["w2_p1_dup_sentinel"],
+            },
+        ]
+
+        res_dir = p2_dir / "results_chat"
+        completed_map: dict[str, Any] = {}
+        jsonl_chunks: list[bytes] = []
+        for row, rec_obj in zip(staged_rows, five_pillar_payloads):
+            resp_body = {
+                "id": f"chatcmpl_p2_off_{row.row_index}",
+                "model": "muse-ember-1.0",
+                "choices": [{"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": json.dumps(rec_obj, sort_keys=True)}}],
+                "usage": {"prompt_tokens": 550, "completion_tokens": 1100},
+            }
+            eff_cost, missing_fb, p_tok, c_tok = W2._reconcile_chat_usage_cost(row, resp_body)
+            env_line = W2.canonical_json_bytes(
+                {
+                    "custom_id": row.custom_id,
+                    "error": None,
+                    "response": {"body": resp_body, "request_id": f"req_p2_off_{row.row_index}", "status_code": 200},
+                    "row_index": row.row_index,
+                    "shard_name": row.shard_name,
+                }
+            )
+            jsonl_chunks.append(env_line)
+            rk = W2.make_chat_row_key(row.shard_name, row.row_index, row.custom_id)
+            completed_map[rk] = {
+                "shard_name": row.shard_name,
+                "row_index": row.row_index,
+                "custom_id": row.custom_id,
+                "track": row.track,
+                "model": row.model,
+                "body_sha256": row.body_sha256,
+                "worst_case_usd_q": W2._fraction_q(row.worst_case_usd),
+                "actual_usage_usd_q": W2._fraction_q(eff_cost),
+                "usage_missing_fallback": missing_fb,
+                "prompt_tokens": p_tok,
+                "completion_tokens": c_tok,
+                "retries": 0,
+                "request_id": f"req_p2_off_{row.row_index}",
+                "response_sha256": W2.sha256_bytes(env_line),
+            }
+        W2.write_lf_file_atomic(res_dir / "track_b_p2_offline_five_pillars.jsonl", b"".join(jsonl_chunks), mode=0o600)
+        led_obj = {
+            "schema_version": W2.CHAT_LEDGER_SCHEMA_VERSION,
+            "shard_name": "track_b_p2_offline_five_pillars",
+            "track": "track_b",
+            "model": "muse-ember-1.0",
+            "input_sha256": in_sha,
+            "total_shard_rows": 6,
+            "completed_rows": completed_map,
+            "ambiguous_rows": {},
+        }
+        W2.write_lf_file_atomic(
+            res_dir / "track_b_p2_offline_five_pillars.ledger.json",
+            W2.canonical_json_bytes(led_obj),
+            mode=0o600,
+        )
+
+        if run_leanchecker:
+            orig_select = W2.select_specs
+            old_stdout = sys.stdout
+            buf = StringIO()
+            try:
+                W2.select_specs = lambda track_arg, *, only_shard=None, phase=1: spec_p2_off  # type: ignore[assignment]
+                sys.stdout = buf
+                rc_off = W2.main(
+                    [
+                        "--phase2",
+                        "--mode",
+                        "chat",
+                        "--verify-chat-offline",
+                        "--run-live-lean",
+                        "--key-path",
+                        str(missing_key),
+                        "--phase1-dir",
+                        str(p1_dir),
+                        "--output-dir",
+                        str(p2_dir),
+                    ]
+                )
+            finally:
+                sys.stdout = old_stdout
+                W2.select_specs = orig_select  # type: ignore[assignment]
+            off_res = W2.parse_json_strict_text(buf.getvalue())
+            check(rc_off == 0, "T35_P2_OFFLINE_RC0", f"Phase-2 offline CLI verify failed: rc={rc_off} {off_res}")
+        else:
+            off_res = W2.execute_live_chat(
+                client=None,
+                specs=spec_p2_off,
+                output_dir=p2_dir,
+                max_budget_usd=W2.PHASE2_HARD_BUDGET_CEILING_USD,
+                track_a_cap_usd=W2.PHASE2_DEFAULT_TRACK_A_CAP_USD,
+                track_b_cap_usd=W2.PHASE2_DEFAULT_TRACK_B_CAP_USD,
+                run_live_lean=True,
+                run_leanchecker=False,
+                offline_verify_only=True,
+                phase2_mode=True,
+                phase1_dir=p1_dir,
+                require_phase1_disk=True,
+            )
+
+        exp_status = "verified_lean_kernel" if run_leanchecker else "verified_lean_axioms_only"
+        vs = off_res["shards"][0]["verification_summary"]
+        ver_path = p2_dir / "verified_outputs" / "track_b_p2_offline_five_pillars_verified.jsonl"
+        ver_lines = W2.read_regular_file_bytes(ver_path).decode("utf-8").splitlines()
+        st_mode = stat.S_IMODE(os.lstat(p2_dir / "state.json").st_mode)
+        check(
+            off_res["phase"] == 2
+            and off_res["mode"] == "verify_chat_offline"
+            and off_res["network_calls"] == 0
+            and off_res["live_spend_usd"] == "0.000000"
+            and off_res["rows_dispatched_this_run"] == 0
+            and off_res["overall_pass"] is True
+            and off_res["verified_all"] is True
+            and off_res["phase1_dedup_audit"]["phase1_phase2_overlap_count"] == 0
+            and off_res["shards"][0]["status"] == exp_status
+            and vs["accepted_unique_count"] == 5
+            and vs["duplicate_count"] == 1
+            and len(ver_lines) == 5
+            and st_mode == 0o600,
+            "T35_P2_OFFLINE_VERIFY",
+            f"Phase-2 offline Lean verify mismatch: {off_res}",
+        )
+
+    return {
+        "phase2_offline_zero_http_zero_spend": True,
+        "five_pillars_lean_verified": vs["accepted_unique_count"],
+        "phase1_duplicate_output_dropped": vs["duplicate_count"],
+        "leanchecker_fresh_ran": run_leanchecker,
+    }
+
+
+def _make_valid_3family_canary_state_seed() -> dict[str, Any]:
+    """Build a valid state.json with passing low@6144 canary receipts for all 3 Phase-2 model families."""
+    shards: dict[str, Any] = {}
+    passed_models: dict[str, Any] = {}
+    for model_name, sname in (
+        ("muse-ember-1.0", "track_b_p2_ember_can_seed"),
+        ("muse-spark-1.3", "track_b_p2_spark_can_seed"),
+        ("muse-wonder-1.0", "track_b_p2_wonder_can_seed"),
+    ):
+        passed_models[model_name] = {
+            "shard_name": sname,
+            "model": model_name,
+            "reasoning_effort": "low",
+            "max_completion_tokens": 6144,
+            "rows_checked": 5,
+            "valid_json_count": 5,
+            "finish_reason_length_count": 0,
+            "empty_content_count": 0,
+            "http_fatal_error_count": 0,
+            "accepted_unique_count": 5,
+            "passed": True,
+            "reason_code": "OK",
+        }
+        shards[sname] = {
+            "shard_name": sname,
+            "track": "track_b",
+            "model": model_name,
+            "status": "partial_canary",
+            "total_shard_rows": 80,
+            "completed_count": 5,
+            "ambiguous_count": 0,
+            "actual_usage_usd_q": "0/1",
+            "actual_prompt_tokens": 0,
+            "actual_completion_tokens": 0,
+            "usage_fallback_count": 0,
+            "input_sha256": "0" * 64,
+        }
+    return {
+        "schema_version": W2.SCHEMA_VERSION,
+        "batches": {},
+        "chat": {
+            "ambiguous_spend_usd_q": "0/1",
+            "ambiguous_spend_by_track_q": {"track_a": "0/1", "track_b": "0/1"},
+            "ambiguous_rows": {},
+            "canary_passed_models": passed_models,
+            "shards": shards,
+        },
+    }
+
+
+def test_36_p1_1_batch_mode_phase1_output_dedup_and_canary_gate(*, run_leanchecker: bool = True) -> dict[str, Any]:
+    """R2 P1-1 regression: default --phase2 --mode batch blocks without 3-family canary AND enforces Phase-1 verified_outputs dedup."""
+    with tempfile.TemporaryDirectory(prefix="w2_t36_p1_1_batch_") as td:
+        td_path = Path(td)
+        p1_dir = td_path / "p1_staged"
+        p2_dir = td_path / "p2_staged"
+        missing_key = td_path / "must_not_touch_key.txt"
+
+        # Stage Phase-1 + one verified Phase-1 Lean output sentinel.
+        W2.run_dry_run(
+            specs=W2.ALL_BATCH_SPECS,
+            output_dir=p1_dir,
+            key_path=td_path / "unused.txt",
+            skip_key_stat=True,
+            max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+            track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+            track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+        )
+        p1_dup_rec = {
+            "record_id": "track_b_ember_lean_p1:0777",
+            "kind": "lean4_pure_init",
+            "domain": "nat_inductive_arithmetic",
+            "difficulty": "foundation",
+            "problem_statement": "Prove shifted Nat commutativity sentinel for P1-1 batch dedup.",
+            "reasoning_trace": "By omega.",
+            "lean4_code": "theorem w2_p1_batch_dup_sentinel (n : Nat) : n + 3 = 3 + n := by omega\n",
+            "final_answer": "Proven.",
+            "target_theorems": ["w2_p1_batch_dup_sentinel"],
+        }
+        W2.write_lf_file_atomic(
+            p1_dir / "verified_outputs" / "track_b_ember_lean_p1_verified.jsonl",
+            W2.canonical_json_bytes(p1_dup_rec),
+        )
+
+        spec_b = (
+            W2.BatchSpec(
+                batch_key="track_b_p2_batch_dedup_t36",
+                track="track_b",
+                model="muse-ember-1.0",
+                reasoning_effort="low",
+                max_completion_tokens=6144,
+                count=4,
+                purpose_summary="P1-1 batch-mode Phase-1 output dedup + canary gate fixture",
+                seed_offset=9400,
+                track_b_mode="lean",
+                phase=2,
+                pillar="pure_init_math",
+            ),
+        )
+
+        # 1. CLI default --phase2 --live --confirm-live-spend (mode defaults to 'batch') MUST block BEFORE reading key!
+        old_stdout = sys.stdout
+        buf_cli = StringIO()
+        try:
+            sys.stdout = buf_cli
+            rc_cli = W2.main(
+                [
+                    "--phase2",
+                    "--live",
+                    "--confirm-live-spend",
+                    "--only-shard",
+                    "track_b_p2_ember_pure_init_p1",
+                    "--key-path",
+                    str(missing_key),
+                    "--phase1-dir",
+                    str(p1_dir),
+                    "--output-dir",
+                    str(p2_dir),
+                ]
+            )
+        finally:
+            sys.stdout = old_stdout
+        cli_obj = W2.parse_json_strict_text(buf_cli.getvalue())
+        check(
+            rc_cli == 1 and cli_obj["error_code"] == "ERR_PHASE2_CANARY_REQUIRED",
+            "T36_CLI_BATCH_CANARY_GATE",
+            f"default --phase2 --mode batch must require 3-family canary before key read: rc={rc_cli} {cli_obj}",
+        )
+
+        # 2. Direct execute_live_batches(..., phase2_mode=True) without canary receipt MUST fail closed with 0 HTTP!
+        http_calls = [0]
+
+        def _guard_transport(m: str, u: str, h: dict[str, str], b: bytes | None, t: int) -> Any:
+            http_calls[0] += 1
+            raise R5CheckError(f"T36_ZERO_HTTP_VIOLATED: {m} {u}")
+
+        guard_client = W2.MetaBatchHTTPClient(
+            W2.META_KEY_PREFIX + "synthetic_t36_guard",
+            transport=_guard_transport,
+            backoff_base_sec=0.0,
+        )
+        expect_wave2_error(
+            lambda: W2.execute_live_batches(
+                client=guard_client,
+                specs=spec_b,
+                output_dir=p2_dir,
+                max_budget_usd=W2.PHASE2_HARD_BUDGET_CEILING_USD,
+                track_a_cap_usd=W2.PHASE2_DEFAULT_TRACK_A_CAP_USD,
+                track_b_cap_usd=W2.PHASE2_DEFAULT_TRACK_B_CAP_USD,
+                poll_batches=True,
+                poll_interval_sec=0,
+                max_polls=1,
+                phase2_mode=True,
+                phase1_dir=p1_dir,
+                require_phase1_disk=True,
+            ),
+            W2.SecurityGuardError,
+            "ERR_PHASE2_CANARY_REQUIRED",
+            "t36_direct_batch_canary_gate",
+        )
+        check(http_calls[0] == 0, "T36_ZERO_HTTP", f"expected 0 HTTP calls, got {http_calls[0]}")
+
+        # 3. With valid 3-family canary receipt in state.json, execute_live_batches(poll_batches=True) MUST drop
+        #    Phase-1 verified_outputs duplicates (duplicate_count == 1) and run live leanchecker --fresh!
+        W2.save_json_pretty_lf(p2_dir / "state.json", _make_valid_3family_canary_state_seed(), mode=0o600)
+        staged_reqs = W2.generate_batch_requests(spec_b[0])
+        batch_recs = [
+            {
+                "record_id": staged_reqs[0]["custom_id"],
+                "kind": "lean4_pure_init",
+                "domain": "p2_monoid_ring_identities",
+                "difficulty": "foundation",
+                "problem_statement": "Prove Nat add associativity (t36 row 0).",
+                "reasoning_trace": "Direct omega.",
+                "lean4_code": "theorem w2p2_t36_0_main (a b c : Nat) : (a + b) + c = a + (b + c) := by omega\n",
+                "final_answer": "Proven.",
+                "target_theorems": ["w2p2_t36_0_main"],
+            },
+            {
+                "record_id": staged_reqs[1]["custom_id"],
+                "kind": "lean4_pure_init",
+                "domain": "p2_combinatorics_counting",
+                "difficulty": "foundation",
+                "problem_statement": "Prove double-add linearity (t36 row 1).",
+                "reasoning_trace": "Direct omega.",
+                "lean4_code": "theorem w2p2_t36_1_main (x y : Nat) : 2 * (x + y) = 2 * x + 2 * y := by omega\n",
+                "final_answer": "Proven.",
+                "target_theorems": ["w2p2_t36_1_main"],
+            },
+            {
+                "record_id": staged_reqs[2]["custom_id"],
+                "kind": "lean4_pure_init",
+                "domain": "p2_numtheory_dfa_graphs",
+                "difficulty": "foundation",
+                "problem_statement": "Prove modular successor bound (t36 row 2).",
+                "reasoning_trace": "Apply Nat.mod_lt.",
+                "lean4_code": "theorem w2p2_t36_2_main (n : Nat) : n % 7 < 7 := Nat.mod_lt n (by decide)\n",
+                "final_answer": "Proven.",
+                "target_theorems": ["w2p2_t36_2_main"],
+            },
+            # Row 3: Exact content duplicate of Phase-1 verified output sentinel (with new record_id!).
+            {
+                "record_id": staged_reqs[3]["custom_id"],
+                "kind": "lean4_pure_init",
+                "domain": "nat_inductive_arithmetic",
+                "difficulty": "foundation",
+                "problem_statement": "Prove shifted Nat commutativity sentinel for P1-1 batch dedup.",
+                "reasoning_trace": "Duplicate of Phase-1 verified output.",
+                "lean4_code": "theorem w2_p1_batch_dup_sentinel (n : Nat) : n + 3 = 3 + n := by omega\n",
+                "final_answer": "Proven.",
+                "target_theorems": ["w2_p1_batch_dup_sentinel"],
+            },
+        ]
+        out_jsonl = b"".join(
+            W2.canonical_json_bytes(
+                {
+                    "custom_id": rec["record_id"],
+                    "response": {
+                        "status_code": 200,
+                        "body": {
+                            "model": "muse-ember-1.0",
+                            "usage": {"prompt_tokens": 500, "completion_tokens": 900},
+                            "choices": [{"finish_reason": "stop", "message": {"content": json.dumps(rec, sort_keys=True)}}],
+                        },
+                    },
+                }
+            )
+            for rec in batch_recs
+        )
+
+        def _batch_ok_transport(m: str, u: str, h: dict[str, str], b: bytes | None, t: int) -> Any:
+            if m == "GET" and u.startswith("https://api.meta.ai/v1/batches?"):
+                return W2.HTTPResponseData(200, W2.canonical_json_bytes({"data": [], "has_more": False}), {})
+            if m == "POST" and u == "https://api.meta.ai/v1/files":
+                return W2.HTTPResponseData(200, W2.canonical_json_bytes({"id": "file_in_t36"}), {})
+            if m == "POST" and u == "https://api.meta.ai/v1/batches":
+                return W2.HTTPResponseData(200, W2.canonical_json_bytes({"id": "batch_t36", "status": "completed"}), {})
+            if m == "GET" and u == "https://api.meta.ai/v1/batches/batch_t36":
+                return W2.HTTPResponseData(
+                    200,
+                    W2.canonical_json_bytes({"id": "batch_t36", "status": "completed", "output_file_id": "file_out_t36"}),
+                    {},
+                )
+            if m == "GET" and u == "https://api.meta.ai/v1/files/file_out_t36/content":
+                return W2.HTTPResponseData(200, out_jsonl, {})
+            raise R5CheckError(f"T36_UNEXPECTED: {m} {u}")
+
+        ok_client = W2.MetaBatchHTTPClient(
+            W2.META_KEY_PREFIX + "synthetic_t36_ok",
+            transport=_batch_ok_transport,
+            backoff_base_sec=0.0,
+        )
+        res_b = W2.execute_live_batches(
+            client=ok_client,
+            specs=spec_b,
+            output_dir=p2_dir,
+            max_budget_usd=W2.PHASE2_HARD_BUDGET_CEILING_USD,
+            track_a_cap_usd=W2.PHASE2_DEFAULT_TRACK_A_CAP_USD,
+            track_b_cap_usd=W2.PHASE2_DEFAULT_TRACK_B_CAP_USD,
+            poll_batches=True,
+            poll_interval_sec=0,
+            max_polls=1,
+            run_live_lean=True,
+            run_leanchecker=run_leanchecker,
+            phase2_mode=True,
+            phase1_dir=p1_dir,
+            require_phase1_disk=True,
+        )
+        st_b = W2.load_json_strict(p2_dir / "state.json")
+        b_ent = st_b["batches"]["track_b_p2_batch_dedup_t36"]
+        vs = b_ent["verification_summary"]
+        ver_path = p2_dir / "verified_outputs" / "track_b_p2_batch_dedup_t36_verified.jsonl"
+        ver_text = W2.read_regular_file_bytes(ver_path).decode("utf-8")
+        exp_st = "verified_lean_kernel" if run_leanchecker else "verified_lean_axioms_only"
+        check(
+            res_b["overall_pass"] is True
+            and res_b["verified_all"] is True
+            and b_ent["status"] == exp_st
+            and vs["accepted_unique_count"] == 3
+            and vs["duplicate_count"] == 1
+            and vs["phase2_acceptance_floor"]["passed"] is True
+            and len(ver_text.splitlines()) == 3
+            and "w2_p1_batch_dup_sentinel" not in ver_text,
+            "T36_BATCH_P1_DEDUP",
+            f"batch-mode Phase-1 output dedup mismatch: res={res_b} vs={vs}",
+        )
+
+    return {
+        "cli_default_batch_canary_blocked": True,
+        "direct_batch_canary_blocked_zero_http": True,
+        "batch_phase1_output_duplicate_dropped": vs["duplicate_count"],
+        "batch_unique_lean_verified": vs["accepted_unique_count"],
+        "leanchecker_fresh_ran": run_leanchecker,
+    }
+
+
+def test_37_p1_2_5xx_exhaustion_tombstone_no_redispatch() -> dict[str, Any]:
+    """R2 P1-2 regression: exhausted 500/502/503/504 (and 504->429, 524) fail-closed tombstone at worst-case USD and block silent resume re-dispatch."""
+    fake_key = W2.META_KEY_PREFIX + "synthetic_t37_5xx_tombstone_key"
+    spec_1 = (
+        W2.BatchSpec(
+            batch_key="track_b_p2_504_repro_t37",
+            track="track_b",
+            model="muse-spark-1.3",
+            reasoning_effort="low",
+            max_completion_tokens=6144,
+            count=2,
+            purpose_summary="P1-2 HTTP 504 exhaustion tombstone reproducer",
+            seed_offset=9500,
+            track_b_mode="lean",
+            phase=2,
+            pillar="pure_init_math",
+        ),
+    )
+
+    with tempfile.TemporaryDirectory(prefix="w2_t37_504_") as td:
+        td_path = Path(td)
+        p1_dir = td_path / "p1_staged"
+        p2_dir = td_path / "p2_staged"
+        W2.run_dry_run(
+            specs=W2.ALL_BATCH_SPECS,
+            output_dir=p1_dir,
+            key_path=td_path / "unused.txt",
+            skip_key_stat=True,
+            max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+            track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+            track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+        )
+        W2.run_dry_run(
+            specs=spec_1,
+            output_dir=p2_dir,
+            key_path=td_path / "unused.txt",
+            skip_key_stat=True,
+            max_budget_usd=W2.PHASE2_HARD_BUDGET_CEILING_USD,
+            track_a_cap_usd=W2.PHASE2_DEFAULT_TRACK_A_CAP_USD,
+            track_b_cap_usd=W2.PHASE2_DEFAULT_TRACK_B_CAP_USD,
+            phase2_mode=True,
+            phase1_dir=p1_dir,
+            require_phase1_disk=True,
+        )
+        W2.save_json_pretty_lf(p2_dir / "state.json", _make_valid_3family_canary_state_seed(), mode=0o600)
+        staged_rows, _ = W2.load_staged_chat_shard_rows(
+            p2_dir / "inputs" / "track_b_p2_504_repro_t37.jsonl",
+            shard_name="track_b_p2_504_repro_t37",
+            expected_track="track_b",
+            expected_model="muse-spark-1.3",
+            expected_reasoning_effort="low",
+            expected_max_completion_tokens=6144,
+        )
+        row0_wc = staged_rows[0].worst_case_usd
+        row0_rk = W2.make_chat_row_key("track_b_p2_504_repro_t37", 0, staged_rows[0].custom_id)
+
+        # Subcase A: Exact HTTP 504 loopback exhaustion -> tombstone -> immediate resume sends 0 HTTP -> --retry-ambiguous recovers!
+        mode_504 = ["fail_504"]
+        total_calls = [0]
+
+        def _handler_504(method: str, path: str, hdrs: dict[str, str], raw_body: bytes) -> tuple[int, dict[str, str], bytes]:
+            total_calls[0] += 1
+            if mode_504[0] == "fail_504":
+                return 504, {"Content-Type": "application/json"}, b'{"error":{"message":"upstream gateway timeout after inference"}}'
+            rid = _extract_record_id_from_chat_body(raw_body)
+            idx = int(rid.split(":", 1)[1])
+            rec = {
+                "record_id": rid,
+                "kind": "lean4_pure_init",
+                "domain": "p2_monoid_ring_identities",
+                "difficulty": "intermediate",
+                "problem_statement": f"Prove Nat linear identity #{idx}.",
+                "reasoning_trace": "By omega.",
+                "lean4_code": f"theorem w2p2_t37_{idx}_main (a b : Nat) : 2 * (a + b) = 2 * a + 2 * b := by omega\n",
+                "final_answer": "Proven.",
+                "target_theorems": [f"w2p2_t37_{idx}_main"],
+            }
+            resp = {
+                "id": f"chatcmpl_t37_{idx}",
+                "model": "muse-spark-1.3",
+                "choices": [{"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": json.dumps(rec, sort_keys=True)}}],
+                "usage": {"prompt_tokens": 500, "completion_tokens": 1000},
+            }
+            return 200, {"Content-Type": "application/json", "x-request-id": f"req_t37_{idx}"}, W2.canonical_json_bytes(resp)
+
+        with _LocalMockChatServer(_handler_504) as srv:
+            client = W2.MetaBatchHTTPClient(
+                fake_key,
+                base_url=srv.base_url,
+                timeout_sec=30,
+                backoff_base_sec=0.0,
+                allow_insecure_loopback_for_tests=True,
+            )
+            # Pass 1: HTTP 504 with max_retries=2 (3 attempts) MUST tombstone row 0 at worst-case USD!
+            res1 = W2.execute_live_chat(
+                client=client,
+                specs=spec_1,
+                output_dir=p2_dir,
+                max_budget_usd=W2.PHASE2_HARD_BUDGET_CEILING_USD,
+                track_a_cap_usd=W2.PHASE2_DEFAULT_TRACK_A_CAP_USD,
+                track_b_cap_usd=W2.PHASE2_DEFAULT_TRACK_B_CAP_USD,
+                concurrency=1,
+                max_retries=2,
+                phase2_mode=True,
+                phase1_dir=p1_dir,
+                require_phase1_disk=True,
+            )
+            st1 = W2.load_json_strict(p2_dir / "state.json")
+            led1 = W2.load_json_strict(p2_dir / "results_chat" / "track_b_p2_504_repro_t37.ledger.json")
+            st_mode = stat.S_IMODE(os.lstat(p2_dir / "state.json").st_mode)
+            led_mode = stat.S_IMODE(os.lstat(p2_dir / "results_chat" / "track_b_p2_504_repro_t37.ledger.json").st_mode)
+            check(
+                res1["overall_pass"] is False
+                and res1["verification_status"] == "halted_ambiguous"
+                and total_calls[0] == 3
+                and res1["failures"][0]["reason_code"] == "ERR_CHAT_RETRY_EXHAUSTED_AMBIGUOUS"
+                and Fraction(res1["actual_usage_summary"]["ambiguous_spend_usd_q"]) == row0_wc
+                and Fraction(res1["actual_usage_summary"]["cumulative_spent_usd_q"]) == row0_wc
+                and row0_rk in led1["ambiguous_rows"]
+                and led1["ambiguous_rows"][row0_rk]["status"] == "ambiguous_billed"
+                and led1["ambiguous_rows"][row0_rk]["reason_code"] == "ERR_CHAT_RETRY_EXHAUSTED_AMBIGUOUS"
+                and row0_rk in st1["chat"]["ambiguous_rows"]
+                and st_mode == 0o600
+                and led_mode == 0o600,
+                "T37_504_TOMBSTONE",
+                f"HTTP 504 exhaustion did not fail-closed tombstone: calls={total_calls[0]} res1={res1}",
+            )
+
+            # Pass 2: Immediate resume WITHOUT --retry-ambiguous on row 0 MUST NOT re-dispatch row 0 (only row 1 dispatches)!
+            mode_504[0] = "ok_200"
+            calls_before_p2 = total_calls[0]
+            res2 = W2.execute_live_chat(
+                client=client,
+                specs=spec_1,
+                output_dir=p2_dir,
+                max_budget_usd=W2.PHASE2_HARD_BUDGET_CEILING_USD,
+                track_a_cap_usd=W2.PHASE2_DEFAULT_TRACK_A_CAP_USD,
+                track_b_cap_usd=W2.PHASE2_DEFAULT_TRACK_B_CAP_USD,
+                concurrency=1,
+                max_retries=2,
+                retry_ambiguous=False,
+                phase2_mode=True,
+                phase1_dir=p1_dir,
+                require_phase1_disk=True,
+            )
+            check(
+                res2["overall_pass"] is False
+                and res2["rows_skipped_ambiguous"] == 1
+                and res2["rows_dispatched_this_run"] == 1
+                and (total_calls[0] - calls_before_p2) == 1
+                and Fraction(res2["actual_usage_summary"]["ambiguous_spend_usd_q"]) == row0_wc
+                and any(f.get("reason_code") == "ERR_CHAT_AMBIGUOUS_TOMBSTONE" for f in res2["failures"]),
+                "T37_504_NO_REDISPATCH",
+                f"resume without --retry-ambiguous re-dispatched tombstoned 504 row: res2={res2}",
+            )
+
+            # Pass 3: Second resume WITHOUT --retry-ambiguous MUST send 0 HTTP calls!
+            calls_before_p3 = total_calls[0]
+            res3 = W2.execute_live_chat(
+                client=client,
+                specs=spec_1,
+                output_dir=p2_dir,
+                max_budget_usd=W2.PHASE2_HARD_BUDGET_CEILING_USD,
+                track_a_cap_usd=W2.PHASE2_DEFAULT_TRACK_A_CAP_USD,
+                track_b_cap_usd=W2.PHASE2_DEFAULT_TRACK_B_CAP_USD,
+                concurrency=1,
+                max_retries=2,
+                retry_ambiguous=False,
+                phase2_mode=True,
+                phase1_dir=p1_dir,
+                require_phase1_disk=True,
+            )
+            check(
+                res3["overall_pass"] is False
+                and res3["rows_skipped_ambiguous"] == 1
+                and res3["rows_dispatched_this_run"] == 0
+                and (total_calls[0] - calls_before_p3) == 0,
+                "T37_504_ZERO_HTTP_RESUME",
+                f"idempotent resume sent unexpected HTTP calls: delta={total_calls[0] - calls_before_p3} res3={res3}",
+            )
+
+            # Pass 4: Explicit --retry-ambiguous clears tombstone cleanly without double-counting!
+            res4 = W2.execute_live_chat(
+                client=client,
+                specs=spec_1,
+                output_dir=p2_dir,
+                max_budget_usd=W2.PHASE2_HARD_BUDGET_CEILING_USD,
+                track_a_cap_usd=W2.PHASE2_DEFAULT_TRACK_A_CAP_USD,
+                track_b_cap_usd=W2.PHASE2_DEFAULT_TRACK_B_CAP_USD,
+                concurrency=1,
+                max_retries=2,
+                retry_ambiguous=True,
+                phase2_mode=True,
+                phase1_dir=p1_dir,
+                require_phase1_disk=True,
+            )
+            check(
+                res4["overall_pass"] is True
+                and res4["verified_all"] is True
+                and Fraction(res4["actual_usage_summary"]["ambiguous_spend_usd_q"]) == Fraction(0),
+                "T37_504_EXPLICIT_RETRY_OK",
+                f"explicit --retry-ambiguous recovery failed: res4={res4}",
+            )
+
+        # Subcase B: Mock-transport parity across 500, 502, 503, 504, mixed 504->429, and non-retryable 524!
+        checked_codes: list[str] = []
+        for label, seq, exp_code in (
+            ("500", [500, 500], "ERR_CHAT_RETRY_EXHAUSTED_AMBIGUOUS"),
+            ("502", [502, 502], "ERR_CHAT_RETRY_EXHAUSTED_AMBIGUOUS"),
+            ("503", [503, 503], "ERR_CHAT_RETRY_EXHAUSTED_AMBIGUOUS"),
+            ("504", [504, 504], "ERR_CHAT_RETRY_EXHAUSTED_AMBIGUOUS"),
+            ("504_then_429", [504, 429], "ERR_CHAT_RETRY_EXHAUSTED_AMBIGUOUS"),
+            ("524", [524], "ERR_META_HTTP_524_AMBIGUOUS"),
+        ):
+            idx_s = [0]
+
+            def _seq_transport(
+                m: str,
+                u: str,
+                h: dict[str, str],
+                b: bytes | None,
+                t: int,
+                *,
+                _seq: list[int] = seq,
+                _idx: list[int] = idx_s,
+            ) -> Any:
+                sc = _seq[min(_idx[0], len(_seq) - 1)]
+                _idx[0] += 1
+                return W2.HTTPResponseData(sc, f'{{"error":"http {sc}"}}'.encode("utf-8"), {})
+
+            mc = W2.MetaBatchHTTPClient(fake_key, transport=_seq_transport, backoff_base_sec=0.0)
+            expect_wave2_error(
+                lambda _mc=mc: _mc.create_chat_completion(
+                    staged_rows[0].body,
+                    max_retries=1,
+                    retry_backoff_base_sec=0.0,
+                    sleep_fn=lambda _s: None,
+                ),
+                W2.ChatAmbiguousBillingError,
+                exp_code,
+                f"t37_mock_{label}",
+            )
+            checked_codes.append(label)
+
+        # Subcase C: Canary mode hitting exhausted 504 counts http_fatal_error_count == 1 in canary_quality_gate!
+        can_dir = td_path / "p2_can_504"
+        W2.run_dry_run(
+            specs=spec_1,
+            output_dir=can_dir,
+            key_path=td_path / "unused.txt",
+            skip_key_stat=True,
+            max_budget_usd=W2.PHASE2_HARD_BUDGET_CEILING_USD,
+            track_a_cap_usd=W2.PHASE2_DEFAULT_TRACK_A_CAP_USD,
+            track_b_cap_usd=W2.PHASE2_DEFAULT_TRACK_B_CAP_USD,
+            phase2_mode=True,
+            phase1_dir=p1_dir,
+            require_phase1_disk=True,
+        )
+        mc_504 = W2.MetaBatchHTTPClient(
+            fake_key,
+            transport=lambda m, u, h, b, t: W2.HTTPResponseData(504, b'{"error":"gw timeout"}', {}),
+            backoff_base_sec=0.0,
+        )
+        res_c504 = W2.execute_live_chat(
+            client=mc_504,
+            specs=spec_1,
+            output_dir=can_dir,
+            max_budget_usd=W2.PHASE2_CANARY_HARD_BUDGET_CAP_USD,
+            track_a_cap_usd=W2.PHASE2_DEFAULT_TRACK_A_CAP_USD,
+            track_b_cap_usd=W2.PHASE2_CANARY_HARD_BUDGET_CAP_USD,
+            concurrency=1,
+            max_retries=1,
+            phase2_mode=True,
+            phase1_dir=p1_dir,
+            require_phase1_disk=True,
+            canary_rows_per_model=1,
+        )
+        check(
+            res_c504["overall_pass"] is False
+            and res_c504["canary_quality_gate"]["passed"] is False
+            and res_c504["canary_quality_gate"]["http_fatal_error_count"] == 1
+            and Fraction(res_c504["actual_usage_summary"]["ambiguous_spend_usd_q"]) == row0_wc,
+            "T37_CANARY_504_GATE",
+            f"canary 504 gate mismatch: {res_c504}",
+        )
+
+    return {
+        "http_504_tombstoned_exact_wc": True,
+        "resume_without_override_zero_redispatch": True,
+        "explicit_retry_ambiguous_recovered": True,
+        "all_5xx_codes_ambiguous_checked": checked_codes,
+        "canary_504_fatal_count": res_c504["canary_quality_gate"]["http_fatal_error_count"],
+    }
+
+
+def test_38_p1_3_three_family_canary_gate_lifecycle() -> dict[str, Any]:
+    """R2 P1-3 regression: main() + execute_live_chat enforce 3-family (ember+spark+wonder) low@6144 canary receipt with forgery & revocation controls."""
+    p2_specs = (
+        W2.BatchSpec(
+            batch_key="track_b_p2_wonder_gate_t38",
+            track="track_b",
+            model="muse-wonder-1.0",
+            reasoning_effort="low",
+            max_completion_tokens=6144,
+            count=6,
+            purpose_summary="P1-3 canary gate wonder fixture",
+            seed_offset=9600,
+            track_b_mode="lean",
+            phase=2,
+            pillar="all_five_pillars",
+        ),
+        W2.BatchSpec(
+            batch_key="track_b_p2_spark_gate_t38",
+            track="track_b",
+            model="muse-spark-1.3",
+            reasoning_effort="low",
+            max_completion_tokens=6144,
+            count=6,
+            purpose_summary="P1-3 canary gate spark fixture",
+            seed_offset=9620,
+            track_b_mode="lean",
+            phase=2,
+            pillar="pure_init_math",
+        ),
+        W2.BatchSpec(
+            batch_key="track_b_p2_ember_gate_t38",
+            track="track_b",
+            model="muse-ember-1.0",
+            reasoning_effort="low",
+            max_completion_tokens=6144,
+            count=6,
+            purpose_summary="P1-3 canary gate ember fixture",
+            seed_offset=9640,
+            track_b_mode="lean",
+            phase=2,
+            pillar="flow_lp_packed24",
+        ),
+    )
+    fake_key = W2.META_KEY_PREFIX + "synthetic_t38_3fam_gate_key"
+
+    with tempfile.TemporaryDirectory(prefix="w2_t38_3fam_") as td:
+        td_path = Path(td)
+        p1_dir = td_path / "p1_staged"
+        p2_dir = td_path / "p2_staged"
+        key_file = td_path / "key.txt"
+        key_file.write_text(fake_key + "\n", encoding="utf-8")
+        os.chmod(key_file, 0o600)
+
+        W2.run_dry_run(
+            specs=W2.ALL_BATCH_SPECS,
+            output_dir=p1_dir,
+            key_path=td_path / "unused.txt",
+            skip_key_stat=True,
+            max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+            track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+            track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+        )
+        W2.run_dry_run(
+            specs=p2_specs,
+            output_dir=p2_dir,
+            key_path=td_path / "unused.txt",
+            skip_key_stat=True,
+            max_budget_usd=W2.PHASE2_HARD_BUDGET_CEILING_USD,
+            track_a_cap_usd=W2.PHASE2_DEFAULT_TRACK_A_CAP_USD,
+            track_b_cap_usd=W2.PHASE2_DEFAULT_TRACK_B_CAP_USD,
+            phase2_mode=True,
+            phase1_dir=p1_dir,
+            require_phase1_disk=True,
+        )
+
+        fail_spark_mode = [False]
+        calls = [0]
+
+        def _handler(method: str, path: str, hdrs: dict[str, str], raw_body: bytes) -> tuple[int, dict[str, str], bytes]:
+            calls[0] += 1
+            req_obj = W2.parse_json_strict_text(raw_body.decode("utf-8"))
+            model = str(req_obj["model"])
+            rid = _extract_record_id_from_chat_body(raw_body)
+            g_num = int(rid.split(":", 1)[1])
+            rec = {
+                "record_id": rid,
+                "kind": "lean4_pure_init",
+                "domain": "p2_monoid_ring_identities",
+                "difficulty": "foundation",
+                "problem_statement": f"Prove Nat identity #{g_num}.",
+                "reasoning_trace": "By omega.",
+                "lean4_code": f"theorem w2p2_t38_{g_num}_main (a : Nat) : a + {(g_num % 9) + 1} = {(g_num % 9) + 1} + a := by omega\n",
+                "final_answer": "Proven.",
+                "target_theorems": [f"w2p2_t38_{g_num}_main"],
+            }
+            content_str = json.dumps(rec, sort_keys=True)
+            choice: dict[str, Any] = {"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": content_str}}
+            if fail_spark_mode[0] and model == "muse-spark-1.3":
+                choice = {"index": 0, "finish_reason": "length", "message": {"role": "assistant", "content": content_str[:24]}}
+            resp = {
+                "id": f"chatcmpl_t38_{g_num}",
+                "model": model,
+                "choices": [choice],
+                "usage": {"prompt_tokens": 500, "completion_tokens": 900},
+            }
+            return 200, {"Content-Type": "application/json", "x-request-id": f"req_t38_{g_num}"}, W2.canonical_json_bytes(resp)
+
+        def _run_cli(argv_list: list[str], srv_url: str) -> tuple[int, dict[str, Any]]:
+            orig_cls = W2.MetaBatchHTTPClient
+            orig_sel = W2.select_specs
+
+            def _patched_client(api_key: str, **kw: Any) -> Any:
+                kw["base_url"] = srv_url
+                kw["backoff_base_sec"] = 0.0
+                kw["allow_insecure_loopback_for_tests"] = True
+                return orig_cls(api_key, **kw)
+
+            def _patched_sel(track_arg: str, *, only_shard: str | None = None, phase: int = 1) -> tuple[Any, ...]:
+                if only_shard is not None:
+                    return tuple(s for s in p2_specs if s.batch_key == only_shard)
+                return p2_specs
+
+            old_stdout = sys.stdout
+            buf = StringIO()
+            try:
+                W2.MetaBatchHTTPClient = _patched_client  # type: ignore[assignment]
+                W2.select_specs = _patched_sel  # type: ignore[assignment]
+                sys.stdout = buf
+                rc_val = W2.main(argv_list)
+            finally:
+                sys.stdout = old_stdout
+                W2.MetaBatchHTTPClient = orig_cls  # type: ignore[assignment]
+                W2.select_specs = orig_sel  # type: ignore[assignment]
+            return rc_val, W2.parse_json_strict_text(buf.getvalue())
+
+        with _LocalMockChatServer(_handler) as srv:
+            # 1. Missing state.json -> full live --phase2 --mode chat blocked BEFORE key read (0 HTTP)!
+            rc0, out0 = _run_cli(
+                [
+                    "--phase2", "--mode", "chat", "--live", "--confirm-live-spend",
+                    "--key-path", str(td_path / "never_read_key.txt"),
+                    "--phase1-dir", str(p1_dir), "--output-dir", str(p2_dir),
+                ],
+                srv.base_url,
+            )
+            check(
+                rc0 == 1 and out0["error_code"] == "ERR_PHASE2_CANARY_REQUIRED" and calls[0] == 0,
+                "T38_BLOCK_NO_STATE",
+                f"expected ERR_PHASE2_CANARY_REQUIRED with 0 HTTP: rc={rc0} calls={calls[0]} out={out0}",
+            )
+
+            # 2. Ember-only canary passes (1/3 families) -> full dispatch STILL blocked (0 HTTP)!
+            rc1, out1 = _run_cli(
+                [
+                    "--phase2", "--phase2-canary", "--mode", "chat",
+                    "--only-shard", "track_b_p2_ember_gate_t38",
+                    "--canary-rows-per-model", "2", "--concurrency", "1",
+                    "--live", "--confirm-live-spend",
+                    "--key-path", str(key_file),
+                    "--phase1-dir", str(p1_dir), "--output-dir", str(p2_dir),
+                ],
+                srv.base_url,
+            )
+            check(
+                rc1 == 0
+                and out1["canary_quality_gate"]["passed"] is True
+                and out1["canary_quality_gate"]["models_passed"] == ["muse-ember-1.0"]
+                and out1["canary_quality_gate"]["all_three_families_passed"] is False,
+                "T38_EMBER_ONLY_CANARY",
+                f"ember-only canary mismatch: rc={rc1} out={out1}",
+            )
+            calls_after_ember = calls[0]
+            rc2, out2 = _run_cli(
+                [
+                    "--phase2", "--mode", "chat", "--live", "--confirm-live-spend",
+                    "--concurrency", "1", "--key-path", str(key_file),
+                    "--phase1-dir", str(p1_dir), "--output-dir", str(p2_dir),
+                ],
+                srv.base_url,
+            )
+            check(
+                rc2 == 1
+                and out2["error_code"] == "ERR_PHASE2_CANARY_REQUIRED"
+                and calls[0] == calls_after_ember,
+                "T38_BLOCK_1OF3_FAMILIES",
+                f"full Phase-2 must block with only 1/3 canary families: rc={rc2} out={out2}",
+            )
+
+            # 3. Forgery controls on validate_phase2_three_family_canary_receipt (4 tampered receipts fail closed!).
+            forged_base = _make_valid_3family_canary_state_seed()
+            for forge_tag, mutate_fn in (
+                ("wrong_effort", lambda s: s["chat"]["canary_passed_models"]["muse-wonder-1.0"].__setitem__("reasoning_effort", "medium")),
+                ("missing_shard", lambda s: s["chat"]["shards"].pop("track_b_p2_spark_can_seed")),
+                ("http_fatal_nonzero", lambda s: s["chat"]["canary_passed_models"]["muse-ember-1.0"].__setitem__("http_fatal_error_count", 1)),
+                ("low_json_rate", lambda s: s["chat"]["canary_passed_models"]["muse-spark-1.3"].__setitem__("valid_json_count", 3)),
+            ):
+                forged = json.loads(json.dumps(forged_base))
+                mutate_fn(forged)
+                expect_wave2_error(
+                    lambda _f=forged: W2.validate_phase2_three_family_canary_receipt(_f),
+                    W2.SecurityGuardError,
+                    "ERR_PHASE2_CANARY_REQUIRED",
+                    f"t38_forge_{forge_tag}",
+                )
+
+            # 4. Full 3-family canary passes -> persists all 3 models in state.json (0600)!
+            rc3, out3 = _run_cli(
+                [
+                    "--phase2", "--phase2-canary", "--mode", "chat",
+                    "--canary-rows-per-model", "2", "--concurrency", "1",
+                    "--live", "--confirm-live-spend",
+                    "--key-path", str(key_file),
+                    "--phase1-dir", str(p1_dir), "--output-dir", str(p2_dir),
+                ],
+                srv.base_url,
+            )
+            st3 = W2.load_json_strict(p2_dir / "state.json")
+            check(
+                rc3 == 0
+                and out3["canary_quality_gate"]["all_three_families_passed"] is True
+                and out3["canary_quality_gate"]["models_passed"] == ["muse-ember-1.0", "muse-spark-1.3", "muse-wonder-1.0"]
+                and W2.validate_phase2_three_family_canary_receipt(st3)["passed"] is True
+                and stat.S_IMODE(os.lstat(p2_dir / "state.json").st_mode) == 0o600,
+                "T38_3FAM_CANARY_PASS",
+                f"3-family canary pass/persist mismatch: rc={rc3} out={out3}",
+            )
+
+            # 5. Full Phase-2 live dispatch now SUCCEEDS across all 3 shards!
+            rc4, out4 = _run_cli(
+                [
+                    "--phase2", "--mode", "chat", "--live", "--confirm-live-spend",
+                    "--concurrency", "2", "--key-path", str(key_file),
+                    "--phase1-dir", str(p1_dir), "--output-dir", str(p2_dir),
+                ],
+                srv.base_url,
+            )
+            check(
+                rc4 == 0 and out4["overall_pass"] is True and out4["verified_all"] is True,
+                "T38_FULL_DISPATCH_PASS",
+                f"full Phase-2 dispatch after 3-family canary failed: rc={rc4} out={out4}",
+            )
+
+            # 6. Revocation control: a failing spark canary revokes muse-spark-1.3 -> full dispatch blocked again!
+            p2_rev_dir = td_path / "p2_revoke"
+            W2.run_dry_run(
+                specs=p2_specs,
+                output_dir=p2_rev_dir,
+                key_path=td_path / "unused.txt",
+                skip_key_stat=True,
+                max_budget_usd=W2.PHASE2_HARD_BUDGET_CEILING_USD,
+                track_a_cap_usd=W2.PHASE2_DEFAULT_TRACK_A_CAP_USD,
+                track_b_cap_usd=W2.PHASE2_DEFAULT_TRACK_B_CAP_USD,
+                phase2_mode=True,
+                phase1_dir=p1_dir,
+                require_phase1_disk=True,
+            )
+            W2.save_json_pretty_lf(p2_rev_dir / "state.json", _make_valid_3family_canary_state_seed(), mode=0o600)
+            fail_spark_mode[0] = True
+            rc_rev, out_rev = _run_cli(
+                [
+                    "--phase2", "--phase2-canary", "--mode", "chat",
+                    "--only-shard", "track_b_p2_spark_gate_t38",
+                    "--canary-rows-per-model", "2", "--concurrency", "1",
+                    "--live", "--confirm-live-spend",
+                    "--key-path", str(key_file),
+                    "--phase1-dir", str(p1_dir), "--output-dir", str(p2_rev_dir),
+                ],
+                srv.base_url,
+            )
+            calls_after_rev = calls[0]
+            rc_blk, out_blk = _run_cli(
+                [
+                    "--phase2", "--mode", "chat", "--live", "--confirm-live-spend",
+                    "--concurrency", "1", "--key-path", str(key_file),
+                    "--phase1-dir", str(p1_dir), "--output-dir", str(p2_rev_dir),
+                ],
+                srv.base_url,
+            )
+            check(
+                rc_rev == 1
+                and "muse-spark-1.3" not in out_rev["canary_quality_gate"]["models_passed"]
+                and rc_blk == 1
+                and out_blk["error_code"] == "ERR_PHASE2_CANARY_REQUIRED"
+                and calls[0] == calls_after_rev,
+                "T38_REVOKE_BLOCKS_FULL",
+                f"failed canary did not revoke spark receipt: rc_rev={rc_rev} rc_blk={rc_blk} out_blk={out_blk}",
+            )
+
+    return {
+        "missing_state_blocked_zero_http": True,
+        "partial_1of3_blocked_zero_http": True,
+        "forgery_controls_blocked": 4,
+        "three_family_pass_unblocked_full": True,
+        "failed_canary_revoked_and_reblocked": True,
+    }
+
+
+def test_39_r2_p2_1_to_p2_9_hardening_closures() -> dict[str, Any]:
+    """R2 P2-2..P2-9 closures: trivial-identity gate, skeleton dedup, nested dir block, worst-case halt, 25% floor, system prompt alignment, and --max-rows parity."""
+    # P2-7: System prompt aligned with ALLOWED_LEAN_AXIOMS (no false "zero-axiom verification" contradiction).
+    sys_p2 = W2.TRACK_B_PHASE2_LEAN_SYSTEM_PROMPT
+    check(
+        "no custom axioms" in sys_p2
+        and "propext" in sys_p2
+        and "Classical.choice" in sys_p2
+        and "Quot.sound" in sys_p2
+        and "zero-axiom verification" not in sys_p2,
+        "T39_P2_7_SYSPROMPT",
+        f"Phase-2 system prompt not aligned with ALLOWED_LEAN_AXIOMS: {sys_p2}",
+    )
+
+    # P2-2: Phase-2 prompt anti-triviality text + static reject_trivial_identities=True (preserving Phase-1 default).
+    sample_p2_req = W2.generate_batch_requests(W2.PHASE2_BATCH_SPECS[0])[0]
+    sample_p2_user = sample_p2_req["body"]["messages"][-1]["content"]
+    check(
+        "distinct from trivial" in sample_p2_user and "a + 0 = a" in sample_p2_user,
+        "T39_P2_2_PROMPT",
+        "Phase-2 user prompt missing anti-triviality guidance",
+    )
+    trivial_cases = [
+        "theorem t_refl (a : Nat) : a = a := rfl\n",
+        "theorem t_add0 (a : Nat) : a + 0 = a := Nat.add_zero a\n",
+        "theorem t_0add (a : Nat) : 0 + a = a := Nat.zero_add a\n",
+        "theorem t_mul1 (a : Nat) : a * 1 = a := Nat.mul_one a\n",
+        "theorem t_mul0 (a : Nat) : a * 0 = 0 := Nat.mul_zero a\n",
+        "theorem t_sub0 (a : Nat) : a - 0 = a := Nat.sub_zero a\n",
+        "theorem t_comm (a b : Nat) : a + b = b + a := Nat.add_comm a b\n",
+        "theorem t_mcomm (a b : Nat) : a * b = b * a := Nat.mul_comm a b\n",
+    ]
+    for src_t in trivial_cases:
+        ok_p2, _, r_p2 = W2.audit_lean4_pure_init_static(src_t, reject_trivial_identities=True)
+        check(
+            (not ok_p2) and r_p2 == "ERR_LEAN_TRIVIAL_IDENTITY",
+            "T39_P2_2_TRIVIAL_REJECT",
+            f"expected ERR_LEAN_TRIVIAL_IDENTITY for {src_t!r}, got ok={ok_p2} reason={r_p2}",
+        )
+    ok_p1_compat, _, _ = W2.audit_lean4_pure_init_static(
+        "theorem t_p1 (n : Nat) : n + 0 = n := Nat.add_zero n\n",
+        reject_trivial_identities=False,
+    )
+    ok_nontriv, _, _ = W2.audit_lean4_pure_init_static(
+        "theorem t_ok (a b c : Nat) : (a + b) + c = a + (b + c) := by omega\n",
+        reject_trivial_identities=True,
+    )
+    check(ok_p1_compat and ok_nontriv, "T39_P2_2_NONTRIV_OK", "Phase-1 compat or non-trivial Phase-2 theorem failed")
+
+    with tempfile.TemporaryDirectory(prefix="w2_t39_p2_") as td:
+        td_path = Path(td)
+        p1_dir = td_path / "p1_staged"
+        W2.run_dry_run(
+            specs=W2.ALL_BATCH_SPECS,
+            output_dir=p1_dir,
+            key_path=td_path / "unused.txt",
+            skip_key_stat=True,
+            max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+            track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+            track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+        )
+
+        # P2-3: Non-tautological skeleton dedup catches Phase-1 prompt cloned with new record_id/variant/thm_prefix!
+        p1_idx = W2.load_phase1_prompt_hash_index(phase1_dir=p1_dir, require_disk_inputs=True)
+        p2_all = {sp.batch_key: W2.generate_batch_requests(sp) for sp in W2.PHASE2_BATCH_SPECS}
+        aud_p2 = W2.assert_zero_phase1_phase2_prompt_overlap(p2_all, p1_idx)
+        check(
+            aud_p2["phase1_phase2_literal_prompt_overlap_count"] == 0
+            and aud_p2["phase1_phase2_skeleton_overlap_count"] == 0
+            and 1 < aud_p2["phase2_unique_skeleton_hashes"] < 8800,
+            "T39_P2_3_SKELETON_AUDIT",
+            f"skeleton dedup audit unexpected: {aud_p2}",
+        )
+        p1_lean_req = json.loads(json.dumps(W2.generate_batch_requests(W2.TRACK_B_SPECS[0])[0]))
+        p1_lean_req["custom_id"] = "track_b_p2_wonder_frontier:99998"
+        u_txt = p1_lean_req["body"]["messages"][-1]["content"]
+        u_txt = re.sub(r"variant #\d+", "variant #99999", u_txt)
+        u_txt = re.sub(r"`w2_[^`]+`", "`w2p2_spoof_99999_main`", u_txt)
+        p1_lean_req["body"]["messages"][-1]["content"] = u_txt
+        expect_wave2_error(
+            lambda: W2.assert_zero_phase1_phase2_prompt_overlap({"s": [p1_lean_req]}, p1_idx),
+            W2.SchemaValidationError,
+            "ERR_PHASE1_PHASE2_SKELETON_OVERLAP",
+            "t39_p2_3_skeleton_collision",
+        )
+
+        # P2-4: Nested (--output-dir p1_dir/nested) and enclosing (--output-dir p1_dir.parent) fail closed!
+        old_stdout = sys.stdout
+        for bad_out in (p1_dir / "nested_p2", p1_dir.parent):
+            buf_d = StringIO()
+            try:
+                sys.stdout = buf_d
+                rc_d = W2.main(
+                    [
+                        "--phase2", "--dry-run", "--skip-key-stat",
+                        "--phase1-dir", str(p1_dir), "--output-dir", str(bad_out),
+                    ]
+                )
+            finally:
+                sys.stdout = old_stdout
+            obj_d = W2.parse_json_strict_text(buf_d.getvalue())
+            check(
+                rc_d == 1 and obj_d["error_code"] == "ERR_PHASE2_OUTPUT_DIR_COLLISION",
+                "T39_P2_4_NESTED_BLOCK",
+                f"expected ERR_PHASE2_OUTPUT_DIR_COLLISION for {bad_out}, got rc={rc_d} {obj_d}",
+            )
+
+        # P2-5: Live reconciled row cost > row.worst_case_usd halts IMMEDIATELY (ERR_CHAT_WORST_CASE_EXCEEDED) even below $58 cap!
+        wc_dir = td_path / "p2_wc_exceed"
+        spec_wc = (
+            W2.BatchSpec(
+                batch_key="track_b_p2_wc_exceed_t39",
+                track="track_b",
+                model="muse-ember-1.0",
+                reasoning_effort="low",
+                max_completion_tokens=6144,
+                count=3,
+                purpose_summary="P2-5 worst-case exceed immediate halt fixture",
+                seed_offset=9700,
+                track_b_mode="lean",
+                phase=2,
+                pillar="pure_init_math",
+            ),
+        )
+        W2.run_dry_run(
+            specs=spec_wc,
+            output_dir=wc_dir,
+            key_path=td_path / "unused.txt",
+            skip_key_stat=True,
+            max_budget_usd=W2.PHASE2_HARD_BUDGET_CEILING_USD,
+            track_a_cap_usd=W2.PHASE2_DEFAULT_TRACK_A_CAP_USD,
+            track_b_cap_usd=W2.PHASE2_DEFAULT_TRACK_B_CAP_USD,
+            phase2_mode=True,
+            phase1_dir=p1_dir,
+            require_phase1_disk=True,
+        )
+        W2.save_json_pretty_lf(wc_dir / "state.json", _make_valid_3family_canary_state_seed(), mode=0o600)
+        wc_calls = [0]
+
+        def _wc_exceed_handler(method: str, path: str, hdrs: dict[str, str], raw_body: bytes) -> tuple[int, dict[str, str], bytes]:
+            wc_calls[0] += 1
+            rid = _extract_record_id_from_chat_body(raw_body)
+            rec = {
+                "record_id": rid,
+                "kind": "lean4_pure_init",
+                "domain": "p2_monoid_ring_identities",
+                "difficulty": "foundation",
+                "problem_statement": "Prove linear add.",
+                "reasoning_trace": "By omega.",
+                "lean4_code": f"theorem w2p2_wc_{wc_calls[0]}_main (a b : Nat) : 3 * (a + b) = 3 * a + 3 * b := by omega\n",
+                "final_answer": "Proven.",
+                "target_theorems": [f"w2p2_wc_{wc_calls[0]}_main"],
+            }
+            # Prompt tokens 20,000 + completion 6,144 exceeds row worst-case (~1,300 + 6,144) while total < $58!
+            resp = {
+                "id": f"chatcmpl_wc_{wc_calls[0]}",
+                "model": "muse-ember-1.0",
+                "choices": [{"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": json.dumps(rec, sort_keys=True)}}],
+                "usage": {"prompt_tokens": 20000, "completion_tokens": 6144},
+            }
+            return 200, {"Content-Type": "application/json"}, W2.canonical_json_bytes(resp)
+
+        with _LocalMockChatServer(_wc_exceed_handler) as srv_wc:
+            cli_wc = W2.MetaBatchHTTPClient(
+                W2.META_KEY_PREFIX + "synthetic_t39_wc",
+                base_url=srv_wc.base_url,
+                backoff_base_sec=0.0,
+                allow_insecure_loopback_for_tests=True,
+            )
+            res_wc = W2.execute_live_chat(
+                client=cli_wc,
+                specs=spec_wc,
+                output_dir=wc_dir,
+                max_budget_usd=W2.PHASE2_HARD_BUDGET_CEILING_USD,
+                track_a_cap_usd=W2.PHASE2_DEFAULT_TRACK_A_CAP_USD,
+                track_b_cap_usd=W2.PHASE2_DEFAULT_TRACK_B_CAP_USD,
+                concurrency=1,
+                phase2_mode=True,
+                phase1_dir=p1_dir,
+                require_phase1_disk=True,
+            )
+        led_wc = W2.load_json_strict(wc_dir / "results_chat" / "track_b_p2_wc_exceed_t39.ledger.json")
+        rk_wc0 = next(iter(led_wc["completed_rows"].keys()))
+        check(
+            wc_calls[0] == 1
+            and res_wc["budget_halted"] is True
+            and res_wc["overall_pass"] is False
+            and any(f.get("reason_code") == "ERR_CHAT_WORST_CASE_EXCEEDED" for f in res_wc["failures"])
+            and led_wc["completed_rows"][rk_wc0]["actual_exceeded_worst_case"] is True,
+            "T39_P2_5_WC_EXCEED_HALT",
+            f"live cost > worst-case did not halt immediately on row 0: calls={wc_calls[0]} res={res_wc}",
+        )
+
+        # P2-6: Full Phase-2 shard with 1/5 (20% < 25%) acceptance fails closed with ERR_PHASE2_ACCEPTANCE_FLOOR!
+        fl_dir = td_path / "p2_floor"
+        spec_fl = (
+            W2.BatchSpec(
+                batch_key="track_b_p2_floor_t39",
+                track="track_b",
+                model="muse-ember-1.0",
+                reasoning_effort="low",
+                max_completion_tokens=6144,
+                count=5,
+                purpose_summary="P2-6 25% acceptance floor fixture",
+                seed_offset=9750,
+                track_b_mode="lean",
+                phase=2,
+                pillar="pure_init_math",
+            ),
+        )
+        W2.run_dry_run(
+            specs=spec_fl,
+            output_dir=fl_dir,
+            key_path=td_path / "unused.txt",
+            skip_key_stat=True,
+            max_budget_usd=W2.PHASE2_HARD_BUDGET_CEILING_USD,
+            track_a_cap_usd=W2.PHASE2_DEFAULT_TRACK_A_CAP_USD,
+            track_b_cap_usd=W2.PHASE2_DEFAULT_TRACK_B_CAP_USD,
+            phase2_mode=True,
+            phase1_dir=p1_dir,
+            require_phase1_disk=True,
+        )
+        W2.save_json_pretty_lf(fl_dir / "state.json", _make_valid_3family_canary_state_seed(), mode=0o600)
+        fl_idx = [0]
+
+        def _floor_handler(method: str, path: str, hdrs: dict[str, str], raw_body: bytes) -> tuple[int, dict[str, str], bytes]:
+            cur = fl_idx[0]
+            fl_idx[0] += 1
+            rid = _extract_record_id_from_chat_body(raw_body)
+            if cur == 0:
+                rec = {
+                    "record_id": rid,
+                    "kind": "lean4_pure_init",
+                    "domain": "p2_monoid_ring_identities",
+                    "difficulty": "foundation",
+                    "problem_statement": "Prove linear add.",
+                    "reasoning_trace": "By omega.",
+                    "lean4_code": "theorem w2p2_fl_0_main (a b : Nat) : 4 * (a + b) = 4 * a + 4 * b := by omega\n",
+                    "final_answer": "Proven.",
+                    "target_theorems": ["w2p2_fl_0_main"],
+                }
+                content_s = json.dumps(rec, sort_keys=True)
+            else:
+                # Rows 1..4 invalid JSON -> 1/5 = 20% < 25% floor!
+                content_s = "{truncated_bad_json"
+            resp = {
+                "id": f"chatcmpl_fl_{cur}",
+                "model": "muse-ember-1.0",
+                "choices": [{"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": content_s}}],
+                "usage": {"prompt_tokens": 500, "completion_tokens": 900},
+            }
+            return 200, {"Content-Type": "application/json"}, W2.canonical_json_bytes(resp)
+
+        with _LocalMockChatServer(_floor_handler) as srv_fl:
+            cli_fl = W2.MetaBatchHTTPClient(
+                W2.META_KEY_PREFIX + "synthetic_t39_fl",
+                base_url=srv_fl.base_url,
+                backoff_base_sec=0.0,
+                allow_insecure_loopback_for_tests=True,
+            )
+            res_fl = W2.execute_live_chat(
+                client=cli_fl,
+                specs=spec_fl,
+                output_dir=fl_dir,
+                max_budget_usd=W2.PHASE2_HARD_BUDGET_CEILING_USD,
+                track_a_cap_usd=W2.PHASE2_DEFAULT_TRACK_A_CAP_USD,
+                track_b_cap_usd=W2.PHASE2_DEFAULT_TRACK_B_CAP_USD,
+                concurrency=1,
+                phase2_mode=True,
+                phase1_dir=p1_dir,
+                require_phase1_disk=True,
+            )
+        ver_fl = fl_dir / "verified_outputs" / "track_b_p2_floor_t39_verified.jsonl"
+        check(
+            res_fl["overall_pass"] is False
+            and res_fl["shards"][0]["status"] == "verification_failed"
+            and res_fl["shards"][0]["verification_summary"]["phase2_acceptance_floor"]["passed"] is False
+            and any(f.get("reason_code") == "ERR_PHASE2_ACCEPTANCE_FLOOR" for f in res_fl["failures"])
+            and not ver_fl.exists(),
+            "T39_P2_6_ACCEPT_FLOOR",
+            f"1/5 acceptance floor did not fail closed: {res_fl}",
+        )
+
+        # P2-9: --phase2 --mode chat --max-rows enforces $1.00 canary ceiling AND runs canary_quality_gate on incomplete abort!
+        mr_dir = td_path / "p2_max_rows"
+        buf_mr_hi = StringIO()
+        try:
+            sys.stdout = buf_mr_hi
+            rc_mr_hi = W2.main(
+                [
+                    "--phase2", "--mode", "chat", "--max-rows", "5", "--max-budget-usd", "1.01",
+                    "--dry-run", "--skip-key-stat",
+                    "--phase1-dir", str(p1_dir), "--output-dir", str(mr_dir),
+                ]
+            )
+        finally:
+            sys.stdout = old_stdout
+        obj_mr_hi = W2.parse_json_strict_text(buf_mr_hi.getvalue())
+        check(
+            rc_mr_hi == 1 and obj_mr_hi["error_code"] == "ERR_PHASE2_CANARY_BUDGET_CEILING",
+            "T39_P2_9_MAXROWS_CEIL",
+            f"--phase2 --max-rows >$1.00 not blocked: rc={rc_mr_hi} {obj_mr_hi}",
+        )
+
+        buf_mr_def = StringIO()
+        try:
+            sys.stdout = buf_mr_def
+            rc_mr_def = W2.main(
+                [
+                    "--phase2", "--mode", "chat", "--only-shard", "track_b_p2_ember_pure_init_p1",
+                    "--max-rows", "5", "--dry-run", "--skip-key-stat",
+                    "--phase1-dir", str(p1_dir), "--output-dir", str(mr_dir),
+                ]
+            )
+        finally:
+            sys.stdout = old_stdout
+        obj_mr_def = W2.parse_json_strict_text(buf_mr_def.getvalue())
+        check(
+            rc_mr_def == 0 and obj_mr_def["plan"]["max_budget_usd"] == "0.100000",
+            "T39_P2_9_MAXROWS_0P10",
+            f"ember --max-rows 5 default cap should be $0.10: rc={rc_mr_def} {obj_mr_def}",
+        )
+
+        # Incomplete --max-rows shard hitting HTTP 400 symmetrically emits canary_quality_gate!
+        mr_inc_dir = td_path / "p2_max_rows_inc"
+        W2.run_dry_run(
+            specs=spec_fl,
+            output_dir=mr_inc_dir,
+            key_path=td_path / "unused.txt",
+            skip_key_stat=True,
+            max_budget_usd=W2.PHASE2_HARD_BUDGET_CEILING_USD,
+            track_a_cap_usd=W2.PHASE2_DEFAULT_TRACK_A_CAP_USD,
+            track_b_cap_usd=W2.PHASE2_DEFAULT_TRACK_B_CAP_USD,
+            phase2_mode=True,
+            phase1_dir=p1_dir,
+            require_phase1_disk=True,
+        )
+        W2.save_json_pretty_lf(mr_inc_dir / "state.json", _make_valid_3family_canary_state_seed(), mode=0o600)
+        mc_400 = W2.MetaBatchHTTPClient(
+            W2.META_KEY_PREFIX + "synthetic_t39_400",
+            transport=lambda m, u, h, b, t: W2.HTTPResponseData(400, b'{"error":"bad"}', {}),
+            backoff_base_sec=0.0,
+        )
+        res_mr_inc = W2.execute_live_chat(
+            client=mc_400,
+            specs=spec_fl,
+            output_dir=mr_inc_dir,
+            max_budget_usd=W2.PHASE2_CANARY_LOW_BUDGET_CAP_USD,
+            track_a_cap_usd=W2.PHASE2_DEFAULT_TRACK_A_CAP_USD,
+            track_b_cap_usd=W2.PHASE2_CANARY_LOW_BUDGET_CAP_USD,
+            concurrency=1,
+            max_rows=3,
+            phase2_mode=True,
+            phase1_dir=p1_dir,
+            require_phase1_disk=True,
+        )
+        check(
+            res_mr_inc["overall_pass"] is False
+            and "canary_quality_gate" in res_mr_inc
+            and res_mr_inc["canary_quality_gate"]["passed"] is False
+            and res_mr_inc["canary_quality_gate"]["http_fatal_error_count"] == 1,
+            "T39_P2_9_INC_MAXROWS_GATE",
+            f"incomplete --max-rows shard missing symmetric canary_quality_gate: {res_mr_inc}",
+        )
+
+    return {
+        "p2_2_trivial_identities_blocked": len(trivial_cases),
+        "p2_3_unique_phase2_skeletons": aud_p2["phase2_unique_skeleton_hashes"],
+        "p2_4_nested_and_parent_blocked": True,
+        "p2_5_worst_case_exceed_halted_at_1": True,
+        "p2_6_acceptance_floor_enforced": True,
+        "p2_7_system_prompt_aligned": True,
+        "p2_9_max_rows_cap_and_gate_symmetric": True,
+    }
+
+
+def test_40_r3_a1_exclude_models_and_dynamic_canary_gate() -> dict[str, Any]:
+    """R3 Option A1 regression: --exclude-models across chat/batch/dry-run/offline, dynamic active-model canary gate, exact Fraction 15-shard budget, and SHA256SUMS check."""
+    # 1. Fail-closed validation controls: unknown models, empty tokens, excluding all models.
+    for bad_val in ("foo", "", "muse-wonder-1.0,", "  "):
+        expect_wave2_error(
+            lambda _b=bad_val: W2.parse_exclude_models(_b),
+            W2.SchemaValidationError,
+            "ERR_UNKNOWN_EXCLUDE_MODEL",
+            f"t40_unknown_exclude_{bad_val!r}",
+        )
+    expect_wave2_error(
+        lambda: W2.select_specs(
+            "all",
+            phase=2,
+            exclude_models=("muse-ember-1.0", "muse-spark-1.3", "muse-wonder-1.0"),
+        ),
+        W2.SchemaValidationError,
+        "ERR_NO_ACTIVE_SHARDS",
+        "t40_exclude_all_models",
+    )
+    expect_wave2_error(
+        lambda: W2.select_specs(
+            "all",
+            only_shard="track_b_p2_wonder_frontier",
+            phase=2,
+            exclude_models=("muse-wonder-1.0",),
+        ),
+        W2.SchemaValidationError,
+        "ERR_NO_ACTIVE_SHARDS",
+        "t40_only_shard_excluded",
+    )
+
+    with tempfile.TemporaryDirectory(prefix="w2_t40_r3_a1_") as td:
+        td_path = Path(td)
+        p1_dir = td_path / "p1_staged"
+        W2.run_dry_run(
+            specs=W2.ALL_BATCH_SPECS,
+            output_dir=p1_dir,
+            key_path=td_path / "unused.txt",
+            skip_key_stat=True,
+            max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+            track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+            track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+        )
+
+        def _capture_main(argv_list: list[str]) -> tuple[int, dict[str, Any]]:
+            old_stdout = sys.stdout
+            buf = StringIO()
+            try:
+                sys.stdout = buf
+                rc_val = W2.main(argv_list)
+            finally:
+                sys.stdout = old_stdout
+            return rc_val, W2.parse_json_strict_text(buf.getvalue())
+
+        # CLI fail-closed checks for unknown model and excluding all models (0 key reads, 0 HTTP).
+        rc_unk, out_unk = _capture_main(
+            [
+                "--dry-run", "--phase2", "--exclude-models", "foo",
+                "--output-dir", str(td_path / "cli_unk"),
+                "--phase1-dir", str(p1_dir), "--skip-key-stat",
+            ]
+        )
+        check(
+            rc_unk == 1 and out_unk["error_code"] == "ERR_UNKNOWN_EXCLUDE_MODEL",
+            "T40_CLI_UNKNOWN_EXCLUDE",
+            f"expected ERR_UNKNOWN_EXCLUDE_MODEL: rc={rc_unk} out={out_unk}",
+        )
+        rc_all, out_all = _capture_main(
+            [
+                "--dry-run", "--phase2",
+                "--exclude-models", "muse-ember-1.0,muse-spark-1.3,muse-wonder-1.0",
+                "--output-dir", str(td_path / "cli_all"),
+                "--phase1-dir", str(p1_dir), "--skip-key-stat",
+            ]
+        )
+        check(
+            rc_all == 1 and out_all["error_code"] == "ERR_NO_ACTIVE_SHARDS",
+            "T40_CLI_EXCLUDE_ALL",
+            f"expected ERR_NO_ACTIVE_SHARDS: rc={rc_all} out={out_all}",
+        )
+
+        # 2. Exact Fraction active 15-shard budget ($45.646449 = 912928981/20000000) in BOTH batch & chat dry-run.
+        expected_15_q = Fraction(912928981, 20000000)
+        dr_batch_dir = td_path / "p2_dr_batch_15"
+        rc_drb, out_drb = _capture_main(
+            [
+                "--dry-run", "--phase2", "--exclude-models", "muse-wonder-1.0",
+                "--output-dir", str(dr_batch_dir),
+                "--phase1-dir", str(p1_dir), "--skip-key-stat",
+            ]
+        )
+        check(
+            rc_drb == 0
+            and out_drb["excluded_models"] == ["muse-wonder-1.0"]
+            and out_drb["active_models"] == ["muse-ember-1.0", "muse-spark-1.3"]
+            and out_drb["plan"]["total_batches"] == 15
+            and out_drb["plan"]["total_requests"] == 8720
+            and out_drb["plan"]["grand_total_worst_case_usd"] == "45.646449"
+            and Fraction(out_drb["plan"]["grand_total_worst_case_usd_q"]) == expected_15_q
+            and all(b["model"] != "muse-wonder-1.0" for b in out_drb["plan"]["batches"])
+            and not (dr_batch_dir / "inputs" / "track_b_p2_wonder_frontier.jsonl").exists(),
+            "T40_DRYRUN_BATCH_15",
+            f"15-shard batch dry-run mismatch: rc={rc_drb} plan={out_drb.get('plan', {}).get('grand_total_worst_case_usd')}",
+        )
+
+        dr_chat_dir = td_path / "p2_dr_chat_15"
+        rc_drc, out_drc = _capture_main(
+            [
+                "--dry-run", "--phase2", "--mode", "chat", "--exclude-models", "muse-wonder-1.0",
+                "--output-dir", str(dr_chat_dir),
+                "--phase1-dir", str(p1_dir), "--skip-key-stat",
+            ]
+        )
+        check(
+            rc_drc == 0
+            and out_drc["excluded_models"] == ["muse-wonder-1.0"]
+            and out_drc["active_models"] == ["muse-ember-1.0", "muse-spark-1.3"]
+            and out_drc["plan"]["total_shards"] == 15
+            and out_drc["plan"]["total_selected_rows"] == 8720
+            and out_drc["plan"]["grand_total_worst_case_usd"] == "45.646449"
+            and Fraction(out_drc["plan"]["grand_total_worst_case_usd_q"]) == expected_15_q
+            and all(sh["model"] != "muse-wonder-1.0" for sh in out_drc["plan"]["shards"]),
+            "T40_DRYRUN_CHAT_15",
+            f"15-shard chat dry-run mismatch: rc={rc_drc}",
+        )
+
+        # 3. Full 17-entry SHA256SUMS integrity verification on active 15 shards + tamper fail-closed control.
+        sums_dir = td_path / "p2_sums_check"
+        W2.run_dry_run(
+            specs=W2.PHASE2_BATCH_SPECS,
+            output_dir=sums_dir,
+            key_path=td_path / "unused.txt",
+            skip_key_stat=True,
+            max_budget_usd=W2.PHASE2_HARD_BUDGET_CEILING_USD,
+            track_a_cap_usd=W2.PHASE2_DEFAULT_TRACK_A_CAP_USD,
+            track_b_cap_usd=W2.PHASE2_DEFAULT_TRACK_B_CAP_USD,
+            phase2_mode=True,
+            phase1_dir=p1_dir,
+            require_phase1_disk=True,
+        )
+        sums_sha_before = W2.sha256_bytes(W2.read_regular_file_bytes(sums_dir / "SHA256SUMS"))
+        rc_sc, out_sc = _capture_main(
+            [
+                "--dry-run", "--phase2", "--mode", "chat", "--exclude-models", "muse-wonder-1.0",
+                "--output-dir", str(sums_dir),
+                "--phase1-dir", str(p1_dir), "--skip-key-stat",
+            ]
+        )
+        check(
+            rc_sc == 0
+            and out_sc["plan"]["sha256sums_audit"]["active_shards_verified"] == 15
+            and out_sc["plan"]["sha256sums_audit"]["total_sha256sums_entries"] == 17
+            and W2.sha256_bytes(W2.read_regular_file_bytes(sums_dir / "SHA256SUMS")) == sums_sha_before,
+            "T40_SHA256SUMS_15_OF_17",
+            f"SHA256SUMS active-15 audit mismatch: rc={rc_sc} audit={out_sc.get('plan', {}).get('sha256sums_audit')}",
+        )
+        # Tamper 1 byte in an active spark shard -> MUST fail closed with ERR_STAGED_SHA256SUMS_MISMATCH.
+        sp_path = sums_dir / "inputs" / "track_b_p2_spark_pure_init.jsonl"
+        orig_sp_bytes = W2.read_regular_file_bytes(sp_path)
+        W2.write_lf_file_atomic(sp_path, orig_sp_bytes + b"\n")
+        rc_tamper, out_tamper = _capture_main(
+            [
+                "--dry-run", "--phase2", "--mode", "chat", "--exclude-models", "muse-wonder-1.0",
+                "--output-dir", str(sums_dir),
+                "--phase1-dir", str(p1_dir), "--skip-key-stat",
+            ]
+        )
+        check(
+            rc_tamper == 1 and out_tamper["error_code"] == "ERR_STAGED_SHA256SUMS_MISMATCH",
+            "T40_SHA256SUMS_TAMPER_BLOCKED",
+            f"expected ERR_STAGED_SHA256SUMS_MISMATCH on tampered active shard: rc={rc_tamper} out={out_tamper}",
+        )
+
+        # 4. Live chat & batch dynamic canary gate + 0-wonder-dispatch + 2-row resume proof.
+        p2_mini = (
+            W2.BatchSpec(
+                batch_key="track_b_p2_wonder_t40",
+                track="track_b",
+                model="muse-wonder-1.0",
+                reasoning_effort="low",
+                max_completion_tokens=6144,
+                count=4,
+                purpose_summary="R3 A1 wonder fixture (must be excluded)",
+                seed_offset=9700,
+                track_b_mode="lean",
+                phase=2,
+                pillar="all_five_pillars",
+            ),
+            W2.BatchSpec(
+                batch_key="track_b_p2_spark_t40",
+                track="track_b",
+                model="muse-spark-1.3",
+                reasoning_effort="low",
+                max_completion_tokens=6144,
+                count=4,
+                purpose_summary="R3 A1 spark fixture",
+                seed_offset=9710,
+                track_b_mode="lean",
+                phase=2,
+                pillar="pure_init_math",
+            ),
+            W2.BatchSpec(
+                batch_key="track_b_p2_ember_t40",
+                track="track_b",
+                model="muse-ember-1.0",
+                reasoning_effort="low",
+                max_completion_tokens=6144,
+                count=4,
+                purpose_summary="R3 A1 ember fixture",
+                seed_offset=9720,
+                track_b_mode="lean",
+                phase=2,
+                pillar="flow_lp_packed24",
+            ),
+        )
+        p2_chat_dir = td_path / "p2_live_chat_t40"
+        W2.run_dry_run(
+            specs=p2_mini,
+            output_dir=p2_chat_dir,
+            key_path=td_path / "unused.txt",
+            skip_key_stat=True,
+            max_budget_usd=W2.PHASE2_HARD_BUDGET_CEILING_USD,
+            track_a_cap_usd=W2.PHASE2_DEFAULT_TRACK_A_CAP_USD,
+            track_b_cap_usd=W2.PHASE2_DEFAULT_TRACK_B_CAP_USD,
+            phase2_mode=True,
+            phase1_dir=p1_dir,
+            require_phase1_disk=True,
+        )
+        key_file = td_path / "t40_key.txt"
+        key_file.write_text(W2.META_KEY_PREFIX + "synthetic_t40_a1_key\n", encoding="utf-8")
+        os.chmod(key_file, 0o600)
+
+        # Real loopback server: fails wonder canary (length truncation), passes spark & ember!
+        chat_calls = [0]
+        dispatched_models_live: list[str] = []
+
+        def _t40_chat_handler(method: str, path: str, hdrs: dict[str, str], raw_body: bytes) -> tuple[int, dict[str, str], bytes]:
+            chat_calls[0] += 1
+            req_obj = W2.parse_json_strict_text(raw_body.decode("utf-8"))
+            model = str(req_obj["model"])
+            dispatched_models_live.append(model)
+            rid = _extract_record_id_from_chat_body(raw_body)
+            g_num = int(rid.split(":", 1)[1])
+            rec = {
+                "record_id": rid,
+                "kind": "lean4_pure_init",
+                "domain": "p2_monoid_ring_identities",
+                "difficulty": "foundation",
+                "problem_statement": f"Prove Nat associative identity #{g_num}.",
+                "reasoning_trace": "By omega.",
+                "lean4_code": f"theorem w2p2_t40_{g_num}_main (a b : Nat) : (a + b) + {(g_num % 7) + 2} = a + (b + {(g_num % 7) + 2}) := by omega\n",
+                "final_answer": "Proven.",
+                "target_theorems": [f"w2p2_t40_{g_num}_main"],
+            }
+            content_str = json.dumps(rec, sort_keys=True)
+            if model == "muse-wonder-1.0":
+                choice: dict[str, Any] = {"index": 0, "finish_reason": "length", "message": {"role": "assistant", "content": content_str[:24]}}
+                usage = {"prompt_tokens": 750, "completion_tokens": 6144}
+            else:
+                choice = {"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": content_str}}
+                usage = {"prompt_tokens": 500, "completion_tokens": 900}
+            resp = {
+                "id": f"chatcmpl_t40_{g_num}",
+                "model": model,
+                "choices": [choice],
+                "usage": usage,
+            }
+            return 200, {"Content-Type": "application/json", "x-request-id": f"req_t40_{g_num}"}, W2.canonical_json_bytes(resp)
+
+        def _run_t40_cli(argv_list: list[str], srv_url: str) -> tuple[int, dict[str, Any]]:
+            orig_cls = W2.MetaBatchHTTPClient
+            orig_sel = W2.select_specs
+
+            def _patched_client(api_key: str, **kw: Any) -> Any:
+                kw["base_url"] = srv_url
+                kw["backoff_base_sec"] = 0.0
+                kw["allow_insecure_loopback_for_tests"] = True
+                return orig_cls(api_key, **kw)
+
+            def _patched_sel(track_arg: str, *, only_shard: str | None = None, phase: int = 1) -> tuple[Any, ...]:
+                if only_shard is not None:
+                    return tuple(s for s in p2_mini if s.batch_key == only_shard)
+                return p2_mini
+
+            old_stdout = sys.stdout
+            buf = StringIO()
+            try:
+                W2.MetaBatchHTTPClient = _patched_client  # type: ignore[assignment]
+                W2.select_specs = _patched_sel  # type: ignore[assignment]
+                sys.stdout = buf
+                rc_val = W2.main(argv_list)
+            finally:
+                sys.stdout = old_stdout
+                W2.MetaBatchHTTPClient = orig_cls  # type: ignore[assignment]
+                W2.select_specs = orig_sel  # type: ignore[assignment]
+            return rc_val, W2.parse_json_strict_text(buf.getvalue())
+
+        with _LocalMockChatServer(_t40_chat_handler) as srv:
+            # Run 3-family canary: wonder FAILS, spark & ember PASS and persist in state.json!
+            rc_can, out_can = _run_t40_cli(
+                [
+                    "--phase2", "--phase2-canary", "--mode", "chat",
+                    "--canary-rows-per-model", "2", "--concurrency", "1",
+                    "--live", "--confirm-live-spend",
+                    "--key-path", str(key_file),
+                    "--phase1-dir", str(p1_dir), "--output-dir", str(p2_chat_dir),
+                ],
+                srv.base_url,
+            )
+            check(
+                rc_can == 1
+                and out_can["canary_quality_gate"]["passed"] is False
+                and out_can["canary_quality_gate"]["models_passed"] == ["muse-ember-1.0", "muse-spark-1.3"],
+                "T40_3FAM_CANARY_WONDER_FAIL",
+                f"expected ember+spark pass and wonder fail: rc={rc_can} out={out_can}",
+            )
+
+            # 4a. Without --exclude-models, full live dispatch STILL blocks fail-closed (0 HTTP, key unread)!
+            calls_pre_blk = chat_calls[0]
+            rc_full_blk, out_full_blk = _run_t40_cli(
+                [
+                    "--phase2", "--mode", "chat", "--live", "--confirm-live-spend",
+                    "--key-path", str(td_path / "must_not_read_key.txt"),
+                    "--phase1-dir", str(p1_dir), "--output-dir", str(p2_chat_dir),
+                ],
+                srv.base_url,
+            )
+            check(
+                rc_full_blk == 1
+                and out_full_blk["error_code"] == "ERR_PHASE2_CANARY_REQUIRED"
+                and chat_calls[0] == calls_pre_blk,
+                "T40_NO_EXCLUDE_STILL_BLOCKED",
+                f"full dispatch without --exclude-models must block: rc={rc_full_blk} out={out_full_blk}",
+            )
+
+            # 4b. With --exclude-models muse-wonder-1.0, STILL blocks fail-closed if spark OR ember lacks passed=True, OR if input_sha256 mismatches!
+            saved_state = W2.load_json_strict(p2_chat_dir / "state.json")
+            for drop_tag, mutate_st in (
+                ("missing_spark", lambda s: s["chat"]["canary_passed_models"].pop("muse-spark-1.3")),
+                ("missing_ember", lambda s: s["chat"]["canary_passed_models"].pop("muse-ember-1.0")),
+                ("bad_sha_spark", lambda s: s["chat"]["canary_passed_models"]["muse-spark-1.3"].__setitem__("input_sha256", "f" * 64)),
+            ):
+                mut_st = json.loads(json.dumps(saved_state))
+                mutate_st(mut_st)
+                W2.save_json_pretty_lf(p2_chat_dir / "state.json", mut_st, mode=0o600)
+                rc_m, out_m = _run_t40_cli(
+                    [
+                        "--phase2", "--mode", "chat", "--live", "--confirm-live-spend",
+                        "--exclude-models", "muse-wonder-1.0",
+                        "--key-path", str(td_path / "must_not_read_key.txt"),
+                        "--phase1-dir", str(p1_dir), "--output-dir", str(p2_chat_dir),
+                    ],
+                    srv.base_url,
+                )
+                check(
+                    rc_m == 1
+                    and out_m["error_code"] == "ERR_PHASE2_CANARY_REQUIRED"
+                    and chat_calls[0] == calls_pre_blk,
+                    f"T40_ACTIVE_GATE_{drop_tag.upper()}",
+                    f"active canary gate failed to block {drop_tag}: rc={rc_m} out={out_m}",
+                )
+            # Restore valid {ember, spark} state.json (wonder still verification_failed!)
+            W2.save_json_pretty_lf(p2_chat_dir / "state.json", saved_state, mode=0o600)
+
+            # 4c. Live chat dispatch with --exclude-models muse-wonder-1.0 SUCCEEDS, dispatches 0 wonder rows, resumes 4 completed canary rows!
+            dispatched_models_live.clear()
+            rc_go, out_go = _run_t40_cli(
+                [
+                    "--phase2", "--mode", "chat", "--live", "--confirm-live-spend",
+                    "--exclude-models", "muse-wonder-1.0",
+                    "--concurrency", "2", "--key-path", str(key_file),
+                    "--phase1-dir", str(p1_dir), "--output-dir", str(p2_chat_dir),
+                ],
+                srv.base_url,
+            )
+            check(
+                rc_go == 0
+                and out_go["overall_pass"] is True
+                and out_go["verified_all"] is True
+                and out_go["excluded_models"] == ["muse-wonder-1.0"]
+                and out_go["active_models"] == ["muse-ember-1.0", "muse-spark-1.3"]
+                and out_go["total_selected_rows"] == 8
+                and out_go["rows_skipped_already_completed"] == 4
+                and out_go["rows_dispatched_this_run"] == 4
+                and set(dispatched_models_live) == {"muse-ember-1.0", "muse-spark-1.3"}
+                and "muse-wonder-1.0" not in dispatched_models_live
+                and all(sr["model"] != "muse-wonder-1.0" for sr in out_go["shards"]),
+                "T40_LIVE_CHAT_EXCLUDE_WONDER",
+                f"live chat exclude-wonder dispatch mismatch: rc={rc_go} models={dispatched_models_live} out={out_go}",
+            )
+
+            # 4d. Offline chat verify with --exclude-models muse-wonder-1.0 passes with 0 HTTP & 0 wonder rows!
+            calls_before_off = chat_calls[0]
+            rc_off, out_off = _run_t40_cli(
+                [
+                    "--phase2", "--mode", "chat", "--verify-chat-offline",
+                    "--exclude-models", "muse-wonder-1.0",
+                    "--phase1-dir", str(p1_dir), "--output-dir", str(p2_chat_dir),
+                ],
+                srv.base_url,
+            )
+            check(
+                rc_off == 0
+                and out_off["overall_pass"] is True
+                and out_off["network_calls"] == 0
+                and out_off["live_spend_usd"] == "0.000000"
+                and chat_calls[0] == calls_before_off
+                and len(out_off["shards"]) == 2
+                and all(sr["model"] != "muse-wonder-1.0" for sr in out_off["shards"]),
+                "T40_VERIFY_CHAT_OFFLINE_EXCLUDE",
+                f"verify-chat-offline exclude mismatch: rc={rc_off} out={out_off}",
+            )
+
+        # 5. Live batch mode with --exclude-models muse-wonder-1.0: 0 wonder uploads/batches, active canary gate enforced!
+        p2_batch_dir = td_path / "p2_live_batch_t40"
+        W2.run_dry_run(
+            specs=p2_mini,
+            output_dir=p2_batch_dir,
+            key_path=td_path / "unused.txt",
+            skip_key_stat=True,
+            max_budget_usd=W2.PHASE2_HARD_BUDGET_CEILING_USD,
+            track_a_cap_usd=W2.PHASE2_DEFAULT_TRACK_A_CAP_USD,
+            track_b_cap_usd=W2.PHASE2_DEFAULT_TRACK_B_CAP_USD,
+            phase2_mode=True,
+            phase1_dir=p1_dir,
+            require_phase1_disk=True,
+        )
+        # Seed state.json with ONLY {ember, spark} passed (wonder missing/failed).
+        seed_2fam = _make_valid_3family_canary_state_seed()
+        seed_2fam["chat"]["canary_passed_models"].pop("muse-wonder-1.0")
+        seed_2fam["chat"]["shards"]["track_b_p2_wonder_can_seed"]["status"] = "verification_failed"
+        W2.save_json_pretty_lf(p2_batch_dir / "state.json", seed_2fam, mode=0o600)
+
+        batch_uploads: list[bytes] = []
+        batch_counter = [0]
+
+        def _t40_batch_transport(m: str, u: str, h: dict[str, str], b: bytes | None, t: int) -> Any:
+            if m == "GET" and u.startswith("https://api.meta.ai/v1/batches?"):
+                return W2.HTTPResponseData(200, W2.canonical_json_bytes({"data": [], "has_more": False}), {})
+            if m == "POST" and u == "https://api.meta.ai/v1/files":
+                batch_uploads.append(b or b"")
+                batch_counter[0] += 1
+                return W2.HTTPResponseData(200, W2.canonical_json_bytes({"id": f"file_t40_{batch_counter[0]}"}), {})
+            if m == "POST" and u == "https://api.meta.ai/v1/batches":
+                return W2.HTTPResponseData(200, W2.canonical_json_bytes({"id": f"batch_t40_{batch_counter[0]}", "status": "in_progress"}), {})
+            raise R5CheckError(f"T40_BATCH_UNEXPECTED: {m} {u}")
+
+        batch_client = W2.MetaBatchHTTPClient(
+            W2.META_KEY_PREFIX + "synthetic_t40_batch",
+            transport=_t40_batch_transport,
+            backoff_base_sec=0.0,
+        )
+        # Without exclude_models -> MUST fail closed (0 HTTP)!
+        expect_wave2_error(
+            lambda: W2.execute_live_batches(
+                client=batch_client,
+                specs=p2_mini,
+                output_dir=p2_batch_dir,
+                max_budget_usd=W2.PHASE2_HARD_BUDGET_CEILING_USD,
+                track_a_cap_usd=W2.PHASE2_DEFAULT_TRACK_A_CAP_USD,
+                track_b_cap_usd=W2.PHASE2_DEFAULT_TRACK_B_CAP_USD,
+                phase2_mode=True,
+                phase1_dir=p1_dir,
+                require_phase1_disk=True,
+            ),
+            W2.SecurityGuardError,
+            "ERR_PHASE2_CANARY_REQUIRED",
+            "t40_batch_no_exclude_blocked",
+        )
+        check(len(batch_uploads) == 0, "T40_BATCH_0HTTP_BLOCKED", "blocked batch made HTTP call")
+
+        # With exclude_models=("muse-wonder-1.0",) -> uploads ONLY spark + ember (0 wonder bytes)!
+        res_batch_15 = W2.execute_live_batches(
+            client=batch_client,
+            specs=p2_mini,
+            output_dir=p2_batch_dir,
+            max_budget_usd=W2.PHASE2_HARD_BUDGET_CEILING_USD,
+            track_a_cap_usd=W2.PHASE2_DEFAULT_TRACK_A_CAP_USD,
+            track_b_cap_usd=W2.PHASE2_DEFAULT_TRACK_B_CAP_USD,
+            phase2_mode=True,
+            phase1_dir=p1_dir,
+            require_phase1_disk=True,
+            exclude_models=("muse-wonder-1.0",),
+        )
+        check(
+            res_batch_15["submission_ok"] is True
+            and res_batch_15["excluded_models"] == ["muse-wonder-1.0"]
+            and res_batch_15["active_models"] == ["muse-ember-1.0", "muse-spark-1.3"]
+            and len(batch_uploads) == 2
+            and all(b"muse-wonder-1.0" not in payload for payload in batch_uploads),
+            "T40_BATCH_EXCLUDE_WONDER_OK",
+            f"batch exclude-wonder mismatch: uploads={len(batch_uploads)} res={res_batch_15}",
+        )
+
+    return {
+        "negative_exclude_controls_blocked": 6,
+        "active_15_shard_exact_usd": "45.646449",
+        "active_15_shard_exact_q": "912928981/20000000",
+        "sha256sums_15_of_17_verified_and_tamper_blocked": True,
+        "live_chat_zero_wonder_dispatched_and_canary_resumed": True,
+        "live_batch_zero_wonder_dispatched": True,
+        "missing_active_model_canary_still_blocked": True,
+    }
+
+
+def test_41_r3_p2_hardening_408_aux_and_batch_floor() -> dict[str, Any]:
+    """R3 opportunistic zero-risk R2 P2 hardening: HTTP 408 tombstone, _aux* triviality scoping + x-x=0/Nat.zero, and batch spec.count acceptance floor."""
+    # 1. R2 P2-3: _aux* helper triviality scoping + x-x=0 / Nat.zero rejection.
+    aux_with_substantive_main = (
+        "theorem w2p2_001_aux1 (n : Nat) : n + 0 = n := Nat.add_zero n\n"
+        "theorem w2p2_001_main (a b c : Nat) : (a + b) + c = a + (b + c) := by omega\n"
+    )
+    ok_aux, thms_aux, reason_aux = W2.audit_lean4_pure_init_static(
+        aux_with_substantive_main,
+        reject_trivial_identities=True,
+    )
+    check(
+        ok_aux and reason_aux == "OK" and len(thms_aux) == 2,
+        "T41_AUX_WITH_MAIN_PASS",
+        f"trivial _aux1 supporting substantive _main must pass: ok={ok_aux} reason={reason_aux}",
+    )
+    for tag_triv, src_triv, exp_code in (
+        ("aux_only_trivial", "theorem w2p2_001_aux1 (n : Nat) : n + 0 = n := Nat.add_zero n\n", "ERR_LEAN_TRIVIAL_IDENTITY"),
+        ("aux_vacuous_true", "theorem w2p2_001_aux1 (n : Nat) : True := trivial\ntheorem w2p2_001_main (a b c : Nat) : (a + b) + c = a + (b + c) := by omega\n", "ERR_LEAN_VACUOUS_TRUE"),
+        ("sub_self_zero", "theorem w2p2_subself (a : Nat) : a - a = 0 := Nat.sub_self a\n", "ERR_LEAN_TRIVIAL_IDENTITY"),
+        ("add_nat_zero", "theorem w2p2_natzero (a : Nat) : a + Nat.zero = a := Nat.add_zero a\n", "ERR_LEAN_TRIVIAL_IDENTITY"),
+        ("sub_self_nat_zero", "theorem w2p2_subself_nz (a : Nat) : a - a = Nat.zero := Nat.sub_self a\n", "ERR_LEAN_TRIVIAL_IDENTITY"),
+    ):
+        ok_t, _, r_t = W2.audit_lean4_pure_init_static(src_triv, reject_trivial_identities=True)
+        check(
+            (not ok_t) and r_t == exp_code,
+            f"T41_TRIV_{tag_triv.upper()}",
+            f"expected {exp_code} for {tag_triv}, got ok={ok_t} reason={r_t}",
+        )
+
+    # 2. R2 P2-4: HTTP 408 Request Timeout tombstones fail-closed as ChatAmbiguousBillingError (0 retries, both mock & loopback HTTP).
+    mock_408_calls = [0]
+
+    def _mock_408(m: str, u: str, h: dict[str, str], b: bytes | None, t: int) -> Any:
+        mock_408_calls[0] += 1
+        return W2.HTTPResponseData(408, b'{"error":"request_timeout"}', {})
+
+    c408 = W2.MetaBatchHTTPClient(W2.META_KEY_PREFIX + "synthetic_t41_408", transport=_mock_408, backoff_base_sec=0.0)
+    expect_wave2_error(
+        lambda: c408.create_chat_completion({"model": "muse-ember-1.0", "messages": [{"role": "user", "content": "hi"}]}, max_retries=3),
+        W2.ChatAmbiguousBillingError,
+        "ERR_META_HTTP_408_AMBIGUOUS",
+        "t41_mock_408_ambiguous",
+    )
+    check(mock_408_calls[0] == 1, "T41_MOCK_408_ZERO_RETRIES", f"expected 1 call on 408, got {mock_408_calls[0]}")
+
+    loop_408_calls = [0]
+
+    def _loop_408_handler(method: str, path: str, hdrs: dict[str, str], raw_body: bytes) -> tuple[int, dict[str, str], bytes]:
+        loop_408_calls[0] += 1
+        return 408, {"Content-Type": "application/json"}, b'{"error":"gateway_408"}'
+
+    with tempfile.TemporaryDirectory(prefix="w2_t41_r3_p2_") as td:
+        td_path = Path(td)
+        p1_dir = td_path / "p1_staged"
+        W2.run_dry_run(
+            specs=W2.ALL_BATCH_SPECS,
+            output_dir=p1_dir,
+            key_path=td_path / "unused.txt",
+            skip_key_stat=True,
+            max_budget_usd=W2.DEFAULT_MAX_BUDGET_USD,
+            track_a_cap_usd=W2.DEFAULT_TRACK_A_CAP_USD,
+            track_b_cap_usd=W2.DEFAULT_TRACK_B_CAP_USD,
+        )
+        spec_408 = (
+            W2.BatchSpec(
+                batch_key="track_b_p2_ember_408_t41",
+                track="track_b",
+                model="muse-ember-1.0",
+                reasoning_effort="low",
+                max_completion_tokens=6144,
+                count=2,
+                purpose_summary="R3 P2-4 HTTP 408 tombstone fixture",
+                seed_offset=9800,
+                track_b_mode="lean",
+                phase=2,
+                pillar="pure_init_math",
+            ),
+        )
+        d408 = td_path / "chat_408"
+        W2.run_dry_run(
+            specs=spec_408,
+            output_dir=d408,
+            key_path=td_path / "unused.txt",
+            skip_key_stat=True,
+            max_budget_usd=W2.PHASE2_HARD_BUDGET_CEILING_USD,
+            track_a_cap_usd=W2.PHASE2_DEFAULT_TRACK_A_CAP_USD,
+            track_b_cap_usd=W2.PHASE2_DEFAULT_TRACK_B_CAP_USD,
+            phase2_mode=True,
+            phase1_dir=p1_dir,
+            require_phase1_disk=True,
+        )
+        W2.save_json_pretty_lf(d408 / "state.json", _make_valid_3family_canary_state_seed(), mode=0o600)
+        with _LocalMockChatServer(_loop_408_handler) as srv408:
+            c_loop = W2.MetaBatchHTTPClient(
+                W2.META_KEY_PREFIX + "synthetic_t41_loop408",
+                base_url=srv408.base_url,
+                backoff_base_sec=0.0,
+                allow_insecure_loopback_for_tests=True,
+            )
+            res_408 = W2.execute_live_chat(
+                client=c_loop,
+                specs=spec_408,
+                output_dir=d408,
+                max_budget_usd=W2.PHASE2_CANARY_LOW_BUDGET_CAP_USD,
+                track_a_cap_usd=W2.PHASE2_DEFAULT_TRACK_A_CAP_USD,
+                track_b_cap_usd=W2.PHASE2_CANARY_LOW_BUDGET_CAP_USD,
+                concurrency=1,
+                max_rows=1,
+                max_retries=2,
+                phase2_mode=True,
+                phase1_dir=p1_dir,
+                require_phase1_disk=True,
+            )
+            calls_after_408 = loop_408_calls[0]
+            res_408_resume = W2.execute_live_chat(
+                client=c_loop,
+                specs=spec_408,
+                output_dir=d408,
+                max_budget_usd=W2.PHASE2_CANARY_LOW_BUDGET_CAP_USD,
+                track_a_cap_usd=W2.PHASE2_DEFAULT_TRACK_A_CAP_USD,
+                track_b_cap_usd=W2.PHASE2_CANARY_LOW_BUDGET_CAP_USD,
+                concurrency=1,
+                max_rows=1,
+                max_retries=2,
+                phase2_mode=True,
+                phase1_dir=p1_dir,
+                require_phase1_disk=True,
+            )
+            check(
+                calls_after_408 == 1
+                and loop_408_calls[0] == 1
+                and res_408["overall_pass"] is False
+                and Fraction(res_408["actual_usage_summary"]["ambiguous_spend_usd_q"]) > 0
+                and res_408_resume["rows_skipped_ambiguous"] == 1
+                and res_408_resume["rows_dispatched_this_run"] == 0,
+                "T41_LOOPBACK_408_TOMBSTONE",
+                f"HTTP 408 loopback tombstone/resume mismatch: calls={loop_408_calls[0]} r1={res_408} r2={res_408_resume}",
+            )
+
+        # 3. R2 P2-2: Batch-transport acceptance floor uses spec.count (not truncated total_output_lines).
+        spec_fl = (
+            W2.BatchSpec(
+                batch_key="track_b_p2_batch_trunc_t41",
+                track="track_b",
+                model="muse-ember-1.0",
+                reasoning_effort="low",
+                max_completion_tokens=6144,
+                count=8,
+                purpose_summary="R3 P2-2 truncated batch output acceptance floor fixture",
+                seed_offset=9820,
+                track_b_mode="lean",
+                phase=2,
+                pillar="pure_init_math",
+            ),
+        )
+        d_fl = td_path / "batch_floor_trunc"
+        W2.save_json_pretty_lf(d_fl / "state.json", _make_valid_3family_canary_state_seed(), mode=0o600)
+        staged_req0 = W2.generate_batch_requests(spec_fl[0])[0]
+        one_good_rec = {
+            "record_id": staged_req0["custom_id"],
+            "kind": "lean4_pure_init",
+            "domain": "p2_monoid_ring_identities",
+            "difficulty": "foundation",
+            "problem_statement": "Single valid record out of 8 expected rows.",
+            "reasoning_trace": "By omega.",
+            "lean4_code": "theorem w2p2_t41_fl_main (a b c : Nat) : (a + b) + c = a + (b + c) := by omega\n",
+            "final_answer": "Proven.",
+            "target_theorems": ["w2p2_t41_fl_main"],
+        }
+        trunc_jsonl = W2.canonical_json_bytes(
+            {
+                "custom_id": one_good_rec["record_id"],
+                "response": {
+                    "status_code": 200,
+                    "body": {
+                        "model": "muse-ember-1.0",
+                        "usage": {"prompt_tokens": 500, "completion_tokens": 900},
+                        "choices": [{"finish_reason": "stop", "message": {"content": json.dumps(one_good_rec, sort_keys=True)}}],
+                    },
+                },
+            }
+        )
+
+        def _trunc_batch_transport(m: str, u: str, h: dict[str, str], b: bytes | None, t: int) -> Any:
+            if m == "GET" and u.startswith("https://api.meta.ai/v1/batches?"):
+                return W2.HTTPResponseData(200, W2.canonical_json_bytes({"data": [], "has_more": False}), {})
+            if m == "POST" and u == "https://api.meta.ai/v1/files":
+                return W2.HTTPResponseData(200, W2.canonical_json_bytes({"id": "file_fl_t41"}), {})
+            if m == "POST" and u == "https://api.meta.ai/v1/batches":
+                return W2.HTTPResponseData(200, W2.canonical_json_bytes({"id": "batch_fl_t41", "status": "completed"}), {})
+            if m == "GET" and u == "https://api.meta.ai/v1/batches/batch_fl_t41":
+                return W2.HTTPResponseData(
+                    200,
+                    W2.canonical_json_bytes({"id": "batch_fl_t41", "status": "completed", "output_file_id": "file_out_fl_t41"}),
+                    {},
+                )
+            if m == "GET" and u == "https://api.meta.ai/v1/files/file_out_fl_t41/content":
+                return W2.HTTPResponseData(200, trunc_jsonl, {})
+            raise R5CheckError(f"T41_BATCH_UNEXPECTED: {m} {u}")
+
+        res_fl = W2.execute_live_batches(
+            client=W2.MetaBatchHTTPClient(
+                W2.META_KEY_PREFIX + "synthetic_t41_fl",
+                transport=_trunc_batch_transport,
+                backoff_base_sec=0.0,
+            ),
+            specs=spec_fl,
+            output_dir=d_fl,
+            max_budget_usd=W2.PHASE2_HARD_BUDGET_CEILING_USD,
+            track_a_cap_usd=W2.PHASE2_DEFAULT_TRACK_A_CAP_USD,
+            track_b_cap_usd=W2.PHASE2_DEFAULT_TRACK_B_CAP_USD,
+            poll_batches=True,
+            poll_interval_sec=0,
+            max_polls=1,
+            phase2_mode=True,
+            phase1_dir=p1_dir,
+            require_phase1_disk=True,
+        )
+        check(
+            res_fl["overall_pass"] is False
+            and res_fl["verified_all"] is False
+            and any(f.get("reason_code") == "ERR_PHASE2_ACCEPTANCE_FLOOR" for f in res_fl["failures"]),
+            "T41_BATCH_TRUNC_FLOOR_REJECT",
+            f"1/8 truncated batch output must fail ERR_PHASE2_ACCEPTANCE_FLOOR: {res_fl}",
+        )
+
+    return {
+        "p2_3_aux_scoping_and_subself_natzero_verified": True,
+        "p2_4_http_408_tombstoned_zero_retry_and_no_redispatch": True,
+        "p2_2_batch_truncated_1_of_8_rejected_by_spec_count": True,
+    }
+
+
 def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Independent R5 verifier for run_meta_wave2.py")
+    parser = argparse.ArgumentParser(description="Independent R8/Phase-2 verifier for run_meta_wave2.py")
     parser.add_argument(
         "--skip-leanchecker",
         action="store_true",
@@ -6217,17 +9782,37 @@ def main(argv: Sequence[str] | None = None) -> int:
         "t28_r5_p1_2_canary_over_verified_preserves_status": test_28_r5_p1_2_canary_over_verified_preserves_status(),
         "t29_r5_p1_3_non_lean_rerun_preserves_victory_audit": test_29_r5_p1_3_non_lean_rerun_preserves_victory_audit(),
         "t30_r7_token_caps_and_canary_quality_gate": test_30_r7_token_caps_and_canary_quality_gate(),
+        "t31_r8_unicode_lean_scanner_and_offline_chat_verify": test_31_r8_unicode_lean_scanner_and_offline_chat_verify(
+            run_leanchecker=not args.skip_leanchecker
+        ),
+        "t32_phase2_prompt_gen_and_zero_phase1_overlap": test_32_phase2_prompt_generation_and_zero_phase1_overlap(),
+        "t33_phase2_budget_ceiling_fail_closed_abort": test_33_phase2_budget_ceiling_fail_closed_abort(),
+        "t34_phase2_canary_quality_gate_pass_and_reject": test_34_phase2_canary_quality_gate_pass_and_reject(),
+        "t35_phase2_offline_leanchecker_harvest_and_p1_dedup": test_35_phase2_offline_leanchecker_harvest_and_phase1_output_dedup(
+            run_leanchecker=not args.skip_leanchecker
+        ),
+        "t36_p1_1_batch_p1_dedup_and_canary_gate": test_36_p1_1_batch_mode_phase1_output_dedup_and_canary_gate(
+            run_leanchecker=not args.skip_leanchecker
+        ),
+        "t37_p1_2_5xx_exhaustion_tombstone": test_37_p1_2_5xx_exhaustion_tombstone_no_redispatch(),
+        "t38_p1_3_three_family_canary_gate": test_38_p1_3_three_family_canary_gate_lifecycle(),
+        "t39_r2_p2_1_to_p2_9_hardening": test_39_r2_p2_1_to_p2_9_hardening_closures(),
+        "t40_r3_a1_exclude_models_and_dynamic_canary_gate": test_40_r3_a1_exclude_models_and_dynamic_canary_gate(),
+        "t41_r3_p2_hardening_408_aux_and_batch_floor": test_41_r3_p2_hardening_408_aux_and_batch_floor(),
     }
+    tests_total = len(results)
+    tests_passed = sum(1 for v in results.values() if isinstance(v, dict) and len(v) > 0)
+    overall_pass = (tests_total > 0) and (tests_passed == tests_total)
     report = {
         "schema_version": "meta_wave2_r5_verify.v1",
-        "overall_pass": True,
-        "tests_passed": len(results),
-        "tests_total": len(results),
+        "overall_pass": overall_pass,
+        "tests_passed": tests_passed,
+        "tests_total": tests_total,
         "live_spend_usd": "0.000000",
         "results": results,
     }
     sys.stdout.write(W2.canonical_json_bytes(report).decode("utf-8"))
-    return 0
+    return 0 if overall_pass else 1
 
 
 if __name__ == "__main__":

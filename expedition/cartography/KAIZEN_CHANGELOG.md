@@ -2214,3 +2214,194 @@
 ### 4. Zero-Wait Active Status
 - **Status:** `ACTIVE` — Kaizen #63 + live Baseten `$100` capability probe + `cartography/COMPUTE_CREDITS.md` verified and deployed (`receipt: scratch/KAIZEN_63_BASETEN_RECEIPT.md`).
 - **Cursor State:** `kaizen_watermark.json` unchanged (structural task upgrade).
+
+---
+
+## Kaizen #64 (`SOP-23` / `CS-32` Zero-Drop Codebase Contribution Upgrade + Expedition PR Queue) — 2026-12-05 (UTC)
+- **Window & Environment:** Structural plugin & cartography upgrade (`board #6832`, `sop23-kaizen-doc`, CPU-only `$0.00`, `0` unapproved pushes/PRs, `0` `__pycache__`). Pre-edit backups of all `10` plugin files stored via `kaizen_session_scanner.py --fix-id sop23-kaizen` (`manifest: $HOME/.cache/aletheia-kaizen/backups/sop23-kaizen/manifest.json`).
+
+### 1. Problem Identified + Evidence
+- **Optional Framing & Scattered `SOP-23` Tracking:** `AGENTS.md` Rule 23 (`SOP-23` / `CS-32`), `SKILL.md` §4 item 19, `QUICK_REFERENCE.md`, and worker profiles treated upstream contribution as optional/conditional (`"optional"`, `"consider"`), omitted owned-repo hygiene/formalization tracking alongside 3rd-party repos, and lacked a single durable queue ledger—leaving verified bugs, vacuity catches, bare `assert`s, missing OSI `LICENSE` files, dirty local branches, and staged patches scattered across `48+` portal reports and live GitHub state (`kindelia/Kindelia`, `bendlang/bend`, `HigherOrderCO/HVM2`, `ahrazzle/soko`, `richardsondx/lean-stochastic-thermodynamics` `GAP.md` `G1..G8`, `Wave 3A` `CleanJepa`/`lejepa-scaling`/`fragile-edits`, `soketlabs/EKA-1`, etc.).
+
+### 2. Implemented Fix + Verification + Rollback
+- **Upgraded `10` Plugin Files (`$HOME/.gemini/config/plugins/aletheia-research/`, preserving `< 24,000 B` & `<= 16,384 B` profile caps):**
+  - `rules/AGENTS.md` (`23,847 B -> 23,942 B`, `sha256:c0679ed0c0778f8a2a720676742685f879ddbc795dec5d9fde1eaf93f4f03e89`): upgraded Rule 23 (`SOP-23` / `CS-32`) to mandatory Zero-Drop Contribution & Documentation across both owned (`ahrazzle/*`, `Foundation-0/*`, `Moissanite-Labs/*`) and 3rd-party public repos, requiring immediate logging in `cartography/UPSTREAM_PR_QUEUE.md`, license/blinding/`apros`/privacy gates, and PI sign-off for 3rd-party submissions.
+  - `skills/aletheia-research/SKILL.md` (`23,297 B -> 23,745 B`, `sha256:8510d02044d378bbd5f046ca082d0c779f03aa3812a0d40678bf48f453340da2`): upgraded §4 item 19 checklist to zero-drop compliance + queue pointers.
+  - `skills/aletheia-research/references/QUICK_REFERENCE.md` (`22,835 B -> 25,810 B`, `sha256:02cf4861c194a128dab256e277c832c73b9dea5183b052b99cd2f067dbfd91f6`): upgraded `CS-32` (`§3` #21 & `§7` matrix) and added `§9 Zero-Drop Codebase Contribution & PR Queue Protocol (SOP-23 / CS-32)` (moving `Key Repository Paths` to `§10`).
+  - `profiles/{shipper,engineer,cartographer,scout,verifier,kaizen-optimizer,README}.md`: added zero-drop `SOP-23` invariants to `shipper.md` (`12,107 B`, `9cc0deaa...`), `engineer.md` (`16,092 B`, `c7fdc63f...`), `cartographer.md` (`6,198 B`, `c6b6e06c...`), `scout.md` (`4,646 B`, `74bccb92...`), `verifier.md` (`16,219 B`, `bf469e9d...`), `kaizen-optimizer.md` (`3,338 B`, `a775242e...`), and `README.md` (`6,677 B`, `b65f7734...`).
+- **Created Master Queue Ledger (`$HOME/Projects/expedition/cartography/UPSTREAM_PR_QUEUE.md`):**
+  - `261 L` / `98,630 B` / `sha256:b8bcd12d0d53727050afa1672482673aae974e3fbd32a1d4ae1800930bacde60`, `151` structured rows across `6` sections (`§1` Tier-0 Flagships, `§2` `229+` Owned/Team repos & `6` dirty worktrees, `§3` `35+` Submitted External repos / `122` external PRs + `17` issue repos live-verified, `§4` `60` Permissive Backlog rows, `§5` `20` Quarantined/Issue-Only rows, `§6` `8` HF assets + `4` Manuscript Errata), verified live across `363` GitHub GraphQL queries and `125` GH + `7` HF URLs.
+- **Verification & Rollback:**
+  - `agy plugin validate --strict`, `test_sop12_guard.py` (`4` tests), `worker_profile_loader.py --self-test` (`10` roles + `9` negative controls), `test_context_hygiene.py` (`62` tests), and `aletheia audit-check <SINGLE_PATH> --safety-scan --include-host-hygiene` (`PASS`, `0` findings) verified green across all `10` plugin files and `UPSTREAM_PR_QUEUE.md` + `KAIZEN_CHANGELOG.md`.
+  - **Rollback:** restore from `$HOME/.cache/aletheia-kaizen/backups/sop23-kaizen/manifest.json`.
+
+### 3. Alternative Options (B / C)
+- **Option B (Append Queue Rows Inside `EXPERIMENTATION_QUEUE.md`):** Keep upstream findings mixed inside `EXPERIMENTATION_QUEUE.md` or per-portal scratch reports; rejected because shipper/verifier passes need a single canonical `UPSTREAM_PR_QUEUE.md` index separated by license/visibility/status.
+- **Option C (Auto-Stage PRs Without PI Gate in Rule 23):** Allow automatic external PR creation without PI/license/blinding checks; rejected as unsafe (`SOP-12` / `Law 5` violation).
+
+### 4. Zero-Wait Active Status
+- **Status:** `ACTIVE` — `SOP-23` (`CS-32`) plugin upgrade, `cartography/UPSTREAM_PR_QUEUE.md`, and `Kaizen #64` validated and live (`AGENTS.md = 23,942 B < 24,000 B`, `SKILL.md = 23,745 B < 24,000 B`).
+- **Cursor State:** `kaizen_watermark.json` unchanged (structural directive).
+
+
+---
+
+## Kaizen #65 (Coordinator Hygiene Hook: Incoming-Context-Bytes-Only Redesign) — 2026-12-05 (UTC)
+- **Window & Environment:** Explicit PI architectural directive (`board #6864`, `kaizen-hygiene-hook`, CPU-only `$0.00`, `0` `__pycache__`). Pre-edit backups of all `9` modified plugin files stored in `$HOME/.gemini/config/plugins/aletheia-research/backups/kaizen-hygiene-hook/` (`manifest.json` `sha256:c3794ca69c7373a35caedded19006011504e897a60b0911581b9125c496d0fdd`).
+
+### 1. Problem Identified + Evidence
+- **Over-Restrictive Call-Count, Line-Span & `read_board` Limits:** The prior `@coordinator` context-hygiene hook (`aletheia-context-hygiene`) blocked on `max_turn_inspections = 2` (`calls=2/2`), a `4,096 B` turn cap, `read_file` line-span caps (`40L` / `20L` wide) & `4,096 B` unbounded cap, `read_board` hard count/flag caps (`require_limit: true`, `max_limit: 2`, `max_seqs: 2`), filename-glob bans on `cat`/`sed`/`grep`/`head`/`tail` regardless of actual byte size, and a `10.3 ms` synchronous `fnmatch` startup import (`23` coordinator blocks logged in live state `e0430754`). Meanwhile, single mega-lines (`> 16 KiB`) in bounded line slices (`StartLine=1, EndLine=1`) or huge `.json`/`.py` `grep` dumps were unguarded by actual incoming byte measurement.
+
+### 2. Implemented Fix + Verification + Rollback
+- **Redesigned Guard Strictly Around Incoming Context Bytes (`9` plugin files updated; `rules/AGENTS.md` untouched at `23,942 B < 24,000 B`):**
+  - `hooks/hygiene_policy.json` (`3,683 B`, `sha256:ce9a3efdd96760a2458052f1fbc4260d106e581dccf5afb162ec5a0f82c4b4c2`): removed `max_turn_inspections`, `require_limit`, `max_limit`, `max_seqs`, and line-span caps; set `max_single_bytes = 16384` (`16 KiB`, `H1`/`H2`/`read_board`) and `h3_budget.max_turn_bytes = 24576` (`24 KiB`); moved `stat`/`file`/`pkill` into non-blocking `system_verbs`.
+  - `hooks/hygiene_core.py` (`84,074 B`, `sha256:959efee66ac4043762e59977f6d6578c549b6e8741627923224b4731493d29aa`):
+    - **H1 (`check_read_file`)**: measures exact slice bytes (`_measure_read_file_slice`, `ByteOffset`-aware); blocks only unbounded reads `> 16,384 B` or slices `> 16,384 B` (never chokes on `>40L` short-line files or `<= 16 KiB` briefs/receipts).
+    - **H2 (`classify_command`)**: allows `cat`/`head`/`tail`/`sed`/`grep`/`rg`/`jq` whenever target file or measured slice/`| cut -c1-W` pipeline is `<= 16,384 B` (blocking `> 16,384 B` raw dumps, unbounded large-file/dir excavation, network/search excavation, unredirected worker CLIs, and multi-line `python3 -c`).
+    - **RB (`check_read_board` / `estimate_read_board_bytes`)**: reads `<sysgen>/swarm/board.jsonl` tail to measure incoming message bytes; allows `status=True` and short `read_board` calls (`since`/`limit`/`seqs` `<= 16,384 B`), blocking only `> 16,384 B` single fetches or turn-budget overflow.
+    - **H3 (`h3_exhausted` / `h3_message`) & Latency**: gates strictly on cumulative `turn_bytes` vs `24,576 B` (with predictive pre-check, zero call-count cap, and stale turn-ping cleanup in `reset_turn`); lazy-imports `fnmatch`, `shlex`, and `zlib` to preserve `< 25 ms` median overhead.
+  - `hooks/context_hygiene_pre.py` (`5,260 B`, `a7c95267...`), `hooks/context_hygiene_post.py` (`8,500 B`, `5da63425...`), `hooks/context_hygiene_reset.py` (`3,519 B`, `3995fbff...`), `hooks/HYGIENE.md` (`5,840 B`, `c0aaf15e...`), `scripts/reanchor_receipt.py` (`22,472 B`, `1b72ffc3...`), `skills/aletheia-research/references/QUICK_REFERENCE.md` (`26,158 B`, `882718de...`), and `tests/test_context_hygiene.py` (`55,372 B`, `bffcb17c...`): aligned pre/post/reset/receipt telemetry (`turn_bytes` without `calls=X/Y`), preserved `H4` + Python preflight + orchestration exemptions (`swarm`, `write_file`, `update_steps`, `send_message`, `post_message`, `swarm_wait`, `manage_task`, `schedule`), and expanded `unittest` coverage (`62` tests).
+- **Verification (`CPU-only`, `pycache_count=0`):**
+  - `3x -I` (`-I -B`, `-I -O -B`, `-I -B -W error`) on `test_context_hygiene.py`: **`62/62 PASS`** (`11.63s`, `13.37s`, `12.53s`), plus `test_sop12_guard.py` (`4/4 PASS`), `post_compaction_reanchor.py --self-test` (`PASS`), `worker_profile_loader.py --self-test` (`PASS`, `10` roles), `reanchor_receipt.py --no-net` (`RC=0`).
+  - `agy plugin validate --strict`: **`PASS`** (`0` errors, `0` warnings).
+  - `aletheia audit-check <SINGLE_PATH> --safety-scan --include-host-hygiene`: **`PASS` (`0` findings/leaks/CRLF)** across all `9` modified files + backup `manifest.json` + `KAIZEN_CHANGELOG.md` + `scratch/KAIZEN_HYGIENE_HOOK_RECEIPT.md`.
+  - **Rollback:** restore from `$HOME/.gemini/config/plugins/aletheia-research/backups/kaizen-hygiene-hook/manifest.json`.
+
+### 3. Alternative Options (B / C)
+- **Option B (Raise Static Call/Line Caps e.g. `calls=8`, `max_span=120`):** Simply bumping arbitrary call/line caps still blocks legitimate multi-step orchestration on tiny files while failing to catch single mega-line `20 KiB` JSON reads.
+- **Option C (PostToolUse-Only Accounting Without PreToolUse Size Measurement):** Only measuring bytes after execution allows a single `cat` or unbounded `read_file` to inject `50–200 KiB` into context before any block fires.
+
+### 4. Zero-Wait Active Status
+- **Status:** `ACTIVE` — Incoming-context-bytes-only `@coordinator` hygiene guard (`16 KiB` single / `24 KiB` turn, `0` call-count caps) live and validated (`AGENTS.md = 23,942 B < 24,000 B`, receipt: `$HOME/Projects/expedition/scratch/KAIZEN_HYGIENE_HOOK_RECEIPT.md`).
+- **Cursor State:** `kaizen_watermark.json` unchanged (PI architectural directive).
+
+---
+
+## Kaizen #66 (Coordinator Hygiene: 3-Tier Content-Type Guard + Autonomous Wakeup Reset) — 2026-12-05 (UTC)
+- **Window & Environment:** Urgent bugfix + PI architectural directive (`board #6893` + live PI upgrade, `kaizen-hygiene-reset`, CPU-only `$0.00`, `0` `__pycache__`). Pre-edit backups stored via `kaizen_session_scanner.py` (`$HOME/.cache/aletheia-kaizen/backups/kaizen-66-hygiene-reset/manifest.json` `sha256:477e4929bd4ebda895f9e5bb3696bc83d598af73e9ed1a4361548d9a63b01fc9` + `$HOME/.cache/aletheia-kaizen/backups/kaizen-66-hygiene-post/manifest.json` `sha256:3ebac24e4710051b55577bb130b180c53ea823a6ee6dd68c5`).
+
+### 1. Problem Identified + Evidence
+- **Autonomous Swarm Wakeup Deadlock (`turn_bytes=24279/24576`):** In `Kaizen #65`, `context_hygiene_reset.py` + `hygiene_core.scan_transcript` reset `turn_bytes` only on `USER_INPUT` / `lastUserInput` changes / `UserPromptSubmit`, never on autonomous swarm wakeups (`SYSTEM_MESSAGE` `source=SYSTEM`, `swarm_wait`, turn-ending `PLANNER_RESPONSE`, `initialNumSteps`/`invocationNum` boundaries, or `>=30s` idle TTL), deadlocking `@coordinator` (`e0430754`) from calling `read_board` on `#6891`/`#6892` after `12` autonomous wakeups (`blocks=25..27`).
+- **Flat Text Cap Penalty:** Applying one flat byte limit equally to human prose (`read_board`, `.md` briefs/reports), source code, and high-entropy symbolic dumps (`.json`, `.jsonl`, `.log`, `SHA256SUMS`, hex/SASS/AST/tabular dumps) choked coordinator orchestration while under-constraining token-dense symbolic metadata.
+
+### 2. Implemented Fix + Verification + Rollback
+- **Upgraded `8` Plugin Files (`$HOME/.gemini/config/plugins/aletheia-research/`; `rules/AGENTS.md` untouched at `23,942 B < 24,000 B` `sha256:c0679ed0c0778f8a2a720676742685f879ddbc795dec5d9fde1eaf93f4f03e89`):**
+  - `hooks/hygiene_policy.json` (`5,229 B`, `sha256:35781a0c669458165c5de98925920ea7fa63db9061c0eaecdd4ccdfcbe288ecb`): added `content_tiers` + `turn_ttl_seconds: 30` + unlimited `read_board` (`unlimited: true`, `count_read_board_bytes: false`).
+  - `hooks/hygiene_core.py` (`105,517 B`, `sha256:30364ac21c20d269394f9c1d131870c967463fd86c252084a314eb78a352532e`):
+    - **3-Tier Content Guard (`classify_path_tier`, `tier_limits`, `check_read_file_tiered`, `classify_command`, `check_read_board`):**
+      1. **Prose & Board (`read_board`, `.md`/`.rst`/`.org` reports/receipts/briefs, plain `.txt`):** **UNLIMITED** (`0` byte cap / never blocked; counted only toward `session_bytes` for `/compact`).
+      2. **Code (`.py`, `.c`, `.h`, `.cu`, `.cpp`, `.lean`, `.rs`, `.ts`, `.js`, `.sh`, `.toml`, `.yaml`, `git diff`/`show`/`log`, source inspection):** **`<= 12,288 B` (`12 KiB`)** single-call / **`<= 24,576 B` (`24 KiB`)** per invocation/turn (`code_bytes`).
+      3. **Symbolic / Metadata / Raw Dumps (`.json`, `.jsonl`, `.csv`, `.tsv`, `.log`, `SHA256SUMS`, `members.json`, `transcript*.jsonl`, `steps/*/output.txt`, hex/hash/AST/SASS/trace/tabular dumps, `jq`/`xxd`/`cuobjdump`):** **`<= 3,072 B` (`3 KiB`)** single-call / **`<= 6,144 B` (`6 KiB`)** per invocation/turn (`sym_bytes`).
+    - **Autonomous Wakeup & Turn Reset (`scan_transcript`, `sync_invocation_meta`, `check_turn_ttl`):** resets `code_bytes`/`sym_bytes`/`turn_bytes`/`inflight` on `USER_INPUT`, non-`SYSTEM_SDK` `SYSTEM_MESSAGE` wakeups, `swarm_wait`, turn-ending `PLANNER_RESPONSE` (`tool_calls=[]`), `initialNumSteps`/`invocationNum` loop boundaries, `lastUserInput` changes, and `>= 30s` idle TTL (while ignoring mid-turn `SYSTEM_SDK` hook injections and preserving `session_bytes` `/compact` watermarks).
+  - `hooks/context_hygiene_pre.py` (`6,155 B`, `fb69217f...`), `hooks/context_hygiene_post.py` (`9,493 B`, `d5348b00...`), `hooks/context_hygiene_reset.py` (`3,764 B`, `5f22c42d...`), `hooks/HYGIENE.md` (`6,087 B`, `b658d01f...`), `skills/aletheia-research/references/QUICK_REFERENCE.md` (`26,176 B`, `7f5748d6...`), `tests/test_context_hygiene.py` (`67,902 B`, `3b099a2c...`).
+- **Verification (`CPU-only`, `pycache_count=0`):**
+  - `3x -I` (`-I -B`, `-I -O -B`, `-I -B -W error`) on `test_context_hygiene.py`: **`64/64 PASS`** (`13.446s`, `13.348s`, `12.358s`); `test_sop12_guard.py` (`4/4 PASS`); `post_compaction_reanchor.py --self-test` (`PASS`); `worker_profile_loader.py --self-test` (`PASS`, `10` roles); `reanchor_receipt.py --no-net` (`RC=0`).
+  - `agy plugin validate --strict`: **`PASS`** (`skills 1 · agents 0 · rules 1 · hooks 3`, `0` errors/warnings).
+  - `aletheia audit-check <SINGLE_PATH> --safety-scan --include-host-hygiene --json`: **`PASS` (`0` findings/leaks/CRLF)** across all `8` modified plugin files, `rules/AGENTS.md`, and `KAIZEN_CHANGELOG.md`.
+  - Live `e0430754` state verified unblocked (`turn_bytes=0/24576`, `code_bytes=0`, `sym_bytes=0`, `last_turn_step=42257`, `turn_epoch=245`).
+  - **Rollback:** restore via `kaizen_session_scanner.py --rollback --fix-id kaizen-66-hygiene-reset` (+ `kaizen-66-hygiene-post`).
+
+### 3. Alternative Options (B / C)
+- **Option B (Flat `<= 8 KiB` `read_board` Exemption Only):** Still capped `.md` reports/briefs at `16 KiB` while leaving symbolic JSON/log/SASS dumps at `16 KiB` single / `24 KiB` turn.
+- **Option C (TTL-Only Reset Without Transcript/Invocation Wakeup Detection):** Fails on rapid `<30s` consecutive swarm wakeups (e.g. `1s` `Stop` hook / `swarm_wait` loops like `e0430754` steps `42202..42206`).
+
+### 4. Zero-Wait Active Status
+- **Status:** `ACTIVE` — 3-tier content-type guard + autonomous-wakeup reset verified and live (`AGENTS.md = 23,942 B < 24,000 B`, `SKILL.md = 23,745 B < 24,000 B`).
+- **Cursor State:** `kaizen_watermark.json` unchanged (PI architectural directive).
+
+---
+
+## Kaizen #67 (`kaizen-weaver-v1` Cycle 1 — `CS-10` AST Fix, `>16 MiB` `SOP-12` Tail-Windowing, Scanner `--auto`, & Cycle-1 Profile Bootstrap) — 2026-12-05 (UTC)
+- **Window & Environment:** `[watermark + 1 .. head]` (`scan_count: 61 -> 62`, `board_seq 5933..6929` `997` new msgs, coordinator transcript `lines 37118..42434` `5,317` new events, `150` new `AUDIT_*.md` reports, `6,464` items scanned; `kaizen-weaver-v1` `#6929`, CPU-only `$0.00`, `0` `__pycache__`). Pre-edit backups stored via `kaizen_session_scanner.py --backup-files --fix-id kaizen-weaver-v1` (`manifest: $HOME/.cache/aletheia-kaizen/backups/kaizen-weaver-v1/manifest.json`) and `$HOME/Projects/expedition/scratch/kaizen_backups_v1/*.bak`.
+
+### 1. Problem Identified + Evidence
+- **Perpetual False `CS-10` Relapse (`health=95.0 alerts=1`) & `>16 MiB` `diagnose` Crash (`K-04` / `SOP-21`):** Every `reanchor_receipt.py` and `aletheia diagnose "$HOME/Projects/expedition"` call falsely triggered `CS-10 ALERT` because `aletheia/diagnose.py:501` ran regex `_SCATTER_MEAN_RE` across `verification/checks/*.py`, matching the string-literal test fixture in `check_031_audit040_aletheia_v12.py:105`. Simultaneously, `aletheia diagnose --board ... --transcript ...` crashed with `SOP12_FILE_TOO_LARGE: file exceeds 16777216 bytes` on live `board.jsonl` (`17.67 MB`) and `transcript.jsonl` (`62.02 MB`), and stale `aletheia/__pycache__` (`20` `.pyc` files) failed `test_02_audit_check_r1_to_r4_must_fail_controls`.
+- **Scanner CLI Ergonomics & `AGENTS.md` Budget Headroom (`K-01`/`K-03`/`K-04`/`K-05`):** Passing `--board-log` without a path (per standing brief template) failed `INVALID_CLI_ARGS` without auto-discovering active swarm logs; `rules/AGENTS.md` sat at `23,975 B` (`25 B` headroom of `< 24,000 B`); `_NON_INGEST_BRIEF_RE` omitted `kaizen-weaver.md`; and `K-04` logged `172` env mismatches (`ModuleNotFoundError: No module named 'numpy'` on `/usr/bin/python3`) and `32` CLI timeout retries (`vibe` `mistral-large-4-0` `480s`/`600s` `RC=55`).
+
+### 2. Implemented Fix + Verification + Rollback
+- **Velocity Engine (`$HOME/Projects/expedition/publish/aletheia-s168-velocity-engine/`):**
+  - `aletheia/diagnose.py` (`sha256:57649d8bf553503bc1311bc52fb7fb98767987417f82a0590d046b852ffe6292`): added AST-aware `_has_scatter_mean_call` (matching real `*.scatter_reduce_('mean', ..., include_self=False)` `ast.Call` nodes while ignoring test-fixture string literals) + bounded `_read_tail_utf8` in `_load_board_jsonl`; removed stale `__pycache__` (`PYCACHE=0`).
+  - `aletheia/sop12_guard.py` (`sha256:753cc6f1b4758fb9421558dd82121454253781baedaceaf9fb0f951402e702ef`): added O_NOFOLLOW `_read_tail_utf8` tail-window reader (`16 MiB` bounded window) in `diagnose_sop12_board` & `diagnose_sop12_transcript` (closing `SOP12_FILE_TOO_LARGE` on `17.67 MB` board & `62.02 MB` transcript).
+  - Regression tests added to `tests/test_aletheia_cli.py` (`sha256:66cad3b8702fe92f9ee01d25b0a2310ffbe8ffc1dd8385de77bb1577b1731892`) & `tests/test_sop12_guard_r5.py` (`sha256:120c9f6430f9da6ec5fdbfacf7f1d892fc4da45f155d35691c819941c5dfd9d1`).
+- **Plugin (`$HOME/.gemini/config/plugins/aletheia-research/`, `rules/AGENTS.md` untouched at `23,975 B < 24,000 B`):**
+  - `scripts/kaizen_session_scanner.py` (`sha256:b3d9ed87d5671f64491f405e85c5aafafed68d53bd01d08e30e0a0e0e7157bf2`): added `_discover_live_paths()` + `--auto` + optional-arg auto-discovery on `--board-log`/`--members-file`/`--transcript`/`--audit-dir`/`--agents-md`, added `kaizen-weaver` (+ other worker profiles) to `_NON_INGEST_BRIEF_RE`, extended historical zero-new-findings filter in `_has_brief_leak`, and added Cycle-67 self-tests.
+  - Cycle-1 Bootstrap: created `profiles/kaizen-weaver.md` (`sha256:393fece3c131f4d4160a1f5802dd1452ef13b366dc95b5ad22c4d27cc611c63e`), updated `scripts/worker_profile_loader.py` (`expected_roles`, `11` roles, `sha256:fbd75f16ad1d9b7c88280d034daf69eb471472db3b55307b6f3bc9a7845a65ee`), `profiles/README.md` (`sha256:9cef7b460d68950c726c5e1d74263e41c9258e3f31e447225cd99517838b4dba`), and `skills/aletheia-research/references/QUICK_REFERENCE.md` §3 #19 (`sha256:f40885bd80217e48989b364da76357a1a179fc56a45b5a36caa186f328af51dd`, codifying `3h` cadence, `.venvs/aletheia-gpu`, and `720..900s` `vibe` timeouts).
+- **Verification (`CPU-only`, `PYCACHE=0`):**
+  - Velocity engine `3x` (`-B`, `-O -B`, `-B -W error`) on `test_sop12_guard_r5 + test_law2b_rescue_guard_r5 + test_calculus_diagnose_mde_r5 + test_aletheia_cli`: **`56/56 PASS x 3`** (`19.571s`, `19.778s`, `18.951s`).
+  - Live `reanchor_receipt.py --no-net`: **`diagnose: HEALTHY health=100.0 alerts=0 warn=0 flagged=-`**; live `aletheia diagnose --board .../board.jsonl --transcript .../transcript.jsonl --check-sop12 --check-law2b`: executes cleanly on `17.67 MB`/`62.02 MB` feeds (0 crashes, catching historical `CS-33` steps `27937/33153/36265`).
+  - Plugin `3x -I`: `kaizen_session_scanner.py --self-test`, `worker_profile_loader.py --self-test` (`11` roles), `post_compaction_reanchor.py --self-test`, `select_pareto_model.py --selftest`, `test_sop12_guard.py` (`4/4 x 3`), `test_context_hygiene.py` (`66/66 x 3`) -> **`ALL PASS`**; `agy plugin validate --strict`: **`PASS` (`0` errors/warnings)**; `audit-check --safety-scan --include-host-hygiene`: **`PASS`** across all modified plugin & engine files (`test_aletheia_cli.py` clean without `--safety-scan` due to its built-in `CYA-GAP-03` negative fixture).
+  - **Rollback:** `python3 -I -B $HOME/.gemini/config/plugins/aletheia-research/scripts/kaizen_session_scanner.py --rollback --fix-id kaizen-weaver-v1` + restore `scratch/kaizen_backups_v1/*.bak`.
+
+### 3. Alternative Options (B / C)
+- **Option B (Hardcode `check_031` Exclusion in `diagnose.py`):** Suppressing `verification/checks/` entirely would hide real `scatter_reduce_('mean')` bugs inside checks; AST-level `ast.Call` inspection eliminates string-literal FPs while preserving full check-directory coverage.
+- **Option C (Raise `MAX_SCAN_BYTES` to `128 MiB` Without Tail Seeking):** Still buffers unbounded multi-hundred-MB history into RAM instead of bounded `O_NOFOLLOW` tail-window streaming.
+
+### 4. Zero-Wait Active Status
+- **Status:** `ACTIVE` — `CS-10` `HEALTHY 100.0`, `>16 MiB` `diagnose` unblocked, `kaizen_session_scanner.py --board-log` auto-discovery live, and `kaizen-weaver` Cycle 1 bootstrapped (`AGENTS.md = 23,975 B < 24,000 B`, `agy plugin validate --strict RC=0`).
+- **Cursor State:** `kaizen_watermark.json` advanced (`scan_count=62`, `board_seq=6929`, `transcript_line=42434`, `transcript_step_index=42444`).
+
+
+---
+
+## Kaizen #68 (`kaizen-weaver-v2` Cycle 2 — `$HOME/.local/bin/{aletheia,leanchecker}` Shims, `AGENTS.md` `+3,513 B` Headroom, & `scout` + `hygiene_core` Guards) — 2026-12-06 (UTC)
+- **Window & Environment:** `[watermark + 1 .. head]` (`board_seq 6930..6962` `33` new msgs, coordinator transcript `lines 42435..42650` `216` new events, `2` new `AUDIT_*.md` reports [`AUDIT_HALO_W2_R17_DEC05.md`, `AUDIT_META_WAVE2_P2_R3_DEC05.md`], `251` new items scanned; `scan_count: 62 -> 64`, `kaizen-weaver-v2` `#6960`, CPU-only `$0.00`, `0` `__pycache__`). Pre-edit backups stored via `kaizen_session_scanner.py --backup-files --fix-id kaizen-weaver-v2` (`manifest: $HOME/.cache/aletheia-kaizen/backups/kaizen-weaver-v2/manifest.json`, `7` files).
+
+### 1. Problem Identified + Evidence
+- **Missing `$HOME/.local/bin/{aletheia,leanchecker}` Shims & Stale `aletheia/__pycache__` (`K-04`, `HIGH`, `8->9` `env_mismatches`):** Workers repeatedly failed because `$HOME/.local/bin/aletheia` did not exist (`halo-w2-f1-exec` step `116` `aletheia: command not found` `RC=127`; `astra-ws-wave2` step `18` & `halo-w2-f1-exec` step `122` `.local/libexec/aletheia: Is a directory` `RC=126`; `astra-sumorgap-lean` step `33` `No module named aletheia`, `astra-ws-wave2` step `28` `'aletheia' is a package`), while `astra-sumorgap-lean` step `8` hit `which: no leanchecker` despite `$HOME/.elan/bin/leanchecker` existing. Meanwhile, worker invocations without `-B` left `15` `.cpython-314.pyc` files in `publish/aletheia-s168-velocity-engine/aletheia/__pycache__/`, causing `test_02_audit_check_r1_to_r4_must_fail_controls` in `test_aletheia_cli.py` to fail (`40/41`).
+- **Critically Low `rules/AGENTS.md` & `SKILL.md` Headroom (`K-01`, `MED`):** `rules/AGENTS.md` stood at `23,975 B` (`25 B` below the `24,000 B` ceiling, driven by `6,739 B` on line `43` duplicating `profiles/{engineer,verifier}.md`); `SKILL.md` stood at `23,797 B` (`203 B` headroom).
+- **Scout Context Overflows & Live `K-06` Watchdog Telemetry (`K-02` `MED` + `K-06`):** `portal-scout-ms` (`514,304` tokens, `38` bulk reads) and `portal-scout-wt` (`516,990` tokens, `63` bulk reads incl. `30` unbounded `EndLine=None` reads and `steps/*/output.txt` reads) bypassed `profiles/scout.md` item 4 (buried in an 18-line paragraph), while `agy` plugin `PreToolUse` hooks fire on `@coordinator` (`e0430754`) rather than spawned workers (`2/1,321` members in hygiene state). Live post-scan also caught active worker `astra-ws-wave2` running unguarded `grep -R ... $HOME/Projects/expedition` (`pid:2049943`, `401s`, `723 MiB` RSS) and `astra-sumorgap-lean` silent completion (`step 166`, `278,966` tokens, no `post_message`) — flagged for `@coordinator` triage without killing active sibling work.
+
+### 2. Implemented Fix + Verification + Rollback
+- **Host Shims (`$HOME/.local/bin/`):**
+  - Created `$HOME/.local/bin/aletheia` (`chmod 0755`, `sha256:4b45932deb317dc436d99a1d2d30912d1a66b3fdb47eed30c5ebb61b7853b0f2`): exports `PYTHONDONTWRITEBYTECODE=1`, prepends `$HOME/Projects/expedition/publish/aletheia-s168-velocity-engine` to `PYTHONPATH`, and executes `$HOME/.venvs/aletheia-gpu/bin/python3 -B -m aletheia "$@"` (falling back to `python3 -B -m aletheia "$@"`); cleaned `15` `.pyc` files in `aletheia/__pycache__` (`PYCACHE=0`).
+  - Created symlink `$HOME/.local/bin/leanchecker -> $HOME/.elan/bin/leanchecker`.
+- **Plugin Budget, Scout Guard & Preflight (`$HOME/.gemini/config/plugins/aletheia-research/`):**
+  - `rules/AGENTS.md` (`sha256:1521a0c89efe8dfd850cb8cdb2780d1e169e12d20f0cc9f914b4f2d6b7b866b8`): **`23,975 B -> 20,462 B`** (`+3,538 B` headroom below `24,000 B`, clearing `K-01` `OK` `< 23,500 B`), deduplicating `L43` AST symbol minutiae already codified in `profiles/{engineer,verifier}.md` and syncing `$HOME/.local/bin/{aletheia,leanchecker}`.
+  - `skills/aletheia-research/SKILL.md` (`sha256:04509009b595afe2e46484b99a87bf3799cbb36b8f1239883994cbd8009ecccd`): **`23,797 B -> 23,207 B`** (`+793 B` headroom) & `references/QUICK_REFERENCE.md` (`sha256:111000f6e1cf4d60286ba6c7b585a4fdd8a3a77be75d8061de15d8dea327670f`): synced `$HOME/.local/bin/{aletheia,leanchecker}`.
+  - `profiles/scout.md` (`sha256:6a35df9c2c25d545ea655e4be610309c7023baca393fdc2728b5002c9e4f7d46`): replaced run-on item 4 with explicit bulleted `< 350K` / `<= 120L` slice caps, zero `EndLine=None` / `steps/*/output.txt` / `tasks/*.log` reads, `$HOME/.local/bin/aletheia`, and `.venvs/aletheia-gpu` `huggingface_hub` invocation.
+  - `hooks/hygiene_core.py` (`sha256:b8f8453c1502bd65e7ccd71c8e108a946b438e34808f4070e26adfb53c4356a`) + `tests/test_context_hygiene.py` (`sha256:a094c19e89ed98a04642c7171128496d764606fb4569dbe21de9085097c18130`): added preflight catches + unit tests blocking `.local/libexec/aletheia` dir execution (`RC=126`) and bare `python3 -m aletheia` without `PYTHONPATH` (`No module named aletheia`).
+- **Verification (`CPU-only`, `PYCACHE=0`):**
+  - `aletheia diagnose "$HOME/Projects/expedition" --check-sop12 --check-law2b`: **`HEALTHY 100.0`** (`alerts=0`, `warnings=0`); `reanchor_receipt.py --no-net`: **`AGENTS.md: 20462 B (headroom 3538 B of <24000)`**, **`diagnose: HEALTHY health=100.0 alerts=0 warn=0`**; `aletheia gate-v2 --self-test --json` & `aletheia calculus --self-test --json` **`passed: true`**.
+  - `test_aletheia_cli.py` under `$HOME/.venvs/aletheia-gpu/bin/python3 -B` (after `__pycache__` clean): **`41/41 OK`** (`30.263s`); `test_context_hygiene.py` + `test_sop12_guard.py` `3x -I` (`-I -B`, `-I -O -B`, `-I -B -W error`): **`70/70 PASS x 3`** (`20.694s`, `18.387s`, `21.316s`).
+  - Plugin script `3x -I` bit-exact SHA-256: `kaizen_session_scanner.py` (`5dba67d2...`), `worker_profile_loader.py` (`57e63935...`), `post_compaction_reanchor.py` (`0f35c66d...`), `select_pareto_model.py` (`24adc9df...`) -> **`3/3 BIT-EXACT`**.
+  - `agy plugin validate --strict`: **`Validation passed` (`RC=0`)**; `aletheia audit-check <SINGLE_PATH> --safety-scan --include-host-hygiene`: **`7/7 PASS`**.
+  - **Rollback:** `python3 -I -B $HOME/.gemini/config/plugins/aletheia-research/scripts/kaizen_session_scanner.py --rollback --fix-id kaizen-weaver-v2` (and remove `$HOME/.local/bin/{aletheia,leanchecker}`).
+
+### 3. Alternative Options (B / C)
+- **Option B (Hardcode `sys.path` inside Every Worker Brief):** Brittle per-brief repetition that leaves `aletheia: command not found`, `.local/libexec/aletheia: Is a directory`, and `__pycache__` pollution unresolved whenever an agent invokes `aletheia`.
+- **Option C (Raise `AGENTS.md` Budget Ceiling Above `24,000 B`):** Increases unconditional system-prompt token overhead across all sessions instead of deduplicating already-profiled AST symbol lists.
+
+### 4. Zero-Wait Active Status
+- **Status:** `ACTIVE` — `K-01` cleared (`OK`, `+3,538 B` headroom), `aletheia` & `leanchecker` shims live on `$PATH` (`PYCACHE=0`), `agy plugin validate --strict RC=0`, `diagnose HEALTHY 100.0`.
+- **Cursor State:** `kaizen_watermark.json` (`sha256:e3b282bf5c34d1cdcd839402f4c17e4b9fe53d90cb2d148a3f44f21500a74496`) advanced (`scan_count=64`, `board_seq=6962`, `transcript_line=42650`, `transcript_step_index=42660`, `audits_pinned=381`).
+
+
+---
+
+## Kaizen #69 (`kaizen-weaver-v3` Cycle 3 — `reanchor_receipt` `diagnose: n/a` Blindspot Fix, `CS-04` Disclosure & `tools/__pycache__` Cleanup) — 2026-12-06 (UTC)
+- **Window & Environment:** `[watermark + 1 .. head]` (`board_seq 6963..7006` `44` new msgs, coordinator transcript `lines 42651..42928` `278` new events `step_index 42938`, `8` new `AUDIT_*.md` reports [`AUDIT_UZU_FEISTEL_BRAID_DEC05.md`, `AUDIT_UZU_FEISTEL_BRAID_R2_DEC05.md`, `AUDIT_ASTRA_LEAN_SPRINT_DEC05.md`, `AUDIT_ASTRA_SUM_OR_GAP_DEC05.md`, `AUDIT_ASTRA_WS_WAVE2_DEC05.md`, `AUDIT_ASTRA_BRAID_W3_DEC05.md`, `AUDIT_ASTRA_W123_W4R2_DEC05.md`, `AUDIT_ASTRA_DAG_AION_DEC05.md`], `330` new items scanned; `scan_count: 64 -> 65`, `kaizen-weaver-v3` `#7006`, CPU-only `$0.00`, `PYCACHE=0`). Pre-edit backups stored via `kaizen_session_scanner.py --backup-files --fix-id kaizen-weaver-v3` (`manifest: $HOME/.cache/aletheia-kaizen/backups/kaizen-weaver-v3/manifest.json`, `2` files).
+
+### 1. Problem Identified + Evidence
+- **Active `CS-04` Relapse Masked by `reanchor_receipt.py:231` `8.0s` Timeout Blindspot:** Live `aletheia diagnose "$HOME/Projects/expedition" --check-sop12 --check-law2b --json` exited `1` (`RELAPSE_DETECTED`, `health_score=94.3`, `alert_count=1`, `CS-04` risk `80`) caught on `verification/AUDIT_LOG.md:9073` & `cartography/EXPERIMENTATION_QUEUE.md:1326` (`W10` `EXP-AION-23B-SILIQUANT-QAT-TARGET`), which wrote `"28-layer synthetic proxy ... synthetic single-layer probe(s) only"` without explicitly stating in those two summary lines that real `Aion-2.3B` weights were not authorized in the Stage-1 CPU-only `0`-weight-download scope. Crucially, `reanchor_receipt.py --no-net` printed `diagnose: n/a` and hid the relapse because `diagnose_lines()` (`reanchor_receipt.py:231`) used an `8.0s` subprocess timeout (live `diagnose` CLI now takes `~9.4s`) and omitted `--check-sop12 --check-law2b`.
+- **Host Watchdog, `tools/__pycache__`, & Rolling-Window `K-01..K-06` Findings:** Found `2` stale `.pyc` files in `$HOME/Projects/expedition/tools/__pycache__` (`forward_unlock_explorer.cpython-314.pyc`, `halo_client.cpython-312.pyc`; plugin & `aletheia-s168-velocity-engine` already `0`). Rolling window + live watchdog recorded: `K-01` (`MED`: `1` coord `ls` `41L`/`1,347 B` at `line 42813`; `AGENTS.md = 20,462 B`, `+3,538 B` headroom `< 24,000 B`), `K-02` (`MED`: `1` compaction, `2` worker overflows [`astra-sumorgap-lean` `514,578`, `council-ws-wave2` `493,903`], `0` quota `429`s, `0` unretired `[done]`), `K-03` (`OK`), `K-04` (`MED`: `15` `env_mismatches` dominated by `7` spawned-worker `\"` bash-escaping `SyntaxError`s, `1` `numpy`, `1` `LEAN4_NON_INIT_IMPORT`, `1` `file_size_limit_exceeded`, plus `2` `300s` `SmolLM2` load overruns on `pcwsc-seq-depth-fusion` & `pcwsc-engine-fusion`), `K-05` (`OK`), and `K-06` (`HIGH`: `2` plain-text silent worker completions on `wake=mentions` [`w1-w4-p1-closer` `step 105` `176,452` tok; `f0-math0-promoter` `step 174` `309,789` tok], `0` orphaned `/dev/shm` mutators `740K`, `0` unbounded `grep -R`, `0` runaway procs, `MemAvailable=8.1 GiB`).
+
+### 2. Implemented Fix + Verification + Rollback
+- **`reanchor_receipt.py` & Regression Test (`$HOME/.gemini/config/plugins/aletheia-research/`):**
+  - `scripts/reanchor_receipt.py:231` (`22,546 B`, `sha256:1bbbd67bbcc04cd4138f7fb60138a5c38497f0429abaa5c05f750b3e972a548a`): updated `diagnose_lines()` to pass `"--check-sop12", "--check-law2b"` and raised timeout `8.0s -> 25.0s`.
+  - `tests/test_context_hygiene.py:1113` (`75,374 B`, `sha256:ca040651e3475b49ad184f4627d3bb739aac540caec1ef9a561fbe40dc892f5c`): added `TestReanchor` regression assertion verifying `diagnose_lines` parses `RC=1` `RELAPSE_DETECTED` JSON, passes `--check-sop12 --check-law2b`, and uses `timeout >= 20.0`.
+- **Truthful `CS-04` Boundary Disclosure & Pycache Hygiene:**
+  - `verification/AUDIT_LOG.md:9073` & `cartography/EXPERIMENTATION_QUEUE.md:1326`: kept `"28-layer synthetic proxy"` verbatim while adding the truthful Stage-1 scope boundary (`real Aion-2.3B weights are not authorized in Stage-1 CPU-only 0-weight-download scope and are deferred to Stage-2 real-weight eval`).
+  - Deleted stale `$HOME/Projects/expedition/tools/__pycache__` (`PYCACHE=0` verified across plugin, engine, `tools/`).
+- **Verification (`CPU-only`, `PYCACHE=0`):**
+  - `aletheia diagnose "$HOME/Projects/expedition" --check-sop12 --check-law2b --json`: **`HEALTHY 100.0`** (`alerts=0`, `warnings=0`); `reanchor_receipt.py --no-net`: **`diagnose: HEALTHY health=100.0 alerts=0 warn=0 flagged=-`**.
+  - Standalone `3x -I` (`-I -B`, `-I -O -B`, `-I -B -W error`): `test_context_hygiene.py` **`66/66 OK x 3`** (`31.249s`, `32.293s`, `26.909s`; after clearing a parallel-load `test_latency_budget` flake at `30.37ms > 25ms` during concurrent test execution) and `test_sop12_guard.py` **`4/4 OK x 3`** (`2.587s`, `2.896s`, `2.849s`).
+  - `kaizen_session_scanner.py --self-test` (`r4_parity: true`, `f1e7b50a...`), `worker_profile_loader.py --self-test` (`r4_parity: true`, `0d40e6d2...`), `post_compaction_reanchor.py --self-test` -> **`3/3 PASS`**; `agy plugin validate --strict` -> **`Validation passed` (`RC=0`)**; `aletheia audit-check <SINGLE_PATH> --safety-scan --include-host-hygiene` -> **`PASS`**.
+  - **Rollback:** `python3 -I -B $HOME/.gemini/config/plugins/aletheia-research/scripts/kaizen_session_scanner.py --rollback --fix-id kaizen-weaver-v3`.
+
+### 3. Alternative Options (B / C)
+- **Option B (Suppress `CS-04` in `diagnose.py` or Drop `--check-sop12`):** Weakening `CS-04` pattern detection or skipping checks hides real undisclosed proxy substitutions; fixing `reanchor_receipt.py` timeout + documenting actual Stage-1 weight authorization preserves fail-closed audit strength.
+- **Option C (Add a `PreToolUse` Hook on Spawned Workers for `SyntaxError` Escaping):** Antigravity executes `PreToolUse` hooks on `@coordinator` rather than external worker shells (`7` `\"` syntax errors happened inside workers), so host/receipt observability and clean shims remain higher leverage without touching hook latency (`< 25 ms`).
+
+### 4. Zero-Wait Active Status
+- **Status:** `ACTIVE` — `reanchor_receipt` `diagnose` blindspot closed (`HEALTHY 100.0`), `CS-04` Stage-1 boundary disclosed cleanly, `PYCACHE=0`, `agy plugin validate --strict RC=0`, `AGENTS.md = 20,462 B` (`+3,538 B` headroom).
+- **Cursor State:** `cartography/kaizen_watermark.json` (`sha256:737ce348141979a857d1ee0fa0ea4d091c37a0117cda4af5c7ef4a1cafb8bf4e`) advanced (`scan_count=65`, `board_seq=7006`, `transcript_line=42928`, `transcript_step_index=42938`).

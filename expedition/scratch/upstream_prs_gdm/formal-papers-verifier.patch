@@ -1,0 +1,1280 @@
+diff --git a/PaperLib/Meta/Audit.lean b/PaperLib/Meta/Audit.lean
+index 549beb3ee..bf48f2400 100644
+--- a/PaperLib/Meta/Audit.lean
++++ b/PaperLib/Meta/Audit.lean
+@@ -71,7 +71,14 @@ elab "#sr_verify_constructive " id:ident : command => do
+   let env ← getEnv
+   let _ ← verifyConstConstructiveAxioms env declName
+ 
+-/-- Dual kernel statement-lock & axiom gate against a frozen specification `specId`. -/
++/-- Dual kernel statement-lock & axiom gate against a frozen specification `specId`.
++
++Requires distinct `proofId` and `specId`, current-module axiom purity on `proofId`, and matching
++`levelParams.length`. For `Prop`-returning specifications (nullary or parameterized, discovered via
++`forallTelescopeReducing` + `whnf`), instantiates `specId`'s definition body across the telescope
++and rejects bodyless `Prop` specs (`axiom`/`opaque`). Non-`Prop` specs (e.g. theorems or `Type`
++declarations) compare directly against `rawSpecType`. Equivalence is checked via `isDefEq` at
++`.default` transparency (binder-info insensitive). -/
+ elab "#sr_verify_against " proofId:ident specId:ident : command => do
+   let env ← getEnv
+   let proofName ← liftCoreM <| realizeGlobalConstNoOverload proofId
+@@ -88,15 +95,18 @@ elab "#sr_verify_against " proofId:ident specId:ident : command => do
+   let lvls := specInfo.levelParams.map Level.param
+   let proofType := proofInfo.instantiateTypeLevelParams lvls
+   let rawSpecType := specInfo.instantiateTypeLevelParams lvls
+-  let specType ←
+-    if rawSpecType.consumeMData.isProp then
+-      match specInfo.value? with
+-      | some _ => pure (specInfo.instantiateValueLevelParams! lvls)
+-      | none =>
+-        throwError m!"[PaperLib Gate] Specification `{specName}` has type `Prop` \
+-          without a definition body."
+-    else
+-      pure rawSpecType
++  let specType ← liftTermElabM <|
++    forallTelescopeReducing rawSpecType fun xs body => do
++      if (← whnf body).consumeMData.isProp then
++        match specInfo.value? with
++        | some _ =>
++          let specVal := specInfo.instantiateValueLevelParams! lvls
++          mkForallFVars xs (specVal.beta xs)
++        | none =>
++          throwError m!"[PaperLib Gate] Specification `{specName}` returns `Prop` \
++            without a definition body."
++      else
++        pure rawSpecType
+   let eq ← liftTermElabM <| withTransparency .default <| isDefEq proofType specType
+   if !eq then
+     throwError m!"[PaperLib Gate] Type mismatch between `{proofName}` ({proofType}) \
+diff --git a/PaperLib/Meta/StyleAudit.lean b/PaperLib/Meta/StyleAudit.lean
+index d136da866..5e132c04a 100644
+--- a/PaperLib/Meta/StyleAudit.lean
++++ b/PaperLib/Meta/StyleAudit.lean
+@@ -83,7 +83,8 @@ private def tryCollapseRecAtAuxDepth?
+     if (peelUnusedBindersPure? binderSpec motivePruned).isSome then
+       match stripUnusedLamsPure? (nfields + p) minorPruned with
+       | some cleanBody => some (wrapDummyLams (p - numExtra) cleanBody)
+-      | none => tryCollapseRecAtAuxDepth? numIdxPlusMajor nfields numExtra motivePruned minorPruned ps
++      | none =>
++        tryCollapseRecAtAuxDepth? numIdxPlusMajor nfields numExtra motivePruned minorPruned ps
+     else
+       tryCollapseRecAtAuxDepth? numIdxPlusMajor nfields numExtra motivePruned minorPruned ps
+ 
+@@ -220,24 +221,7 @@ elab "#sr_check_idiomatic " id:ident : command => do
+     throwError m!"[PaperLib Style Gate] `{declName}` uses non-idiomatic placeholder name \
+       `{shortStr}`; rename to descriptive mathematical `snake_case`."
+   liftTermElabM do
+-    forallTelescope cinfo.type fun xs concl => do
+-      let conclWhnf ← whnfD concl
+-      if conclWhnf.isConstOf ``True then
+-        throwError m!"[PaperLib Style Gate] `{declName}` has trivial conclusion `True`."
+-      if isSyntacticEqSelf concl then
+-        throwError m!"[PaperLib Style Gate] `{declName}` has tautological reflexivity \
+-          conclusion `{concl}`."
+-      if isSyntacticExcludedMiddle concl then
+-        throwError m!"[PaperLib Style Gate] `{declName}` has tautological excluded-middle \
+-          conclusion `{concl}`."
+-      for x in xs do
+-        let xType ← inferType x
+-        let xWhnf ← whnfD xType
+-        if xWhnf.isConstOf ``False then
+-          throwError m!"[PaperLib Style Gate] `{declName}` assumes `False`."
+-        if isSyntacticNeqSelf xType then
+-          throwError m!"[PaperLib Style Gate] `{declName}` assumes self-contradictory \
+-            inequality `{xType}`."
++    checkNonVacuousSignature "[PaperLib Style Gate]" declName cinfo.type
+     let unusedProps ← findUnusedExplicitPropHypsStrict cinfo
+     if !unusedProps.isEmpty then
+       throwError m!"[PaperLib Style Gate] `{declName}` leaves explicit hypothesis(es) \
+diff --git a/PaperLib/Meta/VacuityAudit.lean b/PaperLib/Meta/VacuityAudit.lean
+index ca70b7411..a9bf7c47c 100644
+--- a/PaperLib/Meta/VacuityAudit.lean
++++ b/PaperLib/Meta/VacuityAudit.lean
+@@ -17,31 +17,46 @@ namespace PaperLib.Meta.VacuityAudit
+ 
+ open Lean Meta Elab Command Term
+ 
++/-- Matches either `Not p` or a non-dependent arrow `p → False`. -/
++private def matchNotLike? (e : Expr) : Option Expr :=
++  match e.consumeMData.not? with
++  | some inner => some inner
++  | none =>
++    match e.consumeMData with
++    | .forallE _ dom body _ =>
++      if !body.hasLooseBVar 0 && body.consumeMData.isConstOf ``False then
++        some dom
++      else
++        none
++    | _ => none
++
+ /-- True when `e` is a syntactic reflexivity equality `lhs = lhs`. -/
+ def isSyntacticEqSelf (e : Expr) : Bool :=
+-  match e.eq? with
+-  | some (_, lhs, rhs) => lhs == rhs
++  match e.consumeMData.eq? with
++  | some (_, lhs, rhs) => lhs.consumeMData == rhs.consumeMData
+   | none => false
+ 
+-/-- True when `e` is a syntactic self-inequality `lhs ≠ lhs` or `¬ (lhs = lhs)`. -/
++/-- True when `e` is a syntactic self-inequality `lhs ≠ lhs`, `¬ (lhs = lhs)`,
++or `(lhs = lhs) → False`. -/
+ def isSyntacticNeqSelf (e : Expr) : Bool :=
+-  match e.ne? with
+-  | some (_, lhs, rhs) => lhs == rhs
++  match e.consumeMData.ne? with
++  | some (_, lhs, rhs) => lhs.consumeMData == rhs.consumeMData
+   | none =>
+-    match e.not? with
++    match matchNotLike? e with
+     | some inner => isSyntacticEqSelf inner
+     | none => false
+ 
+ /-- True when `e` is a syntactic excluded-middle tautology (`P ∨ ¬P` or `a = b ∨ a ≠ b`). -/
+ def isSyntacticExcludedMiddle (e : Expr) : Bool :=
++  let e := e.consumeMData
+   if !e.isAppOfArity ``Or 2 then
+     false
+   else
+-    let lhs := e.appFn!.appArg!
+-    let rhs := e.appArg!
++    let lhs := e.appFn!.appArg!.consumeMData
++    let rhs := e.appArg!.consumeMData
+     let directNot :=
+-      (match rhs.not? with | some inner => lhs == inner | none => false) ||
+-      (match lhs.not? with | some inner => rhs == inner | none => false)
++      (match matchNotLike? rhs with | some inner => lhs == inner.consumeMData | none => false) ||
++      (match matchNotLike? lhs with | some inner => rhs == inner.consumeMData | none => false)
+     let eqNePair :=
+       (match lhs.eq?, rhs.ne? with
+        | some (_, a1, b1), some (_, a2, b2) => a1 == a2 && b1 == b2
+@@ -51,6 +66,240 @@ def isSyntacticExcludedMiddle (e : Expr) : Bool :=
+        | _, _ => false)
+     directNot || eqNePair
+ 
++private partial def extractNatLit? (e : Expr) (fuel : Nat := 16) : MetaM (Option Nat) := do
++  if fuel == 0 then return none
++  let ew ← whnfD e
++  match ew.consumeMData with
++  | .lit (.natVal n) => return some n
++  | .const ``Nat.zero _ => return some 0
++  | .app (.const ``Nat.succ _) arg =>
++    return (← extractNatLit? arg (fuel - 1)).map (· + 1)
++  | _ => return none
++
++private def peelNatSucc? (e : Expr) : MetaM (Option Expr) := do
++  let ew ← whnfD e
++  match ew.consumeMData with
++  | .lit (.natVal (k + 1)) => return some (mkNatLit k)
++  | .app (.const ``Nat.succ _) arg => return some arg
++  | _ => return none
++
++private partial def peelNatSuccAll (e : Expr) (fuel : Nat := 16) : MetaM (Nat × Expr) := do
++  if fuel == 0 then return (0, e)
++  match ← peelNatSucc? e with
++  | some inner =>
++    let (k, base) ← peelNatSuccAll inner (fuel - 1)
++    return (k + 1, base)
++  | none =>
++    let ew ← whnfD e
++    return (0, ew.consumeMData)
++
++/-- Checks whether `concl` (or its `whnfD` reduction) is a trivial/tautological conclusion. -/
++partial def isTautologicalConclusion? (concl : Expr) (fuel : Nat := 8) :
++    MetaM (Option MessageData) := do
++  let conclWhnf ← whnfD concl
++  if conclWhnf.isConstOf ``True then
++    return some m!"has trivial conclusion `True`."
++  if isSyntacticEqSelf concl || isSyntacticEqSelf conclWhnf then
++    return some m!"has tautological reflexivity conclusion `{concl}`."
++  if isSyntacticExcludedMiddle concl || isSyntacticExcludedMiddle conclWhnf then
++    return some m!"has tautological excluded-middle conclusion `{concl}`."
++  let conclClean := conclWhnf.consumeMData
++  if conclClean.isAppOfArity ``Or 2 then
++    let lhsW ← whnfD conclClean.appFn!.appArg!
++    let rhsW ← whnfD conclClean.appArg!
++    if isSyntacticExcludedMiddle (mkApp2 (mkConst ``Or) lhsW rhsW) then
++      return some m!"has tautological excluded-middle conclusion `{concl}`."
++  if fuel > 0 && conclClean.isAppOfArity ``And 2 then
++    let lhs := conclClean.appFn!.appArg!
++    let rhs := conclClean.appArg!
++    if (← isTautologicalConclusion? lhs (fuel - 1)).isSome &&
++       (← isTautologicalConclusion? rhs (fuel - 1)).isSome then
++      return some m!"has tautological conjunction conclusion `{concl}`."
++  return none
++
++private def isTriviallyTrueProp (e : Expr) : MetaM Bool := do
++  if (← isTautologicalConclusion? e).isSome then
++    return true
++  let ew := (← whnfD e).consumeMData
++  if ew.isAppOfArity ``Nat.le 2 then
++    let na? ← extractNatLit? ew.appFn!.appArg!
++    let nb? ← extractNatLit? ew.appArg!
++    if let (some na, some nb) := (na?, nb?) then
++      return na ≤ nb
++  return false
++
++private def canonicalCoreWitness? (d : Expr) : MetaM (Option Expr) := do
++  let dW := (← whnfD d).consumeMData
++  if dW.isConstOf ``Nat then
++    return some (mkNatLit 0)
++  if dW.isConstOf ``Int then
++    return some (mkApp (mkConst ``Int.ofNat) (mkNatLit 0))
++  if dW.isConstOf ``Bool then
++    return some (mkConst ``Bool.false)
++  if dW.isConstOf ``String then
++    return some (mkStrLit "")
++  if dW.isConstOf ``True then
++    return some (mkConst ``True.intro)
++  match dW with
++  | .const ``PUnit lvls => return some (mkConst ``PUnit.unit lvls)
++  | _ => return none
++
++private partial def isAbsurdEq (lhs rhs : Expr) (fuel : Nat := 8) : MetaM Bool := do
++  if fuel == 0 then return false
++  let lhsW := (← whnfD lhs).consumeMData
++  let rhsW := (← whnfD rhs).consumeMData
++  -- Distinct ground Nat literals, zero vs succ, and `x = x + (k + 1)`.
++  if let (some na, some nb) := (← extractNatLit? lhsW, ← extractNatLit? rhsW) then
++    if na != nb then return true
++  let (ka, baseA) ← peelNatSuccAll lhsW
++  let (kb, baseB) ← peelNatSuccAll rhsW
++  if ka != kb then
++    if baseA == baseB then return true
++    if (ka == 0 && (← extractNatLit? baseA) == some 0) ||
++       (kb == 0 && (← extractNatLit? baseB) == some 0) then
++      return true
++  -- Distinct String literals.
++  match lhsW, rhsW with
++  | .lit (.strVal a), .lit (.strVal b) => if a != b then return true
++  | _, _ => pure ()
++  -- Distinct constructors or injective same-constructor fields of a non-`Prop` inductive type.
++  let env ← getEnv
++  match lhsW.getAppFn, rhsW.getAppFn with
++  | .const c1 _, .const c2 _ =>
++    match env.find? c1, env.find? c2 with
++    | some (.ctorInfo ci1), some (.ctorInfo ci2) =>
++      if ci1.induct == ci2.induct && !(← isProp (← inferType lhsW)) then
++        if c1 != c2 then
++          return true
++        let a1 := lhsW.getAppArgs
++        let a2 := rhsW.getAppArgs
++        if a1.size == a2.size then
++          for i in [ci1.numParams:a1.size] do
++            if let (some x1, some x2) := (a1[i]?, a2[i]?) then
++              if ← isDefEq (← inferType x1) (← inferType x2) then
++                if ← isAbsurdEq x1 x2 (fuel - 1) then
++                  return true
++    | _, _ => pure ()
++  | _, _ => pure ()
++  return false
++
++/-- Bounded soundness-preserving detector for trivially unsatisfiable/contradictory
++propositional hypotheses (`False`, `Empty`, `Fin 0`, `a ≠ a`, `¬ True`, `1 = 2`, `0 = n + 1`,
++`true = false`, `True = False`, `True ↔ False`, `2 < 1`, `n < 0`, `∀ _ : Nat, 1 = 2`, etc.,
++including behind `def` aliases). -/
++partial def isTriviallyAbsurdProp (e : Expr) (fuel : Nat := 8) : MetaM Bool := do
++  if fuel == 0 then return false
++  let e0 := e.consumeMData
++  let ew := (← whnfD e0).consumeMData
++  if ew.isConstOf ``False || ew.isConstOf ``Empty || ew.isConstOf ``PEmpty then
++    return true
++  if ew.isAppOfArity ``Fin 1 then
++    if (← extractNatLit? ew.appArg!) == some 0 then
++      return true
++  if isSyntacticNeqSelf e0 || isSyntacticNeqSelf ew then
++    return true
++  if let some inner := matchNotLike? e0 <|> matchNotLike? ew then
++    if ← isTriviallyTrueProp inner then
++      return true
++  if let some (_, lhs, rhs) := ew.eq? then
++    if ← isAbsurdEq lhs rhs fuel then
++      return true
++    if ← isProp lhs then
++      if ((← isTriviallyTrueProp lhs) && (← isTriviallyAbsurdProp rhs (fuel - 1))) ||
++         ((← isTriviallyAbsurdProp lhs (fuel - 1)) && (← isTriviallyTrueProp rhs)) then
++        return true
++  if ew.isAppOfArity ``Iff 2 then
++    let lhs := ew.appFn!.appArg!
++    let rhs := ew.appArg!
++    if ((← isTriviallyTrueProp lhs) && (← isTriviallyAbsurdProp rhs (fuel - 1))) ||
++       ((← isTriviallyAbsurdProp lhs (fuel - 1)) && (← isTriviallyTrueProp rhs)) then
++      return true
++  if ew.isAppOfArity ``Nat.le 2 then
++    let lhs := ew.appFn!.appArg!
++    let rhs := ew.appArg!
++    if let (some na, some nb) := (← extractNatLit? lhs, ← extractNatLit? rhs) then
++      if na > nb then return true
++    let (ka, baseA) ← peelNatSuccAll lhs
++    let (kb, baseB) ← peelNatSuccAll rhs
++    if ka > kb && baseA == baseB then
++      return true
++    if ka > 0 && (← extractNatLit? rhs) == some 0 then
++      return true
++  if ew.isAppOfArity ``And 2 then
++    if (← isTriviallyAbsurdProp ew.appFn!.appArg! (fuel - 1)) ||
++       (← isTriviallyAbsurdProp ew.appArg! (fuel - 1)) then
++      return true
++  if ew.isAppOfArity ``Or 2 then
++    if (← isTriviallyAbsurdProp ew.appFn!.appArg! (fuel - 1)) &&
++       (← isTriviallyAbsurdProp ew.appArg! (fuel - 1)) then
++      return true
++  if ew.isAppOfArity ``Exists 2 then
++    let pred := ew.appArg!
++    let bodyAbsurd ← lambdaTelescope pred fun ys body => do
++      if ys.size >= 1 then
++        isTriviallyAbsurdProp body (fuel - 1)
++      else
++        return false
++    if bodyAbsurd then
++      return true
++  match ew with
++  | .forallE _ d b _ =>
++    if let some w ← canonicalCoreWitness? d then
++      if ← isTriviallyAbsurdProp (b.instantiate1 w) (fuel - 1) then
++        return true
++    else if !b.hasLooseBVar 0 && (← isTriviallyTrueProp d) then
++      if ← isTriviallyAbsurdProp b (fuel - 1) then
++        return true
++  | _ => pure ()
++  return false
++
++private def isNegationArrow (b : Expr) : MetaM Bool := do
++  if b.hasLooseBVar 0 then
++    return false
++  let b0 := b.consumeMData
++  return b0.isConstOf ``False || (← whnfD b0).consumeMData.isConstOf ``False
++
++/-- Peels outer `∀`/implication binders, unfolding `def` aliases while preserving
++`Not` / `Ne` / `P → False` negation conclusions intact. -/
++partial def peelSpecBinders {α : Type} (e : Expr) (k : Array Expr → Expr → MetaM α)
++    (xs : Array Expr := #[]) (unfoldFuel : Nat := 16) : MetaM α := do
++  let e0 := e.consumeMData
++  if e0.isAppOf ``Not || e0.isAppOf ``Ne then
++    return ← k xs e0
++  match e0 with
++  | .forallE n d b bi =>
++    if ← isNegationArrow b then
++      return ← k xs e0
++    withLocalDecl n bi d fun fvar =>
++      peelSpecBinders (b.instantiate1 fvar) k (xs.push fvar) unfoldFuel
++  | _ =>
++    if unfoldFuel == 0 then
++      return ← k xs e0
++    let ew := (← whnfD e0).consumeMData
++    match ew with
++    | .forallE n d b bi =>
++      if ← isNegationArrow b then
++        return ← k xs e0
++      withLocalDecl n bi d fun fvar =>
++        peelSpecBinders (b.instantiate1 fvar) k (xs.push fvar) (unfoldFuel - 1)
++    | _ => k xs e0
++
++/-- Shared signature-level non-vacuity check used by `#sr_check_nonvacuous` and
++`#sr_check_idiomatic`. -/
++def checkNonVacuousSignature (gateTag : String) (declName : Name) (ty : Expr) : MetaM Unit := do
++  peelSpecBinders ty fun xs concl => do
++    if let some reason ← isTautologicalConclusion? concl then
++      throwError m!"{gateTag} `{declName}` {reason}"
++    for x in xs do
++      let xType ← inferType x
++      let xWhnf ← whnfD xType
++      if xWhnf.isConstOf ``False then
++        throwError m!"{gateTag} `{declName}` assumes `False` directly."
++      if isSyntacticNeqSelf xType || isSyntacticNeqSelf xWhnf then
++        throwError m!"{gateTag} `{declName}` assumes self-contradictory inequality `{xType}`."
++      if ← isTriviallyAbsurdProp xType then
++        throwError m!"{gateTag} `{declName}` assumes trivially contradictory hypothesis `{xType}`."
++
+ /-- Returns descriptions of explicit propositional hypotheses absent from the
+ beta-reduced, dead-`let`-pruned proof term. -/
+ def findUnusedExplicitPropHyps (cinfo : ConstantInfo) : MetaM (Array MessageData) := do
+@@ -95,24 +344,7 @@ elab "#sr_check_nonvacuous " id:ident : command => do
+     if !unusedProps.isEmpty then
+       throwError m!"[PaperLib Non-Vacuity Gate] `{declName}` leaves explicit propositional \
+         hypothesis(es) {unusedProps.toList} unused in its reduced kernel proof term."
+-    forallTelescope cinfo.type fun xs concl => do
+-      let conclWhnf ← whnfD concl
+-      if conclWhnf.isConstOf ``True then
+-        throwError m!"[PaperLib Non-Vacuity Gate] `{declName}` has trivial conclusion `True`."
+-      if isSyntacticEqSelf concl then
+-        throwError m!"[PaperLib Non-Vacuity Gate] `{declName}` has tautological reflexivity \
+-          conclusion `{concl}`."
+-      if isSyntacticExcludedMiddle concl then
+-        throwError m!"[PaperLib Non-Vacuity Gate] `{declName}` has tautological excluded-middle \
+-          conclusion `{concl}`."
+-      for x in xs do
+-        let xType ← inferType x
+-        let xWhnf ← whnfD xType
+-        if xWhnf.isConstOf ``False then
+-          throwError m!"[PaperLib Non-Vacuity Gate] `{declName}` assumes `False` directly."
+-        if isSyntacticNeqSelf xType then
+-          throwError m!"[PaperLib Non-Vacuity Gate] `{declName}` assumes self-contradictory \
+-            inequality `{xType}`."
++    checkNonVacuousSignature "[PaperLib Non-Vacuity Gate]" declName cinfo.type
+ 
+ /-- Registers a constructive satisfiability witness theorem `<id>_witness_nonvacuous`
+ and checks axiom purity and target signature linkage. -/
+@@ -127,11 +359,7 @@ elab "#sr_witness " id:ident " : " witnessTy:term " := " proofTerm:term : comman
+   let wName ← liftCoreM <| realizeGlobalConstNoOverload witnessId
+   let wInfo ← PaperLib.Meta.Audit.verifyConstAxioms env wName
+   liftTermElabM do
+-    forallTelescope wInfo.type fun _ wConcl => do
+-      let wWhnf ← whnfD wConcl
+-      if wWhnf.isConstOf ``True || isSyntacticEqSelf wConcl || isSyntacticExcludedMiddle wConcl then
+-        throwError m!"[PaperLib Witness Gate] Witness `{wName}` for `{targetName}` is \
+-          syntactically trivial (`{wConcl}`)."
++    checkNonVacuousSignature "[PaperLib Witness Gate]" wName wInfo.type
+     let targetSigConsts := targetInfo.type.getUsedConstantsAsSet
+     let wConsts := wInfo.getUsedConstantsAsSet
+     let sharesDomainConst :=
+diff --git a/scripts/check_source_options.py b/scripts/check_source_options.py
+index bd626f2c0..a5a4af057 100644
+--- a/scripts/check_source_options.py
++++ b/scripts/check_source_options.py
+@@ -85,27 +85,35 @@ _LEFTOVER_HASH_COMMANDS = (
+ _LEFTOVER_HASH_CMD_RE = re.compile(
+     rf"(?<![#{ID_REST}])(?:{'|'.join(map(re.escape, _LEFTOVER_HASH_COMMANDS))})[!?]?{AFTER_WORD}"
+ )
++_SOUNDNESS_ATTRIBUTES = ("implemented_by", "extern", "csimp")
++_SOUNDNESS_ATTR_PATTERN = re.compile(
++    "(?:" + "|".join(_SOUNDNESS_ATTRIBUTES) + ")" + AFTER_WORD
++)
++_MEGATHEOREM_ATTR_PATTERN = re.compile(r"megatheorem(?:_corollary)?" + AFTER_WORD)
+ _SOUNDNESS_KEYWORDS = (
+-    "opaque", "native_decide", "implemented_by", "extern",
++    "opaque", "native_decide", "implemented_by", "extern", "csimp",
+     "skipKernelTC", "ofReduceBool", "trustCompiler", "maxHeartbeats",
+ )
+ _SOUNDNESS_BYPASS_RE = re.compile(
+     r"\b(?:opaque|native_decide|skipKernelTC|ofReduceBool|trustCompiler)\b"
+-    r"|@\s*\[\s*(?:implemented_by|extern)\b"
+     r"|\b(?:maxHeartbeats|synthInstance\.maxHeartbeats)\s+0\b"
+ )
++_SOUNDNESS_GUILLEMET_BYPASS_RE = re.compile(
++    r"«(?:skipKernelTC|ofReduceBool|trustCompiler)»"
++    r"|(?:(?:«synthInstance»|\bsynthInstance\b)\.)?«maxHeartbeats»\s+0\b"
++)
+ _LOGICAL_SHADOW_NOTATION_RE = re.compile(
+     r'\b(?:notation|infixl|infixr|infix|prefix|postfix)\b[^\n]*"\s*'
+     r'(?:True|False|Eq|Ne|Not|And|Or|Iff|Exists|Prop|Type|Sort|=|≠|¬|∧|∨|↔|∀|∃)\s*"'
+ )
+ _MODULE_HEADER_RE = re.compile(r"^\s*module\b")
+ _DIRECT_COMPILER_IMPORT_RE = re.compile(
+-    r"^\s*(?:public\s+)?(?:meta\s+)?import\s+(?:all\s+)?(?:Lean|Lake|Mathlib\.Lean)(?:\.|\s|$)",
++    r"^\s*(?:public\s+)?(?:meta\s+)?import\s+(?:all\s+)?"
++    r"(?:«Lean»|Lean|«Lake»|Lake|(?:«Mathlib»|Mathlib)\.(?:«Lean»|Lean))(?:\.|\s|$)",
+     re.MULTILINE,
+ )
+ _PAPERS_MEGATHEOREM_RE = re.compile(
+-    r"(?:^\s*(?:@\[[^\]]*\]\s*)*(?:public\s+)?megatheorem\b)"
+-    r"|(?:@\s*\[\s*[^\]]*\bmegatheorem(?:_corollary)?\b)",
++    r"^\s*(?:@\[[^\]]*\]\s*)*(?:public\s+)?megatheorem\b",
+     re.MULTILINE,
+ )
+ 
+@@ -140,11 +148,96 @@ def inside_identifier(source: str, position: int) -> bool:
+   return start < position and ID_FIRST_PATTERN.fullmatch(source[start]) is not None
+ 
+ 
++def _unmask_guillemets(source: str, blank: str) -> str:
++  """Restore closed `«...»` identifier interiors outside comments and strings.
++
++  `strip_comments_and_strings` blanks comments, string/char literals, and guillemet
++  interiors while leaving code-level `«` / `»` delimiters intact. Restoring `source`
++  between surviving `«` and `»` preserves exact offsets and comment/string masking so
++  guillemet-escaped attributes, options, and compiler imports cannot bypass checks.
++  """
++  if "«" not in blank:
++    return blank
++  chars = list(blank)
++  i = blank.find("«")
++  while i != -1:
++    end = blank.find("»", i + 1)
++    if end < 0:
++      break
++    chars[i + 1 : end] = source[i + 1 : end]
++    i = blank.find("«", end + 1)
++  return "".join(chars)
++
++
++def _iter_attribute_top_level_spans(blank: str):
++  """Yield `(start, end)` top-level spans inside `@[...]` and `attribute [...]` blocks.
++
++  Runs over comment-, string-, and guillemet-masked source (`_blank()`), tracking
++  nested `[...]` brackets so attributes after commas, modifiers (`local`/`scoped`),
++  newlines, string/guillemet arguments containing `]`, or nested `[...]` lists
++  (e.g. `@[simp [x], ...]`) are scanned at depth 1 without false positives on nested
++  arguments. Unclosed blocks (including unclosed nested brackets) flush trailing spans.
++  """
++  n = len(blank)
++  for opener in ATTRIBUTE_OPENER_PATTERN.finditer(blank):
++    if opener.group("command") and (
++        inside_identifier(blank, opener.start())
++        or (opener.start() > 0 and blank[opener.start() - 1] == ".")
++    ):
++      continue
++    depth = 1
++    span_start = opener.end()
++    i = opener.end()
++    while i < n and depth > 0:
++      ch = blank[i]
++      if ch == "[":
++        if depth == 1:
++          yield span_start, i
++          span_start = i + 1
++        depth += 1
++      elif ch == "]":
++        depth -= 1
++        if depth == 0:
++          yield span_start, i
++          break
++        if depth == 1:
++          span_start = i + 1
++      i += 1
++    if depth >= 1 and span_start < n:
++      yield span_start, n
++
++
++def _iter_attr_token_matches(
++    blank: str, unmasked: str, pattern: re.Pattern[str], span_start: int, span_end: int
++):
++  """Yield `(pos, tok)` matches for `pattern` in `[span_start, span_end)`.
++
++  Matches both bare attribute names (`implemented_by`) and exact guillemet-escaped
++  attribute names (`«implemented_by»`) while rejecting partial identifiers
++  (`extern_helper`, `«my extern»`) and dot-qualified names (`Foo.extern`, `Foo.«extern»`).
++  """
++  n = len(unmasked)
++  for m in pattern.finditer(unmasked, span_start, span_end):
++    start, end = m.start(), m.end()
++    if blank[start] == " ":
++      if not (start > 0 and unmasked[start - 1] == "«" and end < n and unmasked[end] == "»"):
++        continue
++      tok_start = start - 1
++    else:
++      tok_start = start
++    if inside_identifier(unmasked, tok_start):
++      continue
++    if tok_start > 0 and unmasked[tok_start - 1] == ".":
++      continue
++    yield tok_start, m.group(0)
++
++
+ def forbidden_tokens(
+     source: str, *, check_headers: bool = False, in_papers: bool = False
+ ) -> dict[int, set[str]]:
+   positions: list[tuple[int, str]] = []
+   blank: str | None = None
++  blank_guil: str | None = None
+   code: str | None = None
+ 
+   def _blank() -> str:
+@@ -153,6 +246,12 @@ def forbidden_tokens(
+       blank = strip_comments_and_strings(source)
+     return blank
+ 
++  def _blank_guil() -> str:
++    nonlocal blank_guil
++    if blank_guil is None:
++      blank_guil = _unmask_guillemets(source, _blank())
++    return blank_guil
++
+   def _code() -> str:
+     nonlocal code
+     if code is None:
+@@ -188,13 +287,10 @@ def forbidden_tokens(
+         continue
+       positions.append((m.start(grp), m.group(grp)))
+     positions.extend((m.start(), m.group()) for m in SYMBOL_PATTERN.finditer(c))
+-    for opener in ATTRIBUTE_OPENER_PATTERN.finditer(c):
+-      if opener.group("command") and inside_identifier(c, opener.start()):
+-        continue
+-      end = c.find("]", opener.end())
+-      for m in REGISTRATION_TOKEN_PATTERN.finditer(c, opener.end(), len(c) if end == -1 else end):
+-        if not inside_identifier(c, m.start()):
+-          positions.append((m.start(), m.group()))
++    b = _blank()
++    ub = _blank_guil()
++    for span_start, span_end in _iter_attribute_top_level_spans(b):
++      positions.extend(_iter_attr_token_matches(b, ub, REGISTRATION_TOKEN_PATTERN, span_start, span_end))
+ 
+   if not has_balanced_comments_and_strings(source):
+     positions.append((0, "unbalanced_comment_or_string"))
+@@ -207,7 +303,17 @@ def forbidden_tokens(
+   if "#" in source and any(cmd in source for cmd in _LEFTOVER_HASH_COMMANDS):
+     positions.extend((m.start(), m.group(0)) for m in _LEFTOVER_HASH_CMD_RE.finditer(_blank()))
+   if any(k in source for k in _SOUNDNESS_KEYWORDS):
+-    positions.extend((m.start(), m.group(0)) for m in _SOUNDNESS_BYPASS_RE.finditer(_blank()))
++    b = _blank()
++    ub = _blank_guil()
++    positions.extend((m.start(), m.group(0)) for m in _SOUNDNESS_BYPASS_RE.finditer(b))
++    if "«" in b:
++      positions.extend(
++          (m.start(), m.group(0).replace("«", "").replace("»", ""))
++          for m in _SOUNDNESS_GUILLEMET_BYPASS_RE.finditer(ub)
++      )
++    if any(k in source for k in _SOUNDNESS_ATTRIBUTES):
++      for span_start, span_end in _iter_attribute_top_level_spans(b):
++        positions.extend(_iter_attr_token_matches(b, ub, _SOUNDNESS_ATTR_PATTERN, span_start, span_end))
+   if any(k in source for k in ("notation", "infix", "prefix", "postfix")):
+     positions.extend(
+         (m.start(), f"{m.group(0).split()[0]}_logical_shadow")
+@@ -215,11 +321,17 @@ def forbidden_tokens(
+     )
+   if check_headers:
+     b = _blank()
++    ub = _blank_guil()
+     if not _MODULE_HEADER_RE.match(b):
+       positions.append((0, "missing_module_header"))
+-    positions.extend((m.start(), "direct_compiler_import") for m in _DIRECT_COMPILER_IMPORT_RE.finditer(b))
++    positions.extend((m.start(), "direct_compiler_import") for m in _DIRECT_COMPILER_IMPORT_RE.finditer(ub))
+   if in_papers and "megatheorem" in source:
+-    positions.extend((m.start(), "megatheorem_in_papers") for m in _PAPERS_MEGATHEOREM_RE.finditer(_blank()))
++    b = _blank()
++    ub = _blank_guil()
++    positions.extend((m.start(), "megatheorem_in_papers") for m in _PAPERS_MEGATHEOREM_RE.finditer(b))
++    for span_start, span_end in _iter_attribute_top_level_spans(b):
++      for pos, _ in _iter_attr_token_matches(b, ub, _MEGATHEOREM_ATTR_PATTERN, span_start, span_end):
++        positions.append((pos, "megatheorem_in_papers"))
+ 
+   problems: dict[int, set[str]] = {}
+   for pos, tok in sorted(positions):
+diff --git a/scripts/pre_commit.py b/scripts/pre_commit.py
+index 18aa441a4..9e591df82 100755
+--- a/scripts/pre_commit.py
++++ b/scripts/pre_commit.py
+@@ -1249,12 +1249,16 @@ def run_checks(
+   if content_lean:
+     step("Syntactic Lean lint", "fix_lean_lint.py", ["--check", *content_lean], count=len(content_lean))
+ 
+-  if project_lean:
++  source_option_lean = [
++      p for p in project_lean
++      if p != "PaperLib/Meta.lean" and not p.startswith("PaperLib/Meta/")
++  ]
++  if source_option_lean:
+     step(
+         "Source options & metaprogramming check",
+         "check_source_options.py",
+-        ["--repo-root", str(repo_root), *project_lean],
+-        count=len(project_lean),
++        ["--repo-root", str(repo_root), *source_option_lean],
++        count=len(source_option_lean),
+     )
+ 
+   if lqi_files or deleted_lean:
+diff --git a/scripts/test_check_source_options.py b/scripts/test_check_source_options.py
+new file mode 100644
+index 000000000..a0040c513
+--- /dev/null
++++ b/scripts/test_check_source_options.py
+@@ -0,0 +1,134 @@
++#!/usr/bin/env python3
++# Released under Apache 2.0 license as described in the file LICENSE.
++
++"""Unit tests for `scripts/check_source_options.py`."""
++
++from __future__ import annotations
++
++from pathlib import Path
++import sys
++import unittest
++
++SCRIPTS_DIR = Path(__file__).resolve().parent
++if str(SCRIPTS_DIR) not in sys.path:
++  sys.path.insert(0, str(SCRIPTS_DIR))
++
++import check_source_options as cso  # noqa: E402
++
++
++class CheckSourceOptionsTests(unittest.TestCase):
++
++  def test_rejects_soundness_attributes_in_all_positions_and_forms(self) -> None:
++    cases = [
++        ("first_implemented_by", "@[implemented_by foo] def bar : Nat := 0\n", "implemented_by"),
++        ("second_implemented_by", "@[inline, implemented_by foo] def bar : Nat := 0\n", "implemented_by"),
++        ("local_implemented_by", "@[local implemented_by foo] def bar : Nat := 0\n", "implemented_by"),
++        ("multiline_implemented_by", "@[inline,\n  implemented_by foo]\ndef bar : Nat := 0\n", "implemented_by"),
++        ("attr_cmd_implemented_by", "attribute [implemented_by foo] bar\n", "implemented_by"),
++        ("attr_cmd_local_implemented_by", "attribute [local implemented_by foo] bar\n", "implemented_by"),
++        ("local_attr_cmd_implemented_by", "local attribute [implemented_by foo] bar\n", "implemented_by"),
++        ("first_extern", '@[extern "c_foo"] def bar : Nat := 0\n', "extern"),
++        ("second_extern", '@[inline, extern "c_foo"] def bar : Nat := 0\n', "extern"),
++        ("attr_cmd_extern", 'attribute [extern "c_foo"] bar\n', "extern"),
++        ("scoped_attr_cmd_extern", 'scoped attribute [extern "c_foo"] bar\n', "extern"),
++        ("second_csimp", "@[simp, csimp] theorem bar : True := trivial\n", "csimp"),
++        ("attr_cmd_csimp", "attribute [csimp] bar\n", "csimp"),
++        ("nested_bracket_before_attr", "@[simp [foo], implemented_by bar] def baz : Nat := 0\n", "implemented_by"),
++        (
++            "string_bracket_before_attr",
++            '@[deprecated "use x[0]", implemented_by bar] def baz : Nat := 0\n',
++            "implemented_by",
++        ),
++        ("comment_before_attr", "@[/- c -/ implemented_by foo] def bar : Nat := 0\n", "implemented_by"),
++        ("unclosed_nested_bracket_attr", "@[simp [foo, implemented_by bar\n", "implemented_by"),
++    ]
++    for name, body, expected_tok in cases:
++      with self.subTest(name=name):
++        probs = cso.forbidden_tokens("module\n" + body, check_headers=True, in_papers=False)
++        found = {tok for toks in probs.values() for tok in toks}
++        self.assertIn(expected_tok, found, f"expected {expected_tok!r} in {probs!r}")
++
++  def test_rejects_guillemet_escaped_attributes_options_and_imports(self) -> None:
++    cases = [
++        ("guil_implemented_by", "@[«implemented_by» my_impl] def my_spec : Nat := 0\n", False, "implemented_by"),
++        (
++            "guil_second_implemented_by",
++            "@[inline, «implemented_by» my_impl] def my_spec : Nat := 0\n",
++            False,
++            "implemented_by",
++        ),
++        (
++            "guil_nested_bracket_implemented_by",
++            "@[simp [foo], «implemented_by» bar] def baz : Nat := 0\n",
++            False,
++            "implemented_by",
++        ),
++        (
++            "guil_bracket_inside_guillemet_before_attr",
++            "@[simp [«x]y»], «implemented_by» bar] def baz : Nat := 0\n",
++            False,
++            "implemented_by",
++        ),
++        ("guil_attr_cmd_implemented_by", "attribute [«implemented_by» my_impl] my_spec\n", False, "implemented_by"),
++        ("guil_extern", '@[«extern» "c_foo"] def bar : Nat := 0\n', False, "extern"),
++        ("guil_csimp", "@[«csimp»] theorem bar : True := trivial\n", False, "csimp"),
++        ("guil_tactic", "@[«tactic» myTac] def bar : Nat := 0\n", False, "tactic"),
++        ("guil_builtin_init", "@[«builtin_init»] def bar : Nat := 0\n", False, "builtin_init"),
++        ("guil_megatheorem", "@[«megatheorem»] theorem bar : True := trivial\n", True, "megatheorem_in_papers"),
++        ("guil_megatheorem_cmd", "attribute [«megatheorem_corollary»] bar\n", True, "megatheorem_in_papers"),
++        ("guil_import_lean", "import «Lean»\n", False, "direct_compiler_import"),
++        ("guil_import_mathlib_lean", "import «Mathlib».«Lean».Expr\n", False, "direct_compiler_import"),
++        ("guil_skip_kernel_tc", "set_option «debug».«skipKernelTC» true\n", False, "skipKernelTC"),
++        ("guil_max_heartbeats_zero", "set_option «maxHeartbeats» 0\n", False, "maxHeartbeats 0"),
++    ]
++    for name, body, in_papers, expected_tok in cases:
++      with self.subTest(name=name):
++        probs = cso.forbidden_tokens("module\n" + body, check_headers=True, in_papers=in_papers)
++        found = {tok for toks in probs.values() for tok in toks}
++        self.assertIn(expected_tok, found, f"expected {expected_tok!r} in {probs!r}")
++
++  def test_rejects_registration_and_megatheorem_attributes_after_nested_brackets(self) -> None:
++    src_reg = "module\n@[simp [foo], tactic myTac] def bar : Nat := 0\n"
++    probs_reg = cso.forbidden_tokens(src_reg, check_headers=True, in_papers=False)
++    self.assertIn("tactic", {tok for toks in probs_reg.values() for tok in toks})
++
++    src_mega_cmd = "module\nattribute [megatheorem] foo\n"
++    probs_mega_cmd = cso.forbidden_tokens(src_mega_cmd, check_headers=True, in_papers=True)
++    self.assertIn("megatheorem_in_papers", {tok for toks in probs_mega_cmd.values() for tok in toks})
++
++    src_mega_nested = "module\n@[simp [foo], megatheorem_corollary] theorem bar : True := trivial\n"
++    probs_mega_nested = cso.forbidden_tokens(src_mega_nested, check_headers=True, in_papers=True)
++    self.assertIn("megatheorem_in_papers", {tok for toks in probs_mega_nested.values() for tok in toks})
++
++  def test_rejects_existing_soundness_and_option_bypasses(self) -> None:
++    src = "module\nset_option debug.skipKernelTC true in\ntheorem t : True := trivial\n"
++    probs = cso.forbidden_tokens(src, check_headers=True, in_papers=False)
++    self.assertEqual(probs, {2: {"set_option", "skipKernelTC"}})
++
++  def test_allows_benign_identifiers_comments_strings_and_nested_simp_args(self) -> None:
++    clean_cases = [
++        ("benign_inline", "module\n@[inline] def bar : Nat := 0\n"),
++        ("benign_ident_prefix", "module\n@[inline] def extern_helper : Nat := 0\n"),
++        ("benign_def_name", "module\ndef extern : Nat := 0\n"),
++        ("benign_nested_simp_arg", "module\n@[simp [extern]] theorem t : True := trivial\n"),
++        ("benign_qualified_attr_arg", "module\n@[inherit_doc Foo.extern] def bar : Nat := 0\n"),
++        ("benign_qualified_guil_attr_arg", "module\n@[inherit_doc Foo.«extern»] def bar : Nat := 0\n"),
++        ("benign_qualified_both_guil_attr_arg", "module\n@[inherit_doc «Foo».«extern»] def bar : Nat := 0\n"),
++        ("benign_guil_multiword_attr", "module\n@[«my implemented_by»] def bar : Nat := 0\n"),
++        ("benign_guil_def_outside_attr", "module\ndef «extern» : Nat := 0\n"),
++        ("benign_guil_in_comment", "module\n-- @[«implemented_by» foo]\ndef bar : Nat := 0\n"),
++        ("benign_guil_in_string", 'module\ndef s : String := "@[«implemented_by» foo]"\n'),
++        ("benign_comment", "module\n-- @[inline, implemented_by foo]\ndef bar : Nat := 0\n"),
++        ("benign_block_comment", "module\n/- attribute [extern \"c\"] bar -/\ndef bar : Nat := 0\n"),
++        ("benign_string", 'module\ndef s : String := "@[inline, implemented_by foo]"\n'),
++        ("benign_attr_simp", "module\nattribute [local simp] bar\n"),
++        ("benign_dot_attribute", "module\ndef f (x : Nat) := x.attribute [0]\n"),
++    ]
++    for name, src in clean_cases:
++      with self.subTest(name=name):
++        probs = cso.forbidden_tokens(src, check_headers=True, in_papers=False)
++        self.assertEqual(probs, {}, f"unexpected findings for {name}: {probs!r}")
++
++
++if __name__ == "__main__":
++  unittest.main()
+diff --git a/scripts/test_meta_audit.py b/scripts/test_meta_audit.py
+new file mode 100644
+index 000000000..d8f56e831
+--- /dev/null
++++ b/scripts/test_meta_audit.py
+@@ -0,0 +1,423 @@
++#!/usr/bin/env python3
++# Released under Apache 2.0 license as described in the file LICENSE.
++
++"""Lean 4 regression tests for `PaperLib.Meta.{Audit,VacuityAudit,StyleAudit}`."""
++
++from __future__ import annotations
++
++import os
++from pathlib import Path
++import re
++import shutil
++import subprocess
++import tempfile
++import unittest
++
++SCRIPTS_DIR = Path(__file__).resolve().parent
++REPO_ROOT = SCRIPTS_DIR.parent
++META_DIR = REPO_ROOT / "PaperLib" / "Meta"
++META_MODULES = ("Compat", "Audit", "VacuityAudit", "StyleAudit")
++LEAN_BIN = shutil.which("lean")
++_LAKEFILE_LEAN_OPTS = (
++    "-Dpp.unicode.fun=true",
++    "-DautoImplicit=false",
++    "-DrelaxedAutoImplicit=false",
++    "-DmaxSynthPendingDepth=3",
++    "-Dwarn.sorry=true",
++    "-DwarningAsError=true",
++    "-Dweak.linter.flexible=true",
++    "-Dweak.linter.mathlibStandardSet=true",
++    "-Dweak.linter.sorryStatement=true",
++    "-Dweak.linter.structurePropField=true",
++    "-Dweak.linter.style.header=false",
++    "-Dweak.linter.style.longFile=1500",
++    "-Dweak.linter.style.longFileDefValue=1500",
++)
++_DIAG_HEADER_RE = re.compile(r"^.+?:\d+:\d+:\s+(error|warning|info)\b")
++
++
++def _extract_error_blocks(output: str) -> list[str]:
++  """Group multi-line Lean `error` diagnostics into single normalized strings."""
++  blocks: list[str] = []
++  current: list[str] | None = None
++  for line in output.splitlines():
++    m = _DIAG_HEADER_RE.match(line)
++    if m:
++      if current is not None:
++        blocks.append(" ".join(part.strip() for part in current if part.strip()))
++      current = [line] if m.group(1) == "error" else None
++    elif current is not None:
++      current.append(line)
++  if current is not None:
++    blocks.append(" ".join(part.strip() for part in current if part.strip()))
++  return blocks
++
++
++def _compile_meta_modules(work_dir: Path) -> None:
++  """Compile `PaperLib.Meta.{Compat,Audit,VacuityAudit,StyleAudit}` into `work_dir`."""
++  dst_dir = work_dir / "PaperLib" / "Meta"
++  dst_dir.mkdir(parents=True, exist_ok=True)
++  env = os.environ.copy()
++  env["LEAN_PATH"] = str(work_dir)
++  for mod in META_MODULES:
++    src = META_DIR / f"{mod}.lean"
++    dst = dst_dir / f"{mod}.lean"
++    shutil.copy2(src, dst)
++    olean = dst_dir / f"{mod}.olean"
++    res = subprocess.run(
++        [
++            LEAN_BIN,
++            f"-R{work_dir}",
++            *_LAKEFILE_LEAN_OPTS,
++            "-o",
++            str(olean),
++            str(dst),
++        ],
++        env=env,
++        capture_output=True,
++        text=True,
++        check=False,
++    )
++    if res.returncode != 0:
++      raise RuntimeError(
++          f"Failed to compile PaperLib.Meta.{mod} (rc={res.returncode}):\n"
++          f"{res.stdout}\n{res.stderr}"
++      )
++
++
++@unittest.skipUnless(LEAN_BIN is not None, "lean executable not available on PATH")
++class MetaAuditTests(unittest.TestCase):
++  _tmp: tempfile.TemporaryDirectory[str]
++  _work_dir: Path
++
++  @classmethod
++  def setUpClass(cls) -> None:
++    cls._tmp = tempfile.TemporaryDirectory(prefix="paperlib_meta_test_")
++    cls._work_dir = Path(cls._tmp.name)
++    _compile_meta_modules(cls._work_dir)
++
++  @classmethod
++  def tearDownClass(cls) -> None:
++    cls._tmp.cleanup()
++
++  def _run_lean(self, name: str, source: str) -> subprocess.CompletedProcess[str]:
++    fpath = self._work_dir / f"{name}.lean"
++    fpath.write_text(source, encoding="utf-8")
++    env = os.environ.copy()
++    env["LEAN_PATH"] = str(self._work_dir)
++    return subprocess.run(
++        [LEAN_BIN, *_LAKEFILE_LEAN_OPTS, str(fpath)],
++        env=env,
++        capture_output=True,
++        text=True,
++        check=False,
++    )
++
++  def _assert_each_error(
++      self, res: subprocess.CompletedProcess[str], gate_tag: str, expected_pairs: list[tuple[str, str]]
++  ) -> None:
++    self.assertNotEqual(res.returncode, 0, "expected Lean gate errors, got rc=0")
++    output = res.stdout + "\n" + res.stderr
++    err_blocks = _extract_error_blocks(output)
++    for decl_name, needle in expected_pairs:
++      with self.subTest(decl=decl_name):
++        matched = any(
++            gate_tag in block and f"`{decl_name}`" in block and needle in block
++            for block in err_blocks
++        )
++        self.assertTrue(
++            matched,
++            f"missing {gate_tag} error mentioning `{decl_name}` and {needle!r} in:\n{output}",
++        )
++
++  def test_extract_error_blocks_handles_multiline_diagnostics(self) -> None:
++    sample = (
++        "foo.lean:1:0: warning: unused variable\n"
++        "  continuation\n"
++        "foo.lean:2:0: error: [PaperLib Gate] Type mismatch between\n"
++        "  `proof_a` and frozen statement `spec_a`.\n"
++        "foo.lean:5:0: error(lean.unknown): [PaperLib Gate] `spec_b`\n"
++        "  without a definition body.\n"
++    )
++    blocks = _extract_error_blocks(sample)
++    self.assertEqual(len(blocks), 2)
++    self.assertIn("`proof_a`", blocks[0])
++    self.assertIn("Type mismatch", blocks[0])
++    self.assertNotIn("`spec_b`", blocks[0])
++    self.assertIn("`spec_b`", blocks[1])
++    self.assertIn("without a definition body", blocks[1])
++
++  def test_headline_bypasses_fail_in_isolation(self) -> None:
++    isolated = [
++        (
++            "iso_param_prop",
++            "import PaperLib.Meta.Audit\n"
++            "def spec_param (n : Nat) : Prop := n = n + 1\n"
++            "def proof_param (_n : Nat) : Prop := True\n"
++            "#sr_verify_against proof_param spec_param\n",
++            "[PaperLib Gate]",
++        ),
++        (
++            "iso_vac_arith",
++            "import PaperLib.Meta.VacuityAudit\n"
++            "theorem vac_arith (_h : 1 = 2) : 3 = 4 := by contradiction\n"
++            "#sr_check_nonvacuous vac_arith\n",
++            "[PaperLib Non-Vacuity Gate]",
++        ),
++        (
++            "iso_my_eq",
++            "import PaperLib.Meta.VacuityAudit\n"
++            "def MyEq (x : Nat) : Prop := x = x\n"
++            "theorem my_eq_thm (n : Nat) : MyEq n := rfl\n"
++            "#sr_check_nonvacuous my_eq_thm\n",
++            "[PaperLib Non-Vacuity Gate]",
++        ),
++    ]
++    for name, src, gate_tag in isolated:
++      with self.subTest(name=name):
++        res = self._run_lean(name, src)
++        self.assertNotEqual(res.returncode, 0, f"{name} unexpectedly passed")
++        self.assertIn(gate_tag, res.stdout + res.stderr)
++
++  def test_sr_verify_against_rejects_prop_and_parameterized_prop_bypasses(self) -> None:
++    src = (
++        "import PaperLib.Meta.Audit\n"
++        "def spec_prop : Prop := 1 = 2\n"
++        "def proof_prop : Prop := True\n"
++        "#sr_verify_against proof_prop spec_prop\n\n"
++        "def spec_param (n : Nat) : Prop := n = n + 1\n"
++        "def proof_param (_n : Nat) : Prop := True\n"
++        "#sr_verify_against proof_param spec_param\n\n"
++        "abbrev MyPred := Nat → Prop\n"
++        "def spec_alias : MyPred := fun n => n = n + 1\n"
++        "def proof_alias : MyPred := fun _ => True\n"
++        "#sr_verify_against proof_alias spec_alias\n\n"
++        "def spec_multi (a b : Nat) : Prop := a = b\n"
++        "def proof_multi (_a _b : Nat) : Prop := True\n"
++        "#sr_verify_against proof_multi spec_multi\n\n"
++        "theorem wrong_thm (n : Nat) : n = n := rfl\n"
++        "#sr_verify_against wrong_thm spec_param\n\n"
++        "axiom spec_ax : Nat → Prop\n"
++        "def proof_ax (_n : Nat) : Prop := True\n"
++        "#sr_verify_against proof_ax spec_ax\n\n"
++        "opaque spec_opaque : Nat → Prop := fun _ => True\n"
++        "def proof_opaque (_n : Nat) : Prop := True\n"
++        "#sr_verify_against proof_opaque spec_opaque\n\n"
++        "def spec_ho (P : Nat → Prop) : Prop := ∀ n : Nat, P n → P n\n"
++        "def proof_ho_bad (_P : Nat → Prop) : Prop := True\n"
++        "#sr_verify_against proof_ho_bad spec_ho\n\n"
++        "def spec_let : (let T := Nat; T → Prop) := fun n => n + 0 = n\n"
++        "def proof_let_bad (_n : Nat) : Prop := True\n"
++        "#sr_verify_against proof_let_bad spec_let\n"
++    )
++    res = self._run_lean("reject_verify_against_all", src)
++    self._assert_each_error(
++        res,
++        "[PaperLib Gate]",
++        [
++            ("proof_prop", "Type mismatch"),
++            ("proof_param", "Type mismatch"),
++            ("proof_alias", "Type mismatch"),
++            ("proof_multi", "Type mismatch"),
++            ("wrong_thm", "Type mismatch"),
++            ("spec_ax", "without a definition body"),
++            ("spec_opaque", "without a definition body"),
++            ("proof_ho_bad", "Type mismatch"),
++            ("proof_let_bad", "Type mismatch"),
++        ],
++    )
++
++  def test_sr_verify_against_accepts_valid_specs(self) -> None:
++    src = (
++        "import PaperLib.Meta.Audit\n"
++        "def spec_unparam : Prop := ∀ n : Nat, n + 0 = n\n"
++        "theorem proof_unparam : ∀ n : Nat, n + 0 = n := Nat.add_zero\n"
++        "#sr_verify_against proof_unparam spec_unparam\n\n"
++        "def spec_param (n : Nat) : Prop := n + 0 = n\n"
++        "theorem proof_param (n : Nat) : n + 0 = n := Nat.add_zero n\n"
++        "#sr_verify_against proof_param spec_param\n\n"
++        "theorem proof_param_named (n : Nat) : spec_param n := Nat.add_zero n\n"
++        "#sr_verify_against proof_param_named spec_param\n\n"
++        "def spec_dep (n : Nat) (v : Fin (n + 1)) : Prop := v.val < n + 1\n"
++        "theorem proof_dep (n : Nat) (v : Fin (n + 1)) : v.val < n + 1 := v.isLt\n"
++        "#sr_verify_against proof_dep spec_dep\n\n"
++        "def spec_poly.{u} {α : Type u} (x : α) : Prop := x = x\n"
++        "theorem proof_poly.{v} {α : Type v} (x : α) : x = x := rfl\n"
++        "#sr_verify_against proof_poly spec_poly\n\n"
++        "def spec_ho (P : Nat → Prop) : Prop := ∀ n : Nat, P n → P n\n"
++        "theorem proof_ho (P : Nat → Prop) (n : Nat) (h : P n) : P n := h\n"
++        "#sr_verify_against proof_ho spec_ho\n\n"
++        "def spec_let : (let T := Nat; T → Prop) := fun n => n + 0 = n\n"
++        "theorem proof_let (n : Nat) : n + 0 = n := Nat.add_zero n\n"
++        "#sr_verify_against proof_let spec_let\n\n"
++        "theorem frozen_thm (n : Nat) : n + 0 = n := Nat.add_zero n\n"
++        "theorem replay_thm (n : Nat) : n + 0 = n := Nat.add_zero n\n"
++        "#sr_verify_against replay_thm frozen_thm\n"
++    )
++    res = self._run_lean("valid_verify_against", src)
++    self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
++
++  def test_nonvacuous_and_idiomatic_reject_bypasses(self) -> None:
++    decls_block = (
++        "theorem vac_false (_h : False) : 3 = 4 := False.elim _h\n"
++        "theorem vac_arith (_h : 1 = 2) : 3 = 4 := by contradiction\n"
++        "theorem vac_arith_impl {_h : 1 = 2} : 3 = 4 := by contradiction\n"
++        "def MyEq (x : Nat) : Prop := x = x\n"
++        "theorem my_eq_thm (n : Nat) : MyEq n := rfl\n"
++        "def MyEM (P : Prop) : Prop := P ∨ ¬ P\n"
++        "theorem my_em_thm (P : Prop) : MyEM P := Classical.em P\n"
++        "def MyNot (P : Prop) : Prop := ¬ P\n"
++        "theorem my_em_not (P : Prop) : P ∨ MyNot P := Classical.em P\n"
++        "def MyNeq (x : Nat) : Prop := x ≠ x\n"
++        "theorem my_neq_thm (n : Nat) (_h : MyNeq n) : 3 = 4 := absurd rfl _h\n"
++        "def HiddenVac : Prop := (1 = 2) → 3 = 4\n"
++        "theorem hidden_vac : HiddenVac := fun _ => by contradiction\n"
++        "def HiddenTriv : Prop := ∀ n : Nat, n = n\n"
++        "theorem hidden_triv : HiddenTriv := fun _ => rfl\n"
++        "theorem vac_zero_succ (n : Nat) (_h : 0 = n + 1) : 3 = 4 := by contradiction\n"
++        "theorem vac_self_succ (n : Nat) (_h : n = n + 1) : 3 = 4 :=\n"
++        "  False.elim (Nat.ne_of_lt (Nat.lt_succ_self n) _h)\n"
++        "theorem vac_bool (_h : true = false) : 3 = 4 := by contradiction\n"
++        "theorem vac_int (_h : (1 : Int) = (2 : Int)) : 3 = 4 := by contradiction\n"
++        "theorem vac_lt (_h : 2 < 1) : 3 = 4 := by contradiction\n"
++        "theorem vac_lt_zero (n : Nat) (_h : n < 0) : 3 = 4 :=\n"
++        "  absurd _h (Nat.not_lt_zero n)\n"
++        "theorem vac_not_true (_h : ¬ True) : 3 = 4 := False.elim (_h trivial)\n"
++        "theorem vac_and (P : Prop) (_h : P ∧ 1 = 2) : 3 = 4 := by\n"
++        "  cases _h; contradiction\n"
++        "theorem vac_exists (_h : ∃ _n : Nat, 1 = 2) : 3 = 4 := by\n"
++        "  let ⟨_, h⟩ := _h; contradiction\n"
++        "theorem vac_empty (_e : Empty) : 3 = 4 := _e.elim\n"
++        "theorem vac_fin_zero (_x : Fin 0) : 3 = 4 := Fin.elim0 _x\n"
++        "theorem vac_forall_nat (_h : ∀ _n : Nat, 1 = 2) : 3 = 4 :=\n"
++        "  False.elim (by cases (_h 0))\n"
++        "theorem vac_true_iff_false (_h : True ↔ False) : 3 = 4 :=\n"
++        "  False.elim (_h.mp trivial)\n"
++        "theorem vac_true_eq_false (_h : True = False) : 3 = 4 :=\n"
++        "  False.elim (_h ▸ trivial)\n"
++        "theorem taut_true_and_true : True ∧ True := ⟨trivial, trivial⟩\n"
++    )
++    expected = [
++        ("vac_false", "assumes `False`"),
++        ("vac_arith", "contradictory hypothesis"),
++        ("vac_arith_impl", "contradictory hypothesis"),
++        ("my_eq_thm", "tautological reflexivity"),
++        ("my_em_thm", "excluded-middle"),
++        ("my_em_not", "excluded-middle"),
++        ("my_neq_thm", "self-contradictory inequality"),
++        ("hidden_vac", "contradictory hypothesis"),
++        ("hidden_triv", "tautological reflexivity"),
++        ("vac_zero_succ", "contradictory hypothesis"),
++        ("vac_self_succ", "contradictory hypothesis"),
++        ("vac_bool", "contradictory hypothesis"),
++        ("vac_int", "contradictory hypothesis"),
++        ("vac_lt", "contradictory hypothesis"),
++        ("vac_lt_zero", "contradictory hypothesis"),
++        ("vac_not_true", "contradictory hypothesis"),
++        ("vac_and", "contradictory hypothesis"),
++        ("vac_exists", "contradictory hypothesis"),
++        ("vac_empty", "contradictory hypothesis"),
++        ("vac_fin_zero", "contradictory hypothesis"),
++        ("vac_forall_nat", "contradictory hypothesis"),
++        ("vac_true_iff_false", "contradictory hypothesis"),
++        ("vac_true_eq_false", "contradictory hypothesis"),
++        ("taut_true_and_true", "tautological conjunction"),
++    ]
++    for gate_import, gate_cmd, gate_tag, stem in (
++        ("PaperLib.Meta.VacuityAudit", "#sr_check_nonvacuous", "[PaperLib Non-Vacuity Gate]", "reject_nv"),
++        ("PaperLib.Meta.StyleAudit", "#sr_check_idiomatic", "[PaperLib Style Gate]", "reject_st"),
++    ):
++      checks = "\n".join(f"{gate_cmd} {decl}" for decl, _ in expected)
++      res = self._run_lean(stem, f"import {gate_import}\n{decls_block}\n{checks}\n")
++      self._assert_each_error(res, gate_tag, expected)
++
++  def test_sr_witness_rejects_aliased_tautology_and_vacuous_hyp(self) -> None:
++    src = (
++        "import PaperLib.Meta.VacuityAudit\n"
++        "def PosPred (n : Nat) : Prop := 0 < n + 1\n"
++        "theorem pos_pred_a (n : Nat) : PosPred n := Nat.zero_lt_succ n\n"
++        "theorem pos_pred_b (n : Nat) : PosPred n := Nat.zero_lt_succ n\n"
++        "def TrivWitness (n : Nat) : Prop := PosPred n = PosPred n\n"
++        "#sr_witness pos_pred_a : ∀ n : Nat, TrivWitness n := fun _ => rfl\n"
++        "#sr_witness pos_pred_b : (1 = 2) → PosPred 0 := by intro h; contradiction\n"
++    )
++    res = self._run_lean("reject_witness_all", src)
++    self._assert_each_error(
++        res,
++        "[PaperLib Witness Gate]",
++        [
++            ("pos_pred_a_witness_nonvacuous", "tautological reflexivity"),
++            ("pos_pred_b_witness_nonvacuous", "contradictory hypothesis"),
++        ],
++    )
++
++  def test_nonvacuous_idiomatic_and_witness_accept_valid_theorems(self) -> None:
++    src = (
++        "import PaperLib.Meta.StyleAudit\n"
++        "theorem valid_add_zero (n : Nat) : n + 0 = n := Nat.add_zero n\n"
++        "#sr_check_nonvacuous valid_add_zero\n"
++        "#sr_check_idiomatic valid_add_zero\n\n"
++        "theorem valid_add_comm (a b : Nat) : a + b = b + a := Nat.add_comm a b\n"
++        "#sr_check_nonvacuous valid_add_comm\n"
++        "#sr_check_idiomatic valid_add_comm\n\n"
++        "theorem valid_one_ne_two : 1 ≠ 2 := by decide\n"
++        "#sr_check_nonvacuous valid_one_ne_two\n"
++        "#sr_check_idiomatic valid_one_ne_two\n\n"
++        "theorem valid_nat_ne_succ (n : Nat) : n ≠ n + 1 :=\n"
++        "  Nat.ne_of_lt (Nat.lt_succ_self n)\n"
++        "#sr_check_nonvacuous valid_nat_ne_succ\n"
++        "#sr_check_idiomatic valid_nat_ne_succ\n\n"
++        "theorem valid_not_zero_eq_succ (n : Nat) : ¬ (0 = n + 1) := by\n"
++        "  intro h; cases h\n"
++        "#sr_check_nonvacuous valid_not_zero_eq_succ\n"
++        "#sr_check_idiomatic valid_not_zero_eq_succ\n\n"
++        "theorem valid_neg_arrow (n : Nat) : (0 = n + 1) → False := by\n"
++        "  intro h; cases h\n"
++        "#sr_check_nonvacuous valid_neg_arrow\n"
++        "#sr_check_idiomatic valid_neg_arrow\n"
++        "#sr_witness valid_neg_arrow : ∀ n : Nat, (0 = n + 1) → False := valid_neg_arrow\n\n"
++        "def MyFalse : Prop := False\n"
++        "theorem valid_neg_alias (n : Nat) : (0 = n + 1) → MyFalse := by\n"
++        "  intro h; cases h\n"
++        "#sr_check_nonvacuous valid_neg_alias\n"
++        "#sr_check_idiomatic valid_neg_alias\n\n"
++        "theorem valid_or_eq (P Q : Prop) (h1 : P) (h2 : Q)\n"
++        "    (h : Or.inl h1 = Or.inr h2) : P ∧ (Or.inl h1 = Or.inr h2) := ⟨h1, h⟩\n"
++        "#sr_check_nonvacuous valid_or_eq\n"
++        "#sr_check_idiomatic valid_or_eq\n\n"
++        "theorem valid_exists_eq (P : Nat → Prop) (h1 : P 1) (h2 : P 2)\n"
++        "    (h : (⟨1, h1⟩ : Exists P) = ⟨2, h2⟩) :\n"
++        "    P 1 ∧ ((⟨1, h1⟩ : Exists P) = ⟨2, h2⟩) := ⟨h1, h⟩\n"
++        "#sr_check_nonvacuous valid_exists_eq\n"
++        "#sr_check_idiomatic valid_exists_eq\n\n"
++        "theorem valid_empty_forall_hyp (P : Prop) (hp : P)\n"
++        "    (h : ∀ _x : Empty, 1 = 2) : P ∧ (∀ _x : Empty, 1 = 2) := ⟨hp, h⟩\n"
++        "#sr_check_nonvacuous valid_empty_forall_hyp\n"
++        "#sr_check_idiomatic valid_empty_forall_hyp\n\n"
++        "def MyNeg (n : Nat) : Prop := ¬ (n = n + 1)\n"
++        "theorem valid_my_neg (n : Nat) : MyNeg n := Nat.ne_of_lt (Nat.lt_succ_self n)\n"
++        "#sr_check_nonvacuous valid_my_neg\n"
++        "#sr_check_idiomatic valid_my_neg\n\n"
++        "theorem valid_eq_hyp (n : Nat) (h : n = 2) : n + 1 = 3 := by\n"
++        "  subst h; rfl\n"
++        "#sr_check_nonvacuous valid_eq_hyp\n"
++        "#sr_check_idiomatic valid_eq_hyp\n\n"
++        "theorem valid_le_hyp (n : Nat) (h : 1 ≤ n) : 0 < n := h\n"
++        "#sr_check_nonvacuous valid_le_hyp\n"
++        "#sr_check_idiomatic valid_le_hyp\n\n"
++        "theorem valid_or_nonvac (P : Prop) (h : P ∨ 1 = 2) : P := by\n"
++        "  cases h with\n"
++        "  | inl hp => exact hp\n"
++        "  | inr hf => cases hf\n"
++        "#sr_check_nonvacuous valid_or_nonvac\n"
++        "#sr_check_idiomatic valid_or_nonvac\n\n"
++        "def PosPred (n : Nat) : Prop := 0 < n + 1\n"
++        "theorem pos_pred_thm (n : Nat) : PosPred n := Nat.zero_lt_succ n\n"
++        "#sr_witness pos_pred_thm : ∃ n : Nat, PosPred n := ⟨0, Nat.zero_lt_succ 0⟩\n"
++    )
++    res = self._run_lean("valid_nonvacuous_suite", src)
++    self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
++
++
++if __name__ == "__main__":
++  unittest.main()
+diff --git a/scripts/test_pre_commit.py b/scripts/test_pre_commit.py
+index 2585ea531..6b7ab8584 100755
+--- a/scripts/test_pre_commit.py
++++ b/scripts/test_pre_commit.py
+@@ -1150,6 +1150,41 @@ class PreCommitTests(unittest.TestCase):
+           ],
+       )
+ 
++  def test_meta_infra_skips_source_options_while_content_catches_multi_attr(self) -> None:
++    with tempfile.TemporaryDirectory() as tmp:
++      repo = _init_fixture_repo(Path(tmp))
++      meta_path = repo / "PaperLib" / "Meta" / "Audit.lean"
++      meta_path.parent.mkdir(parents=True)
++      meta_path.write_text(
++          "module\n\npublic meta import Lean\n\npublic meta section\n"
++          "elab \"#demo\" : command => pure ()\n",
++          encoding="utf-8",
++      )
++      _git(repo, "add", "PaperLib/Meta/Audit.lean")
++      self.assertEqual(
++          pre_commit.main(["--repo-root", str(repo), "--staged", "--fast"]), 0
++      )
++
++      bad_path = repo / "PaperLib" / "Algebra" / "GroupWithZero" / "Bypass.lean"
++      bad_path.parent.mkdir(parents=True)
++      bad_path.write_text(
++          "module\n\n@[inline, implemented_by foo] def bar : Nat := 0\n",
++          encoding="utf-8",
++      )
++      _git(repo, "add", "PaperLib/Algebra/GroupWithZero/Bypass.lean")
++      self.assertEqual(
++          pre_commit.main(["--repo-root", str(repo), "--staged", "--fast"]), 1
++      )
++
++      bad_path.write_text(
++          "module\n\n@[«implemented_by» foo] def bar : Nat := 0\n",
++          encoding="utf-8",
++      )
++      _git(repo, "add", "PaperLib/Algebra/GroupWithZero/Bypass.lean")
++      self.assertEqual(
++          pre_commit.main(["--repo-root", str(repo), "--staged", "--fast"]), 1
++      )
++
+ 
+ if __name__ == "__main__":
+   unittest.main()

@@ -228,7 +228,12 @@ def diagnose_lines(exp: Path) -> list[str]:
     env = dict(os.environ)
     env["PYTHONPATH"] = str(engine)
     env["PYTHONDONTWRITEBYTECODE"] = "1"
-    out = _run(["python3", "-B", "-m", "aletheia", "diagnose", "--json", str(exp)], 8.0, env=env, cwd=str(engine))
+    out = _run(
+        ["python3", "-B", "-m", "aletheia", "diagnose", "--check-sop12", "--check-law2b", "--json", str(exp)],
+        25.0,
+        env=env,
+        cwd=str(engine),
+    )
     try:
         data = json.loads(out[out.index("{"):]) if "{" in out else None
     except ValueError:
@@ -490,12 +495,12 @@ def hygiene() -> str:
     age = int(time.time() - float(best.get("updated", 0) or 0))
     try:
         h3 = json.loads((PLUGIN_ROOT / "hooks" / "hygiene_policy.json").read_text(encoding="utf-8"))["h3_budget"]
-        max_calls, max_bytes = int(h3["max_turn_inspections"]), int(h3["max_turn_bytes"])
+        max_bytes = int(h3["max_turn_bytes"])
     except (OSError, ValueError, KeyError, TypeError):
-        max_calls, max_bytes = 2, 4096
+        max_bytes = 24576
     return (
-        f"hygiene: coord {str(best.get('sid', '?'))[:8]} calls={best.get('turn_inspections', 0)}/{max_calls} "
-        f"bytes={best.get('turn_bytes', 0)}/{max_bytes} session={best.get('session_bytes', 0)} B blocks={best.get('blocks', 0)} age={age}s"
+        f"hygiene: coord {str(best.get('sid', '?'))[:8]} turn_bytes={best.get('turn_bytes', 0)}/{max_bytes} "
+        f"session={best.get('session_bytes', 0)} B blocks={best.get('blocks', 0)} age={age}s"
     )
 
 

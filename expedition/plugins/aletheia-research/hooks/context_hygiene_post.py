@@ -100,7 +100,7 @@ def _from_transcript(payload: dict[str, Any], step: int) -> tuple[int, int] | No
 
 
 def _read_file_estimate(args: dict[str, Any], cwd: str) -> tuple[int, int] | None:
-    raw = args.get("path") or args.get("absolutepath")
+    raw = args.get("path") or args.get("absolutepath") or args.get("file_path") or args.get("filepath")
     if not isinstance(raw, str):
         return None
     path = os.path.expanduser(raw)
@@ -144,7 +144,7 @@ def measure(payload: dict[str, Any], name: str, args: dict[str, Any], cwd: str) 
 
 def _pings(st: dict[str, Any], policy: dict[str, Any]) -> list[str]:
     wm = policy["post_watermarks"]
-    h3 = policy["h3_budget"]
+    frac = float(wm["turn_warn_fraction"])
     out: list[str] = []
     sb = int(st["session_bytes"])
     if sb >= int(wm["session_compact_bytes"]) and st["pinged_s_compact_epoch"] != st["session_epoch"]:
@@ -154,13 +154,23 @@ def _pings(st: dict[str, Any], policy: dict[str, Any]) -> list[str]:
     elif sb >= int(wm["session_warn_bytes"]) and st["pinged_s_warn_epoch"] != st["session_epoch"]:
         st["pinged_s_warn_epoch"] = st["session_epoch"]
         out.append(f"session tool output {sb} B >= {wm['session_warn_bytes']} B since last compaction: delegate remaining excavation")
-    tb = int(st["turn_bytes"])
-    limit = int(h3["max_turn_bytes"])
-    if tb >= int(float(wm["turn_warn_fraction"]) * limit) and st["pinged_turn_epoch"] != st["turn_epoch"]:
+    cb = int(st.get("code_bytes", 0))
+    _ms_c, code_limit = hc.tier_limits("code", policy)
+    code_lim = code_limit or int(policy["h3_budget"]["max_turn_bytes"])
+    if cb >= int(frac * code_lim) and st["pinged_turn_epoch"] != st["turn_epoch"]:
         st["pinged_turn_epoch"] = st["turn_epoch"]
         out.append(
-            f"turn inspection {tb}/{limit} B ({(100 * tb) // max(1, limit)}%), calls={st['turn_inspections']}/{h3['max_turn_inspections']}: "
-            f"next over-budget inspection is blocked; use scripts/ext_worker_run.py"
+            f"turn code incoming {cb}/{code_lim} B ({(100 * cb) // max(1, code_lim)}%): "
+            f"approaching {code_lim} B code limit; use scripts/ext_worker_run.py"
+        )
+    sy = int(st.get("sym_bytes", 0))
+    _ms_s, sym_limit = hc.tier_limits("symbolic", policy)
+    sym_lim = sym_limit or int(policy["h3_budget"].get("max_symbolic_turn_bytes", 6144))
+    if sy >= int(frac * sym_lim) and st.get("pinged_sym_epoch", -1) != st["turn_epoch"]:
+        st["pinged_sym_epoch"] = st["turn_epoch"]
+        out.append(
+            f"turn symbolic incoming {sy}/{sym_lim} B ({(100 * sy) // max(1, sym_lim)}%): "
+            f"approaching {sym_lim} B symbolic limit; use scripts/ext_worker_run.py"
         )
     return out
 
@@ -182,17 +192,30 @@ def account(payload: dict[str, Any], policy: dict[str, Any]) -> dict[str, Any]:
         info = st["inflight"].pop(call_id[:128], None) if isinstance(call_id, str) else None
         if isinstance(info, dict):
             inspection = bool(info.get("i"))
+            tier = str(info.get("tier") or "code")
         elif name == "read_file":
-            inspection = hc.check_read_file(args, policy, cwd)[1]
+            _m, inspection, _e, tier = hc.check_read_file_tiered(args, policy, cwd)
         elif name == "run_command" and isinstance(args.get("commandline"), str):
-            inspection = hc.classify_command(args["commandline"], policy, cwd).inspection
+            verdict = hc.classify_command(args["commandline"], policy, cwd)
+            inspection = verdict.inspection
+            tier = verdict.tier
+        elif name == "read_board":
+            inspection = False
+            tier = "prose"
         else:
             inspection = False
+            tier = "prose"
         nbytes, _lines, source = measure(payload, name, args, cwd)
         if source == "unmeasured":
             st["unmeasured"] = int(st.get("unmeasured", 0)) + 1
-        if inspection or (name == "read_board" and policy["h3_budget"].get("count_read_board_bytes", True)):
-            st["turn_bytes"] = int(st["turn_bytes"]) + nbytes
+        if tier == "prose":
+            st["prose_bytes"] = int(st.get("prose_bytes", 0)) + nbytes
+        elif inspection:
+            if tier == "symbolic":
+                st["sym_bytes"] = int(st.get("sym_bytes", 0)) + nbytes
+            else:
+                st["code_bytes"] = int(st.get("code_bytes", 0)) + nbytes
+            st["turn_bytes"] = int(st.get("code_bytes", 0)) + int(st.get("sym_bytes", 0))
         st["session_bytes"] = int(st["session_bytes"]) + nbytes
         pings = _pings(st, policy)
         if pings:

@@ -1,9 +1,14 @@
 #!/usr/bin/env python3
-"""aletheia-hygiene core: deterministic bounded-behavior engine (stdlib only).
+"""aletheia-hygiene core: deterministic incoming-context-bloat guard (stdlib only).
 
 Shared by `context_hygiene_pre.py` (PreToolUse), `context_hygiene_post.py`
 (PostToolUse), `context_hygiene_reset.py` (PreInvocation) and
 `scripts/ext_worker_run.py` (H4 guard). Zero bare asserts, zero ML code.
+
+Coordinator protection gates strictly on incoming text/context bytes entering
+the context window (with NO restrictive tool-call count caps or blocks on
+fundamental orchestration tools such as `swarm`, `write_file`, `update_steps`,
+`send_message`, short `read_board` reads, or quick metadata commands).
 
 Hook contract (Antigravity `agy-customizations/docs/hooks.md`):
   * stdin JSON is camelCase: `conversationId`, `transcriptPath`, `cwd`,
@@ -35,14 +40,11 @@ from __future__ import annotations
 
 import errno
 import fcntl
-import fnmatch
 import json
 import os
 import re
-import shlex
 import sys
 import time
-import zlib
 
 HOOK_DIR = os.path.dirname(os.path.abspath(__file__))
 POLICY_PATH = os.path.join(HOOK_DIR, "hygiene_policy.json")
@@ -71,7 +73,7 @@ def _reject_dup_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
 
 
 _PASSTHROUGH_DECISIONS = ("allow", "ask", "force_ask")
-_REQUIRED_SECTIONS = ("scope", "h1_read_file", "h2_commands", "h3_budget", "read_board", "h4_claude_ml", "post_watermarks")
+_REQUIRED_SECTIONS = ("scope", "h1_read_file", "h2_commands", "h3_budget", "read_board", "h4_claude_ml", "post_watermarks", "content_tiers")
 _POLICY_CACHE: dict[str, Any] = {}
 
 
@@ -157,15 +159,22 @@ def fresh_state(sid: str) -> dict[str, Any]:
         "role_ts": 0.0,
         "last_input_hash": "",
         "last_user_step": -1,
+        "last_turn_step": -1,
         "last_cp_step": -1,
+        "last_inv_num": -1,
+        "last_init_steps": -1,
         "transcript_offset": -1,
         "turn_inspections": 0,
         "turn_bytes": 0,
+        "code_bytes": 0,
+        "sym_bytes": 0,
+        "prose_bytes": 0,
         "turn_epoch": 0,
         "session_bytes": 0,
         "session_epoch": 0,
         "pending_ping": "",
         "pinged_turn_epoch": -1,
+        "pinged_sym_epoch": -1,
         "pinged_s_warn_epoch": -1,
         "pinged_s_compact_epoch": -1,
         "blocks": 0,
@@ -392,6 +401,8 @@ def input_hash(payload: dict[str, Any]) -> str:
     text = payload.get("lastUserInput")
     if not isinstance(text, str) or not text:
         return ""
+    import zlib  # lazy: keep hook startup minimal
+
     data = text.encode("utf-8", "replace")
     return f"{zlib.crc32(data):08x}{zlib.adler32(data):08x}{len(data):x}"
 
@@ -399,8 +410,24 @@ def input_hash(payload: dict[str, Any]) -> str:
 def reset_turn(state: dict[str, Any]) -> None:
     state["turn_inspections"] = 0
     state["turn_bytes"] = 0
+    state["code_bytes"] = 0
+    state["sym_bytes"] = 0
+    state["prose_bytes"] = 0
     state["turn_epoch"] = int(state.get("turn_epoch", 0)) + 1
     state["inflight"] = {}
+    ping = str(state.get("pending_ping", ""))
+    if ping:
+        parts = [p.strip() for p in ping.removeprefix("[HYGIENE-WATERMARK]").split("|")]
+        kept = [
+            p for p in parts
+            if p and not p.startswith((
+                "turn incoming context",
+                "turn code incoming",
+                "turn symbolic incoming",
+                "turn inspection",
+            ))
+        ]
+        state["pending_ping"] = ("[HYGIENE-WATERMARK] " + " | ".join(kept)) if kept else ""
 
 
 def reset_session(state: dict[str, Any]) -> None:
@@ -408,20 +435,86 @@ def reset_session(state: dict[str, Any]) -> None:
     state["session_epoch"] = int(state.get("session_epoch", 0)) + 1
 
 
-def sync_input_hash(payload: dict[str, Any], state: dict[str, Any]) -> bool:
+def sync_input_hash(payload: dict[str, Any], state: dict[str, Any], *, reset: bool = True) -> bool:
     """Cheap turn detector usable from any hook: new `lastUserInput` => new turn."""
     h = input_hash(payload)
     if h and h != state.get("last_input_hash"):
         first = state.get("last_input_hash") == ""
         state["last_input_hash"] = h
         if not first:
-            reset_turn(state)
+            if reset:
+                reset_turn(state)
             return True
     return False
 
 
+def check_turn_ttl(state: dict[str, Any], policy: dict[str, Any], *, now: float | None = None, reset: bool = True) -> bool:
+    """Reset stale per-turn state after `turn_ttl_seconds` of inactivity."""
+    ttl = float(policy["h3_budget"].get("turn_ttl_seconds", 30))
+    updated = float(state.get("updated", 0.0))
+    cur = time.time() if now is None else float(now)
+    if ttl > 0.0 and updated > 0.0 and (cur - updated) >= ttl:
+        if reset:
+            reset_turn(state)
+        return True
+    return False
+
+
+def sync_invocation_meta(payload: dict[str, Any], state: dict[str, Any], *, reset: bool = True) -> bool:
+    """Detect a fresh executor invocation loop via `initialNumSteps` / `invocationNum`."""
+    inv = as_int(payload.get("invocationNum"))
+    init = as_int(payload.get("initialNumSteps"))
+    prev_inv = int(state.get("last_inv_num", -1))
+    prev_init = int(state.get("last_init_steps", -1))
+    new_run = False
+    if prev_init >= 0 and init is not None and init > prev_init:
+        new_run = True
+    elif prev_inv >= 0 and inv is not None and inv < prev_inv:
+        new_run = True
+    if inv is not None:
+        state["last_inv_num"] = inv
+    if init is not None:
+        state["last_init_steps"] = init
+    if new_run and reset:
+        reset_turn(state)
+    return new_run
+
+
+def _is_hook_sdk_system_message(entry: dict[str, Any]) -> bool:
+    if entry.get("source") == "SYSTEM_SDK":
+        return True
+    content = entry.get("content")
+    if not isinstance(content, str):
+        return False
+    head = content[:200]
+    if "was injected by a PreInvocation hook:" in head:
+        return True
+    return head.lstrip().startswith(("[HYGIENE-", "[aletheia-", "[SOP-12"))
+
+
+def _is_turn_ending_planner(entry: dict[str, Any]) -> bool:
+    tcs = entry.get("tool_calls")
+    if not isinstance(tcs, list) or len(tcs) == 0:
+        return True
+    return any(isinstance(tc, dict) and tc.get("name") == "swarm_wait" for tc in tcs)
+
+
+def _is_swarm_wait_result(entry: dict[str, Any]) -> bool:
+    content = entry.get("content")
+    if not isinstance(content, str) or "Waiting for a message" not in content:
+        return False
+    body_lines = [
+        ln.strip() for ln in content.splitlines()
+        if ln.strip() and not ln.strip().startswith(("Created At:", "Completed At:"))
+    ]
+    if not body_lines:
+        return False
+    body = body_lines[0]
+    return len(body_lines) <= 2 and len(body) < 240 and body.startswith("Waiting for a message")
+
+
 def scan_transcript(payload: dict[str, Any], state: dict[str, Any]) -> tuple[bool, bool]:
-    """Incrementally scan transcript for new USER_INPUT / CHECKPOINT. Returns (new_turn, compacted)."""
+    """Incrementally scan transcript for new turns/wakeups and compaction. Returns (new_turn, compacted)."""
     tp = payload.get("transcriptPath")
     if not isinstance(tp, str) or not tp:
         return False, False
@@ -431,6 +524,8 @@ def scan_transcript(payload: dict[str, Any], state: dict[str, Any]) -> tuple[boo
         return False, False
     offset = int(state.get("transcript_offset", -1))
     first = offset < 0
+    if not first and size == offset:
+        return False, False
     if first or offset > size:
         offset = max(0, size - _TRANSCRIPT_FIRST_SCAN_BYTES)
     if size - offset > _TRANSCRIPT_MAX_SCAN_BYTES:
@@ -438,6 +533,8 @@ def scan_transcript(payload: dict[str, Any], state: dict[str, Any]) -> tuple[boo
     new_turn = compacted = False
     last_user = int(state.get("last_user_step", -1))
     last_cp = int(state.get("last_cp_step", -1))
+    last_turn = int(state.get("last_turn_step", -1))
+    pos = offset
     try:
         with open(tp, "rb") as handle:
             handle.seek(offset)
@@ -446,14 +543,15 @@ def scan_transcript(payload: dict[str, Any], state: dict[str, Any]) -> tuple[boo
             pos = handle.tell()
             while True:
                 line = handle.readline()
-                if not line:
-                    break
-                if not line.endswith(b"\n"):
+                if not line or not line.endswith(b"\n"):
                     break
                 pos = handle.tell()
                 is_user = b'"USER_INPUT"' in line
                 is_cp = b'"CHECKPOINT"' in line
-                if not (is_user or is_cp):
+                is_sys = b'"SYSTEM_MESSAGE"' in line
+                is_pr = b'"PLANNER_RESPONSE"' in line
+                is_wait = b"Waiting for a message" in line
+                if not (is_user or is_cp or is_sys or is_pr or is_wait):
                     continue
                 try:
                     entry = json.loads(line.decode("utf-8", "replace"))
@@ -464,17 +562,39 @@ def scan_transcript(payload: dict[str, Any], state: dict[str, Any]) -> tuple[boo
                 step = entry.get("step_index")
                 step = step if type(step) is int else -1
                 kind = entry.get("type")
-                if kind == "USER_INPUT" and step > last_user:
-                    last_user = step
-                    new_turn = True
-                elif kind == "CHECKPOINT" and step > last_cp:
-                    last_cp = step
-                    compacted = True
+                if kind == "USER_INPUT":
+                    if step > last_user or (step < 0 and not first):
+                        if step > last_user:
+                            last_user = step
+                        if step > last_turn:
+                            last_turn = step
+                        new_turn = True
+                elif kind == "CHECKPOINT":
+                    if step > last_cp or (step < 0 and not first):
+                        if step > last_cp:
+                            last_cp = step
+                        compacted = True
+                elif kind == "SYSTEM_MESSAGE":
+                    if not _is_hook_sdk_system_message(entry) and (step > last_turn or (step < 0 and not first)):
+                        if step > last_turn:
+                            last_turn = step
+                        new_turn = True
+                elif kind == "PLANNER_RESPONSE":
+                    if _is_turn_ending_planner(entry) and (step > last_turn or (step < 0 and not first)):
+                        if step > last_turn:
+                            last_turn = step
+                        new_turn = True
+                elif kind == "GENERIC":
+                    if _is_swarm_wait_result(entry) and (step > last_turn or (step < 0 and not first)):
+                        if step > last_turn:
+                            last_turn = step
+                        new_turn = True
     except OSError:
         return False, False
     state["transcript_offset"] = pos
     state["last_user_step"] = last_user
     state["last_cp_step"] = last_cp
+    state["last_turn_step"] = last_turn
     if first:
         return False, False
     return new_turn, compacted
@@ -483,6 +603,8 @@ def scan_transcript(payload: dict[str, Any], state: dict[str, Any]) -> tuple[boo
 # --------------------------------------------------------------------------- path helpers
 
 def _name_matches(name: str, globs: list[str]) -> bool:
+    import fnmatch  # lazy: Python 3.14 fnmatch import adds ~10ms
+
     return any(fnmatch.fnmatchcase(name, g) for g in globs)
 
 
@@ -505,51 +627,272 @@ def _count_lines(path: str, limit_bytes: int = 65536) -> int:
 
 # --------------------------------------------------------------------------- H1 read_file
 
-def check_read_file(args: dict[str, Any], policy: dict[str, Any], cwd: str) -> tuple[str | None, bool]:
-    """Return (violation_message | None, counts_as_inspection)."""
+def _measure_read_file_slice(
+    path: str,
+    start: int | None,
+    end: int | None,
+    byte_offset: int,
+    max_scan_bytes: int,
+    stop_after_bytes: int,
+    cut_width: int | None = None,
+) -> tuple[int, bool]:
+    """Measure incoming bytes for lines [start..end] starting at byte_offset.
+
+    Stops reading early as soon as incoming bytes exceed `stop_after_bytes`.
+    Returns `(byte_count, exceeded_stop)`.
+    """
+    size = _file_size(path)
+    if size is None:
+        return 0, False
+    eff_start = 1 if (start is None or start < 1) else start
+    eff_offset = max(0, byte_offset)
+    if end is not None and end < eff_start:
+        return 0, False
+    if eff_start == 1 and end is None and cut_width is None:
+        rem = max(0, size - eff_offset)
+        return rem, rem > stop_after_bytes
+    try:
+        handle = open(path, "rb")
+    except OSError:
+        return 0, False
+    try:
+        rem_chunk = b""
+        scanned = 0
+        if eff_start > 1:
+            needed_newlines = eff_start - 1
+            while needed_newlines > 0 and scanned < max_scan_bytes:
+                chunk = handle.read(min(65536, max_scan_bytes - scanned))
+                if not chunk:
+                    break
+                scanned += len(chunk)
+                cnt = chunk.count(b"\n")
+                if cnt >= needed_newlines:
+                    idx = -1
+                    for _ in range(needed_newlines):
+                        idx = chunk.find(b"\n", idx + 1)
+                    rem_chunk = chunk[idx + 1:]
+                    needed_newlines = 0
+                    break
+                needed_newlines -= cnt
+            if needed_newlines > 0:
+                if end is None and scanned >= max_scan_bytes:
+                    return size, size > stop_after_bytes
+                if end is not None and scanned >= max_scan_bytes:
+                    span = end - eff_start + 1
+                    if cut_width is not None:
+                        est = span * (cut_width + 1)
+                        return est, est > stop_after_bytes
+                    if span > 200:
+                        return stop_after_bytes + 1, True
+                return 0, False
+        start_pos = scanned - len(rem_chunk)
+        if end is None and cut_width is None:
+            rem = max(0, (size - start_pos) - eff_offset)
+            return rem, rem > stop_after_bytes
+        if cut_width is not None:
+            handle.seek(start_pos)
+            total = 0
+            lines_left = (end - eff_start + 1) if end is not None else None
+            cap = cut_width + 1
+            for line in handle:
+                total += min(len(line), cap)
+                if lines_left is not None:
+                    lines_left -= 1
+                    if lines_left <= 0:
+                        break
+                if total - eff_offset > stop_after_bytes:
+                    rem = max(0, total - eff_offset)
+                    return rem, True
+            rem = max(0, total - eff_offset)
+            return rem, rem > stop_after_bytes
+        total = 0
+        lines_left = end - eff_start + 1
+        buf = rem_chunk
+        while lines_left > 0:
+            if not buf:
+                buf = handle.read(65536)
+                if not buf:
+                    break
+            nl_cnt = buf.count(b"\n")
+            if nl_cnt < lines_left:
+                total += len(buf)
+                lines_left -= nl_cnt
+                buf = b""
+            else:
+                idx = -1
+                for _ in range(lines_left):
+                    idx = buf.find(b"\n", idx + 1)
+                total += idx + 1
+                lines_left = 0
+            if total - eff_offset > stop_after_bytes:
+                rem = max(0, total - eff_offset)
+                return rem, True
+        rem = max(0, total - eff_offset)
+        return rem, rem > stop_after_bytes
+    except OSError:
+        return 0, False
+    finally:
+        handle.close()
+
+
+_TIER_RANK = {"prose": 0, "code": 1, "symbolic": 2}
+_SYMBOLIC_NAME_PREFIXES = ("sha256sums", "sha512sums", "md5sums", "checksums")
+_SYMBOLIC_TXT_SUFFIXES = ("_trace.txt", "_sass.txt", "_ptx.txt", "_hex.txt", "_dump.txt", "_ast.txt", ".log.txt")
+_SYMBOLIC_TXT_PREFIXES = ("sass_", "trace_", "hex_", "dump_", "ptx_")
+_SAMPLE_RX_CACHE: dict[str, re.Pattern[str]] = {}
+
+
+def _sample_rx(name: str, pattern: str) -> re.Pattern[str]:
+    rx = _SAMPLE_RX_CACHE.get(name)
+    if rx is None:
+        rx = re.compile(pattern)
+        _SAMPLE_RX_CACHE[name] = rx
+    return rx
+
+
+def _merge_tier(t1: str, t2: str) -> str:
+    return t1 if _TIER_RANK.get(t1, 0) >= _TIER_RANK.get(t2, 0) else t2
+
+
+def _classify_sample(blob: bytes) -> str:
+    text = blob[:2048].decode("utf-8", "replace")
+    lines = [ln.strip() for ln in text.splitlines() if ln.strip()][:32]
+    if not lines:
+        return "prose"
+    n = len(lines)
+    json_hits = sum(
+        1 for ln in lines
+        if (ln.startswith(("{", "[")) and (ln.endswith(("}", "]", ",")) or '":' in ln)) or '": ' in ln
+    )
+    if json_hits >= max(2, n // 2) or (n == 1 and lines[0].startswith(("{", "[")) and len(lines[0]) > 200):
+        return "symbolic"
+    hex_rx = _sample_rx("hex", r"^(?:0x)?[0-9a-fA-F]{32,}\b|\b[0-9a-fA-F]{64}\b")
+    if sum(1 for ln in lines if hex_rx.search(ln)) >= max(2, n // 2):
+        return "symbolic"
+    sass_rx = _sample_rx("sass", r"(?:/\*[0-9a-fA-F]{4,}\*/|^\s*[0-9a-fA-F]{4,8}:\s+[0-9a-fA-F]{2,}|\b(?:FFMA|IMAD|HFMA2|LDG|STG|MOV|ISETP|BRA|EXIT|S2R|BAR\.SYNC)\b)")
+    if sum(1 for ln in lines if sass_rx.search(ln)) >= max(2, max(1, n // 3)):
+        return "symbolic"
+    if sum(1 for ln in lines if ln.count("\t") >= 2 or ln.count(",") >= 4) >= max(3, (n * 2) // 3):
+        return "symbolic"
+    if sum(1 for ln in lines if ln.startswith(("Module(body=[", "FunctionDef(", "Assign(", "Call(", "Expr(", "BinOp("))) >= 2:
+        return "symbolic"
+    code_rx = _sample_rx("code", r"^(?:def |class |import |from |#include\b|fn |pub fn |struct |theorem |lemma |inductive |namespace |function |const |let |export |return |if\s*\(|for\s*\()")
+    if sum(1 for ln in lines if code_rx.match(ln)) >= max(3, max(1, n // 3)):
+        return "code"
+    return "prose"
+
+
+def classify_path_tier(
+    path: str,
+    policy: dict[str, Any],
+    *,
+    byte_offset: int = 0,
+    sample_file: bool = True,
+) -> str:
+    """Classify a path into 'prose' (unlimited), 'code' (<=12 KiB/24 KiB), or 'symbolic' (<=3 KiB/6 KiB)."""
+    tiers = policy.get("content_tiers", {})
+    base = os.path.basename(path)
+    low = base.lower()
+    ext = os.path.splitext(low)[1]
+    norm_path = path.replace("\\", "/").lower()
+    if base == "output.txt" and ("/.system_generated/steps/" in norm_path or "/steps/" in norm_path):
+        return "symbolic"
+    if low.startswith(_SYMBOLIC_NAME_PREFIXES) or low in {n.lower() for n in tiers.get("symbolic_names", [])}:
+        return "symbolic"
+    if ext in {e.lower() for e in tiers.get("symbolic_exts", [])}:
+        return "symbolic"
+    if ext == ".txt" and (low.endswith(_SYMBOLIC_TXT_SUFFIXES) or low.startswith(_SYMBOLIC_TXT_PREFIXES)):
+        return "symbolic"
+    if ext in {e.lower() for e in tiers.get("code_exts", [])} or low in {n.lower() for n in tiers.get("code_names", [])}:
+        return "code"
+    if ext in (".md", ".markdown", ".rst", ".adoc", ".org"):
+        return "prose"
+    prose_exts = {e.lower() for e in tiers.get("prose_exts", [".md", ".markdown", ".rst", ".adoc", ".org", ".txt"])}
+    prose_names = {n.lower() for n in tiers.get("prose_names", ["README", "CHANGELOG", "LICENSE", "NOTICE", "AUTHORS"])}
+    if ext in prose_exts or low in prose_names:
+        if sample_file and os.path.isfile(path):
+            try:
+                with open(path, "rb") as handle:
+                    if byte_offset > 0:
+                        handle.seek(byte_offset)
+                    blob = handle.read(2048)
+                return _classify_sample(blob)
+            except OSError:
+                return "prose"
+        return "prose"
+    if sample_file and os.path.isfile(path):
+        try:
+            with open(path, "rb") as handle:
+                if byte_offset > 0:
+                    handle.seek(byte_offset)
+                blob = handle.read(2048)
+            sample_tier = _classify_sample(blob)
+            return sample_tier if sample_tier != "prose" else "symbolic"
+        except OSError:
+            return "symbolic"
+    return "symbolic"
+
+
+def tier_limits(tier: str, policy: dict[str, Any]) -> tuple[int | None, int | None]:
+    """Return (max_single_bytes, max_turn_bytes) for tier ('prose' returns (None, None))."""
+    if tier == "prose":
+        return None, None
+    tiers = policy.get("content_tiers", {})
+    tcfg = tiers.get(tier, {}) if isinstance(tiers, dict) else {}
+    if tier == "symbolic":
+        ms = int(tcfg.get("max_single_bytes", 3072))
+        mt = int(tcfg.get("max_turn_bytes", policy["h3_budget"].get("max_symbolic_turn_bytes", 6144)))
+        return ms, mt
+    ms = int(tcfg.get("max_single_bytes", policy["h1_read_file"].get("max_single_bytes", 12288)))
+    mt = int(tcfg.get("max_turn_bytes", policy["h3_budget"].get("max_turn_bytes", 24576)))
+    return ms, mt
+
+
+def check_read_file_tiered(args: dict[str, Any], policy: dict[str, Any], cwd: str) -> tuple[str | None, bool, int, str]:
+    """Return (violation_message | None, counts_as_inspection, estimated_bytes, tier)."""
     cfg = policy["h1_read_file"]
     raw_path = args.get("path") or args.get("absolutepath") or args.get("file_path") or args.get("filepath")
     if not isinstance(raw_path, str) or not raw_path:
-        return None, True
+        return None, True, 0, "prose"
     path = os.path.expanduser(raw_path)
     if not os.path.isabs(path):
         path = os.path.join(cwd, path)
     name = os.path.basename(path)
     if os.path.splitext(name)[1].lower() in [e.lower() for e in cfg["image_exts"]]:
-        return None, False
+        return None, False, 0, "prose"
     size = _file_size(path)
+    if size is None:
+        return None, True, 0, "prose"
     start = as_int(args.get("startline"))
     end = as_int(args.get("endline"))
-    if _name_matches(name, cfg["receipt_globs"]) and size is not None and size <= int(cfg["receipt_max_bytes"]):
-        return None, True
-    if size is None:
-        return None, True
+    byte_offset = as_int(args.get("byteoffset")) or 0
+    tier = classify_path_tier(path, policy, byte_offset=max(0, byte_offset))
+    max_single, _max_turn = tier_limits(tier, policy)
+    max_scan = int(cfg.get("max_scan_bytes", 16_777_216))
+    if max_single is None:
+        if start is None and end is None and byte_offset <= 0:
+            return None, True, size, "prose"
+        slice_bytes, _ = _measure_read_file_slice(path, start, end, byte_offset, max_scan, max_scan)
+        return None, True, slice_bytes, "prose"
     bounded = start is not None and end is not None
-    max_span = int(cfg["max_span_lines"])
-    wide_max = int(cfg["wide_max_span_lines"])
-    wide = _name_matches(name, cfg["wide_name_globs"]) or (
-        _name_matches(name, cfg["wide_sized_globs"]) and size > int(cfg["wide_sized_min_bytes"])
-    )
-    if not bounded and size > int(cfg["unbounded_max_bytes"]):
+    if not bounded and start is None and byte_offset <= 0 and size > max_single:
         return (
-            f"[HYGIENE-H1 BLOCKED] read_file of `{name}` ({size} B > {cfg['unbounded_max_bytes']} B) without both StartLine and EndLine. "
-            f"Pass a <= {wide_max if wide else max_span}-line span, or delegate the excavation via scripts/ext_worker_run.py."
-        ), True
-    if bounded:
-        span = end - start + 1
-    else:
-        span = _count_lines(path) - (start or 1) + 1
-    if wide and span > wide_max:
+            f"[HYGIENE-H1 BLOCKED] read_file of {tier} `{name}` ({size} B > {max_single} B {tier} single-call limit) without StartLine/EndLine. "
+            f"Pass StartLine/EndLine slicing <= {max_single} B, or delegate via scripts/ext_worker_run.py."
+        ), True, size, tier
+    slice_bytes, exceeded = _measure_read_file_slice(path, start, end, byte_offset, max_scan, max_single)
+    if exceeded or slice_bytes > max_single:
         return (
-            f"[HYGIENE-H1 BLOCKED] `{name}` is a wide ledger/report/log; span {span}L > {wide_max}L in @coordinator. "
-            f"Read <= {wide_max} lines or delegate via scripts/ext_worker_run.py (receipt <= 18L)."
-        ), True
-    if span > max_span:
-        return (
-            f"[HYGIENE-H1 BLOCKED] read_file span {span}L > {max_span}L on `{name}` in @coordinator. "
-            f"Narrow StartLine/EndLine to <= {max_span} lines or delegate via scripts/ext_worker_run.py."
-        ), True
-    return None, True
+            f"[HYGIENE-H1 BLOCKED] read_file slice of {tier} `{name}` (~{slice_bytes} B > {max_single} B {tier} single-call limit) in @coordinator. "
+            f"Narrow StartLine/EndLine to <= {max_single} B or delegate via scripts/ext_worker_run.py."
+        ), True, slice_bytes, tier
+    return None, True, slice_bytes, tier
+
+
+def check_read_file(args: dict[str, Any], policy: dict[str, Any], cwd: str) -> tuple[str | None, bool, int]:
+    """Return (violation_message | None, counts_as_inspection, estimated_bytes)."""
+    msg, insp, est, _tier = check_read_file_tiered(args, policy, cwd)
+    return msg, insp, est
 
 
 # --------------------------------------------------------------------------- shell analyzer
@@ -691,6 +1034,8 @@ def _extract_subs(cmd: str) -> tuple[str, list[str]]:
 
 def _tokenize(cmd: str) -> list[tuple[str, str]]:
     """Return [(kind, text)] with kind in {'w','sep','redir'}; newline is a separator."""
+    import shlex  # lazy: only needed when parsing shell commands
+
     lex = shlex.shlex(cmd, posix=True, punctuation_chars=";&|()<>\n")
     lex.whitespace = " \t\r"
     lex.whitespace_split = False
@@ -910,41 +1255,253 @@ def _operands(seg: Segment) -> list[str]:
     return out
 
 
-def _file_operands(seg: Segment, cwd: str, extra_globs: list[str]) -> list[tuple[str, str, int | None]]:
-    """Operands that are real files or look like ledgers: [(display_name, abs_path, size)]."""
-    found: list[tuple[str, str, int | None]] = []
+def _file_and_dir_operands(
+    seg: Segment, cwd: str, extra_globs: list[str]
+) -> tuple[list[tuple[str, str, int | None]], list[tuple[str, str]]]:
+    """Return (files=[(name, abs_path, size)], dirs=[(name, abs_path)])."""
+    found_files: list[tuple[str, str, int | None]] = []
+    found_dirs: list[tuple[str, str]] = []
     for op in _operands(seg):
         if _SUB_RE.search(op):
             continue
         path = _resolve(op, cwd)
-        name = os.path.basename(op)
+        name = os.path.basename(op.rstrip("/")) or op
         if any(c in op for c in "*?["):
             import glob  # lazy: only for wildcard operands
 
             matches = glob.glob(path)
             if matches:
                 for m in matches[:16]:
-                    found.append((os.path.basename(m), m, _file_size(m)))
+                    if os.path.isdir(m):
+                        found_dirs.append((os.path.basename(m), m))
+                    else:
+                        found_files.append((os.path.basename(m), m, _file_size(m)))
                 continue
             if _name_matches(name, extra_globs):
-                found.append((name, path, None))
+                found_files.append((name, path, None))
+            continue
+        if os.path.isdir(path):
+            found_dirs.append((name, path))
             continue
         size = _file_size(path)
         if size is not None or _name_matches(name, extra_globs):
-            found.append((name, path, size))
-    return found
+            found_files.append((name, path, size))
+    return found_files, found_dirs
+
+
+def _file_operands(seg: Segment, cwd: str, extra_globs: list[str]) -> list[tuple[str, str, int | None]]:
+    """Operands that are real files or look like ledgers: [(display_name, abs_path, size)]."""
+    return _file_and_dir_operands(seg, cwd, extra_globs)[0]
+
+
+def _headtail_lines_spec(seg: Segment) -> tuple[int | None, int | None]:
+    """Return (edge_line_count, from_start_line) for head/tail."""
+    args = seg.args
+    for i, a in enumerate(args):
+        raw = None
+        if a == "-n" and i + 1 < len(args):
+            raw = args[i + 1]
+        else:
+            m = re.fullmatch(r"-n?([+-]?\d+)", a) or re.fullmatch(r"--lines=([+-]?\d+)", a)
+            if m:
+                raw = m.group(1)
+        if raw is not None:
+            if raw.startswith("+") and raw[1:].isdigit():
+                if seg.verb == "tail":
+                    return None, int(raw[1:])
+                return int(raw[1:]), None
+            stripped = raw.lstrip("+-")
+            return (int(stripped), None) if stripped.isdigit() else (None, None)
+    return 10, None
 
 
 def _headtail_lines(seg: Segment) -> int | None:
+    return _headtail_lines_spec(seg)[0]
+
+
+def _parse_byte_count(raw: str) -> int | None:
+    s = raw.strip()
+    if not s or s.startswith("+"):
+        return None
+    s = s.lstrip("-")
+    m = re.fullmatch(r"(\d+)([KkMmGg][iI]?[Bb]?|[Bb])?", s)
+    if not m:
+        return None
+    val = int(m.group(1))
+    unit = (m.group(2) or "").lower()
+    if not unit or unit == "b":
+        return val
+    if unit in ("k", "kib"):
+        return val * 1024
+    if unit == "kb":
+        return val * 1000
+    if unit in ("m", "mib"):
+        return val * 1024 * 1024
+    if unit == "mb":
+        return val * 1000 * 1000
+    if unit in ("g", "gib"):
+        return val * 1024 * 1024 * 1024
+    if unit == "gb":
+        return val * 1000 * 1000 * 1000
+    return None
+
+
+def _headtail_bytes(seg: Segment) -> int | None:
     args = seg.args
     for i, a in enumerate(args):
-        if a == "-n" and i + 1 < len(args):
-            v = args[i + 1].lstrip("+-")
-            return int(v) if v.isdigit() else None
-        m = re.fullmatch(r"-n?(\d+)", a) or re.fullmatch(r"--lines=(\d+)", a)
+        if a == "-c" and i + 1 < len(args):
+            return _parse_byte_count(args[i + 1])
+        if a.startswith("-c") and len(a) > 2:
+            return _parse_byte_count(a[2:])
+        if a.startswith("--bytes="):
+            return _parse_byte_count(a.split("=", 1)[1])
+    return None
+
+
+def _parse_cut_spec(spec: str) -> int | None:
+    total = 0
+    for part in spec.split(","):
+        part = part.strip()
+        if not part:
+            continue
+        if "-" in part:
+            lo_s, hi_s = part.split("-", 1)
+            if not hi_s or not hi_s.isdigit():
+                return None
+            hi = int(hi_s)
+            lo = int(lo_s) if lo_s.isdigit() else 1
+            total += max(0, hi - max(1, lo) + 1)
+        elif part.isdigit():
+            total += 1
+        else:
+            return None
+    return total if total > 0 else None
+
+
+def _downstream_cut_width(seg: Segment, segments: list[Segment]) -> int | None:
+    later = False
+    best: int | None = None
+    for other in segments:
+        if other is seg:
+            later = True
+            continue
+        if not later or other.pipe != seg.pipe:
+            continue
+        if other.verb == "cut":
+            args = other.args
+            spec = None
+            for i, a in enumerate(args):
+                if a in ("-c", "-b") and i + 1 < len(args):
+                    spec = args[i + 1]
+                    break
+                if (a.startswith("-c") or a.startswith("-b")) and len(a) > 2:
+                    spec = a[2:]
+                    break
+                if a.startswith("--characters=") or a.startswith("--bytes="):
+                    spec = a.split("=", 1)[1]
+                    break
+            if spec is not None:
+                w = _parse_cut_spec(spec)
+                if w is not None:
+                    best = w if best is None else min(best, w)
+    return best
+
+
+def _sed_line_range(seg: Segment) -> tuple[int, int] | None:
+    args = seg.args
+    has_n = any(
+        a in ("-n", "--quiet", "--silent") or (a.startswith("-") and not a.startswith("--") and "n" in a[1:])
+        for a in args
+    )
+    if not has_n:
+        return None
+    expr = None
+    i = 0
+    while i < len(args):
+        a = args[i]
+        if a in ("-e", "--expression") and i + 1 < len(args):
+            if expr is not None:
+                return None
+            expr = args[i + 1]
+            i += 2
+            continue
+        if a.startswith("--expression="):
+            if expr is not None:
+                return None
+            expr = a.split("=", 1)[1]
+            i += 1
+            continue
+        if a in ("-f", "--file") and i + 1 < len(args):
+            return None
+        if not a.startswith("-"):
+            if expr is None:
+                expr = a
+            break
+        i += 1
+    if not expr:
+        return None
+    m = re.fullmatch(r"\s*(\d+)\s*(?:,\s*(\d+)\s*)?p\s*;?\s*", expr)
+    if not m:
+        return None
+    start = int(m.group(1))
+    end = int(m.group(2)) if m.group(2) is not None else start
+    return start, max(start, end)
+
+
+def _measure_headtail_bytes(
+    path: str,
+    is_tail: bool,
+    lines: int,
+    cut_width: int | None,
+    max_scan_bytes: int,
+    stop_after_bytes: int,
+) -> tuple[int, bool]:
+    if lines <= 0:
+        return 0, False
+    if not is_tail:
+        return _measure_read_file_slice(path, 1, lines, 0, max_scan_bytes, stop_after_bytes, cut_width=cut_width)
+    if cut_width is not None and lines * (cut_width + 1) <= stop_after_bytes:
+        return lines * (cut_width + 1), False
+    size = _file_size(path)
+    if size is None:
+        return 0, False
+    window = min(size, max(stop_after_bytes * 4, 262_144))
+    try:
+        with open(path, "rb") as handle:
+            if size > window:
+                handle.seek(size - window)
+            blob = handle.read(window)
+    except OSError:
+        return 0, False
+    if size > window:
+        idx = blob.find(b"\n")
+        tail_blob = blob[idx + 1:] if idx >= 0 else b""
+    else:
+        tail_blob = blob
+    tail_lines = tail_blob.splitlines(keepends=True)
+    if size > window and len(tail_lines) < lines:
+        if cut_width is None:
+            return window, True
+        est = lines * (cut_width + 1)
+        return est, est > stop_after_bytes
+    selected = tail_lines[-lines:]
+    if cut_width is None:
+        total = sum(len(line) for line in selected)
+    else:
+        cap = cut_width + 1
+        total = sum(min(len(line), cap) for line in selected)
+    return total, total > stop_after_bytes
+
+
+def _grep_max_count(seg: Segment) -> int | None:
+    args = seg.args
+    for i, a in enumerate(args):
+        if a in ("-m", "--max-count") and i + 1 < len(args) and args[i + 1].isdigit():
+            return int(args[i + 1])
+        m = re.fullmatch(r"-m(\d+)", a) or re.fullmatch(r"--max-count=(\d+)", a)
         if m:
             return int(m.group(1))
-    return 10
+    return None
 
 
 _SHELLS = {"bash", "sh", "zsh", "dash", "ksh"}
@@ -964,8 +1521,19 @@ def _shell_code(seg: Segment) -> str | None:
     return None
 
 
-def _pipeline_bounded(seg: Segment, segments: list[Segment], max_lines: int) -> bool:
-    """True if a later `head`/`tail -n <= max_lines` stage (reading stdin) bounds this pipeline."""
+def _pipeline_bounded(
+    seg: Segment,
+    segments: list[Segment],
+    cfg: dict[str, Any],
+    *,
+    max_single_override: int | None = None,
+    require_cut: bool = False,
+) -> bool:
+    """True if a later `head`/`tail`/`sed -n` stage bounds stdout bytes safely."""
+    max_lines_plain = int(cfg.get("pipeline_max_lines", 25))
+    max_lines_cut = int(cfg.get("pipeline_max_lines_with_cut", 100))
+    max_single = int(max_single_override if max_single_override is not None else cfg.get("max_single_bytes", 12288))
+    cut_w = _downstream_cut_width(seg, segments)
     later = False
     for other in segments:
         if other is seg:
@@ -973,21 +1541,41 @@ def _pipeline_bounded(seg: Segment, segments: list[Segment], max_lines: int) -> 
             continue
         if not later or other.pipe != seg.pipe:
             continue
-        if other.verb in ("head", "tail") and not _operands(other):
-            n = _headtail_lines(other)
-            if n is not None and n <= max_lines:
+        if other.verb in cfg["headtail_verbs"] and not _operands(other):
+            cb = _headtail_bytes(other)
+            if cb is not None and cb <= max_single:
                 return True
+            n, from_off = _headtail_lines_spec(other)
+            if from_off is not None:
+                continue
+            if n is not None:
+                if cut_w is not None:
+                    if n <= max_lines_cut and n * (cut_w + 1) <= max_single:
+                        return True
+                elif not require_cut and n <= max_lines_plain:
+                    return True
+        if other.verb == "sed" and not _operands(other):
+            sr = _sed_line_range(other)
+            if sr is not None:
+                n = sr[1] - sr[0] + 1
+                if cut_w is not None:
+                    if n <= max_lines_cut and n * (cut_w + 1) <= max_single:
+                        return True
+                elif not require_cut and n <= max_lines_plain:
+                    return True
     return False
 
 
 class CommandVerdict:
-    __slots__ = ("violations", "inspection", "launcher", "claude_launch", "notes")
+    __slots__ = ("violations", "inspection", "launcher", "claude_launch", "predicted_bytes", "tier", "notes")
 
     def __init__(self) -> None:
         self.violations: list[str] = []
         self.inspection = False
         self.launcher = False
         self.claude_launch = False
+        self.predicted_bytes = 0
+        self.tier = "prose"
         self.notes: list[str] = []
 
 
@@ -1044,8 +1632,8 @@ def _effective_pythonpath(seg: Segment) -> str:
 
 
 def check_python_command_preflight(cmd: str, policy: dict[str, Any], cwd: str, _depth: int = 0) -> str | None:
-    """Catch deterministic Python CLI footguns pre-exec (inline SyntaxError, PYTHONPATH+-I, bare /usr/bin ML imports)."""
-    if "python" not in cmd:
+    """Catch deterministic Python/CLI footguns pre-exec (SyntaxError, PYTHONPATH+-I, bare venv/aletheia, libexec dir)."""
+    if "python" not in cmd and "libexec/aletheia" not in cmd:
         return None
     segments, subs, heredocs, _env = parse_command(cmd)
     heredoc_segs = [s for s in segments if s.heredoc]
@@ -1061,6 +1649,11 @@ def check_python_command_preflight(cmd: str, policy: dict[str, Any], cwd: str, _
     has_gpu_venv = os.path.isfile(venv_py)
 
     for seg in segments:
+        if seg.raw_verb.rstrip("/").endswith(".local/libexec/aletheia"):
+            return (
+                "[HYGIENE-PY BLOCKED] `$HOME/.local/libexec/aletheia` is a directory (`RC=126`), not the CLI. "
+                "Invoke `aletheia` (`$HOME/.local/bin/aletheia`) or `PYTHONPATH=$HOME/Projects/expedition/publish/aletheia-s168-velocity-engine python3 -B -m aletheia`."
+            )
         inline = _shell_code(seg)
         if inline is not None and _depth < 3:
             nested = check_python_command_preflight(inline, policy, cwd, _depth + 1)
@@ -1098,6 +1691,11 @@ def check_python_command_preflight(cmd: str, policy: dict[str, Any], cwd: str, _
                 "[HYGIENE-PY BLOCKED] Python `-I`/`-E` ignores `PYTHONPATH` and will raise ModuleNotFoundError. "
                 "Drop `-I` (use `python3 -B`) when setting `PYTHONPATH`, or use `sys.path.insert(0, ...)` inside `-I`."
             )
+        if script == "-m:aletheia" and (has_isolated or not pypath) and not os.path.isfile(os.path.join(cwd, "aletheia", "__main__.py")):
+            return (
+                "[HYGIENE-PY BLOCKED] `python3 -m aletheia` without `PYTHONPATH` (or with `-I`) raises `No module named aletheia`. "
+                "Invoke `aletheia` (`$HOME/.local/bin/aletheia`) or set `PYTHONPATH=$HOME/Projects/expedition/publish/aletheia-s168-velocity-engine` with `python3 -B -m aletheia`."
+            )
 
         if has_gpu_venv:
             resolved = _resolve_python_bin(seg.raw_verb)
@@ -1125,22 +1723,162 @@ def check_python_command_preflight(cmd: str, policy: dict[str, Any], cwd: str, _
     return None
 
 
+def _files_and_dirs_tier(
+    files: list[tuple[str, str, int | None]],
+    dirs: list[tuple[str, str]],
+    policy: dict[str, Any],
+    default_dir_tier: str = "code",
+) -> str:
+    tier = default_dir_tier if dirs else "prose"
+    for _name, fpath, _sz in files:
+        tier = _merge_tier(tier, classify_path_tier(fpath, policy))
+    return tier
+
+
+def _git_log_count(args: list[str]) -> int | None:
+    for i, a in enumerate(args):
+        if a in ("-n", "--max-count") and i + 1 < len(args) and args[i + 1].isdigit():
+            return int(args[i + 1])
+        m = re.fullmatch(r"-n?(\d+)", a) or re.fullmatch(r"--max-count=(\d+)", a)
+        if m:
+            return int(m.group(1))
+    return None
+
+
+def _git_path_operands(args: list[str], sub_idx: int, cwd: str, extra_globs: list[str]) -> tuple[list[tuple[str, str, int | None]], list[tuple[str, str]]]:
+    files: list[tuple[str, str, int | None]] = []
+    dirs: list[tuple[str, str]] = []
+    skip_next = False
+    after_ddash = False
+    for a in args[sub_idx + 1:]:
+        if skip_next:
+            skip_next = False
+            continue
+        if not after_ddash and a == "--":
+            after_ddash = True
+            continue
+        if not after_ddash and a.startswith("-"):
+            if a in ("-n", "--max-count", "-U", "--unified", "-L"):
+                skip_next = True
+            continue
+        path = _resolve(a, cwd)
+        name = os.path.basename(a.rstrip("/")) or a
+        if os.path.isdir(path):
+            dirs.append((name, path))
+            continue
+        sz = _file_size(path)
+        if sz is not None or _name_matches(name, extra_globs) or after_ddash:
+            files.append((name, path, sz))
+    return files, dirs
+
+
+def _classify_git_command(
+    seg: Segment,
+    segments: list[Segment],
+    cfg: dict[str, Any],
+    h3: dict[str, Any],
+    policy: dict[str, Any],
+    cwd: str,
+    report_globs: list[str],
+    verdict: CommandVerdict,
+) -> None:
+    if seg.stdout_to_file:
+        return
+    positional: list[tuple[int, str]] = []
+    skip_next = False
+    for idx, a in enumerate(seg.args):
+        if skip_next:
+            skip_next = False
+            continue
+        if a in ("-C", "-c", "--git-dir", "--work-tree"):
+            skip_next = True
+            continue
+        if not a.startswith("-"):
+            positional.append((idx, a))
+    if not positional:
+        return
+    sub_idx, subcmd = positional[0]
+    if subcmd not in h3["git_inspection_subcommands"]:
+        return
+    verdict.inspection = True
+    files, dirs = _git_path_operands(seg.args, sub_idx, cwd, report_globs)
+    tgt_tier = _files_and_dirs_tier(files, dirs, policy) if (files or dirs) else "code"
+    verdict.tier = _merge_tier(verdict.tier, tgt_tier)
+    if subcmd in ("status", "ls-files"):
+        return
+    if tgt_tier == "prose" and not dirs and files:
+        return
+    t_max, _ = tier_limits(tgt_tier, policy)
+    eff_max = t_max if t_max is not None else 12288
+    bounded_pipe = _pipeline_bounded(seg, segments, cfg, max_single_override=eff_max, require_cut=(tgt_tier == "symbolic"))
+    if subcmd in ("diff", "show", "cat-file"):
+        safe_flags = {"--stat", "--shortstat", "--numstat", "--name-only", "--name-status", "--check", "--quiet", "--exit-code", "--summary"}
+        if any(a in safe_flags or a.startswith(("--stat=", "--abbrev")) for a in seg.args) or bounded_pipe:
+            return
+        if files and not dirs and all(sz is not None for _, _, sz in files):
+            total_sz = sum(sz for _, _, sz in files if sz is not None)
+            if total_sz <= eff_max:
+                verdict.predicted_bytes += total_sz
+                return
+        verdict.violations.append(
+            f"[HYGIENE-H2 BLOCKED] unbounded `git {subcmd}` ({tgt_tier} limit {eff_max} B) in @coordinator. "
+            f"Pass `--stat`, `--name-only`, a <= {eff_max} B file, or `| head -n 40 | cut -c1-160`."
+        )
+        return
+    if subcmd in ("log", "shortlog", "reflog"):
+        if bounded_pipe:
+            return
+        cnt = _git_log_count(seg.args)
+        oneline = "--oneline" in seg.args or any(a.startswith("--pretty=oneline") or a.startswith("--format=") for a in seg.args)
+        if cnt is not None and ((oneline and cnt <= 40) or (not oneline and cnt <= 25)):
+            return
+        verdict.violations.append(
+            f"[HYGIENE-H2 BLOCKED] unbounded `git {subcmd}` in @coordinator. "
+            f"Pass `-n 20` (`--oneline`) or pipe through `| head -n 25`."
+        )
+        return
+    if subcmd in ("blame", "grep"):
+        if subcmd == "grep" and any(a in cfg["count_only_flags"] for a in seg.args):
+            return
+        if bounded_pipe:
+            return
+        if files and not dirs and all(sz is not None for _, _, sz in files):
+            total_sz = sum(sz for _, _, sz in files if sz is not None)
+            if total_sz <= eff_max:
+                verdict.predicted_bytes += total_sz
+                return
+        verdict.violations.append(
+            f"[HYGIENE-H2 BLOCKED] unbounded `git {subcmd}` ({tgt_tier} limit {eff_max} B) in @coordinator. "
+            f"Pipe through `| head -n 25` or delegate via scripts/ext_worker_run.py."
+        )
+
+
 def classify_command(cmd: str, policy: dict[str, Any], cwd: str, _depth: int = 0) -> CommandVerdict:
     cfg = policy["h2_commands"]
     h3 = policy["h3_budget"]
+    tiers = policy.get("content_tiers", {})
+    symbolic_verbs = set(tiers.get("symbolic_verbs", ["jq", "xxd", "od", "hexdump", "strings", "cuobjdump", "objdump", "readelf", "nm"]))
+    symbolic_dump_verbs = {"cuobjdump", "objdump", "readelf", "nm"}
+    max_scan = int(policy["h1_read_file"].get("max_scan_bytes", 16_777_216))
     verdict = CommandVerdict()
     segments, subs, _heredocs, _env = parse_command(cmd)
     worker_clis = set(cfg["worker_clis"])
     report_globs = list(cfg["report_globs"])
+    dump_verbs = set(cfg.get("dump_verbs", ["cat", "less", "more", "bat", "nl"]))
     skip_subs: set[int] = set()
+    seen_pipes: set[int] = set()
     for seg in segments:
         verb = seg.verb
         if not verb:
+            continue
+        if verb in ("export", "local", "readonly", "declare", "unset"):
             continue
         if verb == "cd":
             target = next((a for a in seg.args if not a.startswith("-")), os.path.expanduser("~"))
             cwd = _resolve(target, cwd)
             continue
+        is_pipe_head = seg.pipe not in seen_pipes
+        seen_pipes.add(seg.pipe)
         inline = _shell_code(seg)
         if inline is not None:
             if _depth < 3:
@@ -1149,6 +1887,8 @@ def classify_command(cmd: str, policy: dict[str, Any], cwd: str, _depth: int = 0
                 verdict.inspection = verdict.inspection or sub.inspection
                 verdict.launcher = verdict.launcher or sub.launcher
                 verdict.claude_launch = verdict.claude_launch or sub.claude_launch
+                verdict.predicted_bytes += sub.predicted_bytes
+                verdict.tier = _merge_tier(verdict.tier, sub.tier)
             continue
         # ---- worker launchers ---------------------------------------------------------
         script = ""
@@ -1181,6 +1921,7 @@ def classify_command(cmd: str, policy: dict[str, Any], cwd: str, _depth: int = 0
                 skip_subs.update(seg.subs)
                 continue
             verdict.inspection = True
+            verdict.tier = _merge_tier(verdict.tier, "code")
             continue
         # ---- allowlisted scripts ----------------------------------------------------------
         if script in cfg["allow_scripts"]:
@@ -1191,6 +1932,7 @@ def classify_command(cmd: str, policy: dict[str, Any], cwd: str, _depth: int = 0
             if req in script_args:
                 continue
             verdict.inspection = True
+            verdict.tier = _merge_tier(verdict.tier, "code")
             continue
         if script == "-c" and code is not None and "\n" in code:
             verdict.violations.append(
@@ -1198,10 +1940,11 @@ def classify_command(cmd: str, policy: dict[str, Any], cwd: str, _depth: int = 0
                 "Write a helper to scratch/ and delegate via scripts/ext_worker_run.py."
             )
             continue
-        if _PY_RE.match(verb) and (script in ("-", "-c") or (script == "" and seg.heredoc)):
+        if _PY_RE.match(verb) and not seg.stdout_to_file:
             verdict.inspection = True
+            verdict.tier = _merge_tier(verdict.tier, "code")
             continue
-        # ---- system controls ---------------------------------------------------------------
+        # ---- system controls / quick metadata ---------------------------------------------
         if verb in cfg["system_verbs"]:
             continue
         prefix = cfg["system_verb_required_arg_prefix"].get(verb)
@@ -1209,6 +1952,7 @@ def classify_command(cmd: str, policy: dict[str, Any], cwd: str, _depth: int = 0
             if any(a.startswith(prefix) for a in seg.args):
                 continue
             verdict.inspection = True
+            verdict.tier = _merge_tier(verdict.tier, "symbolic")
             continue
         # ---- network / excavation ------------------------------------------------------------
         if verb in cfg["network_verbs"]:
@@ -1230,57 +1974,203 @@ def classify_command(cmd: str, policy: dict[str, Any], cwd: str, _depth: int = 0
                     break
             if not banned and len(positional) >= 2 and positional[1] in cfg["gh_inspection_subcommands"]:
                 verdict.inspection = True
+                verdict.tier = _merge_tier(verdict.tier, "code")
             continue
-        # ---- slicing / reading -------------------------------------------------------------------
+        if verb in symbolic_dump_verbs:
+            if seg.stdout_to_file:
+                continue
+            verdict.inspection = True
+            verdict.tier = _merge_tier(verdict.tier, "symbolic")
+            sym_max, _ = tier_limits("symbolic", policy)
+            if not _pipeline_bounded(seg, segments, cfg, max_single_override=sym_max or 3072, require_cut=True):
+                verdict.violations.append(
+                    f"[HYGIENE-H2 BLOCKED] `{verb}` symbolic/disassembly dump (> {sym_max} B limit) in @coordinator. "
+                    f"Pipe through `| head -n 20 | cut -c1-120` or delegate via scripts/ext_worker_run.py."
+                )
+            continue
+        # ---- incoming-bytes slicing / reading ------------------------------------------------
         if verb in cfg["slice_verbs"] or verb in cfg["headtail_verbs"] or verb in h3["filter_verbs"]:
             if seg.stdout_to_file or (verb == "sed" and any(a.startswith("-i") or a.startswith("--in-place") for a in seg.args)):
                 continue
-            files = _file_operands(seg, cwd, report_globs)
-            if not files:
+            files, dirs = _file_and_dir_operands(seg, cwd, report_globs)
+            if verb in h3["filter_verbs"]:
+                if not is_pipe_head or (not files and not dirs):
+                    continue
+                verdict.inspection = True
+                tgt_tier = "symbolic" if verb in symbolic_verbs else _files_and_dirs_tier(files, dirs, policy)
+                verdict.tier = _merge_tier(verdict.tier, tgt_tier)
+                t_max, _ = tier_limits(tgt_tier, policy)
+                if t_max is None:
+                    continue
+                if _pipeline_bounded(seg, segments, cfg, max_single_override=t_max, require_cut=(tgt_tier == "symbolic")):
+                    continue
+                if dirs:
+                    verdict.violations.append(
+                        f"[HYGIENE-H2 BLOCKED] `{verb}` on directory `{dirs[0][0]}` in @coordinator; "
+                        f"pipe through `| head -n 20 | cut -c1-120` or delegate via scripts/ext_worker_run.py."
+                    )
+                    continue
+                total_sz = sum(sz for _, _, sz in files if sz is not None)
+                if total_sz > t_max:
+                    verdict.violations.append(
+                        f"[HYGIENE-H2 BLOCKED] `{verb}` on {tgt_tier} file ({total_sz} B > {t_max} B limit) in @coordinator. "
+                        f"Pipe through `| head -n 20 | cut -c1-120` or delegate via scripts/ext_worker_run.py."
+                    )
+                else:
+                    verdict.predicted_bytes += total_sz
+                continue
+            if verb in dump_verbs:
+                if not files and not dirs:
+                    continue
+                verdict.inspection = True
+                tgt_tier = _files_and_dirs_tier(files, dirs, policy)
+                verdict.tier = _merge_tier(verdict.tier, tgt_tier)
+                t_max, _ = tier_limits(tgt_tier, policy)
+                if t_max is None:
+                    continue
+                if _pipeline_bounded(seg, segments, cfg, max_single_override=t_max, require_cut=(tgt_tier == "symbolic")):
+                    continue
+                if dirs:
+                    verdict.violations.append(
+                        f"[HYGIENE-H2 BLOCKED] `{verb}` on directory `{dirs[0][0]}` in @coordinator. "
+                        f"Use `ls` or delegate via scripts/ext_worker_run.py."
+                    )
+                    continue
+                total_sz = sum(sz for _, _, sz in files if sz is not None)
+                if total_sz > t_max:
+                    first_name = files[0][0]
+                    verdict.violations.append(
+                        f"[HYGIENE-H2 BLOCKED] raw `{verb}` of {tgt_tier} `{first_name}` ({total_sz} B > {t_max} B limit) in @coordinator. "
+                        f"Slice <= {t_max} B or delegate via scripts/ext_worker_run.py."
+                    )
+                else:
+                    verdict.predicted_bytes += total_sz
+                continue
+            if verb in cfg["headtail_verbs"]:
+                if not files and not dirs:
+                    continue
+                verdict.inspection = True
+                tgt_tier = _files_and_dirs_tier(files, dirs, policy)
+                verdict.tier = _merge_tier(verdict.tier, tgt_tier)
+                t_max, _ = tier_limits(tgt_tier, policy)
+                if t_max is None:
+                    continue
+                cut_w = _downstream_cut_width(seg, segments)
+                c_bytes = _headtail_bytes(seg)
+                if c_bytes is not None:
+                    if c_bytes > t_max:
+                        verdict.violations.append(
+                            f"[HYGIENE-H2 BLOCKED] `{verb} -c {c_bytes}` exceeds {t_max} B {tgt_tier} limit in @coordinator."
+                        )
+                    else:
+                        verdict.predicted_bytes += c_bytes
+                    continue
+                n_lines, from_off = _headtail_lines_spec(seg)
+                total_slice = 0
+                exceeded = False
+                bad_name = files[0][0] if files else (dirs[0][0] if dirs else "?")
+                for name, path, _sz in files:
+                    if from_off is not None:
+                        b_cnt, over = _measure_read_file_slice(path, from_off, None, 0, max_scan, t_max - total_slice, cut_width=cut_w)
+                    elif n_lines is not None:
+                        b_cnt, over = _measure_headtail_bytes(path, verb == "tail", n_lines, cut_w, max_scan, t_max - total_slice)
+                    else:
+                        b_cnt, over = 0, False
+                    total_slice += b_cnt
+                    if over or total_slice > t_max:
+                        exceeded = True
+                        bad_name = name
+                        break
+                if exceeded:
+                    verdict.violations.append(
+                        f"[HYGIENE-H2 BLOCKED] `{verb}` of {tgt_tier} `{bad_name}` (~{total_slice} B > {t_max} B limit) in @coordinator. "
+                        f"Narrow line count or pipe through `| cut -c1-120`."
+                    )
+                else:
+                    verdict.predicted_bytes += total_slice
+                continue
+            # Remaining slice verbs: sed, awk, grep, rg, jq
+            if verb in ("grep", "egrep", "fgrep", "rg") and any(a in cfg["count_only_flags"] for a in seg.args):
+                continue
+            cut_w = _downstream_cut_width(seg, segments)
+            if verb == "sed":
+                sed_rng = _sed_line_range(seg)
+                if sed_rng is not None and files and not dirs:
+                    verdict.inspection = True
+                    tgt_tier = _files_and_dirs_tier(files, dirs, policy)
+                    verdict.tier = _merge_tier(verdict.tier, tgt_tier)
+                    t_max, _ = tier_limits(tgt_tier, policy)
+                    if t_max is None:
+                        continue
+                    total_slice = 0
+                    exceeded = False
+                    bad_name = files[0][0]
+                    for name, path, _sz in files:
+                        b_cnt, over = _measure_read_file_slice(path, sed_rng[0], sed_rng[1], 0, max_scan, t_max - total_slice, cut_width=cut_w)
+                        total_slice += b_cnt
+                        if over or total_slice > t_max:
+                            exceeded = True
+                            bad_name = name
+                            break
+                    if exceeded:
+                        verdict.violations.append(
+                            f"[HYGIENE-H2 BLOCKED] `sed` slice on {tgt_tier} `{bad_name}` (~{total_slice} B > {t_max} B limit) in @coordinator. "
+                            f"Narrow line range or delegate via scripts/ext_worker_run.py."
+                        )
+                    else:
+                        verdict.predicted_bytes += total_slice
+                    continue
+            implicit_cwd = (
+                not files
+                and not dirs
+                and is_pipe_head
+                and (
+                    verb == "rg"
+                    or (
+                        verb in ("grep", "egrep", "fgrep")
+                        and any(
+                            a == "--recursive" or (a.startswith("-") and not a.startswith("--") and ("r" in a[1:] or "R" in a[1:]))
+                            for a in seg.args
+                        )
+                    )
+                )
+            )
+            if not files and not dirs and not implicit_cwd:
                 continue
             verdict.inspection = True
-            for name, _path, size in files:
-                is_report = _name_matches(name, report_globs)
-                if verb in h3["filter_verbs"]:
+            tgt_tier = "symbolic" if verb in symbolic_verbs else (_files_and_dirs_tier(files, dirs, policy) if (files or dirs) else "code")
+            verdict.tier = _merge_tier(verdict.tier, tgt_tier)
+            t_max, _ = tier_limits(tgt_tier, policy)
+            if t_max is None:
+                continue
+            if _pipeline_bounded(seg, segments, cfg, max_single_override=t_max, require_cut=(tgt_tier == "symbolic")):
+                continue
+            mc = _grep_max_count(seg) if verb in ("grep", "egrep", "fgrep", "rg") else None
+            if mc is not None and not dirs and not implicit_cwd:
+                max_mc = int(cfg.get("max_count_matches", 20))
+                if cut_w is not None and mc * (cut_w + 1) <= t_max:
                     continue
-                if verb == "cat":
-                    if is_report or (size is not None and size > int(cfg["cat_max_bytes"])):
-                        verdict.violations.append(
-                            f"[HYGIENE-H2 BLOCKED] raw `cat` of `{name}` ({size if size is not None else '?'} B) in @coordinator. "
-                            f"Use a <=18L receipt (scripts/ext_worker_run.py) instead of dumping reports/logs."
-                        )
-                        break
+                if tgt_tier != "symbolic" and mc <= max_mc:
                     continue
-                if not is_report:
+            if not dirs and not implicit_cwd and all(sz is not None for _, _, sz in files):
+                total_sz = sum(sz for _, _, sz in files if sz is not None)
+                if total_sz <= t_max:
+                    verdict.predicted_bytes += total_sz
                     continue
-                if verb in cfg["headtail_verbs"]:
-                    n = _headtail_lines(seg)
-                    if n is not None and n <= int(cfg["report_headtail_max_lines"]):
-                        continue
-                    verdict.violations.append(
-                        f"[HYGIENE-H2 BLOCKED] `{verb}` of report/log `{name}` > {cfg['report_headtail_max_lines']} lines in @coordinator. "
-                        f"Use `{verb} -n <=8 | cut -c1-160` or delegate via scripts/ext_worker_run.py."
-                    )
-                    break
-                if verb in ("grep", "egrep", "fgrep", "rg") and any(a in cfg["count_only_flags"] for a in seg.args):
-                    continue
-                if verb != "cat" and _pipeline_bounded(seg, segments, int(cfg["report_headtail_max_lines"])):
-                    continue
-                verdict.violations.append(
-                    f"[HYGIENE-H2 BLOCKED] `{verb}` slicing report/log `{name}` in @coordinator (slice-chaining). "
-                    f"Delegate via scripts/ext_worker_run.py and synthesize from its receipt."
-                )
-                break
+            target_desc = dirs[0][0] if dirs else (files[0][0] if files else ".")
+            size_desc = next((sz for _, _, sz in files if sz is not None and sz > t_max), None)
+            detail = f" ({size_desc} B > {t_max} B)" if size_desc is not None else " (unbounded target)"
+            verdict.violations.append(
+                f"[HYGIENE-H2 BLOCKED] unbounded `{verb}` on {tgt_tier} `{target_desc}`{detail} in @coordinator. "
+                f"Pipe through `| head -n 40 | cut -c1-160` or delegate via scripts/ext_worker_run.py."
+            )
             continue
         if verb in h3["source_verbs"]:
             verdict.inspection = True
+            verdict.tier = _merge_tier(verdict.tier, "code")
             continue
         if verb == "git":
-            positional = [a for a in seg.args if not a.startswith("-")]
-            if "-C" in seg.args and positional:
-                positional = positional[1:]
-            if positional and positional[0] in h3["git_inspection_subcommands"]:
-                verdict.inspection = True
+            _classify_git_command(seg, segments, cfg, h3, policy, cwd, report_globs, verdict)
             continue
     if _depth < 3:
         for idx, body in enumerate(subs):
@@ -1289,7 +2179,10 @@ def classify_command(cmd: str, policy: dict[str, Any], cwd: str, _depth: int = 0
             sub = classify_command(body, policy, cwd, _depth + 1)
             verdict.violations.extend(sub.violations)
             verdict.inspection = verdict.inspection or sub.inspection
+            verdict.launcher = verdict.launcher or sub.launcher
             verdict.claude_launch = verdict.claude_launch or sub.claude_launch
+            verdict.predicted_bytes += sub.predicted_bytes
+            verdict.tier = _merge_tier(verdict.tier, sub.tier)
     return verdict
 
 
@@ -1434,37 +2327,203 @@ def check_h4_command(cmd: str, policy: dict[str, Any], cwd: str) -> str | None:
 
 # --------------------------------------------------------------------------- read_board
 
-def check_read_board(args: dict[str, Any], policy: dict[str, Any]) -> str | None:
+def estimate_read_board_bytes(
+    args: dict[str, Any],
+    policy: dict[str, Any],
+    payload: dict[str, Any] | None = None,
+) -> int:
+    """Estimate or measure incoming JSON bytes for a `read_board` call."""
+    if args.get("status"):
+        return 0
     cfg = policy["read_board"]
+    fallback = int(cfg.get("fallback_bytes_per_msg", 1536))
+    default_limit = int(cfg.get("default_limit", 20))
+    tail_scan = int(cfg.get("tail_scan_bytes", 262_144))
     seqs = args.get("seqs")
-    if isinstance(seqs, list):
-        if len(seqs) <= int(cfg["max_seqs"]):
-            return None
-        return f"[HYGIENE-RB BLOCKED] read_board seqs={len(seqs)} > {cfg['max_seqs']} in @coordinator. Fetch <= {cfg['max_seqs']} messages."
     limit = as_int(args.get("limit"))
-    if limit is None:
-        if cfg.get("require_limit", True):
-            return f"[HYGIENE-RB BLOCKED] read_board without `limit` in @coordinator. Pass limit<={cfg['max_limit']} (or seqs with <= {cfg['max_seqs']} items)."
-        return None
-    if limit > int(cfg["max_limit"]):
-        return f"[HYGIENE-RB BLOCKED] read_board limit={limit} > {cfg['max_limit']} in @coordinator. Use limit<={cfg['max_limit']} or seqs with <= {cfg['max_seqs']} items."
-    return None
+    since = as_int(args.get("since"))
+    if isinstance(seqs, list):
+        if not seqs:
+            return 0
+        eff_limit = len(seqs)
+    else:
+        if limit is not None and limit <= 0:
+            return 0
+        eff_limit = limit if limit is not None else default_limit
+
+    sg = sysgen_dir(payload) if isinstance(payload, dict) else None
+    board_path = os.path.join(sg, "swarm", "board.jsonl") if sg else ""
+    if board_path and os.path.isfile(board_path):
+        try:
+            fd = os.open(board_path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+            try:
+                size = os.fstat(fd).st_size
+                seek_off = max(0, size - tail_scan)
+                if seek_off > 0:
+                    os.lseek(fd, seek_off, os.SEEK_SET)
+                chunks: list[bytes] = []
+                remaining = size - seek_off
+                while remaining > 0:
+                    chunk = os.read(fd, min(65536, remaining))
+                    if not chunk:
+                        break
+                    chunks.append(chunk)
+                    remaining -= len(chunk)
+                blob = b"".join(chunks)
+            finally:
+                os.close(fd)
+            if seek_off > 0:
+                nl = blob.find(b"\n")
+                blob = blob[nl + 1:] if nl >= 0 else b""
+            tail_entries: list[tuple[int, int]] = []
+            by_seq: dict[int, int] = {}
+            for line in blob.splitlines():
+                if not line:
+                    continue
+                try:
+                    obj = json.loads(line.decode("utf-8", "replace"))
+                except ValueError:
+                    continue
+                if isinstance(obj, dict) and type(obj.get("seq")) is int:
+                    sq = obj["seq"]
+                    sz = len(line) + 1
+                    tail_entries.append((sq, sz))
+                    by_seq[sq] = sz
+            if isinstance(seqs, list):
+                total = 0
+                missing = 0
+                for item in seqs:
+                    si = as_int(item)
+                    if si is not None and si in by_seq:
+                        total += by_seq[si]
+                    elif si is not None:
+                        missing += 1
+                if missing > 0 and seek_off > 0:
+                    total += missing * fallback
+                return total
+            if since is not None:
+                if seek_off == 0 or (tail_entries and tail_entries[0][0] <= since):
+                    return sum([sz for sq, sz in tail_entries if sq > since][:eff_limit])
+                return eff_limit * fallback
+            if seek_off == 0 or len(tail_entries) >= eff_limit:
+                return sum(sz for _, sz in tail_entries[-eff_limit:])
+            return max(len(blob), eff_limit * fallback)
+        except OSError:
+            pass
+
+    if isinstance(seqs, list):
+        return len(seqs) * fallback
+    return eff_limit * fallback
+
+
+def check_read_board(
+    args: dict[str, Any],
+    policy: dict[str, Any],
+    payload: dict[str, Any] | None = None,
+) -> tuple[str | None, int]:
+    """Return (violation_message | None, estimated_incoming_bytes). Unlimited under Tier 1 (prose/board)."""
+    cfg = policy["read_board"]
+    est = estimate_read_board_bytes(args, policy, payload)
+    if cfg.get("unlimited", True):
+        return None, est
+    max_single = int(cfg.get("max_single_bytes", 0))
+    if max_single > 0 and est > max_single:
+        return (
+            f"[HYGIENE-RB BLOCKED] read_board would inject ~{est} B > {max_single} B incoming context limit in @coordinator. "
+            f"Pass a smaller `limit` or fetch specific `seqs`."
+        ), est
+    return None, est
 
 
 # --------------------------------------------------------------------------- H3 + messages
 
-def h3_message(state: dict[str, Any], policy: dict[str, Any]) -> str:
-    cfg = policy["h3_budget"]
+def tier_turn_bytes(state: dict[str, Any], tier: str) -> int:
+    if tier == "symbolic":
+        return int(state.get("sym_bytes", 0))
+    if tier == "code":
+        return int(state.get("code_bytes", 0))
+    return 0
+
+
+def inflight_bytes(state: dict[str, Any], tier: str | None = None) -> int:
+    inflight = state.get("inflight")
+    if not isinstance(inflight, dict):
+        return 0
+    total = 0
+    for info in inflight.values():
+        if isinstance(info, dict):
+            if tier is not None and info.get("tier") != tier:
+                continue
+            b = info.get("b", 0)
+            if type(b) is int and b > 0:
+                total += b
+    return total
+
+
+def is_h3_exempt_read_board(name: str, predicted_bytes: int, policy: dict[str, Any]) -> bool:
+    if name != "read_board":
+        return False
+    if policy["read_board"].get("unlimited", True):
+        return True
+    exempt_cap = int(policy["read_board"].get("h3_exempt_max_bytes", 8192))
+    return predicted_bytes <= exempt_cap
+
+
+def burst_exhausted(state: dict[str, Any], policy: dict[str, Any], incoming_bytes: int = 0, tier: str = "code") -> bool:
+    if tier == "prose":
+        return False
+    _ms, mt = tier_limits(tier, policy)
+    cap = mt if mt is not None else int(policy["h3_budget"].get("max_burst_bytes", 24576))
+    if cap <= 0 or incoming_bytes <= 0:
+        return False
+    return inflight_bytes(state, tier=tier) + int(incoming_bytes) > cap
+
+
+def burst_message(state: dict[str, Any], policy: dict[str, Any], incoming_bytes: int = 0, tier: str = "code") -> str:
+    _ms, mt = tier_limits(tier, policy)
+    cap = mt if mt is not None else int(policy["h3_budget"].get("max_burst_bytes", 24576))
+    inf = inflight_bytes(state, tier=tier)
+    label = "symbolic/metadata" if tier == "symbolic" else "code"
     return (
-        f"[HYGIENE-H3 BLOCKED] Coordinator per-turn inspection budget exhausted "
-        f"(calls={state['turn_inspections']}/{cfg['max_turn_inspections']}, bytes={state['turn_bytes']}/{cfg['max_turn_bytes']}). "
-        f"Stop slicing files in @coordinator; synthesize from existing receipts or delegate via scripts/ext_worker_run.py."
+        f"[HYGIENE-H3 BLOCKED] Coordinator single-step {label} incoming burst would exceed {cap} B "
+        f"(inflight=~{inf} B, next=~{incoming_bytes} B). "
+        f"Fetch smaller slices or delegate via scripts/ext_worker_run.py."
     )
 
 
-def h3_exhausted(state: dict[str, Any], policy: dict[str, Any]) -> bool:
-    cfg = policy["h3_budget"]
-    return int(state["turn_inspections"]) >= int(cfg["max_turn_inspections"]) or int(state["turn_bytes"]) >= int(cfg["max_turn_bytes"])
+def h3_tier_message(state: dict[str, Any], policy: dict[str, Any], tier: str, incoming_bytes: int = 0) -> str:
+    _ms, max_turn = tier_limits(tier, policy)
+    max_turn = max_turn or int(policy["h3_budget"]["max_turn_bytes"])
+    tb = tier_turn_bytes(state, tier)
+    field = "sym_bytes" if tier == "symbolic" else "code_bytes"
+    label = "symbolic/metadata" if tier == "symbolic" else "code"
+    if incoming_bytes > 0 and tb < max_turn:
+        return (
+            f"[HYGIENE-H3 BLOCKED] Coordinator per-turn {label} incoming context budget would be exceeded "
+            f"({field}={tb}/{max_turn}, next=~{incoming_bytes} B). "
+            f"Synthesize from existing receipts or delegate via scripts/ext_worker_run.py."
+        )
+    return (
+        f"[HYGIENE-H3 BLOCKED] Coordinator per-turn {label} incoming context budget exhausted "
+        f"({field}={tb}/{max_turn}). "
+        f"Synthesize from existing receipts or delegate via scripts/ext_worker_run.py."
+    )
+
+
+def h3_tier_exhausted(state: dict[str, Any], policy: dict[str, Any], tier: str, incoming_bytes: int = 0) -> bool:
+    _ms, max_turn = tier_limits(tier, policy)
+    if max_turn is None:
+        return False
+    tb = tier_turn_bytes(state, tier)
+    return tb >= max_turn or (incoming_bytes > 0 and tb + int(incoming_bytes) > max_turn)
+
+
+def h3_message(state: dict[str, Any], policy: dict[str, Any], incoming_bytes: int = 0) -> str:
+    return h3_tier_message(state, policy, "code", incoming_bytes)
+
+
+def h3_exhausted(state: dict[str, Any], policy: dict[str, Any], incoming_bytes: int = 0) -> bool:
+    return h3_tier_exhausted(state, policy, "code", incoming_bytes)
 
 
 def emit(obj: dict[str, Any]) -> None:

@@ -16,11 +16,13 @@ Deterministic, stdlib-only hooks (`python3 -I -B`, ~22 ms median) driven by
 * Pass-through = explicit `{"decision": <pretool_passthrough_decision>}` (policy knob, default
   `"allow"` — matches this host's TURBO/EAGER preset; use `"ask"`/`"force_ask"` on stricter hosts).
   agy rejects `{}` / unknown decisions as a BLANK deny, so a decision is ALWAYS emitted.
-* There is no `UserPromptSubmit` event: turns reset in `PreInvocation` on new `USER_INPUT`
-  transcript steps or a changed `lastUserInput` (a `UserPromptSubmit` event, if ever sent, also resets).
+* There is no `UserPromptSubmit` event: turns reset in `PreInvocation` on new `USER_INPUT`,
+  non-SDK `SYSTEM_MESSAGE` wakeups, `swarm_wait`, turn-ending `PLANNER_RESPONSE`,
+  `initialNumSteps`/`invocationNum` loop boundaries, changed `lastUserInput`, or `>= 30s`
+  idle TTL (a `UserPromptSubmit` event, if ever sent, also resets).
 * `PostToolUse` gets no tool output and cannot add context: bytes come from
   `<brain>/.system_generated/steps/<stepIdx>/output.txt`, and threshold pings are queued for the
-  next `PreInvocation` `systemMessage` (1 line, only when crossing 75% turn / 100 KB / 160 KB session).
+  next `PreInvocation` `systemMessage` (1 line, only when crossing 75% code/symbolic turn / 100 KB / 160 KB session).
 * Compaction = new `CHECKPOINT` transcript step → `session_bytes = 0`.
 
 ## Scope (coordinator-only strictness)
@@ -33,18 +35,18 @@ Deterministic, stdlib-only hooks (`python3 -I -B`, ~22 ms median) driven by
 
 H1/H2/H3/read_board apply to the coordinator only; H4 (No-Claude-on-ML) applies to every role.
 
-## Gates
-* **H1** `read_file`: deny unbounded reads of files > 4,096 B, spans > 40 L, wide ledgers/reports/logs
-  (and `*.json` > 4 KiB) > 20 L. Allowed: `*_RECEIPT.md` <= 2,500 B, images (`.png/.jpg/.jpeg/.webp`, uncounted).
+## Gates (3-Tier Content-Type Incoming-Context Guard — Kaizen #66)
+Protection gates coordinator incoming context **by content type** with autonomous wakeup turn reset (ZERO tool-call count caps; orchestration tools `swarm`, `write_file`, `update_steps`, `send_message`, `read_board`, `reanchor_receipt.py`, and quick metadata verbs never block):
+* **Tier 1 — Prose & Board (`read_board`, `.md`/`.rst`/`.org` reports/receipts/briefs, plain `.txt`)**: **UNLIMITED** (`0` byte cap; never blocked by H1/H2/H3/RB; counted only toward `session_bytes` for `/compact` reminders).
+* **Tier 2 — Code (`.py`, `.c`, `.h`, `.cu`, `.cpp`, `.lean`, `.rs`, `.ts`, `.js`, `.sh`, `.toml`, `.yaml`, `git diff`, source inspection)**: **Moderate cap** (`<= 12,288 B` / `12 KiB` single-call, `<= 24,576 B` / `24 KiB` per turn/wakeup).
+* **Tier 3 — Symbolic / Machine Metadata / Raw Dumps (`.json`, `.jsonl`, `.csv`, `.tsv`, `.log`, `SHA256SUMS`, `members.json`, `transcript*.jsonl`, `steps/*/output.txt`, hex/hash/AST/SASS/trace/tabular dumps, `jq`/`xxd`/`cuobjdump`)**: **Strictest cap** (`<= 3,072 B` / `3 KiB` single-call, `<= 6,144 B` / `6 KiB` per turn/wakeup).
 * **H2** deny `search_web`, `curl/wget/lynx/hf/huggingface-cli`, `gh api|pr view|repo view|issue view|search`,
-  multi-line `python3 -c`, raw `cat` of reports/logs or > 4 KiB, `sed/awk/grep/rg/jq/...` on reports/logs
-  (unless count-only or bounded by `| head/tail -n <=8`), worker CLIs streaming stdout into context.
-  `bash -c`, `eval`, `$(...)`, backticks, heredocs and line continuations are analyzed.
+  multi-line `python3 -c`, raw/unbounded code (`> 12 KiB`) or symbolic (`> 3 KiB`) dumps, unbounded `git diff`/`show`/`log`,
+  and worker CLIs streaming stdout into context (`bash -c`, `eval`, `$(...)`, backticks, heredocs and line continuations analyzed).
   Never blocked/counted: `ext_worker_run.py`, `reanchor_receipt.py`, `host_resource_guard.py --status`,
-  worker CLIs redirected to a log, `hyprctl grim aletheion-* pgrep ps sha256sum wc`,
-  `systemctl --user`, `nvidia-smi --query-gpu=...`, and all `write_file` (PROMPT_/BRIEF_ briefs).
-* **H3** <= 2 inspection calls and < 4,096 B inspection output per user turn; `read_board` needs
-  `limit <= 2` (or `seqs` <= 2 items).
+  worker CLIs redirected to a log, `hyprctl grim aletheion-* pgrep pkill ps sha256sum wc stat file`,
+  `systemctl --user`, `nvidia-smi --query-gpu=...`, and all `write_file`/`swarm`/`update_steps`/`send_message`/`read_board`.
+* **H3** resets `code_bytes` (`<= 24,576 B`) and `sym_bytes` (`<= 6,144 B`) per autonomous wakeup / assistant turn / `>= 30s` idle TTL so swarm loops never deadlock.
 * **H4** `claude` prompt launches (direct, `bash -c`, stdin, `$(cat PROMPT)`, `ext_worker_run.py --cli claude`)
   are denied when the prompt matches ML/RL/quant/inference/post-training/LoRA/ES/architecture terms;
   unresolvable prompt sources fail closed. Opt-out for genuine systems work: a line

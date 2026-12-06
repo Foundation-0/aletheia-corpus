@@ -32,8 +32,10 @@ COORD = "c0000000-0000-4000-8000-000000000001"
 WORKER = "w0000000-0000-4000-8000-000000000002"
 ROOT = "r0000000-0000-4000-8000-000000000003"
 H3_RE = re.compile(
-    r"^\[HYGIENE-H3 BLOCKED\] Coordinator per-turn inspection budget exhausted \(calls=\d+/2, bytes=\d+/4096\)\. "
-    r"Stop slicing files in @coordinator; synthesize from existing receipts or delegate via scripts/ext_worker_run\.py\.$"
+    r"^\[HYGIENE-H3 BLOCKED\] Coordinator (?:per-turn (?:code|symbolic/metadata) incoming context budget|single-step (?:code|symbolic/metadata) incoming burst) "
+    r"(?:exhausted|would be exceeded) "
+    r"\((?:(?:code_bytes|sym_bytes|turn_bytes|bytes)=\d+/(?:24576|6144)|inflight=~\d+ B)(?:, next=~\d+ B)?\)\. "
+    r"(?:Synthesize from existing receipts|Fetch smaller slices).*$"
 )
 
 
@@ -63,14 +65,26 @@ class Fixture:
         (self.sg[COORD] / "subagents" / f"{WORKER}.json").write_text(
             json.dumps({"conversationId": WORKER, "subagentDescriptor": {"typeName": "worker"}}), encoding="utf-8")
         w = self.ws
-        (w / "scratch" / "WAVE9_BIG_REPORT.md").write_text("".join(f"report line {i} " + "x" * 60 + "\n" for i in range(200)), encoding="utf-8")
-        (w / "AUDIT_LOG.md").write_text("".join(f"audit {i}\n" for i in range(400)), encoding="utf-8")
-        (w / "big.py").write_text("".join(f"x_{i} = {i}  # padding padding padding\n" for i in range(300)), encoding="utf-8")
+        (w / "scratch" / "WAVE9_BIG_REPORT.md").write_text("".join(f"report line {i:03d} " + "x" * 64 + "\n" for i in range(300)), encoding="utf-8")
+        (w / "AUDIT_LOG.md").write_text("".join(f"audit row {i:04d} status=PASS\n" for i in range(1000)), encoding="utf-8")
+        (w / "big.py").write_text("".join(f"x_{i:03d} = {i}  # padding padding padding\n" for i in range(500)), encoding="utf-8")
+        (w / "small_code.py").write_text("".join(f"y_{i:02d} = {i}\n" for i in range(40)), encoding="utf-8")
+        (w / "kernel.cu").write_text("".join(f"__device__ int f_{i:03d}(int x) {{ return x + {i}; }} // pad pad pad\n" for i in range(300)), encoding="utf-8")
+        (w / "Proof.lean").write_text("".join(f"theorem t_{i:03d} : True := trivial -- padding padding\n" for i in range(300)), encoding="utf-8")
         (w / "small.txt").write_text("".join(f"s{i}\n" for i in range(60)), encoding="utf-8")
-        (w / "AGENTS.md").write_text("".join(f"rule {i}\n" for i in range(60)), encoding="utf-8")
-        (w / "data.json").write_text(json.dumps({f"k{i}": "v" * 40 for i in range(120)}, indent=1), encoding="utf-8")
+        (w / "big_summary.txt").write_text("".join(f"Summary paragraph {i:03d}: verified module behavior on clean inputs.\n" for i in range(400)), encoding="utf-8")
+        (w / "AGENTS.md").write_text("".join(f"rule {i:03d} " + "r" * 300 + "\n" for i in range(60)), encoding="utf-8")
+        (w / "data.json").write_text(json.dumps({f"k{i:03d}": "v" * 44 for i in range(360)}, indent=1), encoding="utf-8")
+        (w / "wide_one_line.json").write_text(json.dumps({"blob": "z" * 20_000}) + "\n", encoding="utf-8")
         (w / "tiny.json").write_text(json.dumps({f"k{i}": i for i in range(30)}, indent=1), encoding="utf-8")
+        (w / "run.log").write_text("".join(f"2026-12-05T12:00:{i%60:02d}Z INFO step={i} status=ok payload=abcd1234\n" for i in range(120)), encoding="utf-8")
+        (w / "metrics.csv").write_text("a,b,c,d,e\n" + "".join(f"{i},{i+1},{i+2},{i+3},{i+4}\n" for i in range(400)), encoding="utf-8")
+        (w / "SHA256SUMS").write_text("".join(f"{'a'*64}  file_{i:03d}.bin\n" for i in range(80)), encoding="utf-8")
+        (w / "transcript.jsonl").write_text("".join(json.dumps({"step_index": i, "type": "GENERIC", "content": "x" * 120}) + "\n" for i in range(60)), encoding="utf-8")
+        (w / "sass_dump.txt").write_text("".join(f"/*{i:04x}*/ IMAD R0, R1, R2, R3 ; raw sass trace line\n" for i in range(120)), encoding="utf-8")
+        (w / "plain_hashes.txt").write_text("".join(f"{'f'*64}  item_{i:03d}\n" for i in range(80)), encoding="utf-8")
         (w / "scratch" / "X_RECEIPT.md").write_text("".join(f"r{i}\n" for i in range(60)), encoding="utf-8")
+        (w / "scratch" / "BRIEF_SAMPLE.md").write_text("".join(f"brief line {i:02d} " + "b" * 60 + "\n" for i in range(32)), encoding="utf-8")
         (w / "shot.png").write_bytes(b"\x89PNG" + b"\0" * 9000)
         (w / "scratch" / "PROMPT_QUANT.md").write_text("Implement 4-bit quantization kernels and an RL reward loop for LoRA post-training.\n", encoding="utf-8")
         (w / "scratch" / "PROMPT_UI.md").write_text("Polish the Qt Quick settings panel layout and keyboard focus order.\n", encoding="utf-8")
@@ -80,12 +94,20 @@ class Fixture:
         self.env["ALETHEIA_HYGIENE_STATE_DIR"] = str(self.state)
         self.step = 100
         self.call = 0
+        self.last_call_id = ""
+
+    def write_board(self, messages: list[dict]) -> None:
+        bp = self.sg[COORD] / "swarm" / "board.jsonl"
+        bp.write_text("".join(json.dumps(m) + "\n" for m in messages), encoding="utf-8")
 
     def close(self) -> None:
         self.tmp.cleanup()
 
     def payload(self, conv: str, event: str, tool: str = "", args: dict | None = None, user: str = "do the thing", **extra) -> dict:
-        self.call += 1
+        call_id = extra.pop("call_id", "")
+        if not call_id:
+            self.call += 1
+            call_id = f"call-{self.call}"
         p = {
             "conversationId": conv,
             "transcriptPath": str(self.sg[conv] / "logs" / "transcript.jsonl"),
@@ -95,7 +117,7 @@ class Fixture:
             "hookEventName": event,
         }
         if tool:
-            p["toolCall"] = {"id": f"call-{self.call}", "name": tool, "args": args or {}}
+            p["toolCall"] = {"id": call_id, "name": tool, "args": args or {}}
             p["stepIdx"] = extra.pop("step", self.step)
         p.update(extra)
         return p
@@ -108,14 +130,18 @@ class Fixture:
         return json.loads(cp.stdout.decode())
 
     def pre(self, conv: str, tool: str, args: dict, **kw) -> dict:
-        return self.run_hook("context_hygiene_pre.py", self.payload(conv, "PreToolUse", tool, args, **kw))
+        p = self.payload(conv, "PreToolUse", tool, args, **kw)
+        self.last_call_id = p["toolCall"]["id"]
+        return self.run_hook("context_hygiene_pre.py", p)
 
     def post(self, conv: str, tool: str, args: dict, out_bytes: int, **kw) -> dict:
         self.step += 2
         d = self.sg[conv] / "steps" / str(self.step)
         d.mkdir(parents=True, exist_ok=True)
         (d / "output.txt").write_bytes(b"y" * (out_bytes - 1) + b"\n")
-        return self.run_hook("context_hygiene_post.py", self.payload(conv, "PostToolUse", tool, args, step=self.step, **kw))
+        cid = kw.pop("call_id", self.last_call_id)
+        self.last_call_id = ""
+        return self.run_hook("context_hygiene_post.py", self.payload(conv, "PostToolUse", tool, args, step=self.step, call_id=cid, **kw))
 
     def reset(self, conv: str, **kw) -> dict:
         p = self.payload(conv, "PreInvocation", **kw)
@@ -185,23 +211,41 @@ class TestH1(Base):
         self.denied(self.fx.pre(COORD, "read_file", {"Path": str(self.fx.ws / "big.py")}), "HYGIENE-H1")
         self.denied(self.fx.pre(COORD, "read_file", {"Path": "big.py", "StartLine": 5}), "HYGIENE-H1")
 
-    def test_span_over_40_blocked(self) -> None:
-        self.denied(self.fx.pre(COORD, "read_file", {"Path": "big.py", "StartLine": 1, "EndLine": 41}), "span 41L > 40L")
-        self.passed(self.fx.pre(COORD, "read_file", {"Path": "big.py", "StartLine": 1, "EndLine": 40}))
+    def test_large_bounded_slice_and_huge_single_line_blocked(self) -> None:
+        self.denied(self.fx.pre(COORD, "read_file", {"Path": "big.py", "StartLine": 1, "EndLine": 450}), "HYGIENE-H1")
+        self.denied(self.fx.pre(COORD, "read_file", {"Path": "kernel.cu"}), "HYGIENE-H1")
+        self.denied(self.fx.pre(COORD, "read_file", {"Path": "Proof.lean"}), "HYGIENE-H1")
+        self.denied(self.fx.pre(COORD, "read_file", {"Path": "wide_one_line.json", "StartLine": 1, "EndLine": 1}), "HYGIENE-H1")
+        self.passed(self.fx.pre(COORD, "read_file", {"Path": "wide_one_line.json", "StartLine": 1, "EndLine": 1, "ByteOffset": 18000}))
+        self.passed(self.fx.pre(COORD, "read_file", {"Path": "big.py", "StartLine": 1, "EndLine": 80}))
+        self.passed(self.fx.pre(COORD, "read_file", {"Path": "big.py", "StartLine": 485}))
 
     def test_json_encoded_args(self) -> None:
-        self.denied(self.fx.pre(COORD, "read_file", {"Path": json.dumps(str(self.fx.ws / "big.py")), "StartLine": "1", "EndLine": "60"}), "HYGIENE-H1")
+        self.denied(self.fx.pre(COORD, "read_file", {"Path": json.dumps(str(self.fx.ws / "big.py")), "StartLine": "1", "EndLine": "450"}), "HYGIENE-H1")
+        self.passed(self.fx.pre(COORD, "read_file", {"Path": json.dumps(str(self.fx.ws / "big.py")), "StartLine": "1", "EndLine": "60"}))
 
-    def test_wide_report_over_20_blocked(self) -> None:
-        self.denied(self.fx.pre(COORD, "read_file", {"Path": "scratch/WAVE9_BIG_REPORT.md", "StartLine": 1, "EndLine": 21}), "wide ledger")
-        self.passed(self.fx.pre(COORD, "read_file", {"Path": "scratch/WAVE9_BIG_REPORT.md", "StartLine": 1, "EndLine": 20}))
+    def test_prose_unlimited_tier1(self) -> None:
+        # Tier 1: .md reports/receipts/briefs/AGENTS.md and plain .txt summaries are unlimited.
+        self.passed(self.fx.pre(COORD, "read_file", {"Path": "small.txt", "StartLine": 1, "EndLine": 60}))
+        self.passed(self.fx.pre(COORD, "read_file", {"Path": "big_summary.txt"}))
+        self.passed(self.fx.pre(COORD, "read_file", {"Path": "scratch/BRIEF_SAMPLE.md"}))
+        self.passed(self.fx.pre(COORD, "read_file", {"Path": "scratch/WAVE9_BIG_REPORT.md"}))
+        self.passed(self.fx.pre(COORD, "read_file", {"Path": "scratch/WAVE9_BIG_REPORT.md", "StartLine": 1, "EndLine": 250}))
+        self.passed(self.fx.pre(COORD, "read_file", {"Path": "AGENTS.md"}))
+        self.passed(self.fx.pre(COORD, "read_file", {"Path": "AUDIT_LOG.md"}))
 
-    def test_wide_agents_md_and_large_json(self) -> None:
-        self.fx.reset(COORD, user="turn agents")
-        self.denied(self.fx.pre(COORD, "read_file", {"Path": "AGENTS.md", "StartLine": 1, "EndLine": 25}, user="turn agents"), "wide ledger")
-        self.denied(self.fx.pre(COORD, "read_file", {"Path": "AGENTS.md"}, user="turn agents"), "wide ledger")
-        self.denied(self.fx.pre(COORD, "read_file", {"Path": "data.json", "StartLine": 1, "EndLine": 30}, user="turn agents"), "wide ledger")
-        self.passed(self.fx.pre(COORD, "read_file", {"Path": "tiny.json", "StartLine": 1, "EndLine": 30}, user="turn agents"))
+    def test_symbolic_tier3_strict_caps(self) -> None:
+        self.fx.reset(COORD, user="turn sym")
+        # Symbolic files (> 3 KiB single-call limit) blocked unbounded or over 3 KiB slice
+        for p in ("data.json", "run.log", "metrics.csv", "SHA256SUMS", "transcript.jsonl", "sass_dump.txt", "plain_hashes.txt"):
+            self.denied(self.fx.pre(COORD, "read_file", {"Path": p}, user="turn sym"), "HYGIENE-H1")
+        # members.json > 3 KiB blocked; small <= 3 KiB symbolic slices/files allowed
+        big_members = self.fx.sg[COORD] / "swarm" / "members.json"
+        big_members.write_text(json.dumps({"members": {f"w{i:03d}": {"status": "waiting", "note": "x" * 60} for i in range(60)}}), encoding="utf-8")
+        self.denied(self.fx.pre(COORD, "read_file", {"Path": str(big_members)}, user="turn sym"), "HYGIENE-H1")
+        self.passed(self.fx.pre(COORD, "read_file", {"Path": "data.json", "StartLine": 1, "EndLine": 50}, user="turn sym"))
+        self.passed(self.fx.pre(COORD, "read_file", {"Path": "tiny.json"}, user="turn sym"))
+        self.passed(self.fx.pre(COORD, "read_file", {"Path": "run.log", "StartLine": 1, "EndLine": 20}, user="turn sym"))
 
     def test_small_receipt_and_images_allowed(self) -> None:
         self.passed(self.fx.pre(COORD, "read_file", {"Path": "scratch/X_RECEIPT.md"}))
@@ -220,17 +264,69 @@ class TestH2(Base):
                   "X=$(curl -s https://x.org) && echo ok", "timeout 30 env A=1 curl https://x.org"):
             self.denied(self.fx.cmd(COORD, c), "HYGIENE-H2")
 
-    def test_report_slicing_blocked(self) -> None:
+    def test_large_code_and_symbolic_dumps_blocked_while_prose_unlimited(self) -> None:
         r = "scratch/WAVE9_BIG_REPORT.md"
-        for c in (f"sed -n '1,20p' {r}", f'R="$HOME/x"; R2="{self.fx.ws}/{r}"; grep -n "^## " "$R2" | cut -c1-160',
-                  "awk 'NR<5' AUDIT_LOG.md", "jq . scratch/run_LOG.md", "tail -n 50 AUDIT_LOG.md", f"cat {r}",
-                  "cat big.py", "rg foo AUDIT_LOG.md"):
+        # Prose (.md, plain .txt) commands are unlimited
+        for c in (
+            f"cat {r}",
+            f"sed -n '1,260p' {r}",
+            "tail -n 900 AUDIT_LOG.md",
+            "rg audit AUDIT_LOG.md",
+            "cat big_summary.txt",
+        ):
+            self.passed(self.fx.cmd(COORD, c, user=c))
+        # Code (>12 KiB) & symbolic (>3 KiB) & unbounded dumps are blocked
+        for c in (
+            "awk '{print}' big.py",
+            "sed -n '1,350p' big.py",
+            "cat big.py",
+            "cat kernel.cu",
+            "cat Proof.lean",
+            "head -c 15000 big.py",
+            "jq . data.json",
+            "cat data.json",
+            "cat run.log",
+            "cat SHA256SUMS",
+            "cat transcript.jsonl",
+            "cat sass_dump.txt",
+            "cat wide_one_line.json | head -n 25",
+            "tail -n 1 wide_one_line.json",
+            "grep -m 5 blob wide_one_line.json",
+            "cuobjdump -sass kernel.cubin",
+            "grep -rn x_001 .",
+            "git diff",
+            "git show HEAD",
+            "git log",
+            "git diff big.py",
+        ):
             self.denied(self.fx.cmd(COORD, c, user=c), "HYGIENE-H2")
 
-    def test_bounded_report_reads_allowed(self) -> None:
-        self.passed(self.fx.cmd(COORD, "tail -n 8 AUDIT_LOG.md | cut -c1-160", user="a"))
-        self.passed(self.fx.cmd(COORD, "grep -c audit AUDIT_LOG.md", user="b"))
-        self.passed(self.fx.cmd(COORD, "sed -i 's/a/b/' AUDIT_LOG.md", user="c"))
+    def test_small_files_and_bounded_slices_allowed(self) -> None:
+        r = "scratch/WAVE9_BIG_REPORT.md"
+        for c in (
+            "cat scratch/BRIEF_SAMPLE.md",
+            f"sed -n '1,25p' {r}",
+            "cat small_code.py",
+            "sed -n '1,80p' big.py",
+            "head -c 4096 big.py",
+            "tail -n 20 AUDIT_LOG.md",
+            "tail -n 1 wide_one_line.json | cut -c1-160",
+            "tail -n 15 run.log",
+            "head -n 20 metrics.csv | cut -c1-120",
+            "grep -n audit AUDIT_LOG.md | head -n 40 | cut -c1-160",
+            "grep -rn x_001 . | head -n 20 | cut -c1-160",
+            "grep -c audit AUDIT_LOG.md",
+            "grep -m 5 audit AUDIT_LOG.md",
+            "jq . tiny.json",
+            "git diff --stat",
+            "git diff --name-only",
+            "git diff small_code.py",
+            "git log --oneline -n 10",
+            "git diff | head -n 25",
+            "cuobjdump -sass kernel.cubin | head -n 20 | cut -c1-120",
+            "sed -i 's/a/b/' small.txt",
+        ):
+            self.passed(self.fx.cmd(COORD, c, user=c))
 
     def test_inline_python(self) -> None:
         self.denied(self.fx.cmd(COORD, "python3 -c 'import json\nprint(1)'"), "multi-line `python3 -c`")
@@ -249,22 +345,26 @@ class TestH2(Base):
             "hyprctl monitors -j", "grim -o DP-3 /tmp/s.png", "aletheion-brightness-sync --apply", "aletheion-display status",
             "pkill -x qwen", "systemctl --user status foo", "nvidia-smi --query-gpu=memory.used --format=csv", "pgrep -af qwen",
             'ps -eo pid,etime,comm | grep -E "qwen|node" | head -n 5', "sha256sum AUDIT_LOG.md scratch/WAVE9_BIG_REPORT.md", "wc -c AUDIT_LOG.md",
+            "stat small.txt", "file big.py",
         )
         for c in allowed:
             self.passed(fx.cmd(COORD, c))
         self.assertEqual(fx.state_of(COORD)["turn_inspections"], 2)
 
     def test_shell_wrappers_and_continuations_analyzed(self) -> None:
-        r = "scratch/WAVE9_BIG_REPORT.md"
-        self.denied(self.fx.cmd(COORD, f"bash -c 'sed -n \"86,126p\" {r} | cut -c1-160'"), "HYGIENE-H2")
+        self.denied(self.fx.cmd(COORD, "bash -c 'sed -n \"1,350p\" big.py'"), "HYGIENE-H2")
+        self.denied(self.fx.cmd(COORD, "bash -c 'cat data.json'"), "HYGIENE-H2")
         self.denied(self.fx.cmd(COORD, "eval 'curl -s https://x.org'"), "HYGIENE-H2")
         self.denied(self.fx.cmd(COORD, "cd scratch && \\\n  qwen -m qwen4-max \\\n  -p \"$(cat PROMPT_UI.md)\""), "stdout streaming")
         self.passed(self.fx.cmd(COORD, "bash -lc 'hyprctl monitors -j | jq -r .[].name'"))
+        self.passed(self.fx.cmd(COORD, "bash -c 'sed -n \"1,40p\" big.py | cut -c1-160'"))
 
-    def test_pipeline_bounded_ledger_grep_allowed_and_counted(self) -> None:
-        self.passed(self.fx.cmd(COORD, "grep -n audit AUDIT_LOG.md | tail -n 3 | cut -c1-160"))
-        self.denied(self.fx.cmd(COORD, "grep -n audit AUDIT_LOG.md | tail -n 30", user="x"), "HYGIENE-H2")
-        self.assertEqual(self.fx.state_of(COORD)["turn_inspections"], 0)
+    def test_pipeline_bounded_code_and_symbolic_allowed_and_unbounded_blocked(self) -> None:
+        self.passed(self.fx.cmd(COORD, "grep -n x_0 big.py | tail -n 20 | cut -c1-160"))
+        self.denied(self.fx.cmd(COORD, "grep -n x_0 big.py | tail -n 60", user="x"), "HYGIENE-H2")
+        self.denied(self.fx.cmd(COORD, "grep -n step run.log | tail -n 20", user="y"), "HYGIENE-H2")
+        self.passed(self.fx.cmd(COORD, "grep -n step run.log | tail -n 20 | cut -c1-120", user="z"))
+        self.assertEqual(self.fx.state_of(COORD)["turn_inspections"], 1)
 
     def test_inline_python_heredoc_counts_as_inspection(self) -> None:
         self.passed(self.fx.cmd(COORD, "python3 - <<'PY'\nprint(open('small.txt').read())\nPY"))
@@ -275,13 +375,30 @@ class TestH2(Base):
 
     def test_worker_cli_without_redirect_blocked(self) -> None:
         self.denied(self.fx.cmd(COORD, 'qwen -m qwen4-max -p "$(cat scratch/PROMPT_UI.md)"'), "stdout streaming")
+        self.denied(self.fx.cmd(COORD, 'devin -p --prompt-file scratch/PROMPT_UI.md'), "stdout streaming")
+        self.passed(self.fx.cmd(COORD, 'devin -p --prompt-file scratch/PROMPT_UI.md > scratch/d.log 2>&1'))
 
-    def test_write_file_prompt_never_blocked(self) -> None:
-        for _ in range(3):
-            self.fx.cmd(COORD, "cat small.txt")
-        self.passed(self.fx.pre(COORD, "write_file", {"Path": "scratch/PROMPT_NEW.md", "Content": "x" * 9000}))
-        self.passed(self.fx.pre(COORD, "write_file", {"Path": "scratch/BRIEF_NEW.md", "Content": "y"}))
-        self.passed(self.fx.pre(COORD, "edit_file", {"Path": "scratch/PROMPT_NEW.md", "OldString": "a", "NewString": "b"}))
+    def test_orchestration_tools_never_blocked_even_when_turn_budget_exhausted(self) -> None:
+        fx = self.fx
+        args = {"Path": "big.py", "StartLine": 1, "EndLine": 10}
+        fx.pre(COORD, "read_file", args)
+        fx.post(COORD, "read_file", args, 25_000)
+        self.passed(fx.pre(COORD, "write_file", {"Path": "scratch/PROMPT_NEW.md", "Content": "x" * 9000}))
+        self.passed(fx.pre(COORD, "write_file", {"Path": "scratch/BRIEF_NEW.md", "Content": "y" * 2000}))
+        self.passed(fx.pre(COORD, "edit_file", {"Path": "scratch/PROMPT_NEW.md", "OldString": "a", "NewString": "b"}))
+        self.passed(fx.pre(COORD, "swarm", {"action": "add", "name": "worker-1", "brief": "do work"}))
+        self.passed(fx.pre(COORD, "swarm", {"action": "kill", "name": "worker-1"}))
+        self.passed(fx.pre(COORD, "update_steps", {"steps": [{"title": "Run checks", "status": "in_progress"}]}))
+        self.passed(fx.pre(COORD, "send_message", {"recipient": WORKER, "message": "go"}))
+        self.passed(fx.pre(COORD, "post_message", {"text": "status"}))
+        self.passed(fx.pre(COORD, "swarm_wait", {"since": 1}))
+        self.passed(fx.pre(COORD, "manage_task", {"Action": "list"}))
+        self.passed(fx.pre(COORD, "schedule", {"DurationSeconds": 10, "Prompt": "ping"}))
+        self.passed(fx.pre(COORD, "read_board", {"status": True}))
+        self.passed(fx.pre(COORD, "read_board", {"limit": 50}))
+        self.passed(fx.cmd(COORD, "python3 -I -B scripts/reanchor_receipt.py"))
+        self.passed(fx.cmd(COORD, "stat small.txt"))
+        self.passed(fx.cmd(COORD, "file big.py"))
 
     def test_worker_launches_do_not_consume_budget(self) -> None:
         fx = self.fx
@@ -296,47 +413,198 @@ class TestH2(Base):
 
 
 class TestH3(Base):
-    def test_third_inspection_blocked(self) -> None:
+    def test_many_small_calls_never_blocked_no_call_cap(self) -> None:
         fx = self.fx
-        self.passed(fx.cmd(COORD, "cat small.txt"))
-        self.passed(fx.pre(COORD, "read_file", {"Path": "big.py", "StartLine": 1, "EndLine": 10}))
-        out = fx.pre(COORD, "read_file", {"Path": "big.py", "StartLine": 11, "EndLine": 20})
-        self.denied(out, "calls=2/2")
+        fx.write_board([{"seq": i, "agent": f"w{i}", "text": "done " * 80} for i in range(1, 7)])
+        for _ in range(6):
+            self.passed(fx.pre(COORD, "read_file", {"Path": "small_code.py", "StartLine": 1, "EndLine": 15}))
+            fx.post(COORD, "read_file", {"Path": "small_code.py", "StartLine": 1, "EndLine": 15}, 150)
+        self.passed(fx.pre(COORD, "read_board", {"limit": 3}))
+        fx.post(COORD, "read_board", {"limit": 3}, 1400)
+        self.passed(fx.pre(COORD, "read_board", {"since": 3}))
+        fx.post(COORD, "read_board", {"since": 3}, 1400)
+        for c in ("ls scratch", "git status -s", "cat small.txt", "stat small.txt"):
+            self.passed(fx.cmd(COORD, c))
+        st = fx.state_of(COORD)
+        self.assertGreaterEqual(st["turn_inspections"], 9)
+        self.assertEqual(st["blocks"], 0)
+
+    def test_code_and_symbolic_budgets_independent_and_predictive(self) -> None:
+        fx = self.fx
+        args = {"Path": "big.py", "StartLine": 1, "EndLine": 40}
+        self.passed(fx.pre(COORD, "read_file", args))
+        fx.post(COORD, "read_file", args, 25_000)
+        out = fx.pre(COORD, "read_file", {"Path": "big.py", "StartLine": 41, "EndLine": 60})
+        self.denied(out, "code_bytes=25000/24576")
+        self.assertNotIn("calls=", out["reason"])
         self.assertRegex(out["reason"], H3_RE)
         self.denied(fx.cmd(COORD, "ls -la"), "HYGIENE-H3")
+        # Prose & symbolic remain unblocked when only code_bytes is exhausted
+        self.passed(fx.pre(COORD, "read_file", {"Path": "AGENTS.md"}))
+        self.passed(fx.pre(COORD, "read_board", {"limit": 100}))
+        self.passed(fx.pre(COORD, "read_file", {"Path": "tiny.json"}))
 
-    def test_byte_budget_blocks(self) -> None:
-        fx = self.fx
-        args = {"Path": "big.py", "StartLine": 1, "EndLine": 30}
-        self.passed(fx.pre(COORD, "read_file", args))
-        fx.post(COORD, "read_file", args, 4120)
-        out = fx.pre(COORD, "read_file", {"Path": "big.py", "StartLine": 31, "EndLine": 40})
-        self.denied(out, "calls=1/2, bytes=4120/4096")
-        self.assertRegex(out["reason"], H3_RE)
+        # Predictive code check: code_bytes=20000 -> ~6000 B read exceeds 24576 while ~400 B read fits
+        fx.reset(COORD, user="predictive code")
+        fx.pre(COORD, "read_file", args, user="predictive code")
+        fx.post(COORD, "read_file", args, 20_000, user="predictive code")
+        self.passed(fx.pre(COORD, "read_file", {"Path": "small_code.py", "StartLine": 1, "EndLine": 20}, user="predictive code"))
+        pred_out = fx.pre(COORD, "read_file", {"Path": "big.py", "StartLine": 1, "EndLine": 160}, user="predictive code")
+        self.denied(pred_out, "HYGIENE-H3")
+        self.assertRegex(pred_out["reason"], H3_RE)
+
+        # Single-step parallel code burst > 24 KiB blocked before PostToolUse
+        fx.reset(COORD, user="parallel burst")
+        self.passed(fx.pre(COORD, "read_file", {"Path": "big.py", "StartLine": 1, "EndLine": 240}, user="parallel burst"))
+        self.passed(fx.pre(COORD, "read_file", {"Path": "big.py", "StartLine": 241, "EndLine": 480}, user="parallel burst"))
+        self.denied(fx.pre(COORD, "read_file", {"Path": "big.py", "StartLine": 1, "EndLine": 240}, user="parallel burst"), "HYGIENE-H3")
+
+        # Strict symbolic tier (<= 3 KiB single / <= 6 KiB per invocation)
+        fx.reset(COORD, user="symbolic budget")
+        s_args = {"Path": "data.json", "StartLine": 1, "EndLine": 40}
+        self.passed(fx.pre(COORD, "read_file", s_args, user="symbolic budget"))
+        fx.post(COORD, "read_file", s_args, 2_500, user="symbolic budget")
+        self.passed(fx.pre(COORD, "read_file", s_args, user="symbolic budget"))
+        fx.post(COORD, "read_file", s_args, 2_500, user="symbolic budget")
+        # Now sym_bytes=5000/6144: another ~2.7 KiB read exceeds 6144, while tiny.json (~360 B) fits, and big.py code fits
+        sym_over = fx.pre(COORD, "read_file", {"Path": "data.json", "StartLine": 1, "EndLine": 50}, user="symbolic budget")
+        self.denied(sym_over, "sym_bytes=5000/6144")
+        self.assertRegex(sym_over["reason"], H3_RE)
+        self.passed(fx.pre(COORD, "read_file", {"Path": "tiny.json"}, user="symbolic budget"))
+        self.passed(fx.pre(COORD, "read_file", {"Path": "big.py", "StartLine": 1, "EndLine": 80}, user="symbolic budget"))
 
     def test_user_turn_resets_budget(self) -> None:
         fx = self.fx
-        fx.cmd(COORD, "cat small.txt")
-        fx.cmd(COORD, "cat small.txt")
-        self.denied(fx.cmd(COORD, "cat small.txt"), "HYGIENE-H3")
+        args = {"Path": "big.py", "StartLine": 1, "EndLine": 30}
+        fx.pre(COORD, "read_file", args)
+        fx.post(COORD, "read_file", args, 25_000)
+        self.denied(fx.cmd(COORD, "cat small_code.py"), "HYGIENE-H3")
         fx.append_transcript(COORD, {"step_index": 500, "type": "USER_INPUT", "content": "do the thing"})
         self.passed(fx.reset(COORD))
+        self.assertEqual(fx.state_of(COORD)["turn_bytes"], 0)
+        self.assertEqual(fx.state_of(COORD)["code_bytes"], 0)
+        self.assertEqual(fx.state_of(COORD)["sym_bytes"], 0)
         self.assertEqual(fx.state_of(COORD)["turn_inspections"], 0)
-        self.passed(fx.cmd(COORD, "cat small.txt"))
+        self.passed(fx.cmd(COORD, "cat small_code.py"))
+
+    def test_autonomous_swarm_wakeup_resets_budget(self) -> None:
+        fx = self.fx
+        c_args = {"Path": "big.py", "StartLine": 1, "EndLine": 30}
+        s_args = {"Path": "tiny.json"}
+        fx.pre(COORD, "read_file", c_args)
+        fx.post(COORD, "read_file", c_args, 25_000)
+        fx.pre(COORD, "read_file", s_args)
+        fx.post(COORD, "read_file", s_args, 6_500)
+        self.denied(fx.cmd(COORD, "cat small_code.py"), "HYGIENE-H3")
+        self.denied(fx.pre(COORD, "read_file", s_args), "HYGIENE-H3")
+
+        # Hook-injected SYSTEM_SDK message must NOT falsely wipe budgets mid-turn (still delivers watermark)
+        fx.append_transcript(COORD, {
+            "step_index": 501,
+            "type": "SYSTEM_MESSAGE",
+            "source": "SYSTEM_SDK",
+            "content": "The following system message was injected by a PreInvocation hook:\n[HYGIENE-WATERMARK] turn code incoming",
+        })
+        sdk_out = fx.reset(COORD)
+        self.assertIn("HYGIENE-WATERMARK", json.dumps(sdk_out))
+        self.assertEqual(fx.state_of(COORD)["code_bytes"], 25_000)
+        self.assertEqual(fx.state_of(COORD)["sym_bytes"], 6_500)
+
+        # Real autonomous swarm wakeup (SYSTEM_MESSAGE source=SYSTEM) resets both code & sym budgets immediately
+        fx.append_transcript(COORD, {
+            "step_index": 502,
+            "type": "SYSTEM_MESSAGE",
+            "source": "SYSTEM",
+            "content": "<SYSTEM_MESSAGE>\n[Message] content=[swarm] new board message #6891\n</SYSTEM_MESSAGE>",
+        })
+        self.passed(fx.reset(COORD))
+        self.assertEqual(fx.state_of(COORD)["code_bytes"], 0)
+        self.assertEqual(fx.state_of(COORD)["sym_bytes"], 0)
+        self.assertEqual(fx.state_of(COORD)["turn_bytes"], 0)
+        self.passed(fx.cmd(COORD, "cat small_code.py"))
+        self.passed(fx.pre(COORD, "read_file", s_args))
+
+    def test_swarm_wait_planner_reply_invocation_meta_and_ttl_reset(self) -> None:
+        fx = self.fx
+        c_args = {"Path": "big.py", "StartLine": 1, "EndLine": 30}
+
+        # 1) Intermediate tool-calling PLANNER_RESPONSE keeps budgets; swarm_wait resets on next PreInvocation
+        fx.pre(COORD, "read_file", c_args)
+        fx.post(COORD, "read_file", c_args, 25_000)
+        fx.append_transcript(COORD, {
+            "step_index": 510,
+            "type": "PLANNER_RESPONSE",
+            "tool_calls": [{"name": "read_file"}],
+        })
+        mid_out = fx.reset(COORD)
+        self.assertIn("HYGIENE-WATERMARK", json.dumps(mid_out))
+        self.assertEqual(fx.state_of(COORD)["code_bytes"], 25_000)
+        fx.append_transcript(COORD, {
+            "step_index": 511,
+            "type": "PLANNER_RESPONSE",
+            "tool_calls": [{"name": "swarm_wait"}],
+        })
+        self.passed(fx.reset(COORD))
+        self.assertEqual(fx.state_of(COORD)["code_bytes"], 0)
+
+        # 2) Final model reply (PLANNER_RESPONSE with no tool_calls) resets on next PreInvocation
+        fx.pre(COORD, "read_file", c_args)
+        fx.post(COORD, "read_file", c_args, 25_000)
+        fx.append_transcript(COORD, {
+            "step_index": 512,
+            "type": "PLANNER_RESPONSE",
+            "content": "Dispatched all workers.",
+        })
+        self.passed(fx.reset(COORD))
+        self.assertEqual(fx.state_of(COORD)["code_bytes"], 0)
+
+        # 3) New executor run detected via initialNumSteps increase / invocationNum drop
+        fx.run_hook("context_hygiene_reset.py", fx.payload(COORD, "PreInvocation", invocationNum=2, initialNumSteps=20))
+        fx.pre(COORD, "read_file", c_args)
+        fx.post(COORD, "read_file", c_args, 25_000)
+        fx.run_hook("context_hygiene_reset.py", fx.payload(COORD, "PreInvocation", invocationNum=3, initialNumSteps=20))
+        self.assertEqual(fx.state_of(COORD)["code_bytes"], 25_000)  # same run keeps budget
+        fx.run_hook("context_hygiene_reset.py", fx.payload(COORD, "PreInvocation", invocationNum=1, initialNumSteps=24))
+        self.assertEqual(fx.state_of(COORD)["code_bytes"], 0)  # new invocation loop resets
+
+        # 4) Stale turn TTL >= 30s resets automatically (on both PreInvocation and PreToolUse)
+        fx.pre(COORD, "read_file", c_args)
+        fx.post(COORD, "read_file", c_args, 25_000)
+        st_path = fx.state / f"{COORD}.json"
+        st_obj = json.loads(st_path.read_text(encoding="utf-8"))
+        st_obj["updated"] = time.time() - 35.0
+        st_path.write_text(json.dumps(st_obj), encoding="utf-8")
+        ttl_out = fx.reset(COORD)
+        # Turn reset strips turn watermark while preserving >=100 KB session watermark
+        self.assertIn("100000 B", json.dumps(ttl_out))
+        self.assertNotIn("turn code incoming", json.dumps(ttl_out))
+        self.assertEqual(fx.state_of(COORD)["code_bytes"], 0)
+
+        fx.pre(COORD, "read_file", c_args)
+        fx.post(COORD, "read_file", c_args, 25_000)
+        st_obj = json.loads(st_path.read_text(encoding="utf-8"))
+        st_obj["updated"] = time.time() - 35.0
+        st_path.write_text(json.dumps(st_obj), encoding="utf-8")
+        self.passed(fx.cmd(COORD, "cat small_code.py"))
+        self.assertEqual(fx.state_of(COORD)["code_bytes"], 0)
 
     def test_last_user_input_change_resets_in_pre(self) -> None:
         fx = self.fx
-        fx.cmd(COORD, "cat small.txt")
-        fx.cmd(COORD, "cat small.txt")
-        self.denied(fx.cmd(COORD, "cat small.txt"), "HYGIENE-H3")
-        self.passed(fx.cmd(COORD, "cat small.txt", user="a brand new prompt"))
+        args = {"Path": "big.py", "StartLine": 1, "EndLine": 30}
+        fx.pre(COORD, "read_file", args)
+        fx.post(COORD, "read_file", args, 25_000)
+        self.denied(fx.cmd(COORD, "cat small_code.py"), "HYGIENE-H3")
+        self.passed(fx.cmd(COORD, "cat small_code.py", user="a brand new prompt"))
 
     def test_user_prompt_submit_event_resets(self) -> None:
         fx = self.fx
-        fx.cmd(COORD, "cat small.txt")
-        fx.cmd(COORD, "cat small.txt")
+        args = {"Path": "big.py", "StartLine": 1, "EndLine": 30}
+        fx.pre(COORD, "read_file", args)
+        fx.post(COORD, "read_file", args, 25_000)
         p = fx.payload(COORD, "UserPromptSubmit")
         fx.run_hook("context_hygiene_reset.py", p)
+        self.assertEqual(fx.state_of(COORD)["turn_bytes"], 0)
+        self.assertEqual(fx.state_of(COORD)["code_bytes"], 0)
         self.assertEqual(fx.state_of(COORD)["turn_inspections"], 0)
 
     def test_compaction_resets_session(self) -> None:
@@ -351,31 +619,69 @@ class TestH3(Base):
         self.assertEqual(st["session_bytes"], 0)
         self.assertEqual(st["turn_bytes"], 900)
 
-    def test_read_board_cap(self) -> None:
+    def test_read_board_unlimited_never_deadlocks(self) -> None:
         fx = self.fx
-        self.denied(fx.pre(COORD, "read_board", {"limit": "5", "since": "10"}), "HYGIENE-RB")
-        self.denied(fx.pre(COORD, "read_board", {"since": 10}), "HYGIENE-RB")
-        self.denied(fx.pre(COORD, "read_board", {"seqs": [1, 2, 3]}), "HYGIENE-RB")
-        self.passed(fx.pre(COORD, "read_board", {"limit": 2}))
-        self.passed(fx.pre(COORD, "read_board", {"limit": 10, "seqs": [4, 5]}))
+        # Without board.jsonl: unlimited board fetches always pass
+        self.passed(fx.pre(COORD, "read_board", {"limit": 5, "since": "10"}))
+        self.passed(fx.pre(COORD, "read_board", {"seqs": [1, 2, 3, 4]}))
+        self.passed(fx.pre(COORD, "read_board", {"status": True}))
+        self.passed(fx.pre(COORD, "read_board", {"limit": 20}))
+        self.passed(fx.pre(COORD, "read_board", {"since": 10}))
+
+        # With > 40 KiB board.jsonl: read_board remains completely unblocked and consumes 0 code/sym turn budget
+        msgs = [{"seq": i, "agent": "w", "text": "k" * 1100} for i in range(1, 45)]
+        fx.write_board(msgs)
+        self.passed(fx.pre(COORD, "read_board", {"since": 1}))
+        self.passed(fx.pre(COORD, "read_board", {"limit": 40}))
+        self.passed(fx.pre(COORD, "read_board", {"seqs": list(range(1, 40))}))
+
+        # Exhaust BOTH code and symbolic turn budgets: read_board STILL never deadlocks!
+        fx.reset(COORD, user="rb never deadlocks")
+        c_args = {"Path": "big.py", "StartLine": 1, "EndLine": 10}
+        s_args = {"Path": "tiny.json"}
+        fx.pre(COORD, "read_file", c_args, user="rb never deadlocks")
+        fx.post(COORD, "read_file", c_args, 25_000, user="rb never deadlocks")
+        fx.pre(COORD, "read_file", s_args, user="rb never deadlocks")
+        fx.post(COORD, "read_file", s_args, 7_000, user="rb never deadlocks")
+        self.passed(fx.pre(COORD, "read_board", {"limit": 2}, user="rb never deadlocks"))
+        self.passed(fx.pre(COORD, "read_board", {"limit": 20}, user="rb never deadlocks"))
+        self.passed(fx.pre(COORD, "read_board", {"since": 1}, user="rb never deadlocks"))
+        self.passed(fx.pre(COORD, "read_board", {"status": True}, user="rb never deadlocks"))
+        fx.post(COORD, "read_board", {"limit": 20}, 25_000, user="rb never deadlocks")
+        self.assertEqual(fx.state_of(COORD)["code_bytes"], 25_000)
+        self.assertEqual(fx.state_of(COORD)["sym_bytes"], 7_000)
 
 
 class TestPostWatermarks(Base):
-    def test_quiet_on_small_calls(self) -> None:
+    def test_quiet_on_small_calls_and_large_prose(self) -> None:
         args = {"Path": "big.py", "StartLine": 1, "EndLine": 5}
         self.fx.pre(COORD, "read_file", args)
         self.passed(self.fx.post(COORD, "read_file", args, 300))
         self.passed(self.fx.reset(COORD))
+        # Large prose (.md / read_board) triggers zero turn-budget watermark and leaves turn_bytes at 300
+        md_args = {"Path": "scratch/WAVE9_BIG_REPORT.md"}
+        self.fx.pre(COORD, "read_file", md_args)
+        self.passed(self.fx.post(COORD, "read_file", md_args, 50_000))
+        self.passed(self.fx.reset(COORD))
+        self.assertEqual(self.fx.state_of(COORD)["turn_bytes"], 300)
+        self.assertGreaterEqual(self.fx.state_of(COORD)["prose_bytes"], 50_000)
 
     def test_turn_and_session_pings_once(self) -> None:
         fx = self.fx
         args = {"Path": "big.py", "StartLine": 1, "EndLine": 5}
         fx.pre(COORD, "read_file", args)
-        fx.post(COORD, "read_file", args, 3100)
+        fx.post(COORD, "read_file", args, 19_000)
         out = fx.reset(COORD)
         msg = out["injectSteps"][0]["systemMessage"]["systemMessage"]
-        self.assertTrue(msg.startswith("[HYGIENE-WATERMARK] turn inspection 3100/4096 B (75%)"), msg)
+        self.assertTrue(msg.startswith("[HYGIENE-WATERMARK] turn code incoming 19000/24576 B (77%)"), msg)
+        self.assertNotIn("calls=", msg)
         self.assertEqual(msg.count("\n"), 0)
+        self.passed(fx.reset(COORD))
+        s_args = {"Path": "tiny.json"}
+        fx.pre(COORD, "read_file", s_args)
+        fx.post(COORD, "read_file", s_args, 5_000)
+        s_msg = fx.reset(COORD)["injectSteps"][0]["systemMessage"]["systemMessage"]
+        self.assertIn("turn symbolic incoming 5000/6144 B (81%)", s_msg)
         self.passed(fx.reset(COORD))
         fx.post(COORD, "run_command", {"CommandLine": "python3 -I -B scripts/reanchor_receipt.py"}, 100_000)
         msg = fx.reset(COORD)["injectSteps"][0]["systemMessage"]["systemMessage"]
@@ -384,7 +690,9 @@ class TestPostWatermarks(Base):
         msg = fx.reset(COORD)["injectSteps"][0]["systemMessage"]["systemMessage"]
         self.assertIn("/compact", msg)
         self.passed(fx.reset(COORD))
-        self.assertLess(fx.state_of(COORD)["turn_bytes"], 4096 + 3100)
+        self.assertEqual(fx.state_of(COORD)["code_bytes"], 19_000)
+        self.assertEqual(fx.state_of(COORD)["sym_bytes"], 5_000)
+        self.assertEqual(fx.state_of(COORD)["turn_bytes"], 24_000)
 
 
 class TestH4(Base):
@@ -434,6 +742,8 @@ class TestPythonPreflight(Base):
 
     def test_pythonpath_with_isolated_mode_blocked_and_scoped_allowed(self) -> None:
         self.denied(self.fx.cmd(WORKER, "PYTHONPATH=\"$HOME/src\" python3 -I -B -m aletheia audit-check x"), "HYGIENE-PY")
+        self.denied(self.fx.cmd(WORKER, "python3 -B -m aletheia diagnose x"), "HYGIENE-PY")
+        self.denied(self.fx.cmd(WORKER, "\"$HOME/.local/libexec/aletheia\" diagnose x"), "HYGIENE-PY")
         self.denied(self.fx.cmd(WORKER, "env PYTHONPATH=/tmp/pkg python3 -IB -c 'import pkg'"), "HYGIENE-PY")
         self.denied(self.fx.cmd(WORKER, "export PYTHONPATH=/tmp/pkg; python3 -I -B run.py"), "HYGIENE-PY")
         self.passed(self.fx.cmd(WORKER, "PYTHONPATH=/tmp/pkg python3 -B -m aletheia audit-check x && python3 -I -B verify.py"))
@@ -617,6 +927,113 @@ class TestExtWorkerRun(unittest.TestCase):
         self.assertIn("--thinking low", cp.stdout.decode())
         self.assertIn("--enabled-tools read_file", cp.stdout.decode())
 
+    def test_devin_argv_ro_config_and_write_mode(self) -> None:
+        sys.path.insert(0, str(SCRIPTS))
+        import ext_worker_run as ewr
+        ro_path = PLUGIN / "data" / "devin_ro_config.json"
+        self.assertTrue(ro_path.is_file())
+        ro_cfg = json.loads(ro_path.read_text(encoding="utf-8"), object_pairs_hook=hc._reject_dup_keys)
+        self.assertEqual(ro_cfg["permission_mode"], "normal")
+        self.assertFalse(ro_cfg["subagents_enabled"])
+        self.assertFalse(ro_cfg["read_config_from"]["claude"])
+        self.assertEqual(ro_cfg["agent"]["model"], "fusion-gpt-6-2-astra-high-sidekick-swe-2-1-medium")
+        for tool in ("read", "grep", "glob", "find_file_by_name"):
+            self.assertIn(tool, ro_cfg["permissions"]["allow"])
+        for denied in ("edit", "write", "exec", "webfetch", "web_search", "Fetch(http://*)", "Fetch(https://*)"):
+            self.assertIn(denied, ro_cfg["permissions"]["deny"])
+
+        d_def = ewr.build_argv("devin", "p.md", "hi", ".", 360, "", read_only=True)
+        self.assertIn("--respect-workspace-trust", d_def)
+        self.assertEqual(d_def[d_def.index("--respect-workspace-trust") + 1], "false")
+        self.assertEqual(d_def[d_def.index("--process-model") + 1], "in-process")
+        self.assertEqual(d_def[d_def.index("--verbosity") + 1], "0")
+        self.assertEqual(d_def[d_def.index("--permission-mode") + 1], "normal")
+        self.assertEqual(d_def[d_def.index("--config") + 1], str(ro_path))
+        self.assertEqual(d_def[d_def.index("--model") + 1], "fusion-gpt-6-2-astra-high-sidekick-swe-2-1-medium")
+
+        d_alias = ewr.build_argv("devin", "p.md", "hi", ".", 360, "fusion", read_only=True)
+        self.assertEqual(d_alias[d_alias.index("--model") + 1], "fusion-gpt-6-2-astra-high-sidekick-swe-2-1-medium")
+
+        d_swe = ewr.build_argv("devin", "p.md", "hi", ".", 360, "swe-2-1-high", read_only=True)
+        self.assertEqual(d_swe[d_swe.index("--model") + 1], "swe-2-1-high")
+
+        d_flash = ewr.build_argv("devin", "p.md", "hi", ".", 360, "swe-2-flash-medium", read_only=True)
+        self.assertEqual(d_flash[d_flash.index("--model") + 1], "swe-2-flash-medium")
+
+        d_rw = ewr.build_argv("devin", "p.md", "hi", ".", 360, "swe-2-1-high", read_only=False)
+        self.assertEqual(d_rw[d_rw.index("--permission-mode") + 1], "dangerous")
+        self.assertNotIn("--config", d_rw)
+
+        for extra in ([], ["--model", "swe-2-1-high"], ["--model", "swe-2-flash-medium"]):
+            cp = self.ewr("--cli", "devin", *extra, "--prompt", "PROMPT_QUANT.md", "--log", "d.log", "--read-only", "--dry-run")
+            self.assertEqual(cp.returncode, 0, cp.stdout.decode())
+            self.assertIn("route=PASS h4=PASS", cp.stdout.decode())
+
+    def test_devin_h4_luna_guards_and_auth_preflight(self) -> None:
+        blocked_h4_or_auto = (
+            "claude-opus-5-5",
+            "claude-fable-5-2-high",
+            "claude-sonnet-5-5",
+            "claude-haiku-5-5",
+            "opus",
+            "sonnet",
+            "haiku",
+            "fable",
+            "fusion-claude-opus-5-5-high-sidekick-swe-2-1-medium",
+            "adaptive",
+        )
+        for model in blocked_h4_or_auto:
+            for pf in ("PROMPT_QUANT.md", "PROMPT_UI.md"):
+                cp = self.ewr("--cli", "devin", "--model", model, "--prompt", pf, "--log", "d.log", "--dry-run")
+                out = cp.stdout.decode()
+                self.assertEqual(cp.returncode, 2, (model, pf, out))
+                self.assertIn("[ROUTING-GUARD]", out)
+
+        for luna in ("gpt-6-luna-high", "gpt-5-6-luna-medium", "gpt-5.6-luna",
+                     "fusion-gpt-6-2-astra-high-sidekick-gpt-6-luna-high"):
+            cp = self.ewr("--cli", "devin", "--model", luna, "--prompt", "PROMPT_UI.md", "--log", "d.log", "--dry-run")
+            out = cp.stdout.decode()
+            self.assertEqual(cp.returncode, 2, (luna, out))
+            self.assertIn("retired", out)
+
+        # Cross-CLI H4 blocks Anthropic aliases (not just literal "claude") on ML prompts
+        for alias in ("opus", "sonnet", "haiku", "fable"):
+            cp = self.ewr("--cli", "hermes", "--model", alias, "--prompt", "PROMPT_QUANT.md", "--log", "h.log", "--dry-run")
+            self.assertEqual(cp.returncode, 3, (alias, cp.stdout.decode()))
+            self.assertIn("HYGIENE-H4", cp.stdout.decode())
+
+        # Fail-closed auth pre-flight prevents hang when unauthed
+        fake_devin = self.bin / "devin"
+        fake_devin.write_text(
+            "#!/bin/sh\n"
+            "if [ \"$1\" = \"auth\" ]; then echo 'Not logged in.'; exit 1; fi\n"
+            "touch SPAWNED_BAD\n"
+            "exit 0\n",
+            encoding="utf-8",
+        )
+        fake_devin.chmod(0o755)
+        cp_unauth = self.ewr("--cli", "devin", "--prompt", "PROMPT_UI.md", "--log", "unauth.log", "--read-only", "--timeout", "60")
+        self.assertEqual(cp_unauth.returncode, 2, cp_unauth.stdout.decode())
+        self.assertIn("not authenticated", cp_unauth.stdout.decode())
+        self.assertFalse((self.d / "SPAWNED_BAD").exists())
+        self.assertFalse((self.d / "unauth.log").exists())
+
+        # Authed fake devin preserves single-line raw JSON verdict in bounded summary
+        fake_devin.write_text(
+            "#!/bin/sh\n"
+            "if [ \"$1\" = \"auth\" ]; then echo 'Logged in (via Devin).'; exit 0; fi\n"
+            "echo ' ✓ Logged in as test' >&2\n"
+            "echo '{\"lines\":5,\"sum\":28,\"product\":2310,\"ro_ok\":true}'\n"
+            "exit 0\n",
+            encoding="utf-8",
+        )
+        fake_devin.chmod(0o755)
+        cp_ok = self.ewr("--cli", "devin", "--prompt", "PROMPT_UI.md", "--log", "ok.log", "--read-only", "--timeout", "60")
+        out_ok = cp_ok.stdout.decode()
+        self.assertEqual(cp_ok.returncode, 0, out_ok + cp_ok.stderr.decode())
+        self.assertIn('{"lines":5,"sum":28,"product":2310,"ro_ok":true}', out_ok)
+        self.bounded(out_ok)
+
 
 class TestReanchor(unittest.TestCase):
     def test_bounded_output(self) -> None:
@@ -692,6 +1109,29 @@ class TestReanchor(unittest.TestCase):
             })
             self.assertLessEqual(len(snip), 160)
             self.assertIn("CS-12 ALERT (1 checks): check_057_audit067_aletheia_v140.py", snip)
+
+            from unittest.mock import patch
+
+            captured: dict[str, object] = {}
+
+            def _fake_run(argv, timeout, env=None, cwd=None):
+                captured["argv"] = argv
+                captured["timeout"] = timeout
+                return json.dumps({
+                    "overall_status": "RELAPSE_DETECTED",
+                    "health_score": 94.3,
+                    "alert_count": 1,
+                    "warning_count": 0,
+                    "patterns": [{"id": "CS-04", "status": "ALERT", "evidence": ["verification/AUDIT_LOG.md:1: proxy disclosure"]}],
+                })
+
+            with patch.object(rr, "_run", side_effect=_fake_run):
+                d_lines = rr.diagnose_lines(exp)
+            self.assertIn("--check-sop12", captured["argv"])
+            self.assertIn("--check-law2b", captured["argv"])
+            self.assertGreaterEqual(captured["timeout"], 20.0)
+            self.assertEqual(d_lines[0], "diagnose: RELAPSE_DETECTED health=94.3 alerts=1 warn=0 flagged=CS-04")
+            self.assertIn("CS-04 ALERT", d_lines[1])
 
             lock_path = tmp / "heavy_model_loader.lock"
             lock_path.write_text("", encoding="utf-8")
@@ -810,8 +1250,15 @@ class TestRobustness(Base):
 
     def test_policy_valid(self) -> None:
         pol = hc.load_policy()
-        self.assertEqual(pol["h3_budget"]["max_turn_inspections"], 2)
-        self.assertEqual(pol["h3_budget"]["max_turn_bytes"], 4096)
+        self.assertNotIn("max_turn_inspections", pol["h3_budget"])
+        self.assertEqual(pol["h3_budget"]["max_turn_bytes"], 24576)
+        self.assertEqual(pol["h3_budget"]["max_symbolic_turn_bytes"], 6144)
+        self.assertEqual(pol["h3_budget"]["turn_ttl_seconds"], 30)
+        self.assertEqual(pol["content_tiers"]["code"]["max_single_bytes"], 12288)
+        self.assertEqual(pol["content_tiers"]["code"]["max_turn_bytes"], 24576)
+        self.assertEqual(pol["content_tiers"]["symbolic"]["max_single_bytes"], 3072)
+        self.assertEqual(pol["content_tiers"]["symbolic"]["max_turn_bytes"], 6144)
+        self.assertTrue(pol["read_board"]["unlimited"])
         with self.assertRaises(hc.HygieneError):
             json.loads('{"a":1,"a":2}', object_pairs_hook=hc._reject_dup_keys)
 
@@ -832,7 +1279,7 @@ class TestRobustness(Base):
             tree = ast.parse(src)
             self.assertFalse(any(isinstance(n, ast.Assert) for n in ast.walk(tree)), f.name)
             self.assertNotIn(home_literal, src, f.name)
-        for f in (HOOKS / "hygiene_policy.json", PLUGIN / "hooks.json", HOOKS / "HYGIENE.md", Path(__file__)):
+        for f in (HOOKS / "hygiene_policy.json", PLUGIN / "hooks.json", HOOKS / "HYGIENE.md", PLUGIN / "data" / "devin_ro_config.json", Path(__file__)):
             if f.exists():
                 self.assertNotIn(home_literal, f.read_text(encoding="utf-8"), f.name)
 

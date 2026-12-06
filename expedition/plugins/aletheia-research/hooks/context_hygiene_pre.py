@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
-"""PreToolUse gate for aletheia-hygiene (H1 read_file span, H2 excavation ban,
-H3 per-turn inspection budget, read_board cap, H4 No-Claude-on-ML).
+"""PreToolUse gate for aletheia-hygiene (incoming-context bloat protection ONLY:
+H1 read_file incoming bytes, H2 unbounded stdout/excavation dumps, H3 per-turn
+incoming byte budget, read_board incoming bytes, H4 No-Claude-on-ML).
+
+Removes restrictive tool-call count caps and never blocks fundamental
+orchestration tools (`swarm`, `write_file`, `update_steps`, `send_message`,
+short `read_board` calls, `reanchor_receipt.py`, or quick metadata commands).
 
 Blocks with `{"decision":"deny","reason":...}`; otherwise emits the policy
 `pretool_passthrough_decision` (agy treats `{}` as a deny, so a decision is always
@@ -70,17 +75,23 @@ def decide(payload: dict[str, Any], policy: dict[str, Any]) -> dict[str, Any]:
                     return hc.deny(st, msg)
         if not enforced:
             return hc.passthrough(policy)
+        hc.check_turn_ttl(st, policy)
         hc.sync_input_hash(payload, st)
         if name in policy["h2_commands"]["banned_tools"]:
             return hc.deny(st, (
                 f"[HYGIENE-H2 BLOCKED] `{name}` is banned in @coordinator (excavation MUST go to workers). "
                 f"Brief a worker in scratch/PROMPT_*.md and launch it via scripts/ext_worker_run.py."
             ))
+        predicted_bytes = 0
+        tier = "prose"
         if name == "read_board":
-            msg = hc.check_read_board(args, policy)
-            return hc.deny(st, msg) if msg else hc.passthrough(policy)
-        if name == "read_file":
-            msg, inspection = hc.check_read_file(args, policy, cwd)
+            msg, predicted_bytes = hc.check_read_board(args, policy, payload)
+            if msg:
+                return hc.deny(st, msg)
+            inspection = False
+            tier = "prose"
+        elif name == "read_file":
+            msg, inspection, predicted_bytes, tier = hc.check_read_file_tiered(args, policy, cwd)
             if msg:
                 return hc.deny(st, msg)
         elif name == "run_command" and isinstance(cmd, str):
@@ -88,11 +99,20 @@ def decide(payload: dict[str, Any], policy: dict[str, Any]) -> dict[str, Any]:
             if verdict.violations:
                 return hc.deny(st, verdict.violations[0])
             inspection = verdict.inspection
+            predicted_bytes = verdict.predicted_bytes
+            tier = verdict.tier
         else:
             return hc.passthrough(policy)
         if inspection:
-            if hc.h3_exhausted(st, policy):
-                return hc.deny(st, hc.h3_message(st, policy))
+            if tier in ("code", "symbolic"):
+                inf_bytes = hc.inflight_bytes(st, tier=tier)
+                if hc.burst_exhausted(st, policy, predicted_bytes, tier=tier):
+                    return hc.deny(st, hc.burst_message(st, policy, predicted_bytes, tier=tier))
+                if hc.h3_tier_exhausted(st, policy, tier, predicted_bytes + inf_bytes):
+                    tb = hc.tier_turn_bytes(st, tier)
+                    _ms, max_turn = hc.tier_limits(tier, policy)
+                    eff_next = predicted_bytes if (max_turn is not None and (tb >= max_turn or tb + predicted_bytes > max_turn)) else (predicted_bytes + inf_bytes)
+                    return hc.deny(st, hc.h3_tier_message(st, policy, tier, eff_next))
             st["turn_inspections"] = int(st["turn_inspections"]) + 1
         call = payload.get("toolCall")
         call_id = call.get("id") if isinstance(call, dict) else None
@@ -101,7 +121,12 @@ def decide(payload: dict[str, Any], policy: dict[str, Any]) -> dict[str, Any]:
             if len(inflight) >= 32:
                 for key in list(inflight)[: len(inflight) - 31]:
                     inflight.pop(key, None)
-            inflight[call_id[:128]] = {"i": bool(inspection), "t": name}
+            inflight[call_id[:128]] = {
+                "i": bool(inspection),
+                "t": name,
+                "tier": tier,
+                "b": int(predicted_bytes) if (inspection and tier in ("code", "symbolic")) else 0,
+            }
     return hc.passthrough(policy)
 
 

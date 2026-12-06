@@ -1,0 +1,17 @@
+Branch `dvn/confident-euler-k73fiz` holds 66 added files across three completed investigations that never received a pull request, and none of them have been superseded on `main`. Leaving them stranded on an orphan branch keeps `tests/test_route_lineage.py` out of CI and leaves the negative-control evidence on `III-16` and `mcproof` invisible to anyone reading `main`.
+
+This PR lands 67 added files (`+18,967 / -0`) cleanly onto current `main` (`0e3b454d`) across nine linear commits with zero merges — preserving the seven non-merge commits from `dvn/confident-euler-k73fiz` plus two small portability and regression-hardening commits (`7f30d25`, `c7f972e`):
+
+1. **Holdout truncation-cap check (`evidence/2026-11-20-mcproof-holdout-cap/`):** applies a known-answer control to `mcproof`'s `0/96` sealed holdout and shows that 22 of 72 passing public Family B and C gold answers fail when truncated at `n_predict=512` under the Qwen3.5 tokenizer (`8/8` B, `14/19` C; median C gold `514` tokens), with `stop_reason` dropped and `--verify-gold` unrun. Includes the second reviewer's corrections.
+2. **Public open-room route lineage (`experiments/route_lineage/`, `evidence/2026-11-20-public-route-lineage/`, `tests/test_route_lineage.py`):** tracks entity identity across chain pushes, Wizard swaps, and Druid petrifications so structural milestones are compared without phantom deaths, classifying the 46 public open-room routes and adding 8 unit tests.
+3. **Cold-start macro search and seeded-search stall control (`experiments/cold_start_macro/`, `docs/iii21-anatomy.md`, `evidence/2026-11-13-seeded-search-stall/`):** adds a reference-free Part III macro search (`macro.hpp`, `strat.cpp`) and proves on `III-16` that the optimizer can stall at `77` keys against a proven optimum of `47` while returning `"improved": false`, establishing that a seeded stall carries no evidence of near-optimality.
+4. **Portability cleanup (`7f30d25`):** replaces the hardcoded checkout path in `experiments/cold_start_macro/plan.py` with `Path(__file__).resolve().parents[2]` and `soko_mcp.catalog.get_room("III-21")`, closes the read file handle via `Path.read_text()`, and inserts `ROOT` onto `sys.path` in `tests/test_route_lineage.py` so isolated `-I` runs work cleanly.
+5. **Fail-closed directives and Python 3.10 compatibility (`c7f972e`):** removes the undocumented `P~F` directive from `experiments/cold_start_macro/plan.py`'s docstring (matching `README.md`), makes `Plan.run()` raise `ValueError` on unknown heroes or unsupported operators instead of silently appending empty keys, extracts the nested generator expression out of the f-string in `evidence/2026-11-20-mcproof-holdout-cap/receipts_analysis.py` so it parses cleanly under `requires-python = ">=3.10"`, and adds `tests/test_cold_start_plan_and_receipts.py` (`5` tests).
+
+### Verification
+
+- `python3 -I -B`, `-I -O -B`, and `-I -B -W error` on `tests/test_cold_start_plan_and_receipts.py`: `5/5` pass x 3.
+- `python3 -I -B`, `-I -O -B`, and `-I -B -W error` on `tests/test_route_lineage.py`: `8/8` pass x 3.
+- `experiments/cold_start_macro/plan.py` imports, instantiates `Plan()`, and runs valid directives cleanly under `-I -B`, `-I -O -B`, and `-I -B -W error`, while raising `ValueError` on unsupported directives.
+- `g++ -O2 -std=c++20 experiments/cold_start_macro/strat.cpp` compiles cleanly against `experiments/macro_scheduler/native_engine.hpp`.
+- `python3 -B -m soko_mcp.integrity`: `21/21` verified (`SHA256SUMS` untouched).
