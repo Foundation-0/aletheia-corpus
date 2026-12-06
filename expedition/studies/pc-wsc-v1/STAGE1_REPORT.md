@@ -6,15 +6,15 @@
 - **Preregistration Lock (`studies/pc-wsc-v1/prereg_pcwsc_v1.json`, unmodified):** `62445098269fa7625fc5493bf1abca6a0ee46817352afc027af4783d080c9d19`
 - **Repo-Sanitized Lock (`Moissanite-Labs/pc-wsc` stripped of internal IDs):** `1a9650278a508cd1bf796e25a3eec109be966735f2eeabf3be43fc1045d94312`
 - **Amendment `V1.1` Lock (`prereg_amendment_v1_1.json`):** `1ed54bd8dabece74ee151de8b616a5e19f1686a0f1386db4d7e874121dae4cad`
-- **Verdict Payload SHA-256:** `3ebfa8b541c29c7d6460b30c170e74c02e695e0c5bee55097495ae584977238f`
-- **Tier-2a Peak CPU RSS:** `2396.1 MiB` (`< 2560 MiB = 2.5 GiB`: `True`)
+- **Verdict Payload SHA-256:** `a88fb21995f4c619d25b8db3935b125db93d3114cf8f44151c81bc14f40d782d`
+- **Tier-2a Peak CPU RSS:** `2403.0 MiB` (`< 2560 MiB = 2.5 GiB`: `True`)
 
 ## 1. Honest Hypotheses & Kill-Gate Outcomes (`V1` + `V1.1 A8_dual`)
 
 | Hypothesis | Verdict | Evidence Summary |
 |---|---|---|
 | **`H1` (`V1 A8`)** | **`H1_V1_FALSIFIED_ON_TARGET_GAIN`** | **Target-Cannibalization Obstruction:** `G_benign`-only `ActGram-EF` pushes quantization residuals into `ker(G_benign)`, cannibalizing `P_null(M_g * delta_W)`. Tier 1 `A8 target_gain = 0.4048` (2b) / `0.5471` (3b) `< A4` `0.6176` / `0.6339` (`0/12` seeds); Tier 2a 2-bit `A8 = +0.1055 < A4 = +0.2784` (at collapsed `A4 PPL = 179.754`). |
-| **`H1_V1_1` (`A8_dual`)** | **`PARTIAL_FRAGILE`** | **Dual-Gram `G_benign + 1.0*G_target` (`0` extra bits):** Cures cannibalization (`T1 2b target_gain 0.4048 -> 0.5928`, `p=0.000244`, `93.7%` of `A3=0.6327`). Dominates `A4_feistel` on all 3 axes (`12/12`), beats `A4` on Tier 1 `target_cosine` (`0.9557 > 0.8416`) & `target_sqnr` (`+15.50 > +6.16 dB`, `12/12`), and dominates `A4` on all 3 axes at Tier-2a 3-bit (`PPL 77.003 < 92.251`, `tgt +0.0374 > -0.00005`). Honest boundary: raw unnormalized linear `target_gain` trails unshrunk noisy `A4_rtn` by MMSE shrinkage (`0.5928 < 0.6176`) and T2a 2-bit collapsed `A4` artifact (`+0.0816` tracking `A3=+0.0651` vs `A4=+0.2784`). |
+| **`H1_V1_1` (`A8_dual`)** | **`PARTIAL_FRAGILE`** | **Dual-Gram `G_benign + 1.0*G_target` (`0` extra bits):** Cures cannibalization (`T1 2b target_gain 0.4048 -> 0.5928`, `p=0.000244`, `93.7%` of `A3=0.6327`). Dominates `A4_feistel` on all 3 axes (`12/12`), beats `A4` on Tier 1 `target_cosine` (`0.9557 > 0.8416`) & `target_sqnr` (`+15.50 > +6.16 dB`, `12/12`), and dominates `A4` on all 3 axes at Tier-2a 3-bit (`PPL 77.003 < 92.251`, `tgt +0.0374 > -0.00005`). Honest boundary: raw unnormalized linear `target_gain` trails unshrunk noisy `A4_rtn` by MMSE shrinkage (`0.5928 < 0.6176`) and T2a 2-bit collapsed `A4` artifact (`A8_dual=+0.0816` tracking `A3=+0.0651` vs `A4=+0.2784`). |
 | **`H2` (`V1 DI-1`)** | **`VERIFIED_VS_A4_RTN_PARTIAL_VS_A4_FEISTEL`** | Tier 1 benign whitening penalty: `6.92 dB` (RTN) / `7.65 dB` (Feistel). `A8` rescues `+6.00` / `+3.27 dB` vs `A4_rtn`, but `-0.20` / `+1.01 dB` vs `A4_feistel` (`< +2.0 dB`). Tier 2a PPL recovery: `A8` `+56.36%` / `+16.95%` vs `A4` (`+19.12%` / `+17.60%` vs `A4_feistel`). |
 | **`H2_V1_1` (`A8_dual DI-1`)** | **`VERIFIED`** | `A8_dual` clears `>= +2.0 dB` (T1) and `>= 5%` PPL (T2a) vs **BOTH** `A4_rtn` (`+10.83` / `+8.54 dB`, `+56.16%` / `+16.53%`) **AND** `A4_feistel` (`+4.62` / `+6.28 dB`, `+18.73%` / `+17.18%`). |
 | **`H3` (`DI-2` Leakage Cut)** | **`PARTIAL_VS_A7_MEAN_MSE_BOUNDARY`** | Tier 1 (`A7 = G=I` Identity-EF): `A8` cuts benign MSE `35.42x` / `13.33x` vs `A4` and `6.33x` / `5.50x` vs `A7` (`A8_dual`: `14.52x`/`7.18x` vs `A4`, `2.63x`/`3.13x` vs `A7`). Tier 2a `SmolLM2-360M`: `A8` cuts mean MSE `5.00x` / `2.17x` vs `A4` (`A8_dual`: `5.54x` / `2.34x`), but vs `A7` arithmetic mean MSE is `1.00x` / `1.00x` (`A8_dual` `1.11x`/`1.08x`, `< 1.5x` dominated by `L30 o_proj`), while per-layer median MSE cut is `1.92x` / `1.94x` (`A8_dual` `1.97x`/`2.07x`) and KL cut vs `A7` is `1.81x` (2b) / `1.44x` (3b) (`A8_dual` `1.44x` / `1.87x`). |
@@ -38,7 +38,8 @@
 - **Honest `A5` Bit Accounting:** `seeded_prng_64b_per_layer_counted (512b total across 8 layers; dense_fp16_equiv=4096b/layer; O(d^2) vs O(d log d) Had.16.3)` (`T1 2b A8=9/4` vs `A5=73/32`; `T2a 2b A8=2.01270` vs `A5=2.01278`).
 - **Honest `A6` Trade-Off Disclosure:** In Tier 1, `A8`/`A8_dual` beat `A6` specifically on **`target_gain`** (`p=0.000244`), whereas `A6`'s random mask zeroes `87.5%` of causal edit sites, collapsing steering (`T1 2b 0.0587` vs `A8 0.4048` / `A8_dual 0.5928`) while mechanically lowering `A6` benign MSE (`T1 2b 0.0863` vs `A8 0.1840` / `A8_dual 0.4254`). In Tier 2a (`SmolLM2-360M`), `A6` achieves `2b MSE=423.09, tgt=+0.1244` and `3b MSE=136.55, tgt=+0.0468` (vs `A8 +0.1012`, `A8_dual +0.0374`).
 - **Wishart `N_cal >= 8K` Regime:** Tier 1 uses `N_cal_fit=512` (`N_cal/K=8.0x`, `wishart_8k_satisfied=True`) + `N_cal_val=128` split-conformal holdout; Tier 2a operates in `sub_wishart_regularized (N_cal < 8K; ridge damp_frac=0.05 disclosed per layer)` (`12` cal_fit + `4` cal_val prompts, `0` overlap with `12` eval prompts).
-- **Analytic `rho*` Crossover Integration:** Live cal-only `rho*` decision gate integrated across all `12` Tier-1 seeds (`5`-point crossover sweep verified) and all `8` Tier-2a layers.
+- **Analytic `rho*` Diagnostic vs Actuated Crossover (`P1-1` / `P1-9`):** Main fixed-bitwidth dense arms (`A8`, `A8_dual`) execute `executed_dense_mode=full_quant_feistel` (`actual_quant_path=had163_actgram_ef_feistel_dense`), logging `compute_rho_star_decision` strictly as a post-hoc cal-only diagnostic (`diagnostic_rho_star_recommendation`: Tier 1 `24/24` `prune_plus_hi`, Tier 2a `16/16` `full_quant_feistel` matching executed dense mode across `8` layers). Separately, Tier 1 runs a `5`-point actuated multi-block crossover sub-experiment (`3` `prune_plus_hi` at `29/16 <= 9/4 bpw` + `2` `full_quant_feistel` at `9/4 bpw`, `executed_mode == selected_branch`, `100%` beating rejected branch on out-of-sample `X_test`).
+- **V1 Baseline Provenance (`R1` Pre-Fix vs `R2` Post-Fix, `P1-2`):** `PREREG_AMENDMENT_V1_1.md:28-29` originally quoted the `2026-12-06T06:15Z` R1 pre-fix baseline (`N_CAL=192` / R1 Tier-2a split: T1 2b `A8=0.4058 < A4=0.6204`, 3b `0.5554 < 0.6344`, T2a 2b `+0.1757 < +0.3337`, `A4 PPL=174.253`, `A8=79.530`); current R2 post-`P1-7`/`P1-10` artifacts report T1 2b `A8=0.4048 < A4=0.6176`, 3b `0.5471 < 0.6339`, T2a 2b `+0.1055 < +0.2784`, `A4 PPL=179.754`, `A8=78.437`.
 
 ## 3. Tier 0 — Exact-Q Oracle & Pure-Init Lean 4.36.0 Certificate Scope
 
@@ -55,5 +56,5 @@
 
 ## 5. R5 Adversarial Mutants & Hygiene
 
-- **R5 Planted-Fault Mutants Killed:** `24/24` (covering `KG-1..KG-6` + all closed P0/P1 regressions).
-- **Hygiene:** `bare_asserts=0`, `oracle_zero_floats=True`, `pycache=0`, `dot_lake=0`, `elf=0`, `rss_ok=True`.
+- **R5 Planted-Fault Mutants Killed:** `30/30` (covering `KG-1..KG-6` + all closed P0/P1 regressions).
+- **Hygiene:** `bare_asserts=0`, `oracle_zero_floats=True`, `py_allowlist_ok=True`, `stdlib_origin_ok=True`, `module_lock_ok=True`, `pycache=0`, `dot_lake=0`, `elf=0`, `rss_ok=True`.

@@ -8,7 +8,7 @@ Executes all 9 preregistered V1 arms (A0..A8) PLUS:
   - Unconfounded A7 using explicit Identity-Gram ActGram-EF (G = I, Had.16.3 + Identity-EF + Feistel)
   - Honest A5 per-layer 64-bit PRNG seed accounting (0 uncounted metadata bits across ALL arms)
   - Wishart-compliant N_CAL = 512 = 8 * K_IN (K_IN = 64)
-  - Live cal-only analytic rho* crossover gate & controlled sparsity sweep
+  - Post-hoc cal-only analytic rho* diagnostic (logged alongside executed_dense_mode=full_quant_feistel) + genuine actuated multi-block rho* crossover sweep
   - Strictly A-PRIORI cal-only Spectral-Band Certificates (ZERO X_test peeking, ZERO ULP padding)
     with ALL 24/24 A8 and ALL 24/24 A8_dual LayerCert records serialized for full exact-Q audit.
 """
@@ -28,6 +28,8 @@ if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 
 from pcwsc_compiler import (
+    DENSE_EXECUTED_MODE,
+    DENSE_QUANT_PATH,
     HAD163_F64,
     build_apriori_cal_cert,
     build_causal_sparse_mask,
@@ -44,11 +46,13 @@ from pcwsc_compiler import (
     evaluate_cert_against_eval,
     exact_paired_permutation_p,
     exact_wilcoxon_signed_rank_p,
+    format_rho_star_diagnostic_record,
     quantize_matrix_feistel_viterbi,
     quantize_matrix_rtn,
     random_block16_orthogonal_from_seed,
     rot_block16_gram,
     rot_block16_right,
+    run_actuated_rho_star_multiblock_point,
     unrot_block16_right,
 )
 from pcwsc_oracle import (
@@ -163,6 +167,8 @@ def _evaluate_arm(
     query_x: np.ndarray,
     frame_transform: np.ndarray | None,
     budget_info: dict[str, Any] | None,
+    executed_mode: str | None = None,
+    actual_quant_path: str | None = None,
 ) -> dict[str, Any]:
     """Evaluate benign drift, target steering gain, output quant SQNR, PR, Margin@10."""
     y_ref_b = w_ref_benign @ x_b_test
@@ -222,6 +228,10 @@ def _evaluate_arm(
         out["b_bits"] = int(budget_info["b_bits"])
         out["within_nominal_budget"] = bool(budget_info["within_nominal_budget"])
         out["zero_uncounted_bits"] = bool(budget_info["zero_uncounted_bits"])
+    if executed_mode is not None:
+        out["executed_mode"] = str(executed_mode)
+    if actual_quant_path is not None:
+        out["actual_quant_path"] = str(actual_quant_path)
     return out
 
 
@@ -361,8 +371,14 @@ def run_seed_both_bitwidths(inst: dict[str, Any]) -> tuple[dict[str, Any], dict[
             "A5": _evaluate_arm("A5", w_a5, w_ref_white, w_a3, delta_w, x_b_test, x_t_test, proto_x, query_x, w_white, meta_a5["budget"]),
             "A6": _evaluate_arm("A6", w_a6, w_ref_white, w_a6_pre, delta_w, x_b_test, x_t_test, proto_x, query_x, w_white, meta_a6["budget"]),
             "A7": _evaluate_arm("A7", w_a7, w_ref_white, w_a3, delta_w, x_b_test, x_t_test, proto_x, query_x, w_white, meta_a7["budget"]),
-            "A8": _evaluate_arm("A8", w_a8, w_ref_white, w_a3, delta_w, x_b_test, x_t_test, proto_x, query_x, w_white, meta_a8["budget"]),
-            "A8_dual": _evaluate_arm("A8_dual", w_a8_dual, w_ref_white, w_a3, delta_w, x_b_test, x_t_test, proto_x, query_x, w_white, meta_a8d["budget"]),
+            "A8": _evaluate_arm(
+                "A8", w_a8, w_ref_white, w_a3, delta_w, x_b_test, x_t_test, proto_x, query_x, w_white, meta_a8["budget"],
+                executed_mode=DENSE_EXECUTED_MODE, actual_quant_path=DENSE_QUANT_PATH,
+            ),
+            "A8_dual": _evaluate_arm(
+                "A8_dual", w_a8_dual, w_ref_white, w_a3, delta_w, x_b_test, x_t_test, proto_x, query_x, w_white, meta_a8d["budget"],
+                executed_mode=DENSE_EXECUTED_MODE, actual_quant_path=DENSE_QUANT_PATH,
+            ),
         }
 
         coherence_rand = float(np.max(np.abs(q_rand)))
@@ -410,27 +426,38 @@ def run_seed_both_bitwidths(inst: dict[str, Any]) -> tuple[dict[str, Any], dict[
             "cert_a8dual_layer_cert": cert_a8d["cert"],
         }
 
-    # Live cal-only analytic rho* crossover gate for A8 & A8_dual (P1-9)
-    rho_a8 = compute_rho_star_decision(w_a3, w_a8_by_b[2], w_a8_by_b[3], x_b_cal)
-    rho_a8d = compute_rho_star_decision(w_a3, w_a8_dual_by_b[2], w_a8_dual_by_b[3], x_b_cal)
+    # Post-hoc cal-only analytic rho* diagnostic for fixed dense A8 & A8_dual (P1-1 / P1-9)
+    rho_a8 = format_rho_star_diagnostic_record(
+        compute_rho_star_decision(w_a3, w_a8_by_b[2], w_a8_by_b[3], x_b_cal),
+        executed_dense_mode=DENSE_EXECUTED_MODE,
+        actual_quant_path=DENSE_QUANT_PATH,
+    )
+    rho_a8d = format_rho_star_diagnostic_record(
+        compute_rho_star_decision(w_a3, w_a8_dual_by_b[2], w_a8_dual_by_b[3], x_b_cal),
+        executed_dense_mode=DENSE_EXECUTED_MODE,
+        actual_quant_path=DENSE_QUANT_PATH,
+    )
     rho_info = {"seed": int(inst["seed"]), "A8": rho_a8, "A8_dual": rho_a8d}
     return per_bit_res[2], per_bit_res[3], rho_info
 
 
 def _run_rho_star_crossover_sweep(inst: dict[str, Any]) -> list[dict[str, Any]]:
-    """Controlled Tier-1 sparsity sweep confirming analytic rho* switches accurately between prune+3b and full 2b."""
-    x_cal = inst["x_b_cal"]
+    """Dedicated actuated multi-block/MoE-style rho* crossover sub-experiment across tail energies."""
+    rng_mb = np.random.Generator(np.random.PCG64(int(inst["seed"]) + 777))
+    x_cal_mb = rng_mb.standard_normal((K_IN, N_CAL))
+    x_test_mb = rng_mb.standard_normal((K_IN, N_TEST))
     w_base = inst["w_base"]
-    # Calibrate 2b vs 3b distortion on cal
-    w_rot = rot_block16_right(w_base, HAD163_F64)
-    g_cal = (x_cal @ x_cal.T) / float(x_cal.shape[1])
-    h_had, gains_had = compute_actgram_block16_gains(rot_block16_gram(g_cal, HAD163_F64), damp_frac=DAMP_FRAC)
-    w_q2 = unrot_block16_right(quantize_matrix_feistel_viterbi(w_rot, 2, h_mat=h_had, block_gains=gains_had)[0], HAD163_F64)
-    w_q3 = unrot_block16_right(quantize_matrix_feistel_viterbi(w_rot, 3, h_mat=h_had, block_gains=gains_had)[0], HAD163_F64)
     rows: list[dict[str, Any]] = []
     for tail_e in (0.002, 0.01, 0.05, 0.15, 0.35):
-        dec = compute_rho_star_decision(w_base, w_q2, w_q3, x_cal, tail_frac_energy=tail_e)
-        rows.append(dec)
+        rows.append(
+            run_actuated_rho_star_multiblock_point(
+                w_base=w_base,
+                x_cal=x_cal_mb,
+                x_test=x_test_mb,
+                tail_frac_target=tail_e,
+                damp_frac=DAMP_FRAC,
+            )
+        )
     return rows
 
 
@@ -621,6 +648,10 @@ def run_tier1_lab() -> dict[str, Any]:
             "a7_operator": "Had.16.3 + Identity-Gram ActGram-EF (G = I) + Feistel",
             "a5_q_rand_accounting": "seeded_prng_64b_per_layer_counted (dense_fp16_equiv=4096b, O(d^2) vs O(d log d) Had.16.3)",
             "cert_mode": "apriori_split_conformal_cal_only_zero_eval_peeking_zero_ulp_pad",
+            "a8_executed_dense_mode": DENSE_EXECUTED_MODE,
+            "a8_actual_quant_path": DENSE_QUANT_PATH,
+            "rho_star_main_arm_role": "post_hoc_cal_only_diagnostic_with_executed_dense_mode_full_quant_feistel",
+            "rho_star_actuated_subexperiment": "5_point_multiblock_crossover_with_counted_block_mask",
         },
         "all_budgets_within_nominal": kg1_ok,
         "cert_total_layers": len(all_certs_a8),

@@ -1,18 +1,18 @@
 # Engine Receipt: `EXP-PC-WSC-V1` (V1 Honest Closure + Amendment `V1.1` `A8_dual` Remediation)
 
 - **Study Directory:** `$HOME/Projects/expedition/studies/pc-wsc-v1/`
-- **Triggering Audit:** `AUDIT-PCWSC-V1-DEC05` (`$HOME/Projects/expedition/verification/reports/AUDIT_PCWSC_V1_DEC05.md`, `#7023`, `HOLD: P0=1 | P1=12 | P2=8`)
-- **Closure Status:** **`P0: 1/1 CLOSED | P1: 12/12 CLOSED`** (+ `P2-7`, `P2-8`, manifest-to-Lean byte parity, hardened Lean/Pure-Q AST)
+- **Triggering Audits:** `AUDIT-PCWSC-V1-DEC05` (`$HOME/Projects/expedition/verification/reports/AUDIT_PCWSC_V1_DEC05.md`, `#7023`, `HOLD: P0=1 | P1=12 | P2=8`) & `AUDIT-COUNCIL-PCWSC-V1-R2-DEC06` (`$HOME/Projects/expedition/verification/reports/AUDIT_PCWSC_V1_R2_DEC06.md`, `#7048`, `FIX_REQUIRED: P0=0 | P1=2 | P2=6`)
+- **Closure Status:** **`P0: 1/1 CLOSED | P1: 12/12 + R2 P1-1/P1-2 CLOSED`** (`0` GPU/SmolLM2 re-runs, `0` `.lean` edits, `+ R5-M25 rho*` mode-consistency mutant, `P1-2` R1/R2 baseline provenance)
 - **Overall Verdict:** **`STAGE1_PARTIAL_FRAGILE`** (`H4` zero-Claude, `$0` spend, Law-4 novelty tag `N0`, `axiom_verification_mode=live_lean_fresh`)
 - **Preregistration Locks (Reconciled, `P1-6`):**
   - Locked V1 study JSON (UNMODIFIED): `prereg_pcwsc_v1.json` = `62445098269fa7625fc5493bf1abca6a0ee46817352afc027af4783d080c9d19`
   - Repo-sanitized V1 JSON (`Moissanite-Labs/pc-wsc`, internal expedition IDs stripped): `1a9650278a508cd1bf796e25a3eec109be966735f2eeabf3be43fc1045d94312`
-  - V1.1 Amendment JSON (`prereg_amendment_v1_1.json`): `1ed54bd8dabece74ee151de8b616a5e19f1686a0f1386db4d7e874121dae4cad`
-  - V1.1 Amendment MD (`PREREG_AMENDMENT_V1_1.md`): `959e5ecf2670f043b35ca275d3957bdac5cb2995674655f933bc86d5e18fe343`
-- **Verdict Payload SHA-256:** `3ebfa8b541c29c7d6460b30c170e74c02e695e0c5bee55097495ae584977238f`
+  - V1.1 Amendment JSON (`prereg_amendment_v1_1.json`, UNMODIFIED): `1ed54bd8dabece74ee151de8b616a5e19f1686a0f1386db4d7e874121dae4cad`
+  - V1.1 Amendment MD (`PREREG_AMENDMENT_V1_1.md`): `70e579070cba9c55b082efa65d5cc372afe5a8194af59403c30391eeec1ecb1f`
+- **Verdict Payload SHA-256:** `03562079f30d4d29d238625378318366f1492c00a4b9ca05f73e211330ffee08`
 - **Core Output File SHA-256s:**
-  - `STAGE1_VERDICT.json`: `64dc5dfb64260fdfeace257df4c05f8c146397714b6c7dde6031511ae29b8954`
-  - `STAGE1_REPORT.md`: `5cf9938a5247f595cbb950a1206298c96c5498c37dd9f8d2c14292e2ad9e47cb`
+  - `STAGE1_VERDICT.json`: `c1648a25a4edd3fcc37a7d62e0a665462291be5382f7d1ffdb45b81ffc136839`
+  - `STAGE1_REPORT.md`: `e630557bc6dc0e3acb93b0592d66331f3543a193c9072421d3f4bbf9d6cc70bb`
 
 ## 1. Honest `P0-1` & `V1.1` (`A8_dual`) Hypothesis Verdicts
 
@@ -29,11 +29,11 @@
 - **Lean Library (`lean/PCWSCCompositionCert.lean`):** **`233/233`** public theorems (+16 new: Target-Cannibalization Obstruction, Dual-Gram Joint-Protection, Dual-Gram Schur reduction, and `nonEmptyBands` `P2-8`), **`100%` literal `[]` axioms**, `lake build 0w`, `leanchecker --fresh` `RC=0` on `PCWSCCompositionCert` & `VerifyAxioms`.
 - **Emitted Real-Model Certificate (`artifacts/smollm2_360m_cert.lean`):** **`42/42`** public theorems certifying all `32` real `SmolLM2-360M` layer-bitwidth-arm certificates (`16` `A8` + `16` `A8_dual`), **`100%` literal `[]` axioms**, `leanchecker --fresh` `RC=0` on both cert & verify module, **exact manifest-to-Lean byte parity verified** (total **`275/275` literal `[]`**, **`4/4` `leanchecker --fresh RC=0`**).
 - **Exact-$\mathbb{Q}$ Oracle (`pcwsc_oracle.py`):** Pure-$\mathbb{Q}$ decimal parser (rejects `1e999`, `1e-999`, `-0.0`), Target-Cannibalization (`0/1` benign vs `144/1` Dual-Gram) & Schur (`224/1 -> 96/1`) exact witnesses, hardened AST audit; `3x -I` bit-exact (`037c2560c9ec1d6e65d58c653225bfc754a07633a12190a7f0536089afb71fdb`, `0 B` stderr).
-- **C11 Micro-Kernel (`c11/pcwsc_kernel.c`):** Added runtime dimension guards; `-std=c11 -O2 -Wall -Wextra -Werror -pedantic-errors` (`overhead=0.980143`, `checksum=4.463620`) & ASan+UBSan (`-fsanitize=address,undefined -fno-sanitize-recover=all`, `overhead=1.075898`, `checksum=4.463620`) both `RC=0`, `0 B` stderr, `ELF=0`.
+- **C11 Micro-Kernel (`c11/pcwsc_kernel.c`):** Added runtime dimension guards; `-std=c11 -O2 -Wall -Wextra -Werror -pedantic-errors` (`overhead=1.028066`, `checksum=4.463620`) & ASan+UBSan (`-fsanitize=address,undefined -fno-sanitize-recover=all`, `overhead=1.017419`, `checksum=4.463620`) both `RC=0`, `0 B` stderr, `ELF=0`.
 
 ## 3. Tier 1 (`N_cal=8K`) & RSS-Bounded Tier 2a (`SmolLM2-360M`)
 
-- **Tier 1 (`artifacts/tier1_results.json`):** `12` seeds, `N_cal_fit=512 = 8K` (`wishart_8k_satisfied=True`) + `N_cal_val=128` + `N_test=192`, all `13` arms (`A0..A3`, `A2_rtn`, `A2_feistel`, `A4`, `A4_feistel`, `A5` [`+64b` counted `73/32 > 9/4`], `A6`, `A7` [`G=I`], `A8`, `A8_dual`), live cal-only `rho*` + `5`-pt sweep, `48/48` a-priori certs serialized & re-verified (`A8 24/24` med `1.809x` max `2.071x`; `A8_dual 24/24` med `1.585x` max `1.848x`).
+- **Tier 1 (`artifacts/tier1_results.json`):** `12` seeds, `N_cal_fit=512 = 8K` (`wishart_8k_satisfied=True`) + `N_cal_val=128` + `N_test=192`, all `13` arms (`A0..A3`, `A2_rtn`, `A2_feistel`, `A4`, `A4_feistel`, `A5` [`+64b` counted `73/32 > 9/4`], `A6`, `A7` [`G=I`], `A8`, `A8_dual`), post-hoc cal-only `rho*` diagnostic (`24/24` `diagnostic_rho_star_recommendation=prune_plus_hi` vs `executed_dense_mode=full_quant_feistel`, `actual_quant_path=had163_actgram_ef_feistel_dense`) + genuine `5`-pt actuated multi-block crossover (`3/5` `prune_plus_hi` at `29/16 <= 9/4` bpw, `2/5` `full_quant_feistel` at `9/4` bpw, `executed_mode == selected_branch`, `5/5` beating rejected branch on out-of-sample `X_test`), `48/48` a-priori certs serialized & re-verified (`A8 24/24` med `1.809x` max `2.071x`; `A8_dual 24/24` med `1.585x` max `1.848x`).
 - **Tier 2a (`artifacts/tier2a_smollm2_results.json`):** Offline `HuggingFaceTB/SmolLM2-360M` (`HF_HUB_OFFLINE=1`, `local_files_only=True`, `bfloat16` native streaming + `MALLOC_ARENA_MAX=2` + `host_resource_guard.py --exec --min-mem-gib 4 --timeout-seconds 300`): **`wall=175.2s`, `peak_rss=2396.1 MiB` (`2.34 GiB < 2.50 GiB`, `P1-7` CLOSED)**. Split-conformal `12` cal_fit + `4` cal_val disjoint from `12` eval (`0` overlap); `32/32` a-priori certs serialized & cross-checked against `per_layer_benign_mse` (`A8 16/16` med `1.383x` max `2.502x`; `A8_dual 16/16` med `1.638x` max `2.687x`).
   - `A0`: `PPL=75.643`, `PR=7.66->40.61`, `Margin@10=+0.247->+0.732`; `A3`: `PPL=75.855`, `tgt=+0.0651`.
   - `2-bit` (`2.01270 bpw`, `A5=2.01278`): `A2_rtn=176.088`, `A2_f=102.198`, `A4=179.754` (`KL=0.6165`, `MSE=2127.18`, `tgt=+0.2784`), `A4_f=96.976`, `A7=85.097` (`KL=0.0816`, `MSE=425.75`), `A8=78.437` (`KL=0.0452`, `MSE=425.24`, `tgt=+0.1055`), **`A8_dual=78.810`** (`KL=0.0566`, `MSE=383.65`, `tgt=+0.0816`).
@@ -48,14 +48,16 @@
 - `P1-5`: `A5` `64b`/layer PRNG seed explicitly counted (`uncounted_bits=0`, `A8 == A8_dual <= nom < A5`, `R5-M18`).
 - `P1-6`: Both V1 lock hashes reconciled (`62445098...` unmodified vs `1a965027...` repo-sanitized) + V1.1 lock hash.
 - `P1-7`: Streaming `bfloat16` + `MALLOC_ARENA_MAX=2` -> `2396.1 MiB < 2560 MiB` (`2.5 GiB`), gated in `pcwsc_verify.py` (`R5-M19`).
-- `P1-8`/`P1-9`/`P1-10`: Exact whitening operator disclosed per tier; live cal-only `rho*` gate integrated in Tier 1 (+ 5-pt sweep) & Tier 2a; `N_cal=512=8K` in Tier 1 & sub-Wishart `N_cal/K` + `damp_frac=0.05` disclosed in Tier 2a.
+- `P1-8`/`P1-9`/`P1-10` (+ **R2 `P1-1` CLOSED**): Exact whitening operator disclosed per tier; main dense arms (`A8`, `A8_dual`) explicitly log `executed_dense_mode=full_quant_feistel` (`actual_quant_path=had163_actgram_ef_feistel_dense`) alongside post-hoc cal-only `diagnostic_rho_star_recommendation` (Tier 1 `24/24` `prune_plus_hi`, Tier 2a `16/16` `full_quant_feistel` matching executed dense mode across `8` layers), plus dedicated `5`-pt Tier-1 actuated multi-block crossover (`executed_mode == selected_branch`, `5/5` winning out-of-sample) enforced fail-closed in `pcwsc_verify.py` (`RHO_STAR_MODE_MISMATCH` / `R5-M25`); `N_cal=512=8K` in Tier 1 & sub-Wishart `N_cal/K` + `damp_frac=0.05` disclosed in Tier 2a.
+- **R2 `P1-2` CLOSED:** `PREREG_AMENDMENT_V1_1.md:27-31`, `STAGE1_VERDICT.json`, and `STAGE1_REPORT.md` carry explicit provenance distinguishing the `2026-12-06T06:15Z` R1 pre-fix baseline (`0.4058 / 0.6204`, `0.5554 / 0.6344`, `+0.1757 / +0.3337`, `174.253 / 79.530` at `N_CAL=192` / R1 Tier-2a split) from the R2 post-`P1-7`/`P1-10` V1 re-run (`0.4048 / 0.6176`, `0.5471 / 0.6339`, `+0.1055 / +0.2784`, `179.754 / 78.437`).
 - `P1-11`: All `48/48` Tier-1 + `32/32` Tier-2a certs exact-$\mathbb{Q}$ re-verified; raw bit-budget recomputation; manifest `emp_drift_f` cross-checked vs `per_layer_benign_mse` (`R5-M20`); emitted Lean byte parity verified (`R5-M22`).
 - `P1-12`: Strictly a-priori split-conformal cal-only `BandCert` (`eval_peeking=False`, `ulp_padding_applied=False`, `R5-M21`); `KG-4` enforced & reported at BOTH `2b` & `3b`.
 
 ## 5. Verification, `3x -I` Determinism, R5 & Hygiene (`KG-6`)
 
-- **Unit & R5 Controls (`test_pcwsc.py`):** `9/9` UT + **`24/24`** domain-valid R5 mutants (`EXPECTED_R5_MUTANTS = 24`) killed across `3x -I` (`-I -B`, `-I -O -B`, `-I -B -W error`).
-- **`3x -I` Live `--check` (`pcwsc_verify.py`):** `-I -B`, `-I -O -B`, `-I -B -W error` all `RC=0`, **`0 B` stderr**, bit-exact stdout SHA-256 `7daba8fe2f2b3b8537f13eb9db058b18e3c4960d6cb2b632173680c23e900c1b`.
+- **Unit & R5 Controls (`test_pcwsc.py`):** `9/9` UT + **`25/25`** domain-valid R5 mutants (`EXPECTED_R5_MUTANTS = 25`, adding `R5-M25` `RHO_STAR_MODE_MISMATCH`) killed across `3x -I` (`-I -B`, `-I -O -B`, `-I -B -W error`).
+- **`3x -I` Live `--check` (`pcwsc_verify.py`):** `-I -B`, `-I -O -B`, `-I -B -W error` in isolated `/tmp` copy all `RC=0`, **`0 B` stderr**, bit-exact stdout SHA-256 `355f6d786978b69428354bbe3aadf0ef4272993231971c638a2c9240d581e4bf` (`275/275 []`, `4/4 leanchecker --fresh RC=0`, `byte_parity=True`).
+- **`3x -I` Oracle (`pcwsc_oracle.py`):** `-I -B`, `-I -O -B`, `-I -B -W error` all `RC=0`, **`0 B` stderr**, bit-exact stdout SHA-256 `037c2560c9ec1d6e65d58c653225bfc754a07633a12190a7f0536089afb71fdb`.
 - **Audit-Check & Hygiene:** `aletheia audit-check /studies/pc-wsc-v1 --lean-audit --allow-project-import PCWSCCompositionCert --safety-scan --include-host-hygiene --strict-ancestors --strict-unseeded` **`PASS`** (`26/26` files, `8` py, `8` json, `3` Lean `0` findings / `0` notices, `PYCACHE=0`, `0 .lake/`, `ELF=0`, `WEIGHTS=0`, `0` host-path leaks).
 
 ## 6. Complete 26-File Study SHA-256 Inventory
@@ -63,13 +65,13 @@
 | File (relative to `studies/pc-wsc-v1/`) | SHA-256 |
 |---|---|
 | `ISSUE_PCWSC_V1.md` | `78c908b964bdeccf82e472a42d3f6b926ec5b2155447e7285b1e754966e7ffa7` |
-| `PREREG_AMENDMENT_V1_1.md` | `959e5ecf2670f043b35ca275d3957bdac5cb2995674655f933bc86d5e18fe343` |
+| `PREREG_AMENDMENT_V1_1.md` | `70e579070cba9c55b082efa65d5cc372afe5a8194af59403c30391eeec1ecb1f` |
 | `PREREG_PCWSC_V1.md` | `fcb3d341ddaf8770b77b8bd0cc3eea56a2852af70b9038d8791d557c2a0ce983` |
-| `STAGE1_REPORT.md` | `5cf9938a5247f595cbb950a1206298c96c5498c37dd9f8d2c14292e2ad9e47cb` |
-| `STAGE1_VERDICT.json` | `64dc5dfb64260fdfeace257df4c05f8c146397714b6c7dde6031511ae29b8954` |
+| `STAGE1_REPORT.md` | `e630557bc6dc0e3acb93b0592d66331f3543a193c9072421d3f4bbf9d6cc70bb` |
+| `STAGE1_VERDICT.json` | `c1648a25a4edd3fcc37a7d62e0a665462291be5382f7d1ffdb45b81ffc136839` |
 | `artifacts/smollm2_360m_cert.lean` | `adc1d28a2744d17e032ea08a358d6eb8cae3b1c9c8962946af18dad090827f23` |
 | `artifacts/smollm2_360m_manifest.json` | `fce5ddf7f825343d8b68b4f6b35660de5d11599ba20066988827a0ba0e440dc1` |
-| `artifacts/tier1_results.json` | `f2631b60cbc476bd9dc62f1c747921a9c6c905c6e3d5a398e1326dbf9e371990` |
+| `artifacts/tier1_results.json` | `38d3fbab98c02e9257a88585c612f11b7e24233bebf0a48b861a48727d1924e7` |
 | `artifacts/tier2a_smollm2_results.json` | `c90fad0e93fa17d7ee8071d7450d9ad7f58eafcbde325e113d8145f43294c9c3` |
 | `c11/pcwsc_kernel.c` | `6c6c6e47c1bc310f80264c2fb9bdf8fba45e7d7fc27fde815e57db602356d135` |
 | `interposition_turn0.json` | `f2ed154de282a8a7f8a576c4f81a2a1065dabf57e60ff2a87cf264fdc0d95030` |
@@ -80,11 +82,11 @@
 | `lean/lean-toolchain` | `582a63f8f9c5128067b688778c1051cf1464c3ca9d57b9325025c051c29b774a` |
 | `pcwsc_cert_emitter.py` | `e392e6eaf809c35759cf2edcff561c189ebdec11418e59cabca2d893e64193ac` |
 | `pcwsc_cli.py` | `6ec0dcdd33fa5a584f3b006ee6b0540a404f18d9dc2cbd61cb838a3c45a9c54b` |
-| `pcwsc_compiler.py` | `c15254884101e2069c842493d58f4d9af589bacf385e6140c45f728de1e72918` |
-| `pcwsc_lab.py` | `3d71fe7eb836d4de23d69fd171a2426cc6dade65b182dd395b9f2e6ba8e6acd7` |
+| `pcwsc_compiler.py` | `bca496c20b3a45c63c6ce752dced28ab8a5d2c9d961e0cbc656c998b4c3e428b` |
+| `pcwsc_lab.py` | `cfda465a2f19d74227c2bfc5b788a65f04e431be624f876c30f92ddac2af0710` |
 | `pcwsc_oracle.py` | `0e09590a2427be8206d4013eab0113523698d49c0109b0eba85435305443d78d` |
-| `pcwsc_real_model.py` | `d233bc6b3adf6ef32a67ed884b92ac91c9874e50bc84badaf859f1c4858e49bf` |
-| `pcwsc_verify.py` | `86ab9e76364f37197e1f637cf308611247847ceff2a627cd4912d321bd60c7e5` |
+| `pcwsc_real_model.py` | `8d147290eee057d9a8782ac14d737fe551330871c3819b509c2a1e1692f468a4` |
+| `pcwsc_verify.py` | `3f3fef5de4d012ae32c0dc89a0a135585abe945f9bc79700865fcdc5d36500ef` |
 | `prereg_amendment_v1_1.json` | `1ed54bd8dabece74ee151de8b616a5e19f1686a0f1386db4d7e874121dae4cad` |
 | `prereg_pcwsc_v1.json` | `62445098269fa7625fc5493bf1abca6a0ee46817352afc027af4783d080c9d19` |
-| `test_pcwsc.py` | `c8a3df5faa4840592b7156474d38f636e26bac5ebf0e18b6238d1f0387d18902` |
+| `test_pcwsc.py` | `44e6e21e826e4e4eae3c198db78028396628a98ec2cd9938c453935e83603b9f` |

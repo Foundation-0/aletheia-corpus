@@ -40,13 +40,23 @@ from typing import Any
 
 SCHEMA_CHECK = "aletheia.host_resource_guard.check.v1"
 SCHEMA_EXEC = "aletheia.host_resource_guard.exec.v1"
+SCHEMA_STATUS = "aletheia.host_resource_guard.status.v1"
 SCHEMA_SELF_TEST = "aletheia.host_resource_guard.self_test.v1"
 
 DEFAULT_MIN_MEM_GIB = 12.0
 DEFAULT_MAX_GPU_MIB = 300.0
 DEFAULT_MAX_PSI_AVG10 = 25.0
 DEFAULT_WAIT_SECONDS = 0
+BACKPRESSURE_MEM_GIB = 8.0
+BACKPRESSURE_LOAD_1M = 12.0
+MAX_POOL_SLOTS_CAP = 8
 _KIB_PER_GIB = 1024 * 1024
+
+POOL_SPECS: dict[str, dict[str, Any]] = {
+    "heavy": {"max_slots": 1, "default_min_mem_gib": DEFAULT_MIN_MEM_GIB, "default_skip_proc_scan": False},
+    "lean": {"max_slots": 2, "default_min_mem_gib": 2.0, "default_skip_proc_scan": True},
+    "ext-cli": {"max_slots": 3, "default_min_mem_gib": 1.0, "default_skip_proc_scan": True},
+}
 
 _HEAVY_CMD_PATTERNS = (
     "from_pretrained",
@@ -104,10 +114,37 @@ def _require_nonneg_int(val: Any, name: str) -> int:
     return val
 
 
-def default_lock_path() -> Path:
+def default_lock_dir() -> Path:
+    """Return canonical lock directory (`$XDG_CACHE_HOME/aletheia-locks` or `~/.cache/aletheia-locks`)."""
     xdg = os.environ.get("XDG_CACHE_HOME", "").strip()
     base = Path(xdg) if xdg else (Path.home() / ".cache")
-    return base / "aletheia-locks" / "heavy_model_loader.lock"
+    return base / "aletheia-locks"
+
+
+def default_lock_path() -> Path:
+    return default_lock_dir() / "heavy_model_loader.lock"
+
+
+def pool_slot_paths(
+    pool_name: str,
+    *,
+    max_slots: int | None = None,
+    lock_file: Path | None = None,
+    lock_dir: Path | None = None,
+) -> list[Path]:
+    """Resolve slot lockfiles for an Erlang/OTP `poolboy` resource pool."""
+    _require(pool_name in POOL_SPECS, "INVALID_ARGUMENT", f"unknown pool {pool_name!r}")
+    spec_slots = int(POOL_SPECS[pool_name]["max_slots"])
+    slots = spec_slots if max_slots is None else _require_nonneg_int(max_slots, "pool_slots")
+    _require(1 <= slots <= MAX_POOL_SLOTS_CAP, "INVALID_ARGUMENT", f"pool_slots must be in 1..{MAX_POOL_SLOTS_CAP}")
+    if lock_file is not None:
+        _require(slots == 1, "INVALID_CLI_ARGS", "--lock-file cannot be combined with multi-slot pool")
+        return [lock_file]
+    eff_dir = default_lock_dir() if lock_dir is None else lock_dir
+    if pool_name == "heavy" and slots == 1:
+        return [eff_dir / "heavy_model_loader.lock"]
+    safe_pool = pool_name.replace("-", "_")
+    return [eff_dir / f"pool_{safe_pool}_slot_{idx}_of_{slots}.lock" for idx in range(slots)]
 
 
 def _open_parent_dir_nofollow(parent: Path, label: str, *, create_dirs: bool = False) -> int:
@@ -407,8 +444,12 @@ def _default_gpu_probe() -> tuple[float, list[str]]:
     return used_mib, apps
 
 
-def _acquire_exclusive_lock(lock_path: Path, *, wait_seconds: int = 0) -> tuple[int, str]:
-    """Open lock_path fail-closed (`O_NOFOLLOW`, `0o600`, `st_nlink==1`) and acquire `LOCK_EX`."""
+def _try_open_and_lock(
+    lock_path: Path,
+    *,
+    meta_extra: dict[str, Any] | None = None,
+) -> tuple[int | None, str]:
+    """Attempt non-blocking exclusive flock on a verified regular non-symlink lockfile."""
     parts = lock_path.parts
     _require(bool(parts), "INVALID_PATH", "lock_path is empty")
     leaf = parts[-1]
@@ -429,26 +470,21 @@ def _acquire_exclusive_lock(lock_path: Path, *, wait_seconds: int = 0) -> tuple[
         _require(st.st_nlink == 1, "HARDLINK_REFUSED", f"hardlink lockfile refused (st_nlink={st.st_nlink}): {lock_path}")
         os.fchmod(lock_fd, 0o600)
 
-        deadline = time.monotonic() + float(wait_seconds)
-        while True:
+        try:
+            fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            holder = ""
             try:
-                fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                break
-            except BlockingIOError:
-                if time.monotonic() >= deadline:
-                    holder = ""
-                    try:
-                        os.lseek(lock_fd, 0, os.SEEK_SET)
-                        holder = os.read(lock_fd, 512).decode("utf-8", errors="replace").strip()
-                    except OSError:
-                        holder = ""
-                    msg = f"heavy_model_loader lock held: {lock_path}"
-                    if holder:
-                        msg += f" ({holder})"
-                    raise HostResourceGuardError("LOADER_LOCK_HELD", msg) from None
-                time.sleep(0.5)
+                os.lseek(lock_fd, 0, os.SEEK_SET)
+                holder = os.read(lock_fd, 512).decode("utf-8", errors="replace").strip()
+            except OSError:
+                holder = ""
+            return None, holder
 
-        meta = json.dumps({"pid": os.getpid(), "lock_path": str(lock_path)}, sort_keys=True) + "\n"
+        payload: dict[str, Any] = {"pid": os.getpid(), "lock_path": str(lock_path)}
+        if meta_extra:
+            payload.update(meta_extra)
+        meta = json.dumps(payload, sort_keys=True) + "\n"
         os.lseek(lock_fd, 0, os.SEEK_SET)
         os.ftruncate(lock_fd, 0)
         os.write(lock_fd, meta.encode("utf-8"))
@@ -466,6 +502,134 @@ def _acquire_exclusive_lock(lock_path: Path, *, wait_seconds: int = 0) -> tuple[
             os.close(parent_fd)
         except OSError:
             pass
+
+
+def _acquire_exclusive_lock(lock_path: Path, *, wait_seconds: int = 0) -> tuple[int, str]:
+    """Open lock_path fail-closed (`O_NOFOLLOW`, `0o600`, `st_nlink==1`) and acquire `LOCK_EX`."""
+    fd, meta, _slot_idx, _chosen = _acquire_pool_slot([lock_path], pool_name="heavy", wait_seconds=wait_seconds)
+    return fd, meta
+
+
+def _acquire_pool_slot(
+    slot_paths: list[Path],
+    *,
+    pool_name: str,
+    wait_seconds: int = 0,
+) -> tuple[int, str, int, Path]:
+    """Acquire one free slot from `slot_paths` under bounded wait; fail closed on contention."""
+    _require(bool(slot_paths), "INVALID_ARGUMENT", "slot_paths must be non-empty")
+    wait_s = _require_nonneg_int(wait_seconds, "wait_seconds")
+    deadline = time.monotonic() + float(wait_s)
+    total_slots = len(slot_paths)
+    while True:
+        holders: list[str] = []
+        for idx, slot_path in enumerate(slot_paths):
+            extra = {"pool": pool_name, "slot": idx, "max_slots": total_slots}
+            lock_fd, info = _try_open_and_lock(slot_path, meta_extra=extra)
+            if lock_fd is not None:
+                return lock_fd, info, idx, slot_path
+            holders.append(f"slot{idx}={info or 'busy'}")
+        if time.monotonic() >= deadline:
+            if total_slots == 1 and pool_name == "heavy":
+                detail = f" ({holders[0]})" if holders else ""
+                raise HostResourceGuardError("LOADER_LOCK_HELD", f"heavy_model_loader lock held: {slot_paths[0]}{detail}")
+            raise HostResourceGuardError(
+                "POOL_FULL",
+                f"pool {pool_name!r} exhausted ({total_slots}/{total_slots} slots held): {', '.join(holders)}",
+            )
+        time.sleep(0.25)
+
+
+def _probe_slot_occupancy(lock_path: Path) -> dict[str, Any]:
+    """Probe whether an existing slot lockfile is currently flock-held without modifying it."""
+    parts = lock_path.parts
+    _require(bool(parts), "INVALID_PATH", "lock_path is empty")
+    leaf = parts[-1]
+    _require(leaf not in ("", ".", ".."), "INVALID_PATH", f"invalid lock_path leaf: {lock_path}")
+    try:
+        parent_fd = _open_parent_dir_nofollow(lock_path.parent, "lock_dir", create_dirs=False)
+    except HostResourceGuardError as exc:
+        if exc.code == "DIR_NOT_FOUND":
+            return {"lock_path": str(lock_path), "occupied": False, "holder": ""}
+        raise
+    lock_fd = -1
+    try:
+        try:
+            lock_fd = os.open(leaf, os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent_fd)
+        except FileNotFoundError:
+            return {"lock_path": str(lock_path), "occupied": False, "holder": ""}
+        except OSError as exc:
+            if exc.errno == _errno.ELOOP:
+                raise HostResourceGuardError("SYMLINK_REFUSED", f"lockfile symlink refused: {lock_path}") from None
+            raise HostResourceGuardError("IO_ERROR", f"lockfile probe failed ({exc.strerror or exc}): {lock_path}") from None
+        st = os.fstat(lock_fd)
+        _require(stat.S_ISREG(st.st_mode), "NOT_REGULAR_FILE", f"lockfile must be regular file: {lock_path}")
+        _require(st.st_nlink == 1, "HARDLINK_REFUSED", f"hardlink lockfile refused (st_nlink={st.st_nlink}): {lock_path}")
+        try:
+            fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            holder = ""
+            try:
+                os.lseek(lock_fd, 0, os.SEEK_SET)
+                holder = os.read(lock_fd, 512).decode("utf-8", errors="replace").strip()
+            except OSError:
+                holder = ""
+            return {"lock_path": str(lock_path), "occupied": True, "holder": holder}
+        try:
+            fcntl.flock(lock_fd, fcntl.LOCK_UN)
+        except OSError:
+            pass
+        return {"lock_path": str(lock_path), "occupied": False, "holder": ""}
+    finally:
+        if lock_fd >= 0:
+            try:
+                os.close(lock_fd)
+            except OSError:
+                pass
+        try:
+            os.close(parent_fd)
+        except OSError:
+            pass
+
+
+def get_host_pool_status(
+    *,
+    lock_dir: Path | None = None,
+    meminfo_path: Path | None = None,
+    psi_path: Path | None = None,
+) -> dict[str, Any]:
+    """Read-only host RAM/PSI/loadavg and Erlang/OTP pool slot occupancy status."""
+    mem = read_meminfo(meminfo_path)
+    psi_avg10 = read_memory_psi_avg10(psi_path)
+    try:
+        load_1m = round(float(os.getloadavg()[0]), 2)
+    except OSError:
+        load_1m = 0.0
+    mem_avail_gib = round(mem["mem_available_kib"] / float(_KIB_PER_GIB), 3)
+    mem_total_gib = round(mem["mem_total_kib"] / float(_KIB_PER_GIB), 3)
+    pools: dict[str, Any] = {}
+    for pname, spec in POOL_SPECS.items():
+        paths = pool_slot_paths(pname, max_slots=int(spec["max_slots"]), lock_dir=lock_dir)
+        slots = [_probe_slot_occupancy(p) for p in paths]
+        occupied = sum(1 for row in slots if row["occupied"])
+        pools[pname] = {
+            "max_slots": len(slots),
+            "occupied_slots": occupied,
+            "free_slots": len(slots) - occupied,
+            "slots": slots,
+        }
+    return {
+        "schema": SCHEMA_STATUS,
+        "passed": True,
+        "mem_available_kib": mem["mem_available_kib"],
+        "mem_available_gib": mem_avail_gib,
+        "mem_total_gib": mem_total_gib,
+        "swap_free_kib": mem["swap_free_kib"],
+        "psi_memory_some_avg10": psi_avg10,
+        "loadavg_1m": load_1m,
+        "backpressure": bool(mem_avail_gib < BACKPRESSURE_MEM_GIB or load_1m > BACKPRESSURE_LOAD_1M),
+        "pools": pools,
+    }
 
 
 def _release_lock(lock_fd: int) -> None:
@@ -493,6 +657,9 @@ def evaluate_host_resources(
     max_gpu_mib: float = DEFAULT_MAX_GPU_MIB,
     max_psi_avg10: float = DEFAULT_MAX_PSI_AVG10,
     lock_path: Path | None = None,
+    lock_dir: Path | None = None,
+    pool_name: str = "heavy",
+    pool_slots: int | None = None,
     wait_seconds: int = DEFAULT_WAIT_SECONDS,
     meminfo_path: Path | None = None,
     psi_path: Path | None = None,
@@ -502,14 +669,18 @@ def evaluate_host_resources(
     gpu_probe: Any = None,
     hold_lock: bool = False,
 ) -> tuple[dict[str, Any], int | None]:
-    """Validate lock, host CPU RAM, memory PSI, competing processes, and optional GPU idle."""
+    """Validate pool slot lock, host CPU RAM, memory PSI, competing processes, and optional GPU idle."""
     min_mem = _require_pos_number(min_mem_gib, "min_mem_gib")
     max_gpu = _require_pos_number(max_gpu_mib, "max_gpu_mib")
     max_psi = _require_pos_number(max_psi_avg10, "max_psi_avg10")
     wait_s = _require_nonneg_int(wait_seconds, "wait_seconds")
 
-    eff_lock = default_lock_path() if lock_path is None else lock_path
-    lock_fd, holder_meta = _acquire_exclusive_lock(eff_lock, wait_seconds=wait_s)
+    slot_paths = pool_slot_paths(pool_name, max_slots=pool_slots, lock_file=lock_path, lock_dir=lock_dir)
+    lock_fd, holder_meta, slot_idx, chosen_lock = _acquire_pool_slot(
+        slot_paths,
+        pool_name=pool_name,
+        wait_seconds=wait_s,
+    )
     try:
         mem = read_meminfo(meminfo_path)
         req_kib = int(min_mem * float(_KIB_PER_GIB))
@@ -561,7 +732,10 @@ def evaluate_host_resources(
         report = {
             "schema": SCHEMA_CHECK,
             "passed": True,
-            "lock_path": str(eff_lock),
+            "pool": pool_name,
+            "pool_slot": slot_idx,
+            "pool_max_slots": len(slot_paths),
+            "lock_path": str(chosen_lock),
             "lock_acquired": True,
             "holder": holder_meta,
             "min_mem_gib": min_mem,
@@ -584,16 +758,35 @@ def evaluate_host_resources(
             _release_lock(lock_fd)
 
 
+def _default_cpu_threads() -> str:
+    """Return physical-core-aligned BLAS/OMP thread count to avoid PyTorch/OpenBLAS oversubscription."""
+    cpus = os.cpu_count() or 8
+    return str(max(1, min(8, cpus // 2 or 4)))
+
+
 def _build_exec_child_env(
     base_env: Any,
     *,
     lock_path: str,
     require_gpu_idle: bool,
+    pool_name: str = "heavy",
+    pool_slot: int = 0,
 ) -> dict[str, str]:
-    """Build guarded subprocess env, defaulting CUDA expandable segments when GPU-guarded."""
+    """Build guarded subprocess env, defaulting BLAS/OMP thread caps, pool tags, and CUDA expandable segments."""
     child_env = dict(base_env)
     child_env["ALETHEIA_RESOURCE_GUARD_ACTIVE"] = "1"
     child_env["ALETHEIA_RESOURCE_GUARD_LOCK"] = lock_path
+    child_env["ALETHEIA_POOL_NAME"] = pool_name
+    child_env["ALETHEIA_POOL_SLOT"] = str(pool_slot)
+    default_threads = _default_cpu_threads()
+    for var in (
+        "OMP_NUM_THREADS",
+        "OPENBLAS_NUM_THREADS",
+        "MKL_NUM_THREADS",
+        "VECLIB_MAXIMUM_THREADS",
+        "NUMEXPR_NUM_THREADS",
+    ):
+        child_env.setdefault(var, default_threads)
     if require_gpu_idle:
         child_env.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
     return child_env
@@ -915,11 +1108,12 @@ def run_self_test() -> dict[str, Any]:
             f"post-flag `--exec --` failed rc={post_flag_exec.returncode}: {post_flag_exec.stderr.decode('utf-8', errors='replace')}",
         )
 
-        # 11. GPU-guarded child env defaults PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True without overriding explicit settings
+        # 11. Guarded child env defaults CUDA expandable segments (GPU) & BLAS/OMP thread caps without overriding explicit settings
         test_lock_str = str(tmp / "l.lock")
+        expected_threads = _default_cpu_threads()
         gpu_default_env = _build_exec_child_env({"PATH": "/usr/bin"}, lock_path=test_lock_str, require_gpu_idle=True)
         gpu_override_env = _build_exec_child_env(
-            {"PYTORCH_CUDA_ALLOC_CONF": "max_split_size_mb:64"},
+            {"PYTORCH_CUDA_ALLOC_CONF": "max_split_size_mb:64", "OPENBLAS_NUM_THREADS": "2"},
             lock_path=test_lock_str,
             require_gpu_idle=True,
         )
@@ -927,9 +1121,13 @@ def run_self_test() -> dict[str, Any]:
         _require(
             gpu_default_env.get("PYTORCH_CUDA_ALLOC_CONF") == "expandable_segments:True"
             and gpu_override_env.get("PYTORCH_CUDA_ALLOC_CONF") == "max_split_size_mb:64"
-            and "PYTORCH_CUDA_ALLOC_CONF" not in cpu_only_env,
+            and "PYTORCH_CUDA_ALLOC_CONF" not in cpu_only_env
+            and cpu_only_env.get("OMP_NUM_THREADS") == expected_threads
+            and cpu_only_env.get("OPENBLAS_NUM_THREADS") == expected_threads
+            and cpu_only_env.get("MKL_NUM_THREADS") == expected_threads
+            and gpu_override_env.get("OPENBLAS_NUM_THREADS") == "2",
             "SELF_TEST_FAILED",
-            f"CUDA alloc env default/override check failed: {(gpu_default_env, gpu_override_env, cpu_only_env)}",
+            f"CUDA/thread env default/override check failed: {(gpu_default_env, gpu_override_env, cpu_only_env)}",
         )
 
         # 12. --timeout-seconds bounds hung children fail-closed with EXEC_TIMEOUT and releases lock
@@ -1092,11 +1290,129 @@ def run_self_test() -> dict[str, Any]:
             "lock was not released cleanly after EXEC_COMMAND_NOT_FOUND",
         )
 
+        # 14. Erlang/OTP poolboy multi-slot `lean` (max 2) & `ext-cli` (max 3) pools + `--status`
+        pool_dir = tmp / "pool_locks"
+        rep_lean0, fd_lean0 = evaluate_host_resources(
+            min_mem_gib=2.0,
+            lock_dir=pool_dir,
+            pool_name="lean",
+            wait_seconds=0,
+            meminfo_path=mem_ok,
+            psi_path=psi_ok,
+            skip_proc_scan=True,
+            hold_lock=True,
+        )
+        _require(fd_lean0 is not None and rep_lean0["pool_slot"] == 0, "SELF_TEST_FAILED", "lean slot 0 failed")
+        try:
+            rep_lean1, fd_lean1 = evaluate_host_resources(
+                min_mem_gib=2.0,
+                lock_dir=pool_dir,
+                pool_name="lean",
+                wait_seconds=0,
+                meminfo_path=mem_ok,
+                psi_path=psi_ok,
+                skip_proc_scan=True,
+                hold_lock=True,
+            )
+            _require(fd_lean1 is not None and rep_lean1["pool_slot"] == 1, "SELF_TEST_FAILED", "lean slot 1 failed")
+            try:
+                _expect_error(
+                    "POOL_FULL",
+                    lambda: evaluate_host_resources(
+                        min_mem_gib=2.0,
+                        lock_dir=pool_dir,
+                        pool_name="lean",
+                        wait_seconds=0,
+                        meminfo_path=mem_ok,
+                        psi_path=psi_ok,
+                        skip_proc_scan=True,
+                        hold_lock=False,
+                    ),
+                )
+                status_proc = subprocess.run(
+                    [
+                        sys.executable,
+                        "-I",
+                        "-B",
+                        str(script_path),
+                        "--status",
+                        "--lock-dir",
+                        str(pool_dir),
+                        "--meminfo-file",
+                        str(mem_ok),
+                        "--psi-file",
+                        str(psi_ok),
+                        "--json",
+                    ],
+                    stdin=subprocess.DEVNULL,
+                    capture_output=True,
+                    timeout=15,
+                    check=False,
+                )
+                _require(status_proc.returncode == 0, "SELF_TEST_FAILED", f"--status failed: {status_proc.stderr!r}")
+                status_obj = json.loads(status_proc.stdout.decode("utf-8"))
+                _require(
+                    status_obj["pools"]["lean"]["occupied_slots"] == 2
+                    and status_obj["pools"]["lean"]["free_slots"] == 0
+                    and status_obj["pools"]["ext-cli"]["max_slots"] == 3,
+                    "SELF_TEST_FAILED",
+                    f"unexpected pool status: {status_obj}",
+                )
+            finally:
+                _release_lock(fd_lean1)
+        finally:
+            _release_lock(fd_lean0)
+
+        rep_lean_after, _ = evaluate_host_resources(
+            min_mem_gib=2.0,
+            lock_dir=pool_dir,
+            pool_name="lean",
+            wait_seconds=0,
+            meminfo_path=mem_ok,
+            psi_path=psi_ok,
+            skip_proc_scan=True,
+            hold_lock=False,
+        )
+        _require(rep_lean_after["passed"] is True, "SELF_TEST_FAILED", "lean slot not freed after release")
+
+        ext_fds: list[int] = []
+        try:
+            for slot_expected in range(3):
+                r_ext, fd_ext = evaluate_host_resources(
+                    min_mem_gib=1.0,
+                    lock_dir=pool_dir,
+                    pool_name="ext-cli",
+                    wait_seconds=0,
+                    meminfo_path=mem_ok,
+                    psi_path=psi_ok,
+                    skip_proc_scan=True,
+                    hold_lock=True,
+                )
+                _require(fd_ext is not None and r_ext["pool_slot"] == slot_expected, "SELF_TEST_FAILED", "ext-cli slot mismatch")
+                ext_fds.append(fd_ext)
+            _expect_error(
+                "POOL_FULL",
+                lambda: evaluate_host_resources(
+                    min_mem_gib=1.0,
+                    lock_dir=pool_dir,
+                    pool_name="ext-cli",
+                    wait_seconds=0,
+                    meminfo_path=mem_ok,
+                    psi_path=psi_ok,
+                    skip_proc_scan=True,
+                    hold_lock=False,
+                ),
+            )
+        finally:
+            for fd_ext in ext_fds:
+                _release_lock(fd_ext)
+
     return {
         "schema": SCHEMA_SELF_TEST,
         "passed": True,
-        "negative_controls_passed": 15,
+        "negative_controls_passed": 17,
         "exec_env_exported": True,
+        "poolboy_slots_verified": {"heavy": 1, "lean": 2, "ext-cli": 3},
         "r4_parity": True,
         "r4_canonical_sha256": next(iter(r4_hashes)),
     }
@@ -1165,23 +1481,27 @@ def _build_parser() -> _GuardArgumentParser:
         allow_abbrev=False,
     )
     parser.add_argument("--check", action="store_true", help="Acquire/release lock and verify CPU-RAM (+ optional GPU) headroom.")
+    parser.add_argument("--status", action="store_true", help="Read-only host RAM/PSI/loadavg and Erlang/OTP pool slot occupancy status.")
     parser.add_argument(
         "--exec",
         action="store_true",
-        help="Run command (after `--`, or trailing args) under exclusive loader flock after checks pass (exports ALETHEIA_RESOURCE_GUARD_ACTIVE=1 & ALETHEIA_RESOURCE_GUARD_LOCK).",
+        help="Run command (after `--`, or trailing args) under exclusive pool slot flock after checks pass (exports ALETHEIA_RESOURCE_GUARD_ACTIVE=1 & ALETHEIA_RESOURCE_GUARD_LOCK).",
     )
-    parser.add_argument("--min-mem-gib", type=float, default=DEFAULT_MIN_MEM_GIB, help="Minimum /proc/meminfo MemAvailable in GiB (default: 12.0).")
+    parser.add_argument("--pool", choices=tuple(POOL_SPECS.keys()), default=None, help="Erlang/OTP poolboy pool (`heavy`:1, `lean`:2, `ext-cli`:3).")
+    parser.add_argument("--pool-slots", type=int, default=0, help="Optional slot count override (1..8) when --pool is used.")
+    parser.add_argument("--min-mem-gib", type=float, default=None, help="Minimum /proc/meminfo MemAvailable in GiB (default: pool-specific; 12.0 for heavy).")
     parser.add_argument("--require-gpu-idle", action="store_true", help="Also verify nvidia-smi memory.used < --max-gpu-mib and 0 compute apps.")
     parser.add_argument("--max-gpu-mib", type=float, default=DEFAULT_MAX_GPU_MIB, help="Maximum allowed GPU memory.used MiB when --require-gpu-idle.")
     parser.add_argument("--max-psi-avg10", type=float, default=DEFAULT_MAX_PSI_AVG10, help="Maximum /proc/pressure/memory some avg10 %% (default: 25.0).")
-    parser.add_argument("--wait-seconds", type=int, default=DEFAULT_WAIT_SECONDS, help="Seconds to wait for heavy_model_loader.lock (default: 0 fail-closed).")
+    parser.add_argument("--wait-seconds", type=int, default=DEFAULT_WAIT_SECONDS, help="Seconds to wait for pool slot lock (default: 0 fail-closed).")
     parser.add_argument(
         "--timeout-seconds",
         type=float,
         default=0.0,
         help="Optional wall-clock timeout in seconds for --exec (kills child process group on expiry; 0 = unbounded).",
     )
-    parser.add_argument("--lock-file", type=Path, help="Override lockfile path.")
+    parser.add_argument("--lock-file", type=Path, help="Override single lockfile path.")
+    parser.add_argument("--lock-dir", type=Path, help="Override pool lock directory.")
     parser.add_argument("--meminfo-file", type=Path, help="Override /proc/meminfo path.")
     parser.add_argument("--psi-file", type=Path, help="Override /proc/pressure/memory path.")
     parser.add_argument("--skip-proc-scan", action="store_true", help="Skip /proc competing heavy-loader scan.")
@@ -1221,8 +1541,10 @@ def main(argv: list[str] | None = None) -> int:
         guard_argv, exec_cmd = _split_exec_argv(raw_argv)
         parser = _build_parser()
         args = parser.parse_args(guard_argv)
-        if exec_cmd is not None and (args.check or args.self_test):
-            raise HostResourceGuardError("INVALID_CLI_ARGS", "--exec cannot be combined with --check or --self-test")
+        if exec_cmd is not None and (args.check or args.self_test or args.status):
+            raise HostResourceGuardError("INVALID_CLI_ARGS", "--exec cannot be combined with --check, --status, or --self-test")
+        if args.status and (args.check or args.self_test):
+            raise HostResourceGuardError("INVALID_CLI_ARGS", "--status cannot be combined with --check or --self-test")
     except HostResourceGuardError as exc:
         if "--json" in raw_argv and exec_cmd is None:
             sys.stdout.write(json.dumps({"passed": False, "error": exc.code, "message": exc.message}, sort_keys=True) + "\n")
@@ -1236,26 +1558,60 @@ def main(argv: list[str] | None = None) -> int:
             sys.stdout.write(json.dumps(rep, sort_keys=True) + "\n")
             return 0
 
+        if args.status:
+            st_rep = get_host_pool_status(
+                lock_dir=args.lock_dir,
+                meminfo_path=args.meminfo_file,
+                psi_path=args.psi_file,
+            )
+            if args.json:
+                sys.stdout.write(json.dumps(st_rep, sort_keys=True) + "\n")
+            else:
+                p_summary = " ".join(
+                    f"{pn}={pv['occupied_slots']}/{pv['max_slots']}"
+                    for pn, pv in st_rep["pools"].items()
+                )
+                sys.stdout.write(
+                    f"HOST_STATUS mem_avail={st_rep['mem_available_gib']:.2f}GiB "
+                    f"load1={st_rep['loadavg_1m']:.2f} backpressure={st_rep['backpressure']} "
+                    f"pools: {p_summary}\n"
+                )
+            return 0
+
+        eff_pool = args.pool or "heavy"
+        eff_slots = int(args.pool_slots) if args.pool_slots else None
+        eff_min_mem = (
+            float(POOL_SPECS[eff_pool]["default_min_mem_gib"])
+            if args.min_mem_gib is None
+            else args.min_mem_gib
+        )
+        eff_skip_proc = bool(args.skip_proc_scan or POOL_SPECS[eff_pool]["default_skip_proc_scan"])
+
         if exec_cmd is not None:
             cmd = list(exec_cmd)
             _require(bool(cmd), "MISSING_EXEC_COMMAND", "--exec requires a command after `--`")
             timeout_s = _require_pos_number(args.timeout_seconds, "timeout_seconds", allow_zero=True)
             rep, held_fd = evaluate_host_resources(
-                min_mem_gib=args.min_mem_gib,
+                min_mem_gib=eff_min_mem,
                 require_gpu_idle=args.require_gpu_idle,
                 max_gpu_mib=args.max_gpu_mib,
                 max_psi_avg10=args.max_psi_avg10,
                 lock_path=args.lock_file,
+                lock_dir=args.lock_dir,
+                pool_name=eff_pool,
+                pool_slots=eff_slots,
                 wait_seconds=args.wait_seconds,
                 meminfo_path=args.meminfo_file,
                 psi_path=args.psi_file,
-                skip_proc_scan=args.skip_proc_scan,
+                skip_proc_scan=eff_skip_proc,
                 hold_lock=True,
             )
             child_env = _build_exec_child_env(
                 os.environ,
                 lock_path=str(rep["lock_path"]),
                 require_gpu_idle=bool(args.require_gpu_idle),
+                pool_name=eff_pool,
+                pool_slot=int(rep["pool_slot"]),
             )
             try:
                 rc = _run_guarded_subprocess(cmd, env=child_env, timeout_seconds=timeout_s)
@@ -1272,15 +1628,18 @@ def main(argv: list[str] | None = None) -> int:
                     _release_lock(held_fd)
 
         rep, _ = evaluate_host_resources(
-            min_mem_gib=args.min_mem_gib,
+            min_mem_gib=eff_min_mem,
             require_gpu_idle=args.require_gpu_idle,
             max_gpu_mib=args.max_gpu_mib,
             max_psi_avg10=args.max_psi_avg10,
             lock_path=args.lock_file,
+            lock_dir=args.lock_dir,
+            pool_name=eff_pool,
+            pool_slots=eff_slots,
             wait_seconds=args.wait_seconds,
             meminfo_path=args.meminfo_file,
             psi_path=args.psi_file,
-            skip_proc_scan=args.skip_proc_scan,
+            skip_proc_scan=eff_skip_proc,
             hold_lock=False,
         )
         if args.json:
@@ -1288,8 +1647,9 @@ def main(argv: list[str] | None = None) -> int:
         else:
             avail_gib = rep["mem_available_kib"] / float(_KIB_PER_GIB)
             sys.stdout.write(
-                f"HOST_GUARD_PASS mem_available_gib={avail_gib:.2f} "
-                f"competing={rep['competing_heavy_loaders']} gpu_used_mib={rep['gpu_used_mib']}\n"
+                f"HOST_GUARD_PASS pool={rep['pool']}:{rep['pool_slot']}/{rep['pool_max_slots']} "
+                f"mem_available_gib={avail_gib:.2f} competing={rep['competing_heavy_loaders']} "
+                f"gpu_used_mib={rep['gpu_used_mib']}\n"
             )
         return 0
     except HostResourceGuardError as exc:

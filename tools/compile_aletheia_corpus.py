@@ -254,11 +254,15 @@ EXCLUDED_NESTED_DIRS: dict[str, frozenset[str]] = {
     }),
     "expedition/scratch/meta_wave2_synth": frozenset({
         "staged_phase2",
+        "staged_phase2b",
     }),
     "expedition/scratch/meta_wave2_synth/staged": frozenset({
         "archive_r6_canary",
         "results_chat",
         "verified_outputs",
+    }),
+    "expedition/studies": frozenset({
+        "pc-wsc-v2-cloud",
     }),
 }
 EXCLUDED_CORPUS_FILENAMES: frozenset[str] = frozenset({
@@ -2265,6 +2269,7 @@ class CorpusBuilder:
             "sync-dec05-p451-p473-w4-frontier-pass118": "Incremental Rule-8 Sync Snapshot (25 Agents + Public Release Foundation-0/aletheia-frontier-specs [isPrivate=false, main @ ba65f0db, Apache-2.0, 38/38 [] Lean 4.36.0] + 79jke/radius-three-parity#1 Live Open [AUDIT_RADIUS3_PR_R1..R2] + ahrazzle/SiliGoedel-V3 [BLINDED PASS] R4 @ 2df1ddff + kindelia/Kindelia #332-#334 & PR3 R4 @ 34756b61 [119/119 [] Lean 4.36.0] + apros skill / SOP-24 & model_pareto_db [PARETO_MODEL_DB_RECEIPT, APROS_WIRE_RECEIPT] + Portals P451..P473 & 87->89 Operator-Card Merge + Whole-89 Native C11 braid_hypergraph Parity [0.0779 ms = 146.08x, FNV-1a 0xc21593b033f2901d, UNLOCK_FRONTIER sec 32] + Track 2B .slqw v5 R6 CLEAR_FOR_LIVE_SPEND [0|0|3] & Meta Wave-2 R3 CLEAR_FOR_LIVE_SPEND [0|0|7] + CS-10 Check Diagnosis + CORPUS_PASS117_RECEIPT [strictly excluding eqb_tmp, active WIP eka1_adapter/platos_key_excavation/live_halo_flagship_v5/live_track2b_v5, chabi/*, raw tokenizer.json/vocab.json, fv_codegen_raw, cluster_a_cache, Stage-B3 private IR, weights, .lake, __pycache__, and license:null sources])",
             "sync-dec05-hbri-reality-r13-pass119": "Incremental Rule-8 Sync Snapshot (Blinded PASS 0|0 R3 Council Sign-Offs: HBRI Portal+Plato's Key [AUDIT_HBRI_STAGE1_R3_DEC05 7430ea52] + Reality Spelunking Wave-A R1..R7 [AUDIT_REALITY_WAVEA_R3_DEC05 52c3a196] + Wave-B R8..R13 [AUDIT_REALITY_WAVEB_R3_DEC05 1bb47fc3] + 89->106 Operator-Card Merge [P475..P491, cartography/operator_cards.json 592ae5cb] + Whole-106 Deterministic braid_matcher & Native C11 braid_hypergraph Parity [353 pairs, 553 triples, 24 firewall rejections, 63 unresolved locks, 0.1037 ms = 142.63x, FNV-1a 0x49042ddeb33660f7, UNLOCK_FRONTIER sec 33, REALITY_SPELUNKING_ATLAS STAGE1_BLINDED_PASS, frontier_portals P475..P491] + Settled Live Receipts [LIVE_HALO_BATCHED_EVAL, LIVE_TRACK2B_STAGE2, HF_CORE6_PUBLIC_LIVE, SILI_VERTICAL_PUBLIC_LIVE, SOKO_PACKED24_R2_CLOSURE] + CORPUS_PASS118_RECEIPT [strictly excluding eqb_tmp, active WIP hbri_lean4/soko_packed24_transfer/meta_wave2_synth/staged/{results_chat,archive_r6_canary}/eka1_adapter/platos_key_excavation/live_halo_flagship_v5/live_track2b_v5, chabi/*, raw tokenizer.json/vocab.json, fv_codegen_raw, cluster_a_cache, Stage-B3 private IR, weights, .lake, __pycache__, and license:null sources])",
             "sync-dec06-p492-p520-breakthroughs-pass120": "Incremental Rule-8 Sync Snapshot (Dec 5-6 Breakthroughs & Portals P492-P520 [frontier_portals P491->P520, operator_cards 106 unchanged]: Foundation-0/math0#79 [776 Pure-Init Lean 4.36.0: SumOrGap 154<157 + UlasStern18 331, OpenMathLifts 277, F4OctonionCert 168], Moissanite-Labs/siliquant#141 [189 Pure-Init BF16BitPack+ChantlessFeistelCert+D1_no_diag], Moissanite-Labs/silitrain#3 [579 Pure-Init W8+B2+WeightSpaceHolonomy+W2/W3], Moissanite-Labs/pc-wsc#1 [EXP-PC-WSC-V1 242/242 [] + EXP-PC-WSC-SEQ 257/257 []], W1-W10 & B1-B2 [astra_weight_space_dec05, astra-ws-wave2, astra-ws-wave4, astra-dag-aion, astra-braid-wave3, uzu-feistel-had163-braid], studies/f0-pure-math-frontier [844/844 [] AUDIT_F0_PURE_MATH_DEC06: Strike 1 N1 |P|+|Q|=148<154 q=149 306 [], Strike 2 AlKashiIterativeCert 295 [], Strike 3 IncentreCWCBridge 243 []], Kaizen Cycle 3 [kaizen-weaver-v3, Kaizen #69 reanchor_receipt.py, kaizen_watermark 65, weaver_watermark 3, UNLOCK_FRONTIER sec 34-37, UPSTREAM_PR_QUEUE 154 rows], hbri-platos-key 77c519c, & CORPUS_PASS_119_RECEIPT [strictly excluding HOLD_PRIVATE_TOS Meta raw/verified outputs in meta_wave2_synth/{staged/{results_chat,verified_outputs,archive_r6_canary},staged_phase2}, third-party clones worktrees/* & formal_papers_work/{formal-papers,daVinci-prover,gdm_meta}, active WIP, chabi/*, raw tokenizer.json/vocab.json, fv_codegen_raw, cluster_a_cache, Stage-B3 private IR, weights, .lake, __pycache__, and license:null sources])",
+            "sync-dec06-wave4-wave5-frontier-pass121": "Incremental Rule-8 Sync Snapshot (Dec 6 Frontier Wave-3/4/5 Breakthroughs & Build-in-Public PR Waves: Pure-Init Lean 4.36.0 Studies [ground0-para-polytr 335 [], braid-sw-plato 155 [], pc-wsc-v1 275 [], pc-wsc-seq 266 [], math2stat-wsp-v1 292 [], platonic-wsp-interp 229 [], siligoedel-qwen4 Stage-0 4,699 clean thms, continuum-silisphere-v1 203 [], horology-operators-v1 240 [], vehicle-operators-v1 223 [], f1-hypercar-operators-v1 243 [], aero-maritime-operators-v1 265 [], omni-roller-operators-v1 282 []], Cross-Org Integration Blueprint & Wave-4 PRs [ground0#16 -> 6,525 hosted / 12,568 total, pc-wsc#4, optifab#29, warp#24, mission#41], Wave-5 PRs [sili-vertical#2, incentre-lattices#116 158/158 [], mcproof#21, venturi-collars#7], & Living Docs [strictly excluding HOLD_PRIVATE_TOS Meta raw/verified outputs in meta_wave2_synth/{staged/{results_chat,verified_outputs,archive_r6_canary},staged_phase2,staged_phase2b}, active WIP studies/pc-wsc-v2-cloud, third-party clones worktrees/* & formal_papers_work/{formal-papers,daVinci-prover,gdm_meta}, chabi/*, raw tokenizer.json/vocab.json, fv_codegen_raw, cluster_a_cache, Stage-B3 private IR, weights, .lake, __pycache__, and license:null sources])",
             "stage2-dryrun": "Stage 2 Dry-Run Snapshot (20 Agents + Track S19a..S19d, Pre-Final Freeze)",
             "stage1": "Stage 1 Snapshot (Pre-Torus Integration)",
         }
@@ -2802,6 +2807,8 @@ def run_self_test() -> dict[str, Any]:
         (src_exp / "scratch" / "meta_wave2_synth" / "staged" / "verified_outputs" / "shard_verified.jsonl").write_text("{\"ok\":true}\n", encoding="utf-8")
         (src_exp / "scratch" / "meta_wave2_synth" / "staged_phase2" / "results_chat").mkdir(parents=True)
         (src_exp / "scratch" / "meta_wave2_synth" / "staged_phase2" / "results_chat" / "raw.jsonl").write_text("{\"ok\":true}\n", encoding="utf-8")
+        (src_exp / "scratch" / "meta_wave2_synth" / "staged_phase2b" / "results_chat").mkdir(parents=True)
+        (src_exp / "scratch" / "meta_wave2_synth" / "staged_phase2b" / "results_chat" / "raw_p2b.jsonl").write_text("{\"ok\":true}\n", encoding="utf-8")
         (src_exp / "scratch" / "qwen4_meta").mkdir(parents=True)
         (src_exp / "scratch" / "qwen4_meta" / "config.json").write_text("{\"vocab_size\": 248320}\n", encoding="utf-8")
         (src_exp / "scratch" / "qwen4_meta" / "tokenizer.json").write_text("{}\n", encoding="utf-8")
@@ -3181,6 +3188,7 @@ def run_self_test() -> dict[str, Any]:
                 "expedition/scratch/formal_papers_work/formal-papers/ThirdParty.lean",
                 "expedition/scratch/meta_wave2_synth/staged/verified_outputs/shard_verified.jsonl",
                 "expedition/scratch/meta_wave2_synth/staged_phase2/results_chat/raw.jsonl",
+                "expedition/scratch/meta_wave2_synth/staged_phase2b/results_chat/raw_p2b.jsonl",
                 "expedition/scratch/qwen4_meta/tokenizer.json",
                 "expedition/scratch/qwen4_meta/tokenizer-compat__tokenizer.json",
                 "expedition/scratch/qwen4_meta/tokenizer-compat__vocab.json",

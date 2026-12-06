@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""EXP-PC-WSC-SEQ Unit Tests & 20 Domain-Valid R5 Planted-Fault Mutants.
+"""EXP-PC-WSC-SEQ Unit Tests & 21 Domain-Valid R5 Planted-Fault Mutants.
 
 Pure Python stdlib unittest suite (0 bare asserts, 0 floats in exact-Q tests,
 3x -I bit-exact, 0 B stderr). Independently verifies the exact-Q oracle,
@@ -349,7 +349,7 @@ class TestPCWSCSeqCore(unittest.TestCase):
 
 
 class TestPCWSCSeqR5Mutants(unittest.TestCase):
-    """20 Domain-Valid R5 Planted-Fault Mutants Covering Every Kill Gate & P0/P1 Fix."""
+    """21 Domain-Valid R5 Planted-Fault Mutants Covering Every Kill Gate & P0/P1 Fix."""
 
     def _populate_temp_study(self, tmp_dir: Path, synth_obj: dict, real_obj: dict) -> None:
         study_root = Path(_SCRIPT_DIR)
@@ -773,6 +773,91 @@ class TestPCWSCSeqR5Mutants(unittest.TestCase):
                 p.write_text(code, encoding="utf-8")
                 with self.assertRaisesRegex(verifier.VerifyError, err_rx, msg=f"Failed to catch: {code!r}"):
                     verifier.audit_pure_q_ast(p, profile=prof)
+
+    def test_r5_m21_r3_p1_1_nested_attr_oracle_unpack_path_stat_bypasses_caught(self) -> None:
+        """R3 P1-1 regression: close nested attr chains, pcwsc_seq_oracle stdlib traversal,
+        Call **kwargs/*args unpacking, json.loads hooks, alias shadowing, and Path.stat metadata.
+        """
+        bad_cases = [
+            # 1. Local module (pcwsc_seq_oracle) stdlib traversal & nested Attribute chains
+            ("import pcwsc_seq_oracle\nX = pcwsc_seq_oracle.json.loads('1.5')\n", "emitter", r"\[AST_BANNED_ATTR\]"),
+            ("import pcwsc_seq_oracle as o\nX = o.json\n", "emitter", r"\[AST_BANNED_ATTR\]"),
+            ("import pcwsc_seq_oracle\nX = pcwsc_seq_oracle.sys.modules['builtins'].float('1.5')\n", "emitter", r"\[AST_BANNED_ATTR\]"),
+            ("import pcwsc_seq_oracle\nX = pcwsc_seq_oracle.sys.modules['subprocess'].run('id', shell=True)\n", "emitter", r"\[AST_BANNED_ATTR\]"),
+            ("import pcwsc_seq_oracle\nX = pcwsc_seq_oracle.sys\n", "emitter", r"\[AST_BANNED_ATTR\]"),
+            ("from pcwsc_seq_oracle import sys as o_sys\n", "emitter", r"\[AST_BAD_FROM_IMPORT\]"),
+            ("from pcwsc_seq_oracle import OracleError\n", "emitter", r"\[AST_BAD_FROM_IMPORT\]"),
+            ("from pcwsc_seq_oracle import main\n", "emitter", r"\[AST_BAD_FROM_IMPORT\]"),
+            ("from pcwsc_seq_oracle import Fraction\n", "emitter", r"\[AST_BAD_FROM_IMPORT\]"),
+            ("import pcwsc_seq_oracle\nX = pcwsc_seq_oracle.parse_exact_rational_str.__globals__\n", "emitter", r"\[AST_BANNED_ATTR\]"),
+            ("import sys\nX = sys.modules.float\n", "oracle", r"\[AST_BANNED_ATTR\]"),
+            ("import sys\nX = sys.stdout.buffer\n", "oracle", r"\[AST_BANNED_ATTR\]"),
+            ("def f(x):\n    return x.a.b\n", "oracle", r"\[AST_NESTED_ATTR\]"),
+            ("def f(x):\n    return x.a.b\n", "emitter", r"\[AST_NESTED_ATTR\]"),
+            ("import os\nX = os.path.join.foo\n", "emitter", r"\[AST_BANNED_ATTR\]"),
+            ("from fractions import Fraction\nX = Fraction.from_float(1)\n", "oracle", r"\[AST_BANNED_ATTR\]"),
+            ("import json.decoder as jd\n", "emitter", r"\[AST_BAD_IMPORT\]"),
+            ("from hashlib import sha256 as os\n", "emitter", r"\[AST_ALIAS_SHADOW\]"),
+            ("X = __builtins__['float']('1.5')\n", "oracle", r"\[AST_BANNED_NAME\]"),
+            # 2. Call **kwargs / *args unpacking & subprocess.run / json.loads hardening
+            ("import subprocess\nkw = {'shell': True}\nsubprocess.run('id', **kw)\n", "emitter", r"\[AST_SHELL_EXEC\]"),
+            ("import subprocess\nsubprocess.run(*['id'])\n", "emitter", r"\[AST_SHELL_EXEC\]"),
+            ("import subprocess\nsubprocess.run(['id'], -1, None, None, None, None, None, True, True)\n", "emitter", r"\[AST_SHELL_EXEC\]"),
+            ("import subprocess\nsubprocess.run(['id'], executable='/bin/sh')\n", "emitter", r"\[AST_SHELL_EXEC\]"),
+            ("import json\nkw = {'parse_float': int}\nX = json.loads('1.5', **kw)\n", "emitter", r"\[AST_FLOAT_JSON_LOADS\]"),
+            ("import json\ndef pf(s):\n    return 0\ndef rc(s):\n    return 0\nX = json.loads('1.5', parse_float=pf, parse_constant=rc)\n", "emitter", r"\[AST_FLOAT_JSON_LOADS\]"),
+            ("import json\nfrom pcwsc_seq_oracle import parse_exact_rational_str, reject_json_constant\nX = json.loads('1', parse_int=int, parse_float=parse_exact_rational_str, parse_constant=reject_json_constant)\n", "emitter", r"\[AST_FLOAT_JSON_LOADS\]"),
+            ("import json\ndef f(x, kw):\n    return json.dumps(x, **kw)\n", "oracle", r"\[AST_CALL_UNPACK\]"),
+            ("def f(g, args):\n    return g(*args)\n", "emitter", r"\[AST_CALL_UNPACK\]"),
+            # 3. Path.stat & filesystem metadata access bans
+            ("from pathlib import Path\nX = Path('.').stat().st_mtime\n", "emitter", r"\[AST_BANNED_ATTR\]"),
+            ("from pathlib import Path\np = Path('.')\nX = p.stat()\n", "emitter", r"\[AST_BANNED_ATTR\]"),
+            ("from pathlib import Path\nX = Path.stat(Path('.'))\n", "emitter", r"\[AST_BANNED_ATTR\]"),
+            ("from pathlib import Path\nX = Path('.').lstat()\n", "emitter", r"\[AST_BANNED_ATTR\]"),
+            ("from pathlib import Path\nX = Path('.').exists()\n", "emitter", r"\[AST_BANNED_ATTR\]"),
+            ("from pathlib import Path\np = Path('.').parent\nX = p.stat()\n", "emitter", r"\[AST_BANNED_ATTR\]"),
+            ("from pathlib import Path\nX = Path('.').parent.stat()\n", "emitter", r"\[AST_BANNED_ATTR\]"),
+            ("import os\nX = os.stat('.')\n", "emitter", r"\[AST_BANNED_ATTR\]"),
+            ("import os\nX = os.path.getmtime('.')\n", "emitter", r"\[AST_BANNED_ATTR\]"),
+            ("from os.path import getmtime\n", "emitter", r"\[AST_BAD_FROM_IMPORT\]"),
+            # 4. Final P1-1: str.format / format_map / string.Formatter / strict exact-Q attr-call allowlist
+            ('def fn():\n    return 1\nX = "{0.__globals__[__builtins__]}".format(fn)\n', "oracle", r"\[AST_BANNED_ATTR\]"),
+            ('def fn():\n    return 1\nX = "{0.__globals__[__builtins__]}".format(fn)\n', "emitter", r"\[AST_BANNED_ATTR\]"),
+            ('from pcwsc_seq_oracle import q_div\nX = "{0.__globals__[sys].modules[os].environ[HOME]}".format(q_div)\n', "emitter", r"\[AST_BANNED_ATTR\]"),
+            ('X = "{x.__class__.__mro__}".format_map({"x": 1})\n', "oracle", r"\[AST_BANNED_ATTR\]"),
+            ('X = "{x.__class__.__mro__}".format_map({"x": 1})\n', "emitter", r"\[AST_BANNED_ATTR\]"),
+            ('def fn():\n    return 1\nX = str.format("{0.__globals__}", fn)\n', "oracle", r"\[AST_BANNED_ATTR\]"),
+            ('def fn():\n    return 1\nX = str.format("{0.__globals__}", fn)\n', "emitter", r"\[AST_BANNED_ATTR\]"),
+            ('X = str.format_map("{x.__class__}", {"x": 1})\n', "oracle", r"\[AST_BANNED_ATTR\]"),
+            ('F = "{0.__globals__}".format\n', "oracle", r"\[AST_BANNED_ATTR\]"),
+            ('F = str.format\n', "emitter", r"\[AST_BANNED_ATTR\]"),
+            ('def fn():\n    return 1\nX = format(fn, "")\n', "oracle", r"\[AST_BANNED_NAME\]"),
+            ('import string\nX = string.Formatter().format("{0.__globals__}", 1)\n', "emitter", r"\[AST_BAD_IMPORT\]"),
+            ('from string import Formatter\nX = Formatter()\n', "oracle", r"\[AST_SHADOW_BUILTIN\]"),
+            ('from string import capwords\n', "oracle", r"\[AST_BAD_FROM_IMPORT\]"),
+            ('def fn():\n    return 1\nX = f"{fn.__globals__}"\n', "oracle", r"\[AST_BANNED_ATTR\]"),
+            ('def f(x):\n    return "%s" % x\n', "oracle", r"\[AST_BANNED_FORMAT\]"),
+            ('def f(x):\n    return f"{x:.2f}"\n', "oracle", r"\[AST_BANNED_FORMAT\]"),
+            ('def f(x):\n    return x.maketrans("a", "b")\n', "oracle", r"\[AST_BANNED_ATTR_CALL\]"),
+            ('def f(x):\n    return x.custom_evil_method()\n', "emitter", r"\[AST_BANNED_ATTR_CALL\]"),
+        ]
+        good_cases = [
+            ("import pcwsc_seq_oracle\nX = pcwsc_seq_oracle.parse_exact_rational_str('1.5')\n", "emitter"),
+            ("import json\nfrom pcwsc_seq_oracle import parse_exact_rational_str, reject_json_constant, reject_duplicate_keys\nX = json.loads('{}', object_pairs_hook=reject_duplicate_keys, parse_float=parse_exact_rational_str, parse_constant=reject_json_constant)\n", "emitter"),
+            ("from pathlib import Path\np = Path('.')\nX = p.read_bytes()\nY = Path.home()\n", "emitter"),
+            ("from math import gcd, isqrt\nX = gcd(12, 8)\nY = isqrt(16)\n", "oracle"),
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            for idx, (code, prof, err_rx) in enumerate(bad_cases):
+                p = Path(tmp) / f"r3_bypass_{idx}.py"
+                p.write_text(code, encoding="utf-8")
+                with self.assertRaisesRegex(verifier.VerifyError, err_rx, msg=f"Failed to catch: {code!r}"):
+                    verifier.audit_pure_q_ast(p, profile=prof)
+            for idx, (code, prof) in enumerate(good_cases):
+                p = Path(tmp) / f"r3_ok_{idx}.py"
+                p.write_text(code, encoding="utf-8")
+                res = verifier.audit_pure_q_ast(p, profile=prof)
+                self.assertTrue(res["pure_q_ast_ok"])
 
 
 if __name__ == "__main__":

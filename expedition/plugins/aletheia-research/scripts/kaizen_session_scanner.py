@@ -70,7 +70,7 @@ _SAFE_FIX_ID_RE = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9._-]{0,95}\Z")
 _SAFE_CONV_ID_RE = re.compile(r"\A[A-Za-z0-9._-]{8,96}\Z")
 _TRACK_ID_RE = re.compile(r"\b(S\d{2,4}[A-Za-z]?)\b", re.IGNORECASE)
 _DELTA_ROUND_RE = re.compile(
-    r"(?:DELTA[-_ ]?(\d+)|round[-_ ]?(\d+)|(?<=[^A-Za-z0-9])R(\d+)(?=(?:\.md)?$|[^A-Za-z0-9]))",
+    r"(?:^|(?<=[^A-Za-z0-9]))(?:DELTA[-_ ]?(\d+)|round[-_ ]?(\d+)|R(\d+))(?=(?:\.md)?$|[^A-Za-z0-9])",
     re.IGNORECASE,
 )
 _ISO_TS_RE = re.compile(r"(\d{4}-\d{2}-\d{2})[T ](\d{2}):(\d{2}):(\d{2})")
@@ -1431,6 +1431,9 @@ def _scan_audit_dir_incremental(
     return new_docs, updated_map
 
 
+_DATE_SUFFIX_RE = re.compile(r"[-_](?:JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)\d{2}$", re.IGNORECASE)
+
+
 def _normalize_track_id(filename: str) -> str:
     match = _TRACK_ID_RE.search(filename)
     if match is not None:
@@ -1440,8 +1443,14 @@ def _normalize_track_id(filename: str) -> str:
     if matches:
         last = matches[-1]
         if last.end() == len(stem) or stem[last.end() :].strip("-_").upper() in {"EXT", "BLIND", "AUDIT", "SUMMARY"}:
-            return (stem[: last.start()] + stem[last.end() :]).strip("-_")
-    return _DELTA_ROUND_RE.sub("", stem).strip("-_")
+            norm = stem[: last.start()] + stem[last.end() :]
+        else:
+            norm = _DELTA_ROUND_RE.sub("", stem)
+    else:
+        norm = stem
+    norm = re.sub(r"_{2,}", "_", re.sub(r"-{2,}", "-", norm)).strip("-_")
+    norm = _DATE_SUFFIX_RE.sub("", norm).strip("-_")
+    return norm or stem
 
 
 def _extract_audit_round_tag(filename: str) -> str:
@@ -4523,6 +4532,17 @@ def run_self_test() -> dict[str, Any]:
             and glob_scan_2["watermark"]["audit_glob"] == "AUDIT-S90*.md",
             "SELF_TEST_FAILED",
             f"audit_glob watermark inheritance failed (rescanned legacy files): {glob_scan_2['cursor']}",
+        )
+        _require(
+            _normalize_track_id("AUDIT_PCWSC_SEQ_DEC05.md") == "AUDIT_PCWSC_SEQ"
+            and _normalize_track_id("AUDIT_PCWSC_SEQ_R2_DEC06.md") == "AUDIT_PCWSC_SEQ"
+            and _normalize_track_id("AUDIT_PCWSC_SEQ_R3_DEC06.md") == "AUDIT_PCWSC_SEQ"
+            and _normalize_track_id("AUDIT_GROUND0_PARA_POLYTR_DEC06.md") == "AUDIT_GROUND0_PARA_POLYTR"
+            and _normalize_track_id("AUDIT_GROUND0_PARA_POLYTR_R2_DEC06.md") == "AUDIT_GROUND0_PARA_POLYTR"
+            and _extract_audit_round_tag("AUDIT_GROUND0_PARA_POLYTR_DEC06.md") == "R1"
+            and _extract_audit_round_tag("AUDIT_GROUND0_PARA_POLYTR_R2_DEC06.md") == "R2",
+            "SELF_TEST_FAILED",
+            "multi-round non-S* audit track normalization failed",
         )
 
         # 2g. K-04 probe pre-verdict teardown-abort & `run took` wall overrun controls

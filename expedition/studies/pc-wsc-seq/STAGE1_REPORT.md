@@ -5,7 +5,7 @@
 - **Novelty Tag (`Law 4`):** `N0`
 - **Verification Mode:** `live_lean_verified` (`LIVE_LEAN_VERIFIED_PASS`)
 - **Certificate Derivation Mode:** `apriori_cal_only_zero_eval_access` (ZERO eval back-fitting)
-- **Verdict `payload_sha256`:** `7dbb84f5adaa2960cb1ffb05e0d8c47207efab2cf1038b39f75bb37c221747c9`
+- **Verdict `payload_sha256`:** `24e26f0b445dc5310dfb4a98ce0a965ebad935a013787bbfa598a772dd6e9480`
 
 ## 1. Kill-Gate Summary
 

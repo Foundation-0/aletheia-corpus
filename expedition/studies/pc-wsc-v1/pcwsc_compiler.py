@@ -203,6 +203,12 @@ def compute_identity_actgram_gains(
     return compute_actgram_block16_gains(g_rot, damp_frac=damp_frac)
 
 
+DENSE_EXECUTED_MODE = "full_quant_feistel"
+PRUNE_EXECUTED_MODE = "prune_plus_hi"
+DENSE_QUANT_PATH = "had163_actgram_ef_feistel_dense"
+PRUNE_HI_QUANT_PATH = "prune_kept_blocks_3bit_feistel_had163"
+
+
 def compute_rho_star_decision(
     w_target: np.ndarray,
     w_q_lo: np.ndarray,
@@ -210,7 +216,7 @@ def compute_rho_star_decision(
     x_cal: np.ndarray,
     tail_frac_energy: float | None = None,
 ) -> dict[str, Any]:
-    """Cal-only analytic rho* prune-vs-Feistel crossover decision gate (P1-9, zero X_eval peeking).
+    """Cal-only analytic rho* prune-vs-Feistel crossover recommendation (P1-9, zero X_eval peeking).
 
     Computes empirical cal-only distortion ratios alpha_lo (low-bit) and alpha_hi (high-bit),
     analytic threshold rho* = (alpha_lo - alpha_hi) / (1 - alpha_lo), and compares against
@@ -239,6 +245,25 @@ def compute_rho_star_decision(
         "rho_star": clean_float(rho_star),
         "rho_layer_tail50": clean_float(rho_layer),
         "selected_branch": branch,
+    }
+
+
+def format_rho_star_diagnostic_record(
+    diag: dict[str, Any],
+    executed_dense_mode: str = DENSE_EXECUTED_MODE,
+    actual_quant_path: str = DENSE_QUANT_PATH,
+) -> dict[str, Any]:
+    """Format a post-hoc dense-arm rho* diagnostic record distinguishing diagnostic recommendation from executed mode."""
+    rec = str(diag["selected_branch"])
+    return {
+        "alpha_lo_cal": clean_float(float(diag["alpha_lo_cal"])),
+        "alpha_hi_cal": clean_float(float(diag["alpha_hi_cal"])),
+        "rho_star": clean_float(float(diag["rho_star"])),
+        "rho_layer_tail50": clean_float(float(diag["rho_layer_tail50"])),
+        "diagnostic_rho_star_recommendation": rec,
+        "executed_dense_mode": str(executed_dense_mode),
+        "actual_quant_path": str(actual_quant_path),
+        "diagnostic_matches_executed": bool(rec == executed_dense_mode),
     }
 
 
@@ -507,6 +532,126 @@ def quantize_matrix_feistel_viterbi(
         m, k, b_bits, scale_bits=16, extra_bits=extra_bits, uncounted_bits=0, extra_bits_reason=extra_bits_reason
     )
     return best_w_hat, {"budget": budget, "max_biased_weight": int(best_max_bw)}
+
+
+def run_actuated_rho_star_multiblock_point(
+    w_base: np.ndarray,
+    x_cal: np.ndarray,
+    x_test: np.ndarray,
+    tail_frac_target: float,
+    damp_frac: float = 0.02,
+    mask_bits_per_block_row: int = 1,
+) -> dict[str, Any]:
+    """Genuinely actuate cal-only rho* branch selection on a multi-block / MoE-style layer.
+
+    Splits K columns (K % 32 == 0) into kept blocks [0 : K//2] and prunable tail blocks [K//2 : K]
+    with controlled tail energy fraction `tail_frac_target`, computes cal-only distortion ratios
+    (alpha_lo_cal, alpha_hi_cal, rho*, rho_cal_tail), actuates the selected branch
+    (prune_plus_hi: zero tail blocks + 3-bit kept blocks + counted KG-1 block mask, OR
+    full_quant_feistel: dense 2-bit Had.16.3 + ActGram-EF + Feistel), and measures held-out x_test MSE.
+    """
+    m, k = w_base.shape
+    require_ok(k >= 32 and k % 32 == 0, "RHO_MULTIBLOCK_SHAPE", f"Expected K >= 32 divisible by 32, got {k}")
+    require_ok(0.0 < tail_frac_target < 1.0, "RHO_TAIL_FRAC", f"Invalid tail_frac_target {tail_frac_target}")
+    half_k = k // 2
+    n_blocks = k // 16
+
+    w_k = w_base[:, :half_k].astype(np.float64, copy=True)
+    w_t = w_base[:, half_k:].astype(np.float64, copy=True)
+    w_k /= max(float(np.linalg.norm(w_k, "fro")), 1e-12)
+    w_t /= max(float(np.linalg.norm(w_t, "fro")), 1e-12)
+    w_blk = np.concatenate(
+        [math.sqrt(1.0 - tail_frac_target) * w_k, math.sqrt(tail_frac_target) * w_t],
+        axis=1,
+    )
+
+    # Candidate A: dense 2-bit full_quant_feistel
+    g_cal = (x_cal @ x_cal.T) / float(x_cal.shape[1])
+    h_full, gains_full = compute_actgram_block16_gains(rot_block16_gram(g_cal, HAD163_F64), damp_frac=damp_frac)
+    w_q2_rot, meta_full = quantize_matrix_feistel_viterbi(
+        rot_block16_right(w_blk, HAD163_F64), 2, h_mat=h_full, block_gains=gains_full
+    )
+    w_full_2b = unrot_block16_right(w_q2_rot, HAD163_F64)
+
+    # Candidate B: prune tail blocks to exact 0.0, quantize kept blocks at 3-bit + explicit block-mask bits
+    g_kept = (x_cal[:half_k, :] @ x_cal[:half_k, :].T) / float(x_cal.shape[1])
+    h_kept, gains_kept = compute_actgram_block16_gains(rot_block16_gram(g_kept, HAD163_F64), damp_frac=damp_frac)
+    mask_extra_bits = m * n_blocks * mask_bits_per_block_row
+    w_q3_kept, meta_kept = quantize_matrix_feistel_viterbi(
+        rot_block16_right(w_blk[:, :half_k], HAD163_F64),
+        3,
+        h_mat=h_kept,
+        block_gains=gains_kept,
+        extra_bits=mask_extra_bits,
+        extra_bits_reason="block16_prune_mask_1b_per_block_row",
+    )
+    w_prune_3b = np.concatenate([unrot_block16_right(w_q3_kept, HAD163_F64), np.zeros((m, k - half_k), dtype=np.float64)], axis=1)
+    require_ok(float(np.max(np.abs(w_prune_3b[:, half_k:]))) == 0.0, "RHO_PRUNE_NONZERO", "Pruned blocks must be exact 0.0")
+
+    # Cal-only rho* gate (zero x_test peeking)
+    sig_kept_cal = max(float(np.sum((w_blk[:, :half_k] @ x_cal[:half_k, :]) ** 2)), 1e-18)
+    sig_tail_cal = float(np.sum((w_blk[:, half_k:] @ x_cal[half_k:, :]) ** 2))
+    sig_full_cal = max(float(np.sum((w_blk @ x_cal) ** 2)), 1e-18)
+    alpha_lo_cal = min(0.999999, max(1e-12, float(np.sum(((w_full_2b - w_blk) @ x_cal) ** 2)) / sig_full_cal))
+    alpha_hi_cal = min(
+        alpha_lo_cal * 0.999999,
+        max(1e-12, float(np.sum(((w_prune_3b[:, :half_k] - w_blk[:, :half_k]) @ x_cal[:half_k, :]) ** 2)) / sig_kept_cal),
+    )
+    rho_star = (alpha_lo_cal - alpha_hi_cal) / max(1.0 - alpha_lo_cal, 1e-12)
+    rho_cal_tail = sig_tail_cal / max(sig_kept_cal + sig_tail_cal, 1e-18)
+    selected_branch = PRUNE_EXECUTED_MODE if rho_cal_tail < rho_star else DENSE_EXECUTED_MODE
+
+    nom_2b_total = m * (k * 2 + 16)
+    nom_2b_q = Fraction(nom_2b_total, m * k)
+    prune_total_bits = int(meta_kept["budget"]["total_bits"])
+    prune_eff_q = Fraction(prune_total_bits, m * k)
+    full_total_bits = int(meta_full["budget"]["total_bits"])
+    full_eff_q = Fraction(full_total_bits, m * k)
+
+    # Genuine actuation: select actual quantized matrix and accounting from selected_branch
+    if selected_branch == PRUNE_EXECUTED_MODE:
+        w_exec = w_prune_3b
+        executed_mode = PRUNE_EXECUTED_MODE
+        actual_quant_path = PRUNE_HI_QUANT_PATH
+        exec_total_bits = prune_total_bits
+        exec_eff_q = prune_eff_q
+        exec_extra_bits = mask_extra_bits
+    else:
+        w_exec = w_full_2b
+        executed_mode = DENSE_EXECUTED_MODE
+        actual_quant_path = DENSE_QUANT_PATH
+        exec_total_bits = full_total_bits
+        exec_eff_q = full_eff_q
+        exec_extra_bits = 0
+
+    n_test = float(x_test.shape[1])
+    mse_prune = float(np.sum(((w_prune_3b - w_blk) @ x_test) ** 2)) / n_test
+    mse_full = float(np.sum(((w_full_2b - w_blk) @ x_test) ** 2)) / n_test
+    mse_exec = float(np.sum(((w_exec - w_blk) @ x_test) ** 2)) / n_test
+    mse_rej = mse_full if executed_mode == PRUNE_EXECUTED_MODE else mse_prune
+
+    return {
+        "tail_energy_target": clean_float(tail_frac_target),
+        "rho_cal_tail": clean_float(rho_cal_tail),
+        "alpha_lo_cal": clean_float(alpha_lo_cal),
+        "alpha_hi_cal": clean_float(alpha_hi_cal),
+        "rho_star": clean_float(rho_star),
+        "selected_branch": selected_branch,
+        "executed_mode": executed_mode,
+        "actual_quant_path": actual_quant_path,
+        "executed_matches_selected": bool(executed_mode == selected_branch),
+        "executed_total_bits": int(exec_total_bits),
+        "executed_effective_bpw_q": f"{exec_eff_q.numerator}/{exec_eff_q.denominator}",
+        "nominal_bpw_q": f"{nom_2b_q.numerator}/{nom_2b_q.denominator}",
+        "extra_bits": int(exec_extra_bits),
+        "uncounted_bits": 0,
+        "within_nominal_budget": bool(exec_eff_q <= nom_2b_q),
+        "test_mse_prune_plus_hi": clean_float(mse_prune),
+        "test_mse_full_quant_feistel": clean_float(mse_full),
+        "test_mse_executed": clean_float(mse_exec),
+        "test_mse_rejected": clean_float(mse_rej),
+        "actuated_beats_rejected_on_test": bool(mse_exec <= mse_rej),
+    }
 
 
 # --- Algebraic Operators: Nullspace Projector, Causal Gate Mask, Spectral Whitening ---

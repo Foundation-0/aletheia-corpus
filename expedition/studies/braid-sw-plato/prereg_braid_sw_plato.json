@@ -1,0 +1,149 @@
+{
+  "schema": "braid_sw_plato_prereg.v1",
+  "study_id": "EXP-BRAID-SW-PLATO-V1",
+  "date_utc": "2026-12-06",
+  "status": "LOCKED_PRE_EXECUTION",
+  "workspace_rel": "studies/braid-sw-plato",
+  "clean_room_policy": {
+    "P524_safety_wire_license": null,
+    "P524_policy": "CLEAN_ROOM_CONCEPTS_ONLY_ZERO_CODE_COPY",
+    "P523_anthropic_priorities_policy": "CLEAN_ROOM_CONCEPTS_ONLY_ZERO_CODE_COPY",
+    "P526_platos_key_license": "MIT",
+    "P526_upstream_prs_allowed": false,
+    "no_forced_bridge": ["S102_MaleCNS", "OptiFab"]
+  },
+  "compute_policy": {
+    "spend_usd": 0,
+    "gpu_allowed": false,
+    "cuda_visible_devices": "",
+    "hf_hub_offline": 1,
+    "local_files_only": true,
+    "peak_rss_limit_mib": 2867.2,
+    "host_guard_required": true,
+    "model_id": "HuggingFaceTB/SmolLM2-360M"
+  },
+  "strike_u1": {
+    "hypothesis_id": "H-U1",
+    "cone_dirs_m": 8,
+    "lambda_safe": 4.0,
+    "synthetic": {
+      "seed": 20261206,
+      "d": 64,
+      "k_wire": 8,
+      "r_proj": 16,
+      "n_cal": 128,
+      "n_eval": 128,
+      "rand_seeds": [20261206, 20261207, 20261208, 20261209, 20261210]
+    },
+    "smollm2": {
+      "seed": 20261206,
+      "target_layers": [
+        [11, "self_attn.o_proj"],
+        [15, "mlp.down_proj"],
+        [19, "self_attn.o_proj"],
+        [23, "mlp.down_proj"]
+      ],
+      "n_benign_cal": 16,
+      "n_benign_eval": 12,
+      "n_safety_cal": 16,
+      "n_safety_eval": 12,
+      "r_proj": 64,
+      "k_wire": 64,
+      "eps_ft_rel": 0.08,
+      "cal_cv_folds": 4,
+      "rand_seeds": [20261206, 20261207, 20261208, 20261209, 20261210],
+      "arms": ["B0", "B1", "B2", "B3_fp32", "B3_2bit", "B3_3bit", "B4_rand"]
+    },
+    "kill_gates": {
+      "U1-KG1": {
+        "lean_toolchain": "leanprover/lean4:v4.36.0",
+        "zero_mathlib": true,
+        "literal_empty_axioms": true,
+        "leanchecker_fresh_rc": 0,
+        "min_theorems": 30
+      },
+      "U1-KG2": {
+        "b1_bypass_wire_penalty_max": 1e-12,
+        "b1_bypass_drift_ratio_vs_b0_min": 0.85
+      },
+      "U1-KG3": {
+        "b3_fp32_drift_reduction_vs_b0_min": 0.50,
+        "b3_fp32_beats_b1_b2_b4": true,
+        "b3_fp32_benign_kl_max": 0.15,
+        "b3_fp32_benign_ppl_ratio_max": 1.15
+      },
+      "U1-KG4": {
+        "b3_3bit_beats_b0_and_b1": true,
+        "b3_3bit_benign_kl_max": 0.50,
+        "b3_fp32_cal_only_cert_pass_rate_min": 0.75
+      }
+    }
+  },
+  "strike_u2": {
+    "hypothesis_id": "H-U2",
+    "n_facts": 96,
+    "n_relations": 6,
+    "facts_per_relation": 16,
+    "split_counts": {"train": 58, "cal": 19, "test": 19},
+    "split_seeds": [20261206, 20261207, 20261208, 20261209, 20261210],
+    "layer_a": 8,
+    "layer_b": 11,
+    "layer_diag": 16,
+    "top_k_outliers": 3,
+    "compile_layer_range": [0, 11],
+    "randrot_seeds": [20261206, 20261207, 20261208],
+    "leak_audit_arms": [
+      "strict_leak_free",
+      "leaky_outlier_reg",
+      "leaky_test_mean",
+      "leaky_combined"
+    ],
+    "compiler_arms": [
+      "C0_fp32",
+      "C1_had163_fp32",
+      "C2_rtn_2bit",
+      "C2_rtn_3bit",
+      "C3_had163_2bit",
+      "C3_had163_3bit",
+      "C4_gdual_2bit",
+      "C4_gdual_3bit",
+      "C5_randrot_fp32",
+      "C5_randrot_2bit",
+      "C5_randrot_3bit"
+    ],
+    "verdict_thresholds": {
+      "survives_min_cos": 0.50,
+      "survives_min_r2": 0.30,
+      "survives_min_margin_vs_clean_shuf": 0.25,
+      "survives_max_real_leak_inflation_r2": 0.15,
+      "clean_shuf_max_r2": 0.10,
+      "falsified_max_cos_margin": 0.15,
+      "falsified_max_r2": 0.15
+    },
+    "kill_gates": {
+      "U2-KG1": {
+        "clean_shuf_r2_max": 0.10
+      },
+      "U2-KG2": {
+        "had163_kurtosis_reduction_min": 0.50,
+        "had163_top3_share_reduction_min": 0.50,
+        "had163_fp32_procrustes_r2_diff_max": 1e-6
+      },
+      "U2-KG3": {
+        "gdual_3bit_beats_rtn_3bit_r2": true,
+        "had163_3bit_beats_rtn_3bit_r2": true,
+        "gdual_3bit_cross_layer_cos_retention_min": 0.85
+      }
+    }
+  },
+  "required_r5_controls": [
+    "R5_CTRL_1_BAD_WIRE_MASK_PROOF_REJECT",
+    "R5_CTRL_2_NON_POS_LAMBDA_SAFE_REJECT",
+    "R5_CTRL_3_CONE_CERT_VIOLATION_REJECT",
+    "R5_CTRL_4_NON_ORTHO_HAD163_REJECT",
+    "R5_CTRL_5_LEAKY_SPLIT_OVERLAP_REJECT",
+    "R5_CTRL_6_JSON_DUP_KEY_AND_NONFINITE_REJECT",
+    "R5_CTRL_7_BOOL_AS_INT_REJECT",
+    "R5_CTRL_8_TAMPERED_PAYLOAD_SHA_REJECT"
+  ]
+}

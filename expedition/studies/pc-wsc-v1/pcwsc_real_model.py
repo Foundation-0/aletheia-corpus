@@ -12,7 +12,7 @@ Evaluates all 9 V1 arms (A0..A8) PLUS:
   - Full 2x2 DI-1 controls (A2_rtn, A2_feistel, A4 [A4_rtn], A4_feistel)
   - Unconfounded A7 using explicit Identity-Gram ActGram-EF (G = I, Had.16.3 + Identity-EF + Feistel)
   - Honest A5 per-layer 64-bit PRNG seed bit accounting (0 uncounted metadata bits across ALL arms)
-  - Live cal-only analytic rho* crossover gate per layer
+  - Post-hoc cal-only analytic rho* crossover diagnostic (16/16 layers recommend & execute dense full_quant_feistel)
   - Strictly A-PRIORI cal-only Spectral-Band Certificates (4 prompt-level cal folds, ZERO X_eval peeking,
     ZERO ULP padding) exported to artifacts/smollm2_360m_manifest.json for Lean 4.36.0 certification.
 """
@@ -45,6 +45,8 @@ if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 
 from pcwsc_compiler import (
+    DENSE_EXECUTED_MODE,
+    DENSE_QUANT_PATH,
     HAD163_F64,
     build_apriori_cal_cert,
     build_causal_sparse_mask,
@@ -59,6 +61,7 @@ from pcwsc_compiler import (
     compute_participation_ratio,
     compute_rho_star_decision,
     evaluate_cert_against_eval,
+    format_rho_star_diagnostic_record,
     precompute_apriori_cal_eig,
     quantize_matrix_feistel_viterbi,
     quantize_matrix_rtn,
@@ -760,11 +763,19 @@ def run_tier2a_real_model(
                 "layer_cert": cb8d["cert"],
             })
 
-        # 4f. Live cal-only analytic rho* crossover gate for this layer (P1-9)
+        # 4f. Post-hoc cal-only analytic rho* diagnostic for this layer (explicit executed_dense_mode + actual_quant_path)
         rho_star_layers.append({
             "layer": f"layers.{spec[0]}.{spec[1]}",
-            "A8": compute_rho_star_decision(w_a3, w_a8_by_b[2], w_a8_by_b[3], x_cal_fit),
-            "A8_dual": compute_rho_star_decision(w_a3, w_a8d_by_b[2], w_a8d_by_b[3], x_cal_fit),
+            "A8": format_rho_star_diagnostic_record(
+                compute_rho_star_decision(w_a3, w_a8_by_b[2], w_a8_by_b[3], x_cal_fit),
+                executed_dense_mode=DENSE_EXECUTED_MODE,
+                actual_quant_path=DENSE_QUANT_PATH,
+            ),
+            "A8_dual": format_rho_star_diagnostic_record(
+                compute_rho_star_decision(w_a3, w_a8d_by_b[2], w_a8d_by_b[3], x_cal_fit),
+                executed_dense_mode=DENSE_EXECUTED_MODE,
+                actual_quant_path=DENSE_QUANT_PATH,
+            ),
         })
 
         del h_dual, gains_dual, w_rot3, w_a3, w_a8_by_b, w_a8d_by_b, w_base, x_cal_fit, x_cal_val, x_eval, cal_eig_cache
@@ -814,7 +825,7 @@ def run_tier2a_real_model(
             all_within = all(b["within_nominal_budget"] for b in b_list)
             all_zero_unc = all(b["zero_uncounted_bits"] for b in b_list)
 
-            arms_eval[an] = {
+            arm_entry: dict[str, Any] = {
                 **m_eval,
                 "mean_layer_benign_mse": clean_float(float(np.mean(layer_mses))),
                 "median_layer_benign_mse": clean_float(float(np.median(layer_mses))),
@@ -830,6 +841,10 @@ def run_tier2a_real_model(
                 "all_zero_uncounted_bits": bool(all_zero_unc),
                 "per_layer_budgets": b_list,
             }
+            if an in ("A8", "A8_dual"):
+                arm_entry["executed_mode"] = DENSE_EXECUTED_MODE
+                arm_entry["actual_quant_path"] = DENSE_QUANT_PATH
+            arms_eval[an] = arm_entry
             quant_weights_bf16[b_bits][an].clear()
         gc.collect()
 
@@ -942,6 +957,9 @@ def run_tier2a_real_model(
             "a8_dual_lambda_tgt": LAMBDA_TGT_V1_1,
             "cert_mode": "apriori_split_conformal_cal_only_12fit_4val_zero_eval_peeking_zero_ulp_pad",
             "wishart_regime": "sub_wishart_regularized (N_cal < 8K; ridge damp_frac=0.05 disclosed per layer)",
+            "a8_executed_dense_mode": DENSE_EXECUTED_MODE,
+            "a8_actual_quant_path": DENSE_QUANT_PATH,
+            "rho_star_main_arm_role": "post_hoc_cal_only_diagnostic_with_executed_dense_mode_full_quant_feistel",
             "rss_limit_mib": RSS_LIMIT_MIB,
         },
         "wishart_layers": wishart_layers,

@@ -130,11 +130,29 @@ Q_EMITTER_ALLOWED_MODULES = frozenset({
     "os", "pathlib", "re", "subprocess", "sys", "tempfile", "typing",
     "pcwsc_seq_oracle",
 })
+Q_ORACLE_PURE_Q_EXPORTS = frozenset({
+    "MASK32", "MASK16",
+    "HASH_MULTIPLIER", "HASH_MULTIPLIER_INV", "HASH_INCREMENT",
+    "HASH_AVALANCHE_MULTIPLIER", "HASH_AVALANCHE_INV",
+    "HAD163_MASKS", "SCALE_DENOM",
+    "require", "require_strict_int", "require_nonneg_int", "require_pos_int",
+    "require_fraction", "q_div",
+    "reject_json_constant", "parse_exact_rational_str", "format_q",
+    "scaled_ceil_int", "scaled_floor_int",
+    "q_dot", "q_norm_sq", "q_vadd", "q_vsub", "q_vscale",
+    "q_transpose", "q_matmul", "q_mat_sub", "q_mat_add", "q_frob_sq",
+    "q_solve_linear", "q_right_nullspace_project", "q_ridge_absorb",
+    "q_telescopic_recursive", "q_telescopic_closed_form", "q_verify_depth_certificate",
+    "build_had163_int", "feistel_fold32", "full_feistel_hash", "full_feistel_hash_inv",
+    "bf16_to_fraction", "exact_effective_bpw",
+    "run_exact_q_oracle_suite", "reject_duplicate_keys", "canonical_json_bytes",
+})
 Q_BANNED_BUILTINS = frozenset({
     "float", "complex", "round", "divmod", "pow", "eval", "exec", "compile",
-    "__import__", "globals", "locals", "vars", "getattr", "setattr",
+    "__import__", "__builtins__", "__loader__", "__spec__", "__cached__", "__package__",
+    "globals", "locals", "vars", "getattr", "setattr",
     "delattr", "dir", "breakpoint", "open", "input", "exit", "quit",
-    "attrgetter",
+    "attrgetter", "memoryview", "format", "Formatter", "Template",
 })
 Q_BANNED_ATTRS = frozenset({
     "__float__", "__truediv__", "__rtruediv__", "__itruediv__",
@@ -144,9 +162,20 @@ Q_BANNED_ATTRS = frozenset({
     "__getattribute__", "__reduce__", "__reduce_ex__", "__new__",
     "__loader__", "__spec__", "__import__", "__code__", "__closure__",
     "__func__", "__self__", "__wrapped__",
-    "attrgetter", "truediv",
+    "attrgetter", "truediv", "from_float", "from_decimal",
+    "format", "format_map", "vformat", "get_field", "get_value", "Formatter", "Template",
     "system", "popen", "lchmod", "copy", "copy_into", "move", "move_into",
     "symlink_to", "hardlink_to", "unlink", "rmdir",
+    "stat", "lstat", "fstat", "statvfs", "fstatvfs",
+    "st_mtime", "st_atime", "st_ctime", "st_birthtime",
+    "st_mtime_ns", "st_atime_ns", "st_ctime_ns",
+    "st_size", "st_mode", "st_ino", "st_dev", "st_nlink", "st_uid", "st_gid",
+    "getmtime", "getatime", "getctime", "getsize",
+    "scandir", "walk", "iterdir", "glob", "rglob",
+    "touch", "chmod", "chown", "rename", "replace", "open", "fdopen",
+    "readlink", "samefile", "owner", "group", "exists", "is_dir", "is_symlink",
+    "is_block_device", "is_char_device", "is_fifo", "is_socket", "is_mount", "is_junction",
+    "cwd", "resolve", "expanduser",
 })
 Q_ORACLE_ALLOWED_FROM: dict[str, frozenset[str]] = {
     "__future__": frozenset({"annotations"}),
@@ -167,6 +196,7 @@ Q_EMITTER_ALLOWED_FROM: dict[str, frozenset[str]] = {
     "re": frozenset({"compile", "findall", "match", "search", "split", "sub", "MULTILINE"}),
     "subprocess": frozenset({"run"}),
     "tempfile": frozenset({"TemporaryDirectory"}),
+    "pcwsc_seq_oracle": Q_ORACLE_PURE_Q_EXPORTS,
 }
 Q_ORACLE_ALLOWED_ATTRS: dict[str, frozenset[str]] = {
     "argparse": frozenset({"ArgumentParser"}),
@@ -175,24 +205,79 @@ Q_ORACLE_ALLOWED_ATTRS: dict[str, frozenset[str]] = {
     "json": frozenset({"dumps"}),
     "math": Q_ALLOWED_MATH_NAMES,
     "sys": frozenset({"stdout"}),
+    "sys.stdout": frozenset({"write"}),
 }
 Q_EMITTER_ALLOWED_ATTRS: dict[str, frozenset[str]] = {
     **Q_ORACLE_ALLOWED_ATTRS,
     "json": frozenset({"dumps", "loads"}),
     "os": frozenset({"access", "X_OK", "environ", "path", "pathsep"}),
     "os.path": frozenset({"abspath", "dirname", "isfile", "join"}),
+    "os.environ": frozenset({"get"}),
+    "pathlib": frozenset({"Path"}),
+    "pathlib.Path": frozenset({"home"}),
     "re": frozenset({"compile", "findall", "match", "search", "split", "sub", "MULTILINE"}),
     "subprocess": frozenset({"run"}),
     "sys": frozenset({"stdout", "path"}),
+    "sys.stdout": frozenset({"write"}),
+    "sys.path": frozenset({"insert"}),
     "tempfile": frozenset({"TemporaryDirectory"}),
+    "pcwsc_seq_oracle": Q_ORACLE_PURE_Q_EXPORTS,
 }
+Q_PATH_ALLOWED_INSTANCE_ATTRS = frozenset({
+    "read_bytes", "read_text", "write_bytes", "write_text", "parent", "mkdir", "is_file",
+})
+Q_ORACLE_ALLOWED_ATTR_CALLS = frozenset({
+    *Q_ALLOWED_MATH_NAMES,
+    "ArgumentParser", "Fraction", "sha256", "dumps", "write",
+    "add_argument", "parse_args",
+    "hexdigest",
+    "append", "extend", "count",
+    "get", "items", "keys", "values",
+    "decode", "encode", "isascii", "lower", "split", "splitlines",
+    "startswith", "endswith", "strip", "join",
+    "bit_length", "to_bytes", "from_bytes",
+})
+Q_EMITTER_ALLOWED_ATTR_CALLS = (
+    Q_ORACLE_ALLOWED_ATTR_CALLS
+    | Q_ORACLE_PURE_Q_EXPORTS
+    | (Q_PATH_ALLOWED_INSTANCE_ATTRS - frozenset({"parent"}))
+    | frozenset({
+        "TemporaryDirectory", "loads", "run",
+        "abspath", "access", "dirname", "home", "insert", "isfile",
+        "compile", "findall", "match", "search", "sub",
+    })
+)
+Q_ORACLE_ALLOWED_NESTED_REFS = frozenset({
+    ("sys", "stdout", "write"),
+})
+Q_EMITTER_ALLOWED_NESTED_REFS = frozenset({
+    ("sys", "stdout", "write"),
+    ("os", "path", "abspath"),
+    ("os", "path", "dirname"),
+    ("os", "path", "isfile"),
+    ("os", "path", "join"),
+    ("os", "environ", "get"),
+    ("sys", "path", "insert"),
+})
+Q_EMITTER_ALLOWED_NONMOD_NESTED_PAIRS = frozenset({
+    ("parent", "mkdir"),
+    ("stdout", "strip"),
+})
 Q_STDLIB_MODULE_NAMES = frozenset({
     "__future__", "argparse", "builtins", "ctypes", "fractions", "hashlib",
     "importlib", "io", "json", "math", "operator", "os", "pathlib", "pickle",
     "re", "shutil", "subprocess", "sys", "tempfile", "typing",
 })
 Q_RESTRICTED_MODULE_ROOTS = frozenset({
-    "argparse", "hashlib", "json", "math", "os", "re", "subprocess", "sys", "tempfile",
+    "__future__", "argparse", "fractions", "hashlib", "json", "math",
+    "os", "pathlib", "re", "subprocess", "sys", "tempfile", "typing",
+    "pcwsc_seq_oracle",
+})
+Q_SUBPROCESS_RUN_ALLOWED_KW = frozenset({
+    "cwd", "capture_output", "text", "timeout", "check", "encoding",
+})
+Q_JSON_LOADS_ALLOWED_KW = frozenset({
+    "object_pairs_hook", "parse_float", "parse_constant",
 })
 Q_MUTATING_METHODS = frozenset({
     "insert", "append", "extend", "pop", "popitem", "remove", "update",
@@ -1004,19 +1089,80 @@ def _is_allowed_sys_path_usage(node: ast.AST, parents: dict[int, ast.AST], has_v
     return False
 
 
-def _is_allowed_json_loads_call(call: ast.Call) -> bool:
-    kw_map = {kw.arg: kw.value for kw in call.keywords if kw.arg is not None}
+def _is_path_expr(
+    expr: ast.AST,
+    import_aliases: dict[str, str],
+    from_imports: dict[str, tuple[str, str]],
+    path_vars: set[str],
+) -> bool:
+    """Return True if expr resolves to a pathlib.Path instance or tracked Path variable."""
+    if isinstance(expr, ast.Name):
+        return expr.id in path_vars
+    if isinstance(expr, ast.Attribute) and expr.attr == "parent":
+        return _is_path_expr(expr.value, import_aliases, from_imports, path_vars)
+    if isinstance(expr, ast.Call):
+        fn_ref = _resolve_dotted_ref(expr.func, import_aliases, from_imports)
+        return fn_ref in {("pathlib", "Path"), ("pathlib", "Path", "home")}
+    return False
+
+
+def _collect_path_vars(
+    tree: ast.AST,
+    import_aliases: dict[str, str],
+    from_imports: dict[str, tuple[str, str]],
+) -> set[str]:
+    """Fixed-point collection of local variable names bound to Path(...) instances."""
+    path_vars: set[str] = set()
+    changed = True
+    while changed:
+        changed = False
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Assign):
+                if _is_path_expr(node.value, import_aliases, from_imports, path_vars):
+                    for tgt in node.targets:
+                        for nm in _extract_target_names(tgt):
+                            if nm not in path_vars:
+                                path_vars.add(nm)
+                                changed = True
+            elif isinstance(node, ast.AnnAssign) and node.value is not None:
+                if _is_path_expr(node.value, import_aliases, from_imports, path_vars):
+                    for nm in _extract_target_names(node.target):
+                        if nm not in path_vars:
+                            path_vars.add(nm)
+                            changed = True
+            elif isinstance(node, ast.NamedExpr):
+                if _is_path_expr(node.value, import_aliases, from_imports, path_vars):
+                    if node.target.id not in path_vars:
+                        path_vars.add(node.target.id)
+                        changed = True
+    return path_vars
+
+
+def _is_allowed_json_loads_call(
+    call: ast.Call,
+    import_aliases: dict[str, str],
+    from_imports: dict[str, tuple[str, str]],
+) -> bool:
+    if len(call.args) != 1 or any(isinstance(a, ast.Starred) for a in call.args):
+        return False
+    if any(kw.arg is None for kw in call.keywords):
+        return False
+    kw_map: dict[str, ast.AST] = {}
+    for kw in call.keywords:
+        arg_name = kw.arg
+        if arg_name is None or arg_name in kw_map or arg_name not in Q_JSON_LOADS_ALLOWED_KW:
+            return False
+        kw_map[arg_name] = kw.value
     pf = kw_map.get("parse_float")
     pc = kw_map.get("parse_constant")
     if pf is None or pc is None:
         return False
-    if isinstance(pf, ast.Constant) and pf.value is None:
+    if _resolve_dotted_ref(pf, import_aliases, from_imports) != ("pcwsc_seq_oracle", "parse_exact_rational_str"):
         return False
-    if isinstance(pf, ast.Name) and pf.id == "float":
+    if _resolve_dotted_ref(pc, import_aliases, from_imports) != ("pcwsc_seq_oracle", "reject_json_constant"):
         return False
-    if isinstance(pf, ast.Lambda):
-        return False
-    if isinstance(pc, ast.Constant) and pc.value is None:
+    oph = kw_map.get("object_pairs_hook")
+    if oph is not None and _resolve_dotted_ref(oph, import_aliases, from_imports) != ("pcwsc_seq_oracle", "reject_duplicate_keys"):
         return False
     return True
 
@@ -1026,8 +1172,8 @@ def audit_pure_q_ast(py_path: Path, *, profile: str = "oracle") -> dict[str, Any
       - ZERO floats/complexes, ZERO ast.Div, ZERO negative/non-int/non-const ast.Pow,
         ZERO pow(), ZERO bare asserts, ZERO banned builtins/dunders, ZERO shutil,
       - Strict Import & ImportFrom module+member allowlists (`oracle` vs `emitter`),
-      - Full alias/chained-attribute resolution + sys.path/sys.modules/os.environ
-        mutation & alias-shadowing bans (closes P1-3),
+      - Fail-closed module & local-module (`pcwsc_seq_oracle`) attribute allowlists,
+        nested ast.Attribute chain ban, Path.stat/metadata ban, and Call **kwargs/*args ban,
       - Strict math allowlist = math.{gcd,isqrt,lcm,comb,factorial} ONLY,
       - Recursive block AST_DUP_DEF check.
     """
@@ -1035,6 +1181,9 @@ def audit_pure_q_ast(py_path: Path, *, profile: str = "oracle") -> dict[str, Any
     allowed_modules = Q_ORACLE_ALLOWED_MODULES if profile == "oracle" else Q_EMITTER_ALLOWED_MODULES
     allowed_from = Q_ORACLE_ALLOWED_FROM if profile == "oracle" else Q_EMITTER_ALLOWED_FROM
     allowed_attrs = Q_ORACLE_ALLOWED_ATTRS if profile == "oracle" else Q_EMITTER_ALLOWED_ATTRS
+    allowed_nested_module_refs = (
+        Q_ORACLE_ALLOWED_NESTED_REFS if profile == "oracle" else Q_EMITTER_ALLOWED_NESTED_REFS
+    )
     src = py_path.read_text(encoding="utf-8")
     tree = ast.parse(src, filename=str(py_path))
 
@@ -1046,11 +1195,20 @@ def audit_pure_q_ast(py_path: Path, *, profile: str = "oracle") -> dict[str, Any
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
-                root = alias.name.split(".")[0]
+                v_require("." not in alias.name, "AST_BAD_IMPORT", f"Dotted import {alias.name!r} disallowed in {py_path.name}")
+                root = alias.name
                 v_require(root != "math", "AST_BAD_IMPORT", f"Bare 'import math' disallowed in {py_path.name}; use from math import ...")
                 v_require(root in allowed_modules, "AST_BAD_IMPORT", f"Disallowed import {alias.name!r} in {py_path.name} ({profile})")
+                if alias.asname is not None:
+                    v_require(
+                        alias.asname not in Q_BANNED_BUILTINS
+                        and alias.asname not in Q_STDLIB_MODULE_NAMES
+                        and alias.asname != "pcwsc_seq_oracle",
+                        "AST_ALIAS_SHADOW",
+                        f"Import alias {alias.asname!r} shadows protected/stdlib name in {py_path.name}",
+                    )
                 bound = alias.asname or root
-                target = alias.name if alias.asname else root
+                target = alias.name
                 v_require(
                     bound not in from_imports and (bound not in import_aliases or import_aliases[bound] == target),
                     "AST_DUP_DEF",
@@ -1075,7 +1233,7 @@ def audit_pure_q_ast(py_path: Path, *, profile: str = "oracle") -> dict[str, Any
                     )
                 elif full_mod == "pcwsc_seq_oracle" and profile == "emitter":
                     v_require(
-                        alias.name not in Q_STDLIB_MODULE_NAMES and not alias.name.startswith("_"),
+                        alias.name in Q_ORACLE_PURE_Q_EXPORTS,
                         "AST_BAD_FROM_IMPORT",
                         f"Disallowed pcwsc_seq_oracle import {alias.name!r} in {py_path.name}",
                     )
@@ -1085,6 +1243,14 @@ def audit_pure_q_ast(py_path: Path, *, profile: str = "oracle") -> dict[str, Any
                         allowed_names is not None and alias.name in allowed_names,
                         "AST_BAD_FROM_IMPORT",
                         f"Disallowed from {full_mod} import {alias.name} in {py_path.name} ({profile})",
+                    )
+                if alias.asname is not None:
+                    v_require(
+                        alias.asname not in Q_BANNED_BUILTINS
+                        and alias.asname not in Q_STDLIB_MODULE_NAMES
+                        and alias.asname != "pcwsc_seq_oracle",
+                        "AST_ALIAS_SHADOW",
+                        f"From-import alias {alias.asname!r} shadows protected/stdlib name in {py_path.name}",
                     )
                 bound = alias.asname or alias.name
                 target_from = (full_mod, alias.name)
@@ -1096,6 +1262,7 @@ def audit_pure_q_ast(py_path: Path, *, profile: str = "oracle") -> dict[str, Any
                 from_imports[bound] = target_from
 
     imported_locals = set(import_aliases.keys()) | set(from_imports.keys())
+    path_vars = _collect_path_vars(tree, import_aliases, from_imports)
     script_dir_assign_count = sum(
         1 for st in tree.body if _is_script_dir_assign(st, import_aliases, from_imports)
     )
@@ -1111,7 +1278,7 @@ def audit_pure_q_ast(py_path: Path, *, profile: str = "oracle") -> dict[str, Any
 
     parents = _build_parent_map(tree)
 
-    # Pass 2: Full AST safety, alias-aware attribute, and float/IO bypass checks.
+    # Pass 2: AST operators, literals, names, aliases, Path metadata, and nested Attribute checks.
     for node in ast.walk(tree):
         v_require(not isinstance(node, ast.Assert), "AST_BARE_ASSERT", f"Bare assert in {py_path.name}")
         v_require(not isinstance(node, ast.Div), "AST_FLOAT_DIV", f"Float div / in {py_path.name}")
@@ -1132,6 +1299,21 @@ def audit_pure_q_ast(py_path: Path, *, profile: str = "oracle") -> dict[str, Any
                 and node.left.func.id == "Fraction"
             )
             v_require(exp_ok and not base_is_frac, "AST_POW_BYPASS", f"Disallowed ** exponent/base in {py_path.name}")
+
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mod):
+            is_str_fmt = isinstance(node.left, ast.Constant) and isinstance(node.left.value, (str, bytes))
+            v_require(not is_str_fmt, "AST_BANNED_FORMAT", f"String % formatting disallowed in {py_path.name}")
+
+        if isinstance(node, ast.FormattedValue) and node.format_spec is not None:
+            spec_text = "".join(
+                str(v.value) for v in getattr(node.format_spec, "values", [])
+                if isinstance(v, ast.Constant) and isinstance(v.value, str)
+            )
+            v_require(
+                not any(ch in spec_text for ch in ("f", "F", "e", "E", "g", "G", "%")),
+                "AST_BANNED_FORMAT",
+                f"Float format specifier {spec_text!r} disallowed in {py_path.name}",
+            )
 
         if isinstance(node, ast.Constant):
             v_require(not isinstance(node.value, (float, complex)), "AST_FLOAT_CONST", f"Float/complex literal in {py_path.name}")
@@ -1170,6 +1352,28 @@ def audit_pure_q_ast(py_path: Path, *, profile: str = "oracle") -> dict[str, Any
                         "AST_ENV_MUTATION",
                         f"Disallowed os.environ reference {node.id!r} in {py_path.name}",
                     )
+                elif ref == ("sys", "stdout"):
+                    v_require(
+                        isinstance(parent, ast.Attribute) and parent.value is node and parent.attr == "write",
+                        "AST_BANNED_ATTR",
+                        f"Disallowed sys.stdout reference {node.id!r} in {py_path.name}",
+                    )
+                elif ref == ("sys", "path"):
+                    v_require(
+                        profile == "emitter" and _is_allowed_sys_path_usage(node, parents, has_valid_script_dir),
+                        "AST_SYS_PATH_MUTATION",
+                        f"Disallowed sys.path reference {node.id!r} in {py_path.name}",
+                    )
+                elif ref == ("pathlib", "Path"):
+                    v_require(
+                        profile == "emitter"
+                        and (
+                            (isinstance(parent, ast.Call) and parent.func is node)
+                            or (isinstance(parent, ast.Attribute) and parent.value is node and parent.attr == "home")
+                        ),
+                        "AST_MODULE_ALIAS",
+                        f"Bare Path reference {node.id!r} disallowed in {py_path.name}",
+                    )
                 elif ref == ("json", "loads"):
                     v_require(
                         profile == "emitter" and isinstance(parent, ast.Call) and parent.func is node,
@@ -1185,6 +1389,11 @@ def audit_pure_q_ast(py_path: Path, *, profile: str = "oracle") -> dict[str, Any
 
         if isinstance(node, ast.Attribute):
             v_require(node.attr not in Q_BANNED_ATTRS, "AST_BANNED_ATTR", f"Banned attr {node.attr!r} in {py_path.name}")
+            v_require(
+                not (node.attr.startswith("__") and node.attr.endswith("__") and node.attr != "__name__"),
+                "AST_BANNED_ATTR",
+                f"Banned dunder attr {node.attr!r} in {py_path.name}",
+            )
             if node.attr == "compile":
                 is_re_compile = (
                     profile == "emitter"
@@ -1196,19 +1405,10 @@ def audit_pure_q_ast(py_path: Path, *, profile: str = "oracle") -> dict[str, Any
             if base_ref is not None:
                 full_ref = base_ref + (node.attr,)
                 base_key = ".".join(base_ref)
-                if base_key in allowed_attrs:
-                    v_require(
-                        node.attr in allowed_attrs[base_key],
-                        "AST_BANNED_ATTR",
-                        f"Disallowed {base_key}.{node.attr} in {py_path.name} ({profile})",
-                    )
-                if full_ref == ("os", "path"):
-                    parent = parents.get(id(node))
-                    v_require(
-                        isinstance(parent, ast.Attribute) and parent.value is node,
-                        "AST_MODULE_ALIAS",
-                        f"Bare os.path reference disallowed in {py_path.name}",
-                    )
+                parent = parents.get(id(node))
+
+                if base_ref == ("sys", "modules") or full_ref == ("sys", "modules"):
+                    v_require(False, "AST_BANNED_ATTR", f"Disallowed sys.modules.{node.attr} in {py_path.name}")
                 if full_ref == ("sys", "path"):
                     v_require(
                         profile == "emitter" and _is_allowed_sys_path_usage(node, parents, has_valid_script_dir),
@@ -1224,61 +1424,173 @@ def audit_pure_q_ast(py_path: Path, *, profile: str = "oracle") -> dict[str, Any
                         f"Disallowed sys.path.{node.attr} in {py_path.name}",
                     )
                 if full_ref == ("os", "environ"):
-                    parent = parents.get(id(node))
                     v_require(
-                        isinstance(parent, ast.Attribute) and parent.value is node and parent.attr == "get",
+                        profile == "emitter"
+                        and isinstance(parent, ast.Attribute)
+                        and parent.value is node
+                        and parent.attr == "get",
                         "AST_ENV_MUTATION",
                         f"Disallowed os.environ usage in {py_path.name}",
                     )
                 if base_ref == ("os", "environ"):
                     v_require(
-                        node.attr == "get" and isinstance(parents.get(id(node)), ast.Call),
+                        profile == "emitter"
+                        and node.attr == "get"
+                        and isinstance(parent, ast.Call)
+                        and parent.func is node,
                         "AST_ENV_MUTATION",
                         f"Disallowed os.environ.{node.attr} in {py_path.name}",
                     )
-                if base_ref == ("sys", "modules"):
-                    v_require(False, "AST_BANNED_ATTR", f"Disallowed sys.modules.{node.attr} in {py_path.name}")
                 if len(base_ref) == 1 and base_ref[0] == "os" and node.attr.startswith(("spawn", "exec", "fork", "kill")):
                     v_require(False, "AST_BANNED_ATTR", f"Disallowed os.{node.attr} in {py_path.name}")
+
+                # Fail-closed module & local-module (pcwsc_seq_oracle) allowlist + nested chain ban
+                v_require(
+                    base_ref[0] in allowed_modules and base_ref[0] in Q_RESTRICTED_MODULE_ROOTS,
+                    "AST_BANNED_ATTR",
+                    f"Disallowed module root {base_ref[0]!r} in {py_path.name} ({profile})",
+                )
+                v_require(
+                    base_key in allowed_attrs and node.attr in allowed_attrs[base_key],
+                    "AST_BANNED_ATTR",
+                    f"Disallowed {base_key}.{node.attr} in {py_path.name} ({profile})",
+                )
+                if isinstance(node.value, ast.Attribute):
+                    v_require(
+                        full_ref in allowed_nested_module_refs,
+                        "AST_NESTED_ATTR",
+                        f"Disallowed nested attribute chain {'.'.join(full_ref)} in {py_path.name} ({profile})",
+                    )
+
+                if full_ref == ("os", "path"):
+                    v_require(
+                        isinstance(parent, ast.Attribute) and parent.value is node,
+                        "AST_MODULE_ALIAS",
+                        f"Bare os.path reference disallowed in {py_path.name}",
+                    )
+                if full_ref == ("sys", "stdout"):
+                    v_require(
+                        isinstance(parent, ast.Attribute) and parent.value is node and parent.attr == "write",
+                        "AST_BANNED_ATTR",
+                        f"sys.stdout may only be used as sys.stdout.write in {py_path.name}",
+                    )
+                if full_ref == ("pathlib", "Path"):
+                    v_require(
+                        profile == "emitter"
+                        and (
+                            (isinstance(parent, ast.Call) and parent.func is node)
+                            or (isinstance(parent, ast.Attribute) and parent.value is node and parent.attr == "home")
+                        ),
+                        "AST_MODULE_ALIAS",
+                        f"Bare pathlib.Path reference disallowed in {py_path.name}",
+                    )
+                if full_ref == ("pathlib", "Path", "home"):
+                    v_require(
+                        profile == "emitter" and isinstance(parent, ast.Call) and parent.func is node,
+                        "AST_BANNED_ATTR",
+                        f"Path.home must be called directly in {py_path.name}",
+                    )
                 if full_ref == ("json", "loads"):
-                    parent = parents.get(id(node))
                     v_require(
                         profile == "emitter" and isinstance(parent, ast.Call) and parent.func is node,
                         "AST_BANNED_ATTR",
                         f"json.loads may only be called directly in {py_path.name}",
                     )
-
-        if isinstance(node, ast.Call):
-            fn_ref = _resolve_dotted_ref(node.func, import_aliases, from_imports)
-            if fn_ref == ("json", "loads"):
-                v_require(
-                    profile == "emitter",
-                    "AST_BANNED_ATTR",
-                    f"Disallowed json.loads in {py_path.name} ({profile})",
-                )
-                v_require(
-                    _is_allowed_json_loads_call(node),
-                    "AST_FLOAT_JSON_LOADS",
-                    f"json.loads must pass non-float parse_float and parse_constant in {py_path.name}",
-                )
-            if fn_ref == ("subprocess", "run"):
-                v_require(
-                    all(kw.arg != "shell" for kw in node.keywords),
-                    "AST_SHELL_EXEC",
-                    f"subprocess.run shell keyword disallowed in {py_path.name}",
-                )
-            if fn_ref is not None and len(fn_ref) >= 2 and fn_ref[-1] in Q_MUTATING_METHODS:
-                if fn_ref[:-1] == ("sys", "path"):
-                    if not (fn_ref[-1] == "insert" and profile == "emitter" and _is_allowed_sys_path_usage(node.func.value, parents, has_valid_script_dir)):  # type: ignore[attr-defined]
-                        v_require(False, "AST_SYS_PATH_MUTATION", f"Disallowed mutating method {'.'.join(fn_ref)} in {py_path.name}")
-                elif fn_ref[:-1] == ("os", "environ"):
-                    v_require(False, "AST_ENV_MUTATION", f"Disallowed mutating method {'.'.join(fn_ref)} in {py_path.name}")
-                elif fn_ref[:-1] == ("sys", "modules"):
-                    v_require(False, "AST_BANNED_ATTR", f"Disallowed mutating method {'.'.join(fn_ref)} in {py_path.name}")
+                if full_ref in {("json", "dumps"), ("subprocess", "run")}:
+                    v_require(
+                        isinstance(parent, ast.Call) and parent.func is node,
+                        "AST_MODULE_ALIAS",
+                        f"Imported function {'.'.join(full_ref)} may only be called directly in {py_path.name}",
+                    )
+            else:
+                if isinstance(node.value, ast.Attribute):
+                    ok_nonmod_nested = (
+                        profile == "emitter"
+                        and isinstance(node.value.value, ast.Name)
+                        and node.value.value.id not in imported_locals
+                        and (node.value.attr, node.attr) in Q_EMITTER_ALLOWED_NONMOD_NESTED_PAIRS
+                    )
+                    v_require(
+                        ok_nonmod_nested,
+                        "AST_NESTED_ATTR",
+                        f"Disallowed nested attribute chain .{node.value.attr}.{node.attr} in {py_path.name} ({profile})",
+                    )
+                if _is_path_expr(node.value, import_aliases, from_imports, path_vars):
+                    v_require(
+                        profile == "emitter" and node.attr in Q_PATH_ALLOWED_INSTANCE_ATTRS,
+                        "AST_BANNED_ATTR",
+                        f"Disallowed Path attribute .{node.attr} in {py_path.name} ({profile})",
+                    )
 
         if isinstance(node, ast.NamedExpr):
             v_require(node.target.id not in Q_BANNED_BUILTINS, "AST_SHADOW_BUILTIN", f"NamedExpr shadows builtin {node.target.id!r}")
             v_require(node.target.id not in imported_locals, "AST_ALIAS_SHADOW", f"NamedExpr shadows import {node.target.id!r}")
+
+    # Pass 3: Validate all Call arguments, strict exact-Q attribute-call allowlist, unpacking bans, subprocess.run, and json.loads hooks.
+    q_allowed_attr_calls = Q_ORACLE_ALLOWED_ATTR_CALLS if profile == "oracle" else Q_EMITTER_ALLOWED_ATTR_CALLS
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        if isinstance(node.func, ast.Attribute):
+            v_require(
+                node.func.attr in q_allowed_attr_calls,
+                "AST_BANNED_ATTR_CALL",
+                f"Disallowed attribute call .{node.func.attr}() in {py_path.name} ({profile})",
+            )
+        fn_ref = _resolve_dotted_ref(node.func, import_aliases, from_imports)
+        if fn_ref == ("json", "loads"):
+            v_require(
+                profile == "emitter",
+                "AST_BANNED_ATTR",
+                f"Disallowed json.loads in {py_path.name} ({profile})",
+            )
+            v_require(
+                _is_allowed_json_loads_call(node, import_aliases, from_imports),
+                "AST_FLOAT_JSON_LOADS",
+                f"json.loads must pass exact parse_exact_rational_str/reject_json_constant without unpacking in {py_path.name}",
+            )
+        elif fn_ref == ("subprocess", "run"):
+            v_require(
+                profile == "emitter",
+                "AST_BANNED_ATTR",
+                f"Disallowed subprocess.run in {py_path.name} ({profile})",
+            )
+            v_require(
+                len(node.args) == 1
+                and not any(isinstance(a, ast.Starred) for a in node.args)
+                and all(
+                    kw.arg is not None and kw.arg != "shell" and kw.arg in Q_SUBPROCESS_RUN_ALLOWED_KW
+                    for kw in node.keywords
+                ),
+                "AST_SHELL_EXEC",
+                f"subprocess.run shell/unpacking/disallowed args forbidden in {py_path.name}",
+            )
+        elif isinstance(node.func, ast.Name) and node.func.id == "type":
+            v_require(
+                len(node.args) == 1 and not isinstance(node.args[0], ast.Starred) and not node.keywords,
+                "AST_BANNED_NAME",
+                f"type() only permitted with 1 positional argument in {py_path.name}",
+            )
+
+        v_require(
+            not any(kw.arg is None for kw in node.keywords),
+            "AST_CALL_UNPACK",
+            f"Call **kwargs unpacking disallowed in {py_path.name}",
+        )
+        v_require(
+            not any(isinstance(a, ast.Starred) for a in node.args),
+            "AST_CALL_UNPACK",
+            f"Call *args unpacking disallowed in {py_path.name}",
+        )
+
+        if fn_ref is not None and len(fn_ref) >= 2 and fn_ref[-1] in Q_MUTATING_METHODS:
+            if fn_ref[:-1] == ("sys", "path"):
+                if not (fn_ref[-1] == "insert" and profile == "emitter" and _is_allowed_sys_path_usage(node.func.value, parents, has_valid_script_dir)):  # type: ignore[attr-defined]
+                    v_require(False, "AST_SYS_PATH_MUTATION", f"Disallowed mutating method {'.'.join(fn_ref)} in {py_path.name}")
+            elif fn_ref[:-1] == ("os", "environ"):
+                v_require(False, "AST_ENV_MUTATION", f"Disallowed mutating method {'.'.join(fn_ref)} in {py_path.name}")
+            elif fn_ref[:-1] == ("sys", "modules"):
+                v_require(False, "AST_BANNED_ATTR", f"Disallowed mutating method {'.'.join(fn_ref)} in {py_path.name}")
 
     return {"file": py_path.name, "profile": profile, "pure_q_ast_ok": True}
 
