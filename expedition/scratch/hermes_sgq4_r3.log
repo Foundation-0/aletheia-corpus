@@ -1,0 +1,102 @@
+Inspection complete. Findings below (all evidence read-only; `sha256sum -c SHA256SUMS` passes 15/15).
+
+```
+1. R2 BLOCKER CLOSURE TABLE
+ITEM   STATUS  EVIDENCE
+P0-1   CLOSED  modal_sgq4_stage01.py:1957-1993 (_stream_tensor_to_sha256: bf16 ->
+               view(uint16).view(uint8), memoryview(raw_u8.numpy()), 8 MiB chunk
+               loop, per-chunk .cpu() for CUDA, numel==0 early return, separate
+               contiguous / non-contiguous-row / 0-dim branches, zero .tobytes);
+               :1996-2020 freeze_ple_parameters streams each param into one
+               hasher; test_sgq4_stage0.py:836-878 R5_23 uses real
+               torch.bfloat16 (chunk invariance 5/31/8Mi, non-contig transpose,
+               1-elem mutation) — grep confirms 0 `.tobytes()` in repo.
+P0-2   CLOSED  :1331-1429 real k=8 loop calling verify_proof(use_leanchecker_
+               fresh=True); :1432-1485 sgq4_stage0_rollout_receipt.v1; :1488-1587
+               measured leanchecker-verified count must equal solved_count
+               (:1531), attempts==8 (:1521), 8 verdicts (:1524), kept row must
+               carry proofs (:1539); :1590-1619 file+payload+dataset SHA;
+               :2370-2477 Stage-0 runs real repair+test/train Pass@8; :2555-2583
+               Stage-1 fails closed on missing/sha/payload, :2579 requires
+               record_id verbatim in train.jsonl; R5_24:880-983 (forged
+               solved_count=3 -> ERR_STAGE0_ROLLOUTS_COUNT_MISMATCH).
+P1-1   CLOSED  sgq4_dataset.py:1191-1301 (44 locked files, 4 pinned repos +
+               git_commit + license_sha256 + per-file SHA, payload_sha256);
+               :1304-1507 hermetic rebuild re-runs quarantine/Pure-Init/dedup/
+               split invariants and asserts module_sources drift (:1454).
+               data/source_lock.json locked_file_count=44, 4 repos; SHA256SUMS OK;
+               R5_27:1153-1172 both tamper cases.
+P1-2   CLOSED  :1815-1826 _is_cpu_offload_module_name; :1829-1873 coverage
+               (uncovered/PLE-not-CPU/visual-not-CPU all fail closed); :1876-1926
+               dynamic meta-model map + check_device_map; :1929-1953 static map
+               with layers.1 norms/mlp/ple.* + ple_embedding->"cpu", mtp,
+               rotary_emb; :2023-2036 LoRA exclusion; :2126-2143 also drops
+               off-device linears (:2129 weight.device != cuda:0); :2466-2483
+               dynamic map is the live load path; R5_25:984-1038.
+P1-3   CLOSED  :711-736 precision<->model_id pairs, vllm+training reject,
+               vllm+bf16_cpu_ple reject; :2370-2375 re-checked in-container;
+               R5_26:1040-1072 incl. accepted (vllm,fp8,Qwen4-35B-A3B-FP8) and
+               (transformers,bf16_cpu_ple,Qwen4-35B-A3B).
+P1-4   CLOSED  0 `torch.randn` in repo (AST guard R5_24:928-936); :2147-2199 real
+               register_forward_pre_hook over benign + kept target token batches
+               with hook removal in try/finally (:2171-2182) and
+               ERR_GDUAL_ZERO_ACTIVATIONS per module; :1622-1741 paired bootstrap
+               with n>=200 gate; :2609-2662 live paired A3 eval + receipt.
+P1-5   CLOSED  :86 IMPLEMENTED_LIVE_STAGES={stage0_baseline,stage1_sft};
+               :1744-1807 lift receipt verified (payload sha, dataset sha,
+               kg_sgq4_3_passed, thresholds); :2776-2781 execute_live_modal_stage
+               rejects unimplemented stage BEFORE H4 check/App build;
+               :2929-2940 dry-run path same; R5_27:1075-1152 (bare booleans rc=2).
+
+2. LIVE Stage-0 H200 (--stage stage0_baseline --hard-budget-usd 4.0
+   --timeout-seconds 2700) — REMAINING DEFECTS
+
+P1  Guaranteed timeout blowout: the 2700 s cap cannot cover the workload, and no
+    artifact is written.
+    modal_sgq4_stage01.py:2506-2533 runs three *sequential* loops for Stage-0:
+    repair 200x3 + test Pass@8 200x8 + train Pass@8 64x8 = 2712 generate+verify
+    units (k_attempts=8 :1335, DEFAULT_MAX_EVAL_PROBLEMS=200 :87, train cap 64
+    :2335), each unit being one HF `.generate(max_new_tokens=512)` (:2493-2499,
+    single prompt, no batching) plus one `lean` compile (and `leanchecker
+    --fresh` up to 180 s on compiled candidates, sgq4_lean_verifier.py:762).
+    2700/2712 = 0.996 s per unit allowed; no deadline/skip logic exists in the
+    loops (only telemetry time.monotonic at :2365/:2688). Even at an optimistic
+    ~2.5 s/unit this is ~6800 s (2.5x), realistic 3.5-8 s/unit is 4-6x.
+    Consequence: Modal kills the container at 2700 s; the rollout receipt is
+    written only after ALL loops (:2542, commit :2545) -> /checkpoints gets
+    nothing, execute_live_modal_stage records a FAILED ~$3.75 run (:430
+    2700/3600*$5.00, :2852). Cold /hf_cache adds an ~105.8 GiB weight download
+    (QWEN4_ARCH_SPEC :140-141) before any eval. Fix: per-problem incremental
+    receipt persistence + a wall-clock deadline that stops k-loop early, or cut
+    max_eval/train rollouts and keep the receipt partial.
+
+P2  Stage-0 commits its receipt without self-validation. :2534-2554 builds and
+    volume-commits the receipt but never calls
+    validate_stage0_rollout_receipt_doc (it is only invoked at Stage-1, :2566).
+    A run yielding kept_count==0 (:1551) or any axiom violation (:1577) is
+    committed as "verified" and only rejected after $4 is spent.
+
+P2  vLLM image can break its own ABI. :2728-2741 pip-installs unbounded "torch"
+    and "transformers>=5.26.0.dev0" on top of vllm/vllm-openai:qwen4; replacing
+    vllm's pinned torch commonly yields `from vllm import LLM` import failure
+    (:2376). Affects the fp8/vLLM stage-0 variant, not the default bf16 path.
+
+P2  Unpinned runtime deps + `torch_dtype=` kwarg on transformers>=5.26 (:2718-2727,
+    :2460-2465) — renamed to `dtype` in transformers v5; a TypeError here lands
+    after H200 boot, burning the whole weight-download/load window.
+
+P2  Host-RAM feasibility under-counts load peak. H200_CONTAINER_RAM_GIB=96 (:75)
+    vs check_h200_memory_feasibility budgeting only PLE 38.15+16 GiB (:641-643);
+    a 105.84 GiB safetensors mmap + CPU staging + 38.15 GiB PLE materialization
+    can OOM-kill mid-load inside the paid container. Raise the budget or the
+    memory request.
+
+P3  :2341 hard-codes >=130.0 GiB while H200 141 GB = 131.3 GiB (~1.3 GiB margin);
+    :1937-1953 static map enumerates layers.1 children by name (unlisted child
+    drifts silently — test-only path); :1410 pass_at_1 ignores
+    leanchecker_fresh_ok while pass@k does not (informational field only).
+
+VERDICT: HOLD (P0: 0 | P1: 1 | P2: 4 | P3: 3)
+```
+
+session_id: local-6bf95c0537ceafde4b5e47e4059195da8af1ec0b64c306487b19eba575252157

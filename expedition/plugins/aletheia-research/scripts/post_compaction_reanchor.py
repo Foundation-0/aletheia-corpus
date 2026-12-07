@@ -27,30 +27,18 @@ REMINDER_TEXT = (
     "(2) K-06 heavy_model_loader.lock, CS-01..31, isPrivate/PRs, SOP-8 corpus sync, SOP-21 kaizen_watermark.json; "
     "(3) @coordinator: 2-4L receipt pre-swarm_wait; workers: 0 `tool_calls=[]` (post_message <=8L/1500B [done]+swarm_wait)."
 )
-_COORDINATOR_COMPACT_TOKENS_THRESHOLD = 180_000
 _HIGH_CONTEXT_TOKENS_THRESHOLD = 240_000
 _WORKER_FLUSH_TOKENS_THRESHOLD = 360_000
-_COORDINATOR_COMPACT_TEXT = (
-    "[aletheia-coordinator-compact] Coordinator context reached >=180K tokens without a recent compaction checkpoint. "
-    "Per Rule 20 (`AGENTS.md`), run `/compact` at your next natural pause (`>=180K` budget; do NOT coast to >=240K..400K), "
-    "keep `read_board limit=1`, and offload multi-file/multi-target work to profiled `0`-context workers."
-)
+_MAX_CRYSTAL_SLICE_BYTES = 2900
 _WORKER_FLUSH_TEXT = (
     "[aletheia-worker-flush-guard] Worker context reached >=360K tokens approaching the 450K overflow ceiling (SOP-17 / K-02). "
-    "STOP issuing new bulk/unbounded reads or starting additional sub-problems/PRs; flush completed artifacts & a <=40L state card "
-    "to `scratch/` (or assigned track) and close via `post_message` (`<=8L` `[done]`) + `swarm_wait` immediately for fresh 0-ctx respawn."
+    "STOP issuing new bulk/unbounded reads or starting additional sub-problems/PRs; flush completed derivations, exact formulae (`FINDINGS.md`), & a <=40L state card "
+    "to `scratch/` (or assigned track/repo) and close via `post_message` (`<=8L` `[done]`) + `swarm_wait` immediately."
 )
 _CONTEXT_GUARD_TEXT = (
-    "[aletheia-context-guard] Session context reached >=240K tokens without a recent compaction checkpoint. "
-    "(1) If `@coordinator`: run `/compact` at your next natural pause (`>=180K` budget; do NOT coast to >=400K), keep `read_board limit=1`, "
-    "`<=8L` wide-table / `<=20L` report / `<=25L` `sed|cut -c1-160` slices, and offload heavy searches/scripts to `thin-worker`/`scout`. "
-    "(2) If a swarm worker: run CPU `torch`/`safetensors`/`numpy`/`scipy`/`pytest` via `$HOME/.venvs/aletheia-gpu/bin/python3 -I -B` (not bare `/usr/bin/python3`, which lacks `scipy`/`torch`; note `.venvs/aletheia-gpu` lacks `datasets`/`bs4`; pass `PYTHONPATH=.` whenever `-I` imports CWD modules!), "
-    "run `aletheia` via `PYTHONPATH=$HOME/Projects/expedition/publish/aletheia-s168-velocity-engine python3 -B -m aletheia` (NEVER `-I` which strips `PYTHONPATH`, bare `aletheia`, or `.local/libexec/aletheia` dir for BOTH `audit-check` [pass `--allow-project-import <Lib>` for local Lean modules and `--safety-max-file-bytes 33554432` on `AUDIT_LOG.md` `>2.8 MiB`!] & `mutate`; use `python3 -I -B test_*.py` for `mutate --test-cmd` since `-I` drops CWD on `-m unittest test_*` and NEVER check `STAGE1_VERDICT.json` parity inside `--test-cmd` [`NULL_MUTANT_KILLED`]; always pass `-B` on all `python3` commands so `pycache_count=0`), "
-    "NEVER use multi-line `python3 -c '...'` (ALWAYS write Python helpers via `write_file` to `scratch/` or `python3 -I -B - << 'PY'` heredoc with raw `r\"...\"` / `r\"\"\"...\"\"\"` strings — zero `\\\"` inside `-c '...'` or heredocs [`SyntaxError`] or unescaped `\\u`/`\\s`/`\\m` in non-raw strings [`SyntaxWarning`]; put builtin `time` FIRST in `time env VAR=val ...`, never `VAR=val time ...` [`RC=127`]), load role profiles strictly from `$HOME/.gemini/config/plugins/aletheia-research/profiles/<role>.md` (NEVER stale `publish/aletheia-corpus/` archives; instruct ALL code/PR/strike/fixer workers — e.g. `@l2s-striker-*`, `@pr-*` — to load `shipper.md`/`engineer.md`/`probe.md`, shard multi-target Lean/PR waves to `<=3-4 targets/worker`, and offload multi-PR SHAs to `scratch/PR_*_RECEIPT.md` keeping `post_message <=8L/<=1500 B`), keep `BypassSandbox: true` cmds (`git -C <dir> push ...`, `gh`) standalone single commands (NEVER `cd ... &&`/`;`/`||`/`$(...)` chains which break prefix auto-approval at `60s` `#5077`), keep stdout `< 40 KiB` (avoid `steps/*/output.txt` overflow pagination), force CUDA context init (`dev=torch.device('cuda:0'); torch.cuda.set_device(dev); _ = torch.empty((1,), device=dev); del _`) before `reset_peak_memory_stats(dev)` + iterate `--cpu-selftest` first (`<=2` `--torch-selftest`, clamp mock `ids % vocab` & match `w_emb.to(hidden.dtype)`), assert CPU `torch.device('meta')` model init (`cfg.text_config` if present) + real `.slqi`/`.slgb`/`.slqw` `memmap` header/1-tensor dequant + `w_emb`/`lm_head == (vocab, hidden)` + run a 1-batch `.slgb`/`.slqw` dry-smoke **AND 1-arm train + Phase-5 held-out eval wall scaling** (`<= 0.75 * timeout`, length-sorted eval + base-cache reuse, `--timeout-seconds 1200` if `>650s`) **BEFORE** multi-minute baselines/live GPU (if `host_resource_guard.py` exits `GPU_NEEDS_RESET` / `Xid 119` / `[GPU requires reset]`, stop GPU retries immediately & switch to CPU-only), "
-    "enforce universal `NFKC` + Unicode `Cf`/`Mn`/`Mc`/`Me`/`U+034F`/`U+2800`/`_ALL_HIDDEN_UNICODE` + mixed-ASCII-Latin + follow-up retraction checks across `claim_text`/`excerpt_text`/`primary_docs`/manifests + strict-type JSON parity (`type(x) is int` pre-`int()`/`<=`, `type(a) is type(b)` + `canonical_json_bytes` + disk `payload_sha256`, `object_pairs_hook` dup-key reject, `allow_nan=False`, `_parse_float_finite` rejecting `1e999->inf` AND `1e-999->0.0` underflow, `math.copysign` on `-0.0`, `--check` preserving `PREREG` keys verbatim with explicit `gate_verification_scope`, `axiom_verification_mode`, mode-honest `--static-lean`, all-arm `quant_calls`/VRAM `>0.5 GiB`, `required_r5_controls`/`thresholds`/`budget_spec`/`PARTIAL_UNLOCK`/`mutation_gate`/`immutable_anchors`, `enforce_full_eval_count=True` R5 coverage, true `analytical_guarantee_scope` bounds & in-script verification, & mode-conditional `STAGE1_REPORT.md`) + domain-valid semantic R5 controls (zero `require_ok(False)`/`.throw()` self-throws or early range masks) + full `ast.walk` & recursive block `AST_DUP_DEF` (`AugAssign`/`Raise`/`TypeAlias` [guard Py3.12+ `type x=` w/ `sys.version_info >= (3, 12)` for Py3.11 CI]/`Lambda` defaults) + exact-Q `q_allowed_attr_calls` allowlist + `runpy`/`socket`/`shutil`/`multiprocessing`/`Path.{read_text,write_text,read_bytes,write_bytes,copy,copy_into,move,move_into,lchmod}` + chained `ast.Attribute` root resolution + `F.torch`/`_torch_modules()` alias ban + module nested-block builtin unshadowing + `ast.AugAssign`/`spawn*`+`exec*` `bad_global_attrs`/`[float][0]`/`_const_str`+`Subscript` folds + recursive `os.walk` ELF-magic/case-insensitive workspace hygiene + C11 `-fno-sanitize-recover=all`/`stderr==\"\"`/`-1` ISA sentinels + `NvmlEnergyMonitor` lock + zero tautologies + nested/string/char-aware Lean lexer (`cleaned_src` for all regexes, never `re.sub` `/-.*?-/`), `lakefile.toml` whitelist (no `moreLeanArgs`/`leanOptions`), exact theorem set, & escaped `'\\''` char literals, keep `read_file` to `<=120L` targeted slices (zero `EndLine=None` on `AUDIT-*.md`/`*_PLAN.md`/`*_MATCHES.json`/`steps/*/output.txt`/`tasks/*.log`), "
-    "route external non-Claude audits onto `qwen -m qwen4-max --max-session-turns 36..48 --max-wall-time 600s` (`900s` on `2500..5000L`, `1200s` on `>5000L`/`>=8` files) with parallel `<=500L` (`450..500L`) slice batching + terse 1L/thm rows (qwen truncates `~605L`, preventing `RC=53/55`; never `--workflow-mode off` or `320s`/`360s`) + `vibe` (`muse`/`opencode-go` `429` fallback), "
-    "persist verbose outputs to disk, and ALWAYS close with `post_message` (`<=8L` / `<=1500 B` `[done]`) + `swarm_wait` "
-    "in the same final turn (NEVER end with plain text `tool_calls=[]`)."
+    "[aletheia-context-guard] Context >=240K tokens without a recent checkpoint:\n"
+    "- @coordinator: keep `read_board limit=1`, <=8L/<=20L slices, & offload heavy reads/scripts (native auto-compaction re-anchors from `coordinator_crystal.md` + `PI_IDEAS_LEDGER.md`).\n"
+    "- Workers: follow `profiles/<role>.md`, keep slices <=120L, flush verbatim formulae to `FINDINGS.md`, & close via `post_message` (<=8L `[done]`) + `swarm_wait` (deep R4/Lean guards: `references/R4_AST_LEAN_HYGIENE.md`)."
 )
 
 
@@ -228,6 +216,72 @@ def _latest_context_tokens(transcript_path: Path, *, tail_bytes: int = 32768) ->
     return 0
 
 
+def _build_crystal_reanchor_slice(payload: dict[str, Any], max_bytes: int = _MAX_CRYSTAL_SLICE_BYTES) -> str:
+    """Build a bounded <=3 KiB formula-preserving slice from coordinator_crystal.md + PI_IDEAS_LEDGER.md."""
+    candidates: list[Path] = []
+    env_exp = os.environ.get("ALETHEIA_EXPEDITION_DIR", "").strip()
+    if env_exp:
+        candidates.append(Path(os.path.expanduser(env_exp)))
+    ws = payload.get("workspacePaths")
+    if isinstance(ws, list):
+        for w in ws:
+            if isinstance(w, str) and w.strip():
+                wp = Path(os.path.expanduser(w))
+                candidates.extend([wp, wp / "Projects" / "expedition"])
+    candidates.append(Path.home() / "Projects" / "expedition")
+
+    exp: Path | None = None
+    for cand in candidates:
+        if (cand / "cartography" / "crystals" / "coordinator_crystal.md").is_file():
+            exp = cand
+            break
+    if exp is None:
+        return ""
+
+    cpath = exp / "cartography" / "crystals" / "coordinator_crystal.md"
+    lpath = exp / "cartography" / "PI_IDEAS_LEDGER.md"
+    try:
+        if cpath.is_symlink():
+            return ""
+        ctext = cpath.read_bytes()[:8192].decode("utf-8", errors="replace")
+    except OSError:
+        return ""
+
+    # Keep header + Slot 1 (Verbatim Equations) + Slot 4 (Living PI Threads) + Slot 5 (Flight Deck)
+    kept_lines: list[str] = ["[aletheia-crystal-reanchor] Verbatim equations & living PI threads (auto-restored post-compaction):"]
+    in_keep = True
+    for line in ctext.splitlines():
+        if line.startswith("> "):
+            continue
+        if line.startswith("## Slot 2") or line.startswith("## Slot 3"):
+            in_keep = False
+            continue
+        if line.startswith("## Slot 1") or line.startswith("## Slot 4") or line.startswith("## Slot 5"):
+            in_keep = True
+        if in_keep and line.strip():
+            kept_lines.append(line)
+
+    if lpath.is_file() and not lpath.is_symlink():
+        try:
+            ltext = lpath.read_bytes()[:8192].decode("utf-8", errors="replace")
+            lpi_rows = [ln[:150] for ln in ltext.splitlines() if ln.startswith("| **`LPI-")][:4]
+            if lpi_rows:
+                kept_lines.append("PI_IDEAS_LEDGER active rows:")
+                kept_lines.extend(lpi_rows)
+        except OSError:
+            pass
+
+    out_lines: list[str] = []
+    used = 0
+    for ln in kept_lines:
+        cost = len(ln.encode("utf-8")) + 1
+        if used + cost > max_bytes:
+            break
+        out_lines.append(ln)
+        used += cost
+    return "\n".join(out_lines)
+
+
 def process_event(payload: dict[str, Any]) -> dict[str, Any]:
     conv_id = payload.get("conversationId")
     transcript_raw = payload.get("transcriptPath")
@@ -250,15 +304,11 @@ def process_event(payload: dict[str, Any]) -> dict[str, Any]:
     flush_cp = state["worker_flush_warned_cp"]
     if found_cp > last_cp:
         _save_state(state_path, new_offset, found_cp, -2, -2, -2)
-        return {
-            "injectSteps": [
-                {
-                    "systemMessage": {
-                        "systemMessage": REMINDER_TEXT,
-                    }
-                }
-            ]
-        }
+        steps = [{"systemMessage": {"systemMessage": REMINDER_TEXT}}]
+        crystal_slice = _build_crystal_reanchor_slice(payload)
+        if crystal_slice:
+            steps.append({"systemMessage": {"systemMessage": crystal_slice}})
+        return {"injectSteps": steps}
 
     is_coordinator = (transcript_path.parent.parent / "swarm" / "board.jsonl").is_file()
     latest_tokens = _latest_context_tokens(transcript_path)
@@ -281,17 +331,6 @@ def process_event(payload: dict[str, Any]) -> dict[str, Any]:
                 {
                     "systemMessage": {
                         "systemMessage": _CONTEXT_GUARD_TEXT,
-                    }
-                }
-            ]
-        }
-    if is_coordinator and latest_tokens >= _COORDINATOR_COMPACT_TOKENS_THRESHOLD and coord_cp != last_cp:
-        _save_state(state_path, new_offset, last_cp, warned_cp, last_cp, flush_cp)
-        return {
-            "injectSteps": [
-                {
-                    "systemMessage": {
-                        "systemMessage": _COORDINATOR_COMPACT_TEXT,
                     }
                 }
             ]
@@ -336,51 +375,19 @@ def _self_test() -> dict[str, Any]:
     ):
         if req not in REMINDER_TEXT:
             raise ValueError(f"REMINDER_TEXT missing Kaizen #63 invariant: {req}")
-    if "tool_calls=[]" not in _CONTEXT_GUARD_TEXT or "aletheia-gpu/bin/python3" not in _CONTEXT_GUARD_TEXT:
-        raise ValueError("Missing Cycle-42/43 non-empty tool_calls or venv python3 guard")
-    if ".local/libexec/aletheia" not in _CONTEXT_GUARD_TEXT or "torch.device('cuda:0')" not in _CONTEXT_GUARD_TEXT:
-        raise ValueError("Missing Cycle-44 libexec or cuda:0 guard")
-    if (
-        "_ = torch.empty((1,), device=dev); del _" not in _CONTEXT_GUARD_TEXT
-        or "del torch.empty(" in _CONTEXT_GUARD_TEXT
-        or "type(a) is type(b)" not in _CONTEXT_GUARD_TEXT
-        or "STAGE1_REPORT.md" not in _CONTEXT_GUARD_TEXT
-        or "tasks/*.log" not in _CONTEXT_GUARD_TEXT
-        or "python3 -I -B test_*.py" not in _CONTEXT_GUARD_TEXT
-        or "object_pairs_hook" not in _CONTEXT_GUARD_TEXT
-        or "required_r5_controls" not in _CONTEXT_GUARD_TEXT
-        or "--max-wall-time 600s" not in _CONTEXT_GUARD_TEXT
-        or "--max-session-turns 36..48" not in _CONTEXT_GUARD_TEXT
-        or "NEVER `-I` which strips `PYTHONPATH`" not in _CONTEXT_GUARD_TEXT
-        or "GPU_NEEDS_RESET" not in _CONTEXT_GUARD_TEXT
-        or "U+034F" not in _CONTEXT_GUARD_TEXT
-        or "PYTHONPATH=." not in _CONTEXT_GUARD_TEXT
-        or "SyntaxError" not in _CONTEXT_GUARD_TEXT
-        or "_ALL_HIDDEN_UNICODE" not in _CONTEXT_GUARD_TEXT
-        or "1-batch `.slgb`/`.slqw` dry-smoke" not in _CONTEXT_GUARD_TEXT
-        or "<=500L" not in _CONTEXT_GUARD_TEXT
-        or "NULL_MUTANT_KILLED" not in _CONTEXT_GUARD_TEXT
-        or "--allow-project-import" not in _CONTEXT_GUARD_TEXT
-        or "gate_verification_scope" not in _CONTEXT_GUARD_TEXT
-        or "cleaned_src" not in _CONTEXT_GUARD_TEXT
-        or "BypassSandbox: true" not in _CONTEXT_GUARD_TEXT
-        or 'r"""..."""' not in _CONTEXT_GUARD_TEXT
-        or "profiles/<role>.md" not in _CONTEXT_GUARD_TEXT
-        or "require_ok(False)" not in _CONTEXT_GUARD_TEXT
-        or "ast.walk" not in _CONTEXT_GUARD_TEXT
-        or "-fno-sanitize-recover=all" not in _CONTEXT_GUARD_TEXT
-        or "moreLeanArgs" not in _CONTEXT_GUARD_TEXT
-        or "--safety-max-file-bytes 33554432" not in _CONTEXT_GUARD_TEXT
-        or "1e-999->0.0" not in _CONTEXT_GUARD_TEXT
-        or "ast.AugAssign" not in _CONTEXT_GUARD_TEXT
-        or "Phase-5 held-out eval" not in _CONTEXT_GUARD_TEXT
-        or "q_allowed_attr_calls" not in _CONTEXT_GUARD_TEXT
-        or "PR_*_RECEIPT.md" not in _CONTEXT_GUARD_TEXT
-        or "multi-line `python3 -c '...'`" not in _CONTEXT_GUARD_TEXT
-        or "<=3-4 targets/worker" not in _CONTEXT_GUARD_TEXT
-        or "*_MATCHES.json" not in _CONTEXT_GUARD_TEXT
+    if len(_CONTEXT_GUARD_TEXT.encode("utf-8")) > 600 or len(_CONTEXT_GUARD_TEXT.splitlines()) > 3:
+        raise ValueError("_CONTEXT_GUARD_TEXT exceeded crisp 3-line / <=600B slim pointer budget")
+    for req in (
+        "[aletheia-context-guard]",
+        "coordinator_crystal.md",
+        "profiles/<role>.md",
+        "R4_AST_LEAN_HYGIENE.md",
+        "swarm_wait",
     ):
-        raise ValueError("Missing Cycle-45..56 CUDA/GPU_NEEDS_RESET, strict-type/PREREG/NFKC/U+034F, PYTHONPATH/no-I, Qwen <=500L, NULL_MUTANT_KILLED, Lean lexer/lakefile, BypassSandbox/raw-string/profile-path, multi-line -c / sharding, or R5/AST/C11 guard")
+        if req not in _CONTEXT_GUARD_TEXT:
+            raise ValueError(f"_CONTEXT_GUARD_TEXT missing slim-pointer invariant: {req}")
+    if "/compact" in _CONTEXT_GUARD_TEXT:
+        raise ValueError("_CONTEXT_GUARD_TEXT must not emit /compact nags")
     with tempfile.TemporaryDirectory(prefix="reanchor_selftest_") as tmp_str:
         tpath = Path(tmp_str) / "transcript.jsonl"
         tpath.write_text(
@@ -404,8 +411,16 @@ def _self_test() -> dict[str, Any]:
             + "\n",
             encoding="utf-8",
         )
+        exp_mock = Path(tmp_str) / "mock_exp"
+        (exp_mock / "cartography" / "crystals").mkdir(parents=True)
+        (exp_mock / "cartography" / "crystals" / "coordinator_crystal.md").write_text(
+            "# Crystal\n## Slot 1 — Verbatim\n- $R_{opt} = u^2/(S-t^2/b)$\n## Slot 4 — PI\n- LPI-01\n## Slot 5 — Next\n- Go\n",
+            encoding="utf-8",
+        )
         old_pd = os.environ.get("PLUGIN_DATA")
+        old_exp = os.environ.get("ALETHEIA_EXPEDITION_DIR")
         os.environ["PLUGIN_DATA"] = str(Path(tmp_str) / "state")
+        os.environ["ALETHEIA_EXPEDITION_DIR"] = str(exp_mock)
         try:
             r1 = process_event({"conversationId": "selftest-conv", "transcriptPath": str(tpath)})
             r2 = process_event({"conversationId": "selftest-conv", "transcriptPath": str(tpath)})
@@ -441,7 +456,6 @@ def _self_test() -> dict[str, Any]:
                 handle.write(json.dumps({"type": "CHECKPOINT", "step_index": 10}) + "\n")
             r5 = process_event({"conversationId": "selftest-conv", "transcriptPath": str(tpath)})
             rc1 = process_event({"conversationId": "selftest-coord", "transcriptPath": str(coord_tpath)})
-            rc2 = process_event({"conversationId": "selftest-coord", "transcriptPath": str(coord_tpath)})
             with coord_tpath.open("a", encoding="utf-8") as handle:
                 handle.write(
                     json.dumps(
@@ -460,8 +474,19 @@ def _self_test() -> dict[str, Any]:
                 os.environ.pop("PLUGIN_DATA", None)
             else:
                 os.environ["PLUGIN_DATA"] = old_pd
-        if "injectSteps" not in r1 or r2 != {}:
-            raise ValueError("checkpoint re-anchor idempotency check failed")
+            if old_exp is None:
+                os.environ.pop("ALETHEIA_EXPEDITION_DIR", None)
+            else:
+                os.environ["ALETHEIA_EXPEDITION_DIR"] = old_exp
+        if (
+            "injectSteps" not in r1
+            or len(r1["injectSteps"]) < 2
+            or "[aletheia-crystal-reanchor]" not in r1["injectSteps"][1]["systemMessage"]["systemMessage"]
+            or "R_{opt}" not in r1["injectSteps"][1]["systemMessage"]["systemMessage"]
+            or len(r1["injectSteps"][1]["systemMessage"]["systemMessage"].encode("utf-8")) > 3072
+            or r2 != {}
+        ):
+            raise ValueError("checkpoint re-anchor idempotency or crystal formula injection check failed")
         if "injectSteps" not in r3 or "[aletheia-context-guard]" not in r3["injectSteps"][0]["systemMessage"]["systemMessage"]:
             raise ValueError("240K context guard did not fire")
         if (
@@ -472,14 +497,9 @@ def _self_test() -> dict[str, Any]:
             or "injectSteps" not in r5
         ):
             raise ValueError("worker 240K/360K context guard idempotency or post-compaction reset failed")
-        if (
-            "injectSteps" not in rc1
-            or "[aletheia-coordinator-compact]" not in rc1["injectSteps"][0]["systemMessage"]["systemMessage"]
-            or rc2 != {}
-            or "injectSteps" not in rc3
-            or "[aletheia-context-guard]" not in rc3["injectSteps"][0]["systemMessage"]["systemMessage"]
-        ):
-            raise ValueError("coordinator 180K/240K compact guard failed")
+        # Zero 180K /compact nag on @coordinator; 240K offload reminder still works without /compact nag
+        if rc1 != {} or "injectSteps" not in rc3 or "/compact" in rc3["injectSteps"][0]["systemMessage"]["systemMessage"]:
+            raise ValueError("coordinator zero-nag 180K policy or 240K guard failed")
     return {"schema": "aletheia.post_compaction_reanchor.self_test.v1", "passed": True}
 
 

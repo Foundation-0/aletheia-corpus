@@ -2488,3 +2488,91 @@
 
 ### 4. Zero-Wait Active Status
 - **Status:** `ACTIVE` — `AGENTS.md = 21,374 B`, `SKILL.md = 22,849 B`, `all 11/11 profiles <= 8,775 B < 12,107 B < 16,384 B`, `agy plugin validate --strict RC=0`, `diagnose HEALTHY 100.0`, `PYCACHE=0`, receipt `$HOME/Projects/expedition/scratch/ALETHEIA_ETHOS_UPDATE_RECEIPT.md`.
+
+
+---
+
+## Kaizen #73 — `kaizen-weaver-v6` Rolling-Window Recursive Kaizen (`board_seq 7112 -> 7164`)
+
+### 1. Problem Identified + Evidence
+- **Window Scanned (`[watermark + 1 .. head]`):** `board_seq 7113..7164` (`52` new msgs), coordinator transcript `lines 43522..43818` (`297` new events, `step_index 43828`), `6` new `AUDIT_*.md` reports (`AUDIT_PCWSC_V1_R6_DEC06.md`, `AUDIT_PCWSC_V2_CLOUD_PRESPEND_DEC06.md`, `AUDIT_META_WAVE2_P2B_R4_DEC06.md`, `AUDIT_SGQ4_STAGE0_PRESPEND_DEC06.md`, `AUDIT_PCWSC_V2_CLOUD_R2_DEC06.md`, `AUDIT_META_WAVE2_P2B_R5_DEC06.md`), `355` new items scanned (`scan_count: 67 -> 68`, `scratch/kaizen_scan_v6_final.json`, CPU-only `$0.00`).
+- **Quantitative Findings (`K-01..K-06`):**
+  1. **`K-06` / `#7132` Erlang/OTP Pool Enforcement Gap & Missing `--status`:** `#7136` baked `#7132` `poolboy` bounded concurrency pools (`1` heavy GPU, `2` Lean `lake build`/`leanchecker`, `3` external CLI peers) into plugin prose (`AGENTS.md` `21,374 B`, `QUICK_REFERENCE.md`), yet `scripts/host_resource_guard.py` lacked multi-slot `poolboy` locking (`--pool lean`, `--pool ext-cli`) and didn't even support `--status` (despite `hygiene_policy.json` & `test_context_hygiene.py:342` allowing `--status`), while `scripts/ext_worker_run.py` had zero runtime concurrency lock capping concurrent external CLI peers at `3`.
+  2. **`K-04` Worker Env/Syntax Friction (`env_mismatch_count=3`, `cli_timeout_retry_count=2`, `probe_wall_overrun_count=1`, `multi_delta_track_count=2`):** `horology-epistemic-scout:137` hit `bash: time: command not found` on `CUDA_VISIBLE_DEVICES="" time python3 ...` (`time` is only a bash keyword at word 0, `/usr/bin/time` is absent); `org-shipper-wave3:109` hit `ModuleNotFoundError: No module named 'numpy'` because `profiles/shipper.md:15` mentioned only `HF/torch` instead of `numpy`/`scipy`/`pytest`/study verification; `omni-roller-scout:36` hit `\"` `SyntaxError`; `sgq4-stage0-fixer:168` hit `qwen` wall-time `rc=55` (`601.0s`); `platonic-wsp-interp:245` hit `1200s` overrun; `AUDIT_META_WAVE2_P2B` (`R1..R5`) and `AUDIT_PCWSC_V1` (`R1,R2,R5,R6`) showed multi-round audit churn.
+  3. **`K-01`/`K-02`/`K-03`:** `K-01 MED` (`1` coord inline `4,119 B` @ `L43528`; `AGENTS.md = 21,374 B`, `+2,626 B` headroom `< 24,000 B`), `K-02 MED` (`peak_context_tokens: 203,882`, `50` steps `>150K`, `2` worker overflows [`cross-org-braid-mapper` `520,560`, `platonic-wsp-interp` `516,260`], `0` unretired `[done]`), `K-03 HIGH` (`4` pre-fix patterns `O_NOFOLLOW`, `lean-interp-or-drift`, `ast-or-slot-bypass`, `gate-or-state-bleed` across `AUDIT_PCWSC_V2_CLOUD_PRESPEND` & `AUDIT_SGQ4_STAGE0_PRESPEND`), `K-05 OK`, `K-06 OK` (`active_temp_count=1` [`sgq4_stage0_audit` owned by live `council-sgq4-r2`], `0` zombies, `0` orphaned `/dev/shm` `740K (1%)`, `PYCACHE=0`).
+
+### 2. Implemented Fix + Verification + Rollback
+- **Pre-Edit Backup (`--fix-id kaizen-weaver-v6`):** `$HOME/.cache/aletheia-kaizen/backups/kaizen-weaver-v6/manifest.json` (`9` files). Preserved 100% of `#7136` Build-in-Public PR-First, Active External-CLI Peer Collab, and Erlang/OTP directives; `AGENTS.md` (`21,374 B`) and `SKILL.md` (`22,849 B`) kept untouched.
+- **Option A (Applied across `9` plugin files):**
+  1. `$HOME/.gemini/config/plugins/aletheia-research/scripts/host_resource_guard.py` (`66,465 B`, `sha256:9c0532ecbbf9820b29b46cfe78589e784ce82a6c4c41a82d8a0789c446cc1b99`): implemented Erlang/OTP `poolboy` multi-slot `fcntl.flock` pool admission (`--pool <heavy|lean|ext-cli>`, `--pool-slots`, `--lock-dir`, default slots `heavy:1`/`lean:2`/`ext-cli:3`, `O_DIRECTORY|O_NOFOLLOW` + `0o600` + `st_nlink==1`, `POOL_FULL` fail-closed) + read-only `--status` (`--json`, `loadavg_1m`, `backpressure` when `MemAvailable < 8 GiB` or `load > 12`, per-pool slot occupancy) + self-tests `14..17`.
+  2. `$HOME/.gemini/config/plugins/aletheia-research/scripts/ext_worker_run.py` (`24,248 B`, `sha256:6cecb2da6983872ab328709ea04c676d4d5ff296e5e6f6fb09051d81664486c5`): wired live 3-slot External CLI Harness Pool (`--pool-wait`, `--pool-lock-dir`, shared `pool_ext_cli_slot_{0..2}_of_3.lock`, fail-closed `rc=5` `EXT_CLI_POOL_FULL`, `--dry-run` exempt, `finally:` release).
+  3. `$HOME/.gemini/config/plugins/aletheia-research/hooks/hygiene_core.py` (`106,926 B`, `sha256:64309a5e2806104941ae89af914335fbe9af2e89f38859c0af715cde8d418fac`): added `Segment.time_after_env` preflight guard blocking `VAR=val time ...` when `/usr/bin/time` is absent (instructing `time env VAR=val ...` / `time VAR=val ...`).
+  4. `$HOME/.gemini/config/plugins/aletheia-research/tests/test_context_hygiene.py` (`77,903 B`, `sha256:c08f80d2e9e8c49b6f854399ca2980913eea8016871f1d37b80cfb95a8af80e7`): added `test_var_before_time_blocked_all_roles` and `test_ext_cli_poolboy_three_slot_cap` (`rc=5`, `--dry-run` exempt, slot release).
+  5. Updated `profiles/shipper.md` (`8,028 B`, `sha256:f53deea21128cce7e5a3cdba73e8b29e0fd32617d49449cafdd641cb24894a35`: explicit `numpy`/`scipy`/`pytest`/study venv + `0 VAR=val time` + `--pool lean`), `profiles/engineer.md` (`8,858 B`, `sha256:80cb9163def9b4e77e72226f8cef6bae33518f9aaf4ecb033010b33f47b91fee`), `profiles/probe.md` (`8,022 B`, `sha256:6b1acc5222fb89b2795e792d666a9cda5e39f0fef99478479421823bddff123e`), `profiles/kaizen-weaver.md` (`4,334 B`, `sha256:480e73f4b456d16014cbc46225c0bd87a74668f292685649c58568b917863210`), and `references/QUICK_REFERENCE.md` §10 (`34,882 B`, `sha256:5c71c6c0e45f578f095d527364a09ca2cbe287c487e5fe2395e8318f03143bad`).
+- **Verification & Final Gates (`CPU-only`, `PYCACHE=0`):**
+  - `3x -I` bit-exact script self-tests: `host_resource_guard.py` (`834e79af...`, `17/17` controls + `poolboy`), `worker_profile_loader.py` (`c3e3eabe...`, `11/11` roles `<= 8,858 B`), `post_compaction_reanchor.py` (`05e983a7...`), `select_pareto_model.py` (`e828ebd4...`), `kaizen_session_scanner.py` (`fa2595d1...`).
+  - `3x -I` test suites: `test_context_hygiene.py` (`68/68 x 3`, `16.517s / 16.862s / 16.110s`) + `test_sop12_guard.py` (`4/4 x 3`, `1.520s / 1.390s / 1.796s`) -> **`216/216 OK`**; `publish/aletheia-s168-velocity-engine/tests`: `280/280 OK`.
+  - `agy plugin validate --strict`: **`Validation passed`** (`skills 1 · agents 0 · rules 1 · hooks 3`, `RC=0`); `9/9` edited plugin files `audit-check --safety-scan --include-host-hygiene PASS`.
+  - `kaizen_watermark.json` (`sha256:ef74e266da20c7eaf057e7c0fdf411f6278b470a8069fb914bea1a429d6af1bc`) advanced (`scan_count=68`, `board_seq=7164`, `transcript_line=43818`).
+- **Rollback:** `python3 -I -B $HOME/.gemini/config/plugins/aletheia-research/scripts/kaizen_session_scanner.py --rollback --fix-id kaizen-weaver-v6`.
+
+### 3. Alternative Options (B / C)
+- **Option B (Leave Erlang/OTP Pools Advisory in Prose Only):** Leaves 6+ concurrent `leanchecker` or external CLI invocations free to oversubscribe the `31 GiB` host RAM.
+- **Option C (Install `/usr/bin/time` or Add Worker-Side `PreToolUse` Hook Wrapper):** Unnecessary system package/hook expansion when `Segment.time_after_env` + profile guidance + `poolboy` `flock` close the defects cleanly inside existing plugin scripts.
+
+### 4. Zero-Wait Active Status
+- **Status:** `ACTIVE` — `scan_count=68`, `board_seq=7164`, `transcript_line=43818`, `AGENTS.md = 21,374 B`, `SKILL.md = 22,849 B`, `all 11/11 profiles <= 8,858 B`, `PYCACHE=0`, `agy plugin validate --strict RC=0`, `diagnose HEALTHY 100.0`.
+
+
+---
+
+## Kaizen Cycle `kaizen-core-c1` (`2026-12-06T17:50Z`, Board `#7165..#7198` — Persistent Hyperspheric Restoration)
+
+### 1. Root-Cause Diagnosis (`Issue #39` / `PR #40` + Live System Audit)
+1. **Structural Amnesia & One-Shot Janitor Drift (`GAP-02`..`GAP-06`):** `626` compactions retained `51%` of IDs vs `3.4%` of formulae; `reanchor_receipt.py` emitted hashes only; `PI_INBOX.jsonl` sat at `0 B` since Nov 25; `epistemic_rag.sqlite` & `EPISTEMIC_WEB_INDEX.json` sat `5` days stale (Dec 1); `kaizen_session_scanner.py` (`431 KB`) had `0` epistemic/formula/PI detectors; `post_compaction_reanchor.py` nagged `/compact` at `180K`.
+2. **Mathematical & Attribution Catches on `PR #40` & Live `Caelis`:** Closed general-$q$ Coline-Partition matroid axioms for `S105` $A_{k+1,q}$ + exhaustive `97,246`-hyperplane / `28,392`-coline $A_2$ check (`aletheia#96`); closed 5-line $S^1$ proof of 3-charge Incentre Theorem (`point-charges#26`) & diagonal `R_opt` sharpness (`spectral-inertia`); caught 2 extra PR `#40` false positives (`s117` `8.113 MiB = 945,280 * 9 B` incl. `fp16` scale; `S259` `W1aYDeltaFarkas.lean:82-90` already uses identical $I_1(V^{(B)})/I_1(V^{(A)})$ DtN ratio!); caught `caelis_interpose.py:96-108` origin-projection singularity (`0`-hit RAG nodes -> `0.15 e_i` -> orthonormal `I_3` on $S^{15}$, `score=0.8715`).
+
+### 2. Implemented Fix + Verification + Rollback
+- **Backups:** `CYCLE1_KAIZEN_CORE_UNNEUTER` (`12` files) + `CYCLE1_KAIZEN_CORE_LOADER` (`1` file) in `$HOME/.cache/aletheia-kaizen/backups/`.
+- **Landed Artifacts & Plugin Upgrades:**
+  - `cartography/RECOVERY_AND_CONVERGENCE_MAP.md`, `cartography/PI_IDEAS_LEDGER.md` (`10` `LPI` + `67/67` `HWI`), `cartography/PI_INBOX.jsonl` (`9,775 B`, `13` `aletheia-deck`-compatible JSONL records), `cartography/crystals/{kaizen-core,coordinator_crystal}.md` (`42` & `37` verbatim formulae).
+  - Rebuilt & verified `EPISTEMIC_WEB_INDEX.json` (`1,078` nodes, `fac87b2a...`) & `epistemic_rag.sqlite` (`1,131` nodes, `16,170` edges, `5dd7d602...`).
+  - Added `profiles/kaizen-core.md`, `scripts/crystal_formula_check.py`, `scripts/epistemic_health_check.py` (`K-07..K-10`), upgraded `AGENTS.md` (`23,673 B < 24,000 B`), `SKILL.md` (`23,841 B < 24,000 B`), `reanchor_receipt.py`, `post_compaction_reanchor.py` (zero `180K /compact` nag + auto `<=3 KiB` crystal re-anchor), `hygiene_policy.json`, `context_hygiene_post.py`, `worker_profile_loader.py` (`12/12` roles).
+- **Verification:** `3x -I` (`-I -B`, `-I -O -B`, `-I -B -W error`) self-tests `PASS`, `test_context_hygiene.py` `68/68 OK`, `agy plugin validate --strict RC=0`, `aletheia diagnose HEALTHY (100.0, 0 alerts)`, `11/11` `aletheia audit-check --safety-scan PASS`.
+- **Rollback:** `kaizen_session_scanner.py --rollback --fix-id CYCLE1_KAIZEN_CORE_UNNEUTER` & `CYCLE1_KAIZEN_CORE_LOADER`.
+
+### 3. Alternative Options (B / C)
+- **Option B (Keep 1-shot `0`-ctx `kaizen-weaver-vN` + summary-of-summary):** Rejected — proven empirically to cause $0.034^k$ formula extinction and `1,226` amnesiac workers.
+- **Option C (Bloat `kaizen_session_scanner.py` beyond `431 KB`):** Rejected — standalone `<=250L` `epistemic_health_check.py` + `crystal_formula_check.py` keeps epistemic checks fast (`<2s`) and modular.
+
+### 4. Zero-Wait Active Status
+- **Status:** `PERSISTENT_PARKED_ON_SWARM_WAIT` — `@kaizen-core` (`gemini-4-neon-xhigh`), `crystals` hot (`42`/`37` verbatim eqs), `epistemic_rag.sqlite` fresh (`0.1h`).
+
+---
+
+## Cycle 2 (`2026-12-06`, `#7210` — `SOP-25` Expectation-Mismatch Inversion & Dec-06 Breakthrough Sync)
+- **Backup:** `CYCLE2_SOP25_ADOPTION` (`rules/AGENTS.md`, `skills/aletheia-research/SKILL.md`) in `$HOME/.cache/aletheia-kaizen/backups/CYCLE2_SOP25_ADOPTION/manifest.json`.
+- **Plugin Upgrade (`SOP-25`, Anti-Theater):** Adopted **Rule 25 / §4.22 Expectation-Mismatch Inversion (`Surprise-to-Operator Inversion`)** from `studies/caelis-continuum-inversion-v1/PROPOSAL_SOP25_EXPECTATION_INVERSION.md` & `FINDINGS.md` into `rules/AGENTS.md` (`23,549 B < 24,000 B`) and `skills/aletheia-research/SKILL.md` (`23,735 B < 24,000 B`) — zero touches to `@aletheia-mcp-foundry` files (`hooks.json`, `plugin.json`, `mcp_config.json`, `mcp_server/`, `rules/*_guard.md`).
+- **Crystals & Ledger Patch-in-Place (`0` summary-of-summary):** Patched `cartography/crystals/{coordinator_crystal,kaizen-core}.md` + `cartography/PI_IDEAS_LEDGER.md` (`LPI-05..07`, `LPI-10`, added `LPI-11`) directly from `T^0` sources: `ahrazzle/caelis-v1` LIVE (`1698fe9cc0e8`, `#7200` radial gate adopted, `continuum#42`), `caelis-continuum-inversion-v1` (`4/4` kill gates, `2,505,262x` $O(N^3)\to O(N d^2)$ at `6.66e-16`, `206/206 []` Lean `4.36.0`, `664/664` exact-$\mathbb{Q}$, `continuum#43` & `ground0#25`), `aletheia-mcp` v2.1.0 (`84.79ms`, `ahrazzle/soko#83`), and Portals `P536–P538` (`thomasse-path-conjecture` `license:null` quarantined, `jacobian-lens@581d3986` 3 exact catches, Stanford QHW `0-pi` $\det M=2$ + Cayley $S$/Foster sum).
+- **Rollback:** `kaizen_session_scanner.py --rollback --fix-id CYCLE2_SOP25_ADOPTION`.
+
+---
+
+## Cycle 3 (`2026-12-06`, `#7228` — Slim Context Guard, Date-Aware Credits Reconciliation, Orphan-Lean Reaping Lesson & Live `Caelis-v1` Bare-Form Loop)
+- **Backup:** `CYCLE3_KAIZEN_CORE_HYGIENE` (`scripts/post_compaction_reanchor.py`, `scripts/reanchor_receipt.py`, `tests/test_context_hygiene.py`) in `$HOME/.cache/aletheia-kaizen/backups/CYCLE3_KAIZEN_CORE_HYGIENE/manifest.json`.
+- **Root-Cause Fixes Implemented:**
+  1. **Slimmed `>=240K` `[aletheia-context-guard]` (`scripts/post_compaction_reanchor.py:38-42`):** Cut legacy `4,830 B` AST-sanitizer monologue down `10.2×` to a crisp 3-line (`472 B`) pointer referencing `coordinator_crystal.md`, `PI_IDEAS_LEDGER.md`, `profiles/<role>.md`, `FINDINGS.md`, `R4_AST_LEAN_HYGIENE.md`, and `swarm_wait`, aligning `--self-test` and adding a `<=600 B / <=3L` regression test in `tests/test_context_hygiene.py`.
+  2. **Fixed `credits_line()` Stale-Row & Truncation Bugs (`scripts/reanchor_receipt.py:448-575`):** Fixed `_DATE_RE` (`(?<!\d)(20\d{2}-\d{2}-\d{2})(?!\d)`) to parse ISO timestamps (`2026-12-06T17:32Z`), skipped non-monetary `Tier 0`/`Tier 1` rows and stripped stray `*` / `remaining` / `$N credits` noise, added date-aware numbered spend-section override (`## 6..## N` dated `>=` `Last Updated`, stripping parentheticals before balance extraction so `Modal` updates live `~$204.18 -> ~$201.61` from §15, `Brev` stays `~$85.53` without regressing to Dec-04 §6, and future Meta §16 updates immediately override stale `~$93.37`!), and reserved exact column budget so `| EXP<=7d: ...` alarms never truncate at col 160.
+  3. **Recorded `#7224–#7225` Process-Group Orphan-Lean Lesson (`K-06` `poolboy`):** When a Python runner times out `lake` / `lean` subprocesses (`run_meta_wave2.py` on `/tmp/meta_w2_lean_batch_*`), killing only the parent `lake` PID leaves orphaned `lean` grandchildren (`PPID=1`/`1203`, `~13–19 GiB VSZ` each) that drove host `MemAvailable` to `0.00 GiB` and blocked `host_resource_guard --pool lean` until reaped (`MemAvailable -> 9.47 GiB`). **Permanent Harness Invariant:** Always launch `lake` / `lean` / `leanchecker` subprocesses with `start_new_session=True` and reap the entire process group via `os.killpg(proc.pid, signal.SIGTERM)` -> `SIGKILL` in `finally:` / timeout handlers!
+  4. **Rebuilt RAG + Live `ahrazzle/caelis-v1` Bare-Form Transfer Loop:** Refreshed `EPISTEMIC_WEB_INDEX.json` + `epistemic_rag.sqlite` (`1,134` nodes, `16,208` edges), ran trained `ahrazzle/caelis-v1` interposition, verified `CONV-C3-01..03` (`3x -I` bit-identical `99fef7e1c8b4...`), patched crystals + `PI_IDEAS_LEDGER.md` + `RECOVERY_AND_CONVERGENCE_MAP.md` + `CONVERGENCE_WEAVES.md`, and refreshed `scratch/cave39_pr40/DRAFT_APROS_REVIEW.md` (`apros`).
+- **Rollback:** `kaizen_session_scanner.py --rollback --fix-id CYCLE3_KAIZEN_CORE_HYGIENE`.
+
+---
+
+## Cycle 4 (`2026-12-06`, `#7235` — Lightweight 0-Lean Burst: Single-GT SFT Entropy-Collapse Law, `aletheia-mcp` `swarm_health_snapshot` Fix & `EXP-SGQ4-V2` Base-RLVR Proposal)
+- **Backup:** `CYCLE4_MCP_SWARM_HEALTH` (`mcp_server/handlers.py`, `tests/test_aletheia_mcp.py`) in `$HOME/.cache/aletheia-kaizen/backups/CYCLE4_MCP_SWARM_HEALTH/manifest.json`.
+- **Landed Changes (`0` Lean builds, `<40 MiB` RSS, `PYCACHE=0`):**
+  1. **`aletheia-mcp` `swarm_health_snapshot` Fix (`mcp_server/handlers.py:931-1065`):** Added `_derive_member_state()` translating AGY `members.json` fields (`killed`, `phase`, `desired_state`, `wake_mode`: `RUNNING+working -> working`, `RUNNING+mentions/all -> waiting`, `STOPPED -> stopped`) instead of returning `"unknown"`, and `_read_board_tail_posts()` (`O_NOFOLLOW`, bounded `1 MiB` tail) populating `board_head_seq` and per-member `last_post_seq` from sibling `board.jsonl` instead of `null`. Added regression assertions in `tests/test_aletheia_mcp.py`.
+  2. **Crystals & Ledgers (`T^0` Patch-in-Place):** Patched `coordinator_crystal.md`, `kaizen-core.md`, `PI_IDEAS_LEDGER.md` (`LPI-09`, `HWI-380.3`), & `CONVERGENCE_WEAVES.md` with exact 3-arm `A0 -> A2 -> A3B` `EXP-SGQ4-V1/V1B` metrics and the **Single-GT SFT Entropy-Collapse Law**.
+  3. **`EXP-SGQ4-V2` Concept Note (`studies/siligoedel-qwen4/PROPOSAL_V2_BASE_RLVR.md`, `<=40L`):** Drafted Zero-SFT Base-Init Verifier-Guided GRPO proposal (`<= $15` cap, AST-dedup $1/\sqrt{c}$, `KG-V2-1..3` vs `A0 58%` `Pass@8` & `A2/A3B 39–40%` `Pass@1`).
+- **Rollback:** `kaizen_session_scanner.py --rollback --fix-id CYCLE4_MCP_SWARM_HEALTH`.

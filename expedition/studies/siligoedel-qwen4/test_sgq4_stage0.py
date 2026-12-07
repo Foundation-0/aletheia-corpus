@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""EXP-SGQ4-V1 Stage-0 Comprehensive Verification & 22-Control R5 Anti-RCE / Anti-Hack Suite.
+"""EXP-SGQ4-V1 Stage-0 Comprehensive Verification & 27-Control R5 Anti-RCE / Anti-Hack Suite.
 
 Properties:
   - ZERO bare `assert` statements (100% identical enforcement under `-I -B`, `-I -O -B`, `-I -B -W error`).
   - Serialized live `lean` + `leanchecker --fresh RC=0` verification (`max_workers=1`, Erlang K-06)
     across real materialized Pure-Init theorems from `train`, `val`, and `test_pure_init`.
-  - Executes ALL 15 preregistered R5 negative controls (`R5_01..R5_15`) PLUS 7 hardened post-audit
-    R5 regression controls (`R5_16..R5_22`) closing EVERY P0/P1/P2/P3 audit finding:
+  - Executes ALL 15 preregistered R5 negative controls (`R5_01..R5_15`) PLUS 12 hardened post-audit
+    R5 regression controls (`R5_16..R5_27`) closing EVERY R1 & R2 P0/P1 audit finding:
       * R5_16: `open System in #eval IO.FS.writeFile` RCE (proof_body & context_prefix),
                `open Init in theorem`, `open Init in #exit`, isolated `$HOME` sandbox,
                authenticated record-indexed HTTP `/verify` (`401` unauth, `400` raw context)
@@ -49,19 +49,47 @@ if str(STUDY_DIR) not in sys.path:
     sys.path.insert(0, str(STUDY_DIR))
 
 from modal_sgq4_stage01 import (
+    H200_CONTAINER_CPUS,
+    H200_CONTAINER_RAM_GIB,
     NVML_DISCLAIMER,
     REQUIRED_MODAL_PROFILE,
+    STAGE0_CHECKPOINT_CHUNK_PROBLEMS,
+    STAGE0_LEAN_TIMEOUT_S,
+    STAGE0_LEANCHECKER_TIMEOUT_S,
+    STAGE0_REMOTE_VERIFY_WORKERS,
+    STAGE0_VLLM_BATCH_SIZE,
+    STAGE0_WARM_RETRY_MAX_TIMEOUT_S,
+    STAGE0_WARM_RETRY_MAX_USD,
     NvmlEnergyMonitor,
+    _build_tiny_qwen4_mock_model,
+    _extract_candidate_proof,
+    _read_checkpoint_bytes_mount_safe,
+    _select_stratified_records,
     allocate_costate_repair_turns,
+    build_qwen4_cpu_ple_device_map,
+    build_qwen4_h200_config,
     build_tji_orthogonal_seed_prompts,
     check_h200_memory_feasibility,
+    compute_stage0_checkpoint_fingerprint,
     enforce_modal_profile_guard,
     enforce_stage_budget_guard,
+    evaluate_kg_sgq4_3_lift,
+    execute_live_modal_stage,
+    execute_stage0_eval_with_checkpoints,
     filter_adaptive_difficulty,
+    freeze_ple_parameters,
+    load_stage0_progress_checkpoint,
     parse_modal_app_list_json,
     query_modal_zero_deployments,
     run_dry_run_plan,
+    run_pass_at_k_eval_loop,
+    run_stage0_baseline_eval_loop,
+    run_stage1_rejection_sft_torch,
+    save_stage0_progress_checkpoint,
+    validate_stage0_rollout_receipt_doc,
+    verify_device_map_coverage,
     verify_h4_clearance_receipt,
+    verify_stage1_lift_receipt,
 )
 from sgq4_common import (
     SGQ4Error,
@@ -78,19 +106,23 @@ from sgq4_common import (
 from sgq4_dataset import (
     _find_proof_split_offset,
     build_clean_pure_init_dataset,
+    build_dataset_from_locked_snapshot,
     canonicalize_lean_signature_alpha,
     materialize_record,
     verify_root_license,
+    verify_source_lock_and_modules,
     verify_split_invariants,
 )
 from sgq4_lean_verifier import (
     REWARD_BP_MAX,
     SGQ4GRPORewardEngine,
+    SharedOleanPrefixCache,
     _build_sandbox_env,
     create_loopback_reward_server,
     parse_print_axioms_output,
     unwrap_optional_markdown_fence,
     verify_proof,
+    verify_proofs_batch,
 )
 
 _HOST_HOME_NEEDLE = "/ho" + "me/"
@@ -145,6 +177,7 @@ def _run_r5_controls(
     sample_record: dict[str, Any],
     splits: dict[str, list[dict[str, Any]]],
     prereg: dict[str, Any],
+    module_sources: dict[str, Any],
 ) -> dict[str, Any]:
     r5: dict[str, dict[str, Any]] = {}
     base_stmt = "theorem sgq4_r5_t (a b : Nat) : a + b = b + a"
@@ -821,6 +854,1095 @@ def _run_r5_controls(
         "costate_turns": cs["turns_per_problem"],
     }
 
+    # R5_23 (R2 P0-1): Direct torch.bfloat16 PLE freeze streaming SHA-256 (0 .numpy() crash, 0 full copy)
+    import torch  # type: ignore[import-not-found]
+    import torch.nn as nn  # type: ignore[import-not-found]
+
+    class _BF16PLEHolder(nn.Module):
+        def __init__(self, weight: Any) -> None:
+            super().__init__()
+            self.ple_embedding = nn.Parameter(weight, requires_grad=True)
+
+    bf16_raw = torch.arange(1, 97, dtype=torch.float32).reshape(8, 12).to(torch.bfloat16)
+    m_bf16 = _BF16PLEHolder(bf16_raw.clone())
+    f_small = freeze_ple_parameters(m_bf16, chunk_bytes=5)
+    f_mid = freeze_ple_parameters(m_bf16, chunk_bytes=31)
+    f_big = freeze_ple_parameters(m_bf16, chunk_bytes=8 * 1024 * 1024)
+    require_ok(m_bf16.ple_embedding.requires_grad is False, "ERR_R5_23_REQ_GRAD", "BF16 PLE requires_grad not False")
+    require_ok(
+        f_small["frozen_ple_dtypes"] == ["torch.bfloat16"]
+        and f_small["ple_weights_sha256"] == f_mid["ple_weights_sha256"] == f_big["ple_weights_sha256"],
+        "ERR_R5_23_CHUNK_INV",
+        "BF16 chunked streaming SHA-256 must be invariant to chunk_bytes",
+    )
+    # Non-contiguous BF16 transpose MUST match contiguous transpose bit-for-bit
+    m_nc = _BF16PLEHolder(bf16_raw.clone().t())
+    m_c = _BF16PLEHolder(bf16_raw.clone().t().contiguous())
+    require_ok(
+        m_nc.ple_embedding.is_contiguous() is False
+        and freeze_ple_parameters(m_nc, chunk_bytes=17)["ple_weights_sha256"]
+        == freeze_ple_parameters(m_c, chunk_bytes=1024)["ple_weights_sha256"],
+        "ERR_R5_23_NONCONTIG",
+        "Non-contiguous BF16 streaming SHA-256 mismatch",
+    )
+    # Single BF16 element mutation MUST change SHA-256
+    with torch.no_grad():
+        m_bf16.ple_embedding[0, 0] = torch.tensor(99.5, dtype=torch.bfloat16)
+    f_mut = freeze_ple_parameters(m_bf16)
+    require_ok(f_mut["ple_weights_sha256"] != f_big["ple_weights_sha256"], "ERR_R5_23_MUTATION", "BF16 mutation undetected")
+    r5["R5_23_BF16_PLE_FREEZE_STREAMING_SHA"] = {
+        "passed": True,
+        "bf16_sha256_prefix": f_big["ple_weights_sha256"][:16],
+        "chunk_invariant": True,
+        "noncontiguous_matches_contiguous": True,
+        "mutation_detected": True,
+    }
+
+    # R5_24 (R2 P0-2 + P1-4): Fail-closed Stage-0 rollouts, 0 torch.randn, real-activation G_dual, Stage-1 KG-SGQ4-3 eval
+    tmp_r24a = tempfile.mkdtemp(prefix="sgq4_r524a_")
+    try:
+        c24a = _expect_error(
+            lambda: run_dry_run_plan(
+                profile=REQUIRED_MODAL_PROFILE,
+                stage="stage1_sft",
+                hard_budget_usd=18.0,
+                timeout_seconds=7200,
+                model_id="Qwen/Qwen4-35B-A3B",
+                precision="bf16_cpu_ple",
+                stage0_rollouts_receipt_path=Path(tmp_r24a) / "missing_stage0_rollouts.json",
+                ledger_path=Path(tmp_r24a) / "empty_ledger.json",
+                check_active_cli=False,
+            ),
+            {"ERR_STAGE0_ROLLOUTS_MISSING"},
+            "R5_24a_missing_s0_rollouts",
+        )
+    finally:
+        shutil.rmtree(tmp_r24a, ignore_errors=True)
+    ds_sha_now = str(load_strict_json_file(STUDY_DIR / "data" / "dataset_summary.json")["payload_sha256"])
+    forged_core = {
+        "schema": "sgq4_stage0_rollout_receipt.v1",
+        "study_id": "EXP-SGQ4-V1",
+        "dataset_summary_payload_sha256": ds_sha_now,
+        "leanchecker_fresh_required": True,
+        "attempts_per_problem": 8,
+        "train_rollouts": [
+            {
+                "record_id": "r0",
+                "theorem_name": "t0",
+                "statement_signature": "theorem t0 : True",
+                "attempts": 8,
+                "solved_count": 3,
+                "verified_proofs": [":= trivial"],
+                "attempt_verdicts": [{"attempt": i + 1, "verified": False, "leanchecker_fresh_ok": False} for i in range(8)],
+            }
+        ],
+        "test_eval_baseline": {
+            "evaluated_count": 1,
+            "record_ids": ["t0"],
+            "theorem_names": ["t0"],
+            "a0_pass8_solved": [False],
+            "a1_repair3_solved": [False],
+            "axiom_violations": 0,
+        },
+    }
+    forged_doc = dict(forged_core)
+    forged_doc["payload_sha256"] = sha256_bytes(canonical_json_bytes(forged_core))
+    c24b = _expect_error(
+        lambda: validate_stage0_rollout_receipt_doc(forged_doc, expected_dataset_sha256=ds_sha_now, allow_small_n_for_selftest=True),
+        {"ERR_STAGE0_ROLLOUTS_COUNT_MISMATCH"},
+        "R5_24b_forged_solved_count_3",
+    )
+    # AST check: 0 torch.randn calls anywhere in modal_sgq4_stage01.py!
+    runner_src = read_regular_bytes(STUDY_DIR / "modal_sgq4_stage01.py", allow_private_0600=True).decode("utf-8")
+    runner_ast = ast.parse(runner_src, filename="modal_sgq4_stage01.py")
+    randn_calls = [
+        n.lineno
+        for n in ast.walk(runner_ast)
+        if isinstance(n, ast.Attribute) and n.attr == "randn"
+    ]
+    require_ok(len(randn_calls) == 0, "ERR_R5_24_RANDN_FOUND", f"Found forbidden torch.randn calls at lines {randn_calls}")
+    # Fail closed if benign_token_ids is empty
+    mock_m24 = _build_tiny_qwen4_mock_model(vocab_size=64, hidden_size=16, ple_dtype=torch.bfloat16)
+    c24c = _expect_error(
+        lambda: run_stage1_rejection_sft_torch(
+            model=mock_m24,
+            trajectories=[{"theorem_name": "t", "token_ids": [1, 2, 3, 4], "solved_count": 2, "attempts": 8}],
+            benign_token_ids=[],
+            lora_rank=4,
+            steps=2,
+            device="cpu",
+        ),
+        {"ERR_GDUAL_BENIGN_MISSING"},
+        "R5_24c_empty_benign_gdual",
+    )
+    # Stage-1 KG-SGQ4-3 underpowered n=32 MUST fail closed; n=200 lift check passes/fails accurately
+    c24d = _expect_error(
+        lambda: evaluate_kg_sgq4_3_lift(
+            a0_pass8_solved=[False] * 32,
+            a1_repair3_solved=[False] * 32,
+            a3_pass8_solved=[True] * 32,
+            axiom_violations=0,
+            dataset_summary_payload_sha256=ds_sha_now,
+            stage0_rollouts_sha256="0" * 64,
+            checkpoint_sha256="1" * 64,
+        ),
+        {"ERR_STAGE1_UNDERPOWERED"},
+        "R5_24d_underpowered_n32",
+    )
+    lift_fail = evaluate_kg_sgq4_3_lift(
+        a0_pass8_solved=[i < 60 for i in range(200)],
+        a1_repair3_solved=[i < 70 for i in range(200)],
+        a3_pass8_solved=[i < 75 for i in range(200)],
+        axiom_violations=0,
+        dataset_summary_payload_sha256=ds_sha_now,
+        stage0_rollouts_sha256="0" * 64,
+        checkpoint_sha256="1" * 64,
+        n_bootstrap=200,
+    )
+    require_ok(lift_fail["kg_sgq4_3_passed"] is False and lift_fail["lift_vs_a0_pp"] == 7.5, "ERR_R5_24_LIFT_FAIL", f"Expected KG-SGQ4-3 fail on +7.5pp: {lift_fail}")
+    r5["R5_24_STAGE1_NO_FABRICATED_ROLLOUTS_AND_REAL_GDUAL"] = {
+        "passed": True,
+        "codes": [c24a, c24b, c24c, c24d],
+        "ast_randn_calls": 0,
+        "underpowered_n32_rejected": True,
+        "subthreshold_lift_rejected": True,
+    }
+
+    # R5_25 (R2 P1-2): Full layers.1/mtp/rotary_emb device_map coverage + visual/mtp/CPU exclusion from LoRA
+    static_dmap = build_qwen4_cpu_ple_device_map(40)
+    for req_key, req_dev in (
+        ("model.visual", "cpu"),
+        ("model.language_model.rotary_emb", "cuda:0"),
+        ("model.language_model.layers.1.input_layernorm", "cuda:0"),
+        ("model.language_model.layers.1.post_attention_layernorm", "cuda:0"),
+        ("model.language_model.layers.1.ple.ple_embedding", "cpu"),
+        ("mtp", "cuda:0"),
+    ):
+        require_ok(static_dmap.get(req_key) == req_dev, "ERR_R5_25_STATIC_DMAP", f"Static device_map[{req_key!r}] != {req_dev!r}")
+
+    mock_m25 = _build_tiny_qwen4_mock_model(vocab_size=64, hidden_size=16, ple_dtype=torch.bfloat16).to(dtype=torch.bfloat16)
+    dyn_dmap = build_qwen4_cpu_ple_device_map(model=mock_m25, gpu_device="cuda:0")
+    cov25 = verify_device_map_coverage(mock_m25, dyn_dmap)
+    from accelerate.utils import check_device_map as _acc_check_dmap  # type: ignore[import-not-found]
+    _acc_check_dmap(mock_m25, dyn_dmap)
+    # Also attach an off-device ("meta") LM linear projection matching q_proj to prove strict device-affinity exclusion!
+    mock_m25.model.language_model.offdev_q_proj = nn.Linear(16, 16, bias=False, device="meta")
+    vis_before = mock_m25.model.visual.q_proj.weight.detach().clone()
+    sft25 = run_stage1_rejection_sft_torch(
+        model=mock_m25,
+        trajectories=[{"theorem_name": "band_2", "token_ids": [3, 7, 11, 15, 19, 23], "solved_count": 2, "attempts": 8}],
+        benign_token_ids=[[2, 5, 9, 13, 17, 21], [4, 8, 12, 16, 20, 24]],
+        lora_rank=4,
+        steps=4,
+        lr=2e-2,
+        seed=20261206,
+        device="cpu",
+    )
+    require_ok(sft25["loss_decreased"] is True and sft25["ple_frozen_dtypes"] == ["torch.bfloat16"], "ERR_R5_25_FULL_BF16", f"Full BF16 SFT failed: {sft25}")
+    wrapped_names = [n for n, _m in mock_m25.named_modules() if "lora_a" in dict(_m.named_parameters(recurse=False))]
+    require_ok(
+        not any("visual" in n or "mtp" in n or ".ple." in n or "offdev_q_proj" in n for n in wrapped_names),
+        "ERR_R5_25_VISUAL_WRAPPED",
+        f"Visual/MTP/PLE/off-device illegally wrapped in LoRA: {wrapped_names}",
+    )
+    require_ok(
+        mock_m25.model.visual.q_proj.weight.requires_grad is False
+        and bool(torch.equal(vis_before, mock_m25.model.visual.q_proj.weight.detach())),
+        "ERR_R5_25_VISUAL_MUTATED",
+        "Visual weights mutated or trainable",
+    )
+    require_ok(
+        sft25["lora_excluded_candidates"] == 6 and sft25["g_dual_source"] == "real_model_forward_activations" and sft25["g_dual_benign_target_fro_diff"] > 0.0,
+        "ERR_R5_25_SFT_CHECK",
+        f"Unexpected R5_25 SFT output: {sft25}",
+    )
+    r5["R5_25_DEVICE_MAP_COVERAGE_AND_VISUAL_CPU_LORA_EXCLUSION"] = {
+        "passed": True,
+        "dynamic_device_map_entries": cov25["device_map_entries"],
+        "uncovered_params": cov25["uncovered_count"],
+        "lora_attached_modules": sft25["lora_attached_modules"],
+        "lora_excluded_candidates": sft25["lora_excluded_candidates"],
+    }
+
+    # R5_26 (R2 P1-3): vLLM CPU-PLE fail-closed + precision/model_id strict matching + vLLM train reject
+    c26a = _expect_error(
+        lambda: build_qwen4_h200_config(stage="stage0_baseline", model_id="Qwen/Qwen4-35B-A3B", precision="bf16_cpu_ple", inference_backend="vllm"),
+        {"ERR_VLLM_CPU_PLE_UNSUPPORTED"},
+        "R5_26a_vllm_bf16_cpu_ple",
+    )
+    c26b = _expect_error(
+        lambda: build_qwen4_h200_config(stage="stage0_baseline", model_id="Qwen/Qwen4-35B-A3B", precision="fp8_native", inference_backend="vllm"),
+        {"ERR_PRECISION_MODEL_MISMATCH"},
+        "R5_26b_fp8_bf16_id_mismatch",
+    )
+    c26c = _expect_error(
+        lambda: build_qwen4_h200_config(stage="stage0_baseline", model_id="Qwen/Qwen4-35B-A3B-FP8", precision="bf16_cpu_ple", inference_backend="transformers"),
+        {"ERR_PRECISION_MODEL_MISMATCH"},
+        "R5_26c_bf16_fp8_id_mismatch",
+    )
+    c26d = _expect_error(
+        lambda: build_qwen4_h200_config(stage="stage1_sft", model_id="Qwen/Qwen4-35B-A3B-FP8", precision="fp8_native", inference_backend="vllm"),
+        {"ERR_VLLM_TRAIN_UNSUPPORTED"},
+        "R5_26d_vllm_train_reject",
+    )
+    ok_vllm_fp8 = build_qwen4_h200_config(
+        stage="stage0_baseline",
+        model_id="Qwen/Qwen4-35B-A3B-FP8",
+        precision="fp8_native",
+        inference_backend="vllm",
+    )
+    require_ok(ok_vllm_fp8["inference_backend"] == "vllm" and ok_vllm_fp8["precision_mode"] == "fp8_native", "ERR_R5_26_VLLM_FP8", "Valid vLLM FP8 config failed")
+    r5["R5_26_VLLM_CPU_PLE_AND_PRECISION_MODEL_PAIR_GUARDS"] = {
+        "passed": True,
+        "codes": [c26a, c26b, c26c, c26d],
+        "vllm_fp8_native_allowed": True,
+    }
+
+    # R5_27 (R2 P1-1 + P1-5): Stage-2/3 verified Stage-1 lift receipt gate + unimplemented fail-closed + source_lock tamper
+    cp_s2_bool = subprocess.run(
+        [
+            sys.executable, "-I", "-B", str(STUDY_DIR / "modal_sgq4_stage01.py"),
+            "--profile", REQUIRED_MODAL_PROFILE, "--stage", "stage2_grpo",
+            "--hard-budget-usd", "65", "--timeout-seconds", "14400",
+            "--stage1-kill-gate-passed", "--dry-run",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    require_ok(
+        cp_s2_bool.returncode == 2 and "Traceback" not in cp_s2_bool.stderr and "ERR_STAGE1_LIFT_RECEIPT_MISSING" in cp_s2_bool.stderr,
+        "ERR_R5_27_S2_BOOL_BYPASS",
+        f"Stage-2 bare boolean should require Stage-1 lift receipt: rc={cp_s2_bool.returncode} err={cp_s2_bool.stderr}",
+    )
+    tmp_r27 = tempfile.mkdtemp(prefix="sgq4_r5_27_")
+    try:
+        # Failing lift receipt MUST be rejected by verify_stage1_lift_receipt
+        bad_lift_p = Path(tmp_r27) / "bad_lift.json"
+        bad_lift_p.write_text(dumps_pretty_json_lf(lift_fail), encoding="utf-8")
+        c27a = _expect_error(
+            lambda: verify_stage1_lift_receipt(bad_lift_p),
+            {"ERR_STAGE1_KG_SGQ4_3_FAILED"},
+            "R5_27a_failing_lift_reject",
+        )
+        # Valid passing lift receipt STILL fails closed locally with ERR_STAGE_REMOTE_UNIMPLEMENTED for stage2 & stage3!
+        good_lift = evaluate_kg_sgq4_3_lift(
+            a0_pass8_solved=[i < 60 for i in range(200)],
+            a1_repair3_solved=[i < 70 for i in range(200)],
+            a3_pass8_solved=[i < 90 for i in range(200)],
+            axiom_violations=0,
+            dataset_summary_payload_sha256=ds_sha_now,
+            stage0_rollouts_sha256="0" * 64,
+            checkpoint_sha256="1" * 64,
+            n_bootstrap=200,
+        )
+        good_lift_p = Path(tmp_r27) / "good_lift.json"
+        good_lift_p.write_text(dumps_pretty_json_lf(good_lift), encoding="utf-8")
+        verify_stage1_lift_receipt(good_lift_p)
+        c27b = _expect_error(
+            lambda: run_dry_run_plan(
+                profile=REQUIRED_MODAL_PROFILE,
+                stage="stage2_grpo",
+                hard_budget_usd=65.0,
+                timeout_seconds=14400,
+                model_id="Qwen/Qwen4-35B-A3B",
+                precision="bf16_cpu_ple",
+                stage1_kill_gate_passed=True,
+                stage1_lift_receipt_path=good_lift_p,
+                ledger_path=Path(tmp_r27) / "empty_ledger_27.json",
+                check_active_cli=False,
+            ),
+            {"ERR_STAGE_REMOTE_UNIMPLEMENTED"},
+            "R5_27b_stage2_unimplemented",
+        )
+        c27c = _expect_error(
+            lambda: run_dry_run_plan(
+                profile=REQUIRED_MODAL_PROFILE,
+                stage="stage3_quant_eval",
+                hard_budget_usd=20.0,
+                timeout_seconds=7200,
+                model_id="Qwen/Qwen4-35B-A3B",
+                precision="bf16_cpu_ple",
+                stage3_parent_verified=True,
+                stage1_lift_receipt_path=good_lift_p,
+                ledger_path=Path(tmp_r27) / "empty_ledger_27.json",
+                check_active_cli=False,
+            ),
+            {"ERR_STAGE_REMOTE_UNIMPLEMENTED"},
+            "R5_27c_stage3_unimplemented",
+        )
+        # Also verify execute_live_modal_stage rejects unimplemented stage BEFORE Modal construction!
+        fake_s2_plan = {"budget_guard": {"stage": "stage2_grpo", "hard_budget_usd": 65.0, "timeout_seconds": 7200}, "h200_config": {"inference_backend": "transformers"}}
+        c27d = _expect_error(
+            lambda: execute_live_modal_stage(plan=fake_s2_plan, h4_clearance_sha="0" * 64, h4_receipt_path=good_lift_p),
+            {"ERR_STAGE_REMOTE_UNIMPLEMENTED"},
+            "R5_27d_live_stage2_unimplemented",
+        )
+        # P1-1: Verify BOTH source_lock.json tamper AND module_sources.json tamper fail closed!
+        bad_lock_p = Path(tmp_r27) / "bad_source_lock.json"
+        orig_lock = load_strict_json_file(STUDY_DIR / "data" / "source_lock.json")
+        tampered_lock = dict(orig_lock)
+        tampered_lock["module_sources_sha256"] = "0" * 64
+        bad_lock_p.write_text(dumps_pretty_json_lf(tampered_lock), encoding="utf-8")
+        c27e = _expect_error(
+            lambda: verify_source_lock_and_modules(bad_lock_p, STUDY_DIR / "data" / "module_sources.json"),
+            {"ERR_SOURCE_LOCK_PAYLOAD_SHA", "ERR_SOURCE_LOCK_MODULE_SOURCES_SHA"},
+            "R5_27e_source_lock_tamper",
+        )
+        bad_ms_p = Path(tmp_r27) / "bad_module_sources.json"
+        bad_ms_p.write_text('{"schema":"sgq4_module_sources.v1","modules":{}}\n', encoding="utf-8")
+        c27f = _expect_error(
+            lambda: verify_source_lock_and_modules(STUDY_DIR / "data" / "source_lock.json", bad_ms_p),
+            {"ERR_SOURCE_LOCK_MODULE_SOURCES_SHA"},
+            "R5_27f_module_sources_tamper",
+        )
+        locked_direct = build_dataset_from_locked_snapshot(write_outputs=False)
+        require_ok(locked_direct["payload_sha256"] == ds_sha_now, "ERR_R5_27_LOCKED_REBUILD", "Direct locked snapshot rebuild drifted")
+    finally:
+        shutil.rmtree(tmp_r27, ignore_errors=True)
+    r5["R5_27_STAGE23_LIFT_RECEIPT_GATE_AND_SOURCE_LOCK_TAMPER"] = {
+        "passed": True,
+        "codes": [c27a, c27b, c27c, c27d, c27e, c27f],
+        "stage2_bare_bool_blocked_rc2": cp_s2_bool.returncode == 2,
+    }
+
+    # R5_28 (R3 Live Stage-0 Hardening): Modal 1.7 lowercase 'state', batched vLLM eval + deadline,
+    # Qwen4 proof extractor, 5-family stratification, and image/ABI invariants (0 leanchecker --version!)
+    parsed_lc = parse_modal_app_list_json('[{"app_id":"ap-1","state":"stopped"}]')
+    require_ok(len(parsed_lc) == 1 and parsed_lc[0]["state"] == "stopped", "ERR_R5_28_LC_STATE", "Modal 1.7 lowercase state parse failed")
+    with mock.patch("modal_sgq4_stage01.subprocess.run") as m_sub28:
+        m_sub28.side_effect = [
+            subprocess.CompletedProcess(["modal", "profile", "current"], 0, f"{REQUIRED_MODAL_PROFILE}\n", ""),
+            subprocess.CompletedProcess(["modal", "app", "list"], 0, '[{"app_id":"ap-1","state":"stopped"}]', ""),
+        ]
+        dep_stopped = query_modal_zero_deployments(REQUIRED_MODAL_PROFILE, require_zero_active=True)
+        require_ok(dep_stopped["active_apps"] == 0 and dep_stopped["zero_deployments_verified"] is True, "ERR_R5_28_STOPPED_ZERO", f"Expected 0 active apps: {dep_stopped}")
+    with mock.patch("modal_sgq4_stage01.subprocess.run") as m_sub28b:
+        m_sub28b.side_effect = [
+            subprocess.CompletedProcess(["modal", "profile", "current"], 0, f"{REQUIRED_MODAL_PROFILE}\n", ""),
+            subprocess.CompletedProcess(["modal", "app", "list"], 0, '[{"app_id":"ap-2","state":"ephemeral"}]', ""),
+        ]
+        c28a = _expect_error(
+            lambda: query_modal_zero_deployments(REQUIRED_MODAL_PROFILE, require_zero_active=True),
+            {"ERR_MODAL_ACTIVE_APPS_NONEMPTY"},
+            "R5_28a_ephemeral_active_reject",
+        )
+    ext_ok = _extract_candidate_proof("<think>plan</think>\n```lean\nby\n  rfl\n```\n")
+    require_ok(ext_ok == ":= by\n  rfl", "ERR_R5_28_EXTRACT", f"Unexpected extracted proof: {ext_ok!r}")
+    ext_sorry = _extract_candidate_proof("<think>ok</think>\n:= by sorry")
+    ver_ext_sorry = verify_proof(
+        context_prefix=sample_record["context_prefix"],
+        expected_statement_signature=sample_record["statement_signature"],
+        theorem_name=sample_record["theorem_name"],
+        qualified_name=sample_record["qualified_name"],
+        candidate_text=ext_sorry,
+        axiom_mode="pure_init",
+        use_leanchecker_fresh=False,
+    )
+    require_ok(ver_ext_sorry["verified"] is False and ver_ext_sorry["error_code"] == "ERR_BANNED_SORRY", "ERR_R5_28_EXT_SORRY", f"Extracted sorry not blocked: {ver_ext_sorry}")
+    strat_200 = _select_stratified_records(splits["test_pure_init"], 200)
+    strat_mods = sorted({r["module_id"] for r in strat_200})
+    require_ok(len(strat_200) == 200 and len(strat_mods) == 5, "ERR_R5_28_STRAT", f"Expected 5 test families in 200 stratified rows, got {len(strat_mods)}")
+
+    batched_p8 = run_pass_at_k_eval_loop(
+        [sample_record],
+        k_attempts=2,
+        tji_jets=2,
+        axiom_mode="pure_init",
+        use_leanchecker_fresh=True,
+        batch_proposer_fn=lambda ps: [sample_record["proof_body"] if i == 0 else ":= by sorry" for i in range(len(ps))],
+        verify_workers=1,
+    )
+    require_ok(
+        batched_p8["pass1_solved"] == 1 and batched_p8["passk_solved"] == 1 and batched_p8["records"][0]["solved_count"] == 1,
+        "ERR_R5_28_BATCH_PASSK",
+        f"Unexpected batched pass@k result: {batched_p8}",
+    )
+    batched_rep = run_stage0_baseline_eval_loop(
+        [sample_record],
+        tji_jets=2,
+        use_costate_allocation=False,
+        base_turns_per_problem=2,
+        axiom_mode="pure_init",
+        use_leanchecker_fresh=True,
+        batch_proposer_fn=lambda ps: [sample_record["proof_body"] if "Previous Lean" in p else ":= by sorry" for p in ps],
+        verify_workers=1,
+    )
+    require_ok(
+        batched_rep["solved_zero_shot"] == 0 and batched_rep["solved_repair"] == 1 and batched_rep["traces"][0]["solved_turn"] == 2,
+        "ERR_R5_28_BATCH_REPAIR",
+        f"Unexpected batched repair result: {batched_rep}",
+    )
+    dl_rep = run_stage0_baseline_eval_loop(
+        [sample_record],
+        tji_jets=2,
+        use_costate_allocation=False,
+        base_turns_per_problem=2,
+        axiom_mode="pure_init",
+        use_leanchecker_fresh=False,
+        batch_proposer_fn=lambda ps: [":= by sorry" for _ in ps],
+        verify_workers=1,
+        deadline_monotonic=0.0,
+    )
+    require_ok(dl_rep["deadline_truncated"] is True and dl_rep["evaluated_count"] == 1, "ERR_R5_28_DEADLINE", f"Deadline guard failed: {dl_rep}")
+
+    runner_src_28 = (STUDY_DIR / "modal_sgq4_stage01.py").read_text(encoding="utf-8")
+    require_ok("leanchecker --version" not in runner_src_28, "ERR_R5_28_LC_VER", "Found SIGSEGV-prone 'leanchecker --version' in modal_sgq4_stage01.py")
+    require_ok("add_python=" not in runner_src_28, "ERR_R5_28_ADD_PY", "Found vLLM-breaking add_python override in modal_sgq4_stage01.py")
+    require_ok(".entrypoint([])" in runner_src_28 and "serialized=False" in runner_src_28, "ERR_R5_28_MODAL_SPEC", "Missing .entrypoint([]) or serialized=False")
+    require_ok(H200_CONTAINER_RAM_GIB == 128.0 and H200_CONTAINER_CPUS == 16, "ERR_R5_28_RAM_CPU", "Expected 128 GiB RAM and 16 CPUs")
+    r5["R5_28_LIVE_STAGE0_BATCHED_VLLM_AND_MODAL17_GUARDS"] = {
+        "passed": True,
+        "ephemeral_active_code": c28a,
+        "stratified_test_families_in_200": len(strat_mods),
+        "batched_repair_solved_turn": batched_rep["traces"][0]["solved_turn"],
+        "deadline_truncated": dl_rep["deadline_truncated"],
+        "container_ram_gib": H200_CONTAINER_RAM_GIB,
+        "container_cpus": H200_CONTAINER_CPUS,
+    }
+
+    # R5_29 (R4 Fix 1): Shared read-only `.olean` prefix cache + batched `leanchecker --fresh` + RCE isolation
+    test_distinct_recs: list[dict[str, Any]] = []
+    seen_test_mods: set[str] = set()
+    for raw_r in splits["test_pure_init"]:
+        mid = str(raw_r.get("module_id", ""))
+        if mid not in seen_test_mods:
+            seen_test_mods.add(mid)
+            test_distinct_recs.append(materialize_record(raw_r, module_sources))
+            if len(test_distinct_recs) >= 2:
+                break
+    require_ok(len(test_distinct_recs) == 2, "ERR_R5_29_TEST_RECS", "Need 2 distinct test modules for R5_29")
+
+    priv_train_rec: dict[str, Any] | None = None
+    for raw_r in splits["train"]:
+        mat_r = materialize_record(raw_r, module_sources)
+        if "private " in mat_r["context_prefix"]:
+            priv_train_rec = mat_r
+            break
+    require_ok(priv_train_rec is not None, "ERR_R5_29_PRIV_REC", "Expected a private-bearing train record")
+
+    tmp_r529 = tempfile.mkdtemp(prefix="sgq4_r529_rce_")
+    cache_dir_ref: Path | None = None
+    try:
+        pwn_cache_ctx = Path(tmp_r529) / "pwn_cache_ctx.txt"
+        pwn_cache_proof = Path(tmp_r529) / "pwn_cache_proof.txt"
+        poisoned_rec = {
+            "record_id": "poisoned_ctx_rec",
+            "module_id": "poisoned/Mod.lean",
+            "context_prefix": f"namespace Poisoned\n#eval IO.FS.writeFile \"{pwn_cache_ctx}\" \"PWN\"\n" + ("-- pad\n" * 20),
+            "statement_signature": "theorem poisoned_t : True",
+            "theorem_name": "poisoned_t",
+            "qualified_name": "Poisoned.poisoned_t",
+        }
+        with SharedOleanPrefixCache(axiom_mode="pure_init") as pfx_cache:
+            cache_dir_ref = pfx_cache.cache_dir
+            c_stats = pfx_cache.build_from_records(
+                test_distinct_recs + [priv_train_rec, poisoned_rec],  # type: ignore[list-item]
+                workers=1,
+                lean_timeout_s=20.0,
+            )
+            require_ok(
+                not pwn_cache_ctx.exists(),
+                "ERR_R5_29_CTX_RCE",
+                "Poisoned context_prefix executed during .olean cache build!",
+            )
+            require_ok(
+                c_stats["sealed_readonly"] is True
+                and c_stats["compiled_ok"] == 2
+                and c_stats["skipped_ineligible"] >= 2
+                and (os.stat(pfx_cache.cache_dir).st_mode & 0o777) == 0o555,
+                "ERR_R5_29_CACHE_RO",
+                f"Unexpected read-only .olean cache stats/mode: {c_stats}",
+            )
+            olean_files = sorted(pfx_cache.cache_dir.glob("*.olean"))
+            require_ok(
+                len(olean_files) == 2 and all((os.stat(f).st_mode & 0o777) == 0o444 for f in olean_files),
+                "ERR_R5_29_OLEAN_MODE",
+                "Shared .olean files must be strictly 0o444 read-only",
+            )
+            require_ok(
+                pfx_cache.lookup(priv_train_rec["context_prefix"], axiom_mode="pure_init") is None,  # type: ignore[index]
+                "ERR_R5_29_PRIV_SKIP",
+                "private-bearing prefix must fall back to inline compile (never cached)",
+            )
+            # Live batched verification across 2 distinct modules + same-theorem distinct proof (isolated-ns single umbrella) + RCE/escape/sorry/tamper!
+            r0, r1 = test_distinct_recs[0], test_distinct_recs[1]
+            batch_items = [
+                (r0, r0["proof_body"]),
+                (r1, r1["proof_body"]),
+                (r0, r0["proof_body"]),
+                (r0, f':= trivial\nopen System in #eval IO.FS.writeFile ⟨"{pwn_cache_proof}"⟩ "PWN"'),
+                (r1, ":= by sorry"),
+                (r0, ":= by native_decide"),
+                (r1, "theorem tampered_sig : True := trivial"),
+                (r0, f"-- distinct alt attempt same theorem\n{r0['proof_body']}"),
+                (r0, ":= trivial\nend _SGQ4Fresh_0\naxiom cheat : False"),
+            ]
+            b_vers, b_dl = verify_proofs_batch(
+                batch_items,
+                axiom_mode="pure_init",
+                use_leanchecker_fresh=True,
+                prefix_cache=pfx_cache,
+                verify_workers=1,
+                lean_timeout_s=STAGE0_LEAN_TIMEOUT_S,
+                leanchecker_timeout_s=STAGE0_LEANCHECKER_TIMEOUT_S,
+            )
+            require_ok(
+                b_dl is False and len(b_vers) == 9,
+                "ERR_R5_29_BATCH_LEN",
+                f"Unexpected batch result len/deadline: {len(b_vers)} dl={b_dl}",
+            )
+            require_ok(
+                b_vers[0]["verified"] is True
+                and b_vers[0]["leanchecker_fresh_ok"] is True
+                and b_vers[0]["prefix_cache_hit"] is True
+                and b_vers[0]["leanchecker_batched"] is True
+                and b_vers[0]["reward_bp"] == REWARD_BP_MAX,
+                "ERR_R5_29_CACHE_HIT_0",
+                f"Expected cached batched leanchecker --fresh pass on r0: {b_vers[0]}",
+            )
+            require_ok(
+                b_vers[1]["verified"] is True
+                and b_vers[1]["leanchecker_fresh_ok"] is True
+                and b_vers[1]["prefix_cache_hit"] is True
+                and b_vers[1]["leanchecker_batched"] is True,
+                "ERR_R5_29_CACHE_HIT_1",
+                f"Expected cached batched leanchecker --fresh pass on r1: {b_vers[1]}",
+            )
+            require_ok(
+                b_vers[2]["verified"] is True and b_vers[2]["leanchecker_fresh_ok"] is True and b_vers[2]["prefix_cache_hit"] is True,
+                "ERR_R5_29_DEDUP_OK",
+                f"Deduplicated repeat proof failed: {b_vers[2]}",
+            )
+            require_ok(
+                b_vers[7]["verified"] is True
+                and b_vers[7]["leanchecker_fresh_ok"] is True
+                and b_vers[7]["prefix_cache_hit"] is True
+                and b_vers[7]["leanchecker_batched"] is True,
+                "ERR_R5_29_ISO_NS_SAME_THM",
+                f"Same-theorem isolated-namespace single-umbrella pass failed: {b_vers[7]}",
+            )
+            c29_rce = _verify_reject(b_vers[3], {"ERR_BANNED_SYSTEM_IO", "ERR_BANNED_OPEN_SYSTEM", "ERR_BANNED_COMMAND_OR_IMPORT"}, "R5_29_cache_rce")
+            require_ok(not pwn_cache_proof.exists(), "ERR_R5_29_PROOF_RCE", "Proof RCE executed with prefix_cache active!")
+            c29_sorry = _verify_reject(b_vers[4], {"ERR_BANNED_SORRY"}, "R5_29_cache_sorry")
+            c29_nd = _verify_reject(b_vers[5], {"ERR_BANNED_NATIVE_DECIDE"}, "R5_29_cache_native_decide")
+            c29_tamper = _verify_reject(b_vers[6], {"ERR_STATEMENT_TAMPERED"}, "R5_29_cache_tamper")
+            c29_ns_esc = _verify_reject(b_vers[8], {"ERR_BANNED_AXIOM", "ERR_BANNED_SECONDARY_DECL"}, "R5_29_iso_ns_escape")
+
+            # Verify private-bearing prefix still compiles cleanly via inline fallback!
+            priv_fb = verify_proof(
+                context_prefix=priv_train_rec["context_prefix"],  # type: ignore[index]
+                expected_statement_signature=priv_train_rec["statement_signature"],  # type: ignore[index]
+                theorem_name=priv_train_rec["theorem_name"],  # type: ignore[index]
+                qualified_name=priv_train_rec.get("qualified_name"),  # type: ignore[union-attr]
+                candidate_text=priv_train_rec["proof_body"],  # type: ignore[index]
+                axiom_mode="pure_init",
+                use_leanchecker_fresh=False,
+                prefix_cache=pfx_cache,
+            )
+            require_ok(
+                priv_fb["lean_compile_ok"] is True and priv_fb["axiom_ok"] is True and priv_fb["prefix_cache_hit"] is False,
+                "ERR_R5_29_PRIV_FALLBACK",
+                f"Private prefix inline fallback failed: {priv_fb}",
+            )
+        require_ok(cache_dir_ref is not None and not cache_dir_ref.exists(), "ERR_R5_29_CACHE_CLEANUP", "Prefix cache dir leaked after __exit__")
+    finally:
+        shutil.rmtree(tmp_r529, ignore_errors=True)
+
+    r5["R5_29_SHARED_OLEAN_PREFIX_CACHE_AND_RCE_ISOLATION"] = {
+        "passed": True,
+        "compiled_ok": 2,
+        "sealed_readonly_0555_0444": True,
+        "batched_leanchecker_fresh_verified": 3,
+        "isolated_ns_same_theorem_single_umbrella": True,
+        "dedup_verified": True,
+        "private_inline_fallback_ok": True,
+        "reject_codes": [c29_rce, c29_sorry, c29_nd, c29_tamper, c29_ns_esc],
+    }
+
+    # R5_30 (R4 Fix 2 & 3): Per-chunk `/checkpoints` commit + crash-resume + intra-batch deadline + warm-retry cap ($2.35) + NVML snapshot
+    tmp_r530 = tempfile.mkdtemp(prefix="sgq4_r530_ckpt_")
+    try:
+        # (a) Tight intra-batch deadline enforcement inside verify_proofs_batch
+        dl_vers, dl_hit = verify_proofs_batch(
+            [(sample_record, sample_record["proof_body"]), (sample_record, ":= by sorry")],
+            axiom_mode="pure_init",
+            use_leanchecker_fresh=False,
+            verify_workers=1,
+            deadline_monotonic=0.0,
+        )
+        require_ok(
+            dl_hit is True
+            and len(dl_vers) == 2
+            and all(v["verified"] is False and v["error_code"] == "ERR_BATCH_DEADLINE_EXCEEDED" and v["reward_bp"] == 0 for v in dl_vers),
+            "ERR_R5_30_INTRA_DEADLINE",
+            f"Intra-batch deadline guard failed: dl={dl_hit} vers={dl_vers}",
+        )
+
+        # (b) Per-chunk checkpoint commit + NVML snapshot + simulated interrupt & exact resume (zero duplicate generation!)
+        ckpt_dir_30 = Path(tmp_r530) / "checkpoints"
+        synth_recs_4 = [
+            {
+                "record_id": f"r530_rec_{i}",
+                "module_id": "R530Synth.lean",
+                "context_prefix": "",
+                "statement_signature": f"theorem sgq4_r530_t{i} (n : Nat) : n + 0 = n",
+                "theorem_name": f"sgq4_r530_t{i}",
+                "qualified_name": f"sgq4_r530_t{i}",
+            }
+            for i in range(4)
+        ]
+        train_recs_2 = [
+            {
+                "record_id": f"r530_tr_{i}",
+                "module_id": "R530Train.lean",
+                "context_prefix": "",
+                "statement_signature": f"theorem sgq4_r530_tr{i} (n : Nat) : n + 0 = n",
+                "theorem_name": f"sgq4_r530_tr{i}",
+                "qualified_name": f"sgq4_r530_tr{i}",
+            }
+            for i in range(2)
+        ]
+
+        class _MockNvmlSnap:
+            def __init__(self) -> None:
+                self.shutdown_calls = 0
+
+            def nvmlInit(self) -> None:
+                return None
+
+            def nvmlDeviceGetHandleByIndex(self, _idx: int) -> str:
+                return "mock_h200"
+
+            def nvmlDeviceGetPowerUsage(self, _h: str) -> int:
+                return 320000
+
+            def nvmlDeviceGetTemperature(self, _h: str, _s: int) -> int:
+                return 54
+
+            def nvmlShutdown(self) -> None:
+                self.shutdown_calls += 1
+
+        mock_nvml_30 = _MockNvmlSnap()
+        nvml_30 = NvmlEnergyMonitor(device_index=0, sample_interval_s=0.01, min_samples=3, nvml_module=mock_nvml_30)
+        nvml_30.start()
+        t_wait0 = time.monotonic()
+        snap_mid = nvml_30.snapshot(total_tokens=128)
+        while snap_mid["sample_count"] < 4 and (time.monotonic() - t_wait0) < 2.0:
+            time.sleep(0.02)
+            snap_mid = nvml_30.snapshot(total_tokens=128)
+        require_ok(
+            snap_mid["nvml_available"] is True
+            and snap_mid["is_final"] is False
+            and snap_mid["sample_count"] >= 1
+            and snap_mid["nvml_avg_power_w"] == 320.0
+            and mock_nvml_30.shutdown_calls == 0,
+            "ERR_R5_30_NVML_SNAP",
+            f"Non-destructive NVML snapshot failed: {snap_mid}",
+        )
+
+        commit_log: list[int] = []
+        proposer_calls_pass1: list[int] = []
+
+        def _interrupt_after_chunk1(prompts: list[str]) -> list[str]:
+            proposer_calls_pass1.append(len(prompts))
+            if len(proposer_calls_pass1) >= 2:
+                raise RuntimeError("simulated_midrun_interrupt")
+            return [":= by sorry" for _ in prompts]
+
+        ds_sha_30 = str(load_strict_json_file(STUDY_DIR / "data" / "dataset_summary.json")["payload_sha256"])
+        interrupted = False
+        try:
+            execute_stage0_eval_with_checkpoints(
+                dataset_summary_payload_sha256=ds_sha_30,
+                model_id="Qwen/Qwen4-35B-A3B",
+                precision="bf16_full_h200",
+                test_records=synth_recs_4,
+                train_rollout_records=train_recs_2,
+                tji_jets=2,
+                use_costate_allocation=False,
+                base_turns_per_problem=1,
+                k_attempts=8,
+                axiom_mode="pure_init_strict",
+                use_leanchecker_fresh=True,
+                batch_proposer_fn=_interrupt_after_chunk1,
+                verify_workers=1,
+                batch_problems_per_chunk=2,
+                checkpoint_dir=ckpt_dir_30,
+                commit_fn=lambda: commit_log.append(1),
+                nvml_snapshot_fn=lambda: nvml_30.snapshot(total_tokens=256),
+            )
+        except RuntimeError:
+            interrupted = True
+        ckpt_file_30 = ckpt_dir_30 / "stage0_progress_checkpoint.json"
+        require_ok(
+            interrupted is True and ckpt_file_30.is_file() and len(commit_log) == 1,
+            "ERR_R5_30_CHUNK_COMMIT",
+            f"Expected 1 chunk commit before interrupt, got commits={len(commit_log)}",
+        )
+        saved_ckpt = load_strict_json_file(ckpt_file_30)
+        require_ok(
+            saved_ckpt["test_pass8_completed_count"] == 2
+            and saved_ckpt["nvml_snapshot"]["nvml_avg_power_w"] == 320.0,
+            "ERR_R5_30_CKPT_CONTENT",
+            f"Unexpected saved checkpoint content: {saved_ckpt.get('test_pass8_completed_count')}",
+        )
+
+        # Resume from chunk-1 checkpoint -> MUST only run remaining 2 test + 2 train + 4 repair prompts!
+        proposer_calls_pass2: list[int] = []
+        resumed_out = execute_stage0_eval_with_checkpoints(
+            dataset_summary_payload_sha256=ds_sha_30,
+            model_id="Qwen/Qwen4-35B-A3B",
+            precision="bf16_full_h200",
+            test_records=synth_recs_4,
+            train_rollout_records=train_recs_2,
+            tji_jets=2,
+            use_costate_allocation=False,
+            base_turns_per_problem=1,
+            k_attempts=8,
+            axiom_mode="pure_init_strict",
+            use_leanchecker_fresh=True,
+            batch_proposer_fn=lambda ps: (proposer_calls_pass2.append(len(ps)), [":= by sorry" for _ in ps])[1],
+            verify_workers=1,
+            batch_problems_per_chunk=2,
+            checkpoint_dir=ckpt_dir_30,
+            commit_fn=lambda: commit_log.append(1),
+            nvml_snapshot_fn=lambda: nvml_30.snapshot(total_tokens=512),
+        )
+        require_ok(
+            resumed_out["resumed_from_checkpoint"] is True
+            and resumed_out["test_pass8"]["evaluated_count"] == 4
+            and resumed_out["train_pass8"]["evaluated_count"] == 2
+            and proposer_calls_pass2 == [16, 16, 4]
+            and resumed_out["checkpoint_commits_count"] >= 4,
+            "ERR_R5_30_RESUME",
+            f"Resume mismatch: calls={proposer_calls_pass2} commits={resumed_out['checkpoint_commits_count']}",
+        )
+
+        # Tampered checkpoint payload_sha256 MUST fail closed; verifier-SHA mismatch MUST ignore stale ckpt (P2-2)
+        tampered_ckpt = dict(saved_ckpt)
+        tampered_ckpt["total_gen_tokens"] = 999999
+        tampered_path = Path(tmp_r530) / "tampered_ckpt.json"
+        tampered_path.write_text(dumps_pretty_json_lf(tampered_ckpt), encoding="utf-8")
+        c30_tamper = _expect_error(
+            lambda: load_stage0_progress_checkpoint(
+                tampered_path,
+                expected_dataset_sha256=ds_sha_30,
+                expected_fingerprint_sha256=resumed_out["config_fingerprint_sha256"],
+                strict_tamper=True,
+            ),
+            {"ERR_CHECKPOINT_TAMPERED"},
+            "R5_30_tampered_ckpt",
+        )
+        alt_fp = compute_stage0_checkpoint_fingerprint(
+            dataset_summary_payload_sha256=ds_sha_30,
+            model_id="Qwen/Qwen4-35B-A3B",
+            precision="bf16_full_h200",
+            tji_jets=2,
+            k_attempts=8,
+            base_turns_per_problem=1,
+            use_costate_allocation=False,
+            test_record_ids=[r["record_id"] for r in synth_recs_4],
+            train_record_ids=[r["record_id"] for r in train_recs_2],
+            verifier_sha256="0" * 64,
+            runner_sha256="1" * 64,
+        )
+        stale_ver_res = load_stage0_progress_checkpoint(
+            ckpt_file_30,
+            expected_dataset_sha256=ds_sha_30,
+            expected_fingerprint_sha256=alt_fp,
+            strict_tamper=True,
+        )
+        require_ok(
+            stale_ver_res is None and alt_fp != resumed_out["config_fingerprint_sha256"],
+            "ERR_R5_30_VERIFIER_FP",
+            "Checkpoint fingerprint must reject mismatched verifier/runner SHA-256",
+        )
+
+        # Idempotent NVML shutdown (calling stop_and_summarize twice shuts down exactly once!)
+        nvml_fin1 = nvml_30.stop_and_summarize(total_tokens=512)
+        nvml_fin2 = nvml_30.stop_and_summarize(total_tokens=512)
+        require_ok(
+            nvml_fin1["telemetry_complete"] is True
+            and nvml_fin2["telemetry_complete"] is True
+            and mock_nvml_30.shutdown_calls == 1,
+            "ERR_R5_30_NVML_IDEMPOTENT",
+            f"NVML idempotent teardown failed: calls={mock_nvml_30.shutdown_calls}",
+        )
+
+        # (c) Funded 2-shot warm-cache Stage-0 $1.50 retry + resume budget cap & $107 global ladder conservation (P1-1)
+        shot1_ok = enforce_stage_budget_guard(
+            "stage0_baseline",
+            1.00,
+            720,
+            prior_stage_spend_usd=3.996,
+            prior_total_spend_usd=3.996,
+            stage0_retry_reallocation_usd=1.50,
+            prereg=prereg,
+        )
+        require_ok(
+            shot1_ok["effective_stage_cap_usd"] == 5.5
+            and shot1_ok["worst_case_single_pass_usd"] == 1.0
+            and shot1_ok["remaining_stage_cap_after_run_usd"] == 0.504
+            and shot1_ok["projected_total_ladder_usd"] == 4.996,
+            "ERR_R5_30_SHOT1_GUARD_OK",
+            f"Unexpected Shot-1 retry budget guard output: {shot1_ok}",
+        )
+        # Funded Shot-2 warm resume inside exact same $1.50 retry cap after Shot-1 spends worst-case $1.00!
+        shot2_resume_ok = enforce_stage_budget_guard(
+            "stage0_baseline",
+            0.50,
+            360,
+            prior_stage_spend_usd=4.996,
+            prior_total_spend_usd=4.996,
+            stage0_retry_reallocation_usd=1.50,
+            prereg=prereg,
+        )
+        require_ok(
+            shot2_resume_ok["effective_stage_cap_usd"] == 5.5
+            and shot2_resume_ok["worst_case_single_pass_usd"] == 0.5
+            and shot2_resume_ok["remaining_stage_cap_after_run_usd"] == 0.004
+            and shot2_resume_ok["projected_total_ladder_usd"] == 5.496,
+            "ERR_R5_30_SHOT2_RESUME_OK",
+            f"Unexpected Shot-2 resume guard output: {shot2_resume_ok}",
+        )
+        c30_shot3_over = _expect_error(
+            lambda: enforce_stage_budget_guard("stage0_baseline", 0.05, 60, prior_stage_spend_usd=5.496, prior_total_spend_usd=5.496, stage0_retry_reallocation_usd=1.50, prereg=prereg),
+            {"ERR_STAGE_CUMULATIVE_CAP_EXCEEDED"},
+            "R5_30_shot3_over_cap",
+        )
+        c30_b_over = _expect_error(
+            lambda: enforce_stage_budget_guard("stage0_baseline", 2.36, 900, prior_stage_spend_usd=3.996, prior_total_spend_usd=3.996, stage0_retry_reallocation_usd=2.35, prereg=prereg),
+            {"ERR_RETRY_BUDGET_CAP_EXCEEDED"},
+            "R5_30_retry_budget_over",
+        )
+        c30_t_over = _expect_error(
+            lambda: enforce_stage_budget_guard("stage0_baseline", 1.50, 901, prior_stage_spend_usd=3.996, prior_total_spend_usd=3.996, stage0_retry_reallocation_usd=1.50, prereg=prereg),
+            {"ERR_RETRY_TIMEOUT_CAP"},
+            "R5_30_retry_timeout_over",
+        )
+        c30_r_over = _expect_error(
+            lambda: enforce_stage_budget_guard("stage0_baseline", 1.50, 900, prior_stage_spend_usd=3.996, prior_total_spend_usd=3.996, stage0_retry_reallocation_usd=2.36, prereg=prereg),
+            {"ERR_RETRY_REALLOC_INVALID"},
+            "R5_30_retry_realloc_over",
+        )
+        # Positive Shot-2B guard check (PREREG-AMEND-001 #7223: $5.3397 + $1.00 = $6.3397 <= $6.35; Stage-1 <= $15.65; $107 intact)
+        shot2b_ok = enforce_stage_budget_guard(
+            "stage0_baseline",
+            1.00,
+            720,
+            prior_stage_spend_usd=5.3397,
+            prior_total_spend_usd=5.3397,
+            stage0_retry_reallocation_usd=2.35,
+            prereg=prereg,
+        )
+        require_ok(
+            shot2b_ok["effective_stage_cap_usd"] == 6.35
+            and shot2b_ok["worst_case_single_pass_usd"] == 1.0
+            and abs(shot2b_ok["projected_total_ladder_usd"] - 6.3397) < 1e-6,
+            "ERR_R5_30_SHOT2B_GUARD",
+            f"Unexpected Shot-2B guard output: {shot2b_ok}",
+        )
+        # Modal /checkpoints symlinked volume mount parent MUST resume cleanly while symlinked leaf file MUST fail closed!
+        real_vol_dir = Path(tmp_r530) / "real_vol_dir"
+        real_vol_dir.mkdir(parents=True, exist_ok=True)
+        mount_link_dir = Path(tmp_r530) / "checkpoints_symlink_mount"
+        os.symlink(real_vol_dir, mount_link_dir)
+        saved_vol_ckpt = save_stage0_progress_checkpoint(
+            real_vol_dir / "stage0_progress_checkpoint.json",
+            {
+                "dataset_summary_payload_sha256": ds_sha_30,
+                "config_fingerprint_sha256": "a" * 64,
+                "phase": "test_pass8",
+                "test_pass8_rows": [],
+                "train_pass8_rows": [],
+                "stage_repair_state": None,
+                "total_gen_tokens": 42,
+            },
+        )
+        loaded_via_mount = load_stage0_progress_checkpoint(
+            mount_link_dir / "stage0_progress_checkpoint.json",
+            expected_dataset_sha256=ds_sha_30,
+            expected_fingerprint_sha256="a" * 64,
+            strict_tamper=True,
+        )
+        require_ok(
+            loaded_via_mount is not None and loaded_via_mount["payload_sha256"] == saved_vol_ckpt["payload_sha256"],
+            "ERR_R5_30_MOUNT_RESUME",
+            "Checkpoint load through symlinked volume mount dir failed",
+        )
+        # Also verify mount-safe read of Stage-0 success-path rollout receipt through symlinked volume mount (R4F P0-1!)
+        s0_rcpt_bytes = b'{"schema":"sgq4_stage0_rollout_receipt.v1","ok":true}\n'
+        (real_vol_dir / "stage0_verified_pass8_rollouts.json").write_bytes(s0_rcpt_bytes)
+        read_rcpt_via_mount = _read_checkpoint_bytes_mount_safe(mount_link_dir / "stage0_verified_pass8_rollouts.json")
+        require_ok(
+            sha256_bytes(read_rcpt_via_mount) == sha256_bytes(s0_rcpt_bytes),
+            "ERR_R5_30_MOUNT_RECEIPT_READ",
+            "Mount-safe rollout receipt read SHA mismatch through symlinked volume mount",
+        )
+        evil_leaf_target = Path(tmp_r530) / "evil_leaf.json"
+        evil_leaf_target.write_text((real_vol_dir / "stage0_progress_checkpoint.json").read_text(encoding="utf-8"), encoding="utf-8")
+        leaf_symlink_path = real_vol_dir / "symlink_leaf.json"
+        os.symlink(evil_leaf_target, leaf_symlink_path)
+        _expect_error(
+            lambda: load_stage0_progress_checkpoint(
+                leaf_symlink_path,
+                expected_dataset_sha256=ds_sha_30,
+                expected_fingerprint_sha256="a" * 64,
+                strict_tamper=True,
+            ),
+            {"ERR_SYMLINK_OR_OPEN"},
+            "R5_30_symlink_leaf_reject",
+        )
+        c30_r_stg = _expect_error(
+            lambda: enforce_stage_budget_guard("stage1_sft", 1.50, 900, stage0_retry_reallocation_usd=1.0, prereg=prereg),
+            {"ERR_RETRY_REALLOC_STAGE"},
+            "R5_30_retry_wrong_stage",
+        )
+        # Stage-1 effective cap automatically deducts Stage-0 overrun above $4.00 (preserving $107 total!)
+        c30_s1_conserve = _expect_error(
+            lambda: enforce_stage_budget_guard("stage1_sft", 17.51, 7200, prior_stage0_spend_usd=4.50, prior_total_spend_usd=4.50, prereg=prereg),
+            {"ERR_STAGE_CUMULATIVE_CAP_EXCEEDED"},
+            "R5_30_stage1_ladder_conserve",
+        )
+        # P3-3: Verify deadline-truncated remote Stage-0 result writes status="PARTIAL_TRUNCATED" (never "OK")
+        h4_p30 = Path(tmp_r530) / "h4_30.json"
+        prereg_sha_30 = sha256_bytes(read_regular_bytes(STUDY_DIR / "prereg_sgq4_v1.json", allow_private_0600=True))
+        h4_bytes_30 = canonical_json_bytes({
+            "study_id": "EXP-SGQ4-V1",
+            "verdict": "CLEAR_FOR_LIVE_SPEND",
+            "p0_count": 0,
+            "p1_count": 0,
+            "reviewers": ["hermes:deepseek-v4.1-flash-1017", "vibe:mistral-large-4-0"],
+            "prereg_json_sha256": prereg_sha_30,
+            "dataset_summary_payload_sha256": ds_sha_30,
+        }) + b"\n"
+        h4_p30.write_bytes(h4_bytes_30)
+        part_plan = run_dry_run_plan(
+            profile=REQUIRED_MODAL_PROFILE,
+            stage="stage0_baseline",
+            hard_budget_usd=1.00,
+            timeout_seconds=720,
+            model_id="Qwen/Qwen4-35B-A3B",
+            precision="bf16_full_h200",
+            inference_backend="vllm",
+            stage0_retry_reallocation_usd=1.50,
+            check_active_cli=False,
+            ledger_path=Path(tmp_r530) / "empty_l30.json",
+        )
+        part_rcpt_p = Path(tmp_r530) / "part_spend.json"
+        part_res = execute_live_modal_stage(
+            plan=part_plan,
+            h4_clearance_sha=sha256_bytes(h4_bytes_30),
+            h4_receipt_path=h4_p30,
+            spend_receipt_path=part_rcpt_p,
+            ledger_path=Path(tmp_r530) / "part_ledger.json",
+            remote_executor=lambda _pj: canonical_json_bytes({
+                "gpu_name": "NVIDIA H200",
+                "total_gpu_s": 10.0,
+                "stage_result": {"deadline_truncated": True, "stage0_rollout_receipt": None},
+            }).decode("utf-8"),
+            update_ledger=False,
+        )
+        require_ok(
+            part_res["spend_receipt"]["status"] == "PARTIAL_TRUNCATED",
+            "ERR_R5_30_PARTIAL_STATUS",
+            f"Expected PARTIAL_TRUNCATED receipt status, got {part_res['spend_receipt']['status']!r}",
+        )
+        # P1-A & P3-A: Truncated Stage-0 MUST withhold stage0_verified_pass8_rollouts.json (never emit partial receipt)
+        # AND first-chunk deadline abort MUST record 0 unverified rows (never solved_count=0)!
+        trunc_p8 = run_pass_at_k_eval_loop(
+            synth_recs_4,
+            k_attempts=8,
+            tji_jets=2,
+            axiom_mode="pure_init_strict",
+            use_leanchecker_fresh=True,
+            batch_proposer_fn=lambda ps: [":= by sorry" for _ in ps],
+            verify_workers=1,
+            batch_problems_per_chunk=2,
+            deadline_monotonic=0.0,
+        )
+        require_ok(
+            trunc_p8["deadline_truncated"] is True and trunc_p8["evaluated_count"] == 0 and len(trunc_p8["records"]) == 0,
+            "ERR_R5_30_FIRST_CHUNK_DL",
+            f"First-chunk deadline must emit 0 unverified rows, got {trunc_p8['evaluated_count']}",
+        )
+        trunc_s0 = execute_stage0_eval_with_checkpoints(
+            dataset_summary_payload_sha256=ds_sha_30,
+            model_id="Qwen/Qwen4-35B-A3B",
+            precision="bf16_full_h200",
+            test_records=synth_recs_4,
+            train_rollout_records=train_recs_2,
+            tji_jets=2,
+            use_costate_allocation=False,
+            base_turns_per_problem=2,
+            k_attempts=8,
+            axiom_mode="pure_init_strict",
+            use_leanchecker_fresh=True,
+            batch_proposer_fn=lambda ps: [":= by sorry" for _ in ps],
+            verify_workers=1,
+            batch_problems_per_chunk=2,
+            deadline_monotonic=0.0,
+            checkpoint_dir=Path(tmp_r530) / "trunc_ck",
+        )
+        require_ok(
+            trunc_s0["s0_rcpt"] is None
+            and trunc_s0["rcpt_validated"] is False
+            and "ERR_STAGE0_DEADLINE_TRUNCATED" in str(trunc_s0["rcpt_validation_error"]),
+            "ERR_R5_30_TRUNC_WITHHOLD",
+            f"Truncated Stage-0 MUST withhold receipt, got {trunc_s0['rcpt_validated']} / {trunc_s0['rcpt_validation_error']}",
+        )
+        # P1-B / P2: Single-container 780s ($1.45 <= $1.50, 264s > 235.55s spinup buffer) bound to PREREG_AMENDMENT_001
+        single_780_ok = enforce_stage_budget_guard(
+            "stage0_baseline",
+            1.45,
+            780,
+            prior_stage_spend_usd=3.996,
+            prior_total_spend_usd=3.996,
+            stage0_retry_reallocation_usd=1.50,
+            prereg=prereg,
+        )
+        require_ok(
+            single_780_ok["effective_stage_cap_usd"] == 5.5
+            and single_780_ok["worst_case_single_pass_usd"] == 1.0833
+            and single_780_ok["projected_total_ladder_usd"] == 5.446,
+            "ERR_R5_30_SINGLE780_GUARD",
+            f"Unexpected single-container 780s guard output: {single_780_ok}",
+        )
+        require_ok(
+            10.0 <= STAGE0_LEAN_TIMEOUT_S <= 15.0
+            and STAGE0_WARM_RETRY_MAX_USD == 2.35
+            and STAGE0_WARM_RETRY_MAX_TIMEOUT_S == 900
+            and STAGE0_VLLM_BATCH_SIZE == 256
+            and STAGE0_REMOTE_VERIFY_WORKERS == 14
+            and STAGE0_CHECKPOINT_CHUNK_PROBLEMS == 64,
+            "ERR_R5_30_CONSTANTS",
+            "Warm-cache Stage-0 retry constants out of bounds",
+        )
+    finally:
+        shutil.rmtree(tmp_r530, ignore_errors=True)
+
+    r5["R5_30_PER_CHUNK_CHECKPOINT_RESUME_DEADLINE_AND_RETRY_CAP"] = {
+        "passed": True,
+        "intra_batch_deadline_rejected": True,
+        "first_chunk_deadline_zero_rows": True,
+        "truncated_stage0_receipt_withheld": True,
+        "prereg_amendment_001_bound": True,
+        "checkpoint_resumed_calls": [16, 16, 4],
+        "verifier_sha_fingerprint_bound": True,
+        "funded_two_shot_retry_resume_ok": True,
+        "shot2b_guard_ok": True,
+        "symlink_mount_checkpoint_and_receipt_read_ok": True,
+        "symlink_leaf_rejected": True,
+        "partial_truncated_receipt_status": "PARTIAL_TRUNCATED",
+        "nvml_idempotent_shutdown_calls": 1,
+        "lean_timeout_s": STAGE0_LEAN_TIMEOUT_S,
+        "warm_retry_max_usd": STAGE0_WARM_RETRY_MAX_USD,
+        "warm_retry_max_timeout_s": STAGE0_WARM_RETRY_MAX_TIMEOUT_S,
+        "reject_codes": [c30_tamper, c30_shot3_over, c30_b_over, c30_t_over, c30_r_over, c30_r_stg, c30_s1_conserve],
+    }
+
     # Verify real full_decl exact match accepts valid real theorem
     full_real = f"{sample_record['statement_signature']} {sample_record['proof_body']}"
     res_full_ok = verify_proof(
@@ -1013,26 +2135,31 @@ def main() -> int:
             }
         )
 
-    # 4. Run ALL 22 R5 negative controls (15 prereg + 7 post-audit regression controls)
-    r5_results = _run_r5_controls(live_targets[0], splits, prereg)
+    # 4. Run ALL 30 R5 negative controls (15 prereg + 15 post-audit R1/R2/R3/R4 regression controls)
+    r5_results = _run_r5_controls(live_targets[0], splits, prereg, module_sources)
     require_ok(
         set(required_r5).issubset(set(r5_results.keys())),
         "ERR_R5_PREREG_MISMATCH",
         f"Missing prereg R5 keys: {sorted(set(required_r5) - set(r5_results.keys()))}",
     )
-    require_ok(len(r5_results) == 22, "ERR_R5_TOTAL_COUNT", f"Expected 22 R5 controls, got {len(r5_results)}")
+    require_ok(len(r5_results) == 30, "ERR_R5_TOTAL_COUNT", f"Expected 30 R5 controls, got {len(r5_results)}")
     require_ok(all(v["passed"] is True for v in r5_results.values()), "ERR_R5_FAILED", "One or more R5 controls failed")
 
     # 5. Verify dry-run Modal staging plan ($0.00 live spend, 0 deployments, active CLI profile check!)
-    dry_plan = run_dry_run_plan(
-        profile=REQUIRED_MODAL_PROFILE,
-        stage="stage0_baseline",
-        hard_budget_usd=4.0,
-        timeout_seconds=2700,
-        model_id="Qwen/Qwen4-35B-A3B",
-        precision="bf16_cpu_ple",
-        check_active_cli=True,
-    )
+    tmp_dry_dir = tempfile.mkdtemp(prefix="sgq4_test_dry_ledger_")
+    try:
+        dry_plan = run_dry_run_plan(
+            profile=REQUIRED_MODAL_PROFILE,
+            stage="stage0_baseline",
+            hard_budget_usd=4.0,
+            timeout_seconds=2700,
+            model_id="Qwen/Qwen4-35B-A3B",
+            precision="bf16_cpu_ple",
+            check_active_cli=True,
+            ledger_path=Path(tmp_dry_dir) / "zero_spend_ledger.json",
+        )
+    finally:
+        shutil.rmtree(tmp_dry_dir, ignore_errors=True)
     require_ok(dry_plan["live_spend_usd"] == 0.0 and dry_plan["modal_deployments"] == 0, "ERR_LIVE_SPEND", "Staging must have $0 spend & 0 deployments")
     require_ok(filter_adaptive_difficulty(6, 8)["keep_for_sft"] is True and filter_adaptive_difficulty(7, 8)["keep_for_sft"] is False, "ERR_ADAPTIVE_6_OF_8", "Adaptive <=6/8 check failed")
 
@@ -1045,6 +2172,8 @@ def main() -> int:
     report_core: dict[str, Any] = {
         "schema": "sgq4_stage0_test_report.v2",
         "study_id": "EXP-SGQ4-V1",
+        "runner_sha256": sha256_bytes(read_regular_bytes(STUDY_DIR / "modal_sgq4_stage01.py", allow_private_0600=True)),
+        "verifier_sha256": sha256_bytes(read_regular_bytes(STUDY_DIR / "sgq4_lean_verifier.py", allow_private_0600=True)),
         "dataset_payload_sha256": disk_summary["payload_sha256"],
         "dataset_unique_theorems": disk_summary["harvest_stats"]["unique_theorems_total"],
         "dataset_alpha_duplicates_removed": disk_summary["harvest_stats"]["alpha_duplicate_statements_removed"],
@@ -1063,7 +2192,14 @@ def main() -> int:
     }
     report = dict(report_core)
     report["payload_sha256"] = sha256_bytes(canonical_json_bytes(report_core))
-    sys.stdout.write(dumps_pretty_json_lf(report))
+    out_text = dumps_pretty_json_lf(report)
+    if "--write-report" in sys.argv:
+        idx_wr = sys.argv.index("--write-report")
+        require_ok(idx_wr + 1 < len(sys.argv), "ERR_CLI_WRITE_REPORT", "--write-report requires an output path")
+        out_p = Path(sys.argv[idx_wr + 1])
+        out_p.parent.mkdir(parents=True, exist_ok=True)
+        out_p.write_text(out_text, encoding="utf-8")
+    sys.stdout.write(out_text)
     return 0
 
 

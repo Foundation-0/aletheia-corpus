@@ -37,7 +37,7 @@ H1/H2/H3/read_board apply to the coordinator only; H4 (No-Claude-on-ML) applies 
 
 ## Gates (3-Tier Content-Type Incoming-Context Guard — Kaizen #66)
 Protection gates coordinator incoming context **by content type** with autonomous wakeup turn reset (ZERO tool-call count caps; orchestration tools `swarm`, `write_file`, `update_steps`, `send_message`, `read_board`, `reanchor_receipt.py`, and quick metadata verbs never block):
-* **Tier 1 — Prose & Board (`read_board`, `.md`/`.rst`/`.org` reports/receipts/briefs, plain `.txt`)**: **UNLIMITED** (`0` byte cap; never blocked by H1/H2/H3/RB; counted only toward `session_bytes` for `/compact` reminders).
+* **Tier 1 — Prose & Board (`read_board`, `.md`/`.rst`/`.org` reports/receipts/briefs, plain `.txt`)**: **UNLIMITED** (`0` byte cap; never blocked by H1/H2/H3/RB; zero `/compact` nags — native AGY auto-compaction re-anchors from `coordinator_crystal.md` + `PI_IDEAS_LEDGER.md`).
 * **Tier 2 — Code (`.py`, `.c`, `.h`, `.cu`, `.cpp`, `.lean`, `.rs`, `.ts`, `.js`, `.sh`, `.toml`, `.yaml`, `git diff`, source inspection)**: **Moderate cap** (`<= 12,288 B` / `12 KiB` single-call, `<= 24,576 B` / `24 KiB` per turn/wakeup).
 * **Tier 3 — Symbolic / Machine Metadata / Raw Dumps (`.json`, `.jsonl`, `.csv`, `.tsv`, `.log`, `SHA256SUMS`, `members.json`, `transcript*.jsonl`, `steps/*/output.txt`, hex/hash/AST/SASS/trace/tabular dumps, `jq`/`xxd`/`cuobjdump`)**: **Strictest cap** (`<= 3,072 B` / `3 KiB` single-call, `<= 6,144 B` / `6 KiB` per turn/wakeup).
 * **H2** deny `search_web`, `curl/wget/lynx/hf/huggingface-cli`, `gh api|pr view|repo view|issue view|search`,

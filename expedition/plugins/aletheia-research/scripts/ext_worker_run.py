@@ -19,7 +19,7 @@
 * On exit prints ONLY a bounded <=18-line / <=1,800 B summary: exit code,
   elapsed seconds, artifact SHA-256 prefixes and the concise receipt text.
 
-Exit codes: worker rc | 2 usage/routing guard | 3 H4 blocked | 4 expected artifact missing | 124 timeout.
+Exit codes: worker rc | 2 usage/routing guard | 3 H4 blocked | 4 expected artifact missing | 5 ext-cli pool full | 124 timeout.
 """
 
 from __future__ import annotations
@@ -384,6 +384,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--model", default="")
     ap.add_argument("--scope", default="", choices=["", "pure-lean", "lean", "ui", "systems"])
     ap.add_argument("--thinking", default="", choices=["", "off", "low", "medium", "high", "xhigh", "max"])
+    ap.add_argument("--pool-wait", type=int, default=60, help="Seconds to wait for 1 of 3 external CLI pool slots (0..3600).")
+    ap.add_argument("--pool-lock-dir", default="", help="Override external CLI pool lock directory.")
     ap.add_argument("--read-only", action="store_true")
     ap.add_argument("--dry-run", action="store_true")
     ns = ap.parse_args(argv)
@@ -402,6 +404,9 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if not (60 <= ns.timeout <= 14_400):
         print("[ext_worker_run] ERROR --timeout must be within 60..14400 s")
+        return 2
+    if not (0 <= ns.pool_wait <= 3600):
+        print("[ext_worker_run] ERROR --pool-wait must be within 0..3600 s")
         return 2
     try:
         with open(prompt_path, "rb") as handle:
@@ -449,13 +454,32 @@ def main(argv: list[str] | None = None) -> int:
             print(auth_err)
             return 2
 
+    scripts_dir = str(PLUGIN_ROOT / "scripts")
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    import host_resource_guard as hrg
+
+    pool_dir = Path(os.path.abspath(os.path.expanduser(ns.pool_lock_dir))) if ns.pool_lock_dir else None
+    pool_fd: int | None = None
+    try:
+        slot_paths = hrg.pool_slot_paths("ext-cli", lock_dir=pool_dir)
+        pool_fd, _pool_meta, _pool_slot, _pool_path = hrg._acquire_pool_slot(
+            slot_paths,
+            pool_name="ext-cli",
+            wait_seconds=ns.pool_wait,
+        )
+    except hrg.HostResourceGuardError as exc:
+        print(bounded_summary([f"[ext_worker_run] cli={ns.cli} rc=5 NOT SPAWNED"], [f"[EXT_CLI_POOL_FULL] {exc.code}: {exc.message}"]))
+        return 5
+
     os.makedirs(os.path.dirname(log_path) or ".", exist_ok=True)
     env = dict(os.environ)
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     t0 = time.monotonic()
-    log_fd = os.open(log_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW | os.O_CLOEXEC, 0o644)
+    log_fd = -1
     rc: int
     try:
+        log_fd = os.open(log_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW | os.O_CLOEXEC, 0o644)
         try:
             proc = subprocess.Popen(argv_list, stdin=subprocess.DEVNULL, stdout=log_fd, stderr=subprocess.STDOUT,
                                     cwd=cwd, env=env, start_new_session=True)
@@ -477,7 +501,10 @@ def main(argv: list[str] | None = None) -> int:
                     continue
             rc = 124
     finally:
-        os.close(log_fd)
+        if log_fd >= 0:
+            os.close(log_fd)
+        if pool_fd is not None:
+            hrg._release_lock(pool_fd)
     elapsed = time.monotonic() - t0
 
     header = [f"[ext_worker_run] cli={ns.cli} rc={rc} elapsed={elapsed:.1f}s log={_short(log_path)} ({os.path.getsize(log_path)} B)"]

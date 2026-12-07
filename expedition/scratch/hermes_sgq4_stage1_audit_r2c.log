@@ -1,0 +1,42 @@
+# R2C Blinded Delta Audit — `EXP-SGQ4-V1` Stage-1 (Accelerate CPU-PLE Detach)
+
+## 1. Checklist
+
+(a) Integrity / test-report binding — PASS
+- `sha256sum -c SHA256SUMS` → **27 OK / 0 BAD** (27 entries, `SHA256SUMS:1-27`).
+- `artifacts/stage1_test_report.json:43` `stage1_mod_sha256=18eb3113…a3e1` == `sha256(sgq4_stage1.py)` (verified by direct hash) ✔
+- `artifacts/stage1_test_report.json:41` `runner_sha256=60b3fe2a…f2297` == `sha256(modal_sgq4_stage01.py)` ✔
+- `:2` `all_passed: true`; 7/7 checks `passed:true` (`:5-38`); `:3` `amendment_002_sha256=9db33832…f2f0` == on-disk `PREREG_AMENDMENT_002_STAGE1.json` ✔
+- Untouched set confirmed by hash: `modal_sgq4_stage01.py` (`SHA256SUMS:20`), `sgq4_lean_verifier.py` (`:24`), `prereg_sgq4_v1.json` (`:21`), amendment 002 (`:3`) — all verify OK.
+
+(b) Delta code inspection — PASS (mechanism is sound under accelerate's documented hook semantics)
+- `sgq4_stage1.py:1317` imports `remove_hook_from_module`; `:1319` walks `named_modules()`; `:1321` detaches PLE hook (`recurse=True`); `:1322-1324` moves non-`meta` PLE buffers to `cuda:0`; `:1325-1326` detaches `model.visual`.
+- Guard present and ordered **before** smoke: `sgq4_stage1.py:1329-1337` (`ERR_STAGE1_PLE_NOT_CPU`, requires all `ple_embedding` params on `cpu`).
+- Smoke forward `:1338-1358` uses exactly the training call shape (`input_ids, attention_mask, use_cache=False` — compare `modal_sgq4_stage01.py:3446-3457`), so a device regression fails before any training step.
+- Detach is correct for this device map: `modal_sgq4_stage01.py:3064-3085` emits only two `"cpu"` entries (`…ple.ple_embedding`, `model.visual`), and accelerate attaches the `AlignDevicesHook(offload=True)` to the mapped **leaf** module, so `remove_hook_from_module(ple_embedding)` finds `_hf_hook`.
+- Restore path verified against accelerate 1.11.0 source (`~/.cache/uv/.../accelerate/hooks.py:404-409`): `detach_hook` re-sets each tensor to `original_devices[name]` with `value=weights_map[name]`; `utils/modeling.py:288-289` raises loudly (never silent garbage) if a value is missing, and `:325` `value.to(device)` is a no-op for a CPU tensor → in-place, zero GPU copy. Consistent with the delta's claim.
+- Test: `test_sgq4_stage1.py:459-477` builds a real `AlignDevicesHook(offload=True, weights_map=PrefixedDataset(...))`, asserts `weight.device=="meta"`, detaches, asserts exact `cpu` + `torch.equal` restoration; mock PLE is `bfloat16` (`:170`). Faithful mini-repro.
+
+(c) Budget arithmetic — PASS (`awk` recomputation, exact to 4 dp)
+- Stage-0 $6.1222 (`artifacts/modal_spend_ledger.json:4`, sum of `:14-44` = 6.1222) + Stage-1 prior $0.3234 (`:5`; 0.0+0.2219+0.1015) + $10.50 = **$16.9456 ≤ $107.00** (headroom $90.0544; `:70-71`).
+- Stage-1 cumulative **$10.8234 ≤ $15.8778**; reserve **$5.0544** ✔ (`artifacts/stage1_dry_run_plan.json:3,7,9,11`).
+- Derived, not asserted: `modal_sgq4_stage01.py:494-498` computes `18.0 − max(0, 6.1222−4.0) = 15.8778` from the live ledger (`:4740-4756`), then enforces `:500-513`; worst case `7200 s × $5.00/h = $10.00 ≤ $10.50` (`:520-525`) ✔.
+
+## 2. Findings introduced by this delta
+
+P0: None.
+P1: None.
+
+P2-1 — Fix correctness now rests on a specific accelerate internal (`AlignDevicesHook.detach_hook` restoring from `weights_map`), but `accelerate` is installed **unpinned** in the image (`modal_sgq4_stage01.py:4415-4416`) and no runtime version/behaviour assert exists; the unit test was validated against the local 1.11.0 tree. If the image resolves a different accelerate, the restore silently degrades to a fail-closed `ERR_STAGE1_PLE_NOT_CPU` **after** a 33 s load — bounded waste ≈ $0.10–0.20/attempt, never a cap breach. Mitigation is already fail-closed; recommend pinning `accelerate==1.11.0` or asserting the version at load.
+
+P2-2 — The two production-only branches have no unit coverage: the `_buffers`→`cuda:0` move (`sgq4_stage1.py:1322-1324`) and the `model.visual` detach (`:1325-1326`). The mock PLE has no `_buffers` and no visual tower, so these paths are exercised only by the live smoke forward. A buffer left on `meta` is skipped silently by the `buf.device.type != "meta"` filter and the post-load guard checks **only** `ple_embedding` params (`:1329-1337`) — the failure surfaces at smoke (fail-closed, ~$0.1–0.2 per retry), not at load. Coverage is bounded, not a spend hazard.
+
+P3-1 — Restored-PLE fidelity is device-asserted only. `freeze_ple_parameters` produces `ple_weights_sha256` (`modal_sgq4_stage01.py:3174-3178`) but nothing compares it to a known-good constant; the run only checks pre-vs-post-training invariance (`:3789`). Missing-key corruption does fail loudly (accelerate `utils/modeling.py:288-289`), so this is a verification-strength gap rather than a silent-corruption path.
+
+Not counted (pre-existing, not delta): the H4 receipt binds `prereg` + `dataset_summary` only (`modal_sgq4_stage01.py:579-590`) — it does **not** bind `sgq4_stage1.py`/runner hashes, so the audited code hash is not re-verified at launch; it relies on the `SHA256SUMS` pins audited here.
+
+## 3. Verdict
+
+VERDICT: CLEAR_FOR_LIVE_SPEND (P0: 0 | P1: 0 | P2: 2 | P3: 1)
+
+session_id: local-b0b9b417c452caea41ce8c445c5f934db100bcd5b4b2734164fa9e4213445376

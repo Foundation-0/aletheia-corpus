@@ -1,0 +1,22 @@
+import CompiledModelCert
+
+#print axioms CompiledModelCert.nat_ble_true_le
+#print axioms CompiledModelCert.nat_le_ble_true
+#print axioms CompiledModelCert.nat_not_succ_le_self
+#print axioms CompiledModelCert.nat_lt_not_le
+#print axioms CompiledModelCert.allLeBool_sound
+#print axioms CompiledModelCert.allLeBool_complete
+#print axioms CompiledModelCert.allLeBool_false_not_allLe
+#print axioms CompiledModelCert.allLe_last_le
+#print axioms CompiledModelCert.cert_depth_exact
+#print axioms CompiledModelCert.cert_bounds_len_exact
+#print axioms CompiledModelCert.cert_digest_words_nonzero
+#print axioms CompiledModelCert.cert_shrinkage_within_cap
+#print axioms CompiledModelCert.cert_wishart_formula_exact
+#print axioms CompiledModelCert.cert_bits_within_budget
+#print axioms CompiledModelCert.cert_cal_all_layers_telescopic
+#print axioms CompiledModelCert.cert_cal_final_le_bound
+#print axioms CompiledModelCert.cert_apriori_budget_accepted
+#print axioms CompiledModelCert.cert_wishart_regime_safe
+#print axioms CompiledModelCert.cert_safety_cone_certified
+#print axioms CompiledModelCert.cert_bundle_apriori_accepted

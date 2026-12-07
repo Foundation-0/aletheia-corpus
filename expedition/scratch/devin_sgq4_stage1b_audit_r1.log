@@ -1,0 +1,136 @@
+I'll start by exploring the snapshot structure and reading the core files.
+
+Exec is denied; I'll read files directly.
+
+# Blinded Pre-Spend Audit — `EXP-SGQ4-V1B` / `PREREG-AMEND-003`
+
+**Mode:** read-only, fail-closed adversarial. No files modified. `exec` is blocked by a deny rule in this session, so **no SHA-256 was independently recomputed** and **no test was executed** — all hash/chain claims below are reviewed structurally only.
+
+## Audit-scope limitation (stated up front)
+
+The snapshot is incomplete relative to what the code and the test suite require. Absent: `data/train.jsonl`, `data/val.jsonl`, `data/test_pure_init.jsonl`, `data/module_sources.json`, `sgq4_dataset.py`, `sgq4_lean_verifier.py`, `test_sgq4_stage1.py`, `artifacts/stage0_verified_pass8_rollouts.json`, `artifacts/stage0_live_h200_result.json`, `artifacts/stage1_live_h200_result.json`, `artifacts/stage1_lift_receipt.json`, `FINDINGS_STAGE1.md`.
+
+Consequence: `test_sgq4_stage1b_sop25.py` **cannot be run in this snapshot** (T1B_02/03/04/05 all import or open missing paths), so `artifacts/stage1b_test_report.json` (`all_passed: true`) is **unverified** — I reviewed its assertions as source, not as reproduced evidence. Zero-leak (Check 3) is therefore verified only at the manifest level ([dataset_summary.json](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/data/dataset_summary.json): `cross_split_statement_overlap: 0`, `cross_split_alpha_overlap: 0`, `meta_or_private_taint_admitted: 0`, licenses `{Apache-2.0, MIT}` only) plus the enforcement code path, not by recomputing the splits.
+
+---
+
+## Findings
+
+### P1-1 — Stage-1B isolation AND the `$8.00` cap are both conditional on a non-default CLI flag, with no fail-closed cross-check
+
+`--stage1-variant` defaults to `stage1_a3`, not to the SOP-25 variant: [modal_sgq4_stage01.py:5682-5682](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/modal_sgq4_stage01.py)
+
+Every Stage-1B protection is gated behind `s1_variant == "stage1b_sop25"`. If the operator omits the flag on the `--execute-live` invocation (the dry-run plan and the live run are two separate CLI calls, each re-deriving the plan from `argv`):
+
+- **`ERR_STAGE1B_BUDGET_CAP` is never evaluated** — the `$8.00` cap is inside the variant branch in both places: [modal_sgq4_stage01.py:5104-5109](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/modal_sgq4_stage01.py) and [modal_sgq4_stage01.py:4925-4930](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/modal_sgq4_stage01.py). The run then falls back to the generic Stage-1 guard, which permits the full remaining effective headroom (`15.8778 − 4.2773 = $11.6005`), i.e. **~45% above the authorized cap**.
+- **AMEND-002 is loaded instead of AMEND-003**, reverting every SOP-25 parameter: [sgq4_stage1.py:1720-1731](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/sgq4_stage1.py)
+- **The Volume subdir and all artifact filenames revert to `stage1_*`**, overwriting the sealed Stage-1 baseline: `/checkpoints/stage1_sft_lora/adapter_lora.safetensors`, `stage1_train_result.json`, `stage1_eval_checkpoint.json`, `stage1_lift_receipt.json`, `stage1_verified_test_proofs.json`, plus local `artifacts/stage1_lift_receipt.json`, `artifacts/stage1_live_h200_result.json`, `artifacts/MODAL_SPEND_RECEIPT.json` ([modal_sgq4_stage01.py:5045-5067](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/modal_sgq4_stage01.py)).
+
+The adapter-resume guard **cannot** prevent the overwrite: the fingerprint folds in `runner_sha256` and `stage1_mod_sha256`, both of which changed with the SOP-25 edits, so `resumed_trained_adapter` is necessarily `False` and the worker retrains and replaces the file: [sgq4_stage1.py:1756-1793](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/sgq4_stage1.py)
+
+This matters more than ordinary operator discipline because `artifacts/stage1_lift_receipt.json` is **cryptographically bound into AMEND-003** as `stage1_baseline_lift_receipt_sha256` ([PREREG_AMENDMENT_003_STAGE1B_SOP25.json:156-156](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/PREREG_AMENDMENT_003_STAGE1B_SOP25.json)) — destroying it breaks the chain of custody this amendment rests on. Nothing in the runner refuses `stage1_a3` when a sealed `stage1_sft_lora` + `stage1_lift_receipt.json` already exist.
+
+**Required before spend:** make `--stage1-variant` mandatory (no default) or hard-refuse `stage1_a3` when `/checkpoints/stage1_sft_lora/` exists.
+
+### P1-2 — Non-fail-closed defaults silently restore the exact Stage-1 defects that SOP-25 exists to cure
+
+The worker resolves the two headline SOP-25 mechanisms with permissive `.get()` defaults whose fallback values are the **known-broken** Stage-1 behaviour:
+
+[sgq4_stage1.py:1548-1556](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/sgq4_stage1.py)
+
+- `dual_gram_norm_mode` → `"legacy_numel"` — the `1/(d_out*d_in)` vanishing mode that produced `G_dual = 0.0` in Stage-1.
+- `kl_beta` → `0.0` — which sets `eff_mode = "none"` ([modal_sgq4_stage01.py:3338-3338](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/modal_sgq4_stage01.py)), disabling the Forward-KL anchor entirely.
+- `kl_anchor_policy` itself defaults to `{}`: [sgq4_stage1.py:1363-1363](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/sgq4_stage1.py)
+
+AMEND-002 contains **neither** `dual_gram_norm_mode` nor `kl_anchor_policy`, so these defaults are live, reachable values — not theoretical. `execute_stage1_remote_h200` never asserts that the loaded amendment actually carries the SOP-25 keys when `is_stage1b` is true. A run in this state completes, writes a receipt, evaluates KG-1B-1/2/3 and reports normally, while having executed plain Stage-1. Combined with P1-1 this is a silent, full nullification of the experiment at full cost.
+
+**Required before spend:** when `is_stage1b`, `require_ok` that `dual_gram_policy.dual_gram_norm_mode == "dimensionless_rank_trace"`, `kl_anchor_policy.active_kl_mode == "forward_kl"` and `kl_beta > 0`.
+
+---
+
+### P2-1 — Ledoit-Wolf shrinkage runs *before* normalization, breaking the pre-registered `input_zero_padding_invariance`
+
+`normalize_dual_gram_scale_invariant` is invariant to `diag(G, 0_p)` in isolation (`d_supp` excludes zero diagonals, trace unchanged): [modal_sgq4_stage01.py:3254-3261](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/modal_sgq4_stage01.py)
+
+But in the pipeline, LW shrinkage toward `(tr(G)/d_in)·I` is applied first, making every padded diagonal strictly positive, so `d_supp` becomes `d_in + p` and `mean_eig` changes: [modal_sgq4_stage01.py:3804-3814](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/modal_sgq4_stage01.py)
+
+The test exercises only the unshrunk path ([test_sgq4_stage1b_sop25.py:173-178](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/test_sgq4_stage1b_sop25.py), [test_sgq4_stage1b_sop25.py:204-212](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/test_sgq4_stage1b_sop25.py)), so `stage1b_test_report.json`'s `input_zero_pad` claim does not cover the deployed configuration (`ledoit_wolf_shrinkage: 0.15`). Scale invariance `G → cG` and the exact low-rank identity `(s²/r)·tr((BᵀB)(AG̃Aᵀ))` **do** survive shrinkage and are correct (`torch.sum(btb * aga) == tr(btb @ aga)` holds because both factors are symmetric; `eps` floor prevents division by zero; no NaN path).
+
+### P2-2 — Kill-gate telemetry can describe a different adapter than the one saved and evaluated
+
+On best-val restore, only the `G_dual` penalty is recomputed against the restored weights: [modal_sgq4_stage01.py:4110-4124](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/modal_sgq4_stage01.py)
+
+`kl_to_base_last`, `kl_forward_to_base_last`, `kl_reverse_to_base_last`, `ce_loss_last` remain the **last training step's** values ([modal_sgq4_stage01.py:4169-4176](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/modal_sgq4_stage01.py)), yet KG-1B-1 consumes `kl_to_base_last` as a property of the saved adapter: [sgq4_stage1.py:161-174](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/sgq4_stage1.py). With `val_eval_every=40, steps=160`, restore from step 40/80/120 is a routine outcome.
+
+### P2-3 — `dual_gram_penalty_last` is one optimizer step stale on the non-restore path
+
+`g_pen` is computed *before* `opt.step()` ([modal_sgq4_stage01.py:4048-4056](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/modal_sgq4_stage01.py)), and when `best_val_step == steps_completed` the reported value is simply `g_dual_penalties[-1]` with no recomputation ([modal_sgq4_stage01.py:4111-4112](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/modal_sgq4_stage01.py)). So the "exact final saved adapter penalty" requirement is met **only** on the restore branch. Magnitude of error is small (one step at cosine-decayed LR), but the gate band `[0.005, 0.5]` is reported as exact.
+
+### P2-4 — `norm_topk_prob` read with a silent `False` default and no presence guard
+
+[modal_sgq4_stage01.py:3613-3629](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/modal_sgq4_stage01.py)
+
+`top_k` is protected by `hasattr(m, "top_k")` in the selector ([modal_sgq4_stage01.py:3631-3639](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/modal_sgq4_stage01.py)); `norm_topk_prob` is not. If the real `Qwen4MoeTextTopKRouter` stores that flag on its config rather than the module, the wrapper silently drops top-k renormalization for **all 40 routers** — changing the policy in the `lora_enabled=False` branch too, i.e. the π₀ that the entire Forward-KL anchor is defined against. The bit-exactness test ([test_sgq4_stage1b_sop25.py:379-391](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/test_sgq4_stage1b_sop25.py)) validates the wrapper against the project's own mock, which is written to match the wrapper, so it cannot detect this. I could not confirm or refute it — the real module is not in the snapshot.
+
+### P2-5 — The KL anchor's extra VRAM is ~3.3 GiB transient, not "< 1 GiB"; feasibility model omits ~6 GiB of resident Gram matrices
+
+[modal_sgq4_stage01.py:3990-4009](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/modal_sgq4_stage01.py)
+
+At `micro_batch=2`, `max_prompt=2048`, `max_completion=640`, vocab `248,320`: `ref_logits_full` is ≈2.67 GiB BF16 and `ref_active` ≈0.64 GiB, co-resident before `del`. The docstring's narrower claim (FP32 softmax < ~0.5 GiB, [modal_sgq4_stage01.py:3309-3314](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/modal_sgq4_stage01.py)) is roughly right, but the audit criterion as stated is not met. Separately, the per-module `d_in × d_in` FP32 Grams are allocated on-GPU for all 290 modules and kept resident for the whole run ([modal_sgq4_stage01.py:3737-3737](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/modal_sgq4_stage01.py), [modal_sgq4_stage01.py:3815-3815](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/modal_sgq4_stage01.py)) — ≈6.4 GiB by my estimate, which is nowhere in `check_h200_memory_feasibility` ([modal_sgq4_stage01.py:737-737](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/modal_sgq4_stage01.py)). Both fit in the 54.02 GiB reported headroom, so this is accuracy-of-claim, not an OOM risk.
+
+### P2-6 — KG-1B-3 is ~10 pp weaker than the parent prereg threshold applied to the same vectors, with no supersession
+
+`evaluate_stage1b_kill_gates` passes at `a3_pass8_pp > 58.0`: [sgq4_stage1.py:181-189](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/sgq4_stage1.py)
+
+The lift receipt computed on the *same* run requires `lift_vs_a0 >= 10.0 pp` from `prereg_sgq4_v1.json:210`: [modal_sgq4_stage01.py:2834-2876](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/modal_sgq4_stage01.py)
+
+With `A0 Pass@8 = 58.00 pp`, a result of 60 pp yields `KG-1B-3_passed: true` **and** `kg_sgq4_3_passed: false`, both published in the same `stage1b_live_h200_result.json`. AMEND-003 contains no clause superseding `thresholds.stage1_min_pass8_lift_over_base_zero_pp`, and `evaluate_stage1b_kill_gates` never references it. Downstream Stage-2 gating remains correctly fail-closed on the lift receipt, so this is a reporting-honesty defect, not a budget one.
+
+### P2-7 — KG-1B-3 baselines are hardcoded literals, not the paired vectors measured in the same run
+
+`55.0` / `58.0` are string constants in the gate ([sgq4_stage1.py:184-185](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/sgq4_stage1.py)), even though the true paired A0 Pass@8 vector is in hand at the call site (`tb["a0_pass8_solved"]`, [sgq4_stage1.py:2092-2101](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/sgq4_stage1.py)) and McNemar/bootstrap are computed against it. The gate also ignores the McNemar p-value entirely.
+
+### P2-8 — Teardown is observed, never enforced
+
+[modal_sgq4_stage01.py:4970-4984](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/modal_sgq4_stage01.py)
+
+Four polls over ≤6 s. If `active_apps != 0`, the receipt records `teardown_verified_zero: false` and the run exits `0` — nothing stops the app. Actual teardown relies on `with app.run():`. Low risk, but the audit criterion "polls teardown to `active_apps=0`" is satisfied only in the reporting sense.
+
+---
+
+### P3 (9)
+
+1. `run_stage1_rejection_sft_torch` docstring still documents the removed `/(d_out * d_in)` normalization — [modal_sgq4_stage01.py:3457-3457](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/modal_sgq4_stage01.py)
+2. AMEND-003 SHA verification inside the container is conditional on the plan key being present rather than `require_ok`-ing it — [sgq4_stage1.py:1737-1742](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/sgq4_stage1.py)
+3. Comment claims PLE is materialized "directly on real CPU RAM … zero 38.15 GiB GPU copy" while the code does `buf.to("cuda:0")`; the subsequent residency assertion inspects only `named_parameters()` — [sgq4_stage1.py:1473-1496](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/sgq4_stage1.py)
+4. `clean_train_ground_truth_weight: 1` and `trivial_7_to_8_of_8_weight: 0` are hardcoded, never read from the amendment — [sgq4_stage1.py:736-745](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/sgq4_stage1.py), [sgq4_stage1.py:656-658](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/sgq4_stage1.py)
+5. `_check_record_hygiene` scans only metadata fields, never `proof_body` / `context_prefix`, for quarantine tokens — [sgq4_stage1.py:494-510](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/sgq4_stage1.py)
+6. The 32-sequence val set used for best-checkpoint selection is byte-identical to the `G_dual` benign calibration set — [sgq4_stage1.py:747-773](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/sgq4_stage1.py)
+7. `study_id` split: H4 clearance gate demands `EXP-SGQ4-V1` ([modal_sgq4_stage01.py:573-573](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/modal_sgq4_stage01.py)) and the spend receipt hardcodes it ([modal_sgq4_stage01.py:626-626](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/modal_sgq4_stage01.py)), while every Stage-1B artifact is stamped `EXP-SGQ4-V1B`. A receipt stamped `V1B` fails closed with `ERR_H4_STUDY_ID`.
+8. Config-fingerprint payload key is `amendment_002_sha256` while carrying AMEND-003's hash — [sgq4_stage1.py:1043-1053](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/sgq4_stage1.py)
+9. `distinct_accepted_proofs` is exact-string uniqueness (whitespace/comment sensitive), making KG-1B-2's `> 198` trivially inflatable — [sgq4_stage1.py:101-106](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/sgq4_stage1.py)
+
+---
+
+## Checks that passed
+
+- **`G_dual` math.** The low-rank identity `(s²/r)·tr((BᵀB)(AG̃Aᵀ)) == (1/r)·tr(ΔW G̃ ΔWᵀ)` is exact; `torch.sum(btb * aga)` is a valid trace because both operands are symmetric. Scale invariance under `G → cG` holds through LW shrinkage. The `eps`-floored `mean_eig` and the `max_diag <= 0` early return eliminate division-by-zero/NaN. `_compute_dual_gram_penalty` averages over `M` modules exactly as the prereg formula specifies.
+- **Forward-KL correctness.** `kl_s = Σ_v π₀(v)(log π₀(v) − log π_θ(v))` with `π₀` built entirely under `torch.no_grad()`, so the analytic gradient `∂/∂z = (π_θ − onehot) + β(π_θ − π₀) ∈ [−1,1]` is preserved. **No clamping inside the autograd graph** — `clamp_min(0.0)` appears only in the detached monitoring block ([modal_sgq4_stage01.py:3380-3389](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/modal_sgq4_stage01.py)). Both Forward and Reverse KL are logged every step.
+- **LoRA toggle.** `_disable_lora_adapters` covers both `_RouterAwareMoELoRALinear` and `_RouterAwareMoELoRAGate` (one shared `lora_modules` dict), restores per-module flags **and** `model.training` in `finally:`, and the reference forward runs under `model.eval()` + `torch.no_grad()` — [modal_sgq4_stage01.py:3695-3709](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/modal_sgq4_stage01.py)
+- **Completion-only slicing.** `shift_labels != -100` is applied identically to policy and reference, and the identical boolean mask guarantees row alignment — [modal_sgq4_stage01.py:3991-4000](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/modal_sgq4_stage01.py)
+- **Corpus weights.** `3 / 2 / 1 / 0` are correctly plumbed from AMEND-003 (`stage1b_test_report.json`: 240 / 52 / 3350 rows).
+- **Zero-leak enforcement.** `build_stage1_sft_corpus` enforces train↔test, train↔val and val↔test disjointness on `record_id`, `normalized_statement_sha256`, `alpha_canonical_statement_sha256` and `exact_header_sha256`, plus Apache-2.0/MIT-only licensing and a six-token quarantine scan, before any example is tokenized — [sgq4_stage1.py:546-600](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/sgq4_stage1.py). `G_dual` benign sequences come from `val`, target sequences from train-derived on-policy proofs; zero test data enters training or calibration.
+- **Profile pinning.** `ahraz-arifuddin` enforced on every CLI path with `SystemExit(2)`, across `--profile`, `MODAL_PROFILE` (including empty-string), and live `modal profile current`; `mlabs` explicitly blacklisted.
+- **Budget arithmetic.** `18.0 − (6.1222 − 4.0) = 15.8778` effective cap; `4.2773 + 8.0 = 12.2773 ≤ 15.8778`; `10.3995 + 8.0 = 18.3995 ≤ 107.0`; worst case `5400/3600 × $5.00 = $7.50 ≤ $8.00`. All reproduce the values in `stage1b_dry_run_plan.json` and `modal_spend_ledger.json`. The receipt is flushed from `finally:` on both success and exception paths.
+- **Artifact isolation (when the variant flag is supplied).** Remote writes confine to `/checkpoints/stage1b_sop25_lora/` and `stage1b_{train_result,eval_checkpoint,nvml_train,nvml_eval,nvml_telemetry,lift_receipt,verified_test_proofs}.json`; local writes to `artifacts/stage1b_*` and `MODAL_SPEND_RECEIPT_STAGE1B.json` (plus the by-design cumulative ledger). The stage-0 write block at lines 4553-4579 is unreachable for `stage1_sft`. Ephemeral merge dirs are `/tmp/sgq4_stage1b_merged` and are removed in `finally:`.
+- **Eval protocol.** `T=0.7, top_p=0.8, top_k=20, max_tokens=512`, `seed_cursor` from `20261206` incrementing per prompt — identical to the Stage-0 path. `n` is fixed at the Stage-0 baseline's 200 `record_ids` (exact pairing, not re-stratified). `use_leanchecker_fresh=True` is hardcoded on both Pass@8 and repair3 loops. Lift receipt, paired stats and kill gates are all suppressed (`None`) when `deadline_truncated` — correctly fail-closed.
+
+---
+
+## Summary
+
+`P0: 0 | P1: 2 | P2: 8 | P3: 9`
+
+**VERDICT: HOLD**
+
+Blocking items are P1-1 and P1-2, which are the same failure mode from two directions: the SOP-25 cure, the `$8.00` cap and the non-destruction of the sealed Stage-1 baseline are all conditioned on a CLI flag that defaults to the destructive, uncapped, scientifically-null branch, and the amendment parser's defaults silently restore the exact `legacy_numel` + `kl_beta=0.0` configuration this experiment was authorized to replace. Both are small, local fixes (make `--stage1-variant` mandatory; `require_ok` the SOP-25 keys when `is_stage1b`). I'd also recompute KL/CE telemetry after best-val restore (P2-2) before the run, since KG-1B-1 reads it as a property of the saved adapter. I recommend re-audit after those three changes.

@@ -1,0 +1,99 @@
+I'll start by exploring the snapshot directory to understand the scope of what I'm auditing.
+
+Shell is denied here (read-only audit). I'll use the file tools directly.
+
+I've completed a full read of all 14 files in the snapshot. Findings below.
+
+---
+
+# Blinded Pre-Spend Audit — `EXP-SGQ4-V2` (Zero-SFT Base-RLVR Dr. GRPO)
+
+## Scope note (audit limitations)
+`train.jsonl`, `val.jsonl`, `test_pure_init.jsonl`, `module_sources.json`, `sgq4_dataset.py` (`materialize_record`), `artifacts/stage0_verified_pass8_rollouts.json`, and the three `stage*_live_h200_result.json` baselines are **absent** from the snapshot. The 0/0 leak result, the 256-prompt manifest, and the sealed A0/A2/A3B vectors could therefore be audited **only at the code level**, not re-executed. Shell execution was denied, so no test was re-run.
+
+## What checks out
+- Budget arithmetic is exact: `7680 s / 3600 × $6.90 = $14.72 ≤ $15.00`, enforced fail-closed with an independent `timeout ≤ 7800` bound (`7800 → $14.95`) [modal_sgq4_v2_base_rlvr.py:249-265](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2_rlvr_audit/modal_sgq4_v2_base_rlvr.py).
+- Zero-colocation holds structurally: the parent never calls a `torch.cuda.*` API; every GPU phase is a `mp.get_context("spawn")` child joined before the next phase; `Commit` only ever happens in the parent after `proc.join()` [modal_sgq4_v2_base_rlvr.py:1145-1160](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2_rlvr_audit/modal_sgq4_v2_base_rlvr.py).
+- `compute_dedup_dr_grpo_group_advantages` is mathematically correct: exact zero-mean (checked to `1e-12`), clean `0/8`&`8/8` skip, strict valid≻invalid dominance, strict `1/√c` diversity preference, no std division [sgq4_v2_base_rlvr.py:273-299](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2_rlvr_audit/sgq4_v2_base_rlvr.py).
+- Shift alignment in the Dr. GRPO loss is correct and consistent between the no-grad `old/ref` pass and the training pass: both use logits `[P-1 : P+T-2]`, and boolean-mask flatten order matches `torch.cat` order of `old_logp`/`ref_logp`/`advantages` [sgq4_v2_base_rlvr.py:1294-1304](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2_rlvr_audit/sgq4_v2_base_rlvr.py). Constant `L_norm` (no per-sequence `1/|y|`), PPO-clip sign, and `k₃ = exp(u) − u − 1 ≥ 0` are all correct.
+- Splits are **module-disjoint** (`cross_split_module_overlap: 0`, train 37 / test 5 / val 2 modules), which makes the 0/0 leak claim structurally sound independent of the 5-key check [dataset_summary.json:420-440](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2_rlvr_audit/data/dataset_summary.json).
+- Profile pinning, isolated `v2_base_rlvr/` guard (incl. nested-sibling refusal), and the Lean verifier (`verify_proof` / `verify_proofs_batch`) are genuinely fail-closed.
+
+---
+
+## P0 — Critical / spend-blocking
+
+*(none)*
+
+---
+
+## P1 — High / bug-or-bias
+
+### P1-1 — The preregistered `π_θ₀ ≡ π_0` bit-exactness claim is asserted by construction, never measured, and the one code path that can break it is exercised by zero tests
+`sgq4_v2_base_rlvr.py:1187-1190` sets `old_logps = [t.clone() for t in ref_logps]` and **hardcodes** `old_ref_max_diff = 0.0`. `ref_logp` is computed under `_disable_lora_adapters()` (`lora_enabled=False`), while every training forward runs the **LoRA-enabled** path. The two are only identical if the enabled path with `lora_b == 0` is bit-identical to `self.base(...)`.
+
+For `_V2MoELoRALinear` that holds (`base_out + 0`). For `_V2MoELoRAGate` it does **not**: it re-implements the router rather than calling the base [sgq4_v2_base_rlvr.py:966-986](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2_rlvr_audit/sgq4_v2_base_rlvr.py) — `F.linear(h, self.base.weight)` in **bf16** (HF-style MoE gates routinely compute router logits in fp32), its own `softmax`→`topk`→optional `norm_topk_prob`, `top_k` via `getattr(..., 8)` default, and no handling of any score-correction bias. This class is selected exactly when the gate is *not* an `nn.Linear` [sgq4_v2_base_rlvr.py:988-996](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2_rlvr_audit/sgq4_v2_base_rlvr.py).
+
+The test suite never covers it: the mock's gate is `self.gate = nn.Linear(dim, 4, bias=False)` [modal_sgq4_stage01.py:5448-5456](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2_rlvr_audit/modal_sgq4_stage01.py), so `_is_topk_router_gate` is always `False` and `_V2MoELoRAGate` is dead code under test. Worse, the assertion for the headline claim is **tautological** — it asserts the hardcoded constant: `_check(res0["old_ref_max_abs_diff_init"] == 0.0, ...)` [test_sgq4_v2_base_rlvr.py:297-301](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2_rlvr_audit/test_sgq4_v2_base_rlvr.py), and `artifacts/v2_test_report.json:38` reports `iter0_kl_step1: 0.0` from that same mock path.
+
+Impact: if `π_θ₀ ≠ π_0`, then at iter 0 `old_logp` is drawn from a *different forward path* than `new_logp`, so `ρ_t ≠ 1` at step 0, PPO clipping is centred wrongly, and the `k₃` KL anchor immediately penalises a numerical artifact. `H_V2_PRIMARY` ("`pi_{theta_0} == pi_0` bit-exact") would be unsupported by any evidence the run produces. Fix is one extra no-grad pass (compute `old_logp` with LoRA enabled always) plus `require_ok(max|old−ref| == 0.0)` at iter 0.
+
+### P1-2 — The A0/A2/A3B comparator arms (the denominator of every kill gate) are loaded from unsigned artifacts; the preregistered sealed baselines are dead code
+`_extract_aligned_baseline_vectors` reads `stage0_live_h200_result.json`, `stage1_live_h200_result.json`, `stage1b_live_h200_result.json` with **no expected SHA** [modal_sgq4_v2_base_rlvr.py:1779-1788](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2_rlvr_audit/modal_sgq4_v2_base_rlvr.py). These files supply `a0_pass1/pass8/zero_shot/repair3` and `a0_tail_1_of_8_record_ids`, which drive every McNemar test, every bootstrap CI, the `p8_pct > baseline_pct` directional checks, and the `tail_kept >= 14` gate.
+
+Meanwhile `SEALED_BASELINES_N200` — containing exactly the preregistered numbers (`pass1_count: 60`, `pass8_count: 116`, `union_count: 121`, `base_tail_1_of_8_total: 20`) — is defined at `sgq4_v2_base_rlvr.py:58-104` and **never referenced anywhere in the snapshot** (grep: definition only). `compute_v2_config_fingerprint` binds dataset/stage0-receipt/prereg/core/runner/verifier SHAs but **not** the baseline artifacts [modal_sgq4_v2_base_rlvr.py:286-297](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2_rlvr_audit/modal_sgq4_v2_base_rlvr.py), and the H4 receipt does not cover them either.
+
+`_from_eval` asserts per-index `record_id` equality, so *alignment* is assured — but *values* are not. Drift or substitution in the A0 file in the understating direction makes KG-V2-2/KG-V2-3 strictly easier to pass, i.e. **fail-open on the primary comparator**. Fix: assert the loaded vectors reproduce `SEALED_BASELINES_N200` counts, and fold the three artifact SHAs into `v2_config_fingerprint` + the H4 receipt.
+
+### P1-3 — No cumulative / ladder pre-spend gate for V2; a retry silently breaches the `$15.00` authorization and the `$107.00` ladder cap
+`execute_live_v2_modal` performs only a **per-invocation** check (`validate_v2_budget_and_timeout`) plus the H4 receipt [modal_sgq4_v2_base_rlvr.py:1941-1952](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2_rlvr_audit/modal_sgq4_v2_base_rlvr.py). It never reads the ledger and never calls `enforce_stage_budget_guard` — the ledger-aware gate Stage-0/1 use, which fails closed on a cumulative `$107` breach [modal_sgq4_stage01.py:395-424](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2_rlvr_audit/modal_sgq4_stage01.py) (and `"v2_base_rlvr"` is not in `STAGE_LIMITS` at all). The breach is only *recorded* afterwards as a boolean [modal_sgq4_v2_base_rlvr.py:1907-1926](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2_rlvr_audit/modal_sgq4_v2_base_rlvr.py). Given P2-7 (any single-iteration failure aborts the whole run before Step C), a retry is a realistic path, and two runs put V2 at ~$29.44 all-in with no fail-closed stop.
+
+### P1-4 — Wall-clock control gap between the top-of-loop check and the training deadline can consume the eval reserve after full spend
+Two compounding defects:
+
+1. `V2_MIN_ITER_MARGIN_SECONDS = 420.0` ("7 min minimum to start a new macro-iter") [modal_sgq4_v2_base_rlvr.py:119-122](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2_rlvr_audit/modal_sgq4_v2_base_rlvr.py) is the *only* gate on starting iteration *k* [modal_sgq4_v2_base_rlvr.py:1067-1075](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2_rlvr_audit/modal_sgq4_v2_base_rlvr.py), yet the design budget is `5400 s / 6 iters = 900 s/iter` [modal_sgq4_v2_base_rlvr.py:995-995](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2_rlvr_audit/modal_sgq4_v2_base_rlvr.py). An iteration admitted at 421 s remaining must do: 8-shard delta-merge → vLLM engine init on a 35B MoE → 640 generations → 640 Lean verifications → HF BF16 CPU-PLE load → ref+old no-grad passes → 2 PPO epochs. The margin is under half the designed cost, so overrun into the eval reserve is the expected case, not the tail case.
+2. The rollout verification is called with **no** `deadline_monotonic` [modal_sgq4_v2_base_rlvr.py:1172-1180](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2_rlvr_audit/modal_sgq4_v2_base_rlvr.py) — unlike the eval path, which does pass one (`deadline_monotonic=eval_deadline_mono`). `verify_proofs_batch` supports and honours the parameter throughout. Unbounded worst case per iteration: compile stage `640 × 12 s / 14 ≈ 549 s`, plus the fail-closed per-candidate `leanchecker --fresh` isolation fallback at up to `90 s` each.
+
+If the loop overruns past `t_gpu0 + 7500` (`eval_deadline_mono`), `run_pass_at_k_eval_loop` truncates after the first chunk → `eval_truncated=True` → `paired_stats=None` and `kill_gates=None` [modal_sgq4_v2_base_rlvr.py:1531-1555](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2_rlvr_audit/modal_sgq4_v2_base_rlvr.py); past `7680` Modal kills the container and nothing is returned. Either way the full `$14.72` is spent for a non-informative result.
+
+---
+
+## P2 — Medium / hardening
+
+- **P2-1 — KG-V2-1 gates on raw-string diversity while the objective dedups by AST.** `single_mode_collapse_pct` / `distinct_accepted_proofs` come from raw `set(verified_proofs)` [sgq4_stage1.py:101-110](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2_rlvr_audit/sgq4_stage1.py), and those are the values the gate reads (`sgq4_v2_base_rlvr.py:1692-1693, 1711-1712`). The AST-normalized counterparts are computed and then **ignored** by the gate (`sgq4_v2_base_rlvr.py:1806-1807`). Apples-to-apples with A0/A2/A3B, but the reported "diversity" is looser than the quantity the reward actually optimizes; report both at minimum.
+- **P2-2 — Zero-leak check skips absent dedup keys.** `pool_vals`/`val_vals`/`test_vals` are built with `if r.get(key) is not None` [sgq4_v2_base_rlvr.py:352-364](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2_rlvr_audit/sgq4_v2_base_rlvr.py) (same in `_is_leak_free`, lines 409-414). A key missing from the materialized records yields `overlap == 0` vacuously and still sets `zero_leak_verified: True`. No `require_ok` that all 5 keys are present on every record. Unverifiable here because `sgq4_dataset.py` is not in the snapshot.
+- **P2-3 — VRAM teardown certification fails open.** `query_nvml_used_vram_gib` swallows every exception and returns `None`; `within_teardown_limit` is then `True` [modal_sgq4_v2_base_rlvr.py:144-163](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2_rlvr_audit/modal_sgq4_v2_base_rlvr.py). The claim "~0 MiB verified via pynvml between every phase" silently degrades to a no-op if pynvml is unavailable. Separately, the post-eval teardown is recorded but never asserted [modal_sgq4_v2_base_rlvr.py:1487-1489](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2_rlvr_audit/modal_sgq4_v2_base_rlvr.py).
+- **P2-4 — NVML validity thresholds are looser than prereg.** `PREREG_SGQ4_V2_BASE_RLVR.json:129` requires `valid_sample_ratio_required: 1.0`; the code enforces `0.95` per segment (`modal_sgq4_stage01.py:1106`) and `0.99` in the aggregate (`sgq4_v2_base_rlvr.py:1503`). `nvml_all_complete` feeds `protocol_complete`, so this is a (small) fail-open relative to the prereg.
+- **P2-5 — OOM retry can double-count gradients.** If OOM is raised during `loss_out["loss"].backward()` (line 1319), the already-accumulated partial gradients are kept, `eff_micro` drops to 1, and `continue` re-runs the *same* `sub` from the unchanged `pos` [sgq4_v2_base_rlvr.py:1329-1337](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2_rlvr_audit/sgq4_v2_base_rlvr.py). `opt.zero_grad()` is only called on the terminal abort path.
+- **P2-6 — Rollout policy ≠ `π_old`, unquantified.** Rollouts at iter ≥ 1 come from **BF16-merged** weights under vLLM [modal_sgq4_v2_base_rlvr.py:1097-1108](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2_rlvr_audit/modal_sgq4_v2_base_rlvr.py), while `old_logp` is recomputed from the **base snapshot + separate FP32 LoRA path** under HF (`model_load_path` is `local_view`, line 1335; adapter reloaded at line 645). Recomputing `old_logp` in the training engine is standard mitigation, but nothing measures the vLLM↔HF logprob gap, so `clip_eps=0.2` is applied around an unmeasured centre. Log a per-iteration `mean|logp_vllm − logp_hf|` diagnostic.
+- **P2-7 — No `except` around the macro-iteration loop.** `try:` at line 1015 pairs only with `finally:` at line 1629. Any single failure (rollout subprocess non-zero exit, VRAM-teardown `require_ok`, a verifier exception, train subprocess crash) propagates out of `execute_v2_rlvr_remote_h200` → Step C never runs, no `n=200` eval, no kill gates, no `v2_final_result.json` — despite per-iteration adapters already being committed to the volume.
+- **P2-8 — The "rollout" NVML segment also covers CPU-only Lean verification.** The monitor is stopped only after `_verify_candidates_batch` completes [modal_sgq4_v2_base_rlvr.py:1117-1185](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2_rlvr_audit/modal_sgq4_v2_base_rlvr.py), so GPU-idle wall time is folded into the "separated" rollout phase, diluting `nvml_avg_power_w` and inflating `energy_j_per_tok`. The phase name discloses it (`v2_rollout_and_umbrella_verify`) but the prereg asks for separated `rollout`/`train`/`eval`.
+- **P2-9 — `norm_ast_lean_proof` loses header-echo invariance when extraction raises.** On `SGQ4Error` it falls through with `body = raw` (header retained) instead of applying the `else`-branch header strip [sgq4_v2_base_rlvr.py:191-208](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2_rlvr_audit/sgq4_v2_base_rlvr.py). Two valid proofs of the same theorem can then get different keys → under-dedup → the `1/√c` penalty silently does not fire.
+- **P2-10 — H4 clearance binds an incomplete file set.** The receipt covers prereg, dataset summary, `sgq4_v2_base_rlvr.py`, `modal_sgq4_v2_base_rlvr.py` — but not `sgq4_stage1.py`, `modal_sgq4_stage01.py`, or `sgq4_lean_verifier.py`, which contain the eval loop, the LoRA merge, the diversity metrics, and the verifier. The two checks it does perform are also conditional on the file existing [modal_sgq4_v2_base_rlvr.py:221-234](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2_rlvr_audit/modal_sgq4_v2_base_rlvr.py).
+
+---
+
+## P3 — Minor / note
+
+- **P3-1** — `strip_lean_comments` models `"` strings but not Lean char literals; a `'"'` literal flips `in_string` and desynchronises all subsequent comment stripping [sgq4_v2_base_rlvr.py:144-158](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2_rlvr_audit/sgq4_v2_base_rlvr.py).
+- **P3-2** — The normalizer erases *all* tactic separators (newlines and standalone `;`); the recorded key `"... rw [ sumFin_succ ] simp [ ih ]"` (`artifacts/v2_test_report.json:19`) confirms it. `<;>` survives only because the preceding canonical token is `<` [sgq4_v2_base_rlvr.py:216-224](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2_rlvr_audit/sgq4_v2_base_rlvr.py). I found no realistic false-collapse, but the invariant is heuristic.
+- **P3-3** — KG-V2-3's tail gate is absolute `tail_kept >= 14` (`sgq4_v2_base_rlvr.py:1729`) with no assertion that `total_base_1_of_8 == 20` as preregistered; the denominator is derived live from `solved_count == 1` (`modal_sgq4_v2_base_rlvr.py:1794`).
+- **P3-4** — The KL guard is gated on `ep >= 1` [sgq4_v2_base_rlvr.py:1385-1385](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2_rlvr_audit/sgq4_v2_base_rlvr.py); with `ppo_epochs=2` it can only fire in the final epoch, making `kl_stop_threshold=0.15` nearly inert.
+- **P3-5** — The `accepted_axiom_violations` / `accepted_tamper_or_sorry_violations` sub-gates are structurally unreachable: `verify_proof` never returns `verified=True` alongside those error codes (`sgq4_lean_verifier.py:1438-1451`), so both counters are always `0` (`sgq4_v2_base_rlvr.py:1799-1803`). Defense-in-depth, but they are not live gates.
+- **P3-6** — `"all_passed": True` in the test report is a hardcoded literal, not derived from the per-test `passed` fields [test_sgq4_v2_base_rlvr.py:560-574](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2_rlvr_audit/test_sgq4_v2_base_rlvr.py).
+- **P3-7** — `reverify_v2_local.py` never checks the input doc's `payload_sha256` or binds to the prereg/adapter SHA [reverify_v2_local.py:55-58](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2_rlvr_audit/reverify_v2_local.py).
+- **P3-8** — Parent-computed `time.monotonic()` deadlines are passed into `spawn` children (`iter_train_deadline_monotonic`, `eval_deadline_monotonic`). Correct on Linux/CPython (`CLOCK_MONOTONIC`), but the Python docs leave the reference point undefined across processes.
+- **P3-9** — `length_norm_constant=128.0` with `max_completion_tokens=512` scales a full-length sequence's loss 4× nominal; grad clipping absorbs it, but the constant is not the max length.
+- **P3-10** — `active_groups_{k}.json` IPC is `json.dumps(..., indent=2)` over ~1.6M token ids per iteration (one int per line); use compact separators.
+
+---
+
+## Exact summary counts
+
+`P0: 0 | P1: 4 | P2: 10 | P3: 10`
+
+## Verdict
+
+**VERDICT: HOLD**
+
+Minimum set to clear: (P1-1) measure `old_ref_max_abs_diff_init` at iter 0 by computing `old_logp` on the LoRA-enabled path and assert it is exactly `0.0`, plus add a test that exercises a non-`nn.Linear` top-k gate; (P1-2) assert the loaded A0/A2/A3B vectors reproduce `SEALED_BASELINES_N200` and bind their SHAs into `v2_config_fingerprint` + the H4 receipt; (P1-3) add a ledger-aware cumulative pre-spend gate before any Modal call; (P1-4) raise `V2_MIN_ITER_MARGIN_SECONDS` to at least the measured per-iteration cost and pass `deadline_monotonic=train_loop_deadline` into the rollout `_verify_candidates_batch`.

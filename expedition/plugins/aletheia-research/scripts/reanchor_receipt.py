@@ -43,7 +43,7 @@ REPOS = (
     ("aletheia-corpus", ("expedition/publish/aletheia-corpus", "aletheia-corpus"), "Foundation-0", "aletheia-corpus"),
     ("transverse-interp", ("transverse-interp",), "Moissanite-Labs", "transverse-interp"),
 )
-_DATE_RE = re.compile(r"\b(20\d{2}-\d{2}-\d{2})\b")
+_DATE_RE = re.compile(r"(?<!\d)(20\d{2}-\d{2}-\d{2})(?!\d)")
 
 
 def _run(argv: list[str], timeout: float, env: dict[str, str] | None = None, cwd: str | None = None) -> str:
@@ -98,6 +98,49 @@ def agents_md() -> str:
         return f"AGENTS.md: {n} B (headroom {AGENTS_CAP - n} B of <{AGENTS_CAP})"
     except OSError:
         return "AGENTS.md: n/a"
+
+
+_MATH_SPAN_RE = re.compile(r"\$\$(.+?)\$\$|(?<!\$)\$(?!\$)([^$\n]{4,120}?)\$(?!\$)", re.DOTALL)
+
+
+def crystal_anchor_line(exp: Path) -> str:
+    raw = _read_bounded_nofollow(exp / "cartography" / "crystals" / "coordinator_crystal.md", 65_536)
+    if not raw:
+        return "crystal: n/a"
+    txt = raw.decode("utf-8", "replace")
+    eqs: list[str] = []
+    for m in _MATH_SPAN_RE.finditer(txt):
+        s = re.sub(r"\s+", " ", (m.group(1) or m.group(2) or "").strip())
+        if len(s) >= 4 and ("=" in s or "\\le" in s or "\\ge" in s or "\\equiv" in s or "\\succeq" in s):
+            if s not in eqs:
+                eqs.append(s)
+    if not eqs:
+        return f"crystal: sha={_sha10(exp / 'cartography' / 'crystals' / 'coordinator_crystal.md')} eqs=0"
+    preview = " ; ".join(eq[:44] for eq in eqs[:2])
+    return f"crystal: eqs={len(eqs)} sha={_sha10(exp / 'cartography' / 'crystals' / 'coordinator_crystal.md')} | {preview}"[:COLS]
+
+
+def pi_inbox_line(exp: Path) -> str:
+    raw = _read_bounded_nofollow(exp / "cartography" / "PI_INBOX.jsonl", 65_536)
+    if not raw:
+        return "pi_inbox: 0 B (empty/n/a)"
+    open_items: list[str] = []
+    total = 0
+    for line in raw.decode("utf-8", "replace").splitlines():
+        if not line.strip():
+            continue
+        total += 1
+        try:
+            obj = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(obj, dict) and obj.get("status") in ("open", "active"):
+            tid = str(obj.get("id", "?"))
+            txt = str(obj.get("text") or obj.get("pi_clause_summary") or "")
+            txt = re.sub(r"^\[[A-Z]+\]\s*", "", txt)[:36].strip()
+            open_items.append(f"{tid}:{txt}")
+    top = " ; ".join(open_items[:2]) if open_items else "none"
+    return f"pi_inbox: open={len(open_items)}/{total} | {top}"[:COLS]
 
 
 def mem() -> str:
@@ -402,11 +445,85 @@ def repo_pulse_lines(projects_dir: Path | None = None, *, no_net: bool = False) 
     return [r_line[:COLS], p_line[:COLS]]
 
 
+_SECTION_BAL_RES = (
+    re.compile(
+        r"(?i)(?:updated\s+)?remaining\s+(meta|modal|brev|nvidia\s+brev|baseten|nebius|openrouter|mistral|huggingface|hugging\s+face)\s+"
+        r"(?:balance|runway|credit|credits)[^$\n]{0,90}?(~?\$[0-9,]+(?:\.[0-9]+)?)"
+    ),
+    re.compile(
+        r"(?i)(meta|modal|brev|nvidia\s+brev|baseten|nebius|openrouter|mistral|huggingface|hugging\s+face)\s+"
+        r"(?:active\s+)?(?:remaining|left)[^$\n]{0,40}?(~?\$[0-9,]+(?:\.[0-9]+)?)"
+    ),
+)
+_PROV_CANON = {
+    "meta": "Meta",
+    "modal": "Modal",
+    "brev": "NVIDIA Brev",
+    "nvidia brev": "NVIDIA Brev",
+    "baseten": "Baseten",
+    "nebius": "Nebius",
+    "openrouter": "OpenRouter",
+    "mistral": "Mistral",
+    "huggingface": "Hugging Face",
+    "hugging face": "Hugging Face",
+}
+_SHORT_PROV = {
+    "OpenRouter": "OR",
+    "Firecrawl": "FC",
+    "HuggingFace": "HF",
+    "Hugging Face": "HF",
+    "NVIDIA Brev": "Brev",
+    "White Circle HALO API": "WC",
+    "Baseten": "B10",
+}
+
+
 def _compact_balance(bal: str) -> str:
     clean = bal.replace("**", "").replace("`", "").strip()
-    clean = re.sub(r"\s*\([^)]*\)", "", clean).strip()
+    clean = re.sub(r"\*?\([^)]*\)\*?", "", clean)
+    clean = clean.replace("*", "").strip()
+    clean = re.sub(r"(?i)\bremaining\b", "", clean).strip()
+    clean = re.sub(r"(?i)(\$[0-9,]+(?:\.[0-9]+)?)\s+credits\b", r"\1", clean)
     clean = clean.replace(" credits", "cr").replace(" cr", "cr").replace(" key", "").replace(" TF + ", "+").replace(" AI Cloud", "")
+    clean = re.sub(r"\s+", " ", clean).strip()
     return clean.replace(" / ", "/").replace(".00", "")
+
+
+def _latest_section_balances(lines: list[str]) -> dict[str, str]:
+    """Scan numbered spend sections (## 6..## N) top-to-bottom so newer receipts override stale §1 rows."""
+    last_updated: str | None = None
+    for line in lines[:40]:
+        if "last updated" in line.lower():
+            m_lu = _DATE_RE.search(line)
+            if m_lu:
+                last_updated = m_lu.group(1)
+                break
+    latest: dict[str, str] = {}
+    in_spend_section = False
+    sec_eligible = False
+    for line in lines:
+        s = line.strip()
+        m_sec = re.match(r"^##\s+(\d+)\.", s)
+        if m_sec:
+            in_spend_section = int(m_sec.group(1)) >= 6
+            m_sd = _DATE_RE.search(s)
+            sec_date = m_sd.group(1) if m_sd else None
+            sec_eligible = in_spend_section and (last_updated is None or sec_date is None or sec_date >= last_updated)
+            continue
+        if not sec_eligible:
+            continue
+        low = s.lower()
+        if "pre-refill" in low or "intentionally lapsed" in low or "superseded" in low:
+            continue
+        s_clean = re.sub(r"\([^)]*\)", "", s)
+        for rx in _SECTION_BAL_RES:
+            m = rx.search(s_clean)
+            if m:
+                prov = _PROV_CANON.get(m.group(1).lower().strip())
+                if prov:
+                    latest[prov] = _compact_balance(m.group(2))
+                break
+    return latest
 
 
 def credits_line(exp: Path, *, today: _dt.date | None = None) -> str:
@@ -415,9 +532,12 @@ def credits_line(exp: Path, *, today: _dt.date | None = None) -> str:
     if raw is None:
         return "credits: n/a (COMPUTE_CREDITS.md missing)"
     ref_day = today or _dt.date.today()
-    items: list[str] = []
+    text_lines = raw.decode("utf-8", "replace").splitlines()
+    latest_bal = _latest_section_balances(text_lines)
+    items: list[tuple[int, str]] = []
     alarms: list[str] = []
-    for line in raw.decode("utf-8", "replace").splitlines():
+    prio = {"Meta": 0, "Modal": 1, "Brev": 2, "B10": 3, "HF": 4, "WC": 5}
+    for idx, line in enumerate(text_lines):
         s = line.strip()
         if not s.startswith("|") or s.startswith("|---") or "| Provider |" in s:
             continue
@@ -425,26 +545,39 @@ def credits_line(exp: Path, *, today: _dt.date | None = None) -> str:
         if len(cols) < 4:
             continue
         prov = cols[0].replace("**", "").replace("`", "").split("(")[0].strip()
-        bal = _compact_balance(cols[1])
+        if prov.startswith("Tier "):
+            continue
+        bal = latest_bal.get(prov, _compact_balance(cols[1]))
         status = cols[2].replace("`", "").strip()
         exp_col = cols[3].replace("**", "").replace("`", "").strip()
         tag = "(pend)" if "PENDING" in status.upper() else ""
-        short_prov = {"OpenRouter": "OR", "Firecrawl": "FC", "HuggingFace": "HF"}.get(prov, prov)
-        items.append(f"{short_prov}={bal}{tag}")
+        short_prov = _SHORT_PROV.get(prov, prov)
+        items.append((prio.get(short_prov, 10 + idx), f"{short_prov}={bal}{tag}"))
         m = _DATE_RE.search(exp_col)
         if m:
             try:
                 exp_date = _dt.date.fromisoformat(m.group(1))
                 days = (exp_date - ref_day).days
                 if days <= 7:
-                    alarms.append(f"{prov} {bal} exp {m.group(1)} ({days}d)")
+                    alarm_prov = short_prov if len(prov) > 10 else prov
+                    alarms.append(f"{alarm_prov} {bal} exp {m.group(1)} ({days}d)")
             except ValueError:
                 pass
     if not items:
         return "credits: parsed 0 rows"
-    summary = " ".join(items[:6])
+    items.sort(key=lambda pair: pair[0])
     alarm_part = f" | EXP<=7d: {'; '.join(alarms)}" if alarms else " | exp<=7d: none"
-    return f"credits: {summary}{alarm_part}"[:COLS]
+    prefix = "credits: "
+    budget = max(0, COLS - len(prefix) - len(alarm_part))
+    shown: list[str] = []
+    used = 0
+    for _p, it in items:
+        piece = (" " if shown else "") + it
+        if used + len(piece) > budget:
+            break
+        shown.append(it)
+        used += len(piece)
+    return f"{prefix}{' '.join(shown)}{alarm_part}"[:COLS]
 
 
 def display() -> str:
@@ -530,6 +663,8 @@ def build(
         f"[reanchor] {time.strftime('%Y-%m-%dT%H:%M:%S%z')}",
         ledgers(exp),
         agents_md(),
+        crystal_anchor_line(exp),
+        pi_inbox_line(exp),
         f"host: {mem()} {gpu_s} {loader_lock(lock_file)}",
         *diag,
         swarm_status(brain_dir=brain_dir, conv_id=conv_id),

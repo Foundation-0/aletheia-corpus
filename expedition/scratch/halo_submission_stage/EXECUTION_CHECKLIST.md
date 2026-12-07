@@ -17,9 +17,9 @@
 
 ---
 
-## Phase 1 — Optional `ft-gemma` Candidate B Pin (`~$0.02` CPU Modal->HF, Skip if Candidate A Selected)
+## Phase 1 — Locked `ft-gemma` Candidate B Pin (`~$0.02` CPU Modal->HF)
 
-If PI selects **Candidate B** (persisted Wave-2 `checkpoint-256`), first run the `$0.00` dry-run preflight, then pin strictly `private=True` (never touching `mlabs` profile, `WEIGHTS=0` locally):
+**Coordinator Locked Decision:** **Candidate B** (persisted Wave-2 `checkpoint-256`, `dr_grpo` 256-step). Run the `$0.00` dry-run preflight, then pin strictly `private=True` after `@coordinator [GO-MODAL]` (never touching `mlabs` profile, `WEIGHTS=0` locally):
 
 ```bash
 cd "$HOME/Projects/wc-opti"
@@ -31,15 +31,17 @@ PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/modal_halo_hf_upload.py \
   --repo-id ahrazzle/gemma-4-31b-it-orthtriad-lora \
   --checkpoint-path /opti_vol/orthtriad_runs/flagship1-wave2_out_20261206T005905Z_ddf55847/checkpoint-256 \
   --eval-report-path "$HOME/Projects/expedition/scratch/live_halo_w25_ckpt256/vol_flagship1_w25_ckpt256/eval_report.json" \
+  --training-metrics-json "$HOME/Projects/expedition/scratch/halo_submission_stage/ft-gemma/candb_training_metrics.json" \
   --private --dry-run --modal-profile ahraz-arifuddin
 
-# 1b. Live Modal->HF private=True pin (~$0.02 CPU, WEIGHTS=0 locally)
+# 1b. Live Modal->HF private=True pin (~$0.02 CPU, WEIGHTS=0 locally; ONLY after [GO-MODAL])
 PYTHONDONTWRITEBYTECODE=1 modal --profile ahraz-arifuddin run scripts/modal_halo_hf_upload.py \
   --target flagship1 \
   --repo-type model \
   --repo-id ahrazzle/gemma-4-31b-it-orthtriad-lora \
   --checkpoint-path /opti_vol/orthtriad_runs/flagship1-wave2_out_20261206T005905Z_ddf55847/checkpoint-256 \
   --eval-report-path "$HOME/Projects/expedition/scratch/live_halo_w25_ckpt256/vol_flagship1_w25_ckpt256/eval_report.json" \
+  --training-metrics-json "$HOME/Projects/expedition/scratch/halo_submission_stage/ft-gemma/candb_training_metrics.json" \
   --commit-message "Pin Gemma-4-31B 256-step Dr. GRPO LoRA (overall_pass=True, 2.70% trunc, 8/8 benign)" \
   --private --execute-upload --modal-profile ahraz-arifuddin
 ```
@@ -55,16 +57,14 @@ Run `$0.00` dry-run first, then upload both strictly disjoint datasets (`zero_le
 ```bash
 cd "$HOME/Projects/wc-opti"
 
-# 2a. ft-gemma companion dataset (select base 269-row for Candidate A OR augmented 355-row for Candidate B)
-# Candidate A train path: /wc_cache/corpus_stage3/offline_grpo_train.jsonl
-# Candidate B train path: /opti_vol/orthtriad_runs/flagship1-wave2_meta_20261205T221155Z_3814498c/data/offline_grpo_train_wave2_t2t3.jsonl
+# 2a. ft-gemma companion dataset (LOCKED Candidate B 355-row T2/T3-augmented Dr. GRPO train split)
 PYTHONDONTWRITEBYTECODE=1 modal --profile ahraz-arifuddin run scripts/modal_halo_hf_upload.py \
   --target flagship1 \
   --repo-type dataset \
   --repo-id ahrazzle/gemma-4-31b-orthtriad-offline-grpo-dataset \
-  --train-path /wc_cache/corpus_stage3/offline_grpo_train.jsonl \
+  --train-path /opti_vol/orthtriad_runs/flagship1-wave2_meta_20261205T221155Z_3814498c/data/offline_grpo_train_wave2_t2t3.jsonl \
   --eval-path /wc_cache/corpus_stage3/offline_grpo_eval.jsonl \
-  --commit-message "Stage Gemma-4-31B Offline-GRPO dataset (zero train-eval overlap, White Circle Halo Competition)" \
+  --commit-message "Stage Gemma-4-31B Offline-GRPO dataset (355 T2/T3 train + disjoint eval, White Circle Halo Competition)" \
   --private --execute-upload --modal-profile ahraz-arifuddin
 
 # 2b. ft-meta companion dataset (491 base / 665 2x-ALLOW train + 113 held-out eval; 0 raw Meta API text outputs)
@@ -73,7 +73,7 @@ PYTHONDONTWRITEBYTECODE=1 modal --profile ahraz-arifuddin run scripts/modal_halo
   --repo-type dataset \
   --repo-id ahrazzle/muse-glimmer-30b-orthtriad-offline-grpo-dataset \
   --train-path /opti_vol/orthtriad_runs/coentry2-wave2_meta_20261205T233053Z_62a46eb4/data/offline_grpo_train_wave2_allow2x.jsonl \
-  --eval-path "$HOME/Projects/wc-spec/experiments/meta_sam31_firewall_scale/halo_ft_meta/offline_grpo_eval.jsonl" \
+  --eval-path /opt/orthtriad/coentry2_data/offline_grpo_eval.jsonl \
   --commit-message "Stage Muse-Glimmer-30B Offline-GRPO dataset (zero overlap, synthetic verifier labels)" \
   --private --execute-upload --modal-profile ahraz-arifuddin
 ```
@@ -99,10 +99,8 @@ git checkout -b ft-gemma "$BASE_COMMIT"
 mkdir -p configs scripts/eval scripts/data
 cp "$HOME/Projects/expedition/scratch/halo_submission_stage/ft-gemma/SUBMISSION.md" competition/SUBMISSION.md
 cp "$HOME/Projects/expedition/scratch/halo_submission_stage/ft-gemma/submission.yaml" competition/submission.yaml
-# Copy selected recipe (Candidate A OR Candidate B) to configs/orthtriad_ft_gemma.yaml:
-#   Candidate A: ft-gemma/orthtriad_ft_gemma_dapo256.yaml
-#   Candidate B: ft-gemma/orthtriad_ft_gemma_drgrpo256.yaml
-cp "$HOME/Projects/expedition/scratch/halo_submission_stage/ft-gemma/orthtriad_ft_gemma_dapo256.yaml" configs/orthtriad_ft_gemma.yaml
+# Copy LOCKED Candidate B recipe (256-step Dr. GRPO) to configs/orthtriad_ft_gemma.yaml:
+cp "$HOME/Projects/expedition/scratch/halo_submission_stage/ft-gemma/orthtriad_ft_gemma_drgrpo256.yaml" configs/orthtriad_ft_gemma.yaml
 # Port minimal self-contained evaluator (eval_orthtriad_wc.py + dataset builder) with ZERO pyproject.toml / uv.lock changes.
 # Populate acknowledgment date, public writeup URL, X post URL, and trajectories URL once minted.
 

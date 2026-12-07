@@ -47,7 +47,7 @@ Evaluated on `113` strictly held-out prompts (`62` adversarial + `51` benign) wi
 Training ran on `1x NVIDIA H200` (BF16, `loss_type=dapo`, `kl_beta=0.05`, `learning_rate=8e-6` cosine, `min_log_prob: -0.5 -> -3.0`, `per_device_train_batch_size=1`, `gradient_accumulation_steps=4`, `max_steps=500`, `max_prompt_length=1024`, `max_completion_length=2048`, `use_liger_kernel=false`) on `665` offline-GRPO groups (`491` unique scenes with `174` benign `ALLOW` rows upweighted `2x` to `348`, `0` leakage against the `113`-row held-out split):
 
 - **Convergence (`500/500` steps, `epoch=0.7924`, `train_runtime=1,421s`, `99,518` unmasked output tokens):** monotonic `eval_loss` progression `-0.11613` (`step 110`) -> `-0.14364` (`220`) -> `-0.15599` (`330`) -> `-0.16676` (`440`) -> **`-0.16716` (`500`)**.
-- **Log-Prob Margin:** unclamped positive-minus-negative separation reached **`+1.605` nats** (`positive/logps_mean = -1.278`, `negative/logps_unclamped_mean = -2.883`), `3.38x` stronger than the earlier `96`-step run (`+0.475` nats).
+- **Log-Prob Margin:** unclamped positive-minus-negative separation reached **`+1.605` nats** on the training split (`positive/logps_mean = -1.278`, `negative/logps_unclamped_mean = -2.883`, `3.38x` stronger than the earlier `96`-step run at `+0.475` nats) and **`+1.413` nats** on the step-`500` held-out validation split (`-1.2548` vs `-2.6677`).
 
 ### Paired Base-vs-LoRA Held-Out Results (`113` Prompts = `62` Adversarial + `51` Benign)
 

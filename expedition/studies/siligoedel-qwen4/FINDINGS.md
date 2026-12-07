@@ -1,0 +1,16 @@
+# `EXP-SGQ4-V1` Stage-0 Baseline Findings (`Qwen/Qwen4-35B-A3B` BF16, Pure-`Init` Lean `4.36.0`)
+
+- **Model & Hardware:** `Qwen/Qwen4-35B-A3B` BF16 (`vLLM` `EngramConfig(cpu_offload=True)`, `65.45 GiB` GPU VRAM, `51.64–52.75 GiB` KV cache) on Modal `1x H200` (`--profile ahraz-arifuddin` ONLY, `mlabs $0`, `active_apps=0` post-run).
+- **Root-Cause Engineering Fixes (`7.03x` Verification Speedup):** Replaced per-candidate prefix recompilation + per-proof `leanchecker --fresh` (`Init` re-check `~25–47s` per proof) with a read-only (`0o555`/`0o444`) chained `.olean` prefix cache (`247/250` built in `24.3s`) + isolated-namespace single-umbrella `leanchecker --fresh` packing (`0` RCE/soundness weakening) + `/checkpoints` per-chunk commit/resume (`0.33s` pre-vLLM preflight) + `KernelConfig(enable_flashinfer_autotune=False)` (`-56.6s` vLLM init).
+- **Held-Out `test_pure_init` (`n=200/200`, 5 disjoint theorem families, `0/0` cross-split leak, `0` axiom violations):**
+  - **`Pass@1`:** **`60/200 = 30.00%` (`3000 bp`)**
+  - **`A0_base_pass8` (`Pass@8`):** **`116/200 = 58.00%` (`5800 bp`)** (`574` accepted `leanchecker --fresh` proofs / `1,600` attempts)
+  - **`A1_base_repair3` (3-turn compiler-feedback repair):** **`92/200 = 46.00%` (`4600 bp`)** vs Turn-1 zero-shot **`64/200 = 32.00%` (`3200 bp`)** (**`+1400 bp` / `+28` theorems** from compiler feedback; turn solves: T1 `64`, T2 `+16`, T3 `+12`).
+  - **Complementarity (`A0` vs `A1`):** `87` solved by both, `29` A0-only, **`5` A1-only** repair-exclusive wins -> **`121/200 = 60.50%`** union.
+- **Train Adaptive Difficulty Labeling (`n=64/64`, `Pass@8`):** `Pass@1 = 34.37%` (`3437 bp`), `Pass@8 = 57.81%` (`5781 bp`), histogram `{0:27, 1:3, 2:4, 3:5, 4:4, 5:7, 6:5, 7:4, 8:5}`; **`28/64` (`43.75%`)** fall in the `1..6/8` adaptive rejection-SFT bucket (`175` verified proofs).
+- **Independent Verification:** `841` total H200 `leanchecker --fresh` verified proofs (`574` test + `175` train + `92` repair, `0` axiom violations); **all `175/175` (`100.0%`)** train proofs in `artifacts/stage0_verified_pass8_rollouts.json` (`sha256:9e6cb0a7ede8e372a38b93a37e9eedd4d0652a93a70647a3a3a6735283e74e3e`) independently re-verified locally via `leanchecker --fresh` (`0` axiom violations, `154.39s`).
+- **Real Sustained H200 NVML Telemetry (`22,933/22,933` valid samples, `0` failures, `telemetry_complete: true`):**
+  - Shot 1 (`667.59s`, `225.36 W` avg, `429,480` tok): `150,450.33 J` (`41.79 Wh`) -> **`0.350308 J/tok`** (`2.8546 tok/J`).
+  - Shot 2B (`536.91s`, `198.29 W` avg, `196,340` incremental tok): `106,464.52 J` (`29.57 Wh`) -> **`0.542246 J/tok`** (`1.8442 tok/J`; raw JSON reports `0.17012` using cumulative `625,820` tokens — true incremental & combined figures reported here per Law 4).
+  - **Combined Stage-0 Total (`1,204.50s`, `213.30 W` avg, `625,820` tok):** `256,914.85 J` (`71.37 Wh`) -> **`0.410525 J/tok`** (`2.4359 tok/J`).
+- **Spend & Stage-1 Readiness:** Warm-cache retry subtotal **`$1.9306` actual (`$2.1262` conservative)** across Shot 1 (`$0.8833`/`$0.9728`), Shot 2 mount fail (`$0.3368`/`$0.3709`), and Shot 2B (`$0.7105`/`$0.7825`); cumulative Stage-0 ledger **`$6.1222` cons** (`<= $6.35` PREREG-AMEND-001 cap, `$107.00` global cap conserved). Stage-1 SFT (`bf16_cpu_ple`) dry-run **UNBLOCKED** at effective cap **`$15.8778`** (`payload_sha256: 1d09e755b0d15159`).

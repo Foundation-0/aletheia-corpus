@@ -1,0 +1,33 @@
+Read-only audit complete. No writes were made to the snapshot (its temp artifacts and SHA256SUMS all verify untouched).
+
+1. CHECKLIST (verified against the snapshot)
+
+[PASS] SHA256SUMS integrity — `sha256sum -c SHA256SUMS` → 27/27 OK, exit 0. Coverage is complete: 27 listed vs 27 present files, zero unlisted, zero missing.
+[PASS] Report ↔ code binding — artifacts/stage1_test_report.json:43 `stage1_mod_sha256=bddda6ea…b63ddbf` == `sha256(sgq4_stage1.py)`; :41 `runner_sha256=60b3fe2a…902297` == `sha256(modal_sgq4_stage01.py)`; :3 `amendment_002_sha256=9db33832…aebf2f0` == `sha256(PREREG_AMENDMENT_002_STAGE1.json)`; :2 `all_passed:true`; :4-38 all 7 checks (S1_01…S1_07) `passed:true`.
+[PASS] Freshness — mtimes prove generation order: runner 17:16:51, test 17:17:39, sgq4_stage1.py 17:46:47, report 17:53:40, SHA256SUMS 17:53:40. The 7/7 report postdates the edit and is hash-bound to the edited file. Snapshot is byte-identical to the live tree (same three hashes under [REDACTED_SECRET:unix_home_path]/Projects/expedition/studies/siligoedel-qwen4/).
+[PASS] Delta is exactly 1 line — `"use_kernels": False,` at sgq4_stage1.py:1287, inside `load_kwargs` (1282-1288). Repository-wide `grep use_kernels` returns that single hit. `experts_implementation=experts_pref` is passed unchanged alongside it at :1296 (default `grouped_mm`, sgq4_stage1.py:1281 / amendment:74), with the eager fallback ladder intact (:1300-1312) and the PLE-on-CPU guard intact (:1315-1323).
+[PASS] Untouched files — modal_sgq4_stage01.py (60b3fe2a, mtime 17:16:51) and sgq4_lean_verifier.py (b30040ab, mtime 14:10:47) both predate the edit; neither appears in the delta path. The image ships the edited module (modal_sgq4_stage01.py:4474 `add_local_file … sgq4_stage1.py`), and the container recomputes all three code hashes (:1555-1557 sgq4_stage1.py) into the config fingerprint (:879-901), so the pre-fix adapter/checkpoint cannot be resumed under the new code.
+[PASS] Budget arithmetic — ledger (artifacts/modal_spend_ledger.json:3-8: stage0 6.1222, stage1 0.2219, total 6.3441) is the runtime source (modal_sgq4_stage01.py:4740-4743). Effective Stage-1 cap derives as 18.0 − (6.1222 − 4.0) = 15.8778 (`STAGE_LIMITS` :112-124, guard :494-498), matching amendment:34.
+  · 6.1222 + 0.2219 + 10.50 = 16.8441 ≤ 107.00 (global, :510-514)
+  · 0.2219 + 10.50 = 10.7219 ≤ 15.8778 (stage, :505-509); reserve 5.1559 ✓
+  · worst case 7200s × $5.00/hr = 10.00 ≤ 10.50 (:520-525), 0.50 headroom ✓
+  · timeout 7200 ≤ 10800 ✓; budget 10.50 ∈ (0, 18.0] ✓; profile ahraz-arifuddin matches :79 ✓; stage0 rollouts sha 9e6cb0a… == on-disk file and amendment:100 ✓; internal payload 2960fb84… == amendment:99 ✓.
+
+2. FINDINGS INTRODUCED BY THIS DELTA
+
+P2 — H4 clearance does not bind code hashes, so R2B runs under an R2-era clearance. `verify_h4_clearance_receipt` (modal_sgq4_stage01.py:545-596) checks study_id, verdict, p0/p1==0, ≥2 non-Claude reviewers, prereg sha and dataset payload sha — but never `stage1_mod_sha256` or `runner_sha256`. The prior run's clearance `de9a9dcd…` (artifacts/MODAL_SPEND_RECEIPT.json:10) therefore still validates against the changed code, and the `--h4-clearance-sha <SHA>` placeholder can be filled with it. Action: supply a clearance re-issued against bddda6ea…/60b3fe2a…; the runner cannot enforce this.
+
+P3 — Stale dry-run plan artifact. artifacts/stage1_dry_run_plan.json still carries hard_budget_usd 10.0, prior_stage_spend_usd 0.0, prior_total 6.1222 and payload 05d64631…, while the report's S1_06 plan_sha256 is 2cf42b6e… (regenerated against the post-launch ledger) and the command budgets 10.50. Cosmetic only: the live path recomputes the plan in-process (modal_sgq4_stage01.py:5351) and nothing reads this file.
+
+P3 — Hash mislabel in the delta narrative. c735c293… (quoted as the test file's SHA) is in fact `sha256(artifacts/stage1_test_report.json)` (SHA256SUMS:13); the test file is de9fd3b4cfcd… (SHA256SUMS:27). Documentation only; no artifact is wrong.
+
+Pre-existing, unchanged by the delta (not counted above, recorded for completeness):
+· `transformers>=5.26.0` is a floor pin (:4420-4421, :4452), not `==5.26.0` — an image rebuild can resolve a version where `use_kernels`/`set_use_kernels` semantics differ.
+· No test asserts `use_kernels` in `load_kwargs`; S1_06 does AST hygiene only (test_sgq4_stage1.py:703-736), so a revert would still pass 7/7.
+· The failure premise is not in-snapshot evidence: MODAL_SPEND_RECEIPT.json:6 records only `ERR_STAGE1_TRAIN_SUBPROC_FAIL … exitcode=1`. The worker has no try/except (sgq4_stage1.py:1166-1458) and the parent persists no stderr (:1636-1641), so "kernels==0.19.1 not installed" rests on container logs outside the audit set. Risk is bounded: a repeat failure dies at the same point, ≈160s ≈ $0.22 against the $5.1559 reserve.
+
+3. VERDICT
+
+VERDICT: CLEAR_FOR_LIVE_SPEND (P0: 0 | P1: 0 | P2: 1 | P3: 2)
+
+session_id: local-ce294b08f1e843717076cae35146b2e357270d6cc6e1c8e7efb6c211453d9240

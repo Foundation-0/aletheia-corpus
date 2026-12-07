@@ -1077,7 +1077,7 @@ def _expand(text: str, env: dict[str, str]) -> str:
 class Segment:
     __slots__ = (
         "verb", "args", "redirects", "stdin_files", "heredoc",
-        "stdout_to_file", "raw_verb", "subs", "pipe", "local_env", "unset_env", "exported_env",
+        "stdout_to_file", "raw_verb", "subs", "pipe", "local_env", "unset_env", "exported_env", "time_after_env",
     )
 
     def __init__(self) -> None:
@@ -1093,6 +1093,7 @@ class Segment:
         self.local_env: dict[str, str] = {}
         self.unset_env: set[str] = set()
         self.exported_env: dict[str, str] = {}
+        self.time_after_env = False
 
 
 def parse_command(cmd: str) -> tuple[list[Segment], list[str], list[str], dict[str, str]]:
@@ -1184,6 +1185,8 @@ def _build_segment(tokens: list[tuple[str, str]], env: dict[str, str]) -> Segmen
             seg.raw_verb = w
             return seg
         if base in _PREFIX_WORDS:
+            if base == "time" and seg.local_env:
+                seg.time_after_env = True
             idx += 1
             continue
         if base == "env":
@@ -1632,8 +1635,8 @@ def _effective_pythonpath(seg: Segment) -> str:
 
 
 def check_python_command_preflight(cmd: str, policy: dict[str, Any], cwd: str, _depth: int = 0) -> str | None:
-    """Catch deterministic Python/CLI footguns pre-exec (SyntaxError, PYTHONPATH+-I, bare venv/aletheia, libexec dir)."""
-    if "python" not in cmd and "libexec/aletheia" not in cmd:
+    """Catch deterministic Python/CLI footguns pre-exec (SyntaxError, PYTHONPATH+-I, bare venv/aletheia, libexec dir, VAR=val time)."""
+    if "python" not in cmd and "libexec/aletheia" not in cmd and "time" not in cmd:
         return None
     segments, subs, heredocs, _env = parse_command(cmd)
     heredoc_segs = [s for s in segments if s.heredoc]
@@ -1649,6 +1652,11 @@ def check_python_command_preflight(cmd: str, policy: dict[str, Any], cwd: str, _
     has_gpu_venv = os.path.isfile(venv_py)
 
     for seg in segments:
+        if seg.time_after_env and not os.path.isfile("/usr/bin/time"):
+            return (
+                "[HYGIENE-PY BLOCKED] Bash treats `VAR=val time ...` as missing `/usr/bin/time` (`time: command not found`). "
+                "Put `time` FIRST: `time env VAR=val ...` (or `time VAR=val ...`)."
+            )
         if seg.raw_verb.rstrip("/").endswith(".local/libexec/aletheia"):
             return (
                 "[HYGIENE-PY BLOCKED] `$HOME/.local/libexec/aletheia` is a directory (`RC=126`), not the CLI. "

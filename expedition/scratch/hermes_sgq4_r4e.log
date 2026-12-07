@@ -1,0 +1,40 @@
+**R4E DELTA AUDIT — EXP-SGQ4-V1 Stage-0 Shot 2 (warm resume)**
+
+Snapshot `/tmp/sgq4_r4e_ro_egfipc`, read-only (files `-r--r--r--`, dirs `dr-xr-xr-x`). No writes, no Modal, no network.
+
+1) DELTA CHECKLIST
+
+[PASS] Manifest integrity — `sha256sum -c SHA256SUMS` → 20/20 OK, file set == manifest set (only `SHA256SUMS` itself unlisted).
+
+[PASS] Immutable-1 verifier — `sgq4_lean_verifier.py` = `b30040ab5a95…` (`SHA256SUMS:19`) = `prior_shot1_verifier_sha256` (`PREREG_AMENDMENT_001…json:14`). Unchanged, exactly as required.
+[PASS] Immutable-2 prereg — `prereg_sgq4_v1.json` = `a1fd84f3a878…` (`SHA256SUMS:16`) = `parent_prereg_sha256` (`:12`) = `prereg_json_sha256` in the R4D H4 clearance receipt (`scratch/SGQ4_R4D_H4_CLEARANCE.json`).
+[PASS] Immutable-3 data/* — byte-identity to R4D is cryptographically pinned, not just asserted: `data/dataset_summary.json` payload self-hash recomputes to `cbb0c927…`, the exact `dataset_summary_payload_sha256` recorded in the R4D clearance receipt; its `split_jsonl_sha256` matches on-disk `test_pure_init.jsonl` `6b4c68e9…`, `train.jsonl` `931b1b39…`, `val.jsonl` `fba23f4a…`; `module_sources_sha256` `681aa50a…` and `source_lock_sha256` `4d609dc5…` match on-disk bytes; `source_lock` payload self-hash verifies (`746130d1…`).
+[LIMIT] `sgq4_common.py` (`d07677b5…`) and `sgq4_dataset.py` (`024733ec…`) — no independent R4D digest survives (R4D snapshot `snap_gone=1`; the R4D manifest hash `864cf291…` covers the manifest, whose six other entries also changed with Shot 1, so it cannot be inverted). Evidence of identity is mtime only: 07:10 / 08:35, outside the R4E edit window 14:53–15:08, and byte-equal to the live study dir copy. See P3-1.
+
+[PASS] Amendment — `max_reallocation_usd=2.0` (`:8`), `effective_stage0_cap_usd=6.0` (`:5`), `effective_stage1_cap_usd_min=16.0` (`:6`), `total_ladder_hard_cap_usd=107.0` (`:22`), `coordinator_path_a_approval_seq=7220` (`:4`), `prior_shot1_runner_sha256=bf6397c5…` (`:13`), `prior_shot1_verifier_sha256=b30040ab…` (`:14`). Internally consistent with code: base 4.0 (`modal_sgq4_stage01.py:111`) + 2.00 = 6.0 (`:484`); ladder 4+18+65+20 = 107.0 (`:109-131`, sum asserted `:347`).
+
+[PASS] Runner delta — `STAGE0_WARM_RETRY_MAX_USD = 2.00` (`:92`), enforced at `:436` (realloc), `:456` (budget), `:461` (timeout ≤ 900). Amendment gate requires file + schema + study_id + `parent_prereg_sha256 == on-disk prereg` + profile + `realloc ≤ max_reallocation_usd` (`:465-484`); single call site, prereg always non-None (`:4172`).
+[PASS] `compatible_fingerprints` — accepted set = {current fingerprint} ∪ {Shot-1 fingerprint} only (`:1600-1607`); the sole builder adds the Shot-1 fingerprint **only if** the amendment's prior hashes are 64-hex **and** `verifier_sha == prior_shot1_verifier_sha256` (`:2383-2387`), then recomputes it with `runner_sha256=_p_run` (`:2400`). Verifier drift cannot widen the set; it narrows it to a cold start.
+[PASS] Resumed rows fail closed, both phases — `_validate_resumed_passk_rows` (`:1611-1664`) enforces record_id order, `k_attempts` verdict count, recomputed `solved_count`, and `leanchecker_fresh_ok`; called for test (`:1921`) and train (`:2527` → `:1921`). The 4/64 train rows reused by Shot 2 are re-verified, not trusted.
+
+[PASS] Test delta — `STAGE0_WARM_RETRY_MAX_USD == 2.00` asserted (`test_sgq4_stage0.py:1846`); over-cap probes now use 2.00/2.01 (`:1715`, `:1725`); isolated `ledger_path`/receipt paths in `R5_24a` (`:911-912`), `R5_27b` (`:1152`), `R5_27c` (`:1168`), `R5_30` (`:1763`, `:2087`) — deterministic against the live $4.9688 ledger.
+
+[PASS] Artifacts & arithmetic — `stage0_test_report.json`: `r5_controls_passed_count: 30`, `all_passed: true`, 0 failed; `modal_spend_ledger.json`: 4.9688 + 1.00 = 5.9688 ≤ 6.00 (headroom $0.0312), ladder 5.9688 ≤ 107.0; worst case 720/3600·5.00 = 1.0000 ≤ 1.00 (`:511-516`). Shot-1 receipt binds `h4_clearance_sha256=1c596336…`, which is the byte hash of the R4D clearance receipt. Shot-1 result: 200/200, pass@1 3000 bp, pass@8 5800 bp, `axiom_violations: 0`, 574 leanchecker-fresh, NVML 12,648 samples, 0.350308 J/tok.
+[PASS] Profiles — `REQUIRED_MODAL_PROFILE="ahraz-arifuddin"` (`:77`), `FORBIDDEN={"mlabs"}` (`:78`), any other profile rejected (`:206-209`); R5_11 `subprocess_rc: 2`.
+
+2) FINDINGS
+
+P0: 0
+P1: 0
+P2 (2)
+ - P2-1 Teardown unverified on Shot 1: `active_apps_post_teardown: 1`, `teardown_verified_zero: false` (`artifacts/MODAL_SPEND_RECEIPT.json:2,18`). The zero-app invariant was not confirmed at receipt time; if that app is still non-stopped it is unbudgeted H200 runtime outside the $4.9688 ledger. Shot 2 is fail-closed here (`:4024-4025` aborts on non-zero active apps), so this cannot add spend, but it fails the shot and means the ledger may understate true spend. Preflight action: confirm `modal --profile ahraz-arifuddin app list --json` shows 0 non-stopped before launch — offline, this is not verifiable.
+ - P2-2 Resume key unverifiable pre-spend: `prior_shot1_runner_sha256 = bf6397c5…` (`:13`) is the sole gate on checkpoint compatibility, and no copy of the Shot-1 runner survives to confirm it (publish copy is `b9b81dc5…`, 08:11, 102,618 B — pre-checkpoint). A wrong hash degrades silently to cold start (`:1603-1607` returns None, no error), spending the full $1.00 to emit another `PARTIAL_TRUNCATED`. Bounded and fail-closed, but the $0.50 reallocation buys nothing in that case.
+
+P3 (3)
+ - P3-1 `sgq4_common.py` / `sgq4_dataset.py` R4D byte-identity is inference (mtime + live-copy equality), not a cryptographic check; the R4D manifest digest cannot be inverted because six of its entries also changed with Shot 1.
+ - P3-2 Stale CLI help: `--stage0-retry-reallocation-usd … (<= $1.50 …)` (`:4707`) contradicts `STAGE0_WARM_RETRY_MAX_USD = 2.00`; cosmetic, does not affect validation.
+ - P3-3 The 2.00 path has no positive guard case: `R5_30` still asserts the 1.50 arithmetic (cap 5.5, remainder 0.504 — `:1684-1707`, `:1834`) and only proves 2.01 rejection (`:1715`, `:1725`). No test asserts eff cap 6.0 with prior 4.9688 → 5.9688 ≤ 6.00; verified here by independent recomputation only.
+
+VERDICT: CLEAR_FOR_LIVE_SPEND (P0: 0 | P1: 0 | P2: 2 | P3: 3)
+
+session_id: local-2762ca8a471f364ef3cd900016c44d463d8db6d03728e20fb3f47c7be5b1088b

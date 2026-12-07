@@ -687,8 +687,7 @@ class TestPostWatermarks(Base):
         msg = fx.reset(COORD)["injectSteps"][0]["systemMessage"]["systemMessage"]
         self.assertIn(">= 100000 B", msg)
         fx.post(COORD, "run_command", {"CommandLine": "python3 -I -B scripts/reanchor_receipt.py"}, 60_000)
-        msg = fx.reset(COORD)["injectSteps"][0]["systemMessage"]["systemMessage"]
-        self.assertIn("/compact", msg)
+        # Zero /compact nag policy: native AGY auto-compaction re-anchors via coordinator_crystal.md
         self.passed(fx.reset(COORD))
         self.assertEqual(fx.state_of(COORD)["code_bytes"], 19_000)
         self.assertEqual(fx.state_of(COORD)["sym_bytes"], 5_000)
@@ -758,6 +757,13 @@ class TestPythonPreflight(Base):
             self.passed(self.fx.cmd(WORKER, "\"$HOME/.venvs/aletheia-gpu/bin/python3\" -I -B -c 'import numpy; print(1)'"))
         self.passed(self.fx.cmd(WORKER, "/usr/bin/python3 -I -B -c 'import json; print(json.dumps({\"a\": 1}))'"))
 
+    def test_var_before_time_blocked_all_roles(self) -> None:
+        if not os.path.isfile("/usr/bin/time"):
+            self.denied(self.fx.cmd(WORKER, "CUDA_VISIBLE_DEVICES=\"\" time python3 -V"), "HYGIENE-PY")
+            self.denied(self.fx.cmd(COORD, "PYTHONDONTWRITEBYTECODE=1 time lake build"), "HYGIENE-PY")
+        self.passed(self.fx.cmd(WORKER, "time CUDA_VISIBLE_DEVICES=\"\" python3 -V"))
+        self.passed(self.fx.cmd(WORKER, "time env CUDA_VISIBLE_DEVICES=\"\" python3 -V"))
+
 
 class TestExtWorkerRun(unittest.TestCase):
     def setUp(self) -> None:
@@ -774,6 +780,8 @@ class TestExtWorkerRun(unittest.TestCase):
         fake.chmod(0o755)
         (self.d / "PROMPT_UI.md").write_text("Fix the panel layout.\n", encoding="utf-8")
         (self.d / "PROMPT_QUANT.md").write_text("Run int4 quantization sweeps on the inference kernels.\n", encoding="utf-8")
+        self.pool_dir = self.d / "pool_locks"
+        self.pool_dir.mkdir()
         self.env = dict(os.environ)
         self.env["PATH"] = f"{self.bin}{os.pathsep}{self.env.get('PATH', '')}"
 
@@ -781,7 +789,8 @@ class TestExtWorkerRun(unittest.TestCase):
         self.tmp.cleanup()
 
     def ewr(self, *args: str) -> subprocess.CompletedProcess:
-        return subprocess.run([sys.executable, "-I", "-B", str(SCRIPTS / "ext_worker_run.py"), *args],
+        extra = [] if "--pool-lock-dir" in args else ["--pool-lock-dir", str(self.pool_dir)]
+        return subprocess.run([sys.executable, "-I", "-B", str(SCRIPTS / "ext_worker_run.py"), *args, *extra],
                               capture_output=True, env=self.env, timeout=120, cwd=str(self.d))
 
     def bounded(self, text: str) -> None:
@@ -1034,6 +1043,46 @@ class TestExtWorkerRun(unittest.TestCase):
         self.assertIn('{"lines":5,"sum":28,"product":2310,"ro_ok":true}', out_ok)
         self.bounded(out_ok)
 
+    def test_ext_cli_poolboy_three_slot_cap(self) -> None:
+        sys.path.insert(0, str(SCRIPTS))
+        import host_resource_guard as hrg
+
+        pool_dir = self.d / "cap_locks"
+        slot_paths = hrg.pool_slot_paths("ext-cli", lock_dir=pool_dir)
+        fds: list[int] = []
+        try:
+            for sp in slot_paths:
+                fd, _meta = hrg._try_open_and_lock(sp, meta_extra={"pool": "ext-cli"})
+                self.assertIsNotNone(fd)
+                if fd is not None:
+                    fds.append(fd)
+            # 4th concurrent live call fails closed with rc=5 when --pool-wait 0
+            cp_full = self.ewr(
+                "--cli", "qwen", "--prompt", "PROMPT_UI.md", "--log", "full.log",
+                "--timeout", "60", "--pool-wait", "0", "--pool-lock-dir", str(pool_dir),
+            )
+            self.assertEqual(cp_full.returncode, 5, cp_full.stdout.decode() + cp_full.stderr.decode())
+            self.assertIn("EXT_CLI_POOL_FULL", cp_full.stdout.decode())
+            # --dry-run never contends on live pool slots
+            cp_dry = self.ewr(
+                "--cli", "qwen", "--prompt", "PROMPT_UI.md", "--log", "dry.log",
+                "--pool-wait", "0", "--pool-lock-dir", str(pool_dir), "--dry-run",
+            )
+            self.assertEqual(cp_dry.returncode, 0, cp_dry.stdout.decode())
+        finally:
+            if fds:
+                hrg._release_lock(fds.pop())
+        # Once 1 slot frees, execution succeeds cleanly
+        cp_after = self.ewr(
+            "--cli", "qwen", "--prompt", "PROMPT_UI.md", "--log", "after.log",
+            "--timeout", "60", "--pool-wait", "0", "--pool-lock-dir", str(pool_dir),
+        )
+        try:
+            self.assertEqual(cp_after.returncode, 0, cp_after.stdout.decode())
+        finally:
+            for fd in fds:
+                hrg._release_lock(fd)
+
 
 class TestReanchor(unittest.TestCase):
     def test_bounded_output(self) -> None:
@@ -1092,15 +1141,40 @@ class TestReanchor(unittest.TestCase):
             (exp / "cartography" / "COMPUTE_CREDITS.md").write_text(
                 "| Provider | Active Balance / Quota | Status | Expiry / Hard Deadline | Credential Path | Use |\n"
                 "|---|---|---|---|---|---|\n"
-                "| **Meta** | **`$100.00`** | `ACTIVE` | **`2026-12-09`** | env | meta |\n"
+                "| **Tier 0 (`$0` Free)** | **Free ZDR** | `ACTIVE` | `ongoing` | CLI | free |\n"
+                "| **Meta** | **`$100.00` remaining** *(of `$100.00`)* | `ACTIVE` | **`2026-12-09`** | env | meta |\n"
+                "| **Modal (`ahraz-arifuddin`)** | **`~$204.18` remaining** *(of `$212.00`)* | `ACTIVE` | `none` | toml | modal |\n"
                 "| **OpenRouter** | **`$15.00`** | `ACTIVE` | **`2027-01-02`** | file | or |\n",
                 encoding="utf-8",
             )
             c_alarm = rr.credits_line(exp, today=_dt.date(2026, 12, 3))
             self.assertIn("EXP<=7d: Meta $100 exp 2026-12-09 (6d)", c_alarm)
+            self.assertNotIn("Tier 0", c_alarm)
+            self.assertNotIn("**", c_alarm)
             self.assertNotIn("2027-01-02", c_alarm)
             c_far = rr.credits_line(exp, today=_dt.date(2026, 11, 20))
             self.assertIn("exp<=7d: none", c_far)
+
+            # Newer numbered spend sections override stale §1 table balances (ignoring pre-refill lines)
+            (exp / "cartography" / "COMPUTE_CREDITS.md").write_text(
+                "| Provider | Active Balance / Quota | Status | Expiry / Hard Deadline | Credential Path | Use |\n"
+                "|---|---|---|---|---|---|\n"
+                "| **Meta** | **`~$93.37` remaining** *(of `$100.00`)* | `ACTIVE` | **`2026-12-09`** | env | meta |\n"
+                "| **Modal (`ahraz-arifuddin`)** | **`~$204.18` remaining** | `ACTIVE` | `none` | toml | modal |\n\n"
+                "## 6. Wave-2\n"
+                "- Wave-2 Modal -> remaining Modal runway **`~$14.34`** *(pre-refill)*.\n"
+                "## 15. Modal Stage-0\n"
+                "- **Updated Remaining Modal Balance:** **`~$201.61`** actual est.\n"
+                "## 16. Meta Wave-2 P2b\n"
+                "- **Updated Remaining Meta Balance:** **`~$15.67`** actual est.\n",
+                encoding="utf-8",
+            )
+            c_upd = rr.credits_line(exp, today=_dt.date(2026, 12, 6))
+            self.assertIn("Meta=~$15.67", c_upd)
+            self.assertIn("Modal=~$201.61", c_upd)
+            self.assertIn("EXP<=7d: Meta ~$15.67 exp 2026-12-09 (3d)", c_upd)
+            self.assertNotIn("93.37", c_upd)
+            self.assertNotIn("14.34", c_upd)
 
             snip = rr._compact_cs_snippet({
                 "id": "CS-12",
@@ -1183,6 +1257,8 @@ class TestReanchor(unittest.TestCase):
         pcr = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(pcr)
         self.assertLess(len(pcr.REMINDER_TEXT.encode("utf-8")), 750)
+        self.assertLessEqual(len(pcr._CONTEXT_GUARD_TEXT.encode("utf-8")), 600)
+        self.assertLessEqual(len(pcr._CONTEXT_GUARD_TEXT.splitlines()), 3)
         cp = subprocess.run([sys.executable, "-I", "-B", str(SCRIPTS / "post_compaction_reanchor.py"), "--self-test"], capture_output=True, timeout=30)
         self.assertEqual(cp.returncode, 0, cp.stderr.decode())
         self.assertTrue(json.loads(cp.stdout.decode()).get("passed"))

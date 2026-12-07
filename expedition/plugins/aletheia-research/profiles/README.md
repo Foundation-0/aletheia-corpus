@@ -45,8 +45,9 @@ Universal role-profile library and deterministic brief compiler for the `alethei
 - `scout` — Read-only Turn-0 portal & `SOP-22` `U-1..U-5` / `SOP-23` excavator (`SOP-9/10/16/18/19/22/23`)
 - `shipper` — Build-in-Public PR-first org publisher, HF release (`SOP-13`), zero-drop `UPSTREAM_PR_QUEUE` (`SOP-23`) & `apros` gate (`SOP-11b/13/14/15/23/24`)
 - `probe` — First-principles domain experiment and formal proof builder
-- `kaizen-optimizer` — Autonomous rolling-window Kaizen self-optimizer (`SOP-21` / `CS-30`)
-- `kaizen-weaver` — Merged fresh-spawn `0`-context Recursive Kaizen + Cross-Pillar Convergence Weaver (`0 */3 * * *` `3h` cadence, `SOP-21` + `SOP-19`/`22`/`22b`/`16`/`23`)
+- `kaizen-core` — **Persistent Long-Lived Hyperspheric Recursive Kaizen & Epistemic Synthesizer** (`gemini-4-neon-xhigh`, `SOP-16/17/19/21/22/23`, Torus-Knot + `Caelis` $S^{d-1}$ loop, 5-slot Hot-Cache Mind Crystals `cartography/crystals/*.md`, `epistemic_health_check.py` `K-07..K-10` + `crystal_formula_check.py`; parks on `swarm_wait`, NEVER self-terminates)
+- `kaizen-optimizer` — Autonomous mechanical rolling-window Kaizen lint helper (`SOP-21` / `K-01..K-06`)
+- `kaizen-weaver` — Legacy stateless fallback alias superseded by persistent `kaizen-core` (`SOP-17`/`SOP-21`)
 
 ```bash
 python3 -I -B scripts/worker_profile_loader.py --list

@@ -1,0 +1,256 @@
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/sgq4_audit_runner.py
+│ @@ -0,0 +1,132 @@
+│ +#!/usr/bin/env python3
+│ +"""Read-only audit runner for EXP-SGQ4-V1B snapshot. Writes nothing into the study dir."""
+│ +from __future__ import annotations
+│ +
+│ +import hashlib
+│ +import json
+│ +import math
+│ +import sys
+│ +from fractions import Fraction
+│ +from pathlib import Path
+│ +
+│ +STUDY = Path("[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit")
+│ +sys.path.insert(0, str(STUDY))
+│ +
+│ +from sgq4_common import canonical_json_bytes, sha256_bytes, read_regular_bytes
+│ +
+│ +print("=== 1. PREREG amendment-003 SHA chain ===")
+│ +a3_path = STUDY / "PREREG_AMENDMENT_003_STAGE1B_SOP25.json"
+│ +a3 = json.loads(a3_path.read_text())
+│ +chain = {
+│ +    "parent_prereg_sha256": "prereg_sgq4_v1.json",
+│ +    "parent_amendment_001_sha256": "PREREG_AMENDMENT_001_STAGE0_WARM_RETRY.json",
+│ +    "parent_amendment_002_sha256": "PREREG_AMENDMENT_002_STAGE1.json",
+│ +    "dataset_summary_sha256": "data/dataset_summary.json",
+│ +    "stage1_baseline_findings_sha256": "FINDINGS_STAGE1.md",
+│ +    "stage1_baseline_lift_receipt_sha256": "artifacts/stage1_lift_receipt.json",
+│ +    "stage0_verified_rollouts_sha256": "artifacts/stage0_verified_pass8_rollouts.json",
+│ +}
+│ +for k, rel in chain.items():
+│ +    act = sha256_bytes(read_regular_bytes(STUDY / rel))
+│ +    print(f"  {k:40s} {'OK' if act == a3[k] else 'MISMATCH'}")
+│ +
+│ +ds = json.loads((STUDY / "data/dataset_summary.json").read_text())
+│ +ds_core = {k: v for k, v in ds.items() if k != "payload_sha256"}
+│ +print("  dataset_summary payload_sha256           ", "OK" if sha256_bytes(canonical_json_bytes(ds_core)) == ds["payload_sha256"] == a3["dataset_summary_payload_sha256"] else "MISMATCH")
+│ +ro = json.loads((STUDY / "artifacts/stage0_verified_pass8_rollouts.json").read_text())
+│ +ro_core = {k: v for k, v in ro.items() if k != "payload_sha256"}
+│ +print("  stage0 rollouts payload_sha256           ", "OK" if sha256_bytes(canonical_json_bytes(ro_core)) == ro["payload_sha256"] == a3["stage0_verified_rollouts_payload_sha256"] else "MISMATCH")
+│ +print("  amendment has explicit supersedes key    ", "supersedes_parent_kg_sgq4_3_for_stage2_grpo" in a3)
+│ +
+│ +print("\n=== 2. Exact-Q scale/zero-pad invariance THROUGH Ledoit-Wolf shrinkage (s=0.15) ===")
+│ +S = Fraction(15, 100)
+│ +
+│ +def mm(m1, m2):
+│ +    return [[sum((m1[i][k] * m2[k][j] for k in range(len(m2))), Fraction(0)) for j in range(len(m2[0]))] for i in range(len(m1))]
+│ +
+│ +def tr(m):
+│ +    return sum((m[i][i] for i in range(len(m))), Fraction(0))
+│ +
+│ +def shrink_exact(g, s=S):
+│ +    d = len(g)
+│ +    diag = [g[i][i] for i in range(d)]
+│ +    mx = max(diag)
+│ +    supp = [i for i in range(d) if diag[i] > mx * Fraction(1, 10**12)]
+│ +    d_supp = max(1, len(supp))
+│ +    mean_eig = tr(g) / Fraction(d_supp)
+│ +    out = [[(1 - s) * g[i][j] for j in range(d)] for i in range(d)]
+│ +    for i in supp:
+│ +        out[i][i] += s * mean_eig
+│ +    return out
+│ +
+│ +def normalize_exact(g):
+│ +    d = len(g)
+│ +    diag = [g[i][i] for i in range(d)]
+│ +    mx = max(diag)
+│ +    d_supp = max(1, sum(1 for x in diag if x > mx * Fraction(1, 10**12)))
+│ +    m = tr(g) / Fraction(d_supp)
+│ +    return [[g[i][j] / m for j in range(d)] for i in range(d)]
+│ +
+│ +def rdual(a, b, g, scale=Fraction(2), rank=2):
+│ +    gn = normalize_exact(shrink_exact(g))
+│ +    dw = [[scale * v for v in row] for row in mm(b, a)]
+│ +    return tr(mm(mm(dw, gn), [[dw[r][c] for r in range(len(dw))] for c in range(len(dw[0]))])) / Fraction(rank)
+│ +
+│ +x = [[Fraction(1, 2), Fraction(-1, 3), Fraction(2, 5)],
+│ +     [Fraction(3, 4), Fraction(1, 2), Fraction(-1, 4)],
+│ +     [Fraction(-2, 3), Fraction(4, 5), Fraction(1, 1)]]
+│ +g = mm([[x[r][c] for r in range(3)] for c in range(3)], x)
+│ … omitted 54 diff line(s) across 1 additional file(s)/section(s)
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/sgq4_audit_runner.py
+│ @@ -75,7 +75,7 @@
+│  x = [[Fraction(1, 2), Fraction(-1, 3), Fraction(2, 5)],
+│       [Fraction(3, 4), Fraction(1, 2), Fraction(-1, 4)],
+│       [Fraction(-2, 3), Fraction(4, 5), Fraction(1, 1)]]
+│ -g = mm([[x[r][c] for r in range(3)] for c in range(3)], x)
+│ +g = mm([[x[r][c] for r in range(3)] for c in range(3)], x)  # X^T X
+│  a = [[Fraction(1, 5), Fraction(-2, 7), Fraction(3, 4)], [Fraction(-1, 3), Fraction(1, 2), Fraction(2, 9)]]
+│  b = [[Fraction(2, 5), Fraction(-1, 4)], [Fraction(-3, 7), Fraction(1, 3)], [Fraction(1, 2), Fraction(2, 3)], [Fraction(-1, 6), Fraction(3, 5)]]
+│
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/sgq4_compile_check.py
+│ @@ -0,0 +1,18 @@
+│ +import py_compile, sys, importlib
+│ +from pathlib import Path
+│ +STUDY = Path("[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit")
+│ +sys.path.insert(0, str(STUDY))
+│ +for f in ["sgq4_common.py", "sgq4_dataset.py", "sgq4_lean_verifier.py", "modal_sgq4_stage01.py",
+│ +          "sgq4_stage1.py", "test_sgq4_stage0.py", "test_sgq4_stage1.py", "test_sgq4_stage1b_sop25.py"]:
+│ +    try:
+│ +        py_compile.compile(str(STUDY / f), doraise=True, cfile="/tmp/_pyc_audit.pyc")
+│ +        print(f"COMPILE OK   {f}")
+│ +    except Exception as exc:
+│ +        print(f"COMPILE FAIL {f}: {exc}")
+│ +for mod in ["test_sgq4_stage1", "test_sgq4_stage0"]:
+│ +    try:
+│ +        m = importlib.import_module(mod)
+│ +        fns = [n for n in dir(m) if n.startswith("run_") or n.startswith("test_")]
+│ +        print(f"IMPORT OK {mod}: {len(fns)} runnable entries")
+│ +    except Exception as exc:
+│ +        print(f"IMPORT FAIL {mod}: {type(exc).__name__}: {exc}")
+BLINDED PRE-SPEND AUDIT — EXP-SGQ4-V1B / PREREG-AMEND-003 (ROUND 2)
+Snapshot: [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit (read-only; nothing in the study dir was modified)
+
+=====================================================================
+1. FINDINGS
+=====================================================================
+
+P1-1  "Conservative" cost model understates settled Modal cost by 23–35%; the
+      $8.00 hard cap is not actually enforceable at the planned 5400 s.
+      modal_sgq4_stage01.py:82-83 (H200_RATE 4.54 / CONSERVATIVE 5.00 $/hr)
+      modal_sgq4_stage01.py:526-531 (worst_case = timeout/3600*5.00 must be <= hard_budget)
+      modal_sgq4_stage01.py:629-630 (ledger conservative_usd = billed_s*5.00/3600)
+      Evidence from the study's own sealed run (hash-bound via
+      PREREG_AMENDMENT_003_STAGE1B_SOP25.json:157):
+      FINDINGS_STAGE1.md:22 -> $5.339781 settled for 2,825.20 s GPU / 2,846.78 s wall;
+      artifacts/MODAL_SPEND_RECEIPT.json -> conservative_usd 3.9539 for billed_wall_s 2846.781.
+      Arithmetic (computed, not estimated): settled = $6.7526/hr wall ($6.8042/hr GPU);
+      understatement factor 1.3505x vs the receipt's conservative figure; cumulative
+      settled/ledger = 13.139440/10.3995 = 1.2635x.
+      Consequence: 5400 s x $6.7526/hr = $10.13 (26.6% above the pre-registered <=$8.00);
+      even a 4300 s run = $8.07. The guard passes the plan at $7.50, so the
+      "hard_budget_usd <= 8.0" check (modal:5038-5043, 5217-5222) bounds a modelled
+      number, not the bill. Likewise the amendment's "remaining $11.6005 Stage-1
+      headroom" is ~$6.97 in settled dollars (15.8778/1.2635 - 5.592331), not $11.60.
+      This is the one finding that can breach the authorised spend envelope; it must be
+      fixed (re-rate the guard/ledger to the observed all-in rate, or cut the timeout)
+      before any live H200 spend.
+
+P2-1  Worker KL guard is broader than the prereg: accepts reverse_kl / symmetric_kl.
+      sgq4_stage1.py:1398-1403  (in ("forward_kl","reverse_kl","symmetric_kl"))
+      Checklist item 2 requires active_kl_mode == "forward_kl" in BOTH functions.
+      execute_stage1_remote_h200 does pin it (sgq4_stage1.py:1800-1806); the training
+      worker does not. Unreachable through the normal flow (parent serialises
+      kl_pol into sub_cfg), but the stated two-layer invariant is not implemented.
+
+P2-2  Worker performs no PREREG_AMENDMENT_003 SHA-256 verification.
+      sgq4_stage1.py:1368-1409 (reads sub_cfg only; no amendment hash/fingerprint check)
+      The in-container bind exists only in the parent (sgq4_stage1.py:1775-1785,
+      ERR_PREREG_AMEND3_SHA_MISMATCH). Checklist item 2 ("unconditional ... inside the
+      container" for both functions) is therefore only half met; sub_cfg in /tmp is the
+      sole, unauthenticated input to the process that actually trains.
+
+P2-3  study_id is contradictory across the V1B chain, and the H4 gate hard-rejects a
+      truthfully-labelled V1B receipt.
+      PREREG_AMENDMENT_003_STAGE1B_SOP25.json:159 -> "EXP-SGQ4-V1B"
+      modal_sgq4_stage01.py:574 (H4 requires "EXP-SGQ4-V1"), :633 (spend receipt),
+      :5320 (dry-run plan), :2887 + :2941 (lift receipt and its verifier)
+      Verified empirically: artifacts/stage1b_dry_run_plan.json has
+      study_id = "EXP-SGQ4-V1" with stage1_variant = "stage1b_sop25".
+      Effect is fail-closed for H4 (a V1B-labelled receipt is refused) but forces the
+      operator to mislabel the clearance and seals V1B artifacts under the V1 identity;
+      Stage-2 gating cannot tell which variant produced a receipt from the document alone
+      (only checkpoint_sha256 binds it).
+
+P2-4  Sealed Stage-1 lift receipt can be overwritten by a resumed stage1_a3 run.
+      sgq4_stage1.py:1848-1862 (resume sets resumed_trained_adapter)
+      sgq4_stage1.py:1881-1886 (adapter guard skipped entirely when resumed_trained_adapter)
+      sgq4_stage1.py:2160 (writes /checkpoints/stage1_lift_receipt.json unconditionally)
+      The only guard on that file is the local artifacts copy's existence
+      (modal_sgq4_stage01.py:5013-5018, and only when remote_executor is None).
+      Deleting artifacts/stage1_lift_receipt.json re-enables a path that regenerates the
+      sealed receipt on the volume (sha b3423ad719d9... per amendment:158) with no check.
+      The adapter half of checklist item 1 is correctly enforced; the receipt half is not.
+
+P2-5  Router-gate wrapper re-implements the base router forward, honouring only
+      top_k and norm_topk_prob.
+      modal_sgq4_stage01.py:3655-3677 (F.linear + softmax + topk; no base() call when
+      lora_enabled=True; no group-limited top-k, routed scaling, bias, or aux-loss path)
+      The lora_enabled=False path is a clean dispatch to self.base (3656-3657), so the KL
+      base policy is exact. But for the enabled path, any additional routing semantics in
+      the trust_remote_code Qwen4MoeTextTopKRouter are silently discarded during training.
+      The mock used by the suite models only simple top-k (test_sgq4_stage1.py:106-122), so
+      this cannot be caught by T1B_02. Confined to training dynamics (eval runs vLLM on the
+      merged safetensors, sgq4_stage1.py:938-1024, so merged gate weights use the real router).
+
+P3-1  PREREG_AMENDMENT_003 has no machine-readable
+      supersedes_parent_kg_sgq4_3_for_stage2_grpo key (only the prose at :97);
+      evaluate_stage1b_kill_gates emits it (sgq4_stage1.py:203). Verified by key scan.
+P3-2  The stage1_a3 sealed-overwrite guard is conditional on remote_executor is None
+      (modal_sgq4_stage01.py:5013); the production CLI passes None, but the guard is not
+      unconditional as claimed.
+P3-3  Test-coverage gaps: live-path ERR_STAGE1B_BUDGET_CAP is never exercised
+      (test_sgq4_stage1b_sop25.py:615-630 covers dry-run only); the CLI
+      ERR_STAGE1_VARIANT_REQUIRED path is untested; verify_h4_clearance_receipt is imported
+      (test:57) but never invoked, so the amendment-003 bind (:598-603) is unexercised;
+      T1B_01 tests rescaling only through normalize, not through shrinkage (test:197-233).
+P3-4  KG-1B-1 accepts any positive KL: kl=1e-12 passes (sgq4_stage1.py:179, confirmed by
+      boundary run). "Mechanism active" is satisfiable by numerical dust.
+P3-5  a0_base_pass8_pp silently defaults to 58.0 when not supplied (sgq4_stage1.py:192),
+      contradicting the zero-silent-fallback rule; unreachable in the live path
+      (modal call supplies the paired vector at sgq4_stage1.py:2177-2183).
+P3-6  Worker filename defaults fall back to legacy Stage-1 names
+      (sgq4_stage1.py:1381-1382) and are not require_ok-pinned for stage1b; only
+      lora_dirname is pinned (:1385-1389). Parent always supplies them.
+P3-7  SHA256SUMS is stale: it omits PREREG_AMENDMENT_003, test_sgq4_stage1b_sop25.py and all
+      stage1b_* artifacts, and both audited modules now fail it
+      (modal_sgq4_stage01.py, sgq4_stage1.py). The snapshot manifest cannot attest the
+      bytes reviewed; the chain was re-verified independently instead (below).
+
+=====================================================================
+2. VERIFIED CLEAN (positive evidence)
+=====================================================================
+- SHA-256 chain: all 7 embedded hashes in the amendment match on disk (parent prereg, AMEND-001,
+  AMEND-002, dataset_summary, FINDINGS_STAGE1, stage1_lift_receipt, stage0 rollouts); both
+  payload hashes (dataset_summary, stage0 rollouts) recompute exactly and match the amendment.
+  Amendment file sha256 = 7b4109f582740cb38c834b298ba21eb556800076218b607429a6b086a2612f72.
+- Exact-Q invariance THROUGH Ledoit-Wolf s=0.15 (independent Fraction implementation):
+  G->(37/5)G equal = True; input zero-pad equal = True; input isotropic-pad equal = True.
+- KG-1B-1/2/3 boundary run: kl 0.0 fail, 1e-12 pass, 10.0 pass, 10.0001 fail;
+  g_pen 0.0049 fail, 0.005 pass, 0.5 pass, 0.5001 fail; dynamic a0 (60 vs 59.5) fails KG-3;
+  Stage-1 baseline (50.51 %, 198) fails KG-2; NaN KL fails.
+- Ran the torch-free suite: T1B_03, T1B_04 (267/574/15/96/15.625 and 198/655/50/99/50.51
+  reproduced exactly), T1B_05 all PASS. T1B_01/T1B_02 could NOT be executed here — torch is
+  not installed in this environment (ModuleNotFoundError). That is a stated limitation, not a
+  pass: the bit-exact router toggle and shrunk zero-pad PyTorch assertions are code-read only.
+- CLI live path: omitted --stage1-variant on stage1_sft --execute-live -> ERR_STAGE1_VARIANT_REQUIRED,
+  RC=2; --stage1-variant stage1_a3 -> ERR_STAGE1_SEALED_OVERWRITE, RC=2; --stage1-variant
+  stage1b_sop25 proceeds to H4 verification and stops (nothing deployed).
+- stage1b write isolation: adapter + meta in /checkpoints/stage1b_sop25_lora (sgq4_stage1.py:1766,
+  1624-1658), stage1b_train_result / stage1b_nvml_* / stage1b_eval_checkpoint /
+  stage1b_lift_receipt / stage1b_verified_test_proofs (sgq4_stage1.py:75-80, 2110, 2123, 2211),
+  MODAL_SPEND_RECEIPT_STAGE1B.json (modal:5049-5054), artifacts stage1b_* only (modal:5160-5180).
+- Final-adapter telemetry: dual_gram_penalty_last and all three KL values are recomputed after the
+  best-val restore on both paths (modal:4160-4218); KG-1B-1 requires 0.0 < kl <= 10.0 (:179).
+- Budget arithmetic (as modelled): 4.2773 + 8.0 = 12.2773 <= 15.8778 effective Stage-1 cap;
+  10.3995 + 8.0 <= 107.0; 5400 s worst case $7.50; Stage-0 overrun 6.1222-4.0 = 2.1222 and
+  18.0-2.1222 = 15.8778 matches the amendment. The arithmetic is internally consistent — the
+  problem is the rate constant (P1-1), not the addition.
+
+=====================================================================
+3. COUNTS
+=====================================================================
+P0: 0 | P1: 1 | P2: 5 | P3: 7
+
+=====================================================================
+4. VERDICT
+=====================================================================
+VERDICT: HOLD
+
+Reason: one P1 (cost model vs settled rate) can breach the pre-registered <= $8.00 cap by ~27%
+on a full-length run, so CLEAR_FOR_LIVE_SPEND is not available. Secondary blockers to clear before
+re-audit: P2-1/P2-2 (worker guards), P2-3 (study_id/H4 contradiction), P2-4 (resumable sealed
+lift receipt), P2-5 (router reimplementation), plus regenerating SHA256SUMS for this snapshot.
+
+session_id: local-df3bc4c99fbe9322406e67201552cdffa84d24e60557f0961e5bec36de6b4de5

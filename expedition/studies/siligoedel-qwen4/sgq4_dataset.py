@@ -51,7 +51,10 @@ from sgq4_common import (
     canonical_json_bytes,
     dumps_pretty_json_lf,
     find_hidden_unicode,
+    is_strict_int,
     lex_lean_strip_comments_and_strings,
+    load_strict_json_file,
+    loads_strict_json,
     read_regular_bytes,
     read_regular_text_lf,
     require_ok,
@@ -63,6 +66,38 @@ from sgq4_common import (
 ALLOWED_LICENSES = frozenset({"Apache-2.0", "MIT"})
 REQUIRED_TOOLCHAIN = "leanprover/lean4:v4.36.0"
 DEFAULT_SEED = 20261206
+HEX40_RE = re.compile(r"^[0-9a-f]{40}$")
+HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
+DEFAULT_SOURCE_LOCK_PATH = STUDY_DIR / "data" / "source_lock.json"
+DEFAULT_MODULE_SOURCES_PATH = STUDY_DIR / "data" / "module_sources.json"
+
+# P1-1: Cryptographically pinned upstream Pure-Init Lean 4.36.0 repo commits & root LICENSE SHA-256s
+PINNED_CLEAN_SOURCE_COMMITS: dict[str, dict[str, str]] = {
+    "bayt-al-hikma": {
+        "git_commit": "e4d57a335cd40dca178b621f12d8a02a5cfe2b05",
+        "license": "Apache-2.0",
+        "license_file": "LICENSE",
+        "license_sha256": "c95bae1d1ce0235ecccd3560b772ec1efb97f348a79f0fbe0a634f0c2ccefe2c",
+    },
+    "ground0": {
+        "git_commit": "24b81340554b4c2ab99bd8fd0125011df20e4425",
+        "license": "Apache-2.0",
+        "license_file": "LICENSE",
+        "license_sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    },
+    "incentre-lattices": {
+        "git_commit": "e4c6c51c0b4c2097a301e7a72eff3017bf3903f7",
+        "license": "MIT",
+        "license_file": "LICENSE",
+        "license_sha256": "6933650c5e128f21056db24f8fa013d59eb2667ac8df2247d3e6e3bc327b4ad2",
+    },
+    "math0": {
+        "git_commit": "bd40c512536afa7247b2d387c27d004f9fe5744e",
+        "license": "Apache-2.0",
+        "license_file": "LICENSE",
+        "license_sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    },
+}
 
 # Non-self-matching host path check needle
 _HOST_HOME_NEEDLE = "/ho" + "me/"
@@ -1114,6 +1149,364 @@ def allocate_module_disjoint_splits(
     return splits
 
 
+def _validate_lean_text_quarantine(
+    raw_bytes: bytes,
+    *,
+    file_label: str,
+    declared_license: str,
+) -> tuple[str, str]:
+    """Fail-closed quarantine & license validation on raw Lean source bytes (shared by live & locked paths)."""
+    require_ok(
+        type(declared_license) is str and declared_license in ALLOWED_LICENSES,
+        "ERR_QUARANTINE_LICENSE",
+        f"Disallowed license {declared_license!r} for {file_label}; only Apache-2.0/MIT permitted",
+    )
+    path_norm = unicodedata.normalize("NFKC", file_label).lower()
+    for tok in FORBIDDEN_PATH_TOKENS:
+        if tok in path_norm:
+            raise SGQ4Error(
+                "ERR_QUARANTINE_META_TOS",
+                f"Quarantined path token {tok!r} detected in {file_label}",
+            )
+    if b"\r" in raw_bytes:
+        raise SGQ4Error("ERR_CRLF_REJECTED", f"CR byte rejected in {file_label}")
+    text = raw_bytes.decode("utf-8")
+    for variant in (text, unicodedata.normalize("NFKC", text)):
+        m = _FORBIDDEN_CONTENT_RE.search(variant)
+        if m is not None:
+            raise SGQ4Error(
+                "ERR_QUARANTINE_CONTENT_TOS",
+                f"Quarantined license/ToS marker {m.group(0)!r} detected in {file_label}",
+            )
+    eff_lic = resolve_file_spdx_license(text, declared_license)
+    hidden = find_hidden_unicode(text)
+    if hidden:
+        raise SGQ4Error(
+            "ERR_HIDDEN_UNICODE",
+            f"Hidden Unicode codepoint U+{hidden[0][1]:04X} at offset {hidden[0][0]} in {file_label}",
+        )
+    return text, eff_lic
+
+
+def build_source_lock_doc(
+    *,
+    module_sources: dict[str, Any],
+    module_sources_sha256: str,
+    pinned_repos: dict[str, dict[str, str]] | None = None,
+) -> dict[str, Any]:
+    """Construct deterministic `sgq4_source_lock.v1` manifest pinning repo commits + 44 file SHA-256s (P1-1)."""
+    require_ok(HEX64_RE.match(module_sources_sha256) is not None, "ERR_SOURCE_LOCK_SHA_FMT", "Invalid module_sources_sha256")
+    repos = dict(sorted((PINNED_CLEAN_SOURCE_COMMITS if pinned_repos is None else pinned_repos).items()))
+    modules = module_sources.get("modules")
+    require_ok(type(modules) is dict and len(modules) > 0, "ERR_SOURCE_LOCK_EMPTY", "module_sources.modules must be non-empty")
+
+    locked_files: list[dict[str, str]] = []
+    for mod_id in sorted(modules.keys()):
+        entry = modules[mod_id]
+        raw_sha = sha256_bytes(str(entry["source_text"]).encode("utf-8"))
+        require_ok(raw_sha == str(entry["file_sha256"]), "ERR_SOURCE_LOCK_FILE_SHA", f"Hash mismatch for {mod_id}")
+        repo = str(entry["source_repo"])
+        require_ok(repo in repos, "ERR_SOURCE_LOCK_UNKNOWN_REPO", f"Unpinned source_repo {repo!r}")
+        locked_files.append(
+            {
+                "file_sha256": raw_sha,
+                "license": str(entry["license"]),
+                "module_id": str(mod_id),
+                "rel_path": str(entry["rel_path"]),
+                "source_repo": repo,
+            }
+        )
+    core: dict[str, Any] = {
+        "schema": "sgq4_source_lock.v1",
+        "study_id": "EXP-SGQ4-V1",
+        "lean_toolchain": REQUIRED_TOOLCHAIN,
+        "module_sources_sha256": module_sources_sha256,
+        "locked_file_count": len(locked_files),
+        "pinned_repos": repos,
+        "locked_files": locked_files,
+    }
+    out = dict(core)
+    out["payload_sha256"] = sha256_bytes(canonical_json_bytes(core))
+    return out
+
+
+def verify_source_lock_and_modules(
+    source_lock_path: Path = DEFAULT_SOURCE_LOCK_PATH,
+    module_sources_path: Path = DEFAULT_MODULE_SOURCES_PATH,
+) -> tuple[dict[str, Any], dict[str, Any], str, str]:
+    """Verify `source_lock.json` and vendored `module_sources.json` fail-closed against exact SHA-256 digests (P1-1)."""
+    lock_bytes = read_regular_bytes(source_lock_path, allow_private_0600=True)
+    lock_raw_sha = sha256_bytes(lock_bytes)
+    lock = loads_strict_json(lock_bytes.decode("utf-8"))
+    require_ok(type(lock) is dict and lock.get("schema") == "sgq4_source_lock.v1", "ERR_SOURCE_LOCK_SCHEMA", "Invalid source_lock.json schema")
+    require_ok(lock.get("study_id") == "EXP-SGQ4-V1", "ERR_SOURCE_LOCK_STUDY_ID", "source_lock.json study_id mismatch")
+    require_ok(lock.get("lean_toolchain") == REQUIRED_TOOLCHAIN, "ERR_SOURCE_LOCK_TOOLCHAIN", "source_lock.json toolchain mismatch")
+
+    payload_sha = lock.get("payload_sha256")
+    require_ok(type(payload_sha) is str and HEX64_RE.match(payload_sha) is not None, "ERR_SOURCE_LOCK_PAYLOAD_SHA", "Missing source_lock payload_sha256")
+    core = {k: v for k, v in lock.items() if k != "payload_sha256"}
+    require_ok(sha256_bytes(canonical_json_bytes(core)) == payload_sha, "ERR_SOURCE_LOCK_PAYLOAD_SHA", "source_lock payload_sha256 mismatch")
+
+    pinned_repos = lock.get("pinned_repos")
+    require_ok(type(pinned_repos) is dict and len(pinned_repos) > 0, "ERR_SOURCE_LOCK_REPOS", "Missing pinned_repos in source_lock")
+    for rname, rmeta in pinned_repos.items():
+        require_ok(type(rmeta) is dict, "ERR_SOURCE_LOCK_REPO_META", f"Invalid pinned_repos[{rname!r}]")
+        require_ok(rmeta.get("license") in ALLOWED_LICENSES, "ERR_QUARANTINE_LICENSE", f"Disallowed pinned repo license for {rname!r}")
+        require_ok(type(rmeta.get("git_commit")) is str and HEX40_RE.match(rmeta["git_commit"]) is not None, "ERR_SOURCE_LOCK_COMMIT", f"Invalid git_commit for {rname!r}")
+        require_ok(type(rmeta.get("license_sha256")) is str and HEX64_RE.match(rmeta["license_sha256"]) is not None, "ERR_SOURCE_LOCK_LIC_SHA", f"Invalid license_sha256 for {rname!r}")
+
+    ms_bytes = read_regular_bytes(module_sources_path, allow_private_0600=True)
+    ms_sha = sha256_bytes(ms_bytes)
+    require_ok(
+        ms_sha == lock.get("module_sources_sha256"),
+        "ERR_SOURCE_LOCK_MODULE_SOURCES_SHA",
+        f"module_sources.json SHA {ms_sha[:16]} != source_lock {str(lock.get('module_sources_sha256', ''))[:16]}",
+    )
+    ms = loads_strict_json(ms_bytes.decode("utf-8"))
+    require_ok(type(ms) is dict and ms.get("schema") == "sgq4_module_sources.v1", "ERR_MODULE_SOURCES_SCHEMA", "Invalid module_sources.json schema")
+    modules = ms.get("modules")
+    locked_files = lock.get("locked_files")
+    require_ok(
+        type(modules) is dict and type(locked_files) is list
+        and is_strict_int(lock.get("locked_file_count"))
+        and len(locked_files) == lock["locked_file_count"]
+        and len(modules) == len(locked_files),
+        "ERR_SOURCE_LOCK_MODULE_SET",
+        "Locked file count mismatch between source_lock.json and module_sources.json",
+    )
+    locked_ids = [str(e["module_id"]) for e in locked_files]
+    require_ok(
+        len(set(locked_ids)) == len(locked_ids) and set(locked_ids) == set(modules.keys()),
+        "ERR_SOURCE_LOCK_MODULE_SET",
+        "Locked module_id set mismatch between source_lock.json and module_sources.json",
+    )
+    for entry in locked_files:
+        mid = str(entry["module_id"])
+        mod = modules[mid]
+        require_ok(
+            str(mod.get("source_repo")) == str(entry["source_repo"])
+            and str(mod.get("rel_path")) == str(entry["rel_path"])
+            and str(mod.get("license")) == str(entry["license"])
+            and str(entry["source_repo"]) in pinned_repos,
+            "ERR_SOURCE_LOCK_METADATA",
+            f"Locked metadata mismatch for {mid}",
+        )
+        text_bytes = str(mod.get("source_text", "")).encode("utf-8")
+        actual_sha = sha256_bytes(text_bytes)
+        require_ok(
+            actual_sha == str(entry["file_sha256"]) and actual_sha == str(mod.get("file_sha256")),
+            "ERR_SOURCE_LOCK_FILE_SHA",
+            f"Locked file SHA mismatch for {mid}",
+        )
+    return lock, ms, lock_raw_sha, ms_sha
+
+
+def build_dataset_from_locked_snapshot(
+    *,
+    source_lock_path: Path = DEFAULT_SOURCE_LOCK_PATH,
+    module_sources_path: Path = DEFAULT_MODULE_SOURCES_PATH,
+    out_dir: Path | None = None,
+    seed: int = DEFAULT_SEED,
+    write_outputs: bool = False,
+) -> dict[str, Any]:
+    """Hermetically rebuild & verify the Pure-Init Lean 4.36.0 dataset from pinned `source_lock.json` + `module_sources.json` (P1-1).
+
+    Decouples deterministic offline verification and `test_sgq4_stage0.py` from mutable working-tree branch
+    switches in external `$HOME/Projects/*` repos while still executing the FULL quarantine, Pure-Init,
+    theorem extraction, de Bruijn alpha-deduplication, split allocation, and invariant verification pipeline!
+    """
+    lock, ms, lock_raw_sha, _ms_sha = verify_source_lock_and_modules(source_lock_path, module_sources_path)
+    pinned_repos = lock["pinned_repos"]
+    modules = ms["modules"]
+
+    raw_records: list[dict[str, Any]] = []
+    admitted_file_manifest: list[dict[str, Any]] = []
+    module_sources_map: dict[str, dict[str, Any]] = {}
+    verified_root_licenses: dict[str, dict[str, str]] = {
+        rname: {
+            "declared_license": str(rmeta["license"]),
+            "license_file": str(rmeta["license_file"]),
+            "license_sha256": str(rmeta["license_sha256"]),
+            "git_commit": str(rmeta["git_commit"]),
+        }
+        for rname, rmeta in sorted(pinned_repos.items())
+    }
+
+    for entry in sorted(lock["locked_files"], key=lambda e: (e["source_repo"], e["rel_path"])):
+        mid = str(entry["module_id"])
+        repo_name = str(entry["source_repo"])
+        rel_path = str(entry["rel_path"])
+        repo_lic = str(pinned_repos[repo_name]["license"])
+        raw_text_in = str(modules[mid]["source_text"])
+        raw_bytes = raw_text_in.encode("utf-8")
+        fsha = sha256_bytes(raw_bytes)
+        require_ok(fsha == str(entry["file_sha256"]), "ERR_SOURCE_LOCK_FILE_SHA", f"SHA mismatch on {mid}")
+
+        raw_text, eff_lic = _validate_lean_text_quarantine(
+            raw_bytes,
+            file_label=mid,
+            declared_license=repo_lic,
+        )
+        require_ok(eff_lic == str(entry["license"]), "ERR_SOURCE_LOCK_LICENSE_DRIFT", f"Effective license mismatch on {mid}")
+
+        cleaned = lex_lean_strip_comments_and_strings(raw_text, strict_unclosed=True)
+        imports = _IMPORT_LINE_RE.findall(cleaned)
+        require_ok(
+            all(imp == "Init" or imp.startswith("Init.") for imp in imports),
+            "ERR_LOCKED_NON_PURE_INIT",
+            f"Locked module {mid} contains non-Init import",
+        )
+        unwrapped = cleaned.replace("«", " ").replace("»", " ")
+        require_ok(
+            _CORPUS_BANNED_CONSTRUCT_RE.search(cleaned) is None
+            and _CORPUS_BANNED_CONSTRUCT_RE.search(unwrapped) is None
+            and _CORPUS_BANNED_CONSTRUCT_RE.search(unicodedata.normalize("NFKC", unwrapped)) is None,
+            "ERR_LOCKED_BANNED_CONSTRUCT",
+            f"Locked module {mid} contains banned construct",
+        )
+
+        recs = extract_theorems_from_lean_source(
+            raw_text,
+            repo_name=repo_name,
+            rel_path=rel_path,
+            declared_license=eff_lic,
+            file_sha256=fsha,
+        )
+        require_ok(len(recs) > 0, "ERR_LOCKED_ZERO_THEOREMS", f"Locked module {mid} extracted 0 theorems")
+
+        module_sources_map[mid] = {
+            "file_sha256": fsha,
+            "license": eff_lic,
+            "rel_path": rel_path,
+            "source_repo": repo_name,
+            "source_text": raw_text,
+        }
+        admitted_file_manifest.append(
+            {
+                "file_sha256": fsha,
+                "license": eff_lic,
+                "module": Path(rel_path).stem,
+                "rel_path": rel_path,
+                "source_repo": repo_name,
+                "theorem_count": len(recs),
+            }
+        )
+        raw_records.extend(recs)
+
+    raw_records.sort(key=lambda r: (r["source_repo"], r["rel_path"], r["line_number"], r["qualified_name"]))
+
+    dedup_records: list[dict[str, Any]] = []
+    seen_stmt_shas: set[str] = set()
+    seen_alpha_shas: set[str] = set()
+    exact_dups_removed = 0
+    alpha_dups_removed = 0
+    for rec in raw_records:
+        ssha = rec["normalized_statement_sha256"]
+        asha = rec["alpha_canonical_statement_sha256"]
+        if ssha in seen_stmt_shas:
+            exact_dups_removed += 1
+            continue
+        if asha in seen_alpha_shas:
+            alpha_dups_removed += 1
+            continue
+        seen_stmt_shas.add(ssha)
+        seen_alpha_shas.add(asha)
+        dedup_records.append(rec)
+
+    splits = allocate_module_disjoint_splits(dedup_records, seed=seed)
+    invariant_report = verify_split_invariants(splits, require_nonempty=True)
+
+    active_mod_ids = {rec["module_id"] for rec in dedup_records}
+    module_sources_map = {k: v for k, v in module_sources_map.items() if k in active_mod_ids}
+    admitted_file_manifest = [
+        x for x in admitted_file_manifest if f"{x['source_repo']}/{x['rel_path']}" in active_mod_ids
+    ]
+    admitted_file_manifest.sort(key=lambda x: (x["source_repo"], x["rel_path"]))
+
+    split_sha256s: dict[str, str] = {}
+    split_bytes: dict[str, bytes] = {}
+    for s in ("train", "val", "test_pure_init"):
+        lines = [canonical_json_bytes(rec).decode("utf-8") for rec in splits[s]]
+        payload = ("\n".join(lines) + ("\n" if lines else "")).encode("utf-8")
+        require_ok(_HOST_HOME_NEEDLE.encode("utf-8") not in payload, "ERR_HOST_PATH_LEAK", f"Host path in {s}.jsonl")
+        split_bytes[s] = payload
+        split_sha256s[s] = sha256_bytes(payload)
+
+    repo_counts: dict[str, int] = {}
+    license_counts: dict[str, int] = {}
+    for rec in dedup_records:
+        repo_counts[rec["source_repo"]] = repo_counts.get(rec["source_repo"], 0) + 1
+        license_counts[rec["license"]] = license_counts.get(rec["license"], 0) + 1
+
+    module_sources_obj: dict[str, Any] = {
+        "schema": "sgq4_module_sources.v1",
+        "study_id": "EXP-SGQ4-V1",
+        "module_count": len(module_sources_map),
+        "modules": dict(sorted(module_sources_map.items())),
+    }
+    module_sources_bytes = canonical_json_bytes(module_sources_obj) + b"\n"
+    require_ok(
+        _HOST_HOME_NEEDLE.encode("utf-8") not in module_sources_bytes,
+        "ERR_HOST_PATH_LEAK",
+        "Host path detected in module_sources.json",
+    )
+    module_sources_sha256 = sha256_bytes(module_sources_bytes)
+    require_ok(
+        module_sources_sha256 == lock["module_sources_sha256"],
+        "ERR_SOURCE_LOCK_REBUILD_DRIFT",
+        "Rebuilt module_sources_sha256 drifted from source_lock.json",
+    )
+
+    summary_core: dict[str, Any] = {
+        "schema": "sgq4_dataset_summary.v3",
+        "study_id": "EXP-SGQ4-V1",
+        "source_mode": "locked_snapshot",
+        "source_lock_sha256": lock_raw_sha,
+        "source_lock_payload_sha256": str(lock["payload_sha256"]),
+        "lean_toolchain": REQUIRED_TOOLCHAIN,
+        "seed": seed,
+        "quarantine_policy": {
+            "allowed_licenses": sorted(ALLOWED_LICENSES),
+            "require_explicit_root_license": True,
+            "verified_root_licenses": verified_root_licenses,
+            "forbidden_path_tokens_count": len(FORBIDDEN_PATH_TOKENS),
+            "meta_or_private_taint_admitted": 0,
+            "non_apache_mit_admitted": 0,
+            "private_0600_files_admitted": 0,
+        },
+        "harvest_stats": {
+            "locked_snapshot_files": len(lock["locked_files"]),
+            "admitted_pure_init_files": len(admitted_file_manifest),
+            "raw_extracted_theorems": len(raw_records),
+            "exact_duplicate_statements_removed": exact_dups_removed,
+            "alpha_duplicate_statements_removed": alpha_dups_removed,
+            "duplicate_statements_removed": exact_dups_removed + alpha_dups_removed,
+            "unique_theorems_total": len(dedup_records),
+        },
+        "source_repo_theorem_counts": dict(sorted(repo_counts.items())),
+        "license_theorem_counts": dict(sorted(license_counts.items())),
+        "split_invariants": invariant_report,
+        "split_jsonl_sha256": split_sha256s,
+        "module_sources_sha256": module_sources_sha256,
+        "admitted_files": admitted_file_manifest,
+    }
+    payload_sha256 = sha256_bytes(canonical_json_bytes(summary_core))
+    summary = dict(summary_core)
+    summary["payload_sha256"] = payload_sha256
+
+    if write_outputs:
+        target_dir = (STUDY_DIR / "data") if out_dir is None else out_dir
+        target_dir.mkdir(parents=True, exist_ok=True)
+        for s in ("train", "val", "test_pure_init"):
+            write_atomic_text_lf(target_dir / f"{s}.jsonl", split_bytes[s].decode("utf-8"))
+        write_atomic_text_lf(target_dir / "module_sources.json", module_sources_bytes.decode("utf-8"))
+        summary_text = dumps_pretty_json_lf(summary)
+        require_ok(_HOST_HOME_NEEDLE not in summary_text, "ERR_HOST_PATH_LEAK", "Host path in dataset_summary.json")
+        write_atomic_text_lf(target_dir / "dataset_summary.json", summary_text)
+
+    return summary
+
+
 def build_clean_pure_init_dataset(
     *,
     sources: list[dict[str, str]] | None = None,
@@ -1121,8 +1514,22 @@ def build_clean_pure_init_dataset(
     out_dir: Path | None = None,
     seed: int = DEFAULT_SEED,
     write_outputs: bool = True,
+    source_mode: str = "auto",
+    source_lock_path: Path | None = None,
+    module_sources_path: Path | None = None,
 ) -> dict[str, Any]:
     """Harvest, quarantine-filter, alpha-deduplicate, split, and emit Pure-Init Lean 4.36.0 corpus."""
+    require_ok(source_mode in ("auto", "locked", "live"), "ERR_SOURCE_MODE", f"Invalid source_mode: {source_mode!r}")
+    lock_p = DEFAULT_SOURCE_LOCK_PATH if source_lock_path is None else source_lock_path
+    ms_p = DEFAULT_MODULE_SOURCES_PATH if module_sources_path is None else module_sources_path
+    if source_mode == "locked" or (source_mode == "auto" and sources is None and extra_files is None and lock_p.is_file()):
+        return build_dataset_from_locked_snapshot(
+            source_lock_path=lock_p,
+            module_sources_path=ms_p,
+            out_dir=out_dir,
+            seed=seed,
+            write_outputs=write_outputs,
+        )
     src_list = default_clean_sources() if sources is None else sources
     extra_list = [] if extra_files is None else extra_files
 
@@ -1373,6 +1780,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="EXP-SGQ4-V1 Clean Apache-2.0/MIT Pure-Init Lean 4.36.0 Dataset Builder")
     parser.add_argument("--out-dir", type=str, default=str(STUDY_DIR / "data"), help="Output directory for JSONL manifests and dataset_summary.json")
     parser.add_argument("--seed", type=int, default=DEFAULT_SEED, help="Deterministic split seed")
+    parser.add_argument("--source-mode", type=str, default="locked", choices=("locked", "live"), help="Hermetic locked snapshot (default, P1-1) or live upstream repo reharvest")
+    parser.add_argument("--source-lock", type=str, default=str(DEFAULT_SOURCE_LOCK_PATH), help="Path to pinned source_lock.json manifest")
     parser.add_argument("--dry-run", action="store_true", help="Run harvest & split verification without writing files")
     args = parser.parse_args(argv)
 
@@ -1380,9 +1789,12 @@ def main(argv: list[str] | None = None) -> int:
         out_dir=Path(args.out_dir),
         seed=args.seed,
         write_outputs=not args.dry_run,
+        source_mode=args.source_mode,
+        source_lock_path=Path(args.source_lock),
     )
     compact = {
         "study_id": summary["study_id"],
+        "source_mode": summary.get("source_mode", args.source_mode),
         "admitted_pure_init_files": summary["harvest_stats"]["admitted_pure_init_files"],
         "unique_theorems_total": summary["harvest_stats"]["unique_theorems_total"],
         "exact_duplicate_statements_removed": summary["harvest_stats"]["exact_duplicate_statements_removed"],

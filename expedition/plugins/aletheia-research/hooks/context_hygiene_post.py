@@ -147,11 +147,7 @@ def _pings(st: dict[str, Any], policy: dict[str, Any]) -> list[str]:
     frac = float(wm["turn_warn_fraction"])
     out: list[str] = []
     sb = int(st["session_bytes"])
-    if sb >= int(wm["session_compact_bytes"]) and st["pinged_s_compact_epoch"] != st["session_epoch"]:
-        st["pinged_s_compact_epoch"] = st["session_epoch"]
-        st["pinged_s_warn_epoch"] = st["session_epoch"]
-        out.append(f"session tool output {sb} B >= {wm['session_compact_bytes']} B since last compaction: run /compact at the next natural pause")
-    elif sb >= int(wm["session_warn_bytes"]) and st["pinged_s_warn_epoch"] != st["session_epoch"]:
+    if sb >= int(wm["session_warn_bytes"]) and st["pinged_s_warn_epoch"] != st["session_epoch"]:
         st["pinged_s_warn_epoch"] = st["session_epoch"]
         out.append(f"session tool output {sb} B >= {wm['session_warn_bytes']} B since last compaction: delegate remaining excavation")
     cb = int(st.get("code_bytes", 0))

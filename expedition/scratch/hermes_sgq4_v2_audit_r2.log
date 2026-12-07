@@ -1,0 +1,66 @@
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/probe_payload.py
+│ @@ -0,0 +1,7 @@
+│ +import json, hashlib
+│ +p = "[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2_rlvr_audit/artifacts/stage0_verified_pass8_rollouts.json"
+│ +doc = json.load(open(p, encoding="utf-8"))
+│ +rec = doc.pop("payload_sha256")
+│ +b = json.dumps(doc, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False).encode()
+│ +print("recorded", rec)
+│ +print("computed", hashlib.sha256(b).hexdigest())
+AUDIT REPORT — EXP-SGQ4-V2 Round-2 Pre-Spend Clearance (read-only)
+
+Scope actually executed: full 25-file SHA256SUMS verification, prereg/pin cross-checks, line-level code reading of the V2 core + Modal runner + verifier + reverify, independent recomputation of all three sealed baseline count vectors and the stage-0 receipt payload hash. No files modified.
+
+INTEGRITY BASELINE
+  sha256sum -c SHA256SUMS → 25/25 OK (all code, data/, and artifacts/).
+  Recomputed payload SHA of artifacts/stage0_verified_pass8_rollouts.json = 2960fb84…4803fa, matches prereg pin.
+  artifacts/v2_dry_run_plan.json payload_sha256 = 1b07a0bc… shown as dry_run_plan_sha in v2_test_report.json.
+  Ledger internally consistent: run sum = 13.8214 = cumulative_total_usd; stage splits 6.1222 + 7.6992 match.
+
+FINDINGS
+
+P1-1 (verified, no defect)
+  _V2MoELoRAGate.forward: delegates to self.base(hidden_states) (sgq4_v2_base_rlvr.py:1004), preserves top_k = base_indices.shape[-1] (:1011), two-level norm_topk_prob getattr (:1013-1019), adds lora_logits in base_logits.dtype (:1009). Zero-init is exact (lora_b zeros → additive 0).
+  old_logps computed on the real LoRA-enabled path (:1223-1233), ref via _disable_lora_adapters (:1212), old_ref_max_diff measured (:1235-1238), fail-closed ERR_V2_ZERO_INIT_MISMATCH when not loaded_prev_adapter and diff > 1e-5 (:1239-1244).
+  Test uses a real non-nn.Linear _MockTopKRouter with direct norm_topk_prob=True and no .config (test_sgq4_v2_base_rlvr.py:365-379), expected_router_gate_modules=1 (:424), asserts exact 0.0 (:426) and non-zero gate lora_b (:429); report agrees (0.0, 0.020003).
+
+P1-2 (verified, no defect)
+  Prereg pins all three sealed SHAs; each matches the on-disk file byte-for-byte.
+  _extract_aligned_baseline_vectors enforces all three SHAs with ERR_V2_BASELINE_SHA_MISMATCH (modal_sgq4_v2_base_rlvr.py:1943), exact SEALED_BASELINES_N200 per-arm tuples (:1961-1974), stage-0 cross-check (:1989-1996), tail==20 (:1998-2004).
+  Independently recomputed from the sealed artifacts: A0 60/64/92/116/121 tail=20; A2 78/76/101/110/114; A3B 78/80/94/106/110. All exact.
+  Sealed SHAs folded into the dry-run plan (:2060) and into compute_v2_config_fingerprint (:351-376, call :1021); H4 binds the three artifacts unconditionally (:252-269).
+
+P1-3 — ONE DEFECT
+  P1  enforce_v2_cumulative_spend_guard is fail-OPEN when the ledger file is absent.
+      modal_sgq4_v2_base_rlvr.py:285-296 — prior_v2_usd/prior_total_usd default to 0.0 and the whole accounting block is inside `if ledger_path.is_file():`. A missing ledger (fresh clone, unmounted volume, wrong cwd — the path is relative to STUDY_DIR) is indistinguishable from "no prior spend", so the $107 ladder can be silently under-counted by $13.8214 and the guard still returns within_cumulative_caps: True. Corrupt JSON would raise, so only the missing-file case is fail-open, but that is precisely the retry/relaunch scenario the guard exists for.
+  Otherwise correct: called before any live Modal call (:2160-2165) and inside build_v2_dry_run_plan (:2034-2039); both ERR_V2_CUMULATIVE_CAP and ERR_V2_GLOBAL_LADDER_CAP present; 14.72 ≤ 15.00 and 13.8214+14.72 = 28.5414 ≤ 107 hold.
+
+P1-4 (verified, no defect)
+  V2_MIN_ITER_MARGIN_SECONDS = 720.0 (:124); adaptive max(720, 1.15*last_iter_wall_s) at :1167-1170; train_loop_deadline = t_gpu0 + min(5400, timeout-1260) (:1084); deadline_monotonic=train_loop_deadline passed into rollout verification (:1290) with clean break (:1294-1300); eval deadline t_gpu0 + timeout - 180 (:1574).
+  Deadline is genuinely enforced, not decorative: cancels unstarted work, cancels pending futures, marks ERR_BATCH_DEADLINE_EXCEEDED and returns deadline_hit (sgq4_lean_verifier.py:1551-1552, 1878-1888, 1908-1915, return :1958).
+  FAIL_CLOSED_EVAL_TRUNCATED kill-gate receipt path exists and bypasses paired stats when truncated (:1647, :1658, :1685-1700).
+
+P1-5 (partially verified)
+  Verified: V2_H4_BOUND_CODE_FILES has all 8 modules incl. sgq4_lean_verifier/dataset/stage1/modal_sgq4_stage01/reverify (:127-136), hashed unconditionally (:241-250); all 5 DEDUP_KEYS required non-empty on pool/val/test/train records (sgq4_v2_base_rlvr.py:362-368, 420-428, 434-441); strict NVML pwr_fail==0 and pwr_valid_ratio==1.0 for rollout/train (:1544-1552) and eval (:1631-1635), gated into protocol_complete (:1742-1749); OOM step restart with opt.zero_grad + pos=0 + accumulator reset (:1370-1387); dual KL stop guard on kl_old and kl_base (:1432-1439); non-vacuous tail_total==20 and multi_solved_ge2_count>=1 (:1755, :1780-1785); reverify payload_sha256 verification (reverify_v2_local.py:56-64).
+  NOT verified before iteration budget ran out — treat as blockers on clearance, not as clean:
+    (a) require_nvml=True at all three Step A/B/C teardown call sites (parameter exists at :162-167; only the post-rollout require at :1260-1270 was inspected);
+    (b) norm_ast_lean_proof char-literal handling, fallback header strip, and inline ';' preservation (sgq4_v2_base_rlvr.py:184-233) — read the signature only;
+    (c) compact IPC JSON serialization in the subprocess workers.
+    (d) The test suite could not be re-executed: no torch in this environment (python3.14, no torch). artifacts/v2_test_report.json is an unverified static claim from my side.
+
+P2
+  P2  Repair3 / zero-shot vectors are aligned to record_ids purely positionally with no identity check. modal_sgq4_v2_base_rlvr.py:1976-1983 builds zs/rep from rep_traces in order; only p8_recs record_ids are checked (:1975). Trace objects carry no record_id (only theorem_name). I confirmed the sealed data happens to be aligned (theorem_name sequences identical, unique, order-preserving for A0/A2), so no current mispairing — but any reordering upstream would silently corrupt McNemar p-values, the 2000-rep paired bootstrap, zero-shot %, and union %, with only count-equality catching gross breakage.
+  P2  Three P1-5 sub-claims unverified (a)-(c) above. Not a demonstrated defect; blocking for a fail-closed clearance.
+
+P3
+  P3  Config fingerprint consumes prereg-declared sealed SHAs (:997-1001) rather than the measured/verified SHAs returned by _extract_aligned_baseline_vectors, so the fingerprint would be unchanged by an artifact swap; the pipeline still aborts on SHA mismatch elsewhere, so no silent pass.
+  P3  last_iter_wall_s is only assigned on fully completed iterations (:1511); iter-abort paths (verify-deadline break, OOM) leave the previous value, degrading the adaptive margin to the 720s floor. Conservative, not a safety risk.
+  P3  _MockTopKRouter duplicates the gate's exact arithmetic (softmax float32 → topk → renorm → cast), so the 0.0 certificate proves self-consistency of the wrapper against a mirror, not bit-exactness against the real Qwen4 router. Inherent to mock-based testing; noted for the record.
+
+P0: 0 | P1: 1 | P2: 2 | P3: 3
+
+VERDICT: HOLD
+
+Basis: the P1-3 cumulative spend guard is fail-open on a missing ledger, which defeats the retry-safety property it was written to provide; and three P1-5 closure sub-items remain unverified in this pass, so even with the P1 closed I would not have issued a clearance from this snapshot alone. The scientific core (P1-1, P1-2, P1-4) held up under direct inspection and independent recomputation of every sealed count vector.
+
+session_id: local-2e4aabe2210017c4fa2c462ee48c8ed00ed6f81e539632a4cb8f5ef17406529f

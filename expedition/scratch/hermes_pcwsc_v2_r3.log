@@ -1,0 +1,68 @@
+READ-ONLY audit complete (no files written, no modal/network/GPU calls). One substantive defect found in the P0-1 rewrite.
+
+```
+CLOSURE TABLE
+P0-1  OPEN   Structure/vectorization/budget/memory all present, but block-Schur math is not sound.
+             batched scales, no python mult loop ......... compiler.py:538-556, 561-591 (no .cpu().tolist in fn)
+             u_diag_inv / u_scaled / addmm updates ....... compiler.py:491-492, 576, 589, 591
+             FP64 exact recon, zero rows, r64.T .......... compiler.py:603-607, 536+593-595, 608
+             comp_b/comp_s explicit; <=0.5*timeout ....... modal:398-403, 443, 458-461 (581.84s<=900, $0.81<=$12)
+             cpu=16, memory=131072 ....................... modal:1431-1432
+             hoisted_grams gone, BF16 bases, C2 factor
+             shared across bits, C3 single-layer GPU
+             stream, comp stats streamed ................ modal:2204-2208, 2251/2271+2257/2277,
+                                                          1998-2042, 2044-2134
+             => OPEN only because of the P1 below (item text requires "math is sound").
+P1-1  CLOSED last_valid_token_indices / masked capture .. compiler.py:398-404, 441-446
+             safe_basis from block_out[last_li] ......... modal:1901-1906
+             cone_bound_scaled from same block_out ...... modal:2120-2126, 2227-2231
+             eval drift from same block_out ............. modal:1767-1769, 1823-1830
+             last_pos_t on tgt_h ........................ modal:1760-1761
+             pre-norm invariance + left/right pad test ... test_18:938-947
+P1-2  CLOSED mask set before forward ................... modal:1733-1735
+             hook applies mask .......................... modal:1710-1713
+             shift_mask excludes pad transitions ........ modal:1738
+             unpadded parity vs dilution control ........ test_18:949-971
+P1-3  CLOSED c3_cd < c2_cd enforced .................... modal:751-761
+             dur >= nvml_secondary_min_window_s (2.0s) . modal:848-852, 891-893 (run uses 2.1s: 2307)
+             negative controls .......................... test_15:774-782 (c2 dominance), 784-793 (2.0s window)
+```
+
+```
+NEW REGRESSIONS
+P1  ActGram-EF kernel is no longer the algorithm it claims; intra-sub-block
+    error feedback is mathematically eliminated.
+    pcwsc/compiler.py:489-492  u_scaled = inv(U_bb) @ U_b  => inv(U_bb)U_bb = I exactly,
+    so u_scaled's diagonal sub-blocks are identity. The inner loop propagates only to
+    columns >= c = a+sub_bs (compiler.py:589), so residuals of columns a+1..c-1 are never
+    fed forward; and per-column normalisation is gone (CPU reference does
+    err=(col-q)/u_sub[off,off], compiler.py:204-209). Net: every 32-column sub-block
+    degenerates to plain RTN, and the cross-sub-block term r_sub @ inv(U_bb) U[:,later]
+    (compiler.py:591) is mis-scaled (GPTQ needs r/U_jj @ U[j,:]).
+    Consequence: 2/3-bit C2/C3 on the live path are not the staged ActGram-EF arm;
+    CPU/synthetic path (compiler.py:1022-1066, true GPTQ) and HF/live path
+    (compiler.py:1768-1828, modal:2256-2378) now use different kernels, so the
+    STAGE1 "C3 beats C1/C2/C4" evidence does not validate the code being spent on.
+    Invisible to tests: test_18:897-908 only asserts loss_ef < loss_rtn.
+    One-line fix: u_scaled = u_inv / u_inv.diag().unsqueeze(1) (row-normalise, keep
+    off-diagonals), or reinstate the /U_jj divide inside the sub-block loop.
+P2  Wall budget omits the per-cell FP64 local-error GEMMs (4 x (d x k)@(k x N) per
+    layer, 8 layers, 16 cells/n_cal, modal:2401-2419) plus per-eval prefill/target/safe
+    forwards. Realistic add ~100-200 s over 581.84 s => ~700-800 s vs the 900 s gate
+    (hard timeout 1800 s is safe, so this is cost/gate risk, not a kill risk).
+P3  Cone normalisation denominators differ: cal bound normalises by all-token RMS
+    (modal:2227-2231, 2131) while eval drift normalises by last-token RMS (modal:1828-1829),
+    so cone_bound_scaled and worst_8dir_cone_drift are not strictly commensurate.
+P3  tgt_h uses out_t.hidden_states[-1] (post-final-norm, modal:1761) while the cone lives in
+    block_out[last_li]; consistent C0-vs-arm so retention is valid, but not the same space.
+P3  Image pins are open-ended: pip_install("torch", "transformers>=5.20.0") (modal:1419) makes
+    the live env non-reproducible; tests target torch 2.15.0 / transformers 5.24.0.
+```
+
+```
+VERDICT: HOLD (P0: 0 | P1: 1 | P2: 1 | P3: 3)
+```
+
+The P1 is the only spend-blocker: everything else in R2 (vectorization, RAM streaming, budget plumbing, cone-space unification, pad masking, KG-4/KG-5 thresholds and their negative controls) checks out cleanly at the cited lines.
+
+session_id: local-afe594344319b24e3a7e130b5a8b763fe0b7255d7de9d5403b0dbc081307fa33

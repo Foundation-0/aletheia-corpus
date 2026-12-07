@@ -448,6 +448,7 @@ def run_self_test() -> dict[str, Any]:
         "corpus-compiler",
         "council-router",
         "engineer",
+        "kaizen-core",
         "kaizen-optimizer",
         "kaizen-weaver",
         "probe",

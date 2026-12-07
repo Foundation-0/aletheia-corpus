@@ -69,6 +69,7 @@ CORE_AGENTS: tuple[tuple[str, str], ...] = (
     ("council-router", "3dce9742-32b4-4a9a-83c1-7811e979fd0d"),
     ("s105-lean", "0c1a6192-ee94-43af-8f49-feb84cf1a6b6"),
     ("os-deck", "d59948fe-4bac-4c7d-9ffa-1e9996cd1ea0"),
+    ("kaizen-core", "9d563908-35e8-4f79-b359-9d29f81b1c0e"),
 )
 
 EXCLUDED_DIR_NAMES: frozenset[str] = frozenset({
@@ -139,6 +140,9 @@ EXCLUDED_FILE_SUFFIXES: tuple[str, ...] = (
     ".o",
     ".so",
     ".a",
+    ".olean",
+    ".ilean",
+    ".trace",
     ".wav",
     ".flac",
     ".mp3",
@@ -255,14 +259,28 @@ EXCLUDED_NESTED_DIRS: dict[str, frozenset[str]] = {
     "expedition/scratch/meta_wave2_synth": frozenset({
         "staged_phase2",
         "staged_phase2b",
+        "staged_phase2b_w2",
     }),
     "expedition/scratch/meta_wave2_synth/staged": frozenset({
         "archive_r6_canary",
         "results_chat",
         "verified_outputs",
     }),
+    "expedition/scratch/portals_nedo_eriksson/nedo": frozenset({
+        "src",
+    }),
+    "expedition/scratch/portals_nedo_eriksson/eriksson": frozenset({
+        "hypercube_two_parity",
+        "tp_436_test",
+    }),
+    "expedition/scratch/portals_gw_qhw": frozenset({
+        "p538",
+    }),
+    "expedition/scratch/portals_gw_qhw/p537": frozenset({
+        "repo",
+    }),
     "expedition/studies": frozenset({
-        "pc-wsc-v2-cloud",
+        "eriksson-nonvacuous-filter",
     }),
 }
 EXCLUDED_CORPUS_FILENAMES: frozenset[str] = frozenset({
@@ -286,6 +304,8 @@ EXCLUDED_CORPUS_FILENAMES: frozenset[str] = frozenset({
     "compile_stage_b3_ir.py",
     f"{_RECON_ORG.upper()}_418_SPEC.md",
     _EXP_RECON_REPORT,
+    "sgq4_v2_live_h200_r4_stdout.json",
+    "sgq4_v2_live_h200_r4_stderr.log",
 })
 EXCLUDED_BOARD_SEQS: frozenset[int] = frozenset({5681, 5684, 5786, 5787})
 NO_BINARY_PDF_PORTAL_PREFIXES: tuple[str, ...] = (
@@ -294,6 +314,9 @@ NO_BINARY_PDF_PORTAL_PREFIXES: tuple[str, ...] = (
     "expedition/scratch/wave22/portal_arxiv_2611_32606/",
     "expedition/scratch/wave22/portal_batch_2611/",
     "expedition/scratch/wave22/portal_mozart_neuro_derivative/",
+    "expedition/scratch/portals_gw_qhw/",
+    "expedition/scratch/portals_nedo_eriksson/",
+    "expedition/scratch/portal_thomasse/",
     "expedition/portal_vixhal_baraiya/",
     "expedition/portal_riemann_rev/",
     "expedition/portal_a105720_maymin/",
@@ -470,6 +493,10 @@ def _is_forbidden_corpus_file(rel_fn: str, fname: str) -> bool:
                 or (fname.startswith("mrit_Ch") and fname.endswith(".txt"))
             )
         )
+        or (
+            rel_fn.startswith("expedition/scratch/portal_thomasse/")
+            and fname in ("DenseCaseSNC.lean", "dense_snc_readme.md", "pr1_files.json")
+        )
         or (low.endswith(".pdf") and any(rel_fn.startswith(pfx) for pfx in NO_BINARY_PDF_PORTAL_PREFIXES))
     )
 
@@ -623,12 +650,48 @@ def _sanitize_pass107_expedition_bytes(rel_path: str, raw: bytes) -> tuple[bytes
         text = _scrub_pass107_privacy_tokens(text)
         return text.encode("utf-8"), removed
 
-    if rel_path == "expedition/cartography/EXPERIMENTATION_QUEUE.md":
+    if rel_path in (
+        "expedition/cartography/EXPERIMENTATION_QUEUE.md",
+        "expedition/cartography/EXPERIMENTATION_QUEUE_ARCHIVE_DEC06.md",
+    ):
         text = raw.decode("utf-8")
         text, n = _strip_md_sections(text, re.compile(rf"EXP-Q131\b|{peer_pat_s}", re.I))
         removed += n
         text = _scrub_pass107_privacy_tokens(text)
         return text.encode("utf-8"), removed
+
+    if rel_path == "expedition/cartography/EPISTEMIC_WEB_INDEX.json":
+        obj = json.loads(raw.decode("utf-8"))
+        nodes = obj.get("nodes")
+        if isinstance(nodes, list):
+            kept_nodes: list[dict[str, Any]] = []
+            for node in nodes:
+                if not isinstance(node, dict):
+                    kept_nodes.append(node)
+                    continue
+                core = {k: v for k, v in node.items() if k != "top_connections"}
+                if find_pass107_privacy_leaks(json.dumps(core, ensure_ascii=False).encode("utf-8")):
+                    removed += 1
+                    continue
+                conns = node.get("top_connections")
+                if isinstance(conns, list):
+                    kept_conns: list[Any] = []
+                    for conn in conns:
+                        if find_pass107_privacy_leaks(json.dumps(conn, ensure_ascii=False).encode("utf-8")):
+                            removed += 1
+                            continue
+                        kept_conns.append(conn)
+                    if len(kept_conns) != len(conns):
+                        node = dict(node)
+                        node["top_connections"] = kept_conns
+                kept_nodes.append(node)
+            obj["nodes"] = kept_nodes
+            if "node_count" in obj:
+                obj["node_count"] = len(kept_nodes)
+        out_text = json.dumps(obj, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
+        if find_pass107_privacy_leaks(out_text.encode("utf-8")):
+            out_text = _scrub_pass107_privacy_tokens(out_text)
+        return out_text.encode("utf-8"), removed
 
     if rel_path == "expedition/scratch/BOOST_SYNTHESIS_6PORTALS_DEC02.md":
         text = raw.decode("utf-8")
@@ -2270,6 +2333,7 @@ class CorpusBuilder:
             "sync-dec05-hbri-reality-r13-pass119": "Incremental Rule-8 Sync Snapshot (Blinded PASS 0|0 R3 Council Sign-Offs: HBRI Portal+Plato's Key [AUDIT_HBRI_STAGE1_R3_DEC05 7430ea52] + Reality Spelunking Wave-A R1..R7 [AUDIT_REALITY_WAVEA_R3_DEC05 52c3a196] + Wave-B R8..R13 [AUDIT_REALITY_WAVEB_R3_DEC05 1bb47fc3] + 89->106 Operator-Card Merge [P475..P491, cartography/operator_cards.json 592ae5cb] + Whole-106 Deterministic braid_matcher & Native C11 braid_hypergraph Parity [353 pairs, 553 triples, 24 firewall rejections, 63 unresolved locks, 0.1037 ms = 142.63x, FNV-1a 0x49042ddeb33660f7, UNLOCK_FRONTIER sec 33, REALITY_SPELUNKING_ATLAS STAGE1_BLINDED_PASS, frontier_portals P475..P491] + Settled Live Receipts [LIVE_HALO_BATCHED_EVAL, LIVE_TRACK2B_STAGE2, HF_CORE6_PUBLIC_LIVE, SILI_VERTICAL_PUBLIC_LIVE, SOKO_PACKED24_R2_CLOSURE] + CORPUS_PASS118_RECEIPT [strictly excluding eqb_tmp, active WIP hbri_lean4/soko_packed24_transfer/meta_wave2_synth/staged/{results_chat,archive_r6_canary}/eka1_adapter/platos_key_excavation/live_halo_flagship_v5/live_track2b_v5, chabi/*, raw tokenizer.json/vocab.json, fv_codegen_raw, cluster_a_cache, Stage-B3 private IR, weights, .lake, __pycache__, and license:null sources])",
             "sync-dec06-p492-p520-breakthroughs-pass120": "Incremental Rule-8 Sync Snapshot (Dec 5-6 Breakthroughs & Portals P492-P520 [frontier_portals P491->P520, operator_cards 106 unchanged]: Foundation-0/math0#79 [776 Pure-Init Lean 4.36.0: SumOrGap 154<157 + UlasStern18 331, OpenMathLifts 277, F4OctonionCert 168], Moissanite-Labs/siliquant#141 [189 Pure-Init BF16BitPack+ChantlessFeistelCert+D1_no_diag], Moissanite-Labs/silitrain#3 [579 Pure-Init W8+B2+WeightSpaceHolonomy+W2/W3], Moissanite-Labs/pc-wsc#1 [EXP-PC-WSC-V1 242/242 [] + EXP-PC-WSC-SEQ 257/257 []], W1-W10 & B1-B2 [astra_weight_space_dec05, astra-ws-wave2, astra-ws-wave4, astra-dag-aion, astra-braid-wave3, uzu-feistel-had163-braid], studies/f0-pure-math-frontier [844/844 [] AUDIT_F0_PURE_MATH_DEC06: Strike 1 N1 |P|+|Q|=148<154 q=149 306 [], Strike 2 AlKashiIterativeCert 295 [], Strike 3 IncentreCWCBridge 243 []], Kaizen Cycle 3 [kaizen-weaver-v3, Kaizen #69 reanchor_receipt.py, kaizen_watermark 65, weaver_watermark 3, UNLOCK_FRONTIER sec 34-37, UPSTREAM_PR_QUEUE 154 rows], hbri-platos-key 77c519c, & CORPUS_PASS_119_RECEIPT [strictly excluding HOLD_PRIVATE_TOS Meta raw/verified outputs in meta_wave2_synth/{staged/{results_chat,verified_outputs,archive_r6_canary},staged_phase2}, third-party clones worktrees/* & formal_papers_work/{formal-papers,daVinci-prover,gdm_meta}, active WIP, chabi/*, raw tokenizer.json/vocab.json, fv_codegen_raw, cluster_a_cache, Stage-B3 private IR, weights, .lake, __pycache__, and license:null sources])",
             "sync-dec06-wave4-wave5-frontier-pass121": "Incremental Rule-8 Sync Snapshot (Dec 6 Frontier Wave-3/4/5 Breakthroughs & Build-in-Public PR Waves: Pure-Init Lean 4.36.0 Studies [ground0-para-polytr 335 [], braid-sw-plato 155 [], pc-wsc-v1 275 [], pc-wsc-seq 266 [], math2stat-wsp-v1 292 [], platonic-wsp-interp 229 [], siligoedel-qwen4 Stage-0 4,699 clean thms, continuum-silisphere-v1 203 [], horology-operators-v1 240 [], vehicle-operators-v1 223 [], f1-hypercar-operators-v1 243 [], aero-maritime-operators-v1 265 [], omni-roller-operators-v1 282 []], Cross-Org Integration Blueprint & Wave-4 PRs [ground0#16 -> 6,525 hosted / 12,568 total, pc-wsc#4, optifab#29, warp#24, mission#41], Wave-5 PRs [sili-vertical#2, incentre-lattices#116 158/158 [], mcproof#21, venturi-collars#7], & Living Docs [strictly excluding HOLD_PRIVATE_TOS Meta raw/verified outputs in meta_wave2_synth/{staged/{results_chat,verified_outputs,archive_r6_canary},staged_phase2,staged_phase2b}, active WIP studies/pc-wsc-v2-cloud, third-party clones worktrees/* & formal_papers_work/{formal-papers,daVinci-prover,gdm_meta}, chabi/*, raw tokenizer.json/vocab.json, fv_codegen_raw, cluster_a_cache, Stage-B3 private IR, weights, .lake, __pycache__, and license:null sources])",
+            "sync-dec07-caelis-mcp-classe-gwqhw-sgq4-metap2b-pass122": "Incremental Rule-8 Sync Snapshot (26 Agents incl. persistent @kaizen-core Cycles 1-4 & Dec 6-7 Closed Waves: Caelis-v1 live HF ahrazzle/caelis-v1 + continuum#42/#43 + ground0#25 [SOP-25 2.5M x Continuum Inversion, 206 [] Lean] + nedo-caelis-precond-v1 [optifab#30, ground0#17], aletheia-mcp v2.1.0 [soko#83] + coordinator_crystal.md [80 eqs], Class-E Batch-2 [S129 aletheia#151, S20d aletheia#152, S142 cave-expedition#41, S131 holosphere#25, WIP 166->14<=25], pc-wsc-v2-cloud [pc-wsc#5 280 [] Lean], GW/QHW braids [pc-wsc#6 198 [], optifab#31 225 [], ground0#26 13,355 Pure-Init thms], unified-schur-certifier-v1 [math0#81, point-charges#33, siliquant#142, aletheia#150, spectral-inertia#3, loom#12], EXP-SGQ4-V1 Stage-0/1/1B 3-arm findings [Single-GT SFT Entropy-Collapse Law] + PROPOSAL_V2_BASE_RLVR.md, Meta Wave-2 P2b aggregate ledgers ONLY [24/24 shards, 22/24 saved 28,142 thms, $31.905875 <= $33.50], & Portals P533-P538 [strictly excluding ALL raw Meta HOLD_PRIVATE_TOS files in meta_wave2_synth/{staged/{results_chat,verified_outputs,archive_r6_canary},staged_phase2,staged_phase2b,staged_phase2b_w2}, active sgq4_v2_live_h200_r4_* pipes, third-party clones & license:null/AGPL-3.0 code incl. portal_thomasse/{DenseCaseSNC.lean,dense_snc_readme.md,pr1_files.json}, portals_nedo_eriksson/{nedo/src,eriksson/{hypercube_two_parity,tp_436_test}}, portals_gw_qhw/{p537/repo,p538}, worktrees/*, formal_papers_work/*, .olean/binary PDFs, chabi/*, weights, .lake, __pycache__])",
             "stage2-dryrun": "Stage 2 Dry-Run Snapshot (20 Agents + Track S19a..S19d, Pre-Final Freeze)",
             "stage1": "Stage 1 Snapshot (Pre-Torus Integration)",
         }
@@ -2809,6 +2873,31 @@ def run_self_test() -> dict[str, Any]:
         (src_exp / "scratch" / "meta_wave2_synth" / "staged_phase2" / "results_chat" / "raw.jsonl").write_text("{\"ok\":true}\n", encoding="utf-8")
         (src_exp / "scratch" / "meta_wave2_synth" / "staged_phase2b" / "results_chat").mkdir(parents=True)
         (src_exp / "scratch" / "meta_wave2_synth" / "staged_phase2b" / "results_chat" / "raw_p2b.jsonl").write_text("{\"ok\":true}\n", encoding="utf-8")
+        (src_exp / "scratch" / "meta_wave2_synth" / "staged_phase2b_w2" / "results_chat").mkdir(parents=True)
+        (src_exp / "scratch" / "meta_wave2_synth" / "staged_phase2b_w2" / "results_chat" / "raw_p2b_w2.jsonl").write_text("{\"ok\":true}\n", encoding="utf-8")
+        (src_exp / "scratch" / "portal_thomasse").mkdir(parents=True)
+        (src_exp / "scratch" / "portal_thomasse" / "DenseCaseSNC.lean").write_text("-- null license\n", encoding="utf-8")
+        (src_exp / "scratch" / "portal_thomasse" / "dense_snc_readme.md").write_text("# null\n", encoding="utf-8")
+        (src_exp / "scratch" / "portal_thomasse" / "pr1_files.json").write_text("[]\n", encoding="utf-8")
+        (src_exp / "scratch" / "portal_thomasse" / "LINK_DAG.json").write_text("{}\n", encoding="utf-8")
+        (src_exp / "scratch" / "portals_nedo_eriksson" / "nedo" / "src").mkdir(parents=True)
+        (src_exp / "scratch" / "portals_nedo_eriksson" / "nedo" / "nedo.pdf").write_bytes(b"%PDF-1.4\n")
+        (src_exp / "scratch" / "portals_nedo_eriksson" / "nedo" / "src" / "model.py").write_text("# 3p\n", encoding="utf-8")
+        (src_exp / "scratch" / "portals_nedo_eriksson" / "eriksson" / "tp_436_test").mkdir(parents=True)
+        (src_exp / "scratch" / "portals_nedo_eriksson" / "eriksson" / "tp_436_test" / "Main.olean").write_bytes(b"olean")
+        (src_exp / "scratch" / "portals_nedo_eriksson" / "LINK_DAG.json").write_text("{}\n", encoding="utf-8")
+        (src_exp / "scratch" / "portals_gw_qhw" / "p538").mkdir(parents=True)
+        (src_exp / "scratch" / "portals_gw_qhw" / "p538" / "m40.html").write_text("<html></html>\n", encoding="utf-8")
+        (src_exp / "scratch" / "portals_gw_qhw" / "p537" / "repo").mkdir(parents=True)
+        (src_exp / "scratch" / "portals_gw_qhw" / "p537" / "commentaries.pdf").write_bytes(b"%PDF-1.4\n")
+        (src_exp / "scratch" / "portals_gw_qhw" / "p537" / "repo" / "jlens.py").write_text("# 3p\n", encoding="utf-8")
+        (src_exp / "scratch" / "portals_gw_qhw" / "LINK_DAG.json").write_text("{}\n", encoding="utf-8")
+        (src_exp / "scratch" / "sgq4_v2_live_h200_r4_stdout.json").write_text("{}\n", encoding="utf-8")
+        (src_exp / "tools" / "bad.olean").write_bytes(b"olean")
+        (src_exp / "studies" / "pc-wsc-v2-cloud").mkdir(parents=True)
+        (src_exp / "studies" / "pc-wsc-v2-cloud" / "ok.txt").write_text("closed\n", encoding="utf-8")
+        (src_exp / "studies" / "eriksson-nonvacuous-filter").mkdir(parents=True)
+        (src_exp / "studies" / "eriksson-nonvacuous-filter" / "wip.py").write_text("# wip\n", encoding="utf-8")
         (src_exp / "scratch" / "qwen4_meta").mkdir(parents=True)
         (src_exp / "scratch" / "qwen4_meta" / "config.json").write_text("{\"vocab_size\": 248320}\n", encoding="utf-8")
         (src_exp / "scratch" / "qwen4_meta" / "tokenizer.json").write_text("{}\n", encoding="utf-8")
@@ -2826,6 +2915,21 @@ def run_self_test() -> dict[str, Any]:
         (src_exp / "cartography" / "frontier_portals.md").write_text(
             "### Portal 359\nok\n\n### Portal " + _PORTAL_RECON_NUM + " — " + _RECON_ORG.upper() + "-Physics\nsecret\n\n## Wave-41\nok\n\n"
             + f"### Portal {_PEER_NUM}\npeer\n",
+            encoding="utf-8",
+        )
+        (src_exp / "cartography" / "EXPERIMENTATION_QUEUE_ARCHIVE_DEC06.md").write_text(
+            "#### `EXP-KEEP`\nok\n\n#### `EXP-Q131` (" + _RECON_ORG + ")\nsecret\n\n#### `EXP-P" + _PEER_NUM + "-FOO`\npeer\n",
+            encoding="utf-8",
+        )
+        (src_exp / "cartography" / "EPISTEMIC_WEB_INDEX.json").write_text(
+            json.dumps({
+                "node_count": 3,
+                "nodes": [
+                    {"id": "heritage:keep", "title": "Biruni", "top_connections": [{"target_id": f"portal:P{_PEER_NUM}"}, {"target_id": "study:clean"}]},
+                    {"id": f"portal:P{_PEER_NUM}", "title": f"Portal {_PEER_NUM}", "top_connections": []},
+                    {"id": f"track:track-s263-{_RECON_ORG}-physics-audit", "title": f"{_RECON_ORG} audit", "top_connections": []},
+                ],
+            }) + "\n",
             encoding="utf-8",
         )
         (src_exp / "track-s176-test").mkdir(parents=True)
@@ -3129,12 +3233,21 @@ def run_self_test() -> dict[str, Any]:
                 and "expedition/studies/aletheia_d3_principle/ThirdOrderPrinciple.lean" in emitted_rels
                 and "expedition/scratch/qwen4_meta/config.json" in emitted_rels
                 and "expedition/studies/hist0ria_ab_fusion/wip.lean" in emitted_rels
-                and "expedition/studies/cooper_conj112_lean/wip.lean" in emitted_rels,
+                and "expedition/studies/cooper_conj112_lean/wip.lean" in emitted_rels
+                and "expedition/studies/pc-wsc-v2-cloud/ok.txt" in emitted_rels
+                and "expedition/scratch/portal_thomasse/LINK_DAG.json" in emitted_rels
+                and "expedition/scratch/portals_nedo_eriksson/LINK_DAG.json" in emitted_rels
+                and "expedition/scratch/portals_gw_qhw/LINK_DAG.json" in emitted_rels,
                 "SELF_TEST_BENIGN_NOT_EMITTED",
                 f"missing expected benign files: {sorted(emitted_rels)}",
             )
             fp_out = (dst_corp / "expedition/cartography/frontier_portals.md").read_bytes()
             require_ok(not find_pass107_privacy_leaks(fp_out) and b"### Portal 359" in fp_out and b"## Wave-41" in fp_out, "SELF_TEST_FP_SANITIZE", "frontier_portals.md sanitization mismatch")
+            eqa_out = (dst_corp / "expedition/cartography/EXPERIMENTATION_QUEUE_ARCHIVE_DEC06.md").read_bytes()
+            require_ok(not find_pass107_privacy_leaks(eqa_out) and b"EXP-KEEP" in eqa_out, "SELF_TEST_EQA_SANITIZE", "EXPERIMENTATION_QUEUE_ARCHIVE_DEC06.md sanitization mismatch")
+            ewi_out = (dst_corp / "expedition/cartography/EPISTEMIC_WEB_INDEX.json").read_bytes()
+            ewi_obj = json.loads(ewi_out.decode("utf-8"))
+            require_ok(not find_pass107_privacy_leaks(ewi_out) and ewi_obj.get("node_count") == 1 and len(ewi_obj["nodes"][0]["top_connections"]) == 1, "SELF_TEST_EWI_SANITIZE", "EPISTEMIC_WEB_INDEX.json sanitization mismatch")
             for forbidden_rel in (
                 "expedition/axiv.txt",
                 "expedition/mcp_config.json",
@@ -3189,6 +3302,19 @@ def run_self_test() -> dict[str, Any]:
                 "expedition/scratch/meta_wave2_synth/staged/verified_outputs/shard_verified.jsonl",
                 "expedition/scratch/meta_wave2_synth/staged_phase2/results_chat/raw.jsonl",
                 "expedition/scratch/meta_wave2_synth/staged_phase2b/results_chat/raw_p2b.jsonl",
+                "expedition/scratch/meta_wave2_synth/staged_phase2b_w2/results_chat/raw_p2b_w2.jsonl",
+                "expedition/scratch/portal_thomasse/DenseCaseSNC.lean",
+                "expedition/scratch/portal_thomasse/dense_snc_readme.md",
+                "expedition/scratch/portal_thomasse/pr1_files.json",
+                "expedition/scratch/portals_nedo_eriksson/nedo/nedo.pdf",
+                "expedition/scratch/portals_nedo_eriksson/nedo/src/model.py",
+                "expedition/scratch/portals_nedo_eriksson/eriksson/tp_436_test/Main.olean",
+                "expedition/scratch/portals_gw_qhw/p538/m40.html",
+                "expedition/scratch/portals_gw_qhw/p537/commentaries.pdf",
+                "expedition/scratch/portals_gw_qhw/p537/repo/jlens.py",
+                "expedition/scratch/sgq4_v2_live_h200_r4_stdout.json",
+                "expedition/studies/eriksson-nonvacuous-filter/wip.py",
+                "expedition/tools/bad.olean",
                 "expedition/scratch/qwen4_meta/tokenizer.json",
                 "expedition/scratch/qwen4_meta/tokenizer-compat__tokenizer.json",
                 "expedition/scratch/qwen4_meta/tokenizer-compat__vocab.json",
