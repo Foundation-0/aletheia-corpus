@@ -1,0 +1,21 @@
+# Council Router Brief: `council-q128-a2` — Blinded R1 External Audit of `Track S260 / EXP-Q128` Arm 2 (`arm2_s243_s244_upgrade/`)
+
+Load `$HOME/.gemini/config/plugins/aletheia-research/profiles/council-router.md` and follow `SOP-11`, `SOP-17`, and `SOP-20`.
+Keep total context `<200K` (`rg -n` and `<=120L` slices only; external CLI inspects full snapshot tree).
+
+## Target & Assignment
+- **Target directory:** `$HOME/Projects/expedition/track-s260-trigcreal-unconditional-upgrade/arm2_s243_s244_upgrade/`
+- **Read-only anchors (copy into snapshot for SHA verification & Lean build):**
+  - `$HOME/Projects/expedition/track-s260-trigcreal-unconditional-upgrade/PREREG_Q128.md`
+  - `$HOME/Projects/expedition/track-s260-trigcreal-unconditional-upgrade/SOURCE_ANCHOR_MANIFEST.json`
+  - `$HOME/Projects/expedition/track-s260-trigcreal-unconditional-upgrade/arm1_niven_engine/Lean/` (needed read-only by `/tmp` build!)
+- **External CLI Router (`SOP-11`):** Run via `$HOME/.gemini/config/plugins/aletheia-research/scripts/ext_worker_run.py` using **`--cli muse --model muse-wonder-full-1.0`** (RO flags per `profiles/council-router.md`: `--reasoning-effort low --max-model-steps 24 --disable-write --disable-shell --approval-mode never --json` + L1 `"SINGLE agent; 0 workflow tools"`).
+- **Snapshot Discipline (`SOP-11`):** Create ONE clean snapshot at `$HOME/.cache/aletheia-snaps/s260_arm2_audit/` (`arm2_s243_s244_upgrade/` + `PREREG_Q128.md` + `SOURCE_ANCHOR_MANIFEST.json`, `chmod -R a-w`). Run independent live checks YOURSELF in `/tmp/s260_arm2_audit_run` (`lake build && lake env lean VerifyAxioms.lean`, `3x` `python3 -I -B arm2_verify.py --check`, `python3 -I -B arm2_verify.py --test`, `PYTHONPATH=$HOME/Projects/expedition/publish/aletheia-s168-velocity-engine python3 -B -m aletheia audit-check <file> --safety-scan --include-host-hygiene --strict-ancestors --lean-audit`, workspace hygiene `LAKE=0/PYC=0/ELF=0/CRLF=0/SYMLINKS=0`) and pass the concise live command outputs + read-only snapshot path to the external auditor.
+- **STRICT BLINDING (`SOP-11`):** Include **ZERO** model names, vendor names, tier names, or CLI names inside the prompt given to the external auditor!
+- **Adversarial Audit Checklist (Demand Strict P0 / P1 / P2 Triage):**
+  1. **Lean 4.36 Soundness & Non-Vacuity (`190` decls):** Audit every `.lean` file in `arm2_s243_s244_upgrade/` (`S243Upgrade`, `S244Upgrade`, `VerifyAxioms`, etc.): verify `0` `Classical.choice`/`sorryAx`/`Lean.ofReduceBool`/`native_decide`, `packages=[]`, `0` `[[require]]`, `VerifyAxioms.lean` checks ALL declarations, genuine unconditional `CReal` theorems for `S243` (`GaloisDescent` 10, `ConcreteRings` 10, `SteklovEnvelope` 8) and `S244` (`V120`/`V600`/`V720`, `thetaCovV120 + thetaPackV600 = pi/6`), zero vacuous hypotheses or hidden conditional axioms.
+  2. **1-to-1 Law-4 Ledger Accounting (`467/467`) & Verifier Rigor (`arm2_verify.py`):** Verify ALL 467 theorems (`230` `S243` + `237` `S244` = `44` direct + `423` already unconditional) are truthfully accounted for in `THEOREM_UPGRADE_LEDGER_S243_S244.json` with zero silent omissions/downgrades; check `arm2_verify.py` Lean parser/lexer, strict JSON, ancestor `O_NOFOLLOW`, `Fraction+Decimal(80)` exactness, `6/6` R5 tamper controls (zero self-throws), `15/15` `S243+S244` + `13/13` Arm 1 anchor SHAs, and zero mutations to legacy sealed tracks or Arm 1.
+  3. **Report Output:** Write final audited report (recording exact `harness / model` `muse / muse-wonder-full-1.0` ONLY in report header & `AUDIT_LOG.md`, NEVER in blinded prompt) to `$HOME/Projects/expedition/verification/reports/AUDIT_S260_Q128_ARM2_R1.md`, verify `audit-check --safety-scan --include-host-hygiene`, append 1 entry to `$HOME/Projects/expedition/verification/AUDIT_LOG.md`, and **DELETE** `$HOME/.cache/aletheia-snaps/s260_arm2_audit/` + `/tmp/s260_arm2_audit_run` (`chmod -R u+w` first + `rm -rf` + `rmdir` check).
+
+## Closing Protocol (`SOP-17` — MANDATORY)
+Post a concise `<=8`-line / `<=1,500 B` `[done]` summary to the swarm board with verdict (`PASS — DEFECTS: NONE` or exact `P0/P1/P2` count + one-line summary of each defect), live Lean/Python parity, and SHA-256 of `AUDIT_S260_Q128_ARM2_R1.md`, and call `swarm_wait(since=<last_seq>)` in the **SAME final turn**. Never end with `tool_calls=[]`.

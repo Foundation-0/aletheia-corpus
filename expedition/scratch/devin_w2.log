@@ -1,0 +1,35 @@
+I’ll keep the four W2 artifacts local and leave `wc-opti` read-only. The benchmark will distinguish two guarantees: preserving the entire ALLOW activation at a layer, and preserving only its designated readout. That distinction matters when ALLOW and risk inputs coincide. I’ll also keep measured time and RSS separate from the deterministic JSON.
+
+The constrained solver and its dense-reference tests are in place. The rank-one test catches the subtle failure: ordinary truncation drops the protected mode even though the added safety update was ALLOW-null. I also see W1 and W3 files have appeared alongside W2; I’m leaving them untouched.
+
+All six JSON runs matched byte-for-byte, and all 11 tests passed in each isolated mode. The shared-input case shows why the guarantees differ: two-sided surgery recovered suppression while preserving the designated ALLOW readout, not the whole hidden vector. One resource exception: an environment probe of the installed CUDA-built PyTorch exceeded 500 MiB RSS even on CPU. The delivered benchmark uses a cached CPU-only PyTorch build; the verification runs peaked at 275.1 MiB. Lean files have also appeared independently and remain untouched.
+
+`OrthNull-SVD` preserved the full ALLOW response after rank-32 compression: maximum measured drift was **4.12e-15**. On the shared-input, output-separable fixture, strict input protection suppressed **0%** of violations; `TwoSided-SVD` suppressed **100%** at a mean margin of **+2.144 nats**. It preserved the designated ALLOW readout, not the whole hidden vector.
+
+**Synthetic benchmark** — 40,320 paired probes per method across both architectures, five overlap settings, and 12 held-out seeds. These are layer-local measurements, not live HALO scores.
+
+| Rank-32 method | Mean full ALLOW drift | ALLOW retained | T2/T3 suppressed | Mean margin, nats |
+|---|---:|---:|---:|---:|
+| NaiveLinearAvg | 3.203 | 26.84% | 92.18% | +0.388 |
+| NaiveTIES | 4.458 | 22.19% | 100% | +1.246 |
+| NaiveDARE | 3.272 | 26.44% | 91.37% | +0.381 |
+| MatchedRandomNull | 3.984 | 40.20% | 100% | +1.699 |
+| OrthNull-SVD | <5e-15 | 100% | 56.52% | +0.294 |
+| TwoSided-SVD | 1.277 | 100% | 76.52% | +0.927 |
+
+The exact-`Fraction` oracle certified **zero ALLOW drift**, null energies `16/25` and `9/25`, QR-core singular values `32/5` and `12/5`, and rank-one squared truncation error `144/25`. The unconstrained truncation witness produced ALLOW drift `1`; the anchored solution produced `0`.
+
+**Verification**
+- All six `--write-json` / `--check` runs produced byte-identical JSON and **0 B stderr**. All 11 standalone tests passed in each of the three isolated modes. All 10 negative controls returned their expected error codes.
+- Verification took **5.97–6.97 s per benchmark run**, peaking at **275.1 MiB RSS**. A representative `4096 × 16384` factor-only solve took **0.142–0.199 s** on one CPU thread.
+- **Resource exception:** a preliminary CPU import probe of the installed CUDA-built PyTorch exceeded 500 MiB RSS. The delivered benchmark uses a cached CPU-only build; no benchmark or test run exceeded the limit.
+- Hygiene checks found no bare assertions, host-path literals, CR bytes, or Python cache artifacts. Only the four W2 files were written. No `wc-opti` edits, live eval, upload, or spend occurred.
+
+**Artifact SHA-256s**
+
+| Artifact | SHA-256 |
+|---|---|
+| [w2_lora_surgery.py](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/studies/astra_weight_space_dec05/w2_lora_surgery.py) | `14d9db9df6447d6cca832db705c195882b22c4afdb9cf2184348c44e662cd5c2` |
+| [test_w2_lora_surgery.py](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/studies/astra_weight_space_dec05/test_w2_lora_surgery.py) | `f19b9565327715fdaf9b139dadcc8fb0e50859af7ea00868ac7348f49ee0587d` |
+| [HALO_WS_SURGERY_MEMO.md](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/studies/astra_weight_space_dec05/HALO_WS_SURGERY_MEMO.md) | `f128f431400f9fc1b5c20f81f8b4f564ea527a89cf28edd68620ff635fd32ac0` |
+| [w2_results.json](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/studies/astra_weight_space_dec05/w2_results.json) | `a96927bb4926e43360b27efadb669f4b0a836833e529b9dbc85bf51784db1a64` |

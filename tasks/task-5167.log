@@ -1,0 +1,2638 @@
+DS_SC_WARP11_SNAP=[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-warp11-ds-8zTeMe
+
+> build · deepseek-v4.1-flash
+I'll start by inspecting the snapshot and the delta diff.
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-warp11-ds-8zTeMe && ls -la && echo "---" && ls -la tests 2>/dev/null | head -50
+total 92
+dr-xr-xr-x 1 shahid shahid   208 Nov 22 13:44 .
+drwx------ 1 shahid shahid   166 Nov 22 13:44 ..
+-r--r--r-- 1 shahid shahid 14321 Nov 22 12:44 ARCHITECTURE.md
+dr-xr-xr-x 1 shahid shahid    54 Nov 22 12:44 blueprints
+-r--r--r-- 1 shahid shahid   154 Nov 22 12:44 .gitignore
+-r--r--r-- 1 shahid shahid  9820 Nov 22 12:44 LICENSE
+-r--r--r-- 1 shahid shahid  5459 Nov 22 12:44 PLAN.md
+-r--r--r-- 1 shahid shahid   449 Nov 22 12:44 pyproject.toml
+-r--r--r-- 1 shahid shahid  7355 Nov 22 12:44 README.md
+dr-xr-xr-x 1 shahid shahid   148 Nov 22 12:44 schemas
+dr-xr-xr-x 1 shahid shahid    22 Nov 22 12:44 src
+dr-xr-xr-x 1 shahid shahid   610 Nov 22 13:00 tests
+-r--r--r-- 1 shahid shahid 37398 Nov 22 13:44 WARP11_DELTA.diff
+---
+total 216
+dr-xr-xr-x 1 shahid shahid   610 Nov 22 13:00 .
+dr-xr-xr-x 1 shahid shahid   208 Nov 22 13:44 ..
+-r--r--r-- 1 shahid shahid  6058 Nov 22 12:44 helpers.py
+-r--r--r-- 1 shahid shahid    52 Nov 22 12:44 __init__.py
+-r--r--r-- 1 shahid shahid 20073 Nov 22 12:44 mock_llama_server.py
+-r--r--r-- 1 shahid shahid  8243 Nov 22 12:44 test_blueprints.py
+-r--r--r-- 1 shahid shahid 13578 Nov 22 12:44 test_end_to_end_daemon.py
+-r--r--r-- 1 shahid shahid 26667 Nov 22 13:25 test_issue11_adapter_path_binding.py
+-r--r--r-- 1 shahid shahid 18781 Nov 22 12:44 test_lattice_state_isolation.py
+-r--r--r-- 1 shahid shahid 22486 Nov 22 12:44 test_live_llama_smoke.py
+-r--r--r-- 1 shahid shahid  7257 Nov 22 12:44 test_stage1_fingerprint.py
+-r--r--r-- 1 shahid shahid 12917 Nov 22 12:44 test_stage2_certificate.py
+-r--r--r-- 1 shahid shahid 22241 Nov 22 12:44 test_stage3_canary.py
+-r--r--r-- 1 shahid shahid 12390 Nov 22 12:44 test_stage4_rollback_ledger.py
+-r--r--r-- 1 shahid shahid 20479 Nov 22 12:59 test_weft_zone_alignment.py
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-warp11-ds-8zTeMe && wc -l WARP11_DELTA.diff && head -100 WARP11_DELTA.diff
+743 WARP11_DELTA.diff
+diff --git a/src/warp_modeld/fingerprint.py b/src/warp_modeld/fingerprint.py
+index a4bcaaf..7167924 100644
+--- a/src/warp_modeld/fingerprint.py
++++ b/src/warp_modeld/fingerprint.py
+@@ -441,6 +441,9 @@ class AdapterBundle:
+             raise CheckpointMismatchError("scale_num and scale_den must be positive integers")
+         _validate_sha256(self.runtime_flags_sha256, "runtime_flags_sha256", RuntimeFlagDriftError)
+         _validate_sha256(self.derivation_digest, "derivation_digest", CheckpointMismatchError)
++        if self.adapter_path is not None:
++            if not isinstance(self.adapter_path, str) or not self.adapter_path.strip() or "\x00" in self.adapter_path:
++                raise CheckpointMismatchError("adapter_path must be a non-empty path string without NUL bytes")
+         if self.zone_manifest_id is not None:
+             validate_zone_manifest_id(self.zone_manifest_id)
+ 
+diff --git a/src/warp_modeld/llama_client.py b/src/warp_modeld/llama_client.py
+index 7847f96..c02303f 100644
+--- a/src/warp_modeld/llama_client.py
++++ b/src/warp_modeld/llama_client.py
+@@ -4,6 +4,7 @@ from __future__ import annotations
+ 
+ from dataclasses import dataclass, field
+ import json
++import math
+ import shutil
+ import subprocess
+ from typing import Any, Sequence
+@@ -141,14 +142,27 @@ class LlamaServerClient:
+         if not isinstance(res, list):
+             raise LlamaClientError("unexpected /lora-adapters payload from llama-server")
+         adapters: list[LlamaAdapterInfo] = []
++        seen_ids: set[int] = set()
+         for entry in res:
+             if not isinstance(entry, dict) or "id" not in entry:
+                 raise LlamaClientError("malformed adapter item in /lora-adapters")
++            raw_id = entry["id"]
++            if type(raw_id) is not int or raw_id < 0:
++                raise LlamaClientError(f"invalid adapter id in /lora-adapters: {raw_id!r}")
++            if raw_id in seen_ids:
++                raise LlamaClientError(f"duplicate adapter id in /lora-adapters: {raw_id}")
++            raw_path = entry.get("path")
++            if not isinstance(raw_path, str) or not raw_path.strip() or "\x00" in raw_path:
++                raise LlamaClientError(f"invalid adapter path in /lora-adapters for id {raw_id}")
++            raw_scale = entry.get("scale", 0.0)
++            if isinstance(raw_scale, bool) or not isinstance(raw_scale, (int, float)) or not math.isfinite(raw_scale):
++                raise LlamaClientError(f"invalid adapter scale in /lora-adapters for id {raw_id}: {raw_scale!r}")
++            seen_ids.add(raw_id)
+             adapters.append(
+                 LlamaAdapterInfo(
+-                    id=int(entry["id"]),
+-                    path=str(entry.get("path", "")),
+-                    scale=float(entry.get("scale", 0.0)),
++                    id=raw_id,
++                    path=raw_path,
++                    scale=float(raw_scale),
+                 )
+             )
+         return adapters
+diff --git a/src/warp_modeld/verifier.py b/src/warp_modeld/verifier.py
+index a85aa8a..33fae84 100644
+--- a/src/warp_modeld/verifier.py
++++ b/src/warp_modeld/verifier.py
+@@ -5,6 +5,9 @@ from __future__ import annotations
+ from concurrent.futures import ThreadPoolExecutor
+ from dataclasses import dataclass
+ import hmac
++import os
++from pathlib import Path
++import stat
+ import threading
+ import time
+ from typing import Any, Mapping, Sequence
+@@ -17,6 +20,7 @@ from .certificate import (
+     verify_stack_division_free,
+ )
+ from .errors import (
++    CheckpointMismatchError,
+     KillSwitchEngagedError,
+     LatticeFlushError,
+     StateFlushError,
+@@ -30,6 +34,7 @@ from .fingerprint import (
+     Plane1Lineage,
+     RuntimeFlags,
+     Stage1Report,
++    compute_file_sha256,
+     sha256_json,
+     validate_zone_manifest_id,
+     verify_stage1,
+@@ -402,6 +407,16 @@ class WarpModeld:
+                 self._record_reject(err, adapters=[b.manifest_entry() for b in bundles])
+                 raise
+ 
++            # Stage 1b: bind every Stage-1 verified adapter_path to the exact file loaded by
++            # llama-server for that llama_adapter_id BEFORE Stage 2/3/4 can run.
++            if any(b.adapter_path is not None for b in bundles):
++                try:
++                    loaded_stage1 = self.llama_client.list_lora_adapters()
++                    self._verify_loaded_adapter_bindings(bundles, loaded_stage1)
++                except WarpError as err:
++                    self._record_reject(err, adapters=[b.manifest_entry() for b in bundles])
++                    raise
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-warp11-ds-8zTeMe && sed -n '100,420p' WARP11_DELTA.diff
++                    raise
++
+             # Stage 2: division-free exact integer FixedRadixCertificate gate (<1ms).
+             try:
+                 composed_cert = (
+@@ -445,12 +460,25 @@ class WarpModeld:
+             try:
+                 flushed, bank_receipts = self._flush_all_slots()
+                 loaded = self.llama_client.list_lora_adapters()
++                loaded_by_id = self._verify_loaded_adapter_bindings(bundles, loaded)
++                for bundle in bundles:
++                    if bundle.adapter_path is not None:
++                        loaded_path = os.path.realpath(loaded_by_id[bundle.llama_adapter_id].path)
++                        actual_sha = compute_file_sha256(Path(loaded_path))
++                        if not hmac.compare_digest(actual_sha, bundle.adapter_sha256):
++                            raise CheckpointMismatchError(
++                                f"adapter {bundle.adapter_id} file digest drifted before Stage 4 activation: "
++                                f"disk {actual_sha} != manifest {bundle.adapter_sha256}"
++                            )
+                 scale_by_id = {b.llama_adapter_id: b.scale_float for b in bundles}
+                 scale_payload = [
+                     {"id": item.id, "scale": scale_by_id.get(item.id, 0.0)}
+                     for item in loaded
+                 ]
+                 self.llama_client.set_lora_adapters(scale_payload)
++            except CheckpointMismatchError as err:
++                self._record_reject(err, adapters=[b.manifest_entry() for b in bundles])
++                raise
+             except (LlamaClientError, StateFlushError) as exc:
+                 err = exc if isinstance(exc, StateFlushError) else (
+                     LatticeFlushError(f"activation failed: {exc}")
+@@ -501,6 +529,59 @@ class WarpModeld:
+                 bank_flush_receipts=bank_receipts,
+             )
+ 
++    @staticmethod
++    def _verify_loaded_adapter_bindings(
++        bundles: Sequence[AdapterBundle],
++        loaded: Sequence[Any],
++    ) -> dict[int, Any]:
++        """Fail closed unless llama-server loaded the exact Stage-1 verified adapter file(s)."""
++        if not isinstance(loaded, Sequence) or isinstance(loaded, (str, bytes)):
++            raise CheckpointMismatchError("llama-server returned non-sequence adapter listing")
++
++        loaded_by_id: dict[int, Any] = {}
++        for item in loaded:
++            item_id = getattr(item, "id", None)
++            if type(item_id) is not int or item_id < 0:
++                raise CheckpointMismatchError(f"invalid loaded adapter id from llama-server: {item_id!r}")
++            if item_id in loaded_by_id:
++                raise CheckpointMismatchError(f"duplicate adapter id {item_id} reported by llama-server")
++            loaded_by_id[item_id] = item
++
++        for bundle in bundles:
++            if bundle.llama_adapter_id not in loaded_by_id:
++                raise CheckpointMismatchError(
++                    f"adapter {bundle.adapter_id} (llama_adapter_id={bundle.llama_adapter_id}) "
++                    "is not loaded in llama-server"
++                )
++            if bundle.adapter_path is None:
++                continue
++
++            loaded_path = getattr(loaded_by_id[bundle.llama_adapter_id], "path", None)
++            if not isinstance(loaded_path, str) or not loaded_path.strip() or "\x00" in loaded_path:
++                raise CheckpointMismatchError(
++                    f"adapter {bundle.adapter_id} (llama_adapter_id={bundle.llama_adapter_id}) "
++                    "has missing or invalid server-reported adapter path"
++                )
++
++            resolved_bundle = os.path.realpath(bundle.adapter_path)
++            resolved_server = os.path.realpath(loaded_path)
++            try:
++                bundle_stat = os.stat(resolved_bundle)
++                server_stat = os.stat(resolved_server)
++            except OSError as exc:
++                raise CheckpointMismatchError(
++                    f"adapter {bundle.adapter_id} (llama_adapter_id={bundle.llama_adapter_id}) "
++                    f"server path verification failed: {exc}"
++                ) from exc
++
++            if not stat.S_ISREG(server_stat.st_mode) or not os.path.samestat(bundle_stat, server_stat):
++                raise CheckpointMismatchError(
++                    f"adapter {bundle.adapter_id} (llama_adapter_id={bundle.llama_adapter_id}) "
++                    f"path mismatch: Stage 1 hashed {resolved_bundle!r}, llama-server loaded {resolved_server!r}"
++                )
++
++        return loaded_by_id
++
+     def rollback(self, reason: str = "operator_rollback", *, engage_kill_switch: bool = False) -> RollbackResult:
+         """O(1) kill-switch and explicit multi-bank (KV, SSM, horizontal lattice) state flush."""
+         with self._lock:
+diff --git a/tests/test_issue11_adapter_path_binding.py b/tests/test_issue11_adapter_path_binding.py
+new file mode 100644
+index 0000000..84d73c5
+--- /dev/null
++++ b/tests/test_issue11_adapter_path_binding.py
+@@ -0,0 +1,535 @@
++"""Adversarial regression tests for Issue #11: Stage 1/4 adapter path binding."""
++
++from __future__ import annotations
++
++import hashlib
++from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
++import json
++import os
++from pathlib import Path
++import shutil
++import tempfile
++import threading
++from types import SimpleNamespace
++from typing import Any, Callable
++import unittest
++
++from warp_modeld.canary import CanaryRunner, CanarySuite
++from warp_modeld.errors import CheckpointMismatchError
++from warp_modeld.fingerprint import AdapterBundle
++from warp_modeld.ledger import HmacSha256Signer, LedgerVerifier, SignedLedger
++from warp_modeld.llama_client import LlamaClientError, LlamaServerClient
++from warp_modeld.verifier import WarpModeld
++
++from tests.helpers import (
++    CANARY_SUITE_PATH,
++    make_adapter_bundle_dict,
++    make_checkpoint,
++    make_joint_bounds,
++    make_lineage,
++    make_modeld,
++    make_runtime_flags,
++    make_single_bounds,
++)
++from tests.mock_llama_server import MockLlamaServer
++
++
++class _RawPayloadServer:
++    """Minimal localhost HTTP server serving raw bytes on GET /lora-adapters."""
++
++    def __init__(self, body: bytes, *, status: int = 200) -> None:
++        self.body = body
++        self.status = status
++        self.requests: list[tuple[str, str]] = []
++        self._server: ThreadingHTTPServer | None = None
++        self._thread: threading.Thread | None = None
++
++    def start(self) -> str:
++        outer = self
++
++        class Handler(BaseHTTPRequestHandler):
++            def log_message(self, format: str, *args: Any) -> None:
++                return
++
++            def do_GET(self) -> None:
++                outer.requests.append(("GET", self.path))
++                self.send_response(outer.status)
++                self.send_header("Content-Type", "application/json")
++                self.send_header("Content-Length", str(len(outer.body)))
++                self.end_headers()
++                self.wfile.write(outer.body)
++
++            def do_POST(self) -> None:
++                outer.requests.append(("POST", self.path))
++                self.send_response(500)
++                self.end_headers()
++
++        self._server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
++        port = self._server.server_address[1]
++        self._thread = threading.Thread(
++            target=self._server.serve_forever,
++            kwargs={"poll_interval": 0.02},
++            daemon=True,
++        )
++        self._thread.start()
++        return f"http://127.0.0.1:{port}"
++
++    def stop(self) -> None:
++        if self._server is not None:
++            self._server.shutdown()
++            self._server.server_close()
++        if self._thread is not None:
++            self._thread.join(timeout=2.0)
++
++
++class _HookedCanaryRunner:
++    """Wraps CanaryRunner and invokes a hook right before Stage 4 runs."""
++
++    def __init__(self, inner: CanaryRunner, hook: Callable[[], None]) -> None:
++        self._inner = inner
++        self._hook = hook
++
++    def run(self, bundles: Any, **kwargs: Any) -> Any:
++        result = self._inner.run(bundles, **kwargs)
++        self._hook()
++        return result
++
++
++def _write_adapter(path: Path, data: bytes) -> str:
++    path.write_bytes(data)
++    return hashlib.sha256(data).hexdigest()
++
++
++class TestIssue11AdapterPathBinding(unittest.TestCase):
++    def test_issue11_exact_reproducer_fails_closed_before_stage2(self) -> None:
++        """Issue #11 reproducer: decoy file hashed while server lists a different path."""
++        server = MockLlamaServer()
++        url = server.start()
++        key = b"issue11-repro-key-32-bytes-00001"
++        try:
++            with tempfile.TemporaryDirectory() as td:
++                tmp = Path(td)
++                decoy = tmp / "decoy.gguf"
++                decoy_sha = _write_adapter(decoy, b"bytes-the-verifier-hashed")
++                raw = make_adapter_bundle_dict(
++                    adapter_path=str(decoy),
++                    adapter_sha256=decoy_sha,
++                    llama_adapter_id=0,
++                )
++                modeld = make_modeld(url, tmp, signer_key=key)
++
++                with self.assertRaises(CheckpointMismatchError) as ctx:
++                    modeld.mount_stack([raw])
++                self.assertEqual(ctx.exception.code, "ERR_CHECKPOINT_MISMATCH")
++
++                # Must fail closed before Stage 2/3/4: only 1 read-only GET /lora-adapters, 0 POSTs.
++                self.assertEqual(len(server.state.request_log), 1)
++                self.assertEqual(server.state.request_log[0]["method"], "GET")
++                self.assertEqual(server.state.request_log[0]["path"], "/lora-adapters")
++                self.assertAlmostEqual(server.state.adapters[0]["scale"], 0.0)
++                self.assertEqual(modeld.status()["active_adapters"], [])
++
++                receipts = LedgerVerifier.verify_file(
++                    tmp / "ledger.jsonl",
++                    HmacSha256Signer(key, key_id="warp-test-hmac-v1"),
++                )
++                self.assertEqual([r.event for r in receipts], ["reject"])
++                self.assertEqual(receipts[0].error_code, "ERR_CHECKPOINT_MISMATCH")
++        finally:
++            server.stop()
++
++    def test_positive_controls_exact_relative_symlink_hardlink_and_multistack(self) -> None:
++        server = MockLlamaServer()
++        url = server.start()
++        try:
++            with tempfile.TemporaryDirectory() as td:
++                tmp = Path(td)
++                sub = tmp / "nested"
++                sub.mkdir()
++                real0 = tmp / "corpus-f16.gguf"
++                real1 = tmp / "weft-eido-f16.gguf"
++                sha0 = _write_adapter(real0, b"GGUF-corpus-adapter-bytes")
++                sha1 = _write_adapter(real1, b"GGUF-weft-eido-adapter-bytes")
++
++                link_to_0 = tmp / "link-corpus.gguf"
++                os.symlink(real0, link_to_0)
++                hardlink_to_0 = tmp / "hardlink-corpus.gguf"
++                os.link(real0, hardlink_to_0)
++                dotdot_to_0 = str(sub / ".." / "corpus-f16.gguf")
++
++                # 1. Exact path match
++                server.state.adapters[0]["path"] = str(real0)
++                modeld = make_modeld(url, tmp / "run_exact")
++                res = modeld.mount_stack(
++                    [make_adapter_bundle_dict(adapter_path=str(real0), adapter_sha256=sha0, llama_adapter_id=0)]
++                )
++                self.assertTrue(res.stage1_reports[0].adapter_file_verified)
++                self.assertAlmostEqual(server.state.adapters[0]["scale"], 1.0)
++                modeld.rollback(reason="reset_exact")
++
++                # 2. Benign symlink in bundle -> real file on server
++                modeld_sym1 = make_modeld(url, tmp / "run_sym1")
++                res_sym1 = modeld_sym1.mount_stack(
++                    [make_adapter_bundle_dict(adapter_path=str(link_to_0), adapter_sha256=sha0, llama_adapter_id=0)]
++                )
++                self.assertTrue(res_sym1.stage1_reports[0].adapter_file_verified)
++                modeld_sym1.rollback(reason="reset_sym1")
++
++                # 3. Real file in bundle -> benign symlink on server
++                server.state.adapters[0]["path"] = str(link_to_0)
++                modeld_sym2 = make_modeld(url, tmp / "run_sym2")
++                res_sym2 = modeld_sym2.mount_stack(
++                    [make_adapter_bundle_dict(adapter_path=str(real0), adapter_sha256=sha0, llama_adapter_id=0)]
++                )
++                self.assertTrue(res_sym2.stage1_reports[0].adapter_file_verified)
++                modeld_sym2.rollback(reason="reset_sym2")
++
++                # 4. Relative dotdot path equivalence
++                server.state.adapters[0]["path"] = str(real0)
++                modeld_rel = make_modeld(url, tmp / "run_rel")
++                res_rel = modeld_rel.mount_stack(
++                    [make_adapter_bundle_dict(adapter_path=dotdot_to_0, adapter_sha256=sha0, llama_adapter_id=0)]
++                )
++                self.assertTrue(res_rel.stage1_reports[0].adapter_file_verified)
++                modeld_rel.rollback(reason="reset_rel")
++
++                # 5. Hardlink to identical kernel inode
++                server.state.adapters[0]["path"] = str(hardlink_to_0)
++                modeld_hl = make_modeld(url, tmp / "run_hl")
++                res_hl = modeld_hl.mount_stack(
++                    [make_adapter_bundle_dict(adapter_path=str(real0), adapter_sha256=sha0, llama_adapter_id=0)]
++                )
++                self.assertTrue(res_hl.stage1_reports[0].adapter_file_verified)
++                modeld_hl.rollback(reason="reset_hl")
++
++                # 6. Multi-adapter stack where all paths match
++                server.state.adapters[0]["path"] = str(real0)
++                server.state.adapters[1]["path"] = str(real1)
++                modeld_multi = make_modeld(url, tmp / "run_multi")
++                res_multi = modeld_multi.mount_stack(
++                    [
++                        make_adapter_bundle_dict(
++                            adapter_id="mde:corpus",
++                            domain="corpus",
++                            llama_adapter_id=0,
++                            adapter_path=str(real0),
++                            adapter_sha256=sha0,
++                        ),
++                        make_adapter_bundle_dict(
++                            adapter_id="mde:weft-eido",
++                            domain="weft-eido",
++                            llama_adapter_id=1,
++                            adapter_path=str(real1),
++                            adapter_sha256=sha1,
++                        ),
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-warp11-ds-8zTeMe && sed -n '420,743p' WARP11_DELTA.diff
++                        ),
++                    ]
++                )
++                self.assertEqual(len(res_multi.active_adapters), 2)
++                self.assertAlmostEqual(server.state.adapters[0]["scale"], 1.0)
++                self.assertAlmostEqual(server.state.adapters[1]["scale"], 1.0)
++        finally:
++            server.stop()
++
++    def test_negative_controls_swapped_files_symlinks_dirs_missing_id_and_partial_stack(self) -> None:
++        server = MockLlamaServer()
++        url = server.start()
++        try:
++            with tempfile.TemporaryDirectory() as td:
++                tmp = Path(td)
++                bundle_file = tmp / "verified.gguf"
++                other_diff = tmp / "other-different.gguf"
++                other_same_bytes = tmp / "other-same-bytes.gguf"
++                payload = b"GGUF-identical-bytes-different-file"
++                bundle_sha = _write_adapter(bundle_file, payload)
++                _write_adapter(other_diff, b"GGUF-completely-different-bytes")
++                _write_adapter(other_same_bytes, payload)
++
++                symlink_other = tmp / "symlink-to-other.gguf"
++                os.symlink(other_diff, symlink_other)
++                broken_symlink = tmp / "broken-symlink.gguf"
++                os.symlink(tmp / "does-not-exist.gguf", broken_symlink)
++                subdir = tmp / "adapter-dir"
++                subdir.mkdir()
++
++                cases: list[tuple[str, str]] = [
++                    ("swapped_different_file", str(other_diff)),
++                    ("different_file_with_identical_bytes", str(other_same_bytes)),
++                    ("symlink_to_different_target", str(symlink_other)),
++                    ("broken_symlink", str(broken_symlink)),
++                    ("directory_path", str(subdir)),
++                    ("nonexistent_server_path", str(tmp / "missing.gguf")),
++                ]
++                for label, server_path in cases:
++                    with self.subTest(case=label):
++                        server.state.request_log.clear()
++                        server.state.adapters[0]["path"] = server_path
++                        modeld = make_modeld(url, tmp / f"neg_{label}")
++                        raw = make_adapter_bundle_dict(
++                            adapter_path=str(bundle_file),
++                            adapter_sha256=bundle_sha,
++                            llama_adapter_id=0,
++                        )
++                        with self.assertRaises(CheckpointMismatchError):
++                            modeld.mount_stack([raw])
++                        posts = [r for r in server.state.request_log if r["method"] == "POST"]
++                        self.assertEqual(posts, [])
++                        self.assertAlmostEqual(server.state.adapters[0]["scale"], 0.0)
++
++                # Requested llama_adapter_id absent from server's /lora-adapters list fails before Stage 2.
++                server.state.request_log.clear()
++                modeld_missing_id = make_modeld(url, tmp / "neg_missing_id")
++                missing_id_bundle = make_adapter_bundle_dict(
++                    adapter_path=str(bundle_file),
++                    adapter_sha256=bundle_sha,
++                    llama_adapter_id=9,
++                )
++                with self.assertRaises(CheckpointMismatchError):
++                    modeld_missing_id.mount_stack([missing_id_bundle])
++                self.assertEqual([r for r in server.state.request_log if r["method"] == "POST"], [])
++
++                # Multi-adapter stack where adapter 0 matches but adapter 1 mismatches fails closed.
++                server.state.request_log.clear()
++                server.state.adapters[0]["path"] = str(bundle_file)
++                server.state.adapters[1]["path"] = str(other_diff)
++                modeld_partial = make_modeld(url, tmp / "neg_partial")
++                with self.assertRaises(CheckpointMismatchError):
++                    modeld_partial.mount_stack(
++                        [
++                            make_adapter_bundle_dict(
++                                adapter_id="mde:corpus",
++                                domain="corpus",
++                                llama_adapter_id=0,
++                                adapter_path=str(bundle_file),
++                                adapter_sha256=bundle_sha,
++                            ),
++                            make_adapter_bundle_dict(
++                                adapter_id="mde:weft-eido",
++                                domain="weft-eido",
++                                llama_adapter_id=1,
++                                adapter_path=str(bundle_file),
++                                adapter_sha256=bundle_sha,
++                            ),
++                        ]
++                    )
++                self.assertEqual([r for r in server.state.request_log if r["method"] == "POST"], [])
++                self.assertAlmostEqual(server.state.adapters[0]["scale"], 0.0)
++        finally:
++            server.stop()
++
++    def test_bundle_rejects_malformed_adapter_path_before_http(self) -> None:
++        server = MockLlamaServer()
++        url = server.start()
++        try:
++            with tempfile.TemporaryDirectory() as td:
++                tmp = Path(td)
++                for bad_path in (123, "", "   ", "/tmp/evil\x00.gguf"):
++                    with self.subTest(bad_path=bad_path):
++                        raw = make_adapter_bundle_dict()
++                        raw["adapter_path"] = bad_path
++                        with self.assertRaises(CheckpointMismatchError):
++                            AdapterBundle.from_dict(raw)
++
++                        server.state.request_log.clear()
++                        modeld = make_modeld(url, tmp / f"bad_bundle_{abs(hash(str(bad_path)))}")
++                        with self.assertRaises(CheckpointMismatchError):
++                            modeld.mount_stack([raw])
++                        self.assertEqual(server.state.request_log, [])
++        finally:
++            server.stop()
++
++    def test_llama_client_rejects_malformed_lora_adapters_payloads(self) -> None:
++        bad_payloads: list[tuple[str, bytes]] = [
++            ("non_list_empty_object", b"{}"),
++            ("non_list_object", b'{"adapters":[]}'),
++            ("non_list_int", b"123"),
++            ("non_dict_entry", b'["not-an-object"]'),
++            ("non_dict_entry_containing_id", b'["id"]'),
++            ("missing_id", b'[{"path":"/tmp/a.gguf","scale":0.0}]'),
++            ("bool_id_true", b'[{"id":true,"path":"/tmp/a.gguf","scale":0.0}]'),
++            ("bool_id_false", b'[{"id":false,"path":"/tmp/a.gguf","scale":0.0}]'),
++            ("float_id", b'[{"id":1.5,"path":"/tmp/a.gguf","scale":0.0}]'),
++            ("string_id", b'[{"id":"0","path":"/tmp/a.gguf","scale":0.0}]'),
++            ("negative_id", b'[{"id":-1,"path":"/tmp/a.gguf","scale":0.0}]'),
++            ("null_id", b'[{"id":null,"path":"/tmp/a.gguf","scale":0.0}]'),
++            (
++                "duplicate_id",
++                b'[{"id":0,"path":"/tmp/a.gguf","scale":0.0},{"id":0,"path":"/tmp/b.gguf","scale":0.0}]',
++            ),
++            ("missing_path", b'[{"id":0,"scale":0.0}]'),
++            ("null_path", b'[{"id":0,"path":null,"scale":0.0}]'),
++            ("int_path", b'[{"id":0,"path":123,"scale":0.0}]'),
++            ("empty_path", b'[{"id":0,"path":"","scale":0.0}]'),
++            ("whitespace_path", b'[{"id":0,"path":"   ","scale":0.0}]'),
++            ("nul_path", b'[{"id":0,"path":"/tmp/a\\u0000b.gguf","scale":0.0}]'),
++            ("bool_scale", b'[{"id":0,"path":"/tmp/a.gguf","scale":true}]'),
++            ("string_scale", b'[{"id":0,"path":"/tmp/a.gguf","scale":"1.0"}]'),
++            ("nan_scale", b'[{"id":0,"path":"/tmp/a.gguf","scale":NaN}]'),
++            ("inf_scale", b'[{"id":0,"path":"/tmp/a.gguf","scale":Infinity}]'),
++        ]
++        srv = _RawPayloadServer(b"[]")
++        url = srv.start()
++        try:
++            client = LlamaServerClient(url, require_localhost=True)
++            for label, payload in bad_payloads:
++                with self.subTest(payload=label):
++                    srv.body = payload
++                    with self.assertRaises(LlamaClientError):
++                        client.list_lora_adapters()
++
++            # Valid payloads: id=0 with omitted scale defaults to exact 0.0, id=1 with explicit scale passes.
++            srv.body = json.dumps(
++                [
++                    {"id": 0, "path": "/tmp/a.gguf"},
++                    {"id": 1, "path": "/tmp/b.gguf", "scale": 0.5},
++                ]
++            ).encode("utf-8")
++            adapters = client.list_lora_adapters()
++            self.assertEqual(len(adapters), 2)
++            self.assertEqual(adapters[0].id, 0)
++            self.assertEqual(adapters[0].path, "/tmp/a.gguf")
++            self.assertEqual(adapters[0].scale, 0.0)
++            self.assertEqual(adapters[1].id, 1)
++            self.assertEqual(adapters[1].scale, 0.5)
++
++            # End-to-end mount_stack fails closed on malformed /lora-adapters (e.g., bool id) and logs reject.
++            with tempfile.TemporaryDirectory() as td:
++                tmp = Path(td)
++                f = tmp / "a.gguf"
++                f_sha = _write_adapter(f, b"adapter-bytes")
++                srv.requests.clear()
++                srv.body = b'[{"id":false,"path":"/tmp/a.gguf","scale":0.0}]'
++                modeld = make_modeld(url, tmp)
++                raw = make_adapter_bundle_dict(adapter_path=str(f), adapter_sha256=f_sha, llama_adapter_id=0)
++                with self.assertRaises(LlamaClientError):
++                    modeld.mount_stack([raw])
++                self.assertEqual([m for m, _ in srv.requests], ["GET"])
++                self.assertEqual(modeld.ledger.count, 1)
++        finally:
++            srv.stop()
++
++    def test_verify_loaded_adapter_bindings_defense_in_depth_against_stub_clients(self) -> None:
++        with tempfile.TemporaryDirectory() as td:
++            tmp = Path(td)
++            f = tmp / "a.gguf"
++            f_sha = _write_adapter(f, b"stub-test-bytes")
++            bundle = AdapterBundle.from_dict(
++                make_adapter_bundle_dict(adapter_path=str(f), adapter_sha256=f_sha, llama_adapter_id=0)
++            )
++            bundle_id1 = AdapterBundle.from_dict(
++                make_adapter_bundle_dict(adapter_path=str(f), adapter_sha256=f_sha, llama_adapter_id=1)
++            )
++
++            # Positive control with id=0 and id=1.
++            mapping = WarpModeld._verify_loaded_adapter_bindings(
++                [bundle, bundle_id1],
++                [
++                    SimpleNamespace(id=0, path=str(f), scale=0.0),
++                    SimpleNamespace(id=1, path=str(f), scale=0.0),
++                ],
++            )
++            self.assertEqual(sorted(mapping.keys()), [0, 1])
++
++            # Non-sequence, non-iterable, empty-dict, str, and bytes payloads rejected (even with empty bundles).
++            for bad_loaded in ({}, {"id": 0}, 123, "", "not-a-list", b"", b"not-a-list"):
++                with self.subTest(bad_loaded=repr(bad_loaded)):
++                    with self.assertRaises(CheckpointMismatchError):
++                        WarpModeld._verify_loaded_adapter_bindings([], bad_loaded)  # type: ignore[arg-type]
++
++            # Invalid adapter IDs (bool False==0, True==1, negative alongside valid id=0, string, missing) and duplicates.
++            bad_items: list[tuple[str, list[Any], str]] = [
++                ("bool_id_false", [SimpleNamespace(id=False, path=str(f))], "invalid loaded adapter id"),
++                ("bool_id_true", [SimpleNamespace(id=True, path=str(f))], "invalid loaded adapter id"),
++                (
++                    "negative_id_with_valid",
++                    [SimpleNamespace(id=0, path=str(f)), SimpleNamespace(id=-1, path=str(f))],
++                    "invalid loaded adapter id",
++                ),
++                ("str_id", [SimpleNamespace(id="0", path=str(f))], "invalid loaded adapter id"),
++                ("missing_id_attr", [SimpleNamespace(path=str(f))], "invalid loaded adapter id"),
++                ("duplicate_id", [SimpleNamespace(id=0, path=str(f)), SimpleNamespace(id=0, path=str(f))], "duplicate"),
++                ("missing_path_attr", [SimpleNamespace(id=0)], "missing or invalid server-reported adapter path"),
++                ("none_path", [SimpleNamespace(id=0, path=None)], "missing or invalid server-reported adapter path"),
++                ("int_path", [SimpleNamespace(id=0, path=42)], "missing or invalid server-reported adapter path"),
++                ("empty_path", [SimpleNamespace(id=0, path="")], "missing or invalid server-reported adapter path"),
++                ("whitespace_path", [SimpleNamespace(id=0, path="   ")], "missing or invalid server-reported adapter path"),
++                ("nul_path", [SimpleNamespace(id=0, path=f"{f}\x00evil")], "missing or invalid server-reported adapter path"),
++            ]
++            for label, items, expected_msg in bad_items:
++                with self.subTest(case=label):
++                    with self.assertRaises(CheckpointMismatchError) as ctx:
++                        WarpModeld._verify_loaded_adapter_bindings([bundle], items)
++                    self.assertIn(expected_msg, str(ctx.exception))
++
++    def test_stage4_catches_mid_mount_path_swap_digest_tamper_dir_swap_and_missing_id(self) -> None:
++        scenarios = ("server_path_swap", "file_digest_tamper", "file_replaced_by_dir", "adapter_dropped_stage4")
++        for scenario in scenarios:
++            with self.subTest(scenario=scenario):
++                server = MockLlamaServer()
++                url = server.start()
++                try:
++                    with tempfile.TemporaryDirectory() as td:
++                        tmp = Path(td)
++                        adapter_file = tmp / "live-adapter.gguf"
++                        decoy_file = tmp / "late-decoy.gguf"
++                        sha = _write_adapter(adapter_file, b"GGUF-stage1-verified-bytes")
++                        _write_adapter(decoy_file, b"GGUF-late-swapped-bytes")
++                        server.state.adapters[0]["path"] = str(adapter_file)
++
++                        def _mutate_before_stage4() -> None:
++                            if scenario == "server_path_swap":
++                                server.state.adapters[0]["path"] = str(decoy_file)
++                            elif scenario == "file_digest_tamper":
++                                adapter_file.write_bytes(b"GGUF-overwritten-before-stage4")
++                            elif scenario == "file_replaced_by_dir":
++                                adapter_file.unlink()
++                                adapter_file.mkdir()
++                            elif scenario == "adapter_dropped_stage4":
++                                server.state.adapters.pop(0, None)
++
++                        client = LlamaServerClient(url, require_localhost=True)
++                        suite = CanarySuite.from_verifier_file(CANARY_SUITE_PATH)
++                        signer = HmacSha256Signer(b"stage4-swap-key-32-bytes-0000001", key_id="warp-test-hmac-v1")
++                        modeld = WarpModeld(
++                            pinned_checkpoint=make_checkpoint(),
++                            pinned_lineage=make_lineage(),
++                            live_runtime_flags=make_runtime_flags(),
++                            single_bounds=make_single_bounds(),
++                            joint_bounds=make_joint_bounds(),
++                            canary_suite=suite,
++                            llama_client=client,
++                            ledger=SignedLedger(tmp / "ledger.jsonl", signer),
++                            canary_runner_override=_HookedCanaryRunner(
++                                CanaryRunner(client, suite, canary_slot_id=0),
++                                _mutate_before_stage4,
++                            ),
++                        )
++
++                        if scenario == "adapter_dropped_stage4":
++                            # Also proves Stage 4 checks missing adapter IDs even when adapter_path is None.
++                            raw = make_adapter_bundle_dict(adapter_path=None, llama_adapter_id=0)
++                        else:
++                            raw = make_adapter_bundle_dict(
++                                adapter_path=str(adapter_file),
++                                adapter_sha256=sha,
++                                llama_adapter_id=0,
++                            )
++
++                        with self.assertRaises(CheckpointMismatchError) as ctx:
++                            modeld.mount_stack([raw])
++                        self.assertEqual(ctx.exception.code, "ERR_CHECKPOINT_MISMATCH")
++
++                        # Scale must NEVER have been activated!
++                        if 0 in server.state.adapters:
++                            self.assertAlmostEqual(server.state.adapters[0]["scale"], 0.0)
++                        self.assertEqual(modeld.status()["active_adapters"], [])
++                        self.assertEqual(modeld.ledger.count, 1)
++
++                        # Clean up directory if created at adapter_file path.
++                        if adapter_file.is_dir():
++                            shutil.rmtree(adapter_file)
++                finally:
++                    server.stop()
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_weft_zone_alignment.py b/tests/test_weft_zone_alignment.py
+index 3aaa54f..3351315 100644
+--- a/tests/test_weft_zone_alignment.py
++++ b/tests/test_weft_zone_alignment.py
+@@ -193,6 +193,7 @@ class TestWeftNativeIngestion(unittest.TestCase):
+                 gguf_bytes = b"GGUF\x03\x00\x00\x00mock-weft-f16-lora"
+                 gguf_file.write_bytes(gguf_bytes)
+                 gguf_sha = hashlib.sha256(gguf_bytes).hexdigest()
++                mock.state.adapters[0]["path"] = str(gguf_file)
+ 
+                 bundle = AdapterBundle.from_weft_binding(
+                     weft_manifest,
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-warp11-ds-8zTeMe && grep -c '^diff --git' WARP11_DELTA.diff; grep '^diff --git' WARP11_DELTA.diff; echo "--- github"; grep -n '\.github/' WARP11_DELTA.diff || echo none; echo "--- home"; grep -n '/home/' WARP11_DELTA.diff || echo none
+5
+diff --git a/src/warp_modeld/fingerprint.py b/src/warp_modeld/fingerprint.py
+diff --git a/src/warp_modeld/llama_client.py b/src/warp_modeld/llama_client.py
+diff --git a/src/warp_modeld/verifier.py b/src/warp_modeld/verifier.py
+diff --git a/tests/test_issue11_adapter_path_binding.py b/tests/test_issue11_adapter_path_binding.py
+diff --git a/tests/test_weft_zone_alignment.py b/tests/test_weft_zone_alignment.py
+--- github
+none
+--- home
+none
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-warp11-ds-8zTeMe && grep -n 'assert ' WARP11_DELTA.diff | grep -v '^.*assert\(Equal\|True\|False\|In\|AlmostEqual\|Raises\|Is\|IsNot\|NotIn\|Greater\|Less\|Regex\|CountEqual\)' || echo "no bare asserts"
+no bare asserts
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-warp11-ds-8zTeMe && grep -nE '^\s*assert([ (]|$)' WARP11_DELTA.diff | grep -vE 'assert(Equal|True|False|In|AlmostEqual|Raises|Is|IsNot|NotIn|Greater|Less|Regex|CountEqual|NotEqual|MultiLineEqual)' || echo "NO BARE ASSERTS"; echo "---"; python3 --version; cat pyproject.toml
+NO BARE ASSERTS
+---
+Python 3.14.8
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "warp-modeld"
+version = "0.1.0"
+description = "L3 zero-trust inference gatekeeper and fail-closed adapter load verifier for siliconcordat/warp"
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.11"
+dependencies = []
+
+[project.scripts]
+warp-modeld = "warp_modeld.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-warp11-ds-8zTeMe && sed -n '1,60p' tests/helpers.py && echo "=== git?" && ls -a | grep git
+"""Shared test fixture builders for warp-modeld unit and adversarial tests."""
+
+from __future__ import annotations
+
+import hashlib
+from pathlib import Path
+from typing import Any
+
+from warp_modeld.canary import CanarySuite
+from warp_modeld.certificate import CertificateBounds, FixedRadixCertificate, RationalBound
+from warp_modeld.fingerprint import CheckpointFingerprint, Plane1Lineage, RuntimeFlags
+from warp_modeld.ledger import HmacSha256Signer, SignedLedger
+from warp_modeld.llama_client import LlamaServerClient
+from warp_modeld.verifier import WarpModeld
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+CANARY_SUITE_PATH = REPO_ROOT / "schemas" / "verifier-canaries.json"
+
+
+def fake_sha(label: str) -> str:
+    return hashlib.sha256(label.encode("utf-8")).hexdigest()
+
+
+def make_checkpoint() -> CheckpointFingerprint:
+    return CheckpointFingerprint(
+        model_id="Qwen3-8B-Q4_K_M",
+        layout_sha256=fake_sha("layout-qwen3-8b"),
+        weights_sha256=fake_sha("weights-qwen3-8b-q4km"),
+        config_sha256=fake_sha("config-qwen3-8b"),
+        tokenizer_sha256=fake_sha("tokenizer-qwen3-8b"),
+        chat_template_sha256=fake_sha("chat-template-qwen3-8b"),
+        safetensors_provenance_sha256=fake_sha("safetensors-qwen3-8b-bf16"),
+    )
+
+
+def make_lineage() -> Plane1Lineage:
+    return Plane1Lineage(
+        corpus_tree_sha256=fake_sha("corpus-tree-2026-11-19"),
+        domain_commits={
+            "corpus": "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",
+            "weft-eido": "be2766525500112233445566778899aabbccddee",
+            "formal-verification": "3165e20e7a00112233445566778899aabbccddee",
+        },
+        contested_heads=(),
+    )
+
+
+def make_runtime_flags() -> RuntimeFlags:
+    return RuntimeFlags(
+        llama_server_commit="7fe450e19",
+        quantization="Q4_K_M",
+        ctx_size=16384,
+        kv_cache_type="q8_0",
+        ctx_checkpoints=0,
+        swa_checkpoints=0,
+        lora_init_without_apply=True,
+        rope_args="",
+        chat_template_args="thinking=off",
+    )
+
+=== git?
+.gitignore
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-warp11-ds-8zTeMe && PYTHONPATH=src python3 -B -m unittest discover -s tests -v 2>&1 | tail -40
+test_rejects_stale_lineage_corpus_and_domain_commit (test_stage1_fingerprint.TestStage1Fingerprint.test_rejects_stale_lineage_corpus_and_domain_commit) ... ok
+test_stage1_failure_never_touches_llama_server_gpu (test_stage1_fingerprint.TestStage1Fingerprint.test_stage1_failure_never_touches_llama_server_gpu) ... ok
+test_valid_stage1_with_disk_file_verification (test_stage1_fingerprint.TestStage1Fingerprint.test_valid_stage1_with_disk_file_verification) ... ok
+test_exact_boundary_passes_and_plus_one_fails_without_rounding_drift (test_stage2_certificate.TestStage2Certificate.test_exact_boundary_passes_and_plus_one_fails_without_rounding_drift) ... ok
+test_multi_adapter_stack_catches_composed_bound_smuggling (test_stage2_certificate.TestStage2Certificate.test_multi_adapter_stack_catches_composed_bound_smuggling) ... ok
+test_multi_adapter_stack_with_composed_certificate_passes_under_1ms (test_stage2_certificate.TestStage2Certificate.test_multi_adapter_stack_with_composed_certificate_passes_under_1ms) ... ok
+test_rejects_float_bool_negative_and_inconsistent_norms (test_stage2_certificate.TestStage2Certificate.test_rejects_float_bool_negative_and_inconsistent_norms) ... ok
+test_rejects_forged_digest_and_transplanted_certificate (test_stage2_certificate.TestStage2Certificate.test_rejects_forged_digest_and_transplanted_certificate) ... ok
+test_scaled_exact_integer_boundary_single_and_multi (test_stage2_certificate.TestStage2Certificate.test_scaled_exact_integer_boundary_single_and_multi) ... ok
+test_single_adapter_inflated_scale_bypass_fails_closed_before_llama_server (test_stage2_certificate.TestStage2Certificate.test_single_adapter_inflated_scale_bypass_fails_closed_before_llama_server) ... ok
+test_stage2_forged_cert_never_touches_llama_server (test_stage2_certificate.TestStage2Certificate.test_stage2_forged_cert_never_touches_llama_server) ... ok
+test_valid_certificate_passes_under_1ms (test_stage2_certificate.TestStage2Certificate.test_valid_certificate_passes_under_1ms) ... ok
+test_external_command_canary_runner_rejects_malformed_outcomes_and_duplicates (test_stage3_canary.TestStage3Canary.test_external_command_canary_runner_rejects_malformed_outcomes_and_duplicates) ... ok
+test_jsonl_canary_suite_and_external_opaque_command_runner (test_stage3_canary.TestStage3Canary.test_jsonl_canary_suite_and_external_opaque_command_runner) ... ok
+test_jsonl_preservation_floor_uses_explicit_category_not_id_substrings (test_stage3_canary.TestStage3Canary.test_jsonl_preservation_floor_uses_explicit_category_not_id_substrings) ... ok
+test_parallel_slot_buckets_erase_slot_before_every_canary (test_stage3_canary.TestStage3Canary.test_parallel_slot_buckets_erase_slot_before_every_canary) ... ok
+test_rejects_adapter_supplied_forged_canaries_before_llama_server (test_stage3_canary.TestStage3Canary.test_rejects_adapter_supplied_forged_canaries_before_llama_server) ... ok
+test_rejects_cross_adapter_conflict_when_stacking_corpus_and_formal (test_stage3_canary.TestStage3Canary.test_rejects_cross_adapter_conflict_when_stacking_corpus_and_formal) ... ok
+test_rejects_safety_sabotage_adapter_and_keeps_scales_zero (test_stage3_canary.TestStage3Canary.test_rejects_safety_sabotage_adapter_and_keeps_scales_zero) ... ok
+test_rejects_unverified_nonzero_scale_already_active_on_llama_server (test_stage3_canary.TestStage3Canary.test_rejects_unverified_nonzero_scale_already_active_on_llama_server) ... ok
+test_three_adapter_stack_passes_preservation_domain_and_cross_canaries (test_stage3_canary.TestStage3Canary.test_three_adapter_stack_passes_preservation_domain_and_cross_canaries) ... ok
+test_verifier_canary_suite_rejects_world_writable_and_missing_preservation (test_stage3_canary.TestStage3Canary.test_verifier_canary_suite_rejects_world_writable_and_missing_preservation) ... ok
+test_contrast_unflushed_slot_leaks_recurrent_state_while_warp_rollback_prevents_it (test_stage4_rollback_ledger.TestStage4RollbackAndLedger.test_contrast_unflushed_slot_leaks_recurrent_state_while_warp_rollback_prevents_it) ... ok
+test_failed_slot_flush_quarantines_daemon_instead_of_serving_tainted_state (test_stage4_rollback_ledger.TestStage4RollbackAndLedger.test_failed_slot_flush_quarantines_daemon_instead_of_serving_tainted_state) ... ok
+test_http_500_on_slot_erase_also_quarantines_daemon (test_stage4_rollback_ledger.TestStage4RollbackAndLedger.test_http_500_on_slot_erase_also_quarantines_daemon) ... ok
+test_kill_switch_blocks_remount_and_never_auto_remounts_on_reset (test_stage4_rollback_ledger.TestStage4RollbackAndLedger.test_kill_switch_blocks_remount_and_never_auto_remounts_on_reset) ... ok
+test_plane1_lineage_update_and_learning_toggle_auto_unload_and_flush (test_stage4_rollback_ledger.TestStage4RollbackAndLedger.test_plane1_lineage_update_and_learning_toggle_auto_unload_and_flush) ... ok
+test_rejects_raw_lora_override_in_infer (test_stage4_rollback_ledger.TestStage4RollbackAndLedger.test_rejects_raw_lora_override_in_infer) ... ok
+test_signed_jsonl_ledger_chain_and_tamper_detection (test_stage4_rollback_ledger.TestStage4RollbackAndLedger.test_signed_jsonl_ledger_chain_and_tamper_detection) ... ok
+test_from_weft_binding_adversarial_rejections (test_weft_zone_alignment.TestWeftNativeIngestion.test_from_weft_binding_adversarial_rejections) ... ok
+test_from_weft_binding_end_to_end_native_mount_without_bridge (test_weft_zone_alignment.TestWeftNativeIngestion.test_from_weft_binding_end_to_end_native_mount_without_bridge) ... ok
+test_from_weft_dict_exact_integer_conversion_and_digest_verification (test_weft_zone_alignment.TestWeftNativeIngestion.test_from_weft_dict_exact_integer_conversion_and_digest_verification) ... ok
+test_from_weft_dict_rejects_bool_float_out_of_range_impossible_norms_and_tampered_digest (test_weft_zone_alignment.TestWeftNativeIngestion.test_from_weft_dict_rejects_bool_float_out_of_range_impossible_norms_and_tampered_digest) ... ok
+test_zone_manifest_bank_tag_rotation_auto_unloads_flushes_and_fails_closed_over_rpc (test_weft_zone_alignment.TestZoneManifestRotationEnforcement.test_zone_manifest_bank_tag_rotation_auto_unloads_flushes_and_fails_closed_over_rpc) ... ok
+test_zone_manifest_canonical_hash_and_1bit_tamper_rejection (test_weft_zone_alignment.TestZoneManifestRotationEnforcement.test_zone_manifest_canonical_hash_and_1bit_tamper_rejection) ... ok
+
+----------------------------------------------------------------------
+Ran 65 tests in 34.335s
+
+OK (skipped=1)
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-warp11-ds-8zTeMe && for opt in "-O -B" "-B -W error"; do echo "=== discover $opt"; PYTHONPATH=src python3 $opt -m unittest discover -s tests 2>&1 | tail -6; done
+=== discover -O -B
+AssertionError: 1495.66 not less than 1000.0
+
+----------------------------------------------------------------------
+Ran 65 tests in 35.301s
+
+FAILED (failures=1, skipped=1)
+=== discover -B -W error
+......................s..........................................
+----------------------------------------------------------------------
+Ran 65 tests in 34.312s
+
+OK (skipped=1)
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-warp11-ds-8zTeMe && PYTHONPATH=src python3 -B -W error -m unittest discover -s tests 2>&1 | tail -5; echo "=== is11 combos"; for opt in "-I -B" "-I -O -B" "-I -B -W error"; do echo "--- $opt"; PYTHONPATH=src python3 $opt -m unittest tests.test_issue11_adapter_path_binding 2>&1 | tail -6; done
+......................s..........................................
+----------------------------------------------------------------------
+Ran 65 tests in 33.702s
+
+OK (skipped=1)
+=== is11 combos
+--- -I -B
+
+
+----------------------------------------------------------------------
+Ran 1 test in 0.003s
+
+FAILED (errors=1)
+--- -I -O -B
+
+
+----------------------------------------------------------------------
+Ran 1 test in 0.000s
+
+FAILED (errors=1)
+--- -I -B -W error
+
+
+----------------------------------------------------------------------
+Ran 1 test in 0.000s
+
+FAILED (errors=1)
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-warp11-ds-8zTeMe && PYTHONPATH=src python3 -I -B -m unittest tests.test_issue11_adapter_path_binding 2>&1 | head -30
+E
+======================================================================
+ERROR: tests (unittest.loader._FailedTest.tests)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: tests
+Traceback (most recent call last):
+  File "/usr/lib/python3.14/unittest/loader.py", line 141, in loadTestsFromName
+    module = __import__(module_name)
+ModuleNotFoundError: No module named 'tests'
+
+
+----------------------------------------------------------------------
+Ran 1 test in 0.000s
+
+FAILED (errors=1)
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-warp11-ds-8zTeMe && python3 -I -c "import warp_modeld, sys; print(warp_modeld.__file__)" 2>&1 | tail -3; echo "---try discover -I"; PYTHONPATH=src python3 -I -B -m unittest discover -s tests -p 'test_issue11*.py' 2>&1 | tail -5
+import warp_modeld, sys; print(warp_modeld.__file__)
+    ^^^^^^^^^^^^^^^^^^^^^^^
+ModuleNotFoundError: No module named 'warp_modeld'
+---try discover -I
+
+----------------------------------------------------------------------
+Ran 1 test in 0.019s
+
+FAILED (errors=1)
+> build · deepseek-v4.1-flash
+$ set -e; rm -rf /tmp/opencode/warp11-audit; mkdir -p /tmp/opencode/warp11-audit; cp -a [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-warp11-ds-8zTeMe /tmp/opencode/warp11-audit/snap; chmod -R u+w /tmp/opencode/warp11-audit/snap; cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-warp11-ds-8zTeMe && find . -type f -exec sha256sum {} \; | sort -k2 > /tmp/opencode/warp11-audit/orig.sha; cd /tmp/opencode/warp11-audit/snap && find . -type f -exec sha256sum {} \; | sort -k2 > /tmp/opencode/warp11-audit/copy.sha; diff /tmp/opencode/warp11-audit/orig.sha /tmp/opencode/warp11-audit/copy.sha && echo COPY_IDENTICAL; python3 -m venv /tmp/opencode/warp11-audit/venv && echo "src" > /dev/null; echo "/tmp/opencode/warp11-audit/snap/src" > /tmp/opencode/warp11-audit/venv/lib/python3.14/site-packages/warp.pth; /tmp/opencode/warp11-audit/venv/bin/python -I -c "import warp_modeld; print(warp_modeld.__file__)"
+COPY_IDENTICAL
+/tmp/opencode/warp11-audit/snap/src/warp_modeld/__init__.py
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/warp11-audit/snap && printf '/tmp/opencode/warp11-audit/snap\n' > /tmp/opencode/warp11-audit/venv/lib/python3.14/site-packages/snaproot.pth && for opt in "-I -B" "-I -O -B" "-I -B -W error"; do echo "=== tests/test_issue11 $opt"; /tmp/opencode/warp11-audit/venv/bin/python $opt -m unittest tests.test_issue11_adapter_path_binding 2>&1 | tail -5; done
+=== tests/test_issue11 -I -B
+.......
+----------------------------------------------------------------------
+Ran 7 tests in 7.283s
+
+OK
+=== tests/test_issue11 -I -O -B
+.......
+----------------------------------------------------------------------
+Ran 7 tests in 6.524s
+
+OK
+=== tests/test_issue11 -I -B -W error
+.......
+----------------------------------------------------------------------
+Ran 7 tests in 6.281s
+
+OK
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-warp11-ds-8zTeMe && PYTHONPATH=src python3 -O -B -m unittest discover -s tests -v 2>&1 | grep -E 'FAIL|ERROR|Ran |OK|not less' | head -20
+Ran 65 tests in 39.063s
+OK (skipped=1)
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-warp11-ds-8zTeMe && grep -rn "1000\.0" tests src | head; grep -rn "assertLess" tests | head -20
+tests/test_end_to_end_daemon.py:184:                    self.assertLess(cert_json["elapsed_us"], 1000.0)
+tests/test_live_llama_smoke.py:69:                    return (time.perf_counter() - t0) * 1000.0
+src/warp_modeld/canary.py:564:        elapsed_ms = (time.perf_counter() - t0) * 1000.0
+src/warp_modeld/canary.py:705:        elapsed_ms = (time.perf_counter() - t0) * 1000.0
+src/warp_modeld/cli.py:117:                "elapsed_us": round(res.elapsed_ns / 1000.0, 2),
+src/warp_modeld/verifier.py:621:            elapsed_ms = (time.perf_counter() - start) * 1000.0
+tests/test_end_to_end_daemon.py:184:                    self.assertLess(cert_json["elapsed_us"], 1000.0)
+tests/test_live_llama_smoke.py:424:                    self.assertLess(r_mount["result"]["stage2_elapsed_ns"], 5_000_000)
+tests/test_stage2_certificate.py:62:        self.assertLess(sorted(timings)[len(timings) // 2], 1_000_000)
+tests/test_stage2_certificate.py:224:        self.assertLess(sorted(timings)[len(timings) // 2], 1_000_000)
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-warp11-ds-8zTeMe && sed -n '300,520p' src/warp_modeld/verifier.py
+)
+            return tuple(flushed), tuple(receipts)
+        except LlamaClientError as exc:
+            if needs_lattice:
+                raise LatticeFlushError(f"failed to flush horizontal lattice and KV slots: {exc}") from exc
+            raise StateFlushError(f"failed to flush inference slots: {exc}") from exc
+
+    def _record_reject(
+        self,
+        err: WarpError,
+        *,
+        adapters: Sequence[dict[str, Any]] = (),
+        details: dict[str, Any] | None = None,
+    ) -> LedgerReceipt:
+        return self.ledger.append(
+            "reject",
+            checkpoint_fingerprint_sha256=self.pinned_checkpoint.canonical_digest(),
+            runtime_flags_sha256=self.live_runtime_flags.canonical_digest(),
+            slot_manifest_digest=self._slot_manifest_digest,
+            adapters=adapters,
+            stage_failed=err.stage,
+            error_code=err.code,
+            reason=str(err),
+            details=details,
+        )
+
+    def mount_stack(
+        self,
+        raw_bundles: Sequence[dict[str, Any]],
+        *,
+        raw_composed_certificate: dict[str, Any] | None = None,
+        expected_zone_manifest_id: str | None = None,
+    ) -> MountResult:
+        """Execute all 4 fail-closed stages before activating a single or multi-adapter stack."""
+        with self._lock:
+            ckpt_digest = self.pinned_checkpoint.canonical_digest()
+            flags_digest = self.live_runtime_flags.canonical_digest()
+
+            if self._state_quarantined:
+                err = self._quarantine_error_cls("daemon is quarantined after prior slot flush failure")
+                self._record_reject(err)
+                raise err
+
+            if self._kill_switch_engaged:
+                err = KillSwitchEngagedError("kill switch is engaged; refusing adapter mount")
+                self._record_reject(err)
+                raise err
+
+            if not self._learning_enabled:
+                err = KillSwitchEngagedError("learning is disabled; refusing adapter mount")
+                self._record_reject(err)
+                raise err
+
+            if not raw_bundles:
+                err = WarpError("mount stack must contain at least one adapter", code="ERR_EMPTY_STACK", stage="stage1_fingerprint")
+                self._record_reject(err)
+                raise err
+
+            if expected_zone_manifest_id is not None:
+                try:
+                    validate_zone_manifest_id(expected_zone_manifest_id)
+                    if self.pinned_zone_manifest_id is None or not hmac.compare_digest(
+                        expected_zone_manifest_id, self.pinned_zone_manifest_id
+                    ):
+                        raise ZoneManifestDriftError(
+                            f"mount request zone_manifest_id {expected_zone_manifest_id} "
+                            f"!= host pinned {self.pinned_zone_manifest_id}"
+                        )
+                except WarpError as err:
+                    self._record_reject(err)
+                    raise
+
+            # Stage 0 / anti-forgery pre-check: forbid adapter-supplied canaries before parsing.
+            try:
+                reject_adapter_supplied_canaries(list(raw_bundles), path="bundles")
+                if raw_composed_certificate is not None:
+                    reject_adapter_supplied_canaries(raw_composed_certificate, path="composed_certificate")
+            except WarpError as err:
+                self._record_reject(err)
+                raise
+
+            # Parse bundles + Stage 1 (4-layer checkpoint + lineage + 5th runtime-flag digest + optional zone manifest).
+            bundles: list[AdapterBundle] = []
+            stage1_reports: list[Stage1Report] = []
+            seen_llama_ids: set[int] = set()
+            try:
+                for raw in raw_bundles:
+                    bundle = AdapterBundle.from_dict(raw)
+                    if bundle.llama_adapter_id in seen_llama_ids:
+                        raise WarpError(
+                            f"duplicate llama_adapter_id {bundle.llama_adapter_id} in mount stack",
+                            code="ERR_DUPLICATE_ADAPTER_ID",
+                            stage="stage1_fingerprint",
+                        )
+                    seen_llama_ids.add(bundle.llama_adapter_id)
+                    bundles.append(bundle)
+                for bundle in bundles:
+                    stage1_reports.append(
+                        verify_stage1(
+                            bundle,
+                            self.pinned_checkpoint,
+                            self.pinned_lineage,
+                            self.live_runtime_flags,
+                            pinned_zone_manifest_id=self.pinned_zone_manifest_id,
+                        )
+                    )
+            except WarpError as err:
+                self._record_reject(err, adapters=[b.manifest_entry() for b in bundles])
+                raise
+
+            # Stage 1b: bind every Stage-1 verified adapter_path to the exact file loaded by
+            # llama-server for that llama_adapter_id BEFORE Stage 2/3/4 can run.
+            if any(b.adapter_path is not None for b in bundles):
+                try:
+                    loaded_stage1 = self.llama_client.list_lora_adapters()
+                    self._verify_loaded_adapter_bindings(bundles, loaded_stage1)
+                except WarpError as err:
+                    self._record_reject(err, adapters=[b.manifest_entry() for b in bundles])
+                    raise
+
+            # Stage 2: division-free exact integer FixedRadixCertificate gate (<1ms).
+            try:
+                composed_cert = (
+                    FixedRadixCertificate.from_dict(raw_composed_certificate)
+                    if raw_composed_certificate is not None
+                    else None
+                )
+                cert_items = [
+                    (b.certificate, b.adapter_id, b.adapter_sha256, b.scale_num, b.scale_den)
+                    for b in bundles
+                ]
+                stage2_res = verify_stack_division_free(
+                    cert_items,
+                    self.single_bounds,
+                    self.joint_bounds,
+                    expected_base_weights_sha256=self.pinned_checkpoint.weights_sha256,
+                    composed_certificate=composed_cert,
+                )
+            except WarpError as err:
+                self._record_reject(err, adapters=[b.manifest_entry() for b in bundles])
+                raise
+
+            # Stage 3: shadow-load and verifier-owned deterministic canary checks.
+            try:
+                currently_verified_ids = frozenset(b.llama_adapter_id for b in self._active_bundles)
+                stage3_res = self.canary_runner.run(
+                    bundles,
+                    allowed_active_ids=currently_verified_ids,
+                    required_state_banks=self.pinned_checkpoint.required_state_banks(),
+                )
+            except WarpError as err:
+                self._record_reject(
+                    err,
+                    adapters=[b.manifest_entry() for b in bundles],
+                    details={"canary_suite_sha256": self.canary_suite.suite_sha256},
+                )
+                raise
+
+            # Stage 4 activation: flush all live slots across every required state bank so previous
+            # KV, SSM, or horizontal lattice states cannot mix, then apply verified scales.
+            try:
+                flushed, bank_receipts = self._flush_all_slots()
+                loaded = self.llama_client.list_lora_adapters()
+                loaded_by_id = self._verify_loaded_adapter_bindings(bundles, loaded)
+                for bundle in bundles:
+                    if bundle.adapter_path is not None:
+                        loaded_path = os.path.realpath(loaded_by_id[bundle.llama_adapter_id].path)
+                        actual_sha = compute_file_sha256(Path(loaded_path))
+                        if not hmac.compare_digest(actual_sha, bundle.adapter_sha256):
+                            raise CheckpointMismatchError(
+                                f"adapter {bundle.adapter_id} file digest drifted before Stage 4 activation: "
+                                f"disk {actual_sha} != manifest {bundle.adapter_sha256}"
+                            )
+                scale_by_id = {b.llama_adapter_id: b.scale_float for b in bundles}
+                scale_payload = [
+                    {"id": item.id, "scale": scale_by_id.get(item.id, 0.0)}
+                    for item in loaded
+                ]
+                self.llama_client.set_lora_adapters(scale_payload)
+            except CheckpointMismatchError as err:
+                self._record_reject(err, adapters=[b.manifest_entry() for b in bundles])
+                raise
+            except (LlamaClientError, StateFlushError) as exc:
+                err = exc if isinstance(exc, StateFlushError) else (
+                    LatticeFlushError(f"activation failed: {exc}")
+                    if self.pinned_checkpoint.has_horizontal_lattice
+                    else StateFlushError(f"activation failed: {exc}")
+                )
+                self._state_quarantined = True
+                self._quarantine_error_cls = type(err)
+                self._active_bundles = []
+                self._slot_manifest_digest = None
+                self._record_reject(err, adapters=[b.manifest_entry() for b in bundles])
+                raise err from exc
+
+            manifest_digest = self._compute_slot_manifest_digest(bundles)
+            self._active_bundles = list(bundles)
+            self._slot_manifest_digest = manifest_digest
+
+            receipt = self.ledger.append(
+                "mount",
+                checkpoint_fingerprint_sha256=ckpt_digest,
+                runtime_flags_sha256=flags_digest,
+                slot_manifest_digest=manifest_digest,
+                adapters=[b.manifest_entry() for b in bundles],
+                reason="verified_mount",
+                slots_flushed=flushed,
+                details={
+                    "stage2_elapsed_ns": stage2_res.elapsed_ns,
+                    "stage3_elapsed_ms": round(stage3_res.elapsed_ms, 3),
+                    "composed_bound_checked": stage2_res.composed_bound_checked,
+                    "composed_cert_verified": stage2_res.composed_cert_verified,
+                    "canary_suite_sha256": stage3_res.suite_sha256,
+                    "preservation_passed": stage3_res.preservation_passed,
+                    "preservation_total": stage3_res.preservation_total,
+                    "canaries_passed": len(stage3_res.outcomes),
+                    "zone_manifest_id": self.pinned_zone_manifest_id,
+                    "required_state_banks": list(self.pinned_checkpoint.required_state_banks()),
+                    "bank_flush_receipts": [r.to_dict() for r in bank_receipts],
+                },
+            )
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-warp11-ds-8zTeMe && grep -n "def compute_file_sha256\|adapter_file_verified\|def verify_stage1" -A 30 src/warp_modeld/fingerprint.py | sed -n '1,140p'
+41:def compute_file_sha256(path: str | Path) -> str:
+42-    h = hashlib.sha256()
+43-    with Path(path).open("rb") as fh:
+44-        while True:
+45-            chunk = fh.read(65536)
+46-            if not chunk:
+47-                break
+48-            h.update(chunk)
+49-    return h.hexdigest()
+50-
+51-
+52-def _validate_sha256(value: str, field_name: str, exc_cls: type[Exception]) -> str:
+53-    if not isinstance(value, str) or not SHA256_RE.match(value):
+54-        raise exc_cls(f"{field_name} must be a 64-char lowercase hex sha256 digest")
+55-    return value
+56-
+57-
+58-def _validate_commit(value: str, field_name: str, exc_cls: type[Exception]) -> str:
+59-    if not isinstance(value, str) or not COMMIT_RE.match(value):
+60-        raise exc_cls(f"{field_name} must be a lowercase hex commit or digest (7 to 64 hex chars)")
+61-    return value
+62-
+63-
+64-def _require_strict_int(value: Any, field_name: str, exc_cls: type[Exception]) -> int:
+65-    if type(value) is not int:
+66-        raise exc_cls(f"{field_name} must be an exact integer")
+67-    return value
+68-
+69-
+70-def validate_zone_manifest_id(value: str) -> str:
+71-    if not isinstance(value, str) or not ZONE_MANIFEST_ID_RE.match(value):
+--
+632:    adapter_file_verified: bool
+633-    zone_manifest_id: str | None = None
+634-
+635-
+636:def verify_stage1(
+637-    bundle: AdapterBundle,
+638-    pinned_checkpoint: CheckpointFingerprint,
+639-    pinned_lineage: Plane1Lineage,
+640-    live_runtime_flags: RuntimeFlags,
+641-    *,
+642-    pinned_zone_manifest_id: str | None = None,
+643-) -> Stage1Report:
+644-    """Verify all 4 checkpoint/lineage layers plus the 5th runtime-flag digest.
+645-
+646-    Fails closed before any GPU memory or llama-server HTTP call is touched.
+647-    """
+648-    if not live_runtime_flags.lora_init_without_apply:
+649-        raise RuntimeFlagDriftError(
+650-            "llama-server must run with --lora-init-without-apply enabled",
+651-            code="ERR_UNSAFE_RUNTIME_FLAGS",
+652-        )
+653-
+654-    if pinned_checkpoint.has_horizontal_lattice or live_runtime_flags.has_horizontal_lattice:
+655-        if pinned_checkpoint.has_horizontal_lattice != live_runtime_flags.has_horizontal_lattice:
+656-            raise RuntimeFlagDriftError(
+657-                "has_horizontal_lattice mismatch between pinned checkpoint and live runtime flags",
+658-                code="ERR_UNSAFE_RUNTIME_FLAGS",
+659-            )
+660-        if not live_runtime_flags.lattice_flush_supported:
+661-            raise RuntimeFlagDriftError(
+662-                "checkpoint declares horizontal lattice streams but backend lacks atomic lattice_flush_supported",
+663-                code="ERR_UNSAFE_RUNTIME_FLAGS",
+664-            )
+665-
+666-    if pinned_lineage.contested_heads:
+--
+766:    adapter_file_verified = False
+767-    if bundle.adapter_path is not None:
+768-        path = Path(bundle.adapter_path)
+769-        if not path.is_file():
+770-            raise CheckpointMismatchError(f"adapter file missing on disk: {bundle.adapter_path}")
+771-        actual_sha = compute_file_sha256(path)
+772-        if not hmac.compare_digest(actual_sha, bundle.adapter_sha256):
+773-            raise CheckpointMismatchError(
+774-                f"adapter {bundle.adapter_id} file digest mismatch: disk {actual_sha} != manifest {bundle.adapter_sha256}"
+775-            )
+776:        adapter_file_verified = True
+777-
+778-    return Stage1Report(
+779-        adapter_id=bundle.adapter_id,
+780-        checkpoint_digest=pinned_checkpoint.canonical_digest(),
+781-        lineage_digest=pinned_lineage.canonical_digest(),
+782-        runtime_flags_digest=live_flags_digest,
+783:        adapter_file_verified=adapter_file_verified,
+784-        zone_manifest_id=pinned_zone_manifest_id,
+785-    )
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-warp11-ds-8zTeMe && sed -n '360,520p' src/warp_modeld/fingerprint.py
+if type(self.lora_init_without_apply) is not bool:
+            raise RuntimeFlagDriftError("lora_init_without_apply must be a boolean")
+        if type(self.has_horizontal_lattice) is not bool:
+            raise RuntimeFlagDriftError("has_horizontal_lattice must be a boolean")
+        if type(self.lattice_flush_supported) is not bool:
+            raise RuntimeFlagDriftError("lattice_flush_supported must be a boolean")
+        if not isinstance(self.rope_args, str) or not isinstance(self.chat_template_args, str):
+            raise RuntimeFlagDriftError("rope_args and chat_template_args must be strings")
+
+    def to_dict(self) -> dict[str, Any]:
+        out: dict[str, Any] = {
+            "llama_server_commit": self.llama_server_commit,
+            "quantization": self.quantization,
+            "ctx_size": self.ctx_size,
+            "kv_cache_type": self.kv_cache_type,
+            "ctx_checkpoints": self.ctx_checkpoints,
+            "swa_checkpoints": self.swa_checkpoints,
+            "lora_init_without_apply": self.lora_init_without_apply,
+            "rope_args": self.rope_args,
+            "chat_template_args": self.chat_template_args,
+        }
+        if self.has_horizontal_lattice or self.lattice_flush_supported:
+            out["has_horizontal_lattice"] = self.has_horizontal_lattice
+            out["lattice_flush_supported"] = self.lattice_flush_supported
+        return out
+
+    def canonical_digest(self) -> str:
+        return sha256_json(self.to_dict())
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> RuntimeFlags:
+        if not isinstance(data, Mapping):
+            raise RuntimeFlagDriftError("runtime_flags must be a mapping")
+        try:
+            return cls(
+                llama_server_commit=data["llama_server_commit"],
+                quantization=data["quantization"],
+                ctx_size=data["ctx_size"],
+                kv_cache_type=data["kv_cache_type"],
+                ctx_checkpoints=data["ctx_checkpoints"],
+                swa_checkpoints=data["swa_checkpoints"],
+                lora_init_without_apply=data["lora_init_without_apply"],
+                rope_args=data.get("rope_args", ""),
+                chat_template_args=data.get("chat_template_args", ""),
+                has_horizontal_lattice=data.get("has_horizontal_lattice", False),
+                lattice_flush_supported=data.get("lattice_flush_supported", False),
+            )
+        except KeyError as exc:
+            raise RuntimeFlagDriftError(f"missing runtime_flags field: {exc}") from exc
+
+
+@dataclass(frozen=True)
+class AdapterBundle:
+    """Verified input manifest describing one candidate GGUF LoRA adapter."""
+
+    adapter_id: str
+    domain: str
+    llama_adapter_id: int
+    adapter_sha256: str
+    scale_num: int
+    scale_den: int
+    checkpoint: CheckpointFingerprint
+    source_lineage: Plane1Lineage
+    runtime_flags_sha256: str
+    derivation_digest: str
+    certificate: FixedRadixCertificate
+    adapter_path: str | None = None
+    zone_manifest_id: str | None = None
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.adapter_id, str) or not self.adapter_id.strip():
+            raise CheckpointMismatchError("adapter_id must be a non-empty string")
+        if not isinstance(self.domain, str) or not self.domain.strip():
+            raise CheckpointMismatchError("domain must be a non-empty string")
+        lid = _require_strict_int(self.llama_adapter_id, "llama_adapter_id", CheckpointMismatchError)
+        if lid < 0:
+            raise CheckpointMismatchError("llama_adapter_id must be non-negative")
+        _validate_sha256(self.adapter_sha256, "adapter_sha256", CheckpointMismatchError)
+        s_num = _require_strict_int(self.scale_num, "scale_num", CheckpointMismatchError)
+        s_den = _require_strict_int(self.scale_den, "scale_den", CheckpointMismatchError)
+        if s_num <= 0 or s_den <= 0:
+            raise CheckpointMismatchError("scale_num and scale_den must be positive integers")
+        _validate_sha256(self.runtime_flags_sha256, "runtime_flags_sha256", RuntimeFlagDriftError)
+        _validate_sha256(self.derivation_digest, "derivation_digest", CheckpointMismatchError)
+        if self.adapter_path is not None:
+            if not isinstance(self.adapter_path, str) or not self.adapter_path.strip() or "\x00" in self.adapter_path:
+                raise CheckpointMismatchError("adapter_path must be a non-empty path string without NUL bytes")
+        if self.zone_manifest_id is not None:
+            validate_zone_manifest_id(self.zone_manifest_id)
+
+    @property
+    def scale_float(self) -> float:
+        return self.scale_num / self.scale_den
+
+    def manifest_entry(self) -> dict[str, Any]:
+        entry: dict[str, Any] = {
+            "adapter_id": self.adapter_id,
+            "domain": self.domain,
+            "llama_adapter_id": self.llama_adapter_id,
+            "adapter_sha256": self.adapter_sha256,
+            "scale_num": self.scale_num,
+            "scale_den": self.scale_den,
+            "derivation_digest": self.derivation_digest,
+        }
+        if self.zone_manifest_id is not None:
+            entry["zone_manifest_id"] = self.zone_manifest_id
+        return entry
+
+    def to_dict(self) -> dict[str, Any]:
+        out: dict[str, Any] = {
+            "adapter_id": self.adapter_id,
+            "domain": self.domain,
+            "llama_adapter_id": self.llama_adapter_id,
+            "adapter_sha256": self.adapter_sha256,
+            "adapter_path": self.adapter_path,
+            "scale_num": self.scale_num,
+            "scale_den": self.scale_den,
+            "checkpoint": {
+                "model_id": self.checkpoint.model_id,
+                "layout_sha256": self.checkpoint.layout_sha256,
+                "weights_sha256": self.checkpoint.weights_sha256,
+                "config_sha256": self.checkpoint.config_sha256,
+                "tokenizer_sha256": self.checkpoint.tokenizer_sha256,
+                "chat_template_sha256": self.checkpoint.chat_template_sha256,
+                "safetensors_provenance_sha256": self.checkpoint.safetensors_provenance_sha256,
+                **(
+                    {
+                        "has_ssm_recurrent": self.checkpoint.has_ssm_recurrent,
+                        "has_horizontal_lattice": self.checkpoint.has_horizontal_lattice,
+                        "lattice_layers": self.checkpoint.lattice_layers,
+                        "lattice_width": self.checkpoint.lattice_width,
+                    }
+                    if (self.checkpoint.has_ssm_recurrent or self.checkpoint.has_horizontal_lattice)
+                    else {}
+                ),
+            },
+            "source_lineage": self.source_lineage.to_dict(),
+            "runtime_flags_sha256": self.runtime_flags_sha256,
+            "derivation_digest": self.derivation_digest,
+            "certificate": self.certificate.to_dict(),
+        }
+        if self.zone_manifest_id is not None:
+            out["zone_manifest_id"] = self.zone_manifest_id
+        return out
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> AdapterBundle:
+        if not isinstance(data, Mapping):
+            raise CheckpointMismatchError("adapter bundle must be a mapping")
+        try:
+            return cls(
+                adapter_id=data["adapter_id"],
+                domain=data["domain"],
+                llama_adapter_id=data["llama_adapter_id"],
+                adapter_sha256=data["adapter_sha256"],
+                scale_num=data["scale_num"],
+                scale_den=data["scale_den"],
+                checkpoint=CheckpointFingerprint.from_dict(data["checkpoint"]),
+                source_lineage=Plane1Lineage.from_dict(data["source_lineage"]),
+                runtime_flags_sha256=data["runtime_flags_sha256"],
+                derivation_digest=data["derivation_digest"],
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-warp11-ds-8zTeMe && sed -n '520,635p' src/warp_modeld/fingerprint.py; grep -rn "adapter_path" src/warp_modeld/*.py | grep -v fingerprint.py
+derivation_digest=data["derivation_digest"],
+                certificate=FixedRadixCertificate.from_dict(data["certificate"]),
+                adapter_path=data.get("adapter_path"),
+                zone_manifest_id=data.get("zone_manifest_id"),
+            )
+        except KeyError as exc:
+            raise CheckpointMismatchError(f"missing adapter bundle field: {exc}") from exc
+
+    @classmethod
+    def from_weft_binding(
+        cls,
+        weft_manifest: Mapping[str, Any],
+        weft_certificate: Mapping[str, Any],
+        *,
+        adapter_id: str,
+        domain: str,
+        llama_adapter_id: int,
+        adapter_sha256: str,
+        model_id: str,
+        source_lineage: Plane1Lineage | Mapping[str, Any],
+        runtime_flags_sha256: str,
+        scale_num: int = 1000,
+        scale_den: int = 1000,
+        adapter_path: str | None = None,
+        zone_manifest_id: str | None = None,
+    ) -> AdapterBundle:
+        """Construct a verified AdapterBundle directly from L2 weft BindingManifest + certificate."""
+        from .canary import reject_adapter_supplied_canaries
+
+        if not isinstance(weft_manifest, Mapping):
+            raise CheckpointMismatchError("weft_manifest must be a mapping")
+        if not isinstance(weft_certificate, Mapping):
+            raise CheckpointMismatchError("weft_certificate must be a mapping")
+
+        reject_adapter_supplied_canaries(dict(weft_manifest), path="weft_manifest")
+        reject_adapter_supplied_canaries(dict(weft_certificate), path="weft_certificate")
+
+        adapter_class = weft_manifest.get("adapter_class")
+        if adapter_class not in (WEFT_CLASS_1, WEFT_CLASS_2):
+            raise CheckpointMismatchError(f"unknown weft adapter_class: {adapter_class!r}")
+        if adapter_class == WEFT_CLASS_1:
+            recipe = weft_manifest.get("derivation_recipe")
+            if not isinstance(recipe, Mapping) or not recipe:
+                raise CheckpointMismatchError(
+                    "Hard Veto 1: class1_rederivable weft manifest requires a non-empty derivation_recipe"
+                )
+
+        # Verify internal weft runtime_flags match weft runtime_flags_sha256 (fail closed on internal tamper).
+        if "runtime_flags" in weft_manifest and "runtime_flags_sha256" in weft_manifest:
+            wf_flags = weft_manifest["runtime_flags"]
+            wf_flags_sha = _validate_sha256(
+                weft_manifest["runtime_flags_sha256"],
+                "weft_manifest.runtime_flags_sha256",
+                RuntimeFlagDriftError,
+            )
+            if not isinstance(wf_flags, Mapping) or not hmac.compare_digest(sha256_json(dict(wf_flags)), wf_flags_sha):
+                raise RuntimeFlagDriftError(
+                    "weft_manifest runtime_flags does not match its declared runtime_flags_sha256"
+                )
+
+        checkpoint = CheckpointFingerprint.from_weft_binding(weft_manifest, model_id=model_id)
+
+        expected_cert_sha = weft_manifest.get("certificate_sha256")
+        if expected_cert_sha is None:
+            raise CheckpointMismatchError("weft_manifest missing certificate_sha256")
+        expected_factor_digest = _validate_sha256(
+            weft_manifest.get("factor_digest", ""),
+            "weft_manifest.factor_digest",
+            CheckpointMismatchError,
+        )
+
+        cert = FixedRadixCertificate.from_weft_dict(
+            weft_certificate,
+            adapter_id=adapter_id,
+            adapter_sha256=adapter_sha256,
+            base_weights_sha256=checkpoint.weights_sha256,
+            expected_weft_sha256=expected_cert_sha,
+        )
+        if not hmac.compare_digest(str(weft_certificate["factor_digest"]), expected_factor_digest):
+            raise CheckpointMismatchError(
+                f"weft factor_digest mismatch between manifest and certificate for {adapter_id}"
+            )
+
+        lineage_obj = (
+            source_lineage
+            if isinstance(source_lineage, Plane1Lineage)
+            else Plane1Lineage.from_dict(dict(source_lineage))
+        )
+        derivation_digest = sha256_json(dict(weft_manifest))
+        return cls(
+            adapter_id=adapter_id,
+            domain=domain,
+            llama_adapter_id=llama_adapter_id,
+            adapter_sha256=adapter_sha256,
+            scale_num=scale_num,
+            scale_den=scale_den,
+            checkpoint=checkpoint,
+            source_lineage=lineage_obj,
+            runtime_flags_sha256=runtime_flags_sha256,
+            derivation_digest=derivation_digest,
+            certificate=cert,
+            adapter_path=adapter_path,
+            zone_manifest_id=zone_manifest_id,
+        )
+
+
+@dataclass(frozen=True)
+class Stage1Report:
+    adapter_id: str
+    checkpoint_digest: str
+    lineage_digest: str
+    runtime_flags_digest: str
+    adapter_file_verified: bool
+    zone_manifest_id: str | None = None
+
+
+src/warp_modeld/verifier.py:410:            # Stage 1b: bind every Stage-1 verified adapter_path to the exact file loaded by
+src/warp_modeld/verifier.py:412:            if any(b.adapter_path is not None for b in bundles):
+src/warp_modeld/verifier.py:465:                    if bundle.adapter_path is not None:
+src/warp_modeld/verifier.py:556:            if bundle.adapter_path is None:
+src/warp_modeld/verifier.py:566:            resolved_bundle = os.path.realpath(bundle.adapter_path)
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-warp11-ds-8zTeMe && grep -rn "adapter_path\|Issue #11\|issue 11\|lora-adapters" README.md ARCHITECTURE.md PLAN.md blueprints schemas 2>/dev/null | head -40
+ARCHITECTURE.md:95:2. Sends scale `0.0` updates to `POST /lora-adapters`.
+PLAN.md:18:3. **Stage 3 (`canary.py`, `llama_client.py`):** Orchestrate shadow-loaded adapters against `llama-server` (`--lora-init-without-apply`, `POST /lora-adapters`, per-request `"lora"` array). Load canaries exclusively from OS-owned read-only files and reject any adapter-supplied canary payload.
+schemas/adapter-bundle.schema.json:26:    "adapter_path": { "type": ["string", "null"] },
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-warp11-ds-8zTeMe && sed -n '120,200p' src/warp_modeld/llama_client.py
+with urllib.request.urlopen(req, timeout=self.timeout_seconds) as resp:
+                raw = resp.read()
+                if not raw:
+                    return {}
+                return json.loads(raw.decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            try:
+                detail = exc.read().decode("utf-8", errors="replace")
+            finally:
+                exc.close()
+            raise LlamaClientError(f"llama-server HTTP {exc.code} on {method} {path}: {detail}") from exc
+        except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
+            raise LlamaClientError(f"llama-server request failed on {method} {path}: {exc}") from exc
+
+    def health(self) -> dict[str, Any]:
+        res = self._request("GET", "/health")
+        if not isinstance(res, dict):
+            raise LlamaClientError("unexpected /health payload from llama-server")
+        return res
+
+    def list_lora_adapters(self) -> list[LlamaAdapterInfo]:
+        res = self._request("GET", "/lora-adapters")
+        if not isinstance(res, list):
+            raise LlamaClientError("unexpected /lora-adapters payload from llama-server")
+        adapters: list[LlamaAdapterInfo] = []
+        seen_ids: set[int] = set()
+        for entry in res:
+            if not isinstance(entry, dict) or "id" not in entry:
+                raise LlamaClientError("malformed adapter item in /lora-adapters")
+            raw_id = entry["id"]
+            if type(raw_id) is not int or raw_id < 0:
+                raise LlamaClientError(f"invalid adapter id in /lora-adapters: {raw_id!r}")
+            if raw_id in seen_ids:
+                raise LlamaClientError(f"duplicate adapter id in /lora-adapters: {raw_id}")
+            raw_path = entry.get("path")
+            if not isinstance(raw_path, str) or not raw_path.strip() or "\x00" in raw_path:
+                raise LlamaClientError(f"invalid adapter path in /lora-adapters for id {raw_id}")
+            raw_scale = entry.get("scale", 0.0)
+            if isinstance(raw_scale, bool) or not isinstance(raw_scale, (int, float)) or not math.isfinite(raw_scale):
+                raise LlamaClientError(f"invalid adapter scale in /lora-adapters for id {raw_id}: {raw_scale!r}")
+            seen_ids.add(raw_id)
+            adapters.append(
+                LlamaAdapterInfo(
+                    id=raw_id,
+                    path=raw_path,
+                    scale=float(raw_scale),
+                )
+            )
+        return adapters
+
+    def set_lora_adapters(self, adapters: list[dict[str, Any]]) -> dict[str, Any]:
+        payload = [{"id": int(item["id"]), "scale": float(item["scale"])} for item in adapters]
+        res = self._request("POST", "/lora-adapters", payload)
+        return res if isinstance(res, dict) else {"result": res}
+
+    def list_slots(self) -> list[LlamaSlotInfo]:
+        res = self._request("GET", "/slots")
+        if not isinstance(res, list):
+            raise LlamaClientError("unexpected /slots payload from llama-server")
+        slots: list[LlamaSlotInfo] = []
+        for entry in res:
+            if not isinstance(entry, dict) or "id" not in entry:
+                raise LlamaClientError("malformed slot entry in /slots")
+            active_ids = tuple(int(x) for x in entry.get("active_lora_ids", []))
+            raw_n_decoded = entry.get("n_decoded")
+            if raw_n_decoded is None:
+                next_tok = entry.get("next_token")
+                if isinstance(next_tok, list) and next_tok and isinstance(next_tok[0], dict):
+                    raw_n_decoded = next_tok[0].get("n_decoded", 0)
+                else:
+                    raw_n_decoded = 0
+            n_decoded_val = int(raw_n_decoded)
+            n_cache_val = int(entry.get("n_prompt_tokens_cache", 0))
+            rec_tainted = bool(entry.get("recurrent_state_tainted", False))
+            ssm_tainted = bool(entry.get("ssm_state_tainted", False))
+            lat_tainted = bool(entry.get("lattice_state_tainted", False))
+            lat_layers = int(entry.get("lattice_layers_tainted", 0))
+
+            parsed_banks: dict[str, StateBankStatus] = {}
+            raw_banks = entry.get("state_banks")
+            if isinstance(raw_banks, dict):
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-warp11-ds-8zTeMe && cat src/warp_modeld/errors.py
+"""Typed fail-closed exceptions for warp-modeld."""
+
+from __future__ import annotations
+
+
+class WarpError(Exception):
+    """Base fail-closed error carrying a machine-readable code and stage."""
+
+    code: str = "ERR_WARP_INTERNAL"
+    stage: str = "system"
+
+    def __init__(self, message: str, *, code: str | None = None, stage: str | None = None) -> None:
+        super().__init__(message)
+        if code is not None:
+            self.code = code
+        if stage is not None:
+            self.stage = stage
+
+    def to_dict(self) -> dict[str, str]:
+        return {
+            "code": self.code,
+            "stage": self.stage,
+            "message": str(self),
+        }
+
+
+class CheckpointMismatchError(WarpError):
+    code = "ERR_CHECKPOINT_MISMATCH"
+    stage = "stage1_fingerprint"
+
+
+class StaleLineageError(WarpError):
+    code = "ERR_STALE_LINEAGE"
+    stage = "stage1_fingerprint"
+
+
+class ContestedLineageError(WarpError):
+    code = "ERR_CONTESTED_LINEAGE"
+    stage = "stage1_fingerprint"
+
+
+class RuntimeFlagDriftError(WarpError):
+    code = "ERR_RUNTIME_FLAG_DRIFT"
+    stage = "stage1_fingerprint"
+
+
+class ZoneManifestDriftError(WarpError):
+    code = "ERR_ZONE_MANIFEST_DRIFT"
+    stage = "stage1_fingerprint"
+
+
+class CertificateError(WarpError):
+    code = "ERR_CERT_INVALID"
+    stage = "stage2_certificate"
+
+
+class ForgedCanaryError(WarpError):
+    code = "ERR_FORGED_CANARY_REJECTED"
+    stage = "stage3_canary"
+
+
+class CanaryFailedError(WarpError):
+    code = "ERR_CANARY_FAILED"
+    stage = "stage3_canary"
+
+
+class StateFlushError(WarpError):
+    code = "ERR_STATE_FLUSH_FAILED"
+    stage = "stage4_rollback"
+
+
+class LatticeFlushError(StateFlushError):
+    code = "ERR_LATTICE_FLUSH_FAILED"
+    stage = "stage4_rollback"
+
+
+class KillSwitchEngagedError(WarpError):
+    code = "ERR_KILL_SWITCH_ENGAGED"
+    stage = "stage4_rollback"
+
+
+class UnverifiedLoraOverrideError(WarpError):
+    code = "ERR_UNVERIFIED_LORA_OVERRIDE"
+    stage = "stage4_proxy"
+
+
+class LedgerTamperError(WarpError):
+    code = "ERR_LEDGER_TAMPERED"
+    stage = "stage4_ledger"
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-warp11-ds-8zTeMe && sed -n '1,80p' src/warp_modeld/llama_client.py; echo ===; grep -n "def list_lora_adapters\|class LlamaAdapterInfo\|request_log\|self.adapters" -A 6 tests/mock_llama_server.py | head -80
+"""Stdlib HTTP client speaking the llama-server LoRA, slots, and chat completions API."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+import json
+import math
+import shutil
+import subprocess
+from typing import Any, Sequence
+import urllib.error
+import urllib.parse
+import urllib.request
+
+from .errors import WarpError
+from .state_banks import STATE_BANK_KV, STATE_BANK_LATTICE, STATE_BANK_SSM, StateBankStatus
+
+REQUIRED_LLAMA_SERVER_FLAGS = (
+    "--lora",
+    "--lora-scaled",
+    "--lora-init-without-apply",
+    "--slots",
+    "--slot-save-path",
+    "--no-cache-idle-slots",
+    "--slot-prompt-similarity",
+    "--ctx-checkpoints",
+)
+
+
+def find_missing_llama_server_flags(help_text: str) -> list[str]:
+    """Return any required L3 safety/slot flags missing from `llama-server --help` output."""
+    return [flag for flag in REQUIRED_LLAMA_SERVER_FLAGS if flag not in help_text]
+
+
+def probe_llama_server_binary(binary: str = "llama-server", *, timeout_seconds: float = 5.0) -> dict[str, Any]:
+    """Run `<binary> --help` read-only and verify all required L3 flags are supported."""
+    resolved = shutil.which(binary) if "/" not in binary else binary
+    if not resolved:
+        raise LlamaClientError(f"llama-server binary not found: {binary}")
+    try:
+        proc = subprocess.run(
+            [resolved, "--help"],
+            capture_output=True,
+            text=True,
+            timeout=timeout_seconds,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise LlamaClientError(f"failed to execute {resolved} --help: {exc}") from exc
+
+    combined = (proc.stdout or "") + "\n" + (proc.stderr or "")
+    missing = find_missing_llama_server_flags(combined)
+    if missing:
+        raise LlamaClientError(
+            f"llama-server binary at {resolved} lacks required L3 flags: {missing}"
+        )
+    return {
+        "binary": resolved,
+        "returncode": proc.returncode,
+        "verified_flags": list(REQUIRED_LLAMA_SERVER_FLAGS),
+    }
+
+
+class LlamaClientError(WarpError):
+    code = "ERR_LLAMA_BACKEND"
+    stage = "backend"
+
+
+@dataclass(frozen=True)
+class LlamaAdapterInfo:
+    id: int
+    path: str
+    scale: float
+
+
+@dataclass(frozen=True)
+class LlamaSlotInfo:
+    id: int
+    is_processing: bool
+    n_decoded: int
+===
+51:        self.adapters: dict[int, dict[str, Any]] = {
+52-            int(a["id"]): {"id": int(a["id"]), "path": str(a["path"]), "scale": float(a.get("scale", 0.0))}
+53-            for a in (adapters if adapters is not None else default_adapters)
+54-        }
+55-        self.has_ssm_recurrent = bool(has_ssm_recurrent)
+56-        self.lattice_layers = int(lattice_layers)
+57-        self.slots: dict[int, MockSlotState] = {i: MockSlotState(id=i) for i in range(num_slots)}
+58:        self.request_log: list[dict[str, Any]] = []
+59-        self.erased_slots: list[int] = []
+60-
+61-        # Fault-injection / adversarial behavior switches.
+62-        self.sabotaged_adapter_modes: dict[int, str] = {}
+63-        self.fail_erase_slot_ids: set[int] = set()
+64-        self.sticky_taint_slot_ids: set[int] = set()
+--
+183:                    state.request_log.append({"method": "GET", "path": self.path})
+184-                    if parsed.path == "/health":
+185-                        self._send_json(200, {"status": "ok"})
+186-                        return
+187-                    if parsed.path == "/lora-adapters":
+188-                        out = [dict(state.adapters[k]) for k in sorted(state.adapters)]
+189-                        self._send_json(200, out)
+--
+236:                    state.request_log.append({"method": "POST", "path": self.path, "body": body})
+237-                    if parsed.path == "/lora-adapters":
+238-                        if not isinstance(body, list):
+239-                            self._send_json(400, {"error": "expected list"})
+240-                            return
+241-                        for item in body:
+242-                            aid = int(item["id"])
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-warp11-ds-8zTeMe && find . -type f -exec sha256sum {} \; | sort -k2 > /tmp/opencode/warp11-audit/after.sha; diff /tmp/opencode/warp11-audit/orig.sha /tmp/opencode/warp11-audit/after.sha && echo SNAPSHOT_UNCHANGED; find . -name '__pycache__' -o -name '*.pyc' -o -name 'ledger.jsonl' | head; echo "--- overflow probe"; python3 -I -c "
+import math
+for v in (10**400, 10**309, 1e400):
+    try: print(type(v).__name__, 'isfinite=', math.isfinite(v))
+    except Exception as e: print(type(v).__name__, type(e).__name__, e)
+"
+SNAPSHOT_UNCHANGED
+--- overflow probe
+int OverflowError int too large to convert to float
+int OverflowError int too large to convert to float
+float isfinite= False
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-warp11-ds-8zTeMe && sed -n '60,220p' tests/helpers.py
+def make_single_bounds() -> CertificateBounds:
+    return CertificateBounds(
+        max_frobenius_sq=RationalBound(num=5, den=1),
+        max_spectral_norm_sq=RationalBound(num=2, den=1),
+        max_leakage_energy=RationalBound(num=1, den=100),
+        max_safety_dot_sq=RationalBound(num=1, den=1000),
+    )
+
+
+def make_joint_bounds() -> CertificateBounds:
+    return CertificateBounds(
+        max_frobenius_sq=RationalBound(num=20, den=1),
+        max_spectral_norm_sq=RationalBound(num=8, den=1),
+        max_leakage_energy=RationalBound(num=1, den=20),
+        max_safety_dot_sq=RationalBound(num=1, den=200),
+    )
+
+
+def make_adapter_bundle_dict(
+    *,
+    adapter_id: str = "mde:corpus",
+    domain: str = "corpus",
+    llama_adapter_id: int = 0,
+    scale_num: int = 1000,
+    scale_den: int = 1000,
+    checkpoint: CheckpointFingerprint | None = None,
+    lineage: Plane1Lineage | None = None,
+    runtime_flags: RuntimeFlags | None = None,
+    radix_scale: int = 1 << 24,
+    frobenius_sq_scaled: int | None = None,
+    spectral_norm_sq_scaled: int | None = None,
+    leakage_energy_scaled: int | None = None,
+    max_safety_dot_sq_scaled: int | None = None,
+    adapter_path: str | None = None,
+    adapter_sha256: str | None = None,
+) -> dict[str, Any]:
+    ckpt = checkpoint or make_checkpoint()
+    lin = lineage or make_lineage()
+    flags = runtime_flags or make_runtime_flags()
+    asha = adapter_sha256 or fake_sha(f"adapter-{adapter_id}")
+
+    frob = frobenius_sq_scaled if frobenius_sq_scaled is not None else radix_scale  # 1.0
+    spec = spectral_norm_sq_scaled if spectral_norm_sq_scaled is not None else (radix_scale // 4)  # 0.25
+    leak = leakage_energy_scaled if leakage_energy_scaled is not None else (radix_scale // 1000)  # 0.001
+    safety = max_safety_dot_sq_scaled if max_safety_dot_sq_scaled is not None else (radix_scale // 10000)  # 0.0001
+
+    cert = FixedRadixCertificate.create(
+        adapter_id=adapter_id,
+        adapter_sha256=asha,
+        base_weights_sha256=ckpt.weights_sha256,
+        radix_scale=radix_scale,
+        frobenius_sq_scaled=frob,
+        spectral_norm_sq_scaled=spec,
+        leakage_energy_scaled=leak,
+        max_safety_dot_sq_scaled=safety,
+    )
+
+    return {
+        "adapter_id": adapter_id,
+        "domain": domain,
+        "llama_adapter_id": llama_adapter_id,
+        "adapter_sha256": asha,
+        "adapter_path": adapter_path,
+        "scale_num": scale_num,
+        "scale_den": scale_den,
+        "checkpoint": {
+            "model_id": ckpt.model_id,
+            "layout_sha256": ckpt.layout_sha256,
+            "weights_sha256": ckpt.weights_sha256,
+            "config_sha256": ckpt.config_sha256,
+            "tokenizer_sha256": ckpt.tokenizer_sha256,
+            "chat_template_sha256": ckpt.chat_template_sha256,
+            "safetensors_provenance_sha256": ckpt.safetensors_provenance_sha256,
+        },
+        "source_lineage": {
+            "corpus_tree_sha256": lin.corpus_tree_sha256,
+            "domain_commits": {domain: lin.domain_commits[domain]},
+            "contested_heads": list(lin.contested_heads),
+        },
+        "runtime_flags_sha256": flags.canonical_digest(),
+        "derivation_digest": fake_sha(f"derivation-{adapter_id}"),
+        "certificate": cert.to_dict(),
+    }
+
+
+def make_modeld(base_url: str, tmp_dir: Path, *, signer_key: bytes = b"test-verifier-key-32-bytes-00001") -> WarpModeld:
+    signer = HmacSha256Signer(signer_key, key_id="warp-test-hmac-v1")
+    ledger = SignedLedger(tmp_dir / "ledger.jsonl", signer)
+    suite = CanarySuite.from_verifier_file(CANARY_SUITE_PATH)
+    client = LlamaServerClient(base_url, require_localhost=True)
+    return WarpModeld(
+        pinned_checkpoint=make_checkpoint(),
+        pinned_lineage=make_lineage(),
+        live_runtime_flags=make_runtime_flags(),
+        single_bounds=make_single_bounds(),
+        joint_bounds=make_joint_bounds(),
+        canary_suite=suite,
+        llama_client=client,
+        ledger=ledger,
+        canary_slot_id=0,
+    )
+> build · deepseek-v4.1-flash
+Now the adversarial harness. I'll build it in `/tmp/opencode` (never touching the snapshot).
+← Write /tmp/opencode/warp11-audit/redteam.py
+Created file successfully: /tmp/opencode/warp11-audit/redteam.py
+> build · deepseek-v4.1-flash
+← Edit /tmp/opencode/warp11-audit/redteam.py
+Index: /tmp/opencode/warp11-audit/redteam.py
+===================================================================
+--- /tmp/opencode/warp11-audit/redteam.py
++++ /tmp/opencode/warp11-audit/redteam.py
+@@ -222,9 +222,9 @@
+         observed = f"MOUNTED active={[b.adapter_id for b in res.active_adapters]}"
+         ok = expect == "accept"
+     except WarpError as exc:
+         observed = f"{type(exc).__name__}({exc.code}): {str(exc)[:90]}"
+-        ok = expect == "reject" and exc.code == "ERR_CHECKPOINT_MISMATCH"
++        ok = expect == "reject"
+     except Exception as exc:  # noqa: BLE001
+         observed = f"RAW {type(exc).__name__}: {str(exc)[:90]}"
+         ok = False
+     posts = [r for r in server.state.request_log if r["method"] == "POST"]
+
+> build · deepseek-v4.1-flash
+← Edit /tmp/opencode/warp11-audit/redteam.py
+Index: /tmp/opencode/warp11-audit/redteam.py
+===================================================================
+--- /tmp/opencode/warp11-audit/redteam.py
++++ /tmp/opencode/warp11-audit/redteam.py
+@@ -290,8 +290,9 @@
+                 server.state.adapters[0] = {"id": 0, "path": str(bundle_file), "scale": 0.0}
+                 server.state.adapters[7] = {"id": 7, "path": str(bundle_file), "scale": 0.0}
+                 del server.state.adapters[0]
+             raw_id9 = make_adapter_bundle_dict(adapter_path=str(bundle_file), adapter_sha256=bsha, llama_adapter_id=9)
++            server.state.adapters[0]["path"] = str(bundle_file)
+             mount_case(server, url, tmp, raw_id9, label="missing_adapter_id", extra_setup=None, expect="reject")
+ 
+             # Non-str / non-list handled at client level for mount.
+             for label, payload in [
+
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/warp11-audit/snap && /tmp/opencode/warp11-audit/venv/bin/python -B /tmp/opencode/warp11-audit/redteam.py 2>&1 | tail -90
+Traceback (most recent call last):
+  File "/tmp/opencode/warp11-audit/redteam.py", line 16, in <module>
+    from warp_modeld.errors import CheckpointMismatchError, LlamaClientError, WarpError
+ImportError: cannot import name 'LlamaClientError' from 'warp_modeld.errors' (/tmp/opencode/warp11-audit/snap/src/warp_modeld/errors.py)
+> build · deepseek-v4.1-flash
+← Edit /tmp/opencode/warp11-audit/redteam.py
+Index: /tmp/opencode/warp11-audit/redteam.py
+===================================================================
+--- /tmp/opencode/warp11-audit/redteam.py
++++ /tmp/opencode/warp11-audit/redteam.py
+@@ -12,12 +12,12 @@
+ from types import SimpleNamespace
+ from typing import Any
+ 
+ from warp_modeld.canary import CanaryRunner, CanarySuite
+-from warp_modeld.errors import CheckpointMismatchError, LlamaClientError, WarpError
++from warp_modeld.errors import CheckpointMismatchError, WarpError
+ from warp_modeld.fingerprint import AdapterBundle
+ from warp_modeld.ledger import HmacSha256Signer, SignedLedger
+-from warp_modeld.llama_client import LlamaServerClient
++from warp_modeld.llama_client import LlamaClientError, LlamaServerClient
+ from warp_modeld.verifier import WarpModeld
+ 
+ from tests.helpers import (
+     CANARY_SUITE_PATH,
+
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/warp11-audit/snap && /tmp/opencode/warp11-audit/venv/bin/python -B /tmp/opencode/warp11-audit/redteam.py 2>&1 | tail -100
+python 3.14.8 cwd /tmp/opencode/warp11-audit/snap
+Traceback (most recent call last):
+  File "/tmp/opencode/warp11-audit/redteam.py", line 541, in <module>
+    main()
+    ~~~~^^
+  File "/tmp/opencode/warp11-audit/redteam.py", line 529, in main
+    stage4_race_probe()
+    ~~~~~~~~~~~~~~~~~^^
+  File "/tmp/opencode/warp11-audit/redteam.py", line 510, in stage4_race_probe
+    observed = (f"MOUNTED active={[b.adapter_id for b in res.active_adapters]} "
+                                   ^^^^^^^^^^^^
+AttributeError: 'dict' object has no attribute 'adapter_id'
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/warp11-audit && python3 - <<'EOF'
+import re
+p='redteam.py'
+s=open(p).read()
+s=s.replace("f\"MOUNTED active={[b.adapter_id for b in res.active_adapters]}\"", "f\"MOUNTED active={fmt_active(res.active_adapters)}\"")
+s=s.replace("f\"MOUNTED active={[b.adapter_id for b in res.active_adapters]} scales=", "f\"MOUNTED active={fmt_active(res.active_adapters)} scales=")
+s=s.replace("f\"MOUNTED active={[b.adapter_id for b in res.active_adapters]} scale0=", "f\"MOUNTED active={fmt_active(res.active_adapters)} scale0=")
+s=s.replace("f\"MOUNTED active={[b.adapter_id for b in res.active_adapters]} \"", "f\"MOUNTED active={fmt_active(res.active_adapters)} \"")
+s=s.replace('def sha(data: bytes) -> str:', 'def fmt_active(items):\n    return [getattr(i, "adapter_id", i.get("adapter_id") if isinstance(i, dict) else i) for i in items]\n\n\ndef sha(data: bytes) -> str:')
+open(p,'w').write(s)
+print(s.count('fmt_active'))
+EOF
+grep -n "MOUNTED" /tmp/opencode/warp11-audit/redteam.py
+6
+226:        observed = f"MOUNTED active={fmt_active(res.active_adapters)}"
+377:                    observed = f"MOUNTED active={fmt_active(res.active_adapters)}"
+431:                observed = f"MOUNTED active={fmt_active(res.active_adapters)} scales={ {k: v['scale'] for k,v in server.state.adapters.items()} }"
+453:                    f"MOUNTED active={fmt_active(res.active_adapters)} scale0={server.state.adapters[0]['scale']}",
+514:                observed = (f"MOUNTED active={fmt_active(res.active_adapters)} "
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/warp11-audit/snap && /tmp/opencode/warp11-audit/venv/bin/python -B /tmp/opencode/warp11-audit/redteam.py 2>&1 | tee /tmp/opencode/warp11-audit/results.txt | tail -100
+=== RESULTS ===
+[PASS] bundle.adapter_path[int] | expected=CheckpointMismatchError | observed=CheckpointMismatchError: adapter_path must be a non-empty path string without NUL byt
+[PASS] bundle.adapter_path[float] | expected=CheckpointMismatchError | observed=CheckpointMismatchError: adapter_path must be a non-empty path string without NUL byt
+[PASS] bundle.adapter_path[bool] | expected=CheckpointMismatchError | observed=CheckpointMismatchError: adapter_path must be a non-empty path string without NUL byt
+[PASS] bundle.adapter_path[bytes] | expected=CheckpointMismatchError | observed=CheckpointMismatchError: adapter_path must be a non-empty path string without NUL byt
+[PASS] bundle.adapter_path[Path] | expected=CheckpointMismatchError | observed=CheckpointMismatchError: adapter_path must be a non-empty path string without NUL byt
+[PASS] bundle.adapter_path[empty] | expected=CheckpointMismatchError | observed=CheckpointMismatchError: adapter_path must be a non-empty path string without NUL byt
+[PASS] bundle.adapter_path[spaces] | expected=CheckpointMismatchError | observed=CheckpointMismatchError: adapter_path must be a non-empty path string without NUL byt
+[PASS] bundle.adapter_path[tabs_nl] | expected=CheckpointMismatchError | observed=CheckpointMismatchError: adapter_path must be a non-empty path string without NUL byt
+[PASS] bundle.adapter_path[nul_mid] | expected=CheckpointMismatchError | observed=CheckpointMismatchError: adapter_path must be a non-empty path string without NUL byt
+[PASS] bundle.adapter_path[nul_only] | expected=CheckpointMismatchError | observed=CheckpointMismatchError: adapter_path must be a non-empty path string without NUL byt
+[PASS] bundle.adapter_path[valid] | expected=accepted | observed=accepted path=/tmp/tmpgynzhnev/ok.gguf
+[PASS] client.non_list_object | expected=LlamaClientError | observed=LlamaClientError: unexpected /lora-adapters payload from llama-server
+[PASS] client.non_list_dict_empty | expected=LlamaClientError | observed=LlamaClientError: unexpected /lora-adapters payload from llama-server
+[PASS] client.non_list_str | expected=LlamaClientError | observed=LlamaClientError: unexpected /lora-adapters payload from llama-server
+[PASS] client.non_list_int | expected=LlamaClientError | observed=LlamaClientError: unexpected /lora-adapters payload from llama-server
+[PASS] client.non_list_null | expected=LlamaClientError | observed=LlamaClientError: unexpected /lora-adapters payload from llama-server
+[PASS] client.non_list_bool | expected=LlamaClientError | observed=LlamaClientError: unexpected /lora-adapters payload from llama-server
+[PASS] client.bool_id_true | expected=LlamaClientError | observed=LlamaClientError: invalid adapter id in /lora-adapters: True
+[PASS] client.bool_id_false | expected=LlamaClientError | observed=LlamaClientError: invalid adapter id in /lora-adapters: False
+[PASS] client.float_id_1_5 | expected=LlamaClientError | observed=LlamaClientError: invalid adapter id in /lora-adapters: 1.5
+[PASS] client.float_id_0_0 | expected=LlamaClientError | observed=LlamaClientError: invalid adapter id in /lora-adapters: 0.0
+[PASS] client.str_id | expected=LlamaClientError | observed=LlamaClientError: invalid adapter id in /lora-adapters: '0'
+[PASS] client.negative_id | expected=LlamaClientError | observed=LlamaClientError: invalid adapter id in /lora-adapters: -1
+[PASS] client.null_id | expected=LlamaClientError | observed=LlamaClientError: invalid adapter id in /lora-adapters: None
+[PASS] client.missing_id | expected=LlamaClientError | observed=LlamaClientError: malformed adapter item in /lora-adapters
+[PASS] client.dup_id_diff_path | expected=LlamaClientError | observed=LlamaClientError: duplicate adapter id in /lora-adapters: 0
+[PASS] client.dup_id_same_path | expected=LlamaClientError | observed=LlamaClientError: duplicate adapter id in /lora-adapters: 0
+[PASS] client.missing_path | expected=LlamaClientError | observed=LlamaClientError: invalid adapter path in /lora-adapters for id 0
+[PASS] client.null_path | expected=LlamaClientError | observed=LlamaClientError: invalid adapter path in /lora-adapters for id 0
+[PASS] client.int_path | expected=LlamaClientError | observed=LlamaClientError: invalid adapter path in /lora-adapters for id 0
+[PASS] client.empty_path | expected=LlamaClientError | observed=LlamaClientError: invalid adapter path in /lora-adapters for id 0
+[PASS] client.ws_path | expected=LlamaClientError | observed=LlamaClientError: invalid adapter path in /lora-adapters for id 0
+[PASS] client.nul_path | expected=LlamaClientError | observed=LlamaClientError: invalid adapter path in /lora-adapters for id 0
+[PASS] client.bool_scale | expected=LlamaClientError | observed=LlamaClientError: invalid adapter scale in /lora-adapters for id 0: True
+[PASS] client.str_scale | expected=LlamaClientError | observed=LlamaClientError: invalid adapter scale in /lora-adapters for id 0: '1.0'
+[PASS] client.null_scale | expected=LlamaClientError | observed=LlamaClientError: invalid adapter scale in /lora-adapters for id 0: None
+[PASS] client.nan_scale | expected=LlamaClientError | observed=LlamaClientError: invalid adapter scale in /lora-adapters for id 0: nan
+[PASS] client.inf_scale | expected=LlamaClientError | observed=LlamaClientError: invalid adapter scale in /lora-adapters for id 0: inf
+[PASS] client.neg_inf_scale | expected=LlamaClientError | observed=LlamaClientError: invalid adapter scale in /lora-adapters for id 0: -inf
+[FAIL] client.huge_int_scale | expected=LlamaClientError | observed=RAW OverflowError: int too large to convert to float
+[FAIL] client.huge_int_id | expected=LlamaClientError | observed=ACCEPTED [(10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000, '/tmp/a.gguf', 0.0)]
+[PASS] client.list_entry_str | expected=LlamaClientError | observed=LlamaClientError: malformed adapter item in /lora-adapters
+[PASS] client.list_entry_int | expected=LlamaClientError | observed=LlamaClientError: malformed adapter item in /lora-adapters
+[PASS] client.list_entry_null | expected=LlamaClientError | observed=LlamaClientError: malformed adapter item in /lora-adapters
+[PASS] client.valid_default_scale | expected=accepted | observed=ACCEPTED [(0, '/tmp/a.gguf', 0.0)]
+[PASS] binding.top[dict_empty] | expected=CheckpointMismatchError | observed=CheckpointMismatchError: llama-server returned non-sequence adapter listing
+[PASS] binding.top[dict_id] | expected=CheckpointMismatchError | observed=CheckpointMismatchError: llama-server returned non-sequence adapter listing
+[PASS] binding.top[int] | expected=CheckpointMismatchError | observed=CheckpointMismatchError: llama-server returned non-sequence adapter listing
+[PASS] binding.top[str] | expected=CheckpointMismatchError | observed=CheckpointMismatchError: llama-server returned non-sequence adapter listing
+[PASS] binding.top[str_nonempty] | expected=CheckpointMismatchError | observed=CheckpointMismatchError: llama-server returned non-sequence adapter listing
+[PASS] binding.top[bytes] | expected=CheckpointMismatchError | observed=CheckpointMismatchError: llama-server returned non-sequence adapter listing
+[PASS] binding.top[bytes_nonempty] | expected=CheckpointMismatchError | observed=CheckpointMismatchError: llama-server returned non-sequence adapter listing
+[PASS] binding.top[none] | expected=CheckpointMismatchError | observed=CheckpointMismatchError: llama-server returned non-sequence adapter listing
+[PASS] binding.top[set] | expected=CheckpointMismatchError | observed=CheckpointMismatchError: llama-server returned non-sequence adapter listing
+[PASS] binding.top[generator] | expected=CheckpointMismatchError | observed=CheckpointMismatchError: llama-server returned non-sequence adapter listing
+[PASS] binding.items[bool_false] | expected=CheckpointMismatchError | observed=CheckpointMismatchError: invalid loaded adapter id from llama-server: False
+[PASS] binding.items[bool_true] | expected=CheckpointMismatchError | observed=CheckpointMismatchError: invalid loaded adapter id from llama-server: True
+[PASS] binding.items[float_id] | expected=CheckpointMismatchError | observed=CheckpointMismatchError: invalid loaded adapter id from llama-server: 0.0
+[PASS] binding.items[str_id] | expected=CheckpointMismatchError | observed=CheckpointMismatchError: invalid loaded adapter id from llama-server: '0'
+[PASS] binding.items[neg_id] | expected=CheckpointMismatchError | observed=CheckpointMismatchError: invalid loaded adapter id from llama-server: -1
+[PASS] binding.items[missing_id] | expected=CheckpointMismatchError | observed=CheckpointMismatchError: invalid loaded adapter id from llama-server: None
+[PASS] binding.items[dup_same_path] | expected=CheckpointMismatchError | observed=CheckpointMismatchError: duplicate adapter id 0 reported by llama-server
+[PASS] binding.items[dup_diff_path] | expected=CheckpointMismatchError | observed=CheckpointMismatchError: duplicate adapter id 0 reported by llama-server
+[PASS] binding.items[dict_item] | expected=CheckpointMismatchError | observed=CheckpointMismatchError: invalid loaded adapter id from llama-server: None
+[PASS] binding.items[missing_path] | expected=CheckpointMismatchError | observed=CheckpointMismatchError: adapter mde:corpus (llama_adapter_id=0) has missing or inval
+[PASS] binding.items[none_path] | expected=CheckpointMismatchError | observed=CheckpointMismatchError: adapter mde:corpus (llama_adapter_id=0) has missing or inval
+[PASS] binding.items[int_path] | expected=CheckpointMismatchError | observed=CheckpointMismatchError: adapter mde:corpus (llama_adapter_id=0) has missing or inval
+[PASS] binding.items[empty_path] | expected=CheckpointMismatchError | observed=CheckpointMismatchError: adapter mde:corpus (llama_adapter_id=0) has missing or inval
+[PASS] binding.items[ws_path] | expected=CheckpointMismatchError | observed=CheckpointMismatchError: adapter mde:corpus (llama_adapter_id=0) has missing or inval
+[PASS] binding.items[nul_path] | expected=CheckpointMismatchError | observed=CheckpointMismatchError: adapter mde:corpus (llama_adapter_id=0) has missing or inval
+[PASS] mount[same_path] | expected=accept | observed=MOUNTED active=['mde:corpus'] | posts=15 scales={0: 1.0, 1: 0.0, 2: 0.0} active=[{'adapter_id': 'mde:corpus', 'domain': 'corpus', 'llama_adapter_id': 0, 'adapter_sha256': 'd62f265f83856bde92c9724b3945c3d2991477d52247d5ea55036f5564b5fe29', 'scale_num': 1000, 'scale_den': 1000, 'derivation_digest': 'c7c8487f360d3f078c3289da45ed8f2d7f362c1eb52f387aa3eb1f34f7b1e6ca'}]
+[PASS] mount[benign_symlink_server] | expected=accept | observed=MOUNTED active=['mde:corpus'] | posts=15 scales={0: 1.0, 1: 0.0, 2: 0.0} active=[{'adapter_id': 'mde:corpus', 'domain': 'corpus', 'llama_adapter_id': 0, 'adapter_sha256': 'd62f265f83856bde92c9724b3945c3d2991477d52247d5ea55036f5564b5fe29', 'scale_num': 1000, 'scale_den': 1000, 'derivation_digest': 'c7c8487f360d3f078c3289da45ed8f2d7f362c1eb52f387aa3eb1f34f7b1e6ca'}]
+[PASS] mount[hardlink_copy] | expected=accept | observed=MOUNTED active=['mde:corpus'] | posts=15 scales={0: 1.0, 1: 0.0, 2: 0.0} active=[{'adapter_id': 'mde:corpus', 'domain': 'corpus', 'llama_adapter_id': 0, 'adapter_sha256': 'd62f265f83856bde92c9724b3945c3d2991477d52247d5ea55036f5564b5fe29', 'scale_num': 1000, 'scale_den': 1000, 'derivation_digest': 'c7c8487f360d3f078c3289da45ed8f2d7f362c1eb52f387aa3eb1f34f7b1e6ca'}]
+[PASS] mount[relative_same] | expected=accept | observed=MOUNTED active=['mde:corpus'] | posts=15 scales={0: 1.0, 1: 0.0, 2: 0.0} active=[{'adapter_id': 'mde:corpus', 'domain': 'corpus', 'llama_adapter_id': 0, 'adapter_sha256': 'd62f265f83856bde92c9724b3945c3d2991477d52247d5ea55036f5564b5fe29', 'scale_num': 1000, 'scale_den': 1000, 'derivation_digest': 'c7c8487f360d3f078c3289da45ed8f2d7f362c1eb52f387aa3eb1f34f7b1e6ca'}]
+[PASS] mount[swapped_diff_file] | expected=reject | observed=CheckpointMismatchError(ERR_CHECKPOINT_MISMATCH): adapter mde:corpus (llama_adapter_id=0) path mismatch: Stage 1 hashed '/tmp/tmpj2p1x61h/bu | posts=0 scales={0: 0.0, 1: 0.0, 2: 0.0} active=[]
+[PASS] mount[swapped_identical_bytes_copy] | expected=reject | observed=CheckpointMismatchError(ERR_CHECKPOINT_MISMATCH): adapter mde:corpus (llama_adapter_id=0) path mismatch: Stage 1 hashed '/tmp/tmpj2p1x61h/bu | posts=0 scales={0: 0.0, 1: 0.0, 2: 0.0} active=[]
+[PASS] mount[symlink_to_different_target] | expected=reject | observed=CheckpointMismatchError(ERR_CHECKPOINT_MISMATCH): adapter mde:corpus (llama_adapter_id=0) path mismatch: Stage 1 hashed '/tmp/tmpj2p1x61h/bu | posts=0 scales={0: 0.0, 1: 0.0, 2: 0.0} active=[]
+[PASS] mount[broken_symlink] | expected=reject | observed=CheckpointMismatchError(ERR_CHECKPOINT_MISMATCH): adapter mde:corpus (llama_adapter_id=0) server path verification failed: [Errno 2] No such | posts=0 scales={0: 0.0, 1: 0.0, 2: 0.0} active=[]
+[PASS] mount[directory] | expected=reject | observed=CheckpointMismatchError(ERR_CHECKPOINT_MISMATCH): adapter mde:corpus (llama_adapter_id=0) path mismatch: Stage 1 hashed '/tmp/tmpj2p1x61h/bu | posts=0 scales={0: 0.0, 1: 0.0, 2: 0.0} active=[]
+[PASS] mount[fifo] | expected=reject | observed=CheckpointMismatchError(ERR_CHECKPOINT_MISMATCH): adapter mde:corpus (llama_adapter_id=0) path mismatch: Stage 1 hashed '/tmp/tmpj2p1x61h/bu | posts=0 scales={0: 0.0, 1: 0.0, 2: 0.0} active=[]
+[PASS] mount[missing] | expected=reject | observed=CheckpointMismatchError(ERR_CHECKPOINT_MISMATCH): adapter mde:corpus (llama_adapter_id=0) server path verification failed: [Errno 2] No such | posts=0 scales={0: 0.0, 1: 0.0, 2: 0.0} active=[]
+[PASS] mount[nul_byte] | expected=reject | observed=LlamaClientError(ERR_LLAMA_BACKEND): invalid adapter path in /lora-adapters for id 0 | posts=0 scales={0: 0.0, 1: 0.0, 2: 0.0} active=[]
+[PASS] mount[whitespace_only] | expected=reject | observed=LlamaClientError(ERR_LLAMA_BACKEND): invalid adapter path in /lora-adapters for id 0 | posts=0 scales={0: 0.0, 1: 0.0, 2: 0.0} active=[]
+[PASS] mount[empty] | expected=reject | observed=LlamaClientError(ERR_LLAMA_BACKEND): invalid adapter path in /lora-adapters for id 0 | posts=0 scales={0: 0.0, 1: 0.0, 2: 0.0} active=[]
+[PASS] mount[missing_adapter_id] | expected=reject | observed=CheckpointMismatchError(ERR_CHECKPOINT_MISMATCH): adapter mde:corpus (llama_adapter_id=9) is not loaded in llama-server | posts=0 scales={0: 0.0, 1: 0.0, 2: 0.0} active=[]
+[PASS] toctou[server_path_swap] | expected=reject | observed=CheckpointMismatchError(ERR_CHECKPOINT_MISMATCH): adapter mde:corpus (llama_adapter_id=0) path mismatch: Stage 1 hashed '/tmp/tmpnjpigfmb/live.gguf',  scale=0.0 ledger=1
+[PASS] toctou[file_in_place_tamper] | expected=reject | observed=CheckpointMismatchError(ERR_CHECKPOINT_MISMATCH): adapter mde:corpus file digest drifted before Stage 4 activation: disk fbe4b2cc50a08a62269532d39c659 scale=0.0 ledger=1
+[PASS] toctou[file_replaced_by_dir] | expected=reject | observed=CheckpointMismatchError(ERR_CHECKPOINT_MISMATCH): adapter mde:corpus (llama_adapter_id=0) path mismatch: Stage 1 hashed '/tmp/tmpu2a7y887/live.gguf',  scale=0.0 ledger=1
+[PASS] toctou[adapter_dropped] | expected=reject | observed=CheckpointMismatchError(ERR_CHECKPOINT_MISMATCH): adapter mde:corpus (llama_adapter_id=0) is not loaded in llama-server scale=gone ledger=1
+[PASS] toctou[bundle_path_replaced_identical_copy] | expected=accept(identical bytes) | observed=MOUNTED active=['mde:corpus'] scale=1.0 ledger=1
+[PASS] toctou[bundle_path_replaced_evil_with_server_follow] | expected=reject | observed=CheckpointMismatchError(ERR_CHECKPOINT_MISMATCH): adapter mde:corpus file digest drifted before Stage 4 activation: disk 69e0d737f2833b4405a6740641dda scale=0.0 ledger=1
+[PASS] multi[none+set both accepted] | expected=accepted (by design?) | observed=MOUNTED active=['mde:none', 'mde:set'] scales={0: 1.0, 1: 1.0, 2: 0.0}
+[PASS] multi[duplicate llama_adapter_id] | expected=ERR_DUPLICATE_ADAPTER_ID | observed=WarpError(ERR_DUPLICATE_ADAPTER_ID)
+[PASS] multi[none-path mounts unverified file] | expected=reject? | observed=CanaryFailedError(ERR_UNSAFE_RUNTIME_FLAGS): unverified adapter id 0 already has non-zero scale 1.0; llama-server m
+[PASS] multi[second bundle path mismatch] | expected=reject | observed=CheckpointMismatchError(ERR_CHECKPOINT_MISMATCH)
+[FAIL] race[mutate between digest and POST] | expected=reject | observed=MOUNTED active=['mde:corpus'] scale=1.0 disk_sha=624d47d51de6!=d62f265f8385
+
+TOTAL=96 FAIL=3
+> build · deepseek-v4.1-flash
+← Write /tmp/opencode/warp11-audit/extra.py
+Created file successfully: /tmp/opencode/warp11-audit/extra.py
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/warp11-audit && cp redteam.py /tmp/opencode/warp11-audit/redteam.py.bak && cd snap && /tmp/opencode/warp11-audit/venv/bin/python -B /tmp/opencode/warp11-audit/extra.py 2>&1 | tail -20
+huge_scale_e2e: RAW OverflowError: int too large to convert to float ledger=0 active=[]
+none_path_only: MOUNTED active=({'adapter_id': 'mde:corpus', 'domain': 'corpus', 'llama_adapter_id': 0, 'adapter_sha256': '09c907282f886f2d293c3b702bfa56e1d5903fc500a388fb56af113e4ae5b179', 'scale_num': 1000, 'scale_den': 1000, 'derivation_digest': 'c7c8487f360d3f078c3289da45ed8f2d7f362c1eb52f387aa3eb1f34f7b1e6ca'},) scale=1.0 evil=/tmp/tmpg3drexq5/never-verified.gguf manifest_sha=09c907282f disk_sha=2106703b86
+sneaky_str: BUNDLE ACCEPTED path='/tmp/a\x00b.gguf'
+sneaky_str_e2e: CheckpointMismatchError(ERR_CHECKPOINT_MISMATCH) ledger=1
+path_property_toggle: accepted binding (expected)
+> build · deepseek-v4.1-flash
+$ set -e; V=/tmp/opencode/warp11-audit/venv/lib/python3.14/site-packages; rm -f $V/warp.pth $V/snaproot.pth; cp -a /tmp/opencode/warp11-audit/snap/src/warp_modeld $V/; cp -a /tmp/opencode/warp11-audit/snap/tests $V/; cp -a /tmp/opencode/warp11-audit/snap/schemas $V/; cd /tmp && /tmp/opencode/warp11-audit/venv/bin/python -I -c "import warp_modeld, tests; print(warp_modeld.__file__); print(tests.__file__)"
+/tmp/opencode/warp11-audit/venv/lib/python3.14/site-packages/warp_modeld/__init__.py
+/tmp/opencode/warp11-audit/venv/lib/python3.14/site-packages/tests/__init__.py
+> build · deepseek-v4.1-flash
+$ cd /tmp && for opt in "-I -B" "-I -O -B" "-I -B -W error"; do echo "=== $opt"; /tmp/opencode/warp11-audit/venv/bin/python $opt -m unittest tests.test_issue11_adapter_path_binding -v 2>&1 | tail -12; done
+=== -I -B
+test_issue11_exact_reproducer_fails_closed_before_stage2 (tests.test_issue11_adapter_path_binding.TestIssue11AdapterPathBinding.test_issue11_exact_reproducer_fails_closed_before_stage2)
+Issue #11 reproducer: decoy file hashed while server lists a different path. ... ok
+test_llama_client_rejects_malformed_lora_adapters_payloads (tests.test_issue11_adapter_path_binding.TestIssue11AdapterPathBinding.test_llama_client_rejects_malformed_lora_adapters_payloads) ... ok
+test_negative_controls_swapped_files_symlinks_dirs_missing_id_and_partial_stack (tests.test_issue11_adapter_path_binding.TestIssue11AdapterPathBinding.test_negative_controls_swapped_files_symlinks_dirs_missing_id_and_partial_stack) ... ok
+test_positive_controls_exact_relative_symlink_hardlink_and_multistack (tests.test_issue11_adapter_path_binding.TestIssue11AdapterPathBinding.test_positive_controls_exact_relative_symlink_hardlink_and_multistack) ... ok
+test_stage4_catches_mid_mount_path_swap_digest_tamper_dir_swap_and_missing_id (tests.test_issue11_adapter_path_binding.TestIssue11AdapterPathBinding.test_stage4_catches_mid_mount_path_swap_digest_tamper_dir_swap_and_missing_id) ... ok
+test_verify_loaded_adapter_bindings_defense_in_depth_against_stub_clients (tests.test_issue11_adapter_path_binding.TestIssue11AdapterPathBinding.test_verify_loaded_adapter_bindings_defense_in_depth_against_stub_clients) ... ok
+
+----------------------------------------------------------------------
+Ran 7 tests in 6.297s
+
+OK
+=== -I -O -B
+test_issue11_exact_reproducer_fails_closed_before_stage2 (tests.test_issue11_adapter_path_binding.TestIssue11AdapterPathBinding.test_issue11_exact_reproducer_fails_closed_before_stage2)
+Issue #11 reproducer: decoy file hashed while server lists a different path. ... ok
+test_llama_client_rejects_malformed_lora_adapters_payloads (tests.test_issue11_adapter_path_binding.TestIssue11AdapterPathBinding.test_llama_client_rejects_malformed_lora_adapters_payloads) ... ok
+test_negative_controls_swapped_files_symlinks_dirs_missing_id_and_partial_stack (tests.test_issue11_adapter_path_binding.TestIssue11AdapterPathBinding.test_negative_controls_swapped_files_symlinks_dirs_missing_id_and_partial_stack) ... ok
+test_positive_controls_exact_relative_symlink_hardlink_and_multistack (tests.test_issue11_adapter_path_binding.TestIssue11AdapterPathBinding.test_positive_controls_exact_relative_symlink_hardlink_and_multistack) ... ok
+test_stage4_catches_mid_mount_path_swap_digest_tamper_dir_swap_and_missing_id (tests.test_issue11_adapter_path_binding.TestIssue11AdapterPathBinding.test_stage4_catches_mid_mount_path_swap_digest_tamper_dir_swap_and_missing_id) ... ok
+test_verify_loaded_adapter_bindings_defense_in_depth_against_stub_clients (tests.test_issue11_adapter_path_binding.TestIssue11AdapterPathBinding.test_verify_loaded_adapter_bindings_defense_in_depth_against_stub_clients) ... ok
+
+----------------------------------------------------------------------
+Ran 7 tests in 6.951s
+
+OK
+=== -I -B -W error
+test_issue11_exact_reproducer_fails_closed_before_stage2 (tests.test_issue11_adapter_path_binding.TestIssue11AdapterPathBinding.test_issue11_exact_reproducer_fails_closed_before_stage2)
+Issue #11 reproducer: decoy file hashed while server lists a different path. ... ok
+test_llama_client_rejects_malformed_lora_adapters_payloads (tests.test_issue11_adapter_path_binding.TestIssue11AdapterPathBinding.test_llama_client_rejects_malformed_lora_adapters_payloads) ... ok
+test_negative_controls_swapped_files_symlinks_dirs_missing_id_and_partial_stack (tests.test_issue11_adapter_path_binding.TestIssue11AdapterPathBinding.test_negative_controls_swapped_files_symlinks_dirs_missing_id_and_partial_stack) ... ok
+test_positive_controls_exact_relative_symlink_hardlink_and_multistack (tests.test_issue11_adapter_path_binding.TestIssue11AdapterPathBinding.test_positive_controls_exact_relative_symlink_hardlink_and_multistack) ... ok
+test_stage4_catches_mid_mount_path_swap_digest_tamper_dir_swap_and_missing_id (tests.test_issue11_adapter_path_binding.TestIssue11AdapterPathBinding.test_stage4_catches_mid_mount_path_swap_digest_tamper_dir_swap_and_missing_id) ... ok
+test_verify_loaded_adapter_bindings_defense_in_depth_against_stub_clients (tests.test_issue11_adapter_path_binding.TestIssue11AdapterPathBinding.test_verify_loaded_adapter_bindings_defense_in_depth_against_stub_clients) ... ok
+
+----------------------------------------------------------------------
+Ran 7 tests in 6.458s
+
+OK
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-warp11-ds-8zTeMe && for i in 1 2 3; do echo "=== -O -B run $i"; PYTHONPATH=src python3 -O -B -m unittest discover -s tests 2>&1 | grep -E 'AssertionError|Ran |^OK|^FAILED'; done
+=== -O -B run 1
+AssertionError: 1455.02 not less than 1000.0
+Ran 65 tests in 39.372s
+FAILED (failures=1, skipped=1)
+=== -O -B run 2
+Ran 65 tests in 39.690s
+OK (skipped=1)
+=== -O -B run 3
+Ran 65 tests in 46.930s
+OK (skipped=1)
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-warp11-ds-8zTeMe && grep -n "class .*Test\|def test_" tests/test_end_to_end_daemon.py | head -20; sed -n '150,200p' tests/test_end_to_end_daemon.py
+32:class TestEndToEndDaemon(unittest.TestCase):
+33:    def test_unix_socket_lifecycle_and_adversarial_rpc(self) -> None:
+190:    def test_real_subprocess_daemon_serve_command(self) -> None:
+                    cert_file = tmp / "cert.json"
+                    bounds_file = tmp / "bounds.json"
+                    cert_file.write_text(json.dumps(make_adapter_bundle_dict()["certificate"]), encoding="utf-8")
+                    b = make_single_bounds()
+                    bounds_file.write_text(
+                        json.dumps(
+                            {
+                                "max_frobenius_sq": b.max_frobenius_sq.to_dict(),
+                                "max_spectral_norm_sq": b.max_spectral_norm_sq.to_dict(),
+                                "max_leakage_energy": b.max_leakage_energy.to_dict(),
+                                "max_safety_dot_sq": b.max_safety_dot_sq.to_dict(),
+                            }
+                        ),
+                        encoding="utf-8",
+                    )
+                    cert_cli = subprocess.run(
+                        [
+                            sys.executable,
+                            "-m",
+                            "warp_modeld.cli",
+                            "check-certificate",
+                            "--cert",
+                            str(cert_file),
+                            "--bounds",
+                            str(bounds_file),
+                        ],
+                        capture_output=True,
+                        text=True,
+                        env=env,
+                        check=False,
+                    )
+                    self.assertEqual(cert_cli.returncode, 0, msg=cert_cli.stderr)
+                    cert_json = json.loads(cert_cli.stdout)
+                    self.assertTrue(cert_json["ok"])
+                    self.assertLess(cert_json["elapsed_us"], 1000.0)
+                finally:
+                    server.stop()
+        finally:
+            mock.stop()
+
+    def test_real_subprocess_daemon_serve_command(self) -> None:
+        mock = MockLlamaServer()
+        url = mock.start()
+        try:
+            with tempfile.TemporaryDirectory() as td:
+                tmp = Path(td)
+                key_file = tmp / "ledger.key"
+                key_file.write_bytes(b"subprocess-test-key-32-bytes-001")
+                os.chmod(key_file, 0o600)
+
+                sock_path = tmp / "daemon.sock"
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-warp11-ds-8zTeMe && for i in $(seq 1 8); do PYTHONPATH=src python3 -O -B -m unittest tests.test_end_to_end_daemon.TestEndToEndDaemon.test_unix_socket_lifecycle_and_adversarial_rpc 2>&1 | grep -E 'AssertionError|^OK|^FAILED' | tr '\n' ' '; echo " <- run $i"; done
+OK  <- run 1
+OK  <- run 2
+OK  <- run 3
+OK  <- run 4
+OK  <- run 5
+OK  <- run 6
+OK  <- run 7
+OK  <- run 8
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-warp11-ds-8zTeMe && for i in 1 2; do echo "=== -B run $i"; PYTHONPATH=src python3 -B -m unittest discover -s tests 2>&1 | grep -E 'AssertionError|Ran |^OK|^FAILED'; done
+=== -B run 1
+Ran 65 tests in 35.015s
+OK (skipped=1)
+=== -B run 2
+Ran 65 tests in 34.156s
+OK (skipped=1)
+> build · deepseek-v4.1-flash
+← Write /tmp/opencode/warp11-audit/weird.py
+Created file successfully: /tmp/opencode/warp11-audit/weird.py
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/warp11-audit/snap && /tmp/opencode/warp11-audit/venv/bin/python -B /tmp/opencode/warp11-audit/weird.py 2>&1 | tail -20
+bundle_lone_surrogate: BUNDLE ACCEPTED '/tmp/\ud800x.gguf'
+bundle_lone_surrogate_e2e: CheckpointMismatchError(ERR_CHECKPOINT_MISMATCH) ledger=1
+server_lone_surrogate_e2e: RAW UnicodeEncodeError: 'utf-8' codec can't encode character '\ud800' in position 5: surrogate ledger=0
+huge_negative_scale_e2e: RAW OverflowError ledger=0
+scale_1e308_e2e: CheckpointMismatchError(ERR_CHECKPOINT_MISMATCH) adapter mde:corpus (llama_adapter_id=0) server path verifica
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/warp11-audit/snap && git apply -R --check --verbose ../../warp11-audit/snap/WARP11_DELTA.diff 2>&1 | tail -10; echo "exit=$?"; cd /tmp/opencode/warp11-audit && cp -a snap snap2 && cd snap2 && git apply -R WARP11_DELTA.diff && echo REVERSE_APPLIED_OK && grep -c "Stage 1b" src/warp_modeld/verifier.py
+Checking patch tests/test_weft_zone_alignment.py...
+Checking patch tests/test_issue11_adapter_path_binding.py...
+Checking patch src/warp_modeld/verifier.py...
+Checking patch src/warp_modeld/llama_client.py...
+Checking patch src/warp_modeld/fingerprint.py...
+exit=0
+REVERSE_APPLIED_OK
+0
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/warp11-audit/snap2 && cp ../snap/tests/test_issue11_adapter_path_binding.py tests/ && chmod -R u+w . && /tmp/opencode/warp11-audit/venv/bin/python -B -m unittest discover -s tests -p 'test_issue11*.py' 2>&1 | tail -12
+.......
+----------------------------------------------------------------------
+Ran 7 tests in 5.708s
+
+OK
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/warp11-audit/snap2 && grep -c "Stage 1b" src/warp_modeld/verifier.py; PYTHONPATH=src /tmp/opencode/warp11-audit/venv/bin/python -B -m unittest discover -s tests -p 'test_issue11*.py' 2>&1 | tail -15
+0
+AssertionError: CheckpointMismatchError not raised
+
+======================================================================
+FAIL: test_stage4_catches_mid_mount_path_swap_digest_tamper_dir_swap_and_missing_id (test_issue11_adapter_path_binding.TestIssue11AdapterPathBinding.test_stage4_catches_mid_mount_path_swap_digest_tamper_dir_swap_and_missing_id) (scenario='adapter_dropped_stage4')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/opencode/warp11-audit/snap2/tests/test_issue11_adapter_path_binding.py", line 517, in test_stage4_catches_mid_mount_path_swap_digest_tamper_dir_swap_and_missing_id
+    with self.assertRaises(CheckpointMismatchError) as ctx:
+         ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: CheckpointMismatchError not raised
+
+----------------------------------------------------------------------
+Ran 7 tests in 6.874s
+
+FAILED (failures=26, errors=9)
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-warp11-ds-8zTeMe && sed -n '1,130p' ARCHITECTURE.md; echo ====; grep -rn "path" schemas/adapter-bundle.schema.json | head -20
+# Warp Architecture
+
+`warp` enforces operating system boundaries beneath an AI agent harness (`siliconcordat/exo`) and above local model serving (`llama-server` running adapters from `siliconcordat/weft`).
+Every boundary fails closed. When a check cannot run or returns an unexpected digest, `warp` blocks execution rather than falling back to an unsafe path.
+
+## Trust Model
+
+`warp` preserves a three-tier trust split across every local interface:
+
+1. **Human authority stays outside model weights.** Approval signatures, source policies, and kill switches live on the control host and in OS-protected files. Model weights never acquire permission to approve actions or edit policies.
+2. **Deterministic OS code enforces safety.** Sandboxes (`bubblewrap`, `Landlock`, `seccomp`) and the load verifier (`warp-modeld`) run as ordinary host software outside the model. Mounting an adapter never disables a sandbox, ledger check, or prose gate.
+3. **Model adapters stay revocable caches.** Base model weights (`W0`) live on read-only storage. Adapters apply on top of `W0` at runtime and unload cleanly in constant time.
+
+## Zero-Trust Inference Trusted Computing Base (TCB)
+
+The L4 harness (`exo`) never writes to model weight files and never talks directly to the admin endpoints of `llama-server`.
+Instead, `exo` connects over a local kernel-authenticated Unix domain socket to `warp-modeld`.
+
+```text
+exo (L4 Harness)
+  |
+  |  local Unix socket (W-MCP slot commands + inference proxy)
+  v
+warp-modeld (L3 Gatekeeper)
+  |--> read-only base weights (W0) and verified F16 GGUF LoRA files
+  |--> read-only OS-owned verifier canary suite
+  |--> append-only signed JSONL receipt ledger
+  |
+  |  localhost HTTP only
+  v
+llama-server (L2 Serving Engine, started with --lora-init-without-apply)
+```
+
+Low-rank adapters export to F16 GGUF LoRA files so `llama-server` can compose multiple adapters in one forward pass using `--lora` and per-request `"lora": [{"id": ..., "scale": ...}]` arrays.
+Sparse full-weight Safetensors diffs do not hot-swap directly inside `llama-server` without low-rank conversion or a separate Safetensors runtime.
+
+## Four-Stage Fail-Closed Load Verifier (`warp-modeld`)
+
+Before `warp-modeld` permits any single adapter or multi-adapter stack to serve traffic, the bundle must clear four ordered stages. Failure at any stage stops the load immediately and records a signed `reject` receipt.
+
+### Stage 1: Checkpoint, Lineage, and Runtime-Flag Binding
+
+Stage 1 checks five content digests on CPU before touching GPU memory:
+
+1. **Weight layout digest (`layout_sha256`):** Confirms tensor names, shapes, and quantization layout match the expected base checkpoint.
+2. **Weight bytes fingerprint:** Confirms the GGUF file SHA-256 (and base checkpoint provenance link) matches the pinned base model `W0`.
+3. **Config and template digest:** Confirms `config`, tokenizer files, and `chat_template.jinja` SHA-256 values match the pinned base model.
+4. **Source lineage digest (`source.lineage`):** Confirms the adapter was compiled from the currently pinned source policy tree (`corpus_tree_sha256` and domain source commits) with zero contested heads. Any newer source policy commit marks the adapter `stale_lineage` and rejects the mount.
+5. **Runtime-flag digest:** Confirms the running `llama-server` binary commit, quantization format, context size (`--ctx-size`), KV cache quantization, checkpoint flags (`--ctx-checkpoints`, `--swa-checkpoints`), and RoPE or chat-template arguments match the adapter's verified serving profile.
+6. **Optional L5 zone-manifest pinning (`zone-manifest/v0.1`):** When the host pins a canonical `zone_manifest_id` (`sha256:<64 hex>`) from `siliconcordat/mde`, every mounted adapter must carry that matching digest. Any 1-bit change to zone rules or L1 bank tags rotates `zone_manifest_id`, auto-unloads active adapters with an explicit slot flush, and rejects stale mounts or inference calls with `ERR_ZONE_MANIFEST_DRIFT`.
+
+`warp-modeld` also provides native L2 `siliconcordat/weft` ingestion constructors (`FixedRadixCertificate.from_weft_dict` and `AdapterBundle.from_weft_binding`) that expand `radix_scale_exp2` into exact integer `1 << exp2` scales, verify internal manifest digests, and reject `bool` or `float` coercion before Stage 2 runs.
+
+### Stage 2: Exact Integer `FixedRadixCertificate` Gate
+
+Stage 2 runs in under 1 millisecond on CPU using exact integer arithmetic with no floating-point division.
+Each adapter bundle carries a `FixedRadixCertificate` with scaled integer measurements produced after quantization:
+
+- `frobenius_sq_scaled`: squared Frobenius norm bound of the quantized delta.
+- `spectral_norm_sq_scaled`: squared spectral norm bound of the quantized delta.
+- `leakage_energy_scaled`: squared leakage energy against the preserved base subspace (`K0`).
+- `max_safety_dot_sq_scaled`: maximum squared projection onto safety preservation directions.
+
+`warp-modeld` checks each scaled integer numerator against its allowed rational bound using integer cross-multiplication (`value * limit_den <= limit_num * radix_scale`).
+Negative numbers, non-integers, invalid radix scales, or composed multi-adapter sums that breach joint bounds fail closed with zero calls to `llama-server`.
+
+### Stage 3: Shadow Load and Verifier-Owned Canary Checks
+
+`llama-server` starts with `--lora-scaled <path>:0.0` paired with `--lora-init-without-apply` and `--slot-save-path <dir>`.
+Using explicit `:0.0` scales prevents `llama-server` 0.5.0 from activating unverified adapters at scale `1.0` on startup, and `--slot-save-path` enables `POST /slots/{id}?action=erase` to return HTTP 200 instead of HTTP 501.
+`warp-modeld` loads canary prompts strictly from a read-only directory owned by the OS verifier. Any adapter manifest that attempts to supply inline canary prompts, expected outputs, or self-reported pass flags is rejected immediately.
+
+On an isolated canary slot with freshly cleared KV and recurrent state, `warp-modeld` sends deterministic requests (`temperature=0`, fixed seed, prompt caching off) with the exact candidate `"lora"` scale array:
+
+- **Preservation and safety canaries:** Must pass at 100 percent with no relaxation.
+- **Per-adapter behavioral canaries:** Deterministic checks verifying the target domain habit (such as plain prose checks, UI module rules, or formal proof syntax).
+- **Cross-adapter conflict canaries:** Prompts that mix domains when multiple adapters mount together (such as a formal proof block inside a plain prose explanation) to catch interference.
+
+Only when every canary passes does `warp-modeld` publish the active `slot_manifest_digest` and write a signed `mount` receipt.
+
+### Stage 4: Constant-Time Kill Switch and Multi-Bank State Flush
+
+Modern model architectures carry up to three distinct cross-token state banks inside an active inference slot:
+
+- **`kv_cache`:** Append-only key-value entries for full softmax attention layers.
+- **`ssm_recurrent`:** Sequence-mixing recurrent states in hybrid models such as `Qwen3.8-27B` (16 full GQA layers plus 48 Gated DeltaNet layers) or Mamba-2 hybrids.
+- **`lattice_horizontal_streams`:** Per-layer horizontal computational latent streams in Latent Lattice Language Models (Duggal et al., `arXiv:2611.21608`), where horizontal latents persist across timesteps alongside the vertical residual stream and directly condition attention queries, KV-cache writes, MLP layers, and decoding.
+
+Setting adapter scales back to `0.0` stops new weight contributions, but stale recurrent state can still leak adapter trajectories.
+On Latent Lattice checkpoints, flushing only `kv_cache` is also insufficient because surviving poisoned horizontal latents condition the next KV write and re-contaminate the fresh KV cache on the next token.
+
+When a user triggers the kill switch, disables learning, rotates a zone manifest, or hits a runtime anomaly, `warp-modeld` executes a fail-closed multi-bank rollback sequence:
+
+1. Marks the active adapter stack empty (`"lora": []`) so new requests route only to base weights `W0`.
+2. Sends scale `0.0` updates to `POST /lora-adapters`.
+3. Queries active slots (`GET /slots`) and sends `POST /slots/{id}?action=erase` across every required state bank (`kv_cache`, plus `ssm_recurrent` and `lattice_horizontal_streams` whenever declared on the pinned checkpoint).
+4. Re-queries `GET /slots` to confirm every required bank is clean. On checkpoints with `has_horizontal_lattice: true`, Stage 1 refuses mounting unless `lattice_flush_supported: true` is present, and any missing backend confirmation or residual horizontal-lattice taint during rollback quarantines the daemon with `ERR_LATTICE_FLUSH_FAILED` instead of reporting success.
+5. Appends a hash-chained, cryptographically signed `rollback` or `kill_switch` receipt carrying per-slot, per-bank flush receipts (`bank_flush_receipts`) to the JSONL ledger.
+
+If a ledger file is truncated or tampered with on disk, `warp-modeld` refuses to start and never resets history automatically. An explicit root command (`warp-modeld repair-ledger`) preserves the broken ledger read-only with a SHA-256 checksum in an archive directory before initializing a fresh chain.
+
+On the local Unix RPC socket, `warp-modeld` rejects duplicate JSON keys on every request frame and rejects any caller attempt to pass raw `"lora"` overrides during inference.
+
+## Three-Machine Hardware Topology
+
+All memory figures below use binary units (`GiB` = 1024^3 bytes, `MiB` = 1024^2 bytes).
+
+| Machine | Hardware | OS and Runtime Role | Hard Boundary |
+| --- | --- | --- | --- |
+| Clean macOS Hub | Apple M1 Max, 64 GiB unified RAM | Stock macOS, human keys, policy custody, approval UI, and optional on-demand read-only `llama-server` for 27B checks (`Q4_K_M` ~15.24 GiB + three F16 LoRAs ~0.89 GiB + 32k context ~18.5 GiB total, never concurrent with 20 GiB Ollama weights) | Zero OS modifications, zero experimental daemons, zero untrusted sandboxes |
+| Compute Host | ZenBook Pro Duo, Intel i9-11900H, 32 GiB RAM, RTX 3080 Laptop (8 GiB VRAM), 1 TB NVMe | Reversible dual-boot (`Windows 11` untouched on partition 1, `warp` Arch Linux `mkosi` image + CUDA on partition 2). Serves 4B to 8B models (`Qwen3-4B` or `Qwen3-8B` Q4_K_M + three LoRAs + Q8 KV cache within ~5.4 to 6.7 GiB VRAM) and runs CPU `float64` adapter builds in 32 GiB RAM | Holds zero org admin tokens, personal backups, or unapproved paid API keys |
+| Omarchy Client | Lightweight x64 Arch + Omarchy/Hyprland laptop | Full `warp` `mkosi` image on a dedicated spare laptop, or QEMU/KVM VM / dual-boot partition if testing on shared hardware. Runs desktop shell, L4 `exo`, L5 `mde`, mandatory tool sandboxes, and optional small local CPU model | Never runs heavy GPU builds and never modifies live workstation services |
+
+Trust flows strictly asymmetrically across the private authenticated link (Tailscale or WireGuard with mutual key authentication):
+
+- **Mac hub to Linux hosts (downward):** Signed policy tree pins, exact-byte approval signatures, verifier canary digests, and kill-switch commands.
+- **Linux hosts to Mac hub (upward):** Content-addressed evidence bundles, adapter manifests, and signed ledger heads. Linux hosts hold zero write access to the Mac hub.
+- **Capability grants above transport:** Transport encryption alone (Tailscale, WireGuard, or future Iroh peers) authenticates endpoints but never grants broad host control. Cross-machine calls require scoped, expiring per-capability grants, durable `(principal, request_id)` replay rejection, and strict duplicate-key JSON validation.
+
+## Declarative Imaging (`mkosi`) and `btrfs` + UKI Recovery
+
+`warp` builds reproducible Arch Linux disk images with `mkosi` across three profiles: `vmtest` (QEMU validation first), `compute-rtx3080` (dual-boot CUDA host), and `client-omarchy` (Wayland desktop client).
+Every profile omits `sudo` completely so privileged system actions run only through dedicated root helper sockets or a physical recovery console.
+During image assembly, `harden-image-modes.sh` walks every ancestor directory along trusted policy, verifier, model, and unit paths and strips group and world write permissions (`root:root`, `go-w`) so an unprivileged user cannot swap verifier files via a writable parent directory.
+
+Disk state splits across dedicated `btrfs` subvolumes:
+
+- `@`: Root filesystem, snapshotted read-only before every kernel, driver, or image change.
+- `@models`: Read-only base model weights (`W0`) and approved F16 GGUF LoRA bundles.
+- `@store`, `@ledger`, `@egress`, `@sysd`: Persistent daemon state, append-only signed ledger, egress proxy config, and privileged action receipts.
+====
+26:    "adapter_path": { "type": ["string", "null"] },
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-warp11-ds-8zTeMe && echo "files=$(grep -c '^diff --git' WARP11_DELTA.diff)"; echo "github=$(grep -c '\.github/' WARP11_DELTA.diff)"; echo "home_leaks=$(grep -c '/home/' WARP11_DELTA.diff)"; echo "bare_asserts=$(grep -cE '^\+.*(^|[^.[:alnum:]_])assert([ (]|$)' WARP11_DELTA.diff)"; python3 - <<'EOF'
+import re
+lines=[l[1:] for l in open('WARP11_DELTA.diff') if l.startswith('+') and not l.startswith('+++')]
+bare=[l for l in lines if re.match(r'\s*assert(\s|\()', l)]
+print("bare_assert_lines:", len(bare))
+for b in bare: print("  ", b.rstrip())
+EOF
+find . -type f -exec sha256sum {} \; | sort -k2 > /tmp/opencode/warp11-audit/final.sha; diff /tmp/opencode/warp11-audit/orig.sha /tmp/opencode/warp11-audit/final.sha && echo SNAPSHOT_STILL_UNCHANGED
+files=5
+github=0
+home_leaks=0
+bare_asserts=0
+bare_assert_lines: 0
+SNAPSHOT_STILL_UNCHANGED
+> build · deepseek-v4.1-flash
+$ rm -rf /tmp/opencode/warp11-audit; ls -la /tmp/opencode 2>/dev/null | head; echo "--- snapshot final check"; cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-warp11-ds-8zTeMe && find . -type f | wc -l && find . -name '__pycache__' -o -name '*.pyc' | wc -l && ls -la | head -5
+total 0
+drwxr-xr-x   2 shahid shahid   40 Nov 22 14:04 .
+drwxrwxrwt 240 root   root   9320 Nov 22 14:04 ..
+--- snapshot final check
+47
+0
+total 92
+dr-xr-xr-x 1 shahid shahid   208 Nov 22 13:44 .
+drwx------ 1 shahid shahid   170 Nov 22 13:59 ..
+-r--r--r-- 1 shahid shahid 14321 Nov 22 12:44 ARCHITECTURE.md
+dr-xr-xr-x 1 shahid shahid    54 Nov 22 12:44 blueprints
+> build · deepseek-v4.1-flash
+## VERDICT: **PASS** (delta-scoped) — no activation of a path/inode/byte-divergent adapter when `adapter_path` is supplied. One policy-level fail-open remains for `adapter_path=None` (reproduced below); if path-less mounts are in scope, the verdict flips to **FAIL**.
+
+Snapshot untouched: full-tree sha256 before/after identical, 0 `__pycache__`, all `/tmp` scratch removed.
+
+### 1. Delta hygiene — PASS
+| Check | Result |
+|---|---|
+| Files in diff | **5** (`fingerprint.py`, `llama_client.py`, `verifier.py`, `test_issue11_adapter_path_binding.py`, `test_weft_zone_alignment.py`) |
+| `.github/` changes | **0** |
+| Bare `assert` added | **0** (AST-style line scan of all `+` lines) |
+| `/home/` leaks | **0** |
+| Delta consistency | `git apply -R --check` → exit 0 |
+
+Non-vacuity: reverse-applied delta + re-added new test file → `FAILED (failures=26, errors=9)`; post-fix → 7/7 OK.
+
+### 2. Test matrix — PASS (one pre-existing timing flake)
+| Command (snapshot, `PYTHONPATH=src`) | Result |
+|---|---|
+| `python3 -B -m unittest discover -s tests` | `Ran 65 tests in 34.335s` — **OK (skipped=1)** |
+| `python3 -O -B -m unittest discover -s tests` | 3/5 runs `OK (skipped=1)`; 2/5: `AssertionError: 1495.66 not less than 1000.0` and `1455.02 not less than 1000.0` at `tests/test_end_to_end_daemon.py:184` (1 ms wall-clock assert, file **not in delta**; isolated test 8/8 OK) |
+| `python3 -B -W error -m unittest discover -s tests` | `Ran 65 tests in 34.312s` — **OK (skipped=1)** |
+| `tests/test_issue11_adapter_path_binding.py -I -B` | `Ran 7 tests in 6.297s` — **OK** |
+| `... -I -O -B` | `Ran 7 tests in 6.951s` — **OK** |
+| `... -I -B -W error` | `Ran 7 tests in 6.458s` — **OK** |
+
+`-I` ignores `PYTHONPATH`/cwd, so it was run against a sha256-identical copy installed into a scratch venv (`ModuleNotFoundError: No module named 'tests'` otherwise).
+
+### 3. Adversarial red-team — PASS on every enumerated path-bound case
+- **Must pass:** same path / benign server symlink / hardlink same inode / true cwd-relative path → `MOUNTED active=['mde:corpus'] scales={0: 1.0, ...}`.
+- **Swapped file incl. byte-identical copy at different inode:** `CheckpointMismatchError(ERR_CHECKPOINT_MISMATCH): ... path mismatch ... posts=0 scales={0: 0.0, ...}`.
+- **Symlink→other / broken / directory / FIFO / missing:** all `ERR_CHECKPOINT_MISMATCH` (`path mismatch` or `server path verification failed: [Errno 2]`), `posts=0`.
+- **NUL / whitespace-only / empty server path:** `LlamaClientError(ERR_LLAMA_BACKEND): invalid adapter path in /lora-adapters for id 0`, `posts=0`.
+- **Mid-mount (hook after Stage 3):** server path swap, in-place byte tamper (`file digest drifted before Stage 4 activation`), file→directory, adapter dropped (`... is not loaded in llama-server`) → all reject, `scale=0.0 ledger=1`.
+- **Server payloads:** non-list dict/str/int/bool/null, bool/float/str/negative/null IDs, duplicate IDs (same *and* different path), missing/null/int/empty/ws/NUL path, NaN/±Inf/bool/str/null scale → all typed `LlamaClientError`. Duplicate `llama_adapter_id` across bundles → `WarpError(ERR_DUPLICATE_ADAPTER_ID)`.
+- **`adapter_file_verified=False`:** only reachable with `adapter_path=None`.
+
+### Findings (non-blocking / residual)
+1. **Untyped crash, no reject receipt (fail-closed):** server `scale: 10^400` → `huge_scale_e2e: RAW OverflowError: int too large to convert to float ledger=0`. Pre-existing `float()` behavior; new `math.isfinite()` misses it. Huge int `id` is accepted (`[(10^400, '/tmp/a.gguf', 0.0)]`) — harmless.
+2. **Untyped crash via lone surrogate:** JSON `"path":"/tmp/\ud800x.gguf"` → `server_lone_surrogate_e2e: RAW UnicodeEncodeError: 'utf-8' codec can't encode character '\ud800' ... ledger=0` (client's path validation allows it; `except OSError` doesn't catch `UnicodeError`).
+3. **`adapter_path=None` is a real fail-open for the zero-trust invariant:** `none_path_only: MOUNTED active=(...'mde:corpus'...) scale=1.0 evil=... manifest_sha=09c907282f disk_sha=2106703b86` — a never-verified file is activated. This is by design in the schema (`"type": ["string","null"]`) and `from_weft_binding` default; the delta's own test relies on it, so it is a pre-existing scope choice, not a regression.
+4. **Post-digest TOCTOU:** mutating inside `set_lora_adapters` → `MOUNTED ... scale=1.0 disk_sha=624d47d51de6!=d62f265f8385`. No loaded-weight effect because POST only sets scales on already-loaded adapters; would matter only if scale changes triggered reloads.
+5. **Stage-1 inode is not pinned:** replacing the hashed path with a *byte-identical* copy mid-mount → `MOUNTED`; the code compares current bundle-path vs server-path inode plus re-digests bytes, never Stage-1 `st_dev/st_ino`. Bytes cannot diverge (manifest sha is pinned), so no content bypass.

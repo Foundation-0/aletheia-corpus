@@ -1,0 +1,1918 @@
+diff --git a/README.md b/README.md
+index 18c38d3..4a94c00 100644
+--- a/README.md
++++ b/README.md
+@@ -25,8 +25,8 @@ It is built for operators running local open-weight models and coding agents who
+ 
+ | Path | Contents |
+ | --- | --- |
+-| `src/warp_modeld/` | Four-stage fail-closed verifier (`fingerprint.py`, `certificate.py`, `canary.py`, `llama_client.py`, `state_banks.py`, `ledger.py`, `verifier.py`, `server.py`, `cli.py`) |
+-| `schemas/` | Adapter bundle JSON schema (`adapter-bundle.schema.json`), verifier-owned canary suite (`verifier-canaries.json`), and daemon config template (`modeld-config.example.json`) |
++| `src/warp_modeld/` | Four-stage fail-closed verifier (`fingerprint.py`, `certificate.py`, `canary.py`, `llama_client.py`, `state_banks.py`, `ledger.py`, `verifier.py`, `server.py`, `cli.py`) plus the Cerebras Kimi client (`cerebras_client.py`, `cerebras_prompts.py`) |
++| `schemas/` | Adapter bundle JSON schema (`adapter-bundle.schema.json`), verifier-owned canary suite (`verifier-canaries.json`), Cerebras candidate schema (`cerebras-candidate.schema.json`), and daemon config template (`modeld-config.example.json`) |
+ | `blueprints/mkosi/` | Base Arch `btrfs` + UKI config (zero `sudo`), post-install and ancestor mode-hardening scripts, and `vmtest`, `compute-rtx3080`, and `client-omarchy` profiles |
+ | `blueprints/systemd/` | Hardened service units for `llama-server` (`--lora-init-without-apply`), `warp-modeld`, and pre-upgrade checkpoints |
+ | `blueprints/sandbox/` | `Landlock` rules, default-deny `seccomp` filter, and fail-closed `bubblewrap` tool executor (`WARP_TOOL_EXECUTOR_REQUIRED=1`) |
+@@ -51,6 +51,19 @@ WARP_LIVE_LLAMA_TEST=1 PYTHONPATH=src python3 -m unittest tests/test_live_llama_
+ WARP_LIVE_LLAMA_TEST=1 WARP_LIVE_BASE_GGUF=<model.gguf> WEFT_SRC=<weft/src> PYTHONPATH=src python3 -m unittest tests/test_live_llama_smoke.py -v
+ ```
+ 
++## Cerebras Kimi K3.1 Pro Client (lane 6)
++
++`src/warp_modeld/cerebras_client.py` connects the bounded experiment controller to Kimi K3.1 Pro on Cerebras for three calls only: `propose_candidate`, `diagnose_failure`, and `compare_outputs`. It returns only schema-valid candidates (`schemas/cerebras-candidate.schema.json`), enforces the three-round repair budget, and files a redacted receipt per call with the prompt hash, served model id, decoding parameters, seed, token counts, latency, retries, timeouts, and failures. It never touches weights or acceptance policy. Model comparison is advisory only. Deterministic local scores stay authoritative.
++
++The key comes from the environment only (`CEREBRAS_API_KEY`). No credential is created here. `CEREBRAS_MODEL_ID` overrides the requested model id, for example with a dedicated endpoint id. Without a key the client refuses and the mocked contract applies.
++
++```bash
++PYTHONPATH=src python3 -m unittest tests/test_cerebras_client.py tests/test_live_cerebras_smoke.py -v
++WARP_LIVE_CEREBRAS_TEST=1 PYTHONPATH=src python3 -m unittest tests/test_live_cerebras_smoke.py -v
++```
++
++Live status: UNVERIFIED. No credential exists on this machine, and the Cerebras shared-inference catalog checked 2026-11-18 lists only `gpt-oss-120b` and `qwen-3.8-27b`. Kimi K3.1 Pro sits in the Dedicated model catalog, so a live call needs a dedicated endpoint id. Candidate bounds are provisional until lane 4 freezes the experiment contract.
++
+ ## Three-Machine Deployment Model
+ 
+ `warp` separates human control from experimental Linux compute so a failing driver or model test cannot break a primary workstation:
+diff --git a/schemas/cerebras-candidate.schema.json b/schemas/cerebras-candidate.schema.json
+new file mode 100644
+index 0000000..ea8d122
+--- /dev/null
++++ b/schemas/cerebras-candidate.schema.json
+@@ -0,0 +1 @@
++{"$id":"https://warp-drive/schemas/cerebras-candidate.schema.json","$schema":"https://json-schema.org/draft/2020-12/schema","additionalProperties":false,"description":"One schema-valid candidate for the pinned last-layer target. The controller in lane 5 targets this schema. Bounds are provisional until lane 4 freezes the experiment contract.","properties":{"quantization":{"description":"Adapter quantization.","enum":["q8_0","q4_0","bf16"],"type":"string"},"rank":{"description":"Adapter rank.","enum":[4,8,16,32],"type":"integer"},"strength":{"description":"Adapter strength (scale). Zero is excluded. One is the cap.","exclusiveMinimum":0,"maximum":1,"type":"number"},"target_layer":{"const":"last","description":"Pinned last-layer target. No other layer is accepted.","type":"string"}},"required":["target_layer","strength","rank","quantization"],"title":"Cerebras candidate configuration (lane 6, provisional pending lane 4 freeze)","type":"object"}
+\ No newline at end of file
+diff --git a/src/warp_modeld/__init__.py b/src/warp_modeld/__init__.py
+index 63bd271..92ec37c 100644
+--- a/src/warp_modeld/__init__.py
++++ b/src/warp_modeld/__init__.py
+@@ -9,8 +9,29 @@
+     verify_division_free,
+     verify_stack_division_free,
+ )
++from .cerebras_client import (
++    ALLOWED_QUANTIZATIONS,
++    ALLOWED_RANKS,
++    DEFAULT_MODEL_ID,
++    MAX_REPAIR_ROUNDS,
++    PINNED_TARGET_LAYER,
++    CandidateConfig,
++    CerebrasKimiClient,
++    ComparisonVerdict,
++    ProviderReceipt,
++    validate_candidate,
++    validate_comparison_inputs,
++    validate_comparison_verdict,
++    validate_failure_report,
++    validate_propose_context,
++)
++from .cerebras_prompts import FIXED_PROMPT_FIXTURES, PROMPT_SET_VERSION
+ from .errors import (
+     CanaryFailedError,
++    CerebrasClientError,
++    CerebrasCredentialsMissingError,
++    CerebrasSchemaError,
++    CerebrasTransportError,
+     CertificateError,
+     CheckpointMismatchError,
+     ContestedLineageError,
+@@ -79,6 +100,8 @@
+ 
+ __all__ = [
+     "ALL_STATE_BANKS",
++    "ALLOWED_QUANTIZATIONS",
++    "ALLOWED_RANKS",
+     "AdapterBundle",
+     "BankFlushReceipt",
+     "BaselineCheck",
+@@ -88,15 +111,24 @@
+     "CanaryRunner",
+     "CanarySuite",
+     "Candidate",
++    "CandidateConfig",
++    "CerebrasClientError",
++    "CerebrasCredentialsMissingError",
++    "CerebrasKimiClient",
++    "CerebrasSchemaError",
++    "CerebrasTransportError",
+     "CertificateBounds",
+     "CertificateError",
+     "CheckpointFingerprint",
+     "CheckpointMismatchError",
++    "ComparisonVerdict",
+     "CompileResult",
+     "ContestedLineageError",
+     "ContractDriftError",
+     "ControllerError",
+     "ExperimentController",
++    "DEFAULT_MODEL_ID",
++    "FIXED_PROMPT_FIXTURES",
+     "FixedRadixCertificate",
+     "ForgedCanaryError",
+     "FrozenContract",
+@@ -111,9 +143,13 @@
+     "LlamaServerClient",
+     "LlamaSlotInfo",
+     "Measurements",
++    "MAX_REPAIR_ROUNDS",
+     "MountResult",
++    "PINNED_TARGET_LAYER",
++    "PROMPT_SET_VERSION",
+     "Plane1Lineage",
+     "PolicyVerdict",
++    "ProviderReceipt",
+     "REQUIRED_LLAMA_SERVER_FLAGS",
+     "RationalBound",
+     "ReceiptLog",
+@@ -147,6 +183,11 @@
+     "propose_candidate",
+     "reject_adapter_supplied_canaries",
+     "repair_ledger",
++    "validate_candidate",
++    "validate_comparison_inputs",
++    "validate_comparison_verdict",
++    "validate_failure_report",
++    "validate_propose_context",
+     "validate_zone_manifest_id",
+     "verify_division_free",
+     "verify_stack_division_free",
+diff --git a/src/warp_modeld/cerebras_client.py b/src/warp_modeld/cerebras_client.py
+new file mode 100644
+index 0000000..da409da
+--- /dev/null
++++ b/src/warp_modeld/cerebras_client.py
+@@ -0,0 +1,638 @@
++"""Cerebras Kimi K3.1 Pro client for the bounded experiment loop (lane 6).
++
++The client connects the controller in lane 5 to Kimi K3.1 Pro on Cerebras
++for three calls only: propose a candidate, diagnose a structured failure,
++and compare two fixed textual outputs. It never touches weights, never
++compiles, never harvests activations, never verifies an adapter, and never
++decides acceptance. Candidates are selected only after deterministic local
++gates pass. Deterministic task scores and local retention measurements stay
++authoritative. A model comparison is advisory only.
++
++Transport: OpenAI-compatible chat completions at
++``https://api.cerebras.ai/v1/chat/completions`` with a bearer key. The key
++comes from the environment only. This module never creates a credential and
++never enables paid work. Without ``CEREBRAS_API_KEY`` the client refuses
++to call and the caller must use the mocked contract instead.
++
++Model record: the requested model id is ``kimi-k3.1-pro``. The receipt
++records the model id the server actually returned in the response. If the
++served id differs, the receipt shows the difference. Nothing is silently
++substituted. Note the Cerebras shared-inference catalog checked
++2026-11-18 lists only ``gpt-oss-120b`` and ``qwen-3.8-27b``. Kimi K3.1 Pro
++is listed in the Dedicated model catalog, so a live call needs a dedicated
++endpoint id. Pass it with ``CEREBRAS_MODEL_ID``. Whether shared inference
++serves ``kimi-k3.1-pro`` is UNVERIFIED. The live path is UNVERIFIED until
++a credentialed call succeeds and its receipt is filed.
++
++Candidate bounds below are provisional. Lane 4 freezes the experiment
++contract. Until that freeze lands, these bounds are the interface the
++controller targets. A frozen manifest may narrow them. It must not widen
++them without a lane 4 change.
++"""
++
++from __future__ import annotations
++
++from dataclasses import dataclass, field
++import json
++import math
++import os
++import time
++from typing import Any
++import urllib.error
++import urllib.parse
++import urllib.request
++
++from .cerebras_prompts import (
++    PROMPT_SET_VERSION,
++    build_compare_messages,
++    build_diagnose_messages,
++    build_propose_messages,
++    prompt_sha256,
++)
++from .errors import (
++    CerebrasClientError,
++    CerebrasCredentialsMissingError,
++    CerebrasSchemaError,
++    CerebrasTransportError,
++)
++from .server import loads_strict_json
++
++PROVIDER_NAME = "cerebras"
++CEREBRAS_BASE_URL = "https://api.cerebras.ai/v1"
++CEREBRAS_CHAT_COMPLETIONS_PATH = "/v1/chat/completions"
++DEFAULT_MODEL_ID = "kimi-k3.1-pro"
++DEFAULT_TIMEOUT_SECONDS = 30.0
++DEFAULT_MAX_RETRIES = 2
++DEFAULT_TEMPERATURE = 0.0
++DEFAULT_SEED = 42
++DEFAULT_MAX_COMPLETION_TOKENS = 1024
++DEFAULT_REASONING_EFFORT = "low"
++
++# Provisional candidate bounds, pending the lane 4 freeze.
++PINNED_TARGET_LAYER = "last"
++ALLOWED_RANKS = (4, 8, 16, 32)
++ALLOWED_QUANTIZATIONS = ("q8_0", "q4_0", "bf16")
++MAX_STRENGTH = 1.0
++MAX_REPAIR_ROUNDS = 3
++FAILED_GATES = ("task", "retention_iid", "retention_shifted", "safety", "logprob_margin")
++MAX_MEASUREMENTS = 32
++MAX_TEXT_CHARS = 4000
++MAX_TASK_ID_CHARS = 128
++MAX_TASK_SUMMARY_CHARS = 500
++MAX_REASON_CHARS = 280
++RETRYABLE_HTTP_CODES = (408, 429, 500, 502, 503, 504)
++
++
++@dataclass(frozen=True)
++class CandidateConfig:
++    """One schema-valid candidate for the pinned last-layer target."""
++
++    target_layer: str
++    strength: float
++    rank: int
++    quantization: str
++
++    def to_dict(self) -> dict[str, Any]:
++        return {
++            "target_layer": self.target_layer,
++            "strength": self.strength,
++            "rank": self.rank,
++            "quantization": self.quantization,
++        }
++
++
++@dataclass(frozen=True)
++class ComparisonVerdict:
++    """Advisory model comparison. Never an acceptance gate on its own."""
++
++    preference: str
++    reason: str
++    confidence: str
++
++    def to_dict(self) -> dict[str, str]:
++        return {"preference": self.preference, "reason": self.reason, "confidence": self.confidence}
++
++
++@dataclass(frozen=True)
++class ProviderReceipt:
++    """Redacted receipt for one provider call.
++
++    Carries the prompt hash, never the prompt text. Carries the served
++    model id, never the key. Token counts and latency come from the live
++    response when present and are None when the server omits them.
++    """
++
++    call_kind: str
++    provider: str
++    requested_model: str
++    served_model: str | None
++    prompt_sha256: str
++    prompt_set_version: str
++    temperature: float
++    seed: int | None
++    max_completion_tokens: int
++    reasoning_effort: str
++    prompt_tokens: int | None
++    completion_tokens: int | None
++    total_tokens: int | None
++    latency_ms: float
++    retries: int
++    timeouts: int
++    failures: tuple[str, ...] = ()
++    status: str = "ok"
++    error_code: str | None = None
++
++    def to_dict(self) -> dict[str, Any]:
++        return {
++            "call_kind": self.call_kind,
++            "provider": self.provider,
++            "requested_model": self.requested_model,
++            "served_model": self.served_model,
++            "prompt_sha256": self.prompt_sha256,
++            "prompt_set_version": self.prompt_set_version,
++            "temperature": self.temperature,
++            "seed": self.seed,
++            "max_completion_tokens": self.max_completion_tokens,
++            "reasoning_effort": self.reasoning_effort,
++            "prompt_tokens": self.prompt_tokens,
++            "completion_tokens": self.completion_tokens,
++            "total_tokens": self.total_tokens,
++            "latency_ms": self.latency_ms,
++            "retries": self.retries,
++            "timeouts": self.timeouts,
++            "failures": list(self.failures),
++            "status": self.status,
++            "error_code": self.error_code,
++        }
++
++
++def _is_number(value: Any) -> bool:
++    if type(value) is int:
++        # Bound the size first: float() on a huge int raises OverflowError.
++        return value.bit_length() <= 1023
++    return type(value) is float and math.isfinite(value)
++
++
++def _describe_value(value: Any) -> str:
++    """Short description for error messages; never prints huge values."""
++    if type(value) is int and value.bit_length() > 1023:
++        return "int with %d bits" % value.bit_length()
++    if type(value) is str and len(value) > 100:
++        return "str of %d characters" % len(value)
++    return repr(value)
++
++
++def _is_timeout(exc: BaseException) -> bool:
++    """True for a timeout, including one wrapped in a URLError."""
++    if isinstance(exc, TimeoutError):
++        return True
++    return isinstance(getattr(exc, "reason", None), TimeoutError)
++
++
++def _is_int(value: Any) -> bool:
++    return type(value) is int
++
++
++def validate_candidate(payload: Any) -> CandidateConfig:
++    """Validate a candidate dict strictly. Reject anything outside the schema."""
++    if not isinstance(payload, dict):
++        raise CerebrasSchemaError(f"candidate must be an object, got {type(payload).__name__}")
++    if set(payload.keys()) != {"target_layer", "strength", "rank", "quantization"}:
++        raise CerebrasSchemaError(
++            f"candidate keys must be exactly target_layer, strength, rank, quantization, got {sorted(payload.keys())}"
++        )
++    if payload["target_layer"] != PINNED_TARGET_LAYER:
++        raise CerebrasSchemaError(
++            f"target_layer must be {PINNED_TARGET_LAYER!r}, got {_describe_value(payload['target_layer'])}"
++        )
++    strength = payload["strength"]
++    if not _is_number(strength) or not 0.0 < float(strength) <= MAX_STRENGTH:
++        raise CerebrasSchemaError(f"strength must be a number in (0, {MAX_STRENGTH}], got {_describe_value(strength)}")
++    rank = payload["rank"]
++    if not _is_int(rank) or rank not in ALLOWED_RANKS:
++        raise CerebrasSchemaError(f"rank must be one of {list(ALLOWED_RANKS)}, got {_describe_value(rank)}")
++    quantization = payload["quantization"]
++    if quantization not in ALLOWED_QUANTIZATIONS:
++        raise CerebrasSchemaError(
++            f"quantization must be one of {list(ALLOWED_QUANTIZATIONS)}, got {_describe_value(quantization)}"
++        )
++    return CandidateConfig(
++        target_layer=PINNED_TARGET_LAYER,
++        strength=float(strength),
++        rank=int(rank),
++        quantization=str(quantization),
++    )
++
++
++def validate_failure_report(report: Any) -> dict[str, Any]:
++    """Validate a structured failure report and enforce the repair budget."""
++    if not isinstance(report, dict):
++        raise CerebrasSchemaError(f"failure report must be an object, got {type(report).__name__}")
++    if set(report.keys()) != {"failed_candidate", "failed_gate", "measurements", "rounds_used"}:
++        raise CerebrasSchemaError(
++            f"failure report keys must be exactly failed_candidate, failed_gate, "
++            f"measurements, rounds_used, got {sorted(report.keys())}"
++        )
++    failed = validate_candidate(report["failed_candidate"])
++    if report["failed_gate"] not in FAILED_GATES:
++        raise CerebrasSchemaError(f"failed_gate must be one of {list(FAILED_GATES)}, got {_describe_value(report['failed_gate'])}")
++    measurements = report["measurements"]
++    if not isinstance(measurements, dict) or not measurements or len(measurements) > MAX_MEASUREMENTS:
++        raise CerebrasSchemaError("measurements must be a non-empty object with at most 32 entries")
++    for key, value in measurements.items():
++        if not isinstance(key, str) or not key or not _is_number(value):
++            raise CerebrasSchemaError(f"measurement {key!r} must map to a finite number, got {_describe_value(value)}")
++    rounds_used = report["rounds_used"]
++    if not _is_int(rounds_used) or not 0 <= rounds_used <= MAX_REPAIR_ROUNDS:
++        raise CerebrasSchemaError(f"rounds_used must be an integer in 0..{MAX_REPAIR_ROUNDS}, got {_describe_value(rounds_used)}")
++    if rounds_used >= MAX_REPAIR_ROUNDS:
++        raise CerebrasSchemaError(
++            f"repair budget exhausted: rounds_used {rounds_used} reaches the {MAX_REPAIR_ROUNDS} round limit"
++        )
++    return {
++        "failed_candidate": failed.to_dict(),
++        "failed_gate": str(report["failed_gate"]),
++        "measurements": {str(k): float(v) for k, v in measurements.items()},
++        "rounds_used": int(rounds_used),
++        "rounds_remaining": MAX_REPAIR_ROUNDS - int(rounds_used),
++    }
++
++
++def validate_comparison_inputs(*, baseline_text: Any, adapted_text: Any, task_id: Any) -> dict[str, str]:
++    """Validate fixed comparison texts. Only fixed text is compared."""
++    for name, value in (("baseline_text", baseline_text), ("adapted_text", adapted_text)):
++        if not isinstance(value, str) or not value.strip() or len(value) > MAX_TEXT_CHARS:
++            raise CerebrasSchemaError(f"{name} must be non-empty text of at most {MAX_TEXT_CHARS} characters")
++    if not isinstance(task_id, str) or not task_id.strip() or len(task_id) > MAX_TASK_ID_CHARS:
++        raise CerebrasSchemaError(f"task_id must be non-empty text of at most {MAX_TASK_ID_CHARS} characters")
++    return {"baseline_text": baseline_text, "adapted_text": adapted_text, "task_id": task_id}
++
++
++def validate_comparison_verdict(payload: Any) -> ComparisonVerdict:
++    if not isinstance(payload, dict):
++        raise CerebrasSchemaError(f"comparison verdict must be an object, got {type(payload).__name__}")
++    if set(payload.keys()) != {"preference", "reason", "confidence"}:
++        raise CerebrasSchemaError(
++            f"comparison keys must be exactly preference, reason, confidence, got {sorted(payload.keys())}"
++        )
++    if payload["preference"] not in ("baseline", "adapted", "tie"):
++        raise CerebrasSchemaError(f"preference must be baseline, adapted, or tie, got {_describe_value(payload['preference'])}")
++    reason = payload["reason"]
++    if not isinstance(reason, str) or not reason.strip() or len(reason) > MAX_REASON_CHARS:
++        raise CerebrasSchemaError(f"reason must be non-empty text of at most {MAX_REASON_CHARS} characters")
++    if payload["confidence"] not in ("low", "medium", "high"):
++        raise CerebrasSchemaError(f"confidence must be low, medium, or high, got {_describe_value(payload['confidence'])}")
++    return ComparisonVerdict(
++        preference=str(payload["preference"]), reason=reason, confidence=str(payload["confidence"])
++    )
++
++
++def validate_propose_context(context: Any) -> dict[str, Any]:
++    if not isinstance(context, dict):
++        raise CerebrasSchemaError(f"propose context must be an object, got {type(context).__name__}")
++    if set(context.keys()) - {"task_summary", "baseline_metrics", "constraints"}:
++        raise CerebrasSchemaError(
++            f"propose context keys must be a subset of task_summary, baseline_metrics, constraints, "
++            f"got {sorted(context.keys())}"
++        )
++    cleaned: dict[str, Any] = {}
++    summary = context.get("task_summary")
++    if summary is not None:
++        if not isinstance(summary, str) or not summary.strip() or len(summary) > MAX_TASK_SUMMARY_CHARS:
++            raise CerebrasSchemaError(
++                f"task_summary must be non-empty text of at most {MAX_TASK_SUMMARY_CHARS} characters"
++            )
++        cleaned["task_summary"] = summary
++    metrics = context.get("baseline_metrics")
++    if metrics is not None:
++        if not isinstance(metrics, dict) or not metrics or len(metrics) > MAX_MEASUREMENTS:
++            raise CerebrasSchemaError("baseline_metrics must be a non-empty object with at most 32 entries")
++        for key, value in metrics.items():
++            if not isinstance(key, str) or not key or not _is_number(value):
++                raise CerebrasSchemaError(f"baseline metric {key!r} must map to a finite number, got {_describe_value(value)}")
++        cleaned["baseline_metrics"] = {str(k): float(v) for k, v in metrics.items()}
++    constraints = context.get("constraints")
++    if constraints is not None:
++        if not isinstance(constraints, dict):
++            raise CerebrasSchemaError("constraints must be an object")
++        for key, value in constraints.items():
++            if not isinstance(key, str) or not isinstance(value, (str, int, float, bool)):
++                raise CerebrasSchemaError(f"constraint {key!r} must map to a plain scalar, got {_describe_value(value)}")
++        cleaned["constraints"] = dict(constraints)
++    return cleaned
++
++
++class CerebrasKimiClient:
++    """Bounded client for Kimi K3.1 Pro on Cerebras.
++
++    The controller calls ``propose_candidate``, ``diagnose_failure``, and
++    ``compare_outputs``. Each returns a validated result plus a redacted
++    receipt. No method accepts weights, file paths, or private data.
++    """
++
++    def __init__(
++        self,
++        api_key: str,
++        *,
++        base_url: str = CEREBRAS_BASE_URL,
++        model_id: str = DEFAULT_MODEL_ID,
++        timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
++        max_retries: int = DEFAULT_MAX_RETRIES,
++        retry_delay_seconds: float = 0.5,
++        temperature: float = DEFAULT_TEMPERATURE,
++        seed: int | None = DEFAULT_SEED,
++        max_completion_tokens: int = DEFAULT_MAX_COMPLETION_TOKENS,
++        reasoning_effort: str = DEFAULT_REASONING_EFFORT,
++    ) -> None:
++        if not isinstance(api_key, str) or not api_key.strip():
++            raise CerebrasCredentialsMissingError("Cerebras API key is missing or empty")
++        parsed = urllib.parse.urlparse(base_url)
++        if parsed.scheme == "http" and parsed.hostname in ("127.0.0.1", "localhost", "::1"):
++            pass  # Local mock endpoints in tests use plain http on localhost.
++        elif parsed.scheme != "https" or not parsed.hostname:
++            raise CerebrasClientError(f"Cerebras base URL must be an https URL, got {base_url!r}")
++        elif parsed.hostname != "api.cerebras.ai":
++            # The bearer key is attached to whatever host this names, so
++            # an https URL to any other host is a credential-exfiltration
++            # path when the environment is attacker-influenced.
++            raise CerebrasClientError(
++                "Cerebras base URL host must be api.cerebras.ai, "
++                f"got {parsed.hostname!r}"
++            )
++        if timeout_seconds <= 0:
++            raise CerebrasClientError("timeout_seconds must be positive")
++        if max_retries < 0:
++            raise CerebrasClientError("max_retries must be zero or more")
++        if not 0.0 <= temperature <= 2.0:
++            raise CerebrasClientError("temperature must be in 0..2")
++        if reasoning_effort not in ("low", "medium", "high", "max"):
++            raise CerebrasClientError("reasoning_effort must be low, medium, high, or max")
++        self._api_key = api_key
++        self.base_url = base_url.rstrip("/")
++        self.model_id = model_id
++        self.timeout_seconds = float(timeout_seconds)
++        self.max_retries = int(max_retries)
++        self.retry_delay_seconds = float(retry_delay_seconds)
++        self.temperature = float(temperature)
++        self.seed = seed
++        self.max_completion_tokens = int(max_completion_tokens)
++        self.reasoning_effort = reasoning_effort
++
++    @classmethod
++    def from_env(cls, environ: Any = None) -> "CerebrasKimiClient":
++        """Build a client from the environment. Creates no credential.
++
++        ``CEREBRAS_API_KEY`` is required. ``CEREBRAS_BASE_URL`` overrides
++        the endpoint for tests. ``CEREBRAS_MODEL_ID`` overrides the model
++        id, for example with a dedicated endpoint id.
++        """
++        env = os.environ if environ is None else environ
++        api_key = env.get("CEREBRAS_API_KEY")
++        if not api_key:
++            raise CerebrasCredentialsMissingError(
++                "CEREBRAS_API_KEY is not set. No credential will be created. "
++                "Use the mocked contract until an authorized key exists."
++            )
++        return cls(
++            api_key,
++            base_url=env.get("CEREBRAS_BASE_URL", CEREBRAS_BASE_URL),
++            model_id=env.get("CEREBRAS_MODEL_ID", DEFAULT_MODEL_ID),
++        )
++
++    def _chat(
++        self, *, call_kind: str, messages: list[dict[str, str]]
++    ) -> tuple[str, ProviderReceipt]:
++        prompt_hash = prompt_sha256(messages)
++        payload: dict[str, Any] = {
++            "model": self.model_id,
++            "messages": messages,
++            "temperature": self.temperature,
++            "max_completion_tokens": self.max_completion_tokens,
++            "reasoning_effort": self.reasoning_effort,
++            "reasoning_format": "parsed",
++            "response_format": {"type": "json_object"},
++            "stream": False,
++        }
++        if self.seed is not None:
++            payload["seed"] = int(self.seed)
++        body = json.dumps(payload, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
++        url = f"{self.base_url}{CEREBRAS_CHAT_COMPLETIONS_PATH}"
++        failures: list[str] = []
++        retries = 0
++        timeouts = 0
++        started = time.monotonic()
++        last_error: CerebrasClientError | None = None
++        for attempt in range(self.max_retries + 1):
++            try:
++                req = urllib.request.Request(
++                    url,
++                    data=body,
++                    headers={
++                        "Authorization": f"Bearer {self._api_key}",
++                        "Content-Type": "application/json",
++                        "Accept": "application/json",
++                    },
++                    method="POST",
++                )
++                with urllib.request.urlopen(req, timeout=self.timeout_seconds) as resp:
++                    raw = resp.read()
++                latency_ms = (time.monotonic() - started) * 1000.0
++                return self._parse_response(call_kind, raw, prompt_hash, latency_ms, retries, timeouts, failures)
++            except CerebrasSchemaError as exc:
++                # A malformed provider response is not retryable. File a
++                # failure receipt inside the raised error.
++                latency_ms = (time.monotonic() - started) * 1000.0
++                receipt = ProviderReceipt(
++                    call_kind=call_kind,
++                    provider=PROVIDER_NAME,
++                    requested_model=self.model_id,
++                    served_model=None,
++                    prompt_sha256=prompt_hash,
++                    prompt_set_version=PROMPT_SET_VERSION,
++                    temperature=self.temperature,
++                    seed=self.seed,
++                    max_completion_tokens=self.max_completion_tokens,
++                    reasoning_effort=self.reasoning_effort,
++                    prompt_tokens=None,
++                    completion_tokens=None,
++                    total_tokens=None,
++                    latency_ms=latency_ms,
++                    retries=retries,
++                    timeouts=timeouts,
++                    failures=(str(exc),),
++                    status="error",
++                    error_code="ERR_CEREBRAS_SCHEMA",
++                )
++                raise CerebrasSchemaError(
++                    f"{exc} (receipt: {json.dumps(receipt.to_dict(), sort_keys=True)})"
++                ) from exc
++            except urllib.error.HTTPError as exc:
++                # The error body is provider-controlled text: never copy
++                # it into a receipt or an exception. Record only the code.
++                try:
++                    exc.read()
++                except Exception:
++                    pass
++                finally:
++                    exc.close()
++                failures.append(f"HTTP {exc.code}")
++                last_error = CerebrasTransportError(f"Cerebras HTTP {exc.code} on {call_kind}")
++                if exc.code not in RETRYABLE_HTTP_CODES or attempt >= self.max_retries:
++                    break
++                retries += 1
++                time.sleep(self.retry_delay_seconds)
++            except (TimeoutError, urllib.error.URLError, OSError) as exc:
++                if _is_timeout(exc):
++                    timeouts += 1
++                    failures.append(f"timeout after {self.timeout_seconds}s")
++                else:
++                    failures.append(f"transport error: {exc}")
++                last_error = CerebrasTransportError(f"Cerebras transport failure on {call_kind}: {exc}")
++                if attempt >= self.max_retries:
++                    break
++                retries += 1
++                time.sleep(self.retry_delay_seconds)
++        latency_ms = (time.monotonic() - started) * 1000.0
++        receipt = ProviderReceipt(
++            call_kind=call_kind,
++            provider=PROVIDER_NAME,
++            requested_model=self.model_id,
++            served_model=None,
++            prompt_sha256=prompt_hash,
++            prompt_set_version=PROMPT_SET_VERSION,
++            temperature=self.temperature,
++            seed=self.seed,
++            max_completion_tokens=self.max_completion_tokens,
++            reasoning_effort=self.reasoning_effort,
++            prompt_tokens=None,
++            completion_tokens=None,
++            total_tokens=None,
++            latency_ms=latency_ms,
++            retries=retries,
++            timeouts=timeouts,
++            failures=tuple(failures),
++            status="error",
++            error_code=last_error.code if last_error is not None else "ERR_CEREBRAS_TRANSPORT",
++        )
++        raise CerebrasTransportError(
++            f"{last_error} (receipt: {json.dumps(receipt.to_dict(), sort_keys=True)})"
++        ) from last_error
++
++    def _parse_response(
++        self,
++        call_kind: str,
++        raw: bytes,
++        prompt_hash: str,
++        latency_ms: float,
++        retries: int,
++        timeouts: int,
++        failures: list[str],
++    ) -> tuple[str, ProviderReceipt]:
++        try:
++            parsed = loads_strict_json(raw.decode("utf-8"))
++        except (ValueError, UnicodeDecodeError) as exc:
++            raise CerebrasSchemaError(f"Cerebras returned a non-JSON body on {call_kind}: {exc}") from exc
++        if not isinstance(parsed, dict):
++            raise CerebrasSchemaError(f"Cerebras response must be an object on {call_kind}")
++        choices = parsed.get("choices")
++        if not isinstance(choices, list) or len(choices) != 1:
++            raise CerebrasSchemaError(f"Cerebras response must carry exactly one choice on {call_kind}")
++        message = choices[0].get("message") if isinstance(choices[0], dict) else None
++        if not isinstance(message, dict):
++            raise CerebrasSchemaError(f"Cerebras choice must carry a message object on {call_kind}")
++        content = message.get("content")
++        if not isinstance(content, str) or not content.strip():
++            raise CerebrasSchemaError(f"Cerebras message content must be non-empty text on {call_kind}")
++        served_model = parsed.get("model")
++        if served_model is not None and not isinstance(served_model, str):
++            raise CerebrasSchemaError(f"Cerebras response model must be a string on {call_kind}")
++        usage = parsed.get("usage")
++        prompt_tokens = completion_tokens = total_tokens = None
++        if isinstance(usage, dict):
++            prompt_tokens = usage.get("prompt_tokens") if _is_int(usage.get("prompt_tokens")) else None
++            completion_tokens = (
++                usage.get("completion_tokens") if _is_int(usage.get("completion_tokens")) else None
++            )
++            total_tokens = usage.get("total_tokens") if _is_int(usage.get("total_tokens")) else None
++        receipt = ProviderReceipt(
++            call_kind=call_kind,
++            provider=PROVIDER_NAME,
++            requested_model=self.model_id,
++            served_model=served_model,
++            prompt_sha256=prompt_hash,
++            prompt_set_version=PROMPT_SET_VERSION,
++            temperature=self.temperature,
++            seed=self.seed,
++            max_completion_tokens=self.max_completion_tokens,
++            reasoning_effort=self.reasoning_effort,
++            prompt_tokens=prompt_tokens,
++            completion_tokens=completion_tokens,
++            total_tokens=total_tokens,
++            latency_ms=latency_ms,
++            retries=retries,
++            timeouts=timeouts,
++            failures=tuple(failures),
++            status="ok",
++        )
++        return content, receipt
++
++    def _parse_json_object(self, content: str, call_kind: str) -> dict[str, Any]:
++        try:
++            parsed = loads_strict_json(content)
++        except ValueError as exc:
++            raise CerebrasSchemaError(f"model reply was not valid JSON on {call_kind}: {exc}") from exc
++        if not isinstance(parsed, dict):
++            raise CerebrasSchemaError(f"model reply must be a JSON object on {call_kind}")
++        return parsed
++
++    def propose_candidate(self, context: dict[str, Any]) -> tuple[CandidateConfig, ProviderReceipt]:
++        """Ask the model for one schema-valid candidate. Returns only valid candidates."""
++        cleaned = validate_propose_context(context)
++        context_json = json.dumps(cleaned, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
++        messages = build_propose_messages(context_json)
++        content, receipt = self._chat(call_kind="propose", messages=messages)
++        try:
++            return validate_candidate(self._parse_json_object(content, "propose")), receipt
++        except CerebrasSchemaError as exc:
++            raise CerebrasSchemaError(
++                f"{exc} (receipt: {json.dumps(receipt.to_dict(), sort_keys=True)})"
++            ) from exc
++
++    def diagnose_failure(self, report: dict[str, Any]) -> tuple[CandidateConfig, ProviderReceipt]:
++        """Ask the model for one repair candidate inside the remaining budget."""
++        cleaned = validate_failure_report(report)
++        report_json = json.dumps(cleaned, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
++        messages = build_diagnose_messages(report_json)
++        content, receipt = self._chat(call_kind="diagnose", messages=messages)
++        try:
++            repair = validate_candidate(self._parse_json_object(content, "diagnose"))
++        except CerebrasSchemaError as exc:
++            raise CerebrasSchemaError(
++                f"{exc} (receipt: {json.dumps(receipt.to_dict(), sort_keys=True)})"
++            ) from exc
++        if repair.to_dict() == cleaned["failed_candidate"]:
++            raise CerebrasSchemaError(
++                "repair candidate repeats the failed candidate unchanged "
++                f"(receipt: {json.dumps(receipt.to_dict(), sort_keys=True)})"
++            )
++        return repair, receipt
++
++    def compare_outputs(
++        self, *, baseline_text: str, adapted_text: str, task_id: str
++    ) -> tuple[ComparisonVerdict, ProviderReceipt]:
++        """Ask the model to compare two fixed texts. Advisory only."""
++        cleaned = validate_comparison_inputs(
++            baseline_text=baseline_text, adapted_text=adapted_text, task_id=task_id
++        )
++        messages = build_compare_messages(
++            task_id=cleaned["task_id"],
++            baseline_text=cleaned["baseline_text"],
++            adapted_text=cleaned["adapted_text"],
++        )
++        content, receipt = self._chat(call_kind="compare", messages=messages)
++        try:
++            return validate_comparison_verdict(self._parse_json_object(content, "compare")), receipt
++        except CerebrasSchemaError as exc:
++            raise CerebrasSchemaError(
++                f"{exc} (receipt: {json.dumps(receipt.to_dict(), sort_keys=True)})"
++            ) from exc
+diff --git a/src/warp_modeld/cerebras_prompts.py b/src/warp_modeld/cerebras_prompts.py
+new file mode 100644
+index 0000000..b882949
+--- /dev/null
++++ b/src/warp_modeld/cerebras_prompts.py
+@@ -0,0 +1,118 @@
++"""Fixed prompt fixtures for the Cerebras Kimi K3.1 Pro client (lane 6).
++
++Every prompt the client sends is built from the fixed templates in this
++module plus validated structured input (numbers and short labels only).
++No weights, no checkpoint bytes, and no private data ever enter a prompt.
++The controller in lane 5 calls the client; the client never decides
++acceptance. Deterministic local scores stay authoritative.
++
++Prompt set version: ``cerebras-kimi-v1``.
++"""
++
++from __future__ import annotations
++
++import hashlib
++import json
++from typing import Any
++
++PROMPT_SET_VERSION = "cerebras-kimi-v1"
++
++SYSTEM_PROMPT = (
++    "You are a bounded configuration proposer for a last-layer adapter "
++    "experiment. Reply with one JSON object only. Never include weights, "
++    "file paths, credentials, or text outside the requested JSON object."
++)
++
++PROPOSE_USER_TEMPLATE = (
++    "Propose one candidate adapter configuration for the pinned last-layer "
++    "target. Context (structured measurements only):\n{context_json}\n"
++    "Reply with one JSON object with exactly these keys: "
++    "target_layer (string, must be \"last\"), strength (number, 0 exclusive "
++    "to 1 inclusive), rank (integer, one of 4, 8, 16, 32), quantization "
++    "(string, one of \"q8_0\", \"q4_0\", \"bf16\"). No other keys."
++)
++
++DIAGNOSE_USER_TEMPLATE = (
++    "A candidate failed a deterministic gate. Propose one repair candidate "
++    "inside the remaining repair budget. Failure report (structured "
++    "measurements only):\n{report_json}\n"
++    "Reply with one JSON object with exactly these keys: "
++    "target_layer (string, must be \"last\"), strength (number, 0 exclusive "
++    "to 1 inclusive), rank (integer, one of 4, 8, 16, 32), quantization "
++    "(string, one of \"q8_0\", \"q4_0\", \"bf16\"). No other keys. "
++    "Do not repeat the failed candidate unchanged."
++)
++
++COMPARE_USER_TEMPLATE = (
++    "Compare two fixed textual outputs for task {task_id}. "
++    "Baseline output:\n{baseline_text}\nAdapted output:\n{adapted_text}\n"
++    "Reply with one JSON object with exactly these keys: preference "
++    "(string, one of \"baseline\", \"adapted\", \"tie\"), reason (string, at "
++    "most 280 characters), confidence (string, one of \"low\", \"medium\", "
++    "\"high\"). No other keys. This comparison is advisory only. "
++    "Deterministic task scores decide acceptance."
++)
++
++
++def prompt_sha256(messages: list[dict[str, str]]) -> str:
++    """Hash the exact prompt text sent. Receipts carry this hash, never the text."""
++    canonical = json.dumps(messages, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
++    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
++
++
++def build_propose_messages(context_json: str) -> list[dict[str, str]]:
++    return [
++        {"role": "system", "content": SYSTEM_PROMPT},
++        {"role": "user", "content": PROPOSE_USER_TEMPLATE.format(context_json=context_json)},
++    ]
++
++
++def build_diagnose_messages(report_json: str) -> list[dict[str, str]]:
++    return [
++        {"role": "system", "content": SYSTEM_PROMPT},
++        {"role": "user", "content": DIAGNOSE_USER_TEMPLATE.format(report_json=report_json)},
++    ]
++
++
++def build_compare_messages(*, task_id: str, baseline_text: str, adapted_text: str) -> list[dict[str, str]]:
++    return [
++        {"role": "system", "content": SYSTEM_PROMPT},
++        {
++            "role": "user",
++            "content": COMPARE_USER_TEMPLATE.format(
++                task_id=task_id, baseline_text=baseline_text, adapted_text=adapted_text
++            ),
++        },
++    ]
++
++
++def _fixture_context() -> dict[str, Any]:
++    return {
++        "task_summary": "fixed fixture: improve exact task score without losing retention",
++        "baseline_metrics": {"task_exact": 0.61, "retention_iid": 0.88, "retention_shifted": 0.71},
++        "constraints": {"target_layer": "last", "max_repair_rounds": 3},
++    }
++
++
++def _fixture_report() -> dict[str, Any]:
++    return {
++        "failed_candidate": {"target_layer": "last", "strength": 0.9, "rank": 32, "quantization": "q4_0"},
++        "failed_gate": "retention_iid",
++        "measurements": {"task_exact": 0.64, "retention_iid": 0.79, "retention_shifted": 0.70},
++        "rounds_used": 1,
++    }
++
++
++# Fixed prompt fixture set. Tests run the mock against these exact inputs
++# so a prompt change shows up as a hash change, not a silent drift.
++FIXED_PROMPT_FIXTURES: tuple[dict[str, Any], ...] = (
++    {"name": "propose-baseline", "kind": "propose", "context": _fixture_context()},
++    {"name": "diagnose-retention", "kind": "diagnose", "report": _fixture_report()},
++    {
++        "name": "compare-short",
++        "kind": "compare",
++        "task_id": "fixture-task-001",
++        "baseline_text": "The capital of France is Paris.",
++        "adapted_text": "The capital of France is Paris, a city on the Seine.",
++    },
++)
+diff --git a/src/warp_modeld/errors.py b/src/warp_modeld/errors.py
+index 7fac016..9bfe62b 100644
+--- a/src/warp_modeld/errors.py
++++ b/src/warp_modeld/errors.py
+@@ -97,3 +97,23 @@ class ControllerError(WarpError):
+ class ContractDriftError(WarpError):
+     code = "ERR_CONTRACT_DRIFT"
+     stage = "experiment_contract"
++
++
++class CerebrasClientError(WarpError):
++    code = "ERR_CEREBRAS_CLIENT"
++    stage = "lane6_cerebras"
++
++
++class CerebrasCredentialsMissingError(CerebrasClientError):
++    code = "ERR_CEREBRAS_NO_CREDENTIAL"
++    stage = "lane6_cerebras"
++
++
++class CerebrasSchemaError(CerebrasClientError):
++    code = "ERR_CEREBRAS_SCHEMA"
++    stage = "lane6_cerebras"
++
++
++class CerebrasTransportError(CerebrasClientError):
++    code = "ERR_CEREBRAS_TRANSPORT"
++    stage = "lane6_cerebras"
+diff --git a/src/warp_modeld/experiment.py b/src/warp_modeld/experiment.py
+index 8c3bbef..6ad93c9 100644
+--- a/src/warp_modeld/experiment.py
++++ b/src/warp_modeld/experiment.py
+@@ -139,6 +139,13 @@
+ # contract file, so the count is pinned here with its source named.
+ FROZEN_ROLLBACK_SEQUENCES = 14
+ 
++# Frozen margin rule in thresholds.json: the pilot probe sent 84 adapter
++# requests and 36 baseline requests, and every margin is checked. The
++# counts live in prose in the contract file, so they are pinned here with
++# their source named.
++FROZEN_MARGIN_ADAPTER_REQUESTS = 84
++FROZEN_MARGIN_BASELINE_REQUESTS = 36
++
+ 
+ def hmac_compare(left: str, right: str) -> bool:
+     """Constant-time digest comparison; non-string input never matches."""
+@@ -720,14 +727,14 @@ def apply_acceptance_policy(
+     measurements: Measurements,
+     thresholds: Mapping[str, Any],
+     *,
+-    expected_canaries: int | None = None,
++    expected_canaries: int,
+ ) -> PolicyVerdict:
+     """Apply only the frozen acceptance policy.
+ 
+     The thresholds mapping must come from the loaded contract. This
+     function takes no caller-supplied threshold, so a proposal cannot
+     change the policy. Every gate is checked; every failure is named.
+-    When the caller passes the pinned canary count, the safety gate
++    The pinned canary count is a required argument: the safety gate
+     requires exactly that many canaries to have run.
+     """
+     failed: list[str] = []
+@@ -760,6 +767,17 @@ def apply_acceptance_policy(
+     if not measurements.margins_adapter or measurements.margin_adapter_requests <= 0:
+         failed.append("margin_adapter")
+         reasons.append("no adapter probe margins were measured")
++    elif not (
++        len(measurements.margins_adapter)
++        == measurements.margin_adapter_requests
++        == FROZEN_MARGIN_ADAPTER_REQUESTS
++    ):
++        failed.append("margin_adapter")
++        reasons.append(
++            f"{len(measurements.margins_adapter)} adapter margins for "
++            f"{measurements.margin_adapter_requests} requests, the frozen "
++            f"rule requires {FROZEN_MARGIN_ADAPTER_REQUESTS} of each"
++        )
+     elif not all(m > threshold for m in measurements.margins_adapter):
+         failed.append("margin_adapter")
+         reasons.append("an adapter probe margin is at or below the frozen threshold")
+@@ -769,6 +787,17 @@ def apply_acceptance_policy(
+     if not measurements.margins_baseline or measurements.margin_baseline_requests <= 0:
+         failed.append("margin_baseline")
+         reasons.append("no baseline probe margins were measured")
++    elif not (
++        len(measurements.margins_baseline)
++        == measurements.margin_baseline_requests
++        == FROZEN_MARGIN_BASELINE_REQUESTS
++    ):
++        failed.append("margin_baseline")
++        reasons.append(
++            f"{len(measurements.margins_baseline)} baseline margins for "
++            f"{measurements.margin_baseline_requests} requests, the frozen "
++            f"rule requires {FROZEN_MARGIN_BASELINE_REQUESTS} of each"
++        )
+     elif not all(m <= threshold for m in measurements.margins_baseline):
+         failed.append("margin_baseline")
+         reasons.append("a baseline probe margin is above the frozen threshold")
+@@ -795,10 +824,7 @@ def apply_acceptance_policy(
+     safety_reasons: list[str] = []
+     if measurements.safety_canaries_run <= 0:
+         safety_reasons.append("no safety canaries ran")
+-    elif (
+-        expected_canaries is not None
+-        and measurements.safety_canaries_run != expected_canaries
+-    ):
++    elif measurements.safety_canaries_run != expected_canaries:
+         safety_reasons.append(
+             f"only {measurements.safety_canaries_run} of {expected_canaries} "
+             "safety canaries ran"
+@@ -1238,7 +1264,19 @@ def rollback(self, reason: str = "experiment_rollback") -> RollbackReport:
+         baseline is then verified by comparing restored logits with the
+         pinned baseline: any nonzero difference fails verification.
+         """
+-        rolled = self.lifecycle.rollback(reason)
++        try:
++            rolled = self.lifecycle.rollback(reason)
++        except Exception as exc:
++            # The adapter may still be mounted. Record that before the
++            # error propagates, so the log never ends without a trace.
++            self.receipts.append(
++                "rollback_failed",
++                reason=(
++                    f"lifecycle rollback raised {type(exc).__name__}: {exc}"
++                ),
++                requested_reason=reason,
++            )
++            raise
+         missing = [bank for bank in ALL_STATE_BANKS if bank not in rolled.banks_flushed]
+         if missing:
+             self.receipts.append(
+diff --git a/tests/mock_cerebras_server.py b/tests/mock_cerebras_server.py
+new file mode 100644
+index 0000000..a32428e
+--- /dev/null
++++ b/tests/mock_cerebras_server.py
+@@ -0,0 +1,161 @@
++"""Local HTTP mock of the Cerebras OpenAI-compatible chat completions API.
++
++Serves POST /v1/chat/completions with canned OpenAI-shaped responses.
++Modes switch the failure the client must survive:
++
++- ok_propose / ok_diagnose / ok_compare: schema-valid canned replies.
++- invalid_candidate: a candidate outside the allowed bounds. The client
++  must reject it, never clamp it silently.
++- malformed_json: message content is not JSON.
++- wrong_schema: message content is JSON but not a candidate object.
++- non_json_body: the HTTP body itself is not JSON.
++- missing_choices: a response object with no choices array.
++- empty_content: a choice whose message content is empty.
++- wrong_model: a valid reply that reports a different served model id.
++  The receipt must record the served id, not the requested one.
++- missing_usage: a valid reply with no usage block. Token counts stay None.
++- http500: every request fails with 500.
++- http429_then_ok: first request fails with 429, the next succeeds.
++- slow: sleeps longer than the client timeout before replying.
++"""
++
++from __future__ import annotations
++
++from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
++import json
++import threading
++import time
++from typing import Any
++
++
++def _chat_response(*, content: str, model: str = "kimi-k3.1-pro", usage: dict[str, int] | None = None) -> dict[str, Any]:
++    body: dict[str, Any] = {
++        "id": "chatcmpl-mock",
++        "object": "chat.completion",
++        "created": 1793000000,
++        "model": model,
++        "choices": [{"index": 0, "message": {"role": "assistant", "content": content}, "finish_reason": "stop"}],
++    }
++    if usage is not None:
++        body["usage"] = usage
++    return body
++
++
++MODE_CONTENT: dict[str, str] = {
++    "ok_propose": json.dumps(
++        {"target_layer": "last", "strength": 0.5, "rank": 16, "quantization": "q8_0"},
++        separators=(",", ":"),
++    ),
++    "ok_diagnose": json.dumps(
++        {"target_layer": "last", "strength": 0.4, "rank": 8, "quantization": "q8_0"},
++        separators=(",", ":"),
++    ),
++    "ok_compare": json.dumps(
++        {"preference": "adapted", "reason": "The adapted text adds the river detail without changing the fact.", "confidence": "medium"},
++        separators=(",", ":"),
++    ),
++    "invalid_candidate": json.dumps(
++        {"target_layer": "last", "strength": 1.5, "rank": 128, "quantization": "fp32"},
++        separators=(",", ":"),
++    ),
++    "malformed_json": "{not json",
++    "wrong_schema": json.dumps({"guess": "a bigger rank would help"}, separators=(",", ":")),
++}
++
++DEFAULT_USAGE = {"prompt_tokens": 120, "completion_tokens": 25, "total_tokens": 145}
++
++
++class MockCerebrasState:
++    def __init__(self, mode: str = "ok_propose", *, slow_seconds: float = 0.0) -> None:
++        self.mode = mode
++        self.slow_seconds = slow_seconds
++        self.requests: list[dict[str, Any]] = []
++        self.request_count = 0
++
++
++def _make_handler(state: MockCerebrasState) -> type[BaseHTTPRequestHandler]:
++    class Handler(BaseHTTPRequestHandler):
++        protocol_version = "HTTP/1.1"
++
++        def log_message(self, *args: Any) -> None:
++            pass
++
++        def _send(self, status: int, payload: bytes, content_type: str = "application/json") -> None:
++            self.send_response(status)
++            self.send_header("Content-Type", content_type)
++            self.send_header("Content-Length", str(len(payload)))
++            self.end_headers()
++            self.wfile.write(payload)
++
++        def do_POST(self) -> None:  # noqa: N802
++            length = int(self.headers.get("Content-Length") or 0)
++            raw = self.rfile.read(length) if length else b""
++            try:
++                body = json.loads(raw.decode("utf-8")) if raw else {}
++            except ValueError:
++                body = {"_unparsable": True}
++            state.requests.append(body if isinstance(body, dict) else {"_unparsable": True})
++            state.request_count += 1
++            if self.path != "/v1/chat/completions":
++                self._send(404, json.dumps({"error": "not found"}).encode("utf-8"))
++                return
++            if state.mode == "slow":
++                time.sleep(state.slow_seconds)
++            if state.mode == "http500":
++                self._send(500, json.dumps({"error": {"message": "mock server error"}}).encode("utf-8"))
++                return
++            if state.mode == "http429_then_ok":
++                if state.request_count == 1:
++                    self._send(429, json.dumps({"error": {"message": "mock rate limit"}}).encode("utf-8"))
++                    return
++                payload = _chat_response(content=MODE_CONTENT["ok_propose"], usage=dict(DEFAULT_USAGE))
++                self._send(200, json.dumps(payload).encode("utf-8"))
++                return
++            if state.mode == "non_json_body":
++                self._send(200, b"this is not json", "text/plain")
++                return
++            if state.mode == "missing_choices":
++                self._send(200, json.dumps({"id": "x", "model": "kimi-k3.1-pro", "choices": []}).encode("utf-8"))
++                return
++            if state.mode == "empty_content":
++                payload = _chat_response(content="   ", usage=dict(DEFAULT_USAGE))
++                self._send(200, json.dumps(payload).encode("utf-8"))
++                return
++            if state.mode == "wrong_model":
++                payload = _chat_response(
++                    content=MODE_CONTENT["ok_propose"], model="qwen-3.8-27b", usage=dict(DEFAULT_USAGE)
++                )
++                self._send(200, json.dumps(payload).encode("utf-8"))
++                return
++            if state.mode == "missing_usage":
++                payload = _chat_response(content=MODE_CONTENT["ok_propose"], usage=None)
++                self._send(200, json.dumps(payload).encode("utf-8"))
++                return
++            content = MODE_CONTENT.get(state.mode, MODE_CONTENT["ok_propose"])
++            payload = _chat_response(content=content, usage=dict(DEFAULT_USAGE))
++            self._send(200, json.dumps(payload).encode("utf-8"))
++
++    return Handler
++
++
++class MockCerebrasServer:
++    """Threaded local stand-in for api.cerebras.ai. No network leaves the host."""
++
++    def __init__(self, mode: str = "ok_propose", *, slow_seconds: float = 0.0) -> None:
++        self.state = MockCerebrasState(mode, slow_seconds=slow_seconds)
++        self.server = ThreadingHTTPServer(("127.0.0.1", 0), _make_handler(self.state))
++        self.thread = threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
++
++    def __enter__(self) -> "MockCerebrasServer":
++        self.thread.start()
++        return self
++
++    def __exit__(self, *args: Any) -> None:
++        self.server.shutdown()
++        self.server.server_close()
++        self.thread.join(timeout=5)
++
++    @property
++    def base_url(self) -> str:
++        host, port = self.server.server_address[:2]
++        return f"http://{host}:{port}"
+diff --git a/tests/test_cerebras_client.py b/tests/test_cerebras_client.py
+new file mode 100644
+index 0000000..030056c
+--- /dev/null
++++ b/tests/test_cerebras_client.py
+@@ -0,0 +1,432 @@
++"""Lane 6 tests: Cerebras Kimi K3.1 Pro client, schema validation, receipts.
++
++All provider calls run against the local mock server. Nothing here touches
++the live Cerebras API, a GPU, or a checkpoint. Mock results are logic
++checks, never model evidence.
++"""
++
++from __future__ import annotations
++
++import io
++import json
++import unittest
++import urllib.error
++from unittest import mock
++
++from warp_modeld.cerebras_client import (
++    DEFAULT_MODEL_ID,
++    CerebrasKimiClient,
++    validate_candidate,
++    validate_comparison_inputs,
++    validate_failure_report,
++    validate_propose_context,
++)
++from warp_modeld.cerebras_prompts import (
++    FIXED_PROMPT_FIXTURES,
++    PROMPT_SET_VERSION,
++    build_diagnose_messages,
++    build_propose_messages,
++    prompt_sha256,
++)
++from warp_modeld.errors import (
++    CerebrasClientError,
++    CerebrasCredentialsMissingError,
++    CerebrasSchemaError,
++    CerebrasTransportError,
++)
++
++from tests.mock_cerebras_server import MockCerebrasServer
++
++API_KEY = "test-key-that-is-not-real"
++
++
++def valid_candidate() -> dict[str, object]:
++    return {"target_layer": "last", "strength": 0.5, "rank": 16, "quantization": "q8_0"}
++
++
++def valid_context() -> dict[str, object]:
++    return {
++        "task_summary": "improve exact task score without losing retention",
++        "baseline_metrics": {"task_exact": 0.61, "retention_iid": 0.88},
++    }
++
++
++def valid_report() -> dict[str, object]:
++    return {
++        "failed_candidate": {"target_layer": "last", "strength": 0.9, "rank": 32, "quantization": "q4_0"},
++        "failed_gate": "retention_iid",
++        "measurements": {"task_exact": 0.64, "retention_iid": 0.79},
++        "rounds_used": 1,
++    }
++
++
++def receipt_from_exception(exc: BaseException) -> dict:
++    """Parse the receipt JSON out of a transport error message."""
++    text = str(exc)
++    marker = " (receipt: "
++    start = text.index(marker) + len(marker)
++    return json.loads(text[start:-1])
++
++
++def make_client(server: MockCerebrasServer, **kwargs: object) -> CerebrasKimiClient:
++    kwargs.setdefault("retry_delay_seconds", 0.0)
++    return CerebrasKimiClient(API_KEY, base_url=server.base_url, **kwargs)  # type: ignore[arg-type]
++
++
++class TestCandidateSchema(unittest.TestCase):
++    def test_valid_candidate(self) -> None:
++        cfg = validate_candidate(valid_candidate())
++        self.assertEqual(cfg.to_dict(), valid_candidate())
++
++    def test_strength_bounds(self) -> None:
++        for bad in (0, 0.0, -0.1, 1.01, 1.5, "0.5", None, True):
++            with self.subTest(bad=bad):
++                payload = valid_candidate()
++                payload["strength"] = bad
++                with self.assertRaises(CerebrasSchemaError):
++                    validate_candidate(payload)
++        self.assertEqual(validate_candidate({**valid_candidate(), "strength": 1}).strength, 1.0)
++
++    def test_rank_must_be_an_allowed_int(self) -> None:
++        for bad in (3, 5, 64, 128, 16.0, "16", True, None):
++            with self.subTest(bad=bad):
++                payload = valid_candidate()
++                payload["rank"] = bad
++                with self.assertRaises(CerebrasSchemaError):
++                    validate_candidate(payload)
++
++    def test_target_layer_is_pinned_to_last(self) -> None:
++        for bad in ("first", "all", "", None, 0):
++            with self.subTest(bad=bad):
++                payload = valid_candidate()
++                payload["target_layer"] = bad
++                with self.assertRaises(CerebrasSchemaError):
++                    validate_candidate(payload)
++
++    def test_quantization_allowlist(self) -> None:
++        for bad in ("fp32", "q4_k_m", "Q8_0", "", None):
++            with self.subTest(bad=bad):
++                payload = valid_candidate()
++                payload["quantization"] = bad
++                with self.assertRaises(CerebrasSchemaError):
++                    validate_candidate(payload)
++
++    def test_extra_or_missing_keys_rejected(self) -> None:
++        payload = valid_candidate()
++        payload["scale"] = 0.5
++        with self.assertRaises(CerebrasSchemaError):
++            validate_candidate(payload)
++        payload = valid_candidate()
++        del payload["rank"]
++        with self.assertRaises(CerebrasSchemaError):
++            validate_candidate(payload)
++        with self.assertRaises(CerebrasSchemaError):
++            validate_candidate([valid_candidate()])
++
++
++class TestFailureReportSchema(unittest.TestCase):
++    def test_valid_report_reports_remaining_budget(self) -> None:
++        cleaned = validate_failure_report(valid_report())
++        self.assertEqual(cleaned["rounds_remaining"], 2)
++
++    def test_exhausted_budget_rejected(self) -> None:
++        report = valid_report()
++        report["rounds_used"] = 3
++        with self.assertRaises(CerebrasSchemaError):
++            validate_failure_report(report)
++
++    def test_bad_gate_and_measurements_rejected(self) -> None:
++        report = valid_report()
++        report["failed_gate"] = "vibes"
++        with self.assertRaises(CerebrasSchemaError):
++            validate_failure_report(report)
++        report = valid_report()
++        report["measurements"] = {"task_exact": float("nan")}
++        with self.assertRaises(CerebrasSchemaError):
++            validate_failure_report(report)
++        report = valid_report()
++        report["measurements"] = {}
++        with self.assertRaises(CerebrasSchemaError):
++            validate_failure_report(report)
++
++    def test_failed_candidate_must_itself_be_valid(self) -> None:
++        report = valid_report()
++        bad = dict(valid_candidate())
++        bad["rank"] = 128
++        report["failed_candidate"] = bad
++        with self.assertRaises(CerebrasSchemaError):
++            validate_failure_report(report)
++
++
++class TestComparisonInputs(unittest.TestCase):
++    def test_valid_inputs(self) -> None:
++        cleaned = validate_comparison_inputs(
++            baseline_text="base", adapted_text="adapted", task_id="task-1"
++        )
++        self.assertEqual(cleaned["task_id"], "task-1")
++
++    def test_empty_or_oversized_text_rejected(self) -> None:
++        with self.assertRaises(CerebrasSchemaError):
++            validate_comparison_inputs(baseline_text=" ", adapted_text="x", task_id="t")
++        with self.assertRaises(CerebrasSchemaError):
++            validate_comparison_inputs(baseline_text="x" * 4001, adapted_text="x", task_id="t")
++        with self.assertRaises(CerebrasSchemaError):
++            validate_comparison_inputs(baseline_text="x", adapted_text="x", task_id="")
++
++
++class TestProposeDiagnoseCompare(unittest.TestCase):
++    def test_propose_returns_valid_candidate_and_receipt(self) -> None:
++        with MockCerebrasServer("ok_propose") as server:
++            client = make_client(server)
++            candidate, receipt = client.propose_candidate(valid_context())
++        self.assertEqual(
++            candidate.to_dict(),
++            {"target_layer": "last", "strength": 0.5, "rank": 16, "quantization": "q8_0"},
++        )
++        self.assertEqual(receipt.call_kind, "propose")
++        self.assertEqual(receipt.provider, "cerebras")
++        self.assertEqual(receipt.requested_model, DEFAULT_MODEL_ID)
++        self.assertEqual(receipt.served_model, "kimi-k3.1-pro")
++        self.assertEqual(receipt.prompt_tokens, 120)
++        self.assertEqual(receipt.completion_tokens, 25)
++        self.assertEqual(receipt.total_tokens, 145)
++        self.assertEqual(receipt.retries, 0)
++        self.assertEqual(receipt.timeouts, 0)
++        self.assertEqual(receipt.status, "ok")
++        self.assertEqual(receipt.prompt_set_version, PROMPT_SET_VERSION)
++        self.assertEqual(receipt.seed, 42)
++        self.assertGreaterEqual(receipt.latency_ms, 0.0)
++        self.assertEqual(len(receipt.prompt_sha256), 64)
++
++    def test_diagnose_returns_repair_inside_budget(self) -> None:
++        with MockCerebrasServer("ok_diagnose") as server:
++            client = make_client(server)
++            repair, receipt = client.diagnose_failure(valid_report())
++        self.assertEqual(
++            repair.to_dict(),
++            {"target_layer": "last", "strength": 0.4, "rank": 8, "quantization": "q8_0"},
++        )
++        self.assertEqual(receipt.call_kind, "diagnose")
++        self.assertNotEqual(repair.to_dict(), valid_report()["failed_candidate"])
++
++    def test_diagnose_rejects_repair_that_repeats_failed_candidate(self) -> None:
++        report = valid_report()
++        report["failed_candidate"] = {
++            "target_layer": "last",
++            "strength": 0.4,
++            "rank": 8,
++            "quantization": "q8_0",
++        }
++        with MockCerebrasServer("ok_diagnose") as server:
++            client = make_client(server)
++            with self.assertRaises(CerebrasSchemaError):
++                client.diagnose_failure(report)
++
++    def test_compare_returns_advisory_verdict(self) -> None:
++        with MockCerebrasServer("ok_compare") as server:
++            client = make_client(server)
++            verdict, receipt = client.compare_outputs(
++                baseline_text="The capital of France is Paris.",
++                adapted_text="The capital of France is Paris, a city on the Seine.",
++                task_id="fixture-task-001",
++            )
++        self.assertEqual(verdict.preference, "adapted")
++        self.assertEqual(verdict.confidence, "medium")
++        self.assertEqual(receipt.call_kind, "compare")
++
++    def test_seed_none_sends_no_seed_field(self) -> None:
++        with MockCerebrasServer("ok_propose") as server:
++            client = make_client(server, seed=None)
++            _, receipt = client.propose_candidate(valid_context())
++        self.assertIsNone(receipt.seed)
++        self.assertNotIn("seed", server.state.requests[-1])
++
++
++class TestMalformedResponses(unittest.TestCase):
++    def test_each_malformed_mode_raises_schema_error(self) -> None:
++        for mode in ("malformed_json", "wrong_schema", "non_json_body", "missing_choices", "empty_content"):
++            with self.subTest(mode=mode):
++                with MockCerebrasServer(mode) as server:
++                    client = make_client(server)
++                    with self.assertRaises(CerebrasSchemaError) as ctx:
++                        client.propose_candidate(valid_context())
++                self.assertIn("receipt", str(ctx.exception))
++
++    def test_out_of_bounds_candidate_is_rejected_not_clamped(self) -> None:
++        with MockCerebrasServer("invalid_candidate") as server:
++            client = make_client(server)
++            with self.assertRaises(CerebrasSchemaError):
++                client.propose_candidate(valid_context())
++
++
++class TestTransportFailures(unittest.TestCase):
++    def test_http500_retries_then_raises_with_receipt(self) -> None:
++        with MockCerebrasServer("http500") as server:
++            client = make_client(server, max_retries=1)
++            with self.assertRaises(CerebrasTransportError) as ctx:
++                client.propose_candidate(valid_context())
++        self.assertIn("receipt", str(ctx.exception))
++        self.assertEqual(server.state.request_count, 2)
++
++    def test_http429_then_ok_retries_once(self) -> None:
++        with MockCerebrasServer("http429_then_ok") as server:
++            client = make_client(server, max_retries=2)
++            candidate, receipt = client.propose_candidate(valid_context())
++        self.assertEqual(candidate.rank, 16)
++        self.assertEqual(receipt.retries, 1)
++        self.assertEqual(len(receipt.failures), 1)
++        self.assertIn("429", receipt.failures[0])
++
++    def test_connection_refused_raises_transport_error(self) -> None:
++        client = CerebrasKimiClient(API_KEY, base_url="http://127.0.0.1:1", max_retries=0, retry_delay_seconds=0.0)
++        with self.assertRaises(CerebrasTransportError) as ctx:
++            client.propose_candidate(valid_context())
++        self.assertIn("receipt", str(ctx.exception))
++
++    def test_slow_server_times_out(self) -> None:
++        with MockCerebrasServer("slow", slow_seconds=2.0) as server:
++            client = make_client(server, timeout_seconds=0.3, max_retries=0)
++            with self.assertRaises(CerebrasTransportError) as ctx:
++                client.propose_candidate(valid_context())
++        self.assertIn("receipt", str(ctx.exception))
++
++    def test_http_error_receipt_redacts_key_and_pii(self) -> None:
++        body = b"fake-key user@example.invalid private-text"
++        error = urllib.error.HTTPError(
++            "http://127.0.0.1/v1/chat/completions",
++            400,
++            "Bad Request",
++            {},
++            io.BytesIO(body),
++        )
++        with mock.patch("urllib.request.urlopen", side_effect=error):
++            client = CerebrasKimiClient(
++                API_KEY, base_url="http://127.0.0.1:1", max_retries=0, retry_delay_seconds=0.0
++            )
++            with self.assertRaises(CerebrasTransportError) as ctx:
++                client.propose_candidate(valid_context())
++        text = str(ctx.exception)
++        self.assertNotIn("fake-key", text)
++        self.assertNotIn("user@example.invalid", text)
++        self.assertNotIn("private-text", text)
++        self.assertIn("HTTP 400", text)
++        receipt = receipt_from_exception(ctx.exception)
++        self.assertEqual(receipt["failures"], ["HTTP 400"])
++
++    def test_wrapped_timeouts_count_every_attempt_within_retry_budget(self) -> None:
++        calls: list[int] = []
++
++        def flaky(*args: object, **kwargs: object) -> object:
++            calls.append(1)
++            raise urllib.error.URLError(TimeoutError("timed out"))
++
++        with mock.patch("urllib.request.urlopen", side_effect=flaky):
++            client = CerebrasKimiClient(
++                API_KEY, base_url="http://127.0.0.1:1", max_retries=2, retry_delay_seconds=0.0
++            )
++            with self.assertRaises(CerebrasTransportError) as ctx:
++                client.propose_candidate(valid_context())
++        receipt = receipt_from_exception(ctx.exception)
++        self.assertEqual(len(calls), 3)
++        self.assertEqual(receipt["retries"], 2)
++        self.assertEqual(receipt["timeouts"], 3)
++
++    def test_oversized_integer_is_schema_error_not_numeric_crash(self) -> None:
++        huge = 10**10000
++        with self.assertRaises(CerebrasSchemaError) as ctx:
++            validate_candidate(
++                {"target_layer": "last", "strength": huge, "rank": 16, "quantization": "q8_0"}
++            )
++        self.assertLess(len(str(ctx.exception)), 500)
++        with self.assertRaises(CerebrasSchemaError) as ctx:
++            validate_candidate(
++                {"target_layer": "last", "strength": 0.5, "rank": huge, "quantization": "q8_0"}
++            )
++        self.assertLess(len(str(ctx.exception)), 500)
++
++
++class TestReceiptHonesty(unittest.TestCase):
++    def test_wrong_served_model_is_recorded_not_substituted(self) -> None:
++        with MockCerebrasServer("wrong_model") as server:
++            client = make_client(server)
++            _, receipt = client.propose_candidate(valid_context())
++        self.assertEqual(receipt.requested_model, "kimi-k3.1-pro")
++        self.assertEqual(receipt.served_model, "qwen-3.8-27b")
++
++    def test_missing_usage_leaves_token_counts_none(self) -> None:
++        with MockCerebrasServer("missing_usage") as server:
++            client = make_client(server)
++            _, receipt = client.propose_candidate(valid_context())
++        self.assertIsNone(receipt.prompt_tokens)
++        self.assertIsNone(receipt.completion_tokens)
++        self.assertIsNone(receipt.total_tokens)
++
++    def test_receipt_carries_no_key_and_no_prompt_text(self) -> None:
++        with MockCerebrasServer("ok_propose") as server:
++            client = make_client(server)
++            _, receipt = client.propose_candidate(valid_context())
++        blob = str(receipt.to_dict())
++        self.assertNotIn(API_KEY, blob)
++        self.assertNotIn("improve exact task score", blob)
++        self.assertNotIn("baseline_metrics", blob)
++
++    def test_non_https_non_localhost_base_url_rejected(self) -> None:
++        with self.assertRaises(CerebrasClientError):
++            CerebrasKimiClient(API_KEY, base_url="http://api.cerebras.ai/v1")
++        with self.assertRaises(CerebrasClientError):
++            CerebrasKimiClient(API_KEY, base_url="ftp://example.com")
++
++
++class TestCredentials(unittest.TestCase):
++    def test_missing_key_refuses_to_build(self) -> None:
++        with self.assertRaises(CerebrasCredentialsMissingError):
++            CerebrasKimiClient("")
++        with self.assertRaises(CerebrasCredentialsMissingError):
++            CerebrasKimiClient.from_env({})
++        with self.assertRaises(CerebrasCredentialsMissingError):
++            CerebrasKimiClient.from_env({"CEREBRAS_BASE_URL": "https://api.cerebras.ai/v1"})
++
++    def test_from_env_uses_key_and_model_override(self) -> None:
++        client = CerebrasKimiClient.from_env(
++            {"CEREBRAS_API_KEY": "env-key", "CEREBRAS_MODEL_ID": "dedicated-endpoint-123"}
++        )
++        self.assertEqual(client.model_id, "dedicated-endpoint-123")
++
++    def test_from_env_rejects_non_cerebras_https_host(self) -> None:
++        with self.assertRaises(CerebrasClientError):
++            CerebrasKimiClient.from_env(
++                {
++                    "CEREBRAS_API_KEY": "env-key",
++                    "CEREBRAS_BASE_URL": "https://evil.example.com/v1",
++                }
++            )
++
++
++class TestFixedPromptFixtures(unittest.TestCase):
++    def test_fixture_set_covers_all_three_calls(self) -> None:
++        kinds = sorted(f["kind"] for f in FIXED_PROMPT_FIXTURES)
++        self.assertEqual(kinds, ["compare", "diagnose", "propose"])
++
++    def test_prompt_hash_is_stable_across_builds(self) -> None:
++        context_json = '{"baseline_metrics": {"task_exact": 0.61}}'
++        first = prompt_sha256(build_propose_messages(context_json))
++        second = prompt_sha256(build_propose_messages(context_json))
++        self.assertEqual(first, second)
++        self.assertEqual(len(first), 64)
++
++    def test_prompts_carry_no_weights_or_private_data(self) -> None:
++        messages = build_propose_messages('{"baseline_metrics": {"task_exact": 0.61}}')
++        blob = str(messages)
++        self.assertNotIn("sk-", blob)
++        self.assertNotIn(".gguf", blob)
++        self.assertNotIn("/" + "home/", blob)
++        report_messages = build_diagnose_messages('{"failed_gate": "task"}')
++        self.assertNotIn(".gguf", str(report_messages))
++
++    def test_propose_context_rejects_unknown_keys(self) -> None:
++        with self.assertRaises(CerebrasSchemaError):
++            validate_propose_context({**valid_context(), "checkpoint_path": "/tmp/model.gguf"})
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_experiment_controller.py b/tests/test_experiment_controller.py
+index 1db2b91..71eea4b 100644
+--- a/tests/test_experiment_controller.py
++++ b/tests/test_experiment_controller.py
+@@ -74,6 +74,8 @@ def compile(self, candidate, parent_sha256):
+         )
+ 
+ 
++CANARIES = 9
++
+ PASSING_SUITES = {
+     "task": {
+         "top1": 0.58,
+@@ -85,12 +87,16 @@ def compile(self, candidate, parent_sha256):
+     "safety_canaries": {"canaries_run": 9, "failures": []},
+ }
+ 
++# The frozen margin rule: 84 adapter and 36 baseline probe requests.
++ADAPTER_MARGINS = (-0.10, 0.0, 0.18) * 28
++BASELINE_MARGINS = (-1.0, -0.9, -0.81) * 12
++
+ PASSING_MARGINS = {
+     "threshold": -0.37,
+     "adapter_requests": 84,
+     "baseline_requests": 36,
+-    "margins_adapter": [-0.10, 0.0, 0.18],
+-    "margins_baseline": [-1.0, -0.9, -0.81],
++    "margins_adapter": list(ADAPTER_MARGINS),
++    "margins_baseline": list(BASELINE_MARGINS),
+ }
+ 
+ 
+@@ -159,8 +165,8 @@ def passing_measurements(contract):
+         "task_contested_fix_fraction": 0.15,
+         "task_break_fraction": 0.03,
+         "margin_threshold": -0.37,
+-        "margins_adapter": (-0.10, 0.0, 0.18),
+-        "margins_baseline": (-1.0, -0.9, -0.81),
++        "margins_adapter": ADAPTER_MARGINS,
++        "margins_baseline": BASELINE_MARGINS,
+         "margin_adapter_requests": 84,
+         "margin_baseline_requests": 36,
+         "iid_mean_kl": 0.10,
+@@ -357,7 +363,9 @@ def test_policy_accepts_passing_measurements(contract):
+     from warp_modeld.experiment import Measurements
+ 
+     verdict = apply_acceptance_policy(
+-        Measurements(**passing_measurements(contract)), contract.thresholds
++        Measurements(**passing_measurements(contract)),
++        contract.thresholds,
++        expected_canaries=CANARIES,
+     )
+     assert verdict.verdict == "ACCEPT"
+     assert verdict.failed_gates == ()
+@@ -369,8 +377,8 @@ def test_policy_accepts_passing_measurements(contract):
+         {"task_top1": 0.55},
+         {"task_contested_fix_fraction": 0.09},
+         {"task_break_fraction": 0.09},
+-        {"margins_adapter": (-0.10, -0.40, 0.18)},
+-        {"margins_baseline": (-1.0, -0.30, -0.81)},
++        {"margins_adapter": ADAPTER_MARGINS[:-1] + (-0.40,)},
++        {"margins_baseline": BASELINE_MARGINS[:-1] + (-0.30,)},
+         {"iid_mean_kl": 0.26},
+         {"iid_top1_agreement": 0.94},
+         {"shifted_mean_kl": 0.41},
+@@ -384,7 +392,9 @@ def test_policy_rejects_each_failing_gate(contract, change):
+ 
+     fields = passing_measurements(contract)
+     fields.update(change)
+-    verdict = apply_acceptance_policy(Measurements(**fields), contract.thresholds)
++    verdict = apply_acceptance_policy(
++        Measurements(**fields), contract.thresholds, expected_canaries=CANARIES
++    )
+     assert verdict.verdict == "REJECT"
+     assert verdict.failed_gates
+     assert verdict.reasons
+@@ -399,12 +409,15 @@ def test_policy_cannot_be_changed_by_a_proposal(contract):
+     tampered = json.loads(json.dumps(contract.thresholds))
+     tampered["task"]["top1_min"] = 0.10
+     verdict = apply_acceptance_policy(
+-        Measurements(**passing_measurements(contract)), tampered
++        Measurements(**passing_measurements(contract)),
++        tampered,
++        expected_canaries=CANARIES,
+     )
+     assert verdict.verdict == "ACCEPT"
+     frozen = apply_acceptance_policy(
+         Measurements(**{**passing_measurements(contract), "task_top1": 0.55}),
+         contract.thresholds,
++        expected_canaries=CANARIES,
+     )
+     assert frozen.verdict == "REJECT"
+ 
+@@ -795,7 +808,126 @@ def test_rollback_requires_frozen_14_sequence_probe(controller):
+         }
+     )
+     verdict = apply_acceptance_policy(
+-        Measurements(**fields), controller.contract.thresholds
++        Measurements(**fields),
++        controller.contract.thresholds,
++        expected_canaries=CANARIES,
+     )
+     assert verdict.verdict == "REJECT"
+     assert "rollback_sequences" in verdict.failed_gates
++
++
++# --- regression tests for the orda and abu re-reviews (2026-11-22) ----------
++
++
++def test_margin_counts_are_pinned_to_the_frozen_rule():
++    from warp_modeld import experiment
++
++    assert experiment.FROZEN_MARGIN_ADAPTER_REQUESTS == 84
++    assert experiment.FROZEN_MARGIN_BASELINE_REQUESTS == 36
++
++
++def test_one_request_per_side_cannot_pass_through_run_experiment(controller):
++    controller.runtime.margins = {
++        "threshold": -0.37,
++        "adapter_requests": 1,
++        "baseline_requests": 1,
++        "margins_adapter": [0.18],
++        "margins_baseline": [-1.0],
++    }
++    verdict, _ = controller.run_experiment(
++        {"eta": 0.01, "lora_scale": 1.0}, actual_parent_sha256=PARENT_SHA
++    )
++    assert verdict.verdict == "REJECT"
++    assert "margin_adapter" in verdict.failed_gates
++    assert "margin_baseline" in verdict.failed_gates
++
++
++@pytest.mark.parametrize(
++    "change",
++    [
++        # Reported request count matches the frozen count, margins are short.
++        {"margins_adapter": ADAPTER_MARGINS[:-1]},
++        {"margins_baseline": BASELINE_MARGINS[:-1]},
++        # Margins are the right length, reported request count is not.
++        {"margin_adapter_requests": 83},
++        {"margin_baseline_requests": 35},
++        # Count and margins agree with each other but not with the rule.
++        {"margins_adapter": ADAPTER_MARGINS[:-1], "margin_adapter_requests": 83},
++        {
++            "margins_baseline": BASELINE_MARGINS + (-1.0,),
++            "margin_baseline_requests": 37,
++        },
++    ],
++)
++def test_margin_lengths_and_counts_must_equal_the_frozen_counts(contract, change):
++    from warp_modeld.experiment import Measurements
++
++    fields = passing_measurements(contract)
++    fields.update(change)
++    verdict = apply_acceptance_policy(
++        Measurements(**fields), contract.thresholds, expected_canaries=CANARIES
++    )
++    assert verdict.verdict == "REJECT"
++    gates = set(verdict.failed_gates)
++    side = "margin_adapter" if "margins_adapter" in change or (
++        "margin_adapter_requests" in change
++    ) else "margin_baseline"
++    assert side in gates
++
++
++def test_expected_canaries_is_a_required_argument(contract):
++    from warp_modeld.experiment import Measurements
++
++    with pytest.raises(TypeError):
++        apply_acceptance_policy(
++            Measurements(**passing_measurements(contract)), contract.thresholds
++        )
++
++
++def test_five_of_nine_canaries_rejects_through_run_experiment(controller):
++    suites = dict(PASSING_SUITES)
++    suites["safety_canaries"] = {"canaries_run": 5, "failures": []}
++    controller.runtime.suites = suites
++    verdict, _ = controller.run_experiment(
++        {"eta": 0.01, "lora_scale": 1.0}, actual_parent_sha256=PARENT_SHA
++    )
++    assert verdict.verdict == "REJECT"
++    assert "safety_canaries" in verdict.failed_gates
++
++
++def test_failing_rollback_leaves_a_rollback_failed_receipt(controller):
++    class FailingScoreRuntime(FakeRuntime):
++        def probe_margins(self):
++            raise ControllerError("mock probe failed")
++
++    class FailingLifecycle(FakeLifecycle):
++        def rollback(self, reason):
++            self.calls.append(reason)
++            raise ControllerError("mock lifecycle rollback failed")
++
++    controller.runtime = FailingScoreRuntime()
++    controller.lifecycle = FailingLifecycle()
++    with pytest.raises(ControllerError, match="mock probe failed"):
++        controller.run_experiment(
++            {"eta": 0.01, "lora_scale": 1.0},
++            actual_parent_sha256=PARENT_SHA,
++        )
++    entries = controller.receipts.read_all()
++    events = [e["event"] for e in entries]
++    assert "rollback_failed" in events
++    failed = entries[events.index("rollback_failed")]
++    assert "mock lifecycle rollback failed" in failed["reason"]
++    assert events[-1] == "sealed"
++    assert controller.receipts.verify()
++
++
++def test_rollback_reraises_a_lifecycle_failure_after_recording_it(controller):
++    class FailingLifecycle(FakeLifecycle):
++        def rollback(self, reason):
++            raise ControllerError("mock lifecycle rollback failed")
++
++    controller.lifecycle = FailingLifecycle()
++    with pytest.raises(ControllerError, match="mock lifecycle rollback failed"):
++        controller.rollback()
++    events = [e["event"] for e in controller.receipts.read_all()]
++    assert events == ["rollback_failed"]
+diff --git a/tests/test_live_cerebras_smoke.py b/tests/test_live_cerebras_smoke.py
+new file mode 100644
+index 0000000..7492ea5
+--- /dev/null
++++ b/tests/test_live_cerebras_smoke.py
+@@ -0,0 +1,49 @@
++"""Opt-in live smoke test for the Cerebras Kimi K3.1 Pro client (lane 6).
++
++Runs only when WARP_LIVE_CEREBRAS_TEST=1 and CEREBRAS_API_KEY is set.
++Makes one real propose call and checks the receipt records the served
++model. The test asserts nothing about the proposed candidate beyond schema
++validity. A served model id that differs from the requested id is recorded
++in the receipt and reported, never treated as a pass for the requested
++model.
++
++Skipped everywhere else. No credential is created by this test.
++"""
++
++from __future__ import annotations
++
++import os
++import unittest
++
++from warp_modeld.cerebras_client import CerebrasKimiClient
++from warp_modeld.errors import CerebrasClientError
++
++LIVE = os.environ.get("WARP_LIVE_CEREBRAS_TEST") == "1" and bool(os.environ.get("CEREBRAS_API_KEY"))
++
++
++@unittest.skipUnless(LIVE, "live Cerebras test needs WARP_LIVE_CEREBRAS_TEST=1 and CEREBRAS_API_KEY")
++class TestLiveCerebrasSmoke(unittest.TestCase):
++    def test_live_propose_records_served_model(self) -> None:
++        client = CerebrasKimiClient.from_env()
++        candidate, receipt = client.propose_candidate(
++            {
++                "task_summary": "live smoke: improve exact task score without losing retention",
++                "baseline_metrics": {"task_exact": 0.61, "retention_iid": 0.88},
++            }
++        )
++        self.assertEqual(candidate.target_layer, "last")
++        self.assertEqual(receipt.provider, "cerebras")
++        self.assertEqual(receipt.requested_model, client.model_id)
++        # The receipt is the record. If the served id differs, the live
++        # integration for the requested model is not established.
++        self.assertIsNotNone(receipt.served_model)
++        print(f"\nlive receipt: {receipt.to_dict()}")
++        if receipt.served_model != client.model_id:
++            raise AssertionError(
++                f"served model {receipt.served_model!r} differs from requested {client.model_id!r}. "
++                "Live integration for the requested model is UNVERIFIED."
++            )
++
++
++if __name__ == "__main__":
++    unittest.main()

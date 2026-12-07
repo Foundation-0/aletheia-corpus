@@ -1,0 +1,2609 @@
+
+==================== karpathy-autoresearch ====================
+TOTAL FILES: 10
+KEY PATHS: .gitignore, .python-version, README.md, analysis.ipynb, prepare.py, program.md, progress.png, pyproject.toml, train.py, uv.lock
+
+--- karpathy-autoresearch/prepare.py (first 70 lines) ---
+"""
+One-time data preparation for autoresearch experiments.
+Downloads data shards and trains a BPE tokenizer.
+
+Usage:
+    python prepare.py                  # full prep (download + tokenizer)
+    python prepare.py --num-shards 8   # download only 8 shards (for testing)
+
+Data and tokenizer are stored in ~/.cache/autoresearch/.
+"""
+
+import os
+import sys
+import time
+import math
+import argparse
+import pickle
+from multiprocessing import Pool
+
+import requests
+import pyarrow.parquet as pq
+import rustbpe
+import tiktoken
+import torch
+
+# ---------------------------------------------------------------------------
+# Constants (fixed, do not modify)
+# ---------------------------------------------------------------------------
+
+MAX_SEQ_LEN = 2048       # context length
+TIME_BUDGET = 300        # training time budget in seconds (5 minutes)
+EVAL_TOKENS = 40 * 524288  # number of tokens for val eval
+
+# ---------------------------------------------------------------------------
+# Configuration
+# ---------------------------------------------------------------------------
+
+CACHE_DIR = os.path.join(os.path.expanduser("~"), ".cache", "autoresearch")
+DATA_DIR = os.path.join(CACHE_DIR, "data")
+TOKENIZER_DIR = os.path.join(CACHE_DIR, "tokenizer")
+BASE_URL = "https://huggingface.co/datasets/karpathy/climbmix-400b-shuffle/resolve/main"
+MAX_SHARD = 6542 # the last datashard is shard_06542.parquet
+VAL_SHARD = MAX_SHARD  # pinned validation shard (shard_06542)
+VAL_FILENAME = f"shard_{VAL_SHARD:05d}.parquet"
+VOCAB_SIZE = 8192
+
+# BPE split pattern (GPT-4 style, with \p{N}{1,2} instead of {1,3})
+SPLIT_PATTERN = r"""'(?i:[sdmt]|ll|ve|re)|[^\r\n\p{L}\p{N}]?+\p{L}+|\p{N}{1,2}| ?[^\s\p{L}\p{N}]++[\r\n]*|\s*[\r\n]|\s+(?!\S)|\s+"""
+
+SPECIAL_TOKENS = [f"<|reserved_{i}|>" for i in range(4)]
+BOS_TOKEN = "<|reserved_0|>"
+
+# ---------------------------------------------------------------------------
+# Data download
+# ---------------------------------------------------------------------------
+
+def download_single_shard(index):
+    """Download one parquet shard with retries. Returns True on success."""
+    filename = f"shard_{index:05d}.parquet"
+    filepath = os.path.join(DATA_DIR, filename)
+    if os.path.exists(filepath):
+        return True
+
+    url = f"{BASE_URL}/{filename}"
+    max_attempts = 5
+    for attempt in range(1, max_attempts + 1):
+        try:
+            response = requests.get(url, stream=True, timeout=30)
+            response.raise_for_status()
+            temp_path = filepath + ".tmp"
+
+==================== ext-rohanarun-auto-research-agent ====================
+TOTAL FILES: 471
+KEY PATHS: .github/workflows/ga-script.yml, .gitignore, AGENTS.md, LICENSE, Package.swift, README.md, Resources/Agent37Defaults.json, Resources/AppIcon.icns, Resources/AppIcon.iconset/icon_128x128.png, Resources/AppIcon.iconset/icon_128x128@2x.png, Resources/AppIcon.iconset/icon_16x16.png, Resources/AppIcon.iconset/icon_16x16@2x.png, Resources/AppIcon.iconset/icon_256x256.png, Resources/AppIcon.iconset/icon_256x256@2x.png, Resources/AppIcon.iconset/icon_32x32.png, Resources/AppIcon.iconset/icon_32x32@2x.png, Resources/AppIcon.iconset/icon_512x512.png, Resources/AppIcon.iconset/icon_512x512@2x.png, Resources/AppIcon.iconset/icon_64x64.png, Resources/AppIcon.iconset/icon_64x64@2x.png, Resources/BuiltinProjects.json, Resources/CatalogPolicy.json, Resources/CloudResumeProbe.py, Resources/ContinuePolicy.md, Resources/DaytonaDefaults.json, Resources/DaytonaWorker.py, Resources/Defaults.example.json, Resources/IndependentAgentPolicy.md, Resources/Info.plist, Resources/LeanSearch/SKILL.md, Resources/LeanSearch/cli.py, Resources/LeanSearch/core.py, Resources/LeanSearch/cpu_search.py, Resources/LeanSearch/generic-plan.json, Resources/LeanSearch/qrh-cpu-plan.json, Resources/LeanSearch/qrh-track-a.json, Resources/LeanSearch/qrh.py, Resources/LeanSearch/qrh_tau_search.py, Resources/LeanSearch/remote.py, Resources/LeanSearch/server.py
+
+--- ext-rohanarun-auto-research-agent/README.md (first 60 lines) ---
+# Auto-research agent
+
+> **We're now sponsored by Agent37, so the first 100 contributors get Agent37 sandboxes for free to run experiments!** To qualify, submit a research PR following your project's `auto-research.md` guide and include your contact email in the PR description to redeem the offer. See [Sponsors](#sponsors).
+
+The idea is to make it dead simple to point your Codex, Claude, OpenCode or Antigravity at open problems, put unused tokens to work, and help push the frontier.
+
+Auto-research agent is a native macOS app with a Codex-style project sidebar and chat. It helps you find GitHub projects with `auto-research.md` agent guides and makes starting a contribution a one-button click: pick an open problem and press Play.
+
+It runs the Codex, Claude Code, OpenCode or Antigravity CLI under the hood, using your own account. If your chosen CLI is already installed and logged in, you can start immediately after the app's initial workspace setup, with no separate login needed.
+
+The app also supports **Daytona and Agent37** for private cloud Codex sandboxes. Choose either provider with your own API key in **Connections & settings → Cloud**; see the [cloud setup guide](docs/cloud-execution.md).
+
+![Auto-research agent on macOS, showing the research project sidebar, native backend chart, latest claim, and recent pull requests](docs/images/auto-research-agent-charts.png)
+
+## Download
+
+[Download for macOS — Apple Silicon (.dmg)](https://github.com/rohanarun/Auto-research-agent/releases/download/v1.5.0/Auto-research-agent-1.5.0-arm64.dmg) · [SHA-256 checksum](https://github.com/rohanarun/Auto-research-agent/releases/download/v1.5.0/Auto-research-agent-1.5.0-arm64.dmg.sha256)
+
+Requires macOS 14 or newer. The app and disk image are Developer ID signed and Apple notarized. Open the DMG, drag **Auto Research** into Applications, and launch it. On first launch, choose a folder on a mounted external drive for research files, then connect your installed Codex, Claude Code, OpenCode or Antigravity CLI in **Connections & settings**. Version 1.5.0 includes both Antigravity and Agent37 support. The download contains no account credentials or local chats.
+
+## Auto-research benchmark
+
+The [benchmark suite](benchmarks/README.md) rewinds open research projects to pinned earlier snapshots and measures whether an offline agent recovers our next improvement within 30 minutes. It includes integer multiplication, all five MUSE kernels, and four additional mathematical tasks, with setup, an isolated command harness, model/API adapters, sealed submissions, scores and reproducible chart code.
+
+GPT-6.2 Astra and GPT-6.2 Sol reached all five mathematical targets under the frozen tasks’ stated assumptions. The math chart compares their times with GPT-6.1 Sol, GPT-6 Astra, and GPT-5.6 Sol. Van der Waerden and Sidorenko cells also show the coefficient or residual constant each model submitted.
+
+![Five-model math comparison across integer multiplication, Quasi-RH, unit distance, Van der Waerden, and Sidorenko](benchmarks/charts/math-five-models.png)
+
+The full comparison also includes Gemini 3.8 Flash (OpenCode) and Claude Opus 5.5, Sonnet 5.5, and Haiku 5.5 (Claude CLI on a Linux broker). A kernel passes when a correct, source-compliant submission measures strictly above 1.01× baseline speed on the local H200 judge. Both 6.2 models submitted all five kernels on CPU. Their H200 speedups remain unmeasured. The comparison shows individual trials across different harnesses.
+
+![Math outcomes and MUSE kernel speedups for nine models, with unmeasured H200 results marked explicitly](benchmarks/charts/astra62-comparison.png)
+
+[Full results and charts](benchmarks/RESULTS.md) · [Run your own model or harness](benchmarks/README.md#setup) · [Protocol and limitations](benchmarks/PROTOCOL.md) · [Historical cohort data](benchmarks/data/results.json)
+
+## Portable genetic optimizer
+
+The benchmark folder includes a script-first port of our per-cell racing GA.
+It makes no model calls and needs no Mac app, account, API key or GPU for its
+local tests. The engine is standard-library Python; a target adapter supplies
+the real cells, genes and paired timings.
+
+```sh
+python3 benchmarks/tools/run_ga.py demo --fresh
+python3 -m unittest discover -s benchmarks/tests -p 'test_ga_*.py' -v
+```
+
+![Kernel boards from the target kernel workflow, showing one board per kernel and a control-file gain chart](docs/images/ga-kernel-boards.jpeg)
+
+The screenshot shows the production **Kernel boards** workflow the port is
+based on: one board per kernel racing candidate files against a shared control
+file on a GPU box. It is illustrative, not output from this portable engine.
+
+The bundled demo uses synthetic timings and is not a performance claim. For
+real local measurements, install PyTorch and run the CUDA/Apple MPS adapter:
+
+```sh
+python3 benchmarks/tools/run_ga.py gpu-demo \
+  --fresh --device auto --cells 3 --generations 2
+```
+
+
+--- ext-rohanarun-auto-research-agent/docs/images/agent37-settings.png (first 60 lines) ---
+PNG
+
+   
+IHDR       An  
+RiCCPICC Profile  HWXS[R! RBotH	="JHbBPZP`EWE;͎
+Eł.(o }}oo?g9s{g PD9 |qLc|R2P4%8\`l^>f'w-<
+ qOͅ x
+W$Xyө"
+!PNSr{  +s8
+ T (f@
+U}<b|ssx/
+ 3~fڐ&1sr@"L?Kntp
++X3!19üdɰ2 (.LXb5O/&Ґx?̕ÜmC$9~1*
+YtAJ> 
+-|I` !΋CXyず4;
+s4̸D
+	@,dǆ
+fG
+1yA\
+,˕
+k#̸Eް
+.G
+?
+s/>8
+? P\/U(/FwD
+`oq voq>\
+}\ߞ	Ră @uw;%pd >`{$-BxO@2On8ځL%<8Z@Rx7 ;P<aЃ/CQr`z3?`X	`#0T= b1h޸'
+:L}0gvc
+BdAxX@Y9-
+{Aukzwp8
+d(ڟЀŞRFP|)VòPQqR\(JʭeO6l';NaX=``';&C+|
+#'
+_3?,k.>-?-_2牦
+{l!w(+ S.ZA[p D\	 OBΊ	3J 4r.Po.0kj
++ H$}&\b0e`X6`'zp%p J@ "BBh
+EsqD7#1Hd BD!2
+YlAH#r
+#wGHb204fSBt>]V:z	v^
+`J6faLĒtLJ
+
+Śsu`gqnWk
+s),|1߉gk#N	0AJ(!TH$j-nK"fg7OۉO$IdK"E8|R	i-i7*D6";d!\AE>NJ~NJQS<(
+e:e)erIJUZRq,\j-,>R@i}J-J>+k((+(K(P>|G
+FҒi%jiC'h
+OeJJUתUsU$B
+ՃU(jjj
+Yjjjzw_PAҰiتqZ	
+\<6Yz&QRYGMGKCY+AkV1mLBTM/#
+FFG,Q;ꈏ:#u|u::{un|ef.׭}EMۨwV{Hϑܑ#ߪߪk`hl 2XkpڠP0pq.#h	
+-X8171o1n3jbioRl)ՔinҴٴlYY]s9<|y
+,-^XX-
+-k,[Ѭ|XUY]&Z37X_Am\l2m*m.ۢ
+G	GUelǲ+{4Z{t_1<fcۻoPƑXx݉4۩鍳3ym8..\\Ů]nfnnn15Qwl=\==xiX˱>2xmfxzo1T<5n}βfev^}2 
+(
+h
+\0$(#&'%xFBHX[l6]	u
+z&L9,6l]ppqx8t\GG##A$;rE(˨)QGQѕb
+bbc'4^U49A5!%:cb@byb1g$HjH&%'$oO8aՄ-'NxaޤI&NL>JHMLݕǉTqzizW<_J^ߋ_^"+cEFWOfEf_N&+$kS
+99{sɹB
+aLa޴vD1cʪ)=0v	"(iׄVʂOS
+
+--- ext-rohanarun-auto-research-agent/docs/images/auto-research-agent-charts.png (first 60 lines) ---
+PNG
+
+   
+IHDR  
+      Lm  
+RiCCPICC Profile  HWXS[R! RBotH	="JHbBPZP`EWE;͎
+Eł.(o }}oo?g9s{g PD9 |qLc|R2P4%8\`l^>f'w-<
+ qOͅ x
+W$Xyө"
+!PNSr{  +s8
+ T (f@
+U}<b|ssx/
+ 3~fڐ&1sr@"L?Kntp
++X3!19üdɰ2 (.LXb5O/&Ґx?̕ÜmC$9~1*
+YtAJ> 
+-|I` !΋CXyず4;
+s4̸D
+	@,dǆ
+fG
+1yA\
+,˕
+k#̸Eް
+.G
+?
+s/>8
+? P\/U(/FwD
+`oq voq>\
+}\ߞ	Ră @uw;%pd >`{$-BxO@2On8ځL%<8Z@Rx7 ;P<aЃ/CQr`z3?`X	`#0T= b1h޸'
+:L}0gvc
+BdAxX@Y9-
+{Aukzwp8
+d(ڟЀŞRFP|)VòPQqR\(JʭeO6l';NaX=``';&C+|
+#'
+_3?,k.>-?-_2牦
+{l!w(+ S.ZA[p D\	 OBΊ	3J 4r.Po.0kj
++ H$}&\b0e`X6`'zp%p J@ "BBh
+EsqD7#1Hd BD!2
+YlAH#r
+#wGHb204fSBt>]V:z	v^
+`J6faLĒtLJ
+
+Śsu`gqnWk
+s),|1߉gk#N	0AJ(!TH$j-nK"fg7OۉO$IdK"E8|R	i-i7*D6";d!\AE>NJ~NJQS<(
+e:e)erIJUZRq,\j-,>R@i}J-J>+k((+(K(P>|G
+FҒi%jiC'h
+OeJJUתUsU$B
+ՃU(jjj
+Yjjjzw_PAҰiتqZ	
+\<6Yz&QRYGMGKCY+AkV1mLBTM/#
+FFG,Q;ꈏ:#u|u::{un|ef.׭}EMۨwV{Hϑܑ#ߪߪk`hl 2XkpڠP0pq.#h	
+-X8171o1n3jbioRl)ՔinҴٴlYY]s9<|y
+,-^XX-
+-k,[Ѭ|XUY]&Z37X_Am\l2m*m.ۢ
+G	GUelǲ+{4Z{t_1<fcۻoPƑXx݉4۩鍳3ym8..\\Ů]nfnnn15Qwl=\==xiX˱>2xmfxzo1T<5n}βfev^}2 
+(
+h
+\0$(#&'%xFBHX[l6]	u
+z&L9,6l]ppqx8t\GG##A$;rE(˨)QGQѕb
+bbc'4^U49A5!%:cb@byb1g$HjH&%'$oO8aՄ-'NxaޤI&NL>JHMLݕǉTqzizW<_J^ߋ_^"+cEFWOfEf_N&+$kS
+99{sɹB
+
+--- ext-rohanarun-auto-research-agent/docs/images/shared-agent-chat.png (first 60 lines) ---
+PNG
+
+   
+IHDR       䚦  
+RiCCPICC Profile  HWXS[R! RBotH	="JHbBPZP`EWE;͎
+Eł.(o }}oo?g9s{g PD9 |qLc|R2P4%8\`l^>f'w-<
+ qOͅ x
+W$Xyө"
+!PNSr{  +s8
+ T (f@
+U}<b|ssx/
+ 3~fڐ&1sr@"L?Kntp
++X3!19üdɰ2 (.LXb5O/&Ґx?̕ÜmC$9~1*
+YtAJ> 
+-|I` !΋CXyず4;
+s4̸D
+	@,dǆ
+fG
+1yA\
+,˕
+k#̸Eް
+.G
+?
+s/>8
+? P\/U(/FwD
+`oq voq>\
+}\ߞ	Ră @uw;%pd >`{$-BxO@2On8ځL%<8Z@Rx7 ;P<aЃ/CQr`z3?`X	`#0T= b1h޸'
+:L}0gvc
+BdAxX@Y9-
+{Aukzwp8
+d(ڟЀŞRFP|)VòPQqR\(JʭeO6l';NaX=``';&C+|
+#'
+_3?,k.>-?-_2牦
+{l!w(+ S.ZA[p D\	 OBΊ	3J 4r.Po.0kj
++ H$}&\b0e`X6`'zp%p J@ "BBh
+EsqD7#1Hd BD!2
+YlAH#r
+#wGHb204fSBt>]V:z	v^
+`J6faLĒtLJ
+
+Śsu`gqnWk
+s),|1߉gk#N	0AJ(!TH$j-nK"fg7OۉO$IdK"E8|R	i-i7*D6";d!\AE>NJ~NJQS<(
+e:e)erIJUZRq,\j-,>R@i}J-J>+k((+(K(P>|G
+FҒi%jiC'h
+OeJJUתUsU$B
+ՃU(jjj
+Yjjjzw_PAҰiتqZ	
+\<6Yz&QRYGMGKCY+AkV1mLBTM/#
+FFG,Q;ꈏ:#u|u::{un|ef.׭}EMۨwV{Hϑܑ#ߪߪk`hl 2XkpڠP0pq.#h	
+-X8171o1n3jbioRl)ՔinҴٴlYY]s9<|y
+,-^XX-
+-k,[Ѭ|XUY]&Z37X_Am\l2m*m.ۢ
+G	GUelǲ+{4Z{t_1<fcۻoPƑXx݉4۩鍳3ym8..\\Ů]nfnnn15Qwl=\==xiX˱>2xmfxzo1T<5n}βfev^}2 
+(
+h
+\0$(#&'%xFBHX[l6]	u
+z&L9,6l]ppqx8t\GG##A$;rE(˨)QGQѕb
+bbc'4^U49A5!%:cb@byb1g$HjH&%'$oO8aՄ-'NxaޤI&NL>JHMLݕǉTqzizW<_J^ߋ_^"+cEFWOfEf_N&+$kS
+99{sɹB
+aLa޴vD1cʪ)=0v	"(iׄVʂOS
+
+--- ext-rohanarun-auto-research-agent/Sources/AutoResearch/AppStore.swift (first 60 lines) ---
+import AppKit
+import SwiftUI
+import ResearchCore
+
+@MainActor final class AppStore: ObservableObject {
+    let leanServer = LeanServerController()
+    @Published var settings: ResearchCore.Settings
+    @Published var projects: [ResearchProject] = []
+    @Published var sessions: [ResearchSession] = []
+    @Published var researchSubtasks: [ResearchSubtask] = []
+    @Published var selectedProjectID: String?
+    @Published var selectedSessionID: UUID?
+    @Published var selectedSharedGroupID: UUID?
+    @Published var provider: Provider = .codex
+    @Published var search = ""
+    @Published var composer = ""
+    @Published var showingProjectDetails = true
+    @Published var error: String?
+    @Published var catalogStatus = "Loading catalog"
+    @Published var refreshing = false
+    @Published var builtinDrafts: [String: KernelResearchDraft] = [:]
+    @Published var builtinPlayPending = Set<String>()
+    var builtinPlayTasks: [String: Task<Void, Never>] = [:]
+    var builtinDraftsReadable = true
+    /// Test seam for the account probe; normal app launches use the official CLI.
+    var builtinAccountVerifier: (() async throws -> String)?
+    @Published var showSettings = false
+    @Published var showAddProject = false
+    @Published var auth: [Provider: String] = [:]
+    @Published var loginProvider: Provider?
+    @Published var loginOutput = ""
+    @Published var policy: String = ""
+    @Published var availableMCPServers: [String] = []
+    @Published var enabledMCPServers: Set<String> = []
+    @Published var keepResearching = Set<UUID>()
+    @Published var daytona: DaytonaConfiguration
+    @Published var daytonaStatus = "Not connected"
+    @Published var daytonaLoginOutput = ""
+    @Published var daytonaBusy = false
+    @Published var cloudCleanup = Set<String>()
+    let cloudRecoveryQueue = CloudRecoveryQueue()
+    var cloudDrains: [UUID:Bool] = [:]
+    var cloudRuntime: [String:String]?
+    var daytonaClient: DaytonaClient?
+    // Optional external execution coordinator. Normal app runs leave this nil.
+    // Runs after preparation, before any CLI invocation or sharing timer.
+    // The callback never changes prompts or model settings.
+    var cloudPrepared: ((String, UUID, [String]) async throws -> Void)?
+    // An external verifier may finish reading drained workers before recovery.
+    // Admission happens before creating any HTTP export request.
+    var cloudRecoveryReady: ((String) async throws -> Void)?
+    var daytonaLoginCancelled = false
+    var daytonaLoginRunner: ProcessRunner?
+    var cloudOwnedIDs = Set<String>()
+    var runners: [UUID: ProcessRunner] = [:]
+    var workerTasks: [UUID: Task<Void, Never>] = [:]
+    @Published var sharedOptions: [String: SharedContextOptions] = [:]
+    @Published var sharedRuns: [String: SharedRunStatus] = [:]
+    var sharedCycles: [String: SharedContextCycle] = [:]
+    var sharedOperations: [String: ProcessRunner] = [:]
+
+--- ext-rohanarun-auto-research-agent/Sources/AutoResearch/AutoResearchApp.swift (first 48 lines) ---
+import SwiftUI
+import AppKit
+import ResearchCore
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    weak var store: AppStore?
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if store?.hasActiveRuns == true {
+            let alert = NSAlert(); alert.messageText = "Stop research and quit?"
+            alert.informativeText = "Owned local and cloud runs will be stopped. Your chats and project files will be preserved."
+            alert.addButton(withTitle: "Stop and quit"); alert.addButton(withTitle: "Keep researching")
+            if alert.runModal() != .alertFirstButtonReturn { return .terminateCancel }
+        }
+        store?.shutdown()
+        guard store?.hasActiveRuns == true || store?.leanServer.isActive == true else { return .terminateNow }
+        Task { @MainActor in
+            while store?.hasActiveRuns == true || store?.leanServer.isActive == true { try? await Task.sleep(for: .milliseconds(100)) }
+            store?.persist()
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
+    }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+}
+
+@main struct AutoResearchApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) var delegate
+    @StateObject private var store = AppStore()
+    var body: some Scene {
+        WindowGroup("Auto Research", id: "main") {
+            ContentView(store: store)
+                .frame(minWidth: 980, minHeight: 680)
+                .onAppear { delegate.store = store; NSApp.setActivationPolicy(.regular); NSApp.activate(ignoringOtherApps: true) }
+                .task { await store.start() }
+        }
+        .defaultSize(width: 1280, height: 860)
+        .windowStyle(.hiddenTitleBar)
+        .commands {
+            CommandGroup(replacing: .newItem) {
+                Button("New chat") { store.newChat() }.keyboardShortcut("n")
+                Button("Add project") { store.showAddProject = true }.keyboardShortcut("o")
+            }
+            CommandGroup(replacing: .appSettings) {
+                Button("Connections & settings…") { store.showSettings = true }.keyboardShortcut(",")
+            }
+        }
+    }
+}
+
+--- ext-rohanarun-auto-research-agent/Sources/AutoResearch/BuiltinProjectView.swift (first 60 lines) ---
+import AppKit
+import SwiftUI
+import ResearchCore
+
+struct BuiltinProjectView: View {
+    @ObservedObject var store: AppStore
+    let project: ResearchProject
+    @State private var showingGuide = false
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                Text(project.name).font(.system(size: 28, weight: .semibold))
+                Text(project.summary).font(.system(size: 14)).foregroundStyle(.secondary)
+                if let definition = store.builtinProject(project) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Label("No GPU rental required", systemImage: "laptopcomputer").font(.headline)
+                        Text("Your local agent edits the public starter code. Open Kernel Challenge runs checks and scores on its GPUs using your account's quota. A verified leaderboard improvement is the goal; results are not guaranteed.")
+                        Text("Start with your own OKC account and accept the rules in Terminal. The agent checks current limits before experiments. Confirm your account, choose your budgets, then press Play to see the agent work in chat. Public scored submissions stay off unless you enable them.")
+                    }.font(.system(size: 13)).lineSpacing(4)
+                        .padding(20).frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 14))
+                    KernelSetupView(store: store, project: project, definition: definition).id(project.id)
+                    HStack(spacing: 16) {
+                        Link("Challenge & leaderboard", destination: definition.website)
+                        if definition.leaderboard != definition.website { Link("Leaderboard", destination: definition.leaderboard) }
+                    }
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Choose a starting prompt").font(.headline)
+                        Text("Choose one to fill the research prompt above, then press Play.").font(.system(size: 12)).foregroundStyle(.secondary)
+                        ForEach(Array(definition.suggestedPrompts.enumerated()), id: \.offset) { _, prompt in
+                            Button {
+                                var draft = store.builtinDraft(for: project)
+                                draft.researchPrompt = prompt
+                                store.setBuiltinDraft(draft, for: project)
+                            } label: {
+                                HStack(alignment: .top, spacing: 12) {
+                                    Text(prompt).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
+                                    Image(systemName: "arrow.up.right")
+                                }.font(.system(size: 13)).padding(14).contentShape(Rectangle())
+                            }.buttonStyle(.plain)
+                                .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 10))
+                        }
+                    }
+                    DisclosureGroup("Bundled research guide", isExpanded: $showingGuide) {
+                        if let instructions = try? definition.instructions(resources: store.resourceDirectory) {
+                            Text(instructions).font(.system(size: 12, design: .monospaced)).textSelection(.enabled).padding(.top, 12)
+                        }
+                    }
+                    Button("Edit workspace guide…") {
+                        do {
+                            let directory = try store.prepareBuiltinWorkspace(project)
+                            NSWorkspace.shared.open(directory.appendingPathComponent("auto-research.md"))
+                        } catch { store.error = error.localizedDescription }
+                    }
+                    Text("Each project keeps its own editable auto-research.md. Existing instructions, source files and results are preserved when you return.")
+                        .font(.system(size: 12)).foregroundStyle(.secondary)
+                } else {
+                    Text("The bundled starter resources are unavailable. Reinstall the app to restore them; your saved workspace is preserved.")
+                }
+
+==================== ext-uditgoenka-autoresearch ====================
+TOTAL FILES: 342
+KEY PATHS: .agents/plugins/marketplace.json, .agents/skills/autoresearch/SKILL.md, .agents/skills/autoresearch/agents/openai.yaml, .agents/skills/autoresearch/autoresearch.md, .agents/skills/autoresearch/debug.md, .agents/skills/autoresearch/evals.md, .agents/skills/autoresearch/fix.md, .agents/skills/autoresearch/improve.md, .agents/skills/autoresearch/learn.md, .agents/skills/autoresearch/plan.md, .agents/skills/autoresearch/predict.md, .agents/skills/autoresearch/probe.md, .agents/skills/autoresearch/reason.md, .agents/skills/autoresearch/references/behavior-preserving-optimization.md, .agents/skills/autoresearch/references/fork-and-flush.md, .agents/skills/autoresearch/references/orchestrator-routing.md, .agents/skills/autoresearch/references/predict-personas.md, .agents/skills/autoresearch/references/reason-judge-protocol.md, .agents/skills/autoresearch/references/security-checklist.md, .agents/skills/autoresearch/regression.md, .agents/skills/autoresearch/scenario.md, .agents/skills/autoresearch/scripts/orchestrate.sh, .agents/skills/autoresearch/scripts/score-regression.sh, .agents/skills/autoresearch/security.md, .agents/skills/autoresearch/ship.md, .claude-plugin/marketplace.json, .claude/commands/autoresearch.md, .claude/commands/autoresearch/debug.md, .claude/commands/autoresearch/evals.md, .claude/commands/autoresearch/fix.md, .claude/commands/autoresearch/improve.md, .claude/commands/autoresearch/learn.md, .claude/commands/autoresearch/plan.md, .claude/commands/autoresearch/predict.md, .claude/commands/autoresearch/probe.md, .claude/commands/autoresearch/reason.md, .claude/commands/autoresearch/regression.md, .claude/commands/autoresearch/scenario.md, .claude/commands/autoresearch/security.md, .claude/commands/autoresearch/ship.md
+
+--- ext-uditgoenka-autoresearch/guide/autoresearch.md (first 80 lines) ---
+# /autoresearch — The Autonomous Loop
+
+## What It Does
+
+`/autoresearch` is the core command. It runs an autonomous modify → verify → keep/discard loop for 25 iterations by default (override with `Iterations: N` or `Iterations: unlimited`). You give it a goal, a scope of files it can touch, a shell command that outputs a numeric metric, and an optional guard that must stay green. Claude picks the highest-impact change, commits it, measures the result, and either keeps the improvement or reverts the commit — repeating until iterations are exhausted or the goal is met. It learns from its own history: what worked in earlier iterations informs what it tries next.
+
+---
+
+## Full Syntax
+
+```
+/autoresearch
+Goal:       <what you want to improve>
+Scope:      <file globs Claude can modify>
+Metric:     <what number to track> (<direction>)
+Verify:     <shell command whose output contains the metric>
+Guard:      <optional command that must always pass>
+Iterations: <N | unlimited — default: 25>
+```
+
+### Universal Flags
+
+| Flag | Purpose |
+|------|---------|
+| `Iterations: N` | Run exactly N iterations (default: 25) |
+| `Iterations: unlimited` | Run forever until goal met or Ctrl+C |
+| `--evals` | Run evals analysis at end of loop |
+| `--evals-interval N` | Run evals every N iterations mid-loop |
+| `--chain <targets>` | Hand off to next command(s) after loop |
+| `--no-fork` | Disable fork-and-flush rounds |
+| `Forks: K` | Branches per fork-and-flush round (default 4) |
+| `Guided: R` | Fraction of fork branches given an Advisor-assigned experiment (default 0.5) |
+
+### Config Fields
+
+| Field | Required | Description |
+|-------|----------|-------------|
+| `Goal` | Yes | Plain-language target. Include a concrete number when possible. |
+| `Scope` | Recommended | Glob patterns for files Claude may modify. |
+| `Metric` | Recommended | Number being tracked. Always specify direction. |
+| `Verify` | Recommended | Shell command whose stdout contains the metric value. |
+| `Guard` | Optional | Must exit 0 after every kept change. |
+| `Iterations` | Optional | Default: 25. Use `unlimited` for overnight runs. |
+
+---
+
+## What Happens Each Iteration
+
+1. Read codebase, git history, and results log
+2. Pick highest-impact change based on prior results
+3. Make ONE atomic change — explainable in one sentence
+4. Commit (so rollback is always clean)
+5. Run `Verify`, extract the metric
+6. Run `Guard` (if set)
+7. Metric improved + guard passed → **keep** | Metric worse → `git revert` | Guard failed → rework (max 2 attempts)
+8. Log result to TSV, move to next iteration
+
+---
+
+## Examples
+
+### Increase test coverage (bounded)
+
+```
+/autoresearch
+Iterations: 20
+Goal: Increase test coverage from 72% to 90%
+Scope: src/**/*.test.ts, src/**/*.ts
+Metric: coverage % (higher is better)
+Verify: npm test -- --coverage | grep "All files"
+```
+
+### Reduce bundle size
+
+```
+/autoresearch
+Iterations: 15
+Goal: Reduce production bundle size below 200KB
+Scope: src/**/*.tsx, src/**/*.ts
+Metric: bundle size in KB (lower is better)
+
+--- ext-uditgoenka-autoresearch/scripts/install.sh (first 80 lines) ---
+#!/usr/bin/env bash
+# Autoresearch installer — supports Claude Code, OpenCode, OpenAI Codex, and Muse, local or global.
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+
+TOOL=""
+LOCATION=""
+CONFIG_DIR=""
+FORCE=0
+
+cancelled() { printf "\nInstallation cancelled\n"; exit 0; }
+trap cancelled INT
+
+usage() {
+  cat <<'EOF'
+Usage: ./scripts/install.sh [options]
+
+Options:
+  --claude            Install for Claude Code
+  --opencode          Install for OpenCode
+  --codex             Install for OpenAI Codex
+  --pi                Install for pi (coding agent)
+  --muse              Install for Muse
+  -g, --global        Install globally
+  -l, --local         Install in the current project
+  -c, --config-dir    Override the global config directory
+  --force             Replace existing files without prompting
+  -h, --help          Show this help message
+
+Examples:
+  ./scripts/install.sh                          # interactive
+  ./scripts/install.sh --claude --global
+  ./scripts/install.sh --opencode --local
+  ./scripts/install.sh --codex --global
+  ./scripts/install.sh --pi --global
+  ./scripts/install.sh --muse --global
+EOF
+}
+
+expand_path() {
+  local raw="$1"
+  if [[ "$raw" == ~* ]]; then
+    printf '%s\n' "${raw/#\~/$HOME}"
+  else
+    printf '%s\n' "$raw"
+  fi
+}
+
+is_interactive() { [[ -t 0 && -t 1 ]]; }
+
+die() { printf 'Error: %s\n' "$1" >&2; exit 1; }
+
+parse_args() {
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --claude)
+        if [[ -n "$TOOL" && "$TOOL" != "claude" ]]; then die "choose only one tool"; fi
+        TOOL="claude" ;;
+      --opencode)
+        if [[ -n "$TOOL" && "$TOOL" != "opencode" ]]; then die "choose only one tool"; fi
+        TOOL="opencode" ;;
+      --codex)
+        if [[ -n "$TOOL" && "$TOOL" != "codex" ]]; then die "choose only one tool"; fi
+        TOOL="codex" ;;
+      --pi)
+        if [[ -n "$TOOL" && "$TOOL" != "pi" ]]; then die "choose only one tool"; fi
+        TOOL="pi" ;;
+      --muse)
+        if [[ -n "$TOOL" && "$TOOL" != "muse" ]]; then die "choose only one tool"; fi
+        TOOL="muse" ;;
+      -g|--global)
+        if [[ -n "$LOCATION" && "$LOCATION" != "global" ]]; then die "choose --global or --local"; fi
+        LOCATION="global" ;;
+      -l|--local)
+        if [[ -n "$LOCATION" && "$LOCATION" != "local" ]]; then die "choose --global or --local"; fi
+        LOCATION="local" ;;
+      -c|--config-dir)
+
+--- ext-uditgoenka-autoresearch/scripts/orchestrate.sh (first 80 lines) ---
+#!/usr/bin/env bash
+# orchestrate.sh — deterministic seam for the autoresearch orchestrator loop.
+#
+#   classify   <goal-string>   → Goal archetype label (keyword heuristics)
+#   next-hop   <state.json>    → Next subcommand from router decision table
+#   units      <results.json>  → Units-remaining scalar (lower_is_better)
+#   plateau    <state.json>    → Exit 0 if last N computed values are flat-or-worse
+#   screen-cmd <shell-string>  → "ok" exit 0 | "refuse" exit 1 safety gate
+#   verdict    <state.json>    → CONVERGED|FORK|PLATEAU|CEILING|BLOCKED + ship-gate
+#
+# All subcommands are pure and CI-usable via exit codes.
+set -uo pipefail
+
+# Fork-and-flush rounds a plateaued loop runs before verdict gives up. The
+# fork-and-flush paper (arXiv:2610.07447) schedules two rounds per run, at 33%
+# and 66% of the budget; a third rarely pays for its ~24% of budget.
+FORK_ROUNDS_BEFORE_PLATEAU=2
+
+# ---------------------------------------------------------------------------
+# classify: map a goal string to one of the 9 Goal archetype labels.
+# Priority order matters: higher-stakes archetypes checked first so that
+# "fix and add the broken feature" → fix-broken, not build-feature.
+# ---------------------------------------------------------------------------
+classify() {
+  local goal="${1:?usage: classify <goal-string>}"
+  local g
+  g=$(printf '%s' "$goal" | tr '[:upper:]' '[:lower:]')
+  # Keywords match at a word start, so "prefix" is not "fix" and "address" is not "add".
+  # Compounds that should still match (debug, hotfix, rebuild) are listed by name.
+
+  # Security/hardening — above build because "secure" is higher stakes than "add"
+  if printf '%s' "$g" | grep -qE '(^|[^[:alnum:]_])(secure|insecure|harden|vuln)'; then
+    echo "harden"; return 0
+  fi
+
+  # Broken/bugfix
+  if printf '%s' "$g" | grep -qE '(^|[^[:alnum:]_])(fix|bug|broken|hotfix|bugfix)|^[[:space:]]*debug'; then
+    echo "fix-broken"; return 0
+  fi
+
+  # debug anywhere else, with no build verb present, is still a bug hunt
+  if printf '%s' "$g" | grep -qE '(^|[^[:alnum:]_])debug' \
+    && ! printf '%s' "$g" | grep -qE '(^|[^[:alnum:]_])((re)?(build|implement)|add(s|ed|ing)?([^[:alnum:]_]|$))'; then
+    echo "fix-broken"; return 0
+  fi
+
+  # Ship/release/deploy
+  if printf '%s' "$g" | grep -qE '(^|[^[:alnum:]_])(re)?(ship|release|deploy)'; then
+    echo "ship-ready"; return 0
+  fi
+
+  # Product direction — requires a "what …" question so bare "next"/"build" in a
+  # build-feature goal (e.g. "build the next-gen parser") doesn't mis-route here.
+  if printf '%s' "$g" | grep -qE '(^|[^[:alnum:]_])(what.*build|what.*next)'; then
+    echo "what-to-build"; return 0
+  fi
+
+  # Build/implement/add — "feature" alone is insufficient; any of these words qualify
+  if printf '%s' "$g" | grep -qE '(^|[^[:alnum:]_])((re)?(build|implement)|add(s|ed|ing)?([^[:alnum:]_]|$))'; then
+    echo "build-feature"; return 0
+  fi
+
+  # Metric optimization
+  if printf '%s' "$g" | grep -qE '(^|[^[:alnum:]_])(faster|smaller|reduce|optimize|coverage)'; then
+    echo "optimize-metric"; return 0
+  fi
+
+  # Documentation
+  if printf '%s' "$g" | grep -qE '(^|[^[:alnum:]_])(document|docs)'; then
+    echo "document"; return 0
+  fi
+
+  # Design decision — "should we" / "decide" / "approach"
+  if printf '%s' "$g" | grep -qE '(^|[^[:alnum:]_])(should we|decide|approach)'; then
+    echo "decide-design"; return 0
+  fi
+
+  # Default: open-ended investigation
+  echo "explore"
+}
+
+--- ext-uditgoenka-autoresearch/scripts/release.md (first 77 lines) ---
+# Release Process
+
+## Versioning Scheme
+
+| Type | Pattern | When to use | Example |
+|------|---------|-------------|---------|
+| **Patch** | `vX.Y.Z` | Bugfixes, typos, small updates, dependency bumps | `v2.2.3` |
+| **Minor** | `v2.X.0` | New features, new commands, significant changes | `v2.2.0` |
+| **Major** | `vX.0.0` | Breaking changes, full rewrites | `v3.0.0` |
+
+## Quick Reference
+
+```bash
+# Stabilization release
+./scripts/release.sh 2.2.3 --title "Autoresearch v2.2.3 stabilization"
+```
+
+## Release Gates
+
+The preparation script stops after the PR is opened. It does not merge, tag, or publish.
+
+| Gate | Verified by |
+|------|-------------|
+| Identity and workspace | clean tree, `master`, `gh`, `uditgoenka` Git author, `uditgoenka` GitHub login |
+| Transform cleanliness | `bash scripts/transform.sh`, then `git diff --exit-code` and `git status --porcelain` |
+| Version alignment | `claude-plugin/.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `.claude/skills/autoresearch/SKILL.md`, `README.md`, `guide/README.md`, and the generated `SKILL.md` mirrors |
+| Release suites | `bash tests/test-hooks.sh`, `bash tests/test-pi.sh`, `bash tests/test-orchestrator.sh`, `bash tests/test-regression.sh`, `bash tests/test-maintenance.sh` |
+| Clean-install smoke | disposable installs for Claude, OpenCode, and Codex run bundled `scripts/orchestrate.sh classify`, `scripts/score-regression.sh verdict`, and `scripts/score-regression.sh rubric` from outside the source checkout |
+| Publication boundary | PR creation only; merge, tag creation, and GitHub release creation are separate explicit owner actions |
+
+## Pre-Release Checklist
+
+Before running the script, verify:
+
+- [ ] `git config user.name` is `uditgoenka`
+- [ ] `gh api user --jq .login` is `uditgoenka`
+- [ ] The working tree is clean and on `master`
+- [ ] `scripts/orchestrate.sh` and `scripts/score-regression.sh` are executable in every installed bundle
+- [ ] `bash tests/test-hooks.sh`
+- [ ] `bash tests/test-pi.sh`
+- [ ] `bash tests/test-orchestrator.sh`
+- [ ] `bash tests/test-regression.sh`
+- [ ] `bash tests/test-maintenance.sh`
+
+## Release-Readiness Matrix
+
+The GitHub Actions matrix runs on Ubuntu, macOS, and Windows/Git Bash. Every
+job is required; do not mark a release candidate ready while any job is not
+green at the exact head.
+
+## Release Flow
+
+The release script prepares the branch, verifies the release gates, commits, pushes, and opens the PR. It stops there.
+
+## Distribution Sync
+
+The `claude-plugin/` directory is the **distribution package** — what Claude Code downloads when users install the plugin. The `.claude/` versions are the development source of truth.
+
+Before every release, `scripts/transform.sh` regenerates `claude-plugin/` and the generated mirrors from `.claude/`.
+
+## Merge and Recovery
+
+Merge, tag creation, and GitHub release creation are separate explicit owner actions after PR review.
+
+If an exact-release smoke check fails after tagging, leave the existing tag immutable and cut a new patch version instead. Do not move `v2.2.3`.
+
+## Troubleshooting
+
+| Issue | Fix |
+|-------|-----|
+| "Working tree is dirty" | Commit or stash changes first |
+| "Must be on master branch" | `git checkout master` |
+| "gh CLI not found" | Install from https://cli.github.com |
+| PR merge conflicts | Resolve on the PR, then re-run merge step manually |
+| Forgot to update docs | Edit on the PR branch, push, then merge |
+| "Tag already exists" | Choose a different version number |
+| ENAMETOOLONG on install | Ensure `marketplace.json` has `"source": "./claude-plugin"` (not `"./"`) |
+
+==================== ext-openevolve ====================
+TOTAL FILES: 603
+KEY PATHS: .github/instructions/sidebar-node-logic.instructions.md, .github/workflows/alphaevolve-interop.yml, .github/workflows/claude.yml, .github/workflows/python-test.yml, .github/workflows/release.yml, .github/workflows/security-scan.yml, .gitignore, .pre-commit-config.yaml, CLAUDE.md, CONTRIBUTING.md, Dockerfile, LICENSE, MANIFEST.in, Makefile, README.md, configs/README.md, configs/default_config.yaml, configs/early_stopping_example.yaml, configs/island_config_example.yaml, configs/island_examples.yaml, docs/configuration.md, docs/faq.md, docs/how-it-works.md, docs/llm-providers.md, docs/roadmap.md, docs/showcase.md, docs/system-messages.md, examples/README.md, examples/algotune/README.md, examples/algotune/affine_transform_2d/best_program.py, examples/algotune/affine_transform_2d/best_program_info.json, examples/algotune/affine_transform_2d/config.yaml, examples/algotune/affine_transform_2d/evaluator.py, examples/algotune/affine_transform_2d/initial_program.py, examples/algotune/convolve2d_full_fill/best_program.py, examples/algotune/convolve2d_full_fill/best_program_info.json, examples/algotune/convolve2d_full_fill/config.yaml, examples/algotune/convolve2d_full_fill/evaluator.py, examples/algotune/convolve2d_full_fill/initial_program.py, examples/algotune/create_task.py
+
+--- ext-openevolve/openevolve/database.py (first 55 lines) ---
+"""
+Program database for OpenEvolve
+"""
+
+import base64
+import copy
+import json
+import logging
+import os
+import random
+import shutil
+import time
+import uuid
+from contextlib import contextmanager
+from dataclasses import asdict, dataclass, field, fields, is_dataclass
+from numbers import Integral
+from types import MappingProxyType
+
+# FileLock removed - no longer needed with threaded parallel processing
+from typing import Any, Dict, List, Optional, Set, Tuple, Union
+
+import numpy as np
+
+from openevolve.config import DatabaseConfig
+from openevolve.population import (
+    ArchiveDecision,
+    MigrationMove,
+    PopulationSnapshot,
+    PopulationStrategy,
+    ProgramState,
+)
+from openevolve.utils.code_utils import calculate_edit_distance
+from openevolve.utils.metrics_utils import get_fitness_score, safe_numeric_average
+
+logger = logging.getLogger(__name__)
+
+
+@contextmanager
+def _strategy_boundary():
+    """Tag strategy failures without replacing their exception chain."""
+    try:
+        yield
+    except Exception as exc:
+        exc._openevolve_strategy_error = True
+        raise
+
+
+def _safe_sum_metrics(metrics: Dict[str, Any]) -> float:
+    """Safely sum only numeric metric values, ignoring strings and other types"""
+    numeric_values = [
+        v for v in metrics.values() if isinstance(v, (int, float)) and not isinstance(v, bool)
+    ]
+    return sum(numeric_values) if numeric_values else 0.0
+
+
+
+--- ext-openevolve/openevolve/controller.py (first 55 lines) ---
+"""
+Main controller for OpenEvolve
+"""
+
+import asyncio
+import logging
+import os
+import shutil
+import signal
+import time
+import uuid
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Union
+
+from openevolve.config import Config, load_config
+from openevolve.database import Program, ProgramDatabase
+from openevolve.evaluator import Evaluator
+from openevolve.evolution_trace import EvolutionTracer
+from openevolve.llm.ensemble import LLMEnsemble
+from openevolve.population import PopulationStrategy
+from openevolve.process_parallel import ProcessParallelController
+from openevolve.prompt.sampler import PromptSampler
+from openevolve.selection import IslandSelector
+from openevolve.utils.code_utils import extract_code_language
+from openevolve.utils.format_utils import format_improvement_safe, format_metrics_safe
+from openevolve.utils.logging_utils import LoggerPrefixFilter
+
+logger = logging.getLogger(__name__)
+
+
+class EvolutionFailedError(RuntimeError):
+    """Raised when every iteration of a run failed without producing a candidate
+    program, e.g. because the LLM endpoint is unreachable (issue #288)"""
+
+
+class OpenEvolve:
+    """
+    Main controller for OpenEvolve
+
+    Orchestrates the evolution process, coordinating between the prompt sampler,
+    LLM ensemble, evaluator, and program database.
+
+    Features:
+    - Tracks the absolute best program across evolution steps
+    - Ensures the best solution is not lost during the MAP-Elites process
+    - Always includes the best program in the selection process for inspiration
+    - Maintains detailed logs and metadata about improvements
+    """
+
+    def __init__(
+        self,
+        initial_program_path: str,
+        evaluation_file: str,
+        config: Config,
+        output_dir: Optional[str] = None,
+
+--- ext-openevolve/openevolve/evaluator.py (first 55 lines) ---
+"""
+Evaluation system for OpenEvolve
+"""
+
+import asyncio
+import functools
+import importlib.util
+import inspect
+import json
+import logging
+import math
+import os
+import subprocess
+import sys
+import tempfile
+import time
+import traceback
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional, Tuple, Union
+
+from openevolve.config import EvaluatorConfig
+from openevolve.database import ProgramDatabase
+from openevolve.evaluation_result import EvaluationResult
+from openevolve.llm.ensemble import LLMEnsemble
+from openevolve.prompt.sampler import PromptSampler
+from openevolve.utils.async_utils import TaskPool, run_in_executor
+from openevolve.utils.format_utils import format_metrics_safe
+
+logger = logging.getLogger(__name__)
+
+
+class Evaluator:
+    """
+    Evaluates programs and assigns scores
+
+    The evaluator is responsible for executing programs, measuring their performance,
+    and assigning scores based on the evaluation criteria.
+    """
+
+    def __init__(
+        self,
+        config: EvaluatorConfig,
+        evaluation_file: str,
+        llm_ensemble: Optional[LLMEnsemble] = None,
+        prompt_sampler: Optional[PromptSampler] = None,
+        database: Optional[ProgramDatabase] = None,
+        suffix: Optional[str] = ".py",
+    ):
+        self.config = config
+        self.evaluation_file = evaluation_file
+        self.program_suffix = suffix
+        self.llm_ensemble = llm_ensemble
+        self.prompt_sampler = prompt_sampler
+
+==================== ext-agent-laboratory ====================
+TOTAL FILES: 35
+KEY PATHS: .gitignore, LICENSE, README.md, agents.py, ai_lab_repo.py, app.py, common_imports.py, experiment_configs/MATH_agentlab.yaml, experiment_configs/MATH_agentrxiv.yaml, inference.py, media/AgentLab.png, media/AgentLabLogo.png, media/AgentLabWF.png, media/agentrxiv.png, mlesolver.py, papersolver.py, readme/README-arabic.md, readme/README-bengali.md, readme/README-chinese.md, readme/README-farsi.md, readme/README-filipino.md, readme/README-french.md, readme/README-hindi.md, readme/README-italian.md, readme/README-japanese.md, readme/README-korean.md, readme/README-portugues.md, readme/README-russian.md, readme/README-slovak.md, readme/README-spanish.md, readme/README-turkish.md, readme/README-vietnamese.md, requirements.txt, tools.py, utils.py
+
+--- ext-agent-laboratory/ai_lab_repo.py (first 55 lines) ---
+import PyPDF2
+import threading
+from app import *
+from agents import *
+from copy import copy
+from pathlib import Path
+from datetime import date
+from common_imports import *
+from mlesolver import MLESolver
+import argparse, pickle, yaml
+
+GLOBAL_AGENTRXIV = None
+DEFAULT_LLM_BACKBONE = "o3-mini"
+RESEARCH_DIR_PATH = "MATH_research_dir"
+
+os.environ["TOKENIZERS_PARALLELISM"] = "false"
+
+
+class LaboratoryWorkflow:
+    def __init__(self, research_topic, openai_api_key, max_steps=100, num_papers_lit_review=5, agent_model_backbone=f"{DEFAULT_LLM_BACKBONE}", notes=list(), human_in_loop_flag=None, compile_pdf=True, mlesolver_max_steps=3, papersolver_max_steps=5, paper_index=0, except_if_fail=False, parallelized=False, lab_dir=None, lab_index=0, agentRxiv=False, agentrxiv_papers=5):
+        """
+        Initialize laboratory workflow
+        @param research_topic: (str) description of research idea to explore
+        @param max_steps: (int) max number of steps for each phase, i.e. compute tolerance budget
+        @param num_papers_lit_review: (int) number of papers to include in the lit review
+        @param agent_model_backbone: (str or dict) model backbone to use for agents
+        @param notes: (list) notes for agent to follow during tasks
+        """
+        self.agentRxiv = agentRxiv
+        self.max_prev_papers = 10
+        self.parallelized = parallelized
+        self.notes = notes
+        self.lab_dir = lab_dir
+        self.lab_index = lab_index
+        self.max_steps = max_steps
+        self.compile_pdf = compile_pdf
+        self.paper_index = paper_index
+        self.openai_api_key = openai_api_key
+        self.except_if_fail = except_if_fail
+        self.research_topic = research_topic
+        self.model_backbone = agent_model_backbone
+        self.num_papers_lit_review = num_papers_lit_review
+
+        self.print_cost = True
+        self.review_override = True # should review be overridden?
+        self.review_ovrd_steps = 0 # review steps so far
+        self.arxiv_paper_exp_time = 3
+        self.reference_papers = list()
+
+        ##########################################
+        ####### COMPUTE BUDGET PARAMETERS ########
+        ##########################################
+        self.num_ref_papers = 1
+        self.review_total_steps = 0 # num steps to take if overridden
+        self.arxiv_num_summaries = 5
+
+--- ext-agent-laboratory/agents.py (first 55 lines) ---
+from utils import *
+from tools import *
+from inference import *
+import random, string
+
+
+def extract_json_between_markers(llm_output):
+    # Regular expression pattern to find JSON content between ```json and ```
+    json_pattern = r"```json(.*?)```"
+    matches = re.findall(json_pattern, llm_output, re.DOTALL)
+
+    if not matches:
+        # Fallback: Try to find any JSON-like content in the output
+        json_pattern = r"\{.*?\}"
+        matches = re.findall(json_pattern, llm_output, re.DOTALL)
+
+    for json_string in matches:
+        json_string = json_string.strip()
+        try:
+            parsed_json = json.loads(json_string)
+            return parsed_json
+        except json.JSONDecodeError:
+            # Attempt to fix common JSON issues
+            try:
+                # Remove invalid control characters
+                json_string_clean = re.sub(r"[\x00-\x1F\x7F]", "", json_string)
+                parsed_json = json.loads(json_string_clean)
+                return parsed_json
+            except json.JSONDecodeError:
+                continue  # Try next match
+
+    return None  # No valid JSON found
+
+
+
+def get_score(outlined_plan, latex, reward_model_llm, reviewer_type=None, attempts=3, openai_api_key=None):
+    e = str()
+    for _attempt in range(attempts):
+        try:
+            # todo: have a reward function here
+            # template inherited from the AI Scientist (good work on this prompt Sakana AI team :D)
+            template_instructions = """
+            Respond in the following format:
+
+            THOUGHT:
+            <THOUGHT>
+
+            REVIEW JSON:
+            ```json
+            <JSON>
+            ```
+
+            In <THOUGHT>, first briefly discuss your intuitions and reasoning for the evaluation.
+            Detail your high-level arguments, necessary choices and desired outcomes of the review.
+            Do not make generic comments here, but be specific to your current paper.
+
+--- ext-agent-laboratory/tools.py (first 55 lines) ---
+from utils import *
+
+import os
+import time
+import arxiv
+import io, sys
+import traceback
+import matplotlib
+import numpy as np
+import multiprocessing
+from pypdf import PdfReader
+from datasets import load_dataset
+from psutil._common import bytes2human
+from datasets import load_dataset_builder
+from semanticscholar import SemanticScholar
+from sklearn.metrics.pairwise import linear_kernel
+from sklearn.feature_extraction.text import TfidfVectorizer
+
+
+
+class HFDataSearch:
+    def __init__(self, like_thr=3, dwn_thr=50) -> None:
+        """
+        Class for finding relevant huggingface datasets
+        :param like_thr:
+        :param dwn_thr:
+        """
+        self.dwn_thr = dwn_thr
+        self.like_thr = like_thr
+        self.ds = load_dataset("nkasmanoff/huggingface-datasets")["train"]
+
+        # Initialize lists to collect filtered data
+        filtered_indices = []
+        filtered_descriptions = []
+        filtered_likes = []
+        filtered_downloads = []
+
+        # Iterate over the dataset and filter based on criteria
+        for idx, item in enumerate(self.ds):
+            # Get likes and downloads, handling None values
+            likes = int(item['likes']) if item['likes'] is not None else 0
+            downloads = int(item['downloads']) if item['downloads'] is not None else 0
+
+            # Check if likes and downloads meet the thresholds
+            if likes >= self.like_thr and downloads >= self.dwn_thr:
+                # Check if the description is a non-empty string
+                description = item['description']
+                if isinstance(description, str) and description.strip():
+                    # Collect the data
+                    filtered_indices.append(idx)
+                    filtered_descriptions.append(description)
+                    filtered_likes.append(likes)
+                    filtered_downloads.append(downloads)
+
+        # Check if any datasets meet all criteria
+
+==================== ext-autoresearchclaw ====================
+TOTAL FILES: 756
+KEY PATHS: .claude/skills/a-evolve/SKILL.md, .claude/skills/biology-biopython/SKILL.md, .claude/skills/chemistry-rdkit/SKILL.md, .claude/skills/hypothesis-formulation/SKILL.md, .claude/skills/literature-search/SKILL.md, .claude/skills/researchclaw/SKILL.md, .claude/skills/scientific-visualization/SKILL.md, .claude/skills/scientific-writing/SKILL.md, .claude/skills/statistical-reporting/SKILL.md, .gitignore, CONTRIBUTING.md, LICENSE, README.md, RESEARCHCLAW_AGENTS.md, RESEARCHCLAW_CLAUDE.md, config.researchclaw.example.yaml, docs/CHANGELOG_ANTHROPIC_ADAPTER.md, docs/CODE_REVIEW_2026-07-03.md, docs/DOMAIN_INTEGRATION_GUIDE.md, docs/HITL_GUIDE.md, docs/README_AR.md, docs/README_CN.md, docs/README_DE.md, docs/README_ES.md, docs/README_FR.md, docs/README_JA.md, docs/README_KO.md, docs/README_PT.md, docs/README_RU.md, docs/TESTER_GUIDE.md, docs/TESTER_GUIDE_CN.md, docs/TESTER_GUIDE_JA.md, docs/debate_engine.md, docs/examples/medical_observational_demo.md, docs/integration-guide.md, docs/showcase/SHOWCASE.md, docs/showcase/papers/paper_III_sir_seir_identifiability.pdf, docs/showcase/papers/paper_II_weak_iv_estimators.pdf, docs/showcase/papers/paper_IV_krylov_preconditioners.pdf, docs/showcase/papers/paper_I_random_matrix.pdf
+
+--- ext-autoresearchclaw/sentinel.sh (first 55 lines) ---
+#!/usr/bin/env bash
+# sentinel.sh — Watchdog for AutoResearchClaw pipeline process.
+#
+# Monitors the pipeline heartbeat file and auto-restarts on crash.
+# Inspired by Sibyl's sentinel watchdog design.
+#
+# Usage:
+#   ./sentinel.sh <run_dir> [--python <python_path>]
+#
+# The pipeline runner writes heartbeat.json after each stage. If the
+# heartbeat goes stale (>5 min) and the PID is dead, sentinel restarts.
+#
+# Configuration via environment:
+#   SENTINEL_CHECK_INTERVAL  — seconds between checks (default: 60)
+#   SENTINEL_STALE_THRESHOLD — seconds before heartbeat is stale (default: 300)
+#   SENTINEL_MAX_RETRIES     — max restart attempts (default: 5)
+#   SENTINEL_COOLDOWN        — seconds to wait after 3 consecutive failures (default: 360)
+
+set -euo pipefail
+
+# --- Arguments ---
+RUN_DIR="${1:?Usage: sentinel.sh <run_dir> [--python <path>]}"
+PYTHON_PATH="python"
+shift
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --python)
+            PYTHON_PATH="$2"
+            shift 2
+            ;;
+        *)
+            echo "Unknown argument: $1" >&2
+            exit 1
+            ;;
+    esac
+done
+
+# --- Configuration ---
+CHECK_INTERVAL="${SENTINEL_CHECK_INTERVAL:-60}"
+STALE_THRESHOLD="${SENTINEL_STALE_THRESHOLD:-300}"
+MAX_RETRIES="${SENTINEL_MAX_RETRIES:-5}"
+COOLDOWN="${SENTINEL_COOLDOWN:-360}"
+
+HEARTBEAT_FILE="${RUN_DIR}/heartbeat.json"
+RECOVERY_LOG="${RUN_DIR}/sentinel_recovery.log"
+FAILED_LOG="${RUN_DIR}/sentinel_failed.log"
+
+retry_count=0
+consecutive_failures=0
+
+log() {
+    local msg="[sentinel $(date '+%Y-%m-%dT%H:%M:%S')] $1"
+    echo "$msg"
+    echo "$msg" >> "$RECOVERY_LOG"
+}
+
+--- ext-autoresearchclaw/researchclaw/pipeline/__init__.py (first 1 lines) ---
+"""Pipeline core — 23-stage research pipeline."""
+
+--- ext-autoresearchclaw/researchclaw/pipeline/_domain.py (first 55 lines) ---
+"""Compatibility wrapper around the canonical domain profile detector.
+
+Historically the pipeline used a coarse keyword-based detector that returned
+``(domain_id, display_name, top_venues)`` tuples such as ``("ml", ...)``.
+The newer domain system in :mod:`researchclaw.domains.detector` is more
+expressive (for example ``ml_vision`` vs ``ml_tabular``) and should be treated
+as the source of truth.
+
+This module now exists only to preserve the legacy tuple API for older call
+sites while routing every decision through the newer detector.
+"""
+
+from __future__ import annotations
+
+from researchclaw.domains.detector import DomainProfile, detect_domain as _detect_profile
+
+_TOP_VENUES_BY_PARENT: dict[str, str] = {
+    "ml": "NeurIPS, ICML, ICLR",
+    "hep_ph": "JHEP, PRD, PRL, EPJC, Phys.Lett.B",
+    "physics": "Physical Review Letters, Nature Physics, JHEP",
+    "chemistry": "JACS, Nature Chemistry, Angewandte Chemie",
+    "economics": "AER, Econometrica, QJE, Review of Economic Studies",
+    "mathematics": "Annals of Mathematics, Inventiones Mathematicae, JAMS",
+    "engineering": "IEEE Transactions, ASME journals, AIAA",
+    "biology": "Nature, Science, Cell, PNAS",
+    "security": "IEEE S&P, USENIX Security, CCS",
+    "neuroscience": "Neuron, Nature Neuroscience, eLife",
+    "robotics": "ICRA, RSS, CoRL",
+    "generic": "ArXiv, workshop venues",
+}
+
+_DISPLAY_NAME_BY_PARENT: dict[str, str] = {
+    "ml": "machine learning",
+    "hep_ph": "high energy physics phenomenology",
+    "physics": "physics",
+    "chemistry": "chemistry",
+    "economics": "economics",
+    "mathematics": "mathematics",
+    "engineering": "engineering",
+    "biology": "biology",
+    "security": "security",
+    "neuroscience": "neuroscience",
+    "robotics": "robotics",
+    "generic": "generic research",
+}
+
+_COARSE_DOMAIN_ALIASES: tuple[tuple[str, str], ...] = (
+    ("ml_", "ml"),
+    ("hep_ph", "hep_ph"),   # exact prefix match before generic physics
+    ("physics_", "physics"),
+    ("chemistry_", "chemistry"),
+    ("biology_", "biology"),
+    ("economics_", "economics"),
+    ("mathematics_", "mathematics"),
+    ("security_", "security"),
+
+--- ext-autoresearchclaw/researchclaw/pipeline/_helpers.py (first 55 lines) ---
+"""Shared constants, data classes, and utility functions for the pipeline executor."""
+
+from __future__ import annotations
+
+import ast
+import json
+import logging
+import math
+import re
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from researchclaw.config import RCConfig
+from researchclaw.hardware import HardwareProfile, is_metric_name
+from researchclaw.llm.client import LLMClient
+from researchclaw.pipeline.stages import (
+    NEXT_STAGE,
+    Stage,
+    StageStatus,
+)
+from researchclaw.prompts import PromptManager
+
+logger = logging.getLogger(__name__)
+
+# ---------------------------------------------------------------------------
+# Data classes
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class StageResult:
+    """Outcome of executing a single stage."""
+
+    stage: Stage
+    status: StageStatus
+    artifacts: tuple[str, ...]
+    error: str | None = None
+    decision: str = "proceed"
+    evidence_refs: tuple[str, ...] = ()
+
+
+# ---------------------------------------------------------------------------
+# Constants
+# ---------------------------------------------------------------------------
+
+_SANDBOX_SAFE_PACKAGES = {
+    "numpy", "scipy", "torch", "sklearn", "matplotlib",
+    "pandas", "seaborn", "tqdm", "gymnasium", "gym",
+}
+
+_METACLAW_SKILLS_DIR = str(Path.home() / ".metaclaw" / "skills")
+
+--- ext-autoresearchclaw/prompts.default.yaml (first 55 lines) ---
+# =============================================================================
+# AutoResearchClaw — Default Prompt Templates
+# =============================================================================
+#
+# Copy this file, edit any prompt you want to customize, and point your config
+# to the copy:
+#
+#   prompts:
+#     custom_file: "my_prompts.yaml"
+#
+# Template variables use {var_name} syntax — see docs/integration-guide.md
+# for a list of available variables per stage.
+#
+# Stages without an entry here (experiment_run, citation_verify) do not call
+# the LLM and therefore have no prompts to customize.
+# =============================================================================
+
+blocks:
+  compute_budget: |
+    ## Compute Budget Constraint
+    - Total execution time limit: {time_budget_sec} seconds
+    - You MUST design experiments that complete within this budget
+    - Estimate: a simple numpy loop runs ~10M iterations/sec; a nested loop over
+      conditions runs proportionally slower
+    - SCALING RULES (mandatory):
+      - If total conditions > 100: reduce seeds to 3-5 (not 20)
+      - If total conditions > 500: reduce to 2-3 representative conditions per factor
+      - If time_budget < 300s: limit total optimization steps to ≤5,000 per run
+      - If time_budget < 120s: limit total optimization steps to ≤1,000 per run
+      - Always print intermediate results so partial data is captured on timeout
+    - MANDATORY: print a "TIME_ESTIMATE: Xs" line before the main loop,
+      estimating total runtime based on a small pilot (run 1 condition, extrapolate)
+    - MANDATORY: implement a time guard — check elapsed time periodically and
+      stop gracefully if approaching 80% of budget, saving all results collected so far
+
+  pkg_hint_sandbox: '
+
+    AVAILABLE PACKAGES (sandbox mode): Python stdlib, numpy, math, random, statistics, json.
+
+    Do NOT use: torch, tensorflow, jax, sklearn, pandas, scipy, matplotlib, or any deep learning framework.
+
+    Write the experiment using ONLY numpy and stdlib.
+
+    '
+  topic_constraint: '
+
+
+    === HARD TOPIC CONSTRAINT ===
+
+    The paper MUST be about: {topic}
+
+    PROHIBITED content (unless user explicitly specifies case-study mode):
+
+    - Do NOT treat environment setup, dependency installation, or infrastructure failures as a research contribution.
+
+
+==================== hillclimb ====================
+TOTAL FILES: 137
+KEY PATHS: .gitignore, QUEUE, README.md, SMOKE.md, config/training_plan.json, configs/t2_4b_nf4.yaml, configs/t2_climb.yaml, configs/t2_qwen3_4b_instruct_nf4.yaml, configs/t4_4b_nf4.yaml, configs/t4_climb.yaml, configs/t4_qwen3_4b_instruct_nf4.yaml, docker/exo-sandbox/Dockerfile, docs/dawe-plan.md, docs/eval-plan.md, docs/preflight-runbook.md, docs/replan-8gb.md, docs/scout-reuse.md, docs/smith-harness-deltas-2.md, docs/smith-harness-deltas.md, hc/__init__.py, hc/__main__.py, hc/activation_capture.py, hc/budget_peaks.py, hc/build_t2.py, hc/build_t4.py, hc/calibrate_run.py, hc/calibration.py, hc/check.py, hc/checkpoint.py, hc/cli.py, hc/dawe_sft.py, hc/docker_pytest.py, hc/doctor.py, hc/doctor_preflight.py, hc/dummy_agent.py, hc/envcache_build.py, hc/envcache_resolve.py, hc/errors.py, hc/exit_codes.py, hc/git_bytes.py
+
+--- hillclimb/hc/__init__.py (first 3 lines) ---
+"""Hill-climb eval harness (Phase 1)."""
+
+__version__ = "0.1.0"
+
+--- hillclimb/hc/__main__.py (first 4 lines) ---
+from hc.cli import main
+
+if __name__ == "__main__":
+    main()
+
+--- hillclimb/hc/activation_capture.py (first 45 lines) ---
+from __future__ import annotations
+
+import json
+import time
+from pathlib import Path
+
+
+def stub_capture(
+    run_dir: Path,
+    *,
+    harness: str = "dummy",
+    step: int,
+    policy_version: int,
+) -> dict:
+    """Phase-1 stub: records that capture hook fired (no GPU forward)."""
+    states_dir = run_dir / "states"
+    states_dir.mkdir(parents=True, exist_ok=True)
+    kind = "continue"
+    base = states_dir / f"{harness}__{kind}"
+    meta = {
+        "stub": True,
+        "label": "stubbed_gpu_readings",
+        "step": step,
+        "policy_version": policy_version,
+        "n_layers_saved": 1,
+        "d_model": 2560,
+        "states_shape": "[1, 1, 2560]",
+    }
+    (base.with_suffix(".meta.json")).write_text(json.dumps(meta, indent=2))
+    sidecar = base.with_name(f"{harness}__{kind}.jsonl")
+    row = {
+        "task_id": "dummy",
+        "seed": 0,
+        "turn": step,
+        "token_pos": 0,
+        "kind": kind,
+        "gold_next_token": 0,
+        "emitted_token": 0,
+        "checkpoint_sha256": "stub",
+        "harness_version": harness,
+        "stub": True,
+    }
+    with sidecar.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(row) + "\n")
+    return meta
+
+--- hillclimb/config/training_plan.json (first 42 lines) ---
+{
+  "source": "replan-8gb.md §8 item 8",
+  "hardware": "RTX 3080 Laptop 8GiB / 32GiB / i9-11900H",
+  "nights_gpu_h_per_night": 7.5,
+  "nights_total_without_h2": 35,
+  "nights_total_with_h2": 42,
+  "default_scope": "full_h2",
+  "gpu_hours_without_h2": 234,
+  "gpu_hours_with_h2": 276,
+  "throttle_factor": 1.43,
+  "disk_recommended_gb": 2048,
+  "suggested_order": [
+    "setup",
+    "dawe_reproduction",
+    "track4_climb",
+    "track4_final",
+    "maint_h1",
+    "track2_climb",
+    "track2_final",
+    "maint_h2"
+  ],
+  "phases": [
+    {"id": "setup", "gpu_h": 4, "nights": 1},
+    {"id": "dawe_reproduction", "gpu_h": 33.6, "nights": 5},
+    {"id": "track4_climb", "gpu_h": 53.3, "nights": 8},
+    {"id": "track4_final", "gpu_h": 17.6, "nights": 3},
+    {"id": "maint_h1", "gpu_h": 49, "nights": 7},
+    {"id": "track2_climb", "gpu_h": 60.0, "nights": 9},
+    {"id": "track2_final", "gpu_h": 9.2, "nights": 2},
+    {"id": "maint_h2", "gpu_h": 49, "nights": 7}
+  ],
+  "train_defaults": {
+    "t4": {"max_steps": 150, "ckpt_every": 1, "stop_at": "06:30", "resume": "auto"},
+    "t2": {"max_steps": 400, "ckpt_every": 5, "stop_at": "06:30", "resume": "auto"}
+  },
+  "cloud_runs": {
+    "C0": {"enabled": false, "requires_owner_yes": true},
+    "C1": {"enabled": false, "requires_owner_yes": true},
+    "C2": {"enabled": false, "requires_owner_yes": true},
+    "C2b": {"enabled": false, "requires_owner_yes": true}
+  }
+}
+
+==================== weft-loom ====================
+TOTAL FILES: 9741
+KEY PATHS: .gitattributes, .github/labeler.yml, .github/pull_request_template.md, .github/workflows/cbc-repro.yml, .github/workflows/lanes.yml, .github/workflows/siliconcordat-cut-bundle.yml, .github/workflows/test.yml, .gitignore, CONTRIBUTING.md, LICENSE, LICENSE-docs, MIGRATION.md, NOTICE, README.md, REVIEWING.md, archive/razi-cells-exp-2026-11/APPLE-SILICON-DISSIPATIVE-SWARM.md, archive/razi-cells-exp-2026-11/CONSULT-2026-11-10.md, archive/razi-cells-exp-2026-11/IDEAS.md, archive/razi-cells-exp-2026-11/README.md, archive/razi-cells-exp-2026-11/SHA256SUMS.txt, archive/razi-cells-exp-2026-11/START-HERE.md, archive/razi-cells-exp-2026-11/TESTS.md, archive/razi-cells-exp-2026-11/archive/HANDOFF-model-switch.md, archive/razi-cells-exp-2026-11/archive/IDEAS_pre_F9.md, archive/razi-cells-exp-2026-11/archive/IDEAS_pre_H.md, archive/razi-cells-exp-2026-11/archive/IDEAS_pre_I.md, archive/razi-cells-exp-2026-11/archive/IDEAS_pre_J.md, archive/razi-cells-exp-2026-11/archive/IDEAS_pre_K.md, archive/razi-cells-exp-2026-11/archive/IDEAS_pre_K10.md, archive/razi-cells-exp-2026-11/archive/IDEAS_pre_K16.md, archive/razi-cells-exp-2026-11/archive/IDEAS_pre_K17.md, archive/razi-cells-exp-2026-11/archive/IDEAS_pre_K5.md, archive/razi-cells-exp-2026-11/archive/IDEAS_pre_K7.md, archive/razi-cells-exp-2026-11/archive/IDEAS_pre_aimode.md, archive/razi-cells-exp-2026-11/archive/IDEAS_pre_datefix.md, archive/razi-cells-exp-2026-11/archive/IDEAS_pre_fibmod_correction.md, archive/razi-cells-exp-2026-11/archive/IDEAS_pre_l1.md, archive/razi-cells-exp-2026-11/archive/IDEAS_pre_l1result.md, archive/razi-cells-exp-2026-11/archive/IDEAS_pre_sp3result.md, archive/razi-cells-exp-2026-11/archive/START-HERE_pre_datefix.md
+
+--- weft-loom/experiments/README.md (first 65 lines) ---
+# Experiment records
+
+One folder per study. Each record states its question, how it was run, what came out and its limits. A record is
+evidence for what it measured and nothing more. This index is the place to start: it says what each record asks and
+how far it got, so you can tell a finished result from a pilot before you open it.
+
+## Status
+
+| Status | Meaning |
+|---|---|
+| `complete` | Ran as designed, results recorded, limits stated. |
+| `partial` | Some arms or stages ran. The record says which. |
+| `pilot` | Small run to test a method or a mechanism. It shows direction, not a law. |
+| `exploratory` | Not preregistered. Results are leads, labelled as such. |
+| `design` | A protocol, proposal or prototype. Nothing in it is a measured result. |
+| `withdrawn` | Kept for history. The record says why it no longer stands. |
+| `superseded` | Replaced by a later record, which it names. |
+
+The **Review** column says where the record stands with reviewers, in plain words. "Findings open" means a reviewer
+raised a problem with a claim, a number or a command that the record has not yet resolved. Read those findings,
+linked from the source pull request, before relying on the result. Where a reviewer finding disputes a record's own
+label (for example a preregistration committed after the run), the index uses the more conservative status and the
+Review column says why. Review states are as of 2026-11-14.
+
+**Identifiers.** The E-numbers come from more than one series (the program cards in
+[weft `docs/program/experiment-cards.md`](https://github.com/Moissanite-Labs/weft/blob/main/docs/program/experiment-cards.md),
+the razi-cells ledger and the plasmid-grafting series), so the same E-number can name different studies. The folder
+name is the identifier.
+
+## Index
+
+| Record | What it asks | Status | Review | Source |
+|---|---|---|---|---|
+| [E07/](E07/) | Razi-cells stem-cell micro-harnesses: how model choice and selection machinery affect self-improving coding agents, with a held-out audit of the archive. | `exploratory` | Reviewed in weft before the split. The fresh-seed rescore added from [weft#162](https://github.com/Moissanite-Labs/weft/issues/162) has findings open: its table matches the seed files, but three prose statements contradict them, and its before-and-after hashing claim has no recorded output. With the rescore's `heldout_audit.py`, `scripts/test_pr116_offline.py` passes 6 of 7 tests: it expects all nine run folders (a finding on [weft#162](https://github.com/Moissanite-Labs/weft/issues/162) that is still open). | weft, migrated; [weft#162](https://github.com/Moissanite-Labs/weft/issues/162) |
+| [razi-cells-laws-2026-11/](razi-cells-laws-2026-11/) | Which simple laws make a colony of isolated cells improve, show restraint and pass gains on (E11 to L1 of the razi-cells ledger). Guesses fixed in `TESTS.md` before data. | `exploratory` | Reviewed in weft before the split. | weft, migrated |
+| [colony-scrambled-price-2026-11-15/](colony-scrambled-price-2026-11-15/) | Control for the SP3 price law: with the displayed prices of the light and heavy models swapped and charges unchanged, do cells follow the numbers or the names at their first act? 3 arms, 4 runs each, preregistered. | `pilot` | Counts redone by a second agent session from a per-step extract of the logs. No human review yet. | this repo; follows #8 and #12 |
+| [apple-silicon-swarm-2026-11/](apple-silicon-swarm-2026-11/) | E14 (program series): an Apple Silicon micro-swarm with subspace updates and horizontal transfer, and the convergence arm from [weft#118](https://github.com/Moissanite-Labs/weft/issues/118). 10 seeds. | `complete` | Reviewed in weft before the split. | weft, migrated |
+| [e13-geodesic-shunting-plasmid-2026-11-12/](e13-geodesic-shunting-plasmid-2026-11-12/) | E13 (plasmid series): whether lateral shunting inhibition and geodesic retraction let a skill be spliced between independently trained 3-layer networks. 12 seeds. | `complete` | Reviewed in weft before the split. | weft, migrated |
+| [weft-v2-gemini-carbon-2026-11/](weft-v2-gemini-carbon-2026-11/) | An external design proposal with a C11 and Python conformance suite for three numerical repairs to the invariant gate, plus toy simulations. | `design` | Reviewed in weft before the split. The division-free gate with a 1e-9 floor added from [weft#179](https://github.com/Moissanite-Labs/weft/issues/179) is approved. | weft, migrated; [weft#179](https://github.com/Moissanite-Labs/weft/issues/179) |
+| [native-lineage-2026-11/](native-lineage-2026-11/) | Two update rules, each stepping toward its own target stream, offered to the live Python invariant gate: does held error fall, and how does switching the scored stream change what commits? 10 seeds. The match rate follows from the construction and does not test method selection. | `exploratory` | One finding open: the script docstring describes an earlier run's pattern. A rerun reproduces the committed results. The predictions, script and first results arrived in one commit and the exit checks were redefined after review, so the record makes no preregistration claim. | [weft#131](https://github.com/Moissanite-Labs/weft/issues/131) |
+| [graded-chemostat-e15-2026-11/](graded-chemostat-e15-2026-11/) | E15 (program series): a graded-difficulty chemostat with a spore-fraction sweep and zero-order step cooling, on the Mac swarm harness. | `complete` | Approved. Four of eight preregistered clauses held and four failed, as the record states. A second reviewer's earlier change request has not been re-reviewed. | [weft#134](https://github.com/Moissanite-Labs/weft/issues/134) |
+| [endogenous-cells-e16-2026-11/](endogenous-cells-e16-2026-11/) | E16 (program series): can recurrent Markov-blanket cells improve without external target supervision? Seeded run on Apple M1 Max. | `complete` | Findings open: verdicts are host-specific, as the record says; a second pinned Linux run disagrees with the committed Linux file on P3 and P4, and one sentence about a later re-check has no data behind it; the tension controller's direction (opposite to the library's) is not stated. | [weft#135](https://github.com/Moissanite-Labs/weft/issues/135) |
+| [openai-cells-blitz-2026-11-12/](openai-cells-blitz-2026-11-12/) | A battery of colony experiments on OpenAI models (a first blitz, then the E18 and E19 waves; about $30 actual spend), with ablations and a replication. Hypotheses are written in four registration files, and the misses are reported beside the wins. | `exploratory` | Approved. The record calls itself exploratory and says nothing in it is confirmatory. During the runs the selection tool did not keep the chosen winner, so its counts are reported selections, not retained wins, as the record states. Each registration file first appears in git in the same commit as the results it governs. A second reviewer's earlier change request has not been re-reviewed. | [weft#139](https://github.com/Moissanite-Labs/weft/issues/139) |
+| [no-language-colony-2026-11-12/](no-language-colony-2026-11-12/) | Can cells exchange and do work without human language? Four no-language variants (E1 to E4) in three stages. | `exploratory` | Approved. A second reviewer's earlier change request has not been re-reviewed. | [weft#140](https://github.com/Moissanite-Labs/weft/issues/140) |
+| [zero-lexicon-cells-2026-11-12/](zero-lexicon-cells-2026-11-12/) | E08: entities whose carrier is a matrix rather than a word, enforced at the serializer with an executable falsifier. | `exploratory` | Approved. The registered test H-E08-A was not met (p = 0.240) and is reported as such; a six-pair result is labelled post-hoc. A second reviewer's earlier change request has not been re-reviewed. | [weft#141](https://github.com/Moissanite-Labs/weft/issues/141) |
+| [micro-cell-2026-11-12/](micro-cell-2026-11-12/) | E09: does a larger organism (as run, a frozen 256x256 core and a plastic 512x256 periphery, about 200K weights), gated by the same invariant, learn past where the small E08 actor plateaus? | `exploratory` | Approved. Three of the six registered E09 clauses (H1 to H3) were falsified and are reported as misses; H4 held, H5 held for its cosine part only, and H6 was not run. All logs, including the E10 follow-up, come from the pre-fix instrument that leaked state between trials, as the record states. A second reviewer's earlier change request has not been re-reviewed. | [weft#143](https://github.com/Moissanite-Labs/weft/issues/143) |
+| [astra-family-teachers-2026-11-12/](astra-family-teachers-2026-11-12/) | Can a teacher model make persistent numerical edits to small policy cells that transfer to related siblings? Four studies, 96 archived responses. | `complete` | Approved. On Linux, calibration and phase four replay exactly; phases one to three and the geometry diagnostic do not. The record reports exact replay of those on the author's macOS run, which reviewers could not check. A second reviewer's earlier change request has not been re-reviewed. | [weft#146](https://github.com/Moissanite-Labs/weft/issues/146) |
+| [e10-statistical-causality-2026-11-12/](e10-statistical-causality-2026-11-12/) | E10: scaling micro-cells (Track A, 12 seeds) and purely statistical causal and KL entities (Track B). | `partial` | Findings open: Track A reproduces exactly; Track B is named in the title but has no code or output. | [weft#147](https://github.com/Moissanite-Labs/weft/issues/147) |
+| [weight-space-2026-11-12/](weight-space-2026-11-12/) | Can a strong teacher read a small model's raw weights and propose direct numerical edits? A toy flip, TinyStories probes and an NC1 suite. | `exploratory` | Findings open: the toy flip amounts to a label swap; the TinyStories claims have no committed output; preregistration verdicts are missing. | [weft#148](https://github.com/Moissanite-Labs/weft/issues/148) |
+| [e11-plasmid-transfer-breaking-through-2026-11/](e11-plasmid-transfer-breaking-through-2026-11/) | E11 (plasmid series): toy horizontal transfer of a skill between networks under a null-space gate; prereg-faithful rerun (logit 3, `N_j=256`). | `exploratory` | Findings open: primary plasmid bars not met (mixed 3/6); permuted sanity misses new-task 0.95 on all seeds; `frobenius_gate` is identical to `raw_coord` because the preregistered clip radius never binds. Independent rerun reproduced committed numbers. | [weft#149](https://github.com/Moissanite-Labs/weft/issues/149), [weft#201](https://github.com/Moissanite-Labs/weft/pull/201) |
+| [e11b-binding-frobenius-gate-2026-11/](e11b-binding-frobenius-gate-2026-11/) | E11b follow-up: sweep binding Frobenius clip as fraction f of donor delta norm on the prereg-faithful E11 harness (5 seeds). When clipping binds, does limiting R trade new-task accuracy for shifted and IID retention relative to full-norm raw_coord transfer? | `complete` | Not yet reviewed. Preregistration committed before results. The E11 recipient confound noted in the parent record still applies, as this record states. Toy MLP, five seeds, CPU NumPy only. | this repository; [#33](https://github.com/Moissanite-Labs/weft-loom/pull/33) |
+| [e11c-dawe-closed-form-edit-2026-11/](e11c-dawe-closed-form-edit-2026-11/) | E11c: a DAWE-style closed-form edit against the E11/E11b retention trade-off on the same toy. Bars: mean new-task accuracy of at least 0.80 over 5 seeds, and on every seed each of the 3 kept tasks drops no more than 0.10 on the IID probe. | `design` | Preregistration only. Nothing has run. | this repository; [#35](https://github.com/Moissanite-Labs/weft-loom/pull/35) |
+| [peer-flex-harness-review-2026-11-12/](peer-flex-harness-review-2026-11-12/) | An offline review of a supplied telemetry harness ([weft#111](https://github.com/Moissanite-Labs/weft/issues/111)): which failure classes it has, each with a reproduction. | `complete` | Approved. | [weft#151](https://github.com/Moissanite-Labs/weft/issues/151) |
+| [e11-ic-plasm-morphogenesis-2026-11-12/](e11-ic-plasm-morphogenesis-2026-11-12/) | E11 (morphogenesis): can 492-byte interaction-combinator graphs grow Plasm weight matrices at 64x64, 256x256 and 512x512? | `exploratory` | Findings open: the committed script does not compile; two results readouts disagree; invariants are asserted, not measured. | [weft#155](https://github.com/Moissanite-Labs/weft/issues/155) |
+| [e12-plasmid-nullspace-graft-2026-11-12/](e12-plasmid-nullspace-graft-2026-11-12/) | E12 (plasmid series): grafting combinator plasmids between colonies under a Jacobian null-space gate. Preregistered, 12 seeds. | `pilot` | Findings open: arms G1, G2 and C2 use the host's true permutation and the raw-copy control C1 does not, so the win over C1 may be oracle alignment, and the record does not say so; the invariant results claimed for H-E12-C are not emitted by the script. The numbers reproduce. The record marks all three hypotheses held; the index lists it as a pilot because of these findings. | [weft#159](https://github.com/Moissanite-Labs/weft/issues/159) |
+| [e13-transitive-plasmid-cascade-2026-11-12/](e13-transitive-plasmid-cascade-2026-11-12/) | E13 (plasmid series): three-cell transitive plasmid cascades under composed Jacobian gates. | `exploratory` | Findings open: the same oracle-alignment confound as E12; the "preregistration" was written after the run (it is marked "Executed & Verified" and was committed 55 seconds before the results); the table means do not reproduce from the committed script, though the p-values and win counts do. | [weft#174](https://github.com/Moissanite-Labs/weft/issues/174) |
+| [e14-soko-weft-colony-bridge-2026-11-12/](e14-soko-weft-colony-bridge-2026-11-12/) | E14 (soko bridge): a machine-checkable demonstration of four exact-frontier techniques ported from soko, assembling a six-skill toy organism, against three comparison regimes. 12 seeds. | `exploratory` | One finding open: the README checksum command fails on 4 of 5 files (the hashes themselves are right). The numbers reproduce. The record's own provenance note says the three comparison regimes were built to fail, p = 0.0004883 is not a sampling p-value, and its "Preregistered Confirmatory Bar" is not an external test; the preregistration and the results arrived in one commit. That note allows it to be quoted only as an engineering demonstration. | [weft#169](https://github.com/Moissanite-Labs/weft/issues/169) |
+| [e14_suite/](e14_suite/) | E14-Online: a preregistered adversarial drift audit with per-seed verification. | `partial` | Findings open: 2 of 10 hypotheses pass and 3 reverse, and the N1 zero-drift null gate fails (mean K1 minus F0 is +0.684 against a 0.50 bar), which the record does not yet state; the audit script imports modules that are not committed. | [weft#186](https://github.com/Moissanite-Labs/weft/issues/186) |
+| [proof-gated-cells-2026-11-13/](proof-gated-cells-2026-11-13/) | A cell environment where a state change commits only after a pinned Lean compiler checks a certificate. A mechanism prototype. | `pilot` | No substantive findings: the theorem and the replay check out. It was held in weft for process reasons (a replay dirtied the tree; scope). | [weft#156](https://github.com/Moissanite-Labs/weft/issues/156), [weft#160](https://github.com/Moissanite-Labs/weft/issues/160), [weft#161](https://github.com/Moissanite-Labs/weft/issues/161) |
+| [proof-gated-cells-e12-nullspace/](proof-gated-cells-e12-nullspace/) | A Lean 4 formalization of E12's symmetric null-space splice, with no `sorry`. | `complete` | Findings open: the proofs compile, but they use integer arithmetic and do not cover the float64 code the README connects them to: `matScale_preserves_nullspace` takes an integer scale, and the README's "zero non-constructive choice axioms" is contradicted by `Classical.choice` in the certificate. | [weft#166](https://github.com/Moissanite-Labs/weft/issues/166) |
+| [stem-cell-2026-11-13/](stem-cell-2026-11-13/) | Can a teacher model propose data-only descendants of a six-integer controller that persist over two generations? | `pilot` | No substantive findings: the record reproduces. The second quiet generation overfit validation, as the record states. It was held in weft for process reasons (archive size, stacking). | [weft#160](https://github.com/Moissanite-Labs/weft/issues/160), [weft#161](https://github.com/Moissanite-Labs/weft/issues/161) |
+| [verified-graft-2026-11-13/](verified-graft-2026-11-13/) | A design for verified functional grafts and routed capacity expansion. Registration only: no outcome is claimed. | `design` | No substantive findings. Regenerated fixtures are byte-identical. It was held in weft for process reasons (secret-scan false positives, scope), and its Loom-audit `reproduce.py` rewrites the committed `data/loom-audit/` files. | [weft#161](https://github.com/Moissanite-Labs/weft/issues/161) |
+| [weft-threads-2026-11-15/](weft-threads-2026-11-15/) | A team evaluation of nine Weft threads from first principles, then thread-pulling: splice hardening across distinct worlds, width and transformer scale steps, behavior-based graft admission against harmful packets, and colony replication readiness. | `exploratory` | Not yet reviewed. Author-machine runs on 2026-11-15 snapshots; probe scripts carry local absolute paths, as the record states. | This record; weft-loom issues 6 to 12 |
+| [gate-metric-calibration-2026-11-15/](gate-metric-calibration-2026-11-15/) | Which distance between two weight settings predicts behaviour change: the Frobenius distance the gate bounds, a first-order distance, or output change on probes? Two architectures, 12 hosts each, a proved bound, and predictions fixed before the run. The study [issue 7](https://github.com/Moissanite-Labs/weft-loom/issues/7) asks for. | `complete` | Not yet reviewed. The preregistration was pushed before the confirmatory runs. All fourteen predictions were confirmed on the MLP. On the transformer two of ten were not, as the record states. Run on one machine only. | this repository |
+| [weft-threads-recheck-2026-11-15/](weft-threads-recheck-2026-11-15/) | Do the results of the thread record `weft-threads-2026-11-15` and the open work around it hold when re-run with the controls they lack, and where does Weft then stand? Reruns of every probe, the admission rule on 48 new pairs, runtime and colony checks, controls on open pull requests, the transformer splice on 20 fresh seeds, and a count of 93 review findings. | `exploratory` | Not yet reviewed. Reruns were made by agent workers and part of them checked again by the lead, as the record lists. Its evaluation and its count of findings are one reader's judgement. | this repository |
+
+--- weft-loom/scripts/check_index.py (first 65 lines) ---
+#!/usr/bin/env python3
+"""Every record and every note is listed in its index, with a status.
+
+experiments/README.md must link each folder in experiments/, and notes/README.md
+must link each Markdown file in notes/ (supporting folders such as notes/assets/
+are not indexed). The index line that holds the link must carry one status from
+the vocabulary below, written in backticks, so a reader can tell a finished
+result from a pilot or an idea without opening the record.
+
+Exit status: 0 when every entry is indexed with a status, 1 otherwise.
+"""
+
+from __future__ import annotations
+
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+RECORD_STATUSES = frozenset(
+    {"complete", "partial", "pilot", "exploratory", "design", "withdrawn", "superseded"}
+)
+NOTE_STATUSES = frozenset({"idea", "proposal", "adopted", "superseded", "withdrawn"})
+
+LINK = re.compile(r"\]\(\s*(?:\./)?([^)#\s]+?)/?\s*(?:#[^)]*)?\)")
+STATUS = re.compile(r"`([a-z]+)`")
+
+
+def index_lines(index: Path) -> dict[str, str]:
+    """Map each relative link target in the index to the line that holds it."""
+    found: dict[str, str] = {}
+    if not index.is_file():
+        return found
+    for line in index.read_text(encoding="utf-8").splitlines():
+        for target in LINK.findall(line):
+            found.setdefault(target.rstrip("/"), line)
+    return found
+
+
+def check(entries: list[str], index: Path, statuses: frozenset[str]) -> list[str]:
+    problems = []
+    lines = index_lines(index)
+    rel = index.relative_to(ROOT) if index.is_relative_to(ROOT) else index
+    for name in entries:
+        line = lines.get(name)
+        if line is None:
+            problems.append(f"{rel}: no entry links {name}")
+            continue
+        if not set(STATUS.findall(line)) & statuses:
+            allowed = ", ".join(sorted(statuses))
+            problems.append(f"{rel}: the entry for {name} has no status (one of: {allowed})")
+    return problems
+
+
+def record_folders(root: Path = ROOT) -> list[str]:
+    base = root / "experiments"
+    if not base.is_dir():
+        return []
+    return sorted(p.name for p in base.iterdir() if p.is_dir() and not p.name.startswith((".", "__")))
+
+
+def note_files(root: Path = ROOT) -> list[str]:
+    base = root / "notes"
+    if not base.is_dir():
+
+--- weft-loom/CONTRIBUTING.md (first 57 lines) ---
+# Contributing to weft-loom
+
+weft-loom holds the research side of [ML Weft](https://github.com/Moissanite-Labs/weft): experiment records, audits,
+incident write-ups and design notes. Code that builds or runs the software goes to weft. How each kind of change is
+reviewed is in [REVIEWING.md](REVIEWING.md).
+
+## Where things go
+
+| You have | Put it in | Index |
+|---|---|---|
+| An experiment, study or pilot with results | `experiments/<folder>/` | a row in [experiments/README.md](experiments/README.md) |
+| A review of the codebase or its claims, with evidence | `audit/` | [audit/README.md](audit/README.md) |
+| An unplanned event worth keeping | `incidents/<folder>/` | the folder's README |
+| A design note, idea backlog or proposal | `notes/<name>.md` | a row in [notes/README.md](notes/README.md) |
+| Code for the runtime, the site or the papers | [weft](https://github.com/Moissanite-Labs/weft) | |
+
+Name a record folder `<short-name>-<yyyy-mm>` or `<short-name>-<yyyy-mm-dd>`. If it belongs to a numbered series,
+put the series and number in the README title, not only in the folder name: E-numbers repeat across series.
+
+## What a record needs
+
+A README at the top of the folder with:
+
+- **Question.** What the study asks, in one or two sentences.
+- **Status.** One of the statuses in [experiments/README.md](experiments/README.md).
+- **Preregistration.** A link to the plan written before the data, or the words "not preregistered".
+- **How to rerun.** The command, seeds, and the machine or container it ran on.
+- **Results.** The numbers, each traceable to a committed output file.
+- **Limits.** Sample size, what was not controlled, and what the result does not show.
+- **Disclosure.** Which parts were written or run with AI assistance.
+
+A null or negative result is a result. Record it the same way.
+
+## Raw data
+
+Commit the record, the scripts and the summarised results. For bulk raw output, the rule is:
+
+- **Up to 5 MB and 200 files per record:** commit it under the record's `data/` or `raw/` folder. For experiment
+  records, GitHub collapses raw output there in pull requests (see `.gitattributes`); Markdown and Python stay visible.
+- **Above that:** attach it to a GitHub release of this repository, or deposit it on Zenodo, and commit a manifest
+  with each file's name, size and SHA-256 so the record can be checked against it.
+- **Never:** patient or personal data, credentials, or API keys. Public literature values, synthetic data and CC0 or
+  permissive datasets only.
+
+Records migrated from weft before this rule keep their raw files as they were committed.
+
+## Design notes
+
+One Markdown file per note in `notes/`, with supporting files in `notes/assets/` or `notes/prototypes/`. Start with
+the question or proposal, say what exists today and what does not, and list open questions. Add a row to
+[notes/README.md](notes/README.md) with the status `idea` unless the team has adopted it.
+
+## Commits
+
+Keep the original author and date when you move work from elsewhere, and say where it came from. Nothing migrated is
+rewritten to look tidier. If a file has to change on the way in (for example a name that is not valid on every
+filesystem), say what changed and why in the commit and in the record.
+
+==================== ml-os ====================
+TOTAL FILES: 48
+KEY PATHS: .gitattributes, .github/workflows/ci.yml, .gitignore, LICENSE, README.md, bin/mlos, blueprints/ux582hs-rtx3080-8gb/compile-manifest.json, blueprints/ux582hs-rtx3080-8gb/display/90-mlos-igpu-touch.rules, blueprints/ux582hs-rtx3080-8gb/display/hyprland-dual-screen-igpu.conf, blueprints/ux582hs-rtx3080-8gb/display/mlos-dgpu-zero-vram-guard.sh, blueprints/ux582hs-rtx3080-8gb/display/mlos-display-env.conf, blueprints/ux582hs-rtx3080-8gb/mkosi/harden-image-modes.sh, blueprints/ux582hs-rtx3080-8gb/mkosi/mkosi.conf, blueprints/ux582hs-rtx3080-8gb/mkosi/mkosi.postinst, blueprints/ux582hs-rtx3080-8gb/recovery/mlos-recovery.sh, blueprints/ux582hs-rtx3080-8gb/sandbox/landlock-policy.json, blueprints/ux582hs-rtx3080-8gb/sandbox/mlos-sandbox-exec.sh, blueprints/ux582hs-rtx3080-8gb/sandbox/seccomp-tool-filter.json, blueprints/ux582hs-rtx3080-8gb/storage/fstab.mlos, blueprints/ux582hs-rtx3080-8gb/systemd/mlos-agents.slice, blueprints/ux582hs-rtx3080-8gb/systemd/mlos-compute.slice, blueprints/ux582hs-rtx3080-8gb/systemd/mlos-formal.slice, blueprints/ux582hs-rtx3080-8gb/systemd/mlos-infer.slice, blueprints/ux582hs-rtx3080-8gb/systemd/mlos-llama-server.service, blueprints/ux582hs-rtx3080-8gb/systemd/mlos-modeld.service, blueprints/ux582hs-rtx3080-8gb/systemd/mlos-recovery-checkpoint.service, blueprints/ux582hs-rtx3080-8gb/thermal/mlos-thermal-apply.sh, blueprints/ux582hs-rtx3080-8gb/thermal/thermal-profiles.json, blueprints/ux582hs-rtx3080-8gb/wsl2/.wslconfig.mlos, docs/ARCHITECTURE.md, docs/GEMINUS_NATIVE_HANDOFF.md, profiles/ux582hs-rtx3080-8gb.toml, profiles/vmtest-qemu-x86_64.toml, pyproject.toml, scripts/stage0-authorize-ssh-key.ps1, scripts/stage0-win11-wsl2-bootstrap.ps1, src/ml_os/__init__.py, src/ml_os/adapt.py, src/ml_os/cli.py, src/ml_os/compiler.py
+
+--- ml-os/README.md (first 55 lines) ---
+# ml-os
+
+`ml-os` is an adaptive operating system workbench for machine learning and formal verification researchers. It fits hardware-specific Linux configurations, GPU leases, memory slices, and provenance receipts around a locked safety core. Built at Moissanite Labs for dual-GPU laptops and dedicated compute hosts, starting with the ASUS ZenBook Pro Duo UX582HS (`8 GiB` RTX 3080 Laptop GPU, `32 GiB` RAM, Intel i9-11900H).
+
+## How the Three Rings Work
+
+`ml-os` separates security rules that never bend from hardware settings and researcher preferences:
+
+1. **Ring 0 (Locked Safety Core)**: Blocks `sudo` and privilege-escalation binaries, requires `bubblewrap` and Landlock tool sandboxes, locks discrete GPU desktop VRAM at `0 MiB`, and enforces atomic GPU mutual exclusion. Mounts `@models` read-only and pairs Btrfs `@` snapshots with Unified Kernel Image (UKI) single-reboot recovery while keeping bare-metal repartitioning locked off.
+2. **Ring 1 (Cross-OS Hardware Probe and Profile Compiler)**: `mlos probe` inspects Linux, Windows 11, and macOS hosts without writing to disk or inventing missing fields. `mlos compile` turns a validated `mlos-profile/v0.1` TOML file into pinned Arch Linux `mkosi` manifests, systemd cgroup v2 slices, Intel iGPU dual-screen configs, ASUS thermal guards, and WSL2 bootstrap files with zero byte drift.
+3. **Ring 2 (Safe User Adaptation)**: Researchers switch display modes (`headless-ssh`, `dual-screen-igpu`, `single-primary-igpu`), thermal profiles (`quiet-edit`, `sustained-train`, `benchmark-locked`), remote tunnels, and domain packs by proposing declarative TOML edits. `mlos adapt` rejects any edit that touches Ring 0 or weakens hardware caps before a single byte hits disk.
+
+## Repository Layout
+
+- `src/ml_os/adapt.py`: `mlos-profile/v0.1` parser, Ring 0 invariant validator, Ring 2 diff gate, and hash-chained adaptation ledger.
+- `src/ml_os/probe.py`: Read-only Linux, Windows 11, and macOS hardware probe plus pre-install inventory parser.
+- `src/ml_os/compiler.py`: Deterministic blueprint compiler and zero-drift directory verifier.
+- `src/ml_os/gpu_lease.py`: Cross-platform (`fcntl` / `msvcrt`) atomic GPU lock blocking concurrent training and serving jobs fail-closed, checking `0 MiB` lingering compute VRAM on exit.
+- `src/ml_os/stamp_run.py`: Zone A (CPU single-thread deterministic) and Zone B (CUDA deterministic + offline) run wrapper stamping receipts with profile SHA-256, CPU ISA, and start/end `nvidia-smi` telemetry, including NVML clock-throttling bitmask decoding and WDDM desktop VRAM alerts.
+- `profiles/`: Declarative hardware profiles (`ux582hs-rtx3080-8gb.toml` and `vmtest-qemu-x86_64.toml`).
+- `blueprints/ux582hs-rtx3080-8gb/`: Deterministically compiled `mkosi`, systemd, Wayland dual-screen, Btrfs, thermal, sandbox, and WSL2 artifacts.
+- `scripts/`: Stage 0 non-destructive Windows 11 and WSL2 CUDA `sm_86` + Lean `v4.35.0` bootstrap (`stage0-win11-wsl2-bootstrap.ps1`) and Windows OpenSSH key ACL helper (`stage0-authorize-ssh-key.ps1`).
+- `docs/`: Technical specification ([ARCHITECTURE.md](docs/ARCHITECTURE.md)) and native hardware takeover plan ([GEMINUS_NATIVE_HANDOFF.md](docs/GEMINUS_NATIVE_HANDOFF.md)).
+
+## Quickstart
+
+`ml-os` uses only the Python 3.11+ standard library at runtime. Run commands directly from a fresh checkout:
+
+```bash
+# Validate Ring 0 and Ring 2 invariants on the UX582HS profile
+python3 ./bin/mlos adapt --check --profile profiles/ux582hs-rtx3080-8gb.toml
+
+# Verify 0-byte drift between the UX582HS profile and checked-in blueprints
+python3 ./bin/mlos compile --profile profiles/ux582hs-rtx3080-8gb.toml \
+    --verify-dir blueprints/ux582hs-rtx3080-8gb
+
+# Run a read-only hardware probe on Linux, Windows 11, or macOS
+python3 ./bin/mlos probe --json
+
+# Run a command under an exclusive GPU lease and Zone B provenance stamper
+python3 ./bin/mlos gpu-lease --mode train -- \
+    python3 ./bin/mlos stamp-run --profile profiles/ux582hs-rtx3080-8gb.toml --zone B \
+    --output run-receipt.json -- python3 -c "print('experiment ok')"
+```
+
+On Windows 11 hosts before dual-boot Linux installation, inspect hardware, BitLocker, and WDDM VRAM overhead without touching partitions:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\stage0-win11-wsl2-bootstrap.ps1 -CheckOnly
+```
+
+## Running the Test Suite
+
+```bash
+python3 -O -B -W error -m pytest -v
+
+--- ml-os/src/ml_os/__init__.py (first 11 lines) ---
+"""Adaptive 3-ring machine learning and formal verification experimentation workbench OS."""
+
+from __future__ import annotations
+
+__version__ = "0.1.0"
+PROFILE_SCHEMA = "mlos-profile/v0.1"
+
+__all__ = [
+    "PROFILE_SCHEMA",
+    "__version__",
+]
+
+--- ml-os/src/ml_os/adapt.py (first 55 lines) ---
+"""Ring 0 safety core validator and Ring 2 safe adaptation engine (mlos-adapt)."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timezone
+import hashlib
+import json
+import os
+from pathlib import Path
+import tempfile
+import tomllib
+from typing import Any
+
+from ml_os import PROFILE_SCHEMA
+
+REQUIRED_LSMS: tuple[str, ...] = (
+    "landlock",
+    "lockdown",
+    "yama",
+    "integrity",
+    "apparmor",
+    "bpf",
+)
+
+REQUIRED_READONLY_MOUNTS: tuple[str, ...] = (
+    "/var/lib/mlos/models",
+    "/etc/mlos/canaries",
+    "/usr",
+)
+
+REQUIRED_BTRFS_SUBVOLUMES: tuple[str, ...] = (
+    "@",
+    "@snapshots",
+    "@models",
+    "@experiments",
+    "@ledger",
+)
+
+FORBIDDEN_PRIVILEGE_PACKAGES: frozenset[str] = frozenset(
+    {
+        "sudo",
+        "sudo-rs",
+        "opendoas",
+        "doas",
+        "polkit",
+        "pkexec",
+    }
+)
+
+ALLOWED_DISPLAY_MODES: frozenset[str] = frozenset(
+    {
+        "headless-ssh",
+        "dual-screen-igpu",
+        "single-primary-igpu",
+
+--- ml-os/src/ml_os/cli.py (first 55 lines) ---
+"""Command-line interface for Moissanite-Labs/ml-os (adapt, probe, compile, gpu-lease, stamp-run)."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+from pathlib import Path
+import sys
+from typing import Sequence
+
+from ml_os.adapt import (
+    AdaptationRejectedError,
+    ProfileValidationError,
+    apply_adaptation,
+    check_adaptation,
+    validate_profile,
+)
+from ml_os.compiler import compile_profile, verify_compiled_directory
+from ml_os.gpu_lease import (
+    ALLOWED_LEASE_MODES,
+    GpuLeaseError,
+    read_lease_status,
+    run_under_gpu_lease,
+)
+from ml_os.probe import probe_host
+from ml_os.stamp_run import StampAnomalyError, stamp_run
+
+
+def _default_lock_path() -> Path:
+    env_lock = os.environ.get("MLOS_GPU_LEASE_LOCK")
+    if env_lock:
+        return Path(env_lock)
+    if os.name == "nt":
+        base = Path(os.environ.get("TEMP", "."))
+        return base / "mlos-gpu.lease.lock"
+    run_dir = Path("/run/mlos")
+    if run_dir.is_dir() and os.access(run_dir, os.W_OK):
+        return run_dir / "gpu.lease.lock"
+    return Path("/tmp/mlos-gpu.lease.lock")
+
+
+def _strip_separator(cmd: list[str]) -> list[str]:
+    if cmd and cmd[0] == "--":
+        return cmd[1:]
+    return cmd
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="mlos",
+        description="Moissanite-Labs ml-os 3-ring safety validator, hardware probe, compiler, GPU lease, and stamper",
+    )
+    sub = parser.add_subparsers(dest="subcommand", required=True)
+
+
+--- ml-os/README.md (first 55 lines) ---
+# ml-os
+
+`ml-os` is an adaptive operating system workbench for machine learning and formal verification researchers. It fits hardware-specific Linux configurations, GPU leases, memory slices, and provenance receipts around a locked safety core. Built at Moissanite Labs for dual-GPU laptops and dedicated compute hosts, starting with the ASUS ZenBook Pro Duo UX582HS (`8 GiB` RTX 3080 Laptop GPU, `32 GiB` RAM, Intel i9-11900H).
+
+## How the Three Rings Work
+
+`ml-os` separates security rules that never bend from hardware settings and researcher preferences:
+
+1. **Ring 0 (Locked Safety Core)**: Blocks `sudo` and privilege-escalation binaries, requires `bubblewrap` and Landlock tool sandboxes, locks discrete GPU desktop VRAM at `0 MiB`, and enforces atomic GPU mutual exclusion. Mounts `@models` read-only and pairs Btrfs `@` snapshots with Unified Kernel Image (UKI) single-reboot recovery while keeping bare-metal repartitioning locked off.
+2. **Ring 1 (Cross-OS Hardware Probe and Profile Compiler)**: `mlos probe` inspects Linux, Windows 11, and macOS hosts without writing to disk or inventing missing fields. `mlos compile` turns a validated `mlos-profile/v0.1` TOML file into pinned Arch Linux `mkosi` manifests, systemd cgroup v2 slices, Intel iGPU dual-screen configs, ASUS thermal guards, and WSL2 bootstrap files with zero byte drift.
+3. **Ring 2 (Safe User Adaptation)**: Researchers switch display modes (`headless-ssh`, `dual-screen-igpu`, `single-primary-igpu`), thermal profiles (`quiet-edit`, `sustained-train`, `benchmark-locked`), remote tunnels, and domain packs by proposing declarative TOML edits. `mlos adapt` rejects any edit that touches Ring 0 or weakens hardware caps before a single byte hits disk.
+
+## Repository Layout
+
+- `src/ml_os/adapt.py`: `mlos-profile/v0.1` parser, Ring 0 invariant validator, Ring 2 diff gate, and hash-chained adaptation ledger.
+- `src/ml_os/probe.py`: Read-only Linux, Windows 11, and macOS hardware probe plus pre-install inventory parser.
+- `src/ml_os/compiler.py`: Deterministic blueprint compiler and zero-drift directory verifier.
+- `src/ml_os/gpu_lease.py`: Cross-platform (`fcntl` / `msvcrt`) atomic GPU lock blocking concurrent training and serving jobs fail-closed, checking `0 MiB` lingering compute VRAM on exit.
+- `src/ml_os/stamp_run.py`: Zone A (CPU single-thread deterministic) and Zone B (CUDA deterministic + offline) run wrapper stamping receipts with profile SHA-256, CPU ISA, and start/end `nvidia-smi` telemetry, including NVML clock-throttling bitmask decoding and WDDM desktop VRAM alerts.
+- `profiles/`: Declarative hardware profiles (`ux582hs-rtx3080-8gb.toml` and `vmtest-qemu-x86_64.toml`).
+- `blueprints/ux582hs-rtx3080-8gb/`: Deterministically compiled `mkosi`, systemd, Wayland dual-screen, Btrfs, thermal, sandbox, and WSL2 artifacts.
+- `scripts/`: Stage 0 non-destructive Windows 11 and WSL2 CUDA `sm_86` + Lean `v4.35.0` bootstrap (`stage0-win11-wsl2-bootstrap.ps1`) and Windows OpenSSH key ACL helper (`stage0-authorize-ssh-key.ps1`).
+- `docs/`: Technical specification ([ARCHITECTURE.md](docs/ARCHITECTURE.md)) and native hardware takeover plan ([GEMINUS_NATIVE_HANDOFF.md](docs/GEMINUS_NATIVE_HANDOFF.md)).
+
+## Quickstart
+
+`ml-os` uses only the Python 3.11+ standard library at runtime. Run commands directly from a fresh checkout:
+
+```bash
+# Validate Ring 0 and Ring 2 invariants on the UX582HS profile
+python3 ./bin/mlos adapt --check --profile profiles/ux582hs-rtx3080-8gb.toml
+
+# Verify 0-byte drift between the UX582HS profile and checked-in blueprints
+python3 ./bin/mlos compile --profile profiles/ux582hs-rtx3080-8gb.toml \
+    --verify-dir blueprints/ux582hs-rtx3080-8gb
+
+# Run a read-only hardware probe on Linux, Windows 11, or macOS
+python3 ./bin/mlos probe --json
+
+# Run a command under an exclusive GPU lease and Zone B provenance stamper
+python3 ./bin/mlos gpu-lease --mode train -- \
+    python3 ./bin/mlos stamp-run --profile profiles/ux582hs-rtx3080-8gb.toml --zone B \
+    --output run-receipt.json -- python3 -c "print('experiment ok')"
+```
+
+On Windows 11 hosts before dual-boot Linux installation, inspect hardware, BitLocker, and WDDM VRAM overhead without touching partitions:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\stage0-win11-wsl2-bootstrap.ps1 -CheckOnly
+```
+
+## Running the Test Suite
+
+```bash
+python3 -O -B -W error -m pytest -v
+
+--- ml-os/docs/ARCHITECTURE.md (first 43 lines) ---
+# ml-os v0.1 Architecture
+
+`ml-os` compiles a machine-specific experimentation operating system around a fixed Ring 0 safety core. It implements the adaptive workbench architecture tracked in [siliconcordat/warp issue 4](https://github.com/siliconcordat/warp/issues/4) against the measured ASUS ZenBook Pro Duo UX582HS baseline recorded on the [Moissanite-Labs/MDE issue tracker](https://github.com/Moissanite-Labs/MDE/issues).
+
+## 1. Concentric Ring Contract
+
+| Ring | Scope | Mutability | Enforcement Mechanism |
+| --- | --- | --- | --- |
+| **Ring 0** | Kernel LSM stack, zero `sudo`, mandatory `bubblewrap`/Landlock tool execution, `0 MiB` discrete GPU desktop VRAM, atomic GPU lease, read-only `@models`, Btrfs `@`/`@snapshots` + UKI rollback, bare-metal repartition lock | Immutable across all user adaptations | `mlos adapt` rejects any `[ring0_locked]` edit, privilege package, or dGPU display mode with exit code `1` and zero disk writes |
+| **Ring 1** | CPU/RAM/GPU/NVMe topology, pinned Arch Linux `mkosi` snapshot, systemd cgroup v2 slices, display connector bindings, ASUS thermal curves, Stage 0 WSL2 bridge | Recompiled deterministically from measured hardware profile | `mlos probe` captures read-only host facts (`None` when absent). `mlos compile` verifies `0`-byte drift via SHA-256 tree manifests |
+| **Ring 2** | Display mode (`headless-ssh`, `dual-screen-igpu`, `single-primary-igpu`), active thermal profile, power cap within hardware ceiling, remote tunnel, active domain packs | Safe declarative diffs under `[ring2_user]` | `mlos adapt --apply` validates invariants first, updates atomically via `fsync` + `replace`, and appends a hash-chained receipt |
+
+## 2. UX582HS Memory, VRAM, and Slice Topology
+
+The reference profile (`profiles/ux582hs-rtx3080-8gb.toml`) targets the 8-core / 16-thread Intel Core i9-11900H with `32 GiB` (`32,459 MiB`) host RAM, `8 GiB` compressed `zram` swap, and an `8 GiB` (`8,192 MiB`) NVIDIA RTX 3080 Laptop GPU (`sm_86`):
+
+- **`mlos-formal.slice`** (`MemoryHigh=16G`, `MemoryMax=22G`, `TasksMax=512`, `DevicePolicy=closed`): Isolates `leanprover/lean4:v4.35.0` builds and proof comparators so runaway elaboration is terminated cleanly before threatening SSH or kernel daemons, with zero access to `/dev/nvidia*` (`0 MiB` VRAM).
+- **`mlos-infer.slice`** (`MemoryMin=2G`, `MemoryHigh=12G`, `MemoryMax=16G`, `OOMScoreAdjust=-500`): Hosts loopback-only `llama-server` (`127.0.0.1:8080`, `--lora-init-without-apply`, `--slots`, `--no-cache-idle-slots`) behind `warp-modeld`.
+- **`mlos-compute.slice`** (`MemoryHigh=24G`, `MemoryMax=28G`): Runs serialized CPU `float64` `BetaEdit` null-space compilations (`max_parallel_large_svd_workers = 1` for `d_in >= 8192`) and CUDA harvesting jobs under `mlos gpu-lease`.
+- **`mlos-agents.slice`** (`MemoryHigh=8G`, `MemoryMax=12G`, `CPUQuota=600%`, `DevicePolicy=closed`): Bounds untrusted tool sandboxes running inside `mlos-sandbox-exec.sh` (`bubblewrap --unshare-net`).
+
+## 3. Dual-Screen (`ScreenPad Plus`) Hardware and UX Mechanics
+
+The ASUS ZenBook Pro Duo UX582HS pairs a primary 15.6-inch `3840x2160` OLED touchscreen (`eDP-1`) with a secondary tilted 14-inch `3840x1100` matte IPS `ScreenPad Plus` touchscreen (`DP-1`). Ignoring dual-panel quirks breaks either GPU memory isolation or local ergonomics. `ml-os` compiles five concrete safeguards into `blueprints/ux582hs-rtx3080-8gb/display/` and `thermal/`:
+
+1. **Zero-VRAM Intel iGPU Pinning**: `AQ_DRM_DEVICES` and `WLR_DRM_DEVICES` bind strictly to `/dev/dri/by-path/pci-0000:00:02.0-card` (`__NV_PRIME_RENDER_OFFLOAD=0`). Both `3840`-wide panels scan out from the Intel Tiger Lake iGPU so the RTX 3080 keeps `0 MiB` desktop VRAM. If `mlos-dgpu-zero-vram-guard.sh` observes `> 0 MiB` non-compute VRAM, it isolates `multi-user.target` (`headless-ssh` fallback) rather than surrendering CUDA pool capacity.
+2. **Seamless Vertical Stacking**: Both displays share a `3840`-pixel width (`1920` logical pixels at `scale = 2`). Placing `eDP-1` at `0x0` and `DP-1` directly beneath at `0x1080` preserves continuous vertical cursor travel with zero dead corners.
+3. **Per-Connector Touch and Stylus Binding**: Separate Wayland `device` blocks bind the upper and lower ELAN I2C touch digitizers to `eDP-1` and `DP-1` respectively. Without per-connector binding, a tap on `ScreenPad Plus` scales across the full `3260`-pixel virtual height and clicks the upper OLED panel instead.
+4. **Asymmetric OLED Burn-In vs Matte IPS Telemetry Split**: Multi-hour formal verification or training sweeps risk static burn-in on the primary `eDP-1` OLED. `ml-os` enforces `oled_idle_blank_sec = 180` on `eDP-1` while routing persistent low-brightness telemetry (`nvidia-smi` power/VRAM, `mlos gpu-lease` state, `mlos-formal.slice` pressure) to the matte IPS `ScreenPad Plus` (`screenpad_role = "ips-telemetry-strip"`), with independent `/sys/class/leds/asus::screenpad/brightness` sysfs control.
+5. **AAS Plus Hinge Intake and Lid-State Power Clamp**: Opening the UX582HS lid tilts `ScreenPad Plus` upward by 9.5 degrees to open the primary cooling intake above the CPU/GPU vapor chamber. Running `95 W` `sustained-train` or `benchmark-locked` with the lid closed chokes intake airflow and triggers thermal slowdown. `mlos-thermal-apply.sh` reads `/proc/acpi/button/lid/*/state` and automatically clamps closed-lid operation down to `quiet-edit` (`70 W`, `ScreenPad` LED `0`).
+
+## 4. Exclusive GPU Lease and Provenance Run Stamper
+
+- **`mlos gpu-lease`**: Uses non-blocking OS file locks (`fcntl.flock` on Linux/macOS, `msvcrt.locking` on Windows) paired with systemd `Conflicts=mlos-gpu-train.target`. Pre-entry checks reject dirty compute VRAM (`> 0 MiB`), and a `finally` exit gate raises `GpuVramLeakError` if any child process leaves `> 0 MiB` compute VRAM behind.
+- **`mlos stamp-run`**: Applies Zone A (`PYTHONHASHSEED=0`, single-thread BLAS) and Zone B (`CUBLAS_WORKSPACE_CONFIG=:4096:8`, `HF_HUB_OFFLINE=1`, `TORCH_USE_DETERMINISTIC_ALGORITHMS=1`) pins without clearing OS system variables.
+  * Receipts record `profile_sha256`, normalized `cpu_isa`, `git_head`, and start/end `nvidia-smi` CSV snapshots.
+  * The NVML `clocks_event_reasons.active` bitmask decoder separates benign `GpuIdle` (`0x1`) and `ApplicationsClocksSetting` (`0x2`) states from real thermal (`0x20`, `0x40`) and power/hardware (`0x4`, `0x8`, `0x80`) slowdowns, and flags any WDDM or desktop VRAM above `0 MiB`.
+
+## 5. What Is Not Verified Yet
+
+This v0.1 seed verifies Ring 0 validation, cross-OS probe logic, deterministic blueprint compilation (`22` artifacts, `0`-byte drift), cross-platform GPU lease locking, and NVML telemetry decoding across Linux, Windows, and macOS CI runners.
+
+Live execution on physical UX582HS hardware (`geminus`), QEMU/KVM `mkosi` boot gates, 15-minute `95 W` thermal sweeps, and bare-metal Btrfs/UKI dual-boot installation remain unexecuted pending native bring-up documented in [GEMINUS_NATIVE_HANDOFF.md](GEMINUS_NATIVE_HANDOFF.md).
+
+--- ml-os/docs/GEMINUS_NATIVE_HANDOFF.md (first 55 lines) ---
+# Native Development Handoff for `geminus` (UX582HS)
+
+This document specifies how agents running directly on `geminus` (ASUS ZenBook Pro Duo UX582HS, Windows 11 Pro Build 22621 + WSL2 / Linux dual-boot target) take over native hardware bring-up and ongoing `ml-os` development from inside the target machine.
+
+## Seed Baseline Ready Today
+
+`ml-os` v0.1 ships a zero-dependency Python 3.11+ control plane (`bin/mlos`), locked Ring 0 validator (`src/ml_os/adapt.py`), read-only cross-OS probe (`src/ml_os/probe.py`), deterministic blueprint compiler (`src/ml_os/compiler.py`), exclusive GPU lease (`src/ml_os/gpu_lease.py`), provenance run stamper (`src/ml_os/stamp_run.py`), compiled UX582HS blueprints (`blueprints/ux582hs-rtx3080-8gb/`), and Stage 0 Windows 11 PowerShell bootstrap helpers (`scripts/`).
+
+Every native phase below preserves two hard rules:
+1. Never resize partitions, format drives, or touch Windows boot sectors without explicit human owner checklist sign-off (`bare_metal_repartition_unlocked = false`).
+2. Scrub private hostnames, local account paths, and VPN or LAN IP addresses from every committed receipt before pushing.
+
+## Phase 1: Stage 0 Windows 11 Inventory and WSL2 CUDA `sm_86` Bring-Up (Zero Repartitioning)
+
+Run directly on `geminus` under Windows 11 + WSL2 so CUDA `sm_86` `llama-server`, Lean `v4.35.0`, and `mlos` provenance stamping work immediately:
+
+1. Capture the read-only Phase 0 hardware, BitLocker, Secure Boot, NVMe partition, and WDDM VRAM baseline:
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\scripts\stage0-win11-wsl2-bootstrap.ps1 `
+       -CheckOnly -ReceiptPath .\stage0-preflight.json
+   python .\bin\mlos probe --json
+   ```
+2. Measure Windows WDDM desktop VRAM overhead (`wddm_desktop_vram_mib`) on the `8,192 MiB` RTX 3080 Laptop GPU. Close background Windows graphics consumers so `Qwen3.5-4B` (`Q8_0` or `Q4_K_M`) plus 3 F16 LoRAs and `16k` KV cache stay strictly inside the `7.2 GiB` (`7,372 MiB`) `T-C5` VRAM ceiling.
+3. Apply the compiled WSL2 cap (`24 GiB` RAM, `16` threads, `8 GiB` swap) and bootstrap pinned `leanprover/lean4:v4.35.0` plus offline `sm_86` `llama-server` inside WSL2:
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\scripts\stage0-win11-wsl2-bootstrap.ps1 `
+       -WriteWslConfig -BootstrapWslToolchain
+   ```
+4. Inside WSL2, run `python3 -O -B -W error -m pytest -v` and stamp the live `T-C5` RTX 3080 inference benchmark using `mlos gpu-lease` and `mlos stamp-run --zone B`.
+
+## Phase 2: Unprivileged `mkosi` Build and QEMU/KVM Gate
+
+Before booting any custom Linux image on physical hardware, validate the compiled blueprints inside QEMU/KVM on `geminus` (WSL2 nested KVM or Linux host):
+
+1. Compile `profiles/vmtest-qemu-x86_64.toml` (`python3 ./bin/mlos compile --profile profiles/vmtest-qemu-x86_64.toml --out-dir build/vmtest`) and build the disk image unprivileged with `mkosi`.
+2. Boot under QEMU/KVM and verify four automated gates:
+   - Zero `sudo`/`doas`/`pkexec` binaries in the image, `root:root` plus `go-w` permissions across `/etc/mlos/canaries`, `/var/lib/mlos/models`, and `/usr/lib/systemd/system`, and active loopback-only `mlos-llama-server.service` + `mlos-modeld.service`.
+   - Mandatory `mlos-sandbox-exec.sh` (`bubblewrap --unshare-net`) blocking network egress, key reads, and read-only `@models` writes across 30 adversarial tool-execution trials.
+   - Two-reboot Btrfs `@` snapshot + archived UKI rollback (`mlos-recovery.sh checkpoint` -> root fault injection -> `stage-rollback` -> clean recovery) preserving `@models`, `@experiments`, `@ledger`, and `@workspace`.
+   - `mlos adapt --check` rejecting Ring 0 weakening diffs and applying valid Ring 2 edits cleanly.
+
+## Phase 3: Non-Destructive Live USB, Dual-Screen `ScreenPad Plus` UX, and Thermal Calibration
+
+Boot a read-only live USB on `geminus` (zero writes to the internal Samsung `MZVL21T0HCLR` 1 TB NVMe) to verify physical Linux drivers and tune UX582HS hardware parameters:
+
+1. Record exact Linux PCI addresses (`lspci -Dnns`), DRM connector names (`/sys/class/drm/card*-*/status`), ELAN touch input device names (`libinput list-devices`), `/sys/class/leds/asus::screenpad/brightness` range, and `/proc/acpi/button/lid/*/state` paths. Update `profiles/ux582hs-rtx3080-8gb.toml` and re-run `mlos compile` if any kernel device identifier differs from the pre-install baseline.
+2. Verify `hyprland-dual-screen-igpu.conf` drives both `eDP-1` (`3840x2160` OLED) and `ScreenPad Plus` (`3840x1100` matte IPS) purely on the Intel Tiger Lake iGPU while `mlos-dgpu-zero-vram-guard.sh` reports `dgpu_desktop_vram_mib=0` on the RTX 3080. Confirm upper and lower touch digitizers map strictly to their own panels and verify closed-lid AAS Plus clamping (`WARN_AAS_PLUS_LID_CLOSED_CLAMP` -> `70 W` `quiet-edit`).
+3. Run a 15-minute sustained GPU load with the lid open (`AAS Plus` intake active) under `sustained-train` (`95 W`) wrapped by `mlos stamp-run --strict-anomalies`. If `clocks_event_reasons` reports `SwThermalSlowdown` (`0x20`) or `HwThermalSlowdown` (`0x40`), lower `dgpu_power_cap_w` in `profiles/ux582hs-rtx3080-8gb.toml` to the highest throttle-free wattage and commit the measured CSV receipt.
+
+## Phase 4: Owner-Signed Dual-Boot Btrfs Bring-Up and Full Workbench Certification
+
+Only after Phase 2 and Phase 3 pass and the human owner signs off on the partition layout:
+
+1. Install `ml-os` onto the dedicated Btrfs partition alongside the untouched Windows 11 partition (`@`, `@var`, `@workspace`, `@ledger`, `@models` read-only, `@experiments`, `@snapshots`, plus `8 GiB` `zram`).
+2. Run the full L5 (`mde`), L4 (`exo`), L3 (`warp-modeld` CUDA live smoke), L2 (`weft` deterministic CPU `float64` + live `llama-server` LoRA), and `mlos-formal.slice` Lean `v4.35.0` verification suites under `mlos stamp-run`, then publish the signed readiness receipt.
+
+==================== heedle ====================
+TOTAL FILES: 48
+KEY PATHS: .github/pull_request_template.md, .github/workflows/ci.yml, .github/workflows/pages.yml, .gitignore, CHARTER.md, CITATION.cff, CODE_OF_CONDUCT.md, CONTRIBUTING.md, LICENSE, LICENSE-docs, NOTICE, README.md, REVIEWING.md, SECURITY.md, VENDORED.json, docs/hosts.md, docs/origins.md, docs/protocol.md, docs/roadmap.md, docs/theory.md, docs/vocabulary.md, drafts/sample-cloth.json, drafts/sample-text.json, heedle/__init__.py, heedle/__main__.py, heedle/core.py, heedle/draft.py, heedle/hosts.py, hosts/text-v1.corpus.txt, hosts/text-v1.json, tools/make_sample_drafts.mjs, tools/make_vectors.py, tools/train_text_host.py, vectors/cloth.json, vectors/text.json, vectors/weft-invariants.json, web/heedle.js, web/hosts/cloth.js, web/hosts/text.js, web/index.html
+
+--- heedle/README.md (first 55 lines) ---
+# Heedle
+
+*The layer where a person steers a model's change by hand, inside bounds that are checked.*
+
+A [Moissanite Labs](https://github.com/Moissanite-Labs) project, and part of [ML Weft](https://github.com/Moissanite-Labs/weft).
+
+![Status: early research](https://img.shields.io/badge/status-early%20research-orange)
+![Code: Apache-2.0](https://img.shields.io/badge/code-Apache--2.0-blue)
+![Docs: CC BY 4.0](https://img.shields.io/badge/docs-CC%20BY%204.0-lightgrey)
+
+---
+
+Weft's first design conversation described a loom in four layers. The third, the Heedle, is where a person and a model meet. A prototype in weft-loom built a first instrument for it. This repository builds the layer.
+
+Heedle is an instrument for one loop, made by hand and checked by a program:
+
+1. **Propose.** The instrument shows what a change would do before it is made.
+2. **Steer.** You set a named change and how far to take it, in units of behaviour.
+3. **Hold.** You mark what must not move.
+4. **Check.** The change commits only through a gate on the weights and a claim about behaviour that one input can refute.
+5. **Keep or discard.** A kept change joins a record that anyone can replay. A refuted one leaves the model where it was.
+
+It starts from three ideas:
+
+- **A knob is a claim with a handle.** Knobs are marked in units of behaviour. A named change comes with a number that says how much of the name the directions in use can carry, to first order. A committed change makes a claim, and the instrument looks for the one input that breaks it.
+- **A forecast never refuses.** The instrument predicts how close a change comes to its limits and asks for a more deliberate gesture the closer it gets. Only the gate refuses, and only a refuted claim undoes a change.
+- **Every session can be replayed.** A session is a hash-chained record. A separate program rebuilds every set of weights from it and re-checks every verdict.
+
+## Two looms
+
+| | Cloth | Text |
+|---|---|---|
+| The model | a point of the unit square to a colour | three characters to the next one |
+| Weights | 467 | 4,700 |
+| Where it came from | drawn from a seed | trained on this repository's own documents |
+| What you see | a cloth: every pixel is an input, and the picture samples the square | a line of text per change, and the model's guesses after its commonest contexts |
+| What a commit is checked on | a search of 9,600 points: a sampled reading | all 21,952 contexts: an exhaustive reading |
+
+Both are toys. The text model's whole domain can be read. The cloth's can be seen at the resolution of the screen and searched. See [what it is not](#what-it-is-not).
+
+## Quick start
+
+You need Python 3.12 or newer with NumPy, and Node 20 or newer. Nothing touches the network.
+
+```bash
+git clone https://github.com/Moissanite-Labs/heedle
+cd heedle
+python3 -m http.server 8000
+```
+
+Open <http://localhost:8000/web/>. Press a treadle, watch the drawdown change, and beat the change in. Switch looms at the top.
+
+Run what CI runs:
+
+```bash
+
+--- heedle/heedle/__init__.py (first 9 lines) ---
+"""Heedle: the layer where a person steers a model's change by hand, inside checked bounds.
+
+    heedle.core    the mathematics, for any host
+    heedle.hosts   the cloth host and the text host
+    heedle.draft   replaying a steering session without the instrument
+"""
+from . import core, hosts  # noqa: F401
+
+__version__ = "0.1.0"
+
+--- heedle/heedle/__main__.py (first 39 lines) ---
+"""Command line:
+
+    python3 -m heedle verify DRAFT.json     replay a draft and report every difference
+    python3 -m heedle hosts                 list the hosts and their baseline roots
+"""
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+from . import draft
+from .hosts import ClothHost, TextHost
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) == 3 and argv[1] == "verify":
+        doc = json.loads(Path(argv[2]).read_text(encoding="utf-8"))
+        problems = draft.replay(doc)
+        events = doc.get("events", [])
+        count = {k: sum(1 for e in events if e.get("kind") == k) for k in ("pick", "snap", "unpick")}
+        host = doc.get("host", {})
+        print(f"{host.get('kind')} draft, {len(events)} events: {count['pick']} picks, {count['snap']} snaps, {count['unpick']} unpicks")
+        for p in problems:
+            print("DIFFERS:", p)
+        if not problems:
+            print("every root, verdict and witness checks out")
+        return 1 if problems else 0
+    if len(argv) == 2 and argv[1] == "hosts":
+        for host in (ClothHost(7), TextHost()):
+            d = host.descriptor()
+            print(f"{d['kind']:8s} {host.shape.P:5d} weights  radius {host.radius}  tau {host.tau}  root {d['w0_root']}")
+        return 0
+    print(__doc__)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
+
+--- heedle/heedle/core.py (first 55 lines) ---
+"""Heedle core: the mathematics of steering a small model by hand, for any host.
+
+This is the reference. `web/heedle.js` mirrors it, and `vectors/` pins the two together.
+`docs/theory.md` gives the derivations and says which statements are proved and which are
+only tested; `docs/vocabulary.md` says what each weaving word names here.
+
+A *host* is a three-layer network
+
+    f(x, w) = W3 g(W2 g(W1 x + b1) + b2) + b3,        g = tanh  (slope at most 1),
+
+with a fixed way of turning its inputs into feature vectors x. It is the network of Theorem 1
+in weft-loom's calibration theory, so that theorem's proved bound applies to every host.
+Feature vectors are sparse: an encoded batch holds, per input, `nnz` feature indices and
+their values. A host may centre its outputs (subtract their mean), which a model that ends
+in a softmax does not notice.
+
+Nothing in this file knows what a host's inputs mean. `heedle/hosts.py` does.
+"""
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import math
+from dataclasses import dataclass
+from typing import Callable, Dict, Iterable, List, Optional, Sequence, Tuple
+
+import numpy as np
+
+TENSOR_NAMES = ["W1", "b1", "W2", "b2", "W3", "b3"]
+GAMMA = 1.0                       # largest slope of tanh
+CBC_DOMAIN = b"WEFT-CBC-V1:"      # the weight-root domain of committed-behaviour-change v1
+DOMAIN = b"HEEDLE-V1:"            # everything else hashed here
+
+# ---------------------------------------------------------------------------------------
+# Deterministic numbers: the same bits in Python and JavaScript
+# ---------------------------------------------------------------------------------------
+
+
+def mulberry32(seed: int) -> Callable[[], float]:
+    """The mulberry32 generator. Integer arithmetic only, so every draw is bit-identical in
+    JavaScript and Python. Returns a function giving a float in [0, 1)."""
+    state = [seed & 0xFFFFFFFF]
+
+    def imul(a: int, b: int) -> int:
+        return (a * b) & 0xFFFFFFFF
+
+    def draw() -> float:
+        state[0] = (state[0] + 0x6D2B79F5) & 0xFFFFFFFF
+        a = state[0]
+        t = imul(a ^ (a >> 15), 1 | a)
+        t = ((t + imul(t ^ (t >> 7), 61 | t)) & 0xFFFFFFFF) ^ t
+        return ((t ^ (t >> 14)) & 0xFFFFFFFF) / 4294967296.0
+
+    return draw
+
+==================== ethos ====================
+TOTAL FILES: 56
+KEY PATHS: .gitignore, CHANGELOG.md, CONTRIBUTING.md, LICENSE, MEP.md, NOTICE, README.md, SECURITY.md, SHA256SUMS, docs/proposal/2026-11-14-ethos-convergence.md, docs/research/2026-11-14-alphaedit-and-scwsp-raw.md, docs/research/2026-11-14-alphaedit-and-scwsp.md, docs/research/2026-11-14-compositor-prototype.md, docs/research/2026-11-14-marketplace-provenance-raw.md, docs/research/2026-11-14-marketplace-provenance.md, docs/research/2026-11-14-mcp-session-notes.md, docs/research/2026-11-14-mcp-session-raw.md, docs/research/2026-11-14-scwsp-brief.md, docs/research/2026-11-14-taste-marketplace-raw.md, docs/research/2026-11-14-taste-marketplace.md, docs/research/2026-11-14-w-mcp-sketch.md, docs/research/prototypes/2026-11-14-scwsp-brief-generator.py, docs/research/prototypes/2026-11-14-taste-compositor-fixcheck.py, docs/research/prototypes/2026-11-14-taste-compositor.py, mep/__init__.py, mep/__main__.py, mep/bundle.py, mep/ethos.py, mep/integrity.py, mep/revisions.py, mep/server.py, pyproject.toml, template/.gitignore, template/CHANGELOG.md, template/README.md, template/ethos.json, template/principles/ethos.md, template/principles/operating.md, template/principles/security.md, template/skills/README.md
+
+--- ethos/README.md (first 55 lines) ---
+# ethos
+
+Ethos is an evolution of context. MEP, the Model Ethos Protocol, is how an
+owner's ethos is served to whatever they work in: their principles, their
+practice, and the record of how those change over time.
+
+MCP serves context to the model. MEP serves the person to the harness.
+
+This repository is the public framework: the protocol, the reference server,
+the forkable template, and the preference record spec. Anyone can clone it,
+run their own ethos, and improve the protocol in the open.
+
+## What an ethos is
+
+Your agents already read files about you. Most of the time those files are
+stale, scattered and impossible to check. An ethos is the same content made
+honest:
+
+- **Authored.** You (or your team) write it. No model prose, no generated
+  values. Every entry is dated and attributed.
+- **Versioned.** Preferences are immutable revision records in a causal
+  graph. Corrections supersede, history is never rewritten, and rejections are
+  recorded, not erased.
+- **Checkable.** Every document is SHA-256 pinned end to end. Exports carry
+  a manifest. A file that fails its hash is unverified, never assumed good.
+- **Bounded.** Adaptation happens inside limits you can see and undo:
+  a proposal never applies until you approve it, contested preferences apply
+  nothing, and the learning switch persists.
+
+## Three parts, three parents
+
+| Part | From | What it contributes |
+| --- | --- | --- |
+| The corpus layout (`principles/`, `sops/`, `teams/`, `skills/`, `CHANGELOG.md`) | the Aska Digital corpus | The content model: dated, attributed, owned documents with change control |
+| The serving framework (`mep/`) | [ahrazzle/soko](https://github.com/ahrazzle/soko) | Stdlib-only Python MCP server, path confinement, SHA-256 integrity, honest failure behavior |
+| The adaptation philosophy | [weft-eido](https://github.com/Moissanite-Labs/weft-eido) | Bounded change. Respond to how the person actually works, inside limits they can see, check and undo. Condensation, not regeneration |
+| The preference records | this repository, `v0.1/` | The v0.1 revision schema and fixtures |
+
+## Use the template
+
+Click "Use this template" on GitHub, or copy `template/` out of this
+repository. Follow `template/README.md`. Your ethos is private by default;
+publishing it is your explicit act.
+
+```bash
+git clone <your-ethos>
+claude mcp add mep -- python3 -m mep --root /path/to/your-ethos serve
+```
+
+Or query it without any harness:
+
+```bash
+python3 -m mep --root /path/to/your-ethos status
+python3 -m mep --root /path/to/your-ethos context "reviewing a contract" --budget 4000
+```
+
+--- ethos/docs/research/prototypes/2026-11-14-scwsp-brief-generator.py (first 55 lines) ---
+# Reference-only capture. NOT MEP code, NOT executed. Captured 2026-11-14,
+# preserved verbatim apart from this banner. This generates a PDF the model
+# that asked for it cannot read; the HTML inside html_content is the report.
+# Provenance and full audit: docs/research/2026-11-14-scwsp-brief.md
+
+import os
+import weasyprint
+
+os.makedirs('generated', exist_ok=True)
+os.makedirs('temp', exist_ok=True)
+
+html_content = """<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<style>
+  @page {
+    size: letter portrait;
+    margin: 0.42in 0.48in;
+  }
+  body {
+    font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+    color: #1a1d24;
+    line-height: 1.32;
+    font-size: 8.6pt;
+    margin: 0;
+    padding: 0;
+  }
+  .header {
+    border-bottom: 2px solid #0f172a;
+    padding-bottom: 6px;
+    margin-bottom: 8px;
+  }
+  .title {
+    font-size: 14.5pt;
+    font-weight: 700;
+    color: #0f172a;
+    letter-spacing: -0.2px;
+    margin: 0 0 2px 0;
+  }
+  .subtitle {
+    font-size: 9pt;
+    color: #475569;
+    margin: 0;
+    font-weight: 500;
+  }
+  .meta-bar {
+    font-size: 7.6pt;
+    color: #64748b;
+    margin-top: 3px;
+  }
+  h2 {
+    font-size: 9.6pt;
+    font-weight: 700;
+    color: #0f172a;
+
+--- ethos/docs/research/prototypes/2026-11-14-taste-compositor-fixcheck.py (first 36 lines) ---
+# Honest variant of the bundled verification. The bundled run checks
+# ||K0 @ composite.delta_w||, which is not the invariant the construction
+# builds. The construction projects the INPUT side of the perturbation into
+# the orthogonal complement of the preserved keys, so the guarantee is
+# ||composite.delta_w @ K0.T||_F ~ 0 (no component of any preserved key
+# direction survives the woven edit). This script measures both.
+import numpy as np
+import sys
+sys.path.insert(0, ".")
+from importlib import import_module
+
+mod = import_module("2026-11-14-taste-compositor" if False else "taste_compositor_20261114") if False else None
+
+# Load the prototype by path since the filename is not a valid module name.
+import importlib.util
+spec = importlib.util.spec_from_file_location(
+    "taste_compositor", "docs/research/prototypes/2026-11-14-taste-compositor.py"
+)
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+
+rng = np.random.default_rng(42)
+d_model = 128
+K0 = rng.standard_normal((32, d_model))
+_, _, Vt_k0 = np.linalg.svd(K0, full_matrices=False)
+P_null = np.eye(d_model) - (Vt_k0.T @ Vt_k0)
+
+alice = mod.mint_taste_packet('alice_brutalism', 'pk_alice', rng.standard_normal((d_model, d_model)), P_null)
+bob = mod.mint_taste_packet('bob_lyrical', 'pk_bob', rng.standard_normal((d_model, d_model)), P_null)
+composite, shares = mod.weave_and_attribute(None, [(alice, 0.7), (bob, 0.4)], P_null)
+
+print(f"bundled check   ||K0 @ dW||   = {np.linalg.norm(K0 @ composite.delta_w):.3e}")
+print(f"correct check   ||dW @ K0.T|| = {np.linalg.norm(composite.delta_w @ K0.T):.3e}")
+print(f"mint leakage alice              = {np.linalg.norm(alice.delta_w @ K0.T):.3e}")
+print(f"mint leakage bob                = {np.linalg.norm(bob.delta_w @ K0.T):.3e}")
+print(f"shares                          = {shares}")
+
+--- ethos/docs/research/prototypes/2026-11-14-taste-compositor.py (first 55 lines) ---
+# Reference-only prototype. NOT MEP code, NOT shipped, NOT part of the
+# stdlib-only promise. Captured 2026-11-14 from the owner's session with
+# another assistant ("Gemini"). Preserved verbatim apart from a single
+# import-order fix. It targets the weight-space marketplace track, which is
+# parked in docs/research/2026-11-14-*.md. Do not import this from mep/.
+# Provenance: see docs/research/2026-11-14-compositor-prototype.md.
+
+import hashlib
+from dataclasses import dataclass, field
+import numpy as np
+
+
+@dataclass
+class TastePacket:
+  creator_id: str
+  public_key: str
+  U: np.ndarray  # (d_out, r) left singular vectors
+  S: np.ndarray  # (r,) singular values
+  V: np.ndarray  # (d_in, r) right singular vectors
+  watermark_eps: float = 1e-3
+  lineage: list = field(default_factory=list)
+
+  @property
+  def delta_w(self) -> np.ndarray:
+    """Reconstructs the dense perturbation matrix."""
+    return (self.U * self.S) @ self.V.T
+
+  @property
+  def packet_hash(self) -> str:
+    """Cryptographic commitment of the taste payload."""
+    h = hashlib.sha256()
+    h.update(self.creator_id.encode())
+    h.update(self.U.tobytes())
+    h.update(self.S.tobytes())
+    h.update(self.V.tobytes())
+    return h.hexdigest()[:16]
+
+
+def _derive_carrier_basis(
+    public_key: str, dim: int, rank: int, P_null: np.ndarray
+) -> np.ndarray:
+  """Generates a deterministic, orthonormal carrier basis strictly inside Null(K0)."""
+  seed = int.from_bytes(
+      hashlib.sha256(public_key.encode()).digest()[:8], 'big'
+  )
+  rng = np.random.default_rng(seed)
+  raw_carriers = rng.standard_normal((dim, rank))
+  # Project carriers into the safe null space so watermarks never leak into K0
+  safe_carriers = P_null @ raw_carriers
+  Q, _ = np.linalg.qr(safe_carriers)
+  return Q[:, :rank]
+
+
+def mint_taste_packet(
+    creator_id: str,
+
+==================== tokenpage ====================
+TOTAL FILES: 6
+KEY PATHS: .github/workflows/studies.yml, .zenodo.json, CHARTER.md, LICENSE, README.md, scripts/check_studies.sh
+
+--- tokenpage/README.md (first 29 lines) ---
+# tokenpage
+
+Tokenizer research for agent-to-agent traffic.
+
+A DOS code page was the table that mapped bytes to characters. A tokenizer is the modern version: the table that maps text to the tokens a model reads and bills for. This repo asks what that table should look like when most of the text is agents talking to agents.
+
+## Why
+
+[ABIOS](https://github.com/Moissanite-Labs/abios) compresses agent messages as far as today's tokenizers allow. Past that point the vocabulary is the bottleneck: dense symbols, ids and structured fields split into many tokens because the vocabulary was trained on human prose and code. We can't change the tokenizers of hosted models. We can change the tokenizers of open-weight models, measure the result, and publish evidence the labs can act on.
+
+## What lives here
+
+- Measurements of how current vocabularies (o200k, Llama, Qwen and others) tokenize agent traffic.
+- Experiments on open-weight models: reserved protocol tokens, merges tuned for structured data, session-adaptive vocabularies.
+- Reproducible benchmarks, with the model, tokenizer, date, accuracy, tokens, latency and cost of every run.
+- Proposals written for model labs, each backed by results from this repo.
+- Cross-language density: how much of the character savings of dense languages such as Chinese survives each tokenizer, and what would keep it.
+- A symbolic agent language, where one symbol is one common idea, with a harness translator to and from human language. Tested as a hypothesis.
+
+See [CHARTER.md](CHARTER.md) for scope, questions and success criteria.
+
+## Related
+
+- [abios](https://github.com/Moissanite-Labs/abios): the message protocol this work extends.
+- [nullmodem](https://github.com/Moissanite-Labs/nullmodem): agent communication below text, for models the harness controls.
+
+## License
+
+MIT
+
+==================== spliceware ====================
+TOTAL FILES: 68
+KEY PATHS: README.md, docs/01-polymerized-splicer-broker.md, docs/02-causal-cryptographic-determinism.md, docs/03-extiroh-wasm-substrate.md, docs/04-cellular-substrate-and-sacred-splicer.md, docs/05-adaptive-priors-and-lexicase-selection.md, docs/INDEX.md, docs/proposals/2026-11-lexicase-and-triangular-sum.md, mithrax-splicing-session/_raw/tab1/_raw/dom.html, mithrax-splicing-session/_raw/tab1/_raw/frames/frame_01.html, mithrax-splicing-session/_raw/tab1/_raw/frames/frame_02.html, mithrax-splicing-session/_raw/tab1/_raw/inventory.json, mithrax-splicing-session/_raw/tab1/_raw/page.mhtml, mithrax-splicing-session/_raw/tab2/_raw/dom.html, mithrax-splicing-session/_raw/tab2/_raw/frames/frame_01.html, mithrax-splicing-session/_raw/tab2/_raw/frames/frame_02.html, mithrax-splicing-session/_raw/tab2/_raw/frames/frame_03.html, mithrax-splicing-session/_raw/tab2/_raw/frames/frame_04.html, mithrax-splicing-session/_raw/tab2/_raw/inventory.json, mithrax-splicing-session/_raw/tab2/_raw/page.mhtml, mithrax-splicing-session/_raw/tab3/_raw/dom.html, mithrax-splicing-session/_raw/tab3/_raw/frames/frame_01.html, mithrax-splicing-session/_raw/tab3/_raw/frames/frame_02.html, mithrax-splicing-session/_raw/tab3/_raw/inventory.json, mithrax-splicing-session/_raw/tab3/_raw/page.mhtml, mithrax-splicing-session/code-01-extiroh-runtime-loop.rs, mithrax-splicing-session/code-02-zero-trust-execution-cell.txt, mithrax-splicing-session/code-03-unified-cell-arena.txt, mithrax-splicing-session/code-04-continuous-substrate-flow-complete.c, mithrax-splicing-session/code-04-continuous-substrate-flow-raw-elided.c, mithrax-splicing-session/code-05-mitosis-ab-tournament.txt, mithrax-splicing-session/code-06-mitosis-step-branch.c, mithrax-splicing-session/code-07-homologous-crossover-seam.txt, mithrax-splicing-session/code-08-sacred-splice.c, mithrax-splicing-session/code-09-genesis-substrate-raw-truncated.c, mithrax-splicing-session/code-10-genesis-substrate-complete.c, mithrax-splicing-session/code-11-ignite-evolutionary-peers-raw-inverted.txt, mithrax-splicing-session/code-12-ignite-evolutionary-peers.sh, mithrax-splicing-session/code-13-loop-call-adaptive-weights.c, mithrax-splicing-session/conversation.md
+
+--- spliceware/README.md (first 36 lines) ---
+# spliceware
+
+Explorations on new interface methods with code and software.
+
+This repository holds the raw capture of one discovery session (2026-11) and the materials extracted from it: a written synthesis, compilable C11 substrate generations, and a Rust/Wasm sketch. The exploration moved through five eras, from "agents that patch text" to a self-bootstrapping 1,088-byte evolutionary cell that gossips over UDP.
+
+## Layout
+
+- `mithrax-splicing-session/` — verbatim raw capture (PR #3, `7a1a27f`). Immutable evidentiary record: `_raw/` browser captures, the unified `conversation.md` (22 turns), extracted code blocks, and HTML/SVG tables.
+- `docs/` — era syntheses `01` through `05`, plus `INDEX.md` (master index, turn ledger, PR and branch provenance) and `proposals/`.
+- `substrates/c11/` — compilable C11 generations `v1_genesis` through `v4_unigenesis`. See `substrates/c11/CHANGELOG.md` for the lineage and alias reconciliation.
+- `substrates/extiroh/` — Rust/Wasm/Iroh/Loro sketch (`runtime_loop.rs`) and dependency notes.
+
+## Quickstart
+
+```sh
+make -C substrates/c11
+substrates/c11/run_peers.sh substrates/c11/v2_adaptive_loop 9001 9002
+```
+
+## Architecture in one paragraph
+
+An Eliksni-style "Splicer" agent edits through live structural and runtime graphs instead of text diffs: MCP brokers capabilities, LSP/Tree-sitter/CPG supply the structural view, DAP/OCI the sandbox, SCIP/SQLite the semantic index. Determinism comes from Merkle lineage and RFC 6979/DAEAD cryptography: people cannot predict what evolution invents, but every node replays the exact same trajectory. The design first materialized as the Extiroh Rust/Wasm organ triad, then collapsed to a single packed C11 `Cell` (RAM == WIRE == HASH) with fuel-metered execution, `0xFFFF` Mitosis A/B tournaments, homologous crossover constrained to Δsp == 0 seams, in-cell adaptive priors, and Triangular Sum lexicase anchor gating.
+
+## Reading order
+
+1. `docs/INDEX.md` — where everything is and where it came from
+2. `docs/01` … `docs/05` — the five eras
+3. `mithrax-splicing-session/conversation.md` — the primary source
+
+## Related repositories (Moissanite-Labs)
+
+- [MDE](https://github.com/Moissanite-Labs/MDE) — weight-space research; the anchor-gating design maps onto its open questions Q1-Q6.
+- [weft-loom](https://github.com/Moissanite-Labs/weft-loom) — experiments for ML Weft; substrates here are reference material for cell-arena experiments.
+- [nullmodem](https://github.com/Moissanite-Labs/nullmodem) — agent-to-agent communication; the UDP cell gossip design is a benchmark candidate.
+- [exo](https://github.com/Moissanite-Labs/exo), [synbios](https://github.com/Moissanite-Labs/synbios) — harness and forge; see their RFC issues for distilled patterns.
+
+--- spliceware/docs/01-polymerized-splicer-broker.md (first 22 lines) ---
+# Era I — Polymerized Splicer Broker
+
+Sources: [`conversation.md`](../mithrax-splicing-session/conversation.md) Turns 1-4, [`inline-element-01`](../mithrax-splicing-session/inline-element-01-mithrax-splicer-youtube-card.html) through [`05`](../mithrax-splicing-session/inline-element-05-visual-explanation-splicer-hub.jpg).
+
+## Core thesis
+
+Brute-force coding agents emit raw text patches over opaque files. The Eliksni "Splicer" agent interfaces directly with live structural, semantic, and runtime graphs instead, so edits land as surgical splices on a known structure rather than line-based guesses.
+
+## The 4-plane tech-agnostic stack
+
+1. **Capability and context plane.** Model Context Protocol (MCP) brokers tools and resources. The agent asks for capabilities; the broker decides what exists and what is allowed.
+2. **Syntactic and structural plane.** Language Server Protocol (LSP) plus Tree-sitter plus Code Property Graphs (CPG) give the agent an AST-valid view for surgical splicing, instead of regex or unified diffs.
+3. **Execution and sandbox plane.** Debug Adapter Protocol (DAP) plus OCI containers or microVMs give deterministic state inspection before and after a change.
+4. **Semantic index and provenance plane.** SCIP code intelligence plus an embedded SQLite graph store answer "what depends on this" and "where did this come from".
+
+## What this era established
+
+- The broker is tech-agnostic: the same four planes map onto any language or toolchain that exposes LSP/DAP-style adapters.
+- Patching is a degenerate case of splicing, kept only for text files with no structural view available.
+- Every plane has a failure mode the agent can see and report, rather than silently emitting a bad patch.
+
+Related: [Era II](02-causal-cryptographic-determinism.md) adds determinism and auditability to the broker model.
+
+--- spliceware/docs/02-causal-cryptographic-determinism.md (first 24 lines) ---
+# Era II — Causal and Cryptographic Determinism
+
+Sources: [`conversation.md`](../mithrax-splicing-session/conversation.md) Turns 5-9, [`inline-element-06`](../mithrax-splicing-session/inline-element-06-fluid-living-system-table.html) through [`09`](../mithrax-splicing-session/inline-element-09-merkle-crdt-wasm-fabric-table.html).
+
+## Core thesis
+
+Replace static build-deploy pipelines with a fluid, living substrate, while keeping every state transition auditable. The separation that makes this possible is human predictability versus causal determinism:
+
+- **Human predictability** asks whether a person can know in advance which code branch an evolutionary system will invent. The answer is no, and the design stops pretending otherwise.
+- **Causal determinism** says given identical parent lineage hashes and identical inputs, every node replays the exact bit-for-bit trajectory. This is the property the audit trail rests on.
+
+## The determinism stack
+
+- **Content addressing and history.** Merkle DAGs for immutable lineage, Merkle-CRDTs for causal partial order without a central consensus coordinator.
+- **Deterministic signatures and encryption.** RFC 6979 deterministic ECDSA and Ed25519 (the nonce derives from key plus message, so there is no RNG side channel), plus AES-SIV / deterministic AEAD so identical plaintexts deduplicate cleanly in storage and on the wire.
+- **Verifiable entropy and key hierarchies.** Verifiable Random Functions (VRFs) give provable tournament and mutation randomness; BIP-32 hierarchical deterministic derivation gives capability subkeys without exposing the root key.
+
+## What this era established
+
+- Evolution can be unpredictable to people and fully replayable by machines.
+- Every mutation carries its ancestry in its hash, so audit does not depend on logs that can be edited after the fact.
+- Randomness for tournaments and crossover comes from seeded, verifiable sources, not from wall-clock entropy.
+
+Related: [Era III](03-extiroh-wasm-substrate.md) builds the Wasm organ runtime, [Era IV](04-cellular-substrate-and-sacred-splicer.md) collapses the design to C11.
+
+--- spliceware/docs/03-extiroh-wasm-substrate.md (first 31 lines) ---
+# Era III — Extiroh, the Rust/Wasm Organ Triad
+
+Sources: [`conversation.md`](../mithrax-splicing-session/conversation.md) Turns 10-12, [`code-01-extiroh-runtime-loop.rs`](../mithrax-splicing-session/code-01-extiroh-runtime-loop.rs), [`inline-element-10`](../mithrax-splicing-session/inline-element-10-extiroh-organs-table.html), [`inline-element-11`](../mithrax-splicing-session/inline-element-11-wasm-synthesis-tiers-table.html). Sketch substrate and dependency notes: [`substrates/extiroh/`](../substrates/extiroh/).
+
+## Architecture ("Extiroh")
+
+Three components, each with one job:
+
+- **Extism (Wasmtime).** Sandboxed, hot-swappable Wasm organs (`run_hash()`, `splice_capability()`), keyed by BLAKE3 digest. An organ is a small compiled capability; dispatch routes a call to whichever hash the causal graph currently points at.
+- **Iroh.** Content-addressed QUIC P2P blob and ticket gossip for streaming compiled Wasm organs across nodes. Organs travel by hash, not by URL or release tag.
+- **Loro.** A replayable causal CRDT state tree. State forks are zero-copy, so a candidate organ can be evaluated against a fork before anything is committed.
+
+## Wasm synthesis latency tiers
+
+- **Tier 1.** Raw `wasm-encoder` or `wat`: sub-millisecond micro-mutations for tight evolutionary loops.
+- **Tier 2.** `extism-rust-pdk` or `rustc`: macro-organ compilation when an organ needs a real toolchain.
+
+## The 4 Laws of Physics (deterministic guardrails)
+
+1. **Strict fuel metering.** A bounded instruction budget halts infinite loops deterministically.
+2. **Linear memory ceilings.** Hard Wasm page caps with zero host-heap pointers.
+3. **Ambient zero-trust.** Zero syscalls, network, or filesystem unless explicitly wired through host functions.
+4. **Metabolic selection.** Candidate splices compete in shadow state forks; survivors must pass correctness and burn less fuel.
+
+## What this era established
+
+- Hot-swapping compiled capabilities is practical if every organ is hash-keyed and sandboxed.
+- Evaluation can be forked, scored, and discarded without touching the live state.
+- These same laws reappear in the C11 collapse as fuel metering, the 1,088-byte fixed cell, and the Mitosis tournament.
+
+Related: [Era IV](04-cellular-substrate-and-sacred-splicer.md).

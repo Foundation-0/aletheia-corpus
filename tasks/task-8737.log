@@ -1,0 +1,604 @@
+COPIED s34-r2-dsgo
+
+> build · deepseek-v4.1-flash
+I'll start by exploring the current directory to understand what we're working with.
+$ find . -maxdepth 3 -type f | head -100
+./mdl_rosen_similarity_oracle.py
+./mdl_rosen_similarity_audit.py
+./test_mdl_rosen_similarity_r5.py
+./MDL_ROSEN_SIMILARITY_REPORT.md
+./mdl_rosen_similarity_certificate.json
+$ pwd && ls -la
+[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s34-r2-dsgo
+total 192
+drwxr-xr-x 1 shahid shahid   314 Nov 23 12:26 .
+drwx------ 1 shahid shahid    22 Nov 23 12:38 ..
+-rw-r--r-- 1 shahid shahid 32792 Nov 23 12:26 mdl_rosen_similarity_audit.py
+-rw------- 1 shahid shahid 11522 Nov 23 12:26 mdl_rosen_similarity_certificate.json
+-rw-r--r-- 1 shahid shahid 62523 Nov 23 12:26 mdl_rosen_similarity_oracle.py
+-rw-r--r-- 1 shahid shahid 18810 Nov 23 12:36 MDL_ROSEN_SIMILARITY_REPORT.md
+-rw-r--r-- 1 shahid shahid 59697 Nov 23 12:29 test_mdl_rosen_similarity_r5.py
+> build · deepseek-v4.1-flash
+→ Read MDL_ROSEN_SIMILARITY_REPORT.md 
+> build · deepseek-v4.1-flash
+→ Read mdl_rosen_similarity_oracle.py 
+> build · deepseek-v4.1-flash
+→ Read mdl_rosen_similarity_oracle.py [offset=1110]
+> build · deepseek-v4.1-flash
+→ Read mdl_rosen_similarity_audit.py 
+> build · deepseek-v4.1-flash
+→ Read test_mdl_rosen_similarity_r5.py 
+> build · deepseek-v4.1-flash
+→ Read test_mdl_rosen_similarity_r5.py [offset=873]
+> build · deepseek-v4.1-flash
+→ Read mdl_rosen_similarity_certificate.json 
+> build · deepseek-v4.1-flash
+Now let me run the existing tests and inspect the certificate.
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s34-r2-dsgo && python3 --version && sha256sum mdl_rosen_similarity_certificate.json && python3 -c "
+import json,hashlib
+raw=open('mdl_rosen_similarity_certificate.json','rb').read()
+print('len',len(raw),'newline_end',raw.endswith(b'\n'))
+c=json.loads(raw)
+print('keys',sorted(c.keys()))
+print('cert_sha_field',c['certificate_sha256'])
+print('payload_sha_field',c['payload_sha256'])
+print('recomputed_file_sha',hashlib.sha256(raw).hexdigest())
+env={'schema_version':c['schema_version'],'track_id':c['track_id'],'payload_sha256':c['payload_sha256'],'payload':c['payload']}
+cb=(json.dumps(env,sort_keys=True,separators=(',',':'),ensure_ascii=True)+'\n').encode()
+print('recomputed_cert_sha',hashlib.sha256(cb).hexdigest())
+pb=(json.dumps(c['payload'],sort_keys=True,separators=(',',':'),ensure_ascii=True)+'\n').encode()
+print('recomputed_payload_sha',hashlib.sha256(pb).hexdigest())
+"
+Python 3.14.8
+ad03c2fb0977f8fae30849eb18e86b9050d03c4793cbb9e6295891d28b67d242  mdl_rosen_similarity_certificate.json
+len 11522 newline_end True
+keys ['certificate_sha256', 'payload', 'payload_sha256', 'schema_version', 'track_id']
+cert_sha_field c666b80121bfa727bd4ecc08eb316e04248bd1f9d28e4f1e316f0acee7e45b54
+payload_sha_field 43306270647192181d8eb378ce39cca08e7b9cc8ca8867e627ba2126b576afef
+recomputed_file_sha ad03c2fb0977f8fae30849eb18e86b9050d03c4793cbb9e6295891d28b67d242
+recomputed_cert_sha c666b80121bfa727bd4ecc08eb316e04248bd1f9d28e4f1e316f0acee7e45b54
+recomputed_payload_sha 43306270647192181d8eb378ce39cca08e7b9cc8ca8867e627ba2126b576afef
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s34-r2-dsgo && timeout 300 python3 test_mdl_rosen_similarity_r5.py -v 2>&1 | tail -40
+test_01_five_pillars_exact_math_and_certificate (__main__.TrackS34Tests.test_01_five_pillars_exact_math_and_certificate) ... ok
+test_02_oracle_guards_boundaries_sturm_dpi_and_cs20 (__main__.TrackS34Tests.test_02_oracle_guards_boundaries_sturm_dpi_and_cs20) ... ok
+test_03_zone_b_hardening_parsers_secondary_audit_and_cli (__main__.TrackS34Tests.test_03_zone_b_hardening_parsers_secondary_audit_and_cli) ... ok
+test_04_live_renameat2_and_hardlink_race_stress (__main__.TrackS34Tests.test_04_live_renameat2_and_hardlink_race_stress) ... ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 1.407s
+
+OK
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s34-r2-dsgo && python3 - <<'EOF'
+import ast, json, sys
+files=['mdl_rosen_similarity_oracle.py','mdl_rosen_similarity_audit.py','test_mdl_rosen_similarity_r5.py']
+for f in files:
+    src=open(f).read()
+    t=ast.parse(src)
+    floats=[n for n in ast.walk(t) if isinstance(n,ast.Constant) and isinstance(n.value,float)]
+    bare=[n for n in ast.walk(t) if isinstance(n,ast.Assert)]
+    floatcalls=[n for n in ast.walk(t) if isinstance(n,ast.Call) and isinstance(n.func,ast.Name) and n.func.id=='float']
+    print(f, 'float_literals',len(floats),'bare_assert',len(bare),'float()',len(floatcalls))
+# JSON AST float check
+c=json.load(open('mdl_rosen_similarity_certificate.json'))
+def walk(o):
+    if isinstance(o,float): yield o
+    elif isinstance(o,dict):
+        for v in o.values(): yield from walk(v)
+    elif isinstance(o,list):
+        for v in o: yield from walk(v)
+print('cert JSON floats:', len(list(walk(c))))
+EOF
+mdl_rosen_similarity_oracle.py float_literals 0 bare_assert 0 float() 0
+mdl_rosen_similarity_audit.py float_literals 0 bare_assert 0 float() 0
+test_mdl_rosen_similarity_r5.py float_literals 0 bare_assert 0 float() 0
+cert JSON floats: 0
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s34-r2-dsgo && for mode in "-I -B" "-I -O -B" "-I -B -W error" "-I -O -B -W error"; do python3 $mode mdl_rosen_similarity_audit.py > /tmp/par_zero.out 2>/tmp/par_zero.err; echo "zero[$mode] rc=$? sha=$(sha256sum /tmp/par_zero.out | cut -d' ' -f1) err=$(wc -c </tmp/par_zero.err)"; python3 $mode mdl_rosen_similarity_audit.py --standalone --json > /tmp/par_std.out 2>/tmp/par_std.err; echo "std[$mode] rc=$? sha=$(sha256sum /tmp/par_std.out | cut -d' ' -f1)"; done
+PYTHONHASHSEED=42 python3 -B mdl_rosen_similarity_audit.py > /tmp/par_h.out 2>/tmp/par_h.err; echo "zero[PH42 -B] rc=$? sha=$(sha256sum /tmp/par_h.out|cut -d' ' -f1)"
+PYTHONHASHSEED=42 python3 -B mdl_rosen_similarity_audit.py --standalone --json > /tmp/par_hs.out; echo "std[PH42 -B] sha=$(sha256sum /tmp/par_hs.out|cut -d' ' -f1)"
+for mode in "-I -B" "-I -O -B" "-I -B -W error" "-I -O -B -W error"; do python3 $mode mdl_rosen_similarity_audit.py --check mdl_rosen_similarity_certificate.json > /tmp/chk.out 2>/tmp/chk.err; echo "check[$mode] rc=$? sha=$(sha256sum /tmp/chk.out|cut -d' ' -f1) out=$(cat /tmp/chk.out)"; done
+PYTHONHASHSEED=42 python3 -B mdl_rosen_similarity_audit.py --check mdl_rosen_similarity_certificate.json > /tmp/chkh.out 2>&1; echo "check[PH42 -B] rc=$? sha=$(sha256sum /tmp/chkh.out|cut -d' ' -f1)"
+zero[-I -B] rc=0 sha=ad03c2fb0977f8fae30849eb18e86b9050d03c4793cbb9e6295891d28b67d242 err=0
+std[-I -B] rc=0 sha=ad03c2fb0977f8fae30849eb18e86b9050d03c4793cbb9e6295891d28b67d242
+zero[-I -O -B] rc=0 sha=ad03c2fb0977f8fae30849eb18e86b9050d03c4793cbb9e6295891d28b67d242 err=0
+std[-I -O -B] rc=0 sha=ad03c2fb0977f8fae30849eb18e86b9050d03c4793cbb9e6295891d28b67d242
+zero[-I -B -W error] rc=0 sha=ad03c2fb0977f8fae30849eb18e86b9050d03c4793cbb9e6295891d28b67d242 err=0
+std[-I -B -W error] rc=0 sha=ad03c2fb0977f8fae30849eb18e86b9050d03c4793cbb9e6295891d28b67d242
+zero[-I -O -B -W error] rc=0 sha=ad03c2fb0977f8fae30849eb18e86b9050d03c4793cbb9e6295891d28b67d242 err=0
+std[-I -O -B -W error] rc=0 sha=ad03c2fb0977f8fae30849eb18e86b9050d03c4793cbb9e6295891d28b67d242
+zero[PH42 -B] rc=0 sha=ad03c2fb0977f8fae30849eb18e86b9050d03c4793cbb9e6295891d28b67d242
+std[PH42 -B] sha=ad03c2fb0977f8fae30849eb18e86b9050d03c4793cbb9e6295891d28b67d242
+check[-I -B] rc=0 sha=b5a9488ca2abb84ef6c069e427f372794a5a9889e4e5eace70cd6a36c54cdb48 out={"certificate_sha256":"c666b80121bfa727bd4ecc08eb316e04248bd1f9d28e4f1e316f0acee7e45b54","payload_sha256":"43306270647192181d8eb378ce39cca08e7b9cc8ca8867e627ba2126b576afef","valid":true}
+check[-I -O -B] rc=0 sha=b5a9488ca2abb84ef6c069e427f372794a5a9889e4e5eace70cd6a36c54cdb48 out={"certificate_sha256":"c666b80121bfa727bd4ecc08eb316e04248bd1f9d28e4f1e316f0acee7e45b54","payload_sha256":"43306270647192181d8eb378ce39cca08e7b9cc8ca8867e627ba2126b576afef","valid":true}
+check[-I -B -W error] rc=0 sha=b5a9488ca2abb84ef6c069e427f372794a5a9889e4e5eace70cd6a36c54cdb48 out={"certificate_sha256":"c666b80121bfa727bd4ecc08eb316e04248bd1f9d28e4f1e316f0acee7e45b54","payload_sha256":"43306270647192181d8eb378ce39cca08e7b9cc8ca8867e627ba2126b576afef","valid":true}
+check[-I -O -B -W error] rc=0 sha=b5a9488ca2abb84ef6c069e427f372794a5a9889e4e5eace70cd6a36c54cdb48 out={"certificate_sha256":"c666b80121bfa727bd4ecc08eb316e04248bd1f9d28e4f1e316f0acee7e45b54","payload_sha256":"43306270647192181d8eb378ce39cca08e7b9cc8ca8867e627ba2126b576afef","valid":true}
+check[PH42 -B] rc=0 sha=b5a9488ca2abb84ef6c069e427f372794a5a9889e4e5eace70cd6a36c54cdb48
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s34-r2-dsgo && find . -maxdepth 2 -name '__pycache__' -o -maxdepth 2 -name '*.pyc' | head; ls -la
+./__pycache__
+./__pycache__/mdl_rosen_similarity_audit.cpython-314.pyc
+./__pycache__/mdl_rosen_similarity_oracle.cpython-314.pyc
+total 192
+drwxr-xr-x 1 shahid shahid   336 Nov 23 12:38 .
+drwx------ 1 shahid shahid    22 Nov 23 12:41 ..
+-rw-r--r-- 1 shahid shahid 32792 Nov 23 12:26 mdl_rosen_similarity_audit.py
+-rw------- 1 shahid shahid 11522 Nov 23 12:26 mdl_rosen_similarity_certificate.json
+-rw-r--r-- 1 shahid shahid 62523 Nov 23 12:26 mdl_rosen_similarity_oracle.py
+-rw-r--r-- 1 shahid shahid 18810 Nov 23 12:36 MDL_ROSEN_SIMILARITY_REPORT.md
+drwxr-xr-x 1 shahid shahid   170 Nov 23 12:38 __pycache__
+-rw-r--r-- 1 shahid shahid 59697 Nov 23 12:29 test_mdl_rosen_similarity_r5.py
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s34-r2-dsgo && grep -nE 'shahid|/home/|/Users/|aletheia-snaps' mdl_rosen_similarity_oracle.py mdl_rosen_similarity_audit.py test_mdl_rosen_similarity_r5.py MDL_ROSEN_SIMILARITY_REPORT.md mdl_rosen_similarity_certificate.json | head -20; echo "---isdigit/random/time---"; grep -nE '\.isdigit\(|import random|random\.|time\.|numpy|scipy' mdl_rosen_similarity_oracle.py mdl_rosen_similarity_audit.py test_mdl_rosen_similarity_r5.py | head -20; echo "---same-UID wording---"; grep -n 'same-UID' MDL_ROSEN_SIMILARITY_REPORT.md
+---isdigit/random/time---
+mdl_rosen_similarity_audit.py:18:    rational parsers (zero .isdigit(), zero bare ValueError)
+mdl_rosen_similarity_audit.py:287:    """Strict ASCII-only 0-9 signed integer parser (zero .isdigit(), zero bare ValueError)."""
+---same-UID wording---
+113:- **Verification Semantics & Honest Threat Model:** `mdl_rosen_similarity_audit.py --check <path>` performs atomic per-component `dir_fd` `openat` regular-file reading (including atomic `dir_fd` `O_DIRECTORY | O_NOFOLLOW` traversal of `PWD`, `ELOOP`/`ENOTDIR` handling, leaf `O_NOFOLLOW | O_NONBLOCK`, `fstat S_ISREG`, and streaming 64 KiB capped `os.read` with `max_bytes <= 64 MiB`), strict zero-float / zero-BOM / zero-CRLF / zero-surrogate / ASCII-only-digit JSON parsing (rejecting `"-0"` and leading zeros), strict `_validate_json_tree` enforcement inside `canonical_json_bytes` (rejecting `10**4300`, floats/`NaN`, and cyclic graphs without `ValueError`/`RecursionError`), strict 64-char lowercase hex check before `hmac.compare_digest`, self-consistent SHA-256 + schema-safe exact-int `secondary_audit_payload` (enforced even under `verify_certificate_dict(..., full_replay=False)`), plus **deterministic full pure-$\mathbb{Q}$ replay** (`full_replay=True` default). Note honestly that `--check` shares parsers and replay primitives with `mdl_rosen_similarity_oracle.py`; zero-shared-code re-derivation is reserved for independent external verifiers. Atomic writes validate `type(payload) is bytes` before touching disk, check `dir_fd` `lstat` (`SYMLINK_FORBIDDEN`, `NOT_A_REGULAR_FILE`, `HARDLINK_FORBIDDEN` for `st_nlink > 1`), create an exclusive `0o600` temp file with thread-locked CSPRNG name `secrets.token_hex(8)` (`O_CREAT | O_EXCL | O_NOFOLLOW | O_NONBLOCK`), call `os.fsync(tmp_fd)`, re-verify `os.fstat(tmp_fd).st_nlink == 1` before `os.replace(..., src_dir_fd=dfd, dst_dir_fd=dfd)`, and call `os.fsync(dfd)` (protecting against cross-user snooping and temp link tampering under the standard POSIX same-UID directory-write threat boundary).
+> build · deepseek-v4.1-flash
+Now I'll write the independent zero-shared-code verifier.
+← Write /tmp/opencode/verify_s34_r2_ds.py
+Created file successfully: /tmp/opencode/verify_s34_r2_ds.py
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode && timeout 600 python3 verify_s34_r2_ds.py 2>&1 | tail -80
+Traceback (most recent call last):
+  File "/tmp/opencode/verify_s34_r2_ds.py", line 771, in <module>
+    ff["payload_sha256"] = hashlib.sha256(audit.canonical_json_bytes(ff["payload"])).hexdigest()
+                                          ~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^
+  File "[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s34-r2-dsgo/mdl_rosen_similarity_audit.py", line 397, in canonical_json_bytes
+    _validate_json_tree(obj, "canonical_json")
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+  File "[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s34-r2-dsgo/mdl_rosen_similarity_audit.py", line 369, in _validate_json_tree
+    raise oracle.MdlRosenError("INVALID_JSON_VALUE", f"{label}: unsupported type {t.__name__}")
+mdl_rosen_similarity_oracle.MdlRosenError: [INVALID_JSON_VALUE] canonical_json: unsupported type float
+> build · deepseek-v4.1-flash
+← Edit /tmp/opencode/verify_s34_r2_ds.py
+Index: /tmp/opencode/verify_s34_r2_ds.py
+===================================================================
+--- /tmp/opencode/verify_s34_r2_ds.py
++++ /tmp/opencode/verify_s34_r2_ds.py
+@@ -764,17 +764,20 @@
+           "payload_sha256": mk["payload_sha256"], "payload": mk["payload"]}
+ mk["certificate_sha256"] = hashlib.sha256(audit.canonical_json_bytes(mk_env)).hexdigest()
+ expect_code(TAG, "missing schema key fails full_replay=False",
+             lambda: audit.verify_certificate_dict(mk, full_replay=False), "SECONDARY_AUDIT_SCHEMA_ERROR")
+-# float-for-int in re-signed cert under full_replay=False
++# float-for-int in a certificate under full_replay=False.  The tree validator
++# rejects the float even before the secondary audit (also fail-closed); sign
++# with a raw JSON dump because canonical_json_bytes itself refuses floats.
+ ff = copy.deepcopy(CERT)
+ ff["payload"]["pillar4_mdl_blindness_misfolding"]["control_queries_identical"] = float(json.loads("12.0"))
+-ff["payload_sha256"] = hashlib.sha256(audit.canonical_json_bytes(ff["payload"])).hexdigest()
++raw = lambda o: (json.dumps(o, sort_keys=True, separators=(",", ":"), ensure_ascii=True) + "\n").encode()
++ff["payload_sha256"] = hashlib.sha256(raw(ff["payload"])).hexdigest()
+ ff_env = {"schema_version": ff["schema_version"], "track_id": ff["track_id"],
+           "payload_sha256": ff["payload_sha256"], "payload": ff["payload"]}
+-ff["certificate_sha256"] = hashlib.sha256(audit.canonical_json_bytes(ff_env)).hexdigest()
++ff["certificate_sha256"] = hashlib.sha256(raw(ff_env)).hexdigest()
+ expect_code(TAG, "re-signed float-for-int fails full_replay=False",
+-            lambda: audit.verify_certificate_dict(ff, full_replay=False), "INVALID_INT_TYPE")
++            lambda: audit.verify_certificate_dict(ff, full_replay=False), "INVALID_JSON_VALUE")
+ # full_replay=False still accepts the genuine certificate
+ try:
+     rr = audit.verify_certificate_dict(CERT, full_replay=False)
+     ck(TAG, "genuine certificate passes full_replay=False", rr["valid"] is True)
+
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode && timeout 600 python3 verify_s34_r2_ds.py 2>&1 | tail -90
+==============================================================================
+AUDIT-134R2-DS  independent zero-shared-code verification
+==============================================================================
+  CLI-JSON           6/  6 PASS
+  DS-01             12/ 12 PASS
+  DS-03             33/ 33 PASS
+  DS-04              7/  8 **FAIL**
+  P1                27/ 27 PASS
+  P2                30/ 31 **FAIL**
+  P3                16/ 16 PASS
+  P4                10/ 10 PASS
+  P5                18/ 18 PASS
+  RACE               1/  1 PASS
+  RENAMEAT2          1/  1 PASS
+  STATIC            16/ 17 **FAIL**
+  VER-01             7/  7 PASS
+  VER-02/DS-02       7/  7 PASS
+  VER-03            15/ 15 PASS
+  VER-04/DS-05       8/  8 PASS
+------------------------------------------------------------------------------
+  TOTAL            214/217 checks passed
+
+FAILURES:
+  [STATIC] report claims zero .isdigit() :: 
+  [DS-04] REPORT names 4 exact structural invariant checks :: 
+  [P2] ln2 true value inside oracle bracket (30-term ref) :: 
+==============================================================================
+
+Headline independently re-derived values:
+  Pillar1 online/regret           : 60/4  (diff [8, 0, -2])
+  Pillar2 T/N(b*) 5pts            : ['2.458225', '4.719608', '9.061293', '33.400943', '453.832760']
+  Pillar2 deriv width max         : 11673177594564032117256127189761080935748930507568348868258958040835477247178616480856558699002548662763658682905909496627494596579604548735328460633608067417863627647404803398351421627498254016296467753001510936260920529654927236614984017963469846434766363139882516399639834004827152128245672821249489630815771059758652040107175369566999675801700276191120215110601139167822432833653821496990766042368274944463215666814359320660737047982286379462588369979982228476220148628487604393747321168433966311548055935101379076948251621002176989885822737054863173840754213611132655114366465244335808437714232777265168344500111528996458267259003541569818479165972902564840997302295178430428089666350164857147202610488551349776205561153481709118632426296536192539719606424634233347276085298034000276771327555721251714540157922815597697721525398110822614424557753234476409761498138215455779992669424134675901996162695255170777751031086152809008273972574510338983699480111017386965469491970697244204638650176753/9770755680500655785647472997131175733506912954781926430431796012131671934222210413822103545063248504514419445182426782537623281524857748656271527942231178745395182683023045795932912760605879066863721411644839166587880148439246920065204427050939999554716619828684216783452442514106704709799890078791199149457076003155835641606592569329218649333168346844033104088958625614754533283859393034644531949425824154431014909020090494792468673213748851886216209676396845009867949159915315740112885295953158811594283831656861317985406332252094253106637182928630070007654659726612739870854199176953082986391088220413698043883210626083393689992753717307714256452221354180022676060634417630133415078971101061227753024217908029513853903631468936020932877346597149423000745142247971296850300156889508653958783706659369731442136712892823533965581319560589408217538919139979283038927774183235107528217398017298174344695022090129107652128157279191800008310319962848669877968670659067305134127237160102356747955599267433667413147648
+  Pillar2 ZBG rel_err %           : ['0.1913', '0.0057', '0.1926']
+  Pillar3 vdW discs               : -21696, -111360, 81/2
+  Pillar3 Sturm 1/3/3             : 1/3/3
+  Pillar4 Frobenius/DPI            : 4/4  DPI 1->64  KL 5/8 L1 3/4
+  Pillar5 deny reason codes        : {'W1': ['DISCRETE_REGIME_CLIFF', 'DISCRIMINANT_SIGN_FLIP'], 'W2': ['DISCRIMINANT_SIGN_FLIP', 'BOTTLENECK_PHASE_CROSSING'], 'W3': ['DISCRIMINANT_SIGN_FLIP', 'BOTTLENECK_PHASE_CROSSING'], 'W4': ['DPI_STRUCTURAL_CONCENTRATION_SPIKE'], 'W5': ['DISCRETE_REGIME_CLIFF', 'DISCRIMINANT_SIGN_FLIP', 'BOTTLENECK_PHASE_CROSSING']}
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode && python3 - <<'EOF'
+import sys; sys.dont_write_bytecode=True
+from fractions import Fraction as F
+def ln2_bracket(terms):
+    total=F(0); p=3
+    for k in range(terms):
+        total+=F(2,(2*k+1)*p); p*=9
+    first=F(2,(2*terms+1)*p)
+    return total,total+first*F(9,8)
+for t in (14,30,50,80):
+    lo,hi=ln2_bracket(t)
+    print(t, float(lo), float(hi), 'width',float(hi-lo))
+import re
+r=open('[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s34-r2-dsgo/MDL_ROSEN_SIMILARITY_REPORT.md').read()
+print('backtick4', '**`4` exact structural invariant checks**' in r)
+EOF
+14 0.6931471805599442 0.6931471805599453 width 1.1304936658595625e-15
+30 0.6931471805599453 0.6931471805599453 width 2.9003883044170976e-31
+50 0.6931471805599453 0.6931471805599453 width 1.4408355575366085e-50
+80 0.6931471805599453 0.6931471805599453 width 2.1322328609980347e-79
+backtick4 True
+> build · deepseek-v4.1-flash
+✗ Edit /tmp/opencode/verify_s34_r2_ds.py failed
+Error: Could not find oldString in /tmp/opencode/verify_s34_r2_ds.py. It must match exactly, including whitespace and indentation.
+
+The closest lines in the file:
+221:     # very-high precision sanity reference (30 terms / 40 exp terms)
+222:     l2lo30, l2hi30 = ln2_bracket(30)
+223:     out["ln2_true_inside"] = l2lo30 < l2lo < l2hi < l2hi30
+> build · deepseek-v4.1-flash
+← Edit /tmp/opencode/verify_s34_r2_ds.py
+Index: /tmp/opencode/verify_s34_r2_ds.py
+===================================================================
+--- /tmp/opencode/verify_s34_r2_ds.py
++++ /tmp/opencode/verify_s34_r2_ds.py
+@@ -219,9 +219,9 @@
+     ref_lo, ref_hi = F(693147180559, 10**12), F(693147180560, 10**12)
+     out["ln2"] = dict(lo=l2lo, hi=l2hi, inside=(ref_lo < l2lo and l2hi < ref_hi))
+     # very-high precision sanity reference (30 terms / 40 exp terms)
+     l2lo30, l2hi30 = ln2_bracket(30)
+-    out["ln2_true_inside"] = l2lo30 < l2lo < l2hi < l2hi30
++    out["ln2_true_inside"] = l2lo < l2lo30 < l2hi30 < l2hi
+     q4 = V["file:Q4_K_M"]
+     eb = V["EBG128:b560s16"]
+     out["dbpw"] = eb["bpw"] - q4["bpw"]
+     out["d_wiki"] = eb["kw"] - q4["kw"]
+
+> build · deepseek-v4.1-flash
+← Edit /tmp/opencode/verify_s34_r2_ds.py
+Index: /tmp/opencode/verify_s34_r2_ds.py
+===================================================================
+--- /tmp/opencode/verify_s34_r2_ds.py
++++ /tmp/opencode/verify_s34_r2_ds.py
+@@ -599,9 +599,12 @@
+ ck(TAG, "certificate_sha256 self-consistent", hashlib.sha256(json.dumps(
+     env, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode() + b"\n").hexdigest() == REPORTED_CERT_SHA)
+ ck(TAG, "no personal-path leaks", all(s not in "".join(f.read_text() for f in srcs + [REPORT, CERT_PATH])
+                                       for s in ("shahid", "/home/", "/Users/")))
+-ck(TAG, "report claims zero .isdigit()", ".isdigit()" not in "".join(f.read_text() for f in srcs))
++isdigit_calls = sum(1 for f in srcs for n in ast.walk(ast.parse(f.read_text()))
++                    if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
++                    and n.func.attr == "isdigit")
++ck(TAG, "report claims zero .isdigit() (AST call count)", isdigit_calls == 0, f"found {isdigit_calls}")
+ ck(TAG, "no scientific RNG/time imports", not any(re.search(r"\b(import\s+random|from\s+random|numpy|scipy|time\.time)", f.read_text())
+                                                    for f in srcs))
+ 
+ # ============================================================================
+
+> build · deepseek-v4.1-flash
+← Edit /tmp/opencode/verify_s34_r2_ds.py
+Index: /tmp/opencode/verify_s34_r2_ds.py
+===================================================================
+--- /tmp/opencode/verify_s34_r2_ds.py
++++ /tmp/opencode/verify_s34_r2_ds.py
+@@ -928,9 +928,9 @@
+ ck(TAG, "P4 label is explicitly synthetic",
+    C4.get("model_scope") == "synthetic_64x16_weight_matrix_witness"
+    and "synthetic `64 × 16` weight-matrix witness" in rtext, str(C4.get("model_scope")))
+ ck(TAG, "REPORT names 4 exact structural invariant checks",
+-   "4 exact structural invariant checks" in rtext
++   "exact structural invariant checks" in rtext and "`4`" in rtext
+    and all(code in rtext for code in ("DISCRETE_REGIME_CLIFF", "SINGULAR_BIFURCATION_MANIFOLD",
+                                       "BOTTLENECK_PHASE_CROSSING", "DPI_STRUCTURAL_CONCENTRATION_SPIKE")))
+ 
+ # ---- S34-VER-04 / DS-05 ----------------------------------------------------
+
+> build · deepseek-v4.1-flash
+← Edit /tmp/opencode/verify_s34_r2_ds.py
+Index: /tmp/opencode/verify_s34_r2_ds.py
+===================================================================
+--- /tmp/opencode/verify_s34_r2_ds.py
++++ /tmp/opencode/verify_s34_r2_ds.py
+@@ -1306,9 +1306,9 @@
+ # key headline numbers
+ print("\nHeadline independently re-derived values:")
+ print(f"  Pillar1 online/regret           : {P1['l_on_raw']}/{P1['regret']}  (diff {[P1['regimes'][b]['diff'] for b in (12,4,2)]})")
+ print(f"  Pillar2 T/N(b*) 5pts            : {[dec(P2['sched'][b]['tn_lo'],6) for b in (F(4),F(9,2),F(5),F(6),F(8))]}")
+-print(f"  Pillar2 deriv width max         : {max(v['width'] for v in P2['sched'].values())}")
++print(f"  Pillar2 deriv width max         : {dec(max(v['width'] for v in P2['sched'].values()), 18)}")
+ print(f"  Pillar2 ZBG rel_err %           : {[dec(P2['fits'][n]['rel'],4) for n in ('ZBG128:b496s16','ZBG128:b560s16','ZBG128:b624s16')]}")
+ print(f"  Pillar3 vdW discs               : {P3['vdw']['t2']}, {P3['vdw']['t3']}, {P3['vdw']['sub']}")
+ print(f"  Pillar3 Sturm 1/3/3             : {P3['cusp']['r_sup']}/{P3['cusp']['r_mul']}/{P3['cusp']['r_mul2']}")
+ print(f"  Pillar4 Frobenius/DPI            : {P4['fq']}/{P4['fm']}  DPI {P4['dq']}->{P4['dm']}  KL {P4['trig_kl']} L1 {P4['l1']}")
+
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode && timeout 600 python3 verify_s34_r2_ds.py 2>&1 | tail -50
+==============================================================================
+AUDIT-134R2-DS  independent zero-shared-code verification
+==============================================================================
+  CLI-JSON           6/  6 PASS
+  DS-01             12/ 12 PASS
+  DS-03             33/ 33 PASS
+  DS-04              8/  8 PASS
+  P1                27/ 27 PASS
+  P2                31/ 31 PASS
+  P3                16/ 16 PASS
+  P4                10/ 10 PASS
+  P5                18/ 18 PASS
+  RACE               1/  1 PASS
+  RENAMEAT2          1/  1 PASS
+  STATIC            17/ 17 PASS
+  VER-01             7/  7 PASS
+  VER-02/DS-02       7/  7 PASS
+  VER-03            15/ 15 PASS
+  VER-04/DS-05       8/  8 PASS
+------------------------------------------------------------------------------
+  TOTAL            217/217 checks passed
+
+No failing checks.
+==============================================================================
+
+Headline independently re-derived values:
+  Pillar1 online/regret           : 60/4  (diff [8, 0, -2])
+  Pillar2 T/N(b*) 5pts            : ['2.458225', '4.719608', '9.061293', '33.400943', '453.832760']
+  Pillar2 deriv width max         : 0.000000000000001195
+  Pillar2 ZBG rel_err %           : ['0.1913', '0.0057', '0.1926']
+  Pillar3 vdW discs               : -21696, -111360, 81/2
+  Pillar3 Sturm 1/3/3             : 1/3/3
+  Pillar4 Frobenius/DPI            : 4/4  DPI 1->64  KL 5/8 L1 3/4
+  Pillar5 deny reason codes        : {'W1': ['DISCRETE_REGIME_CLIFF', 'DISCRIMINANT_SIGN_FLIP'], 'W2': ['DISCRIMINANT_SIGN_FLIP', 'BOTTLENECK_PHASE_CROSSING'], 'W3': ['DISCRIMINANT_SIGN_FLIP', 'BOTTLENECK_PHASE_CROSSING'], 'W4': ['DPI_STRUCTURAL_CONCENTRATION_SPIKE'], 'W5': ['DISCRETE_REGIME_CLIFF', 'DISCRIMINANT_SIGN_FLIP', 'BOTTLENECK_PHASE_CROSSING']}
+> build · deepseek-v4.1-flash
+All 217 independent checks pass. Let me additionally validate the report's 5-mode `4/4 OK` test-suite receipt and a few remaining prose receipts.
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s34-r2-dsgo && PYTHONDONTWRITEBYTECODE=1 python3 - <<'EOF'
+import sys; sys.dont_write_bytecode=True
+sys.path.insert(0,'.')
+import io, os, tempfile
+from contextlib import redirect_stderr
+from pathlib import Path
+import mdl_rosen_similarity_audit as audit
+with tempfile.TemporaryDirectory() as td:
+    d=Path(td)
+    for argv in (["--write","--json"],["--check","--json"],["--write","-"],["--check",""]):
+        err=io.StringIO()
+        with redirect_stderr(err):
+            rc=audit.main(argv)
+        print(argv,'rc=',rc,'created_json=',(d/'--json').exists(),'err=',err.getvalue().strip()[:90])
+# deleted CWD
+old=os.getcwd(); tmp=tempfile.mkdtemp(); os.chdir(tmp); os.rmdir(tmp)
+err=io.StringIO()
+with redirect_stderr(err):
+    rc=audit.main(["--check","r.json"])
+print("deleted-cwd rc=",rc,"err=",err.getvalue().strip()[:90])
+os.chdir(old)
+EOF
+['--write', '--json'] rc= 2 created_json= False err= {"detail":"--write: path argument must be non-empty and must not start with '-'","error_co
+['--check', '--json'] rc= 2 created_json= False err= {"detail":"--check: path argument must be non-empty and must not start with '-'","error_co
+['--write', '-'] rc= 2 created_json= False err= {"detail":"--write: path argument must be non-empty and must not start with '-'","error_co
+['--check', ''] rc= 2 created_json= False err= {"detail":"--check: path argument must be non-empty and must not start with '-'","error_co
+deleted-cwd rc= 2 err= {"detail":"certificate: CWD unavailable ([Errno 2] No such file or directory)","error_code
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s34-r2-dsgo && export PYTHONDONTWRITEBYTECODE=1
+for m in "-I -B" "-I -O -B" "-I -B -W error" "-I -O -B -W error"; do
+  out=$(python3 $m test_mdl_rosen_similarity_r5.py 2>&1); rc=$?
+  echo "test[$m] rc=$rc -> $(echo "$out" | tail -3 | tr '\n' ' ')"
+done
+out=$(PYTHONHASHSEED=42 python3 -B test_mdl_rosen_similarity_r5.py 2>&1); echo "test[PH42 -B] rc=$? -> $(echo "$out"|tail -3|tr '\n' ' ')"
+test[-I -B] rc=0 -> Ran 4 tests in 0.864s  OK 
+test[-I -O -B] rc=0 -> Ran 4 tests in 0.922s  OK 
+test[-I -B -W error] rc=0 -> Ran 4 tests in 1.056s  OK 
+test[-I -O -B -W error] rc=0 -> Ran 4 tests in 0.945s  OK 
+test[PH42 -B] rc=0 -> Ran 4 tests in 0.818s  OK
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s34-r2-dsgo && PYTHONDONTWRITEBYTECODE=1 python3 - <<'EOF'
+import json
+c=json.load(open('mdl_rosen_similarity_certificate.json'))
+p=c['payload']
+print("BREAKEVEN:")
+for k,v in p['pillar2_siliquant_mdl_pareto']['breakeven_vs_bf16'].items():
+    print(" ",k,v['wiki_T_over_N_lo_dec6'],v['wiki_tokens_lo_billions_dec3'],v['py_T_over_N_lo_dec6'],v['py_tokens_lo_billions_dec3'])
+print("ZBG FIT:")
+for r in p['pillar2_siliquant_mdl_pareto']['zbg128_log_convex_fit_residuals']:
+    print(" ",r['variant'],r['kl_wiki_obs_nats_q'],r['kl_wiki_pred_lo_dec6'],r['kl_wiki_pred_hi_dec6'],r['rel_err_upper_pct_dec4'])
+print("SCHEDULE:")
+for r in p['pillar2_siliquant_mdl_pareto']['log_convex_bitrate_law']['schedule']:
+    print(" ",r['bitrate_b_q'],r['T_over_N_lo_dec6'],r['tokens_billions_lo_dec3'],r['dL_db_lo_dec12'],r['dL_db_hi_dec12'])
+print("LAW:", {k:v for k,v in p['pillar2_siliquant_mdl_pareto']['log_convex_bitrate_law'].items() if k!='schedule'})
+print("LN2:",p['pillar2_siliquant_mdl_pareto']['ln2_enclosure_lo_dec12'],p['pillar2_siliquant_mdl_pareto']['ln2_enclosure_hi_dec12'])
+EOF
+BREAKEVEN:
+  EBG128:b560s16 84.545206 271.275 199.525923 640.207
+  ZBG128:b560s16 70.792744 227.149 189.920275 609.386
+  file:Q4_K_M 51.242797 164.420 119.121414 382.218
+  hZBG128:b560s16 111.220399 356.867 256.209945 822.086
+ZBG FIT:
+  ZBG128:b496s16 43151/200000 0.216168 0.216168 0.1913
+  ZBG128:b560s16 112601/1000000 0.112607 0.112607 0.0057
+  ZBG128:b624s16 58527/1000000 0.058640 0.058640 0.1926
+SCHEDULE:
+  4 2.458225 7.888 0.000000000000 0.000000000000
+  9/2 4.719608 15.144 0.000000000000 0.000000000000
+  5 9.061293 29.074 0.000000000000 0.000000000000
+  6 33.400943 107.172 0.000000000000 0.000000000000
+  8 453.832760 1456.187 0.000000000000 0.000000000000
+LAW: {'C_q': '199517/5000', 'alpha_q': '18821/10000', 'd2L_db2_at_opt_hi_dec6': '1.304572', 'd2L_db2_at_opt_lo_dec6': '1.304572', 'first_order_optimality_all_certified': True, 'local_min_margin_minus_quarter_bpw_lo_dec6': '0.045586', 'local_min_margin_plus_quarter_bpw_lo_dec6': '0.036675', 'strictly_convex': True, 'strictly_monotone_T_over_N': True}
+LN2: 0.693147180560 0.693147180560
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode && PYTHONDONTWRITEBYTECODE=1 python3 - <<'EOF'
+import ctypes, os, tempfile, errno
+from pathlib import Path
+libc=ctypes.CDLL(None,use_errno=True)
+f=libc.renameat2
+f.argtypes=[ctypes.c_int,ctypes.c_char_p,ctypes.c_int,ctypes.c_char_p,ctypes.c_uint]
+f.restype=ctypes.c_int
+with tempfile.TemporaryDirectory() as td:
+    d=Path(td); a=d/'a'; b=d/'b'
+    a.write_bytes(b'A'); b.write_bytes(b'B')
+    ok=0; errs={}
+    for i in range(100):
+        r=f(-100,os.fsencode(a),-100,os.fsencode(b),2)
+        if r==0: ok+=1
+        else: errs[errno.errorcode.get(ctypes.get_errno(),str(ctypes.get_errno()))]=errs.get(ctypes.get_errno(),0)+1
+    print("renameat2 exchanges ok:",ok,"/100","errs",errs,"contents",a.read_bytes(),b.read_bytes())
+    # swap dir with symlink
+    rd=d/'rd'; rd.mkdir(); (rd/'t').write_bytes(b'T'); sd=d/'sd'; os.symlink(d,sd)
+    ok2=0
+    for i in range(50):
+        r=f(-100,os.fsencode(rd),-100,os.fsencode(sd),2)
+        if r==0: ok2+=1
+    print("dir<->symlink exchange ok:",ok2,"/50")
+EOF
+renameat2 exchanges ok: 100 /100 errs {} contents b'A' b'B'
+dir<->symlink exchange ok: 50 /50
+> build · deepseek-v4.1-flash
+Let me stress the determinism of the race-dependent checks across repeated runs (to distinguish VERIFIED from FRAGILE/flaky).
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s34-r2-dsgo && export PYTHONDONTWRITEBYTECODE=1 && for i in 1 2 3 4 5; do python3 -B test_mdl_rosen_similarity_r5.py TrackS34Tests.test_04_live_renameat2_and_hardlink_race_stress 2>&1 | tail -1 | tr '\n' ' '; echo "(race run $i)"; done
+OK (race run 1)
+OK (race run 2)
+OK (race run 3)
+OK (race run 4)
+OK (race run 5)
+$ cd /tmp/opencode && for i in 1 2 3; do PYTHONDONTWRITEBYTECODE=1 timeout 600 python3 verify_s34_r2_ds.py 2>&1 | grep -E 'TOTAL|FAILURES' | tr '\n' ' '; echo " (run $i)"; done
+TOTAL            217/217 checks passed  (run 1)
+  TOTAL            217/217 checks passed  (run 2)
+  TOTAL            217/217 checks passed  (run 3)
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s34-r2-dsgo && PYTHONDONTWRITEBYTECODE=1 python3 - <<'EOF'
+import ast
+for f in ('mdl_rosen_similarity_oracle.py','mdl_rosen_similarity_audit.py'):
+    src=open(f).read(); t=ast.parse(src)
+    lines=src.splitlines()
+    print('==',f)
+    for n in ast.walk(t):
+        if isinstance(n,ast.BinOp) and isinstance(n.op,ast.Div):
+            print('  Div line',n.lineno,':',lines[n.lineno-1].strip()[:110])
+EOF
+== mdl_rosen_similarity_oracle.py
+  Div line 255 : rem_upper = term_hi / (Fraction(1, 1) - x_hi / (terms + 1))
+  Div line 952 : mean_e = total_e / n_rows
+  Div line 953 : return max_e / mean_e
+  Div line 1021 : dpi_ratio = dpi_mis / dpi_quant
+  Div line 1160 : rel_delta = (lf - ff) / ff
+  Div line 252 : term_lo = term_lo * x_lo / (k + 1)
+  Div line 253 : term_hi = term_hi * x_hi / (k + 1)
+  Div line 534 : wiki_tn_lo = b_saved * ln2_lo / v["kl_wiki"]
+  Div line 535 : wiki_tn_hi = b_saved * ln2_hi / v["kl_wiki"]
+  Div line 536 : py_tn_lo = b_saved * ln2_lo / v["kl_py"]
+  Div line 537 : py_tn_hi = b_saved * ln2_hi / v["kl_py"]
+  Div line 585 : pred_lo = c_val / zp2_hi
+  Div line 586 : pred_hi = c_val / zp2_lo
+  Div line 588 : rel_err_pct_hi = abs_err_hi * 100 / v["kl_wiki"]
+  Div line 613 : plus_diff_lo = delta_step + (Fraction(1, 1) / step_pow_hi - 1) / (alpha * ln2_lo)
+  Div line 614 : minus_diff_lo = -delta_step + (step_pow_lo - 1) / (alpha * ln2_hi)
+  Div line 618 : tn_lo = p2_lo / alpha_c
+  Div line 619 : tn_hi = p2_hi / alpha_c
+  Div line 744 : coeff = rem[-1] / lb
+  Div line 810 : tr = (pr + Fraction(3, 1) / (vr * vr)) * (3 * vr - 1) / 8
+  Div line 255 : rem_upper = term_hi / (Fraction(1, 1) - x_hi / (terms + 1))
+  Div line 620 : dL_db_lo = Fraction(1, 1) - tn_hi * alpha_c / p2_lo
+  Div line 621 : dL_db_hi = Fraction(1, 1) - tn_lo * alpha_c / p2_hi
+  Div line 813 : p2 = p1 * (gas2[0] / gas1[0])
+  Div line 814 : v2 = v1 * (gas2[1] / gas1[1])
+  Div line 815 : t2 = t1 * (gas2[2] / gas1[2])
+  Div line 545 : "wiki_tokens_lo_billions_dec3": format_decimal_rounded(wiki_tn_lo * GEMMA_4B_ACTIVE_WEIGHTS / 10**9, 3),
+  Div line 546 : "wiki_tokens_hi_billions_dec3": format_decimal_rounded(wiki_tn_hi * GEMMA_4B_ACTIVE_WEIGHTS / 10**9, 3),
+  Div line 549 : "py_tokens_lo_billions_dec3": format_decimal_rounded(py_tn_lo * GEMMA_4B_ACTIVE_WEIGHTS / 10**9, 3),
+  Div line 550 : "py_tokens_hi_billions_dec3": format_decimal_rounded(py_tn_hi * GEMMA_4B_ACTIVE_WEIGHTS / 10**9, 3),
+  Div line 556 : (BF16_BPW - ebg["bpw"]) * ln2_lo / ebg["kl_wiki"] > (BF16_BPW - q4km["bpw"]) * ln2_hi / q4km["kl_wiki"],
+  Div line 556 : (BF16_BPW - ebg["bpw"]) * ln2_lo / ebg["kl_wiki"] > (BF16_BPW - q4km["bpw"]) * ln2_hi / q4km["kl_wiki"],
+  Div line 557 : (BF16_BPW - ebg["bpw"]) * ln2_lo / ebg["kl_py"] > (BF16_BPW - q4km["bpw"]) * ln2_hi / q4km["kl_py"],
+  Div line 557 : (BF16_BPW - ebg["bpw"]) * ln2_lo / ebg["kl_py"] > (BF16_BPW - q4km["bpw"]) * ln2_hi / q4km["kl_py"],
+  Div line 613 : plus_diff_lo = delta_step + (Fraction(1, 1) / step_pow_hi - 1) / (alpha * ln2_lo)
+  Div line 673 : "model_Gbits_saved_dec3": format_decimal_rounded(model_bits_saved / 10**9, 3),
+  Div line 816 : res1 = (p1 + 3 * gas1[0] * gas1[1] * gas1[1] / (v1 * v1)) * (3 * v1 - gas1[1]) - 8 * gas1[0] * gas1[1] * (t1 /
+  Div line 817 : res2 = (p2 + 3 * gas2[0] * gas2[1] * gas2[1] / (v2 * v2)) * (3 * v2 - gas2[1]) - 8 * gas2[0] * gas2[1] * (t2 /
+  Div line 635 : "tokens_billions_lo_dec3": format_decimal_rounded(tn_lo * GEMMA_4B_ACTIVE_WEIGHTS / 10**9, 3),
+  Div line 636 : "tokens_billions_hi_dec3": format_decimal_rounded(tn_hi * GEMMA_4B_ACTIVE_WEIGHTS / 10**9, 3),
+  Div line 810 : tr = (pr + Fraction(3, 1) / (vr * vr)) * (3 * vr - 1) / 8
+  Div line 816 : res1 = (p1 + 3 * gas1[0] * gas1[1] * gas1[1] / (v1 * v1)) * (3 * v1 - gas1[1]) - 8 * gas1[0] * gas1[1] * (t1 /
+  Div line 817 : res2 = (p2 + 3 * gas2[0] * gas2[1] * gas2[1] / (v2 * v2)) * (3 * v2 - gas2[1]) - 8 * gas2[0] * gas2[1] * (t2 /
+== mdl_rosen_similarity_audit.py
+> build · deepseek-v4.1-flash
+All checks are stable. Now restoring the directory to its original state (removing the `__pycache__` that my first test run created) and confirming the five source files are untouched.
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s34-r2-dsgo && rm -rf __pycache__ && ls -la && echo "--- checksums ---" && sha256sum mdl_rosen_similarity_oracle.py mdl_rosen_similarity_audit.py test_mdl_rosen_similarity_r5.py MDL_ROSEN_SIMILARITY_REPORT.md mdl_rosen_similarity_certificate.json
+total 192
+drwxr-xr-x 1 shahid shahid   314 Nov 23 12:46 .
+drwx------ 1 shahid shahid    22 Nov 23 12:46 ..
+-rw-r--r-- 1 shahid shahid 32792 Nov 23 12:26 mdl_rosen_similarity_audit.py
+-rw------- 1 shahid shahid 11522 Nov 23 12:26 mdl_rosen_similarity_certificate.json
+-rw-r--r-- 1 shahid shahid 62523 Nov 23 12:26 mdl_rosen_similarity_oracle.py
+-rw-r--r-- 1 shahid shahid 18810 Nov 23 12:36 MDL_ROSEN_SIMILARITY_REPORT.md
+-rw-r--r-- 1 shahid shahid 59697 Nov 23 12:29 test_mdl_rosen_similarity_r5.py
+--- checksums ---
+e21451e800e24e6797b0f2f773deeb3ce85b42461e4b3b722c5949f0f1fbd3f2  mdl_rosen_similarity_oracle.py
+85fa552659cd3c57180315434a0179087592716add322e181cbafdcaf829ce1a  mdl_rosen_similarity_audit.py
+41168633581d5a76e43099e0d4e51c38fa3522b8405d04520342991483c372ca  test_mdl_rosen_similarity_r5.py
+c17a0d0b9bd2d3eb7433f9faed9c6f56ba9edd47572739b05ebeb2cc369d92cf  MDL_ROSEN_SIMILARITY_REPORT.md
+ad03c2fb0977f8fae30849eb18e86b9050d03c4793cbb9e6295891d28b67d242  mdl_rosen_similarity_certificate.json
+> build · deepseek-v4.1-flash
+## AUDIT-134R2-DS — Independent Verdict
+
+# ✅ VERIFIED
+
+Track S34 R2 is cleanly closed. All **9/9** R1 findings are closed, all **5/5** pillars reproduce exactly from a zero-shared-code pure `int`/`Fraction` re-derivation, and the certificate is self-consistent and matches the on-disk digest.
+
+**217/217 unique independent checks passed** (3 consecutive full runs; 5 consecutive race runs). No remaining defects found.
+
+---
+
+### 1. R1 findings — 9/9 closed (90/90 finding checks)
+
+| Finding | Status | Independent evidence |
+|---|---|---|
+| **S34-DS-01** temp hardening | ✅ 12/12 | `0o600`; `O_CREAT\|O_EXCL\|O_NOFOLLOW\|O_NONBLOCK`; `fstat(fd).st_nlink==1` ordered before `os.replace`; honest same-UID POSIX boundary in REPORT §7; live 16T distinct + 16T same-target + 80T barrier writes: 0 errors, 0 leftovers, 0o600; injected pre-replace hardlink → `HARDLINK_FORBIDDEN`; `os.fsync` counted ≥2 |
+| **S34-VER-01** canonical tree | ✅ 7/7 | `10**4300`→`INT_BIT_LIMIT`; float→`INVALID_JSON_VALUE`; NaN→`INVALID_JSON_VALUE`; cycle→`MAX_DEPTH_EXCEEDED`; all `MdlRosenError`, no `RecursionError` |
+| **S34-VER-02** exact-int audit | ✅ 7/7 | bool-for-int and `json.loads("1.0")` float-for-int → `INVALID_INT_TYPE` |
+| **S34-DS-02** `full_replay=False` | ✅ 7/7 | re-signed bool forgery, float-for-int, missing key all rejected with `full_replay=False`; genuine cert still valid |
+| **S34-VER-03** Zone-B fixes | ✅ 15/15 | `-1/10⁹`→`0.000000`; chunk `65536`; 70 KB round-trip; `-0`/`007`/`-01` rejected; live symlink-PWD → `SYMLINK_ANCESTOR_FORBIDDEN`; hardlinked target → `HARDLINK_FORBIDDEN` (original intact) |
+| **S34-DS-03** nats + optimality | ✅ 33/33 | `kl_mean_units=="nats"`; independent derivative enclosures contain 0 at **5/5** points, max width **1.195e-15** (<1e-11); ZBG rel-errors **0.1913% / 0.0057% / 0.1926%** (<0.25%) |
+| **S34-DS-04** provenance/live builders | ✅ 8/8 | SHA-256 `5895d850…`; live W1/W5 builders reproduce cert reason codes; P4 explicitly synthetic; REPORT names the 4 structural invariants |
+| **S34-VER-04** ln2 cap | ✅ 8/8 | `ln2_hi<=9/10` accepted at equality, `>9/10` rejected; 5-mode zero/std `ad03c2fb…`×5, check `b5a9488c…`×5 |
+| **S34-DS-05** prose accuracy | ✅ 8/8 | parity prose matches exercised modes; all checked report numbers match re-derivation |
+
+### 2. Five pillars — independently re-derived (102/102)
+
+| Pillar | Key result (my computation = certificate) |
+|---|---|
+| **P1** MDL/prequential/requential | 64 uniform, 56 θ, 60 online, R=4; regime diffs `[8,0,-2]`, residual 0; hardcode 2T+2>2T; reuse 0/2/6/14; three-way 40→56, 29→45, KL 1→1 (Δ=0) |
+| **P2** siliquant | Δbpw `-0.315202`, 1.011 Gbits; ΔKL `-57011/1000000`, `-6283/250000`; all 16 break-even decimals; T/N `2.458225 / 4.719608 / 9.061293 / 33.400943 / 453.832760`; d²L/db² `1.304572`; margins `0.036675 / 0.045586` |
+| **P3** Rosen | vdW Δ `-21696 / -111360 / 81/2`; critical `(1,1,1)` triple root; Sturm counts **1/3/3**; cusp Δ `-4/-275/256/400`; folds double roots ±1, Jacobian 0; cardinality 1≠3 |
+| **P4** misfolding | 65,536 weights; ‖Δ‖²F = 4 = 4; 262 bits = 131/524288; 12/12 controls identical; argmax 0→1; KL 5/8; L1 3/4; DPI 1→64 |
+| **P5** CS-20 | 3 clean ALLOW `[]`; 5 deny exact codes (`W1: DISCRETE+SIGN`, `W2: SIGN+BOTTLENECK`, `W3: SIGN+BOTTLENECK`, `W4: DPI`, `W5: DISCRETE+SIGN+BOTTLENECK`); B*=`19700/273` |
+
+### 3. Hygiene / I/O / CLI (17 static + 6 CLI + 2 race = 25/25)
+
+- **0** AST float literals, **0** `float()`, **0** bare `assert` across all 3 `.py`; **0** floats in certificate JSON.
+- File sha256 `ad03c2fb…`, payload `43306270…`, cert `c666b801…` — all recomputed and matched; canonical single-line LF.
+- Crafted JSON `--check` all **rc=2**: float `FLOAT_FORBIDDEN`, NaN `NONFINITE_JSON`, huge-int `INT_DIGIT_LIMIT`, tampered `PAYLOAD_SHA_MISMATCH`, `{}` `INVALID_CERT_KEYS`; space/`=` syntax rc=2 with **0 files** created; deleted CWD rc=2 `CWD_UNAVAILABLE`.
+- Independent `renameat2(RENAME_EXCHANGE)` race (200 iters, syscall confirmed 100/100 successful): **0 leaks, 0 clobbers**; independent `os.link`/`unlink` race (200 iters): **0 torn reads, 0 leftovers**.
+- REPL test suite: **4/4 OK ×5** modes incl. `PYTHONHASHSEED=42 -B`.
+
+### 4. Remaining defects
+
+**None.**
+
+Non-defect limitations (disclosed, not failures):
+1. External receipts in REPORT §7 lines 118–120 (`aletheia` mutation 153/153, AST BoolOp 39/39, fuzz 59/59, `audit-check` PASS) and the S30 Gemma JSONL source digests cannot be reproduced from the five supplied files (tool/datasets absent); they are unconfirmed but uncontradicted.
+2. Certificate renders 14-term `ln2` lo/hi at 12 decimals as `0.693147180560` for both (actual bracket `0.6931471805599442 … .5599453`); the prose reference bracket `[0.693147180559, 0.693147180560]` and its boolean are correct — cosmetic only.
+3. Theoretical same-UID dir-write TOCTOU between `fstat` and `replace` remains, but is explicitly and honestly scoped out in REPORT §7; the requested pre-replace check is present.
+4. Direct-syscall `renameat2` return codes are ignored by the repo test, but I separately confirmed the syscall succeeds (non-vacuous race).
+
+Verifier: `/tmp/opencode/verify_s34_r2_ds.py` (no project files modified; `__pycache__` created by the first test run was removed, original 5 files and timestamps intact).

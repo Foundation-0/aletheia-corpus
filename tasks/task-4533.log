@@ -1,0 +1,42 @@
+MUSE_AUDIT114_SNAP=[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/audit114-muse-Symk8o
+muse: workspace root: [REDACTED_SECRET:unix_home_path] (cwd default)
+muse: workspace trust: trusted source=user-config
+muse: no system bwrap on PATH passed validation: Bubblewrap candidate `/usr/bin/bwrap` is missing required capability --ro-bind-symlink; Linux sandbox helper `[REDACTED_SECRET:unix_home_path]/.local/share/mise/installs/muse/1.4.25-R9361.1/muse` is under writable sandbox root `[REDACTED_SECRET:unix_home_path]`; to fix: move the install outside `[REDACTED_SECRET:unix_home_path]`; Bubblewrap is unavailable for linux: no capability-valid system bwrap was found on PATH and no usable embedded fallback is available; install your distribution's bwrap package
+**Verdict: FAIL** — deterministic core passes, but public typed helpers leak raw `TypeError`/`IndexError` and silently accept out-of-contract types.
+
+**1) Purity (exact)**
+
+* `ast.Assert`: 0 in all 3 `.py` (`zone_sylvester_oracle.py` 1514 lines, `zone_sylvester_audit.py` 147, `test_zone_sylvester_r5.py` 427).
+* Float literals: oracle 0, audit 0; test 3 (`1.5`×2 @69,122, `0.5` @133 — adversarial fixtures, not trust). `float()` calls: oracle 1 @1410 inside `audit_gate_axiom_witnesses` W4 (crash-reproduction `_ = format(float(Fraction(...)))`, result discarded), audit/test 0. All real trust paths (`parse_rational`, `canonical_json_bytes_v21`, Sylvester, truss, `verify_*`) are float-free.
+* `__pycache__`/`*.pyc`: 0. Non-stdlib imports: 0 (only `__future__`, `fractions`, `hashlib`, `json`, `math`, `re`, `typing`, `argparse`, `hmac`, `pathlib`, `sys`, `copy`, `io`, `os`, `tempfile`, `unittest`).
+
+**2) Determinism**
+
+* `zone_sylvester_audit.py --standalone --json` stdout == `zone_sylvester_certificate.json` **byte-for-byte** in all 4 variants (`-I -B`, `-I -O -B`, `-I -B -W error`, `PYTHONHASHSEED=42 -I -B`): 11259 B, sha256 `9086c1c6…e09cfa`, `cmp` identical. (Default no-flag mode prints only `OK AUDIT-114 … all_passed=True`, not JSON — JSON identity requires `--standalone --json`.)
+* `--check zone_sylvester_certificate.json` passes (exit 0, `OK … payload_sha256=dae7b969…`) in all 3 modes + hashseed 42.
+
+**3) Tests**
+
+* `test_zone_sylvester_r5.py`: `Ran 6 tests … OK`, exit 0 in all 3 modes.
+
+**4) Adversarial (412 probes over all public functions)**
+
+Raw uncaught leaks (should be `Audit114Error`):
+
+* `d_block_inertia_q(None)` → `TypeError: len(None)`; `d_block_inertia_q('x')`/`d_block('ab')` → raw `TypeError`/`IndexError`; `d_block(123)`/`d_block(1.5)` → raw `TypeError: len()`; `d_block([None])` → raw `TypeError: NoneType not subscriptable` — no type/shape guard at all.
+* `verify_pldl_certificate_q({'M':…, 2:…})` and `verify_certificate_dict({1:'a','b':…})` (mixed str/int keys) → raw `TypeError: '<' not supported …` at `sorted(keys)`; single-int-key form correctly raises `CERT_KEYS_MISMATCH`.
+* `block_2x2_inertia_q(Fraction, Fraction, None)` / `('1',…)` → raw `TypeError` (arithmetic before any validation).
+
+Silent acceptance (out-of-contract, returns a verdict instead of rejecting):
+
+* `block_2x2_inertia_q` accepts `bool`/`int`/`float`/`NaN`: `(1.5,1,1)→(2,0,0)`, `(NaN,1,1)→(0,1,1)` — float/NaN inertia on a typed-`Fraction` public function.
+* `d_block_inertia_q([[1,2]])` → `(1,0,0)`: ragged 1×2 accepted, element `2` silently ignored; `[[True,False]]` accepted.
+* Correctly rejected (no issue): `'01/2'`, `'-0/1'`, `'2/4'` (all dialects), `'1/0'`, 4001-digit numer/denom (`RATIONAL_TOO_LONG`, 4000-digit boundary accepted), `NaN`/`Inf`/`-0.0`/`1e-05`/dup-keys, non-str keys in `encode`/`v21` (`{1:'a'}` raises cleanly), symlink/CRLF/non-UTF-8/missing-file tamper, extra/missing cert keys (via JSON), non-symmetric/ragged/singular matrices in `parse_sym_matrix_q`/`bunch_kaufman`, `truss`/`cayley`/`fca19`/`warp14`/`fsp5` type abuse.
+
+**5) Independent spot-checks**
+
+* (a) `0x00..0x7F` zone vs v21: unique differing codepoint is **`0x7F` only** (raw byte vs `\u007f` escape; 3 sites: value, key, bare string). Count=1. Surrogates and `<0x20` do not differ.
+* (b) Two-bar truss, strain energy `E=½Σ(dᵢ−Lᵢ)²/Lᵢ`: equilibrium `x=(L₁−L₂)/(L₁+L₂)`, `Hₓₓ=1/L₁+1/L₂`, `Hᵧᵧ=Σ(1−Lᵢ/dᵢ)/Lᵢ`. At `(7/10,9/10)`: `x=−1/8`, `H=diag(160/63,32/63)`, det `5120/3969>0` ⇒ `(2,0,0)` PD ✓ matches oracle. At interior `(9/10,11/10)`: `s=2`, `x=−1/10`, `dᵢ=Lᵢ`, `H=diag(200/99,0)` ⇒ `(1,0,1)` ✓ matches (`y²=0`, 4-region zero-PD). (Oracle doc `EA=1` vs `L`-weighted strain — formulas consistent with the latter; inertia unaffected.)
+* (c) Sylvester: `[[0,1],[1,0]]` det=−1 ⇒ `(1,1,0)` ✓ (BK & charpoly/Descartes agree); `[[0,1,0],[1,0,1],[0,1,0]]` charpoly `λ(λ²−2)`, eigenvalues `±√2,0` ⇒ `(1,1,1)` ✓ both oracles agree.
+
+**Defects blocking PASS:** (i) `d_block_inertia_q` + `block_2x2_inertia_q` raw-`TypeError` on bad types and float/bool/ragged silent acceptance; (ii) `verify_pldl_certificate_q`/`verify_certificate_dict` raw-`TypeError` on mixed non-str keys. All are direct-Python-API reaches (not reachable via file JSON, where keys are always str); otherwise the track is sound.

@@ -1,0 +1,17 @@
+MUSE_S19C_R2_SNAP=[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s19c-r2-muse-cYIFHK
+muse: workspace root: [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s19c-r2-muse-cYIFHK (cwd default)
+muse: Agent delegation: auto unavailable: workspace is untrusted.
+muse: warning: project MCP servers from .mcp.json, if any, are not loaded because the workspace is untrusted; restart with --trust-workspace to load them
+Standalone `--json` replayed (exit 0, `certificate_sha256=d129b3a6...` matches committed cert); full 3-mode matrix (`-I -B`, `-I -O -B`, `-I -B -W error`) still running, verdict to follow.
+**PASS — all 5 closures verified live (read-only, workspace untouched, /tmp scratch cleaned).**
+
+1. **S19C-BUG-01 — CLOSED.** `validate_json_tree_iterative({'\ud800':1})`, `parse_strict_json('{"\\ud800": 1}')`, `canonical_json_bytes({'\ud800':1})` each → `ZoneBFuzzError('INVALID_UNICODE_STR') INVALID_UNICODE_STR: lone surrogate key forbidden: 'utf-8' codec can't encode character '\ud800' ... surrogates not allowed`.
+
+2. **S19C-BUG-02 — CLOSED.** `fuzz_python_validator(_foil_unhandled_surrogate_utf8, ref, expected_exc_types=(ValueError,))` → `FAIL`, finding `ZB02_lone_surrogate_digest / lone_surrogate_64 / CRASH / masked_unicode_error:UnicodeEncodeError: ... surrogates not allowed`. `_masked_valueerror_crash_detail` live: `UnicodeEncodeError → masked_unicode_error:UnicodeEncodeError: ...`, `UnicodeDecodeError → masked_unicode_error:UnicodeDecodeError: ... byte 0xff ... invalid start byte`, `JSONDecodeError → masked_json_decode_error: Expecting value: line 1 column 2 (char 1)` — all even under `(ValueError,)`.
+
+3. **S19C-BUG-03 — CLOSED.** Baseline `TimeoutExpired` → `BASELINE_FAILED baseline_rc=-1`; attack `TimeoutExpired` → `FAIL crashes=23/23`, each `returncode=-1 traceback_tail=TIMEOUT`; `errors="replace"` present in `_run` (`subprocess.run(..., text=True, errors="replace", ...)`); live non-UTF-8 (`b'\xff\xfe'` stderr, rc=1) → `BASELINE_FAILED 1` with no fuzzer-side `UnicodeDecodeError`.
+
+4. **S19C-MUSE-01/02 — CLOSED.** `str(ValueError(10**5000))` raises `ValueError Exceeds the limit (4300 digits)...`; `_safe_exc_text` → `<unstringifiable> (len 17)`; `_safe_dumps({"n":10**5000})` → `ZoneBFuzzError SERIALIZE_ERROR: cannot serialize case: Exceeds the limit (4300 digits)...` (no raw `ValueError` leak); `fuzz_python_validator(raise ValueError(10**5000))` → `BASELINE_FAILED ... ValueError: <unstringifiable>`; foil-6 `ZB03_huge_int_5000_digits / mem_10_pow_5000 / CRASH / raw_int_digit_limit: Exceeds the limit (4300 digits)...`.
+
+5. **Replay (all 3 modes identical):** `zone_b_fuzzer.py --standalone --json` exit 0, `cmp` vs cert `IDENTICAL`, `payload_sha256=9bc234ba...`, `certificate_sha256=d129b3a6...`; `--check zone_b_fuzzer_certificate.json` → `OK TRACK-S19C-ZONE-B-FUZZER ...` exit 0; `test_zone_b_fuzzer_r5.py` → `Ran 13 tests OK` in `-I -B` (29.9s), `-I -O -B` (29.9s), `-I -B -W error` (31.0s).
+

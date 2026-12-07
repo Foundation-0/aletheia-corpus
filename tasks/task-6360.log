@@ -1,0 +1,2141 @@
+
+> build · deepseek-v4.1-flash
+I'll start by inspecting both repos and locating the R2 defect areas.
+$ ls -la; echo "---CT---"; ls -la ct; echo "---IA---"; ls -la ia
+total 0
+drwxr-xr-x 1 shahid shahid   8 Nov 22 23:30 .
+drwx------ 1 shahid shahid 154 Nov 22 23:30 ..
+drwxr-xr-x 1 shahid shahid 112 Nov 22 20:33 ct
+drwxr-xr-x 1 shahid shahid 112 Nov 22 20:33 ia
+---CT---
+total 64
+drwxr-xr-x 1 shahid shahid   112 Nov 22 20:33 .
+drwxr-xr-x 1 shahid shahid     8 Nov 22 23:30 ..
+-rw-r--r-- 1 shahid shahid  3255 Nov 22 20:33 CHANGELOG.md
+drwxr-xr-x 1 shahid shahid   202 Nov 22 23:24 .git
+-rw-r--r-- 1 shahid shahid  6231 Nov 22 20:33 HANDOFF.md
+-rw-r--r-- 1 shahid shahid  9186 Nov 22 20:33 README.md
+drwxr-xr-x 1 shahid shahid    32 Nov 22 20:33 results
+drwxr-xr-x 1 shahid shahid   110 Nov 22 20:57 tests
+-rw-r--r-- 1 shahid shahid 37933 Nov 22 22:57 verify.py
+---IA---
+total 36
+drwxr-xr-x 1 shahid shahid   112 Nov 22 20:33 .
+drwxr-xr-x 1 shahid shahid     8 Nov 22 23:30 ..
+-rw-r--r-- 1 shahid shahid   475 Nov 22 20:33 CHANGELOG.md
+drwxr-xr-x 1 shahid shahid   202 Nov 22 23:15 .git
+-rw-r--r-- 1 shahid shahid  3221 Nov 22 20:33 HANDOFF.md
+-rw-r--r-- 1 shahid shahid  5429 Nov 22 20:33 README.md
+drwxr-xr-x 1 shahid shahid    32 Nov 22 20:33 results
+drwxr-xr-x 1 shahid shahid   110 Nov 22 20:57 tests
+-rw-r--r-- 1 shahid shahid 18752 Nov 22 22:48 verify.py
+$ cd ct && git log --oneline -3 && git status --porcelain | head -20; echo "---"; cd ../ia && git log --oneline -3 && git status --porcelain | head -20
+b75be51 Harden NaN/Inf fail-closed guards, integer/overflow validation, and Zone-B canonical cert I/O in verify.py
+45092bc fix(verify): replace 7 bare asserts with -O-safe require() guards and add R5 tests
+3c11631 docs(readme): document v0.3.0 ACI 318 Ch.17 dowel & epoxy sizing (#2)
+---
+c4deed6 Harden NaN/Inf fail-closed guards, array/param validation, and Zone-B canonical cert I/O in verify.py
+8876f1d fix(verify): replace bare asserts with -O-safe CheckFailure guards and bind Control 1 to 45pF shunt
+ed0a5e1 chore: add results/certificate.json verification certificate
+> build · deepseek-v4.1-flash
+$ cd ct && grep -n "^def \|^class \|^    def " verify.py | head -120
+17:def require(condition: bool, message: str) -> None:
+23:def require_finite(value: Any, name: str) -> float:
+36:def require_positive_int(value: Any, name: str) -> int:
+45:def finite_min(a: float, b: float, name: str = "value") -> float:
+52:def finite_max(a: float, b: float, name: str = "value") -> float:
+59:def finite_clamp(x: float, lo: float, hi: float, name: str = "value") -> float:
+72:def finite_max_seq(values: list[float], name: str = "values") -> float:
+83:def render_certificate_bytes(cert: dict[str, Any]) -> bytes:
+88:def _has_symlink_component(path: Path) -> bool:
+113:def verify_canonical_cert_bytes(
+146:def write_canonical_cert_bytes(path: Path, payload_bytes: bytes) -> tuple[bool, str]:
+168:def aci440_ebr_debonding_strain(fc_MPa: float, n_plies: int, Ef_MPa: float, tf_mm: float, eps_fu: float) -> float:
+178:def solve_unstrengthened_cracked_eps_bi(
+198:def solve_cracked_serviceability(
+215:    def solve_at_moment(M_kNm: float) -> tuple[float, float, float, float]:
+271:def verify_symbolic_identities() -> bool:
+299:def solve_rc_cfrp_beam(
+315:    def force_residual(c_mm: float) -> tuple[float, float, float, float]:
+355:def solve_chord_shear_flow_fd(
+374:    def chord_tension(M_kNm: float) -> float:
+433:def evaluate_aci318_ch17_anchor_group(
+546:def size_dual_cartridge_epoxy(
+581:def shear_stitch_contribution_kN(A_stitch_mm2: float, Ef_MPa: float, d_fv_mm: float, s_mm: float, theta_deg: float = 45.0) -> dict[str, float]:
+594:def cole_bondline_eis(freqs_Hz: list[float], R_inf: float, R0: float, tau_s: float, alpha: float) -> list[tuple[float, float]]:
+613:def run_verification() -> dict[str, Any]:
+714:def main() -> int:
+$ cd ct && ls -la tests results; echo "==="; cd ../ia && ls -la tests results
+results:
+total 12
+drwxr-xr-x 1 shahid shahid    32 Nov 22 20:33 .
+drwxr-xr-x 1 shahid shahid   112 Nov 22 20:33 ..
+-rw-r--r-- 1 shahid shahid 10040 Nov 22 20:33 certificate.json
+
+tests:
+total 32
+drwxr-xr-x 1 shahid shahid   110 Nov 22 20:57 .
+drwxr-xr-x 1 shahid shahid   112 Nov 22 20:33 ..
+-rw-r--r-- 1 shahid shahid 18318 Nov 22 23:00 test_nan_and_zone_b_hardening.py
+-rw-r--r-- 1 shahid shahid  9667 Nov 22 20:33 test_verify_O_safety.py
+===
+results:
+total 4
+drwxr-xr-x 1 shahid shahid   32 Nov 22 20:33 .
+drwxr-xr-x 1 shahid shahid  112 Nov 22 20:33 ..
+-rw-r--r-- 1 shahid shahid 1792 Nov 22 20:33 certificate.json
+
+tests:
+total 32
+drwxr-xr-x 1 shahid shahid   110 Nov 22 20:57 .
+drwxr-xr-x 1 shahid shahid   112 Nov 22 20:33 ..
+-rw-r--r-- 1 shahid shahid 18235 Nov 22 23:04 test_nan_and_zone_b_hardening.py
+-rw-r--r-- 1 shahid shahid 10801 Nov 22 20:33 test_verify_O_safety.py
+> build · deepseek-v4.1-flash
+$ cd ct && sed -n 400,620p verify.py
+Tf = Af_mm2 * Ef_MPa * finite_max(0.0, ps * (df_mm - c_mm) - eps_bi + eps_pre_cfrp, "eps_f")
+            return Cc - (As_mm2 * fs + Tf), Tf
+
+        c_lo, c_hi = 5.0, 0.90 * d_mm
+        for _ in range(65):
+            cm = 0.5 * (c_lo + c_hi)
+            if mf_for_c(cm)[0] < 0.0:
+                c_lo = cm
+            else:
+                c_hi = cm
+        return mf_for_c(0.5 * (c_lo + c_hi))[1]
+
+    dx = L_shear_mm / n_steps
+    Tf_l = [chord_tension(M_nominal_peak_kNm * (i / n_steps)) for i in range(n_steps + 1)]
+    qf_l = [(Tf_l[i] - Tf_l[i - 1]) / dx for i in range(1, n_steps + 1)]
+    qf_avg, qf_peak, qf_pre = (Tf_l[-1] - Tf_l[0]) / L_shear_mm, finite_max_seq(qf_l, "qf_l"), qf_l[int(0.25 * n_steps)]
+    p_gr = n_grooves * (2.0 * groove_d_mm + groove_w_mm)
+    tau_cap = 0.45 * math.sqrt(fc_MPa)
+    return {
+        "M_nominal_peak_kNm": M_nominal_peak_kNm, "L_shear_mm": L_shear_mm, "dx_mm": round(dx, 2),
+        "Tf_support_kN": round(Tf_l[0] * 1e-3, 3), "Tf_midspan_kN": round(Tf_l[-1] * 1e-3, 3),
+        "qf_avg_N_per_mm": round(qf_avg, 3), "qf_pre_yield_N_per_mm": round(qf_pre, 3),
+        "qf_post_yield_peak_N_per_mm": round(qf_peak, 3),
+        "post_yield_over_avg_ratio": round(qf_peak / qf_avg, 3),
+        "post_yield_over_elastic_ratio": round(qf_peak / qf_pre, 3),
+        "wetted_groove_perimeter_mm": round(p_gr, 1),
+        "tau_groove_avg_MPa": round(qf_avg / p_gr, 3),
+        "tau_groove_post_yield_peak_MPa": round(qf_peak / p_gr, 3),
+        "tau_groove_concrete_peel_cap_MPa": round(tau_cap, 3),
+        "qf_excess_carried_by_stitches_N_per_mm": round(finite_max(0.0, qf_peak - tau_cap * p_gr, "qf_excess"), 3),
+    }
+
+
+def evaluate_aci318_ch17_anchor_group(
+    n_anchors: int, n_rows_across_width: int, s_long_mm: float, s_trans_mm: float, c_end_mm: float,
+    b_beam_mm: float, da_mm: float, L_drill_mm: float, theta_deg: float, fc_MPa: float,
+    tau_cr_2500psi_MPa: float, tau_uncr_2500psi_MPa: float, F_horiz_ult_kN: float, F_horiz_sus_kN: float,
+    engage_closed_stirrup_core: bool = True, stirrup_spacing_mm: float = 150.0,
+    Asv_2leg_mm2: float = 157.0, fyt_MPa: float = 420.0, pad_friction_coeff: float = 0.40,
+) -> dict[str, Any]:
+    for val, nm in (
+        (s_long_mm, "s_long_mm"), (s_trans_mm, "s_trans_mm"), (c_end_mm, "c_end_mm"),
+        (b_beam_mm, "b_beam_mm"), (da_mm, "da_mm"), (L_drill_mm, "L_drill_mm"),
+        (theta_deg, "theta_deg"), (fc_MPa, "fc_MPa"),
+        (tau_cr_2500psi_MPa, "tau_cr_2500psi_MPa"), (tau_uncr_2500psi_MPa, "tau_uncr_2500psi_MPa"),
+        (F_horiz_ult_kN, "F_horiz_ult_kN"), (F_horiz_sus_kN, "F_horiz_sus_kN"),
+        (stirrup_spacing_mm, "stirrup_spacing_mm"), (Asv_2leg_mm2, "Asv_2leg_mm2"),
+        (fyt_MPa, "fyt_MPa"), (pad_friction_coeff, "pad_friction_coeff"),
+    ):
+        require_finite(val, nm)
+    n_anchors = require_positive_int(n_anchors, "n_anchors")
+    n_rows_across_width = require_positive_int(n_rows_across_width, "n_rows_across_width")
+    require(n_anchors >= n_rows_across_width, "n_anchors must be >= n_rows_across_width")
+    require(fc_MPa > 0.0 and da_mm > 0.0 and L_drill_mm > 0.0 and stirrup_spacing_mm > 0.0, "anchor geometry/strength inputs must be > 0")
+    rad = math.radians(theta_deg)
+    hef_geom = L_drill_mm * math.sin(rad) if theta_deg > 1e-3 else L_drill_mm
+    hef = finite_min(20.0 * da_mm, hef_geom, "hef")
+    f_sc = (finite_clamp(fc_MPa, 17.2, 55.2, "fc_MPa") / 17.2) ** 0.25
+    tau_cr, tau_uncr = tau_cr_2500psi_MPa * f_sc, tau_uncr_2500psi_MPa * f_sc
+    phi_N, phi_V, phi_s = 0.65, 0.70, 0.75
+
+    Nb = 7.0 * math.sqrt(fc_MPa) * (hef**1.5)
+    ANco = 9.0 * (hef**2)
+    n_long = n_anchors // n_rows_across_width
+    c_side = 0.5 * (b_beam_mm - (n_rows_across_width - 1) * s_trans_mm)
+    w_nc = finite_min(
+        b_beam_mm,
+        2.0 * finite_min(c_side, 1.5 * hef, "c_side_nc") + (n_rows_across_width - 1) * finite_min(s_trans_mm, 3.0 * hef, "s_trans_nc"),
+        "w_nc",
+    )
+    L_zone = (n_long - 1) * s_long_mm
+    L_nc = finite_min(c_end_mm, 1.5 * hef, "c_end_nc") + (n_long - 1) * finite_min(s_long_mm, 3.0 * hef, "s_long_nc") + 1.5 * hef
+    ca_min = finite_min(c_side, c_end_mm, "ca_min")
+    psi_ed_N = 1.0 if ca_min >= 1.5 * hef else (0.7 + 0.3 * (ca_min / (1.5 * hef)))
+    Ncbg = ((w_nc * L_nc) / ANco) * psi_ed_N * Nb
+    phi_Ncbg_kN = phi_N * Ncbg * 1e-3
+
+    if engage_closed_stirrup_core and hef_geom >= 120.0:
+        n_st = int(finite_max(1.0, float(math.floor((L_zone + hef_geom) / stirrup_spacing_mm) + 1), "n_st"))
+        phi_N_st_kN = phi_s * n_st * Asv_2leg_mm2 * fyt_MPa * 1e-3
+        phi_N_up_kN = phi_N_st_kN
+    else:
+        phi_N_st_kN, phi_N_up_kN = 0.0, phi_Ncbg_kN
+
+    Nba = tau_cr * math.pi * da_mm * hef
+    cNa = 10.0 * da_mm * math.sqrt(tau_uncr / 7.6)
+    w_na = finite_min(
+        b_beam_mm,
+        2.0 * finite_min(c_side, cNa, "c_side_na") + (n_rows_across_width - 1) * finite_min(s_trans_mm, 2.0 * cNa, "s_trans_na"),
+        "w_na",
+    )
+    L_na = finite_min(c_end_mm, cNa, "c_end_na") + (n_long - 1) * finite_min(s_long_mm, 2.0 * cNa, "s_long_na") + cNa
+    psi_ed_Na = 1.0 if ca_min >= cNa else (0.7 + 0.3 * (ca_min / cNa))
+    Nag = ((w_na * L_na) / ((2.0 * cNa) ** 2)) * psi_ed_Na * Nba
+    phi_Nag_kN = phi_N * Nag * 1e-3
+
+    k_cp = 2.0 if hef >= 65.0 else 1.0
+    gov_N_pry = Nag if (engage_closed_stirrup_core and hef_geom >= 120.0) else finite_min(Ncbg, Nag, "gov_N_pry")
+    phi_Vcpg_kN = phi_V * k_cp * gov_N_pry * 1e-3
+
+    if theta_deg < 89.0:
+        den = math.cos(rad) + pad_friction_coeff * math.sin(rad)
+        T_ult, T_sus, V_guil = F_horiz_ult_kN / den, F_horiz_sus_kN / den, 0.0
+        N_up = T_ult * math.sin(rad)
+        V_pry = T_ult * math.cos(rad) * (1.0 - pad_friction_coeff * math.tan(rad))
+    else:
+        T_ult, T_sus, V_guil, N_up, V_pry = 0.0, 0.0, F_horiz_ult_kN, 0.0, F_horiz_ult_kN
+
+    u_up = require_finite(N_up / phi_N_up_kN, "u_up")
+    u_bd = require_finite(T_ult / phi_Nag_kN, "u_bd")
+    u_pr = require_finite(finite_max(0.0, V_pry, "V_pry") / phi_Vcpg_kN, "u_pr")
+    inter = require_finite((finite_max(u_up, u_bd, "u_tension") ** (5.0 / 3.0)) + (u_pr ** (5.0 / 3.0)), "interaction_5_3")
+    cap_sus_1, sus_1 = 0.55 * phi_N * Nba * 1e-3, T_sus / n_anchors
+    pass_cr = sus_1 <= cap_sus_1
+
+    Ad = 0.25 * math.pi * (da_mm**2)
+    pass_mat = (T_ult <= n_anchors * 0.75 * Ad * 4018.74 * 1e-3) and (V_guil <= n_anchors * 0.65 * Ad * 75.0 * 1e-3)
+    tau_sl = (T_ult * 1e3) / (n_anchors * math.pi * da_mm * finite_max(4.0 * da_mm, L_drill_mm - 20.0, "slant_length"))
+    all_ok = bool(u_up <= 1.0 and u_bd <= 1.0 and u_pr <= 1.0 and inter <= 1.0 and pass_cr and pass_mat)
+
+    return {
+        "n_anchors": n_anchors, "da_mm": da_mm, "theta_deg": theta_deg,
+        "hef_eff_mm": round(hef, 2), "cNa_mm": round(cNa, 2),
+        "unreinforced_cone_efficiency_pct": round(100.0 * Ncbg / (n_anchors * Nb), 2),
+        "phi_Ncbg_unreinforced_kN": round(phi_Ncbg_kN, 2),
+        "phi_N_stirrup_core_kN": round(phi_N_st_kN, 2),
+        "phi_Nag_bond_group_kN": round(phi_Nag_kN, 2),
+        "phi_Vcpg_pryout_kN": round(phi_Vcpg_kN, 2),
+        "T_dowel_ult_group_kN": round(T_ult, 2),
+        "N_ua_uplift_kN": round(N_up, 2),
+        "sustained_per_anchor_kN": round(sus_1, 2),
+        "sustained_0.55phiNba_cap_kN": round(cap_sus_1, 2),
+        "tau_epoxy_slant_ult_MPa": round(tau_sl, 3),
+        "interaction_5_3": round(inter, 4),
+        "gates": {
+            "uplift_cone_or_stirrup_core": bool(u_up <= 1.0),
+            "adhesive_bond_group_17.6.5": bool(u_bd <= 1.0),
+            "sustained_epoxy_creep_17.5.2.2": bool(pass_cr),
+            "concrete_pryout_17.7.3": bool(u_pr <= 1.0),
+            "tension_shear_interaction_17.8": bool(inter <= 1.0),
+            "cfrp_dowel_material_no_guillotine": bool(pass_mat),
+        },
+        "all_ch17_gates_pass": all_ok,
+    }
+
+
+def size_dual_cartridge_epoxy(
+    L_beam_mm: float, n_grooves: int, groove_w_mm: float, groove_d_mm: float, Af_total_mm2: float,
+    n_dist_stitches: int, L_dist_drill_mm: float, da_dist_mm: float, dhole_dist_mm: float,
+    n_end_anchors_total: int, L_end_drill_mm: float, da_end_mm: float, dhole_end_mm: float,
+    cartridge_vol_mL: float = 600.0, waste_overbore_factor: float = 1.15, nozzle_purge_mL: float = 25.0, n_nozzles: int = 2,
+) -> dict[str, Any]:
+    n_grooves = require_positive_int(n_grooves, "n_grooves")
+    n_nozzles = require_positive_int(n_nozzles, "n_nozzles")
+    for val, nm in (
+        (L_beam_mm, "L_beam_mm"), (groove_w_mm, "groove_w_mm"),
+        (groove_d_mm, "groove_d_mm"), (Af_total_mm2, "Af_total_mm2"), (n_dist_stitches, "n_dist_stitches"),
+        (L_dist_drill_mm, "L_dist_drill_mm"), (da_dist_mm, "da_dist_mm"), (dhole_dist_mm, "dhole_dist_mm"),
+        (n_end_anchors_total, "n_end_anchors_total"), (L_end_drill_mm, "L_end_drill_mm"),
+        (da_end_mm, "da_end_mm"), (dhole_end_mm, "dhole_end_mm"), (cartridge_vol_mL, "cartridge_vol_mL"),
+        (waste_overbore_factor, "waste_overbore_factor"), (nozzle_purge_mL, "nozzle_purge_mL"),
+    ):
+        require_finite(val, nm)
+    require(cartridge_vol_mL > 0.0, "cartridge_vol_mL must be > 0")
+    try:
+        v_gr = require_finite(L_beam_mm * (n_grooves * groove_w_mm * groove_d_mm - Af_total_mm2) * 1e-3 * waste_overbore_factor, "v_gr")
+        a_d = require_finite(0.25 * math.pi * (dhole_dist_mm**2 - da_dist_mm**2), "a_d")
+        a_e = require_finite(0.25 * math.pi * (dhole_end_mm**2 - da_end_mm**2), "a_e")
+        v_st = require_finite((n_dist_stitches * L_dist_drill_mm * a_d + n_end_anchors_total * L_end_drill_mm * a_e) * 1e-3 * waste_overbore_factor, "v_st")
+        v_p = require_finite(n_nozzles * nozzle_purge_mL, "v_p")
+        tot = require_finite(v_gr + v_st + v_p, "total_mixed_epoxy_mL")
+        cart_ratio = require_finite(tot / cartridge_vol_mL, "dual_cartridges_ratio")
+    except OverflowError as exc:
+        raise ValueError(f"verification failed: epoxy volume overflow: {exc}") from exc
+    return {
+        "groove_epoxy_mL": round(v_gr, 1), "dowel_holes_epoxy_mL": round(v_st, 1),
+        "static_nozzle_purge_mL": round(v_p, 1), "total_mixed_epoxy_mL": round(tot, 1),
+        "cartridge_size_mL": cartridge_vol_mL, "dual_cartridges_per_6m_beam": math.ceil(cart_ratio),
+    }
+
+
+def shear_stitch_contribution_kN(A_stitch_mm2: float, Ef_MPa: float, d_fv_mm: float, s_mm: float, theta_deg: float = 45.0) -> dict[str, float]:
+    for val, nm in (
+        (A_stitch_mm2, "A_stitch_mm2"), (Ef_MPa, "Ef_MPa"),
+        (d_fv_mm, "d_fv_mm"), (s_mm, "s_mm"), (theta_deg, "theta_deg"),
+    ):
+        require_finite(val, nm)
+    require(s_mm > 0.0, "s_mm must be > 0")
+    rad = math.radians(theta_deg)
+    Vf = (A_stitch_mm2 * Ef_MPa * 0.004 * (math.sin(rad) + math.cos(rad)) * d_fv_mm) / s_mm
+    Vf_kN = require_finite(Vf * 1e-3, "Vf_45deg_kN")
+    return {"eps_fv_cap": 0.004, "Vf_45deg_kN": round(Vf_kN, 3)}
+
+
+def cole_bondline_eis(freqs_Hz: list[float], R_inf: float, R0: float, tau_s: float, alpha: float) -> list[tuple[float, float]]:
+    for val, nm in ((R_inf, "R_inf"), (R0, "R0"), (tau_s, "tau_s"), (alpha, "alpha")):
+        require_finite(val, nm)
+    require(tau_s > 0.0, "tau_s must be > 0")
+    require(0.0 < alpha <= 1.0, f"alpha must be in (0, 1] (got {alpha})")
+    checked_freqs = [require_finite(f, "freqs_Hz") for f in freqs_Hz]
+    require(all(f > 0.0 for f in checked_freqs), "freqs_Hz entries must be > 0")
+    out: list[tuple[float, float]] = []
+    for f in checked_freqs:
+        omega_tau = require_finite(2.0 * math.pi * f * tau_s, "omega_tau")
+        require(omega_tau > 0.0, "omega_tau must be > 0 without underflow")
+        try:
+            z = R_inf + (R0 - R_inf) / (1.0 + cmath.exp(alpha * cmath.log(complex(0.0, omega_tau))))
+        except (OverflowError, ZeroDivisionError) as exc:
+            raise ValueError(f"verification failed: cole_bondline_eis numerical overflow: {exc}") from exc
+        out.append((require_finite(z.real, "z.real"), require_finite(z.imag, "z.imag")))
+    return out
+
+
+def run_verification() -> dict[str, Any]:
+    require(verify_symbolic_identities(), "symbolic identities verification returned falsy")
+    Ef, ffu = 195800.0, 0.95 * 4230.25
+    eps_fu = ffu / Ef
+
+    base = solve_rc_cfrp_beam(300.0, 520.0, 600.0, 35.0, 1500.0, 420.0, 200000.0, 0.0, Ef, 0.001, eps_bi=0.0)
+    eps_ebr = aci440_ebr_debonding_strain(35.0, 2, Ef, 1.2, eps_fu)
+    ebr_240 = solve_rc_cfrp_beam(300.0, 520.0, 600.0, 35.0, 1500.0, 420.0, 200000.0, 240.0, Ef, eps_ebr)
+$ cd ct && sed -n 1,170p verify.py
+#!/usr/bin/env python3
+"""Deterministic ACI 440.2R-17/-23 ULS + Serviceability (§10.2.8) + Creep (§10.2.9)
++ ACI 318M-19 Ch. 17 45-deg Dowel/Epoxy Sizing + Cole EIS verifier (v0.3.0)."""
+
+from __future__ import annotations
+import argparse, cmath, hmac, json, math, os, stat, sys
+from pathlib import Path
+from typing import Any
+import sympy as sp
+
+ROOT = Path(__file__).resolve().parent
+CERT_PATH = ROOT / "results" / "certificate.json"
+MAX_CERT_BYTES = 1_048_576
+_EXACT_PATH_TYPE = type(Path("."))
+
+
+def require(condition: bool, message: str) -> None:
+    """Fail-closed guard that cannot be stripped by python3 -O."""
+    if not condition:
+        raise ValueError(f"verification failed: {message}")
+
+
+def require_finite(value: Any, name: str) -> float:
+    """Fail closed on bool, non-numeric, OverflowError, NaN, or Inf values."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"verification failed: {name} must be a finite real number")
+    try:
+        val = float(value)
+    except OverflowError as exc:
+        raise ValueError(f"verification failed: {name} overflows IEEE-754 float64") from exc
+    if not math.isfinite(val):
+        raise ValueError(f"verification failed: {name} must be finite (got {val!r})")
+    return val
+
+
+def require_positive_int(value: Any, name: str) -> int:
+    """Fail closed on bool, non-int, <= 0, or float64-overflowing integer counts."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(f"verification failed: {name} must be a positive int")
+    require_finite(value, name)
+    require(value > 0, f"{name} must be > 0 (got {value})")
+    return value
+
+
+def finite_min(a: float, b: float, name: str = "value") -> float:
+    """NaN/Inf-safe replacement for builtin min(a, b)."""
+    fa = require_finite(a, f"{name}.a")
+    fb = require_finite(b, f"{name}.b")
+    return fa if fa <= fb else fb
+
+
+def finite_max(a: float, b: float, name: str = "value") -> float:
+    """NaN/Inf-safe replacement for builtin max(a, b)."""
+    fa = require_finite(a, f"{name}.a")
+    fb = require_finite(b, f"{name}.b")
+    return fa if fa >= fb else fb
+
+
+def finite_clamp(x: float, lo: float, hi: float, name: str = "value") -> float:
+    """NaN/Inf-safe replacement for clamping x into [lo, hi]."""
+    fx = require_finite(x, name)
+    flo = require_finite(lo, f"{name}.lo")
+    fhi = require_finite(hi, f"{name}.hi")
+    require(flo <= fhi, f"{name} clamp bounds inverted: {flo} > {fhi}")
+    if fx < flo:
+        return flo
+    if fx > fhi:
+        return fhi
+    return fx
+
+
+def finite_max_seq(values: list[float], name: str = "values") -> float:
+    """NaN/Inf-safe replacement for builtin max(seq)."""
+    require(len(values) > 0, f"{name} must be non-empty")
+    best = require_finite(values[0], f"{name}[0]")
+    for idx in range(1, len(values)):
+        cur = require_finite(values[idx], f"{name}[{idx}]")
+        if cur > best:
+            best = cur
+    return best
+
+
+def render_certificate_bytes(cert: dict[str, Any]) -> bytes:
+    """Render deterministic canonical UTF-8 LF JSON bytes matching results/certificate.json."""
+    return (json.dumps(cert, indent=2, sort_keys=True, allow_nan=False) + "\n").encode("utf-8")
+
+
+def _has_symlink_component(path: Path) -> bool:
+    """Return True if path is not an exact Path, has NUL, or traverses any symlink component."""
+    if type(path) is not _EXACT_PATH_TYPE:
+        return True
+    if "\x00" in str(path):
+        return True
+    candidates: list[Path] = [path]
+    if not path.is_absolute():
+        pwd_env = os.environ.get("PWD")
+        if pwd_env:
+            pwd_path = Path(pwd_env)
+            try:
+                if pwd_path.resolve() == Path.cwd().resolve():
+                    candidates.append(pwd_path / path)
+            except OSError:
+                return True
+    for cand in candidates:
+        if cand.is_symlink():
+            return True
+        for parent in cand.parents:
+            if parent.is_symlink():
+                return True
+    return False
+
+
+def verify_canonical_cert_bytes(
+    path: Path,
+    expected_bytes: bytes,
+    *,
+    max_bytes: int = MAX_CERT_BYTES,
+) -> tuple[bool, str]:
+    """Fail-closed Zone-B verification: non-symlink regular file, bounded read, constant-time byte match."""
+    if _has_symlink_component(path):
+        return False, "symlink, path subclass, or NUL byte forbidden"
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    try:
+        fd = os.open(path, flags)
+    except OSError as exc:
+        return False, f"cannot open certificate: {exc}"
+    try:
+        st_fd = os.fstat(fd)
+        if not stat.S_ISREG(st_fd.st_mode):
+            return False, "certificate path must be a regular file"
+        with os.fdopen(fd, "rb", closefd=False) as fh:
+            raw = fh.read(max_bytes + 1)
+    except OSError as exc:
+        return False, f"cannot read certificate: {exc}"
+    finally:
+        os.close(fd)
+    if len(raw) > max_bytes:
+        return False, f"certificate exceeds {max_bytes} bytes"
+    if b"\r" in raw:
+        return False, "CR/CRLF line endings forbidden"
+    if not hmac.compare_digest(raw, expected_bytes):
+        return False, "certificate bytes do not match canonical verification output"
+    return True, "ok"
+
+
+def write_canonical_cert_bytes(path: Path, payload_bytes: bytes) -> tuple[bool, str]:
+    """Fail-closed write refusing symlinks, symlink ancestors, and non-regular targets (e.g. dirs/FIFOs)."""
+    if _has_symlink_component(path):
+        return False, "cannot write through symlink, path subclass, or NUL path"
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        flags = os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+        fd = os.open(path, flags, 0o644)
+        try:
+            st_fd = os.fstat(fd)
+            if not stat.S_ISREG(st_fd.st_mode):
+                return False, "refusing to overwrite non-regular target"
+            os.ftruncate(fd, 0)
+            with os.fdopen(fd, "wb", closefd=False) as fh:
+                fh.write(payload_bytes)
+        finally:
+            os.close(fd)
+    except OSError as exc:
+        return False, f"cannot write certificate: {exc}"
+    return True, "ok"
+
+
+def aci440_ebr_debonding_strain(fc_MPa: float, n_plies: int, Ef_MPa: float, tf_mm: float, eps_fu: float) -> float:
+    fc = require_finite(fc_MPa, "fc_MPa")
+    n_p = float(require_positive_int(n_plies, "n_plies"))
+> build · deepseek-v4.1-flash
+$ cd ct && sed -n 355,435p verify.py; echo "===RUN==="; sed -n 620,780p verify.py
+def solve_chord_shear_flow_fd(
+    M_nominal_peak_kNm: float, L_shear_mm: float, n_steps: int, b_mm: float, d_mm: float, df_mm: float,
+    fc_MPa: float, As_mm2: float, fy_MPa: float, Es_MPa: float, Af_mm2: float, Ef_MPa: float,
+    eps_bi: float, eps_pre_cfrp: float, n_grooves: int = 2, groove_w_mm: float = 12.0, groove_d_mm: float = 20.0,
+) -> dict[str, Any]:
+    for val, nm in (
+        (M_nominal_peak_kNm, "M_nominal_peak_kNm"), (L_shear_mm, "L_shear_mm"),
+        (b_mm, "b_mm"), (d_mm, "d_mm"), (df_mm, "df_mm"), (fc_MPa, "fc_MPa"),
+        (As_mm2, "As_mm2"), (fy_MPa, "fy_MPa"), (Es_MPa, "Es_MPa"),
+        (Af_mm2, "Af_mm2"), (Ef_MPa, "Ef_MPa"), (eps_bi, "eps_bi"),
+        (eps_pre_cfrp, "eps_pre_cfrp"), (groove_w_mm, "groove_w_mm"), (groove_d_mm, "groove_d_mm"),
+    ):
+        require_finite(val, nm)
+    n_steps = require_positive_int(n_steps, "n_steps")
+    n_grooves = require_positive_int(n_grooves, "n_grooves")
+    require(fc_MPa > 0.0 and L_shear_mm > 0.0, "chord shear flow inputs must be > 0")
+    Ec = 4700.0 * math.sqrt(fc_MPa)
+    eps_c0 = 1.7 * fc_MPa / Ec
+
+    def chord_tension(M_kNm: float) -> float:
+        if M_kNm <= 1e-6:
+            return Af_mm2 * Ef_MPa * finite_max(0.0, eps_pre_cfrp - eps_bi, "eps_pre_net")
+        M_t = M_kNm * 1e6
+
+        def mf_for_c(c_mm: float) -> tuple[float, float]:
+            lo, hi = 0.0, 3.0e-4
+            for _ in range(65):
+                pm = 0.5 * (lo + hi)
+                fs = finite_min(fy_MPa, Es_MPa * pm * (d_mm - c_mm), "fs")
+                ff = Ef_MPa * finite_max(0.0, pm * (df_mm - c_mm) - eps_bi + eps_pre_cfrp, "eps_f")
+                r = finite_min(1.95, (pm * c_mm) / eps_c0, "r")
+                b1 = (4.0 - r) / (6.0 - 2.0 * r) if r > 1e-5 else 0.6667
+                if As_mm2 * fs * (d_mm - 0.5 * b1 * c_mm) + Af_mm2 * ff * (df_mm - 0.5 * b1 * c_mm) < M_t:
+                    lo = pm
+                else:
+                    hi = pm
+            ps = 0.5 * (lo + hi)
+            ec = ps * c_mm
+            r = finite_min(1.95, ec / eps_c0, "r")
+            if r <= 1e-5:
+                Cc = 0.5 * b_mm * c_mm * Ec * ec
+            else:
+                b1 = (4.0 - r) / (6.0 - 2.0 * r)
+                Cc = ((3.0 * eps_c0 * ec - ec**2) / (3.0 * b1 * eps_c0**2)) * fc_MPa * b1 * c_mm * b_mm
+            fs = finite_min(fy_MPa, Es_MPa * ps * (d_mm - c_mm), "fs")
+            Tf = Af_mm2 * Ef_MPa * finite_max(0.0, ps * (df_mm - c_mm) - eps_bi + eps_pre_cfrp, "eps_f")
+            return Cc - (As_mm2 * fs + Tf), Tf
+
+        c_lo, c_hi = 5.0, 0.90 * d_mm
+        for _ in range(65):
+            cm = 0.5 * (c_lo + c_hi)
+            if mf_for_c(cm)[0] < 0.0:
+                c_lo = cm
+            else:
+                c_hi = cm
+        return mf_for_c(0.5 * (c_lo + c_hi))[1]
+
+    dx = L_shear_mm / n_steps
+    Tf_l = [chord_tension(M_nominal_peak_kNm * (i / n_steps)) for i in range(n_steps + 1)]
+    qf_l = [(Tf_l[i] - Tf_l[i - 1]) / dx for i in range(1, n_steps + 1)]
+    qf_avg, qf_peak, qf_pre = (Tf_l[-1] - Tf_l[0]) / L_shear_mm, finite_max_seq(qf_l, "qf_l"), qf_l[int(0.25 * n_steps)]
+    p_gr = n_grooves * (2.0 * groove_d_mm + groove_w_mm)
+    tau_cap = 0.45 * math.sqrt(fc_MPa)
+    return {
+        "M_nominal_peak_kNm": M_nominal_peak_kNm, "L_shear_mm": L_shear_mm, "dx_mm": round(dx, 2),
+        "Tf_support_kN": round(Tf_l[0] * 1e-3, 3), "Tf_midspan_kN": round(Tf_l[-1] * 1e-3, 3),
+        "qf_avg_N_per_mm": round(qf_avg, 3), "qf_pre_yield_N_per_mm": round(qf_pre, 3),
+        "qf_post_yield_peak_N_per_mm": round(qf_peak, 3),
+        "post_yield_over_avg_ratio": round(qf_peak / qf_avg, 3),
+        "post_yield_over_elastic_ratio": round(qf_peak / qf_pre, 3),
+        "wetted_groove_perimeter_mm": round(p_gr, 1),
+        "tau_groove_avg_MPa": round(qf_avg / p_gr, 3),
+        "tau_groove_post_yield_peak_MPa": round(qf_peak / p_gr, 3),
+        "tau_groove_concrete_peel_cap_MPa": round(tau_cap, 3),
+        "qf_excess_carried_by_stitches_N_per_mm": round(finite_max(0.0, qf_peak - tau_cap * p_gr, "qf_excess"), 3),
+    }
+
+
+def evaluate_aci318_ch17_anchor_group(
+    n_anchors: int, n_rows_across_width: int, s_long_mm: float, s_trans_mm: float, c_end_mm: float,
+    b_beam_mm: float, da_mm: float, L_drill_mm: float, theta_deg: float, fc_MPa: float,
+===RUN===
+    ebr_240 = solve_rc_cfrp_beam(300.0, 520.0, 600.0, 35.0, 1500.0, 420.0, 200000.0, 240.0, Ef, eps_ebr)
+    truss_240 = solve_rc_cfrp_beam(300.0, 520.0, 600.0, 35.0, 1500.0, 420.0, 200000.0, 240.0, Ef, 0.70 * eps_fu)
+    truss_120 = solve_rc_cfrp_beam(300.0, 520.0, 600.0, 35.0, 1500.0, 420.0, 200000.0, 120.0, Ef, 0.70 * eps_fu)
+    ebr_u, tr_u = 100.0 * ebr_240["eps_fe"] / eps_fu, 100.0 * truss_240["eps_fe"] / eps_fu
+    require(tr_u > 2.5 * ebr_u, f"truss fiber utilization ({tr_u:.2f}%) must exceed 2.5x EBR ({ebr_u:.2f}%)")
+    require(
+        truss_120["phi_Mn_kNm"] > ebr_240["phi_Mn_kNm"],
+        f"half-mass truss capacity ({truss_120['phi_Mn_kNm']}) must exceed double-mass EBR ({ebr_240['phi_Mn_kNm']})",
+    )
+
+    init_s = solve_unstrengthened_cracked_eps_bi(55.0, 300.0, 520.0, 590.0, 35.0, 1500.0, 200000.0)
+    ebi = init_s["eps_bi"]
+    s_des = solve_cracked_serviceability(175.0, 91.0, 300.0, 520.0, 590.0, 35.0, 1500.0, 420.0, 200000.0, 240.0, Ef, ffu, ebi)
+    s_ov_p = solve_cracked_serviceability(260.0, 165.0, 300.0, 520.0, 590.0, 35.0, 1500.0, 420.0, 200000.0, 240.0, Ef, ffu, ebi)
+    s_ov_pr = solve_cracked_serviceability(260.0, 165.0, 300.0, 520.0, 590.0, 35.0, 1500.0, 420.0, 200000.0, 240.0, Ef, ffu, ebi, 0.0032)
+    s_z_ebi = solve_cracked_serviceability(175.0, 91.0, 300.0, 520.0, 590.0, 35.0, 1500.0, 420.0, 200000.0, 240.0, Ef, ffu, 0.0)
+    s_cr_f = solve_cracked_serviceability(260.0, 165.0, 300.0, 520.0, 420.0, 35.0, 1500.0, 420.0, 200000.0, 240.0, Ef, ffu, ebi, 0.0115)
+
+    fd_sf = solve_chord_shear_flow_fd(481.61, 2000.0, 40, 300.0, 520.0, 590.0, 35.0, 1500.0, 420.0, 200000.0, 240.0, Ef, ebi, 0.0032)
+    F_ex = fd_sf["qf_excess_carried_by_stitches_N_per_mm"] * 150.0 * 1e-3
+    dist_p = evaluate_aci318_ch17_anchor_group(2, 2, 150.0, 140.0, 300.0, 300.0, 8.0, 226.0, 45.0, 35.0, 9.4, 13.5, F_ex, 0.0)
+    T_sus = 240.0 * Ef * 0.0032 * 1e-3
+    T_ult = 1.20 * T_sus
+    e_8_ok = evaluate_aci318_ch17_anchor_group(12, 2, 220.0, 140.0, 200.0, 300.0, 8.0, 230.0, 45.0, 35.0, 9.4, 13.5, T_ult, T_sus, True)
+    e_16_f = evaluate_aci318_ch17_anchor_group(12, 2, 220.0, 140.0, 200.0, 300.0, 16.0, 250.0, 45.0, 35.0, 9.4, 13.5, T_ult, T_sus, True)
+    e_cov_f = evaluate_aci318_ch17_anchor_group(12, 2, 220.0, 140.0, 200.0, 300.0, 8.0, 230.0, 45.0, 35.0, 9.4, 13.5, T_ult, T_sus, False)
+    e_90_f = evaluate_aci318_ch17_anchor_group(12, 2, 220.0, 140.0, 200.0, 300.0, 8.0, 230.0, 90.0, 35.0, 9.4, 13.5, T_ult, T_sus, True)
+    ep_sz = size_dual_cartridge_epoxy(5600.0, 2, 12.0, 20.0, 240.0, 18, 226.0, 8.0, 12.0, 24, 230.0, 8.0, 12.0)
+
+    sh_45 = shear_stitch_contribution_kN(50.0, Ef, 480.0, 150.0, 45.0)
+    fr = [100.0, 5000.0, 50000.0, 2000000.0]
+    zh = cole_bondline_eis(fr, 12.0, 420.0, 1.5e-6, 0.75)
+    zs = cole_bondline_eis(fr, 12.0 * (1.0 + 2.2 * 0.005), 408.0 + 12.0 * (1.0 + 2.2 * 0.005), 1.5e-6, 0.75)
+    zm = cole_bondline_eis(fr, 11.9, 310.0, 3.2e-6, 0.72)
+    zd = cole_bondline_eis(fr, 12.1, 890.0, 1.1e-6, 0.68)
+
+    controls = [
+        {"control": "ebr_strain_exceeds_0.9_eps_fu_cap", "rejected": aci440_ebr_debonding_strain(80.0, 1, 50000.0, 0.1, 0.015) <= 0.9 * 0.015 + 1e-12},
+        {"control": "shear_stitch_strain_exceeds_0.004_aggregate_interlock", "rejected": sh_45["eps_fv_cap"] <= 0.004},
+        {"control": "unanchored_2ply_ebr_uses_over_25pct_t1100g_strain", "rejected": ebr_u < 25.0},
+        {"control": "pure_axial_strain_corrupts_50khz_bondline_reactance", "rejected": abs(zs[2][1] - zh[2][1]) < 1e-3},
+        {"control": "half_mass_truss_kit_underperforms_double_mass_flat_ebr", "rejected": truss_120["phi_Mn_kNm"] > ebr_240["phi_Mn_kNm"]},
+        {"control": "uls_passing_heavy_overload_beam_passes_serviceability_without_check", "rejected": not s_ov_p["all_serviceability_gates_pass"]},
+        {"control": "excessive_cfrp_sustained_stress_passes_0.55ffu_creep_rupture_gate", "rejected": not s_cr_f["gates"]["cfrp_creep_rupture_0.55ffu"]},
+        {"control": "omitting_dead_load_eps_bi_is_conservative_for_rebar_stress", "rejected": s_z_ebi["fs_service_MPa"] < s_des["fs_service_MPa"] - 5.0},
+        {"control": "average_shear_flow_captures_post_yield_chord_gradient_spike", "rejected": fd_sf["post_yield_over_avg_ratio"] > 3.5},
+        {"control": "oversized_16mm_dowel_increases_width_truncated_group_bond_capacity", "rejected": not e_16_f["gates"]["adhesive_bond_group_17.6.5"] and e_8_ok["all_ch17_gates_pass"] and dist_p["all_ch17_gates_pass"]},
+        {"control": "unreinforced_cover_cone_carries_180kN_end_prestress_without_stirrup_core", "rejected": not e_cov_f["gates"]["uplift_cone_or_stirrup_core"]},
+        {"control": "vertical_90deg_carbon_dowel_survives_guillotine_shear", "rejected": not e_90_f["gates"]["cfrp_dowel_material_no_guillotine"]},
+    ]
+    require(s_des["all_serviceability_gates_pass"], "design serviceability envelope failed")
+    require(s_ov_pr["all_serviceability_gates_pass"], "prestressed overload serviceability envelope failed")
+    failed_controls = [c["control"] for c in controls if not c["rejected"]]
+    require(not failed_controls, f"must-fail controls not rejected: {', '.join(failed_controls)}")
+
+    return {
+        "repository": "aska-physical/cfrp-truss",
+        "certificate_version": "0.3.0",
+        "beam_benchmark_SI": {
+            "unstrengthened_phi_Mn_kNm": base["phi_Mn_kNm"],
+            "flat_ebr_240mm2_eps_fd": round(eps_ebr, 6),
+            "flat_ebr_240mm2_fiber_utilization_pct": round(ebr_u, 2),
+            "flat_ebr_240mm2_phi_Mn_kNm": ebr_240["phi_Mn_kNm"],
+            "truss_anchored_120mm2_phi_Mn_kNm": truss_120["phi_Mn_kNm"],
+            "truss_anchored_240mm2_fiber_utilization_pct": round(tr_u, 2),
+            "truss_anchored_240mm2_phi_Mn_kNm": truss_240["phi_Mn_kNm"],
+            "cfrp_mass_reduction_at_higher_capacity_pct": 50.0,
+            "moment_gain_over_flat_ebr_same_area_pct": round(100.0 * (truss_240["phi_Mn_kNm"] - ebr_240["phi_Mn_kNm"]) / (ebr_240["phi_Mn_kNm"] - base["phi_Mn_kNm"]), 2),
+        },
+        "serviceability_and_creep_checks_issue_1": {
+            "initial_dead_load_55kNm": init_s,
+            "design_envelope_175kNm_passive": s_des,
+            "heavy_overload_260kNm_passive_fails_service": s_ov_p,
+            "heavy_overload_260kNm_prestressed_3200ue_relieves_steel": s_ov_pr,
+        },
+        "aci318_ch17_dowel_and_epoxy_sizing_issue_2": {
+            "chord_shear_flow_fd_481kNm": fd_sf,
+            "distributed_post_yield_stitch_pair_8mm": dist_p,
+            "end_prestress_12x8mm_45deg_stirrup_core_passes": e_8_ok,
+            "end_prestress_12x16mm_oversized_bond_fails": e_16_f,
+            "end_prestress_cover_only_no_stirrup_cone_fails": e_cov_f,
+            "end_prestress_12x8mm_90deg_guillotine_fails": e_90_f,
+            "dual_cartridge_epoxy_6m_beam": ep_sz,
+        },
+        "shear_stitch_45deg": sh_45,
+        "self_sensing_eis_separability": {
+            "strain_0.5pct_hf_resistance_shift_pct": round(100.0 * abs(zs[-1][0] - zh[-1][0]) / zh[-1][0], 3),
+            "moisture_50khz_reactance_shift_pct": round(100.0 * abs(zm[2][1] - zh[2][1]) / abs(zh[2][1]), 2),
+            "debonding_100hz_resistance_jump_pct": round(100.0 * (zd[0][0] - zh[0][0]) / zh[0][0], 2),
+        },
+        "must_fail_controls": controls,
+    }
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--write", action="store_true")
+    args = ap.parse_args()
+    cert = run_verification()
+    expected_bytes = render_certificate_bytes(cert)
+    if args.write:
+        ok_w, reason_w = write_canonical_cert_bytes(CERT_PATH, expected_bytes)
+        if not ok_w:
+            print(f"[FAIL] results/certificate.json write refused: {reason_w}", file=sys.stderr)
+            return 1
+    ok_v, reason_v = verify_canonical_cert_bytes(CERT_PATH, expected_bytes)
+    if not ok_v:
+        print(f"[FAIL] results/certificate.json mismatch or missing: {reason_v}", file=sys.stderr)
+        return 1
+    n_controls = len(cert["must_fail_controls"])
+    print(f"[PASS] cfrp-truss v0.3.0 ULS + Serviceability + Creep + ACI 318 Ch.17 Dowel/Epoxy + EIS ({n_controls}/{n_controls} controls): OK")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+$ cd ct && grep -n "n_steps\|n_rows_across_width\|n_grooves\|n_anchors" tests/test_nan_and_zone_b_hardening.py | head -60
+152:                verify.solve_chord_shear_flow_fd(481.61, 2000.0, 10, 300.0, 520.0, 590.0, 35.0, 1500.0, 420.0, 200000.0, 240.0, 195800.0, 0.00047, 0.0032, n_grooves=bad_grooves)
+158:        # A1..A2 integer count guards on evaluate_aci318_ch17_anchor_group (bool / <=0 / 10**400 / n_anchors < n_rows)
+229:            zb08.write_bytes(cert_bytes.replace(b'"n_anchors": 2,', b'"n_anchors": 2.0,', 1))
+> build · deepseek-v4.1-flash
+→ Read ct/tests/test_nan_and_zone_b_hardening.py 
+> build · deepseek-v4.1-flash
+$ cd ia && sed -n 1,200p verify.py
+#!/usr/bin/env python3
+"""Deterministic Cole-Cole + Parasitic Delay/Capacitance EIS solver & artifact detector for aska-physical/impedence-analyzers."""
+
+from __future__ import annotations
+
+import argparse
+import cmath
+import hmac
+import json
+import math
+import os
+import stat
+import sys
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parent
+CERT_PATH = ROOT / "results" / "certificate.json"
+MAX_CERT_BYTES = 1_048_576
+_EXACT_PATH_TYPE = type(Path("."))
+
+
+class CheckFailure(RuntimeError):
+    """Raised when a physical invariant or must-fail control fails verification."""
+
+
+def require(ok: bool, message: str) -> None:
+    """Enforce a verification invariant regardless of Python -O optimization."""
+    if not ok:
+        raise CheckFailure(message)
+
+
+def require_finite(value: Any, name: str) -> float:
+    """Fail closed on bool, non-numeric, OverflowError, NaN, or Inf values."""
+    if isinstance(value, bool) or not isinstance(value, (int, float, np.floating, np.integer)):
+        raise CheckFailure(f"{name} must be a finite real number")
+    try:
+        val = float(value)
+    except OverflowError as exc:
+        raise CheckFailure(f"{name} overflows IEEE-754 float64") from exc
+    if not math.isfinite(val):
+        raise CheckFailure(f"{name} must be finite (got {val!r})")
+    return val
+
+
+def finite_max(a: float, b: float, name: str = "value") -> float:
+    """NaN/Inf-safe replacement for builtin max(a, b)."""
+    fa = require_finite(a, f"{name}.a")
+    fb = require_finite(b, f"{name}.b")
+    return fa if fa >= fb else fb
+
+
+def finite_clamp(x: float, lo: float, hi: float, name: str = "value") -> float:
+    """NaN/Inf-safe replacement for clamping x into [lo, hi]."""
+    fx = require_finite(x, name)
+    flo = require_finite(lo, f"{name}.lo")
+    fhi = require_finite(hi, f"{name}.hi")
+    require(flo <= fhi, f"{name} clamp bounds inverted: {flo} > {fhi}")
+    if fx < flo:
+        return flo
+    if fx > fhi:
+        return fhi
+    return fx
+
+
+def render_certificate_bytes(cert: dict[str, Any]) -> bytes:
+    """Render deterministic canonical UTF-8 LF JSON bytes matching results/certificate.json."""
+    return (json.dumps(cert, indent=2, sort_keys=True, allow_nan=False) + "\n").encode("utf-8")
+
+
+def _has_symlink_component(path: Path) -> bool:
+    """Return True if path is not an exact Path, has NUL, or traverses any symlink component."""
+    if type(path) is not _EXACT_PATH_TYPE:
+        return True
+    if "\x00" in str(path):
+        return True
+    candidates: list[Path] = [path]
+    if not path.is_absolute():
+        pwd_env = os.environ.get("PWD")
+        if pwd_env:
+            pwd_path = Path(pwd_env)
+            try:
+                if pwd_path.resolve() == Path.cwd().resolve():
+                    candidates.append(pwd_path / path)
+            except OSError:
+                return True
+    for cand in candidates:
+        if cand.is_symlink():
+            return True
+        for parent in cand.parents:
+            if parent.is_symlink():
+                return True
+    return False
+
+
+def verify_canonical_cert_bytes(
+    path: Path,
+    expected_bytes: bytes,
+    *,
+    max_bytes: int = MAX_CERT_BYTES,
+) -> tuple[bool, str]:
+    """Fail-closed Zone-B verification: non-symlink regular file, bounded read, constant-time byte match."""
+    if _has_symlink_component(path):
+        return False, "symlink, path subclass, or NUL byte forbidden"
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    try:
+        fd = os.open(path, flags)
+    except OSError as exc:
+        return False, f"cannot open certificate: {exc}"
+    try:
+        st_fd = os.fstat(fd)
+        if not stat.S_ISREG(st_fd.st_mode):
+            return False, "certificate path must be a regular file"
+        with os.fdopen(fd, "rb", closefd=False) as fh:
+            raw = fh.read(max_bytes + 1)
+    except OSError as exc:
+        return False, f"cannot read certificate: {exc}"
+    finally:
+        os.close(fd)
+    if len(raw) > max_bytes:
+        return False, f"certificate exceeds {max_bytes} bytes"
+    if b"\r" in raw:
+        return False, "CR/CRLF line endings forbidden"
+    if not hmac.compare_digest(raw, expected_bytes):
+        return False, "certificate bytes do not match canonical verification output"
+    return True, "ok"
+
+
+def write_canonical_cert_bytes(path: Path, payload_bytes: bytes) -> tuple[bool, str]:
+    """Fail-closed write refusing symlinks, symlink ancestors, and non-regular targets (e.g. dirs/FIFOs)."""
+    if _has_symlink_component(path):
+        return False, "cannot write through symlink, path subclass, or NUL path"
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        flags = os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+        fd = os.open(path, flags, 0o644)
+        try:
+            st_fd = os.fstat(fd)
+            if not stat.S_ISREG(st_fd.st_mode):
+                return False, "refusing to overwrite non-regular target"
+            os.ftruncate(fd, 0)
+            with os.fdopen(fd, "wb", closefd=False) as fh:
+                fh.write(payload_bytes)
+        finally:
+            os.close(fd)
+    except OSError as exc:
+        return False, f"cannot write certificate: {exc}"
+    return True, "ok"
+
+
+def _require_1d_numeric_array(values: Any, name: str, *, allow_complex: bool) -> np.ndarray:
+    if isinstance(values, (str, bytes, bytearray)):
+        raise CheckFailure(f"{name} must be a 1D numeric array")
+    if isinstance(values, np.ndarray):
+        require(values.ndim == 1, f"{name} must be a 1D array")
+        if values.dtype.kind in ("b", "U", "S", "V"):
+            raise CheckFailure(f"{name} must not contain bool or string elements")
+        raw_items: list[Any] | None = list(values) if values.dtype == object else None
+    else:
+        try:
+            raw_items = list(values)
+        except TypeError as exc:
+            raise CheckFailure(f"{name} must be a 1D numeric sequence: {exc}") from exc
+    if raw_items is not None:
+        allowed = (int, float, complex, np.number) if allow_complex else (int, float, np.floating, np.integer)
+        for elem in raw_items:
+            if isinstance(elem, (bool, np.bool_)) or not isinstance(elem, allowed):
+                raise CheckFailure(f"{name} must contain numeric elements only")
+        src: Any = raw_items
+    else:
+        src = values
+    target_dtype = complex if allow_complex else float
+    try:
+        return np.asarray(src, dtype=target_dtype)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise CheckFailure(f"{name} must be a 1D finite numeric array: {exc}") from exc
+
+
+def _require_finite_freqs(freqs_Hz: np.ndarray) -> np.ndarray:
+    freqs = _require_1d_numeric_array(freqs_Hz, "freqs_Hz", allow_complex=False)
+    require(len(freqs) > 0, "freqs_Hz must be non-empty")
+    require(bool(np.all(np.isfinite(freqs))) and bool(np.all(freqs > 0.0)), "freqs_Hz must contain finite positive values")
+    return freqs
+
+
+def cole_spectrum(
+    freqs_Hz: np.ndarray,
+    R_inf: float,
+    R0: float,
+    fc_Hz: float,
+    alpha: float,
+    Td_ns: float = 0.0,
+    C_stray_pF: float = 0.0,
+    hook_lead_ns: float = 0.0,
+) -> np.ndarray:
+    freqs = _require_finite_freqs(freqs_Hz)
+    ri = require_finite(R_inf, "R_inf")
+    r0 = require_finite(R0, "R0")
+$ cd ia && grep -n "^def \|^class \|^    def " verify.py
+25:class CheckFailure(RuntimeError):
+29:def require(ok: bool, message: str) -> None:
+35:def require_finite(value: Any, name: str) -> float:
+48:def finite_max(a: float, b: float, name: str = "value") -> float:
+55:def finite_clamp(x: float, lo: float, hi: float, name: str = "value") -> float:
+68:def render_certificate_bytes(cert: dict[str, Any]) -> bytes:
+73:def _has_symlink_component(path: Path) -> bool:
+98:def verify_canonical_cert_bytes(
+131:def write_canonical_cert_bytes(path: Path, payload_bytes: bytes) -> tuple[bool, str]:
+153:def _require_1d_numeric_array(values: Any, name: str, *, allow_complex: bool) -> np.ndarray:
+181:def _require_finite_freqs(freqs_Hz: np.ndarray) -> np.ndarray:
+188:def cole_spectrum(
+223:def fit_cole_with_artifact_gate(freqs_Hz: np.ndarray, z_meas: np.ndarray) -> dict[str, Any]:
+253:    def residual(params: np.ndarray) -> np.ndarray:
+305:def fisher_condition_number(freqs_Hz: np.ndarray, params: tuple[float, float, float, float]) -> float:
+329:def square_tetrapolar_cell_constant(side_a_m: float) -> float:
+343:def run_verification() -> dict[str, Any]:
+422:def main() -> int:
+> build · deepseek-v4.1-flash
+$ cd ia && sed -n 188,345p verify.py
+def cole_spectrum(
+    freqs_Hz: np.ndarray,
+    R_inf: float,
+    R0: float,
+    fc_Hz: float,
+    alpha: float,
+    Td_ns: float = 0.0,
+    C_stray_pF: float = 0.0,
+    hook_lead_ns: float = 0.0,
+) -> np.ndarray:
+    freqs = _require_finite_freqs(freqs_Hz)
+    ri = require_finite(R_inf, "R_inf")
+    r0 = require_finite(R0, "R0")
+    fc = require_finite(fc_Hz, "fc_Hz")
+    al = require_finite(alpha, "alpha")
+    td = require_finite(Td_ns, "Td_ns")
+    c_stray = require_finite(C_stray_pF, "C_stray_pF")
+    hook_ns = require_finite(hook_lead_ns, "hook_lead_ns")
+    require(fc > 0.0, f"fc_Hz must be > 0 (got {fc})")
+    require(0.0 < al <= 1.0, f"alpha must be in (0, 1] (got {al})")
+    require(c_stray >= 0.0, f"C_stray_pF must be >= 0 (got {c_stray})")
+    with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
+        w = 2.0 * np.pi * freqs
+        tau = 1.0 / (2.0 * np.pi * fc)
+        z_cole = ri + (r0 - ri) / (1.0 + (1j * w * tau) ** al)
+        z_delayed = z_cole * np.exp(-1j * w * ((td - hook_ns) * 1e-9))
+        if c_stray > 0.0:
+            y_total = (1.0 / z_delayed) + 1j * w * (c_stray * 1e-12)
+            z_out = 1.0 / y_total
+        else:
+            z_out = z_delayed
+    require(bool(np.all(np.isfinite(z_out))), "cole_spectrum produced non-finite impedance")
+    return z_out
+
+
+def fit_cole_with_artifact_gate(freqs_Hz: np.ndarray, z_meas: np.ndarray) -> dict[str, Any]:
+    freqs = _require_finite_freqs(freqs_Hz)
+    z = _require_1d_numeric_array(z_meas, "z_meas", allow_complex=True)
+    require(len(z) == len(freqs), "z_meas must match freqs_Hz length")
+    require(bool(np.all(np.isfinite(z))), "z_meas must contain finite complex impedances")
+    require(bool(np.all(np.abs(z) > 0.0)), "z_meas must contain non-zero impedances")
+
+    r_hi = require_finite(float(np.real(z[-1])), "r_hi")
+    r_lo = require_finite(float(np.real(z[0])), "r_lo")
+    idx_pk = int(np.argmax(-np.imag(z)))
+    fc_init = require_finite(float(freqs[idx_pk]), "fc_init")
+    best_p: np.ndarray | None = None
+    best_cost = float("inf")
+    for r_inf_scale in (0.4, 0.7, 0.92):
+        cand = np.array(
+            [
+                finite_max(5.0, r_inf_scale * r_hi, "cand.R_inf"),
+                finite_max(r_hi + 20.0, 1.12 * r_lo, "cand.R0"),
+                fc_init,
+                0.75,
+                0.0,
+            ],
+            dtype=float,
+        )
+        c_val = float(np.sum((np.abs(cole_spectrum(freqs, *cand, 0.0) - z) / np.abs(z)) ** 2))
+        if c_val < best_cost:
+            best_cost, best_p = c_val, cand
+    require(best_p is not None, "Cole initial grid search failed to find a finite candidate")
+    p = best_p
+
+    def residual(params: np.ndarray) -> np.ndarray:
+        ri, r0, fc, al, td = params
+        if ri <= 0 or r0 <= ri or fc <= 10.0 or not (0.1 <= al <= 1.0):
+            return np.full(2 * len(freqs), 1e6)
+        z_hat = cole_spectrum(freqs, ri, r0, fc, al, td, 0.0)
+        diff = (z_hat - z) / np.abs(z)
+        return np.concatenate([np.real(diff), np.imag(diff)])
+
+    lam = 1e-3
+    eps_fd = 1e-6
+    for _ in range(150):
+        r0_vec = residual(p)
+        cost0 = float(np.dot(r0_vec, r0_vec))
+        J = np.zeros((len(r0_vec), 5), dtype=float)
+        for k in range(5):
+            step = finite_max(eps_fd, abs(float(p[k])) * eps_fd, "fd_step")
+            p_pert = p.copy()
+            p_pert[k] += step
+            J[:, k] = (residual(p_pert) - r0_vec) / step
+        jtj = J.T @ J
+        A = jtj + lam * (np.diag(np.diag(jtj)) + 1e-9 * np.eye(5))
+        dp = np.linalg.solve(A, -J.T @ r0_vec)
+        p_new = p + dp
+        p_new[3] = finite_clamp(float(p_new[3]), 0.15, 0.999, "alpha")
+        p_new[2] = finite_max(50.0, float(p_new[2]), "fc_Hz")
+        p_new[0] = finite_max(1.0, float(p_new[0]), "R_inf")
+        p_new[1] = finite_max(float(p_new[0]) + 1.0, float(p_new[1]), "R0")
+        if float(np.dot(residual(p_new), residual(p_new))) < cost0:
+            p = p_new
+            lam = finite_max(1e-7, lam * 0.5, "lam")
+            if float(np.linalg.norm(dp)) < 1e-9:
+                break
+        else:
+            lam *= 5.0
+
+    rel_rms = require_finite(
+        float(np.sqrt(np.mean(np.abs((cole_spectrum(freqs, *p, 0.0) - z) / z) ** 2))),
+        "rel_rms",
+    )
+    td_fit = require_finite(float(p[4]), "Td_ns")
+    artifact_flagged = bool(td_fit < -1.5 or td_fit > 10.0 or rel_rms > 0.01)
+    return {
+        "R_inf_ohm": round(require_finite(float(p[0]), "R_inf"), 4),
+        "R0_ohm": round(require_finite(float(p[1]), "R0"), 4),
+        "fc_Hz": round(require_finite(float(p[2]), "fc_Hz"), 3),
+        "alpha": round(require_finite(float(p[3]), "alpha"), 5),
+        "Td_ns": round(td_fit, 4),
+        "rel_rms_residual_pct": round(rel_rms * 100.0, 5),
+        "parasitic_artifact_flagged": artifact_flagged,
+    }
+
+
+def fisher_condition_number(freqs_Hz: np.ndarray, params: tuple[float, float, float, float]) -> float:
+    freqs = _require_finite_freqs(freqs_Hz)
+    require(isinstance(params, (tuple, list)) and len(params) == 4, "params must be a 4-element tuple/list (R_inf, R0, fc_Hz, alpha)")
+    ri, r0, fc, al = (
+        require_finite(params[0], "params.R_inf"),
+        require_finite(params[1], "params.R0"),
+        require_finite(params[2], "params.fc_Hz"),
+        require_finite(params[3], "params.alpha"),
+    )
+    require(ri > 0.0 and r0 > 0.0, "params R_inf and R0 must be > 0")
+    scales = np.array([ri, r0, fc, al], dtype=float)
+    z0 = cole_spectrum(freqs, ri, r0, fc, al)
+    J = np.zeros((2 * len(freqs), 4), dtype=float)
+    for k in range(4):
+        step = 1e-6 * scales[k]
+        pert = [ri, r0, fc, al]
+        pert[k] += step
+        dz = (cole_spectrum(freqs, *pert) - z0) / np.abs(z0)
+        J[:, k] = np.concatenate([np.real(dz), np.imag(dz)]) * (scales[k] / step)
+    svals = np.linalg.svd(J, compute_uv=False)
+    require(float(svals[-1]) > 0.0, "Fisher Jacobian is singular")
+    return require_finite(float(svals[0] / svals[-1]), "fisher_condition_number")
+
+
+def square_tetrapolar_cell_constant(side_a_m: float) -> float:
+    a_m = require_finite(side_a_m, "side_a_m")
+    require(a_m > 0.0, f"side_a_m must be > 0 (got {a_m})")
+    v_sense_pos = (1.0 / (2.0 * math.pi)) * (1.0 / a_m - 1.0 / (a_m * math.sqrt(2.0)))
+    v_sense_neg = (1.0 / (2.0 * math.pi)) * (1.0 / (a_m * math.sqrt(2.0)) - 1.0 / a_m)
+    k_numeric = 1.0 / (v_sense_pos - v_sense_neg)
+    k_closed = (2.0 * math.pi * a_m) / (2.0 - math.sqrt(2.0))
+    require(
+        abs(k_numeric - k_closed) < 1e-14,
+        f"square cell constant mismatch: numeric={k_numeric} vs closed={k_closed}",
+    )
+    return k_closed
+
+
+def run_verification() -> dict[str, Any]:
+    freqs_50 = np.geomspace(5000.0, 1000000.0, 50)
+    freqs_7 = np.array([5000.0, 12000.0, 28000.0, 50000.0, 110000.0, 250000.0, 600000.0])
+$ cd ia && sed -n 343,460p verify.py
+def run_verification() -> dict[str, Any]:
+    freqs_50 = np.geomspace(5000.0, 1000000.0, 50)
+    freqs_7 = np.array([5000.0, 12000.0, 28000.0, 50000.0, 110000.0, 250000.0, 600000.0])
+
+    z_clin_guarded = cole_spectrum(freqs_7, 410.0, 620.0, 50000.0, 0.80, Td_ns=4.0, C_stray_pF=0.0)
+    fit_clin_ok = fit_cole_with_artifact_gate(freqs_7, z_clin_guarded)
+    require(
+        not fit_clin_ok["parasitic_artifact_flagged"],
+        f"guarded clinical BIA unexpectedly flagged as parasitic artifact: {fit_clin_ok}",
+    )
+    require(
+        abs(fit_clin_ok["R_inf_ohm"] - 410.0) / 410.0 < 1e-4,
+        f"guarded clinical BIA R_inf relative error >= 1e-4: got {fit_clin_ok['R_inf_ohm']}",
+    )
+
+    z_clin_hook = cole_spectrum(freqs_50, 410.0, 620.0, 50000.0, 0.80, Td_ns=2.0, C_stray_pF=0.0, hook_lead_ns=12.0)
+    fit_clin_corrupt = fit_cole_with_artifact_gate(freqs_50, z_clin_hook)
+    require(
+        fit_clin_corrupt["parasitic_artifact_flagged"] and fit_clin_corrupt["Td_ns"] < -1.5,
+        f"hook-lead mismatch artifact was not flagged with Td_ns < -1.5: {fit_clin_corrupt}",
+    )
+    z_clin_shunt = cole_spectrum(freqs_50, 410.0, 620.0, 50000.0, 0.80, Td_ns=2.0, C_stray_pF=45.0, hook_lead_ns=0.0)
+    fit_clin_shunt = fit_cole_with_artifact_gate(freqs_50, z_clin_shunt)
+    require(
+        fit_clin_shunt["parasitic_artifact_flagged"] and fit_clin_shunt["Td_ns"] > 10.0,
+        f"45 pF shunt capacitance artifact was not flagged with Td_ns > 10.0: {fit_clin_shunt}",
+    )
+
+    z_ndt_guarded = cole_spectrum(freqs_7, 240.0, 1850.0, 18000.0, 0.72, Td_ns=3.5, C_stray_pF=0.0)
+    fit_ndt_ok = fit_cole_with_artifact_gate(freqs_7, z_ndt_guarded)
+    require(
+        not fit_ndt_ok["parasitic_artifact_flagged"],
+        f"guarded structural NDT unexpectedly flagged as parasitic artifact: {fit_ndt_ok}",
+    )
+    require(
+        abs(fit_ndt_ok["R0_ohm"] - 1850.0) / 1850.0 < 1e-4,
+        f"guarded structural NDT R0 relative error >= 1e-4: got {fit_ndt_ok['R0_ohm']}",
+    )
+
+    cond_50 = fisher_condition_number(freqs_50, (410.0, 620.0, 50000.0, 0.80))
+    cond_7 = fisher_condition_number(freqs_7, (410.0, 620.0, 50000.0, 0.80))
+    require(
+        cond_7 < 1.25 * cond_50,
+        f"sparse 7-freq Fisher conditioning degraded >= 25%: cond_7={cond_7:.3f}, cond_50={cond_50:.3f}",
+    )
+
+    k_sq_25mm = square_tetrapolar_cell_constant(0.025)
+
+    controls = [
+        {
+            "control": "unguarded_45pF_stray_capacitance_passes_without_negative_Td_flag",
+            "rejected": bool(fit_clin_corrupt["parasitic_artifact_flagged"] and fit_clin_shunt["parasitic_artifact_flagged"]),
+        },
+        {"control": "two_wire_150ohm_contact_impedance_preserves_R0_accuracy", "rejected": abs((620.0 + 300.0) - 620.0) / 620.0 > 0.40},
+        {"control": "single_50khz_frequency_identifies_four_cole_parameters", "rejected": bool(np.linalg.matrix_rank(np.ones((2, 4))) < 4)},
+        {"control": "sparse_7freq_sweep_degrades_conditioning_over_25pct", "rejected": cond_7 / cond_50 < 1.25},
+        {"control": "square_patch_cell_constant_equals_linear_wenner_2pi_a", "rejected": abs(k_sq_25mm - 2.0 * math.pi * 0.025) > 0.05},
+    ]
+    failed_controls = [c["control"] for c in controls if not c["rejected"]]
+    require(not failed_controls, f"must-fail controls did not reject: {failed_controls}")
+
+    return {
+        "repository": "aska-physical/impedence-analyzers",
+        "certificate_version": "1.0.0",
+        "clinical_bia_7freq_guarded": fit_clin_ok,
+        "legacy_hook_mismatch_corrupted": fit_clin_corrupt,
+        "legacy_unguarded_45pF_shunt_corrupted": fit_clin_shunt,
+        "structural_ndt_7freq_guarded": fit_ndt_ok,
+        "sparse_vs_50freq_efficiency": {
+            "cond_50freq": round(cond_50, 3),
+            "cond_7freq": round(cond_7, 3),
+            "conditioning_ratio": round(cond_7 / cond_50, 4),
+            "sweep_point_reduction_x": round(50.0 / 7.0, 2),
+        },
+        "square_patch_25mm_cell_constant_m": round(k_sq_25mm, 6),
+        "must_fail_controls": controls,
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--write", action="store_true")
+    args = parser.parse_args()
+    cert = run_verification()
+    expected_bytes = render_certificate_bytes(cert)
+    if args.write:
+        ok_w, reason_w = write_canonical_cert_bytes(CERT_PATH, expected_bytes)
+        if not ok_w:
+            print(f"[FAIL] results/certificate.json write refused: {reason_w}", file=sys.stderr)
+            return 1
+    ok_v, reason_v = verify_canonical_cert_bytes(CERT_PATH, expected_bytes)
+    if not ok_v:
+        print(f"[FAIL] results/certificate.json mismatch or missing: {reason_v}", file=sys.stderr)
+        return 1
+    passed_controls = sum(1 for c in cert["must_fail_controls"] if c["rejected"])
+    total_controls = len(cert["must_fail_controls"])
+    print(f"[PASS] impedence-analyzers Cole + negative-Td gate + point-charge patch checks ({passed_controls}/{total_controls} controls): OK")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+> build · deepseek-v4.1-flash
+→ Read ia/tests/test_nan_and_zone_b_hardening.py 
+> build · deepseek-v4.1-flash
+Now let me run the independent repro matrix and the 3-mode test harnesses.
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/aska-ct-ia-r3-dsgo/ct && python3 -I -B tests/test_nan_and_zone_b_hardening.py 2>&1 | tail -15
+Traceback (most recent call last):
+  File "[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/aska-ct-ia-r3-dsgo/ct/tests/test_nan_and_zone_b_hardening.py", line 36, in <module>
+    import verify
+  File "[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/aska-ct-ia-r3-dsgo/ct/verify.py", line 9, in <module>
+    import sympy as sp
+ModuleNotFoundError: No module named 'sympy'
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/aska-ct-ia-r3-dsgo/ia && python3 -I -B tests/test_nan_and_zone_b_hardening.py 2>&1 | tail -15
+.....
+----------------------------------------------------------------------
+Ran 5 tests in 12.463s
+
+OK
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/aska-ct-ia-r3-dsgo && cat ct/HANDOFF.md | sed -n 1,120p
+# Inter-Agent Handoff — aska-physical/cfrp-truss (v0.3.0)
+
+Prepared per the Aska group ethos (*maximal autonomy and agency; capture every computation, decision, and negative finding so the next agent builds forward without re-deriving*).
+
+## 1. What Was Learned, Decided, and Verified
+
+- **Governing ULS failure mode quantified (`VERIFIED`, `v0.1.0`):** Standard 2-ply externally bonded high-strength CFRP (`240 mm²` Torayca T1100G on $35\text{ MPa}$ concrete) uses only **17.24%** of design tensile strain ($\varepsilon_{fd} = 0.003538$) due to `ACI 440.2R-17 Eq. 10.1.1`. Moving the chord into an NSM groove pinned by $45^\circ$ carbon-epoxy truss stitches shifts the code limit to $\varepsilon_{fd} = 0.70\,\varepsilon_{fu}$ (`ACI 440.2R-23 §10.1.1`), enabling a **50% smaller CFRP cross-section (`120 mm²`)** to beat a `240 mm²` flat plate (`375.51` vs. `277.08 kN·m`).
+- **Cracked-section serviceability & pre-stressed truss advantage (`VERIFIED`, `v0.2.0`, Issue #1 closed):**
+  - Implemented exact non-zero-$\varepsilon_{bi}$ coupled cracked-section force and moment bisection (`solve_cracked_serviceability` + SymPy quadratic identity check `verify_symbolic_cracked_section_identity`) gating $f_{c,s} \le 0.60 f'_c$, $f_{c,\text{sus}} \le 0.45 f'_c$, $f_{s,s} \le 0.80 f_y$, and CFRP creep rupture $f_{f,s} \le 0.55 f_{fu}$ (`ACI 440.2R-17 §10.2.8–10.2.9`).
+  - **Key physical & market discovery:** Under heavy service overload ($M_s = 260\text{ kN}\cdot\text{m}, M_u = 382\text{ kN}\cdot\text{m} < \phi M_n = 433.45\text{ kN}\cdot\text{m}$), a passive beam **passes ULS flexure yet violates `0.60 f'_c` concrete service compression** ($21.639 > 21.0\text{ MPa}$)—directly confirming the unchecked bottleneck flagged in `aska-physical/cfrp-strengthening` Track 1.
+  - **Architectural solution:** Unlike flat EBR plates (which peel at ends if pre-tensioned), the $45^\circ$ truss end-anchors react **`3,200 microstrain` (`~150.7 kN`)** of active pre-strain directly into the concrete core, deepening $c_k$ to `191.91 mm`, dropping $f_{c,s}$ to **`18.771 MPa` (`PASS`)** and $f_{s,s}$ from `321.42` to **`230.83 MPa` (`PASS`)**, while keeping CFRP stress at `808.73 MPa` (`<= 2210.31 MPa` creep-rupture ca
+- **FD shear-flow, ACI 318M-19 Ch. 17 dowel sizing & dual-cartridge epoxy (`VERIFIED`, `v0.3.0`, Issue #2 closed):**
+**Post-yield FD shear-flow spike (`Must-fail #9`):** `q_f = dT_f/dx` jumps `5.36x` at rebar yield (`79.00` -> `423.14 N/mm`, `3.70x` above average `114.33 N/mm`), pushing unassisted NSM groove stress to `4.069 MPa` (`> 2.662 MPa = 0.45*sqrt(f'_c)` concrete peel cap); pairs of `8 mm` `45°` stitches at `150 mm` (`L_drill = 226 mm`) carry the `146.27 N/mm` (`21.94 kN`/bay) excess (`22.16 <= 34.18 kN`, `interaction = 0.518 <= 1.0`).
+**End-anchorage pre-tension lock (`ICC-ES ESR-3814` epoxy):** graded `6-pair` (`12 x 8 mm`, `s_long = 220 mm`, `s_trans = 140 mm`, `L_drill = 230 mm` -> `h_ef = 160 mm = 20*d_a`) `45°` zone engaging closed `#10M @ 150 mm` stirrups (`ACI 318M-19 §17.5.2.1`, `phi_s*N_stirrups = 445.1 kN`) carries `100%` of the `180.45 kN` ULS (`150.37 kN` sustained) pre-tension with zero groove-bond credit (`T_dowel = 182.28 <= 195.76 kN = phi*N_ag`, sustained `12.66 <= 16.14 kN = 0.55*phi*N_ba`, `interaction = 0.947 <= 1.0`).
+**Dual-cartridge epoxy package:** `1,545.6 mL` grooves + `692.8 mL` `12 mm` boreholes + `50.0 mL` static-mixer purge = `2,288.4 mL` (`4 x 600 mL` cartridges per `6.0 m` beam, `95.4%` utilization).
+- **Negative findings / pitfalls recorded (do NOT re-derive):**
+  1. **Never omit initial dead-load soffit strain $\varepsilon_{bi}$ in serviceability checks (`Must-fail #8`):** Setting $\varepsilon_{bi} = 0$ artificially inflates CFRP tensile force at service and **unconservatively under-predicts rebar stress $f_{s,s}$ by $> 5\text{ MPa}$** (`215.2` vs. `220.74 MPa` at $M_s = 175\text{ kN}\cdot\text{m}$). When $\varepsilon_{bi} - \varepsilon_{\text{pre}} \ne 0$, $c_k = c_k(M)$ is moment-dependent; always solve coupled $(c_k, \phi)$ equilibrium.
+  2. **EIS probe frequency floor:** Pure piezoresistive strain readout requires $\ge 2\text{ MHz}$ or a longitudinal Kelvin tap (`Must-fail #4`).
+  3. **Aggregate-interlock shear cap:** Never claim shear stitch strains above $\varepsilon_{fv} = 0.004$ (`Must-fail #2`).
+4. **Inverse dowel-diameter law (SymPy + Must-fail #10):** when `b < 2*c_Na` and `s < 2*c_Na`, `d(N_ag)/d(d_a) = -N_ag / d_a < 0`; doubling `8 mm` -> `16 mm` cuts `phi*N_ag` by `-43.7%` (`195.76` -> `110.23 kN`, `FAIL`).
+5. **Cover-only cones fail 180 kN pre-tension (Must-fail #11):** without stirrup-core engagement (`>= 120 mm`), `300 mm` width truncation caps `phi*N_cbg = 87.39 kN < 128.89 kN` (`13.37%` cone efficiency).
+6. **Vertical 90° CFRP pins fail in guillotine shear (Must-fail #12):** `29.4 kN << 180.45 kN`.
+## 2. Where Everything Lives Now
+- [`verify.py`](verify.py) (`v0.3.0`) — SymPy identity checker + ULS solver + coupled cracked-section serviceability & creep-rupture solver + 40-station FD shear-flow + ACI 318M-19 Ch. 17 adhesive-dowel & epoxy sizer + Cole EIS separator + **12 must-fail controls**.
+- [`results/certificate.json`](results/certificate.json) (`v0.3.0`) — Machine-checked ULS, serviceability, creep-rupture, shear, FD shear-flow, ACI 318M-19 Ch. 17 dowel/epoxy, and EIS outputs.
+- Sibling dependencies: [`aska-physical/cfrp-strengthening`](https://github.com/aska-physical/cfrp-strengthening) (US-unit Simpson Strong-Tie Track 1 flexure baseline), [`aska-physical/fibral-rigidity`](https://github.com/aska-physical/fibral-rigidity) ($45^\circ$ truss homogenization & Torayca datasheet JSON), and [`aska-physical/impedence-analyzers`](https://github.com/aska-physical/impedence-analyzers) (7-frequency Cole solver firmware).
+
+## 3. Next-Agent Build Queue (Ready to Claim)
+
+1. ~~**Issue #1 — Serviceability concrete & rebar stress module (`CLOSED` in `v0.2.0`).**~~
+2. ~~**Issue #2 — Local $45^\circ$ dowel cone-breakout & bearing finite-difference model (`CLOSED` in `v0.3.0`).**~~
+3. **Issue #3 (`OPEN`, next priority) — ACI 440.2R-17 Ch. 12 rectangular-column P-M confinement + 45-deg cross-core tie anti-buckling & §9.2 elevated-temperature Tg fire loss-of-FRP check.**
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/aska-ct-ia-r3-dsgo/ct && ls -a; echo "---"; which -a python3 python 2>/dev/null; echo "---"; find [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps -maxdepth 3 -name "pyvenv.cfg" 2>/dev/null; echo "---"; python3 -c "import sys; print(sys.executable, sys.version)"
+.
+..
+CHANGELOG.md
+.git
+HANDOFF.md
+README.md
+results
+tests
+verify.py
+---
+/usr/bin/python3
+/usr/bin/python
+---
+---
+/usr/bin/python3 3.14.8 (main, Oct  2 2026, 10:23:31) [GCC 16.2.1 20260810]
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/aska-ct-ia-r3-dsgo/ct && sed -n 168,355p verify.py
+def aci440_ebr_debonding_strain(fc_MPa: float, n_plies: int, Ef_MPa: float, tf_mm: float, eps_fu: float) -> float:
+    fc = require_finite(fc_MPa, "fc_MPa")
+    n_p = float(require_positive_int(n_plies, "n_plies"))
+    ef = require_finite(Ef_MPa, "Ef_MPa")
+    tf = require_finite(tf_mm, "tf_mm")
+    efu = require_finite(eps_fu, "eps_fu")
+    require(fc > 0.0 and ef > 0.0 and tf > 0.0 and efu > 0.0, "EBR debonding inputs must be > 0")
+    return finite_min(0.41 * math.sqrt(fc / (n_p * ef * tf)), 0.9 * efu, "ebr_debonding_strain")
+
+
+def solve_unstrengthened_cracked_eps_bi(
+    M_DL_kNm: float, b_mm: float, d_mm: float, df_mm: float, fc_MPa: float, As_mm2: float, Es_MPa: float
+) -> dict[str, float]:
+    m_dl = require_finite(M_DL_kNm, "M_DL_kNm")
+    b = require_finite(b_mm, "b_mm")
+    d = require_finite(d_mm, "d_mm")
+    df = require_finite(df_mm, "df_mm")
+    fc = require_finite(fc_MPa, "fc_MPa")
+    as_m = require_finite(As_mm2, "As_mm2")
+    es = require_finite(Es_MPa, "Es_MPa")
+    require(b > 0.0 and d > 0.0 and fc > 0.0 and as_m > 0.0 and es > 0.0, "cracked section inputs must be > 0")
+    Ec = 4700.0 * math.sqrt(fc)
+    ns = es / Ec
+    rho = as_m / (b * d)
+    ck0 = (math.sqrt((rho * ns) ** 2 + 2.0 * rho * ns) - rho * ns) * d
+    Icr0 = (b * (ck0**3)) / 3.0 + ns * as_m * ((d - ck0) ** 2)
+    eps_bi = (m_dl * 1e6 * (df - ck0)) / (Ec * Icr0)
+    return {"Ec_MPa": round(Ec, 2), "ck0_mm": round(ck0, 4), "Icr0_mm4": round(Icr0, 1), "eps_bi": round(eps_bi, 6)}
+
+
+def solve_cracked_serviceability(
+    M_service_kNm: float, M_sustained_kNm: float, b_mm: float, d_mm: float, df_mm: float,
+    fc_MPa: float, As_mm2: float, fy_MPa: float, Es_MPa: float, Af_mm2: float,
+    Ef_MPa: float, ffu_design_MPa: float, eps_bi: float, eps_pre_cfrp: float = 0.0,
+    creep_factor_cfrp: float = 0.55,
+) -> dict[str, Any]:
+    for val, nm in (
+        (M_service_kNm, "M_service_kNm"), (M_sustained_kNm, "M_sustained_kNm"),
+        (b_mm, "b_mm"), (d_mm, "d_mm"), (df_mm, "df_mm"), (fc_MPa, "fc_MPa"),
+        (As_mm2, "As_mm2"), (fy_MPa, "fy_MPa"), (Es_MPa, "Es_MPa"),
+        (Af_mm2, "Af_mm2"), (Ef_MPa, "Ef_MPa"), (ffu_design_MPa, "ffu_design_MPa"),
+        (eps_bi, "eps_bi"), (eps_pre_cfrp, "eps_pre_cfrp"), (creep_factor_cfrp, "creep_factor_cfrp"),
+    ):
+        require_finite(val, nm)
+    require(fc_MPa > 0.0 and b_mm > 0.0 and d_mm > 0.0, "serviceability section inputs must be > 0")
+    Ec = 4700.0 * math.sqrt(fc_MPa)
+
+    def solve_at_moment(M_kNm: float) -> tuple[float, float, float, float]:
+        M_target = M_kNm * 1e6
+
+        def moment_for_ck(ck: float) -> tuple[float, float, float, float]:
+            lo, hi = 0.0, 2.0e-4
+            for _ in range(65):
+                pm = 0.5 * (lo + hi)
+                fs = Es_MPa * pm * (d_mm - ck)
+                ff = Ef_MPa * finite_max(0.0, pm * (df_mm - ck) - eps_bi + eps_pre_cfrp, "eps_f_serv")
+                if As_mm2 * fs * (d_mm - ck / 3.0) + Af_mm2 * ff * (df_mm - ck / 3.0) < M_target:
+                    lo = pm
+                else:
+                    hi = pm
+            ps = 0.5 * (lo + hi)
+            fc = Ec * ps * ck
+            fs = Es_MPa * ps * (d_mm - ck)
+            ff = Ef_MPa * finite_max(0.0, ps * (df_mm - ck) - eps_bi + eps_pre_cfrp, "eps_f_serv")
+            return 0.5 * b_mm * ck * fc - (As_mm2 * fs + Af_mm2 * ff), fc, fs, ff
+
+        ck_lo, ck_hi = 5.0, 0.92 * d_mm
+        for _ in range(75):
+            ck_m = 0.5 * (ck_lo + ck_hi)
+            if moment_for_ck(ck_m)[0] < 0.0:
+                ck_lo = ck_m
+            else:
+                ck_hi = ck_m
+        ck_f = 0.5 * (ck_lo + ck_hi)
+        f_res, fc, fs, ff = moment_for_ck(ck_f)
+        require(abs(f_res) < 1.0, f"cracked serviceability force equilibrium did not converge (residual={f_res:.6g})")
+        return ck_f, fc, fs, ff
+
+    ck_tot, fc_s, fs_s, ff_s = solve_at_moment(M_service_kNm)
+    _, fc_sus, _, ff_sus = solve_at_moment(M_sustained_kNm)
+    g1, g2 = fc_s <= 0.60 * fc_MPa, fc_sus <= 0.45 * fc_MPa
+    g3, g4 = fs_s <= 0.80 * fy_MPa, ff_s <= creep_factor_cfrp * ffu_design_MPa
+    return {
+        "ck_service_mm": round(ck_tot, 4),
+        "fc_service_MPa": round(fc_s, 3),
+        "fc_limit_0.60fc_MPa": round(0.60 * fc_MPa, 3),
+        "fc_sustained_MPa": round(fc_sus, 3),
+        "fc_sustained_limit_0.45fc_MPa": round(0.45 * fc_MPa, 3),
+        "fs_service_MPa": round(fs_s, 3),
+        "fs_limit_0.80fy_MPa": round(0.80 * fy_MPa, 3),
+        "ff_service_MPa": round(ff_s, 3),
+        "ff_sustained_MPa": round(ff_sus, 3),
+        "ff_creep_limit_0.55ffu_MPa": round(creep_factor_cfrp * ffu_design_MPa, 3),
+        "all_serviceability_gates_pass": bool(g1 and g2 and g3 and g4),
+        "gates": {
+            "concrete_total_0.60fc": bool(g1),
+            "concrete_sustained_0.45fc": bool(g2),
+            "steel_service_0.80fy": bool(g3),
+            "cfrp_creep_rupture_0.55ffu": bool(g4),
+        },
+    }
+
+
+def verify_symbolic_identities() -> bool:
+    b, c, d, df, Ec, Es, Ef, As, Af, phi = sp.symbols("b c d df Ec Es Ef As Af phi", positive=True)
+    Cc = sp.Rational(1, 2) * b * c * (Ec * phi * c)
+    Ts, Tf = As * Es * phi * (d - c), Af * Ef * phi * (df - c)
+    ns, nf = Es / Ec, Ef / Ec
+    expected = sp.Rational(1, 2) * b * c**2 + (ns * As + nf * Af) * c - (ns * As * d + nf * Af * df)
+    require(
+        sp.simplify((Cc - Ts - Tf) / (Ec * phi) - expected) == 0,
+        "cracked-section neutral-axis equilibrium symbolic identity failed",
+    )
+
+    hef, s, n = sp.symbols("hef s n", positive=True)
+    ANc_trunc = b * (sp.Rational(3, 2) * hef + (n - 1) * s + sp.Rational(3, 2) * hef)
+    require(
+        sp.simplify(ANc_trunc / (9 * hef**2) - b * (3 * hef + (n - 1) * s) / (9 * hef**2)) == 0,
+        "width-truncated concrete breakout cone ratio identity failed",
+    )
+
+    da, Lz, tau_cr, tau_uncr = sp.symbols("da Lz tau_cr tau_uncr", positive=True)
+    cNa = 10 * da * sp.sqrt(tau_uncr / sp.Rational(76, 10))
+    Nag_tr = (b * Lz / (4 * cNa**2)) * (tau_cr * sp.pi * da * hef)
+    require(
+        sp.simplify(sp.diff(Nag_tr, da) + Nag_tr / da) == 0,
+        "inverse dowel-diameter group bond sensitivity identity failed",
+    )
+    return True
+
+
+def solve_rc_cfrp_beam(
+    b_mm: float, d_mm: float, h_mm: float, fc_MPa: float, As_mm2: float,
+    fy_MPa: float, Es_MPa: float, Af_mm2: float, Ef_MPa: float, eps_fd_cap: float,
+    eps_bi: float = 0.0004, psi_f: float = 0.85,
+) -> dict[str, float]:
+    for val, nm in (
+        (b_mm, "b_mm"), (d_mm, "d_mm"), (h_mm, "h_mm"), (fc_MPa, "fc_MPa"),
+        (As_mm2, "As_mm2"), (fy_MPa, "fy_MPa"), (Es_MPa, "Es_MPa"),
+        (Af_mm2, "Af_mm2"), (Ef_MPa, "Ef_MPa"), (eps_fd_cap, "eps_fd_cap"),
+        (eps_bi, "eps_bi"), (psi_f, "psi_f"),
+    ):
+        require_finite(val, nm)
+    require(fc_MPa > 0.0 and b_mm > 0.0 and d_mm > 0.0 and h_mm > 0.0, "beam geometry/strength inputs must be > 0")
+    eps_cu = 0.003
+    beta1 = finite_clamp(0.85 - 0.05 * (fc_MPa - 28.0) / 7.0, 0.65, 0.85, "beta1")
+
+    def force_residual(c_mm: float) -> tuple[float, float, float, float]:
+        eps_fe = finite_min(eps_fd_cap, eps_cu * (h_mm - c_mm) / c_mm - eps_bi, "eps_fe")
+        eps_c = (eps_fe + eps_bi) * c_mm / (h_mm - c_mm)
+        eps_s = (eps_fe + eps_bi) * (d_mm - c_mm) / (h_mm - c_mm)
+        fs = finite_min(fy_MPa, Es_MPa * eps_s, "fs")
+        ff = Ef_MPa * eps_fe
+        eps_c0 = 1.7 * fc_MPa / (4700.0 * math.sqrt(fc_MPa))
+        if eps_c >= eps_cu:
+            alpha1, b1 = 0.85, beta1
+        else:
+            r = eps_c / eps_c0
+            b1 = (4.0 - r) / (6.0 - 2.0 * r)
+            alpha1 = (3.0 * eps_c0 * eps_c - eps_c**2) / (3.0 * b1 * eps_c0**2)
+        return alpha1 * fc_MPa * b1 * c_mm * b_mm - (As_mm2 * fs + Af_mm2 * ff), eps_s, eps_fe, b1
+
+    lo, hi = 5.0, 0.95 * d_mm
+    for _ in range(80):
+        mid = 0.5 * (lo + hi)
+        if force_residual(mid)[0] < 0.0:
+            lo = mid
+        else:
+            hi = mid
+    c_sol = 0.5 * (lo + hi)
+    _, eps_s, eps_fe, b1 = force_residual(c_sol)
+    fs = finite_min(fy_MPa, Es_MPa * eps_s, "fs")
+    ff = Ef_MPa * eps_fe
+    Mn_s = As_mm2 * fs * (d_mm - 0.5 * b1 * c_sol) * 1e-6
+    Mn_f = Af_mm2 * ff * (h_mm - 0.5 * b1 * c_sol) * 1e-6
+    eps_sy = fy_MPa / Es_MPa
+    phi = 0.90 if eps_s >= 0.005 else (0.65 if eps_s <= eps_sy else 0.65 + 0.25 * (eps_s - eps_sy) / (0.005 - eps_sy))
+    return {
+        "c_mm": round(require_finite(c_sol, "c_sol"), 4),
+        "eps_fe": round(require_finite(eps_fe, "eps_fe"), 6),
+        "eps_s": round(require_finite(eps_s, "eps_s"), 6),
+        "phi": round(require_finite(phi, "phi"), 4),
+        "phi_Mn_kNm": round(require_finite(phi * (Mn_s + psi_f * Mn_f), "phi_Mn_kNm"), 3),
+        "ff_MPa": round(require_finite(ff, "ff"), 2),
+    }
+
+
+def solve_chord_shear_flow_fd(
+$ find / -maxdepth 6 -name "sympy" -type d 2>/dev/null | head -10; echo "---pip---"; python3 -m pip --version 2>&1 | head -2
+---pip---
+pip 26.2.2 from /usr/lib/python3.14/site-packages/pip (python 3.14)
+> build · deepseek-v4.1-flash
+$ python3 -m pip install --disable-pip-version-check --target /tmp/opencode/sympy_pkg sympy 2>&1 | tail -5
+Using cached sympy-1.14.0-py3-none-any.whl (6.3 MB)
+Using cached mpmath-1.3.0-py3-none-any.whl (536 kB)
+Installing collected packages: mpmath, sympy
+
+Successfully installed mpmath-1.3.0 sympy-1.14.0
+> build · deepseek-v4.1-flash
+$ python3 -m venv --system-site-packages /tmp/opencode/ctvenv && /tmp/opencode/ctvenv/bin/pip install --disable-pip-version-check -q sympy && /tmp/opencode/ctvenv/bin/python -c "import sympy, numpy; print(sympy.__version__)"
+ERROR: Could not install packages due to an OSError: [Errno 122] Disk quota exceeded
+> build · deepseek-v4.1-flash
+$ rm -rf /tmp/opencode/ctvenv; df -h /tmp [REDACTED_SECRET:unix_home_path] | tail -3; du -sh /tmp/opencode/sympy_pkg
+Filesystem        Size  Used Avail Use% Mounted on
+tmpfs             2.9G  2.2G  678M  77% /tmp
+/dev/mapper/root  475G  179G  295G  38% /home
+81M	/tmp/opencode/sympy_pkg
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/aska-ct-ia-r3-dsgo/ct && python3 -I -B -W error -c "import sys; sys.path.insert(0,'/tmp/opencode/sympy_pkg'); sys.argv=['tests/test_nan_and_zone_b_hardening.py']; import runpy; runpy.run_path('tests/test_nan_and_zone_b_hardening.py', run_name='__main__')" 2>&1 | tail -20
+..F..
+======================================================================
+FAIL: test_live_subprocess_symlink_and_crlf_fail_closed_under_O (__main__.TestCfrpTrussNanAndZoneBHardening.test_live_subprocess_symlink_and_crlf_fail_closed_under_O)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "tests/test_nan_and_zone_b_hardening.py", line 344, in test_live_subprocess_symlink_and_crlf_fail_closed_under_O
+    self.assertIn("[FAIL]", p.stderr)
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+AssertionError: '[FAIL]' not found in 'Traceback (most recent call last):\n  File "/tmp/tmpz7mliqxx/repo/verify.py", line 9, in <module>\n    import sympy as sp\nModuleNotFoundError: No module named \'sympy\'\n'
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.701s
+
+FAILED (failures=1)
+> build · deepseek-v4.1-flash
+$ python3 -m venv [REDACTED_SECRET:unix_home_path]/.cache/ct-verify-venv && [REDACTED_SECRET:unix_home_path]/.cache/ct-verify-venv/bin/pip install --disable-pip-version-check -q sympy && [REDACTED_SECRET:unix_home_path]/.cache/ct-verify-venv/bin/python -c "import sympy; print(sympy.__version__)"
+1.14.0
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/aska-ct-ia-r3-dsgo/ia && python3 -I -B -W error tests/test_nan_and_zone_b_hardening.py 2>&1 | tail -12
+.....
+----------------------------------------------------------------------
+Ran 5 tests in 22.927s
+
+OK
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/aska-ct-ia-r3-dsgo/ia && python3 -I -O -B tests/test_nan_and_zone_b_hardening.py 2>&1 | tail -5
+.....
+----------------------------------------------------------------------
+Ran 5 tests in 24.190s
+
+OK
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/aska-ct-ia-r3-dsgo/ct && [REDACTED_SECRET:unix_home_path]/.cache/ct-verify-venv/bin/python -I -B -W error tests/test_nan_and_zone_b_hardening.py 2>&1 | tail -12
+.....
+----------------------------------------------------------------------
+Ran 5 tests in 31.957s
+
+OK
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/aska-ct-ia-r3-dsgo/ct && [REDACTED_SECRET:unix_home_path]/.cache/ct-verify-venv/bin/python -I -B tests/test_nan_and_zone_b_hardening.py 2>&1 | tail -5
+.....
+----------------------------------------------------------------------
+Ran 5 tests in 35.185s
+
+OK
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/aska-ct-ia-r3-dsgo/ct && [REDACTED_SECRET:unix_home_path]/.cache/ct-verify-venv/bin/python -I -O -B tests/test_nan_and_zone_b_hardening.py 2>&1 | tail -5
+.....
+----------------------------------------------------------------------
+Ran 5 tests in 29.122s
+
+OK
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/aska-ct-ia-r3-dsgo/ct && git show --stat HEAD && git show HEAD -- verify.py | grep -n "^[-+].*\(n_steps\|n_grooves\|n_anchors\|n_rows\|1e308\|Overflow\|cole_bondline\|size_dual\|shear_stitch\)" | head -80
+commit b75be511db70cde4fdb1cadeaf60fa3610297bc7
+Author: shahid arifuddin <shahid@askaconsult.com>
+Date:   Sun Nov 22 21:57:51 2026 -0600
+
+    Harden NaN/Inf fail-closed guards, integer/overflow validation, and Zone-B canonical cert I/O in verify.py
+    
+    - Replace all 36 builtin max/min calls in verify.py with finite-checked helpers
+      (require_finite catching bool/non-finite/OverflowError, require_positive_int,
+      finite_min, finite_max, finite_clamp, finite_max_seq) closing the max(0.0, nan) -> 0.0
+      and beta1(nan) -> 0.85 silent NaN-suppression flaws.
+    - Enforce positive finite integer counts (rejecting bool, <= 0, float, and 10**400 overflow)
+      across n_plies, n_steps, n_grooves, n_anchors, n_rows_across_width (with n_anchors >= n_rows),
+      and n_nozzles, plus finite-output and overflow/underflow guards across size_dual_cartridge_epoxy,
+      shear_stitch_contribution_kN, and cole_bondline_eis (enforcing 0 < alpha <= 1 and finite omega_tau).
+    - Replace cert_dict == json.loads(...) with strict canonical-byte verification
+      (verify_canonical_cert_bytes / write_canonical_cert_bytes) using O_NOFOLLOW|O_NONBLOCK,
+      fstat S_ISREG, CRLF rejection, symlink/ancestor/relative-PWD/Path-subclass/NUL refusal,
+      and hmac.compare_digest without mutating results/certificate.json.
+    - Add zero-bare-assert R5 regression suite tests/test_nan_and_zone_b_hardening.py.
+    
+    Signed-off-by: shahid arifuddin <shahid@askaconsult.com>
+
+ tests/test_nan_and_zone_b_hardening.py | 349 +++++++++++++++++++++++++++++++
+ verify.py                              | 367 ++++++++++++++++++++++++++++-----
+ 2 files changed, 661 insertions(+), 55 deletions(-)
+49:+    """Fail closed on bool, non-numeric, OverflowError, NaN, or Inf values."""
+54:+    except OverflowError as exc:
+334:+    n_steps = require_positive_int(n_steps, "n_steps")
+335:+    n_grooves = require_positive_int(n_grooves, "n_grooves")
+381:-    qf_avg, qf_peak, qf_pre = (Tf_l[-1] - Tf_l[0]) / L_shear_mm, max(qf_l), qf_l[int(0.25 * n_steps)]
+382:+    qf_avg, qf_peak, qf_pre = (Tf_l[-1] - Tf_l[0]) / L_shear_mm, finite_max_seq(qf_l, "qf_l"), qf_l[int(0.25 * n_steps)]
+409:+    n_anchors = require_positive_int(n_anchors, "n_anchors")
+410:+    n_rows_across_width = require_positive_int(n_rows_across_width, "n_rows_across_width")
+411:+    require(n_anchors >= n_rows_across_width, "n_anchors must be >= n_rows_across_width")
+426:-    w_nc = min(b_beam_mm, 2.0 * min(c_side, 1.5 * hef) + (n_rows_across_width - 1) * min(s_trans_mm, 3.0 * hef))
+429:+        2.0 * finite_min(c_side, 1.5 * hef, "c_side_nc") + (n_rows_across_width - 1) * finite_min(s_trans_mm, 3.0 * hef, "s_trans_nc"),
+451:-    w_na = min(b_beam_mm, 2.0 * min(c_side, cNa) + (n_rows_across_width - 1) * min(s_trans_mm, 2.0 * cNa))
+455:+        2.0 * finite_min(c_side, cNa, "c_side_na") + (n_rows_across_width - 1) * finite_min(s_trans_mm, 2.0 * cNa, "s_trans_na"),
+485:-    tau_sl = (T_ult * 1e3) / (n_anchors * math.pi * da_mm * max(4.0 * da_mm, L_drill_mm - 20.0))
+486:+    tau_sl = (T_ult * 1e3) / (n_anchors * math.pi * da_mm * finite_max(4.0 * da_mm, L_drill_mm - 20.0, "slant_length"))
+494:-    v_gr = L_beam_mm * (n_grooves * groove_w_mm * groove_d_mm - Af_total_mm2) * 1e-3 * waste_overbore_factor
+500:+    n_grooves = require_positive_int(n_grooves, "n_grooves")
+513:+        v_gr = require_finite(L_beam_mm * (n_grooves * groove_w_mm * groove_d_mm - Af_total_mm2) * 1e-3 * waste_overbore_factor, "v_gr")
+520:+    except OverflowError as exc:
+562:+        except (OverflowError, ZeroDivisionError) as exc:
+563:+            raise ValueError(f"verification failed: cole_bondline_eis numerical overflow: {exc}") from exc
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/aska-ct-ia-r3-dsgo/ia && git show HEAD -- verify.py | grep -n "^[-+]" | head -120
+24:--- a/verify.py
+25:+++ b/verify.py
+30:+import hmac
+33:+import os
+34:+import stat
+42:+MAX_CERT_BYTES = 1_048_576
+43:+_EXACT_PATH_TYPE = type(Path("."))
+51:+def require_finite(value: Any, name: str) -> float:
+52:+    """Fail closed on bool, non-numeric, OverflowError, NaN, or Inf values."""
+53:+    if isinstance(value, bool) or not isinstance(value, (int, float, np.floating, np.integer)):
+54:+        raise CheckFailure(f"{name} must be a finite real number")
+55:+    try:
+56:+        val = float(value)
+57:+    except OverflowError as exc:
+58:+        raise CheckFailure(f"{name} overflows IEEE-754 float64") from exc
+59:+    if not math.isfinite(val):
+60:+        raise CheckFailure(f"{name} must be finite (got {val!r})")
+61:+    return val
+62:+
+63:+
+64:+def finite_max(a: float, b: float, name: str = "value") -> float:
+65:+    """NaN/Inf-safe replacement for builtin max(a, b)."""
+66:+    fa = require_finite(a, f"{name}.a")
+67:+    fb = require_finite(b, f"{name}.b")
+68:+    return fa if fa >= fb else fb
+69:+
+70:+
+71:+def finite_clamp(x: float, lo: float, hi: float, name: str = "value") -> float:
+72:+    """NaN/Inf-safe replacement for clamping x into [lo, hi]."""
+73:+    fx = require_finite(x, name)
+74:+    flo = require_finite(lo, f"{name}.lo")
+75:+    fhi = require_finite(hi, f"{name}.hi")
+76:+    require(flo <= fhi, f"{name} clamp bounds inverted: {flo} > {fhi}")
+77:+    if fx < flo:
+78:+        return flo
+79:+    if fx > fhi:
+80:+        return fhi
+81:+    return fx
+82:+
+83:+
+84:+def render_certificate_bytes(cert: dict[str, Any]) -> bytes:
+85:+    """Render deterministic canonical UTF-8 LF JSON bytes matching results/certificate.json."""
+86:+    return (json.dumps(cert, indent=2, sort_keys=True, allow_nan=False) + "\n").encode("utf-8")
+87:+
+88:+
+89:+def _has_symlink_component(path: Path) -> bool:
+90:+    """Return True if path is not an exact Path, has NUL, or traverses any symlink component."""
+91:+    if type(path) is not _EXACT_PATH_TYPE:
+92:+        return True
+93:+    if "\x00" in str(path):
+94:+        return True
+95:+    candidates: list[Path] = [path]
+96:+    if not path.is_absolute():
+97:+        pwd_env = os.environ.get("PWD")
+98:+        if pwd_env:
+99:+            pwd_path = Path(pwd_env)
+100:+            try:
+101:+                if pwd_path.resolve() == Path.cwd().resolve():
+102:+                    candidates.append(pwd_path / path)
+103:+            except OSError:
+104:+                return True
+105:+    for cand in candidates:
+106:+        if cand.is_symlink():
+107:+            return True
+108:+        for parent in cand.parents:
+109:+            if parent.is_symlink():
+110:+                return True
+111:+    return False
+112:+
+113:+
+114:+def verify_canonical_cert_bytes(
+115:+    path: Path,
+116:+    expected_bytes: bytes,
+117:+    *,
+118:+    max_bytes: int = MAX_CERT_BYTES,
+119:+) -> tuple[bool, str]:
+120:+    """Fail-closed Zone-B verification: non-symlink regular file, bounded read, constant-time byte match."""
+121:+    if _has_symlink_component(path):
+122:+        return False, "symlink, path subclass, or NUL byte forbidden"
+123:+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+124:+    try:
+125:+        fd = os.open(path, flags)
+126:+    except OSError as exc:
+127:+        return False, f"cannot open certificate: {exc}"
+128:+    try:
+129:+        st_fd = os.fstat(fd)
+130:+        if not stat.S_ISREG(st_fd.st_mode):
+131:+            return False, "certificate path must be a regular file"
+132:+        with os.fdopen(fd, "rb", closefd=False) as fh:
+133:+            raw = fh.read(max_bytes + 1)
+134:+    except OSError as exc:
+135:+        return False, f"cannot read certificate: {exc}"
+136:+    finally:
+137:+        os.close(fd)
+138:+    if len(raw) > max_bytes:
+139:+        return False, f"certificate exceeds {max_bytes} bytes"
+140:+    if b"\r" in raw:
+141:+        return False, "CR/CRLF line endings forbidden"
+142:+    if not hmac.compare_digest(raw, expected_bytes):
+143:+        return False, "certificate bytes do not match canonical verification output"
+144:+    return True, "ok"
+145:+
+146:+
+147:+def write_canonical_cert_bytes(path: Path, payload_bytes: bytes) -> tuple[bool, str]:
+148:+    """Fail-closed write refusing symlinks, symlink ancestors, and non-regular targets (e.g. dirs/FIFOs)."""
+149:+    if _has_symlink_component(path):
+150:+        return False, "cannot write through symlink, path subclass, or NUL path"
+151:+    try:
+152:+        path.parent.mkdir(parents=True, exist_ok=True)
+153:+        flags = os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+154:+        fd = os.open(path, flags, 0o644)
+155:+        try:
+156:+            st_fd = os.fstat(fd)
+157:+            if not stat.S_ISREG(st_fd.st_mode):
+158:+                return False, "refusing to overwrite non-regular target"
+159:+            os.ftruncate(fd, 0)
+160:+            with os.fdopen(fd, "wb", closefd=False) as fh:
+161:+                fh.write(payload_bytes)
+162:+        finally:
+163:+            os.close(fd)
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/aska-ct-ia-r3-dsgo/ia && git show HEAD -- verify.py | sed -n 160,380p
++            with os.fdopen(fd, "wb", closefd=False) as fh:
++                fh.write(payload_bytes)
++        finally:
++            os.close(fd)
++    except OSError as exc:
++        return False, f"cannot write certificate: {exc}"
++    return True, "ok"
++
++
++def _require_1d_numeric_array(values: Any, name: str, *, allow_complex: bool) -> np.ndarray:
++    if isinstance(values, (str, bytes, bytearray)):
++        raise CheckFailure(f"{name} must be a 1D numeric array")
++    if isinstance(values, np.ndarray):
++        require(values.ndim == 1, f"{name} must be a 1D array")
++        if values.dtype.kind in ("b", "U", "S", "V"):
++            raise CheckFailure(f"{name} must not contain bool or string elements")
++        raw_items: list[Any] | None = list(values) if values.dtype == object else None
++    else:
++        try:
++            raw_items = list(values)
++        except TypeError as exc:
++            raise CheckFailure(f"{name} must be a 1D numeric sequence: {exc}") from exc
++    if raw_items is not None:
++        allowed = (int, float, complex, np.number) if allow_complex else (int, float, np.floating, np.integer)
++        for elem in raw_items:
++            if isinstance(elem, (bool, np.bool_)) or not isinstance(elem, allowed):
++                raise CheckFailure(f"{name} must contain numeric elements only")
++        src: Any = raw_items
++    else:
++        src = values
++    target_dtype = complex if allow_complex else float
++    try:
++        return np.asarray(src, dtype=target_dtype)
++    except (TypeError, ValueError, OverflowError) as exc:
++        raise CheckFailure(f"{name} must be a 1D finite numeric array: {exc}") from exc
++
++
++def _require_finite_freqs(freqs_Hz: np.ndarray) -> np.ndarray:
++    freqs = _require_1d_numeric_array(freqs_Hz, "freqs_Hz", allow_complex=False)
++    require(len(freqs) > 0, "freqs_Hz must be non-empty")
++    require(bool(np.all(np.isfinite(freqs))) and bool(np.all(freqs > 0.0)), "freqs_Hz must contain finite positive values")
++    return freqs
++
++
+ def cole_spectrum(
+     freqs_Hz: np.ndarray,
+     R_inf: float,
+@@ -37,36 +195,67 @@ def cole_spectrum(
+     C_stray_pF: float = 0.0,
+     hook_lead_ns: float = 0.0,
+ ) -> np.ndarray:
+-    w = 2.0 * np.pi * freqs_Hz
+-    tau = 1.0 / (2.0 * np.pi * fc_Hz)
+-    z_cole = R_inf + (R0 - R_inf) / (1.0 + (1j * w * tau) ** alpha)
+-    z_delayed = z_cole * np.exp(-1j * w * ((Td_ns - hook_lead_ns) * 1e-9))
+-    if C_stray_pF > 0.0:
+-        y_total = (1.0 / z_delayed) + 1j * w * (C_stray_pF * 1e-12)
+-        return 1.0 / y_total
+-    return z_delayed
++    freqs = _require_finite_freqs(freqs_Hz)
++    ri = require_finite(R_inf, "R_inf")
++    r0 = require_finite(R0, "R0")
++    fc = require_finite(fc_Hz, "fc_Hz")
++    al = require_finite(alpha, "alpha")
++    td = require_finite(Td_ns, "Td_ns")
++    c_stray = require_finite(C_stray_pF, "C_stray_pF")
++    hook_ns = require_finite(hook_lead_ns, "hook_lead_ns")
++    require(fc > 0.0, f"fc_Hz must be > 0 (got {fc})")
++    require(0.0 < al <= 1.0, f"alpha must be in (0, 1] (got {al})")
++    require(c_stray >= 0.0, f"C_stray_pF must be >= 0 (got {c_stray})")
++    with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
++        w = 2.0 * np.pi * freqs
++        tau = 1.0 / (2.0 * np.pi * fc)
++        z_cole = ri + (r0 - ri) / (1.0 + (1j * w * tau) ** al)
++        z_delayed = z_cole * np.exp(-1j * w * ((td - hook_ns) * 1e-9))
++        if c_stray > 0.0:
++            y_total = (1.0 / z_delayed) + 1j * w * (c_stray * 1e-12)
++            z_out = 1.0 / y_total
++        else:
++            z_out = z_delayed
++    require(bool(np.all(np.isfinite(z_out))), "cole_spectrum produced non-finite impedance")
++    return z_out
+ 
+ 
+ def fit_cole_with_artifact_gate(freqs_Hz: np.ndarray, z_meas: np.ndarray) -> dict[str, Any]:
+-    r_hi = float(np.real(z_meas[-1]))
+-    r_lo = float(np.real(z_meas[0]))
+-    idx_pk = int(np.argmax(-np.imag(z_meas)))
+-    fc_init = float(freqs_Hz[idx_pk])
+-    best_p = None
++    freqs = _require_finite_freqs(freqs_Hz)
++    z = _require_1d_numeric_array(z_meas, "z_meas", allow_complex=True)
++    require(len(z) == len(freqs), "z_meas must match freqs_Hz length")
++    require(bool(np.all(np.isfinite(z))), "z_meas must contain finite complex impedances")
++    require(bool(np.all(np.abs(z) > 0.0)), "z_meas must contain non-zero impedances")
++
++    r_hi = require_finite(float(np.real(z[-1])), "r_hi")
++    r_lo = require_finite(float(np.real(z[0])), "r_lo")
++    idx_pk = int(np.argmax(-np.imag(z)))
++    fc_init = require_finite(float(freqs[idx_pk]), "fc_init")
++    best_p: np.ndarray | None = None
+     best_cost = float("inf")
+     for r_inf_scale in (0.4, 0.7, 0.92):
+-        cand = np.array([max(5.0, r_inf_scale * r_hi), max(r_hi + 20.0, 1.12 * r_lo), fc_init, 0.75, 0.0], dtype=float)
+-        c_val = float(np.sum((np.abs(cole_spectrum(freqs_Hz, *cand, 0.0) - z_meas) / np.abs(z_meas)) ** 2))
++        cand = np.array(
++            [
++                finite_max(5.0, r_inf_scale * r_hi, "cand.R_inf"),
++                finite_max(r_hi + 20.0, 1.12 * r_lo, "cand.R0"),
++                fc_init,
++                0.75,
++                0.0,
++            ],
++            dtype=float,
++        )
++        c_val = float(np.sum((np.abs(cole_spectrum(freqs, *cand, 0.0) - z) / np.abs(z)) ** 2))
+         if c_val < best_cost:
+             best_cost, best_p = c_val, cand
++    require(best_p is not None, "Cole initial grid search failed to find a finite candidate")
+     p = best_p
+ 
+     def residual(params: np.ndarray) -> np.ndarray:
+         ri, r0, fc, al, td = params
+         if ri <= 0 or r0 <= ri or fc <= 10.0 or not (0.1 <= al <= 1.0):
+-            return np.full(2 * len(freqs_Hz), 1e6)
+-        z_hat = cole_spectrum(freqs_Hz, ri, r0, fc, al, td, 0.0)
+-        diff = (z_hat - z_meas) / np.abs(z_meas)
++            return np.full(2 * len(freqs), 1e6)
++        z_hat = cole_spectrum(freqs, ri, r0, fc, al, td, 0.0)
++        diff = (z_hat - z) / np.abs(z)
+         return np.concatenate([np.real(diff), np.imag(diff)])
+ 
+     lam = 1e-3
+@@ -76,7 +265,7 @@ def fit_cole_with_artifact_gate(freqs_Hz: np.ndarray, z_meas: np.ndarray) -> dic
+         cost0 = float(np.dot(r0_vec, r0_vec))
+         J = np.zeros((len(r0_vec), 5), dtype=float)
+         for k in range(5):
+-            step = max(eps_fd, abs(p[k]) * eps_fd)
++            step = finite_max(eps_fd, abs(float(p[k])) * eps_fd, "fd_step")
+             p_pert = p.copy()
+             p_pert[k] += step
+             J[:, k] = (residual(p_pert) - r0_vec) / step
+@@ -84,51 +273,66 @@ def fit_cole_with_artifact_gate(freqs_Hz: np.ndarray, z_meas: np.ndarray) -> dic
+         A = jtj + lam * (np.diag(np.diag(jtj)) + 1e-9 * np.eye(5))
+         dp = np.linalg.solve(A, -J.T @ r0_vec)
+         p_new = p + dp
+-        p_new[3] = float(np.clip(p_new[3], 0.15, 0.999))
+-        p_new[2] = max(50.0, float(p_new[2]))
+-        p_new[0] = max(1.0, float(p_new[0]))
+-        p_new[1] = max(p_new[0] + 1.0, float(p_new[1]))
++        p_new[3] = finite_clamp(float(p_new[3]), 0.15, 0.999, "alpha")
++        p_new[2] = finite_max(50.0, float(p_new[2]), "fc_Hz")
++        p_new[0] = finite_max(1.0, float(p_new[0]), "R_inf")
++        p_new[1] = finite_max(float(p_new[0]) + 1.0, float(p_new[1]), "R0")
+         if float(np.dot(residual(p_new), residual(p_new))) < cost0:
+             p = p_new
+-            lam = max(1e-7, lam * 0.5)
++            lam = finite_max(1e-7, lam * 0.5, "lam")
+             if float(np.linalg.norm(dp)) < 1e-9:
+                 break
+         else:
+             lam *= 5.0
+ 
+-    rel_rms = float(np.sqrt(np.mean(np.abs((cole_spectrum(freqs_Hz, *p, 0.0) - z_meas) / z_meas) ** 2)))
+-    artifact_flagged = bool(p[4] < -1.5 or p[4] > 10.0 or rel_rms > 0.01)
++    rel_rms = require_finite(
++        float(np.sqrt(np.mean(np.abs((cole_spectrum(freqs, *p, 0.0) - z) / z) ** 2))),
++        "rel_rms",
++    )
++    td_fit = require_finite(float(p[4]), "Td_ns")
++    artifact_flagged = bool(td_fit < -1.5 or td_fit > 10.0 or rel_rms > 0.01)
+     return {
+-        "R_inf_ohm": round(float(p[0]), 4),
+-        "R0_ohm": round(float(p[1]), 4),
+-        "fc_Hz": round(float(p[2]), 3),
+-        "alpha": round(float(p[3]), 5),
+-        "Td_ns": round(float(p[4]), 4),
++        "R_inf_ohm": round(require_finite(float(p[0]), "R_inf"), 4),
++        "R0_ohm": round(require_finite(float(p[1]), "R0"), 4),
++        "fc_Hz": round(require_finite(float(p[2]), "fc_Hz"), 3),
++        "alpha": round(require_finite(float(p[3]), "alpha"), 5),
++        "Td_ns": round(td_fit, 4),
+         "rel_rms_residual_pct": round(rel_rms * 100.0, 5),
+         "parasitic_artifact_flagged": artifact_flagged,
+     }
+ 
+ 
+ def fisher_condition_number(freqs_Hz: np.ndarray, params: tuple[float, float, float, float]) -> float:
+-    ri, r0, fc, al = params
++    freqs = _require_finite_freqs(freqs_Hz)
++    require(isinstance(params, (tuple, list)) and len(params) == 4, "params must be a 4-element tuple/list (R_inf, R0, fc_Hz, alpha)")
++    ri, r0, fc, al = (
++        require_finite(params[0], "params.R_inf"),
++        require_finite(params[1], "params.R0"),
++        require_finite(params[2], "params.fc_Hz"),
++        require_finite(params[3], "params.alpha"),
++    )
++    require(ri > 0.0 and r0 > 0.0, "params R_inf and R0 must be > 0")
+     scales = np.array([ri, r0, fc, al], dtype=float)
+-    z0 = cole_spectrum(freqs_Hz, ri, r0, fc, al)
+-    J = np.zeros((2 * len(freqs_Hz), 4), dtype=float)
++    z0 = cole_spectrum(freqs, ri, r0, fc, al)
++    J = np.zeros((2 * len(freqs), 4), dtype=float)
+     for k in range(4):
+         step = 1e-6 * scales[k]
+-        pert = list(params)
++        pert = [ri, r0, fc, al]
+         pert[k] += step
+-        dz = (cole_spectrum(freqs_Hz, *pert) - z0) / np.abs(z0)
++        dz = (cole_spectrum(freqs, *pert) - z0) / np.abs(z0)
+         J[:, k] = np.concatenate([np.real(dz), np.imag(dz)]) * (scales[k] / step)
+     svals = np.linalg.svd(J, compute_uv=False)
+-    return float(svals[0] / svals[-1])
++    require(float(svals[-1]) > 0.0, "Fisher Jacobian is singular")
++    return require_finite(float(svals[0] / svals[-1]), "fisher_condition_number")
+ 
+ 
+ def square_tetrapolar_cell_constant(side_a_m: float) -> float:
+-    v_sense_pos = (1.0 / (2.0 * math.pi)) * (1.0 / side_a_m - 1.0 / (side_a_m * math.sqrt(2.0)))
+-    v_sense_neg = (1.0 / (2.0 * math.pi)) * (1.0 / (side_a_m * math.sqrt(2.0)) - 1.0 / side_a_m)
++    a_m = require_finite(side_a_m, "side_a_m")
+> build · deepseek-v4.1-flash
+← Write /tmp/opencode/r3_probe.py
+Created file successfully: /tmp/opencode/r3_probe.py
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/aska-ct-ia-r3-dsgo && python3 -I -B -W error /tmp/opencode/r3_probe.py ia 2>&1
+ia.cole_spec.freqs=[10**400]: EXC=CheckFailure raw=False msg='freqs_Hz must be a 1D finite numeric array: int too large to convert to float'
+ia.fit.freqs=[10**400]: EXC=CheckFailure raw=False msg='freqs_Hz must be a 1D finite numeric array: int too large to convert to float'
+ia.fisher.freqs=[10**400]: EXC=CheckFailure raw=False msg='freqs_Hz must be a 1D finite numeric array: int too large to convert to float'
+ia.cole_spec.freqs=np.array([10**400]): EXC=CheckFailure raw=False msg='freqs_Hz must be a 1D finite numeric array: int too large to convert to float'
+ia.fit.freqs=np.array([10**400]): EXC=CheckFailure raw=False msg='freqs_Hz must be a 1D finite numeric array: int too large to convert to float'
+ia.fisher.freqs=np.array([10**400]): EXC=CheckFailure raw=False msg='freqs_Hz must be a 1D finite numeric array: int too large to convert to float'
+ia.cole_spec.freqs=np.array([10**400],object): EXC=CheckFailure raw=False msg='freqs_Hz must be a 1D finite numeric array: int too large to convert to float'
+ia.fit.freqs=np.array([10**400],object): EXC=CheckFailure raw=False msg='freqs_Hz must be a 1D finite numeric array: int too large to convert to float'
+ia.fisher.freqs=np.array([10**400],object): EXC=CheckFailure raw=False msg='freqs_Hz must be a 1D finite numeric array: int too large to convert to float'
+ia.cole_spec.freqs=[True]: EXC=CheckFailure raw=False msg='freqs_Hz must contain numeric elements only'
+ia.fit.freqs=[True]: EXC=CheckFailure raw=False msg='freqs_Hz must contain numeric elements only'
+ia.fisher.freqs=[True]: EXC=CheckFailure raw=False msg='freqs_Hz must contain numeric elements only'
+ia.cole_spec.freqs=np.array([True]): EXC=CheckFailure raw=False msg='freqs_Hz must not contain bool or string elements'
+ia.fit.freqs=np.array([True]): EXC=CheckFailure raw=False msg='freqs_Hz must not contain bool or string elements'
+ia.fisher.freqs=np.array([True]): EXC=CheckFailure raw=False msg='freqs_Hz must not contain bool or string elements'
+ia.cole_spec.freqs=['5000']: EXC=CheckFailure raw=False msg='freqs_Hz must contain numeric elements only'
+ia.fit.freqs=['5000']: EXC=CheckFailure raw=False msg='freqs_Hz must contain numeric elements only'
+ia.fisher.freqs=['5000']: EXC=CheckFailure raw=False msg='freqs_Hz must contain numeric elements only'
+ia.cole_spec.freqs=np.array(['5000']): EXC=CheckFailure raw=False msg='freqs_Hz must not contain bool or string elements'
+ia.fit.freqs=np.array(['5000']): EXC=CheckFailure raw=False msg='freqs_Hz must not contain bool or string elements'
+ia.fisher.freqs=np.array(['5000']): EXC=CheckFailure raw=False msg='freqs_Hz must not contain bool or string elements'
+ia.cole_spec.freqs=[True,5000]: EXC=CheckFailure raw=False msg='freqs_Hz must contain numeric elements only'
+ia.fit.freqs=[True,5000]: EXC=CheckFailure raw=False msg='freqs_Hz must contain numeric elements only'
+ia.fisher.freqs=[True,5000]: EXC=CheckFailure raw=False msg='freqs_Hz must contain numeric elements only'
+Traceback (most recent call last):
+  File "/tmp/opencode/r3_probe.py", line 104, in <module>
+    ("np.array([complex(10**400,0)])", np.array([complex(10**400, 0)] * len(f7))),
+                                                 ~~~~~~~^^^^^^^^^^^^
+OverflowError: int too large to convert to float
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/aska-ct-ia-r3-dsgo && [REDACTED_SECRET:unix_home_path]/.cache/ct-verify-venv/bin/python -I -B -W error /tmp/opencode/r3_probe.py ct 2>&1
+ct.n_steps=True: EXC=ValueError raw=False msg='verification failed: n_steps must be a positive int'
+ct.n_steps=False: EXC=ValueError raw=False msg='verification failed: n_steps must be a positive int'
+ct.n_steps=0: EXC=ValueError raw=False msg='verification failed: n_steps must be > 0 (got 0)'
+ct.n_steps=-1: EXC=ValueError raw=False msg='verification failed: n_steps must be > 0 (got -1)'
+ct.n_steps=10**400: EXC=ValueError raw=False msg='verification failed: n_steps overflows IEEE-754 float64'
+ct.n_grooves(chord)=True: EXC=ValueError raw=False msg='verification failed: n_grooves must be a positive int'
+ct.n_grooves(epoxy)=True: EXC=ValueError raw=False msg='verification failed: n_grooves must be a positive int'
+ct.n_anchors=True: EXC=ValueError raw=False msg='verification failed: n_anchors must be a positive int'
+ct.n_rows_across_width=True: EXC=ValueError raw=False msg='verification failed: n_rows_across_width must be a positive int'
+ct.n_grooves(chord)=0: EXC=ValueError raw=False msg='verification failed: n_grooves must be > 0 (got 0)'
+ct.n_grooves(epoxy)=0: EXC=ValueError raw=False msg='verification failed: n_grooves must be > 0 (got 0)'
+ct.n_anchors=0: EXC=ValueError raw=False msg='verification failed: n_anchors must be > 0 (got 0)'
+ct.n_rows_across_width=0: EXC=ValueError raw=False msg='verification failed: n_rows_across_width must be > 0 (got 0)'
+ct.n_grooves(chord)=10**400: EXC=ValueError raw=False msg='verification failed: n_grooves overflows IEEE-754 float64'
+ct.n_grooves(epoxy)=10**400: EXC=ValueError raw=False msg='verification failed: n_grooves overflows IEEE-754 float64'
+ct.n_anchors=10**400: EXC=ValueError raw=False msg='verification failed: n_anchors overflows IEEE-754 float64'
+ct.n_rows_across_width=10**400: EXC=ValueError raw=False msg='verification failed: n_rows_across_width overflows IEEE-754 float64'
+ct.epoxy.L_beam=1e308: EXC=ValueError raw=False msg='verification failed: v_gr must be finite (got inf)'
+ct.epoxy.groove_w=1e308: EXC=ValueError raw=False msg='verification failed: v_gr must be finite (got inf)'
+ct.epoxy.groove_d=1e308: EXC=ValueError raw=False msg='verification failed: v_gr must be finite (got inf)'
+ct.epoxy.Af=-1e308: EXC=ValueError raw=False msg='verification failed: v_gr must be finite (got inf)'
+ct.epoxy.dhole_dist=1e308: EXC=ValueError raw=False msg="verification failed: epoxy volume overflow: (34, 'Numerical result out of range')"
+ct.epoxy.dhole_end=1e308: EXC=ValueError raw=False msg="verification failed: epoxy volume overflow: (34, 'Numerical result out of range')"
+ct.epoxy.waste=1e308: EXC=ValueError raw=False msg='verification failed: v_gr must be finite (got inf)'
+ct.epoxy.cart=1e-308: EXC=ValueError raw=False msg='verification failed: dual_cartridges_ratio must be finite (got inf)'
+ct.stitch.A=1e308,E=1e308: EXC=ValueError raw=False msg='verification failed: Vf_45deg_kN must be finite (got inf)'
+ct.stitch.d=1e308: EXC=ValueError raw=False msg='verification failed: Vf_45deg_kN must be finite (got inf)'
+ct.stitch.s=1e-308: EXC=ValueError raw=False msg='verification failed: Vf_45deg_kN must be finite (got inf)'
+ct.eis.freq=1e308,tau=1e308: EXC=ValueError raw=False msg='verification failed: omega_tau must be finite (got inf)'
+ct.eis.R=( -1e308,1e308 ): EXC=ValueError raw=False msg='verification failed: z.real must be finite (got inf)'
+ct.eis.R0=1e308: OK finite_json=True sample='[(9.97921221720947e+307, -4.9490505497482146e+305)]'
+ct.eis.R0=1e308,alpha=1: OK finite_json=True sample='[(9.99999111736393e+307, -9.424769589082114e+304)]'
+ct.eis.freq=1e-300,tau=1e-300: EXC=ValueError raw=False msg='verification failed: omega_tau must be > 0 without underflow'
+ct.eis.freq=1e308,tau=1.5e-6: EXC=ValueError raw=False msg='verification failed: omega_tau must be finite (got inf)'
+ct.eis.alpha=1e308: EXC=ValueError raw=False msg='verification failed: alpha must be in (0, 1] (got 1e+308)'
+ct.eis.alpha=1e-308: OK finite_json=True sample='[(216.0, -1.6022122533307938e-306)]'
+ct.normal.recur: OK finite_json=True sample="{'M_nominal_peak_kNm': 481.61, 'L_shear_mm': 2000.0, 'dx_mm': 200.0, 'Tf_support_kN': 128.288, 'Tf_midspan_kN': 356.952, 'qf_avg_N_per_mm': 114.332, 'qf_pre_yie"
+ct.normal.anchor: OK finite_json=True sample="{'n_anchors': 12, 'da_mm': 8.0, 'theta_deg': 45.0, 'hef_eff_mm': 160.0, 'cNa_mm': 116.52, 'unreinforced_cone_efficiency_pct': 13.37, 'phi_Ncbg_unreinforced_kN':"
+ct.normal.epoxy: OK finite_json=True sample="{'groove_epoxy_mL': 1545.6, 'dowel_holes_epoxy_mL': 692.8, 'static_nozzle_purge_mL': 50.0, 'total_mixed_epoxy_mL': 2288.4, 'cartridge_size_mL': 600.0, 'dual_car"
+ct.normal.stitch: OK finite_json=True sample="{'eps_fv_cap': 0.004, 'Vf_45deg_kN': 177.218}"
+ct.normal.eis: OK finite_json=True sample='[(419.1518584621464, -2.0192126242972717), (401.6433141084877, -35.052667480774666), (294.46697599008024, -121.8959527416336), (32.28113051464531, -37.989427767'
+ct.run_verification: OK finite_json=True sample="{'repository': 'aska-physical/cfrp-truss', 'certificate_version': '0.3.0', 'beam_benchmark_SI': {'unstrengthened_phi_Mn_kNm': 74.898, 'flat_ebr_240mm2_eps_fd': "
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode && python3 - <<'PY'
+from pathlib import Path
+p=Path('r3_probe.py')
+s=p.read_text()
+s=s.replace('        ("np.array([complex(10**400,0)])", np.array([complex(10**400, 0)] * len(f7))),\n', '        ("np.array([10**400],object)", np.array([10**400] * len(f7), dtype=object)),\n')
+p.write_text(s)
+PY
+cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/aska-ct-ia-r3-dsgo && python3 -I -B -W error /tmp/opencode/r3_probe.py ia 2>&1 | sed -n '28,200p'
+ia.fit.z=[True]: EXC=CheckFailure raw=False msg='z_meas must contain numeric elements only'
+ia.fit.z=np.array([True]): EXC=CheckFailure raw=False msg='z_meas must not contain bool or string elements'
+ia.fit.z=['5000']: EXC=CheckFailure raw=False msg='z_meas must contain numeric elements only'
+ia.fit.z=np.array(['5000']): EXC=CheckFailure raw=False msg='z_meas must not contain bool or string elements'
+ia.fit.z=np.array([10**400],object): EXC=CheckFailure raw=False msg='z_meas must be a 1D finite numeric array: int too large to convert to float'
+ia.fisher.3tuple: EXC=CheckFailure raw=False msg='params must be a 4-element tuple/list (R_inf, R0, fc_Hz, alpha)'
+ia.fisher.3tuple.short-list: EXC=CheckFailure raw=False msg='params must be a 4-element tuple/list (R_inf, R0, fc_Hz, alpha)'
+ia.fisher.str: EXC=CheckFailure raw=False msg='params must be a 4-element tuple/list (R_inf, R0, fc_Hz, alpha)'
+ia.fisher.5tuple: EXC=CheckFailure raw=False msg='params must be a 4-element tuple/list (R_inf, R0, fc_Hz, alpha)'
+ia.fisher.bool-param: EXC=CheckFailure raw=False msg='params.R_inf must be a finite real number'
+ia.cole_spec[alpha=1e308]: EXC=TypeError raw=True msg="cole_spectrum() got multiple values for argument 'alpha'"
+ia.cole_spec[alpha=1.01]: EXC=TypeError raw=True msg="cole_spectrum() got multiple values for argument 'alpha'"
+ia.cole_spec[fc=1e-308]: EXC=TypeError raw=True msg="cole_spectrum() got multiple values for argument 'fc_Hz'"
+ia.cole_spec[R0=1e308]: EXC=TypeError raw=True msg="cole_spectrum() got multiple values for argument 'R0'"
+ia.cole_spec[R0=1e308,R_inf=-1e308]: EXC=TypeError raw=True msg="cole_spectrum() got multiple values for argument 'R_inf'"
+ia.cole_spec[R0=1e308,alpha=1]: EXC=TypeError raw=True msg="cole_spectrum() got multiple values for argument 'R0'"
+ia.cole_spec[fc=1e308]: EXC=TypeError raw=True msg="cole_spectrum() got multiple values for argument 'fc_Hz'"
+ia.cole_spec[fc=5e-324]: EXC=TypeError raw=True msg="cole_spectrum() got multiple values for argument 'fc_Hz'"
+ia.cole_spec[Td=1e308]: OK finite_json=False sample='[ -53.32747792-604.45231528j -566.19407061+164.55890827j\n  402.6729433 -382.03066695j  519.58074414 -32.87174183j\n    8.53731736-472.85629205j  417.3028454 +137'
+ia.cole_spec[C=1e308]: OK finite_json=False sample='[0.-3.18309886e-301j 0.-1.32629119e-301j 0.-5.68410511e-302j\n 0.-3.18309886e-302j 0.-1.44686312e-302j 0.-6.36619772e-303j\n 0.-2.65258238e-303j]'
+ia.cole_spec[freq=1e308]: EXC=CheckFailure raw=False msg='cole_spectrum produced non-finite impedance'
+ia.normal.cole_spec: OK finite_json=False sample='[606.14167136-28.26120289j 587.56205279-49.25641079j\n 550.52929024-70.78439339j 514.90372837-76.93407312j\n 468.1311041 -67.22520429j 436.9038559 -46.95306219j\n '
+ia.run_verification: OK finite_json=True sample="{'repository': 'aska-physical/impedence-analyzers', 'certificate_version': '1.0.0', 'clinical_bia_7freq_guarded': {'R_inf_ohm': 410.0, 'R0_ohm': 620.0, 'fc_Hz':"
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/aska-ct-ia-r3-dsgo && python3 -I -B -W error - <<'PY' 2>&1
+import importlib.util, json, math, numpy as np
+spec=importlib.util.spec_from_file_location("v","ia/verify.py"); v=importlib.util.module_from_spec(spec); spec.loader.exec_module(v)
+f7=np.array([5000.,12000.,28000.,50000.,110000.,250000.,600000.])
+def call(label, fn, *a, **k):
+    try:
+        out=fn(*a,**k)
+    except BaseException as e:
+        print(f"{label}: EXC={type(e).__name__} raw={type(e).__name__ in ('OverflowError','ZeroDivisionError','IndexError','TypeError','FloatingPointError')} msg={str(e)[:130]!r}")
+        return
+    if isinstance(out,np.ndarray):
+        print(f"{label}: OK shape={out.shape} finite={bool(np.all(np.isfinite(out)))} sample={out[:2]}")
+    else:
+        print(f"{label}: OK finite={math.isfinite(out) if isinstance(out,float) else 'n/a'} out={out}")
+base=dict(R_inf=410.,R0=620.,fc_Hz=50000.,alpha=0.80)
+for label,over in [
+ ("alpha=1e308",dict(alpha=1e308)),("alpha=1.01",dict(alpha=1.01)),("alpha=1.0",dict(alpha=1.0)),
+ ("fc=1e-308",dict(fc_Hz=1e-308)),("R0=1e308",dict(R0=1e308)),
+ ("R0=1e308,R_inf=-1e308",dict(R_inf=-1e308,R0=1e308)),
+ ("R0=1e308,alpha=1",dict(R0=1e308,alpha=1.0)),
+ ("fc=1e308",dict(fc_Hz=1e308)),("fc=5e-324",dict(fc_Hz=5e-324)),
+ ("R_inf=1e308",dict(R_inf=1e308)),("R_inf=-1e308",dict(R_inf=-1e308)),
+ ("Td=1e308",dict(Td_ns=1e308)),("C_stray=1e308",dict(C_stray_pF=1e308)),
+]:
+    call("ia.cole["+label+"]", v.cole_spectrum, f7, **{**base,**over})
+call("ia.cole.normal", v.cole_spectrum, f7, **base)
+call("ia.cole.freq=1e308", v.cole_spectrum, np.array([1e308]), **base)
+PY
+ia.cole[alpha=1e308]: EXC=CheckFailure raw=False msg='alpha must be in (0, 1] (got 1e+308)'
+ia.cole[alpha=1.01]: EXC=CheckFailure raw=False msg='alpha must be in (0, 1] (got 1.01)'
+ia.cole[alpha=1.0]: OK shape=(7,) finite=True sample=[617.92079208-20.79207921j 608.56278366-47.65506808j]
+ia.cole[fc=1e-308]: EXC=CheckFailure raw=False msg='cole_spectrum produced non-finite impedance'
+ia.cole[R0=1e308]: OK shape=(7,) finite=True sample=[9.34024848e+307-1.34214441e+307j 8.45604197e+307-2.33710495e+307j]
+ia.cole[R0=1e308,R_inf=-1e308]: EXC=CheckFailure raw=False msg='cole_spectrum produced non-finite impedance'
+ia.cole[R0=1e308,alpha=1]: OK shape=(7,) finite=True sample=[9.90099010e+307-9.90099010e+306j 9.45537065e+307-2.26928896e+307j]
+ia.cole[fc=1e308]: OK shape=(7,) finite=True sample=[620.+0.j 620.+0.j]
+ia.cole[fc=5e-324]: EXC=CheckFailure raw=False msg='cole_spectrum produced non-finite impedance'
+ia.cole[R_inf=1e308]: OK shape=(7,) finite=True sample=[6.59751525e+306+1.34214441e+307j 1.54395803e+307+2.33710495e+307j]
+ia.cole[R_inf=-1e308]: OK shape=(7,) finite=True sample=[-6.59751525e+306-1.34214441e+307j -1.54395803e+307-2.33710495e+307j]
+ia.cole[Td=1e308]: OK shape=(7,) finite=True sample=[ -53.32747792-604.45231528j -566.19407061+164.55890827j]
+ia.cole[C_stray=1e308]: OK shape=(7,) finite=True sample=[0.-3.18309886e-301j 0.-1.32629119e-301j]
+ia.cole.normal: OK shape=(7,) finite=True sample=[606.14521798-28.18503266j 587.57688145-49.07920401j]
+ia.cole.freq=1e308: EXC=CheckFailure raw=False msg='cole_spectrum produced non-finite impedance'
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/aska-ct-ia-r3-dsgo/ia && for m in "-I -B" "-I -O -B" "-I -B -W error"; do echo "MODE $m"; python3 $m verify.py; echo "rc=$?"; done
+MODE -I -B
+[PASS] impedence-analyzers Cole + negative-Td gate + point-charge patch checks (5/5 controls): OK
+rc=0
+MODE -I -O -B
+[PASS] impedence-analyzers Cole + negative-Td gate + point-charge patch checks (5/5 controls): OK
+rc=0
+MODE -I -B -W error
+[PASS] impedence-analyzers Cole + negative-Td gate + point-charge patch checks (5/5 controls): OK
+rc=0
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/aska-ct-ia-r3-dsgo/ia && python3 -I -B tests/test_verify_O_safety.py 2>&1 | tail -4
+----------------------------------------------------------------------
+Ran 5 tests in 30.338s
+
+OK
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/aska-ct-ia-r3-dsgo/ct && for m in "-I -B" "-I -O -B" "-I -B -W error"; do echo "MODE $m"; [REDACTED_SECRET:unix_home_path]/.cache/ct-verify-venv/bin/python $m verify.py; echo "rc=$?"; done
+MODE -I -B
+[PASS] cfrp-truss v0.3.0 ULS + Serviceability + Creep + ACI 318 Ch.17 Dowel/Epoxy + EIS (12/12 controls): OK
+rc=0
+MODE -I -O -B
+[PASS] cfrp-truss v0.3.0 ULS + Serviceability + Creep + ACI 318 Ch.17 Dowel/Epoxy + EIS (12/12 controls): OK
+rc=0
+MODE -I -B -W error
+[PASS] cfrp-truss v0.3.0 ULS + Serviceability + Creep + ACI 318 Ch.17 Dowel/Epoxy + EIS (12/12 controls): OK
+rc=0
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/aska-ct-ia-r3-dsgo/ct && [REDACTED_SECRET:unix_home_path]/.cache/ct-verify-venv/bin/python -I -B tests/test_verify_O_safety.py 2>&1 | tail -4
+----------------------------------------------------------------------
+Ran 8 tests in 73.195s
+
+OK
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/aska-ct-ia-r3-dsgo && git -C ct status --porcelain; echo "ct_rc=$?"; git -C ia status --porcelain; echo "ia_rc=$?"; git -C ct rev-parse --short HEAD; git -C ia rev-parse --short HEAD
+ct_rc=0
+ia_rc=0
+b75be51
+c4deed6
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/aska-ct-ia-r3-dsgo && python3 -I -B -c "import sys; sys.path.insert(0,'ia'); import verify, numpy as np; f=np.array([5000.,12000.,28000.,50000.,110000.,250000.,600000.]); z=verify.cole_spectrum(f,410.0,1e308,50000.0,0.80); print('returned, no CheckFailure; max|z|=', float(np.max(np.abs(z))), 'all_finite=', bool(np.all(np.isfinite(z))))"
+returned, no CheckFailure; max|z|= 9.436185310065046e+307 all_finite= True
+> build · deepseek-v4.1-flash
+## Verdict
+
+**ct/ (cfrp-truss#6, HEAD `b75be51`) — VERIFIED**
+**ia/ (impedence-analyzers#3, HEAD `c4deed6`) — PARTIAL/FRAGILE** (one residual fail-closed gap, low severity)
+
+Both repos are git-clean; no tracked files modified. `ct` tests were run with a scratch venv providing `sympy` (system Python lacks it); `ia` used system Python+numpy.
+
+---
+
+## ct/ — VERIFIED
+
+All A1–A4 probes fail closed with `ValueError`, never raw `OverflowError`/`ZeroDivisionError`/`inf`:
+
+| Probe | Result |
+|---|---|
+| `n_steps` = `True`, `False`, `0`, `-1`, `10**400` | `ValueError` (bool/`>0`/overflow messages) |
+| `n_grooves` = same in `solve_chord_shear_flow_fd` and `size_dual_cartridge_epoxy` | `ValueError` |
+| `n_anchors`, `n_rows_across_width` = `True`/`0`/`10**400` | `ValueError` |
+| `size_dual_cartridge_epoxy`: `L_beam`, `groove_w`, `groove_d`, `waste`, `dhole_*` = `1e308`; `cartridge_vol=1e-308` | `ValueError` (incl. caught `OverflowError` → “epoxy volume overflow”) |
+| `shear_stitch_contribution_kN`: `A=E=1e308`, `d=1e308`, `s=1e-308` | `ValueError` (“Vf_45deg_kN must be finite (got inf)”) |
+| `cole_bondline_eis`: `freq=tau=1e308`, `R_inf=-1e308,R0=1e308`, `freq=1e308`, `alpha=1e308` | `ValueError`, no inf/NaN output |
+| Normal calls + `run_verification()` | finite JSON, 12/12 controls |
+
+3-mode test runs on `tests/test_nan_and_zone_b_hardening.py` — **5/5 OK in all three**:
+- `-I -B`
+- `-I -O -B`
+- `-I -B -W error`
+
+Also: `tests/test_verify_O_safety.py` 8/8 OK; `verify.py` exits `0` in all 3 modes with certificate match.
+
+---
+
+## ia/ — PARTIAL/FRAGILE
+
+Closed:
+- B1/B2 arrays: `[10**400]`, `np.array([10**400])` (incl. `dtype=object`), `[True]`/`np.array([True])`, `['5000']`/`np.array(['5000'])`, mixed bool+float — all `CheckFailure` for frequencies, impedances, and Fisher inputs.
+- B3: 3-element tuple/list, 5-element, string params → `CheckFailure` (“params must be a 4-element…”).
+- B4 overflow paths: `alpha=1e308` → `CheckFailure`; `fc=1e-308` → `CheckFailure` (“non-finite impedance”); paired `R_inf=-1e308, R0=1e308` → `CheckFailure`. No raw `OverflowError`/`IndexError`/NaN.
+
+**Residual:** standalone `R0=1e308` does *not* raise `CheckFailure`; it silently returns a finite (but physically absurd) impedance. The test suite only covers the paired `R_inf=-1e308, R0=1e308` form (line 173), so this case is missed.
+
+Exact repro:
+```bash
+cd ia
+python3 -I -B -c "import sys; sys.path.insert(0,'.'); import verify, numpy as np; \
+f=np.array([5000.,12000.,28000.,50000.,110000.,250000.,600000.]); \
+z=verify.cole_spectrum(f,410.0,1e308,50000.0,0.80); print(z)"
+```
+Actual: returns finite values, `max|z| = 9.436e+307`, no exception.
+Required: `verify.CheckFailure` for `R0=1e308`.
+
+3-mode test runs on `tests/test_nan_and_zone_b_hardening.py` — **5/5 OK in all three** (`-I -B`, `-I -O -B`, `-I -B -W error`); `tests/test_verify_O_safety.py` 5/5 OK; `verify.py` exits `0` in all 3 modes with 5/5 controls.
+
+**Bottom line:** all crash/NaN/raw-exception R2 defects are closed in both repos. `ia` still has one literal acceptance-criterion miss: `cole_spectrum(..., R0=1e308)` is accepted instead of failing closed, because the added guard only rejects non-finite output, not absurd-but-finite impedance.

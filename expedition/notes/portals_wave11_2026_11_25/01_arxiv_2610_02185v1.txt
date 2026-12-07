@@ -1,0 +1,2955 @@
+URL: https://arxiv.org/html/2610.02185v1
+STATUS: 200
+LEN_CHARS: 110078
+
+Decoding Looped Transformers Better for (Almost) Free 
+ 
+ 
+ 
+
+ 
+ 
+
+ 
+ 
+ Skip to main content 
+ 
+ 
+ 
+ 
+Report GitHub Issue 
+ × 
+ 
+
+ 
+
+ Title: 
+ 
+
+ 
+Content selection saved. Describe the issue below: 
+
+ Description: 
+ 
+ 
+
+ 
+ Submit without GitHub 
+ Submit in GitHub 
+ 
+ 
+ 
+
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+
+ Why HTML? 
+ 
+ Report Issue 
+ 
+ Back to Abstract 
+ 
+ 
+ Download PDF 
+ 
+ Contents 
+ 
+ 
+ Reading mode 
+ 
+ 
+ Colour theme 
+ 
+ 
+ 
+ 
+ 
+
+ Abstract 
+
+ 1 Introduction 
+
+ 2 Preliminaries: Looped Transformers 
+
+ 3 LoopCD: Contrastive Decoding from Recurrent States 
+ 
+
+ 3.1 Guidance Space 
+
+ 3.2 Guidance Strength 
+ 
+
+ 4 Experiments 
+ 
+
+ 4.1 Gains on Mathematical Reasoning and Code Generation 
+
+ 4.2 Consistent Improvements Across Architectures and Suites 
+
+ 4.3 Fewer Iterations, Matching or Superior Performance 
+ 
+
+ 5 How and Why LoopCD Works 
+ 
+
+ 5.1 Built-in Weak and Strong Predictions Across Recurrence 
+
+ 5.2 Re-ranking Close Decisions Under Uncertainty 
+
+ 5.3 Tuning Guidance Strength Across Scoring and Generation 
+ 
+
+ 6 Conclusion 
+
+ References 
+
+ A Looped Transformers and LoopCD 
+ 
+
+ A.1 States and coda layers 
+
+ A.2 Model architectures 
+
+ A.3 The probability form of LoopCD-Logits 
+ 
+
+ B Detailed Experimental Setup 
+ 
+
+ B.1 Model configurations and paired comparisons 
+
+ B.2 Benchmarks and table conventions 
+
+ B.3 Prompts and sampling 
+
+ B.4 Strengths and reference states 
+ 
+
+ C Extended Results in Full Recurrent Depth 
+ 
+
+ C.1 GSM8K and MMLU-Pro under LoopCD-Logits 
+
+ C.2 Reasoning metrics: pass@1 and pass@10 across sampled trajectories 
+ 
+
+ D Computation and Cost Analysis 
+ 
+
+ D.1 FLOP accounting 
+
+ D.2 Reduced-depth evaluation: performance recovery and computational tradeoffs 
+
+ D.3 Representational dynamics: LoopCD-Logits versus LoopCD-Hidden 
+ 
+
+ E The Reference Iteration 
+ 
+
+ E.1 Reference selection across iterations 
+
+ E.2 Geometric convergence in representation space 
+
+ E.3 Intra-iteration dynamics and output convergence 
+ 
+
+ F Re-ranking Close Decisions 
+ 
+
+ F.1 Concentration of guidance gains on uncertain decisions 
+
+ F.2 Geometric equivalence of LoopCD-Hidden and orthogonal re-ranking 
+
+ F.3 The double-edged effect of temperature sharpening 
+ 
+
+ G Guidance Strength Dynamics 
+ 
+
+ G.1 Strength boundaries: generation collapse and negative interpolation 
+
+ G.2 The trade-off between decision reach and overshoot 
+ 
+
+ H Related Work 
+ 
+ 
+
+ 
+ License: arXiv.org perpetual non-exclusive license
+ 
+ 
+
+arXiv:2610.02185v1 [cs.LG] 01 Oct 2026 
+ 
+
+ 
+
+Decoding Looped Transformers Better for (Almost) Free 
+
+ 
+ Weihao Liu Huangjie Zheng Tianrong Chen Rohit Dilip Richard He Bai Yizhu Jiao Yuyang Wang Ruixiang Zhang
+ 
+
+Apple 
+
+Abstract 
+ 
+
+Looped Transformers achieve parameter efficiency by repeatedly executing a shared block across recurrent loops. Each loop yields an intermediate representation decodable for the same next token, yet standard decoding discards earlier states. Because earlier loops embody less computation, recurrence inherently supplies aligned weak-and-strong prediction pairs without auxiliary models or external training. We introduce LoopCD , a training-free contrastive decoding framework that guides token selection by contrasting the final prediction with an earlier recurrent pass, operating either in logit space with one extra output pass (LoopCD-Logits) or in hidden-state space with zero output overhead (LoopCD-Hidden). Across four looped Transformer families, LoopCD delivers substantial, consistent gains at full recurrent depth: LoopCD-Logits raises Ouro-2.6B-Thinking’s AIME 2024 pass@1 from 61.88% to 73.33% , while LoopCD-Hidden lifts Huginn’s HumanEval pass@1 from 22.56% to 31.71% . Crucially, these performance gains enable halving the number of recurrent loops while still matching or exceeding full-depth unguided baselines, reducing forward FLOPs by 22.5% to 48.2% . By transforming intermediate recurrent states into effective guidance signals, LoopCD achieves superior decoding quality while substantially reducing inference compute. 
+ 
+ 
+
+Correspondence to: Weihao Liu ( wliu681@uic.edu ; work done at Apple internship) Ruixiang Zhang (ruixiangz@apple.com) 
+ 
+ 
+ Figure 1: LoopCD lets an earlier loop guide the final one: more accuracy at full depth, less compute at half. (a) LoopCD reads an earlier state through the same output layers and uses it to guide the final prediction. (b) Accuracy at full depth without LoopCD (hatched) and the gain with it (solid), for eight model and benchmark pairs; Huginn at R = 32 R=32 uses hidden-state guidance. (c) Seven-benchmark mean against forward compute, on a log axis broken into one segment per model: the unguided model at full depth (hatched) and LoopCD at half the iterations (filled), with the compute saved; all six settings are in Figure  4 . 
+ 
+ 
+
+ 1 Introduction 
+
+Looped Transformers offer an appealing architecture for language modeling and reasoning by decoupling depth from parameter count: they repeatedly execute a block of shared layers, allowing effective computation to scale with recurrent iterations without increasing parameter count ( Dehghani et al., 2019 ; Zhu et al., 2025a ; Geiping et al., 2025 ; Prairie et al., 2026 ). During generation, the model refines its representation across several recurrent passes before emitting a token. Existing methods focus exclusively on the state emitted by the final iteration. However, each intermediate pass also produces a hidden state that can be decoded into a valid token distribution, which standard decoding typically discards. 
+ 
+
+Contrastive decoding guides a strong predictor away from an aligned weaker reference ( Li et al., 2023 ). Similar principles appear in diffusion models, where autoguidance improves sample fidelity by contrasting against a degraded version of the same network ( Karras et al., 2024 ). In standard language models, obtaining an aligned weak predictor typically requires an auxiliary smaller model, a perturbed context, or an intermediate layer ( Li et al., 2023 ; Shi et al., 2023 ; Chuang et al., 2024 ). In contrast, because a looped Transformer repeatedly executes a shared parameter block over depth, each iteration adds compute while operating in the same representation space. The recurrent trajectory thus inherently produces an aligned weak-to-strong prediction pair for the same prefix, without auxiliary models or modified prompts. 
+ 
+
+We introduce LoopCD , which turns this weak-to-strong trajectory into a direct inference-time decoding method. Because looped Transformers execute the same shared layer block repeatedly, intermediate states lie in the same semantic representation space as the final state and can be decoded by the shared output head. LoopCD contrasts the final prediction with the first iteration to guide token selection along the direction of recurrent refinement, requiring no additional training and no extra recurrent loops. We present two variants of this method: LoopCD-Logits , which evaluates both states through the output layers with one extra output pass, and LoopCD-Hidden , which combines the representations in hidden-state space before the output layers to preserve a single output pass with no extra overhead. We evaluate both representation spaces under two guidance schemes: fixed guidance strength as well as a token-level adaptive guidance method that dynamically scales guidance with prediction uncertainty. 
+ 
+
+Our experiments demonstrate that LoopCD provides substantial, consistent gains across two distinct computational regimes. At full recurrent depth, LoopCD delivers improvements across all four evaluated model families—Ouro ( Zhu et al., 2025a ), Huginn ( Geiping et al., 2025 ), Parcae ( Prairie et al., 2026 ), and Looped-Qwen3 ( Chen et al., 2026 )—spanning mathematical reasoning (AIME, OlympiadBench), code generation (HumanEval, MBPP), and multiple-choice benchmarks (MMLU, ARC). LoopCD-Logits lifts Ouro-2.6B-Thinking’s ( Zhu et al., 2025a ) AIME 2024 pass@1 from 61.88% to 73.33% (Figure  1 ), while in hidden space, LoopCD-Hidden achieves these gains with zero output overhead, raising Huginn’s HumanEval pass@1 from 22.56% to 31.71%. Crucially, these substantial performance gains enable reducing the number of recurrent iterations: operating at only half the recurrent depth, LoopCD still matches or exceeds the unguided full-depth baseline across evaluated model families, reducing forward FLOPs by 22.5% to 48.2%. 
+ 
+
+ Summary of contributions. This work makes three primary contributions. First, building on the observation that looped Transformers inherently generate aligned weak-and-strong representations across recurrent depth, we propose LoopCD , a training-free contrastive decoding method requiring no auxiliary models or external training. Second, we establish two guidance spaces, showing that LoopCD-Hidden combines representations before the coda layers to eliminate extra output projection overhead while preserving accuracy gains. Third, we demonstrate across four model families that LoopCD consistently improves reasoning and generation at full recurrent depth, and that these substantial gains enable halving recurrent iterations while matching or exceeding full-depth baseline accuracy, reducing forward FLOPs by 22.5% to 48.2%. 
+ 
+ 
+ 
+
+ 2 Preliminaries: Looped Transformers 
+
+A looped Transformer updates its hidden representations by repeatedly applying a block with shared parameters ( Dehghani et al., 2019 ). Each application is a recurrent iteration : increasing the iteration count increases effective depth and computation while keeping the stored parameters fixed. 
+ 
+
+Looped Transformer architectures vary in how they integrate the shared block within the overall network (Figure  2 ). Ouro repeats its full decoder stack ( Zhu et al., 2025a ). Huginn places the recurrent block between input-processing layers, called the prelude , and post-loop layers, called the coda ; its updates also receive a fixed representation from the prelude ( Geiping et al., 2025 ). Parcae and Looped-Qwen3 also retain layers before and after the recurrent block, although their update mechanisms differ: Parcae learns its recurrent dynamics, while Looped-Qwen3 applies damped updates to a frozen middle-layer window ( Prairie et al., 2026 ; Chen et al., 2026 ). Appendix  A.2 provides architectural details for each evaluated model family. 
+ 
+ 
+ Figure 2: Looped Transformers differ in which part of the network loops. Ouro repeats its full stack; Huginn, Parcae, and Looped-Qwen3 repeat a shared block (blue) between fixed prelude and coda layers (gray). Layer and iteration counts are for Ouro-1.4B, Huginn-0125, Parcae-1.3B, and Looped-Qwen3 (Table  A1 ). 
+ 
+
+For a fixed input prefix, let h 0 h_{0} be the initial state of the recurrent block and h k h_{k} its state after k k iterations. The block applies an update f f for R R iterations, after which the coda layers and language modeling head map the final state h R h_{R} to token logits: 
+ 
+
+ 
+
+ 
+
+ 
+ h 0 → 𝑓 h 1 → 𝑓 ⋯ → 𝑓 h R , z R = 𝚕𝚖 ​ _ ​ 𝚑𝚎𝚊𝚍 ⁡ ( 𝚌𝚘𝚍𝚊 ⁡ ( h R ) ) . \begin{gathered}h_{0}\xrightarrow{\;f\;}h_{1}\xrightarrow{\;f\;}\cdots\xrightarrow{\;f\;}h_{R},\\
+z_{R}=\operatorname{\mathtt{lm\_head}}\bigl(\operatorname{\mathtt{coda}}(h_{R})\bigr).\end{gathered} 
+ 
+ (1) 
+ 
+ 
+
+Here, 𝚕𝚖 ​ _ ​ 𝚑𝚎𝚊𝚍 \operatorname{\mathtt{lm\_head}} consists of the final layer normalization and vocabulary projection. Standard autoregressive decoding samples the next token from p R = softmax ⁡ ( z R ) p_{R}=\operatorname{softmax}(z_{R}) . 
+ 
+ 
+ 
+
+ 3 LoopCD: Contrastive Decoding from Recurrent States 
+
+ LoopCD uses the first recurrent state h 1 {\color[rgb]{0.7031,0.4492,0.3359}h_{1}} in Eq.  (1) as a weak reference for the stronger final state 𝒉 𝑹 {\color[rgb]{0.2305,0.3906,0.25}\boldsymbol{h_{R}}} . The two states represent the same input prefix after different amounts of recurrent computation. Standard decoding from h R h_{R} is the unguided baseline. LoopCD produces a guided prediction by extrapolating away from the reference, either in hidden-state space or in logit space. This contrastive update ( Li et al., 2023 ) shares the principle of autoguidance and classifier-free guidance in diffusion models: a prediction is guided away from a degraded or unconditional reference ( Ho & Salimans, 2022 ; Karras et al., 2024 ). 
+ 
+
+LoopCD has two design choices: the guidance space (Section  3.1 ) and the guidance strength ω \omega (Section  3.2 ). 
+ 
+ 
+
+ 3.1 Guidance Space 
+
+LoopCD applies the contrast before the coda layers or after the language modeling head (Figure  3 ). 
+ 
+
+ LoopCD-Hidden. LoopCD combines the reference and final hidden states before the coda layers: 
+ 
+
+ 
+
+ 
+
+ 
+ h ′ = 𝒉 𝑹 + ω ⁡ ( 𝒉 𝑹 − h 1 ) , ω ≥ 0 . {\color[rgb]{0.2266,0.3516,0.5508}h^{\prime}}={\color[rgb]{0.2305,0.3906,0.25}\boldsymbol{h_{R}}}+\omega\,\bigl({\color[rgb]{0.2305,0.3906,0.25}\boldsymbol{h_{R}}}-{\color[rgb]{0.7031,0.4492,0.3359}h_{1}}\bigr),\qquad\omega\geq 0. 
+ 
+ (2) 
+ 
+ 
+
+The coefficient ω \omega sets the strength of the contrast, with ω = 0 \omega=0 recovering the unguided state h R h_{R} . The combined state then passes through the coda layers and language modeling head: z ′ = 𝚕𝚖 ​ _ ​ 𝚑𝚎𝚊𝚍 ⁡ ( 𝚌𝚘𝚍𝚊 ⁡ ( h ′ ) ) {\color[rgb]{0.2266,0.3516,0.5508}z^{\prime}}=\operatorname{\mathtt{lm\_head}}(\operatorname{\mathtt{coda}}({\color[rgb]{0.2266,0.3516,0.5508}h^{\prime}})) . The coda layers and 𝚕𝚖 ​ _ ​ 𝚑𝚎𝚊𝚍 \operatorname{\mathtt{lm\_head}} each execute once, preserving the baseline’s single pass through these layers (Section  4.3 ). 
+ 
+
+ LoopCD-Logits. LoopCD contrasts the logits obtained from the reference and final states after the coda layers and language modeling head: 
+ 
+
+ 
+ 
+
+ 
+ z 1 \displaystyle{\color[rgb]{0.7031,0.4492,0.3359}z_{1}} 
+ = 𝚕𝚖 ​ _ ​ 𝚑𝚎𝚊𝚍 ( 𝚌𝚘𝚍𝚊 ( h 1 ) ) , 𝒛 𝑹 = 𝚕𝚖 ​ _ ​ 𝚑𝚎𝚊𝚍 ( 𝚌𝚘𝚍𝚊 ( 𝒉 𝑹 ) ) , \displaystyle=\operatorname{\mathtt{lm\_head}}\bigl(\operatorname{\mathtt{coda}}({\color[rgb]{0.7031,0.4492,0.3359}h_{1}})\bigr),\qquad{\color[rgb]{0.2305,0.3906,0.25}\boldsymbol{z_{R}}}=\operatorname{\mathtt{lm\_head}}\bigl(\operatorname{\mathtt{coda}}({\color[rgb]{0.2305,0.3906,0.25}\boldsymbol{h_{R}}})\bigr), 
+ 
+ (3) 
+
+ 
+ z ′ \displaystyle{\color[rgb]{0.2266,0.3516,0.5508}z^{\prime}} 
+ = 𝒛 𝑹 + ω ( 𝒛 𝑹 − z 1 ) , ω ≥ 0 . \displaystyle={\color[rgb]{0.2305,0.3906,0.25}\boldsymbol{z_{R}}}+\omega\,\bigl({\color[rgb]{0.2305,0.3906,0.25}\boldsymbol{z_{R}}}-{\color[rgb]{0.7031,0.4492,0.3359}z_{1}}\bigr),\qquad\omega\geq 0. 
+ 
+ 
+ 
+
+Computing the reference logits z 1 z_{1} requires one additional pass through the coda layers and 𝚕𝚖 ​ _ ​ 𝚑𝚎𝚊𝚍 \operatorname{\mathtt{lm\_head}} . Appendix  A.3 gives the equivalent update in probability space. Both forms decode the next token from softmax ⁡ ( z ′ ) \operatorname{softmax}(z^{\prime}) . 
+ 
+ 
+ Figure 3: LoopCD applies the contrast before or after the coda and language modeling head. LoopCD-Hidden combines h 1 h_{1} and h R h_{R} (Eq.  (2) ) and evaluates the coda and lm_head once; LoopCD-Logits evaluates both states through them and combines the logits (Eq.  (3) ), in two passes. Rust marks the reference, sage the final state, steel the guided result. 
+ 
+ 
+ 
+
+ 3.2 Guidance Strength 
+
+The coefficient ω \omega controls how far guidance extrapolates beyond the unguided prediction. 
+ 
+
+ Fixed strength. A constant ω \omega is used for every token within a given evaluation setting (Appendix  B.4 ). 
+ 
+
+ Adaptive strength. LoopCD can adjust ω \omega at each token using the uncertainty of the unguided prediction. Let p R , ( 1 ) p_{R,(1)} and p R , ( 2 ) p_{R,(2)} be the two largest token probabilities in p R = softmax ⁡ ( z R ) p_{R}=\operatorname{softmax}(z_{R}) . We set 
+ 
+
+ 
+
+ 
+
+ 
+ ω = ω max ​ [ 1 − ( p R , ( 1 ) − p R , ( 2 ) ) ] , \omega=\omega_{\max}\bigl[1-(p_{R,(1)}-p_{R,(2)})\bigr], 
+ 
+ (4) 
+ 
+ 
+
+where ω max \omega_{\max} is the maximum strength. The rule approaches this maximum as the two leading probabilities become equal and reduces guidance as one candidate becomes dominant. The probability margin measures the uncertainty between the leading candidates directly, without computing entropy over the full vocabulary. 
+ 
+
+LoopCD-Logits already computes the unguided logits z R z_{R} needed by the adaptive rule. Applying the same rule to LoopCD-Hidden would require a coda and head pass on h R h_{R} to obtain p R p_{R} , followed by another pass on h ′ h^{\prime} . We therefore use fixed and adaptive strength for LoopCD-Logits, and fixed strength for LoopCD-Hidden. 
+ 
+ 
+ 
+ 
+
+ 4 Experiments 
+
+We evaluate LoopCD across four looped Transformer families under three evaluation protocols and two computational regimes. First, we evaluate LoopCD at full recurrent depth matching the unguided baselines, establishing substantial performance gains across mathematical reasoning and code generation (Section  4.1 ) as well as consistent improvements across multiple-choice benchmarks (Section  4.2 ). Second, given these strong performance gains, we investigate whether LoopCD enables reducing the number of recurrent loops: we show that executing with only half the recurrent loops, LoopCD matches or surpasses full-depth unguided baselines while saving substantial forward FLOPs (Section  4.3 ). 
+ 
+
+ Models and comparisons. We evaluate Ouro ( Zhu et al., 2025a ), Huginn ( Geiping et al., 2025 ), Parcae ( Prairie et al., 2026 ), and Looped-Qwen3 ( Chen et al., 2026 ), built from Qwen3-4B ( Qwen Team, 2025 ). Guided and unguided runs share checkpoints and prompts; full-depth comparisons also match recurrent depth. Appendix  B.1 details model configurations and paired comparisons, and Appendix  B.2 specifies the benchmark protocols. 
+ 
+ 
+
+ 4.1 Gains on Mathematical Reasoning and Code Generation 
+
+ LoopCD substantially improves mathematical reasoning pass rates. Both Ouro-Thinking models improve pass@1 and pass@10 on AIME 2024 ( HuggingFaceH4, 2025 ), AIME 2025 ( OpenCompass, 2025 ), and OlympiadBench ( He et al., 2024 ) at the same recurrent depth as their unguided baselines (Table  1 (a)). For Ouro-2.6B-Thinking, adaptive LoopCD-Logits raises AIME 2024 pass@1 from 61.88% to 73.33%, AIME 2025 pass@1 from 49.58% to 56.88%, and OlympiadBench pass@1 from 64.05% to 67.29%. Fixed and adaptive guidance rules both improve all evaluated benchmarks across pass@1 (gains of 5.27 to 7.33 points) and pass@10 (gains of 2.53 to 4.12 points), with the adaptive rule achieving the highest mean accuracy by concentrating guidance on difficult decision boundaries. 
+ 
+
+ On code generation, LoopCD consistently improves execution pass rates across model families and scales. We evaluate HumanEval ( Chen et al., 2021 ) and MBPP ( Austin et al., 2021 ) with base and extended tests from EvalPlus ( Liu et al., 2023 ) (Table  1 (b)). For Huginn-0125 at R = 32 R=32 , adaptive LoopCD-Logits lifts HumanEval pass@1 from 23.17% to 28.66%, and at R = 16 R=16 from 20.12% to 28.05%. Combining the two hidden states before the output layers achieves even stronger results: at R = 32 R=32 , LoopCD-Hidden raises HumanEval pass@1 from 22.56% to 31.71%, and at R = 16 R=16 matches the adaptive logit score, moving from 21.95% to 28.05% (Table  3 (b)). 
+ 
+ 
+
+ Table 1: LoopCD improves mathematical reasoning and code generation at full recurrent depth. Panel (a): Ouro-Thinking, pass@1 and pass@10 from sixteen samples per problem; subscripts give the change from the baseline. Panel (b): five configurations, base and extended tests; a guided score is red below its baseline. 
+
+ (a) Mathematical reasoning 
+ 
+
+ 
+ 
+
+ 
+ AIME 2024 
+ AIME 2025 
+ OlympiadBench 
+ Mean Δ \Delta 
+
+ Model 
+ Pass@1 
+ Pass@10 
+ Pass@1 
+ Pass@10 
+ Pass@1 
+ Pass@10 
+ Pass@1 
+ Pass@10 
+ 
+ 
+
+ Ouro-1.4B-Thinking 
+ 50.83 
+ 80.33 
+ 38.96 
+ 68.09 
+ 61.27 
+ 76.69 
+ 
+ 
+
+ LoopCD, fixed 
+ 56.88 +6.05 
+ 84.82 +4.49 
+ 46.25 +7.29 
+ 69.23 +1.14 
+ 63.75 +2.48 
+ 78.66 +1.97 
+ +5.27 
+ +2.53 
+
+ LoopCD, adaptive 
+ 59.17 +8.34 
+ 88.19 +7.86 
+ 47.08 +8.12 
+ 70.30 +2.21 
+ 63.48 +2.21 
+ 78.99 +2.30 
+ +6.22 
+ +4.12 
+
+ Ouro-2.6B-Thinking 
+ 61.88 
+ 82.65 
+ 49.58 
+ 75.95 
+ 64.05 
+ 78.22 
+ 
+ 
+
+ LoopCD, fixed 
+ 70.62 +8.74 
+ 88.33 +5.68 
+ 58.33 +8.75 
+ 81.21 +5.26 
+ 66.66 +2.61 
+ 79.52 +1.30 
+ +6.70 
+ +4.08 
+
+ LoopCD, adaptive 
+ 73.33 +11.45 
+ 88.33 +5.68 
+ 56.88 +7.30 
+ 79.53 +3.58 
+ 67.29 +3.24 
+ 80.08 +1.86 
+ +7.33 
+ +3.71 
+ 
+ 
+ 
+
+ (b) Code generation 
+ 
+
+ 
+ 
+
+ 
+ HumanEval 
+ MBPP 
+ Mean Δ \Delta 
+
+ Model 
+ base 
+ ext. 
+ base 
+ ext. 
+ 
+ 
+ 
+
+ Ouro-1.4B 
+ 69.51 
+ 65.85 
+ 73.28 
+ 61.11 
+ 
+
+ LoopCD, fixed 
+ 71.95 
+ 66.46 
+ 72.75 
+ 60.05 
+ +0.37 
+
+ LoopCD, adaptive 
+ 72.56 
+ 67.07 
+ 74.07 
+ 61.11 
+ +1.27 
+
+ Ouro-2.6B 
+ 75.61 
+ 70.12 
+ 77.78 
+ 64.02 
+ 
+
+ LoopCD, fixed 
+ 77.44 
+ 71.34 
+ 78.31 
+ 64.81 
+ +1.09 
+
+ LoopCD, adaptive 
+ 79.88 
+ 72.56 
+ 79.10 
+ 66.14 
+ +2.54 
+ 
+ 
+ 
+
+ 
+ 
+
+ 
+ HumanEval 
+ MBPP 
+ Mean Δ \Delta 
+
+ Model 
+ base 
+ ext. 
+ base 
+ ext. 
+ 
+ 
+ 
+
+ Huginn, R = 32 R{=}32 
+ 23.17 
+ 20.12 
+ 42.06 
+ 32.54 
+ 
+
+ LoopCD, fixed 
+ 27.44 
+ 23.78 
+ 44.97 
+ 37.57 
+ +3.97 
+
+ LoopCD, adaptive 
+ 28.66 
+ 24.39 
+ 41.27 
+ 33.86 
+ +2.57 
+
+ Huginn, R = 16 R{=}16 
+ 20.12 
+ 17.68 
+ 40.74 
+ 32.01 
+ 
+
+ LoopCD, fixed 
+ 26.83 
+ 20.73 
+ 41.01 
+ 34.13 
+ +3.04 
+
+ LoopCD, adaptive 
+ 28.05 
+ 25.61 
+ 39.68 
+ 32.80 
+ +3.90 
+
+ Looped-Qwen3 
+ 79.88 
+ 71.95 
+ 66.14 
+ 56.08 
+ 
+
+ LoopCD, fixed 
+ 79.27 
+ 71.34 
+ 70.11 
+ 58.99 
+ +1.42 
+
+ LoopCD, adaptive 
+ 80.49 
+ 73.78 
+ 67.99 
+ 57.41 
+ +1.41 
+ 
+ 
+ 
+ 
+ 
+
+ 4.2 Consistent Improvements Across Architectures and Suites 
+
+ LoopCD improves average multiple-choice accuracy across all four model families. We score candidate answers by likelihood on seven benchmarks: ARC-Challenge and ARC-Easy ( Clark et al., 2018 ), SciQ ( Welbl et al., 2017 ), MMLU ( Hendrycks et al., 2021 ), HellaSwag ( Zellers et al., 2019 ), WinoGrande ( Sakaguchi et al., 2020 ), and PIQA ( Bisk et al., 2020 ). Every evaluated model improves its benchmark mean under LoopCD-Logits, with the adaptive strength method leading across nearly all configurations (Table  2 ). 
+ 
+ 
+ Table 2: Every logit configuration improves its seven-benchmark mean under LoopCD. Seven multiple-choice benchmarks, each option scored by likelihood. Baselines in gray, then LoopCD at fixed and adaptive strength; subscripts give the change from the baseline, and bold marks the better rule’s mean (Appendix B.2 ). 
+ 
+ 
+
+ Model 
+ ARC-C 
+ ARC-E 
+ SciQ 
+ MMLU 
+ HellaSwag 
+ WinoGrande 
+ PIQA 
+ Mean Δ \Delta 
+ 
+ 
+
+ Ouro-1.4B 
+ 60.41 
+ 84.09 
+ 94.70 
+ 44.45 
+ 74.48 
+ 70.80 
+ 78.51 
+ 
+
+ LoopCD, fixed 
+ 62.29 +1.88 
+ 84.39 +0.30 
+ 95.30 +0.60 
+ 45.35 +0.90 
+ 75.30 +0.82 
+ 69.85 −0.95 
+ 79.05 +0.54 
+ +0.58 
+
+ LoopCD, adaptive 
+ 61.69 +1.28 
+ 84.26 +0.17 
+ 95.20 +0.50 
+ 45.67 +1.22 
+ 75.57 +1.09 
+ 68.35 −2.45 
+ 78.73 +0.22 
+ +0.29 
+
+ Ouro-2.6B 
+ 66.21 
+ 88.01 
+ 94.20 
+ 51.09 
+ 79.52 
+ 77.66 
+ 80.25 
+ 
+
+ LoopCD, fixed 
+ 68.60 +2.39 
+ 89.10 +1.09 
+ 94.60 +0.40 
+ 51.82 +0.73 
+ 81.07 +1.55 
+ 76.87 −0.79 
+ 80.74 +0.49 
+ +0.84 
+
+ LoopCD, adaptive 
+ 69.71 +3.50 
+ 89.02 +1.01 
+ 94.30 +0.10 
+ 52.30 +1.21 
+ 81.66 +2.14 
+ 75.93 −1.73 
+ 80.69 +0.44 
+ +0.95 
+
+ Huginn-0125 R = 32 R{=}32 
+ 37.63 
+ 64.31 
+ 90.40 
+ 33.47 
+ 66.65 
+ 60.77 
+ 75.79 
+ 
+
+ LoopCD, fixed 
+ 39.51 +1.88 
+ 64.10 −0.21 
+ 91.10 +0.70 
+ 33.57 +0.10 
+ 69.00 +2.35 
+ 61.96 +1.19 
+ 74.97 −0.82 
+ +0.74 
+
+ LoopCD, adaptive 
+ 39.42 +1.79 
+ 64.69 +0.38 
+ 91.20 +0.80 
+ 33.61 +0.14 
+ 69.03 +2.38 
+ 61.33 +0.56 
+ 75.79 +0.00 
+ +0.86 
+
+ Huginn-0125 R = 16 R{=}16 
+ 37.63 
+ 64.31 
+ 90.30 
+ 33.51 
+ 66.28 
+ 60.30 
+ 75.52 
+ 
+
+ LoopCD, fixed 
+ 39.76 +2.13 
+ 64.86 +0.55 
+ 90.90 +0.60 
+ 33.48 −0.03 
+ 68.90 +2.62 
+ 59.75 −0.55 
+ 74.54 −0.98 
+ +0.62 
+
+ LoopCD, adaptive 
+ 39.33 +1.70 
+ 64.94 +0.63 
+ 91.20 +0.90 
+ 33.46 −0.05 
+ 68.82 +2.54 
+ 59.67 −0.63 
+ 74.86 −0.66 
+ +0.63 
+
+ Parcae-370M 
+ 32.59 
+ 54.42 
+ 78.60 
+ 29.34 
+ 44.10 
+ 55.09 
+ 66.97 
+ 
+
+ LoopCD, fixed 
+ 35.15 +2.56 
+ 55.05 +0.63 
+ 79.40 +0.80 
+ 29.58 +0.24 
+ 46.66 +2.56 
+ 53.59 −1.50 
+ 68.01 +1.04 
+ +0.90 
+
+ LoopCD, adaptive 
+ 36.95 +4.36 
+ 54.63 +0.21 
+ 79.80 +1.20 
+ 29.63 +0.29 
+ 47.86 +3.76 
+ 53.83 −1.26 
+ 67.41 +0.44 
+ +1.29 
+
+ Parcae-1.3B 
+ 41.21 
+ 65.07 
+ 83.70 
+ 32.63 
+ 55.93 
+ 57.85 
+ 72.03 
+ 
+
+ LoopCD, fixed 
+ 43.86 +2.65 
+ 65.91 +0.84 
+ 85.80 +2.10 
+ 33.19 +0.56 
+ 59.19 +3.26 
+ 58.72 +0.87 
+ 71.44 −0.59 
+ +1.38 
+
+ LoopCD, adaptive 
+ 45.31 +4.10 
+ 66.16 +1.09 
+ 85.30 +1.60 
+ 33.52 +0.89 
+ 60.44 +4.51 
+ 58.48 +0.63 
+ 70.35 −1.68 
+ +1.59 
+
+ Looped-Qwen3 
+ 62.12 
+ 79.25 
+ 95.30 
+ 47.97 
+ 69.14 
+ 65.90 
+ 75.19 
+ 
+
+ LoopCD, fixed 
+ 62.54 +0.42 
+ 79.00 −0.25 
+ 95.00 −0.30 
+ 48.81 +0.84 
+ 71.39 +2.25 
+ 65.75 −0.15 
+ 74.65 −0.54 
+ +0.32 
+
+ LoopCD, adaptive 
+ 64.08 +1.96 
+ 78.58 −0.67 
+ 95.10 −0.20 
+ 49.07 +1.10 
+ 72.31 +3.17 
+ 66.14 +0.24 
+ 75.14 −0.05 
+ +0.79 
+ 
+ 
+ 
+
+LoopCD is robust against different training methods: while Ouro supervises readouts after every pass, Huginn and Parcae sample recurrent depths during pre-training, and Looped-Qwen3 retrofits recurrence onto a frozen non-recurrent model. LoopCD delivers consistent improvements across all four regimes, demonstrating that its benefit does not depend on a specific recurrent training objective. These improvements persist across diverse prompting formats, from zero-shot evaluation on Huginn to twenty-five demonstrations on Ouro, as well as under generative chain-of-thought decoding on MMLU-Pro ( Wang et al., 2024 ) (Table  A5 ). 
+ 
+ 
+
+ Table 3: LoopCD-Hidden raises every configuration’s mean at no added output pass. LoopCD-Hidden at fixed strength. Baselines in gray; subscripts give the change from the baseline. 
+
+ (a) Multiple-choice scoring 
+ 
+
+ 
+ 
+
+ 
+ Huginn-0125
+
+ R = 32 R{=}32 
+ Huginn-0125
+
+ R = 16 R{=}16 
+ Parcae-1.3B
+
+ R = 8 R{=}8 
+
+ Benchmark 
+ Baseline 
+ LoopCD 
+ Baseline 
+ LoopCD 
+ Baseline 
+ LoopCD 
+ 
+ 
+
+ ARC-C 
+ 37.97 
+ 38.74 +0.77 
+ 37.37 
+ 37.97 +0.60 
+ 40.36 
+ 42.66 +2.30 
+
+ ARC-E 
+ 64.18 
+ 64.52 +0.34 
+ 64.14 
+ 64.35 +0.21 
+ 64.60 
+ 65.36 +0.76 
+
+ HellaSwag 
+ 66.56 
+ 68.86 +2.30 
+ 66.32 
+ 68.16 +1.84 
+ 55.99 
+ 58.19 +2.20 
+
+ WinoGrande 
+ 61.17 
+ 62.35 +1.18 
+ 61.01 
+ 62.83 +1.82 
+ 58.96 
+ 59.12 +0.16 
+
+ PIQA 
+ 75.52 
+ 75.57 +0.05 
+ 75.19 
+ 75.08 −0.11 
+ 72.63 
+ 71.11 −1.52 
+
+ SciQ 
+ 90.30 
+ 91.00 +0.70 
+ 90.00 
+ 90.70 +0.70 
+ 83.80 
+ 85.30 +1.50 
+
+ MMLU 
+ 33.58 
+ 34.08 +0.50 
+ 33.54 
+ 33.74 +0.20 
+ 32.48 
+ 33.06 +0.58 
+
+ Mean Δ \Delta 
+ 
+ +0.83 
+ 
+ +0.75 
+ 
+ +0.85 
+ 
+ 
+ 
+
+ (b) Code generation 
+ 
+
+ 
+ 
+
+ 
+ Huginn-0125
+
+ R = 32 R{=}32 
+ Huginn-0125
+
+ R = 16 R{=}16 
+
+ Benchmark 
+ Baseline 
+ LoopCD 
+ Baseline 
+ LoopCD 
+ 
+ 
+
+ HumanEval 
+
+ Base 
+ 22.56 
+ 31.71 +9.15 
+ 21.95 
+ 28.05 +6.10 
+
+ Extended 
+ 19.51 
+ 29.27 +9.76 
+ 18.29 
+ 23.78 +5.49 
+
+ MBPP 
+
+ Base 
+ 40.74 
+ 41.27 +0.53 
+ 41.53 
+ 42.86 +1.33 
+
+ Extended 
+ 33.07 
+ 34.13 +1.06 
+ 33.07 
+ 35.19 +2.12 
+
+ Mean Δ \Delta 
+ 
+ +5.13 
+ 
+ +3.76 
+ 
+ 
+ 
+
+ LoopCD-Hidden provides zero-overhead improvements. Table  3 evaluates the hidden-state form at full recurrent depth. The two states are combined before the output layers, so guidance adds no extra forward computation (Section  3.1 ). In multiple-choice scoring (Table  3 (a)), the seven-benchmark mean rises by +0.83 and +0.75 points on Huginn at R = 32 R=32 and R = 16 R=16 , exceeding fixed LoopCD-Logits gains ( +0.74 and +0.62 , Table  2 ), and by +0.85 points on Parcae-1.3B. In code generation (Table  3 (b)), the four-column mean improves by +5.13 points at R = 32 R=32 , ahead of both logit rules ( +3.97 and +2.57 , Table  1 (b)), and by +3.76 at R = 16 R=16 , with every code column improving at both depths. Appendix  D.3 analyzes how much of the logit gain the hidden form retains behind a deeper coda. Across benchmarks, the largest score increases concentrate on code generation and complex reasoning tasks. 
+ 
+ 
+ 
+
+ 4.3 Fewer Iterations, Matching or Superior Performance 
+
+ LoopCD can reduce the number of loop iterations while matching or surpassing baseline models at full depth. Given the performance gains at fixed depth, we investigate whether guidance can substitute for recurrent iterations to reduce inference compute. Reducing recurrent iterations by half incurs an accuracy penalty of 0.17 to 1.29 points on the unguided seven-benchmark multiple-choice mean. Applying LoopCD at this halved depth adds 0.75 to 1.29 points, closing the deficit across all six evaluated settings spanning Huginn, Parcae, and Looped-Qwen3 (Figure  4 ). In particular, Huginn-0125 evaluated at sixteen of its thirty-two iterations outperforms its full-depth unguided baseline by 1.02 points under LoopCD-Logits and 0.51 points under LoopCD-Hidden; Looped-Qwen3 matches its full-depth baseline at half iterations under LoopCD-Hidden (+0.00 points). 
+ 
+ 
+ Figure 4: With LoopCD, half the recurrent iterations match or beat full depth for less compute. (a) Change in the seven-benchmark mean from the unguided model at full depth: the unguided model at half depth (hatched) and LoopCD at half depth (filled). (b) Forward FLOPs at half depth (solid) as a share of the unguided full-depth pass (hatched); the lighter segment is the readout of logit guidance. 
+ 
+
+ LoopCD shifts the accuracy-compute Pareto frontier, saving up to half the forward FLOPs at equal accuracy. Figure  4 (b) details forward FLOP requirements as a fraction of the unguided full-depth forward pass, accounting for all guidance overhead. Halving the iterations removes the loop’s share of the pass, while LoopCD-Logits re-evaluates the post-loop readout layers once. Consequently, the guided model at halved depth requires only 0.52 to 0.78 of the original forward FLOPs while matching or surpassing full-depth accuracy. Across evaluated reduced-depth settings, LoopCD eliminates 22.5% to 48.2% of total forward FLOPs at equal or superior accuracy. 
+ 
+ 
+ 
+ 
+
+ 5 How and Why LoopCD Works 
+
+Having established that LoopCD improves accuracy across architectures and enables substantial compute reductions, we now investigate the mechanisms underlying these empirical gains. 
+ 
+ 
+
+ 5.1 Built-in Weak and Strong Predictions Across Recurrence 
+
+ Empirical validation of the weak-to-strong recurrence trajectory. While LoopCD relies on the premise that recurrent passes produce natural weak-to-strong prediction pairs, we empirically validate this progression across model families. Because a looped Transformer repeatedly applies the same parameter block over depth, intermediate recurrent states form aligned, weaker predictors sharing the vocabulary and feature space of the final layer. Evaluated alone, the prediction after the first iteration trails the final converged prediction by 4.0 to 23.7 points on the seven-benchmark mean (Figure  5 (a)), with accuracy steadily climbing across iterations (Figure  5 (b, c); Appendix  E.1 ). The recurrent trajectory thus exposes a built-in sequence of progressively stronger models from a single network. 
+ 
+ 
+ Figure 5: A Looped Transformer’s first recurrent iteration is much weaker than its final one. (a) After the first iteration (open) against the final one (filled), seven-benchmark mean accuracy, six models. (b) Ouro after each recurrent iteration, ARC-Challenge, 25-shot. (c) Huginn after each of its 32 recurrent iterations, ARC-Challenge, zero-shot. 
+ 
+
+ LoopCD gains scale directly with how sharply the early reference disagrees with the settled prediction. Recurrence moves the prediction far in its early iterations and little in its late ones: the divergence from the final prediction falls from 0.71 bits after Ouro-1.4B’s first pass to 0.013 after its third, and from 3.0 nats after Huginn’s first step to 0.04 after its sixteenth (Figure  6 (a, b)). The gain tracks that disagreement (Figure  6 (c)): Huginn’s first step picks a different option from the final prediction on 51% of the ARC-Challenge questions and gives 3.07 points at ω = 0.5 \omega=0.5 , its sixteenth disagrees on 7% and gives 0.17, and Parcae and Ouro run the same course. What the reference supplies is a direction; a late iteration that has converged on the final state leaves little to continue, and a deeper reference needs a larger strength to make up for it. 
+ 
+ 
+ Figure 6: LoopCD gains most where the weak prediction disagrees most with the final prediction. (a) Jensen–Shannon divergence (bits) between Ouro’s prediction at each recurrent iteration and its final one, ARC-Challenge. (b) Kullback–Leibler divergence (nats) between Huginn’s prediction at each recurrent iteration and its final one. (c) The gain of LoopCD-Logits at ω = 0.5 \omega=0.5 against the share of questions on which the reference alone picks a different option from the final prediction, four models, ARC-Challenge (filled) and HellaSwag (open). 
+ 
+
+ The first recurrent step provides the most effective logit reference, while Huginn’s hidden-state reference requires post-burn-in representations. Across all swept models, LoopCD-Logits achieves its largest gain using the first recurrent state as reference (e.g., on ARC-Challenge, gains drop from 3.07 to 0.17 points as reference depth increases for Huginn, and from 3.50 to 1.02 for Parcae-1.3B; Figure  7 (a)). For LoopCD-Hidden, Huginn initializes from Gaussian noise that its coda layers project away for logits but which degrades unprojected hidden contrasts, causing early hidden states to yield − 0.58 -0.58 points before peaking at the sixth step with + 0.83 +0.83 points (Figure  7 (b)). Parcae and Looped-Qwen3 start from deterministic representations and effectively use their first state in both guidance spaces (Appendix  B.4 ). 
+ 
+ 
+ Figure 7: LoopCD gains most from the first recurrent iteration as its weak prediction. (a) The gain of LoopCD-Logits at ω = 0.5 \omega=0.5 on ARC-Challenge by reference iteration k k , grouped by model, the first iteration in full colour. (b) Huginn at R = 32 R=32 , LoopCD-Hidden at ω = 0.5 \omega=0.5 : seven-benchmark mean change by reference state, burn-in shaded. 
+ 
+ 
+ 
+
+ 5.2 Re-ranking Close Decisions Under Uncertainty 
+
+ The contrast vector decomposes into parallel temperature scaling and orthogonal re-ranking, with the re-ranking component driving performance gains. Projecting the logit contrast 𝒛 𝑹 − z 1 {\color[rgb]{0.2305,0.3906,0.25}\boldsymbol{z_{R}}}-{\color[rgb]{0.7031,0.4492,0.3359}z_{1}} into components parallel and orthogonal to 𝒛 𝑹 {\color[rgb]{0.2305,0.3906,0.25}\boldsymbol{z_{R}}} (Figure  8 (a)) separates their functional roles. The parallel component rescales logits uniformly, acting as a temperature adjustment that preserves token order. The orthogonal component alters relative token distances, acting as a pure re-ranking that directly changes top-token selection. On HellaSwag, applying the orthogonal re-ranking component alone achieves gains matching or exceeding the full update up to ω = 1.5 \omega=1.5 , yielding +1.72 points against +0.76 for Ouro-1.4B and +2.27 against +1.56 for Ouro-2.6B at ω = 0.5 \omega=0.5 (Figure  8 (b)). LoopCD-Hidden produces equivalent re-ranking decisions in representation space (Appendix  F.2 ). 
+ 
+ 
+ Figure 8: The re-ranking carries the gain, and the gain lands where the model is uncertain. (a) An illustrative contrast z R − z 1 z_{R}-z_{1} splits into a part parallel to z R z_{R} , which rescales the logits like a temperature, and an orthogonal part, which re-ranks tokens. (b) HellaSwag, the two Ouro models: accuracy change as the strength grows, re-ranking part alone (thick) and full update (thin). (c) ARC-Challenge questions in five equal groups by the unguided prediction’s confidence, least confident first: accuracy change per group, LoopCD-Logits at ω = 0.5 \omega=0.5 , four models. 
+ 
+
+ Guidance helps most where the model is uncertain. A re-ranking can only change a decision it can reach. The update flips an answer only when the push it adds exceeds the gap between the final prediction’s two best options, so confident decisions stay as they are and the undecided ones move. Grouping ARC-Challenge questions by that gap, guidance at ω = 0.5 \omega=0.5 adds between +6.4 and +13.3 points on the least confident fifth of questions for four models and at most +0.4 on the most confident fifth (Figure  8 (c); Appendix  F.1 ). Overall, relatively few answers flip (between 5.8% and 14.9%), and the net gain of 2.1 to 3.5 points comes strictly from resolving close decisions. This dynamic explains why the adaptive rule of Section  3.2 focuses guidance strength where the probability margin is narrow, concentrating updates where they can act. 
+ 
+ 
+ 
+
+ 5.3 Tuning Guidance Strength Across Scoring and Generation 
+
+ Multiple-choice scoring tolerates broad guidance strength, whereas autoregressive generation requires smaller values to prevent compounding errors. For multiple-choice scoring, accuracy gains remain positive across a wide strength band peaking near ω = 0.5 \omega=0.5 (Figure  9 ). In contrast, autoregressive generation requires a narrower operating window ( ω ∈ [ 0.2 , 0.3 ] \omega\in[0.2,0.3] ), as early token shifts compound across generated prefixes and cause steep declines at larger strengths. Moving toward the weaker reference ( ω < 0 \omega<0 ) universally degrades accuracy across both task families (Appendix  G.1 ). 
+ 
+ 
+ Figure 9: Multiple-choice scoring tolerates about twice the fixed strength that generation does. (a) Seven-benchmark mean change against the fixed logit strength, six models; the band spans the strengths at which they peak, and the dashed line marks the selected ω = 0.5 \omega=0.5 . (b) Generation mean change, five models; the band marks the selected 0.2 0.2 to 0.3 0.3 , and beyond ω ≈ 0.6 \omega\approx 0.6 the curves fall steeply. 
+ 
+
+ Adaptive margin gating stabilizes decoding at large strengths by scaling guidance with prediction uncertainty. By modulating strength via the top-two probability margin (Eq.  (4) ), adaptive guidance applies maximum strength ω max \omega_{\max} only to contested tokens and smoothly withholds updates on settled decisions. This margin gating prevents high-confidence drift, maintaining positive accuracy gains across a broad range of caps ( ω max ∈ [ 0.5 , 1.0 ] \omega_{\max}\in[0.5,1.0] ) where fixed strength overshoots (Figure  10 ; Appendix  G.2 ). 
+ 
+ 
+ Figure 10: The adaptive rule keeps its gain over a wider range of strength than a fixed value. (a) Seven-benchmark mean change against the adaptive cap ω max \omega_{\max} , six models; the band spans the caps at which they peak. (b) Mean over the six models, the fixed rule against its strength (dashed) and the adaptive rule against its cap (solid); the band is where the adaptive mean is still above the baseline and the fixed mean is not. 
+ 
+ 
+ 
+ 
+
+ 6 Conclusion 
+
+Looped Transformers produce states at different recurrent depths, and those states are the weak and strong predictions that contrastive decoding needs, computed by the same layers for the same token and left unused by ordinary decoding. LoopCD continues the change that recurrence made, from the earlier prediction through the final one, at the cost of one extra output pass or none. At the same depth it raises Ouro’s mean pass@1 on mathematical reasoning by five to seven points and improves every multiple-choice and generation suite mean across four families; with half the iterations it matches or exceeds the deeper unguided model in six settings, for 22.5% to 48.2% fewer FLOPs. The gain has a simple account: recurrence settles a prediction early and leaves some decisions close, the first iteration’s prediction records the direction of that movement, and continuing it re-ranks the close decisions toward the option recurrence was raising. Models trained with their intermediate predictions in mind, as Ouro is, may make this pair more useful still. 
+ 
+ 
+ 
+
+References 
+
+ 
+ 
+
+ [1] 
+ 
+Jacob Austin, Augustus Odena, Maxwell Nye, Maarten Bosma, Henryk Michalewski, David Dohan, Ellen Jiang, Carrie Cai, Michael Terry, Quoc Le, and Charles Sutton. Program synthesis with large language models. arXiv preprint arXiv:2108.07732 , 2021. 
+
+ 
+ 
+
+ [2] 
+ 
+Yonatan Bisk, Rowan Zellers, Ronan Le Bras, Jianfeng Gao, and Yejin Choi. PIQA: Reasoning about physical commonsense in natural language. In Proceedings of the AAAI Conference on Artificial Intelligence , 2020. 
+
+ 
+ 
+
+ [3] 
+ 
+Lizhang Chen, Jonathan Li, Chen Liang, Ni Lao, and Qiang Liu. Training-free looped transformers. arXiv preprint arXiv:2605.23872 , 2026. 
+
+ 
+ 
+
+ [4] 
+ 
+Mark Chen, Jerry Tworek, Heewoo Jun, Qiming Yuan, Henrique Ponde de Oliveira Pinto, Jared Kaplan, Harri Edwards, Yuri Burda, Nicholas Joseph, Greg Brockman, et al. Evaluating large language models trained on code. arXiv preprint arXiv:2107.03374 , 2021. 
+
+ 
+ 
+
+ [5] 
+ 
+Ting Chen, Ruixiang Zhang, and Geoffrey Hinton. Analog bits: Generating discrete data using diffusion models with self-conditioning. arXiv preprint arXiv:2208.04202 , 2022. 
+
+ 
+ 
+
+ [6] 
+ 
+Xinghao Chen, Anhao Zhao, Heming Xia, Xuan Lu, Hanlin Wang, Yanjun Chen, Wei Zhang, Jian Wang, Wenjie Li, and Xiaoyu Shen. Reasoning beyond language: A comprehensive survey on latent chain-of-thought reasoning. arXiv preprint arXiv:2505.16782 , 2025. 
+
+ 
+ 
+
+ [7] 
+ 
+Yung-Sung Chuang, Yujia Xie, Hongyin Luo, Yoon Kim, James Glass, and Pengcheng He. DoLa: Decoding by contrasting layers improves factuality in large language models. In International Conference on Learning Representations (ICLR) , 2024. 
+
+ 
+ 
+
+ [8] 
+ 
+Peter Clark, Isaac Cowhey, Oren Etzioni, Tushar Khot, Ashish Sabharwal, Carissa Schoenick, and Oyvind Tafjord. Think you have solved question answering? try ARC, the AI2 reasoning challenge. arXiv preprint arXiv:1803.05457 , 2018. 
+
+ 
+ 
+
+ [9] 
+ 
+Karl Cobbe, Vineet Kosaraju, Mohammad Bavarian, Mark Chen, Heewoo Jun, Lukasz Kaiser, Matthias Plappert, Jerry Tworek, Jacob Hilton, Reiichiro Nakano, Christopher Hesse, and John Schulman. Training verifiers to solve math word problems. arXiv preprint arXiv:2110.14168 , 2021. 
+
+ 
+ 
+
+ [10] 
+ 
+Mostafa Dehghani, Stephan Gouws, Oriol Vinyals, Jakob Uszkoreit, and Lukasz Kaiser. Universal transformers. In International Conference on Learning Representations (ICLR) , 2019. 
+
+ 
+ 
+
+ [11] 
+ 
+Hanwen Du, Yuxin Dong, and Xia Ning. Latent thinking optimization: Your latent reasoning language model secretly encodes reward signals in its latent thoughts. In C. Vondrick, B. Hariharan, C. Raffel, L. Pinto, D. Yang, and A. Faust (eds.), International Conference on Learning Representations , volume 2026, pp. 101000–101032, 2026. URL https://proceedings.iclr.cc/paper_files/paper/2026/file/a4b1a25e1b37a17733c1fea50d0b7446-Paper-Conference.pdf . 
+
+ 
+ 
+
+ [12] 
+ 
+Ying Fan, Yilun Du, Kannan Ramchandran, and Kangwook Lee. Looped Transformers for Length Generalization. In Y. Yue, A. Garg, N. Peng, F. Sha, and R. Yu (eds.), International Conference on Learning Representations , volume 2025, pp. 14502–14520, 2025. URL https://proceedings.iclr.cc/paper_files/paper/2025/file/25cc3adf8c85f7c70989cb8a97a691a7-Paper-Conference.pdf . 
+
+ 
+ 
+
+ [13] 
+ 
+Ying Fan, Anej Svete, and Kangwook Lee. Bridging the gap between latent and explicit reasoning with looped transformers. arXiv preprint arXiv:2606.31779 , 2026. URL https://arxiv.org/abs/2606.31779 . 
+
+ 
+ 
+
+ [14] 
+ 
+Leo Gao, Jonathan Tow, Baber Abbasi, Stella Biderman, Sid Black, Anthony DiPofi, Charles Foster, Laurence Golding, Jeffrey Hsu, Alain Le Noac’h, Haonan Li, Kyle McDonell, Niklas Muennighoff, Chris Ociepa, Jason Phang, Laria Reynolds, Hailey Schoelkopf, Aviya Skowron, Lintang Sutawika, Eric Tang, Anish Thite, Ben Wang, Kevin Wang, and Andy Zou. A framework for few-shot language model evaluation. Zenodo, 2023. lm-evaluation-harness. 
+
+ 
+ 
+
+ [15] 
+ 
+Jonas Geiping, Sean McLeish, Neel Jain, John Kirchenbauer, Siddharth Singh, Brian R. Bartoldson, Bhavya Kailkhura, Abhinav Bhatele, and Tom Goldstein. Scaling up test-time compute with latent reasoning: A recurrent depth approach. arXiv preprint arXiv:2502.05171 , 2025. 
+
+ 
+ 
+
+ [16] 
+ 
+Angeliki Giannou, Shashank Rajput, Jy-Yong Sohn, Kangwook Lee, Jason D. Lee, and Dimitris Papailiopoulos. Looped Transformers as Programmable Computers. In Andreas Krause, Emma Brunskill, Kyunghyun Cho, Barbara Engelhardt, Sivan Sabato, and Jonathan Scarlett (eds.), Proceedings of the 40th International Conference on Machine Learning , volume 202 of Proceedings of Machine Learning Research , pp. 11398–11442. PMLR, 23–29 Jul 2023. URL https://proceedings.mlr.press/v202/giannou23a.html . 
+
+ 
+ 
+
+ [17] 
+ 
+Shibo Hao, Sainbayar Sukhbaatar, DiJia Su, Xian Li, Zhiting Hu, Jason E Weston, and Yuandong Tian. Training large language models to reason in a continuous latent space. In Second Conference on Language Modeling , 2025. URL https://openreview.net/forum?id=Itxz7S4Ip3 . 
+
+ 
+ 
+
+ [18] 
+ 
+Chaoqun He, Renjie Luo, Yuzhuo Bai, Shengding Hu, Zhen Leng Thai, Junhao Shen, Jinyi Hu, Xu Han, Yujie Huang, Yuxiang Zhang, Jie Liu, Lei Qi, Zhiyuan Liu, and Maosong Sun. OlympiadBench: A challenging benchmark for promoting AGI with olympiad-level bilingual multimodal scientific problems. In Proceedings of the 62nd Annual Meeting of the Association for Computational Linguistics , 2024. 
+
+ 
+ 
+
+ [19] 
+ 
+Dan Hendrycks, Collin Burns, Steven Basart, Andy Zou, Mantas Mazeika, Dawn Song, and Jacob Steinhardt. Measuring massive multitask language understanding. In International Conference on Learning Representations (ICLR) , 2021. 
+
+ 
+ 
+
+ [20] 
+ 
+Jonathan Ho and Tim Salimans. Classifier-free diffusion guidance. arXiv preprint arXiv:2207.12598 , 2022. 
+
+ 
+ 
+
+ [21] 
+ 
+HuggingFaceH4. AIME 2024. Hugging Face dataset, 2025. URL https://huggingface.co/datasets/HuggingFaceH4/aime_2024 . 30 problems from the 2024 American Invitational Mathematics Examination, parts I and II. 
+
+ 
+ 
+
+ [22] 
+ 
+Haoqiang Kang, Yizhe Zhang, Nikki Kuang, Nicklas Majamaki, Navdeep Jaitly, Yian Ma, and Lianhui Qin. Ladir: Latent diffusion enhances llms for text reasoning. In C. Vondrick, B. Hariharan, C. Raffel, L. Pinto, D. Yang, and A. Faust (eds.), International Conference on Learning Representations , volume 2026, pp. 81705–81733, 2026. URL https://proceedings.iclr.cc/paper_files/paper/2026/file/843e1d8ab4819c8c8a4221fce2c8d455-Paper-Conference.pdf . 
+
+ 
+ 
+
+ [23] 
+ 
+Tero Karras, Miika Aittala, Tuomas Kynkäänniemi, Jaakko Lehtinen, Timo Aila, and Samuli Laine. Guiding a diffusion model with a bad version of itself. In Advances in Neural Information Processing Systems (NeurIPS) , 2024. 
+
+ 
+ 
+
+ [24] 
+ 
+Xiang Lisa Li, Ari Holtzman, Daniel Fried, Percy Liang, Jason Eisner, Tatsunori Hashimoto, Luke Zettlemoyer, and Mike Lewis. Contrastive decoding: Open-ended text generation as optimization. In Proceedings of the 61st Annual Meeting of the Association for Computational Linguistics (ACL) , 2023. 
+
+ 
+ 
+
+ [25] 
+ 
+Jiawei Liu, Chunqiu Steven Xia, Yuyao Wang, and Lingming Zhang. Is your code generated by ChatGPT really correct? rigorous evaluation of large language models for code generation. In Advances in Neural Information Processing Systems (NeurIPS) , 2023. 
+
+ 
+ 
+
+ [26] 
+ 
+Weihao Liu, Dehai Min, and Lu Cheng. Latent thoughts tuning: Bridging context and reasoning with fused information in latent tokens. In Forty-third International Conference on Machine Learning , 2026. URL https://openreview.net/forum?id=SFTFsixO2K . 
+
+ 
+ 
+
+ [27] 
+ 
+Sean O’Brien and Mike Lewis. Contrastive decoding improves reasoning in large language models. arXiv preprint arXiv:2309.09117 , 2023. URL https://arxiv.org/abs/2309.09117 . 
+
+ 
+ 
+
+ [28] 
+ 
+OpenCompass. AIME 2025. Hugging Face dataset, 2025. URL https://huggingface.co/datasets/opencompass/AIME2025 . 30 problems from the 2025 American Invitational Mathematics Examination, parts I and II. 
+
+ 
+ 
+
+ [29] 
+ 
+Hayden Prairie, Zachary Novack, Taylor Berg-Kirkpatrick, and Daniel Y. Fu. Parcae: Scaling laws for stable looped language models. arXiv preprint , 2026. 
+
+ 
+ 
+
+ [30] 
+ 
+Qwen Team. Qwen3 technical report. arXiv preprint , 2025. 
+
+ 
+ 
+
+ [31] 
+ 
+Keisuke Sakaguchi, Ronan Le Bras, Chandra Bhagavatula, and Yejin Choi. WinoGrande: An adversarial winograd schema challenge at scale. In Proceedings of the AAAI Conference on Artificial Intelligence , 2020. 
+
+ 
+ 
+
+ [32] 
+ 
+Guillaume Sanchez, Honglu Fan, Alexander Spangher, Elad Levi, Pawan Sasanka Ammanamanchi, and Stella Biderman. Stay on topic with classifier-free guidance. arXiv preprint arXiv:2306.17806 , 2023. 
+
+ 
+ 
+
+ [33] 
+ 
+Nikunj Saunshi, Nishanth Dikkala, Zhiyuan Li, Sanjiv Kumar, and Sashank J. Reddi. Reasoning with Latent Thoughts: On the Power of Looped Transformers. In Y. Yue, A. Garg, N. Peng, F. Sha, and R. Yu (eds.), International Conference on Learning Representations , volume 2025, pp. 14855–14881, 2025. URL https://proceedings.iclr.cc/paper_files/paper/2025/file/2676109d49d1eb26d6bc584a8f556305-Paper-Conference.pdf . 
+
+ 
+ 
+
+ [34] 
+ 
+Weijia Shi, Xiaochuang Han, Mike Lewis, Yulia Tsvetkov, Luke Zettlemoyer, and Scott Wen-tau Yih. Trusting your evidence: Hallucinate less with context-aware decoding. arXiv preprint arXiv:2305.14739 , 2023. 
+
+ 
+ 
+
+ [35] 
+ 
+Lexiang Tang, Weihao Gao, Bingchen Zhao, Lu Ma, Qiao Jin, Bang Yang, and Yuexian Zou. Thinking by subtraction: Confidence-driven contrastive decoding for LLM reasoning. arXiv preprint arXiv:2602.18232 , 2026. URL https://arxiv.org/abs/2602.18232 . 
+
+ 
+ 
+
+ [36] 
+ 
+Yubo Wang, Xueguang Ma, Ge Zhang, Yuansheng Ni, Abhranil Chandra, Shiguang Guo, Weiming Ren, Aaran Arulraj, Xuan He, Ziyan Jiang, et al. MMLU-Pro: A more robust and challenging multi-task language understanding benchmark. In Advances in Neural Information Processing Systems (NeurIPS) Datasets and Benchmarks Track , 2024. 
+
+ 
+ 
+
+ [37] 
+ 
+Johannes Welbl, Nelson F. Liu, and Matt Gardner. Crowdsourcing multiple choice science questions. In Proceedings of the 3rd Workshop on Noisy User-generated Text (W-NUT) , 2017. 
+
+ 
+ 
+
+ [38] 
+ 
+Jonathan Williams, Olga Russakovsky, and Esin Tureci. Prioritize the Process, Not Just the Outcome: Rewarding Latent Thought Trajectories Improves Reasoning in Looped Language Models. In Proceedings of the 43rd International Conference on Machine Learning , 2026. URL https://openreview.net/forum?id=cPAgJwcn3h . 
+
+ 
+ 
+
+ [39] 
+ 
+Jian Yang, Shawn Guo, Wei Zhang, Tianyu Zheng, Yaxin Du, Haau-Sing Li, Jiajun Wu, Yue Song, Yan Xing, Qingsong Cai, Zelong Huang, Chuan Hao, Ran Tao, Xianglong Liu, Wayne Xin Zhao, Mingjie Tang, Weifeng Lv, Ming Zhou, and Bryan Dai. LoopCoder-v2: Only Loop Once for Efficient Test-Time Computation Scaling. arXiv preprint arXiv:2606.18023 , 2026. URL https://arxiv.org/abs/2606.18023 . 
+
+ 
+ 
+
+ [40] 
+ 
+Liu Yang, Kangwook Lee, Robert Nowak, and Dimitris Papailiopoulos. Looped Transformers are Better at Learning Learning Algorithms. In B. Kim, Y. Yue, S. Chaudhuri, K. Fragkiadaki, M. Khan, and Y. Sun (eds.), International Conference on Learning Representations , volume 2024, pp. 42195–42214, 2024. URL https://proceedings.iclr.cc/paper_files/paper/2024/file/b8402301e7f06bdc97a31bfaa653dc32-Paper-Conference.pdf . 
+
+ 
+ 
+
+ [41] 
+ 
+Rowan Zellers, Ari Holtzman, Yonatan Bisk, Ali Farhadi, and Yejin Choi. HellaSwag: Can a machine really finish your sentence? In Proceedings of the 57th Annual Meeting of the Association for Computational Linguistics (ACL) , 2019. 
+
+ 
+ 
+
+ [42] 
+ 
+Yuechi Zhou, Chuyue Zhou, Jianxin Zhang, Juntao Li, and Min Zhang. ALW: Adaptive Layer-Wise contrastive decoding enhancing reasoning ability in Large Language Models. In Wanxiang Che, Joyce Nabende, Ekaterina Shutova, and Mohammad Taher Pilehvar (eds.), Findings of the Association for Computational Linguistics: ACL 2025 , pp. 8506–8524, Vienna, Austria, July 2025. Association for Computational Linguistics. ISBN 979-8-89176-256-5. doi: 10.18653/v1/2025.findings-acl.447. URL https://aclanthology.org/2025.findings-acl.447/ . 
+
+ 
+ 
+
+ [43] 
+ 
+Rui-Jie Zhu, Zixuan Wang, Kai Hua, Tianyu Zhang, Ziniu Li, Haoran Que, Boyi Wei, Zixin Wen, Fan Yin, He Xing, Lu Li, Jiajun Shi, Kaijing Ma, Shanda Li, Taylor Kergan, Andrew Smith, Xingwei Qu, Mude Hui, Bohong Wu, Qiyang Min, Hongzhi Huang, Xun Zhou, Wei Ye, Jiaheng Liu, Jian Yang, Yunfeng Shi, Chenghua Lin, Enduo Zhao, Tianle Cai, Ge Zhang, Wenhao Huang, Yoshua Bengio, and Jason Eshraghian. Scaling latent reasoning via looped language models. arXiv preprint , 2025a. 
+
+ 
+ 
+
+ [44] 
+ 
+Ruike Zhu, Hanwen Zhang, Kevin Li, Tianyu Shi, Yiqun Duan, Chi Wang, Tianyi Zhou, Arindam Banerjee, and Zengyi Qin. Beyond Parameters: Exploring Virtual Logic Depth for Scaling Laws. arXiv preprint arXiv:2506.18233 , 2025b. URL https://arxiv.org/abs/2506.18233 . 
+
+ 
+ 
+ 
+ 
+ 
+
+ Appendix A Looped Transformers and LoopCD 
+
+This appendix expands Sections  2 and  3 : the state indexing and output interface behind Eq.  (3) , the four evaluated families, and the probability form of LoopCD-Logits. 
+ 
+ 
+
+ A.1 States and coda layers 
+
+LoopCD uses states at the end of complete iterations and the model’s existing coda layers. The reference h b h_{b} and final state h R h_{R} enter the same output interface. LoopCD-Logits passes both states through this interface and combines the resulting logits. LoopCD-Hidden combines the states first and passes their result through it once. In each case, the modified logits feed the evaluation’s existing scoring or token-selection rule. 
+ 
+
+Looped Transformers with a sandwich structure generally include their prediction head in the coda, whereas we count the coda separately from the final normalization and prediction head to better count the layers. Table  A1 lists the resulting layer counts. The location of the shared block determines which coda layers must be repeated to obtain earlier logits. 
+ 
+ 
+ Table A1: Layer structure of the evaluated models. # ​ 𝒫 \#\mathcal{P} , # ​ ℛ \#\mathcal{R} , and # ​ 𝒞 \#\mathcal{C} count prelude, recurrent-block, and coda layers; R R is the iteration count, and L eff = # ​ 𝒫 + R ​ # ​ ℛ + # ​ 𝒞 L_{\mathrm{eff}}=\#\mathcal{P}+R\#\mathcal{R}+\#\mathcal{C} counts layer applications. The Ouro-Thinking checkpoints share the Ouro architectures listed; Looped-Qwen3 is built from the dense Qwen3-4B. Layer counts do not give FLOPs, as layers differ in width (Table A7 ). 
+ 
+ 
+
+ Model 
+ # Params 
+ # ​ 𝒫 \#\mathcal{P} 
+ # ​ ℛ \#\mathcal{R} 
+ # ​ 𝒞 \#\mathcal{C} 
+ R R 
+ L eff L_{\mathrm{eff}} 
+ 
+ 
+
+ Ouro-1.4B 
+ 1.4B 
+ 0 
+ 24 
+ 0 
+ 4 
+ 96 
+
+ Ouro-2.6B 
+ 2.6B 
+ 0 
+ 48 
+ 0 
+ 4 
+ 192 
+
+ Huginn-0125 ( R R = 32) 
+ 3.5B 
+ 2 
+ 4 
+ 2 
+ 32 
+ 132 
+
+ Huginn-0125 ( R R = 16) 
+ 3.5B 
+ 2 
+ 4 
+ 2 
+ 16 
+ 68 
+
+ Parcae-370M 
+ 0.37B 
+ 4 
+ 4 
+ 4 
+ 8 
+ 40 
+
+ Parcae-1.3B 
+ 1.3B 
+ 8 
+ 8 
+ 8 
+ 8 
+ 80 
+
+ Looped-Qwen3 
+ 4.0B 
+ 15 
+ 4 
+ 17 
+ 8 
+ 64 
+
+ Qwen3-4B 
+ 4.0B 
+ 36 
+ 0 
+ 0 
+ – 
+ 36 
+ 
+ 
+ 
+ 
+ 
+
+ A.2 Model architectures 
+
+ Ouro. Ouro repeats its decoder stack and trains predictions at intermediate depths ( Zhu et al., 2025a ). The earlier state passes through the final normalization and vocabulary head to produce logits. There are no prelude or coda Transformer layers. A hidden-state update could be applied before the normalization and head; our reported Ouro experiments use logits. 
+ 
+
+ Huginn. Huginn computes a prelude representation, initializes a separate recurrent state with Gaussian noise, and conditions each recurrent update on the prelude representation ( Geiping et al., 2025 ). The state denoted h 1 h_{1} in this paper is the result of the first update, and h 0 h_{0} is the noise initialization. Earlier logits require a pass through the coda and head. LoopCD-Hidden combines recurrent outputs before this pass. 
+ 
+
+ Parcae. Parcae also initializes a separate recurrent state and repeatedly conditions on the normalized prelude representation. Its update includes learned linear terms together with the recurrent Transformer block ( Prairie et al., 2026 ). The recurrent output is projected before entering the coda. LoopCD-Logits applies this projection, coda, and head to the earlier state; the hidden-state form combines states before the projection and uses the coda layers once. 
+ 
+
+ Looped-Qwen3. The Training-Free Looped Transformers construction repeats a frozen window with damped residual updates. A substep has the form u j + 1 = ( 1 − 1 / K ) ​ u j + ( 1 / K ) ​ g ​ ( u j ) u_{j+1}=(1-1/K)u_{j}+(1/K)g(u_{j}) , where g g is the frozen window and K K is the number of substeps in the wrapper ( Chen et al., 2026 ). For the evaluated model, the window contains four layers, with fifteen layers before it and seventeen after it. Earlier logits require the frozen tail and head. The reduced-depth result in Figure  4 uses the first four of eight substeps, following the reported experiment; changing the wrapper to four substeps with a different damping coefficient would define a different computation. 
+ 
+ 
+ 
+
+ A.3 The probability form of LoopCD-Logits 
+
+Let Z s Z_{s} and Z w Z_{w} be the softmax normalizers of the final and earlier logits. Since log ⁡ p s ​ ( v ) = z s ​ ( v ) − log ⁡ Z s \log p_{s}(v)=z_{s}(v)-\log Z_{s} and log ⁡ p w ​ ( v ) = z w ​ ( v ) − log ⁡ Z w \log p_{w}(v)=z_{w}(v)-\log Z_{w} , the quantity ( 1 + ω ) ​ log ⁡ p s ​ ( v ) − ω ​ log ⁡ p w ​ ( v ) (1+\omega)\log p_{s}(v)-\omega\log p_{w}(v) equals the guided logit z ′ ​ ( v ) z^{\prime}(v) of Eq.  (3) plus a constant shared by all vocabulary entries. Exponentiating and normalizing therefore gives the probability form Section  3.1 states in words, p ′ ​ ( v ) ∝ p s ​ ( v ) ​ ( p s ​ ( v ) / p w ​ ( v ) ) ω p^{\prime}(v)\propto p_{s}(v)\,(p_{s}(v)/p_{w}(v))^{\omega} . The identity holds at each token position for its selected coefficient, including the adaptive rule. It describes the guided logits before any temperature or truncation used by an evaluation protocol. Nonlinear coda layers prevent applying this identity directly to LoopCD-Hidden. 
+ 
+ 
+ 
+ 
+
+ Appendix B Detailed Experimental Setup 
+
+This appendix further details the evaluated model configurations, benchmark protocols, prompting strategies, and hyperparameter selection. 
+ 
+ 
+
+ B.1 Model configurations and paired comparisons 
+
+Huginn is evaluated at both R = 16 R=16 and R = 32 R=32 ; the Ouro-Thinking checkpoints are used for mathematical reasoning and the Ouro base checkpoints for the other tasks. Looped-Qwen3 utilizes a frozen Qwen3-4B checkpoint with damped recurrent updates applied to a four-layer middle window (detailed in Appendix  A.2 and Table  A1 ). 
+ 
+
+To ensure rigorous paired comparisons, a LoopCD run and its unguided baseline always share the identical checkpoint, prompt, shot count, generation limit, stopping rule, answer extractor, and evaluator. Recurrent depths are also strictly matched, except in explicit ablation studies comparing standard and reduced budgets. For the reduced-budget study, standard-budget baselines average repeated logit runs where available, while hidden-state runs are paired with their own dedicated baselines. 
+ 
+ 
+ 
+
+ B.2 Benchmarks and table conventions 
+
+All reported scores are percentages. A subscript on a guided score denotes its signed percentage-point change ( Δ \Delta ) from the strictly matched unguided baseline. The “Mean  Δ \Delta ” aggregates these changes with equal weight across the specific columns relevant to each evaluation suite. 
+ 
+
+ Multiple-choice benchmarks. Evaluated on ARC-Challenge, ARC-Easy ( Clark et al., 2018 ), HellaSwag ( Zellers et al., 2019 ), WinoGrande ( Sakaguchi et al., 2020 ), PIQA ( Bisk et al., 2020 ), SciQ ( Welbl et al., 2017 ), and MMLU ( Hendrycks et al., 2021 ). Candidates are scored by likelihood using the language model evaluation harness ( Gao et al., 2023 ). 
+ 
+
+ Greedy generation. Evaluated on HumanEval ( Chen et al., 2021 ), MBPP ( Austin et al., 2021 ), GSM8K ( Cobbe et al., 2021 ), and MMLU-Pro ( Wang et al., 2024 ) with greedy decoding. Code generation is assessed via EvalPlus ( Liu et al., 2023 ) using both base and extended tests. GSM8K-CoT uses a strict-match extractor for the #### N format. 
+ 
+
+ Mathematical reasoning. Evaluated on AIME 2024 ( HuggingFaceH4, 2025 ), AIME 2025 ( OpenCompass, 2025 ) (30 problems each, integer matching), and the 674-problem English mathematics subset of OlympiadBench ( He et al., 2024 ) (symbolic equivalence). Each AIME set combines parts I and II of that year’s examination. We estimate pass@1 and pass@10 separately from 16 sampled solutions per problem using the standard unbiased estimator ( Chen et al., 2021 ; Zhu et al., 2025a ). 
+ 
+ 
+ 
+
+ B.3 Prompts and sampling 
+
+Tables  A2 and  A3 document the few-shot configurations for multiple-choice scoring and generation. Code benchmarks operate zero-shot while retaining the standard EvalPlus chat instruction. MMLU-Pro uses five chain-of-thought (CoT) demonstrations. GSM8K is evaluated with three demonstrations by default, except for GSM8K-CoT (which uses eight) and all hidden-state generation runs. Mathematical reasoning strictly uses zero-shot sampling. 
+ 
+ 
+ Table A2: Demonstrations per prompt on the multiple-choice benchmarks. 0 means zero-shot. A guided run always uses its baseline’s count, so every change in Tables  2 and  3 is measured at a fixed prompt. Where the two forms differ, as for Looped-Qwen3, compare their changes rather than their absolute scores. 
+ 
+ 
+
+ Model 
+ ARC-C 
+ ARC-E 
+ HellaSwag 
+ WinoGrande 
+ PIQA 
+ SciQ 
+ MMLU 
+ 
+ 
+
+ LoopCD-Logits 
+
+ Ouro-1.4B / 2.6B 
+ 25 
+ 8 
+ 10 
+ 5 
+ 0 
+ 0 
+ 5 
+
+ Huginn-0125 R = 32 R{=}32 / R = 16 R{=}16 
+ 0 
+ 0 
+ 0 
+ 0 
+ 0 
+ 0 
+ 0 
+
+ Parcae-370M / 1.3B 
+ 25 
+ 0 
+ 0 
+ 0 
+ 0 
+ 0 
+ 5 
+
+ Looped-Qwen3 
+ 25 
+ 0 
+ 0 
+ 0 
+ 0 
+ 0 
+ 5 
+
+ LoopCD-Hidden 
+
+ Huginn-0125 
+ 0 
+ 0 
+ 0 
+ 0 
+ 0 
+ 0 
+ 0 
+
+ Parcae-1.3B 
+ 25 
+ 0 
+ 0 
+ 0 
+ 0 
+ 0 
+ 5 
+
+ Looped-Qwen3 
+ 0 
+ 0 
+ 0 
+ 0 
+ 0 
+ 0 
+ 0 
+ 
+ 
+ 
+ 
+ Table A3: Prompting configurations across generation benchmarks. † \dagger denotes GSM8K-CoT. Code benchmarks use no worked examples. HumanEval(+) and MBPP(+) include both base and extended tests. 
+ 
+ 
+
+ Model 
+ GSM8K 
+ MMLU-Pro 
+ HumanEval(+) 
+ MBPP(+) 
+ 
+ 
+
+ LoopCD-Logits 
+
+ Ouro-1.4B / 2.6B 
+ 3 
+ 5 
+ 0 
+ 0 
+
+ Huginn-0125 R = 32 R{=}32 / R = 16 R{=}16 
+ 8 † 
+ 5 
+ 0 
+ 0 
+
+ Looped-Qwen3 
+ 3 
+ 5 
+ 0 
+ 0 
+
+ LoopCD-Hidden 
+
+ Huginn-0125 R = 32 R{=}32 / R = 16 R{=}16 
+ – 
+ – 
+ 0 
+ 0 
+ 
+ 
+ 
+ 
+ 
+
+ B.4 Strengths and reference states 
+
+Hyperparameters are determined via screening sweeps prior to full-suite evaluations (see Appendix  G.1 , Figures  9 , and  10 ). Table  A4 records the selected values for experiments at standard recurrent depth. 
+ 
+
+Regarding strength-allocation strategies, we evaluate both fixed and adaptive strengths for regular-depth logit-space setups (multiple-choice scoring, greedy generation, and reasoning on Ouro-Thinking and Looped-Qwen3). Conversely, fixed strength alone is applied to all hidden-state configurations and to all experiments operating under a reduced recurrent depth. 
+ 
+
+For LoopCD-Logits, the fixed strength ( ω \omega ) is 0.5 0.5 for multiple-choice scoring. For answer and code generation, it is 0.3 0.3 for Ouro and Looped-Qwen3 and 0.2 0.2 for Huginn. Reasoning strengths and adaptive caps ( ω max \omega_{\max} ) are listed in Table  A4 . 
+ 
+
+For LoopCD-Hidden, the reference state ( h b h_{b} ) is chosen with the model’s initialization in mind (Appendix  E.1 ). Parcae-1.3B has a deterministic prelude, so its contrast uses h 1 h_{1} at R = 8 R=8 with ω = 1.0 \omega=1.0 . Huginn starts from Gaussian noise; after its burn-in phase, multiple-choice scoring uses h 6 h_{6} at R = 32 R=32 and h 7 h_{7} at R = 16 R=16 , both with ω = 0.5 \omega=0.5 . Generation uses h 7 h_{7} and h 6 h_{6} at those respective depths, with ω = 0.3 \omega=0.3 . Reduced-depth experiments use the distinct settings in Table  A8 . 
+ 
+ 
+
+ Table A4: Selected hyperparameters for standard-budget experiments. ω \omega is fixed strength, and ω max \omega_{\max} is the adaptive cap. LoopCD-Hidden rows specify the reference state h b h_{b} to avoid initialization noise; LoopCD-Logits rows use h 1 h_{1} . Dashes denote untested modes. Reduced-depth configurations follow Table  A8 . 
+
+ 
+ 
+
+ Configuration 
+ Fixed ω \omega 
+ Cap ω max \omega_{\max} 
+ 
+ 
+
+ Multiple-choice scoring, LoopCD-Logits 
+
+ Ouro-1.4B 
+ 0.5 
+ 1.0 
+
+ Ouro-2.6B 
+ 0.5 
+ 1.0 
+
+ Huginn-0125 R = 32 R{=}32 
+ 0.5 
+ 0.5 
+
+ Huginn-0125 R = 16 R{=}16 
+ 0.5 
+ 0.5 
+
+ Parcae-370M 
+ 0.5 
+ 1.0 
+
+ Parcae-1.3B 
+ 0.5 
+ 1.0 
+
+ Looped-Qwen3 
+ 0.5 
+ 1.0 
+
+ Multiple-choice scoring, LoopCD-Hidden 
+
+ Huginn-0125 R = 32 R{=}32 
+ 0.5, h b = h 6 h_{b}=h_{6} 
+ – 
+
+ Huginn-0125 R = 16 R{=}16 
+ 0.5, h b = h 7 h_{b}=h_{7} 
+ – 
+
+ Parcae-1.3B R = 8 R{=}8 
+ 1.0, h b = h 1 h_{b}=h_{1} 
+ – 
+ 
+ 
+ 
+
+ 
+ 
+
+ Configuration 
+ Fixed ω \omega 
+ Cap ω max \omega_{\max} 
+ 
+ 
+
+ Generation, LoopCD-Logits 
+
+ Ouro-1.4B 
+ 0.3 
+ 0.5 
+
+ Ouro-2.6B 
+ 0.3 
+ 1.0 
+
+ Huginn-0125 R = 32 R{=}32 
+ 0.2 
+ 0.25 
+
+ Huginn-0125 R = 16 R{=}16 
+ 0.2 
+ 0.25 
+
+ Looped-Qwen3 
+ 0.3 
+ 0.5 
+
+ Generation, LoopCD-Hidden 
+
+ Huginn-0125 R = 32 R{=}32 
+ 0.3, h b = h 7 h_{b}=h_{7} 
+ – 
+
+ Huginn-0125 R = 16 R{=}16 
+ 0.3, h b = h 6 h_{b}=h_{6} 
+ – 
+
+ Mathematical reasoning, LoopCD-Logits 
+
+ Ouro-1.4B-Thinking 
+ 0.5 
+ 1.0 
+
+ Ouro-2.6B-Thinking 
+ 0.5 
+ 1.5 
+
+ Looped-Qwen3 
+ 0.4 
+ 0.5 
+ 
+ 
+ 
+ 
+ 
+ 
+
+ Appendix C Extended Results in Full Recurrent Depth 
+
+This appendix supplements Sections  4.1 and  4.2 with GSM8K and MMLU-Pro results under LoopCD-Logits and a comparison of Looped-Qwen3’s reasoning metrics. The LoopCD-Hidden reference states and strengths are specified in Appendix  B.4 . 
+ 
+ 
+
+ C.1 GSM8K and MMLU-Pro under LoopCD-Logits 
+
+Unlike the likelihood-based or code-execution evaluations, GSM8K and MMLU-Pro are scored based on the final generated answer. We evaluate GSM8K using a three-shot setup (eight-shot with a chain of thought for Huginn). For MMLU-Pro, which covers MMLU’s subject matter, we use five-shot chain-of-thought prompting, contrasting with Table  2 where MMLU is scored by likelihood. 
+ 
+
+Table  A5 presents the five generation configurations under LoopCD-Logits. MMLU-Pro improves in nine out of the ten rows, gaining up to + 1.42 +1.42 points on Ouro-2.6B under the fixed rule. In contrast, GSM8K exhibits mixed results: it improves in six of the ten rows (by up to + 2.04 +2.04 points on Ouro-1.4B), but declines by up to − ​ 1.29 −1.29 on Huginn-0125 at R = 32 R=32 . 
+ 
+ 
+ Table A5: LoopCD-Logits holds or raises MMLU-Pro in every configuration; GSM8K changes are small and mixed. Five configurations at full depth. Baselines in gray; subscripts give the change from the baseline (Appendix B.2 ). 
+ 
+ 
+
+ 
+ GSM8K 
+ MMLU-Pro 
+
+ Model 
+ Baseline 
+ LoopCD, fixed 
+ LoopCD, adaptive 
+ Baseline 
+ LoopCD, fixed 
+ LoopCD, adaptive 
+ 
+ 
+
+ Ouro-1.4B 
+ 75.82 
+ 77.48 +1.66 
+ 77.86 +2.04 
+ 48.87 
+ 49.14 +0.27 
+ 48.88 +0.01 
+
+ Ouro-2.6B 
+ 81.27 
+ 82.34 +1.07 
+ 80.44 −0.83 
+ 56.08 
+ 57.50 +1.42 
+ 56.99 +0.91 
+
+ Huginn-0125 R = 32 R{=}32 
+ 42.91 
+ 41.62 −1.29 
+ 43.06 +0.15 
+ 13.59 
+ 14.50 +0.91 
+ 14.23 +0.64 
+
+ Huginn-0125 R = 16 R{=}16 
+ 38.21 
+ 39.80 +1.59 
+ 38.44 +0.23 
+ 13.66 
+ 14.26 +0.60 
+ 14.18 +0.52 
+
+ Looped-Qwen3 
+ 85.29 
+ 84.15 −1.14 
+ 84.23 −1.06 
+ 58.86 
+ 58.85 −0.01 
+ 59.32 +0.46 
+ 
+ 
+ 
+ 
+ 
+
+ C.2 Reasoning metrics: pass@1 and pass@10 across sampled trajectories 
+
+The reasoning gains observed in Table  1 are an order of magnitude larger than the changes on the multiple-choice suite in Table  2 . The evaluation protocol offers a plausible explanation: a multiple-choice question alters only a single likelihood comparison, whereas a sampled reasoning solution involves hundreds of sequential token decisions, each of which guidance can shift. Furthermore, pass@ k k rewards finding a correct answer among the k k generated samples. 
+ 
+
+This compounding helps explain the divergence in Looped-Qwen3’s mathematical-reasoning metrics (Table  A6 ), the only block in the reasoning suite where pass@1 declines while pass@10 rises. On AIME 2024, fixed-strength guidance lowers pass@1 from 64.79 to 61.88: a single sampled solution succeeds less often. Yet pass@10 rises from 82.91 to 86.17—a three-point increase on a thirty-problem set, or roughly one additional problem solved at least once among ten samples. This pattern is consistent with guidance broadening coverage across sampled trajectories even as it reduces per-sample success on some problems; the aggregate pass@ k k scores do not directly measure trajectory diversity. For the Ouro-Thinking models, both metrics rise across nearly every configuration. 
+ 
+ 
+ Table A6: On mathematical reasoning, LoopCD lowers Looped-Qwen3’s pass@1 and raises its pass@10. Both metrics from sixteen samples per problem, as in Table 1 (a). 
+ 
+ 
+
+ 
+ AIME 2024 
+ AIME 2025 
+ OlympiadBench 
+ Mean Δ \Delta 
+
+ Model 
+ pass@1 
+ pass@10 
+ pass@1 
+ pass@10 
+ pass@1 
+ pass@10 
+ pass@1 
+ pass@10 
+ 
+ 
+
+ Looped-Qwen3 
+ 64.79 
+ 82.91 
+ 55.00 
+ 75.68 
+ 66.52 
+ 78.91 
+ – 
+ – 
+
+ LoopCD, fixed 
+ 61.88 −2.91 
+ 86.17 +3.26 
+ 54.58 −0.42 
+ 77.42 +1.74 
+ 66.52 +0.00 
+ 79.60 +0.69 
+ −1.11 
+ +1.90 
+
+ LoopCD, adaptive 
+ 61.04 −3.75 
+ 86.10 +3.19 
+ 53.96 −1.04 
+ 81.28 +5.60 
+ 66.29 −0.23 
+ 79.65 +0.74 
+ −1.67 
+ +3.18 
+ 
+ 
+ 
+ 
+ 
+ 
+
+ Appendix D Computation and Cost Analysis 
+
+This appendix expands upon Section  4.3 , detailing the general FLOP accounting for the two guidance forms, followed by a comprehensive evaluation of the reduced-depth settings, covering both their performance recovery and computational tradeoffs. Finally, we examine the underlying representational dynamics that differentiate LoopCD-Logits and LoopCD-Hidden. 
+ 
+ 
+
+ D.1 FLOP accounting 
+
+We calculate theoretical computational cost by assuming two FLOPs per multiply-and-accumulate operation in matrix products during a 512-token prefill. The unguided baseline reflects the standard output computation. LoopCD-Logits introduces model-specific overheads to process the reference state. Specifically, Ouro requires normalization and the language modeling head. Huginn adds the coda and head. Parcae utilizes the projection, coda, and head. Finally, Looped-Qwen3 applies the frozen tail and head. Table  A7 summarizes the resulting computational multipliers and their architectural breakdown. 
+ 
+
+Conversely, LoopCD-Hidden only introduces lightweight vector operations and relies on a single standard coda pass. Consequently, its computational multiplier effectively rounds to 1.000 × 1.000\times in this accounting, representing negligible overhead. 
+ 
+ 
+ Table A7: LoopCD-Logits adds computational overhead based on post-loop layers, whereas LoopCD-Hidden adds negligible cost. Forward TFLOPs represent one unguided 512-token prefill. The logit multiplier is relative to this baseline, with the extra work divided between the head and the coda/frozen tail applied to the reference state. LoopCD-Hidden relies solely on vector operations before a single output pass, yielding a 1.000 × 1.000\times multiplier. 
+ 
+ 
+
+ 
+ 
+ LoopCD-Logits 
+ 
+ 
+
+ Model 
+ Forward
+
+TFLOPs 
+ FLOPs
+
+ × \times 
+ head
+
+(%) 
+ coda or tail
+
+(%) 
+ Layers after
+
+the loop 
+ LoopCD-Hidden
+
+ × \times 
+ 
+ 
+
+ Ouro-1.4B 
+ 5.360 
+ 1.019 
+ 1.92 
+ 0.00 
+ 0 
+ 1.000 
+
+ Ouro-2.6B 
+ 10.617 
+ 1.010 
+ 0.97 
+ 0.00 
+ 0 
+ 1.000 
+
+ Huginn-0125 R = 32 R{=}32 
+ 54.526 
+ 1.022 
+ 0.65 
+ 1.51 
+ 2 
+ 1.000 
+
+ Huginn-0125 R = 16 R{=}16 
+ 28.261 
+ 1.042 
+ 1.25 
+ 2.90 
+ 2 
+ 1.000 
+
+ Parcae-370M 
+ 0.593 
+ 1.152 
+ 5.80 
+ 9.42 
+ 4 
+ 1.000 
+
+ Parcae-1.3B 
+ 2.500 
+ 1.119 
+ 2.06 
+ 9.79 
+ 8 
+ 1.000 
+
+ Looped-Qwen3 
+ 7.287 
+ 1.306 
+ 5.47 
+ 25.11 
+ 17 
+ 1.000 
+ 
+ 
+ 
+
+Note that these FLOP counts reflect theoretical arithmetic workload rather than end-to-end wall-clock speedups. Additionally, the specific reduced-depth experiments discussed subsequently are evaluated exclusively on the multiple-choice suite. 
+ 
+ 
+ Table A8: Settings of the six half-depth comparisons in Figure 4 . Each guided model runs half the recurrent iterations of its full-depth baseline, on the multiple-choice benchmarks; Looped-Qwen3 exits after four of its eight damped substeps and keeps the coefficient 1 / 8 1/8 . h 1 h_{1} is the state after the first iteration. The strength is fixed across benchmarks within each setting. 
+ 
+ 
+
+ Model 
+ Guidance 
+ Full → \to reduced 
+ Reference 
+ Fixed ω \omega 
+ 
+ 
+
+ Huginn-0125 
+ Logit 
+ 32 → 16 
+ h 5 h_{5} 
+ 0.5 
+
+ Huginn-0125 
+ Hidden-state 
+ 32 → 16 
+ h 6 h_{6} 
+ 0.5 
+
+ Parcae-370M 
+ Logit 
+ 8 → 4 
+ h 1 h_{1} 
+ 0.75 
+
+ Parcae-1.3B 
+ Logit 
+ 8 → 4 
+ h 1 h_{1} 
+ 0.5 
+
+ Parcae-1.3B 
+ Hidden-state 
+ 8 → 4 
+ h 1 h_{1} 
+ 0.75 
+
+ Looped-Qwen3 
+ Hidden-state 
+ 8 → 4 
+ h 1 h_{1} 
+ 1.0 
+ 
+ 
+ 
+ 
+ 
+
+ D.2 Reduced-depth evaluation: performance recovery and computational tradeoffs 
+
+Having established the baseline computational overheads, we now evaluate configurations where the recurrent iteration budget is strictly halved. Table  A8 details the specific operational parameters for the experiments presented in Figure  4 . To ensure a rigorous evaluation, the fixed strength for each model is determined uniformly across the multiple-choice suite and held constant for all benchmarks. Because halving the iteration budget inherently alters the models’ recurrent dynamics, these operational parameters can differ from their full-depth counterparts. For instance, to accommodate the shortened trajectory, LoopCD-Logits on Huginn utilizes a later reference state ( h 5 h_{5} ) compared to the initial state ( h 1 h_{1} ) used at full depth. 
+ 
+
+As reported in Section  4.3 , halving the recurrent iterations degrades the unguided baseline, but LoopCD successfully recovers this deficit across all evaluated configurations. 
+ 
+ 
+ Figure A1: Half depth saves the loop’s share of the forward pass, and LoopCD-Logits pays for the layers after it. One bar per configuration, scaled to its unguided full-depth pass: prelude, recurrent iterations, then coda and head. Dashed blocks are the iterations a half-depth run skips; the outlined block at the right is LoopCD-Logits’ second coda and head. LoopCD-Hidden adds no visible block. Analytic FLOPs at a 512-token prefill. 
+ 
+
+To support the computational tradeoff analysis in the main text, Figure  A1 visualizes the structural breakdown of each model’s forward pass. Because depth reduction only removes recurrent blocks, the potential savings are strictly bounded by the loop’s relative share of the total computation. Conversely, the LoopCD-Logits overhead is dictated entirely by the non-recurrent layers following the loop (the coda and prediction head). Figure  A1 physically illustrates why fully recurrent architectures like Ouro and Huginn benefit immensely from LoopCD-Logits at reduced depths, whereas retrofitted architectures like Looped-Qwen3, which possess massive non-recurrent components, experience readout overheads that exceed their loop savings, necessitating LoopCD-Hidden for effective FLOP reduction. 
+ 
+
+Table  A9 provides the exact computational expenditures for all six reduced-depth settings analyzed in Figure  4 , detailing the specific fractional FLOP costs that define the shifted Pareto frontier. 
+ 
+ 
+ Table A9: Each half-depth setting spends about half to three quarters of the full-depth forward pass, guidance included. Analytic forward FLOPs at a 512-token prefill, as a fraction of the same checkpoint’s unguided full-depth pass; logit settings include their second readout. 
+ 
+ 
+
+ Setting 
+ Iterations 
+ Forward FLOPs at half depth,
+
+guidance included (fraction of the full pass) 
+ Removed
+
+(%) 
+ 
+ 
+
+ Huginn-0125, logits 
+ 32 → 16 
+ 0.54 
+ 46.0% 
+
+ Huginn-0125, hidden states 
+ 32 → 16 
+ 0.52 
+ 48.2% 
+
+ Parcae-370M, logits 
+ 8 → 4 
+ 0.78 
+ 22.5% 
+
+ Parcae-1.3B, logits 
+ 8 → 4 
+ 0.73 
+ 27.3% 
+
+ Parcae-1.3B, hidden states 
+ 8 → 4 
+ 0.61 
+ 39.2% 
+
+ Looped-Qwen3, hidden states 
+ 8 → 4 
+ 0.76 
+ 23.6% 
+ 
+ 
+ 
+ 
+ 
+
+ D.3 Representational dynamics: LoopCD-Logits versus LoopCD-Hidden 
+
+While the preceding subsections establish the computational tradeoffs and performance recovery of the two guidance forms, they also differ fundamentally in their representational dynamics. Specifically, they differ in how effectively performance gains are retained across different model architectures, and in how sensitive the final output distribution is to the guidance strength. 
+ 
+ 
+ Figure A2: LoopCD-Hidden keeps most of the logit form’s gain behind a shallow coda and exceeds it in code generation. Mean change at the selected settings of Tables 2 and 3 , LoopCD-Logits (solid) against LoopCD-Hidden (outlined), each against its own unguided model. (a) Seven-benchmark mean, three configurations in order of coda depth, with the share of the logit gain the hidden-state form keeps. (b) Four-column code-generation mean, Huginn at both depths. 
+ 
+
+ Impact of coda depth on hidden-state retention. Comparing Table  3 to Table  2 reveals that LoopCD-Hidden retains performance proportional to the depth of the architecture’s coda (Figure  A2 (a)). For Huginn, which has a shallow two-layer coda, LoopCD-Hidden achieves nearly identical gains to fixed LoopCD-Logits on the seven-benchmark mean. Specifically, it yields 0.83 versus 0.74 points at R = 32 R=32 , and 0.75 versus 0.62 points at R = 16 R=16 . Conversely, on Parcae-1.3B, which features a deeper eight-layer coda, LoopCD-Hidden retains only roughly sixty percent of the logit gain (0.85 versus 1.38). 
+ 
+
+Ouro presents the opposite extreme, as it possesses zero layers after the recurrent loop. Consequently, on Ouro, LoopCD-Hidden frequently outperforms LoopCD-Logits. On HellaSwag, hidden-state gains exceed logit gains for both Ouro-1.4B (+1.73 versus +0.76) and Ouro-2.6B (+2.61 versus +1.56). Furthermore, when matched for reference state and strength, the seven-benchmark means consistently favor the hidden-state form (0.94 versus 0.88 for 2.6B, and 0.10 versus 0.51 for 1.4B). 
+ 
+
+This behavior can be explained by representation attenuation. A guidance contrast injected before the coda is progressively damped by every subsequent layer. Note that while this structural trend holds broadly, the reported hidden-state rows optimize their own references and strengths independently (Appendix  B.4 ). Within multiple-choice benchmarks specifically, the logit form maintains its advantage primarily on ARC-Challenge and HellaSwag for all three architectures with a coda. On most other benchmarks, the hidden form matches or exceeds logit performance, with Parcae-1.3B being the notable exception (Figure  A3 ). 
+ 
+ 
+ Figure A3: On most benchmarks the hidden-state form matches or exceeds the logit form; Parcae-1.3B is the exception. Change from the unguided model per benchmark at the selected settings of Tables 2 and 3 , LoopCD-Logits (filled) and LoopCD-Hidden (open). Rows are benchmarks; columns are the configurations with a coda, in order of coda depth. 
+ 
+
+ Performance retention in generative tasks. Extending this analysis to generative benchmarks, the hidden-state form actually exceeds the fixed logit form across both evaluated Huginn depths (Figure  A2 (b)). Evaluated against their respective baselines in code generation tasks, LoopCD-Hidden achieves 5.13 versus 3.97 points on the four-column mean at R = 32 R=32 , and 3.76 versus 3.04 points at R = 16 R=16 . 
+ 
+
+ Output sensitivity to guidance strength. When analyzing the distributional updates directly, identical strength values ( ω \omega ) yield different magnitudes of output divergence depending on the architecture. Specifically, applying guidance in the hidden-state space produces a larger output divergence for models whose entire stack loops, but a substantially smaller divergence for models with a deep coda (Table  A10 , Figure  A4 ). 
+ 
+
+In Ouro, only layer normalization separates the recurrent state from the vocabulary head. Consequently, LoopCD-Hidden shifts the output distribution much more aggressively than LoopCD-Logits at equivalent strengths. Because of this heightened sensitivity, Ouro’s optimal hidden-state gain peaks at lower strength values compared to its logit gain (0.25 versus 0.5 for Ouro-1.4B, and 0.5 versus 1 for Ouro-2.6B). These empirical peaks align perfectly with our selected hyperparameters (Appendix  B.4 ). 
+ 
+
+Conversely, a coda damps the hidden-state update. For Parcae (eight coda layers) and Huginn, LoopCD-Logits moves the distribution further than LoopCD-Hidden at identical strengths, entirely reversing the trend seen in Ouro. Interestingly, Huginn’s hidden-state form utilizing the first state ( h 1 h_{1} ) still peaks early (0.15 versus 0.25). This exception occurs because the initial-state update is only moderately aligned with the true re-ranking direction; instead, it carries a large noise component orthogonal to the final logits (Figure  A8 (b)), as analyzed in Appendix  E.1 . 
+ 
+ 
+ Table A10: At the same strength, LoopCD-Hidden moves the output more than LoopCD-Logits in Ouro and less behind a coda. Mean per-position Jensen–Shannon divergence (bits) from the unguided final prediction, 300 HellaSwag documents. Parcae’s values sit above a 0.006-bit floor that two identical passes already show. 
+ 
+ 
+
+ 
+ 
+ ω = 0.5 \omega=0.5 
+ ω = 1 \omega=1 
+
+ Model 
+ Reference 
+ hidden states 
+ logits 
+ hidden states 
+ logits 
+ 
+ 
+
+ Ouro-1.4B 
+ h 1 h_{1} 
+ 0.058 
+ 0.050 
+ 0.19 
+ 0.13 
+
+ Ouro-2.6B 
+ h 1 h_{1} 
+ 0.052 
+ 0.038 
+ 0.17 
+ 0.11 
+
+ Huginn-0125 R = 32 R{=}32 
+ h 1 h_{1} 
+ 0.048 
+ 0.083 
+ 0.15 
+ 0.24 
+
+ Huginn-0125 R = 32 R{=}32 
+ h 6 h_{6} 
+ 0.013 
+ 0.016 
+ 0.044 
+ 0.058 
+
+ Parcae-1.3B 
+ h 1 h_{1} 
+ 0.021 
+ 0.030 
+ 0.046 
+ 0.105 
+ 
+ 
+ 
+ 
+ Figure A4: How far guidance moves the output depends on the coda. Mean per-position Jensen–Shannon divergence (bits) from the unguided final prediction against the strength, 300 HellaSwag documents; LoopCD-Logits solid with filled markers, LoopCD-Hidden dashed with open markers. (a, b) Ouro, no coda: the hidden-state form moves the output more. (c, d) Huginn at R = 32 R=32 , references h 1 h_{1} and h 6 h_{6} . (e) Parcae-1.3B, deep coda: the hidden-state form moves it less. Panels of one family share a y-axis. 
+ 
+ 
+ 
+ 
+
+ Appendix E The Reference Iteration 
+
+This appendix expands upon Section  5.1 by deeply analyzing the dynamics of intermediate iterations. We first examine how standalone accuracy and disagreement drive reference selection, including the specific effects of noise initialization. We then map the geometric convergence of these states in representation space, and finally analyze their intra-iteration dynamics in the output space to explain convergence behavior. 
+ 
+ 
+
+ E.1 Reference selection across iterations 
+
+To understand what makes an effective reference, Table  A11 details the standalone accuracy, disagreement with the final prediction, and resulting guidance gain for every evaluated reference iteration k k . The empirical results demonstrate that guidance gain scales reliably with the reference’s disagreement from the final prediction, rather than its standalone competence. 
+ 
+
+For instance, Parcae-1.3B’s sixth step achieves a highly competent standalone accuracy of 41.04% compared to the final prediction’s 40.36%. However, because it has largely converged with the final state, it yields only a single point of gain. Conversely, Huginn’s second step is just as weak as its first (22.10% against 22.78%), yet because its disagreement has already shrunk, it provides only half the guidance gain of the initial step. Consequently, the first iteration universally serves as the optimal logit reference across stable architectures. 
+ 
+
+This reliance on divergence direction also explains a notable architectural anomaly: Huginn’s hidden-state reference performance. As shown in Figure  7 (b), Huginn’s hidden-state sweep is negative at the first state and peaks later at the sixth. This occurs because Huginn initializes its recurrent state from Gaussian noise and subsequently moves it on a hypersphere. Across its 32 steps, the state’s norm stays tightly bounded at 76.4 within a spread of 0.05. The first step is nearly as long as the radius itself, making the whole path 6.0 times longer than the net displacement—behaving similarly to a random walk for every one of the 1,172 ARC-Challenge questions. 
+ 
+
+Therefore, the contrast between the first hidden state and the final one is heavily dominated by the initial noise-removal step, not by a meaningful change in the prediction itself. Because the coda layers and head project this initial noise away, the first logits form an excellent reference. However, LoopCD-Hidden directly amplifies this unprojected noise, rendering the first hidden state detrimental. 
+ 
+ 
+
+ Table A11: Guidance gain depends on disagreement rather than standalone accuracy. LoopCD-Logits at ω = 0.5 \omega=0.5 with reference iteration k k . Each block’s header gives the unguided model’s accuracy; “alone” is the reference’s own accuracy. Shot counts as in Table A2 . 
+
+ ARC-Challenge 
+ 
+
+ 
+ 
+
+ Reference k k 
+ Alone
+
+(%) 
+ Disagrees
+
+(%) 
+ Gain at
+
+ ω = 0.5 \omega=0.5 
+ 
+ 
+
+ Huginn-0125 , final prediction 37.54% 
+
+ 1 
+ 22.78 
+ 51.3 
+ 3.07 
+
+ 2 
+ 22.10 
+ 46.8 
+ 1.79 
+
+ 4 
+ 30.12 
+ 35.8 
+ 0.94 
+
+ 6 
+ 32.25 
+ 29.5 
+ 1.11 
+
+ 8 
+ 33.45 
+ 20.0 
+ 0.60 
+
+ 16 
+ 37.20 
+ 7.3 
+ 0.17 
+
+ 24 
+ 38.05 
+ 2.7 
+ 0.17 
+
+ Parcae-1.3B , final prediction 40.36% 
+
+ 1 
+ 32.34 
+ 30.0 
+ 3.50 
+
+ 2 
+ 38.91 
+ 18.1 
+ 2.39 
+
+ 4 
+ 40.36 
+ 9.7 
+ 1.54 
+
+ 6 
+ 41.04 
+ 7.0 
+ 1.02 
+
+ Ouro-1.4B , final prediction 60.41% 
+
+ 1 
+ 38.65 
+ 40.2 
+ 2.13 
+
+ 2 
+ 54.86 
+ 17.0 
+ 0.09 
+
+ 3 
+ 59.56 
+ 6.1 
+ 0.34 
+
+ Ouro-2.6B , final prediction 66.21% 
+
+ 1 
+ 47.95 
+ 30.6 
+ 2.56 
+
+ 2 
+ 62.29 
+ 10.7 
+ 0.51 
+
+ 3 
+ 65.36 
+ 3.4 
+ 0.60 
+ 
+ 
+ 
+
+ HellaSwag 
+ 
+
+ 
+ 
+
+ Reference k k 
+ Alone
+
+(%) 
+ Disagrees
+
+(%) 
+ Gain at
+
+ ω = 0.5 \omega=0.5 
+ 
+ 
+
+ Huginn-0125 , final prediction 66.74% 
+
+ 2 
+ 34.40 
+ 44.2 
+ 4.31 
+
+ 4 
+ 46.35 
+ 27.6 
+ 4.12 
+
+ 6 
+ 56.36 
+ 15.3 
+ 2.58 
+
+ 8 
+ 61.30 
+ 9.4 
+ 1.47 
+
+ 16 
+ 66.33 
+ 2.3 
+ 0.09 
+
+ 24 
+ 66.62 
+ 0.8 
+ 0.05 
+
+ Parcae-1.3B , final prediction 56.28% 
+
+ 1 
+ 44.39 
+ 19.9 
+ 2.90 
+
+ 2 
+ 50.76 
+ 11.4 
+ 1.68 
+
+ 4 
+ 55.01 
+ 5.7 
+ 0.47 
+
+ 6 
+ 56.09 
+ 3.6 
+ 0.13 
+
+ Ouro-1.4B , final prediction 74.52% 
+
+ 1 
+ 55.39 
+ 31.1 
+ 0.76 
+
+ 2 
+ 71.47 
+ 10.8 
+ 0.33 
+
+ 3 
+ 73.95 
+ 3.1 
+ 0.03 
+
+ Ouro-2.6B , final prediction 79.47% 
+
+ 1 
+ 68.89 
+ 18.0 
+ 1.56 
+
+ 2 
+ 77.84 
+ 6.6 
+ 0.86 
+
+ 3 
+ 79.23 
+ 2.6 
+ 0.03 
+ 
+ 
+ 
+ 
+ 
+
+ E.2 Geometric convergence in representation space 
+
+Transitioning from output accuracy to internal representations, Figures  A5 and  A6 visualize how intermediate states converge geometrically toward the final state. To isolate meaningful structural changes, every hidden dimension is standardized using its mean and variance pooled over the scored positions and unrolled layers. Let h ~ W \tilde{h}_{W} and h ~ S \tilde{h}_{S} denote the standardized intermediate state and the standardized final state, respectively. The geometric convergence is measured using cosine similarity: 
+ 
+
+ 
+
+ 
+
+ 
+ sim ​ ( h ~ W , h ~ S ) = h ~ W ⋅ h ~ S ‖ h ~ W ‖ 2 ​ ‖ h ~ S ‖ 2 \text{sim}(\tilde{h}_{W},\tilde{h}_{S})=\frac{\tilde{h}_{W}\cdot\tilde{h}_{S}}{\|\tilde{h}_{W}\|_{2}\|\tilde{h}_{S}\|_{2}} 
+ 
+ (5) 
+ 
+ 
+
+Computing the similarity strictly after this standardization drastically reduces the distortion caused by dimensions with excessively large variances. 
+ 
+
+These visualizations highlight distinct architectural dynamics. As shown in Figure  A5 , Ouro exhibits a sharp geometric reset. Its similarity to the final state drops dramatically after every pass boundary, followed by a steady recovery within the pass itself. In contrast, Looped-Qwen3 incorporates damped substeps that constrain the updates, resulting in a much smoother, gradual climb toward the final representation. 
+ 
+ 
+ Figure A5: Each Ouro recurrent iteration reworks the state; Looped-Qwen3’s damped substeps move it gradually. Standardized cosine similarity to the final state across the unrolled layers, ARC-Challenge, with a band for the spread over documents. Alternate shading marks Ouro’s recurrent iterations and Looped-Qwen3’s substeps; dots mark the ends of Ouro’s recurrent iterations, the ring the reference h 1 h_{1} of Tables 1 and 2 , the star the final state. 
+ 
+ 
+ Figure A6: Across ten configurations, Ouro’s similarity drops at each recurrent-iteration boundary and Looped-Qwen3’s climbs more smoothly. Standardized cosine similarity of each intermediate state to the final state against normalized depth. Bands give the spread over documents; the star marks the final state. 
+ 
+ 
+ 
+
+ E.3 Intra-iteration dynamics and output convergence 
+
+While the geometric view maps hidden-state trajectories, analyzing the output space explains why internal layers fail as references and how models ultimately settle. 
+ 
+
+Figure  A7 (a) measures the output divergence between each unrolled intermediate prediction and the final prediction. This difference is quantified by the Jensen–Shannon divergence (JSD), a smoothed and symmetric version of the Kullback–Leibler (KL) divergence. For an intermediate output distribution P P and the final distribution Q Q , the JSD is defined as: 
+ 
+
+ 
+
+ 
+
+ 
+ JSD ( P ∥ Q ) = 1 2 D KL ( P ∥ M ) + 1 2 D KL ( Q ∥ M ) \text{JSD}(P\parallel Q)=\frac{1}{2}D_{\text{KL}}(P\parallel M)+\frac{1}{2}D_{\text{KL}}(Q\parallel M) 
+ 
+ (6) 
+ 
+ 
+
+where M = 1 2 ​ ( P + Q ) M=\frac{1}{2}(P+Q) is the mixture distribution. 
+ 
+
+Crucially, inside every pass, the prediction distribution P P drifts wildly. For Ouro-1.4B, the JSD at the end of the first three passes sits tightly at 0.71, 0.13, and 0.013 bits (0.56, 0.06, and 0.008 for Ouro-2.6B). However, across the internal layers within those passes, the divergence spikes to an average of 0.57 to 0.84 bits, remaining just as erratic in the final pass as in the first. 
+ 
+ 
+ Figure A7: Predictions inside a recurrent iteration stay far from the final one, and Huginn’s entropy settles by its sixteenth iteration. (a) Mean Jensen–Shannon divergence (bits) between the prediction at each unrolled layer and the final prediction, first answer position, ARC-Challenge; shading marks Ouro’s four recurrent iterations, dots their ends. (b) Next-token entropy at answer positions against the recurrent iteration, Huginn at R = 32 R=32 : median and interquartile band, with a dashed line at 2 nats. 
+ 
+
+This internal drift mathematically invalidates intra-iteration layers as guidance references. Our sweep of internal layers (layers 0, 8, 16, and 22/46 of the final pass at ω ∈ { 0.25 , 0.5 , 1.0 } \omega\in\{0.25,0.5,1.0\} ) revealed that extracting any internal state severely degrades ARC-Challenge performance, dropping by up to 20.6 points for Ouro-1.4B and 24.9 points for Ouro-2.6B below ordinary decoding. Conversely, the completed-iteration reference h 1 h_{1} at identical strengths raises accuracy by 2.1 and 2.6 points. Unlike standard dense networks—where methods like DoLa ( Chuang et al., 2024 ) successfully contrast intermediate layers against the final layer—looped architectures do not form trained exit points inside a pass, making intra-iteration states unstable for contrastive guidance. 
+ 
+
+Finally, observing this output convergence also explains the robustness of reduced-depth settings. Figure  A7 (b) traces Huginn’s recurrence explicitly at the token level. The median next-token entropy over answer positions drops rapidly from 4.1 nats after the first step and effectively settles at 2.7 nats by step 16. It remains flat through step 32. Because the recurrence physically settles by the middle of its loop, halving Huginn’s iterations avoids accuracy penalties (Appendix  D.2 ). Importantly, even upon settling, 67% of the token positions maintain an entropy above 2 nats (roughly an even choice among seven tokens). The recurrence converges on a distribution that still preserves meaningful ambiguity, which contrastive guidance resolves. 
+ 
+ 
+ 
+ 
+
+ Appendix F Re-ranking Close Decisions 
+
+This appendix expands upon Section  5.2 . We first detail how guidance gains heavily concentrate on the model’s most uncertain decisions, including a step-by-step case study. We then geometrically decompose the logit update, demonstrating that LoopCD-Hidden fundamentally acts as an orthogonal re-ranking mechanism, while the remaining parallel component dictates temperature sharpening. 
+ 
+ 
+
+ F.1 Concentration of guidance gains on uncertain decisions 
+
+Guidance effectively functions as a tie-breaker rather than a blunt overriding mechanism. It alters a final decision only when the injected contrast exceeds the probability margin between the top two candidate options. Consequently, confident predictions remain unperturbed, while undecided predictions shift. 
+ 
+
+Table  A12 stratifies the evaluation questions into five equal-sized groups (fifths) based on the margin between the final prediction’s top two options. Across every evaluated model, the least confident fifth commands the vast majority of the guidance gain, whereas the most confident fifth sees virtually zero impact. HellaSwag exhibits an even sharper concentration than ARC-Challenge. For instance, the least confident fifth yields +3.7 points for Ouro-1.4B and +7.3 for Ouro-2.6B, with no other fifth contributing more than +0.5. Ultimately, guidance flips very few answers overall (between 3.9% and 14.9%). The reported net gains represent a targeted excess of fixed answers over broken ones, concentrated on close decisions. 
+ 
+ 
+ Table A12: The gain comes from the least confident questions and fades toward the most confident. LoopCD-Logits at ω = 0.5 \omega=0.5 , reference h 1 h_{1} , questions in five equal groups (fifths) by the unguided prediction’s confidence, least confident first; the last two columns give the share of answers changed and the net change in accuracy. ARC-Challenge and HellaSwag, shot counts as in Table A2 . 
+ 
+ 
+
+ 
+ 
+ Gain on each fifth, closest to farthest (points) 
+ Answers
+
+changed 
+ Net
+
+gain 
+
+ Model 
+ Benchmark 
+ 1 
+ 2 
+ 3 
+ 4 
+ 5 
+ 
+ 
+ 
+ 
+
+ Ouro-1.4B 
+ ARC-Challenge 
+ +6.41 
+ +3.85 
+ +0.43 
+ 0.00 
+ 0.00 
+ 6.6% 
+ +2.1 
+
+ Ouro-2.6B 
+ ARC-Challenge 
+ +7.26 
+ +3.85 
+ +1.28 
+ +0.43 
+ 0.00 
+ 5.8% 
+ +2.6 
+
+ Huginn-0125 
+ ARC-Challenge 
+ +7.26 
+ +4.70 
+ +2.13 
+ +0.85 
+ +0.43 
+ 14.9% 
+ +3.1 
+
+ Parcae-1.3B 
+ ARC-Challenge 
+ +13.25 
+ +5.56 
+ -0.43 
+ -0.85 
+ 0.00 
+ 8.8% 
+ +3.5 
+
+ Ouro-1.4B 
+ HellaSwag 
+ +3.69 
+ +0.10 
+ 0.00 
+ 0.00 
+ 0.00 
+ 3.9% 
+ +0.76 
+
+ Ouro-2.6B 
+ HellaSwag 
+ +7.27 
+ +0.45 
+ +0.10 
+ 0.00 
+ 0.00 
+ 4.2% 
+ +1.56 
+ 
+ 
+ 
+
+To physically illustrate how these borderline decisions flip, Table  A13 traces a single ARC-Challenge question through Ouro-1.4B’s recurrent passes. The question asks which natural disaster leaves a narrow path of destruction through a forest. Across the early passes, the score for ”tornado” rises significantly faster than for ”earthquake” (+0.90 versus +0.32). However, at the final pass, ”earthquake” still narrowly leads by a margin of less than 0.01. By applying guidance, LoopCD extrapolates this existing momentum, lifting ”tornado” into first place. The guidance mechanism introduces no external knowledge; it simply reads the directional momentum from the reference state and continues shifting the options along that axis. 
+ 
+ 
+ Table A13: Guidance flips a close decision on one ARC-Challenge question. Ouro-1.4B, 25-shot: per-character log-likelihood of each option after the first pass, at the final pass, and under LoopCD-Logits ( ω = 0.5 \omega=0.5 , reference h 1 h_{1} ); bold marks the leading option. 
+ 
+ 
+
+ Option 
+ After the first pass, alone 
+ Final prediction 
+ Guided, ω = 0.5 \omega=0.5 
+ 
+ 
+
+ a flood 
+ -1.500 
+ -0.770 
+ -0.934 
+
+ a tornado (correct) 
+ -1.113 
+ -0.209 
+ -0.170 
+
+ a hurricane 
+ -0.969 
+ -0.258 
+ -0.247 
+
+ an earthquake 
+ -0.525 
+ -0.201 
+ -0.199 
+ 
+ 
+ 
+ 
+ 
+
+ F.2 Geometric equivalence of LoopCD-Hidden and orthogonal re-ranking 
+
+As outlined in Section  5.2 , a logit-space contrast vector can be mathematically decomposed into two orthogonal components: a part parallel to the final logits (which rescales the distribution like a temperature change) and a part orthogonal to the final logits (which re-ranks the relative standing of tokens). 
+ 
+
+Crucially, in architectures where the entire stack loops, LoopCD-Hidden behaves almost identically to the orthogonal re-ranking component of LoopCD-Logits. Because any hidden-state update must ultimately pass through the final layer normalization before reaching the vocabulary head, its magnitude (length) is discarded. The head receives only a directional shift. Pure directional shifts inherently act as re-ranking mechanisms. 
+ 
+
+In Ouro, where only normalization separates the recurrent loop from the head, empirical measurements confirm this equivalence. We evaluate the final answers (verdicts) produced by three distinct guidance applications: LoopCD-Hidden, the full logit update (applying both orthogonal and parallel components), and the isolated logit re-ranking update (applying strictly the orthogonal component). 
+ 
+
+On HellaSwag at ω = 0.5 \omega=0.5 , LoopCD-Hidden diverges from the pure logit re-ranking component on merely 205 of the 10,042 evaluation verdicts for Ouro-1.4B (136 for Ouro-2.6B). In stark contrast, it diverges from the full logit update on a much larger 508 verdicts (357 for Ouro-2.6B). Figure  A8 (a) illustrates how effectively the hidden-state application replicates the isolated orthogonal behavior. 
+ 
+
+This equivalence is equally visible when measuring the update vectors directly in logit space (Figure  A8 (b)). For both Ouro models at ω = 0.25 \omega=0.25 , the hidden-state update maintains a cosine similarity of 0.96 with the isolated re-ranking component’s update, vastly exceeding its 0.25 similarity to the full logit update. 
+ 
+ 
+ Figure A8: LoopCD-Hidden follows the logit re-ranking, in its answers and in its direction. HellaSwag, ω = 0.5 \omega=0.5 , reference h 1 h_{1} . (a) Questions, of 10,042, on which LoopCD-Hidden’s answer differs from the full logit update (light) and from its re-ranking part alone (solid). (b) Cosine similarity in mean-centred logit space between the LoopCD-Hidden update and the re-ranking part (solid) or the full update (dashed), mean over 300 documents. 
+ 
+
+For Huginn, where a coda separates the loop from the head, the dynamics shift slightly. When using its optimal sixth state as a reference, the hidden-state update still closely tracks the re-ranking component (cosine similarity 0.89 at ω = 0.25 \omega=0.25 ). However, when forced to use the first state, alignment drops to 0.62 at ω = 0.5 \omega=0.5 . This drop occurs because Huginn’s first hidden state is dominated by initialization noise (Appendix  E.1 ), injecting random directional shifts rather than a coherent re-ranking signal. 
+ 
+ 
+ 
+
+ F.3 The double-edged effect of temperature sharpening 
+
+Because LoopCD-Hidden effectively mirrors orthogonal re-ranking, the functional difference between the hidden and logit forms is precisely the parallel component that the logit form retains: temperature sharpening. 
+ 
+
+The utility of this sharpening component is strictly benchmark-dependent. On HellaSwag, aggressive sharpening degrades performance. The full logit update at ω = 0.5 \omega=0.5 yields +0.76 points for Ouro-1.4B, whereas isolating its re-ranking component yields +1.72. Because the hidden-state form naturally lacks this detrimental sharpening, it achieves double the gain (+1.73 points). Conversely, on ARC-Challenge, sharpening provides a distinct advantage. The pure re-ranking component requires a much larger strength ( ω = 1.3 \omega=1.3 ) to reach its peak gain of +2.65, whereas the full logit update peaks efficiently at ω = 0.9 \omega=0.9 with +2.47. 
+ 
+
+Consequently, for fully recurrent models lacking a coda, selecting between LoopCD-Logits and LoopCD-Hidden is effectively a dataset-dependent choice regarding whether temperature sharpening is beneficial, typically swaying net accuracy by one or two percentage points. Across our broader seven-benchmark suite, this dynamic holds consistently: LoopCD-Hidden excels on HellaSwag but trails LoopCD-Logits on ARC-Challenge, ARC-Easy, SciQ, and MMLU. 
+ 
+ 
+ 
+ 
+
+ Appendix G Guidance Strength Dynamics 
+
+This appendix expands upon Section  5.3 , providing benchmark-level resolution for generation tasks and detailing the spatial distribution of updates across confidence fifths to explain the overshoot phenomenon at high guidance strengths. 
+ 
+ 
+
+ G.1 Strength boundaries: generation collapse and negative interpolation 
+
+Figure  A9 disaggregates the generation sweeps from Figure  9 (b) across individual benchmarks to illustrate the upper bounds of beneficial guidance. The operating window for autoregressive generation is uniformly narrow, and the degradation beyond this optimal positive range is catastrophic. For instance, on GSM8K, Ouro-1.4B loses 8 points at ω = 0.8 \omega=0.8 and plummets by 20 points at ω = 1.0 \omega=1.0 . HumanEval exhibits similarly steep declines of 10 and 22 points at the same respective strengths. 
+ 
+
+While generation tasks expose the strict upper bounds of positive guidance, evaluating multiple-choice scoring at negative strengths exposes the vector’s lower bounds. Negative strengths explicitly interpolate backward along the contrast vector toward the weaker reference state. As mathematically expected, applying a negative ω \omega uniformly degrades the seven-benchmark multiple-choice mean across all models at every value, predictably converging entirely to the standalone reference accuracy at ω = − 1.0 \omega=-1.0 (Figure  5 (a)). This symmetric behavior validates that the isolated contrast vector strictly encodes the direction of model improvement. 
+ 
+ 
+ Figure A9: Every generation benchmark gains only over a narrow range of strength. Change from the unguided model against the fixed logit strength, five models, on GSM8K, MMLU-Pro, HumanEval, and MBPP; a symmetric-log axis keeps the fall beyond ω ≈ 0.6 \omega\approx 0.6 in frame. Huginn’s GSM8K runs use chain of thought. 
+ 
+ 
+ 
+
+ G.2 The trade-off between decision reach and overshoot 
+
+As established in Section  5.3 , applying a large fixed strength overshoots and corrupts previously settled decisions. Table  A14 quantifies this phenomenon on ARC-Challenge, illustrating the inherent trade-off between extending reach into undecided questions and overshooting established ones as the fixed ω \omega increases from 0.25 0.25 to 1.0 1.0 . Questions are stratified into fifths based on the probability margin between the final prediction’s two leading candidates (from least to most confident). Table  A14 summarizes the answer-change proportions and the accuracy delta within each fifth across model families. 
+ 
+ 
+ Table A14: A larger strength changes more answers, yet gains less on the least confident questions. LoopCD-Logits on ARC-Challenge at three fixed strengths ω \omega : the share of answers changed, and the accuracy change (points) in the least and the most confident of five equal groups (fifths) by the unguided prediction’s confidence. A dash marks a strength not run for that model. 
+ 
+ 
+
+ 
+ Answers changed 
+ Least confident fifth 
+ Most confident fifth 
+
+ Model 
+ ω = 0.25 \omega=0.25 
+ 0.5 0.5 
+ 1 1 
+ ω = 0.5 \omega=0.5 
+ 1 1 
+ ω = 0.5 \omega=0.5 
+ 
+ 
+
+ Ouro-1.4B 
+ 3.8% 
+ 6.6% 
+ 9.0% 
+ +6.4 
+ +3.9 
+ 0.0 
+
+ Huginn-0125 
+ 9.1% 
+ 14.9% 
+ 20.7% 
+ +7.3 
+ +5.1 
+ +0.4 
+
+ Parcae-1.3B 
+ – 
+ 8.8% 
+ – 
+ +13.3 
+ – 
+ 0.0 
+ 
+ 
+ 
+
+As ω \omega grows, guidance forcefully modifies a progressively larger fraction of model verdicts. For Ouro-1.4B, the overall share of changed answers rises monotonically from 3.8% at ω = 0.25 \omega=0.25 to 6.6% at ω = 0.5 \omega=0.5 and 9.0% at ω = 1.0 \omega=1.0 . Huginn-0125 exhibits a parallel progression across a wider dynamic range, changing 9.1% of answers at ω = 0.25 \omega=0.25 , 14.9% at ω = 0.5 \omega=0.5 , and 20.7% at ω = 1.0 \omega=1.0 . Parcae-1.3B similarly modifies 8.8% of verdicts at ω = 0.5 \omega=0.5 . Across all architectures, larger coefficients extend the update’s reach into decisions that sat much farther from the decision boundary in the unguided baseline. 
+ 
+
+However, analyzing the spatial distribution of these accuracy gains reveals why net performance consistently peaks at moderate strengths. At ω = 0.25 \omega=0.25 , accuracy gains are confined almost entirely to the least confident fifth, with negligible impact on remaining questions. At ω = 0.5 \omega=0.5 , guidance optimally improves this least confident fifth (+6.4 points for Ouro-1.4B, +7.3 points for Huginn) while gradually spreading gains into the second and third fifths. 
+ 
+
+Crucially, at ω = 1.0 \omega=1.0 , the accuracy within the least confident fifth actively recedes: Ouro-1.4B drops to +3.9 points, and Huginn drops to +5.1 points. Although ω = 1.0 \omega=1.0 successfully forces updates in more confident fifths, it severely overshoots the optimal decision boundary for the borderline alternatives in the least confident fifth, aggressively flipping previously corrected predictions back into errors. The aggregate score universally peaks between ω = 0.25 \omega=0.25 and ω = 1.0 \omega=1.0 because the marginal benefit of reaching more confident fifths is eventually eclipsed by the mounting overshoot penalties on close decisions. This strict spatial trade-off across question difficulty mathematically necessitates the adaptive gating mechanism of Eq.  (4) , which dynamically applies maximum guidance where margins are narrow and withholds it where predictions are settled. 
+ 
+ 
+ 
+ 
+
+ Appendix H Related Work 
+
+ Looped Transformer and recurrent computing. Reusing Transformer layers was originally proposed to increase effective network depth without a proportional increase in parameter count ( Dehghani et al., 2019 ). Recent paradigms have shifted the primary focus of recurrence toward continuous latent reasoning and test-time computation scaling ( Hao et al., 2025 ; Chen et al., 2025 ; Kang et al., 2026 ; Du et al., 2026 ). By iteratively applying shared parameters, models can implicitly unroll reasoning steps in the latent space to solve complex logical tasks and generalize to longer sequences ( Giannou et al., 2023 ; Yang et al., 2024 ; Fan et al., 2025 ; Saunshi et al., 2025 ; Zhu et al., 2025b ; Liu et al., 2026 ). Pre-trained architectures like Ouro ( Zhu et al., 2025a ), Huginn ( Geiping et al., 2025 ), and Parcae ( Prairie et al., 2026 ) explicitly embed this recurrent trajectory into the language modeling objective. Extracting maximal reasoning performance from these trajectories often involves intervening during training, such as supervising latent steps with reasoning traces ( Fan et al., 2026 ) and distributing reinforcement learning credit along the loop ( Williams et al., 2026 ), or optimizing loop counts for parallel refinement during inference ( Yang et al., 2026 ). LoopCD diverges from these structural modifications by capitalizing on the natural semantic divergence between early and final iterations of pre-trained loops, leveraging the trajectory to drive weak-to-strong extrapolation strictly at inference time. 
+ 
+
+ Weak-to-strong contrastive decoding. Contrastive decoding (CD) improves generation by extrapolating an expert model’s prediction away from a weaker reference, isolating and amplifying the expert’s advanced capabilities ( Li et al., 2023 ; O’Brien & Lewis, 2023 ). The core bottleneck of CD remains the acquisition of an appropriate weak reference. While context-aware decoding generates this reference by perturbing the input prompt ( Shi et al., 2023 ; Tang et al., 2026 ), DoLa ( Chuang et al., 2024 ) and Adaptive Layer-Wise CD ( Zhou et al., 2025 ) bypass external modifications by extracting reference logits from intermediate spatial layers within the same dense model. However, spatial layer contrast fails in recurrent architectures. As demonstrated in our analysis, internal layers within an uncompleted recurrent loop drift drastically and do not constitute valid predictive states. LoopCD therefore redefines the contrastive axis from spatial depth to temporal iterations of the identical parameter block. This temporal contrast guarantees that the weak reference represents a structurally valid, fully projected prediction that perfectly shares the vocabulary and feature space of the final state, eliminating the architectural mismatch inherent in multi-model or spatial-layer CD. 
+ 
+
+ Guidance in diffusion models. Guidance is a technique where a diffusion model’s output is slightly adjusted at inference time, and has become a critical component of modern image generation models. Classifier-free guidance constructs a guidance vector using the difference between a conditional and an unconditional model pass ( Ho & Salimans, 2022 ; Chen et al., 2022 ). Similarly, autoguidance uses the difference between a weak and a strong model, where the weak and strong model must share similar dynamics (in the sense that they make the same sorts of errors) ( Karras et al., 2024 ). Although generally applied to diffusion models, both CFG and autoguidance can be applied to autoregressive models over tokens ( Sanchez et al., 2023 ). LoopCD works similarly to autoguidance by using the difference between a strong (deep) and weak (shallow) model pass to guide the final output. 
+ 
+ 
+ 
+
+ 
+
+ 
+
+ 
+
+ 
+ 
+ 
+ 
+ 
+
+ Experimental support, please
+ view the build logs 
+ for errors. Generated by
+ 
+ 
+ L
+ A 
+ T
+ E 
+ 
+ xml 
+ 
+ .
+ 
+ 
+
+ 
+Instructions for reporting errors 
+ 
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+ support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+ methods listed below: 
+ 
+ 
+Click the "Report Issue" ( ) button, located in the page header. 
+ 
+ 
+ Tip: You can select the relevant text first, to include it in your report. 
+ 
+Our team has already identified the following issues . We appreciate your time reviewing and reporting rendering errors we
+ may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+ should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+ all. 
+ 
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion , and welcome developer contributions . 
+ 
+ 
+ 
+
+ 
+
+ 
+
+ We gratefully acknowledge support from our major funders ,
+ member institutions , ,
+ and all contributors.
+ 
+ 
+ About · 
+ Help · 
+ Contact · 
+ Subscribe · 
+ Copyright · 
+ Privacy · 
+ Accessibility · 
+ Operational Status (opens in new tab)

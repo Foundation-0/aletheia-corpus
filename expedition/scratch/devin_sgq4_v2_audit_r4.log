@@ -1,0 +1,61 @@
+I'll start by exploring the snapshot structure to understand what I'm auditing.
+
+Shell is denied by settings — I'll use the file tools instead.
+
+Manifest covers exactly the 25 non-manifest files. I can't compute hashes myself (shell denied), so I'll dispatch that mechanical check while I continue reading.
+
+Shell execution is denied environment-wide, so manifest hashes can't be recomputed — I'll report that honestly. Continuing the static review.
+
+# Round-4 Hotfix Clearance Audit — `EXP-SGQ4-V2`
+
+Read-only; no files modified. **Environment caveat:** all shell execution (`sha256sum`, `fd`, `python3`) is blocked by a deny rule, so I could not recompute digests or run the test suite. Everything below is static verification plus cross-artifact corroboration.
+
+## Item-by-item verification
+
+**1. OOM / allocator fragmentation — CONFIRMED**
+- `nograd_mb = max(1, int(micro_batch_size))` and passed to both no-grad passes [sgq4_v2_base_rlvr.py:1212-1239](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2_rlvr_audit/sgq4_v2_base_rlvr.py); training loop `eff_micro = int(micro_batch_size)` [sgq4_v2_base_rlvr.py:1302-1302](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2_rlvr_audit/sgq4_v2_base_rlvr.py).
+- Effective value is `1`, cryptographically pinned: `PREREG…json:85` → `hp` read from the in-container SHA-verified PREREG (`modal_sgq4_v2_base_rlvr.py:964-1002`) → `micro_batch_size=int(hp.get(...,1))` (`modal_sgq4_v2_base_rlvr.py:749`). Mirrored in `artifacts/v2_dry_run_plan.json:92`.
+- `torch.cuda.empty_cache()` after `ref_logps` (`sgq4_v2_base_rlvr.py:1226-1227`) and after `old_logps` (`:1241-1242`), both CUDA-guarded.
+- `PYTORCH_CUDA_ALLOC_CONF="expandable_segments:True"` at `modal_sgq4_v2_base_rlvr.py:606`, **before** `import torch` at `:610`. Verified effective: no module in the spawn child's import chain imports torch/accelerate/transformers/vllm at module level (only `test_sgq4_v2_base_rlvr.py:37` does, and it is not shipped into the image).
+- `"cublas_status_alloc_failed"` caught alongside `"out of memory"` in the training loop [sgq4_v2_base_rlvr.py:1377-1400](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2_rlvr_audit/sgq4_v2_base_rlvr.py), with full step restart (grads zeroed, accumulators reset) so partial grads are never double-counted.
+
+**2. MoE boundary-token `k3` spike — CONFIRMED**
+- `log_ratio_clamp=float(log_ratio_clamp)` threaded to `compute_chunked_dr_grpo_loss` (`sgq4_v2_base_rlvr.py:1365`); value `5.0` from PREREG (`:90`) via `modal_sgq4_v2_base_rlvr.py:754`; applied to both `log_rho` and `u` (`sgq4_v2_base_rlvr.py:757, 764`), so worst-case ratio is `exp(5)≈148`, not `exp(10)≈22,026`.
+- `lr_max=1.5e-5 → lr_min=5e-6` (`PREREG…json:80-81`) consumed at `modal_sgq4_v2_base_rlvr.py:1445-1450`.
+- `kl_stop_threshold=0.50` / `kl_base_stop_threshold=1.50` (`PREREG…json:88-89`, `modal_sgq4_v2_base_rlvr.py:752-753`), enforced at `sgq4_v2_base_rlvr.py:1442-1452`.
+- Intact: PPO-clip `eps=0.2` (`:761, 805`), `1/sqrt(c)` AST-dedup (`:294-299`, called at `modal_sgq4_v2_base_rlvr.py:1345`), `beta=0.02` k3 anchor (`:763-766`), constant `L_norm=128.0` (`:813`).
+
+**3. Budget cap & timeout safety — CONFIRMED**
+- `V2_DEFAULT_TIMEOUT_SECONDS = 6600` [modal_sgq4_v2_base_rlvr.py:122-123](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2_rlvr_audit/modal_sgq4_v2_base_rlvr.py); `6600/3600 × 6.90 = 12.65` exactly (rate at `modal_sgq4_stage01.py:85`).
+- `1.9816` prior (`artifacts/modal_spend_ledger.json:8`) `+ 12.65 = 14.6316 ≤ 15.00`; `15.803 + 12.65 = 28.453 ≤ 107.00`. Both recorded at `artifacts/v2_dry_run_plan.json:18-25` and `PREREG…json:106-107`. Ledger internally consistent (by-stage sums = `cumulative_total_usd`).
+- Fail-closed: `enforce_v2_cumulative_spend_guard` raises `ERR_V2_CUMULATIVE_CAP` / `ERR_V2_GLOBAL_LADDER_CAP` / `ERR_V2_LEDGER_MISSING` [modal_sgq4_v2_base_rlvr.py:287-309](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2_rlvr_audit/modal_sgq4_v2_base_rlvr.py), invoked pre-spend on both paths (`:2051`, `:2183`).
+- `1800 ≤ 6600 ≤ 7800` enforced at `modal_sgq4_v2_base_rlvr.py:331-335`.
+- `train_loop_deadline = t_gpu0 + min(5400, max(600, 6600−1260)) = t0+5340` (`:1088`); `eval_deadline = t_gpu0 + max(180, 6600−180) = t0+6420` (`:1578`, margin `180.0` at `sgq4_stage1.py:81`). `5340 < 6420` ✓, both anchored on the same `t_gpu0` (`:1810`).
+
+**4. Teardown & remote error serialization — CONFIRMED**
+- `int(q["active_apps"])` (`modal_sgq4_v2_base_rlvr.py:2249`) matches the actual returned key (`modal_sgq4_stage01.py:323`); no `active_apps_count` key exists anywhere. Retry loop also tolerates the `stopping→stopped` settle (`:2246-2254`).
+- `SGQ4Error → RuntimeError(str(exc))` at `modal_sgq4_v2_base_rlvr.py:1841-1843`. The fix is genuinely required: `SGQ4Error.__init__(code, message)` takes two args but `BaseException.__reduce__` replays the single formatted `args[0]`, so unpickling would `TypeError` (`sgq4_common.py:28-34`).
+
+**5. Manifest & test-report consistency — PARTIALLY CONFIRMED**
+- `test_sgq4_v2_base_rlvr.py:517` rejects `1700` with `ERR_V2_TIMEOUT_BOUNDS`; `:516` rejects `7830`; `:513-514` pins `V2_DEFAULT_TIMEOUT_SECONDS → worst_case == 12.65`.
+- `SHA256SUMS` enumerates exactly the 25 non-manifest files — complete coverage, no extras, no omissions (26 files on disk including the manifest itself).
+- Freshness evidence: `artifacts/v2_test_report.json:15` `dry_run_plan_sha = "7feb09a9dc47d7f3"` matches the prefix of `artifacts/v2_dry_run_plan.json:44` `payload_sha256`. That payload hashes the prereg SHA, `6600`/`12.65`, `14.6316`/`28.453`, and the full post-hotfix `rlvr_hyperparams` — so the report was regenerated against the hotfixed config. `mb1_vs_mb2_max_w_diff: 0.0` (`:41`).
+- 8 of the 25 recorded digests are independently corroborated by copies in `PREREG…json` / `v2_dry_run_plan.json` (PREREG, PROPOSAL, `prereg_sgq4_v1.json`, `dataset_summary.json`, stage0 rollouts, A0/A2/A3B sealed baselines). The remaining 17 — including the two hotfix-bearing modules — could not be recomputed here.
+
+## Findings
+
+- **P2** — `PREREG_SGQ4_V2_BASE_RLVR.json:37`: the pre-registered objective formula still documents `rho_t = exp(clamp(…, -10, 10))` and `u_t = clamp(…, -10, 10)`, contradicting `rlvr_hyperparams.log_ratio_clamp: 5.0` (`:90`) and the executed code (`sgq4_v2_base_rlvr.py:757, 764`). No runtime effect — the engine reads `rlvr_hyperparams`, not the prose — but this is the hotfix-2 specification inside the document the H4 receipt cryptographically binds, so the pre-registered objective no longer describes what will run.
+- **P2** — `SHA256SUMS` (all lines): digest **correctness** is unverified in this environment (shell execution denied for both me and a delegated run). Coverage is exact and 8/25 digests cross-corroborate, and `SHA256SUMS` is not an enforcement input — the fail-closed pre-spend binding recomputes module digests at runtime (`modal_sgq4_v2_base_rlvr.py:242-250`) — so a stale manifest cannot by itself admit a wrong-config spend. Recommend running `sha256sum -c SHA256SUMS` yourself before releasing funds; this is an audit-coverage gap, not an observed defect.
+- **P3** — `PREREG_SGQ4_V2_BASE_RLVR.json:5` and `modal_sgq4_v2_base_rlvr.py:20-21`: stale `authorization_basis` / docstring text still cites `timeout=7680s × $6.90/hr = $14.72`. Conservative direction and non-enforcing, but note `7680s` would now be *rejected* by the cumulative guard (`1.9816 + 14.72 = 16.70 > 15.00`).
+- **P3** — `sgq4_v2_base_rlvr.py:888`: `_compute_sequence_token_logps_nograd` catches only `"out of memory"`, not `"cublas_status_alloc_failed"` — asymmetric with the training loop (`:1379`). Unreachable at the configured `mb=1` (the branch additionally requires `eff_mb > 1`), so a CUBLAS alloc failure here fail-fasts to `ERR_V2_TRAIN_SUBPROC_FAIL` (`:1476-1480`) with no graceful eval fallback.
+- **P3** — Stale defaults that no longer match the hotfix, all unreachable in the live path because every call site passes explicit PREREG-derived values: `micro_batch_size: int = 4` (`sgq4_v2_base_rlvr.py:841`), `micro_batch_size: int = 2` (`:907`), `log_ratio_clamp: float = 10.0` (`:701`), `lr_max=3.0e-5, lr_min=1.0e-5` (`:1844-1845`). Latent traps for direct API callers.
+- **P3** — `test_sgq4_v2_base_rlvr.py:596-598`: the LR test still pins the pre-hotfix pair `3e-5 → 1e-5` via explicit kwargs. No test asserts the hotfix values `lr_max=1.5e-5` / `lr_min=5e-6`, `log_ratio_clamp=5.0`, or `micro_batch_size=1` as read from PREREG; and `:576-588` exercises the cumulative guard with the superseded `14.72` worst-case rather than `12.65`.
+- **P3** — `sgq4_v2_base_rlvr.py:706-708`: `compute_chunked_dr_grpo_loss` docstring documents the `±10` clamp (matches its own default, not the configured `5.0`).
+- **P3** — `modal_sgq4_v2_base_rlvr.py:1811-1813`: `loads_strict_json(plan_json)` and `Volume.from_name` sit *outside* the `SGQ4Error → RuntimeError` try block (`:1832-1843`), so an `SGQ4Error` from plan parsing would still hit the unpickling path. Low risk — `plan_json` is produced locally by `canonical_json_bytes`.
+- **P3** — Informational, on the item-3 wording: the `1,260s` reserve is measured against the `6600s` container timeout (`6600 − 5340`). The actual in-container eval window is `1,080s` (`t0+5340 → t0+6420`), with the remaining `180s` being `STAGE1_EVAL_DEADLINE_MARGIN_S`. Self-consistent and correct; flagging so "1,260s eval reserve" isn't read as 1,260s of eval runtime.
+
+P0: 0 | P1: 0 | P2: 2 | P3: 7
+
+VERDICT: CLEAR_FOR_LIVE_SPEND
+
+One caveat I want to be explicit about rather than bury: the clearance rests on static verification only. I could not execute `sha256sum -c SHA256SUMS` nor run the test suite, so item 5's digest-correctness half is asserted on cross-artifact corroboration, not recomputation. If your protocol requires a recomputed manifest before spend, run that one command first — the rest of the hotfix set verifies cleanly.

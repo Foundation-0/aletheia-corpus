@@ -1,0 +1,223 @@
+diff --git i/engine/core/manifest/checks.py w/engine/core/manifest/checks.py
+index 63d6eb5..c986865 100644
+--- i/engine/core/manifest/checks.py
++++ w/engine/core/manifest/checks.py
+@@ -197,12 +197,12 @@ def _modules(tree: Tree, parsed: Mapping[str, ast.Module], framework: FrameworkM
+         uid = tree.owner.get(module)
+         subject = uid or module
+         for node in mod.body:
+-            target, value = _assignment(node)
+-            if target is not None and value is not None and not target.startswith("__") and _mutable(value):
+-                errors.append(diag(COMPONENT, "rules", f"{module}: module-level {target!r} is mutable", subject=subject,
+-                                   code="manifest.mutable_global",
+-                                   hint="keep it on the instance, or in a state unit if it must survive a reload; "
+-                                        "constants can be tuples, frozensets or MappingProxyType"))
++            for target, value, always_mutable in _assignments(node):
++                if not target.startswith("__") and (always_mutable or (value is not None and _mutable(value))):
++                    errors.append(diag(COMPONENT, "rules", f"{module}: module-level {target!r} is mutable", subject=subject,
++                                       code="manifest.mutable_global",
++                                       hint="keep it on the instance, or in a state unit if it must survive a reload; "
++                                            "constants can be tuples, frozensets or MappingProxyType"))
+         for node in ast.walk(mod):
+             if isinstance(node, ast.Global):
+                 errors.append(diag(COMPONENT, "rules", f"{module}: 'global {', '.join(node.names)}'",
+@@ -214,17 +214,57 @@ def _modules(tree: Tree, parsed: Mapping[str, ast.Module], framework: FrameworkM
+                                hint="only units with capabilities.captures_graph record graphs"))
+ 
+ 
+-def _assignment(node: ast.stmt) -> tuple[str | None, ast.expr | None]:
+-    if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+-        return node.targets[0].id, node.value
+-    if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+-        return node.target.id, node.value
+-    return None, None
++def _assignments(node: ast.stmt) -> list[tuple[str, ast.expr | None, bool]]:
++    if isinstance(node, ast.Assign):
++        out: list[tuple[str, ast.expr | None, bool]] = []
++        for target in node.targets:
++            out.extend(_unpack_target(target, node.value))
++        return out
++    if isinstance(node, ast.AnnAssign):
++        return _unpack_target(node.target, node.value)
++    return []
++
++
++def _target_names(target: ast.expr) -> list[str]:
++    if isinstance(target, ast.Name):
++        return [target.id]
++    if isinstance(target, ast.Starred):
++        return _target_names(target.value)
++    if isinstance(target, ast.Tuple | ast.List):
++        names: list[str] = []
++        for elt in target.elts:
++            names.extend(_target_names(elt))
++        return names
++    return []
++
++
++def _unpack_target(target: ast.expr, value: ast.expr | None) -> list[tuple[str, ast.expr | None, bool]]:
++    if isinstance(target, ast.Name):
++        return [(target.id, value, False)]
++    if isinstance(target, ast.Starred):
++        return [(name, None, True) for name in _target_names(target.value)]
++    if isinstance(target, ast.Tuple | ast.List):
++        if isinstance(value, ast.Tuple | ast.List) and len(target.elts) == len(value.elts) \
++                and not any(isinstance(e, ast.Starred) for e in (*target.elts, *value.elts)):
++            out: list[tuple[str, ast.expr | None, bool]] = []
++            for sub_t, sub_v in zip(target.elts, value.elts):
++                out.extend(_unpack_target(sub_t, sub_v))
++            return out
++        out = []
++        for sub_t in target.elts:
++            if isinstance(sub_t, ast.Starred):
++                out.extend((name, None, True) for name in _target_names(sub_t.value))
++            else:
++                out.extend(_unpack_target(sub_t, value))
++        return out
++    return []
+ 
+ 
+ def _mutable(value: ast.expr) -> bool:
+     if isinstance(value, ast.List | ast.Dict | ast.Set | ast.ListComp | ast.DictComp | ast.SetComp):
+         return True
++    if isinstance(value, ast.Starred | ast.NamedExpr):
++        return _mutable(value.value)
+     if isinstance(value, ast.Call):
+         func = value.func
+         name = func.id if isinstance(func, ast.Name) else func.attr if isinstance(func, ast.Attribute) else ""
+@@ -232,16 +272,78 @@ def _mutable(value: ast.expr) -> bool:
+     return False
+ 
+ 
+-def _calls_graph(mod: ast.Module) -> bool:
+-    for node in ast.walk(mod):
+-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "graph":
+-            owner = node.func.value
+-            if (isinstance(owner, ast.Attribute) and owner.attr == "platform") or \
+-                    (isinstance(owner, ast.Name) and owner.id == "platform"):
++def _is_platform(expr: ast.expr, plat_names: set[str]) -> bool:
++    if isinstance(expr, ast.NamedExpr):
++        return _is_platform(expr.value, plat_names)
++    return (isinstance(expr, ast.Name) and (expr.id == "platform" or expr.id in plat_names)) or \
++        (isinstance(expr, ast.Attribute) and expr.attr == "platform")
++
++
++def _is_graph_fn(expr: ast.expr, plat_names: set[str], graph_names: set[str]) -> bool:
++    if isinstance(expr, ast.NamedExpr):
++        return _is_graph_fn(expr.value, plat_names, graph_names)
++    if isinstance(expr, ast.Name) and expr.id in graph_names:
++        return True
++    if isinstance(expr, ast.Attribute) and expr.attr == "graph" and _is_platform(expr.value, plat_names):
++        return True
++    return isinstance(expr, ast.Call) and isinstance(expr.func, ast.Name) and expr.func.id == "getattr" \
++        and len(expr.args) == 2 and _is_platform(expr.args[0], plat_names) \
++        and isinstance(expr.args[1], ast.Constant) and expr.args[1].value == "graph"
++
++
++def _walk_scope_nodes(root: ast.AST) -> list[ast.AST]:
++    """All AST nodes in the current scope without crossing into nested def/class bodies."""
++    out: list[ast.AST] = []
++    stack: list[ast.AST] = list(ast.iter_child_nodes(root))
++    while stack:
++        cur = stack.pop()
++        out.append(cur)
++        if not isinstance(cur, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
++            stack.extend(ast.iter_child_nodes(cur))
++    return out
++
++
++def _scope_calls_graph(scope: ast.AST, outer_plat: set[str], outer_graph: set[str]) -> bool:
++    plat_names = set(outer_plat)
++    graph_names = set(outer_graph)
++    nodes = _walk_scope_nodes(scope)
++    bindings: list[tuple[str, ast.expr]] = []
++    for node in nodes:
++        if isinstance(node, ast.Assign):
++            for target in node.targets:
++                for name, val, _ in _unpack_target(target, node.value):
++                    if val is not None:
++                        bindings.append((name, val))
++        elif isinstance(node, ast.AnnAssign) and node.value is not None:
++            for name, val, _ in _unpack_target(node.target, node.value):
++                if val is not None:
++                    bindings.append((name, val))
++        elif isinstance(node, ast.NamedExpr):
++            bindings.append((node.target.id, node.value))
++    changed = True
++    while changed:
++        changed = False
++        for name, val in bindings:
++            if _is_platform(val, plat_names) and name not in plat_names:
++                plat_names.add(name)
++                changed = True
++            if _is_graph_fn(val, plat_names, graph_names) and name not in graph_names:
++                graph_names.add(name)
++                changed = True
++    for node in nodes:
++        if isinstance(node, ast.Call) and _is_graph_fn(node.func, plat_names, graph_names):
++            return True
++    for node in nodes:
++        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
++            if _scope_calls_graph(node, plat_names, graph_names):
+                 return True
+     return False
+ 
+ 
++def _calls_graph(mod: ast.Module) -> bool:
++    return _scope_calls_graph(mod, set(), set())
++
++
+ def _natives(tree: Tree, errors: list[Diagnostic], warnings: list[Diagnostic]) -> None:
+     for uid, s in sorted(tree.units.items()):
+         declared = set(s.manifest.capabilities.native_extensions)
+diff --git i/tests/units/core/test_manifest.py w/tests/units/core/test_manifest.py
+index 30ee475..18009c6 100644
+--- i/tests/units/core/test_manifest.py
++++ w/tests/units/core/test_manifest.py
+@@ -82,11 +82,30 @@ CASES: list[tuple[str, dict[str, str], str]] = [
+     ("imports another unit's code", change(**{"pkg/b/unit.py": "from pkg.a.unit import Unit as A\n" + USER}),
+      "manifest.cross_unit_import"),
+     ("module-level mutable", change(**{"pkg/b/unit.py": "CACHE = {}\n" + USER}), "manifest.mutable_global"),
++    ("module-level mutable via tuple unpack", change(**{"pkg/lib.py": "A, B = [], 1\n"}), "manifest.mutable_global"),
++    ("module-level mutable via walrus", change(**{"pkg/lib.py": "STATE = (x := [])\n"}), "manifest.mutable_global"),
++    ("module-level mutable chained", change(**{"pkg/lib.py": "A = B = set()\n"}), "manifest.mutable_global"),
++    ("module-level mutable starred unpack", change(**{"pkg/lib.py": "HEAD, *TAIL = (1, 2)\n"}), "manifest.mutable_global"),
+     ("module-level mutable in a library", change(**{"pkg/lib.py": "seen = list()\n"}), "manifest.mutable_global"),
+     ("global statement", change(**{"pkg/lib.py": "N = 0\ndef bump():\n    global N\n    N += 1\n"}),
+      "manifest.mutable_global"),
+     ("graph outside a plan unit", change(**{"pkg/b/unit.py": USER + "        ctx.platform.graph()\n"}),
+      "manifest.graph_outside_plan"),
++    ("graph outside a plan unit via method alias",
++     change(**{"pkg/b/unit.py": USER + "        g = ctx.platform.graph\n        g()\n"}),
++     "manifest.graph_outside_plan"),
++    ("graph outside a plan unit via platform alias",
++     change(**{"pkg/b/unit.py": USER + "        p = ctx.platform\n        p.graph()\n"}),
++     "manifest.graph_outside_plan"),
++    ("graph outside a plan unit via chained alias",
++     change(**{"pkg/b/unit.py": USER + "        p = ctx.platform\n        g = p.graph\n        g2 = g\n        g2()\n"}),
++     "manifest.graph_outside_plan"),
++    ("graph outside a plan unit via getattr",
++     change(**{"pkg/b/unit.py": USER + "        getattr(ctx.platform, 'graph')()\n"}),
++     "manifest.graph_outside_plan"),
++    ("graph outside a plan unit via walrus",
++     change(**{"pkg/b/unit.py": USER + "        (g := ctx.platform.graph)()\n"}),
++     "manifest.graph_outside_plan"),
+     ("undeclared native extension", change(**{"pkg/b/_ext.so": "binary"}), "manifest.undeclared_native"),
+     ("code peeks at an undeclared key", change(**{"pkg/b/unit.py": USER + "        config.peek('unknown.value')\n"}),
+      "manifest.read_not_declared"),
+@@ -138,3 +157,15 @@ def test_code_that_does_not_parse_is_reported_with_its_line_and_checked_no_furth
+                                                      ("manifest.syntax_error", "pkg.lib")]
+     assert "pkg/b/unit.py, line 3" in errors[0].reason and "pkg/lib.py, line 1" in errors[1].reason
+     assert warnings == []
++
++
++def test_immutable_tuple_constants_and_unrelated_local_calls_pass(tmp_path: Path) -> None:
++    lib = (
++        "from types import MappingProxyType\n"
++        "CONST = (1, ('a', 2))\n"
++        "FROZEN = frozenset([1, 2])\n"
++        "PROXY = MappingProxyType({'k': 1})\n"
++        "A, B = 1, (2, 3)\n"
++    )
++    unit = USER + "        g = lambda: 1\n        g()\n"
++    assert check(tmp_path, change(**{"pkg/lib.py": lib, "pkg/b/unit.py": unit})) == (set(), set())

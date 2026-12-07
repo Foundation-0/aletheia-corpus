@@ -1,0 +1,23 @@
+Work strictly as ONE agent; NEVER invoke workflow/subagent tools and NEVER run `git push` or `gh` write commands.
+Fix ALL cross-model review findings on 3 `Foundation-0/aletheia` PR branches locally inside `$HOME/.cache/pr-fixes/`:
+- `$HOME/.cache/pr-fixes/aletheia-140` (PR #140)
+- `$HOME/.cache/pr-fixes/aletheia-141` (PR #141)
+- `$HOME/.cache/pr-fixes/aletheia-142` (PR #142)
+
+For each PR, clone `https://github.com/Foundation-0/aletheia.git`, check out the PR branch (`gh pr checkout <N>`), fix EVERY finding listed below (read the full exact finding text from `$HOME/Projects/expedition/scratch/reviews/Foundation-0_aletheia_pr<N>.json` first!), add targeted regression/R5 must-fail tests for each finding, run `python3 -I -B`, `python3 -I -O -B`, and `python3 -I -B -W error` across the full relevant test suite (`0` `.pyc`/`__pycache__`/`.lake/` left behind), verify `audit-check` cleanliness, and commit cleanly with `git commit -s`.
+
+### PR #140 (`Foundation-0_aletheia_pr140.json`):
+1. CRITICAL: Make `gate_m1_live` explicitly generate & run a temporary `#print axioms <thm>` harness (or verify every declared theorem has a printed axiom line in the output) rather than trusting the audited file to emit its own `#print axioms`! Add a negative test where a Lean file omits `#print axioms` and verify `gate_m1_live` fails closed or catches all axioms.
+2. HIGH: Fix `_scan_forbidden_tokens` so dot-merged / qualified tokens like `_root_.sorryAx`, `_root_.Lean.ofReduceBool`, `_root_.Lean.trustCompiler`, and suffix segments match cleanly (check both full token AND `.split(".")[-1]` / qualified suffixes). Add R5 negative tests for `_root_.sorryAx` and `_root_.Lean.ofReduceBool`.
+3. MEDIUM: Fix `check_comparator_manifest` challenge-import closure so it follows ALL transitive local imports present under `lean_dir` (not only imports whose first component matches `solution_root`). Add a negative test with a cross-root local import.
+4. LOW: In `_check_entry_m2`, recursively flatten/conjunct-split `∧` in hypotheses as well as conclusions so `theorem t (h : P ∧ Q) : Q ∧ P` is caught as a tautology/copy! Add a negative test for it.
+
+### PR #141 (`Foundation-0_aletheia_pr141.json`):
+1. HIGH: Fix `tests/test_psd_cert_r5.py` `R5-26` (`gap==0`) must-fail test so the encoded stream genuinely achieves `gap == 0` (verify exact `Fraction` arithmetic in test!) and fix the stale comment in the `tight_toks` boundary test to state the true exact `upper` and `gap` values.
+2. MEDIUM: Bound `bits` strictly in `aletheia/psd_cert.py` (`verify_cholesky_dd_block`, e.g. `0 <= bits <= 1024`) to prevent memory/shift DoS (`zi << (2*bits)`), validate every row length in `verify_diag_dom_int` and `verify_bareiss_psd_int` BEFORE indexing `mat[j][i]` (returning structured refusal instead of `IndexError` on ragged rows!), and format `FAIL_NONPOS_GAP` safely without triggering Python's 4300-digit int-to-str `ValueError` (e.g., report bit lengths if `> 1000` digits). Add R5 negative tests for oversized `bits`, ragged matrix rows, and huge-digit non-positive gap.
+
+### PR #142 (`Foundation-0_aletheia_pr142.json`):
+1. MEDIUM: Fix `evaluate_atlas_retraction_gate` fail-open composition gap: cross-validate that `set(status_map.keys())` covers all atlas nodes (reject empty/partial/unknown `status_map` nodes fail-closed!) AND enforce `is_biconnected` cleanly (or expose an explicit boolean parameter/mode with `require_biconnected=True` default so the biconnected atlas gate genuinely enforces biconnectivity!).
+2. LOW: Add missing must-fail & parity tests for dependency cycles in `propagate_retractions`, alias self-loop idempotence, `UNKNOWN_NODE_IN_DEPS`, empty/partial `status_map`, and independent brute-force/Tarjan vs articulation-cut parity for `bcc_count` in the BFS oracle!
+
+When all 3 local branches are fixed, tested (`3x -I` PASS), and committed (`git commit -s`), write a concise <=20 line receipt to `$HOME/Projects/expedition/scratch/PR_FIXES_ALETHEIA_READY.md` with branch names, new HEAD SHAs, and test counts.

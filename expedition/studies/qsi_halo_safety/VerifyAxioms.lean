@@ -1,0 +1,10 @@
+import QuorumQuenchingSafety
+
+#print axioms QuorumQuenchingSafety.T1_single_agent_blindness_quorum_lock
+#print axioms QuorumQuenchingSafety.T1_halo_n32_witness
+#print axioms QuorumQuenchingSafety.T2_uniform_contraction_envelope
+#print axioms QuorumQuenchingSafety.T2_enzymatic_qsi_eliminates_hysteresis
+#print axioms QuorumQuenchingSafety.T3_zero_benign_solo_tax
+#print axioms QuorumQuenchingSafety.T4_decoupled_center2_non_capture
+#print axioms QuorumQuenchingSafety.T5_zone_partition_spectral_barrier
+#print axioms QuorumQuenchingSafety.T5_halo_n32_m8_airlock_witness

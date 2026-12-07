@@ -1,0 +1,2169 @@
+diff --git a/studies/expedition-magnitude-autotune-bridge/MAGNITUDE_AUTOTUNE_AUDIT_REPORT.md b/studies/expedition-magnitude-autotune-bridge/MAGNITUDE_AUTOTUNE_AUDIT_REPORT.md
+new file mode 100644
+index 0000000..a4e9399
+--- /dev/null
++++ b/studies/expedition-magnitude-autotune-bridge/MAGNITUDE_AUTOTUNE_AUDIT_REPORT.md
+@@ -0,0 +1,104 @@
++# Wave 2 Round 7 Arm R7-1 (`AUDIT-068R`): Deep Technical & Trust-Boundary Audit of `magnitudedev/magnitude`
++
++- **Audit Target (Strictly Read-Only, `0` external writes):** `magnitudedev/magnitude` @ `d89dfffcbb2f27251e99163934c04770b453339c` (`2026-11-21`, `Merge pull request #259 from magnitudedev/cli-only-install`)
++- **Cross-Pollination Targets:** `Moissanite-Labs/warp-drive` (PR `#15` / `#13` / `#12`), `Moissanite-Labs/siliquant#24`, `[REDACTED_SECRET:private_org_ref]#4`
++- **Novelty Classification:** **`N1`** (engineering synthesis, exact pure-$\mathbb{Q}$ transfer of existing Ville supermartingale & IEEE `RoundingCells::width` admission rules, and formal trust-boundary bridge; zero unverified `N2` claims)
++- **Local Executable Artifacts:**
++  - Study Overview & Quickstart: [README.md](./README.md)
++  - Oracle & Cross-Pollination Bridge: [magnitude_autotune_bridge_audit.py](./magnitude_autotune_bridge_audit.py)
++  - Adversarial R5 Test Suite: [test_magnitude_bridge_r5.py](./test_magnitude_bridge_r5.py)
++  - Zero-Float Canonical Certificate: [magnitude_bridge_certificate.json](./magnitude_bridge_certificate.json)
++
++---
++
++## 1. Law-4 Prior-Art Quarantine (`N0`)
++
++All upstream components belong strictly to their respective authors and are quarantined as `N0`:
++
++| ID | Prior Art Component | Upstream Source / Citation |
++|---|---|---|
++| `R7-1-N0-01` | Anytime-valid uniform-Beta mixture paired sign test (Ville's inequality) | `magnitudedev/magnitude` `inference/seismic/measure/src/statistics.rs:27-53, 105-116` (classical Ville 1939 / Robbins 1970 mixture martingale) |
++| `R7-1-N0-02` | Paired round randomization (`xorshift64*`), sustained-clock GPU governor raising, out-of-process `InferenceWorker` measurement isolation | `magnitudedev/magnitude` `inference/seismic/measure/src/{statistics.rs:277-306, clock.rs:1-74}`, `inference/service/server/src/assessment/measurement.rs:1-27` |
++| `R7-1-N0-03` | IEEE-754 `RoundingCells::width` (`0.5 * below + 0.5 * above`), RMS comparison & `GoverningStep` admission framework | `magnitudedev/magnitude` `inference/seismic/lang/src/lattice.rs:448-462`, `inference/seismic/runtime/src/native/{comparison.rs:14-80, admission.rs:47-188}` |
++| `R7-1-N0-04` | Typed multi-bank hybrid state (`ConvWindow`, `DeltaState`, `DeltaTape`, `SsmState`, `SsmTape`, `ZERO_SEED_BANK = 0`) & exact `(tokens, coordinates, conditioning)` prefix cache | `magnitudedev/magnitude` `inference/engine/state/src/{bank.rs, domain.rs, lib.rs}`, `inference/engine/scheduler/src/prefix_cache.rs` |
++| `R7-1-N0-05` | Stage 1–4 runtime flag pinning, 4-layer SHA-256 `CheckpointFingerprint`, `BankFlushReceipt`, loopback/auth hardening | `Moissanite-Labs/warp-drive` (`#12`, `#13`, `#15`) |
++| `R7-1-N0-06` | Behavioral Hessian certified outlier-split $E_8^{\mathrm{Had}}$ & Leech24 fixed-rate quantization (`+5.48 dB` heavy-tail gain, `+1.22..+3.97 dB` 2.0 bpw gain) | `Moissanite-Labs/siliquant#24` |
++| `R7-1-N0-07` | Bounded optimization ratchet & held-out outside-anchor Goodhart defense | `[REDACTED_SECRET:private_org_ref]#4` & Aletheia Portal-Archive |
++
++---
++
++## 2. Law-2 Steelman: Genuine Engineering Strengths in `magnitudedev/magnitude`
++
++Before cataloging defects, four concrete engineering patterns in `magnitudedev/magnitude` are genuinely high-quality and directly valuable to `Moissanite-Labs`:
++
++1. **Distribution-Free Anytime-Valid Paired Sign Testing (`inference/seismic/measure/src/statistics.rs:27-53, 105-116`; `inference/seismic/runtime/src/native/sampling.rs:1-75`):**
++   - Evaluates paired in-session ratios $d_r = \sum_p w_p I_p (c_{p,r}/i_{p,r} - 1)$ under sustained device clock (`clock.rs:1-74`) and randomized AB/BA order (`Shuffle`, `statistics.rs:277-306`), using the exact uniform-Beta mixture supermartingale $M_n(s) = \frac{1}{(n+1)\binom{n}{s}}\sum_{j=0}^{s}\binom{n+1}{j}$ which resolves unanimously in $n=7$ rounds at one-sided $\alpha=0.05$ ($M_7(7) = 255/8 \ge 20 > 127/7 = M_6(6)$).
++2. **Typed Hybrid Multi-Bank State Geometry (`inference/engine/state/src/{bank.rs, domain.rs, lib.rs}`):**
++   - Explicitly separates attention history (`HistoryDomainKind::{Token, Window, Block, Shared}`) from recurrent banks (`ConvWindow`, `DeltaState`, `DeltaTape`, `SsmState`, `SsmTape`) with an immutable `ZERO_SEED_BANK = 0` (`state/src/lib.rs:1019`) supporting Qwen3.5 (Gated DeltaNet), Nemotron-H (Mamba-2), LFM2, DeepSeek41, GLM5Next, Gemma4, and Llama.
++3. **Existing Cryptographic & Memory-Safety Primitives:**
++   - Constant-time XOR-fold Bearer verification (`inference/service/api/src/lib.rs:407-427`),
++   - Strict package path & SHA-256 verification (`inference/service/models/src/validation.rs:84-203`) and content-addressed skeleton GGUF verification (`inference/engine/artifacts/src/gguf.rs:259-296`),
++   - `seismic_io::Store` already implements `Privacy::Owner` (`0700`/`0600` + `O_NOFOLLOW`, `inference/seismic/io/src/store.rs:203-220`),
++   - Explicit W^X sealing & `aarch64` icache invalidation (`CoherentCode`, `inference/seismic/backends/cpu/src/command.rs:21-96`).
++
++---
++
++## 3. Verbatim Findings Matrix (`MAG-01` .. `MAG-08`)
++
++Every finding below is pinned to verbatim `file:line` anchors at commit `d89dfffcbb2f27251e99163934c04770b453339c` (`19/19` anchors live-verified in `AUDIT-068R`) and reproduced in exact zero-float rational arithmetic matching Rust `RoundingCells::width` (`inference/seismic/lang/src/lattice.rs:448-462`) by [magnitude_autotune_bridge_audit.py](./magnitude_autotune_bridge_audit.py):
++
++| ID | Severity | Subsystem | Verbatim `file:line` Anchors | Finding & Exact Zero-Float Proof |
++|---|---|---|---|---|
++| **`MAG-01`** | **HIGH** | Kernel Autotuning Numerical Admission | `inference/seismic/runtime/src/native/comparison.rs:61, 146-166, 203-224, 271, 508-512`; `inference/seismic/lang/src/lattice.rs:448-462`; `inference/seismic/runtime/src/native/admission.rs:155-188`; `inference/engine/executor/src/native/tuning/precision.rs:31` (`STANDARD_ALPHA = 8.0`) | **RMS-Only Gate Blind to Localized $L_\infty$ Spikes & Heavy-Tail Outlier Masking.** `comparison.rs:61` records `maximum_absolute_error`, yet `admission.rs:155-188` never checks it. Under exact Rust `RoundingCells::width` + `Enumerated::containing` (round-to-nearest-even into the governing dtype's finite cells, returning `None`/zero step power at or beyond `max_finite + ulp_max/2`, `(3/4) * ULP` at normal powers of two $2^e, e > e_{\min}$, and full `ULP` elsewhere including `max_finite` per `lattice.rs:458-461` & `comparison.rs:508-512`): **(a) Localized spike:** On $N=4096$ BF16 values at $3/2$ ($w_{\text{BF16}}(3/2) = 1/128$), corrupting 1 element by $+147$ rounding cells ($+147/128 = +76.5625\%$) gives exact $\text{ratio}^2 = 64827/1024 < 64 = 8^2$ — **ADMITTED**. **(b) Heavy-tail masking:** With 1 non-power-of-two outlier at $6144$ ($w_{\text{BF16}}(6144) = 32$) and $4095$ normal channels at $1$ ($w_{\text{BF16}}(1) = 3/512$), **zeroing all 4,095 normal channels completely** yields exact $\text{ratio}^2 = 12881756160 / 268472311 \approx 47.9817 < 64$ — **ADMITTED** by Magnitude's actual Rust formula (while `hardened_dual_norm_admission` rejects with exact bulk $\text{ratio}^2 = 1048576 / 3$). |
++| **`MAG-02`** | **HIGH** | Recurrent / Accumulator State Precision | `inference/seismic/runtime/src/native/admission.rs:60-68, 140, 196, 385-396`; `inference/engine/state/src/bank.rs:27-45`; `inference/engine/executor/src/native/tuning/precision.rs:59-68` | **`GOVERNING_STEP = GoverningStep::Activation` Relaxes `f32` Recurrent States by $65{,}536\times$.** `admission.rs:60-68` hardcodes `GoverningStep::Activation` (`activation.unwrap_or(stored)`), judging `F32` recurrent tensors (`DeltaState`, `SsmState`) against `BF16` rounding cells ($w_{\text{BF16}}(1)/w_{\text{F32}}(1) = (3/2^9)/(3/2^{25}) = 65{,}536\times$). An `F32` state at $1.0$ corrupted by **`16,384` `F32` ULPs** (`+1/512`) on every element yields exact $\text{ratio}^2 = 4/3 < 64$ under `BF16` Activation (**ADMITTED**, corroborated by `admission.rs:390-394`) vs exact `17179869184/3` under `F32` Subject (**REJECTED**). Cross-format nearest-cell (`1 - 2^{-24} \to w_{\text{BF16}}(1) = 3/512`) and absent-cell (`f32::MAX` beyond `BF16`'s largest cell $\to$ zero step power, infinite ratio, rejected) semantics are also matched verbatim. |
++| **`MAG-03`** | **HIGH** | Statistical Autotune Search (`Seismic`) | `inference/seismic/measure/src/statistics.rs:27-53, 105-116, 156, 185-210`; `inference/seismic/runtime/src/native/sampling.rs:41-75`; `inference/seismic/runtime/src/native/search.rs:53-127` | **Two-Sided $2\alpha$ Leak, Uncorrected $K$-Candidate Multiplicity, Float Evaluation, & No Outside Anchor.** `median_interval` (`statistics.rs:156`) splits `rate / 2.`, but `Tally::verdict` (`statistics.rs:202-210`) tests both `Leads` and `Trails` at unsplit `rate`, inflating two-sided anytime error to $2\alpha$ (`10%` at $\alpha=0.05$; true two-sided $\alpha=0.05$ requires $M_n \ge 40$, minimum $n=8$ unanimous rounds: $M_8(8)=511/9 \ge 40 > 255/8=M_7(7)$). Every observation increments `rounds = ahead + behind + ties` (`Tally::observe`, `statistics.rs:185-192`), so a single tie weakens `7` ahead rounds to $M_8(7)=251/36 < 20$ (`undecided`) and `8` ahead rounds to $M_9(8)=1013/90 < 40$ (`undecided`, `promote=False`). Without multiplicity correction across $K$ null challengers, the dependence-robust union bound only bounds FWER by $\le \min(1, K\alpha)$ (vacuous $1$ at $K=20, \alpha=1/20$); as an illustrative reference under the extra assumptions of $K=20$ mutually independent null challengers each calibrated at exact rejection probability $\alpha=1/20$ (neither independence nor exact calibration follows from Ville's inequality alone), $1 - (19/20)^{20} = 67267626542454041806644399 / 104857600000000000000000000 \approx 64.15\%$. `hardened_supermartingale_gate`'s two-sided Bonferroni threshold $2K/\alpha$ bounds two-sided FWER $\le \alpha$ under arbitrary dependence, while also requiring minimum practical speedup $\delta_{\min} > 0$ and held-out outside-anchor ratification (`hillclimb#4`). |
++| **`MAG-04`** | **HIGH** | Native Program & Kernel Cache Integrity / JIT | `inference/seismic/runtime/src/artifacts/directory.rs:110`; `inference/seismic/measure/src/store.rs:54`; `inference/seismic/io/src/store.rs:203-220`; `inference/seismic/runtime/src/formation.rs:542-559`; `inference/seismic/backends/cpu/src/{library.rs:20, toolchain.rs:280-385, command.rs:30-46}`; `inference/engine/executor/src/kernel_cache.rs:374-423` | **`Privacy::Shared` Cache + Unauthenticated JIT Pointer Trust + Unverified 64-bit Evidence Digests.** Although `seismic_io::Store` implements `Privacy::Owner` (`0700`/`0600` + `O_NOFOLLOW`), both `DirectoryStore::open` (`directory.rs:110`) and `JsonFileStore` (`store.rs:54`) use `Privacy::Shared`. `inference/seismic/runtime/src/formation.rs:542-559` checks cached `CpuArtifact` bytes ONLY against an unauthenticated co-located `Pointer` file in the same `Privacy::Shared` directory before `toolchain.rs:351-385` maps machine code into executable `CoherentCode` pages, resolves arbitrary `Target::Library(name)` via `libc::dlsym(RTLD_DEFAULT, name)` (`library.rs:20`), and `transmute`s to `LaunchEntry` (`toolchain.rs:384`). Separately, `KernelCache::store_tuning` (`kernel_cache.rs:421`) truncates evidence SHA-256 to 8 bytes (64 bits) and `KernelCache::tuning` (`kernel_cache.rs:391-401`) never re-hashes loaded evidence bytes against `entry.evidence`. |
++| **`MAG-05`** | **HIGH** | HTTP API Auth, Sampling Determinism, & Adapter Surface | `inference/service/server/src/main.rs:70-80, 345-351`; `inference/service/api/src/lib.rs:380-427`; `inference/engine/serving/src/sampling.rs:8-11, 79-84` | **Unauthenticated Non-Loopback Bind Allowed + Random Default Sampling + Zero LoRA Governance.** `main.rs:70-80, 345-351` permits `--bind 0.0.0.0:<port>` with `auth_token: None`, exposing management routes (HF credentials, local model root config, deletion) unauthenticated. Default sampling (`sampling.rs:8-11, 79-84`) uses `temperature=1.0, top_p=0.95, top_k=20` with a random `RandomState` seed per omitted-seed request (incompatible with deterministic Stage 1/3 verifier execution). Zero dynamic LoRA runtime or Stage 1–4 verifier surface exists (`lora` appears only as MLA `q_lora_rank`/`kv_lora_rank` metadata). |
++| **`MAG-06`** | **MEDIUM** | Model Weight Lineage | `inference/service/models/src/weight_lineage.rs:31-39, 66, 124-149, 169-176` | **Heuristic 64-Float Signed Pearson `WeightSample` Probes ONLY 1D `*norm.weight` Tensors in `blk.0`/`blk.1` + `output_norm`.** `weight_lineage.rs:34-35, 66, 169-176` filters strictly for `tensor.shape.len() == 1` and `rest.ends_with("norm")` in `blk.0.`/`blk.1.` plus `output_norm.weight` — NEVER probing ANY 2D projection weight matrix (`attn_q`, `ffn_gate`, etc.) even in layers 0–1, nor any tensor in `blk.2..blk.31` (exact `ml-os#6` / `AUDIT-064` last-layer edit vector). Moreover, signed `1.0 - correlation(values, other)` (`weight_lineage.rs:133`, `LINEAGE_DIVERGENCE = 2.5e-4`) is invariant under positive affine rescaling ($w' = a w + b, a > 0 \implies r = 1, \text{divergence} = 0$, while rejecting negative rescaling $a < 0$). Must never replace `warp-drive`'s 4-layer SHA-256 `CheckpointFingerprint`. |
++| **`MAG-07`** | **MEDIUM** | Quantization & Backend Dispatch | `inference/ggml/src/lib.rs:22-56` (`Mxfp4 = 39`); `inference/seismic/native-cpu/src/quant.rs:47-55, 250-289` | **Scalar/Block Quantization Ceiling vs Lattice & Outlier-Split Kernels.** Supports GGML scalar/block formats (`Q4_0..Q8_K`, `IQ1..IQ4`, `MXFP4`, `NVFP4`, `Q1_0`, `Q2_0`) plus 32-element `Q8Block` activation quantization, with zero structured lattice codebooks ($E_8^{\mathrm{Had}}$ / Leech24) and zero Hessian-certified outlier splitting (`siliquant#24`). |
++| **`MAG-08`** | **MEDIUM** | Prefix Cache & Multi-Bank State Isolation | `inference/engine/scheduler/src/prefix_cache.rs:10, 85-107`; `inference/engine/state/src/lib.rs:653-673, 1039-1093, 1614, 1629` | **Unscoped Global `PrefixKey` & Non-Zeroed Bank Slot Reuse.** `PrefixKey` (`prefix_cache.rs:85`) keys retained KV + recurrent states solely by `(tokens, coordinates, conditioning)` with zero tenant/zone isolation across callers. `StateStore::new` zeroes slabs only at initial `add_slab(SlabFill::Zeroed)` (`lib.rs:1614, 1629`); `Arena::release` (`lib.rs:653-673`) and `Drop for BankClaim` (`lib.rs:1039`) return slots to the free list without zeroing backing memory or emitting a `BankFlushReceipt`. |
++
++---
++
++## 4. Three-Way Cross-Pollination Architecture (`N1` Synthesis)
++
++1. **`magnitudedev/magnitude` $\leftrightarrow$ `[REDACTED_SECRET:private_org_ref]#4`:**
++   - **Adopt from Magnitude:** Anytime-valid paired sign supermartingale $M_n(s)$ with in-session AB/BA randomization and sustained clock raising (`statistics.rs`, `clock.rs`).
++   - **Harden via `hillclimb#4` & Exact $\mathbb{Q}$:** Evaluate $M_n(s)$ in exact pure-$\mathbb{Q}$ rational arithmetic (`ville_mixture_ratio`), enforce two-sided Bonferroni threshold $2K/\alpha$, require minimum practical speedup $\delta_{\min} \in \mathbb{Q}_{>0}$, and require held-out outside-anchor ratification before promoting any candidate kernel (`hardened_supermartingale_gate`).
++2. **`magnitudedev/magnitude` $\leftrightarrow$ `Moissanite-Labs/siliquant#24`:**
++   - **Bridge Defect (`MAG-01` + `MAG-02` + `MAG-07`):** Magnitude's global RMS admission breaks catastrophically on heavy-tailed transformer layers (one outlier at `6144` hides 100% erasure of `4,095` normal channels even under exact Rust `RoundingCells::width`) and relaxes `F32` recurrent states by `65,536x`.
++   - **Hardened Contract:** `hardened_dual_norm_admission` locks recurrent states (`DeltaState`, `SsmState`) to `GoverningStep::Subject`, enforces an exact per-element $L_\infty$ rounding-cell ceiling, and applies `siliquant#24`-style outlier/bulk channel splitting so bulk RMS and outlier RMS must pass independently—providing a safe admission contract for future $E_8^{\mathrm{Had}}$ / Leech24 / outlier-split Seismic kernels.
++3. **`magnitudedev/magnitude` $\leftrightarrow$ `Moissanite-Labs/warp-drive`:**
++   - **Bridge Defect (`MAG-04`, `MAG-05`, `MAG-06`, `MAG-08`):** `evaluate_trust_boundary` unifies 9 fail-closed Stage 1–4 invariants with strict type/range checks (zero `float` acceptance, zero `bool`-as-`int` smuggling): loopback/strong-token bind guard (`>= 16` non-whitespace chars), deterministic verifier sampling (`temperature=0, top_p=1`, explicit int seed) + 64-hex `tuning_identity_sha256` pinning, strict `Privacy::Owner` (`0 <= mode <= 0o777`, `(mode & 0o077) == 0`, `O_NOFOLLOW`) cache enforcement, full 64-hex verified evidence SHA-256, authenticated JIT pointers + math-only `dlsym` allowlist, full cryptographic `checkpoint_sha256` pinning (blocking `WeightSample` spoofing), non-empty tenant-scoped `PrefixKey` isolation, and non-empty zero-taint multi-bank `BankFlushReceipt` parity across `ConvWindow`/`DeltaState`/`DeltaTape`/`SsmState`/`KVPages`.
++
++---
++
++## 5. Reproducible Clean-Room Verification Commands
++
++```bash
++# 1. Verify standalone JSON output matches committed certificate bit-for-bit
++python3 -I -B magnitude_autotune_bridge_audit.py --standalone --json | diff -u magnitude_bridge_certificate.json -
++
++# 2. 4/4 isolated -I R4 bit-identical check (standalone)
++for flags in "-I -B" "-I -O -B" "-I -B -W error" "-I -O -B -W error"; do
++  python3 $flags magnitude_autotune_bridge_audit.py --standalone --json | sha256sum
++done
++
++# 3. Adversarial R5 unit test suite
++python3 -I -B -W error test_magnitude_bridge_r5.py -v
++
++# 4. Optional Aletheia v2.0.0 mutation kill (26/26 = 100.0% KILLED) & strict-ancestors audit-check
++#    (requires Foundation-0/aletheia on PYTHONPATH)
++python3 -B -W error -m aletheia mutate magnitude_autotune_bridge_audit.py \
++  --max-mutants 0 --test-cmd "python3 -I -O -B test_magnitude_bridge_r5.py" --add-cwd
++python3 -B -W error -m aletheia audit-check . \
++  --strict-ancestors --safety-scan --scripts magnitude_autotune_bridge_audit.py test_magnitude_bridge_r5.py
++```
++
++### Explicit Falsification Criteria
++This audit is falsified if any of the following holds:
++1. Any of the 19 verbatim `file:line` anchors fails to match `magnitudedev/magnitude @ d89dfffcbb2f27251e99163934c04770b453339c`.
++2. Either `MAG-01` counterexample (`+147` BF16 rounding-cell localized spike at `3/2`, or `6144` non-power-of-two outlier masking `4095` zeroed channels at `1`) disagrees with exact Rust `RoundingCells::width` (`lattice.rs:448-462`), fails to pass `magnitude_rms_admission` at `STANDARD_ALPHA = 8`, OR is admitted by `hardened_dual_norm_admission`.
++3. `weight_sample_matches` admits negative affine rescaling (`-x`) or rejects positive affine rescaling (`5x + 3`).
++4. Any float primitive appears anywhere in `magnitude_bridge_certificate.json`, or any of the 4 isolated `-I` R4 invocations diverges in SHA-256.
++5. Any mutant of `magnitude_autotune_bridge_audit.py` under `aletheia v2.0.0 mutate --max-mutants 0 --add-cwd` survives (`survived > 0`), or `aletheia v2.0.0 audit-check --strict-ancestors --safety-scan` reports any failure.
+diff --git a/studies/expedition-magnitude-autotune-bridge/README.md b/studies/expedition-magnitude-autotune-bridge/README.md
+new file mode 100644
+index 0000000..c50b17b
+--- /dev/null
++++ b/studies/expedition-magnitude-autotune-bridge/README.md
+@@ -0,0 +1,44 @@
++# Expedition Study: `magnitudedev/magnitude` Autotuning, Quantization, & Trust-Boundary Bridge (`AUDIT-068R`)
++
++> **Provenance & Verification Status:** Audited under Aletheia (`AUDIT-068R`, `exact+anchor`, novelty class `N1`, `0` external writes). Target snapshot audited strictly read-only at `magnitudedev/magnitude @ d89dfffcbb2f27251e99163934c04770b453339c` (`19/19` verbatim `file:line` anchors verified).
++
++This standalone, zero-float pure Python 3 stdlib study bridges `magnitudedev/magnitude` (Seismic autotuning, IEEE `RoundingCells::width` admission, GGML/Q8 quantization, hybrid multi-bank KV/SSM/DeltaNet state, and `DirectoryStore`/`KernelCache` execution) with:
++- **`Moissanite-Labs/siliquant` (`#24`):** Exposes two exact pure-$\mathbb{Q}$ failure modes of RMS-only kernel admission (`MAG-01`, `MAG-02`) and defines `hardened_dual_norm_admission` ($L_\infty$ rounding-cell cap + certified outlier/bulk channel split + `GoverningStep::Subject` lock for `F32` recurrent states) as a safe admission contract for future $E_8^{\mathrm{Had}}$ / Leech24 / outlier-split kernels (`MAG-07`).
++- **`[REDACTED_SECRET:private_org_ref]#4`:** Transfers Magnitude's anytime-valid uniform-Beta mixture paired sign supermartingale $M_n(s)$ (including tied observations in `rounds = ahead + behind + ties`) into exact rational arithmetic (`ville_mixture_ratio`) while closing its two-sided $2\alpha$ leak, uncorrected $K$-candidate multiplicity (dependence-robust Bonferroni threshold $2K/\alpha$ bounding two-sided FWER $\le \alpha$ without assuming independence; under the extra illustrative assumptions of $K=20$ mutually independent null challengers each calibrated at exact rejection probability $\alpha=1/20$, $1-(19/20)^{20} \approx 64.15\%$), zero-margin churn, and isolated-kernel Goodhart blind spot (`MAG-03`).
++- **`Moissanite-Labs/warp-drive` (`#12`/`#13`/`#15`):** Unifies 9 fail-closed Stage 1–4 execution, cache, JIT, weight-lineage, tenant-scoped prefix-cache, and multi-bank flush invariants (`MAG-04`, `MAG-05`, `MAG-06`, `MAG-08`), including `>= 16` non-whitespace auth-token characters on non-loopback binds.
++
++## Files
++
++| File | Role |
++|---|---|
++| [magnitude_autotune_bridge_audit.py](./magnitude_autotune_bridge_audit.py) | Pure Python 3 stdlib zero-float oracle (`Fraction`/`int` only, `0` floats, `0` bare `assert`s) |
++| [test_magnitude_bridge_r5.py](./test_magnitude_bridge_r5.py) | Isolated R5 adversarial, boundary, & `bool`-smuggling unit test suite (`14/14` tests, `26/26` `100.0%` live mutant & `44/44` `BoolOp` kill) |
++| [magnitude_bridge_certificate.json](./magnitude_bridge_certificate.json) | Canonical zero-float standalone JSON certificate (`sha256: 662484a43a7953ea124fd3851ee76bac76a1682707a3aecafbad1825818375e6`) |
++| [MAGNITUDE_AUTOTUNE_AUDIT_REPORT.md](./MAGNITUDE_AUTOTUNE_AUDIT_REPORT.md) | Complete verbatim `file:line` report (`MAG-01`..`MAG-08`), Law-4 `N0` quarantine, Law-2 steelman, & 3-way synthesis |
++
++## Quickstart (100% Standalone — Zero External Clones or Packages Required)
++
++Run from inside `studies/expedition-magnitude-autotune-bridge/`:
++
++```bash
++# 1. Verify standalone JSON output matches committed certificate bit-for-bit
++python3 -I -B magnitude_autotune_bridge_audit.py --standalone --json | diff -u magnitude_bridge_certificate.json -
++
++# 2. Verify 4/4 isolated -I R4 bit-identical reproducibility
++for flags in "-I -B" "-I -O -B" "-I -B -W error" "-I -O -B -W error"; do
++  python3 $flags magnitude_autotune_bridge_audit.py --standalone --json | sha256sum
++done
++
++# 3. Run the isolated R5 adversarial & boundary test suite
++python3 -I -B -W error test_magnitude_bridge_r5.py -v
++```
++
++### Optional Live-Anchor Replay (Against Local Read-Only `magnitudedev/magnitude` Checkout)
++
++If you have a local read-only checkout of `magnitudedev/magnitude` pinned to commit `d89dfffcbb2f27251e99163934c04770b453339c`:
++
++```bash
++python3 -I -B magnitude_autotune_bridge_audit.py --repo /path/to/magnitude --json
++```
++
++In live-anchored mode against `d89dfffcbb2f27251e99163934c04770b453339c`, all `19/19` verbatim `file:line` anchors match (`anchors_verified: 19, all_anchors_matched: true`, live JSON SHA-256 `f93311340f3d96e56770c7443bf8e42d6516344ae836b20b9a9a151ede4b8b62`, `canonical_sha256: fe0652cd3f3e28351ecfc8470669345291ef30466567b0268e6a8a68c2165c51`).
+diff --git a/studies/expedition-magnitude-autotune-bridge/magnitude_autotune_bridge_audit.py b/studies/expedition-magnitude-autotune-bridge/magnitude_autotune_bridge_audit.py
+new file mode 100644
+index 0000000..ef6b82e
+--- /dev/null
++++ b/studies/expedition-magnitude-autotune-bridge/magnitude_autotune_bridge_audit.py
+@@ -0,0 +1,1016 @@
++#!/usr/bin/env python3
++"""Clean-room zero-float audit and cross-pollination oracle for magnitudedev/magnitude.
++
++Bridges four systems in exact rational arithmetic (pure Python 3 stdlib, zero floats):
++  1. magnitudedev/magnitude @ d89dfffcbb2f27251e99163934c04770b453339c (read-only target)
++  2. Moissanite-Labs/warp-drive (Stage 1-4 runtime flags, SHA-256 lineage, multi-bank flush)
++  3. Moissanite-Labs/siliquant#24 (outlier-split Hessian & lattice quantization admissibility)
++  4. [REDACTED_SECRET:private_org_ref]#4 (bounded autotuning without Goodhart drift)
++"""
++
++from __future__ import annotations
++
++import argparse
++from fractions import Fraction
++from functools import lru_cache
++import hashlib
++import json
++import math
++from pathlib import Path
++import sys
++from typing import Any
++
++PINNED_REPO = "magnitudedev/magnitude"
++PINNED_COMMIT = "d89dfffcbb2f27251e99163934c04770b453339c"
++NOVELTY_CLASS = "N1"
++
++STANDARD_ALPHA = Fraction(8, 1)
++DEFAULT_ERROR_RATE = Fraction(1, 20)
++LINEAGE_DIVERGENCE_LIMIT = Fraction(1, 4000)
++MIN_AUTH_TOKEN_BYTES = 16
++SHA256_HEX_LEN = 64
++HEX_CHARS = frozenset("0123456789abcdef")
++LOOPBACK_HOSTS = frozenset(("127.0.0.1", "::1", "localhost"))
++ALLOWED_JIT_SYMBOLS = frozenset(
++    ("expf", "logf", "sqrtf", "tanhf", "erff", "powf", "sinf", "cosf")
++)
++
++# (mantissa_bits, min_normal_exp, max_normal_exp, min_subnormal_exp)
++IEEE_FORMATS: dict[str, tuple[int, int, int, int]] = {
++    "F32": (23, -126, 127, -149),
++    "F16": (10, -14, 15, -24),
++    "BF16": (7, -126, 127, -133),
++}
++
++_IEEE_CELL_PARAMS: dict[str, tuple[int, int, Fraction, Fraction]] = {
++    fmt: (
++        p,
++        e_min,
++        Fraction(1, 1 << (-e_sub)),
++        (Fraction(2, 1) - Fraction(1, 1 << (p + 1))) * (Fraction(1 << e_max, 1)),
++    )
++    for fmt, (p, e_min, e_max, e_sub) in IEEE_FORMATS.items()
++}
++
++ANCHOR_SPECS: tuple[tuple[str, str, int, str], ...] = (
++    (
++        "MAG-01a",
++        "inference/seismic/runtime/src/native/comparison.rs",
++        61,
++        "pub maximum_absolute_error: f64,",
++    ),
++    (
++        "MAG-01b",
++        "inference/engine/executor/src/native/tuning/precision.rs",
++        31,
++        "const STANDARD_ALPHA: Limit = Limit::from_finite(8.0);",
++    ),
++    (
++        "MAG-01c",
++        "inference/seismic/lang/src/lattice.rs",
++        448,
++        "pub fn width(&self, bits: u32) -> Option<f64> {",
++    ),
++    (
++        "MAG-02",
++        "inference/seismic/runtime/src/native/admission.rs",
++        60,
++        "pub const GOVERNING_STEP: GoverningStep = GoverningStep::Activation;",
++    ),
++    (
++        "MAG-03a",
++        "inference/seismic/measure/src/statistics.rs",
++        202,
++        "pub fn verdict(&self, rate: f64) -> Option<Verdict> {",
++    ),
++    (
++        "MAG-03b",
++        "inference/seismic/runtime/src/native/sampling.rs",
++        73,
++        "M_7(7) = 255 / 8",
++    ),
++    (
++        "MAG-04a",
++        "inference/seismic/runtime/src/artifacts/directory.rs",
++        110,
++        "Store::open(root, Privacy::Shared)",
++    ),
++    (
++        "MAG-04b",
++        "inference/engine/executor/src/kernel_cache.rs",
++        421,
++        ".take(8)",
++    ),
++    (
++        "MAG-04c",
++        "inference/seismic/backends/cpu/src/library.rs",
++        20,
++        "libc::dlsym(libc::RTLD_DEFAULT",
++    ),
++    (
++        "MAG-04d",
++        "inference/seismic/backends/cpu/src/toolchain.rs",
++        384,
++        "std::mem::transmute::<*const u8, LaunchEntry>",
++    ),
++    (
++        "MAG-04e",
++        "inference/seismic/runtime/src/formation.rs",
++        542,
++        "fn artifact(&self, kept: &Pointer) -> Option<T::Artifact> {",
++    ),
++    (
++        "MAG-05a",
++        "inference/service/server/src/main.rs",
++        80,
++        "auth_token: Option<String>,",
++    ),
++    (
++        "MAG-05b",
++        "inference/engine/serving/src/sampling.rs",
++        82,
++        "RandomState::new()",
++    ),
++    (
++        "MAG-06a",
++        "inference/service/models/src/weight_lineage.rs",
++        39,
++        "const LINEAGE_DIVERGENCE: f64 = 2.5e-4;",
++    ),
++    (
++        "MAG-06b",
++        "inference/service/models/src/weight_lineage.rs",
++        133,
++        "Some(1.0 - correlation(values, other))",
++    ),
++    (
++        "MAG-06c",
++        "inference/service/models/src/weight_lineage.rs",
++        174,
++        '.is_some_and(|rest| rest.ends_with("norm") && !rest.contains(\'.\'))',
++    ),
++    (
++        "MAG-07",
++        "inference/ggml/src/lib.rs",
++        53,
++        "Mxfp4 = 39,",
++    ),
++    (
++        "MAG-08a",
++        "inference/engine/scheduler/src/prefix_cache.rs",
++        85,
++        "pub struct PrefixKey {",
++    ),
++    (
++        "MAG-08b",
++        "inference/engine/state/src/lib.rs",
++        1039,
++        "impl Drop for BankClaim {",
++    ),
++)
++
++
++def _rat(value: Fraction) -> dict[str, int]:
++    return {"num": value.numerator, "den": value.denominator}
++
++
++def _rat_or_inf(value: Fraction | None) -> dict[str, int] | str:
++    if value is None:
++        return "infinite"
++    return _rat(value)
++
++
++def _within_cap(value: Fraction | None, cap: Fraction) -> bool:
++    return value is not None and value <= cap
++
++
++def _finite_step_ratio(value: Fraction, num_fmt: str, den_fmt: str) -> Fraction:
++    num_w = ieee_rounding_step(value, num_fmt)
++    den_w = ieee_rounding_step(value, den_fmt)
++    if num_w is None or den_w is None:
++        raise ValueError("rounding step absent for one or both formats")
++    return num_w / den_w
++
++
++def _is_int(value: object) -> bool:
++    return isinstance(value, int) and not isinstance(value, bool)
++
++
++def _is_exact_rat(value: object) -> bool:
++    return isinstance(value, Fraction) or _is_int(value)
++
++
++def _is_nonempty_str(value: object) -> bool:
++    return isinstance(value, str) and len(value.strip()) > 0
++
++
++def _is_sha256_hex(text: object) -> bool:
++    return (
++        isinstance(text, str)
++        and len(text) == SHA256_HEX_LEN
++        and all(ch in HEX_CHARS for ch in text)
++    )
++
++
++def ville_mixture_ratio(rounds: int, wins: int) -> Fraction:
++    """Exact pure-Q uniform-Beta mixture likelihood ratio M_n(s).
++
++    Matches inference/seismic/measure/src/statistics.rs:27-53 without floats:
++      M_n(s) = sum_{j=0}^{s} C(n+1, j) / ((n + 1) * C(n, s)).
++    """
++    if (
++        not _is_int(rounds)
++        or not _is_int(wins)
++        or rounds < 0
++        or wins < 0
++        or wins > rounds
++    ):
++        raise ValueError("rounds and wins must be ints with 0 <= wins <= rounds")
++    numerator = sum(math.comb(rounds + 1, j) for j in range(wins + 1))
++    denominator = (rounds + 1) * math.comb(rounds, wins)
++    return Fraction(numerator, denominator)
++
++
++def uncorrected_fwer(num_candidates: int, alpha: Fraction) -> Fraction:
++    """Illustrative FWER 1 - (1 - alpha)^K for K mutually independent null challengers
++    each calibrated at exact rejection probability alpha.
++
++    Neither independence nor exact alpha-calibration follows from Ville's inequality
++    alone; for arbitrary dependence with conservative bounds P(reject) <= alpha,
++    use `bonferroni_fwer_upper_bound`.
++    """
++    if (
++        not _is_int(num_candidates)
++        or not isinstance(alpha, Fraction)
++        or num_candidates < 1
++        or alpha <= 0
++        or alpha >= 1
++    ):
++        raise ValueError("num_candidates >= 1 and exact Fraction 0 < alpha < 1 required")
++    return Fraction(1, 1) - (Fraction(1, 1) - alpha) ** num_candidates
++
++
++def bonferroni_fwer_upper_bound(num_candidates: int, alpha: Fraction) -> Fraction:
++    """Dependence-robust union bound min(1, K * alpha) for K null challengers with P(reject) <= alpha."""
++    if (
++        not _is_int(num_candidates)
++        or not isinstance(alpha, Fraction)
++        or num_candidates < 1
++        or alpha <= 0
++        or alpha >= 1
++    ):
++        raise ValueError("num_candidates >= 1 and exact Fraction 0 < alpha < 1 required")
++    return min(Fraction(1, 1), num_candidates * alpha)
++
++
++def magnitude_legacy_verdict(
++    ahead: int, behind: int, alpha: Fraction, ties: int = 0
++) -> str:
++    """Reproduces Magnitude Tally::observe/verdict (statistics.rs:185-210) at unsplit alpha.
++
++    Every observation increments `rounds = ahead + behind + ties`; tied rounds
++    increment neither `ahead` nor `behind`.
++    """
++    if (
++        not _is_int(ahead)
++        or not _is_int(behind)
++        or not _is_int(ties)
++        or not isinstance(alpha, Fraction)
++        or alpha <= 0
++        or alpha >= 1
++        or ahead < 0
++        or behind < 0
++        or ties < 0
++    ):
++        raise ValueError("invalid legacy verdict inputs")
++    rounds = ahead + behind + ties
++    threshold = Fraction(1, 1) / alpha
++    if ville_mixture_ratio(rounds, ahead) >= threshold:
++        return "leads"
++    if ville_mixture_ratio(rounds, behind) >= threshold:
++        return "trails"
++    return "undecided"
++
++
++def hardened_supermartingale_gate(
++    ahead: int,
++    behind: int,
++    alpha: Fraction,
++    num_candidates: int,
++    observed_speedup: Fraction,
++    min_speedup: Fraction,
++    outside_anchor_ok: bool,
++    ties: int = 0,
++) -> dict[str, Any]:
++    """Two-sided Bonferroni pure-Q Ville gate + hillclimb#4 outside-anchor ratification.
++
++    Includes tied observations in `rounds = ahead + behind + ties` so ties weaken
++    the mixture ratio identically to Magnitude `Tally::observe`.
++    """
++    if (
++        not _is_int(ahead)
++        or not _is_int(behind)
++        or not _is_int(ties)
++        or not _is_int(num_candidates)
++        or not isinstance(alpha, Fraction)
++        or not isinstance(observed_speedup, Fraction)
++        or not isinstance(min_speedup, Fraction)
++        or not isinstance(outside_anchor_ok, bool)
++        or alpha <= 0
++        or alpha >= 1
++        or num_candidates < 1
++        or ahead < 0
++        or behind < 0
++        or ties < 0
++        or min_speedup <= 0
++    ):
++        raise ValueError("invalid hardened supermartingale gate inputs")
++    rounds = ahead + behind + ties
++    threshold = Fraction(2 * num_candidates, 1) / alpha
++    lead_ratio = ville_mixture_ratio(rounds, ahead)
++    trail_ratio = ville_mixture_ratio(rounds, behind)
++    if lead_ratio >= threshold:
++        verdict = "leads"
++    elif trail_ratio >= threshold:
++        verdict = "trails"
++    else:
++        verdict = "undecided"
++    promote = (
++        verdict == "leads"
++        and observed_speedup >= min_speedup
++        and outside_anchor_ok
++    )
++    return {
++        "rounds": rounds,
++        "ties": ties,
++        "verdict": verdict,
++        "promote": promote,
++        "threshold": _rat(threshold),
++        "lead_ratio": _rat(lead_ratio),
++        "trail_ratio": _rat(trail_ratio),
++    }
++
++
++@lru_cache
++def _pow2_frac(exp: int) -> Fraction:
++    return Fraction(2, 1) ** exp
++
++
++@lru_cache
++def _ieee_rounding_step_mag(mag: Fraction, fmt: str) -> Fraction | None:
++    mantissa_bits, min_normal_exp, sub_ulp, overflow_threshold = _IEEE_CELL_PARAMS[fmt]
++    if mag == 0:
++        return sub_ulp
++    if mag >= overflow_threshold:
++        return None
++    exp = mag.numerator.bit_length() - mag.denominator.bit_length()
++    pow_exp = _pow2_frac(exp)
++    if mag < pow_exp:
++        exp -= 1
++        pow_exp = _pow2_frac(exp)
++    if exp < min_normal_exp:
++        return sub_ulp
++    ulp = _pow2_frac(exp - mantissa_bits)
++    scaled = (mag - pow_exp) / ulp
++    k = scaled.numerator // scaled.denominator
++    rem = scaled - k
++    if rem > Fraction(1, 2) or (rem == Fraction(1, 2) and (k & 1) == 1):
++        k += 1
++        if k == (1 << mantissa_bits):
++            exp += 1
++            k = 0
++            ulp = _pow2_frac(exp - mantissa_bits)
++    if k == 0 and exp > min_normal_exp:
++        return Fraction(3, 4) * ulp
++    return ulp
++
++
++def ieee_rounding_step(value: Fraction, fmt: str) -> Fraction | None:
++    """Exact IEEE-754 RoundingCells::width w_T(q_T(value)) matching lattice.rs:448-462
++    and comparison.rs:146-166, 203-224, 508-512.
++
++    First locates the containing finite rounding cell of `fmt` (round-to-nearest-even
++    payload, matching `Enumerated::containing`). Returns None when `|value|` lies at
++    or beyond the overflow boundary `max_finite + ulp_max / 2` (absent cell -> zero
++    step power in comparison.rs:212).
++
++    For any containing finite cell, width = (gap_below + gap_above) / 2:
++    - Zero, subnormals, and `2^min_normal_exp`: `2^min_subnormal_exp`.
++    - Exact normal powers of two `2^e` with `e > min_normal_exp`: `(3/4) * ulp`.
++    - Interior normals and `max_finite` (`0.5 * inward + 0.5 * inward = inward`,
++      matching lattice.rs:458-461 & comparison.rs:508-512): full `ulp`.
++    """
++    if not isinstance(value, Fraction) or fmt not in _IEEE_CELL_PARAMS:
++        raise ValueError(f"unsupported value or IEEE format: {fmt}")
++    return _ieee_rounding_step_mag(abs(value), fmt)
++
++
++def _subset_rms_ratio_sq(
++    reference: list[Fraction],
++    candidate: list[Fraction],
++    indices: list[int],
++    step_fmt: str,
++) -> Fraction | None:
++    if not indices:
++        return Fraction(0, 1)
++    err_sq = sum((candidate[i] - reference[i]) ** 2 for i in indices)
++    if err_sq == 0:
++        return Fraction(0, 1)
++    step_power = Fraction(0, 1)
++    for i in indices:
++        w = ieee_rounding_step(reference[i], step_fmt)
++        if w is not None:
++            step_power += w * w
++    step_power /= Fraction(12, 1)
++    if step_power == 0:
++        return None
++    return err_sq / step_power
++
++
++def _median_magnitude(values: list[Fraction]) -> Fraction:
++    ordered = sorted(abs(v) for v in values)
++    mid = len(ordered) // 2
++    if len(ordered) % 2 == 1:
++        return ordered[mid]
++    return (ordered[mid - 1] + ordered[mid]) / Fraction(2, 1)
++
++
++def magnitude_rms_admission(
++    reference: list[Fraction],
++    candidate: list[Fraction],
++    subject_fmt: str,
++    activation_fmt: str | None,
++    alpha: Fraction,
++    governing_step: str,
++) -> dict[str, Any]:
++    """Reproduces Magnitude RMS-only kernel admission (admission.rs:47-69, 155-188)."""
++    if (
++        not reference
++        or len(reference) != len(candidate)
++        or not all(isinstance(v, Fraction) for v in reference)
++        or not all(isinstance(v, Fraction) for v in candidate)
++        or not isinstance(alpha, Fraction)
++        or alpha <= 0
++        or governing_step not in ("activation", "subject")
++    ):
++        raise ValueError("invalid admission inputs")
++    if governing_step == "activation" and activation_fmt is not None:
++        step_fmt = activation_fmt
++    else:
++        step_fmt = subject_fmt
++    indices = list(range(len(reference)))
++    ratio_sq = _subset_rms_ratio_sq(reference, candidate, indices, step_fmt)
++    admitted = _within_cap(ratio_sq, alpha * alpha)
++    return {
++        "step_fmt": step_fmt,
++        "ratio_sq": _rat_or_inf(ratio_sq),
++        "alpha_sq": _rat(alpha * alpha),
++        "admitted": admitted,
++    }
++
++
++def hardened_dual_norm_admission(
++    reference: list[Fraction],
++    candidate: list[Fraction],
++    subject_fmt: str,
++    activation_fmt: str | None,
++    alpha_rms: Fraction,
++    max_ulp_cap: Fraction,
++    outlier_ratio_threshold: Fraction,
++    is_recurrent_state: bool,
++) -> dict[str, Any]:
++    """Dual-norm (L2 + L_inf) + siliquant#24 outlier-split + recurrent subject-step gate."""
++    if (
++        not reference
++        or len(reference) != len(candidate)
++        or not all(isinstance(v, Fraction) for v in reference)
++        or not all(isinstance(v, Fraction) for v in candidate)
++        or not isinstance(alpha_rms, Fraction)
++        or not isinstance(max_ulp_cap, Fraction)
++        or not isinstance(outlier_ratio_threshold, Fraction)
++        or not isinstance(is_recurrent_state, bool)
++        or alpha_rms <= 0
++        or max_ulp_cap <= 0
++        or outlier_ratio_threshold <= 1
++    ):
++        raise ValueError("invalid dual-norm admission inputs")
++    if is_recurrent_state or activation_fmt is None:
++        step_fmt = subject_fmt
++    else:
++        step_fmt = activation_fmt
++    best_ulp = Fraction(0, 1)
++    has_absent_error = False
++    for c, d in zip(candidate, reference):
++        err = abs(c - d)
++        if err == 0:
++            continue
++        w = ieee_rounding_step(d, step_fmt)
++        if w is None:
++            has_absent_error = True
++            break
++        best_ulp = max(best_ulp, err / w)
++    max_ulp: Fraction | None = None if has_absent_error else best_ulp
++    med_mag = _median_magnitude(reference)
++    cutoff = outlier_ratio_threshold * med_mag
++    outlier_idx = [i for i, d in enumerate(reference) if abs(d) > cutoff]
++    bulk_idx = [i for i, d in enumerate(reference) if abs(d) <= cutoff]
++    bulk_ratio_sq = _subset_rms_ratio_sq(reference, candidate, bulk_idx, step_fmt)
++    outlier_ratio_sq = _subset_rms_ratio_sq(reference, candidate, outlier_idx, step_fmt)
++    alpha_sq = alpha_rms * alpha_rms
++    admitted = (
++        _within_cap(max_ulp, max_ulp_cap)
++        and _within_cap(bulk_ratio_sq, alpha_sq)
++        and _within_cap(outlier_ratio_sq, alpha_sq)
++    )
++    return {
++        "step_fmt": step_fmt,
++        "outlier_count": len(outlier_idx),
++        "bulk_count": len(bulk_idx),
++        "max_ulp": _rat_or_inf(max_ulp),
++        "bulk_ratio_sq": _rat_or_inf(bulk_ratio_sq),
++        "outlier_ratio_sq": _rat_or_inf(outlier_ratio_sq),
++        "admitted": admitted,
++    }
++
++
++def pearson_signed_r_squared(
++    xs: list[Fraction], ys: list[Fraction]
++) -> tuple[int, Fraction]:
++    """Exact pure-Q signed squared Pearson correlation (sign(r), r^2) (zero floats)."""
++    n = len(xs)
++    if (
++        n != len(ys)
++        or n < 2
++        or not all(isinstance(v, Fraction) for v in xs)
++        or not all(isinstance(v, Fraction) for v in ys)
++    ):
++        raise ValueError("pearson_signed_r_squared requires equal Fraction lists of len >= 2")
++    n_rat = Fraction(n, 1)
++    mx = sum(xs) / n_rat
++    my = sum(ys) / n_rat
++    cov = sum((x - mx) * (y - my) for x, y in zip(xs, ys))
++    vx = sum((x - mx) ** 2 for x in xs)
++    vy = sum((y - my) ** 2 for y in ys)
++    if vx == 0 or vy == 0:
++        raise ValueError("pearson_signed_r_squared undefined for constant series")
++    sign = 1 if cov > 0 else (-1 if cov < 0 else 0)
++    return sign, (cov * cov) / (vx * vy)
++
++
++def weight_sample_matches(
++    xs: list[Fraction],
++    ys: list[Fraction],
++    max_divergence: Fraction = LINEAGE_DIVERGENCE_LIMIT,
++) -> bool:
++    """Exact pure-Q check of WeightSample signed 1 - r <= max_divergence (weight_lineage.rs:133)."""
++    if not isinstance(max_divergence, Fraction) or max_divergence < 0 or max_divergence >= 1:
++        raise ValueError("max_divergence must be exact Fraction with 0 <= d < 1")
++    sign, r_sq = pearson_signed_r_squared(xs, ys)
++    min_r = Fraction(1, 1) - max_divergence
++    return sign > 0 and r_sq >= min_r * min_r
++
++
++def evaluate_trust_boundary(config: dict[str, Any]) -> dict[str, Any]:
++    """Warp-drive <-> Magnitude fail-closed execution, cache, lineage, and bank-flush gate."""
++    if not isinstance(config, dict):
++        raise ValueError("config must be a dict")
++    reasons: list[str] = []
++    bind_host = config.get("bind_host")
++    auth_token = config.get("auth_token")
++    if not isinstance(bind_host, str) or (
++        bind_host not in LOOPBACK_HOSTS
++        and (
++            not isinstance(auth_token, str)
++            or sum(1 for ch in auth_token if not ch.isspace())
++            < MIN_AUTH_TOKEN_BYTES
++        )
++    ):
++        reasons.append("BIND_UNAUTHENTICATED_NON_LOOPBACK")
++    verifier_mode = config.get("verifier_mode")
++    temperature = config.get("temperature")
++    top_p = config.get("top_p")
++    explicit_seed = config.get("explicit_seed")
++    if not isinstance(verifier_mode, bool) or (
++        verifier_mode
++        and (
++            not _is_exact_rat(temperature)
++            or temperature != 0
++            or not _is_exact_rat(top_p)
++            or top_p != 1
++            or not _is_int(explicit_seed)
++        )
++    ):
++        reasons.append("SAMPLING_NON_DETERMINISTIC")
++    if not isinstance(verifier_mode, bool) or (
++        verifier_mode
++        and not _is_sha256_hex(config.get("tuning_identity_sha256"))
++    ):
++        reasons.append("TUNING_IDENTITY_UNPINNED")
++    cache_mode = config.get("cache_mode")
++    if (
++        config.get("cache_privacy") != "owner"
++        or not _is_int(cache_mode)
++        or cache_mode < 0
++        or cache_mode > 0o777
++        or (cache_mode & 0o077) != 0
++        or config.get("cache_o_nofollow") is not True
++    ):
++        reasons.append("CACHE_PRIVACY_NOT_OWNER")
++    if (
++        not _is_sha256_hex(config.get("evidence_digest_hex"))
++        or config.get("evidence_hash_verified") is not True
++    ):
++        reasons.append("EVIDENCE_DIGEST_UNVERIFIED")
++    jit_symbols = config.get("jit_library_symbols")
++    if (
++        config.get("jit_pointer_authenticated") is not True
++        or not isinstance(jit_symbols, (list, tuple))
++        or any(
++            not isinstance(sym, str) or sym not in ALLOWED_JIT_SYMBOLS
++            for sym in jit_symbols
++        )
++    ):
++        reasons.append("JIT_ARTIFACT_UNTRUSTED")
++    checkpoint_sha = config.get("checkpoint_sha256")
++    if (
++        not _is_sha256_hex(checkpoint_sha)
++        or checkpoint_sha != config.get("expected_checkpoint_sha256")
++    ):
++        reasons.append("CHECKPOINT_SHA256_MISMATCH")
++    prefix_reused = config.get("prefix_cache_reused")
++    req_tenant = config.get("request_tenant_id")
++    cached_tenant = config.get("cached_prefix_tenant_id")
++    if not isinstance(prefix_reused, bool) or (
++        prefix_reused
++        and (
++            not _is_nonempty_str(req_tenant)
++            or not _is_nonempty_str(cached_tenant)
++            or req_tenant != cached_tenant
++        )
++    ):
++        reasons.append("PREFIX_CACHE_TENANT_MISMATCH")
++    tainted_rows = config.get("tainted_rows")
++    active_banks = config.get("active_banks")
++    zeroed_banks = config.get("zeroed_banks")
++    if (
++        not _is_int(tainted_rows)
++        or tainted_rows != 0
++        or not isinstance(active_banks, (list, tuple))
++        or not isinstance(zeroed_banks, (list, tuple))
++        or len(active_banks) == 0
++        or any(not _is_nonempty_str(bank) for bank in active_banks)
++        or set(zeroed_banks) != set(active_banks)
++    ):
++        reasons.append("STATE_BANKS_NOT_FLUSHED")
++    return {"admitted": len(reasons) == 0, "reasons": reasons}
++
++
++def _read_git_head_sha(repo_root: Path) -> str:
++    head_text = (repo_root / ".git" / "HEAD").read_text(encoding="utf-8").strip()
++    if head_text.startswith("ref: "):
++        ref_path = repo_root / ".git" / head_text[5:]
++        return ref_path.read_text(encoding="utf-8").strip()
++    return head_text
++
++
++def inspect_magnitude_repo(repo_root: Path) -> dict[str, Any]:
++    """Read-only anchor verification against pinned magnitudedev/magnitude checkout."""
++    head_sha = _read_git_head_sha(repo_root)
++    anchors: list[dict[str, Any]] = []
++    all_matched = head_sha == PINNED_COMMIT
++    for finding_id, rel_path, expected_line, needle in ANCHOR_SPECS:
++        file_path = repo_root / rel_path
++        lines = file_path.read_text(encoding="utf-8").splitlines()
++        line_ok = (
++            1 <= expected_line <= len(lines)
++            and needle in lines[expected_line - 1]
++        )
++        all_matched = all_matched and line_ok
++        anchors.append(
++            {
++                "id": finding_id,
++                "path": rel_path,
++                "expected_line": expected_line,
++                "matched": line_ok,
++            }
++        )
++    return {
++        "anchor_mode": "live_readonly",
++        "pinned_commit": PINNED_COMMIT,
++        "observed_commit": head_sha,
++        "commit_matches": head_sha == PINNED_COMMIT,
++        "anchors_verified": sum(1 for item in anchors if item["matched"]),
++        "anchors_total": len(anchors),
++        "all_anchors_matched": all_matched,
++        "anchors": anchors,
++    }
++
++
++def run_audit_suite(repo_root: Path | None) -> dict[str, Any]:
++    """Execute all exact zero-float proofs, counterexamples, and hardened bridge checks."""
++    # MAG-01a: localized single-channel spike (+147 BF16 rounding cells) passes RMS-only gate
++    ref_spike = [Fraction(3, 2)] * 4096
++    cand_spike = list(ref_spike)
++    cand_spike[0] = Fraction(3, 2) + Fraction(147, 128)
++    mag01a_legacy = magnitude_rms_admission(
++        ref_spike, cand_spike, "BF16", "BF16", STANDARD_ALPHA, "activation"
++    )
++    mag01a_hardened = hardened_dual_norm_admission(
++        ref_spike,
++        cand_spike,
++        "BF16",
++        "BF16",
++        STANDARD_ALPHA,
++        Fraction(16, 1),
++        Fraction(16, 1),
++        False,
++    )
++
++    # MAG-01b: single non-power-of-2 outlier (6144, w_BF16=32 exact per lattice.rs:448-462)
++    # masks 100% zeroing of all 4095 normal channels (w_BF16(1)=3/512)
++    ref_outlier = [Fraction(6144, 1)] + [Fraction(1, 1)] * 4095
++    cand_outlier = [Fraction(6144, 1)] + [Fraction(0, 1)] * 4095
++    mag01b_legacy = magnitude_rms_admission(
++        ref_outlier, cand_outlier, "BF16", "BF16", STANDARD_ALPHA, "activation"
++    )
++    mag01b_hardened = hardened_dual_norm_admission(
++        ref_outlier,
++        cand_outlier,
++        "BF16",
++        "BF16",
++        STANDARD_ALPHA,
++        Fraction(16, 1),
++        Fraction(16, 1),
++        False,
++    )
++
++    # MAG-02: F32 recurrent DeltaState at 1.0 off by 16384 F32 ULPs (1/512)
++    # admitted under BF16 Activation step (ratio^2 = 4/3 < 64), rejected under F32 Subject
++    relaxation_factor = _finite_step_ratio(Fraction(1, 1), "BF16", "F32")
++    ref_recurrent = [Fraction(1, 1)] * 8
++    cand_recurrent = [Fraction(1, 1) + Fraction(1, 512)] * 8
++    mag02_legacy = magnitude_rms_admission(
++        ref_recurrent, cand_recurrent, "F32", "BF16", STANDARD_ALPHA, "activation"
++    )
++    mag02_hardened = hardened_dual_norm_admission(
++        ref_recurrent,
++        cand_recurrent,
++        "F32",
++        "BF16",
++        STANDARD_ALPHA,
++        Fraction(16, 1),
++        Fraction(16, 1),
++        True,
++    )
++
++    # Cross-format nearest-cell & absent-cell controls (matching comparison.rs:146-166, 508-606)
++    f32_near_one_bf16_w = ieee_rounding_step(Fraction(1, 1) - Fraction(1, 1 << 24), "BF16")
++    f16_max_w = ieee_rounding_step(Fraction(65504, 1), "F16")
++    f16_overflow_w = ieee_rounding_step(Fraction(65520, 1), "F16")
++    f32_max = (Fraction(2, 1) - Fraction(1, 1 << 23)) * (Fraction(2, 1) ** 127)
++    f32_prev = f32_max - (Fraction(2, 1) ** 104)
++    f32_max_as_bf16_w = ieee_rounding_step(f32_max, "BF16")
++    absent_legacy = magnitude_rms_admission(
++        [f32_max], [f32_prev], "F32", "BF16", STANDARD_ALPHA, "activation"
++    )
++    absent_hardened = hardened_dual_norm_admission(
++        [f32_max],
++        [f32_prev],
++        "F32",
++        "BF16",
++        STANDARD_ALPHA,
++        Fraction(16, 1),
++        Fraction(16, 1),
++        False,
++    )
++
++    # MAG-03: Ville supermartingale exact rational ladder, tied rounds & multiplicity
++    m6_6 = ville_mixture_ratio(6, 6)
++    m7_7 = ville_mixture_ratio(7, 7)
++    m8_8 = ville_mixture_ratio(8, 8)
++    m8_7 = ville_mixture_ratio(8, 7)
++    m9_8 = ville_mixture_ratio(9, 8)
++    martingale_lhs = (
++        ville_mixture_ratio(6, 3) + ville_mixture_ratio(6, 4)
++    ) / Fraction(2, 1)
++    martingale_rhs = ville_mixture_ratio(5, 3)
++    fwer_20_indep = uncorrected_fwer(20, DEFAULT_ERROR_RATE)
++    fwer_20_bonf = bonferroni_fwer_upper_bound(20, DEFAULT_ERROR_RATE)
++    mag03_legacy_7 = magnitude_legacy_verdict(7, 0, DEFAULT_ERROR_RATE)
++    mag03_legacy_7_tie1 = magnitude_legacy_verdict(7, 0, DEFAULT_ERROR_RATE, ties=1)
++    mag03_hardened_7 = hardened_supermartingale_gate(
++        7, 0, DEFAULT_ERROR_RATE, 1, Fraction(1, 20), Fraction(1, 50), True
++    )
++    mag03_hardened_8_tie1 = hardened_supermartingale_gate(
++        8, 0, DEFAULT_ERROR_RATE, 1, Fraction(1, 10), Fraction(1, 50), True, ties=1
++    )
++    mag03_hardened_8_anchor_fail = hardened_supermartingale_gate(
++        8, 0, DEFAULT_ERROR_RATE, 1, Fraction(1, 20), Fraction(1, 50), False
++    )
++    mag03_hardened_8_pass = hardened_supermartingale_gate(
++        8, 0, DEFAULT_ERROR_RATE, 1, Fraction(1, 20), Fraction(1, 50), True
++    )
++
++    # MAG-06: WeightSample signed Pearson (1D *norm.weight in blk.0/blk.1 + output_norm)
++    # blind to blk.2..blk.31 + all 2D projections & positive affine rescaling (while rejecting -x)
++    sampled_base = [Fraction(i, 10) for i in range(1, 17)]
++    sampled_pos_affine = [Fraction(5, 1) * x + Fraction(3, 1) for x in sampled_base]
++    sampled_neg_affine = [-x for x in sampled_base]
++    pos_sign, pos_r_sq = pearson_signed_r_squared(sampled_base, sampled_pos_affine)
++    pos_affine_matches = weight_sample_matches(sampled_base, sampled_pos_affine)
++    neg_affine_matches = weight_sample_matches(sampled_base, sampled_neg_affine)
++    base_sha = hashlib.sha256(b"blk0..blk31-original").hexdigest()
++    tampered_sha = hashlib.sha256(b"blk0..blk31-last-layer-tampered").hexdigest()
++
++    # MAG-04/05/06/08: Trust-boundary contrast (legacy permissive vs warp-drive hardened)
++    legacy_risky_config = {
++        "bind_host": "0.0.0.0",
++        "auth_token": "",
++        "verifier_mode": True,
++        "temperature": Fraction(1, 1),
++        "top_p": Fraction(19, 20),
++        "explicit_seed": None,
++        "tuning_identity_sha256": "unpinned",
++        "cache_privacy": "shared",
++        "cache_mode": 0o755,
++        "cache_o_nofollow": False,
++        "evidence_digest_hex": "0123456789abcdef",
++        "evidence_hash_verified": False,
++        "jit_pointer_authenticated": False,
++        "jit_library_symbols": ["expf", "system"],
++        "checkpoint_sha256": tampered_sha,
++        "expected_checkpoint_sha256": base_sha,
++        "prefix_cache_reused": True,
++        "request_tenant_id": "tenant-b",
++        "cached_prefix_tenant_id": "tenant-a",
++        "tainted_rows": 64,
++        "active_banks": ["ConvWindow", "DeltaState", "DeltaTape", "SsmState", "KVPages"],
++        "zeroed_banks": ["ConvWindow"],
++    }
++    hardened_config = {
++        "bind_host": "127.0.0.1",
++        "auth_token": "0123456789abcdef",
++        "verifier_mode": True,
++        "temperature": Fraction(0, 1),
++        "top_p": Fraction(1, 1),
++        "explicit_seed": 42,
++        "tuning_identity_sha256": base_sha,
++        "cache_privacy": "owner",
++        "cache_mode": 0o700,
++        "cache_o_nofollow": True,
++        "evidence_digest_hex": base_sha,
++        "evidence_hash_verified": True,
++        "jit_pointer_authenticated": True,
++        "jit_library_symbols": ["expf", "sqrtf"],
++        "checkpoint_sha256": base_sha,
++        "expected_checkpoint_sha256": base_sha,
++        "prefix_cache_reused": True,
++        "request_tenant_id": "tenant-a",
++        "cached_prefix_tenant_id": "tenant-a",
++        "tainted_rows": 0,
++        "active_banks": ["ConvWindow", "DeltaState", "DeltaTape", "SsmState", "KVPages"],
++        "zeroed_banks": ["ConvWindow", "DeltaState", "DeltaTape", "SsmState", "KVPages"],
++    }
++    trust_legacy = evaluate_trust_boundary(legacy_risky_config)
++    trust_hardened = evaluate_trust_boundary(hardened_config)
++
++    if repo_root is None:
++        anchor_report: dict[str, Any] = {
++            "anchor_mode": "standalone",
++            "pinned_commit": PINNED_COMMIT,
++            "anchors_verified": 0,
++            "anchors_total": len(ANCHOR_SPECS),
++            "all_anchors_matched": False,
++        }
++    else:
++        anchor_report = inspect_magnitude_repo(repo_root)
++
++    payload: dict[str, Any] = {
++        "schema": "expedition.round7.magnitude_autotune_bridge.v1",
++        "target_repo": PINNED_REPO,
++        "pinned_commit": PINNED_COMMIT,
++        "novelty_class": NOVELTY_CLASS,
++        "zero_float_arithmetic": True,
++        "anchors": anchor_report,
++        "proofs": {
++            "mag01a_localized_spike": {
++                "legacy_admitted": mag01a_legacy["admitted"],
++                "legacy_ratio_sq": mag01a_legacy["ratio_sq"],
++                "hardened_admitted": mag01a_hardened["admitted"],
++                "hardened_max_ulp": mag01a_hardened["max_ulp"],
++            },
++            "mag01b_outlier_masking": {
++                "outlier_value": 6144,
++                "legacy_admitted": mag01b_legacy["admitted"],
++                "legacy_ratio_sq": mag01b_legacy["ratio_sq"],
++                "hardened_admitted": mag01b_hardened["admitted"],
++                "hardened_outlier_count": mag01b_hardened["outlier_count"],
++                "hardened_bulk_ratio_sq": mag01b_hardened["bulk_ratio_sq"],
++            },
++            "mag02_recurrent_step_relaxation": {
++                "bf16_over_f32_step_factor": _rat(relaxation_factor),
++                "legacy_admitted": mag02_legacy["admitted"],
++                "legacy_ratio_sq": mag02_legacy["ratio_sq"],
++                "hardened_admitted": mag02_hardened["admitted"],
++                "hardened_step_fmt": mag02_hardened["step_fmt"],
++                "hardened_bulk_ratio_sq": mag02_hardened["bulk_ratio_sq"],
++                "hardened_max_ulp": mag02_hardened["max_ulp"],
++            },
++            "mag02b_cross_format_and_absent_cell": {
++                "f32_one_minus_2m24_as_bf16_width": _rat_or_inf(f32_near_one_bf16_w),
++                "f16_max_65504_width": _rat_or_inf(f16_max_w),
++                "f16_overflow_65520_absent": f16_overflow_w is None,
++                "f32_max_as_bf16_absent": f32_max_as_bf16_w is None,
++                "f32_max_vs_prev_bf16_legacy_admitted": absent_legacy["admitted"],
++                "f32_max_vs_prev_bf16_legacy_ratio_sq": absent_legacy["ratio_sq"],
++                "f32_max_vs_prev_bf16_hardened_admitted": absent_hardened["admitted"],
++                "f32_max_vs_prev_bf16_hardened_max_ulp": absent_hardened["max_ulp"],
++            },
++            "mag03_ville_supermartingale": {
++                "m6_6": _rat(m6_6),
++                "m7_7": _rat(m7_7),
++                "m8_8": _rat(m8_8),
++                "m8_7": _rat(m8_7),
++                "m9_8": _rat(m9_8),
++                "martingale_exact_identity": martingale_lhs == martingale_rhs,
++                "independent_calibrated_fwer_k20_alpha_1_20": _rat(fwer_20_indep),
++                "bonferroni_upper_bound_k20_alpha_1_20": _rat(fwer_20_bonf),
++                "fwer_independence_assumption": (
++                    "1-(1-alpha)^K requires mutually independent null tests each with "
++                    "exact rejection probability alpha; arbitrary dependence under "
++                    "conservative Ville bounds obeys only Bonferroni FWER <= min(1, K*alpha)"
++                ),
++                "legacy_7_0_verdict": mag03_legacy_7,
++                "legacy_7_0_tie1_verdict": mag03_legacy_7_tie1,
++                "hardened_7_0_verdict": mag03_hardened_7["verdict"],
++                "hardened_8_0_tie1_verdict": mag03_hardened_8_tie1["verdict"],
++                "hardened_8_0_tie1_promote": mag03_hardened_8_tie1["promote"],
++                "hardened_8_0_anchor_fail_promote": mag03_hardened_8_anchor_fail["promote"],
++                "hardened_8_0_pass_promote": mag03_hardened_8_pass["promote"],
++            },
++            "mag06_weight_sample_vs_sha256": {
++                "pos_affine_sign": pos_sign,
++                "pos_affine_r_squared": _rat(pos_r_sq),
++                "weight_sample_pos_affine_matches": pos_affine_matches,
++                "weight_sample_neg_affine_matches": neg_affine_matches,
++                "sha256_catches_tamper": tampered_sha != base_sha,
++            },
++            "mag04_05_06_08_trust_boundary": {
++                "legacy_risky_admitted": trust_legacy["admitted"],
++                "legacy_risky_reason_count": len(trust_legacy["reasons"]),
++                "legacy_risky_reasons": trust_legacy["reasons"],
++                "hardened_admitted": trust_hardened["admitted"],
++                "hardened_reasons": trust_hardened["reasons"],
++            },
++        },
++        "cross_pollination_targets": [
++            "Moissanite-Labs/warp-drive",
++            "Moissanite-Labs/siliquant#24",
++            "[REDACTED_SECRET:private_org_ref]#4",
++        ],
++    }
++    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
++    payload["canonical_sha256"] = hashlib.sha256(canonical).hexdigest()
++    return payload
++
++
++def _default_repo_path() -> Path | None:
++    candidate = Path(__file__).resolve().parent.parent / "repos" / "magnitude"
++    if (candidate / ".git" / "HEAD").is_file():
++        return candidate
++    return None
++
++
++def main(argv: list[str] | None = None) -> int:
++    parser = argparse.ArgumentParser(
++        description="Zero-float audit & cross-pollination oracle for magnitudedev/magnitude"
++    )
++    parser.add_argument("--standalone", action="store_true", help="Skip sibling repo check")
++    parser.add_argument("--repo", type=Path, default=None, help="Read-only magnitude checkout")
++    parser.add_argument("--json", action="store_true", help="Emit canonical JSON")
++    parser.add_argument("--write-cert", type=Path, default=None, help="Write JSON certificate")
++    args = parser.parse_args(argv)
++
++    if args.standalone:
++        repo_root = None
++    elif args.repo is not None:
++        repo_root = args.repo
++    else:
++        repo_root = _default_repo_path()
++
++    result = run_audit_suite(repo_root)
++    rendered = json.dumps(result, sort_keys=True, indent=2) + "\n"
++    if args.write_cert is not None:
++        args.write_cert.write_text(rendered, encoding="utf-8")
++    if args.json:
++        sys.stdout.write(rendered)
++    else:
++        sys.stdout.write(
++            f"magnitude-bridge-audit ({result['anchors']['anchor_mode']}) "
++            f"sha256={result['canonical_sha256']}\n"
++        )
++    return 0
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+diff --git a/studies/expedition-magnitude-autotune-bridge/magnitude_bridge_certificate.json b/studies/expedition-magnitude-autotune-bridge/magnitude_bridge_certificate.json
+new file mode 100644
+index 0000000..281bc07
+--- /dev/null
++++ b/studies/expedition-magnitude-autotune-bridge/magnitude_bridge_certificate.json
+@@ -0,0 +1,151 @@
++{
++  "anchors": {
++    "all_anchors_matched": false,
++    "anchor_mode": "standalone",
++    "anchors_total": 19,
++    "anchors_verified": 0,
++    "pinned_commit": "d89dfffcbb2f27251e99163934c04770b453339c"
++  },
++  "canonical_sha256": "a52bc9ef7aeb81a4b3f82eb36e3737a80229411902200102f9953cddb2728a50",
++  "cross_pollination_targets": [
++    "Moissanite-Labs/warp-drive",
++    "Moissanite-Labs/siliquant#24",
++    "[REDACTED_SECRET:private_org_ref]#4"
++  ],
++  "novelty_class": "N1",
++  "pinned_commit": "d89dfffcbb2f27251e99163934c04770b453339c",
++  "proofs": {
++    "mag01a_localized_spike": {
++      "hardened_admitted": false,
++      "hardened_max_ulp": {
++        "den": 1,
++        "num": 147
++      },
++      "legacy_admitted": true,
++      "legacy_ratio_sq": {
++        "den": 1024,
++        "num": 64827
++      }
++    },
++    "mag01b_outlier_masking": {
++      "hardened_admitted": false,
++      "hardened_bulk_ratio_sq": {
++        "den": 3,
++        "num": 1048576
++      },
++      "hardened_outlier_count": 1,
++      "legacy_admitted": true,
++      "legacy_ratio_sq": {
++        "den": 268472311,
++        "num": 12881756160
++      },
++      "outlier_value": 6144
++    },
++    "mag02_recurrent_step_relaxation": {
++      "bf16_over_f32_step_factor": {
++        "den": 1,
++        "num": 65536
++      },
++      "hardened_admitted": false,
++      "hardened_bulk_ratio_sq": {
++        "den": 3,
++        "num": 17179869184
++      },
++      "hardened_max_ulp": {
++        "den": 3,
++        "num": 65536
++      },
++      "hardened_step_fmt": "F32",
++      "legacy_admitted": true,
++      "legacy_ratio_sq": {
++        "den": 3,
++        "num": 4
++      }
++    },
++    "mag02b_cross_format_and_absent_cell": {
++      "f16_max_65504_width": {
++        "den": 1,
++        "num": 32
++      },
++      "f16_overflow_65520_absent": true,
++      "f32_max_as_bf16_absent": true,
++      "f32_max_vs_prev_bf16_hardened_admitted": false,
++      "f32_max_vs_prev_bf16_hardened_max_ulp": "infinite",
++      "f32_max_vs_prev_bf16_legacy_admitted": false,
++      "f32_max_vs_prev_bf16_legacy_ratio_sq": "infinite",
++      "f32_one_minus_2m24_as_bf16_width": {
++        "den": 512,
++        "num": 3
++      }
++    },
++    "mag03_ville_supermartingale": {
++      "bonferroni_upper_bound_k20_alpha_1_20": {
++        "den": 1,
++        "num": 1
++      },
++      "fwer_independence_assumption": "1-(1-alpha)^K requires mutually independent null tests each with exact rejection probability alpha; arbitrary dependence under conservative Ville bounds obeys only Bonferroni FWER <= min(1, K*alpha)",
++      "hardened_7_0_verdict": "undecided",
++      "hardened_8_0_anchor_fail_promote": false,
++      "hardened_8_0_pass_promote": true,
++      "hardened_8_0_tie1_promote": false,
++      "hardened_8_0_tie1_verdict": "undecided",
++      "independent_calibrated_fwer_k20_alpha_1_20": {
++        "den": 104857600000000000000000000,
++        "num": 67267626542454041806644399
++      },
++      "legacy_7_0_tie1_verdict": "undecided",
++      "legacy_7_0_verdict": "leads",
++      "m6_6": {
++        "den": 7,
++        "num": 127
++      },
++      "m7_7": {
++        "den": 8,
++        "num": 255
++      },
++      "m8_7": {
++        "den": 36,
++        "num": 251
++      },
++      "m8_8": {
++        "den": 9,
++        "num": 511
++      },
++      "m9_8": {
++        "den": 90,
++        "num": 1013
++      },
++      "martingale_exact_identity": true
++    },
++    "mag04_05_06_08_trust_boundary": {
++      "hardened_admitted": true,
++      "hardened_reasons": [],
++      "legacy_risky_admitted": false,
++      "legacy_risky_reason_count": 9,
++      "legacy_risky_reasons": [
++        "BIND_UNAUTHENTICATED_NON_LOOPBACK",
++        "SAMPLING_NON_DETERMINISTIC",
++        "TUNING_IDENTITY_UNPINNED",
++        "CACHE_PRIVACY_NOT_OWNER",
++        "EVIDENCE_DIGEST_UNVERIFIED",
++        "JIT_ARTIFACT_UNTRUSTED",
++        "CHECKPOINT_SHA256_MISMATCH",
++        "PREFIX_CACHE_TENANT_MISMATCH",
++        "STATE_BANKS_NOT_FLUSHED"
++      ]
++    },
++    "mag06_weight_sample_vs_sha256": {
++      "pos_affine_r_squared": {
++        "den": 1,
++        "num": 1
++      },
++      "pos_affine_sign": 1,
++      "sha256_catches_tamper": true,
++      "weight_sample_neg_affine_matches": false,
++      "weight_sample_pos_affine_matches": true
++    }
++  },
++  "schema": "expedition.round7.magnitude_autotune_bridge.v1",
++  "target_repo": "magnitudedev/magnitude",
++  "zero_float_arithmetic": true
++}
+diff --git a/studies/expedition-magnitude-autotune-bridge/test_magnitude_bridge_r5.py b/studies/expedition-magnitude-autotune-bridge/test_magnitude_bridge_r5.py
+new file mode 100644
+index 0000000..3b14f2c
+--- /dev/null
++++ b/studies/expedition-magnitude-autotune-bridge/test_magnitude_bridge_r5.py
+@@ -0,0 +1,824 @@
++#!/usr/bin/env python3
++"""Isolated R5 adversarial and boundary test suite for magnitude_autotune_bridge_audit.py."""
++
++from __future__ import annotations
++
++from fractions import Fraction
++import hashlib
++import io
++import json
++from pathlib import Path
++import sys
++import tempfile
++import unittest
++from unittest.mock import patch
++
++sys.path.append(str(Path(__file__).resolve().parent))
++import magnitude_autotune_bridge_audit as mod
++
++
++def _has_any_float(obj: object) -> bool:
++    if isinstance(obj, float):
++        return True
++    if isinstance(obj, dict):
++        return any(_has_any_float(v) for v in obj.values())
++    if isinstance(obj, list):
++        return any(_has_any_float(v) for v in obj)
++    return False
++
++
++def _valid_trust_config() -> dict[str, object]:
++    sha = hashlib.sha256(b"checkpoint-pinned").hexdigest()
++    return {
++        "bind_host": "127.0.0.1",
++        "auth_token": "0123456789abcdef",
++        "verifier_mode": True,
++        "temperature": Fraction(0, 1),
++        "top_p": Fraction(1, 1),
++        "explicit_seed": 42,
++        "tuning_identity_sha256": sha,
++        "cache_privacy": "owner",
++        "cache_mode": 0o700,
++        "cache_o_nofollow": True,
++        "evidence_digest_hex": sha,
++        "evidence_hash_verified": True,
++        "jit_pointer_authenticated": True,
++        "jit_library_symbols": ["expf", "sqrtf"],
++        "checkpoint_sha256": sha,
++        "expected_checkpoint_sha256": sha,
++        "prefix_cache_reused": True,
++        "request_tenant_id": "tenant-a",
++        "cached_prefix_tenant_id": "tenant-a",
++        "tainted_rows": 0,
++        "active_banks": ["ConvWindow", "DeltaState"],
++        "zeroed_banks": ["DeltaState", "ConvWindow"],
++    }
++
++
++def _make_fake_repo(root: Path, commit: str, *, symbolic_head: bool, corrupt_anchor: bool) -> None:
++    git_dir = root / ".git"
++    if symbolic_head:
++        ref_dir = git_dir / "refs" / "heads"
++        ref_dir.mkdir(parents=True, exist_ok=True)
++        (git_dir / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
++        (ref_dir / "main").write_text(f"{commit}\n", encoding="utf-8")
++    else:
++        git_dir.mkdir(parents=True, exist_ok=True)
++        (git_dir / "HEAD").write_text(f"{commit}\n", encoding="utf-8")
++    for idx, (_fid, rel_path, expected_line, needle) in enumerate(mod.ANCHOR_SPECS):
++        target = root / rel_path
++        target.parent.mkdir(parents=True, exist_ok=True)
++        if target.exists():
++            lines = target.read_text(encoding="utf-8").splitlines()
++        else:
++            lines = []
++        while len(lines) < expected_line:
++            lines.append("// filler")
++        lines[expected_line - 1] = "corrupted" if (corrupt_anchor and idx == 0) else needle
++        target.write_text("\n".join(lines) + "\n", encoding="utf-8")
++
++
++class TestVilleSupermartingale(unittest.TestCase):
++    def test_exact_ratios_and_martingale_identity(self) -> None:
++        self.assertEqual(mod.ville_mixture_ratio(0, 0), Fraction(1, 1))
++        self.assertEqual(mod.ville_mixture_ratio(1, 0), Fraction(1, 2))
++        self.assertEqual(mod.ville_mixture_ratio(1, 1), Fraction(3, 2))
++        self.assertEqual(mod.ville_mixture_ratio(5, 3), Fraction(7, 10))
++        self.assertEqual(mod.ville_mixture_ratio(6, 6), Fraction(127, 7))
++        self.assertEqual(mod.ville_mixture_ratio(7, 7), Fraction(255, 8))
++        self.assertEqual(mod.ville_mixture_ratio(8, 8), Fraction(511, 9))
++        avg = (mod.ville_mixture_ratio(6, 3) + mod.ville_mixture_ratio(6, 4)) / Fraction(2, 1)
++        self.assertEqual(avg, mod.ville_mixture_ratio(5, 3))
++
++    def test_ville_invalid_bounds_raise(self) -> None:
++        for bad in ((-1, 0), (3, -1), (3, 4), (True, 0), (1, True)):
++            with self.assertRaises(ValueError):
++                mod.ville_mixture_ratio(*bad)  # type: ignore[arg-type]
++
++    def test_uncorrected_fwer_exact_and_guards(self) -> None:
++        self.assertEqual(mod.uncorrected_fwer(1, Fraction(1, 20)), Fraction(1, 20))
++        self.assertEqual(mod.uncorrected_fwer(2, Fraction(1, 10)), Fraction(19, 100))
++        self.assertGreater(mod.uncorrected_fwer(20, Fraction(1, 20)), Fraction(64, 100))
++        self.assertEqual(mod.bonferroni_fwer_upper_bound(2, Fraction(1, 20)), Fraction(1, 10))
++        self.assertEqual(mod.bonferroni_fwer_upper_bound(20, Fraction(1, 20)), Fraction(1, 1))
++        self.assertEqual(mod.bonferroni_fwer_upper_bound(30, Fraction(1, 20)), Fraction(1, 1))
++        for bad in (
++            (0, Fraction(1, 20)),
++            (True, Fraction(1, 20)),
++            (2, 0.05),
++            (2, Fraction(0, 1)),
++            (2, Fraction(1, 1)),
++        ):
++            with self.assertRaises(ValueError):
++                mod.uncorrected_fwer(*bad)  # type: ignore[arg-type]
++            with self.assertRaises(ValueError):
++                mod.bonferroni_fwer_upper_bound(*bad)  # type: ignore[arg-type]
++
++    def test_legacy_verdict_exact_boundaries(self) -> None:
++        self.assertEqual(mod.magnitude_legacy_verdict(6, 0, Fraction(1, 20)), "undecided")
++        self.assertEqual(mod.magnitude_legacy_verdict(7, 0, Fraction(1, 20)), "leads")
++        self.assertEqual(mod.magnitude_legacy_verdict(0, 7, Fraction(1, 20)), "trails")
++        # Tied rounds increment total rounds (statistics.rs:185-210): M_8(7) = 251/36 < 20
++        self.assertEqual(mod.ville_mixture_ratio(8, 7), Fraction(251, 36))
++        self.assertEqual(mod.magnitude_legacy_verdict(7, 0, Fraction(1, 20), ties=1), "undecided")
++        self.assertEqual(mod.magnitude_legacy_verdict(0, 7, Fraction(1, 20), ties=1), "undecided")
++        self.assertEqual(mod.magnitude_legacy_verdict(7, 0, Fraction(1, 20), 0), "leads")
++        self.assertEqual(mod.magnitude_legacy_verdict(1, 0, Fraction(2, 3)), "leads")
++        self.assertEqual(mod.magnitude_legacy_verdict(0, 1, Fraction(2, 3)), "trails")
++        for bad in (
++            (1, 0, Fraction(0, 1), 0),
++            (1, 0, Fraction(1, 1), 0),
++            (1, 0, 0.05, 0),
++            (-1, 0, Fraction(1, 20), 0),
++            (0, -1, Fraction(1, 20), 0),
++            (1, 0, Fraction(1, 20), -1),
++            (True, 0, Fraction(1, 20), 0),
++            (0, True, Fraction(1, 20), 0),
++            (0, 0, Fraction(1, 20), True),
++        ):
++            with self.assertRaises(ValueError):
++                mod.magnitude_legacy_verdict(*bad)  # type: ignore[arg-type]
++
++    def test_hardened_gate_multiplicity_margin_and_anchor(self) -> None:
++        res7 = mod.hardened_supermartingale_gate(
++            7, 0, Fraction(1, 20), 1, Fraction(1, 10), Fraction(1, 50), True
++        )
++        self.assertEqual(res7["rounds"], 7)
++        self.assertEqual(res7["ties"], 0)
++        self.assertEqual(res7["verdict"], "undecided")
++        self.assertFalse(res7["promote"])
++        self.assertEqual(res7["threshold"], {"num": 40, "den": 1})
++
++        res8 = mod.hardened_supermartingale_gate(
++            8, 0, Fraction(1, 20), 1, Fraction(1, 50), Fraction(1, 50), True
++        )
++        self.assertEqual(res8["rounds"], 8)
++        self.assertEqual(res8["verdict"], "leads")
++        self.assertTrue(res8["promote"])
++
++        # Tied round weakens M_8(8)=511/9 to M_9(8)=1013/90 < 40 -> undecided, promote=False
++        self.assertEqual(mod.ville_mixture_ratio(9, 8), Fraction(1013, 90))
++        res8_tie = mod.hardened_supermartingale_gate(
++            8, 0, Fraction(1, 20), 1, Fraction(1, 10), Fraction(1, 50), True, ties=1
++        )
++        self.assertEqual(res8_tie["rounds"], 9)
++        self.assertEqual(res8_tie["ties"], 1)
++        self.assertEqual(res8_tie["verdict"], "undecided")
++        self.assertFalse(res8_tie["promote"])
++        self.assertEqual(res8_tie["lead_ratio"], {"num": 1013, "den": 90})
++
++        res_slow = mod.hardened_supermartingale_gate(
++            8, 0, Fraction(1, 20), 1, Fraction(1, 51), Fraction(1, 50), True
++        )
++        self.assertEqual(res_slow["verdict"], "leads")
++        self.assertFalse(res_slow["promote"])
++
++        res_goodhart = mod.hardened_supermartingale_gate(
++            8, 0, Fraction(1, 20), 1, Fraction(1, 10), Fraction(1, 50), False
++        )
++        self.assertFalse(res_goodhart["promote"])
++
++        res_trail = mod.hardened_supermartingale_gate(
++            0, 8, Fraction(1, 20), 1, Fraction(1, 10), Fraction(1, 50), True
++        )
++        self.assertEqual(res_trail["verdict"], "trails")
++        self.assertFalse(res_trail["promote"])
++
++        eq_lead = mod.hardened_supermartingale_gate(
++            2, 0, Fraction(6, 7), 1, Fraction(1, 10), Fraction(1, 10), True
++        )
++        self.assertEqual(eq_lead["verdict"], "leads")
++        self.assertTrue(eq_lead["promote"])
++        eq_trail = mod.hardened_supermartingale_gate(
++            0, 2, Fraction(6, 7), 1, Fraction(1, 10), Fraction(1, 10), True
++        )
++        self.assertEqual(eq_trail["verdict"], "trails")
++
++        res_k2 = mod.hardened_supermartingale_gate(
++            8, 0, Fraction(1, 20), 2, Fraction(1, 10), Fraction(1, 50), True
++        )
++        self.assertEqual(res_k2["verdict"], "undecided")
++        self.assertEqual(res_k2["threshold"], {"num": 80, "den": 1})
++
++        # Input guards (float, bool-as-int, negative/bool ties, non-bool anchor)
++        for bad in (
++            (1, 0, Fraction(0, 1), 1, Fraction(1, 10), Fraction(1, 50), True, 0),
++            (1, 0, Fraction(1, 1), 1, Fraction(1, 10), Fraction(1, 50), True, 0),
++            (1, 0, 0.05, 1, Fraction(1, 10), Fraction(1, 50), True, 0),
++            (1, 0, Fraction(1, 20), 0, Fraction(1, 10), Fraction(1, 50), True, 0),
++            (-1, 0, Fraction(1, 20), 1, Fraction(1, 10), Fraction(1, 50), True, 0),
++            (0, -1, Fraction(1, 20), 1, Fraction(1, 10), Fraction(1, 50), True, 0),
++            (1, 0, Fraction(1, 20), 1, Fraction(1, 10), Fraction(1, 50), True, -1),
++            (1, 0, Fraction(1, 20), 1, Fraction(1, 10), Fraction(0, 1), True, 0),
++            (True, 0, Fraction(1, 20), 1, Fraction(1, 10), Fraction(1, 50), True, 0),
++            (0, True, Fraction(1, 20), 1, Fraction(1, 10), Fraction(1, 50), True, 0),
++            (1, 0, Fraction(1, 20), True, Fraction(1, 10), Fraction(1, 50), True, 0),
++            (1, 0, Fraction(1, 20), 1, Fraction(1, 10), Fraction(1, 50), True, True),
++            (8, 0, Fraction(1, 20), 1, True, Fraction(1, 50), True, 0),
++            (8, 0, Fraction(1, 20), 1, Fraction(1, 10), True, True, 0),
++            (8, 0, Fraction(1, 20), 1, 0.1, Fraction(1, 50), True, 0),
++            (8, 0, Fraction(1, 20), 1, Fraction(1, 10), 0.02, True, 0),
++            (8, 0, Fraction(1, 20), 1, Fraction(1, 10), Fraction(1, 50), "yes", 0),
++        ):
++            with self.assertRaises(ValueError):
++                mod.hardened_supermartingale_gate(*bad)  # type: ignore[arg-type]
++
++
++class TestRoundingAndAdmission(unittest.TestCase):
++    def test_ieee_rounding_step_exact_rust_lattice_width(self) -> None:
++        # Subnormal & zero
++        self.assertEqual(mod.ieee_rounding_step(Fraction(0, 1), "F16"), Fraction(1, 2**24))
++        self.assertEqual(mod.ieee_rounding_step(Fraction(0, 1), "BF16"), Fraction(1, 2**133))
++        self.assertEqual(mod.ieee_rounding_step(Fraction(0, 1), "F32"), Fraction(1, 2**149))
++        # Exact normal powers of two (e > min_normal_exp): w_T(2^e) = (3/4) * ULP per lattice.rs:448-462
++        self.assertEqual(mod.ieee_rounding_step(Fraction(-1, 1), "BF16"), Fraction(3, 512))
++        self.assertEqual(mod.ieee_rounding_step(Fraction(4096, 1), "BF16"), Fraction(24, 1))
++        self.assertEqual(mod.ieee_rounding_step(Fraction(1, 2**13), "F16"), Fraction(3, 2**25))
++        # Non-powers of two: w_T(v) = ULP
++        self.assertEqual(mod.ieee_rounding_step(Fraction(3, 2), "BF16"), Fraction(1, 128))
++        self.assertEqual(mod.ieee_rounding_step(Fraction(6144, 1), "BF16"), Fraction(32, 1))
++        self.assertEqual(mod.ieee_rounding_step(Fraction(5, 11), "BF16"), Fraction(1, 512))
++        # Exact min_normal_exp boundary (2^-14 in F16): gap_below == gap_above == 2^-24 (NO 3/4 factor!)
++        self.assertEqual(mod.ieee_rounding_step(Fraction(1, 2**14), "F16"), Fraction(1, 2**24))
++        self.assertEqual(mod.ieee_rounding_step(Fraction(1, 2**15), "F16"), Fraction(1, 2**24))
++        # Upper edge of min_normal binade (exp == min_normal_exp, k == 2^p - 1 odd, rem == 1/2) rounds to 2^-13!
++        self.assertEqual(
++            mod.ieee_rounding_step(Fraction(1, 2**13) - Fraction(1, 2**25), "F16"),
++            Fraction(3, 2**25),
++        )
++        # Cross-format nearest-cell rounding (comparison.rs:146-166, 589-650):
++        # 1 - 2^-24 rounds UP to BF16 1 (width 3/512, NOT 1/256)
++        self.assertEqual(
++            mod.ieee_rounding_step(Fraction(1, 1) - Fraction(1, 2**24), "BF16"),
++            Fraction(3, 512),
++        )
++        # 1 - 2^-9 is exact tie between 255/256 (odd payload) and 1 (even payload) -> rounds to 1 (3/512)
++        self.assertEqual(
++            mod.ieee_rounding_step(Fraction(1, 1) - Fraction(1, 512), "BF16"),
++            Fraction(3, 512),
++        )
++        # 1 - 2^-8 + 2^-10 (< midpoint) stays in 255/256 cell (width 1/256)
++        self.assertEqual(
++            mod.ieee_rounding_step(Fraction(1, 1) - Fraction(1, 256) + Fraction(1, 1024), "BF16"),
++            Fraction(1, 256),
++        )
++        # 1 + 2^-8 is exact tie between 1 (even payload) and 1 + 2^-7 (odd payload) -> stays at 1 (3/512)
++        self.assertEqual(
++            mod.ieee_rounding_step(Fraction(1, 1) + Fraction(1, 256), "BF16"),
++            Fraction(3, 512),
++        )
++        # 1 + 2^-8 + 2^-10 (> midpoint) rounds UP to 1 + 2^-7 (width 1/128)
++        self.assertEqual(
++            mod.ieee_rounding_step(Fraction(1, 1) + Fraction(1, 256) + Fraction(1, 1024), "BF16"),
++            Fraction(1, 128),
++        )
++        # Largest finite cells match upstream Rust lattice.rs:458-461 & comparison.rs:508-512
++        # (inward gap on both sides: [max - inward/2, max + inward/2) -> full inward gap):
++        self.assertEqual(mod.ieee_rounding_step(Fraction(65504, 1), "F16"), Fraction(32, 1))
++        self.assertEqual(mod.ieee_rounding_step(Fraction(65519, 1), "F16"), Fraction(32, 1))
++        self.assertIsNone(mod.ieee_rounding_step(Fraction(65520, 1), "F16"))
++        f32_max = (Fraction(2, 1) - Fraction(1, 2**23)) * (Fraction(2, 1) ** 127)
++        bf16_max = (Fraction(2, 1) - Fraction(1, 2**7)) * (Fraction(2, 1) ** 127)
++        self.assertEqual(mod.ieee_rounding_step(f32_max, "F32"), Fraction(2, 1) ** 104)
++        self.assertEqual(mod.ieee_rounding_step(bf16_max, "BF16"), Fraction(2, 1) ** 120)
++        self.assertIsNone(mod.ieee_rounding_step(f32_max, "BF16"))
++        # BF16 vs F32 ratio at 1.0 is still exact 65536; absent cell raises in _finite_step_ratio
++        self.assertEqual(mod._finite_step_ratio(Fraction(1, 1), "BF16", "F32"), Fraction(65536, 1))
++        with self.assertRaises(ValueError):
++            mod._finite_step_ratio(f32_max, "BF16", "F32")
++        with self.assertRaises(ValueError):
++            mod._finite_step_ratio(f32_max, "F32", "BF16")
++        # _within_cap boundary & None guard
++        self.assertFalse(mod._within_cap(None, Fraction(4, 1)))
++        self.assertTrue(mod._within_cap(Fraction(4, 1), Fraction(4, 1)))
++        self.assertFalse(mod._within_cap(Fraction(5, 1), Fraction(4, 1)))
++        # Reject unknown format or raw float
++        with self.assertRaises(ValueError):
++            mod.ieee_rounding_step(Fraction(1, 1), "FP8")
++        with self.assertRaises(ValueError):
++            mod.ieee_rounding_step(1.0, "BF16")  # type: ignore[arg-type]
++
++    def test_median_odd_and_even(self) -> None:
++        self.assertEqual(
++            mod._median_magnitude([Fraction(-5, 1), Fraction(1, 1), Fraction(3, 1)]),
++            Fraction(3, 1),
++        )
++        self.assertEqual(
++            mod._median_magnitude([Fraction(1, 1), Fraction(5, 1), Fraction(2, 1), Fraction(10, 1)]),
++            Fraction(7, 2),
++        )
++
++    def test_magnitude_rms_admission_matches_rust_power_of_two_and_activation(self) -> None:
++        # Power-of-two outlier 4096 is REJECTED under real Rust lattice.rs width (w=24 -> ratio^2=85.29 > 64)
++        ref_4096 = [Fraction(4096, 1)] + [Fraction(1, 1)] * 4095
++        cand_4096 = [Fraction(4096, 1)] + [Fraction(0, 1)] * 4095
++        res_4096 = mod.magnitude_rms_admission(
++            ref_4096, cand_4096, "BF16", "BF16", Fraction(8, 1), "activation"
++        )
++        self.assertFalse(res_4096["admitted"])
++        self.assertEqual(res_4096["ratio_sq"], {"num": 1431306240, "den": 16781311})
++
++        # Exact ratio_sq == alpha^2 equality boundary at non-power-of-two 3/2
++        ref = [Fraction(3, 2)] * 3
++        step = mod.ieee_rounding_step(Fraction(3, 2), "BF16")
++        cand_sq = [Fraction(3, 2) + 2 * step, Fraction(3, 2), Fraction(3, 2)]
++        res_exact = mod.magnitude_rms_admission(ref, cand_sq, "BF16", "BF16", Fraction(4, 1), "activation")
++        self.assertTrue(res_exact["admitted"])
++        self.assertEqual(res_exact["ratio_sq"], {"num": 16, "den": 1})
++        self.assertEqual(res_exact["alpha_sq"], {"num": 16, "den": 1})
++
++        # GoverningStep::Activation with activation=None falls back to subject_fmt (admission.rs:65)
++        res_none = mod.magnitude_rms_admission(ref, cand_sq, "F32", None, Fraction(4, 1), "activation")
++        self.assertEqual(res_none["step_fmt"], "F32")
++        self.assertFalse(res_none["admitted"])
++
++        # GoverningStep::Subject uses subject_fmt even when activation_fmt is provided
++        res_subj = mod.magnitude_rms_admission(ref, cand_sq, "F32", "BF16", Fraction(4, 1), "subject")
++        self.assertEqual(res_subj["step_fmt"], "F32")
++        self.assertFalse(res_subj["admitted"])
++
++        # Absent cell (f32_max judged as BF16): nonzero error -> infinite ratio -> rejected;
++        # exact match (zero error) -> ratio_sq == 0 -> admitted (comparison.rs:80-83, 604-605)
++        f32_max = (Fraction(2, 1) - Fraction(1, 2**23)) * (Fraction(2, 1) ** 127)
++        f32_prev = f32_max - (Fraction(2, 1) ** 104)
++        abs_fail = mod.magnitude_rms_admission(
++            [f32_max], [f32_prev], "F32", "BF16", Fraction(8, 1), "activation"
++        )
++        self.assertFalse(abs_fail["admitted"])
++        self.assertEqual(abs_fail["ratio_sq"], "infinite")
++        abs_zero = mod.magnitude_rms_admission(
++            [f32_max], [f32_max], "F32", "BF16", Fraction(8, 1), "activation"
++        )
++        self.assertTrue(abs_zero["admitted"])
++        self.assertEqual(abs_zero["ratio_sq"], {"num": 0, "den": 1})
++        # Mixed absent + present cell: absent element contributes 0 step power, present contributes its own
++        mixed = mod.magnitude_rms_admission(
++            [f32_max, Fraction(3, 2)],
++            [f32_max, Fraction(3, 2) + Fraction(1, 128)],
++            "F32",
++            "BF16",
++            Fraction(8, 1),
++            "activation",
++        )
++        self.assertTrue(mixed["admitted"])
++        self.assertEqual(mixed["ratio_sq"], {"num": 12, "den": 1})
++
++        # Guards (incl. float alpha / float elements)
++        for bad in (
++            ([], [], "BF16", "BF16", Fraction(8, 1), "activation"),
++            (ref, ref[:2], "BF16", "BF16", Fraction(8, 1), "activation"),
++            ([1.5], [Fraction(3, 2)], "BF16", "BF16", Fraction(8, 1), "activation"),
++            ([Fraction(3, 2)], [1.5], "BF16", "BF16", Fraction(8, 1), "activation"),
++            (ref, ref, "BF16", "BF16", 8.0, "activation"),
++            (ref, ref, "BF16", "BF16", Fraction(0, 1), "activation"),
++            (ref, ref, "BF16", "BF16", Fraction(8, 1), "unknown"),
++        ):
++            with self.assertRaises(ValueError):
++                mod.magnitude_rms_admission(*bad)  # type: ignore[arg-type]
++
++    def test_hardened_dual_norm_closes_mag01_and_mag02(self) -> None:
++        ref = [Fraction(3, 2)] * 3
++        step = mod.ieee_rounding_step(Fraction(3, 2), "BF16")
++        cand = [Fraction(3, 2) + 2 * step, Fraction(3, 2), Fraction(3, 2)]
++        ok = mod.hardened_dual_norm_admission(
++            ref, cand, "F32", "BF16", Fraction(4, 1), Fraction(2, 1), Fraction(4, 1), False
++        )
++        self.assertTrue(ok["admitted"])
++        self.assertEqual(ok["step_fmt"], "BF16")
++        self.assertEqual(ok["outlier_count"], 0)
++        self.assertEqual(ok["bulk_count"], 3)
++
++        # activation_fmt=None falls back to subject_fmt
++        no_act = mod.hardened_dual_norm_admission(
++            ref, cand, "F32", None, Fraction(4, 1), Fraction(2, 1), Fraction(4, 1), False
++        )
++        self.assertEqual(no_act["step_fmt"], "F32")
++        self.assertFalse(no_act["admitted"])
++
++        # Fails ONLY max_ulp_cap
++        self.assertFalse(
++            mod.hardened_dual_norm_admission(
++                ref, cand, "F32", "BF16", Fraction(4, 1), Fraction(1, 1), Fraction(4, 1), False
++            )["admitted"]
++        )
++        # Fails ONLY bulk_ratio_sq
++        self.assertFalse(
++            mod.hardened_dual_norm_admission(
++                ref, cand, "F32", "BF16", Fraction(3, 1), Fraction(2, 1), Fraction(4, 1), False
++            )["admitted"]
++        )
++
++        # Outlier partition boundary (exact cutoff stays in bulk) & outlier_ratio_sq gate
++        ref_o = [Fraction(1, 1), Fraction(1, 1), Fraction(4, 1), Fraction(12, 1)]
++        step_12 = mod.ieee_rounding_step(Fraction(12, 1), "BF16")
++        cand_o = [Fraction(1, 1), Fraction(1, 1), Fraction(4, 1), Fraction(12, 1) + 2 * step_12]
++        fail_out = mod.hardened_dual_norm_admission(
++            ref_o, cand_o, "BF16", "BF16", Fraction(6, 1), Fraction(4, 1), Fraction(2, 1), False
++        )
++        self.assertEqual(fail_out["outlier_count"], 1)
++        self.assertEqual(fail_out["bulk_count"], 3)
++        self.assertFalse(fail_out["admitted"])
++
++        ref_cut = [Fraction(1, 1), Fraction(1, 1), Fraction(4, 1)]
++        cut_res = mod.hardened_dual_norm_admission(
++            ref_cut, ref_cut, "BF16", "BF16", Fraction(8, 1), Fraction(4, 1), Fraction(4, 1), False
++        )
++        self.assertEqual(cut_res["outlier_count"], 0)
++        self.assertEqual(cut_res["bulk_count"], 3)
++
++        ref_o3 = [Fraction(1, 1)] * 5 + [Fraction(12, 1)] * 3
++        cand_o3 = [Fraction(1, 1)] * 5 + [Fraction(12, 1) + 2 * step_12, Fraction(12, 1), Fraction(12, 1)]
++        pass_out = mod.hardened_dual_norm_admission(
++            ref_o3, cand_o3, "BF16", "BF16", Fraction(4, 1), Fraction(4, 1), Fraction(4, 1), False
++        )
++        self.assertEqual(pass_out["outlier_count"], 3)
++        self.assertEqual(pass_out["outlier_ratio_sq"], {"num": 16, "den": 1})
++        self.assertTrue(pass_out["admitted"])
++
++        # Recurrent state locks to subject_fmt (F32)
++        rec = mod.hardened_dual_norm_admission(
++            ref, cand, "F32", "BF16", Fraction(8, 1), Fraction(16, 1), Fraction(4, 1), True
++        )
++        self.assertEqual(rec["step_fmt"], "F32")
++        self.assertFalse(rec["admitted"])
++
++        # Absent cell in hardened dual-norm admission: nonzero error -> infinite max_ulp -> rejected;
++        # exact zero error -> admitted
++        f32_max = (Fraction(2, 1) - Fraction(1, 2**23)) * (Fraction(2, 1) ** 127)
++        f32_prev = f32_max - (Fraction(2, 1) ** 104)
++        h_abs_fail = mod.hardened_dual_norm_admission(
++            [f32_max], [f32_prev], "F32", "BF16", Fraction(8, 1), Fraction(16, 1), Fraction(4, 1), False
++        )
++        self.assertFalse(h_abs_fail["admitted"])
++        self.assertEqual(h_abs_fail["max_ulp"], "infinite")
++        self.assertEqual(h_abs_fail["bulk_ratio_sq"], "infinite")
++        h_abs_zero = mod.hardened_dual_norm_admission(
++            [f32_max], [f32_max], "F32", "BF16", Fraction(8, 1), Fraction(16, 1), Fraction(4, 1), False
++        )
++        self.assertTrue(h_abs_zero["admitted"])
++        self.assertEqual(h_abs_zero["max_ulp"], {"num": 0, "den": 1})
++
++        # Guards (incl. floats & non-bool is_recurrent_state)
++        for bad in (
++            ([], [], "BF16", "BF16", Fraction(8, 1), Fraction(4, 1), Fraction(4, 1), False),
++            (ref, ref[:2], "BF16", "BF16", Fraction(8, 1), Fraction(4, 1), Fraction(4, 1), False),
++            ([1.5], [Fraction(3, 2)], "BF16", "BF16", Fraction(8, 1), Fraction(4, 1), Fraction(4, 1), False),
++            ([Fraction(3, 2)], [1.5], "BF16", "BF16", Fraction(8, 1), Fraction(4, 1), Fraction(4, 1), False),
++            (ref, ref, "BF16", "BF16", 8.0, Fraction(4, 1), Fraction(4, 1), False),
++            (ref, ref, "BF16", "BF16", Fraction(8, 1), 4.0, Fraction(4, 1), False),
++            (ref, ref, "BF16", "BF16", Fraction(8, 1), Fraction(4, 1), 4.0, False),
++            (ref, ref, "BF16", "BF16", Fraction(8, 1), Fraction(4, 1), Fraction(4, 1), "no"),
++            (ref, ref, "BF16", "BF16", Fraction(0, 1), Fraction(4, 1), Fraction(4, 1), False),
++            (ref, ref, "BF16", "BF16", Fraction(8, 1), Fraction(0, 1), Fraction(4, 1), False),
++            (ref, ref, "BF16", "BF16", Fraction(8, 1), Fraction(4, 1), Fraction(1, 1), False),
++        ):
++            with self.assertRaises(ValueError):
++                mod.hardened_dual_norm_admission(*bad)  # type: ignore[arg-type]
++
++
++class TestLineageAndTrustBoundary(unittest.TestCase):
++    def test_signed_pearson_and_weight_sample_exact(self) -> None:
++        xs = [Fraction(1, 1), Fraction(2, 1), Fraction(3, 1), Fraction(4, 1)]
++        ys_pos = [Fraction(3, 1) * x + Fraction(7, 1) for x in xs]
++        ys_neg = [-x for x in xs]
++        self.assertEqual(mod.pearson_signed_r_squared(xs, ys_pos), (1, Fraction(1, 1)))
++        self.assertEqual(mod.pearson_signed_r_squared(xs, ys_neg), (-1, Fraction(1, 1)))
++        self.assertTrue(mod.weight_sample_matches(xs, ys_pos))
++        # Signed 1 - r rejects negative correlation (weight_lineage.rs:133)!
++        self.assertFalse(mod.weight_sample_matches(xs, ys_neg))
++
++        # Zero correlation: cov == 0 -> sign == 0 -> False
++        xs_orth = [Fraction(-1, 1), Fraction(0, 1), Fraction(1, 1)]
++        ys_orth = [Fraction(1, 1), Fraction(-2, 1), Fraction(1, 1)]
++        self.assertEqual(mod.pearson_signed_r_squared(xs_orth, ys_orth), (0, Fraction(0, 1)))
++        self.assertFalse(mod.weight_sample_matches(xs_orth, ys_orth, Fraction(1, 2)))
++
++        # Exact positive equality boundary r = 3/5 (r^2 = 9/25), max_divergence = 2/5
++        xs_sq = [Fraction(-2, 1), Fraction(-1, 1), Fraction(1, 1), Fraction(2, 1)]
++        ys_sq = [Fraction(-2, 1), Fraction(1, 1), Fraction(-1, 1), Fraction(2, 1)]
++        self.assertEqual(mod.pearson_signed_r_squared(xs_sq, ys_sq), (1, Fraction(9, 25)))
++        self.assertTrue(mod.weight_sample_matches(xs_sq, ys_sq, Fraction(2, 5)))
++        self.assertFalse(mod.weight_sample_matches(xs_sq, ys_sq, Fraction(1, 3)))
++        self.assertTrue(mod.weight_sample_matches(xs, ys_pos, Fraction(0, 1)))
++
++        # Guards
++        for bad_pair in (
++            ([Fraction(1, 1)], [Fraction(1, 1)]),
++            ([Fraction(1, 1), Fraction(2, 1)], [Fraction(1, 1)]),
++            ([1.0, 2.0], [Fraction(1, 1), Fraction(2, 1)]),
++            ([Fraction(1, 1), Fraction(2, 1)], [1.0, 2.0]),
++            ([Fraction(1, 1), Fraction(1, 1)], [Fraction(1, 1), Fraction(2, 1)]),
++            ([Fraction(1, 1), Fraction(2, 1)], [Fraction(5, 1), Fraction(5, 1)]),
++        ):
++            with self.assertRaises(ValueError):
++                mod.pearson_signed_r_squared(*bad_pair)  # type: ignore[arg-type]
++        for bad_div in (0.00025, Fraction(-1, 10), Fraction(1, 1)):
++            with self.assertRaises(ValueError):
++                mod.weight_sample_matches(xs, ys_pos, bad_div)  # type: ignore[arg-type]
++
++    def test_trust_boundary_every_single_invariant_and_red_team_bypass(self) -> None:
++        base = _valid_trust_config()
++        self.assertEqual(mod.evaluate_trust_boundary(base), {"admitted": True, "reasons": []})
++        empty_res = mod.evaluate_trust_boundary({})
++        self.assertFalse(empty_res["admitted"])
++        self.assertEqual(len(empty_res["reasons"]), 9)
++        with self.assertRaises(ValueError):
++            mod.evaluate_trust_boundary(None)  # type: ignore[arg-type]
++
++        # 1. Bind & auth token (whitespace, internal-space padding, list, non-str host, short token)
++        self.assertTrue(mod.evaluate_trust_boundary(dict(base, bind_host="0.0.0.0", auth_token="a" * 16))["admitted"])
++        self.assertTrue(mod.evaluate_trust_boundary(dict(base, bind_host="0.0.0.0", auth_token="a" * 8 + " " + "b" * 8))["admitted"])
++        self.assertTrue(mod.evaluate_trust_boundary(dict(base, bind_host="::1", auth_token=""))["admitted"])
++        for overrides in (
++            {"bind_host": 127},
++            {"bind_host": "0.0.0.0", "auth_token": "a" * 15},
++            {"bind_host": "0.0.0.0", "auth_token": " " * 16},
++            {"bind_host": "0.0.0.0", "auth_token": "a" + " " * 14 + "b"},
++            {"bind_host": "0.0.0.0", "auth_token": "a" * 8 + " " * 8 + "b" * 7},
++            {"bind_host": "0.0.0.0", "auth_token": ["x"] * 16},
++        ):
++            self.assertEqual(
++                mod.evaluate_trust_boundary(dict(base, **overrides))["reasons"],
++                ["BIND_UNAUTHENTICATED_NON_LOOPBACK"],
++            )
++
++        # 2. Sampling & verifier_mode (non-bool verifier_mode, float 0.0/1.0, bool False/True)
++        cfg_non_verifier = dict(
++            base,
++            verifier_mode=False,
++            temperature=Fraction(1, 1),
++            top_p=Fraction(19, 20),
++            explicit_seed=None,
++            tuning_identity_sha256="none",
++        )
++        self.assertTrue(mod.evaluate_trust_boundary(cfg_non_verifier)["admitted"])
++        self.assertEqual(
++            mod.evaluate_trust_boundary(dict(base, verifier_mode="yes"))["reasons"],
++            ["SAMPLING_NON_DETERMINISTIC", "TUNING_IDENTITY_UNPINNED"],
++        )
++        for overrides in (
++            {"temperature": Fraction(1, 10)},
++            {"temperature": False},
++            {"temperature": 0.0},
++            {"top_p": Fraction(19, 20)},
++            {"top_p": True},
++            {"top_p": 1.0},
++            {"explicit_seed": None},
++            {"explicit_seed": True},
++        ):
++            self.assertEqual(
++                mod.evaluate_trust_boundary(dict(base, **overrides))["reasons"],
++                ["SAMPLING_NON_DETERMINISTIC"],
++            )
++
++        # 3. Tuning identity sha256
++        for bad_sha in ("a" * 63, "g" * 64, 12345):
++            self.assertEqual(
++                mod.evaluate_trust_boundary(dict(base, tuning_identity_sha256=bad_sha))["reasons"],
++                ["TUNING_IDENTITY_UNPINNED"],
++            )
++
++        # 4. Cache privacy / owner-only 0o077 mask / range [0, 0o777] / O_NOFOLLOW
++        self.assertTrue(mod.evaluate_trust_boundary(dict(base, cache_mode=0o600))["admitted"])
++        self.assertTrue(mod.evaluate_trust_boundary(dict(base, cache_mode=0))["admitted"])
++        for overrides in (
++            {"cache_privacy": "shared"},
++            {"cache_mode": 0o755},
++            {"cache_mode": 0o750},
++            {"cache_mode": 0o704},
++            {"cache_mode": 0o720},
++            {"cache_mode": -0o700},
++            {"cache_mode": 0o4700},
++            {"cache_mode": False},
++            {"cache_o_nofollow": False},
++            {"cache_o_nofollow": "yes"},
++        ):
++            self.assertEqual(
++                mod.evaluate_trust_boundary(dict(base, **overrides))["reasons"],
++                ["CACHE_PRIVACY_NOT_OWNER"],
++            )
++
++        # 5. Evidence digest & verification
++        for overrides in (
++            {"evidence_digest_hex": "0123456789abcdef"},
++            {"evidence_hash_verified": False},
++            {"evidence_hash_verified": "yes"},
++        ):
++            self.assertEqual(
++                mod.evaluate_trust_boundary(dict(base, **overrides))["reasons"],
++                ["EVIDENCE_DIGEST_UNVERIFIED"],
++            )
++
++        # 6. JIT artifact auth & symbol allowlist
++        for overrides in (
++            {"jit_pointer_authenticated": False},
++            {"jit_pointer_authenticated": "yes"},
++            {"jit_library_symbols": "expf"},
++            {"jit_library_symbols": [123]},
++            {"jit_library_symbols": ["expf", "system"]},
++        ):
++            self.assertEqual(
++                mod.evaluate_trust_boundary(dict(base, **overrides))["reasons"],
++                ["JIT_ARTIFACT_UNTRUSTED"],
++            )
++
++        # 7. Checkpoint SHA-256 pinning
++        other_sha = hashlib.sha256(b"other").hexdigest()
++        for overrides in (
++            {"checkpoint_sha256": "short"},
++            {"checkpoint_sha256": other_sha},
++        ):
++            self.assertEqual(
++                mod.evaluate_trust_boundary(dict(base, **overrides))["reasons"],
++                ["CHECKPOINT_SHA256_MISMATCH"],
++            )
++
++        # 8. Prefix cache tenant isolation (non-bool reused, whitespace, bool tenant)
++        self.assertTrue(
++            mod.evaluate_trust_boundary(
++                dict(base, prefix_cache_reused=False, request_tenant_id="", cached_prefix_tenant_id="tenant-a")
++            )["admitted"]
++        )
++        for overrides in (
++            {"prefix_cache_reused": "yes"},
++            {"request_tenant_id": ""},
++            {"request_tenant_id": "   "},
++            {"request_tenant_id": True, "cached_prefix_tenant_id": True},
++            {"cached_prefix_tenant_id": "   "},
++            {"request_tenant_id": "tenant-b"},
++        ):
++            self.assertEqual(
++                mod.evaluate_trust_boundary(dict(base, **overrides))["reasons"],
++                ["PREFIX_CACHE_TENANT_MISMATCH"],
++            )
++
++        # 9. State banks flush (empty banks, whitespace bank, non-list, bool tainted_rows)
++        for overrides in (
++            {"tainted_rows": 1},
++            {"tainted_rows": False},
++            {"active_banks": [], "zeroed_banks": []},
++            {"active_banks": ["  "], "zeroed_banks": ["  "]},
++            {"active_banks": "ConvWindow", "zeroed_banks": "ConvWindow"},
++            {"zeroed_banks": "ConvWindow"},
++            {"zeroed_banks": ["ConvWindow"]},
++        ):
++            self.assertEqual(
++                mod.evaluate_trust_boundary(dict(base, **overrides))["reasons"],
++                ["STATE_BANKS_NOT_FLUSHED"],
++            )
++
++
++class TestAnchorsSuiteAndCli(unittest.TestCase):
++    def test_inspect_repo_symbolic_detached_mismatch_and_corrupt(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            root = Path(tmp)
++            _make_fake_repo(root, mod.PINNED_COMMIT, symbolic_head=True, corrupt_anchor=False)
++            ok = mod.inspect_magnitude_repo(root)
++            self.assertTrue(ok["commit_matches"])
++            self.assertTrue(ok["all_anchors_matched"])
++            self.assertEqual(ok["anchors_verified"], len(mod.ANCHOR_SPECS))
++            self.assertEqual(ok["anchors_total"], len(mod.ANCHOR_SPECS))
++
++            _make_fake_repo(root, "0" * 40, symbolic_head=False, corrupt_anchor=False)
++            wrong_sha = mod.inspect_magnitude_repo(root)
++            self.assertFalse(wrong_sha["commit_matches"])
++            self.assertFalse(wrong_sha["all_anchors_matched"])
++
++            _make_fake_repo(root, mod.PINNED_COMMIT, symbolic_head=False, corrupt_anchor=True)
++            corrupt = mod.inspect_magnitude_repo(root)
++            self.assertTrue(corrupt["commit_matches"])
++            self.assertFalse(corrupt["all_anchors_matched"])
++            self.assertEqual(corrupt["anchors_verified"], len(mod.ANCHOR_SPECS) - 1)
++
++            first_path = root / mod.ANCHOR_SPECS[0][1]
++            first_path.write_text("short\n", encoding="utf-8")
++            trunc = mod.inspect_magnitude_repo(root)
++            self.assertFalse(trunc["all_anchors_matched"])
++
++    def test_run_audit_suite_standalone_zero_float_and_proofs(self) -> None:
++        res = mod.run_audit_suite(None)
++        self.assertFalse(_has_any_float(res))
++        self.assertEqual(res["anchors"]["anchor_mode"], "standalone")
++        self.assertEqual(res["anchors"]["anchors_verified"], 0)
++        self.assertEqual(res["anchors"]["anchors_total"], len(mod.ANCHOR_SPECS))
++        self.assertFalse(res["anchors"]["all_anchors_matched"])
++
++        proofs = res["proofs"]
++        self.assertTrue(proofs["mag01a_localized_spike"]["legacy_admitted"])
++        self.assertEqual(proofs["mag01a_localized_spike"]["legacy_ratio_sq"], {"num": 64827, "den": 1024})
++        self.assertFalse(proofs["mag01a_localized_spike"]["hardened_admitted"])
++        self.assertEqual(proofs["mag01a_localized_spike"]["hardened_max_ulp"], {"num": 147, "den": 1})
++
++        self.assertEqual(proofs["mag01b_outlier_masking"]["outlier_value"], 6144)
++        self.assertTrue(proofs["mag01b_outlier_masking"]["legacy_admitted"])
++        self.assertEqual(
++            proofs["mag01b_outlier_masking"]["legacy_ratio_sq"],
++            {"num": 12881756160, "den": 268472311},
++        )
++        self.assertFalse(proofs["mag01b_outlier_masking"]["hardened_admitted"])
++        self.assertEqual(proofs["mag01b_outlier_masking"]["hardened_outlier_count"], 1)
++        self.assertEqual(
++            proofs["mag01b_outlier_masking"]["hardened_bulk_ratio_sq"],
++            {"num": 1048576, "den": 3},
++        )
++
++        self.assertEqual(
++            proofs["mag02_recurrent_step_relaxation"]["bf16_over_f32_step_factor"],
++            {"num": 65536, "den": 1},
++        )
++        self.assertTrue(proofs["mag02_recurrent_step_relaxation"]["legacy_admitted"])
++        self.assertEqual(
++            proofs["mag02_recurrent_step_relaxation"]["legacy_ratio_sq"],
++            {"num": 4, "den": 3},
++        )
++        self.assertFalse(proofs["mag02_recurrent_step_relaxation"]["hardened_admitted"])
++        self.assertEqual(proofs["mag02_recurrent_step_relaxation"]["hardened_step_fmt"], "F32")
++        self.assertEqual(
++            proofs["mag02_recurrent_step_relaxation"]["hardened_bulk_ratio_sq"],
++            {"num": 17179869184, "den": 3},
++        )
++
++        self.assertEqual(
++            proofs["mag02b_cross_format_and_absent_cell"]["f32_one_minus_2m24_as_bf16_width"],
++            {"num": 3, "den": 512},
++        )
++        self.assertEqual(
++            proofs["mag02b_cross_format_and_absent_cell"]["f16_max_65504_width"],
++            {"num": 32, "den": 1},
++        )
++        self.assertTrue(proofs["mag02b_cross_format_and_absent_cell"]["f16_overflow_65520_absent"])
++        self.assertTrue(proofs["mag02b_cross_format_and_absent_cell"]["f32_max_as_bf16_absent"])
++        self.assertFalse(proofs["mag02b_cross_format_and_absent_cell"]["f32_max_vs_prev_bf16_legacy_admitted"])
++        self.assertEqual(proofs["mag02b_cross_format_and_absent_cell"]["f32_max_vs_prev_bf16_legacy_ratio_sq"], "infinite")
++        self.assertFalse(proofs["mag02b_cross_format_and_absent_cell"]["f32_max_vs_prev_bf16_hardened_admitted"])
++        self.assertEqual(proofs["mag02b_cross_format_and_absent_cell"]["f32_max_vs_prev_bf16_hardened_max_ulp"], "infinite")
++
++        self.assertTrue(proofs["mag03_ville_supermartingale"]["martingale_exact_identity"])
++        self.assertEqual(proofs["mag03_ville_supermartingale"]["m8_7"], {"num": 251, "den": 36})
++        self.assertEqual(proofs["mag03_ville_supermartingale"]["m9_8"], {"num": 1013, "den": 90})
++        self.assertEqual(proofs["mag03_ville_supermartingale"]["bonferroni_upper_bound_k20_alpha_1_20"], {"num": 1, "den": 1})
++        self.assertEqual(proofs["mag03_ville_supermartingale"]["legacy_7_0_verdict"], "leads")
++        self.assertEqual(proofs["mag03_ville_supermartingale"]["legacy_7_0_tie1_verdict"], "undecided")
++        self.assertEqual(proofs["mag03_ville_supermartingale"]["hardened_7_0_verdict"], "undecided")
++        self.assertEqual(proofs["mag03_ville_supermartingale"]["hardened_8_0_tie1_verdict"], "undecided")
++        self.assertFalse(proofs["mag03_ville_supermartingale"]["hardened_8_0_tie1_promote"])
++        self.assertFalse(proofs["mag03_ville_supermartingale"]["hardened_8_0_anchor_fail_promote"])
++        self.assertTrue(proofs["mag03_ville_supermartingale"]["hardened_8_0_pass_promote"])
++
++        self.assertEqual(proofs["mag06_weight_sample_vs_sha256"]["pos_affine_sign"], 1)
++        self.assertTrue(proofs["mag06_weight_sample_vs_sha256"]["weight_sample_pos_affine_matches"])
++        self.assertFalse(proofs["mag06_weight_sample_vs_sha256"]["weight_sample_neg_affine_matches"])
++        self.assertTrue(proofs["mag06_weight_sample_vs_sha256"]["sha256_catches_tamper"])
++
++        self.assertFalse(proofs["mag04_05_06_08_trust_boundary"]["legacy_risky_admitted"])
++        self.assertEqual(proofs["mag04_05_06_08_trust_boundary"]["legacy_risky_reason_count"], 9)
++        self.assertTrue(proofs["mag04_05_06_08_trust_boundary"]["hardened_admitted"])
++
++        body = dict(res)
++        digest = body.pop("canonical_sha256")
++        expected = hashlib.sha256(
++            json.dumps(body, sort_keys=True, separators=(",", ":")).encode("utf-8")
++        ).hexdigest()
++        self.assertEqual(digest, expected)
++
++    def test_cli_main_and_default_repo_resolution(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            tmp_path = Path(tmp)
++            fake_repo = tmp_path / "repo"
++            _make_fake_repo(fake_repo, mod.PINNED_COMMIT, symbolic_head=True, corrupt_anchor=False)
++            cert_path = tmp_path / "cert.json"
++
++            buf = io.StringIO()
++            with patch("sys.stdout", buf):
++                rc = mod.main(["--repo", str(fake_repo), "--json", "--write-cert", str(cert_path)])
++            self.assertEqual(rc, 0)
++            parsed = json.loads(buf.getvalue())
++            self.assertTrue(parsed["anchors"]["all_anchors_matched"])
++            self.assertEqual(cert_path.read_text(encoding="utf-8"), buf.getvalue())
++
++            buf_human = io.StringIO()
++            with patch("sys.stdout", buf_human):
++                rc2 = mod.main(["--standalone"])
++            self.assertEqual(rc2, 0)
++            self.assertIn("standalone", buf_human.getvalue())
++            self.assertIn("sha256=", buf_human.getvalue())
++
++            with patch.object(mod, "_default_repo_path", return_value=fake_repo):
++                buf_auto = io.StringIO()
++                with patch("sys.stdout", buf_auto):
++                    rc3 = mod.main(["--json"])
++                self.assertEqual(rc3, 0)
++                self.assertEqual(json.loads(buf_auto.getvalue())["anchors"]["anchor_mode"], "live_readonly")
++
++            with patch.object(mod, "__file__", str(tmp_path / "arm1" / "script.py")):
++                self.assertIsNone(mod._default_repo_path())
++            (tmp_path / "repos" / "magnitude" / ".git").mkdir(parents=True, exist_ok=True)
++            (tmp_path / "repos" / "magnitude" / ".git" / "HEAD").write_text(
++                f"{mod.PINNED_COMMIT}\n", encoding="utf-8"
++            )
++            with patch.object(mod, "__file__", str(tmp_path / "arm1" / "script.py")):
++                self.assertEqual(mod._default_repo_path(), (tmp_path / "repos" / "magnitude").resolve())
++
++
++if __name__ == "__main__":
++    unittest.main()

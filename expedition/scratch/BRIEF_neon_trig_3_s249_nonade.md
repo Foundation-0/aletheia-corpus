@@ -1,0 +1,51 @@
+# Pioneer Brief — `@neon-trig-3` (`Track S260` / `EXP-Q128`, Arm 3: Unconditional Pure-`Init` `TrigCReal` Upgrade of `S249` + Complete Non-ADE Coxeter Classification)
+
+## 0. Mandatory Profile & Context Hygiene
+- Load ONLY `$HOME/.gemini/config/plugins/aletheia-research/profiles/engineer.md` before coding (never load `publish/aletheia-corpus/`).
+- Keep context `<350K`: use `rg -n` + bounded `<=120L` slices, never `StartLine=None` on large files.
+- **Disjoint Write Scope:** ONLY write inside `$HOME/Projects/expedition/track-s260-trigcreal-unconditional-upgrade/arm3_s249_nonade_upgrade/` (plus isolated Lean build staging in `/tmp/s260_arm3_build/`, cleaned before closeout). NEVER mutate `S243`, `S244`, `S249`, `S250`, `S259`, `arm1_niven_engine/`, or `arm2_s243_s244_upgrade/`.
+- **Zero Engine / Source Duplication:** Import `@neon-trig-1`'s `arm1_niven_engine/Lean/` (`TrigCReal`) AND sealed read-only `S249` (`PiDichotomy`) in your isolated `/tmp/s260_arm3_build/` staging tree (`[[lean_lib]]` entries, `0` `[[require]]`, `lake-manifest.json` `"packages": []`). Store ZERO copied `.lean` files from `TrigCReal` or `S249` inside `arm3_s249_nonade_upgrade/Lean/`, and leave ZERO `.lake/` directories inside `expedition/`.
+- **Zero Leaks / Zero Bloat:** Zero `/home/` literals anywhere; `WEIGHTS=0 / ELF=0 / .pyc=0 / CRLF=0 / .lake=0` inside `expedition/`; `PYTHONDONTWRITEBYTECODE=1`; CPU-only (`CUDA_VISIBLE_DEVICES=""`).
+
+## 1. Locked Read-Only Anchors & Exact Source Scope
+- Preregistration: `$HOME/Projects/expedition/track-s260-trigcreal-unconditional-upgrade/PREREG_Q128.md` (`sha256:7245a56504751509faf072ede9d0a05e3dc3f26168ab9fa6e1cf0c63dea0aedf`).
+- Source Manifest (all 34 sealed `.lean` SHAs): `$HOME/Projects/expedition/track-s260-trigcreal-unconditional-upgrade/SOURCE_ANCHOR_MANIFEST.json` (`sha256:42967a52d68f819d8090f57747740a7943a60c5944f6dedeb3b8a92df3afb369`).
+- Survey Dump (exact declaration lists & line numbers): `$HOME/Projects/expedition/scratch/q128_source_survey.json`.
+- **Read-Only `S249` (`track-s249-pi-packing-covering-dichotomy/`, 7 files, `185` theorems, `203` audited public decls):**
+  - `PiDichotomy/ChebyshevObstruction.lean` (`aa3da8cd59e07a71...`, 94 thm): `IsPiRationalRat`, `IsPiRationalSqRat`, `ZPhi.IsPiRationalZPhi`, `ZPhi.IsPiRationalSqZPhi`, `ZPhiSqrt2.IsPiRationalSqRecip`, `ZSqrt2.IsPiRationalZSqrt2`, `ZSqrt2.IsPiRationalSqZSqrt2`, `monicDeg2Witness` (`t = √2 - 1`), `monicDeg4Witness` (`u = 3 - √2`).
+  - `PiDichotomy/Polytopes.lean` (`700a379cc6c3ff3b...`, 40 thm): $S^1$ regular $N$-gons, $S^2$ all 5 Platonic solids + cuboctahedron + `no_platonic_solid_is_classI`, $S^3$ polytopes (5-cell, 16-cell, 8-cell, 24-cell, $A_4$, $V_{120}$, $V_{600}$, $V_{720}$), infinite families $\alpha_d, \beta_d, \gamma_d$ ($d \ge 2$).
+  - `PiDichotomy/RootSystems.lean` (`eb49421e6d04f25a...`, 32 thm): complete simply-laced ADE ($A_n$ Class I iff $n \in \{2,3,7\}$; $D_n$ Class I iff $n \in \{3,4,8\}$; $E_6, E_7$ Class II; $E_8$ Class I + shallow hole $A_8$ $\cos = 3/4$ $\pi$-defect).
+  - `PiDichotomy/LeechDecoupling.lean` (`17f5205c40b15a5b...`, 17 thm): Euclidean deep hole ($\pi/3, \pi/4$, Class I) vs spherical covering interval $4\cos^2 \in (1, 3/2]$ (`leech_conditional_spherical_pi_defect` — keep the 11-design / facet-rationality geometric hypotheses explicitly tagged per Law 4!).
+  - `PiDichotomy/UniversalTheorem.lean` (`224a0234a7acf5d4...`, 2 thm): unified summary + non-vacuity.
+
+## 2. Exact Deliverables (`KG_3_1 .. KG_3_6`)
+While `@neon-trig-1` builds the universal `TrigCReal` extensions, immediately start drafting your `S249` 203-entry ledger skeleton AND proving the new pure-`Init` non-ADE Voronoi chamber optimality theorems (`B_n/C_n`, `F_4`, `G_2`/`I_2(m)`, `H_3`); once `@neon-trig-1` posts the `TrigCReal` API on the board, wire up directly against `arm1_niven_engine/Lean/`!
+
+1. **Unconditional `S249` Upgrade (`arm3_s249_nonade_upgrade/Lean/S249NonADEUpgrade/S249Upgrade.lean`, `KG_3_2`):**
+   - Define `RealDichotomyClass (θ_pack θ_cov : CReal) (c : DichotomyClass) : Prop` directly in terms of `@neon-trig-1`'s constructive `IsRealPiRational` (zero algebraic proxies!).
+   - Upgrade **EVERY** `IsPiRational*` / `HasDichotomyClass` theorem across `Polytopes.lean`, `RootSystems.lean`, `LeechDecoupling.lean`, `ChebyshevObstruction.lean` (including constructive `CReal` realization of `monicDeg2Witness` `2 cos θ = √2 - 1` and `monicDeg4Witness` `4 cos^2 θ = 3 - √2` as genuine `CReal` angles with `¬ IsRealPiRational θ`!), and `UniversalTheorem.lean` to unconditional pure-`Init` `CReal` theorems!
+   - For Leech $\Lambda_{24}$: upgrade Euclidean deep hole unconditionally to `RealDichotomyClass` Class I, upgrade the spherical interval $4\cos^2\theta \in (1, 3/2] \implies \neg\mathrm{IsRealPiRational}(\theta)$ unconditionally on `CReal`, and preserve the explicit 11-design / facet-rationality hypotheses in `leech_conditional_spherical_pi_defect` (`PARTIALLY_UPGRADED_EXPLICIT_GEOM_HYP`).
+
+2. **New Complete Non-ADE Finite Coxeter Root-Shell Classification (`arm3_s249_nonade_upgrade/Lean/S249NonADEUpgrade/NonADECoxeter.lean`, `KG_3_3`):**
+   Prove exact normalized unit root-shell packing & Voronoi covering optimality AND unconditional `RealDichotomyClass` on `CReal` for ALL non-ADE irreducible finite Coxeter groups:
+   - **`I_2(m)` (`m ≥ 3`, including `G_2 = I_2(6)`):** $\alpha_{\mathrm{nn}} = \pi/m$, $\theta_{\mathrm{cov}} = \pi/(2m)$ $\implies$ **Class I** for all $m \ge 3$ (specifically $G_2$: $\pi/6$, $\pi/12$, $4\cos^2(\pi/12) = 2+\sqrt{3}$).
+   - **`B_n / C_n` (`n ≥ 2`, `2n^2` normalized roots on `S^{n-1}`):** Prove exact Weyl-chamber global covering optimum: packing $\alpha_{\mathrm{nn}} = \pi/4$; covering $n=2 \Rightarrow 4\cos^2 = 2+\sqrt{2}$ ($\pi/8$, Class I), and for all $n \ge 3$ the diagonal $(1,\dots,1)/\sqrt{n}$ strictly beats the short-long bisector $(1,\sqrt{2}-1,\dots,\sqrt{2}-1)$ yielding **$4\cos^2\theta_{\mathrm{cov}}(\hat{B}_n) = 8/n$** $\implies$ unconditional iff theorem: **Class I iff $n \in \{2, 4, 8\}$**, **Class II** for all other $n \ge 3$!
+   - **`F_4` (`48` normalized roots on `S^3` = `D_4 ∪ D_4^*`):** Prove exact Voronoi chamber global optimality at bisector $x = (1, \sqrt{2}-1, \sqrt{2}-1, 3-2\sqrt{2})$ ($\|x\|^2 = 8(3-2\sqrt{2})$), giving $\cos\theta_{\mathrm{cov}}(\hat{F}_4) = \frac{2+\sqrt{2}}{4}$, $4\cos^2\theta_{\mathrm{cov}} = \frac{3+2\sqrt{2}}{2}$, $2\cos(2\theta_{\mathrm{cov}}) = \frac{-1+2\sqrt{2}}{2}$, minimal poly $4y^2+4y-7=0$ (norm $-7$ coprime to $2$) $\implies$ unconditional **Class II** ($\theta_{\mathrm{pack}}=\pi/4$, $\theta_{\mathrm{cov}}/\pi \notin \mathbb{Q}$ — Class I $\cup$ Class I $\to$ Class II!).
+   - **`H_3` (`30` normalized roots on `S^2` = icosidodecahedron):** Prove exact Voronoi optimality distinguishing pentagonal shallow holes ($\theta_{\mathrm{pent}} = \pi/10$, rational) from triangular deep holes $(1,1,1)/\sqrt{3}$ with $\cos\theta_{\mathrm{cov}}(\hat{H}_3) = \phi/\sqrt{3}$, $4\cos^2\theta_{\mathrm{cov}} = \frac{4+4\phi}{3}$ (norm $-16$ coprime to $3$) $\implies$ unconditional **Class II** ($\alpha_{\mathrm{nn}} = \pi/5$, $\theta_{\mathrm{cov}}/\pi \notin \mathbb{Q}$).
+   - **`all_irreducible_finite_coxeter_pi_dichotomy`:** Unified unconditional `CReal` theorem covering ALL irreducible finite Coxeter root shells ($A_n, B_n, C_n, D_n, E_6, E_7, E_8, F_4, G_2, H_3, H_4, I_2(m)$)!
+
+3. **Exact 1-to-1 Theorem Mapping Ledger (`THEOREM_UPGRADE_LEDGER_S249.json`, `KG_3_4`):**
+   - Must account for **100%** of `S249`'s `203` audited public declarations (`185` theorems + `18` public defs/types), tagging every row with exact `source_file`, `source_file_sha256`, `source_theorem`, `status` (`DIRECTLY_UPGRADED_TO_UNCONDITIONAL_CREAL`, `PARTIALLY_UPGRADED_EXPLICIT_GEOM_HYP`, or `ALREADY_UNCONDITIONAL_ALGEBRAIC`), and `upgraded_theorem` verified live in `VerifyAxioms.lean` — PLUS a separate `new_nonade_theorems` section (`NEW_UNIVERSAL_OR_NONADE_THEOREM`) so zero counts are conflated!
+
+4. **Live Isolated Build, `VerifyAxioms.lean` & `--check` Verifier (`KG_3_1`, `KG_3_5`, `KG_3_6`):**
+   - `arm3_s249_nonade_upgrade/Lean/VerifyAxioms.lean`: `#print axioms` for EVERY public decl in `S249NonADEUpgrade` (`0` `Classical.choice`, `0` `sorryAx`, `0` `ofReduceBool`/`ofReduceNat`, `0` `trustCompiler`, `0` Mathlib).
+   - `arm3_s249_nonade_upgrade/arm3_verify.py` (with `--check` exact rederivation):
+     - Verifies on-disk SHA-256 of `PREREG_Q128.md`, `SOURCE_ANCHOR_MANIFEST.json`, all 7 read-only `S249` `.lean` files, and all `arm1_niven_engine/Lean/` files.
+     - Stages `arm1_niven_engine/Lean`, read-only `S249`, and `arm3_s249_nonade_upgrade/Lean` into `/tmp/s260_arm3_build/`, runs live `lake build` + `lake env lean VerifyAxioms.lean`, verifies 100% axiom purity + 100% ledger-to-`VerifyAxioms` match, cleans `/tmp/s260_arm3_build/` (`0` `.lake/` in `expedition/`).
+     - Runs independent exact-`Fraction`/`Decimal(prec=80)` cross-checks on $B_n/C_n, F_4, G_2, H_3, H_4$ covering angles + domain-valid R5 negative controls (Class I positive witnesses $G_2, B_2, B_4, B_8, A_2, A_3, D_4, A_7, D_8, E_8$; perturbed $F_4/H_3$ polynomial rejected; tampered ledger SHA / missing row rejected).
+     - Emits `STAGE1_VERDICT.json` and `STAGE1_REPORT.md` (`--check` strict JSON & report parity).
+   - Enforce R4 `3x -I` (`0` bare `assert`s) and `aletheia audit-check <SINGLE_PATH> --safety-scan --include-host-hygiene` (plus `--lean-audit --allow-project-import TrigCReal --allow-project-import PiDichotomy --allow-project-import S249NonADEUpgrade` on `arm3_s249_nonade_upgrade/Lean/`).
+
+## 3. Cross-Arm Board Handoffs & Closeout
+- Pin your final `--check` run to `@neon-trig-1`'s sealed `arm1_niven_engine/Lean/` SHAs, and cross-check shared `V120`/`V600`/`V720` angle conventions (`α_nn` vs half-angle `θ_pack`) with `@neon-trig-2` via concise board message (`<=8L`, `<=1500 B`).
+- **Final Closeout:** Update `update_steps` to all `done`, then in the SAME final turn call `post_message` (`<=8L`, `<=1500 B`, `[done]`, paths + SHA-256s of `THEOREM_UPGRADE_LEDGER_S249.json`, `STAGE1_VERDICT.json`, `STAGE1_REPORT.md`, exact Law-4 counts of directly upgraded vs partially upgraded vs already unconditional vs new non-ADE theorems, live axiom counts, `audit-check` PASS) AND `swarm_wait` (never end with `tool_calls=[]`).

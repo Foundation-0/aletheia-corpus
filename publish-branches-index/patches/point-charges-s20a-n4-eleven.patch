@@ -1,0 +1,2137 @@
+diff --git a/studies/pure-q-krawczyk-n4-eleven-audit120a/POINT_CHARGES_N2_REPORT.md b/studies/pure-q-krawczyk-n4-eleven-audit120a/POINT_CHARGES_N2_REPORT.md
+new file mode 100644
+index 0000000..f5e2d57
+--- /dev/null
++++ b/studies/pure-q-krawczyk-n4-eleven-audit120a/POINT_CHARGES_N2_REPORT.md
+@@ -0,0 +1,95 @@
++# Track S20a — Zero-Float Pure-$\mathbb{Z}/\mathbb{Q}$ Krawczyk & Bareiss Sylvester-Inertia Certification of Four-Charge `11`-Equilibria Configurations (`Foundation-0/point-charges#22`)
++
++- **Track ID:** `TRACK-S20A-POINT-CHARGES-N2-EQUILIBRIA`
++- **Oracle Class:** `exact-dyadic-interval+bareiss-sylvester` (Python 3 standard library only: `int`, `fractions.Fraction`, `math.isqrt`; **zero IEEE-754 floats**, **zero external dependencies**, **zero bare `assert`s**, **zero RNG**)
++- **Law-4 Novelty Accounting:** `N1` independent zero-shared-code pure-$\mathbb{Z}/\mathbb{Q}$ certification & Law-2b bifurcation-wall proof over existing `N2` four-charge configurations (`Foundation-0/point-charges#22` by `@zero-aska` at commit `da0aaa4f44780e27eef1ca44d80f4d743592095a`, following the classical Maxwell 1873 conjecture, Gabrielov–Novikov–Shapiro 2007 formalization, Arathoon et al. Jul 2026 `arXiv:2607.27197` $n=5$ counterexample, `arXiv:2607.28785`, and Shiva Kintali Aug 2026 proving $M(4) \ge 11$).
++
++---
++
++## 1. OWN_TERMS_FIRST — Problem Statement & Scope Boundary
++
++For $n$ positive point charges $q_1, \dots, q_n \in \mathbb{Q}_{>0}$ at distinct sites $a_1, \dots, a_n \in \mathbb{Q}^3$, the electrostatic Coulomb potential on $\mathbb{R}^3 \setminus \{a_1, \dots, a_n\}$ is
++$$V(x) = \sum_{j=1}^n \frac{q_j}{\|x - a_j\|}, \qquad \nabla V(x) = -\sum_{j=1}^n q_j \frac{x - a_j}{\|x - a_j\|^3}, \qquad H(x) = \nabla^2 V(x) = \sum_{j=1}^n q_j \left(\frac{3(x - a_j)(x - a_j)^\top}{\|x - a_j\|^5} - \frac{I_3}{\|x - a_j\|^3}\right).$$
++Maxwell's 1873 conjecture (formalized by Gabrielov–Novikov–Shapiro 2007) asserted at most $(n - 1)^2$ non-degenerate critical points ($\nabla V(x) = 0$, $\det H(x) \ne 0$), which equals $9$ for $n = 4$.
++
++In `Foundation-0/point-charges#22` (commit `da0aaa4f44780e27eef1ca44d80f4d743592095a`, tree `92121f912928589a0e9930631c09d52a6d22d01a`), `@zero-aska` constructed three explicit rational four-charge configurations (`n4-eleven-short`, `n4-eleven-flat`, `n4-eleven-jet`) and checked them with C-library ball arithmetic (`python-flint`/`Arb`, `NumPy`/`SciPy`/`mpmath`).
++
++**What Track S20a independently proves (zero shared code, zero floats, stdlib only):**
++1. **Air-tight lower bound $N_{\mathrm{eq}} \ge 11 > 9$ on ALL three `#22` configurations (`33/33` equilibria):** For each configuration, `11` pairwise-disjoint closed rational boxes $X_1, \dots, X_{11} \subset \mathbb{Q}^3$ avoid all charge sites, strictly contract under the exact Krawczyk operator ($K(X_k) \subset \mathrm{int}(X_k)$ and $\rho_k = \|I_3 - Y_k H(X_k)\|_\infty < 1$), and carry certified non-degenerate Sylvester inertia (`7` of Morse index $\lambda = 2$, inertia $(1,2,0)$; `4` of Morse index $\lambda = 1$, inertia $(2,1,0)$; Earnshaw $m_0 = m_3 = 0$; Poincaré–Hopf alternating sum $\sum_{k=1}^{11} (-1)^{\lambda_k} = m_2 - m_1 = 3 = n - 1$).
++2. **Exact Law-2b `11 -> 9` Saddle-Node Bifurcation Wall (`bracket width = 1/10^9`):** Perturbing a single charge $q_2(\tau) = 1 + \tau$ on `n4-eleven-short`, we certify **both sides** of the fold singularity ($\gamma = 0$): `11` equilibria at $\tau_{\mathrm{lo}} = 4239/125000000$ (`3.3912e-5`) with colliding opposite-index roots `(6, 7)` strictly inside a rational box $B_{\mathrm{annih}}$, and `9` surviving equilibria (`m_1 = 3, m_2 = 6, m_2 - m_1 = 3`) strictly outside $B_{\mathrm{annih}}$ at $\tau_{\mathrm{hi}} = 33913/1000000000$ (`3.3913e-5`) paired with a certified `48`-leaf centered-form zero-free exclusion cover proving $0 \notin \nabla V_{\tau_{\mathrm{hi}}}(B_{\mathrm{annih}})$.
++
++**Explicit Scope Boundary (Law 4 Honesty):**
++- Local Krawczyk certification proves **at least `11`** pairwise-disjoint non-degenerate equilibria per configuration — which is **mathematically sufficient by itself to refute Maxwell's upper bound $\le 9$**.
++- It does **not** perform global completeness exclusion over all of $\mathbb{R}^3 \setminus \{a_1, \dots, a_4\}$ (i.e., ruling out a 12th equilibrium elsewhere in $\mathbb{R}^3$; that global upper bound was handled separately in `#22` via `Arb` subdivision). Likewise, the post-fold zero-free cover proves annihilation specifically on $B_{\mathrm{annih}}$, not globally on $\mathbb{R}^3$.
++
++---
++
++## 2. Pure-$\mathbb{Z}/\mathbb{Q}$ Mathematical Proof Architecture
++
++1. **Outward-Rounded Exact Dyadic Interval Arithmetic (`PREC_BITS = 160`, $S = 2^{160}$):**
++   - Every interval is stored as an exact integer pair `(lo, hi)` denoting $[lo / 2^{160}, hi / 2^{160}] \subset \mathbb{Q}$.
++   - Rational conversion uses exact floor/ceiling shifts (`(p << P) // q` and `-(((-p) << P) // q)`), multiplication uses exact four-corner `>> P` / `-((-max) >> P)`, and $r^{-3} = u^{-3/2}$, $r^{-5} = u^{-5/2}$ use exact integer `math.isqrt` with explicit site-avoidance guard $u_{\mathrm{lo}} > 0$ (`SITE_OVERLAP`).
++2. **Exact Krawczyk Existence, Uniqueness & Box-Wide Invertibility:**
++   - For each box $X \subset \mathbb{Q}^3$ with midpoint $m$, preconditioner $Y \in \mathbb{Q}^{3\times 3}$ (quantized to $2^{-80}$ from the exact inverse of midpoint symmetric matrix $\tilde{H} \in H(X)$), and $C = I_3 - Y H(X)$, we verify both $\rho = \|C\|_\infty < 1$ and strict interior inclusion $X_{\mathrm{lo}} < K(X)_{\mathrm{lo}} \le K(X)_{\mathrm{hi}} < X_{\mathrm{hi}}$ in exact `Fraction` arithmetic.
++   - By Banach's Fixed-Point Theorem and Neumann series invertibility ($\|I_3 - Y A\|_\infty \le \rho < 1$ for every $A \in H(X)$), $X$ contains a **unique** zero $x^*$ of $\nabla V$, and **every** matrix $A \in H(X)$ is invertible.
++3. **Exact Bareiss + Lagrange Sylvester-Inertia Transfer (`S^T \tilde{H} S = D`):**
++   - Because both $\tilde{H}$ and $H(x^*)$ lie in the convex symmetric interval box $H(X)$, the straight segment $(1-t)\tilde{H} + t H(x^*) \subset H(X)$ consists exclusively of invertible symmetric matrices; hence $\mathrm{inertia}(H(x^*)) = \mathrm{inertia}(\tilde{H})$.
++   - `sylvester_inertia_exact` performs exact rational Lagrange congruence diagonalization over $\mathbb{Q}$, constructs the explicit transform $S \in \mathrm{GL}_3(\mathbb{Q})$, **self-verifies** $\det(S) \ne 0$ via fraction-free integer Bareiss elimination (`bareiss_det_exact`) and exact identity $S^\top \tilde{H} S = \mathrm{diag}(d_1, d_2, d_3)$, and cross-checks against the direct $3\times 3$ interval determinant `iv_det3(H(X))` strictly excluding `0` plus harmonic trace enclosure $0 \in \mathrm{tr}(H(X))$.
++4. **Centered-Form Mean-Value Zero-Free Exclusion (`certify_zero_free_box`):**
++   - For any subbox $B$ with midpoint $m$ and fold normal $v \in \mathbb{Q}^3$, MVT yields $\nabla V(x) \in \nabla V(m) + H(B)(B - m)$ and $v^\top \nabla V(x) \in v^\top \nabla V(m) + (v^\top H(B))(B - m)$. Excluding `0` in any coordinate or along $v$ (which suppresses linear overestimation near $\ker H(x_*)$) certifies $0 \notin \nabla V(B)$.
++
++---
++
++## 3. Certified Results Summary (`point_charges_n2_certificate.json`)
++
++| Configuration | $n$ | Maxwell $(n-1)^2$ | Certified Equilibria ($\ge$) | Exceeds Maxwell? | $(m_0, m_1, m_2, m_3)$ | $m_2 - m_1$ | Box Half-Width | $\max \rho_{\mathrm{Kraw}}$ |
++|---|---:|---:|---:|:---:|---|---:|---|---|
++| `n2-analytic-control` | `2` | `1` | `1` | No (exact control) | `(0, 0, 1, 0)` | `1` | `1/2^20` | `~1.431e-05` |
++| `n4-eleven-short` (`#22`) | `4` | `9` | **`11`** | **Yes (`11 > 9`)** | `(0, 4, 7, 0)` | `3` | `1/2^40` | `~5.126e-08` |
++| `n4-eleven-flat` (`#22`) | `4` | `9` | **`11`** | **Yes (`11 > 9`)** | `(0, 4, 7, 0)` | `3` | `1/2^40` | `~1.851e-07` |
++| `n4-eleven-jet` (`#22`) | `4` | `9` | **`11`** | **Yes (`11 > 9`)** | `(0, 4, 7, 0)` | `3` | `1/2^40` | `~5.412e-06` |
++
++### Law-2b Exact Saddle-Node Fold Wall (`n4-eleven-short`, $q_2(\tau) = 1 + \tau$)
++
++| State | $\tau$ | Certified Equilibria | $(m_1, m_2)$ | $m_2 - m_1$ | $\max \rho_{\mathrm{Kraw}}$ | Annihilation Region $B_{\mathrm{annih}}$ Proof |
++|---|---|---:|---|---:|---|---|
++| Pre-fold | `4239/125000000` (`3.3912e-5`) | **`11`** | `(4, 7)` | `3` | `~2.885e-06` | Colliding pair `(6, 7)` (indices `1` & `2`, $\ell_\infty$ gap `~6.570e-06`) **strictly inside** $B_{\mathrm{annih}}$ |
++| Post-fold | `33913/1000000000` (`3.3913e-5`) | **`9`** | `(3, 6)` | `3` | `~7.154e-08` | Surviving `9` boxes **strictly disjoint** from $B_{\mathrm{annih}}$; **`48`-leaf** centered-form cover proves $0 \notin \nabla V_{\tau_{\mathrm{hi}}}(B_{\mathrm{annih}})$ |
++
++- **Certified fold bracket width:** $\Delta\tau = \tau_{\mathrm{hi}} - \tau_{\mathrm{lo}} = 1 / 10^9$ (`10^-9`), preserving the Poincaré–Hopf invariant $m_2 - m_1 = 3$ identically across the annihilation of the `(index 1, index 2)` pair.
++- **Source provenance hashes (`Foundation-0/point-charges#22 @ da0aaa4f`):**
++  - `certificates/n4-eleven-short.json`: `921842862facd0a837e3400cf8dd1fffe6e57efdafa9ff1c043fd013ba33efcc`
++  - `certificates/n4-eleven-flat.json`: `a17b38e01f23a8535b076ce06d604cba1554f80713ab0bc5beec8e4c66cf6ebe`
++  - `certificates/n4-eleven-jet.json`: `0d9e335eeeda62d4302da95793cb09c77c0bd7cffc9e4ac359953ca5aeeb32e8`
++
++---
++
++## 4. Verification, Mutation, Zone-B Hardening & Frozen Manifest
++
++- **4-Mode Isolated `-I` Parity (`-I -B`, `-I -O -B`, `-I -B -W error`, `PYTHONHASHSEED=42 -I -B`):**
++  - `point_charges_n2_audit.py --standalone --json` matches `point_charges_n2_certificate.json` byte-for-byte across all `4` modes (`payload_sha256: 11be56ab97dc4b09de1ab52a23a6d800c3f49f7feba8f1fc508a9a9abf34d326`, `certificate_sha256: df784478d34ea9b3e29b0af97843ed75f2963598f674c8320e96b9d7ee71416e`).
++  - `point_charges_n2_audit.py --check point_charges_n2_certificate.json`: `valid: true` × 4.
++  - `test_point_charges_n2_r5.py`: **`12/12 OK`** × 4 (`0` bare `assert`s, `0` skips; includes R2 public-API Zone-B regressions closing `S20A-BUG-01` & `S20A-BUG-02`).
++- **Live `aletheia v2.0.0 mutate --max-mutants 0 --work-root . --add-cwd` (`-I -O -B -W error`):**
++  - `point_charges_n2_oracle.py`: **`72/72` (`100.0%`, `survived=0`, `truncated=False`) KILLED**.
++  - `point_charges_n2_audit.py`: **`36/36` (`100.0%`, `survived=0`, `truncated=False`) KILLED**.
++  - **Combined:** **`108/108` (`100.0%`) KILLED**.
++- **Exhaustive AST `BoolOp` (`and` <-> `or`) Sweep (`-I -O -B -W error`):**
++  - `point_charges_n2_oracle.py`: **`23/23` (`100.0%`, `survived=[]`) KILLED**.
++  - `point_charges_n2_audit.py`: **`5/5` (`100.0%`, `survived=[]`) KILLED**.
++  - **Combined:** **`28/28` (`100.0%`) KILLED**.
++- **Live `Track S19c` Zone-B Adversarial Fuzzer (`zone_b_fuzzer.py`, all 16 classes `ZB01`..`ZB16`):**
++  - CLI surface (`--target-cli point_charges_n2_audit.py`): **`23/23` `REJECTED_CLEAN`** (`bypasses=0, crashes=0, passed=true`).
++  - In-memory surface (`verify_certificate_dict`): **`18/18` `REJECTED_CLEAN`** (`bypasses=0, crashes=0, passed=true`).
++  - **Combined:** **`41/41` (`100.0%`) `REJECTED_CLEAN`**.
++- **`aletheia v2.0.0 audit-check . --strict-ancestors --safety-scan --scripts point_charges_n2_audit.py test_point_charges_n2_r5.py`:** `PASS` (`5` files, `2/2` R4, `0` bare asserts, `0` CRLF, `0` pycache, `0` path/secret leaks, `0` safety findings).
++
++### Frozen File Manifest (R2; excluding self-hash of this report)
++
++| File | Lines | Bytes | SHA-256 |
++|---|---:|---:|---|
++| `point_charges_n2_oracle.py` | `951` | `47,216` | `87b55d1b692b4b3ab64d7e923beb51f405dd42519a5c771345e33c3150b3bf96` |
++| `point_charges_n2_audit.py` | `289` | `11,957` | `d8d3b9e7b0f26ac6df46040ed2bd5eb79b82d6b99c6351e33e20070ad445d0ce` |
++| `test_point_charges_n2_r5.py` | `723` | `41,803` | `379f144a969005761dad3b61e843461957116e0cfd3bc8970792df49f01a6def` |
++| `point_charges_n2_certificate.json` | `1` | `4,871` | `2f204756a7d5ff8ee99de05f69430c30031d95a9783544985841a1c5d52f41a1` |
++| `POINT_CHARGES_N2_REPORT.md` | — | — | Verified in handoff receipt |
+diff --git a/studies/pure-q-krawczyk-n4-eleven-audit120a/README.md b/studies/pure-q-krawczyk-n4-eleven-audit120a/README.md
+new file mode 100644
+index 0000000..7d13401
+--- /dev/null
++++ b/studies/pure-q-krawczyk-n4-eleven-audit120a/README.md
+@@ -0,0 +1,42 @@
++# Pure-$\mathbb{Z}/\mathbb{Q}$ Krawczyk & Bareiss Sylvester-Inertia Certification of Four-Charge `11`-Equilibria Configurations (`AUDIT-120AR`)
++
++Independent, zero-dependency, zero-float Python 3 standard-library (`int`, `fractions.Fraction`, `math.isqrt`) certification study for the three four-charge `11`-equilibria configurations introduced in [`Foundation-0/point-charges#22`](https://github.com/Foundation-0/point-charges/pull/22) (`@zero-aska`, commit `da0aaa4f44780e27eef1ca44d80f4d743592095a`).
++
++## Novelty Accounting & Prior Art
++
++- **Historical lineage:** Maxwell (1873) conjectured at most $(n - 1)^2$ non-degenerate electrostatic equilibria for $n$ positive point charges; Gabrielov–Novikov–Shapiro (2007) formalized the problem; Arathoon–Ball–Kvalheim (Jul 2026, `arXiv:2607.27197`, `arXiv:2607.28785`) disproved it for $n = 5$; Shiva Kintali (Aug 2026) proved $M(4) \ge 11$; `@zero-aska` (`Foundation-0/point-charges#22`) constructed three explicit rational four-charge configurations (`n4-eleven-short`, `n4-eleven-flat`, `n4-eleven-jet`) and certified them with C-library `python-flint`/`Arb` ball arithmetic.
++- **Contribution of this study (Law-4 `N1` certification over `#22`'s `N2` configurations):**
++  1. Independently certifies all **`33/33`** equilibria across `n4-eleven-short`, `n4-eleven-flat`, and `n4-eleven-jet` (`11` pairwise-disjoint closed rational boxes per configuration, plus the analytic `n2-analytic-control`) using **zero shared code**, **zero IEEE-754 floats**, and **zero third-party libraries** — proving $N_{\mathrm{eq}} \ge 11 > 9$, Morse-index profile `(m_0, m_1, m_2, m_3) = (0, 4, 7, 0)`, and Poincaré–Hopf sum $m_2 - m_1 = 3 = n - 1$ via `160`-bit outward-rounded exact dyadic intervals, exact Krawczyk contraction, and exact Lagrange congruence ($S^\top \tilde{H} S = D$, self-verified with fraction-free integer Bareiss determinant $\det S \ne 0$).
++  2. Certifies the exact **`11 -> 9` saddle-node bifurcation wall** on `n4-eleven-short` under $q_2(\tau) = 1 + \tau$ within bracket width $\Delta\tau = 1/10^9$: `11` equilibria at $\tau_{\mathrm{lo}} = 4239/125000000$ with colliding opposite-index roots `(6, 7)` strictly inside rational box $B_{\mathrm{annih}}$, and `9` surviving equilibria (`m_1 = 3, m_2 = 6, m_2 - m_1 = 3`) strictly outside $B_{\mathrm{annih}}$ at $\tau_{\mathrm{hi}} = 33913/1000000000$ paired with a certified `48`-leaf centered-form mean-value cover proving $0 \notin \nabla V_{\tau_{\mathrm{hi}}}(B_{\mathrm{annih}})$.
++
++## Scope Boundary
++
++- **Lower bound vs. global completeness:** Local Krawczyk certification proves **at least `11`** distinct non-degenerate equilibria per configuration, which is mathematically sufficient on its own to refute Maxwell's $(4 - 1)^2 = 9$ upper bound. It does **not** perform global completeness exclusion over all of $\mathbb{R}^3 \setminus \{a_1, \dots, a_4\}$ (handled separately in `#22` via `Arb` global subdivision). Likewise, the post-fold zero-free exclusion proof certifies annihilation specifically on $B_{\mathrm{annih}}$.
++- **CI isolation:** This directory is intentionally placed under `studies/` rather than `certificates/` so the repository's `.github/workflows/verify.yml` (`python verify_arb.py certificates/*.json`) remains completely untouched.
++
++## Reproduction (Zero External Dependencies)
++
++Run from inside `studies/pure-q-krawczyk-n4-eleven-audit120a/` with any standard Python 3.11+ interpreter (verified across all four isolated `-I` modes: `-I -B`, `-I -O -B`, `-I -B -W error`, and `PYTHONHASHSEED=42 -I -B`):
++
++```bash
++# 1. Regenerate canonical certificate from scratch and compare byte-for-byte
++python3 -I -B point_charges_n2_audit.py --standalone --json | diff -u point_charges_n2_certificate.json -
++
++# 2. Verify frozen certificate independently (exits 0 with valid: true)
++python3 -I -B point_charges_n2_audit.py --check point_charges_n2_certificate.json
++
++# 3. Run the 12-test R5 regression, negative-control & Zone-B hardening suite
++python3 -I -O -B -W error test_point_charges_n2_r5.py
++```
++
++## Frozen Study File Manifest
++
++All five core study files are bit-identical copies of the frozen `Track S20a` R2 (`AUDIT-120AR`) verification artifacts; full mathematical details and mutation/fuzzing results are documented in [POINT_CHARGES_N2_REPORT.md](POINT_CHARGES_N2_REPORT.md).
++
++| File | Lines | Bytes | SHA-256 |
++|---|---:|---:|---|
++| `point_charges_n2_oracle.py` | `951` | `47,216` | `87b55d1b692b4b3ab64d7e923beb51f405dd42519a5c771345e33c3150b3bf96` |
++| `point_charges_n2_audit.py` | `289` | `11,957` | `d8d3b9e7b0f26ac6df46040ed2bd5eb79b82d6b99c6351e33e20070ad445d0ce` |
++| `test_point_charges_n2_r5.py` | `723` | `41,803` | `379f144a969005761dad3b61e843461957116e0cfd3bc8970792df49f01a6def` |
++| `point_charges_n2_certificate.json` | `1` | `4,871` | `2f204756a7d5ff8ee99de05f69430c30031d95a9783544985841a1c5d52f41a1` |
++| `POINT_CHARGES_N2_REPORT.md` | `95` | `11,718` | `9d3cbd1463738b29ca285792bf7eaeccbd9b033f0be0958924afb17eec38e8be` |
+diff --git a/studies/pure-q-krawczyk-n4-eleven-audit120a/point_charges_n2_audit.py b/studies/pure-q-krawczyk-n4-eleven-audit120a/point_charges_n2_audit.py
+new file mode 100644
+index 0000000..918540f
+--- /dev/null
++++ b/studies/pure-q-krawczyk-n4-eleven-audit120a/point_charges_n2_audit.py
+@@ -0,0 +1,289 @@
++"""Fail-closed Zone-B hardened standalone CLI & certificate checker for Track S20a.
++
++Zero external dependencies, zero floats, zero bare asserts.
++Hardened against all 16 Zone-B adversarial classes (ZB01..ZB16):
++non-ASCII / surrogate digests & keys, huge integers, deep nesting, bool-as-int
++re-signed SHA forgeries, duplicate JSON keys, floats/NaN/Infinity, non-object
++roots, CRLF/non-canonical bytes, hostile Mapping/Sequence/builtin subclasses,
++hollow re-signed payloads, symlink targets & symlink ancestors, missing/dir paths,
++and invalid UTF-8 / truncated JSON.
++"""
++from __future__ import annotations
++
++import hashlib
++import hmac
++import json
++import os
++from pathlib import Path
++import sys
++from typing import Any
++
++sys.path.insert(0, str(Path(__file__).resolve().parent))
++import point_charges_n2_oracle as oracle
++from point_charges_n2_oracle import PointChargeCertError
++
++SCHEMA_ID = "aletheia.track_s20a.point_charges_n2.v1"
++MAX_JSON_DEPTH = 48
++MAX_JSON_NODES = 10000
++MAX_INT_BITS = 14000
++HEX_LOWER = frozenset("0123456789abcdef")
++TOP_KEYS = ("schema", "payload", "payload_sha256", "certificate_sha256")
++
++
++def _check_utf8_str(val: str) -> None:
++    try:
++        val.encode("utf-8")
++    except UnicodeEncodeError as exc:
++        raise PointChargeCertError("INVALID_UNICODE_STR", "string contains lone UTF-16 surrogate") from exc
++
++
++def validate_json_tree_iterative(root: Any) -> None:
++    """Iteratively validate exact JSON-compatible built-in types, depth, node count, UTF-8, and int size."""
++    stack: list[tuple[Any, int]] = [(root, 0)]
++    nodes = 0
++    while stack:
++        val, depth = stack.pop()
++        if depth > MAX_JSON_DEPTH:
++            raise PointChargeCertError("JSON_TOO_DEEP", "JSON nesting exceeds depth cap")
++        nodes += 1
++        if nodes > MAX_JSON_NODES:
++            raise PointChargeCertError("JSON_TOO_LARGE", "JSON node count exceeds cap")
++        t = type(val)
++        if t is dict:
++            for k, v in val.items():
++                if type(k) is not str:
++                    raise PointChargeCertError("NON_STR_KEY", "dict keys must be exact str")
++                _check_utf8_str(k)
++                stack.append((v, depth + 1))
++        elif t is list:
++            for item in val:
++                stack.append((item, depth + 1))
++        elif t is str:
++            _check_utf8_str(val)
++        elif t is int:
++            if val.bit_length() > MAX_INT_BITS:
++                raise PointChargeCertError("INT_TOO_LARGE", "integer exceeds bit limit")
++        elif t is bool or val is None:
++            continue
++        else:
++            raise PointChargeCertError("FORBIDDEN_JSON_TYPE", "disallowed value type in exact JSON tree")
++
++
++def canonical_json_bytes(obj: Any) -> bytes:
++    """Serialize a validated zero-float exact object to canonical UTF-8/ASCII JSON bytes."""
++    validate_json_tree_iterative(obj)
++    try:
++        return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False).encode("ascii")
++    except (TypeError, ValueError, RecursionError) as exc:
++        raise PointChargeCertError("CANONICAL_SERIALIZE_ERROR", "failed to canonically serialize JSON") from exc
++
++
++def sha256_hex(data: bytes) -> str:
++    return hashlib.sha256(data).hexdigest()
++
++
++def _require_hex64(val: Any, field: str) -> str:
++    if type(val) is not str or len(val) != 64 or not val.isascii() or not all(ch in HEX_LOWER for ch in val):
++        raise PointChargeCertError("INVALID_SHA256", f"{field} must be a 64-char lowercase ASCII hex digest")
++    return val
++
++
++def exact_json_equal(a: Any, b: Any) -> bool:
++    """Iterative type-strict equality over JSON trees (distinguishes bool from int)."""
++    stack: list[tuple[Any, Any]] = [(a, b)]
++    while stack:
++        x, y = stack.pop()
++        tx = type(x)
++        if tx is not type(y):
++            return False
++        if tx is dict:
++            if len(x) != len(y):
++                return False
++            for k, xv in x.items():
++                if k not in y:
++                    return False
++                stack.append((xv, y[k]))
++        elif tx is list:
++            if len(x) != len(y):
++                return False
++            for xi, yi in zip(x, y):
++                stack.append((xi, yi))
++        elif x != y:
++            return False
++    return True
++
++
++def parse_strict_json_text(raw_text: str) -> dict[str, Any]:
++    """Parse strict RFC-8259 zero-float JSON object, rejecting duplicate keys, floats, NaN/Inf, deep nesting, huge ints."""
++    if type(raw_text) is not str or len(raw_text.strip()) == 0:
++        raise PointChargeCertError("EMPTY_JSON", "JSON input must be a non-empty str")
++    _check_utf8_str(raw_text)
++
++    def reject_constant(tok: str) -> Any:
++        raise PointChargeCertError("JSON_CONSTANT_FORBIDDEN", f"non-standard constant forbidden: {tok!r}")
++
++    def reject_float(tok: str) -> Any:
++        raise PointChargeCertError("JSON_FLOAT_FORBIDDEN", f"float literal forbidden: {tok!r}")
++
++    def reject_dup_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
++        out: dict[str, Any] = {}
++        for k, v in pairs:
++            if k in out:
++                raise PointChargeCertError("JSON_DUPLICATE_KEY", f"duplicate JSON key: {k!r}")
++            out[k] = v
++        return out
++
++    try:
++        parsed = json.loads(
++            raw_text,
++            parse_constant=reject_constant,
++            parse_float=reject_float,
++            object_pairs_hook=reject_dup_keys,
++        )
++    except PointChargeCertError:
++        raise
++    except (ValueError, TypeError, RecursionError) as exc:
++        raise PointChargeCertError("JSON_PARSE_ERROR", "invalid or hostile JSON input") from exc
++
++    if type(parsed) is not dict:
++        raise PointChargeCertError("JSON_ROOT_NOT_OBJECT", "top-level JSON must be an object")
++    validate_json_tree_iterative(parsed)
++    return parsed
++
++
++def build_certificate() -> dict[str, Any]:
++    """Build the canonical self-signed pure-Z/Q Track S20a certificate."""
++    payload = oracle.build_full_payload()
++    payload_sha = sha256_hex(canonical_json_bytes(payload))
++    envelope = {
++        "schema": SCHEMA_ID,
++        "payload": payload,
++        "payload_sha256": payload_sha,
++    }
++    cert_sha = sha256_hex(canonical_json_bytes(envelope))
++    return {
++        "schema": SCHEMA_ID,
++        "payload": payload,
++        "payload_sha256": payload_sha,
++        "certificate_sha256": cert_sha,
++    }
++
++
++def verify_certificate_dict(cert: Any) -> dict[str, Any]:
++    """Fail-closed in-memory verification of a Track S20a certificate dict (recomputes oracle from scratch)."""
++    if type(cert) is not dict:
++        raise PointChargeCertError("CERT_NOT_DICT", "certificate must be an exact dict")
++    validate_json_tree_iterative(cert)
++    if set(cert.keys()) != set(TOP_KEYS):
++        raise PointChargeCertError("CERT_KEYS_MISMATCH", "certificate top-level keys do not match schema")
++    if cert["schema"] != SCHEMA_ID:
++        raise PointChargeCertError("SCHEMA_MISMATCH", "unexpected certificate schema")
++    claimed_payload_sha = _require_hex64(cert["payload_sha256"], "payload_sha256")
++    claimed_cert_sha = _require_hex64(cert["certificate_sha256"], "certificate_sha256")
++    if type(cert["payload"]) is not dict:
++        raise PointChargeCertError("PAYLOAD_NOT_DICT", "certificate payload must be an exact dict")
++
++    actual_payload_sha = sha256_hex(canonical_json_bytes(cert["payload"]))
++    if not hmac.compare_digest(claimed_payload_sha, actual_payload_sha):
++        raise PointChargeCertError("PAYLOAD_SHA_MISMATCH", "payload_sha256 does not match payload bytes")
++    envelope = {
++        "schema": cert["schema"],
++        "payload": cert["payload"],
++        "payload_sha256": claimed_payload_sha,
++    }
++    actual_cert_sha = sha256_hex(canonical_json_bytes(envelope))
++    if not hmac.compare_digest(claimed_cert_sha, actual_cert_sha):
++        raise PointChargeCertError("CERT_SHA_MISMATCH", "certificate_sha256 does not match envelope bytes")
++
++    expected_cert = build_certificate()
++    if not hmac.compare_digest(claimed_payload_sha, expected_cert["payload_sha256"]):
++        raise PointChargeCertError("ORACLE_PAYLOAD_MISMATCH", "payload digest disagrees with recomputed oracle")
++    return {
++        "valid": True,
++        "schema": SCHEMA_ID,
++        "payload_sha256": claimed_payload_sha,
++        "certificate_sha256": claimed_cert_sha,
++    }
++
++
++def _reject_symlinks_on_path(path: Path) -> None:
++    """Reject symlink target or any symlink ancestor component."""
++    abs_path = Path(os.path.abspath(os.fspath(path)))
++    cur = abs_path
++    while True:
++        if os.path.islink(cur):
++            raise PointChargeCertError("SYMLINK_FORBIDDEN", "symlink target or symlink ancestor forbidden")
++        parent = cur.parent
++        if parent == cur:
++            break
++        cur = parent
++
++
++def _coerce_path(path: Any) -> Path:
++    if type(path) is str:
++        if not path:
++            raise PointChargeCertError("INVALID_PATH", "path must be non-empty str or Path")
++        return Path(path)
++    if isinstance(path, Path):
++        return path
++    raise PointChargeCertError("INVALID_PATH", "path must be str or Path")
++
++
++def check_certificate_file(path: Path | str) -> dict[str, Any]:
++    """Fail-closed file verification rejecting symlinks, dirs, CRLF, non-canonical JSON, and tampered certs."""
++    p = _coerce_path(path)
++    _reject_symlinks_on_path(p)
++    if not os.path.exists(p):
++        raise PointChargeCertError("FILE_NOT_FOUND", "certificate file does not exist")
++    if not os.path.isfile(p):
++        raise PointChargeCertError("NOT_A_FILE", "certificate path is not a regular file")
++    try:
++        raw_bytes = p.read_bytes()
++    except OSError as exc:
++        raise PointChargeCertError("FILE_READ_ERROR", "failed to read certificate file") from exc
++    if b"\r" in raw_bytes:
++        raise PointChargeCertError("CRLF_FORBIDDEN", "CR/CRLF line endings forbidden in certificate")
++    try:
++        raw_text = raw_bytes.decode("utf-8")
++    except UnicodeDecodeError as exc:
++        raise PointChargeCertError("INVALID_UTF8", "certificate file is not valid UTF-8") from exc
++    cert = parse_strict_json_text(raw_text)
++    canonical = canonical_json_bytes(cert)
++    stripped = raw_bytes[:-1] if raw_bytes.endswith(b"\n") else raw_bytes
++    if stripped != canonical:
++        raise PointChargeCertError("NON_CANONICAL_JSON", "certificate bytes are not canonical JSON")
++    return verify_certificate_dict(cert)
++
++
++def main(argv: list[str] | None = None) -> int:
++    args = list(sys.argv[1:] if argv is None else argv)
++    try:
++        if args in ([], ["--standalone", "--json"]):
++            cert = build_certificate()
++            sys.stdout.write(canonical_json_bytes(cert).decode("ascii") + "\n")
++            return 0
++        if len(args) == 2 and args[0] == "--write":
++            out_path = _coerce_path(args[1])
++            _reject_symlinks_on_path(out_path)
++            if os.path.isdir(out_path):
++                raise PointChargeCertError("NOT_A_FILE", "cannot write certificate to a directory path")
++            cert = build_certificate()
++            out_bytes = canonical_json_bytes(cert) + b"\n"
++            try:
++                out_path.write_bytes(out_bytes)
++            except OSError as exc:
++                raise PointChargeCertError("FILE_WRITE_ERROR", "failed to write certificate file") from exc
++            sys.stdout.write(canonical_json_bytes({"written": str(out_path), "certificate_sha256": cert["certificate_sha256"]}).decode("ascii") + "\n")
++            return 0
++        if len(args) == 2 and args[0] == "--check":
++            res = check_certificate_file(args[1])
++            sys.stdout.write(canonical_json_bytes(res).decode("ascii") + "\n")
++            return 0
++        raise PointChargeCertError("INVALID_CLI_ARGS", "usage: --standalone --json | --write <path> | --check <path>")
++    except PointChargeCertError as exc:
++        sys.stderr.write(f"ERROR [{exc.code}]: {exc.message}\n")
++        return 2
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+diff --git a/studies/pure-q-krawczyk-n4-eleven-audit120a/point_charges_n2_certificate.json b/studies/pure-q-krawczyk-n4-eleven-audit120a/point_charges_n2_certificate.json
+new file mode 100644
+index 0000000..d35e5bc
+--- /dev/null
++++ b/studies/pure-q-krawczyk-n4-eleven-audit120a/point_charges_n2_certificate.json
+@@ -0,0 +1 @@
++{"certificate_sha256":"df784478d34ea9b3e29b0af97843ed75f2963598f674c8320e96b9d7ee71416e","payload":{"arithmetic":{"dyadic_precision_bits":160,"mode":"pure_Z_Q_outward_dyadic_intervals_and_exact_Bareiss_Sylvester","preconditioner_bits":80,"zero_floats":true},"bifurcation_wall_11_to_9":{"base_config":"n4-eleven-short","bracket_width":"1/1000000000","colliding_indices":[6,7],"colliding_linf_separation_at_tau_lo":"62055891091844445/9444732965739290427392","colliding_morse_indices":[1,2],"perturbed_charge_index":2,"poincare_hopf_invariant_across_fold":true,"post_fold":{"all_nondegenerate":true,"box_half_width":"1/1099511627776","certified_equilibria_lower_bound":9,"equilibrium_indices":[2,2,1,2,1,2,2,1,2],"exceeds_maxwell_bound":false,"expected_poincare_hopf":3,"index_counts":{"m0":0,"m1":3,"m2":6,"m3":0},"max_krawczyk_rho":"26138489401872043877036492974950637569491/365375409332725729550921208179070754913983135744","maxwell_bound":9,"morse_alternating_sum":3,"n_charges":4,"name":"n4-short-post-fold","pairwise_disjoint":true},"post_fold_zero_free_cover":{"annihilation_box":[["197/1000000","63/312500"],["-1561/1250000","-6191/5000000"],["-10611/5000000","-21161/10000000"]],"colliding_pair_strictly_inside":true,"excluded":true,"fold_normal":["19579/250000","-1","-79319/250000"],"leaves":48,"surviving_nine_strictly_outside":true},"pre_fold":{"all_nondegenerate":true,"box_half_width":"1/4398046511104","certified_equilibria_lower_bound":11,"equilibrium_indices":[2,2,1,2,1,2,1,2,2,1,2],"exceeds_maxwell_bound":true,"expected_poincare_hopf":3,"index_counts":{"m0":0,"m1":4,"m2":7,"m3":0},"max_krawczyk_rho":"1054009781107944780560687150988513413600403/365375409332725729550921208179070754913983135744","maxwell_bound":9,"morse_alternating_sum":3,"n_charges":4,"name":"n4-short-pre-fold","pairwise_disjoint":true},"tau_hi":"33913/1000000000","tau_lo":"4239/125000000"},"configurations":{"n2-analytic-control":{"all_nondegenerate":true,"box_half_width":"1/1048576","certified_equilibria_lower_bound":1,"equilibrium_indices":[2],"exceeds_maxwell_bound":false,"expected_poincare_hopf":1,"index_counts":{"m0":0,"m1":0,"m2":1,"m3":0},"max_krawczyk_rho":"20907022395982218956573176350240873056046559/1461501637330902918203684832716283019655932542976","maxwell_bound":1,"morse_alternating_sum":1,"n_charges":2,"name":"n2-analytic-control","pairwise_disjoint":true},"n4-eleven-flat":{"all_nondegenerate":true,"box_half_width":"1/1099511627776","certified_equilibria_lower_bound":11,"equilibrium_indices":[2,2,2,1,1,2,1,2,2,1,2],"exceeds_maxwell_bound":true,"expected_poincare_hopf":3,"index_counts":{"m0":0,"m1":4,"m2":7,"m3":0},"max_krawczyk_rho":"135232448333070783248049624862136139222809/730750818665451459101842416358141509827966271488","maxwell_bound":9,"morse_alternating_sum":3,"n_charges":4,"name":"n4-eleven-flat","pairwise_disjoint":true},"n4-eleven-jet":{"all_nondegenerate":true,"box_half_width":"1/1099511627776","certified_equilibria_lower_bound":11,"equilibrium_indices":[2,1,2,2,1,1,2,2,2,1,2],"exceeds_maxwell_bound":true,"expected_poincare_hopf":3,"index_counts":{"m0":0,"m1":4,"m2":7,"m3":0},"max_krawczyk_rho":"7909409676821614972910499814583647864154231/1461501637330902918203684832716283019655932542976","maxwell_bound":9,"morse_alternating_sum":3,"n_charges":4,"name":"n4-eleven-jet","pairwise_disjoint":true},"n4-eleven-short":{"all_nondegenerate":true,"box_half_width":"1/1099511627776","certified_equilibria_lower_bound":11,"equilibrium_indices":[2,2,1,2,1,2,1,2,2,1,2],"exceeds_maxwell_bound":true,"expected_poincare_hopf":3,"index_counts":{"m0":0,"m1":4,"m2":7,"m3":0},"max_krawczyk_rho":"74917997444408734054466987422305487092623/1461501637330902918203684832716283019655932542976","maxwell_bound":9,"morse_alternating_sum":3,"n_charges":4,"name":"n4-eleven-short","pairwise_disjoint":true}},"provenance":{"commit":"da0aaa4f44780e27eef1ca44d80f4d743592095a","pr_number":22,"repository":"Foundation-0/point-charges","source_certificate_sha256":{"n4-eleven-flat":"a17b38e01f23a8535b076ce06d604cba1554f80713ab0bc5beec8e4c66cf6ebe","n4-eleven-jet":"0d9e335eeeda62d4302da95793cb09c77c0bd7cffc9e4ac359953ca5aeeb32e8","n4-eleven-short":"921842862facd0a837e3400cf8dd1fffe6e57efdafa9ff1c043fd013ba33efcc"},"tree":"92121f912928589a0e9930631c09d52a6d22d01a"},"summary":{"all_three_exceed_maxwell_bound_9":true,"fold_wall_bracket_width":"1/1000000000","n4_configurations_certified":3,"scope_note":"Pure-Z/Q Krawczyk proves at least 11 pairwise-disjoint non-degenerate equilibria per configuration (sufficient to refute Maxwell's bound <= 9); global completeness exclusion over R^3 minus sites is out of scope of local Krawczyk.","total_n4_equilibria_certified":33},"track":"TRACK-S20A-POINT-CHARGES-N2-EQUILIBRIA"},"payload_sha256":"11be56ab97dc4b09de1ab52a23a6d800c3f49f7feba8f1fc508a9a9abf34d326","schema":"aletheia.track_s20a.point_charges_n2.v1"}
+diff --git a/studies/pure-q-krawczyk-n4-eleven-audit120a/point_charges_n2_oracle.py b/studies/pure-q-krawczyk-n4-eleven-audit120a/point_charges_n2_oracle.py
+new file mode 100644
+index 0000000..9c22d09
+--- /dev/null
++++ b/studies/pure-q-krawczyk-n4-eleven-audit120a/point_charges_n2_oracle.py
+@@ -0,0 +1,951 @@
++"""Pure-Z/Q Krawczyk & Bareiss Sylvester-inertia certifier for point-charge equilibria.
++
++Zero external dependencies, zero IEEE-754 floats, zero bare asserts.
++Uses outward-rounded exact dyadic interval arithmetic (int + math.isqrt at 2^-160)
++combined with exact fraction-free Bareiss determinants and explicit rational
++Lagrange congruence diagonalization (S^T H S = D over Q).
++
++Independent clean-room certification of the three four-charge configurations
++(n4-eleven-short, n4-eleven-flat, n4-eleven-jet) from Foundation-0/point-charges#22
++(@zero-aska, commit da0aaa4f44780e27eef1ca44d80f4d743592095a), plus an analytic n=2
++control and an exact Law-2b 11 -> 9 saddle-node fold wall across width 1/10^9.
++"""
++from __future__ import annotations
++
++from fractions import Fraction
++import math
++from typing import Any
++
++PREC_BITS = 160
++SCALE = 1 << PREC_BITS
++PRECOND_BITS = 80
++PRECOND_SCALE = 1 << PRECOND_BITS
++MAX_RATIONAL_CHARS = 256
++MAX_RATIONAL_BITS = 1024
++MAX_FORMAT_BITS = 4096
++
++SOURCE_PROVENANCE: dict[str, Any] = {
++    "repository": "Foundation-0/point-charges",
++    "pr_number": 22,
++    "commit": "da0aaa4f44780e27eef1ca44d80f4d743592095a",
++    "tree": "92121f912928589a0e9930631c09d52a6d22d01a",
++    "source_certificate_sha256": {
++        "n4-eleven-short": "921842862facd0a837e3400cf8dd1fffe6e57efdafa9ff1c043fd013ba33efcc",
++        "n4-eleven-flat": "a17b38e01f23a8535b076ce06d604cba1554f80713ab0bc5beec8e4c66cf6ebe",
++        "n4-eleven-jet": "0d9e335eeeda62d4302da95793cb09c77c0bd7cffc9e4ac359953ca5aeeb32e8",
++    },
++}
++
++CONFIG_SPECS: dict[str, dict[str, Any]] = {
++    "n2-analytic-control": {
++        "sites": (("-1", "0", "0"), ("1", "0", "0")),
++        "charges": ("1", "1"),
++        "centers": (("0", "0", "0"),),
++        "half_width": "1/1048576",
++        "expected_count": 1,
++        "expected_m1": 0,
++        "expected_m2": 1,
++    },
++    "n4-eleven-short": {
++        "sites": (
++            ("-1759/5000", "-27373/100000", "-4033/20000"),
++            ("-2821/50000", "1394/3125", "-5359/25000"),
++            ("-137/50000", "141/20000", "16917/20000"),
++            ("20431/50000", "-4351/25000", "-19749/100000"),
++        ),
++        "charges": ("3339/12500", "2801/10000", "1", "13137/50000"),
++        "centers": (
++            ("-82495682691732444799/4722366482869645213696", "-61953998670928389063/4722366482869645213696", "73696570702606782327/4722366482869645213696"),
++            ("-25510137469928055537/4722366482869645213696", "9991393537990858455/4722366482869645213696", "-3031789191450910465/590295810358705651712"),
++            ("-22990416637916273653/4722366482869645213696", "-16998570266089695801/4722366482869645213696", "20150041307261517283/4722366482869645213696"),
++            ("-7251674760299903451/2361183241434822606848", "108792624247493521853/4722366482869645213696", "75839974744016008273/4722366482869645213696"),
++            ("-1043481278413748481/1180591620717411303424", "29057313108563981345/4722366482869645213696", "10177216404349378379/2361183241434822606848"),
++            ("-1001929992758494087/4722366482869645213696", "1016283071960008889/4722366482869645213696", "912705144237886197/590295810358705651712"),
++            ("335468776739472707/2361183241434822606848", "-1287942833425239621/2361183241434822606848", "-370091827138712777/147573952589676412928"),
++            ("977021486638462183/2361183241434822606848", "-3874599611142829063/1180591620717411303424", "-8075216157375472801/2361183241434822606848"),
++            ("18644150234245902171/4722366482869645213696", "424159802703740395/147573952589676412928", "-10728773370998477989/2361183241434822606848"),
++            ("13776957286547515757/2361183241434822606848", "-11496942643033745211/4722366482869645213696", "10755176532822988727/2361183241434822606848"),
++            ("45921329036510110395/2361183241434822606848", "-38021429291511047603/4722366482869645213696", "18049860593464595967/1180591620717411303424"),
++        ),
++        "half_width": "1/1099511627776",
++        "expected_count": 11,
++        "expected_m1": 4,
++        "expected_m2": 7,
++    },
++    "n4-eleven-flat": {
++        "sites": (
++            ("-17589337229137/50000000000000", "-13687953100171/50000000000000", "-1260190803117/6250000000000"),
++            ("-225642277629/4000000000000", "44609571816631/100000000000000", "-21432722866669/100000000000000"),
++            ("-276303604643/100000000000000", "353357166213/50000000000000", "4229132458863/5000000000000"),
++            ("40859773346807/100000000000000", "-17404480112807/100000000000000", "-19751913069353/100000000000000"),
++        ),
++        "charges": ("1669492820757/6250000000000", "280104254533/1000000000000", "1", "26274615972673/100000000000000"),
++        "centers": (
++            ("-88603987617940436797/4722366482869645213696", "-33327106150047015705/2361183241434822606848", "39449228903757021009/2361183241434822606848"),
++            ("-15587245104037166189/4722366482869645213696", "58602524289814575015/2361183241434822606848", "81361633282847994095/4722366482869645213696"),
++            ("-3547261850130335267/2361183241434822606848", "1338768103626239195/2361183241434822606848", "-8325675929642603105/4722366482869645213696"),
++            ("-3478841878906068113/4722366482869645213696", "-348842292669077795/590295810358705651712", "414853205987894335/1180591620717411303424"),
++            ("-843491020932790565/2361183241434822606848", "10473343959476655701/4722366482869645213696", "5725309688362715041/4722366482869645213696"),
++            ("-826773154849306179/4722366482869645213696", "-520834377733731895/2361183241434822606848", "499625355458162783/4722366482869645213696"),
++            ("-15872584315908221/4722366482869645213696", "100557996243434121/2361183241434822606848", "-5002554290081040389/4722366482869645213696"),
++            ("567942498163171945/4722366482869645213696", "-3067146810310474483/2361183241434822606848", "-3497750679598141097/2361183241434822606848"),
++            ("1377825077183910049/1180591620717411303424", "4164074445028445091/4722366482869645213696", "-8183181774733933047/4722366482869645213696"),
++            ("5779991181715381511/4722366482869645213696", "-1421344202860684857/2361183241434822606848", "799240993097700789/1180591620717411303424"),
++            ("2975469702779383943/147573952589676412928", "-19741256099258794089/2361183241434822606848", "9319548604572473303/590295810358705651712"),
++        ),
++        "half_width": "1/1099511627776",
++        "expected_count": 11,
++        "expected_m1": 4,
++        "expected_m2": 7,
++    },
++    "n4-eleven-jet": {
++        "sites": (
++            ("127337715853/125000000000", "508164207341/500000000000", "15953647983/15625000000"),
++            ("469666822527/500000000000", "-964491758367/1000000000000", "-38409881883/40000000000"),
++            ("-484828868133/500000000000", "944250040577/1000000000000", "-483764649059/500000000000"),
++            ("-38208806403/40000000000", "-957336625609/1000000000000", "467251181817/500000000000"),
++        ),
++        "charges": ("1", "170213348547/200000000000", "172818007371/200000000000", "209598953761/250000000000"),
++        "centers": (
++            ("-515570097032602075/1180591620717411303424", "-3187616775471627/2361183241434822606848", "-8377115537511175/4722366482869645213696"),
++            ("-62513922419507883/4722366482869645213696", "-31252872838035315/2361183241434822606848", "-91716842128734165/4722366482869645213696"),
++            ("-566838070580785/147573952589676412928", "-2248884493819311/590295810358705651712", "-155667317283129641/2361183241434822606848"),
++            ("-6251117104017719/4722366482869645213696", "-1796218085601177211/4722366482869645213696", "-3585484126268795/2361183241434822606848"),
++            ("5836388338447883/2361183241434822606848", "504823092424444265/4722366482869645213696", "1426603491301179/590295810358705651712"),
++            ("14170459257154199/4722366482869645213696", "2997733259609069/1180591620717411303424", "2327114105014308873/2361183241434822606848"),
++            ("78395147661108853/4722366482869645213696", "19621212305513615/1180591620717411303424", "59726018644642349/4722366482869645213696"),
++            ("34452764798006889/1180591620717411303424", "56733786081633123/2361183241434822606848", "25233744222351504283/2361183241434822606848"),
++            ("72940511514310377/2361183241434822606848", "10464979402426732767/590295810358705651712", "187016499308420999/4722366482869645213696"),
++            ("65658247576098123/590295810358705651712", "11281846783843319/4722366482869645213696", "706727929311045/295147905179352825856"),
++            ("17538607674861387073/1180591620717411303424", "122300930545338129/4722366482869645213696", "95366020187991617/2361183241434822606848"),
++        ),
++        "half_width": "1/1099511627776",
++        "expected_count": 11,
++        "expected_m1": 4,
++        "expected_m2": 7,
++    },
++}
++
++BIFURCATION_SPEC: dict[str, Any] = {
++    "base_config": "n4-eleven-short",
++    "perturbed_charge_index": 2,
++    "tau_lo": "4239/125000000",
++    "tau_hi": "33913/1000000000",
++    "colliding_indices": (6, 7),
++    "fold_normal": ("19579/250000", "-1", "-79319/250000"),
++    "annihilation_box": (
++        ("197/1000000", "63/312500"),
++        ("-1561/1250000", "-6191/5000000"),
++        ("-10611/5000000", "-21161/10000000"),
++    ),
++    "centers_lo": (
++        ("-683074522969816585975/37778931862957161709568", "-1026148835461196808917/75557863725914323419136", "608850682642802563213/37778931862957161709568"),
++        ("-336217871490301940329/75557863725914323419136", "65004052745718977265/37778931862957161709568", "-79977026224920613319/18889465931478580854784"),
++        ("-250728952885102196819/75557863725914323419136", "-45497282557000060669/18889465931478580854784", "207610654253938109299/75557863725914323419136"),
++        ("-59805507993149755817/18889465931478580854784", "224481439241808596001/9444732965739290427392", "312243872395026983659/18889465931478580854784"),
++        ("-22889056332810624503/37778931862957161709568", "148774452330758876799/37778931862957161709568", "101111809773083424899/37778931862957161709568"),
++        ("-18858800522423345479/75557863725914323419136", "27100814576663853121/75557863725914323419136", "76324229051336637371/75557863725914323419136"),
++        ("15039954727533910915/75557863725914323419136", "-23427193450171141305/18889465931478580854784", "-160039891313200834041/75557863725914323419136"),
++        ("15078834782728291269/75557863725914323419136", "-23551305232354830195/18889465931478580854784", "-160197402253409207177/75557863725914323419136"),
++        ("227193062563613259897/75557863725914323419136", "162290252572744763077/75557863725914323419136", "-133744873735151360687/37778931862957161709568"),
++        ("313860239499364894497/75557863725914323419136", "-32769509778027916743/18889465931478580854784", "58562184014017957563/18889465931478580854784"),
++        ("1525630080907425298757/75557863725914323419136", "-631510091664921978747/75557863725914323419136", "598147326636073935605/37778931862957161709568"),
++    ),
++    "half_width_lo": "1/4398046511104",
++    "centers_hi": (
++        ("-42692197494722502877/2361183241434822606848", "-64134362314928387553/4722366482869645213696", "38053200759609074855/2361183241434822606848"),
++        ("-2626682811306879927/590295810358705651712", "4062721131800798793/2361183241434822606848", "-19994110015848948621/4722366482869645213696"),
++        ("-3917580641280477081/1180591620717411303424", "-5687068241064511601/2361183241434822606848", "12975430385910690283/4722366482869645213696"),
++        ("-14951389411635936817/4722366482869645213696", "112240815159368048615/4722366482869645213696", "78061029430517122143/4722366482869645213696"),
++        ("-2861086307171568133/4722366482869645213696", "18596433741706158071/4722366482869645213696", "12638703476047921819/4722366482869645213696"),
++        ("-1178681865883659129/4722366482869645213696", "1693841637253919803/4722366482869645213696", "4770180102549591913/4722366482869645213696"),
++        ("7099704073214312905/2361183241434822606848", "10143017398659155655/4722366482869645213696", "-4179485111293318091/1180591620717411303424"),
++        ("19616017502500376465/4722366482869645213696", "-8192273822951164601/4722366482869645213696", "14640327784441348105/4722366482869645213696"),
++        ("95351976205560938135/4722366482869645213696", "-39469420404476737751/4722366482869645213696", "74768485956751805651/4722366482869645213696"),
++    ),
++    "half_width_hi": "1/1099511627776",
++    "max_exclusion_leaves": 128,
++}
++
++
++class PointChargeCertError(ValueError):
++    """Explicit fail-closed certification error (never stripped by python3 -O)."""
++
++    def __init__(self, code: str, message: str) -> None:
++        self.code = code
++        self.message = message
++        super().__init__(f"{code}: {message}")
++
++
++def _is_ascii_digits(text: str) -> bool:
++    return len(text) > 0 and text.isascii() and text.isdigit()
++
++
++def parse_exact_rational(raw: Any) -> Fraction:
++    """Strictly parse an exact int, Fraction, or canonical rational string ('p' or 'p/q')."""
++    if type(raw) is int:
++        if raw.bit_length() > MAX_RATIONAL_BITS:
++            raise PointChargeCertError("RATIONAL_TOO_LARGE", "integer exceeds bit limit")
++        return Fraction(raw, 1)
++    if type(raw) is Fraction:
++        if raw.numerator.bit_length() > MAX_RATIONAL_BITS or raw.denominator.bit_length() > MAX_RATIONAL_BITS:
++            raise PointChargeCertError("RATIONAL_TOO_LARGE", "fraction exceeds bit limit")
++        return raw
++    if type(raw) is not str:
++        raise PointChargeCertError("INVALID_RATIONAL_TYPE", "rational input must be int, Fraction, or str")
++    if len(raw) == 0 or len(raw) > MAX_RATIONAL_CHARS or not raw.isascii():
++        raise PointChargeCertError("INVALID_RATIONAL_STR", "rational string empty, oversized, or non-ASCII")
++    parts = raw.split("/")
++    if len(parts) == 1:
++        num_s, den_s = parts[0], "1"
++    elif len(parts) == 2:
++        num_s, den_s = parts[0], parts[1]
++    else:
++        raise PointChargeCertError("INVALID_RATIONAL_STR", "rational string contains multiple '/'")
++    neg = num_s.startswith("-")
++    digits_num = num_s[1:] if neg else num_s
++    if not _is_ascii_digits(digits_num) or not _is_ascii_digits(den_s):
++        raise PointChargeCertError("INVALID_RATIONAL_STR", "rational components must be ASCII digits")
++    num_val = -int(digits_num) if neg else int(digits_num)
++    den_val = int(den_s)
++    if den_val <= 0:
++        raise PointChargeCertError("ZERO_DENOMINATOR", "rational denominator must be positive")
++    return Fraction(num_val, den_val)
++
++
++def format_rational(val: Fraction) -> str:
++    """Format an exact Fraction as 'p' or 'p/q' with bounded integer bit-length."""
++    if type(val) is not Fraction:
++        raise PointChargeCertError("INVALID_RATIONAL_TYPE", "expected exact Fraction")
++    if val.numerator.bit_length() > MAX_FORMAT_BITS or val.denominator.bit_length() > MAX_FORMAT_BITS:
++        raise PointChargeCertError("RATIONAL_TOO_LARGE", "fraction exceeds formatting bit limit")
++    if val.denominator == 1:
++        return str(val.numerator)
++    return f"{val.numerator}/{val.denominator}"
++
++
++# ------------------------------------------------------------------ outward-rounded dyadic intervals (2^-160)
++
++Interval = tuple[int, int]
++
++
++def frac_to_iv(val: Fraction) -> Interval:
++    """Exact outward-rounded dyadic enclosure [lo/2^P, hi/2^P] of val in Q."""
++    p = val.numerator
++    q = val.denominator
++    lo = (p << PREC_BITS) // q
++    hi = -(((-p) << PREC_BITS) // q)
++    return (lo, hi)
++
++
++def iv_add(a: Interval, b: Interval) -> Interval:
++    return (a[0] + b[0], a[1] + b[1])
++
++
++def iv_sub(a: Interval, b: Interval) -> Interval:
++    return (a[0] - b[1], a[1] - b[0])
++
++
++def iv_mul(a: Interval, b: Interval) -> Interval:
++    p1 = a[0] * b[0]
++    p2 = a[0] * b[1]
++    p3 = a[1] * b[0]
++    p4 = a[1] * b[1]
++    lo = min(p1, p2, p3, p4) >> PREC_BITS
++    hi = -((-max(p1, p2, p3, p4)) >> PREC_BITS)
++    return (lo, hi)
++
++
++def iv_sq(a: Interval) -> Interval:
++    if a[0] <= 0 and a[1] >= 0:
++        mag = max(-a[0], a[1])
++        return (0, -((-(mag * mag)) >> PREC_BITS))
++    s0 = a[0] * a[0]
++    s1 = a[1] * a[1]
++    if s0 <= s1:
++        return (s0 >> PREC_BITS, -((-s1) >> PREC_BITS))
++    return (s1 >> PREC_BITS, -((-s0) >> PREC_BITS))
++
++
++def iv_abs_max(a: Interval) -> int:
++    return max(-a[0], a[1])
++
++
++def iv_inv_r3_r5(u: Interval) -> tuple[Interval, Interval]:
++    """Outward-rounded enclosures of u^(-3/2) and u^(-5/2) for strictly positive u."""
++    if u[0] <= 0:
++        raise PointChargeCertError("SITE_OVERLAP", "distance-squared interval is not strictly positive")
++    s_lo = math.isqrt(u[0] << PREC_BITS)
++    hi_arg = u[1] << PREC_BITS
++    r = math.isqrt(hi_arg)
++    s_hi = r if r * r == hi_arg else r + 1
++    num3 = 1 << (3 * PREC_BITS)
++    d3_hi = u[1] * s_hi
++    d3_lo = u[0] * s_lo
++    inv3 = (num3 // d3_hi, (num3 + d3_lo - 1) // d3_lo)
++    num5 = 1 << (4 * PREC_BITS)
++    d5_hi = u[1] * u[1] * s_hi
++    d5_lo = u[0] * u[0] * s_lo
++    inv5 = (num5 // d5_hi, (num5 + d5_lo - 1) // d5_lo)
++    return inv3, inv5
++
++
++def iv_det3(h: list[list[Interval]]) -> Interval:
++    """Direct outward-rounded 3x3 determinant enclosure."""
++    m00 = iv_sub(iv_mul(h[1][1], h[2][2]), iv_mul(h[1][2], h[2][1]))
++    m01 = iv_sub(iv_mul(h[1][0], h[2][2]), iv_mul(h[1][2], h[2][0]))
++    m02 = iv_sub(iv_mul(h[1][0], h[2][1]), iv_mul(h[1][1], h[2][0]))
++    return iv_add(iv_sub(iv_mul(h[0][0], m00), iv_mul(h[0][1], m01)), iv_mul(h[0][2], m02))
++
++
++def eval_grad_hess_iv(
++    sites_iv: list[list[Interval]],
++    charges_iv: list[Interval],
++    box_iv: list[Interval],
++) -> tuple[list[Interval], list[list[Interval]]]:
++    """Evaluate rigorous enclosures of grad V(X) and Hess V(X) for V(x) = sum q_j / ||x - a_j||."""
++    grad: list[Interval] = [(0, 0), (0, 0), (0, 0)]
++    hess: list[list[Interval]] = [[(0, 0), (0, 0), (0, 0)] for _ in range(3)]
++    for site, charge in zip(sites_iv, charges_iv):
++        dx = [iv_sub(box_iv[k], site[k]) for k in range(3)]
++        u = iv_add(iv_add(iv_sq(dx[0]), iv_sq(dx[1])), iv_sq(dx[2]))
++        inv3, inv5 = iv_inv_r3_r5(u)
++        q_inv3 = iv_mul(charge, inv3)
++        q_inv5 = iv_mul(charge, inv5)
++        three_q_inv5 = (3 * q_inv5[0], 3 * q_inv5[1])
++        for r in range(3):
++            grad[r] = iv_sub(grad[r], iv_mul(q_inv3, dx[r]))
++            for c in range(r, 3):
++                term = iv_mul(three_q_inv5, iv_mul(dx[r], dx[c]))
++                if r == c:
++                    term = iv_sub(term, q_inv3)
++                hess[r][c] = iv_add(hess[r][c], term)
++                if c != r:
++                    hess[c][r] = hess[r][c]
++    return grad, hess
++
++
++# ------------------------------------------------------------------ exact rational Bareiss & Sylvester inertia
++
++def _require_seq(val: Any, code: str, label: str) -> list[Any] | tuple[Any, ...]:
++    if type(val) not in (list, tuple):
++        raise PointChargeCertError(code, f"{label} must be exact list or tuple")
++    return val
++
++
++def _require_exact_fraction(val: Any, code: str, label: str) -> Fraction:
++    if type(val) is not Fraction:
++        raise PointChargeCertError(code, f"{label} must be exact Fraction")
++    return val
++
++
++def _require_square_frac_matrix(matrix: Any, expected_n: int | None = None) -> list[list[Fraction]]:
++    rows = _require_seq(matrix, "INVALID_MATRIX", "matrix")
++    n = len(rows)
++    if n == 0:
++        raise PointChargeCertError("INVALID_MATRIX", "matrix must be non-empty")
++    if expected_n is not None and n != expected_n:
++        raise PointChargeCertError("INVALID_MATRIX", f"matrix must be {expected_n}x{expected_n}")
++    out: list[list[Fraction]] = []
++    for row in rows:
++        r_seq = _require_seq(row, "INVALID_MATRIX", "matrix row")
++        if len(r_seq) != n:
++            raise PointChargeCertError("INVALID_MATRIX", "matrix must be square")
++        out.append([_require_exact_fraction(entry, "INVALID_MATRIX", "matrix entry") for entry in r_seq])
++    return out
++
++
++def bareiss_det_exact(matrix: list[list[Fraction]]) -> Fraction:
++    """Exact fraction-free integer Bareiss determinant for any non-empty square Q-matrix."""
++    clean = _require_square_frac_matrix(matrix)
++    n = len(clean)
++    int_rows: list[list[int]] = []
++    denom_prod = 1
++    for row in clean:
++        row_lcm = 1
++        for entry in row:
++            row_lcm = math.lcm(row_lcm, entry.denominator)
++        denom_prod *= row_lcm
++        int_rows.append([entry.numerator * (row_lcm // entry.denominator) for entry in row])
++    sign = 1
++    prev_pivot = 1
++    for k in range(n - 1):
++        piv_row = -1
++        for i in range(k, n):
++            if int_rows[i][k] != 0:
++                piv_row = i
++                break
++        if piv_row == -1:
++            return Fraction(0, 1)
++        if piv_row != k:
++            int_rows[k], int_rows[piv_row] = int_rows[piv_row], int_rows[k]
++            sign = -sign
++        pivot = int_rows[k][k]
++        for i in range(k + 1, n):
++            for j in range(k + 1, n):
++                int_rows[i][j] = (int_rows[i][j] * pivot - int_rows[i][k] * int_rows[k][j]) // prev_pivot
++        prev_pivot = pivot
++    return Fraction(sign * int_rows[n - 1][n - 1], denom_prod)
++
++
++def mat3_inv_exact(mat: list[list[Fraction]]) -> tuple[list[list[Fraction]], Fraction]:
++    """Exact 3x3 inverse over Q via Bareiss determinant and exact cofactors."""
++    clean = _require_square_frac_matrix(mat, expected_n=3)
++    det = bareiss_det_exact(clean)
++    if det == 0:
++        raise PointChargeCertError("SINGULAR_MATRIX", "3x3 matrix is singular")
++    c00 = clean[1][1] * clean[2][2] - clean[1][2] * clean[2][1]
++    c01 = -(clean[1][0] * clean[2][2] - clean[1][2] * clean[2][0])
++    c02 = clean[1][0] * clean[2][1] - clean[1][1] * clean[2][0]
++    c10 = -(clean[0][1] * clean[2][2] - clean[0][2] * clean[2][1])
++    c11 = clean[0][0] * clean[2][2] - clean[0][2] * clean[2][0]
++    c12 = -(clean[0][0] * clean[2][1] - clean[0][1] * clean[2][0])
++    c20 = clean[0][1] * clean[1][2] - clean[0][2] * clean[1][1]
++    c21 = -(clean[0][0] * clean[1][2] - clean[0][2] * clean[1][0])
++    c22 = clean[0][0] * clean[1][1] - clean[0][1] * clean[1][0]
++    inv = [
++        [c00 / det, c10 / det, c20 / det],
++        [c01 / det, c11 / det, c21 / det],
++        [c02 / det, c12 / det, c22 / det],
++    ]
++    return inv, det
++
++
++def verify_congruence_exact(
++    mat: list[list[Fraction]],
++    cong: list[list[Fraction]],
++    diag: list[Fraction],
++) -> None:
++    """Self-verify det(S) != 0 and S^T A S == diag(d) exactly over Q."""
++    clean_mat = _require_square_frac_matrix(mat, expected_n=3)
++    clean_cong = _require_square_frac_matrix(cong, expected_n=3)
++    d_seq = _require_seq(diag, "INVALID_MATRIX", "diag")
++    if len(d_seq) != 3:
++        raise PointChargeCertError("INVALID_MATRIX", "diag must have length 3")
++    clean_diag = [_require_exact_fraction(v, "INVALID_MATRIX", "diag entry") for v in d_seq]
++    if bareiss_det_exact(clean_cong) == 0:
++        raise PointChargeCertError("CONGRUENCE_SINGULAR", "congruence transform is singular")
++    for r in range(3):
++        for c in range(3):
++            acc = Fraction(0, 1)
++            for p_i in range(3):
++                for q_i in range(3):
++                    acc += clean_cong[p_i][r] * clean_mat[p_i][q_i] * clean_cong[q_i][c]
++            expected = clean_diag[r] if r == c else Fraction(0, 1)
++            if acc != expected:
++                raise PointChargeCertError("CONGRUENCE_MISMATCH", "S^T A S failed exact diagonal verification")
++
++
++def sylvester_inertia_exact(mat: list[list[Fraction]]) -> tuple[int, int, int, list[Fraction]]:
++    """Exact Lagrange symmetric congruence S^T A S = diag(d) over Q for a 3x3 symmetric matrix."""
++    clean = _require_square_frac_matrix(mat, expected_n=3)
++    for r in range(3):
++        for c in range(r + 1, 3):
++            if clean[r][c] != clean[c][r]:
++                raise PointChargeCertError("ASYMMETRIC_MATRIX", "Sylvester inertia requires a symmetric matrix")
++    work = [[clean[r][c] for c in range(3)] for r in range(3)]
++    cong = [[Fraction(1 if r == c else 0, 1) for c in range(3)] for r in range(3)]
++    diag: list[Fraction] = []
++    for k in range(3):
++        piv = -1
++        for i in range(k, 3):
++            if work[i][i] != 0:
++                piv = i
++                break
++        if piv == -1:
++            pair: tuple[int, int] | None = None
++            for i in range(k, 3):
++                for j in range(i + 1, 3):
++                    if work[i][j] != 0:
++                        pair = (i, j)
++                        break
++                if pair is not None:
++                    break
++            if pair is None:
++                for _ in range(k, 3):
++                    diag.append(Fraction(0, 1))
++                break
++            pi, pj = pair
++            for idx in range(3):
++                cong[idx][pi] += cong[idx][pj]
++            for idx in range(k, 3):
++                work[pi][idx] += work[pj][idx]
++            for idx in range(k, 3):
++                work[idx][pi] += work[idx][pj]
++            piv = pi
++        if piv != k:
++            for idx in range(3):
++                cong[idx][k], cong[idx][piv] = cong[idx][piv], cong[idx][k]
++            work[k], work[piv] = work[piv], work[k]
++            for idx in range(3):
++                work[idx][k], work[idx][piv] = work[idx][piv], work[idx][k]
++        d_k = work[k][k]
++        diag.append(d_k)
++        for i in range(k + 1, 3):
++            factor = work[i][k] / d_k
++            for idx in range(3):
++                cong[idx][i] -= factor * cong[idx][k]
++            for j in range(k + 1, 3):
++                work[i][j] -= factor * work[k][j]
++        for i in range(k + 1, 3):
++            work[i][k] = Fraction(0, 1)
++            work[k][i] = Fraction(0, 1)
++    verify_congruence_exact(mat, cong, diag)
++    n_pos = sum(1 for d in diag if d > 0)
++    n_neg = sum(1 for d in diag if d < 0)
++    n_zero = sum(1 for d in diag if d == 0)
++    return n_pos, n_neg, n_zero, diag
++
++
++# ------------------------------------------------------------------ Krawczyk & exclusion certification
++
++def _validate_charges_and_sites(
++    sites: list[list[Fraction]],
++    charges: list[Fraction],
++) -> tuple[list[list[Interval]], list[Interval]]:
++    s_seq = _require_seq(sites, "INVALID_SYSTEM", "sites")
++    c_seq = _require_seq(charges, "INVALID_SYSTEM", "charges")
++    if len(s_seq) < 2 or len(c_seq) != len(s_seq):
++        raise PointChargeCertError("INVALID_SYSTEM", "need at least 2 sites and matching charges")
++    sites_iv: list[list[Interval]] = []
++    for site in s_seq:
++        pt = _require_seq(site, "INVALID_SYSTEM", "site")
++        if len(pt) != 3:
++            raise PointChargeCertError("INVALID_SYSTEM", "each charge site must be in R^3")
++        sites_iv.append([frac_to_iv(_require_exact_fraction(coord, "INVALID_SYSTEM", "site coord")) for coord in pt])
++    charges_iv: list[Interval] = []
++    for q in c_seq:
++        qf = _require_exact_fraction(q, "INVALID_SYSTEM", "charge")
++        if qf <= 0:
++            raise PointChargeCertError("NONPOSITIVE_CHARGE", "all point charges must be strictly positive")
++        charges_iv.append(frac_to_iv(qf))
++    return sites_iv, charges_iv
++
++
++def _validate_box(box_frac: tuple[tuple[Fraction, Fraction], ...]) -> None:
++    b_seq = _require_seq(box_frac, "INVALID_BOX", "box")
++    if len(b_seq) != 3:
++        raise PointChargeCertError("INVALID_BOX", "box must have 3 coordinate intervals")
++    for pair in b_seq:
++        p_seq = _require_seq(pair, "INVALID_BOX", "box interval")
++        if len(p_seq) != 2:
++            raise PointChargeCertError("INVALID_BOX", "box interval must have 2 endpoints")
++        lo = _require_exact_fraction(p_seq[0], "INVALID_BOX", "box lo")
++        hi = _require_exact_fraction(p_seq[1], "INVALID_BOX", "box hi")
++        if lo >= hi:
++            raise PointChargeCertError("INVALID_BOX", "box lower endpoint must be strictly less than upper endpoint")
++
++
++def _verify_hessian_in_box(h_tilde_int: list[list[int]], h_box: list[list[Interval]]) -> None:
++    for r in range(3):
++        for c in range(3):
++            if h_tilde_int[r][c] < h_box[r][c][0] or h_tilde_int[r][c] > h_box[r][c][1]:
++                raise PointChargeCertError("HESSIAN_MIDPOINT_OUTSIDE", "symmetric midpoint Hessian outside H(X)")
++
++
++def _check_krawczyk_contraction(rho_num: int) -> None:
++    if rho_num >= SCALE:
++        raise PointChargeCertError("KRAWCZYK_NOT_CONTRACTIVE", "contraction norm ||I - Y H(X)||_inf >= 1")
++
++
++def _verify_harmonic_hessian(
++    h_tilde: list[list[Fraction]],
++    det_tilde: Fraction,
++    h_box: list[list[Interval]],
++) -> tuple[int, int, int, int, int]:
++    n_pos, n_neg, n_zero, _ = sylvester_inertia_exact(h_tilde)
++    if n_zero != 0 or (n_pos, n_neg) not in ((2, 1), (1, 2)):
++        raise PointChargeCertError("EARNSHAW_VIOLATION", "non-degenerate harmonic equilibrium must have inertia (2,1,0) or (1,2,0)")
++    det_box = iv_det3(h_box)
++    if det_box[0] <= 0 and det_box[1] >= 0:
++        raise PointChargeCertError("DET_INTERVAL_CONTAINS_ZERO", "interval Hessian determinant encloses zero")
++    det_box_sign = 1 if det_box[0] > 0 else -1
++    expected_sign = 1 if n_neg == 2 else -1
++    det_tilde_sign = 1 if det_tilde > 0 else -1
++    if det_box_sign != expected_sign or det_tilde_sign != expected_sign:
++        raise PointChargeCertError("INERTIA_DET_MISMATCH", "Hessian determinant sign disagrees with Sylvester inertia")
++    tr_box = iv_add(iv_add(h_box[0][0], h_box[1][1]), h_box[2][2])
++    if tr_box[0] > 0 or tr_box[1] < 0:
++        raise PointChargeCertError("HARMONIC_TRACE_MISMATCH", "interval trace does not enclose 0")
++    return n_pos, n_neg, n_zero, det_box_sign, det_tilde_sign
++
++
++def certify_equilibrium_box(
++    sites: list[list[Fraction]],
++    charges: list[Fraction],
++    box_frac: tuple[tuple[Fraction, Fraction], tuple[Fraction, Fraction], tuple[Fraction, Fraction]],
++) -> dict[str, Any]:
++    """Certify a unique, non-degenerate equilibrium inside box_frac via pure-Z/Q Krawczyk + Bareiss Sylvester."""
++    sites_iv, charges_iv = _validate_charges_and_sites(sites, charges)
++    _validate_box(box_frac)
++    mid_frac = [(lo + hi) / 2 for lo, hi in box_frac]
++    mid_iv = [frac_to_iv(v) for v in mid_frac]
++    box_iv = [(frac_to_iv(lo)[0], frac_to_iv(hi)[1]) for lo, hi in box_frac]
++    g_mid, h_mid = eval_grad_hess_iv(sites_iv, charges_iv, mid_iv)
++    _, h_box = eval_grad_hess_iv(sites_iv, charges_iv, box_iv)
++
++    h_tilde_int = [
++        [((h_mid[r][c][0] + h_mid[r][c][1]) // 2 + (h_mid[c][r][0] + h_mid[c][r][1]) // 2) // 2 for c in range(3)]
++        for r in range(3)
++    ]
++    _verify_hessian_in_box(h_tilde_int, h_box)
++    h_tilde = [[Fraction(h_tilde_int[r][c], SCALE) for c in range(3)] for r in range(3)]
++    y_exact, det_tilde = mat3_inv_exact(h_tilde)
++    y_quant = [
++        [Fraction((y_exact[r][c].numerator << PRECOND_BITS) // y_exact[r][c].denominator, PRECOND_SCALE) for c in range(3)]
++        for r in range(3)
++    ]
++    y_iv = [[frac_to_iv(y_quant[r][c]) for c in range(3)] for r in range(3)]
++
++    c_mat: list[list[Interval]] = [[(0, 0), (0, 0), (0, 0)] for _ in range(3)]
++    rho_num = 0
++    for r in range(3):
++        row_sum = 0
++        for c in range(3):
++            acc = (0, 0)
++            for k in range(3):
++                acc = iv_add(acc, iv_mul(y_iv[r][k], h_box[k][c]))
++            entry = iv_sub((SCALE, SCALE) if r == c else (0, 0), acc)
++            c_mat[r][c] = entry
++            row_sum += iv_abs_max(entry)
++        if row_sum > rho_num:
++            rho_num = row_sum
++    _check_krawczyk_contraction(rho_num)
++
++    dx_iv = [iv_sub(box_iv[k], mid_iv[k]) for k in range(3)]
++    k_iv: list[Interval] = []
++    for r in range(3):
++        yg = (0, 0)
++        cdx = (0, 0)
++        for c in range(3):
++            yg = iv_add(yg, iv_mul(y_iv[r][c], g_mid[c]))
++            cdx = iv_add(cdx, iv_mul(c_mat[r][c], dx_iv[c]))
++        k_iv.append(iv_add(iv_sub(mid_iv[r], yg), cdx))
++
++    for d in range(3):
++        k_lo = Fraction(k_iv[d][0], SCALE)
++        k_hi = Fraction(k_iv[d][1], SCALE)
++        if k_lo <= box_frac[d][0] or k_hi >= box_frac[d][1]:
++            raise PointChargeCertError("KRAWCZYK_NOT_INTERIOR", "K(X) is not strictly contained in int(X)")
++
++    n_pos, n_neg, n_zero, det_box_sign, det_tilde_sign = _verify_harmonic_hessian(h_tilde, det_tilde, h_box)
++
++    return {
++        "morse_index": n_neg,
++        "inertia": [n_pos, n_neg, n_zero],
++        "det_sign": det_box_sign,
++        "krawczyk_rho": format_rational(Fraction(rho_num, SCALE)),
++        "det_tilde_sign": det_tilde_sign,
++        "harmonic_trace_contains_zero": True,
++    }
++
++
++def verify_pairwise_disjoint(
++    boxes: list[tuple[tuple[Fraction, Fraction], tuple[Fraction, Fraction], tuple[Fraction, Fraction]]],
++) -> None:
++    """Verify every pair of closed boxes is strictly disjoint in at least one coordinate."""
++    b_seq = _require_seq(boxes, "INVALID_BOX", "boxes")
++    for box in b_seq:
++        _validate_box(box)
++    count = len(b_seq)
++    for i in range(count):
++        for j in range(i + 1, count):
++            separated = False
++            for d in range(3):
++                if b_seq[i][d][1] < b_seq[j][d][0] or b_seq[j][d][1] < b_seq[i][d][0]:
++                    separated = True
++                    break
++            if not separated:
++                raise PointChargeCertError("OVERLAPPING_BOXES", f"boxes {i} and {j} intersect")
++
++
++def _box_strictly_inside(
++    inner: tuple[tuple[Fraction, Fraction], tuple[Fraction, Fraction], tuple[Fraction, Fraction]],
++    outer: tuple[tuple[Fraction, Fraction], tuple[Fraction, Fraction], tuple[Fraction, Fraction]],
++) -> bool:
++    for d in range(3):
++        if inner[d][0] <= outer[d][0] or inner[d][1] >= outer[d][1]:
++            return False
++    return True
++
++
++def _boxes_disjoint(
++    a: tuple[tuple[Fraction, Fraction], tuple[Fraction, Fraction], tuple[Fraction, Fraction]],
++    b: tuple[tuple[Fraction, Fraction], tuple[Fraction, Fraction], tuple[Fraction, Fraction]],
++) -> bool:
++    for d in range(3):
++        if a[d][1] < b[d][0] or b[d][1] < a[d][0]:
++            return True
++    return False
++
++
++def _centered_subbox_excluded(
++    sites_iv: list[list[Interval]],
++    charges_iv: list[Interval],
++    subbox: tuple[tuple[Fraction, Fraction], tuple[Fraction, Fraction], tuple[Fraction, Fraction]],
++    v_iv: list[Interval],
++) -> bool:
++    mid_iv = [frac_to_iv((lo + hi) / 2) for lo, hi in subbox]
++    box_iv = [(frac_to_iv(lo)[0], frac_to_iv(hi)[1]) for lo, hi in subbox]
++    g_mid, _ = eval_grad_hess_iv(sites_iv, charges_iv, mid_iv)
++    _, h_box = eval_grad_hess_iv(sites_iv, charges_iv, box_iv)
++    dx_iv = [iv_sub(box_iv[k], mid_iv[k]) for k in range(3)]
++    for r in range(3):
++        comp = g_mid[r]
++        for c in range(3):
++            comp = iv_add(comp, iv_mul(h_box[r][c], dx_iv[c]))
++        if comp[1] < 0 or comp[0] > 0:
++            return True
++    vg = (0, 0)
++    for r in range(3):
++        vg = iv_add(vg, iv_mul(v_iv[r], g_mid[r]))
++    vh_dx = (0, 0)
++    for c in range(3):
++        vh_c = (0, 0)
++        for r in range(3):
++            vh_c = iv_add(vh_c, iv_mul(v_iv[r], h_box[r][c]))
++        vh_dx = iv_add(vh_dx, iv_mul(vh_c, dx_iv[c]))
++    proj = iv_add(vg, vh_dx)
++    return proj[1] < 0 or proj[0] > 0
++
++
++def certify_zero_free_box(
++    sites: list[list[Fraction]],
++    charges: list[Fraction],
++    box_frac: tuple[tuple[Fraction, Fraction], tuple[Fraction, Fraction], tuple[Fraction, Fraction]],
++    fold_normal: list[Fraction],
++    max_leaves: int = 128,
++) -> dict[str, Any]:
++    """Prove 0 not in grad V(x) for every x in box_frac via exact centered-form MVT bisection."""
++    sites_iv, charges_iv = _validate_charges_and_sites(sites, charges)
++    _validate_box(box_frac)
++    fn_seq = _require_seq(fold_normal, "INVALID_NORMAL", "fold_normal")
++    if len(fn_seq) != 3:
++        raise PointChargeCertError("INVALID_NORMAL", "fold_normal must be a non-zero R^3 vector")
++    fn_frac = [_require_exact_fraction(v, "INVALID_NORMAL", "fold_normal entry") for v in fn_seq]
++    if all(v == 0 for v in fn_frac):
++        raise PointChargeCertError("INVALID_NORMAL", "fold_normal must be a non-zero R^3 vector")
++    if type(max_leaves) is not int or max_leaves < 1:
++        raise PointChargeCertError("INVALID_BUDGET", "max_leaves must be a positive int")
++    v_iv = [frac_to_iv(v) for v in fn_frac]
++    stack = [box_frac]
++    leaves = 0
++    for _ in range(2 * max_leaves + 1):
++        if not stack:
++            return {"excluded": True, "leaves": leaves, "unresolved": 0}
++        if leaves + len(stack) > max_leaves:
++            return {"excluded": False, "leaves": leaves, "unresolved": len(stack)}
++        current = stack.pop()
++        if _centered_subbox_excluded(sites_iv, charges_iv, current, v_iv):
++            leaves += 1
++            continue
++        widths = [current[d][1] - current[d][0] for d in range(3)]
++        axis = 0
++        if widths[1] > widths[axis]:
++            axis = 1
++        if widths[2] > widths[axis]:
++            axis = 2
++        mid = (current[axis][0] + current[axis][1]) / 2
++        left_list = list(current)
++        right_list = list(current)
++        left_list[axis] = (current[axis][0], mid)
++        right_list[axis] = (mid, current[axis][1])
++        stack.append((left_list[0], left_list[1], left_list[2]))
++        stack.append((right_list[0], right_list[1], right_list[2]))
++    return {"excluded": False, "leaves": leaves, "unresolved": len(stack)}
++
++
++def certify_configuration(
++    name: str,
++    sites: list[list[Fraction]],
++    charges: list[Fraction],
++    centers: list[list[Fraction]],
++    half_width: Fraction,
++    expected_count: int,
++) -> tuple[dict[str, Any], list[tuple[tuple[Fraction, Fraction], tuple[Fraction, Fraction], tuple[Fraction, Fraction]]]]:
++    """Certify a full point-charge configuration and its exact Morse/Poincare-Hopf sum."""
++    if type(name) is not str:
++        raise PointChargeCertError("INVALID_NAME", "configuration name must be exact str")
++    hw = _require_exact_fraction(half_width, "INVALID_HALF_WIDTH", "half_width")
++    if hw <= 0:
++        raise PointChargeCertError("INVALID_HALF_WIDTH", "half_width must be strictly positive")
++    if type(expected_count) is not int or expected_count < 1:
++        raise PointChargeCertError("COUNT_MISMATCH", "expected_count must be positive exact int")
++    c_seq = _require_seq(centers, "INVALID_CENTER", "centers")
++    if len(c_seq) != expected_count:
++        raise PointChargeCertError("COUNT_MISMATCH", "center count disagrees with expected_count")
++    boxes: list[tuple[tuple[Fraction, Fraction], tuple[Fraction, Fraction], tuple[Fraction, Fraction]]] = []
++    for ctr in c_seq:
++        pt = _require_seq(ctr, "INVALID_CENTER", "center")
++        if len(pt) != 3:
++            raise PointChargeCertError("INVALID_CENTER", "each center must be in R^3")
++        c0 = _require_exact_fraction(pt[0], "INVALID_CENTER", "center coord")
++        c1 = _require_exact_fraction(pt[1], "INVALID_CENTER", "center coord")
++        c2 = _require_exact_fraction(pt[2], "INVALID_CENTER", "center coord")
++        boxes.append((
++            (c0 - hw, c0 + hw),
++            (c1 - hw, c1 + hw),
++            (c2 - hw, c2 + hw),
++        ))
++    verify_pairwise_disjoint(boxes)
++    m1 = 0
++    m2 = 0
++    max_rho = Fraction(0, 1)
++    indices: list[int] = []
++    for box in boxes:
++        res = certify_equilibrium_box(sites, charges, box)
++        idx = res["morse_index"]
++        indices.append(idx)
++        if idx == 1:
++            m1 += 1
++        else:
++            m2 += 1
++        rho = parse_exact_rational(res["krawczyk_rho"])
++        if rho > max_rho:
++            max_rho = rho
++    poincare_hopf_sum = m2 - m1
++    n_charges = len(sites)
++    if poincare_hopf_sum != n_charges - 1:
++        raise PointChargeCertError("MORSE_SUM_MISMATCH", "alternating Morse sum m2 - m1 != n - 1")
++    maxwell_bound = (n_charges - 1) * (n_charges - 1)
++    summary = {
++        "name": name,
++        "n_charges": n_charges,
++        "maxwell_bound": maxwell_bound,
++        "certified_equilibria_lower_bound": len(boxes),
++        "exceeds_maxwell_bound": len(boxes) > maxwell_bound,
++        "pairwise_disjoint": True,
++        "all_nondegenerate": True,
++        "index_counts": {"m0": 0, "m1": m1, "m2": m2, "m3": 0},
++        "morse_alternating_sum": poincare_hopf_sum,
++        "expected_poincare_hopf": n_charges - 1,
++        "box_half_width": format_rational(half_width),
++        "max_krawczyk_rho": format_rational(max_rho),
++        "equilibrium_indices": indices,
++    }
++    return summary, boxes
++
++
++def _load_spec_system(spec: dict[str, Any]) -> tuple[list[list[Fraction]], list[Fraction], list[list[Fraction]], Fraction]:
++    sites = [[parse_exact_rational(v) for v in row] for row in spec["sites"]]
++    charges = [parse_exact_rational(v) for v in spec["charges"]]
++    centers = [[parse_exact_rational(v) for v in row] for row in spec["centers"]]
++    half_width = parse_exact_rational(spec["half_width"])
++    return sites, charges, centers, half_width
++
++
++def _verify_bifurcation_checks(
++    boxes_lo: list[tuple[tuple[Fraction, Fraction], tuple[Fraction, Fraction], tuple[Fraction, Fraction]]],
++    boxes_hi: list[tuple[tuple[Fraction, Fraction], tuple[Fraction, Fraction], tuple[Fraction, Fraction]]],
++    pre_indices: list[int],
++    i_col: int,
++    j_col: int,
++    b_annih: tuple[tuple[Fraction, Fraction], tuple[Fraction, Fraction], tuple[Fraction, Fraction]],
++    excl: dict[str, Any],
++) -> tuple[int, int]:
++    idx_i = pre_indices[i_col]
++    idx_j = pre_indices[j_col]
++    if sorted((idx_i, idx_j)) != [1, 2]:
++        raise PointChargeCertError("FOLD_INDEX_MISMATCH", "colliding pair must have opposite Morse indices (1 and 2)")
++    if not _box_strictly_inside(boxes_lo[i_col], b_annih) or not _box_strictly_inside(boxes_lo[j_col], b_annih):
++        raise PointChargeCertError("ANNIHILATION_BOX_MISMATCH", "colliding pre-fold boxes must lie strictly inside B_annih")
++    for box in boxes_hi:
++        if not _boxes_disjoint(box, b_annih):
++            raise PointChargeCertError("SURVIVING_BOX_OVERLAP", "surviving post-fold box intersects B_annih")
++    if not excl["excluded"]:
++        raise PointChargeCertError("EXCLUSION_FAILED", "post-fold annihilation box was not certified zero-free")
++    return idx_i, idx_j
++
++
++def _check_expected_morse_counts(summary: dict[str, Any], expected_m1: int, expected_m2: int) -> None:
++    if summary["index_counts"]["m1"] != expected_m1 or summary["index_counts"]["m2"] != expected_m2:
++        raise PointChargeCertError("EXPECTED_INERTIA_MISMATCH", "unexpected Morse counts")
++
++
++def certify_bifurcation_wall() -> dict[str, Any]:
++    """Certify the Law-2b 11 -> 9 saddle-node fold wall across width 1/10^9 on n4-eleven-short."""
++    base = CONFIG_SPECS[BIFURCATION_SPEC["base_config"]]
++    sites = [[parse_exact_rational(v) for v in row] for row in base["sites"]]
++    charges_base = [parse_exact_rational(v) for v in base["charges"]]
++    q_idx = BIFURCATION_SPEC["perturbed_charge_index"]
++    tau_lo = parse_exact_rational(BIFURCATION_SPEC["tau_lo"])
++    tau_hi = parse_exact_rational(BIFURCATION_SPEC["tau_hi"])
++    charges_lo = list(charges_base)
++    charges_lo[q_idx] = charges_base[q_idx] + tau_lo
++    charges_hi = list(charges_base)
++    charges_hi[q_idx] = charges_base[q_idx] + tau_hi
++
++    centers_lo = [[parse_exact_rational(v) for v in row] for row in BIFURCATION_SPEC["centers_lo"]]
++    hw_lo = parse_exact_rational(BIFURCATION_SPEC["half_width_lo"])
++    pre_summary, boxes_lo = certify_configuration("n4-short-pre-fold", sites, charges_lo, centers_lo, hw_lo, 11)
++
++    centers_hi = [[parse_exact_rational(v) for v in row] for row in BIFURCATION_SPEC["centers_hi"]]
++    hw_hi = parse_exact_rational(BIFURCATION_SPEC["half_width_hi"])
++    post_summary, boxes_hi = certify_configuration("n4-short-post-fold", sites, charges_hi, centers_hi, hw_hi, 9)
++
++    b_annih_raw = BIFURCATION_SPEC["annihilation_box"]
++    b_annih = (
++        (parse_exact_rational(b_annih_raw[0][0]), parse_exact_rational(b_annih_raw[0][1])),
++        (parse_exact_rational(b_annih_raw[1][0]), parse_exact_rational(b_annih_raw[1][1])),
++        (parse_exact_rational(b_annih_raw[2][0]), parse_exact_rational(b_annih_raw[2][1])),
++    )
++    i_col, j_col = BIFURCATION_SPEC["colliding_indices"]
++    fold_normal = [parse_exact_rational(v) for v in BIFURCATION_SPEC["fold_normal"]]
++    excl = certify_zero_free_box(sites, charges_hi, b_annih, fold_normal, BIFURCATION_SPEC["max_exclusion_leaves"])
++    idx_i, idx_j = _verify_bifurcation_checks(
++        boxes_lo, boxes_hi, pre_summary["equilibrium_indices"], i_col, j_col, b_annih, excl
++    )
++
++    colliding_linf = max(abs(centers_lo[i_col][d] - centers_lo[j_col][d]) for d in range(3))
++    return {
++        "base_config": BIFURCATION_SPEC["base_config"],
++        "perturbed_charge_index": q_idx,
++        "tau_lo": format_rational(tau_lo),
++        "tau_hi": format_rational(tau_hi),
++        "bracket_width": format_rational(tau_hi - tau_lo),
++        "colliding_indices": [i_col, j_col],
++        "colliding_morse_indices": [idx_i, idx_j],
++        "colliding_linf_separation_at_tau_lo": format_rational(colliding_linf),
++        "pre_fold": pre_summary,
++        "post_fold": post_summary,
++        "post_fold_zero_free_cover": {
++            "annihilation_box": [[format_rational(lo), format_rational(hi)] for lo, hi in b_annih],
++            "fold_normal": [format_rational(v) for v in fold_normal],
++            "excluded": True,
++            "leaves": excl["leaves"],
++            "colliding_pair_strictly_inside": True,
++            "surviving_nine_strictly_outside": True,
++        },
++        "poincare_hopf_invariant_across_fold": pre_summary["morse_alternating_sum"] == post_summary["morse_alternating_sum"],
++    }
++
++
++def build_full_payload() -> dict[str, Any]:
++    """Compute the complete zero-float pure-Z/Q certification payload across all configurations."""
++    configurations: dict[str, Any] = {}
++    for name in ("n2-analytic-control", "n4-eleven-short", "n4-eleven-flat", "n4-eleven-jet"):
++        spec = CONFIG_SPECS[name]
++        sites, charges, centers, hw = _load_spec_system(spec)
++        summary, _ = certify_configuration(name, sites, charges, centers, hw, spec["expected_count"])
++        _check_expected_morse_counts(summary, spec["expected_m1"], spec["expected_m2"])
++        configurations[name] = summary
++    bifurcation = certify_bifurcation_wall()
++    return {
++        "track": "TRACK-S20A-POINT-CHARGES-N2-EQUILIBRIA",
++        "arithmetic": {
++            "mode": "pure_Z_Q_outward_dyadic_intervals_and_exact_Bareiss_Sylvester",
++            "dyadic_precision_bits": PREC_BITS,
++            "preconditioner_bits": PRECOND_BITS,
++            "zero_floats": True,
++        },
++        "provenance": SOURCE_PROVENANCE,
++        "configurations": configurations,
++        "bifurcation_wall_11_to_9": bifurcation,
++        "summary": {
++            "n4_configurations_certified": 3,
++            "total_n4_equilibria_certified": 33,
++            "all_three_exceed_maxwell_bound_9": True,
++            "fold_wall_bracket_width": bifurcation["bracket_width"],
++            "scope_note": "Pure-Z/Q Krawczyk proves at least 11 pairwise-disjoint non-degenerate equilibria per configuration (sufficient to refute Maxwell's bound <= 9); global completeness exclusion over R^3 minus sites is out of scope of local Krawczyk.",
++        },
++    }
+diff --git a/studies/pure-q-krawczyk-n4-eleven-audit120a/test_point_charges_n2_r5.py b/studies/pure-q-krawczyk-n4-eleven-audit120a/test_point_charges_n2_r5.py
+new file mode 100644
+index 0000000..e3031d1
+--- /dev/null
++++ b/studies/pure-q-krawczyk-n4-eleven-audit120a/test_point_charges_n2_r5.py
+@@ -0,0 +1,723 @@
++"""Assertion-free R5 verification & adversarial test suite for Track S20a.
++
++Covers positive pure-Z/Q Krawczyk + Bareiss Sylvester-inertia proofs,
++Law-2b 11 -> 9 saddle-node fold wall & zero-free exclusion, boundary tests
++killing every arithmetic/comparison/BoolOp mutant, and all 16 Zone-B classes.
++"""
++from __future__ import annotations
++
++import copy
++from fractions import Fraction
++import io
++import json
++import os
++from pathlib import Path
++import sys
++import tempfile
++import unittest
++from unittest.mock import patch
++
++sys.path.insert(0, str(Path(__file__).resolve().parent))
++import point_charges_n2_audit as audit
++import point_charges_n2_oracle as oracle
++from point_charges_n2_oracle import PointChargeCertError
++
++
++class EvilDict(dict):
++    pass
++
++
++class EvilInt(int):
++    pass
++
++
++class EvilStr(str):
++    pass
++
++
++class EvilList(list):
++    pass
++
++
++class TestPureZQPrimitives(unittest.TestCase):
++    def test_parse_and_format_exact_rational_positive_and_boundaries(self) -> None:
++        self.assertEqual(oracle.parse_exact_rational(0), Fraction(0, 1))
++        self.assertEqual(oracle.parse_exact_rational(-7), Fraction(-7, 1))
++        self.assertEqual(oracle.parse_exact_rational(Fraction(3, 4)), Fraction(3, 4))
++        self.assertEqual(oracle.parse_exact_rational("-5/8"), Fraction(-5, 8))
++        self.assertEqual(oracle.parse_exact_rational("42"), Fraction(42, 1))
++        exact_1024 = (1 << 1024) - 1
++        over_1024 = 1 << 1024
++        self.assertEqual(oracle.parse_exact_rational(exact_1024), Fraction(exact_1024, 1))
++        self.assertEqual(oracle.parse_exact_rational(Fraction(exact_1024, 1)), Fraction(exact_1024, 1))
++        self.assertEqual(oracle.parse_exact_rational(Fraction(1, exact_1024)), Fraction(1, exact_1024))
++        with self.assertRaises(PointChargeCertError):
++            oracle.parse_exact_rational(over_1024)
++        with self.assertRaises(PointChargeCertError):
++            oracle.parse_exact_rational(Fraction(over_1024, 1))
++        with self.assertRaises(PointChargeCertError):
++            oracle.parse_exact_rational(Fraction(1, over_1024))
++        s_256 = "0" * 255 + "1"
++        self.assertEqual(oracle.parse_exact_rational(s_256), Fraction(1, 1))
++        with self.assertRaises(PointChargeCertError):
++            oracle.parse_exact_rational("0" * 256 + "1")
++        self.assertEqual(oracle.format_rational(Fraction(5, 1)), "5")
++        self.assertEqual(oracle.format_rational(Fraction(-5, 3)), "-5/3")
++        exact_fmt = (1 << oracle.MAX_FORMAT_BITS) - 1
++        over_fmt = 1 << oracle.MAX_FORMAT_BITS
++        self.assertEqual(oracle.format_rational(Fraction(exact_fmt, 1)), str(exact_fmt))
++        self.assertEqual(oracle.format_rational(Fraction(1, exact_fmt)), f"1/{exact_fmt}")
++        with self.assertRaises(PointChargeCertError):
++            oracle.format_rational(5)  # type: ignore[arg-type]
++        with self.assertRaises(PointChargeCertError):
++            oracle.format_rational(Fraction(over_fmt, 1))
++        with self.assertRaises(PointChargeCertError):
++            oracle.format_rational(Fraction(1, over_fmt))
++
++    def test_parse_exact_rational_rejections(self) -> None:
++        bad_inputs = [
++            True,
++            False,
++            1.5,
++            None,
++            EvilInt(1),
++            EvilStr("1"),
++            "",
++            "1/2/3",
++            "1/0",
++            "1/-2",
++            "+1/2",
++            "1.5",
++            " 1",
++            "1 ",
++            "1/\u0661",
++            "a/2",
++            "1/b",
++            "-/2",
++            "-",
++        ]
++        for bad in bad_inputs:
++            with self.assertRaises(PointChargeCertError):
++                oracle.parse_exact_rational(bad)
++
++    def test_dyadic_interval_ops_exact_enclosure(self) -> None:
++        for val in (Fraction(0, 1), Fraction(1, 3), Fraction(-1, 3), Fraction(7, 8), Fraction(-7, 8)):
++            lo, hi = oracle.frac_to_iv(val)
++            self.assertLessEqual(Fraction(lo, oracle.SCALE), val)
++            self.assertGreaterEqual(Fraction(hi, oracle.SCALE), val)
++            self.assertLessEqual(hi - lo, 1)
++        self.assertEqual(oracle.iv_add((10, 20), (-5, 7)), (5, 27))
++        self.assertEqual(oracle.iv_sub((10, 20), (-5, 7)), (3, 25))
++        S = oracle.SCALE
++        self.assertEqual(oracle.iv_mul((2 * S, 2 * S), (-3 * S, -S)), (-6 * S, -2 * S))
++        self.assertEqual(oracle.iv_mul((S, S), (-S, 2 * S)), (-S, 2 * S))
++        self.assertEqual(oracle.iv_sq((-2 * S, 3 * S)), (0, 9 * S))
++        self.assertEqual(oracle.iv_sq((-3 * S, 2 * S)), (0, 9 * S))
++        self.assertEqual(oracle.iv_sq((0, 3 * S)), (0, 9 * S))
++        self.assertEqual(oracle.iv_sq((-3 * S, 0)), (0, 9 * S))
++        self.assertEqual(oracle.iv_sq((2 * S, 3 * S)), (4 * S, 9 * S))
++        self.assertEqual(oracle.iv_sq((-3 * S, -2 * S)), (4 * S, 9 * S))
++        self.assertEqual(oracle.iv_sq((2 * S, 2 * S)), (4 * S, 4 * S))
++        self.assertEqual(oracle.iv_abs_max((-10, 3)), 10)
++        self.assertEqual(oracle.iv_abs_max((-3, 10)), 10)
++        inv3_1, inv5_1 = oracle.iv_inv_r3_r5((S, S))
++        self.assertEqual(inv3_1, (S, S))
++        self.assertEqual(inv5_1, (S, S))
++        inv3_2, inv5_2 = oracle.iv_inv_r3_r5((2 * S, 2 * S))
++        self.assertLessEqual(Fraction(inv3_2[0], S) ** 2, Fraction(1, 8))
++        self.assertGreaterEqual(Fraction(inv3_2[1], S) ** 2, Fraction(1, 8))
++        self.assertLessEqual(Fraction(inv5_2[0], S) ** 2, Fraction(1, 32))
++        self.assertGreaterEqual(Fraction(inv5_2[1], S) ** 2, Fraction(1, 32))
++        with self.assertRaises(PointChargeCertError) as cm0:
++            oracle.iv_inv_r3_r5((0, S))
++        self.assertEqual(cm0.exception.code, "SITE_OVERLAP")
++        with self.assertRaises(PointChargeCertError) as cm1:
++            oracle.iv_inv_r3_r5((-1, S))
++        self.assertEqual(cm1.exception.code, "SITE_OVERLAP")
++        h_diag = [[(4 * S, 4 * S), (0, 0), (0, 0)], [(0, 0), (-2 * S, -2 * S), (0, 0)], [(0, 0), (0, 0), (-2 * S, -2 * S)]]
++        self.assertEqual(oracle.iv_det3(h_diag), (16 * S, 16 * S))
++
++    def test_bareiss_det_mat3_inv_and_sylvester_inertia(self) -> None:
++        F = Fraction
++        self.assertEqual(oracle.bareiss_det_exact([[F(7, 3)]]), F(7, 3))
++        mat_swap = [[F(0), F(1), F(2)], [F(1, 2), F(3), F(4)], [F(5), F(6), F(7, 2)]]
++        self.assertEqual(oracle.bareiss_det_exact(mat_swap), F(-23, 4))
++        inv_m, det_m = oracle.mat3_inv_exact(mat_swap)
++        self.assertEqual(det_m, F(-23, 4))
++        for r in range(3):
++            for c in range(3):
++                self.assertEqual(sum(mat_swap[r][k] * inv_m[k][c] for k in range(3)), F(1 if r == c else 0))
++        sing = [[F(1), F(2), F(3)], [F(2), F(4), F(6)], [F(0), F(1), F(1)]]
++        self.assertEqual(oracle.bareiss_det_exact(sing), F(0))
++        with self.assertRaises(PointChargeCertError) as cm_s:
++            oracle.mat3_inv_exact(sing)
++        self.assertEqual(cm_s.exception.code, "SINGULAR_MATRIX")
++        with self.assertRaises(PointChargeCertError):
++            oracle.bareiss_det_exact([])
++        with self.assertRaises(PointChargeCertError):
++            oracle.bareiss_det_exact([[F(1), F(2)]])
++        self.assertEqual(oracle.sylvester_inertia_exact([[F(4), F(0), F(0)], [F(0), F(-2), F(0)], [F(0), F(0), F(-2)]])[:3], (1, 2, 0))
++        self.assertEqual(oracle.sylvester_inertia_exact([[F(0), F(1), F(0)], [F(1), F(0), F(0)], [F(0), F(0), F(5)]])[:3], (2, 1, 0))
++        self.assertEqual(oracle.sylvester_inertia_exact([[F(0), F(0), F(0)], [F(0), F(0), F(1)], [F(0), F(1), F(0)]])[:3], (1, 1, 1))
++        self.assertEqual(oracle.sylvester_inertia_exact([[F(0)] * 3 for _ in range(3)])[:3], (0, 0, 3))
++        # Shape & symmetry negative controls (2x2, 3x2, asymmetric)
++        with self.assertRaises(PointChargeCertError) as cm_sh1:
++            oracle.sylvester_inertia_exact([[F(1), F(0)], [F(0), F(1)]])
++        self.assertEqual(cm_sh1.exception.code, "INVALID_MATRIX")
++        with self.assertRaises(PointChargeCertError) as cm_sh2:
++            oracle.sylvester_inertia_exact([[F(1), F(0)], [F(0), F(1)], [F(0), F(0)]])
++        self.assertEqual(cm_sh2.exception.code, "INVALID_MATRIX")
++        with self.assertRaises(PointChargeCertError) as cm_asym:
++            oracle.sylvester_inertia_exact([[F(1), F(2), F(0)], [F(0), F(1), F(0)], [F(0), F(0), F(1)]])
++        self.assertEqual(cm_asym.exception.code, "ASYMMETRIC_MATRIX")
++        # Direct verify_congruence_exact negative controls
++        eye = [[F(1 if r == c else 0) for c in range(3)] for r in range(3)]
++        zero_mat = [[F(0) for _ in range(3)] for _ in range(3)]
++        with self.assertRaises(PointChargeCertError) as cm_cs:
++            oracle.verify_congruence_exact(eye, zero_mat, [F(1), F(1), F(1)])
++        self.assertEqual(cm_cs.exception.code, "CONGRUENCE_SINGULAR")
++        with self.assertRaises(PointChargeCertError) as cm_cm:
++            oracle.verify_congruence_exact(eye, eye, [F(2), F(1), F(1)])
++        self.assertEqual(cm_cm.exception.code, "CONGRUENCE_MISMATCH")
++
++
++class TestKrawczykAndBifurcationControls(unittest.TestCase):
++    def test_n2_analytic_control_and_negative_krawczyk_controls(self) -> None:
++        F = Fraction
++        sites = [[F(-1), F(0), F(0)], [F(1), F(0), F(0)]]
++        charges = [F(1), F(1)]
++        hw = F(1, 1 << 20)
++        good_box = ((-hw, hw), (-hw, hw), (-hw, hw))
++        res = oracle.certify_equilibrium_box(sites, charges, good_box)
++        self.assertEqual(res["morse_index"], 2)
++        self.assertEqual(res["inertia"], [1, 2, 0])
++        self.assertEqual(res["det_sign"], 1)
++        self.assertTrue(res["harmonic_trace_contains_zero"])
++        shifted = ((F(1, 10), F(1, 10) + hw), (-hw, hw), (-hw, hw))
++        with self.assertRaises(PointChargeCertError) as cm:
++            oracle.certify_equilibrium_box(sites, charges, shifted)
++        self.assertEqual(cm.exception.code, "KRAWCZYK_NOT_INTERIOR")
++        huge = ((F(-1, 2), F(1, 2)), (F(-1, 2), F(1, 2)), (F(-1, 2), F(1, 2)))
++        with self.assertRaises(PointChargeCertError) as cm2:
++            oracle.certify_equilibrium_box(sites, charges, huge)
++        self.assertEqual(cm2.exception.code, "KRAWCZYK_NOT_CONTRACTIVE")
++        site_box = ((F(9, 10), F(11, 10)), (-hw, hw), (-hw, hw))
++        with self.assertRaises(PointChargeCertError) as cm3:
++            oracle.certify_equilibrium_box(sites, charges, site_box)
++        self.assertEqual(cm3.exception.code, "SITE_OVERLAP")
++        # Exact error-code validation on system, charges, and box guards
++        with self.assertRaises(PointChargeCertError) as cm_sys1:
++            oracle.certify_equilibrium_box([[F(-1), F(0), F(0)]], [F(1)], good_box)
++        self.assertEqual(cm_sys1.exception.code, "INVALID_SYSTEM")
++        with self.assertRaises(PointChargeCertError) as cm_sys2:
++            oracle.certify_equilibrium_box(sites, [F(1)], good_box)
++        self.assertEqual(cm_sys2.exception.code, "INVALID_SYSTEM")
++        with self.assertRaises(PointChargeCertError) as cm_sys3:
++            oracle.certify_equilibrium_box([[F(-1), F(0)], [F(1), F(0)]], charges, good_box)
++        self.assertEqual(cm_sys3.exception.code, "INVALID_SYSTEM")
++        for bad_q in (F(0), F(-1)):
++            with self.assertRaises(PointChargeCertError) as cm_q:
++                oracle.certify_equilibrium_box(sites, [F(1), bad_q], good_box)
++            self.assertEqual(cm_q.exception.code, "NONPOSITIVE_CHARGE")
++        for bad_box in (
++            ((F(0), F(0)), (-hw, hw), (-hw, hw)),
++            ((F(1), F(0)), (-hw, hw), (-hw, hw)),
++            ((-hw, hw), (-hw, hw)),
++        ):
++            with self.assertRaises(PointChargeCertError) as cm_b:
++                oracle.certify_equilibrium_box(sites, charges, bad_box)  # type: ignore[arg-type]
++            self.assertEqual(cm_b.exception.code, "INVALID_BOX")
++        # Pairwise disjointness & configuration guards
++        with self.assertRaises(PointChargeCertError) as cm_ov:
++            oracle.verify_pairwise_disjoint([good_box, good_box])
++        self.assertEqual(cm_ov.exception.code, "OVERLAPPING_BOXES")
++        b_left = ((F(0), F(1)), (F(0), F(1)), (F(0), F(1)))
++        b_touch = ((F(1), F(2)), (F(0), F(1)), (F(0), F(1)))
++        with self.assertRaises(PointChargeCertError) as cm_t:
++            oracle.verify_pairwise_disjoint([b_left, b_touch])
++        self.assertEqual(cm_t.exception.code, "OVERLAPPING_BOXES")
++        oracle.verify_pairwise_disjoint([b_left, ((F(0), F(1)), (F(0), F(1)), (F(2), F(3)))])
++        for bad_hw in (F(0), F(-1)):
++            with self.assertRaises(PointChargeCertError) as cm_hw:
++                oracle.certify_configuration("bad", sites, charges, [[F(0), F(0), F(0)]], bad_hw, 1)
++            self.assertEqual(cm_hw.exception.code, "INVALID_HALF_WIDTH")
++        with self.assertRaises(PointChargeCertError) as cm_cnt:
++            oracle.certify_configuration("bad", sites, charges, [[F(0), F(0), F(0)]], hw, 2)
++        self.assertEqual(cm_cnt.exception.code, "COUNT_MISMATCH")
++        with self.assertRaises(PointChargeCertError) as cm_ctr:
++            oracle.certify_configuration("bad", sites, charges, [[F(0), F(0)]], hw, 1)
++        self.assertEqual(cm_ctr.exception.code, "INVALID_CENTER")
++        # Real physical Morse-sum mismatch: only 1 of 11 equilibria on n4-eleven-short -> m2-m1 = 1 != 3
++        s_sites, s_charges, s_centers, s_hw = oracle._load_spec_system(oracle.CONFIG_SPECS["n4-eleven-short"])
++        with self.assertRaises(PointChargeCertError) as cm_ms:
++            oracle.certify_configuration("subset", s_sites, s_charges, [s_centers[0]], s_hw, 1)
++        self.assertEqual(cm_ms.exception.code, "MORSE_SUM_MISMATCH")
++
++    def test_hessian_krawczyk_and_bifurcation_helper_guards(self) -> None:
++        F = Fraction
++        S = oracle.SCALE
++        # _verify_hessian_in_box boundaries
++        box3 = [[(10, 20) for _ in range(3)] for _ in range(3)]
++        oracle._verify_hessian_in_box([[10, 15, 20]] * 3, box3)
++        with self.assertRaises(PointChargeCertError) as cm_hlo:
++            oracle._verify_hessian_in_box([[9, 15, 15], [15, 15, 15], [15, 15, 15]], box3)
++        self.assertEqual(cm_hlo.exception.code, "HESSIAN_MIDPOINT_OUTSIDE")
++        with self.assertRaises(PointChargeCertError) as cm_hhi:
++            oracle._verify_hessian_in_box([[21, 15, 15], [15, 15, 15], [15, 15, 15]], box3)
++        self.assertEqual(cm_hhi.exception.code, "HESSIAN_MIDPOINT_OUTSIDE")
++        # _check_krawczyk_contraction exact boundary
++        oracle._check_krawczyk_contraction(S - 1)
++        with self.assertRaises(PointChargeCertError) as cm_keq:
++            oracle._check_krawczyk_contraction(S)
++        self.assertEqual(cm_keq.exception.code, "KRAWCZYK_NOT_CONTRACTIVE")
++        with self.assertRaises(PointChargeCertError) as cm_kgt:
++            oracle._check_krawczyk_contraction(S + 1)
++        self.assertEqual(cm_kgt.exception.code, "KRAWCZYK_NOT_CONTRACTIVE")
++        # _verify_harmonic_hessian positive & all negative branches
++        h_idx2 = [[F(4), F(0), F(0)], [F(0), F(-2), F(0)], [F(0), F(0), F(-2)]]
++        hb_idx2 = [[(4 * S, 4 * S), (0, 0), (0, 0)], [(0, 0), (-2 * S, -2 * S), (0, 0)], [(0, 0), (0, 0), (-2 * S, -2 * S)]]
++        self.assertEqual(oracle._verify_harmonic_hessian(h_idx2, F(16), hb_idx2), (1, 2, 0, 1, 1))
++        h_idx1 = [[F(-4), F(0), F(0)], [F(0), F(2), F(0)], [F(0), F(0), F(2)]]
++        hb_idx1 = [[(-4 * S, -4 * S), (0, 0), (0, 0)], [(0, 0), (2 * S, 2 * S), (0, 0)], [(0, 0), (0, 0), (2 * S, 2 * S)]]
++        self.assertEqual(oracle._verify_harmonic_hessian(h_idx1, F(-16), hb_idx1), (2, 1, 0, -1, -1))
++        # Earnshaw violation: positive definite (+I) and singular diag(1,-1,0)
++        eye3 = [[F(1 if r == c else 0) for c in range(3)] for r in range(3)]
++        sing3 = [[F(1), F(0), F(0)], [F(0), F(-1), F(0)], [F(0), F(0), F(0)]]
++        for bad_h in (eye3, sing3):
++            with self.assertRaises(PointChargeCertError) as cm_e:
++                oracle._verify_harmonic_hessian(bad_h, F(1), hb_idx2)
++            self.assertEqual(cm_e.exception.code, "EARNSHAW_VIOLATION")
++        # det_box encloses zero: [0, 4], [-4, 0], [-4, 4]
++        for z_entry in ((0, S), (-S, 0), (-S, S)):
++            hb_zero = [[z_entry, (0, 0), (0, 0)], [(0, 0), (-2 * S, -2 * S), (0, 0)], [(0, 0), (0, 0), (-2 * S, -2 * S)]]
++            with self.assertRaises(PointChargeCertError) as cm_dz:
++                oracle._verify_harmonic_hessian(h_idx2, F(16), hb_zero)
++            self.assertEqual(cm_dz.exception.code, "DET_INTERVAL_CONTAINS_ZERO")
++        # Inertia-det mismatch: det_tilde wrong sign alone, det_box wrong sign alone
++        with self.assertRaises(PointChargeCertError) as cm_dm1:
++            oracle._verify_harmonic_hessian(h_idx2, F(-16), hb_idx2)
++        self.assertEqual(cm_dm1.exception.code, "INERTIA_DET_MISMATCH")
++        with self.assertRaises(PointChargeCertError) as cm_dm2:
++            oracle._verify_harmonic_hessian(h_idx2, F(16), hb_idx1)
++        self.assertEqual(cm_dm2.exception.code, "INERTIA_DET_MISMATCH")
++        # Harmonic trace mismatch: tr > 0 and tr < 0
++        hb_tr_pos = [[(5 * S, 5 * S), (0, 0), (0, 0)], [(0, 0), (-2 * S, -2 * S), (0, 0)], [(0, 0), (0, 0), (-2 * S, -2 * S)]]
++        hb_tr_neg = [[(3 * S, 3 * S), (0, 0), (0, 0)], [(0, 0), (-2 * S, -2 * S), (0, 0)], [(0, 0), (0, 0), (-2 * S, -2 * S)]]
++        for bad_hb in (hb_tr_pos, hb_tr_neg):
++            with self.assertRaises(PointChargeCertError) as cm_tr:
++                oracle._verify_harmonic_hessian(h_idx2, F(16), bad_hb)
++            self.assertEqual(cm_tr.exception.code, "HARMONIC_TRACE_MISMATCH")
++        # _verify_bifurcation_checks negative paths
++        b_ann = ((F(0), F(10)), (F(0), F(10)), (F(0), F(10)))
++        b_in1 = ((F(1), F(2)), (F(1), F(2)), (F(1), F(2)))
++        b_in2 = ((F(3), F(4)), (F(3), F(4)), (F(3), F(4)))
++        b_out = ((F(20), F(21)), (F(20), F(21)), (F(20), F(21)))
++        self.assertEqual(oracle._verify_bifurcation_checks([b_in1, b_in2], [b_out], [1, 2], 0, 1, b_ann, {"excluded": True}), (1, 2))
++        with self.assertRaises(PointChargeCertError) as cm_fi:
++            oracle._verify_bifurcation_checks([b_in1, b_in2], [b_out], [2, 2], 0, 1, b_ann, {"excluded": True})
++        self.assertEqual(cm_fi.exception.code, "FOLD_INDEX_MISMATCH")
++        with self.assertRaises(PointChargeCertError) as cm_ab1:
++            oracle._verify_bifurcation_checks([b_out, b_in2], [b_out], [1, 2], 0, 1, b_ann, {"excluded": True})
++        self.assertEqual(cm_ab1.exception.code, "ANNIHILATION_BOX_MISMATCH")
++        with self.assertRaises(PointChargeCertError) as cm_ab2:
++            oracle._verify_bifurcation_checks([b_in1, b_out], [b_out], [1, 2], 0, 1, b_ann, {"excluded": True})
++        self.assertEqual(cm_ab2.exception.code, "ANNIHILATION_BOX_MISMATCH")
++        with self.assertRaises(PointChargeCertError) as cm_so:
++            oracle._verify_bifurcation_checks([b_in1, b_in2], [b_in1], [1, 2], 0, 1, b_ann, {"excluded": True})
++        self.assertEqual(cm_so.exception.code, "SURVIVING_BOX_OVERLAP")
++        with self.assertRaises(PointChargeCertError) as cm_ex:
++            oracle._verify_bifurcation_checks([b_in1, b_in2], [b_out], [1, 2], 0, 1, b_ann, {"excluded": False})
++        self.assertEqual(cm_ex.exception.code, "EXCLUSION_FAILED")
++        # _check_expected_morse_counts negative paths
++        sum_ok = {"index_counts": {"m1": 4, "m2": 7}}
++        oracle._check_expected_morse_counts(sum_ok, 4, 7)
++        with self.assertRaises(PointChargeCertError) as cm_m1:
++            oracle._check_expected_morse_counts(sum_ok, 3, 7)
++        self.assertEqual(cm_m1.exception.code, "EXPECTED_INERTIA_MISMATCH")
++        with self.assertRaises(PointChargeCertError) as cm_m2:
++            oracle._check_expected_morse_counts(sum_ok, 4, 6)
++        self.assertEqual(cm_m2.exception.code, "EXPECTED_INERTIA_MISMATCH")
++
++    def test_zero_free_exclusion_positive_and_negative_controls(self) -> None:
++        F = Fraction
++        sites = [[F(-1), F(0), F(0)], [F(1), F(0), F(0)]]
++        charges = [F(1), F(1)]
++        far_box = ((F(1, 5), F(3, 10)), (F(-1, 20), F(1, 20)), (F(-1, 20), F(1, 20)))
++        # Exact boundary max_leaves=1 kills '>' -> '>=' immediately!
++        res_ok = oracle.certify_zero_free_box(sites, charges, far_box, [F(1), F(0), F(0)], max_leaves=1)
++        self.assertTrue(res_ok["excluded"])
++        self.assertEqual(res_ok["leaves"], 1)
++        self.assertEqual(res_ok["unresolved"], 0)
++        # Box containing root (0,0,0) halts cleanly at leaves + unresolved == max_leaves + 1 (kills 'if False:' cleanly!)
++        root_box = ((F(-1, 10), F(1, 10)), (F(-1, 10), F(1, 10)), (F(-1, 10), F(1, 10)))
++        res_no = oracle.certify_zero_free_box(sites, charges, root_box, [F(1), F(0), F(0)], max_leaves=4)
++        self.assertFalse(res_no["excluded"])
++        self.assertEqual(res_no["leaves"] + res_no["unresolved"], 5)
++        with self.assertRaises(PointChargeCertError):
++            oracle.certify_zero_free_box(sites, charges, far_box, [F(0), F(0), F(0)], max_leaves=8)
++        with self.assertRaises(PointChargeCertError):
++            oracle.certify_zero_free_box(sites, charges, far_box, [F(1), F(0)], max_leaves=8)
++        with self.assertRaises(PointChargeCertError):
++            oracle.certify_zero_free_box(sites, charges, far_box, [F(1), F(0), F(0)], max_leaves=0)
++        with self.assertRaises(PointChargeCertError):
++            oracle.certify_zero_free_box(sites, charges, far_box, [F(1), F(0), F(0)], max_leaves=True)  # type: ignore[arg-type]
++
++    def test_box_containment_and_disjoint_boundaries(self) -> None:
++        F = Fraction
++        outer = ((F(0), F(10)), (F(0), F(10)), (F(0), F(10)))
++        inner = ((F(1), F(9)), (F(1), F(9)), (F(1), F(9)))
++        self.assertTrue(oracle._box_strictly_inside(inner, outer))
++        self.assertFalse(oracle._box_strictly_inside(((F(0), F(9)), (F(1), F(9)), (F(1), F(9))), outer))
++        self.assertFalse(oracle._box_strictly_inside(((F(1), F(10)), (F(1), F(9)), (F(1), F(9))), outer))
++        self.assertTrue(oracle._boxes_disjoint(outer, ((F(11), F(12)), (F(0), F(10)), (F(0), F(10)))))
++        self.assertFalse(oracle._boxes_disjoint(outer, ((F(10), F(12)), (F(0), F(10)), (F(0), F(10)))))
++
++
++class TestFullCertificationAndZoneBHardening(unittest.TestCase):
++    @classmethod
++    def setUpClass(cls) -> None:
++        cls.cert = audit.build_certificate()
++
++    def test_full_certificate_scientific_invariants(self) -> None:
++        payload = self.cert["payload"]
++        self.assertEqual(payload["track"], "TRACK-S20A-POINT-CHARGES-N2-EQUILIBRIA")
++        self.assertTrue(payload["arithmetic"]["zero_floats"])
++        cfgs = payload["configurations"]
++        self.assertEqual(cfgs["n2-analytic-control"]["certified_equilibria_lower_bound"], 1)
++        self.assertEqual(cfgs["n2-analytic-control"]["morse_alternating_sum"], 1)
++        for name in ("n4-eleven-short", "n4-eleven-flat", "n4-eleven-jet"):
++            c = cfgs[name]
++            self.assertEqual(c["n_charges"], 4)
++            self.assertEqual(c["maxwell_bound"], 9)
++            self.assertEqual(c["certified_equilibria_lower_bound"], 11)
++            self.assertTrue(c["exceeds_maxwell_bound"])
++            self.assertTrue(c["pairwise_disjoint"])
++            self.assertTrue(c["all_nondegenerate"])
++            self.assertEqual(c["index_counts"], {"m0": 0, "m1": 4, "m2": 7, "m3": 0})
++            self.assertEqual(c["morse_alternating_sum"], 3)
++            self.assertLess(oracle.parse_exact_rational(c["max_krawczyk_rho"]), Fraction(1, 1000))
++        bif = payload["bifurcation_wall_11_to_9"]
++        self.assertEqual(bif["bracket_width"], "1/1000000000")
++        self.assertEqual(bif["pre_fold"]["certified_equilibria_lower_bound"], 11)
++        self.assertEqual(bif["post_fold"]["certified_equilibria_lower_bound"], 9)
++        self.assertEqual(bif["pre_fold"]["index_counts"], {"m0": 0, "m1": 4, "m2": 7, "m3": 0})
++        self.assertEqual(bif["post_fold"]["index_counts"], {"m0": 0, "m1": 3, "m2": 6, "m3": 0})
++        self.assertEqual(sorted(bif["colliding_morse_indices"]), [1, 2])
++        self.assertTrue(bif["post_fold_zero_free_cover"]["excluded"])
++        self.assertTrue(bif["poincare_hopf_invariant_across_fold"])
++        ver = audit.verify_certificate_dict(self.cert)
++        self.assertTrue(ver["valid"])
++
++    def test_zone_b_in_memory_adversarial_vectors(self) -> None:
++        # ZB01: non-ASCII digest & hex validation
++        c_zb01 = copy.deepcopy(self.cert)
++        c_zb01["payload_sha256"] = "\u00e9" * 64
++        with self.assertRaises(PointChargeCertError) as cm_z1:
++            audit.verify_certificate_dict(c_zb01)
++        self.assertEqual(cm_z1.exception.code, "INVALID_SHA256")
++        for bad_hex in ("A" * 64, "a" * 63, "a" * 65, "g" * 64, 123):
++            c_h = copy.deepcopy(self.cert)
++            c_h["certificate_sha256"] = bad_hex
++            with self.assertRaises(PointChargeCertError):
++                audit.verify_certificate_dict(c_h)
++        # ZB02: lone UTF-16 surrogates
++        c_sur = copy.deepcopy(self.cert)
++        c_sur["certificate_sha256"] = "\ud800" * 64
++        with self.assertRaises(PointChargeCertError):
++            audit.verify_certificate_dict(c_sur)
++        with self.assertRaises(PointChargeCertError):
++            audit.validate_json_tree_iterative({"\ud800": 1})
++        with self.assertRaises(PointChargeCertError):
++            audit.validate_json_tree_iterative({"k": "\ud800"})
++        # ZB03: huge int & MAX_INT_BITS exact boundary
++        audit.validate_json_tree_iterative({"k": (1 << audit.MAX_INT_BITS) - 1})
++        with self.assertRaises(PointChargeCertError):
++            audit.validate_json_tree_iterative({"k": 1 << audit.MAX_INT_BITS})
++        with self.assertRaises(PointChargeCertError):
++            audit.validate_json_tree_iterative({"k": 10 ** 5000})
++        # ZB04: exact depth & exact node count boundaries
++        ok_nest: object = 0
++        for _ in range(audit.MAX_JSON_DEPTH):
++            ok_nest = [ok_nest]
++        audit.validate_json_tree_iterative(ok_nest)
++        with self.assertRaises(PointChargeCertError) as cm_dp:
++            audit.validate_json_tree_iterative([ok_nest])
++        self.assertEqual(cm_dp.exception.code, "JSON_TOO_DEEP")
++        audit.validate_json_tree_iterative([0] * (audit.MAX_JSON_NODES - 1))
++        with self.assertRaises(PointChargeCertError) as cm_nd:
++            audit.validate_json_tree_iterative([0] * audit.MAX_JSON_NODES)
++        self.assertEqual(cm_nd.exception.code, "JSON_TOO_LARGE")
++        # ZB05 / ZB06: bool-as-int re-signed SHA forgery
++        c_bool = copy.deepcopy(self.cert)
++        c_bool["payload"]["configurations"]["n2-analytic-control"]["certified_equilibria_lower_bound"] = True
++        p_sha = audit.sha256_hex(audit.canonical_json_bytes(c_bool["payload"]))
++        c_bool["payload_sha256"] = p_sha
++        c_bool["certificate_sha256"] = audit.sha256_hex(
++            audit.canonical_json_bytes({"schema": c_bool["schema"], "payload": c_bool["payload"], "payload_sha256": p_sha})
++        )
++        with self.assertRaises(PointChargeCertError) as cm_bl:
++            audit.verify_certificate_dict(c_bool)
++        self.assertEqual(cm_bl.exception.code, "ORACLE_PAYLOAD_MISMATCH")
++        # Direct exact_json_equal checks
++        self.assertFalse(audit.exact_json_equal(1, True))
++        self.assertFalse(audit.exact_json_equal({"a": 1}, {"a": 1, "b": 2}))
++        self.assertFalse(audit.exact_json_equal({"a": 1}, {"b": 1}))
++        self.assertFalse(audit.exact_json_equal([1], [1, 2]))
++        self.assertFalse(audit.exact_json_equal([1], [2]))
++        self.assertTrue(audit.exact_json_equal({"a": [1, None, True]}, {"a": [1, None, True]}))
++        # ZB08 / ZB09 / ZB12
++        with self.assertRaises(PointChargeCertError):
++            audit.validate_json_tree_iterative({"x": 1.5})
++        for bad_root in ([], None, "x", EvilDict(self.cert)):
++            with self.assertRaises(PointChargeCertError):
++                audit.verify_certificate_dict(bad_root)
++        for bad_leaf in (EvilInt(1), EvilStr("a"), EvilList([1]), (1, 2)):
++            with self.assertRaises(PointChargeCertError):
++                audit.validate_json_tree_iterative({"x": bad_leaf})
++        with self.assertRaises(PointChargeCertError):
++            audit.validate_json_tree_iterative({1: "a"})
++        # ZB13 + distinct error codes for schema, keys, payload type, payload sha, cert sha
++        c_hol = copy.deepcopy(self.cert)
++        c_hol["payload"] = {}
++        h_sha = audit.sha256_hex(audit.canonical_json_bytes(c_hol["payload"]))
++        c_hol["payload_sha256"] = h_sha
++        c_hol["certificate_sha256"] = audit.sha256_hex(
++            audit.canonical_json_bytes({"schema": c_hol["schema"], "payload": c_hol["payload"], "payload_sha256": h_sha})
++        )
++        with self.assertRaises(PointChargeCertError) as cm_hol:
++            audit.verify_certificate_dict(c_hol)
++        self.assertEqual(cm_hol.exception.code, "ORACLE_PAYLOAD_MISMATCH")
++        c_bad_schema = copy.deepcopy(self.cert)
++        c_bad_schema["schema"] = "wrong"
++        c_bad_schema["certificate_sha256"] = audit.sha256_hex(
++            audit.canonical_json_bytes({"schema": "wrong", "payload": c_bad_schema["payload"], "payload_sha256": c_bad_schema["payload_sha256"]})
++        )
++        with self.assertRaises(PointChargeCertError) as cm_sch:
++            audit.verify_certificate_dict(c_bad_schema)
++        self.assertEqual(cm_sch.exception.code, "SCHEMA_MISMATCH")
++        c_extra_key = copy.deepcopy(self.cert)
++        c_extra_key["extra"] = 1
++        with self.assertRaises(PointChargeCertError) as cm_ek:
++            audit.verify_certificate_dict(c_extra_key)
++        self.assertEqual(cm_ek.exception.code, "CERT_KEYS_MISMATCH")
++        c_list_pay = copy.deepcopy(self.cert)
++        c_list_pay["payload"] = []
++        with self.assertRaises(PointChargeCertError) as cm_lp:
++            audit.verify_certificate_dict(c_list_pay)
++        self.assertEqual(cm_lp.exception.code, "PAYLOAD_NOT_DICT")
++        c_bad_psha = copy.deepcopy(self.cert)
++        c_bad_psha["payload_sha256"] = "0" * 64
++        c_bad_psha["certificate_sha256"] = audit.sha256_hex(
++            audit.canonical_json_bytes({"schema": c_bad_psha["schema"], "payload": c_bad_psha["payload"], "payload_sha256": "0" * 64})
++        )
++        with self.assertRaises(PointChargeCertError) as cm_ps:
++            audit.verify_certificate_dict(c_bad_psha)
++        self.assertEqual(cm_ps.exception.code, "PAYLOAD_SHA_MISMATCH")
++        c_bad_csha = copy.deepcopy(self.cert)
++        c_bad_csha["certificate_sha256"] = "0" * 64
++        with self.assertRaises(PointChargeCertError) as cm_cs:
++            audit.verify_certificate_dict(c_bad_csha)
++        self.assertEqual(cm_cs.exception.code, "CERT_SHA_MISMATCH")
++
++    def test_zone_b_parser_file_and_cli_controls(self) -> None:
++        for empty_or_bad in ("", "   ", 123):
++            with self.assertRaises(PointChargeCertError) as cm_em:
++                audit.parse_strict_json_text(empty_or_bad)  # type: ignore[arg-type]
++            self.assertEqual(cm_em.exception.code, "EMPTY_JSON")
++        for bad_json in (
++            "[]",
++            "null",
++            '{"a": 1.5}',
++            '{"a": NaN}',
++            '{"a": Infinity}',
++            '{"a": -Infinity}',
++            '{"a": 1, "a": 2}',
++            '{"a": 1, "\\u0061": 2}',
++            '{"a": ' + "9" * 5000 + "}",
++            "[" * 1200 + "]" * 1200,
++            '{"a":',
++            '{"a": "\\ud800"}',
++            "\ud800",
++        ):
++            with self.assertRaises(PointChargeCertError):
++                audit.parse_strict_json_text(bad_json)
++
++        with tempfile.TemporaryDirectory() as tmp:
++            tdir = Path(tmp)
++            cert_path = tdir / "cert.json"
++            out_w = io.StringIO()
++            with patch("sys.stdout", out_w):
++                rc_w = audit.main(["--write", str(cert_path)])
++            self.assertEqual(rc_w, 0)
++            out_c = io.StringIO()
++            with patch("sys.stdout", out_c):
++                rc_c = audit.main(["--check", str(cert_path)])
++            self.assertEqual(rc_c, 0)
++            self.assertTrue(json.loads(out_c.getvalue())["valid"])
++            out_s = io.StringIO()
++            with patch("sys.stdout", out_s):
++                rc_s = audit.main(["--standalone", "--json"])
++            self.assertEqual(rc_s, 0)
++            self.assertEqual(out_s.getvalue().encode("ascii"), cert_path.read_bytes())
++            out_bare = io.StringIO()
++            with patch("sys.stdout", out_bare):
++                rc_bare = audit.main([])
++            self.assertEqual(rc_bare, 0)
++            self.assertEqual(out_bare.getvalue().encode("ascii"), cert_path.read_bytes())
++            # ZB10: CRLF (explicit code check!) and pretty-printed non-canonical JSON
++            crlf_path = tdir / "crlf.json"
++            crlf_path.write_bytes(cert_path.read_bytes().replace(b"\n", b"\r\n"))
++            with self.assertRaises(PointChargeCertError) as cm_cr:
++                audit.check_certificate_file(crlf_path)
++            self.assertEqual(cm_cr.exception.code, "CRLF_FORBIDDEN")
++            pretty_path = tdir / "pretty.json"
++            pretty_path.write_text(json.dumps(self.cert, indent=2) + "\n", encoding="utf-8")
++            with self.assertRaises(PointChargeCertError) as cm_pr:
++                audit.check_certificate_file(pretty_path)
++            self.assertEqual(cm_pr.exception.code, "NON_CANONICAL_JSON")
++            # ZB14: symlink file and symlink ancestor
++            sym_file = tdir / "sym.json"
++            os.symlink(cert_path, sym_file)
++            with self.assertRaises(PointChargeCertError) as cm_sf:
++                audit.check_certificate_file(sym_file)
++            self.assertEqual(cm_sf.exception.code, "SYMLINK_FORBIDDEN")
++            real_sub = tdir / "real_sub"
++            real_sub.mkdir()
++            (real_sub / "cert.json").write_bytes(cert_path.read_bytes())
++            sym_dir = tdir / "sym_sub"
++            os.symlink(real_sub, sym_dir)
++            with self.assertRaises(PointChargeCertError) as cm_sd:
++                audit.check_certificate_file(sym_dir / "cert.json")
++            self.assertEqual(cm_sd.exception.code, "SYMLINK_FORBIDDEN")
++            # ZB15: missing file and directory path (explicit code checks!)
++            with self.assertRaises(PointChargeCertError) as cm_nf:
++                audit.check_certificate_file(tdir / "missing.json")
++            self.assertEqual(cm_nf.exception.code, "FILE_NOT_FOUND")
++            with self.assertRaises(PointChargeCertError) as cm_dr:
++                audit.check_certificate_file(tdir)
++            self.assertEqual(cm_dr.exception.code, "NOT_A_FILE")
++            # ZB16: invalid UTF-8
++            bad_utf8 = tdir / "bad.json"
++            bad_utf8.write_bytes(b"\xff\xfe\x00\x80")
++            with self.assertRaises(PointChargeCertError) as cm_u8:
++                audit.check_certificate_file(bad_utf8)
++            self.assertEqual(cm_u8.exception.code, "INVALID_UTF8")
++            # CLI invalid args (covers --check/--write arity and flag mismatches)
++            for bad_argv in (["--bogus"], ["--check"], ["--write"], ["--foo", "bar"]):
++                err_buf = io.StringIO()
++                with patch("sys.stderr", err_buf):
++                    rc_bad = audit.main(bad_argv)
++                self.assertEqual(rc_bad, 2)
++                self.assertIn("INVALID_CLI_ARGS", err_buf.getvalue())
++            err_buf2 = io.StringIO()
++            with patch("sys.stderr", err_buf2):
++                rc_bad2 = audit.main(["--check", str(tdir / "missing.json")])
++            self.assertEqual(rc_bad2, 2)
++            self.assertIn("FILE_NOT_FOUND", err_buf2.getvalue())
++
++
++            # R2 S20A-BUG-02 regressions: string path acceptance, invalid path types, --write dir/OSError/empty
++            res_str = audit.check_certificate_file(str(cert_path))
++            self.assertTrue(res_str["valid"])
++            for bad_path in ("", None, 123, EvilStr(str(cert_path))):
++                with self.assertRaises(PointChargeCertError) as cm_bp:
++                    audit.check_certificate_file(bad_path)  # type: ignore[arg-type]
++                self.assertEqual(cm_bp.exception.code, "INVALID_PATH")
++            err_w_dir = io.StringIO()
++            with patch("sys.stderr", err_w_dir):
++                rc_w_dir = audit.main(["--write", str(tdir)])
++            self.assertEqual(rc_w_dir, 2)
++            self.assertIn("NOT_A_FILE", err_w_dir.getvalue())
++            err_w_os = io.StringIO()
++            with patch("sys.stderr", err_w_os):
++                rc_w_os = audit.main(["--write", str(tdir / "missing_parent" / "cert.json")])
++            self.assertEqual(rc_w_os, 2)
++            self.assertIn("FILE_WRITE_ERROR", err_w_os.getvalue())
++            err_w_em = io.StringIO()
++            with patch("sys.stderr", err_w_em):
++                rc_w_em = audit.main(["--write", ""])
++            self.assertEqual(rc_w_em, 2)
++            self.assertIn("INVALID_PATH", err_w_em.getvalue())
++
++    def test_r2_public_api_zone_b_type_hardening(self) -> None:
++        # S20A-BUG-01: bareiss_det_exact, mat3_inv_exact, verify_congruence_exact, sylvester_inertia_exact
++        f0, f1 = Fraction(0, 1), Fraction(1, 1)
++        id3 = [[f1, f0, f0], [f0, f1, f0], [f0, f0, f1]]
++        for bad_mat in (None, [], EvilList([[f1]]), [[True]], [[1.0]], [[1]], [None], [[f1, f0]]):
++            with self.assertRaises(PointChargeCertError) as cm_bm:
++                oracle.bareiss_det_exact(bad_mat)  # type: ignore[arg-type]
++            self.assertEqual(cm_bm.exception.code, "INVALID_MATRIX")
++        for bad_3x3 in (
++            None,
++            [[f1]],
++            [[True, False, False], [False, True, False], [False, False, True]],
++            [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
++            EvilList(id3),
++        ):
++            with self.assertRaises(PointChargeCertError) as cm_sy:
++                oracle.sylvester_inertia_exact(bad_3x3)  # type: ignore[arg-type]
++            self.assertEqual(cm_sy.exception.code, "INVALID_MATRIX")
++            with self.assertRaises(PointChargeCertError) as cm_inv:
++                oracle.mat3_inv_exact(bad_3x3)  # type: ignore[arg-type]
++            self.assertEqual(cm_inv.exception.code, "INVALID_MATRIX")
++        for bad_diag in (None, [f1, f1], [True, f1, f1], EvilList([f1, f1, f1])):
++            with self.assertRaises(PointChargeCertError) as cm_dg:
++                oracle.verify_congruence_exact(id3, id3, bad_diag)  # type: ignore[arg-type]
++            self.assertEqual(cm_dg.exception.code, "INVALID_MATRIX")
++        # certify_equilibrium_box, certify_zero_free_box, verify_pairwise_disjoint, certify_configuration
++        valid_sites = [[Fraction(-1, 1), f0, f0], [f1, f0, f0]]
++        valid_charges = [f1, f1]
++        hw = Fraction(1, 1024)
++        valid_box = ((-hw, hw), (-hw, hw), (-hw, hw))
++        for bad_sites, bad_charges in (
++            (None, valid_charges),
++            (valid_sites, None),
++            (EvilList(valid_sites), valid_charges),
++            (valid_sites, EvilList(valid_charges)),
++            ([[True, False, False], [f1, f0, f0]], valid_charges),
++            (valid_sites, [True, True]),
++            ([[1.0, 0.0, 0.0], [f1, f0, f0]], valid_charges),
++            (valid_sites, [1.0, 1.0]),
++            ([None, [f1, f0, f0]], valid_charges),
++        ):
++            with self.assertRaises(PointChargeCertError) as cm_sc:
++                oracle.certify_equilibrium_box(bad_sites, bad_charges, valid_box)  # type: ignore[arg-type]
++            self.assertEqual(cm_sc.exception.code, "INVALID_SYSTEM")
++        for bad_box in (
++            None,
++            EvilList(list(valid_box)),
++            ((-hw, hw), (-hw, hw)),
++            ((hw,), (-hw, hw), (-hw, hw)),
++            (None, (-hw, hw), (-hw, hw)),
++            ((False, True), (-hw, hw), (-hw, hw)),
++            ((-0.1, 0.1), (-hw, hw), (-hw, hw)),
++        ):
++            with self.assertRaises(PointChargeCertError) as cm_bx:
++                oracle.certify_equilibrium_box(valid_sites, valid_charges, bad_box)  # type: ignore[arg-type]
++            self.assertEqual(cm_bx.exception.code, "INVALID_BOX")
++        with self.assertRaises(PointChargeCertError) as cm_vpd:
++            oracle.verify_pairwise_disjoint(None)  # type: ignore[arg-type]
++        self.assertEqual(cm_vpd.exception.code, "INVALID_BOX")
++        for bad_norm in (None, EvilList([f1, f0, f0]), [f1, f0], [True, False, False], [1.0, 0.0, 0.0], [f0, f0, f0]):
++            with self.assertRaises(PointChargeCertError) as cm_fn:
++                oracle.certify_zero_free_box(valid_sites, valid_charges, valid_box, bad_norm)  # type: ignore[arg-type]
++            self.assertEqual(cm_fn.exception.code, "INVALID_NORMAL")
++        with self.assertRaises(PointChargeCertError) as cm_nm:
++            oracle.certify_configuration(123, valid_sites, valid_charges, [[f0, f0, f0]], hw, 1)  # type: ignore[arg-type]
++        self.assertEqual(cm_nm.exception.code, "INVALID_NAME")
++        for bad_hw in (0.01, True, None):
++            with self.assertRaises(PointChargeCertError) as cm_hw:
++                oracle.certify_configuration("x", valid_sites, valid_charges, [[f0, f0, f0]], bad_hw, 1)  # type: ignore[arg-type]
++            self.assertEqual(cm_hw.exception.code, "INVALID_HALF_WIDTH")
++        for bad_ec in (True, 0, -1, 1.0, None):
++            with self.assertRaises(PointChargeCertError) as cm_ec:
++                oracle.certify_configuration("x", valid_sites, valid_charges, [[f0, f0, f0]], hw, bad_ec)  # type: ignore[arg-type]
++            self.assertEqual(cm_ec.exception.code, "COUNT_MISMATCH")
++        for bad_ctrs in (None, EvilList([[f0, f0, f0]]), [None], [[True, False, False]], [[0.0, 0.0, 0.0]]):
++            with self.assertRaises(PointChargeCertError) as cm_ct:
++                oracle.certify_configuration("x", valid_sites, valid_charges, bad_ctrs, hw, 1)  # type: ignore[arg-type]
++            self.assertEqual(cm_ct.exception.code, "INVALID_CENTER")
++
++
++if __name__ == "__main__":
++    unittest.main()

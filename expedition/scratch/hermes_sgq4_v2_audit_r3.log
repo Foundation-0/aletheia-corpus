@@ -1,0 +1,82 @@
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/audit_probe.py
+│ @@ -0,0 +1,25 @@
+│ +import json, hashlib, pathlib
+│ +base = pathlib.Path("[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2_rlvr_audit")
+│ +plan = json.loads((base / "artifacts/v2_dry_run_plan.json").read_text())
+│ +core = {k: v for k, v in plan.items() if k != "payload_sha256"}
+│ +h = hashlib.sha256(json.dumps(core, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False).encode()).hexdigest()
+│ +print("plan_payload_recomputed", h)
+│ +print("plan_payload_stated    ", plan["payload_sha256"])
+│ +print("plan_payload_match", h == plan["payload_sha256"])
+│ +tr = json.loads((base / "artifacts/v2_test_report.json").read_text())
+│ +print("report_prefix", tr["tests"]["guards_budget_h4_nvml_and_kill_gates"]["dry_run_plan_sha"])
+│ +print("prereg_file_sha", hashlib.sha256((base / "PREREG_SGQ4_V2_BASE_RLVR.json").read_bytes()).hexdigest())
+│ +print("plan_prereg_sha", plan["prereg_v2_sha256"])
+│ +print("receipt_file_sha", hashlib.sha256((base / "artifacts/stage0_verified_pass8_rollouts.json").read_bytes()).hexdigest())
+│ +print("plan_receipt_sha", plan["stage0_rollouts_sha256"])
+│ +for k, f in [("a0", "stage0_live_h200_result.json"), ("a2", "stage1_live_h200_result.json"), ("a3b", "stage1b_live_h200_result.json")]:
+│ +    print("sealed", k, hashlib.sha256((base / "artifacts" / f).read_bytes()).hexdigest() == plan["sealed_baseline_artifact_shas"][k])
+│ +print("dataset_summary_file_sha", hashlib.sha256((base / "data/dataset_summary.json").read_bytes()).hexdigest())
+│ +print("prereg_dataset_summary_sha", json.loads((base / "PREREG_SGQ4_V2_BASE_RLVR.json").read_text())["dataset_summary_sha256"])
+│ +print("proposal_file_sha", hashlib.sha256((base / "PROPOSAL_V2_BASE_RLVR.md").read_bytes()).hexdigest())
+│ +print("prereg_proposal_sha", json.loads((base / "PREREG_SGQ4_V2_BASE_RLVR.json").read_text())["proposal_sha256"])
+│ +# Timing-bound proof over admitted timeout domain
+│ +for t in (1800, 1801, 1860, 1861, 5400, 7680, 7800):
+│ +    train_off = min(5400.0, max(600.0, t - 1260.0))
+│ +    eval_off = max(180.0, t - 180.0)
+│ +    print("timeout", t, "train_off", train_off, "eval_off", eval_off, "train<eval", train_off < eval_off)
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/norm_probe.py
+│ @@ -0,0 +1,14 @@
+│ +from sgq4_v2_base_rlvr import norm_ast_lean_proof, strip_lean_comments
+│ +
+│ +cases = {
+│ +    "seq_eol": ":= by\n  simp;\n  rfl",
+│ +    "plain_nl": ":= by\n  simp\n  rfl",
+│ +    "inline": ":= by rw [h]; simp",
+│ +    "juxt": ":= by rw [h] simp",
+│ +    "comb": ":= by constructor <;> rfl",
+│ +}
+│ +for k, v in cases.items():
+│ +    print(k, "=>", repr(norm_ast_lean_proof(v)))
+│ +print("seq_eol == plain_nl:", norm_ast_lean_proof(cases["seq_eol"]) == norm_ast_lean_proof(cases["plain_nl"]))
+│ +print("inline != juxt  :", norm_ast_lean_proof(cases["inline"]) != norm_ast_lean_proof(cases["juxt"]))
+│ +print("char strip      :", repr(strip_lean_comments(":= by\n  have c := '\"' -- c\n  rfl")))
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/norm_probe.py
+│ @@ -1,3 +1,5 @@
+│ +import sys
+│ +sys.path.insert(0, "[REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/sgq4_audit_run3")
+│  from sgq4_v2_base_rlvr import norm_ast_lean_proof, strip_lean_comments
+│
+│  cases = {
+All four Round-3 closure groups verified against the sealed snapshot. Snapshot integrity was re-checked after inspection: `sha256sum -c SHA256SUMS` = 25/25 OK, exact coverage (no missing/extra files), and the full test suite was re-executed in a scratch copy (exit 0, regenerated `v2_test_report.json` byte-identical, sha 44b14189…).
+
+CLOSURES VERIFIED
+
+1. Ledger fail-closed — PASS
+   modal_sgq4_v2_base_rlvr.py:287-292 — `require_ok(ledger_path.is_file(), "ERR_V2_LEDGER_MISSING", ...)` executes before `load_strict_json_file` at :292; no fail-open path.
+   test_sgq4_v2_base_rlvr.py:586-587 — exercises the exact code via `_expect_sgq4_err` (:92-99 asserts `exc.code` equality and that it raises).
+   Live path re-invokes the guard at :2177-2181; CLI builds/validates plan first at :2295-2298.
+
+2. Identity alignment + timeout lower bound — PASS
+   Baseline: modal_sgq4_v2_base_rlvr.py:1964-1977 — per-element `record_id` equality (:1967) plus per-element trace-vs-record `theorem_name` equality (:1968-1972) for A0/A2/A3B (:1995-2009); full lengths pinned at :1965.
+   A4: :1660-1667 compares the full ordered `record_id` list (`ERR_V2_A4_PASS8_ALIGN_ID`); :1668-1672 compares the full ordered `theorem_name` list (`ERR_V2_A4_REPAIR_ALIGN_NAME`) against `paired_test_recs`. All value comparisons, not length-only.
+   Timeout: :331-335 enforces `1800 <= timeout_seconds <= 7800`; deadlines at :1086 (`train_loop_deadline`, reserve 1260s) and :1576 (`eval_deadline`, margin 180s), constants :123 and sgq4_stage1.py:81. Checked endpoints 1800/1801/1860/1861/5400/7680/7800: train offset always < eval offset (e.g. 600 < 1620 at 1800s; 5400 < 7620 at 7800s).
+
+3. Remaining R2 items — PASS
+   VRAM teardown: `wait_for_gpu_vram_teardown(require_nvml=True)` + `require_ok(within_teardown_limit)` at all three boundaries — rollout :1265-1272, train :1479-1486, eval :1606-1613. Function itself fails closed when NVML is unobservable (:175; test :590-592).
+   Lean: `strip_lean_comments` handles char literals incl. escaped quotes (:154-164); `norm_ast_lean_proof` applies the header-strip fallback on `SGQ4Error` (:214-222); inline `;` and `<;>` survive (:228-231; tests :146-151).
+   Compact JSON: `rollout_out_{k}.json` written at :592 with `separators=(",", ":")` (path defined :1227, passed :1249); `active_groups_{k}.json` at :1440 with the same separators.
+   SHA256SUMS: 25 entries, exact file-set match. Cross-references all agree — prereg 59374691… (plan:46), stage0 receipt 9e6cb0a7… (plan:113), sealed baselines f31f/7264/a5dd (plan:107-110), dataset 0774c3fa… (PREREG:12) and proposal d2b9f6e5… (PREREG:10). Plan payload recomputes to 1b07a0bc…6f07 (plan:44), matching test report prefix (report:15); regenerated report is byte-identical.
+
+FINDINGS
+
+P0: none.
+P1: none.
+P2: none.
+P3: 1 — sgq4_v2_base_rlvr.py:228-229 strips any `;` at end-of-line before tokenizing. Empirically confirmed `by simp;\n rfl` and `by simp\n rfl` both normalize to `by simp rfl`. In Lean 4 `;` is a sequencing combinator, so these proofs are semantically distinct; the merge is conservative only (it can undercount within-record distinct proofs and tighten KG-V2-1 / lower dedup reward), cannot produce a false pass, and is documented as intentional at :193-195. Non-blocking.
+
+P0: 0 | P1: 0 | P2: 0 | P3: 1
+
+VERDICT: CLEAR_FOR_LIVE_SPEND
+
+session_id: local-0c27cddd58448bb507643daa60d7b2fef7734b28cdca132ac28a4a31c6493013

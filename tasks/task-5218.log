@@ -1,0 +1,24 @@
+MUSE_S17_R2_SNAP=[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s17-r2-muse-6jgapM
+muse: workspace root: [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s17-r2-muse-6jgapM (cwd default)
+muse: Agent delegation: auto unavailable: workspace is untrusted.
+muse: warning: project MCP servers from .mcp.json, if any, are not loaded because the workspace is untrusted; restart with --trust-workspace to load them
+**FAIL** — one clean-closure defect survives (S17-BUG-05's "zero raw ValueError" clause). All other checks pass.
+
+**Defect (reproduced):** `encode_zone_canon_v0(10**5000)` in [zone_sylvester_oracle.py]([REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s17-r2-muse-6jgapM/zone_sylvester_oracle.py:343) leaks raw `ValueError`, not `Audit114Error`.
+```
+File "zone_sylvester_oracle.py", line 343, in _encode_zone_val
+    raise Audit114Error("ZONE_INT_OUT_OF_RANGE", f"|{val}| > 2^53 - 1")
+ValueError: Exceeds the limit (4300 digits) for integer string conversion
+```
+Root cause: the limit check is correct, but interpolating the huge `val` into the f-string message triggers CPython's int→str digit cap before the `Audit114Error` is raised. (Contrast: `canonical_json_bytes_v21(10**5000)` correctly raises `V21_INT_TOO_LARGE` — bit_length check precedes any formatting — and both text parsers fail closed via `ZONE_INT_TOO_LONG` / wrapped `JSON_SYNTAX_ERROR`.)
+
+**Passing (independent probes, all clean `Audit114Error` unless noted):**
+- **BUG-01:** non-square, float/int/str/bool/None/NaN entries, non-symmetric 2×2 and 3×3 `D` → `D_NOT_SQUARE` / `D_ENTRY_NOT_FRACTION` / `D_NOT_SYMMETRIC`.
+- **BUG-02:** float, NaN, Inf, bool, int, None, str in each of `a`/`b`/`c` (21 probes) → `BLOCK_2X2_ENTRY_NOT_FRACTION`.
+- **BUG-03:** `{'schema':'x', 1:2}` to both verifiers (plus bool key) → `CERT_NON_STRING_KEY`, zero `TypeError` on `sorted()`.
+- **BUG-04:** re-signed `1→True` forgery (payload field flipped, `payload_sha256` recomputed): `verify_certificate_dict` → `RECOMPUTED_PAYLOAD_DRIFT`; CLI `--check` exits 1 with `REJECT RECOMPUTED_PAYLOAD_DRIFT`, no traceback.
+- **BUG-05 (except defect above):** depth-65/1200 JSON + in-memory lists and dicts, cyclic list/dict graphs (both encoders) → `JSON_DEPTH_EXCEEDED`; 10^5000 via both parsers, `canonicalize`, and v21 encoder → clean; `'é'*64` and `'\ud800'*64` SHA → `INVALID_PAYLOAD_SHA`; duplicate keys, float/NaN/Inf (text and objects) → clean; lying `Sequence`/`Mapping`, `str`/`list`/`dict`/`Fraction` subclasses → clean.
+- **BUG-06:** pin confirmed at `file_sha256: 44ebb34710d67bcbfb751e564cbae5aaf0a7911c1be3ba12cdbcbecd955f1815` ([zone_sylvester_oracle.py]([REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s17-r2-muse-6jgapM/zone_sylvester_oracle.py:83)).
+- **Parity:** all 4 `-I` modes (`-I -B`, `-I -O -B`, `-I -B -W error`, `PYTHONHASHSEED=42 -I -B`) → `--check OK` (payload `2408efb0…`, cert `465b4a3b…`), `test_zone_sylvester_r5.py` 6/6 OK, `--standalone --json` byte-identical (`cmp` clean) to cert `190ceeae…`.
+
+No files in the snapshot were modified (workspace is read-only mounted); my probes ran from `/tmp` and have been removed.

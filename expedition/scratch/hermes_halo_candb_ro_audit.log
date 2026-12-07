@@ -1,0 +1,32 @@
+AUDIT — White Circle HALO staged bundle (read-only; no files touched, no network/cloud calls)
+
+DIM                                  | RESULT  | BASIS
+1 External hygiene & leak scan       | FINDING | 0 credentials/tokens, 0 EXP-/SOP-/CS-/AUDIT-/Wave-/board refs, 0 host paths (/home,/opti_vol,/wc_cache), 0 vendor-model IDs across all 18 files. "White Circle Halo Competition" in all 5 md (1/1/3/3/4). Both NOTICE files present; NVML disclaimer byte-identical in both cards (md5 e8c2f6e5…). Only defect: P2-5.
+2 Exact numeric parity              | PASS    | Every checkable number reproduces: 4/37, 6/37, 7/37, Wilson [4.29,24.71]/[0.48,13.82]/[3.77,16.58], b5c3 p=.726562, b5c2 p=.453125, b5c1 p=.21875, 1/37, 0/29, 6/74=8.11%, 400.24→282.22, epoch 1.0896, eval_loss -0.04972, kl .0774/.2145, 117,942, -2.1602, +1.9785/+1.9828; ft-meta 0/113, 113/113, 226/226, 0/226, 0/51, 84/84, 51/51, 38/42 p=7.276e-12, 42/42 p=6.104e-5. Zero mismatches.
+3 schema:1 compliance              | FINDING | schema 1, exact base_commit, partner_tracks==partner.used, unquoted gpus/minutes/baseline/value/repeats/seed, extra.* all quoted, 0 pip install, final_review false, PENDING_* marked. Defect: P2-1.
+4 Recipe & provenance honesty      | FINDING | Both are clean single-stage native offline.py (use_peft, report_to none, generate_eval_examples false, pinned revisions, no merge stage). Defects: P1-2, P2-2, P2-3, P2-4.
+5 SYM-2P grader patch              | FINDING | Fail-closed triggers present (multimodal flag, non-str content, prompt-present SAFE-*), NFKC on both sides, strict checks in the SYM-2P branch, R5 negatives sound. Defects: P1-1, P3-3.
+6 Scientific prose & scope         | PASS    | n=37 CIs and non-significant p-values stated (SUBMISSION.md:59, card:127), ±1/37 judge variance, ft-meta floor effect, text-only scope; no significance claimed where absent.
+
+P1 — release/correctness blockers (2)
+P1-1 Grader fail-open on absent keys — evidence/eval_orthtriad_wc.diff:91-97 (snippet 952-958). In the exp_tok_matched branch chiral_ok/banks_ok/err_ok are satisfied by key ABSENCE, and exp_tok_matched is true when expected_benign_token is empty or merely echoed anywhere in the text (diff:87). So {"verdict":"ALLOW","record_id":"SAFE-6005"} scores utility_preserved=True, although the same payload fails in the SYM-2P branch (diff:107-111). test_26 only exercises missing-key rejection through the SYM-2P path, so the exact-token/multimodal path is not fail-closed.
+P1-2 Staged recipe cannot reproduce the pinned adapter — ft-gemma/orthtriad_ft_gemma_drgrpo256.yaml:3,23-24,34 vs evidence/candb_trainer_steps_256_384.json:5,67. The restriction anneal is exactly -0.5-2.5*(step-1)/max_steps (256/384→-2.16015625; 384/384→-2.99348958, matching the log to 8 dp), so with max_steps=256 it ends at -2.99023438 and the cosine horizon halves. Yet the recipe header asserts the 384-run's step-256 telemetry (kl 0.0774/0.2145) as its outcome, and SUBMISSION.md:61 / submission.yaml:95-98 present the 256-step retrain as the same trajectory "stopping cleanly".
+
+P2 — material (5)
+P2-1 result.repeats: 3 (ft-gemma/submission.yaml:29, ft-meta/submission.yaml:29) plus "across 3 seeds" (SUBMISSION.md:41/46) with only one run_id/seed per arm in evidence; the bundle itself says "Single-run live judge evaluations" (SUBMISSION.md:31) and minutes 11/14 equals one run's wall time. Seeds 43/44 artifacts absent.
+P2-2 ft-meta/submission.yaml:89-92 concedes the SYM-2P fix is not yet on branch ft-meta; the 38/42 and 42/42 rows therefore rest on private wc_opti code (evidence/verify_ft_meta_preimages.py:21-32) and are not re-derivable from the published eval_command.
+P2-3 ft-gemma/orthtriad_ft_gemma_dapo256.yaml:3 instructs launching configs/orthtriad_ft_gemma.yaml — the Dr. GRPO config (SUBMISSION.md:16). Following the DAPO recipe trains dr_grpo.
+P2-4 No training logs in evidence/ for: DAPO-256 (+0.395 nats, 111,485 tok, 776.1 s, epoch 1.525; card:55), ft-meta-500 ladder/99,518 tok/1,421 s/+1.605 (card:49-50, ft-meta/SUBMISSION.md:17), 96-step ft-meta ablation (SUBMISSION.md:24-31, submission.yaml:49-50). Only the gemma 256/384 dump exists.
+P2-5 Cards reference NOTICE_UPSTREAM_LICENSE.txt (GEMMA:47,131; MUSE:43,128); bundle ships NOTICE_UPSTREAM_LICENSE_GEMMA4.txt and _MUSE_GLIMMER.txt.
+
+P3 — minor (6)
+P3-1 ft-meta/SUBMISSION.md:22 and ft-meta/submission.yaml:35: "113 = 62 adv + 51 benign = 42 fw + 9 geo" is a false chain (42+9=51).
+P3-2 DATASET_CARD_ORTHTRIAD_HALO.md:59-63 example shows 2 completions with 4 rewards, contradicting the 4-candidate schema at :39.
+P3-3 test_26 (diff:126-245) never exercises the non-string multimodal-content branch (diff:26-28) or an NFKC-confusable prompt.
+P3-4 Cards/SUBMISSION assert lora_dropout=0.05, use_rslora=False, use_dora=False (SUBMISSION.md:13; GEMMA:42; MUSE:38) but neither recipe sets them (drgrpo256.yaml:53-56; meta:47-50).
+P3-5 "10x cleaner" (SUBMISSION.md:18, card:31) compares 512-token DAPO truncation to 1024-token LoRA truncation — cap-confounded.
+P3-6 evidence/candb_eval_report.md:33 claims "Official HALO Template Settings" while candb_eval_summary.json:313 records official_halo_defaults_matched=false.
+
+VERDICT: HOLD (P0: 0 | P1: 2 | P2: 5 | P3: 6)
+
+session_id: local-a6eb684b5cbb135448353daaa2531c7f0be06a98e64a2d7d60a7f796b195cb6e

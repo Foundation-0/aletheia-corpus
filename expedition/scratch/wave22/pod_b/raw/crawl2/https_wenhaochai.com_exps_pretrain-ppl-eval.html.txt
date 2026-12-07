@@ -1,0 +1,484 @@
+Perplexity (on what?) is intelligence | Wenhao Chai
+
+Skip to content
+
+  Experiments›Perplexity (on what?) is intelligence困惑度（在什么上？）就是智能
+
+  Nov 21, 2026
+    EN中文
+
+  
+
+  Perplexity (on what?) is intelligence困惑度（在什么上？）就是智能
+
+  By Wenhao Chai作者 Wenhao Chai
+
+  Contents
+目录
+
+  
+    Setup设置
+
+    Experiments实验Which part of an agent's trajectory predicts Terminal-Bench?智能体轨迹的哪一部分能预测 Terminal-Bench？
+Do token rules that agents find on research models hold on unseen models?agent 在研究模型上找到的 token 规则，在没见过的模型上还成立吗？
+What do the agents' rules measure?agent 的规则测的是什么？
+Does the choice of tokens matter more inside a size band?在同一个尺寸档里，挑哪些 token 更重要吗？
+Does run-to-run noise in scoring change the ranks?打分的重跑噪声会改变排名吗？
+Can two agents that never read a ranked model's token losses find a rule that holds on new tasks and held-out models?两个从不读被排名模型 token loss 的 agent，能不能找到一条在新任务和 held-out 模型上都成立的规则？
+How should a rule average the losses of the tokens it picks?规则该怎样平均它挑出的 token 的 loss？
+Why did the searches with both reference models keep no Inkling feature?两个参考模型都能用时，搜索为什么没有留下 Inkling 的特征？
+Can a search that reads only Inkling 2 Mini find a rule that holds on held-out models?只读 Inkling 2 Mini 的搜索，能不能找到一条在 held-out 模型上成立的规则？
+
+    Takeaways核心结论
+
+    Related work相关工作
+
+    Acknowledgements致谢
+
+    Experiment record实验记录
+
+    Citation
+
+  
+
+  Setup设置
+
+  We score terminal-agent trajectories with each language model and ask which tokens' losses rank the models as Terminal-Bench 2.1 does. The probe holds 1,401 multi-turn trajectories from Terminal-Wrench and Terminal-Lego, rendered in each model's own chat template in the Terminus-2 format, and each model scores every token once with vLLM. The targets are Artificial Analysis's Terminal-Bench 2.1 scores of instruct models with reasoning on and off; 25 models of 2–14B and 59–128B parameters serve research, and the 15 models of 21–37B stay held out until the final rules are fixed. Coding agents search for rules on the research models alone, and a judge measures each frozen final submission on the held-out models by Spearman ρ against both scores and by the share of probe bytes the rule reads, beside plain perplexity and active parameters.
+
+  我们用每个语言模型给终端 agent 的轨迹打分，再问：哪些 token 的 loss 给模型排出的名次和 Terminal-Bench 2.1 一致？探针有 1,401 条多轮轨迹，来自 Terminal-Wrench 和 Terminal-Lego，按 Terminus-2 格式套进每个模型自己的对话模板，每个模型用 vLLM 给每个 token 打一次分。目标是 Artificial Analysis 测的 instruct 模型的 Terminal-Bench 2.1 分数，分推理和非推理两种模式；25 个 2–14B 和 59–128B 的模型用于研究，15 个 21–37B 的模型留作 lockbox，最终规则定下之前不碰。编码 agent 只在研究模型上找规则；judge 在 lockbox 上测每个冻结的最终提交：和两种分数的 Spearman ρ，以及规则读了探针字节的多少，并和普通困惑度、激活参数量比较。
+
+  Details详细说明
+    A rule is a program that names the bytes it reads and turns each model's per-token bits on them into one number. Three runs of a Carbon coding agent searched for rules with the same budget, and each submitted at most four programs. During the search an agent could measure its programs on the research models and score new passes on them; the held-out models' losses were never shown. The judge's share is the bytes a program keeps over the bytes of the rendered probe, averaged over the models. Flint, a reference language model, scores the probe twice, with and without the terminal output, and the difference is its observation gain at each token. None of the three final judges inside the harness finished: two hit a harness bug that the fixed code avoids, and the third stopped when its node's job ended. Only their error counts were read; each final submission was then measured once more, unchanged, with the fixed code, and the numbers here come from that measurement. Only nine of the fifteen held-out models have a non-reasoning score, and for six of them it is Artificial Analysis's single score, the same as the reasoning one.
+
+    一条规则是一个程序：它指定要读哪些字节，再把每个模型在这些字节上的逐 token bits 变成一个数。Carbon 编码 agent 跑了三次搜索，预算相同，每次最多提交四个程序。搜索时 agent 可以在研究模型上测自己的程序，也可以在研究模型上打新的分；lockbox 模型的 loss 从不给它看。judge 报告的比例是程序保留的字节除以渲染后探针的字节，再对模型取平均。参考模型 Flint 给探针打两次分，一次有终端输出，一次没有，两者之差就是每个 token 上的观察增益。三次最终 judge 都没有跑完：两次碰到了 judge 程序的一个 bug（修好后的代码不会出这个问题），一次因为节点的作业结束而中断。只读了它们的错误信息和个数；然后每个最终提交都原样用修好的代码重测了一次，这里的数字来自这次重测。15 个 lockbox 模型里只有 9 个有非推理分数，其中 6 个是 Artificial Analysis 唯一的分数，和推理分数相同。
+
+  
+
+  Experiments实验
+
+  Answered已有结论Which part of an agent's trajectory predicts Terminal-Bench?智能体轨迹的哪一部分能预测 Terminal-Bench？
+
+  The agent's own commands: the loss on action tokens ranks the research models with Terminal-Bench, while plain perplexity ranks them backwards.
+
+  是 agent 自己输入的命令：action token 上的 loss 给研究模型排出的名次和 Terminal-Bench 一致，而普通困惑度排出的名次是反的。
+
+  Every byte of a trajectory belongs to one part: the task, the agent's thought, its action (the command it types), the terminal output, or the chat template's markup. We average each model's loss over each part.
+
+  轨迹的每个字节都属于一个部分：任务、agent 的思考、它的动作（它输入的命令）、终端输出，或者对话模板的格式标记。我们在每个部分上对每个模型的 loss 取平均。
+
+  
+
+  Answered已有结论Do token rules that agents find on research models hold on unseen models?agent 在研究模型上找到的 token 规则，在没见过的模型上还成立吗？
+
+  Yes on reasoning scores: all twelve final programs beat plain perplexity and active parameters on the fifteen held-out models, and random action tokens at the same budget fall about 0.3 short (a point estimate, with no interval over models). On the nine non-reasoning scores the programs are level with random action tokens.
+
+  在推理分数上成立：12 个最终程序在 15 个 lockbox 模型上都超过普通困惑度和激活参数量，同样预算下的随机 action token 低约 0.3（只是点估计，没有在模型上算区间）。在 9 个非推理分数上，程序和随机 action token 差不多。
+
+  Three agent runs each submitted four programs. A pre-registered baseline draws action tokens at random after the first terminal output, at about 0.005% and 0.02% of a model's tokens (the budgets of p1_deep_ultra and of the best program, p2_deep_micro), with twenty seeds each. Its rule was committed before its own held-out run, after the programs' held-out results were known.
+
+  三次 agent 运行各提交了四个程序。一条预注册的基线在第一次终端输出之后随机抽 action token，预算约为一个模型 token 的 0.005% 和 0.02%（p1_deep_ultra 和最好的程序 p2_deep_micro 的预算），每档 20 个种子。它的规则在它自己的 lockbox 运行之前提交，那时程序的 lockbox 结果已经知道了。
+
+  
+  
+
+  Answered已有结论What do the agents' rules measure?agent 的规则测的是什么？
+
+  Mostly the loss on the agent's commands: on the research models random action tokens carry most of the signal, Flint's observation gain adds a little, and the signal survives without the terminal output.
+
+  主要是 agent 命令上的 loss：在研究模型上，随机 action token 已经有大部分信号，Flint 的观察增益只多一点，而且没有终端输出时信号还在。
+
+  All four programs on the joint frontier (both scores and the share; three of them on the reasoning panel's step) read action tokens after the first terminal output and keep those that a reference model, Flint, predicts far better once it has read that output: its observation gain. We test that property on the research models alone, with random sets of about 0.02% of the tokens.
+
+  前沿上的四个程序（两个分数和比例一起算；推理面板的阶梯上是其中三个）都读第一次终端输出之后的 action token，并且只留下参考模型 Flint 读了终端输出之后才能猜准的那些，也就是观察增益高的 token。我们只在研究模型上检验这个性质，每次随机取约 0.02% 的 token。
+
+  
+  
+  
+
+  Testing检验中Does the choice of tokens matter more inside a size band?在同一个尺寸档里，挑哪些 token 更重要吗？
+
+  On the held-out models, which share one size band, random action tokens fall far behind the agents' programs. The research models form two size bands, so we compare the same programs and the same random baseline inside each band; the programs were fitted to these models. So far: the 2–14B band leans the held-out band's way (gain-filtered tokens +0.10 over random, interval including zero), the 59–128B band shows no difference (+0.00), and without the terminal output the small band's lead of filtered tokens disappears.
+
+  lockbox 模型都在同一个尺寸档里，在那里随机 action token 远不如 agent 的程序。研究模型分成两个尺寸档，所以我们在每一档里比较同样的程序和同样的随机基线；这些程序本来就是在这些模型上调出来的。目前：2–14B 档和 lockbox 方向相同（按增益过滤的 token 比随机高 +0.10，区间包含零），59–128B 档没有差别（+0.00），不给终端输出时，小模型档里过滤的领先就没有了。
+
+  
+
+  Answered已有结论Does run-to-run noise in scoring change the ranks?打分的重跑噪声会改变排名吗？
+
+  No: two runs of a mixture-of-experts pass differ on most tokens, but the model ranks from as few as 0.01% of the tokens stay nearly the same (rank agreement at least 0.989).
+
+  不会：同一个混合专家模型的 pass 跑两次，大多数 token 的 bits 都不一样，但只用 0.01% 的 token 排出的名次仍然几乎一样（排名一致度至少 0.989）。
+
+  Agents rescore models while they search, with other batches and other numbers of GPUs, so the same pass can differ between runs. Each research model has two runs of its base pass.
+
+  agent 搜索时会给模型重新打分，batch 和 GPU 数都可能不同，所以同一个 pass 两次跑出的结果可能不同。每个研究模型的 base pass 都有两次运行。
+
+  
+  Answered已有结论Can two agents that never read a ranked model's token losses find a rule that holds on new tasks and held-out models?两个从不读被排名模型 token loss 的 agent，能不能找到一条在新任务和 held-out 模型上都成立的规则？
+
+  Yes against plain perplexity: the three frozen programs hold up on trajectories of new tasks, and on the fifteen held-out models they beat plain perplexity with every interval above zero. They also stay ahead of the two simpler baselines, but that lead was not tested.
+
+  相对普通困惑度成立：3 个冻结的程序换到新任务的轨迹上仍然有效；在 15 个 held-out 模型上，它们都超过普通困惑度，区间都在零以上。它们也一直领先两个更简单的基线，但这个领先没有做检验。
+
+  Here two agents split the search, and neither sees any ranked model's per-token data. An outer agent proposes text perturbations (drop the terminal output, cut the context, remove the task, and its own), which two reference models, Flint and Inkling 2 Mini, score; an inner agent writes a program whose pick part chooses positions from those reference features alone and whose combine part turns one model's log p, top-20 and entropy bound at those positions into one number. The harness runs the program on the 25 research models and returns only its dev ρ, which the outer agent hands back with its next perturbation.
+
+  这里两个 agent 分工搜索，谁都看不到任何被排名模型的逐 token 数据。外层 agent 提出文本扰动（去掉终端输出、截短上下文、去掉任务，以及它自己想的），由两个参考模型 Flint 和 Inkling 2 Mini 打分；内层 agent 写一个程序：pick 部分只用这些参考特征挑位置，combine 部分把一个模型在这些位置上的 log p、top-20 和熵下界变成一个数。harness 在 25 个研究模型上运行程序，只返回 dev ρ，外层 agent 再把它和下一个扰动一起交回内层。
+
+  Details详细说明
+    Both agents are Carbon coding agents. The three runs (f2f139bd, 05dc517c, c684eadc) started at 13:40–13:42 ET on Nov 24 and stopped at about 16:05, when the search had saturated; outer and inner steps alternate, and the inner agent keeps its session from step to step. The runs could read a shared directory, but none wrote to it, so they searched apart. Dev ρ is the Spearman ρ between a program's number and each model's Terminal-Bench 2.1 score (reasoning mode, one score per model) over the 25 research models on the 1,401 dev trajectories. The agents never see the 960 held-out trajectories, the models' names or their scores, and a program cannot see a trajectory's source. Inkling 2 Mini (about 26B, open weights) is not among the ranked models, but its size falls in the held-out band (21–37B). The example rule, fixed before the search and not tuned, picks the command tokens whose Flint loss drops by more than 0.5 bits once the terminal output is visible, caps each token's loss at 4 bits and averages. The dev trajectories hold 42 pairs with identical messages, each the same Terminal-Lego task under GLM-5 and DeepSeek-V3.2, and the held-out trajectories hold another 42; both copies stay in each set.
+
+    两个 agent 都是 Carbon 编码 agent。3 次运行（f2f139bd、05dc517c、c684eadc）在 11 月 24 日 13:40–13:42 ET 开始，约 16:05 搜索饱和时停止；外层和内层一步一步交替，内层 agent 每一步都接着上一步的会话。3 次运行可以读一个共享目录，但都没有往里写，所以是各自搜索。dev ρ 是程序给出的数和每个模型的 Terminal-Bench 2.1 分数（推理模式，每个模型一个分数）之间的 Spearman ρ，在 1,401 条 dev 轨迹、25 个研究模型上算。agent 看不到 960 条 held-out 轨迹，也看不到模型的名字和分数；程序看不到轨迹的来源。Inkling 2 Mini（约 26B，开放权重）不在被排名的模型里，但它的尺寸落在 held-out 模型那一档（21–37B）。示例规则在搜索之前定好，没有调过：取看到终端输出后 Flint 的 loss 下降超过 0.5 bits 的命令 token，每个 token 的 loss 截到 4 bits 再平均。dev 轨迹里有 42 对消息完全相同的轨迹，每对都是同一个 Terminal-Lego 任务在 GLM-5 和 DeepSeek-V3.2 下的轨迹；held-out 轨迹里也有 42 对；两份都留在各自的集合里。
+
+  
+  
+  Each run's best program on dev was frozen by its SHA-256. All three read only command tokens.
+
+  每次运行在 dev 上最好的程序按 SHA-256 冻结。3 个程序都只读命令 token。
+
+  
+    Run运行Program程序Dev ρdev ρShare of all bytes占全部字节of assistant output占 assistant 输出of command bytes占命令字节
+
+    
+      f2f139bd466edc35+0.9030.73%2.17%4.07%
+
+      05dc517c1152f4c8+0.8900.30%0.88%1.66%
+
+      c684eadcb7f43f6c+0.8390.51%1.50%2.81%
+
+    
+  
+
+  
+    All three pick command tokens whose Flint loss drops by more than 0.5 bits once the terminal output is visible: command text the agent reads off the earlier output.
+
+    466edc35 measures that gain with the agent's thoughts removed on both sides, so a thought that already quoted the output does not hide it; combine: the mean probability of the picked tokens (2−bits). 24 features, 10 from Flint and 14 from Inkling 2 Mini.
+
+    1152f4c8 keeps turns after the first and drops tokens Flint itself finds hard (4 bits or more); combine: minus the mean bits, each token capped at 2. 31 features, 12 from Flint and 19 from Inkling 2 Mini.
+
+    b7f43f6c keeps the same gain after the first turn and adds first-turn command tokens where the task description helps Flint by more than 1 bit; combine: the rank of the true token in the model's top-20, capped at 1.5. 3 features, all from Flint.
+
+  
+  
+    3 个程序都挑看到终端输出后 Flint 的 loss 下降超过 0.5 bits 的命令 token，也就是 agent 从前面的输出里读来的命令文本。
+
+    466edc35 在两边都去掉 agent 的思考后再算这个增益，这样已经引用过输出的思考不会把增益盖住；combine：被挑 token 的平均概率（2−bits）。24 个特征，10 个来自 Flint，14 个来自 Inkling 2 Mini。
+
+    1152f4c8 只留第一轮之后的回合，去掉 Flint 自己也觉得难的 token（4 bits 及以上）；combine：负的平均 bits，每个 token 截到 2。31 个特征，12 个来自 Flint，19 个来自 Inkling 2 Mini。
+
+    b7f43f6c 在第一轮之后用同样的增益，再加上第一轮里任务描述让 Flint 少花 1 bit 以上的命令 token；combine：真实 token 在模型 top-20 里的名次，截到 1.5。3 个特征，都来自 Flint。
+
+  
+  Before any held-out number existed, the measurement was pre-registered in the project repository (commit 8392775): the three programs; two cells, the 960 trajectories of new tasks with the 25 research models and the same trajectories with the 15 held-out models, the second run only once; three baselines through the same pipeline, plain perplexity, the loss over all command tokens and the example rule; Spearman ρ with a failed model ranked last, and a paired bootstrap of program minus plain perplexity over the models (10,000 draws, seed 0, 95% percentile interval); the research-model cell first, with nothing changed after it, and only summary numbers read from the held-out models.
+
+  在任何 held-out 数字出现之前，测量方案已经在项目仓库里预注册（提交 8392775）：3 个程序；两个格子，960 条新任务轨迹配 25 个研究模型，以及同样的轨迹配 15 个 held-out 模型，后者只跑一次；3 个基线走同一条流程：普通困惑度、全部命令 token 的 loss、示例规则；统计量是 Spearman ρ，失败的模型排最后，再在模型上做"程序减普通困惑度"的配对 bootstrap（10,000 次，种子 0，95% 百分位区间）；先跑研究模型的格子，之后什么都不改；held-out 模型只读汇总数字。
+
+  
+    Program程序Dev trajectories, 25 research modelsdev 轨迹，25 个研究模型New-task trajectories, 25 research models新任务轨迹，25 个研究模型New-task trajectories, 15 held-out models新任务轨迹，15 个 held-out 模型Held-out minus plain perplexity, median [95%]held-out 上减普通困惑度，中位数 [95%]
+
+    
+      466edc35 (f2f139bd)+0.903+0.869+0.695+1.19 [+0.43, +1.78]
+
+      1152f4c8 (05dc517c)+0.890+0.854+0.788+1.28 [+0.57, +1.79]
+
+      b7f43f6c (c684eadc)+0.839+0.797+0.683+1.18 [+0.40, +1.77]
+
+      Example rule示例规则+0.818+0.790+0.601+1.09 [+0.33, +1.70]
+
+      All command tokens全部命令 token+0.678+0.561+1.05 [+0.29, +1.66]
+
+      Plain perplexity普通困惑度−0.292−0.288−0.495
+
+    
+  
+
+  Spearman ρ with Terminal-Bench 2.1; no model failed or was missing. New tasks cost the programs little on the research models, and the held-out models cost more. The programs' lead over the example rule and over all command tokens was not a pre-registered test and, with fifteen models, is descriptive only.
+
+  和 Terminal-Bench 2.1 的 Spearman ρ；没有模型失败或缺失。在研究模型上，换成新任务只让程序降一点；换成 held-out 模型降得更多。程序比示例规则和全部命令 token 高出的部分不是预注册的检验，只有 15 个模型，只作描述。
+
+  Answered已有结论How should a rule average the losses of the tokens it picks?规则该怎样平均它挑出的 token 的 loss？
+
+  As probabilities, or with a cap: on the same picked tokens, the mean probability ranks the research models far better than the mean loss, in which one confidently wrong token outweighs many right ones.
+
+  按概率平均，或者给 loss 设上限：在同样挑出的 token 上，平均概率给研究模型排的名次远好于平均 loss；在平均 loss 里，一个很自信的错误 token 比许多猜对的 token 分量还重。
+
+  We keep the picks of two programs and change only combine, on the dev trajectories and the 25 research models.
+
+  保留两个程序挑出的 token，只改 combine，在 dev 轨迹和 25 个研究模型上算。
+
+  
+    Combinecombine466edc35 picks466edc35 的挑法1152f4c8 picks1152f4c8 的挑法
+
+    
+      Mean probability (2−bits)平均概率（2−bits）+0.903+0.894
+
+      Mean loss (geometric mean of probability)平均 loss（概率的几何平均）+0.642+0.679
+
+      Mean loss, weighted by bytes平均 loss，按字节加权+0.642+0.679
+
+      Mean loss, each token capped at 1 bit平均 loss，每个 token 截到 1 bit+0.795+0.785
+
+      Capped at 2 bits截到 2 bits+0.885+0.888
+
+      Capped at 4 bits截到 4 bits+0.836+0.831
+
+    
+  
+
+  A confidently wrong token adds 10 to 40 bits to the mean loss but at most one miss to the mean probability. Strong agents are confidently wrong on terminal output, and on the picked command tokens a bounded average is what separates the models. The agents chose these averages on the same dev data; the held-out cells of the previous question test them.
+
+  一个很自信的错误 token 给平均 loss 加 10 到 40 bits，给平均概率最多只加一次"没猜中"。强的 agent 在终端输出上常常很自信地猜错；在挑出的命令 token 上，有上界的平均才能把模型分开。这些平均方式是 agent 在同样的 dev 数据上选的；上一个问题里的 held-out 格子检验了它们。
+
+  Answered已有结论Why did the searches with both reference models keep no Inkling feature?两个参考模型都能用时，搜索为什么没有留下 Inkling 的特征？
+
+  Because Flint measures the same gain a little better: with only the reference model changed, the same rule loses 0.01 to 0.03 of dev ρ, and the tokens that only Inkling picks rank the research models worst.
+
+  因为 Flint 把同一个增益量得更好一点：只换参考模型，同一条规则的 dev ρ 低 0.01 到 0.03；只有 Inkling 挑中的 token 给研究模型排得最差。
+
+  In the two-agent searches of question 6, the outer agent could have either reference model score a perturbation, and the inner agent could pick tokens by the features of either. Of the 87 dev evaluations of the three runs, 17 had a pick that read Inkling 2 Mini. In every run the best of those fell short of the best pick that read Flint alone. The three frozen programs list Inkling features among their inputs, but their picks read only Flint's.
+
+  在第 6 个问题的两个 agent 的搜索里，外层 agent 可以让任一个参考模型给扰动打分，内层 agent 可以按任一个模型的特征挑 token。3 次运行一共 87 次 dev 评估，其中 17 次的 pick 读了 Inkling 2 Mini。每次运行里，这些评估中最好的一次都不如只读 Flint 的最好的 pick。3 个冻结的程序在输入里列了 Inkling 的特征，但它们的 pick 只读 Flint 的特征。
+
+  
+    Run运行Best dev ρ of a pick that reads Inkling读 Inkling 的 pick 最好的 dev ρBest dev ρ of a pick that reads Flint alone只读 Flint 的 pick 最好的 dev ρ
+
+    
+      f2f139bd+0.877+0.903
+
+      05dc517c+0.813+0.890
+
+      c684eadc+0.800+0.839
+
+    
+  
+
+  The search logs do not separate the reference model from everything else an agent changed, so we isolate it. We keep the rule of 1152f4c8 and its combine, which caps each token's loss at 2 bits, and change only the model that measures the observation gain. Inkling's version is lower at every threshold, and so is the example rule when it reads Inkling's gain.
+
+  搜索日志没法把参考模型和 agent 改动的其他东西分开，所以我们单独检验它。保留 1152f4c8 的规则和它的 combine（每个 token 的 loss 截到 2 bits），只换测观察增益的那个模型。Inkling 的版本在每个阈值上都更低；示例规则改读 Inkling 的增益后也更低。
+
+  
+    Rule规则Dev ρ with Flint's gain用 Flint 的增益时的 dev ρDev ρ with Inkling's gain用 Inkling 的增益时的 dev ρ
+
+    
+      Gain above 0.5 bits增益超过 0.5 bits+0.890+0.861
+
+      Gain above 1.0 bit增益超过 1.0 bit+0.881+0.867
+
+      Gain above 1.5 bits增益超过 1.5 bits+0.878+0.866
+
+      Gain above 2.0 bits增益超过 2.0 bits+0.869+0.847
+
+      Example rule with each token capped at 4 bits示例规则，每个 token 截到 4 bits+0.818+0.793
+
+    
+  
+
+  At 0.5 bits Flint picks 95 KB and Inkling 60 KB, and the two picks share about a fifth of the bytes either one holds (byte Jaccard 0.21). We split them into the tokens only Flint picks, the tokens both pick and the tokens only Inkling picks, and score each set with the same combine.
+
+  阈值为 0.5 bits 时，Flint 挑出 95 KB，Inkling 挑出 60 KB；两者合起来的字节里，只有大约五分之一是共有的（字节 Jaccard 0.21）。我们把它们分成只有 Flint 挑的 token、两者都挑的 token 和只有 Inkling 挑的 token，每组用同样的 combine 打分。
+
+  
+    TokenstokenBytes字节Dev ρdev ρ
+
+    
+      Only Flint picks them只有 Flint 挑中64 KB+0.880
+
+      Both models pick them两个模型都挑中31 KB+0.877
+
+      Only Inkling picks them只有 Inkling 挑中32 KB+0.826
+
+    
+  
+
+  The tokens Inkling adds are the weak ones. Adding them to Flint's pick gives +0.884, below Flint's pick alone at +0.890, so a search that can read both models has no reason to keep Inkling.
+
+  Inkling 多挑的 token 是弱的那些。把它们加进 Flint 的 pick 得到 +0.884，低于 Flint 单独的 +0.890，所以两个模型都能读的搜索没有理由留下 Inkling。
+
+  Answered已有结论Can a search that reads only Inkling 2 Mini find a rule that holds on held-out models?只读 Inkling 2 Mini 的搜索，能不能找到一条在 held-out 模型上成立的规则？
+
+  Yes, about as well as the searches with both reference models: three Inkling-only searches reach ρ +0.740 to +0.795 on the held-out models, against +0.683 to +0.788 for the three earlier searches.
+
+  能，和两个参考模型都能用的搜索差不多：3 次只用 Inkling 的搜索在 held-out 模型上的 ρ 是 +0.740 到 +0.795，之前的 3 次搜索是 +0.683 到 +0.788。
+
+  We ran the same two-agent task with Inkling 2 Mini as the only reference model. An option of the task definition (task.star --arg ev=inkling) gives both agents their own instructions and an example rule that reads Inkling's gain. The perturb call refuses Flint, and each run's feature store holds Inkling features only, so a pick has no Flint feature to read. Everything else stays as before: the 25 research models, the 1,401 dev trajectories and dev ρ as the only feedback.
+
+  我们把同样的两个 agent 的任务再跑一遍，只留 Inkling 2 Mini 一个参考模型。任务定义的一个选项（task.star --arg ev=inkling）给两个 agent 换上各自的说明和一条读 Inkling 增益的示例规则。perturb 调用拒绝 Flint，每次运行的特征库里只有 Inkling 的特征，所以 pick 没有 Flint 的特征可读。其余都和之前一样：25 个研究模型、1,401 条 dev 轨迹，反馈只有 dev ρ。
+
+  Details详细说明
+    The first run, bdac9297, used Carbon agents for both roles, as the earlier runs did. It stopped saturated after 33 dev evaluations and 5 h 06 min, of which about 2 h went to waiting out a Carbon outage. Two more runs measure the run-to-run spread. Their first attempts with Carbon agents, 26c47ca0 and 60d2585d, stalled in a Carbon outage and were cancelled. The reruns, a4860126 and 9d54743b, used GPT-6.2 Astra agents and a fresh feature store, and stopped after 30 and 32 evaluations. As before, each run's best program on dev is named by its SHA-256.
+
+    第一次运行 bdac9297 和之前一样，两个角色都用 Carbon agent。它在 33 次 dev 评估、5 小时 06 分钟后饱和停止，其中约 2 小时在等 Carbon 故障恢复。另外两次运行用来测运行之间的差异。它们第一次用 Carbon agent 的尝试 26c47ca0 和 60d2585d 卡在 Carbon 故障里，被取消了。重跑的 a4860126 和 9d54743b 用 GPT-6.2 Astra agent 和一个新的特征库，分别在 30 次和 32 次评估后停止。和之前一样，每次运行在 dev 上最好的程序用它的 SHA-256 命名。
+
+  
+  
+  
+    Run运行AgentsagentProgram程序Dev evaluationsdev 评估次数Dev ρdev ρ
+
+    
+      bdac9297Carbonfd00245033+0.889
+
+      a4860126GPT-6.2 Astra672050d530+0.865
+
+      9d54743bGPT-6.2 Astra04efc61732+0.886
+
+    
+  
+
+  
+    fd002450 picks command tokens whose Inkling loss drops by more than 0.5 bits once the task and the terminal output are visible, with the agent's thoughts removed from the context.
+
+    It gives each picked token a weight built from capped contrasts between contexts. The gain from the terminal output counts twice as much as any other, and further contrasts with shorter contexts follow the long-context perplexity of Fang et al. in related work.
+
+    Its combine is the weighted mean of the probability the scored model gives each picked token (2−bits).
+
+    The same tokens without the weights, as program 57c3970c with the plain mean probability, reach +0.864, so the weights add +0.025.
+
+  
+  
+    fd002450 挑看到任务和终端输出后 Inkling 的 loss 下降超过 0.5 bits 的命令 token，上下文里去掉了 agent 的思考。
+
+    它给每个挑出的 token 一个权重，由几种上下文之间截断过的对比组成。终端输出带来的增益分量是其他对比的两倍；另外还有和更短上下文的对比，做法来自相关工作里 Fang 等人的长上下文困惑度。
+
+    它的 combine 是被排名模型给每个挑出 token 的概率（2−bits）的加权平均。
+
+    同样的 token 不加权重时（程序 57c3970c，直接平均概率）是 +0.864，所以权重带来 +0.025。
+
+  
+  The Inkling rule picks over six times as many bytes as Flint's rule from 05dc517c, many of them in the first turn and many copied from the task, so the two sets barely overlap. Weighted by its own weights, however, the Inkling rule leans on the same kind of token as Flint's: text the agent reads off earlier terminal output, in the turns after the first.
+
+  Inkling 的规则挑的字节是 05dc517c 的 Flint 规则的 6 倍多，很多在第一轮，很多是从任务里抄来的，所以两套 token 几乎不重叠。但按它自己的权重算，Inkling 的规则依靠的是和 Flint 同一类 token：第一轮之后 agent 从前面终端输出里读来的文本。
+
+  
+    1152f4c8 (Flint)1152f4c8（Flint）fd002450 (Inkling)fd002450（Inkling）fd002450 by its weightsfd002450 按权重
+
+    
+      Picked ranges挑出的片段23,175157,328
+
+      Picked bytes挑出的字节94,720629,472
+
+      Share of all bytes占全部字节0.30%1.98%
+
+      Dev trajectories with a pick有 token 被挑中的 dev 轨迹1,0901,401
+
+      Ranges in the first turn第一轮的片段0%38%10%
+
+      Ranges in the second turn第二轮的片段39%33%
+
+      Ranges in the third turn第三轮的片段23%21%
+
+      Ranges in the fourth turn or later第四轮及以后的片段38%36%
+
+      Ranges whose text appears in an earlier terminal output文本出现在前面终端输出里的片段49%21%43%
+
+      Ranges whose text appears in the task文本出现在任务里的片段36%51%42%
+
+      Ranges that overlap a range of the other rule和另一条规则的片段重叠的片段49%7.5%27%
+
+      Bytes inside the other rule's picks落在另一条规则挑中范围里的字节46%7%
+
+    
+  
+
+  Measured on the dev trajectories. The weighted column counts each range by the Inkling rule's own weight, the weight its combine averages with. The two rules share 43,915 bytes, a byte Jaccard of 0.065.
+
+  在 dev 轨迹上测得。按权重的一列用 Inkling 规则自己的权重给每个片段计数，也就是它的 combine 求平均时用的权重。两条规则共有 43,915 个字节，字节 Jaccard 是 0.065。
+
+  One dev trajectory shows the weighting at work. There an agent checks a package with dpkg -s data-processor-toolkit | grep Status, and Flint's rule picks only the pipe. The Inkling rule picks four tokens, dp,  -, s and the pipe, with weights 3.32, 2.01, 0.57 and 8.94, so the pipe holds 60% of its weight.
+
+  一条 dev 轨迹可以看出权重的作用。那里 agent 用 dpkg -s data-processor-toolkit | grep Status 检查一个包，Flint 的规则只挑了管道符。Inkling 的规则挑了 4 个 token：dp、 -、s 和管道符，权重分别是 3.32、2.01、0.57 和 8.94，所以管道符占了它 60% 的权重。
+
+  The three Inkling rules then went through the two held-out cells of the pre-registered measurement of question 6, with the same code and baselines. Each cell ran once per rule, and only summary numbers were read from the held-out models.
+
+  之后 3 条 Inkling 规则走了第 6 个问题里预注册测量的两个 held-out 格子，代码和基线都相同。每条规则在每个格子上只跑一次，held-out 模型只读汇总数字。
+
+  
+    Program程序Dev trajectories, 25 research modelsdev 轨迹，25 个研究模型Held-out trajectories, 25 research modelsheld-out 轨迹，25 个研究模型Held-out trajectories, 15 held-out modelsheld-out 轨迹，15 个 held-out 模型Held-out models minus plain perplexity, median [95%]held-out 模型上减普通困惑度，中位数 [95%]
+
+    
+      Searches that read only Inkling 2 Mini只读 Inkling 2 Mini 的搜索
+
+      fd002450 (bdac9297)+0.889+0.831+0.763+1.27 [+0.51, +1.81]
+
+      672050d5 (a4860126)+0.865+0.779+0.740+1.23 [+0.53, +1.79]
+
+      04efc617 (9d54743b)+0.886+0.850+0.795+1.28 [+0.57, +1.83]
+
+      Searches with both reference models两个参考模型都能用的搜索
+
+      466edc35 (f2f139bd)+0.903+0.869+0.695+1.19 [+0.43, +1.78]
+
+      1152f4c8 (05dc517c)+0.890+0.854+0.788+1.28 [+0.57, +1.79]
+
+      b7f43f6c (c684eadc)+0.839+0.797+0.683+1.18 [+0.40, +1.77]
+
+      Plain perplexity普通困惑度−0.292−0.288−0.495
+
+    
+  
+
+  Spearman ρ with Terminal-Bench 2.1, on reasoning scores; no held-out model failed. The baselines of these runs reproduce their values of question 6. On the held-out trajectories with the research models, fd002450 leads plain perplexity by +1.10 [+0.67, +1.45]; on its nine non-reasoning scores of the held-out models it reaches +0.800. The Inkling-only rules were not pre-registered as a test against the earlier ones, and with fifteen models the differences between rules are descriptive only.
+
+  和 Terminal-Bench 2.1 推理分数的 Spearman ρ；没有 held-out 模型失败。这些运行里的基线复现了第 6 个问题里的值。在 held-out 轨迹配研究模型的格子上，fd002450 比普通困惑度高 +1.10 [+0.67, +1.45]；在 held-out 模型的 9 个非推理分数上，它是 +0.800。只用 Inkling 的规则和之前规则的比较不是预注册的检验，只有 15 个模型，规则之间的差别只作描述。
+
+  Takeaways核心结论
+
+  
+    Plain perplexity ranks terminal agents backwards; the loss on the agent's own commands ranks them forwards.
+
+    On fifteen unseen models of one size, the four rules on the frontier read 0.003–0.02% of the probe bytes and reach a reasoning-score Spearman ρ of +0.84 to +0.93, about 0.3 above random action tokens at the same budget.
+
+    On the nine non-reasoning scores the rules are level with random action tokens.
+
+    Two agents that never read a ranked model's token losses found rules that read under 1% of the bytes, all of them command tokens, chiefly those the agent reads off earlier terminal output; on new tasks and fifteen held-out models they reach ρ +0.68 to +0.79, against −0.50 for plain perplexity.
+
+  
+  
+    普通困惑度给终端 agent 排出的名次是反的；agent 自己命令上的 loss 排出的名次是对的。
+
+    在 15 个没见过、尺寸相近的模型上，前沿上的 4 条规则只读 0.003–0.02% 的探针字节，和推理分数的 Spearman ρ 是 +0.84 到 +0.93，比同样预算的随机 action token 高约 0.3。
+
+    在 9 个非推理分数上，规则和随机 action token 差不多。
+
+    两个从不读被排名模型 token loss 的 agent 找到的规则只读不到 1% 的字节，全是命令 token，主要是 agent 从前面终端输出里读来的命令；在新任务和 15 个 held-out 模型上，ρ 是 +0.68 到 +0.79，普通困惑度是 −0.50。
+
+  
+
+  Related work相关工作
+
+  
+    Compression Represents Intelligence Linearly, Huang et al. 2024: across 31 models, compression of raw text tracks average benchmark scores almost linearly. On agent trajectories we find the opposite for plain perplexity inside a panel, and the agreement only in the agent's own commands.
+
+    Observational Scaling Laws and the Predictability of Language Model Performance, Ruan et al. 2024: predicts capabilities, agent tasks included, from a few principal components of public benchmark scores. We predict from a small set of token losses instead of other benchmarks.
+
+    What is Wrong with Perplexity for Long-context Language Modeling?, Fang et al. 2025: averages the loss only over key tokens, found by contrasting long and short contexts, and the result tracks long-context benchmarks where plain perplexity does not. Flint's observation gain is the same contrast with and without the terminal output.
+
+  
+  
+    Compression Represents Intelligence Linearly，Huang 等 2024：在 31 个模型上，对原始文本的压缩率和平均 benchmark 分数几乎呈线性关系。在 agent 轨迹上，我们发现同一组模型里普通困惑度的关系是反的，一致性只出现在 agent 自己输入的命令上。
+
+    Observational Scaling Laws and the Predictability of Language Model Performance，Ruan 等 2024：用公开 benchmark 分数的几个主成分预测模型能力，包括 agent 任务。我们改用一小部分 token 的 loss，而不是别的 benchmark。
+
+    What is Wrong with Perplexity for Long-context Language Modeling?，Fang 等 2025：只在关键 token 上平均 loss，关键 token 由长上下文和短上下文的对比找出；这样算出的值和长上下文 benchmark 一致，普通困惑度则不一致。Flint 的观察增益是同样的对比，只是换成有和没有终端输出。
+
+  
+
+  Acknowledgements致谢
+
+  The author is pleased to acknowledge that the work reported on in this post was substantially performed using the Princeton Research Computing resources at Princeton University. Princeton Research Computing is a consortium of groups including the Princeton Institute for Computational Science and Engineering (PICSciE) and Research Computing at Princeton University.
+
+  本文报告的工作主要使用普林斯顿大学 Princeton Research Computing 的计算资源完成。Princeton Research Computing 是由普林斯顿计算科学与工程研究所（PICSciE）和普林斯顿大学 Research Computing 等团队组成的联合体。
+
+  Experiment record实验记录
+
+  Citation
+
+  @misc{chai2026pretrainppleval,
+  title        = {Perplexity (on what?) is intelligence},
+  author       = {Chai, Wenhao},
+  year         = {2026},
+  howpublished = {Blog post},
+  url          = {https://wenhaochai.com/exps/pretrain-ppl-eval.html}
+}
+
+  
+    Experiments
+    Back to top回到顶部

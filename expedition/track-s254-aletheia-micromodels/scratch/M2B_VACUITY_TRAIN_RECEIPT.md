@@ -1,0 +1,14 @@
+# M2b VACUITY TRAIN RECEIPT
+- stage M2b · CPU-only · peak RAM 1.365 GiB · elapsed 591.9s · seeds [42, 137, 2026]
+- data 1658 (1015/368/275), 133 groups, zero track/file leakage; vocab/scaler train-only
+- B0 obf recall 0.0989 (reproduces null); B1 macro-F1 0.847; B2 macro-F1 0.964
+- M2 macro-F1 0.981±0.011, obf recall 1.000±0.000, obf F1 0.991, line Top-3 1.000
+- real_audit_catch: 0 test / 53 val; M2 val recall 0.686
+- params 1.21M · INT8 1.220 MiB · p50/p99 1.45/2.03 ms · parity err 0.01624, agree 100.0%
+- KG-1 PASS (lift 0.901) · KG-2 PASS · KG-3 PASS (shuffled null 0.093)
+- abstention val-calibrated; test verdicts {'CLEAN': 92, 'SUSPECT': 181, 'UNCERTAIN': 2}, false-CLEAN 0
+- INT8 sha256 0dc4f9ad75f8746944d157ee9095c83e79171654cb8ac29b0ae3e52d6c40f0a9
+- fp32 sha256 b6e6dfa0ec0b2b932ebdb74b9778832341f222e106229b77ee1218cd206989b2
+- weights: ~/hf-releases/aletheia-micromodels/m2-vacuity-radar/ (WEIGHTS=0 in expedition)
+- tests: test_vacuity_radar.py 3x -I + R5 (shuffled null, corrupted SHA, clean-vs-V01/V05/V10 smoke)
+- verdict: STAGE_M2_VERDICT.json · report: STAGE_M2_REPORT.md · advisory only, Tier-0 veto intact

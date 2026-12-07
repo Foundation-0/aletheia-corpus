@@ -1,0 +1,2022 @@
+Kolmogorov-Chapman Maps: Trajectory-Free Learning for Simulating Molecular Dynamics
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Background
+Stochastic Differential Equations
+Molecular Dynamics
+Normalizing Flows
+3 Kolmogorov-Chapman Maps
+3.1 Kolmogorov–Chapman Constraints (Our Objective)
+Probability-flow objective
+3.2 Boundary Constraints (Our Parameterization)
+Second-order dynamics
+3.3 Practical Design Choices
+Stabilizing the Gaussian reference
+Time prior
+Input features
+Normalizing flow design
+Equivariance
+Stabilizing training
+Detailed-Balance Loss
+Inference-time stabilization
+4 Experiments
+4.1 Baselines
+4.2 Lennard-Jones
+4.3 Molecular Systems
+Equilibrium
+Kinetics
+5 Related Work
+6 Conclusion
+References
+A Proofs
+A.1 Identification of the transition kernel
+A.2 Global minimizers of the KC divergence
+A.3 Proof of
+B Derivations
+B.1 Kolmogorov–Chapman KL loss derivation
+B.2 Learning the boundary conditions
+Drift regression
+Short-time likelihood
+B.3 Gaussian reference kernel
+B.3.1 First-order Gaussian reference
+Mean and covariance
+B.3.2 Second-order Gaussian reference
+Mean
+Covariance
+Reference kernel and sampler
+B.3.3 Midpoint reference and leading corrections
+Mean corrections
+Covariance corrections
+Free-flight term
+Gate orders
+Boundary preservation
+C Implementation Details
+C.1 Model Details
+Equivariance
+Gaussian reference duration schedule
+Reference forces
+Coupling layers
+Angular-momentum map
+Conditioner network
+Conditioning features
+C.2 Training Details
+Standardization
+Momentum Augmentation
+C.3 Inference Details
+Force capping
+Momentum correction
+Adaptive proposal retries
+D Experimental Setup
+D.1 Lennard-Jones systems
+Potential
+Data
+Model
+D.2 Alanine peptides
+Data
+D.3 Training
+Objective
+Optimization
+HFM training
+Training compute
+D.4 Evaluation
+Lennard-Jones
+Molecular reference trajectories
+Molecular sampling
+Equilibrium Metrics
+Mode discovery
+Kinetic metrics
+Mode labels
+E Additional Experiments
+E.1 Equilibrium Results across step size
+E.2 Throughput across step sizes
+E.3 Metropolis–Hastings acceptance across step sizes
+E.4 Comparison to MLE on Trajectory Data
+E.5 AL2 transition probabilities
+E.6 Target EMA decay
+E.7 Flow parameterizations
+License: CC BY 4.0
+arXiv:2611.12880v1 [cs.LG] 09 Nov 2026
+\tl_set:Ne\hlroundedpurple
+hlroundedpurple
+\tl_set:Ne\hlroundedgreenhlroundedgreen
+\tl_set:Ne\hlroundedhlrounded
+
+## [H1] Kolmogorov-Chapman Maps: Trajectory-Free
+Learning for Simulating Molecular Dynamics
+Majdi Hassan Marta Skreta Dominique Beaini Kirill Neklyudov
+††thanks: Correspondence:
+majdi.hassan@mila.quebec††thanks: Work performed while at Valence Labs.
+Affiliation: Mila – Quebec AI Institute
+Affiliation: Université de Montréal
+Affiliation: Institut Courtois
+Affiliation: Valence Labs
+Abstract
+Stochastic differential equations (SDEs) describe stochastic processes across a wide range of scientific domains, including physics, biology, and finance. Although individual numerical integration steps are inexpensive, observing meaningful events or transitions can require millions of sequential steps, resulting in substantial wall-clock simulation time and poor hardware utilization. Deep learning offers an alternative by amortizing many integration steps into a single neural network forward pass, potentially enabling much faster simulation. However, existing supervised approaches typically require long simulated trajectory data, which restricts their applicability. In this work, we introduce Kolmogorov-Chapman Maps (KC-maps), a method for learning the transition kernel of an SDE that relies only on the trajectory-free marginal samples together with the known drift and diffusion coefficients. Given an initial time and state of a process, KC-maps models its distribution integrated to any given time, corresponding to the weak solution of the SDE.
+To recover the correct dynamics, KC-maps satisfies two key properties: (i) it satisfies the boundary conditions, which we incorporate directly into the neural network architecture, and (ii) it respects the Kolmogorov–Chapman equation, which provides an efficient training objective. We empirically demonstrate that KC-maps learns to integrate the dynamics of peptide molecular systems and outperforms classical molecular dynamics in terms of GPU-hours. The implementation is available at https://github.com/majhas/kc-maps.
+
+## [H2] 1 Introduction
+Stochastic differential equations (SDEs) provide a fundamental framework for describing stochastic processes, with applications across physics, finance, and biology.
+A prominent example is molecular dynamics (Leimkuhler and Matthews, 2015; Hollingsworth and Dror, 2018), where Langevin equations describe the evolution of the atomic coordinates and momenta under interatomic forces and random fluctuations.
+Classical approaches, such as Euler-Maruyama (Kloeden and Platen, 1992) and Langevin splitting schemes (Leimkuhler and Matthews, 2013), approximate the dynamics through a sequence of short-time updates and provide systematic control over discretization error.
+However, such methods are inherently sequential, with computational cost scaling with the number of integration steps. In molecular dynamics, femtosecond-scale time steps (10−1510^{\scalebox{0.85}{$\scriptstyle-15$}} seconds) are typically required to maintain numerical stability and resolve fast motions such as bond vibrations, while conformational changes and transitions between metastable states can occur over orders-of-magnitude longer timescales, e.g. 10−610^{\scalebox{0.85}{$\scriptstyle-6$}} seconds. Reaching these slow phenomena can therefore require an enormous number of sequential force evaluations, making long-horizon molecular simulation computationally expensive.
+Recently, numerous approaches were developed to learn surrogates that can accelerate molecular simulation by predicting the evolution over larger time intervals. Generative modeling approaches (Klein et al., 2023a; Schreiner et al., 2023) learn conditional distributions of future molecular configurations from simulated trajectories.
+Other approaches (Bigi et al., 2026) learn direct deterministic updates of the positions and momenta.
+However, both formulations learn these transitions from pairs of states extracted from reference trajectories.
+Generating these pairs still requires numerical integration with time steps typically of the order of 10−15​s10^{-15}\,\mathrm{s}, incurring substantial computational cost to produce the training data.
+Moreover, equilibrium samples can also be obtained using methods such as sequential Monte Carlo (Moral and Doucet, 2002) or parallel tempering (Hukushima and Nemoto, 1996). Yet, their sampling transitions do not necessarily follow the physical dynamics of interest, so the resulting data may not provide the time-dependent pairs required by supervised methods.
+The underlying SDE, however, provides a different source of supervision. Although the finite-time transition kernel is generally unavailable in closed form, the drift and diffusion specify the dynamics locally.
+This raises the possibility of learning finite-time transitions from the governing SDE itself, without first generating reference trajectories. Recent approaches in flow-based generative modeling (Ho et al., 2020; Song et al., 2021; Lipman et al., 2023; Albergo and Vanden-Eijnden, 2023) use consistency relations to connect the underlying vector fields with the finite-time maps (Song et al., 2023; Geng et al., 2025; Boffi et al., 2025), enabling accelerated generative sampling. Hamiltonian Flow Maps (Ripken et al., 2026) apply this consistency principle to molecular dynamics, learning Hamiltonian evolution from independent states and instantaneous force fields without trajectory supervision.
+For stochastic dynamics, we seek an analogous formulation at the level of conditional distributions, connecting their finite-time evolution to the known drift and diffusion of the SDE.
+In this work, we present Kolmogorov-Chapman Maps (KC-maps), a trajectory-free method for learning finite-time transitions of SDEs.
+Our method uses uncorrelated samples of the initial state together with the known vector field and diffusion, without requiring trajectory supervision or a prescribed probability path. We derive a distributional consistency objective from the Kolmogorov–Chapman equation, enforcing agreement between transitions composed over different time scales; for example, two successive 5​fs5\,\mathrm{fs} transitions should agree in distribution with a single 10​fs10\,\mathrm{fs} transition. To enable tractable density evaluation and satisfy SDE boundary conditions, we parameterize transitions densities using a conditional normalizing flow with a Gaussian reference kernel. The parameterization is constrained to recover the appropriate short-time behavior of the underlying SDE, while additional design choices enable learning and sampling over substantially longer time intervals.
+The formulation of KC-maps applies to general SDEs. Here, we focus on molecular Langevin dynamics because of both its computational difficulty and its importance to applications such as drug discovery. We first conduct an empirical study on a small molecular system to identify important design choices required for stable and accurate learning, including the training objective, design of the normalizing flow, and stabilization techniques for sampling over long time intervals. We then apply KC-maps to larger scale molecular systems and highlight the following main results:
+•
+Using only equilibrium samples and force-field evaluations, without trajectory supervision, we learn transition distributions over intervals of up to 100​fs100\,\mathrm{fs} for alanine dipeptide (AL2), tetrapeptide (AL4), and hexapeptide (AL6), replacing up to 100100 sequential MD integration steps with a single learned transition.
+•
+We demonstrate higher simulation throughput and faster exploration of conformational modes. On AL6, our method achieves approximately 2.3×2.3\times aggregate simulation throughput (ns\mathrm{ns} per GPU-hour) of MD on a single L40s GPU and reaches three of the four TICA modes while MD baseline still misses two modes after an hour. Additionally, our method is able to recover all four modes of AL6 with longer simulations despite the training data only covering three of the four modes.
+•
+Beyond equilibrium sampling, KC-maps captures molecular kinetics, with mean first passage times (MFPT), mode autocorrelations, and transition probabilities closely matching ground-truth MD.
+Figure 1: A single KC-maps rollout explores the landscape of metastable alanine tetrapeptide conformers. Starting from a single conformer X0X_{0} (left), KC-maps is rolled out for 200 ns. Orange arrows trace the first visit to each newly discovered basin. Representative conformers from each basin are shown on the right, colored by basin identity, along with their backbone torsion angles (Φ2\Phi_{2}, Φ3\Phi_{3}).
+
+## [H2] 2 Background
+Stochastic Differential Equations
+Stochastic differential equations (SDEs) describe the stochastic process XtX_{t} via the differential equation for their time-increments d​XtdX_{t}, i.e.
+d​Xt\displaystyle dX_{t}
+=vt​(Xt)​d​t+gt​d​Wt,\displaystyle=v_{t}(X_{t})\,dt+g_{t}\,dW_{t},
+(1)
+where gt∈ℝd×dg_{t}\in\mathbb{R}^{d\times d} is a state-independent diffusion matrix, and WtW_{t} is standard Brownian motion in ℝd\mathbb{R}^{d}. We will refer to the solution of the Cauchy problem of this SDE as a transition kernel, i.e. given the initial condition Xs=xX_{s}=x, we denote the density of the distribution of XtX_{t} as ps,t​(y|x)≔p⁡(Xt=y|Xs=x)p_{s,t}(y\,|\,x)\coloneqq p(X_{t}=y\,|\,X_{s}=x).
+Molecular Dynamics
+The formalism of SDEs is especially useful for describing the evolution of molecular systems. Their state is described by the position XtX_{t} and momentum PtP_{t} and its time-evolution is modeled by the second-order dynamics, which we will write in the matrix form
+[d​Xtd​Pt]=\displaystyle\begin{bmatrix}dX_{t}\\
+dP_{t}\end{bmatrix}=~
+[M−1​Ptvt​(Xt)−γ​Pt]​d​t+[000gt]​d​Wt,\displaystyle\begin{bmatrix}M^{-1}P_{t}\\
+v_{t}(X_{t})-\gamma P_{t}\end{bmatrix}dt+\begin{bmatrix}0&0\\
+0&g_{t}\\
+\end{bmatrix}dW_{t}\,,
+(2)
+where vtv_{t} is the force field driving the system, γ\gamma is the friction coefficient, MM is the diagonal mass matrix, and gtg_{t} is the diffusion coefficient that depends on the temperature of the system. For vt​(X)=−∇U​(X)v_{t}(X)=-\nabla U(X) where U⁡(X)U(X) is a scalar potential and gt=2​γ​kB​T​Mg_{t}=\sqrt{2\gamma k_{B}\,T\,M}, the stationary distribution of XtX_{t} is the Boltzmann distribution, i.e. the equilibrium of the molecular system. Thus, in practice, simulating this SDE for long enough time one can sample from the Boltzmann distribution describing different states — conformations — of the system.
+Normalizing Flows
+Generative modeling of the empirical data has two principal components: maximizing the model likelihood on the observed data and generating new samples under the learned density model. Normalizing flows satisfy both criteria by parameterizing bijective maps with tractable Jacobians. The building block of normalizing flows is the affine coupling layer Ψk\Psi_{k}, which transforms the state x(k)=[x1(k),x2(k)]x^{(k)}=[x_{1}^{(k)},x_{2}^{(k)}] into x(k+1)=Ψk​(x(k))x^{(k+1)}=\Psi_{k}(x^{(k)}) as
+x1(k+1)\displaystyle x_{1}^{(k+1)}
+=x1(k),\displaystyle=x_{1}^{(k)},
+(3)
+x2(k+1)\displaystyle x_{2}^{(k+1)}
+=x2(k)⊙exp⁡(ak​(x1(k),θ,c))+bk​(x1(k),θ,c),\displaystyle=x_{2}^{(k)}\odot\exp\,\bigl(a_{k}(x_{1}^{(k)};\theta,c)\bigr)+b_{k}(x_{1}^{(k)};\theta,c),
+(4)
+where ak​(⋅,θ,c):ℝd1→ℝd2a_{k}(\cdot;\theta,c):\mathbb{R}^{d_{1}}\to\mathbb{R}^{d_{2}} and bk​(⋅,θ,c):ℝd1→ℝd2b_{k}(\cdot;\theta,c):\mathbb{R}^{d_{1}}\to\mathbb{R}^{d_{2}} are functions parameterized by the neural networks with parameters θ\theta and, optionally, taking a condition cc as an input. This layer is invertible, i.e. one can find [x1(k),x2(k)][x_{1}^{(k)},x_{2}^{(k)}] from [x1(k+1),x2(k+1)][x_{1}^{(k+1)},x_{2}^{(k+1)}], and the Jacobian of this transformation is available in a closed-form without additional computations
+logdet|∂Ψk​(x(k))∂x(k)|=log[I0∂x2(k+1)∂x1(k)I​exp⁡(ak​(x1(k),θ,c))]=∑iak(x1(k);θ,c)i.\displaystyle\log\det\mathopen{}\mathclose{{\left|\frac{\partial\Psi_{k}(x^{(k)})}{\partial x^{(k)}}}}\right|=\log\begin{bmatrix}I&0\\
+\frac{\partial x_{2}^{(k+1)}}{\partial x_{1}^{(k)}}&I\exp\,\bigl(a_{k}(x_{1}^{(k)};\theta,c)\bigr)\end{bmatrix}=\sum_{i}a_{k}(x_{1}^{(k)};\theta,c)_{i}\,.
+(5)
+Finally, normalizing flows parameterize a density p⁡(x|θ,c)p(x\,|\,\theta,c) as a push-forward map of some simple density pref​(x)p^{\mathrm{ref}}(x) through the composition of affine layers Ψ=ΨK∘…∘Ψ1\Psi=\Psi_{K}\circ\ldots\circ\Psi_{1}
+logp(x|θ,c)=logpref(Ψ−1(x;θ,c))−∑klogdet|∂Ψk​(x(k))∂x(k)|.\displaystyle\log p(x\,|\,\theta,c)=\log p^{\mathrm{ref}}(\Psi^{-1}(x;\theta,c))-\sum_{k}\log\det\mathopen{}\mathclose{{\left|\frac{\partial\Psi_{k}(x^{(k)})}{\partial x^{(k)}}}}\right|\,.
+(6)
+
+## [H2] 3 Kolmogorov-Chapman Maps
+Our method is designed around the classical definition of a diffusion process as a Markov process with continuous trajectories and infinitesimal first and second moments prescribed by the drift and diffusion coefficient (Kolmogoroff, 1931; Feller, 1937). The process defined this way is a weak solution of the corresponding SDE (Stroock and Varadhan, 1979). Therefore, our parametric model has to satisfy two conditions: (i) parameterize a valid Markov process, i.e. satisfy the Kolmogorov–Chapman equation, which we enforce through training (ii) the short-time behavior has to match the corresponding SDE, i.e. commit no jumps and have same first two moments, which we incorporate directly into our parameterization. We now proceed to formulating this statement formally.
+For the SDE defined in Eq. 1, the infinitesimal change of the density ps,t​(y|x)p_{s,t}(y\,|\,x) is defined by the following boundary conditions. ∀ε>0\forall\varepsilon>0, we have
+limτ→01τ​∫‖y−x‖>εd​y​ps,s+τ​(y∣x)=\displaystyle\lim_{\tau\rightarrow 0}\frac{1}{\tau}\int_{\|y-x\|>\varepsilon}dy\,p_{s,s+\tau}(y\mid x)=~
+0, (delta function with no jumps)\displaystyle 0\,,\texttt{ (delta function with no jumps)}
+(7)
+limτ→01τ​∫‖y−x‖≤εd​y​ps,s+τ​(y∣x)​(y−x)=\displaystyle\lim_{\tau\rightarrow 0}\frac{1}{\tau}\int_{\|y-x\|\leq\varepsilon}dy\,p_{s,s+\tau}(y\mid x)(y-x)=~
+vs​(x), (matching first moment)\displaystyle v_{s}(x)\,,\texttt{ (matching first moment)}
+(8)
+limτ→01τ​∫‖y−x‖≤εd​y​ps,s+τ​(y∣x)​(y−x)​(y−x)⊤=\displaystyle\lim_{\tau\rightarrow 0}\frac{1}{\tau}\int_{\|y-x\|\leq\varepsilon}dy\,p_{s,s+\tau}(y\mid x)(y-x)(y-x)^{\top}=~
+gs​gs⊤, (matching second moment)\displaystyle g_{s}g_{s}^{\top}\,,\texttt{ (matching second moment)}
+(9)
+i.e. for t→st\to s, the density converges to the delta-function and makes no jumps, the change of the first moment equals the vector field and the change of the second moment equals the diffusion coefficient. Furthermore, any Markov transition kernel satisfies the Kolmogorov–Chapman equation
+ps,t​(y∣x)=∫d​x′​pr,t​(y∣x′)​ps,r​(x′∣x).p_{s,t}(y\mid x)=\int dx^{\prime}\,p_{r,t}(y\mid x^{\prime})\,p_{s,r}(x^{\prime}\mid x)\,.
+(10)
+This equation is the stochastic analog of the semi-group consistency condition in the ODEs, which is used in the Flow Maps literature (Boffi et al., 2025; Woo et al., 2026).
+These two conditions define the SDE Eq. 1 and vice versa, the weak solution of an SDE satisfies both these conditions. The first statement we prove in Section A.1 using the classical result of probability theory (Stroock and Varadhan, 1979), the second statement is a textbook statement.
+Proposition 1 (Identification of the transition kernel).
+Assume that gsg_{s} is continuous in ss and that vs​(x)v_{s}(x) is continuous, locally Lipschitz in xx, and of at most linear growth, uniformly for ss in compacts. Let ps,t​(y|x)p_{s,t}(y\,|\,x) be a measurable family of nonnegative, normalized conditional densities. Suppose it satisfies the boundary conditions in Eqs. 7, 8 and 9, with limits locally uniform in (s,x)(s,x), and the Kolmogorov–Chapman equation in Eq. 10. Then ps,t​(y∣x)p_{s,t}(y\mid x) coincides (almost everywhere) with the transition density of the SDE in Eq. 1. Conversely, the SDE’s transition kernel satisfies both the boundary conditions and Eq. 10.
+
+## [H3] 3.1 Kolmogorov–Chapman Constraints (Our Objective)
+We parameterize our transition kernel qs,t​(y|x;θ)q_{s,t}(y\,|\,x;\theta) such that the boundary conditions are satisfied (see the following section; Section B.2 details the case for learning the drift instead), which leaves the Kolmogorov–Chapman equation as the sole optimization objective. The most straightforward way to train the model would be to minimize the discrepancy between both sides of the Kolmogorov–Chapman equation for the parameterized model, i.e.
+ℒKC​(θ)\displaystyle{\mathcal{L}}_{\mathrm{KC}}(\theta)
+OPEN=DKL​(∫d​x′​qr,t​(y∣x′;θ)​qs,r​(x′∣x;θ)∥qs,t​(y∣x;θ)CLOSE),∀x,t,s,r.\displaystyle=D_{\mathrm{KL}}\mathopen{}\mathclose{{\left(\int dx^{\prime}\,q_{r,t}(y\mid x^{\prime};\theta)q_{s,r}(x^{\prime}\mid x;\theta)\,\middle\|\,q_{s,t}(y\mid x;\theta)}}\right)\,,\forall\;x,t,s,r\,.
+(11)
+However, as written, this function does not have an unbiased estimator of the gradient. Therefore, we propose to use the “stop-gradient trick” ubiquitously employed in the generative modeling literature (Geng et al., 2025; Boffi et al., 2025). Setting η=stopgrad⁡(θ)\eta=\mathrm{stopgrad}(\theta) as the parameters in the first argument of the KL-divergence, we get (see Section B.1)
+ℒKC​(θ)\displaystyle{\mathcal{L}}_{\mathrm{KC}}(\theta)
+=−𝔼y​[log⁡qs,t​(y∣x;θ)], where ​y∼qr,t​(y∣x′;η), and ​x′∼qs,r​(x′∣x;η).\displaystyle=-\mathbb{E}_{y}[\log q_{s,t}(y\mid x;\theta)]\,,\text{ where }y\sim q_{r,t}(y\mid x^{\prime};\eta)\,,\text{ and }x^{\prime}\sim q_{s,r}(x^{\prime}\mid x;\eta)\,.
+(12)
+The objective in Eq. 11, along with the parameterization that satisfies the boundary conditions, is globally minimized by the transition kernel of the SDE Eq. 1, as shown by a classical result in stochastic processes Section A.2.
+Probability-flow objective
+An alternative objective follows from the forward Kolmogorov equation written as a probability-flow ODE. Using the model’s transition score, we define the velocity
+vPF​(y)\displaystyle v_{\mathrm{PF}}(y)
+=vt​(y)−12​gt​gt⊤​∇y​log⁡qs,t​(y∣x;θ).\displaystyle=v_{t}(y)-\tfrac{1}{2}g_{t}g_{t}^{\top}\nabla_{y}\log q_{s,t}(y\mid x;\theta).
+(13)
+For a generated sample yθy_{\theta}, define the average velocity uθ=(yθ−x)/τu_{\theta}=(y_{\theta}-x)/\tau. Since d​yθd​τ=uθ+τ​∂uθ∂τ\tfrac{dy_{\theta}}{d\tau}=u_{\theta}+\tau\frac{\partial u_{\theta}}{\partial\tau}, using the same "stop-gradient trick" and matching the sample velocity to vPFv_{\mathrm{PF}} gives
+ℒPF​(θ)\displaystyle{\mathcal{L}}_{\mathrm{PF}}(\theta)
+=𝔼y[‖uθ−stopgrad(vPF​(yθ)−τ​d​uθd​τCLOSE)‖2],y∼qs,t(y∣x;θ)and∀x,s<t.\displaystyle=\mathbb{E}_{y}\mathopen{}\mathclose{{\left[\mathopen{}\mathclose{{\left\|u_{\theta}-\operatorname{stopgrad}\mathopen{}\mathclose{{\left(v_{\mathrm{PF}}(y_{\theta})-\tau\frac{du_{\theta}}{d\tau}}}\right)}}\right\|^{2}}}\right],\qquad y\sim q_{s,t}(y\mid x;\theta)\;\;\text{and}\;\;\forall x,\ s<t.
+(14)
+However, we use the KC-KL objective in Eq. 12 as our primary training objective and compare it with the probability-flow objective in our experiments.
+
+## [H3] 3.2 Boundary Constraints (Our Parameterization)
+We parameterize our transition kernel qs,t​(y|x;θ)q_{s,t}(y\,|\,x;\theta) as a normalizing flow with time-scaled prior and time-scaled affine coupling layers. This guarantees the boundary constraints for t→st\to s and puts no restrictions on larger time scales. For simplicity, we consider the autonomous SDE with the drift v⁡(x)v(x) and diffusion coefficient g​g⊤gg^{\top}, then our model is
+y=x+τ​v​(x)+Ψ⁡(τ⋅g​z,x,θ),z∼𝒩⁡(z| 0,I),\displaystyle y=x+\tau v(x)+\Psi(\sqrt{\tau}\cdot gz;x,\theta)\,,\;\;z\sim\mathcal{N}(z\,|\,0,I)\,,
+(15)
+where τ=t−s\tau=t-s is the new time variable for the autonomous system and Ψ⁡(⋅,x,θ)\Psi(\cdot;x,\theta) is the normalizing flow forward map. Importantly, we add time-gates to the definition of the affine coupling layers, which then become defined as
+x1(k+1)\displaystyle x_{1}^{(k+1)}
+=x1(k),\displaystyle=x_{1}^{(k)},
+(16)
+x2(k+1)\displaystyle x_{2}^{(k+1)}
+OPEN=x2(k)⊙exp⁡((ω​τ)na1+(ω​τ)na⋅ak​(x1(k),x,θ)CLOSE)+(ω​τ)nb1+(ω​τ)nb⋅bk​(x1(k),x,θ),\displaystyle=x_{2}^{(k)}\odot\exp\,\mathopen{}\mathclose{{\left(\frac{(\omega\tau)^{n_{a}}}{1+(\omega\tau)^{n_{a}}}\cdot a_{k}(x_{1}^{(k)};x,\theta)}}\right)+\frac{(\omega\tau)^{n_{b}}}{1+(\omega\tau)^{n_{b}}}\cdot b_{k}(x_{1}^{(k)};x,\theta)\,,
+(17)
+where ω\omega, nan_{a} and nbn_{b} are hyperparameters of the gates. The key property of the gates is that they behave as (ω​τ)n(\omega\tau)^{n} for small τ\tau, which controls the boundary conditions and converge to 11 for large τ\tau, which implies full expressivity of the model at large time-scales.
+Proposition 2.
+(Time-gates satisfy the boundary constraints)
+Let qs,t​(y∣x;θ)q_{s,t}(y\mid x;\theta) be the density of the random variable yy defined in Eq. 15, and the map Ψ=ΨK∘…∘Ψ1\Psi=\Psi_{K}\circ\ldots\circ\Psi_{1} consists of the composition of affine coupling layers with time-gates of powers nan_{a} and nbn_{b}. Assuming that aka_{k} and bkb_{k} are uniformly bounded over their inputs and sufficiently small τ>0\tau>0, for
+na>12, and ​nb>1,\displaystyle n_{a}>\frac{1}{2}\,,\text{ and }n_{b}>1\,,
+(18)
+qs,t(⋅∣x;θ)q_{s,t}(\cdot\mid x;\theta) satisfies the boundary conditions in Eqs. 7, 8 and 9. See proof in Section A.3.
+Second-order dynamics
+For second-order Langevin dynamics, we use unit masses in the following expressions for simplicity and extend the parameterization to the joint source state x=(X,P)x=(X,P),
+y\displaystyle y
+OPEN=x+m⁡(x,τ)+Ψ⁡(L⁡(τ)​z;x,θCLOSE),z∼𝒩⁡(z| 0,I),\displaystyle=x+m(x,\tau)+\Psi\mathopen{}\mathclose{{\left(L(\tau)z;x,\theta}}\right),\;\;z\sim\mathcal{N}(z\,|\,0,I)\,,
+(19)
+where m⁡(x,τ)m(x,\tau) and L⁡(τ)​L​(τ)⊤L(\tau)L(\tau)^{\top} are mean displacement and covariance of the Gaussian reference obtained holding the vector field at v⁡(X)v(X). The expressions for mm and LL are derived in Section B.3.2. Moreover, we additionally scale the position shift with a free-flight term ℓi​(τ)\ell_{i}(\tau) where bk,i=ℓi​(τ)​b~k,ib_{k,i}=\ell_{i}(\tau)\tilde{b}_{k,i} where the factor scales like O⁡(τ)O(\tau) at small τ\tau. We provide more details in Section B.3.3.
+The coupling layers in Eq. 17 alternate between position and momentum updates. We use (na,nb)=(3,3)(n_{a},n_{b})=(3,3) for position updates, and (na,nb)=(2,3)(n_{a},n_{b})=(2,3) for momentum updates. This choice of gate orders preserves the boundary constraints for the second-order SDE (see Section B.3.3).
+
+## [H3] 3.3 Practical Design Choices
+We use the design choices listed below to improve training stability and accuracy of learned transitions.
+Stabilizing the Gaussian reference
+To stabilize sampling over longer intervals, we use a capped duration h⁡(τ)h(\tau) to limit transport, force contributions, and position noise in the Gaussian reference. We set h⁡(τ)=τh(\tau)=\tau for τ≤τ0\tau\leq\tau_{0} and h⁡(τ)=τ0+δ​tanh⁡((τ−τ0)/δ)h(\tau)=\tau_{0}+\delta\tanh((\tau-\tau_{0})/\delta) otherwise, so the duration saturates at τ0+δ\tau_{0}+\delta. The reference is unchanged near τ=0\tau=0, preserving its boundary conditions. We give the exact rescaling in Section C.1.
+Furthermore, two-step targets in Eq. 11 are formed from shorter transitions, motivating a more accurate short-time reference.
+For source position XX and momentum PP, we evaluate the vector field at v⁡(Xmid)v(X_{\mathrm{mid}}), where Xmid=X+12​h​(τ)​PX_{\mathrm{mid}}=X+\tfrac{1}{2}h(\tau)P (see details in Section B.3). We ablate duration capping and midpoint evaluation separately in Table 1(a).
+Table 1: Ablation study on AL2. NLL on samples from MD simulation and energy ℰ\mathcal{E}-𝒲2\mathcal{W}_{2} (kB​Tk_{\mathrm{B}}T) over 6464 source states with 256256 samples per state compared to 256256 independent MD trajectories with a 0.10.1 fs timestep.
+Results are averaged over τ=10,20,…,100\tau=10,20,\dots,100 fs, with lower values being better.
+Each subtable compares the full model with variants that change only the indicated component, keeping all other settings fixed. All models were trained with a reduced compute budget of 250K steps. Best value in each column within each subtable is bold.
+(a) Gaussian reference.
+Variant
+NLL ↓\downarrow
+ℰ\mathcal{E}-𝒲2\mathcal{W}_{2} ↓\downarrow
+Full model
+−0.122\mathbf{-0.122}
+1.33\mathbf{1.33}
+w/o duration capping
+0.3500.350
+9.7×1039.7\times 10^{3}
+w/o midpoint evaluation
+−0.053-0.053
+4.714.71
+(b) Time prior.
+Variant
+NLL ↓\downarrow
+ℰ\mathcal{E}-𝒲2\mathcal{W}_{2} ↓\downarrow
+Full model
+−0.122\mathbf{-0.122}
+1.33\mathbf{1.33}
+Log-uniform only
+−0.086-0.086
+1.371.37
+Uniform only
+−0.087-0.087
+2.642.64
+(c) Input features.
+Variant
+NLL ↓\downarrow
+ℰ\mathcal{E}-𝒲2\mathcal{W}_{2} ↓\downarrow
+Full model
+−0.122\mathbf{-0.122}
+1.331.33
+w/o mean features
+−0.056-0.056
+1.341.34
+w/o covariance features
+−0.094-0.094
+1.451.45
+w/o residual normalization
+−0.106-0.106
+1.28\mathbf{1.28}
+(d) Normalizing flow design.
+Variant
+NLL ↓\downarrow
+ℰ\mathcal{E}-𝒲2\mathcal{W}_{2} ↓\downarrow
+Full model
+−0.122\mathbf{-0.122}
+1.331.33
+w/o source-frame alignment
+0.0280.028
+1.771.77
+Lower-order gates
+−0.107-0.107
+1.25\mathbf{1.25}
+Time prior
+During training, we sample times from a mixture τ∼w​𝙻𝚘𝚐𝚄𝚗𝚒𝚏𝚘𝚛𝚖​[Tmin,Tmax]+(1−w)​𝚄𝚗𝚒𝚏𝚘𝚛𝚖​[Tmin,Tmax]\tau\sim w\,\mathtt{LogUniform}[T_{\min},T_{\max}]+(1-w)\,\mathtt{Uniform}[T_{\min},T_{\max}], where TminT_{\min} and TmaxT_{\max} are the minimum and maximum sampled times, with 0<Tmin<Tmax0<T_{\min}<T_{\max} and w∈[0,1]w\in[0,1].
+The uniform component upweights longer intervals, while TmaxT_{\max} is gradually increased early in training so the model first learns shorter transitions. We compare this mixture against either distribution alone in Table 1(b).
+Input features
+Alongside the source state and elapsed time τ\tau, we condition the flow on the Gaussian reference mean displacement and covariance. Flow inputs are normalized by the reference marginal standard deviations for predicting affine scale and shift. We provide more details in Section C.1 and separately ablate mean and covariance features and input normalization in Table 1(c).
+Normalizing flow design
+The fixed rate ω\omega controls the time τ\tau at which the flow corrections take effect, without changing their prescribed short-time orders. We set this rate at ω=333​ps−1\omega=333\,\mathrm{ps}^{-1} from empirical analysis. For second-order dynamics, we also compare our gate choices with a lower-order alternative, labeled “Lower-order gates,” which uses na=1n_{a}=1 for both log scales and nb=2n_{b}=2 for both shifts, as shown in Table 1(d). Finally, we compare the displacement parameterization used here with standard and whitened flows on AL2. We briefly describe these alternatives and their corresponding gates in Section E.7, with results in Fig. A8.
+Equivariance
+To account for global translation and rotation symmetries, we center positions at the center of mass and apply the flow in an orthonormal frame determined by the source configuration (Kaba et al., 2023; Jumper et al., 2021).
+We rotate the output back to the original orientation. The frame construction and treatment of the center-of-mass constraint are detailed in Section C.1.
+Stabilizing training
+To stabilize learning from model-generated targets, we use η=EMA⁡(θ)\eta=\operatorname{EMA}(\theta) in ℒKC\mathcal{L}_{\mathrm{KC}}.
+We compare different EMA decay rates, including η=stopgrad⁡(θ)\eta=\operatorname{stopgrad}(\theta), in Fig. A7.
+Detailed-Balance Loss
+The Kolmogorov–Chapman objective constrains how the kernel composes across τ\tau but does not ensure that stationary distribution is π\pi. Since π\pi is known, we add a detailed-balance objective as done in Klein et al. (2023a), which holds for underdamped Langevin dynamics up to momentum reversal R⁡(X,P)=(X,−P)R(X,P)=(X,-P), and implies that π\pi is the stationary distribution of the kernel:
+ℒ=ℒKC+λℒD​B,ℒD​B=DKL(qs,t(y∣x)π(x)∥qs,t(Rx∣Ry)π(y)).\displaystyle{\mathcal{L}}={\mathcal{L}}_{\mathrm{KC}}+\lambda\,{\mathcal{L}}_{DB},\quad{\mathcal{L}}_{DB}=D_{\mathrm{KL}}\mathopen{}\mathclose{{\left(q_{s,t}(y\mid x)\pi(x)\|q_{s,t}(Rx\mid Ry)\pi(y)}}\right).
+(20)
+We optimize ℒD​B{\mathcal{L}}_{DB} with a low-variance gradient estimator following (Tucker et al., 2019). The detailed-balance loss is only applied to towards the end of training with more details in Section D.3.
+Inference-time stabilization
+Following the use of inference-time corrections in HFM (Ripken et al., 2026), we apply additional corrections to limit accumulated errors during long simulations. We describe these corrections in Section C.3 and summarize a simulation step in Algorithm 2.
+
+## [H2] 4 Experiments
+
+## [H3] 4.1 Baselines
+Throughout our experiments, we primarily consider Langevin dynamics as a baseline and other trajectory-free methods at the target distribution in our comparisons. Long reference simulations provide the transition samples and equilibrium statistics used for evaluation. For training, we assume we have access to the unpaired initial states x∼π⁡(x)x\sim\pi(x). We match training FLOPs between KC-KL and PF-ODE on Lennard-Jones systems and between our method and HFM on AL4 and AL6 (see Table A4). For AL2, we use the released HFM checkpoint (Ripken et al., 2026).
+Table 2: Performance of KC-maps on LJ-13 and LJ-55. Published baseline results are taken from Potaptchik et al. (2025). Metrics are the 2-Wasserstein distance between energy distributions (ℰ\mathcal{E}-𝒲2\mathcal{W}_{2}) and the geometric 2-Wasserstein distance (Geo-𝒲2\mathcal{W}_{2}).
+In all settings, the target temperature is T=1T=1; best values are bolded and the second best values are underlined. Dashes indicate unavailable results.
+LJ-13
+LJ-55
+Method
+ℰ\mathcal{E}-𝒲2\mathcal{W}_{2} ↓\downarrow
+Geo-𝒲2\mathcal{W}_{2} ↓\downarrow
+ℰ\mathcal{E}-𝒲2\mathcal{W}_{2} ↓\downarrow
+Geo-𝒲2\mathcal{W}_{2} ↓\downarrow
+MALA
+0.3250.325
+1.51\mathbf{1.51}
+3.403.40
+3.80\mathbf{3.80}
+Source temperature TS=4T_{S}=4
+PITA (Akhound-Sadegh et al., 2025)
+2.2602.260
+1.651.65
+−-
+−-
+ITM (Potaptchik et al., 2025)
+0.8790.879
+1.541.54
+26.3726.37
+3.983.98
+KC-maps (ℒKC{\mathcal{L}}_{\mathrm{KC}})
+0.212\mathbf{0.212}
+1.51\mathbf{1.51}
+1.511.51
+3.823.82
+Source temperature TS=1T_{S}=1
+KC-maps (ℒKC\mathcal{L}_{\mathrm{KC}})
+0.2660.266
+1.51\mathbf{1.51}
+1.19\mathbf{1.19}
+3.823.82
+KC-maps (ℒPF\mathcal{L}_{\mathrm{PF}})
+0.2540.254
+1.51\mathbf{1.51}
+140.37140.37
+4.294.29
+
+## [H3] 4.2 Lennard-Jones
+To demonstrate our method to learn the map for the first-order SDE, we consider the Lennard-Jones 13-particle (LJ-13) and 55-particle (LJ-55) systems. Building on the setup in (Akhound-Sadegh et al., 2025), we train our flow to model transitions of particle positions at the target temperature T=1T=1 and diffusion coefficient D=g22=0.02D=\tfrac{g^{2}}{2}=0.02. We compare two different training settings: (i) configurations sampled at the target temperature for the initial state during training, and (ii) configurations sampled from a higher temperature TS=4T_{S}=4 as the initial states, motivated by what is done in (Akhound-Sadegh et al., 2025; Potaptchik et al., 2025). In both settings, the vector field and diffusion correspond to the SDE at the target temperature. This comparison demonstrates that our method can learn the target dynamics without requiring training configurations from the target distribution.
+We evaluate 2-Wasserstein distances on 1D energy histograms (ℰ\mathcal{E}-𝒲2\mathcal{W}_{2}) and 3D coordinates (Geo-𝒲2\mathcal{W}_{2}). We compare Metropolis–Hastings sampling (Hastings, 1970) with our learned kernel against MALA (Roberts and Tweedie, 1996) and results from Tilt Matching (Potaptchik et al., 2025). Results are reported in Table 2, with sampling and evaluation details in Section D.4.
+Figure 2: Equilibrium sampling of alanine peptides. Density panels show the reference MD (16 parallel chains ×\times 2 μ\mus per chain) beside KC-maps (Ours). Potential energy histograms of KC-maps against each system’s MD reference.
+(a) AL2: Ramachandran and TICA densities, energy histogram, and TIC0 against simulated MD trajectory (top) and ours (bottom). (b) AL4: TICA densities and energy histogram. (c) AL6: TICA densities and energy histogram. For each molecule, samples generated from KC-maps were run with varying compute budgets (1 GPU-hour for AL2; 22 GPU-hour for AL4; 40 GPU-hours for AL6).
+
+## [H3] 4.3 Molecular Systems
+We evaluate our second-order parameterization on three molecular systems of increasing size: alanine dipeptide (AL2), tetrapeptide (AL4), and hexapeptide (AL6). We train the flow to model transitions of the joint state of positions and momenta under Langevin dynamics. Training uses uncorrelated equilibrium configurations as initial states and the molecular force field, without requiring paired states from MD. We generate the trajectories by sequentially applying the learned transition kernel with step size τ\tau, and we compare the resulting equilibrium distribution against HFM (Ripken et al., 2026) and molecular dynamics simulated using BAOAB scheme (Leimkuhler and Matthews, 2013).
+For the peptide experiments, we train using ℒKC{\mathcal{L}}_{\mathrm{KC}} with the detailed-balance loss ℒDB{\mathcal{L}}_{\mathrm{DB}}. We use ℒKC{\mathcal{L}}_{\mathrm{KC}} since we found training with ℒPF{\mathcal{L}}_{\mathrm{PF}} unstable, even with adaptive loss weighting (Geng et al., 2025; Woo et al., 2026). The LJ-55 results in Table 2 also show substantially larger errors, especially with energy distribution, when training with ℒPF{\mathcal{L}}_{\mathrm{PF}}.
+Table 3: Equilibrium sampling of alanine peptides per method with a fixed budget of one GPU-hour on single L40S, scored against each molecule’s long MD. 𝒲2\mathcal{W}_{2} metrics are computed between 10410^{4} reference frames and 10410^{4} frames drawn from the run after a 10 % burn-in, and report the mean ±\pm std. over 3 draws. Best of HFM and KC-maps in bold.
+Method
+ℰ\mathcal{E}-𝒲2\mathcal{W}_{2} ↓\downarrow
+𝒯\mathcal{T}-𝒲2\mathcal{W}_{2} ↓\downarrow
+TICA-𝒲2\mathcal{W}_{2} ↓\downarrow
+AL2
+(d=66d=66)
+MD
+0.15±0.040.15\pm 0.04
+0.20±0.000.20\pm 0.00
+0.38±0.020.38\pm 0.02
+HFM
+0.15±0.010.15\pm 0.01
+0.12±0.03\mathbf{0.12\pm 0.03}
+0.13±0.050.13\pm 0.05
+KC-maps
+0.13±0.02\mathbf{0.13\pm 0.02}
+0.21±0.030.21\pm 0.03
+0.08±0.03\mathbf{0.08\pm 0.03}
+AL4
+(d=126d=126)
+MD
+0.25±0.090.25\pm 0.09
+0.58±0.020.58\pm 0.02
+0.67±0.030.67\pm 0.03
+HFM
+0.21±0.04\mathbf{0.21\pm 0.04}
+0.74±0.02\mathbf{0.74\pm 0.02}
+0.52±0.020.52\pm 0.02
+KC-maps
+0.46±0.140.46\pm 0.14
+1.08±0.031.08\pm 0.03
+0.48±0.02\mathbf{0.48\pm 0.02}
+AL6
+(d=189d=189)
+MD
+0.28±0.020.28\pm 0.02
+1.17±0.011.17\pm 0.01
+1.01±0.021.01\pm 0.02
+HFM
+0.90±0.050.90\pm 0.05
+1.58±0.021.58\pm 0.02
+0.95±0.040.95\pm 0.04
+KC-maps
+0.34±0.08\mathbf{0.34\pm 0.08}
+1.22±0.03\mathbf{1.22\pm 0.03}
+0.60±0.03\mathbf{0.60\pm 0.03}
+Equilibrium
+We compare generated samples with long MD references using 2-Wasserstein distances in energy (ℰ\mathcal{E}-𝒲2\mathcal{W}_{2}), torsion angles (𝒯\mathcal{T}-𝒲2\mathcal{W}_{2}), and first two component projections from time-lagged independent component analysis (TICA-𝒲2\mathcal{W}_{2}), as done in (Tan et al., 2025; Tan et al., 2026).
+In Table 3, we evaluate all methods under an equal budget of one GPU hour. For each method, we vary the number of parallel chains and, for the learned models, the step size τ\tau, and report the configuration with the best average across all three metrics. Sampling and evaluation details are provided in Section D.4.
+At matched GPU-hour budgets, KC-maps achieves the lowest TICA-𝒲2\mathcal{W}_{2} on all three systems while remaining competitive on energy and torsion metrics. We report performance across τ\tau with and without the detailed-balance loss in Fig. A1. Longer rollouts of KC-maps show broad mode coverage and closely match the reference energy distribution (Fig. 2). For AL6, in particular, these rollouts reach modes that are absent in the training data, demonstrating exploration beyond the training conformations (see Fig. A2).
+Furthermore, we evaluate exploration efficiency on AL4 and AL6 through aggregate simulated time and number of modes discovered within one GPU-hour. As shown in Fig. 3, KC-maps’s throughput increases with the number of chains on a single GPU, exceeding MD and HFM at larger chain counts. Within the same compute budget, KC-maps also discovers the modes faster and samples more modes than either baseline.
+Figure 3: One GPU-hour on single L40S. (a) TICA densities of the reference (16 chains; d​t=1dt=1fs; 2 μ\mus each), MD (16 parallel chains; d​t=1dt=1fs; one GPU-hour), HFM (16 chains; τ=5\tau=5 fs; one GPU-hour) and KC-maps (16 chains; τ=30\tau=30 fs; one GPU-hour). KC-maps consistently visits most if not all of the modes within the same GPU-hour. (b) Left: simulated aggregate time per GPU-hour against the number of parallel chains for KC-maps (τ=30\tau=30 fs for AL4 and AL6), MD and HFM (7 fs for AL4, 5 fs for AL6). Right: metastable TICA modes discovered against GPU time. Dotted: modes of the reference MD.
+Kinetics
+Here, we assess the kinetics of KC-maps on AL2. We measure mean first-passage time (MFPT) between modes and the autocorrelation of mode occupancy. As shown in Fig. 4, KC-maps closely matches MD for MFPT between α\alpha, β\beta, and ppII, as well as their autocorrelation curves for these modes.
+We observe the largest errors when involving αL\alpha_{L}: KC-maps overestimates MFPT into this mode, and its autocorrelation decays faster at long lags. We believe these errors to stem from the limited support for that mode in the training data. Namely, αL\alpha_{L} accounts for only 0.7%0.7\% of training configurations, compared with 2.2%2.2\% in the reference MD. We define the kinetic metrics in Section D.4 and provide additional results on transition probabilities in Fig. A6.
+Figure 4: AL2 kinetics. (a) The four metastable modes (α\alpha, β\beta, ppII, αL\alpha_{L}) on the reference MD Ramachandran plot, with their populations. (b) Mean first-passage time between modes. (c) Autocorrelation C⁡(t)C(t) of mode occupancy. MD: 16 chains of 2 μ\mus each; KC-maps: 16 chains at τ=30\tau=30 fs run for one GPU-hour on L40S. Both metrics are measured on trajectories with frames saved every 1 ps.
+
+## [H2] 5 Related Work
+Boltzmann generators (Noé et al., 2019; Klein and Noé, 2024; Tan et al., 2025; Tan et al., 2026) directly sample uncorrelated equilibrium configurations without integrating MCMC. However, equilibrium distributions alone do not capture dynamical properties such as relaxation times and transition rates (Dixit and Dill, 2014), motivating surrogates that model time-coarsened MD transitions.
+Hamiltonian Flow Maps (Ripken et al., 2026) learn deterministic updates from Hamiltonian equations using uncorrelated states and forces, and apply a separate thermostat update during simulation as done in the OBABO scheme (Bussi and Parrinello, 2007). Similarly, we leverage local physical information, but learn the stochastic transition kernel of Langevin dynamics.
+Consistency models (Song et al., 2023; Lu and Song, 2025) and Flow Map methods (Boffi et al., 2024; Geng et al., 2025; Boffi et al., 2025) learn finite-time maps of generative ODEs. Stochastic Flow Maps (SFMs) (Potaptchik et al., 2026; Holderrieth et al., 2026) extend this framework to conditional distributions, while subsequent works learn pathwise SDE solution maps conditioned on Brownian motion (McCallum et al., 2026; Pan et al., 2026). Our method falls within the SFM framework, directly parameterizing the transition kernel and enforcing its composition through the Kolmogorov–Chapman equation.
+Lastly, similar works like Neural Stochastic Flows (NSF) (Kiyohara et al., 2025) also parameterize the SDE transition kernel with a conditional normalizing flows. However, their objective combines likelihood on observed transition pairs with a variational upper bound on bidirectional KL regularization evaluated through a learned bridge model.
+KC-maps learns from unpaired states and the known SDE drift and diffusion. Unlike NSF, our parameterization preserves the prescribed infinitesimal dynamics, while the consistency objective uses transitions generated by composing the model itself. This allows us to learn finite-time transition distributions without observed future states.
+
+## [H2] 6 Conclusion
+Our work introduces KC-maps, a trajectory-free approach to learning transition kernels of SDEs. Our method combines a parameterization that preserves the infinitesimal dynamics with a training objective based on the Kolmogorov–Chapman consistency, using uncorrelated initial states and the known drift and diffusion. On molecular systems, we learn transitions of up to 100​fs100\,\mathrm{fs} and demonstrate improved equilibrium sampling efficiency compared with classical molecular dynamics, combining higher simulation throughput with broader conformational coverage at matched GPU-hour budgets.
+A limitation of our method is its dependence on training-data coverage. In particular, the method’s kinetics suffers in performance in modes that are sparsely represented in the training set. Also, our method is trained separately for each molecular system and does not currently support transfer to unseen systems. Future work could address these limitations by amortizing across molecular systems, scaling to larger systems, and learning longer time horizons more accurately. We believe training an amortized model across systems may help improve performance in sparsely covered modes through shared structural and dynamical information across systems. Finally, our Lennard-Jones results motivate learning a map by leveraging higher-temperature data of molecular systems, without requiring equilibrium samples at the target temperature.
+
+## [H3] Acknowledgments
+M.H. acknowledges the support of the Natural Sciences and Engineering Research Council of Canada (NSERC), [funding reference number RGPIN-2026-05517]. M.S. was supported by the IVADO 2025 Postdoctoral Research Funding Program. This project was undertaken thanks to funding from IVADO and the Canada First Research Excellence Fund.
+
+## [H3] Reproducibility statement
+We provide code at https://github.com/majhas/kc-maps. We also fully detail the training implementation and evaluation setup with details on hyperparameters in Appendix C. Proofs of theoretical results are in Appendix A and derivations in Appendix B.
+
+## [H2] References
+Akhound-Sadegh et al. (2025)
+T. Akhound-Sadegh, J. Lee, A. J. Bose, V. D. Bortoli, A. Doucet, M. M. Bronstein, D. Beaini, S. Ravanbakhsh, K. Neklyudov, and A. Tong
+Progressive inference-time annealing of diffusion models for sampling from boltzmann densities.
+External Links: 2506.16471,
+Link
+Cited by: §D.1,
+§D.1,
+§4.2,
+Table 2.
+Akhound-Sadegh et al. (2024)
+T. Akhound-Sadegh, J. Rector-Brooks, A. J. Bose, S. Mittal, P. Lemos, C. Liu, M. Sendera, S. Ravanbakhsh, G. Gidel, Y. Bengio, N. Malkin, and A. Tong
+Iterated Denoising Energy Matching for Sampling from Boltzmann Densities.
+Note: arXiv:2402.06121 [cs, stat]
+External Links: Link,
+Document
+Cited by: §D.1.
+Albergo and Vanden-Eijnden (2023)
+M. S. Albergo and E. Vanden-Eijnden
+Building Normalizing Flows with Stochastic Interpolants.
+arXiv.
+Note: arXiv:2209.15571 [cs]
+External Links: Link,
+Document
+Cited by: §1.
+Bigi et al. (2026)
+F. Bigi, S. Chong, A. Kristiadi, and M. Ceriotti
+FlashMD: long-stride, universal prediction of molecular dynamics.
+External Links: 2505.19350,
+Link
+Cited by: §1.
+Boffi et al. (2024)
+N. M. Boffi, M. S. Albergo, and E. Vanden-Eijnden
+Flow Map Matching.
+Note: arXiv:2406.07507 [cs, math]
+External Links: Link,
+Document
+Cited by: §5.
+Boffi et al. (2025)
+N. M. Boffi, M. S. Albergo, and E. Vanden-Eijnden
+How to build a consistency model: Learning flow maps via self-distillation.
+arXiv.
+Note: arXiv:2505.18825 [cs]
+External Links: Link,
+Document
+Cited by: §1,
+§3.1,
+§3,
+§5.
+Bradbury et al. (2018)
+JAX: composable transformations of Python+NumPy programs
+External Links: Link
+Cited by: §D.2.
+Bussi et al. (2007)
+G. Bussi, D. Donadio, and M. Parrinello
+Canonical sampling through velocity rescaling.
+The Journal of Chemical Physics 126 (1), pp. 014101.
+Cited by: §C.3.
+Bussi and Parrinello (2007)
+G. Bussi and M. Parrinello
+Accurate sampling using langevin dynamics.
+Physical Review E 75 (5), pp. 056707.
+External Links: Document
+Cited by: §5.
+Dixit and Dill (2014)
+P. D. Dixit and K. A. Dill
+Inferring microscopic kinetic rates from stationary state distributions.
+Journal of Chemical Theory and Computation 10 (8), pp. 3002–3005.
+External Links: Document
+Cited by: §5.
+Eastman et al. (2017)
+P. Eastman, J. Swails, J. D. Chodera, R. T. McGibbon, Y. Zhao, K. A. Beauchamp, L. Wang, A. C. Simmonett, M. P. Harrigan, C. D. Stern, et al.
+OpenMM 7: rapid development of high performance algorithms for molecular dynamics.
+PLoS Computational Biology 13 (7), pp. e1005659.
+Cited by: §D.2,
+§D.4.
+Feller (1937)
+W. Feller
+Zur theorie der stochastischen prozesse: existenz-und eindeutigkeitssätze.
+Mathematische Annalen 113 (1), pp. 113–160.
+Cited by: §3.
+Geng et al. (2025)
+Z. Geng, M. Deng, X. Bai, J. Z. Kolter, and K. He
+Mean Flows for One-step Generative Modeling.
+arXiv.
+Note: arXiv:2505.13447 [cs]
+External Links: Link,
+Document
+Cited by: §1,
+§3.1,
+§4.3,
+§5.
+Grossfield et al. (2018)
+A. Grossfield, P. N. Patrone, D. R. Roe, A. J. Schultz, D. W. Siderius, and D. M. Zuckerman
+Best practices for quantification of uncertainty and sampling quality in molecular simulations [article v1.0].
+Living Journal of Computational Molecular Science 1 (1), pp. 5067.
+External Links: Document
+Cited by: §E.5.
+Hastings (1970)
+W. K. Hastings
+Monte Carlo sampling methods using Markov chains and their applications.
+Biometrika 57 (1), pp. 97–109.
+External Links: Document,
+Link
+Cited by: §D.4,
+§4.2.
+Ho et al. (2020)
+J. Ho, A. Jain, and P. Abbeel
+Denoising Diffusion Probabilistic Models.
+arXiv.
+Note: arXiv:2006.11239 [cs, stat]
+External Links: Link,
+Document
+Cited by: §1.
+Hoffman and Gelman (2014)
+M. D. Hoffman and A. Gelman
+The no-U-turn sampler: adaptively setting path lengths in Hamiltonian Monte Carlo.
+Journal of Machine Learning Research 15 (1), pp. 1593–1623.
+Cited by: §D.1.
+Hoffmann et al. (2022)
+M. Hoffmann, M. K. Scherer, T. Hempel, A. Mardt, B. de Silva, B. E. Husic, S. Klus, H. Wu, J. N. Kutz, S. Brunton, and F. Noé
+Deeptime: a Python library for machine learning dynamical models from time series data.
+Machine Learning: Science and Technology 3 (1), pp. 015009.
+Cited by: §D.4.
+Holderrieth et al. (2026)
+P. Holderrieth, D. Chen, L. Eyring, I. Shah, G. Anantharaman, Y. He, Z. Akata, T. Jaakkola, N. M. Boffi, and M. Simchowitz
+Diamond Maps: Efficient Reward Alignment via Stochastic Flow Maps.
+arXiv.
+Note: arXiv:2602.05993 [cs]
+version: 2
+External Links: Link,
+Document
+Cited by: §5.
+Hollingsworth and Dror (2018)
+S. A. Hollingsworth and R. O. Dror
+Molecular Dynamics Simulation for All.
+Neuron 99 (6), pp. 1129–1143.
+Note: PMID: 30236283; PMCID: PMC6209097
+External Links: Document,
+Link
+Cited by: §1.
+Hukushima and Nemoto (1996)
+K. Hukushima and K. Nemoto
+Exchange monte carlo method and application to spin glass simulations.
+Journal of the Physical Society of Japan 65 (6), pp. 1604–1608.
+External Links: ISSN 1347-4073,
+Link,
+Document
+Cited by: §1.
+Jumper et al. (2021)
+J. Jumper, R. Evans, A. Pritzel, T. Green, M. Figurnov, O. Ronneberger, K. Tunyasuvunakool, R. Bates, A. Žídek, A. Potapenko, A. Bridgland, C. Meyer, S. A. A. Kohl, A. J. Ballard, A. Cowie, B. Romera-Paredes, S. Nikolov, R. Jain, J. Adler, T. Back, S. Petersen, D. Reiman, E. Clancy, M. Zielinski, M. Steinegger, M. Pacholska, T. Berghammer, S. Bodenstein, D. Silver, O. Vinyals, A. W. Senior, K. Kavukcuoglu, P. Kohli, and D. Hassabis
+Highly accurate protein structure prediction with AlphaFold.
+Nature (en).
+External Links: ISSN 0028-0836, 1476-4687,
+Link,
+Document
+Cited by: §3.3.
+Kaba et al. (2023)
+S. Kaba, A. K. Mondal, Y. Zhang, Y. Bengio, and S. Ravanbakhsh
+Equivariance with learned canonicalization functions.
+External Links: 2211.06489,
+Link
+Cited by: §3.3.
+Karlin and Taylor (1981)
+S. Karlin and H. Taylor
+A second course in stochastic processes.
+Elsevier.
+Cited by: §A.1.
+Kiyohara et al. (2025)
+N. Kiyohara, E. Johns, and Y. Li
+Neural stochastic flows: solver-free modelling and inference for sde solutions.
+External Links: 2510.25769,
+Link
+Cited by: §5.
+Klein et al. (2023a)
+L. Klein, A. Y. K. Foong, T. E. Fjelde, B. Mlodozeniec, M. Brockschmidt, S. Nowozin, F. Noé, and R. Tomioka
+Timewarp: Transferable Acceleration of Molecular Dynamics by Learning Time-Coarsened Dynamics.
+arXiv.
+Note: arXiv:2302.01170 [cond-mat, physics:physics, stat]
+External Links: Link,
+Document
+Cited by: §1,
+§3.3.
+Klein et al. (2023b)
+L. Klein, A. Krämer, and F. Noé
+Equivariant flow matching.
+Note: arXiv:2306.15030 [physics, stat]
+External Links: Link,
+Document
+Cited by: §D.4.
+Klein and Noé (2024)
+L. Klein and F. Noé
+Transferable Boltzmann Generators.
+Note: arXiv:2406.14426 [physics, stat]
+External Links: Link,
+Document
+Cited by: §5.
+Kloeden and Platen (1992)
+P. E. Kloeden and E. Platen
+Numerical solution of stochastic differential equations.
+External Links: Link
+Cited by: §1.
+Köhler et al. (2020)
+J. Köhler, L. Klein, and F. Noé
+Equivariant flows: exact likelihood generative learning for symmetric densities.
+In International Conference on Machine Learning,
+pp. 5361–5370.
+Cited by: §D.1.
+Köhler et al. (2021)
+J. Köhler, A. Krämer, and F. Noé
+Smooth normalizing flows.
+In Advances in Neural Information Processing Systems,
+Vol. 34.
+Cited by: §D.2,
+§D.4.
+Kolmogoroff (1931)
+A. Kolmogoroff
+Über die analytischen methoden in der wahrscheinlichkeitsrechnung.
+Mathematische Annalen 104 (1), pp. 415–458.
+Cited by: §3.
+Leimkuhler and Matthews (2013)
+B. Leimkuhler and C. Matthews
+Robust and efficient configurational molecular sampling via langevin dynamics.
+The Journal of chemical physics 138 (17).
+Cited by: §D.4,
+§1,
+§4.3.
+Leimkuhler and Matthews (2015)
+B. Leimkuhler and C. Matthews
+Molecular Dynamics: with Deterministic and Stochastic Numerical Methods.
+Interdisciplinary Applied Mathematics, Vol. 39, Springer International Publishing.
+External Links: Document,
+Link,
+ISBN 978-3-319-16375-8
+Cited by: §1.
+Lindorff-Larsen et al. (2010)
+K. Lindorff-Larsen, S. Piana, K. Palmo, P. Maragakis, J. L. Klepeis, R. O. Dror, and D. E. Shaw
+Improved side-chain torsion potentials for the Amber ff99SB protein force field.
+Proteins: Structure, Function, and Bioinformatics 78 (8), pp. 1950–1958.
+Cited by: §D.2.
+Lipman et al. (2023)
+Y. Lipman, R. T. Q. Chen, H. Ben-Hamu, M. Nickel, and M. Le
+Flow Matching for Generative Modeling.
+arXiv.
+Note: arXiv:2210.02747 [cs, stat]
+External Links: Link,
+Document
+Cited by: §B.2,
+§1.
+Loshchilov and Hutter (2019)
+I. Loshchilov and F. Hutter
+Decoupled weight decay regularization.
+In International Conference on Learning Representations,
+Cited by: §D.3.
+Lu and Song (2025)
+C. Lu and Y. Song
+Simplifying, stabilizing and scaling continuous-time consistency models.
+External Links: 2410.11081,
+Link
+Cited by: §5.
+Maier et al. (2015)
+J. A. Maier, C. Martinez, K. Kasavajhala, L. Wickstrom, K. E. Hauser, and C. Simmerling
+Ff14SB: improving the accuracy of protein side chain and backbone parameters from ff99SB.
+Journal of Chemical Theory and Computation 11 (8), pp. 3696–3713.
+Cited by: §D.2.
+McCallum et al. (2026)
+S. McCallum, Z. W. Blasingame, T. Herschell, N. Rindtorff, A. Tong, and J. Foster
+Strong stochastic flow maps.
+External Links: 2606.01086,
+Link
+Cited by: §5.
+Moral and Doucet (2002)
+P. D. Moral and A. Doucet
+Sequential monte carlo samplers.
+arXiv.
+Note: arXiv:cond-mat/0212648
+External Links: Link,
+Document
+Cited by: §1.
+Noé et al. (2019)
+F. Noé, S. Olsson, J. Köhler, and H. Wu
+Boltzmann Generators – Sampling Equilibrium States of Many-Body Systems with Deep Learning.
+arXiv.
+Note: arXiv:1812.01729 [stat]
+External Links: Link,
+Document
+Cited by: §5.
+Onufriev et al. (2004)
+A. Onufriev, D. Bashford, and D. A. Case
+Exploring protein native states and large-scale conformational changes with a modified generalized Born model.
+Proteins: Structure, Function, and Bioinformatics 55 (2), pp. 383–394.
+Cited by: §D.2.
+Pan et al. (2026)
+Z. Pan, P. Potaptchik, W. Yao, M. S. Albergo, and J. Pidstrigach
+Itô maps for any-step sdes.
+External Links: 2606.11156,
+Link
+Cited by: §5.
+Peebles and Xie (2023)
+W. Peebles and S. Xie
+Scalable diffusion models with transformers.
+In Proceedings of the IEEE/CVF International Conference on Computer Vision (ICCV),
+pp. 4195–4205.
+Cited by: §C.1.
+Pérez-Hernández et al. (2013)
+G. Pérez-Hernández, F. Paul, T. Giorgino, G. De Fabritiis, and F. Noé
+Identification of slow molecular order parameters for Markov model construction.
+The Journal of Chemical Physics 139 (1), pp. 015102.
+Cited by: §D.4.
+Potaptchik et al. (2025)
+P. Potaptchik, C. Lee, and M. S. Albergo
+Tilt matching for scalable sampling and fine-tuning.
+External Links: 2512.21829,
+Link
+Cited by: §D.4,
+§4.2,
+§4.2,
+Table 2,
+Table 2.
+Potaptchik et al. (2026)
+P. Potaptchik, A. Saravanan, A. Mammadov, A. Prat, M. S. Albergo, and Y. W. Teh
+Meta Flow Maps enable scalable reward alignment.
+arXiv.
+Note: arXiv:2601.14430 [stat]
+External Links: Link,
+Document
+Cited by: §5.
+Ripken et al. (2026)
+W. Ripken, M. Plainer, G. Lied, T. Frank, O. T. Unke, S. Chmiela, F. Noé, and K. Müller
+Learning hamiltonian flow maps: mean flow consistency for large-timestep molecular dynamics.
+External Links: 2601.22123,
+Link
+Cited by: §C.1,
+§C.2,
+§C.3,
+§C.3,
+2nd item,
+§D.2,
+§D.3,
+§1,
+§3.3,
+§4.1,
+§4.3,
+§5.
+Roberts and Tweedie (1996)
+G. O. Roberts and R. L. Tweedie
+Exponential convergence of Langevin distributions and their discrete approximations.
+Bernoulli 2 (4), pp. 341–363.
+Cited by: §4.2.
+Schreiner et al. (2023)
+M. Schreiner, O. Winther, and S. Olsson
+Implicit Transfer Operator Learning: Multiple Time-Resolution Surrogates for Molecular Dynamics.
+arXiv.
+Note: arXiv:2305.18046 [physics, stat]
+External Links: Link
+Cited by: §1.
+Song et al. (2023)
+Y. Song, P. Dhariwal, M. Chen, and I. Sutskever
+Consistency Models.
+arXiv.
+Note: arXiv:2303.01469 [cs]
+External Links: Link,
+Document
+Cited by: §1,
+§5.
+Song et al. (2021)
+Y. Song, J. Sohl-Dickstein, D. P. Kingma, A. Kumar, S. Ermon, and B. Poole
+Score-Based Generative Modeling through Stochastic Differential Equations.
+arXiv.
+Note: arXiv:2011.13456 [cs]
+External Links: Link,
+Document
+Cited by: §1.
+Stroock and Varadhan (1979)
+D. W. Stroock and S. Varadhan
+Multidimensional diffusion processes.
+External Links: Link
+Cited by: §A.1,
+§A.1,
+§3,
+§3.
+Tan et al. (2025)
+C. B. Tan, A. J. Bose, C. Lin, L. Klein, M. M. Bronstein, and A. Tong
+Scalable Equilibrium Sampling with Sequential Boltzmann Generators.
+arXiv.
+Note: arXiv:2502.18462 [cs]
+External Links: Link,
+Document
+Cited by: §D.2,
+§D.4,
+§E.1,
+§4.3,
+§5.
+Tan et al. (2026)
+C. B. Tan, M. Hassan, L. Klein, S. Syed, D. Beaini, M. M. Bronstein, A. Tong, and K. Neklyudov
+Amortized sampling with transferable normalizing flows.
+External Links: 2508.18175,
+Link
+Cited by: §D.4,
+§4.3,
+§5.
+Tucker et al. (2019)
+G. Tucker, D. Lawson, S. Gu, and C. J. Maddison
+Doubly reparameterized gradient estimators for Monte Carlo objectives.
+In International Conference on Learning Representations,
+Cited by: §3.3.
+Vaswani et al. (2023)
+A. Vaswani, N. Shazeer, N. Parmar, J. Uszkoreit, L. Jones, A. N. Gomez, L. Kaiser, and I. Polosukhin
+Attention Is All You Need.
+arXiv.
+Note: arXiv:1706.03762 [cs]
+External Links: Link,
+Document
+Cited by: §C.1.
+Woo et al. (2026)
+D. Woo, M. Skreta, S. Park, K. Neklyudov, and S. Ahn
+Riemannian meanflow.
+arXiv preprint arXiv:2602.07744.
+Cited by: §3,
+§4.3.
+Kolmogorov-Chapman Maps: Trajectory-Free Learning for Simulating Molecular Dynamics
+(Supplementary Material)
+
+## [H2] Appendix A Proofs
+
+## [H3] A.1 Identification of the transition kernel
+Here we show the proof of a classical result for the identification of the kernel (Stroock and Varadhan, 1979).
+Proof of Proposition 1.
+Fix s<ts<t and an initial state xx.
+Let τ=t−s\tau=t-s, set tj=s+j​τ/nt_{j}=s+j\tau/n, and define the Markov chain
+Xs(n)\displaystyle X^{(n)}_{s}
+=x,\displaystyle=x,
+Xtj+1(n)|Xtj(n)\displaystyle X^{(n)}_{t_{j+1}}\mid X^{(n)}_{t_{j}}
+∼ptj,tj+1(⋅∣Xtj(n)),j=0,…,n−1.\displaystyle\sim p_{t_{j},t_{j+1}}(\cdot\mid X^{(n)}_{t_{j}}),\qquad j=0,\ldots,n-1.
+By repeated application of Kolmogorov–Chapman, Xt(n)X^{(n)}_{t} has density ps,t(⋅∣x)p_{s,t}(\cdot\mid x) for every nn.
+The boundary conditions in Eqs. 7, 8 and 9 are exactly the assumption of the diffusion approximation (Stroock and Varadhan, 1979). Its remaining hypothesis, well-posedness of the martingale problem for (v,g​g⊤)(v,gg^{\top}), follows from the assumptions on vv and gg in Proposition 1: they give a pathwise unique, non-explosive solution of Eq. 1, hence uniqueness in law, which is equivalent to well-posedness (Stroock and Varadhan, 1979). Therefore, this gives weak convergence of the linearly interpolated chains (Xr(n))r∈[s,t](X_{r}^{(n)})_{r\in[s,t]} to (Xr)r∈[s,t](X_{r})_{r\in[s,t]}, where (Xr)r∈[s,t](X_{r})_{r\in[s,t]} solves the SDE in Eq. 1 with initial state Xs=xX_{s}=x.
+Note that to apply the diffusion approximation to time-dependent systems, we can simply apply the result to (r,Xr)(r,X_{r}), treating time as part of the state. We first establish convergence within some bounded region where the boundary condition errors vanish uniformly as n→∞n\to\infty.
+Second, since the SDE has continuous trajectories defined through [s,t][s,t], the probability of leaving the bounded region tends to zero as the region extends to the full state space.
+Therefore, the localization argument gives convergence over the full interval.
+Weak convergence thus gives, for every bounded continuous ff,
+∫d​y​f​(y)​ps,t​(y∣x)\displaystyle\int dy\,f(y)\,p_{s,t}(y\mid x)
+=𝔼[f(Xt(n)CLOSE)]⟶𝔼[f(Xt)∣Xs=x].\displaystyle=\mathbb{E}\mathopen{}\mathclose{{\left[f\mathopen{}\mathclose{{\left(X^{(n)}_{t}}}\right)}}\right]\longrightarrow\mathbb{E}[f(X_{t})\mid X_{s}=x].
+The left-hand side is independent of nn, so ps,t(⋅∣x)p_{s,t}(\cdot\mid x) is the SDE’s transition density, up to equality almost everywhere. Since ss, tt, and xx were arbitrary, this identifies the entire transition kernel.
+Conversely, the SDE’s transition kernel satisfies the boundary conditions Eqs. 7, 8 and 9, and its Markov property gives Kolmogorov–Chapman consistency. For the proof, we refer the reader to a textbook (Karlin and Taylor, 1981).
+∎
+
+## [H3] A.2 Global minimizers of the KC divergence
+Proof of global minimizer.
+Here, ℒKC{\mathcal{L}}_{\mathrm{KC}} denotes the KL divergence in Eq. 11, averaged over the sampled source states and time triples.
+KL divergence is nonnegative, so ℒKC​(θ)≥0{\mathcal{L}}_{\mathrm{KC}}(\theta)\geq 0.
+The SDE’s transition kernel pp satisfies Kolmogorov–Chapman consistency and belongs to the model class.
+When qs,t​(y∣x;θ)=∫d​x′​qr,t​(y∣x′;θ)​qs,r​(x′∣x;θ)q_{s,t}(y\mid x;\theta)=\int dx^{\prime}\;q_{r,t}(y\mid x^{\prime};\theta)q_{s,r}(x^{\prime}\mid x;\theta), the parameterized kernel achieves ℒKC=0{\mathcal{L}}_{\mathrm{KC}}=0, giving minθ⁡ℒKC​(θ)=0\min_{\theta}{\mathcal{L}}_{\mathrm{KC}}(\theta)=0.
+Now suppose ℒKC​(θ)=0{\mathcal{L}}_{\mathrm{KC}}(\theta)=0.
+The nonnegative KL integrand in Eq. 11 must vanish almost everywhere under the joint sampling distribution.
+Continuity and full support imply that it vanishes for every initial state and time triple s<r<ts<r<t.
+Since the target and learned transition kernels match, zero KL divergence gives
+qs,t​(y∣x;θ)\displaystyle q_{s,t}(y\mid x;\theta)
+=∫d​x′​qr,t​(y∣x′;θ)​qs,r​(x′∣x;θ)\displaystyle=\int dx^{\prime}\,q_{r,t}(y\mid x^{\prime};\theta)q_{s,r}(x^{\prime}\mid x;\theta)
+(21)
+for every xx and s<r<ts<r<t, with equality almost everywhere in yy.
+Thus, the learned kernel satisfies Kolmogorov–Chapman consistency.
+By assumption, it also satisfies the boundary conditions with limits locally uniform in (s,x)(s,x).
+Applying Proposition 1 yields
+qs,t(⋅∣x;θ)\displaystyle q_{s,t}(\cdot\mid x;\theta)
+=ps,t(⋅∣x),∀x,s<t.\displaystyle=p_{s,t}(\cdot\mid x),\qquad\forall x,\;s<t.
+(22)
+∎
+
+## [H3] A.3 Proof of Proposition 2
+We use the following notation:
+•
+u≔τ​g​zu\coloneqq\sqrt{\tau}\,gz with z∼𝒩⁡(0,I)z\sim\mathcal{N}(0,I);
+•
+κn​(τ)≔(ω​τ)n1+(ω​τ)n\kappa_{n}(\tau)\coloneqq\frac{(\omega\tau)^{n}}{1+(\omega\tau)^{n}};
+•
+a¯:=max⁡supk⁡‖ak‖∞\bar{a}:=\max_{k}\sup\|a_{k}\|_{\infty} and b¯:=max⁡supk⁡‖bk‖\bar{b}:=\max_{k}\sup\|b_{k}\| denote the uniform bounds on the conditioners (over x1(k)x_{1}^{(k)} and xx);
+•
+CC denote constants depending only on KK, ω\omega, a¯\bar{a}, b¯\bar{b}.
+Lemma 1 (Gated layers are small perturbations of the identity).
+For all τ∈(0,1]\tau\in(0,1] and all uu,
+OPEN‖Ψ⁡(u)−u‖≤C⁡(τna​‖u‖+τnbCLOSE).\displaystyle\|\Psi(u)-u\|\leq C\mathopen{}\mathclose{{\left(\tau^{n_{a}}\|u\|+\tau^{n_{b}}}}\right)\,.
+(23)
+Proof.
+Consider one layer Eq. 17 with input x=(x1,x2)x=(x_{1},x_{2})
+‖Ψk​(x)−x‖=‖x2⊙(eκna​(τ)​ak−1)+κnb​(τ)​bk‖≤‖x2‖​κna​(τ)​a¯​ea¯+κnb​(τ)​b¯,\displaystyle\|\Psi_{k}(x)-x\|=\big\|x_{2}\odot\big(e^{\kappa_{n_{a}}(\tau)a_{k}}-1\big)+\kappa_{n_{b}}(\tau)\,b_{k}\big\|\leq\|x_{2}\|\,\kappa_{n_{a}}(\tau)\,\bar{a}e^{\bar{a}}+\kappa_{n_{b}}(\tau)\bar{b}\,,
+(24)
+where we use |ec−1|≤|c|​e|c||e^{c}-1|\leq|c|e^{|c|}. Then we have
+‖Ψk​(x)−x‖≤‖x2‖​κna​(τ)​a¯​ea¯+κnb​(τ)​b¯≤‖x‖​(ω​τ)na​a¯​ea¯+(ω​τ)nb​b¯\displaystyle\|\Psi_{k}(x)-x\|\leq\|x_{2}\|\,\kappa_{n_{a}}(\tau)\,\bar{a}e^{\bar{a}}+\kappa_{n_{b}}(\tau)\bar{b}\leq\|x\|\,(\omega\tau)^{n_{a}}\,\bar{a}e^{\bar{a}}+(\omega\tau)^{n_{b}}\bar{b}
+(25)
+For x(0)=ux^{(0)}=u and x(k)=Ψk​(x(k−1))x^{(k)}=\Psi_{k}(x^{(k-1)}), we have
+‖x(k)‖=\displaystyle\mathopen{}\mathclose{{\left\lVert x^{(k)}}}\right\rVert=~
+‖Ψk(x(k−1))−x(k−1)+x(k−1)‖≤‖Ψk(x(k−1))−x(k−1)‖+‖x(k−1)‖\displaystyle\mathopen{}\mathclose{{\left\lVert\Psi_{k}(x^{(k-1)})-x^{(k-1)}+x^{(k-1)}}}\right\rVert\leq\mathopen{}\mathclose{{\left\lVert\Psi_{k}(x^{(k-1)})-x^{(k-1)}}}\right\rVert+\mathopen{}\mathclose{{\left\lVert x^{(k-1)}}}\right\rVert
+(26)
+≤\displaystyle\leq~
+‖x(k−1)‖((ω​τ)na​a¯​ea¯+1CLOSE)+(ωτ)nbb¯.\displaystyle\mathopen{}\mathclose{{\left\lVert x^{(k-1)}}}\right\rVert\mathopen{}\mathclose{{\left((\omega\tau)^{n_{a}}\,\bar{a}e^{\bar{a}}+1}}\right)+(\omega\tau)^{n_{b}}\bar{b}\,.
+(27)
+So the norm is multiplied by OPEN((ω​τ)na​a¯​ea¯+1CLOSE)\mathopen{}\mathclose{{\left((\omega\tau)^{n_{a}}\,\bar{a}e^{\bar{a}}+1}}\right) and added to (ω​τ)nb​b¯(\omega\tau)^{n_{b}}\bar{b}. Thus, we have
+‖x(k)‖≤\displaystyle\mathopen{}\mathclose{{\left\lVert x^{(k)}}}\right\rVert\leq~
+((ω​τ)na​a¯​ea¯+1CLOSE)k[‖x(0)‖+k(ωτ)nbb¯]\displaystyle\mathopen{}\mathclose{{\left((\omega\tau)^{n_{a}}\,\bar{a}e^{\bar{a}}+1}}\right)^{k}\mathopen{}\mathclose{{\left[\mathopen{}\mathclose{{\left\lVert x^{(0)}}}\right\rVert+k(\omega\tau)^{n_{b}}\bar{b}}}\right]
+(28)
+≤\displaystyle\leq~
+((ω​τ)na​a¯​ea¯+1CLOSE)K[‖x(0)‖+K(ωτ)nbb¯]\displaystyle\mathopen{}\mathclose{{\left((\omega\tau)^{n_{a}}\,\bar{a}e^{\bar{a}}+1}}\right)^{K}\mathopen{}\mathclose{{\left[\mathopen{}\mathclose{{\left\lVert x^{(0)}}}\right\rVert+K(\omega\tau)^{n_{b}}\bar{b}}}\right]
+(29)
+Therefore
+‖Ψ⁡(u)−u‖≤\displaystyle\|\Psi(u)-u\|\leq~
+∑k=1K‖Ψk​(x(k−1))−x(k−1)‖≤∑k=1K(‖x(k−1)‖​(ω​τ)na​a¯​ea¯+(ω​τ)nb​b¯)\displaystyle\sum_{k=1}^{K}\big\|\Psi_{k}(x^{(k-1)})-x^{(k-1)}\big\|\leq\sum_{k=1}^{K}\big(\|x^{(k-1)}\|\,(\omega\tau)^{n_{a}}\,\bar{a}e^{\bar{a}}+(\omega\tau)^{n_{b}}\bar{b}\big)
+(30)
+≤\displaystyle\leq~
+K(((ω​τ)na​a¯​ea¯+1CLOSE)K[‖u‖+K(ωτ)nbb¯](ωτ)naa¯ea¯+K(ωτ)nbb¯)\displaystyle K\big(\mathopen{}\mathclose{{\left((\omega\tau)^{n_{a}}\,\bar{a}e^{\bar{a}}+1}}\right)^{K}\mathopen{}\mathclose{{\left[\mathopen{}\mathclose{{\left\lVert u}}\right\rVert+K(\omega\tau)^{n_{b}}\bar{b}}}\right]\,(\omega\tau)^{n_{a}}\,\bar{a}e^{\bar{a}}+K(\omega\tau)^{n_{b}}\bar{b}\big)
+(31)
+≤\displaystyle\leq~
+Ka¯ea¯ωna(ωna​a¯​ea¯+1CLOSE)K[τna‖u‖+K(ωτ)nbb¯]+K2(ωτ)nbb¯\displaystyle K\,\bar{a}e^{\bar{a}}\omega^{n_{a}}\mathopen{}\mathclose{{\left(\omega^{n_{a}}\,\bar{a}e^{\bar{a}}+1}}\right)^{K}\mathopen{}\mathclose{{\left[\tau^{n_{a}}\mathopen{}\mathclose{{\left\lVert u}}\right\rVert+K(\omega\tau)^{n_{b}}\bar{b}}}\right]+K^{2}(\omega\tau)^{n_{b}}\bar{b}
+(32)
+≤\displaystyle\leq~
+C[τna‖u‖+τnb],\displaystyle C\mathopen{}\mathclose{{\left[\tau^{n_{a}}\mathopen{}\mathclose{{\left\lVert u}}\right\rVert+\tau^{n_{b}}}}\right]\,,
+(33)
+for some constant CC.
+∎
+Proof of Proposition 2.
+From our parameterization Eq. 15 we have
+y−x=τ​v​(x)+u+Ψ⁡(u)−u.\displaystyle y-x=\tau v(x)+u+\Psi(u)-u\,.
+(34)
+From Lemma 1, we have
+‖Ψ(u)−u‖≤C(τna‖u‖+τnb),\displaystyle\mathopen{}\mathclose{{\left\lVert\Psi(u)-u}}\right\rVert\leq C(\tau^{n_{a}}\mathopen{}\mathclose{{\left\lVert u}}\right\rVert+\tau^{n_{b}})\,,
+(35)
+and since uu is Gaussian, we can write 𝔼​‖u‖m=cm​τm/2\mathbb{E}\|u\|^{m}=c_{m}\,\tau^{m/2} with cmc_{m} being a constant depending only on g,mg,m and number of dimensions, so we have
+𝔼‖Ψ(u)−u‖m≤C(τm​na𝔼∥u∥m+τm​nb)=C(τm⁡(na+1/2)+τm​nb)=O(τm​β),\displaystyle\mathbb{E}\mathopen{}\mathclose{{\left\lVert\Psi(u)-u}}\right\rVert^{m}\leq C\big(\tau^{mn_{a}}\,\mathbb{E}\|u\|^{m}+\tau^{mn_{b}}\big)=C\big(\tau^{m(n_{a}+1/2)}+\tau^{mn_{b}}\big)=O(\tau^{m\beta})\,,
+(36)
+where we denote β≔min⁡{na+12,nb}\beta\coloneqq\min\{n_{a}+\tfrac{1}{2},\;n_{b}\}, and note that by the condition na>12n_{a}>\tfrac{1}{2} and nb>1n_{b}>1, we have β>1\beta>1.
+The first moment is then
+𝔼[y−x]=τv(x)+𝔼u+𝔼[Ψ(u)−u]=τv(x)+O(τβ).\displaystyle\mathbb{E}[y-x]=\tau v(x)+\mathbb{E}u+\mathbb{E}\mathopen{}\mathclose{{\left[\Psi(u)-u}}\right]=\tau v(x)+O(\tau^{\beta})\,.
+(37)
+The second moment we write down using r≔Ψ⁡(u)−ur\coloneqq\Psi(u)-u. That is
+𝔼⁡[(y−x)​(y−x)⊤]=\displaystyle\mathbb{E}[(y-x)(y-x)^{\top}]=~
+τ2​v​v⊤+τ​g​g⊤+𝔼⁡[r​r⊤]+τ⁡(v​𝔼​[u+r]⊤+𝔼⁡[u+r]​v⊤)+\displaystyle\tau^{2}vv^{\top}+\tau gg^{\top}+\mathbb{E}[rr^{\top}]+\tau\big(v\,\mathbb{E}[u+r]^{\top}+\mathbb{E}[u+r]\,v^{\top}\big)+
+(38)
++𝔼⁡[u​r⊤]+𝔼⁡[r​u⊤].\displaystyle+\mathbb{E}[ur^{\top}]+\mathbb{E}[ru^{\top}]\,.
+(39)
+Furthermore, using 𝔼​u=0\mathbb{E}u=0 and Cauchy-Schwarz, we have
+‖𝔼[ur⊤]‖≤\displaystyle\mathopen{}\mathclose{{\left\lVert\mathbb{E}[ur^{\top}]}}\right\rVert\leq~
+𝔼‖u‖2𝔼‖r‖2=O⁡(τ1/2+β)\displaystyle\sqrt{\mathbb{E}\mathopen{}\mathclose{{\left\lVert u}}\right\rVert^{2}\mathbb{E}\mathopen{}\mathclose{{\left\lVert r}}\right\rVert^{2}}=O(\tau^{1/2+\beta})
+(40)
+‖𝔼[rr⊤]‖≤\displaystyle\mathopen{}\mathclose{{\left\lVert\mathbb{E}[rr^{\top}]}}\right\rVert\leq~
+𝔼‖r‖2=O(τ2​β)\displaystyle\mathbb{E}\mathopen{}\mathclose{{\left\lVert r}}\right\rVert^{2}=O(\tau^{2\beta})
+(41)
+‖v𝔼[u+r]⊤‖=‖v𝔼r⊤‖≤\displaystyle\mathopen{}\mathclose{{\left\lVert v\,\mathbb{E}[u+r]^{\top}}}\right\rVert=\mathopen{}\mathclose{{\left\lVert v\,\mathbb{E}r^{\top}}}\right\rVert\leq~
+𝔼‖v‖2𝔼‖r‖2=O⁡(τβ).\displaystyle\sqrt{\mathbb{E}\mathopen{}\mathclose{{\left\lVert v}}\right\rVert^{2}\mathbb{E}\mathopen{}\mathclose{{\left\lVert r}}\right\rVert^{2}}=O(\tau^{\beta})\,.
+(42)
+Since β>1\beta>1, we, finally, have
+𝔼⁡[(y−x)​(y−x)⊤]=τ​g​g⊤+o⁡(τ).\displaystyle\mathbb{E}[(y-x)(y-x)^{\top}]=\tau gg^{\top}+o(\tau)\,.
+(43)
+To prove the no jump condition in Eq. 7, we can use Markov’s inequality i.e., for every ε>0\varepsilon>0,
+ℙ⁡(‖y−x‖>ε)≤𝔼​‖y−x‖4ε4≤1ε4​27​(τ4​‖v⁡(x)‖4+𝔼​‖u‖4+𝔼​‖r‖4)=O⁡(τ2),\displaystyle\mathbb{P}\big(\|y-x\|>\varepsilon\big)\leq\frac{\mathbb{E}\|y-x\|^{4}}{\varepsilon^{4}}\leq\frac{1}{\varepsilon^{4}}27\big(\tau^{4}\|v(x)\|^{4}+\mathbb{E}\|u\|^{4}+\mathbb{E}\|r\|^{4}\big)=O(\tau^{2})\,,
+(44)
+where we use (a+b+c)4≤27​(a4+b4+c4)(a+b+c)^{4}\leq 27(a^{4}+b^{4}+c^{4}). Thus, we show ℙ⁡(‖y−x‖>ε)/τ→0\mathbb{P}\big(\|y-x\|>\varepsilon\big)/\tau\to 0. Finally, we show that the truncation does not matter for the moments k∈{1,2}k\in\{1,2\}, by Cauchy–Schwarz,
+𝔼[∥y−x∥k 1{∥y−x∥>ε}]≤𝔼​‖y−x‖2​kℙ⁡(‖y−x‖>ε)=O(τk/2)O(τ)=o(τ).\displaystyle\mathbb{E}\big[\|y-x\|^{k}\,\mathbf{1}\{\|y-x\|>\varepsilon\}\big]\leq\sqrt{\mathbb{E}\|y-x\|^{2k}}\,\sqrt{\mathbb{P}(\|y-x\|>\varepsilon)}=O(\tau^{k/2})\,O(\tau)=o(\tau)\,.
+∎
+
+## [H2] Appendix B Derivations
+
+## [H3] B.1 Kolmogorov–Chapman KL loss derivation
+Fix a source state xx and times s<r<ts<r<t, and hold η\eta fixed when optimizing θ\theta.
+The two-step target density is
+qs,r,t​(y∣x;η)\displaystyle q_{s,r,t}(y\mid x;\eta)
+=∫d​x′​qr,t​(y∣x′;η)​qs,r​(x′∣x;η).\displaystyle=\int dx^{\prime}\,q_{r,t}(y\mid x^{\prime};\eta)q_{s,r}(x^{\prime}\mid x;\eta).
+(45)
+We expand the KL divergence as
+OPENDKL​(qs,r,t(⋅∣x;η)∥qs,t(⋅∣x;θ))\displaystyle D_{\mathrm{KL}}\mathopen{}\mathclose{{\left(q_{s,r,t}(\cdot\mid x;\eta)\,\middle\|\,q_{s,t}(\cdot\mid x;\theta)}}\right)
+=∫d​y​qs,r,t​(y∣x;η)​log⁡qs,r,t​(y∣x;η)qs,t​(y∣x;θ)\displaystyle\quad=\int dy\,q_{s,r,t}(y\mid x;\eta)\log\frac{q_{s,r,t}(y\mid x;\eta)}{q_{s,t}(y\mid x;\theta)}
+=−∫dyqs,r,t(y∣x;η)logqs,t(y∣x;θ)+C\displaystyle\quad=-\int dy\,q_{s,r,t}(y\mid x;\eta)\log q_{s,t}(y\mid x;\theta)+C
+=−∫dx′dyqs,r(x′∣x;η)qr,t(y∣x′;η)logqs,t(y∣x;θ)+C\displaystyle\quad=-\int dx^{\prime}\,dy\,q_{s,r}(x^{\prime}\mid x;\eta)q_{r,t}(y\mid x^{\prime};\eta)\log q_{s,t}(y\mid x;\theta)+C
+=𝔼x′∼qs,r(⋅∣x;η)y∼qr,t(⋅∣x′;η)[−logqs,t(y∣x;θ)]+C,\displaystyle\quad=\mathbb{E}_{\begin{subarray}{c}x^{\prime}\sim q_{s,r}(\cdot\mid x;\eta)\\
+y\sim q_{r,t}(\cdot\mid x^{\prime};\eta)\end{subarray}}\mathopen{}\mathclose{{\left[-\log q_{s,t}(y\mid x;\theta)}}\right]+C,
+(46)
+where
+C\displaystyle C
+=∫d​y​qs,r,t​(y∣x;η)​log⁡qs,r,t​(y∣x;η)\displaystyle=\int dy\,q_{s,r,t}(y\mid x;\eta)\log q_{s,r,t}(y\mid x;\eta)
+(47)
+is the negative entropy of the fixed target and is independent of θ\theta.
+The two objectives therefore have the same minimizers,
+OPENarg​minθ⁡DKL​(qs,r,t(⋅∣x;η)∥qs,t(⋅∣x;θ))\displaystyle\argmin_{\theta}D_{\mathrm{KL}}\mathopen{}\mathclose{{\left(q_{s,r,t}(\cdot\mid x;\eta)\,\middle\|\,q_{s,t}(\cdot\mid x;\theta)}}\right)
+=arg​minθ𝔼x′∼qs,r(⋅∣x;η)y∼qr,t(⋅∣x′;η)[−logqs,t(y∣x;θ)].\displaystyle\quad=\argmin_{\theta}\mathbb{E}_{\begin{subarray}{c}x^{\prime}\sim q_{s,r}(\cdot\mid x;\eta)\\
+y\sim q_{r,t}(\cdot\mid x^{\prime};\eta)\end{subarray}}\mathopen{}\mathclose{{\left[-\log q_{s,t}(y\mid x;\theta)}}\right].
+(48)
+Thus, we sample two-step transitions and evaluate their likelihood under the direct transition model without evaluating the composed density.
+Taking the expectation over the sampled source states and times gives Eq. 12. With η=θ⋆\eta=\theta^{\star}, θ⋆\theta^{\star} minimizes OPENK​L​(qs,r,t(⋅∣x;θ⋆)∥qs,t(⋅∣x;θ))KL\mathopen{}\mathclose{{\left(q_{s,r,t}(\cdot\mid x;\theta^{\star})\,\middle\|\,q_{s,t}(\cdot\mid x;\theta)}}\right) over θ\theta. If the minimum is zero for every xx and s<r<ts<r<t, then qs,t(⋅∣x;θ⋆)q_{s,t}(\cdot\mid x;\theta^{\star}) statisfies the Kolmogorov–Chapman equation Eq. 10.
+
+## [H3] B.2 Learning the boundary conditions
+In Section 3.2, we enforce the boundary conditions through the parameterization. Alternatively, we can retain the locality and diffusion conditions in the parameterization and learn the infinitesimal drift through a training objective.
+We consider two approaches: direct regression to the known vector field and likelihood training on short-time samples generated from the SDE’s drift and diffusion.
+We also describe a conditional regression formulation for generative modeling, where the marginal vector field is unavailable but conditional training targets can be constructed.
+Drift regression
+Instead of adding the known displacement τ​v​(x)\tau v(x) as in Eq. 15, we apply the flow as follows,
+yθ\displaystyle y_{\theta}
+=Ψ⁡(x+τ​g​z,x,θ),z∼𝒩⁡(0,I).\displaystyle=\Psi(x+\sqrt{\tau}\,gz;x,\theta),\qquad z\sim\mathcal{N}(0,I).
+(49)
+We use the coupling layers in Eq. 17 with na=nb=1n_{a}=n_{b}=1, allowing the flow to introduce a displacement proportional to τ\tau while preserving the locality and diffusion conditions.
+Assume log-scale and shift are uniformly bounded over their inputs for sufficiently small τ\tau, and jointly continuous in their inputs and τ\tau at τ=0\tau=0.
+The model’s infinitesimal drift is then
+vθ​(x)\displaystyle v_{\theta}(x)
+:=∂∂τ​𝔼z​[yθ−x]|τ=0=∂Ψ⁡(x,x,θ)∂τ|τ=0,\displaystyle:=\mathopen{}\mathclose{{\left.\frac{\partial}{\partial\tau}\mathbb{E}_{z}[y_{\theta}-x]}}\right|_{\tau=0}=\mathopen{}\mathclose{{\left.\frac{\partial\Psi(x;x,\theta)}{\partial\tau}}}\right|_{\tau=0},
+(50)
+where the derivative of Ψ\Psi holds its input and source state fixed.
+Since every coupling layer is the identity at τ=0\tau=0, differentiating their composition gives
+vθ​(x)\displaystyle v_{\theta}(x)
+=∑k=1K∂Ψk​(x,x,θ)∂τ|τ=0.\displaystyle=\sum_{k=1}^{K}\mathopen{}\mathclose{{\left.\frac{\partial\Psi_{k}(x;x,\theta)}{\partial\tau}}}\right|_{\tau=0}.
+(51)
+For na=nb=1n_{a}=n_{b}=1, both gates have derivative ω\omega at τ=0\tau=0.
+A layer that transforms the second block therefore contributes
+∂Ψk​(x,x,θ)∂τ|τ=0\displaystyle\mathopen{}\mathclose{{\left.\frac{\partial\Psi_{k}(x;x,\theta)}{\partial\tau}}}\right|_{\tau=0}
+=ω​(0x2⊙ak​(x1,x,θ)+bk​(x1,x,θ)),\displaystyle=\omega\begin{pmatrix}0\\
+x_{2}\odot a_{k}(x_{1};x,\theta)+b_{k}(x_{1};x,\theta)\end{pmatrix},
+(52)
+where x=[x1,x2]x=[x_{1},x_{2}] and the conditioners are evaluated at τ=0\tau=0.
+For layers transforming the first block, the block roles are exchanged.
+Thus, we can evaluate the infinitesimal drift directly from the scale and shift conditioners.
+Expanding the gated transformations gives 𝔼⁡[yθ−x]=τ​vθ​(x)+o⁡(τ)\mathbb{E}[y_{\theta}-x]=\tau v_{\theta}(x)+o(\tau).
+By Lemma 1 with na=nb=1n_{a}=n_{b}=1, the flow correction is at most C​τ​(‖x+τ​g​z‖+1)C\tau(\|x+\sqrt{\tau}gz\|+1), so β=1\beta=1 in Section A.3. The diffusion and locality estimates there need only β>12\beta>\tfrac{1}{2}.
+We learn this drift by minimizing
+ℒdrift​(θ)\displaystyle{\mathcal{L}}_{\mathrm{drift}}(\theta)
+=𝔼x∼π[∥vθ(x)−v(x)∥2],\displaystyle=\mathbb{E}_{x\sim\pi}\mathopen{}\mathclose{{\left[\|v_{\theta}(x)-v(x)\|^{2}}}\right],
+(53)
+where π\pi is the distribution of source states used for training.
+For generative modeling, we can sample states and vector-field targets from prescribed conditional probability paths, following conditional flow matching (Lipman et al., 2023). When the conditional targets average to the marginal vector field given the state and time, this regression objective differs from regression against the marginal field only by a constant independent of θ\theta.
+Short-time likelihood
+Alternatively, we can supervise the model using short-time Euler–Maruyama transitions.
+For a fixed small elapsed time τ>0\tau>0, we sample
+y\displaystyle y
+=x+τ​v​(x)+τ​g​z,z∼𝒩⁡(0,I).\displaystyle=x+\tau\,v(x)+\sqrt{\tau}\,gz,\qquad z\sim\mathcal{N}(0,I).
+(54)
+We maximize the likelihood of these samples under the model’s transition density at elapsed time τ\tau,
+ℒEM​(θ)\displaystyle{\mathcal{L}}_{\mathrm{EM}}(\theta)
+=𝔼x∼π,z∼𝒩⁡(0,I)[−logq0,τ(y∣x;θ)].\displaystyle=\mathbb{E}_{x\sim\pi,\,z\sim\mathcal{N}(0,I)}\mathopen{}\mathclose{{\left[-\log q_{0,\tau}(y\mid x;\theta)}}\right].
+(55)
+The target has mean displacement τ​v​(x)\tau\,v(x) and covariance τ​g​g⊤\tau\,gg^{\top}, giving the required infinitesimal moments as τ→0\tau\to 0.
+At a fixed τ\tau, this objective fits the Euler–Maruyama approximation and does not by itself guarantee the boundary conditions, which concern the limit τ→0\tau\to 0.
+
+## [H3] B.3 Gaussian reference kernel
+We derive the Gaussian reference kernels for the first- and second-order autonomous parameterizations in Eqs. 15 and 19.
+The source state xx denotes the position in the first-order case and the joint position–momentum state in the second-order case.
+By time homogeneity, we take the source time to be zero and write pτ​(y∣x)p_{\tau}(y\mid x) for the exact transition density over elapsed time τ\tau.
+Throughout these derivations, Ψ\Psi is set to the identity, so the model reduces to the Gaussian reference density qτref​(y∣x)q^{\mathrm{ref}}_{\tau}(y\mid x) with mean μ=x+m\mu=x+m and covariance Σ=L​L⊤\Sigma=LL^{\top}.
+All expectations and covariances are conditional on the source state, held fixed in time derivatives.
+We assume a smooth vector field with bounded derivatives and at most linear growth, and constant isotropic noise with scalar coefficient gg, to justify the expansions and integrations by parts below.
+
+## [H4] B.3.1 First-order Gaussian reference
+Let pτ​(y∣x)p_{\tau}(y\mid x) denote the conditional density of XτX_{\tau} given X0=xX_{0}=x, evaluated at yy.
+Conditioning on X0=xX_{0}=x, we have the SDE
+d​Xτ\displaystyle dX_{\tau}
+=v⁡(Xτ)​d​τ+g​d​Wτ,\displaystyle=v(X_{\tau})\,d\tau+g\,dW_{\tau},
+(56)
+and its corresponding Fokker–Planck equation
+∂pτ​(y∣x)∂τ\displaystyle\frac{\partial p_{\tau}(y\mid x)}{\partial\tau}
+=−⟨∇y,pτ​(y∣x)​v​(y)⟩+g22​Δy​pτ​(y∣x),\displaystyle=-\langle\nabla_{y},p_{\tau}(y\mid x)v(y)\rangle+\frac{g^{2}}{2}\Delta_{y}p_{\tau}(y\mid x),
+(57)
+with p0​(y∣x)=δ⁡(y−x)p_{0}(y\mid x)=\delta(y-x).
+To obtain a Gaussian reference with a closed-form sampler, we approximate the vector field about the source position.
+Its Taylor expansion is
+v⁡(y)\displaystyle v(y)
+=v⁡(x)+∂v⁡(x)∂x​(y−x)+O⁡(‖y−x‖2).\displaystyle=v(x)+\frac{\partial v(x)}{\partial x}(y-x)+O(\|y-x\|^{2}).
+(58)
+Retaining only the zeroth-order term gives the reference SDE
+d​yτ\displaystyle dy_{\tau}
+=v⁡(x)​d​τ+g​d​Wτ,y0=x.\displaystyle=v(x)\,d\tau+g\,dW_{\tau},\qquad y_{0}=x.
+(59)
+Its transition density satisfies
+∂qτref​(y∣x)∂τ\displaystyle\frac{\partial q^{\mathrm{ref}}_{\tau}(y\mid x)}{\partial\tau}
+=−⟨∇y,qτref​(y∣x)​v​(x)⟩+g22​Δy​qτref​(y∣x),\displaystyle=-\langle\nabla_{y},q^{\mathrm{ref}}_{\tau}(y\mid x)v(x)\rangle+\frac{g^{2}}{2}\Delta_{y}q^{\mathrm{ref}}_{\tau}(y\mid x),
+(60)
+with q0ref​(y∣x)=δ⁡(y−x)q^{\mathrm{ref}}_{0}(y\mid x)=\delta(y-x).
+The reference SDE has constant drift and diffusion, so its transition kernel is Gaussian.
+We derive its mean and covariance below.
+Mean and covariance
+Starting with the first moment, we have
+μ⁡(x,τ)\displaystyle\mu(x,\tau)
+=∫d​y​y​qτref​(y∣x).\displaystyle=\int dy\,y\,q^{\mathrm{ref}}_{\tau}(y\mid x).
+(61)
+Differentiating with respect to τ\tau and integrating by parts gives
+∂μ∂τ\displaystyle\frac{\partial\mu}{\partial\tau}
+=∫d​y​y​∂qτref​(y∣x)∂τ\displaystyle=\int dy\,y\,\frac{\partial q^{\mathrm{ref}}_{\tau}(y\mid x)}{\partial\tau}
+=−∫dyy⟨∇y,qτref(y∣x)v(x)⟩+g22∫dyyΔyqτref(y∣x)\displaystyle=-\int dy\,y\,\langle\nabla_{y},q^{\mathrm{ref}}_{\tau}(y\mid x)v(x)\rangle+\frac{g^{2}}{2}\int dy\,y\,\Delta_{y}q^{\mathrm{ref}}_{\tau}(y\mid x)
+=∫d​y​qτref​(y∣x)​v​(x)=v⁡(x).\displaystyle=\int dy\,q^{\mathrm{ref}}_{\tau}(y\mid x)v(x)=v(x).
+(62)
+Using the initial condition μ⁡(x,0)=x\mu(x,0)=x, we obtain
+μ⁡(x,τ)\displaystyle\mu(x,\tau)
+=x+τ​v​(x).\displaystyle=x+\tau v(x).
+(63)
+Similarly, differentiating the second moment and integrating by parts gives
+∂∂τ​𝔼​[y​y⊤]\displaystyle\frac{\partial}{\partial\tau}\mathbb{E}[yy^{\top}]
+=∫d​y​y​y⊤​∂qτref​(y∣x)∂τ\displaystyle=\int dy\,yy^{\top}\,\frac{\partial q^{\mathrm{ref}}_{\tau}(y\mid x)}{\partial\tau}
+=v⁡(x)​μ⊤+μ​v​(x)⊤+g2​Id.\displaystyle=v(x)\mu^{\top}+\mu v(x)^{\top}+g^{2}I_{d}.
+(64)
+Since Σ=𝔼⁡[y​y⊤]−μ​μ⊤\Sigma=\mathbb{E}[yy^{\top}]-\mu\mu^{\top}, its derivative is
+∂Σ∂τ\displaystyle\frac{\partial\Sigma}{\partial\tau}
+OPEN=∂∂τ​𝔼​[y​y⊤]−∂μ∂τ​μ⊤−μ⁡(∂μ∂τCLOSE)⊤\displaystyle=\frac{\partial}{\partial\tau}\mathbb{E}[yy^{\top}]-\frac{\partial\mu}{\partial\tau}\mu^{\top}-\mu\mathopen{}\mathclose{{\left(\frac{\partial\mu}{\partial\tau}}}\right)^{\top}
+=g2​Id.\displaystyle=g^{2}I_{d}.
+(65)
+Using the initial condition Σ⁡(0)=0\Sigma(0)=0, we obtain
+Σ⁡(τ)\displaystyle\Sigma(\tau)
+=τ​g2​Id.\displaystyle=\tau g^{2}I_{d}.
+(66)
+The reference density and sampler are
+qτref​(y∣x)\displaystyle q^{\mathrm{ref}}_{\tau}(y\mid x)
+=𝒩⁡(y∣μ⁡(x,τ),Σ⁡(τ)),\displaystyle={\mathcal{N}}\bigl(y\mid\mu(x,\tau),\Sigma(\tau)\bigr),
+(67)
+y\displaystyle y
+=x+τ​v​(x)+u,u=τ​g​z,z∼𝒩⁡(0,Id).\displaystyle=x+\tau v(x)+u,\qquad u=\sqrt{\tau}\,gz,\quad z\sim\mathcal{N}(0,I_{d}).
+(68)
+For nonzero gg, the reference covariance is positive definite whenever τ>0\tau>0.
+
+## [H4] B.3.2 Second-order Gaussian reference
+We start from the second-order Langevin dynamics
+d​Xτ\displaystyle dX_{\tau}
+=Pτ​d​τ,\displaystyle=P_{\tau}\,d\tau,
+d​Pτ\displaystyle dP_{\tau}
+=(v⁡(Xτ)−γ​Pτ)​d​τ+g​d​Wτ,\displaystyle=\bigl(v(X_{\tau})-\gamma P_{\tau}\bigr)\,d\tau+g\,dW_{\tau},
+(69)
+where γ>0\gamma>0 is the friction coefficient. For simplicity, we work in mass-weighted coordinates M1/2​XM^{1/2}X and M−1/2PM^{-1/2}P, where the dynamics have unit mass, vector field M−1/2vM^{-1/2}v and isotropic noise 2​γ​kB​T\sqrt{2\gamma k_{B}T}; the general case follows by rescaling the position and momentum rows of μ\mu and LL by M−1/2M^{-1/2} and M1/2M^{1/2}. The dynamics are conditioned on the source state x=(X,P)∈ℝ2​dx=(X,P)\in\mathbb{R}^{2d}, where X,P∈ℝdX,P\in\mathbb{R}^{d}, with X0=XX_{0}=X and P0=PP_{0}=P.
+As in the first-order case, we hold the vector field fixed at the source position, v⁡(X)v(X), while keeping the momentum damping term unchanged.
+Let y⁡(τ)=(yx​(τ),yp​(τ))y(\tau)=(y_{x}(\tau),y_{p}(\tau)) denote the reference process, which satisfies
+d​yx​(τ)\displaystyle dy_{x}(\tau)
+=yp​(τ)​d​τ,\displaystyle=y_{p}(\tau)\,d\tau,
+d​yp​(τ)\displaystyle dy_{p}(\tau)
+=(v⁡(X)−γ​yp​(τ))​d​τ+g​d​Wτ,\displaystyle=\bigl(v(X)-\gamma y_{p}(\tau)\bigr)\,d\tau+g\,dW_{\tau},
+(70)
+with y⁡(0)=xy(0)=x. Here, WτW_{\tau} is standard Brownian motion in ℝd\mathbb{R}^{d}, and gg is a scalar noise coefficient.
+Its density qτref​(y∣x)q^{\mathrm{ref}}_{\tau}(y\mid x), evaluated at y=(yx,yp)y=(y_{x},y_{p}), satisfies
+∂qτref​(y∣x)∂τ\displaystyle\frac{\partial q^{\mathrm{ref}}_{\tau}(y\mid x)}{\partial\tau}
+=−⟨∇yx,yp​qτref​(y∣x)⟩−⟨∇yp,(v⁡(X)−γ​yp)​qτref​(y∣x)⟩\displaystyle=-\langle\nabla_{y_{x}},y_{p}q^{\mathrm{ref}}_{\tau}(y\mid x)\rangle-\langle\nabla_{y_{p}},\bigl(v(X)-\gamma y_{p}\bigr)q^{\mathrm{ref}}_{\tau}(y\mid x)\rangle
++g22​Δyp​qτref​(y∣x),\displaystyle\qquad+\frac{g^{2}}{2}\Delta_{y_{p}}q^{\mathrm{ref}}_{\tau}(y\mid x),
+(71)
+with q0ref​(y∣x)=δ⁡(yx−X)​δ​(yp−P)q^{\mathrm{ref}}_{0}(y\mid x)=\delta(y_{x}-X)\delta(y_{p}-P).
+The reference dynamics are affine in the joint state and driven by Gaussian noise, so their transition kernel is Gaussian. Now, we derive its mean and covariance.
+Mean
+Starting with the first moment, we have
+μ⁡(x,τ)\displaystyle\mu(x,\tau)
+=(μx​(x,τ)μp​(x,τ))=∫d​y​y​qτref​(y∣x).\displaystyle=\begin{pmatrix}\mu_{x}(x,\tau)\\
+\mu_{p}(x,\tau)\end{pmatrix}=\int dy\,y\,q^{\mathrm{ref}}_{\tau}(y\mid x).
+(72)
+Differentiating with respect to τ\tau, substituting Eq. 71, and integrating by parts gives
+∂μ∂τ\displaystyle\frac{\partial\mu}{\partial\tau}
+=∫d​y​y​∂qτref​(y∣x)∂τ\displaystyle=\int dy\,y\,\frac{\partial q^{\mathrm{ref}}_{\tau}(y\mid x)}{\partial\tau}
+=−∫dyy⟨∇yx,ypqτref(y∣x)⟩\displaystyle=-\int dy\,y\,\langle\nabla_{y_{x}},y_{p}q^{\mathrm{ref}}_{\tau}(y\mid x)\rangle
+−∫dyy⟨∇yp,(v(X)−γyp)qτref(y∣x)⟩\displaystyle\qquad-\int dy\,y\,\langle\nabla_{y_{p}},\bigl(v(X)-\gamma y_{p}\bigr)q^{\mathrm{ref}}_{\tau}(y\mid x)\rangle
++g22∫dyyΔypqτref(y∣x)\displaystyle\qquad+\frac{g^{2}}{2}\int dy\,y\,\Delta_{y_{p}}q^{\mathrm{ref}}_{\tau}(y\mid x)
+=∫d​y​(ypv⁡(X)−γ​yp)​qτref​(y∣x)=(μpv⁡(X)−γ​μp).\displaystyle=\int dy\,\begin{pmatrix}y_{p}\\
+v(X)-\gamma y_{p}\end{pmatrix}q^{\mathrm{ref}}_{\tau}(y\mid x)=\begin{pmatrix}\mu_{p}\\
+v(X)-\gamma\mu_{p}\end{pmatrix}.
+(73)
+Thus, the position and momentum means satisfy
+d​μxd​τ\displaystyle\frac{d\mu_{x}}{d\tau}
+=μp,\displaystyle=\mu_{p},
+d​μpd​τ+γ​μp\displaystyle\frac{d\mu_{p}}{d\tau}+\gamma\mu_{p}
+=v⁡(X),\displaystyle=v(X),
+(74)
+with μx​(0)=X\mu_{x}(0)=X and μp​(0)=P\mu_{p}(0)=P. Multiplying the momentum equation by eγ​τe^{\gamma\tau} and integrating from 00 to τ\tau gives
+OPENdd​τ​(eγ​τ​μp​(τ)CLOSE)\displaystyle\frac{d}{d\tau}\mathopen{}\mathclose{{\left(e^{\gamma\tau}\mu_{p}(\tau)}}\right)
+=eγ​τ​v​(X),\displaystyle=e^{\gamma\tau}v(X),
+eγ​τ​μp​(τ)−P\displaystyle e^{\gamma\tau}\mu_{p}(\tau)-P
+=v⁡(X)​∫0τd​r​eγ​r,\displaystyle=v(X)\int_{0}^{\tau}dr\,e^{\gamma r},
+μp​(τ)\displaystyle\mu_{p}(\tau)
+=e−γ​τ​P+1−e−γ​τγ​v​(X).\displaystyle=e^{-\gamma\tau}P+\frac{1-e^{-\gamma\tau}}{\gamma}v(X).
+(75)
+For position, integrating its mean equation gives
+μx​(τ)−X\displaystyle\mu_{x}(\tau)-X
+=∫0τd​r​μp​(r)\displaystyle=\int_{0}^{\tau}dr\,\mu_{p}(r)
+=P​∫0τd​r​e−γ​r+v⁡(X)γ​∫0τd​r​(1−e−γ​r)\displaystyle=P\int_{0}^{\tau}dr\,e^{-\gamma r}+\frac{v(X)}{\gamma}\int_{0}^{\tau}dr\,(1-e^{-\gamma r})
+=1−e−γ​τγ​P+γ​τ−1+e−γ​τγ2​v​(X).\displaystyle=\frac{1-e^{-\gamma\tau}}{\gamma}P+\frac{\gamma\tau-1+e^{-\gamma\tau}}{\gamma^{2}}v(X).
+(76)
+Using the functions
+ϕ1​(τ)\displaystyle\phi_{1}(\tau)
+=1−e−γ​τγ,ϕ2​(τ)=τ−ϕ1​(τ)γ,\displaystyle=\frac{1-e^{-\gamma\tau}}{\gamma},\qquad\phi_{2}(\tau)=\frac{\tau-\phi_{1}(\tau)}{\gamma},
+(77)
+we can write the mean as μ=x+m\mu=x+m, with
+m\displaystyle m
+=(ϕ1​(τ)​P+ϕ2​(τ)​v​(X)ϕ1​(τ)​(v⁡(X)−γ​P)).\displaystyle=\begin{pmatrix}\phi_{1}(\tau)P+\phi_{2}(\tau)v(X)\\
+\phi_{1}(\tau)\bigl(v(X)-\gamma P\bigr)\end{pmatrix}.
+(78)
+Covariance
+To construct the Gaussian sampler, we need the position variance, the momentum variance,
+and their cross-covariance. We derive these from the reference process after subtracting its mean:
+X~\displaystyle\widetilde{X}
+=yx−μx,P~=yp−μp.\displaystyle=y_{x}-\mu_{x},\qquad\widetilde{P}=y_{p}-\mu_{p}.
+(79)
+Both start at zero because the source state is fixed. Subtracting the mean equations from the reference dynamics gives
+d​X~\displaystyle d\widetilde{X}
+=P~​d​τ,\displaystyle=\widetilde{P}\,d\tau,
+d​P~\displaystyle d\widetilde{P}
+=−γ​P~​d​τ+g​d​Wτ,\displaystyle=-\gamma\widetilde{P}\,d\tau+g\,dW_{\tau},
+(80)
+where we note that the vector field cancels.
+For each coordinate j=1,…,dj=1,\ldots,d, define
+Sx​x\displaystyle S_{xx}
+=𝔼⁡[X~j2],Sx​p=𝔼⁡[X~j​P~j],Sp​p=𝔼⁡[P~j2].\displaystyle=\mathbb{E}[\widetilde{X}_{j}^{2}],\qquad S_{xp}=\mathbb{E}[\widetilde{X}_{j}\,\widetilde{P}_{j}],\qquad S_{pp}=\mathbb{E}[\widetilde{P}_{j}^{2}].
+(81)
+These quantities do not depend on jj and are initially zero. We write Wτ,jW_{\tau,j} for the jjth component of the Brownian motion.
+Starting with Sp​pS_{pp}, the product rule gives
+d⁡(P~j2)\displaystyle d(\widetilde{P}_{j}^{2})
+=2​P~j​d​P~j+(d​P~j)2.\displaystyle=2\widetilde{P}_{j}\,d\widetilde{P}_{j}+(d\widetilde{P}_{j})^{2}.
+(82)
+Using the Itô identities (d​Wτ,j)2=d​τ(dW_{\tau,j})^{2}=d\tau and d​τ​d​Wτ,j=(d​τ)2=0d\tau\,dW_{\tau,j}=(d\tau)^{2}=0, we obtain
+d⁡(P~j2)\displaystyle d(\widetilde{P}_{j}^{2})
+=−2​γ​P~j2​d​τ+2​g​P~j​d​Wτ,j+g2​d​τ.\displaystyle=-2\gamma\widetilde{P}_{j}^{2}\,d\tau+2g\widetilde{P}_{j}\,dW_{\tau,j}+g^{2}\,d\tau.
+(83)
+The stochastic integral has zero expectation, so
+d​Sp​pd​τ+2​γ​Sp​p\displaystyle\frac{dS_{pp}}{d\tau}+2\gamma S_{pp}
+=g2.\displaystyle=g^{2}.
+(84)
+Multiplying by e2​γ​τe^{2\gamma\tau}, integrating, and using Sp​p​(0)=0S_{pp}(0)=0 gives
+OPENdd​τ​(e2​γ​τ​Sp​p​(τ)CLOSE)\displaystyle\frac{d}{d\tau}\mathopen{}\mathclose{{\left(e^{2\gamma\tau}S_{pp}(\tau)}}\right)
+=g2​e2​γ​τ,\displaystyle=g^{2}e^{2\gamma\tau},
+Sp​p​(τ)\displaystyle S_{pp}(\tau)
+OPEN=g22​γ​(1−e−2​γ​τCLOSE).\displaystyle=\frac{g^{2}}{2\gamma}\mathopen{}\mathclose{{\left(1-e^{-2\gamma\tau}}}\right).
+(85)
+We repeat for Sx​pS_{xp},
+d⁡(X~j​P~j)\displaystyle d(\widetilde{X}_{j}\,\widetilde{P}_{j})
+=X~j​d​P~j+P~j​d​X~j+d​X~j​d​P~j.\displaystyle=\widetilde{X}_{j}\,d\widetilde{P}_{j}+\widetilde{P}_{j}\,d\widetilde{X}_{j}+d\widetilde{X}_{j}\,d\widetilde{P}_{j}.
+(86)
+The Itô identities above give d​X~j​d​P~j=0d\widetilde{X}_{j}\,d\widetilde{P}_{j}=0.
+Substituting the centered dynamics gives
+d⁡(X~j​P~j)\displaystyle d(\widetilde{X}_{j}\,\widetilde{P}_{j})
+=(−γ​X~j​P~j+P~j2)​d​τ+g​X~j​d​Wτ,j.\displaystyle=\bigl(-\gamma\widetilde{X}_{j}\,\widetilde{P}_{j}+\widetilde{P}_{j}^{2}\bigr)d\tau+g\widetilde{X}_{j}\,dW_{\tau,j}.
+(87)
+Taking expectations,
+d​Sx​pd​τ+γ​Sx​p\displaystyle\frac{dS_{xp}}{d\tau}+\gamma S_{xp}
+=Sp​p,\displaystyle=S_{pp},
+(88)
+and solving with the expression for Sp​pS_{pp} and the initial condition Sx​p​(0)=0S_{xp}(0)=0 gives
+OPENdd​τ​(eγ​τ​Sx​p​(τ)CLOSE)\displaystyle\frac{d}{d\tau}\mathopen{}\mathclose{{\left(e^{\gamma\tau}S_{xp}(\tau)}}\right)
+OPEN=g22​γ​(eγ​τ−e−γ​τCLOSE),\displaystyle=\frac{g^{2}}{2\gamma}\mathopen{}\mathclose{{\left(e^{\gamma\tau}-e^{-\gamma\tau}}}\right),
+eγ​τ​Sx​p​(τ)\displaystyle e^{\gamma\tau}S_{xp}(\tau)
+OPEN=g22​γ2​(eγ​τ+e−γ​τ−2CLOSE),\displaystyle=\frac{g^{2}}{2\gamma^{2}}\mathopen{}\mathclose{{\left(e^{\gamma\tau}+e^{-\gamma\tau}-2}}\right),
+Sx​p​(τ)\displaystyle S_{xp}(\tau)
+OPEN=g22​γ2​(1−e−γ​τCLOSE)2.\displaystyle=\frac{g^{2}}{2\gamma^{2}}\mathopen{}\mathclose{{\left(1-e^{-\gamma\tau}}}\right)^{2}.
+(89)
+Finally, for Sx​xS_{xx},
+d⁡(X~j2)\displaystyle d(\widetilde{X}_{j}^{2})
+=2​X~j​d​X~j+(d​X~j)2=2​X~j​P~j​d​τ.\displaystyle=2\widetilde{X}_{j}\,d\widetilde{X}_{j}+(d\widetilde{X}_{j})^{2}=2\widetilde{X}_{j}\,\widetilde{P}_{j}\,d\tau.
+(90)
+Taking expectations and integrating gives
+d​Sx​xd​τ\displaystyle\frac{dS_{xx}}{d\tau}
+=2​Sx​p,\displaystyle=2S_{xp},
+Sx​x​(τ)\displaystyle S_{xx}(\tau)
+OPEN=g2γ2​∫0τd​r​(1−e−γ​rCLOSE)2\displaystyle=\frac{g^{2}}{\gamma^{2}}\int_{0}^{\tau}dr\,\mathopen{}\mathclose{{\left(1-e^{-\gamma r}}}\right)^{2}
+=g2γ2[τ−2​(1−e−γ​τ)γ+1−e−2​γ​τ2​γ].\displaystyle=\frac{g^{2}}{\gamma^{2}}\mathopen{}\mathclose{{\left[\tau-\frac{2(1-e^{-\gamma\tau})}{\gamma}+\frac{1-e^{-2\gamma\tau}}{2\gamma}}}\right].
+(91)
+The same covariance structure holds for each coordinate, with zero covariance between different coordinates. Thus, the joint covariance is
+Σ⁡(τ)\displaystyle\Sigma(\tau)
+=(Sx​x​IdSx​p​IdSx​p​IdSp​p​Id).\displaystyle=\begin{pmatrix}S_{xx}I_{d}&S_{xp}I_{d}\\
+S_{xp}I_{d}&S_{pp}I_{d}\end{pmatrix}.
+(92)
+Reference kernel and sampler
+The covariance factor satisfying L​L⊤=ΣLL^{\top}=\Sigma is
+L⁡(τ)\displaystyle L(\tau)
+=(Sx​x​Id0Sx​pSx​x​IdSp​p−Sx​p2Sx​x​Id).\displaystyle=\begin{pmatrix}\sqrt{S_{xx}}\,I_{d}&0\\[2.0pt]
+\dfrac{S_{xp}}{\sqrt{S_{xx}}}\,I_{d}&\sqrt{S_{pp}-\dfrac{S_{xp}^{2}}{S_{xx}}}\,I_{d}\end{pmatrix}.
+(93)
+For g>0g>0 and τ>0\tau>0, this is the Cholesky factor with positive diagonal. At τ=0\tau=0, we define L⁡(0)=0L(0)=0 by continuity.
+The reference kernel and sampler are therefore
+qτref​(y∣x)\displaystyle q^{\mathrm{ref}}_{\tau}(y\mid x)
+=𝒩⁡(y∣μ⁡(x,τ),Σ⁡(τ)),\displaystyle={\mathcal{N}}\bigl(y\mid\mu(x,\tau),\Sigma(\tau)\bigr),
+(94)
+yx\displaystyle y_{x}
+=μx+Sx​x​zx,\displaystyle=\mu_{x}+\sqrt{S_{xx}}\,z_{x},
+yp\displaystyle y_{p}
+=μp+Sx​pSx​x​zx+Sp​p−Sx​p2Sx​x​zp,\displaystyle=\mu_{p}+\frac{S_{xp}}{\sqrt{S_{xx}}}\,z_{x}+\sqrt{S_{pp}-\frac{S_{xp}^{2}}{S_{xx}}}\,z_{p},
+(95)
+where zx,zp∼𝒩⁡(0,Id)z_{x},z_{p}\sim\mathcal{N}(0,I_{d}) are independent. The shared zxz_{x} produces the position–momentum correlation derived above.
+
+## [H4] B.3.3 Midpoint reference and leading corrections
+For the duration schedule h⁡(τ)h(\tau) of Section 3.3, h⁡(τ)=τh(\tau)=\tau for τ≤τ0\tau\leq\tau_{0}, so the schedule does not affect the expansions below.
+We retain the smoothness and moment assumptions stated above. Evaluating the vector field at Xmid=X+12​h​(τ)​P=X+τ2​PX_{\mathrm{mid}}=X+\tfrac{1}{2}h(\tau)P=X+\tfrac{\tau}{2}P for τ≤τ0\tau\leq\tau_{0} gives the reference mean
+μx\displaystyle\mu_{x}
+=X+ϕ1​(τ)​P+ϕ2​(τ)​v​(Xmid),\displaystyle=X+\phi_{1}(\tau)P+\phi_{2}(\tau)v(X_{\mathrm{mid}}),
+μp\displaystyle\mu_{p}
+=e−γ​τ​P+ϕ1​(τ)​v​(Xmid).\displaystyle=e^{-\gamma\tau}P+\phi_{1}(\tau)v(X_{\mathrm{mid}}).
+(96)
+Its covariance remains that of Eq. 92.
+We denote its blocks by Σx​x=Sx​x​Id\Sigma_{xx}=S_{xx}I_{d}, Σx​p=Sx​p​Id\Sigma_{xp}=S_{xp}I_{d}, and Σp​p=Sp​p​Id\Sigma_{pp}=S_{pp}I_{d}.
+Throughout this subsection, μ\mu denotes the midpoint reference mean.
+Mean corrections
+Let μx⋆=𝔼⁡[Xτ]\mu_{x}^{\star}=\mathbb{E}[X_{\tau}] and μp⋆=𝔼⁡[Pτ]\mu_{p}^{\star}=\mathbb{E}[P_{\tau}] denote the exact conditional means.
+Taking expectations of the SDE gives
+∂μx⋆∂τ\displaystyle\frac{\partial\mu_{x}^{\star}}{\partial\tau}
+=μp⋆,\displaystyle=\mu_{p}^{\star},
+∂μp⋆∂τ\displaystyle\frac{\partial\mu_{p}^{\star}}{\partial\tau}
+=𝔼⁡[v⁡(Xτ)]−γ​μp⋆,μx⋆​(0)=X,μp⋆​(0)=P.\displaystyle=\mathbb{E}[v(X_{\tau})]-\gamma\mu_{p}^{\star},\qquad\mu_{x}^{\star}(0)=X,\quad\mu_{p}^{\star}(0)=P.
+(97)
+Since position has no direct diffusion term, differentiating the expected vector field at the source gives
+∂∂τ​𝔼​[v⁡(Xτ)]|τ=0\displaystyle\mathopen{}\mathclose{{\left.\frac{\partial}{\partial\tau}\mathbb{E}[v(X_{\tau})]}}\right|_{\tau=0}
+=∂v⁡(X)∂X​P,\displaystyle=\frac{\partial v(X)}{\partial X}P,
+(98)
+∂2∂τ2​𝔼​[v⁡(Xτ)]|τ=0\displaystyle\mathopen{}\mathclose{{\left.\frac{\partial^{2}}{\partial\tau^{2}}\mathbb{E}[v(X_{\tau})]}}\right|_{\tau=0}
+=∂2v⁡(X)∂X2​[P,P]+∂v⁡(X)∂X​(v⁡(X)−γ​P).\displaystyle=\frac{\partial^{2}v(X)}{\partial X^{2}}[P,P]+\frac{\partial v(X)}{\partial X}\bigl(v(X)-\gamma P\bigr).
+(99)
+Here, ∂2v⁡(X)∂X2​[P,P]\frac{\partial^{2}v(X)}{\partial X^{2}}[P,P] is the second spatial derivative applied to (P,P)(P,P).
+The midpoint vector field has the expansion
+v⁡(Xmid)\displaystyle v(X_{\mathrm{mid}})
+=v⁡(X)+τ2​∂v⁡(X)∂X​P+τ28​∂2v⁡(X)∂X2​[P,P]+O⁡(τ3).\displaystyle=v(X)+\frac{\tau}{2}\frac{\partial v(X)}{\partial X}P+\frac{\tau^{2}}{8}\frac{\partial^{2}v(X)}{\partial X^{2}}[P,P]+O(\tau^{3}).
+(100)
+Taylor expanding the exact mean equations and subtracting Eq. 96 yields
+μx⋆−μx\displaystyle\mu_{x}^{\star}-\mu_{x}
+=−τ312​∂v⁡(X)∂X​P+O⁡(τ4),\displaystyle=-\frac{\tau^{3}}{12}\frac{\partial v(X)}{\partial X}P+O(\tau^{4}),
+(101)
+μp⋆−μp\displaystyle\mu_{p}^{\star}-\mu_{p}
+=τ3[124∂2v⁡(X)∂X2[P,P]+16∂v⁡(X)∂Xv(X)\displaystyle=\tau^{3}\biggl[\frac{1}{24}\frac{\partial^{2}v(X)}{\partial X^{2}}[P,P]+\frac{1}{6}\frac{\partial v(X)}{\partial X}v(X)
+−γ12∂v⁡(X)∂XP]+O(τ4).\displaystyle\qquad-\frac{\gamma}{12}\frac{\partial v(X)}{\partial X}P\biggr]+O(\tau^{4}).
+(102)
+Thus, both mean corrections start at order τ3\tau^{3}.
+Evaluating the vector field at the source instead leaves a momentum mean correction τ22​∂v⁡(X)∂X​P+O⁡(τ3)\tfrac{\tau^{2}}{2}\frac{\partial v(X)}{\partial X}P+O(\tau^{3}).
+The midpoint removes this term while preserving the reference’s infinitesimal drift.
+Since the covariance is unchanged and the reference remains Gaussian, its diffusion and locality conditions are also preserved.
+Covariance corrections
+The Itô product rule gives the exact conditional covariance equations
+∂∂τ​Cov​(Xτ)\displaystyle\frac{\partial}{\partial\tau}\mathrm{Cov}(X_{\tau})
+=Cov⁡(Xτ,Pτ)+Cov⁡(Pτ,Xτ),\displaystyle=\mathrm{Cov}(X_{\tau},P_{\tau})+\mathrm{Cov}(P_{\tau},X_{\tau}),
+(103)
+∂∂τ​Cov​(Xτ,Pτ)\displaystyle\frac{\partial}{\partial\tau}\mathrm{Cov}(X_{\tau},P_{\tau})
+=Cov⁡(Pτ)−γ​Cov​(Xτ,Pτ)+Cov⁡(Xτ,v⁡(Xτ)),\displaystyle=\mathrm{Cov}(P_{\tau})-\gamma\mathrm{Cov}(X_{\tau},P_{\tau})+\mathrm{Cov}(X_{\tau},v(X_{\tau})),
+(104)
+∂∂τ​Cov​(Pτ)\displaystyle\frac{\partial}{\partial\tau}\mathrm{Cov}(P_{\tau})
+=−2​γ​Cov​(Pτ)+g2​Id+Cov⁡(v⁡(Xτ),Pτ)+Cov⁡(Pτ,v⁡(Xτ)).\displaystyle=-2\gamma\mathrm{Cov}(P_{\tau})+g^{2}I_{d}+\mathrm{Cov}(v(X_{\tau}),P_{\tau})+\mathrm{Cov}(P_{\tau},v(X_{\tau})).
+(105)
+All covariance blocks vanish at τ=0\tau=0.
+The reference captures the leading terms
+Σp​p\displaystyle\Sigma_{pp}
+=g2​τ​Id+O⁡(τ2),\displaystyle=g^{2}\tau I_{d}+O(\tau^{2}),
+Σx​p\displaystyle\Sigma_{xp}
+=g2​τ22​Id+O⁡(τ3),\displaystyle=\frac{g^{2}\tau^{2}}{2}I_{d}+O(\tau^{3}),
+Σx​x\displaystyle\Sigma_{xx}
+=g2​τ33​Id+O⁡(τ4).\displaystyle=\frac{g^{2}\tau^{3}}{3}I_{d}+O(\tau^{4}).
+(106)
+Expanding the vector field about XX gives
+Cov⁡(v⁡(Xτ),Pτ)\displaystyle\mathrm{Cov}(v(X_{\tau}),P_{\tau})
+=g2​τ22​∂v⁡(X)∂X+O⁡(τ3),\displaystyle=\frac{g^{2}\tau^{2}}{2}\frac{\partial v(X)}{\partial X}+O(\tau^{3}),
+(107)
+Cov⁡(Xτ,v⁡(Xτ))\displaystyle\mathrm{Cov}(X_{\tau},v(X_{\tau}))
+OPEN=g2​τ33​(∂v⁡(X)∂XCLOSE)⊤+O⁡(τ4).\displaystyle=\frac{g^{2}\tau^{3}}{3}\mathopen{}\mathclose{{\left(\frac{\partial v(X)}{\partial X}}}\right)^{\top}+O(\tau^{4}).
+(108)
+Subtracting the reference covariance equations and integrating the leading terms therefore yields
+Cov⁡(Pτ)−Σp​p\displaystyle\mathrm{Cov}(P_{\tau})-\Sigma_{pp}
+=g2​τ36[∂v⁡(X)∂X+(∂v⁡(X)∂XCLOSE)⊤]+O(τ4),\displaystyle=\frac{g^{2}\tau^{3}}{6}\mathopen{}\mathclose{{\left[\frac{\partial v(X)}{\partial X}+\mathopen{}\mathclose{{\left(\frac{\partial v(X)}{\partial X}}}\right)^{\top}}}\right]+O(\tau^{4}),
+(109)
+Cov⁡(Xτ,Pτ)−Σx​p\displaystyle\mathrm{Cov}(X_{\tau},P_{\tau})-\Sigma_{xp}
+=g2​τ424[∂v⁡(X)∂X+3(∂v⁡(X)∂XCLOSE)⊤]+O(τ5),\displaystyle=\frac{g^{2}\tau^{4}}{24}\mathopen{}\mathclose{{\left[\frac{\partial v(X)}{\partial X}+3\mathopen{}\mathclose{{\left(\frac{\partial v(X)}{\partial X}}}\right)^{\top}}}\right]+O(\tau^{5}),
+(110)
+Cov⁡(Xτ)−Σx​x\displaystyle\mathrm{Cov}(X_{\tau})-\Sigma_{xx}
+=g2​τ530[∂v⁡(X)∂X+(∂v⁡(X)∂XCLOSE)⊤]+O(τ6).\displaystyle=\frac{g^{2}\tau^{5}}{30}\mathopen{}\mathclose{{\left[\frac{\partial v(X)}{\partial X}+\mathopen{}\mathclose{{\left(\frac{\partial v(X)}{\partial X}}}\right)^{\top}}}\right]+O(\tau^{6}).
+(111)
+These corrections are the same for the source and midpoint references because their covariances are identical.
+Free-flight term
+For atom ii, we scale the position shift as bk,i=ℓi​(τ)​b~k,ib_{k,i}=\ell_{i}(\tau)\widetilde{b}_{k,i}, where b~k,i\widetilde{b}_{k,i} is the bounded, dimensionless network output. In physical units,
+ℓi​(τ)\displaystyle\ell_{i}(\tau)
+=vth,i​τ1+(vth,i​τ/ℓmax)2,\displaystyle=\frac{v_{\mathrm{th},i}\tau}{\sqrt{1+\bigl(v_{\mathrm{th},i}\tau/\ell_{\max}\bigr)^{2}}},
+(112)
+with thermal velocity vth,i=kB​T/Miv_{\mathrm{th},i}=\sqrt{k_{B}T/M_{i}} and ℓmax=0.01​nm\ell_{\max}=0.01\,\mathrm{nm}.
+This factor follows the ballistic free-flight displacement at small elapsed times and saturates to ℓmax\ell_{\max}.
+Since ℓi​(τ)=vth,i​τ+O⁡(τ3)\ell_{i}(\tau)=v_{\mathrm{th},i}\tau+O(\tau^{3}), it contributes one additional power of τ\tau to the position shift, giving O⁡(τ4)O(\tau^{4}) when combined with the cubic gate.
+In dimensionless coordinates, we divide ℓi\ell_{i} by the position normalization scale.
+Gate orders
+We select gate orders empirically within the family that preserves the boundary conditions, using (na,nb)=(2,3)(n_{a},n_{b})=(2,3) for momentum updates and (3,3)(3,3) for position updates.
+The leading mean and covariance corrections in Eqs. 102 and 111 provide a starting point for these choices. Both mean corrections are O⁡(τ3)O(\tau^{3}). The momentum and position covariance corrections are O⁡(τ3)O(\tau^{3}) and O⁡(τ5)O(\tau^{5}), respectively, compared with reference variances of O⁡(τ)O(\tau) and O⁡(τ3)O(\tau^{3}).
+Thus, both covariance corrections are of relative order O⁡(τ2)O(\tau^{2}). Comparing these powers suggests log-scale gates of order O⁡(τ2)O(\tau^{2}) and shifts of order O⁡(τ3)O(\tau^{3}).
+For momentum, the quadratic log-scale gate and cubic shift follow these orders. For position, the cubic log-scale gate suppresses scale updates by one additional power of τ\tau. The cubic shift gate also includes the O⁡(τ)O(\tau) free-flight factor in Eq. 112, giving an effective shift of order O⁡(τ4)O(\tau^{4}), one order higher than the leading mean correction. Our empirical choices therefore suppress position updates more strongly at small τ\tau.
+This comparison motivates the gate powers without requiring the learned flow to match every leading mean and covariance correction. We establish boundary preservation below.
+Boundary preservation
+Both second-order references satisfy the boundary conditions and have 𝔼​‖L⁡(τ)​z‖2=O⁡(τ)\mathbb{E}\|L(\tau)z\|^{2}=O(\tau). Under the boundedness assumptions of Proposition 2, define the flow correction as
+ξτ\displaystyle\xi_{\tau}
+=Ψ⁡(L⁡(τ)​z,x,θ)−L⁡(τ)​z.\displaystyle=\Psi(L(\tau)z;x,\theta)-L(\tau)z.
+(113)
+With na≥2n_{a}\geq 2 for both blocks and effective shift powers of at least two, the perturbation bound in Eq. 23 gives
+OPEN(𝔼​‖ξτ‖2CLOSE)1/2\displaystyle\mathopen{}\mathclose{{\left(\mathbb{E}\|\xi_{\tau}\|^{2}}}\right)^{1/2}
+≤C[τ2(𝔼​‖L⁡(τ)​z‖2CLOSE)1/2+τ2]=O(τ2)=o(τ).\displaystyle\leq C\mathopen{}\mathclose{{\left[\tau^{2}\mathopen{}\mathclose{{\left(\mathbb{E}\|L(\tau)z\|^{2}}}\right)^{1/2}+\tau^{2}}}\right]=O(\tau^{2})=o(\tau).
+(114)
+The correction therefore leaves the infinitesimal drift and diffusion unchanged.
+More generally, min⁡{na+12,nb}>1\min\{n_{a}+\tfrac{1}{2},n_{b}\}>1 suffices, as in Proposition 2, which also covers the lower-order gates of Table 1(d).
+For every ϵ>0\epsilon>0, locality follows from
+Pr⁡(‖y−x‖>ϵ)\displaystyle\Pr(\|y-x\|>\epsilon)
+≤Pr⁡(‖m+L⁡(τ)​z‖>ϵ/2)+4​𝔼​‖ξτ‖2ϵ2=o⁡(τ).\displaystyle\leq\Pr(\|m+L(\tau)z\|>\epsilon/2)+\frac{4\mathbb{E}\|\xi_{\tau}\|^{2}}{\epsilon^{2}}=o(\tau).
+(115)
+
+## [H2] Appendix C Implementation Details
+
+## [H3] C.1 Model Details
+Equivariance
+We center positions at the center of mass and keep positions and momenta in the center-of-mass-free subspace, where densities are evaluated. The learned flow acts on this subspace. We propagate the center-of-mass position and total momentum separately using the exact force-free Langevin transition for the total mass. For peptides, the source configuration defines a rotation R=[e1,e2,e3]R=[e_{1},e_{2},e_{3}] from the N, Cα and C atoms of the first complete residue,
+e1=XN−XCα‖XN−XCα‖,e2∝(XC−XCα)−⟨XC−XCα,e1⟩​e1,e3=e1×e2.\displaystyle e_{1}=\frac{X_{\mathrm{N}}-X_{\mathrm{C}_{\alpha}}}{\|X_{\mathrm{N}}-X_{\mathrm{C}_{\alpha}}\|},\qquad e_{2}\propto(X_{\mathrm{C}}-X_{\mathrm{C}_{\alpha}})-\langle X_{\mathrm{C}}-X_{\mathrm{C}_{\alpha}},e_{1}\rangle e_{1},\qquad e_{3}=e_{1}\times e_{2}.
+(116)
+The flow acts on inputs rotated by R⊤R^{\top}, and its outputs are rotated back by RR. Since RR depends only on the source and is orthogonal, the log-determinant is unchanged and the kernel is rotation equivariant. This does not extend to LJ, so instead we apply a random rotation augmentation to each training example.
+Gaussian reference duration schedule
+For τ>τ0\tau>\tau_{0}, the schedule h⁡(τ)h(\tau) of Section 3.3 rescales the transport and vector-field terms of the midpoint mean Eq. 96 and the position rows of the Cholesky factor Eq. 93, while remaining terms keep the full elapsed time:
+μx\displaystyle\mu_{x}
+=X+h⁡(τ)τ​ϕ1​(τ)​P+(h⁡(τ)τ)2​ϕ2​(τ)​v​(Xmid),\displaystyle=X+\tfrac{h(\tau)}{\tau}\phi_{1}(\tau)P+\bigl(\tfrac{h(\tau)}{\tau}\bigr)^{2}\phi_{2}(\tau)v(X_{\mathrm{mid}}),
+μp\displaystyle\mu_{p}
+=e−γ​τ​P+h⁡(τ)τ​ϕ1​(τ)​v​(Xmid),\displaystyle=e^{-\gamma\tau}P+\tfrac{h(\tau)}{\tau}\phi_{1}(\tau)v(X_{\mathrm{mid}}),
+Lh​(τ)\displaystyle L_{h}(\tau)
+=diag⁡(h⁡(τ)τ​Id,Id)​L​(τ),\displaystyle=\mathrm{diag}\bigl(\tfrac{h(\tau)}{\tau}I_{d},\,I_{d}\bigr)L(\tau),
+(117)
+with Xmid=X+12​h​(τ)​PX_{\mathrm{mid}}=X+\tfrac{1}{2}h(\tau)P. For τ≤τ0\tau\leq\tau_{0}, h⁡(τ)/τ=1h(\tau)/\tau=1, resulting in the reference of Section B.3.3.
+Reference forces
+The midpoint force is projected to remove its net force and its torque about the source positions, so that the reference mean satisfies the same conservation constraints as the flow.
+Coupling layers
+The flow has K=8K=8 coupling blocks that alternate between position and momentum updates, starting with positions, without permutations.
+Each block projects its affine update onto the allowed subspace:
+x2(k+1)=x2(k)+Πk[(exp⁡((ω​τ)na1+(ω​τ)na⋅akCLOSE)−1)⊙x2(k)+(ω​τ)nb1+(ω​τ)nb⋅bk].\displaystyle x_{2}^{(k+1)}=x_{2}^{(k)}+\Pi_{k}\Biggl[\mathopen{}\mathclose{{\left(\exp\,\mathopen{}\mathclose{{\left(\frac{(\omega\tau)^{n_{a}}}{1+(\omega\tau)^{n_{a}}}\cdot a_{k}}}\right)-1}}\right)\odot x_{2}^{(k)}+\frac{(\omega\tau)^{n_{b}}}{1+(\omega\tau)^{n_{b}}}\cdot b_{k}\Biggr].
+(118)
+In position blocks, Πk\Pi_{k} removes changes to the center of mass.
+In momentum blocks, it removes changes to total momentum and angular momentum about the source positions.
+We evaluate the log-determinant on this constrained subspace.
+We bound the learned scales and shifts in the standardized units of Section C.2. Position blocks use
+ak=tanhαk,b~k,i=4tanhβk,i,bk,i=ℓi​(τ)Xstdb~k,i,\displaystyle a_{k}=\tanh\alpha_{k},\qquad\widetilde{b}_{k,i}=4\tanh\beta_{k,i},\qquad b_{k,i}=\frac{\ell_{i}(\tau)}{X_{\mathrm{std}}}\widetilde{b}_{k,i},
+(119)
+where ℓi​(τ)\ell_{i}(\tau) is the free-flight factor in Eq. 112. Momentum blocks use
+ak=3tanhαk,bk=32tanhβk.\displaystyle a_{k}=3\tanh\alpha_{k},\qquad b_{k}=32\tanh\beta_{k}.
+(120)
+These bounds satisfy the assumption in Proposition 2.
+Angular-momentum map
+We observed that the learned model could introduce excess spin that accumulated over successive steps and destabilized long rollouts.
+For a rotationally invariant potential, internal forces exert no net torque, so angular momentum evolves through friction and thermal noise.
+We use the Gaussian reference to approximate this evolution and constrain the coupling layers to preserve its angular momentum about the source positions.
+A final momentum transformation transfers this angular-momentum value to the proposed geometry.
+Let P′P^{\prime} denote the momenta after the coupling layers, before this transformation. Define
+Λ=∑iXt,i×Pi′,Δ​L=Λ−∑iXt+τ,i×Pi′.\displaystyle\Lambda=\sum_{i}X_{t,i}\times P^{\prime}_{i},\qquad\Delta L=\Lambda-\sum_{i}X_{t+\tau,i}\times P^{\prime}_{i}.
+(121)
+Let It+τI_{t+\tau} denote the inertia tensor at the proposed positions. Keeping these positions fixed, we add a rigid rotation:
+T​(P′)i=Pi′+Mi​[(It+τ−1​Δ​L)×Xt+τ,i],\displaystyle T(P^{\prime})_{i}=P^{\prime}_{i}+M_{i}\bigl[(I_{t+\tau}^{-1}\Delta L)\times X_{t+\tau,i}\bigr],
+(122)
+This gives ∑iXt+τ,i×T​(P′)i=Λ\sum_{i}X_{t+\tau,i}\times T(P^{\prime})_{i}=\Lambda, retaining the reference angular-momentum distribution, including its friction and noise.
+For fixed source and proposed positions, TT is linear in the momenta. To express its determinant, define the matrix
+Imix​(a,b)=∑iMi​[(ai⋅bi)​Id−bi​ai⊤],\displaystyle I_{\mathrm{mix}}(a,b)=\sum_{i}M_{i}\bigl[(a_{i}\cdot b_{i})\,\mathrm{Id}-b_{i}a_{i}^{\top}\bigr],
+(123)
+so that It+τ=Imix​(Xt+τ,Xt+τ)I_{t+\tau}=I_{\mathrm{mix}}(X_{t+\tau},X_{t+\tau}).
+When It+τI_{t+\tau} and Imix​(Xt,Xt+τ)I_{\mathrm{mix}}(X_{t},X_{t+\tau}) are nonsingular, the map is invertible and
+log⁡|detT|=log⁡|detImix​(Xt,Xt+τ)|−log⁡|detIt+τ|.\displaystyle\log|\det T|=\log|\det I_{\mathrm{mix}}(X_{t},X_{t+\tau})|-\log|\det I_{t+\tau}|.
+(124)
+Extending TT to the joint state by leaving positions unchanged, the model becomes
+y=T⁡(x+m⁡(x,τ)+Ψ⁡(L⁡(τ)​z,x,θ)).\displaystyle y=T\bigl(x+m(x,\tau)+\Psi(L(\tau)z;x,\theta)\bigr).
+(125)
+We include the log-determinant of TT when evaluating the model density.
+Conditioner network
+Per-atom tokens of width 384384 combine the source and mean embeddings with embeddings of atom type, residue type, residue index, chain length and atom name, and pass through one cross-attention layer over these chemical embeddings and two self-attention layers (Vaswani et al., 2023).
+A per-atom conditioning vector is computed from the τ\tau embedding, the covariance features, the speed and impulse expansions, and the angular-momentum features by a linear map and two residual SwiGLU layers, where τ\tau enters through a sinusoidal embedding (Peebles and Xie, 2023).
+These conditioning features are detailed in the paragraph below.
+Each coupling block adds to the tokens a linear embedding of the variables it conditions on, divided by the reference widths without the duration schedule, Sx​x/Mi\sqrt{S_{xx}/M_{i}} and Mi​Sp​p\sqrt{M_{i}S_{pp}}, and applies two self-attention and SwiGLU layers with six heads, hidden width 768768 and AdaLN-Zero modulation (Peebles and Xie, 2023) by the conditioning vector.
+A zero-initialized linear head outputs (αk,βk)(\alpha_{k},\beta_{k}) for every atom, so the flow is the identity at initialization.
+Conditioning features
+Besides the source state and τ\tau embedding, each particle ii receives features of the Gaussian reference.
+For first-order dynamics, the reference has mean displacement m⁡(x,τ)=h⁡(τ)​v​(x)m(x,\tau)=h(\tau)\,v(x) and width σ⁡(τ)=g​τ\sigma(\tau)=g\sqrt{\tau},
+fref,i=(mi​(x,τ),log⁡σ⁡(τ)).\displaystyle f_{\mathrm{ref},i}=\bigl(m_{i}(x,\tau),\,\log\sigma(\tau)\bigr).
+(126)
+For second-order dynamics, with m⁡(x,τ)m(x,\tau) from Eq. 78 and the covariance blocks of Eq. 92 for atom ii,
+fref,i=(mi​(x,τ),log⁡σx,i,log⁡σp,i,ρx​p,i),\displaystyle f_{\mathrm{ref},i}=\bigl(m_{i}(x,\tau),\,\log\sigma_{x,i},\,\log\sigma_{p,i},\,\rho_{xp,i}\bigr),
+(127)
+where, with Sx​xS_{xx}, Sx​pS_{xp} and Sp​pS_{pp} from Section B.3.2 and atom mass MiM_{i},
+σx,i=h⁡(τ)τ​Sx​x/Mi,σp,i=Mi​Sp​p,ρx​p,i=Sx​pSx​x​Sp​p.\displaystyle\sigma_{x,i}=\tfrac{h(\tau)}{\tau}\sqrt{S_{xx}/M_{i}},\qquad\sigma_{p,i}=\sqrt{M_{i}S_{pp}},\qquad\rho_{xp,i}=\frac{S_{xp}}{\sqrt{S_{xx}S_{pp}}}.
+(128)
+Both log widths are min–max normalized to [−1,1][-1,1] in standardized units, using their smallest value over atoms at τ=0.01\tau=0.01 fs and their largest at TmaxT_{\max}, with τ\tau floored at 10−610^{-6} ps.
+The mean enters with the source state through four per-atom vectors, X^i\widehat{X}_{i}, P^i\widehat{P}_{i}, mx,i/(vth,i​τ)m_{x,i}/(v_{\mathrm{th},i}\tau) and mp,i​Tstd/(Pstd,i​τ)m_{p,i}T_{\mathrm{std}}/(P_{\mathrm{std},i}\tau), with each vector uu mapped to (u​asinh​‖u‖/‖u‖,log⁡(1+‖u‖))(u\,\mathrm{asinh}\|u\|/\|u\|,\log(1+\|u\|)), which keeps its direction and log-scales its magnitude, embedded by an MLP, and the four embeddings are added.
+Following Ripken et al. (2026), each atom also receives a Gaussian basis expansion of its speed ‖P^i‖\|\widehat{P}_{i}\| (88 functions on [0,6][0,6]), and likewise of its reference impulse h⁡(τ)τ​ϕ1​(τ)​‖vi​(Xmid)‖/Pstd,i\tfrac{h(\tau)}{\tau}\phi_{1}(\tau)\|v_{i}(X_{\mathrm{mid}})\|/P_{\mathrm{std},i} (1616 functions on [0,3.5][0,3.5]), together with the cosine between the two.
+All atoms also share two angular-momentum features: Λ\Lambda itself and its deviation from the damped source value e−γ​τ​∑iXt,i×Pt,ie^{-\gamma\tau}\sum_{i}X_{t,i}\times P_{t,i}, each divided by its thermal standard deviation and passed into asinh\mathrm{asinh}, which is linear near zero and logarithmic for large values.
+
+## [H3] C.2 Training Details
+Standardization
+After centering molecular positions at the center of mass, we standardize the state and elapsed time as
+X^i=XiXstd,P^i=PiPstd,i,τ^=τTstd.\displaystyle\widehat{X}_{i}=\frac{X_{i}}{X_{\mathrm{std}}},\qquad\widehat{P}_{i}=\frac{P_{i}}{P_{\mathrm{std},i}},\qquad\widehat{\tau}=\frac{\tau}{T_{\mathrm{std}}}.
+(129)
+The position scale is the root mean square over training configurations, atoms and Cartesian coordinates, Xstd2=(3​N)−1​𝔼train​[∑i‖Xi‖2]X_{\mathrm{std}}^{2}=(3N)^{-1}\mathbb{E}_{\mathrm{train}}[\sum_{i}\|X_{i}\|^{2}], where NN is the number of atoms.
+We use Pstd,i=Mi​kB​TP_{\mathrm{std},i}=\sqrt{M_{i}k_{B}T} at the system temperature and Tstd=10​fsT_{\mathrm{std}}=10\,\mathrm{fs}.
+These scales remain fixed during training and inference, including momentum augmentation.
+Generated states are converted back to physical units using the same scales.
+Table A1: Standardization scales. Position scales are fitted to the training split.
+Momentum scales are listed by element at 300 K for AL2/AL4 and 310 K for AL6.
+Scale
+Unit
+AL2
+AL4
+AL6
+XstdX_{\mathrm{std}}
+nm
+0.167
+0.228
+0.300
+TstdT_{\mathrm{std}}
+fs
+10
+10
+10
+Pstd,iP_{\mathrm{std},i} (H)
+amu nm ps-1
+1.585
+1.585
+1.611
+Pstd,iP_{\mathrm{std},i} (C)
+amu nm ps-1
+5.473
+5.473
+5.564
+Pstd,iP_{\mathrm{std},i} (N)
+amu nm ps-1
+5.910
+5.910
+6.008
+Pstd,iP_{\mathrm{std},i} (O)
+amu nm ps-1
+6.317
+6.317
+6.421
+Momentum Augmentation
+As done in (Ripken et al., 2026), we expose the model to a wider range of source momenta. In particular, we sample Pi∼𝒩⁡(0,Mi​kB​T)P_{i}\sim{\mathcal{N}}(0,M_{i}k_{B}T) for each atom ii, then enforce zero total momentum. For 75% of training examples, we draw T∼𝒩⁡(500​K,(150​K)2)T\sim{\mathcal{N}}(500K,(150K)^{2}), and we clamp the temperature below at 50​K50\,\mathrm{K}. The remaining examples use the system temperature. This augmentation changes the source momentum distribution while the target Langevin dynamics remain at the system temperature.
+Algorithm 1 Training KC-maps with ℒKC{\mathcal{L}}_{\mathrm{KC}} for Peptides
+0:
+Kernel qs,t​(y∣x;θ)q_{s,t}(y\mid x;\theta), target parameters η\eta, configurations 𝒟{\mathcal{D}}, time prior p⁡(τ)p(\tau)
+1:
+repeat
+2:
+X∼𝒟X\sim{\mathcal{D}}, T∼𝒩⁡(500​K,(150​K)2)T\sim{\mathcal{N}}(500\,\mathrm{K},(150\,\mathrm{K})^{2}), P∼𝒩⁡(0,M​kB​T)P\sim{\mathcal{N}}(0,M\,k_{B}T), x←(X,P)x\leftarrow(X,P)
+3:
+τ∼p⁡(τ)\tau\sim p(\tau), r∼Tmin/2+(τ−Tmin)​Beta​(2,2)r\sim T_{\min}/2+(\tau-T_{\min})\,\mathrm{Beta}(2,2)
+4:
+x′∼q0,r​(x′∣x;η)x^{\prime}\sim q_{0,r}(x^{\prime}\mid x;\eta), y∼qr,τ​(y∣x′;η)y\sim q_{r,\tau}(y\mid x^{\prime};\eta)
+5:
+ℒKC←−log⁡q0,τ​(y∣x;θ){\mathcal{L}}_{\mathrm{KC}}\leftarrow-\log q_{0,\tau}(y\mid x;\theta)
+6:
+θ←AdamW​(θ,∇θℒKC)\theta\leftarrow\textsc{AdamW}(\theta,\nabla_{\theta}{\mathcal{L}}_{\mathrm{KC}}), η←EMA⁡(θ)\eta\leftarrow\operatorname{EMA}(\theta)
+7:
+until converged
+
+## [H3] C.3 Inference Details
+We apply the following corrections around to our map’s proposal to prevent repeated transitions from accumulating errors during long molecular simulations. Algorithm 2 summarizes one step.
+Force capping
+While rare, the model can generate a bad configuration which could result in a large force in the subsequent step. To prevent large forces increments, and ultimately prevent non-finite values, we measure the force increment from the reference Gaussian kernel in thermal-momentum units as h⁡(τ)τ​ϕ1​(τ)​‖vi​(Xmid)‖/Mi​kB​T\tfrac{h(\tau)}{\tau}\phi_{1}(\tau)\|v_{i}(X_{\mathrm{mid}})\|/\sqrt{M_{i}k_{B}T}, where h⁡(τ)h(\tau) is the duration schedule of Section 3.3 and ϕ1​(τ)=(1−e−γ​τ)/γ\phi_{1}(\tau)=(1-e^{-\gamma\tau})/\gamma, and we rescale the forces according to a specified cap. The rescaled forces enter the reference mean and conditioning features.
+Momentum correction
+Following Ripken et al. (2026), we retain the proposed positions and minimally adjust the proposed momenta to match an internal kinetic-energy target KtargetK_{\mathrm{target}}. We construct this target to account for the friction and thermal noise of the Langevin dynamics.
+To adjust angular momentum and internal kinetic energy separately, we decompose the momenta into rigid rotational and internal components. For positions XiX_{i}, define the angular momentum and inertia tensor as
+L=∑iXi×Pi,I=∑iMi​(‖Xi‖2​Id−Xi​Xi⊤).\displaystyle L=\sum_{i}X_{i}\times P_{i},\qquad I=\sum_{i}M_{i}\bigl(\|X_{i}\|^{2}\mathrm{Id}-X_{i}X_{i}^{\top}\bigr).
+(130)
+The decomposition is
+Pi=Mi​(I−1​L×Xi)+Piint.\displaystyle P_{i}=M_{i}\bigl(I^{-1}L\times X_{i}\bigr)+P_{i}^{\mathrm{int}}.
+(131)
+The internal momenta carry no angular momentum, ∑iXi×Piint=0\sum_{i}X_{i}\times P_{i}^{\mathrm{int}}=0. Consequently, for any angular velocity Ω\Omega,
+∑iPiint⋅[Mi​(Ω×Xi)]Mi=Ω⋅∑iXi×Piint=0.\displaystyle\sum_{i}\frac{P_{i}^{\mathrm{int}}\cdot[M_{i}(\Omega\times X_{i})]}{M_{i}}=\Omega\cdot\sum_{i}X_{i}\times P_{i}^{\mathrm{int}}=0.
+(132)
+Therefore, the two components are orthogonal in the mass-weighted inner product, and their kinetic energies add:
+Ktot=Krot​(L,I)+Kint,Krot​(L,I)=L⊤​I−1​L2​kB​T,Kint=∑i‖Piint‖22​Mi​kB​T.\displaystyle K^{\mathrm{tot}}=K_{\mathrm{rot}}(L,I)+K^{\mathrm{int}},\qquad K_{\mathrm{rot}}(L,I)=\frac{L^{\top}I^{-1}L}{2k_{B}T},\qquad K^{\mathrm{int}}=\sum_{i}\frac{\|P_{i}^{\mathrm{int}}\|^{2}}{2M_{i}k_{B}T}.
+(133)
+This separation allows us to set the internal kinetic energy by rescaling the internal component while keeping the rigid component. We evaluate these quantities at the source state and the proposed state, denoted by subscripts tt and t+τt+\tau. Below, UU denotes potential energy and KK denotes internal kinetic energy, both in units of kB​Tk_{B}T.
+The angular momentum needs no correction, since the map TT of Section C.1 is part of the model and already sets the angular momentum that the flow keeps about the source positions.
+For the internal kinetic-energy target, we need to account for friction and thermal noise. As a result, we use the internal-energy law induced by an Ornstein–Uhlenbeck momentum update at fixed positions. This is the closed-form law of the stochastic velocity-rescaling thermostat (Bussi et al., 2007):
+Kbath=12​(a​2​Kt+1−a2​Z)2+12​(1−a2)​Y,a=e−γ​τ,\displaystyle K_{\mathrm{bath}}=\frac{1}{2}\bigl(a\sqrt{2K_{t}}+\sqrt{1-a^{2}}\,Z\bigr)^{2}+\frac{1}{2}(1-a^{2})\,Y,\qquad a=e^{-\gamma\tau},
+(134)
+where Z∼𝒩⁡(0,1)Z\sim{\mathcal{N}}(0,1) and Y∼χn−12Y\sim\chi^{2}_{n-1} are independent, and n=3​N−6n=3N-6 is the number of internal degrees of freedom. Then, we account for the change in potential energy and the change in rotational energy at fixed source angular momentum:
+Ktarget\displaystyle K_{\mathrm{target}}
+=Ut−Ut+τ+Kbath+Δ​Krot,\displaystyle=U_{t}-U_{t+\tau}+K_{\mathrm{bath}}+\Delta K_{\mathrm{rot}},
+(135)
+Δ​Krot\displaystyle\Delta K_{\mathrm{rot}}
+=Krot​(Lt,It)−Krot​(Lt,It+τ).\displaystyle=K_{\mathrm{rot}}(L_{t},I_{t})-K_{\mathrm{rot}}(L_{t},I_{t+\tau}).
+(136)
+Here, Δ​Krot\Delta K_{\mathrm{rot}} represents rotational energy released into internal motion as the inertia tensor changes. When γ=0\gamma=0, we have Kbath=KtK_{\mathrm{bath}}=K_{t} where if angular momentum is also conserved, this target enforces conservation of total energy. Unlike Ripken et al. (2026), who conserve angular momentum and total energy and apply a thermostat separately, we incorporate the Langevin thermostat into the target construction.
+With the target specified, we choose the smallest change to the proposed momenta in the mass-weighted norm:
+min⁡∑iP′⁡‖Pi′−Pt+τ,i‖22​Mis.t.∑iXt+τ,i×Pi′=Lt+τ,Kint​(P′)=Ktarget.\displaystyle\min_{P^{\prime}}\ \sum_{i}\frac{\|P^{\prime}_{i}-P_{t+\tau,i}\|^{2}}{2M_{i}}\quad\text{s.t.}\quad\sum_{i}X_{t+\tau,i}\times P^{\prime}_{i}=L_{t+\tau},\qquad K^{\mathrm{int}}(P^{\prime})=K_{\mathrm{target}}.
+(137)
+Orthogonality of the rigid and internal components gives the closed-form correction
+Pi′=Mi​(It+τ−1​Lt+τ×Xt+τ,i)+KtargetKt+τ​Pt+τ,iint.\displaystyle P^{\prime}_{i}=M_{i}\bigl(I_{t+\tau}^{-1}L_{t+\tau}\times X_{t+\tau,i}\bigr)+\sqrt{\frac{K_{\mathrm{target}}}{K_{t+\tau}}}\,P^{\mathrm{int}}_{t+\tau,i}.
+(138)
+Here Lt+τ=∑iXt+τ,i×Pt+τ,iL_{t+\tau}=\sum_{i}X_{t+\tau,i}\times P_{t+\tau,i}, so the first term keeps the angular momentum, while the second sets the internal kinetic energy. The positions and total momentum remain unchanged.
+For numerical stability, both kinetic energies in the rescaling ratio are floored at 0.10.1.
+Adaptive proposal retries
+We redraw a proposal if it is non-finite,
+|(Ut+τ+Kt+τ)−(Ut+Kt)|>Hthreshold|(U_{t+\tau}+K_{t+\tau})-(U_{t}+K_{t})|>H_{\mathrm{threshold}},
+Ktarget<0.1K_{\mathrm{target}}<0.1, or detT<0.05\det T<0.05.
+Each attempt uses fresh proposal noise and its own heat-bath draw to compute
+KtargetK_{\mathrm{target}}.
+After NretryN_{\mathrm{retry}} unsuccessful attempts at the same step size,
+we halve τ\tau, down to a minimum of 11 fs.
+If all attempts fail, we use the last proposal at the minimum step size.
+Only in this case, if Ktarget<0.1K_{\mathrm{target}}<0.1, we replace it with
+max⁡(Kbath+Δ​Krot,0.1)\max(K_{\mathrm{bath}}+\Delta K_{\mathrm{rot}},0.1).
+A chain stops if the committed state is non-finite.
+The momentum correction uses the duration and heat-bath draw of the committed
+proposal, and the chain clock advances by that duration.
+The next step starts again at the maximum step size.
+Algorithm 2 One inference step
+0:
+Kernel parameters θ\theta, current state xt=(Xt,Pt)x_{t}=(X_{t},P_{t}), step size τ\tau, z∼𝒩⁡(0,I)z\sim\mathcal{N}(0,I)
+1:
+v⁡(Xmid)v(X_{\mathrm{mid}}) ←ForceCapFilter​(v​(Xmid))\leftarrow\textsc{ForceCapFilter}\bigl(v(X_{\mathrm{mid}})\bigr)
+2:
+Xt+τ,Pt+τX_{t+\tau},P_{t+\tau} ←T⁡(xt+m⁡(xt,τ)+Ψ⁡(L⁡(τ)​z,xt,θ))\leftarrow T\Bigl(x_{t}+m(x_{t},\tau)+\Psi\bigl(L(\tau)z;x_{t},\theta\bigr)\Bigr)
+3:
+(X′,P′,τused,Kbath)←RedrawFilter​(xt,Xt+τ,Pt+τ,τ)(X^{\prime},P^{\prime},\tau_{\mathrm{used}},K_{\mathrm{bath}})\leftarrow\textsc{RedrawFilter}(x_{t},X_{t+\tau},P_{t+\tau},\tau)
+4:
+P′←MomentumCorrectionFilter​(xt,X′,P′,τused,Kbath)P^{\prime}\leftarrow\textsc{MomentumCorrectionFilter}(x_{t},X^{\prime},P^{\prime},\tau_{\mathrm{used}},K_{\mathrm{bath}})
+5:
+return (X′,P′,τused)(X^{\prime},P^{\prime},\tau_{\mathrm{used}})
+
+## [H2] Appendix D Experimental Setup
+
+## [H3] D.1 Lennard-Jones systems
+Potential
+We use the confined Lennard-Jones systems studied by Köhler et al. (2020); Akhound-Sadegh et al. (2025).
+For NN particles, let di​j=‖xi−xj‖d_{ij}=\|x_{i}-x_{j}\| and x¯=N−1​∑ixi\bar{x}=N^{-1}\sum_{i}x_{i}. The potential is
+E(x)=ϵ∑i<j[(rmdi​jCLOSE)12−2(rmdi​jCLOSE)6]+c2∑i∥xi−x¯∥2,\displaystyle E(x)=\epsilon\sum_{i<j}\mathopen{}\mathclose{{\left[\mathopen{}\mathclose{{\left(\frac{r_{m}}{d_{ij}}}}\right)^{12}-2\mathopen{}\mathclose{{\left(\frac{r_{m}}{d_{ij}}}}\right)^{6}}}\right]+\frac{c}{2}\sum_{i}\|x_{i}-\bar{x}\|^{2},
+(139)
+with ϵ=2\epsilon=2, rm=1r_{m}=1 and c=1c=1. We learn overdamped Langevin transitions with drift D∇logπ(x)D\nabla\log\pi(x) and diffusion 2​D\sqrt{2D}, where π(x)∝exp(−E(x)/kBT)\pi(x)\propto\exp(-E(x)/k_{B}T), kB​T=1k_{B}T=1 and D=0.02D=0.02.
+Positions and noise are restricted to the zero-center-of-mass subspace, with 3​(N−1)3(N-1) degrees of freedom.
+Data
+At source temperature TS=1T_{S}=1, we use the public splits of Akhound-Sadegh et al. (2024), with 100k/10k/10k training/validation/test configurations for LJ-13 and 10k/10k/10k for LJ-55.
+At TS=4T_{S}=4, we generate 200k configurations per system using the NUTS (Hoffman and Gelman, 2014) implementation as done in Akhound-Sadegh et al. (2025), with energy E/4E/4. In both settings, the target dynamics and evaluation data remain at T=1T=1.
+Training draws source configurations independently and uniformly with replacement, with a random rotation for each draw.
+Model
+The Gaussian reference has mean x+Dh(τ)∇logπ(x)x+D\,h(\tau)\nabla\log\pi(x) and covariance 2​D​τ​I2D\tau I on the center-of-mass-free subspace, using the duration cap in Section 3.3 with τ0=δ=0.01\tau_{0}=\delta=0.01. The flow has 9 coupling blocks, each updating one Cartesian coordinate across all particles conditioned on the other two coordinates. Each coupling network uses one transformer layer with AdaLN-Zero conditioning and a SwiGLU feed-forward layer. The context includes the source geometry, time embedding of τ\tau, the reference mean and variance, and force on the source geometry.
+
+## [H3] D.2 Alanine peptides
+Table A2: Peptide data and physical settings. Training uses random configurations from these datasets.
+The learned dynamics use the listed force fields, temperatures and friction coefficients.
+The source trajectories use a 1 fs integration step with flexible bonds.
+AL2
+AL4
+AL6
+Sequence
+Ace-A-Nme
+Ace-AAA-Nme
+AAAAAA
+Atoms (dimension dd)
+22 (66)
+42 (126)
+63 (189)
+Force field
+Amber ff99SB-ILDN
+Amber ff99SB-ILDN
+Amber ff14SB
+Implicit solvent
+OBC2
+OBC2
+OBC1
+Nonbonded cutoff
+none
+none
+2 nm
+Temperature
+300 K
+300 K
+310 K
+Friction γ\gamma
+1 ps-1
+0.3 ps-1
+0.3 ps-1
+Trajectory (frame stride)
+1 μ\mus (1 ps)
+7 μ\mus (10 ps)
+3 μ\mus (10 ps)
+Random split: train / val / test
+800k / 100k / 100k
+560k / 70k / 70k
+240k / 30k / 30k
+Data
+For training, AL2 uses the 1 μ\mus trajectory of Köhler et al. (2021). AL4 and AL6 use the datasets of Tan et al. (2025). Table A2 lists the force fields (Lindorff-Larsen et al., 2010; Maier et al., 2015) and OBC solvent models (Onufriev et al., 2004).
+We randomly split the available configurations 80/10/10 with seed 42, following the split procedure of Ripken et al. (2026) for AL2. For AL4 and AL6, we combine the original SBG splits before reshuffling and doing the random splits. During training, we draw positions independently and uniformly from the training split, and do not use trajectory order or paired transitions. Source momenta are sampled independently using the augmentation in Section C.2. Energies and forces are implemented in JAX (Bradbury et al., 2018) and checked against OpenMM (Eastman et al., 2017).
+
+## [H3] D.3 Training
+Objective
+Our main models use the Kolmogorov–Chapman objective in Eq. 12 with two transitions from the EMA target kernel (Algorithm 1).
+We split each sampled elapsed time τ\tau into two durations using a rescaled Beta⁡(2,2)\mathrm{Beta}(2,2) distribution, with each step lasting at least Tmin/2T_{\min}/2. The minimum elapsed time TminT_{\min} is listed in Table A3. For numerical stability, we remove the parameter-independent terms from the NLL, divide by the number of unconstrained degrees of freedom and cap each sample’s NLL at 10. Additionally, we train with the detailed-balance objective in Eq. 20 in the last 15%15\% of training steps over 25%25\% of the batch, with λ\lambda increasing linearly from 00 to 0.20.2 over 5​K5K steps for all molecular systems. Source momenta for the detailed-balance objective are sampled at the target temperature. We omit this objective in the ablations.
+Optimization
+We use AdamW (Loshchilov and Hutter, 2019) with β=(0.9,0.95)\beta=(0.9,0.95) for AL2 and AL4 and β2=0.9025\beta_{2}=0.9025 for AL6, ϵ=10−8\epsilon=10^{-8}, weight decay 10−810^{-8} and a global gradient-norm limit of 1. The learning rate warms up linearly to 3×10−43\times 10^{-4} and then decays to 3×10−63\times 10^{-6} with a cosine schedule. Elapsed times follow the mixture prior in Section 3.3, with TmaxT_{\max} increased log-linearly during early training. Table A3 lists the settings for each system. The LJ PF-ODE comparison uses the same architecture, with Tmax=0.05T_{\max}=0.05 annealed from 0.008. Its training budget matches the FLOPs of KC-KL at TS=1T_{S}=1, resulting in 275k updates for LJ-13 and 545k for LJ-55. We train on a heterogenous cluster consisting of L40s and H100s.
+Table A3: Training hyperparameters. LJ times are in reduced units. For LJ, TmaxT_{\max} is given for TS=1T_{S}=1 / TS=4T_{S}=4.
+LJ-13
+LJ-55
+AL2
+AL4
+AL6
+Blocks ×\times attention layers
+9×19\times 1
+9×19\times 1
+8×28\times 2
+8×28\times 2
+8×28\times 2
+Channels / heads
+256 / 4
+256 / 4
+384 / 6
+384 / 6
+384 / 6
+Parameters
+9.4M
+9.4M
+46.6M
+46.6M
+46.6M
+Gate orders (na,nb)(n_{a},n_{b})
+(1,2)(1,2)
+(1,2)(1,2)
+xx: (3,3)(3,3), pp: (2,3)(2,3)
+Fixed ω\omega (all gates)
+4040
+333​ps−1333\,\mathrm{ps}^{-1}
+Reference cap τ0=δ\tau_{0}=\delta
+0.01
+0.01
+0.75 fs
+Minimum elapsed time TminT_{\min}
+2×10−52\times 10^{-5}
+2×10−52\times 10^{-5}
+0.02 fs
+TmaxT_{\max}
+0.5 / 0.1
+0.5 / 0.1
+100 fs
+85 fs
+85 fs
+TmaxT_{\max} ramp (start, duration)
+0.05, 10%
+0.05, 10%
+1 fs, 15%
+Log-uniform weight ww
+0.4
+0.4
+0.25
+0.25
+0.25
+Batch size
+256
+256
+512
+512
+1024
+Training steps
+300k
+600k
+750k
+1.5M
+1M
+Learning-rate warm-up
+0.5%0.5\%
+Two-step EMA decay
+0.9950.995
+Evaluation EMA decay
+0.9950.995
+HFM training
+For AL4 and AL6, we train HFM using the public implementation of Ripken et al. (2026), with the same data splits and force fields as our method. The model has six transformer layers, 256 channels and eight attention heads.
+We use a global batch size of 512 and seed 42. AdamW uses β=(0.9,0.95)\beta=(0.9,0.95), no weight decay and gradient clipping at norm 5. The learning rate increases from 10−610^{-6} to 10−410^{-4} over the first 1% of updates, then follows cosine decay to 10−810^{-8}. The maximum elapsed time is 10 fs, with 75% of training samples assigned zero elapsed time and the remainder drawn using HFM’s improved time sampler. The momentum-augmentation temperature has mean 300 K for AL4 and 310 K for AL6, with standard deviation 150 K. We evaluate the final EMA parameters.
+Training compute
+We set the HFM update counts to match the estimated FLOPs of our method on each system (Table A4). We estimate FLOPs using JAX 0.9.2 CPU cost analysis of the loss and its parameter gradients, multiplied by the number of training updates. This includes model evaluations, teacher evaluations, Jacobian–vector products and force computations within the loss.
+Table A4: Training compute on AL4 and AL6. Parameter counts, completed training updates and estimated FLOPs for the loss and parameter gradients. FLOP totals follow the accounting described above.
+System
+Method
+Parameters (M)
+Batch size
+Updates
+FLOPs (101810^{18})
+AL4
+HFM
+9.09
+512
+2 061 0972\,061\,097
+15.513
+KC-maps
+46.58
+512
+1 500 0001\,500\,000
+15.513
+AL6
+HFM
+9.09
+512
+1 957 8761\,957\,876
+31.299
+KC-maps
+46.58
+1024
+1 000 0001\,000\,000
+31.299
+
+## [H3] D.4 Evaluation
+Lennard-Jones
+We run 5000 parallel Metropolis–Hastings chains (Hastings, 1970) for 5000 steps, using learned proposals at τ=0.05\tau=0.05 for LJ-13 and τ=0.02\tau=0.02 for LJ-55. Each step computes the Metropolis-Hastings acceptance ratio to accept or reject the proposal. All chains start from the same energy-minimized configuration, and we evaluate their final states. MALA uses the same initialization and number of chains. We sweep physical step sizes h∈{10−4,3×10−4,10−3,3×10−3,10−2,0.02,0.05}h\in\{10^{-4},3\times 10^{-4},10^{-3},3\times 10^{-3},10^{-2},0.02,0.05\}, with 50005000 steps of sampling on one L40S per setting. We select hh using validation Geo-𝒲2\mathcal{W}_{2}, giving 3×10−43\times 10^{-4} for LJ-13 and 10−410^{-4} for LJ-55.
+Energy 𝒲2\mathcal{W}_{2} compares the 5000 endpoint energies with the 10k test energies.
+Geo-𝒲2\mathcal{W}_{2} compares the endpoints with 5000 test configurations as done in (Klein et al., 2023b). Published baseline values are taken from Potaptchik et al. (2025).
+Molecular reference trajectories
+Training uses samples drawn independently from the datasets provided in (Köhler et al., 2021) for AL2 and (Tan et al., 2025) for AL4 and AL6, whereas evaluation compares generated trajectories with long MD references. The original AL2 data were generated with the legacy LangevinIntegrator in an older OpenMM release (Eastman et al., 2017). To reduce discretization bias in evaluation and ensure accurate coverage of all modes, we generate new AL2, AL4, and AL6 references with OpenMM 8.5.1 using LangevinMiddleIntegrator to serve as ground truth (Leimkuhler and Matthews, 2013), keeping the settings in Table A2 and a 1 fs integration step.
+The references for all systems were run with 16 independent chains where each chain was simulated for 2 μ\mus, with frames saved every 1 ps and the first 1 ns discarded (burn-in). Each run took 300300 GPU-hours, 312312 GPU-hours, and 520520 GPU-hours for AL2, AL4, and AL6, respectively.
+Molecular sampling
+For the results reported in Table 3, we run each setting for one GPU-hour on single L40S with 4 CPU cores, excluding compilation and initialization. All methods start from the same configuration for each molecule, with independently sampled momenta at the target temperature.
+•
+MD: OpenMM LangevinMiddle integrator with a 1 fs step, running 1, 4 or 16 chains.
+•
+HFM: the sampler of Ripken et al. (2026), including its energy and momentum corrections.
+We use τ∈{5,7}\tau\in\{5,7\} fs with {1,16,64}\{1,16,64\} chains for AL2 and AL4, and τ∈{3,5}\tau\in\{3,5\} fs with {1,4,16}\{1,4,16\} chains for AL6.
+AL2 uses the released checkpoint. AL4 and AL6 use the final EMA checkpoints described in Section D.3.
+•
+KC-maps: τ∈{5,10,20,30,40,50,60,70}\tau\in\{5,10,20,30,40,50,60,70\} fs with {8,16,32}\{8,16,32\} chains for all three molecular systems.
+We apply the corrections in Section C.3, with a dimensionless force cap of 7, Nretry=5N_{\mathrm{retry}}=5 attempts per step size and Hthreshold=40H_{\mathrm{threshold}}=40 for energies in units of kB​Tk_{B}T. Failed proposals trigger step-size halving down to 1 fs.
+For each method, Table 3 reports the configuration with the best average across the three metrics:
+MD with 16 chains for all systems; HFM with τ=7\tau=7 fs and 16 / 64 chains for AL2 / AL4, and τ=5\tau=5 fs with 1 chain for AL6;
+KC-maps with τ=30\tau=30 fs and 16 chains for AL2 and AL6, and τ=40\tau=40 fs and 8 chains for AL4.
+Equilibrium Metrics
+For the molecular equilibrium metrics, we discard the first 10% of each chain’s simulated time.
+We pool the remaining frames and draw 10410^{4} without replacement, weighted by the simulated interval each frame represents.
+We compare these with 10410^{4} uniformly drawn reference frames using exact optimal transport, and report the mean and standard deviation over three subsampling draws.
+Following Tan et al. (2026), we compare the generated and reference configurations using empirical Wasserstein-2 distances.
+For samples {xi}i=1n\{x_{i}\}_{i=1}^{n} and {yj}j=1m\{y_{j}\}_{j=1}^{m}, define the empirical distributions μ=1n​∑i=1nδxi\mu=\tfrac{1}{n}\sum_{i=1}^{n}\delta_{x_{i}} and ν=1m​∑j=1mδyj\nu=\tfrac{1}{m}\sum_{j=1}^{m}\delta_{y_{j}}. We compute
+𝒲2,c(μ,ν)=[minπ∈Π⁡(μ,ν)∑i=1n∑j=1mπi​jc(xi,yj)2]1/2,\displaystyle\mathcal{W}_{2,c}(\mu,\nu)=\mathopen{}\mathclose{{\left[\min_{\pi\in\Pi(\mu,\nu)}\sum_{i=1}^{n}\sum_{j=1}^{m}\pi_{ij}\,c(x_{i},y_{j})^{2}}}\right]^{1/2},
+(140)
+where Π⁡(μ,ν)\Pi(\mu,\nu) contains couplings with marginals μ\mu and ν\nu. The squared cost c​(x,y)2c(x,y)^{2} determines which properties of the configurations are compared.
+For ℰ\mathcal{E}-𝒲2\mathcal{W}_{2}, let ℰ⁡(x)\mathcal{E}(x) denote the potential energy in units of kB​Tk_{B}T. We use
+cℰ​(x,y)2=|ℰ⁡(x)−ℰ⁡(y)|2.\displaystyle c_{\mathcal{E}}(x,y)^{2}=\bigl|\mathcal{E}(x)-\mathcal{E}(y)\bigr|^{2}.
+(141)
+For 𝒯\mathcal{T}-𝒲2\mathcal{W}_{2}, let Dihedrals⁡(x)\operatorname{Dihedrals}(x) collect all backbone (ϕ,ψ)(\phi,\psi) angles in radians.
+Its length is D=2,6,10D=2,6,10 for AL2, AL4 and AL6, respectively. We account for angle periodicity using
+c𝒯​(x,y)2=∑ℓ=1D[(Dihedrals⁡(x)ℓ−Dihedrals⁡(y)ℓ+π)mod2​π−π]2.\displaystyle c_{\mathcal{T}}(x,y)^{2}=\sum_{\ell=1}^{D}\Bigl[\bigl(\operatorname{Dihedrals}(x)_{\ell}-\operatorname{Dihedrals}(y)_{\ell}+\pi\bigr)\bmod 2\pi-\pi\Bigr]^{2}.
+(142)
+Each term is the squared shortest angular difference, so angles separated by 2​π2\pi are equivalent.
+For TICA-𝒲2\mathcal{W}_{2}, we compare configurations along slowly varying coordinates identified by time-lagged independent component analysis (Pérez-Hernández et al., 2013).
+Let xtx_{t} denote the mean-centered molecular feature time series, comprising pairwise distances among carbon and nitrogen atoms and the sine and cosine of backbone angles, with the reference feature mean subtracted. For a trajectory of MM frames and lag ℓ\ell, the instantaneous and time-lagged covariance estimates with uniform frame weights are
+C^00\displaystyle\widehat{C}_{00}
+=1M−ℓ​∑t=1M−ℓxt​xt⊤,C^0​ℓ=1M−ℓ​∑t=1M−ℓxt​xt+ℓ⊤.\displaystyle=\frac{1}{M-\ell}\sum_{t=1}^{M-\ell}x_{t}x_{t}^{\top},\qquad\widehat{C}_{0\ell}=\frac{1}{M-\ell}\sum_{t=1}^{M-\ell}x_{t}x_{t+\ell}^{\top}.
+(143)
+TICA finds directions with high autocorrelation at lag ℓ\ell by solving the generalized eigenvalue problem
+C^0​ℓ​wj=λj​C^00​wj\displaystyle\widehat{C}_{0\ell}w_{j}=\lambda_{j}\widehat{C}_{00}w_{j}
+(144)
+where λj\lambda_{j} measures the autocorrelation of the projected component at lag ℓ\ell, and wjw_{j} defines the corresponding direction, normalized so that wj⊤​C^00​wj=1w_{j}^{\top}\widehat{C}_{00}w_{j}=1.
+We retain the first two components and use the squared transport cost
+cTICA​(x,y)2=∑j=12λj2​(wj⊤​x−wj⊤​y)2.\displaystyle c_{\mathrm{TICA}}(x,y)^{2}=\sum_{j=1}^{2}\lambda_{j}^{2}\bigl(w_{j}^{\top}x-w_{j}^{\top}y\bigr)^{2}.
+(145)
+In practice, we fit the Koopman-reweighted covariance estimates using deeptime (Hoffmann et al., 2022). Reference trajectories have frames space at 1 ps. We use a lag of 100 frames (100 ps) for AL2 and 1000 frames (1 ns) for AL4 and AL6. The TICA projections are fitted on the long MD reference trajectories consisting of 16 chains of 2 μ\mus of simulation per chain. We apply that same projection to every method’s samples and the reference configurations.
+Mode discovery
+For the discovery curves in Fig. 3, we use the TICA projections
+fitted on each system’s 32​μ32\,\mus MD reference with a 11 ns lag.
+We divide the TICA plane into four regions using splits at
+TIC0=−3\mathrm{TIC0}=-3 and TIC1=−2\mathrm{TIC1}=-2 for AL4, and
+TIC0=−2\mathrm{TIC0}=-2 and TIC1=−2\mathrm{TIC1}=-2 for AL6.
+A mode counts as discovered once a single chain remains in its region for
+2020 ps of simulated time. We record the GPU time of the frame that completes
+this stay. We include burn-in frames from the one-hour runs, but exclude
+the startup segments of KC-maps.
+Kinetic metrics
+We measure the mean first-passage time (MFPT) between modes and the autocorrelation of mode occupancy, both from trajectories saved every 1 ps.
+Mode labels
+We obtain the modes using the reference MD free energy F⁡(ϕ,ψ)=−kB​T​ln⁡p⁡(ϕ,ψ)F(\phi,\psi)=-k_{B}T\ln p(\phi,\psi), obtained by a watershed on a 120×120120\times 120 grid. Modes separated by saddles below 0.5​kB​T0.5\,k_{B}T or holding under 0.5%0.5\% of the population are merged. A mode’s core is the region of its basin with F≤Fmin+2​kB​TF\leq F_{\min}+2\,k_{B}T. A frame inside a mode’s core takes that mode’s label. A frame outside all cores keeps the label of the last core visited, so brief excursions do not count as transitions. Frames before the first core visit are unlabelled.
+Mean first-passage time.
+For distinct modes SS and DD, let sks_{k} be the time of the kk-th entry into SS from another mode (the first core visit is not an entry). The first-passage time from this entry is the time until the trajectory first enters the core of DD,
+TkS→D=inf{u>0:Xsk+u∈D},τS→D=𝔼⁡[TkS→D].\displaystyle T_{k}^{S\to D}=\inf\{u>0:X_{s_{k}+u}\in D\},\qquad\tau_{S\to D}=\mathbb{E}\big[T_{k}^{S\to D}\big].
+(146)
+If the trajectory ends before reaching DD, we only know that TkS→DT_{k}^{S\to D} exceeds the remaining time CkC_{k}.
+To keep these censored passages, we model passage times as exponential and use the maximum-likelihood estimate
+τ^S→D=∑kmin⁡(TkS→D,Ck)∑k𝟏{TkS→D≤Ck},\displaystyle\widehat{\tau}_{S\to D}=\frac{\sum_{k}\min\big(T_{k}^{S\to D},C_{k}\big)}{\sum_{k}\mathbf{1}\big\{T_{k}^{S\to D}\leq C_{k}\big\}},
+(147)
+the total observed waiting time divided by the number of completed passages.
+Without censoring, this is the sample mean of the passage times.
+Autocorrelation.
+For each method, let πA\pi_{A} be the fraction of its labelled frames in mode AA.
+The autocorrelation of mode occupancy is
+CA​(t)=PA​A​(t)−πA1−πA,\displaystyle C_{A}(t)=\frac{P_{AA}(t)-\pi_{A}}{1-\pi_{A}},
+(148)
+where PA​A​(t)P_{AA}(t) is the fraction of frames labelled AA that are labelled AA again a lag tt later. CAC_{A} decays from 1 to 0 as the dynamics forget which mode they started in.
+Transition probabilities.
+For modes ii and jj, Pi​j​(t)P_{ij}(t) is the fraction of frames labelled ii that are labelled jj a lag tt later, pooled over chains.
+As t→∞t\to\infty, Pi​j​(t)P_{ij}(t) converges to the population of mode jj, so it tests both the relaxation time scales and the stationary distribution.
+
+## [H2] Appendix E Additional Experiments
+
+## [H3] E.1 Equilibrium Results across step size
+In Fig. A1, we show the performance of KC-maps across τ∈[5,70]\tau\in[5,70]\,fs on equilibrium sampling against the baseline molecular dynamics run on a single GPU-hour. We compare both methods to the reference molecular dynamics simulation (16 chains ×\times 2 μ\mus).
+Figure A1: Equilibrium results across step size. Equilibrium metrics for KC-maps with and without detailed-balance loss against reference long MD.
+Moreover, we demonstrate the ability of our method to extrapolate beyond its training distribution and recover modes not seen during training. Namely, for the AL6 system, Fig. A2 shows the reference distribution from long MD, the training data distribution on the train split from (Tan et al., 2025), which has the missing bottom left mode, and our samples from long simulation from our method (16 chains ×\times 400400 ns per chain for a total of 4040 GPU-hours).
+Figure A2: AL6 sampling beyond the training distribution.
+TICA projections of reference long MD, training data, and KC-maps samples.
+The KC-maps samples are pooled from 16 chains of approximately 400​ns400\,\mathrm{ns} each. The lower-left mode is absent from the training configurations but visited by KC-maps.
+
+## [H3] E.2 Throughput across step sizes
+We show the throughput measured in simulated time across τ\tau for our method against a single chain of MD. We see in smaller systems, the method lags behind in simulated time for a single chain below τ=50\tau=50 fs. However, this gap closes as system sizes grow larger e.g. KC-maps exceeds MD throughput for single chain at τ=40\tau=40 fs for AL6. Moreover, as seen in Fig. 3, KC-maps better utilizes GPU resources when simulating parallel chains in a single GPU, highlighting the advantage of deep learning based approaches for accelerated molecular dynamics.
+Figure A3: Aggregate physical time simulated across chains across τ\tau for n_chains∈1,16,32\texttt{n\_chains}\in{1,16,32}. All runs on a single L40S GPU.
+
+## [H3] E.3 Metropolis–Hastings acceptance across step sizes
+We show the Metropolis–Hastings acceptance rates across different τ\tau. We observe strong acceptances at small τ\tau for all systems. We evaluate each system using 10K sources with average across 16 proposals per source across τ∈[5,100]\tau\in[5,100]\,fs for AL2 and τ∈[5,85]\tau\in[5,85]\,fs AL4 and AL6. For AL2, acceptance remains above 20%20\% for the evaluated step sizes τ<80\tau<80 fs. For AL4 and AL6, the acceptance rates considerably drop and are practically unusable for simulation for larger τ\tau. The force-field and simulation settings vary across systems (Table A2) and may also affect acceptance rates.
+Figure A4: Acceptance rates across step size for KC-maps.
+
+## [H3] E.4 Comparison to MLE on Trajectory Data
+We compare our method under same settings, i.e., model parameterization, training steps, and with ℒD​B{\mathcal{L}}_{DB} loss, but instead train using MLE on trajectory data from MD. In Fig. A5, we see our method is competitive to MLE directly from data, showcasing that we do not need trajectory data to learn accelerated dynamics for τ\tau up to 70 fs.
+Figure A5: Equilibrium accuracy on AL2 across step sizes: trajectory MLE vs. ℒK​C{\mathcal{L}}_{KC}. 2-Wasserstein distances to reference MD for 16 chains run for one hour on a single L40S GPU at each τ\tau.
+Error bars are the standard deviation over three subsamples of the trajectory. The dashed line is MD with 16 chains for one hour.
+
+## [H3] E.5 AL2 transition probabilities
+Fig. A6 reports the transition probabilities Pi​j​(t)P_{ij}(t) of KC-maps and reference long MD between the four AL2 modes (Section D.4). We assign each frame a model label as described in Section D.4, discarding the first 10% of each trajectory for KC-maps and the first 1 ns for each MD trajectory.
+We evaluate the lags on a logarithmically spaced grid from 1 ps to 5 ns. At each lag tt, we pool all pairs of frames separated by tt. within the same trajectory across 16 trajectories. We estimate Pi​j​(t)P_{ij}(t) as the number of pairs starting in mode ii and ending in mode jj, divided by the number starting in mode ii.
+For each method, we estimate uncertainty by bootstrapping trajectories
+(Grossfield et al., 2018). We draw 16 trajectories with replacement,
+pool their transition counts, and recompute Pi​j​(t)P_{ij}(t).
+We repeat this procedure 2000 times. At each lag, the 2.5th and 97.5th
+percentiles of these estimates define the 95% confidence interval.
+Figure A6: AL2 transition probabilities. Pi​j​(t)P_{ij}(t) from mode ii (rows) to mode jj (columns) against the lag tt.
+Shaded bands are 95% bootstrap intervals over chains.
+
+## [H3] E.6 Target EMA decay
+In Fig. A7, the stop-gradient target (𝚎𝚖𝚊​_​𝚍𝚎𝚌𝚊𝚢=0\mathtt{ema\_decay}=0) has the highest NLL at every elapsed time, decays between 0.99 and 0.9995 perform similarly, and the slowest decay, 0.99975, degarding in performance.
+Figure A7: Target EMA decay on AL2.
+Models differ only in 𝚎𝚖𝚊​_​𝚍𝚎𝚌𝚊𝚢\mathtt{ema\_decay} for the two-step target η=EMA⁡(θ)\eta=\operatorname{EMA}(\theta) in Eq. 12. All models are trained for 500K steps with batch size 512. We report NLL on MD transition samples at τ∈{10,20,50,100}\tau\in\{10,20,50,100\} fs. A decay of zero corresponds to η=stopgrad⁡(θ)\eta=\operatorname{stopgrad}(\theta).
+
+## [H3] E.7 Flow parameterizations
+We compare three coordinate choices for the affine coupling flow, using the same Gaussian reference μ⁡(x,τ)+L⁡(τ)​z\mu(x,\tau)+L(\tau)z, where z∼𝒩⁡(0,I)z\sim\mathcal{N}(0,I), μ⁡(x,τ)=x+m⁡(x,τ)\mu(x,\tau)=x+m(x,\tau), and Σ⁡(τ)=L⁡(τ)​L​(τ)⊤\Sigma(\tau)=L(\tau)L(\tau)^{\top}. Writing Ψ\Psi for the coupling map in the chosen coordinates, the three parameterizations are
+Standard:
+y=Ψ⁡(x+m⁡(x,τ)+L⁡(τ)​z,x,θ),\displaystyle y=\Psi\bigl(x+m(x,\tau)+L(\tau)z;x,\theta\bigr),
+Displacement:
+y=x+m⁡(x,τ)+Ψ⁡(L⁡(τ)​z,x,θ),\displaystyle y=x+m(x,\tau)+\Psi\bigl(L(\tau)z;x,\theta\bigr),
+Whitened:
+y=x+m⁡(x,τ)+L⁡(τ)​Ψ​(z,x,θ).\displaystyle y=x+m(x,\tau)+L(\tau)\Psi(z;x,\theta).
+(149)
+The standard flow transforms the full joint state, the displacement flow transforms residuals about the reference mean, and the whitened flow transforms standard Gaussian coordinates. All three recover the Gaussian reference when Ψ\Psi is the identity.
+We adapt the gates to each coordinate choice. Using κn​(τ)=(ω​τ)n/[1+(ω​τ)n]\kappa_{n}(\tau)=(\omega\tau)^{n}/[1+(\omega\tau)^{n}], the gates are
+AxApBxBpStandardκ3κ2κ3κ2Displacementκ2κ2κ3κ2Whitenedκ2κ2κ3κ3,\displaystyle\begin{array}[]{l|cc|cc}&A_{x}&A_{p}&B_{x}&B_{p}\\
+\hline\cr\text{Standard}&\kappa_{3}&\kappa_{2}&\kappa_{3}&\kappa_{2}\\
+\text{Displacement}&\kappa_{2}&\kappa_{2}&\kappa_{3}&\kappa_{2}\\
+\text{Whitened}&\kappa_{2}&\kappa_{2}&\sqrt{\kappa_{3}}&\sqrt{\kappa_{3}},\end{array}
+where AA gates the log scale and BB gates the shift in the corresponding coordinates.
+For bounded coupling outputs, these choices give physical corrections of at most O⁡(τ3)O(\tau^{3}) in position and O⁡(τ2)O(\tau^{2}) in momentum in all three representations. These gate orders differ from the main model (see Section B.3.3).
+Figure A8: Flow parameterization on AL2. Comparison of standard, displacement, and whitened flows, each trained for 500K steps with batch size 512 and evaluated using EMA parameters with decay 0.9990.999.
+Lines and shaded bands show the mean and standard deviation across training seeds: 4242, 4343, and 4444 for all three parameterizations.
+Left: NLL per degree of freedom (DoF) on molecular dynamics samples.
+Right: ℰ\mathcal{E}-𝒲2\mathcal{W}_{2} in units of kB​Tk_{\mathrm{B}}T, averaged over source configurations.
+In Fig. A8, displacement and whitened flows perform similarly at short elapsed times, while the displacement flow has lower mean NLL and ℰ\mathcal{E}-𝒲2\mathcal{W}_{2} at longer elapsed times. Both improve on the standard flow across the evaluated step sizes.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+
+## [H2] Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" () button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

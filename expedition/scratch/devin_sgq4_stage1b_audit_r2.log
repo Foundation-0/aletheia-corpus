@@ -1,0 +1,78 @@
+I'll start by exploring the snapshot structure to understand what I'm auditing.
+
+Shell is restricted here. I'll use the file tools directly.
+
+Large file (5913 lines). Let me locate the key functions and error codes.
+
+I've completed the read-only review. Note one limitation up front: the `exec` tool is blocked by a deny rule in this session, so I could **not** recompute SHA-256 digests. The cryptographic chain was verified by cross-consistency of recorded digests across [SHA256SUMS](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/SHA256SUMS), [PREREG_AMENDMENT_003_STAGE1B_SOP25.json](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/PREREG_AMENDMENT_003_STAGE1B_SOP25.json) and the sealed artifacts, not by recomputation.
+
+# Severity-Graded Findings
+
+## P1
+
+**P1-1 — `axiom_violations` conflates correctly-REJECTED disallowed-axiom attempts with accepted soundness violations, making the parent KG-SGQ4-3 `$65` unlock effectively unreachable and contradicting KG-1B-1.**
+
+The counter increments on any attempt that *compiled* with a non-allowed axiom, regardless of acceptance: [modal_sgq4_stage01.py:2073-2074](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/modal_sgq4_stage01.py) (and the resume path at :1730-1734, single-shot path at :2159-2160). The verifier never returns `verified: True` with `axiom_ok: False` ([sgq4_lean_verifier.py:407-413](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/sgq4_lean_verifier.py), :1440-1449), so every increment on a rejected attempt is a *healthy* verifier outcome, not a soundness failure.
+
+That same scalar is then treated as a hard failure in the parent gate:
+- `modal_sgq4_stage01.py:2880` — `passed` requires `axiom_violations == 0`
+- `modal_sgq4_stage01.py:2908` — sealed into the receipt core
+- `modal_sgq4_stage01.py:2952` — `verify_stage1_lift_receipt` hard-raises `ERR_STAGE1_AXIOM_VIOLATIONS`, the Stage-2 gate invoked at `modal_sgq4_stage01.py:5265-5271`
+- fed from `sgq4_stage1.py:2153` (`a3_pass8["axiom_violations"]`)
+
+KG-1B-1 uses the correct semantics (`accepted_axiom_violations == 0`, [sgq4_stage1.py:181-181](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/sgq4_stage1.py)), so the two gates disagree on what an "axiom violation" is — directly in scope for checklist item 4.
+
+This is not hypothetical. The sealed Stage-1 baseline already tripped it: [stage1_lift_receipt.json:5-5](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/artifacts/stage1_lift_receipt.json) records `axiom_violations: 2`, while the suite asserts those same two were *rejected*, with zero accepted: `test_sgq4_stage1b_sop25.py:531-532`. With an empirical base rate of 2/1600 attempts from the directly comparable SFT'd model, `stage1b_lift_receipt.json` is likely to carry `axiom_violations >= 1`, forcing `kg_sgq4_3_passed: false` and a hard `ERR_STAGE1_AXIOM_VIOLATIONS` **independently of the measured lift**. The `$8.00` run can therefore buy a scientific success that cannot unlock Stage-2. `PREREG_AMENDMENT_003` line 97 states the parent gate as `>= +10.0 pp over A0 AND >= +5.0 pp over A1` — it does not disclose the additional "zero compiled-disallowed-axiom attempts across 1,600 samples" term that is actually enforced.
+
+**P1-2 — No gate binds the preregistered training protocol (`steps: 160`) to the sealed lift receipt or the kill gates; a truncated or OOM-aborted run seals a passing verdict.**
+
+Two silent-degradation exits: wall-budget break at [modal_sgq4_stage01.py:4004-4012](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/modal_sgq4_stage01.py) and OOM "graceful exit" after only 10 steps at [modal_sgq4_stage01.py:4087-4093](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/modal_sgq4_stage01.py). The flags are recorded (`modal_sgq4_stage01.py:4246-4248`) but consumed by nothing:
+- `evaluate_kg_sgq4_3_lift`'s receipt core omits them entirely (`modal_sgq4_stage01.py:2885-2910`)
+- `evaluate_stage1b_kill_gates` ignores them (`sgq4_stage1.py:168-199`) — so KG-1B-1, named `mechanism_active`, can pass on a 10-step run whose `val_ce` happened to drop
+- `verify_stage1_lift_receipt` does not check them (`modal_sgq4_stage01.py:2940-2970`), so the `$65` unlock accepts a protocol-incomplete receipt
+
+Aggravating for this specific run: Stage-1 consumed 2,008.7 s of train-subprocess wall for 160 steps **without** a KL anchor (`artifacts/stage1_live_h200_result.json:36,26751`). Stage-1B adds a full no-grad reference forward per micro-batch plus FP32 chunked log-softmax over 248,320 vocab (`modal_sgq4_stage01.py:4044-4059`, :3382-3430) under the same envelope, with the effective cap further squeezed to `t_gpu0 + 3600` by [sgq4_stage1.py:1891-1892](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/sgq4_stage1.py) interacting with `max_train_wall_s: 3400` at `sgq4_stage1.py:1577-1581`. Truncation probability is materially higher than it was for Stage-1, and the failure mode is silent.
+
+## P2
+
+**P2-1** — `_stage1_train_subprocess_worker` accepts `active_kl_mode in ("forward_kl", "reverse_kl", "symmetric_kl")` at [sgq4_stage1.py:1397-1403](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/sgq4_stage1.py), where checklist item 2, `PREREG_AMENDMENT_003` line 100, and the outer layer (`sgq4_stage1.py:1800-1806`) all pin `== "forward_kl"`. Not P1: the cfg is derived verbatim from the SHA-verified amendment doc (`sgq4_stage1.py:1790, 1908`), so no live path reaches the laxer branch. Defense-in-depth is weaker than specified.
+
+**P2-2** — `_stage1_train_subprocess_worker` performs **no** `PREREG_AMENDMENT_003` SHA-256 verification; the function body `sgq4_stage1.py:1334-1409` contains no digest check, against checklist item 2's "BOTH ... unconditional ... inside the container". The outer layer does verify, in the same container, at `sgq4_stage1.py:1775-1785`.
+
+**P2-3** — `PREREG_AMENDMENT_003_STAGE1B_SOP25.json` lacks the explicit machine-readable key `supersedes_parent_kg_sgq4_3_for_stage2_grpo: false`; non-supersession appears only as free text in `parent_threshold_relationship` ([PREREG_AMENDMENT_003_STAGE1B_SOP25.json:97-97](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/PREREG_AMENDMENT_003_STAGE1B_SOP25.json)). The code emits the key (`sgq4_stage1.py:203`) and the test checks only the code's output (`test_sgq4_stage1b_sop25.py:576`), so nothing binds prereg to implementation.
+
+**P2-4** — `SHA256SUMS` does not cover the Stage-1B surface: no entry for `PREREG_AMENDMENT_003_STAGE1B_SOP25.json`, `test_sgq4_stage1b_sop25.py`, `artifacts/stage1b_dry_run_plan.json`, or `artifacts/stage1b_test_report.json`, and the `modal_sgq4_stage01.py` / `sgq4_stage1.py` digests at [SHA256SUMS:25-30](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/SHA256SUMS) predate the Stage-1B code now resident in those files. The manifest is stale for the snapshot under audit. (Could not confirm the mismatch by recomputation — see limitation above.)
+
+**P2-5** — Asymmetric comparator derivation. A0 is derived dynamically and correctly from the SHA-bound baseline (`sgq4_stage1.py:2177-2178`), but the A2 Plain-SFT comparator `55.0` (`sgq4_stage1.py:160, 194, 2184`) and the KG-1B-2 constants `198` / `50.51` (`sgq4_stage1.py:186`) are hardcoded rather than read from the sealed artifacts. They currently match (`artifacts/stage1_lift_receipt.json:27` → `pass8_a3_pp: 55.0`), but no code path re-verifies that. Same family: the `58.0` A0 fallback at `sgq4_stage1.py:192`.
+
+**P2-6** — `check_h200_memory_feasibility` does not model Stage-1B's two new VRAM terms: ~290 normalized per-module Gram matrices resident on `cuda:0` for the whole run (`modal_sgq4_stage01.py:3862`) and the KL anchor's duplicate full-vocab logit tensors (`modal_sgq4_stage01.py:4044-4052`). It uses a fixed `act_headroom_gib = 18.0` (`modal_sgq4_stage01.py:739`), producing `"feasible": true` in `artifacts/stage1b_dry_run_plan.json:58-69` on a Stage-1-shaped model. Measured Stage-1 peak was 79.11 GiB of 141 (`artifacts/stage1_live_h200_result.json:26687`), so real headroom is large — but the dry-run attestation is not evidence for the Stage-1B configuration, and the OOM path degrades into P1-2.
+
+## P3
+
+- **P3-1** No test covers `ERR_STAGE1_VARIANT_REQUIRED` (`modal_sgq4_stage01.py:5859-5864`); the suite covers only `ERR_STAGE1B_BUDGET_CAP` (`test_sgq4_stage1b_sop25.py:615-630`) and `ERR_STAGE1_SEALED_OVERWRITE` (:645-655).
+- **P3-2** T1B_01 tests scale invariance (`test_sgq4_stage1b_sop25.py:197-200`) and output zero-padding (:172-174) **without** shrinkage; only input zero-padding is tested through `s=0.15` (:217-233). I verified analytically that `shrink_gram_support_preserving` is positively homogeneous of degree 1 — mask, `d_supp`, and the `1e-12 * max_diag` threshold are all scale-invariant (`modal_sgq4_stage01.py:3235-3242`) — so the code property holds; coverage gap only.
+- **P3-3** The sealed-receipt guard is conditioned on `remote_executor is None` (`modal_sgq4_stage01.py:5013`), a test-only escape hatch inside a safety predicate. No live path reaches it and `sgq4_stage1.py:1882-1886` still fires.
+- **P3-4** Silent fallback: if `probe_trajs` is empty or has no completion tokens, `kl_to_base_last` retains the last *training-step* KL instead of the final-adapter recomputation (`modal_sgq4_stage01.py:4178-4218`), unflagged.
+- **P3-5** π₀ is evaluated under `model.eval()` while π_θ runs under `model.train()` (`modal_sgq4_stage01.py:3751, 4044-4048`); harmless at dropout 0.0 but mode-dependent.
+- **P3-6** `_RouterAwareMoELoRAGate.forward`'s enabled branch reimplements the router (`modal_sgq4_stage01.py:3658-3677`) rather than delegating. Bit-exactness is asserted only against the in-repo mock, which mirrors the same assumption (`test_sgq4_stage1.py:106-122`); the real `Qwen4MoeTextTopKRouter` is not in the snapshot. Grouped/sigmoid scoring or a correction bias would diverge train-time routing from merged-weight vLLM eval.
+- **P3-7** `scale = alpha/rank` uses `alpha = lora_rank*2` (configured 16) with `rank = eff_r` (`modal_sgq4_stage01.py:3706-3724`). Exact as preregistered here because every Qwen4 target has `min(d_in,d_out) >= 512`; would silently inflate on a narrower module.
+- **P3-8** H4 receipts carry no stage/nonce binding beyond `amendment_003_sha256` (`modal_sgq4_stage01.py:5028-5034`); replay for a second Stage-1B run is blocked only by the ledger. Also `study_id == "EXP-SGQ4-V1"` is required (:574) while the Stage-1B study is `EXP-SGQ4-V1B`.
+- **P3-9** Ledger entries record `"stage": "stage1_sft"` with no variant (`modal_sgq4_stage01.py:662-669`), making Stage-1 and Stage-1B spend indistinguishable.
+- **P3-10** `merge_lora_adapter_into_safetensors_dir` symlinks only `resolved.is_file()` entries (`sgq4_stage1.py:964-969`), silently dropping any required subdirectory.
+- **P3-11** KG-1B-1's KL upper bound `10.0` is hardcoded (`sgq4_stage1.py:179`) while the amendment specifies only `kl_to_base_finite_and_bounded: true` with no number (`PREREG_AMENDMENT_003_STAGE1B_SOP25.json:79`).
+
+# Checklist Items That Passed
+
+1. `--stage1-variant` default `""` (`modal_sgq4_stage01.py:5795`) + fail-closed `ERR_STAGE1_VARIANT_REQUIRED` (:5859-5864, RC=2 via :5907-5909). Both sealed-overwrite guards present and correctly ordered **before** H4 verification (`modal_sgq4_stage01.py:5013-5018`; `sgq4_stage1.py:1882-1886`). `<= $8.00` cap enforced in dry-run (:5217-5222) **and** live (:5038-5043); `amendment_003_sha256` bound inside `verify_h4_clearance_receipt` (:598-603). Stage-1B writes are exclusively `stage1b_*` / `stage1b_sop25_lora` / `MODAL_SPEND_RECEIPT_STAGE1B.json` (`sgq4_stage1.py:1766-1773`, `modal_sgq4_stage01.py:5049-5054, 5160`) — I enumerated every write site and found no Stage-1 collision.
+2. `execute_stage1_remote_h200` enforces the full SOP-25 config set including `== "forward_kl"` and unconditional amendment SHA (`sgq4_stage1.py:1779-1817`). Worker enforces 5 of 7 (gaps: P2-1, P2-2).
+3. `shrink → normalize → penalty` preserves all three invariances through `s=0.15` (analytically verified: `modal_sgq4_stage01.py:3212-3242, 3294-3311, 3332-3337`). Gate dispatches to `self.base(hidden_states)` when disabled (:3655-3657) with safe `norm_topk_prob` read (:3667-3673). `dual_gram_penalty_last` recomputed on the final adapter unconditionally, after restore (:4167-4169); all three KL metrics recomputed on both paths (:4177-4218). KG-1B-1 requires `0.0 < kl_val <= 10.0` (`sgq4_stage1.py:179`) and fail-closes on a missing key.
+4. `supersedes_parent_kg_sgq4_3_for_stage2_grpo: False` in the evaluator (`sgq4_stage1.py:203`); parent `+10/+5` thresholds read from `prereg_sgq4_v1.json:208-210` and strictly enforced on the receipt (`modal_sgq4_stage01.py:2964-2970`), which is written for Stage-1B as `stage1b_lift_receipt.json` with `study_id: "EXP-SGQ4-V1"` so the Stage-2 verifier accepts it. KG-1B-3's A0 is dynamically paired from `tb["a0_pass8_solved"]` (`sgq4_stage1.py:2177-2178`).
+5. Budget arithmetic reconciles exactly: `6.1222 − 4.00 = 2.1222` overrun → effective Stage-1 cap `15.8778` (`modal_sgq4_stage01.py:500-504`), `4.2773 + 8.00 = 12.2773 <= 15.8778`, `10.3995 + 8.00 = 18.3995 <= 107.00`, worst case `5400s × $5/hr = $7.50 <= $8.00` (:526-531) — matching `artifacts/stage1b_dry_run_plan.json:2-18`. Zero-leak corpus enforcement is thorough (record-id, normalized-statement, alpha-canonical, and exact-header cross-split checks at `sgq4_stage1.py:585-611`). Digest chain is internally consistent across all seven parent hashes.
+
+```
+P0: 0 | P1: 2 | P2: 6 | P3: 11
+```
+
+VERDICT: HOLD
+
+The two P1s are both cheap to remediate and neither requires touching the trained-model path. P1-1: split the counter into `accepted_axiom_violations` (gating) and `rejected_disallowed_axiom_attempts` (reported, non-gating) in `run_pass_at_k_eval_loop`, gate `evaluate_kg_sgq4_3_lift` / `verify_stage1_lift_receipt` on the former — or, if the strict reading is intended, amend `PREREG_AMENDMENT_003` to disclose the extra term together with the realized Stage-1 rate of 2/1600 so the PI accepts the expected failure. P1-2: add `steps_planned` / `steps_completed` / `stopped_on_wall_budget` / `stopped_on_oom` to the lift-receipt core and require protocol completion in both KG-1B-1 and `verify_stage1_lift_receipt`. I'd fold P2-1 and P2-2 into the same patch, then re-run `test_sgq4_stage1b_sop25.py` with added coverage for `ERR_STAGE1_VARIANT_REQUIRED` and the two uncovered shrunk-invariance cases before re-submitting for clearance.

@@ -1,0 +1,209 @@
+Pretraining on Text Written by a Frontier LLM | Wenhao Chai
+
+Skip to content
+
+  Experiments›Pretraining on Text Written by a Frontier LLM
+
+  Nov 14, 2026
+    EN中文
+
+  
+
+  Pretraining on Text Written by a Frontier LLM
+
+  By Wenhao Chai作者 Wenhao Chai
+
+  Contents
+目录
+
+  
+    Setup设置
+
+    Experiments实验How far from natural text is text written from scratch?从零写的文本离自然文本有多远？
+Does a natural document in the prompt close the gap?提示里放一篇自然文档，能缩小差距吗？
+Is the gap in the format or in the rare tokens?差距在格式上，还是在罕见 token 上？
+Which data gives the lowest Paloma loss?哪种数据的 Paloma 损失最低？
+Why does mixing help?混合为什么有效？
+Does the mix help at full scale?全规模下混合还有效吗？
+Does synthetic text still help when the natural text must be read many times?自然文本必须读很多遍时，合成文本还有用吗？
+
+    Takeaways核心结论
+
+    Related work相关工作
+
+    Acknowledgements致谢
+
+    Experiment record实验记录
+
+    Citation
+
+  
+
+  [Cover animation: the page's main figure drawn in motion, once its runs finish]【封面动画：主图的 run 跑完后，把主图动态画出来】
+
+  Setup设置
+
+  The baseline is the 130m model of the MuonH Qwen3 recipe of the Marin speedrun, trained on 2.6B tokens of fineweb-edu-10B with the 128K Marin tokenizer. Every setting of the recipe stays fixed except the text the model reads, which a frontier LLM writes from three random words or from a fineweb-edu document. A run may mix it with fineweb-edu or read it more than once, as long as it reads 2.6B tokens in all; pilot runs read a tenth as many. We compare Paloma loss, the cross-entropy on Paloma's 16 sources of held-out natural text averaged over the sources, and we never read those sources while writing the data. The runs use this code.
+
+  基线是 Marin speedrun 的 MuonH Qwen3 配方中的 130m 模型，用 128K 个词的 Marin tokenizer 在 fineweb-edu-10B 上训练 2.6B token。配方的所有设置都不变，只换模型读的文本：文本由一个前沿 LLM 写，出发点是三个随机词或一篇 fineweb-edu 文档。一个 run 可以把这些文本和 fineweb-edu 混合，也可以重复读，只要一共读 2.6B token；先导 run 只读十分之一。我们比较 Paloma 损失，即 Paloma 16 个来源的留出自然文本上的交叉熵，对来源取平均；写数据时，我们从不读这些来源的文本。所有 run 使用这份代码。
+
+  Details详细说明
+    The 130m model has 6 layers of width 512, an MLP width of 1792 and 8 heads: 22.8M parameters in the layers, 65.7M in the embedding and 65.7M in the output head. It trains for 4959 steps of 128 sequences of 4096 tokens with MuonH, whose learning rate of 0.02 holds for the first fifth of training and then falls linearly to zero, at data seed 42. A pilot run keeps the recipe and ends the schedule at 496 steps, so its learning rate falls over its own last four fifths. The LLM writes 15 to 25 texts per call, separated by a marker line. Every prompt asks for plain text exactly as it would appear on the page and names no Paloma source or style. Paloma loss is the mean of the 16 per-source cross-entropies, in nats per token of the Marin tokenizer. Eight runs of the baseline on older code end at a Paloma loss of 4.1865, with a standard deviation of 0.0058 between seeds.
+
+    130m 模型有 6 层，宽 512，MLP 宽 1792，8 个头：各层共 22.8M 参数，embedding 65.7M，输出头 65.7M。它用 MuonH 训练 4959 步，每步 128 条长 4096 个 token 的序列；学习率 0.02，在训练的前五分之一保持不变，之后线性降到零；数据种子 42。先导 run 保持配方不变，把调度在第 496 步结束，所以学习率在它自己的后五分之四里下降。这个 LLM 每次调用写 15 到 25 篇文本，篇与篇之间用一行标记隔开。每个提示都要求写成纯文本，和它在页面上的样子完全一样，不提 Paloma 的任何来源或文体。Paloma 损失是 16 个来源各自交叉熵的平均，单位是 Marin tokenizer 每个 token 的 nats。基线在旧代码上跑过 8 次，Paloma 损失为 4.1865，种子之间的标准差为 0.0058。
+
+  
+
+  Experiments实验
+
+  Answered已有结论How far from natural text is text written from scratch?从零写的文本离自然文本有多远？
+
+  Far: trained on it alone, the model ends well above fineweb-edu read as many times, on every Paloma source but code.
+
+  很远：只用它训练，模型的损失远高于读同样遍数的 fineweb-edu；除了代码，Paloma 的每个来源都是这样。
+
+  The LLM writes each text from three random words and a target length drawn from the lengths of fineweb-edu documents, so no natural document enters the prompt.
+
+  LLM 写每篇文本时，只拿到三个随机词和一个目标长度；目标长度按 fineweb-edu 文档的长度分布抽取，所以提示里没有任何自然文档。
+
+  
+  
+
+  Answered已有结论Does a natural document in the prompt close the gap?提示里放一篇自然文档，能缩小差距吗？
+
+  Alone, yes: every kind built on a natural document ends closer to fineweb-edu than text written from scratch, and faithful rewrite closest. Mixed with fineweb-edu, the order reverses, and text written from scratch gains the most.
+
+  单独使用时可以：基于自然文档写的每类文本，都比从零写的文本更接近 fineweb-edu，忠实改写最接近。和 fineweb-edu 混合时顺序反过来，从零写的文本提升最大。
+
+  The generator continues the first 60 words of a fineweb-edu document, or carries a whole document's content into another form of its choosing, or rewrites a whole document in other words with its form kept; training reads only what the generator wrote. The last two read the same documents in the same order.
+
+  生成器续写一篇 fineweb-edu 文档的前 60 个词，或者把整篇文档的内容换成它自己选的另一种形式来写，或者保持整篇文档的形式、换一种说法忠实改写；训练只读生成器写出的部分。后两种用的是同一批文档，顺序也相同。
+
+  
+
+  Answered已有结论Is the gap in the format or in the rare tokens?差距在格式上，还是在罕见 token 上？
+
+  Mostly neither: the space before the end token lowers the loss a little and removing blank lines raises it, while rarer seed words and documents richer in function words do not lower it.
+
+  基本都不是：在结束符前补上空格，损失略降；去掉空行，损失反而升高；用更罕见的种子词，或者选功能词更多的文档，都不能降低损失。
+
+  Text written from scratch already holds more rare tokens than fineweb-edu, while all three arms separate paragraphs with a blank line that fineweb-edu never has. A twin of each arm reads the same text with one newline between paragraphs; another arm writes new text from seed words among the tokenizer's rarest entries. Generated prose also holds fewer function words than fineweb-edu, so a third test trains on each half of the continuation documents, ranked by that rate. The tokenizer pipeline ends every text with a space before the end token, as in every fineweb-edu document, but the generated caches ended without it, so a fourth test adds it to the continuation documents.
+
+  从零写的文本里，罕见 token 已经比 fineweb-edu 多；三个臂的段落之间却都空一行，而 fineweb-edu 从不空行。每个臂都有一个对照臂，读同样的文本，段落之间只留一个换行；另一个臂用 tokenizer 里最罕见的词做种子词，重新写文本。生成的散文里功能词也比 fineweb-edu 少，所以第三个检验把续写文档按功能词比例排序，分成两半，各训一个模型。分词流程给每篇文本的结束符前加一个空格，每篇 fineweb-edu 文档都是这样；生成数据的缓存却没有这个空格，所以第四个检验给续写文档加上它。
+
+  
+  At 130M, blank lines alone lower the loss: fineweb-edu never separates paragraphs with one, and many Paloma sources do. The FineWeb pipeline removes them: its C4 line filter drops every line with fewer than 3 words, and a blank line has none. A ladder asks whether the gain holds as the model grows. The 300M and 520M models of the recipe read fineweb-edu with blank lines in an eighth of the documents, each against the fineweb-edu run of the same size.
+
+  在 130M 上，只加空行就能降低损失：fineweb-edu 从不用空行分段，而很多 Paloma 来源用。空行是 FineWeb 的流水线删掉的：它的 C4 行过滤器删掉每一个少于 3 个词的行，而空行一个词也没有。这组 ladder 检验模型变大以后这个提升还在不在。配方里的 300M 和 520M 模型读八分之一文档加了空行的 fineweb-edu，各自和同样大小、只读 fineweb-edu 的 run 对比。
+
+  
+Answered已有结论Which data gives the lowest Paloma loss?哪种数据的 Paloma 损失最低？
+
+  fineweb-edu with blank lines in an eighth of its documents and a quarter of the batches written from scratch, ending on that fineweb-edu alone: 3.968 nats, 0.216 below fineweb-edu read once.
+
+  八分之一文档加了空行的 fineweb-edu，混入占四分之一 batch 的从零写文本，训练最后只读这份 fineweb-edu：损失 3.968 nats，比只读一遍的 fineweb-edu 低 0.216。
+
+  Mixing and repetition count as data choices, so every setup with its passes and its share of fineweb-edu appears here.
+
+  混合和重复都算数据的选择，所以每种数据连同它的遍数和 fineweb-edu 所占的比例，都放在这里比较。
+
+  
+  Each fully synthetic pilot run reads one kind of text four times, and two more read all four kinds at a quarter each, once and four times. At full scale, one run reads every text of the four kinds' final pools about once and still ends above fineweb-edu read once. Three runs then give a little of the training to fineweb-edu: 8% of the batches mixed evenly, the same 8% in the last 399 steps, or 16% in the last 799 steps. Placed at the end, 8% of natural text lowers the loss 0.088 nats below fineweb-edu alone, and twice as much gains nothing more.
+
+  先导规模下，纯合成数据的 run 每个只用一类文本，读 4 遍；另有两个 run 让四类文本各占四分之一，一个读 1 遍，一个读 4 遍。完整规模下，一个 run 把四类文本最终快照里的全部文本各读约一遍，损失仍高于只读一遍的 fineweb-edu。另外三个 run 把一小部分训练留给 fineweb-edu：8% 的 batch 均匀混入；同样的 8% 全放在最后 399 步；或者 16% 全放在最后 799 步。放在最后时，8% 的自然文本就让损失比只用 fineweb-edu 低 0.088 nats；加到 16%，损失也不再下降。
+
+  
+Answered已有结论Why does mixing help?混合为什么有效？
+
+  Through code and RedPajama: almost all of the gain sits on those two sources, most of it needs the blank lines of the synthetic text, and blank lines alone do not give it.
+
+  靠代码和 RedPajama：提升几乎都在这两个来源上；大部分提升需要合成文本里的空行，但只加空行得不到这份提升。
+
+  Half fineweb-edu and half text written from scratch scores below fineweb-edu alone, and almost all of the gain sits in code and RedPajama, two sources full of blank lines and indentation. Five arms take the mix apart: the same mix with the synthetic text's blank lines collapsed to one newline, smaller shares of synthetic text, and the other two kinds of synthetic text in place of text written from scratch. A sixth arm has no synthetic text at all: fineweb-edu, which holds no blank line, with every line break in half of its documents made a blank line.
+
+  fineweb-edu 与从零写的文本各占一半，Paloma 损失比只用 fineweb-edu 低；提升几乎都在代码和 RedPajama 上，这两个来源里空行和缩进很多。五个臂把混合拆开来看：同样的混合，但合成文本的空行都合成一个换行；合成文本占更小的比例；用另外两种合成文本代替从零写的文本。第六个臂完全不用合成文本：fineweb-edu 本身没有一个空行，把它一半文档里的每个换行都改成空行。
+
+  
+Answered已有结论Does the mix help at full scale?全规模下混合还有效吗？
+
+  Yes: a quarter of the batches written from scratch lowers the loss 0.19 nats below fineweb-edu. A larger share or another kind costs, a second kind adds nothing, and ending training on natural text lowers the loss further.
+
+  有效：把四分之一的 batch 给从零写的文本，损失比 fineweb-edu 低 0.19 nats。份额再大或换成别的种类，损失都升高；再加第二类文本没有帮助；让训练最后只读自然文本，损失还能再降。
+
+  A pilot run reads only a tenth of the tokens, so a mix's gain there may not survive the full recipe. Every run here keeps the recipe and its 2.6B tokens and changes only the data. The first runs repeat the pilot's question: two seeds give an eighth of the batches to all the synthetic text written by then, and a control reads fineweb-edu alone with blank lines added to an eighth of its documents. The rest take the project's three questions in turn. For the share, text written from scratch takes 12.5%, 25% or 37.5% of the batches. For the kind, a quarter of the batches goes to one kind alone or to all four together, and two runs add continuation beside text written from scratch. For the order, the text written from scratch moves into the first or the second half of training, or ends before the last 8% of the steps, so that training ends on fineweb-edu alone. Other runs change how many times the text written from scratch is read, and whether fineweb-edu has blank lines.
+
+  先导 run 只读十分之一的 token，混合在那里的提升到了完整配方下不一定还在。这里每个 run 都保持完整配方和它的 2.6B token，只换数据。最先几个 run 在全规模下重复先导的问题：两个种子把八分之一的 batch 给当时写出的全部合成文本；对照只用 fineweb-edu，在其中八分之一的文档里加上空行。其余的 run 依次回答本项目的三个问题。比例：从零写的文本占 12.5%、25% 或 37.5% 的 batch。种类：四分之一的 batch 只给一类合成文本，或者四类一起；另有两个 run 在从零写的文本旁边再加续写。顺序：把从零写的文本全挪到训练前半或后半，或者让它在最后 8% 的步数之前读完，训练只用 fineweb-edu 收尾。还有几个 run 改变从零写的文本读几遍，以及 fineweb-edu 加不加空行。
+
+  
+Testing检验中Does synthetic text still help when the natural text must be read many times?自然文本必须读很多遍时，合成文本还有用吗？
+
+  A larger model needs more tokens than the natural text holds. A 520M model keeps its recipe, 10.4B tokens in 9918 steps, but may read only the data of the 130M runs: the 2.6B tokens of fineweb-edu that the 130M baseline reads, and the 2.5B tokens of the four kinds of synthetic text. Read alone, the fineweb-edu is read four times. Three runs give part of the batches to the synthetic text instead, and one of them ends on fineweb-edu alone.
+
+  更大的模型需要的 token 比自然文本多。一个 520M 模型保持它的配方，用 9918 步读 10.4B token，但只能用 130M run 的数据：130M 基线读过的 2.6B token fineweb-edu，和四类合成文本的 2.5B token。只用 fineweb-edu 时，它要读 4 遍。另外三个 run 把一部分 batch 换成合成文本，其中一个在训练最后只读 fineweb-edu。
+
+  
+
+  Takeaways核心结论
+
+  Text written from scratch is the synthetic text to mix into natural data. At a quarter of the batches it beats continuation and rephrase, and a faithful rewrite of fineweb-edu documents adds nothing at all. Used alone, the same kinds rank the other way round, so what helps a mix is not what makes synthetic text alone closer to natural text.
+
+  要混进自然数据的合成文本，应该是从零写的文本。都占四分之一的 batch 时，它好于续写和改写；忠实改写 fineweb-edu 文档则完全没有帮助。单独使用时，这几类文本的排序正好相反；所以对混合有用的文本，不是单独使用时最接近自然文本的那一类。
+
+  A quarter of the batches is the best share: an eighth gains less, and three eighths gives part of the gain back. Natural text cannot leave the mix: synthetic text alone ends 0.108 nats above fineweb-edu, even when every text is read only once.
+
+  最好的份额是四分之一的 batch：八分之一提升更少，八分之三会退回一部分提升。自然文本不能从混合里去掉：只用合成文本，即使每篇只读一遍，损失也比 fineweb-edu 高 0.108 nats。
+
+  Natural text belongs at the end. The last steps of training, where the learning rate decays to zero, set the loss: fineweb-edu alone in the last 8% of the steps helps both mixes we tried, and twice as many steps do no better. For the best mix, the natural end works through the start of each document. Its scratch documents teach the model how a document begins, and natural documents begin otherwise. With every scratch document attached after a natural one, only natural text follows the start of a document, and the even mix reaches the loss of the natural end without one. With only 8% fineweb-edu, attaching does not help: each natural document then carries about sixteen generated ones, and the natural end does more than fix the start. Moving the synthetic text early instead costs: all of it in the first half of training puts the loss well above the even mix. The training re-evaluation curves of the same recipe show why: the final model fits the batches of the first quarter no better than unread text, while the learning rate left in the last 8% of the steps is too small to forget the synthetic text read before them. With all three choices made, the best data is fineweb-edu with blank lines in an eighth of its documents and a quarter of text written from scratch, ending on that fineweb-edu alone: 3.968 nats, 0.216 below fineweb-edu read once.
+
+  自然文本应该放在最后。训练最后学习率降到零的那些步决定了损失：最后 8% 的步数只读 fineweb-edu，我们试过的两种混合都因此变好；把这段加长一倍，也没有更好。对最好的混合，自然文本收尾是通过每篇文档的开头起作用的。从零写的文档教给模型一种文档开头，而自然文档的开头不是这样。把每篇从零写的文档接在一篇自然文档后面，文档开头后面就只有自然文本；这样不用自然文本收尾，均匀混合也能达到收尾后的损失。fineweb-edu 只占 8% 时，这样接起来没有帮助：每篇自然文档后面要接大约十六篇生成的文档，而且自然文本收尾的作用不只是改正文档开头。反过来把合成文本挪到前面，就有代价：从零写的文本全放在训练前半，损失比均匀混合高出很多。同一配方的训练再评估曲线说明了原因：最终模型对前四分之一读过的 batch，拟合得和没读过的一样；而最后 8% 的步数里剩下的学习率太小，忘不掉之前读过的合成文本。三个选择都做对，最好的数据是八分之一文档加了空行的 fineweb-edu 混入四分之一从零写的文本，最后只读这份 fineweb-edu：损失 3.968 nats，比只读一遍的 fineweb-edu 低 0.216。
+
+  Most of that gain sits on two of the 16 sources, code and RedPajama. Averaged over the other 14, the best data is only 0.090 lower than fineweb-edu, and on PTB and WikiText it is still higher. These are also the two sources where synthetic text alone costs the most. A lower Paloma average here means mostly better code and RedPajama, and only a little better natural prose.
+
+  这份提升大多来自 16 个来源中的两个：代码和 RedPajama。在其余 14 个来源的平均上，最好的数据只比 fineweb-edu 低 0.090；在 PTB 和 WikiText 上，它仍然更高。只用合成文本时，代价最大的也正是这两个来源。所以这里 Paloma 平均损失更低，主要说明代码和 RedPajama 学得更好，自然散文只好了一点。
+
+  Related work相关工作
+
+  
+    Rephrasing the Web: A Recipe for Compute and Data-Efficient Language Modeling, Maini et al. 2024: rephrases C4 with an instruction-tuned 7B model and trains on the rephrases with and without the real text; the mix lowers perplexity across Pile domains, while rephrases alone lose on noisy ones. Our rephrase arm uses a frontier LLM and drops the natural text from training.
+
+    Demystifying Synthetic Data in LLM Pre-training, Kang et al. 2025: trains over a thousand models on rephrased, textbook-style and natural text; pure rephrases come close to CommonCrawl, textbook-style text falls far behind, and the best mix is about a third rephrased. We ask the same question on Paloma with a fixed recipe.
+
+    How to Synthesize Text Data without Model Collapse?, Zhu et al. 2025: shows that a model trained on Cosmopedia alone is far worse on Paloma sources than one trained on Dolma, and traces the gap to synthetic text that fills few n-gram features. Our text written from scratch is that arm with a frontier generator.
+
+    Rewriting Scaling Laws for Synthetic Data with Compute and Data Constraints, Roberts et al. 2026: fits a scaling law for rewrites of natural documents mixed with natural data, charging the compute that generates them. We fix the compute of training and vary only the data.
+
+  
+  
+    Rephrasing the Web: A Recipe for Compute and Data-Efficient Language Modeling，Maini 等 2024：用指令微调过的 7B 模型改写 C4，分别在有和没有真实文本的情况下训练；混合后在 Pile 各领域上困惑度都更低，只用改写时在噪声多的领域上变差。我们的改写臂用前沿 LLM，并把自然文本从训练中去掉。
+
+    Demystifying Synthetic Data in LLM Pre-training，Kang 等 2025：在改写文本、教材式文本和自然文本上训练了一千多个模型；只用改写文本时接近 CommonCrawl，教材式文本差得多，最好的混合中改写文本约占三分之一。我们在固定配方下、用 Paloma 回答同一个问题。
+
+    How to Synthesize Text Data without Model Collapse?，Zhu 等 2025：只用 Cosmopedia 训练的模型，在 Paloma 各来源上比用 Dolma 训练的差很多，差距来自合成文本只占据很少的 n-gram 特征。我们从零写的文本就是换成前沿生成器的这一臂。
+
+    Rewriting Scaling Laws for Synthetic Data with Compute and Data Constraints，Roberts 等 2026：为自然文档的改写与自然数据的混合拟合缩放定律，并计入生成改写所用的算力。我们固定训练算力，只改数据。
+
+  
+
+  Acknowledgements致谢
+
+  The author is pleased to acknowledge that the work reported on in this post was substantially performed using the Princeton Research Computing resources at Princeton University. Princeton Research Computing is a consortium of groups including the Princeton Institute for Computational Science and Engineering (PICSciE) and Research Computing at Princeton University.
+
+  本文报告的工作主要使用普林斯顿大学 Princeton Research Computing 的计算资源完成。Princeton Research Computing 是由普林斯顿计算科学与工程研究所（PICSciE）和普林斯顿大学 Research Computing 等团队组成的联合体。
+
+  Experiment record实验记录
+
+  
+
+  Citation
+
+  @misc{chai2026synthpretrain,
+  title        = {Pretraining on Text Written by a Frontier LLM},
+  author       = {Chai, Wenhao},
+  year         = {2026},
+  howpublished = {Blog post},
+  url          = {https://wenhaochai.com/exps/synth-pretrain.html}
+}
+
+  
+    Experiments
+    Back to top回到顶部

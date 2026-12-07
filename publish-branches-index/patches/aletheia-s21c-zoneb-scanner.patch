@@ -1,0 +1,1671 @@
+diff --git a/evidence/track-s21c-aska-physical-zone-b-tomography/ASKA_ZONEB_TOMOGRAPHY_REPORT.md b/evidence/track-s21c-aska-physical-zone-b-tomography/ASKA_ZONEB_TOMOGRAPHY_REPORT.md
+new file mode 100644
+index 0000000..ae904cd
+--- /dev/null
++++ b/evidence/track-s21c-aska-physical-zone-b-tomography/ASKA_ZONEB_TOMOGRAPHY_REPORT.md
+@@ -0,0 +1,102 @@
++# Track S21c — Cross-Org `aska-physical` Zone-B, `NaN`-Swallowing & `-O` Bare-`assert` Tomography
++
++- **Track ID:** `TRACK-S21C-ASKA-PHYSICAL-ZONE-B-TOMOGRAPHY`
++- **Oracle Class:** `pure-Z/Q-ast-tomography+zone-b-hardened` (Python 3 standard library only: `ast`, `fractions.Fraction`, `hashlib`, `hmac`, `json`, `os`, `pathlib`; **zero IEEE-754 floats**, **zero external dependencies**, **zero bare `assert`s**, **zero RNG**)
++- **Law-4 Novelty Accounting:** `N1` cross-org systematic static AST + live-reproduction tomography over all `9` public engineering repositories of `aska-physical` (`isPrivate: false` verified live on every repo), cross-pollinating the `FR3-NEW-01` (`max(0.0, NaN) == 0.0`) discovery and `Track S19c` (`ZB01`..`ZB16`) Zone-B adversarial corpus.
++
++---
++
++## 1. OWN_TERMS_FIRST — Problem Statement, Exact Exposure Matrix & Scope Boundary
++
++Every public engineering repository in `aska-physical` ships a standalone verification script (`verify.py`, or `results/track-1-flexure/verify.py` + `src/flexure440.py` in `cfrp-strengthening`) that recomputes structural/thermal/electrical checks and compares them against a committed JSON certificate. We audited all **`9` public `aska-physical` engineering `main` branches** across **four orthogonal verification-trust defect families**:
++
++1. **`F1_BARE_ASSERT_O_STRIP`:** Bare `assert` statements on verification trust paths (silently stripped under `python3 -O`).
++2. **`F2_NAN_SWALLOW_MAXMIN`:** Unchecked Python built-in `max(...)` / `min(...)` calls on float demands, capacities, margins, or residuals — in Python, `max(c, float("nan")) == c` and `min(c, float("nan")) == c` whenever the finite bound `c` is the first argument (or accumulator), silently converting `NaN` into a finite passing value.
++3. **`F3_ZONEB_CERT_DICT_EQ`:** Parsed-dict equality (`json.loads(...) != cert`, `read_json(...) != cert`, `saved != cert`, `fresh != saved`), which silently accepts `ZB06` (`true`/`false` replaced by `1`/`0`), `ZB07` (duplicate JSON keys), `ZB08` (`int` replaced by `.0` float), `ZB10` (CRLF/non-canonical JSON), and `ZB14` (symlinked certificate files).
++4. **`F4_ZONEB_UNGUARDED_JSON_IO`:** Unguarded `json.loads` / `json.load` calls lacking fail-closed `(OSError, UnicodeDecodeError, ValueError)` handling, crashing with raw Python tracebacks on `ZB03` (5,000-digit integer `ValueError`), `ZB15` (directory `IsADirectoryError`), and `ZB16` (invalid UTF-8 `UnicodeDecodeError`, truncated JSON `JSONDecodeError`).
++
++### Exact Cross-Org Exposure Table (All `9` Public `aska-physical` Engineering Repos on Live `main`)
++
++| Repository (`isPrivate=false`) | Live `main` HEAD | Checker File(s) & SHA-256 (prefix) | `F1` Asserts | `F2` `max/min` (`const-1st`) | `F3` Dict Eq | `F4` Unguarded JSON | Live Verification Surface |
++|---|---|---|---:|---:|---:|---:|---|
++| `fibral-rigidity` | `06520520dff2` | `verify.py` (`750182ff...`) | `28` | `4` (`0`) | `1` | `3` | AST + live non-SymPy `NaN` repro |
++| `cfrp-truss` | `3c11631e223b` | `verify.py` (`77d0df43...`) | `7` | `36` (`14`) | `1` | `1` | AST + live non-SymPy `NaN` repro |
++| `cfrp-masts` | `a12b665f2baf` | `verify.py` (`2dc0bc54...`) | `5` | **`0`** (`0`) | `1` | `1` | Live subprocess Zone-B (`4` bypasses, `4` crashes) |
++| `cfrp-strengthening` | `3f68cccf1955` | `results/track-1-flexure/verify.py` (`fe082e2c...`), `src/flexure440.py` (`77583629...`) | **`0`** | `5` (`1`) | `2` | `5` | Live subprocess Zone-B (`5` bypasses incl. `DATE_ECHO_FORGERY`, `4` crashes) |
++| `funi-floors` | `00eba18ceea0` | `verify.py` (`274d87ce...`) | `5` | `7` (`6`) | `1` | `1` | AST + live non-SymPy `NaN` repro |
++| `funi-frame` | `97b326d237de` | `verify.py` (`cef9e47d...`) | `7` | `2` (`2`) | `1` | `1` | AST + live non-SymPy `NaN` repro |
++| `impedence-analyzers` | `ed0a5e10e87e` | `verify.py` (`c1bd1f45...`) | `9` | `7` (`4`) | `1` | `1` | Live subprocess Zone-B (`4` bypasses, `4` crashes) + `NaN` `TypeError` |
++| `venturi-collars` | `d53f85a35d17` | `verify.py` (`4d3ef709...`) | `5` | `1` (`1`) | `1` | `1` | Live subprocess Zone-B (`5` bypasses incl. `ZB08`, `4` crashes) + `-O` `NaN` repro |
++| `optifab` | `74d68ea15ab7` | `verify.py` (`e1a898de...`) | `20` | `14` (`1`) | `2` | `3` | AST + live non-SymPy `NaN` repro (`ball_in_box` & `plant_radius`) |
++| **Total (`9` repos)** | — | **`10` Python files + `9` certs** | **`86`** (`8/9`) | **`76`** (`29` const-1st, `8/9`) | **`11`** (`9/9`) | **`17`** (`9/9`) | **`34/36 = 17/18`** exposure cells (`94.44%`) |
++
++- **Exact Pure-$\mathbb{Q}$ Prevalence & Density:** `F1 = 8/9`, `F2 = 8/9` (`7/9` const-first), `F3 = 1` (`9/9`), `F4 = 1` (`9/9`). Across `9 x 4 = 36` repo-family cells, **`34/36` (`17/18`)** are exposed and only **`2/36` (`1/18`)** are clean: `(cfrp-strengthening, F1)` and `(cfrp-masts, F2)`. Every single repo (`9/9`) exhibits `>= 3` families, and **`7/9`** exhibit all `4/4`.
++
++### Explicit Scope Boundary (Law-4 Honesty)
++- `5/9` repos (`fibral-rigidity`, `cfrp-truss`, `funi-floors`, `funi-frame`, `optifab`) import `sympy` at top level (`sympy` is absent on this clean-room audit host). On those `5`, AST tomography, SHA-256 verification, and non-SymPy function-level live `NaN` reproductions were run directly; on the `4/9` stdlib/NumPy-only repos (`cfrp-masts`, `cfrp-strengthening`, `impedence-analyzers`, `venturi-collars`), full end-to-end subprocess Zone-B fuzzing was additionally executed (`18/18` live bypasses and `16/16` raw traceback crashes confirmed).
++- In `--standalone --json` mode, `aska_zoneb_tomography_audit.py` replays the pinned 9-repo snapshot alongside live AST execution on the `7`-snippet `MINIMAL_REPRO_CORPUS` (explicitly tagged `"audit_mode": "pinned_snapshot_plus_live_ast_repro_corpus"`). Live disk extraction against cloned repos is performed explicitly via `--live-dir <snap_root>` (verified `9/9` against fresh read-only `main` clones before cleanup).
++
++---
++
++## 2. Minimal Live-Reproduced Defect Witnesses
++
++1. **`aska-physical/funi-floors` (`verify.py:178`) — `NaN` Concrete Strength Passes the Binding Campus Margin:**
++   - Calling `evaluate_punching_shear_collar(fc_MPa=float("nan"))` evaluates `min(35.0, fc_MPa) == 35.0`, returning `phi_Vn_active_collar_kN = 2756.4`, `utilization_active_collar = 0.8009`, and **`active_collar_passes = True`** (the exact binding margin governing `optifab`'s `R* = 0.1989` plant radius!).
++2. **`aska-physical/optifab` (`verify.py:311, 332-336`) — `NaN` Margin Admitted by `ball_in_box_check` & Ignored by `plant_radius`:**
++   - Passing `u_nan = [0.1791, float("nan"), ...]` into `ball_in_box_check(u_nan, 0.1989)` evaluates `max(axis, worst) <= 1.0` to **`all_within_limits = True`** (because `u0[0]` is finite, `max()` silently drops `NaN`!). Likewise `plant_radius(margins_nan)` returns **`plant_radius = 0.1989`, `binding = "m6"`**, ignoring the `NaN` margin. *(Note: `contract_check()` at `L626` properly checks `all(map(math.isfinite, ...))` first — only `plant_radius`, `ball_in_box_check`, and `L676` omit it.)*
++3. **`aska-physical/venturi-collars` (`verify.py:55, 69, 89`) — `NaN` Duct Velocity Generates `0.9244 mW` Under `python3 -O`:**
++   - Calling `evaluate_venturi_collar(0.20, 0.64, 7.0, float("nan"), hybrid_em_coil=True)` under `-O`: `L55` (`U_throat <= U_crit_throat`) fails open (`False`), `L69` (`min(0.0040, 0.0026 * nan)`) clamps `tip_amp_m = 0.0040 m`, and `L89`'s bare `assert` is stripped by `-O`, returning **`P_total_harvested_mW = 0.9244 mW`** (`11.55x` sensor demand!).
++4. **`aska-physical/fibral-rigidity` (`verify.py:206-207`) — `NaN` Stiffness Entry Silently Passes `err < 1e-11`:**
++   - Planting `C_mat[0, 1] = float("nan")` produces `max(abs(C[0,0]-c11), nan, 0.0) == 1.6315e-16 < 1e-11` (`True`), and `max_err = max(max_err, err)` drops `NaN` whenever `max_err` is finite.
++5. **`aska-physical/cfrp-truss` (`verify.py:119, 276-277`) — `NaN` Pryout Demand Zeroed to `0.0` & `NaN` Concrete Strength Clamped to `beta1 = 0.85`:**
++   - `evaluate_aci318_ch17_anchor_group(..., theta_deg=90.0, F_horiz_ult_kN=float("nan"), F_horiz_sus_kN=0.0)` swallows `V_pry = nan` at `L276` (`max(0.0, nan) == 0.0`), reporting **`interaction_5_3 = 0.0`**; at `L119`, `max(0.65, min(0.85, nan)) == 0.85`.
++6. **`aska-physical/cfrp-strengthening` (`results/track-1-flexure/verify.py:160`) — `DATE_ECHO_FORGERY` (`rc=0`) + `flexure440.py:109` `beta1(nan)=0.65`:**
++   - Line `160` passes `saved["date"]` straight into `fresh = build(saved["date"])`, so tampering `"date": "9999-99-99"` in `certificate.json` exits **`0` (`RESULT: PASS`)**.
++7. **`aska-physical/impedence-analyzers` (`verify.py:55, 65`) — Uncaught `TypeError` on `NaN` Measurement:**
++   - `fit_cole_with_artifact_gate(freqs, z_with_nan)` fails every `cost < best_cost` comparison, leaving `p = None` and crashing at `L55` with `TypeError: cannot unpack non-iterable NoneType object`.
++8. **All `9/9` Repos (`F3` & `F4`) — Zone-B Certificate Bypasses & Raw Traceback Crashes:**
++   - Live subprocess fuzzing on all `4/4` non-SymPy repos (`cfrp-masts`, `cfrp-strengthening`, `impedence-analyzers`, `venturi-collars`) confirmed `4/4` silent `rc=0` bypasses on `ZB06` (`true/false -> 1/0`), `ZB07` (duplicate keys), `ZB10` (CRLF), `ZB14` (symlink cert), plus `ZB08` (`int -> float`) on `venturi-collars` and `DATE_ECHO_FORGERY` on `cfrp-strengthening`; and `4/4` raw traceback crashes on `ZB03` (5,000-digit int), `ZB15` (directory), `ZB16` (invalid UTF-8 & truncated JSON).
++
++---
++
++## 3. Law-2b Transformational Steelman — 3-Primitive Zero-Exposure Micro-Shim
++
++Exhaustive search over all $2^3 - 1 = 7$ non-empty subsets of three stdlib primitives proves a unique minimal hitting set of size **`3`** closing **`34/34` (`100.0%`)** org-wide exposures (`0/36` residual):
++
++1. `require_no_assert` (`if not ok: raise RuntimeError(msg)`) -> closes **`F1`** (`8/34 = 4/17` of exposed cells, `86` sites).
++2. `strict_finite_clamp` (`require(math.isfinite(x))` before clamp/aggregation) -> closes **`F2`** (`8/34 = 4/17` of exposed cells, `76` sites).
++3. `verify_canonical_cert_bytes` (non-symlink regular-file check + `try/except OSError` + `hmac.compare_digest(raw, rendered_bytes)`) -> simultaneously closes **`F3` & `F4`** (`18/34 = 9/17` of exposed cells, `28` sites).
++
++Running `scan_python_source_exact` live on the `law2b_hardened_micro_shim` reference implementation in `MINIMAL_REPRO_CORPUS` certifies exact **`(0, 0, 0, 0, 0)`** counts across all four families.
++
++---
++
++## 4. Verification, Mutation, Zone-B Hardening & Frozen Manifest
++
++- **Live Disk Cross-Check (`--live-dir <9-repo snap>`):** `live_verified: true`, **`9/9`** repos verified bit-for-bit on file SHA-256s, cert SHA-256s, and AST counts prior to snapshot cleanup (`S21C_SNAP_LEFT=0`).
++- **Isolated `-I` & Hash-Seed Parity (`-I -B`, `-I -O -B`, `-I -B -W error`, `PYTHONHASHSEED=42 -I -B`):**
++  - `aska_zoneb_tomography_audit.py --standalone --json` matches `aska_zoneb_tomography_certificate.json` byte-for-byte across all `4` runs (`payload_sha256: 6bdea899a68832fc36e8651872c228c6225cae10eb300149f59dd030fcbf8aa0`, `certificate_sha256: 85aed4f7f901f430a39ef36b0acd9ae63710af8b1e3bbdd55fd7c4dbfc79bc4f`).
++  - `--check aska_zoneb_tomography_certificate.json`: `valid: true` × 4; `test_aska_zoneb_tomography_r5.py`: **`5/5 OK`** × 4.
++- **Live `aletheia v2.0.0 mutate --max-mutants 0 --work-root . --add-cwd` (`-I -O -B -W error`):**
++  - `aska_zoneb_tomography_oracle.py`: **`32/32` (`100.0%`, `survived=0`, `truncated=False`) KILLED**.
++  - `aska_zoneb_tomography_audit.py`: **`30/30` (`100.0%`, `survived=0`, `truncated=False`) KILLED**.
++  - **Combined:** **`62/62` (`100.0%`) KILLED**.
++- **Exhaustive AST `BoolOp` (`and` <-> `or`) Sweep (`-I -O -B -W error`):**
++  - `aska_zoneb_tomography_oracle.py`: **`21/21` (`100.0%`, `survived=[]`) KILLED**.
++  - `aska_zoneb_tomography_audit.py`: **`7/7` (`100.0%`, `survived=[]`) KILLED**.
++  - **Combined:** **`28/28` (`100.0%`) KILLED**.
++- **Live `Track S19c` Zone-B Adversarial Fuzzer (`zone_b_fuzzer.py`, `ZB01`..`ZB16`):**
++  - CLI surface (`--target-cli aska_zoneb_tomography_audit.py`): **`23/23` `REJECTED_CLEAN`** (`bypasses=0, crashes=0`).
++  - In-memory surface (`verify_certificate_dict`): **`18/18` `REJECTED_CLEAN`** (`bypasses=0, crashes=0`).
++  - **Combined:** **`41/41` (`100.0%`) `REJECTED_CLEAN`**.
++- **`aletheia v2.0.0 audit-check . --strict-ancestors --safety-scan --scripts aska_zoneb_tomography_audit.py test_aska_zoneb_tomography_r5.py`:** **`PASS`** (`5` files, `2/2` R4, `0` bare asserts/CRLF/pycache/leaks/safety).
++
++### Frozen File Manifest (excluding self-hash of this report)
++
++| File | Lines | Bytes | SHA-256 |
++|---|---:|---:|---|
++| `aska_zoneb_tomography_oracle.py` | `721` | `29,888` | `4a2b7b7b17307cf51c81034f47181cabfa66d632d45df208d9b043015acd049e` |
++| `aska_zoneb_tomography_audit.py` | `264` | `10,279` | `497fde3afaa06ed4a68ca266b4466d636b229eafb5b4c6fcd5cc4a57745af113` |
++| `test_aska_zoneb_tomography_r5.py` | `520` | `26,271` | `aee100a0c13b9c11b253ebbd5e502d29288d5a6846a224c521e091fcaae683fe` |
++| `aska_zoneb_tomography_certificate.json` | `1` | `11,276` | `8ef522a8d014ce58dc1f7e95d57a4855e600415d15bc0591a2844aa35427f497` |
++| `ASKA_ZONEB_TOMOGRAPHY_REPORT.md` | — | — | Verified in handoff receipt |
+diff --git a/evidence/track-s21c-aska-physical-zone-b-tomography/README.md b/evidence/track-s21c-aska-physical-zone-b-tomography/README.md
+new file mode 100644
+index 0000000..3cb156c
+--- /dev/null
++++ b/evidence/track-s21c-aska-physical-zone-b-tomography/README.md
+@@ -0,0 +1,27 @@
++# Track S21c: Cross-Org `aska-physical` Zone-B, `NaN`-Swallowing & `-O` Bare-`assert` Tomography
++
++Self-contained zero-float ($\mathbb{Z}/\mathbb{Q}$) static AST tomography and live-reproduction evidence bundle auditing all `9` public engineering repositories of `aska-physical` across four orthogonal verification-trust defect families:
++
++1. **`F1_BARE_ASSERT_O_STRIP` (`8/9` repos, `86` sites):** Bare `assert` statements on verification paths silently stripped under `python3 -O`.
++2. **`F2_NAN_SWALLOW_MAXMIN` (`8/9` repos, `76` sites / `29` constant-first):** Unchecked Python `max(c, NaN) == c` / `min(c, NaN) == c` calls converting `NaN` demands, capacities, or margins into finite passing bounds.
++3. **`F3_ZONEB_CERT_DICT_EQ` (`9/9` repos, `11` sites):** Parsed-dict equality accepting `ZB06` (`bool`/`int` coercion), `ZB07` (duplicate JSON keys), `ZB08` (`.0` float coercion), `ZB10` (CRLF), and `ZB14` (symlinked certificates).
++4. **`F4_ZONEB_UNGUARDED_JSON_IO` (`9/9` repos, `17` sites):** Unguarded JSON parsing crashing with raw Python tracebacks on `ZB03` (oversized integers), `ZB15` (directories), and `ZB16` (invalid UTF-8 / truncated JSON).
++
++Across all `9 × 4 = 36` repo-family cells, **`34/36` (`17/18`)** are exposed and only `2/36` (`1/18`) are clean. Exhaustive search over all $2^3 - 1 = 7$ subsets of three pure-stdlib primitives (`require_no_assert`, `strict_finite_clamp`, `verify_canonical_cert_bytes`) certifies a unique minimal hitting set of size `3` closing `34/34` (`100.0%`) exposures (`0/36` residual), verified live on the `7`-snippet `MINIMAL_REPRO_CORPUS`.
++
++## Quick Verification
++
++```bash
++cd evidence/track-s21c-aska-physical-zone-b-tomography
++
++# 1. Zero-skip R5 suite across all three isolated R4 modes
++python3 -I -B test_aska_zoneb_tomography_r5.py
++python3 -I -O -B test_aska_zoneb_tomography_r5.py
++python3 -I -B -W error test_aska_zoneb_tomography_r5.py
++
++# 2. Byte-exact standalone certificate replay & fail-closed audit check
++python3 -I -B aska_zoneb_tomography_audit.py --standalone --json | cmp -s - aska_zoneb_tomography_certificate.json
++python3 -I -B aska_zoneb_tomography_audit.py --check aska_zoneb_tomography_certificate.json
++```
++
++See [`ASKA_ZONEB_TOMOGRAPHY_REPORT.md`](ASKA_ZONEB_TOMOGRAPHY_REPORT.md) for the exact 9-repo exposure matrix, minimal live defect witnesses, Law-2b micro-shim proof, and frozen SHA-256 manifest.
+diff --git a/evidence/track-s21c-aska-physical-zone-b-tomography/aska_zoneb_tomography_audit.py b/evidence/track-s21c-aska-physical-zone-b-tomography/aska_zoneb_tomography_audit.py
+new file mode 100644
+index 0000000..e7ce76b
+--- /dev/null
++++ b/evidence/track-s21c-aska-physical-zone-b-tomography/aska_zoneb_tomography_audit.py
+@@ -0,0 +1,264 @@
++#!/usr/bin/env python3
++"""Fail-closed CLI auditor and canonical zero-float certificate verifier for Track S21c."""
++from __future__ import annotations
++
++import hashlib
++import hmac
++import json
++import os
++from pathlib import Path
++import stat
++import sys
++from typing import Any
++
++HERE = Path(__file__).resolve().parent
++if str(HERE) not in sys.path:
++    sys.path.insert(0, str(HERE))
++
++from aska_zoneb_tomography_oracle import (
++    TomographyError,
++    coerce_exact_path,
++    compute_tomography_payload,
++    reject_symlinks_on_path,
++    verify_live_repos_dir,
++)
++
++SCHEMA_ID = "aletheia.track_s21c.aska_physical_zone_b_tomography.v1"
++CERT_KEYS = frozenset({"schema", "payload", "payload_sha256", "certificate_sha256"})
++HEX_LOWER = frozenset("0123456789abcdef")
++MAX_JSON_DEPTH = 64
++MAX_INT_DIGITS = 1000
++MAX_INT_BITS = MAX_INT_DIGITS * 4
++
++
++def _int_digit_len(val: int) -> int:
++    mag = -val if val < 0 else val
++    if mag == 0:
++        return 1
++    if mag.bit_length() > MAX_INT_BITS:
++        return MAX_INT_DIGITS + 1
++    return len(str(mag))
++
++
++def validate_json_tree_iterative(obj: Any, max_depth: int = MAX_JSON_DEPTH) -> None:
++    if type(max_depth) is not int or max_depth < 1:
++        raise TomographyError("INVALID_DEPTH", "max_depth must be positive exact int")
++    stack: list[tuple[Any, int]] = [(obj, 0)]
++    while stack:
++        cur, depth = stack.pop()
++        if depth > max_depth:
++            raise TomographyError("JSON_DEPTH_EXCEEDED", "JSON nesting depth exceeded")
++        t = type(cur)
++        if t is dict:
++            for k, v in cur.items():
++                if type(k) is not str:
++                    raise TomographyError("NON_STR_KEY", "JSON object keys must be exact str")
++                try:
++                    k.encode("utf-8")
++                except UnicodeEncodeError as exc:
++                    raise TomographyError("INVALID_UNICODE", "lone UTF-16 surrogate in key") from exc
++                stack.append((v, depth + 1))
++        elif t is list:
++            for item in cur:
++                stack.append((item, depth + 1))
++        elif t is str:
++            try:
++                cur.encode("utf-8")
++            except UnicodeEncodeError as exc:
++                raise TomographyError("INVALID_UNICODE", "lone UTF-16 surrogate in str") from exc
++        elif t is int:
++            if _int_digit_len(cur) > MAX_INT_DIGITS:
++                raise TomographyError("INT_TOO_LARGE", "integer exceeds MAX_INT_DIGITS")
++        elif t is bool or cur is None:
++            continue
++        else:
++            raise TomographyError("FORBIDDEN_TYPE", f"forbidden JSON value type: {t.__name__}")
++
++
++def canonical_json_bytes(obj: Any) -> bytes:
++    validate_json_tree_iterative(obj)
++    return json.dumps(
++        obj,
++        sort_keys=True,
++        separators=(",", ":"),
++        ensure_ascii=True,
++        allow_nan=False,
++    ).encode("ascii")
++
++
++def sha256_hex(data: bytes) -> str:
++    return hashlib.sha256(data).hexdigest()
++
++
++def _require_hex64(val: Any, label: str) -> str:
++    if type(val) is not str or len(val) != 64:
++        raise TomographyError("INVALID_DIGEST", f"{label} must be 64-char lowercase hex str")
++    for ch in val:
++        if ch not in HEX_LOWER:
++            raise TomographyError("INVALID_DIGEST", f"{label} contains non-hex character")
++    return val
++
++
++def _reject_float_constant(raw: str) -> Any:
++    raise TomographyError("FLOAT_FORBIDDEN", f"float literal forbidden: {raw}")
++
++
++def _strict_int(raw: str) -> int:
++    if len(raw) > MAX_INT_DIGITS + 1:
++        raise TomographyError("INT_TOO_LARGE", "integer literal exceeds digit cap")
++    try:
++        val = int(raw, 10)
++    except ValueError as exc:
++        raise TomographyError("INVALID_INT", "integer parse failure") from exc
++    if _int_digit_len(val) > MAX_INT_DIGITS:
++        raise TomographyError("INT_TOO_LARGE", "integer literal exceeds MAX_INT_DIGITS")
++    return val
++
++
++def _strict_object_pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
++    out: dict[str, Any] = {}
++    for k, v in pairs:
++        if k in out:
++            raise TomographyError("DUPLICATE_KEY", f"duplicate JSON key: {k}")
++        out[k] = v
++    return out
++
++
++def parse_strict_json_text(raw_text: str) -> dict[str, Any]:
++    if type(raw_text) is not str or not raw_text.strip():
++        raise TomographyError("EMPTY_JSON", "JSON text must be non-empty str")
++    try:
++        raw_text.encode("utf-8")
++    except UnicodeEncodeError as exc:
++        raise TomographyError("INVALID_UNICODE", "lone surrogate in JSON text") from exc
++    try:
++        parsed = json.loads(
++            raw_text,
++            parse_float=_reject_float_constant,
++            parse_int=_strict_int,
++            parse_constant=_reject_float_constant,
++            object_pairs_hook=_strict_object_pairs,
++        )
++    except TomographyError:
++        raise
++    except (json.JSONDecodeError, RecursionError, ValueError) as exc:
++        raise TomographyError("JSON_PARSE_ERROR", f"malformed JSON: {exc}") from exc
++    if type(parsed) is not dict:
++        raise TomographyError("ROOT_NOT_OBJECT", "JSON root must be an object")
++    validate_json_tree_iterative(parsed)
++    return parsed
++
++
++def build_certificate() -> dict[str, Any]:
++    payload = compute_tomography_payload()
++    payload_sha = sha256_hex(canonical_json_bytes(payload))
++    envelope = {
++        "schema": SCHEMA_ID,
++        "payload": payload,
++        "payload_sha256": payload_sha,
++    }
++    cert_sha = sha256_hex(canonical_json_bytes(envelope))
++    return {
++        "schema": SCHEMA_ID,
++        "payload": payload,
++        "payload_sha256": payload_sha,
++        "certificate_sha256": cert_sha,
++    }
++
++
++def verify_certificate_dict(cert: Any) -> dict[str, Any]:
++    if type(cert) is not dict:
++        raise TomographyError("CERT_NOT_DICT", "certificate must be an exact dict")
++    validate_json_tree_iterative(cert)
++    if frozenset(cert.keys()) != CERT_KEYS:
++        raise TomographyError("CERT_KEYS_MISMATCH", "unexpected certificate top-level keys")
++    if cert["schema"] != SCHEMA_ID:
++        raise TomographyError("SCHEMA_MISMATCH", "unexpected certificate schema")
++    claimed_payload_sha = _require_hex64(cert["payload_sha256"], "payload_sha256")
++    claimed_cert_sha = _require_hex64(cert["certificate_sha256"], "certificate_sha256")
++    if type(cert["payload"]) is not dict:
++        raise TomographyError("PAYLOAD_NOT_DICT", "certificate payload must be exact dict")
++
++    actual_payload_sha = sha256_hex(canonical_json_bytes(cert["payload"]))
++    if not hmac.compare_digest(claimed_payload_sha, actual_payload_sha):
++        raise TomographyError("PAYLOAD_SHA_MISMATCH", "payload_sha256 mismatch")
++    envelope = {
++        "schema": cert["schema"],
++        "payload": cert["payload"],
++        "payload_sha256": claimed_payload_sha,
++    }
++    actual_cert_sha = sha256_hex(canonical_json_bytes(envelope))
++    if not hmac.compare_digest(claimed_cert_sha, actual_cert_sha):
++        raise TomographyError("CERT_SHA_MISMATCH", "certificate_sha256 mismatch")
++
++    expected = build_certificate()
++    if not hmac.compare_digest(claimed_payload_sha, expected["payload_sha256"]):
++        raise TomographyError("ORACLE_PAYLOAD_MISMATCH", "payload disagrees with recomputed oracle")
++    return {
++        "valid": True,
++        "schema": SCHEMA_ID,
++        "payload_sha256": claimed_payload_sha,
++        "certificate_sha256": claimed_cert_sha,
++    }
++
++
++def check_certificate_file(path: Path | str) -> dict[str, Any]:
++    p = coerce_exact_path(path)
++    reject_symlinks_on_path(p)
++    if not os.path.exists(p):
++        raise TomographyError("FILE_NOT_FOUND", "certificate file does not exist")
++    if not os.path.isfile(p):
++        raise TomographyError("NOT_A_FILE", "certificate path is not a regular file")
++    try:
++        raw_bytes = p.read_bytes()
++    except OSError as exc:
++        raise TomographyError("FILE_READ_ERROR", "failed to read certificate file") from exc
++    if b"\r" in raw_bytes:
++        raise TomographyError("CRLF_FORBIDDEN", "CR/CRLF line endings forbidden")
++    try:
++        raw_text = raw_bytes.decode("utf-8")
++    except UnicodeDecodeError as exc:
++        raise TomographyError("INVALID_UTF8", "certificate file is not valid UTF-8") from exc
++    cert = parse_strict_json_text(raw_text)
++    canonical = canonical_json_bytes(cert)
++    stripped = raw_bytes[:-1] if raw_bytes.endswith(b"\n") else raw_bytes
++    if stripped != canonical:
++        raise TomographyError("NON_CANONICAL_JSON", "certificate bytes are not canonical JSON")
++    return verify_certificate_dict(cert)
++
++
++def main(argv: list[str] | None = None) -> int:
++    args = list(sys.argv[1:] if argv is None else argv)
++    try:
++        if args in ([], ["--standalone", "--json"]):
++            cert = build_certificate()
++            sys.stdout.write(canonical_json_bytes(cert).decode("ascii") + "\n")
++            return 0
++        if len(args) == 2 and args[0] == "--write":
++            out_path = coerce_exact_path(args[1])
++            reject_symlinks_on_path(out_path)
++            if os.path.lexists(out_path) and not stat.S_ISREG(os.lstat(out_path).st_mode):
++                raise TomographyError("NOT_A_FILE", "cannot write certificate to non-regular path")
++            cert = build_certificate()
++            try:
++                out_path.write_bytes(canonical_json_bytes(cert) + b"\n")
++            except OSError as exc:
++                raise TomographyError("FILE_WRITE_ERROR", "failed to write certificate") from exc
++            sys.stdout.write(canonical_json_bytes({"written": str(out_path), "certificate_sha256": cert["certificate_sha256"]}).decode("ascii") + "\n")
++            return 0
++        if len(args) == 2 and args[0] == "--check":
++            res = check_certificate_file(args[1])
++            sys.stdout.write(canonical_json_bytes(res).decode("ascii") + "\n")
++            return 0
++        if len(args) == 2 and args[0] == "--live-dir":
++            res = verify_live_repos_dir(args[1])
++            sys.stdout.write(canonical_json_bytes(res).decode("ascii") + "\n")
++            return 0
++        raise TomographyError("INVALID_CLI_ARGS", "usage: --standalone --json | --write <path> | --check <path> | --live-dir <dir>")
++    except TomographyError as exc:
++        sys.stderr.write(f"ERROR [{exc.code}]: {exc.message}\n")
++        return 2
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+diff --git a/evidence/track-s21c-aska-physical-zone-b-tomography/aska_zoneb_tomography_certificate.json b/evidence/track-s21c-aska-physical-zone-b-tomography/aska_zoneb_tomography_certificate.json
+new file mode 100644
+index 0000000..01cf6bb
+--- /dev/null
++++ b/evidence/track-s21c-aska-physical-zone-b-tomography/aska_zoneb_tomography_certificate.json
+@@ -0,0 +1 @@
++{"certificate_sha256":"85aed4f7f901f430a39ef36b0acd9ae63710af8b1e3bbdd55fd7c4dbfc79bc4f","payload":{"audit_mode":"pinned_snapshot_plus_live_ast_repro_corpus","minimal_repro_corpus":[{"code_sha256":"279c5ddc3bf9ca803f412968f7198c4bc574c8bcf3d5156579eb9fafc3b7895c","id":"repro_fibral_nan_max","observed_counts":{"all_builtin_maxmin_count":2,"bare_assert_count":1,"cert_dict_eq_count":0,"const_first_maxmin_count":1,"unguarded_json_load_count":0},"source_ref":"fibral-rigidity/verify.py:206-208"},{"code_sha256":"a446596a1256df4e9a3fcb48f267585b4367366e60b4a899fd35fe7eef2b2bea","id":"repro_optifab_ball_nan","observed_counts":{"all_builtin_maxmin_count":4,"bare_assert_count":0,"cert_dict_eq_count":0,"const_first_maxmin_count":0,"unguarded_json_load_count":0},"source_ref":"optifab/verify.py:332-336"},{"code_sha256":"a9a86fbc600e1bdf185246f576b44188ea2891d53f9eb8881ae11937aa2bb2d3","id":"repro_funi_floors_punching_nan","observed_counts":{"all_builtin_maxmin_count":1,"bare_assert_count":0,"cert_dict_eq_count":0,"const_first_maxmin_count":1,"unguarded_json_load_count":0},"source_ref":"funi-floors/verify.py:178"},{"code_sha256":"f226da4b7bc5b50f223d3ed0dbbeecdcd276c871a3e4b946f92b2c1f43238e0b","id":"repro_venturi_nan_minus_o","observed_counts":{"all_builtin_maxmin_count":1,"bare_assert_count":1,"cert_dict_eq_count":0,"const_first_maxmin_count":1,"unguarded_json_load_count":0},"source_ref":"venturi-collars/verify.py:69,89"},{"code_sha256":"f228ab7425736b7ae304685519ce8305839906c34307bb2a291cf6509dbf360a","id":"repro_cfrp_truss_pryout_nan","observed_counts":{"all_builtin_maxmin_count":2,"bare_assert_count":0,"cert_dict_eq_count":0,"const_first_maxmin_count":1,"unguarded_json_load_count":0},"source_ref":"cfrp-truss/verify.py:276-277"},{"code_sha256":"7c815e50c5488d0298bd163c18ae1026b0616563484016cafee8691f5d0e6a9a","id":"repro_zoneb_cert_eq_crash","observed_counts":{"all_builtin_maxmin_count":0,"bare_assert_count":0,"cert_dict_eq_count":1,"const_first_maxmin_count":0,"unguarded_json_load_count":1},"source_ref":"aska-physical/*/verify.py"},{"code_sha256":"3ac9787594ae4f49c860cb487b28dbbc19eef53aa38f09c37f2357798e22f66d","id":"law2b_hardened_micro_shim","observed_counts":{"all_builtin_maxmin_count":0,"bare_assert_count":0,"cert_dict_eq_count":0,"const_first_maxmin_count":0,"unguarded_json_load_count":0},"source_ref":"Law-2b 3-primitive micro-shim"}],"novelty_tier":"N1","oracle_class":"pure-Z/Q-ast-tomography+zone-b-hardened","org":"aska-physical","org_metrics":{"clean_cells":2,"co_occurrence_matrix":{"F1_BARE_ASSERT_O_STRIP":{"F1_BARE_ASSERT_O_STRIP":8,"F2_NAN_SWALLOW_MAXMIN":7,"F3_ZONEB_CERT_DICT_EQ":8,"F4_ZONEB_UNGUARDED_JSON_IO":8},"F2_NAN_SWALLOW_MAXMIN":{"F1_BARE_ASSERT_O_STRIP":7,"F2_NAN_SWALLOW_MAXMIN":8,"F3_ZONEB_CERT_DICT_EQ":8,"F4_ZONEB_UNGUARDED_JSON_IO":8},"F3_ZONEB_CERT_DICT_EQ":{"F1_BARE_ASSERT_O_STRIP":8,"F2_NAN_SWALLOW_MAXMIN":8,"F3_ZONEB_CERT_DICT_EQ":9,"F4_ZONEB_UNGUARDED_JSON_IO":9},"F4_ZONEB_UNGUARDED_JSON_IO":{"F1_BARE_ASSERT_O_STRIP":8,"F2_NAN_SWALLOW_MAXMIN":8,"F3_ZONEB_CERT_DICT_EQ":9,"F4_ZONEB_UNGUARDED_JSON_IO":9}},"exposed_cells":34,"exposure_density_exact":"17/18","family_prevalence_exact":{"F1_BARE_ASSERT_O_STRIP":"8/9","F2_NAN_SWALLOW_MAXMIN":"8/9","F3_ZONEB_CERT_DICT_EQ":"1","F4_ZONEB_UNGUARDED_JSON_IO":"1"},"family_repo_counts":{"F1_BARE_ASSERT_O_STRIP":8,"F2_NAN_SWALLOW_MAXMIN":8,"F3_ZONEB_CERT_DICT_EQ":9,"F4_ZONEB_UNGUARDED_JSON_IO":9},"min_families_per_repo":3,"minimal_shim_hitting_set_size":3,"minimal_shim_hitting_sets":[["require_no_assert","strict_finite_clamp","verify_canonical_cert_bytes"]],"n_public_repos":9,"primitive_closure_shares_exact":{"require_no_assert":"4/17","strict_finite_clamp":"4/17","verify_canonical_cert_bytes":"9/17"},"repos_with_all_four_families":7,"total_all_builtin_maxmin":76,"total_bare_asserts":86,"total_cert_dict_eq":11,"total_const_first_maxmin":29,"total_exposure_cells":36,"total_unguarded_json_load":17},"repositories":[{"cert_path":"results/certificate.json","cert_sha256":"b7865e7683d19cd24cccee7b3bb4bda439852bb6835c20ebfb57249a39a33eaa","counts":{"all_builtin_maxmin_count":4,"bare_assert_count":28,"cert_dict_eq_count":1,"const_first_maxmin_count":0,"unguarded_json_load_count":3},"family_flags":{"F1_BARE_ASSERT_O_STRIP":true,"F2_NAN_SWALLOW_MAXMIN":true,"F3_ZONEB_CERT_DICT_EQ":true,"F4_ZONEB_UNGUARDED_JSON_IO":true},"file_sha256":{"verify.py":"750182ffc2c41fd7642ef88058d7f320e943c1ef0b6daee067f1ab9337e1bb38"},"files":["verify.py"],"head":"06520520dff2e956715f18cfa3ba10e7ee83487b","live_nan_repro":"verify.py:206 max(0.0, nan, 0.0) == 0.0 passes err < 1e-11","live_subprocess_fuzzed":false,"repo":"fibral-rigidity","uses_sympy":true,"visibility":"PUBLIC"},{"cert_path":"results/certificate.json","cert_sha256":"3054d00ec6f69e2dfa3786ca2f69993adab04c6a9b3e59a670898a3faaeef659","counts":{"all_builtin_maxmin_count":36,"bare_assert_count":7,"cert_dict_eq_count":1,"const_first_maxmin_count":14,"unguarded_json_load_count":1},"family_flags":{"F1_BARE_ASSERT_O_STRIP":true,"F2_NAN_SWALLOW_MAXMIN":true,"F3_ZONEB_CERT_DICT_EQ":true,"F4_ZONEB_UNGUARDED_JSON_IO":true},"file_sha256":{"verify.py":"77d0df4372ff596c3d80b1cd1d6fd41bacfde3c9ba3da1202f49d5f55f790c32"},"files":["verify.py"],"head":"3c11631e223b71227531d10286abd71bc04d67b7","live_nan_repro":"verify.py:119,276 max(0.0, V_pry=nan) -> interaction_5_3=0.0; beta1(fc=nan)=0.85","live_subprocess_fuzzed":false,"repo":"cfrp-truss","uses_sympy":true,"visibility":"PUBLIC"},{"cert_path":"results/certificate.json","cert_sha256":"ff354f780e58999254b87eaf5ac6af3a387a662b320af714764c0b95718d664a","counts":{"all_builtin_maxmin_count":0,"bare_assert_count":5,"cert_dict_eq_count":1,"const_first_maxmin_count":0,"unguarded_json_load_count":1},"family_flags":{"F1_BARE_ASSERT_O_STRIP":true,"F2_NAN_SWALLOW_MAXMIN":false,"F3_ZONEB_CERT_DICT_EQ":true,"F4_ZONEB_UNGUARDED_JSON_IO":true},"file_sha256":{"verify.py":"2dc0bc542e241c30fd188ce07ef55d3058670d8ea75a24b6d690920fbb36bec2"},"files":["verify.py"],"head":"a12b665f2baf32a8d6499ef39c296ef9fe78f630","live_nan_repro":"clean on F2 (0 builtin max/min, uses math.isfinite); 4 live Zone-B bypasses + 4 crashes","live_subprocess_fuzzed":true,"repo":"cfrp-masts","uses_sympy":false,"visibility":"PUBLIC"},{"cert_path":"results/track-1-flexure/certificate.json","cert_sha256":"6d827c5911e7e8e270d4fa31533913d73097324e2018016a2994a706a3416055","counts":{"all_builtin_maxmin_count":5,"bare_assert_count":0,"cert_dict_eq_count":2,"const_first_maxmin_count":1,"unguarded_json_load_count":5},"family_flags":{"F1_BARE_ASSERT_O_STRIP":false,"F2_NAN_SWALLOW_MAXMIN":true,"F3_ZONEB_CERT_DICT_EQ":true,"F4_ZONEB_UNGUARDED_JSON_IO":true},"file_sha256":{"results/track-1-flexure/verify.py":"fe082e2c63252463a1ff81aa18ae0941e247bb409c8513e9f09e0fdd8a241a56","src/flexure440.py":"77583629134777eb507a39cc6cb47b8297d1b5d3336f2bbea66345179a81d872"},"files":["results/track-1-flexure/verify.py","src/flexure440.py"],"head":"3f68cccf19556574b7652311be1b0dc0daa93144","live_nan_repro":"clean on F1 (0 asserts); flexure440:109 beta1(fc=nan)=0.65; verify.py:160 DATE_ECHO_FORGERY rc=0","live_subprocess_fuzzed":true,"repo":"cfrp-strengthening","uses_sympy":false,"visibility":"PUBLIC"},{"cert_path":"results/certificate.json","cert_sha256":"85878c416fed3c290c1321ec0dc27af5a152d8ca4d264b8f802add2e5995d186","counts":{"all_builtin_maxmin_count":7,"bare_assert_count":5,"cert_dict_eq_count":1,"const_first_maxmin_count":6,"unguarded_json_load_count":1},"family_flags":{"F1_BARE_ASSERT_O_STRIP":true,"F2_NAN_SWALLOW_MAXMIN":true,"F3_ZONEB_CERT_DICT_EQ":true,"F4_ZONEB_UNGUARDED_JSON_IO":true},"file_sha256":{"verify.py":"274d87ced9d120cc331938a3a58b5cfc18265d624c2bc3d8f6d0c3ee5b517461"},"files":["verify.py"],"head":"00eba18ceea0adf69f7dc12ca47d151622faa32a","live_nan_repro":"verify.py:178 evaluate_punching_shear_collar(fc_MPa=nan) -> active_collar_passes=True (0.8009)","live_subprocess_fuzzed":false,"repo":"funi-floors","uses_sympy":true,"visibility":"PUBLIC"},{"cert_path":"results/certificate.json","cert_sha256":"92e7bbcea389274d2967e463ec3881ec9311db7786c5e74559defcd936dfb9fa","counts":{"all_builtin_maxmin_count":2,"bare_assert_count":7,"cert_dict_eq_count":1,"const_first_maxmin_count":2,"unguarded_json_load_count":1},"family_flags":{"F1_BARE_ASSERT_O_STRIP":true,"F2_NAN_SWALLOW_MAXMIN":true,"F3_ZONEB_CERT_DICT_EQ":true,"F4_ZONEB_UNGUARDED_JSON_IO":true},"file_sha256":{"verify.py":"cef9e47da460add38618b46fe4478855f80551f2c722dc73c64808375625a57e"},"files":["verify.py"],"head":"97b326d237de5e03a2a227a02f32121005109fb8","live_nan_repro":"verify.py:61,78 max(0.0, nan) swallows NaN thrust/tornado uplift to 0.0","live_subprocess_fuzzed":false,"repo":"funi-frame","uses_sympy":true,"visibility":"PUBLIC"},{"cert_path":"results/certificate.json","cert_sha256":"0fc25ed8ef22bc42f7427a551a0f1f043847caf1861c870e251585469ba420ad","counts":{"all_builtin_maxmin_count":7,"bare_assert_count":9,"cert_dict_eq_count":1,"const_first_maxmin_count":4,"unguarded_json_load_count":1},"family_flags":{"F1_BARE_ASSERT_O_STRIP":true,"F2_NAN_SWALLOW_MAXMIN":true,"F3_ZONEB_CERT_DICT_EQ":true,"F4_ZONEB_UNGUARDED_JSON_IO":true},"file_sha256":{"verify.py":"c1bd1f457395d0118da812ff1424021335056fe908698c72860d63ebca749637"},"files":["verify.py"],"head":"ed0a5e10e87e231262af697cb183aa8aa570ca83","live_nan_repro":"verify.py:55,65,78 fit_cole(z=nan) crashes TypeError on NoneType + 4 live Zone-B bypasses/crashes","live_subprocess_fuzzed":true,"repo":"impedence-analyzers","uses_sympy":false,"visibility":"PUBLIC"},{"cert_path":"results/certificate.json","cert_sha256":"c93eb98b2431b2b733cb1702594c5dc1e00a77fc811d663cea561f20cb0c0170","counts":{"all_builtin_maxmin_count":1,"bare_assert_count":5,"cert_dict_eq_count":1,"const_first_maxmin_count":1,"unguarded_json_load_count":1},"family_flags":{"F1_BARE_ASSERT_O_STRIP":true,"F2_NAN_SWALLOW_MAXMIN":true,"F3_ZONEB_CERT_DICT_EQ":true,"F4_ZONEB_UNGUARDED_JSON_IO":true},"file_sha256":{"verify.py":"4d3ef70932572b25df4f93ce500b70f18bbf03ece77c26c99024175c36f3cb4e"},"files":["verify.py"],"head":"d53f85a35d17a7bd46d0b5320c8879fc9f381978","live_nan_repro":"verify.py:55,69,89 U_duct=nan (-O) -> P_total_harvested_mW=0.9244 + 5 live Zone-B bypasses + 4 crashes","live_subprocess_fuzzed":true,"repo":"venturi-collars","uses_sympy":false,"visibility":"PUBLIC"},{"cert_path":"results/certificate.json","cert_sha256":"fe5bb2a15cf23c8e576e7d093c0ff49149e548dc74daac369c0565757d3c890b","counts":{"all_builtin_maxmin_count":14,"bare_assert_count":20,"cert_dict_eq_count":2,"const_first_maxmin_count":1,"unguarded_json_load_count":3},"family_flags":{"F1_BARE_ASSERT_O_STRIP":true,"F2_NAN_SWALLOW_MAXMIN":true,"F3_ZONEB_CERT_DICT_EQ":true,"F4_ZONEB_UNGUARDED_JSON_IO":true},"file_sha256":{"verify.py":"e1a898de08c87edeaf2efe465be91f16e2dcd49b3490cc7aadba5a6bb802be30"},"files":["verify.py"],"head":"74d68ea15ab7ed246c3266de6a9170837f7a7473","live_nan_repro":"verify.py:311,332-336 ball_in_box_check(u=nan) -> all_within_limits=True; plant_radius=0.1989","live_subprocess_fuzzed":false,"repo":"optifab","uses_sympy":true,"visibility":"PUBLIC"}],"track_id":"TRACK-S21C-ASKA-PHYSICAL-ZONE-B-TOMOGRAPHY"},"payload_sha256":"6bdea899a68832fc36e8651872c228c6225cae10eb300149f59dd030fcbf8aa0","schema":"aletheia.track_s21c.aska_physical_zone_b_tomography.v1"}
+diff --git a/evidence/track-s21c-aska-physical-zone-b-tomography/aska_zoneb_tomography_oracle.py b/evidence/track-s21c-aska-physical-zone-b-tomography/aska_zoneb_tomography_oracle.py
+new file mode 100644
+index 0000000..f004e26
+--- /dev/null
++++ b/evidence/track-s21c-aska-physical-zone-b-tomography/aska_zoneb_tomography_oracle.py
+@@ -0,0 +1,721 @@
++"""Pure-Z/Q cross-org Zone-B, NaN-swallowing & -O bare-assert tomography oracle for aska-physical.
++
++Zero external dependencies, zero IEEE-754 floats, zero bare asserts, zero RNG.
++Provides:
++  1. Deterministic pure-Z AST tomography scanner (`scan_python_source_exact`) counting
++     four orthogonal verification-trust defect families:
++       - F1 (`bare_assert_count`): bare `assert` statements stripped by `python3 -O`
++       - F2 (`all_builtin_maxmin_count` / `const_first_maxmin_count`): Python builtin
++         `max`/`min` calls susceptible to IEEE-754 NaN swallowing (`max(0.0, NaN) == 0.0`)
++       - F3 (`cert_dict_eq_count`): parsed-dict equality (`json.loads(...) != cert` /
++         `saved != cert` / `fresh != saved`) vulnerable to ZB06/ZB07/ZB08/ZB10/ZB14
++       - F4 (`unguarded_json_load_count`): unguarded `json.loads`/`json.load` calls
++         crashing with raw tracebacks on ZB03/ZB15/ZB16
++  2. Live AST execution over real minimal repro snippets extracted from public
++     `aska-physical` main branches plus a Law-2b zero-exposure micro-shim steelman.
++  3. Exact pure-Q exposure prevalence, 4x4 co-occurrence, and exhaustive 15-subset
++     minimal remediation hitting-set analysis across all 9 public `aska-physical`
++     engineering repositories (pinned at verified main HEAD SHAs and re-verifiable
++     against live read-only clones via `verify_live_repos_dir`).
++"""
++from __future__ import annotations
++
++import ast
++from fractions import Fraction
++import hashlib
++import os
++from pathlib import Path
++from typing import Any
++
++MAX_SOURCE_BYTES = 524_288
++MAX_LIVE_FILE_BYTES = 1_048_576
++MAX_RATIONAL_BITS = 4000
++_EXACT_PATH_TYPES = (Path, type(Path()))
++
++
++class TomographyError(ValueError):
++    """Fail-closed typed error for Track S21c tomography and Zone-B checks."""
++
++    def __init__(self, code: str, message: str) -> None:
++        super().__init__(f"{code}: {message}")
++        self.code = code
++        self.message = message
++
++
++def format_rational(val: Fraction) -> str:
++    if type(val) is not Fraction:
++        raise TomographyError("INVALID_RATIONAL", "expected exact Fraction")
++    if val.numerator.bit_length() > MAX_RATIONAL_BITS or val.denominator.bit_length() > MAX_RATIONAL_BITS:
++        raise TomographyError("RATIONAL_TOO_LARGE", "rational numerator or denominator exceeds MAX_RATIONAL_BITS")
++    if val.denominator == 1:
++        return str(val.numerator)
++    return f"{val.numerator}/{val.denominator}"
++
++
++def require_exact_int(val: Any, label: str, lo: int | None = None, hi: int | None = None) -> int:
++    if type(val) is not int:
++        raise TomographyError("INVALID_INT", f"{label} must be exact int")
++    if lo is not None and val < lo:
++        raise TomographyError("INT_OUT_OF_RANGE", f"{label} < {lo}")
++    if hi is not None and val > hi:
++        raise TomographyError("INT_OUT_OF_RANGE", f"{label} > {hi}")
++    return val
++
++
++def coerce_exact_path(path: Any) -> Path:
++    if type(path) is str:
++        if not path:
++            raise TomographyError("INVALID_PATH", "path must be non-empty str or exact Path")
++        return Path(path)
++    if type(path) in _EXACT_PATH_TYPES:
++        return path
++    raise TomographyError("INVALID_PATH", "path must be exact str or Path (no subclasses)")
++
++
++def _reject_lexical_symlinks(path: Path) -> None:
++    cur: Path | None = None
++    for part in path.parts:
++        cur = Path(part) if cur is None else cur / part
++        if os.path.islink(cur):
++            raise TomographyError("SYMLINK_FORBIDDEN", "symlink target or ancestor forbidden")
++
++
++def reject_symlinks_on_path(path: Path) -> None:
++    _reject_lexical_symlinks(path)
++    if not path.is_absolute():
++        _reject_lexical_symlinks(Path(os.environ.get("PWD", "")))
++
++
++# ------------------------------------------------------------------ Pure-Z AST Tomography Engine
++
++def _is_finite_const_arg(node: ast.AST) -> bool:
++    if isinstance(node, ast.Constant) and type(node.value) in (int, float):
++        return True
++    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
++        return isinstance(node.operand, ast.Constant) and type(node.operand.value) in (int, float)
++    return False
++
++
++def _is_json_load_call(node: ast.AST) -> bool:
++    if not isinstance(node, ast.Call):
++        return False
++    fn = node.func
++    return (
++        isinstance(fn, ast.Attribute)
++        and isinstance(fn.value, ast.Name)
++        and fn.value.id == "json"
++        and fn.attr in ("loads", "load")
++    )
++
++
++def _compare_is_cert_dict_eq(node: ast.Compare) -> bool:
++    if not any(isinstance(op, (ast.Eq, ast.NotEq)) for op in node.ops):
++        return False
++    sides = [node.left, *node.comparators]
++    cert_names = {"cert", "saved", "fresh", "ledger"}
++    has_cert_var = any(isinstance(s, ast.Name) and s.id in cert_names for s in sides)
++    has_json_call = any(
++        _is_json_load_call(s)
++        or (isinstance(s, ast.Call) and isinstance(s.func, ast.Name) and s.func.id == "read_json")
++        for s in sides
++    )
++    if has_cert_var and has_json_call:
++        return True
++    names = {s.id for s in sides if isinstance(s, ast.Name)}
++    return ("saved" in names and "cert" in names) or ("fresh" in names and "saved" in names)
++
++
++def scan_python_source_exact(source: str, filename: str = "<snippet>") -> dict[str, int]:
++    """Deterministically count F1..F4 defect-family sites in Python source via stdlib AST."""
++    if type(source) is not str:
++        raise TomographyError("INVALID_SOURCE", "source must be exact str")
++    if type(filename) is not str or not filename:
++        raise TomographyError("INVALID_FILENAME", "filename must be non-empty exact str")
++    if "\x00" in source:
++        raise TomographyError("NUL_IN_SOURCE", "NUL byte forbidden in Python source")
++    try:
++        raw = source.encode("utf-8")
++    except UnicodeEncodeError as exc:
++        raise TomographyError("INVALID_UTF8_SOURCE", "source contains invalid Unicode surrogates") from exc
++    if len(raw) > MAX_SOURCE_BYTES:
++        raise TomographyError("SOURCE_TOO_LARGE", "source exceeds MAX_SOURCE_BYTES")
++    try:
++        tree = ast.parse(source, filename=filename)
++    except (SyntaxError, ValueError, RecursionError) as exc:
++        raise TomographyError("SYNTAX_ERROR", f"failed to parse Python AST: {exc}") from exc
++
++    bare_assert = 0
++    const_first_maxmin = 0
++    all_builtin_maxmin = 0
++    cert_dict_eq = 0
++    unguarded_json_load = 0
++
++    stack: list[tuple[ast.AST, bool]] = [(tree, False)]
++    while stack:
++        node, in_try = stack.pop()
++        if isinstance(node, ast.Assert):
++            bare_assert += 1
++        elif isinstance(node, ast.Call):
++            fn = node.func
++            if isinstance(fn, ast.Name) and fn.id in ("max", "min"):
++                all_builtin_maxmin += 1
++                if len(node.args) >= 2 and _is_finite_const_arg(node.args[0]):
++                    const_first_maxmin += 1
++            elif _is_json_load_call(node) and not in_try:
++                unguarded_json_load += 1
++        elif isinstance(node, ast.Compare) and _compare_is_cert_dict_eq(node):
++            cert_dict_eq += 1
++
++        if isinstance(node, ast.Try):
++            for child in node.handlers + node.orelse + node.finalbody:
++                stack.append((child, in_try))
++            for child in node.body:
++                stack.append((child, True))
++        else:
++            for child in ast.iter_child_nodes(node):
++                stack.append((child, in_try))
++
++    return {
++        "bare_assert_count": bare_assert,
++        "const_first_maxmin_count": const_first_maxmin,
++        "all_builtin_maxmin_count": all_builtin_maxmin,
++        "cert_dict_eq_count": cert_dict_eq,
++        "unguarded_json_load_count": unguarded_json_load,
++    }
++
++
++# ------------------------------------------------------------------ Pinned Live Snapshot (9 Public Repos)
++
++PINNED_ASKA_REPOS: tuple[dict[str, Any], ...] = (
++    {
++        "repo": "fibral-rigidity",
++        "visibility": "PUBLIC",
++        "head": "06520520dff2e956715f18cfa3ba10e7ee83487b",
++        "files": ("verify.py",),
++        "file_sha256": {
++            "verify.py": "750182ffc2c41fd7642ef88058d7f320e943c1ef0b6daee067f1ab9337e1bb38",
++        },
++        "cert_path": "results/certificate.json",
++        "cert_sha256": "b7865e7683d19cd24cccee7b3bb4bda439852bb6835c20ebfb57249a39a33eaa",
++        "uses_sympy": True,
++        "bare_assert_count": 28,
++        "const_first_maxmin_count": 0,
++        "all_builtin_maxmin_count": 4,
++        "cert_dict_eq_count": 1,
++        "unguarded_json_load_count": 3,
++        "live_subprocess_fuzzed": False,
++        "live_nan_repro": "verify.py:206 max(0.0, nan, 0.0) == 0.0 passes err < 1e-11",
++    },
++    {
++        "repo": "cfrp-truss",
++        "visibility": "PUBLIC",
++        "head": "3c11631e223b71227531d10286abd71bc04d67b7",
++        "files": ("verify.py",),
++        "file_sha256": {
++            "verify.py": "77d0df4372ff596c3d80b1cd1d6fd41bacfde3c9ba3da1202f49d5f55f790c32",
++        },
++        "cert_path": "results/certificate.json",
++        "cert_sha256": "3054d00ec6f69e2dfa3786ca2f69993adab04c6a9b3e59a670898a3faaeef659",
++        "uses_sympy": True,
++        "bare_assert_count": 7,
++        "const_first_maxmin_count": 14,
++        "all_builtin_maxmin_count": 36,
++        "cert_dict_eq_count": 1,
++        "unguarded_json_load_count": 1,
++        "live_subprocess_fuzzed": False,
++        "live_nan_repro": "verify.py:119,276 max(0.0, V_pry=nan) -> interaction_5_3=0.0; beta1(fc=nan)=0.85",
++    },
++    {
++        "repo": "cfrp-masts",
++        "visibility": "PUBLIC",
++        "head": "a12b665f2baf32a8d6499ef39c296ef9fe78f630",
++        "files": ("verify.py",),
++        "file_sha256": {
++            "verify.py": "2dc0bc542e241c30fd188ce07ef55d3058670d8ea75a24b6d690920fbb36bec2",
++        },
++        "cert_path": "results/certificate.json",
++        "cert_sha256": "ff354f780e58999254b87eaf5ac6af3a387a662b320af714764c0b95718d664a",
++        "uses_sympy": False,
++        "bare_assert_count": 5,
++        "const_first_maxmin_count": 0,
++        "all_builtin_maxmin_count": 0,
++        "cert_dict_eq_count": 1,
++        "unguarded_json_load_count": 1,
++        "live_subprocess_fuzzed": True,
++        "live_nan_repro": "clean on F2 (0 builtin max/min, uses math.isfinite); 4 live Zone-B bypasses + 4 crashes",
++    },
++    {
++        "repo": "cfrp-strengthening",
++        "visibility": "PUBLIC",
++        "head": "3f68cccf19556574b7652311be1b0dc0daa93144",
++        "files": ("results/track-1-flexure/verify.py", "src/flexure440.py"),
++        "file_sha256": {
++            "results/track-1-flexure/verify.py": "fe082e2c63252463a1ff81aa18ae0941e247bb409c8513e9f09e0fdd8a241a56",
++            "src/flexure440.py": "77583629134777eb507a39cc6cb47b8297d1b5d3336f2bbea66345179a81d872",
++        },
++        "cert_path": "results/track-1-flexure/certificate.json",
++        "cert_sha256": "6d827c5911e7e8e270d4fa31533913d73097324e2018016a2994a706a3416055",
++        "uses_sympy": False,
++        "bare_assert_count": 0,
++        "const_first_maxmin_count": 1,
++        "all_builtin_maxmin_count": 5,
++        "cert_dict_eq_count": 2,
++        "unguarded_json_load_count": 5,
++        "live_subprocess_fuzzed": True,
++        "live_nan_repro": "clean on F1 (0 asserts); flexure440:109 beta1(fc=nan)=0.65; verify.py:160 DATE_ECHO_FORGERY rc=0",
++    },
++    {
++        "repo": "funi-floors",
++        "visibility": "PUBLIC",
++        "head": "00eba18ceea0adf69f7dc12ca47d151622faa32a",
++        "files": ("verify.py",),
++        "file_sha256": {
++            "verify.py": "274d87ced9d120cc331938a3a58b5cfc18265d624c2bc3d8f6d0c3ee5b517461",
++        },
++        "cert_path": "results/certificate.json",
++        "cert_sha256": "85878c416fed3c290c1321ec0dc27af5a152d8ca4d264b8f802add2e5995d186",
++        "uses_sympy": True,
++        "bare_assert_count": 5,
++        "const_first_maxmin_count": 6,
++        "all_builtin_maxmin_count": 7,
++        "cert_dict_eq_count": 1,
++        "unguarded_json_load_count": 1,
++        "live_subprocess_fuzzed": False,
++        "live_nan_repro": "verify.py:178 evaluate_punching_shear_collar(fc_MPa=nan) -> active_collar_passes=True (0.8009)",
++    },
++    {
++        "repo": "funi-frame",
++        "visibility": "PUBLIC",
++        "head": "97b326d237de5e03a2a227a02f32121005109fb8",
++        "files": ("verify.py",),
++        "file_sha256": {
++            "verify.py": "cef9e47da460add38618b46fe4478855f80551f2c722dc73c64808375625a57e",
++        },
++        "cert_path": "results/certificate.json",
++        "cert_sha256": "92e7bbcea389274d2967e463ec3881ec9311db7786c5e74559defcd936dfb9fa",
++        "uses_sympy": True,
++        "bare_assert_count": 7,
++        "const_first_maxmin_count": 2,
++        "all_builtin_maxmin_count": 2,
++        "cert_dict_eq_count": 1,
++        "unguarded_json_load_count": 1,
++        "live_subprocess_fuzzed": False,
++        "live_nan_repro": "verify.py:61,78 max(0.0, nan) swallows NaN thrust/tornado uplift to 0.0",
++    },
++    {
++        "repo": "impedence-analyzers",
++        "visibility": "PUBLIC",
++        "head": "ed0a5e10e87e231262af697cb183aa8aa570ca83",
++        "files": ("verify.py",),
++        "file_sha256": {
++            "verify.py": "c1bd1f457395d0118da812ff1424021335056fe908698c72860d63ebca749637",
++        },
++        "cert_path": "results/certificate.json",
++        "cert_sha256": "0fc25ed8ef22bc42f7427a551a0f1f043847caf1861c870e251585469ba420ad",
++        "uses_sympy": False,
++        "bare_assert_count": 9,
++        "const_first_maxmin_count": 4,
++        "all_builtin_maxmin_count": 7,
++        "cert_dict_eq_count": 1,
++        "unguarded_json_load_count": 1,
++        "live_subprocess_fuzzed": True,
++        "live_nan_repro": "verify.py:55,65,78 fit_cole(z=nan) crashes TypeError on NoneType + 4 live Zone-B bypasses/crashes",
++    },
++    {
++        "repo": "venturi-collars",
++        "visibility": "PUBLIC",
++        "head": "d53f85a35d17a7bd46d0b5320c8879fc9f381978",
++        "files": ("verify.py",),
++        "file_sha256": {
++            "verify.py": "4d3ef70932572b25df4f93ce500b70f18bbf03ece77c26c99024175c36f3cb4e",
++        },
++        "cert_path": "results/certificate.json",
++        "cert_sha256": "c93eb98b2431b2b733cb1702594c5dc1e00a77fc811d663cea561f20cb0c0170",
++        "uses_sympy": False,
++        "bare_assert_count": 5,
++        "const_first_maxmin_count": 1,
++        "all_builtin_maxmin_count": 1,
++        "cert_dict_eq_count": 1,
++        "unguarded_json_load_count": 1,
++        "live_subprocess_fuzzed": True,
++        "live_nan_repro": "verify.py:55,69,89 U_duct=nan (-O) -> P_total_harvested_mW=0.9244 + 5 live Zone-B bypasses + 4 crashes",
++    },
++    {
++        "repo": "optifab",
++        "visibility": "PUBLIC",
++        "head": "74d68ea15ab7ed246c3266de6a9170837f7a7473",
++        "files": ("verify.py",),
++        "file_sha256": {
++            "verify.py": "e1a898de08c87edeaf2efe465be91f16e2dcd49b3490cc7aadba5a6bb802be30",
++        },
++        "cert_path": "results/certificate.json",
++        "cert_sha256": "fe5bb2a15cf23c8e576e7d093c0ff49149e548dc74daac369c0565757d3c890b",
++        "uses_sympy": True,
++        "bare_assert_count": 20,
++        "const_first_maxmin_count": 1,
++        "all_builtin_maxmin_count": 14,
++        "cert_dict_eq_count": 2,
++        "unguarded_json_load_count": 3,
++        "live_subprocess_fuzzed": False,
++        "live_nan_repro": "verify.py:311,332-336 ball_in_box_check(u=nan) -> all_within_limits=True; plant_radius=0.1989",
++    },
++)
++
++# Real minimal repro snippets extracted from live main branches + Law-2b zero-exposure steelman
++MINIMAL_REPRO_CORPUS: tuple[dict[str, Any], ...] = (
++    {
++        "id": "repro_fibral_nan_max",
++        "source_ref": "fibral-rigidity/verify.py:206-208",
++        "code": (
++            "def f(a, b, c):\n"
++            "    err = max(a, b, c)\n"
++            "    max_err = max(0, err)\n"
++            "    assert err < 1\n"
++            "    return max_err\n"
++        ),
++        "expected": {
++            "bare_assert_count": 1,
++            "const_first_maxmin_count": 1,
++            "all_builtin_maxmin_count": 2,
++            "cert_dict_eq_count": 0,
++            "unguarded_json_load_count": 0,
++        },
++    },
++    {
++        "id": "repro_optifab_ball_nan",
++        "source_ref": "optifab/verify.py:332-336",
++        "code": (
++            "def f(u0, radius, worst):\n"
++            "    worst = max(worst, max(u + radius for u in u0))\n"
++            "    axis = max(u + radius for u in u0)\n"
++            "    return max(axis, worst) <= 1\n"
++        ),
++        "expected": {
++            "bare_assert_count": 0,
++            "const_first_maxmin_count": 0,
++            "all_builtin_maxmin_count": 4,
++            "cert_dict_eq_count": 0,
++            "unguarded_json_load_count": 0,
++        },
++    },
++    {
++        "id": "repro_funi_floors_punching_nan",
++        "source_ref": "funi-floors/verify.py:178",
++        "code": (
++            "def f(fc):\n"
++            "    return min(35, fc)\n"
++        ),
++        "expected": {
++            "bare_assert_count": 0,
++            "const_first_maxmin_count": 1,
++            "all_builtin_maxmin_count": 1,
++            "cert_dict_eq_count": 0,
++            "unguarded_json_load_count": 0,
++        },
++    },
++    {
++        "id": "repro_venturi_nan_minus_o",
++        "source_ref": "venturi-collars/verify.py:69,89",
++        "code": (
++            "def f(vel_factor, p_tot, p_fluid):\n"
++            "    tip = min(4, vel_factor)\n"
++            "    assert p_tot < p_fluid\n"
++            "    return tip\n"
++        ),
++        "expected": {
++            "bare_assert_count": 1,
++            "const_first_maxmin_count": 1,
++            "all_builtin_maxmin_count": 1,
++            "cert_dict_eq_count": 0,
++            "unguarded_json_load_count": 0,
++        },
++    },
++    {
++        "id": "repro_cfrp_truss_pryout_nan",
++        "source_ref": "cfrp-truss/verify.py:276-277",
++        "code": (
++            "def f(v_pry, u_up, u_bd):\n"
++            "    u_pr = max(0, v_pry)\n"
++            "    inter = max(u_up, u_bd) + u_pr\n"
++            "    return inter\n"
++        ),
++        "expected": {
++            "bare_assert_count": 0,
++            "const_first_maxmin_count": 1,
++            "all_builtin_maxmin_count": 2,
++            "cert_dict_eq_count": 0,
++            "unguarded_json_load_count": 0,
++        },
++    },
++    {
++        "id": "repro_zoneb_cert_eq_crash",
++        "source_ref": "aska-physical/*/verify.py",
++        "code": (
++            "import json\n"
++            "def f(path, cert):\n"
++            "    if json.loads(path.read_text()) != cert:\n"
++            "        return 1\n"
++            "    return 0\n"
++        ),
++        "expected": {
++            "bare_assert_count": 0,
++            "const_first_maxmin_count": 0,
++            "all_builtin_maxmin_count": 0,
++            "cert_dict_eq_count": 1,
++            "unguarded_json_load_count": 1,
++        },
++    },
++    {
++        "id": "law2b_hardened_micro_shim",
++        "source_ref": "Law-2b 3-primitive micro-shim",
++        "code": (
++            "import hmac, math, os\n"
++            "def require(ok, msg):\n"
++            "    if not ok:\n"
++            "        raise RuntimeError(msg)\n"
++            "def finite_clamp_lo(lo, x):\n"
++            "    require(math.isfinite(x), 'non-finite')\n"
++            "    return lo if x < lo else x\n"
++            "def verify_cert_bytes(path, rendered_bytes):\n"
++            "    if os.path.islink(path) or not os.path.isfile(path):\n"
++            "        return False\n"
++            "    try:\n"
++            "        raw = path.read_bytes()\n"
++            "    except OSError:\n"
++            "        return False\n"
++            "    return hmac.compare_digest(raw, rendered_bytes)\n"
++        ),
++        "expected": {
++            "bare_assert_count": 0,
++            "const_first_maxmin_count": 0,
++            "all_builtin_maxmin_count": 0,
++            "cert_dict_eq_count": 0,
++            "unguarded_json_load_count": 0,
++        },
++    },
++)
++
++SHIM_PRIMITIVES: tuple[tuple[str, tuple[str, ...]], ...] = (
++    ("require_no_assert", ("F1_BARE_ASSERT_O_STRIP",)),
++    ("strict_finite_clamp", ("F2_NAN_SWALLOW_MAXMIN",)),
++    ("verify_canonical_cert_bytes", ("F3_ZONEB_CERT_DICT_EQ", "F4_ZONEB_UNGUARDED_JSON_IO")),
++)
++
++DEFECT_FAMILIES: tuple[str, ...] = (
++    "F1_BARE_ASSERT_O_STRIP",
++    "F2_NAN_SWALLOW_MAXMIN",
++    "F3_ZONEB_CERT_DICT_EQ",
++    "F4_ZONEB_UNGUARDED_JSON_IO",
++)
++
++
++def _repo_family_flags(row: dict[str, Any]) -> dict[str, bool]:
++    return {
++        "F1_BARE_ASSERT_O_STRIP": row["bare_assert_count"] > 0,
++        "F2_NAN_SWALLOW_MAXMIN": row["all_builtin_maxmin_count"] > 0,
++        "F3_ZONEB_CERT_DICT_EQ": row["cert_dict_eq_count"] > 0,
++        "F4_ZONEB_UNGUARDED_JSON_IO": row["unguarded_json_load_count"] > 0,
++    }
++
++
++def _validate_repo_row(row: Any) -> dict[str, Any]:
++    if type(row) is not dict:
++        raise TomographyError("INVALID_ROW", "repo row must be exact dict")
++    if type(row.get("repo")) is not str or not row["repo"]:
++        raise TomographyError("INVALID_ROW", "repo name must be non-empty str")
++    out = dict(row)
++    for k in (
++        "bare_assert_count",
++        "const_first_maxmin_count",
++        "all_builtin_maxmin_count",
++        "cert_dict_eq_count",
++        "unguarded_json_load_count",
++    ):
++        require_exact_int(row.get(k), k, lo=0)
++    if row["const_first_maxmin_count"] > row["all_builtin_maxmin_count"]:
++        raise TomographyError("INVALID_ROW", "const_first_maxmin_count > all_builtin_maxmin_count")
++    return out
++
++
++def compute_exact_org_metrics(repo_rows: list[dict[str, Any]] | tuple[dict[str, Any], ...]) -> dict[str, Any]:
++    """Compute exact pure-Z/Q cross-org exposure fractions, co-occurrence, and minimal hitting set."""
++    if type(repo_rows) not in (list, tuple) or len(repo_rows) == 0:
++        raise TomographyError("INVALID_ROWS", "repo_rows must be non-empty exact list or tuple")
++    clean = [_validate_repo_row(r) for r in repo_rows]
++    n_repos = len(clean)
++    flags_per_repo = [_repo_family_flags(r) for r in clean]
++
++    family_repo_counts: dict[str, int] = {}
++    family_prevalence: dict[str, str] = {}
++    for fam in DEFECT_FAMILIES:
++        cnt = sum(1 for fl in flags_per_repo if fl[fam])
++        family_repo_counts[fam] = cnt
++        family_prevalence[fam] = format_rational(Fraction(cnt, n_repos))
++
++    co_occurrence: dict[str, dict[str, int]] = {}
++    for f_a in DEFECT_FAMILIES:
++        co_occurrence[f_a] = {}
++        for f_b in DEFECT_FAMILIES:
++            co_occurrence[f_a][f_b] = sum(1 for fl in flags_per_repo if fl[f_a] and fl[f_b])
++
++    total_cells = n_repos * len(DEFECT_FAMILIES)
++    exposed_cells = sum(family_repo_counts.values())
++    clean_cells = total_cells - exposed_cells
++    all_four_repos = sum(1 for fl in flags_per_repo if all(fl.values()))
++    min_families_per_repo = min(sum(1 for v in fl.values() if v) for fl in flags_per_repo)
++
++    # Exhaustive search over all 2^3 - 1 = 7 non-empty subsets of SHIM_PRIMITIVES
++    active_fams = {fam for fam, cnt in family_repo_counts.items() if cnt > 0}
++    n_prims = len(SHIM_PRIMITIVES)
++    min_hitting_size = n_prims + 1
++    hitting_subsets: list[list[str]] = []
++    for mask in range(1, 1 << n_prims):
++        chosen: list[str] = []
++        covered: set[str] = set()
++        for bit in range(n_prims):
++            if (mask >> bit) & 1:
++                pname, pfams = SHIM_PRIMITIVES[bit]
++                chosen.append(pname)
++                covered.update(pfams)
++        if active_fams.issubset(covered):
++            if len(chosen) < min_hitting_size:
++                min_hitting_size = len(chosen)
++                hitting_subsets = [chosen]
++            elif len(chosen) == min_hitting_size:
++                hitting_subsets.append(chosen)
++
++    primitive_shares: dict[str, str] = {}
++    for pname, pfams in SHIM_PRIMITIVES:
++        closed_cells = sum(family_repo_counts[f] for f in pfams)
++        primitive_shares[pname] = format_rational(Fraction(closed_cells, exposed_cells)) if exposed_cells > 0 else "0"
++
++    return {
++        "n_public_repos": n_repos,
++        "total_bare_asserts": sum(r["bare_assert_count"] for r in clean),
++        "total_const_first_maxmin": sum(r["const_first_maxmin_count"] for r in clean),
++        "total_all_builtin_maxmin": sum(r["all_builtin_maxmin_count"] for r in clean),
++        "total_cert_dict_eq": sum(r["cert_dict_eq_count"] for r in clean),
++        "total_unguarded_json_load": sum(r["unguarded_json_load_count"] for r in clean),
++        "family_repo_counts": family_repo_counts,
++        "family_prevalence_exact": family_prevalence,
++        "co_occurrence_matrix": co_occurrence,
++        "total_exposure_cells": total_cells,
++        "exposed_cells": exposed_cells,
++        "clean_cells": clean_cells,
++        "exposure_density_exact": format_rational(Fraction(exposed_cells, total_cells)),
++        "repos_with_all_four_families": all_four_repos,
++        "min_families_per_repo": min_families_per_repo,
++        "minimal_shim_hitting_set_size": min_hitting_size,
++        "minimal_shim_hitting_sets": hitting_subsets,
++        "primitive_closure_shares_exact": primitive_shares,
++    }
++
++
++def verify_minimal_repro_corpus() -> list[dict[str, Any]]:
++    """Run scan_python_source_exact live on every embedded minimal repro + Law-2b steelman."""
++    results: list[dict[str, Any]] = []
++    for entry in MINIMAL_REPRO_CORPUS:
++        observed = scan_python_source_exact(entry["code"], filename=f"{entry['id']}.py")
++        if observed != entry["expected"]:
++            raise TomographyError("CORPUS_SCAN_MISMATCH", f"AST scan mismatch on {entry['id']}")
++        results.append({
++            "id": entry["id"],
++            "source_ref": entry["source_ref"],
++            "observed_counts": observed,
++            "code_sha256": hashlib.sha256(entry["code"].encode("utf-8")).hexdigest(),
++        })
++    return results
++
++
++def _read_live_bytes(path: Path, label: str) -> bytes:
++    try:
++        raw = path.read_bytes()
++    except OSError as exc:
++        raise TomographyError("LIVE_FILE_READ_ERROR", f"failed to read {label}: {exc}") from exc
++    if len(raw) > MAX_LIVE_FILE_BYTES:
++        raise TomographyError("LIVE_FILE_TOO_LARGE", f"file exceeds size cap: {label}")
++    return raw
++
++
++def verify_live_repos_dir(root_dir: Path | str) -> dict[str, Any]:
++    """Read-only live verification of cloned aska-physical repos against pinned SHAs and AST counts."""
++    root = coerce_exact_path(root_dir)
++    reject_symlinks_on_path(root)
++    if not os.path.isdir(root):
++        raise TomographyError("LIVE_DIR_NOT_FOUND", "live-dir does not exist or is not a directory")
++    verified_repos: list[str] = []
++    for spec in PINNED_ASKA_REPOS:
++        rdir = root / spec["repo"]
++        reject_symlinks_on_path(rdir)
++        if not os.path.isdir(rdir):
++            raise TomographyError("LIVE_REPO_MISSING", f"missing repo directory {spec['repo']}")
++        totals = {
++            "bare_assert_count": 0,
++            "const_first_maxmin_count": 0,
++            "all_builtin_maxmin_count": 0,
++            "cert_dict_eq_count": 0,
++            "unguarded_json_load_count": 0,
++        }
++        for rel in spec["files"]:
++            fpath = rdir / rel
++            reject_symlinks_on_path(fpath)
++            if not os.path.isfile(fpath):
++                raise TomographyError("LIVE_FILE_MISSING", f"missing file {spec['repo']}/{rel}")
++            raw = _read_live_bytes(fpath, rel)
++            actual_sha = hashlib.sha256(raw).hexdigest()
++            if actual_sha != spec["file_sha256"][rel]:
++                raise TomographyError("LIVE_FILE_SHA_MISMATCH", f"SHA-256 drift on {spec['repo']}/{rel}")
++            counts = scan_python_source_exact(raw.decode("utf-8"), filename=rel)
++            for k in totals:
++                totals[k] += counts[k]
++        for k in totals:
++            if totals[k] != spec[k]:
++                raise TomographyError("LIVE_AST_COUNT_MISMATCH", f"count mismatch on {spec['repo']}.{k}")
++        cpath = rdir / spec["cert_path"]
++        reject_symlinks_on_path(cpath)
++        if not os.path.isfile(cpath):
++            raise TomographyError("LIVE_CERT_MISSING", f"missing cert {spec['repo']}/{spec['cert_path']}")
++        csha = hashlib.sha256(_read_live_bytes(cpath, spec["cert_path"])).hexdigest()
++        if csha != spec["cert_sha256"]:
++            raise TomographyError("LIVE_CERT_SHA_MISMATCH", f"cert SHA-256 drift on {spec['repo']}")
++        verified_repos.append(spec["repo"])
++    return {"live_verified": True, "repos_verified": len(verified_repos), "repos": verified_repos}
++
++
++def compute_tomography_payload() -> dict[str, Any]:
++    """Compute the complete pure-Z/Q Track S21c tomography payload (zero floats)."""
++    repro_results = verify_minimal_repro_corpus()
++    metrics = compute_exact_org_metrics(PINNED_ASKA_REPOS)
++    repos_out = [
++        {
++            "repo": r["repo"],
++            "visibility": r["visibility"],
++            "head": r["head"],
++            "files": list(r["files"]),
++            "file_sha256": dict(r["file_sha256"]),
++            "cert_path": r["cert_path"],
++            "cert_sha256": r["cert_sha256"],
++            "uses_sympy": r["uses_sympy"],
++            "live_subprocess_fuzzed": r["live_subprocess_fuzzed"],
++            "counts": {
++                "bare_assert_count": r["bare_assert_count"],
++                "const_first_maxmin_count": r["const_first_maxmin_count"],
++                "all_builtin_maxmin_count": r["all_builtin_maxmin_count"],
++                "cert_dict_eq_count": r["cert_dict_eq_count"],
++                "unguarded_json_load_count": r["unguarded_json_load_count"],
++            },
++            "family_flags": _repo_family_flags(r),
++            "live_nan_repro": r["live_nan_repro"],
++        }
++        for r in PINNED_ASKA_REPOS
++    ]
++    return {
++        "track_id": "TRACK-S21C-ASKA-PHYSICAL-ZONE-B-TOMOGRAPHY",
++        "audit_mode": "pinned_snapshot_plus_live_ast_repro_corpus",
++        "oracle_class": "pure-Z/Q-ast-tomography+zone-b-hardened",
++        "novelty_tier": "N1",
++        "org": "aska-physical",
++        "org_metrics": metrics,
++        "minimal_repro_corpus": repro_results,
++        "repositories": repos_out,
++    }
+diff --git a/evidence/track-s21c-aska-physical-zone-b-tomography/test_aska_zoneb_tomography_r5.py b/evidence/track-s21c-aska-physical-zone-b-tomography/test_aska_zoneb_tomography_r5.py
+new file mode 100644
+index 0000000..baefc79
+--- /dev/null
++++ b/evidence/track-s21c-aska-physical-zone-b-tomography/test_aska_zoneb_tomography_r5.py
+@@ -0,0 +1,520 @@
++#!/usr/bin/env python3
++"""Assertion-free R5 verification and Zone-B adversarial test suite for Track S21c."""
++from __future__ import annotations
++
++import copy
++from fractions import Fraction
++import hashlib
++import io
++import json
++import os
++from pathlib import Path
++import sys
++import tempfile
++import unittest
++from unittest.mock import patch
++
++HERE = Path(__file__).resolve().parent
++if str(HERE) not in sys.path:
++    sys.path.insert(0, str(HERE))
++
++import aska_zoneb_tomography_audit as audit
++import aska_zoneb_tomography_oracle as oracle
++from aska_zoneb_tomography_oracle import TomographyError
++
++
++class EvilDict(dict):
++    pass
++
++
++class EvilList(list):
++    pass
++
++
++class EvilInt(int):
++    pass
++
++
++class EvilStr(str):
++    pass
++
++
++class EvilPath(type(Path())):
++    pass
++
++
++class TestTrackS21cTomography(unittest.TestCase):
++    @classmethod
++    def setUpClass(cls) -> None:
++        cls.cert = audit.build_certificate()
++
++    def test_exact_org_tomography_and_law2b_steelman(self) -> None:
++        pay = self.cert["payload"]
++        m = pay["org_metrics"]
++        self.assertEqual(m["n_public_repos"], 9)
++        self.assertEqual(m["total_bare_asserts"], 86)
++        self.assertEqual(m["total_const_first_maxmin"], 29)
++        self.assertEqual(m["total_all_builtin_maxmin"], 76)
++        self.assertEqual(m["total_cert_dict_eq"], 11)
++        self.assertEqual(m["total_unguarded_json_load"], 17)
++        self.assertEqual(m["family_repo_counts"], {
++            "F1_BARE_ASSERT_O_STRIP": 8,
++            "F2_NAN_SWALLOW_MAXMIN": 8,
++            "F3_ZONEB_CERT_DICT_EQ": 9,
++            "F4_ZONEB_UNGUARDED_JSON_IO": 9,
++        })
++        self.assertEqual(m["family_prevalence_exact"], {
++            "F1_BARE_ASSERT_O_STRIP": "8/9",
++            "F2_NAN_SWALLOW_MAXMIN": "8/9",
++            "F3_ZONEB_CERT_DICT_EQ": "1",
++            "F4_ZONEB_UNGUARDED_JSON_IO": "1",
++        })
++        self.assertEqual(m["total_exposure_cells"], 36)
++        self.assertEqual(m["exposed_cells"], 34)
++        self.assertEqual(m["clean_cells"], 2)
++        self.assertEqual(m["exposure_density_exact"], "17/18")
++        self.assertEqual(m["repos_with_all_four_families"], 7)
++        self.assertEqual(m["min_families_per_repo"], 3)
++        self.assertEqual(m["minimal_shim_hitting_set_size"], 3)
++        self.assertEqual(m["minimal_shim_hitting_sets"], [[
++            "require_no_assert",
++            "strict_finite_clamp",
++            "verify_canonical_cert_bytes",
++        ]])
++        self.assertEqual(m["primitive_closure_shares_exact"], {
++            "require_no_assert": "4/17",
++            "strict_finite_clamp": "4/17",
++            "verify_canonical_cert_bytes": "9/17",
++        })
++        self.assertEqual(m["co_occurrence_matrix"]["F1_BARE_ASSERT_O_STRIP"]["F2_NAN_SWALLOW_MAXMIN"], 7)
++        self.assertEqual(m["co_occurrence_matrix"]["F3_ZONEB_CERT_DICT_EQ"]["F4_ZONEB_UNGUARDED_JSON_IO"], 9)
++        # Verify Law-2b micro-shim has strictly 0 exposures
++        corpus_map = {r["id"]: r["observed_counts"] for r in pay["minimal_repro_corpus"]}
++        self.assertEqual(len(corpus_map), 7)
++        self.assertEqual(corpus_map["law2b_hardened_micro_shim"], {
++            "bare_assert_count": 0,
++            "const_first_maxmin_count": 0,
++            "all_builtin_maxmin_count": 0,
++            "cert_dict_eq_count": 0,
++            "unguarded_json_load_count": 0,
++        })
++        self.assertEqual(corpus_map["repro_fibral_nan_max"]["all_builtin_maxmin_count"], 2)
++        self.assertEqual(corpus_map["repro_zoneb_cert_eq_crash"]["cert_dict_eq_count"], 1)
++
++    def test_ast_scanner_positive_and_negative_controls(self) -> None:
++        # Unary negative const, guarded try/except vs handler, read_json, saved != cert, fresh != saved,
++        # non-eq saved < cert, non-json foo.loads/json.dumps, single-side saved/fresh == other
++        src = (
++            "import json\n"
++            "def f(a, cert, saved, fresh, raw, p, foo, other):\n"
++            "    x = max(-1, a)\n"
++            "    y = max(a)\n"
++            "    z = min(True, a)\n"
++            "    w = max(-True, a)\n"
++            "    q = foo.loads(raw)\n"
++            "    r = json.dumps(a)\n"
++            "    try:\n"
++            "        d = json.loads(raw)\n"
++            "    except ValueError:\n"
++            "        d = json.loads(raw)\n"
++            "    if read_json(p) != cert:\n"
++            "        return 1\n"
++            "    if saved != cert or fresh != saved:\n"
++            "        return 2\n"
++            "    if saved < cert or saved == other or fresh == other:\n"
++            "        return 3\n"
++            "    assert x > 0\n"
++            "    return d, q, r, w, y, z\n"
++        )
++        c = oracle.scan_python_source_exact(src, "ctrl.py")
++        self.assertEqual(c, {
++            "bare_assert_count": 1,
++            "const_first_maxmin_count": 1,
++            "all_builtin_maxmin_count": 4,
++            "cert_dict_eq_count": 3,
++            "unguarded_json_load_count": 1,
++        })
++        # Exact MAX_SOURCE_BYTES positive boundary
++        self.assertEqual(
++            oracle.scan_python_source_exact("#" * oracle.MAX_SOURCE_BYTES, "exact_cap.py")["bare_assert_count"],
++            0,
++        )
++        # Negative controls on scan_python_source_exact
++        for bad_src, code in (
++            (123, "INVALID_SOURCE"),
++            (EvilStr("x = 1"), "INVALID_SOURCE"),
++            ("x = 1\x00", "NUL_IN_SOURCE"),
++            ("\ud800", "INVALID_UTF8_SOURCE"),
++            ("a" * (oracle.MAX_SOURCE_BYTES + 1), "SOURCE_TOO_LARGE"),
++            ("def broken(:", "SYNTAX_ERROR"),
++        ):
++            with self.assertRaises(TomographyError) as cm:
++                oracle.scan_python_source_exact(bad_src, "x.py")  # type: ignore[arg-type]
++            self.assertEqual(cm.exception.code, code)
++        for bad_fn in ("", None, EvilStr("x.py")):
++            with self.assertRaises(TomographyError) as cm2:
++                oracle.scan_python_source_exact("x = 1\n", bad_fn)  # type: ignore[arg-type]
++            self.assertEqual(cm2.exception.code, "INVALID_FILENAME")
++
++    def test_oracle_helpers_metrics_and_corpus_negative_controls(self) -> None:
++        self.assertEqual(oracle.format_rational(Fraction(4, 2)), "2")
++        self.assertEqual(oracle.format_rational(Fraction(3, 4)), "3/4")
++        with self.assertRaises(TomographyError) as cm_r:
++            oracle.format_rational(1)  # type: ignore[arg-type]
++        self.assertEqual(cm_r.exception.code, "INVALID_RATIONAL")
++        self.assertEqual(oracle.require_exact_int(5, "x", lo=5, hi=5), 5)
++        for bad_i, lo, hi, code in (
++            (True, 0, 10, "INVALID_INT"),
++            (EvilInt(1), 0, 10, "INVALID_INT"),
++            (4, 5, 10, "INT_OUT_OF_RANGE"),
++            (11, 5, 10, "INT_OUT_OF_RANGE"),
++        ):
++            with self.assertRaises(TomographyError) as cm_i:
++                oracle.require_exact_int(bad_i, "x", lo=lo, hi=hi)
++            self.assertEqual(cm_i.exception.code, code)
++        # Clean-repo metrics edge case (0 exposed cells) + partial-family hitting set tie/subset
++        zero_row = {
++            "repo": "clean-repo",
++            "bare_assert_count": 0,
++            "const_first_maxmin_count": 0,
++            "all_builtin_maxmin_count": 0,
++            "cert_dict_eq_count": 0,
++            "unguarded_json_load_count": 0,
++        }
++        mz = oracle.compute_exact_org_metrics([zero_row])
++        self.assertEqual(mz["exposed_cells"], 0)
++        self.assertEqual(mz["primitive_closure_shares_exact"]["require_no_assert"], "0")
++        self.assertEqual(mz["minimal_shim_hitting_set_size"], 1)
++        self.assertEqual(len(mz["minimal_shim_hitting_sets"]), 3)
++        # Invalid rows
++        for bad_rows, code in (
++            ([], "INVALID_ROWS"),
++            (None, "INVALID_ROWS"),
++            (EvilList([zero_row]), "INVALID_ROWS"),
++            ([None], "INVALID_ROW"),
++            ([EvilDict(zero_row)], "INVALID_ROW"),
++            ([{**zero_row, "repo": ""}], "INVALID_ROW"),
++            ([{**zero_row, "bare_assert_count": True}], "INVALID_INT"),
++            ([{**zero_row, "bare_assert_count": -1}], "INT_OUT_OF_RANGE"),
++            ([{**zero_row, "const_first_maxmin_count": 2, "all_builtin_maxmin_count": 1}], "INVALID_ROW"),
++        ):
++            with self.assertRaises(TomographyError) as cm_m:
++                oracle.compute_exact_org_metrics(bad_rows)  # type: ignore[arg-type]
++            self.assertEqual(cm_m.exception.code, code)
++        # Corpus mismatch negative control
++        bad_corpus = (dict(oracle.MINIMAL_REPRO_CORPUS[0], expected={"bare_assert_count": 99}),)
++        with patch.object(oracle, "MINIMAL_REPRO_CORPUS", bad_corpus):
++            with self.assertRaises(TomographyError) as cm_c:
++                oracle.verify_minimal_repro_corpus()
++            self.assertEqual(cm_c.exception.code, "CORPUS_SCAN_MISMATCH")
++
++    def test_live_repos_dir_verification_and_fail_closed_controls(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            tdir = Path(tmp)
++            # Build a tiny 1-repo pinned spec pointing into tdir
++            sample_code = "import json\ndef f(p, c):\n    assert True\n    return json.loads(p.read_text()) != c\n"
++            sample_cert = '{"ok":true}\n'
++            rdir = tdir / "demo-repo"
++            rdir.mkdir()
++            (rdir / "verify.py").write_text(sample_code, encoding="utf-8")
++            (rdir / "cert.json").write_text(sample_cert, encoding="utf-8")
++            spec_ok = ({
++                "repo": "demo-repo",
++                "files": ("verify.py",),
++                "file_sha256": {"verify.py": hashlib.sha256(sample_code.encode("utf-8")).hexdigest()},
++                "cert_path": "cert.json",
++                "cert_sha256": hashlib.sha256(sample_cert.encode("utf-8")).hexdigest(),
++                "bare_assert_count": 1,
++                "const_first_maxmin_count": 0,
++                "all_builtin_maxmin_count": 0,
++                "cert_dict_eq_count": 0,
++                "unguarded_json_load_count": 1,
++            },)
++            with patch.object(oracle, "PINNED_ASKA_REPOS", spec_ok):
++                with patch.object(oracle, "MAX_LIVE_FILE_BYTES", len(sample_code.encode("utf-8"))):
++                    res = oracle.verify_live_repos_dir(tdir)
++                self.assertEqual(res, {"live_verified": True, "repos_verified": 1, "repos": ["demo-repo"]})
++                # CLI --live-dir happy path
++                out = io.StringIO()
++                with patch("sys.stdout", out):
++                    rc = audit.main(["--live-dir", str(tdir)])
++                self.assertEqual(rc, 0)
++                self.assertTrue(json.loads(out.getvalue())["live_verified"])
++                # Missing dir
++                with self.assertRaises(TomographyError) as cm1:
++                    oracle.verify_live_repos_dir(tdir / "missing")
++                self.assertEqual(cm1.exception.code, "LIVE_DIR_NOT_FOUND")
++                # Tampered cert SHA ({} hollow attack!)
++                (rdir / "cert.json").write_text("{}", encoding="utf-8")
++                with self.assertRaises(TomographyError) as cm2:
++                    oracle.verify_live_repos_dir(tdir)
++                self.assertEqual(cm2.exception.code, "LIVE_CERT_SHA_MISMATCH")
++                # Missing cert
++                (rdir / "cert.json").unlink()
++                with self.assertRaises(TomographyError) as cm3:
++                    oracle.verify_live_repos_dir(tdir)
++                self.assertEqual(cm3.exception.code, "LIVE_CERT_MISSING")
++                (rdir / "cert.json").write_text(sample_cert, encoding="utf-8")
++                # Tampered AST count against same file hash
++                spec_bad_cnt = ({**spec_ok[0], "bare_assert_count": 2},)
++                with patch.object(oracle, "PINNED_ASKA_REPOS", spec_bad_cnt):
++                    with self.assertRaises(TomographyError) as cm4:
++                        oracle.verify_live_repos_dir(tdir)
++                    self.assertEqual(cm4.exception.code, "LIVE_AST_COUNT_MISMATCH")
++                # Tampered file SHA
++                (rdir / "verify.py").write_text("x = 1\n", encoding="utf-8")
++                with self.assertRaises(TomographyError) as cm5:
++                    oracle.verify_live_repos_dir(tdir)
++                self.assertEqual(cm5.exception.code, "LIVE_FILE_SHA_MISMATCH")
++                # Oversized file
++                (rdir / "verify.py").write_bytes(b"#" * (oracle.MAX_LIVE_FILE_BYTES + 1))
++                with self.assertRaises(TomographyError) as cm6:
++                    oracle.verify_live_repos_dir(tdir)
++                self.assertEqual(cm6.exception.code, "LIVE_FILE_TOO_LARGE")
++                # Missing file
++                (rdir / "verify.py").unlink()
++                with self.assertRaises(TomographyError) as cm7:
++                    oracle.verify_live_repos_dir(tdir)
++                self.assertEqual(cm7.exception.code, "LIVE_FILE_MISSING")
++                # Missing repo dir
++                (rdir / "cert.json").unlink()
++                rdir.rmdir()
++                with self.assertRaises(TomographyError) as cm8:
++                    oracle.verify_live_repos_dir(tdir)
++                self.assertEqual(cm8.exception.code, "LIVE_REPO_MISSING")
++
++    def test_zone_b_memory_parser_file_and_cli_controls(self) -> None:
++        # In-memory verify_certificate_dict positive + negative
++        res = audit.verify_certificate_dict(self.cert)
++        self.assertTrue(res["valid"])
++        for bad_d, code in (
++            ("nothex", "INVALID_DIGEST"),
++            ("0" * 63, "INVALID_DIGEST"),
++            (123, "INVALID_DIGEST"),
++            ("A" * 64, "INVALID_DIGEST"),
++            ("0" * 63 + "é", "INVALID_DIGEST"),
++            ("0" * 63 + "\ud800", "INVALID_DIGEST"),
++        ):
++            with self.assertRaises(TomographyError) as cm_dh:
++                audit._require_hex64(bad_d, "d")
++            self.assertEqual(cm_dh.exception.code, code)
++        # Positive exact boundaries for depth, MAX_INT_DIGITS, and _strict_int
++        audit.validate_json_tree_iterative([1], max_depth=1)
++        audit.validate_json_tree_iterative({"n": 10 ** 999})
++        self.assertEqual(audit._strict_int("9" * 1000), 10 ** 1000 - 1)
++        self.assertEqual(audit._strict_int("-" + "9" * 1000), -(10 ** 1000 - 1))
++        # Depth, int digit limit, bool-as-int re-signed forgery, subclasses, non-str key, float
++        with self.assertRaises(TomographyError) as cm_d0:
++            audit.validate_json_tree_iterative({}, max_depth=0)
++        self.assertEqual(cm_d0.exception.code, "INVALID_DEPTH")
++        with self.assertRaises(TomographyError) as cm_db:
++            audit.validate_json_tree_iterative({}, max_depth=True)  # type: ignore[arg-type]
++        self.assertEqual(cm_db.exception.code, "INVALID_DEPTH")
++        deep: Any = 1
++        for _ in range(audit.MAX_JSON_DEPTH + 1):
++            deep = [deep]
++        with self.assertRaises(TomographyError) as cm_dp:
++            audit.validate_json_tree_iterative(deep)
++        self.assertEqual(cm_dp.exception.code, "JSON_DEPTH_EXCEEDED")
++        self.assertEqual(audit._int_digit_len(0), 1)
++        self.assertEqual(audit._int_digit_len(-42), 2)
++        with self.assertRaises(TomographyError) as cm_big:
++            audit.validate_json_tree_iterative({"n": 10 ** 1000})
++        self.assertEqual(cm_big.exception.code, "INT_TOO_LARGE")
++        with self.assertRaises(TomographyError) as cm_huge:
++            audit.validate_json_tree_iterative({"n": 10 ** 5000})
++        self.assertEqual(cm_huge.exception.code, "INT_TOO_LARGE")
++        for bad_obj, code in (
++            ({1: "a"}, "NON_STR_KEY"),
++            ({"\ud800": "a"}, "INVALID_UNICODE"),
++            ({"a": "\ud800"}, "INVALID_UNICODE"),
++            ({"a": 1.5}, "FORBIDDEN_TYPE"),
++            ({"a": EvilInt(1)}, "FORBIDDEN_TYPE"),
++            ({"a": EvilStr("x")}, "FORBIDDEN_TYPE"),
++            ({"a": EvilList([1])}, "FORBIDDEN_TYPE"),
++        ):
++            with self.assertRaises(TomographyError) as cm_t:
++                audit.validate_json_tree_iterative(bad_obj)
++            self.assertEqual(cm_t.exception.code, code)
++        for bad_root in ([], None, EvilDict(self.cert)):
++            with self.assertRaises(TomographyError) as cm_rt:
++                audit.verify_certificate_dict(bad_root)
++            self.assertEqual(cm_rt.exception.code, "CERT_NOT_DICT")
++        # Re-signed bool-as-int forgery + schema + keys + payload type + payload sha + cert sha
++        c_bl = copy.deepcopy(self.cert)
++        c_bl["payload"]["org_metrics"]["n_public_repos"] = True
++        ps = audit.sha256_hex(audit.canonical_json_bytes(c_bl["payload"]))
++        c_bl["payload_sha256"] = ps
++        c_bl["certificate_sha256"] = audit.sha256_hex(audit.canonical_json_bytes({"schema": c_bl["schema"], "payload": c_bl["payload"], "payload_sha256": ps}))
++        with self.assertRaises(TomographyError) as cm_bl:
++            audit.verify_certificate_dict(c_bl)
++        self.assertEqual(cm_bl.exception.code, "ORACLE_PAYLOAD_MISMATCH")
++        c_ek = copy.deepcopy(self.cert)
++        c_ek["extra"] = 1
++        with self.assertRaises(TomographyError) as cm_ek:
++            audit.verify_certificate_dict(c_ek)
++        self.assertEqual(cm_ek.exception.code, "CERT_KEYS_MISMATCH")
++        c_sc = copy.deepcopy(self.cert)
++        c_sc["schema"] = "wrong"
++        with self.assertRaises(TomographyError) as cm_sc:
++            audit.verify_certificate_dict(c_sc)
++        self.assertEqual(cm_sc.exception.code, "SCHEMA_MISMATCH")
++        c_pl = copy.deepcopy(self.cert)
++        c_pl["payload"] = []
++        with self.assertRaises(TomographyError) as cm_pl:
++            audit.verify_certificate_dict(c_pl)
++        self.assertEqual(cm_pl.exception.code, "PAYLOAD_NOT_DICT")
++        c_ps = copy.deepcopy(self.cert)
++        c_ps["payload_sha256"] = "0" * 64
++        with self.assertRaises(TomographyError) as cm_ps:
++            audit.verify_certificate_dict(c_ps)
++        self.assertEqual(cm_ps.exception.code, "PAYLOAD_SHA_MISMATCH")
++        c_cs = copy.deepcopy(self.cert)
++        c_cs["certificate_sha256"] = "0" * 64
++        with self.assertRaises(TomographyError) as cm_cs:
++            audit.verify_certificate_dict(c_cs)
++        self.assertEqual(cm_cs.exception.code, "CERT_SHA_MISMATCH")
++        # Strict JSON parser negative controls
++        for bad_txt, code in (
++            ("", "EMPTY_JSON"),
++            ("   ", "EMPTY_JSON"),
++            (123, "EMPTY_JSON"),
++            ("\ud800", "INVALID_UNICODE"),
++            ("[]", "ROOT_NOT_OBJECT"),
++            ('{"a": 1.5}', "FLOAT_FORBIDDEN"),
++            ('{"a": NaN}', "FLOAT_FORBIDDEN"),
++            ('{"a": Infinity}', "FLOAT_FORBIDDEN"),
++            ('{"a": 1, "a": 2}', "DUPLICATE_KEY"),
++            ('{"a": 1, "\\u0061": 2}', "DUPLICATE_KEY"),
++            ('{"a": ' + "9" * 1001 + "}", "INT_TOO_LARGE"),
++            ('{"a": ' + "9" * 5000 + "}", "INT_TOO_LARGE"),
++            ('{"a": -' + "9" * 1001 + "}", "INT_TOO_LARGE"),
++            ('{"a":', "JSON_PARSE_ERROR"),
++            ('{"a":' + "[" * 70 + "]" * 70 + "}", "JSON_DEPTH_EXCEEDED"),
++        ):
++            with self.assertRaises(TomographyError) as cm_j:
++                audit.parse_strict_json_text(bad_txt)  # type: ignore[arg-type]
++            self.assertEqual(cm_j.exception.code, code)
++        with self.assertRaises(TomographyError) as cm_si:
++            audit._strict_int("notanint")
++        self.assertEqual(cm_si.exception.code, "INVALID_INT")
++        with self.assertRaises(TomographyError) as cm_si2:
++            audit._strict_int("9" * 1001)
++        self.assertEqual(cm_si2.exception.code, "INT_TOO_LARGE")
++        self.assertEqual(audit._strict_int("0"), 0)
++        # File, symlink, EvilPath, and CLI controls
++        with tempfile.TemporaryDirectory() as tmp:
++            tdir = Path(tmp)
++            cp = tdir / "cert.json"
++            out_w = io.StringIO()
++            with patch("sys.stdout", out_w):
++                self.assertEqual(audit.main(["--write", str(cp)]), 0)
++            out_c = io.StringIO()
++            with patch("sys.stdout", out_c):
++                self.assertEqual(audit.main(["--check", str(cp)]), 0)
++            self.assertTrue(json.loads(out_c.getvalue())["valid"])
++            self.assertTrue(audit.check_certificate_file(cp)["valid"])
++            self.assertTrue(audit.check_certificate_file(str(cp))["valid"])
++            out_s = io.StringIO()
++            with patch("sys.stdout", out_s):
++                self.assertEqual(audit.main(["--standalone", "--json"]), 0)
++            self.assertEqual(out_s.getvalue().encode("ascii"), cp.read_bytes())
++            out_b = io.StringIO()
++            with patch("sys.stdout", out_b):
++                self.assertEqual(audit.main([]), 0)
++            self.assertEqual(out_b.getvalue().encode("ascii"), cp.read_bytes())
++            # Exact Path subclass rejected!
++            for bad_p in ("", None, 123, EvilStr(str(cp)), EvilPath(cp)):
++                with self.assertRaises(TomographyError) as cm_bp:
++                    audit.check_certificate_file(bad_p)  # type: ignore[arg-type]
++                self.assertEqual(cm_bp.exception.code, "INVALID_PATH")
++            # CRLF, non-canonical, symlink file & ancestor, missing, dir, invalid utf8, OSError read/write
++            crlf = tdir / "crlf.json"
++            crlf.write_bytes(cp.read_bytes().replace(b"\n", b"\r\n"))
++            with self.assertRaises(TomographyError) as cm_cr:
++                audit.check_certificate_file(crlf)
++            self.assertEqual(cm_cr.exception.code, "CRLF_FORBIDDEN")
++            pretty = tdir / "pretty.json"
++            pretty.write_text(json.dumps(self.cert, indent=2) + "\n", encoding="utf-8")
++            with self.assertRaises(TomographyError) as cm_pr:
++                audit.check_certificate_file(pretty)
++            self.assertEqual(cm_pr.exception.code, "NON_CANONICAL_JSON")
++            sym = tdir / "sym.json"
++            os.symlink(cp, sym)
++            with self.assertRaises(TomographyError) as cm_sf:
++                audit.check_certificate_file(sym)
++            self.assertEqual(cm_sf.exception.code, "SYMLINK_FORBIDDEN")
++            rsub = tdir / "rsub"
++            rsub.mkdir()
++            (rsub / "cert.json").write_bytes(cp.read_bytes())
++            sdir = tdir / "sdir"
++            os.symlink(rsub, sdir)
++            with self.assertRaises(TomographyError) as cm_sd:
++                audit.check_certificate_file(sdir / "cert.json")
++            self.assertEqual(cm_sd.exception.code, "SYMLINK_FORBIDDEN")
++            # S21C-BUG-01 (D1): unnormalized '..' traversal through symlink and symlinked PWD
++            with self.assertRaises(TomographyError) as cm_dotdot:
++                audit.check_certificate_file(sdir / ".." / "rsub" / "cert.json")
++            self.assertEqual(cm_dotdot.exception.code, "SYMLINK_FORBIDDEN")
++            with patch.dict(os.environ, {"PWD": str(sdir)}):
++                with self.assertRaises(TomographyError) as cm_pwd:
++                    audit.check_certificate_file(Path("cert.json"))
++                self.assertEqual(cm_pwd.exception.code, "SYMLINK_FORBIDDEN")
++            # S21C-BUG-02 (D2): --write to FIFO must fail closed with NOT_A_FILE (no hang), overwrite regular file OK
++            fifo = tdir / "pipe.json"
++            os.mkfifo(fifo)
++            eb_fifo = io.StringIO()
++            with patch("sys.stderr", eb_fifo):
++                self.assertEqual(audit.main(["--write", str(fifo)]), 2)
++            self.assertIn("NOT_A_FILE", eb_fifo.getvalue())
++            out_ow = io.StringIO()
++            with patch("sys.stdout", out_ow):
++                self.assertEqual(audit.main(["--write", str(cp)]), 0)
++            # S21C-BUG-03 (D4 & D3): format_rational bit cap boundary & --live-dir PermissionError/OSError
++            lim_ok = (1 << oracle.MAX_RATIONAL_BITS) - 1
++            lim_bad = 1 << oracle.MAX_RATIONAL_BITS
++            self.assertTrue(oracle.format_rational(Fraction(lim_ok, 1)).isdigit())
++            self.assertTrue(oracle.format_rational(Fraction(1, lim_ok)).startswith("1/"))
++            for huge_q in (Fraction(lim_bad, 1), Fraction(1, lim_bad), Fraction(10**5000, 1), Fraction(1, 10**5000)):
++                with self.assertRaises(TomographyError) as cm_rat:
++                    oracle.format_rational(huge_q)
++                self.assertEqual(cm_rat.exception.code, "RATIONAL_TOO_LARGE")
++            with patch.object(Path, "read_bytes", side_effect=PermissionError("denied")):
++                with self.assertRaises(TomographyError) as cm_perm:
++                    oracle._read_live_bytes(cp, "verify.py")
++                self.assertEqual(cm_perm.exception.code, "LIVE_FILE_READ_ERROR")
++            with self.assertRaises(TomographyError) as cm_nf:
++                audit.check_certificate_file(tdir / "missing.json")
++            self.assertEqual(cm_nf.exception.code, "FILE_NOT_FOUND")
++            with self.assertRaises(TomographyError) as cm_dr:
++                audit.check_certificate_file(tdir)
++            self.assertEqual(cm_dr.exception.code, "NOT_A_FILE")
++            bad_u8 = tdir / "bad.json"
++            bad_u8.write_bytes(b"\xff\xfe\x00")
++            with self.assertRaises(TomographyError) as cm_u8:
++                audit.check_certificate_file(bad_u8)
++            self.assertEqual(cm_u8.exception.code, "INVALID_UTF8")
++            with patch.object(Path, "read_bytes", side_effect=OSError("boom")):
++                with self.assertRaises(TomographyError) as cm_rd:
++                    audit.check_certificate_file(cp)
++                self.assertEqual(cm_rd.exception.code, "FILE_READ_ERROR")
++            # CLI errors
++            for bad_argv, expected_code in (
++                (["--bogus"], "INVALID_CLI_ARGS"),
++                (["--check"], "INVALID_CLI_ARGS"),
++                (["--write"], "INVALID_CLI_ARGS"),
++                (["--live-dir"], "INVALID_CLI_ARGS"),
++                (["--foo", "bar"], "INVALID_CLI_ARGS"),
++                (["--write", str(tdir)], "NOT_A_FILE"),
++                (["--write", str(tdir / "no_parent" / "c.json")], "FILE_WRITE_ERROR"),
++                (["--write", ""], "INVALID_PATH"),
++            ):
++                eb = io.StringIO()
++                with patch("sys.stderr", eb):
++                    rc_e = audit.main(bad_argv)
++                self.assertEqual(rc_e, 2)
++                self.assertIn(expected_code, eb.getvalue())
++
++
++if __name__ == "__main__":
++    unittest.main()

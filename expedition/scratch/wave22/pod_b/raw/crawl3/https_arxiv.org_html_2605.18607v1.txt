@@ -1,0 +1,2316 @@
+Forecasting Downstream Performance of LLMsWith Proxy Metrics
+
+  
+    
+      Report GitHub Issue
+      ×
+    
+
+    
+      Title:
+      
+
+      Content selection saved. Describe the issue below:
+
+      Description:
+      
+    
+
+    
+      Submit without GitHub
+      Submit in GitHub
+    
+  
+
+    
+    arXiv is now an independent nonprofit!
+    Learn more
+    ×
+  
+
+  
+    
+      Back to arXiv
+    
+  
+
+  
+  
+    Why HTML?
+    
+      
+        
+      
+      Report Issue
+    
+    
+      
+        
+        
+      
+      Back to Abstract
+    
+    
+    
+      
+        
+      
+      Download PDF
+    
+    
+      
+        
+        
+      
+    
+    
+    
+      
+        
+      
+    
+    
+    
+      
+        
+          
+          
+        
+      
+      
+        
+          
+          
+        
+      
+      
+        
+          
+          
+        
+      
+    
+  
+
+Abstract
+
+1 Introduction
+
+2 Related Work
+
+Scaling laws and downstream forecasting.
+
+Small-scale proxies for pretraining decisions.
+
+3 Method
+
+Preliminaries.
+
+Proxy metrics.
+
+Computing proxy metrics in practice.
+
+4 Cross-Family Model Selection: Ranking LLMs on Unseen Tasks
+
+4.1 Experimental Setup
+
+Evaluation protocol.
+
+Ranking models.
+
+Proxy selection.
+
+Baselines.
+
+4.2 Results and Discussion
+
+Loss-based baselines fail to rank models.
+
+Proxy models show high correlation with performance.
+
+Ranking signal concentrates on a few proxy metrics.
+
+5 Pretraining Data Selection: Ranking Datasets with Smaller LMs
+
+5.1 Experimental Setup
+
+Evaluation metric.
+
+Estimating compute.
+
+Method.
+
+5.2 Results and Discussion
+
+New state-of-the-art on DataDecide.
+
+Why proxies are suitable for small models.
+
+6 Training-time Forecasting: Proxy Metrics Facilitate Extrapolation
+
+6.1 Extrapolating Proxy Metric During Training
+
+Experimental setup.
+
+Results and discussion.
+
+6.2 Downstream Accuracy Is More Predictable from Proxy Metrics
+
+Experimental setup.
+
+Results and discussion.
+
+7 Conclusion
+
+8 Limitations
+
+Model and checkpoint coverage.
+
+No universal proxy metric.
+
+Task coverage.
+
+References
+
+A Details of Experiments
+
+A.1 Proxy metric definitions
+
+Core metrics.
+
+Weighting schemes.
+
+A.2 Model details
+
+A.3 Details of Benchmarks
+
+A.4 Other Experimental Details
+
+A.5 Software and Compute Requirements
+
+B Additional Results and Discussion
+
+B.1 Cross-Family Model Selection
+
+Which proxy metrics carry the ranking signal?
+
+Oracle upper bounds.
+
+Loss-based baselines fail across model families.
+
+Robustness to held-out tasks and model fraction.
+
+Visual comparison of proxy models.
+
+B.2 Training-time Forecasting
+
+Pretraining extrapolation for AIME and SuperGPQA.
+
+Post-training extrapolation for AIME.
+
+Proxy-accuracy correspondence at post-training checkpoints.
+
+Proxy metrics selected for per-task downstream accuracy extrapolation.
+
+Baseline comparisons for per-task downstream accuracy extrapolation.
+
+C Extended Related Work
+
+Compute-based scaling laws for pretraining loss.
+
+Forecasting downstream task performance.
+
+The unreliability of downstream scaling laws under realistic constraints.
+
+Emergence and the role of continuous metrics.
+
+Loss-to-loss and cross-distribution prediction.
+
+Token-level likelihood signals and fine-grained weighting.
+
+Small-scale proxies for pretraining decisions.
+
+Reasoning traces as supervision and as signal.
+
+  
+    License: arXiv.org perpetual non-exclusive license
+  
+  
+arXiv:2605.18607v1 [cs.CL] 18 May 2026
+
+Forecasting Downstream Performance of LLMs
+With Proxy Metrics
+
+Arkil Patel 
+
+  
+Siva Reddy   Ω\Omega
+
+  
+Marius Mosbach 
+
+  
+Dzmitry Bahdanau   
+
+Affiliation:  Mila – Quebec AI Institute & McGill University
+
+Affiliation:  Canada CIFAR AI Chair
+
+  
+Ω\Omega ServiceNow Research
+
+  
+ Periodic Labs
+
+Affiliation: Correpondence to: arkil.patel@gmail.com
+
+  
+ McGill-NLP/proxy-metrics
+
+Abstract
+    
+Progress in language model development is often driven by comparative decisions: which architecture to adopt, which pretraining corpus to use, or which training recipe to apply.
+Making these decisions well requires reliable performance forecasts, yet the two commonly used signals are fundamentally limited.
+Cross-entropy loss is poorly aligned with downstream capabilities, and direct downstream evaluation is expensive, sparse, and often uninformative at early training stages.
+Instead, we propose to construct proxy metrics by aggregating token-level statistics, such as entropy, top-k accuracy, and expert token rank, from a candidate model’s next token distribution over expert-written solutions.
+Across three settings, our proxies consistently outperform loss- and compute-based baselines: 1) For cross-family model selection, they rank a heterogeneous population of reasoning models with mean Spearman ρ=0.81\rho=0.81 (vs. ρ=0.36\rho=0.36 for cross-entropy loss); 2) For pretraining data selection, they reliably rank 25 candidate corpora for a target model at roughly 10,000×10{,}000\times less compute than direct evaluation, pushing the Pareto frontier beyond existing methods; and 3) for training-time forecasting, they extrapolate downstream accuracy across an 18×18\times compute horizon with roughly half the error of existing alternatives.
+Together, these results suggest that expert trajectories are a broadly useful source of signal for assessing model capabilities, enabling reliable performance forecasting throughout the model development life cycle.
+
+  
+
+1 Introduction
+
+Large language model (LLM) development requires making comparative decisions: which pretraining corpus is better, which post-training recipe increases performance on a target domain, and whether a new model architecture is better than the current frontier.
+A common signal for resolving such decisions has been cross-entropy loss, which scales smoothly with compute and extrapolates with remarkable fidelity (Kaplan et al., 2020, Hoffmann et al., 2022).
+However, the quantity we ultimately care about is downstream performance, not loss. Indeed, models with similar loss can exhibit sharply different downstream capabilities (Liu et al., 2023). Moreover, LLMs are increasingly judged on hard reasoning tasks where cross-entropy loss over generic text would offer little discriminative signal.
+
+The natural response to resolve this discrepancy has been to fit scaling laws directly for downstream tasks, or to replace accuracy with smoother surrogates such as the likelihood of the correct answer (Gadre et al., 2025, Bhagia et al., 2025, Ruan et al., 2024, Brandfonbrener et al., 2025, Hu et al., 2024).
+These approaches have been shown to work well when we assume access to plentiful evaluations on a target task, often with a closed answer set, or candidate models that perform above chance.
+However, the regimes in which downstream forecasting is most valuable are precisely those in which these assumptions are not met. Evaluations at the frontier of LLMs are often expensive or inaccessible, e.g., requiring human experts, code execution, or an external experimental loop (Patwardhan et al., 2026, Wijk et al., 2025).
+Moreover, on hard reasoning tasks, small models or intermediate training checkpoints can all have indistinguishable accuracies (Phan et al., 2026), which leaves no ordinal signal to fit.
+Recent work has also cast doubt on the reliability of downstream scaling laws themselves, finding that many task-level fits break when asked to extrapolate (Lourie et al., 2025).
+The obstacle is not only that evaluation is expensive, but also that the quantities we can measure are often too sparse, too late, or too weakly tied to the reasoning process we hope to forecast.
+
+Figure 1: Left. Ranking models on held-out challenging reasoning tasks (as measured by mean CV Spearman ρ\rho) using our linear RankSVM proxy. Our proxy uses features of the next-token prediction distributions of candidate models over expert reasoning traces. Right: Ranking 25 pretraining corpora for a target 1B LLM on the DataDecide testbed (Magnusson et al., 2025). Each method trains small proxy models (4M–90M) on each corpus and attempts to recover the ground-truth corpus ranking defined by the target 1B model’s downstream accuracy. Decision accuracy is the fraction of corpus pairs ranked correctly. Our best proxy metric pushes the Pareto frontier, requiring roughly 10,000×10{,}000\times less compute to match the downstream evaluation baseline.
+
+In this paper, we propose a different approach for forecasting model performance: compute proxy metrics based on the predictive distribution of the candidate model while it processes an expert solution.
+Our intuition is the following.
+A final benchmark score records only whether the model succeeded or failed, but an expert trajectory contains a long sequence of local decisions, and a model that cannot yet solve a task may still assign high probability to the crucial steps once they appear in context.
+We build on this intuition by passing expert-written trajectories through the candidate in a single forward pass11
+            1
+            
+            
+            
+            
+            
+            
+            
+          Our approach does not require generating from the candidate model, and hence is extremely efficient. and computing token-level statistics of its next-token distribution, e.g., entropy, top-kk accuracy, rank of the expert token, etc.
+These statistics are aggregated with weights that emphasize important positions, such as rare tokens or tokens where the candidate is uncertain.
+Crucially, because the expert need only provide text, the same construction can use human solutions or traces from closed-weight frontier models.
+
+We demonstrate our approach across three settings that mirror practical decisions in model development (Figure 1).
+1 In cross-family model selection (§4), where the goal is to rank heterogeneous models on a downstream task without direct evaluation, our best proxy ranks models on held-out reasoning benchmarks in close agreement with their true performance (mean Spearman ρ=0.81\rho=0.81, compared with 0.360.36 for cross-entropy loss).
+2 In pretraining data selection (§5), where the goal is to choose among candidate corpora before committing target-scale compute, our proxies reliably rank 25 diverse corpora using only small proxy models, achieving the same ranking quality as direct downstream evaluation at roughly 10,000×10{,}000\times less compute.
+3 In training-time forecasting (§6), we show that proxy metrics follow smooth power laws along training trajectories, enabling extrapolation from early checkpoints, and that downstream accuracy is more predictable as a function of our proxy metric compared to cross-entropy loss or compute, roughly halving extrapolation error across an 18×18\times compute horizon. The pattern across all settings is the same: generic loss is smooth but task-agnostic, direct evaluation is task-specific but expensive and often uninformative at early training stages, and expert-trajectory proxies provide both smoothness and task-conditioning in a single forward pass.
+
+2 Related Work
+
+Scaling laws and downstream forecasting.
+
+Classical scaling laws predict pretraining loss as a function of compute, parameters, and data (Kaplan et al., 2020, Hoffmann et al., 2022).
+Subsequent work has attempted to extend this predictability to downstream task performance, whether by fitting accuracy directly against compute (Owen, 2024, Krajewski et al., 2026), mapping validation perplexity to downstream error (Gadre et al., 2025), decomposing the prediction into a compute-to-task-loss and task-loss-to-accuracy pipeline (Bhagia et al., 2025), fitting a latent capability axis over benchmark scores from public models (Ruan et al., 2024), or linking loss thresholds to capability emergence (Du et al., 2024).
+However, these approaches rest on assumptions that are often unmet in practice.
+Most require either a family of models trained at multiple scales or non-trivial benchmark scores across a broad population, neither of which is available when evaluating a new architecture or a single training run, or a task whose environment is inaccessible.
+Moreover, Lourie et al. (2025) find that only a minority of downstream scaling laws extrapolate reliably, and Liu et al. (2023) demonstrate that models with nearly identical loss can differ substantially in downstream performance.
+A separate line of work predicts smoother task-specific losses across distributions (Brandfonbrener et al., 2025, Mayilvahanan et al., 2025), avoiding the brittleness of accuracy, but this requires a closed answer set and does not resolve whether task loss tracks the downstream performance we ultimately care about.
+In this work, we focus on the problem of relative model ranking and show that proxy metrics derived from a single forward pass over expert trajectories can rank models on held-out tasks and across unseen models.
+Moreover, the benchmarks we consider such as graduate-level science (Rein et al., 2024) and olympiad programming (Shi et al., 2024), are precisely the reasoning tasks on which prior downstream scaling law approaches have not been tested.
+
+Small-scale proxies for pretraining decisions.
+
+A separate line of work asks whether small proxy models can rank candidate pretraining corpora before committing target-scale compute.
+Prior approaches have selected domain weights (Xie et al., 2023) or data mixtures (Liu et al., 2025) using cheap small-scale runs. Magnusson et al. (2025) systematize this question with DataDecide, a controlled testbed of twenty-five pretraining corpora at fourteen proxy scales, and show that likelihood-style metrics predict the 1B target ranking at 0.01%0.01\% of target compute.
+Koh et al. (2026) improve on this with rBridge, which reweights the proxy model’s likelihood by the expert model’s token-level probabilities, defining the previous state-of-the-art Pareto frontier on DataDecide.
+Our proxy metrics displace this frontier while requiring only the expert’s tokens, not its probabilities, which opens the door to closed-weight models and human experts as sources of expert signal.
+An extended discussion of other related works is provided in Appendix C.
+
+Figure 2: An illustration of our method. We use a candidate model’s next-token prediction distribution at each token of an expert’s trajectory to calculate our proxy metrics.
+
+3 Method
+
+Our goal is to design a proxy signal that is both indicative of a candidate model’s capability on a downstream task, and cheap to evaluate.
+We construct this signal from the candidate’s predictive distribution over expert reasoning trajectories for the task instances as illustrated in Figure 2.
+The intuition is that a model whose distribution often matches the expert’s reasoning at every step is one that has internalized how the task is solved, even when its own generation might have failed.
+We assume access to such expert trajectories, whether written by humans or by strong language models.
+Reference solutions are already standard for benchmarks of practical interest, and for frontier domains where current LLMs are not yet competent, e.g., drug discovery, protein design, or theorem proving, domain experts working in tandem with AI can provide high-quality reasoning traces.
+
+Preliminaries.
+
+Table 1: Core metrics (left) and weighting schemes (right) constituting our proxy metric library. We write p≔pℳ(⋅∣𝐱(i),𝐲<t(i))p\coloneqq p_{\mathcal{M}}(\cdot\mid\mathbf{x}^{(i)},\mathbf{y}^{(i)}_{<t}), and yty_{t} refers to the expert token. See Appendix A.1 for details.
+
+(a) Core metrics
+
+Core Metric (mtm_{t})
+
+Definition
+
+Cross-entropy (ℒt\mathcal{L}_{t})
+
+−log⁡p⁡(yt)-\log p(y_{t})
+
+[0.5pt/2pt]
+Top-kk accuracy
+
+𝟏[yt∈top-k]\mathbf{1}[y_{t}\in\mathrm{top\text{-}}k]
+
+k∈{1,2,3,5}k\in\{1,2,3,5\}
+
+[0.5pt/2pt]
+Entropy (HtH_{t})
+
+−∑vp(v)logp(v)/log|𝒱|-\!\sum_{v}p(v)\log p(v)/\log|\mathcal{V}|
+
+[0.5pt/2pt]
+Rank
+
+rank⁡(yt)\mathrm{rank}(y_{t})
+
+[0.5pt/2pt]
+Reciprocal rank
+
+1/rank⁡(yt)1/\mathrm{rank}(y_{t})
+
+[0.5pt/2pt]
+Margin
+
+maxv⁡p⁡(v)−p⁡(yt)\max_{v}p(v)-p(y_{t})
+
+[0.5pt/2pt]
+Wrong-confidence
+
+maxvp(v)⋅𝟏[rank(yt)>1]\max_{v}p(v)\!\cdot\!\mathbf{1}[\mathrm{rank}(y_{t})\!>\!1]
+
+(b) Weighting schemes
+
+Scheme (wtw_{t})
+
+Definition
+
+Uniform
+
+11
+
+[0.5pt/2pt]
+Probability
+
+p⁡(yt)p(y_{t})
+
+[0.5pt/2pt]
+Expert-disagreement
+
+1−p⁡(yt)1-p(y_{t})
+
+[0.5pt/2pt]
+Entropy
+
+HtH_{t}
+
+[0.5pt/2pt]
+Inverse entropy
+
+1−Ht1-H_{t}
+
+[0.5pt/2pt]
+Frequency
+
+freq⁡(yt)\mathrm{freq}(y_{t})
+
+[0.5pt/2pt]
+Inverse frequency
+
+1−freq⁡(yt)1-\mathrm{freq}(y_{t})
+
+[0.5pt/2pt]
+Gaussian-NLL
+
+e−(ℒt−ℒ¯)2/2σℒ2e^{-(\mathcal{L}_{t}-\bar{\mathcal{L}})^{2}/2\sigma_{\mathcal{L}}^{2}}
+
+Given a downstream task 𝒯\mathcal{T} with instances {𝐱(i)}i=1N\{\mathbf{x}^{(i)}\}_{i=1}^{N} and
+expert trajectories {𝐲(i)}i=1N\{\mathbf{y}^{(i)}\}_{i=1}^{N}, we pass each
+(𝐱(i),𝐲(i))(\mathbf{x}^{(i)},\mathbf{y}^{(i)}) pair through the candidate model ℳ\mathcal{M}. At each token position tt we obtain the predictive
+distribution pℳ(⋅∣𝐱(i),𝐲<t(i))p_{\mathcal{M}}(\cdot\mid\mathbf{x}^{(i)},\mathbf{y}^{(i)}_{<t}), from which
+we calculate a set of core metrics mtm_{t} and weighting schemes wtw_{t}.
+The 10 core metrics (Table 1(a)) span three aspects of model–expert
+alignment: how often the model agrees with the expert, how concentrated its
+distribution is, and how confidently it errs when it disagrees.
+Because not every token position is equally diagnostic, we aggregate each core
+metric as a weighted average under eight weighting schemes (Table 1(b))
+that emphasize different notions of token importance such as model uncertainty,
+disagreement with the expert, or token rarity.
+
+Proxy metrics.
+
+Each (metric, weighting) pair defines one proxy metric, indexed by jj.
+Given an instance (𝐱(i),𝐲(i))(\mathbf{x}^{(i)},\mathbf{y}^{(i)}) with trajectory of length
+T(i)T^{(i)}, the proxy metric value is
+
+Φj​(ℳ,𝐱(i),𝐲(i))=∑t=1T(i)sj⋅mj,t(i)⋅wj,t(i)∑t=1T(i)wj,t(i),\Phi_{j}(\mathcal{M};\mathbf{x}^{(i)},\mathbf{y}^{(i)})=\frac{\sum_{t=1}^{T^{(i)}}s_{j}\cdot m_{j,t}^{(i)}\cdot w_{j,t}^{(i)}}{\sum_{t=1}^{T^{(i)}}w_{j,t}^{(i)}},
+
+(1)
+
+where mj,t(i)m_{j,t}^{(i)} is the core metric value and wj,t(i)w_{j,t}^{(i)} is the weighting scheme value, both determined by jj, at position tt of instance ii, and sj∈{+1,−1}s_{j}\in\{+1,-1\} is a sign convention so that higher values indicate a better model (e.g., sj=−1s_{j}=-1 for cross-entropy loss). The task-level proxy metric is the mean over instances,
+
+Φj​(ℳ,𝒯)=1N​∑i=1NΦj​(ℳ,𝐱(i),𝐲(i)).\Phi_{j}(\mathcal{M},\mathcal{T})=\frac{1}{N}\sum_{i=1}^{N}\Phi_{j}(\mathcal{M};\mathbf{x}^{(i)},\mathbf{y}^{(i)}).
+
+(2)
+
+With 10 core metrics and 8 weightings, we obtain a library of 80 proxy metrics Φ1,…,Φ80\Phi_{1},\ldots,\Phi_{80}, each assigning a scalar score Φj​(ℳ,𝒯)\Phi_{j}(\mathcal{M},\mathcal{T}) to a candidate model on a task. When needed, we write Φ⁡(ℳ,𝒯)∈ℝ80\Phi(\mathcal{M},\mathcal{T})\in\mathbb{R}^{80} for the full vector. The entire library is extracted from a single forward pass per instance, making computation extremely cheap while providing 80 complementary views of how closely the candidate’s predictive distribution tracks the expert’s reasoning.
+
+Computing proxy metrics in practice.
+
+In all experiments we compute proxy metrics on the last 1,000 tokens of each expert trajectory, which empirically outperforms using the full trace. We do not filter out trajectories that yield incorrect answers, simulating the realistic setting of imperfect experts. When multiple experts are available, the 80 proxy metrics are averaged across experts and across instances, yielding Φ⁡(ℳ,𝒯)∈ℝ80\Phi(\mathcal{M},\mathcal{T})\in\mathbb{R}^{80} per (model, task) pair.
+
+4 Cross-Family Model Selection: Ranking LLMs on Unseen Tasks
+
+A recurring decision in LLM development is choosing which of several candidate models will perform best on a downstream task of interest.
+The candidates may span different architectures, pretraining corpora, or post-training recipes, and the target evaluation is often inaccessible, requiring expert graders, code execution, or domain-specific infrastructure (Patwardhan et al., 2026, Wijk et al., 2025) that cannot be assembled at decision time.
+In this section we study whether the proxy metrics from §3 can be used to rank a heterogeneous model population on downstream tasks.
+
+4.1 Experimental Setup
+
+We evaluate 18 reasoning-capable language models spanning six model families and six post-training recipes, with sizes ranging from 0.6B to 70B parameters (full list in Appendix A.2), on six challenging reasoning benchmarks: AIME 2025 (Zhang and Math-AI, 2025), HMMT (Balunovic et al., 2025), GPQA (Rein et al., 2024), USACO (Shi et al., 2024), MMLU-Pro (Wang et al., 2024b), and SuperGPQA (Team et al., 2025) (details provided in Appendix A.3). Together these cover competition math, graduate-level science, broad professional knowledge, and competitive code. Expert trajectories are generated by three frontier open-weight reasoning models: Kimi-K2.5 (Kimi Team and others, 2026), MiniMax-M2.5 (MiniMax, 2026), and Qwen3-Next-80B (Yang et al., 2025a). We measure ranking quality by Spearman rank correlation (ρ\rho) between proxy scores and downstream accuracy.
+
+A natural first question is whether any single proxy metric is universally predictive across these tasks. To investigate, we select the best proxy using downstream scores from all six benchmarks and the full model population, an oracle setting that upper-bounds what any selection procedure can achieve (Tables 5 and 6 in the Appendix). The best proxy metric attains a mean ρ\rho of 0.620.62, with per-task correlations ranging from 0.430.43 to 0.810.81. No single metric dominates universally. A linear combination of just three proxy metrics, however, reaches ρ=0.88\rho=0.88, indicating that the signal is present in the library but distributed across complementary metrics. A practitioner, however, will not have scores on the target task. We therefore ask: given downstream accuracy on a subset of tasks and models, can we find a proxy that generalizes to held-out tasks and unseen models?
+
+Evaluation protocol.
+
+We use a two-level resampling scheme.
+At the task level, we perform leave-2-tasks-out cross validation over the six benchmarks, producing (62)=15\binom{6}{2}=15 folds.
+In each fold the proxy is selected on the four held-in tasks and scored by the mean ρ\rho on the two held-out tasks.
+At the model level, for each fold we further sample 60%60\% of the models at random for selection and evaluate ranking correlation on the full model set.
+We repeat the model sampling with 20 fixed seeds and report mean ±\pm std across seeds.
+
+Ranking models.
+
+The 80 proxy metrics from §3 reduce ranking to a low-dimensional learning problem: we seek a function f:ℝ80→ℝf:\mathbb{R}^{80}\to\mathbb{R} whose induced ordering over candidate models tracks their downstream ordering. We compare four model classes of increasing capacity: a univariate proxy f⁡(Φ)=Φjf(\Phi)=\Phi_{j}; a 33-sparse proxy f⁡(Φ)=∑k=13αk​Φjkf(\Phi)=\sum_{k=1}^{3}\alpha_{k}\Phi_{j_{k}}; a linear RankSVM f⁡(Φ)=𝐰⊤​Φf(\Phi)=\mathbf{w}^{\top}\Phi trained under a pairwise hinge loss (Herbrich et al., 2000); and an RBF RankSVM f⁡(Φ)=∑iαi​k​(Φ,Φi)f(\Phi)=\sum_{i}\alpha_{i}\,k(\Phi,\Phi_{i}) with a Gaussian kernel, trained under the same objective.
+
+Proxy selection.
+
+For the univariate proxy, we select the index jj that maximizes the mean Spearman ρ\rho between Φj​(⋅,𝒯)\Phi_{j}(\cdot,\mathcal{T}) and downstream accuracy, averaged over tasks 𝒯∈𝒯in\mathcal{T}\in\mathcal{T}_{\text{in}}.
+For the 33-sparse proxy, we enumerate all (803)\binom{80}{3} index triplets and sweep a signed log-spaced grid of coefficient ratios in [−103,103][-10^{3},10^{3}], selecting the triplet and ratios that maximize the same objective.
+For both RankSVM variants, the parameters are fit on (ℳi≻ℳj)(\mathcal{M}_{i}\succ\mathcal{M}_{j}) preference pairs induced by the downstream scores.
+
+Baselines.
+
+Cross-entropy loss on generic text has been widely used as a predictor of downstream capability (Du et al., 2024, Brandfonbrener et al., 2025, Mayilvahanan et al., 2025).
+We compute CE loss over 10M tokens from randomly sampled FineWeb (Penedo et al., 2024) documents.
+We also evaluate rBridge (Koh et al., 2026), which computes expert-probability-weighted CE loss over expert reasoning chains, requiring access to the expert model’s logprobs.
+
+4.2 Results and Discussion
+
+Table 2: Leave-2-tasks-out cross-validated Spearman rank correlation (ρ\rho) between each proxy and downstream benchmark accuracy. The per-task columns report the mean test |ρ||\rho| across all folds in which that task was held out, and the Mean ρ\rho column averages over all folds. For learned proxies, values are additionally averaged over 20 random model-subsampling seeds and reported as mean ±\pm std across seeds. Best per column is shown in bold.
+
+Proxy
+Mean ρ\rho
+AIME
+GPQA
+HMMT
+MMLU-Pro
+SuperGPQA
+USACO
+
+FineWeb CE loss
+0.36
+0.37
+0.25
+0.25
+0.52
+0.54
+0.25
+
+rBridge
+0.33
+0.22
+0.37
+0.13
+0.33
+0.55
+0.39
+
+Univariate proxy
+0.54±\pm0.08
+0.44±\pm0.09
+0.57±\pm0.05
+0.42±\pm0.04
+0.62±\pm0.12
+0.64±\pm0.17
+0.53±\pm0.13
+
+33-sparse proxy
+0.78±\pm0.06
+0.74±\pm0.09
+0.86±\pm0.07
+0.68±\pm0.11
+0.82±\pm0.06
+0.84±\pm0.07
+0.73±\pm0.08
+
+RankSVM (RBF)
+0.81±\pm0.05
+0.75±\pm0.11
+0.84±\pm0.09
+0.76±\pm0.09
+0.87±\pm0.07
+0.84±\pm0.07
+0.78±\pm0.09
+
+RankSVM (linear)
+0.81±\pm0.04
+0.73±\pm0.11
+0.87±\pm0.07
+0.73±\pm0.10
+0.88±\pm0.07
+0.88±\pm0.05
+0.78±\pm0.10
+
+Table 2 reports the leave-2-tasks-out Spearman ρ\rho for all four proxy models and the two loss-based baselines, aggregated across 15 folds and 20 model-subsampling seeds.
+
+Loss-based baselines fail to rank models.
+
+CE loss on FineWeb achieves only ρ=0.36\rho=0.36, confirming that a scalar summary of fit to generic text carries little information about relative performance on reasoning tasks. rBridge, which reweights the likelihood along a frontier-model reasoning trace and has access to expert logprobs, fares no better at ρ=0.33\rho=0.33. These results are further illustrated in Figure 6 (left) in the Appendix, where we visualize the loss-based baselines against MMLU-Pro accuracy and find no coherent pattern.
+
+Proxy models show high correlation with performance.
+
+The univariate proxy reaches ρ=0.54\rho=0.54, which is higher than the best loss-based baseline.
+The 33-sparse proxy pushes this to ρ=0.78\rho=0.78, and the full linear RankSVM reaches ρ=0.81\rho=0.81, with the RBF variant tied.
+Figure 1 (left) plots downstream accuracy against the linear RankSVM proxy score for each of the six benchmarks in a randomly sampled held-out fold.
+Across all six tasks the relationship is monotonic.
+Figure 6 (right) in the Appendix zooms into MMLU-Pro, showing that this monotonic relationship holds across different base families and post-training recipes. Figures 7 and 8 in the Appendix show that similar trends hold even when we consider 3 held-out tasks and a lesser percentage of models used for selection.
+
+Ranking signal concentrates on a few proxy metrics.
+
+Figure 5 in the Appendix shows how often each proxy metric is selected across folds and seeds. The distribution concentrates on a handful of cells.
+For the univariate proxy, inverse-frequency-weighted top-1 accuracy, a signal indicating model agreement with expert on rare tokens, dominates.
+For the 33-sparse proxy, entropy-weighted entropy and frequency-weighted top-5 accuracy are most frequently selected, capturing model uncertainty at positions where the candidate is least committed.
+These are precisely the “forking tokens” that Wang et al. (2025) identify as driving the majority of RL training signal in reasoning chains.
+Note that this analysis characterizes where the ranking signal concentrates rather than explaining why the proxy works, which does not depend on the selected features being interpretable.
+
+5 Pretraining Data Selection: Ranking Datasets with Smaller LMs
+
+Before committing to a target-scale pretraining run, a team must choose among various candidate pretraining corpora. The target run may cost millions of dollars, so the decision should ideally rest on evidence collected at a fraction of that budget. The standard approach is to train small proxy models on each candidate corpus and rank them by downstream benchmark accuracy or cross-entropy loss (Magnusson et al., 2025). But at small scale, benchmark accuracy is noisy or at chance, and cross-entropy loss on generic text correlates poorly with downstream performance.
+In this section, we ask: can our proxy metrics, computed over small proxy models, rank pretraining corpora without ever evaluating on downstream tasks?
+
+5.1 Experimental Setup
+
+We use the DataDecide testbed (Magnusson et al., 2025), which consists of twenty-five candidate pretraining corpora, each used to train proxy models at scales ranging from 4M to 90M parameters, together with realized 1B-parameter target models trained on the same corpora.
+The ground-truth ranking of the twenty-five corpora is defined by the mean downstream accuracy of the corresponding 1B target models on the OLMES suite of ten multiple-choice benchmarks (Gu et al., 2025).
+
+Evaluation metric.
+
+Following Magnusson et al. (2025), we measure ranking quality by decision accuracy, which is the fraction of corpus pairs in which the proxy model agrees with the target-scale ranking.
+It can be formalized as follows.
+Let 𝒫\mathcal{P} be the set of all pretraining corpus pairs (A,B)(A,B) with observed mean OLMES performance for the 1B target LLM as yA,yBy_{A},y_{B} respectively, and the predicted performance by the proxy model is denoted by y^A,y^B\hat{y}_{A},\hat{y}_{B}, respectively, then decision accuracy is:
+
+1|𝒫|​∑(A,B)∈𝒫𝕀⁡(sign​(y^A−y^B)=sign​(yA−yB))\textstyle\frac{1}{\lvert\mathcal{P}\rvert}\sum_{(A,B)\in\mathcal{P}}\mathbb{I}\big(\text{sign}(\hat{y}_{A}-\hat{y}_{B})=\text{sign}(y_{A}-y_{B})\big)
+
+(3)
+
+Estimating compute.
+
+We measure the cost of a ranking method by the fraction of the 1B target’s training FLOPs consumed by the proxy model, following the standard approximation FLOPs=6​N​D\text{FLOPs}=6ND (Kaplan et al., 2020).
+A method that ranks corpora using only 4M-parameter proxy models operates at roughly 10−510^{-5} of the target compute.
+
+Method.
+
+We evaluate each univariate proxy metric on every (corpus, model-size) pair in DataDecide, producing a ranking of the 2525 corpora at each compute budget.
+Due to the simpler nature of the OLMES tasks compared to the tasks in §4, here we use chain-of-thought (CoTs) produced by Llama-3.3-70B (Llama Team and others, 2024) as the expert trajectories for computing our proxy metrics.
+We compare against two baselines.
+The first is the DataDecide downstream task performance baseline, which scores each corpus by the mean OLMES accuracy of the corresponding proxy model.
+The second is rBridge (Koh et al., 2026), which reweighs the proxy model’s negative log-likelihood at each token position of the expert’s CoT by the expert model’s token-level probabilities.
+
+5.2 Results and Discussion
+
+Figure 1 (right) plots decision accuracy against compute budget for all methods.
+Prior to this work, rBridge defined the state-of-the-art Pareto frontier on DataDecide.
+
+New state-of-the-art on DataDecide.
+
+Our best proxy metric, frequency-weighted top-5 accuracy, pushes this frontier.
+At roughly 10−510^{-5} of the target compute, it reaches decision accuracy above 0.850.85, and at matched compute budgets it dominates rBridge at almost every point where both methods are defined.
+To reach comparable decision accuracy using the downstream performance baseline, one must scale proxy models to a budget exceeding 10−110^{-1} of the target, which is roughly 10,00010{,}000 times more compute.
+This advantage comes under strictly weaker assumptions: our proxy metrics require only the expert’s discrete tokens, not its logprobs, enabling closed-weight frontier models as well as human experts to be valid sources.
+
+Why proxies are suitable for small models.
+
+We believe that the reason proxy metrics discriminate among corpora at these scales is that a model which cannot solve a problem can still track the CoT written by an expert.
+Benchmark accuracy requires the model to produce a correct answer, which may not be possible at such small scales.
+But the model’s token-level compatibility with an expert trajectory varies measurably across corpora long before any benchmark score exits the noise floor.
+
+6 Training-time Forecasting: Proxy Metrics Facilitate Extrapolation
+
+The previous sections showed that proxy metrics can rank models and pretraining corpora for downstream task performance.
+But a practitioner often needs to forecast end-of-training capability with a fraction of the training compute expended.
+This requires that the proxy evolve predictably with training compute, so that a fit from early checkpoints can be extrapolated to later ones.
+
+6.1 Extrapolating Proxy Metric During Training
+
+Figure 3: Extrapolating proxy metrics along the training trajectory. Left: pretraining checkpoints of OLMo-3-7B on four reasoning benchmarks. Right: post-training checkpoints of OLMo-3-7B-Think on four reasoning benchmarks. Filled markers are the training window, stars are held-out checkpoints, solid curves are power-law fits from the training window, and dashed curves are extrapolations. The plots for other benchmarks are provided in Figures 10 and 11 in the Appendix.
+
+First, we test whether we can find proxy metrics that follow a simple functional form along the training trajectory.
+
+Experimental setup.
+
+We study two trajectories: the pretraining checkpoints of OLMo-3-7B (Olmo et al., 2026), evaluated on all six reasoning benchmarks from §4, and the post-training checkpoints of OLMo-3-7B-Think, evaluated on five (excluding SuperGPQA, on which the model shows negligible improvement).
+At each checkpoint we compute univariate proxy metrics and fit a power law f⁡(t)=a−b​t−cf(t)=a-b\,t^{-c}.
+We select the proxy via an inner split: fit on the first k=50%k=50\% of checkpoints, choose the proxy whose extrapolation to the remainder has the lowest normalized mean absolute error (NMAE), defined as mean absolute error divided by the proxy’s range over training.
+The selected proxy is then refit on the full window and evaluated on the held-out checkpoint.
+
+Results and discussion.
+
+The results are shown in Figure 3.
+In pretraining, we fit on checkpoints up to 350K steps and extrapolate to ∼4×{\sim}4\times the compute.
+On all six benchmarks the best selected proxy follows a smooth power law, with mean NMAE of 0.030.03 across tasks.
+In post-training, the proxy extrapolates to nearly 2×2\times the training compute with mean NMAE of 0.0380.038.
+As a sanity check, the best selected proxies also correlate strongly with downstream accuracy at the post-training checkpoints (mean Spearman ρ=0.84\rho=0.84 illustrated in Appendix Figure 12), confirming that the extrapolated quantity tracks the ranking we care about.
+
+6.2 Downstream Accuracy Is More Predictable from Proxy Metrics
+
+Existing approaches for predicting downstream task performance fit exponential functions over validation loss (Gadre et al., 2025) or sigmoids over log-compute (Owen, 2024), but Lourie et al. (2025) show that the majority of such fits fail to extrapolate reliably.
+Hence, we next ask: is downstream accuracy more predictable as a function of our proposed proxy metrics compared to cross-entropy loss or training compute?
+
+Task
+Proxy
+CE Loss
+Compute
+
+HellaSwag
+0.003
+0.094
+0.105
+
+BoolQ
+0.037
+0.111
+0.034
+
+SocialIQA
+0.016
+0.011
+0.025
+
+Winogrande
+0.010
+0.078
+0.018
+
+ARC Challenge
+0.022
+0.131
+0.071
+
+ARC Easy
+0.049
+0.001
+0.036
+
+CommonsenseQA
+0.004
+0.023
+0.129
+
+MMLU
+0.001
+0.036
+0.058
+
+OpenBookQA
+0.069
+0.086
+0.000
+
+PIQA
+0.029
+0.025
+0.068
+
+Mean
+0.024
+0.059
+0.055
+
+Table 3: Extrapolation RMSE for predicting downstream accuracy at 1.41.4M steps from checkpoints up to 8080K steps (∼18×{\sim}18\times). Bold marks the lowest RMSE per task.
+
+Figure 4: Extrapolating HellaSwag accuracy along the OLMo-3-7B pretraining trajectory. The proxy power-law fit (RMSE =0.003=0.003) tracks the target far more closely than the CE loss exponential (RMSE =0.09=0.09).
+
+Experimental setup.
+
+We use pretraining checkpoints of OLMo-3-7B (Olmo et al., 2026) across ten OLMES benchmarks (Gu et al., 2025).
+For each benchmark we fit a predictor→\toaccuracy curve on checkpoints up to 80,00080{,}000 steps and evaluate at the final checkpoint (1.41.4M steps, roughly 18×18\times the fitting horizon).
+We compare three predictors: (1) CE loss, via an exponential from FineWeb validation loss to accuracy (Gadre et al., 2025); (2) compute, via a sigmoid against log10⁡(steps)\log_{10}(\text{steps}) (Owen, 2024); and (3) proxy metric, via a power law, selected by the inner-split protocol of §6.1.
+
+Results and discussion.
+
+Table 3 summarizes the extrapolation RMSE across all ten OLMES benchmarks.
+The proxy-based fit achieves a mean RMSE of 0.0240.024, roughly half that of the CE loss predictor (0.0590.059) and the compute-based predictor (0.0550.055).
+Even on the tasks where a baseline achieves the lowest RMSE, the proxy-based fit is comparable.
+Figure 4 illustrates the contrast on HellaSwag: within the training window all fits are strong (R2>0.9R^{2}>0.9), but at extrapolation the CE loss fit overshoots (RMSE =0.09=0.09) while the proxy fit tracks the target closely (RMSE =0.003=0.003).
+We attribute this to the fact that CE loss and compute are both task-agnostic predictors, whereas the proxy is conditioned on the target task through the expert trajectories, and so its relationship with downstream accuracy is less likely to drift as training progresses.
+
+7 Conclusion
+
+We proposed proxy metrics computed from token-level statistics of a candidate model’s forward pass over expert reasoning trajectories and showed that they carry substantial information about downstream task capability.
+1 For cross-family model selection under leave-two-tasks-out cross-validation across 6 reasoning benchmarks and 18 models spanning 6 base families, a linear ranker over these metrics achieves Spearman ρ=0.81\rho=0.81, compared to ρ=0.36\rho=0.36 for cross-entropy loss.
+2 For pretraining data selection on the DataDecide testbed, a single univariate proxy ranks 25 pretraining corpora with decision accuracy above 0.850.85 at roughly 10−510^{-5} of target compute, displacing the prior Pareto frontier while requiring only the expert’s tokens, not its logprobs.
+3 For training-time forecasting along the pretraining trajectory of OLMo-3-7B, proxy-to-accuracy fits extrapolate downstream performance across an 18×18\times compute horizon with roughly half the error of loss-based or compute-based alternatives.
+Across all three settings, the mechanism is the same: the candidate model’s token-level distribution over an expert trajectory provides a dense, task-conditioned signal that inherits the smoothness of loss while remaining grounded in the reasoning process that the downstream evaluation is designed to measure.
+
+Several important questions remain. Our experiments establish that proxy metrics work across model families and training stages, but the boundaries of this finding are not yet fully mapped: whether the same construction generalizes to mixture-of-experts architectures, to task types beyond reasoning such as long-context retrieval and agentic evaluation, and whether the power-law fits that enable extrapolation hold across model scales and not only along a single training trajectory. A related question concerns the expert itself. We have assumed access to high-quality reasoning traces, but in practice expert quality will vary, and understanding how proxy signal degrades with weaker or noisier experts is important for deployment. Finally, we have treated the eighty proxy metrics as a fixed library and selected among them post hoc. Learning the aggregation function end-to-end, or designing metrics that target specific failure modes of downstream evaluation, could close the remaining gap between the oracle upper bound and the cross-validated performance we report.
+
+8 Limitations
+
+Our experimental scope has boundaries that should inform how the results are interpreted.
+
+Model and checkpoint coverage.
+
+The cross-family experiment evaluates 18 models spanning six base families and six post-training recipes. This covers most of the major open-weight reasoning-capable models available while this work was done, but the population is still modest. The training-time forecasting experiments (§6.1, §6.2) rely entirely on checkpoints from OLMo-3-7B and OLMo-3-7B-Think. We chose OLMo because it publicly releases both pretraining and post-training checkpoints at the granularity needed for power-law fitting. This means the extrapolation results are established on a single architecture and scale, and whether the same power-law regularity holds across model sizes, architectures, or mixture-of-experts models remains an open empirical question.
+
+No universal proxy metric.
+
+No single proxy metric dominates across all settings. The best univariate proxy for cross-family ranking is not the same as the best proxy for data selection or for extrapolating any particular benchmark. In practice, the specific proxy metric that works best will depend on the available held-in benchmarks, the model population, and hyperparameters of the selection procedure such as the inner-split fraction and the training-window size used for fitting. We have not conducted a systematic sensitivity analysis over these choices. The oracle gap (Table 5) shows that the 80-dimensional library contains enough signal to reach ρ=0.88\rho=0.88 with just three features, but extracting that signal reliably under realistic selection constraints is challenging.
+
+Task coverage.
+
+The cross-family ranking experiment focuses on challenging reasoning benchmarks, while the data selection and downstream extrapolation experiments use OLMES, a suite of non-reasoning multiple-choice tasks. This split is driven by resource constraints: DataDecide provides a controlled testbed only for OLMES, and, to the best of our knowledge, no comparable infrastructure exists for reasoning benchmarks at the time of writing. As a result, we have not demonstrated pretraining data selection for reasoning tasks or downstream extrapolation on hard reasoning benchmarks. More broadly, we have also not tested the method on generative tasks (e.g., open-ended writing, translation), long-context benchmarks, or agentic evaluations.
+
+Acknowledgments
+
+Arkil is partly supported by the Canada Graduate Scholarships (Doctoral) funded by the Natural Sciences and Engineering Research Council (NSERC) [funding reference no. 601601].
+We thank our colleagues at Mila and McGill University for helpful discussions and for providing valuable feedback.
+
+References
+
+Ankner et al. (2025)
+Z. Ankner, C. Blakeney, K. Sreenivasan, M. Marion, M. L. Leavitt, and M. Paul
+
+Perplexed by perplexity: perplexity-based data pruning with small reference models.
+
+In The Thirteenth International Conference on Learning Representations,
+
+External Links: Link
+
+Cited by: Appendix C.
+
+Bakouch et al. (2025)
+E. Bakouch, L. Ben Allal, A. Lozhkov, N. Tazi, L. Tunstall, C. M. Patiño, E. Beeching, A. Roucher, A. J. Reedi, Q. Gallouédec, K. Rasul, N. Habib, C. Fourrier, H. Kydlicek, G. Penedo, H. Larcher, M. Morlon, V. Srivastav, J. Lochner, X. Nguyen, C. Raffel, L. von Werra, and T. Wolf
+
+SmolLM3: smol, multilingual, long-context reasoner.
+
+Note: https://huggingface.co/blog/smollm3
+
+Cited by: §A.2.
+
+Balunovic et al. (2025)
+M. Balunovic, J. Dekoninck, I. Petrov, N. Jovanović, and M. Vechev
+
+MathArena: evaluating LLMs on uncontaminated math competitions.
+
+In The Thirty-ninth Annual Conference on Neural Information Processing Systems Datasets and Benchmarks Track,
+
+External Links: Link
+
+Cited by: §A.3,
+§4.1.
+
+Besiroglu et al. (2024)
+T. Besiroglu, E. Erdil, M. Barnett, and J. You
+
+Chinchilla scaling: a replication attempt.
+
+External Links: 2404.10102,
+Link
+
+Cited by: Appendix C.
+
+Bhagia et al. (2025)
+A. Bhagia, J. Liu, A. Wettig, D. Heineman, O. Tafjord, A. H. Jha, L. Soldaini, N. A. Smith, D. Groeneveld, P. W. Koh, J. Dodge, and H. Hajishirzi
+
+Establishing task scaling laws via compute-efficient model ladders.
+
+In Second Conference on Language Modeling,
+
+External Links: Link
+
+Cited by: Appendix C,
+§1,
+§2.
+
+Bisk et al. (2020)
+Y. Bisk, R. Zellers, R. Le bras, J. Gao, and Y. Choi
+
+PIQA: reasoning about physical commonsense in natural language.
+
+Proceedings of the AAAI Conference on Artificial Intelligence 34 (05), pp. 7432–7439.
+
+External Links: Link,
+Document
+
+Cited by: §A.3.
+
+Brandfonbrener et al. (2025)
+D. Brandfonbrener, N. Anand, N. Vyas, E. Malach, and S. M. Kakade
+
+Loss-to-loss prediction: scaling laws for all datasets.
+
+Transactions on Machine Learning Research.
+
+Note: Featured Certification
+
+External Links: ISSN 2835-8856,
+Link
+
+Cited by: Appendix C,
+§1,
+§2,
+§4.1.
+
+Chen et al. (2025)
+Y. Chen, B. Huang, Y. Gao, Z. Wang, J. Yang, and H. Ji
+
+Scaling laws for predicting downstream performance in LLMs.
+
+Transactions on Machine Learning Research.
+
+Note: 
+
+External Links: ISSN 2835-8856,
+Link
+
+Cited by: Appendix C.
+
+Choshen et al. (2025)
+L. Choshen, Y. Zhang, and J. Andreas
+
+A hitchhiker’s guide to scaling law estimation.
+
+In Forty-second International Conference on Machine Learning,
+
+External Links: Link
+
+Cited by: Appendix C.
+
+Clark et al. (2019)
+C. Clark, K. Lee, M. Chang, T. Kwiatkowski, M. Collins, and K. Toutanova
+
+BoolQ: exploring the surprising difficulty of natural yes/no questions.
+
+In NAACL,  J. Burstein, C. Doran, and T. Solorio (Eds.),
+
+Minneapolis, Minnesota, pp. 2924–2936.
+
+External Links: Document
+
+Cited by: §A.3.
+
+Clark et al. (2018)
+P. Clark, I. Cowhey, O. Etzioni, T. Khot, A. Sabharwal, C. Schoenick, and O. Tafjord
+
+Think you have solved question answering? try arc, the ai2 reasoning challenge..
+
+ArXiv.
+
+External Links: Link
+
+Cited by: §A.3.
+
+Cui et al. (2025)
+G. Cui, L. Yuan, Z. Wang, H. Wang, Y. Zhang, J. Chen, W. Li, B. He, Y. Fan, T. Yu, Q. Xu, W. Chen, J. Yuan, H. Chen, K. Zhang, X. Lv, S. Wang, Y. Yao, X. Han, H. Peng, Y. Cheng, Z. Liu, M. Sun, B. Zhou, and N. Ding
+
+Process reinforcement through implicit rewards.
+
+External Links: 2502.01456,
+Link
+
+Cited by: Appendix C.
+
+DeepSeek-AI et al. (2025)
+DeepSeek-AI et al.
+
+DeepSeek-r1 incentivizes reasoning in llms through reinforcement learning.
+
+Nature 645 (8081), pp. 633–638.
+
+External Links: ISSN 1476-4687,
+Link,
+Document
+
+Cited by: §A.2.
+
+Du et al. (2024)
+Z. Du, A. Zeng, Y. Dong, and J. Tang
+
+Understanding emergent abilities of language models from the loss perspective.
+
+In The Thirty-eighth Annual Conference on Neural Information Processing Systems,
+
+External Links: Link
+
+Cited by: Appendix C,
+§2,
+§4.1.
+
+Fang et al. (2025)
+L. Fang, Y. Wang, Z. Liu, C. Zhang, S. Jegelka, J. Gao, B. Ding, and Y. Wang
+
+What is wrong with perplexity for long-context language modeling?.
+
+In The Thirteenth International Conference on Learning Representations,
+
+External Links: Link
+
+Cited by: Appendix C.
+
+Gadre et al. (2025)
+S. Y. Gadre, G. Smyrnis, V. Shankar, S. Gururangan, M. Wortsman, R. Shao, J. Mercat, A. Fang, J. Li, S. Keh, R. Xin, M. Nezhurina, I. Vasiljevic, L. Soldaini, J. Jitsev, A. Dimakis, G. Ilharco, P. W. Koh, S. Song, T. Kollar, Y. Carmon, A. Dave, R. Heckel, N. Muennighoff, and L. Schmidt
+
+Language models scale reliably with over-training and on downstream tasks.
+
+In The Thirteenth International Conference on Learning Representations,
+
+External Links: Link
+
+Cited by: Table 7,
+Table 7,
+Appendix C,
+Appendix C,
+Appendix C,
+§1,
+§2,
+§6.2,
+§6.2.
+
+Gonen et al. (2023)
+H. Gonen, S. Iyer, T. Blevins, N. Smith, and L. Zettlemoyer
+
+Demystifying prompts in language models via perplexity estimation.
+
+In Findings of the Association for Computational Linguistics: EMNLP 2023,  H. Bouamor, J. Pino, and K. Bali (Eds.),
+
+Singapore, pp. 10136–10148.
+
+External Links: Link,
+Document
+
+Cited by: Appendix C.
+
+Gu et al. (2025)
+Y. Gu, O. Tafjord, B. Kuehl, D. Haddad, J. Dodge, and H. Hajishirzi
+
+OLMES: a standard for language model evaluations.
+
+In Findings of the Association for Computational Linguistics: NAACL 2025,  L. Chiruzzo, A. Ritter, and L. Wang (Eds.),
+
+Albuquerque, New Mexico, pp. 5020–5048.
+
+External Links: Link,
+Document,
+ISBN 979-8-89176-195-7
+
+Cited by: §5.1,
+§6.2.
+
+Hao et al. (2023)
+S. Hao, Y. Gu, H. Ma, J. Hong, Z. Wang, D. Wang, and Z. Hu
+
+Reasoning with language model is planning with world model.
+
+In Proceedings of the 2023 Conference on Empirical Methods in Natural Language Processing,  H. Bouamor, J. Pino, and K. Bali (Eds.),
+
+Singapore, pp. 8154–8173.
+
+External Links: Link,
+Document
+
+Cited by: Appendix C.
+
+Hendrycks et al. (2021)
+D. Hendrycks, C. Burns, S. Basart, A. Zou, M. Mazeika, D. Song, and J. Steinhardt
+
+Measuring massive multitask language understanding.
+
+Proceedings of the International Conference on Learning Representations (ICLR).
+
+Cited by: §A.3.
+
+Herbrich et al. (2000)
+R. Herbrich, T. Graepel, and K. Obermayer
+
+Large margin rank boundaries for ordinal regression.
+
+In Advances in Large-Margin Classifiers,  A. J. Smola, P. Bartlett, B. Schölkopf, and D. Schuurmans (Eds.),
+
+External Links: ISBN 9780262283977,
+Document,
+Link,
+https://direct.mit.edu/book/chapter-pdf/2323262/9780262283977_cag.pdf
+
+Cited by: §4.1.
+
+Hoffmann et al. (2022)
+J. Hoffmann, S. Borgeaud, A. Mensch, E. Buchatskaya, T. Cai, E. Rutherford, D. de las Casas, L. A. Hendricks, J. Welbl, A. Clark, T. Hennigan, E. Noland, K. Millican, G. van den Driessche, B. Damoc, A. Guy, S. Osindero, K. Simonyan, E. Elsen, O. Vinyals, J. W. Rae, and L. Sifre
+
+An empirical analysis of compute-optimal large language model training.
+
+In Advances in Neural Information Processing Systems,  A. H. Oh, A. Agarwal, D. Belgrave, and K. Cho (Eds.),
+
+External Links: Link
+
+Cited by: Appendix C,
+§1,
+§2.
+
+Hu et al. (2024)
+S. Hu, X. Liu, X. Han, X. Zhang, C. He, W. Zhao, Y. Lin, N. Ding, Z. Ou, G. Zeng, Z. Liu, and M. Sun
+
+Predicting emergent abilities with infinite resolution evaluation.
+
+In The Twelfth International Conference on Learning Representations,
+
+External Links: Link
+
+Cited by: Appendix C,
+§1.
+
+Huang et al. (2024)
+Y. Huang, J. Zhang, Z. Shan, and J. He
+
+Compression represents intelligence linearly.
+
+In First Conference on Language Modeling,
+
+External Links: Link
+
+Cited by: Appendix C.
+
+Isik et al. (2025)
+B. Isik, N. Ponomareva, H. Hazimeh, D. Paparas, S. Vassilvitskii, and S. Koyejo
+
+Scaling laws for downstream task performance in machine translation.
+
+In The Thirteenth International Conference on Learning Representations,
+
+External Links: Link
+
+Cited by: Appendix C.
+
+Kaplan et al. (2020)
+J. Kaplan, S. McCandlish, T. Henighan, T. B. Brown, B. Chess, R. Child, S. Gray, A. Radford, J. Wu, and D. Amodei
+
+Scaling laws for neural language models.
+
+External Links: 2001.08361,
+Link
+
+Cited by: Appendix C,
+§1,
+§2,
+§5.1.
+
+Kimi Team et al. (2026)
+Kimi Team et al.
+
+Kimi k2.5: visual agentic intelligence.
+
+External Links: 2602.02276,
+Link
+
+Cited by: §4.1.
+
+Koh et al. (2026)
+W. Koh, J. Suk, S. Han, S. Yun, and J. Shin
+
+Predicting LLM reasoning performance with small proxy model.
+
+In The Fourteenth International Conference on Learning Representations,
+
+External Links: Link
+
+Cited by: §A.4,
+Appendix C,
+§2,
+§4.1,
+§5.1.
+
+Krajewski et al. (2026)
+J. Krajewski, A. Shidani, D. Busbridge, S. Wiseman, and J. Ramapuram
+
+Revisiting the scaling properties of downstream metrics in large language model training.
+
+In The Fourteenth International Conference on Learning Representations,
+
+External Links: Link
+
+Cited by: Appendix C,
+§2.
+
+Kwon et al. (2023)
+W. Kwon, Z. Li, S. Zhuang, Y. Sheng, L. Zheng, C. H. Yu, J. Gonzalez, H. Zhang, and I. Stoica
+
+Efficient memory management for large language model serving with pagedattention.
+
+In Proceedings of the 29th Symposium on Operating Systems Principles,
+
+pp. 611–626.
+
+Cited by: §A.5.
+
+Lightman et al. (2024)
+H. Lightman, V. Kosaraju, Y. Burda, H. Edwards, B. Baker, T. Lee, J. Leike, J. Schulman, I. Sutskever, and K. Cobbe
+
+Let’s verify step by step.
+
+In The Twelfth International Conference on Learning Representations,
+
+External Links: Link
+
+Cited by: Appendix C.
+
+Liu et al. (2026)
+A. H. Liu, K. Khandelwal, S. Subramanian, V. Jouault, A. Rastogi, A. Sadé, A. Jeffares, A. Jiang, A. Cahill, A. Gavaudan, A. Sablayrolles, A. Héliou, A. You, A. Ehrenberg, A. Lo, A. Eliseev, A. Calvi, A. Sooriyarachchi, B. Bout, B. Rozière, B. D. Monicault, C. Lanfranchi, C. Barreau, C. Courtot, D. Grattarola, D. Dabert, D. de las Casas, E. Chane-Sane, F. Ahmed, G. Berrada, G. Ecrepont, G. Guinet, G. Novikov, G. Kunsch, G. Lample, G. Martin, G. Gupta, J. Ludziejewski, J. Rute, J. Studnia, J. Amar, J. Delas, J. S. Roberts, K. Yadav, K. Chandu, K. Jain, L. Aitchison, L. Fainsin, L. Blier, L. Zhao, L. Martin, L. Saulnier, L. Gao, M. Buyl, M. Jennings, M. Pellat, M. Prins, M. Poirée, M. Guillaumin, M. Dinot, M. Futeral, M. Darrin, M. Augustin, M. Chiquier, M. Schimpf, N. Grinsztajn, N. Gupta, N. Raghuraman, O. Bousquet, O. Duchenne, P. Wang, P. von Platen, P. Jacob, P. Wambergue, P. Kurylowicz, P. R. Muddireddy, P. Chagniot, P. Stock, P. Agrawal, Q. Torroba, R. Sauvestre, R. Soletskyi, R. Menneer, S. Vaze, S. Barry, S. Gandhi, S. Waghjale, S. Gandhi, S. Ghosh, S. Mishra, S. Aithal, S. Antoniak, T. L. Scao, T. Cachet, T. S. Sorg, T. Lavril, T. N. Saada, T. Chabal, T. Foubert, T. Robert, T. Wang, T. Lawson, T. Bewley, T. Bewley, T. Edwards, U. Jamil, U. Tomasini, V. Nemychnikova, V. Phung, V. Maladière, V. Richard, W. Bouaziz, W. Li, W. Marshall, X. Li, X. Yang, Y. E. Ouahidi, Y. Wang, Y. Tang, and Z. Ramzi
+
+Ministral 3.
+
+External Links: 2601.08584,
+Link
+
+Cited by: §A.2.
+
+Liu et al. (2023)
+H. Liu, S. M. Xie, Z. Li, and T. Ma
+
+Same pre-training loss, better downstream: implicit bias matters for language models.
+
+In Proceedings of the 40th International Conference on Machine Learning,  A. Krause, E. Brunskill, K. Cho, B. Engelhardt, S. Sabato, and J. Scarlett (Eds.),
+
+Proceedings of Machine Learning Research, Vol. 202, pp. 22188–22214.
+
+External Links: Link
+
+Cited by: Appendix C,
+§1,
+§2.
+
+Liu et al. (2025)
+Q. Liu, X. Zheng, N. Muennighoff, G. Zeng, L. Dou, T. Pang, J. Jiang, and M. Lin
+
+RegMix: data mixture as regression for language model pre-training.
+
+In The Thirteenth International Conference on Learning Representations,
+
+External Links: Link
+
+Cited by: Appendix C,
+§2.
+
+Llama Team et al. (2024)
+Llama Team et al.
+
+The llama 3 herd of models.
+
+External Links: 2407.21783,
+Link
+
+Cited by: §A.2,
+§5.1.
+
+Lourie et al. (2025)
+N. Lourie, M. Y. Hu, and K. Cho
+
+Scaling laws are unreliable for downstream tasks: a reality check.
+
+In Findings of the Association for Computational Linguistics: EMNLP 2025,  C. Christodoulopoulos, T. Chakraborty, C. Rose, and V. Peng (Eds.),
+
+Suzhou, China, pp. 16167–16180.
+
+External Links: Link,
+Document,
+ISBN 979-8-89176-335-7
+
+Cited by: Appendix C,
+§1,
+§2,
+§6.2.
+
+Luo et al. (2024)
+L. Luo, Y. Liu, R. Liu, S. Phatale, M. Guo, H. Lara, Y. Li, L. Shu, Y. Zhu, L. Meng, J. Sun, and A. Rastogi
+
+Improve mathematical reasoning in language models by automated process supervision.
+
+External Links: 2406.06592,
+Link
+
+Cited by: Appendix C.
+
+Magnusson et al. (2024)
+I. Magnusson, A. Bhagia, V. Hofmann, L. Soldaini, A. H. Jha, O. Tafjord, D. Schwenk, E. P. Walsh, Y. Elazar, K. Lo, D. Groeneveld, I. Beltagy, H. Hajishirzi, N. A. Smith, K. Richardson, and J. Dodge
+
+Paloma: a benchmark for evaluating language model fit.
+
+In The Thirty-eight Conference on Neural Information Processing Systems Datasets and Benchmarks Track,
+
+External Links: Link
+
+Cited by: Appendix C.
+
+Magnusson et al. (2025)
+I. Magnusson, N. Tai, B. Bogin, D. Heineman, J. D. Hwang, L. Soldaini, A. Bhagia, J. Liu, D. Groeneveld, O. Tafjord, N. A. Smith, P. W. Koh, and J. Dodge
+
+DataDecide: how to predict best pretraining data with small experiments.
+
+In Forty-second International Conference on Machine Learning,
+
+External Links: Link
+
+Cited by: Appendix C,
+Figure 1,
+Figure 1,
+§2,
+§5.1,
+§5.1,
+§5.
+
+Mayilvahanan et al. (2025)
+P. Mayilvahanan, T. Wiedemer, S. Mallick, M. Bethge, and W. Brendel
+
+LLMs on the line: data determines loss-to-loss scaling laws.
+
+In Forty-second International Conference on Machine Learning,
+
+External Links: Link
+
+Cited by: Appendix C,
+§2,
+§4.1.
+
+Mihaylov et al. (2018)
+T. Mihaylov, P. Clark, T. Khot, and A. Sabharwal
+
+Can a suit of armor conduct electricity? a new dataset for open book question answering.
+
+In EMNLP,  E. Riloff, D. Chiang, J. Hockenmaier, and J. Tsujii (Eds.),
+
+Brussels, Belgium, pp. 2381–2391.
+
+External Links: Document
+
+Cited by: §A.3.
+
+MiniMax (2026)
+MiniMax
+
+MiniMax m2.5: built for real-world productivity.
+
+External Links: Link
+
+Cited by: §4.1.
+
+Muennighoff et al. (2023)
+N. Muennighoff, A. M. Rush, B. Barak, T. L. Scao, N. Tazi, A. Piktus, S. Pyysalo, T. Wolf, and C. Raffel
+
+Scaling data-constrained language models.
+
+In Thirty-seventh Conference on Neural Information Processing Systems,
+
+External Links: Link
+
+Cited by: Appendix C.
+
+Olmo et al. (2026)
+T. Olmo, :, A. Ettinger, A. Bertsch, B. Kuehl, D. Graham, D. Heineman, D. Groeneveld, F. Brahman, F. Timbers, H. Ivison, J. Morrison, J. Poznanski, K. Lo, L. Soldaini, M. Jordan, M. Chen, M. Noukhovitch, N. Lambert, P. Walsh, P. Dasigi, R. Berry, S. Malik, S. Shah, S. Geng, S. Arora, S. Gupta, T. Anderson, T. Xiao, T. Murray, T. Romero, V. Graf, A. Asai, A. Bhagia, A. Wettig, A. Liu, A. Rangapur, C. Anastasiades, C. Huang, D. Schwenk, H. Trivedi, I. Magnusson, J. Lochner, J. Liu, L. J. V. Miranda, M. Sap, M. Morgan, M. Schmitz, M. Guerquin, M. Wilson, R. Huff, R. L. Bras, R. Xin, R. Shao, S. Skjonsberg, S. Z. Shen, S. S. Li, T. Wilde, V. Pyatkin, W. Merrill, Y. Chang, Y. Gu, Z. Zeng, A. Sabharwal, L. Zettlemoyer, P. W. Koh, A. Farhadi, N. A. Smith, and H. Hajishirzi
+
+Olmo 3.
+
+External Links: 2512.13961,
+Link
+
+Cited by: §A.2,
+§6.1,
+§6.2.
+
+OpenAI et al. (2024)
+OpenAI et al.
+
+GPT-4 technical report.
+
+External Links: 2303.08774,
+Link
+
+Cited by: §A.4.
+
+Owen (2024)
+D. Owen
+
+How predictable is language model benchmark performance?.
+
+External Links: 2401.04757,
+Link
+
+Cited by: Figure 13,
+Figure 13,
+§B.2,
+Table 7,
+Table 7,
+Appendix C,
+§2,
+§6.2,
+§6.2.
+
+Paszke et al. (2019)
+A. Paszke, S. Gross, F. Massa, A. Lerer, J. Bradbury, G. Chanan, T. Killeen, Z. Lin, N. Gimelshein, L. Antiga, A. Desmaison, A. Kopf, E. Yang, Z. DeVito, M. Raison, A. Tejani, S. Chilamkurthy, B. Steiner, L. Fang, J. Bai, and S. Chintala
+
+PyTorch: an imperative style, high-performance deep learning library.
+
+In Advances in Neural Information Processing Systems,  H. Wallach, H. Larochelle, A. Beygelzimer, F. d'Alché-Buc, E. Fox, and R. Garnett (Eds.),
+
+Vol. 32, pp. .
+
+External Links: Link
+
+Cited by: §A.5.
+
+Patwardhan et al. (2026)
+T. Patwardhan, R. Dias, E. Proehl, G. Kim, M. Wang, O. Watkins, S. P. Fishman, M. Aljubeh, P. Thacker, L. Fauconnet, N. S. Kim, S. Miserendino, G. Chabot, D. Li, P. Chao, M. Sharman, A. Barr, A. Glaese, and J. Tworek
+
+GDPval: evaluating AI model performance on real-world economically valuable tasks.
+
+In The Fourteenth International Conference on Learning Representations,
+
+External Links: Link
+
+Cited by: §1,
+§4.
+
+Penedo et al. (2024)
+G. Penedo, H. Kydlíček, L. B. allal, A. Lozhkov, M. Mitchell, C. Raffel, L. V. Werra, and T. Wolf
+
+The fineweb datasets: decanting the web for the finest text data at scale.
+
+In The Thirty-eight Conference on Neural Information Processing Systems Datasets and Benchmarks Track,
+
+External Links: Link
+
+Cited by: §4.1.
+
+Phan et al. (2026)
+L. Phan, A. Gatti, N. Li, A. Khoja, R. Kim, R. Ren, J. Hausenloy, O. Zhang, M. Mazeika, D. Hendrycks, Z. Han, J. Hu, H. Zhang, C. B. C. Zhang, M. Shaaban, J. Ling, S. Shi, M. Choi, A. Agrawal, A. Chopra, A. Nattanmai, G. McKellips, A. Cheraku, A. Suhail, E. Luo, M. Deng, J. Luo, A. Zhang, K. Jindel, J. Paek, K. Halevy, A. Baranov, M. Liu, A. Avadhanam, D. Zhang, V. Cheng, B. Ma, E. Fu, L. Do, J. Lass, H. Yang, S. Sunkari, V. Bharath, V. Ai, J. Leung, R. Agrawal, A. Zhou, K. Chen, T. Kalpathi, Z. Xu, G. Wang, T. Xiao, E. Maung, S. Lee, R. Yang, R. Yue, B. Zhao, J. Yoon, X. Sun, A. Singh, C. Peng, T. Osbey, T. Wang, D. Echeazu, T. Wu, S. Patel, V. Kulkarni, V. Sundarapandiyan, A. Le, Z. Nasim, S. Yalam, R. Kasamsetty, S. Samal, D. Sun, N. Shah, A. Saha, A. Zhang, L. Nguyen, L. Nagumalli, K. Wang, A. Wu, A. Telluri, S. Yue, A. Wang, D. Dodonov, T. Nguyen, J. Lee, D. Anderson, M. Doroshenko, A. C. Stokes, M. Mahmood, O. Pokutnyi, O. Iskra, J. P. Wang, J. Levin, M. Kazakov, F. Feng, S. Y. Feng, H. Zhao, M. Yu, V. Gangal, C. Zou, Z. Wang, S. Popov, R. Gerbicz, G. Galgon, J. Schmitt, W. Yeadon, Y. Lee, S. Sauers, A. Sanchez, F. Giska, M. Roth, S. Riis, S. Utpala, N. Burns, G. M. Goshu, M. M. Naiya, C. Agu, Z. Giboney, A. Cheatom, F. Fournier-Facio, S. Crowson, L. Finke, Z. Cheng, J. Zampese, R. G. Hoerr, M. Nandor, H. Park, T. Gehrunger, J. Cai, B. McCarty, A. C. Garretson, E. Taylor, D. Sileo, Q. Ren, U. Qazi, L. Li, J. Nam, J. B. Wydallis, P. Arkhipov, J. W. L. Shi, A. Bacho, C. G. Willcocks, H. Cao, S. Motwani, E. de Oliveira Santos, J. Veith, E. Vendrow, D. Cojoc, K. Zenitani, J. Robinson, L. Tang, Y. Li, J. Vendrow, N. W. Fraga, V. Kuchkin, A. P. Maksimov, P. Marion, D. Efremov, J. Lynch, K. Liang, A. Mikov, A. Gritsevskiy, J. Guillod, G. Demir, D. Martinez, B. Pageler, K. Zhou, S. Soori, O. Press, H. Tang, P. Rissone, S. R. Green, L. Brüssel, M. Twayana, A. Dieuleveut, J. M. Imperial, A. Prabhu, J. Yang, N. Crispino, A. Rao, D. Zvonkine, G. Loiseau, M. Kalinin, M. Lukas, C. Manolescu, N. Stambaugh, S. Mishra, T. Hogg, C. Bosio, B. P. Coppola, J. Salazar, J. Jin, R. Sayous, S. Ivanov, P. Schwaller, S. Senthilkumar, A. M. Bran, A. Algaba, K. Van den Houte, L. Van Der Sypt, B. Verbeken, D. Noever, A. Kopylov, B. Myklebust, B. Li, L. Schut, E. Zheltonozhskii, Q. Yuan, D. Lim, R. Stanley, T. Yang, J. Maar, J. Wykowski, M. Oller, A. Sahu, C. G. Ardito, Y. Hu, A. G. K. Kamdoum, A. Jin, T. G. Vilchis, Y. Zu, M. Lackner, J. Koppel, G. Sun, D. S. Antonenko, S. Chern, B. Zhao, P. Arsene, J. M. Cavanagh, D. Li, J. Shen, D. Crisostomi, W. Zhang, A. Dehghan, S. Ivanov, D. Perrella, N. Kaparov, A. Zang, I. Sucholutsky, A. Kharlamova, D. Orel, V. Poritski, S. Ben-David, Z. Berger, P. Whitfill, M. Foster, D. Munro, L. Ho, S. Sivarajan, D. B. Hava, A. Kuchkin, D. Holmes, A. Rodriguez-Romero, F. Sommerhage, A. Zhang, R. Moat, K. Schneider, Z. Kazibwe, D. Clarke, D. H. Kim, F. M. Dias, S. Fish, V. Elser, T. Kreiman, V. E. G. Vilchis, I. Klose, U. Anantheswaran, A. Zweiger, K. Rawal, J. Li, J. Nguyen, N. Daans, H. Heidinger, M. Radionov, V. Rozhoň, V. Ginis, C. Stump, N. Cohen, R. Poświata, J. Tkadlec, A. Goldfarb, C. Wang, P. Padlewski, S. Barzowski, K. Montgomery, R. Stendall, J. Tucker-Foltz, J. Stade, T. R. Rogers, T. Goertzen, D. Grabb, A. Shukla, A. Givré, J. A. Ambay, A. Sen, C. for AI Safety, S. AI, and H. C. Consortium
+
+A benchmark of expert-level academic questions to assess ai capabilities.
+
+Nature 649 (8099), pp. 1139–1146.
+
+External Links: Document,
+ISBN 1476-4687,
+Link
+
+Cited by: §1.
+
+Polo et al. (2026)
+F. M. Polo, S. Somerstep, L. Choshen, Y. Sun, and M. Yurochkin
+
+Sloth: scaling laws for LLM skills to predict multi-benchmark performance across families.
+
+In The Thirty-ninth Annual Conference on Neural Information Processing Systems,
+
+External Links: Link
+
+Cited by: Appendix C.
+
+Porian et al. (2024)
+T. Porian, M. Wortsman, J. Jitsev, L. Schmidt, and Y. Carmon
+
+Resolving discrepancies in compute-optimal scaling of language models.
+
+In 2nd Workshop on Advancing Neural Network Training: Computational Efficiency, Scalability, and Resource Optimization (WANT@ICML 2024),
+
+External Links: Link
+
+Cited by: Appendix C.
+
+Rein et al. (2024)
+D. Rein, B. L. Hou, A. C. Stickland, J. Petty, R. Y. Pang, J. Dirani, J. Michael, and S. R. Bowman
+
+GPQA: a graduate-level google-proof q&a benchmark.
+
+In First Conference on Language Modeling,
+
+External Links: Link
+
+Cited by: §A.3,
+§2,
+§4.1.
+
+Ruan et al. (2024)
+Y. Ruan, C. J. Maddison, and T. Hashimoto
+
+Observational scaling laws and the predictability of langauge model performance.
+
+In The Thirty-eighth Annual Conference on Neural Information Processing Systems,
+
+External Links: Link
+
+Cited by: Appendix C,
+§1,
+§2.
+
+Sakaguchi et al. (2020)
+K. Sakaguchi, R. Le Bras, C. Bhagavatula, and Y. Choi
+
+WinoGrande: an adversarial winograd schema challenge at scale.
+
+Proceedings of the AAAI Conference on Artificial Intelligence 34 (05), pp. 8732–8740.
+
+External Links: Link,
+Document
+
+Cited by: §A.3.
+
+Sap et al. (2019)
+M. Sap, H. Rashkin, D. Chen, R. Le Bras, and Y. Choi
+
+Social IQa: commonsense reasoning about social interactions.
+
+In EMNLP,  K. Inui, J. Jiang, V. Ng, and X. Wan (Eds.),
+
+Hong Kong, China, pp. 4463–4473.
+
+External Links: Document
+
+Cited by: §A.3.
+
+Sardana et al. (2024)
+N. Sardana, J. Portes, S. Doubov, and J. Frankle
+
+Beyond chinchilla-optimal: accounting for inference in language model scaling laws.
+
+In Forty-first International Conference on Machine Learning,
+
+External Links: Link
+
+Cited by: Appendix C.
+
+Schaeffer et al. (2023)
+R. Schaeffer, B. Miranda, and S. Koyejo
+
+Are emergent abilities of large language models a mirage?.
+
+In Thirty-seventh Conference on Neural Information Processing Systems,
+
+External Links: Link
+
+Cited by: Appendix C.
+
+Schaeffer et al. (2025)
+R. Schaeffer, H. Schoelkopf, B. Miranda, G. Mukobi, V. Madan, A. Ibrahim, H. Bradley, S. Biderman, and S. Koyejo
+
+Why has predicting downstream capabilities of frontier AI models with scale remained elusive?.
+
+In Forty-second International Conference on Machine Learning,
+
+External Links: Link
+
+Cited by: Appendix C.
+
+Shi et al. (2024)
+B. Shi, M. Tang, K. R. Narasimhan, and S. Yao
+
+Can language models solve olympiad programming?.
+
+In First Conference on Language Modeling,
+
+External Links: Link
+
+Cited by: §A.3,
+§2,
+§4.1.
+
+Snell et al. (2024)
+C. V. Snell, E. Wallace, D. Klein, and S. Levine
+
+Predicting emergent capabilities by finetuning.
+
+In First Conference on Language Modeling,
+
+External Links: Link
+
+Cited by: Appendix C.
+
+Sorscher et al. (2022)
+B. Sorscher, R. Geirhos, S. Shekhar, S. Ganguli, and A. S. Morcos
+
+Beyond neural scaling laws: beating power law scaling via data pruning.
+
+In Advances in Neural Information Processing Systems,  A. H. Oh, A. Agarwal, D. Belgrave, and K. Cho (Eds.),
+
+External Links: Link
+
+Cited by: Appendix C.
+
+Talmor et al. (2019)
+A. Talmor, J. Herzig, N. Lourie, and J. Berant
+
+CommonsenseQA: a question answering challenge targeting commonsense knowledge.
+
+In NAACL,  J. Burstein, C. Doran, and T. Solorio (Eds.),
+
+Minneapolis, Minnesota, pp. 4149–4158.
+
+External Links: Document
+
+Cited by: §A.3.
+
+Tay et al. (2023)
+Y. Tay, M. Dehghani, S. Abnar, H. Chung, W. Fedus, J. Rao, S. Narang, V. Tran, D. Yogatama, and D. Metzler
+
+Scaling laws vs model architectures: how does inductive bias influence scaling?.
+
+In Findings of the Association for Computational Linguistics: EMNLP 2023,  H. Bouamor, J. Pino, and K. Bali (Eds.),
+
+Singapore, pp. 12342–12364.
+
+External Links: Link,
+Document
+
+Cited by: Appendix C.
+
+Team et al. (2025)
+P. Team, X. Du, Y. Yao, K. Ma, B. Wang, T. Zheng, K. Zhu, M. Liu, Y. Liang, X. Jin, Z. Wei, C. Zheng, K. Deng, S. Gavin, S. Jia, S. Jiang, Y. Liao, R. Li, Q. Li, S. Li, Y. Li, Y. Li, D. Ma, Y. Ni, H. Que, Q. Wang, Z. Wen, S. Wu, T. Hsing, M. Xu, Z. Yang, Z. M. Wang, J. Zhou, Y. Bai, X. Bu, C. Cai, L. Chen, Y. Chen, C. Cheng, T. Cheng, K. Ding, S. Huang, Y. Huang, Y. Li, Y. Li, Z. Li, T. Liang, C. Lin, H. Lin, Y. Ma, T. Pang, Z. Peng, Z. Peng, Q. Qi, S. Qiu, X. Qu, S. Quan, Y. Tan, Z. Wang, C. Wang, H. Wang, Y. Wang, Y. Wang, J. Xu, K. Yang, R. Yuan, Y. Yue, T. Zhan, C. Zhang, J. Zhang, X. Zhang, X. Zhang, Y. Zhang, Y. Zhao, X. Zheng, C. Zhong, Y. Gao, Z. Li, D. Liu, Q. Liu, T. Liu, S. Ni, J. Peng, Y. Qin, W. Su, G. Wang, S. Wang, J. Yang, M. Yang, M. Cao, X. Yue, Z. Zhang, W. Zhou, J. Liu, Q. Lin, W. Huang, and G. Zhang
+
+SuperGPQA: scaling llm evaluation across 285 graduate disciplines.
+
+External Links: 2502.14739,
+Link
+
+Cited by: §A.3,
+§4.1.
+
+Thrush et al. (2025)
+T. Thrush, C. Potts, and T. Hashimoto
+
+Improving pretraining data using perplexity correlations.
+
+In The Thirteenth International Conference on Learning Representations,
+
+External Links: Link
+
+Cited by: Appendix C.
+
+Uesato et al. (2022)
+J. Uesato, N. Kushman, R. Kumar, F. Song, N. Siegel, L. Wang, A. Creswell, G. Irving, and I. Higgins
+
+Solving math word problems with process- and outcome-based feedback.
+
+External Links: 2211.14275,
+Link
+
+Cited by: Appendix C.
+
+Wang et al. (2026)
+B. Wang, C. Lee, N. Lee, S. Lin, W. Dai, Y. Chen, Y. Chen, Z. Yang, Z. Liu, M. Shoeybi, B. Catanzaro, and W. Ping
+
+Nemotron-cascade: scaling cascaded reinforcement learning for general-purpose reasoning models.
+
+External Links: 2512.13607,
+Link
+
+Cited by: §A.2.
+
+Wang et al. (2024a)
+P. Wang, L. Li, Z. Shao, R. Xu, D. Dai, Y. Li, D. Chen, Y. Wu, and Z. Sui
+
+Math-shepherd: verify and reinforce LLMs step-by-step without human annotations.
+
+In Proceedings of the 62nd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers),  L. Ku, A. Martins, and V. Srikumar (Eds.),
+
+Bangkok, Thailand, pp. 9426–9439.
+
+External Links: Link,
+Document
+
+Cited by: Appendix C.
+
+Wang et al. (2025)
+S. Wang, L. Yu, C. Gao, C. Zheng, S. Liu, R. Lu, K. Dang, X. Chen, J. Yang, Z. Zhang, Y. Liu, A. Yang, A. Zhao, Y. Yue, S. Song, B. Yu, G. Huang, and J. Lin
+
+Beyond the 80/20 rule: high-entropy minority tokens drive effective reinforcement learning for llm reasoning.
+
+External Links: 2506.01939,
+Link
+
+Cited by: §4.2.
+
+Wang et al. (2023)
+X. Wang, J. Wei, D. Schuurmans, Q. V. Le, E. H. Chi, S. Narang, A. Chowdhery, and D. Zhou
+
+Self-consistency improves chain of thought reasoning in language models.
+
+In The Eleventh International Conference on Learning Representations,
+
+External Links: Link
+
+Cited by: Appendix C.
+
+Wang et al. (2024b)
+Y. Wang, X. Ma, G. Zhang, Y. Ni, A. Chandra, S. Guo, W. Ren, A. Arulraj, X. He, Z. Jiang, T. Li, M. Ku, K. Wang, A. Zhuang, R. Fan, X. Yue, and W. Chen
+
+MMLU-pro: a more robust and challenging multi-task language understanding benchmark.
+
+In The Thirty-eight Conference on Neural Information Processing Systems Datasets and Benchmarks Track,
+
+External Links: Link
+
+Cited by: §A.3,
+§4.1.
+
+Wei et al. (2022a)
+J. Wei, Y. Tay, R. Bommasani, C. Raffel, B. Zoph, S. Borgeaud, D. Yogatama, M. Bosma, D. Zhou, D. Metzler, E. H. Chi, T. Hashimoto, O. Vinyals, P. Liang, J. Dean, and W. Fedus
+
+Emergent abilities of large language models.
+
+Transactions on Machine Learning Research.
+
+Note: Survey Certification
+
+External Links: ISSN 2835-8856,
+Link
+
+Cited by: Appendix C.
+
+Wei et al. (2022b)
+J. Wei, X. Wang, D. Schuurmans, M. Bosma, brian ichter, F. Xia, E. H. Chi, Q. V. Le, and D. Zhou
+
+Chain of thought prompting elicits reasoning in large language models.
+
+In Advances in Neural Information Processing Systems,  A. H. Oh, A. Agarwal, D. Belgrave, and K. Cho (Eds.),
+
+External Links: Link
+
+Cited by: Appendix C.
+
+Wijk et al. (2025)
+H. Wijk, T. R. Lin, J. Becker, S. Jawhar, N. Parikh, T. Broadley, L. Chan, M. Chen, J. M. Clymer, J. Dhyani, E. Ericheva, K. Garcia, B. Goodrich, N. Jurkovic, M. Kinniment, A. Lajko, S. Nix, L. J. K. Sato, W. Saunders, M. Taran, B. West, and E. Barnes
+
+RE-bench: evaluating frontier AI r&d capabilities of language model agents against human experts.
+
+In Forty-second International Conference on Machine Learning,
+
+External Links: Link
+
+Cited by: §1,
+§4.
+
+Wolf et al. (2020)
+T. Wolf, L. Debut, V. Sanh, J. Chaumond, C. Delangue, A. Moi, P. Cistac, T. Rault, R. Louf, M. Funtowicz, J. Davison, S. Shleifer, P. von Platen, C. Ma, Y. Jernite, J. Plu, C. Xu, T. Le Scao, S. Gugger, M. Drame, Q. Lhoest, and A. Rush
+
+Transformers: state-of-the-art natural language processing.
+
+In Proceedings of the 2020 Conference on Empirical Methods in Natural Language Processing: System Demonstrations,
+
+Online, pp. 38–45.
+
+External Links: Link,
+Document
+
+Cited by: §A.5.
+
+Wortsman et al. (2024)
+M. Wortsman, P. J. Liu, L. Xiao, K. E. Everett, A. A. Alemi, B. Adlam, J. D. Co-Reyes, I. Gur, A. Kumar, R. Novak, J. Pennington, J. Sohl-Dickstein, K. Xu, J. Lee, J. Gilmer, and S. Kornblith
+
+Small-scale proxies for large-scale transformer training instabilities.
+
+In The Twelfth International Conference on Learning Representations,
+
+External Links: Link
+
+Cited by: Appendix C.
+
+Xia et al. (2023)
+M. Xia, M. Artetxe, C. Zhou, X. V. Lin, R. Pasunuru, D. Chen, L. Zettlemoyer, and V. Stoyanov
+
+Training trajectories of language models across scales.
+
+In Proceedings of the 61st Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers),  A. Rogers, J. Boyd-Graber, and N. Okazaki (Eds.),
+
+Toronto, Canada, pp. 13711–13738.
+
+External Links: Link,
+Document
+
+Cited by: Appendix C.
+
+Xie et al. (2023)
+S. M. Xie, H. Pham, X. Dong, N. Du, H. Liu, Y. Lu, P. Liang, Q. V. Le, T. Ma, and A. W. Yu
+
+DoReMi: optimizing data mixtures speeds up language model pretraining.
+
+In Thirty-seventh Conference on Neural Information Processing Systems,
+
+External Links: Link
+
+Cited by: Appendix C,
+§2.
+
+Yang et al. (2025a)
+A. Yang, A. Li, B. Yang, B. Zhang, B. Hui, B. Zheng, B. Yu, C. Gao, C. Huang, C. Lv, C. Zheng, D. Liu, F. Zhou, F. Huang, F. Hu, H. Ge, H. Wei, H. Lin, J. Tang, J. Yang, J. Tu, J. Zhang, J. Yang, J. Yang, J. Zhou, J. Zhou, J. Lin, K. Dang, K. Bao, K. Yang, L. Yu, L. Deng, M. Li, M. Xue, M. Li, P. Zhang, P. Wang, Q. Zhu, R. Men, R. Gao, S. Liu, S. Luo, T. Li, T. Tang, W. Yin, X. Ren, X. Wang, X. Zhang, X. Ren, Y. Fan, Y. Su, Y. Zhang, Y. Zhang, Y. Wan, Y. Liu, Z. Wang, Z. Cui, Z. Zhang, Z. Zhou, and Z. Qiu
+
+Qwen3 technical report.
+
+External Links: 2505.09388,
+Link
+
+Cited by: §A.2,
+§4.1.
+
+Yang et al. (2025b)
+A. Yang, B. Yu, C. Li, D. Liu, F. Huang, H. Huang, J. Jiang, J. Tu, J. Zhang, J. Zhou, J. Lin, K. Dang, K. Yang, L. Yu, M. Li, M. Sun, Q. Zhu, R. Men, T. He, W. Xu, W. Yin, W. Yu, X. Qiu, X. Ren, X. Yang, Y. Li, Z. Xu, and Z. Zhang
+
+Qwen2.5-1m technical report.
+
+arXiv preprint arXiv:2501.15383.
+
+Cited by: §A.2.
+
+Yang et al. (2021)
+G. Yang, E. J. Hu, I. Babuschkin, S. Sidor, X. Liu, D. Farhi, N. Ryder, J. Pachocki, W. Chen, and J. Gao
+
+Tuning large neural networks via zero-shot hyperparameter transfer.
+
+In Advances in Neural Information Processing Systems,  A. Beygelzimer, Y. Dauphin, P. Liang, and J. W. Vaughan (Eds.),
+
+External Links: Link
+
+Cited by: Appendix C.
+
+Yuan et al. (2025)
+L. Yuan, W. Li, H. Chen, G. Cui, N. Ding, K. Zhang, B. Zhou, Z. Liu, and H. Peng
+
+Free process rewards without process labels.
+
+In Forty-second International Conference on Machine Learning,
+
+External Links: Link
+
+Cited by: Appendix C.
+
+Zelikman et al. (2024)
+E. Zelikman, G. R. Harik, Y. Shao, V. Jayasiri, N. Haber, and N. Goodman
+
+Quiet-STar: language models can teach themselves to think before speaking.
+
+In First Conference on Language Modeling,
+
+External Links: Link
+
+Cited by: Appendix C.
+
+Zelikman et al. (2022)
+E. Zelikman, Y. Wu, J. Mu, and N. Goodman
+
+STar: bootstrapping reasoning with reasoning.
+
+In Advances in Neural Information Processing Systems,  A. H. Oh, A. Agarwal, D. Belgrave, and K. Cho (Eds.),
+
+External Links: Link
+
+Cited by: Appendix C.
+
+Zellers et al. (2019)
+R. Zellers, A. Holtzman, Y. Bisk, A. Farhadi, and Y. Choi
+
+HellaSwag: can a machine really finish your sentence?.
+
+In ACL,  A. Korhonen, D. Traum, and L. Màrquez (Eds.),
+
+Florence, Italy, pp. 4791–4800.
+
+External Links: Document
+
+Cited by: §A.3.
+
+Zhang and Math-AI (2025)
+Y. Zhang and T. Math-AI
+
+American invitational mathematics examination (aime) 2025.
+
+Cited by: §A.3,
+§4.1.
+
+Appendix A Details of Experiments
+
+A.1 Proxy metric definitions
+
+Below, we describe the exact formulation of each of our core metrics and weighting schemes.
+
+Core metrics.
+
+At each position tt we compute the (1) cross-entropy loss ℒt=−log⁡pℳ​(yt∣𝐱,y<t)\mathcal{L}_{t}=-\log p_{\mathcal{M}}(y_{t}\mid\mathbf{x},y_{<t}), (2) top-kk accuracy Ak,t=𝟏[yt∈top-k(ℳ,t)]A_{k,t}=\mathbf{1}[y_{t}\in\mathrm{top\text{-}}k(\mathcal{M},t)] for k∈{1,2,3,5}k\in\{1,2,3,5\}, (3) entropy Ht=−∑vpℳ(v∣𝐱,y<t)logpℳ(v∣𝐱,y<t)/log|𝒱|H_{t}=-\sum_{v}p_{\mathcal{M}}(v\mid\mathbf{x},y_{<t})\log p_{\mathcal{M}}(v\mid\mathbf{x},y_{<t})/\log|\mathcal{V}| (vocabulary-normalized), (4) rank of yty_{t}, (5) reciprocal rank 1/rank⁡(yt)1/\mathrm{rank}(y_{t}), (6) margin maxv⁡pℳ​(v∣𝐱,y<t)−pℳ​(yt∣𝐱,y<t)\max_{v}p_{\mathcal{M}}(v\mid\mathbf{x},y_{<t})-p_{\mathcal{M}}(y_{t}\mid\mathbf{x},y_{<t}), and (7) wrong-confidence mass maxvpℳ(v∣𝐱,y<t)⋅𝟏[rank(yt)>1]\max_{v}p_{\mathcal{M}}(v\mid\mathbf{x},y_{<t})\cdot\mathbf{1}[\mathrm{rank}(y_{t})>1] that the model places on the wrong token when it misses. Together these metrics span three regimes of model-expert alignment: how often the model agrees with the expert, how peaked the model is, and how badly the model errs when it errs.
+
+Weighting schemes.
+
+Not every token position is equally important, e.g.,
+function words and punctuation are predicted well by most models and drown out signal.
+We therefore introduce per-token weights wt≥0w_{t}\geq 0 and aggregate each metric as a weighted average. The eight schemes we consider are: (1) uniform (wt=1w_{t}=1), (2) probability (wt=pℳ​(yt)w_{t}=p_{\mathcal{M}}(y_{t})), (3) expert-disagreement (wt=1−pℳ​(yt)w_{t}=1-p_{\mathcal{M}}(y_{t})), (4) entropy (wt=Htw_{t}=H_{t}, where HtH_{t} is vocabulary-normalized so Ht∈[0,1]H_{t}\in[0,1]), (5) inverse entropy (wt=1−Htw_{t}=1-H_{t}), (6) frequency (wt=freq⁡(yt)w_{t}=\mathrm{freq}(y_{t}), where freq⁡(yt)\mathrm{freq}(y_{t}) is the frequency of the token in the entire expert trajectories corpus {(𝐱i,𝐲i)}i=1N\{(\mathbf{x}_{i},\mathbf{y}_{i})\}_{i=1}^{N}), (7) inverse frequency (wt=1−freq⁡(yt)w_{t}=1-\mathrm{freq}(y_{t})), and (8) Gaussian-NLL kernel that isolates positions near the typical loss level (wt=exp(−(ℒt−ℒ¯)2/2σℒ2)w_{t}=\exp(-(\mathcal{L}_{t}-\bar{\mathcal{L}})^{2}/2\sigma_{\mathcal{L}}^{2}), where ℒ¯\bar{\mathcal{L}} and σℒ\sigma_{\mathcal{L}} are the mean and standard deviation of ℒt\mathcal{L}_{t} along the trajectory).
+
+A.2 Model details
+
+We evaluate 18 reasoning-capable language models spanning six base families (Qwen3 (Yang et al., 2025a), Qwen2.5 (Yang et al., 2025b), Llama3 (Llama Team and others, 2024), Ministral (Liu et al., 2026), OLMo3 (Olmo et al., 2026), SmolLM3 (Bakouch et al., 2025)) and six post-training recipes (Qwen3, R1-distillation (DeepSeek-AI and others, 2025), Nemotron (Wang et al., 2026), Ministral-Reasoning, OLMo3-Think, and SmolLM), with sizes varying from 0.6B to 70B parameters. Table 4 lists these 18 models. We treat Qwen3-A3B as a part of the Qwen3 family. We additionally experimented with Ministral-3-14B-Reasoning, but could not obtain consistent performance evaluations on benchmarks (for instance, on some benchmarks it would perform even worse than the 3B model). We consider this a failure of our implementation or lack of reproducibility and hence do not include those results in our analysis.
+
+Table 4: Models evaluated in the cross-family rank forecasting experiment.
+
+Base Family
+Model
+Post-training
+Short Name
+
+Qwen2.5
+R1-Distill-Qwen-7B
+R1
+R1-Q-7B
+
+Qwen2.5
+R1-Distill-Qwen-14B
+R1
+R1-Q-14B
+
+Qwen2.5
+R1-Distill-Qwen-32B
+R1
+R1-Q-32B
+
+Llama3
+R1-Distill-Llama-8B
+R1
+R1-L-8B
+
+Llama3
+R1-Distill-Llama-70B
+R1
+R1-L-70B
+
+Ministral
+Ministral-3-3B-Reasoning
+Ministral
+Ministral-3B
+
+Ministral
+Ministral-3-8B-Reasoning
+Ministral
+Ministral-8B
+
+OLMo3
+OLMo-3-32B-Think
+OLMo3
+OLMo3-32B
+
+SmolLM3
+SmolLM3-3B
+SmolLM
+SmolLM3-3B
+
+Qwen3
+Qwen3-0.6B
+Qwen3
+Qwen3-0.6B
+
+Qwen3
+Qwen3-1.7B
+Qwen3
+Qwen3-1.7B
+
+Qwen3
+Qwen3-4B
+Qwen3
+Qwen3-4B
+
+Qwen3
+Qwen3-8B
+Qwen3
+Qwen3-8B
+
+Qwen3
+Qwen3-14B
+Qwen3
+Qwen3-14B
+
+Qwen3
+Qwen3-32B
+Qwen3
+Qwen3-32B
+
+Qwen3-A3B
+Qwen3-30B-A3B-Thinking
+Qwen3-A3B
+Qwen3-A3B-30B
+
+Qwen3
+Nemotron-Cascade-8B
+Nemotron
+Nemo-8B
+
+Qwen3
+Nemotron-Cascade-14B
+Nemotron
+Nemo-14B
+
+We limit generations for all models to a maximum of 28000 tokens. This is to ensure fair comparison across models since some support shorter context lengths than others. In general, we generate with temperature T=0.6T=0.6, top-​p=0.95\text{top-}p=0.95, and top-​k\text{top-}k disabled. Where needed, we followed model-specific overrides based on developer recommendations, for e.g., Ministral ≤\leq 8B uses T=0.7T=0.7, along with a special system prompt.22
+              2
+              
+              
+              
+              
+              
+              
+              
+            https://huggingface.co/mistralai/Ministral-3-8B-Reasoning-2512 All benchmark performance evaluations are averaged over 5 random seeds.
+
+A.3 Details of Benchmarks
+
+In our experiments in Section 4 and Section 6.1, we use six challenging reasoning benchmarks: AIME 2025 (Zhang and Math-AI, 2025) consisting of 3030 problems, HMMT Feb-25, Nov-25, and Feb-26 (Balunovic et al., 2025) consisting a total of 9393 problems, GPQA main set (Rein et al., 2024) consisting a total of 448448 problems, USACO competitive programming (Shi et al., 2024) consisting of 307307 problems, the computer-science and engineering subsets of MMLU-Pro (Wang et al., 2024b) consisting a total of 13791379 problems, and the hard non-science/engineering subset of SuperGPQA (Team et al., 2025) consisting of 382382 problems.
+Together these cover competition math, graduate-level science, broad professional knowledge, and competitive code.
+
+In our experiments in Section 5 and Section 6.2, we use OLMES which consists of MMLU (Hendrycks et al., 2021), HellaSwag (Zellers et al., 2019), ARC Challenge (Clark et al., 2018), ARC Easy (Clark et al., 2018), PIQA (Bisk et al., 2020), CommonsenseQA (Talmor et al., 2019), SocialIQA (Sap et al., 2019), OpenBookQA (Mihaylov et al., 2018), BoolQ (Clark et al., 2019), and WinoGrande (Sakaguchi et al., 2020).
+
+A.4 Other Experimental Details
+
+The experiments in Section 5 use DataDecide evaluation results with checkpoints of the default seed. The rBridge (Koh et al., 2026) results are based on our reproduction of their approach as described in their paper. While Koh et al. (2026) experimented with GPT-4o (OpenAI and others, 2024) as the teacher, we instead work with an open-weights expert (Llama-3.3-70B) for more reliable access to logprobs. The results for the downstream task performance baseline are taken directly from the DataDecide huggingface repository.33
+              3
+              
+              
+              
+              
+              
+              
+              
+            https://huggingface.co/datasets/allenai/DataDecide-eval-results
+
+The experiments in Section 6.1 use MiniMax-M2.5 and Qwen3Next-80B as the experts. For pretraining extrapolation, we set the inner-split-fraction as 0.50.5, fit on checkpoints up to step 350000350000 and test the extrapolation at step 13000001300000. To calculate the proxy metrics, since these are pretraining checkpoints, we use a standard chain-of-thought prompt which appends “Let’s think how to answer this question step by step.” to the problem before the expert trajectory. For post-training extrapolation, we fit on checkpoints up to step 2200022000 and test the extrapolation at step 4000040000.
+
+A.5 Software and Compute Requirements
+
+Our code is implemented in PyTorch (Paszke et al., 2019) and makes use of the HuggingFace Transformers library (Wolf et al., 2020) and the vLLM library (Kwon et al., 2023) for running efficient inference locally on LLMs. All benchmark evaluation and proxy metric calculation experiments were done on our cluster with 44 NVIDIA H100 GPUs with 8080 GB memory. Experiments with Kimi-K2.5 were carried out using Together API.44
+              4
+              
+              
+              
+              
+              
+              
+              
+            https://api.together.xyz/. Obtaining model generations for benchmark evaluations takes around 22 hours on average for a single seed on a benchmark of 100100 problems. Computing proxy metrics is extremely fast and takes less than 55 minutes per evaluation.
+
+Appendix B Additional Results and Discussion
+
+B.1 Cross-Family Model Selection
+
+This section provides additional analysis of the cross-family model selection experiment (§4). We examine which proxy metrics are selected under cross-validation and oracle access, how the ranking signal compares to loss-based baselines, and how robust the results are to the number of held-out tasks and the fraction of models available for selection.
+
+Table 5: Oracle proxy selection (upper bound). Spearman ρ\rho when the proxy is selected using downstream scores from all six benchmarks and the full model population. Because the proxy is fit and evaluated on the same tasks, these numbers upper-bound the cross-validated results in Table 2.
+
+Proxy
+Mean ρ\rho
+AIME
+GPQA
+HMMT
+MMLU-Pro
+SuperGPQA
+USACO
+
+Univariate proxy
+0.62
+0.51
+0.64
+0.43
+0.73
+0.81
+0.62
+
+33-sparse proxy
+0.88
+0.89
+0.97
+0.89
+0.88
+0.89
+0.78
+
+Table 6: Proxy metrics selected under oracle access. The specific proxy metrics and coefficients chosen when fitting on all six benchmarks and the full model population simultaneously. For the univariate proxy, the selected metric is inverse-frequency-weighted top-1 accuracy, the same metric that dominates the cross-validated selection (Figure 5). For the 3-sparse proxy, the negative coefficient on frequency-weighted top-5 accuracy penalizes models whose accuracy concentrates on frequent (and therefore easy) tokens, complementing the two positive components that reward uncertainty-aware agreement with the expert.
+
+Model
+Selected proxy metric
+Coefficient
+
+Univariate
+inverse_frequency / top_1_accuracy
++1+1
+
+33-sparse
+expert_disagreement / entropy
++1+1
+
+inverse_entropy / margin
++1+1
+
+frequency / top_5_accuracy
+−1-1
+
+Which proxy metrics carry the ranking signal?
+
+Figure 5 visualizes the frequency with which each of the 80 proxy metrics is selected across all leave-2-tasks-out folds and model-subsampling seeds. In both the univariate and 3-sparse settings, the selection mass concentrates on a small number of cells, with the majority of the 80 proxy metrics never selected.
+
+For the univariate proxy (Figure 5, left), inverse-frequency-weighted top-1 accuracy accounts for 32%32\% of all selections, more than twice the frequency of any other cell. This metric measures whether the candidate model’s top prediction matches the expert token, but only at positions where the expert token is rare. Frequent tokens, such as punctuation, articles, and common function words, are predicted well by nearly all models and therefore carry little discriminative signal. Upweighting rare tokens isolates the positions where models are most likely to differ: variable names in code, technical terms in science, or key numerical quantities in mathematics. The remaining selection mass spreads across other top-kk accuracy variants (uniform top-1 at 0.160.16, uniform top-5 at 0.070.07) and expert-disagreement-weighted rank (0.120.12), all of which measure the same broad phenomenon, whether the model agrees with the expert, through slightly different lenses.
+
+Figure 5: Proxy metric selection frequency (normalized) for univariate (left) and 3-sparse proxy (right). Darker cells are chosen more often. In both cases, a small cluster of proxy metrics accounts for almost all selections. The bulk of the 80 proxy metrics are unused.
+
+Figure 6: Likelihood-based baselines against a learned proxy. Left: the three loss-based baselines (FineWeb cross-entropy loss, uniform expert-trajectory cross-entropy loss, and rBridge) plotted against MMLU-Pro accuracy across 18 language models. Low loss is a weak and non-monotonic indicator of downstream ranking across model families and post-training recipes. Right: the learned RankSVM (linear) proxy, evaluated on MMLU-Pro in a fold where MMLU-Pro was held out, produces a nearly monotonic relationship with downstream accuracy. The same proxy was not exposed to MMLU-Pro during fitting.
+
+For the 3-sparse proxy (Figure 5, right), the pattern shifts. The two most frequently selected cells are entropy-weighted entropy (0.160.16) and frequency-weighted top-5 accuracy (0.140.14). Entropy-weighted entropy upweights positions where the candidate model is uncertain and asks how diffuse its distribution is at those positions. A model that is uncertain at the right places, the critical reasoning steps, and concentrated elsewhere, is one that has learned the structure of the task without necessarily being able to solve it. Frequency-weighted top-5 accuracy, by contrast, measures agreement with the expert on common tokens. These two signals are complementary: the first captures behavior at hard, high-entropy positions, while the second captures baseline competence on the easy positions. The oracle 3-sparse proxy (Table 6) confirms this complementarity by including both an uncertainty-aware component (expert-disagreement-weighted entropy, coefficient +1+1) and a negative coefficient on frequency-weighted top-5 accuracy (−1-1), which penalizes models whose agreement with the expert concentrates on frequent tokens where all models perform well.
+
+Figure 7: Performance of the linear RankSVM proxy as we vary the number of held-out tasks and the fraction of models used for selection. Each cell reports the mean Spearman ρ\rho on held-out tasks.
+
+Oracle upper bounds.
+
+Table 5 reports the Spearman ρ\rho when the proxy is selected using downstream scores from all six benchmarks and the full model population. Because the proxy is fit and evaluated on the same data, these numbers upper-bound the cross-validated results in Table 2. The univariate oracle reaches ρ=0.62\rho=0.62, with substantial variation across tasks (HMMT at 0.430.43, SuperGPQA at 0.810.81). The 3-sparse oracle reaches ρ=0.88\rho=0.88 with per-task correlations between 0.780.78 and 0.970.97, indicating that three complementary proxy metrics contain nearly all the ranking information present in the 80-dimensional library. The gap between the oracle (0.880.88) and the cross-validated 3-sparse result (0.780.78) reflects the difficulty of selecting the right triplet without access to the target task, and suggests that better proxy selection procedures could close part of this gap.
+
+Table 6 lists the specific proxy metrics selected under oracle access. The univariate oracle selects inverse-frequency-weighted top-1 accuracy, the same metric that dominates the cross-validated heatmap, providing evidence that the cross-validated selection procedure converges to a genuinely informative signal rather than overfitting to the held-in tasks. The 3-sparse oracle selects three metrics from three distinct regimes of model–expert alignment: expert-disagreement-weighted entropy (an uncertainty signal at positions where the model disagrees with the expert), inverse-entropy-weighted margin (a confidence signal at positions where the model is peaked), and frequency-weighted top-5 accuracy with a negative sign (a correction that discounts agreement on easy tokens). This combination is consistent with the view that ranking heterogeneous models requires measuring not just how often a model agrees with the expert, but how its uncertainty and confidence are distributed across token positions of varying difficulty.
+
+Loss-based baselines fail across model families.
+
+Figure 6 contrasts the loss-based baselines with the learned proxy on MMLU-Pro. The left panel plots three loss-based signals, FineWeb cross-entropy (ρ=−0.52\rho=-0.52), uniform expert-trajectory cross-entropy (ρ=−0.27\rho=-0.27), and rBridge (ρ=−0.33\rho=-0.33), against MMLU-Pro accuracy. None of these produces a coherent ranking. Models with very different downstream scores overlap at similar loss values, and the overall relationship is weak and non-monotonic. The right panel shows the linear RankSVM proxy evaluated on a fold where MMLU-Pro was held out. Despite never seeing MMLU-Pro scores during fitting, the proxy produces a nearly monotonic relationship with downstream accuracy (Spearman ρ=0.91\rho=0.91), and this relationship holds across all six base families and seven post-training recipes. The contrast illustrates the central claim of §4: a scalar summary of fit to generic text is a poor predictor of relative downstream performance across a heterogeneous model population, but a small number of task-conditioned token-level statistics can recover the ranking reliably.
+
+Figure 8: Performance of the 3-sparse proxy as we vary the number of held-out tasks and the fraction of models used for selection. Each cell reports the mean Spearman ρ\rho on held-out tasks.
+
+Figure 9: Ranking LLMs with the 33-sparse proxy. Downstream accuracy vs. proxy score for each of the six benchmarks on a randomly sampled held-out fold. Same format as Figure 1 (left) but using the 33-sparse proxy instead of the linear RankSVM.
+
+Robustness to held-out tasks and model fraction.
+
+Figures 7 and 8 show how the linear RankSVM and 3-sparse proxies degrade as we increase the number of held-out tasks (rows) and decrease the fraction of models available for selection (columns). Performance degrades gracefully in both dimensions. For the linear RankSVM, holding out K=2K=2 tasks with 60%60\% of models yields ρ=0.81\rho=0.81, and even holding out K=3K=3 tasks with 50%50\% of models still achieves ρ=0.74\rho=0.74. Variance decreases steadily with more models, from ±0.10\pm 0.10 at 20%20\% to ±0.01\pm 0.01 at 90%90\%. The 3-sparse proxy shows a similar pattern. The one regime where performance collapses is K=5K=5 held-out tasks (i.e., selecting from a single held-in task), which drops to ρ≈0.36\rho\approx 0.36–0.700.70 depending on model fraction. This is expected: with only one task for selection, the procedure cannot distinguish proxy metrics that generalize from those that happen to work on that particular task.
+
+Visual comparison of proxy models.
+
+Figure 9 plots downstream accuracy against the 3-sparse proxy score across all six benchmarks in a randomly sampled held-out fold, providing a counterpart to Figure 1 (left). The 3-sparse proxy produces monotonic trends on all six tasks, with somewhat tighter scatter than the linear RankSVM on GPQA and MMLU-Pro but slightly more variance on HMMT. This is consistent with the quantitative comparison in Table 2, where the two models achieve similar mean ρ\rho (0.780.78 vs. 0.810.81) but differ on individual tasks.
+
+Figure 10: Pretraining extrapolation on AIME and SuperGPQA. Same protocol as Figure 3 (left) for the two benchmarks not shown in the main figure. The power-law fits from the training window (filled markers) extrapolate to the held-out checkpoint (star) on both tasks.
+
+Figure 11: Post-training extrapolation on AIME. Same protocol as Figure 3 (right). The proxy metric evolves monotonically with post-training step and the power-law fit extrapolates to the held-out checkpoint.
+
+Figure 12: Proxy metric vs. downstream accuracy at post-training checkpoints. The best selected univariate proxy is plotted against downstream accuracy on USACO (left) and HMMT (right) across post-training checkpoints of OLMo-3-7B-Think. The strong monotonic relationship confirms that the extrapolated proxy tracks the ranking of interest.
+
+Figure 13: Direct sigmoid extrapolation of HellaSwag accuracy. Accuracy is fit as a sigmoid of log10⁡(steps)\log_{10}(\text{steps}) following Owen (2024). Circles are the training window (up to 8080K steps), the star is the held-out checkpoint at 1.41.4M steps. The fit overshoots the held-out accuracy (RMSE =0.11=0.11).
+
+Figure 14: Extrapolating Winogrande accuracy along the pretraining trajectory of OLMo-3-7B. Circles are the training window (up to 8080K steps), the star is the held-out checkpoint at 1.41.4M steps (∼18×{\sim}18\times the training compute). Left: accuracy vs. log10⁡(steps)\log_{10}(\text{steps}), fit with a sigmoid (RMSE =0.02=0.02). Centre: accuracy vs. CE loss on FineWeb, fit with an exponential (RMSE =0.08=0.08). Right: accuracy vs. the best univariate proxy, fit with a power law (RMSE =0.01=0.01).
+
+Figure 15: Extrapolating ARC Challenge accuracy along the pretraining trajectory of OLMo-3-7B. Circles are the training window (up to 8080K steps), the star is the held-out checkpoint at 1.41.4M steps (∼18×{\sim}18\times the training compute). Left: accuracy vs. log10⁡(steps)\log_{10}(\text{steps}), fit with a sigmoid (RMSE =0.07=0.07). Centre: accuracy vs. CE loss on FineWeb, fit with an exponential (RMSE =0.13=0.13). Right: accuracy vs. the best univariate proxy, fit with a power law (RMSE =0.02=0.02).
+
+Table 7: Extrapolation RMSE for predicting downstream accuracy at 1.41.4M steps from checkpoints up to 8080K steps (∼18×{\sim}18\times compute extrapolation). Three predictors are compared: the best univariate proxy (selected by inner split), an exponential fit of accuracy against FineWeb validation CE loss (Gadre et al., 2025), and a direct sigmoid fit of accuracy against log10⁡(steps)\log_{10}(\text{steps}) (Owen, 2024). Bold marks the lowest RMSE per task.
+
+Task
+Best Proxy
+Proxy
+CE Loss
+Compute
+
+HellaSwag
+uniform / top_5_acc
+0.003
+0.094
+0.105
+
+BoolQ
+entropy / top_5_acc
+0.037
+0.111
+0.034
+
+SocialIQA
+inverse_freq / top_3_acc
+0.016
+0.011
+0.025
+
+Winogrande
+inverse_freq / top_2_acc
+0.010
+0.078
+0.018
+
+ARC Challenge
+expert_disagreement / top_3_acc
+0.022
+0.131
+0.071
+
+ARC Easy
+probability / top_3_acc
+0.049
+0.001
+0.036
+
+CommonsenseQA
+inverse_freq / top_1_acc
+0.004
+0.023
+0.129
+
+MMLU
+freq / top_2_acc
+0.001
+0.036
+0.058
+
+OpenBookQA
+entropy / top_1_acc
+0.069
+0.086
+0.000
+
+PIQA
+probability / reciprocal_rank
+0.029
+0.025
+0.068
+
+Mean
+—
+0.024
+0.059
+0.055
+
+B.2 Training-time Forecasting
+
+This section provides some additional results for the training-time forecasting experiments of §6.
+
+Pretraining extrapolation for AIME and SuperGPQA.
+
+Figure 10 extends the pretraining extrapolation of Figure 3 (left) to the two benchmarks not shown in the main figure: AIME and SuperGPQA. On AIME the selected proxy follows a clean power law with NMAE =0.007=0.007 and train-window R2=0.93R^{2}=0.93, and the extrapolated value lands almost exactly on the held-out checkpoint. SuperGPQA is similarly well-behaved (NMAE =0.035=0.035, R2=0.97R^{2}=0.97), with a slightly larger extrapolation gap. Together with the four benchmarks in the main figure (mean NMAE =0.034=0.034), these results confirm that the power-law regularity of the proxy is not confined to a subset of tasks: across all six reasoning benchmarks the mean pretraining NMAE is 0.0300.030.
+
+Post-training extrapolation for AIME.
+
+Figure 11 shows the post-training extrapolation on AIME, complementing the set of results in Figure 3 (right). This is the noisiest setting we observe: the training-window points exhibit visible scatter around the fitted power law (R2=0.88R^{2}=0.88), and the NMAE is 0.1100.110, roughly three times larger than the post-training average on the other four benchmarks. We attribute this to the difficulty and noisiness of the task itself. AIME consists of only 3030 problems, all of which are competition-math level difficulty.
+
+Proxy-accuracy correspondence at post-training checkpoints.
+
+The extrapolation experiments predict the proxy metric at a future checkpoint. For this prediction to be useful, the proxy must actually track the downstream quantity of interest. Figure 12 provides this sanity check by plotting the selected univariate proxy against downstream accuracy across post-training checkpoints of OLMo-3-7B-Think on USACO and HMMT. On USACO the relationship is strongly monotonic (Spearman ρ=0.91\rho=0.91). On HMMT the trend is noisier (ρ=0.83\rho=0.83) with wider confidence intervals in general, reflecting the smaller size of the test set and the high difficulty of competition mathematics. Both correlations are well above what would be needed for the extrapolated proxy to serve as a reliable early indicator of downstream ranking, and the mean across all five post-training benchmarks (ρ=0.84\rho=0.84, as reported in §6.1) confirms that this correspondence holds across the other benchmarks.
+
+Proxy metrics selected for per-task downstream accuracy extrapolation.
+
+Table 7 expands Table 3 by reporting the identity of the best proxy selected by the inner-split procedure for each of the ten OLMES benchmarks. Two patterns stand out. First, the selected proxies are overwhelmingly top-kk accuracy variants: nine of the ten tasks select a top-kk accuracy metric under some weighting scheme, with kk ranging from 11 to 55. The one exception is PIQA, which selects probability-weighted reciprocal rank. This convergence on top-kk agreement is consistent with the cross-family heatmap in Figure 5, where top-kk accuracy under various weightings dominates the selected features, and suggests that how often a model places the expert’s token in its top predictions is a broadly informative signal across diverse evaluation settings. Second, the weighting schemes are heterogeneous: inverse-frequency weighting appears on three tasks (Winogrande, CommonsenseQA, SocialIQA), frequency weighting on one (MMLU), entropy weighting on one (BoolQ), and other schemes on the remainder. No single weighting dominates, which is why the full library of eighty proxy metrics is necessary for broad coverage.
+
+Baseline comparisons for per-task downstream accuracy extrapolation.
+
+Figure 13 shows the direct sigmoid baseline of Owen (2024) on HellaSwag. Within the training window (up to 8080K steps) the sigmoid fits the data well, but at the held-out checkpoint (1.41.4M steps) it overshoots the true accuracy substantially (RMSE =0.11=0.11). Figures 14 and 15 provide side-by-side comparisons of all three predictors on Winogrande and ARC Challenge. On Winogrande the sigmoid fit undershoots slightly (RMSE =0.02=0.02), the CE loss exponential overshoots markedly (RMSE =0.08=0.08), and the proxy power law tracks the target closely (RMSE =0.01=0.01). ARC Challenge exhibits the same pattern more dramatically: the CE loss exponential diverges (RMSE =0.13=0.13), the sigmoid is closer but still off (RMSE =0.07=0.07), while the proxy fit remains tight (RMSE =0.02=0.02).
+
+Appendix C Extended Related Work
+
+In this section, we mention other related works.
+
+Compute-based scaling laws for pretraining loss.
+
+Classical scaling laws connect training compute, parameters, and tokens to a single pretraining cross-entropy loss under controlled architectures (Kaplan et al., 2020, Hoffmann et al., 2022). These laws are extraordinarily powerful as planning tools when the quantity of interest is loss itself, and the functional form, a power law with additive terms in NN and DD, is the starting point for virtually every downstream forecasting pipeline that follows, including ours when we extrapolate the proxy metric along a training trajectory in Section 6. They are silent, however, on the quantity practitioners actually care about, which is the score of the trained model on a specific downstream task. Follow-up work extends these laws to over-trained regimes (Gadre et al., 2025), data-constrained regimes (Muennighoff et al., 2023), inference-aware compute budgets (Sardana et al., 2024), and has sharpened their fitting protocols (Choshen et al., 2025, Besiroglu et al., 2024, Porian et al., 2024). The proxy metrics we study complement this line by producing a dense, task-specific, and well-behaved scalar that is defined at every training step and obeys its own smooth law, even in regimes where pretraining loss has long since saturated its informativeness about task capability.
+
+Forecasting downstream task performance.
+
+A growing line of work converts the pretraining loss into a forecast of downstream accuracy. Gadre et al. (2025) propose the exponential map y=ϵ−k⋅exp⁡(−γ​x)y=\epsilon-k\cdot\exp(-\gamma x) from validation perplexity to average downstream top-1 error across many tasks. Bhagia et al. (2025) decompose the problem into two stages, (N,D)→(N,D)\to task-specific loss on the correct answer →\to ranked-classification accuracy, using compute-efficient ladders at roughly 1%1\% of target compute. Chen et al. (2025) extend the two-stage approach to domain-mixed pretraining with FLP and FLP-M. Ruan et al. (2024) take a different route with observational scaling laws, fitting a low-dimensional latent capability axis over roughly one hundred public models via PCA on benchmark scores, and showing that agentic and reasoning behaviors become predictable in this latent space. Owen (2024) fits sigmoidal forms from scaling-estimated loss to BIG-Bench and MMLU across eleven families, and Polo et al. (2026) show that benchmark performance is well explained by a handful of latent skills that transfer across families. Krajewski et al. (2026) push the single-recipe direct law further by showing that a two-parameter law on training compute can fit downstream accuracy directly when the task is above chance.
+
+The unreliability of downstream scaling laws under realistic constraints.
+
+Several recent papers document concrete failure modes of the scaling-law-to-downstream pipeline. Lourie et al. (2025) find that only about 39%39\% of the tasks studied by Gadre et al. (2025) exhibit predictably linear scaling of downstream accuracy with compute, and Schaeffer et al. (2025) argue that predicting downstream capabilities of frontier models from scale has remained elusive because argmax-based accuracy degrades the cross-entropy-to-score relationship. Accurate prediction requires modeling probability mass on both correct and incorrect completions. This observation is a direct motivation for the margin and wrong-confidence features in our library, which measure exactly the two sides of this error surface. Isik et al. (2025) provide a complementary warning. On machine translation, pretraining cross-entropy can continue to fall while BLEU or COMET degrade, so a scalar loss is not even a monotone predictor of the downstream metric. Liu et al. (2023) show that models with identical pretraining loss can differ substantially downstream, a direct counterexample to the simplest loss-as-rank hypothesis, and Tay et al. (2023) show that the upstream-downstream ordering can invert across architectures.
+
+Emergence and the role of continuous metrics.
+
+Wei et al. (2022a) coined the term emergent abilities for capabilities that appear absent in smaller models and abruptly present at larger scales, a framing that was interpreted by many as evidence against forecastability. Schaeffer et al. (2023) push back by showing that apparent emergence largely evaporates under continuous and smooth metrics such as log-likelihood, Brier score, or edit distance, with abrupt jumps appearing only when the evaluation collapses the predictive distribution to a discrete score. Du et al. (2024) strengthen this picture from the opposite direction by arguing that downstream abilities align more cleanly with pretraining loss than with parameter count, and that emergence often reflects a loss threshold. Hu et al. (2024) develop PassUntil, a continuous evaluation with effectively infinite resolution that makes per-instance task-solve probability predictable from small-scale models, and Snell et al. (2024) fit emergence laws by finetuning smaller models to shift the emergence point.
+
+Loss-to-loss and cross-distribution prediction.
+
+Brandfonbrener et al. (2025) introduce loss-to-loss prediction, fitting shifted power laws that map training loss on one dataset to training or test loss on another and extrapolating up to roughly twenty times the training compute. Mayilvahanan et al. (2025) extend this to thousands of checkpoints, showing that the loss-to-loss trend is robust across architectures and tokenizers. Huang et al. (2024) provide cross-family evidence in the same spirit, reporting a Pearson correlation of approximately −0.95-0.95 between bits-per-character and downstream scores across thirty-one LLMs and twelve benchmarks. Magnusson et al. (2024) propose Paloma as a tokenizer-invariant bits-per-byte benchmark over 546 domains, and Xia et al. (2023) show that across the OPT family perplexity predicts in-context learning on seventy-four BIG-Bench tasks better than model size or compute.
+
+Token-level likelihood signals and fine-grained weighting.
+
+Several papers have recognized that not every token position carries the same signal. Gonen et al. (2023) show that prompt perplexity is a label-free predictor of task performance, Ankner et al. (2025) use small-reference-model perplexity to prune pretraining data and improve downstream accuracy at 3B scale, and Thrush et al. (2025) select pretraining documents whose per-document perplexity correlates most strongly with downstream benchmarks. Closest in spirit to our weighting schemes, Fang et al. (2025) introduce LongPPL, which weights perplexity only on key tokens identified by a reference model and achieves a −0.96-0.96 correlation with long-context benchmarks where uniform perplexity shows almost none. Sorscher et al. (2022) use the teacher’s margin (top minus second-top logit) as a per-example difficulty signal for data pruning, anticipating our use of margin as a token-level feature.
+
+Small-scale proxies for pretraining decisions.
+
+Another line of works asks whether small models can be used to decide between candidate pretraining datasets or recipes before committing target-scale compute. Wortsman et al. (2024) formalize this as small-scale proxies for large-scale transformer behavior, and μ\muP and μ\muTransfer (Yang et al., 2021) provide the parameterization that makes such extrapolation work for hyperparameters. Xie et al. (2023) introduce DoReMi, which trains a 280M proxy with Group DRO on excess NLL and transfers domain weights to 8B. Liu et al. (2025) introduce RegMix, which fits a regression over 512 1M-parameter proxies to select optimal mixtures at 1B and 7B with roughly 2%2\% of full compute. Magnusson et al. (2025) construct DataDecide, a large controlled testbed of twenty-five pretraining corpora and fourteen proxy scales, and show that continuous likelihood-style metrics make MMLU, ARC, HellaSwag, MBPP, and HumanEval over 80%80\% predictable at 0.01%0.01\% of target compute. Koh et al. (2026) propose rBridge, which aligns the small-proxy NLL with the target task by weighting by a frontier-model reasoning trace.
+
+Reasoning traces as supervision and as signal.
+
+Reasoning traces have been used most extensively as a training signal. Chain-of-thought prompting (Wei et al., 2022b) and self-consistency (Wang et al., 2023) exploit reasoning trajectories at inference, and STaR (Zelikman et al., 2022) and Quiet-STaR (Zelikman et al., 2024) bootstrap models from generated rationales. Process reward models make the token-level view explicit. (Uesato et al., 2022) compare process and outcome supervision, Lightman et al. (2024) release PRM800K and show that process supervision dominates outcome supervision, and Wang et al. (2024a) and (Luo et al., 2024) develop automatic step-level process rewards from Monte Carlo rollouts. Two recent methods are particularly close in spirit to ours at the scoring step. Hao et al. (2023) use per-step LM token likelihood together with self-evaluation as an MCTS reward, and Cui et al. (2025) and Yuan et al. (2025) derive implicit token-level process rewards from log-likelihood ratios of outcome-supervised models. All of these works treat trajectories as signals for training or search. Our paper uses trajectories as an evaluation substrate instead.
+
+  
+    Experimental support, please
+    view the build logs
+    for errors. Generated by
+    
+      
+        L
+        A
+        T
+        E
+      
+      xml
+      
+    .
+  
+
+  
+    Instructions for reporting errors
+
+    We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+      support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+      methods listed below:
+
+    
+      Click the "Report Issue" (
+            
+          ) button, located in the page header.
+
+    
+    Tip: You can select the relevant text first, to include it in your report.
+
+    Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+      may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+      should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+      all.
+
+    Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+
+  
+
+  
+    
+      
+        We gratefully acknowledge support from
+        our major funders,
+        member institutions, ,
+        and all contributors.
+      
+
+      
+        About
+        ·
+        Help
+        ·
+        Contact
+        ·
+        Subscribe
+        ·
+        Copyright
+        ·
+        Privacy
+        ·
+        Accessibility
+        ·
+        Operational Status (opens in new tab)
+      
+    
+
+    
+      Major funding support from

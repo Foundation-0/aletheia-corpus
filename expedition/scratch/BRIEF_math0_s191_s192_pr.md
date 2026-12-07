@@ -1,0 +1,22 @@
+# Worker Brief: `shipper-math0-s191-s192` — Promote Certified (`0H/0M`) Exact Pure-$\mathbb{Q}$ Oracles & `24` Pure-`Init` Lean 4.36.0 Theorems (`Track S191` + `Track S192`) to `Foundation-0/math0` (`SOP-14`)
+
+## Mission & Strict Resource Constraints
+- **CPU-ONLY GITHUB PR PROMOTION (`SOP-14`).** NEVER touch GPU, PyTorch, HF models, `epistemic_rag.sqlite`, `track-s191*` (read-only copy ONLY of `s191_pure_q_oracles.py` & `LuminaBenchPureInitCompanion.lean` — do NOT modify `track-s191*`!), `track-s192*` (read-only copy ONLY of `s192_exact_oracles.py`, `cs09_small_index_detector.py`, `s192_safe_io.py`, `S192ExactCompanion.lean` — do NOT modify `track-s192*`!), `track-s193*`, or `track-s194*`.
+- **NO CLAUDE.** Zero `unix_home_path` leaks (`$HOME`/relative paths only). **ZERO internal expedition/swarm IDs** (`Track S191`/`S192`, `EXP-Q*`, `KG-*`, `SOP-*`, `CS-*`, `AUDIT-*`, `#48xx`) in public repo files, commit messages, or PR descriptions!
+- **GitHub Safety:** Verify `gh repo view Foundation-0/math0 --json isPrivate --jq .isPrivate 2>/dev/null` == `false` AND check `gh api repos/Foundation-0/math0/code-scanning/default-setup --jq .state 2>/dev/null` BEFORE touching any workflows (do NOT add duplicate `codeql.yml` if already `"configured"`). Use `git commit -s`, open a normal PR (NEVER `--draft`/`--admin`/`--force`).
+
+## Scope to Promote into `Foundation-0/math0`
+All promoted modules ALREADY passed non-Claude external audits at **`0H / 0M`** (`AUDIT-S191-LUMINABENCH-R5.md` + `AUDIT-S192-P231-MATH-R3.md`):
+1. Inspect `$HOME/Projects/math0` (or clone/sync `Foundation-0/math0` cleanly into a fresh branch `feat/exact-finite-witnesses-ultrametric-spectral`, checking existing directory layout, CI workflows, README, and recent merged PRs like `#51` so we match repo conventions 100%!).
+2. Add the verified pure-$\mathbb{Q}$ exact oracle modules & unit tests (clean public module naming, zero internal IDs, zero `unix_home_path`, zero bare `assert` on trust paths, `O_NOFOLLOW` + `fstat` on file reads, zero cross-file `AST_DUP_DEF`):
+   - **Spectral & Combinatorial Exact Witnesses (from `s191_pure_q_oracles.py` + `LuminaBenchPureInitCompanion.lean`):** `97`-v `(27,19,15,36)` & `98`-v `(33,16,16,33)` minimal $P_4$-blowups + unrestricted $n \le 102$ exact proof (`(34,17,17,34)` unique integer $\lambda_2 \ge 17$), `n=37` Fourier minor $M_{35} \equiv 5 \pmod{37} \implies 1110 \pmod{1369}$, `p=3` Sun exact identity, Apéry/Pisano/trinomial exact oracles, AND the `12/12` pure-`Init` Lean 4 companion theorems (`11` zero-axiom + `1` `[propext]`, `0` warnings on `Lean 4.36.0`)!
+   - **Ultrametric, $2$-adic, & Asymptotic Tensor-Rank Exact Witnesses (from `s192_exact_oracles.py` + `cs09_small_index_detector.py` + `S192ExactCompanion.lean`):** $p$-adic ultrametric / Monna $2^7=128$ / Kozyrev-Haar / $\mathbb{Q}(i)$ exact witnesses, triple Dyck $2$-adic valuation oracles + small-index mirage detector (`[2..18]->19`, Karatsuba regimes, `AG(4,2)` 7-spread), `oaM` $\underline{R}(T_n) \ge n^{9/4}$ + `CAT(0)` tripod vs `CAT(+1)` $S^3$ + `A_16` (`2,048`, `d_min=4`) exact checks, AND the `12/12` pure-`Init` zero-`Classical.choice` Lean 4 companion theorems (`0` warnings on `Lean 4.36.0`)!
+   - Note: Do **NOT** promote `spec_proof_referee.py` or `lean_public_coverage_auditor.py` here (those belong in `Foundation-0/aletheia` after their final closure audits pass `0H/0M`!).
+3. Verify ALL local gates BEFORE pushing:
+   - `3x -I` parity (`-I -B`, `-I -O -B`, `-I -B -W error`) on ALL new + existing `math0` tests!
+   - Compile BOTH `.lean` companion files live with `Lean 4.36.0` (`24/24` theorems, `0` warnings, `0` `sorryAx` / `Lean.ofReduceBool`)!
+   - Run `PYTHONPATH="$HOME/Projects/expedition/publish/aletheia-s168-velocity-engine" python3 -B -m aletheia audit-check <PR_SUBDIR_OR_FILES> --safety-scan --include-host-hygiene` -> `PASS (0 leaks, 0 internal IDs, PYCACHE=0)`.
+4. Push branch, open PR on `Foundation-0/math0`, wait for GitHub Actions CI + CodeQL to go **GREEN**, and post a clean `SOP-15` Breakthrough Tracker update on `Foundation-0/math0`'s open tracker issue (`isPrivate == false`, `0` internal IDs)!
+
+## Mandatory Completion Handoff (`SOP-17`)
+- Post `<= 12`-line `[done]` receipt to `@coordinator` via `post_message` (PR URL + head SHA, CI/CodeQL run IDs & GREEN status, `3x -I` + `24/24` `Lean 4.36.0` + `audit-check` PASS, tracker issue comment URL) AND call `swarm_wait` in the **same final turn**!

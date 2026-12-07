@@ -1,0 +1,34 @@
+# Promotion Receipt: `Foundation-0/incentre-lattices` PR `#113` (`studies/silver_polytope/`)
+
+- **Repo & Visibility:** `Foundation-0/incentre-lattices` (`isPrivate: false`, CodeQL default setup: `not-configured`, `0` GPU)
+- **Branch & Commit:** `feat/silver-polytope-pure-init-lean` @ `e18db9dc6d9f52e5ef909ff4a7d132c79e08d3aa` (merge-tree vs `origin/main` `9701e93a83e7f806b07b7370298e249c8ed8343c`: `d652a7340f31c4f06c8c719baf641482661e466f`; `18` add-only files, `+6766/-0`, `0` changes to `results/`, `certificates/`, `commitment/`, `Makefile`, `.github/`)
+- **PR & Tracker Links:**
+  - PR `#113`: https://github.com/Foundation-0/incentre-lattices/pull/113 (CI `make verify` Python `3.11/3.12/3.13` pending)
+  - Issue `#103` update: https://github.com/Foundation-0/incentre-lattices/issues/103#issuecomment-7393577231
+- **Lean `4.36.0` (Pure-`Init`, Apache-2.0, `0` Mathlib):**
+  - Cold `lake build -R` (`14/14` jobs `RC=0`), `lake env lean -DwarningAsError=true` (`7/7` `.lean` files `RC=0`), `lake env leanchecker --fresh SilverPolytope` (`RC=0`), `lake env lean VerifyAxioms.lean` (`290/290` decls / `212` theorems, `0` `Classical.choice`/`sorryAx`/`ofReduceBool`/`trustCompiler`, `0` `dsimp`/`simp`).
+- **Python & Repo Checks (`3x -I -B`, `-I -O -B`, `-I -B -W error`):**
+  - `tests/test_silver_polytope.py`: `8/8 OK` (`0` skipped, `0` bare `assert`s) across all `3` isolated modes.
+  - `src/exact_qsqrt2_oracle.py` -> `results/oracle_results.json` (`ba2aed60bce84e32ae2a38bcfad1ad4651eec14b8d503edc91e0f59cf95e7eff`) and `src/silver_rvq_bench.py` -> `results/rvq_bench_results.json` (`a289c28327cf8f067a5a5f2a027914240ee5f33ecc4cdf0367d3de229077fc05`): bit-identical across all `3` modes.
+  - `aletheia mutate`: `exact_qsqrt2_oracle.py` & `silver_rvq_bench.py` `PASS` (default & explicit `--guards`, `null_mutant="passed"`).
+  - `make verify-fast` & `make check-hashes`: PASS (`14` + `15` checksums OK).
+  - `aletheia audit-check studies/silver_polytope --safety-scan --lean-audit --allow-project-import SilverPolytope --include-host-hygiene --strict-ancestors`: **PASS (`0` findings)** (`18` files, `PYCACHE=0`, `0` `.lake`, `0` secrets, `0` host paths, `0` leaks).
+- **Promoted Artifact SHA-256 (`18` Files):**
+  - `README.md`: `a0cb015a82e3ff35adf777a418d655837b1088ea57dd62d4bcf78956959c5cd7`
+  - `src/__init__.py`: `f49186178a1d586dd628dc542b7063e01af2b9de7133578b3617b0cca9c4d34c`
+  - `src/exact_qsqrt2_oracle.py`: `21ee4ab757a8716db998992e29b525b7c0197078018dc24863861fde16f9d24f`
+  - `src/silver_rvq_bench.py`: `bfa5747673fe9214b033866ea3dc6fdd330e9a8c8b75358be21d56e8dc1e3819`
+  - `tests/test_silver_polytope.py`: `3468c9e3667523e2cc9dcceae7d5b997edbf9dbf0fa223c09ad9556b87a463ec`
+  - `results/oracle_results.json`: `ba2aed60bce84e32ae2a38bcfad1ad4651eec14b8d503edc91e0f59cf95e7eff`
+  - `results/rvq_bench_results.json`: `a289c28327cf8f067a5a5f2a027914240ee5f33ecc4cdf0367d3de229077fc05`
+  - `lean/LICENSE`: `c5c847d251272aa396663f7eada64b10f2919920d76945158ffdcbccc16c7f1d`
+  - `lean/SilverPolytope.lean`: `da0439cb8f37e1da1bcbdc16bcf93474a5c4c5c6d6184ce390624d66ad19acec`
+  - `lean/VerifyAxioms.lean`: `4bf7fce41443735dc76c08bf26d589e81313033fec741e609790033ff4979054`
+  - `lean/SilverPolytope/FieldQ.lean`: `26bc2ba7bb9ba610736e6fd6381ac0821fbf37071996b612e17fa6b318d5ed6b`
+  - `lean/SilverPolytope/OrderedFieldQ2.lean`: `9764dc8db8f4ae3560ba6fdb468c525fbc18e2ceb4811c9aa18ff97b3c56f384`
+  - `lean/SilverPolytope/SilverFarkasPolytope.lean`: `6585437fb7cca3043f3e1213359dbe733b5e036930c993291903fb716ce98d6d`
+  - `lean/SilverPolytope/PellSimplexHierarchy.lean`: `955cd84a3c736fe2c4ac110b2612cfc5f3ebe738fba51acec98a2b33edc1b7f2`
+  - `lean/SilverPolytope/CrossPolytopeElasticSOS.lean`: `90e7982b691178f1eaf84bc418f89366818c2fac7046fa7a6132de11ebaa2c40`
+  - `lean/lakefile.toml`: `986d666d72f7379463593162130e1f3c68f7e72f7deaf779122031e70c12a286`
+  - `lean/lake-manifest.json`: `e825328ffcfa3758df6cb6d8c72093eb229c14b0ce29cfb2158f2a7e695fa85f`
+  - `lean/lean-toolchain`: `582a63f8f9c5128067b688778c1051cf1464c3ca9d57b9325025c051c29b774a`

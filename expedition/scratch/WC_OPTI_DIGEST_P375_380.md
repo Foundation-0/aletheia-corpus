@@ -1,0 +1,5 @@
+### External Portal Digest (`P375–P380` — `wc-opti`)
+- **`P375` (`colony-technology/httpc`, `MIT`):** Zero-axiom `Conjugate.lean` (`4,160 -> 2,884` quotient, `40`-bit lift, `crt12`) -> reusable quotient-equivariance template for `lean/OptiEquiv.lean` (`arrow_tok_pack.py`, `frozen_bank_v2.py`).
+- **`P376` (`Turbo4` / `ShinMegamiBoson/lookatmyquant`, `MIT`):** `4.125 bpw` `RHT-128` + SM90 Machete/Humming row-0 determinism audit (`ya1==ya2 && ya1[0]==yb[0]`, `<100 ms`) + read-only `S[128,128]` GDN tree (`path_write_mask`, `node_anc3`); `opt-*` codecs stay locked to HALO parity.
+- **`P379` (`PocketRL`, `arXiv:2611.37942v1` / `dualverse-ai/pocketrl`, `Apache-2.0`):** `ActGRA` (`45.5%` vs `7.3%`) + 4-bit stochastic `RoundingRemainder` (`2.5 B/w`) + zero-copy `vLLM` aliasing (`-84%` 7B RLVR mem `113->18 GiB`) -> stacks with `P3` `grpo_tree_plan.py` (`2.40x` prompt tokens).
+- **Planned Repo Doc:** Full digest staged cleanly for `docs/PORTAL_AUGMENTATION_P375_380.md` once active GPU branch pushes settle.

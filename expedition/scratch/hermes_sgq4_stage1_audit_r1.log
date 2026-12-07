@@ -1,0 +1,63 @@
+# AUDIT REPORT — EXP-SGQ4-V1 Stage-1 (`EXP-SGQ4-V1` blinded, read-only)
+
+## 1. Verification summary (all claims re-derived from the snapshot)
+
+**Integrity / provenance**
+- `sha256sum -c SHA256SUMS`: **27/27 OK, RC=0** (all source, data, and artifact files match).
+- `artifacts/stage0_test_report.json` → `runner_sha256 = 709c9549…8274` = SHA256SUMS entry for `modal_sgq4_stage01.py` ✓; `verifier_sha256 = b30040ab…a14c` = `sgq4_lean_verifier.py` ✓; `r5_controls_passed_count = 30` and exactly `R5_01…R5_30` present, all `passed: true` ✓ (`artifacts/stage0_test_report.json:362`, `:364`, `:372`).
+- `artifacts/stage1_test_report.json`: 6/6 checks, `all_passed: true` ✓ (`artifacts/stage1_test_report.json:2`, `:4–33`).
+- Sustained NVML in the Stage-0 live run: `sample_count 10285`, `pwr_valid_ratio 1.0`, `telemetry_complete true` (`artifacts/stage0_live_h200_result.json:19–21`).
+
+**Budget arithmetic is internally consistent**
+- `STAGE_LIMITS["stage0_baseline"].max_budget_usd = 4.0` (`modal_sgq4_stage01.py:114`), `stage1_sft = 18.0` (`:120`), ladder `107.0` (`:87`).
+- `effective_max_b = 18.0 − max(0, 6.1222 − 4.0) = 15.8778` (`:494–498`) → matches `PREREG_AMENDMENT_002_STAGE1.json:33` and `artifacts/stage1_dry_run_plan.json` `effective_stage_cap_usd` ✓.
+- Reserve after run `15.8778 − 10.0 = 5.8778` ✓ (`modal_sgq4_stage01.py:533`).
+- Worst-case guard: `7200/3600 × $5.00 = $10.00 ≤ $10.00` passes exactly at equality (`:520–525`); `10800s` would be rejected (`> 10.0`) — timeout/budget coupling works.
+- Profile pinned in three channels with `SystemExit(2)` (`:202–254`), invoked first on every CLI path (`:5233`), plus `modal profile current` and zero-active-apps check (`:231–252`, `:282–317`).
+
+**Scientific mechanics I confirmed correct**
+- Exact two-sided McNemar `p = min(1, 2·Σ_{k≤min(n01,n10)} C(d,k)/2^d)` with `d=0 → 1.0` (`sgq4_stage1.py:115–122`).
+- Completion-only masking is correct: labels `[p_len:seq_l]` incl. EOS, `-100` on prompt/pad, then `shift_labels = labels[:,1:]` — predicts token at `p_len` from logit `p_len−1` (`modal_sgq4_stage01.py:3534–3562`).
+- Low-rank Dual-Gram identity `tr((sBA)G(sBA)ᵀ)=s²·Σ((BᵀB)⊙(AGAᵀ))/(d_out·d_in)` is algebraically exact (`:3521–3532`), and verified against the dense product to 1e-5 (`test_sgq4_stage1.py:404–421`).
+- LoRA scale consistency train↔merge: `scale=(alpha/rank)·(0.5 if router_gate)` (`:3317`, `:3344`) and merge uses the same persisted `lora_meta["scale"]` (`sgq4_stage1.py:825`); merge test asserts bit-exact `W_base + scale·(B@A)` incl. router `scale=1.0` (`test_sgq4_stage1.py:508–515`).
+- Merge refuses PLE modules (`sgq4_stage1.py:767–771`), symlinks untouched shards, verifies 100% coverage `merged_tensors == len(lora_meta)` (`:854–858`).
+- PLE freeze digest is streamed BF16-safe and compared pre/post with hard failure (`modal_sgq4_stage01.py:3147–3171`, `:3755–3760`).
+- Data: sampled `test_pure_init` `normalized_statement_sha256=7250044578…` occurs **once in the whole `data/` tree** (test only) → 0 leakage on sample; 0 forbidden-token hits across `data/`; `dataset_summary.json` reports `cross_split_statement_overlap: 0`, `alpha: 0`, `family: 0`, `header: 0`, licenses only Apache-2.0/MIT, toolchain v4.36.0.
+- Adaptive filter is `1..6` inclusive, trivial `≥7` excluded, hard `0/8` carried as GT-only — matches the amendment (`sgq4_stage1.py:504–509`; `filter_adaptive_difficulty`).
+- No false-pass path: lift receipt is only computed when `not eval_truncated and len(a3_records)==len(paired)` (`sgq4_stage1.py:1826`); otherwise `PARTIAL_TRUNCATED` (`modal_sgq4_stage01.py:4561–4571`); receipt verification additionally enforces `n≥200`, `axiom_violations==0`, `kg_sgq4_3_passed` and thresholds (`:2930–2949`).
+
+## 2. Findings
+
+### P0 — blockers
+**None.** I found no defect that would corrupt the lift measurement, break the $107/$15.8778 caps, or silently fabricate a passing receipt.
+
+### P1 — high
+1. **`vLLM` PLE CPU-offload is claimed but not implemented — Phase C VRAM/OOM exposure.**
+   The audit brief and `FINDINGS.md:3` assert `EngramConfig(cpu_offload=True)`; `grep` over both modules finds **zero** occurrences of `Engram`/`engram`/`cpu_offload` wiring into any `LLM(...)` call. Phase C kwargs are only `model/dtype/tp/gpu_memory_utilization/max_model_len/enable_prefix_caching` (`sgq4_stage1.py:1711–1719`). The merged dir symlinks the **full** 105.84 GiB BF16 checkpoint (PLE shards included, by design). At `gpu_memory_utilization=0.88` (~124 GiB of 139.8 GiB) with 105.84 GiB weights, KV headroom is ~18 GiB — feasible but tight, and it does not reproduce the "65.45 GiB weights / ~52 GiB KV" Stage-0 profile that the findings document. If vLLM's Qwen4 path needs an explicit engram/offload flag (or if the image's auto-detection differs), Phase C fails **after** ~$4 of training. Not silent (fails closed), but it is an unverified, unmitigated spend-risk on the exact code path under review. `sgq4_stage1.py:1711`.
+
+### P2 — medium
+2. **Best-val checkpoint selection is silently not applied when step 0 is best.** Snapshot is taken at step 0 (`modal_sgq4_stage01.py:3627–3631`) but restore is gated on `best_val_step > 0` (`:3745`). If val loss never improves, the persisted adapter is the **final** step while the receipt reports `best_val_step: 0` / `best_val_loss` from step 0. The advertised `select_best_val_checkpoint=True` guarantee is violated; `restored_best_val_step=None` is the only clue.
+3. **`spawn` isolation (the linchpin of the 38.15 GiB reclamation claim) is not covered by any test, and the parent's CUDA context is created before the spawn.** `_remote_sgq4_h200_entrypoint` calls `torch.cuda.is_available()` / `get_device_properties(0)` (`:3879–3882`) *before* `mp.get_context("spawn")` (`sgq4_stage1.py:1635`), so "GPU CUDA context reclaimed before vLLM" is inaccurate (CPU RAM reclamation is genuine). `mp.spawn` inside a Modal container re-imports `__main__`, which is the Modal entrypoint — first-exercised-live risk with no CPU-side test.
+4. **Prereg `planned_single_run_hard_budget_usd = 10.0` is not code-enforced.** `enforce_stage_budget_guard` only bounds against stage cap `15.8778` and `timeout×5/3600 ≤ budget` (`:500–525`). A caller could pass `--hard-budget-usd 15.87 --timeout-seconds 10800` and be accepted, i.e. +58% over the audited single-run plan, while still inside the ladder cap. The audited command (10.0/7200) is compliant.
+5. **No reservation/lock against concurrent runs.** `run_dry_run_plan` reads the ledger, then the ledger is only updated in the `finally` of `execute_live_modal_stage` (`:4534`, `:4572`). Two simultaneous invocations both pass the $15.8778 check and could spend ~$20 — a TOCTOU overspend against the stage cap.
+6. **H4 clearance receipt is not bound to the code/config under audit.** `verify_h4_clearance_receipt` binds only `study_id`, `verdict`, `p0/p1`, reviewers, `prereg_json_sha256`, `dataset_summary_payload_sha256` (`:545–596`). No `modal_sgq4_stage01.py` SHA, no `PREREG_AMENDMENT_002` SHA, no `hard_budget`/`timeout`/`model_id`. A CLEAR receipt for revision A authorizes revision B.
+7. **Axiom-violation accounting diverges on resume.** Live path counts any `lean_compile_ok and not axiom_ok` (`:2053–2054`); `_validate_resumed_passk_rows` only counts `ERR_DISALLOWED_AXIOM`/`ERR_FORBIDDEN_AXIOM` (`:1713–1714`). Since `axiom_violations==0` is a hard gate on the lift receipt (`sgq4_stage1.py:2841`, `:2931`), a resumed run can under-count and still certify.
+8. **Stage-1 eval resume is never tested** despite the check name `S1_05_EVAL_CHECKPOINT_AND_EXACT_MCNEMAR` — the test calls `execute_stage1_eval_with_checkpoints` once and only records `commits=5` (`test_sgq4_stage1.py:574–616`). The resume branch (`sgq4_stage1.py:1004–1015`) is unexercised.
+
+### P3 — minor
+9. **Doc/claim drift:** `FINDINGS.md:16` cites dry-run `payload_sha256: 1d09e755b0d15159`, but the artifact is `5af6b97a…54c74` (`artifacts/stage1_dry_run_plan.json`), which the test also asserts (`test_sgq4_stage1.py:653`).
+10. **"`3x -I` bit-exact" is not evidenced for Stage-1.** `stage1_test_report.json` has no such field; S1_02 does an in-process double-build determinism check only (`:262–285`). The `-I` subprocess checks exist only in `test_sgq4_stage0.py:444,811,1104`.
+11. **`manifest["zero_test_overlap_verified"] = True` is a literal**, not a computed attestation (`sgq4_stage1.py:629`) — correct only because the preceding `require_ok` checks would have raised. Likewise the leak check silently skips any record lacking `normalized_statement_sha256`/`alpha_…` (`:401–445`).
+12. **`a0_pass1_solved` is never emitted by the Stage-0 receipt** (`modal_sgq4_stage01.py:2242–2252` only stores `a0_pass1_bp`), so `mcnemar_a3_pass1_vs_a0_pass1` is always `None` (`sgq4_stage1.py:1853`). The brief's paired Pass@1 comparison is silently absent.
+13. **G_dual uses uncentered second moments**, not centered covariance (`:3457–3458`, `:3489`), so the "Ledoit-Wolf" label is approximate (the shrinkage form `(1−s)G + s·tr(G)/d·I` itself is correct, `:3512–3513`).
+14. **`_format_qwen4_chat_prompt_ids` left-truncates** (`ids[-max_input_tokens:]`, `:1473–1474`), dropping BOS/system prefix for over-long prompts rather than rejecting. Training-only (`max_prompt_tokens=1408`), so low impact.
+15. **Mock-only coverage for the real router:** S1_03 exercises `Qwen4MoeTextTopKRouter` via a hand-written `_MockTopKRouter` (`test_sgq4_stage1.py:97–113`); the real upstream router signature/semantics remain unverified.
+16. **`steps_completed` is not gated:** a wall-clock-truncated run (`max_train_wall_s=3600`, `:3642`) still produces a certified lift receipt with no minimum-step requirement; `steps_completed`/`stopped_on_wall_budget` live only inside `train_bundle`, never cross-checked by `evaluate_kg_sgq4_3_lift`.
+
+## 3. Bottom line
+
+Hashes, budget arithmetic ($6.1222 + $15.8778 ≡ $22.00 effective, $5.8778 reserve, $107 conserved), profile pinning, the data-leak controls I could sample, the completion-only masking, the merge math, the McNemar test, and the truncation gating are all sound and verified. The blocking-class risk is **not** in the statistics; it is in the one live path nobody has run: `transformers` BF16 CPU-PLE load + `spawn`-isolated training + vLLM launch of a 105.84 GiB symlink-merged checkpoint with **no engram/CPU-offload flag actually wired in** (finding P1-1), and the un-tested `spawn` entry (P2-3). Those are spend-waste and result-invalidating risks, not falsification risks — but they are exactly the kind that should be closed before a $10 irreversible run.
+
+`VERDICT: HOLD (P0: 0 | P1: 1 | P2: 7 | P3: 8)`
+
+session_id: local-e61975c7e9b5bc01b3e88992389b5d92c2ee8d75332a08621f30faa6407869d4

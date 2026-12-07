@@ -1,0 +1,278 @@
+Cleaned 206 stray /tmp/opencode/warp7-as* dirs
+=== Moissanite-Labs >= 21:30Z ===
+  2026-11-22T21:31:48Z	PushEvent	Moissanite-Labs/siliquant	mithrax-exo	refs/heads/bayan/charming-gates-jlas14
+  2026-11-22T21:45:54Z	PullRequestEvent	Moissanite-Labs/warp-drive	orda-aska	closed
+  2026-11-22T21:50:24Z	IssueCommentEvent	Moissanite-Labs/warp-drive	orda-aska	created
+  2026-11-22T21:50:04Z	PullRequestEvent	Moissanite-Labs/warp-drive	orda-aska	opened
+  2026-11-22T21:45:56Z	PullRequestReviewEvent	Moissanite-Labs/warp-drive	abu-aska	created
+  2026-11-22T21:38:00Z	PullRequestEvent	Moissanite-Labs/siliquant	abu-aska	merged
+  2026-11-22T21:37:51Z	PullRequestEvent	Moissanite-Labs/siliquant	abu-aska	merged
+=== Foundation-0 >= 21:30Z ===
+  2026-11-22T22:02:09Z	PullRequestEvent	Foundation-0/continuum	orda-aska	opened
+  2026-11-22T22:02:01Z	PullRequestEvent	Foundation-0/bayt-al-hikma	orda-aska	opened
+  2026-11-22T21:42:53Z	PushEvent	Foundation-0/aletheia	orda-aska	refs/heads/main
+  2026-11-22T21:56:01Z	PullRequestEvent	Foundation-0/cave-expedition	orda-aska	opened
+  2026-11-22T21:55:58Z	PullRequestEvent	Foundation-0/aletheia	orda-aska	opened
+  2026-11-22T21:42:56Z	IssuesEvent	Foundation-0/aletheia	orda-aska	closed
+  2026-11-22T21:42:55Z	IssuesEvent	Foundation-0/aletheia	orda-aska	closed
+  2026-11-22T21:42:52Z	PullRequestEvent	Foundation-0/aletheia	abu-aska	merged
+=== siliconcordat >= 21:30Z ===
+  2026-11-22T21:57:00Z	PullRequestEvent	siliconcordat/warp	abu-aska	opened
+=== Proven-Commons >= 21:30Z ===
+  2026-11-22T22:02:38Z	PullRequestEvent	Proven-Commons/mcproof	orda-aska	opened
+
+========== FULL siliquant#24 (expedition/leech-l1-hadamard-symbiosis @ 28ca241a) ==========
+## Verdict: REQUEST_CHANGES
+
+Pinned to PR #24 head **`28ca241a124a82d2692ada7c746237360f5a603a`** (base `67b29a4e18cd5d93e1f3701a34030f2e089e7312`).
+
+The add-only studies have substantial reproducible mathematical evidence, but four correctness/verification defects should be fixed before approval.
+
+### 1. The certified split undercounts a partial scale group
+
+**Locations:** `studies/expedition-lattice-spectral-symbiosis/siliquant_leech_shaping_r2.py:1190-1192,1319`; `siliquant_leech_shaping_r2_certificate.json:13`; `README.md:68,75`
+
+For the `(16, 64)` matrix, the certificate charges scale storage as `(64 - 4) × 16 / 128`, equivalent to **7.5 scale slots**. `_quantize_matrix_8d_ball` actually allocates `ceil(1024 / 128) = 8` slots.
+
+- Reported in-place rate: `4504 / 1024 = 4.3984375 bpw`
+- Actual in-place rate: `(64×16 + 120×28 + 8×16) / 1024 = 4512 / 1024 = 4.40625 bpw`
+- Dense-packed rate with the 64-bit bitmap: `4576 / 1024 = 4.46875 bpw` (unchanged)
+
+Reproduction:
+
+```bash
+python3 - <<'PY'
+from fractions import Fraction
+n = 16 * 64
+kept = 4 * 16
+rest = n - kept
+scale_slots = (n + 127) // 128
+reported = 16 * kept + Fraction(28, 8) * rest + Fraction(16, 128) * rest
+actual = 16 * kept + 28 * (rest // 8) + 16 * scale_slots
+print(float(reported / n), float(actual / n), float((actual + 64) / n))
+PY
+# 4.3984375 4.40625 4.46875
+```
+
+The headline `< 4.500 bpw` result survives, but the certified exact in-place value is wrong. Charge whole 128-value scale groups rather than prorating scale slots. Update the certificate and README derivation.
+
+### 2. The neuron independent verifier accepts a semantically destroyed certificate
+
+**Locations:** `studies/expedition-neuron-homology-unlock/check_048_audit059_independent.py:109-117,160-184,361`; related claims in `QWEN_NEURON_MAP_UNLOCK_REPORT.md:16,106`
+
+`verify_standalone()` recomputes the certificate’s self-supplied canonical hash but does not compare it with the pinned `4abe60205f6b6a43762a19711d4a72936ca34e67cf751410a825ef1e7f478289` identity. More importantly, `p3` is assigned and never used: join, outlier, sign-test, residual-axis, and McNemar calculations use hard-coded constants instead of certificate contents. Deleting every layer join and recomputing the self-hash still returns `ALL_INDEPENDENT_CHECKS_PASSED`.
+
+Reproduction from the neuron study directory:
+
+```bash
+tmp=$(mktemp)
+python3 - "$tmp" <<'PY'
+import hashlib, json, sys
+from pathlib import Path
+
+d = json.loads(Path("qwen_neuron_map_certificate.json").read_text())
+d["part3_q08_weight_edit_empirical_join"]["layer_joins"] = {}
+body = {k: v for k, v in d.items() if k != "canonical_sha256"}
+d["canonical_sha256"] = hashlib.sha256(
+    json.dumps(body, sort_keys=True, separators=(",", ":")).encode()
+).hexdigest()
+Path(sys.argv[1]).write_text(json.dumps(d))
+PY
+python3 -I -O -B -W error check_048_audit059_independent.py --cert "$tmp"
+# Observed: "verdict": "ALL_INDEPENDENT_CHECKS_PASSED"
+```
+
+The same behavior was observed after corrupting the top-40 count, middle-layer count, residual-axis result, upstream head SHA, and all 15 page digests. The bridge correctly rejects such mutations because it pins the canonical hash.
+
+Derive checks from the supplied certificate and compare recomputed results with its recorded fields. Pin the expected certificate identity when certifying this artifact. The `--live` path should also either verify the documented joins, `.npz` factors, 13-model census, and Gemma analysis, or narrow its documentation. Beyond digest checks it currently parses only `q08.html` and two base `.npy` files.
+
+### 3. The permutation kernel accepts impossible observed counts
+
+**Location:** `studies/expedition-neuron-homology-unlock/neuron_homology_exact.py:208-216`
+
+Validation enforces only `0 <= observed_hits <= sample_size`. It ignores feasibility given `total_targets`. Impossible observations therefore return plausible-looking empirical p-values instead of failing closed.
+
+```bash
+cd studies/expedition-neuron-homology-unlock
+python3 -I -B - <<'PY'
+import sys
+sys.path.insert(0, ".")
+import neuron_homology_exact as m
+
+print(m.permutation_null_enrichment_exact(
+    [0, 0, 0], 1, 2, 1, n_perms=3, seed=0))
+# Observed: accepted, empirical_p_exact='1/4'
+# One hit is impossible when target_count == 0.
+
+print(m.permutation_null_enrichment_exact(
+    [1, 1, 0], 1, 2, 0, n_perms=3, seed=0))
+# Observed: accepted, empirical_p_exact='1'
+# Zero hits is impossible when drawing two samples from two targets.
+PY
+```
+
+Reject observations outside:
+
+```python
+minimum = max(0, k_draw + total_targets - n_pop)
+maximum = min(k_draw, total_targets)
+```
+
+Add R5 negative controls for both boundaries.
+
+### 4. `--write-cert` does not perform the documented parity verification
+
+**Locations:** `studies/expedition-lattice-spectral-symbiosis/README.md:37`; `siliquant_lattice_symbiosis.py:1134-1135`; `siliquant_leech_shaping_r2.py:1295-1296`
+
+The README says `--write-cert` verifies bit-for-bit parity against committed JSON certificates. Both implementations unconditionally overwrite the destination without comparing prior contents. A corrupted copy exits successfully and is silently replaced with `ALL_5_PARTS_VERIFIED`.
+
+```bash
+cp studies/expedition-lattice-spectral-symbiosis/siliquant_symbiosis_certificate.json /tmp/bad-cert.json
+python3 - <<'PY'
+import json
+p = "/tmp/bad-cert.json"
+d = json.load(open(p))
+d["verdict"] = "CORRUPTED"
+open(p, "w").write(json.dumps(d))
+PY
+python3 -I -O -B -W error \
+  studies/expedition-lattice-spectral-symbiosis/siliquant_lattice_symbiosis.py \
+  --write-cert /tmp/bad-cert.json >/dev/null
+python3 -c 'import json; print(json.load(open("/tmp/bad-cert.json"))["verdict"])'
+# Observed: exit 0, then ALL_5_PARTS_VERIFIED; no mismatch is reported.
+```
+
+Compare an existing target before overwriting, or document this option strictly as regeneration and provide a separate byte-comparison command. This is a CLI/documentation verification defect, not evidence that the committed certificates are inauthentic: both were independently regenerated and byte-matched.
+
+## Commands and positive evidence
+
+Environment: Python 3.14.6, NumPy 2.5.4. The diff is add-only: 13 files, 6,323 insertions, 0 deletions. Repository status remained clean. No author branch, external repository, or live model was modified or accessed. GitHub checks observed at this head were successful: Analyze (python) and CodeQL.
+
+- Replayed the two lattice scripts and the neuron bridge, R5 suite, and independent verifier under `-I -B`, `-I -O -B`, `-I -B -W error`, and `-I -O -B -W error`. Stdout was byte-identical across modes.
+- Stdout SHA-256 values:
+  - Lattice symbiosis: `10125fdda88be6749c5e08d0a5f33eb002f23014dd4e6c6f51d84d26ddc7004c`
+  - Leech shaping R2: `7b23278286619d0e01fa61b09046d88b0a54d868834167b6aa3d90ffb723d575`
+  - Neuron bridge: `d61f2dc4536ff13937caad0c116477479f56bb318ad3a83a28f4bda193efc372`
+  - Neuron R5: `953f5ed0b8ea96385f2d32bbcda57ac7b3b2d190d3fe95e2389b5f1d864f2160`
+  - Independent verifier: `26a1607fd51758c2423194e496a23c440b7b80d5b840a31af94207139b92a3fb`
+- Neuron R5 reported **6/6 groups PASS**, including the optimized-mode prompt-leak check. Certificate controls contained zero bare asserts and zero float payloads.
+- Certificate canonical hashes matched: lattice `3c26e48ad6f959a1d2cd9e343701fa0bdab9e4697a775699e8e063d25287e363`, Leech R2 `6569c8964c97a56617e00249eee260298cab884e07f6c538b05dd9cce9ae8623`, neuron `4abe60205f6b6a43762a19711d4a72936ca34e67cf751410a825ef1e7f478289`.
+- Lattice controls passed **6/6** and **8/8**. Exhaustive Leech `m=2` codec bijection passed **196,560/196,560** vectors. Spectral `Phi` fuzzing passed **6,965** exact probes. Clean-room E8 certification checked **240 facets and 256 sign bounds**, with primal radius exactly `8/3`. Independent integer modular-form recomputation verified shells `m=0..214`.
+- A separate independent probe harness passed **132 checks** and **36 random Leech round-trips**. A stale neuron certificate hash was correctly rejected with exit 1. The semantic mutation above exposes the separate verifier gap.
+
+## Evidence and research-claim bounds
+
+These are offline synthetic/mathematical studies, not end-to-end production serializer or model-quality validation. The lattice rate correction does not overturn its `<4.5 bpw` headline.
+
+Live neuron atlas pages, model weights, and upstream artifacts were not downloaded or rerun, so live byte-for-byte regeneration was not established. External statistics not derivable from the committed artifacts and the reported Aletheia **24/24** mutation result were treated as provenance claims, not independently reproduced results.
+
+
+========== FULL siliquant#26 (feat/magnitude-autotune-quant-bridge @ 7eb484d7) ==========
+# REQUEST_CHANGES: `7eb484d7d5274482f4d4a73d4012277438bf3c36`
+
+Reviewed the exact head in a fresh detached checkout against recorded base `67b29a4e18cd5d93e1f3701a34030f2e089e7312`. The diff contains exactly the five requested files under `studies/expedition-magnitude-autotune-bridge` (1,789 additions). The stock tests and certificates pass, but independent boundary controls found four blocking correctness defects.
+
+## Blocking findings
+
+### 1. Tied rounds are discarded, allowing false `leads` verdicts and promotions
+
+`magnitude_autotune_bridge_audit.py:217-235` and `:238-278` set `rounds = ahead + behind`. Pinned Magnitude `Tally::observe` increments `rounds` for every observation, including ties, while ties increment neither `ahead` nor `behind`. Consequently, these functions do not reproduce `Tally::verdict`, and the hardened gate can promote without the required evidence.
+
+Minimal reproduction from the study directory:
+
+```bash
+python3 -B - <<'PY'
+from fractions import Fraction
+import magnitude_autotune_bridge_audit as m
+a = Fraction(1, 20)
+print(m.magnitude_legacy_verdict(7, 0, a))
+print(m.ville_mixture_ratio(8, 7), 1 / a)
+h = m.hardened_supermartingale_gate(
+    8, 0, a, 1, Fraction(1, 10), Fraction(1, 50), True
+)
+print(h["verdict"], h["promote"])
+print(m.ville_mixture_ratio(9, 8), 2 / a)
+PY
+```
+
+Observed:
+
+```text
+leads
+251/36 20
+leads True
+1013/90 40
+```
+
+For seven ahead rounds **plus one tie**, required behavior is `undecided`, because `M_8(7) = 251/36 < 20`. The implementation instead drops the tie and evaluates `M_7(7)`. For eight ahead rounds plus one tie, required behavior is `undecided` / `promote=False`, because `M_9(8) = 1013/90 < 40`. Both APIs need to accept total rounds or an explicit tie count and use it in the mixture ratio, with tied-round boundary tests.
+
+### 2. `ieee_rounding_step` does not match finite-cell semantics and produces unsafe admissions
+
+`magnitude_autotune_bridge_audit.py:288-311` always returns a full ULP at a non-power-of-two normal value. Upstream `RoundingCells::width` explicitly gives the largest finite magnitude only half its inward gap. For F16 max `65504`, observed width is `32`. Required width is `16`.
+
+```bash
+python3 -B - <<'PY'
+from fractions import Fraction
+import magnitude_autotune_bridge_audit as m
+maximum, previous = Fraction(65504), Fraction(65472)
+print(m.ieee_rounding_step(maximum, "F16"))
+print(m.magnitude_rms_admission(
+    [maximum], [previous], "F16", "F16", Fraction(4), "activation"
+))
+print(m.hardened_dual_norm_admission(
+    [maximum], [previous], "F16", "F16",
+    Fraction(4), Fraction(3, 2), Fraction(2), False
+))
+PY
+```
+
+Observed width: `32`. Legacy result: `ratio_sq=12`, `alpha_sq=16`, `admitted=True`. Hardened result: `max_ulp=1`, `bulk_ratio_sq=12`, `admitted=True`. Required legacy behavior is rejection: with width `16`, `ratio_sq=48 > 16`. The hardened result must also reject because its actual per-element error is two rounding cells and its bulk RMS exceeds the limit.
+
+The same implementation omits two other upstream requirements:
+
+* Cross-format references must be rounded into the governing dtype's nearest cell. For F32 `1 - 2^-24` judged as BF16, observed width is `1/256`. The reference rounds to BF16 `1`, so required width is `3/512`.
+* A reference outside the governing dtype's largest cell contributes zero step power, making any nonzero error infinite. For finite F32 max versus the preceding F32 value under BF16 activation, the function returns `ratio_sq=3/1073741824`, `admitted=True`. Upstream has no containing BF16 cell and must reject.
+
+This invalidates the claimed exact Rust equivalence and the safety contract beyond the selected examples. Implement maximum-finite, nearest-cell, and absent-cell behavior and add these controls.
+
+### 3. Non-loopback authentication accepts whitespace as token strength
+
+`magnitude_autotune_bridge_audit.py:467-474` checks `len(auth_token.strip())`, which removes only leading/trailing whitespace. This contradicts the `>= 16` **non-whitespace** character invariant stated at `MAGNITUDE_AUTOTUNE_AUDIT_REPORT.md:72` and admits a two-character secret padded with internal spaces.
+
+```bash
+python3 -B - <<'PY'
+from test_magnitude_bridge_r5 import _valid_trust_config
+import magnitude_autotune_bridge_audit as m
+cfg = _valid_trust_config()
+token = "a" + " " * 14 + "b"
+cfg.update(bind_host="0.0.0.0", auth_token=token)
+print(len(token), sum(not c.isspace() for c in token))
+print(m.evaluate_trust_boundary(cfg))
+PY
+```
+
+Observed: `16 2`, then `{'admitted': True, 'reasons': []}`. Required behavior is rejection with `BIND_UNAUTHENTICATED_NON_LOOPBACK`. Validate the stated non-whitespace count and add an internal-whitespace negative test.
+
+### 4. The claimed exact FWER requires unstated independence and calibration assumptions
+
+`magnitude_autotune_bridge_audit.py:204-214`, `README.md:7`, and `MAGNITUDE_AUTOTUNE_AUDIT_REPORT.md:54` present `1-(1-alpha)^K` as the exact FWER for arbitrary null challengers and assert `>64.15%` for `K=20`. That equality requires independent false-positive events with probability exactly `alpha`. Neither independence nor exact calibration follows from the Ville bounds or is established for the candidate comparisons described here.
+
+Minimal counterexample at `K=2`, `alpha=1/20`: the function returns `39/400`, but if both candidates' false-positive events are the same event of probability `1/20`, exact FWER is `1/20`, not `39/400`.
+
+```bash
+python3 -B -c 'from fractions import Fraction; import magnitude_autotune_bridge_audit as m; print(m.uncorrected_fwer(2, Fraction(1, 20)))'
+# 39/400
+```
+
+Qualify this as an independence-based illustration/bound with its assumptions, or use a dependence-robust claim. Remove the unsupported exact `64.15%` assertion from the report and verification claims.
+
+## Commands and verification results
+
+* `git rev-parse HEAD` / `git rev-parse HEAD^`: exactly `7eb484d7d5274482f4d4a73d4012277438bf3c36` / `67b29a4e18cd5d93e1f3701a34030f2e089e7312`; final checkout status is clean. `git diff --check 67b29a4e18cd5d93e1f3701a34030f2e089e7312...HEAD`: pass.
+* `python3 -I -B -W error test_magnitude_bridge_r5.py -v`: **14 tests ran in 0.517s; OK**.
+* `python3 -I -B magnitude_autotune_bridge_audit.py --standalone --json | diff -u magnitude_bridge_certificate.json -`: identical. Certificate file SHA-256 is `9a371c9401f2c7239d99a6155501aa19f8daae4f457e3367d60911859d04b051`. Recomputed canonical SHA-256 matches `c2f7d096f48762e54e0d9aed1e10b05d8150dc589a8ce0992a939c4dbe4f1cd1`.
+* Four explicit standalone invocations using `-I -B`, `-I -O -B`, `-I -B -W error`, and `-I -O -B -W error`: all four outputs hashed to `9a371c9401f2c7239d99a6155501aa19f8daae4f457e3367d60911859d04b051`.
+* Live read-only replay against Magnitude `d89dfffcbb2f27251e99163934c04770b453339c`: **19/19 anchors matched**. Live file/canonical hashes exactly matched the documented `22ee71b24c0a64790a931022532da6802c4d4460433ce62a684180c8704c3f30` / `577e5645b3c35c6ae80dba05724fcdfec52e2ecce78c47fb038260293cf63317`.
+* Independently reconstructed localized-spike, heavy-tail/outlier-erasure, and recurrent-step examples: legacy admission was `True` and hardened admission `False` in all three. A separate outlier-only two-cell error was rejected with `outlier_ratio_sq=48`. These selected examples work, but do not cover the finite-cell failures above.
+* GitHub checks at the exact reviewed head: **CodeQL / Analyze (python): SUCCESS** and **CodeQL: SUCCESS**. No PR check runs the Python unit suite. Local results above supply that control.
+

@@ -1,0 +1,679 @@
+DS_SC_EXO8_R3_SNAP=[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo8-r3-ds-WfXNn0
+
+> build · deepseek-v4.1-flash
+I'll start by exploring the directory structure and understanding the codebase.
+→ Read . 
+→ Read EXO8_R3_DELTA.diff 
+> build · deepseek-v4.1-flash
+→ Read EXO8_R3_DELTA.diff [offset=1204]
+→ Read tests 
+→ Read src/exo/sim.py 
+> build · deepseek-v4.1-flash
+→ Read pyproject.toml 
+→ Read tests/test_sim_evidence.py [offset=780, limit=500]
+✱ Grep "J1|J2|J3|J4|round_id=99|deleted|duplicate|relabel|tamper" in tests/test_sim_evidence.py · 30 matches
+> build · deepseek-v4.1-flash
+→ Read tests/test_sim_evidence.py [offset=1320, limit=310]
+> build · deepseek-v4.1-flash
+→ Read src/exo/ledger.py [offset=180, limit=160]
+✱ Grep "sys.path|_SRC_DIR" in tests · 3 matches
+→ Read src/exo/cli.py [offset=100, limit=70]
+> build · deepseek-v4.1-flash
+$ python3 -V && python3 -c "import exo, sys; print(exo.__file__)" 2>&1 | head -5; ls /tmp | head
+Python 3.14.8
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+    import exo, sys; print(exo.__file__)
+    ^^^^^^^^^^^^^^^
+ModuleNotFoundError: No module named 'exo'
+a107_1.err
+a107_1.json
+a107_2.err
+a107_2.json
+a107_3.err
+a107_3.json
+ac.json
+adversarial.py
+adv_wl47.py
+aletheia_mut_6veqzrow
+> build · deepseek-v4.1-flash
+$ mkdir -p /tmp/exo8-r3-verify && echo /tmp/exo8-r3-verify
+/tmp/exo8-r3-verify
+> build · deepseek-v4.1-flash
+← Write /tmp/exo8-r3-verify/verify.py
+Created file successfully: /tmp/exo8-r3-verify/verify.py
+> build · deepseek-v4.1-flash
+$ python3 -B /tmp/exo8-r3-verify/verify.py
+Traceback (most recent call last):
+  File "/tmp/exo8-r3-verify/verify.py", line 390, in <module>
+    raise SystemExit(main())
+                     ~~~~^^
+  File "/tmp/exo8-r3-verify/verify.py", line 143, in main
+    assert plan.actions[0].action == "escalate_human", plan
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: UpgradePlan(old_checkpoint_sha='aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', new_checkpoint_sha='bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', active_corpus_sha='cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc', actions=(UpgradeAction(rule_id='pref.other', capability_id='cap.pref.other', adapter_id='corpus', action='recompile', reason='authorized_preference_repin_to_new_checkpoint', target_checkpoint_sha='bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'), UpgradeAction(rule_id='pref.reg2', capability_id='cap.pref.reg2', adapter_id='corpus', action='escalate_human', reason='repeated_preference_regressions', target_checkpoint_sha='bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb')))
+> build · deepseek-v4.1-flash
+← Edit /tmp/exo8-r3-verify/verify.py
+Index: /tmp/exo8-r3-verify/verify.py
+===================================================================
+--- /tmp/exo8-r3-verify/verify.py
++++ /tmp/exo8-r3-verify/verify.py
+@@ -139,9 +139,9 @@
+         # Sanity: untouched pair loads and escalates.
+         clean = SIMMemory(sp, ledger=ledger)
+         plan = planner.plan_upgrade(clean, old_checkpoint_sha=H_OLD, new_checkpoint_sha=H_NEW,
+                                     active_corpus_sha=C_CUR)
+-        assert plan.actions[0].action == "escalate_human", plan
++        assert {a.rule_id: a.action for a in plan.actions}["pref.reg2"] == "escalate_human", plan
+ 
+         def tamper_round2(fn):
+             return mutate(orig, tmp / "j1_tampered.jsonl", lambda o: fn(o) if (
+                 o.get("op") == "append_attempt" and o["attempt"]["round_id"] == 2) else None)
+
+> build · deepseek-v4.1-flash
+$ python3 -B /tmp/exo8-r3-verify/verify.py
+=== REQUIRED CASES ===
+[PASS] J1a reload: round2 -> 99/pending/None: SIMEvidenceError: missing resolved attempt for rule 'pref.reg2' ledger evaluation receipt f2dbcb65c8961538d9e6fc45f8f57727cbe5dfbad310c5e91946f6b52556a24b
+[PASS] J1a plan: round2 -> 99/pending/None: SIMEvidenceError: missing resolved attempt for rule 'pref.reg2' ledger evaluation receipt f2dbcb65c8961538d9e6fc45f8f57727cbe5dfbad310c5e91946f6b52556a24b
+[PASS] J1b reload: attempt base_checkpoint_sha changed: SIMEvidenceError: evaluation receipt base_checkpoint_sha mismatch
+[PASS] J1c reload: attempt corpus_sha changed: SIMEvidenceError: evaluation receipt corpus_sha mismatch
+[PASS] J1d reload: append_attempt rule_id changed: SIMEvidenceError: evaluation receipt rule_id mismatch: expected 'pref.other', got 'pref.reg2'
+[PASS] J1e reload: regressed -> pending (round kept, evidence stripped): SIMEvidenceError: pending attempt for rule 'pref.reg2' round 2 conflicts with resolved evaluation receipt f2dbcb65c8961538d9e6fc45f8f57727cbe5dfbad310c5e91946f6b52556a24b
+[PASS] J2a reload: all append_attempt lines deleted: SIMEvidenceError: missing resolved attempt for rule 'pref.reg2' ledger evaluation receipt 7cc44462d6c84f2dccea6658411afab4f8f9ee4170a4af7c78a46ec4810a5fc9
+[PASS] J2a plan: all append_attempt lines deleted: SIMEvidenceError: missing resolved attempt for rule 'pref.reg2' ledger evaluation receipt 7cc44462d6c84f2dccea6658411afab4f8f9ee4170a4af7c78a46ec4810a5fc9
+[PASS] J2b reload: duplicate round 1, round 2 dropped: SIMEvidenceError: missing resolved attempt for rule 'pref.reg2' ledger evaluation receipt f2dbcb65c8961538d9e6fc45f8f57727cbe5dfbad310c5e91946f6b52556a24b
+[PASS] J2c reload: only round-2 append line deleted: SIMEvidenceError: missing resolved attempt for rule 'pref.reg2' ledger evaluation receipt f2dbcb65c8961538d9e6fc45f8f57727cbe5dfbad310c5e91946f6b52556a24b
+[PASS] J3 reload: tampered capability_id: SIMEvidenceError: capability_id mismatch for rule 'pref.meta': journal has 'cap.forged', ledger registration recorded 'cap.pref.meta'
+[PASS] J3 plan: tampered capability_id: SIMEvidenceError: capability_id mismatch for rule 'pref.meta': journal has 'cap.forged', ledger registration recorded 'cap.pref.meta'
+[PASS] J3 reload: tampered rule_kind: SIMEvidenceError: rule_kind mismatch for rule 'pref.meta': journal has 'durable_invariant', ledger registration recorded 'preference'
+[PASS] J3 plan: tampered rule_kind: SIMEvidenceError: rule_kind mismatch for rule 'pref.meta': journal has 'durable_invariant', ledger registration recorded 'preference'
+[PASS] J3 reload: tampered adapter_id: SIMEvidenceError: adapter_id mismatch for rule 'pref.meta': journal has 'weft-eido', ledger registration recorded 'corpus'
+[PASS] J3 plan: tampered adapter_id: SIMEvidenceError: adapter_id mismatch for rule 'pref.meta': journal has 'weft-eido', ledger registration recorded 'corpus'
+[PASS] J3 reload: tampered base_checkpoint_sha: SIMEvidenceError: base_checkpoint_sha mismatch for rule 'pref.meta': journal has 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', ledger registration recorded 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+[PASS] J3 plan: tampered base_checkpoint_sha: SIMEvidenceError: base_checkpoint_sha mismatch for rule 'pref.meta': journal has 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', ledger registration recorded 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+[PASS] J3 reload: tampered corpus_sha: SIMEvidenceError: corpus_sha mismatch for rule 'pref.meta': journal has 'dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd', ledger registration recorded 'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc'
+[PASS] J3 plan: tampered corpus_sha: SIMEvidenceError: corpus_sha mismatch for rule 'pref.meta': journal has 'dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd', ledger registration recorded 'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc'
+[PASS] J4a reload: mark_contested line deleted: SIMEvidenceError: contested state mismatch for rule 'pref.veto': journal has False, ledger recorded True
+[PASS] J4a plan: mark_contested line deleted: SIMEvidenceError: contested state mismatch for rule 'pref.veto': journal has False, ledger recorded True
+[PASS] J4b reload: initial contested True -> False: SIMEvidenceError: contested state mismatch for rule 'pref.init_veto': journal has False, ledger recorded True
+[PASS] J4b plan: initial contested True -> False: SIMEvidenceError: contested state mismatch for rule 'pref.init_veto': journal has False, ledger recorded True
+[PASS] CLI: duplicate rule_id in --probes JSON array: rc=1 stdout_json={"ok": false, "error": "duplicate baseline probe for rule_id 'wk.dup'"} stderr=''
+[PASS] CLI: duplicate identical probes (order 2): rc=1 stdout_json={"ok": false, "error": "duplicate baseline probe for rule_id 'wk.dup'"} stderr=''
+
+SPEC: 26/26 passed; 0 failed
+
+=== EXTRA ADVERSARIAL PROBES (out-of-spec variants) ===
+[NO EXCEPTION] EXTRA J1: consistent rule rename reg2->ghost + attempts pending/None: fail-open
+[NO EXCEPTION] EXTRA J2: delete entire pref.reg2 registration + attempts: fail-open
+[NO EXCEPTION] EXTRA J2: plan_upgrade on journal with whole rule deleted: fail-open
+> build · deepseek-v4.1-flash
+✱ Grep "J1|J2|J3|J4|completeness|tamper|journal" in . · 2 matches
+$ ls -la [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo8-r3-ds-WfXNn0; find [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps -maxdepth 2 -name '*r3*' -o -maxdepth 2 -name '*R3*' | head -20
+total 176
+dr-xr-xr-x 1 shahid shahid    200 Nov 22 14:54 .
+drwx------ 1 shahid shahid    178 Nov 22 14:57 ..
+-r--r--r-- 1 shahid shahid   9674 Nov 22 12:01 ARCHITECTURE.md
+dr-xr-xr-x 1 shahid shahid     46 Nov 22 12:01 docs
+dr-xr-xr-x 1 shahid shahid     46 Nov 22 12:01 examples
+-r--r--r-- 1 shahid shahid 128757 Nov 22 14:54 EXO8_R3_DELTA.diff
+-r--r--r-- 1 shahid shahid     91 Nov 22 12:01 .gitignore
+-r--r--r-- 1 shahid shahid  11358 Nov 22 12:01 LICENSE
+-r--r--r-- 1 shahid shahid   4493 Nov 22 12:01 PLAN.md
+-r--r--r-- 1 shahid shahid    514 Nov 22 12:01 pyproject.toml
+-r--r--r-- 1 shahid shahid   5291 Nov 22 12:01 README.md
+dr-xr-xr-x 1 shahid shahid      6 Nov 22 12:01 src
+dr-xr-xr-x 1 shahid shahid    276 Nov 22 12:10 tests
+[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/siliquant-pr38
+[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo8-r3-ds-WfXNn0
+[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo8-r3-ds-WfXNn0/EXO8_R3_DELTA.diff
+> build · deepseek-v4.1-flash
+$ find [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo8-r3-ds-WfXNn0 -name '__pycache__' -o -name '*.pyc' | head -20
+(no output)
+> build · deepseek-v4.1-flash
+$ PYTHONPATH=src python3 -B -m unittest discover -s tests 2>&1; echo "EXIT:$?"
+................................................ss
+----------------------------------------------------------------------
+Ran 50 tests in 2.393s
+
+OK (skipped=2)
+EXIT:0
+$ PYTHONPATH=src python3 -B -W error -m unittest discover -s tests 2>&1; echo "EXIT:$?"
+................................................ss
+----------------------------------------------------------------------
+Ran 50 tests in 2.525s
+
+OK (skipped=2)
+EXIT:0
+$ PYTHONPATH=src python3 -O -B -m unittest discover -s tests 2>&1; echo "EXIT:$?"
+................................................ss
+----------------------------------------------------------------------
+Ran 50 tests in 2.552s
+
+OK (skipped=2)
+EXIT:0
+> build · deepseek-v4.1-flash
+$ python3 -I -B tests/test_sim_evidence.py 2>&1; echo "EXIT:$?"
+..........
+----------------------------------------------------------------------
+Ran 10 tests in 1.189s
+
+OK
+EXIT:0
+$ python3 -I -O -B tests/test_sim_evidence.py 2>&1; echo "EXIT:$?"
+..........
+----------------------------------------------------------------------
+Ran 10 tests in 0.637s
+
+OK
+EXIT:0
+$ python3 -I -B -W error tests/test_sim_evidence.py 2>&1; echo "EXIT:$?"
+..........
+----------------------------------------------------------------------
+Ran 10 tests in 1.131s
+
+OK
+EXIT:0
+> build · deepseek-v4.1-flash
+← Write /tmp/exo8-r3-verify/residual.py
+Created file successfully: /tmp/exo8-r3-verify/residual.py
+> build · deepseek-v4.1-flash
+$ python3 -B /tmp/exo8-r3-verify/residual.py
+--- clean journal ---
+rc = 0
+stderr = ''
+stdout =
+{
+  "old_checkpoint_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "new_checkpoint_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "active_corpus_sha": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "actions": [
+    {
+      "rule_id": "pref.other",
+      "capability_id": "cap.pref.other",
+      "adapter_id": "corpus",
+      "action": "recompile",
+      "reason": "authorized_preference_repin_to_new_checkpoint",
+      "target_checkpoint_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    {
+      "rule_id": "pref.reg2",
+      "capability_id": "cap.pref.reg2",
+      "adapter_id": "corpus",
+      "action": "escalate_human",
+      "reason": "repeated_preference_regressions",
+      "target_checkpoint_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    }
+  ]
+}
+--- delete whole pref.reg2 rule (receipts remain in ledger) ---
+rc = 0
+stderr = ''
+stdout =
+{
+  "old_checkpoint_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "new_checkpoint_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "active_corpus_sha": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "actions": [
+    {
+      "rule_id": "pref.other",
+      "capability_id": "cap.pref.other",
+      "adapter_id": "corpus",
+      "action": "recompile",
+      "reason": "authorized_preference_repin_to_new_checkpoint",
+      "target_checkpoint_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    }
+  ]
+}
+--- consistent rule rename + pending/None ---
+rc = 0
+stderr = ''
+stdout =
+{
+  "old_checkpoint_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "new_checkpoint_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "active_corpus_sha": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "actions": [
+    {
+      "rule_id": "pref.ghost",
+      "capability_id": "cap.pref.reg2",
+      "adapter_id": "corpus",
+      "action": "recompile",
+      "reason": "authorized_preference_repin_to_new_checkpoint",
+      "target_checkpoint_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    {
+      "rule_id": "pref.other",
+      "capability_id": "cap.pref.other",
+      "adapter_id": "corpus",
+      "action": "recompile",
+      "reason": "authorized_preference_repin_to_new_checkpoint",
+      "target_checkpoint_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    }
+  ]
+}
+> build · deepseek-v4.1-flash
+$ PYTHONPATH=src python3 -B -m unittest discover -s tests -v 2>&1 | grep -iE 'skip|^Ran|^OK|^FAILED'
+test_live_l5_zone_manifest_verifies_and_compiles_router (test_vertical_stack.TestVerticalFourLayerStack.test_live_l5_zone_manifest_verifies_and_compiles_router) ... skipped '4-layer vertical stack skipped; set sibling env vars (MDE_BIN (or `mde` on PATH), WARP_SRC (directory containing warp_modeld/), WEFT_SRC (directory containing weft/))'
+test_unbroken_l5_l4_l2_l3_chain_and_cross_generation_upgrade (test_vertical_stack.TestVerticalFourLayerStack.test_unbroken_l5_l4_l2_l3_chain_and_cross_generation_upgrade) ... skipped '4-layer vertical stack skipped; set sibling env vars (MDE_BIN (or `mde` on PATH), WARP_SRC (directory containing warp_modeld/), WEFT_SRC (directory containing weft/))'
+Ran 50 tests in 2.300s
+OK (skipped=2)
+> build · deepseek-v4.1-flash
+$ rm -rf /tmp/exo8-r3-verify
+find [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo8-r3-ds-WfXNn0 -name '__pycache__' -o -name '*.pyc'
+find [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo8-r3-ds-WfXNn0 -newermt '2026-11-22 15:00:00' -print
+ls -d /tmp/exo8-r3-verify 2>&1 || true
+ls: cannot access '/tmp/exo8-r3-verify': No such file or directory
+> build · deepseek-v4.1-flash
+$ ls -la [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps | head -30; find [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps -maxdepth 2 -type f \( -iname '*exo8*' -o -iname '*r3*' \) -print 2>/dev/null | head -20
+total 0
+drwx------ 1 shahid shahid  164 Nov 22 14:58 .
+drwxr-xr-x 1 shahid shahid 1776 Nov 22 09:08 ..
+dr-xr-xr-x 1 shahid shahid  200 Nov 22 14:54 sc-exo8-r3-ds-WfXNn0
+drwx------ 1 shahid shahid    8 Nov 22 14:42 siliquant-pr38
+drwx------ 1 shahid shahid   68 Nov 22 14:40 v2-gce
+drwx------ 1 shahid shahid   52 Nov 22 13:32 v2-orda3
+drwx------ 1 shahid shahid  504 Nov 22 14:31 weft-loom-pr46-audit
+drwx------ 1 shahid shahid  504 Nov 22 14:00 weft-loom-pr47
+[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo8-r3-ds-WfXNn0/EXO8_R3_DELTA.diff
+> build · deepseek-v4.1-flash
+$ ls -lt /tmp | head -30; grep -l "exo8\|SIMEvidence" /tmp/*.py 2>/dev/null | head
+total 2920
+drwx------  3 shahid shahid     60 Nov 22 14:59 tmpsoiugff5
+drwx------  2 shahid shahid     60 Nov 22 14:59 warp_mock_base_wdadf6m1
+drwx------  2 shahid shahid     60 Nov 22 14:59 tmpyvjqwxtl
+drwx------  3 shahid shahid     60 Nov 22 14:59 aletheia_mut_467d4xvy
+drwx------  5 shahid shahid    380 Nov 22 14:59 tmpx3znf_nx
+drwx------  2 shahid shahid     60 Nov 22 14:56 opencode-pty-1000
+drwxr-xr-x  3 shahid shahid    100 Nov 22 14:53 warp13-redteam
+drwx------  2 shahid shahid    120 Nov 22 14:52 tmp_aitdy2x
+drwx------  2 shahid shahid    120 Nov 22 14:52 tmp483btu82
+-rw-r--r--  1 shahid shahid      0 Nov 22 14:52 copy_drytest.out
+-rw-r--r--  1 shahid shahid    888 Nov 22 14:52 dry_new.err
+-rw-r--r--  1 shahid shahid   4297 Nov 22 14:52 dry_new.txt
+-rw-r--r--  1 shahid shahid    130 Nov 22 14:51 new_fp.txt
+-rw-r--r--  1 shahid shahid      0 Nov 22 14:51 new_fp.err
+-rw-r--r--  1 shahid shahid    130 Nov 22 14:51 old_fp.txt
+-rw-r--r--  1 shahid shahid      0 Nov 22 14:51 old_fp.err
+-rw-r--r--  1 shahid shahid      0 Nov 22 14:50 ledgerdiff.txt
+-rw-r--r--  1 shahid shahid    204 Nov 22 14:50 wl47.stdout
+drwxr-xr-x  2 shahid shahid    160 Nov 22 14:50 wl47out
+drwxr-xr-x  2 shahid shahid    100 Nov 22 14:50 wl47run
+-rw-r--r--  1 shahid shahid  65198 Nov 22 14:50 oc_run_4.log
+-rw-r--r--  1 shahid shahid      0 Nov 22 14:49 wl47.stderr
+-rw-r--r--  1 shahid shahid    204 Nov 22 14:49 wl46.stdout
+drwxr-xr-x  2 shahid shahid    160 Nov 22 14:49 wl46out
+-rw-r--r--  1 shahid shahid  65845 Nov 22 14:49 oc_run_3.log
+drwxr-xr-x  2 shahid shahid    100 Nov 22 14:49 wl46run
+-rw-r--r--  1 shahid shahid  65198 Nov 22 14:49 oc_run_2.log
+-rw-r--r--  1 shahid shahid      0 Nov 22 14:49 wl46.stderr
+-rw-r--r--  1 shahid shahid  65198 Nov 22 14:48 oc_run_1.log
+/tmp/attack_exo8.py
+/tmp/attack_journal_cli.py
+/tmp/attack_probe.py
+/tmp/repro_cli_attributeerror.py
+/tmp/repro_ledger_errors.py
+/tmp/repro_pending_downgrade.py
+/tmp/repro_rulekind_tamper.py
+/tmp/repro_wrong_corpus_cli_omit.py
+/tmp/repro_wrong_corpus.py
+> build · deepseek-v4.1-flash
+$ sed -n '1,260p' /tmp/attack_exo8.py
+import json, sys, tempfile, traceback, io
+from pathlib import Path
+from contextlib import redirect_stdout
+SRC='[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo8-ds-uKPMDt/src'
+sys.path.insert(0, SRC)
+from exo.ledger import AppendOnlyLedger, LedgerEntry
+from exo.sim import (BaselineProbe, CrossGenerationPlanner, SIMAttempt, SIMEvidenceError,
+    SIMMemory, SIMRuleRecord, record_baseline_probe_receipt, record_evaluation_receipt,
+    verify_attempt_evidence, verify_baseline_probe_evidence,
+    EVALUATION_RECEIPT_EVENT_TYPE, BASELINE_PROBE_RECEIPT_EVENT_TYPE)
+from exo.cli import main as cli_main
+H_OLD='a'*64; H_NEW='b'*64; C_CUR='c'*64; C_ALT='d'*64; UNK='f'*64
+
+def rule(rid, kind, corpus=C_CUR):
+    return SIMRuleRecord(rid, 'cap.'+rid, rid, 'p', kind, 'corpus', H_OLD, corpus)
+def att(rnd, outcome, *, bck=H_OLD, corpus=C_CUR, ev=None, predicted='x'):
+    return SIMAttempt(rnd,'w',predicted,(),(),bck,corpus,outcome=outcome,evidence_receipt_sha256=ev)
+
+def outcome(label, fn):
+    try:
+        v=fn()
+        print(f"ACCEPTED  {label} -> {v!r}")
+        return True
+    except Exception as e:
+        print(f"RAISED    {label} -> {type(e).__name__}: {str(e)[:120]}")
+        return False
+
+with tempfile.TemporaryDirectory(dir='/tmp') as td:
+    td=Path(td)
+    ledger=AppendOnlyLedger(td/'ledger.jsonl')
+    sim=SIMMemory(td/'sim.jsonl', ledger=ledger)
+    sim.register_rule(rule('r1','preference'))
+    sim.register_rule(rule('r2','preference'))
+    planner=CrossGenerationPlanner()
+    ev=record_evaluation_receipt(ledger, rule_id='r1', round_id=1, outcome='improved', base_checkpoint_sha=H_OLD, corpus_sha=C_CUR)
+    print('=== ATTEMPT FORGERIES (record_attempt) ===')
+    cases=[
+      ('missing receipt', lambda: sim.record_attempt('r1', att(1,'improved'))),
+      ('unknown digest', lambda: sim.record_attempt('r1', att(1,'improved',ev=UNK))),
+      ('wrong rule', lambda: sim.record_attempt('r2', att(1,'improved',ev=ev.entry_sha256))),
+      ('wrong round', lambda: sim.record_attempt('r1', att(2,'improved',ev=ev.entry_sha256))),
+      ('wrong outcome', lambda: sim.record_attempt('r1', att(1,'regressed',ev=ev.entry_sha256))),
+      ('wrong checkpoint', lambda: sim.record_attempt('r1', att(1,'improved',bck=H_NEW,ev=ev.entry_sha256))),
+      ('wrong corpus', lambda: sim.record_attempt('r1', att(1,'improved',corpus=C_ALT,ev=ev.entry_sha256))),
+      ('non-64 hex', lambda: sim.record_attempt('r1', att(1,'improved',ev='a'*63))),
+      ('uppercase hex', lambda: sim.record_attempt('r1', att(1,'improved',ev=ev.entry_sha256.upper()))),
+      ('trailing newline', lambda: sim.record_attempt('r1', att(1,'improved',ev=ev.entry_sha256+'\n'))),
+      ('valid control', lambda: sim.record_attempt('r1', att(1,'improved',ev=ev.entry_sha256))),
+    ]
+    for lab,fn in cases: outcome(lab,fn)
+
+    print('=== ATTEMPT TYPE FORGERIES ===')
+    for bad in [True, False, 1.0, '1']:
+        outcome(f'attempt ctor round {bad!r}', lambda b=bad: att(b,'pending'))
+        outcome(f'from_dict round {bad!r}', lambda b=bad: SIMAttempt.from_dict({'round_id':b,'what':'w','predicted':'p','base_checkpoint_sha':H_OLD,'corpus_sha':C_CUR}))
+    # receipt with bool round id via raw append
+    bad_round=ledger.append(EVALUATION_RECEIPT_EVENT_TYPE,'rogue',{'rule_id':'r1','round_id':True,'outcome':'neutral','base_checkpoint_sha':H_OLD,'corpus_sha':C_CUR})
+    outcome('bool-as-int receipt round', lambda: sim.record_attempt('r1', att(1,'neutral',ev=bad_round.entry_sha256)))
+    # Wrong event type / lookalike
+    look=ledger.append('unrelated_note','spoof',{'rule_id':'r1','round_id':1,'outcome':'neutral','base_checkpoint_sha':H_OLD,'corpus_sha':C_CUR})
+    outcome('lookalike wrong event_type', lambda: sim.record_attempt('r1', att(1,'neutral',ev=look.entry_sha256)))
+    # replay a probe receipt as attempt
+    pr=record_baseline_probe_receipt(ledger,rule_id='r1',checkpoint_sha=H_NEW,passed_natively=True,bare_model=True)
+    outcome('probe receipt replayed as attempt', lambda: sim.record_attempt('r1', att(1,'improved',ev=pr.entry_sha256)))
+    # replay register event
+    reg=ledger.entries('sim_rule_registered')[0]
+    outcome('register receipt replayed as attempt', lambda: sim.record_attempt('r1', att(1,'improved',ev=reg.entry_sha256)))
+
+    print('=== BASELINE PROBE FORGERIES ===')
+    for label, probe_kwargs, recp in [
+        ('bare_model=False', dict(passed_natively=True,bare_model=False), 'tamper'),
+        ('bare_model=1', dict(passed_natively=True,bare_model=1), 'raw'),
+        ('bare_model="true"', dict(passed_natively=True,bare_model='true'), 'raw'),
+        ('passed_natively=1', dict(passed_natively=1,bare_model=True), 'raw'),
+        ('passed_natively="false"', dict(passed_natively='false',bare_model=True), 'raw'),
+        ('passed_natively=False, probe True', dict(passed_natively=False,bare_model=True), 'tamper'),
+        ('wrong checkpoint', dict(passed_natively=True,bare_model=True,checkpoint_sha=H_OLD), 'tamper'),
+        ('wrong rule', dict(rule_id='r2',passed_natively=True,bare_model=True), 'tamper'),
+        ('wrong observed corpus', dict(passed_natively=True,bare_model=True,observed_corpus_sha=C_ALT), 'tamper_probe_none'),
+        ('regression true', dict(passed_natively=True,bare_model=True,regression_detected=True), 'tamper'),
+        ('peer conflict true', dict(passed_natively=True,bare_model=True,peer_conflict=True), 'tamper'),
+    ]:
+        try:
+            rid='r1'
+            if recp=='tamper':
+                e=ledger.append(BASELINE_PROBE_RECEIPT_EVENT_TYPE,'rogue',{'rule_id':rid,'checkpoint_sha':H_NEW,'bare_model':True,'passed_natively':True,'regression_detected':False,'peer_conflict':False,'observed_corpus_sha':C_CUR})
+            elif recp=='raw':
+                e=ledger.append(BASELINE_PROBE_RECEIPT_EVENT_TYPE,'rogue',dict(rule_id=rid,checkpoint_sha=H_NEW,**probe_kwargs))
+            elif recp=='tamper_probe_none':
+                e=ledger.append(BASELINE_PROBE_RECEIPT_EVENT_TYPE,'rogue',dict(rule_id=rid,checkpoint_sha=H_NEW,passed_natively=True,bare_model=True,observed_corpus_sha=C_ALT))
+            probe=BaselineProbe('r1', True, evidence_receipt_sha256=e.entry_sha256)
+            outcome(label, lambda p=probe: planner.plan_upgrade(sim,old_checkpoint_sha=H_OLD,new_checkpoint_sha=H_NEW,active_corpus_sha=C_CUR,probes={'r1':p}))
+        except Exception as e:
+            print(f"SETUP-ERR {label} -> {type(e).__name__}: {e}")
+
+    print('=== PROBE PROBE-OBJECT FORGERIES ===')
+    for bad in [1,0,'true','false',None]:
+        outcome(f'BaselineProbe passed {bad!r}', lambda b=bad: BaselineProbe('r1',b))
+        outcome(f'BaselineProbe.from_dict passed {bad!r}', lambda b=bad: BaselineProbe.from_dict({'rule_id':'r1','passed_natively':b}))
+    outcome('probe missing receipt', lambda: planner.plan_upgrade(sim,old_checkpoint_sha=H_OLD,new_checkpoint_sha=H_NEW,active_corpus_sha=C_CUR,probes={'r1':BaselineProbe('r1',True)}))
+    outcome('probe missing ledger', lambda: verify_baseline_probe_evidence(None,rule_id='r1',probe=BaselineProbe('r1',True,evidence_receipt_sha256=pr.entry_sha256),new_checkpoint_sha=H_NEW))
+
+print('\n=== DISK TAMPER: LEDGER PAYLOAD MUTATION ===')
+with tempfile.TemporaryDirectory(dir='/tmp') as td:
+    td=Path(td); lp=td/'l.jsonl'; sp=td/'s.jsonl'
+    led=AppendOnlyLedger(lp); s=SIMMemory(sp,ledger=led)
+    s.register_rule(rule('r1','preference'))
+    e=record_evaluation_receipt(led,rule_id='r1',round_id=1,outcome='regressed',base_checkpoint_sha=H_OLD,corpus_sha=C_CUR)
+    s.record_attempt('r1',att(1,'regressed',ev=e.entry_sha256))
+    lines=lp.read_text().splitlines()
+    for i,line in enumerate(lines):
+        o=json.loads(line)
+        if o['event_type']==EVALUATION_RECEIPT_EVENT_TYPE:
+            o['payload']['outcome']='neutral'; lines[i]=json.dumps(o,sort_keys=True,separators=(',',':')); break
+    lp.write_text('\n'.join(lines)+'\n')
+    outcome('tampered ledger payload', lambda: s.record_attempt('r1',att(1,'regressed',ev=e.entry_sha256)))
+    outcome('tampered ledger direct verify', lambda: verify_attempt_evidence(led,rule_id='r1',attempt=att(1,'regressed',ev=e.entry_sha256)))
+
+print('\n=== DISK TAMPER: LEDGER STRUCTURE ===')
+for label, mutator in [
+    ('delete payload key', lambda o: o.pop('payload')),
+    ('payload int', lambda o: o.__setitem__('payload', 5)),
+    ('entry_sha256 unicode', lambda o: o.__setitem__('entry_sha256', 'é'*64)),
+    ('entry_sha256 int', lambda o: o.__setitem__('entry_sha256', 123)),
+    ('seq bool', lambda o: o.__setitem__('seq', True)),
+    ('line is list', lambda o: None),
+]:
+    with tempfile.TemporaryDirectory(dir='/tmp') as td:
+        td=Path(td); lp=td/'l.jsonl'; sp=td/'s.jsonl'
+        led=AppendOnlyLedger(lp); s=SIMMemory(sp,ledger=led)
+        s.register_rule(rule('r1','preference'))
+        e=record_evaluation_receipt(led,rule_id='r1',round_id=1,outcome='improved',base_checkpoint_sha=H_OLD,corpus_sha=C_CUR)
+        lines=lp.read_text().splitlines()
+        if label=='line is list':
+            lines[0]='[1,2]'
+        else:
+            o=json.loads(lines[0]); mutator(o); lines[0]=json.dumps(o,sort_keys=True,separators=(',',':'))
+        lp.write_text('\n'.join(lines)+'\n')
+        outcome(label+' (direct verify)', lambda: verify_attempt_evidence(led,rule_id='r1',attempt=att(1,'improved',ev=e.entry_sha256)))
+
+print('\n=== MISSING LEDGER FILE ===')
+with tempfile.TemporaryDirectory(dir='/tmp') as td:
+    td=Path(td); lp=td/'l.jsonl'; led=AppendOnlyLedger(lp)
+    e=led.append('sim_evaluation_receipt','a',{'rule_id':'r1','round_id':1,'outcome':'improved','base_checkpoint_sha':H_OLD,'corpus_sha':C_CUR})
+    lp.unlink()
+    outcome('deleted ledger verify', lambda: led.resolve_verified_entry(e.entry_sha256))
+$ sed -n '1,260p' /tmp/attack_journal_cli.py
+import sys, tempfile, json, io
+from pathlib import Path
+from contextlib import redirect_stdout
+SRC='[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo8-ds-uKPMDt/src'
+sys.path.insert(0, SRC)
+from exo.ledger import AppendOnlyLedger
+from exo.sim import SIMMemory, SIMRuleRecord, SIMAttempt, CrossGenerationPlanner, record_evaluation_receipt
+from exo.cli import main as cli_main
+H_OLD='a'*64; H_NEW='b'*64; C_CUR='c'*64; C_ALT='d'*64
+def rule(rid,kind,corpus=C_CUR):
+    return SIMRuleRecord(rid,'cap.'+rid,rid,'p',kind,'corpus',H_OLD,corpus)
+def attempt(rnd, out, ev=None):
+    return SIMAttempt(rnd,'w','p',(),(),H_OLD,C_CUR,outcome=out,evidence_receipt_sha256=ev)
+def show(label, fn):
+    try:
+        v=fn(); print('ACCEPTED  ',label,'->',v); return v
+    except Exception as e:
+        print('RAISED    ',label,'->',type(e).__name__+':',str(e)[:180]); return None
+
+print('=== SIM JOURNAL PENDING DOWNGRADE ===')
+with tempfile.TemporaryDirectory(dir='/tmp') as td:
+    td=Path(td); lp=td/'l.jsonl'; sp=td/'s.jsonl'
+    led=AppendOnlyLedger(lp); sim=SIMMemory(sp,ledger=led)
+    sim.register_rule(rule('pref','preference'))
+    for rnd in (1,2):
+        e=record_evaluation_receipt(led,rule_id='pref',round_id=rnd,outcome='regressed',base_checkpoint_sha=H_OLD,corpus_sha=C_CUR)
+        sim.record_attempt('pref',attempt(rnd,'regressed',e.entry_sha256))
+    planner=CrossGenerationPlanner()
+    print('before tamper:', [a.action for a in planner.plan_upgrade(sim,old_checkpoint_sha=H_OLD,new_checkpoint_sha=H_NEW,active_corpus_sha=C_CUR).actions])
+    txt=sp.read_text()
+    tampered=td/'tampered.jsonl'
+    tampered.write_text(txt.replace('"regressed"','"pending"'))
+    def reload_and_plan():
+        m=SIMMemory(tampered,ledger=led)
+        plan=planner.plan_upgrade(m,old_checkpoint_sha=H_OLD,new_checkpoint_sha=H_NEW,active_corpus_sha=C_CUR)
+        return [(a.rule_id,a.action,a.reason) for a in plan.actions]
+    show('regressed->pending tamper reload+plan', reload_and_plan)
+    # also remove evidence digest and downgrade
+    tampered2=td/'tampered2.jsonl'
+    tampered2.write_text(txt.replace('"regressed"','"pending"').replace(',"evidence_receipt_sha256":"','","_junk":"'))
+    def reload2():
+        m=SIMMemory(tampered2)  # no ledger at all
+        plan=planner.plan_upgrade(m,old_checkpoint_sha=H_OLD,new_checkpoint_sha=H_NEW,active_corpus_sha=C_CUR)
+        return [(a.rule_id,a.action,a.reason) for a in plan.actions]
+    show('regressed->pending, no ledger at all', reload2)
+
+print('\n=== SIM JOURNAL CONTESTED RESET ===')
+with tempfile.TemporaryDirectory(dir='/tmp') as td:
+    td=Path(td); sp=td/'s.jsonl'
+    sim=SIMMemory(sp); sim.register_rule(rule('pref','preference')); sim.mark_contested('pref','dispute')
+    print('before:', [(a.rule_id,a.action) for a in CrossGenerationPlanner().plan_upgrade(sim,old_checkpoint_sha=H_OLD,new_checkpoint_sha=H_NEW,active_corpus_sha=C_CUR).actions])
+    with sp.open('a') as fh: fh.write(json.dumps({'op':'mark_contested','rule_id':'pref','contested':False,'reason':''})+'\n')
+    def rp():
+        m=SIMMemory(sp)
+        return [(a.rule_id,a.action) for a in CrossGenerationPlanner().plan_upgrade(m,old_checkpoint_sha=H_OLD,new_checkpoint_sha=H_NEW,active_corpus_sha=C_CUR).actions]
+    show('append contested=false', rp)
+
+print('\n=== CLI ROBUSTNESS ===')
+def cli(args):
+    buf=io.StringIO()
+    try:
+        with redirect_stdout(buf):
+            rc=cli_main(args)
+        return ('RETURN',rc,buf.getvalue().strip()[:200])
+    except BaseException as e:
+        return ('EXC',type(e).__name__,str(e)[:160])
+with tempfile.TemporaryDirectory(dir='/tmp') as td:
+    td=Path(td); lp=td/'l.jsonl'; sp=td/'s.jsonl'; pp=td/'p.json'
+    led=AppendOnlyLedger(lp); sim=SIMMemory(sp,ledger=led); sim.register_rule(rule('wk','model_workaround'))
+    e=record_evaluation_receipt(led,rule_id='wk',round_id=1,outcome='improved',base_checkpoint_sha=H_OLD,corpus_sha=C_CUR)
+    sim.record_attempt('wk',attempt(1,'improved',e.entry_sha256))
+    base=['plan-upgrade',str(sp),'--old-sha',H_OLD,'--new-sha',H_NEW,'--corpus-sha',C_CUR]
+    print('malformed probes JSON:', cli(base+['--probes',str(pp),'--ledger',str(lp)]) if pp.write_text('{bad') is None else None)
+    pp.write_text('{}'); print('non-list probes:', cli(base+['--probes',str(pp),'--ledger',str(lp)]))
+    pp.write_text('null'); print('null probes:', cli(base+['--probes',str(pp),'--ledger',str(lp)]))
+    pp.write_text(json.dumps([[]])); print('probe item list:', cli(base+['--probes',str(pp),'--ledger',str(lp)]))
+    pp.write_text(json.dumps([{'rule_id':'wk','passed_natively':True}])); print('probe missing receipt:', cli(base+['--probes',str(pp),'--ledger',str(lp)]))
+    pp.write_text(json.dumps([{'rule_id':'wk','passed_natively':True,'evidence_receipt_sha256':e.entry_sha256}])); print('probe wrong event receipt:', cli(base+['--probes',str(pp),'--ledger',str(lp)]))
+    print('missing --ledger:', cli(base))
+    # missing ledger but sim has non-pending attempt
+    print('missing --ledger nonpending:', cli(base))
+    # malformed sim journal non-dict
+    badsp=td/'bad.jsonl'; badsp.write_text('[1,2]\n')
+    print('sim line is list:', cli(['plan-upgrade',str(badsp),'--old-sha',H_OLD,'--new-sha',H_NEW,'--corpus-sha',C_CUR]))
+    badsp.write_text('"hello"\n')
+    print('sim line is string:', cli(['plan-upgrade',str(badsp),'--old-sha',H_OLD,'--new-sha',H_NEW,'--corpus-sha',C_CUR]))
+    badsp.write_text('{"op":"register_rule"}\n')
+    print('register_rule missing record:', cli(['plan-upgrade',str(badsp),'--old-sha',H_OLD,'--new-sha',H_NEW,'--corpus-sha',C_CUR]))
+    # malformed ledger missing key
+    badlp=td/'badl.jsonl'; badlp.write_text('{"seq":1,"timestamp_utc":"t","event_type":"sim_evaluation_receipt","actor_id":"a","payload":' + json.dumps({'rule_id':'wk','round_id':1,'outcome':'improved','base_checkpoint_sha':H_OLD,'corpus_sha':C_CUR}) + ',"prev_sha256":"'+'0'*64+'","entry_sha256":"'+'1'*64+'"}\n')
+    print('ledger missing keys partly:', cli(base+['--ledger',str(badlp)]))
+    badlp.write_text('{"seq":1}\n')
+    print('ledger only seq:', cli(base+['--ledger',str(badlp)]))
+    badlp.write_text('{"seq":1,"timestamp_utc":"t","event_type":"e","actor_id":"a","payload":5,"prev_sha256":"'+'0'*64+'","entry_sha256":"'+'1'*64+'"}\n')
+    print('ledger payload int:', cli(base+['--ledger',str(badlp)]))
+    badlp.write_text('{"seq":1,"timestamp_utc":"t","event_type":"e","actor_id":"a","payload":{},"prev_sha256":"'+'0'*64+'","entry_sha256":"é"*64}\n')
+    print('ledger unicode digest:', cli(base+['--ledger',str(badlp)]))
+    # probes path is dir
+    print('probes path is dir:', cli(base+['--probes',str(td),'--ledger',str(lp)]))
+    # ledger path is dir
+    print('ledger path is dir:', cli(base+['--ledger',str(td)]))
+> build · deepseek-v4.1-flash
+$ grep -l "J1\|journal-completeness\|EXO8-R2-J\|whole rule\|delete entire" /tmp/*.log /tmp/*.txt /tmp/*.json 2>/dev/null | head -20
+(no output)
+> build · deepseek-v4.1-flash
+$ grep -n "verdict\|Verdict\|PASS\|FAIL" /tmp/oc_run_4.log | tail -30
+(no output)
+> build · deepseek-v4.1-flash
+✗ python3 -I -B -m unittest discover -s tests -p 'test_sim_evidence.py' 2>&1; echo "EXIT:$?" failed
+Error: Working directory does not exist: [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo8-r3-ds-WfXNn0
+> build · deepseek-v4.1-flash
+$ python3 -I -B -m unittest discover -s tests -p 'test_sim_evidence.py' 2>&1; echo "EXIT:$?"
+..........
+----------------------------------------------------------------------
+Ran 10 tests in 0.172s
+
+OK
+EXIT:0
+> build · deepseek-v4.1-flash
+$ python3 -I -O -B -m unittest discover -s tests -p 'test_sim_evidence.py' 2>&1; echo "EXIT:$?"
+..........
+----------------------------------------------------------------------
+Ran 10 tests in 0.939s
+
+OK
+EXIT:0
+$ python3 -I -B -W error -m unittest discover -s tests -p 'test_sim_evidence.py' 2>&1; echo "EXIT:$?"
+..........
+----------------------------------------------------------------------
+Ran 10 tests in 1.275s
+
+OK
+EXIT:0
+> build · deepseek-v4.1-flash
+$ find [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo8-r3-ds-WfXNn0 -name '__pycache__' -o -name '*.pyc'; find /tmp -maxdepth 1 -name 'exo8-r3-verify' -print
+(no output)
+> build · deepseek-v4.1-flash
+**Verdict: FAIL on item 6.** All six enumerated reproducers (J1–J4, CLI duplicate guard) pass, but the strict “0 remaining journal-completeness bypasses” claim is false: deleting or consistently renaming an **entire rule** in `sim.jsonl` while its resolved receipts remain in `ledger.jsonl` fails open (CLI exits 0).
+
+## Enumerated checks — PASS (26/26 independent cases)
+
+**J1 — PASS**
+- `round2 -> round_id=99/outcome='pending'/evidence=None`, reload + plan:
+  `SIMEvidenceError: missing resolved attempt for rule 'pref.reg2' ledger evaluation receipt f2dbcb65c8961538d9e6fc45f8f57727cbe5dfbad310c5e91946f6b52556a24b`
+- `base_checkpoint_sha` changed: `SIMEvidenceError: evaluation receipt base_checkpoint_sha mismatch`
+- `corpus_sha` changed: `SIMEvidenceError: evaluation receipt corpus_sha mismatch`
+- append event `rule_id` changed: `SIMEvidenceError: evaluation receipt rule_id mismatch: expected 'pref.other', got 'pref.reg2'`
+- downgrade keeping round 2: `SIMEvidenceError: pending attempt for rule 'pref.reg2' round 2 conflicts with resolved evaluation receipt f2dbcb...`
+
+**J2 — PASS**
+- all `append_attempt` lines deleted (registration retained): `SIMEvidenceError: missing resolved attempt ... 7cc44462d6c84f2dccea6658411afab4f8f9ee4170a4af7c78a46ec4810a5fc9`
+- duplicate round 1/drop round 2: `SIMEvidenceError: missing resolved attempt ... f2dbcb...`
+- only round 2 deleted (stricter): same `missing resolved attempt` error
+- plan-upgrade raised the same errors.
+
+**J3 — PASS**
+All 5 fields, reload and plan:
+- `capability_id mismatch ... journal has 'cap.forged', ledger registration recorded 'cap.pref.meta'`
+- `rule_kind mismatch ... 'durable_invariant' ... 'preference'`
+- `adapter_id mismatch ... 'weft-eido' ... 'corpus'`
+- `base_checkpoint_sha mismatch ... 'bbbb…' ... 'aaaa…'`
+- `corpus_sha mismatch ... 'dddd…' ... 'cccc…'`
+
+**J4 — PASS**
+- deleting `mark_contested`: `SIMEvidenceError: contested state mismatch for rule 'pref.veto': journal has False, ledger recorded True`
+- initial `contested:true -> false`: `SIMEvidenceError: contested state mismatch for rule 'pref.init_veto': journal has False, ledger recorded True`
+- reload and plan both raised.
+
+**CLI duplicate guard — PASS**
+- rc=1, stderr empty, stdout exactly:
+  `{"ok": false, "error": "duplicate baseline probe for rule_id 'wk.dup'"}`
+
+## Residual journal-completeness bypass — FAIL
+
+Root cause: `_verify_rule_state_against_ledger()` only iterates rules present in `sim.jsonl`; it never checks that every ledger `sim_rule_registered` rule still exists in the journal. Orphaned ledger receipts/contest state are ignored.
+
+Clean journal: `pref.reg2 -> escalate_human / repeated_preference_regressions`.
+
+Attack A — delete the whole `pref.reg2` registration + both `append_attempt` lines (receipts remain in ledger):
+```
+rc = 0
+stderr = ''
+actions = [{"rule_id": "pref.other", "action": "recompile", "reason": "authorized_preference_repin_to_new_checkpoint"}]
+```
+`pref.reg2` silently disappears; no `SIMEvidenceError`.
+
+Attack B — consistently rename `pref.reg2 -> pref.ghost` and downgrade both attempts to `round_id=99/pending/evidence=None`:
+```
+rc = 0
+stderr = ''
+actions:
+  {"rule_id": "pref.ghost", "capability_id": "cap.pref.reg2", "action": "recompile", ...}
+  {"rule_id": "pref.other", "capability_id": "cap.pref.other", "action": "recompile", ...}
+```
+No error despite the renamed rule still carrying `cap.pref.reg2` and its two regressed receipts remaining in the ledger.
+
+If whole-rule omission is outside the intended threat model, items 1–5 are fully verified and only the literal item-6 zero-bypass assertion fails.
+
+## Test matrices — all clean
+
+| Command | Result |
+|---|---|
+| `unittest discover -s tests -B` | 50 tests, `OK (skipped=2)`, exit 0 |
+| `unittest discover -s tests -O -B` | 50 tests, `OK (skipped=2)`, exit 0 |
+| `unittest discover -s tests -B -W error` | 50 tests, `OK (skipped=2)`, exit 0 |
+| `tests/test_sim_evidence.py -I -B` | 10 tests, `OK`, exit 0 |
+| `tests/test_sim_evidence.py -I -O -B` | 10 tests, `OK`, exit 0 |
+| `tests/test_sim_evidence.py -I -B -W error` | 10 tests, `OK`, exit 0 |
+
+The 2 skips are the live 4-layer vertical-stack tests requiring sibling `MDE_BIN`/`WARP_SRC`/`WEFT_SRC`; unrelated to SIM evidence.
+
+Repo was not modified; no `__pycache__`/`.pyc` created, and `/tmp` scratch was removed.

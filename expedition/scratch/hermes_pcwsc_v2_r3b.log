@@ -1,0 +1,25 @@
+Audit complete. Read-only; tree untouched (SHA256SUMS re-verified all OK, no stray files). All three files tokenize clean (rc=0); prereg/verdict JSON valid.
+
+CLOSURE TABLE
+  Item                                    Status   Key evidence
+  R3-P1 Exact ActGram-EF + Triton         CLOSED   compiler.py:559,636-671,679-690,702
+  R3-P2 Honest wall budget                CLOSED   modal:426-427,435-436,471-474,1209-1222
+  R3-P3 Image pins                        CLOSED   modal:1436
+  R2 P1-1 cone space / P1-2 pad-mask RMS  INTACT   compiler.py:440-446; test:982-1011
+  R2 P1-3 KG-4 C2 cone dominance, KG-5 2.0s INTACT  modal:1016-1018; 360,823 (default 2.0)
+
+R3-P1 detail: u_norm=U/diag(U) (559, diag>1e-12 guard 553-558) makes (col−q)·u_norm ≡ err_norm·U, so the update is bit-identical in math to _quantize_matrix_actgram_ef:204-211; block-accumulated residual @ U[j1:j2,j2:] is exact by upper-triangularity (671/690 ≡ numpy:211). Kernel arg order at 649-667 matches signature 464-481 exactly (w,u,inv,sc,ct,qt,rt,M_tot,B,4 strides,c_min,c_max); masks rm<M_tot / rk<B / rk>off correct; out_off=off*M_tot+rm coalesced with ct_buf/qt_buf/rt_buf (bs,m_tot); w_tile -= r_col⊗u_row exact and its loss from `work[:,j1:j2]` is harmless (that slice is never re-read); grid (m_tot+31)//32 covers all rows; dtypes uniform fp32; addmm_ into the strided view is a valid cuBLAS ldc=k layout; int64 index arithmetic. CPU fallback (679-688) is the same exact u_norm column loop. :702 FP64 (code+0.5)*scale; :692-706 zero-row; no .cpu().tolist(), no `for mult in scale_mults` (batched s_cnt·m at 632).
+
+R3-P2 detail (independently recomputed, matches artifact): local_err_s 9.32s / 10.20s; eval_prefill_s 6.19s / 4.59s; total 601.19s ≤ 720 (prereg cap, gated at 1222) and ≤ 900 (0.5·1800, 471-474); peak CPU RAM 18.83 GiB < 24; usd 0.835 ≤ 12. STAGE1_VERDICT's 601.19s/0.334 agrees → model executes as written.
+
+test_18: asserts loss_ef ≤ loss_np*1.001 (910), code_match ≥ 0.999 (911), precomputed-factor equality (915-917), and TRITON_INTERPRET=1 subprocess with wq diff==0.0 + exact sc/cd equality vs use_triton=False (919-948); m=16 < BLOCK_M=32 and k=160 → exercises row masking and a short trailing block (b_len=32).
+
+NEW ISSUES
+  P2-1 compiler.py:636-639 — no fail-closed proof the kernel was actually taken on CUDA. If `import triton` fails, it silently drops to the exact but ~k/128× slower Python column loop (673-690), which gpu_ef_s (modal:405-420) does not budget; and the real CUDA JIT (dynamic `for off in range(0,B)`, int64 indexing) is never compiled in staging — only the CPU interpreter path is tested. First GPU compile happens inside the paid run (mitigated: C4_null EF at modal:2175 runs early, so a JIT failure is cheap).
+  P3-1 compiler.py:518,570,600 — `sub_block_size` is now dead (accepted, ignored); behaviour is exact, but the vestigial kwarg is misleading.
+  P3-2 modal:1436 — accelerate/safetensors/numpy/nvidia-ml-py unpinned (only torch/transformers pinned, as required).
+  P3-3 modal:413 — sram_ef_s assumes 12 TFLOPS for a ~256 elem-op/column register loop; headroom to the 720s self-cap is only 119s (a ~10× kernel regression → ~753s breaches 720 but still clears the 900s hard gate).
+
+VERDICT: CLEAR_FOR_LIVE_SPEND (P0: 0 | P1: 0 | P2: 1 | P3: 3)
+
+session_id: local-3200165e01fa1d90c3adea39bbcf04f67b6665baff1250285e6336b42f6ccadb

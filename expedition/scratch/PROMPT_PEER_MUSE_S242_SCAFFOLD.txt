@@ -1,0 +1,28 @@
+Work strictly as ONE agent; NEVER invoke workflow/subagent tools and NEVER load the real multi-GB Inkling-2-Mini weights in this phase (CPU + tiny mock-torch selftest ONLY! Real GPU0 run comes next under host_resource_guard.py).
+
+Build Pillar A **Track S242 (`Silqing-2.1-Compact`)** in `$HOME/Projects/expedition/track-s242-silqing-2-1-compact/` following `$HOME/.gemini/config/plugins/aletheia-research/profiles/probe.md` (`1-Pass GPU` discipline) and reusing the verified patterns from `$HOME/Projects/expedition/track-s240-silqing-lamq/verify_s240_lamq_siliquant.py` and the merged `Moissanite-Labs/silqing` `docs/SILQING_2_1_COMPACT_ROADMAP.md`.
+
+Scientific Goal & Preregistered Kill Gates (`PREREGISTRATION.json`):
+Test whether upgrading early layers `L0..L5` from 2-bit to **3-bit** while keeping `6-8 bit` `v_proj`/`o_proj` (+ BF16 loop `W_o`), protected `4-bit` `L18` PKM, and frequency-tiered `lm_head`/`embed` (`Silqing-2.1-Compact`) cures the `S240` 2-bit WT2 wall (`+0.2104` NLL) while staying `<= 9.5 GB` and beating the matched-byte inverted-sensitivity null on GSM8K!
+
+Arms (preregistered):
+1. `arm0_silqing20_ref`: Silqing-2.0 uniform 4-bit baseline (~12.01 GB).
+2. `arm1_silqing21_compact`: **Silqing-2.1-Compact** (`3-bit` `L0..L5`, `6-8 bit` `v_proj`/`o_proj` + BF16 loop `W_o`, `4-bit` `L18` PKM, frequency-tiered `lm_head`/`embed`, exact footprint `<= 9.5 GB`).
+3. `arm2_matched_byte_inverted_null`: Exact matched-byte (`within 0.5%`) inverted-sensitivity adversarial null (swaps protection away from `v_proj`/`o_proj`/`L18` PKM/late layers into low-sensitivity weights while keeping identical total byte count!).
+4. `arm3_s240_2bit_early_ref`: S240 `2-bit L0..L5` reference arm (~8.32 GB) confirming direct within-run comparison of the 2-bit vs 3-bit early-layer cure.
+
+Preregistered Kill Gates (all exact, fail-closed, checked in `--check`):
+- `KG-S242-1`: `arm1_silqing21_compact` total serialized weight bytes `<= 9,500,000,000` (`<= 9.5 GB`) AND `>= 20%` smaller than `arm0_silqing20_ref`.
+- `KG-S242-2`: `arm1_silqing21_compact` WikiText-2 NLL delta vs `arm0` `<= +0.04` (curing the `+0.2104` 2-bit wall!).
+- `KG-S242-3`: `arm1_silqing21_compact` GSM8K NLL delta vs `arm0` `<= +0.03` AND beats `arm2_matched_byte_inverted_null` by `>= +0.02` NLL (causal sensitivity proof!).
+- `KG-S242-4`: `arm1_silqing21_compact` Passkey retrieval `== 40/40` (zero long-context degradation).
+- `KG-S242-5`: Matched-byte null parity (`|bytes(arm2) - bytes(arm1)| / bytes(arm1) <= 0.005`) + real 100 Hz NVML telemetry (`KNOWN_THROTTLE_MASK = 0x7FFULL`, `fn_thr_` fail-closed, `UNCONTROLLED_LAPTOP_NOT_CLAIMED`, peak VRAM `< 7.5 GiB`, post-teardown `memory_allocated() == 0`).
+
+Deliverables (in `$HOME/Projects/expedition/track-s242-silqing-2-1-compact/`):
+1. `PREREGISTRATION.json` (clean relative paths, ZERO `/home/` paths, exact SHA-256 hash recorded).
+2. `verify_s242_silqing_compact.py`:
+   - `sys.dont_write_bytecode = True`
+   - Modes: `--cpu-selftest` (exact `Fraction` byte-budget allocation + matched-byte parity + AST/JSON hygiene + R5 must-fail probes), `--torch-selftest` (tiny mock Inkling-2-Mini model with `ids % mock_vocab`, `w_emb.to(hidden.dtype)`, real pack->dequant->forward parity across 2/3/4/6/8-bit + tiered `lm_head`, `strict=True`, `sys.modules` clean — runs in <5s CPU/tiny GPU!), `--run-live-gpu` (loads local cached `thinkingmachines/Inkling-2-Mini` with `HF_HUB_OFFLINE=1`, executes all 4 arms with chunked logits `< 8 GiB`, length-sorted eval, real `100 Hz` NVML monitor with `Lock` + `not thread.is_alive()` pre-`nvmlShutdown()`, flushes `STAGE1_VERDICT.json` + `STAGE1_REPORT.md` pre-teardown, verifies `memory_allocated() == 0`), and `--check` (strict closed-keyset JSON re-derivation, type-strict `type(x) is int`, no `NaN`/`Inf`, R5 probes, zero hardcoded `True` skips).
+3. `test_s242_cpu.py`: comprehensive unit + R5 must-fail test suite passing under `python3 -I -B`, `-I -O -B`, and `-I -B -W error`.
+4. Run `--cpu-selftest`, `$HOME/.venvs/aletheia-gpu/bin/python3 -I -B verify_s242_silqing_compact.py --torch-selftest` (CPU-only `CUDA_VISIBLE_DEVICES="" HF_HUB_OFFLINE=1`!), `3x -I test_s242_cpu.py`, and `PYTHONPATH=$HOME/Projects/expedition/publish/aletheia-s168-velocity-engine python3 -B -m aletheia audit-check $HOME/Projects/expedition/track-s242-silqing-2-1-compact --safety-scan`.
+5. Ensure ZERO `.pyc`/`__pycache__`/weights in track dir, and return a <=10 line readiness receipt confirming `--cpu-selftest` and `--torch-selftest` PASS and ready for solo GPU0 `--run-live-gpu`!

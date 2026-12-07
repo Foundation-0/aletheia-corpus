@@ -1,0 +1,425 @@
+URL: https://jyopari.github.io/posts/attn-simplicity
+STATUS: 200
+LEN_CHARS: 30745
+
+Simplicity Bias in Attention 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+Simplicity Bias in Attention 
+ 
+Jyo Pari, Shivam Duggal, Rafael Hanashiro, Lucas Torroba-Hennigen
+Pulkit Agrawal, Yoon Kim 
+ 
+
+ 
+ 
+TL;DR 
+ 
+Linear attention performs better on in-context regression, while softmax performs better on lookup/retrieval. We introduce a learnable polynomial family of attention functions that includes linear attention and can approximate softmax. We study initialization as a way to introduce a simplicity bias: start from linear attention and allow training to learn more complex functions. With this initialization, polynomial attention performs close to the better baseline on both tasks. Interestingly, on regression, polynomial attention performs better when initialized as linear attention than when initialized with a softmax approximation, despite identical expressive capacity. This suggests that a simple starting function can introduce a useful simplicity bias through its effect on training dynamics. 
+ 
+
+When many solutions fit the data, which one does training find? Occam’s razor suggests preferring a simpler explanation. As neural networks grow larger, they can represent increasingly complicated functions. Initialization and regularization are therefore important tools for encouraging training to find simpler solutions that generalize well. 
+
+This idea has been studied extensively in feedforward networks. Huh et al. show that linear overparameterization can encourage representations with lower effective rank without changing expressive capacity. Weight decay encourages smaller weights. These are different ways to encourage simplicity bias within a flexible model. 
+
+In attention, we usually fix the rule that converts query–key similarities into weights, choosing a form such as linear or softmax attention. This choice introduces a bias: the more complex nonlinear function used by softmax may help on some tasks and hurt on others. Can we find a more general formulation of attention, and revisit how to guide learning toward simpler solutions within it? 
+
+We learn polynomial functions of the attention scores. This family includes linear attention exactly and can approximate softmax. We initialize it as linear attention and let training change the additional coefficients. We compare this model with fixed linear and softmax attention, then test how changing its initialization affects performance. 
+ 
+
+Linear attention and softmax 
+
+We use bold lowercase for vectors, bold uppercase for matrices, and ordinary italic for scalars. Let \(\mathbf{q}\) be a query, and let \(\mathbf{k}_i\) and \(\mathbf{v}_i\) be the \(n\) keys and values it can attend to. Queries and keys have dimension \(d\). We L2-normalize them to obtain \(\hat{\mathbf{q}}\) and \(\hat{\mathbf{k}}_i\). 
+
+Each attention layer learns a scalar \(\gamma\), initialized at zero. We set the score multiplier to \(g=e^\gamma\), so it starts at one and stays positive while \(\gamma\) can take any real value. The attention scores are 
+
+\[s_i=g\,\hat{\mathbf{q}}^\top\hat{\mathbf{k}}_i.\] 
+
+Linear and softmax attention turn these scores into outputs differently: 
+
+ 
+\[A_{\mathrm{linear}}(\mathbf{q})=\frac1n\sum_{i=1}^{n}s_i \mathbf{v}_i.\] 
+ 
+\[A_{\mathrm{softmax}}(\mathbf{q})=\frac{\sum_{i=1}^{n}e^{s_i}\mathbf{v}_i}{\sum_{i=1}^{n}e^{s_i}}.\] 
+ 
+
+For softmax, the multiplier acts as an inverse temperature: increasing it makes the weights more selective. If \(T\) denotes temperature, then \(g=1/T\). 
+
+The interactive figure below shows how each attention function maps a query to an output. Each mesh shows where a regular grid of queries maps in output space, with the keys and values held fixed. It starts with unnormalized queries and keys, using scores \(s_i=g\mathbf{q}^\top \mathbf{k}_i/\sqrt d\). For fixed keys and values, linear attention is then linear in the query. Softmax bends this mapping and keeps the output inside the values’ convex hull. Turning on QK norm switches to the normalized scores used in training. 
+ 
+
+Softmax may seem more flexible because it applies a nonlinear function to the scores. With suitable keys, values, and scales, it can also approximate linear behavior locally. The two attention functions have different constraints, though: softmax weights are positive and sum to one, while our linear attention uses signed weights. 
+
+To see how this choice affects learning, we keep the architecture fixed and compare the attention functions on two tasks. 
+
+Two simple tasks 
+
+In-context linear regression 
+
+We adapt the in-context regression task of Ekin Akyürek et al. 
+
+For each sequence, we sample a new matrix \(\mathbf{W}\in\mathbb R^{2\times2}\) and generate examples using \(\mathbf{y}_i=\mathbf{W}\mathbf{x}_i\). The model sees eight input-output pairs, followed by a new input: 
+
+\[
+ (\mathbf{x}_1,\mathbf{y}_1),\ldots,(\mathbf{x}_8,\mathbf{y}_8),\mathbf{x}_9
+ \quad\longrightarrow\quad\hat{\mathbf{y}}_9.
+\] 
+
+Its task is to predict \(\mathbf{y}_9=\mathbf{W}\mathbf{x}_9\). We train with mean squared error, averaged over the two output coordinates. 
+
+Since \(\mathbf{W}\) changes between sequences, the model has to use the examples in its context to predict the new output. 
+
+The name “linear attention” does not mean that the model solves linear regression. The attention operation does not generally compute least squares, and the network still has to learn how to infer a new mapping from each sequence. In fact, the original study by Akyürek et al. uses softmax transformers for in-context linear regression. It is therefore unclear a priori whether linear attention will perform better in this setting. 
+
+Lookup on an 8 × 8 grid 
+
+Imagine an 8 × 8 grid where each location is randomly assigned a label, either 0 or 1. The model sees every coordinate and its label. We then give it one of those coordinates again and ask it to return the matching label. 
+
+ 
+
+For each sequence, we generate a new set of random labels and show the model all 64 coordinate-label pairs in a shuffled order. The query is one of these same 64 coordinates. 
+
+Hover over the grid to choose a query. Here, (1/7, 1/7) should return 0 . In the next sequence, that same coordinate could have a different label, so the model has to retrieve the answer from the current context. 
+
+Coordinates are evenly spaced from −1 to 1 on each axis. The exact numeric input format for both tasks is in the appendix . 
+
+The model outputs two scores, one for label 0 and one for label 1. We choose the label with the higher score. We train with cross-entropy and report the percentage of queries answered correctly. 
+ 
+
+ 
+ 
+Model and training 
+ 
+
+We use the same architecture for both tasks and all three attention types: \(N=6\) residual attention blocks of width 32, followed by an attention readout. The models have about 27,000 parameters. In the diagram, \(\mathbf{H}^{(\ell)}\) denotes the sequence of hidden states entering block \(\ell\). 
+ 
+ 
+
+ 
+ 
+\(\mathbf{H}^{(\ell)}\) 
+ 
+\(\mathbf{H}^{(\ell+1)}\) 
+ 
+\(\times N\) 
+ 
+ 
+ 
+Each token can attend to itself and earlier tokens. Every attention layer uses QK normalization and the learned score multiplier defined above. 
+ 
+Our starting point was a feedforward network, which alternates learned linear maps and ReLU. We use a similar pattern, replacing each linear layer with attention and an output projection, followed by ReLU. There is no separate MLP. We can then change the attention function while keeping the rest of the block fixed. Attention depends on the input sequence, and the blocks also contain QK normalization, RMSNorm, and ReLU, so even the network with linear attention is nonlinear overall. 
+ 
+For the main comparisons, we use a batch size of 1,024 and perform 10,000 updates, using three different seeds (0–2). We tune peak learning rate separately for each task and attention type. The rest of the optimizer settings are shared. 
+ 
+ 
+
+We first compare linear and softmax attention. Hover over the curves to inspect a validation point, or select a seed. 
+ 
+
+Linear attention reaches lower error on regression, while softmax reaches higher accuracy on lookup. Both comparisons hold across all three reported seeds (0–2), with learning rates tuned separately for each task and attention type. 
+
+ Wang, Shi, and Fox interpret attention as regression from keys to values. Linear attention gives the same prediction as starting a linear map at zero, taking one least-squares gradient step, and applying it to the query. In our formulation, the multiplier \(g\) acts as that step’s size when the loss is averaged over keys. This generally does not solve least squares exactly. QK-normalized softmax attention instead predicts a locally weighted average of the values. Here, the keys and values are learned internal features. This connection alone does not tell us which regression algorithm the full network learns to implement. 
+
+Does linear attention just learn this task faster, or does the gap persist with more training? We increase the training budget tenfold, scaling the peak learning rate down by \(\sqrt{10}\). Linear attention still performs better in this seed-0 experiment. Details and alternative schedules are in the appendix . 
+ 
+
+These tasks favor different attention functions. This motivates learning the attention function, with linear attention as the starting point. 
+
+Learning the attention function 
+
+Linear and softmax attention can both be written as a weighted sum of values divided by a sum over scores: 
+
+ 
+\[A_{\mathrm{linear}}(\mathbf{q})=\frac{\sum_i s_i \mathbf{v}_i}{\sum_i 1}.\] 
+ 
+\[A_{\mathrm{softmax}}(\mathbf{q})=\frac{\sum_i e^{s_i}\mathbf{v}_i}{\sum_i e^{s_i}}.\] 
+ 
+
+The difference is how each operation transforms the scores. Let \(G\) transform the scores used to weight the values, and \(H\) transform the scores used in the denominator. We can then write 
+
+\[A(\mathbf{q})=\frac{\sum_{i=1}^{n}G(s_i)\mathbf{v}_i}{\sum_{i=1}^{n}H(s_i)}.\] 
+
+Choosing \(G(s)=s\) and \(H(s)=1\) gives linear attention. Choosing \(G(s)=H(s)=e^s\) gives softmax. But we do not have to fix either transformation in advance, or require them to be the same. 
+
+We learn a polynomial for each function. Its degree \(P\) is the highest power of the score it can use. Let \(a_r\) and \(b_r\) be the coefficients of power \(r\). We fix the constant term of \(H\) at one: 
+
+\[
+ G(s)=\sum_{r=0}^{P}a_rs^r,\qquad H(s)=1+\sum_{r=1}^{P}b_rs^r.
+\] 
+
+Each attention block, as well as the readout, learns its own coefficients. The constant term of \(H\), which we call \(b_0\), stays fixed at one. We use \(P=8\) in our experiments. The denominator sums \(H\) over the visible keys; the resulting attention weights can be signed and need not sum to one. 
+
+This family contains linear attention exactly. It can also approximate softmax: define the truncated exponential 
+
+\[T_P(s)=\sum_{r=0}^{P}\frac{s^r}{r!}.\] 
+
+Setting \(G=H=T_P\) replaces the exponential in softmax with its Taylor polynomial. At finite degree this is an approximation, whose accuracy depends on the score range. 
+
+The animation below moves the coefficients between linear attention and truncated softmax. You can move the query, keys, or values while it runs. Moving a coefficient stops the animation so you can edit the function; Interpolate pauses or restarts it. The numerator coefficients control how each score weights its value, and the denominator coefficients control normalization. The degree sets the highest available power. These edits change the function directly, without retraining. 
+ 
+
+ Kolmogorov–Arnold Networks (KANs) also replace fixed functions with learned ones, using univariate splines on network edges. Here, we learn polynomial functions of attention scores. 
+
+Polynomial attention itself is not a new idea. PolySketchFormer studies polynomial kernels and sketching, while TaylorShift develops efficient computations for second-order Taylor-softmax. Both use the same polynomial function to weight the values and compute the normalization. We learn the numerator and denominator coefficients independently and initialize them to give linear attention. 
+
+ 
+
+Starting from linear attention 
+
+We initialize every attention layer to linear attention: 
+
+\[G(s)=s,\qquad H(s)=1.\] 
+
+We set \(a_1=1\) and all other trainable coefficients to zero. Each layer starts with the same attention operation as the linear model, and all trainable coefficients can change from the first update. We use this linear starting point to encourage a simplicity bias. 
+
+Keeping the denominator stable 
+
+Some polynomial runs train successfully, while others produce nonfinite losses. To understand the failures, write the denominator for query \(\mathbf{q}\) as 
+
+\[D(\mathbf{q})=\sum_{i=1}^{n}H(s_i).\] 
+
+At linear initialization, \(H(s)=1\), so \(D(\mathbf{q})=n\). As the coefficients change, positive and negative terms can cancel. If their sum reaches zero, the attention output divides by zero. 
+
+We sweep learning rates on both tasks without constraining the denominator. Nine of the 30 runs produce a nonfinite result. In the five failures we inspect, the scores and numerator remain finite, but the computed denominator reaches exactly zero. The right panel shows one such failure: the smallest denominator magnitude per visible key, \(|D(\mathbf{q})|/n\), across queries and layers. 
+ 
+
+We prevent this cancellation by bounding how far \(H\) can move from one. Let \(\rho\) be a fixed bound, with \(0<\rho<1\). We require \(|H(s)-1|\le\rho\) for every score a layer can produce. 
+
+QK normalization bounds the possible scores. The normalized query and key have norms at most one, so Cauchy–Schwarz gives \(|s|\le g\). Define a coefficient budget 
+
+\[m=\sum_{r=1}^{P}|b_r|g^r.\] 
+
+The coefficient budget bounds the deviation of \(H\) from one. By the triangle inequality, 
+
+\[
+ \begin{aligned}
+ |H(s)-1|&=\left|\sum_{r=1}^{P}b_rs^r\right|\\
+ &\le\sum_{r=1}^{P}|b_r|\,|s|^r
+ \le\sum_{r=1}^{P}|b_r|g^r=m.
+ \end{aligned}
+\] 
+
+After each optimizer update, we compute \(m\) using the updated multiplier and coefficients. If \(m>\rho\), we multiply all nonconstant denominator coefficients by \(\rho/m\). Otherwise, we leave them unchanged. This rescaling ensures \(m\le\rho\). The constant term stays at one, and the multiplier and numerator coefficients are unchanged by the rescaling. 
+
+Every denominator term now lies between \(1-\rho\) and \(1+\rho\). Summing over the \(n\) visible keys gives 
+
+\[n(1-\rho)\le D(\mathbf{q})\le n(1+\rho).\] 
+
+We use \(\rho=0.5\), so the denominator stays between \(n/2\) and \(3n/2\). This keeps it positive and away from zero without clamping the forward computation. The same rule applies to every block and the readout, on both tasks. It restricts the denominator’s variation while leaving the numerator coefficients free. 
+
+We call this update the denominator projection . The playground lets you edit coefficients freely; during training, we also apply this projection. Below, we compare the learning-rate sweeps with and without projection. Crosses mark runs that produce nonfinite results; the diagnostic details are in the appendix . 
+ 
+ 
+
+Polynomial attention on both tasks 
+
+We train polynomial attention with linear initialization and the denominator projection. We select its learning rate using the same sweep and seeds as for the baselines. 
+
+ 
+
+Across the three reported seeds (0–2), polynomial attention matches softmax on lookup and comes close to linear attention on regression, starting from linear attention in both tasks. The 100,000-update results for all three models are in the appendix . 
+
+Why start linear? 
+
+Does the linear initialization matter? We keep the polynomial family fixed and change only the starting coefficients. Linear attention remains available to the model from either initialization. 
+
+We test this on in-context linear regression. Instead of initializing \(G(s)=s\) and \(H(s)=1\), we initialize both functions to the degree-eight approximation of the exponential introduced above: \(G=H=T_8\). 
+
+We use the same training setup for both initializations. We also widen the denominator bound to \(\rho=1.8\) for both, so that neither starting function needs to be rescaled to satisfy the constraint at initialization. The original-bound comparison is in the appendix . 
+ 
+
+ Illustrative function-space slice. 
+
+Linear initialization performs better across all three reported seeds (0–2). Both models can learn the same attention functions, but starting from the softmax approximation does not recover the same performance within this training budget. 
+
+We have not measured whether the runs reach different basins or whether their final attention functions differ in simplicity. The landscape is a schematic illustration. 
+ 
+
+Appendix: experimental details 
+
+We evaluate all attention types with dense attention matrices and compare what they learn. We do not measure computational speedups. The attention comparisons use the main runs, and the initialization comparison uses a separate set of matched reruns. The results include 18 main runs, eight stabilization ablations, 270 main LR sweep runs, 12 initialization runs, nine longer-training runs, and 30 additional runs without denominator projection. The failure analysis examines five of the nine failed unprojected runs. 
+ 
+ Task data, input encoding, and losses 
+ 
+
+ 
+Linear regression 
+ 
+For each sequence, the entries of \(\mathbf{W}\in\mathbb R^{2\times2}\) are drawn independently from \(\mathcal N(0,1/2)\). We independently sample nine inputs \(\mathbf{x}_i\) uniformly from \([-1,1]^2\), and set \(\mathbf{y}_i=\mathbf{W}\mathbf{x}_i\). 
+ 
+Each of the eight example tokens is \([x_{i,1},x_{i,2},y_{i,1},y_{i,2},1]\). The ninth token is \([x_{9,1},x_{9,2},0,0,0]\), withholding the query’s answer. The input has nine tokens with five fields each. 
+ 
+For a batch of \(B\) sequences, superscript \((b)\) identifies the sequence. Training and validation use mean squared error over both output coordinates: 
+ 
+\[
+ \mathcal L_{\mathrm{reg}}=\frac{1}{2B}\sum_{b=1}^{B}
+ \big\|\hat{\mathbf{y}}_9^{(b)}-\mathbf{y}_9^{(b)}\big\|_2^2.
+ \] 
+ 
+For comparison, let \(\mathbf{U}\) be a candidate regression matrix fitted to the \(n=8\) context examples. Its ordinary least-squares objective and a gradient-descent update with step size \(\eta\) are 
+ 
+\[
+ \begin{gathered}
+ J(\mathbf{U})=\frac{1}{2n}\sum_{i=1}^{n}\|\mathbf{U}\mathbf{x}_i-\mathbf{y}_i\|_2^2,\\[.5em]
+ \mathbf{U}^{(t+1)}=\mathbf{U}^{(t)}-\frac{\eta}{n}\sum_{i=1}^{n}
+ (\mathbf{U}^{(t)}\mathbf{x}_i-\mathbf{y}_i)\mathbf{x}_i^\top.
+ \end{gathered}
+ \] 
+ 
+ Akyürek et al. give constructive implementations of single-example gradient updates and closed-form ridge regression in transformers. The equation above illustrates full-batch gradient descent. Our networks are trained on query prediction error; we do not assume they implement either algorithm. 
+ 
+Lookup 
+ 
+The coordinate values on each axis are \(-1+2j/7\) for \(j=0,\ldots,7\), stored in float32. Fractions in the figure denote the ideal grid coordinates. Every sequence contains all 64 coordinate pairs in shuffled order. Each coordinate receives an independent label \(y_i\sim\operatorname{Bernoulli}(1/2)\). We choose one of the 64 records uniformly as the query. 
+ 
+Writing the coordinate as \(\mathbf{x}_i=(x_{i,1},x_{i,2})\), its record is \([x_{i,1},x_{i,2},1-y_i,y_i,1]\). The query is \([x_{j,1},x_{j,2},0,0,-1]\), and the target is \(y_j\). Thus every input has 65 tokens with five fields each. 
+ 
+For sequence \(b\), let \(t_b\in\{0,1\}\) be its target and \(\mathbf{z}_b=(z_{b,0},z_{b,1})\) the model’s two scores. We use cross-entropy and report classification accuracy: 
+ 
+\[
+ \mathcal L_{\mathrm{lookup}}=-\frac1B\sum_{b=1}^{B}
+ \log\big[\operatorname{softmax}(\mathbf{z}_b)\big]_{t_b}.
+ \] 
+ 
+\[
+ \operatorname{accuracy}=\frac1B\sum_{b=1}^{B}
+ \mathbf1\!\left\{\arg\max_{c\in\{0,1\}}z_{b,c}=t_b\right\}.
+ \] 
+ 
+The grid figure shows a sequence from this data generator. We arrange the labels spatially to make the task easier to see; the model receives the coordinate-label records in shuffled order. 
+ 
+ 
+
+ 
+
+Learning-rate selection 
+ 
+
+For each task/model pair, we try 15 peak LRs, \(10^{-3}2^{k/2}\) for \(k=-4,\ldots,10\), using seeds 0–2. We select the lowest mean final MSE for regression, and the highest mean final accuracy for lookup with cross-entropy breaking ties. We use one LR per task/model pair, shared across its seeds. The highlighted points are the selected settings. 
+
+We use these same three seeds to select learning rates and for the final reruns. The reruns check reproducibility; they do not test performance on held-out seeds. 
+
+Validation examples are fixed and shared within a task: 32,768 regression sequences or 8,192 lookup sequences per point. Fresh training sequences use separate RNG streams. Validation is measured before training and every 1,000 updates through update 10,000. Shading shows seed ranges, not confidence intervals. 
+ 
+
+Polynomial ablations 
+
+We rerun seed 2 on each task at its selected polynomial LR. “No extras” uses neither projection nor coefficient freezing. “Freeze only” holds the coefficients for the first 1,000 updates without projection. “Projection + freeze” adds that hold to the final projected recipe. The last setting adds degree-weighted coefficient regularization with \(\lambda=0.01\) to projection alone, with no freezing. We do not retune LR separately for these ablations. 
+ 
+
+Without the denominator projection, the lookup “no extras” run becomes nonfinite. We report that as a failure, not as a final accuracy. The freeze-only lookup run finishes at 61.73%; projection alone, projection plus freezing, and projection plus regularization all reach 100% for this seed. 
+
+For the regularized setting, let \(\ell\) index the six attention blocks and the readout. The coefficients \(a_{\ell,r}\) and \(b_{\ell,r}\) belong to layer \(\ell\). With \(\mathcal L_{\mathrm{task}}\) denoting the task loss, the regularized objective is 
+
+\[
+ \begin{gathered}
+ \mathcal R=\sum_{\ell}\left[a_{\ell,0}^{2}+\sum_{r=2}^{8}r^2a_{\ell,r}^{2}+\sum_{r=1}^{8}r^2b_{\ell,r}^{2}\right],\\[.5em]
+ \mathcal L_{\mathrm{train}}=\mathcal L_{\mathrm{task}}+\lambda\mathcal R.
+ \end{gathered}
+\] 
+
+The linear numerator coefficient \(a_1\) is unpenalized and \(b_0=1\) is fixed. This is an optional ablation; \(\lambda=0\) in every main polynomial result above. 
+ 
+ Full optimization settings 
+ 
+
+ 
+The main experiments use no coefficient freezing or coefficient regularizer . The polynomial coefficients have zero AdamW weight decay; the shared network parameters use weight decay 0.01. All three models use global gradient clipping at one and the same schedule shape: constant LR for 6,000 updates, then cosine decay to 10% over the remaining 4,000. 
+ 
+ 
+ Architecture 5 → 32 embedding; six single-head causal residual attention blocks; one final-query attention readout; two outputs. RMSNorm ε = 10⁻⁶, ReLU after each residual block’s output projection; no separate FFN or positional embedding. 
+ 
+ Parameters and score multipliers Linear and softmax models have 27,079 parameters. Polynomial attention adds 119 coefficients, giving 27,198. All models have seven learned positive score multipliers, one per block and one in the readout. We learn an unrestricted scalar \(\gamma\) for each multiplier and set \(g=\exp(\gamma)\), with \(\gamma_0=0\), so every multiplier starts at one. 
+ 
+ Optimizer AdamW, β = (0.9, 0.999), ε = 10⁻⁸. Weight decay 0.01 on shared weights and learned multipliers; zero on polynomial coefficients. Global gradient norm clip 1. 
+ 
+ Budget Batch 1,024; 10,000 updates; seeds 0–2. Same schedule shape and data generator for each attention type within a task. 
+ 
+ Schedule Updates 1–6,000 at peak. For updates 6,001–10,000, t = (update − 6,001)/3,999 and LR = peak × [0.1 + 0.9(1 + cos(πt))/2]. 
+ 
+ Polynomial Degree 8 in every block and readout, separate numerator and denominator coefficients. Exact linear initialization, fixed b₀ = 1, no coefficient freezing or coefficient regularization in main runs. Denominator projection bound 0.5 after each update, using the current multiplier. 
+ 
+ Reproduction In the audit, all 18 main reruns exactly match their reference model parameters, optimizer and RNG states, and recorded metrics on the audited execution setup. 
+ 
+ 
+ 
+
+Longer training 
+
+All nine longer runs use seed 0, batch size 1,024, and 100,000 updates. They start from fresh initializations and are not continuations of the 10,000-update checkpoints. We sample fresh training sequences from the same distribution throughout, so the longer runs also see ten times as many sequences. Context lengths stay the same. 
+ 
+
+“Stretched schedule” uses the selected peak LRs: linear 0.0113137, softmax 0.004, and polynomial 0.008. It holds the peak for 60,000 updates, then uses cosine decay over the remaining 40,000. “Cosine from start” uses peak LR 0.004 for all three models and decays over the full 100,000 updates. “Scaled peak” divides each selected peak LR by \(\sqrt{10}\) and uses the stretched schedule. Every schedule ends at 10% of its peak. We use this scaling as a heuristic for the longer budget. 
+
+All other optimizer settings, including AdamW weight decay 0.01, stay fixed. The fixed weight-decay coefficient produces more cumulative shrinkage over the longer run. Polynomial uses linear initialization, no coefficient freezing or coefficient regularization, and denominator bound 0.5. The longer runs use a different hardware setup from the main 10,000-update comparisons. 
+
+Initialization comparisons 
+
+Both initialization comparisons use seeds 0–2, batch size 1,024, 10,000 updates, and the same flat-then-cosine schedule with peak LR 0.008. We do not retune LR for each initialization. Within each comparison, both initializations use the same hardware setup. 
+ 
+ 
+ Why compare two denominator bounds? 
+ 
+
+ 
+At \(g=1\), the truncated-softmax denominator has coefficient budget \(\sum_{r=1}^{8}1/r!\approx1.7183\). It starts outside the main bound of 0.5, so the projection rescales its denominator coefficients after the first update. 
+ 
+We therefore repeat both initializations with a bound of 1.8, which allows the truncated-softmax initialization without rescaling. This wider bound no longer guarantees a positive denominator throughout training. All six runs finish with finite validation losses. The other settings are identical within each comparison: degree eight, no coefficient freezing, no coefficient regularization, and the same flat-then-cosine schedule. 
+ 
+ 
+
+Unprojected training and denominator failures 
+
+The sweep without projection uses seed 2, the same 15 peak LRs, batch size 1,024, and the original 10,000-update flat-then-cosine schedule. Only the denominator projection is removed. No coefficients are frozen or regularized. Thirteen regression runs and eight lookup runs finish with finite results. The other nine runs produce a nonfinite training or validation result. 
+
+The projected comparison in Figure 8 uses seed 2 from the original LR sweep. The sweeps with and without projection use different hardware setups, so hardware is not controlled in this comparison. 
+
+For the five diagnosed failures, replays on the original execution setup match all saved measurements in the checked prefixes and replay windows. We keep the original forward computation and inspect the sum over visible keys, since a root of the polynomial alone would not establish denominator cancellation. In every examined case, finite scores and numerator values precede a zero computed denominator. We have not diagnosed the other four failures. The denominator trace uses a scale that includes zero and is approximately logarithmic away from it. 
+
+As a separate numerical check, we rescale only the denominator coefficients at each saved pre-failure checkpoint, then apply the normal projection after subsequent updates. All five short diagnostic windows remain finite. These short interventions test numerical stability. They do not establish how the runs would perform after full training. 
+
+Related work 
+
+Our discussion of simplicity bias draws on the simplicity bias of the parameter-function map , spectral bias , and low-rank simplicity bias . These works study different notions of simplicity. In a more specialized setting, Mușat proves an asymptotic relation between minimum weight norms and Kolmogorov complexity, with a logarithmic factor, for constant-precision looped networks. This is a statement about minimum-norm representations, not a guarantee that gradient-based training finds them. The in-context regression task builds on Akyürek et al. 
+
+ Test-time regression connects sequence layers to parametric and nonparametric regression. Its higher-order local polynomial regression construction is different from our learned polynomials of attention scores. KAN is another precedent for replacing fixed nonlinearities with learned functions, using splines on network edges. 
+
+For attention, Katharopoulos et al. develop kernel-feature attention that can be evaluated recurrently. Their construction uses nonnegative similarities and normalizes by their sum; our baseline uses signed dot products and divides by the number of visible keys. Random Feature Attention approximates softmax through random features. PolySketchFormer and TaylorShift study polynomial/Taylor attention and its efficient evaluation. BASED studies the state-size/recall tradeoff. We compare how the task and initialization affect performance when the attention function is fixed or learned. 
+
+There is also prior work on simplicity bias in attention itself. Zhang, Saxe, and Latham study saddle-to-saddle dynamics and the progressive recruitment of effective attention heads in their analyzed models. Our head count is fixed; we vary the attention function and its initialization. Learning the Transformer Kernel learns a kernel’s spectral distribution, and ReBased learns affine transformations of queries and keys within a quadratic-kernel construction to improve in-context recall. Both learn parts of the attention kernel. We learn independent degree-eight numerator and denominator polynomials, initialize them as signed linear attention, and compare performance on two tasks. 
+
+ 
+
+Acknowledgments 
+
+We thank Han Guo, Alex Zhang, Idan Shenfeld, Ryan Bahlous-Boldi, Oliver Sieberling, and Omar Khattab for their feedback on the draft. 
+ 
+
+ 
+
+Citation 
+
+ @misc{pari2026simplicity,
+ author = {Jyo Pari and Shivam Duggal and Rafael Hanashiro and
+ Lucas Torroba-Hennigen and Pulkit Agrawal and Yoon Kim},
+ title = {Simplicity Bias in Attention},
+ year = {2026},
+ url = {https://jyopari.github.io/posts/attn-simplicity.html}
+}

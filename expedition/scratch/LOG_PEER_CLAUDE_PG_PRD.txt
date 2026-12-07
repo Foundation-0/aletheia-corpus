@@ -1,0 +1,41 @@
+I've pinned the first 3 statements and committed them locally. Nothing was pushed and no `gh` commands were run. One thing first: **this commit can't merge as a single PR.** `verify-problem.yml` rejects any multi-file PR that touches `statements/`, and a statement PR may only add one statement file plus its own `problems/<id>.json` and `problems/index.json`. You asked for one commit, so I made one. To get through CI it needs splitting into 3 statement PRs, plus a separate PR for the test changes.
+
+**Commit:** `07b87debbeffa5421cafda84d8f1e4ea20c44d7a` on `feat/pin-first-pure-init-statements` (branched from `origin/platform/v2`, which includes #5 and #6), in `~/.cache/peer-pg-prd`.
+
+| Problem ID | `type_sha256` (kexpr-v3) |
+|---|---|
+| `uma_goldbach_conjecture` | `34320845e043f22a687406922caef57d7fef5c0f5bc0c10b995d7010c10f85b3` |
+| `uma_twin_prime_conjecture` | `dc18936266a20a6735b4d662b5f45623945a0973983088702385b29ced66a2d7` |
+| `uma_legendre_conjecture` | `9d7e16dc086a980bd9f10ff88f7060dbfff7ceb80f9d58395fc4c4bb1652b66b` |
+
+Each hash is the same under `--axioms default` and `--axioms constructive`. It also matches when the file is compiled on its own under the module name the CI job uses (`Stmt_<id>`).
+
+**What changed:**
+- **Statements:** `statements/PGStatements/<id>.lean`, each a single `def <id>_target : Prop` in core Lean with no imports. "Prime" is written out inline as `2 ≤ p ∧ ∀ d, d ∣ p → d = 1 ∨ d = p`, so the pinned target doesn't depend on any helper definitions.
+- **Wording choices:** "infinitely many twin primes" is stated as "above every bound N there is one". Legendre uses strict "between", which is equivalent because neither n² nor (n+1)² is prime.
+- **Registry:** the 3 problem files now use `mode: pinned-statement` and stay `open`. I rebuilt `problems/index.json` with the checker's own `expected_index` function. The repo has no standalone script for regenerating the index.
+
+**Tests added:**
+- `tests/pinned_statements_selftest.sh`, with fixtures in `tests/fixtures/PGStmtFixtures/Pin*.lean`. For every pinned problem it checks the hash byte for byte against the registry. For each of the 3 problems it then checks that:
+  - a restatement written separately is accepted by `check-statement` under both profiles, with the same hash;
+  - a `sorry` proof is rejected by the axiom check;
+  - proofs of `True`, of the negated statement, and of a wrong-constant version are all rejected as not matching the pinned statement.
+- `PinnedStatementTests` in `tests/test_platform.py` checks the registry side. It only requires that these 3 pins are present, so later statement PRs don't have to edit `tests/` (which that PR type isn't allowed to touch).
+
+**Results:** all of these pass, and `git status` is clean with no `.lake/`, `.pyc` or `/home/` paths in the diff:
+- `test_platform.py` under `-I -B`, `-I -O -B` and `-I -B -W error`
+- `test_verify_attribution.py`
+- `tools/check_registry.py`
+- `verify-ledger`
+- the self-tests `kernel_hash`, `check_statement`, `check_ast` and `pinned_statements`
+
+**Problems I skipped:**
+- **Erdős 142 and all `lts_RamseyNumbers_*` entries:** their registry statement is only a title (for example "Ramsey numbers — ramsey number five five upper bound"), so there is no text to formalize faithfully.
+- **`mega_COMB_002`:** it bundles R(5,5) with an asymptotic claim.
+- **Brocard and odd perfect numbers:** the registry phrases them as yes/no questions, so pinning either answer would be my choice, not the source's.
+
+**Decisions for you:**
+- **Running the new self-test in CI:** `tests/pinned_statements_selftest.sh` isn't called from `.github/workflows/ci.yml`. I didn't add it because `.github/` changes need maintainer review. Adding it would mean a separate PR touching `.github/`.
+- **Reviewing the wording:** per the README, maintainers must check by hand that each Lean statement matches the problem text. No tool checks the translation.
+
+The 14-line receipt is at `~/Projects/expedition/scratch/PEER_PG_PRD_READY.md`.

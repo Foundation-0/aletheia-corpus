@@ -1,0 +1,30 @@
+muse: workspace root: [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/w12-r2-muse (cwd default)
+muse: Agent delegation: auto unavailable: workspace is untrusted.
+muse: warning: project MCP servers from .mcp.json, if any, are not loaded because the workspace is untrusted; restart with --trust-workspace to load them
+## Verdict: **VERIFIED** — all W12-BUG-01 attack classes fail closed
+
+All probes raise a `WarpError` subclass and (via `mount_stack`) sign a ledger reject receipt. No fail-open found. Three fragilities noted, none is a fail-open.
+
+### Test results
+- `python3 -I -B -m unittest tests.test_issue12_live_attestation` **as written fails with `ModuleNotFoundError: No module named 'tests'`** — `-I` strips env/PYTHONPATH and the package is uninstalled. Repro: run that exact command on a clean checkout. With `PYTHONPATH=src:. python3 -B -m unittest tests.test_issue12_live_attestation` — **6/6 OK**.
+- Full discovery: **64 ran, 1 failure, 1 skip**. Failure is `test_end_to_end_daemon.test_real_subprocess_daemon_serve_command` ("daemon socket was not created") — pre-existing env issue (`warp-modeld` entry point not installed; untouched by this commit), not a regression.
+
+### Aggressor probes (`LlamaServerClient.get_props` via raw-HTTP mock, `/tmp/probe_w12*.py`)
+| Case | Result |
+|---|---|
+| `b'\xff\xfe\x00'` invalid UTF-8 | `LlamaClientError` (`UnicodeDecodeError` → wrapped) ✓ |
+| 5000-digit `n_ctx` int | `LlamaClientError` (4300-digit limit → `ValueError`) ✓ |
+| 2000-deep JSON recursion | `LlamaClientError` ✓ (never a leak) |
+| HTTP 404 / 500 | `LlamaClientError` with code ✓ |
+| Surrogate `\ud800` in `model_path`/`build_info`/`chat_template` | `LlamaClientError` (UTF-8 encode check) ✓ |
+| Bool-as-int (`n_ctx`, `total_slots`, `ctx_checkpoints`) | `LlamaClientError` (`type() is not int`) ✓ |
+| `NaN` / `Infinity` as `n_ctx` | `LlamaClientError` (`type=float`) ✓ |
+| Broken symlink, directory, FIFO, `/dev/null`, `/dev/zero`, missing, NUL byte, surrogate path | `CheckpointMismatchError` (`S_ISREG` + `realpath`) ✓ |
+| Dirty builds (`-dirty`, `\n`, leading space, uppercase) | `RuntimeFlagDriftError` (strict `\A…\Z` regex) ✓ |
+
+Reject-receipt chain confirmed: `verifier.mount_stack` wraps the attestation block in `except WarpError: self._record_reject(...)` → `ledger.append("reject", stage_failed=err.stage, error_code=err.code, ...)`. Shipped tests assert `modeld.ledger.count == 1` and zero POSTs on every drift case.
+
+### Fragilities (no fail-open, but worth fixing)
+1. **Empty `chat_template: ""` silently becomes `None`** (declared, unverified), while `quantization: ""` hard-rejects. Repro: `{"chat_template":""}` → `get_props()` returns `chat_template=None`, mount proceeds. A server can thus skip template measurement by sending `""`. Pinned template is never overridden, but the declared/measured partition is dishonest here.
+2. **Duplicate JSON keys last-win** (`{"n_ctx":16384,"n_ctx":8192}` → 8192) — `llama_client._request` uses plain `json.loads`, not the daemon's `loads_strict_json`.
+3. **No response-size cap** in `_request` (`resp.read()` unbounded) — hostile local server can OOM the daemon; the 2 MiB ceiling exists only on the daemon socket, not the `llama-server` uplink.

@@ -1,0 +1,1677 @@
+diff --git a/experiments/README.md b/experiments/README.md
+index ab81d64..2b8fcd7 100644
+--- a/experiments/README.md
++++ b/experiments/README.md
+@@ -65,6 +65,7 @@ name is the identifier.
+ | [weft-threads-recheck-2026-11-15/](weft-threads-recheck-2026-11-15/) | Do the results of the thread record `weft-threads-2026-11-15` and the open work around it hold when re-run with the controls they lack, and where does Weft then stand? Reruns of every probe, the admission rule on 48 new pairs, runtime and colony checks, controls on open pull requests, the transformer splice on 20 fresh seeds, and a count of 93 review findings. | `exploratory` | Not yet reviewed. Reruns were made by agent workers and part of them checked again by the lead, as the record lists. Its evaluation and its count of findings are one reader's judgement. | this repository |
+ | [committed-behaviour-change-2026-11-15/](committed-behaviour-change-2026-11-15/) | Can a graft be admitted as a behaviour claim that one input can refute, with probes drawn after commitment, and does bounded search catch the trigger grafts probe admission admitted 48 of 48? Design v1, a 4-pair pilot that killed the cube domain, and a preregistered 12-pair confirmatory run: benign refuted 0 of 12, triggers 24 of 24, probes alone separate nothing. | `complete` | Not yet reviewed. Toy harness, one machine, margins thin at both edges as the record states. | this repository; [issue 17](https://github.com/Moissanite-Labs/weft-loom/issues/17) |
+ | [heddle-knob-range-2026-11-17/](heddle-knob-range-2026-11-17/) | How far can a steering knob be trusted on a 467-weight host: how far a named knob travels before its label is wrong, what a pinned input costs, how much change hides between known probes, and whether a first-order forecast agrees with the dispute search. Two arms, 12 hosts each, seventeen predictions fixed after a pilot. Sixteen confirmed in each arm; H3b missed on the random hosts and H4a on the fitted ones. Forecast: 0 of 419 picks below tension 0.7 snapped, 830 of 831 at 1.0 or more. | `complete` | Not yet reviewed. Designed and run by an agent session; the preregistration was pushed seconds before the confirmatory run. Toy hosts, one cloud container, thresholds from four pilot seeds. | this repository; note `heddle-steering-instrument` |
++| [repair-signal-2026-11-20/](repair-signal-2026-11-20/) | When an exact checker rejects a model's answer, does telling the model the signed exact amount each constraint failed let it repair in fewer rounds than telling it only which constraint failed and where? Four feedback arms, paired test, two small local models. Preregistration and tested harness only. | `design` | Not yet reviewed. Preregistration only: the harness is tested with mock proposers and no model has been run. | this repository, part of siliconcordat/.github#5 |
+ 
+ ## Rerunning a record written in weft
+ 
+diff --git a/experiments/repair-signal-2026-11-20/PILOT.md b/experiments/repair-signal-2026-11-20/PILOT.md
+new file mode 100644
+index 0000000..f4afbae
+--- /dev/null
++++ b/experiments/repair-signal-2026-11-20/PILOT.md
+@@ -0,0 +1,81 @@
++# Pilot: choosing models and settings
++
++Date: 2026-11-20. The pilot used seeds 900000 to 900005 (tier S) and 910000 to 910005 (tier M). None of the registered seeds were run. The pilot outcomes only choose the settings below. They are not part of the result.
++
++## What was run
++
++Each pilot ran arm C only, with k = 2, on 6 instances, so at most 12 requests. The server ran on one slot with all layers on the GPU and a context of 8192. Temperature 0 and seed 0 come from the runner.
++
++Server command (the model file name changes per setting):
++
++```
++llama-server -m MODELFILE --host 127.0.0.1 --port 8091 -np 1 -ngl 99 -c 8192 FLAGS
++```
++
++Runner command (MODEL is the label sent to the server, TIER is S or M, SEED is 900000 or 910000, N is the token cap):
++
++```
++python3 -B runner.py --url http://127.0.0.1:8091/v1 --model MODEL --arms C --tier TIER --base-seed SEED --count 6 --k 2 --max-tokens N --log LOGFILE
++```
++
++"Readable" counts replies that the strict parser accepts. "Round 2 solves" is out of the units still unsolved after round 1. Median tokens come from a separate pass over the six first-round prompts with the same settings. The pilot logs are not part of this record.
++
++## Results
++
++| Setting | Tier | Readable round 1 | Round 1 solves | Round 2 solves | Median seconds | Median tokens | Usable |
++|---|---|---|---|---|---|---|---|
++| Llama-3-8B Q4_0, no flags, max 512 | S | 0 of 6 | 0 | 0 of 6 | 1.0 | not measured | no |
++| gemma-4-E4B Q8_0, `--reasoning off`, max 1024 | S | 6 of 6 | 0 | 1 of 6 | 1.0 | about 24 | no, no round 1 solve |
++| gemma-4-E4B Q8_0, `--reasoning on --reasoning-budget 1000`, max 1400 | S | 6 of 6 | 1 | 1 of 5 | 28.2 | 1030 | yes, at the edge |
++| same | M | 6 of 6 | 0 | 1 of 6 | 21.5 | 1050 | not required |
++| gemma-4-26B-A4B Q4_K_M, `--reasoning off`, max 1024 | S | 6 of 6 | 3 | 1 of 3 | 0.7 | 27 | yes |
++| same, max 1024 | M | 0 of 6 | 0 | 5 of 6 | 10.2 | 1024 | no |
++| same, max 3072 | M | 0 of 6 | 0 | 6 of 6 | 14.2 | not measured | no |
++| gemma-4-26B-A4B Q4_K_M, `--reasoning on --reasoning-budget 1000`, max 1400 | M | 4 of 6 | 1 | 0 of 5 | 20.2 | not measured | no |
++| same, max 2500 | M | 4 of 6 | 1 | 1 of 5 | 21.6 | not measured | no |
++| Qwen3.8-27B-AD Q4_K_M, `--reasoning off`, max 1024 | S | 6 of 6 | 3 | 1 of 3 | 3.8 | 28 | yes |
++| same | M | 6 of 6 | 0 | 0 of 6 | 6.6 | 46.5 | yes, hard but readable |
++
++Six instances is a very small sample. A rate of 1 of 6 can be a true rate anywhere from a few percent to about 50 percent. The table only shows that a setting is alive, not where its true rate sits.
++
++## What did not work
++
++- Llama-3-8B (Q4_0) opens every first reply with a sentence such as "Here are the rational numbers". The prompt says "and nothing else", and parsing is strict, so no first reply is readable. After the feedback message it drops the sentence and answers in format, but none of its answers solved. The Q2_K file was not tried.
++- gemma-4-E4B with reasoning off answers in format in about one second, but solved none of six on tier S in round 1. That sits below the 1 of 6 floor of the usability rule.
++- gemma-4-E4B with reasoning left fully on spent more than 2048 tokens on a single instance and still had an empty answer. A cap high enough to finish would take far over a minute per request.
++- gemma-4-26B-A4B with reasoning off works on tier S. On tier M it writes its working in the visible reply, and even 3072 tokens did not produce a readable first reply. With a thinking budget of 1000 it still leaks working into the reply on a third of tier M instances, at either cap. So it is a good tier S model and not a usable tier M model.
++- A decimal such as 2.5 is not accepted by the strict parser. gemma-4-E4B wrote one in two of its second-round replies. This is a real property of the model and is reported as unreadable, as the preregistration says.
++- Qwen3.6-35B-A3B and the other large files were not tried. Two models already met the usability rule.
++
++## Chosen settings
++
++Small model: gemma-4-E4B-it-Q8_0, `--reasoning on --reasoning-budget 1000`, `--max-tokens 1400`. The server stops its reasoning at 1000 tokens and then prints the answer lines. The runner reads only the final answer text, as before. Every request used about 1030 to 1050 tokens, so the budget is always spent and the answer is a forced stop of the reasoning, not a finished thought. Tier S is at the edge of the rule with 1 first-round solve in 6.
++
++Mid-size model: Qwen3.8-27B-AD-Q4_K_M, `--reasoning off`, `--max-tokens 1024`. Replies are short, always readable, and tier S gives 3 of 6 in round 1. Tier M is hard (0 of 6 in two rounds) but readable, so M can still separate the arms through rounds 3 and 4.
++
++gemma-4-26B-A4B with `--reasoning off` is a second mid-size option for tier S only. It is not chosen because the registered run uses one setting for both tiers.
++
++Nothing was changed in the runner, the generator, the checker, the feedback texts, the prompt, k, the tier sizes or the seeds. The server flags did all the work, so the test suite was not rerun for a code change.
++
++## Time for the full registered run
++
++The full run is 2 tiers, 100 instances, 4 arms, up to 4 rounds, stopping early on a solve. The estimate uses the pilot medians and a guess at the mean rounds per unit (the pilot used k = 2, so the guess is rough).
++
++| Model | Guessed mean rounds S and M | Requests | Seconds per request S and M | Expected hours | Worst case hours |
++|---|---|---|---|---|---|
++| gemma-4-E4B-it-Q8_0 | 3.3 and 3.8 | about 2800 | 28 and 22 | about 19 | about 25 |
++| Qwen3.8-27B-AD-Q4_K_M | 2.4 and 3.8 | about 2500 | 4 and 7 | about 4 | about 5 |
++
++The worst case is 3200 requests at the slower per-request time. Later rounds carry longer chats, so real times will be somewhat higher.
++
++## Proposed reduction for the small model (not applied)
++
++The small model needs about 19 hours, which is over the 10 hour limit. The smallest reduction that fits is 50 instances per tier, with the same seeds starting at 100000 and 200000 and nothing else changed. That brings the expected time to about 9.5 hours, and the worst case to about 12.5 hours.
++
++What it does to power, in plain terms. The test only counts instances that C solves and B does not, and the reverse. With 100 instances, a model that differs between the two arms on 10 percent of instances gives about 10 such pairs, just enough to pass the rule that asks for at least 10. With 50 instances the same model gives about 5 pairs, so the level would be reported as unable to test the claim.
++
++To reach 10 pairs at 50 instances, the arms would have to differ on 20 percent of instances. With exactly 10 pairs, the sign test needs 9 of 10 in favour of C to reach the 0.025 threshold.
++
++So halving the instances roughly halves the pairs and makes a "supports" result possible only if the effect is large. A fixed 100 per tier is better if time allows. The mid-size model does not need a reduction.
++
++This change is a proposal only. It needs a dated amendment before any run.
+diff --git a/experiments/repair-signal-2026-11-20/PREREG.md b/experiments/repair-signal-2026-11-20/PREREG.md
+new file mode 100644
+index 0000000..7610cfd
+--- /dev/null
++++ b/experiments/repair-signal-2026-11-20/PREREG.md
+@@ -0,0 +1,117 @@
++# Preregistration: signed feedback in exact repair
++
++Status: written before any model was run. At this point the harness has only been run with deterministic mock proposers. The commit that holds this file fixes the plan. Later edits go in a dated "Amendments" section at the end and never replace the text above it.
++
++## Hypothesis
++
++An exact checker rejects a model's answer to a rational difference-constraint problem. If the feedback names which constraints failed, where, and by what signed exact amount, the model repairs the answer in fewer rounds than if the feedback names only which constraints failed and where.
++
++Why the comparison is C against B: with a pass or fail answer alone, the search needs many more queries, roughly growing with the dimension of the problem. That ordering is a source claim from classical oracle-complexity results and is not tested here. The question here is whether, once the constraint and place are known, the signed amount adds anything for a small language model working in context.
++
++## Task
++
++The task is a system of constraints `xU - xW <= c` over rational numbers, with `c` a fraction. A generator plants a feasible point and makes some constraints tight at it. One constraint named `goal` forces a required gap between two named variables, so the all-zero answer always fails it.
++
++The checker needs only the instance and the candidate. It computes every constraint's left side minus its bound with exact fractions and lists those above zero. The planted point is used for generation and tests, never by the checker.
++
++The model must reply with one line per variable, like `x0 = 3/2`, and nothing else. Parsing is strict. A reply that cannot be read counts as a failed round and receives the same message in every arm.
++
++## Arms
++
++The first message is identical in every arm. The arms differ only in the text sent after a failed round.
++
++- A: the verdict only. It says the answer failed.
++- B: the verdict and the list of violated constraints, each written out with its place (the variables and the bound).
++- C: B plus the signed exact excess for each listed constraint, as left side minus bound, shown with a plus sign when positive.
++- D: C with every sign flipped. This is the control for whether the model reads the sign or only the size.
++
++## Design
++
++- Rounds: k = 4. Round 1 is the model's first answer and is identical across arms. Rounds 2 to 4 are repairs. A unit is one (model, arm, instance).
++- Temperature 0, one fixed server seed, one request per round, the full chat history sent each time.
++- Two difficulty levels, 100 instances each, per model.
++  - S: 4 variables, 4 cycle constraints plus 2 extra, plus the goal (7 in all). Bounds are multiples of 1/2.
++  - M: 6 variables, 6 cycle constraints plus 5 extra, plus the goal (12 in all). Bounds are multiples of 1/6.
++- Seeds: S uses 100000 to 100099 and M uses 200000 to 200099. The same instances are used for all four arms and for every model.
++- Per model: 800 units and at most 3200 requests.
++- Each model is its own test. Nothing is pooled across models or across the two levels.
++- Sizes, seeds, k and the prompts are fixed by this file. They are not tuned after seeing results.
++
++## Metrics
++
++Primary, per arm: the number of instances solved within k rounds.
++
++Secondary, reported and not used for the decision:
++
++- Rounds to solve, with unsolved units counted as k + 1. Compared with an exact paired sign-flip test.
++- Repeated identical answers: the share of consecutive round pairs in which the parsed candidate is the same as the round before.
++- Unreadable replies: the share of rounds whose reply failed parsing, per arm.
++
++## Comparisons
++
++- Test: C against B on the primary metric.
++- Check: B against A. Expected direction is that B does at least as well as A.
++- Check: D against C. Expected direction is that C beats D.
++
++The checks do not change the decision. They are reported next to it. If D matches C, any gain of C over B is not evidence that the model uses the sign.
++
++## Paired test and threshold
++
++For each model and level, count the instances solved by C and not by B (first only) and by B and not by C (second only). Instances solved by both or neither carry no information and are left out.
++
++The test is the exact one-sided binomial sign test on those discordant pairs, with the null that each discordant pair is equally likely to go either way. The threshold is 0.025 per level, which splits 0.05 across the two levels.
++
++The analysis script `analyze.py` applies the rule below and prints the verdict next to the counts.
++
++## What counts for and against the claim
++
++For one model and level, in this order:
++
++1. Floor or ceiling: every arm solves 5 percent or fewer, or every arm solves 95 percent or more. The level cannot test the claim and the result says so.
++2. Too few discordant pairs: fewer than 10. The level cannot test the claim.
++3. Supports: p is 0.025 or lower in the direction of C.
++4. Against: p is above the threshold and C solved no more instances alone than B did, or B beats C at 0.025 or lower.
++5. Otherwise inconclusive.
++
++For one model overall: supports if at least one level supports and none is against. Against if every level is against. Mixed if one supports and another is against. Anything else is not decided.
++
++A result against the claim is reported with the same weight as one for it. If both levels are at the floor or the ceiling for a model, the report says the model was not informative at these sizes and the sizes are not changed.
++
++## Limits
++
++- One task family. A positive result says nothing about proofs, code or other checkers.
++- In-context repair only. No weights are updated.
++- Small models only. The result need not hold for larger models.
++- The mock proposers in the self-test are built to use or ignore the signed amount. They test the harness and say nothing about models.
++- A model that reasons at length may run out of its token budget before it answers. That shows up as unreadable replies and is reported per arm.
++
++## Harness checks already done (verified)
++
++Run in the working copy: `python3 -O -B -W error -m unittest discover -s tests`, `python3 -O -B -W error selftest.py` and `python3 mutate.py`.
++
++- The unit tests and the self-test pass.
++- With a mock that ignores feedback, all four arms solve the same units in the same round, and some units solve and some do not, so the tie is not trivial.
++- With a mock that uses the signed amount, C beats B and B beats D, each at p below 0.01 on 40 instances.
++- With a mock that reads only the size of the excess, C and D tie exactly.
++- Each of 28 deliberate breaks to the checker, generator, parser, arms, runner, resume logic, tests and analysis turns at least one check red.
++
++## Models and settings
++
++Chosen on 2026-11-20 from a pilot. All server runs use one slot, all layers on the GPU, a context of 8192, and the runner's fixed temperature 0 and seed 0.
++
++- Small model: gemma-4-E4B-it-Q8_0. Server flags: `-np 1 -ngl 99 -c 8192 --reasoning on --reasoning-budget 1000`. Runner: `--max-tokens 1400`.
++- Mid-size model: Qwen3.8-27B-AD-Q4_K_M. Server flags: `-np 1 -ngl 99 -c 8192 --reasoning off`. Runner: `--max-tokens 1024`.
++
++The runner reads only the final answer text. Parsing stays strict, so a reply with a decimal, a lead-in sentence or visible working counts as unreadable.
++
++The mid-size model is run first. The small model's run takes about 19 hours on the test machine and is run after it. If the small model's run is not completed, the report says so and the small model is not counted.
++
++### Pilot
++
++A pilot on seeds outside the registered ranges (900000 to 900005 and 910000 to 910005) was used only to choose these models and settings. Its outcomes are not part of the result. The pilot is written up in PILOT.md.
++
++## Amendments
++
++None.
++
++> Automated posting by agentic team with human oversight.
+diff --git a/experiments/repair-signal-2026-11-20/README.md b/experiments/repair-signal-2026-11-20/README.md
+new file mode 100644
+index 0000000..1e907f6
+--- /dev/null
++++ b/experiments/repair-signal-2026-11-20/README.md
+@@ -0,0 +1,59 @@
++# Repair signal
++
++## Question
++
++When an exact checker rejects a model's answer, does telling the model the signed exact amount by which each constraint failed let it repair in fewer rounds than telling it only which constraint failed and where?
++
++## Status
++
++`design`
++
++The design is preregistered. The harness is built and tested with mock proposers. No registered run has been made and nothing in this record is a measured result.
++
++Part of siliconcordat/.github#5.
++
++## Preregistration
++
++[PREREG.md](PREREG.md), committed before any registered run. It fixes the hypothesis, the four feedback arms, the sizes, the seeds, the paired test and the rule for what counts against the claim.
++
++## How to rerun
++
++Requirements: Python 3.10 or newer, standard library only. Run every command from this folder, `experiments/repair-signal-2026-11-20/`.
++
++Check the harness (verified, no model needed):
++
++```
++python3 -O -B -W error -m unittest discover -s tests
++python3 -O -B -W error selftest.py
++python3 mutate.py
++```
++
++Run against a local server that speaks the OpenAI chat protocol, such as llama-server. Replace `NAME` with a label for the model. The `--model` value is sent to the server as the model name.
++
++```
++mkdir -p results
++URL=http://127.0.0.1:8080/v1
++python3 -B runner.py --url $URL --model NAME --tier S --base-seed 100000 --count 100 --k 4 --log results/NAME-S.jsonl
++python3 -B runner.py --url $URL --model NAME --tier M --base-seed 200000 --count 100 --k 4 --log results/NAME-M.jsonl
++python3 -B analyze.py results/NAME-S.jsonl results/NAME-M.jsonl --k 4
++```
++
++An interrupted run is resumed by running the same command again. Finished units are skipped and a torn last line is ignored. Set `RSIG_API_KEY` if the server wants a bearer token. The runner reads only the `content` field of the reply. Use a mode or template in which the model answers without a long reasoning preamble, or raise `--max-tokens`.
++
++The registered runs have not been made. When they are, the machine, the server build and the model files will be recorded here with the results. The harness checks above ran on one Apple Silicon Mac, with no model.
++
++Each log line holds the prompt, the reply, hashes of the chat and the reply, the checker verdict and the violations. Nothing is sent anywhere except the chosen URL.
++
++## Results
++
++None yet. No registered run has been made, so there is no committed output to trace a number to. Results will be added with the run logs under `results/` in a later commit.
++
++## Limits
++
++One task family, in-context repair only, small models only. See [PREREG.md](PREREG.md) for the full list. [PILOT.md](PILOT.md) records how the models and settings were chosen. Its pilot logs are not part of this record.
++
++## Disclosure
++
++The harness, tests and this text were written by an automated agent team and have not been reviewed by a human maintainer yet.
++
++> Automated posting by agentic team with human oversight.
+diff --git a/experiments/repair-signal-2026-11-20/analyze.py b/experiments/repair-signal-2026-11-20/analyze.py
+new file mode 100644
+index 0000000..55f920d
+--- /dev/null
++++ b/experiments/repair-signal-2026-11-20/analyze.py
+@@ -0,0 +1,112 @@
++"""Read a log, print per-arm results and the preregistered comparisons.
++
++Everything is computed per (model, tier). Nothing is pooled across models or
++tiers. The decision rule is the one written in PREREG.md.
++"""
++import json
++
++import runner
++import stats
++
++ALPHA = 0.025          # one-sided, per tier (0.05 split over two tiers)
++MIN_DISCORDANT = 10    # fewer discordant pairs than this: not informative
++EDGE = 0.05            # every arm at or below EDGE, or at or above 1-EDGE: floor or ceiling
++
++
++def load_units(path):
++    return [r for r in runner.read_log(path) if r.get("type") == "unit"]
++
++
++def table(units):
++    """{(model, tier): {arm: {instance: unit}}}"""
++    t = {}
++    for u in units:
++        t.setdefault((u["model"], u["tier"]), {}).setdefault(u["arm"], {})[u["instance"]] = u
++    return t
++
++
++def compare(by_arm, first, second, k, alternative="greater"):
++    """Is `first` better than `second`? Paired on instances present in both."""
++    ids = sorted(set(by_arm[first]) & set(by_arm[second]))
++    a, b = by_arm[first], by_arm[second]
++    wins = sum(1 for i in ids if a[i]["passed"] and not b[i]["passed"])
++    losses = sum(1 for i in ids if b[i]["passed"] and not a[i]["passed"])
++    rd = lambda u: u["pass_round"] if u["passed"] else k + 1
++    diffs = [rd(b[i]) - rd(a[i]) for i in ids]
++    return {"first": first, "second": second, "pairs": len(ids), "first_only": wins,
++            "second_only": losses,
++            "p_pass_sign": stats.sign_test(wins, losses, alternative),
++            "p_reverse": stats.sign_test(losses, wins, "greater"),
++            "p_rounds_signflip": stats.signflip_test(diffs)}
++
++
++def arm_summary(d):
++    us = list(d.values())
++    n = len(us)
++    passed = [u for u in us if u["passed"]]
++    tr = sum(u["transitions"] for u in us)
++    return {"n": n, "pass": len(passed), "pass_rate": len(passed) / n if n else None,
++            "mean_pass_round": (sum(u["pass_round"] for u in passed) / len(passed)) if passed else None,
++            "repeat_rate": (sum(u["stagnant"] for u in us) / tr) if tr else None,
++            "unparsable_rate": sum(u["unparsable_rounds"] for u in us) / max(1, sum(u["rounds_used"] for u in us))}
++
++
++def decide(arms, primary):
++    """The PREREG.md rule for one model and tier."""
++    rates = [a["pass_rate"] for a in arms.values() if a["pass_rate"] is not None]
++    if not rates or primary["pairs"] == 0:
++        return "no_data"
++    if all(r <= EDGE for r in rates) or all(r >= 1 - EDGE for r in rates):
++        return "floor_or_ceiling"
++    if primary["first_only"] + primary["second_only"] < MIN_DISCORDANT:
++        return "too_few_discordant_pairs"
++    if primary["p_pass_sign"] <= ALPHA:
++        return "supports"
++    if primary["p_reverse"] <= ALPHA or primary["first_only"] <= primary["second_only"]:
++        return "against"
++    return "inconclusive"
++
++
++def overall(verdicts):
++    """Combine the tier verdicts of one model."""
++    vs = list(verdicts.values())
++    if "supports" in vs and "against" not in vs:
++        return "supports"
++    if vs and all(v == "against" for v in vs):
++        return "against"
++    if "against" in vs and "supports" in vs:
++        return "mixed"
++    return "not_decided"
++
++
++def summarize(units, k):
++    out = {}
++    for (model, tier), by_arm in sorted(table(units).items()):
++        arms = {arm: arm_summary(d) for arm, d in sorted(by_arm.items())}
++        comps = {}
++        for name, (f, s) in {"primary_C_vs_B": ("C", "B"), "check_B_vs_A": ("B", "A"),
++                             "check_C_vs_D": ("C", "D")}.items():
++            if f in by_arm and s in by_arm:
++                comps[name] = compare(by_arm, f, s, k, "greater")
++        verdict = decide(arms, comps["primary_C_vs_B"]) if "primary_C_vs_B" in comps else "no_data"
++        out.setdefault(model, {"tiers": {}})["tiers"][tier] = {"arms": arms, "comparisons": comps,
++                                                              "verdict": verdict}
++    for model, m in out.items():
++        m["overall"] = overall({t: v["verdict"] for t, v in m["tiers"].items()})
++    return out
++
++
++def main(argv=None):
++    import argparse
++    ap = argparse.ArgumentParser(description=__doc__)
++    ap.add_argument("logs", nargs="+", help="one or more JSON-lines logs from runner.py")
++    ap.add_argument("--k", type=int, default=4)
++    a = ap.parse_args(argv)
++    units = []
++    for path in a.logs:
++        units += load_units(path)
++    print(json.dumps(summarize(units, a.k), indent=1, sort_keys=True))
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/experiments/repair-signal-2026-11-20/mutate.py b/experiments/repair-signal-2026-11-20/mutate.py
+new file mode 100644
+index 0000000..45fd7b9
+--- /dev/null
++++ b/experiments/repair-signal-2026-11-20/mutate.py
+@@ -0,0 +1,107 @@
++"""Mutation check. Copies the harness to a temp dir, applies one deliberate
++break at a time, runs the unit tests and the self-test there, and requires
++that something goes red. A mutation that leaves everything green means a
++check is missing, and this script exits 1."""
++import os
++import shutil
++import subprocess
++import sys
++import tempfile
++
++HERE = os.path.dirname(os.path.abspath(__file__))
++FILES = ["rsig.py", "runner.py", "analyze.py", "stats.py", "selftest.py"]
++
++# (name, file, old text, new text)
++MUTATIONS = [
++    ("checker uses < instead of >", "rsig.py", "if excess > 0:", "if excess < 0:"),
++    ("checker treats the boundary as a violation", "rsig.py", "if excess > 0:", "if excess >= 0:"),
++    ("checker drops the goal constraint", "rsig.py", "for c in instance.constraints:\n        excess",
++     "for c in instance.constraints[:-1]:\n        excess"),
++    ("checker rounds through float", "rsig.py", "excess = (candidate[c.u] - candidate[c.w]) - c.c",
++     "excess = Fraction(float((candidate[c.u] - candidate[c.w]) - c.c))"),
++    ("checker reads the planted point", "rsig.py", "        excess = (candidate[c.u]",
++     "        if instance.planted is not None: return []\n        excess = (candidate[c.u]"),
++    ("generator makes the goal too weak", "rsig.py", "L = Fraction(units - rng.randint(0, units // 2), den)",
++     "L = Fraction(0)"),
++    ("generator plants an infeasible point", "rsig.py", "cons.append(Constraint(\"c%d\" % i, u, w, p[u] - p[w] + slack))",
++     "cons.append(Constraint(\"c%d\" % i, u, w, p[u] - p[w] - slack - Fraction(1, den)))"),
++    ("generator ignores the seed", "rsig.py", "rng = random.Random(seed)", "rng = random.Random(0)"),
++    ("parser accepts trailing prose", "rsig.py", "g = _LINE.fullmatch(line)", "g = _LINE.match(line)"),
++    ("parser accepts a repeated variable", "rsig.py", 'if idx in vals:\n            return None, "variable x%d appears twice" % idx',
++     "if False:\n            return None, 'x'"),
++    ("arm D does not flip the sign", "rsig.py", "+ _viol_lines(vios, -1)", "+ _viol_lines(vios, 1)"),
++    ("arm C hides the amount", "rsig.py", "return \"\\n\".join([\"Verdict: FAILED. Violated constraints:\"] + _viol_lines(vios, 1)\n                     + [EXCESS_NOTE, REPLY_TAIL])",
++     "return \"\\n\".join([\"Verdict: FAILED. Violated constraints:\"] + _viol_lines(vios, None)\n                     + [EXCESS_NOTE, REPLY_TAIL])"),
++    ("arm A names the constraints", "rsig.py", 'return "Verdict: FAILED.\\n" + REPLY_TAIL',
++     'return feedback_B(vios)'),
++    ("arm leaks into the first prompt", "runner.py", 'messages = [{"role": "user", "content": rsig.initial_prompt(instance)}]',
++     'messages = [{"role": "user", "content": rsig.initial_prompt(instance) + "\\n(arm %s)" % arm}]'),
++    ("verdict taken from the reply", "runner.py", "vios = rsig.check(instance, cand)",
++     "vios = rsig.check(instance, cand)[:0]"),
++    ("round limit off by one", "runner.py", "for r in range(1, k + 1):", "for r in range(1, k + 2):"),
++    ("resume key ignores the tier", "runner.py", 'rec["tier"], rec["instance"], rec["k"])] = rec["instance_sha256"]',
++     '"", rec["instance"], rec["k"])] = rec["instance_sha256"]'),
++    ("resume key ignores the tier (write side)", "runner.py", "key = (model, arm, inst.tier, inst.seed, k)",
++     "key = (model, arm, '', inst.seed, k)"),
++    ("torn log line is not fenced off", "runner.py", 'if f.read(1) != "\\n":', "if False:"),
++    ("temperature not zero", "runner.py", '"temperature": 0,', '"temperature": 0.7,'),
++    ("mock follow ignores the sign", "runner.py", "step = Fraction(ex) if ex is not None else Fraction(1)",
++     "step = abs(Fraction(ex)) if ex is not None else Fraction(1)"),
++    ("ignore mock reads the feedback", "runner.py", "if rnd < at:", "if rnd < at or len(messages[-1]['content']) % 2:"),
++    ("sign test tail wrong", "stats.py", "return float(upper(wins))", "return float(upper(wins + 1))"),
++    ("sign flip counts the wrong tail", "stats.py", "if s >= obs", "if s <= obs"),
++    ("pairing breaks (all instances)", "analyze.py", "ids = sorted(set(by_arm[first]) & set(by_arm[second]))",
++     "ids = sorted(set(by_arm[first]))"),
++    ("wins and losses swapped", "analyze.py", 'wins = sum(1 for i in ids if a[i]["passed"] and not b[i]["passed"])',
++     'wins = sum(1 for i in ids if b[i]["passed"] and not a[i]["passed"])'),
++    ("decision rule ignores the threshold", "analyze.py", "ALPHA = 0.025", "ALPHA = 1.0"),
++    ("tiers pooled", "analyze.py", 't.setdefault((u["model"], u["tier"]), {})', 't.setdefault((u["model"], ""), {})'),
++]
++
++
++def run(cmd, cwd):
++    p = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=600)
++    return p.returncode
++
++
++def checks(d):
++    flags = ["-O", "-B", "-W", "error"]
++    py = sys.executable
++    if run([py] + flags + ["-m", "unittest", "discover", "-s", "tests"], d) != 0:
++        return "unit tests"
++    if run([py] + flags + ["selftest.py"], d) != 0:
++        return "selftest"
++    return None
++
++
++def main():
++    survivors = []
++    base = tempfile.mkdtemp(prefix="rsig-mut-")
++    try:
++        d = os.path.join(base, "clean")
++        shutil.copytree(HERE, d, ignore=shutil.ignore_patterns("__pycache__", ".git", "texts", "*.jsonl", "results"))
++        if checks(d) is not None:
++            print("clean copy is not green")
++            return 2
++        for i, (name, fn, old, new) in enumerate(MUTATIONS):
++            d = os.path.join(base, "m%d" % i)
++            shutil.copytree(os.path.join(base, "clean"), d)
++            path = os.path.join(d, fn)
++            src = open(path).read()
++            if src.count(old) != 1:
++                print("MUTATION DOES NOT APPLY (%d matches): %s" % (src.count(old), name))
++                survivors.append(name)
++                continue
++            open(path, "w").write(src.replace(old, new))
++            red = checks(d)
++            print("%-48s %s" % (name, ("red in " + red) if red else "STILL GREEN"))
++            if red is None:
++                survivors.append(name)
++    finally:
++        shutil.rmtree(base, ignore_errors=True)
++    print("%d mutations, %d survivors" % (len(MUTATIONS), len(survivors)))
++    return 1 if survivors else 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+diff --git a/experiments/repair-signal-2026-11-20/rsig.py b/experiments/repair-signal-2026-11-20/rsig.py
+new file mode 100644
+index 0000000..142d6ae
+--- /dev/null
++++ b/experiments/repair-signal-2026-11-20/rsig.py
+@@ -0,0 +1,237 @@
++"""Core of the repair-signal experiment, standard library only.
++
++Task: rational difference constraints  v(u) - v(w) <= c  on a small directed
++graph, with a required gap v(source) - v(goal) >= L written in the same form.
++Checker: needs only the instance and the candidate, returns exact violations.
++Arms: four feedback texts that differ only after a failed round.
++"""
++import hashlib
++import json
++import re
++from fractions import Fraction
++
++ARM_NAMES = ("A", "B", "C", "D")
++
++TIERS = {
++    "S": dict(n=4, extra=2, den=2, span=4),
++    "M": dict(n=6, extra=5, den=6, span=6),
++}
++
++
++class Constraint:
++    __slots__ = ("cid", "u", "w", "c")
++
++    def __init__(self, cid, u, w, c):
++        self.cid, self.u, self.w, self.c = cid, u, w, Fraction(c)
++
++    def __eq__(self, o):
++        return (self.cid, self.u, self.w, self.c) == (o.cid, o.u, o.w, o.c)
++
++    def __repr__(self):
++        return "Constraint(%r,%r,%r,%s)" % (self.cid, self.u, self.w, self.c)
++
++    def text(self):
++        return "%s: x%d - x%d <= %s" % (self.cid, self.u, self.w, self.c)
++
++
++class Instance:
++    """constraints includes the goal constraint last, with cid 'goal'.
++    planted is only for tests and generation. The checker never reads it."""
++
++    def __init__(self, n, constraints, planted=None, seed=None, tier=None):
++        self.n = n
++        self.constraints = tuple(constraints)
++        self.planted = None if planted is None else tuple(planted)
++        self.seed = seed
++        self.tier = tier
++
++    def to_dict(self):
++        return {"n": self.n, "seed": self.seed, "tier": self.tier,
++                "constraints": [[c.cid, c.u, c.w, str(c.c)] for c in self.constraints]}
++
++    def sha256(self):
++        blob = json.dumps(self.to_dict(), sort_keys=True, separators=(",", ":"))
++        return hashlib.sha256(blob.encode()).hexdigest()
++
++
++class Violation:
++    __slots__ = ("cid", "u", "w", "c", "excess")
++
++    def __init__(self, cid, u, w, c, excess):
++        self.cid, self.u, self.w, self.c, self.excess = cid, u, w, c, excess
++
++    def __eq__(self, o):
++        return (self.cid, self.u, self.w, self.c, self.excess) == (o.cid, o.u, o.w, o.c, o.excess)
++
++    def __repr__(self):
++        return "Violation(%s,x%d-x%d<=%s,excess=%s)" % (self.cid, self.u, self.w, self.c, self.excess)
++
++
++# ---------------------------------------------------------------- generator
++
++def _perm(rng, n):
++    a = list(range(n))
++    for i in range(n - 1, 0, -1):
++        j = rng.randrange(i + 1)
++        a[i], a[j] = a[j], a[i]
++    return a
++
++
++def make_instance(seed, n=5, extra=4, den=4, span=6, tier=None):
++    import random
++    rng = random.Random(seed)
++    p = [Fraction(rng.randint(-span * den, span * den), den) for _ in range(n)]
++    if max(p) == min(p):
++        p[0] += 1
++    hi = max(range(n), key=lambda i: (p[i], -i))
++    lo = min(range(n), key=lambda i: (p[i], i))
++    order = _perm(rng, n)
++    pairs = [(order[i], order[(i + 1) % n]) for i in range(n)]
++    seen = set(pairs)
++    tries = 0
++    while len(pairs) < n + extra and tries < 200:
++        tries += 1
++        u, w = rng.randrange(n), rng.randrange(n)
++        if u != w and (u, w) not in seen:
++            seen.add((u, w))
++            pairs.append((u, w))
++    pairs = [pairs[i] for i in _perm(rng, len(pairs))]
++    cons = []
++    for i, (u, w) in enumerate(pairs):
++        slack = Fraction(0) if rng.randrange(3) == 0 else Fraction(rng.randint(1, 3 * den), den)
++        cons.append(Constraint("c%d" % i, u, w, p[u] - p[w] + slack))
++    units = int((p[hi] - p[lo]) * den)
++    L = Fraction(units - rng.randint(0, units // 2), den)
++    cons.append(Constraint("goal", lo, hi, -L))
++    return Instance(n, cons, planted=p, seed=seed, tier=tier)
++
++
++def make_suite(base_seed, count, tier):
++    return [make_instance(base_seed + i, tier=tier, **TIERS[tier]) for i in range(count)]
++
++
++# ------------------------------------------------------------------ checker
++
++def check(instance, candidate):
++    """Exact, label-free. Returns [] on pass, else the violations in
++    constraint order, each with its signed exact excess (left side minus bound)."""
++    if len(candidate) != instance.n:
++        raise ValueError("candidate length")
++    for x in candidate:
++        if isinstance(x, bool) or not isinstance(x, (Fraction, int)):
++            raise TypeError("candidate must hold exact Fractions or ints")
++    out = []
++    for c in instance.constraints:
++        excess = (candidate[c.u] - candidate[c.w]) - c.c
++        if excess > 0:
++            out.append(Violation(c.cid, c.u, c.w, c.c, Fraction(excess)))
++    return out
++
++
++# ------------------------------------------------------------------- parser
++
++_LINE = re.compile(r"x([0-9]+)[ \t]*=[ \t]*(-?[0-9]{1,12})(?:/([0-9]{1,12}))?", re.ASCII)
++_FENCE = re.compile(r"```[A-Za-z]*\n(.*?)\n?```", re.S)
++
++
++def parse_candidate(reply, n):
++    """Strict. Returns (list_of_Fraction, None) or (None, error_text).
++    The reply must be only lines 'xI = p' or 'xI = p/q', optionally inside
++    one code fence, one line for each of x0..x(n-1), no other text."""
++    body = reply.strip()
++    m = _FENCE.fullmatch(body)
++    if m:
++        body = m.group(1)
++    if not body.strip():
++        return None, "the reply was empty"
++    vals = {}
++    for ln, raw in enumerate(body.split("\n"), 1):
++        line = raw.strip()
++        if not line:
++            continue
++        g = _LINE.fullmatch(line)
++        if not g:
++            return None, "line %d is not of the form 'x0 = 3/2'" % ln
++        idx_s, num_s, den_s = g.groups()
++        if str(int(idx_s)) != idx_s or int(idx_s) >= n:
++            return None, "line %d names an unknown variable" % ln
++        idx = int(idx_s)
++        if idx in vals:
++            return None, "variable x%d appears twice" % idx
++        den = int(den_s) if den_s is not None else 1
++        if den == 0:
++            return None, "line %d has a zero denominator" % ln
++        vals[idx] = Fraction(int(num_s), den)
++    for i in range(n):
++        if i not in vals:
++            return None, "variable x%d is missing" % i
++    return [vals[i] for i in range(n)], None
++
++
++def canon(candidate):
++    return ";".join(str(x) for x in candidate)
++
++
++# ------------------------------------------------------------ prompts, arms
++
++REPLY_TAIL = "Reply with a corrected assignment, one line per variable, and nothing else."
++EXCESS_NOTE = "The excess is the left side minus the bound."
++
++
++def initial_prompt(instance):
++    lines = [
++        "Find rational numbers x0 to x%d that satisfy every constraint below." % (instance.n - 1),
++        "Each constraint has the form  xU - xW <= c.",
++        "The constraint named goal makes x%d - x%d at least %s, so all zeros does not work."
++        % (instance.constraints[-1].w, instance.constraints[-1].u, -instance.constraints[-1].c),
++        "",
++    ]
++    lines += [c.text() for c in instance.constraints]
++    lines += ["", "Reply with exactly one line per variable, like  x0 = 3/2  or  x1 = -2,",
++              "for x0 to x%d, and nothing else." % (instance.n - 1)]
++    return "\n".join(lines)
++
++
++def signed(f):
++    f = Fraction(f)
++    return ("+" if f > 0 else "") + str(f)
++
++
++def _viol_lines(vios, excess_sign):
++    out = []
++    for v in vios:
++        s = "- %s: x%d - x%d <= %s" % (v.cid, v.u, v.w, v.c)
++        if excess_sign is not None:
++            s += " (excess %s)" % signed(excess_sign * v.excess)
++        out.append(s)
++    return out
++
++
++def feedback_unparsed(error):
++    """Same for every arm. It says nothing about the constraints."""
++    return "Verdict: FAILED. Your reply could not be read: %s.\n%s" % (error, REPLY_TAIL)
++
++
++def feedback_A(vios):
++    return "Verdict: FAILED.\n" + REPLY_TAIL
++
++
++def feedback_B(vios):
++    return "\n".join(["Verdict: FAILED. Violated constraints:"] + _viol_lines(vios, None) + [REPLY_TAIL])
++
++
++def feedback_C(vios):
++    return "\n".join(["Verdict: FAILED. Violated constraints:"] + _viol_lines(vios, 1)
++                     + [EXCESS_NOTE, REPLY_TAIL])
++
++
++def feedback_D(vios):
++    return "\n".join(["Verdict: FAILED. Violated constraints:"] + _viol_lines(vios, -1)
++                     + [EXCESS_NOTE, REPLY_TAIL])
++
++
++ARMS = {"A": feedback_A, "B": feedback_B, "C": feedback_C, "D": feedback_D}
++
++
++def feedback(arm, vios):
++    return ARMS[arm](vios)
+diff --git a/experiments/repair-signal-2026-11-20/runner.py b/experiments/repair-signal-2026-11-20/runner.py
+new file mode 100644
+index 0000000..d15dcfc
+--- /dev/null
++++ b/experiments/repair-signal-2026-11-20/runner.py
+@@ -0,0 +1,245 @@
++"""Runner: any OpenAI-compatible chat endpoint, or a deterministic mock.
++
++Writes one JSON line per round and one per finished unit (model, arm,
++instance). A unit is written in one append, so an interrupted run loses at
++most the unit in flight, and a rerun with the same log skips finished units.
++"""
++import argparse
++import hashlib
++import json
++import os
++import re
++import sys
++import time
++import urllib.request
++from fractions import Fraction
++
++import rsig
++
++
++def sha(obj):
++    blob = obj if isinstance(obj, str) else json.dumps(obj, sort_keys=True, separators=(",", ":"))
++    return hashlib.sha256(blob.encode()).hexdigest()
++
++
++# ------------------------------------------------------------------ clients
++
++def http_chat(base_url, model, max_tokens=512, timeout=300, retries=3):
++    """Returns chat(messages) -> reply text. Temperature is fixed at 0."""
++    url = base_url.rstrip("/") + "/chat/completions"
++    key = os.environ.get("RSIG_API_KEY")
++
++    def chat(messages):
++        body = json.dumps({"model": model, "messages": messages, "temperature": 0,
++                           "seed": 0, "max_tokens": max_tokens, "stream": False}).encode()
++        headers = {"Content-Type": "application/json"}
++        if key:
++            headers["Authorization"] = "Bearer " + key
++        last = None
++        for attempt in range(retries):
++            try:
++                req = urllib.request.Request(url, data=body, headers=headers, method="POST")
++                with urllib.request.urlopen(req, timeout=timeout) as r:
++                    data = json.loads(r.read().decode())
++                return data["choices"][0]["message"].get("content") or ""
++            except Exception as e:  # network or shape errors
++                last = e
++                time.sleep(1 + attempt)
++        raise RuntimeError("chat request failed: %r" % (last,))
++
++    return chat
++
++
++_VIOL = re.compile(r"^- (c[0-9]+|goal): x([0-9]+) - x([0-9]+) <= (\S+?)(?: \(excess ([+-]?[0-9/]+)\))?$")
++_CON = re.compile(r"^(c[0-9]+|goal): x([0-9]+) - x([0-9]+) <= (-?[0-9/]+)$")
++MOCK_KINDS = ("follow", "magnitude", "ignore", "garbage")
++
++
++def _solve_prompt(first, n):
++    """Bellman-Ford on the constraints printed in the first message. Used
++    only by the 'ignore' mock, which then answers by round number alone."""
++    edges = []
++    for line in first.split("\n"):
++        m = _CON.match(line)
++        if m:
++            edges.append((int(m.group(2)), int(m.group(3)), Fraction(m.group(4))))
++    d = [Fraction(0)] * n  # v(u) <= v(w) + c : relax d[u] = min(d[u], d[w] + c)
++    for _ in range(n + 1):
++        for u, w, c in edges:
++            if d[w] + c < d[u]:
++                d[u] = d[w] + c
++    return d
++
++
++def mock_chat(kind="follow"):
++    """Deterministic stand-ins for a model. They read only the messages.
++    All start from all zeros.
++    follow:    after feedback, moves xU of each reported violation down by
++               the printed excess when one is shown (so a flipped sign moves
++               the wrong way), else by a fixed step of 1. With no constraint
++               named it nudges one variable chosen by a hash of the chat.
++    magnitude: as follow, but uses only the size of the printed excess and
++               always moves down, so the sign carries no information.
++    ignore:    ignores all feedback. It answers zeros until a round fixed by
++               a hash of the first message alone, then answers a solution
++               it finds from the constraint list. Same reply in every arm.
++    garbage:   never gives a readable answer."""
++    if kind not in MOCK_KINDS:
++        raise ValueError(kind)
++
++    def chat(messages):
++        first = messages[0]["content"]
++        n = int(re.search(r"x0 to x([0-9]+)", first).group(1)) + 1
++        zeros = "\n".join("x%d = 0" % i for i in range(n))
++        rnd = (len(messages) + 1) // 2
++        if kind == "garbage":
++            return "I think the answer is probably zero."
++        if kind == "ignore":
++            at = 2 + int(sha(first), 16) % 4
++            if rnd < at:
++                return zeros
++            return "\n".join("x%d = %s" % (i, v) for i, v in enumerate(_solve_prompt(first, n)))
++        if len(messages) == 1:
++            return zeros
++        prev, _ = rsig.parse_candidate(messages[-2]["content"], n)
++        if prev is None:
++            prev = [Fraction(0)] * n
++        new = list(prev)
++        viols = []
++        for line in messages[-1]["content"].split("\n"):
++            m = _VIOL.match(line)
++            if m:
++                viols.append(m.groups())
++        if viols:
++            for _cid, u, _w, _c, ex in viols:
++                step = Fraction(ex) if ex is not None else Fraction(1)
++                if kind == "magnitude":
++                    step = abs(step)
++                new[int(u)] = prev[int(u)] - step
++        else:
++            h = int(sha(messages), 16)
++            new[h % n] += 1 if (h >> 8) & 1 else -1
++        return "\n".join("x%d = %s" % (i, new[i]) for i in range(n))
++
++    return chat
++
++
++# --------------------------------------------------------------- run a unit
++
++def run_unit(chat, instance, arm, k, model):
++    messages = [{"role": "user", "content": rsig.initial_prompt(instance)}]
++    rounds, keys, passed_at = [], [], None
++    for r in range(1, k + 1):
++        t0 = time.time()
++        reply = chat(messages)
++        secs = round(time.time() - t0, 3)
++        cand, err = rsig.parse_candidate(reply, instance.n)
++        vios = []
++        if err is not None:
++            verdict, fb = "unparsable", rsig.feedback_unparsed(err)
++            key = "RAW:" + sha(reply)
++        else:
++            vios = rsig.check(instance, cand)
++            key = rsig.canon(cand)
++            if vios:
++                verdict, fb = "fail", rsig.feedback(arm, vios)
++            else:
++                verdict, fb = "pass", None
++        keys.append(key)
++        rounds.append({
++            "type": "round", "model": model, "arm": arm, "instance": instance.seed,
++            "tier": instance.tier, "round": r,
++            "chat_sha256": sha(messages), "prompt": messages[-1]["content"],
++            "reply": reply, "reply_sha256": sha(reply), "verdict": verdict,
++            "parse_error": err,
++            "violations": [{"cid": v.cid, "excess": str(v.excess)} for v in vios],
++            "feedback": fb, "seconds": secs})
++        if verdict == "pass":
++            passed_at = r
++            break
++        messages = messages + [{"role": "assistant", "content": reply},
++                               {"role": "user", "content": fb}]
++    stagnant = sum(1 for i in range(1, len(keys)) if keys[i] == keys[i - 1])
++    unit = {"type": "unit", "model": model, "arm": arm, "instance": instance.seed,
++            "tier": instance.tier, "instance_sha256": instance.sha256(), "k": k,
++            "passed": passed_at is not None, "pass_round": passed_at,
++            "rounds_used": len(rounds), "stagnant": stagnant,
++            "transitions": max(0, len(keys) - 1),
++            "unparsable_rounds": sum(1 for x in rounds if x["verdict"] == "unparsable")}
++    return rounds, unit
++
++
++def read_log(path):
++    out = []
++    if not os.path.exists(path):
++        return out
++    with open(path) as f:
++        for line in f:
++            try:
++                out.append(json.loads(line))
++            except ValueError:
++                pass  # torn last line from an interrupted write
++    return out
++
++
++def run_experiment(chat, model, arms, instances, k, log_path, stop_after=None):
++    """Resumes from log_path. stop_after: stop after that many new units
++    (used by the self-test to simulate an interruption)."""
++    done = {}
++    for rec in read_log(log_path):
++        if rec.get("type") == "unit":
++            done[(rec["model"], rec["arm"], rec["tier"], rec["instance"], rec["k"])] = rec["instance_sha256"]
++    new = 0
++    for inst in instances:
++        for arm in arms:
++            key = (model, arm, inst.tier, inst.seed, k)
++            if key in done:
++                if done[key] != inst.sha256():
++                    raise RuntimeError("log holds a different instance for seed %s" % inst.seed)
++                continue
++            if stop_after is not None and new >= stop_after:
++                return new
++            rounds, unit = run_unit(chat, inst, arm, k, model)
++            blob = "".join(json.dumps(x, sort_keys=True) + "\n" for x in rounds + [unit])
++            with open(log_path, "a+") as f:
++                f.seek(0, os.SEEK_END)
++                if f.tell() > 0:
++                    f.seek(f.tell() - 1)
++                    if f.read(1) != "\n":  # torn last line: start a fresh one
++                        f.write("\n")
++                f.write(blob)
++                f.flush()
++                os.fsync(f.fileno())
++            new += 1
++    return new
++
++
++def main(argv=None):
++    ap = argparse.ArgumentParser(description=__doc__)
++    ap.add_argument("--url", help="base URL of an OpenAI-compatible server, e.g. http://127.0.0.1:8080/v1")
++    ap.add_argument("--model", required=True, help="model name sent to the server (label only with --mock)")
++    ap.add_argument("--mock", choices=list(MOCK_KINDS), help="use the deterministic mock, no network")
++    ap.add_argument("--arms", default="A,B,C,D")
++    ap.add_argument("--tier", default="S", choices=sorted(rsig.TIERS))
++    ap.add_argument("--base-seed", type=int, required=True)
++    ap.add_argument("--count", type=int, required=True)
++    ap.add_argument("--k", type=int, default=4)
++    ap.add_argument("--max-tokens", type=int, default=512)
++    ap.add_argument("--log", required=True)
++    a = ap.parse_args(argv)
++    if a.mock:
++        chat = mock_chat(a.mock)
++    elif a.url:
++        chat = http_chat(a.url, a.model, a.max_tokens)
++    else:
++        ap.error("give --url or --mock")
++    arms = a.arms.split(",")
++    for x in arms:
++        if x not in rsig.ARMS:
++            ap.error("unknown arm " + x)
++    n = run_experiment(chat, a.model, arms, rsig.make_suite(a.base_seed, a.count, a.tier), a.k, a.log)
++    print("new units written: %d" % n)
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/experiments/repair-signal-2026-11-20/selftest.py b/experiments/repair-signal-2026-11-20/selftest.py
+new file mode 100644
+index 0000000..5c331fe
+--- /dev/null
++++ b/experiments/repair-signal-2026-11-20/selftest.py
+@@ -0,0 +1,161 @@
++"""End-to-end self-test with the mock proposer. No model is run.
++
++It shows three things. The harness detects a real difference between arms
++(the mock uses an excess when it is shown one). It reports no difference when
++two arms carry the same feedback. A run cut short and resumed gives the same
++log as an uninterrupted run. It also drives the real HTTP client against a
++local stub server.
++"""
++import json
++import os
++import tempfile
++import threading
++from http.server import BaseHTTPRequestHandler, HTTPServer
++
++import analyze
++import rsig
++import runner
++
++
++class SelfTestFailure(Exception):
++    pass
++
++
++def need(cond, msg):
++    if not cond:
++        raise SelfTestFailure(msg)
++
++
++def strip_time(path):
++    out = []
++    for r in runner.read_log(path):
++        r = dict(r)
++        r.pop("seconds", None)
++        out.append(r)
++    return out
++
++
++def units_by_arm(path):
++    return analyze.table(analyze.load_units(path))
++
++
++def run_selftest(count=40, tier="S", k=4, base_seed=7000, tmpdir=None):
++    tmp = tmpdir or tempfile.mkdtemp(prefix="rsig-selftest-")
++    insts = rsig.make_suite(base_seed, count, tier)
++    chat = runner.mock_chat("follow")
++    report = {}
++
++    # 1. a mock that uses the signed amount: C beats B, B beats D
++    p1 = os.path.join(tmp, "arms.jsonl")
++    runner.run_experiment(chat, "mock", list("ABCD"), insts, k, p1)
++    s = analyze.summarize(analyze.load_units(p1), k)["mock"]["tiers"][tier]
++    report["signed_mock"] = s
++    cb = s["comparisons"]["primary_C_vs_B"]
++    need(cb["p_pass_sign"] < 0.01, "C vs B not detected: %r" % cb)
++    need(cb["second_only"] == 0 or cb["first_only"] > 5 * cb["second_only"], "C vs B direction")
++    need(s["comparisons"]["check_C_vs_D"]["p_pass_sign"] < 0.01, "C vs D not detected")
++    by = units_by_arm(p1)["mock", tier]
++    bd = analyze.compare(by, "B", "D", k)
++    need(bd["p_pass_sign"] < 0.01 and bd["first_only"] > bd["second_only"], "D does not lose to B: %r" % bd)
++    need(s["arms"]["C"]["pass"] > s["arms"]["B"]["pass"] > s["arms"]["D"]["pass"], "arm order")
++    need(s["verdict"] == "supports", "verdict %r" % s["verdict"])
++
++    # 1b. a mock that ignores the feedback: all four arms tie exactly, and
++    # the tie is not trivial (some units pass, some do not)
++    p1b = os.path.join(tmp, "ignore.jsonl")
++    runner.run_experiment(runner.mock_chat("ignore"), "mock-ignore", list("ABCD"), insts, k, p1b)
++    by = units_by_arm(p1b)["mock-ignore", tier]
++    for arm in "BCD":
++        need(by[arm].keys() == by["A"].keys(), "ignore: instance sets differ")
++        need(all(by[arm][i]["pass_round"] == by["A"][i]["pass_round"] for i in by["A"]),
++             "ignore mock: arm %s differs from A" % arm)
++    npass = sum(1 for u in by["A"].values() if u["passed"])
++    need(0 < npass < count, "ignore mock tie is trivial: %d of %d pass" % (npass, count))
++    ig = analyze.summarize(analyze.load_units(p1b), k)["mock-ignore"]["tiers"][tier]
++    for name, c in ig["comparisons"].items():
++        need(c["first_only"] == 0 and c["second_only"] == 0 and c["p_pass_sign"] == 1.0
++             and c["p_rounds_signflip"] == 1.0, "ignore mock, %s: %r" % (name, c))
++    need(ig["verdict"] == "too_few_discordant_pairs", "ignore verdict %r" % ig["verdict"])
++    report["ignore_mock"] = {"passing_units_per_arm": npass, "of": count}
++
++    # 1c. a mock that reads only the size of the excess: C and D tie exactly
++    p1c = os.path.join(tmp, "magnitude.jsonl")
++    runner.run_experiment(runner.mock_chat("magnitude"), "mock-mag", ["C", "D"], insts, k, p1c)
++    by = units_by_arm(p1c)["mock-mag", tier]
++    need(all(by["C"][i]["pass_round"] == by["D"][i]["pass_round"] for i in by["C"]),
++         "magnitude mock: C and D differ")
++    report["magnitude_mock"] = {"c_pass": sum(1 for u in by["C"].values() if u["passed"])}
++
++    # 1d. round one is the same in every arm (the arms differ only after a failure)
++    first = {}
++    for r in runner.read_log(p1):
++        if r["type"] == "round" and r["round"] == 1:
++            first.setdefault(r["instance"], set()).add((r["chat_sha256"], r["reply_sha256"]))
++    need(all(len(v) == 1 for v in first.values()), "round one differs between arms")
++
++    # 2. identical arms report no difference
++    rsig.ARMS["C2"] = rsig.feedback_C
++    try:
++        p2 = os.path.join(tmp, "same.jsonl")
++        runner.run_experiment(chat, "mock", ["C", "C2"], insts, k, p2)
++    finally:
++        del rsig.ARMS["C2"]
++    by = analyze.table(analyze.load_units(p2))["mock", tier]
++    c = analyze.compare(by, "C", "C2", k, "greater")
++    report["identical_arms"] = c
++    need(c["first_only"] == 0 and c["second_only"] == 0, "identical arms disagree: %r" % c)
++    need(c["p_pass_sign"] == 1.0 and c["p_rounds_signflip"] == 1.0, "identical arms gave p < 1")
++    need(by["C"].keys() == by["C2"].keys() and
++         all(by["C"][i]["pass_round"] == by["C2"][i]["pass_round"] for i in by["C"]), "identical arms differ")
++
++    # 3. interrupted then resumed equals uninterrupted
++    p3 = os.path.join(tmp, "resume.jsonl")
++    n1 = runner.run_experiment(chat, "mock", list("ABCD"), insts, k, p3, stop_after=9)
++    with open(p3, "a") as f:
++        f.write('{"type": "round", "torn')  # torn write from a crash
++    n2 = runner.run_experiment(chat, "mock", list("ABCD"), insts, k, p3)
++    need(n1 == 9 and n1 + n2 == count * 4, "resume counts %d %d" % (n1, n2))
++    need(strip_time(p3) == strip_time(p1), "resumed log differs from uninterrupted log")
++    n3 = runner.run_experiment(chat, "mock", list("ABCD"), insts, k, p3)
++    need(n3 == 0, "rerun on a finished log wrote units")
++    report["resume"] = {"first_leg": n1, "second_leg": n2, "rerun_new_units": n3}
++
++    # 4. the real HTTP client against a local stub
++    seen = []
++    mock = runner.mock_chat("follow")
++
++    class H(BaseHTTPRequestHandler):
++        def do_POST(self):
++            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
++            seen.append((self.path, body["temperature"], body["model"]))
++            reply = {"choices": [{"message": {"role": "assistant", "content": mock(body["messages"])}}]}
++            data = json.dumps(reply).encode()
++            self.send_response(200)
++            self.send_header("Content-Length", str(len(data)))
++            self.end_headers()
++            self.wfile.write(data)
++
++        def log_message(self, *a):
++            pass
++
++    srv = HTTPServer(("127.0.0.1", 0), H)
++    t = threading.Thread(target=srv.serve_forever, daemon=True)
++    t.start()
++    try:
++        url = "http://127.0.0.1:%d/v1" % srv.server_address[1]
++        p4 = os.path.join(tmp, "http.jsonl")
++        runner.run_experiment(runner.http_chat(url, "stub-model"), "stub-model", ["C"], insts[:5], k, p4)
++    finally:
++        srv.shutdown()
++        srv.server_close()
++    need(seen and all(x[0] == "/v1/chat/completions" and x[1] == 0 and x[2] == "stub-model" for x in seen),
++         "http request shape: %r" % seen[:2])
++    direct = os.path.join(tmp, "direct.jsonl")
++    runner.run_experiment(mock, "stub-model", ["C"], insts[:5], k, direct)
++    need(strip_time(p4) == strip_time(direct), "http run differs from direct run")
++    report["http"] = {"requests": len(seen)}
++    return report
++
++
++if __name__ == "__main__":
++    print(json.dumps(run_selftest(), indent=1, sort_keys=True))
+diff --git a/experiments/repair-signal-2026-11-20/stats.py b/experiments/repair-signal-2026-11-20/stats.py
+new file mode 100644
+index 0000000..c7fd74e
+--- /dev/null
++++ b/experiments/repair-signal-2026-11-20/stats.py
+@@ -0,0 +1,35 @@
++"""Exact paired tests, standard library only."""
++from fractions import Fraction
++from math import comb
++
++
++def sign_test(wins, losses, alternative="greater"):
++    """Exact binomial test on discordant pairs. wins = pairs where the first
++    arm did better. 'greater' tests first arm better. 'two-sided' doubles the
++    smaller tail, capped at 1."""
++    n = wins + losses
++    if n == 0:
++        return 1.0
++    def upper(k):  # P(X >= k)
++        return Fraction(sum(comb(n, i) for i in range(k, n + 1)), 2 ** n)
++    if alternative == "greater":
++        return float(upper(wins))
++    if alternative == "two-sided":
++        return float(min(Fraction(1), 2 * min(upper(wins), upper(losses))))
++    raise ValueError(alternative)
++
++
++def signflip_test(diffs):
++    """Exact one-sided paired sign-flip test on integer differences.
++    Statistic is the sum of differences. P(sum under random signs >= observed)."""
++    d = [abs(int(x)) for x in diffs if int(x) != 0]
++    obs = sum(int(x) for x in diffs)
++    dist = {0: 1}
++    for a in d:
++        new = {}
++        for s, c in dist.items():
++            new[s + a] = new.get(s + a, 0) + c
++            new[s - a] = new.get(s - a, 0) + c
++        dist = new
++    total = 2 ** len(d)
++    return float(Fraction(sum(c for s, c in dist.items() if s >= obs), total))
+diff --git a/experiments/repair-signal-2026-11-20/tests/_path.py b/experiments/repair-signal-2026-11-20/tests/_path.py
+new file mode 100644
+index 0000000..7592b96
+--- /dev/null
++++ b/experiments/repair-signal-2026-11-20/tests/_path.py
+@@ -0,0 +1,4 @@
++import os
++import sys
++
++sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+diff --git a/experiments/repair-signal-2026-11-20/tests/test_generator_checker.py b/experiments/repair-signal-2026-11-20/tests/test_generator_checker.py
+new file mode 100644
+index 0000000..a1b4a69
+--- /dev/null
++++ b/experiments/repair-signal-2026-11-20/tests/test_generator_checker.py
+@@ -0,0 +1,120 @@
++import unittest
++from fractions import Fraction as F
++
++import _path  # noqa: F401
++import rsig
++
++TINY = rsig.Instance(2, [
++    rsig.Constraint("c0", 0, 1, 1),
++    rsig.Constraint("c1", 1, 0, 1),
++    rsig.Constraint("goal", 1, 0, F(-1, 2)),
++])
++
++
++class Checker(unittest.TestCase):
++    def test_known_answer_pass(self):
++        self.assertEqual(rsig.check(TINY, [F(1), F(0)]), [])
++
++    def test_known_answer_goal_violation(self):
++        v = rsig.check(TINY, [F(0), F(0)])
++        self.assertEqual(v, [rsig.Violation("goal", 1, 0, F(-1, 2), F(1, 2))])
++
++    def test_known_answer_signed_exact_excess(self):
++        v = rsig.check(TINY, [F(5, 2), F(0)])
++        self.assertEqual(v, [rsig.Violation("c0", 0, 1, F(1), F(3, 2))])
++
++    def test_boundary_is_a_pass(self):
++        self.assertEqual(rsig.check(TINY, [F(1), F(0)]), [])  # c0 tight
++        self.assertEqual(rsig.check(TINY, [F(1, 2), F(0)]), [])  # goal tight
++
++    def test_exactness_no_float_rounding(self):
++        # 1/3 + 1/3 + 1/3 style sums stay exact
++        inst = rsig.Instance(2, [rsig.Constraint("c0", 0, 1, F(1, 3)), rsig.Constraint("goal", 1, 0, F(-1, 3))])
++        self.assertEqual(rsig.check(inst, [F(1, 3), F(0)]), [])
++        v = rsig.check(inst, [F(1, 3) + F(1, 10 ** 30), F(0)])
++        self.assertEqual(v[0].excess, F(1, 10 ** 30))
++
++    def test_rejects_floats_and_wrong_length(self):
++        with self.assertRaises(TypeError):
++            rsig.check(TINY, [0.5, 0.0])
++        with self.assertRaises(TypeError):
++            rsig.check(TINY, [True, F(0)])
++        with self.assertRaises(ValueError):
++            rsig.check(TINY, [F(0)])
++
++    def test_label_free(self):
++        # planted point absent: checker still works
++        self.assertIsNone(TINY.planted)
++        self.assertEqual(len(rsig.check(TINY, [F(0), F(0)])), 1)
++
++    def test_all_violations_listed_in_order(self):
++        def got(c):
++            return [(x.cid, x.excess) for x in rsig.check(TINY, c)]
++        self.assertEqual(got([F(9), F(-9)]), [("c0", F(17))])
++        self.assertEqual(got([F(-9), F(9)]), [("c1", F(17)), ("goal", F(37, 2))])
++        self.assertEqual(got([F(0), F(5)]), [("c1", F(4)), ("goal", F(11, 2))])
++        self.assertEqual(got([F(0), F(0)]), [("goal", F(1, 2))])
++        self.assertEqual(got([F(0), F(-3)]), [("c0", F(2))])
++        self.assertEqual(got([F(5), F(5)]), [("goal", F(1, 2))])
++
++
++class Generator(unittest.TestCase):
++    def suite(self):
++        for tier, kw in rsig.TIERS.items():
++            for seed in range(150):
++                yield rsig.make_instance(seed, tier=tier, **kw)
++
++    def test_planted_point_is_feasible(self):
++        for inst in self.suite():
++            self.assertEqual(rsig.check(inst, list(inst.planted)), [], inst.seed)
++
++    def test_zero_answer_always_fails_on_goal(self):
++        for inst in self.suite():
++            v = rsig.check(inst, [F(0)] * inst.n)
++            self.assertIn("goal", [x.cid for x in v], inst.seed)
++
++    def test_goal_lower_bound_positive_and_last(self):
++        for inst in self.suite():
++            g = inst.constraints[-1]
++            self.assertEqual(g.cid, "goal")
++            self.assertLess(g.c, 0)
++
++    def test_some_constraints_are_tight_at_the_planted_point(self):
++        tight = sum(1 for inst in self.suite() for c in inst.constraints[:-1]
++                    if inst.planted[c.u] - inst.planted[c.w] == c.c)
++        self.assertGreater(tight, 50)
++
++    def test_denominators_bounded_and_exact(self):
++        for tier, kw in rsig.TIERS.items():
++            for seed in range(100):
++                inst = rsig.make_instance(seed, tier=tier, **kw)
++                for c in inst.constraints:
++                    self.assertIsInstance(c.c, F)
++                    self.assertEqual(kw["den"] % c.c.denominator, 0)
++
++    def test_deterministic_and_seed_sensitive(self):
++        a = rsig.make_instance(5, **rsig.TIERS["S"])
++        b = rsig.make_instance(5, **rsig.TIERS["S"])
++        c = rsig.make_instance(6, **rsig.TIERS["S"])
++        self.assertEqual(a.sha256(), b.sha256())
++        self.assertNotEqual(a.sha256(), c.sha256())
++
++    def test_known_answer_instance_hash(self):
++        # pins the generator stream so a silent change to it is caught
++        self.assertEqual(rsig.make_instance(1, **rsig.TIERS["S"]).sha256(),
++                         "ce6a7dbbab8488c4649d701e8c5453e65f97efa9cb2619dfb4cc4dcbddc5ee6f")
++
++    def test_sizes(self):
++        inst = rsig.make_instance(3, n=6, extra=5, den=6, span=6)
++        self.assertEqual(inst.n, 6)
++        self.assertEqual(len(inst.constraints), 6 + 5 + 1)
++        self.assertEqual(len({(c.u, c.w) for c in inst.constraints[:-1]}), 11)
++
++    def test_cycle_makes_every_variable_constrained(self):
++        for inst in self.suite():
++            nodes = {c.u for c in inst.constraints} | {c.w for c in inst.constraints}
++            self.assertEqual(nodes, set(range(inst.n)))
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/experiments/repair-signal-2026-11-20/tests/test_parser_feedback.py b/experiments/repair-signal-2026-11-20/tests/test_parser_feedback.py
+new file mode 100644
+index 0000000..5980ce9
+--- /dev/null
++++ b/experiments/repair-signal-2026-11-20/tests/test_parser_feedback.py
+@@ -0,0 +1,88 @@
++import unittest
++from fractions import Fraction as F
++
++import _path  # noqa: F401
++import rsig
++
++TINY = rsig.Instance(2, [rsig.Constraint("c0", 0, 1, 1), rsig.Constraint("goal", 1, 0, F(-1, 2))])
++V = [rsig.Violation("c0", 0, 1, F(1), F(3, 2)), rsig.Violation("goal", 1, 0, F(-1, 2), F(1, 2))]
++
++
++class Parser(unittest.TestCase):
++    def ok(self, text, n=2):
++        c, e = rsig.parse_candidate(text, n)
++        self.assertIsNone(e, e)
++        return c
++
++    def bad(self, text, n=2):
++        c, e = rsig.parse_candidate(text, n)
++        self.assertIsNone(c)
++        self.assertTrue(e)
++
++    def test_plain_and_fenced(self):
++        self.assertEqual(self.ok("x0 = 3/2\nx1 = -2"), [F(3, 2), F(-2)])
++        self.assertEqual(self.ok("```\nx0 = 1\nx1 = 0\n```"), [F(1), F(0)])
++        self.assertEqual(self.ok("```text\nx1 = 0\nx0 = 1\n```\n"), [F(1), F(0)])
++        self.assertEqual(self.ok("x0=1\nx1 = 2/4"), [F(1), F(1, 2)])
++
++    def test_rejects_prose_decimals_and_oddities(self):
++        for t in ["", "  \n", "Sure! x0 = 1\nx1 = 2", "x0 = 0.5\nx1 = 1", "x0 = 1\nx1 = 1\nx2 = 1",
++                  "x0 = 1", "x0 = 1\nx0 = 2\nx1 = 1", "x0 = 1/0\nx1 = 1", "x0 = +1\nx1 = 1",
++                  "x00 = 1\nx1 = 1", "x0 = 1 \nx1 = 1 and more", "x0 = 1e3\nx1 = 1", "X0 = 1\nx1 = 1",
++                  "x0 = 1\nx1 = 1\n```", "x0 = 1/2/3\nx1 = 1", "x0 = 1234567890123\nx1 = 1",
++                  "x0 = ١\nx1 = 1", "x0 = 1\n\nthanks\nx1 = 1"]:
++            with self.subTest(t=t):
++                self.bad(t)
++
++    def test_exact_value_survives(self):
++        self.assertEqual(self.ok("x0 = 1/3\nx1 = 0")[0] * 3, 1)
++
++    def test_roundtrip_with_checker(self):
++        c = self.ok("x0 = 1\nx1 = 0")
++        self.assertEqual(rsig.check(TINY, c), [])
++
++
++class Prompts(unittest.TestCase):
++    def test_initial_prompt_states_instance_and_gap(self):
++        p = rsig.initial_prompt(TINY)
++        self.assertIn("c0: x0 - x1 <= 1", p)
++        self.assertIn("goal: x1 - x0 <= -1/2", p)
++        self.assertIn("x0 - x1 at least 1/2", p)
++        self.assertNotIn("planted", p)
++
++    def test_arm_texts(self):
++        a, b, c, d = (rsig.feedback(x, V) for x in "ABCD")
++        self.assertNotIn("c0", a)
++        for t in (b, c, d):
++            self.assertIn("c0: x0 - x1 <= 1", t)
++            self.assertIn("goal: x1 - x0 <= -1/2", t)
++        self.assertNotIn("excess", b)
++        self.assertNotIn("excess", a)
++        self.assertIn("(excess +3/2)", c)
++        self.assertIn("(excess +1/2)", c)
++        self.assertIn("(excess -3/2)", d)
++        self.assertIn("(excess -1/2)", d)
++
++    def test_c_and_d_differ_only_in_the_sign(self):
++        c, d = rsig.feedback("C", V), rsig.feedback("D", V)
++        self.assertNotEqual(c, d)
++        self.assertEqual(c.replace("+", "#"), d.replace("-3/2", "#3/2").replace("-1/2", "#1/2")
++                         .replace("<= #1/2", "<= -1/2"))
++
++    def test_b_is_c_without_the_amount(self):
++        import re
++        c = rsig.feedback("C", V)
++        c = re.sub(r" \(excess [^)]*\)", "", c).replace(rsig.EXCESS_NOTE + "\n", "")
++        self.assertEqual(c, rsig.feedback("B", V))
++
++    def test_unparsed_feedback_is_the_same_for_every_arm_and_leaks_nothing(self):
++        t = rsig.feedback_unparsed("line 1 is not of the form 'x0 = 3/2'")
++        self.assertNotIn("excess", t)
++        self.assertNotIn("c0", t)
++
++    def test_a_names_no_constraint(self):
++        self.assertEqual(rsig.feedback("A", V), rsig.feedback("A", V[:1]))
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/experiments/repair-signal-2026-11-20/tests/test_runner_analyze.py b/experiments/repair-signal-2026-11-20/tests/test_runner_analyze.py
+new file mode 100644
+index 0000000..e76e603
+--- /dev/null
++++ b/experiments/repair-signal-2026-11-20/tests/test_runner_analyze.py
+@@ -0,0 +1,183 @@
++import json
++import os
++import tempfile
++import unittest
++from fractions import Fraction as F
++
++import _path  # noqa: F401
++import analyze
++import rsig
++import runner
++import selftest
++
++INSTS = rsig.make_suite(9100, 12, "S")
++
++
++def unit(model="m", arm="C", inst=1, tier="S", passed=True, rnd=2, k=4):
++    return {"type": "unit", "model": model, "arm": arm, "instance": inst, "tier": tier, "k": k,
++            "passed": passed, "pass_round": rnd if passed else None, "rounds_used": rnd if passed else k,
++            "stagnant": 0, "transitions": 1, "unparsable_rounds": 0, "instance_sha256": "x"}
++
++
++class Mocks(unittest.TestCase):
++    def test_follow_first_answer_is_zeros_then_moves_by_excess(self):
++        inst = INSTS[0]
++        chat = runner.mock_chat("follow")
++        msgs = [{"role": "user", "content": rsig.initial_prompt(inst)}]
++        r1 = chat(msgs)
++        self.assertEqual(r1, "\n".join("x%d = 0" % i for i in range(inst.n)))
++        cand, _ = rsig.parse_candidate(r1, inst.n)
++        v = rsig.check(inst, cand)
++        self.assertTrue(v)
++        msgs += [{"role": "assistant", "content": r1}, {"role": "user", "content": rsig.feedback("C", v)}]
++        c2, _ = rsig.parse_candidate(chat(msgs), inst.n)
++        self.assertEqual(c2[v[0].u], -v[0].excess)
++        msgs[-1] = {"role": "user", "content": rsig.feedback("D", v)}
++        c3, _ = rsig.parse_candidate(chat(msgs), inst.n)
++        self.assertEqual(c3[v[0].u], v[0].excess)
++
++    def test_ignore_mock_solution_is_feasible(self):
++        for inst in INSTS:
++            first = rsig.initial_prompt(inst)
++            sol = runner._solve_prompt(first, inst.n)
++            self.assertEqual(rsig.check(inst, sol), [], inst.seed)
++
++    def test_garbage_is_unparsable_in_every_arm(self):
++        for arm in "ABCD":
++            _, u = runner.run_unit(runner.mock_chat("garbage"), INSTS[0], arm, 3, "g")
++            self.assertEqual((u["passed"], u["unparsable_rounds"], u["rounds_used"]), (False, 3, 3))
++
++
++class RunUnit(unittest.TestCase):
++    def test_round_limit_and_pass_round(self):
++        rounds, u = runner.run_unit(runner.mock_chat("follow"), INSTS[0], "C", 4, "m")
++        self.assertLessEqual(len(rounds), 4)
++        if u["passed"]:
++            self.assertEqual(rounds[-1]["verdict"], "pass")
++            self.assertEqual(u["pass_round"], len(rounds))
++        _, u1 = runner.run_unit(runner.mock_chat("follow"), INSTS[0], "A", 1, "m")
++        self.assertEqual(u1["rounds_used"], 1)
++        self.assertFalse(u1["passed"])
++
++    def test_hashes_match_content(self):
++        rounds, _ = runner.run_unit(runner.mock_chat("follow"), INSTS[1], "B", 3, "m")
++        for r in rounds:
++            self.assertEqual(r["reply_sha256"], runner.sha(r["reply"]))
++
++    def test_repeat_counter(self):
++        calls = []
++
++        def stuck(messages):
++            calls.append(1)
++            return "\n".join("x%d = 0" % i for i in range(INSTS[0].n))
++        _, u = runner.run_unit(stuck, INSTS[0], "B", 4, "m")
++        self.assertEqual((u["stagnant"], u["transitions"]), (3, 3))
++
++    def test_verdict_comes_from_the_checker_not_the_reply(self):
++        def liar(messages):
++            return "\n".join("x%d = 0" % i for i in range(INSTS[0].n))
++        _, u = runner.run_unit(liar, INSTS[0], "C", 2, "m")
++        self.assertFalse(u["passed"])
++
++
++class Resume(unittest.TestCase):
++    def test_same_seed_other_tier_is_a_separate_unit(self):
++        with tempfile.TemporaryDirectory() as d:
++            p = os.path.join(d, "l.jsonl")
++            chat = runner.mock_chat("follow")
++            a = [rsig.make_instance(5, tier="S", **rsig.TIERS["S"])]
++            b = [rsig.make_instance(5, tier="M", **rsig.TIERS["M"])]
++            self.assertEqual(runner.run_experiment(chat, "m", ["C"], a, 3, p), 1)
++            self.assertEqual(runner.run_experiment(chat, "m", ["C"], b, 3, p), 1)
++            self.assertEqual(runner.run_experiment(chat, "m", ["C"], a, 3, p), 0)
++
++    def test_changed_instance_under_same_key_is_refused(self):
++        with tempfile.TemporaryDirectory() as d:
++            p = os.path.join(d, "l.jsonl")
++            chat = runner.mock_chat("follow")
++            inst = rsig.make_instance(5, tier="S", **rsig.TIERS["S"])
++            runner.run_experiment(chat, "m", ["C"], [inst], 3, p)
++            other = rsig.make_instance(5, tier="S", n=4, extra=3, den=2, span=4)
++            with self.assertRaises(RuntimeError):
++                runner.run_experiment(chat, "m", ["C"], [other], 3, p)
++
++    def test_torn_line_does_not_eat_the_next_record(self):
++        with tempfile.TemporaryDirectory() as d:
++            p = os.path.join(d, "l.jsonl")
++            with open(p, "w") as f:
++                f.write('{"type": "round", "tor')
++            runner.run_experiment(runner.mock_chat("follow"), "m", ["C"], INSTS[:1], 3, p)
++            recs = runner.read_log(p)
++            self.assertEqual(recs[0]["round"], 1)
++            self.assertEqual(recs[-1]["type"], "unit")
++
++
++class Analysis(unittest.TestCase):
++    def by(self, spec):
++        # spec: arm -> list of passed flags
++        return analyze.table([unit(arm=a, inst=i, passed=p) for a, fl in spec.items() for i, p in enumerate(fl)])["m", "S"]
++
++    def test_counts_are_paired_on_instances(self):
++        by = self.by({"C": [1, 1, 1, 0, 0], "B": [1, 0, 0, 1, 0]})
++        c = analyze.compare(by, "C", "B", 4)
++        self.assertEqual((c["pairs"], c["first_only"], c["second_only"]), (5, 2, 1))
++
++    def test_only_instances_present_in_both_arms_are_paired(self):
++        by = self.by({"C": [1, 1, 1, 1, 1], "B": [0, 0, 1]})
++        c = analyze.compare(by, "C", "B", 4)
++        self.assertEqual((c["pairs"], c["first_only"], c["second_only"]), (3, 2, 0))
++
++    def test_verdicts(self):
++        n = 30
++        sup = analyze.summarize([unit(arm="C", inst=i, passed=True) for i in range(n)]
++                                + [unit(arm="B", inst=i, passed=i < 10) for i in range(n)], 4)["m"]
++        self.assertEqual(sup["tiers"]["S"]["verdict"], "supports")
++        self.assertEqual(sup["overall"], "supports")
++        rev = analyze.summarize([unit(arm="C", inst=i, passed=i < 10) for i in range(n)]
++                                + [unit(arm="B", inst=i, passed=True) for i in range(n)], 4)["m"]
++        self.assertEqual(rev["tiers"]["S"]["verdict"], "against")
++        tie = analyze.summarize([unit(arm=a, inst=i, passed=i % 2 == 0) for a in "BC" for i in range(n)], 4)["m"]
++        self.assertEqual(tie["tiers"]["S"]["verdict"], "too_few_discordant_pairs")  # identical arms
++        ceil = analyze.summarize([unit(arm=a, inst=i, passed=True) for a in "BC" for i in range(n)], 4)["m"]
++        self.assertEqual(ceil["tiers"]["S"]["verdict"], "floor_or_ceiling")
++        few = analyze.summarize([unit(arm="C", inst=i, passed=i < 20) for i in range(n)]
++                                + [unit(arm="B", inst=i, passed=i < 15) for i in range(n)], 4)["m"]
++        self.assertEqual(few["tiers"]["S"]["verdict"], "too_few_discordant_pairs")
++
++    def test_models_and_tiers_are_not_pooled(self):
++        us = [unit(model="m1", arm=a, inst=1, tier=t) for a in "BC" for t in "SM"] + \
++             [unit(model="m2", arm="C", inst=1)]
++        s = analyze.summarize(us, 4)
++        self.assertEqual(sorted(s), ["m1", "m2"])
++        self.assertEqual(sorted(s["m1"]["tiers"]), ["M", "S"])
++        self.assertEqual(s["m1"]["tiers"]["S"]["arms"]["C"]["n"], 1)
++
++
++class Cli(unittest.TestCase):
++    def test_runner_then_analyze_on_two_logs(self):
++        import contextlib
++        import io
++        with tempfile.TemporaryDirectory() as d:
++            logs = []
++            for tier, seed in (("S", 100000), ("M", 200000)):
++                p = os.path.join(d, tier + ".jsonl")
++                logs.append(p)
++                runner.main(["--mock", "follow", "--model", "m", "--tier", tier, "--base-seed", str(seed),
++                             "--count", "3", "--k", "4", "--log", p])
++            buf = io.StringIO()
++            with contextlib.redirect_stdout(buf):
++                analyze.main(logs + ["--k", "4"])
++            out = json.loads(buf.getvalue())
++            self.assertEqual(sorted(out["m"]["tiers"]), ["M", "S"])
++            self.assertEqual(out["m"]["tiers"]["S"]["arms"]["C"]["n"], 3)
++
++
++class Selftest(unittest.TestCase):
++    def test_end_to_end(self):
++        with tempfile.TemporaryDirectory() as d:
++            r = selftest.run_selftest(tmpdir=d)
++        self.assertIn("ignore_mock", r)
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/experiments/repair-signal-2026-11-20/tests/test_stats.py b/experiments/repair-signal-2026-11-20/tests/test_stats.py
+new file mode 100644
+index 0000000..8c97f8a
+--- /dev/null
++++ b/experiments/repair-signal-2026-11-20/tests/test_stats.py
+@@ -0,0 +1,32 @@
++import unittest
++from itertools import product
++
++import _path  # noqa: F401
++import stats
++
++
++class Stats(unittest.TestCase):
++    def test_sign_test_known_values(self):
++        self.assertEqual(stats.sign_test(0, 0), 1.0)
++        self.assertEqual(stats.sign_test(5, 0), 1 / 32)
++        self.assertEqual(stats.sign_test(0, 5), 1.0)
++        self.assertAlmostEqual(stats.sign_test(8, 2), 56 / 1024)
++        self.assertAlmostEqual(stats.sign_test(5, 5, "two-sided"), 1.0)
++        self.assertAlmostEqual(stats.sign_test(9, 1, "two-sided"), 2 * 11 / 1024)
++        with self.assertRaises(ValueError):
++            stats.sign_test(1, 1, "less")
++
++    def test_signflip_matches_brute_force(self):
++        for diffs in ([1, 2, 3], [3, -1, 0, 2], [-2, -2], [], [0, 0], [1, 1, 1, -1]):
++            d = [x for x in diffs if x]
++            obs = sum(diffs)
++            n = sum(1 for s in product((1, -1), repeat=len(d)) if sum(a * b for a, b in zip(s, map(abs, d))) >= obs)
++            self.assertAlmostEqual(stats.signflip_test(diffs), n / 2 ** len(d))
++
++    def test_signflip_direction(self):
++        self.assertLess(stats.signflip_test([2, 3, 1, 2, 4]), 0.05)
++        self.assertEqual(stats.signflip_test([-2, -3, -1, -2, -4]), 1.0)
++
++
++if __name__ == "__main__":
++    unittest.main()

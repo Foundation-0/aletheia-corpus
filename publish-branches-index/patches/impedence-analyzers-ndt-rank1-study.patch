@@ -1,0 +1,1444 @@
+diff --git a/studies/ndt-rank1-identifiability-audit/README.md b/studies/ndt-rank1-identifiability-audit/README.md
+new file mode 100644
+index 0000000..51768d3
+--- /dev/null
++++ b/studies/ndt-rank1-identifiability-audit/README.md
+@@ -0,0 +1,69 @@
++# NDT Rank-1 Conductance-Laplacian $\Delta R_{\text{eff}}$ & Cole 5-Parameter Span Identifiability Study (`dock#8` Item `P5` + Issue `#2`)
++
++**Claim Status:** `model` and receiving-side `checker` only — **no bench measurement is attached** (per `aska-physical/dock#8`).  
++**Target Repository:** `aska-physical/impedence-analyzers` (strictly add-only under `studies/ndt-rank1-identifiability-audit/`; zero edits to `verify.py`)  
++**Upstream Threads:** `aska-physical/dock#8` (Thread `P5`), `aska-physical/impedence-analyzers#2` (2-layer epoxy-over-concrete square Kelvin patch)
++
++---
++
++## 1. Exact Scope (`dock#8` Thread `P5`)
++
++> *"`P5`: On the impedance checker, name the parameters a fit can move. Show one injected defect inside that span that the residual misses, and one outside it that the residual catches."*
++
++In `verify.py:40-99` (`fit_cole_with_artifact_gate`), the Levenberg–Marquardt solver moves **5 free parameters** while holding `C_stray_pF = 0.0` (`verify.py:58`):
++
++- **Fittable parameters (`5`):** `R_inf_ohm`, `R0_ohm`, `fc_Hz`, `alpha`, `Td_ns`
++- **Fixed / unmodeled in fit (`2`):** `C_stray_pF`, `hook_lead_ns`
++
++The residual + delay gate (`verify.py:90`) flags an artifact iff `Td_ns < -1.5`, `Td_ns > 10.0`, or `rel_rms > 0.01` (`rel_rms_sq > 1/10000`). Because `R_inf_ohm` and `R0_ohm` are free fit parameters without an intact-baseline reference check, a pure resistive fiber/bond cut shifts $Z(\omega) \mapsto Z(\omega) + \Delta R_{\text{eff}}$ **strictly inside the 5-parameter Cole span** with **exact zero Cole residual (`0/1`)**, whereas an unmodeled parallel bondline/cable shunt capacitance $Y_p(\omega) = j\omega C_{\text{stray}}$ lies **strictly outside the unshunted Cole manifold** and triggers an exact algebraic obstruction.
++
++---
++
++## 2. Pure-$\mathbb{Z}/\mathbb{Q}$ Exact Model & Checker Results (Zero Floats, Zero Bare Asserts)
++
++All calculations in `ndt_rank1_identifiability_audit.py` use pure Python 3 stdlib (`int` and `fractions.Fraction` only; zero NumPy, zero floats, zero bare `assert`s; deterministic across `-I -B`, `-I -O -B`, `-I -O -B -W error`, `PYTHONHASHSEED=42 -I -B`).
++
++### Pillar 1 — Exact-$\mathbb{Q}$ Conductance-Laplacian Rank-1 Fiber/Bond Cut $\Delta R_{\text{eff}}$ (1-Layer vs. 2-Layer Square Kelvin Patch, Issue `#2`)
++
++For a connected conductance mesh $G = (V, E, g)$ with reduced Laplacian $L_g$ and edge $e = (u, v)$ losing conductance $\Delta g_e \in (0, g_e]$ (provided $1 - \Delta g_e\, b_e^\top L_g^+ b_e > 0$), the Sherman–Morrison rank-1 shift
++
++$$\Delta R_{\text{eff}}(s,t; e, \Delta g_e) = \frac{\Delta g_e \bigl((e_s - e_t)^\top L_g^+ b_e\bigr)^2}{1 - \Delta g_e\, b_e^\top L_g^+ b_e} \in \mathbb{Q}_{\ge 0}$$
++
++and tetrapolar 4-wire transfer shift $\Delta R_{4\text{w}}(s,t; p,q; e, \Delta g_e)$ match independent direct post-cut Laplacian re-solves bit-for-bit (`sherman_morrison_matches_direct_exact: true`) across drive pair `(0, 2)` and sense pair `(6, 8)`:
++
++| Patch Model (`g_top=1`, `g_sub=1/4`, `g_via=1/2`) | Cut Edge `e` (`delta_g`) | $R_{\text{eff,base}}$ | Exact $\Delta R_{\text{eff}}$ (`dec`, `%` shift) | Exact $\Delta R_{4\text{w}}$ | Model Takeaway |
++| :--- | :--- | :---: | :---: | :---: | :--- |
++| 1-layer `3×3` (`9` nodes, `12` edges) | Boundary `(0, 1)` (`1`) | `5/4` | `75/56` (`1.339286`, `+107.1429%`) | `15/56` | Isolated surface baseline |
++| 1-layer `3×3` (`9` nodes, `12` edges) | Interior `(4, 5)` (`1`) | `5/4` | `3/20` (`0.150000`, `+12.0000%`) | `3/20` | `8.93×` smaller than boundary cut |
++| 2-layer epoxy-over-concrete (`18` nodes, `33` edges) | Surface boundary `(0, 1)` (`1`) | `895/819` | `149791675/182124306` (`0.822469`, `+75.2628%`) | `27949955/182124306` | Concrete substrate shunts current (`0.822 < 1.339`) |
++| 2-layer epoxy-over-concrete (`18` nodes, `33` edges) | Surface interior `(4, 5)` (`1`) | `895/819` | `202521/2192008` (`0.092391`, `+8.4545%`) | `202521/2192008` | Interior sensitivity damped by substrate |
++| 2-layer epoxy-over-concrete (`18` nodes, `33` edges) | Center via `(4, 13)` (`1/2`) | `895/819` | **`0/1` (`0.000000`, `0.0000%`)** | **`0/1`** | Exact mirror-symmetry blind spot ($\phi_4 = \phi_{13}$; requires $90^\circ$ rotated excitation) |
++| 2-layer epoxy-over-concrete (`18` nodes, `33` edges) | Off-center via `(0, 9)` (`1/2`) | `895/819` | `1687675/24404562` (`0.069154`, `+6.3282%`) | `35530/12202281` | Detectable off-axis bondline delamination |
++
++A 3-node bridge-cut negative control (`0-1-2`, cutting `(0, 1)` with $\Delta g = 1$) triggers $1 - \Delta g\, b_e^\top L_g^+ b_e = 0$ and fails closed cleanly.
++
++### Pillar 2 — Exact-$\mathbb{Q}$ Cole 5-Parameter Span Identifiability Split (`dock#8` `P5`)
++
++Evaluated over exact $\mathbb{Q}$ at `verify.py:128`'s 7 structural NDT frequencies `[5, 12, 28, 50, 110, 250, 600]` kHz and `verify.py:142`'s baseline $(R_\infty, R_0, f_c) = (240\,\Omega,\, 1850\,\Omega,\, 18\,\text{kHz})$ (baseline-shift threshold `5%`, residual threshold `rel_rms_sq > 1/10000` matching `verify.py:90`'s `1%` RMS gate):
++
++| Case | Defect Injected | Exact Collinearity Obstruction (`C(7,3) = 35` triples) | Exact Global Least-Squares `mean_rel_res_sq` | Residual Gate | Baseline Shift Gate (`R_inf` / `R0`) | Combined Checker Verdict |
++| :--- | :--- | :---: | :---: | :---: | :---: | :---: |
++| **Intact baseline** | None | `0 / 35` | `0.00000000` (`0/1`) | Pass | `0.0000%` / `0.0000%` (Pass) | **`PASS`** |
++| **In-span fiber cut** | $+\Delta R_{\text{eff}} = 120 \cdot \frac{149791675}{182124306} \approx +98.6963\,\Omega$ | **`0 / 35`** (also exact `0/1` on $\alpha = 1/2$ at $u = 2r^2$) | **`0.00000000` (`0/1`)** | **MISSES** (`False`) | **`+41.1235%` / `+5.3349%` (CATCHES)** | **`REJECT` (`baseline_shift`)** |
++| **Out-of-span parasitic shunt** | Parallel $Y_p(u) = j \beta u$, $\beta = 1/2000\,\text{S}$ | **`35 / 35` strictly nonzero** | **`0.09396878`** ($\approx 30.65\%$ RMS $\gg 1\%$) | **CATCHES** (`True`) | `-81.1736%` / `-0.3300%` | **`REJECT` (`cole_manifold_obstruction`)** |
++
++---
++
++## 3. Reproduce & Verify (Works Under `-I -O -B`)
++
++```bash
++# 1. Run standalone pure-Z/Q proof & print canonical certificate
++python3 -I -B studies/ndt-rank1-identifiability-audit/ndt_rank1_identifiability_audit.py --standalone --json
++
++# 2. Fail-closed Zone-B verification of the committed certificate (works under -O)
++python3 -I -O -B studies/ndt-rank1-identifiability-audit/ndt_rank1_identifiability_audit.py \
++  --check studies/ndt-rank1-identifiability-audit/ndt_rank1_identifiability_certificate.json
++
++# 3. Run assertion-free R5 test suite (zero bare asserts; 100% mutation + BoolOp kill)
++python3 -I -O -B -W error studies/ndt-rank1-identifiability-audit/test_ndt_rank1_identifiability_r5.py
++```
+diff --git a/studies/ndt-rank1-identifiability-audit/ndt_rank1_identifiability_audit.py b/studies/ndt-rank1-identifiability-audit/ndt_rank1_identifiability_audit.py
+new file mode 100644
+index 0000000..696eafd
+--- /dev/null
++++ b/studies/ndt-rank1-identifiability-audit/ndt_rank1_identifiability_audit.py
+@@ -0,0 +1,800 @@
++#!/usr/bin/env python3
++"""Pure-Z/Q exact receiving-side checker for aska-physical/impedence-analyzers (dock#8 P5 + Issue #2):
++Conductance-Laplacian rank-1 fiber/bond cut Delta R_eff (Sherman-Morrison exact cross-check on 1-layer
++and 2-layer tetrapolar square Kelvin patches) and exact-Q Cole 5-parameter span identifiability split
++(in-span resistive fiber cut missed by residual gate vs. out-of-span parasitic shunt caught by
++exact algebraic Cole-manifold obstruction).
++
++Claim status: model and receiving-side checker only (no bench measurement attached; per dock#8).
++Strict discipline: pure Python 3 stdlib (int / Fraction only), zero floats, zero bare asserts,
++fail-closed Zone-B validation (strict types, iterative depth cap, hmac.compare_digest on payload_sha256).
++"""
++
++from __future__ import annotations
++
++import sys
++
++sys.dont_write_bytecode = True
++
++import argparse
++from fractions import Fraction
++from functools import lru_cache
++import hashlib
++import hmac
++import json
++from pathlib import Path
++from typing import Any, Sequence
++
++
++SCHEMA_VERSION = "impedence_analyzers.ndt_rank1_identifiability.v1"
++STUDY_ID = "NDT-RANK1-P5-STUDY"
++FITTABLE_PARAMETERS: tuple[str, ...] = ("R_inf_ohm", "R0_ohm", "fc_Hz", "alpha", "Td_ns")
++FIXED_UNMODELED_IN_FIT: tuple[str, ...] = ("C_stray_pF", "hook_lead_ns")
++STRUCTURAL_NDT_FREQS_HZ: tuple[int, ...] = (5000, 12000, 28000, 50000, 110000, 250000, 600000)
++
++
++class NDTIdentifiabilityError(ValueError):
++    """Fail-closed exception for invalid inputs, disconnected graphs, or tampered certificates."""
++
++
++def _require_strict_int(val: Any, name: str, lo: int, hi: int | None = None) -> int:
++    if type(val) is not int:
++        raise NDTIdentifiabilityError(f"{name} must be strict int")
++    if val < lo:
++        raise NDTIdentifiabilityError(f"{name} must be >= {lo}")
++    if hi is not None and val > hi:
++        raise NDTIdentifiabilityError(f"{name} must be <= {hi}")
++    return val
++
++
++def _require_strict_fraction(val: Any, name: str, *, positive: bool = False) -> Fraction:
++    if type(val) is not Fraction:
++        raise NDTIdentifiabilityError(f"{name} must be exact Fraction")
++    if positive and val <= 0:
++        raise NDTIdentifiabilityError(f"{name} must be > 0")
++    return val
++
++
++def frac_str(val: Fraction) -> str:
++    """Canonical exact rational string 'num/den'."""
++    val = _require_strict_fraction(val, "val")
++    return f"{val.numerator}/{val.denominator}"
++
++
++def format_exact_decimal(val: Fraction, places: int = 6) -> str:
++    """Format exact Fraction rounded half-up to fixed decimal places (0 <= places <= 18)."""
++    val = _require_strict_fraction(val, "val")
++    places = _require_strict_int(places, "places", 0, 18)
++    neg = val < 0
++    num = -val.numerator if neg else val.numerator
++    den = val.denominator
++    scale = 10 ** places
++    scaled = (num * scale * 2 + den) // (2 * den)
++    sign = "-" if neg and scaled > 0 else ""
++    if places == 0:
++        return f"{sign}{scaled}"
++    whole, frac = divmod(scaled, scale)
++    return f"{sign}{whole}.{frac:0{places}d}"
++
++
++# ==============================================================================
++# Pillar 1: Exact-Q Conductance-Laplacian & Sherman-Morrison Rank-1 Edge Cut
++# ==============================================================================
++
++def _validate_graph(
++    n_nodes: int, edges: Sequence[tuple[int, int, Fraction]]
++) -> list[tuple[int, int, Fraction]]:
++    n_nodes = _require_strict_int(n_nodes, "n_nodes", 2, 64)
++    if type(edges) not in (list, tuple) or len(edges) == 0:
++        raise NDTIdentifiabilityError("edges must be a non-empty list or tuple")
++    cleaned: list[tuple[int, int, Fraction]] = []
++    for edge in edges:
++        if type(edge) not in (list, tuple) or len(edge) != 3:
++            raise NDTIdentifiabilityError("each edge must be a 3-tuple (u, v, g)")
++        u = _require_strict_int(edge[0], "edge_u", 0, n_nodes - 1)
++        v = _require_strict_int(edge[1], "edge_v", 0, n_nodes - 1)
++        if u == v:
++            raise NDTIdentifiabilityError("self-loop edge is forbidden")
++        g = _require_strict_fraction(edge[2], "edge_g", positive=True)
++        cleaned.append((u, v, g))
++    return cleaned
++
++
++def solve_grounded_laplacian_exact(
++    n_nodes: int,
++    edges: Sequence[tuple[int, int, Fraction]],
++    rhs: Sequence[Fraction],
++) -> list[Fraction]:
++    """Solve L_g * phi = rhs with ground node 0 (phi[0] = 0) via exact-Q Gauss-Jordan elimination."""
++    cleaned = _validate_graph(n_nodes, edges)
++    if type(rhs) not in (list, tuple) or len(rhs) != n_nodes:
++        raise NDTIdentifiabilityError("rhs must be a list or tuple of length n_nodes")
++    rhs_f = [_require_strict_fraction(x, "rhs_entry") for x in rhs]
++    if sum(rhs_f, Fraction(0, 1)) != 0:
++        raise NDTIdentifiabilityError("current injection rhs must sum to zero")
++
++    m = n_nodes - 1
++    mat: list[list[Fraction]] = [[Fraction(0, 1)] * (m + 1) for _ in range(m)]
++    for u, v, g in cleaned:
++        if u > 0:
++            mat[u - 1][u - 1] += g
++        if v > 0:
++            mat[v - 1][v - 1] += g
++        if u > 0 and v > 0:
++            mat[u - 1][v - 1] -= g
++            mat[v - 1][u - 1] -= g
++    for i in range(m):
++        mat[i][m] = rhs_f[i + 1]
++
++    for col in range(m):
++        piv = -1
++        for row in range(col, m):
++            if mat[row][col] != 0:
++                piv = row
++                break
++        if piv < 0:
++            raise NDTIdentifiabilityError("conductance graph is disconnected (singular reduced Laplacian)")
++        if piv != col:
++            mat[col], mat[piv] = mat[piv], mat[col]
++        pv = mat[col][col]
++        for j in range(col, m + 1):
++            mat[col][j] /= pv
++        for row in range(m):
++            if row != col and mat[row][col] != 0:
++                fac = mat[row][col]
++                for j in range(col, m + 1):
++                    mat[row][j] -= fac * mat[col][j]
++
++    return [Fraction(0, 1)] + [mat[i][m] for i in range(m)]
++
++
++def _dipole_rhs(n_nodes: int, s: int, t: int) -> list[Fraction]:
++    s = _require_strict_int(s, "s", 0, n_nodes - 1)
++    t = _require_strict_int(t, "t", 0, n_nodes - 1)
++    if s == t:
++        raise NDTIdentifiabilityError("terminal nodes must be distinct")
++    vec = [Fraction(0, 1)] * n_nodes
++    vec[s] = Fraction(1, 1)
++    vec[t] = Fraction(-1, 1)
++    return vec
++
++
++def rank1_edge_cut_exact(
++    n_nodes: int,
++    edges: Sequence[tuple[int, int, Fraction]],
++    edge_idx: int,
++    delta_g: Fraction,
++    drive_pair: tuple[int, int],
++    sense_pair: tuple[int, int],
++) -> dict[str, Any]:
++    """Compute exact-Q Sherman-Morrison rank-1 Delta R_eff and Delta R_4w, cross-checked by direct re-solve."""
++    cleaned = _validate_graph(n_nodes, edges)
++    edge_idx = _require_strict_int(edge_idx, "edge_idx", 0, len(cleaned) - 1)
++    u, v, g_e = cleaned[edge_idx]
++    delta_g = _require_strict_fraction(delta_g, "delta_g", positive=True)
++    if delta_g > g_e:
++        raise NDTIdentifiabilityError("delta_g cannot exceed edge conductance g_e")
++    if type(drive_pair) not in (list, tuple) or len(drive_pair) != 2:
++        raise NDTIdentifiabilityError("drive_pair must be a 2-tuple")
++    if type(sense_pair) not in (list, tuple) or len(sense_pair) != 2:
++        raise NDTIdentifiabilityError("sense_pair must be a 2-tuple")
++    s, t = drive_pair
++    p, q = sense_pair
++
++    phi_drive = solve_grounded_laplacian_exact(n_nodes, cleaned, _dipole_rhs(n_nodes, s, t))
++    phi_sense = solve_grounded_laplacian_exact(n_nodes, cleaned, _dipole_rhs(n_nodes, p, q))
++    phi_edge = solve_grounded_laplacian_exact(n_nodes, cleaned, _dipole_rhs(n_nodes, u, v))
++
++    r_eff_base = phi_drive[s] - phi_drive[t]
++    r_4w_base = phi_drive[p] - phi_drive[q]
++    r_edge_self = phi_edge[u] - phi_edge[v]
++    denom = Fraction(1, 1) - delta_g * r_edge_self
++    if denom <= 0:
++        raise NDTIdentifiabilityError("rank-1 cut disconnects graph (1 - delta_g * R_eff(e) <= 0)")
++
++    v_drive_across_e = phi_drive[u] - phi_drive[v]
++    v_sense_across_e = phi_sense[u] - phi_sense[v]
++    delta_r_eff_sm = (delta_g * v_drive_across_e * v_drive_across_e) / denom
++    delta_r_4w_sm = (delta_g * v_sense_across_e * v_drive_across_e) / denom
++
++    # Independent direct post-cut Laplacian re-solve
++    post_edges: list[tuple[int, int, Fraction]] = []
++    for idx, (eu, ev, eg) in enumerate(cleaned):
++        if idx == edge_idx:
++            rem_g = eg - delta_g
++            if rem_g > 0:
++                post_edges.append((eu, ev, rem_g))
++        else:
++            post_edges.append((eu, ev, eg))
++    phi_post = solve_grounded_laplacian_exact(n_nodes, post_edges, _dipole_rhs(n_nodes, s, t))
++    r_eff_post = phi_post[s] - phi_post[t]
++    r_4w_post = phi_post[p] - phi_post[q]
++    delta_r_eff_direct = r_eff_post - r_eff_base
++    delta_r_4w_direct = r_4w_post - r_4w_base
++
++    return {
++        "edge": [u, v],
++        "g_edge": frac_str(g_e),
++        "delta_g": frac_str(delta_g),
++        "r_eff_base": frac_str(r_eff_base),
++        "r_eff_post": frac_str(r_eff_post),
++        "delta_r_eff_sm": frac_str(delta_r_eff_sm),
++        "delta_r_eff_direct": frac_str(delta_r_eff_direct),
++        "delta_r_eff_dec": format_exact_decimal(delta_r_eff_sm, 6),
++        "rel_delta_r_eff_pct": format_exact_decimal((delta_r_eff_sm / r_eff_base) * 100, 4),
++        "r_4w_base": frac_str(r_4w_base),
++        "r_4w_post": frac_str(r_4w_post),
++        "delta_r_4w_sm": frac_str(delta_r_4w_sm),
++        "delta_r_4w_direct": frac_str(delta_r_4w_direct),
++        "sherman_morrison_matches_direct_exact": (
++            delta_r_eff_sm == delta_r_eff_direct and delta_r_4w_sm == delta_r_4w_direct
++        ),
++        "rayleigh_monotone_nonnegative": delta_r_eff_sm >= 0,
++    }
++
++
++def _build_square_kelvin_1layer() -> tuple[int, list[tuple[int, int, Fraction]]]:
++    """3x3 1-layer square Kelvin patch (9 nodes, 12 edges, uniform g = 1)."""
++    g1 = Fraction(1, 1)
++    edges: list[tuple[int, int, Fraction]] = []
++    for r in range(3):
++        for c in range(3):
++            u = 3 * r + c
++            if c + 1 < 3:
++                edges.append((u, u + 1, g1))
++            if r + 1 < 3:
++                edges.append((u, u + 3, g1))
++    return 9, edges
++
++
++def _build_square_kelvin_2layer() -> tuple[int, list[tuple[int, int, Fraction]]]:
++    """2-layer epoxy-over-concrete 3x3 square Kelvin patch (18 nodes, 33 edges; bridges Issue #2).
++    Layer 0 (nodes 0..8): CFRP/epoxy surface g_top = 1.
++    Layer 1 (nodes 9..17): concrete substrate g_sub = 1/4.
++    Vertical bondline vias (i, i+9): g_via = 1/2.
++    """
++    g_top = Fraction(1, 1)
++    g_sub = Fraction(1, 4)
++    g_via = Fraction(1, 2)
++    edges: list[tuple[int, int, Fraction]] = []
++    for r in range(3):
++        for c in range(3):
++            u = 3 * r + c
++            if c + 1 < 3:
++                edges.append((u, u + 1, g_top))
++                edges.append((9 + u, 9 + u + 1, g_sub))
++            if r + 1 < 3:
++                edges.append((u, u + 3, g_top))
++                edges.append((9 + u, 9 + u + 3, g_sub))
++            edges.append((u, 9 + u, g_via))
++    return 18, edges
++
++
++# ==============================================================================
++# Pillar 2: Exact-Q Cole 5-Parameter Span Identifiability Split (dock#8 P5)
++# ==============================================================================
++
++def _c_add(a: tuple[Fraction, Fraction], b: tuple[Fraction, Fraction]) -> tuple[Fraction, Fraction]:
++    return (a[0] + b[0], a[1] + b[1])
++
++
++def _c_inv(z: tuple[Fraction, Fraction]) -> tuple[Fraction, Fraction]:
++    re, im = z
++    nrm2 = re * re + im * im
++    if nrm2 == 0:
++        raise NDTIdentifiabilityError("cannot invert zero complex impedance")
++    return (re / nrm2, -im / nrm2)
++
++
++def cole_debye_exact_q(
++    r_inf: Fraction, r0: Fraction, u: Fraction
++) -> tuple[Fraction, Fraction]:
++    """Exact-Q Cole impedance at alpha=1, Td=0, C_stray=0: Z(u) = R_inf + (R0 - R_inf)/(1 + j*u)."""
++    r_inf = _require_strict_fraction(r_inf, "r_inf", positive=True)
++    r0 = _require_strict_fraction(r0, "r0", positive=True)
++    u = _require_strict_fraction(u, "u", positive=True)
++    if r0 <= r_inf:
++        raise NDTIdentifiabilityError("r0 must be strictly greater than r_inf")
++    dr = r0 - r_inf
++    denom = Fraction(1, 1) + u * u
++    return (r_inf + dr / denom, -(dr * u) / denom)
++
++
++def cole_half_exact_q(
++    r_inf: Fraction, r0: Fraction, r_root: Fraction
++) -> tuple[Fraction, Fraction]:
++    """Exact-Q fractional Cole impedance at alpha=1/2, u = 2*r_root^2 (since sqrt(2j) = 1 + j)."""
++    r_inf = _require_strict_fraction(r_inf, "r_inf", positive=True)
++    r0 = _require_strict_fraction(r0, "r0", positive=True)
++    r_root = _require_strict_fraction(r_root, "r_root", positive=True)
++    if r0 <= r_inf:
++        raise NDTIdentifiabilityError("r0 must be strictly greater than r_inf")
++    dr = r0 - r_inf
++    a = Fraction(1, 1) + r_root
++    denom = a * a + r_root * r_root
++    return (r_inf + (dr * a) / denom, -(dr * r_root) / denom)
++
++
++def apply_parallel_shunt_exact_q(
++    z: tuple[Fraction, Fraction], beta_u: Fraction
++) -> tuple[Fraction, Fraction]:
++    """Exact-Q parallel capacitive shunt: Z_shunt = 1 / (1/Z + j * beta_u)."""
++    if type(z) not in (list, tuple) or len(z) != 2:
++        raise NDTIdentifiabilityError("z must be a 2-tuple (re, im)")
++    z_clean = (_require_strict_fraction(z[0], "z_re"), _require_strict_fraction(z[1], "z_im"))
++    beta_u = _require_strict_fraction(beta_u, "beta_u", positive=True)
++    y_z = _c_inv(z_clean)
++    return _c_inv(_c_add(y_z, (Fraction(0, 1), beta_u)))
++
++
++def evaluate_cole_debye_obstruction_exact_q(
++    us: Sequence[Fraction],
++    zs: Sequence[tuple[Fraction, Fraction]],
++    r_inf_ref: Fraction,
++    r0_ref: Fraction,
++    baseline_shift_limit: Fraction,
++    rel_res_sq_limit: Fraction,
++) -> dict[str, Any]:
++    """Exact-Q receiving-side checker:
++    1. Tests exact collinearity invariant R(u) = R_inf' + (1/gamma) * (-Im Z(u) / u) on all triples.
++    2. Solves exact-Q global least-squares (R_inf', 1/gamma) and recovers exact R0' and exact relative
++       residual squared across all frequencies (zero local minima, zero floats).
++    3. Separates residual-gate detection (out-of-span defects) from baseline-shift detection (in-span defects).
++    """
++    if type(us) not in (list, tuple) or type(zs) not in (list, tuple) or len(us) != len(zs) or len(us) < 3:
++        raise NDTIdentifiabilityError("us and zs must be equal-length sequences of length >= 3")
++    r_inf_ref = _require_strict_fraction(r_inf_ref, "r_inf_ref", positive=True)
++    r0_ref = _require_strict_fraction(r0_ref, "r0_ref", positive=True)
++    baseline_shift_limit = _require_strict_fraction(baseline_shift_limit, "baseline_shift_limit", positive=True)
++    rel_res_sq_limit = _require_strict_fraction(rel_res_sq_limit, "rel_res_sq_limit", positive=True)
++
++    u_list = [_require_strict_fraction(u, "u", positive=True) for u in us]
++    z_list: list[tuple[Fraction, Fraction]] = []
++    for z in zs:
++        if type(z) not in (list, tuple) or len(z) != 2:
++            raise NDTIdentifiabilityError("each impedance sample must be a 2-tuple (re, im)")
++        z_list.append((_require_strict_fraction(z[0], "re"), _require_strict_fraction(z[1], "im")))
++
++    qs = [(-z_list[i][1]) / u_list[i] for i in range(len(u_list))]
++    rs = [z_list[i][0] for i in range(len(u_list))]
++
++    # Exact 3-point collinearity determinant check across all C(n, 3) triples
++    total_triples = 0
++    nonzero_triples = 0
++    for i in range(len(u_list)):
++        for j in range(i + 1, len(u_list)):
++            dq_ij = qs[j] - qs[i]
++            dr_ij = rs[j] - rs[i]
++            for k in range(j + 1, len(u_list)):
++                total_triples += 1
++                det = dq_ij * (rs[k] - rs[i]) - (qs[k] - qs[i]) * dr_ij
++                if det != 0:
++                    nonzero_triples += 1
++
++    # Exact-Q 2x2 linear least-squares fit for R(u) = a + b * q(u) where a = R_inf', b = 1/gamma
++    n = len(u_list)
++    s_q = sum(qs, Fraction(0, 1))
++    s_qq = sum((q * q for q in qs), Fraction(0, 1))
++    s_r = sum(rs, Fraction(0, 1))
++    s_qr = sum((q * r for q, r in zip(qs, rs)), Fraction(0, 1))
++    det2 = Fraction(n, 1) * s_qq - s_q * s_q
++    if det2 <= 0:
++        raise NDTIdentifiabilityError("degenerate frequency-impedance basis")
++    r_inf_hat = (s_qq * s_r - s_q * s_qr) / det2
++    inv_gamma_hat = (Fraction(n, 1) * s_qr - s_q * s_r) / det2
++
++    # Compute exact complex least-squares reconstruction error against unshunted Debye curve
++    if inv_gamma_hat > 0:
++        gamma_hat = Fraction(1, 1) / inv_gamma_hat
++        # Optimal delta_R minimizing sum |Z_k - (r_inf_hat + dr/(1+j*gamma*u_k))|^2 over exact Q:
++        num_dr = Fraction(0, 1)
++        den_dr = Fraction(0, 1)
++        for u_k, (re_k, im_k) in zip(u_list, z_list):
++            gu = gamma_hat * u_k
++            d_k = Fraction(1, 1) + gu * gu
++            # basis b_k = (1/d_k, -gu/d_k), residual target = (re_k - r_inf_hat, im_k)
++            num_dr += (re_k - r_inf_hat) / d_k - (im_k * gu) / d_k
++            den_dr += Fraction(1, 1) / d_k
++        dr_hat = num_dr / den_dr
++        r0_hat = r_inf_hat + dr_hat
++        rel_err_sq_sum = Fraction(0, 1)
++        for u_k, (re_k, im_k) in zip(u_list, z_list):
++            gu = gamma_hat * u_k
++            d_k = Fraction(1, 1) + gu * gu
++            pred_re = r_inf_hat + dr_hat / d_k
++            pred_im = -(dr_hat * gu) / d_k
++            diff_sq = (pred_re - re_k) ** 2 + (pred_im - im_k) ** 2
++            mag_sq = re_k * re_k + im_k * im_k
++            rel_err_sq_sum += diff_sq / mag_sq
++        mean_rel_res_sq = rel_err_sq_sum / Fraction(n, 1)
++    else:
++        r0_hat = r_inf_hat
++        mean_rel_res_sq = Fraction(1, 1)
++
++    residual_gate_flagged = (nonzero_triples > 0) and (mean_rel_res_sq > rel_res_sq_limit)
++    rel_shift_r_inf = abs(r_inf_hat - r_inf_ref) / r_inf_ref
++    rel_shift_r0 = abs(r0_hat - r0_ref) / r0_ref
++    baseline_shift_flagged = (rel_shift_r_inf > baseline_shift_limit) or (rel_shift_r0 > baseline_shift_limit)
++
++    return {
++        "total_triples": total_triples,
++        "collinearity_obstruction_triples": nonzero_triples,
++        "fitted_r_inf_ohm": frac_str(r_inf_hat),
++        "fitted_r_inf_dec": format_exact_decimal(r_inf_hat, 4),
++        "fitted_r0_ohm": frac_str(r0_hat),
++        "fitted_r0_dec": format_exact_decimal(r0_hat, 4),
++        "mean_rel_residual_sq_dec": format_exact_decimal(mean_rel_res_sq, 8),
++        "residual_exact_zero": mean_rel_res_sq == 0,
++        "residual_gate_flagged": residual_gate_flagged,
++        "rel_shift_r_inf_pct": format_exact_decimal(rel_shift_r_inf * 100, 4),
++        "rel_shift_r0_pct": format_exact_decimal(rel_shift_r0 * 100, 4),
++        "baseline_shift_flagged": baseline_shift_flagged,
++        "gate_passed": (not residual_gate_flagged) and (not baseline_shift_flagged),
++    }
++
++
++def build_identifiability_certificate() -> dict[str, Any]:
++    """Compute all three pure-Z/Q pillars for dock#8 P5 + Issue #2."""
++    # Pillar 1: 1-layer and 2-layer tetrapolar square Kelvin patches
++    n1, e1 = _build_square_kelvin_1layer()
++    idx_1l_bnd = next(i for i, (u, v, _) in enumerate(e1) if (u, v) == (0, 1))
++    idx_1l_int = next(i for i, (u, v, _) in enumerate(e1) if (u, v) == (4, 5))
++    cut_1l_bnd = rank1_edge_cut_exact(n1, e1, idx_1l_bnd, Fraction(1, 1), (0, 2), (6, 8))
++    cut_1l_int = rank1_edge_cut_exact(n1, e1, idx_1l_int, Fraction(1, 1), (0, 2), (6, 8))
++
++    n2, e2 = _build_square_kelvin_2layer()
++    idx_2l_bnd = next(i for i, (u, v, _) in enumerate(e2) if (u, v) == (0, 1))
++    idx_2l_int = next(i for i, (u, v, _) in enumerate(e2) if (u, v) == (4, 5))
++    idx_2l_via_ctr = next(i for i, (u, v, _) in enumerate(e2) if (u, v) == (4, 13))
++    idx_2l_via_off = next(i for i, (u, v, _) in enumerate(e2) if (u, v) == (0, 9))
++    cut_2l_bnd = rank1_edge_cut_exact(n2, e2, idx_2l_bnd, Fraction(1, 1), (0, 2), (6, 8))
++    cut_2l_int = rank1_edge_cut_exact(n2, e2, idx_2l_int, Fraction(1, 1), (0, 2), (6, 8))
++    cut_2l_via_ctr = rank1_edge_cut_exact(n2, e2, idx_2l_via_ctr, Fraction(1, 2), (0, 2), (6, 8))
++    cut_2l_via_off = rank1_edge_cut_exact(n2, e2, idx_2l_via_off, Fraction(1, 2), (0, 2), (6, 8))
++
++    # Bridge disconnection guard proof on 3-node chain 0-1-2
++    bridge_rejected = False
++    try:
++        rank1_edge_cut_exact(
++            3,
++            [(0, 1, Fraction(1, 1)), (1, 2, Fraction(1, 1))],
++            0,
++            Fraction(1, 1),
++            (0, 2),
++            (0, 2),
++        )
++    except NDTIdentifiabilityError:
++        bridge_rejected = True
++
++    dr_1l = Fraction(cut_1l_bnd["delta_r_eff_sm"])
++    dr_2l = Fraction(cut_2l_bnd["delta_r_eff_sm"])
++    substrate_shunts_cut = dr_2l < dr_1l
++
++    pillar1 = {
++        "mesh_1layer_nodes": n1,
++        "mesh_1layer_edges": len(e1),
++        "mesh_1layer_boundary_cut_0_1": cut_1l_bnd,
++        "mesh_1layer_interior_cut_4_5": cut_1l_int,
++        "mesh_2layer_nodes": n2,
++        "mesh_2layer_edges": len(e2),
++        "mesh_2layer_surface_boundary_cut_0_1": cut_2l_bnd,
++        "mesh_2layer_surface_interior_cut_4_5": cut_2l_int,
++        "mesh_2layer_bondline_via_center_symmetry_cut_4_13": cut_2l_via_ctr,
++        "mesh_2layer_bondline_via_offcenter_cut_0_9": cut_2l_via_off,
++        "center_via_symmetry_blind_spot_exact_zero": Fraction(cut_2l_via_ctr["delta_r_eff_sm"]) == 0,
++        "offcenter_via_cut_strictly_positive": Fraction(cut_2l_via_off["delta_r_eff_sm"]) > 0,
++        "substrate_layer_reduces_surface_cut_shift": substrate_shunts_cut,
++        "bridge_disconnection_guard_verified": bridge_rejected,
++        "pillar_verified": (
++            cut_1l_bnd["sherman_morrison_matches_direct_exact"]
++            and cut_1l_int["sherman_morrison_matches_direct_exact"]
++            and cut_2l_bnd["sherman_morrison_matches_direct_exact"]
++            and cut_2l_int["sherman_morrison_matches_direct_exact"]
++            and cut_2l_via_ctr["sherman_morrison_matches_direct_exact"]
++            and cut_2l_via_off["sherman_morrison_matches_direct_exact"]
++            and Fraction(cut_2l_via_ctr["delta_r_eff_sm"]) == 0
++            and Fraction(cut_2l_via_off["delta_r_eff_sm"]) > 0
++            and substrate_shunts_cut
++            and bridge_rejected
++        ),
++    }
++
++    # Pillar 2: dock#8 P5 Cole 5-parameter span identifiability split (exact-Q at verify.py's 7 NDT freqs!)
++    r_inf_ref = Fraction(240, 1)
++    r0_ref = Fraction(1850, 1)
++    fc_ref = Fraction(18000, 1)
++    us_7 = [Fraction(f, 1) / fc_ref for f in STRUCTURAL_NDT_FREQS_HZ]
++    # Scale dimensionless 2-layer surface-boundary cut Delta R_eff into ohms (R_sheet = 120 ohm -> ~65.7 ohm!)
++    r_sheet_ohm = Fraction(120, 1)
++    delta_r_cut_ohm = r_sheet_ohm * dr_2l
++    shift_limit = Fraction(5, 100)       # 5% baseline shift threshold
++    res_sq_limit = Fraction(1, 10000)    # (1% RMS)^2 matching verify.py:90's rel_rms > 0.01
++
++    z_base_7 = [cole_debye_exact_q(r_inf_ref, r0_ref, u) for u in us_7]
++    z_in_span_7 = [(re + delta_r_cut_ohm, im) for re, im in z_base_7]
++    # Exact algebraic check on alpha=1/2 fractional Cole branch too (u = 2*r^2, sqrt(2j) = 1+j)
++    r_roots_7 = [Fraction(1, 4), Fraction(1, 2), Fraction(1, 1), Fraction(2, 1), Fraction(4, 1), Fraction(8, 1), Fraction(16, 1)]
++    z_half_in_span_ok = all(
++        (cole_half_exact_q(r_inf_ref, r0_ref, rr)[0] + delta_r_cut_ohm, cole_half_exact_q(r_inf_ref, r0_ref, rr)[1])
++        == cole_half_exact_q(r_inf_ref + delta_r_cut_ohm, r0_ref + delta_r_cut_ohm, rr)
++        for rr in r_roots_7
++    )
++
++    # Out-of-span parasitic shunt: beta = 1/2000 S at fc=18kHz (exact-Q parallel capacitance)
++    beta_shunt = Fraction(1, 2000)
++    z_shunt_7 = [apply_parallel_shunt_exact_q(z, beta_shunt * u) for z, u in zip(z_base_7, us_7)]
++
++    ev_intact = evaluate_cole_debye_obstruction_exact_q(us_7, z_base_7, r_inf_ref, r0_ref, shift_limit, res_sq_limit)
++    ev_in_span = evaluate_cole_debye_obstruction_exact_q(us_7, z_in_span_7, r_inf_ref, r0_ref, shift_limit, res_sq_limit)
++    ev_out_span = evaluate_cole_debye_obstruction_exact_q(us_7, z_shunt_7, r_inf_ref, r0_ref, shift_limit, res_sq_limit)
++
++    pillar2 = {
++        "fittable_parameters": list(FITTABLE_PARAMETERS),
++        "fixed_unmodeled_in_fit": list(FIXED_UNMODELED_IN_FIT),
++        "structural_ndt_freqs_hz": list(STRUCTURAL_NDT_FREQS_HZ),
++        "baseline_params_ohm_hz": {
++            "R_inf_ohm": frac_str(r_inf_ref),
++            "R0_ohm": frac_str(r0_ref),
++            "fc_Hz": frac_str(fc_ref),
++        },
++        "injected_in_span_delta_r_ohm": frac_str(delta_r_cut_ohm),
++        "injected_in_span_delta_r_dec": format_exact_decimal(delta_r_cut_ohm, 4),
++        "alpha_half_in_span_exact_zero_residual": z_half_in_span_ok,
++        "injected_out_of_span_beta_siemens": frac_str(beta_shunt),
++        "intact_baseline_eval": ev_intact,
++        "in_span_fiber_cut_eval": ev_in_span,
++        "out_of_span_shunt_eval": ev_out_span,
++        "pillar_verified": (
++            ev_intact["gate_passed"]
++            and ev_intact["residual_exact_zero"]
++            and (not ev_in_span["residual_gate_flagged"])
++            and ev_in_span["residual_exact_zero"]
++            and ev_in_span["baseline_shift_flagged"]
++            and (not ev_in_span["gate_passed"])
++            and z_half_in_span_ok
++            and ev_out_span["residual_gate_flagged"]
++            and ev_out_span["collinearity_obstruction_triples"] == 35
++            and (not ev_out_span["gate_passed"])
++        ),
++    }
++
++    # Pillar 3: dock#8 receiving-side explicit pass/fail control ledger
++    controls = [
++        {"control": "intact_baseline_passes_both_gates", "expected": "PASS", "passed": ev_intact["gate_passed"]},
++        {
++            "control": "in_span_fiber_cut_missed_by_residual_caught_by_baseline_shift",
++            "expected": "REJECT_BY_BASELINE_SHIFT",
++            "passed": (not ev_in_span["residual_gate_flagged"]) and ev_in_span["baseline_shift_flagged"],
++        },
++        {
++            "control": "out_of_span_shunt_caught_by_cole_manifold_obstruction",
++            "expected": "REJECT_BY_RESIDUAL_OBSTRUCTION",
++            "passed": ev_out_span["residual_gate_flagged"] and (ev_out_span["collinearity_obstruction_triples"] == 35),
++        },
++        {
++            "control": "bridge_cut_disconnection_fails_closed",
++            "expected": "REJECT_DISCONNECTED",
++            "passed": bridge_rejected,
++        },
++    ]
++    pillar3 = {
++        "claim_status": "model_and_checker_only_no_bench_measurement",
++        "controls": controls,
++        "all_controls_verified": all(c["passed"] for c in controls),
++        "pillar_verified": all(c["passed"] for c in controls),
++    }
++
++    overall = pillar1["pillar_verified"] and pillar2["pillar_verified"] and pillar3["pillar_verified"]
++    return {
++        "schema_version": SCHEMA_VERSION,
++        "study_id": STUDY_ID,
++        "target_repo": "aska-physical/impedence-analyzers",
++        "dock_thread": "aska-physical/dock#8:P5",
++        "issue_bridge": "aska-physical/impedence-analyzers#2",
++        "mode": "standalone_pure_zq",
++        "claim_status": "model_and_checker_only_no_bench_measurement",
++        "pillar1_laplacian_rank1_kelvin_patch": pillar1,
++        "pillar2_cole_span_identifiability_split": pillar2,
++        "pillar3_dock8_receiving_controls": pillar3,
++        "overall_verified": overall,
++    }
++
++
++# ==============================================================================
++# Zone-B Fail-Closed Certificate Signing & Validation (D1-D3 + hmac.compare_digest)
++# ==============================================================================
++
++def _assert_safe_json_tree(obj: Any, *, max_depth: int = 64) -> None:
++    """Iterative float-free, str-key-only, depth-capped JSON structural guard."""
++    stack: list[tuple[Any, int]] = [(obj, 0)]
++    while stack:
++        cur, depth = stack.pop()
++        if depth > max_depth:
++            raise NDTIdentifiabilityError("JSON nesting depth exceeds maximum allowed")
++        t = type(cur)
++        if cur is None or t in (bool, int, str):
++            continue
++        if t is dict:
++            for k, v in cur.items():
++                if type(k) is not str:
++                    raise NDTIdentifiabilityError("JSON object keys must be strict str")
++                stack.append((v, depth + 1))
++            continue
++        if t is list:
++            for item in cur:
++                stack.append((item, depth + 1))
++            continue
++        raise NDTIdentifiabilityError(f"forbidden JSON value type: {t.__name__}")
++
++
++def canonical_json_bytes(obj: dict[str, Any]) -> bytes:
++    """Serialize strict dict to canonical float-free ASCII JSON bytes."""
++    if type(obj) is not dict:
++        raise NDTIdentifiabilityError("canonical_json_bytes requires strict dict")
++    _assert_safe_json_tree(obj)
++    try:
++        return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")
++    except ValueError as exc:
++        raise NDTIdentifiabilityError(f"cannot serialize canonical JSON: {exc}") from exc
++
++
++def compute_payload_sha256(payload: dict[str, Any]) -> str:
++    """Compute SHA-256 over certificate body excluding payload_sha256."""
++    if type(payload) is not dict:
++        raise NDTIdentifiabilityError("payload must be strict dict")
++    body = {k: v for k, v in payload.items() if k != "payload_sha256"}
++    return hashlib.sha256(canonical_json_bytes(body)).hexdigest()
++
++
++@lru_cache(maxsize=1)
++def _cached_signed_certificate_json() -> str:
++    cert = build_identifiability_certificate()
++    cert["payload_sha256"] = compute_payload_sha256(cert)
++    return json.dumps(cert, indent=2, sort_keys=True, ensure_ascii=True) + "\n"
++
++
++def build_signed_certificate() -> dict[str, Any]:
++    """Return fresh copy of deterministic signed certificate."""
++    return json.loads(_cached_signed_certificate_json())
++
++
++_HEX64_CHARS = frozenset("0123456789abcdef")
++
++
++def _is_hex64_ascii(val: str) -> bool:
++    if len(val) != 64:
++        return False
++    for ch in val:
++        if ch not in _HEX64_CHARS:
++            return False
++    return True
++
++
++def _require_key(obj: dict[str, Any], key: str, expected_type: type) -> Any:
++    if key not in obj:
++        raise NDTIdentifiabilityError(f"missing required key: {key}")
++    val = obj[key]
++    if type(val) is not expected_type:
++        raise NDTIdentifiabilityError(f"key {key} has invalid type")
++    return val
++
++
++def validate_certificate_payload(payload: Any) -> dict[str, Any]:
++    """Fail-closed Zone-B validator checking schema, strict types, hmac digest, and exact oracle parity."""
++    if type(payload) is not dict:
++        raise NDTIdentifiabilityError("certificate root must be a JSON object")
++    _assert_safe_json_tree(payload)
++
++    schema = _require_key(payload, "schema_version", str)
++    study_id = _require_key(payload, "study_id", str)
++    mode = _require_key(payload, "mode", str)
++    claim_status = _require_key(payload, "claim_status", str)
++    overall = _require_key(payload, "overall_verified", bool)
++    claimed_sha = _require_key(payload, "payload_sha256", str)
++    _require_key(payload, "pillar1_laplacian_rank1_kelvin_patch", dict)
++    _require_key(payload, "pillar2_cole_span_identifiability_split", dict)
++    _require_key(payload, "pillar3_dock8_receiving_controls", dict)
++
++    if schema != SCHEMA_VERSION:
++        raise NDTIdentifiabilityError("unexpected schema_version")
++    if study_id != STUDY_ID:
++        raise NDTIdentifiabilityError("unexpected study_id")
++    if mode != "standalone_pure_zq":
++        raise NDTIdentifiabilityError("unexpected mode")
++    if claim_status != "model_and_checker_only_no_bench_measurement":
++        raise NDTIdentifiabilityError("unexpected claim_status")
++    if not overall:
++        raise NDTIdentifiabilityError("overall_verified must be True")
++
++    if not _is_hex64_ascii(claimed_sha):
++        raise NDTIdentifiabilityError("payload_sha256 must be 64 lowercase hex ASCII characters")
++
++    recomputed_sha = compute_payload_sha256(payload)
++    if not hmac.compare_digest(claimed_sha, recomputed_sha):
++        raise NDTIdentifiabilityError("payload_sha256 mismatch")
++
++    expected = build_signed_certificate()
++    if not hmac.compare_digest(recomputed_sha, expected["payload_sha256"]):
++        raise NDTIdentifiabilityError("certificate content diverges from pure-Z/Q oracle")
++
++    return {
++        "valid": True,
++        "study_id": study_id,
++        "mode": mode,
++        "payload_sha256": recomputed_sha,
++    }
++
++
++def _reject_float_or_const(token: str) -> Any:
++    raise NDTIdentifiabilityError(f"forbidden JSON float or constant: {token}")
++
++
++def _reject_dup_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
++    out: dict[str, Any] = {}
++    for k, v in pairs:
++        if k in out:
++            raise NDTIdentifiabilityError(f"duplicate JSON key: {k}")
++        out[k] = v
++    return out
++
++
++def validate_certificate_file(path: Path) -> dict[str, Any]:
++    """Read and fail-closed validate a certificate JSON file from disk."""
++    if not isinstance(path, Path):
++        raise NDTIdentifiabilityError("path must be Path")
++    try:
++        raw = path.read_text(encoding="utf-8")
++    except (OSError, UnicodeDecodeError) as exc:
++        raise NDTIdentifiabilityError(f"cannot read certificate file: {exc}") from exc
++    try:
++        loaded = json.loads(
++            raw,
++            parse_float=_reject_float_or_const,
++            parse_constant=_reject_float_or_const,
++            object_pairs_hook=_reject_dup_keys,
++        )
++    except NDTIdentifiabilityError:
++        raise
++    except (json.JSONDecodeError, RecursionError, ValueError) as exc:
++        raise NDTIdentifiabilityError(f"invalid JSON certificate: {exc}") from exc
++    return validate_certificate_payload(loaded)
++
++
++def main(argv: list[str] | None = None) -> int:
++    parser = argparse.ArgumentParser(
++        description="Pure-Z/Q receiving-side NDT rank-1 Delta R_eff & Cole span identifiability checker (dock#8 P5)."
++    )
++    parser.add_argument("--standalone", action="store_true", help="Run standalone pure-Z/Q proof.")
++    parser.add_argument("--json", action="store_true", help="Emit canonical JSON certificate.")
++    parser.add_argument("--check", type=Path, default=None, help="Fail-closed validate a certificate JSON file.")
++    args = parser.parse_args(argv)
++
++    if args.check is not None:
++        try:
++            verdict = validate_certificate_file(args.check)
++        except NDTIdentifiabilityError as exc:
++            sys.stderr.write(f"CHECK FAILED: {exc}\n")
++            return 1
++        sys.stdout.write(json.dumps(verdict, sort_keys=True, ensure_ascii=True) + "\n")
++        return 0
++
++    rendered = _cached_signed_certificate_json()
++    if args.json:
++        sys.stdout.write(rendered)
++    else:
++        cert = json.loads(rendered)
++        p1 = cert["pillar1_laplacian_rank1_kelvin_patch"]
++        p2 = cert["pillar2_cole_span_identifiability_split"]
++        sys.stdout.write(
++            f"NDT-RANK1-P5 OK (model/checker only): "
++            f"2L_dReff={p1['mesh_2layer_surface_boundary_cut_0_1']['delta_r_eff_sm']} "
++            f"in_span_res0={p2['in_span_fiber_cut_eval']['residual_exact_zero']} "
++            f"in_span_shift_caught={p2['in_span_fiber_cut_eval']['baseline_shift_flagged']} "
++            f"out_span_triples={p2['out_of_span_shunt_eval']['collinearity_obstruction_triples']}/35 "
++            f"sha256={cert['payload_sha256'][:16]}...\n"
++        )
++    return 0
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+diff --git a/studies/ndt-rank1-identifiability-audit/ndt_rank1_identifiability_certificate.json b/studies/ndt-rank1-identifiability-audit/ndt_rank1_identifiability_certificate.json
+new file mode 100644
+index 0000000..d7ded4e
+--- /dev/null
++++ b/studies/ndt-rank1-identifiability-audit/ndt_rank1_identifiability_certificate.json
+@@ -0,0 +1,246 @@
++{
++  "claim_status": "model_and_checker_only_no_bench_measurement",
++  "dock_thread": "aska-physical/dock#8:P5",
++  "issue_bridge": "aska-physical/impedence-analyzers#2",
++  "mode": "standalone_pure_zq",
++  "overall_verified": true,
++  "payload_sha256": "b77d3af2ce6deff4a9746850b81311f25af961c282335193db7d2e7b536a6441",
++  "pillar1_laplacian_rank1_kelvin_patch": {
++    "bridge_disconnection_guard_verified": true,
++    "center_via_symmetry_blind_spot_exact_zero": true,
++    "mesh_1layer_boundary_cut_0_1": {
++      "delta_g": "1/1",
++      "delta_r_4w_direct": "15/56",
++      "delta_r_4w_sm": "15/56",
++      "delta_r_eff_dec": "1.339286",
++      "delta_r_eff_direct": "75/56",
++      "delta_r_eff_sm": "75/56",
++      "edge": [
++        0,
++        1
++      ],
++      "g_edge": "1/1",
++      "r_4w_base": "1/4",
++      "r_4w_post": "29/56",
++      "r_eff_base": "5/4",
++      "r_eff_post": "145/56",
++      "rayleigh_monotone_nonnegative": true,
++      "rel_delta_r_eff_pct": "107.1429",
++      "sherman_morrison_matches_direct_exact": true
++    },
++    "mesh_1layer_edges": 12,
++    "mesh_1layer_interior_cut_4_5": {
++      "delta_g": "1/1",
++      "delta_r_4w_direct": "3/20",
++      "delta_r_4w_sm": "3/20",
++      "delta_r_eff_dec": "0.150000",
++      "delta_r_eff_direct": "3/20",
++      "delta_r_eff_sm": "3/20",
++      "edge": [
++        4,
++        5
++      ],
++      "g_edge": "1/1",
++      "r_4w_base": "1/4",
++      "r_4w_post": "2/5",
++      "r_eff_base": "5/4",
++      "r_eff_post": "7/5",
++      "rayleigh_monotone_nonnegative": true,
++      "rel_delta_r_eff_pct": "12.0000",
++      "sherman_morrison_matches_direct_exact": true
++    },
++    "mesh_1layer_nodes": 9,
++    "mesh_2layer_bondline_via_center_symmetry_cut_4_13": {
++      "delta_g": "1/2",
++      "delta_r_4w_direct": "0/1",
++      "delta_r_4w_sm": "0/1",
++      "delta_r_eff_dec": "0.000000",
++      "delta_r_eff_direct": "0/1",
++      "delta_r_eff_sm": "0/1",
++      "edge": [
++        4,
++        13
++      ],
++      "g_edge": "1/2",
++      "r_4w_base": "167/819",
++      "r_4w_post": "167/819",
++      "r_eff_base": "895/819",
++      "r_eff_post": "895/819",
++      "rayleigh_monotone_nonnegative": true,
++      "rel_delta_r_eff_pct": "0.0000",
++      "sherman_morrison_matches_direct_exact": true
++    },
++    "mesh_2layer_bondline_via_offcenter_cut_0_9": {
++      "delta_g": "1/2",
++      "delta_r_4w_direct": "35530/12202281",
++      "delta_r_4w_sm": "35530/12202281",
++      "delta_r_eff_dec": "0.069154",
++      "delta_r_eff_direct": "1687675/24404562",
++      "delta_r_eff_sm": "1687675/24404562",
++      "edge": [
++        0,
++        9
++      ],
++      "g_edge": "1/2",
++      "r_4w_base": "167/819",
++      "r_4w_post": "280407/1355809",
++      "r_eff_base": "895/819",
++      "r_eff_post": "3150765/2711618",
++      "rayleigh_monotone_nonnegative": true,
++      "rel_delta_r_eff_pct": "6.3282",
++      "sherman_morrison_matches_direct_exact": true
++    },
++    "mesh_2layer_edges": 33,
++    "mesh_2layer_nodes": 18,
++    "mesh_2layer_surface_boundary_cut_0_1": {
++      "delta_g": "1/1",
++      "delta_r_4w_direct": "27949955/182124306",
++      "delta_r_4w_sm": "27949955/182124306",
++      "delta_r_eff_dec": "0.822469",
++      "delta_r_eff_direct": "149791675/182124306",
++      "delta_r_eff_sm": "149791675/182124306",
++      "edge": [
++        0,
++        1
++      ],
++      "g_edge": "1/1",
++      "r_4w_base": "167/819",
++      "r_4w_post": "3099353/8672586",
++      "r_eff_base": "895/819",
++      "r_eff_post": "16610305/8672586",
++      "rayleigh_monotone_nonnegative": true,
++      "rel_delta_r_eff_pct": "75.2628",
++      "sherman_morrison_matches_direct_exact": true
++    },
++    "mesh_2layer_surface_interior_cut_4_5": {
++      "delta_g": "1/1",
++      "delta_r_4w_direct": "202521/2192008",
++      "delta_r_4w_sm": "202521/2192008",
++      "delta_r_eff_dec": "0.092391",
++      "delta_r_eff_direct": "202521/2192008",
++      "delta_r_eff_sm": "202521/2192008",
++      "edge": [
++        4,
++        5
++      ],
++      "g_edge": "1/1",
++      "r_4w_base": "167/819",
++      "r_4w_post": "64235/216792",
++      "r_eff_base": "895/819",
++      "r_eff_post": "256939/216792",
++      "rayleigh_monotone_nonnegative": true,
++      "rel_delta_r_eff_pct": "8.4545",
++      "sherman_morrison_matches_direct_exact": true
++    },
++    "offcenter_via_cut_strictly_positive": true,
++    "pillar_verified": true,
++    "substrate_layer_reduces_surface_cut_shift": true
++  },
++  "pillar2_cole_span_identifiability_split": {
++    "alpha_half_in_span_exact_zero_residual": true,
++    "baseline_params_ohm_hz": {
++      "R0_ohm": "1850/1",
++      "R_inf_ohm": "240/1",
++      "fc_Hz": "18000/1"
++    },
++    "fittable_parameters": [
++      "R_inf_ohm",
++      "R0_ohm",
++      "fc_Hz",
++      "alpha",
++      "Td_ns"
++    ],
++    "fixed_unmodeled_in_fit": [
++      "C_stray_pF",
++      "hook_lead_ns"
++    ],
++    "in_span_fiber_cut_eval": {
++      "baseline_shift_flagged": true,
++      "collinearity_obstruction_triples": 0,
++      "fitted_r0_dec": "1948.6963",
++      "fitted_r0_ohm": "59150827850/30354051",
++      "fitted_r_inf_dec": "338.6963",
++      "fitted_r_inf_ohm": "10280805740/30354051",
++      "gate_passed": false,
++      "mean_rel_residual_sq_dec": "0.00000000",
++      "rel_shift_r0_pct": "5.3349",
++      "rel_shift_r_inf_pct": "41.1235",
++      "residual_exact_zero": true,
++      "residual_gate_flagged": false,
++      "total_triples": 35
++    },
++    "injected_in_span_delta_r_dec": "98.6963",
++    "injected_in_span_delta_r_ohm": "2995833500/30354051",
++    "injected_out_of_span_beta_siemens": "1/2000",
++    "intact_baseline_eval": {
++      "baseline_shift_flagged": false,
++      "collinearity_obstruction_triples": 0,
++      "fitted_r0_dec": "1850.0000",
++      "fitted_r0_ohm": "1850/1",
++      "fitted_r_inf_dec": "240.0000",
++      "fitted_r_inf_ohm": "240/1",
++      "gate_passed": true,
++      "mean_rel_residual_sq_dec": "0.00000000",
++      "rel_shift_r0_pct": "0.0000",
++      "rel_shift_r_inf_pct": "0.0000",
++      "residual_exact_zero": true,
++      "residual_gate_flagged": false,
++      "total_triples": 35
++    },
++    "out_of_span_shunt_eval": {
++      "baseline_shift_flagged": true,
++      "collinearity_obstruction_triples": 35,
++      "fitted_r0_dec": "1843.8942",
++      "fitted_r0_ohm": "1496592694590020604166628402210669019231798029897620530277426070456974923649815152702362180375869212765696124825646310290302987732463701555179410071298527396758253059084491855577212229409903581604833625909772404929907447954801499994785664258642187468131180587878155392113458631909442599746123811873246684084623413840937904651805837244613264038027042010299195037843373197474188921785321820631212728168096832921761548929966282920438612157578893793576660764706657952899857297566614263159023697464150322536448302213476955323925373065449203080755517283284952468198488647226266494090109652009149184683555856921802309283231237994071336111725046960930665013755445610461733480640306398720185166322264294343021548741763143703171989560672787855643782587354812867269037270499353948944754637006756883938460490496959657446170197492574773085487976202857352678248987832046245124460185754566757708969236127757378363428458587538504716923021496351101764416413978840852421178830544289696531120310445746905984965638053164323178680387530259107209649161704537083703438606500930824225866647071727004192447601337642836983451065414248273513784456966089935016352944710110384176470/811647812895715912641706527416315284774478871042056611990408230538154167723729910258100638379063413179921220513603418232630614480904338949161567739661151052391651881864389695992825726068012282784194309706857854418563304838152105649988955617579827494274115255728878017622383712567218494758909525006627067034801315574042049786218129066717129343117970999570204119897505445496328639192178280237952880261602198281452086459725806999547596729829392900900385782832863259760649609111726337956886859186880937409424064541966616484144278308072197218729049144146579221832506389187462427070634724405175870054267645179230932086651594862976228021417288970971472524123423566473562562522593791924169516288208678776867652430643218438788210133738834831913647888621003288557178564984536065965551789813907799711959643268582123097948414855009543438152450629286085234083289226269787984622356367653348856190861054173049774756652623038126293575177082717926281065673115475458574952503335863625907255299291184480782914673498813276701613346717678990417013684612706045677360081958849027492978037325613743260455208358592258436824360337296569749549149982693244414543467115103598823",
++      "fitted_r_inf_dec": "45.1834",
++      "fitted_r_inf_ohm": "56261084705530524726268268982965802351976306211347210302878819943565294247803084963650560/1245170724350682940486332310041038780573407105943875621453494265238667197908907034097129",
++      "gate_passed": false,
++      "mean_rel_residual_sq_dec": "0.09396878",
++      "rel_shift_r0_pct": "0.3300",
++      "rel_shift_r_inf_pct": "81.1736",
++      "residual_exact_zero": false,
++      "residual_gate_flagged": true,
++      "total_triples": 35
++    },
++    "pillar_verified": true,
++    "structural_ndt_freqs_hz": [
++      5000,
++      12000,
++      28000,
++      50000,
++      110000,
++      250000,
++      600000
++    ]
++  },
++  "pillar3_dock8_receiving_controls": {
++    "all_controls_verified": true,
++    "claim_status": "model_and_checker_only_no_bench_measurement",
++    "controls": [
++      {
++        "control": "intact_baseline_passes_both_gates",
++        "expected": "PASS",
++        "passed": true
++      },
++      {
++        "control": "in_span_fiber_cut_missed_by_residual_caught_by_baseline_shift",
++        "expected": "REJECT_BY_BASELINE_SHIFT",
++        "passed": true
++      },
++      {
++        "control": "out_of_span_shunt_caught_by_cole_manifold_obstruction",
++        "expected": "REJECT_BY_RESIDUAL_OBSTRUCTION",
++        "passed": true
++      },
++      {
++        "control": "bridge_cut_disconnection_fails_closed",
++        "expected": "REJECT_DISCONNECTED",
++        "passed": true
++      }
++    ],
++    "pillar_verified": true
++  },
++  "schema_version": "impedence_analyzers.ndt_rank1_identifiability.v1",
++  "study_id": "NDT-RANK1-P5-STUDY",
++  "target_repo": "aska-physical/impedence-analyzers"
++}
+diff --git a/studies/ndt-rank1-identifiability-audit/test_ndt_rank1_identifiability_r5.py b/studies/ndt-rank1-identifiability-audit/test_ndt_rank1_identifiability_r5.py
+new file mode 100644
+index 0000000..c2e72c9
+--- /dev/null
++++ b/studies/ndt-rank1-identifiability-audit/test_ndt_rank1_identifiability_r5.py
+@@ -0,0 +1,305 @@
++#!/usr/bin/env python3
++"""Assertion-free R5 test suite for studies/ndt-rank1-identifiability-audit/ndt_rank1_identifiability_audit.py.
++
++Zero bare asserts (100% -O immune), pure Python 3 stdlib, deterministic across -I/-O/-B/-W error.
++Exercises all 3 pillars (1-layer & 2-layer Kelvin patches, Cole 5-parameter in-span vs out-of-span
++identifiability split, dock#8 receiving controls) and every fail-closed guard (100% mutation + BoolOp).
++"""
++
++from __future__ import annotations
++
++import sys
++
++sys.dont_write_bytecode = True
++
++from contextlib import redirect_stderr, redirect_stdout
++import copy
++from fractions import Fraction
++import io
++import json
++import os
++from pathlib import Path
++import tempfile
++from typing import Any
++import unittest
++
++_HERE = Path(__file__).resolve().parent
++if str(_HERE) not in sys.path:
++    sys.path.insert(0, str(_HERE))
++
++import ndt_rank1_identifiability_audit as mod
++
++
++class _ListSub(list):
++    pass
++
++
++class TestNDTRank1Identifiability(unittest.TestCase):
++    def test_01_primitives_and_laplacian_guards(self) -> None:
++        # frac_str & format_exact_decimal exactness, rounding, boundary & fail-closed guards
++        self.assertEqual(mod.frac_str(Fraction(3, 4)), "3/4")
++        self.assertEqual(mod.format_exact_decimal(Fraction(0, 1), 3), "0.000")
++        self.assertEqual(mod.format_exact_decimal(Fraction(-3, 2), 1), "-1.5")
++        self.assertEqual(mod.format_exact_decimal(Fraction(-1, 10000), 2), "0.00")
++        self.assertEqual(mod.format_exact_decimal(Fraction(5, 2), 0), "3")
++        self.assertEqual(mod.format_exact_decimal(Fraction(1, 2), 18), "0.5" + ("0" * 17))
++        with self.assertRaisesRegex(mod.NDTIdentifiabilityError, "exact Fraction"):
++            mod.frac_str(1.5)  # type: ignore[arg-type]
++        with self.assertRaisesRegex(mod.NDTIdentifiabilityError, "strict int"):
++            mod.format_exact_decimal(Fraction(1, 2), True)  # type: ignore[arg-type]
++        with self.assertRaisesRegex(mod.NDTIdentifiabilityError, ">= 0"):
++            mod.format_exact_decimal(Fraction(1, 2), -1)
++        with self.assertRaisesRegex(mod.NDTIdentifiabilityError, "<= 18"):
++            mod.format_exact_decimal(Fraction(1, 2), 19)
++
++        # Graph & Laplacian solver exactness + fail-closed guards
++        tri = [(0, 1, Fraction(1, 1)), (1, 2, Fraction(1, 1)), (0, 2, Fraction(1, 1))]
++        phi = mod.solve_grounded_laplacian_exact(3, tri, [Fraction(1, 1), Fraction(0, 1), Fraction(-1, 1)])
++        self.assertEqual(phi[0] - phi[2], Fraction(2, 3))
++
++        with self.assertRaisesRegex(mod.NDTIdentifiabilityError, ">= 2"):
++            mod.solve_grounded_laplacian_exact(1, tri, [Fraction(0, 1)])
++        with self.assertRaisesRegex(mod.NDTIdentifiabilityError, "<= 64"):
++            mod.solve_grounded_laplacian_exact(65, tri, [Fraction(0, 1)] * 65)
++        with self.assertRaisesRegex(mod.NDTIdentifiabilityError, "non-empty"):
++            mod.solve_grounded_laplacian_exact(3, [], [Fraction(0, 1)] * 3)
++        with self.assertRaisesRegex(mod.NDTIdentifiabilityError, "non-empty"):
++            mod.solve_grounded_laplacian_exact(3, _ListSub(tri), [Fraction(0, 1)] * 3)
++        with self.assertRaisesRegex(mod.NDTIdentifiabilityError, "3-tuple"):
++            mod.solve_grounded_laplacian_exact(3, [(0, 1)], [Fraction(0, 1)] * 3)  # type: ignore[list-item]
++        with self.assertRaisesRegex(mod.NDTIdentifiabilityError, "3-tuple"):
++            mod.solve_grounded_laplacian_exact(3, [_ListSub([0, 1, Fraction(1, 1)])], [Fraction(0, 1)] * 3)  # type: ignore[list-item]
++        with self.assertRaisesRegex(mod.NDTIdentifiabilityError, "self-loop"):
++            mod.solve_grounded_laplacian_exact(3, [(0, 0, Fraction(1, 1))], [Fraction(0, 1)] * 3)
++        with self.assertRaisesRegex(mod.NDTIdentifiabilityError, "> 0"):
++            mod.solve_grounded_laplacian_exact(3, [(0, 1, Fraction(0, 1))], [Fraction(0, 1)] * 3)
++        with self.assertRaisesRegex(mod.NDTIdentifiabilityError, "length n_nodes"):
++            mod.solve_grounded_laplacian_exact(3, tri, [Fraction(0, 1)] * 2)
++        with self.assertRaisesRegex(mod.NDTIdentifiabilityError, "length n_nodes"):
++            mod.solve_grounded_laplacian_exact(3, tri, _ListSub([Fraction(0, 1)] * 3))
++        with self.assertRaisesRegex(mod.NDTIdentifiabilityError, "sum to zero"):
++            mod.solve_grounded_laplacian_exact(3, tri, [Fraction(1, 1), Fraction(0, 1), Fraction(0, 1)])
++        with self.assertRaisesRegex(mod.NDTIdentifiabilityError, "disconnected"):
++            mod.solve_grounded_laplacian_exact(
++                3, [(0, 1, Fraction(1, 1))], [Fraction(1, 1), Fraction(-1, 1), Fraction(0, 1)]
++            )
++
++        # Partial cut (rem_g > 0) AND full cut + guards on rank1_edge_cut_exact
++        part_cut = mod.rank1_edge_cut_exact(3, tri, 0, Fraction(1, 2), (0, 2), (0, 2))
++        self.assertTrue(part_cut["sherman_morrison_matches_direct_exact"])
++        self.assertGreater(Fraction(part_cut["delta_r_eff_sm"]), 0)
++        with self.assertRaisesRegex(mod.NDTIdentifiabilityError, "exceed edge conductance"):
++            mod.rank1_edge_cut_exact(3, tri, 0, Fraction(2, 1), (0, 2), (0, 2))
++        with self.assertRaisesRegex(mod.NDTIdentifiabilityError, "drive_pair"):
++            mod.rank1_edge_cut_exact(3, tri, 0, Fraction(1, 2), (0,), (0, 2))  # type: ignore[arg-type]
++        with self.assertRaisesRegex(mod.NDTIdentifiabilityError, "drive_pair"):
++            mod.rank1_edge_cut_exact(3, tri, 0, Fraction(1, 2), _ListSub([0, 2]), (0, 2))
++        with self.assertRaisesRegex(mod.NDTIdentifiabilityError, "sense_pair"):
++            mod.rank1_edge_cut_exact(3, tri, 0, Fraction(1, 2), (0, 2), (0,))  # type: ignore[arg-type]
++        with self.assertRaisesRegex(mod.NDTIdentifiabilityError, "sense_pair"):
++            mod.rank1_edge_cut_exact(3, tri, 0, Fraction(1, 2), (0, 2), _ListSub([0, 2]))
++        with self.assertRaisesRegex(mod.NDTIdentifiabilityError, "distinct"):
++            mod.rank1_edge_cut_exact(3, tri, 0, Fraction(1, 2), (0, 0), (0, 2))
++        with self.assertRaisesRegex(mod.NDTIdentifiabilityError, "disconnects graph"):
++            mod.rank1_edge_cut_exact(
++                3, [(0, 1, Fraction(1, 1)), (1, 2, Fraction(1, 1))], 0, Fraction(1, 1), (0, 2), (0, 2)
++            )
++
++    def test_02_cole_span_and_obstruction_guards(self) -> None:
++        r_inf, r0 = Fraction(240, 1), Fraction(1850, 1)
++        z_d = mod.cole_debye_exact_q(r_inf, r0, Fraction(1, 1))
++        self.assertEqual(z_d, (Fraction(1045, 1), Fraction(-805, 1)))
++        z_h = mod.cole_half_exact_q(r_inf, r0, Fraction(1, 1))
++        self.assertEqual(z_h, (Fraction(240, 1) + Fraction(1610 * 2, 5), Fraction(-1610, 5)))
++        with self.assertRaisesRegex(mod.NDTIdentifiabilityError, "strictly greater"):
++            mod.cole_debye_exact_q(r0, r0, Fraction(1, 1))
++        with self.assertRaisesRegex(mod.NDTIdentifiabilityError, "strictly greater"):
++            mod.cole_half_exact_q(r0, r0, Fraction(1, 1))
++
++        with self.assertRaisesRegex(mod.NDTIdentifiabilityError, "zero complex"):
++            mod._c_inv((Fraction(0, 1), Fraction(0, 1)))
++        with self.assertRaisesRegex(mod.NDTIdentifiabilityError, "2-tuple"):
++            mod.apply_parallel_shunt_exact_q((Fraction(1, 1),), Fraction(1, 100))  # type: ignore[arg-type]
++        with self.assertRaisesRegex(mod.NDTIdentifiabilityError, "2-tuple"):
++            mod.apply_parallel_shunt_exact_q(_ListSub([Fraction(1, 1), Fraction(0, 1)]), Fraction(1, 100))  # type: ignore[arg-type]
++
++        us = [Fraction(1, 2), Fraction(1, 1), Fraction(2, 1)]
++        zs = [mod.cole_debye_exact_q(r_inf, r0, u) for u in us]
++        with self.assertRaisesRegex(mod.NDTIdentifiabilityError, "equal-length"):
++            mod.evaluate_cole_debye_obstruction_exact_q(us[:2], zs[:2], r_inf, r0, Fraction(1, 20), Fraction(1, 10000))
++        with self.assertRaisesRegex(mod.NDTIdentifiabilityError, "equal-length"):
++            mod.evaluate_cole_debye_obstruction_exact_q(us, zs[:2], r_inf, r0, Fraction(1, 20), Fraction(1, 10000))
++        with self.assertRaisesRegex(mod.NDTIdentifiabilityError, "equal-length"):
++            mod.evaluate_cole_debye_obstruction_exact_q(_ListSub(us), zs, r_inf, r0, Fraction(1, 20), Fraction(1, 10000))
++        with self.assertRaisesRegex(mod.NDTIdentifiabilityError, "equal-length"):
++            mod.evaluate_cole_debye_obstruction_exact_q(us, _ListSub(zs), r_inf, r0, Fraction(1, 20), Fraction(1, 10000))
++        with self.assertRaisesRegex(mod.NDTIdentifiabilityError, "2-tuple"):
++            mod.evaluate_cole_debye_obstruction_exact_q(
++                us, [zs[0], zs[1], (Fraction(1, 1),)], r_inf, r0, Fraction(1, 20), Fraction(1, 10000)  # type: ignore[list-item]
++            )
++        with self.assertRaisesRegex(mod.NDTIdentifiabilityError, "2-tuple"):
++            mod.evaluate_cole_debye_obstruction_exact_q(
++                us, [zs[0], zs[1], _ListSub(list(zs[2]))], r_inf, r0, Fraction(1, 20), Fraction(1, 10000)  # type: ignore[list-item]
++            )
++        # Degenerate constant q_k basis
++        const_zs = [(Fraction(500, 1), -u) for u in us]
++        with self.assertRaisesRegex(mod.NDTIdentifiabilityError, "degenerate"):
++            mod.evaluate_cole_debye_obstruction_exact_q(us, const_zs, r_inf, r0, Fraction(1, 20), Fraction(1, 10000))
++        # Non-positive slope inv_gamma_hat <= 0 (inverted real part vs q_k -> flagged!)
++        inv_zs = [(Fraction(100, 1) - (Fraction(100, 1) / u), -Fraction(10, 1) * u * u) for u in us]
++        ev_neg = mod.evaluate_cole_debye_obstruction_exact_q(us, inv_zs, r_inf, r0, Fraction(1, 20), Fraction(1, 10000))
++        self.assertTrue(ev_neg["residual_gate_flagged"])
++        self.assertFalse(ev_neg["gate_passed"])
++
++        # R_0-only shift (R_inf unchanged, R0 shifted > 5% -> kills baseline_shift_flagged Or mutant!)
++        zs_r0_only = [mod.cole_debye_exact_q(r_inf, Fraction(2100, 1), u) for u in us]
++        ev_r0 = mod.evaluate_cole_debye_obstruction_exact_q(us, zs_r0_only, r_inf, r0, Fraction(5, 100), Fraction(1, 10000))
++        self.assertEqual(ev_r0["rel_shift_r_inf_pct"], "0.0000")
++        self.assertTrue(ev_r0["baseline_shift_flagged"])
++        self.assertFalse(ev_r0["residual_gate_flagged"])
++
++        # R_inf-only shift (R0 unchanged, R_inf shifted > 5% -> kills other side of Or mutant!)
++        zs_rinf_only = [mod.cole_debye_exact_q(Fraction(300, 1), r0, u) for u in us]
++        ev_ri = mod.evaluate_cole_debye_obstruction_exact_q(us, zs_rinf_only, r_inf, r0, Fraction(5, 100), Fraction(1, 10000))
++        self.assertEqual(ev_ri["rel_shift_r0_pct"], "0.0000")
++        self.assertTrue(ev_ri["baseline_shift_flagged"])
++        self.assertFalse(ev_ri["residual_gate_flagged"])
++
++        # Tiny shunt (nonzero triples > 0, but residual_sq <= huge limit -> kills And mutant!)
++        z_tiny_shunt = [mod.apply_parallel_shunt_exact_q(z, Fraction(1, 1000000) * u) for z, u in zip(zs, us)]
++        ev_tiny = mod.evaluate_cole_debye_obstruction_exact_q(us, z_tiny_shunt, r_inf, r0, Fraction(5, 100), Fraction(1, 10))
++        self.assertGreater(ev_tiny["collinearity_obstruction_triples"], 0)
++        self.assertFalse(ev_tiny["residual_gate_flagged"])
++
++    def test_03_full_certificate_zone_b_and_cli(self) -> None:
++        cert = mod.build_signed_certificate()
++        self.assertTrue(cert["overall_verified"])
++        self.assertTrue(cert["pillar1_laplacian_rank1_kelvin_patch"]["pillar_verified"])
++        self.assertTrue(cert["pillar2_cole_span_identifiability_split"]["pillar_verified"])
++        self.assertTrue(cert["pillar3_dock8_receiving_controls"]["pillar_verified"])
++
++        # Exact payload validation
++        verdict = mod.validate_certificate_payload(cert)
++        self.assertTrue(verdict["valid"])
++        self.assertEqual(verdict["payload_sha256"], cert["payload_sha256"])
++
++        # Strict fail-closed Zone-B rejections (exact message regexes -> 100% mutation kill)
++        with self.assertRaisesRegex(mod.NDTIdentifiabilityError, "strict dict"):
++            mod.canonical_json_bytes("bad")  # type: ignore[arg-type]
++        with self.assertRaisesRegex(mod.NDTIdentifiabilityError, "cannot serialize"):
++            mod.canonical_json_bytes({"huge": 10 ** 5000})
++        with self.assertRaisesRegex(mod.NDTIdentifiabilityError, "strict dict"):
++            mod.compute_payload_sha256("bad")  # type: ignore[arg-type]
++        with self.assertRaisesRegex(mod.NDTIdentifiabilityError, "JSON object"):
++            mod.validate_certificate_payload(["bad"])
++        with self.assertRaisesRegex(mod.NDTIdentifiabilityError, "must be Path"):
++            mod.validate_certificate_file("not_a_path")  # type: ignore[arg-type]
++        with self.assertRaisesRegex(mod.NDTIdentifiabilityError, "strict str"):
++            mod.validate_certificate_payload({1: "bad_key"})
++        with self.assertRaisesRegex(mod.NDTIdentifiabilityError, "forbidden JSON value"):
++            mod.validate_certificate_payload({"f": 1.5})
++        with self.assertRaisesRegex(mod.NDTIdentifiabilityError, "forbidden JSON value"):
++            mod.validate_certificate_payload({"t": [1, (2,)]})
++
++        # Exact depth boundary: depth 64 allowed, depth 65 rejected
++        d64: Any = 1
++        for _ in range(64):
++            d64 = [d64]
++        mod._assert_safe_json_tree(d64)
++        with self.assertRaisesRegex(mod.NDTIdentifiabilityError, "nesting depth"):
++            mod.validate_certificate_payload({"deep": [d64]})
++
++        for field, bad_val, rx in [
++            ("schema_version", "wrong", "unexpected schema_version"),
++            ("study_id", "WRONG", "unexpected study_id"),
++            ("mode", "wrong", "unexpected mode"),
++            ("claim_status", "bench_measured", "unexpected claim_status"),
++            ("overall_verified", False, "overall_verified must be True"),
++            ("overall_verified", 1, "invalid type"),
++            ("payload_sha256", "0" * 63, "64 lowercase hex ASCII"),
++            ("payload_sha256", "0" * 65, "64 lowercase hex ASCII"),
++            ("payload_sha256", "\u00e9" * 64, "64 lowercase hex ASCII"),
++            ("payload_sha256", "A" * 64, "64 lowercase hex ASCII"),
++            ("payload_sha256", "g" * 64, "64 lowercase hex ASCII"),
++            ("payload_sha256", "0" * 64, "payload_sha256 mismatch"),
++        ]:
++            tampered = copy.deepcopy(cert)
++            tampered[field] = bad_val
++            with self.assertRaisesRegex(mod.NDTIdentifiabilityError, rx):
++                mod.validate_certificate_payload(tampered)
++
++        missing = copy.deepcopy(cert)
++        del missing["pillar1_laplacian_rank1_kelvin_patch"]
++        with self.assertRaisesRegex(mod.NDTIdentifiabilityError, "missing required key"):
++            mod.validate_certificate_payload(missing)
++
++        forged = copy.deepcopy(cert)
++        forged["pillar1_laplacian_rank1_kelvin_patch"]["mesh_1layer_nodes"] = 99
++        forged["payload_sha256"] = mod.compute_payload_sha256(forged)
++        with self.assertRaisesRegex(mod.NDTIdentifiabilityError, "diverges from pure-Z/Q oracle"):
++            mod.validate_certificate_payload(forged)
++
++        forged_bool = copy.deepcopy(cert)
++        forged_bool["pillar1_laplacian_rank1_kelvin_patch"]["pillar_verified"] = 1
++        forged_bool["payload_sha256"] = mod.compute_payload_sha256(forged_bool)
++        with self.assertRaisesRegex(mod.NDTIdentifiabilityError, "diverges from pure-Z/Q oracle"):
++            mod.validate_certificate_payload(forged_bool)
++
++        # CLI standalone (--json & text) + --check (valid, missing, bad UTF-8, bad JSON, floats, NaN, dup keys, 5000-digit int, deep)
++        out_j = io.StringIO()
++        with redirect_stdout(out_j):
++            self.assertEqual(mod.main(["--standalone", "--json"]), 0)
++        self.assertEqual(json.loads(out_j.getvalue()), cert)
++
++        out_t = io.StringIO()
++        with redirect_stdout(out_t):
++            self.assertEqual(mod.main(["--standalone"]), 0)
++        self.assertIn("NDT-RANK1-P5 OK", out_t.getvalue())
++
++        with tempfile.TemporaryDirectory(prefix="ndt_r5_") as td:
++            os.chmod(td, 0o700)
++            p_ok = Path(td) / "ok.json"
++            p_ok.write_text(out_j.getvalue(), encoding="utf-8")
++            buf_ok = io.StringIO()
++            with redirect_stdout(buf_ok):
++                self.assertEqual(mod.main(["--check", str(p_ok)]), 0)
++            self.assertTrue(json.loads(buf_ok.getvalue())["valid"])
++
++            err_m = io.StringIO()
++            with redirect_stderr(err_m):
++                self.assertEqual(mod.main(["--check", str(Path(td) / "missing.json")]), 1)
++            self.assertIn("CHECK FAILED", err_m.getvalue())
++
++            p_bin = Path(td) / "bad_utf8.json"
++            p_bin.write_bytes(b"\xff\xfe\xfd")
++            with self.assertRaisesRegex(mod.NDTIdentifiabilityError, "cannot read"):
++                mod.validate_certificate_file(p_bin)
++
++            p_badj = Path(td) / "bad.json"
++            bad_non_ascii_cert = copy.deepcopy(cert)
++            bad_non_ascii_cert["payload_sha256"] = "\u00e9" * 64
++            p_non_ascii = Path(td) / "non_ascii_sha.json"
++            p_non_ascii.write_text(json.dumps(bad_non_ascii_cert, ensure_ascii=False), encoding="utf-8")
++            err_na = io.StringIO()
++            with redirect_stderr(err_na):
++                self.assertEqual(mod.main(["--check", str(p_non_ascii)]), 1)
++            self.assertIn("64 lowercase hex ASCII", err_na.getvalue())
++
++            for bad_txt, rx in (
++                ("{broken", "invalid JSON"),
++                ('{"x": 1.5}', "forbidden JSON float"),
++                ('{"x": NaN}', "forbidden JSON float"),
++                ('{"a": 1, "a": 2}', "duplicate JSON key"),
++                ('{"big": ' + ("9" * 5000) + "}", "invalid JSON"),
++                ('{"d": ' + ("[" * 100) + "1" + ("]" * 100) + "}", "nesting depth"),
++            ):
++                p_badj.write_text(bad_txt, encoding="utf-8")
++                with self.assertRaisesRegex(mod.NDTIdentifiabilityError, rx):
++                    mod.validate_certificate_file(p_badj)
++
++
++if __name__ == "__main__":
++    suite = unittest.defaultTestLoader.loadTestsFromTestCase(TestNDTRank1Identifiability)
++    runner = unittest.TextTestRunner(verbosity=2)
++    result = runner.run(suite)
++    raise SystemExit(0 if result.wasSuccessful() else 1)

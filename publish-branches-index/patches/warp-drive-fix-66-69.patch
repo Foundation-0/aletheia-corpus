@@ -1,0 +1,576 @@
+diff --git a/README.md b/README.md
+index cdb6967..9c42744 100644
+--- a/README.md
++++ b/README.md
+@@ -35,15 +35,17 @@ It is built for operators running local open-weight models and coding agents who
+ 
+ ## Running Tests and CLI Checks
+ 
+-Requires Python 3.11 or newer with no external runtime packages (`pytest` is optional and needed to run the `pytest`-based experiment contract and controller suites):
++Requires Python 3.11 or newer with no external runtime packages (`pytest` is optional and needed to run the `pytest`-based experiment contract and controller suites). The offline test suite makes no outbound network calls, but it requires permission to bind local TCP loopback (`127.0.0.1`) and Unix domain sockets in a temporary directory (used by the mock `llama-server`, mock Cerebras server, and Unix-socket `warp-modeld` daemon tests):
+ 
+ ```bash
+-# Full test suite (pytest: 245 passed, 2 opt-in live tests skipped on main @ 4653d62e)
++# Full offline test suite via pytest (runs both unittest.TestCase modules and the pytest-based
++# experiment contract/controller modules; skips the 2 opt-in live smoke tests unless opted in)
+ PYTHONPATH=src pytest tests/
+ 
+-# unittest-only discovery (128 unittest.TestCase items: 126 passed, 2 skipped when pytest is installed;
+-# omits the 119 pytest-style tests in tests/test_experiment_contract.py and tests/test_experiment_controller.py,
+-# and fails to import tests/test_experiment_controller.py if pytest is absent)
++# unittest-only discovery (runs the stdlib unittest.TestCase modules when pytest is installed;
++# omits the pytest-style tests in tests/test_experiment_contract.py and
++# tests/test_experiment_controller.py, and fails to import tests/test_experiment_controller.py
++# if pytest is absent)
+ PYTHONPATH=src python3 -m unittest discover -s tests -v
+ ```
+ 
+@@ -80,7 +82,7 @@ Live status: UNVERIFIED. No credential exists on this machine, and the Cerebras
+ 
+ ## Verification Boundary
+ 
+-- **Verified offline on `main` (`4653d62e`):** `PYTHONPATH=src pytest tests/` runs **245 passing tests and 2 skipped opt-in live tests** (247 collected across 15 test modules: 126 passing `unittest.TestCase` tests across 13 stdlib modules, 16 tests in `tests/test_experiment_contract.py`, and 103 parametrized tests in `tests/test_experiment_controller.py`). `PYTHONPATH=src python3 -m unittest discover -s tests -v` runs **128 `unittest.TestCase` tests (126 passed, 2 skipped)** when `pytest` is installed (it omits the 119 `pytest`-only experiment tests, and fails to import `tests/test_experiment_controller.py` if `pytest` is absent). Both skipped tests are opt-in live smoke tests: `tests/test_live_llama_smoke.py` (`WARP_LIVE_LLAMA_TEST=1`, `WARP_LIVE_BASE_GGUF`, `WEFT_SRC`) and `tests/test_live_cerebras_smoke.py` (`WARP_LIVE_CEREBRAS_TEST=1`, `CEREBRAS_API_KEY`). Offline coverage spans all four `warp-modeld` stages, Unix socket RPC (`warp_infer`, `warp_complete`), CLI subprocesses, Cerebras client contracts, bounded experiment contracts/controller invariants, forged certificates, inflated scales, stale lineage, flag and zone-manifest drift, forged canaries, ledger tampering, and blueprint invariants.
++- **Verified offline (`PYTHONPATH=src pytest tests/`):** Runs the full offline test suite across the stdlib `unittest.TestCase` modules and the `pytest`-based experiment contract and controller modules (`tests/test_experiment_contract.py` and `tests/test_experiment_controller.py`), skipping only the two opt-in live smoke tests: `tests/test_live_llama_smoke.py` (`WARP_LIVE_LLAMA_TEST=1`, `WARP_LIVE_BASE_GGUF`, `WEFT_SRC`) and `tests/test_live_cerebras_smoke.py` (`WARP_LIVE_CEREBRAS_TEST=1`, `CEREBRAS_API_KEY`). Running `PYTHONPATH=src python3 -m unittest discover -s tests -v` executes the `unittest.TestCase` modules only (omitting the `pytest`-only experiment tests, and failing to import `tests/test_experiment_controller.py` if `pytest` is absent). The offline suite requires permission to bind local TCP loopback (`127.0.0.1`) and Unix domain sockets inside a temporary directory (for the Unix-socket daemon tests and mock HTTP servers), with zero outbound network access. Offline coverage spans all four `warp-modeld` stages, Unix socket RPC (`warp_infer`, `warp_complete`), CLI subprocesses, Cerebras client contracts, bounded experiment contracts/controller invariants, forged certificates, inflated scales, stale lineage, flag and zone-manifest drift, forged canaries, ledger tampering, and blueprint invariants.
+ - **Verified against simulated multi-bank Latent Lattice backend:** `tests/test_lattice_state_isolation.py` proves KV-only flush lets poisoned horizontal latents re-contaminate fresh KV writes, verifies `ERR_LATTICE_FLUSH_FAILED` quarantine on KV-only or lying backends, and confirms atomic multi-bank (`kv_cache` + `ssm_recurrent` + `lattice_horizontal_streams`) rollback with per-bank signed receipts.
+ - **Past unarchived author-host live run (2026-11-19, commit `763355f`, unrecorded CPU host running `llama-server` 0.5.0 build 11146 / commit `7fe450e19` on `Qwen2.5-1.5B-Instruct`; no run receipt committed in this repo):** Reported a full Stage 1 to Stage 4 `warp-modeld` lifecycle over a `0600` Unix socket mounting a `weft` rank-4 F16 GGUF v3 LoRA (`84,384` bytes on `blk.27.ffn_up.weight`, 0-byte re-derivation), with Stage 2 in `16.71 us`, 5 live shadow canaries in `4.90 s`, and kill-switch plus `POST /slots/0?action=erase` in `4.22 ms`, restoring bit-exact base `W0` output with verified HMAC receipts. No `.gguf`, log, or `.jsonl` run receipt is tracked in this repository; the committed opt-in harness (`tests/test_live_llama_smoke.py::TestLiveLlamaSmoke::test_live_full_stage1_to_stage4_real_llama_server_and_weft_lora`) verifies Stage 2 `< 5 ms` (`5,000,000 ns`), 5 live shadow canaries, slot-0 erase, bit-exact base output restoration, and a 4-receipt HMAC-SHA256 ledger chain when run with `WARP_LIVE_LLAMA_TEST=1`, `WARP_LIVE_BASE_GGUF`, and `WEFT_SRC`, and does not pin the specific 2026-11-19 timings above.
+ - **Requires Linux target hardware or real Lattice serving engine (not yet executed):** Building and booting `mkosi` disk images in QEMU, flashing dual-boot `compute-rtx3080` or `client-omarchy` laptops, live CUDA multi-adapter benchmarks on the 8 GiB RTX 3080 host, and live hardware execution on a real Latent Lattice checkpoint once a GGUF/C++ Lattice backend ships.
+diff --git a/src/warp_modeld/experiment.py b/src/warp_modeld/experiment.py
+index fe84d44..17daf5f 100644
+--- a/src/warp_modeld/experiment.py
++++ b/src/warp_modeld/experiment.py
+@@ -632,13 +632,71 @@ class WarpModeldLifecycle:
+ 
+     def rollback(self, reason: str) -> LifecycleRollback:
+         result = self._warp.rollback(reason=reason)
+-        banks: set[str] = set()
+-        for receipt in result.bank_flush_receipts:
+-            banks.update(receipt.banks_confirmed)
++        raw_slots = getattr(result, "slots_flushed", None)
++        if isinstance(raw_slots, (str, bytes)) or not isinstance(raw_slots, Sequence):
++            raise StateFlushError("warp rollback returned malformed slots_flushed")
++        slots_list: list[int] = []
++        seen_slots: set[int] = set()
++        for slot_id in raw_slots:
++            if type(slot_id) is not int or slot_id < 0 or slot_id in seen_slots:
++                raise StateFlushError("warp rollback returned malformed slots_flushed")
++            seen_slots.add(slot_id)
++            slots_list.append(slot_id)
++        slots_flushed = tuple(slots_list)
++        required_banks = self.required_state_banks()
++
++        raw_receipts = getattr(result, "bank_flush_receipts", None)
++        if isinstance(raw_receipts, (str, bytes)) or not isinstance(
++            raw_receipts, Sequence
++        ):
++            raise StateFlushError(
++                "warp rollback returned malformed bank_flush_receipts"
++            )
++
++        receipts_by_slot: dict[int, list[Any]] = {}
++        for receipt in raw_receipts:
++            slot_id = getattr(receipt, "slot_id", None)
++            if type(slot_id) is int:
++                receipts_by_slot.setdefault(slot_id, []).append(receipt)
++
++        if not slots_flushed:
++            confirmed_across_all: set[str] = set()
++        else:
++            per_slot_sets: list[set[str]] = []
++            for slot_id in slots_flushed:
++                slot_receipts = receipts_by_slot.get(slot_id, [])
++                if len(slot_receipts) != 1:
++                    per_slot_sets.append(set())
++                    continue
++                rc = slot_receipts[0]
++                if getattr(rc, "verified_clean", None) is not True:
++                    per_slot_sets.append(set())
++                    continue
++                raw_confirmed = getattr(rc, "banks_confirmed", None)
++                if isinstance(raw_confirmed, (str, bytes)) or not isinstance(
++                    raw_confirmed, Sequence
++                ):
++                    raise StateFlushError(
++                        "warp rollback returned malformed banks_confirmed"
++                    )
++                slot_confirmed: set[str] = set()
++                for bank in raw_confirmed:
++                    if (
++                        type(bank) is not str
++                        or bank not in VALID_STATE_BANK_SET
++                        or bank in slot_confirmed
++                    ):
++                        raise StateFlushError(
++                            "warp rollback returned malformed banks_confirmed"
++                        )
++                    slot_confirmed.add(bank)
++                per_slot_sets.append(slot_confirmed)
++            confirmed_across_all = set.intersection(*per_slot_sets)
++
+         return LifecycleRollback(
+-            banks_flushed=tuple(sorted(banks)),
+-            slots_flushed=tuple(result.slots_flushed),
+-            required_banks=self.required_state_banks(),
++            banks_flushed=tuple(sorted(confirmed_across_all)),
++            slots_flushed=slots_flushed,
++            required_banks=required_banks,
+         )
+ 
+ 
+@@ -1210,29 +1268,34 @@ class ExperimentController:
+ 
+     def _resolve_required_state_banks(self, rolled: LifecycleRollback) -> tuple[str, ...]:
+         """Resolve required state banks fail-closed without allowing silent downgrade."""
+-        sources: list[tuple[str, ...]] = []
++        authoritative: list[tuple[str, ...]] = []
+         if self._pinned_required_state_banks is not None:
+-            sources.append(self._pinned_required_state_banks)
+-        if self.required_state_banks is not None:
+-            sources.append(
+-                _validate_required_state_banks(
+-                    self.required_state_banks, name="required_state_banks"
+-                )
+-            )
++            authoritative.append(self._pinned_required_state_banks)
+         lc_fn = getattr(self.lifecycle, "required_state_banks", None)
+         if callable(lc_fn):
+             lc_banks = lc_fn()
+             if lc_banks is not None:
+-                sources.append(
+-                    _validate_required_state_banks(lc_banks, name="lifecycle.required_state_banks")
++                authoritative.append(
++                    _validate_required_state_banks(
++                        lc_banks, name="lifecycle.required_state_banks"
++                    )
+                 )
+         if rolled.required_banks is not None:
+-            sources.append(
+-                _validate_required_state_banks(rolled.required_banks, name="rolled.required_banks")
++            authoritative.append(
++                _validate_required_state_banks(
++                    rolled.required_banks, name="rolled.required_banks"
++                )
+             )
+-        if not sources:
++        post_banks: tuple[str, ...] | None = None
++        if self.required_state_banks is not None:
++            post_banks = _validate_required_state_banks(
++                self.required_state_banks, name="required_state_banks"
++            )
++        if not authoritative:
+             return ALL_STATE_BANKS
+-        required_set = {bank for group in sources for bank in group}
++        required_set = {bank for group in authoritative for bank in group}
++        if post_banks is not None:
++            required_set.update(post_banks)
+         return tuple(bank for bank in ALL_STATE_BANKS if bank in required_set)
+ 
+     def propose(
+@@ -1386,7 +1449,20 @@ class ExperimentController:
+                 requested_reason=reason,
+             )
+             raise
+-        expected_banks = self._resolve_required_state_banks(rolled)
++        try:
++            expected_banks = self._resolve_required_state_banks(rolled)
++        except Exception as exc:
++            # A malformed or failing bank declaration after lifecycle rollback
++            # must still leave a rollback_failed trace before re-raising.
++            self.receipts.append(
++                "rollback_failed",
++                reason=(
++                    "required state bank resolution raised "
++                    f"{type(exc).__name__}: {exc}"
++                ),
++                requested_reason=reason,
++            )
++            raise
+         if isinstance(rolled.banks_flushed, (str, bytes)) or not isinstance(
+             rolled.banks_flushed, Sequence
+         ):
+diff --git a/tests/test_a2_a8_fixes.py b/tests/test_a2_a8_fixes.py
+index 4d8da5d..2ba836c 100644
+--- a/tests/test_a2_a8_fixes.py
++++ b/tests/test_a2_a8_fixes.py
+@@ -364,14 +364,22 @@ class TestA2RollbackRequiredBanks(unittest.TestCase):
+             self.assertEqual(ctl_lc_none.rollback().required_banks, (STATE_BANK_KV,))
+ 
+             # Post-init mutation of controller.required_state_banks must fail closed (never fail open or downgrade).
+-            for idx, bad_mut in enumerate((("bogus",), (), (10**5000,), "kv_cache")):
++            for idx, (bad_mut, rx) in enumerate(
++                (
++                    (("bogus",), "unknown state bank"),
++                    ((), "must include"),
++                    ((10**5000,), "non-string state bank"),
++                    ("kv_cache", "sequence of state bank names"),
++                )
++            ):
+                 ctl_mut = self._make_controller(
+                     tdp / f"post_mut_{idx}",
+-                    _CustomLifecycle(flushed=(STATE_BANK_KV,)),
++                    _CustomLifecycle(flushed=ALL_STATE_BANKS),
+                 )
+                 ctl_mut.required_state_banks = bad_mut  # type: ignore[assignment]
+-                with self.assertRaises(StateFlushError):
++                with self.assertRaisesRegex(StateFlushError, rx):
+                     ctl_mut.rollback()
++                self.assertEqual(ctl_mut.receipts.read_all()[-1]["event"], "rollback_failed")
+             ctl_post_down = self._make_controller(
+                 tdp / "post_down",
+                 _CustomLifecycle(flushed=(STATE_BANK_KV,)),
+@@ -409,6 +417,331 @@ class TestA2RollbackRequiredBanks(unittest.TestCase):
+                     ctl_mal.rollback()
+                 self.assertEqual(ctl_mal.receipts.read_all()[-1]["event"], "rollback_failed")
+ 
++    def test_05_issue66_bad_decl_receipts_fallback_lock_and_guard_kills(self) -> None:
++        with tempfile.TemporaryDirectory(prefix="iss66_") as td:
++            os.chmod(td, 0o700)
++            tdp = Path(td)
++
++            # Defect 1a: rolled.required_banks=("bogus",) must append rollback_failed and re-raise StateFlushError.
++            ctl_bad_rolled = self._make_controller(
++                tdp / "bad_rolled",
++                _CustomLifecycle(flushed=(STATE_BANK_KV,), rolled_required=("bogus",)),
++            )
++            with self.assertRaisesRegex(StateFlushError, "unknown state bank"):
++                ctl_bad_rolled.rollback("bad_rolled_decl")
++            entries_1a = ctl_bad_rolled.receipts.read_all()
++            self.assertEqual([e["event"] for e in entries_1a], ["rollback_failed"])
++            self.assertIn("StateFlushError", entries_1a[0]["reason"])
++            self.assertEqual(entries_1a[0]["requested_reason"], "bad_rolled_decl")
++
++            # Defect 1b: lifecycle.required_state_banks() raising RuntimeError must append rollback_failed and re-raise.
++            class _RaisingDeclLifecycle:
++                def required_state_banks(self) -> tuple[str, ...]:
++                    raise RuntimeError("checkpoint bank metadata unreadable")
++
++                def rollback(self, reason: str) -> LifecycleRollback:
++                    return LifecycleRollback(
++                        banks_flushed=(STATE_BANK_KV,),
++                        slots_flushed=(0,),
++                    )
++
++            ctl_raise_decl = self._make_controller(
++                tdp / "raise_decl",
++                _RaisingDeclLifecycle(),
++            )
++            with self.assertRaisesRegex(RuntimeError, "checkpoint bank metadata unreadable"):
++                ctl_raise_decl.rollback("raise_decl")
++            entries_1b = ctl_raise_decl.receipts.read_all()
++            self.assertEqual([e["event"] for e in entries_1b], ["rollback_failed"])
++            self.assertIn("RuntimeError", entries_1b[0]["reason"])
++
++            # Defect 2: undeclared fail-closed ALL_STATE_BANKS fallback cannot be lowered after construction.
++            ctl_fallback = self._make_controller(
++                tdp / "fallback_lock",
++                _CustomLifecycle(flushed=(STATE_BANK_KV,)),
++            )
++            with self.assertRaisesRegex(
++                StateFlushError, "missed banks: ssm_recurrent, lattice_horizontal_streams"
++            ):
++                ctl_fallback.rollback()
++            ctl_fallback.required_state_banks = (STATE_BANK_KV,)
++            with self.assertRaisesRegex(
++                StateFlushError, "missed banks: ssm_recurrent, lattice_horizontal_streams"
++            ):
++                ctl_fallback.rollback()
++            self.assertEqual(
++                [e["event"] for e in ctl_fallback.receipts.read_all()],
++                ["rollback_failed", "rollback_failed"],
++            )
++
++            # Post-init widening from KV-only declaration to KV+SSM is strictly enforced.
++            ctl_widen = self._make_controller(
++                tdp / "widen",
++                _CustomLifecycle(flushed=(STATE_BANK_KV,), rolled_required=(STATE_BANK_KV,)),
++            )
++            ctl_widen.required_state_banks = (STATE_BANK_KV, STATE_BANK_SSM)
++            with self.assertRaisesRegex(StateFlushError, "ssm_recurrent"):
++                ctl_widen.rollback()
++
++            # Lifecycle exposing required_state_banks() -> (KV, SSM) with rolled.required_banks=None accepts (KV, SSM).
++            ctl_lc_accept = self._make_controller(
++                tdp / "lc_accept",
++                _CustomLifecycle(
++                    flushed=(STATE_BANK_KV, STATE_BANK_SSM),
++                    declared_required=(STATE_BANK_KV, STATE_BANK_SSM),
++                    rolled_required=None,
++                    expose_method=True,
++                ),
++            )
++            rep_lc = ctl_lc_accept.rollback()
++            self.assertTrue(rep_lc.verified)
++            self.assertEqual(rep_lc.required_banks, (STATE_BANK_KV, STATE_BANK_SSM))
++            self.assertEqual(rep_lc.banks_flushed, (STATE_BANK_KV, STATE_BANK_SSM))
++
++    def test_06_issue67_per_slot_clean_receipt_enforcement(self) -> None:
++        class _RawRollbackResult:
++            def __init__(self, slots_flushed: Any, bank_flush_receipts: Any) -> None:
++                self.slots_flushed = slots_flushed
++                self.bank_flush_receipts = bank_flush_receipts
++
++        class _RawReceipt:
++            def __init__(self, slot_id: Any, banks_confirmed: Any, verified_clean: Any) -> None:
++                self.slot_id = slot_id
++                self.banks_confirmed = banks_confirmed
++                self.verified_clean = verified_clean
++
++        class _StaticWarp:
++            def __init__(
++                self,
++                result: Any,
++                pinned_banks: tuple[str, ...] | None = None,
++            ) -> None:
++                self._result = result
++                if pinned_banks is not None:
++                    self.pinned_checkpoint = _FakeCheckpoint(pinned_banks)
++
++            def rollback(self, reason: str) -> Any:
++                return self._result
++
++        with tempfile.TemporaryDirectory(prefix="iss67_") as td:
++            os.chmod(td, 0o700)
++            tdp = Path(td)
++
++            # Positive multi-slot control: both slots have 1 verified_clean=True receipt confirming all banks.
++            warp_ok = _StaticWarp(
++                RollbackResult(
++                    reason="ok",
++                    kill_switch_engaged=False,
++                    slots_flushed=(0, 1),
++                    elapsed_ms=1.0,
++                    receipt=None,
++                    bank_flush_receipts=(
++                        BankFlushReceipt(0, ALL_STATE_BANKS, ALL_STATE_BANKS, None, True),
++                        BankFlushReceipt(1, ALL_STATE_BANKS, ALL_STATE_BANKS, None, True),
++                    ),
++                )
++            )
++            ctl_ok = self._make_controller(tdp / "ok_multi", WarpModeldLifecycle(warp_ok))
++            rep_ok = ctl_ok.rollback()
++            self.assertTrue(rep_ok.verified)
++            self.assertEqual(rep_ok.slots_flushed, (0, 1))
++            self.assertEqual(set(rep_ok.banks_flushed), set(ALL_STATE_BANKS))
++
++            # Case 1: slot 0 confirms all banks, slot 1 confirms KV only, slots_flushed=(0, 1) -> REJECT.
++            warp_partial = _StaticWarp(
++                RollbackResult(
++                    reason="partial",
++                    kill_switch_engaged=False,
++                    slots_flushed=(0, 1),
++                    elapsed_ms=1.0,
++                    receipt=None,
++                    bank_flush_receipts=(
++                        BankFlushReceipt(0, ALL_STATE_BANKS, ALL_STATE_BANKS, None, True),
++                        BankFlushReceipt(1, (STATE_BANK_KV,), (STATE_BANK_KV,), None, True),
++                    ),
++                )
++            )
++            ctl_partial = self._make_controller(tdp / "partial", WarpModeldLifecycle(warp_partial))
++            with self.assertRaisesRegex(
++                StateFlushError, "missed banks: ssm_recurrent, lattice_horizontal_streams"
++            ):
++                ctl_partial.rollback()
++            self.assertEqual(ctl_partial.receipts.read_all()[-1]["event"], "rollback_failed")
++
++            # Case 2: unflushed slot 7 supplies a bank that slot 0 lacks -> ignore slot 7 -> REJECT.
++            warp_slot7 = _StaticWarp(
++                RollbackResult(
++                    reason="slot7",
++                    kill_switch_engaged=False,
++                    slots_flushed=(0,),
++                    elapsed_ms=1.0,
++                    receipt=None,
++                    bank_flush_receipts=(
++                        BankFlushReceipt(
++                            0,
++                            (STATE_BANK_KV, STATE_BANK_SSM),
++                            (STATE_BANK_KV, STATE_BANK_SSM),
++                            None,
++                            True,
++                        ),
++                        BankFlushReceipt(7, ALL_STATE_BANKS, ALL_STATE_BANKS, None, True),
++                    ),
++                )
++            )
++            ctl_slot7 = self._make_controller(tdp / "slot7", WarpModeldLifecycle(warp_slot7))
++            with self.assertRaisesRegex(StateFlushError, "lattice_horizontal_streams"):
++                ctl_slot7.rollback()
++            self.assertEqual(ctl_slot7.receipts.read_all()[-1]["event"], "rollback_failed")
++
++            # Case 3: every bank confirmed on slot 0, but verified_clean is False -> REJECT.
++            warp_dirty = _StaticWarp(
++                RollbackResult(
++                    reason="dirty",
++                    kill_switch_engaged=False,
++                    slots_flushed=(0,),
++                    elapsed_ms=1.0,
++                    receipt=None,
++                    bank_flush_receipts=(
++                        BankFlushReceipt(0, ALL_STATE_BANKS, ALL_STATE_BANKS, None, False),
++                    ),
++                )
++            )
++            ctl_dirty = self._make_controller(tdp / "dirty", WarpModeldLifecycle(warp_dirty))
++            with self.assertRaisesRegex(StateFlushError, "missed banks"):
++                ctl_dirty.rollback()
++            self.assertEqual(ctl_dirty.receipts.read_all()[-1]["event"], "rollback_failed")
++
++            # Missing receipt for a flushed slot, duplicate receipts for a slot, empty slots, and bool slot_id -> REJECT.
++            extra_cases = (
++                (
++                    "missing_slot1",
++                    RollbackResult(
++                        "m", False, (0, 1), 1.0, None,
++                        (BankFlushReceipt(0, ALL_STATE_BANKS, ALL_STATE_BANKS, None, True),),
++                    ),
++                    "missed banks",
++                ),
++                (
++                    "dup_slot0",
++                    RollbackResult(
++                        "d", False, (0,), 1.0, None,
++                        (
++                            BankFlushReceipt(0, ALL_STATE_BANKS, ALL_STATE_BANKS, None, True),
++                            BankFlushReceipt(0, ALL_STATE_BANKS, ALL_STATE_BANKS, None, True),
++                        ),
++                    ),
++                    "missed banks",
++                ),
++                (
++                    "empty_slots",
++                    RollbackResult("e", False, (), 1.0, None, ()),
++                    "missed banks",
++                ),
++                (
++                    "bool_slot_id",
++                    _RawRollbackResult(
++                        (1,),
++                        (_RawReceipt(True, ALL_STATE_BANKS, True),),
++                    ),
++                    "missed banks",
++                ),
++                (
++                    "malformed_slots_str",
++                    _RawRollbackResult("0", ()),
++                    "malformed slots_flushed",
++                ),
++                (
++                    "malformed_slots_bytes",
++                    _RawRollbackResult(b"0", ()),
++                    "malformed slots_flushed",
++                ),
++                (
++                    "malformed_slots_int",
++                    _RawRollbackResult(123, ()),
++                    "malformed slots_flushed",
++                ),
++                (
++                    "malformed_slots_bool_elem",
++                    _RawRollbackResult((True,), ()),
++                    "malformed slots_flushed",
++                ),
++                (
++                    "malformed_slots_neg_elem",
++                    _RawRollbackResult((-1,), ()),
++                    "malformed slots_flushed",
++                ),
++                (
++                    "malformed_slots_dup_elem",
++                    _RawRollbackResult((0, 0), ()),
++                    "malformed slots_flushed",
++                ),
++                (
++                    "malformed_receipts_str",
++                    _RawRollbackResult((0,), "bad"),
++                    "malformed bank_flush_receipts",
++                ),
++                (
++                    "malformed_receipts_bytes",
++                    _RawRollbackResult((0,), b"bad"),
++                    "malformed bank_flush_receipts",
++                ),
++                (
++                    "malformed_receipts_int",
++                    _RawRollbackResult((0,), 123),
++                    "malformed bank_flush_receipts",
++                ),
++                (
++                    "verified_clean_non_bool_int",
++                    _RawRollbackResult((0,), (_RawReceipt(0, ALL_STATE_BANKS, 1),)),
++                    "missed banks",
++                ),
++            )
++            for tag, res_obj, rx in extra_cases:
++                with self.subTest(tag=tag):
++                    ctl_x = self._make_controller(
++                        tdp / tag, WarpModeldLifecycle(_StaticWarp(res_obj))
++                    )
++                    with self.assertRaisesRegex(StateFlushError, rx):
++                        ctl_x.rollback()
++                    self.assertEqual(ctl_x.receipts.read_all()[-1]["event"], "rollback_failed")
++
++            # Malformed rc.banks_confirmed must fail closed with StateFlushError (never TypeError or silent dedup).
++            class _EvilConfirmedStr(str):
++                pass
++
++            class _ReceiptNoBanks:
++                def __init__(self, slot_id: int) -> None:
++                    self.slot_id = slot_id
++                    self.verified_clean = True
++
++            malformed_confirmed_cases = (
++                ("confirmed_missing_attr", _ReceiptNoBanks(0), (STATE_BANK_KV,)),
++                ("confirmed_none", _RawReceipt(0, None, True), (STATE_BANK_KV,)),
++                ("confirmed_int", _RawReceipt(0, 123, True), (STATE_BANK_KV,)),
++                ("confirmed_empty_str", _RawReceipt(0, "", True), (STATE_BANK_KV,)),
++                ("confirmed_empty_bytes", _RawReceipt(0, b"", True), (STATE_BANK_KV,)),
++                ("confirmed_str", _RawReceipt(0, STATE_BANK_KV, True), (STATE_BANK_KV,)),
++                ("confirmed_bytes", _RawReceipt(0, b"kv_cache", True), (STATE_BANK_KV,)),
++                ("confirmed_non_str_elem", _RawReceipt(0, (STATE_BANK_KV, 123), True), (STATE_BANK_KV,)),
++                ("confirmed_bool_elem", _RawReceipt(0, (STATE_BANK_KV, True), True), (STATE_BANK_KV,)),
++                ("confirmed_unhashable_elem", _RawReceipt(0, ([STATE_BANK_KV],), True), (STATE_BANK_KV,)),
++                ("confirmed_str_subclass", _RawReceipt(0, (_EvilConfirmedStr(STATE_BANK_KV),), True), (STATE_BANK_KV,)),
++                ("confirmed_unknown_bank", _RawReceipt(0, (*ALL_STATE_BANKS, "bogus"), True), None),
++                ("confirmed_dup_kv_only", _RawReceipt(0, (STATE_BANK_KV, STATE_BANK_KV), True), (STATE_BANK_KV,)),
++                ("confirmed_dup_all_banks", _RawReceipt(0, (*ALL_STATE_BANKS, STATE_BANK_KV), True), None),
++            )
++            for tag, rc_obj, pinned in malformed_confirmed_cases:
++                with self.subTest(tag=tag):
++                    lc_bad = WarpModeldLifecycle(
++                        _StaticWarp(_RawRollbackResult((0,), (rc_obj,)), pinned_banks=pinned)
++                    )
++                    with self.assertRaisesRegex(StateFlushError, "malformed banks_confirmed"):
++                        lc_bad.rollback("direct_bad_confirmed")
++                    ctl_bad = self._make_controller(tdp / tag, lc_bad)
++                    with self.assertRaisesRegex(StateFlushError, "malformed banks_confirmed"):
++                        ctl_bad.rollback()
++                    self.assertEqual(ctl_bad.receipts.read_all()[-1]["event"], "rollback_failed")
++
+ 
+ class TestA8CerebrasSchemaAndControllerBridge(unittest.TestCase):
+     def test_01_schema_file_matches_frozen_manifest_and_lane7_checks(self) -> None:
+diff --git a/tests/test_experiment_controller.py b/tests/test_experiment_controller.py
+index 1784d42..68c8ea7 100644
+--- a/tests/test_experiment_controller.py
++++ b/tests/test_experiment_controller.py
+@@ -490,16 +490,16 @@ def test_warp_lifecycle_adapter_collects_flush_banks():
+                     BankFlushReceipt(
+                         slot_id=0,
+                         banks_requested=ALL_STATE_BANKS,
+-                        banks_confirmed=("kv_cache", "ssm_recurrent"),
++                        banks_confirmed=ALL_STATE_BANKS,
+                         zone_manifest_id=None,
+-                        verified_clean=False,
++                        verified_clean=True,
+                     ),
+                     BankFlushReceipt(
+                         slot_id=1,
+                         banks_requested=ALL_STATE_BANKS,
+-                        banks_confirmed=("lattice_horizontal_streams",),
++                        banks_confirmed=ALL_STATE_BANKS,
+                         zone_manifest_id=None,
+-                        verified_clean=False,
++                        verified_clean=True,
+                     ),
+                 ),
+             )

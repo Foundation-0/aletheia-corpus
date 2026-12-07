@@ -1,0 +1,212 @@
+<img src="docs/banner.png" width="1280" alt="Desert Ant Core: Little brains in every product. Clear, Uhm, Redact, Voz, Clips, and Moderator, with SDKs for Swift, Kotlin, and JavaScript.">
+
+# Desert Ant Core
+
+![Swift](https://img.shields.io/badge/Swift-iOS%20%7C%20macOS%20%7C%20Linux%20%7C%20Windows-F05138?logo=swift&logoColor=white)
+![Kotlin](https://img.shields.io/badge/Kotlin-Android-7F52FF?logo=kotlin&logoColor=white)
+![TypeScript](https://img.shields.io/badge/TypeScript-Node%20%7C%20Browser%20%7C%20WASM-3178C6?logo=typescript&logoColor=white)
+
+Add on-device speech recognition, audio cleanup, PII redaction, emoji suggestion, and more to your app, with SDKs for Swift, Kotlin, and JavaScript. The models run on the device, so text, audio, and images never leave it.
+
+```swift
+import Emo
+import Redact
+
+let suggestions = try await Emo().suggestions(for: "Pay my bills")   // 💰 💳 🧾
+let clean = try await Redact().redaction(of: "Email Anna at anna@example.hu.")
+// Email [GIVEN_NAME_1] at [EMAIL_1].
+```
+
+- [Models](#models)
+- [Swift](#swift)
+- [Android](#android)
+- [JavaScript and TypeScript](#javascript-and-typescript)
+- [Command line](#command-line)
+- [Model downloads and caching](#model-downloads-and-caching)
+- [API key](#api-key)
+- [Other notes](#other-notes)
+- [License](#license)
+
+## Models
+
+<!-- models:start -->
+| Model | What it does | Platform | Docs |
+| --- | --- | --- | --- |
+| **Align** | Word-timestamp refinement for any transcript, on device. | Apple · Android · Linux · Windows · Node | [SDK](https://github.com/Desert-Ant-Labs/desert-ant-core/blob/main/docs/models/align.md) [Model](https://huggingface.co/desert-ant-labs/align) |
+| **Clear** | On-device speech enhancement: denoise, dereverb, and loudness-normalize. | Apple · Android · Linux · Windows · Web · Node | [SDK](https://github.com/Desert-Ant-Labs/desert-ant-core/blob/main/docs/models/clear.md) [Model](https://huggingface.co/desert-ant-labs/clear) |
+| **Clips** | Short clips and highlights from talking video and audio: podcasts, interviews, meetings. On-device. | Apple · Linux · Windows | [SDK](https://github.com/Desert-Ant-Labs/desert-ant-core/blob/main/docs/models/clips.md) [Model](https://huggingface.co/desert-ant-labs/clips) |
+| **Ear** | On-device spoken language identification across 102 languages. | Apple · Android · Linux · Windows · Web · Node | [SDK](https://github.com/Desert-Ant-Labs/desert-ant-core/blob/main/docs/models/ear.md) [Model](https://huggingface.co/desert-ant-labs/ear) |
+| **Emo** | Multilingual on-device emoji suggestion. | Apple · Android · Linux · Windows · Web · Node | [SDK](https://github.com/Desert-Ant-Labs/desert-ant-core/blob/main/docs/models/emo.md) [Model](https://huggingface.co/desert-ant-labs/emo) |
+| **Eye** | On-device photo understanding: scenes, quality, faces, people, pets, crops and sharpness. | Apple · Android · Linux · Windows · Web · Node | [SDK](https://github.com/Desert-Ant-Labs/desert-ant-core/blob/main/docs/models/eye.md) [Model](https://huggingface.co/desert-ant-labs/eye) |
+| **Face** | On-device face matching across a photo library or through a video. | Apple · Android · Linux · Windows · Web · Node | [SDK](https://github.com/Desert-Ant-Labs/desert-ant-core/blob/main/docs/models/face.md) [Model](https://huggingface.co/desert-ant-labs/face) |
+| **Gist** | Multilingual on-device content topic tagging across a 36-topic taxonomy. | Apple · Android · Linux · Windows · Web · Node | [SDK](https://github.com/Desert-Ant-Labs/desert-ant-core/blob/main/docs/models/gist.md) [Model](https://huggingface.co/desert-ant-labs/gist) |
+| **Moderator** | On-device NSFW image detection, trained only on licensed and synthetic data. | Apple · Android · Linux · Windows · Web · Node | [SDK](https://github.com/Desert-Ant-Labs/desert-ant-core/blob/main/docs/models/moderator.md) [Model](https://huggingface.co/desert-ant-labs/moderator) |
+| **Redact** | Multilingual on-device PII detection and redaction. | Apple · Android · Linux · Windows · Web · Node | [SDK](https://github.com/Desert-Ant-Labs/desert-ant-core/blob/main/docs/models/redact.md) [Model](https://huggingface.co/desert-ant-labs/redact) |
+| **Shapes** | On-device shape recognition for pen, touch and mouse input. | Apple · Android · Linux · Windows · Web · Node | [SDK](https://github.com/Desert-Ant-Labs/desert-ant-core/blob/main/docs/models/shapes.md) [Model](https://huggingface.co/desert-ant-labs/shapes) |
+| **Title** | On-device titles and descriptions: a short factual title and a one- to two-sentence description for any passage of text. | Apple · Android | [SDK](https://github.com/Desert-Ant-Labs/desert-ant-core/blob/main/docs/models/title.md) [Model](https://huggingface.co/desert-ant-labs/title) |
+| **Tongue** | On-device language identification for short text across 84 languages. | Apple · Android · Linux · Windows · Web · Node | [SDK](https://github.com/Desert-Ant-Labs/desert-ant-core/blob/main/docs/models/tongue.md) [Model](https://huggingface.co/desert-ant-labs/tongue) |
+| **Toxic** | On-device hate-speech triage in 35 languages. | Apple · Android · Linux · Windows · Web · Node | [SDK](https://github.com/Desert-Ant-Labs/desert-ant-core/blob/main/docs/models/toxic.md) [Model](https://huggingface.co/desert-ant-labs/toxic) |
+| **Uhm** | On-device filler-word detection: frame-precise "uh"/"um"/"hmm" spans. | Apple · Android · Linux · Windows · Web · Node | [SDK](https://github.com/Desert-Ant-Labs/desert-ant-core/blob/main/docs/models/uhm.md) [Model](https://huggingface.co/desert-ant-labs/uhm) |
+| **Voz** | On-device speech recognition: transcripts with word-level timestamps, 25 languages. | Apple · Android · Linux · Windows · Web · Node | [SDK](https://github.com/Desert-Ant-Labs/desert-ant-core/blob/main/docs/models/voz.md) [Model](https://huggingface.co/desert-ant-labs/voz) |
+| **Who** | On-device speaker labeling: per-person turns with timestamps. | Apple · Android · Linux · Windows · Web · Node | [SDK](https://github.com/Desert-Ant-Labs/desert-ant-core/blob/main/docs/models/who.md) [Model](https://huggingface.co/desert-ant-labs/who) |
+
+### In closed beta
+
+Weights exist and the models work, but no SDK ships them yet, so there is
+nothing to install today. Ask us if you want early access.
+
+| Model | What it does | Docs |
+| --- | --- | --- |
+| **Schemer** | On-device structured extraction into a caller-supplied JSON schema. | [Model](https://huggingface.co/desert-ant-labs/schemer) |
+<!-- models:end -->
+
+The weights for every model are on [Hugging Face](https://huggingface.co/desert-ant-labs).
+
+## Swift
+
+On Apple platforms, the Swift package requires iOS 18+, macOS 15+, tvOS 18+, visionOS 2+, and Swift 6.2+ (Xcode 26). An older OS can't load the Core ML models. On Windows, the Swift package requires x64 and Swift 6.2+.
+
+Add the package with Swift Package Manager:
+
+```swift
+.package(url: "https://github.com/Desert-Ant-Labs/desert-ant-core.git", from: "6.0.0")
+```
+
+Then add a product for each model you use, such as `Emo`. Your app includes only the models you add.
+
+## Android
+
+The Android SDK requires API 24+ and Kotlin 2.3+, and runs on arm64-v8a and x86_64. All models share one copy of LiteRT from `ai.desertant:core`, so each model you add brings only its own native library.
+
+```kotlin
+// settings.gradle.kts
+dependencyResolutionManagement {
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+
+// build.gradle.kts
+dependencies {
+    implementation(platform("ai.desertant:bom:6.0.0"))
+    implementation("ai.desertant:emo")
+    implementation("ai.desertant:redact")
+    implementation("ai.desertant:clear")
+    implementation("ai.desertant:tongue")
+}
+```
+
+Change the BOM version to upgrade all SDKs together. Gradle builds that resolve
+from Gradle Module Metadata (`.module` files) also get the BOM transitively from
+each BOM-enabled SDK. This can align older model versions requested explicitly.
+If your Gradle build resolves from Maven POMs only, import the BOM explicitly
+with `implementation(platform(...))` as shown above.
+
+For Maven, import `ai.desertant:bom` with `<type>pom</type>` and
+`<scope>import</scope>` in `dependencyManagement`. Declare the model dependencies
+without versions and give each Android library `<type>aar</type>`. Tongue is a JAR
+without native code and also runs on any JVM 17+.
+
+If model construction reports a Desert Ant SDK version mismatch, align every
+`ai.desertant` dependency with the BOM and rebuild the app. The error identifies
+the conflicting components. An older core or native library without a version
+check is shown as version unavailable. Models released before the BOM don't run
+with a newer core. Check for forced dependency versions and locally copied AARs
+or native libraries if the versions in your build file already agree.
+
+Models that benefit from it run on the GPU, through the LiteRT GPU accelerator `ai.desertant:core` ships, and fall back to the CPU where the device has no usable GPU. On an emulator they always run on the CPU. Keep `libLiteRtClGlAccelerator.so` in your APK: excluding it leaves every device on the CPU.
+
+Two optional calls help with debugging, and nothing needs them to run a model. `DesertAnt.recentRuns()` lists the last 256 model calls in the process, in memory only, with the processors each one ran on (CPU, GPU, or both when LiteRT splits a graph). `DesertAnt.checkHealth(context)` returns a message for each setup problem it finds, or an empty list, and logs each one: a missing LiteRT library or GPU accelerator for the device's ABI, a model library built for another ABI, no API key, or no INTERNET permission.
+
+## JavaScript and TypeScript
+
+Each model is its own package, so install the ones you use:
+
+```bash
+# Browser (WebAssembly + LiteRT.js):
+npm i @desert-ant-labs/emo @litertjs/core
+
+# Server-side inference in Node (prebuilt native core, no extra install):
+npm i @desert-ant-labs/emo
+
+# Tongue is pure JavaScript, no wasm, no LiteRT.js, no native core:
+npm i @desert-ant-labs/tongue
+```
+
+The default import is the browser build. The browser build has no native dependencies, so Next.js, Remix, SvelteKit, and Nuxt can bundle it for every target, including the server-side rendering pass. For inference in plain Node, import the `/native` subpath. `/native` ships prebuilt for linux-x64, linux-arm64, and darwin-arm64. Voz has no `/native` subpath. In Node, pass `onnxruntime-node` to Voz's `load()`.
+
+Align runs only in Node. You can still import `@desert-ant-labs/align` anywhere, including the server-side rendering pass. Calling `load()` from that import throws an error that tells you to import `@desert-ant-labs/align/native` instead.
+
+## Command line
+
+Transcribe a recording, cut clips, clean up audio, or redact text from the terminal. The [Desert Ant CLI](https://github.com/Desert-Ant-Labs/desert-ant-cli) runs on macOS (Apple silicon) and Linux:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Desert-Ant-Labs/desert-ant-cli/main/install.sh | sh
+```
+
+You can also install the CLI with `brew install desert-ant-labs/tap/desertant` or with mise. Then run a model:
+
+```
+$ da redact "Email Anna at anna@example.hu or call 555-0100"
+Email [GIVEN_NAME_1] at [EMAIL_1] or call [PHONE_1]
+```
+
+Commands pass JSON to each other, so you can transcribe a video once and cut clips from that transcript.
+
+`desertant setup` writes a skill so coding agents on your machine, such as Claude Code and Codex, can use the CLI.
+
+## Model downloads and caching
+
+The SDK downloads each model from [Hugging Face](https://huggingface.co/desert-ant-labs) on first use. The models are public, so the download needs no Hugging Face account or token. Each SDK version pins one model revision, so your app gets the same model until you update the SDK. The SDK verifies every download before using it. Tongue's 2MB model ships inside each package, so Tongue never downloads anything.
+
+- By default, the SDK keeps the files in the platform cache directory and reuses them across launches.
+- Pass `directory` to keep the model in your own folder. If the model files are already in the folder, the SDK uses them and downloads nothing. Otherwise the SDK downloads the model into the folder.
+- On the web, you can serve the files yourself and pass `modelBaseUrl`.
+
+`isDownloaded()` tells you whether a model works with no network. `download()` fetches the model ahead of time and reports progress.
+
+`HF_TOKEN` is optional. When the environment sets `HF_TOKEN`, the SDK sends the token to Hugging Face, and Hugging Face allows more downloads per hour. Leave `HF_TOKEN` unset unless downloads hit Hugging Face's rate limit.
+
+### Faster downloads on Apple platforms (the `Xet` trait)
+
+Our Hugging Face repos use [Xet](https://huggingface.co/docs/hub/en/xet/index) storage, which splits each file into deduplicated chunks that download in parallel instead of as one stream. On Apple platforms, the Swift package can download through Xet when you turn on a package trait:
+
+```swift
+.package(url: "https://github.com/Desert-Ant-Labs/desert-ant-core.git", from: "6.0.0",
+        traits: ["Xet"])
+```
+
+With the trait on, the same files land in the same cache, and the SDK verifies them the same way. If a file isn't on Xet, or the Xet download fails, the SDK falls back to the ordinary HTTPS download. The trait adds [swift-xet](https://github.com/huggingface/swift-xet) and SwiftNIO to your dependencies. Every other platform and SDK downloads over plain HTTPS.
+
+## API key
+
+An app in production needs an API key. Keys are free, from [platform.desertant.com](https://platform.desertant.com). Set the key once, before the first model loads:
+
+```swift
+DesertAnt.configure(apiKey: "dal_...")
+```
+
+```kotlin
+DesertAnt.configure(apiKey = "dal_...")
+```
+
+```js
+import { DesertAnt } from "@desert-ant-labs/emo"; // or any model package
+
+DesertAnt.configure({ apiKey: "dal_..." });
+```
+
+You can build and test without a key. To get a key and read it from your project's secrets on each platform, follow [SDK setup](docs/setup.md). For a server that runs models for many devices, see [Run on a server](docs/notes/server.md).
+
+## Other notes
+
+- [Run on a server](docs/notes/server.md)
+- [Offline](docs/notes/offline.md)
+- [AWS Lambda on arm64](docs/notes/aws-lambda-arm64.md)
+- [Faster first load on the M6 and A20 Pro](docs/notes/faster-first-load-m6-a20-pro.md)
+
+## License
+
+[Desert Ant Labs Source-Available License](https://license.desertant.com/). Most apps can use the SDK for free. At scale, you need a commercial license. The link has the full terms. For licensing, email <licensing@desertant.com>. [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) lists the third-party components.

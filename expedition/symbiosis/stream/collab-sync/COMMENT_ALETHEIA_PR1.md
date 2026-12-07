@@ -1,0 +1,17 @@
+### `v2.0.0` Status (`1513e0f3`, `6/6` CI Green) & Concrete `v2.1.0` Collaboration Roadmap
+
+Quick status sync for collaborators reviewing `#1` and `#10`:
+
+#### Done (`v2.0.0` on This PR @ `1513e0f3`)
+- All `9/9` items from `@zero-aska` Review `6010931420` are closed and independently re-verified (`AUDIT-093R2 VERIFIED`): `tests/run_all.py` **`45/45` OK** (3-mode isolated `-I` bit-identical), `aletheia gate-v2 --self-test --json` **`19/19` True**, `aletheia audit-check . --strict-ancestors PASS` (`80` files, `0` defects) + `aletheia safety-scan aletheia` (`clean=True`, `15` files, `0` findings; docs/tests outside `aletheia/` contain intentional negative-fixture patterns), and `aletheia mutate --max-mutants 0` **`213/213` (`gates_v2.py`) + `13/13` (`safety.py`) = `226/226` (`100.0%`) KILLED** (+ `105/105` independent AST raise-guard sub-condition deletions killed).
+- All `6/6` GitHub Actions CI checks are green on `1513e0f3`; PRs `#8` and `#9` are cleanly merged in lineage.
+- `aletheia v2.0.0` has already been field-tested across `4/4` live collaborator review closures (`aletheia#1`, `mcproof#16`, `warp-drive#15`, `bayt-al-hikma#1`), `warp-drive#30` (`Closes #29`), and `3` newly verified continuous-flow audits (`AUDIT-098R`, `AUDIT-099R`, `AUDIT-101R2`).
+
+#### Doing & Planned (`v2.1.0` Next Steps — Built Around `PR #10`)
+We have now posted a detailed gate-by-gate technical review and minimal 4-PR implementation blueprint on **`Foundation-0/aletheia#10`** (`spec/proposals/EMPIRICAL_CLAIMS.md` @ `5028b26a`), focusing on four concrete, pure-stdlib additions once `#1` merges:
+1. **`aletheia/empirical.py` (`aletheia gate-empirical`, Gates 1–12):** Machine-checkable `Part E` (exact finite core) vs. `Part I` (`E0`–`E5` inferential survival grade, append-only `grade_history`, spend-locked held-out ratchet) grounded in live edge cases from `bayt-al-hikma#1` (`B=250` Holm-Bonferroni), `siliquant#25` (exact roofline vs. live kernel runtime), `weft-loom#46` (`decisions.json` paired sign test), and `generalised.si` (`0/13` public white-paper certificates).
+2. **Bidirectional Linguistic-Claim ↔ Defined-Outcome Binding (`ClaimLedger`):** Links every prose claim to a finite pre-declared outcome grammar, a hash-pinned `Part E` falsifier, and an automated **linguistic strength ceiling** (blocking prose from claiming `VERIFIED` / `"unseen"` when the underlying outcome only reached `E2` or narrower scope — aligning `siliquant#12` `claim_ledger.py`, `weft-loom#46`, `bayt-al-hikma#1`, and `warp-drive#29`).
+3. **Two-Zone Hybrid Swarm Topology (`Zone A` Socratic Discovery ⊗ `Airlock` `M03`/`M05` ⊗ `Zone B` Blinded Clean-Room Verifier):** Operationalizes `R3` (`Author != Verifier`) by bridging `Moissanite-Labs/exo#934` (`S01–S04` Socratic diversity + `G08` silence + Comment 2 *"Agreement between agents is not acceptance evidence"*, `C02`/`C05`/`M03`/`M05`) and `Moissanite-Labs/siliconcordat#5` Anti-Homogenization: Zone A stays tagged `UNVERIFIED_HYPOTHESIS`, while the Airlock strips all discussion transcripts, author/model identities, and agreement counts before Zone B runs clean-room verification.
+4. **Splicer Protocol v0.1.0 Law-5 Validator (`aletheia splice-check`):** Machine-checkable `splice.json` (`Slice -> Severance -> Seam -> Lock`, `Moissanite-Labs/siliconcordat#18`) checking zero lockfile mutation, one-way seam visibility, immutable core hashes, clean ejection, and blinded airlock non-interference.
+
+Ready for final review/merge on `#1` so we can open the `v2.1.0` PR series cleanly on top!

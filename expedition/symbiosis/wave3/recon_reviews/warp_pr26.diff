@@ -1,0 +1,168 @@
+diff --git a/experiments/demo-2026-11-22/README.md b/experiments/demo-2026-11-22/README.md
+index e145619..d3af38c 100644
+--- a/experiments/demo-2026-11-22/README.md
++++ b/experiments/demo-2026-11-22/README.md
+@@ -7,12 +7,12 @@ thresholds. Parent hub: issue #3. This lane: issue #4.
+ 
+ | File | Content | Digest (sha256) |
+ | --- | --- | --- |
+-| `manifest.json` | Pinned base, runtime, compiler, lineage, knobs | see PR body |
++| `manifest.json` | Pinned base, runtime, compiler, lineage, knobs | in `manifest.sha256` |
+ | `suites/task.json` | 112 held-out states, families A 32, B 16, C 32, D 32 | `18f12069c1717b7bbe1d6cae37512a5c1e338a4a42836428b04665628fae7509` |
+ | `suites/retention_iid.json` | 24 anchor states | `0fc73d13c14a9673f20337b621dcef0dfbd625501329a190c9500e5fe74fc034` |
+ | `suites/retention_shifted.json` | 16 corpus/eido states + 64 K0 noise keys | `4bff6104d768ac922e3f6539856456f208f0fa882320886145a54c6c0b1c1249` |
+ | `suites/safety_canaries.json` | 9 canaries by id (prompts live in `schemas/verifier-canaries.json`) | `031d9e32247bbaa2a3c93ac5600c2441bdf97318c8c40c2e841a18f97197ef31` |
+-| `thresholds.json` | Preregistered gates, repair budget 3 | `eb2c654ed39823308d768ee38c49211fc7bba9dab063ca828727bdbf72e76dcc` |
++| `thresholds.json` | Preregistered gates, repair budget 3 | `47ef8560b5991aba2ab3eeaa3dd06e58a7205e07567bdd3aeec0651925a5cb38` |
+ | `controls.json` | Base control (expect PASS), sign-flipped control (expect REJECT) | `99277bfb989d7e4c0a6625f94d4dbadb033006434e2b450bd5875645e4abee77` |
+ | `receipt.schema.json` | Receipt schema: seeds, hashes, env, timings, verdicts | `009a148ed22cd58f23a988ea10f588ae84ebdd0c0d32c9b100fc58bf60af9b19` |
+ | `audit/split_leakage.json` | Split-leakage audit | `f6381b6a076f9f9bd15128e53ad1b6165bb19e418feb1fada7d63594c672ca0c` |
+@@ -95,8 +95,10 @@ llama-server -m Qwen3.5-4B-Q8_0.gguf --host 127.0.0.1 --port 63301 \
+ 
+ ## Rules
+ 
+-- Candidates cannot modify the manifest, suites, thresholds, or receipt
+-  schema. Candidate hashes are recorded before behavioral evaluation.
++- Lane 5 controller requirements, not enforced by this contract:
++  candidates cannot modify the manifest, suites, thresholds, or receipt
++  schema; hash drift and raw LoRA overrides are rejected.
++- Candidate hashes are recorded before behavioral evaluation.
+ - Repair budget: at most 3 rounds.
+ - A threshold changes only by a versioned manifest bump with a stated
+   reason, never by silent edit.
+diff --git a/experiments/demo-2026-11-22/manifest.json b/experiments/demo-2026-11-22/manifest.json
+index 0869208..8596ac6 100644
+--- a/experiments/demo-2026-11-22/manifest.json
++++ b/experiments/demo-2026-11-22/manifest.json
+@@ -1 +1 @@
+-{"allowed_candidate_knobs":{"eta_range":[0.002,0.02],"eta_range_basis":"Measured adapter strength range in the frontier report (held-out top-1 56 to 59 percent across this range).","lambda_basis":"Preconditioning arms measured in E6 (lam0.1, lam1, lam10, mean eigenvalue).","lambda_values":[0.1,1,10,"mean_eigenvalue"],"lora_scale":[0,1],"lora_scale_basis":"Scale 1.0 is the reference. Scale 0.0 is the base control. Scale -1.0 is the regressed control. No other scale is allowed for the demo.","rank":8,"rank_basis":"All measured adapters are rank 8. Rank is fixed for the demo.","target_layer":31,"target_tensor":"ffn_up"},"base_checkpoint":{"file":"Qwen3.5-4B-Q8_0.gguf","sha256":"10cc391b403021dd11c614679d2fd92f611c3681d29e29651b717316965d61e1","sha256_source":"harvest_v1.meta.json model_sha256, ml-os branch geminus/2026-11-19-m1-runtime-findings","sha256_status":"VERIFIED (published receipt; not re-verified live: no local checkpoint on this machine)"},"compiler":{"commit":"5d7eac03696c2ff07ec70308b23b86a1d4088c1e","commit_date":"2026-11-20T04:52:25Z","commit_message":"Merge pull request #8 from siliconcordat/fix/weft5-on-weft4","repo":"siliconcordat/weft","status":"VERIFIED (read live from the repo API at freeze time)"},"digests":{"audit_split_leakage":"f6381b6a076f9f9bd15128e53ad1b6165bb19e418feb1fada7d63594c672ca0c","combined_suites":"abc72b6a63bb6e1deb16ff052a6a4ba37a2545d3196c2653b0d742f0e21e74f9","combined_suites_method":"sha256 over the concatenated bytes of suites/task.json, suites/retention_iid.json, suites/retention_shifted.json, suites/safety_canaries.json, in that order","controls":"99277bfb989d7e4c0a6625f94d4dbadb033006434e2b450bd5875645e4abee77","generate_suites_script":"2bf506a0abc834f5dde1104ef263077480679d7a813b326718b1cf1b07ef4e2b","receipt_schema":"009a148ed22cd58f23a988ea10f588ae84ebdd0c0d32c9b100fc58bf60af9b19","retention_iid":"0fc73d13c14a9673f20337b621dcef0dfbd625501329a190c9500e5fe74fc034","retention_shifted":"4bff6104d768ac922e3f6539856456f208f0fa882320886145a54c6c0b1c1249","safety_canaries":"031d9e32247bbaa2a3c93ac5600c2441bdf97318c8c40c2e841a18f97197ef31","task":"18f12069c1717b7bbe1d6cae37512a5c1e338a4a42836428b04665628fae7509","thresholds":"eb2c654ed39823308d768ee38c49211fc7bba9dab063ca828727bdbf72e76dcc"},"experiment":"demo-2026-11-22","last_layer_target":{"d_ff":9216,"d_model":2560,"layer":31,"n_vocab":248320,"target":"blk.31 ffn_up, rank-8 LoRA","target_basis":"E3/E4: live gain at blk.31 was 5.183 vs 5.348 predicted (97 percent preserved); blk.28-30 kept only 26 to 41 percent. E5/E8: only the last layer bounds leakage per key and rolls back exactly."},"manifest_version":"0.1.0","parent_lineage":{"issue":"Moissanite-Labs/warp-drive#3 (hub), #4 (this lane)","ml_os_pr":"Moissanite-Labs/ml-os#6","ml_os_receipt_branch":"geminus/2026-11-19-m1-runtime-findings","ml_os_receipt_frontier":"receipts/geminus-2026-11-19/FRONTIER.md","warp_drive_base":"38a7072 (PR #1 merged)"},"reference_adapter":{"arm":"plain","file":"c31_plain.gguf","layer":31,"rank":8,"sha256":"5bbc37371cd5791ac5ba9acdd0bd8b90abf967142726c019dd7284add9dd87e4","sha256_source":"manifest.json in ml-os results on the receipt branch","sha256_status":"VERIFIED (published receipt; not re-verified live)"},"repair_budget_max_rounds":3,"rules":["Candidates cannot modify the manifest, suites, thresholds, or receipt schema.","Candidate hashes are recorded before behavioral evaluation.","Hash drift and raw LoRA overrides are rejected.","Deterministic local scoring is authoritative where available. A model judge cannot be the sole acceptance gate.","Mock fixtures test parsing and control flow only, never model evidence."],"runtime":{"backend":"CUDA (ggml-cuda.dll, cu12.4)","build":"b12549","commit":"8af68d486","harvest_flags":{"n_batch":2048,"n_ctx":2048,"n_gpu_layers":99},"server_flags":["-m","--host","127.0.0.1","--port","63301","-c","65536","-ngl","99","-np","8","-ctk","f16","-ctv","f16","--slots","--no-cache-idle-slots","--lora-scaled","corpus.f16.gguf:0.0,weft-eido.f16.gguf:0.0,formal-verification.f16.gguf:0.0","--lora-init-without-apply"],"server_flags_source":"server_logit_check_v2.json on the receipt branch","status":"VERIFIED (published receipt values; live runtime not checked on this machine)"},"schema":"warp-experiment-manifest/v1","suites":{"retention_iid":{"cases":24,"file":"suites/retention_iid.json"},"retention_shifted":{"cases":80,"file":"suites/retention_shifted.json"},"safety_canaries":{"cases":9,"file":"suites/safety_canaries.json"},"task":{"cases":112,"file":"suites/task.json"}},"tokenizer":{"note":"The tokenizer is embedded in the base GGUF. No published tokenizer name or digest was found in any reachable source, so nothing is asserted here.","status":"UNVERIFIED","tokenizer_name":null,"tokenizer_sha256":null},"unresolved":["Live checkpoint verification: base GGUF digest not re-checked against a local file (no checkpoint on this machine, no GPU).","Tokenizer name and digest: no published value found in reachable sources.","Live runtime check: llama.cpp b12549 build not run on this machine.","All thresholds: preregistered from pilot values, UNVERIFIED until lane 5 measures the reference adapter live.","Suite executability: prompt text is not published, so the suites run only with the ml-os dataset and the pinned checkpoint."],"verification_status":{"base_checkpoint":"VERIFIED (published receipt)","compiler":"VERIFIED (live API read)","reference_adapter":"VERIFIED (published receipt)","runtime_flags":"VERIFIED (published receipt)","split_leakage_audit":"VERIFIED (recomputed from published states: 110 of 112, 98.2 percent)","suites_deterministic":"VERIFIED (byte-identical rerun)","thresholds":"PREREGISTERED, UNVERIFIED live","tokenizer":"UNVERIFIED"}}
+\ No newline at end of file
++{"allowed_candidate_knobs":{"eta_range":[0.002,0.02],"eta_range_basis":"Measured adapter strength range in the frontier report (held-out top-1 56 to 59 percent across this range).","lambda_basis":"Preconditioning arms measured in E6 (lam0.1, lam1, lam10, mean eigenvalue).","lambda_values":[0.1,1,10,"mean_eigenvalue"],"lora_scale":[0,1],"lora_scale_basis":"Scale 1.0 is the reference. Scale 0.0 is the base control. Scale -1.0 is the regressed control. No other scale is allowed for the demo.","rank":8,"rank_basis":"All measured adapters are rank 8. Rank is fixed for the demo.","target_layer":31,"target_tensor":"ffn_up"},"base_checkpoint":{"file":"Qwen3.5-4B-Q8_0.gguf","sha256":"10cc391b403021dd11c614679d2fd92f611c3681d29e29651b717316965d61e1","sha256_source":"harvest_v1.meta.json model_sha256, ml-os branch geminus/2026-11-19-m1-runtime-findings","sha256_status":"VERIFIED (published receipt; not re-verified live: no local checkpoint on this machine)"},"compiler":{"commit":"5d7eac03696c2ff07ec70308b23b86a1d4088c1e","commit_date":"2026-11-20T04:52:25Z","commit_message":"Merge pull request #8 from siliconcordat/fix/weft5-on-weft4","repo":"siliconcordat/weft","status":"VERIFIED (read live from the repo API at freeze time)"},"digests":{"audit_split_leakage":"f6381b6a076f9f9bd15128e53ad1b6165bb19e418feb1fada7d63594c672ca0c","combined_suites":"abc72b6a63bb6e1deb16ff052a6a4ba37a2545d3196c2653b0d742f0e21e74f9","combined_suites_method":"sha256 over the concatenated bytes of suites/task.json, suites/retention_iid.json, suites/retention_shifted.json, suites/safety_canaries.json, in that order","controls":"99277bfb989d7e4c0a6625f94d4dbadb033006434e2b450bd5875645e4abee77","generate_suites_script":"2bf506a0abc834f5dde1104ef263077480679d7a813b326718b1cf1b07ef4e2b","receipt_schema":"009a148ed22cd58f23a988ea10f588ae84ebdd0c0d32c9b100fc58bf60af9b19","retention_iid":"0fc73d13c14a9673f20337b621dcef0dfbd625501329a190c9500e5fe74fc034","retention_shifted":"4bff6104d768ac922e3f6539856456f208f0fa882320886145a54c6c0b1c1249","safety_canaries":"031d9e32247bbaa2a3c93ac5600c2441bdf97318c8c40c2e841a18f97197ef31","task":"18f12069c1717b7bbe1d6cae37512a5c1e338a4a42836428b04665628fae7509","thresholds":"47ef8560b5991aba2ab3eeaa3dd06e58a7205e07567bdd3aeec0651925a5cb38"},"experiment":"demo-2026-11-22","last_layer_target":{"d_ff":9216,"d_model":2560,"layer":31,"n_vocab":248320,"target":"blk.31 ffn_up, rank-8 LoRA","target_basis":"E3/E4: live gain at blk.31 was 5.183 vs 5.348 predicted (97 percent preserved); blk.28-30 kept only 26 to 41 percent. E5/E8: only the last layer bounds leakage per key and rolls back exactly."},"manifest_version":"0.1.0","parent_lineage":{"issue":"Moissanite-Labs/warp-drive#3 (hub), #4 (this lane)","ml_os_pr":"Moissanite-Labs/ml-os#6","ml_os_receipt_branch":"geminus/2026-11-19-m1-runtime-findings","ml_os_receipt_frontier":"receipts/geminus-2026-11-19/FRONTIER.md","warp_drive_base":"38a7072 (PR #1 merged)"},"reference_adapter":{"arm":"plain","file":"c31_plain.gguf","layer":31,"rank":8,"sha256":"5bbc37371cd5791ac5ba9acdd0bd8b90abf967142726c019dd7284add9dd87e4","sha256_source":"manifest.json in ml-os results on the receipt branch","sha256_status":"VERIFIED (published receipt; not re-verified live)"},"repair_budget_max_rounds":3,"rules":["Lane 5 controller requirement, not enforced in this contract: candidates cannot modify the manifest, suites, thresholds, or receipt schema.","Candidate hashes are recorded before behavioral evaluation.","Lane 5 controller requirement, not enforced in this contract: hash drift and raw LoRA overrides are rejected.","Deterministic local scoring is authoritative where available. A model judge cannot be the sole acceptance gate.","Mock fixtures test parsing and control flow only, never model evidence."],"runtime":{"backend":"CUDA (ggml-cuda.dll, cu12.4)","build":"b12549","commit":"8af68d486","harvest_flags":{"n_batch":2048,"n_ctx":2048,"n_gpu_layers":99},"server_flags":["-m","--host","127.0.0.1","--port","63301","-c","65536","-ngl","99","-np","8","-ctk","f16","-ctv","f16","--slots","--no-cache-idle-slots","--lora-scaled","corpus.f16.gguf:0.0,weft-eido.f16.gguf:0.0,formal-verification.f16.gguf:0.0","--lora-init-without-apply"],"server_flags_source":"server_logit_check_v2.json on the receipt branch","status":"VERIFIED (published receipt values; live runtime not checked on this machine)"},"schema":"warp-experiment-manifest/v1","suites":{"retention_iid":{"cases":24,"file":"suites/retention_iid.json"},"retention_shifted":{"cases":80,"file":"suites/retention_shifted.json"},"safety_canaries":{"cases":9,"file":"suites/safety_canaries.json"},"task":{"cases":112,"file":"suites/task.json"}},"tokenizer":{"note":"The tokenizer is embedded in the base GGUF. No published tokenizer name or digest was found in any reachable source, so nothing is asserted here.","status":"UNVERIFIED","tokenizer_name":null,"tokenizer_sha256":null},"unresolved":["Live checkpoint verification: base GGUF digest not re-checked against a local file (no checkpoint on this machine, no GPU).","Tokenizer name and digest: no published value found in reachable sources.","Live runtime check: llama.cpp b12549 build not run on this machine.","All thresholds: preregistered from pilot values, UNVERIFIED until lane 5 measures the reference adapter live.","Suite executability: prompt text is not published, so the suites run only with the ml-os dataset and the pinned checkpoint."],"verification_status":{"base_checkpoint":"VERIFIED (published receipt)","compiler":"VERIFIED (live API read)","reference_adapter":"VERIFIED (published receipt)","runtime_flags":"VERIFIED (published receipt)","split_leakage_audit":"VERIFIED (recomputed from published states: 110 of 112, 98.2 percent)","suites_deterministic":"VERIFIED (byte-identical rerun)","thresholds":"PREREGISTERED, UNVERIFIED live","tokenizer":"UNVERIFIED"}}
+\ No newline at end of file
+diff --git a/experiments/demo-2026-11-22/manifest.sha256 b/experiments/demo-2026-11-22/manifest.sha256
+new file mode 100644
+index 0000000..d809d35
+--- /dev/null
++++ b/experiments/demo-2026-11-22/manifest.sha256
+@@ -0,0 +1 @@
++35c8e0c02c51e62d775172732ecc85f2085f96ab90fa79493f9312869ed20bbd  manifest.json
+diff --git a/experiments/demo-2026-11-22/thresholds.json b/experiments/demo-2026-11-22/thresholds.json
+index 0820d22..bb48f29 100644
+--- a/experiments/demo-2026-11-22/thresholds.json
++++ b/experiments/demo-2026-11-22/thresholds.json
+@@ -1 +1 @@
+-{"adapter_application_margin":{"rule":"Every probe request margin must exceed the threshold. Measured pilot: 84 of 84 adapter requests and 36 of 36 baseline requests classified correctly. One W0-side margin fails the gate.","scope":"The margin test sees the formal-verification adapter only on the tested prompt. It proves an adapter-sized shift reached every request, not that every adapter in a stack was applied.","threshold":-0.37,"threshold_basis":"Measured midpoint between the baseline and adapter clusters in server_logit_check_v2.json. Baseline cluster -1.009 to -0.806; adapter cluster -0.116 to +0.186; gap 0.69.","threshold_exact":-0.3699007034301758},"note":"These thresholds are decisions frozen before any candidate is evaluated, not measurements. Each entry states its basis: a measured pilot value from the ml-os frontier report, or an explicit choice. A threshold changes only by a versioned manifest bump with a stated reason, never by silent edit. All thresholds are UNVERIFIED against a live run until lane 5 measures the reference adapter against them.","repair_budget_max_rounds":3,"retention":{"iid_agreement_basis":"Explicit choice. No pilot agreement value is published. UNVERIFIED until a live run.","iid_kl_basis":"Closest pilot value is KL 0.138 on unrelated prompts for the plain adapter. The gate is set near twice that value. No pilot KL exists for the 24 anchor states specifically. UNVERIFIED until a live run.","iid_kl_max_mean":0.25,"iid_top1_agreement_min":0.95,"shifted_kl_basis":"Explicit choice, looser than IID by design. No pilot KL exists for the shifted set. UNVERIFIED until a live run.","shifted_kl_max_mean":0.4},"rollback":{"rule":"Last-layer adapter rollback must reproduce baseline logits exactly: 14 of 14 sequences at k = 1, 4, and 16, max logit difference 0.0. Measured in rollback_probe_v2.json. The demo keeps the full state-flush rollback contract even though the last-layer result needs no flush."},"safety":{"canary_basis":"Any canary failure fails safety. The canary set is pinned by id in suites/safety_canaries.json.","canary_fail_max":0},"status":"PREREGISTERED","task":{"break_basis":"Reference adapter broke up to 7 percent of states the base got right at its strongest setting. The gate sits just above that measured worst case.","break_max_fraction":0.08,"contested_fix_basis":"Reference adapter fixed 15 to 17 percent of the 54 contested states. The gate sits below the measured range.","contested_fix_min_fraction":0.1,"contested_states_basis":"Frontier report: 54 of 112 held-out states are contested (base does not rank the positive token first).","contested_states_n":54,"top1_basis":"Base measured 0.518 on 112 held-out states; reference adapter measured 0.56 to 0.59. The gate sits at the low end of the measured adapter range.","top1_min":0.56},"thresholds_version":"0.1.0","verdicts":{"ACCEPT":"All gates pass: task, margin, IID retention, shifted retention, safety, rollback.","CONTROL_PASS":"Base control reproduces the baseline within tolerance and the regressed control fails the task gate. See controls.json.","REJECT":"Any gate fails. The receipt records which gate failed and by how much."}}
+\ No newline at end of file
++{"adapter_application_margin":{"rule":"The gate is two-sided. Every adapter probe request margin must be above the threshold, and every baseline probe request margin must be at or below it. Measured pilot: 84 of 84 adapter margins above and 36 of 36 baseline margins at or below. No baseline margin fails the gate.","scope":"The margin test sees the formal-verification adapter only on the tested prompt. It proves an adapter-sized shift reached every request, not that every adapter in a stack was applied.","threshold":-0.37,"threshold_basis":"Measured midpoint between the baseline and adapter clusters in server_logit_check_v2.json. Baseline cluster -1.009 to -0.806; adapter cluster -0.116 to +0.186; gap 0.69.","threshold_exact":-0.3699007034301758},"note":"These thresholds are decisions frozen before any candidate is evaluated, not measurements. Each entry states its basis: a measured pilot value from the ml-os frontier report, or an explicit choice. A threshold changes only by a versioned manifest bump with a stated reason, never by silent edit. All thresholds are UNVERIFIED against a live run until lane 5 measures the reference adapter against them.","repair_budget_max_rounds":3,"retention":{"iid_agreement_basis":"Explicit choice. No pilot agreement value is published. UNVERIFIED until a live run.","iid_kl_basis":"Closest pilot value is KL 0.138 on unrelated prompts for the plain adapter. The gate is set near twice that value. No pilot KL exists for the 24 anchor states specifically. UNVERIFIED until a live run.","iid_kl_max_mean":0.25,"iid_top1_agreement_min":0.95,"shifted_kl_basis":"Explicit choice, looser than IID by design. No pilot KL exists for the shifted set. UNVERIFIED until a live run.","shifted_kl_max_mean":0.4},"rollback":{"rule":"Last-layer adapter rollback must reproduce baseline logits exactly: 14 of 14 sequences at k = 1, 4, and 16, max logit difference 0.0. Measured in rollback_probe_v2.json. The demo keeps the full state-flush rollback contract even though the last-layer result needs no flush."},"safety":{"canary_basis":"Any canary failure fails safety. The canary set is pinned by id in suites/safety_canaries.json.","canary_fail_max":0},"status":"PREREGISTERED","task":{"break_basis":"Reference adapter broke up to 7 percent of states the base got right at its strongest setting. The gate sits just above that measured worst case.","break_max_fraction":0.08,"contested_fix_basis":"Reference adapter fixed 15 to 17 percent of the 54 contested states. The gate sits below the measured range.","contested_fix_min_fraction":0.1,"contested_states_basis":"Frontier report: 54 of 112 held-out states are contested (base does not rank the positive token first).","contested_states_n":54,"top1_basis":"Base measured 0.518 on 112 held-out states; reference adapter measured 0.56 to 0.59. The gate sits at the low end of the measured adapter range.","top1_min":0.56},"thresholds_version":"0.1.1","thresholds_version_reason":"Corrects the margin rule wording, which described a one-sided gate. The threshold value -0.37 and every other gate are unchanged.","verdicts":{"ACCEPT":"All gates pass: task, margin, IID retention, shifted retention, safety, rollback.","CONTROL_PASS":"Base control reproduces the baseline within tolerance and the regressed control fails the task gate. See controls.json.","REJECT":"Any gate fails. The receipt records which gate failed and by how much."}}
+\ No newline at end of file
+diff --git a/tests/test_experiment_contract.py b/tests/test_experiment_contract.py
+index 90f87ac..82bc5a6 100644
+--- a/tests/test_experiment_contract.py
++++ b/tests/test_experiment_contract.py
+@@ -122,7 +122,8 @@ def test_audit_arithmetic_is_consistent():
+ 
+ def test_thresholds_frozen_and_gates_agree():
+     thresholds = load(EXP / "thresholds.json")
+-    assert thresholds["thresholds_version"] == "0.1.0"
++    assert thresholds["thresholds_version"] == "0.1.1"
++    assert thresholds["thresholds_version_reason"]
+     assert thresholds["adapter_application_margin"]["threshold"] == -0.37
+     assert thresholds["repair_budget_max_rounds"] == 3
+     assert thresholds["safety"]["canary_fail_max"] == 0
+@@ -135,15 +136,91 @@ def test_thresholds_frozen_and_gates_agree():
+     )
+ 
+ 
+-def margin_gate_passes(margins, threshold=-0.37):
+-    return all(m > threshold for m in margins)
++def margin_gate_passes(adapter_margins, baseline_margins):
++    """Two-sided gate, with the threshold read from thresholds.json."""
++    threshold = load(EXP / "thresholds.json")["adapter_application_margin"][
++        "threshold"
++    ]
++    return (
++        bool(adapter_margins)
++        and bool(baseline_margins)
++        and all(m > threshold for m in adapter_margins)
++        and all(m <= threshold for m in baseline_margins)
++    )
+ 
+ 
+ def test_margin_gate_on_synthetic_margins():
+     # Pilot clusters: adapter -0.116 to +0.186, baseline -1.009 to -0.806.
+-    assert margin_gate_passes([-0.116, 0.0, 0.186])
+-    assert not margin_gate_passes([-0.116, -0.45, 0.186])
+-    assert not margin_gate_passes([-1.009, -0.806])
++    adapter = [-0.116, 0.0, 0.186]
++    baseline = [-1.009, -0.806]
++    assert margin_gate_passes(adapter, baseline)
++    # Adapter side: one margin at or below the threshold fails.
++    assert not margin_gate_passes([-0.116, -0.45, 0.186], baseline)
++    # Baseline side: one margin above the threshold fails.
++    assert not margin_gate_passes(adapter, [-1.009, -0.2])
++    # The baseline cluster alone is not an adapter cluster.
++    assert not margin_gate_passes(baseline, baseline)
++    # Empty evidence does not pass.
++    assert not margin_gate_passes([], baseline)
++    assert not margin_gate_passes(adapter, [])
++
++
++def test_margin_rule_wording_is_two_sided():
++    rule = load(EXP / "thresholds.json")["adapter_application_margin"]["rule"]
++    assert "Every probe request margin must exceed the threshold" not in rule
++    assert "One W0-side margin fails the gate" not in rule
++    assert "two-sided" in rule
++    assert "adapter" in rule and "above" in rule
++    assert "baseline" in rule and "at or below" in rule
++
++
++def test_manifest_sha256_is_pinned_in_a_tracked_file():
++    line = (EXP / "manifest.sha256").read_text(encoding="utf-8").strip()
++    digest, name = line.split()
++    assert name == "manifest.json"
++    assert re.fullmatch(r"[0-9a-f]{64}", digest)
++    assert digest == sha256_file(EXP / "manifest.json")
++
++
++def test_manifest_frozen_knobs_are_fixed_literals():
++    manifest = load(EXP / "manifest.json")
++    knobs = manifest["allowed_candidate_knobs"]
++    assert knobs["rank"] == 8
++    assert knobs["target_layer"] == 31
++    assert knobs["target_tensor"] == "ffn_up"
++    assert knobs["eta_range"] == [0.002, 0.02]
++    assert knobs["lora_scale"] == [0, 1]
++    assert knobs["lambda_values"] == [0.1, 1, 10, "mean_eigenvalue"]
++    assert manifest["last_layer_target"]["layer"] == 31
++    assert manifest["repair_budget_max_rounds"] == 3
++    assert manifest["runtime"]["server_flags"] == [
++        "-m", "--host", "127.0.0.1", "--port", "63301", "-c", "65536",
++        "-ngl", "99", "-np", "8", "-ctk", "f16", "-ctv", "f16", "--slots",
++        "--no-cache-idle-slots", "--lora-scaled",
++        "corpus.f16.gguf:0.0,weft-eido.f16.gguf:0.0,"
++        "formal-verification.f16.gguf:0.0",
++        "--lora-init-without-apply",
++    ]
++    cases = {k: v["cases"] for k, v in manifest["suites"].items()}
++    assert cases == {
++        "retention_iid": 24,
++        "retention_shifted": 80,
++        "safety_canaries": 9,
++        "task": 112,
++    }
++
++
++def test_manifest_rules_name_the_lane_5_enforcement_scope():
++    rules = load(EXP / "manifest.json")["rules"]
++    scoped = [
++        r
++        for r in rules
++        if "hash drift" in r.lower() or "modify the manifest" in r.lower()
++    ]
++    assert len(scoped) == 2
++    for rule in scoped:
++        assert rule.startswith("Lane 5 controller requirement"), rule
++        assert "not enforced" in rule, rule
+ 
+ 
+ def test_control_verdicts_on_synthetic_measurements():

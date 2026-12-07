@@ -1,0 +1,77 @@
+# `Foundation-0/ground0` Registration Blueprint (`S250`, `S256`, `S259`, `S260`, `S261 Arm 1`)
+
+- **Author Role:** `@g0-registrar-prep` (`profiles/probe.md`, CPU-only, 0 GPU/weights, 0 `git push`, 0 `gh pr create`)
+- **Timestamp (UTC):** `2026-12-02T14:02:00Z`
+- **Inherited Context:** `$HOME/Projects/expedition/scratch/GROUND0_AND_REANCHOR_AUDIT.md`
+- **Local Clone:** `$HOME/Projects/expedition/publish/ground0` (`https://github.com/Foundation-0/ground0`, verified `isPrivate=false`)
+- **Baseline Ledger State (`main @ 25a5552`):** `78` entries, `1,203` pure-`Init` Lean `4.36.0` theorems (`S243`=230, `S245`=266, `S247`=292, `S248`=212, `S249`=203), `52` public repos, `11` topics; `python3 -I -B scripts/verify_ground0.py` = `PASS` (`6,956` checks, `0` findings). Open PR `#3` (`claude/sharp-sagan-v5880e @ 93f271c`, `MERGEABLE`, CI green) adds `8` non-Lean `N1` entries (`78 -> 86`, `52 -> 56` repos, `1,203` theorems unchanged) with zero schema or script edits.
+
+---
+
+## 1. Exact `Foundation-0/ground0` Schema, Invariants & URL/SHA Rules
+
+1. **Strict Closed 24-Key Schema (`scripts/verify_ground0.py:29-36, 145`):**
+   Every entry in `<topic>/PROVENANCE.json` and `PROVENANCE_MANIFEST.json` MUST have **exact** key equality `sorted(e) == sorted(ENTRY_FIELDS)`:
+   - Identity & Dates: `slug` (`^[a-z0-9]+(?:-[a-z0-9]+)*$`, globally unique), `title`, `topic_folder` (`01-*`..`11-*`), `original_published_utc` == `author_date_utc`, `committer_date_utc` (strict `%Y-%m-%dT%H:%M:%SZ`).
+   - Originating Pin: `origin_repo` (`owner/repo`, in sorted `public_origin_repos` allowlist and verified `isPrivate==false`), `origin_commit_sha` (`^[0-9a-f]{40}$`), `origin_commit_url` (`https://github.com/<repo>/commit/<sha>`), `merge_status` (`"on-main"` or `"pull-request-head-pending-merge"`), `origin_ref` (`"main"` if `on-main`, `"pull/<n>/head"` if pending), `pull_request_url` (`null` if `on-main`, `https://github.com/<repo>/pull/<n>` if pending).
+   - 4-Layer Preservation (`PRESERVATION_POLICY.md`): `preservation_tag` (`preserve/ground0/<slug>`), `preservation_tag_url` (`https://github.com/<repo>/releases/tag/preserve/ground0/<slug>`), `preservation_label` (`"preservation-critical"` `#B60205`), plus Layer 2 annotated Git tag via Git Data API and Layer 3 `PRESERVATION ANCHOR` commit comment.
+   - Files & Classification: sorted unique relative `key_files` with matching `key_file_permalinks` (`https://github.com/<repo>/blob/<sha>/<file>`), `license` (SPDX or `UNDECLARED`/`NOASSERTION`; theorem packages ship package-local `LICENSE`), `novelty_tier` (**strictly `"N1"` or `"N2"`** — `"N0"` is rejected by `TIERS`), `oracle_type` (`"Lean4"`), `theorem_count` (`null` or positive `int`, never `bool`), `summary`, `verification_summary`, `novelty_scope`.
+2. **Parity, Hygiene & Allowlist Rules (`verify_ground0.py:41-73, 248-345`):**
+   - Canonical JSON formatting (`json.dumps(obj, indent=2, sort_keys=True, ensure_ascii=False) + "\n"`).
+   - Sort orders: `<topic>/PROVENANCE.json` by `(original_published_utc, slug)`; `PROVENANCE_MANIFEST.json` by `(topic_folder, original_published_utc, slug)`; `SHA256SUMS` sorted over all tracked files except itself.
+   - Markdown parity: `<topic>/README.md` must contain each entry's `slug`, `origin_commit_sha`, `original_published_utc`, and `preservation_tag`; `INDEX.md` must contain `slug`, `origin_commit_sha`, `original_published_utc`; `README.md` must list all `11` topics and updated counts.
+   - **Zero Internal-ID / Host-Path / Unvetted-Repo Leaks:** Across ALL tracked files in `ground0`, CI rejects `Track S*`, `track-s*`, `\bS2[4-9][0-9]\b`, `\bSTRIKE-[0-9]`, `\bEXP-Q[0-9]`, `\bKG-[0-9]`, `\bSOP-[0-9]`, `\bCS-[0-9]`, `\bAUDIT-[0-9]`, `#45[0-9][0-9]`, `\bLOCK-C[0-9]`, `/home/`, `/Users/`, `/root/`, `~/`, secrets, loopback URLs, and **any** GitHub URL outside `public_origin_repos | {"Foundation-0/ground0"}`.
+   - **CI Gate:** `.github/workflows/verify.yml` runs `verify_ground0.py` across `-I -B`, `-I -O -B`, `-I -B -W error` (requiring byte-identical stdout) and `sha256sum -c SHA256SUMS`.
+3. **Rule on `replaces` / `upgrades` Links:**
+   - Because `ENTRY_FIELDS` forbids extra keys (`entry_field_set`), and `PRESERVATION_POLICY.md` forbids deleting old anchors (*"Do not erase the old"*), **`replaces`/`upgrades` links MUST be recorded in prose (`summary`, `verification_summary`, `novelty_scope`, `<topic>/README.md`) citing exact target slugs and 40-char SHAs** unless a prior `ground0` PR explicitly extends `verify_ground0.py` (`ground0-provenance-manifest/2`) with an optional `upgrades` array field.
+
+---
+
+## 2. Public Repo Check & Track-by-Track Audit Matrix (`S250`, `S256`, `S259`, `S260`, `S261 Arm 1`)
+
+### 2.1 Live Public Repository Presence (`SOP-14` Gap)
+- **`Foundation-0/aletheia-corpus` is `isPrivate: true`** — permanently ineligible for `ground0` (`PRESERVATION_POLICY.md` public-only rule).
+- **`Foundation-0/pi-packing-covering-dichotomy` does not exist** (`NOT_FOUND`; it lives at `packages/pi-packing-covering-dichotomy/` inside `Foundation-0/continuum`).
+- Live scans of `Foundation-0/{continuum,math0,aletheia,formal-claims-audit,incentre-lattices,fractals,proven-commons,spectral-inertia}` (`main` trees, open PRs, branches) and `Moissanite-Labs`/`Proven-Commons`/`aska-physical`/`siliconcordat` confirm **none of the 5 tracks (nor `S244` `LatticeIsotropy`) exist in any public repo yet**. All require **`SOP-14` promotion** before `ground0` registration.
+- **CodeQL Guard (`SOP-14`):** `code-scanning/default-setup` is `configured` on `Foundation-0/continuum` and `Foundation-0/aletheia` (omit duplicate `codeql.yml` on PRs), and `not-configured` on `Foundation-0/math0`.
+
+### 2.2 Per-Track Audit Status, Blockers & Theorem Accounting
+
+| Track / Package | Decls (`4.36.0`, Pure-`Init`) | Audit / Seal Status (`0 P0/0 P1`?) | Promotion Blockers (`SOP-14` & Packaging) | Target Public Repo & Path | Target `ground0` Topic & Slug |
+|---|---:|---|---|---|---|
+| **`S250`** `ContinuumCore` | **`444`** (`213 RatQ + 122 ConstructiveReal + 18 SinEnclosure + 91 ContinuumBridge`) | **NOT SEALED AT `444`:** `AUDIT-S250-R1` (`2026-12-01T08:02Z`) gave `CONDITIONAL_PASS (0C/1H/5M/6L)` on `294` decls (`READY_FOR_PUBLIC_RELEASE: NO`). Post-R1 `SinEnclosure.lean` added `18`+`132` decls (`444` total), **no R2 audit ran** | **BLOCKED (5 items):** (1) `verify_continuum_core.py` still does not import `continuum_core_gate.py` (`M3`) and keeps `audited >= 250` slack (`M4`); (2) `CONTINUUM_CORE_RECEIPT.md` still says `294`; (3) `core/.lake/` on disk fails `audit-check` (`4 undecodable`); (4) scrub `STRIKE-0..6` / `LICENSE` placeholder / unpinned tag in `analytic-bridge/lakefile.toml.spec`; (5) run blinded **R2** audit on `444`-decl tree | `Foundation-0/continuum` -> `packages/continuum-core/` | `02-continuum-foundations-and-constructive-limits` / `continuum-core-constructive-limits` (`444`, `N1`) |
+| **`S256` Arm A** `S256Resistance` | **`31`** (`6` zero-ax, `25` `[propext]`) | **R1 `PASS`** (`vibe`, `2026-12-01T23:14Z`, `0 P0 / 0 P1 / 0 P2`, `DEFECTS: NONE`); `audit-check --lean-audit` `PASS` (`0` findings) | **NEEDS PACKAGING:** missing `lakefile.toml`, `lake-manifest.json` (`packages: []`), `lean-toolchain` (`v4.36.0`), `LICENSE`, `README.md`; scrub `Track S256`/`EXP-Q123` IDs and `set_option linter.unusedSimpArgs false` (recommended); verify Law-4 `N0 -> N1` constructive-formalization sign-off | `Foundation-0/math0` -> `packages/series-parallel-resistance-lean/` (or `Foundation-0/continuum`) | `06-combinatorics-quotient-lp-and-formal-mathematics` / `series-parallel-resistance-lean` (`31`, `N1`) |
+| **`S259` Arm A** `WallBreakerA` | **`228`** (`146` zero-ax) | **SEALED (`4/4` R2 `PASS`)** (`muse`, `2026-12-02T05:57Z`, `0 P0 / 0 P1 / 0 P2`) | **READY (hygiene only):** add `LICENSE` + `README.md`; scrub `Track S259`/`EXP-Q127`/`S259` IDs in `arm_a_verify.py`/`STAGE1_*`; Law-4 `N0 -> N1` constructive-formalization sign-off | `Foundation-0/continuum` -> `packages/wall-breaker-adelic/` | `02-continuum-foundations-and-constructive-limits` / `wall-breaker-adelic-dtn` (`228`, `N1`) |
+| **`S259` Arm C** `TrigCReal` (v1) | **`416`** (`28` zero-ax) | **SEALED (`4/4` R2 `PASS`)** (`qwen4-max`, `2026-12-02T05:57Z`, `0 P0 / 0 P1 / 0 P2`) | **OVERLAP WITH `S260` Arm 1:** `415/416` decls are identical in `S260` Arm 1 (`RatQ.lean` byte-identical; `CReal.le` refactored to `structure le`); add `LICENSE` + `README.md`, scrub `Track S259`/`EXP-Q127`/`S250`/`track-s2*` IDs | `Foundation-0/continuum` -> `packages/trig-creal/` (at commit `C_S259`, before `S260` upgrade) | `02-continuum-foundations-and-constructive-limits` / `trig-creal-pisot-period-v1` (**`theorem_count: null`** if v2 carries `702`, or `416` if v2 carries `+286` delta) |
+| **`S260` Arm 1** `TrigCReal` (v2) | **`702`** (`52` `[]`, `5` `propext`, `1` `Quot`, `644` both; **`+286` net vs v1**) | **SEALED (`3/3` R1 `PASS`)** (`qwen4-max`, `2026-12-02T13:30Z`, `0 P0 / 0 P1 / 9 P2`) | **HYGIENE + DEDUP:** add `LICENSE` + `README.md`; scrub `Track S260`/`EXP-Q128`/`KG_1_*`/`S244`/`S250`/`S259`/`S260` IDs; ensure zero double-counting vs `S259` Arm C (`702` total = `415` retained + `1` `leRaw` + `287` new) | `Foundation-0/continuum` -> `packages/trig-creal/` (upgrading v1 at commit `C_S260`) | `02-continuum-foundations-and-constructive-limits` / `trig-creal-niven-engine` (`702` if v1 is `null`, or `286` net if v1 is `416`; `N1`) |
+| **`S260` Arm 2** `S243S244Upgrade` | **`190`** (`1` `propext`, `189` both) | **SEALED (`3/3` R1 `PASS`)** (`muse`, `2026-12-02T13:30Z`, `0 P0 / 0 P1 / 6 P2`) | **DEPENDENCY BLOCKER (`S244`):** imports `TrigCReal`, `SchurSteklov` (`S243`, public), **and `LatticeIsotropy` (`S244`, NOT public — `AUDIT-S244-R2` Peer B `CONDITIONAL_PASS 0C/3H/9M/8L`)**! Cannot build in public CI until `S244` (`237` decls) is remediated/promoted to `Foundation-0/continuum/packages/lattice-isotropy-v120/` (and internal IDs/ledger scrubbed) | `Foundation-0/continuum` -> `packages/schur-lattice-creal-upgrade/` (after `packages/lattice-isotropy-v120/`) | `03-steklov-schur-and-spectral-galois-descent` / `schur-lattice-creal-upgrade` (`190`, `N1`; prose upgrades `schur-steklov-galois` @ `d12fcf82` + `S244`) |
+| **`S260` Arm 3** `S249NonADEUpgrade` | **`255`** (`35` `[]`, `15` `propext`, `205` both) | **SEALED (`3/3` R1 `PASS`)** (`vibe`, `2026-12-02T13:30Z`, `0 P0 / 0 P1 / 5 P2`) | **READY (hygiene + sibling CI path):** imports `TrigCReal` + public `PiDichotomy` (`S249` @ `d02c95b9`); add `LICENSE` + `README.md`, scrub `Track S260`/`EXP-Q128`/`KG_3_*`/`S249`/`track-s2*` IDs, wire Lake sibling paths cleanly | `Foundation-0/continuum` -> `packages/coxeter-pi-dichotomy-nonade/` | `01-pi-base-polytopes-and-lattices` / `coxeter-pi-dichotomy-nonade` (`255`, `N1`; prose upgrades `pi-packing-covering-dichotomy` @ `d02c95b9`) |
+| **`S261` Arm 1** `TransverseDAG` | **`191`** (`151` `[]`, `6` `propext`, `34` both) | **ARM 1 R2 `PASS`** (`muse`, `2026-12-02T13:00Z`, `0 P0 / 0 P1 / 2 P2`); full `S261` Arms 2–4 active | **READY (hygiene only):** standalone `packages=[]`, 0 external Lean deps; add `LICENSE` + `README.md`; scrub `Track S261`/`EXP-Q129`/`KG_1_*`/`S259` IDs; decide immediate Arm-1 promotion vs full `S261` companion repo | `Foundation-0/continuum` -> `packages/transverse-dag-theory/` (or standalone `S261` repo) | `05-strassen-tensors-open-systems-and-lumpability` (or `09`) / `transverse-dag-smooth-theory` (`191`, `N1`) |
+
+**Exact Distinct Theorem Accounting (Zero Double-Counting):**
+- Naive sum of the 5 tracks (`444 + 31 + 644 + 1147 + 191`) = `2,457`, which double-counts `415` identical `TrigCReal` declarations (plus `1` refactored `CReal.le` -> `leRaw`/`structure le` predicate = `416` v1 declarations superseded by `702` v2 declarations).
+- **True net distinct declarations:**
+  - **Immediately promotable now (`0 P0 / 0 P1`, no unpromoted deps):** `S256` (`31`) + `S259 Arm A` (`228`) + `TrigCReal` v2 (`702` across `S259 Arm C` + `S260 Arm 1`) + `S260 Arm 3` (`255`) + `S261 Arm 1` (`191`) = **`1,407`** distinct declarations (`1,203 -> 2,610`).
+  - **After `S244` (`237`) remediation/promotion:** `+190` (`S260 Arm 2`) [`+237` if `S244` also indexed = `+427`].
+  - **After `S250` (`444`) R2 closure:** `+444` -> **`2,041`** net distinct across the 5 tracks (**`3,244`** total in `ground0`, or **`3,481`** including `S244`).
+
+---
+
+## 3. Concrete Execution Sequence (Ordered Checklist)
+
+1. **Pre-Flight Decisions (PI / Coordinator):**
+   - Confirm Law-4 `N0 -> N1` constructive-formalization sign-off for `S256`, `S259`, `S260`, `S261 Arm 1` (required by `ground0` `TIERS = ("N1", "N2")`), plus `TrigCReal` v1/v2 `theorem_count` allocation (`v1=null, v2=702` recommended so `ground0` never double-counts).
+   - Coordinate with `ground0` PR `#3` (`claude/sharp-sagan-v5880e`, `8` entries): either merge PR `#3` first or regenerate `PROVENANCE_MANIFEST.json`, `README.md`, `INDEX.md`, `SHA256SUMS` after PR `#3` lands.
+2. **Wave A — Unblocked `SOP-14` Promotions (No Cross-Track Blocker):**
+   - Package & scrub internal IDs (in clean staging copies, never mutating sealed tracks) for:
+     1. `S259 Arm A` (`packages/wall-breaker-adelic/` in `Foundation-0/continuum`) + `S259 Arm C` v1 (`packages/trig-creal/`, if anchored at separate pre-v2 commit)
+     2. `S260 Arm 1` (`packages/trig-creal/` v2 in `Foundation-0/continuum`) + `S260 Arm 3` (`packages/coxeter-pi-dichotomy-nonade/` in `Foundation-0/continuum`, sibling Lake wiring tested in clean CI without duplicate `codeql.yml`)
+     3. `S256 Arm A` (`packages/series-parallel-resistance-lean/` in `Foundation-0/math0`, adding `lakefile.toml`/`lake-manifest.json`/`lean-toolchain`/`LICENSE`/`README.md`)
+     4. `S261 Arm 1` (`packages/transverse-dag-theory/` in `Foundation-0/continuum`, or wait for `S261` Arms 2–4 companion repo)
+   - On each PR: squash-merge to `main` (green CI + `aletheia audit-check --lean-audit`), record merged 40-char SHA + ISO-8601 UTC timestamps, and apply `ground0` Layers 2 & 3 (annotated `preserve/ground0/<slug>` tag, `preservation-critical` label, `PRESERVATION ANCHOR` comment).
+3. **Wave B — Unblock `S260 Arm 2` (`S244` Dependency) & `S250`:**
+   - **Unblock `S260 Arm 2`:** Remediate `S244` (`LatticeIsotropy`, `237` decls) Peer B `3H/9M/8L` findings in a staging copy (preserving imported symbol names OR updating `S244Upgrade.lean` in lockstep + re-verifying), promote `packages/lattice-isotropy-v120/` to `Foundation-0/continuum`, then land `packages/schur-lattice-creal-upgrade/` (`S260 Arm 2`, `190` decls).
+   - **Unblock `S250`:** Wire `verify_continuum_core.py` to `continuum_core_gate.py` (`M3`), set `audited == 444` (`M4`), purge `core/.lake/`, update `CONTINUUM_CORE_RECEIPT.md` (`294 -> 444`), resolve `M1/M2/M5/L1..L6`, run blinded **R2** audit (`0 P0 / 0 P1`), then promote `packages/continuum-core/` to `Foundation-0/continuum`.
+4. **Wave C — `Foundation-0/ground0` Ledger PR:**
+   - Add the new entries (strictly 24 keys, `replaces`/`upgrades` links in prose + topic READMEs citing `schur-steklov-galois @ d12fcf82f43f3469941b46ed742c32fb6355cc4a` and `pi-packing-covering-dichotomy @ d02c95b9885e0f3af26aae043f353433c181da2f`), sort `public_origin_repos` & `entries`, update `README.md`, `INDEX.md`, `<topic>/README.md`, and regenerate `SHA256SUMS`.
+   - Gate locally before PR: `python3 -I -B scripts/verify_ground0.py`, `-I -O -B`, `-I -B -W error` (byte-identical `VERDICT: PASS`, `0` findings) and `sha256sum -c SHA256SUMS`.

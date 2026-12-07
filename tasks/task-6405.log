@@ -1,0 +1,167 @@
+
+> build · deepseek-v4.1-flash
+I'll start by inspecting the repository state and verifying the commit hash and files.
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/aska-fr-dsgo && git log --oneline -3 && git status --porcelain && echo "HEAD=$(git rev-parse HEAD)" && ls -la
+7340a67 fix(verify): close NaN-swallowing max(), Zone-B JSON/cert bypasses, and add 3-mode R5 suite
+86c82b6 Merge pull request #3 from aska-physical/fix/certificate-bound
+cbd092e checker: record a bound and reject from the measurement
+HEAD=7340a678e5221fbe1a0f660dcefafb25343883f8
+total 64
+drwxr-xr-x 1 shahid shahid   112 Nov 23 00:06 .
+drwx------ 1 shahid shahid   138 Nov 23 00:13 ..
+drwxr-xr-x 1 shahid shahid    36 Nov 22 21:08 data
+drwxr-xr-x 1 shahid shahid   202 Nov 23 00:13 .git
+-rw-r--r-- 1 shahid shahid   687 Nov 22 21:46 HANDOFF.md
+-rw-r--r-- 1 shahid shahid 11714 Nov 22 21:08 PROOF.md
+-rw-r--r-- 1 shahid shahid  8786 Nov 22 21:46 README.md
+drwxr-xr-x 1 shahid shahid    32 Nov 22 21:46 results
+drwxr-xr-x 1 shahid shahid    48 Nov 23 00:06 tests
+-rw-r--r-- 1 shahid shahid 35002 Nov 23 00:06 verify.py
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/aska-fr-dsgo && ls -la && find . -name "*.py" -not -path "./.git/*" | head -50
+total 64
+drwxr-xr-x 1 shahid shahid   112 Nov 23 00:06 .
+drwx------ 1 shahid shahid   138 Nov 23 00:13 ..
+drwxr-xr-x 1 shahid shahid    36 Nov 22 21:08 data
+drwxr-xr-x 1 shahid shahid   202 Nov 23 00:13 .git
+-rw-r--r-- 1 shahid shahid   687 Nov 22 21:46 HANDOFF.md
+-rw-r--r-- 1 shahid shahid 11714 Nov 22 21:08 PROOF.md
+-rw-r--r-- 1 shahid shahid  8786 Nov 22 21:46 README.md
+drwxr-xr-x 1 shahid shahid    32 Nov 22 21:46 results
+drwxr-xr-x 1 shahid shahid    48 Nov 23 00:06 tests
+-rw-r--r-- 1 shahid shahid 35002 Nov 23 00:06 verify.py
+./tests/test_verify_nan_zoneb.py
+./verify.py
+> build · deepseek-v4.1-flash
+→ Read verify.py 
+→ Read tests/test_verify_nan_zoneb.py 
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/aska-fr-dsgo && git show --stat HEAD && sha256sum results/certificate.json && git diff HEAD --stat && cat HANDOFF.md
+commit 7340a678e5221fbe1a0f660dcefafb25343883f8
+Author: shahid arifuddin <shahid@askaconsult.com>
+Date:   Mon Nov 23 00:06:10 2026 -0600
+
+    fix(verify): close NaN-swallowing max(), Zone-B JSON/cert bypasses, and add 3-mode R5 suite
+    
+    Follow-up hardening on top of merged PR #3 (86c82b62):
+    - Replaces all 4 builtin max() sites in verify.py with strict_finite_max()
+      and enforces strict_finite() domain guards across build_fn_bars,
+      homogenize_periodic_truss, hashin_shtrikman_upper_bounds,
+      shear_within_bound, run_cfrp_benchmark_checks, and sanitize().
+    - Replaces all 3 unguarded json.loads calls and parsed-dict certificate
+      equality with fail-closed non-blocking regular-file I/O
+      (O_NOFOLLOW|O_NONBLOCK, raw unnormalized symlink-component & PWD checks,
+      duplicate-key/NaN/1e999/surrogate/depth/size-cap enforcement) and
+      symmetric sanitize() canonical-byte hmac.compare_digest verification.
+    - Adds zero-bare-assert 3-mode (-I -B, -I -O -B, -I -B -W error) R5
+      regression suite in tests/test_verify_nan_zoneb.py locking planted shear
+      stiffness (C_eq[3,3]=1.0) rejection under -O, NaN injection, and full
+      Zone-B closure while preserving committed results/certificate.json
+      byte-for-byte.
+    
+    Signed-off-by: shahid arifuddin <shahid@askaconsult.com>
+
+ tests/test_verify_nan_zoneb.py | 497 +++++++++++++++++++++++++++++++++++++++++
+ verify.py                      | 336 ++++++++++++++++++++++++----
+ 2 files changed, 785 insertions(+), 48 deletions(-)
+0c76a97aa423c852c48dceb29811caa59db2c2d33ae727bd4c95aad9a1ebda7a  results/certificate.json
+# Handoff
+
+2026-11-20. A clean `python3 verify.py` exited 1. The closed forms passed. The certificate stored raw residuals near 1e-16, and a second evaluation produced different digits below 1e-15.
+
+The rejection rows were the literal `rejected: true`, guarded by `assert`. Under `python3 -O`, a planted shear stiffness of 1 still returned `rejected: true`.
+
+Checks now raise through `require`, which `python3 -O` does not remove. The certificate records whether the numerical discrepancy is under 1e-9. The run still rejects a discrepancy of 1e-11 or more. Do not put the raw residual back into the certificate.
+
+The certificate still names the repository Foundation-0/fibral-rigidity.
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/aska-fr-dsgo && python3 -V && which python3 uv && python3 -c "import numpy,sys; print('numpy',numpy.__version__)"; python3 -c "import sympy; print('sympy',sympy.__version__)" 2>&1 | tail -2; echo "---"; python3 -c "import importlib.util;print('sympy spec', importlib.util.find_spec('sympy'))"
+Python 3.14.8
+/usr/bin/python3
+[REDACTED_SECRET:unix_home_path]/.local/share/mise/installs/uv/latest/.mise-bins/uv
+numpy 2.5.4
+    ^^^^^^^^^^^^
+ModuleNotFoundError: No module named 'sympy'
+---
+sympy spec None
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/aska-fr-dsgo && python3 - <<'EOF'
+import ast, pathlib
+for p in sorted(pathlib.Path('.').rglob('*.py')):
+    if '.git' in p.parts: continue
+    t = ast.parse(p.read_text(encoding='utf-8'))
+    a = [(n.lineno, ast.unparse(n.test)[:80]) for n in ast.walk(t) if isinstance(n, ast.Assert)]
+    print(p, 'asserts=', len(a), a)
+EOF
+tests/test_verify_nan_zoneb.py asserts= 0 []
+verify.py asserts= 0 []
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/aska-fr-dsgo && python3 -m unittest -v tests.test_verify_nan_zoneb 2>&1 | tail -40
+test_01_ast_zero_s21c_exposure_and_zero_bare_asserts (tests.test_verify_nan_zoneb.TestFibralRigidityNanZoneB.test_01_ast_zero_s21c_exposure_and_zero_bare_asserts) ... ok
+test_02_strict_finite_nan_swallowing_and_public_api_guards (tests.test_verify_nan_zoneb.TestFibralRigidityNanZoneB.test_02_strict_finite_nan_swallowing_and_public_api_guards) ... ok
+test_03_zone_b_io_json_symlinks_fifo_cfrp_and_main_parity (tests.test_verify_nan_zoneb.TestFibralRigidityNanZoneB.test_03_zone_b_io_json_symlinks_fifo_cfrp_and_main_parity) ... ok
+test_04_isolated_3mode_subprocess_planted_shear_under_O (tests.test_verify_nan_zoneb.TestFibralRigidityNanZoneB.test_04_isolated_3mode_subprocess_planted_shear_under_O)
+Subprocess regression across -I -B, -I -O -B, and -I -B -W error (locks PR #3 review item 2). ... ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 24.938s
+
+OK
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/aska-fr-dsgo && python3 -I -O -B tests/test_verify_nan_zoneb.py -v 2>&1 | tail -15
+test_01_ast_zero_s21c_exposure_and_zero_bare_asserts (__main__.TestFibralRigidityNanZoneB.test_01_ast_zero_s21c_exposure_and_zero_bare_asserts) ... ok
+test_02_strict_finite_nan_swallowing_and_public_api_guards (__main__.TestFibralRigidityNanZoneB.test_02_strict_finite_nan_swallowing_and_public_api_guards) ... ok
+test_03_zone_b_io_json_symlinks_fifo_cfrp_and_main_parity (__main__.TestFibralRigidityNanZoneB.test_03_zone_b_io_json_symlinks_fifo_cfrp_and_main_parity) ... ok
+test_04_isolated_3mode_subprocess_planted_shear_under_O (__main__.TestFibralRigidityNanZoneB.test_04_isolated_3mode_subprocess_planted_shear_under_O)
+Subprocess regression across -I -B, -I -O -B, and -I -B -W error (locks PR #3 review item 2). ... ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 29.397s
+
+OK
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/aska-fr-dsgo && python3 -I -B tests/test_verify_nan_zoneb.py -v 2>&1 | tail -15
+test_01_ast_zero_s21c_exposure_and_zero_bare_asserts (__main__.TestFibralRigidityNanZoneB.test_01_ast_zero_s21c_exposure_and_zero_bare_asserts) ... ok
+test_02_strict_finite_nan_swallowing_and_public_api_guards (__main__.TestFibralRigidityNanZoneB.test_02_strict_finite_nan_swallowing_and_public_api_guards) ... ok
+test_03_zone_b_io_json_symlinks_fifo_cfrp_and_main_parity (__main__.TestFibralRigidityNanZoneB.test_03_zone_b_io_json_symlinks_fifo_cfrp_and_main_parity) ... ok
+test_04_isolated_3mode_subprocess_planted_shear_under_O (__main__.TestFibralRigidityNanZoneB.test_04_isolated_3mode_subprocess_planted_shear_under_O)
+Subprocess regression across -I -B, -I -O -B, and -I -B -W error (locks PR #3 review item 2). ... ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 35.263s
+
+OK
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/aska-fr-dsgo && python3 -I -B -W error tests/test_verify_nan_zoneb.py -v 2>&1 | tail -15
+test_01_ast_zero_s21c_exposure_and_zero_bare_asserts (__main__.TestFibralRigidityNanZoneB.test_01_ast_zero_s21c_exposure_and_zero_bare_asserts) ... ok
+test_02_strict_finite_nan_swallowing_and_public_api_guards (__main__.TestFibralRigidityNanZoneB.test_02_strict_finite_nan_swallowing_and_public_api_guards) ... ok
+test_03_zone_b_io_json_symlinks_fifo_cfrp_and_main_parity (__main__.TestFibralRigidityNanZoneB.test_03_zone_b_io_json_symlinks_fifo_cfrp_and_main_parity) ... ok
+test_04_isolated_3mode_subprocess_planted_shear_under_O (__main__.TestFibralRigidityNanZoneB.test_04_isolated_3mode_subprocess_planted_shear_under_O)
+Subprocess regression across -I -B, -I -O -B, and -I -B -W error (locks PR #3 review item 2). ... ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 37.446s
+
+OK
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/aska-fr-dsgo && timeout 240 uv run --quiet --with numpy --with sympy python -I -B verify.py; echo "RC=$?"
+[PASS] Symbolic (n=2..7), Numerical (60 cases, discrepancy within 1e-9), CFRP (5 grades), Controls (7/7): OK
+RC=0
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/aska-fr-dsgo && timeout 240 uv run --quiet --with numpy --with sympy python -I -B -W error verify.py; echo "RC=$?"
+[PASS] Symbolic (n=2..7), Numerical (60 cases, discrepancy within 1e-9), CFRP (5 grades), Controls (7/7): OK
+RC=0
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/aska-fr-dsgo && timeout 240 uv run --quiet --with numpy --with sympy python -I -O -B verify.py; echo "RC=$?"
+[PASS] Symbolic (n=2..7), Numerical (60 cases, discrepancy within 1e-9), CFRP (5 grades), Controls (7/7): OK
+RC=0
+> build · deepseek-v4.1-flash
+$ python3 - <<'EOF'
+for expr in ["1e308**3", "1e308*1e308", "1e308+1e308", "float(10**400)"]:
+    try:
+        print(expr, "->", eval(expr))
+    except Exception as e:
+        print(expr, "->", type(e).__name__, e)
+EOF
+1e308**3 -> OverflowError (34, 'Numerical result out of range')
+1e308*1e308 -> inf
+1e308+1e308 -> inf
+float(10**400) -> OverflowError int too large to convert to float
+> build · deepseek-v4.1-flash
+← Write /tmp/zb_probe.py
+Wrote file successfully: /tmp/zb_probe.py
+> build · deepseek-v4.1-flash

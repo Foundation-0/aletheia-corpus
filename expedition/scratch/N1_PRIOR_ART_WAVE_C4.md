@@ -1,0 +1,85 @@
+# Wave C4 Full-Text Mechanism-First Prior-Art & Law-4 `N0 -> N1` Promotion Receipt (`NimbusSheaf`)
+
+- **Author Role:** `@ship-wave-c4` (`profiles/shipper.md`, strictly CPU-only, 0 GPU/weights)
+- **Timestamp (UTC):** `2026-12-02T23:54:00Z`
+- **Authorization:** Wave C4 promotion of the sealed, independently audited pure-`Init` Lean `4.36.0` formalization **`NimbusSheaf`** (`packages/nimbus-sheaf-lean/` in `Foundation-0/continuum#39`, **`435`** live-audited public declarations; **`300`** theorems):
+  - Blinded external `vibe / mistral-large-4-0` R2 audit (`verification/reports/AUDIT_S264_NIMBUS_SHEAF_R2.md`): **`PASS` (`0 P0 | 0 P1 | 0 P2` — zero defects; `7/7` R1 findings verified closed)**.
+  - `435/435` 1-to-1 `VerifyAxioms.lean` public declarations audited (`61` zero-axiom, `6` `[propext]`, `2` `[Quot.sound]`, `366` `[propext, Quot.sound]`; `742/742` full-environment `Lean.collectAxioms` constants, `0` unaudited, `0` forbidden, `0` `Classical.choice`, `0` `sorryAx`, `0` `Lean.ofReduceBool`/`Lean.trustCompiler`, `0` Mathlib, `packages = []`), `18/18` live kernel-pinned milestone signatures, `4/4` R5 scientific controls + `27/27` adversarial tamper controls (`31/31`) PASS, `3x -I` bit-identical parity.
+  - Sealed track source (`track-s264-nimbus-sheaf-lean/`) and parent anchors kept strictly immutable (`0` edits); standalone public export preserves `12/12` core source/verifier/license/README files 100% byte-identical and regenerates standalone `STAGE1_VERDICT.json` and `STAGE1_REPORT.md` via `--standalone --generate` (`0` internal IDs/leaks).
+- **Governance Standard:** Law 4 (Honest Novelty & Mechanism-First Prior Art) and Law 5 (Anti-Smuggling / Exact Scope Boundaries) per `Foundation-0/aletheia/spec/LAWS_AND_GATES.md`. Evaluated strictly at **`N1`** (*concrete local advance: zero-dependency pure-`Init` Lean `4.36.0` formalization paired with exact-rational `Fraction`/`int` oracles, live kernel milestone type-pinning, and a 31-control scientific + adversarial tamper suite*) with **zero `N2` claims**, **zero analytic RH claims**, clean-room Apache-2.0 derivation (zero copied non-commercial PDF content), and explicit credit to all classical and modern prior art.
+
+---
+
+## Executive Summary (`435` Pure-`Init` Lean `4.36.0` Declarations; `0` `Classical.choice`, `0` `sorryAx`)
+
+| Package / Module | Live Audited Decls (Theorems) | Axiom Profile Observed | Role & Scope |
+|---|---:|---|---|
+| `NimbusSheaf.lean` | **0** (0) | — | Root module importing all 4 `NimbusSheaf.*` submodules |
+| `NimbusSheaf/RatQ.lean` | **271** (187) | `<= [propext, Quot.sound]` | Constructive ordered rational field `RatQ := Quot PreRat.eqv` with decidable equality and order, Bernoulli inequality, Archimedean property, finite sums/products (`finSum`, `finProd`, `listSum`), and finite-dimensional rational vector, matrix, commutator, Frobenius norm, and Kronecker product algebra |
+| `NimbusSheaf/NimbusVietaCollapse.lean` | **63** (44) | `<= [propext, Quot.sound]` | Duplicate-free binomial multi-index enumeration (`chooseMasks`), face-centroid peak normalization (`normalizedFaceBezier_peak_one`), Exact Vieta Collapse Theorem (`vieta_collapse_general`, `vieta_collapse_r1..3`: normalized degree-$r$ face Bézier simplex sums with shared control point $P_r$ collapse identically to $r^r e_r(w) P_r$), Vieta generating polynomial $\prod_i (1 + t w_i) = \sum_r e_r(w) t^r$, Newton $O(N)$ power-sum identities ($r \in \{1,2,3\}$), rank-$\le 3$ subspace equivalence (`bezierManifold3_eq_vieta`), exact vertex interpolation ($e_r(\mathbf{e}_k) = 0$ for $r \ge 2$), and curved-simplex strict non-affineness witnesses (`curved_simplex_not_affine`, `curved_simplex_delta2_witness`) |
+| `NimbusSheaf/CellularSheafNormality.lean` | **60** (42) | `<= [propext, Quot.sound]` | Finite cellular sheaf coboundary operators $B$, symmetric sheaf Laplacians $\Delta = B^\top B$ PSD quadratic form, zero commutator $[\Delta^\top, \Delta] = 0$, zero Henrici non-normality defect $\|[\Delta^\top, \Delta]\|_F^2 = 0$, zero skew curl (`cellularSheafLaplacian_psd_and_normal`), directed non-normal obstructions (nilpotent Jordan shear blocks $J(\alpha)$ and 3-node directed chains with $\rho = 0$, positive Henrici defect, and transient norm amplification $1 \to 4 \to 16 \to 0$, proving `nonnormal_not_sheafLaplacian`), rational `SO(2)` Cayley parameterization, circulant shift $C_3$, gauge conjugacy & flatness invariance of $C_3/C_4$ cycle holonomy, and flat vs. non-flat harmonic-section obstruction witnesses |
+| `NimbusSheaf/StepanovWeilToy.lean` | **41** (27) | `<= [propext, Quot.sound]` | Strictly finite-dimensional rational Weil-type quadratic self-pairings $W(\mathbf{1}_A + c\,\mathbf{1}_B)$, exact 2x2 Hodge-index / Cauchy–Schwarz determinant equivalence (`quadPoly_nonneg_iff_det2_nonneg`, `weil_self_pairing_nonneg_iff_det2`, `det2_neg_explicit_violator`), Kronecker tensor-power PSD preservation (`matKronPow_gram_psd`) & exact power-tower determinant identity $(ad)^k - (b^2)^k$ (`gramDet2_matKronPow_exact`), normalized gap monotonicity, constructive Bernoulli power-tower crossing threshold (`power_tower_amplification_threshold`), and indefinite signature $(1, n)$ / $(2, n)$ minor obstruction witnesses |
+| **Total (`NimbusSheaf`)** | **435** (300) | `61 []`, `6 [propext]`, `2 [Quot.sound]`, `366 [propext, Quot.sound]` (`742/742` full-env `Lean.collectAxioms`, `0` forbidden) | **Verdict: `N1` PASS** (`ground0` topic `06-combinatorics-quotient-lp-and-formal-mathematics`, slug `nimbus-sheaf-lean`; lifts `ground0` `90 -> 91` entries and **`5,066 -> 5,501` pure-`Init` Lean `4.36.0` declarations**) |
+
+---
+
+## 1. Credited Prior Art (`N0` Baseline — Full-Text & Live Literature Audit Verified)
+
+### 1.1 Elementary-Symmetric Vieta Collapse for Shared-Control-Point Bézier Simplices (`NimbusVietaCollapse.lean`)
+- **Classical Geometric Modeling & Algebraic Combinatorics Foundations:**
+  - **de Casteljau, P. (1959).** Triangular barycentric Bernstein–Bézier evaluation.
+  - **Farin, G. (1986).** *Triangular Bernstein–Bézier patches.* Computer Aided Geometric Design 3(2), 83–127 (systematization of barycentric Bernstein–Bézier simplex patches).
+  - **DeRose, T. D. (1988).** *Composing Bézier simplexes.* ACM Transactions on Graphics 7(3), 198–221 (multivariate Bézier simplices and blossoming/polarization).
+  - **Classical Symmetric Function Algebra:** Vieta's generating polynomial $\prod_{i=1}^n (1 + t w_i) = \sum_{r=0}^n e_r(w) t^r$ and Newton–Girard power-sum identities expressing $e_1, e_2, e_3$ in $O(N)$ arithmetic from power sums $p_1, p_2, p_3$.
+- **Lean 4 / Mathlib4 Live Search Verified (2026-12-02):**
+  - Core Mathlib4 provides multivariate elementary symmetric polynomials (`Mathlib.RingTheory.MvPolynomial.Symmetric`, `esymm`), the Fundamental Theorem of Symmetric Polynomials, Newton's identities (`Mathlib.RingTheory.MvPolynomial.Symmetric.NewtonIdentities`), and Euclidean simplices (`Mathlib.Geometry.Euclidean.Simplex`) built on Mathlib's classical ring/module hierarchy. Core Mathlib does **not** standardize Bernstein–Bézier simplex patches or shared-control-point Vieta collapse.
+  - **Gap Confirmed:** No prior **zero-Mathlib pure-`Init` Lean 4.36.0** library formalizes exact duplicate-free binary multi-index enumeration (`chooseMasks`), face-centroid peak normalization, the general Exact Vieta Collapse identity $\sum_{|\alpha|=r} \hat{B}_\alpha(w) P_r = r^r e_r(w) P_r$ (and explicit $r=1,2,3$), Vieta generating and Newton $O(N)$ identities, rank-$\le 3$ Bézier-manifold subspace equivalence, exact vertex interpolation, and curved-simplex strict non-affineness witnesses over constructive `RatQ` with `<= [propext, Quot.sound]`. All definitions and proofs are 100% clean-room under Apache-2.0.
+
+### 1.2 Cellular Sheaf Laplacian Normality vs. Directed Henrici Non-Normality & Discrete Cycle Holonomy (`CellularSheafNormality.lean`)
+- **Applied Algebraic Topology, Sheaf Neural Networks & Non-Normal Matrix Analysis Foundations:**
+  - **Curry, J. (2014).** *Sheaves, Cosheaves and Applications.* PhD Thesis, University of Pennsylvania (`arXiv:1303.3255`) — modern cellular sheaf framework over cell complexes.
+  - **Hansen, J., & Ghrist, R. (2019).** *Toward a Spectral Theory of Cellular Sheaves.* Journal of Applied and Computational Topology 3, 315–358 (`arXiv:1808.01513`) — coboundary operators $B$ and symmetric positive semidefinite cellular sheaf Laplacians $\Delta = B^\top B$.
+  - **Bodnar, C., Di Giovanni, F., Chamberlain, B. P., Liò, P., & Bronstein, M. M. (2022).** *Neural Sheaf Diffusion: A Topological Perspective on Heterophily and Oversmoothing in GNNs.* NeurIPS 2022 (`arXiv:2202.04579`) — orthogonal/connection cellular sheaf diffusion on graphs.
+  - **Henrici, P. (1962).** *Bounds for iterates, inverses, spectral variation and fields of values of non-normal matrices.* Numerische Mathematik 4, 24–40; **Trefethen, L. N., & Embree, M. (2005).** *Spectra and Pseudospectra: The Behavior of Nonnormal Matrices and Operators.* Princeton University Press — non-normal commutator departure, nilpotent Jordan shear blocks, and transient norm amplification despite $\rho = 0$.
+  - **Classical Cayley Transform:** Exact rational parameterization of `SO(2)` rotations $(1-t^2)/(1+t^2), 2t/(1+t^2)$.
+- **Lean 4 / Mathlib4 Live Search Verified (2026-12-02):**
+  - Core Mathlib4 contains general categorical and topological sheaves (`Mathlib.Topology.Sheaves`, `Mathlib.CategoryTheory`), simple graphs (`Mathlib.Combinatorics.SimpleGraph`), and matrix/linear algebra (`Mathlib.Data.Matrix`, `Mathlib.LinearAlgebra`), built with classical real/complex foundations, but does **not** contain a cellular sheaf Laplacian library, Henrici non-normality commutator/transient-amplification obstructions, or discrete $C_3/C_4$ Cayley-`SO(2)` cycle holonomy flatness witnesses.
+  - **Gap Confirmed:** No prior **zero-Mathlib pure-`Init` Lean 4.36.0** library unifies finite cellular sheaf coboundary operators $B$ and symmetric sheaf Laplacians $\Delta = B^\top B$ (PSD, zero commutator, zero Henrici defect, zero skew curl), directed nilpotent Jordan/3-chain non-normal obstructions with transient amplification $1 \to 4 \to 16 \to 0$ (`nonnormal_not_sheafLaplacian`), rational Cayley `SO(2)` orthogonal transport, gauge-conjugacy invariance of $C_3/C_4$ cycle holonomy, and flat vs. non-flat harmonic-section obstructions with `<= [propext, Quot.sound]`.
+
+### 1.3 Finite Hodge–Cauchy Weil Determinant Positivity, Kronecker Power-Tower Amplification & Signature Obstructions (`StepanovWeilToy.lean`)
+- **Classical Arithmetic Geometry & Quadratic-Form Positivity Foundations:**
+  - **Weil, A. (1940/1948).** *Sur les courbes algébriques et les variétés qui s'en déduisent.* Hermann — positivity / Hodge index / Castelnuovo–Severi intersection theory for curves over finite fields.
+  - **Stepanov, S. A. (1969).** *On the number of points of a hyperelliptic curve over a finite prime field.* Izv. Akad. Nauk SSSR Ser. Mat. 33, 1171–1181; **Bombieri, E. (1974).** *Counting points on curves over finite fields (d'après S. A. Stepanov).* Séminaire Bourbaki 430 — elementary polynomial method.
+  - **Connes, A. (1999).** *Trace formula in noncommutative geometry and the zeros of the Riemann zeta function.* Selecta Mathematica 5, 29–106 — Weil positivity criterion on quadratic self-pairings.
+  - Classical Cauchy–Schwarz / 2x2 Gram determinant equivalence, Kronecker tensor-power determinant identities, and Sylvester/indefinite-signature $(1,n)/(2,n)$ quadratic form obstruction algebra.
+- **Lean 4 / Mathlib4 Live Search Verified (2026-12-02):**
+  - Mathlib4-dependent Lean 4 projects formalizing the Weil conjectures (e.g., Freitag–Kiehl étale cohomology pipelines) rely on heavy Mathlib algebraic-geometry and classical real/complex infrastructure (`Classical.choice`). No standalone zero-Mathlib pure-`Init` Lean 4.36.0 package formalizes the finite-dimensional rational Weil-type quadratic self-pairing 2x2 determinant equivalence, Kronecker power-tower determinant identity $(ad)^k - (b^2)^k$ with constructive Bernoulli crossing threshold, and indefinite $(1,n)/(2,n)$ minor obstructions.
+  - **Gap Confirmed:** No prior **zero-Mathlib pure-`Init` Lean 4.36.0** library proves these exact finite-dimensional rational Gram-determinant, Kronecker power-tower amplification, and signature $(1,n)/(2,n)$ obstruction results with `<= [propext, Quot.sound]`.
+
+### 1.4 Sibling `Foundation-0/continuum` Mechanical Deduplication Check
+- Mechanically audited all `435` public declarations of `NimbusSheaf` (`lean/VerifyAxioms.lean`) against all `13` existing and pending `Foundation-0/continuum` pure-`Init` Lean `4.36.0` packages (`continuum-core`, `coxeter-pi-dichotomy-nonade`, `gl-gauge-theory`, `kahler-schur-ptkrein`, `lattice-isotropy-upgrade`, `pi-packing-covering-dichotomy`, `polymer-lean`, `pure-init-physics-pack`, `schur-steklov-galois`, `sm86-workqueue-verifier`, `transverse-dag-theory`, `trig-creal`, `wall-breaker-adelic`).
+- **Result:** **`0` full-name collisions** against every sibling package (`0/13` packages share any qualified declaration name). `NimbusSheaf/RatQ.lean` instantiates a self-contained zero-choice constructive ordered rational field and finite-dimensional vector/matrix/commutator/Kronecker algebra under namespace `NimbusSheaf` (`271` decls) alongside `164` domain declarations across `NimbusVietaCollapse` (`63`), `CellularSheafNormality` (`60`), and `StepanovWeilToy` (`41`); zero external `deps/` mirrors are included or double-counted.
+
+---
+
+## 2. Concrete `N1` Advances & Honest Law-5 Scope Boundaries
+
+### What Is New at `N1`
+- **`NimbusSheaf` (`packages/nimbus-sheaf-lean/` in `Foundation-0/continuum#39`, `435` Pure-`Init` Lean `4.36.0` decls, `300` theorems, `Apache-2.0`):**
+  - Compiles cleanly offline in pure `Init` (`packages = []`, `0` Mathlib, `0` `Classical.choice`, `0` `sorryAx`, `0` `native_decide`/compiler-trust axioms; `61` zero-axiom public decls; `742/742` full-environment `Lean.collectAxioms` audited with `0` unaudited and `0` forbidden constants).
+  - Ships with a standalone zero-dependency exact-`Fraction`/`int` Python verifier (`verify_nimbus_sheaf.py`) featuring isolated `/tmp` Lean `4.36.0` `lake build` + `VerifyAxioms.lean` + full-env `Lean.collectAxioms` + `18` live kernel-pinned milestone type signatures + `3` exact-`Q` domain oracle cross-checks + `4/4` R5 scientific controls + `27/27` adversarial tamper controls (`31/31` total) + `3x -I` byte-identical parity.
+  - Clean-room Apache-2.0 derivation with zero copied non-commercial PDF content and zero internal workspace identifiers in standalone mode.
+
+### Honest Scope Boundaries (Law 5 — Anti-Smuggling)
+- **Strict Finite-Dimensional Rational Algebraic Scope (`StepanovWeilToy.lean`):** Every theorem in `NimbusSheaf.StepanovWeilToy` is a strictly finite-dimensional rational algebraic theorem over `RatQ` (2x2 Gram determinant positivity equivalence, finite Kronecker power-tower determinant identity, constructive Bernoulli threshold, and explicit $(1,n)/(2,n)$ indefinite-signature minor witnesses). This package makes **zero** claim regarding the analytic Riemann Hypothesis, infinite-dimensional adelic automorphic forms, or convergence of infinite period determinants.
+- **Finite-Graph Rational Sheaf Scope (`CellularSheafNormality.lean`):** Covers finite-graph rational cellular sheaves, finite-dimensional coboundary operators and Laplacians, explicit nilpotent Jordan/3-chain non-normal obstructions, and discrete $C_3/C_4$ Cayley-`SO(2)` holonomy; continuous manifold heat-kernel limits and infinite-dimensional Hilbert bundle trivializations lie outside Pure-`Init` `RatQ`.
+- **Combinatorial Polynomial Scope (`NimbusVietaCollapse.lean`):** Covers exact finite-dimensional rational barycentric elementary symmetric polynomials, Vieta generating and Newton $O(N)$ identities, rank-$\le 3$ shared-control-point collapse, and curved-simplex witnesses — not empirical neural training benchmarks.
+- **No `N2` Claim:** Underlying classical and modern results (de Casteljau 1959; Farin 1986; DeRose 1988; Curry 2014; Hansen & Ghrist 2019; Bodnar et al. 2022; Henrici 1962; Trefethen & Embree 2005; Weil 1940/1948; Stepanov 1969; Bombieri 1974; Connes 1999) are credited prior art; novelty is strictly **`N1`**.
+
+---
+
+## 3. Conclusion & Promotion Sign-Off
+
+`NimbusSheaf` (`435` pure-`Init` Lean `4.36.0` public declarations, `300` theorems, `Apache-2.0`, blinded external R2 audit `PASS` with **`0 P0 | 0 P1 | 0 P2`**) satisfies Law 4 (`N1`) and Law 5 (strict finite-dimensional rational scope disclosure, explicit prior-art credit, zero `N2` or analytic RH inflation, clean-room Apache-2.0 provenance, `0/13` sibling collisions). Cleared for public promotion to:
+1. `Foundation-0/continuum` PR `#39` (`packages/nimbus-sheaf-lean/`), and
+2. `Foundation-0/ground0` PR `#10` stacked on `ground0#9` (`nimbus-sheaf-lean` in `06-combinatorics-quotient-lp-and-formal-mathematics` [`+435`], lifting `ground0` from `90 -> 91` entries and **`5,066 -> 5,501` pure-`Init` Lean `4.36.0` declarations**).

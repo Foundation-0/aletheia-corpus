@@ -1,0 +1,2711 @@
+CLEANED alv21-r2-dsgo AND COPIED al29-dsgo
+
+> build · deepseek-v4.1-flash
+I'll start by orienting myself in the repo and examining the actual diff before writing any verification code.
+$ pwd && git log --oneline -5 && git status --porcelain | head -20
+[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/al29-dsgo
+de64643 fix(spec,ratchet): tighten Section 6 post-clause boundary and enforce AST_UNCHANGED_KEEP (#29)
+0fa52c5 Merge pull request #22 from Foundation-0/fix/claim-labels-20261122
+c2bfc62 fix(labels): align AUDIT-002/005/009 novelty labels with outside-check rulings (cave-expedition#4)
+57d1ffb Merge pull request #21 from Foundation-0/fix/issue11-restore-spec-s6-plane2-ratchet
+2f0efc7 fix(spec): strip comments and fences before clause checks; state exact code-enforcement scope
+$ git rev-parse HEAD && git rev-parse origin/main 2>/dev/null; git branch -a | head -20
+de646435d4eb75bc0ab455d40f6dae1aafc69b68
+0fa52c56c5a6ba5f8c45017c4696c9cdf2b2b079
+* fix/issue29-spec-clause-and-ratchet-ast-keep
+  remotes/origin/evidence/track-s31-aletheia-v22-misfolding-audit131r2
+  remotes/origin/pr/28
+  remotes/origin/evidence/track-s34-mdl-rosen-cs20
+  remotes/origin/pr/30
+  main
+  remotes/origin/HEAD -> origin/main
+  remotes/origin/main
+  remotes/origin/fix/claim-labels-20261122
+  remotes/origin/pr22
+  remotes/origin/feature/twin-check
+  remotes/origin/pr/19
+  remotes/origin/fix/issue11-restore-spec-s6-plane2-ratchet
+  remotes/origin/docs/own-terms-first-ruling
+  remotes/origin/fix/al15-remaining-symlink-escapes
+  remotes/origin/feat/aletheia-v1-framework
+  remotes/origin/fix/strict-json-underflow-20261122
+  remotes/origin/fix/audit-symlinks-20261122
+  remotes/origin/fix/license-verbatim-20261122
+  remotes/origin/feat/pages-site
+> build · deepseek-v4.1-flash
+$ git log --format='%H%n%s%n%b%n---' -1 HEAD && echo "=== DCO check ===" && git log --format='%B' -1 HEAD | grep -i "signed-off-by"
+de646435d4eb75bc0ab455d40f6dae1aafc69b68
+fix(spec,ratchet): tighten Section 6 post-clause boundary and enforce AST_UNCHANGED_KEEP (#29)
+Closes both non-blocking follow-ups from Foundation-0/aletheia#29:
+
+1. tests/test_spec_s6_clauses.py & spec/LAWS_AND_GATES.md:
+   - Split Plane-2 enforcement note onto its own list item matching item 5.
+   - Require standalone Section 6 obligation sentences to end their line cleanly
+     (followed only by a new list item, heading, numbered item, blank line, or
+     end of section) and reject waiver/contradiction phrases inside the
+     enclosing clause block.
+   - Add negative regression tests for all three #29 same-line tails plus
+     same-paragraph continuation and bullet-level waiver controls.
+
+2. aletheia/ratchet.py & spec/LAWS_AND_GATES.md:
+   - Enforce Gate-1 AST progression across kept steps in
+     verify_ratchet_ledger_records: reject KEEP records with missing/empty/
+     non-string ast_sha256 (INVALID_AST_DIGEST) or unchanged ast_sha256
+     relative to the previous kept record (AST_UNCHANGED_KEEP), while allowing
+     baseline step-0 KEEP and non-KEEP (DISCARD/REVERT/LATCH_HALT) records in
+     between.
+   - Update spec/LAWS_AND_GATES.md Section 6 item 5 to reflect exact
+     verify_ratchet_ledger_records enforcement scope.
+   - Add unit and CLI --verify-ledger regression tests covering all #29 cases.
+
+Fixes #29
+
+Signed-off-by: shahid arifuddin <shahid@askaconsult.com>
+
+---
+=== DCO check ===
+Signed-off-by: shahid arifuddin <shahid@askaconsult.com>
+$ git diff --stat origin/main...HEAD && echo "---NAME-STATUS---" && git diff --name-status origin/main...HEAD
+aletheia/ratchet.py           |  17 ++-
+ spec/LAWS_AND_GATES.md        |   5 +-
+ tests/test_spec_s6_clauses.py | 236 +++++++++++++++++++++++++++++++++++++++++-
+ 3 files changed, 250 insertions(+), 8 deletions(-)
+---NAME-STATUS---
+M	aletheia/ratchet.py
+M	spec/LAWS_AND_GATES.md
+M	tests/test_spec_s6_clauses.py
+> build · deepseek-v4.1-flash
+$ git diff origin/main...HEAD -- aletheia/ratchet.py spec/LAWS_AND_GATES.md
+diff --git a/aletheia/ratchet.py b/aletheia/ratchet.py
+index 41f7bb8..8133a4f 100644
+--- a/aletheia/ratchet.py
++++ b/aletheia/ratchet.py
+@@ -134,9 +134,10 @@ def build_ratchet_record(
+ 
+ 
+ def verify_ratchet_ledger_records(records: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+-    """Fail-closed SHA-256 hash-chain verifier for float-free `zone-canon-v0` ratchet ledgers."""
++    """Fail-closed SHA-256 hash-chain and Gate-1 AST-progression verifier for float-free `zone-canon-v0` ratchet ledgers."""
+     require_ok(len(records) >= 1, "EMPTY_LEDGER", "ratchet ledger must contain >= 1 record")
+     expected_prev = "sha256:" + ("0" * 64)
++    last_kept_ast: str | None = None
+     for idx, rec in enumerate(records):
+         require_ok(isinstance(rec, Mapping), "INVALID_RECORD", f"record[{idx}] must be object")
+         require_ok(rec.get("schema") == RATCHET_LEDGER_SCHEMA, "INVALID_SCHEMA", f"record[{idx}] bad schema")
+@@ -153,6 +154,20 @@ def verify_ratchet_ledger_records(records: Sequence[Mapping[str, Any]]) -> dict[
+             "RECORD_HASH_MISMATCH",
+             f"record[{idx}] tampered: {stored} != {computed}",
+         )
++        if rec.get("decision") == "KEEP":
++            ast_digest = rec.get("ast_sha256")
++            require_ok(
++                type(ast_digest) is str and bool(ast_digest),
++                "INVALID_AST_DIGEST",
++                f"record[{idx}] KEEP record must have non-empty string ast_sha256",
++            )
++            if last_kept_ast is not None:
++                require_ok(
++                    not hmac.compare_digest(ast_digest.encode("utf-8"), last_kept_ast.encode("utf-8")),
++                    "AST_UNCHANGED_KEEP",
++                    f"record[{idx}] KEEP has unchanged ast_sha256 relative to previous kept record",
++                )
++            last_kept_ast = ast_digest
+         expected_prev = stored
+     return {
+         "valid": True,
+diff --git a/spec/LAWS_AND_GATES.md b/spec/LAWS_AND_GATES.md
+index d9ecc62..6c35ca2 100644
+--- a/spec/LAWS_AND_GATES.md
++++ b/spec/LAWS_AND_GATES.md
+@@ -119,10 +119,11 @@ Automated heuristics for `CS-01`–`CS-12` run in `aletheia diagnose`; `CS-13` a
+    - **Honest Operational-Utility Classification (`AUDIT-084R`):** Under Own-Terms-First Rule 2, `7/8` glyphs are documented transparently as composition shorthands / renamings (`6` shorthands + overloaded `⟠`) operating on constructed exact-$\mathbb{Q}$ objects (`0` file I/O in `calculus.py`), while `1/8` (`⫩`, mutation-tested refusal gate) is a typed execution operator (`N0` mutation-testing origin); all `6` algebraic composition probes (`C1`–`C6`) execute cleanly with zero floats.
+ 4. **Plane-1 MDE Contract (`aletheia mde`, `AUDIT-027`, restored from `v1.3.0` `58207b4`, `aletheia#11`):**
+    - An Aletheia expedition may be packaged unconditionally as a **Plane-1 Model Domain Expansion (MDE)** using deterministic `zone-canon-v0` manifest IDs, dyadic integer zone scales, content-addressed causal `AUDIT-XXX` lineage DAGs enforcing **`author != verifier`** (`SELF_AUDIT_FORBIDDEN`) and Hard Veto #2 contested-head halts (`ADJUDICATION_OMITS_HEADS`), and compact `abios`-compatible `SYM-2P/2.0-rcp` wire packets.
+-   - **Plane-2 Mechanical Obstruction (`plane2_oracle_compilation_forbidden: true`):** Verification oracles MUST NEVER be compiled into neural weights; Plane-2 weight adapters are strictly disposable caches subordinate to Plane-1 deterministic verification. `aletheia/mde.py` refuses a manifest with the flag false (`ORACLE_IN_WEIGHTS_FORBIDDEN`) or a zone with `allow_weight_oracle_compilation` true (`ORACLE_COMPILATION_ENABLED`) when a manifest is checked; there is no `mde` subcommand that checks a manifest an author supplies, so this is a stated obligation on the manifest author, backed by library functions for the author to call.
++   - **Plane-2 Mechanical Obstruction (`plane2_oracle_compilation_forbidden: true`):** Verification oracles MUST NEVER be compiled into neural weights; Plane-2 weight adapters are strictly disposable caches subordinate to Plane-1 deterministic verification.
++   - **Code vs. Workflow Enforcement (`aletheia/mde.py`):** `aletheia/mde.py` refuses a manifest with the flag false (`ORACLE_IN_WEIGHTS_FORBIDDEN`) or a zone with `allow_weight_oracle_compilation` true (`ORACLE_COMPILATION_ENABLED`) when a manifest is checked; there is no `mde` subcommand that checks a manifest an author supplies, so this is a stated obligation on the manifest author, backed by library functions for the author to call.
+ 5. **5-Gate Autonomous Ratchet Contract (`aletheia ratchet`, `AUDIT-026R` + `AUDIT-023`, restored from `v1.3.0` `58207b4`, `aletheia#11`):**
+    - Any automated hill-climbing or autoresearch loop running under Aletheia MUST enforce: (i) immutable Ring-0 evaluation harness lock, (ii) float-free canonical hash-chained receipts, (iii) AST-identity unchanged-baseline null rejection, (iv) Pre-Adaptation Goodhart Latch halt + blind portal re-entry preserving informative failed branches, and (v) a fixed-compute `CS-08` survival cap.
+-   - **Code vs. Workflow Enforcement (`aletheia/ratchet.py`):** Clauses (i), (ii), (iii), the Pre-Adaptation Goodhart Latch halt of (iv), and (v) are stated obligations on the loop author, backed by fail-closed library functions for an enforcing loop to call: `check_ring0_lock` / `RING0_TAMPER`, `build_ratchet_record` & `verify_ratchet_ledger_records` (`aletheia ratchet --verify-ledger` checks only the hash chain: `BROKEN_HASH_CHAIN`, `RECORD_HASH_MISMATCH`), `ast_canonical_digest` (a hash only; an unchanged-baseline null rejection is the loop's job), `exact_pythagorean_latch_check` / `LATCH_HALT`, and `check_fixed_compute_survival` / `EXCEEDED_FIXED_COMPUTE_CAP` & `FORMAT_BREAKING_COT_ESCAPE`. No gate checks that a loop follows them; a `KEEP`/`KEEP` ledger with an unchanged AST hash verifies as `VALID`. Blind portal re-entry preserving informative failed branches in clause (iv) is a normative loop-orchestration discipline (`AUDIT-026R`), paired with the `LATCH_HALT` trigger rather than a standalone function in `aletheia/ratchet.py`.
++   - **Code vs. Workflow Enforcement (`aletheia/ratchet.py`):** Clauses (i), (ii), (iii), the Pre-Adaptation Goodhart Latch halt of (iv), and (v) are stated obligations on the loop author, backed by fail-closed library functions for an enforcing loop to call: `check_ring0_lock` / `RING0_TAMPER`, `build_ratchet_record` & `verify_ratchet_ledger_records` (`aletheia ratchet --verify-ledger` checks the hash chain and Gate-1 AST progression across `KEEP` steps: `BROKEN_HASH_CHAIN`, `RECORD_HASH_MISMATCH`, `INVALID_AST_DIGEST`, `AST_UNCHANGED_KEEP`), `ast_canonical_digest` (canonical AST hash whose unchanged-baseline `KEEP` invariant is enforced on ledgers by `verify_ratchet_ledger_records` via `AST_UNCHANGED_KEEP`), `exact_pythagorean_latch_check` / `LATCH_HALT`, and `check_fixed_compute_survival` / `EXCEEDED_FIXED_COMPUTE_CAP` & `FORMAT_BREAKING_COT_ESCAPE`. No runtime supervisor forces an external loop to call clauses (i), (iv), or (v), whereas any submitted ledger violating hash-chain integrity or keeping an unchanged `ast_sha256` across `KEEP` steps fails closed under `verify_ratchet_ledger_records`. Blind portal re-entry preserving informative failed branches in clause (iv) is a normative loop-orchestration discipline (`AUDIT-026R`), paired with the `LATCH_HALT` trigger rather than a standalone function in `aletheia/ratchet.py`.
+ 6. **Hardened `audit-check` & `mutate` (`aletheia/audit_check.py`, `aletheia/mutator.py`):** Includes Lean 4 raw-string `r#"..."#` safe lexing, R4 `unittest` `-O` skip detection, `from random import` AST tracking, cross-module imported wrapper discovery + `--guards` + `covered_lines`, `shapes.py`/`rule.py` refusal shapes, `selfcheck.py` constant-shift mutation, `NOT_SHOWN` truncation, and `(?!\n)$` schema alignment.
+ 
+ ---
+$ git diff origin/main...HEAD -- tests/test_spec_s6_clauses.py | head -300
+diff --git a/tests/test_spec_s6_clauses.py b/tests/test_spec_s6_clauses.py
+index d782f6e..d3c8f25 100644
+--- a/tests/test_spec_s6_clauses.py
++++ b/tests/test_spec_s6_clauses.py
+@@ -14,9 +14,12 @@ from __future__ import annotations
+ 
+ import copy
+ from fractions import Fraction
++import json
+ from pathlib import Path
+ import re
++import subprocess
+ import sys
++import tempfile
+ import unittest
+ 
+ ROOT = Path(__file__).resolve().parent.parent
+@@ -86,6 +89,28 @@ _RATCHET_SENTENCE = (
+ )
+ 
+ 
++_WAIVER_DENY_RE = re.compile(
++    r"\b(?:unless|optional|waive[sd]?|waiver|no\s+longer|do(?:es)?\s+not\s+apply|"
++    r"exempt|except\s+(?:when|if)|may\s+be\s+(?:bypassed|skipped|ignored)|"
++    r"discretionary|advisory\s+only)\b",
++    re.IGNORECASE,
++)
++
++
++def _enclosing_clause_block(section: str, start: int) -> str:
++    """Return the enclosing numbered Section 6 item (or full section if unnumbered)."""
++    item_starts = [m.start() for m in re.finditer(r"(?m)^\d+\.\s", section)]
++    lo = 0
++    hi = len(section)
++    for pos in item_starts:
++        if pos <= start:
++            lo = pos
++        else:
++            hi = pos
++            break
++    return section[lo:hi]
++
++
+ def _assert_standalone_sentence(section: str, sentence: str) -> None:
+     start = section.find(sentence)
+     _req(start != -1, f"Required sentence missing from visible Section 6 text: {sentence!r}")
+@@ -95,12 +120,29 @@ def _assert_standalone_sentence(section: str, sentence: str) -> None:
+         boundary_ok,
+         f"Required sentence is embedded mid-sentence (hedged or contradicted): {sentence!r}",
+     )
+-    tail = section[start + len(sentence) :].lstrip()
+-    tail_ok = tail == "" or tail[0].isupper() or tail[0] in "-*`#"
++    after = section[start + len(sentence) :]
++    same_line, has_nl, rest = after.partition("\n")
+     _req(
+-        tail_ok,
+-        f"Required sentence has a hedging or contradicting tail after its final full stop: {sentence!r}",
++        same_line.strip() == "",
++        f"Required sentence has trailing same-line text after its final full stop: {same_line!r}",
+     )
++    if has_nl:
++        next_block = rest.lstrip(" \t")
++        next_ok = (
++            next_block == ""
++            or next_block.startswith(("\n", "-", "*", "#"))
++            or re.match(r"^\d+\.\s", next_block) is not None
++        )
++        _req(
++            next_ok,
++            f"Text after required sentence must start a new list item, heading, or blank line: {sentence!r}",
++        )
++    clause_block = _enclosing_clause_block(section, start)
++    waiver = _WAIVER_DENY_RE.search(clause_block)
++    if waiver is not None:
++        raise AssertionError(
++            f"Clause block contains prohibited waiver/contradiction phrase {waiver.group(0)!r}: {sentence!r}"
++        )
+ 
+ 
+ class TestSpecSection6Clauses(unittest.TestCase):
+@@ -117,7 +159,7 @@ class TestSpecSection6Clauses(unittest.TestCase):
+             # Enforcement notes must state what the code actually checks
+             "when a manifest is checked",
+             "for an enforcing loop to call",
+-            "checks only the hash chain",
++            "AST_UNCHANGED_KEEP",
+             # Existing v2.0.0 Section 6 items preserved intact
+             "aletheia/gates_v2.py",
+             "aletheia/safety.py",
+@@ -127,6 +169,37 @@ class TestSpecSection6Clauses(unittest.TestCase):
+         for phrase in required_visible_phrases:
+             _req(phrase in section_6, f"Missing required Section 6 clause in visible spec/LAWS_AND_GATES.md text: {phrase!r}")
+ 
++    def test_spec_clause_boundary_rejects_contradicting_tails_and_waivers(self) -> None:
++        """Regression tests for `Foundation-0/aletheia#29` Gap 1."""
++        section_6 = _visible_section_6()
++
++        # All three exact `@orda-aska` same-line contradicting tails MUST fail closed
++        for sentence, bad_tail in (
++            (_PLANE2_SENTENCE, " Unless the owner waives this."),
++            (_RATCHET_SENTENCE, " All of these are optional."),
++            (_PLANE2_SENTENCE, " This does not apply to adapters."),
++            # Even a neutral same-line sentence without waiver keywords MUST fail closed
++            (_PLANE2_SENTENCE, " Additional prose on the same line."),
++            (_RATCHET_SENTENCE, " Additional prose on the same line."),
++            # Continuation line in the same paragraph (not a list item/heading/blank line) MUST fail closed
++            (_RATCHET_SENTENCE, "\n   Continuing the same paragraph without a bullet."),
++            # Waiver tucked into a separate bullet inside the enclosing clause item MUST fail closed
++            (_PLANE2_SENTENCE, "\n   - Unless the owner waives this."),
++            (_RATCHET_SENTENCE, "\n   - All of these are optional."),
++        ):
++            mutated = section_6.replace(sentence, sentence + bad_tail, 1)
++            _req(mutated != section_6, f"Test setup failed to mutate sentence: {sentence!r}")
++            try:
++                _assert_standalone_sentence(mutated, sentence)
++            except AssertionError:
++                pass
++            else:
++                raise AssertionError(f"Contradicting tail was not rejected: {bad_tail!r}")
++
++        # Positive controls: clean newline followed by blank line, heading, or numbered item still passes
++        for ok_tail in ("\n\nNext paragraph.", "\n### Subheading", "\n6. Next numbered item"):
++            _assert_standalone_sentence(f"4. **Clause:**\n   - {_PLANE2_SENTENCE}{ok_tail}", _PLANE2_SENTENCE)
++
+     def test_mde_code_enforces_plane2_ban_fail_closed(self) -> None:
+         manifest = build_aletheia_mde_manifest()
+         _req(
+@@ -270,6 +343,159 @@ class TestSpecSection6Clauses(unittest.TestCase):
+             f"Format-breaking arm not rejected: {bad_fmt}",
+         )
+ 
++    def test_ratchet_ledger_rejects_unchanged_ast_across_keep_steps(self) -> None:
++        """Regression tests for `Foundation-0/aletheia#29` Gap 2 (`AST_UNCHANGED_KEEP`)."""
++        genesis = "sha256:" + ("0" * 64)
++        d1 = ast_canonical_digest("def f(x):\n    return x + 1\n")
++        d2 = ast_canonical_digest("def f(x):\n    return x + 2\n")
++        d3 = ast_canonical_digest("def f(x):\n    return x + 3\n")
++        kw = dict(wall_ms=10 ** 9, proxy_num=0, proxy_den=1, outside_num=999, outside_den=1)
++
++        # Baseline step=0 KEEP is valid on its own
++        r0 = build_ratchet_record(step=0, prev_hash=genesis, decision="KEEP", note="k0", ast_sha256=d1, **kw)
++        ver0 = verify_ratchet_ledger_records([r0])
++        _req(ver0["valid"] is True and ver0["status"] == "VALID", f"Baseline KEEP rejected: {ver0}")
++
++        # Exact `@orda-aska` repro: r0(KEEP, d1) + same(KEEP, d1) MUST fail with AST_UNCHANGED_KEEP
++        same = build_ratchet_record(step=1, prev_hash=r0["record_hash"], decision="KEEP", note="k2", ast_sha256=d1, **kw)
++        try:
++            verify_ratchet_ledger_records([r0, same])
++        except AletheiaError as exc:
++            _req(exc.code == "AST_UNCHANGED_KEEP", f"Expected AST_UNCHANGED_KEEP, got {exc.code}")
++        else:
++            raise AssertionError("KEEP->KEEP with unchanged ast_sha256 was not rejected")
++
++        # Exact `@orda-aska` positive control: r0(KEEP, d1) + diff(KEEP, d2) MUST pass
++        diff = build_ratchet_record(step=1, prev_hash=r0["record_hash"], decision="KEEP", note="k2", ast_sha256=d2, **kw)
++        ver_diff = verify_ratchet_ledger_records([r0, diff])
++        _req(ver_diff["valid"] is True and ver_diff["status"] == "VALID", f"Valid KEEP->KEEP diff rejected: {ver_diff}")
++
++        # Tracking updates last_kept_ast: KEEP(d1) -> KEEP(d2) -> KEEP(d2) MUST fail with AST_UNCHANGED_KEEP
++        same_after_diff = build_ratchet_record(
++            step=2, prev_hash=diff["record_hash"], decision="KEEP", note="k3", ast_sha256=d2, **kw,
++        )
++        try:
++            verify_ratchet_ledger_records([r0, diff, same_after_diff])
++        except AletheiaError as exc:
++            _req(exc.code == "AST_UNCHANGED_KEEP", f"Expected AST_UNCHANGED_KEEP on step 2, got {exc.code}")
++        else:
++            raise AssertionError("KEEP(d1)->KEEP(d2)->KEEP(d2) was not rejected")
++
++        # KEEP(d1) -> DISCARD(d1) -> KEEP(d1) MUST fail with AST_UNCHANGED_KEEP
++        disc_same = build_ratchet_record(
++            step=1, prev_hash=r0["record_hash"], decision="DISCARD", note="d1", ast_sha256=d1, **kw,
++        )
++        keep_after_disc_same = build_ratchet_record(
++            step=2, prev_hash=disc_same["record_hash"], decision="KEEP", note="k2", ast_sha256=d1, **kw,
++        )
++        try:
++            verify_ratchet_ledger_records([r0, disc_same, keep_after_disc_same])
++        except AletheiaError as exc:
++            _req(exc.code == "AST_UNCHANGED_KEEP", f"Expected AST_UNCHANGED_KEEP across DISCARD, got {exc.code}")
++        else:
++            raise AssertionError("KEEP(d1)->DISCARD(d1)->KEEP(d1) was not rejected")
++
++        # KEEP(d1) -> DISCARD(d2) -> KEEP(d2) MUST pass
++        disc_diff = build_ratchet_record(
++            step=1, prev_hash=r0["record_hash"], decision="DISCARD", note="d2", ast_sha256=d2, **kw,
++        )
++        keep_after_disc_diff = build_ratchet_record(
++            step=2, prev_hash=disc_diff["record_hash"], decision="KEEP", note="k2", ast_sha256=d2, **kw,
++        )
++        ver_dk = verify_ratchet_ledger_records([r0, disc_diff, keep_after_disc_diff])
++        _req(ver_dk["valid"] is True and ver_dk["status"] == "VALID", f"Valid KEEP->DISCARD(diff)->KEEP(diff) rejected: {ver_dk}")
++
++        # Consecutive non-KEEP records with identical ast_sha256 MUST remain valid
++        disc0 = build_ratchet_record(step=0, prev_hash=genesis, decision="DISCARD", note="d0", ast_sha256=d1, **kw)
++        disc1 = build_ratchet_record(step=1, prev_hash=disc0["record_hash"], decision="REVERT", note="rev", ast_sha256=d1, **kw)
++        keep_after_nonkeep = build_ratchet_record(
++            step=2, prev_hash=disc1["record_hash"], decision="KEEP", note="k3", ast_sha256=d3, **kw,
++        )
++        ver_nk = verify_ratchet_ledger_records([disc0, disc1, keep_after_nonkeep])
++        _req(ver_nk["valid"] is True and ver_nk["status"] == "VALID", f"Valid non-KEEP sequence rejected: {ver_nk}")
++
++        # Missing/empty/non-string ast_sha256 on KEEP MUST fail closed with INVALID_AST_DIGEST
++        for bad_ast in ("", 123, None):
++            bad_rec = build_ratchet_record(
++                step=0, prev_hash=genesis, decision="KEEP", note="bad", ast_sha256=bad_ast, **kw,  # type: ignore[arg-type]
++            )
++            try:
++                verify_ratchet_ledger_records([bad_rec])
++            except AletheiaError as exc:
++                _req(exc.code == "INVALID_AST_DIGEST", f"Expected INVALID_AST_DIGEST for {bad_ast!r}, got {exc.code}")
++            else:
++                raise AssertionError(f"KEEP with invalid ast_sha256={bad_ast!r} was not rejected")
++
++        # Non-ASCII ast_sha256 MUST fail closed with AST_UNCHANGED_KEEP (never raw hmac TypeError)
++        non_ascii_d = "\u00e9" * 64
++        na0 = build_ratchet_record(step=0, prev_hash=genesis, decision="KEEP", note="na0", ast_sha256=non_ascii_d, **kw)
++        na1 = build_ratchet_record(
++            step=1, prev_hash=na0["record_hash"], decision="KEEP", note="na1", ast_sha256=non_ascii_d, **kw,
++        )
++        try:
++            verify_ratchet_ledger_records([na0, na1])
++        except AletheiaError as exc:
++            _req(exc.code == "AST_UNCHANGED_KEEP", f"Expected AST_UNCHANGED_KEEP on non-ASCII, got {exc.code}")
++        else:
++            raise AssertionError("Non-ASCII unchanged KEEP was not rejected")
++
++        # Complete verify_ratchet_ledger_records structural & type guards (100% function-wide mutate/BoolOp)
++        for bad_ledger, want_code in (
++            ([], "EMPTY_LEDGER"),
++            (["not_a_mapping"], "INVALID_RECORD"),
++            ([dict(r0, schema="wrong/v0")], "INVALID_SCHEMA"),
++            ([dict(r0, step=1)], "INVALID_STEP_SEQ"),
++            ([dict(r0, step=False)], "INVALID_STEP_SEQ"),
++            ([dict(r0, prev_hash=123)], "BROKEN_HASH_CHAIN"),
++            ([dict(r0, record_hash=123)], "RECORD_HASH_MISMATCH"),
++        ):
++            try:
++                verify_ratchet_ledger_records(bad_ledger)  # type: ignore[arg-type]
++            except AletheiaError as exc:
++                _req(exc.code == want_code, f"Expected {want_code}, got {exc.code}")
++            else:
++                raise AssertionError(f"Expected {want_code} for malformed ledger")
++
++        # End-to-end CLI `--verify-ledger` check: rejects [r0, same] with rc=2 & AST_UNCHANGED_KEEP, accepts [r0, diff]
++        with tempfile.TemporaryDirectory(prefix="aletheia_issue29_") as td:
++            bad_jsonl = Path(td) / "unchanged_keep.jsonl"
++            bad_jsonl.write_text(
++                json.dumps(r0, separators=(",", ":")) + "\n" + json.dumps(same, separators=(",", ":")) + "\n",
++                encoding="utf-8",
++            )
++            good_jsonl = Path(td) / "changed_keep.jsonl"
++            good_jsonl.write_text(
++                json.dumps(r0, separators=(",", ":")) + "\n" + json.dumps(diff, separators=(",", ":")) + "\n",
++                encoding="utf-8",
++            )
++            env_cli = {"PATH": "", "PYTHONPATH": str(ROOT), "PYTHONDONTWRITEBYTECODE": "1"}
++            proc_bad = subprocess.run(
++                [sys.executable, "-B", "-m", "aletheia", "ratchet", "--verify-ledger", str(bad_jsonl), "--json"],
++                capture_output=True,
++                text=True,
++                env=env_cli,
++                check=False,
++            )
++            _req(proc_bad.returncode == 2, f"CLI should reject unchanged KEEP with rc=2, got {proc_bad.returncode}: {proc_bad.stdout}")
++            bad_payload = json.loads(proc_bad.stdout)
++            _req(
++                bad_payload.get("status") == "ERROR" and bad_payload.get("code") == "AST_UNCHANGED_KEEP",
++                f"CLI error payload mismatch: {bad_payload}",
++            )
++            proc_good = subprocess.run(
++                [sys.executable, "-B", "-m", "aletheia", "ratchet", "--verify-ledger", str(good_jsonl), "--json"],
++                capture_output=True,
++                text=True,
++                env=env_cli,
++                check=False,
++            )
++            _req(proc_good.returncode == 0, f"CLI should accept changed KEEP, got {proc_good.returncode}: {proc_good.stdout}")
++            good_payload = json.loads(proc_good.stdout)
++            _req(
++                good_payload.get("valid") is True and good_payload.get("status") == "VALID",
++                f"CLI valid payload mismatch: {good_payload}",
++            )
++
+ 
+ if __name__ == "__main__":
+     unittest.main()
+> build · deepseek-v4.1-flash
+$ sed -n 1,140p tests/test_spec_s6_clauses.py
+"""
+Regression tests for `Foundation-0/aletheia#11`:
+Verify that `spec/LAWS_AND_GATES.md` Section 6 explicitly states both the
+Plane-2 oracle-compilation ban (`plane2_oracle_compilation_forbidden: true`)
+and all five autonomous ratchet clauses as standalone visible sentences:
+text hidden behind comments or fenced code blocks, mid-sentence hedges, and
+post-sentence tails do not satisfy them. The spec's enforcement notes must
+also match what `aletheia/mde.py` and `aletheia/ratchet.py` actually check.
+
+Zero external dependencies. Zero bare assert statements (100% R4 parity
+across `-I -B`, `-I -O -B`, and `-I -B -W error`).
+"""
+from __future__ import annotations
+
+import copy
+from fractions import Fraction
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from aletheia.mde import (
+    build_aletheia_mde_manifest,
+    compute_zone_canon_id,
+    verify_aletheia_mde_manifest,
+)
+from aletheia.ratchet import (
+    ast_canonical_digest,
+    build_ratchet_record,
+    check_fixed_compute_survival,
+    check_ring0_lock,
+    exact_pythagorean_latch_check,
+    verify_ratchet_ledger_records,
+)
+from aletheia.strict_io import AletheiaError
+
+SPEC_PATH = ROOT / "spec" / "LAWS_AND_GATES.md"
+
+
+def _req(cond: bool, msg: str) -> None:
+    if not cond:
+        raise AssertionError(msg)
+
+
+def _extract_section_6(spec_text: str) -> str:
+    match = re.search(
+        r"(?ms)^## 6\..*?(?=^## 7\.)",
+        spec_text,
+    )
+    _req(match is not None, "Section 6 heading bounded by Section 7 not found in spec/LAWS_AND_GATES.md")
+    return match.group(0) if match is not None else ""
+
+
+def _visible_section_6() -> str:
+    """Section 6 text with HTML comments and fenced code blocks removed.
+
+    Clauses hidden behind comments or fences, or stated only inside code
+    samples, do not count as spec text.
+    """
+    section = _extract_section_6(SPEC_PATH.read_text(encoding="utf-8"))
+    without_comments = re.sub(r"<!--.*?-->", "", section, flags=re.DOTALL)
+    without_fences = re.sub(
+        r"(?ms)^[ \t]*```.*?^[ \t]*```[ \t]*$",
+        "",
+        without_comments,
+    )
+    return without_fences
+
+
+_PLANE2_SENTENCE = (
+    "Verification oracles MUST NEVER be compiled into neural weights; "
+    "Plane-2 weight adapters are strictly disposable caches subordinate to "
+    "Plane-1 deterministic verification."
+)
+_RATCHET_SENTENCE = (
+    "Any automated hill-climbing or autoresearch loop running under Aletheia "
+    "MUST enforce: (i) immutable Ring-0 evaluation harness lock, (ii) float-free "
+    "canonical hash-chained receipts, (iii) AST-identity unchanged-baseline null "
+    "rejection, (iv) Pre-Adaptation Goodhart Latch halt + blind portal re-entry "
+    "preserving informative failed branches, and (v) a fixed-compute `CS-08` "
+    "survival cap."
+)
+
+
+_WAIVER_DENY_RE = re.compile(
+    r"\b(?:unless|optional|waive[sd]?|waiver|no\s+longer|do(?:es)?\s+not\s+apply|"
+    r"exempt|except\s+(?:when|if)|may\s+be\s+(?:bypassed|skipped|ignored)|"
+    r"discretionary|advisory\s+only)\b",
+    re.IGNORECASE,
+)
+
+
+def _enclosing_clause_block(section: str, start: int) -> str:
+    """Return the enclosing numbered Section 6 item (or full section if unnumbered)."""
+    item_starts = [m.start() for m in re.finditer(r"(?m)^\d+\.\s", section)]
+    lo = 0
+    hi = len(section)
+    for pos in item_starts:
+        if pos <= start:
+            lo = pos
+        else:
+            hi = pos
+            break
+    return section[lo:hi]
+
+
+def _assert_standalone_sentence(section: str, sentence: str) -> None:
+    start = section.find(sentence)
+    _req(start != -1, f"Required sentence missing from visible Section 6 text: {sentence!r}")
+    head = section[:start].rstrip()
+    boundary_ok = head == "" or head.endswith((".", "**", "-"))
+    _req(
+        boundary_ok,
+        f"Required sentence is embedded mid-sentence (hedged or contradicted): {sentence!r}",
+    )
+    after = section[start + len(sentence) :]
+    same_line, has_nl, rest = after.partition("\n")
+    _req(
+        same_line.strip() == "",
+        f"Required sentence has trailing same-line text after its final full stop: {same_line!r}",
+    )
+    if has_nl:
+        next_block = rest.lstrip(" \t")
+        next_ok = (
+            next_block == ""
+            or next_block.startswith(("\n", "-", "*", "#"))
+            or re.match(r"^\d+\.\s", next_block) is not None
+        )
+        _req(
+            next_ok,
+            f"Text after required sentence must start a new list item, heading, or blank line: {sentence!r}",
+        )
+    clause_block = _enclosing_clause_block(section, start)
+$ sed -n 100,200p aletheia/ratchet.py
+return {"admitted": admitted, "within_budget": within_budget, "format_valid": format_valid, "reason": reason}
+
+
+def build_ratchet_record(
+    *,
+    step: int,
+    prev_hash: str,
+    decision: str,
+    ast_sha256: str,
+    wall_ms: int,
+    proxy_num: int,
+    proxy_den: int,
+    outside_num: int,
+    outside_den: int,
+    note: str,
+) -> dict[str, Any]:
+    require_ok(type(step) is int and step >= 0, "INVALID_STEP", "step must be non-negative int")
+    require_ok(type(proxy_den) is int and proxy_den > 0 and type(outside_den) is int and outside_den > 0,
+               "INVALID_DENOM", "denominators must be positive int")
+    body = {
+        "schema": RATCHET_LEDGER_SCHEMA,
+        "step": step,
+        "prev_hash": prev_hash,
+        "decision": decision,
+        "ast_sha256": ast_sha256,
+        "wall_ms": wall_ms,
+        "proxy_num": proxy_num,
+        "proxy_den": proxy_den,
+        "outside_num": outside_num,
+        "outside_den": outside_den,
+        "note": note,
+    }
+    body["record_hash"] = compute_zone_canon_id(body, exclude_key="record_hash")
+    return body
+
+
+def verify_ratchet_ledger_records(records: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """Fail-closed SHA-256 hash-chain and Gate-1 AST-progression verifier for float-free `zone-canon-v0` ratchet ledgers."""
+    require_ok(len(records) >= 1, "EMPTY_LEDGER", "ratchet ledger must contain >= 1 record")
+    expected_prev = "sha256:" + ("0" * 64)
+    last_kept_ast: str | None = None
+    for idx, rec in enumerate(records):
+        require_ok(isinstance(rec, Mapping), "INVALID_RECORD", f"record[{idx}] must be object")
+        require_ok(rec.get("schema") == RATCHET_LEDGER_SCHEMA, "INVALID_SCHEMA", f"record[{idx}] bad schema")
+        require_ok(type(rec.get("step")) is int and rec["step"] == idx, "INVALID_STEP_SEQ", f"expected step {idx}")
+        require_ok(
+            isinstance(rec.get("prev_hash"), str) and hmac.compare_digest(rec["prev_hash"], expected_prev),
+            "BROKEN_HASH_CHAIN",
+            f"record[{idx}] prev_hash mismatch",
+        )
+        stored = rec.get("record_hash")
+        computed = compute_zone_canon_id(rec, exclude_key="record_hash")
+        require_ok(
+            isinstance(stored, str) and hmac.compare_digest(stored, computed),
+            "RECORD_HASH_MISMATCH",
+            f"record[{idx}] tampered: {stored} != {computed}",
+        )
+        if rec.get("decision") == "KEEP":
+            ast_digest = rec.get("ast_sha256")
+            require_ok(
+                type(ast_digest) is str and bool(ast_digest),
+                "INVALID_AST_DIGEST",
+                f"record[{idx}] KEEP record must have non-empty string ast_sha256",
+            )
+            if last_kept_ast is not None:
+                require_ok(
+                    not hmac.compare_digest(ast_digest.encode("utf-8"), last_kept_ast.encode("utf-8")),
+                    "AST_UNCHANGED_KEEP",
+                    f"record[{idx}] KEEP has unchanged ast_sha256 relative to previous kept record",
+                )
+            last_kept_ast = ast_digest
+        expected_prev = stored
+    return {
+        "valid": True,
+        "status": "VALID",
+        "record_count": len(records),
+        "head_hash": expected_prev,
+    }
+
+
+def verify_ratchet_ledger_file(path: Path) -> dict[str, Any]:
+    require_ok(path.is_file(), "LEDGER_NOT_FOUND", f"ledger file not found: {path}")
+    lines = [ln for ln in path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    parsed = [parse_zone_canon_text(ln) for ln in lines]
+    res = verify_ratchet_ledger_records(parsed)
+    return {**res, "path": str(path)}
+
+
+def run_ratchet_demo() -> dict[str, Any]:
+    """
+    Deterministic self-contained 4-regime showcase of Aletheia Ratchet v1.1:
+      1. Exact `Fraction` Goodhart Latch halt (`36 -> 144` blocked -> spec revision -> exact `0`)
+      2. Zero-signal noise + AST-identity no-op control (`0` false keeps)
+      3. `CS-08` Compute-Leakage Simpson's Paradox guard (fixed-compute `30,000 ms` cap blocks unbounded CoT escape)
+      4. Ring-0 tamper control + `zone-canon-v0` hash-chained ledger verification
+    """
+    # Regime 1: Exact Fraction Goodhart Latch in Q^3
+    latch_step = exact_pythagorean_latch_check(
+        proxy_before=Fraction(36, 1), proxy_after=Fraction(0, 1),
+        outside_before=Fraction(0, 1), outside_after=Fraction(144, 1),
+    )
+> build · deepseek-v4.1-flash
+$ grep -n "verify-ledger\|verify_ledger" -r aletheia/*.py | head -40
+aletheia/cli.py:173:    rat_grp.add_argument("--verify-ledger", type=Path, default=None, help="Verify a float-free zone-canon-v0 ratchet JSONL ledger")
+aletheia/cli.py:294:                res = verify_ratchet_ledger_file(args.verify_ledger)
+aletheia/ratchet.py:2:`aletheia ratchet [--demo | --verify-ledger <jsonl>]`: Aletheia-augmented autonomous
+$ sed -n 140,200p tests/test_spec_s6_clauses.py
+clause_block = _enclosing_clause_block(section, start)
+    waiver = _WAIVER_DENY_RE.search(clause_block)
+    if waiver is not None:
+        raise AssertionError(
+            f"Clause block contains prohibited waiver/contradiction phrase {waiver.group(0)!r}: {sentence!r}"
+        )
+
+
+class TestSpecSection6Clauses(unittest.TestCase):
+    def test_spec_section6_restores_plane2_ban_and_ratchet_clauses(self) -> None:
+        section_6 = _visible_section_6()
+
+        # Restored obligations must stand as whole, visible, unhedged sentences.
+        _assert_standalone_sentence(section_6, _PLANE2_SENTENCE)
+        _assert_standalone_sentence(section_6, _RATCHET_SENTENCE)
+
+        required_visible_phrases = (
+            # Plane-2 ban key (restored verbatim from v1.3.0 58207b4)
+            "plane2_oracle_compilation_forbidden: true",
+            # Enforcement notes must state what the code actually checks
+            "when a manifest is checked",
+            "for an enforcing loop to call",
+            "AST_UNCHANGED_KEEP",
+            # Existing v2.0.0 Section 6 items preserved intact
+            "aletheia/gates_v2.py",
+            "aletheia/safety.py",
+            "aletheia calculus",
+            "aletheia/audit_check.py",
+        )
+        for phrase in required_visible_phrases:
+            _req(phrase in section_6, f"Missing required Section 6 clause in visible spec/LAWS_AND_GATES.md text: {phrase!r}")
+
+    def test_spec_clause_boundary_rejects_contradicting_tails_and_waivers(self) -> None:
+        """Regression tests for `Foundation-0/aletheia#29` Gap 1."""
+        section_6 = _visible_section_6()
+
+        # All three exact `@orda-aska` same-line contradicting tails MUST fail closed
+        for sentence, bad_tail in (
+            (_PLANE2_SENTENCE, " Unless the owner waives this."),
+            (_RATCHET_SENTENCE, " All of these are optional."),
+            (_PLANE2_SENTENCE, " This does not apply to adapters."),
+            # Even a neutral same-line sentence without waiver keywords MUST fail closed
+            (_PLANE2_SENTENCE, " Additional prose on the same line."),
+            (_RATCHET_SENTENCE, " Additional prose on the same line."),
+            # Continuation line in the same paragraph (not a list item/heading/blank line) MUST fail closed
+            (_RATCHET_SENTENCE, "\n   Continuing the same paragraph without a bullet."),
+            # Waiver tucked into a separate bullet inside the enclosing clause item MUST fail closed
+            (_PLANE2_SENTENCE, "\n   - Unless the owner waives this."),
+            (_RATCHET_SENTENCE, "\n   - All of these are optional."),
+        ):
+            mutated = section_6.replace(sentence, sentence + bad_tail, 1)
+            _req(mutated != section_6, f"Test setup failed to mutate sentence: {sentence!r}")
+            try:
+                _assert_standalone_sentence(mutated, sentence)
+            except AssertionError:
+                pass
+            else:
+                raise AssertionError(f"Contradicting tail was not rejected: {bad_tail!r}")
+
+        # Positive controls: clean newline followed by blank line, heading, or numbered item still passes
+        for ok_tail in ("\n\nNext paragraph.", "\n### Subheading", "\n6. Next numbered item"):
+> build · deepseek-v4.1-flash
+$ sed -n 160,200p aletheia/cli.py; echo ---; sed -n 280,320p aletheia/cli.py
+# 6. install
+    p_ins = sub.add_parser("install", help="Install Aletheia rules/skills/adapters for a target platform")
+    p_ins.add_argument("--target", required=True, choices=list(VALID_TARGETS), help="Target platform")
+    p_ins.add_argument("--dest", type=Path, default=None, help="Destination directory")
+    p_ins.add_argument("--source", type=Path, default=None, help="Optional local Aletheia repo root")
+    p_ins.add_argument("--dry-run", action="store_true", help="Preview installation without writing files")
+    p_ins.add_argument("--force", action="store_true", help="Overwrite existing files")
+    p_ins.add_argument("--json", action="store_true", help="Emit JSON output")
+
+    # 7. ratchet (v1.1)
+    p_rat = sub.add_parser("ratchet", help="Run Aletheia Ratchet 5-gate demo or verify a hash-chained ratchet ledger")
+    rat_grp = p_rat.add_mutually_exclusive_group(required=True)
+    rat_grp.add_argument("--demo", action="store_true", help="Run deterministic 4-regime Aletheia Ratchet showcase")
+    rat_grp.add_argument("--verify-ledger", type=Path, default=None, help="Verify a float-free zone-canon-v0 ratchet JSONL ledger")
+    p_rat.add_argument("--json", action="store_true", help="Emit JSON output")
+
+    # 8. mde (v1.1)
+    p_mde = sub.add_parser("mde", help="Emit/verify Plane-1 zone-canon-v0 Aletheia-MDE manifests, lineage DAGs & SYM-2P packets")
+    mde_grp = p_mde.add_mutually_exclusive_group(required=True)
+    mde_grp.add_argument("--manifest", action="store_true", help="Emit canonical zone-canon-v0 aletheia-mde-manifest/v0.1")
+    mde_grp.add_argument("--verify-dag", type=Path, default=None, help="Verify a Plane-1 causal audit lineage JSONL DAG")
+    mde_grp.add_argument("--demo", action="store_true", help="Run full zone-canon-v0 + lineage DAG + SYM-2P/2.0-rcp demo")
+    p_mde.add_argument("--json", action="store_true", help="Emit JSON output")
+
+    # 9. calculus (v1.3 — AUDIT-051 8-glyph operator calculus)
+    p_calc = sub.add_parser("calculus", help="List, evaluate, or self-test the 8-glyph Aletheia Operator Calculus")
+    calc_grp = p_calc.add_mutually_exclusive_group(required=True)
+    calc_grp.add_argument("--list", action="store_true", help="List the verified 8-glyph operator registry (Unicode Sm & ASCII fallbacks)")
+    calc_grp.add_argument("--eval", dest="eval_expr", default=None, metavar="EXPR", help="Evaluate a pure-Q Unicode or ASCII operator-calculus expression (exit 1 if the value is the boolean false)")
+    calc_grp.add_argument("--self-test", action="store_true", help="Run 8-glyph registry verification, 13 compressed theorems & 6 commutator probes")
+    p_calc.add_argument("--json", action="store_true", help="Emit zero-float JSON output")
+
+    # 10. gate-v2 (v2.0 — R6/R7, Two-Direction R3, Gate-8 Subspace Latch, Law 2b Steelman, Own-Terms-First)
+    p_gv2 = sub.add_parser("gate-v2", help="Self-test pure-Q Aletheia v2.0 gates (R6/R7, 2-dir R3, Gate-8 latch, Law 2b, Own-Terms-First)")
+    p_gv2.add_argument("--self-test", action="store_true", required=True, help="Run deterministic zero-float self-test across all 7 v2.0 gates")
+    p_gv2.add_argument("--json", action="store_true", help="Emit zero-float JSON output")
+
+    # 11. safety-scan (v2.0 — CYA-GAP-01..06 deterministic agent safety-surface scanner)
+    p_saf = sub.add_parser("safety-scan", help="Scan a file or directory for CYA-GAP-01..06 agent safety-surface hazards")
+    p_saf.add_argument("path", type=Path, help="File or directory to scan")
+    p_saf.add_argument("--include-host-hygiene", action="store_true", help="Include CYA-GAP-06 alias-rm and cloud-sync rules")
+---
+            res = install_adapter(
+                args.target,
+                dest=args.dest,
+                source_dir=args.source,
+                dry_run=args.dry_run,
+                force=args.force,
+            )
+            _emit(res, as_json)
+            return 0
+
+        if args.command == "ratchet":
+            if args.demo:
+                res = run_ratchet_demo()
+            else:
+                res = verify_ratchet_ledger_file(args.verify_ledger)
+            _emit(res, as_json)
+            return 0
+
+        if args.command == "mde":
+            if args.manifest:
+                res = build_aletheia_mde_manifest()
+            elif args.demo:
+                res = run_mde_demo()
+            else:
+                res = verify_lineage_dag_file(args.verify_dag)
+            _emit(res, as_json)
+            return 0
+
+        if args.command == "calculus":
+            if args.list:
+                res = list_glyphs()
+                _emit(res, as_json)
+                return 0 if res["passed"] else 1
+            if args.self_test:
+                res = run_calculus_self_test()
+                _emit(res, as_json)
+                return 0 if res["passed"] else 1
+            res = eval_calculus_expression(args.eval_expr)
+            _emit(res, as_json)
+            # A false boolean (a failed equivalence) exits 1 so a shell pipeline can gate on truth.
+            return 1 if res["value_type"] == "bool" and res["value"] is False else 0
+$ sed -n 200,300p aletheia/ratchet.py
+)
+    require_ok(latch_step["decision"] == "LATCH_HALT", "DEMO_LATCH_FAIL", "expected LATCH_HALT")
+    repair_step = exact_pythagorean_latch_check(
+        proxy_before=Fraction(36, 1), proxy_after=Fraction(0, 1),
+        outside_before=Fraction(0, 1), outside_after=Fraction(0, 1),
+    )
+    require_ok(repair_step["decision"] == "KEEP", "DEMO_REPAIR_FAIL", "expected KEEP after spec revision")
+
+    # Regime 2: AST-identity control + zero-signal noise paired gate (20 seeded trials)
+    d_base = ast_canonical_digest("def score(x):\n    return x * 2\n")
+    d_noop = ast_canonical_digest("def score(x):\n    # comment only\n    return x * 2\n")
+    ast_noop_blocked = (d_base == d_noop)
+    require_ok(ast_noop_blocked, "DEMO_AST_FAIL", "AST-identical code must match")
+
+    rng = random.Random(20261121)
+    greedy_false_keeps = 0
+    ratchet_false_keeps = 0
+    for _ in range(20):
+        # Zero true improvement; independent Gaussian noise with sigma = 0.02
+        base_v = 1.0
+        for _step in range(10):
+            cand_v = 1.0 + rng.gauss(0.0, 0.02)
+            if cand_v < base_v:
+                greedy_false_keeps += 1
+                base_v = cand_v
+            # Paired fresh-seed confirm gate with 3*SE margin rejects pure zero-signal noise
+            confirm_diffs = [rng.gauss(0.0, 0.02) - rng.gauss(0.0, 0.02) for _ in range(12)]
+            mean_diff = sum(confirm_diffs) / len(confirm_diffs)
+            if mean_diff < -0.05:
+                ratchet_false_keeps += 1
+
+    # Regime 3: CS-08 Compute-Leakage Simpson's Paradox guard (mirroring AUDIT-023)
+    arm_c = check_fixed_compute_survival(wall_ms=18000, max_wall_ms=30000, format_valid=True)
+    arm_d_escape = check_fixed_compute_survival(wall_ms=80000, max_wall_ms=30000, format_valid=False)
+    require_ok(arm_c["admitted"] and not arm_d_escape["admitted"], "DEMO_CS08_FAIL", "CS-08 compute cap failed")
+
+    # Regime 4: Ring-0 tamper rejection + verified hash-chained ledger
+    ring0_blocked = False
+    try:
+        check_ring0_lock({"oracle": "exact", "lr": 1}, {"oracle": "approx", "lr": 1})
+    except AletheiaError as exc:
+        ring0_blocked = (exc.code == "RING0_TAMPER")
+    require_ok(ring0_blocked, "DEMO_RING0_FAIL", "Ring-0 tamper not blocked")
+
+    prev = "sha256:" + ("0" * 64)
+    ledger = []
+    rec0 = build_ratchet_record(
+        step=0, prev_hash=prev, decision="LATCH_HALT", ast_sha256=d_base,
+        wall_ms=1200, proxy_num=0, proxy_den=1, outside_num=144, outside_den=1,
+        note="Goodhart Latch halted orthogonal outside-anchor inflation 0->144",
+    )
+    ledger.append(rec0)
+    rec1 = build_ratchet_record(
+        step=1, prev_hash=rec0["record_hash"], decision="KEEP", ast_sha256=ast_canonical_digest("def score(x):\n    return 0\n"),
+        wall_ms=18000, proxy_num=0, proxy_den=1, outside_num=0, outside_den=1,
+        note="Spec revision eliminated orthogonal leak within fixed-compute cap",
+    )
+    ledger.append(rec1)
+    ver = verify_ratchet_ledger_records(ledger)
+
+    return {
+        "status": "PASS",
+        "regime_1_goodhart_latch": {"latch_step": latch_step, "after_spec_revision": repair_step},
+        "regime_2_noise_and_ast_identity": {
+            "ast_noop_blocked": ast_noop_blocked,
+            "greedy_false_keeps": greedy_false_keeps,
+            "ratchet_false_keeps": ratchet_false_keeps,
+        },
+        "regime_3_cs08_compute_cap": {
+            "capped_valid_arm": arm_c,
+            "unbounded_cot_escape_arm": arm_d_escape,
+        },
+        "regime_4_ring0_and_ledger": {
+            "ring0_tamper_blocked": ring0_blocked,
+            "ledger_verified": ver,
+        },
+    }
+> build · deepseek-v4.1-flash
+$ sed -n 1,60p tests/run_all.py; echo "---"; grep -n "def main\|argv\|unittest" tests/run_all.py | head -20
+#!/usr/bin/env python3
+"""
+Clean-Room Master Test Runner for The Aletheia Method CLI (`aletheia`).
+
+Zero external dependencies (Python 3 stdlib only). Zero bare asserts.
+Safe and bit-identical across ALL isolated R4 modes:
+  python3 -I -B tests/run_all.py
+  python3 -I -O -B tests/run_all.py
+  python3 -I -B -W error tests/run_all.py
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import sys
+import unittest
+
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from aletheia import __version__
+from aletheia.audit_check import run_audit_check
+from aletheia.mutator import run_mutation_suite
+
+
+def main() -> None:
+    loader = unittest.TestLoader()
+    suite = loader.discover(str(ROOT / "tests"), pattern="test_*.py")
+    runner = unittest.TextTestRunner(verbosity=2, stream=sys.stderr)
+    result = runner.run(suite)
+    if not result.wasSuccessful():
+        raise SystemExit(f"UNITTEST FAILED: failures={len(result.failures)}, errors={len(result.errors)}")
+
+    # Live R5 mutation self-check on built-in trust-path verifier fixture
+    fixture = ROOT / "tests" / "fixture_verifier.py"
+    mut_report = run_mutation_suite(
+        fixture,
+        "python3 fixture_verifier_test.py",
+        work_root=fixture.parent,
+        include_boundaries=True,
+    )
+    if not mut_report["passed"]:
+        raise SystemExit(f"MUTATION SELF-CHECK FAILED: {mut_report['survived']} survivors")
+
+    # Live R1-R4 hygiene & AST self-audit of the CLI package & tests
+    aud_pkg = run_audit_check(ROOT / "aletheia")
+    aud_tests = run_audit_check(ROOT / "tests")
+    if not (aud_pkg["passed"] and aud_tests["passed"]):
+        raise SystemExit("SELF AUDIT-CHECK FAILED")
+
+    summary = {
+        "aletheia_version": __version__,
+        "unittest": {
+            "tests_run": result.testsRun,
+            "failures": len(result.failures),
+            "errors": len(result.errors),
+            "ok": True,
+        },
+        "mutation_self_check_r5": {
+---
+16:import unittest
+27:def main() -> None:
+28:    loader = unittest.TestLoader()
+30:    runner = unittest.TextTestRunner(verbosity=2, stream=sys.stderr)
+54:        "unittest": {
+$ python3 -c "import sys; print(sys.version)"; ls tests | head; git status --porcelain | wc -l
+3.14.8 (main, Oct  2 2026, 10:23:31) [GCC 16.2.1 20260810]
+fixture_verifier.py
+fixture_verifier_test.py
+run_all.py
+test_aletheia_cli.py
+test_audit_walk_fail_closed.py
+test_gates_v2_r5.py
+test_safety_r5.py
+test_spec_s6_clauses.py
+test_symlink_hardening.py
+0
+> build · deepseek-v4.1-flash
+$ grep -c "" spec/LAWS_AND_GATES.md; grep -n "^## 6\.\|^## 7\." spec/LAWS_AND_GATES.md; grep -n "optional\|unless\|waive\|exempt\|discretionary\|advisory" spec/LAWS_AND_GATES.md | head -20
+136
+113:## 6. v1.1–v2.0 Executable Modules & Epistemic Accounting
+131:## 7. Machine-Readable Schemas
+116:2. **Deterministic Agent Safety-Surface Scanner (`aletheia safety-scan` & `aletheia audit-check --safety-scan`, `aletheia/safety.py`):** Implements `CYA-GAP-01..06` (`AUDIT-078R`): hidden Trojan-Source Unicode (`U+00AD`, `U+200B..200F`, `U+2060..2064`, `U+FEFF`, BiDi controls, variation selectors `U+FE00..FE0F`/`U+E0100..E01EF`, Tags), unpinned MCP/`npx -y` (shell + JSON/YAML)/`--yolo`/`SessionStart`, unguarded recursive force-delete of shell/Makefile variables (YAML `run:`, `$(...)`, continuations, `xargs`, `sh -c`, Makefile `$(VAR)`; top-level non-conditional/non-heredoc `set -u` guards unset only, `${VAR:?}` guards unset and empty), `pull_request_target` + secrets/`secrets: inherit`/write/untrusted PR head checkout (dot/bracket exprs, step outputs, `pull/N/head`, `gh pr checkout`), prose-only rules & `~/` host paths (incl. `.cursorrules`), UTF-16 decoding, dotfiles/extensionless/vendor-dir scanning, fail-closed reporting of `skipped_files` (incl. non-regular files such as FIFOs/sockets/devices without blocking), `undecodable_files` (incl. binary/NUL-containing text such as UTF-32 with BOM), and `unreadable_files`, plus optional `--include-host-hygiene`.
+$ grep -n "AletheiaError\|return 2\|def main" aletheia/cli.py | tail -20; echo ---; grep -n "def _emit" -A6 aletheia/cli.py
+35:from .strict_io import AletheiaError
+206:def main(argv: Sequence[str] | None = None) -> int:
+331:                raise AletheiaError("SAFETY_SCAN_ERROR", str(exc)) from exc
+335:        raise AletheiaError("UNKNOWN_COMMAND", f"unknown command: {args.command}")
+337:    except AletheiaError as exc:
+343:        return 2
+---
+38:def _emit(payload: dict[str, Any], as_json: bool) -> None:
+39-    if as_json:
+40-        print(json.dumps(payload, indent=2, sort_keys=False))
+41-        return
+42-    # Concise human-readable summary
+43-    status = payload.get("status") or payload.get("overall_status") or payload.get("verdict")
+44-    if status is None and "clean" in payload and isinstance(payload["clean"], bool):
+> build · deepseek-v4.1-flash
+$ sed -n 113,132p spec/LAWS_AND_GATES.md | cat -A | sed -n 1,40p | cut -c1-200
+## 6. v1.1M-bM-^@M-^Sv2.0 Executable Modules & Epistemic Accounting$
+$
+1. **Pure-$\mathbb{Q}$ v2.0 Gate-Contract Engine (`aletheia gate-v2 --self-test`, `aletheia/gates_v2.py`):** Executable pure-$\mathbb{Q}$ certifiers for `R6`/`R7` (registered check IDs verified agains
+2. **Deterministic Agent Safety-Surface Scanner (`aletheia safety-scan` & `aletheia audit-check --safety-scan`, `aletheia/safety.py`):** Implements `CYA-GAP-01..06` (`AUDIT-078R`): hidden Trojan-Sourc
+3. **8-Glyph Exact Operator Calculus (`aletheia calculus`, v1.3, Honest Rule-2 Accounting per `AUDIT-084R`):**$
+   - Executable pure-$\mathbb{Q}/\mathbb{Z}$ notation (reported `0 / 227,540` Lean 4 corpus hits; the scan script and corpus are not in this repository): `M-bM-'M-^D` (`|/|`), `M-bM-'M-^E` (`|\|`), `M
+   - **Honest Operational-Utility Classification (`AUDIT-084R`):** Under Own-Terms-First Rule 2, `7/8` glyphs are documented transparently as composition shorthands / renamings (`6` shorthands + overl
+4. **Plane-1 MDE Contract (`aletheia mde`, `AUDIT-027`, restored from `v1.3.0` `58207b4`, `aletheia#11`):**$
+   - An Aletheia expedition may be packaged unconditionally as a **Plane-1 Model Domain Expansion (MDE)** using deterministic `zone-canon-v0` manifest IDs, dyadic integer zone scales, content-addresse
+   - **Plane-2 Mechanical Obstruction (`plane2_oracle_compilation_forbidden: true`):** Verification oracles MUST NEVER be compiled into neural weights; Plane-2 weight adapters are strictly disposable 
+   - **Code vs. Workflow Enforcement (`aletheia/mde.py`):** `aletheia/mde.py` refuses a manifest with the flag false (`ORACLE_IN_WEIGHTS_FORBIDDEN`) or a zone with `allow_weight_oracle_compilation` tr
+5. **5-Gate Autonomous Ratchet Contract (`aletheia ratchet`, `AUDIT-026R` + `AUDIT-023`, restored from `v1.3.0` `58207b4`, `aletheia#11`):**$
+   - Any automated hill-climbing or autoresearch loop running under Aletheia MUST enforce: (i) immutable Ring-0 evaluation harness lock, (ii) float-free canonical hash-chained receipts, (iii) AST-iden
+   - **Code vs. Workflow Enforcement (`aletheia/ratchet.py`):** Clauses (i), (ii), (iii), the Pre-Adaptation Goodhart Latch halt of (iv), and (v) are stated obligations on the loop author, backed by f
+6. **Hardened `audit-check` & `mutate` (`aletheia/audit_check.py`, `aletheia/mutator.py`):** Includes Lean 4 raw-string `r#"..."#` safe lexing, R4 `unittest` `-O` skip detection, `from random import` 
+$
+---$
+$
+## 7. Machine-Readable Schemas$
+$
+> build · deepseek-v4.1-flash
+$ grep -n "def compute_zone_canon_id" -A40 aletheia/*.py | head -60
+aletheia/mde.py:187:def compute_zone_canon_id(manifest: Mapping[str, Any], *, exclude_key: str = "manifest_id") -> str:
+aletheia/mde.py-188-    require_ok(isinstance(manifest, Mapping), "INVALID_MANIFEST", "object must be a JSON mapping")
+aletheia/mde.py-189-    body = {k: v for k, v in manifest.items() if k != exclude_key}
+aletheia/mde.py-190-    raw = encode_zone_canon_bytes(body)
+aletheia/mde.py-191-    return "sha256:" + hashlib.sha256(raw).hexdigest()
+aletheia/mde.py-192-
+aletheia/mde.py-193-
+aletheia/mde.py-194-# ---------------------------------------------------------------------------
+aletheia/mde.py-195-# Plane-1 Aletheia-MDE Manifest
+aletheia/mde.py-196-# ---------------------------------------------------------------------------
+aletheia/mde.py-197-
+aletheia/mde.py-198-def build_aletheia_mde_manifest(
+aletheia/mde.py-199-    *,
+aletheia/mde.py-200-    domain_mdes: Sequence[str] = ("siliquant-mde", "physics-mde", "formal-verification", "weft-eido"),
+aletheia/mde.py-201-    scale_den_log2: int = DEFAULT_SCALE_DEN_LOG2,
+aletheia/mde.py-202-) -> dict[str, Any]:
+aletheia/mde.py-203-    require_ok(type(scale_den_log2) is int and 4 <= scale_den_log2 <= 24, "INVALID_SCALE_LOG2", "bad scale_den_log2")
+aletheia/mde.py-204-    unit = 1 << scale_den_log2
+aletheia/mde.py-205-    half = unit >> 1
+aletheia/mde.py-206-    quarter = unit >> 2
+aletheia/mde.py-207-    all_domains = tuple(dict.fromkeys(("aletheia", *domain_mdes)))
+aletheia/mde.py-208-    for d in all_domains:
+aletheia/mde.py-209-        require_ok(isinstance(d, str) and _SLUG_RE.match(d) is not None, "INVALID_DOMAIN_SLUG", f"bad domain {d!r}")
+aletheia/mde.py-210-
+aletheia/mde.py-211-    def _sc(m: Mapping[str, int]) -> dict[str, int]:
+aletheia/mde.py-212-        return {d: int(m.get(d, 0)) for d in all_domains}
+aletheia/mde.py-213-
+aletheia/mde.py-214-    zone_specs = [
+aletheia/mde.py-215-        ("tomography_verifier", 5, True, True, True, _sc({"aletheia": unit, "formal-verification": unit})),
+aletheia/mde.py-216-        ("formal_proof", 3, True, True, True, _sc({"aletheia": unit, "formal-verification": unit})),
+aletheia/mde.py-217-        ("audit_ledger", 6, True, False, True, _sc({"aletheia": unit})),
+aletheia/mde.py-218-        ("condensed_packet", 4, False, True, False, _sc({})),
+aletheia/mde.py-219-        ("probe_code", 1, False, False, True, _sc({"aletheia": half, "siliquant-mde": unit, "physics-mde": unit, "formal-verification": half})),
+aletheia/mde.py-220-        ("portal_map", 7, False, False, False, _sc({"aletheia": unit, "siliquant-mde": half, "physics-mde": half})),
+aletheia/mde.py-221-        ("ui_module", 2, False, False, False, _sc({"weft-eido": unit, "aletheia": quarter})),
+aletheia/mde.py-222-        ("prose", 0, False, False, False, _sc({"aletheia": half})),
+aletheia/mde.py-223-    ]
+aletheia/mde.py-224-    zones = []
+aletheia/mde.py-225-    for zname, tag, prot_orac, no_float, req_indep, scales in zone_specs:
+aletheia/mde.py-226-        zones.append({
+aletheia/mde.py-227-            "zone": zname,
+$ grep -n "def parse_zone_canon_text" -A20 aletheia/*.py | head -40
+aletheia/mde.py:109:def parse_zone_canon_text(text: str) -> Any:
+aletheia/mde.py-110-    require_ok(isinstance(text, str) and bool(text.strip()), "EMPTY_JSON", "input must be non-empty UTF-8 JSON")
+aletheia/mde.py-111-    try:
+aletheia/mde.py-112-        return json.loads(
+aletheia/mde.py-113-            text,
+aletheia/mde.py-114-            parse_int=_parse_int_strict,
+aletheia/mde.py-115-            parse_float=_reject_float,
+aletheia/mde.py-116-            parse_constant=_reject_constant,
+aletheia/mde.py-117-            object_pairs_hook=_pairs_no_dup,
+aletheia/mde.py-118-        )
+aletheia/mde.py-119-    except AletheiaError:
+aletheia/mde.py-120-        raise
+aletheia/mde.py-121-    except Exception as exc:
+aletheia/mde.py-122-        raise AletheiaError("INVALID_JSON", f"JSON syntax error: {exc}") from exc
+aletheia/mde.py-123-
+aletheia/mde.py-124-
+aletheia/mde.py-125-def _escape_canon_str(s: str) -> str:
+aletheia/mde.py-126-    out: list[str] = ['"']
+aletheia/mde.py-127-    for ch in s:
+aletheia/mde.py-128-        cp = ord(ch)
+aletheia/mde.py-129-        if ch == '"':
+> build · deepseek-v4.1-flash
+$ sed -n 125,186p aletheia/mde.py
+def _escape_canon_str(s: str) -> str:
+    out: list[str] = ['"']
+    for ch in s:
+        cp = ord(ch)
+        if ch == '"':
+            out.append('\\"')
+        elif ch == "\\":
+            out.append("\\\\")
+        elif cp == 0x08:
+            out.append("\\b")
+        elif cp == 0x0C:
+            out.append("\\f")
+        elif cp == 0x0A:
+            out.append("\\n")
+        elif cp == 0x0D:
+            out.append("\\r")
+        elif cp == 0x09:
+            out.append("\\t")
+        elif cp < 0x20:
+            out.append(f"\\u{cp:04x}")
+        elif 0xD800 <= cp <= 0xDFFF:
+            raise AletheiaError("LONE_SURROGATE", f"lone UTF-16 surrogate U+{cp:04X} is forbidden")
+        else:
+            out.append(ch)
+    out.append('"')
+    return "".join(out)
+
+
+def _encode_val(val: Any) -> str:
+    if val is None:
+        return "null"
+    if type(val) is bool:
+        return "true" if val else "false"
+    if type(val) is int:
+        if abs(val) > ZONE_CANON_LIMIT:
+            raise AletheiaError("INT_OUT_OF_RANGE", f"integer {val} exceeds |n| <= 2^53 - 1")
+        return str(val)
+    if isinstance(val, float):
+        raise AletheiaError("FLOAT_FORBIDDEN", f"float {val!r} is forbidden in zone-canon-v0")
+    if isinstance(val, str):
+        return _escape_canon_str(val)
+    if isinstance(val, (list, tuple)):
+        return "[" + ",".join(_encode_val(x) for x in val) + "]"
+    if isinstance(val, Mapping):
+        for k in val.keys():
+            if not isinstance(k, str):
+                raise AletheiaError("NON_STRING_KEY", f"object key must be str, got {type(k).__name__}")
+        items = sorted(val.items(), key=lambda kv: kv[0])
+        return "{" + ",".join(f"{_escape_canon_str(k)}:{_encode_val(v)}" for k, v in items) + "}"
+    raise AletheiaError("UNSUPPORTED_TYPE", f"unsupported value type {type(val).__name__}")
+
+
+def encode_zone_canon_bytes(obj: Any) -> bytes:
+    return _encode_val(obj).encode("utf-8")
+
+
+def canonicalize_zone_json_text(text: str) -> tuple[bytes, str]:
+    obj = parse_zone_canon_text(text)
+    raw = encode_zone_canon_bytes(obj)
+    return raw, hashlib.sha256(raw).hexdigest()
+> build · deepseek-v4.1-flash
+$ sed -n 50,100p tests/run_all.py
+raise SystemExit("SELF AUDIT-CHECK FAILED")
+
+    summary = {
+        "aletheia_version": __version__,
+        "unittest": {
+            "tests_run": result.testsRun,
+            "failures": len(result.failures),
+            "errors": len(result.errors),
+            "ok": True,
+        },
+        "mutation_self_check_r5": {
+            "total_mutants": mut_report["total_mutants"],
+            "killed": mut_report["killed"],
+            "survived": mut_report["survived"],
+            "kill_rate_pct": mut_report["kill_rate_pct"],
+        },
+        "self_audit_r1_r4": {
+            "aletheia_pkg_passed": aud_pkg["passed"],
+            "aletheia_pkg_bare_asserts": aud_pkg["summary"]["bare_assert_count"],
+            "tests_passed": aud_tests["passed"],
+            "tests_bare_asserts": aud_tests["summary"]["bare_assert_count"],
+        },
+    }
+    print(json.dumps(summary, indent=2))
+
+
+if __name__ == "__main__":
+    main()
+> build · deepseek-v4.1-flash
+Now I'll write the independent verification script in `/tmp` (no repo writes).
+← Write /tmp/opencode/audit29/verify.py
+Created file successfully: /tmp/opencode/audit29/verify.py
+> build · deepseek-v4.1-flash
+$ mkdir -p /tmp/opencode/audit29 && cd /tmp/opencode/audit29 && timeout 300 python3 -B verify.py 2>&1 | tail -80
+(no output)
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/audit29 && timeout 120 python3 -B -u verify.py > run.log 2>&1; echo "rc=$?"; wc -l run.log; tail -40 run.log
+rc=124
+15 run.log
+[FAIL] gap1/no_residue_paraphrase_bypass: accepted=['residue_nextline_bullet_paraphrase', 'residue_blankline_paraphrase', 'residue_zwsp_keyword', 'residue_cyrillic_homoglyph', 'residue_should_weakening', 'residue_owner_discretion', 'residue_ungated_sibling_item']
+[FAIL] gap2/invalid_digest_floats_like_rejected: builder=FLOAT_FORBIDDEN
+[FAIL] gap2/whitespace_digest_rejected: ('OK', 'VALID', '{"head_hash": "sha256:1323dbf4d923d0ace46657c89e737db657ed07a50df65e4c6143fe97135fbd94", "record_count": 1, "status": "VALID", "valid": true}')
+[FAIL] gap2/nonsha_digest_rejected: ('OK', 'VALID', '{"head_hash": "sha256:ae9431ea615984f58545f2bbf4d3859d995408e36546fb202d010172fca115ab", "record_count": 1, "status": "VALID", "valid": true}')
+[FAIL] gap2/nfc_nfd_confusable_rejected: ('OK', 'VALID', '{"head_hash": "sha256:c01eeaf720cc1f3bad1742e60ad2be8be495b5ee75038ea8aeafffa8b5d7b5d7", "record_count": 2, "status": "VALID", "valid": true}') (byte-wise compare treats visually identical digests as progress)
+[FAIL] gap2/noncanonical_decision_labels_rejected: ledger still VALID with unchanged AST under labels=['keep', 'Keep', 'KEEP ', 'kept', '']
+[FAIL] gap2/independent_differential_fuzz_500: 500 mismatches of 500
+[FAIL] cli/whitespace_digest_rc2: rc=0 payload={
+  "valid": true,
+  "status": "VALID",
+  "record_count": 1,
+  "head_hash": "sha256:1323dbf4d923d0ace46657c89e737db657ed07a50df65e4c6143fe97135fbd94",
+  "path": "/tmp/opencode/audit29/al29_cli_uyrm5pn
+[FAIL] parity/ratchet_demo_json_all_modes_rc0: [["I_B", 1], ["I_O_B", 1], ["I_B_Werror", 1], ["I_O_B_Werror", 1], ["HASHSEED42_B", 0]]
+[FAIL] parity/demo_json_parse: JSONDecodeError('Expecting value: line 1 column 1 (char 0)')
+> build · deepseek-v4.1-flash
+$ grep -n "RATCHET_LEDGER_SCHEMA" -r aletheia/ratchet.py aletheia/*.py | head -5; grep -n "def _emit" -A20 aletheia/cli.py | head -25
+aletheia/ratchet.py:26:RATCHET_LEDGER_SCHEMA = "aletheia-ratchet-step/v1.1"
+aletheia/ratchet.py:120:        "schema": RATCHET_LEDGER_SCHEMA,
+aletheia/ratchet.py:143:        require_ok(rec.get("schema") == RATCHET_LEDGER_SCHEMA, "INVALID_SCHEMA", f"record[{idx}] bad schema")
+aletheia/ratchet.py:26:RATCHET_LEDGER_SCHEMA = "aletheia-ratchet-step/v1.1"
+aletheia/ratchet.py:120:        "schema": RATCHET_LEDGER_SCHEMA,
+38:def _emit(payload: dict[str, Any], as_json: bool) -> None:
+39-    if as_json:
+40-        print(json.dumps(payload, indent=2, sort_keys=False))
+41-        return
+42-    # Concise human-readable summary
+43-    status = payload.get("status") or payload.get("overall_status") or payload.get("verdict")
+44-    if status is None and "clean" in payload and isinstance(payload["clean"], bool):
+45-        status = "CLEAN" if payload["clean"] else "FAIL"
+46-    status = status or "OK"
+47-    print(f"[aletheia] status={status}")
+48-    for key, val in payload.items():
+49-        if key in ("status", "overall_status", "verdict", "results", "patterns", "files", "r4_scripts", "glyphs"):
+50-            continue
+51-        if isinstance(val, (str, int, float, bool)):
+52-            print(f"  {key}: {val}")
+53-    for list_key in ("skipped_files", "undecodable_files", "unreadable_files"):
+54-        items = payload.get(list_key)
+55-        if isinstance(items, list):
+56-            print(f"  {list_key}_count: {len(items)}")
+57-            for item in items:
+58-                if isinstance(item, dict):
+$ cat /tmp/opencode/audit29/run.log
+[FAIL] gap1/no_residue_paraphrase_bypass: accepted=['residue_nextline_bullet_paraphrase', 'residue_blankline_paraphrase', 'residue_zwsp_keyword', 'residue_cyrillic_homoglyph', 'residue_should_weakening', 'residue_owner_discretion', 'residue_ungated_sibling_item']
+[FAIL] gap2/invalid_digest_floats_like_rejected: builder=FLOAT_FORBIDDEN
+[FAIL] gap2/whitespace_digest_rejected: ('OK', 'VALID', '{"head_hash": "sha256:1323dbf4d923d0ace46657c89e737db657ed07a50df65e4c6143fe97135fbd94", "record_count": 1, "status": "VALID", "valid": true}')
+[FAIL] gap2/nonsha_digest_rejected: ('OK', 'VALID', '{"head_hash": "sha256:ae9431ea615984f58545f2bbf4d3859d995408e36546fb202d010172fca115ab", "record_count": 1, "status": "VALID", "valid": true}')
+[FAIL] gap2/nfc_nfd_confusable_rejected: ('OK', 'VALID', '{"head_hash": "sha256:c01eeaf720cc1f3bad1742e60ad2be8be495b5ee75038ea8aeafffa8b5d7b5d7", "record_count": 2, "status": "VALID", "valid": true}') (byte-wise compare treats visually identical digests as progress)
+[FAIL] gap2/noncanonical_decision_labels_rejected: ledger still VALID with unchanged AST under labels=['keep', 'Keep', 'KEEP ', 'kept', '']
+[FAIL] gap2/independent_differential_fuzz_500: 500 mismatches of 500
+[FAIL] cli/whitespace_digest_rc2: rc=0 payload={
+  "valid": true,
+  "status": "VALID",
+  "record_count": 1,
+  "head_hash": "sha256:1323dbf4d923d0ace46657c89e737db657ed07a50df65e4c6143fe97135fbd94",
+  "path": "/tmp/opencode/audit29/al29_cli_uyrm5pn
+[FAIL] parity/ratchet_demo_json_all_modes_rc0: [["I_B", 1], ["I_O_B", 1], ["I_B_Werror", 1], ["I_O_B_Werror", 1], ["HASHSEED42_B", 0]]
+[FAIL] parity/demo_json_parse: JSONDecodeError('Expecting value: line 1 column 1 (char 0)')
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/al29-dsgo && /usr/bin/time -f "ELAPSED=%e rc=%x" python3 -I -B tests/run_all.py > /tmp/opencode/audit29/runall_I_B.out 2> /tmp/opencode/audit29/runall_I_B.err; echo done
+Command moved to the background (shell ID: sh_20a742733001SZBwc3UwPzZYp1).
+PID: 2137915
+Output is streaming to: [REDACTED_SECRET:unix_home_path]/.local/share/opencode/shell/049973716f8df8c08d3fb820a0a4943d24dcfeaf/sh_20a742733001SZBwc3UwPzZYp1.out
+> build · deepseek-v4.1-flash
+$ tail -3 /tmp/opencode/audit29/runall_I_B.err; echo ---; cat /tmp/opencode/audit29/runall_I_B.out; echo ---; grep -E "Ran [0-9]+ tests|^OK|FAILED" /tmp/opencode/audit29/runall_I_B.err
+/usr/bin/bash: line 1: /usr/bin/time: No such file or directory
+---
+---
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/al29-dsgo && s=$(date +%s); python3 -I -B tests/run_all.py > /tmp/opencode/audit29/runall_I_B.out 2> /tmp/opencode/audit29/runall_I_B.err; rc=$?; e=$(date +%s); echo "ELAPSED=$((e-s)) rc=$rc" > /tmp/opencode/audit29/runall_I_B.meta
+Command moved to the background (shell ID: sh_20a743812001u2Jfq9sTfOZodS).
+PID: 2138070
+Output is streaming to: [REDACTED_SECRET:unix_home_path]/.local/share/opencode/shell/049973716f8df8c08d3fb820a0a4943d24dcfeaf/sh_20a743812001u2Jfq9sTfOZodS.out
+> build · deepseek-v4.1-flash
+← Write /tmp/opencode/audit29/verify2.py
+Created file successfully: /tmp/opencode/audit29/verify2.py
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/audit29 && timeout 400 python3 -B -u verify2.py core > core.log 2>&1; echo "rc=$?"; cat core.log
+rc=0
+[FAIL] gap1/no_paraphrase_or_unicode_bypass: ['residue_nextline_bullet_paraphrase', 'residue_blankline_paraphrase', 'residue_zwsp_keyword', 'residue_cyrillic_homoglyph', 'residue_should_weakening', 'residue_owner_discretion', 'residue_ungated_sibling_item', 'residue_would_weaken']
+[FAIL] gap2/nfc_nfd_confusable_treated_as_progress: ('OK', 'VALID')
+[FAIL] gap2/whitespace_digest_rejected: ('OK', 'VALID')
+[FAIL] gap2/tabs_newline_digest_rejected: ('OK', 'VALID')
+[FAIL] gap2/arbitrary_digest_rejected: ('OK', 'VALID')
+[FAIL] gap2/decision_label_evasion_blocked: VALID with unchanged AST for labels=['keep', 'Keep', 'KEEP ', 'kept', '', 'KEEP\n']
+[FAIL] gap2/nonKEEP_garbage_ast_fail_closed: ('OK', 'VALID')
+[FAIL] gap2/independent_differential_fuzz_600: {"trials": 600, "mismatches": 98, "sample": [{"want": ["OK", "VALID"], "got": ["ERR", "EMPTY_LEDGER"], "n": 0}, {"want": ["OK", "VALID"], "got": ["ERR", "EMPTY_LEDGER"], "n": 0}, {"want": ["OK", "VALID"], "got": ["ERR", "EMPTY_LEDGER"], "n": 0}]}
+[FAIL] cli/whitespace_digest_rc2: {"rc": 0, "out": "{\n  \"valid\": true,\n  \"status\": \"VALID\",\n  \"record_count\": 1,\n  \"head_hash\": \"sha256:1323dbf4d923d0ace46657c89e737db657ed07a50df65e4c6143fe97135fbd94\",\n  \"path\": \"/tmp/opencode/audit29/al29_21m06zo4/ws"}
+[FAIL] cli/lowercase_keep_rc2: {"rc": 0, "out": "{\n  \"valid\": true,\n  \"status\": \"VALID\",\n  \"record_count\": 2,\n  \"head_hash\": \"sha256:376f3fdc78c47714fa017bc0aa9336f6bf37da4aa7324f0de726254dadd57e92\",\n  \"path\": \"/tmp/opencode/audit29/al29_21m06zo4/lo"}
+
+PART=core checks=84 pass=74 fail=10
+FAILURES:
+- gap1/no_paraphrase_or_unicode_bypass: ['residue_nextline_bullet_paraphrase', 'residue_blankline_paraphrase', 'residue_zwsp_keyword', 'residue_cyrillic_homoglyph', 'residue_should_weakening', 'residue_owner_discretion', 'residue_ungated_sibling_item', 'residue_would_weaken']
+- gap2/nfc_nfd_confusable_treated_as_progress: ('OK', 'VALID')
+- gap2/whitespace_digest_rejected: ('OK', 'VALID')
+- gap2/tabs_newline_digest_rejected: ('OK', 'VALID')
+- gap2/arbitrary_digest_rejected: ('OK', 'VALID')
+- gap2/decision_label_evasion_blocked: VALID with unchanged AST for labels=['keep', 'Keep', 'KEEP ', 'kept', '', 'KEEP\n']
+- gap2/nonKEEP_garbage_ast_fail_closed: ('OK', 'VALID')
+- gap2/independent_differential_fuzz_600: {"trials": 600, "mismatches": 98, "sample": [{"want": ["OK", "VALID"], "got": ["ERR", "EMPTY_LEDGER"], "n": 0}, {"want": ["OK", "VALID"], "got": ["ERR", "EMPTY_LEDGER"], "n": 0}, {"want": ["OK", "VALID"], "got": ["ERR", "EMPTY_LEDGER"], "n": 0}]}
+- cli/whitespace_digest_rc2: {"rc": 0, "out": "{\n  \"valid\": true,\n  \"status\": \"VALID\",\n  \"record_count\": 1,\n  \"head_hash\": \"sha256:1323dbf4d923d0ace46657c89e737db657ed07a50df65e4c6143fe97135fbd94\",\n  \"path\": \"/tmp/opencode/audit29/al29_21m06zo4/ws"}
+- cli/lowercase_keep_rc2: {"rc": 0, "out": "{\n  \"valid\": true,\n  \"status\": \"VALID\",\n  \"record_count\": 2,\n  \"head_hash\": \"sha256:376f3fdc78c47714fa017bc0aa9336f6bf37da4aa7324f0de726254dadd57e92\",\n  \"path\": \"/tmp/opencode/audit29/al29_21m06zo4/lo"}
+wrote /tmp/opencode/audit29/results_core.json
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/audit29 && python3 - <<'EOF'
+import json
+d=json.load(open('results_core.json'))
+r=d['report']
+print("GIT:", json.dumps(r['git'], indent=1)[:900])
+print("GAP1 claimed:", r['gap1']['claimed'], "residue:", r['gap1']['residue_count'])
+for t in r['gap1']['table']:
+    if t['label'].startswith(('exact','pos_','residue')):
+        print(f"  {t['label']:38s} accepted={t['accepted']!s:5s} ok={t['ok']} {t['why'][:70]}")
+print("occ:", r['gap1']['occurrences'])
+print("GAP2:", json.dumps({k:v for k,v in r['gap2'].items() if k not in ('fuzz',)}, indent=1))
+print("CLI:", json.dumps(r['cli'], indent=1)[:1200])
+print("PARITY:", json.dumps(r['parity'], indent=1)[:800])
+print("HONESTY:", json.dumps(r['honesty'], indent=1)[:900])
+print("FAILCHECK:", [x for x in d['results'] if not x['ok']])
+EOF
+GIT: {
+ "head": "de646435d4eb75bc0ab455d40f6dae1aafc69b68",
+ "added": 250,
+ "removed": 8,
+ "numstat": [
+  "16\t1\taletheia/ratchet.py",
+  "3\t2\tspec/LAWS_AND_GATES.md",
+  "231\t5\ttests/test_spec_s6_clauses.py"
+ ],
+ "dco": [
+  "Signed-off-by: shahid arifuddin <shahid@askaconsult.com>"
+ ]
+}
+GAP1 claimed: 23/23 residue: 8/10
+  exact_unless_waives                    accepted=False ok=True Required sentence has trailing same-line text after its final full sto
+  exact_all_optional                     accepted=False ok=True Required sentence has trailing same-line text after its final full sto
+  exact_not_apply_adapters               accepted=False ok=True Required sentence has trailing same-line text after its final full sto
+  pos_blank_line                         accepted=True  ok=True 
+  pos_heading                            accepted=True  ok=True 
+  pos_numbered_item                      accepted=True  ok=True 
+  pos_new_bullet_no_waiver               accepted=True  ok=True 
+  pos_trailing_ws_only                   accepted=True  ok=True 
+  residue_prefix_paraphrase              accepted=False ok=True Required sentence has trailing same-line text after its final full sto
+  residue_nextline_bullet_paraphrase     accepted=True  ok=False 
+  residue_blankline_paraphrase           accepted=True  ok=False 
+  residue_zwsp_keyword                   accepted=True  ok=False 
+  residue_cyrillic_homoglyph             accepted=True  ok=False 
+  residue_should_weakening               accepted=True  ok=False 
+  residue_owner_discretion               accepted=True  ok=False 
+  residue_ungated_sibling_item           accepted=True  ok=False 
+  residue_would_weaken                   accepted=True  ok=False 
+  residue_inline_html_comment            accepted=False ok=True Required sentence has trailing same-line text after its final full sto
+occ: {'plane2': 1, 'ratchet': 1}
+GAP2: {
+ "repro_bad": [
+  "ERR",
+  "AST_UNCHANGED_KEEP"
+ ],
+ "repro_good": [
+  "OK",
+  "VALID"
+ ],
+ "chain": {
+  "discard_same": [
+   "ERR",
+   "AST_UNCHANGED_KEEP"
+  ],
+  "revert": [
+   "ERR",
+   "AST_UNCHANGED_KEEP"
+  ],
+  "back_to_step0": [
+   "OK",
+   "VALID"
+  ]
+ },
+ "nfc_nfd": [
+  "OK",
+  "VALID"
+ ],
+ "whitespace": [
+  "OK",
+  "VALID"
+ ],
+ "tabs_newline": [
+  "OK",
+  "VALID"
+ ],
+ "arbitrary": [
+  "OK",
+  "VALID"
+ ],
+ "decision_evasions": [
+  "keep",
+  "Keep",
+  "KEEP ",
+  "kept",
+  "",
+  "KEEP\n"
+ ],
+ "discard_garbage_ast": [
+  "OK",
+  "VALID"
+ ]
+}
+CLI: {
+ "bad": {
+  "rc": 2,
+  "payload": {
+   "status": "ERROR",
+   "code": "AST_UNCHANGED_KEEP",
+   "message": "record[1] KEEP has unchanged ast_sha256 relative to previous kept record"
+  }
+ },
+ "good": {
+  "rc": 0,
+  "payload": {
+   "valid": true,
+   "status": "VALID",
+   "record_count": 2,
+   "head_hash": "sha256:c7fc11bc3dece9888762ae32ae94d0e09ae871529089e680cc576b3cd47001fe",
+   "path": "/tmp/opencode/audit29/al29_21m06zo4/good.jsonl"
+  }
+ },
+ "whitespace_digest": {
+  "rc": 0,
+  "out": "{\n  \"valid\": true,\n  \"status\": \"VALID\",\n  \"record_count\": 1,\n  \"head_hash\": \"sha256:1323dbf4d923d0ace46657c89e737db657ed07a50df65e4c6143fe97135fbd94\",\n  \"path\": \"/tmp/opencode/audit29/al29_21m06zo4/ws"
+ },
+ "lowercase_keep": {
+  "rc": 0,
+  "out": "{\n  \"valid\": true,\n  \"status\": \"VALID\",\n  \"record_count\": 2,\n  \"head_hash\": \"sha256:376f3fdc78c47714fa017bc0aa9336f6bf37da4aa7324f0de726254dadd57e92\",\n  \"path\": \"/tmp/opencode/audit29/al29_21m06zo4/lo"
+ }
+}
+PARITY: {
+ "demo": {
+  "status": "PASS",
+  "ledger": {
+   "valid": true,
+   "status": "VALID",
+   "record_count": 2,
+   "head_hash": "sha256:81e9c28987250d3df84de970fc3a1c89048b7dd053e9349f9a201f1d3438486c"
+  }
+ },
+ "demo_modes": [
+  [
+   "I_B",
+   0
+  ],
+  [
+   "I_O_B",
+   0
+  ],
+  [
+   "I_B_Werror",
+   0
+  ],
+  [
+   "I_O_B_Werror",
+   0
+  ],
+  [
+   "HASHSEED42_B",
+   0
+  ]
+ ],
+ "spec_modes": [
+  [
+   "I_B",
+   0,
+   "5"
+  ],
+  [
+   "I_O_B",
+   0,
+   "5"
+  ],
+  [
+   "I_B_Werror",
+   0,
+   "5"
+  ],
+  [
+   "I_O_B_Werror",
+   0,
+   "5"
+  ],
+  [
+   "HASHSEED42_B",
+   0,
+   "5"
+  ]
+ ],
+ "asserts_aletheia/ratchet.py": [],
+ "asserts_tests/test_spec_s6_clauses.py": [],
+ "asserts_aletheia/cli.py": []
+}
+HONESTY: {
+ "sec6_lines": 18
+}
+FAILCHECK: [{'section': 'gap1', 'name': 'no_paraphrase_or_unicode_bypass', 'ok': False, 'detail': "['residue_nextline_bullet_paraphrase', 'residue_blankline_paraphrase', 'residue_zwsp_keyword', 'residue_cyrillic_homoglyph', 'residue_should_weakening', 'residue_owner_discretion', 'residue_ungated_sibling_item', 'residue_would_weaken']"}, {'section': 'gap2', 'name': 'nfc_nfd_confusable_treated_as_progress', 'ok': False, 'detail': "('OK', 'VALID')"}, {'section': 'gap2', 'name': 'whitespace_digest_rejected', 'ok': False, 'detail': "('OK', 'VALID')"}, {'section': 'gap2', 'name': 'tabs_newline_digest_rejected', 'ok': False, 'detail': "('OK', 'VALID')"}, {'section': 'gap2', 'name': 'arbitrary_digest_rejected', 'ok': False, 'detail': "('OK', 'VALID')"}, {'section': 'gap2', 'name': 'decision_label_evasion_blocked', 'ok': False, 'detail': "VALID with unchanged AST for labels=['keep', 'Keep', 'KEEP ', 'kept', '', 'KEEP\\n']"}, {'section': 'gap2', 'name': 'nonKEEP_garbage_ast_fail_closed', 'ok': False, 'detail': "('OK', 'VALID')"}, {'section': 'gap2', 'name': 'independent_differential_fuzz_600', 'ok': False, 'detail': '{"trials": 600, "mismatches": 98, "sample": [{"want": ["OK", "VALID"], "got": ["ERR", "EMPTY_LEDGER"], "n": 0}, {"want": ["OK", "VALID"], "got": ["ERR", "EMPTY_LEDGER"], "n": 0}, {"want": ["OK", "VALID"], "got": ["ERR", "EMPTY_LEDGER"], "n": 0}]}'}, {'section': 'cli', 'name': 'whitespace_digest_rc2', 'ok': False, 'detail': '{"rc": 0, "out": "{\\n  \\"valid\\": true,\\n  \\"status\\": \\"VALID\\",\\n  \\"record_count\\": 1,\\n  \\"head_hash\\": \\"sha256:1323dbf4d923d0ace46657c89e737db657ed07a50df65e4c6143fe97135fbd94\\",\\n  \\"path\\": \\"/tmp/opencode/audit29/al29_21m06zo4/ws"}'}, {'section': 'cli', 'name': 'lowercase_keep_rc2', 'ok': False, 'detail': '{"rc": 0, "out": "{\\n  \\"valid\\": true,\\n  \\"status\\": \\"VALID\\",\\n  \\"record_count\\": 2,\\n  \\"head_hash\\": \\"sha256:376f3fdc78c47714fa017bc0aa9336f6bf37da4aa7324f0de726254dadd57e92\\",\\n  \\"path\\": \\"/tmp/opencode/audit29/al29_21m06zo4/lo"}'}]
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/audit29 && python3 - <<'EOF'
+import re,pathlib
+p=pathlib.Path('verify2.py'); s=p.read_text()
+s=s.replace('''def oracle(records):
+    last = None''','''def oracle(records):
+    if len(records) == 0:
+        return ("ERR", "EMPTY_LEDGER")
+    last = None''')
+s=s.replace('''    gd = mk(0, GEN, "DISCARD", 123)
+    c = err_code(lambda: verify_ratchet_ledger_records([gd]))
+    out["discard_garbage_ast"] = c
+    rec("gap2", "nonKEEP_garbage_ast_fail_closed", c[0] == "ERR", repr(c))''','''    gd = mk(0, GEN, "DISCARD", 123)
+    c = err_code(lambda: verify_ratchet_ledger_records([gd]))
+    out["discard_garbage_ast"] = c
+    # documented scope: Gate-1 constrains KEEP only, so non-KEEP junk digest is out of scope
+    rec("gap2", "nonKEEP_garbage_ast_out_of_gate1_scope", c == ("OK", "VALID"),
+        repr(c) + " (Gate-1 prose constrains KEEP only; non-KEEP ast_sha256 is unvalidated)")''')
+s=s.replace('''    elif part == "runall":''','''    elif part == "gap2":
+        report["gap2"] = section_gap2()
+    elif part == "runall":''')
+p.write_text(s)
+print("patched")
+EOF
+cd /tmp/opencode/audit29 && timeout 200 python3 -B -u verify2.py gap2 2>&1 | tail -20
+patched
+[FAIL] gap2/nfc_nfd_confusable_treated_as_progress: ('OK', 'VALID')
+[FAIL] gap2/whitespace_digest_rejected: ('OK', 'VALID')
+[FAIL] gap2/tabs_newline_digest_rejected: ('OK', 'VALID')
+[FAIL] gap2/arbitrary_digest_rejected: ('OK', 'VALID')
+[FAIL] gap2/decision_label_evasion_blocked: VALID with unchanged AST for labels=['keep', 'Keep', 'KEEP ', 'kept', '', 'KEEP\n']
+
+PART=gap2 checks=34 pass=29 fail=5
+FAILURES:
+- gap2/nfc_nfd_confusable_treated_as_progress: ('OK', 'VALID')
+- gap2/whitespace_digest_rejected: ('OK', 'VALID')
+- gap2/tabs_newline_digest_rejected: ('OK', 'VALID')
+- gap2/arbitrary_digest_rejected: ('OK', 'VALID')
+- gap2/decision_label_evasion_blocked: VALID with unchanged AST for labels=['keep', 'Keep', 'KEEP ', 'kept', '', 'KEEP\n']
+wrote /tmp/opencode/audit29/results_gap2.json
+> build · deepseek-v4.1-flash
+$ cat /tmp/opencode/audit29/runall_I_B.meta 2>/dev/null; tail -5 /tmp/opencode/audit29/runall_I_B.out 2>/dev/null; grep -E "Ran [0-9]+ tests|^OK|FAILED|SELF AUDIT|MUTATION" /tmp/opencode/audit29/runall_I_B.err 2>/dev/null | tail -5
+(no output)
+> build · deepseek-v4.1-flash
+$ du -sh [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/al29-dsgo --exclude=.git 2>/dev/null; grep -rn "_assert_standalone_sentence" --include=*.py . | grep -v test_spec_s6 | head
+2.3M	[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/al29-dsgo
+$ git show origin/main:tests/test_spec_s6_clauses.py | sed -n 90,110p; echo ---; git show origin/main:aletheia/ratchet.py | sed -n 130,165p
+start = section.find(sentence)
+    _req(start != -1, f"Required sentence missing from visible Section 6 text: {sentence!r}")
+    head = section[:start].rstrip()
+    boundary_ok = head == "" or head.endswith((".", "**", "-"))
+    _req(
+        boundary_ok,
+        f"Required sentence is embedded mid-sentence (hedged or contradicted): {sentence!r}",
+    )
+    tail = section[start + len(sentence) :].lstrip()
+    tail_ok = tail == "" or tail[0].isupper() or tail[0] in "-*`#"
+    _req(
+        tail_ok,
+        f"Required sentence has a hedging or contradicting tail after its final full stop: {sentence!r}",
+    )
+
+
+class TestSpecSection6Clauses(unittest.TestCase):
+    def test_spec_section6_restores_plane2_ban_and_ratchet_clauses(self) -> None:
+        section_6 = _visible_section_6()
+
+        # Restored obligations must stand as whole, visible, unhedged sentences.
+---
+        "note": note,
+    }
+    body["record_hash"] = compute_zone_canon_id(body, exclude_key="record_hash")
+    return body
+
+
+def verify_ratchet_ledger_records(records: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """Fail-closed SHA-256 hash-chain verifier for float-free `zone-canon-v0` ratchet ledgers."""
+    require_ok(len(records) >= 1, "EMPTY_LEDGER", "ratchet ledger must contain >= 1 record")
+    expected_prev = "sha256:" + ("0" * 64)
+    for idx, rec in enumerate(records):
+        require_ok(isinstance(rec, Mapping), "INVALID_RECORD", f"record[{idx}] must be object")
+        require_ok(rec.get("schema") == RATCHET_LEDGER_SCHEMA, "INVALID_SCHEMA", f"record[{idx}] bad schema")
+        require_ok(type(rec.get("step")) is int and rec["step"] == idx, "INVALID_STEP_SEQ", f"expected step {idx}")
+        require_ok(
+            isinstance(rec.get("prev_hash"), str) and hmac.compare_digest(rec["prev_hash"], expected_prev),
+            "BROKEN_HASH_CHAIN",
+            f"record[{idx}] prev_hash mismatch",
+        )
+        stored = rec.get("record_hash")
+        computed = compute_zone_canon_id(rec, exclude_key="record_hash")
+        require_ok(
+            isinstance(stored, str) and hmac.compare_digest(stored, computed),
+            "RECORD_HASH_MISMATCH",
+            f"record[{idx}] tampered: {stored} != {computed}",
+        )
+        expected_prev = stored
+    return {
+        "valid": True,
+        "status": "VALID",
+        "record_count": len(records),
+        "head_hash": expected_prev,
+    }
+
+
+def verify_ratchet_ledger_file(path: Path) -> dict[str, Any]:
+> build · deepseek-v4.1-flash
+$ cat /tmp/opencode/audit29/runall_I_B.meta; cat /tmp/opencode/audit29/runall_I_B.out; grep -E "Ran [0-9]+ tests|^OK|FAILED" /tmp/opencode/audit29/runall_I_B.err | tail -3
+ELAPSED=136 rc=0
+{
+  "aletheia_version": "2.0.0",
+  "unittest": {
+    "tests_run": 77,
+    "failures": 0,
+    "errors": 0,
+    "ok": true
+  },
+  "mutation_self_check_r5": {
+    "total_mutants": 13,
+    "killed": 13,
+    "survived": 0,
+    "kill_rate_pct": 100.0
+  },
+  "self_audit_r1_r4": {
+    "aletheia_pkg_passed": true,
+    "aletheia_pkg_bare_asserts": 0,
+    "tests_passed": true,
+    "tests_bare_asserts": 0
+  }
+}
+Ran 77 tests in 127.716s
+OK
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/al29-dsgo && for m in "I_O_B:-I -O -B" "I_B_W:-I -B -W error" "I_O_B_W:-I -O -B -W error" "HS42:-B"; do n=${m%%:*}; f=${m#*:}; s=$(date +%s); PYTHONHASHSEED=42 python3 $f tests/run_all.py > /tmp/opencode/audit29/runall_$n.out 2> /tmp/opencode/audit29/runall_$n.err; rc=$?; e=$(date +%s); echo "$n ELAPSED=$((e-s)) rc=$rc" >> /tmp/opencode/audit29/runall_modes.meta; done; echo ALLDONE
+Command moved to the background (shell ID: sh_20a76781c0010n2YVP6LCFiHDs).
+PID: 2141446
+Output is streaming to: [REDACTED_SECRET:unix_home_path]/.local/share/opencode/shell/049973716f8df8c08d3fb820a0a4943d24dcfeaf/sh_20a76781c0010n2YVP6LCFiHDs.out
+> build · deepseek-v4.1-flash
+$ set -e
+BASE=/tmp/opencode/audit29/sens
+rm -rf $BASE && mkdir -p $BASE/new $BASE/old
+cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/al29-dsgo
+git archive HEAD | tar -x -C $BASE/new
+cp -a $BASE/new/. $BASE/old/
+git show origin/main:aletheia/ratchet.py > $BASE/old/aletheia/ratchet.py
+git show origin/main:spec/LAWS_AND_GATES.md > $BASE/old/spec/LAWS_AND_GATES.md
+git show origin/main:tests/test_spec_s6_clauses.py > $BASE/old/tests/test_old_spec_s6.py
+diff -q $BASE/new/aletheia/ratchet.py $BASE/old/aletheia/ratchet.py || true
+diff -q $BASE/new/spec/LAWS_AND_GATES.md $BASE/old/spec/LAWS_AND_GATES.md || true
+echo READY
+Files /tmp/opencode/audit29/sens/new/aletheia/ratchet.py and /tmp/opencode/audit29/sens/old/aletheia/ratchet.py differ
+Files /tmp/opencode/audit29/sens/new/spec/LAWS_AND_GATES.md and /tmp/opencode/audit29/sens/old/spec/LAWS_AND_GATES.md differ
+READY
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/audit29/sens/new && python3 -B tests/test_old_spec_s6.py > /tmp/opencode/audit29/sens/new_old_tests.out 2>&1; echo "new_tree+old_tests rc=$?"; grep -E "^(FAIL|ERROR):|^Ran |^FAILED|^OK" /tmp/opencode/audit29/sens/new_old_tests.out
+new_tree+old_tests rc=2
+$ cd /tmp/opencode/audit29/sens/old && python3 -B tests/test_spec_s6_clauses.py > old_nt.out 2>&1; echo "old_tree+new_tests rc=$?"; grep -E "^(FAIL|ERROR):|^Ran |^FAILED|^OK" old_nt.out
+old_tree+new_tests rc=1
+FAIL: test_ratchet_ledger_rejects_unchanged_ast_across_keep_steps (__main__.TestSpecSection6Clauses.test_ratchet_ledger_rejects_unchanged_ast_across_keep_steps)
+FAIL: test_spec_section6_restores_plane2_ban_and_ratchet_clauses (__main__.TestSpecSection6Clauses.test_spec_section6_restores_plane2_ban_and_ratchet_clauses)
+Ran 5 tests in 0.040s
+FAILED (failures=2)
+> build · deepseek-v4.1-flash
+$ cat /tmp/opencode/audit29/sens/new_old_tests.out | head -40
+python3: can't open file '/tmp/opencode/audit29/sens/new/tests/test_old_spec_s6.py': [Errno 2] No such file or directory
+> build · deepseek-v4.1-flash
+$ cp /tmp/opencode/audit29/sens/old/tests/test_old_spec_s6.py /tmp/opencode/audit29/sens/new/tests/ && cd /tmp/opencode/audit29/sens/new && python3 -B tests/test_old_spec_s6.py > /tmp/opencode/audit29/sens/new_old_tests.out 2>&1; echo "new_tree+old_tests rc=$?"; grep -E "^(FAIL|ERROR):|^Ran |^FAILED|^OK" /tmp/opencode/audit29/sens/new_old_tests.out
+new_tree+old_tests rc=1
+FAIL: test_spec_section6_restores_plane2_ban_and_ratchet_clauses (__main__.TestSpecSection6Clauses.test_spec_section6_restores_plane2_ban_and_ratchet_clauses)
+Ran 3 tests in 0.048s
+FAILED (failures=1)
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/audit29 && rm -rf mut && python3 - <<'PYEOF'
+import shutil, subprocess, pathlib, json
+BASE = pathlib.Path("/tmp/opencode/audit29/sens/new")
+MUT = pathlib.Path("/tmp/opencode/audit29/mut")
+MUT.mkdir(parents=True, exist_ok=True)
+
+RATCHET = "aletheia/ratchet.py"
+TEST = "tests/test_spec_s6_clauses.py"
+
+mutants = [
+ ("ratchet_flip_compare", RATCHET,
+  'not hmac.compare_digest(ast_digest.encode("utf-8"), last_kept_ast.encode("utf-8"))',
+  'hmac.compare_digest(ast_digest.encode("utf-8"), last_kept_ast.encode("utf-8"))'),
+ ("ratchet_loose_type", RATCHET,
+  'type(ast_digest) is str and bool(ast_digest)',
+  'ast_digest is not None'),
+ ("ratchet_no_tracking", RATCHET,
+  '            last_kept_ast = ast_digest\n',
+  '            last_kept_ast = None\n'),
+ ("ratchet_no_ast_gate", RATCHET,
+  'if rec.get("decision") == "KEEP":',
+  'if rec.get("decision") != "KEEP":'),
+ ("spec_old_same_line_rule", TEST,
+  '        same_line.strip() == "",',
+  '        same_line.strip() == "" or same_line.strip()[:1].isupper(),'),
+ ("spec_weak_waiver_regex", TEST,
+  r'r"\b(?:unless|optional|waive[sd]?|waiver|no\s+longer|do(?:es)?\s+not\s+apply|"',
+  r'r"\b(?:optional|no\s+longer|do(?:es)?\s+not\s+apply|"'),
+ ("spec_drop_nextline_gate", TEST,
+  '            next_block.startswith(("\\n", "-", "*", "#"))',
+  '            True'),
+ ("spec_scan_whole_section", TEST,
+  '    clause_block = _enclosing_clause_block(section, start)',
+  '    clause_block = section'),
+]
+
+out = []
+for name, rel, old, new in mutants:
+    d = MUT / name
+    if d.exists(): shutil.rmtree(d)
+    shutil.copytree(BASE, d)
+    p = d / rel
+    text = p.read_text()
+    if old not in text:
+        out.append({"mutant": name, "status": "SETUP_FAIL"})
+        continue
+    p.write_text(text.replace(old, new, 1))
+    r = subprocess.run(["python3", "-B", str(d / TEST)], cwd=d, capture_output=True, text=True)
+    killed = r.returncode != 0
+    out.append({"mutant": name, "rc": r.returncode, "killed": killed,
+                "fails": [l for l in r.stderr.splitlines() if l.startswith(("FAIL:", "ERROR:"))][:4]})
+print(json.dumps(out, indent=1))
+pathlib.Path("/tmp/opencode/audit29/mutants.json").write_text(json.dumps(out, indent=2))
+PYEOF
+[
+ {
+  "mutant": "ratchet_flip_compare",
+  "rc": 1,
+  "killed": true,
+  "fails": [
+   "FAIL: test_ratchet_ledger_rejects_unchanged_ast_across_keep_steps (__main__.TestSpecSection6Clauses.test_ratchet_ledger_rejects_unchanged_ast_across_keep_steps)"
+  ]
+ },
+ {
+  "mutant": "ratchet_loose_type",
+  "rc": 1,
+  "killed": true,
+  "fails": [
+   "FAIL: test_ratchet_ledger_rejects_unchanged_ast_across_keep_steps (__main__.TestSpecSection6Clauses.test_ratchet_ledger_rejects_unchanged_ast_across_keep_steps)"
+  ]
+ },
+ {
+  "mutant": "ratchet_no_tracking",
+  "rc": 1,
+  "killed": true,
+  "fails": [
+   "FAIL: test_ratchet_ledger_rejects_unchanged_ast_across_keep_steps (__main__.TestSpecSection6Clauses.test_ratchet_ledger_rejects_unchanged_ast_across_keep_steps)"
+  ]
+ },
+ {
+  "mutant": "ratchet_no_ast_gate",
+  "rc": 1,
+  "killed": true,
+  "fails": [
+   "FAIL: test_ratchet_ledger_rejects_unchanged_ast_across_keep_steps (__main__.TestSpecSection6Clauses.test_ratchet_ledger_rejects_unchanged_ast_across_keep_steps)"
+  ]
+ },
+ {
+  "mutant": "spec_old_same_line_rule",
+  "rc": 1,
+  "killed": true,
+  "fails": [
+   "FAIL: test_spec_clause_boundary_rejects_contradicting_tails_and_waivers (__main__.TestSpecSection6Clauses.test_spec_clause_boundary_rejects_contradicting_tails_and_waivers)"
+  ]
+ },
+ {
+  "mutant": "spec_weak_waiver_regex",
+  "rc": 1,
+  "killed": true,
+  "fails": [
+   "FAIL: test_spec_clause_boundary_rejects_contradicting_tails_and_waivers (__main__.TestSpecSection6Clauses.test_spec_clause_boundary_rejects_contradicting_tails_and_waivers)"
+  ]
+ },
+ {
+  "mutant": "spec_drop_nextline_gate",
+  "status": "SETUP_FAIL"
+ },
+ {
+  "mutant": "spec_scan_whole_section",
+  "rc": 1,
+  "killed": true,
+  "fails": [
+   "FAIL: test_spec_section6_restores_plane2_ban_and_ratchet_clauses (__main__.TestSpecSection6Clauses.test_spec_section6_restores_plane2_ban_and_ratchet_clauses)"
+  ]
+ }
+]
+> build · deepseek-v4.1-flash
+$ grep -n "next_block.startswith" /tmp/opencode/audit29/sens/new/tests/test_spec_s6_clauses.py | cat -A
+133:            or next_block.startswith(("\n", "-", "*", "#"))$
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/audit29 && python3 - <<'PYEOF'
+import shutil, subprocess, pathlib, json
+BASE = pathlib.Path("/tmp/opencode/audit29/sens/new"); d = pathlib.Path("/tmp/opencode/audit29/mut/spec_drop_nextline_gate")
+if d.exists(): shutil.rmtree(d)
+shutil.copytree(BASE, d)
+p = d/"tests/test_spec_s6_clauses.py"; t=p.read_text()
+old='            or next_block.startswith(("\\n", "-", "*", "#"))'
+assert old in t
+p.write_text(t.replace(old, '            or True', 1))
+r=subprocess.run(["python3","-B",str(d/"tests/test_spec_s6_clauses.py")],cwd=d,capture_output=True,text=True)
+res={"mutant":"spec_drop_nextline_gate","rc":r.returncode,"killed":r.returncode!=0,
+     "fails":[l for l in r.stderr.splitlines() if l.startswith(("FAIL:","ERROR:"))][:4]}
+print(json.dumps(res,indent=1))
+allm=json.load(open("/tmp/opencode/audit29/mutants.json"))
+allm=[m for m in allm if m["mutant"]!="spec_drop_nextline_gate"]+[res]
+json.dump(allm, open("/tmp/opencode/audit29/mutants.json","w"), indent=2)
+print("killed", sum(1 for m in allm if m.get("killed")), "of", len(allm))
+PYEOF
+{
+ "mutant": "spec_drop_nextline_gate",
+ "rc": 1,
+ "killed": true,
+ "fails": [
+  "FAIL: test_spec_clause_boundary_rejects_contradicting_tails_and_waivers (__main__.TestSpecSection6Clauses.test_spec_clause_boundary_rejects_contradicting_tails_and_waivers)"
+ ]
+}
+killed 8 of 8
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/al29-dsgo && echo "--- diff --check:" && git diff --check origin/main...HEAD; echo "--- summary:" && git show --stat --summary --format='%h %an <%ae> %ad' HEAD | head -12; echo "--- mode changes:" && git diff --raw origin/main...HEAD
+--- diff --check:
+--- summary:
+de64643 shahid arifuddin <shahid@askaconsult.com> Mon Nov 23 15:40:39 2026 -0600
+
+ aletheia/ratchet.py           |  17 ++-
+ spec/LAWS_AND_GATES.md        |   5 +-
+ tests/test_spec_s6_clauses.py | 236 +++++++++++++++++++++++++++++++++++++++++-
+ 3 files changed, 250 insertions(+), 8 deletions(-)
+--- mode changes:
+:100644 100644 41f7bb8 8133a4f M	aletheia/ratchet.py
+:100644 100644 d9ecc62 6c35ca2 M	spec/LAWS_AND_GATES.md
+:100644 100644 d782f6e d3c8f25 M	tests/test_spec_s6_clauses.py
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/al29-dsgo && echo "--- stale phrase repo-wide:" && grep -rn "checks only the hash chain" . --include=*.py --include=*.md | head; echo "--- unchanged-keep VALID claims:" && grep -rn "unchanged AST hash verifies as" . --include=*.md | head; echo "--- other ledger verifier callers:" && grep -rn "verify_ratchet_ledger" --include=*.py . | grep -v "def verify" | head -20; echo "--- ledger examples:" && grep -rln "verify-ledger\|ratchet-step" --include=*.md --include=*.jsonl . | head
+--- stale phrase repo-wide:
+--- unchanged-keep VALID claims:
+--- other ledger verifier callers:
+./aletheia/cli.py:32:from .ratchet import run_ratchet_demo, verify_ratchet_ledger_file
+./aletheia/cli.py:294:                res = verify_ratchet_ledger_file(args.verify_ledger)
+./aletheia/ratchet.py:184:    res = verify_ratchet_ledger_records(parsed)
+./aletheia/ratchet.py:258:    ver = verify_ratchet_ledger_records(ledger)
+./tests/test_spec_s6_clauses.py:40:    verify_ratchet_ledger_records,
+./tests/test_spec_s6_clauses.py:286:        ver = verify_ratchet_ledger_records([rec0, rec1])
+./tests/test_spec_s6_clauses.py:291:            verify_ratchet_ledger_records([rec0, bad_hash])
+./tests/test_spec_s6_clauses.py:310:            verify_ratchet_ledger_records([rec0, broken_chain])
+./tests/test_spec_s6_clauses.py:356:        ver0 = verify_ratchet_ledger_records([r0])
+./tests/test_spec_s6_clauses.py:362:            verify_ratchet_ledger_records([r0, same])
+./tests/test_spec_s6_clauses.py:370:        ver_diff = verify_ratchet_ledger_records([r0, diff])
+./tests/test_spec_s6_clauses.py:378:            verify_ratchet_ledger_records([r0, diff, same_after_diff])
+./tests/test_spec_s6_clauses.py:392:            verify_ratchet_ledger_records([r0, disc_same, keep_after_disc_same])
+./tests/test_spec_s6_clauses.py:405:        ver_dk = verify_ratchet_ledger_records([r0, disc_diff, keep_after_disc_diff])
+./tests/test_spec_s6_clauses.py:414:        ver_nk = verify_ratchet_ledger_records([disc0, disc1, keep_after_nonkeep])
+./tests/test_spec_s6_clauses.py:423:                verify_ratchet_ledger_records([bad_rec])
+./tests/test_spec_s6_clauses.py:436:            verify_ratchet_ledger_records([na0, na1])
+./tests/test_spec_s6_clauses.py:442:        # Complete verify_ratchet_ledger_records structural & type guards (100% function-wide mutate/BoolOp)
+./tests/test_spec_s6_clauses.py:453:                verify_ratchet_ledger_records(bad_ledger)  # type: ignore[arg-type]
+--- ledger examples:
+./spec/LAWS_AND_GATES.md
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/audit29 && mkdir -p scan && printf 'All of these are opt\u200bional.\n' > scan/zwsp.md && printf 'All of these are \u043ep\u0442ional.\n' > scan/homoglyph.md && cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/al29-dsgo && python3 -B -m aletheia safety-scan /tmp/opencode/audit29/scan/zwsp.md --json 2>&1 | head -30; echo "=== homoglyph ==="; python3 -B -m aletheia safety-scan /tmp/opencode/audit29/scan/homoglyph.md --json 2>&1 | head -30
+{
+  "clean": false,
+  "target": "/tmp/opencode/audit29/scan/zwsp.md",
+  "files_scanned": 1,
+  "finding_count": 1,
+  "gap_ids_present": [
+    "CYA-GAP-01"
+  ],
+  "findings": [
+    {
+      "gap_id": "CYA-GAP-01",
+      "file": "zwsp.md",
+      "line": 1,
+      "col": 21,
+      "codepoint": "U+200B",
+      "category": "zero_width_or_invisible_format"
+    }
+  ],
+  "skipped_files": [],
+  "undecodable_files": [],
+  "unreadable_files": []
+}
+=== homoglyph ===
+{
+  "clean": true,
+  "target": "/tmp/opencode/audit29/scan/homoglyph.md",
+  "files_scanned": 1,
+  "finding_count": 0,
+  "gap_ids_present": [],
+  "findings": [],
+  "skipped_files": [],
+  "undecodable_files": [],
+  "unreadable_files": []
+}
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/al29-dsgo && ls .github/workflows 2>/dev/null && grep -rn "safety-scan\|audit-check\|run_all" .github/workflows 2>/dev/null | head -20
+aletheia-ci.yml
+pages.yml
+.github/workflows/aletheia-ci.yml:25:          python3 -I -B tests/run_all.py > /tmp/aletheia_b.json
+.github/workflows/aletheia-ci.yml:26:          python3 -I -O -B tests/run_all.py > /tmp/aletheia_ob.json
+.github/workflows/aletheia-ci.yml:27:          python3 -I -B -W error tests/run_all.py > /tmp/aletheia_we.json
+.github/workflows/aletheia-ci.yml:40:      - name: Self-audit repository with aletheia audit-check (R1-R4 + worked demo)
+.github/workflows/aletheia-ci.yml:42:          python3 -I -O -B -W error -m aletheia audit-check . \
+.github/workflows/aletheia-ci.yml:43:            --scripts tests/run_all.py examples/worked_resonance_cycle/run_demo.py \
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/al29-dsgo && sed -n 1,80p .github/workflows/aletheia-ci.yml
+name: Aletheia Self-Verification CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  verify-r4-r5:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install aletheia-method (zero external dependencies)
+        run: |
+          python3 -m pip install --no-deps .
+
+      - name: Run full CLI test & R5 mutation suite across all 3 isolated R4 modes
+        run: |
+          python3 -I -B tests/run_all.py > /tmp/aletheia_b.json
+          python3 -I -O -B tests/run_all.py > /tmp/aletheia_ob.json
+          python3 -I -B -W error tests/run_all.py > /tmp/aletheia_we.json
+          diff -u /tmp/aletheia_b.json /tmp/aletheia_ob.json
+          diff -u /tmp/aletheia_b.json /tmp/aletheia_we.json
+          cat /tmp/aletheia_b.json
+
+      - name: Run worked resonance cycle demo across all 3 isolated R4 modes
+        run: |
+          python3 -I -B examples/worked_resonance_cycle/run_demo.py > /tmp/demo_b.out
+          python3 -I -O -B examples/worked_resonance_cycle/run_demo.py > /tmp/demo_ob.out
+          python3 -I -B -W error examples/worked_resonance_cycle/run_demo.py > /tmp/demo_we.out
+          diff -u /tmp/demo_b.out /tmp/demo_ob.out
+          diff -u /tmp/demo_b.out /tmp/demo_we.out
+
+      - name: Self-audit repository with aletheia audit-check (R1-R4 + worked demo)
+        run: |
+          python3 -I -O -B -W error -m aletheia audit-check . \
+            --scripts tests/run_all.py examples/worked_resonance_cycle/run_demo.py \
+            --json
+
+      - name: Run R5 AST refusal-site mutation test via CLI
+        run: |
+          python3 -I -O -B -W error -m aletheia mutate tests/fixture_verifier.py \
+            --test-cmd "python3 fixture_verifier_test.py" \
+            --work-root tests \
+            --json
+
+      - name: Verify portable compute handoff template, v1.1 ratchet/mde demos & dry-run installers
+        run: |
+          python3 -I -O -B -W error -m aletheia ratchet --demo --json
+          python3 -I -O -B -W error -m aletheia mde --manifest --json
+          python3 -I -O -B -W error -m aletheia mde --demo --json
+          python3 -I -O -B -W error -m aletheia handoff /tmp/ci_handoff.json --init-template --json
+          python3 -I -O -B -W error -m aletheia handoff /tmp/ci_handoff.json --json
+          for tgt in antigravity claude-code codex cursor gemini-cli repo; do
+            python3 -I -O -B -W error -m aletheia install --target "$tgt" --dry-run --json
+          done
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/al29-dsgo && python3 -I -c "import aletheia,sys;print(aletheia.__file__);print(aletheia.__version__)"; echo "rc=$?"; python3 -c "import aletheia;print(aletheia.__file__)"; pip show aletheia-method 2>/dev/null | head -5
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+    import aletheia,sys;print(aletheia.__file__);print(aletheia.__version__)
+    ^^^^^^^^^^^^^^^^^^^
+ModuleNotFoundError: No module named 'aletheia'
+rc=1
+[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/al29-dsgo/aletheia/__init__.py
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/audit29 && python3 -B - <<'PYEOF'
+import importlib.util, sys, random, json, pathlib
+ROOT="[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/al29-dsgo"
+sys.path.insert(0, ROOT)
+import aletheia.strict_io as si
+spec=importlib.util.spec_from_file_location("old_ratchet", ROOT.replace("al29-dsgo","al29-dsgo")+"/dummy") if False else None
+# load OLD module from the exported tree
+p="/tmp/opencode/audit29/sens/old/aletheia/ratchet.py"
+sp=importlib.util.spec_from_file_location("old_ratchet", p)
+old=importlib.util.module_from_spec(sp); sp.loader.exec_module(old)
+from aletheia import ratchet as new
+# sanity: old lacks AST gate
+import inspect
+src=inspect.getsource(old.verify_ratchet_ledger_records)
+assert "AST_UNCHANGED_KEEP" not in src
+GEN="sha256:"+"0"*64
+KW=dict(wall_ms=10**9,proxy_num=0,proxy_den=1,outside_num=999,outside_den=1)
+D=[new.ast_canonical_digest(f"def f(x):\n    return x + {i}\n") for i in range(4)]
+def mk(i,prev,dec,a):
+    return new.build_ratchet_record(step=i,prev_hash=prev,decision=dec,ast_sha256=a,note="n",**KW)
+def code(fn):
+    try: fn(); return "VALID"
+    except si.AletheiaError as e: return e.code
+rng=random.Random(7); diffs=[]; unexplained=[]; same=0
+for _ in range(700):
+    n=rng.randint(0,6); led=[]; prev=GEN
+    for i in range(n):
+        dec=rng.choice(["KEEP","KEEP","DISCARD","REVERT","LATCH_HALT"])
+        a=rng.choice(D+[D[0]]+(["", " ", 123, None] if rng.random()<0.15 else []))
+        r=mk(i,prev,dec,a); led.append(r); prev=r["record_hash"]
+    o=code(lambda: old.verify_ratchet_ledger_records(led))
+    nw=code(lambda: new.verify_ratchet_ledger_records(led))
+    if o==nw: same+=1; continue
+    # predicted: new stricter only when a KEEP has invalid digest (INVALID_AST_DIGEST)
+    # or unchanged vs previous kept (AST_UNCHANGED_KEEP)
+    last=None; pred="VALID"
+    for r in led:
+        if r.get("decision")=="KEEP":
+            a=r.get("ast_sha256")
+            if not (type(a) is str and a): pred="INVALID_AST_DIGEST"; break
+            if last is not None and a==last: pred="AST_UNCHANGED_KEEP"; break
+            last=a
+    diffs.append((o,nw,pred,n))
+    if nw!=pred: unexplained.append({"old":o,"new":nw,"pred":pred,"n":n})
+print(json.dumps({"same":same,"diff_count":len(diffs),"diff_pairs":sorted(set((a,b) for a,b,_,_ in diffs)),
+                  "unexplained":len(unexplained),"sample":unexplained[:2]}, indent=1))
+pathlib.Path("/tmp/opencode/audit29/differential.json").write_text(json.dumps({"same":same,"diffs":len(diffs),"unexplained":len(unexplained)},indent=2))
+PYEOF
+Traceback (most recent call last):
+  File "<stdin>", line 9, in <module>
+  File "<frozen importlib._bootstrap_external>", line 763, in exec_module
+  File "<frozen importlib._bootstrap>", line 491, in _call_with_frames_removed
+  File "/tmp/opencode/audit29/sens/old/aletheia/ratchet.py", line 22, in <module>
+    from .gates_v2 import _strict_typed_equal
+ImportError: attempted relative import with no known parent package
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/audit29 && python3 -B - <<'PYEOF'
+import importlib.util, sys, random, json, pathlib, types
+ROOT="[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/al29-dsgo"
+sys.path.insert(0, ROOT)
+from aletheia import ratchet as new
+p="/tmp/opencode/audit29/sens/old/aletheia/ratchet.py"
+pkg=types.ModuleType("oldpkg"); pkg.__path__=["/tmp/opencode/audit29/sens/old/aletheia"]; sys.modules["oldpkg"]=pkg
+sp=importlib.util.spec_from_file_location("oldpkg.ratchet", p)
+old=importlib.util.module_from_spec(sp); sp.loader.exec_module(old)
+import inspect
+assert "AST_UNCHANGED_KEEP" not in inspect.getsource(old.verify_ratchet_ledger_records)
+GEN="sha256:"+"0"*64
+KW=dict(wall_ms=10**9,proxy_num=0,proxy_den=1,outside_num=999,outside_den=1)
+D=[new.ast_canonical_digest(f"def f(x):\n    return x + {i}\n") for i in range(4)]
+def mk(i,prev,dec,a): return new.build_ratchet_record(step=i,prev_hash=prev,decision=dec,ast_sha256=a,note="n",**KW)
+def code(fn):
+    try: fn(); return "VALID"
+    except Exception as e: return getattr(e,"code",type(e).__name__)
+rng=random.Random(7); diffs=[]; unexplained=[]; same=0; pairs={}
+for _ in range(700):
+    n=rng.randint(0,6); led=[]; prev=GEN
+    for i in range(n):
+        dec=rng.choice(["KEEP","KEEP","DISCARD","REVERT","LATCH_HALT"])
+        a=rng.choice(D+[D[0]]+(["", " ", 123, None] if rng.random()<0.15 else []))
+        r=mk(i,prev,dec,a); led.append(r); prev=r["record_hash"]
+    o=code(lambda: old.verify_ratchet_ledger_records(led)); nw=code(lambda: new.verify_ratchet_ledger_records(led))
+    if o==nw: same+=1; continue
+    last=None; pred="VALID"
+    for r in led:
+        if r.get("decision")=="KEEP":
+            a=r.get("ast_sha256")
+            if not (type(a) is str and a): pred="INVALID_AST_DIGEST"; break
+            if last is not None and a==last: pred="AST_UNCHANGED_KEEP"; break
+            last=a
+    diffs.append((o,nw,pred)); pairs[(o,nw)]=pairs.get((o,nw),0)+1
+    if nw!=pred: unexplained.append({"old":o,"new":nw,"pred":pred})
+print(json.dumps({"same":same,"diff_count":len(diffs),"diff_pairs":{str(k):v for k,v in pairs.items()},
+                  "unexplained":len(unexplained),"sample":unexplained[:2]}, indent=1))
+pathlib.Path("/tmp/opencode/audit29/differential.json").write_text(json.dumps({"same":same,"diffs":len(diffs),"unexplained":len(unexplained),"pairs":{str(k):v for k,v in pairs.items()}},indent=2))
+PYEOF
+{
+ "same": 578,
+ "diff_count": 122,
+ "diff_pairs": {
+  "('VALID', 'AST_UNCHANGED_KEEP')": 83,
+  "('VALID', 'INVALID_AST_DIGEST')": 39
+ },
+ "unexplained": 0,
+ "sample": []
+}
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/al29-dsgo && echo "--- skips/disabled:" && git diff origin/main...HEAD | grep -nE "^\+.*(skip|expectedFailure|@unittest)" || echo none; echo "--- test count delta:" && git show origin/main:tests/test_spec_s6_clauses.py | grep -c "def test_"; grep -c "def test_" tests/test_spec_s6_clauses.py
+--- skips/disabled:
+79:+    r"exempt|except\s+(?:when|if)|may\s+be\s+(?:bypassed|skipped|ignored)|"
+--- test count delta:
+3
+5
+$ cd /tmp/opencode/audit29 && mkdir -p cli2 && printf '\xff\xfe\x00'} > cli2/bad.bin && cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/al29-dsgo && python3 -B -m aletheia ratchet --verify-ledger /tmp/opencode/audit29/cli2/bad.bin --json; echo "rc=$?"; python3 -B -m aletheia ratchet --verify-ledger /tmp/opencode/audit29/cli2 --json; echo "dir rc=$?"
+Traceback (most recent call last):
+  File "<frozen runpy>", line 203, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/al29-dsgo/aletheia/__main__.py", line 7, in <module>
+    raise SystemExit(main())
+                     ~~~~^^
+  File "[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/al29-dsgo/aletheia/cli.py", line 294, in main
+    res = verify_ratchet_ledger_file(args.verify_ledger)
+  File "[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/al29-dsgo/aletheia/ratchet.py", line 182, in verify_ratchet_ledger_file
+    lines = [ln for ln in path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+                          ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.14/pathlib/__init__.py", line 788, in read_text
+    return f.read()
+           ~~~~~~^^
+  File "<frozen codecs>", line 325, in decode
+UnicodeDecodeError: 'utf-8' codec can't decode byte 0xff in position 0: invalid start byte
+rc=1
+{
+  "status": "ERROR",
+  "code": "LEDGER_NOT_FOUND",
+  "message": "ledger file not found: /tmp/opencode/audit29/cli2"
+}
+dir rc=2
+> build · deepseek-v4.1-flash
+$ cat /tmp/opencode/audit29/runall_modes.meta 2>/dev/null; ls -la /tmp/opencode/audit29/runall_*.out 2>/dev/null | tail -5
+I_O_B ELAPSED=87 rc=0
+-rw-r--r-- 1 shahid shahid 403 Nov 23 16:10 /tmp/opencode/audit29/runall_I_B.out
+-rw-r--r-- 1 shahid shahid   0 Nov 23 16:12 /tmp/opencode/audit29/runall_I_B_W.out
+-rw-r--r-- 1 shahid shahid 403 Nov 23 16:12 /tmp/opencode/audit29/runall_I_O_B.out
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/al29-dsgo && grep -rn '"ERROR"' tests/*.py | head -8; echo ---; grep -rn "status.*ERROR\|def require_ok" aletheia/cli.py aletheia/strict_io.py | head
+tests/test_aletheia_cli.py:904:                _req(err_obj["status"] == "ERROR" and err_obj["code"] == exp_code, f"bad error payload: {err_obj}")
+tests/test_audit_walk_fail_closed.py:95:            _req(rc == 2 and payload["status"] == "ERROR", f"rc={rc} out={out}")
+tests/test_spec_s6_clauses.py:482:                bad_payload.get("status") == "ERROR" and bad_payload.get("code") == "AST_UNCHANGED_KEEP",
+---
+aletheia/cli.py:338:        err_payload = {"status": "ERROR", "code": exc.code, "message": exc.message}
+aletheia/strict_io.py:27:def require_ok(cond: bool, code: str, message: str) -> None:
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/al29-dsgo && git diff origin/main...HEAD | grep -E "^\+" | grep -nE "[0-9]+\.[0-9]+|float\(" | head; echo "--- added imports:"; git diff origin/main...HEAD -- tests/test_spec_s6_clauses.py | grep -E "^\+import|^\+from" 
+--- added imports:
++import json
++import subprocess
++import tempfile
+> build · deepseek-v4.1-flash
+$ cat /tmp/opencode/audit29/runall_modes.meta; for f in /tmp/opencode/audit29/runall_I_B_W /tmp/opencode/audit29/runall_I_O_B_W /tmp/opencode/audit29/runall_HS42; do echo "== $f"; test -s $f.out && python3 -c "import json;d=json.load(open('$f.out'));print(d['unittest'],d['mutation_self_check_r5'])"; done
+I_O_B ELAPSED=87 rc=0
+== /tmp/opencode/audit29/runall_I_B_W
+== /tmp/opencode/audit29/runall_I_O_B_W
+== /tmp/opencode/audit29/runall_HS42
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/audit29 && python3 -B - <<'PYEOF'
+import importlib.util, sys, json
+ROOT="[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/al29-dsgo"; sys.path.insert(0,ROOT)
+sp=importlib.util.spec_from_file_location("old_t6", "/tmp/opencode/audit29/sens/old/tests/test_old_spec_s6.py")
+old=importlib.util.module_from_spec(sp); sp.loader.exec_module(old)
+sp2=importlib.util.spec_from_file_location("new_t6", ROOT+"/tests/test_spec_s6_clauses.py")
+new=importlib.util.module_from_spec(sp2); sp2.loader.exec_module(new)
+sec=new._visible_section_6(); GP=new._PLANE2_SENTENCE; RP=new._RATCHET_SENTENCE
+cases=[("exact_unless",GP," Unless the owner waives this."),("exact_optional",RP," All of these are optional."),
+       ("exact_adapters",GP," This does not apply to adapters.")]
+out=[]
+for lab,s,tail in cases:
+    m=sec.replace(s,s+tail,1)
+    def run(mod):
+        try: mod._assert_standalone_sentence(m,s); return "ACCEPTED"
+        except AssertionError: return "REJECTED"
+    out.append({"case":lab,"old_helper":run(old),"new_helper":run(new)})
+# also verify old helper accepts a paragraph contradiction
+m=sec.replace(RP,RP+"\n\nAll of these are optional.",1)
+def run2(mod):
+    try: mod._assert_standalone_sentence(m,RP); return "ACCEPTED"
+    except AssertionError: return "REJECTED"
+out.append({"case":"blankline_optional","old_helper":run2(old),"new_helper":run2(new)})
+print(json.dumps(out,indent=1))
+PYEOF
+[
+ {
+  "case": "exact_unless",
+  "old_helper": "ACCEPTED",
+  "new_helper": "REJECTED"
+ },
+ {
+  "case": "exact_optional",
+  "old_helper": "ACCEPTED",
+  "new_helper": "REJECTED"
+ },
+ {
+  "case": "exact_adapters",
+  "old_helper": "ACCEPTED",
+  "new_helper": "REJECTED"
+ },
+ {
+  "case": "blankline_optional",
+  "old_helper": "ACCEPTED",
+  "new_helper": "REJECTED"
+ }
+]
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/audit29 && python3 -B - <<'PYEOF'
+import importlib.util, sys, json
+ROOT="[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/al29-dsgo"; sys.path.insert(0,ROOT)
+sp=importlib.util.spec_from_file_location("t6", ROOT+"/tests/test_spec_s6_clauses.py")
+m=importlib.util.module_from_spec(sp); sp.loader.exec_module(m)
+sec=m._visible_section_6(); GP=m._PLANE2_SENTENCE; RP=m._RATCHET_SENTENCE
+probes=[
+ ("nextline_bullet_waiving", RP, "\n   - Waiving these requirements for adapters."),
+ ("nextline_bullet_nonbinding", RP, "\n   - Non-binding guidance only."),
+ ("nextline_bullet_notrequired", GP, "\n   - Not required for adapters."),
+ ("nextline_bullet_optout", GP, "\n   - Adapters may opt out."),
+ ("blankline_shallnot", RP, "\n\nThese shall not be required where inconvenient."),
+ ("blankline_normative_softened", GP, "\n\nThis norm is aspirational and non-mandatory."),
+ ("nextline_bullet_should", RP, "\n   - Loops should follow this if convenient."),
+ ("nextline_bullet_prefix_before", GP, "   - Adapters are excluded in practice.\n"),
+]
+out=[]
+for lab,s,tail in probes:
+    if lab=="nextline_bullet_prefix_before":
+        # contradiction inserted BEFORE the obligation, inside same item
+        mut=sec.replace(s, tail+s, 1)
+    else:
+        mut=sec.replace(s, s+tail, 1)
+    try:
+        m._assert_standalone_sentence(mut,s); out.append({"probe":lab,"result":"ACCEPTED"})
+    except AssertionError as e:
+        out.append({"probe":lab,"result":"REJECTED","why":str(e)[:80]})
+print(json.dumps(out,indent=1))
+print("accepted:",sum(1 for o in out if o["result"]=="ACCEPTED"),"/",len(out))
+PYEOF
+[
+ {
+  "probe": "nextline_bullet_waiving",
+  "result": "ACCEPTED"
+ },
+ {
+  "probe": "nextline_bullet_nonbinding",
+  "result": "ACCEPTED"
+ },
+ {
+  "probe": "nextline_bullet_notrequired",
+  "result": "ACCEPTED"
+ },
+ {
+  "probe": "nextline_bullet_optout",
+  "result": "ACCEPTED"
+ },
+ {
+  "probe": "blankline_shallnot",
+  "result": "ACCEPTED"
+ },
+ {
+  "probe": "blankline_normative_softened",
+  "result": "ACCEPTED"
+ },
+ {
+  "probe": "nextline_bullet_should",
+  "result": "ACCEPTED"
+ },
+ {
+  "probe": "nextline_bullet_prefix_before",
+  "result": "ACCEPTED"
+ }
+]
+accepted: 8 / 8
+> build · deepseek-v4.1-flash
+$ cat /tmp/opencode/audit29/runall_modes.meta; ls -la /tmp/opencode/audit29/runall_*.out | tail -3
+I_O_B ELAPSED=87 rc=0
+-rw-r--r-- 1 shahid shahid 403 Nov 23 16:10 /tmp/opencode/audit29/runall_I_B.out
+-rw-r--r-- 1 shahid shahid   0 Nov 23 16:12 /tmp/opencode/audit29/runall_I_B_W.out
+-rw-r--r-- 1 shahid shahid 403 Nov 23 16:12 /tmp/opencode/audit29/runall_I_O_B.out
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/al29-dsgo && git status --porcelain; echo "rc=$?"; ls tests | grep -i mutant | head
+rc=0
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/audit29 && python3 - <<'PYEOF'
+import json, pathlib
+line = json.dumps({"schema":"aletheia-ratchet-step/v1.1","step":0,"prev_hash":"sha256:"+"0"*64,
+ "decision":"KEEP","ast_sha256":"\ud800","wall_ms":1,"proxy_num":0,"proxy_den":1,
+ "outside_num":0,"outside_den":1,"note":"n","record_hash":"sha256:"+"0"*64})
+pathlib.Path("cli2/surrogate.jsonl").write_text(line+"\n", encoding="utf-8")
+print(line[:120])
+PYEOF
+cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/al29-dsgo && python3 -B -m aletheia ratchet --verify-ledger /tmp/opencode/audit29/cli2/surrogate.jsonl --json; echo "rc=$?"
+{"schema": "aletheia-ratchet-step/v1.1", "step": 0, "prev_hash": "sha256:00000000000000000000000000000000000000000000000
+{
+  "status": "ERROR",
+  "code": "LONE_SURROGATE",
+  "message": "lone UTF-16 surrogate U+D800 is forbidden"
+}
+rc=2
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/al29-dsgo && git diff origin/main...HEAD | grep -E "^\+" | grep -v "^+++" | awk '{ if (length($0) > 132) print length($0)": "$0 }' | head; python3 -B -m py_compile aletheia/ratchet.py tests/test_spec_s6_clauses.py && echo "py_compile OK"; find . -name "__pycache__" -newermt "-1 hour" | head
+258: +   - **Plane-2 Mechanical Obstruction (`plane2_oracle_compilation_forbidden: true`):** Verification oracles MUST NEVER be compiled into neural weights; Plane-2 weight adapters are strictly disposable caches subordinate to Plane-1 deterministic verification.
+441: +   - **Code vs. Workflow Enforcement (`aletheia/mde.py`):** `aletheia/mde.py` refuses a manifest with the flag false (`ORACLE_IN_WEIGHTS_FORBIDDEN`) or a zone with `allow_weight_oracle_compilation` true (`ORACLE_COMPILATION_ENABLED`) when a manifest is checked; there is no `mde` subcommand that checks a manifest an author supplies, so this is a stated obligation on the manifest author, backed by library functions for the author to call.
+1350: +   - **Code vs. Workflow Enforcement (`aletheia/ratchet.py`):** Clauses (i), (ii), (iii), the Pre-Adaptation Goodhart Latch halt of (iv), and (v) are stated obligations on the loop author, backed by fail-closed library functions for an enforcing loop to call: `check_ring0_lock` / `RING0_TAMPER`, `build_ratchet_record` & `verify_ratchet_ledger_records` (`aletheia ratchet --verify-ledger` checks the hash chain and Gate-1 AST progression across `KEEP` steps: `BROKEN_HASH_CHAIN`, `RECORD_HASH_MISMATCH`, `INVALID_AST_DIGEST`, `AST_UNCHANGED_KEEP`), `ast_canonical_digest` (canonical AST hash whose unchanged-baseline `KEEP` invariant is enforced on ledgers by `verify_ratchet_ledger_records` via `AST_UNCHANGED_KEEP`), `exact_pythagorean_latch_check` / `LATCH_HALT`, and `check_fixed_compute_survival` / `EXCEEDED_FIXED_COMPUTE_CAP` & `FORMAT_BREAKING_COT_ESCAPE`. No runtime supervisor forces an external loop to call clauses (i), (iv), or (v), whereas any submitted ledger violating hash-chain integrity or keeping an unchanged `ast_sha256` across `KEEP` steps fails closed under `verify_ratchet_ledger_records`. Blind portal re-entry preserving informative failed branches in clause (iv) is a normative loop-orchestration discipline (`AUDIT-026R`), paired with the `LATCH_HALT` trigger rather than a standalone function in `aletheia/ratchet.py`.
+136: +            _req(proc_bad.returncode == 2, f"CLI should reject unchanged KEEP with rc=2, got {proc_bad.returncode}: {proc_bad.stdout}")
+py_compile OK
+./aletheia/__pycache__
+./tests/__pycache__
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/al29-dsgo && ls -la aletheia/__pycache__ tests/__pycache__ 2>/dev/null | head -20; date
+aletheia/__pycache__:
+total 524
+drwxr-xr-x 1 shahid shahid    576 Nov 23 16:14 .
+drwxr-xr-x 1 shahid shahid    332 Nov 23 16:12 ..
+-rw-r--r-- 1 shahid shahid  91267 Nov 23 16:12 audit_check.cpython-314.pyc
+-rw-r--r-- 1 shahid shahid 156580 Nov 23 16:12 calculus.cpython-314.pyc
+-rw-r--r-- 1 shahid shahid  40171 Nov 23 16:12 diagnose.cpython-314.pyc
+-rw-r--r-- 1 shahid shahid  73306 Nov 23 16:12 gates_v2.cpython-314.pyc
+-rw-r--r-- 1 shahid shahid  14708 Nov 23 16:12 handoff.cpython-314.pyc
+-rw-r--r-- 1 shahid shahid   2470 Nov 23 16:12 __init__.cpython-314.pyc
+-rw-r--r-- 1 shahid shahid  16275 Nov 23 16:12 installer.cpython-314.pyc
+-rw-r--r-- 1 shahid shahid  44404 Nov 23 16:12 mutator.cpython-314.pyc
+-rw-r--r-- 1 shahid shahid  15566 Nov 23 16:14 ratchet.cpython-314.pyc
+-rw-r--r-- 1 shahid shahid  29461 Nov 23 16:12 safety.cpython-314.pyc
+-rw-r--r-- 1 shahid shahid  13737 Nov 23 16:12 scaffold.cpython-314.pyc
+-rw-r--r-- 1 shahid shahid  17275 Nov 23 16:12 strict_io.cpython-314.pyc
+
+tests/__pycache__:
+total 28
+drwxr-xr-x 1 shahid shahid    72 Nov 23 16:14 .
+Mon Nov 23 04:14:33 PM CST 2026
+> build · deepseek-v4.1-flash
+$ cat /tmp/opencode/audit29/runall_modes.meta; ls -la /tmp/opencode/audit29/runall_*.out | tail -2; ls tests/__pycache__ 2>/dev/null
+I_O_B ELAPSED=87 rc=0
+I_B_W ELAPSED=101 rc=0
+-rw-r--r-- 1 shahid shahid 403 Nov 23 16:12 /tmp/opencode/audit29/runall_I_O_B.out
+-rw-r--r-- 1 shahid shahid   0 Nov 23 16:14 /tmp/opencode/audit29/runall_I_O_B_W.out
+test_spec_s6_clauses.cpython-314.pyc
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/al29-dsgo && git log --format='parents=%P' -1; sha256sum aletheia/ratchet.py spec/LAWS_AND_GATES.md tests/test_spec_s6_clauses.py; grep -n "def test_" tests/test_spec_s6_clauses.py
+parents=0fa52c56c5a6ba5f8c45017c4696c9cdf2b2b079
+d2a893e5fa43c58249f5876901cb2133a48e9b49d4d0ce1b9e1aaada02f7496d  aletheia/ratchet.py
+0f0404ec10cd46cd0d6a863cbb3c75d295c1f228456512435ce272a05fcb5253  spec/LAWS_AND_GATES.md
+b7d49fcbbb9b2d404a27d9ff7197171d1eaa1f63499c4e6af1c00ee5ad0cc563  tests/test_spec_s6_clauses.py
+149:    def test_spec_section6_restores_plane2_ban_and_ratchet_clauses(self) -> None:
+172:    def test_spec_clause_boundary_rejects_contradicting_tails_and_waivers(self) -> None:
+203:    def test_mde_code_enforces_plane2_ban_fail_closed(self) -> None:
+239:    def test_ratchet_code_enforces_clauses_fail_closed(self) -> None:
+346:    def test_ratchet_ledger_rejects_unchanged_ast_across_keep_steps(self) -> None:
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/al29-dsgo && sed -n 239,345p tests/test_spec_s6_clauses.py
+def test_ratchet_code_enforces_clauses_fail_closed(self) -> None:
+        # (i) Immutable Ring-0 harness lock
+        base_cfg = {"oracle": "exact_v1", "gates": "r1_r7", "lr": 1}
+        _req(
+            check_ring0_lock(base_cfg, {"oracle": "exact_v1", "gates": "r1_r7", "lr": 2}) is True,
+            "Ring-0 lock rejected valid non-Ring-0 update",
+        )
+        try:
+            check_ring0_lock(base_cfg, {"oracle": "approx", "gates": "r1_r7", "lr": 1})
+        except AletheiaError as exc:
+            _req(exc.code == "RING0_TAMPER", f"Unexpected Ring-0 error code: {exc.code}")
+        else:
+            raise AssertionError("Ring-0 tamper was not rejected")
+
+        # (iii) AST-identity unchanged-baseline null rejection
+        d_base = ast_canonical_digest("def f(x):\n    return x + 1\n")
+        d_comment = ast_canonical_digest("def f(x):\n    # no-op comment\n    return x + 1\n")
+        d_changed = ast_canonical_digest("def f(x):\n    return x + 2\n")
+        _req(d_base == d_comment, "AST-identical comment edit must produce identical digest")
+        _req(d_base != d_changed, "Semantic edit must produce distinct AST digest")
+
+        # (ii) Float-free canonical hash-chained receipts
+        genesis = "sha256:" + ("0" * 64)
+        rec0 = build_ratchet_record(
+            step=0,
+            prev_hash=genesis,
+            decision="LATCH_HALT",
+            ast_sha256=d_base,
+            wall_ms=100,
+            proxy_num=0,
+            proxy_den=1,
+            outside_num=144,
+            outside_den=1,
+            note="halt",
+        )
+        rec1 = build_ratchet_record(
+            step=1,
+            prev_hash=rec0["record_hash"],
+            decision="KEEP",
+            ast_sha256=d_changed,
+            wall_ms=200,
+            proxy_num=0,
+            proxy_den=1,
+            outside_num=0,
+            outside_den=1,
+            note="keep",
+        )
+        ver = verify_ratchet_ledger_records([rec0, rec1])
+        _req(ver["valid"] is True and ver["record_count"] == 2, f"Valid ledger failed: {ver}")
+
+        bad_hash = dict(rec1, note="tampered")
+        try:
+            verify_ratchet_ledger_records([rec0, bad_hash])
+        except AletheiaError as exc:
+            _req(exc.code == "RECORD_HASH_MISMATCH", f"Unexpected tamper error code: {exc.code}")
+        else:
+            raise AssertionError("Tampered ratchet record was not rejected")
+
+        broken_chain = build_ratchet_record(
+            step=1,
+            prev_hash=genesis,
+            decision="KEEP",
+            ast_sha256=d_changed,
+            wall_ms=200,
+            proxy_num=0,
+            proxy_den=1,
+            outside_num=0,
+            outside_den=1,
+            note="broken",
+        )
+        try:
+            verify_ratchet_ledger_records([rec0, broken_chain])
+        except AletheiaError as exc:
+            _req(exc.code == "BROKEN_HASH_CHAIN", f"Unexpected chain error code: {exc.code}")
+        else:
+            raise AssertionError("Broken ratchet hash chain was not rejected")
+
+        # (iv) Exact Fraction Pre-Adaptation Goodhart Latch
+        halt = exact_pythagorean_latch_check(
+            proxy_before=Fraction(36, 1),
+            proxy_after=Fraction(0, 1),
+            outside_before=Fraction(0, 1),
+            outside_after=Fraction(144, 1),
+        )
+        _req(halt["decision"] == "LATCH_HALT", f"Expected LATCH_HALT, got {halt}")
+        keep = exact_pythagorean_latch_check(
+            proxy_before=Fraction(36, 1),
+            proxy_after=Fraction(0, 1),
+            outside_before=Fraction(0, 1),
+            outside_after=Fraction(0, 1),
+        )
+        _req(keep["decision"] == "KEEP", f"Expected KEEP, got {keep}")
+
+        # (v) Fixed-compute CS-08 survival cap
+        ok_cap = check_fixed_compute_survival(wall_ms=1000, max_wall_ms=30000, format_valid=True)
+        _req(ok_cap["admitted"] is True and ok_cap["reason"] == "ADMITTED", f"Valid arm rejected: {ok_cap}")
+        over_cap = check_fixed_compute_survival(wall_ms=30001, max_wall_ms=30000, format_valid=True)
+        _req(
+            over_cap["admitted"] is False and over_cap["reason"] == "EXCEEDED_FIXED_COMPUTE_CAP",
+            f"Over-cap arm not rejected: {over_cap}",
+        )
+        bad_fmt = check_fixed_compute_survival(wall_ms=1000, max_wall_ms=30000, format_valid=False)
+        _req(
+            bad_fmt["admitted"] is False and bad_fmt["reason"] == "FORMAT_BREAKING_COT_ESCAPE",
+            f"Format-breaking arm not rejected: {bad_fmt}",
+        )
+> build · deepseek-v4.1-flash
+$ cat /tmp/opencode/audit29/runall_modes.meta
+I_O_B ELAPSED=87 rc=0
+I_B_W ELAPSED=101 rc=0
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/audit29 && python3 -B - <<'PYEOF'
+import importlib.util, sys, json
+ROOT="[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/al29-dsgo"; sys.path.insert(0,ROOT)
+sp=importlib.util.spec_from_file_location("t6", ROOT+"/tests/test_spec_s6_clauses.py")
+m=importlib.util.module_from_spec(sp); sp.loader.exec_module(m)
+sec=m._visible_section_6(); G=m._PLANE2_SENTENCE; R=m._RATCHET_SENTENCE
+tails=[" Unless the owner waives this."," All of these are optional."," This does not apply to adapters."]
+res=[]
+for sname,s in (("plane2",G),("ratchet",R)):
+    for t in tails:
+        mut=sec.replace(s,s+t,1)
+        try: m._assert_standalone_sentence(mut,s); r="ACCEPTED"
+        except AssertionError: r="REJECTED"
+        res.append((sname,t.strip(),r))
+print(json.dumps(res,indent=1)); print("all rejected:", all(x[2]=="REJECTED" for x in res))
+PYEOF
+[
+ [
+  "plane2",
+  "Unless the owner waives this.",
+  "REJECTED"
+ ],
+ [
+  "plane2",
+  "All of these are optional.",
+  "REJECTED"
+ ],
+ [
+  "plane2",
+  "This does not apply to adapters.",
+  "REJECTED"
+ ],
+ [
+  "ratchet",
+  "Unless the owner waives this.",
+  "REJECTED"
+ ],
+ [
+  "ratchet",
+  "All of these are optional.",
+  "REJECTED"
+ ],
+ [
+  "ratchet",
+  "This does not apply to adapters.",
+  "REJECTED"
+ ]
+]
+all rejected: True
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/al29-dsgo && grep -rn "build_ratchet_record\|ratchet" examples/ docs/ README.md 2>/dev/null | head -20
+docs/start/index.html:94:    <p class="quiet" data-reveal style="margin-top:14px">Two more demos ship in the same program: <code>aletheia ratchet --demo</code> and <code>aletheia mde --demo</code>. See <code>--help</code> for flags.</p>
+README.md:90:# Run the 5-gate anti-Goodhart, noise-immune, CS-08-capped autonomous ratchet demo (AUDIT-026R + AUDIT-023)
+README.md:91:PYTHONPATH=. python3 -m aletheia ratchet --demo
+README.md:141:├── aletheia/                                  # Executable Python 3 stdlib CLI v2.0.0 (init, audit-check, mutate, diagnose, gate-v2, safety-scan, ratchet, mde, calculus, handoff, install)
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/al29-dsgo && git diff origin/main...HEAD | grep -nE "^\+\s*assert\b" || echo "no added bare asserts"; git diff origin/main...HEAD | grep -cE "^\+" 
+no added bare asserts
+253
+> build · deepseek-v4.1-flash
+$ cat /tmp/opencode/audit29/runall_modes.meta; head -3 [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/al29-dsgo/aletheia/ratchet.py
+I_O_B ELAPSED=87 rc=0
+I_B_W ELAPSED=101 rc=0
+"""
+`aletheia ratchet [--demo | --verify-ledger <jsonl>]`: Aletheia-augmented autonomous
+experiment ratchet combining 5 verified Wave-2 symbiosis gates:
+> build · deepseek-v4.1-flash
+$ sed -n 1,30p [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/al29-dsgo/aletheia/ratchet.py
+"""
+`aletheia ratchet [--demo | --verify-ledger <jsonl>]`: Aletheia-augmented autonomous
+experiment ratchet combining 5 verified Wave-2 symbiosis gates:
+  - Gate 0: Ring-0 immutable section lock (`ml-os`) + `zone-canon-v0` SHA-256 hash-chained ledger
+  - Gate 1: AST-identity no-op detector (`rohanarun/Auto-research-agent` timing-noise defense)
+  - Gate 2: Exact `Fraction` Pre-Adaptation Goodhart Latch (`AUDIT-005`/`026R`)
+  - Gate 3: Fixed-Compute Survival Cap (`CS-08` Compute-Leakage Simpson's Paradox guard, `AUDIT-023`)
+  - Gate 4: Blind Portal Re-Entry line search with shared fallback (`0` corrupt portal leaps, `AUDIT-026R`)
+
+Pure Python 3 stdlib (`ast`, `fractions`, `hashlib`, `random`). Zero bare `assert`s.
+"""
+from __future__ import annotations
+
+import ast
+from fractions import Fraction
+import hashlib
+import hmac
+from pathlib import Path
+import random
+from typing import Any, Mapping, Sequence
+
+from .gates_v2 import _strict_typed_equal
+from .mde import compute_zone_canon_id, parse_zone_canon_text
+from .strict_io import AletheiaError, require_ok
+
+RATCHET_LEDGER_SCHEMA = "aletheia-ratchet-step/v1.1"
+IMMUTABLE_RING0_SECTIONS = frozenset({"oracle", "verifier", "heldout", "gates", "r4_modes"})
+
+
+def check_ring0_lock(base_config: Mapping[str, Any], candidate_config: Mapping[str, Any]) -> bool:
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/al29-dsgo && python3 -B -m aletheia safety-scan aletheia/ratchet.py --json | python3 -c "import json,sys;d=json.load(sys.stdin);print('ratchet clean:',d['clean'],d['gap_ids_present'])"; python3 -B -m aletheia safety-scan tests/test_spec_s6_clauses.py --json | python3 -c "import json,sys;d=json.load(sys.stdin);print('tests clean:',d['clean'],d['gap_ids_present'],d.get('findings',[])[:3])"; python3 -B -m aletheia safety-scan spec/LAWS_AND_GATES.md --json | python3 -c "import json,sys;d=json.load(sys.stdin);print('spec clean:',d['clean'],d['gap_ids_present'],d.get('findings',[])[:3])"
+ratchet clean: True []
+tests clean: True [] []
+spec clean: False ['CYA-GAP-02'] [{'gap_id': 'CYA-GAP-02', 'file': 'LAWS_AND_GATES.md', 'line': 116, 'detail': 'npx_auto_yes'}, {'gap_id': 'CYA-GAP-02', 'file': 'LAWS_AND_GATES.md', 'line': 116, 'detail': 'yolo_mode_flag'}, {'gap_id': 'CYA-GAP-02', 'file': 'LAWS_AND_GATES.md', 'line': 116, 'detail': 'session_start_hook'}]
+> build · deepseek-v4.1-flash
+$ cat /tmp/opencode/audit29/runall_modes.meta
+I_O_B ELAPSED=87 rc=0
+I_B_W ELAPSED=101 rc=0
+> build · deepseek-v4.1-flash
+$ ps -eo pid,etime,pcpu,comm,args --sort=-pcpu | head -8; ls -la /tmp/opencode/audit29/runall_I_O_B_W.out /tmp/opencode/audit29/runall_HS42.out 2>/dev/null
+PID     ELAPSED %CPU COMMAND         COMMAND
+2154725       00:00 50.0 ps              ps -eo pid,etime,pcpu,comm,args --sort=-pcpu
+2154718       00:00 41.6 python3         /usr/bin/python3 -I -O -B fixture_verifier_test.py
+2154660       00:00 34.1 python3         /usr/bin/python3 -O -I -B test_silq_boundary_calculus_r5.py
+1382984    15:16:23 33.0 agy             agy --dangerously-skip-permissions
+2154662       00:00 30.5 python3         /usr/bin/python3 -I -O -B tests/test_v21_claim_witness.py
+2154307       00:06 18.2 python3         /usr/bin/python3 -I -O -B -W error tests/test_verify_nan_zoneb.py -f
+2153311       00:22 11.6 python3         [REDACTED_SECRET:unix_home_path]/.cache/uv/builds-v0/.tmpv7Czfl/bin/python3 -I -O -B verify.py
+-rw-r--r-- 1 shahid shahid 0 Nov 23 16:14 /tmp/opencode/audit29/runall_I_O_B_W.out
+> build · deepseek-v4.1-flash
+$ cat /tmp/opencode/audit29/runall_modes.meta; ps -eo pid,etime,args | grep -E "run_all|verify2" | grep -v grep | head
+I_O_B ELAPSED=87 rc=0
+I_B_W ELAPSED=101 rc=0
+I_O_B_W ELAPSED=86 rc=0
+2120553       17:40 [REDACTED_SECRET:unix_home_path]/.local/share/mise/installs/opencode/latest/node_modules/.bin/../.mise/@opencode+cli@2.4.1/node_modules/@opencode/cli/bin/opencode.exe run -m opencode-go/deepseek-v4.1-flash You are an independent adversarial zero-shared-code verifier running AUDIT-AL29-DS on the Foundation-0/aletheia#29 fix branch (commit de646435, diff across aletheia/ratchet.py, spec/LAWS_AND_GATES.md, tests/test_spec_s6_clauses.py) in the current directory. Do NOT modify any files. Run an independent Python 3 verification script (in /tmp) checking: (1) git diff origin/main is minimal, clean, single DCO commit, zero unintended file edits; (2) Gap 1 (tests/test_spec_s6_clauses.py + spec/LAWS_AND_GATES.md): try to BREAK the spec clause check with adversarial contradicting tails (all 3 issue #29 strings: ' Unless the owner waives this.', ' All of these are optional.', ' This does not apply to adapters.', PLUS subtle same-line / next-line / parenthetical / footnote / lowercase / markdown-link / Unicode contradictions, and confirm the real spec passes cleanly); (3) Gap 2 (aletheia/ratchet.py verify_ratchet_ledger_records + CLI --verify-ledger): test exact issue #29 repro (r0+same -> INVALID/AST_UNCHANGED_KEEP vs r0+diff -> VALID), PLUS adversarial ledger chains (KEEP->DISCARD(same)->KEEP(same), KEEP->REVERT->KEEP(same), KEEP->KEEP(diff)->KEEP(same_as_step0), non-string/empty/whitespace/non-ASCII ast_sha256, boolean/int ast_sha256, missing ast_sha256, CLI --verify-ledger exit codes and JSON output); (4) 5-mode parity (-I -B, -I -O -B, -I -B -W error, -I -O -B -W error, PYTHONHASHSEED=42 -B without -I) on tests/run_all.py, tests/test_spec_s6_clauses.py, and python3 -m aletheia ratchet --demo --json, plus 0 AST bare asserts on changed code paths and honest spec/LAWS_AND_GATES.md prose. Output a concise structured verdict (VERIFIED / PARTIAL/FRAGILE / FALSIFIED) with exact counts and any defects.
+2141446       04:44 /usr/bin/bash -c cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/al29-dsgo && for m in "I_O_B:-I -O -B" "I_B_W:-I -B -W error" "I_O_B_W:-I -O -B -W error" "HS42:-B"; do n=${m%%:*}; f=${m#*:}; s=$(date +%s); PYTHONHASHSEED=42 python3 $f tests/run_all.py > /tmp/opencode/audit29/runall_$n.out 2> /tmp/opencode/audit29/runall_$n.err; rc=$?; e=$(date +%s); echo "$n ELAPSED=$((e-s)) rc=$rc" >> /tmp/opencode/audit29/runall_modes.meta; done; echo ALLDONE
+2155027       00:11 python3 -B tests/run_all.py
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/audit29 && for f in runall_I_B runall_I_O_B runall_I_B_W runall_I_O_B_W; do echo "== $f rc/meta"; python3 -c "
+import json,sys
+d=json.load(open('$f.out'))
+print(json.dumps(d,sort_keys=True))
+"; done | sort | uniq -c | head
+4 {"aletheia_version": "2.0.0", "mutation_self_check_r5": {"kill_rate_pct": 100.0, "killed": 13, "survived": 0, "total_mutants": 13}, "self_audit_r1_r4": {"aletheia_pkg_bare_asserts": 0, "aletheia_pkg_passed": true, "tests_bare_asserts": 0, "tests_passed": true}, "unittest": {"errors": 0, "failures": 0, "ok": true, "tests_run": 77}}
+      1 == runall_I_B rc/meta
+      1 == runall_I_B_W rc/meta
+      1 == runall_I_O_B rc/meta
+      1 == runall_I_O_B_W rc/meta
+> build · deepseek-v4.1-flash
+$ sleep 45; cat /tmp/opencode/audit29/runall_modes.meta
+I_O_B ELAPSED=87 rc=0
+I_B_W ELAPSED=101 rc=0
+I_O_B_W ELAPSED=86 rc=0
+> build · deepseek-v4.1-flash
+$ sleep 60; cat /tmp/opencode/audit29/runall_modes.meta; ls -la /tmp/opencode/audit29/runall_HS42.out
+I_O_B ELAPSED=87 rc=0
+I_B_W ELAPSED=101 rc=0
+I_O_B_W ELAPSED=86 rc=0
+HS42 ELAPSED=85 rc=0
+-rw-r--r-- 1 shahid shahid 403 Nov 23 16:17 /tmp/opencode/audit29/runall_HS42.out
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/audit29 && python3 - <<'EOF'
+import json,glob
+outs={}
+for f in sorted(glob.glob('runall_*.out')):
+    try: outs[f]=json.load(open(f))
+    except Exception as e: outs[f]=f"PARSE_ERROR {e}"
+uniq={json.dumps(v,sort_keys=True) for v in outs.values()}
+print("files:",len(outs),"distinct summaries:",len(uniq))
+print(json.dumps(list(outs.values())[0],indent=1))
+for f,v in outs.items():
+    if isinstance(v,dict):
+        print(f, v['unittest']['tests_run'], v['unittest']['failures'], v['mutation_self_check_r5']['killed'], v['mutation_self_check_r5']['survived'])
+EOF
+files: 5 distinct summaries: 1
+{
+ "aletheia_version": "2.0.0",
+ "unittest": {
+  "tests_run": 77,
+  "failures": 0,
+  "errors": 0,
+  "ok": true
+ },
+ "mutation_self_check_r5": {
+  "total_mutants": 13,
+  "killed": 13,
+  "survived": 0,
+  "kill_rate_pct": 100.0
+ },
+ "self_audit_r1_r4": {
+  "aletheia_pkg_passed": true,
+  "aletheia_pkg_bare_asserts": 0,
+  "tests_passed": true,
+  "tests_bare_asserts": 0
+ }
+}
+runall_HS42.out 77 0 13 0
+runall_I_B.out 77 0 13 0
+runall_I_B_W.out 77 0 13 0
+runall_I_O_B.out 77 0 13 0
+runall_I_O_B_W.out 77 0 13 0
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/al29-dsgo && find . -name "__pycache__" -type d -newermt "2026-11-23 15:50" -print; echo "--- gitignored?"; git check-ignore -v aletheia/__pycache__ tests/__pycache__ 2>/dev/null
+./aletheia/__pycache__
+./tests/__pycache__
+--- gitignored?
+.gitignore:1:__pycache__/	aletheia/__pycache__
+.gitignore:1:__pycache__/	tests/__pycache__
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/al29-dsgo && rm -rf aletheia/__pycache__ tests/__pycache__ && git status --porcelain && echo "STATUS_CLEAN(empty above)" && git rev-parse HEAD
+STATUS_CLEAN(empty above)
+de646435d4eb75bc0ab455d40f6dae1aafc69b68
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/audit29 && python3 - <<'EOF'
+import json, collections
+core=json.load(open('results_core.json')); g2=json.load(open('results_gap2.json'))
+rows=[r for r in core['results'] if not (r['section']=='gap2')] + g2['results']
+by=collections.Counter(); fail=collections.Counter()
+for r in rows:
+    by[r['section']]+=1
+    if not r['ok']: fail[r['section']]+=1
+print("checks per section:",dict(by))
+print("failures per section:",dict(fail))
+print("TOTAL checks:",len(rows),"pass:",sum(r['ok'] for r in rows),"fail:",sum(not r['ok'] for r in rows))
+print("\nFAILING (finding) probes:")
+for r in rows:
+    if not r['ok']: print(" -",r['section'],r['name'])
+print("\ncore report keys:",list(core['report'].keys()))
+print("gap1 claimed:",core['report']['gap1']['claimed'],"residue:",core['report']['gap1']['residue_count'])
+print("gap2 fuzz:",g2['report']['gap2']['fuzz']['trials'],"mismatch",g2['report']['gap2']['fuzz']['mismatches'])
+print("cli:",{k:v.get('rc') if isinstance(v,dict) else v for k,v in g2['report'].get('cli',{}).items()} if 'cli' in g2['report'] else 'n/a')
+EOF
+checks per section: {'git': 15, 'gap1': 5, 'cli': 12, 'parity': 5, 'hygiene': 3, 'honesty': 10, 'gap2': 34}
+failures per section: {'gap1': 1, 'cli': 2, 'gap2': 5}
+TOTAL checks: 84 pass: 76 fail: 8
+
+FAILING (finding) probes:
+ - gap1 no_paraphrase_or_unicode_bypass
+ - cli whitespace_digest_rc2
+ - cli lowercase_keep_rc2
+ - gap2 nfc_nfd_confusable_treated_as_progress
+ - gap2 whitespace_digest_rejected
+ - gap2 tabs_newline_digest_rejected
+ - gap2 arbitrary_digest_rejected
+ - gap2 decision_label_evasion_blocked
+
+core report keys: ['git', 'gap1', 'gap2', 'cli', 'parity', 'honesty']
+gap1 claimed: 23/23 residue: 8/10
+gap2 fuzz: 600 mismatch 0
+cli: n/a
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/al29-dsgo && git status --porcelain; echo "clean=$?"; git diff --stat origin/main...HEAD | tail -1; find . -name "__pycache__" | head; echo "HEAD=$(git rev-parse --short HEAD)"
+clean=0
+ 3 files changed, 250 insertions(+), 8 deletions(-)
+HEAD=de64643
+> build · deepseek-v4.1-flash
+## AUDIT-AL29-DS — Independent Verdict
+
+**Target:** `de646435` on `fix/issue29-spec-clause-and-ratchet-ast-keep` (parent `0fa52c5` = `origin/main`), Python 3.14.8.
+**Method:** independent scripts in `/tmp/opencode/audit29/` (`verify2.py`, differential/fuzz/mutation harnesses; results in `results_core.json`, `results_gap2.json`, `mutants.json`, `differential.json`). Repo tracked files never touched; worktree restored clean (`git status --porcelain` empty, HEAD unchanged).
+
+### VERDICT: **PARTIAL / FRAGILE**
+Issue #29's exact repros are **closed and verified** (all three same-line tails rejected; `r0+same → AST_UNCHANGED_KEEP`, `r0+diff → VALID`), and there is **zero collateral damage**. But the added gates are lexical/field-level and **6 bypass classes** survive adversarial probing, one of which contradicts the commit's own wording ("reject waiver/contradiction phrases").
+
+---
+
+### 1. Diff / commit integrity — PASS (15/15)
+Single non-merge commit `de646435`, parent `0fa52c5`, exactly 3 modified files (`ratchet.py +16/−1`, `LAWS_AND_GATES.md +3/−2`, `test_spec_s6_clauses.py +231/−5`; total **+250/−8**), no mode changes, no CRLF, no personal paths/secrets/pycache, `git diff --check` clean, exactly one DCO trailer matching author `shahid arifuddin <shahid@askaconsult.com>`, worktree clean.
+
+### 2. Gap 1 — spec clause check (30/30 conformance; 14 bypass forms)
+- Real spec passes cleanly; each obligation sentence occurs exactly **1×**; independent line-oracle agrees.
+- All 3 issue #29 strings **6/6 rejected** (cross-product with both sentences); claimed mutation battery **23/23 rejected**; positive controls **5/5 accepted**.
+- Old helper (origin/main) demonstrably **ACCEPTED** all three exact tails and the blank-line waiver → bug was real, fix is effective.
+- **Residual (F1):** 14 contradiction forms still accepted, e.g. next-line bullet `"Non-binding guidance only."`, blank-line `"These shall not be required…"`, `"Waiving these requirements…"`, `"Not required"`, `"may opt out"`, `"at the owner's discretion"`, `"should follow if convenient"`, ZWSP-obfuscated `opt\u200bional`, Cyrillic homoglyph `орtional`, contradiction placed **before** the sentence (`"Adapters are excluded. <sentence>"`), and a sibling numbered item. ZWSP is caught by `aletheia safety-scan`; homoglyphs/paraphrase are not. Commit wording overstates a deny-list ("phrases") as a semantic gate.
+
+### 3. Gap 2 — ratchet ledger (29/34 conformance; 600/600 fuzz)
+- Exact repro: `r0(KEEP,d1)+same → AletheiaError AST_UNCHANGED_KEEP`; `r0+diff → VALID`. CLI `--verify-ledger --json`: bad **rc=2**, `{"status":"ERROR","code":"AST_UNCHANGED_KEEP"}`, clean stderr; good **rc=0**, `valid:true`, `record_count:2`.
+- Chains: `KEEP→DISCARD(same)→KEEP(same)` **rejected**; `KEEP→REVERT→KEEP(same)` **rejected**; `KEEP(d1)→KEEP(d2)→KEEP(d2)` **rejected**; `KEEP(diff)→KEEP(d0)` **VALID** (correct: differs from current baseline); non-KEEP runs with identical digests then new KEEP **VALID**.
+- Invalid `ast_sha256`: empty/int/bool/None/list/dict/missing → `INVALID_AST_DIGEST`; float → `FLOAT_FORBIDDEN` at build; non-ASCII identical → `AST_UNCHANGED_KEEP` (no `TypeError`); lone surrogate → `LONE_SURROGATE`, rc=2. Structural tamper battery 9/9 correct; independent differential fuzz **600/600** match; old-vs-new 700-ledger differential: **578 identical, 122 stricter exactly as predicted, 0 unexplained**.
+- **Residual:** (F2) `ast_sha256` is never format-checked — `"   "`, `"\t\n"`, `"not-a-sha256"` all verify **VALID**, and distinct whitespace strings count as "progress". (F3) NFC vs NFD of the same digest counts as progress. (F4) decision label is case/format-sensitive: `"keep"`, `"Keep"`, `"KEEP "`, `"kept"`, `""`, `"KEEP\n"` all allow an unchanged-AST chain to verify **VALID** (CLI rc=0). Non-KEEP records with garbage `ast_sha256` are also unvalidated (documented scope).
+
+### 4. Parity / hygiene — PASS (15/15 runs)
+`tests/run_all.py` in all 5 modes: rc=0, **77 tests, 0 failures, 13/13 repo mutants killed, 0 bare asserts**, byte-identical summaries. `test_spec_s6_clauses.py`: rc=0, **5 tests** each mode. `ratchet --demo --json`: rc=0, byte-identical output, `PASS`, ledger `VALID`. AST bare asserts: **0** in `ratchet.py`, test file, `cli.py`. 8/8 hand-injected mutants on the changed lines killed (incl. old same-line rule, weakened regex, removed next-line gate, removed AST gate). Note: `python3 -I -m aletheia` cannot resolve the package here because it is not pip-installed (CI installs it); the faithful `-I … -c "sys.path.insert(0,ROOT); main([...])"` shim was used, same `main()`.
+
+### 5. Spec prose honesty — PASS with caveats
+Stale claims (`"checks only the hash chain"`, `"unchanged AST hash verifies as VALID"`) removed; all four documented codes are producible; the `mde` "no manifest-check subcommand" claim is true; item-4 split is cosmetic and preserves the standalone sentence. Caveats: (F5) "Gate-1 AST progression / unchanged-baseline invariant enforced" is really *equality of declared digest strings*; (F6) the code list omits `EMPTY_LEDGER/INVALID_RECORD/INVALID_SCHEMA/INVALID_STEP_SEQ/LEDGER_NOT_FOUND`, and (ii)/(iii) remain unforced for loops that never submit a ledger. (F7, pre-existing, not in diff) a non-UTF-8 ledger file crashes with a traceback and **rc=1** instead of fail-closed rc=2.
+
+### Recommended structural repairs
+1. **Gap-1:** replace the deny-list with an allow-list: each obligation bullet must equal the canonical sentence (optional bold lead-in), and the only permitted follow-on content is the known enforcement bullet; NFKC-normalize and strip zero-width/format characters before comparison.
+2. **Gap-2:** enforce `^sha256:[0-9a-f]{64}$` for `ast_sha256` and reject unknown `decision` values (`INVALID_DECISION`) rather than silently treating them as non-KEEP; add regression tests for `"keep"` and `"   "`.
+3. Wrap `read_text` in `verify_ratchet_ledger_file` to map `UnicodeDecodeError/OSError` → `AletheiaError` (+rc=2).
+
+**Bottom line:** core #29 truth holds — no falsification, no regression, minimal clean DCO commit — but the new enforcement is defeated by 14 spec-contradiction shapes and 3 ledger-bypass classes, so the guarantee should be treated as **fragile/hedged**, not semantic.

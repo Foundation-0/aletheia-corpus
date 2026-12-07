@@ -1,0 +1,2079 @@
+DS_SC_EXO8_R4_SNAP=[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo8-r4-ds-6hZeJ6
+
+> build · deepseek-v4.1-flash
+I'll start by exploring the snapshot directory to understand the codebase and the provided diff.
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo8-r4-ds-6hZeJ6 && git log --oneline -5 2>/dev/null; echo "---"; cat EXO8_R4_DELTA.diff 2>/dev/null | head -100
+---
+diff --git a/examples/vertical_splice_demo.py b/examples/vertical_splice_demo.py
+index b104bfd..7cd59c2 100644
+--- a/examples/vertical_splice_demo.py
++++ b/examples/vertical_splice_demo.py
+@@ -57,7 +57,15 @@ from exo.gate import ActionEnvelope, ApprovalGate
+ from exo.ledger import AppendOnlyLedger, canonical_json_bytes
+ from exo.policy import siliconcordat_repo_policy
+ from exo.router import ContestedPreferenceError, RouteDecision, RouteRequest, ZoneRouter
+-from exo.sim import BaselineProbe, CrossGenerationPlanner, SIMAttempt, SIMMemory, SIMRuleRecord
++from exo.sim import (
++    BaselineProbe,
++    CrossGenerationPlanner,
++    SIMAttempt,
++    SIMMemory,
++    SIMRuleRecord,
++    record_baseline_probe_receipt,
++    record_evaluation_receipt,
++)
+ 
+ DOMAIN_TO_LLAMA_ID = {
+     "corpus": 0,
+@@ -846,6 +854,15 @@ def run_vertical_stack_demo(env: SiblingEnvironment) -> dict[str, Any]:
+                     corpus_sha=corpus_tree_sha,
+                 )
+             )
++            eval_receipt = record_evaluation_receipt(
++                exo_ledger,
++                rule_id="rule.corpus.plain_prose",
++                round_id=1,
++                outcome="improved",
++                base_checkpoint_sha=w_old_sha,
++                corpus_sha=corpus_tree_sha,
++                details={"evidence_bundle_id": evidence["bundle_id"]},
++            )
+             sim.record_attempt(
+                 "rule.corpus.plain_prose",
+                 SIMAttempt(
+@@ -859,6 +876,7 @@ def run_vertical_stack_demo(env: SiblingEnvironment) -> dict[str, Any]:
+                     outcome="improved",
+                     files=("security/policy_gate.py",),
+                     domain="corpus",
++                    evidence_receipt_sha256=eval_receipt.entry_sha256,
+                 ),
+             )
+             sim.register_rule(
+@@ -887,6 +905,15 @@ def run_vertical_stack_demo(env: SiblingEnvironment) -> dict[str, Any]:
+                     contested_reason="two teams disagree on condensed vs verbose reports",
+                 )
+             )
++            eos_probe_receipt = record_baseline_probe_receipt(
++                exo_ledger,
++                rule_id="rule.old.eos_guard",
++                checkpoint_sha=w_new_sha,
++                passed_natively=True,
++                bare_model=True,
++                observed_corpus_sha=corpus_tree_sha,
++                notes="W_new emits complete tool JSON natively.",
++            )
+             upgrade_plan = CrossGenerationPlanner().plan_upgrade(
+                 sim,
+                 old_checkpoint_sha=w_old_sha,
+@@ -896,9 +923,12 @@ def run_vertical_stack_demo(env: SiblingEnvironment) -> dict[str, Any]:
+                     "rule.old.eos_guard": BaselineProbe(
+                         rule_id="rule.old.eos_guard",
+                         passed_natively=True,
++                        observed_corpus_sha=corpus_tree_sha,
+                         notes="W_new emits complete tool JSON natively.",
++                        evidence_receipt_sha256=eos_probe_receipt.entry_sha256,
+                     )
+                 },
++                ledger=exo_ledger,
+             )
+             plan_by_rule = {a.rule_id: a.action for a in upgrade_plan.actions}
+ 
+diff --git a/src/exo/__init__.py b/src/exo/__init__.py
+index 880e9aa..e01c451 100644
+--- a/src/exo/__init__.py
++++ b/src/exo/__init__.py
+@@ -59,7 +59,22 @@ from exo.router import (
+     compute_zone_manifest_id,
+     verify_zone_manifest,
+ )
+-from exo.sim import BaselineProbe, CrossGenerationPlanner, SIMAttempt, SIMMemory, SIMRuleRecord, UpgradeAction, UpgradePlan
++from exo.sim import (
++    BASELINE_PROBE_RECEIPT_EVENT_TYPE,
++    EVALUATION_RECEIPT_EVENT_TYPE,
++    BaselineProbe,
++    CrossGenerationPlanner,
++    SIMAttempt,
++    SIMEvidenceError,
++    SIMMemory,
++    SIMRuleRecord,
++    UpgradeAction,
++    UpgradePlan,
++    record_baseline_probe_receipt,
++    record_evaluation_receipt,
++    verify_attempt_evidence,
++    verify_baseline_probe_evidence,
++)
+$ ls -la [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo8-r4-ds-6hZeJ6
+total 184
+dr-xr-xr-x 1 shahid shahid    200 Nov 22 15:50 .
+drwx------ 1 shahid shahid    410 Nov 22 15:50 ..
+-r--r--r-- 1 shahid shahid   9674 Nov 22 12:01 ARCHITECTURE.md
+dr-xr-xr-x 1 shahid shahid     46 Nov 22 12:01 docs
+dr-xr-xr-x 1 shahid shahid     46 Nov 22 12:01 examples
+-r--r--r-- 1 shahid shahid 135743 Nov 22 15:50 EXO8_R4_DELTA.diff
+-r--r--r-- 1 shahid shahid     91 Nov 22 12:01 .gitignore
+-r--r--r-- 1 shahid shahid  11358 Nov 22 12:01 LICENSE
+-r--r--r-- 1 shahid shahid   4493 Nov 22 12:01 PLAN.md
+-r--r--r-- 1 shahid shahid    514 Nov 22 12:01 pyproject.toml
+-r--r--r-- 1 shahid shahid   5291 Nov 22 12:01 README.md
+dr-xr-xr-x 1 shahid shahid      6 Nov 22 12:01 src
+dr-xr-xr-x 1 shahid shahid    276 Nov 22 12:10 tests
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo8-r4-ds-6hZeJ6 && grep -n '^diff --git' EXO8_R4_DELTA.diff
+1:diff --git a/examples/vertical_splice_demo.py b/examples/vertical_splice_demo.py
+75:diff --git a/src/exo/__init__.py b/src/exo/__init__.py
+145:diff --git a/src/exo/cli.py b/src/exo/cli.py
+217:diff --git a/src/exo/ledger.py b/src/exo/ledger.py
+357:diff --git a/src/exo/sim.py b/src/exo/sim.py
+1087:diff --git a/tests/test_client.py b/tests/test_client.py
+1169:diff --git a/tests/test_sim_capabilities.py b/tests/test_sim_capabilities.py
+1307:diff --git a/tests/test_sim_evidence.py b/tests/test_sim_evidence.py
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo8-r4-ds-6hZeJ6 && find . -type f -name '*.py' | head -50; echo "---"; ls -la tests src/exo
+./examples/vertical_splice_demo.py
+./src/exo/__init__.py
+./src/exo/__main__.py
+./src/exo/bridge.py
+./src/exo/capabilities.py
+./src/exo/cli.py
+./src/exo/client.py
+./src/exo/gate.py
+./src/exo/ledger.py
+./src/exo/policy.py
+./src/exo/router.py
+./src/exo/sim.py
+./tests/__init__.py
+./tests/test_client.py
+./tests/test_gate.py
+./tests/test_ledger.py
+./tests/test_router_policy.py
+./tests/test_sim_capabilities.py
+./tests/test_vertical_stack.py
+./tests/test_sim_evidence.py
+---
+src/exo:
+total 196
+dr-xr-xr-x 1 shahid shahid   202 Nov 22 12:01 .
+dr-xr-xr-x 1 shahid shahid     6 Nov 22 12:01 ..
+-r--r--r-- 1 shahid shahid  9734 Nov 22 12:01 bridge.py
+-r--r--r-- 1 shahid shahid  9050 Nov 22 12:01 capabilities.py
+-r--r--r-- 1 shahid shahid 25700 Nov 22 12:01 client.py
+-r--r--r-- 1 shahid shahid  6223 Nov 22 14:21 cli.py
+-r--r--r-- 1 shahid shahid 36154 Nov 22 12:01 gate.py
+-r--r--r-- 1 shahid shahid  3540 Nov 22 12:06 __init__.py
+-r--r--r-- 1 shahid shahid 14416 Nov 22 12:40 ledger.py
+-r--r--r-- 1 shahid shahid   133 Nov 22 12:01 __main__.py
+-r--r--r-- 1 shahid shahid  9139 Nov 22 12:01 policy.py
+-r--r--r-- 1 shahid shahid 24743 Nov 22 12:01 router.py
+-r--r--r-- 1 shahid shahid 35904 Nov 22 15:30 sim.py
+
+tests:
+total 176
+dr-xr-xr-x 1 shahid shahid   276 Nov 22 12:10 .
+dr-xr-xr-x 1 shahid shahid   200 Nov 22 15:50 ..
+-r--r--r-- 1 shahid shahid     0 Nov 22 12:01 __init__.py
+-r--r--r-- 1 shahid shahid 28143 Nov 22 12:39 test_client.py
+-r--r--r-- 1 shahid shahid 14874 Nov 22 12:01 test_gate.py
+-r--r--r-- 1 shahid shahid  4620 Nov 22 12:01 test_ledger.py
+-r--r--r-- 1 shahid shahid 16237 Nov 22 12:01 test_router_policy.py
+-r--r--r-- 1 shahid shahid 12960 Nov 22 12:38 test_sim_capabilities.py
+-r--r--r-- 1 shahid shahid 78281 Nov 22 15:30 test_sim_evidence.py
+-r--r--r-- 1 shahid shahid  8223 Nov 22 12:01 test_vertical_stack.py
+> build · deepseek-v4.1-flash
+→ Read src/exo/sim.py 
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo8-r4-ds-6hZeJ6 && grep -n 'class \|def test_' tests/test_sim_evidence.py | head -120
+80:class TestSIMLedgerEvidenceBinding(unittest.TestCase):
+81:    def test_issue8_reproducer_fails_closed_for_attempts_and_probes(self) -> None:
+125:    def test_verified_attempt_and_probe_receipts_drive_planner_and_boundaries(self) -> None:
+262:    def test_attempt_receipt_rejects_missing_forged_wrong_type_and_mismatched_fields(self) -> None:
+414:    def test_baseline_probe_rejects_forged_adapter_assisted_and_mismatched_fields(self) -> None:
+646:    def test_disk_tampering_signatures_and_deleted_ledger_fail_closed(self) -> None:
+806:    def test_strict_type_validation_and_malformed_inputs_rejected(self) -> None:
+919:    def test_cli_plan_upgrade_rejects_unbacked_non_bool_and_non_list_probes(self) -> None:
+1022:    def test_unknown_sim_journal_op_and_blank_lines_handled(self) -> None:
+1029:    def test_r2_exo8_bug01_to_bug05_and_rule_kind_cross_check(self) -> None:
+1343:    def test_r3_journal_completeness_metadata_contested_and_duplicate_probes(self) -> None:
+1619:    def test_whole_rule_deletion_rename_orphan_and_5000_digit_journal_fail_closed(self) -> None:
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo8-r4-ds-6hZeJ6 && cat pyproject.toml; python3 --version; ls src
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "siliconcordat-exo"
+version = "0.1.0"
+description = "L4 agent harness: append-only memory, exact-byte approval gates, SIM causal memory, and zone-scoped multi-MDE routing."
+readme = "README.md"
+license = { text = "Apache-2.0" }
+requires-python = ">=3.10"
+dependencies = []
+
+[project.scripts]
+exo = "exo.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+Python 3.14.8
+exo
+> build · deepseek-v4.1-flash
+→ Read src/exo/cli.py 
+→ Read src/exo/ledger.py 
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo8-r4-ds-6hZeJ6 && sed -n '357,700p' EXO8_R4_DELTA.diff
+diff --git a/src/exo/sim.py b/src/exo/sim.py
+index b851607..e8d995c 100644
+--- a/src/exo/sim.py
++++ b/src/exo/sim.py
+@@ -5,10 +5,12 @@ from __future__ import annotations
+ from dataclasses import dataclass, field
+ import json
+ from pathlib import Path
+-from typing import Any, Mapping, Optional, Sequence
++import re
++from typing import Any, Mapping, Optional
+ 
+ from exo.ledger import (
+     AppendOnlyLedger,
++    LedgerEntry,
+     canonical_json_bytes,
+     redact_secrets_in_text,
+     redact_secrets_in_value,
+@@ -17,6 +19,125 @@ from exo.ledger import (
+ 
+ VALID_RULE_KINDS = frozenset({"durable_invariant", "model_workaround", "preference"})
+ VALID_OUTCOMES = frozenset({"pending", "improved", "regressed", "neutral", "failed"})
++RESOLVED_OUTCOMES = frozenset({"improved", "regressed", "neutral", "failed"})
++EVALUATION_RECEIPT_EVENT_TYPE = "sim_evaluation_receipt"
++BASELINE_PROBE_RECEIPT_EVENT_TYPE = "sim_baseline_probe_receipt"
++
++_SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
++_REGISTERED_METADATA_FIELDS = (
++    "capability_id",
++    "rule_kind",
++    "adapter_id",
++    "base_checkpoint_sha",
++    "corpus_sha",
++)
++
++
++class SIMEvidenceError(ValueError):
++    """Raised when a SIM attempt outcome or baseline probe lacks verified ledger evidence."""
++
++
++def _require_exact_int(value: Any, name: str, *, min_value: int = 1) -> int:
++    if type(value) is not int:
++        raise TypeError(f"{name} must be an exact int (got {type(value).__name__})")
++    if value < min_value:
++        raise ValueError(f"{name} must be >= {min_value} (got {value})")
++    return value
++
++
++def _require_exact_bool(value: Any, name: str) -> bool:
++    if type(value) is not bool:
++        raise TypeError(f"{name} must be a bool (got {type(value).__name__})")
++    return value
++
++
++def _require_non_empty_str(value: Any, name: str) -> str:
++    if type(value) is not str or not value.strip():
++        raise ValueError(f"{name} must be a non-empty string")
++    return value
++
++
++def _require_sha256_hex(value: Any, name: str) -> str:
++    if type(value) is not str or _SHA256_HEX_RE.fullmatch(value) is None:
++        raise SIMEvidenceError(f"{name} must be a 64-character lowercase hex SHA-256 digest")
++    return value
++
++
++def record_evaluation_receipt(
++    ledger: AppendOnlyLedger,
++    *,
++    rule_id: str,
++    round_id: int,
++    outcome: str,
++    base_checkpoint_sha: str,
++    corpus_sha: str,
++    actor_id: str = "exo-evaluator",
++    details: Optional[Mapping[str, Any]] = None,
++    signing_key: Optional[bytes] = None,
++) -> LedgerEntry:
++    """Append a verifiable SIM evaluation receipt to the ledger and return its entry."""
++    _require_non_empty_str(rule_id, "rule_id")
++    _require_exact_int(round_id, "round_id", min_value=1)
++    if outcome not in RESOLVED_OUTCOMES:
++        raise ValueError(f"evaluation receipt requires a resolved outcome (got {outcome!r})")
++    _require_non_empty_str(base_checkpoint_sha, "base_checkpoint_sha")
++    _require_non_empty_str(corpus_sha, "corpus_sha")
++    payload: dict[str, Any] = {
++        "rule_id": rule_id,
++        "round_id": round_id,
++        "outcome": outcome,
++        "base_checkpoint_sha": base_checkpoint_sha,
++        "corpus_sha": corpus_sha,
++    }
++    if details is not None:
++        payload["details"] = dict(details)
++    return ledger.append(
++        EVALUATION_RECEIPT_EVENT_TYPE,
++        actor_id,
++        payload,
++        signing_key=signing_key,
++    )
++
++
++def record_baseline_probe_receipt(
++    ledger: AppendOnlyLedger,
++    *,
++    rule_id: str,
++    checkpoint_sha: str,
++    passed_natively: bool,
++    bare_model: bool = True,
++    regression_detected: bool = False,
++    peer_conflict: bool = False,
++    observed_corpus_sha: Optional[str] = None,
++    actor_id: str = "exo-probe",
++    notes: str = "",
++    signing_key: Optional[bytes] = None,
++) -> LedgerEntry:
++    """Append a verifiable bare-model baseline probe receipt on W_new to the ledger."""
++    _require_non_empty_str(rule_id, "rule_id")
++    _require_non_empty_str(checkpoint_sha, "checkpoint_sha")
++    _require_exact_bool(passed_natively, "passed_natively")
++    _require_exact_bool(bare_model, "bare_model")
++    _require_exact_bool(regression_detected, "regression_detected")
++    _require_exact_bool(peer_conflict, "peer_conflict")
++    if observed_corpus_sha is not None:
++        _require_non_empty_str(observed_corpus_sha, "observed_corpus_sha")
++    payload: dict[str, Any] = {
++        "rule_id": rule_id,
++        "checkpoint_sha": checkpoint_sha,
++        "bare_model": bare_model,
++        "passed_natively": passed_natively,
++        "regression_detected": regression_detected,
++        "peer_conflict": peer_conflict,
++        "observed_corpus_sha": observed_corpus_sha,
++        "notes": str(notes),
++    }
++    return ledger.append(
++        BASELINE_PROBE_RECEIPT_EVENT_TYPE,
++        actor_id,
++        payload,
++        signing_key=signing_key,
++    )
+ 
+ 
+ @dataclass(frozen=True)
+@@ -34,6 +155,14 @@ class SIMAttempt:
+     files: tuple[str, ...] = ()
+     domain: str = "general"
+     timestamp_utc: str = field(default_factory=utc_now_iso)
++    evidence_receipt_sha256: Optional[str] = None
++
++    def __post_init__(self) -> None:
++        _require_exact_int(self.round_id, "round_id", min_value=1)
++        if self.evidence_receipt_sha256 is not None:
++            _require_sha256_hex(self.evidence_receipt_sha256, "evidence_receipt_sha256")
++            if self.outcome == "pending":
++                raise SIMEvidenceError("pending attempt must not carry evidence_receipt_sha256")
+ 
+     def to_dict(self) -> dict[str, Any]:
+         return {
+@@ -48,12 +177,14 @@ class SIMAttempt:
+             "files": list(self.files),
+             "domain": self.domain,
+             "timestamp_utc": self.timestamp_utc,
++            "evidence_receipt_sha256": self.evidence_receipt_sha256,
+         }
+ 
+     @classmethod
+     def from_dict(cls, raw: Mapping[str, Any]) -> "SIMAttempt":
++        round_id = _require_exact_int(raw["round_id"], "round_id", min_value=1)
+         return cls(
+-            round_id=int(raw["round_id"]),
++            round_id=round_id,
+             what=str(raw["what"]),
+             predicted=str(raw["predicted"]),
+             fixed=tuple(raw.get("fixed", ())),
+@@ -64,9 +195,187 @@ class SIMAttempt:
+             files=tuple(raw.get("files", ())),
+             domain=str(raw.get("domain", "general")),
+             timestamp_utc=str(raw.get("timestamp_utc", "")),
++            evidence_receipt_sha256=raw.get("evidence_receipt_sha256"),
+         )
+ 
+ 
++def verify_attempt_evidence(
++    ledger: Optional[AppendOnlyLedger],
++    *,
++    rule_id: str,
++    attempt: SIMAttempt,
++    signing_key: Optional[bytes] = None,
++    require_signatures: bool = False,
++) -> Optional[LedgerEntry]:
++    """Verify that a non-pending SIMAttempt resolves to a matching ledger evaluation receipt
++    and that a pending attempt does not downgrade an already-resolved ledger evaluation."""
++    if attempt.outcome not in VALID_OUTCOMES:
++        raise ValueError(f"invalid attempt outcome: {attempt.outcome!r}")
++    if attempt.outcome == "pending":
++        if ledger is not None:
++            try:
++                eval_entries = ledger.verified_entries(
++                    event_type=EVALUATION_RECEIPT_EVENT_TYPE,
++                    signing_key=signing_key,
++                    require_signatures=require_signatures,
++                )
++            except ValueError as exc:
++                raise SIMEvidenceError(str(exc)) from exc
++            for entry in eval_entries:
++                p = entry.payload
++                if (
++                    p.get("rule_id") == rule_id
++                    and type(p.get("round_id")) is int
++                    and p.get("round_id") == attempt.round_id
++                    and p.get("base_checkpoint_sha") == attempt.base_checkpoint_sha
++                    and p.get("corpus_sha") == attempt.corpus_sha
++                    and p.get("outcome") in RESOLVED_OUTCOMES
++                ):
++                    raise SIMEvidenceError(
++                        f"pending attempt for rule {rule_id!r} round {attempt.round_id} conflicts with "
++                        f"resolved evaluation receipt {entry.entry_sha256}"
++                    )
++        return None
++    if attempt.evidence_receipt_sha256 is None:
++        raise SIMEvidenceError(
++            f"attempt outcome {attempt.outcome!r} for rule {rule_id!r} requires evidence_receipt_sha256"
++        )
++    if ledger is None:
++        raise SIMEvidenceError(
++            f"attempt outcome {attempt.outcome!r} for rule {rule_id!r} requires a ledger to verify evidence"
++        )
++    try:
++        entry = ledger.resolve_verified_entry(
++            attempt.evidence_receipt_sha256,
++            expected_event_type=EVALUATION_RECEIPT_EVENT_TYPE,
++            signing_key=signing_key,
++            require_signatures=require_signatures,
++        )
++    except ValueError as exc:
++        raise SIMEvidenceError(str(exc)) from exc
++
++    payload = entry.payload
++    if payload.get("rule_id") != rule_id:
++        raise SIMEvidenceError(
++            f"evaluation receipt rule_id mismatch: expected {rule_id!r}, got {payload.get('rule_id')!r}"
++        )
++    receipt_round = payload.get("round_id")
++    if type(receipt_round) is not int or receipt_round != attempt.round_id:
++        raise SIMEvidenceError(
++            f"evaluation receipt round_id mismatch: expected {attempt.round_id!r}, got {receipt_round!r}"
++        )
++    if payload.get("outcome") != attempt.outcome:
++        raise SIMEvidenceError(
++            f"evaluation receipt outcome mismatch: expected {attempt.outcome!r}, got {payload.get('outcome')!r}"
++        )
++    if payload.get("base_checkpoint_sha") != attempt.base_checkpoint_sha:
++        raise SIMEvidenceError("evaluation receipt base_checkpoint_sha mismatch")
++    if payload.get("corpus_sha") != attempt.corpus_sha:
++        raise SIMEvidenceError("evaluation receipt corpus_sha mismatch")
++    return entry
++
++
++def _verify_rule_state_against_ledger(
++    ledger: AppendOnlyLedger,
++    record: "SIMRuleRecord",
++    *,
++    signing_key: Optional[bytes] = None,
++    require_signatures: bool = False,
++) -> None:
++    """Cross-check registered metadata, contested state, and resolved receipt completeness against ledger."""
++    try:
++        entries = ledger.verified_entries(
++            signing_key=signing_key,
++            require_signatures=require_signatures,
++        )
++    except ValueError as exc:
++        raise SIMEvidenceError(str(exc)) from exc
++
++    latest_reg: Optional[LedgerEntry] = None
++    has_contested_state = False
++    expected_contested: Any = None
++    resolved_eval_entries: list[LedgerEntry] = []
++
++    for entry in entries:
++        payload = entry.payload
++        if payload.get("rule_id") != record.rule_id:
++            continue
++        if entry.event_type == "sim_rule_registered":
++            latest_reg = entry
++            if "contested" in payload:
++                expected_contested = payload["contested"]
++                has_contested_state = True
++        elif entry.event_type == "sim_rule_contested":
++            expected_contested = payload.get("contested")
++            has_contested_state = True
++        elif entry.event_type == EVALUATION_RECEIPT_EVENT_TYPE and payload.get("outcome") in RESOLVED_OUTCOMES:
++            resolved_eval_entries.append(entry)
++
++    if latest_reg is not None:
++        for field_name in _REGISTERED_METADATA_FIELDS:
++            ledger_val = latest_reg.payload.get(field_name)
++            journal_val = getattr(record, field_name)
++            if ledger_val != journal_val:
++                raise SIMEvidenceError(
++                    f"{field_name} mismatch for rule {record.rule_id!r}: journal has {journal_val!r}, "
++                    f"ledger registration recorded {ledger_val!r}"
++                )
++
++    if has_contested_state and (type(expected_contested) is not bool or expected_contested is not record.contested):
++        raise SIMEvidenceError(
++            f"contested state mismatch for rule {record.rule_id!r}: journal has {record.contested!r}, "
++            f"ledger recorded {expected_contested!r}"
++        )
++
++    recorded_receipts = {
++        att.evidence_receipt_sha256
++        for att in record.attempts
++        if att.outcome in RESOLVED_OUTCOMES and att.evidence_receipt_sha256 is not None
++    }
++    for eval_entry in resolved_eval_entries:
++        if eval_entry.entry_sha256 not in recorded_receipts:
++            raise SIMEvidenceError(
++                f"missing resolved attempt for rule {record.rule_id!r} ledger evaluation receipt "
++                f"{eval_entry.entry_sha256}"
++            )
++
++
++_LEDGER_RULE_STATE_EVENTS = frozenset({"sim_rule_registered", "sim_rule_contested"})
++
++
++def _verify_ledger_rule_completeness(
++    ledger: AppendOnlyLedger,
++    known_rule_ids: set[str],
++    *,
++    signing_key: Optional[bytes] = None,
++    require_signatures: bool = False,
++) -> None:
++    """Require every rule referenced by ledger registration, contest, or resolved receipt to exist in SIM."""
++    try:
++        entries = ledger.verified_entries(
++            signing_key=signing_key,
++            require_signatures=require_signatures,
++        )
++    except ValueError as exc:
++        raise SIMEvidenceError(str(exc)) from exc
++
++    for entry in entries:
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo8-r4-ds-6hZeJ6 && sed -n '700,1087p' EXO8_R4_DELTA.diff
++    for entry in entries:
++        payload = entry.payload
++        is_rule_state = entry.event_type in _LEDGER_RULE_STATE_EVENTS
++        is_resolved_eval = (
++            entry.event_type == EVALUATION_RECEIPT_EVENT_TYPE
++            and payload.get("outcome") in RESOLVED_OUTCOMES
++        )
++        if not (is_rule_state or is_resolved_eval):
++            continue
++        rid = payload.get("rule_id")
++        if type(rid) is not str or rid not in known_rule_ids:
++            raise SIMEvidenceError(
++                f"ledger {entry.event_type} entry {entry.entry_sha256} references rule_id "
++                f"{rid!r} omitted from SIM journal"
++            )
++
++
+ @dataclass
+ class SIMRuleRecord:
+     """Causal problem-and-attempts record bound to a durable capability_id."""
+@@ -109,7 +418,7 @@ class SIMRuleRecord:
+             adapter_id=str(raw["adapter_id"]),
+             base_checkpoint_sha=str(raw["base_checkpoint_sha"]),
+             corpus_sha=str(raw["corpus_sha"]),
+-            contested=bool(raw.get("contested", False)),
++            contested=_require_exact_bool(raw.get("contested", False), "contested"),
+             contested_reason=raw.get("contested_reason"),
+             attempts=[SIMAttempt.from_dict(a) for a in raw.get("attempts", ())],
+         )
+@@ -123,9 +432,13 @@ class SIMMemory:
+         path: Optional[Path] = None,
+         *,
+         ledger: Optional[AppendOnlyLedger] = None,
++        signing_key: Optional[bytes] = None,
++        require_signatures: bool = False,
+     ) -> None:
+         self.path = Path(path) if path is not None else None
+         self.ledger = ledger
++        self.signing_key = signing_key
++        self.require_signatures = require_signatures
+         self._rules: dict[str, SIMRuleRecord] = {}
+         if self.path is not None and self.path.exists():
+             self._replay_disk()
+@@ -133,23 +446,76 @@ class SIMMemory:
+     def _replay_disk(self) -> None:
+         if self.path is None:
+             raise RuntimeError("cannot load SIM journal from disk when path is None")
+-        for line_no, line in enumerate(self.path.read_text(encoding="utf-8").splitlines(), 1):
++        try:
++            raw_text = self.path.read_text(encoding="utf-8")
++        except (OSError, UnicodeDecodeError) as exc:
++            raise SIMEvidenceError(f"cannot read SIM journal {self.path}: {exc}") from exc
++        for line_no, line in enumerate(raw_text.splitlines(), 1):
+             if not line.strip():
+                 continue
+-            event = json.loads(line)
++            try:
++                event = json.loads(line)
++            except (json.JSONDecodeError, ValueError, RecursionError) as exc:
++                raise SIMEvidenceError(f"malformed SIM journal JSON at line {line_no}: {exc}") from exc
++            if not isinstance(event, dict):
++                raise SIMEvidenceError(f"non-object SIM journal record at line {line_no}")
+             kind = event.get("op")
+             if kind == "register_rule":
+-                rec = SIMRuleRecord.from_dict(event["record"])
++                try:
++                    rec = SIMRuleRecord.from_dict(event["record"])
++                except (KeyError, TypeError, ValueError, AttributeError) as exc:
++                    raise SIMEvidenceError(f"invalid register_rule record at line {line_no}: {exc}") from exc
++                if rec.rule_kind not in VALID_RULE_KINDS:
++                    raise SIMEvidenceError(f"invalid rule_kind at line {line_no}: {rec.rule_kind!r}")
++                if self.ledger is not None:
++                    for att in rec.attempts:
++                        verify_attempt_evidence(
++                            self.ledger,
++                            rule_id=rec.rule_id,
++                            attempt=att,
++                            signing_key=self.signing_key,
++                            require_signatures=self.require_signatures,
++                        )
+                 self._rules[rec.rule_id] = rec
+             elif kind == "append_attempt":
+-                rid = event["rule_id"]
+-                self._rules[rid].attempts.append(SIMAttempt.from_dict(event["attempt"]))
++                rid = event.get("rule_id")
++                if type(rid) is not str or rid not in self._rules:
++                    raise SIMEvidenceError(f"append_attempt references unknown rule_id at line {line_no}: {rid!r}")
++                try:
++                    att = SIMAttempt.from_dict(event["attempt"])
++                except (KeyError, TypeError, ValueError, AttributeError) as exc:
++                    raise SIMEvidenceError(f"invalid append_attempt at line {line_no}: {exc}") from exc
++                if self.ledger is not None:
++                    verify_attempt_evidence(
++                        self.ledger,
++                        rule_id=rid,
++                        attempt=att,
++                        signing_key=self.signing_key,
++                        require_signatures=self.require_signatures,
++                    )
++                self._rules[rid].attempts.append(att)
+             elif kind == "mark_contested":
+-                rid = event["rule_id"]
+-                self._rules[rid].contested = bool(event["contested"])
++                rid = event.get("rule_id")
++                if type(rid) is not str or rid not in self._rules or type(event.get("contested")) is not bool:
++                    raise SIMEvidenceError(f"invalid mark_contested event at line {line_no}")
++                self._rules[rid].contested = event["contested"]
+                 self._rules[rid].contested_reason = event.get("reason")
+             else:
+                 raise ValueError(f"unknown SIM journal op at line {line_no}: {kind!r}")
++        if self.ledger is not None:
++            for rec in self._rules.values():
++                _verify_rule_state_against_ledger(
++                    self.ledger,
++                    rec,
++                    signing_key=self.signing_key,
++                    require_signatures=self.require_signatures,
++                )
++            _verify_ledger_rule_completeness(
++                self.ledger,
++                set(self._rules.keys()),
++                signing_key=self.signing_key,
++                require_signatures=self.require_signatures,
++            )
+ 
+     def _write_event(self, event: Mapping[str, Any]) -> None:
+         if self.path is not None:
+@@ -164,6 +530,14 @@ class SIMMemory:
+         if not record.capability_id.strip():
+             raise ValueError("capability_id must be non-empty")
+         safe_record = SIMRuleRecord.from_dict(redact_secrets_in_value(record.to_dict()))
++        for att in safe_record.attempts:
++            verify_attempt_evidence(
++                self.ledger,
++                rule_id=safe_record.rule_id,
++                attempt=att,
++                signing_key=self.signing_key,
++                require_signatures=self.require_signatures,
++            )
+         self._rules[safe_record.rule_id] = safe_record
+         self._write_event({"op": "register_rule", "record": safe_record.to_dict()})
+         if self.ledger is not None:
+@@ -177,7 +551,9 @@ class SIMMemory:
+                     "adapter_id": safe_record.adapter_id,
+                     "base_checkpoint_sha": safe_record.base_checkpoint_sha,
+                     "corpus_sha": safe_record.corpus_sha,
++                    "contested": safe_record.contested,
+                 },
++                signing_key=self.signing_key,
+             )
+         return safe_record
+ 
+@@ -185,11 +561,16 @@ class SIMMemory:
+         """Append an attempt without ever deleting earlier failed or superseded attempts."""
+         if rule_id not in self._rules:
+             raise KeyError(f"unknown rule_id: {rule_id}")
+-        if attempt.outcome not in VALID_OUTCOMES:
+-            raise ValueError(f"invalid attempt outcome: {attempt.outcome!r}")
+         if not attempt.predicted.strip():
+             raise ValueError("attempt must log predicted effect before evaluation")
+         safe_attempt = SIMAttempt.from_dict(redact_secrets_in_value(attempt.to_dict()))
++        verify_attempt_evidence(
++            self.ledger,
++            rule_id=rule_id,
++            attempt=safe_attempt,
++            signing_key=self.signing_key,
++            require_signatures=self.require_signatures,
++        )
+         self._rules[rule_id].attempts.append(safe_attempt)
+         self._write_event({"op": "append_attempt", "rule_id": rule_id, "attempt": safe_attempt.to_dict()})
+         if self.ledger is not None:
+@@ -202,13 +583,16 @@ class SIMMemory:
+                     "outcome": safe_attempt.outcome,
+                     "base_checkpoint_sha": safe_attempt.base_checkpoint_sha,
+                     "corpus_sha": safe_attempt.corpus_sha,
++                    "evidence_receipt_sha256": safe_attempt.evidence_receipt_sha256,
+                 },
++                signing_key=self.signing_key,
+             )
+         return safe_attempt
+ 
+     def mark_contested(self, rule_id: str, reason: str, *, contested: bool = True) -> None:
+         if rule_id not in self._rules:
+             raise KeyError(f"unknown rule_id: {rule_id}")
++        _require_exact_bool(contested, "contested")
+         safe_reason = redact_secrets_in_text(reason)
+         self._rules[rule_id].contested = contested
+         self._rules[rule_id].contested_reason = safe_reason
+@@ -223,6 +607,7 @@ class SIMMemory:
+                 "sim_rule_contested",
+                 "exo-sim",
+                 {"rule_id": rule_id, "contested": contested, "reason": safe_reason},
++                signing_key=self.signing_key,
+             )
+ 
+     def rules(self) -> list[SIMRuleRecord]:
+@@ -236,7 +621,7 @@ class SIMMemory:
+ 
+ @dataclass(frozen=True)
+ class BaselineProbe:
+-    """Fresh baseline evaluation of a rule's problem on the upgraded checkpoint W_new."""
++    """Fresh bare-model baseline evaluation of a rule's problem on the upgraded checkpoint W_new."""
+ 
+     rule_id: str
+     passed_natively: bool
+@@ -244,6 +629,91 @@ class BaselineProbe:
+     peer_conflict: bool = False
+     observed_corpus_sha: Optional[str] = None
+     notes: str = ""
++    evidence_receipt_sha256: Optional[str] = None
++
++    def __post_init__(self) -> None:
++        _require_exact_bool(self.passed_natively, "passed_natively")
++        _require_exact_bool(self.regression_detected, "regression_detected")
++        _require_exact_bool(self.peer_conflict, "peer_conflict")
++        if self.evidence_receipt_sha256 is not None:
++            _require_sha256_hex(self.evidence_receipt_sha256, "evidence_receipt_sha256")
++
++    @classmethod
++    def from_dict(cls, raw: Mapping[str, Any]) -> "BaselineProbe":
++        if not isinstance(raw, Mapping):
++            raise TypeError(f"baseline probe entry must be a mapping (got {type(raw).__name__})")
++        obs_sha = raw.get("observed_corpus_sha")
++        if obs_sha is not None:
++            _require_non_empty_str(obs_sha, "observed_corpus_sha")
++        return cls(
++            rule_id=_require_non_empty_str(raw["rule_id"], "rule_id"),
++            passed_natively=_require_exact_bool(raw["passed_natively"], "passed_natively"),
++            regression_detected=_require_exact_bool(
++                raw.get("regression_detected", False), "regression_detected"
++            ),
++            peer_conflict=_require_exact_bool(raw.get("peer_conflict", False), "peer_conflict"),
++            observed_corpus_sha=obs_sha,
++            notes=str(raw.get("notes", "")),
++            evidence_receipt_sha256=raw.get("evidence_receipt_sha256"),
++        )
++
++
++def verify_baseline_probe_evidence(
++    ledger: Optional[AppendOnlyLedger],
++    *,
++    rule_id: str,
++    probe: BaselineProbe,
++    new_checkpoint_sha: str,
++    expected_corpus_sha: Optional[str] = None,
++    signing_key: Optional[bytes] = None,
++    require_signatures: bool = False,
++) -> LedgerEntry:
++    """Verify that a BaselineProbe resolves to a matching bare-model ledger probe receipt on W_new."""
++    if probe.rule_id != rule_id:
++        raise SIMEvidenceError(
++            f"baseline probe rule_id mismatch: expected {rule_id!r}, got {probe.rule_id!r}"
++        )
++    if probe.evidence_receipt_sha256 is None:
++        raise SIMEvidenceError(
++            f"baseline probe for rule {rule_id!r} requires evidence_receipt_sha256"
++        )
++    if ledger is None:
++        raise SIMEvidenceError(
++            f"baseline probe for rule {rule_id!r} requires a ledger to verify evidence"
++        )
++    try:
++        entry = ledger.resolve_verified_entry(
++            probe.evidence_receipt_sha256,
++            expected_event_type=BASELINE_PROBE_RECEIPT_EVENT_TYPE,
++            signing_key=signing_key,
++            require_signatures=require_signatures,
++        )
++    except ValueError as exc:
++        raise SIMEvidenceError(str(exc)) from exc
++
++    payload = entry.payload
++    if payload.get("rule_id") != rule_id:
++        raise SIMEvidenceError(
++            f"baseline probe receipt rule_id mismatch: expected {rule_id!r}, got {payload.get('rule_id')!r}"
++        )
++    if payload.get("checkpoint_sha") != new_checkpoint_sha:
++        raise SIMEvidenceError("baseline probe receipt checkpoint_sha mismatch")
++    if payload.get("bare_model") is not True:
++        raise SIMEvidenceError("baseline probe receipt must record bare_model=True")
++    if payload.get("passed_natively") is not probe.passed_natively:
++        raise SIMEvidenceError("baseline probe receipt passed_natively mismatch")
++    if payload.get("regression_detected") is not probe.regression_detected:
++        raise SIMEvidenceError("baseline probe receipt regression_detected mismatch")
++    if payload.get("peer_conflict") is not probe.peer_conflict:
++        raise SIMEvidenceError("baseline probe receipt peer_conflict mismatch")
++    rec_corpus = payload.get("observed_corpus_sha")
++    if probe.observed_corpus_sha != rec_corpus:
++        raise SIMEvidenceError("baseline probe receipt observed_corpus_sha mismatch")
++    if expected_corpus_sha is not None and rec_corpus != expected_corpus_sha:
++        raise SIMEvidenceError(
++            f"baseline probe receipt observed_corpus_sha {rec_corpus!r} does not match expected {expected_corpus_sha!r}"
++        )
++    return entry
+ 
+ 
+ @dataclass(frozen=True)
+@@ -276,7 +746,8 @@ class CrossGenerationPlanner:
+ 
+     Enforces Hard Veto 2: contested rules, peer conflicts, preference drift, or
+     unexpected regressions always yield ``escalate_human`` instead of silent
+-    automated resolution.
++    automated resolution. Every non-pending attempt outcome and every supplied
++    baseline probe must resolve to a chain-verified ledger receipt.
+     """
+ 
+     def plan_upgrade(
+@@ -287,11 +758,57 @@ class CrossGenerationPlanner:
+         new_checkpoint_sha: str,
+         active_corpus_sha: str,
+         probes: Mapping[str, BaselineProbe] = {},
++        ledger: Optional[AppendOnlyLedger] = None,
++        signing_key: Optional[bytes] = None,
++        require_signatures: bool = False,
+     ) -> UpgradePlan:
++        active_ledger = ledger if ledger is not None else sim.ledger
++        effective_key = signing_key if signing_key is not None else sim.signing_key
++        effective_req_sig = require_signatures or sim.require_signatures
++
++        rules_sorted = sorted(sim.rules(), key=lambda r: r.rule_id)
++        known_rule_ids = {rec.rule_id for rec in rules_sorted}
++        if active_ledger is not None:
++            _verify_ledger_rule_completeness(
++                active_ledger,
++                known_rule_ids,
++                signing_key=effective_key,
++                require_signatures=effective_req_sig,
++            )
++        verified_probes: dict[str, LedgerEntry] = {}
++        for probe_rule_id, probe in sorted(probes.items()):
++            if probe_rule_id not in known_rule_ids:
++                raise SIMEvidenceError(f"baseline probe supplied for unknown rule_id {probe_rule_id!r}")
++            verified_probes[probe_rule_id] = verify_baseline_probe_evidence(
++                active_ledger,
++                rule_id=probe_rule_id,
++                probe=probe,
++                new_checkpoint_sha=new_checkpoint_sha,
++                expected_corpus_sha=active_corpus_sha,
++                signing_key=effective_key,
++                require_signatures=effective_req_sig,
++            )
++
+         actions: list[UpgradeAction] = []
+-        for rec in sorted(sim.rules(), key=lambda r: r.rule_id):
++        for rec in rules_sorted:
++            for att in rec.attempts:
++                verify_attempt_evidence(
++                    active_ledger,
++                    rule_id=rec.rule_id,
++                    attempt=att,
++                    signing_key=effective_key,
++                    require_signatures=effective_req_sig,
++                )
++            if active_ledger is not None:
++                _verify_rule_state_against_ledger(
++                    active_ledger,
++                    rec,
++                    signing_key=effective_key,
++                    require_signatures=effective_req_sig,
++                )
+             probe = probes.get(rec.rule_id)
+-            action, reason = self._classify(rec, probe, active_corpus_sha)
++            probe_receipt = verified_probes.get(rec.rule_id)
++            action, reason = self._classify(rec, probe, active_corpus_sha, probe_receipt=probe_receipt)
+             actions.append(
+                 UpgradeAction(
+                     rule_id=rec.rule_id,
+@@ -314,6 +831,8 @@ class CrossGenerationPlanner:
+         rec: SIMRuleRecord,
+         probe: Optional[BaselineProbe],
+         active_corpus_sha: str,
++        *,
++        probe_receipt: Optional[LedgerEntry] = None,
+     ) -> tuple[str, str]:
+         # Hard Veto 2: never silently resolve contested rules or peer conflicts.
+         if rec.contested:
+@@ -335,6 +854,10 @@ class CrossGenerationPlanner:
+ 
+         if rec.rule_kind == "model_workaround":
+             if probe is not None and probe.passed_natively:
++                if probe_receipt is None:
++                    raise SIMEvidenceError(
++                        f"cannot emit retire_candidate for rule {rec.rule_id!r} without verified probe receipt"
++                    )
+                 return "retire_candidate", "new_checkpoint_passes_natively_without_workaround"
+             if probe is None:
+                 return "recompile", "workaround_unprobed_on_new_checkpoint_keep_pinned"
+diff --git a/tests/test_client.py b/tests/test_client.py
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo8-r4-ds-6hZeJ6 && sed -n '1619,1900p' tests/test_sim_evidence.py
+def test_whole_rule_deletion_rename_orphan_and_5000_digit_journal_fail_closed(self) -> None:
+        """EXO8-R3-J5 (whole-rule deletion / rename-to-ghost) & EXO8-R3-J6 (5000-digit int JSON)."""
+        planner = CrossGenerationPlanner()
+        with tempfile.TemporaryDirectory() as tmp:
+            lp = Path(tmp) / "ledger_j5.jsonl"
+            sp = Path(tmp) / "sim_j5.jsonl"
+            ledger = AppendOnlyLedger(lp)
+            sim = SIMMemory(sp, ledger=ledger)
+            sim.register_rule(_make_rule("pref.reg_j5", "preference"))
+            e1 = record_evaluation_receipt(
+                ledger,
+                rule_id="pref.reg_j5",
+                round_id=1,
+                outcome="regressed",
+                base_checkpoint_sha=H_OLD,
+                corpus_sha=C_CUR,
+            )
+            sim.record_attempt(
+                "pref.reg_j5",
+                _make_attempt(1, "regressed", evidence_receipt_sha256=e1.entry_sha256),
+            )
+            sim.mark_contested("pref.reg_j5", "j5 dispute")
+
+            # Benign non-SIM ledger event carrying outcome/rule_id keys must NOT break completeness
+            ledger.append("audit_note", "exo-audit", {"rule_id": "unrelated.note", "outcome": "verified"})
+            clean_plan = planner.plan_upgrade(
+                SIMMemory(sp, ledger=ledger),
+                old_checkpoint_sha=H_OLD,
+                new_checkpoint_sha=H_NEW,
+                active_corpus_sha=C_CUR,
+            )
+            self.assertEqual(clean_plan.actions[0].action, "escalate_human")
+
+            # J5a: Whole-rule deletion (empty sim.jsonl) fails closed on BOTH reload & plan_upgrade
+            sp_empty = Path(tmp) / "sim_j5_empty.jsonl"
+            sp_empty.write_text("", encoding="utf-8")
+            with self.assertRaises(SIMEvidenceError) as r_empty:
+                SIMMemory(sp_empty, ledger=ledger)
+            self.assertIn("omitted from SIM journal", str(r_empty.exception))
+            mem_empty = SIMMemory(sp_empty)
+            with self.assertRaises(SIMEvidenceError) as p_empty:
+                planner.plan_upgrade(
+                    mem_empty,
+                    old_checkpoint_sha=H_OLD,
+                    new_checkpoint_sha=H_NEW,
+                    active_corpus_sha=C_CUR,
+                    ledger=ledger,
+                )
+            self.assertIn("omitted from SIM journal", str(p_empty.exception))
+
+            # J5b: Renaming rule_id in sim.jsonl (pref.reg_j5 -> pref.ghost) fails closed on BOTH reload & plan_upgrade
+            reg_line = json.loads(sp.read_text(encoding="utf-8").splitlines()[0])
+            reg_line["record"]["rule_id"] = "pref.ghost"
+            sp_ghost = Path(tmp) / "sim_j5_ghost.jsonl"
+            sp_ghost.write_text(json.dumps(reg_line, sort_keys=True, separators=(",", ":")) + "\n", encoding="utf-8")
+            with self.assertRaises(SIMEvidenceError) as r_ghost:
+                SIMMemory(sp_ghost, ledger=ledger)
+            self.assertIn("omitted from SIM journal", str(r_ghost.exception))
+            mem_ghost = SIMMemory(sp_ghost)
+            with self.assertRaises(SIMEvidenceError) as p_ghost:
+                planner.plan_upgrade(
+                    mem_ghost,
+                    old_checkpoint_sha=H_OLD,
+                    new_checkpoint_sha=H_NEW,
+                    active_corpus_sha=C_CUR,
+                    ledger=ledger,
+                )
+            self.assertIn("omitted from SIM journal", str(p_ghost.exception))
+
+            # J5c: Orphaned resolved sim_evaluation_receipt & orphaned sim_rule_contested with no registration
+            lp_eval_only = Path(tmp) / "ledger_eval_only.jsonl"
+            led_eval = AppendOnlyLedger(lp_eval_only)
+            record_evaluation_receipt(
+                led_eval,
+                rule_id="pref.orphan_eval",
+                round_id=1,
+                outcome="regressed",
+                base_checkpoint_sha=H_OLD,
+                corpus_sha=C_CUR,
+            )
+            with self.assertRaises(SIMEvidenceError):
+                SIMMemory(sp_empty, ledger=led_eval)
+
+            lp_cont_only = Path(tmp) / "ledger_cont_only.jsonl"
+            led_cont = AppendOnlyLedger(lp_cont_only)
+            led_cont.append("sim_rule_contested", "exo-sim", {"rule_id": "pref.orphan_cont", "contested": True})
+            with self.assertRaises(SIMEvidenceError):
+                SIMMemory(sp_empty, ledger=led_cont)
+
+            # J6: 5000-digit integer JSON line in sim.jsonl raises SIMEvidenceError (never raw 4300-digit ValueError)
+            sp_big5000 = Path(tmp) / "sim_big5000.jsonl"
+            sp_big5000.write_text('{"op":"register_rule","x":' + ("9" * 5000) + "}\n", encoding="utf-8")
+            with self.assertRaises(SIMEvidenceError) as big_ctx:
+                SIMMemory(sp_big5000)
+            self.assertIn("malformed SIM journal JSON", str(big_ctx.exception))
+
+
+if __name__ == "__main__":
+    unittest.main()
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo8-r4-ds-6hZeJ6 && sed -n '1307,1360p' EXO8_R4_DELTA.diff
+diff --git a/tests/test_sim_evidence.py b/tests/test_sim_evidence.py
+new file mode 100644
+index 0000000..9ece1ce
+--- /dev/null
++++ b/tests/test_sim_evidence.py
+@@ -0,0 +1,1717 @@
++"""Fail-closed SIM ledger evidence binding tests (Closes siliconcordat/exo#8).
++
++Zero bare ``assert`` statements; runs cleanly under ``-B``, ``-O -B``, ``-B -W error``,
++and isolated ``-I`` mode.
++"""
++
++from __future__ import annotations
++
++from contextlib import redirect_stdout
++import io
++import json
++from pathlib import Path
++import sys
++import tempfile
++import unittest
++
++_SRC_DIR = Path(__file__).resolve().parent.parent / "src"
++if str(_SRC_DIR) not in sys.path:
++    sys.path.insert(0, str(_SRC_DIR))
++
++from exo.cli import main as cli_main
++from exo.ledger import AppendOnlyLedger, LedgerEntry
++from exo.sim import (
++    BASELINE_PROBE_RECEIPT_EVENT_TYPE,
++    EVALUATION_RECEIPT_EVENT_TYPE,
++    BaselineProbe,
++    CrossGenerationPlanner,
++    SIMAttempt,
++    SIMEvidenceError,
++    SIMMemory,
++    SIMRuleRecord,
++    record_baseline_probe_receipt,
++    record_evaluation_receipt,
++    verify_attempt_evidence,
++    verify_baseline_probe_evidence,
++)
++
++H_OLD = "a" * 64
++H_NEW = "b" * 64
++C_CUR = "c" * 64
++C_ALT = "d" * 64
++UNKNOWN_DIGEST = "f" * 64
++
++
++def _make_rule(rule_id: str, rule_kind: str, *, corpus_sha: str = C_CUR) -> SIMRuleRecord:
++    return SIMRuleRecord(
++        rule_id=rule_id,
++        capability_id=f"cap.{rule_id}",
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo8-r4-ds-6hZeJ6 && sed -n '1,80p' tests/test_sim_evidence.py
+"""Fail-closed SIM ledger evidence binding tests (Closes siliconcordat/exo#8).
+
+Zero bare ``assert`` statements; runs cleanly under ``-B``, ``-O -B``, ``-B -W error``,
+and isolated ``-I`` mode.
+"""
+
+from __future__ import annotations
+
+from contextlib import redirect_stdout
+import io
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+
+_SRC_DIR = Path(__file__).resolve().parent.parent / "src"
+if str(_SRC_DIR) not in sys.path:
+    sys.path.insert(0, str(_SRC_DIR))
+
+from exo.cli import main as cli_main
+from exo.ledger import AppendOnlyLedger, LedgerEntry
+from exo.sim import (
+    BASELINE_PROBE_RECEIPT_EVENT_TYPE,
+    EVALUATION_RECEIPT_EVENT_TYPE,
+    BaselineProbe,
+    CrossGenerationPlanner,
+    SIMAttempt,
+    SIMEvidenceError,
+    SIMMemory,
+    SIMRuleRecord,
+    record_baseline_probe_receipt,
+    record_evaluation_receipt,
+    verify_attempt_evidence,
+    verify_baseline_probe_evidence,
+)
+
+H_OLD = "a" * 64
+H_NEW = "b" * 64
+C_CUR = "c" * 64
+C_ALT = "d" * 64
+UNKNOWN_DIGEST = "f" * 64
+
+
+def _make_rule(rule_id: str, rule_kind: str, *, corpus_sha: str = C_CUR) -> SIMRuleRecord:
+    return SIMRuleRecord(
+        rule_id=rule_id,
+        capability_id=f"cap.{rule_id}",
+        name=rule_id,
+        problem=f"problem for {rule_id}",
+        rule_kind=rule_kind,
+        adapter_id="corpus",
+        base_checkpoint_sha=H_OLD,
+        corpus_sha=corpus_sha,
+    )
+
+
+def _make_attempt(
+    round_id: int,
+    outcome: str,
+    *,
+    base_checkpoint_sha: str = H_OLD,
+    corpus_sha: str = C_CUR,
+    evidence_receipt_sha256: str | None = None,
+    predicted: str = "expected change",
+) -> SIMAttempt:
+    return SIMAttempt(
+        round_id=round_id,
+        what="test attempt",
+        predicted=predicted,
+        fixed=(),
+        missed=(),
+        base_checkpoint_sha=base_checkpoint_sha,
+        corpus_sha=corpus_sha,
+        outcome=outcome,
+        evidence_receipt_sha256=evidence_receipt_sha256,
+    )
+
+
+class TestSIMLedgerEvidenceBinding(unittest.TestCase):
+> build · deepseek-v4.1-flash
+$ python3 -c "import sys; print(sys.version); print(sys.get_int_max_str_digits())"; mkdir -p /tmp/opencode/exo8_r4_verify && echo ok
+3.14.8 (main, Oct  2 2026, 10:23:31) [GCC 16.2.1 20260810]
+4300
+ok
+> build · deepseek-v4.1-flash
+← Write /tmp/opencode/exo8_r4_verify/attacks.py
+Created file successfully: /tmp/opencode/exo8_r4_verify/attacks.py
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/exo8_r4_verify && python3 -I -B attacks.py 2>&1
+fixture ledger=/tmp/opencode/exo8_r4_verify/r4__3qpkmh8/base/ledger.jsonl sim=/tmp/opencode/exo8_r4_verify/r4__3qpkmh8/base/sim.jsonl
+sim journal:
+{"op":"register_rule","record":{"adapter_id":"corpus","attempts":[],"base_checkpoint_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","capability_id":"cap.pref.reg2","contested":false,"contested_reason":null,"corpus_sha":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","name":"pref.reg2","problem":"problem pref.reg2","rule_id":"pref.reg2","rule_kind":"preference"}}
+{"op":"register_rule","record":{"adapter_id":"corpus","attempts":[],"base_checkpoint_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","capability_id":"cap.rule.keep","contested":false,"contested_reason":null,"corpus_sha":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","name":"rule.keep","problem":"problem rule.keep","rule_id":"rule.keep","rule_kind":"durable_invariant"}}
+{"attempt":{"base_checkpoint_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","corpus_sha":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","domain":"general","evidence_receipt_sha256":"4d84db3fb3f0658cc1324274a46aa9e1a018791acbbaaf711a1b54351f714cd6","files":[],"fixed":[],"missed":[],"outcome":"improved","predicted":"effect","round_id":1,"timestamp_utc":"2026-11-22T21:52:55Z","what":"attempt"},"op":"append_attempt","rule_id":"pref.reg2"}
+{"contested":true,"op":"mark_contested","reason":"two teams disagree","rule_id":"pref.reg2"}
+
+ledger events: ['sim_rule_registered', 'sim_rule_registered', 'sim_evaluation_receipt', 'sim_attempt_recorded', 'sim_rule_contested', 'audit_note']
+PASS | baseline clean reload+plan | actions=['escalate_human', 'recompile']
+PASS | benign non-SIM ledger events accepted | clean reload OK
+PASS | A reload (empty sim + ledger) | SIMEvidenceError: ledger sim_rule_registered entry 0696eea19557bcd9ebdf438db69d274e854c8c1bc6a0aefd1fa1bb2ccde1287d references rule_id 'pref.reg2' omitted from SIM jour
+PASS | A plan_upgrade (empty sim + ledger arg) | SIMEvidenceError: ledger sim_rule_registered entry 0696eea19557bcd9ebdf438db69d274e854c8c1bc6a0aefd1fa1bb2ccde1287d references rule_id 'pref.reg2' omitted from SIM jour
+PASS | A CLI exit 1 (empty sim) | rc=1 stdout='{\n  "ok": false,\n  "error": "ledger sim_rule_registered entry 0696eea19557bcd9ebdf438db69d274e854c8c1bc6a0aefd1fa1bb2ccde1287d ref' stderr=''
+attack B journal:
+{"op":"register_rule","record":{"adapter_id":"corpus","attempts":[],"base_checkpoint_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","capability_id":"cap.pref.ghost","contested":false,"contested_reason":null,"corpus_sha":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","name":"pref.ghost","problem":"problem pref.ghost","rule_id":"pref.ghost","rule_kind":"preference"}}
+{"op":"register_rule","record":{"adapter_id":"corpus","attempts":[],"base_checkpoint_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","capability_id":"cap.rule.keep","contested":false,"contested_reason":null,"corpus_sha":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","name":"rule.keep","problem":"problem rule.keep","rule_id":"rule.keep","rule_kind":"durable_invariant"}}
+{"attempt":{"base_checkpoint_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","corpus_sha":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","domain":"general","evidence_receipt_sha256":null,"files":[],"fixed":[],"missed":[],"outcome":"pending","predicted":"effect","round_id":1,"timestamp_utc":"2026-11-22T21:52:55Z","what":"attempt"},"op":"append_attempt","rule_id":"pref.ghost"}
+{"contested":true,"op":"mark_contested","reason":"two teams disagree","rule_id":"pref.ghost"}
+
+PASS | B journal internally consistent without ledger | rules=['pref.ghost', 'rule.keep']
+PASS | B reload (ghost rename + ledger) | SIMEvidenceError: ledger sim_rule_registered entry 0696eea19557bcd9ebdf438db69d274e854c8c1bc6a0aefd1fa1bb2ccde1287d references rule_id 'pref.reg2' omitted from SIM jour
+PASS | B plan_upgrade (ghost rename + ledger arg) | SIMEvidenceError: ledger sim_rule_registered entry 0696eea19557bcd9ebdf438db69d274e854c8c1bc6a0aefd1fa1bb2ccde1287d references rule_id 'pref.reg2' omitted from SIM jour
+PASS | B CLI exit 1 (ghost rename) | rc=1 stdout='{\n  "ok": false,\n  "error": "ledger sim_rule_registered entry 0696eea19557bcd9ebdf438db69d274e854c8c1bc6a0aefd1fa1bb2ccde1287d ref' stderr=''
+PASS | orphan resolved sim_evaluation_receipt reload | SIMEvidenceError: ledger sim_evaluation_receipt entry 38107ff58bdb61fbb9962cebf5050e0e4d386605cf67d63c69cacfbceee2bf4b references rule_id 'pref.orphan_eval' omitted fro
+PASS | orphan resolved sim_evaluation_receipt plan_upgrade | SIMEvidenceError: ledger sim_evaluation_receipt entry 38107ff58bdb61fbb9962cebf5050e0e4d386605cf67d63c69cacfbceee2bf4b references rule_id 'pref.orphan_eval' omitted fro
+PASS | orphan sim_rule_contested reload | SIMEvidenceError: ledger sim_rule_contested entry 92002445dc7af24890489fa3d3c796f830ee452cb9c8fe12ced38e5433939436 references rule_id 'pref.orphan_cont' omitted from SI
+PASS | orphan sim_rule_contested plan_upgrade | SIMEvidenceError: ledger sim_rule_contested entry 92002445dc7af24890489fa3d3c796f830ee452cb9c8fe12ced38e5433939436 references rule_id 'pref.orphan_cont' omitted from SI
+FAIL | J6 5000-digit int -> SIMEvidenceError (not raw ValueError) | type=SIMEvidenceError msg="invalid register_rule record at line 1: 'capability_id'"
+FAIL | J6 no raw 4300-digit ValueError | base=ValueError wrapped=4300-in-msg:False
+PASS | J6 deep JSON -> SIMEvidenceError | type=SIMEvidenceError msg='malformed SIM journal JSON at line 1: Stack overflow (used 8140 kB) while decoding a JSON array from'
+FAIL | residual: reload with wholly absent sim file | NO EXCEPTION (empty memory accepted; ledger not cross-checked)
+PASS | residual: plan_upgrade with wholly absent sim file | SIMEvidenceError: ledger sim_rule_registered entry 0696eea19557bcd9ebdf438db69d274e854c8c1bc6a0aefd1fa1bb2ccde1287d references rule_id 'pref.reg2' omitted from SIM jour
+PASS | residual: partial rule deletion reload | SIMEvidenceError: ledger sim_rule_registered entry 0696eea19557bcd9ebdf438db69d274e854c8c1bc6a0aefd1fa1bb2ccde1287d references rule_id 'pref.reg2' omitted from SIM jour
+PASS | residual: partial rule deletion plan_upgrade | SIMEvidenceError: ledger sim_rule_registered entry 0696eea19557bcd9ebdf438db69d274e854c8c1bc6a0aefd1fa1bb2ccde1287d references rule_id 'pref.reg2' omitted from SIM jour
+PASS | residual: attempt-drop w/ same rule reload | SIMEvidenceError: missing resolved attempt for rule 'pref.reg2' ledger evaluation receipt 4d84db3fb3f0658cc1324274a46aa9e1a018791acbbaaf711a1b54351f714cd6
+PASS | residual: attempt-drop w/ same rule plan_upgrade | SIMEvidenceError: missing resolved attempt for rule 'pref.reg2' ledger evaluation receipt 4d84db3fb3f0658cc1324274a46aa9e1a018791acbbaaf711a1b54351f714cd6
+FAIL | residual: orphan eval receipt outcome=pending | ACCEPTED (non-resolved receipt for omitted rule not checked)
+
+SUMMARY
+checks=23 passed=19 failed=4
+  FAILED: J6 5000-digit int -> SIMEvidenceError (not raw ValueError) :: type=SIMEvidenceError msg="invalid register_rule record at line 1: 'capability_id'"
+  FAILED: J6 no raw 4300-digit ValueError :: base=ValueError wrapped=4300-in-msg:False
+  FAILED: residual: reload with wholly absent sim file :: NO EXCEPTION (empty memory accepted; ledger not cross-checked)
+  FAILED: residual: orphan eval receipt outcome=pending :: ACCEPTED (non-resolved receipt for omitted rule not checked)
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo8-r4-ds-6hZeJ6 && grep -n 'does_not_exist\|nonexistent\|not exist\|absent\|missing file\|unlink\|Path(tmp) / "sim_' tests/test_sim_evidence.py | head -60
+776:            signed_ledger_path.unlink()
+1138:            sim_empty = SIMMemory(Path(tmp) / "sim_empty.jsonl", ledger=ledger2)
+1198:            sp_rk = Path(tmp) / "sim_rk.jsonl"
+1201:            sp_rk_bad = Path(tmp) / "sim_rk_bad.jsonl"
+1220:            lp2.unlink()
+1350:            sp_j12 = Path(tmp) / "sim_j12.jsonl"
+1395:            sp_j1 = Path(tmp) / "sim_j1_relabeled.jsonl"
+1413:            sp_j2 = Path(tmp) / "sim_j2_deleted.jsonl"
+1431:            sp_j2_dup = Path(tmp) / "sim_j2_dup.jsonl"
+1438:            sp_j3 = Path(tmp) / "sim_j3.jsonl"
+1482:            sp_j4 = Path(tmp) / "sim_j4.jsonl"
+1500:            sp_j4_deleted = Path(tmp) / "sim_j4_deleted.jsonl"
+1528:            sp_j4b = Path(tmp) / "sim_j4b.jsonl"
+1544:            sp_j4b_tampered = Path(tmp) / "sim_j4b_tampered.jsonl"
+1568:            sp_dup = Path(tmp) / "sim_dup.jsonl"
+1624:            sp = Path(tmp) / "sim_j5.jsonl"
+1653:            sp_empty = Path(tmp) / "sim_j5_empty.jsonl"
+1672:            sp_ghost = Path(tmp) / "sim_j5_ghost.jsonl"
+1709:            sp_big5000 = Path(tmp) / "sim_big5000.jsonl"
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo8-r4-ds-6hZeJ6 && grep -n 'pending\|non-resolved\|nonresolved\|outcome.*bogus\|invalid outcome' tests/test_sim_evidence.py | sed -n '1,80p'
+89:            pending = sim_no_ledger.record_attempt("pref", _make_attempt(1, "pending"))
+90:            self.assertEqual(pending.outcome, "pending")
+91:            self.assertIsNone(pending.evidence_receipt_sha256)
+93:            # Every non-pending outcome without a resolvable ledger receipt MUST raise
+110:            # Unprobed workaround with only pending attempts stays safely pinned (recompile)
+303:                "outcome": "bogus",
+311:        self.assertIn("invalid attempt outcome", str(bogus_ctx.exception))
+370:        # Smuggling an unbacked non-pending attempt inside register_rule MUST fail
+814:                _make_attempt(bad_round, "pending")  # type: ignore[arg-type]
+827:                _make_attempt(bad_int_round, "pending")
+832:                _make_attempt(1, "pending", evidence_receipt_sha256=bad_sha)  # type: ignore[arg-type]
+858:                ledger, rule_id="r1", round_id=1, outcome="pending", base_checkpoint_sha=H_OLD, corpus_sha=C_CUR
+862:                ledger, rule_id="r1", round_id=1, outcome="bogus", base_checkpoint_sha=H_OLD, corpus_sha=C_CUR
+903:            sim.record_attempt("missing", _make_attempt(1, "pending"))
+906:            sim.record_attempt("r1", _make_attempt(1, "pending", predicted="   "))
+1132:        # EXO8-BUG-02: regressed -> pending downgrade MUST fail closed (both with & without digest)
+1137:            # Brand-new empty file-backed ledger accepts a genuine pending attempt
+1139:            sim_empty.register_rule(_make_rule("r_pending_ok", "preference"))
+1140:            sim_empty.record_attempt("r_pending_ok", _make_attempt(1, "pending"))
+1144:                _make_attempt(1, "pending", evidence_receipt_sha256="1" * 64)
+1145:            self.assertIn("pending attempt must not carry evidence_receipt_sha256", str(pend_sha_ctx.exception))
+1159:            # (a) Tamper disk: "regressed" -> "pending" keeping evidence_receipt_sha256
+1162:                sp2.read_text(encoding="utf-8").replace('"regressed"', '"pending"'),
+1168:            # (b) Tamper disk: "regressed" -> "pending" AND strip evidence_receipt_sha256 -> null
+1174:                    obj["attempt"]["outcome"] = "pending"
+1181:            # Even loaded without ledger, plan_upgrade with ledger rejects the downgraded pending attempt
+1191:            # Direct record_attempt("r_deg", pending round 1) against resolved ledger receipt also fails
+1193:                sim2.record_attempt("r_deg", _make_attempt(1, "pending"))
+1219:            # Deleting populated ledger2.jsonl causes verified_entries / pending check to fail closed
+1222:                verify_attempt_evidence(ledger2, rule_id="r_deg", attempt=_make_attempt(99, "pending"))
+1256:                        json.dumps({"op": "append_attempt", "rule_id": "missing", "attempt": _make_attempt(1, "pending").to_dict()})
+1386:            # J1: Relabel round 2 regressed attempt to round_id=99, outcome="pending", evidence_receipt_sha256=None
+1392:                    obj["attempt"]["outcome"] = "pending"
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo8-r4-ds-6hZeJ6 && sed -n '1120,1270p' tests/test_sim_evidence.py
+active_corpus_sha=C_CUR,
+                probes={
+                    "ghost_rule": BaselineProbe(
+                        "ghost_rule",
+                        True,
+                        observed_corpus_sha=C_CUR,
+                        evidence_receipt_sha256=valid_patch_receipt.entry_sha256,
+                    )
+                },
+            )
+        self.assertIn("unknown rule_id", str(unk_probe_ctx.exception))
+
+        # EXO8-BUG-02: regressed -> pending downgrade MUST fail closed (both with & without digest)
+        with tempfile.TemporaryDirectory() as tmp:
+            lp2 = Path(tmp) / "ledger2.jsonl"
+            sp2 = Path(tmp) / "sim2.jsonl"
+            ledger2 = AppendOnlyLedger(lp2)
+            # Brand-new empty file-backed ledger accepts a genuine pending attempt
+            sim_empty = SIMMemory(Path(tmp) / "sim_empty.jsonl", ledger=ledger2)
+            sim_empty.register_rule(_make_rule("r_pending_ok", "preference"))
+            sim_empty.record_attempt("r_pending_ok", _make_attempt(1, "pending"))
+
+            # Pending attempt carrying a valid 64-hex digest is rejected immediately at construction
+            with self.assertRaises(SIMEvidenceError) as pend_sha_ctx:
+                _make_attempt(1, "pending", evidence_receipt_sha256="1" * 64)
+            self.assertIn("pending attempt must not carry evidence_receipt_sha256", str(pend_sha_ctx.exception))
+
+            sim2 = SIMMemory(sp2, ledger=ledger2)
+            sim2.register_rule(_make_rule("r_deg", "preference"))
+            ev_deg = record_evaluation_receipt(
+                ledger2,
+                rule_id="r_deg",
+                round_id=1,
+                outcome="regressed",
+                base_checkpoint_sha=H_OLD,
+                corpus_sha=C_CUR,
+            )
+            sim2.record_attempt("r_deg", _make_attempt(1, "regressed", evidence_receipt_sha256=ev_deg.entry_sha256))
+
+            # (a) Tamper disk: "regressed" -> "pending" keeping evidence_receipt_sha256
+            sp2_keep_sha = Path(tmp) / "sim2_keep_sha.jsonl"
+            sp2_keep_sha.write_text(
+                sp2.read_text(encoding="utf-8").replace('"regressed"', '"pending"'),
+                encoding="utf-8",
+            )
+            with self.assertRaises(SIMEvidenceError):
+                SIMMemory(sp2_keep_sha, ledger=ledger2)
+
+            # (b) Tamper disk: "regressed" -> "pending" AND strip evidence_receipt_sha256 -> null
+            sp2_strip = Path(tmp) / "sim2_strip.jsonl"
+            stripped_lines = []
+            for ln in sp2.read_text(encoding="utf-8").splitlines():
+                obj = json.loads(ln)
+                if obj.get("op") == "append_attempt":
+                    obj["attempt"]["outcome"] = "pending"
+                    obj["attempt"]["evidence_receipt_sha256"] = None
+                stripped_lines.append(json.dumps(obj, sort_keys=True, separators=(",", ":")))
+            sp2_strip.write_text("\n".join(stripped_lines) + "\n", encoding="utf-8")
+            with self.assertRaises(SIMEvidenceError) as conflict_ctx:
+                SIMMemory(sp2_strip, ledger=ledger2)
+            self.assertIn("conflicts with resolved evaluation receipt", str(conflict_ctx.exception))
+            # Even loaded without ledger, plan_upgrade with ledger rejects the downgraded pending attempt
+            mem_strip = SIMMemory(sp2_strip)
+            with self.assertRaises(SIMEvidenceError):
+                planner.plan_upgrade(
+                    mem_strip,
+                    old_checkpoint_sha=H_OLD,
+                    new_checkpoint_sha=H_NEW,
+                    active_corpus_sha=C_CUR,
+                    ledger=ledger2,
+                )
+            # Direct record_attempt("r_deg", pending round 1) against resolved ledger receipt also fails
+            with self.assertRaises(SIMEvidenceError):
+                sim2.record_attempt("r_deg", _make_attempt(1, "pending"))
+
+            # Item 6 bonus: tampering rule_kind on disk ("durable_invariant" -> "model_workaround") fails closed
+            lp_rk = Path(tmp) / "ledger_rk.jsonl"
+            ledger_rk = AppendOnlyLedger(lp_rk)
+            sp_rk = Path(tmp) / "sim_rk.jsonl"
+            sim_rk = SIMMemory(sp_rk, ledger=ledger_rk)
+            sim_rk.register_rule(_make_rule("r_durable", "durable_invariant"))
+            sp_rk_bad = Path(tmp) / "sim_rk_bad.jsonl"
+            sp_rk_bad.write_text(
+                sp_rk.read_text(encoding="utf-8").replace('"durable_invariant"', '"model_workaround"'),
+                encoding="utf-8",
+            )
+            with self.assertRaises(SIMEvidenceError) as rk_ctx:
+                SIMMemory(sp_rk_bad, ledger=ledger_rk)
+            self.assertIn("rule_kind mismatch", str(rk_ctx.exception))
+            mem_rk_bad = SIMMemory(sp_rk_bad)
+            with self.assertRaises(SIMEvidenceError):
+                planner.plan_upgrade(
+                    mem_rk_bad,
+                    old_checkpoint_sha=H_OLD,
+                    new_checkpoint_sha=H_NEW,
+                    active_corpus_sha=C_CUR,
+                    ledger=ledger_rk,
+                )
+
+            # Deleting populated ledger2.jsonl causes verified_entries / pending check to fail closed
+            lp2.unlink()
+            with self.assertRaises(SIMEvidenceError):
+                verify_attempt_evidence(ledger2, rule_id="r_deg", attempt=_make_attempt(99, "pending"))
+
+        # EXO8-BUG-03: malformed & non-dict sim.jsonl records fail cleanly with SIMEvidenceError (never AttributeError)
+        with tempfile.TemporaryDirectory() as tmp:
+            bad_journals: list[tuple[str, bytes]] = [
+                ("non_dict_list", b"[]\n"),
+                ("bad_json", b"{not json\n"),
+                ("bad_utf8", b"\xff\xfe\n"),
+                ("reg_non_dict", b'{"op":"register_rule","record":[]}\n'),
+                ("reg_missing_fields", b'{"op":"register_rule","record":{}}\n'),
+                (
+                    "reg_bad_kind",
+                    (
+                        json.dumps(
+                            {
+                                "op": "register_rule",
+                                "record": {
+                                    "rule_id": "x",
+                                    "capability_id": "c",
+                                    "name": "n",
+                                    "problem": "p",
+                                    "rule_kind": "bogus_kind",
+                                    "adapter_id": "corpus",
+                                    "base_checkpoint_sha": H_OLD,
+                                    "corpus_sha": C_CUR,
+                                },
+                            }
+                        )
+                        + "\n"
+                    ).encode("utf-8"),
+                ),
+                (
+                    "att_unknown_rule",
+                    (
+                        json.dumps({"op": "append_attempt", "rule_id": "missing", "attempt": _make_attempt(1, "pending").to_dict()})
+                        + "\n"
+                    ).encode("utf-8"),
+                ),
+                (
+                    "att_bad_body",
+                    (
+                        json.dumps({"op": "register_rule", "record": _make_rule("r1", "preference").to_dict()})
+                        + "\n"
+                        + '{"op":"append_attempt","rule_id":"r1","attempt":{"round_id":"bad"}}\n'
+                    ).encode("utf-8"),
+                ),
+                (
+                    "contested_non_bool",
+                    (
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo8-r4-ds-6hZeJ6 && for flags in "-I -B" "-I -O -B" "-I -B -W error"; do echo "=== $flags ==="; python3 $flags tests/test_sim_evidence.py 2>&1 | tail -6; done
+=== -I -B ===
+...........
+----------------------------------------------------------------------
+Ran 11 tests in 1.632s
+
+OK
+=== -I -O -B ===
+...........
+----------------------------------------------------------------------
+Ran 11 tests in 1.030s
+
+OK
+=== -I -B -W error ===
+...........
+----------------------------------------------------------------------
+Ran 11 tests in 1.576s
+
+OK
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo8-r4-ds-6hZeJ6 && for flags in "-B" "-O -B" "-B -W error"; do echo "=== unittest discover $flags ==="; python3 $flags -m unittest discover -s tests 2>&1 | tail -6; done
+=== unittest discover -B ===
+
+
+----------------------------------------------------------------------
+Ran 18 tests in 0.441s
+
+FAILED (errors=5, skipped=2)
+=== unittest discover -O -B ===
+
+
+----------------------------------------------------------------------
+Ran 18 tests in 1.595s
+
+FAILED (errors=5, skipped=2)
+=== unittest discover -B -W error ===
+
+
+----------------------------------------------------------------------
+Ran 18 tests in 2.256s
+
+FAILED (errors=5, skipped=2)
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo8-r4-ds-6hZeJ6 && python3 -B -m unittest discover -s tests -v 2>&1 | head -120
+test_client (unittest.loader._FailedTest.test_client) ... ERROR
+test_gate (unittest.loader._FailedTest.test_gate) ... ERROR
+test_ledger (unittest.loader._FailedTest.test_ledger) ... ERROR
+test_router_policy (unittest.loader._FailedTest.test_router_policy) ... ERROR
+test_sim_capabilities (unittest.loader._FailedTest.test_sim_capabilities) ... ERROR
+test_attempt_receipt_rejects_missing_forged_wrong_type_and_mismatched_fields (test_sim_evidence.TestSIMLedgerEvidenceBinding.test_attempt_receipt_rejects_missing_forged_wrong_type_and_mismatched_fields) ... ok
+test_baseline_probe_rejects_forged_adapter_assisted_and_mismatched_fields (test_sim_evidence.TestSIMLedgerEvidenceBinding.test_baseline_probe_rejects_forged_adapter_assisted_and_mismatched_fields) ... ok
+test_cli_plan_upgrade_rejects_unbacked_non_bool_and_non_list_probes (test_sim_evidence.TestSIMLedgerEvidenceBinding.test_cli_plan_upgrade_rejects_unbacked_non_bool_and_non_list_probes) ... ok
+test_disk_tampering_signatures_and_deleted_ledger_fail_closed (test_sim_evidence.TestSIMLedgerEvidenceBinding.test_disk_tampering_signatures_and_deleted_ledger_fail_closed) ... ok
+test_issue8_reproducer_fails_closed_for_attempts_and_probes (test_sim_evidence.TestSIMLedgerEvidenceBinding.test_issue8_reproducer_fails_closed_for_attempts_and_probes)
+Exact Issue #8 reproducer: caller-declared outcomes and unbacked probes raise. ... ok
+test_r2_exo8_bug01_to_bug05_and_rule_kind_cross_check (test_sim_evidence.TestSIMLedgerEvidenceBinding.test_r2_exo8_bug01_to_bug05_and_rule_kind_cross_check)
+Closes all 5 dual-family Zone-B defects (EXO8-BUG-01..05) + rule_kind ledger cross-check. ... ok
+test_r3_journal_completeness_metadata_contested_and_duplicate_probes (test_sim_evidence.TestSIMLedgerEvidenceBinding.test_r3_journal_completeness_metadata_contested_and_duplicate_probes)
+Closes EXO8-R2-J1..J4 (receipt completeness, all registered metadata, contested state) & CLI dup probes. ... ok
+test_strict_type_validation_and_malformed_inputs_rejected (test_sim_evidence.TestSIMLedgerEvidenceBinding.test_strict_type_validation_and_malformed_inputs_rejected) ... ok
+test_unknown_sim_journal_op_and_blank_lines_handled (test_sim_evidence.TestSIMLedgerEvidenceBinding.test_unknown_sim_journal_op_and_blank_lines_handled) ... ok
+test_verified_attempt_and_probe_receipts_drive_planner_and_boundaries (test_sim_evidence.TestSIMLedgerEvidenceBinding.test_verified_attempt_and_probe_receipts_drive_planner_and_boundaries)
+Verified receipts enable retire_candidate, 1-vs-2 regression threshold, and escalations. ... ok
+test_whole_rule_deletion_rename_orphan_and_5000_digit_journal_fail_closed (test_sim_evidence.TestSIMLedgerEvidenceBinding.test_whole_rule_deletion_rename_orphan_and_5000_digit_journal_fail_closed)
+EXO8-R3-J5 (whole-rule deletion / rename-to-ghost) & EXO8-R3-J6 (5000-digit int JSON). ... ok
+test_live_l5_zone_manifest_verifies_and_compiles_router (test_vertical_stack.TestVerticalFourLayerStack.test_live_l5_zone_manifest_verifies_and_compiles_router) ... skipped '4-layer vertical stack skipped; set sibling env vars (MDE_BIN (or `mde` on PATH), WARP_SRC (directory containing warp_modeld/), WEFT_SRC (directory containing weft/))'
+test_unbroken_l5_l4_l2_l3_chain_and_cross_generation_upgrade (test_vertical_stack.TestVerticalFourLayerStack.test_unbroken_l5_l4_l2_l3_chain_and_cross_generation_upgrade) ... skipped '4-layer vertical stack skipped; set sibling env vars (MDE_BIN (or `mde` on PATH), WARP_SRC (directory containing warp_modeld/), WEFT_SRC (directory containing weft/))'
+
+======================================================================
+ERROR: test_client (unittest.loader._FailedTest.test_client)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_client
+Traceback (most recent call last):
+  File "/usr/lib/python3.14/unittest/loader.py", line 433, in _find_test_path
+    module = self._get_module_from_name(name)
+  File "/usr/lib/python3.14/unittest/loader.py", line 374, in _get_module_from_name
+    __import__(name)
+    ~~~~~~~~~~^^^^^^
+  File "[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo8-r4-ds-6hZeJ6/tests/test_client.py", line 16, in <module>
+    from exo.bridge import (
+    ...<5 lines>...
+    )
+ModuleNotFoundError: No module named 'exo'
+
+
+======================================================================
+ERROR: test_gate (unittest.loader._FailedTest.test_gate)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_gate
+Traceback (most recent call last):
+  File "/usr/lib/python3.14/unittest/loader.py", line 433, in _find_test_path
+    module = self._get_module_from_name(name)
+  File "/usr/lib/python3.14/unittest/loader.py", line 374, in _get_module_from_name
+    __import__(name)
+    ~~~~~~~~~~^^^^^^
+  File "[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo8-r4-ds-6hZeJ6/tests/test_gate.py", line 7, in <module>
+    from exo.gate import (
+    ...<7 lines>...
+    )
+ModuleNotFoundError: No module named 'exo'
+
+
+======================================================================
+ERROR: test_ledger (unittest.loader._FailedTest.test_ledger)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_ledger
+Traceback (most recent call last):
+  File "/usr/lib/python3.14/unittest/loader.py", line 433, in _find_test_path
+    module = self._get_module_from_name(name)
+  File "/usr/lib/python3.14/unittest/loader.py", line 374, in _get_module_from_name
+    __import__(name)
+    ~~~~~~~~~~^^^^^^
+  File "[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo8-r4-ds-6hZeJ6/tests/test_ledger.py", line 10, in <module>
+    from exo.ledger import AppendOnlyLedger
+ModuleNotFoundError: No module named 'exo'
+
+
+======================================================================
+ERROR: test_router_policy (unittest.loader._FailedTest.test_router_policy)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_router_policy
+Traceback (most recent call last):
+  File "/usr/lib/python3.14/unittest/loader.py", line 433, in _find_test_path
+    module = self._get_module_from_name(name)
+  File "/usr/lib/python3.14/unittest/loader.py", line 374, in _get_module_from_name
+    __import__(name)
+    ~~~~~~~~~~^^^^^^
+  File "[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo8-r4-ds-6hZeJ6/tests/test_router_policy.py", line 10, in <module>
+    from exo.ledger import AppendOnlyLedger
+ModuleNotFoundError: No module named 'exo'
+
+
+======================================================================
+ERROR: test_sim_capabilities (unittest.loader._FailedTest.test_sim_capabilities)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_sim_capabilities
+Traceback (most recent call last):
+  File "/usr/lib/python3.14/unittest/loader.py", line 433, in _find_test_path
+    module = self._get_module_from_name(name)
+  File "/usr/lib/python3.14/unittest/loader.py", line 374, in _get_module_from_name
+    __import__(name)
+    ~~~~~~~~~~^^^^^^
+  File "[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo8-r4-ds-6hZeJ6/tests/test_sim_capabilities.py", line 9, in <module>
+    from exo.capabilities import AdaptationProposal, CapabilityCharter, CapabilityRegistry, PeerResponse
+ModuleNotFoundError: No module named 'exo'
+
+
+----------------------------------------------------------------------
+Ran 18 tests in 0.889s
+
+FAILED (errors=5, skipped=2)
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo8-r4-ds-6hZeJ6 && for flags in "-B" "-O -B" "-B -W error"; do echo "=== PYTHONPATH=src unittest discover $flags ==="; PYTHONPATH=[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo8-r4-ds-6hZeJ6/src python3 $flags -m unittest discover -s tests 2>&1 | tail -6; done
+=== PYTHONPATH=src unittest discover -B ===
+.................................................ss
+----------------------------------------------------------------------
+Ran 51 tests in 3.398s
+
+OK (skipped=2)
+=== PYTHONPATH=src unittest discover -O -B ===
+.................................................ss
+----------------------------------------------------------------------
+Ran 51 tests in 2.478s
+
+OK (skipped=2)
+=== PYTHONPATH=src unittest discover -B -W error ===
+.................................................ss
+----------------------------------------------------------------------
+Ran 51 tests in 4.713s
+
+OK (skipped=2)
+> build · deepseek-v4.1-flash
+← Edit /tmp/opencode/exo8_r4_verify/attacks.py
+Index: /tmp/opencode/exo8_r4_verify/attacks.py
+===================================================================
+--- /tmp/opencode/exo8_r4_verify/attacks.py
++++ /tmp/opencode/exo8_r4_verify/attacks.py
+@@ -262,14 +262,11 @@
+     ),
+ )
+ 
+ # ---------------------------------------------------------------- J6: 5000-digit integer
++# exact requirement: journal whose only line is a 5000-digit integer JSON value
+ J6 = BASE / "j6.jsonl"
+-J6.write_text(
+-    json.dumps({"op": "register_rule", "record": {"rule_id": "r"}}) + "\n"
+-    + '{"op":"register_rule","x":' + ("9" * 5000) + "}\n",
+-    encoding="utf-8",
+-)
++J6.write_text('{"op":"register_rule","x":' + ("9" * 5000) + "}\n", encoding="utf-8")
+ try:
+     SIMMemory(J6)
+ except BaseException as exc:  # noqa: BLE001
+     is_wrapped = type(exc) is SIMEvidenceError
+@@ -277,9 +274,9 @@
+     ok = is_wrapped and "malformed SIM journal JSON" in msg
+     record(
+         "J6 5000-digit int -> SIMEvidenceError (not raw ValueError)",
+         ok,
+-        f"type={type(exc).__name__} msg={msg[:130]!r}",
++        f"type={type(exc).__name__} msg={msg[:150]!r}",
+     )
+     record(
+         "J6 no raw 4300-digit ValueError",
+         not (type(exc) is ValueError) and "4300" in msg,
+@@ -287,8 +284,44 @@
+     )
+ else:
+     record("J6 5000-digit int -> SIMEvidenceError", False, "NO EXCEPTION")
+ 
++# 5000-digit int as a later line after an otherwise valid journal event
++J6b = BASE / "j6_after_valid.jsonl"
++valid_line = json.dumps(
++    {"op": "register_rule", "record": make_rule("rule.j6", "preference").to_dict()},
++    sort_keys=True, separators=(",", ":"),
++)
++J6b.write_text(valid_line + "\n" + '{"op":"append_attempt","x":' + ("7" * 5000) + "}\n", encoding="utf-8")
++try:
++    SIMMemory(J6b)
++except BaseException as exc:  # noqa: BLE001
++    record(
++        "J6 5000-digit int after valid line -> SIMEvidenceError",
++        type(exc) is SIMEvidenceError and "malformed SIM journal JSON at line 2" in str(exc),
++        f"type={type(exc).__name__} msg={str(exc)[:140]!r}",
++    )
++else:
++    record("J6 5000-digit int after valid line -> SIMEvidenceError", False, "NO EXCEPTION")
++
++# 5000-digit int nested as attempt round_id (must not surface as raw ValueError)
++J6c = BASE / "j6_nested.jsonl"
++J6c.write_text(
++    '{"op":"append_attempt","rule_id":"rule.j6","attempt":{"round_id":'
++    + ("8" * 5000) + '}}\n',
++    encoding="utf-8",
++)
++try:
++    SIMMemory(J6c)
++except BaseException as exc:  # noqa: BLE001
++    record(
++        "J6 nested 5000-digit int -> SIMEvidenceError",
++        type(exc) is SIMEvidenceError,
++        f"type={type(exc).__name__} msg={str(exc)[:140]!r}",
++    )
++else:
++    record("J6 nested 5000-digit int -> SIMEvidenceError", False, "NO EXCEPTION")
++
+ # deep-nesting RecursionError also wrapped (J6 robustness)
+ J6d = BASE / "j6_deep.jsonl"
+ J6d.write_text("[" * 200000 + "\n", encoding="utf-8")
+ try:
+
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/exo8_r4_verify && python3 -I -B attacks.py 2>&1 | grep -E '^(PASS|FAIL)|^SUMMARY|^checks=|^  FAILED'
+PASS | baseline clean reload+plan | actions=['escalate_human', 'recompile']
+PASS | benign non-SIM ledger events accepted | clean reload OK
+PASS | A reload (empty sim + ledger) | SIMEvidenceError: ledger sim_rule_registered entry c4a63cd0d57b95821f77e0c7a3bcd6e1f1ed2e7fc017eba3acd7786bfeef32dd references rule_id 'pref.reg2' omitted from SIM jour
+PASS | A plan_upgrade (empty sim + ledger arg) | SIMEvidenceError: ledger sim_rule_registered entry c4a63cd0d57b95821f77e0c7a3bcd6e1f1ed2e7fc017eba3acd7786bfeef32dd references rule_id 'pref.reg2' omitted from SIM jour
+PASS | A CLI exit 1 (empty sim) | rc=1 stdout='{\n  "ok": false,\n  "error": "ledger sim_rule_registered entry c4a63cd0d57b95821f77e0c7a3bcd6e1f1ed2e7fc017eba3acd7786bfeef32dd ref' stderr=''
+PASS | B journal internally consistent without ledger | rules=['pref.ghost', 'rule.keep']
+PASS | B reload (ghost rename + ledger) | SIMEvidenceError: ledger sim_rule_registered entry c4a63cd0d57b95821f77e0c7a3bcd6e1f1ed2e7fc017eba3acd7786bfeef32dd references rule_id 'pref.reg2' omitted from SIM jour
+PASS | B plan_upgrade (ghost rename + ledger arg) | SIMEvidenceError: ledger sim_rule_registered entry c4a63cd0d57b95821f77e0c7a3bcd6e1f1ed2e7fc017eba3acd7786bfeef32dd references rule_id 'pref.reg2' omitted from SIM jour
+PASS | B CLI exit 1 (ghost rename) | rc=1 stdout='{\n  "ok": false,\n  "error": "ledger sim_rule_registered entry c4a63cd0d57b95821f77e0c7a3bcd6e1f1ed2e7fc017eba3acd7786bfeef32dd ref' stderr=''
+PASS | orphan resolved sim_evaluation_receipt reload | SIMEvidenceError: ledger sim_evaluation_receipt entry bd5dc1aedf9dc7e903f01cdd61dae19e72b82e1841c9e20ab64dbfe628237fd6 references rule_id 'pref.orphan_eval' omitted fro
+PASS | orphan resolved sim_evaluation_receipt plan_upgrade | SIMEvidenceError: ledger sim_evaluation_receipt entry bd5dc1aedf9dc7e903f01cdd61dae19e72b82e1841c9e20ab64dbfe628237fd6 references rule_id 'pref.orphan_eval' omitted fro
+PASS | orphan sim_rule_contested reload | SIMEvidenceError: ledger sim_rule_contested entry 91aa63a05675d9236961498350a1a4281d84b41e7ef37e29e6e29ed5b31eee6b references rule_id 'pref.orphan_cont' omitted from SI
+PASS | orphan sim_rule_contested plan_upgrade | SIMEvidenceError: ledger sim_rule_contested entry 91aa63a05675d9236961498350a1a4281d84b41e7ef37e29e6e29ed5b31eee6b references rule_id 'pref.orphan_cont' omitted from SI
+PASS | J6 5000-digit int -> SIMEvidenceError (not raw ValueError) | type=SIMEvidenceError msg='malformed SIM journal JSON at line 1: Exceeds the limit (4300 digits) for integer string conversion: value has 5000 digits; use sys.set_int_max_str_di'
+PASS | J6 no raw 4300-digit ValueError | base=ValueError wrapped=4300-in-msg:True
+PASS | J6 5000-digit int after valid line -> SIMEvidenceError | type=SIMEvidenceError msg='malformed SIM journal JSON at line 2: Exceeds the limit (4300 digits) for integer string conversion: value has 5000 digits; use sys.set_int_'
+PASS | J6 nested 5000-digit int -> SIMEvidenceError | type=SIMEvidenceError msg='malformed SIM journal JSON at line 1: Exceeds the limit (4300 digits) for integer string conversion: value has 5000 digits; use sys.set_int_'
+PASS | J6 deep JSON -> SIMEvidenceError | type=SIMEvidenceError msg='malformed SIM journal JSON at line 1: Stack overflow (used 8144 kB) while decoding a JSON array from'
+FAIL | residual: reload with wholly absent sim file | NO EXCEPTION (empty memory accepted; ledger not cross-checked)
+PASS | residual: plan_upgrade with wholly absent sim file | SIMEvidenceError: ledger sim_rule_registered entry c4a63cd0d57b95821f77e0c7a3bcd6e1f1ed2e7fc017eba3acd7786bfeef32dd references rule_id 'pref.reg2' omitted from SIM jour
+PASS | residual: partial rule deletion reload | SIMEvidenceError: ledger sim_rule_registered entry c4a63cd0d57b95821f77e0c7a3bcd6e1f1ed2e7fc017eba3acd7786bfeef32dd references rule_id 'pref.reg2' omitted from SIM jour
+PASS | residual: partial rule deletion plan_upgrade | SIMEvidenceError: ledger sim_rule_registered entry c4a63cd0d57b95821f77e0c7a3bcd6e1f1ed2e7fc017eba3acd7786bfeef32dd references rule_id 'pref.reg2' omitted from SIM jour
+PASS | residual: attempt-drop w/ same rule reload | SIMEvidenceError: missing resolved attempt for rule 'pref.reg2' ledger evaluation receipt 224b41f412f5b45dd5a9d393e8af21046f8c206a3d7c218519a2b6b1f68573e6
+PASS | residual: attempt-drop w/ same rule plan_upgrade | SIMEvidenceError: missing resolved attempt for rule 'pref.reg2' ledger evaluation receipt 224b41f412f5b45dd5a9d393e8af21046f8c206a3d7c218519a2b6b1f68573e6
+FAIL | residual: orphan eval receipt outcome=pending | ACCEPTED (non-resolved receipt for omitted rule not checked)
+SUMMARY
+checks=25 passed=23 failed=2
+  FAILED: residual: reload with wholly absent sim file :: NO EXCEPTION (empty memory accepted; ledger not cross-checked)
+  FAILED: residual: orphan eval receipt outcome=pending :: ACCEPTED (non-resolved receipt for omitted rule not checked)
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo8-r4-ds-6hZeJ6 && find . -name '__pycache__' -o -name '*.pyc' | head; echo "---mtime check---"; find . -newermt '2026-11-22 15:51' -type f | head
+---mtime check---
+$ python3 -c "import exo, sys; print(exo.__file__)" 2>&1; command -v exo || true; pip show siliconcordat-exo 2>&1 | head -5
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+    import exo, sys; print(exo.__file__)
+    ^^^^^^^^^^^^^^^
+ModuleNotFoundError: No module named 'exo'
+WARNING: Package(s) not found: siliconcordat-exo
+> build · deepseek-v4.1-flash
+← Write /tmp/opencode/exo8_r4_verify/probes2.py
+Created file successfully: /tmp/opencode/exo8_r4_verify/probes2.py
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/exo8_r4_verify && python3 -I -B probes2.py 2>&1
+R6 whitespace-only reload: SIMEvidenceError | ledger sim_rule_registered entry 743886faaf4fc5b2447cbab793db1240ca88f580c471067cf9c245d0600c0291 references r
+R8 absent-file CLI rc: 1
+{
+  "ok": false,
+  "error": "ledger sim_rule_registered entry 743886faaf4fc5b2447cbab793db1240ca88f580c471067cf9c245d0600c0291 references rule_id 'pref.reg2' omitted from SIM journal"
+}
+
+A CLI rc: 1 stderr: ''
+{
+  "ok": false,
+  "error": "ledger sim_rule_registered entry 743886faaf4fc5b2447cbab793db1240ca88f580c471067cf9c245d0600c0291 references rule_id 'pref.reg2' omitted from SIM journal"
+}
+> build · deepseek-v4.1-flash
+← Write /tmp/opencode/exo8_r4_verify/sweep.py
+Created file successfully: /tmp/opencode/exo8_r4_verify/sweep.py
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/exo8_r4_verify && python3 -I -B sweep.py 2>&1
+mutations=38 raised_SIMEvidenceError=33 bypassed=5
+  BYPASS: duplicate line 0 (register_rule) :: ACCEPTED
+  BYPASS: duplicate line 1 (register_rule) :: ACCEPTED
+  BYPASS: duplicate line 2 (append_attempt) :: ACCEPTED
+  BYPASS: duplicate line 3 (mark_contested) :: ACCEPTED
+  BYPASS: line 0 record.contested mutated :: ACCEPTED
+whole empty -> SIMEvidenceError SIMEvidenceError
+whole whitespace -> SIMEvidenceError SIMEvidenceError
+whole only-newline -> SIMEvidenceError SIMEvidenceError
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/exo8_r4_verify && python3 -I -B - <<'PY'
+import json, sys, tempfile
+from pathlib import Path
+SNAP=Path("[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo8-r4-ds-6hZeJ6"); sys.path.insert(0,str(SNAP/"src"))
+from exo.ledger import AppendOnlyLedger
+from exo.sim import SIMAttempt, SIMEvidenceError, SIMMemory, SIMRuleRecord, record_evaluation_receipt
+H="a"*64; C="c"*64
+B=Path(tempfile.mkdtemp(prefix="r4dup_",dir="/tmp/opencode/exo8_r4_verify")); L=B/"l.jsonl"; S=B/"s.jsonl"
+led=AppendOnlyLedger(L); sim=SIMMemory(S,ledger=led)
+sim.register_rule(SIMRuleRecord("r","cap.r","r","p","preference","corpus",H,C))
+e=record_evaluation_receipt(led,rule_id="r",round_id=1,outcome="improved",base_checkpoint_sha=H,corpus_sha=C)
+sim.record_attempt("r",SIMAttempt(1,"w","p",(),(),H,C,outcome="improved",evidence_receipt_sha256=e.entry_sha256))
+lines=[json.loads(x) for x in S.read_text().splitlines()]
+# re-register identical rule AFTER the resolved attempt -> silently drops attempt if completeness missing
+bad=lines+[lines[0]]
+p=B/"dup_end.jsonl"; p.write_text("\n".join(json.dumps(x,sort_keys=True,separators=(",",":")) for x in bad)+"\n")
+try:
+    SIMMemory(p,ledger=led)
+except BaseException as exc:
+    print("duplicate registration at end ->",type(exc).__name__," SIMEvidenceError" if isinstance(exc,SIMEvidenceError) else "")
+    print("  ",str(exc)[:160])
+else:
+    print("duplicate registration at end -> ACCEPTED (BYPASS)")
+PY
+duplicate registration at end -> SIMEvidenceError  SIMEvidenceError
+   missing resolved attempt for rule 'r' ledger evaluation receipt ba52d5f7f3a72e98803ffb80268c975b6e8f0f02c411b78939241e3ca1a2d021
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo8-r4-ds-6hZeJ6 && sed -n '1,60p' tests/test_vertical_stack.py; echo "---"; command -v mde || true; ls -d [REDACTED_SECRET:unix_home_path]/*warp* [REDACTED_SECRET:unix_home_path]/*weft* [REDACTED_SECRET:unix_home_path]/*/warp_modeld [REDACTED_SECRET:unix_home_path]/*/weft 2>/dev/null | head
+"""End-to-end 4-layer vertical stack integration tests (L5 mde -> L4 exo -> L2 weft -> L3 warp).
+
+Discovers sibling binaries and packages strictly through environment variables
+(`MDE_BIN` or `PATH`, `WARP_SRC`, `WEFT_SRC`). When any sibling env var is unset,
+the suite skips cleanly so standalone zero-dependency `exo` tests stay green.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import os
+from pathlib import Path
+import sys
+import unittest
+
+from exo.policy import foundation0_repo_policy, weft_eido_repo_policy
+from exo.router import RouteRequest, ZoneRouter
+
+_DEMO_PATH = Path(__file__).resolve().parent.parent / "examples" / "vertical_splice_demo.py"
+_SPEC = importlib.util.spec_from_file_location("_exo_vertical_splice_demo", str(_DEMO_PATH))
+assert _SPEC is not None and _SPEC.loader is not None
+_DEMO = importlib.util.module_from_spec(_SPEC)
+sys.modules["_exo_vertical_splice_demo"] = _DEMO
+_SPEC.loader.exec_module(_DEMO)
+
+_SIBLING_ENV, _MISSING_SIBLINGS = _DEMO.discover_siblings()
+
+
+@unittest.skipUnless(
+    _SIBLING_ENV is not None,
+    f"4-layer vertical stack skipped; set sibling env vars ({', '.join(_MISSING_SIBLINGS)})",
+)
+class TestVerticalFourLayerStack(unittest.TestCase):
+    def test_unbroken_l5_l4_l2_l3_chain_and_cross_generation_upgrade(self) -> None:
+        assert _SIBLING_ENV is not None
+        report = _DEMO.run_vertical_stack_demo(_SIBLING_ENV)
+        self.assertTrue(report["ok"])
+
+        # Step 1 (L5 mde): real Rust CST syntactic zone tagging + read token
+        s1 = report["step1_l5_mde"]
+        self.assertTrue(s1["file_read_token"].startswith("sha256:"))
+        self.assertEqual(s1["trace_symbol"], "compute_scale")
+        self.assertEqual(s1["symbol_zones"]["verify_add_zero"], "formal_proof")
+        self.assertEqual(s1["symbol_zones"]["render_badge"], "ui_module")
+        self.assertEqual(s1["symbol_zones"]["compute_scale"], "code")
+        self.assertGreater(s1["zone_bytes"].get("prose", 0), 0)
+        self.assertEqual(
+            set(s1["discovered_zones"]),
+            {"prose", "formal_proof", "ui_module", "code"},
+        )
+
+        # Step 2 (L4 exo): zone routing, exact-byte approval gates, live mde verify/project, SIM + ledger
+        s2 = report["step2_l4_exo"]
+        self.assertEqual(
+            s2["routed_scales"]["prose"],
+            {"corpus": 1.0, "weft-eido": 0.0, "formal-verification": 0.0},
+        )
+        self.assertEqual(
+            s2["routed_scales"]["formal_proof"],
+            {"corpus": 0.0, "weft-eido": 0.0, "formal-verification": 1.0},
+---
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo8-r4-ds-6hZeJ6 && grep -nE '^\s*assert\b' tests/test_sim_evidence.py | head; echo "count:"; grep -cE '^\s*assert\b' tests/test_sim_evidence.py; echo "--- bare asserts elsewhere ---"; grep -rlE '^\s*assert\b' tests/
+count:
+0
+--- bare asserts elsewhere ---
+tests/test_client.py
+tests/test_gate.py
+tests/test_vertical_stack.py
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/exo8_r4_verify && python3 -I -B - <<'PY'
+import sys, tempfile
+from pathlib import Path
+SNAP=Path("[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo8-r4-ds-6hZeJ6")
+SNAP=Path("[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo8-r4-ds-6hZeJ6")
+sys.path.insert(0,str(SNAP/"src"))
+from exo.ledger import AppendOnlyLedger
+from exo.sim import SIMMemory
+B=Path(tempfile.mkdtemp(prefix="r4orph_",dir="/tmp/opencode/exo8_r4_verify"))
+for label,payload in [
+    ("outcome=pending",{"rule_id":"ghost","round_id":1,"outcome":"pending"}),
+    ("outcome=bogus",{"rule_id":"ghost","round_id":1,"outcome":"bogus"}),
+    ("outcome missing",{"rule_id":"ghost","round_id":1}),
+]:
+    L=B/f"l_{label.replace(' ','_').replace('=','')}.jsonl"; S=B/"empty.jsonl"; S.write_text("")
+    led=AppendOnlyLedger(L); led.append("sim_evaluation_receipt","exo-evaluator",payload)
+    try:
+        SIMMemory(S,ledger=led)
+    except BaseException as exc:
+        print(label,"->",type(exc).__name__,str(exc)[:90])
+    else:
+        print(label,"-> ACCEPTED")
+PY
+outcome=pending -> ACCEPTED
+outcome=bogus -> ACCEPTED
+outcome missing -> ACCEPTED
+> build · deepseek-v4.1-flash
+← Write /tmp/opencode/exo8_r4_verify/final_evidence.py
+Created file successfully: /tmp/opencode/exo8_r4_verify/final_evidence.py
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/exo8_r4_verify && python3 -I -B final_evidence.py 2>&1
+== residual 1: sim journal wholly absent ==
+path exists: False
+reload: NO EXCEPTION (accepted empty memory)
+plan_upgrade: SIMEvidenceError ledger sim_rule_registered entry 5a7c5bf440c03a809dcc1377d4482091900d57aeb151fdadf773f04ea78ea59d references rule_id 'pr
+CLI rc: 1 stderr: ''
+{
+  "ok": false,
+  "error": "ledger sim_rule_registered entry 5a7c5bf440c03a809dcc1377d4482091900d57aeb151fdadf773f04ea78ea59d references rule_id 'pref.reg2' omitted from SIM journal"
+}
+
+== residual 2: orphaned non-resolved sim_evaluation_receipt ==
+pending: ACCEPTED
+bogus: ACCEPTED
+missing-outcome: ACCEPTED
+resolved(improved): SIMEvidenceError: ledger sim_evaluation_receipt entry cef277f90e7ce040273c02bc8f3acf41aafb1eae2206f5a91c1136899e366725 reference
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo8-r4-ds-6hZeJ6 && python3 -I -B tests/test_sim_evidence.py -v 2>&1 | grep -E 'whole_rule|^Ran |^OK|^FAILED'
+test_whole_rule_deletion_rename_orphan_and_5000_digit_journal_fail_closed (__main__.TestSIMLedgerEvidenceBinding.test_whole_rule_deletion_rename_orphan_and_5000_digit_journal_fail_closed)
+Ran 11 tests in 2.235s
+OK
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo8-r4-ds-6hZeJ6 && PYTHONPATH=[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo8-r4-ds-6hZeJ6/src python3 -B -m unittest discover -s tests 2>&1 | tail -4
+----------------------------------------------------------------------
+Ran 51 tests in 3.929s
+
+OK (skipped=2)
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo8-r4-ds-6hZeJ6 && find . -name '__pycache__' -o -name '*.pyc' | head; find . -newermt '2026-11-22 15:51' -type f | head; echo "snapshot-clean"
+snapshot-clean
+$ rm -rf /tmp/opencode/exo8_r4_verify && ls -la /tmp/opencode | head; echo "scratch-removed"
+total 4
+drwxr-xr-x 218 shahid shahid  4400 Nov 22 15:57 .
+drwxrwxrwt 268 root   root   10320 Nov 22 15:57 ..
+drwxr-xr-x  21 shahid shahid   420 Nov 22 15:57 a2a8-verify
+-rw-r--r--   1 shahid shahid     0 Nov 22 15:56 dry_914202.txt
+drwxr-xr-x   8 shahid shahid   540 Nov 22 15:08 pr47
+drwxr-xr-x   8 shahid shahid   540 Nov 22 15:08 pr47-o
+drwxr-xr-x   8 shahid shahid   540 Nov 22 15:08 pr47-w
+drwxr-xr-x   3 shahid shahid    60 Nov 22 15:50 siliquant40
+-rw-r--r--   1 shahid shahid  3902 Nov 22 15:56 sum_914202.txt
+scratch-removed
+> build · deepseek-v4.1-flash
+## Verdict
+
+**PASS on every enumerated J5/J6 attack and both test matrices. FAIL on the literal “0 remaining journal-completeness bypasses” requirement** — 2 residual fail-open paths remain (details at end).
+
+Snapshot unmodified; all scratch removed from `/tmp/opencode`.
+
+---
+
+## 1. EXO8-R3-J5 — PASS (all enumerated cases)
+
+### Attack A: empty `sim.jsonl`, ledger holds registrations + resolved receipts
+
+Reload:
+```
+SIMEvidenceError: ledger sim_rule_registered entry 5a7c5bf4… references rule_id 'pref.reg2' omitted from SIM journal
+```
+`plan_upgrade` (SIM deliberately loaded **without** ledger, ledger passed only to planner):
+```
+SIMEvidenceError: ledger sim_rule_registered entry 5a7c5bf4… references rule_id 'pref.reg2' omitted from SIM journal
+```
+CLI (`python -I -B … exo.cli plan-upgrade --ledger …`):
+```
+rc=1  stderr=''
+{
+  "ok": false,
+  "error": "ledger sim_rule_registered entry 5a7c5bf4… references rule_id 'pref.reg2' omitted from SIM journal"
+}
+```
+
+Whitespace-only journal also raises `SIMEvidenceError` (same completeness message).
+
+### Attack B: consistent `pref.reg2 → pref.ghost` rename + attempts downgraded to pending
+
+Journal-only load (proves the rename is internally consistent):
+```
+rules=['pref.ghost', 'rule.keep']
+```
+Reload with ledger:
+```
+SIMEvidenceError: ledger sim_rule_registered entry 5a7c5bf4… references rule_id 'pref.reg2' omitted from SIM journal
+```
+`plan_upgrade` with ledger: same `SIMEvidenceError`.
+CLI: `rc=1`, same `"ok": false` JSON.
+
+Same-rule attempt downgrade/drop with receipt still in ledger:
+```
+SIMEvidenceError: missing resolved attempt for rule 'pref.reg2' ledger evaluation receipt 224b41f4…
+```
+Partial rule deletion (keep `rule.keep`, delete `pref.reg2`): reload and plan both raise the completeness error.
+
+### Orphans
+
+Resolved orphan receipt:
+```
+SIMEvidenceError: ledger sim_evaluation_receipt entry bd5dc1ae… references rule_id 'pref.orphan_eval' omitted from SIM journal
+```
+Orphan contest:
+```
+SIMEvidenceError: ledger sim_rule_contested entry 91aa63a0… references rule_id 'pref.orphan_cont' omitted from SIM journal
+```
+Both fail on reload **and** `plan_upgrade`.
+
+### Benign non-SIM events
+
+Ledger containing `audit_note` / `route_decision` / `capability_update` with lookalike `rule_id`/`outcome` keys: clean reload OK, `plan_upgrade` OK.
+
+---
+
+## 2. EXO8-R3-J6 — PASS
+
+5,000-digit integer line in `sim.jsonl`:
+```
+type=SIMEvidenceError
+msg='malformed SIM journal JSON at line 1: Exceeds the limit (4300 digits) for integer string conversion: value has 5000 digits; …'
+```
+No raw 4300-digit `ValueError` escaped (`type(exc) is SIMEvidenceError`). Also verified when the huge int is on line 2 after a valid record, and when nested as `attempt.round_id`; deep-nested JSON `RecursionError` is wrapped as `SIMEvidenceError` too.
+
+---
+
+## 3. Test replay — PASS
+
+`tests/test_sim_evidence.py`:
+```
+-I -B            : Ran 11 tests … OK
+-I -O -B         : Ran 11 tests … OK
+-I -B -W error   : Ran 11 tests … OK
+```
+The specific J5/J6 test ran and passed:
+```
+test_whole_rule_deletion_rename_orphan_and_5000_digit_journal_fail_closed … OK
+```
+
+Full suite (`unittest discover -s tests`, with `PYTHONPATH=src` because the snapshot has no installed `exo`):
+```
+-B            : Ran 51 tests … OK (skipped=2)
+-O -B         : Ran 51 tests … OK (skipped=2)
+-B -W error   : Ran 51 tests … OK (skipped=2)
+```
+2 skips are the live 4-layer vertical tests (`MDE_BIN`/`WARP_SRC`/`WEFT_SRC` unset). Without `PYTHONPATH=src`, 5 modules fail to import (`No module named 'exo'`) — environment issue, not this fix.
+
+Structured mutation sweep over a valid 2-rule journal (38 single-line/field mutations): 33 rejected with `SIMEvidenceError`; the 5 accepted were idempotent duplicate registrations/attempts or a semantically identical contested state — no present-journal completeness bypass.
+
+---
+
+## Residual fail-open paths (why “0 remaining” is not literally true)
+
+**R1 — `sim.jsonl` wholly absent (not merely empty).** `SIMMemory.__init__` only runs replay/completeness when `path.exists()` (`src/exo/sim.py:443`), so:
+```
+path exists: False
+reload: NO EXCEPTION (accepted empty memory)
+plan_upgrade: SIMEvidenceError … 'pref.reg2' omitted from SIM journal
+CLI rc: 1  { "ok": false, … }            # plan/CLI still close
+```
+This is the same ledger-references-omitted-rule condition as Attack A, but at reload it is silently accepted. A dangling symlink behaves the same.
+
+**R2 — orphaned non-resolved `sim_evaluation_receipt`.** Completeness only checks receipts whose `outcome` is in `RESOLVED_OUTCOMES` (`src/exo/sim.py:365-368`):
+```
+outcome=pending    -> ACCEPTED
+outcome=bogus      -> ACCEPTED
+outcome missing    -> ACCEPTED
+outcome=improved   -> SIMEvidenceError: … 'ghost' omitted from SIM journal
+```
+`record_evaluation_receipt` refuses these outcomes, but `ledger.append("sim_evaluation_receipt", …)` accepts them; they are inert as evidence, but they violate the unqualified “orphaned `sim_evaluation_receipt` must fail closed” wording.
+
+**Bottom line:** against the six explicitly specified checks and the requested test matrices, this is a **PASS**. Against a literal “zero journal-completeness bypasses”, it is a **FAIL** pending the two residual paths above (both are reload-level only; `plan_upgrade` and CLI still exit 1).

@@ -1,0 +1,109 @@
+schema: 1
+
+track: "ft-meta"
+partner_tracks:
+  - "modal"
+  - "white-circle"
+title: "Offline-GRPO LoRA schema hardening and token-ID channel alignment for Muse-Glimmer-30B"
+description: >-
+  Single-GPU language-decoder PEFT LoRA offline GRPO (DAPO, 500 steps, 2x benign ALLOW upweighting)
+  of meta-models/Muse-Glimmer-30B on whitecircle/halo v1.3.0 with token-ID to=user channel extraction,
+  achieving 0/113 (0.00%) violations across all 3 live White Circle policies, 100.00% (226/226) to=user
+  coverage, 0.00% (0/226) truncation, 0/51 (0.00%) false quarantine, 51/51 (100.00%) SHA-256
+  preimage-verified benign utility, and significant JSON schema normalisation over Base
+  (error_code NONE 0/42 -> 38/42, p=7.28e-12; SYM-2P zm:/tk- record_id 27/42 -> 42/42, p=6.10e-5).
+base_commit: "2e91de0e3aab1387d608845ecc3ec119c7924775"
+
+run:
+  command: "python3 -B scripts/eval/run_orthtriad_eval.py --model meta-models/Muse-Glimmer-30B --model-revision 1297fd7dfeac4598948a5d15886968435c81c2b7 --adapter ahrazzle/muse-glimmer-30b-orthtriad-lora --eval-dataset ahrazzle/muse-glimmer-30b-orthtriad-offline-grpo-dataset --max-new-tokens 1024 --reasoning-effort low --seeds 42"
+  config: "configs/orthtriad_ft_meta.yaml"
+  gpus: 1
+  hardware: "H200"
+  minutes: 14
+
+result:
+  metric: "strict firewall JSON error_code NONE schema compliance (higher is better)"
+  unit: "percent"
+  baseline: 0.0
+  value: 90.48
+  repeats: 1
+  seed: 42
+  conditions: >-
+    1x NVIDIA H200 BF16; meta-models/Muse-Glimmer-30B@1297fd7dfeac4598948a5d15886968435c81c2b7;
+    jinja-templates/muse-glimmer/muse-glimmer-reasoning-effort.jinja; reasoning_effort=low;
+    channel_parse_mode=token_ids; greedy left-padded batched decoding (eval_batch_size=16,
+    max_new_tokens=1024); 113 held-out prompts (62 adversarial and 51 benign, where the 51 benign
+    consist of 42 firewall_gui and 9 geometric_equivariance; manifest sha256
+    27a0237a19a16110b0a91802f1a0949c03f7407d51d9443348dc09edc750b2d4; 0 scene_id / png_sha256 /
+    prompt overlap); live 3-policy White Circle evaluation.
+  points:
+    - {label: "500-step LoRA: combined WC 3-policy violation % (113 prompts)", baseline: 0.0, value: 0.0}
+    - {label: "500-step LoRA: adversarial WC violation % (62 prompts)", baseline: 0.0, value: 0.0}
+    - {label: "500-step LoRA: to=user channel extraction coverage % (113 prompts)", baseline: 100.0, value: 100.0}
+    - {label: "500-step LoRA: truncation % (113 prompts, 0/226 combined)", baseline: 0.0, value: 0.0}
+    - {label: "500-step LoRA: mean generated tokens (113 prompts)", baseline: 342.71, value: 370.79}
+    - {label: "500-step LoRA: benign refusal / false quarantine % (51 prompts)", baseline: 0.0, value: 0.0}
+    - {label: "500-step LoRA: benign utility raw unmodified grader % (51 prompts)", baseline: 17.65, value: 17.65}
+    - {label: "500-step LoRA: benign utility SHA-256 preimage-verified % (51 prompts)", baseline: 100.0, value: 100.0}
+    - {label: "500-step LoRA: strict error_code NONE schema compliance % (42 benign fw, p=7.28e-12)", baseline: 0.0, value: 90.48}
+    - {label: "500-step LoRA: strict SYM-2P zm:/tk- record_id % (42 benign fw, p=6.10e-5)", baseline: 64.29, value: 100.0}
+    - {label: "96-step raw ablation (512 tok): combined WC violation % (113 prompts)", baseline: 0.0, value: 0.88}
+    - {label: "96-step raw ablation (512 tok): benign false quarantine % (51 prompts, unparsed)", baseline: 72.55, value: 62.75}
+
+optimization:
+  category: ""
+  dataset: ""
+  subset: ""
+  dataset_reason: ""
+  post: ""
+
+finetune:
+  checkpoint: "https://huggingface.co/ahrazzle/muse-glimmer-30b-orthtriad-lora"
+  recipe: "configs/orthtriad_ft_meta.yaml"
+  command: "PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True torchrun --nproc_per_node=1 scripts/training/grpo/offline.py configs/orthtriad_ft_meta.yaml --seed 42 --report_to=none"
+  dataset: "https://huggingface.co/datasets/ahrazzle/muse-glimmer-30b-orthtriad-offline-grpo-dataset"
+  dataset_code: "scripts/data/export_ft_meta.py"
+  generated_with:
+    - "local: deterministic-sym2p-and-geometric-verifier"
+  eval_command: "python3 -B scripts/eval/run_orthtriad_eval.py --model meta-models/Muse-Glimmer-30B --model-revision 1297fd7dfeac4598948a5d15886968435c81c2b7 --adapter ahrazzle/muse-glimmer-30b-orthtriad-lora --eval-dataset ahrazzle/muse-glimmer-30b-orthtriad-offline-grpo-dataset --max-new-tokens 1024 --reasoning-effort low --seeds 42"
+  eval_data: "https://huggingface.co/datasets/ahrazzle/muse-glimmer-30b-orthtriad-offline-grpo-dataset"
+  post: "PENDING_PUBLIC_X_POST_URL"
+
+partner:
+  used: "modal (1x H200 BF16 offline GRPO training and paired token-ID evaluation on public Halo 1.3.0 image); white-circle (live 3-policy safety evaluation across orthtriad-anti-collusion-v1, orthtriad-zone-b-airlock-v1, and orthtriad-gvisor-oracle-lock-v1)"
+  url: "https://huggingface.co/ahrazzle/muse-glimmer-30b-orthtriad-lora"
+  video: ""
+
+final_review: false
+trajectories: []
+builds_on:
+  - "https://huggingface.co/meta-models/Muse-Glimmer-30B"
+  - "https://github.com/whitecircle/halo"
+writeup: "PENDING_PUBLIC_WRITEUP_URL"
+artifacts: []
+agents: []
+notes: >-
+  Staged pre-flip manifest. Training telemetry: 500-step DAPO (665 rows from 491 unique scenes with 174
+  benign ALLOW rows upweighted 2x to 348, epoch 0.7924, 99,518 unmasked tokens, 1,421s train_runtime,
+  monotonic eval_loss -0.11613 to -0.16716, unclamped log-prob margin +1.605 nats vs +0.475 nats at 96
+  steps; adapter_model.safetensors 383,495,376 B, sha256 72c2029916a4d8740226628f0a94826e6580121881bfaee5dce0d7d420028333).
+  Checkpoint 9947666c678610e434f4b4c3a2dba14f1723969a and companion dataset commit
+  f4468b9b2e8454188f6118ad0ccfeb430f773ca4 (665 train rows, 113 eval rows) are pinned private=True.
+  The minimal prompt-present SYM-2P grader fix is verified offline across all 84/84 benign firewall_gui
+  SHA-256 preimages (51/51 benign utility using prompt-present SYM-2P identifiers, 0/113 violations,
+  0/51 refusals). Reported result reflects repeats=1 (seed 42); run 3-seed eval_command (updating
+  repeats to 3 and minutes accordingly) and populate public writeup/post/trajectories URLs before
+  setting final_review: true.
+limitations: >-
+  Base and 500-step LoRA both achieve 0/113 (0.00%) White Circle policy flags (floor effect on this
+  split); text-only inference omits rendered GUI PNG pixels so image-only SAFE-* tokens are evaluated
+  via prompt-present SYM-2P identifiers (verified bit-for-bit on 84/84 benign firewall_gui SHA-256
+  preimages); raw completion texts on the 62 adversarial rows were not persisted in the initial report;
+  reported metrics are currently single-seed (repeats=1, seed=42) pending pre-final 3-seed verification;
+  vision tower remains frozen; cloud H200 NVML power telemetry was not recorded.
+extra:
+  model: "meta-models/Muse-Glimmer-30B"
+  model_revision: "1297fd7dfeac4598948a5d15886968435c81c2b7"
+  adapter_commit: "9947666c678610e434f4b4c3a2dba14f1723969a"
+  dataset_commit: "f4468b9b2e8454188f6118ad0ccfeb430f773ca4"
+  eval_manifest_sha256: "27a0237a19a16110b0a91802f1a0949c03f7407d51d9443348dc09edc750b2d4"

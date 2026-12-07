@@ -1,0 +1,46 @@
+MUSE_108_SNAP=[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/audit108-muse-ewk3Nr
+muse: workspace root: [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/audit108-muse-ewk3Nr (explicit)
+muse: Agent delegation: auto unavailable: workspace is untrusted.
+muse: warning: project MCP servers from .mcp.json, if any, are not loaded because the workspace is untrusted; restart with --trust-workspace to load them
+## Verdict: PASS
+
+Zero semantic defects. All 5 pillars verified independently with zero shared code (fresh `fractions.Fraction` code). All adversarial probes rejected. No `/home/` leaks. One non-semantic observation (CRLF normalization) noted below; it is not a certificate bypass.
+
+### SHA-256 (observed)
+
+| File | SHA-256 |
+|---|---|
+| `heedle_spaceship_certificate.json` | `07da98398e2ee017a9d779515c5ad827ab04f18bd20617763008cf94d59f95a9` |
+| `heedle_spaceship_certifier.py` | `a4abce493a267ba622afe1a425879b987d6dbd0b6eaf3971db8882695f49bfb1` |
+| `heedle_spaceship_oracle.py` | `daf5fff0f5752e67af85628eaac84d00edbc4c8c40891a00fc997f9c1b4a02a4` |
+| `test_heedle_spaceship_r5.py` | `22b3920f6de9e42942cef24c5b1601a66e503083974cb6446681a94a057a5cb2` |
+| `HEEDLE_SPACESHIP_AUDIT_REPORT.md` | `0aae3c36f927a8764787470539724518eed815c7b36f1f3de073f97d292b5d65` |
+| Inner `canonical_sha256` | `c2403436221bb46d9e228138f00d81bf7d62e55582891ee3795328ed4f9cca09` |
+
+### 1. Test + 3-mode `-I` parity — PASS, exit 0
+
+- `python3 -I -O -B -W error test_heedle_spaceship_r5.py` → `PASS AUDIT-108 R5_TESTS=8/8`, **exit 0**.
+- `--json` hashes in `-I -B`, `-I -O -B`, `-I -B -W error` (and `-I -O -B -W error`) all `07da9839…95a9`, byte-identical to committed cert (`cmp` identical).
+- `--check <committed>` → `OK AUDIT-108 canonical_sha256=c2403436…` `pillars=5 controls=12`, **exit 0** in all 3 modes.
+- Canonical hash independently recomputed from body (sorted separators) matches `c2403436…`.
+
+### 2. `aletheia audit-check` — PASS, exit 0
+
+`PYTHONPATH=...aletheia-v2 python3 -B -m aletheia audit-check <snap> --strict-ancestors --safety-scan --scripts heedle_spaceship_certifier.py test_heedle_spaceship_r5.py` → `status=PASS`, `passed: True`, `leak_count: 0`, `safety_findings_count: 0`, `crlf_count: 0`, `r4_scripts 2/2`, **exit 0**. Hygiene: 0 float constants, 0 bare asserts, 0 `float(`/`sqrt` calls (only `contains_float`/`_reject_float` identifiers), LF-only.
+
+### 3. Independent pure-Q math — all 5 pillars match cert
+
+- **P1:** `J=diag(4,2,1,1/2)`, `G=JᵀJ/4` eigenvalues `4,1,1/4,1/16`. `c=[1,1,1,1]`, `t=3/5` → ρ `1/4 (K=1), 1/2 (K=2), 1/1 (K=4)`; `t²(1−ρ)=9/50`. Shed `S=[[1,1,0,0],[0,0,1,−1]]`, raw `[2,0,3,1]` leak `8`; projection `[1,−1,2,2]`, `S·proj=0`, `rank 2/open 2`, idempotent & Pythagorean exact.
+- **P2:** `J_known` rows `e0,e1` → `ker` = coords 2,3. 3 power iterations on `J_elsewhere` (`[[0,0,1/4,0],[0,0,0,2]]`, seed `[3,5,1,1]`) reproduce `[0,0,1/262144,1]` exactly (`1/64 → 1/4096 → 1/262144`). Known-probe MS `0`; elsewhere MS `4398046511105/2199023255552` (`=(2⁴²+1)/2⁴¹`). Quiet witness `(1/4)²·(1/262144)²=1/1099511627776 ≤ 1/4`; worst witness `2²=4 > 1/4` (index 1). Zero shared code — same.
+- **P3:** `u=[1,−1,1,−1]`, `v=[2,1,3]`, `h=[1,1,1,1]` (`hᵀu=0`). Column mask → `Gram defect 0, heddle leak 0`; entry mask → `294, 16`. INT4 `qmax=7, max=28, ULP=4, ¾ULP=3`: survive `0→3` flips (`21/28→1`), erase `−1→2` (half-tie to even `0`), spike `3→56` (`56/28=2`) gives `q [7,1,1,−2]→[4,7,0,−1]` = 3 collateral flips (incl. zeroing `4: 1→0`). All match.
+- **P4:** Budget `24−1−1=22`, `unpick` returns to `ROOT_W0` without refund; tide pairs 4, clean worst `1/2 ≥ 9/20` (snapped false), breach worst `7/20` at `[fg_accent,bg_panel]` (snapped true); `tension=7/10 → zone knot`, `release` rejected (`ERR_T1_GESTURE_TOO_LIGHT`), closing double-zone skip.
+- **P5:** `n=9, α=1/5`, `rank=ceil(10·4/5)=8`, sorted 8th `2/5`, coverage `8/10=4/5`. Circular self-realization (`9/10 → VERIFIED`, no Zone-B) → `ERR_CIRCULAR_REALIZATION_CLAIM`; ambiguous set-2 skip → `ERR_CONFORMAL_ESCALATION_BYPASS`; clean `ESCALATE_ZONE_B → 7/10>1/2 SNAP_REFUTED`, `3/10≤1/2 VERIFIED`.
+
+### 4. Adversarial probes — no bypass
+
+- `validate_certificate`: float `0.0`, complex `0j`, nested float, `bool`-for-`int` (`pillars_passed=True`), `int`-for-`bool` (`passed=1`), hollow `pillars:{}`, top/inner extra keys, drifted `rho 1/3`, stale/uniform `canonical_sha256`, `None`/list injections, `str`/`int` subclasses → **all REJECTED** (`ERR_CERT_FLOAT` / `ERR_SCHEMA_*` / `ERR_INVALID_SHA256` / `ERR_SCHEMA_KEYS`), no crash, no bypass.
+- `--check` files: duplicate key (`ERR_CERT_JSON`), float literal/`NaN`/`Infinity` (`ERR_CERT_FLOAT`), `bool`-as-int, extra key, drifted rho, truncated/empty/`{}` → **all exit 1** with typed `HeedleAuditError` (traceback, still fail-closed — not a bypass). Missing file → `FileNotFoundError`, exit 1. Whitespace/compact/unicode-escape/no-newline drifts → `ERR_CERT_DRIFT`, exit 1.
+- **Observation (non-blocking):** a CRLF rendering of the same JSON is accepted (`exit 0`) because `open()` uses universal-newline translation; the committed file is LF-only (`crlf_count: 0`) and all cross-mode hashes match. No other byte or semantic drift passes.
+- Report scope honest: N0/N1 tiering + Law-5 offline boundary stated; quoted hashes match observed (`07da…`, `c240…`); `grep -F "/home" AUDIT_REPORT` → no matches (exit 1), zero leaks.
+
+**Exact exits:** R5 `0`, `--check` (×3) `0`, `audit-check` `0`, all attack `--check` `1`.

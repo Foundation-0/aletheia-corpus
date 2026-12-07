@@ -1,0 +1,104 @@
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/verify_hashes.py
+│ @@ -0,0 +1,38 @@
+│ +import hashlib, json, sys
+│ +from fractions import Fraction
+│ +
+│ +D = "[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/"
+│ +
+│ +def canon(o):
+│ +    return json.dumps(o, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False).encode()
+│ +
+│ +def sha(b): return hashlib.sha256(b).hexdigest()
+│ +
+│ +for rel in ["artifacts/stage1b_test_report.json", "artifacts/stage1b_dry_run_plan.json", "data/dataset_summary.json"]:
+│ +    raw = open(D+rel, "rb").read()
+│ +    doc = json.loads(raw)
+│ +    core = {k: v for k, v in doc.items() if k != "payload_sha256"}
+│ +    print(rel)
+│ +    print("  file_sha256   :", sha(raw))
+│ +    print("  declared pay  :", doc.get("payload_sha256"))
+│ +    print("  recomputed pay:", sha(canon(core)))
+│ +    print("  MATCH         :", doc.get("payload_sha256") == sha(canon(core)))
+│ +
+│ +# amendment chain
+│ +def load(rel): return json.loads(open(D+rel, "rb").read())
+│ +am3 = load("PREREG_AMENDMENT_003_STAGE1B_SOP25.json")
+│ +print("\nchain:")
+│ +for key, rel in [("parent_prereg_sha256", "prereg_sgq4_v1.json"),
+│ +                 ("parent_amendment_001_sha256", "PREREG_AMENDMENT_001_STAGE0_WARM_RETRY.json"),
+│ +                 ("parent_amendment_002_sha256", "PREREG_AMENDMENT_002_STAGE1.json"),
+│ +                 ("dataset_summary_sha256", "data/dataset_summary.json")]:
+│ +    actual = sha(open(D+rel, "rb").read())
+│ +    print(f"  {key}: declared={am3[key][:16]} actual={actual[:16]} ok={am3[key]==actual}")
+│ +
+│ +# budget arithmetic
+│ +print("\nbudget:")
+│ +print("  6.1222+4.2773 =", round(6.1222+4.2773, 4))
+│ +print("  18 - (6.1222-4.0) =", round(18-(6.1222-4.0), 4))
+│ +print("  4.2773+8.0 =", round(4.2773+8.0, 4), "<= 15.8778:", 4.2773+8.0 <= 15.8778+1e-9)
+│ +print("  10.3995+8.0 =", round(10.3995+8.0, 4), "<=107:", 10.3995+8.0 <= 107)
+│ +print("  worstcase 5400s*5/3600 =", 5400/3600*5.0, "<=8:", 5400/3600*5.0 <= 8.0)
+AUDIT REPORT — EXP-SGQ4-V1B / PREREG-AMEND-003 (read-only, adversarial)
+
+Snapshot audited: [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit (11 files, SHA-256 recorded).
+
+Cryptographic bindings re-verified (all PASS): amendment 003 → parent prereg (a1fd84f3…), amend 001 (b706bed0…), amend 002 (9db33832…), dataset_summary (0774c3fa…); dataset payload_sha256 cbb0c927… recomputed canonically = match; dry-run plan payload 08a3486b… = match; test report payload ff89c278… = match (an apparent mismatch under jq was a jq float-formatting artifact — recomputed with Python's json.dumps it matches, so no tampering). Ledger arithmetic: 6.1222+4.2773=10.3995; stage cap 18−(6.1222−4.0)=15.8778; 4.2773+8.0=12.2773 ≤ 15.8778; 18.3995 ≤ 107; worst case 5400s×$5/h=$7.50 ≤ $8.00.
+
+P0 findings
+
+None found. I specifically checked for silent corruption / budget breach / leak / crash paths in the training, KL, budget, teardown and eval code and found no unconditional P0.
+
+P1 findings
+
+P1-1 — Primary success threshold weakened ~5× below the parent hypothesis, and the run emits two contradictory verdicts.
+- prereg_sgq4_v1.json:209-210 (stage1_min_pass8_lift_over_base_pp = 10.0) and :120 (H-SGQ4-2 “…≥ +10.0 pp over base…”).
+- PREREG_AMENDMENT_003_STAGE1B_SOP25.json:89-95 sets KG-1B-3 to absolute a3b_pass8_target_pp_ge 60.0 against the declared A0 base of 58.00 ⇒ only +2.0 pp, which cannot satisfy the +10.0/+5.0 pp parent criterion.
+- modal_sgq4_stage01.py:2787-2903 (evaluate_kg_sgq4_3_lift, thresholds read from parent prereg) still enforces +10/+5 pp and is written as the Stage-1B lift receipt (sgq4_stage1.py:2075-2087), so a run that “passes” KG-1B-3 at 60% simultaneously produces kg_sgq4_3_passed=false. The post-run decision record is therefore self-contradictory, and Stage-2 gating would be blocked at the amendment’s own target.
+
+P1-2 — The single highest-risk new code path (non-Linear TopK router-gate LoRA) is unverified in this snapshot, and the verification evidence is not reproducible here.
+- test_sgq4_stage1b_sop25.py:65 imports `_build_mock_qwen4_with_topk_router_and_indexer` from `test_sgq4_stage1.py`, and :40 imports `sgq4_dataset`; neither module is present. Tests also read data/{train,val,test_pure_init}.jsonl, data/module_sources.json, artifacts/stage0_verified_pass8_rollouts.json, stage0_live_h200_result.json, stage1_live_h200_result.json, FINDINGS_STAGE1.md, stage1_lift_receipt.json — all absent.
+- The in-snapshot mock (modal_sgq4_stage01.py:5276) makes `mlp.gate` an `nn.Linear`, so `_is_topk_router_gate` (3631-3639) is false and the `_RouterAwareMoELoRAGate` branch (3592-3629, 3670-3677) is never executed by --cpu-selftest either. The 40-module router-gate LoRA (the “router-aware” claim) is therefore supported only by a report I cannot re-run.
+
+P2 findings
+
+P2-1 — “< 1 GiB peak extra VRAM” is arithmetically false for the actual micro-batch. micro_batch=2 × max_completion 640 ⇒ N≈1278 active tokens; `active_logits` = 1278×248320×4 B ≈ 1.18 GiB (modal_sgq4_stage01.py:3999, 3873), and `ref_active` is a second identical tensor (3996) ≈ 2.36 GiB, plus the bf16 `logits` (2×2688×248320×2 ≈ 2.5 GiB). The 128-token chunking (3339, 3374) bounds only softmax temporaries (<0.5 GiB), not the gathered logits. H200 headroom absorbs it, but the stated invariant is wrong.
+
+P2-2 — KL gate fails open. sgq4_stage1.py:162 `kl_val = float(sft_result.get("kl_to_base_last", 0.0))`, :171 `0.0 <= kl_val <= 10.0`. A missing/zero KL (e.g., kl_beta not applied) reports “finite and bounded = True”, so KG-1B-1 “mechanism_active” can pass with no KL anchor. (Configured run does set beta=0.1 via PREREG…003:102, so this is defense-in-depth, not an active failure.)
+
+P2-3 — KG-1B-1’s G_dual band [0.005, 0.5] (PREREG…003:77-78; sgq4_stage1.py:170) is calibrated only on the 16-module CPU mock at lr 1.5e-2 × 8 steps (report artifact 0.051647). The real run is 290 modules, lr 1.5e-4, 160 steps, so the lower bound is unestablished and a working mechanism can false-kill an $8 run.
+
+P2-4 — Teardown is observed, not enforced. modal_sgq4_stage01.py:4974-4982 polls 4×1.5 s, then records active_apps_post; nothing raises or aborts if active_apps > 0, and `within_hard_cap` (638) is recorded but never acted on. A lingering app would continue billing outside the $8 container cap until the next run’s ledger guard.
+
+P2-5 — H4 clearance does not cover the amendment under audit. verify_h4_clearance_receipt (571-596) binds study_id EXP-SGQ4-V1, prereg_sgq4_v1.json SHA and dataset payload SHA only — not PREREG_AMENDMENT_003’s SHA and not the stage/variant, so a clearance issued for a different amendment/stage satisfies the gate for this run.
+
+P2-6 — Stale KL telemetry after best-val restore. modal_sgq4_stage01.py:4110-4118 recomputes the G_dual penalty on the restored adapter but leaves `kl_to_base_last` from the last training step (a discarded checkpoint). KG-1B-1’s KL evidence therefore does not describe the saved adapter (the G_dual half does, correctly).
+
+P2-7 — Documented pre-spend smoke test does not exercise any Stage-1B mechanism. run_cpu_selftest calls run_stage1_rejection_sft_torch with defaults (dual_gram_weight 0.05, norm_mode legacy_numel, kl_beta 0.0) at 5518-5521, so --cpu-selftest passes without touching the dimensionless G_dual or KL anchor.
+
+P3 findings
+
+P3-1 — `_write_spend_receipt_safe` hardcodes study_id "EXP-SGQ4-V1" into the Stage-1B receipt (modal_sgq4_stage01.py:626).
+P3-2 — compute_stage1_config_fingerprint’s parameter `amendment_002_sha256` receives the Amendment-003 SHA for stage1b (sgq4_stage1.py:1762, 1047).
+P3-3 — Amendment-003 SHA check inside the container is conditional (sgq4_stage1.py:1737 `if is_stage1b and plan.get(...)`); absence silently skips verification. Parent amendment SHAs are never re-verified in-container.
+P3-4 — FORBIDDEN_STAGE1_TOKENS (sgq4_stage1.py:55-62) omits two prereg-quarantined sources (`Goedel-LM/Goedel-Pset-v1`, `Goedel-LM/Lean-workbook-proofs`) and has no generic Meta/AGPL token; mitigated by exact license allow-list and the locked 4-repo dataset.
+P3-5 — `_masked_ce_loss` / `compute_chunked_ce_and_kl` return a non-grad zero when a micro-batch has no active labels; backward would raise. Unreachable given corpus invariants (prompt_len always 0<p<L), but not fail-closed by construction (3867-3875, 3334-3335).
+P3-6 — Memory-feasibility model (695-776) omits the new ~5 GiB persistent G_dual Gram set and ~3-6 GiB KL buffers; `total_estimated_vram_gib` understates (still ≤141 GiB).
+P3-7 — Eval resume restarts `seed_cursor` at 20261206 while skipping completed records (sgq4_stage1.py:1983, 2017), so resumed chunks reuse seeds from earlier problems (reproducibility only).
+P3-8 — `amendment_003.kill_gates.dual_gram_penalty_max` is evaluated against `dual_gram_penalty_last` only (sgq4_stage1.py:161,170); a mid-run spike would not fail.
+P3-9 — `enable_input_require_grads` + `model.eval()` reference pass compares a dropout-free teacher to a dropout-active student (3695-3709, 3994-3998).
+
+Verified as CORRECT (no finding)
+
+1. G_dual math: G̃=G/max(tr/d_supp, ε) with d_supp counted at 1e-12·max_diag (3254-3261) matches PREREG…003:29 exactly; invariance to G→cG, output zero-pad, input zero-pad, input isotropic pad holds analytically and is asserted in exact rational arithmetic (test:159-188). Penalty (s²/r)·Σ(BᵀB ⊙ AGAᵀ) (3295-3297) is exactly (1/r)·tr((sBA)G̃(sBA)ᵀ); ε floor, max_diag≤0 → zeros, and finite-input guards prevent NaN/0-div. Per-module mean over 290 modules (3825-3845) matches the prereg (1/M)Σ. Final saved-adapter penalty is recomputed after best-val restore (4112-4117) and persisted in the train bundle (1584-1593, 1629).
+2. LoRA toggle: disables both wrapper classes (3592, 3564 → 3701-3702), restores every flag and `model.training` in `finally` (3705-3709); runs under `torch.no_grad()` + `model.eval()` (3703, 3994); slices only `shift_labels != -100` (3991-4000); FP32 log-softmax, chunked at 128 with `use_reentrant=False` (3318, 3373-3374); monitoring KL clamped only under `no_grad` (3386-3387); loss path unclamped.
+3. Corpus: weights 3/2/1/0 (sgq4_stage1.py:738-742; manifest 785-795), trivial 7-8/8 excluded (704-706), strict record-id + normalized/alpha statement-hash + header cross-split checks incl. train↔val, train↔test, val↔test (546-600), completion-only labels (3861-3862), licenses exactly {Apache-2.0, MIT} (54, 496-500); dataset_summary confirms 0 Meta/private taint, 0 non-Apache/MIT, 0 cross-split overlap, 4699 = 3426+485+788.
+4. Isolation/budget: profile pinned to ahraz-arifuddin with RC=2 on any other channel (208-260), zero-active-apps preflight (288-323), `ERR_STAGE1B_BUDGET_CAP` at both 4925-4930 and 5104-5109, 5400s→$7.50≤$8.00, volume subdir `stage1b_sop25_lora` (1724), all remote artifacts `stage1b_*` incl. separate eval checkpoint (73-80, 1725-1731), merge writes to /tmp and symlinks untouched PLE shards (1803, 941-963), local writes `stage1b_{lift_receipt,verified_test_proofs,live_h200_result}.json` + `MODAL_SPEND_RECEIPT_STAGE1B.json` (4936-4941, 5047-5067).
+5. Eval: same SamplingParams T=0.7, top_p=0.8, top_k=20, max_tokens=512, seed base 20261206 (1979-2008 vs stage0 4503-4511), n=200 from the Stage-0 receipt `record_ids` (1889-1893, 5186), leanchecker --fresh required (2028, 2070), gates evaluated exactly per PREREG…003:74-95 (stricter-than thresholds use `<`/`>` correctly).
+
+Summary counts: P0: 0 | P1: 2 | P2: 7 | P3: 9
+
+VERDICT: HOLD
+
+Reason: P1 > 0. The blocking items are (a) the primary lift criterion was lowered from +10.0 pp to ~+2.0 pp over the declared 58.00% base while the code still emits a contradictory +10/+5 pp lift receipt, and (b) the router-gate LoRA path and the entire claimed zero-spend test evidence cannot be reproduced from this snapshot (missing modules/data), with the G-wrapper never executed by any in-snapshot test. Both are cheap to fix before spending: reconcile KG-1B-3 with the parent threshold (or explicitly record the amendment as a superseding threshold change), and ship `sgq4_dataset.py`, `sgq4_lean_verifier.py`, `test_sgq4_stage1.py` plus the referenced artifacts so the suite can be re-run end-to-end.
+
+session_id: local-49a0300e57e19e379669c9742518bf26e9df3f7444a3d1211313ee1a8303fc6b

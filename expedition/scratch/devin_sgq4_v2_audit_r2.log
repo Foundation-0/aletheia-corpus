@@ -1,0 +1,81 @@
+I'll start by exploring the snapshot structure to understand what I'm auditing.
+
+Shell is denied by policy. I'll use the file tools directly.
+
+Now the Modal orchestration module, which holds most of the P1-2/P1-3/P1-4 claims.
+
+Let me dispatch the mechanical hash/count verification while I keep reading the code.
+
+Shell execution is denied machine-wide, so I'll do the baseline recount myself using the search tools.
+
+Shell execution is denied for me and for any subagent on this machine, so I verified the sealed-baseline counts myself by direct line-anchored extraction from the artifacts. Here is the audit.
+
+---
+
+# Round-2 Pre-Spend Clearance Audit — `EXP-SGQ4-V2`
+
+## Verification performed
+
+**Round-2 closures — all four confirmed closed:**
+
+**P1-1 (measured `pi_{theta_0} == pi_0` + real TopKRouter coverage) — CLOSED.** `_V2MoELoRAGate.forward` delegates base logits directly (`sgq4_v2_base_rlvr.py:1004`), preserves `top_k = int(base_indices.shape[-1])` (`:1011`), uses the exact two-level `getattr` chain (`:1013-1019`), and adds in `base_logits.dtype` (`:1009`). `old_logps` is always computed on the LoRA-enabled path (`:1226-1233`); a grep for `clone(` over the module returns no hits, and the only `ref_logps` consumers are `:1237` and `:1248`. The diff is measured at `:1235-1238` and fails closed via `ERR_V2_ZERO_INIT_MISMATCH` at `:1239-1244`. Critically, because `ref_logps` goes through `_disable_lora_adapters()` (base router path) while `old_logps` goes through the reimplemented softmax/top-k path, this check genuinely detects any divergence between the real Qwen4 router semantics and the wrapper — which is also exactly the invariant that makes the later `B@A` weight-merge equivalent to training-time behaviour. `_MockTopKRouter` is a real non-`nn.Linear` module with `norm_topk_prob=True` as a direct attribute and no `.config` (`test_sgq4_v2_base_rlvr.py:365-379`), asserted at `:426` and `:429`, with `topk_router_zero_init_diff: 0.0` and `topk_router_gate_lora_b_max: 0.020003` in `artifacts/v2_test_report.json:43-44`.
+
+**P1-2 (cryptographic binding of sealed comparators) — CLOSED, and independently recounted.** All three SHAs are pinned at `PREREG_SGQ4_V2_BASE_RLVR.json:17-24`; verified with `ERR_V2_BASELINE_SHA_MISMATCH` at `modal_sgq4_v2_base_rlvr.py:1935-1948`; count-asserted at `:1961-1973`; tail denominator at `:2000-2004`; cross-checked against the hash-bound rollout receipt at `:1992-1999`; folded into the fingerprint (`:360`, `:373`, `:1013-1023`), the plan (`:2061`, present at `artifacts/v2_dry_run_plan.json:107-111`), and the H4 receipt (`:252-269`).
+
+I recounted all three arms directly from the sealed artifacts rather than trusting their summary blocks:
+
+| Arm | pass1 | zero_shot | repair3 | pass8 | tail 1/8 | n |
+|---|---|---|---|---|---|---|
+| A0 (`stage0_live`) | **60** | **64** | **92** | **116** | **20** | 200 |
+| A2 (`stage1_live`) | **78** | **76** | **101** | **110** | — | 200 |
+| A3B (`stage1b_live`) | **78** | **80** | **94** | **106** | — | 200 |
+
+Every value matches `SEALED_BASELINES_N200` (`sgq4_v2_base_rlvr.py:58-104`). The rollout receipt's `a0_pass8_solved` + `a1_repair3_solved` arrays contain exactly 208 `true` entries over 2×200 slots = 116 + 92, agreeing with the A0 recount, so `ERR_V2_S0_CROSSCHECK_MISMATCH` will pass. `payload_sha256` chains are internally consistent: `cbb0c927…` (dataset) and `2960fb84…` (rollouts) appear identically in the prereg, the receipt, and the plan. Union counts (121/114/110) are not line-countable but are bounded-consistent and are asserted at plan-build time, which the committed plan artifact evidences.
+
+**P1-3 (ledger-aware cumulative gate) — CLOSED.** `enforce_v2_cumulative_spend_guard` (`:279-315`) is invoked inside `build_v2_dry_run_plan` (`:2026`) and in `execute_live_v2_modal` at `:2158` — before `build_modal_v2_h200_app_spec`/`app.run()` at `:2205-2208`. Both error codes present (`:299`, `:305`); both breach paths unit-tested (`test_sgq4_v2_base_rlvr.py:578-584`). Current ledger state is sound: prior `$13.8214`, prior V2 `$0.0`, projected V2 `$14.72 ≤ $15.00`, projected global `$28.5414 ≤ $107.00`.
+
+**P1-4 (wall-clock margin / verify deadline / eval reserve) — CLOSED.** `V2_MIN_ITER_MARGIN_SECONDS = 720.0` (`:124`); adaptive `max(720.0, 1.15 * last_iter_wall_s)` (`:1168`); `deadline_monotonic=train_loop_deadline` into `_verify_candidates_batch_with_deadline` (`:1290`) with clean abort to Step C (`:1293-1300`). At the preregistered `timeout=7680`, `train_loop_deadline = t₀+5400` vs `eval_deadline = t₀+7500`, a 2100 s gap against the claimed 1260 s reserve. `FAIL_CLOSED_EVAL_TRUNCATED` receipt at `:1684-1701`, exported at `:2252-2253`, and `eval_deadline_truncated` gates `protocol_complete` at `sgq4_v2_base_rlvr.py:1743`.
+
+**Closure block 5 — CLOSED.** All 8 runtime modules in `V2_H4_BOUND_CODE_FILES` (`:127-136`) hashed unconditionally (`:241-250`); 5 `DEDUP_KEYS` enforced on pool/val/test and on every train candidate (`sgq4_v2_base_rlvr.py:359-368`, `:419-428`, `:434-444`); `require_nvml=True` teardown at all three phases (`:1263`, `:1477`, `:1604`) with fail-closed logic at `:175`; strict `pwr_fail == 0` / `pwr_valid_ratio == 1.0` in the aggregate (`sgq4_v2_base_rlvr.py:1553-1554`) and for eval (`modal_sgq4_v2_base_rlvr.py:1630-1634`), with rollout NVML stopped before CPU Lean verify (`:1257-1260`); clean OOM restart (`sgq4_v2_base_rlvr.py:1370-1385`); dual KL guard (`:1432-1434`); `tail_total == 20` and `multi_solved_ge2_count >= 1` (`:1769`, `:1788`) — and `multi_solved_ge2_count` is genuinely emitted by `sgq4_stage1.py:144`, so the gate is not silently vacuous; char literals / fallback header strip / inline `;` (`:154-164`, `:217-222`, `:228-229`); compact IPC JSON (`:1438`, `:590`); `payload_sha256` check (`reverify_v2_local.py:57-64`); `SHA256SUMS` covers all 25 non-self files with no uncovered file.
+
+---
+
+## Findings
+
+### P0 — none
+
+### P1 — none
+
+### P2
+
+**P2-1 — Cumulative spend guard fails *open* on a missing ledger.** `modal_sgq4_v2_base_rlvr.py:289` guards the entire prior-spend computation behind `if ledger_path.is_file():`; if absent, `prior_v2_usd = prior_total_usd = 0.0` and both caps pass trivially. `_write_v2_spend_receipt_safe` mirrors this at `:2117` (`if update_ledger and ledger_path.is_file()`), so a deleted or renamed `artifacts/modal_spend_ledger.json` permanently disables the $15/$107 retry protection with no error. The guard is documented as fail-closed (`:286`). Recommend requiring the ledger to exist (`ERR_V2_LEDGER_MISSING`) on the live path.
+
+**P2-2 — Eval-reserve inversion for `--timeout-seconds` in [600, 780).** `train_loop_deadline = t₀ + min(5400, max(600, T − 1260))` (`:1084`) versus `eval_deadline_mono = t₀ + max(180, T − 180)` (`:1574`). The `max(600, …)` floor means that for `T < 780` the RLVR loop deadline exceeds the eval deadline, so the training loop is licensed to consume the entire eval window. `validate_v2_budget_and_timeout` (`:329-333`) accepts any `T ≥ 600`. Degrades to a fail-closed truncation receipt rather than a false pass, but no assertion enforces `train_loop_deadline < eval_deadline`.
+
+**P2-3 — A4 arm paired positionally against baseline vectors with no `record_id` assertion.** `evaluate_v2_paired_stats_and_tail` zips `a4_pass8_records` against `a0_pass1_solved`/`a0_pass8_solved`/… purely by index (`sgq4_v2_base_rlvr.py:1621-1626`, `:1637-1658`), and the caller checks only length (`modal_sgq4_v2_base_rlvr.py:1658`). The three *baseline* arms do get a per-record id assertion (`ERR_V2_BASE_ALIGN_ID`, `:1952-1953`) — the candidate arm does not. I traced `execute_stage1_eval_with_checkpoints` (`sgq4_stage1.py:1191`, `:1229-1248`, `:1283-1284`) and ordering *is* structurally guaranteed today by prefix-resume and in-order chunk append, so this is not currently wrong. But every headline McNemar p-value, bootstrap CI and tail-survival number rests on an unasserted invariant, and the same positional assumption recurs in the repair-proof export (`modal_sgq4_v2_base_rlvr.py:1713-1716`). This is the cheapest high-value assertion to add.
+
+**P2-4 — Subprocess joins are unbounded; the pre-loop logprob passes are outside the wall budget.** `p_ro.join()` (`:1249`), `p_tr.join()` (`:1471`) and `p_ev.join()` (`:1598`) have no timeout. Inside the trainer, `max_train_wall_s` is only consulted at the top of an optimizer step and only once `opt_steps_completed > 0` (`sgq4_v2_base_rlvr.py:1304`), so the two full no-grad `ref_logp`/`old_logp` passes over all active rollouts (`:1212-1234`) are entirely unbudgeted. The adaptive 720 s/1.15× margin is evaluated only at iteration boundaries, so a single slow rollout or logprob phase can overrun `train_loop_deadline` with no in-phase brake.
+
+**P2-5 — The gated anti-collapse metrics are string-distinctness, not AST-distinctness.** `KG-V2-1` tests `distinct_accepted_proofs >= 240` and `single_mode_collapse_pct <= 30.0` (`sgq4_v2_base_rlvr.py:1770-1771`), both sourced from `compute_pass8_diversity_metrics`, which uses `set(v_proofs)` on raw strings (`sgq4_stage1.py:103-110`, `:141`, `:146`). The AST-normalized counterparts that the 1/√c objective actually optimizes — `distinct_accepted_ast_proofs` and `single_mode_ast_pct` (`sgq4_v2_base_rlvr.py:1870-1871`) — are computed and reported in `observed` (`:1805`, `:1808`) but never gated. The choice is defensible as apples-to-apples with the sealed A0/A2/A3B baselines, but the headline diversity gate can pass on whitespace/comment variation while AST-level collapse occurs.
+
+**P2-6 — Eval checkpoints are written but never committed during the eval.** `commit_fn=lambda: None` is passed into `execute_stage1_eval_with_checkpoints` (`modal_sgq4_v2_base_rlvr.py:921`); the Modal volume is only committed after `p_ev.join()` (`:1617`). A container death at any point in the ~780 s n=200 eval therefore discards all per-chunk eval progress, defeating the purpose of the chunked checkpointing. This compounds with P1-3 by design: after a full-length failed run the ledger records ≈$14.72, leaving ≈$0.28 of V2 headroom, so a full retry is correctly blocked by `ERR_V2_CUMULATIVE_CAP` and only a materially shortened retry is possible. The operator should authorize this spend understanding it is effectively one-shot at full length.
+
+### P3
+
+**P3-1** — `compute_v2_config_fingerprint` (`modal_sgq4_v2_base_rlvr.py:351-376`) folds only 4 of the 8 H4-bound modules; edits to `sgq4_stage1.py` (which *contains the eval harness*), `modal_sgq4_stage01.py` or `sgq4_common.py` will not invalidate `iter_*` resume checkpoints (`:1122-1127`).
+
+**P3-2** — The truncation receipt hardcodes `"verdict": "FAIL_CLOSED_EVAL_TRUNCATED"` (`:1692`) even when the trigger is the record-count mismatch arm of `:1658` with `deadline_truncated == false`.
+
+**P3-3** — `last_iter_wall_s` is assigned only on non-resumed iterations (`:1511`), so the adaptive `1.15×` margin silently degrades to the 720 s floor on the first iteration after a resume.
+
+**P3-4** — Hitting the rollout-verification deadline at `iter_idx == 0` breaks (`:1300`) before any adapter exists, so `ERR_V2_NO_FINAL_ADAPTER` (`:1528-1532`) raises out of the orchestrator and no kill-gate receipt is written for a run that still bills.
+
+**P3-5** — `compute_v2_diversity_metrics` computes `multi_ge2` (`sgq4_v2_base_rlvr.py:1851`, `:1860`) but never writes it to `out`; the consumed value correctly comes from the inherited `base` dict, so the local is dead and misleading.
+
+**P3-6 — Audit limitation (not a code defect).** Shell execution is denied by user settings for this session and for subagents, so I could not run `sha256sum -c SHA256SUMS`, recompute any `payload_sha256`, or re-execute the test suite (and re-running it would have written `artifacts/v2_test_report.json`, violating read-only). I verified digest *consistency* across prereg ↔ `SHA256SUMS` ↔ `v2_dry_run_plan.json` ↔ `v2_test_report.json` by inspection, and verified all baseline *counts* by independent extraction. A byte-level `sha256sum -c SHA256SUMS` should be run before release of funds; note that `verify_v2_h4_clearance_receipt` recomputes every one of these digests at live-run time and fails closed, so a forged artifact would be caught there.
+
+---
+
+`P0: 0 | P1: 0 | P2: 6 | P3: 6`
+
+`VERDICT: CLEAR_FOR_LIVE_SPEND`

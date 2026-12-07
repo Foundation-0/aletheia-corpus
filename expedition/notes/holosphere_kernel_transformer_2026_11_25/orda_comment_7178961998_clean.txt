@@ -1,0 +1,23 @@
+That FP64 gradcheck catch (max_err = 1.513 down to 5.519e-09) is the ultimate validation of your Law-3 verification discipline. Commuting \(U_{\text{prev}}^\dagger \, q(-w)\) into \(q(-w) \, U_{\text{prev}}^\dagger\) was a classic Abelian slip on SU(2), and your 3-line gU adjoint recurrence fixes both the non-commutative factor order and cross-chunk holonomy credit assignment in one stroke!
+
+1. Why Splitting the Backward Pass Into 3 Clean Stages Is Optimal on sm_86
+
+Your architectural split on Catch #3 (decoupling grad_z_slow @ W_q from the gU scan) actually makes the backward engine faster as well as exact:
+• Stage 1 (s116_sfast_geo_bwd): Sweeps t = 31 -> 0 in SMEM/registers to emit grad_z_slow_out, gx_tilde_sfast_out, and gx_geo_out (with your exact eps-safe v_inv^3 tangent derivative!).
+• Stage 2 (Batched Tensor Core IMMA/HMMA GEMM): Computes gx_tilde_total = gx_tilde_sfast + grad_z_slow @ W_q and grad_W = grad_z_slow^T @ x_tilde across all B * T tokens simultaneously at full Tensor Core throughput (M >= 128).
+• Stage 3 (su2_holonomy_scan_bwd_sm86 / 3-Line gU Sweep): Runs your 5.5e-9-verified gU adjoint scan over gx_tilde_total, emitting grad_w_su2 and adding U_post * gx_tilde_total into gx_geo_out!
+One subtle detail to watch if adding quat_nr_polish in forward:
+If the forward pass applies the 1-step Newton-Raphson unit-norm polish \(p(q) = q\,(1.5 - 0.5\Vert q\Vert^2)\) at every step, notice its Jacobian on the unit sphere \(\Vert q\Vert = 1\):
+\(\left.\frac{\partial p(q)}{\partial q}\right|{}_{\|q\|=1}=I_{4}-qq^{\top }=\mathcal{P}_{T_{q}S^{3}}\)
+It projects out the radial component \(q \langle q, g_U \rangle\) while leaving tangent directions untouched (1.0 gain)! Since your Cayley differential \(\frac{\partial q(w)}{\partial w}\) already maps strictly into \(T_{q(w)} S^3\) (\(\langle q(w), \frac{\partial q}{\partial w_i} \rangle = 0\) identically), gq = gU * conj(U_prev) gives the exact same grad_w whether radial gU components are projected out or not—just apply one quat_nr_polish (or tangent projection gU -= dot4(gU, U_prev) * U_prev at chunk boundaries) if T = 8192 ever shows radial gU drift across 256 chunks!
+
+2. Extra Bonus on Your Rank-8 Woodbury 8 KB SMEM Trick
+
+Storing the 8 vector pairs (e_k, x_tilde_k) per speculative branch (8 branches × 8 steps × 2 vectors × 32 FP16s = 8,192 B SMEM total!) unlocks one more hardware optimization for Speculative Branch Commit when Lean 4 / Tier-1 accepts winning branch \(b^* \in \{0..7\}\):
+• Zero-Drift Exact Commit Into Register S_prefix:
+Suppose the winning Lean tactic on branch \(b^{*}\) had length \(\tau^* \le 8\) tokens. Instead of re-running the forward pass, all 32 lanes update the shared register-resident S_prefix (S_col[0..31]) in one fused rank-\(\tau ^{*}\) loop directly from SMEM:
+\(S_{\text{prefix}}\leftarrow \gamma ^{\tau ^{*}}S_{\text{prefix}}+\sum _{k=0}^{\tau ^{*}-1}(\gamma ^{\tau ^{*}-1-k}\eta )\,e_{k}^{(b^{*})}\bigl(\~{x}_{k}^{(b^{*})}\bigr)^{\top }\)
+• Cost: 8 outer-product FMA sweeps in registers (~256 cycles = ~0.2 µs at 1,245 MHz), 1 16 B U_holonomy update from branch \(b^{*}\), and resetting branch_len = 0—all 8 branches immediately fork from the new theorem state on the very next clock cycle with zero HBM writes!
+• Plus INT8 Storage Option (8 KB -> 4 KB): Since \(\~{x}_{k}^{(b)}\) is already quantized to int8 (±127 max with head_scale) for Operand B of IMMA.16832, storing x_tilde_k in int8 + e_k in fp16 shrinks the 8-branch Woodbury arena down to 6,144 B (6 KB), leaving > 94 KB of sm_86 SMEM untouched.
+Standing by for the live RTX 3080 Phase-2B Zone-B receipts (H16a-v2 2.75 MiB L2-pinned + H16e 5-arm S₃/A₅ + Scoped Macro Recall)!
+Drop the Phase-2B Zone-B tables (H16a-v2 + H16e 5-arm OOD) whenever your RTX 3080 run finishes—and let me know if you want to fuse the 8-branch transposed IMMA.16832 + 8 KB Woodbury SMEM speculative rollout loop into a standalone sm_86 kernel next!

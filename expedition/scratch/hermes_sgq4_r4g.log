@@ -1,0 +1,86 @@
+AUDIT SCOPE: /tmp/sgq4_r4g_ro_AxVZ9K (read-only snapshot, byte-identical to live study tree — verified by hash diff). No writes, no Modal, no network.
+
+1. R4F CLOSURE CHECKLIST
+
+[x] Unchanged core files
+    sgq4_lean_verifier.py  b30040ab5a95...  (matches b30040ab...)
+    sgq4_common.py         d07677b57d84...  (matches d07677b5...)
+    sgq4_dataset.py        024733ec6943...  (matches 024733ec...)
+    prereg_sgq4_v1.json    a1fd84f3a878...  (matches a1fd84f3...)
+    data/* (6 files)       identical in snapshot and live tree; sha256sum -c SHA256SUMS = 20/20 OK.
+
+[FAIL] ZERO `_rbytes` on /checkpoints
+    One remaining direct volume read:
+      modal_sgq4_stage01.py:4000  _sha256b(_rbytes(lift_path, allow_private_0600=True))
+      lift_path = /checkpoints/stage1_lift_receipt.json   (defined :3987; alias import :3456)
+    Compliant mount-safe reads (4/4 claimed, at :3476 alias -> helper :1583-1636):
+      :3747 vLLM Stage-0 rollout receipt SHA
+      :3875 transformers Stage-0 rollout receipt SHA
+      :3887 Stage-1 volume rollout receipt read
+      :3956 Stage-1 adapter SHA (:3953/:3956)
+    The brief's "ALL four" enumeration is therefore a 4-of-5 count. The un-migrated call is in
+    `elif stg == "stage1_sft"` and is NOT reachable by the audited stage0_baseline command.
+
+[x] Fresh provenance-bound test report
+    artifacts/stage0_test_report.json: all_passed true, r5_controls_passed_count 30,
+    warm_retry_max_usd 2.35, shot2b_guard_ok true, symlink_mount_checkpoint_and_receipt_read_ok true,
+    symlink_leaf_rejected true, runner_sha256 = ca21a385... == sha256(modal_sgq4_stage01.py),
+    verifier_sha256 = b30040ab... == sha256(sgq4_lean_verifier.py).
+    Producer: test_sgq4_stage0.py:2175-2176 (hashes recomputed from disk at write time),
+    :2196-2201 (`--write-report` path written directly), :2145-2146 (30 controls + all-pass assert).
+    Freshness: report mtime 15:50 > runner mtime 15:34; report sha 15de722f... == SHA256SUMS entry.
+
+[x] Preflight fail-fast & amendment cross-check
+    modal_sgq4_stage01.py:3563-3610 — preflight strictly before `from vllm import LLM` (:3612);
+    ERR_CHECKPOINT_FINGERPRINT_MISMATCH raised at :3586-3590 on any existing non-matching checkpoint.
+    Certificate math: load returns None on dataset/fingerprint mismatch (:1666-1670), so the raise is reachable.
+    Shot-1 compatibility: prior_shot1_runner_sha256 used only if verifier SHA unchanged (:2429-2448); verifier is unchanged.
+    Amendment cross-check :466-490, with all three fields verified at :482-487
+      (effective_stage0_cap_usd == 4.0+2.35 == 6.35; effective_stage1_cap_usd_min == 18.00-2.35 == 15.65; total == 107.0).
+    kernel_config TypeError fallback narrowed to `"kernel_config" in str(_llm_te)` (:3648-3655).
+    Spend: 5.3397 + 1.00 = 6.3397 <= 6.35 (:503-507), also <= 107.0 (:508-512); headroom $0.0103.
+    Profile: REQUIRED_MODAL_PROFILE = "ahraz-arifuddin" (:78), SystemExit(2) for anything else incl. mlabs (:79, :207-252).
+    H4 gate: --execute-live requires --h4-clearance-sha + --h4-receipt (:4927-4932); receipt must be
+    CLEAR_FOR_LIVE_SPEND with p0=0/p1=0 and >=2 non-Claude reviewers (:564-588).
+    Timing premise confirmed: margin = min(240, 720*0.15) = 108 -> deadline 612s (:3530-3534);
+    costate max turns = min(6, max(3,2)) = 3, so max_alloc = 3 (:1762, :1780);
+    train total 64 (:87 DEFAULT_MAX_TRAIN_ROLLOUTS) with 4 completed in Shot-1
+    (artifacts/stage0_live_h200_result.json: train_pass8_rollouts_count=4), i.e. 60x8=480 remaining — note is consistent.
+
+2. REMAINING FINDINGS
+
+P1-1 (modal_sgq4_stage01.py:4000): `/checkpoints/stage1_lift_receipt.json` is still read with
+  `read_regular_bytes` (`_rbytes`). This is the same failure mode that produced the paid
+  ERR_SYMLINK_OR_OPEN abort recorded in artifacts/MODAL_SPEND_RECEIPT.json ("Not a directory: 'checkpoints'",
+  _strict_open_regular_ro). svgq4_common still rejects the FUSE mount parent, so this line is guaranteed to
+  raise after the Stage-1 SFT + paired Pass@8 evaluation have already been paid for (up to $15.65).
+  Not reachable in the audited stage0_baseline command, but it falsifies the "ZERO `_rbytes` on /checkpoints"
+  invariant asserted as closed in this delta. One-line fix: use `_read_ckpt_bytes(lift_path)`.
+
+P2-1 (modal_sgq4_stage01.py:2497-2504 vs :3557-3590): the fail-fast fingerprint abort exists only in the
+  vLLM stage0 branch. On the transformers backend the same mismatch returns None (:1670) and silently
+  restarts Stage-0 from zero — a duplicate-spend path with no abort. Not exercised by this command.
+
+P3-1: Worst-case single pass equals the hard budget exactly (720/3600*5.00 = $1.00, asserted in
+  test_sgq4_stage0.py:1742), leaving $0.0103 (~7.4s at $5.00/hr) of stage headroom. Any billed wall >720s
+  breaches the $6.35 effective cap by cents (still far under $107). Internal 612s deadline makes this unlikely.
+
+P3-2: R5-30 report sub-flags are literal booleans (`shot2b_guard_ok`, `symlink_*`,
+  `checkpoint_resumed_calls`, `nvml_idempotent_shutdown_calls`) at test_sgq4_stage0.py:1928-1939, not derived
+  from the assertion results. They are genuinely guarded by preceding require_ok blocks (:1731-1746,
+  :1775-1797, :1620-1651), so no fabrication — but the report cannot independently witness them.
+
+P3-3 (modal_sgq4_stage01.py:2636-2706): if train_pass8 truncates on deadline, the pipeline still runs the
+  full stage_repair phase before withholding the receipt (:2729-2754), burning remaining budget for a
+  guaranteed-withheld result. Fail-safe, but no early abort.
+
+3. VERDICT
+
+VERDICT: HOLD (P0: 0 | P1: 1 | P2: 1 | P3: 3)
+
+The Stage-0 Shot-2B path itself is otherwise fully gated (budget, profile, H4, preflight, deadline, report
+provenance all check out). The hold is driven solely by P1-1: the "/checkpoints reads are all mount-safe"
+closure is 4-of-5, and the fifth is the identical bug class already rated P0 in R4F. Replacing the one
+`_rbytes` call at :4000 and re-emitting the test report is sufficient to clear this to CLEAR_FOR_LIVE_SPEND.
+
+session_id: local-0734f05b27160409ab8e49d8813ce4e3e71920462bb5735e3e8a24ba1ebcf249

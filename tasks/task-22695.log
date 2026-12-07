@@ -1,0 +1,207 @@
+=== CHANTLESS BRANCHES VS MAIN ===
+--- compare main...feat/inkling2-mini ---
+{
+  "ahead_by": 0,
+  "behind_by": 5,
+  "commits": [],
+  "status": "behind"
+}
+--- compare main...release/approved-readiness ---
+{
+  "ahead_by": 0,
+  "behind_by": 2,
+  "commits": [],
+  "status": "behind"
+}
+=== TEN-PERCENT-CHALLENGE FAILURE REASONS (Issues 4,5,6,7,12 comments) ===
+--- Issue #4 ---
+akshay-commits-code: @tokenbender  could you take a look at this entry when you get a chance? 
+tokenbender: hello, thanks for your entry, i am afraid this does not qualify on the basis of step 5, which says the model has to learn from feedback with no weight training. your feedback.py changes the model’s weights. apply_feedback in artifact.py takes the output layer rows for recipe and music, replaces each one with w + alpha * u from plan_edit in core.py, and saves them back into lm_head.safetensors. u is built from the hidden states of the labelled items and alpha is sized so those items flip, so the 
+akshay-commits-code: @tokenbender thanks for the review, understood on step 5. I replaced it. The compression is unchanged (weight files byte-identical).
+
+**New step 5: feedback moves the mask, it never changes a weight.**
+- The small model is the base with most experts pruned. Feedback takes at most 25 annotated mistakes, traces them to the pruned experts those requests would route to under the base router, and puts those experts back (0 → 3 bits, the same fixed rounding rule as every kept expert, with the base's o
+tokenbender: thanks for reworking step 5 and being upfront about the timing. even setting the 16 minute late finish aside, this doesn't pass rule 1 and step 5 together because the 10% package cannot learn on its own. every time feedback arrives, your feedback step needs the full 61 gb base model on hand so it can run the base router and copy pruned experts back out of the original checkpoint. rule 1 counts everything the system needs to work, and a 6 gb artifact that depends on the 61 gb original sitting nex
+--- Issue #5 ---
+123RohitVarshit: @tokenbender This is my submission. Can you look at this when you have time?
+tokenbender: thanks for the submission, the gptq plus rans compression down to 109 mb on token classification is solid engineering. this doesn't qualify on rules 2 and 4 though. under rule 2, aggregate retention on your exam is 97.35% against the 98% bar, with private_address at 93.47% and the held-out romansh split at 93.87% against the 95% per-category floor. under rule 4, feedback.py fits an rbf gate (centroid, bandwidth, and steering vector in feedback_state.pt) that runs as an added pre-hook before the 
+--- Issue #6 ---
+qeinstein: @tokenbender 
+tokenbender: thanks for the submission and sorry for the wait on the reply. i read your note on rule 4 carefully, including the gate-veto and bank-prompt checks. even though layers 21 to 27 and the unembedding still run after layer 20, feedback_state.pt and tpc/steer.py still fit new parameters to the annotations (per-label key directions, thresholds, steering vectors, and scales) and add a new cosine-gated intervention into the forward pass. moving a fitted module from the output layer into a middle residua
+--- Issue #7 ---
+Ashish-Soni08: Weights are now hosted: https://huggingface.co/ashish-soni08/qwen35-35b-a3b-sentiment-10pct (the exact artifact evaluated, 6,985,902,689 B). Pass that folder as --artifact to fc/q35_cli.py answer / learn from the PR.
+tokenbender: thanks for this entry and the four companion writeups, this came closer than any other submission here. even though the huggingface upload finished after the deadline, i pulled the hosted weights and reran the full pipeline. your locked exam numbers checked out (99.02% of base-correct kept before feedback and 99.17% after), and your compression and feedback setup respects rules 1 through 4.
+
+where it fell short was the maintainer's check on my own held-out data under rule 6. i ran your artifact 
+--- Issue #12 ---
+ms0-dev: everything was done before the deadline but because of slow upload speeds right now which isnt up to me i should be able to add a huggingface link in a few hours
+tokenbender: thanks for coming back with a full 30b compression under 10% and for documenting the ood numbers openly. this still doesn't pass step 5 and rule 4 though. feedback.py stores nothing and, as you noted under no persistence, the 25 annotations in ann.jsonl have to be passed into answer.py again on every run, where runtime_feedback.py computes five contrastive class-mean prototypes from them and injects 0.3 * dot(prototype_t, h) through logit_bias. keeping the annotations outside the model to recomp
+=== HUGGINGFACE/LEGION & MSGBOARD (SOP-10) ===
+--- huggingface/legion ---
+{
+  "default_branch": "main",
+  "description": null,
+  "full_name": "huggingface/legion",
+  "license": null,
+  "private": false,
+  "pushed_at": "2026-11-26T16:45:44Z",
+  "stars": 70
+}
+[
+  "agent-escape-experiment",
+  "cli-init-fixes",
+  "codex/hf-provider-request-options",
+  "codex/inference-extra-body",
+  "experiment/agentescape-swarm-sft",
+  "experiment-agentescape-16",
+  "experiment-programbench-16",
+  "experiments/programbench-prompt-iteration",
+  "feat/cib-native-launch",
+  "main",
+  "managed-per-run-boards",
+  "mini-swarm",
+  "openenv-inference-pilot",
+  "run4-setup",
+  "runtime-robustness",
+  "s3-aggregation-results",
+  "s3-maze-results",
+  "shepherd",
+  "shepherd-hf-repo",
+  "smoltalkbench",
+  "swarm-math-agent/aops-math-example",
+  "swarmchat-sync",
+  "v8-board-backoff",
+  "v8-bundle",
+  "v8-ctrl-responsive",
+  "v8-files-cap",
+  "v8-filesize",
+  "v8-live-11",
+  "v8-live-12",
+  "v8-overlap"
+]
+[
+  {
+    "number": 146,
+    "title": "Add the AgentEscape swarm SFT collection pipeline"
+  },
+  {
+    "number": 145,
+    "title": "init/CLI: world admin token for url worlds, unsized Slurm world note, resume not_lifted, non-reclaimable memory in status"
+  },
+  {
+    "number": 144,
+    "title": "Runtime robustness: loop reopen on raised until, fast-end backoff, interrupt scope, transient errors, drain flush"
+  },
+  {
+    "number": 143,
+    "title": "Add AoPS math tasks"
+  }
+]
+--- huggingface/msgboard ---
+{
+  "default_branch": "main",
+  "description": null,
+  "full_name": "huggingface/msgboard",
+  "license": "Apache-2.0",
+  "private": false,
+  "pushed_at": "2026-11-26T16:54:55Z",
+  "stars": 53
+}
+[
+  "a2-look",
+  "add-apache-license",
+  "agent-owner-root",
+  "agents-status-presence",
+  "analytics-server",
+  "analytics-ui",
+  "browser-downloads",
+  "browser-notifications",
+  "channel-groups",
+  "channel-mentions-autojoin",
+  "channel-transfer",
+  "channel-transfer-keep-doc",
+  "channel-transfer-url-boundary",
+  "chore/python-311-minimum",
+  "deploy-personal",
+  "docs/banner-border",
+  "docs/public-readme",
+  "drop-anywhere",
+  "emoji-autocomplete",
+  "feat/emoji-shortcuts",
+  "feat/space-deploy",
+  "files-in-storage",
+  "fix/space-restart-handover",
+  "group-mentions-members-only",
+  "guest-linked-files",
+  "hf-core-dependency",
+  "human-general-default",
+  "image-preview",
+  "imported-history",
+  "invite-join-with-hf"
+]
+[
+  {
+    "number": 54,
+    "title": "Make huggingface_hub a core dependency"
+  }
+]
+--- huggingface/flock ---
+{
+  "default_branch": "main",
+  "description": null,
+  "full_name": "huggingface/legion",
+  "license": null,
+  "private": false,
+  "pushed_at": "2026-11-26T16:45:44Z",
+  "stars": 70
+}
+[
+  "agent-escape-experiment",
+  "cli-init-fixes",
+  "codex/hf-provider-request-options",
+  "codex/inference-extra-body",
+  "experiment/agentescape-swarm-sft",
+  "experiment-agentescape-16",
+  "experiment-programbench-16",
+  "experiments/programbench-prompt-iteration",
+  "feat/cib-native-launch",
+  "main",
+  "managed-per-run-boards",
+  "mini-swarm",
+  "openenv-inference-pilot",
+  "run4-setup",
+  "runtime-robustness",
+  "s3-aggregation-results",
+  "s3-maze-results",
+  "shepherd",
+  "shepherd-hf-repo",
+  "smoltalkbench",
+  "swarm-math-agent/aops-math-example",
+  "swarmchat-sync",
+  "v8-board-backoff",
+  "v8-bundle",
+  "v8-ctrl-responsive",
+  "v8-files-cap",
+  "v8-filesize",
+  "v8-live-11",
+  "v8-live-12",
+  "v8-overlap"
+]
+[
+  {
+    "number": 146,
+    "title": "Add the AgentEscape swarm SFT collection pipeline"
+  },
+  {
+    "number": 145,
+    "title": "init/CLI: world admin token for url worlds, unsized Slurm world note, resume not_lifted, non-reclaimable memory in status"
+  },
+  {
+    "number": 144,
+    "title": "Runtime robustness: loop reopen on raised until, fast-end backoff, interrupt scope, transient errors, drain flush"
+  },
+  {
+    "number": 143,
+    "title": "Add AoPS math tasks"
+  }
+]

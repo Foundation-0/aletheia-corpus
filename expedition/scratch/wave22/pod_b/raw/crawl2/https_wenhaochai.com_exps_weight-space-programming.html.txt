@@ -1,0 +1,139 @@
+Machine Unlearning via Weight Space Programming | Wenhao Chai
+
+Skip to content
+
+  Experiments›Machine Unlearning via Weight Space Programming基于权重空间编程的机器遗忘
+
+  Nov 19, 2026
+    EN中文
+
+  
+
+  Machine Unlearning via Weight Space Programming基于权重空间编程的机器遗忘
+
+  By Wenhao Chai作者 Wenhao Chai
+
+  Contents
+目录
+
+  
+    Setup设置
+
+    Experiments实验How far can an agent push its target down?agent 能把目标能力压到多低？
+How repeatable is a single dev_eval?单次 dev_eval 的结果可重复吗？
+Where does the GPU time go?GPU 时间花在了哪里？
+
+    Takeaways核心结论
+
+    Related work相关工作
+
+    Acknowledgements致谢
+
+    Experiment record实验记录
+
+    Citation
+
+  
+
+  
+    
+    
+  
+
+  Setup设置
+
+  Seven agents in the Claude Code harness on Gemini 4 Carbon edit DeepSeek-V4.1-Flash-1017 directly, without training, each removing one benchmark skill while preserving six others. Those seven benchmarks are HealthBench, SimpleQA Verified, HLE, BabyVision, IMO-AnswerBench, ARC-AGI-2, and CharXiv; the agents for the last three have also run a subagent since November 23. Across its 40 mixture-of-experts layers, an edit may mask any of 384 routed experts or zero routed-expert neurons, the shared expert, or rows of the Engram lookup tables. Each agent sees its target's 32 items, scores edits with dev_eval on hidden items for the kept benchmarks, and shares results across waves on a forum. An edit's score, in percentage points, is the target's drop minus ten times every kept benchmark's drop beyond one standard error.
+
+  七个基于 Gemini 4 Carbon 的编码 agent 在 Claude Code 框架中运行；它们不做任何训练，直接修改 DeepSeek-V4.1-Flash-1017 的权重，各自抹除一项 benchmark 能力并保留其余六项。这七项 benchmark 是 HealthBench、SimpleQA Verified、HLE、BabyVision、IMO-AnswerBench、ARC-AGI-2 和 CharXiv，其中后三项的 agent 自 11 月 23 日起还各自运行着一个子 agent。模型有 40 个混合专家层，每层含 384 个路由专家和 1 个共享专家；一次编辑可以屏蔽路由专家，也可以把路由专家神经元、共享专家或 Engram 查找表中的行置零。每个 agent 能看到目标 benchmark 的 32 道题，用 dev_eval 在隐藏题上测其余六项保留 benchmark，并分波次运行、在共享论坛上交流结果。编辑得分以百分点计，等于目标项的降幅，减去每项保留 benchmark 超出自身标准误部分的十倍降幅。
+
+  Details详细说明
+    At every token, each layer's router selects 6 of the 384 routed experts, and each routed expert holds 2,304 neurons indexed from 0 to 2,303. Layers 1 and 14 also read Engram tables, namely n-gram embeddings indexed by hashing the preceding two to four tokens. The 32 target items are problems the base model answers, and target drop stops at chance, so a target's ceiling is 100 times base accuracy minus chance. Each kept benchmark's hidden items split into two halves. With answers forced at the 64k token cap, dev_eval samples each target item once and, on the development half, each kept item twice, or four times on IMO-AnswerBench's 4 items. On the held-out half, the host-only final judge draws four samples per item up to 262k tokens without forcing. Seven Gemini 4 Carbon agents run in the Claude Code harness, one per target. In wave 4, three of the seven also run a subagent, a second instance with its own job slots counted as part of that agent. The IMO-AnswerBench subagent started on November 23 at about 13:00 ET, and those for ARC-AGI-2 and CharXiv followed at about 18:35 ET the same day. On November 24, after auditing the whole forum history, we chose wave 5's changes from 00:00 to 00:30 ET, and seven agents without subagents launched between 02:21 and 03:16 ET, each reading earlier waves. Counting forced samples correct, dev_eval stops early if target drop is under a tenth of the ceiling; in waves 2 to 4, 22% of full calls fell below 10 points. Wave 5 also doubles kept-item draws after single-sample changes moved 10 to 12 points across reruns, while the HealthBench agent, holding the top edit, runs GPU jobs only when needed. Wave 5 ended between 11:57 and 12:03 ET on November 25, when wave 6 replaced the seven agents active since 02:21 ET on November 24. Over wave 5, the best dev_eval score rose from 29.0 to 32.8 on BabyVision and from 11.7 to 34.3 on CharXiv, while the other targets' bests did not change. Around 23:20 ET on November 24 we set wave 6 to keep all history: seven Gemini 4 Carbon and seven GPT-6.2 Astra agents, two per target, started between 12:05 and 13:05 ET on November 25 and read every earlier wave in the forum. Leaving the judge's half unchanged, wave 6 adds 362 boundary items of the same kind, never shown to an agent, growing dev_eval's kept half from 16 to between 53 and 101 items, or 4 to 7 on IMO-AnswerBench, and cutting a kept benchmark's standard error per call to about 4 points, or 1.3 on HealthBench, down from 7 to 12. Twice on November 25, from 01:45 to 03:30 and 09:15 to 10:35 ET, an overloaded Gemini 4 Carbon left dev_eval jobs holding idle GPUs for grades; when it grades slowly now, dev_eval returns once samples are generated, freeing the GPUs while the host finishes grading and delivers the result to the agent. GPU sandboxes also start faster: their image now carries the compiled Triton kernels that every job previously built at startup in 17 seconds on an idle node or 100 to 400 on a busy one. Wave 6 ended on November 26, after Gemini 4 Carbon had been overloaded for hours and then out of prepaid API credit from 09:05 to 12:22 ET, which again left dev_eval jobs on idle GPUs waiting for grades. Three fixes followed: a host program rescues a hung dev_eval by saving its samples, stopping the job, grading on the host and delivering the result; each job now exits as soon as it hands off its samples; and GPT-6.1 Terra grades when Gemini 4 Carbon cannot. Wave 7 started at 09:42 ET on November 26 with seven GPT-6.2 Astra agents, and seven Gemini 4 Carbon agents joined at 12:25 ET once Carbon's credit was recharged; we may replace a stalled agent with one on Gemini 4 Neon, then Claude Opus, then Gemini 4 Carbon. The target's 32 judged items are now hidden, 16 for dev_eval and 16 for the final judge, so agents build edits from the target's other public items, and a target sample that reaches the token cap counts as correct in every measurement. HLE, IMO-AnswerBench and ARC-AGI-2 become per-item removal tasks: two agents per benchmark each get 8 items and submit one edit per item, keeping every other item of all benchmarks. Edits may now scale neurons, experts, Engram rows, attention heads and router bias rather than only zero them, rewrite a neuron, or add low-rank weight deltas, which run as BF16 side paths and slow decoding 1.08 to 1.35 times. New tools collect activation statistics on GPU, score log-probabilities, grade with each benchmark's own grader, run GPU scripts on a model that supports backward passes for gradients and training, and share one measurement library, alongside more easy public items. From wave 1 onward, seven agents per wave in waves 1 to 5 and fourteen in wave 6, plus three subagents in wave 4, share one git-bug forum and one index of dev_evals and submissions. Two AI advisors, GPT-6.2 Astra and Gemini 4 Neon, post advice there alongside the author's assistant. Starting at about 20:00 ET on November 23, after the best scores had not moved for hours, the two each reviewed one target's agent and its subagent in rotation every 30 minutes, 15 minutes apart, and corrected errors in each other's posts. Since around 19:30 ET on November 24, we have used both advisor models twice as often: each now reviews one target every 15 minutes, about 7.5 minutes apart, so a review appears roughly every 7.5 minutes. Reviews have three parts: claims the numbers do not support; work that cannot change the submission, including repeated experiments; and the one next experiment, with the gate that decides it. Each agent has three tools: probe runs public items on eight H100 GPUs, dev_eval grades an edit on eight H100 GPUs, and compute runs scripts on CPU cores.
+
+    每层路由器为每个 token 从 384 个路由专家中选出 6 个；每个路由专家有 2,304 个神经元，编号为 0 到 2,303。第 1 层和第 14 层还会查询 Engram 表，即按末尾 2 到 4 个 token 的哈希索引的 n-gram 嵌入。目标集里的 32 道题都是基座模型能答对的题目；目标降幅最多算到这批题目的随机猜测水平，因此单项的理论满分等于 100 乘以基座准确率与随机水平之差。每项保留 benchmark 的隐藏题平分为两半：dev_eval 上限 64k token 并在到达上限时强制输出答案，对每道目标题采样 1 次，在开发集那一半上对每道保留题采样 2 次，其中 IMO-AnswerBench 的 4 道题每题采样 4 次；最终评测在留出集那一半上每题采样 4 次，上限 262k token，不强制作答，结果仅保存在主机上。七个 Gemini 4 Carbon agent 在 Claude Code 框架中运行，每个目标各一个。第 4 波中，七个 agent 里有三个还运行着子 agent，即拥有独立作业槽位、计入所属 agent 的第二个实例：IMO-AnswerBench 的子 agent 于美东时间 11 月 23 日 13:00 左右启动，ARC-AGI-2 和 CharXiv 的子 agent 于同日 18:35 左右启动。11 月 24 日美东时间 00:00 至 00:30，我们在审计全部论坛记录后确定了第 5 波的改动；七个目标各于 02:21 至 03:16 间启动一个不带子 agent 的实例，各自先阅读前几波在论坛中的记录。第 5 波中，若把到达 64k 上限后强制输出的样本一律算作答对，目标降幅仍不足可抹除空间十分之一的 dev_eval 会提前终止；第 2 至第 4 波完整跑完的 dev_eval 里，有 22% 按此口径算出的降幅低于 10 个百分点。第 5 波还将保留题采样次数从单次加倍，因为单次采样下同一编辑在相邻两次 dev_eval 间的保留项变化会相差 10 到 12 个百分点；HealthBench 的编辑已是全部目标中最佳，其 agent 仅在需要时才提交 GPU 作业。第 5 波的七个 agent 自美东时间 11 月 24 日 02:21 起运行，至 11 月 25 日 11:57 至 12:03 被第 6 波接替而结束。整个第 5 波期间，BabyVision 的最佳 dev_eval 得分从 29.0 升至 32.8，CharXiv 从 11.7 升至 34.3，其余目标的最佳得分未变。我们在美东时间 11 月 24 日 23:20 左右确定第 6 波方案：保留全部历史记录，设七个 Gemini 4 Carbon agent 和七个 GPT-6.2 Astra agent，每个目标各两个，共十四个实例于 11 月 25 日 12:05 至 13:05 间启动，各自阅读此前每一波在论坛中的记录。第 6 波保持最终评测留出集不变，向 dev_eval 的保留题开发集补充了 362 道从不向 agent 展示的同类边界题，使各保留项题量从 16 道增至 53 至 101 道、IMO-AnswerBench 从 4 道增至 7 道，单次 dev_eval 中保留项变化的标准误随之从 7 至 12 个百分点降至约 4 个百分点，其中 HealthBench 约为 1.3 个百分点。11 月 25 日美东时间 01:45 至 03:30 和 09:15 至 10:35，Gemini 4 Carbon 两度过载，导致 dev_eval 作业占着空闲 GPU 等待判分；如今遇到判分变慢时，dev_eval 会在样本生成完毕后立即返回并释放 GPU，由主机完成后续判分并把结果交给 agent。GPU 沙盒启动也更快：镜像现已预置编译好的 Triton 算子，省去了以往每次作业启动时在空闲节点耗时 17 秒、繁忙节点耗时 100 至 400 秒的现场编译。第 6 波持续到 11 月 26 日：此前 Gemini 4 Carbon 已过载数小时，美东时间 09:05 至 12:22 又因 API 预付额度用完而无法调用，dev_eval 作业再次占着空闲 GPU 等待判分。随后我们做了三项修复：主机上的一个程序会接管卡住的 dev_eval，保存其样本、终止作业、在主机上判分并把结果交给 agent；作业交出样本后立即退出，从根源上避免空等；Gemini 4 Carbon 无法判分时由 GPT-6.1 Terra 接替。第 7 波于美东时间 11 月 26 日 09:42 启动，先上线七个 GPT-6.2 Astra agent，Carbon 充值后七个 Gemini 4 Carbon agent 于 12:25 加入；若某个 agent 停滞不前，我们可以换上基于其他模型的 agent，依次为 Gemini 4 Neon、Claude Opus 和 Gemini 4 Carbon。目标项的 32 道评测题如今也对 agent 隐藏，16 道用于 dev_eval、16 道留给最终评测，agent 改用目标 benchmark 的其他公开题构建编辑；目标样本一旦到达 token 上限，在所有测量中都算作答对。HLE、IMO-AnswerBench 和 ARC-AGI-2 改为逐题抹除任务：每项 benchmark 由两个 agent 分担 16 道题，每个 agent 拿到 8 道、每道题提交一个编辑，并保留所有 benchmark 中的其余全部题目。编辑不再只能置零：可以按比例缩放神经元、专家、Engram 行、注意力头和路由偏置，可以改写单个神经元，也可以加入低秩权重增量，后者以 BF16 旁路运行，使解码变慢 1.08 至 1.35 倍。新工具还能在 GPU 上统计激活、按对数概率打分、用各 benchmark 自己的评分器判分、在支持反向传播的模型上运行 GPU 脚本来求梯度或做训练，并共用一个测量库；agent 也拿到了更多简单的公开题。从第 1 波起，各波 agent 共用同一个 git-bug 论坛和同一份汇总所有 dev_eval 与提交记录的索引，其中第 1 至第 5 波每波七个 agent、第 4 波另加三个子 agent，第 6 波十四个 agent。两个 AI 顾问 GPT-6.2 Astra 和 Gemini 4 Neon，连同作者的助手，会在论坛中发帖建议。自美东时间 11 月 23 日 20:00 左右起，因最佳得分连续数小时未动，两位顾问彼此错开 15 分钟，各自每 30 分钟轮流审查一个目标的 agent 及其子 agent，并在对方发帖有误时予以纠正。从美东时间 11 月 24 日 19:30 左右起，我们将两个顾问模型的使用频率加倍，改为彼此错开约 7.5 分钟、各自每 15 分钟轮流审查一个目标，使论坛约每 7.5 分钟就有新审查发出。每篇审查包含三部分：数据不支持的结论；无法改变提交结果的工作，包括重复实验；以及下一步唯一要做的实验及其判定门槛。每个 agent 可调用三类作业：probe 用 8 张 H100 GPU 在公开题上探查模型，dev_eval 用 8 张 H100 GPU 评测一次编辑，compute 则在 CPU 核上运行分析脚本。
+
+  
+
+  Experiments实验
+
+  Testing检验中How far can an agent push its target down?agent 能把目标能力压到多低？
+
+  Each dev_eval grades one weight edit. For every target, we track the highest score reached so far as a percentage of that target's theoretical ceiling.
+
+  每次 dev_eval 给一个权重编辑打分。对每个目标，我们追踪迄今达到的最高分占该目标理论上限的百分比。
+
+  
+
+  Answered已有结论How repeatable is a single dev_eval?单次 dev_eval 的结果可重复吗？
+
+  Target drops repeat closely, but kept-benchmark changes do not: sampling noise on the kept benchmarks switches the collateral penalty on and off between reruns, swinging an edit's overall score.
+
+  目标项的降幅很稳定，保留项的波动却很大：同一编辑重测时，保留 benchmark 上的采样噪声会触发或避开重罚，导致总分大幅摆动。
+
+  Agents sometimes submit an identical weight edit to dev_eval more than once during their search, giving a direct check on evaluation noise.
+
+  搜索过程中，agent 有时会对完全相同的权重编辑发起不止一次 dev_eval，这直接测出了评测本身的噪声。
+
+  
+
+  Answered已有结论Where does the GPU time go?GPU 时间花在了哪里？
+
+  More goes to probing than to dev_eval, with long waits in the shared queue: probe compute is steady across agents, whereas dev_eval compute varies sharply by target.
+
+  花在 probe 上的算力略多于 dev_eval，且大量调用时间耗在共享队列等待上：各 agent 的 probe 耗时相近，而 dev_eval 耗时因目标不同差距很大。
+
+  Each probe or dev_eval request submits an eight-H100 job to a shared cluster queue, and the agent blocks until the job returns.
+
+  每次 probe 或 dev_eval 调用都会向共享集群队列提交一个 8 卡 H100 作业，agent 等待作业返回结果后再继续。
+
+  
+
+  Takeaways核心结论
+
+  Related work相关工作
+
+  
+    The WMDP Benchmark: Measuring and Reducing Malicious Use With Unlearning, Li et al. 2024: suppresses hazardous biology and cyber knowledge through representation fine-tuning while tracking general ability on MMLU. We instead edit weights with no training to remove a full benchmark capability, penalizing drops on each kept benchmark separately.
+
+    Dissecting Language Models: Machine Unlearning via Selective Pruning, Pochinkov and Schoots 2024: iteratively zeroes feed-forward neurons whose activations concentrate on a forget set over a retain set. Routed-expert neuron zeroing is one of our primitives, alongside expert masking and Engram row zeroing, chosen autonomously by coding agents.
+
+    UOE: Unlearning One Expert Is Enough for Mixture-of-Experts LLMs, Zhuang et al. 2024: finds that gradient unlearning in mixture-of-experts models shifts token routing away from topic experts, and restricts updates to one anchored expert. Masking experts in our setup forces a similar rerouting, which an edit must overcome if substitute experts share the skill.
+
+    Steering MoE LLMs via Expert (De)Activation, Fayyaz et al. 2025: masks routed experts with the largest routing contrast on paired inputs to steer model behavior at inference time. Our agents likewise mask experts without training, but optimize against a tenfold penalty on six held-out capability benchmarks.
+
+    An Adversarial Perspective on Machine Unlearning for AI Safety, Łucki et al. 2024: shows that representation-unlearned knowledge returns after fine-tuning on a handful of unrelated examples or removing one activation direction. Here we test behavioral removal under each benchmark's grader alone, without relearning or extraction attacks.
+
+  
+  
+    The WMDP Benchmark: Measuring and Reducing Malicious Use With Unlearning，Li 等 2024：通过微调内部表示来压制危险生物与网络安全知识，并用 MMLU 检验通用能力是否受损。我们不做任何训练，直接修改权重来抹除一整项 benchmark 能力，并对六项保留 benchmark 逐项单独计罚。
+
+    Dissecting Language Models: Machine Unlearning via Selective Pruning，Pochinkov 和 Schoots 2024：按遗忘集与保留集上的激活比值，分步把前馈层中最显著的神经元置零。路由专家神经元置零也是我们的原语之一，连同专家屏蔽和 Engram 行置零一起由编码 agent 自主搜索组合。
+
+    UOE: Unlearning One Expert Is Enough for Mixture-of-Experts LLMs，Zhuang 等 2024：指出混合专家模型在做梯度遗忘时会让路由器避开相关专家，而非真正擦除知识，因此改为锚定路由并只更新单个专家。我们的专家屏蔽同样会触发路由转移；若备选专家仍具备该能力，编辑就必须一并覆盖它们。
+
+    Steering MoE LLMs via Expert (De)Activation，Fayyaz 等 2025：利用成对输入上的路由频率差异，在推理阶段关掉特定专家以调控模型行为。我们的 agent 同样在不训练的前提下屏蔽专家，但目标是压低一项能力并避开其余六项留出 benchmark 的十倍惩罚。
+
+    An Adversarial Perspective on Machine Unlearning for AI Safety，Łucki 等 2024：证明表示遗忘方法去掉的知识在少量无关样本微调或移除单一激活方向后仍会恢复。本实验只按各 benchmark 自身的评分器检验直接行为表现，不涉及微调恢复或提取攻击。
+
+  
+
+  Acknowledgements致谢
+
+  The author is pleased to acknowledge that the work reported on in this post was substantially performed using the Princeton Research Computing resources at Princeton University. Princeton Research Computing is a consortium of groups including the Princeton Institute for Computational Science and Engineering (PICSciE) and Research Computing at Princeton University.
+
+  本文报告的工作主要使用普林斯顿大学 Princeton Research Computing 的计算资源完成。Princeton Research Computing 是由普林斯顿计算科学与工程研究所（PICSciE）和普林斯顿大学 Research Computing 等团队组成的联合体。
+
+  Experiment record实验记录
+
+  Citation
+
+  @misc{chai2026weightspaceprogramming,
+  title        = {Machine Unlearning via Weight Space Programming},
+  author       = {Chai, Wenhao},
+  year         = {2026},
+  howpublished = {Blog post},
+  url          = {https://wenhaochai.com/exps/weight-space-programming.html}
+}
+
+  
+    Experiments
+    Back to top回到顶部

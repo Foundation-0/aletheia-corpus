@@ -1,0 +1,101 @@
+# Disjoint External & Deterministic Stage-2 Audit — `Track S174` (`EXP-Q60a/b`)
+
+- **Timestamp (UTC):** `2026-11-27T07:30:00Z`
+- **Target Directory:** `track-s174-galactic-shadow-stage2/` (`8` regular files, `198,323` B total; `0` `.lake/`, `0` `__pycache__/`, `0` symlinks; CPU-only, `WEIGHTS=0`, `0` AST floats, `0` bare asserts)
+- **Snapshot Integrity & Provenance:** All `8/8` delivered file SHA-256 digests and `payload_sha256` (`cdc5d0c3ec1d8b6458bda65271e3e25da1acaea9eb9422f511cada0e3785610c`) verified against disk and `s174_stage2_certificate.json` (`GalacticShadow.lean` `a441dcad...1f12` `242`L / `13,029` B; `galactic_shadow_verifier.py` `d6cf09d6...3bf5` `2,303`L / `101,706` B; `test_galactic_shadow_r5.py` `29fc1685...be54` `767`L / `54,383` B; `s174_stage2_certificate.json` `6e379d05...c223` `461`L / `14,789` B; `REPORT.md` `98ec9c16...afc1` `115`L / `14,165` B; `lean-toolchain` `582a63f8...774a` `25` B; `lakefile.toml` `6dba3694...d739` `98` B; `lake-manifest.json` `b3ac284e...5e2e` `128` B; Stage-1 `PREREG_W22_GALACTIC_SHADOW.json` `8145a7c7...565f`). Staged strictly read-only (`chmod -R a-w`) at `/dev/shm/cr_s174_s2` (`PYTHONDONTWRITEBYTECODE=1`, `CUDA_VISIBLE_DEVICES=""`) and cleanly deleted post-audit (`CR_S174_S2_EXISTS=0`).
+- **Disjoint External Non-Gemini Audits (RO `/dev/shm/cr_s174_s2`, Vendor-Blind Prompts):**
+  1. `vibe` (`3.1.4`, `--workdir /dev/shm/cr_s174_s2 --model mistral-large-4-0 --thinking low --enabled-tools read_file --auto-approve --trust --max-turns 15 --time-limit 420 --output text`): **`VIBE_RC=0`** -> **`VERDICT: PASS | HIGH: 0 | MED: 0 | LOW: 3`**
+  2. `muse` (`muse exec --model muse-wonder-full-1.0 --workspace /dev/shm/cr_s174_s2 --disable-write --disable-shell --disable-web-tools --disable-reminders --disable-request-user-input --no-foreign-personal-context --no-session-log --approval-mode never --disable-approval --reasoning-effort medium`, fallback triggered after initial `claude` `timeout 300` expired `CLAUDE_RC=124` with `0` buffered stdout bytes): **`MUSE_RC=0`** -> **`VERDICT: NEEDS-FIX | HIGH: 3 | MED: 10 | LOW: 6`**
+  3. `claude` (`2.1.332`, retry `--max-turns 12 --strict-mcp-config --tools "Read,Grep,Glob" --allowedTools "Read,Grep,Glob" --disallowedTools "Edit,Write,NotebookEdit,Bash" --permission-mode dontAsk --add-dir /dev/shm/cr_s174_s2 --effort medium --no-session-persistence --output-format stream-json --verbose`, `timeout 480`): emitted full `result` (`subtype=success`, `num_turns=14`, `is_error=False`, `94` lines; shell wrapper hit `CLAUDE_RC=124` during post-result shutdown at `480s`) -> **`VERDICT: NEEDS-FIX | HIGH: 3 | MED: 5 | LOW: 11`**
+- **Consolidated External + Live-Verified Verdict:** **`FAIL`** (**`HIGH: 4 · MED: 8 · LOW: 7`**). Core Stage-2 artifacts (`14/14` portfolio pairs, Karatsuba `N*=280` universal proof, `⧅`/`⧄`/`⫩` exact arithmetic, R1–R7 `O_NOFOLLOW` / `type(x) is int` / strict JSON / offline `LIVE_*` forgery rejection, RO `3x -I` bit-identity, `Lean 4.36.0` `0`-warning compilation, `aletheia audit-check PASS`, and `211/211` `aletheia mutate`) pass deterministically; however, live reproduction confirmed **4 `HIGH`** defects (three off-portfolio `detect_galactic_shadow` / `compare_horizon_gt` unsoundnesses plus `GalacticShadow.lean` Theorem 4 lacking the claimed `u = 1/N` duality) and **8 `MED`** defects (`dbg_trace` static Lean bypass, Lean theorem statement-to-report drift, unpinned Lean theorem signatures, dead `asymp_rank`/`tower_cutoff`, unbounded rational exponent DoS, partial live `aletheia.calculus` parity, `float()`/`** -1` AST gaps, and 1st-order LDS masking witness).
+
+---
+
+## 1. Consolidated Blocking Findings (`HIGH: 4 · MED: 8`)
+
+### `HIGH` Severity (`4`)
+
+1. **`[HIGH-1]` Live-Confirmed `compare_horizon_gt` `tower_height` Blindness, `REPORT.md:87-88` Rendering Drift, & Silent `False` on Overlapping/Tie `pow2_bound` Horizons (`galactic_shadow_verifier.py:1047-1078, 1129-1156, 1338`; `REPORT.md:87-88`):**
+   - **(a) `tower_height` Ignored & Report Height Drift:** `compare_horizon_gt` never inspects `tower_height`, comparing only `log2_lower_q`/`log2_upper_q`. Meanwhile `universe_pow2` (`log2_exp="266", tower_height=2`, intended as $2^{266}$ atoms) is printed in `REPORT.md:87-88` as `2^(2^266)` (height-3 tetration semantics). **Live repro:** `detect_galactic_shadow` on `tower_cutoff(valid_from_log2_exp="10", tower_height=3)` vs `pow2_bound(log2_exp="266", tower_height=2)` returns **`TERRESTRIAL_CROSSOVER`** (`compare_horizon_gt(2^(2^10), 2^266) == False` and `compare_horizon_gt(2^266, 2^(2^10)) == True`, despite $2^{2^{10}} = 2^{1024} \gg 2^{266}$). Furthermore, under `REPORT.md:87`'s literal `2^(2^266)` reading, Pair 1 (`williams`, $N^* \approx 2^{1000}$) would be terrestrial rather than `GALACTIC_SHADOW`.
+   - **(b) Overlapping `pow2_bound` Estimates & Exact Boundary Ties Silently Return `False`:** Whenever `lhs["log2_lower_q"] <= rhs["log2_upper_q"]`, `compare_horizon_gt` defaults to `False` (`TERRESTRIAL_CROSSOVER`) even when the true integer `N*` exceeds `N_phys`. **Live repro 1 (interval overlap):** `detect_galactic_shadow({"kind":"power","coeff":"3","exponent":"1"}, {"kind":"power","coeff":"1","exponent":"2557/2556"}, {"kind":"pow2_bound","log2_exp":"4000","tower_height":1})` computes `log2` enclosure `[15975/4, 8307/2]` (`[3993.75, 4153.5]`) vs `4000/1` and returns **`TERRESTRIAL_CROSSOVER`**, whereas true $N^* = \lfloor 3^{2556}\rfloor + 1 \approx 2^{4051.2} > 2^{4000}$ (`GALACTIC_SHADOW`). **Live repro 2 (exact-tie):** `coeff="2"` vs `"1", exponent="5001/5000"` ($N^* = 2^{5000}+1$, stored `log2_lower_q="5000/1"`) vs `pow2_bound("5000", tower_height=1)` returns **`TERRESTRIAL_CROSSOVER`** instead of `GALACTIC_SHADOW`.
+   - **Fix:** Normalize/compare `tower_height` canonically, clarify `2^266` vs `tower_height` in `REPORT.md` and `validate_horizon_bound`, break power ties/overlaps via exact integer/power comparison (`c_a * N_phys^{exp_a} >= c_b * N_phys^{exp_b}`), and mark $2^{k}+1$ strictly `> 2^k`.
+
+2. **`[HIGH-2]` Live-Confirmed `_solve_polylog_dyadic_crossover` Early-Dip False Negatives & Silent Cap Truncation (`galactic_shadow_verifier.py:1192-1211`):**
+   - `_solve_polylog_dyadic_crossover` stops doubling at the first `m_hi` where `_eval_polylog_dyadic_lt(a, b, m_hi)` is `True` and scans only `range(1, m_hi + 1)` — contradicting the comment on `:1202` (`# Also step above m_hi while derivative/exponent gap could still cross`). Any spec with an early transient `m=1` win that later re-crosses is misclassified; additionally, exceeding `4096` at `:1201` returns `pow2_bound(log2_exp=8192)` as a purported exact `N*` instead of failing closed.
+   - **Live repro 1 (dips back):** `a={"kind":"polylog_dyadic","coeff":"3","n_exponent":"1","log_exponent":"3","log_offset":0}`, `b={"kind":"polylog_dyadic","coeff":"2","n_exponent":"2","log_exponent":"0","log_offset":0}`, `n_phys_max=1024` (`m=10`) returns **`N*=2, status="TERRESTRIAL_CROSSOVER"`** even though `_eval_polylog_dyadic_lt(a, b, 10) == False` ($3 \cdot 1024 \cdot 1000 = 3{,}072{,}000 \ge 2{,}097{,}152$) and true global $N^* = 2^{11} = 2048$ (`GALACTIC_SHADOW`).
+   - **Live repro 2 (same `n_exponent` dip):** `a={"kind":"polylog_dyadic","coeff":"1000","n_exponent":"1","log_exponent":"1","log_offset":0}`, `b={"kind":"polylog_dyadic","coeff":"1","n_exponent":"1","log_exponent":"2","log_offset":100}`, `n_phys_max=2**100` returns **`N*=2, status="TERRESTRIAL_CROSSOVER"`** alongside self-contradictory `dominance_ratio_at_n_phys_q="5/2" > 1` (true $N^* = 2^{788}$).
+   - **Live repro 3 (cap truncation):** `coeff="20000", n_exp="1", log_exp="1"` vs `coeff="1", n_exp="1", log_exp="2"` returns `n_star.log2_lower_q="8192/1"` when true $m^* = 20001$ (or `40001` for `coeff="10000"`).
+   - **Fix:** Bound the global tail turning point analytically via derivative/convexity (`m >= ceil(...)` where $a(m)/b(m)$ is strictly decreasing) before scanning backward for the last failure, and raise a typed error if exceeding `4096` rather than emitting a false exact bound.
+
+3. **`[HIGH-3]` Live-Confirmed `_solve_affine_crossover` Vertex-Start Overestimate on Everywhere-Dominant Quadratics (`galactic_shadow_verifier.py:1233-1250`):**
+   - When `qb > qa` and `sa > sb`, the search begins at `start_n = max(1, floor((sa - sb)/(2*(qb - qa))) + 1)` and never inspects `[1, start_n)` when `A(start_n) < B(start_n)` holds already.
+   - **Live repro:** `detect_galactic_shadow({"kind":"affine_linear","fixed":"0","slope":"20","quad":"0"}, {"kind":"affine_linear","fixed":"1000","slope":"1","quad":"1"}, 5)` returns **`N*=10, status="GALACTIC_SHADOW"`** alongside `dominance_ratio_at_n_phys_q="10/103" < 1`! Since $N^2 - 19N + 1000 > 0$ for all $N \ge 1$, the true crossover is **`N*=1` (`TERRESTRIAL_CROSSOVER`)**.
+   - **Fix:** If `_eval_affine_q(spec_a, start_n) < _eval_affine_q(spec_b, start_n)`, binary-search or walk `[1, start_n]` backward to find the largest $N < \text{start\_n}$ with $A(N) \ge B(N)$ (returning `1` if none exists).
+
+4. **`[HIGH-4]` `GalacticShadow.lean` Theorem 4 (`scale_inversion_cs09_galactic_dual`) Does Not Formalize `u = 1/N` Duality (`GalacticShadow.lean:60-79`; `galactic_shadow_verifier.py:1994-2010`; `REPORT.md:16, 56`):**
+   - `REPORT.md:16, 56` states that Theorem 4 proves "Exact algebraic `u = 1/N` duality between `CS-09` small-scale threshold and `CS-Galactic` horizon." In `GalacticShadow.lean:60-79`, Theorem 4 proves only positive scaling invariance `(c * M < c * Ncrit ↔ M < Ncrit)` (`c > 0`), `omega` transitivity on intervals, and `0 < M * Ncrit ∧ 0 < Nphys * Nstar` — containing zero reciprocals (`1/N`) and zero order-reversal (`u_1 < u_2 ↔ N_2 < N_1`). Its Python counterpart `_verify_cs09_galactic_duality_witness` checks only 4 hardcoded inequalities (`1/4 < 1/3`, `1/10 < 1/8`, `64 < 81`, `100 > 99`).
+   - **Fix:** Formalize cleared-denominator reciprocal duality explicitly in Lean (e.g., modeling rational scales `(num_1, den_1)` with `u_1 < u_2 ↔ a_1 * N_2 < a_2 * N_1` under $u = 1/N$) or align `REPORT.md` precisely to what is proved.
+
+---
+
+### `MED` Severity (`8`)
+
+5. **`[MED-1]` Live-Confirmed `dbg_trace` Interpolation Static Lean Audit Bypass (`galactic_shadow_verifier.py:78-80, 617`):**
+   - `galactic_shadow_verifier.py:79` asserts `dbg_trace` is checked in plain string mode (`HIGH-1`), classifying it as non-`Init`, whereas `dbg_trace` is a core `Init` interpolated-string term parser. **Live repro (`Lean 4.36.0`):** Injecting `private def _evil_dbg : Nat := dbg_trace "{(by sorry : Nat)}"; 1` compiles (`lean_rc = 0`) and **passes `audit_lean_static`** (`12` theorems, `STATIC_PASS`). (Caught in `--live-lean` via `LAKE_BUILD_WARNING` and by `aletheia.lean_audit_hardening` `LEAN4_SORRY`.)
+   - **Fix:** Add `dbg_trace` to plain-plus-interp dual projection (specifically parse `dbg_trace "..."` under `allow_interp=True` alongside `s!`/`f!`/`println!`).
+
+6. **`[MED-2]` `GalacticShadow.lean` Theorems 5, 6 (Part 3), 7 (Schur), & 8 Overclaimed in `REPORT.md`, Plus `C=4` / `1367/1368` / Karatsuba Interval Drift (`GalacticShadow.lean:82-120, 173-176, 206-211`; `galactic_shadow_verifier.py:1959`; `REPORT.md:57-63, 75-79`):**
+   - **Thm 5 (`:82-85`):** Proves only `(a ≤ b ∧ c ≤ d) ↔ (¬(b < a) ∧ ¬(d < c))`.
+   - **Thm 6 Part 3 (`:90`):** Proves generic `p < q → 0 < q^S - p^S` without tying to `Al-Kashi` `u=0` margins (`e_S/2`).
+   - **Thm 7 Schur (`:99`):** Uses hardcoded `4 * 8 - (1*(2-2) + (-1)*(-2+2)) = 32` (`rfl`) and `2*(1+1)*2 = 8*1` (half of `8*2=16`), with no matrix or Moore–Penrose pseudoinverse definition in Lean.
+   - **Thm 8 (`:106-108`):** Bare `Nat.mul_le_mul_right` (unused `_hp`, no $\Pi_\infty$ projection or $N^*$).
+   - **Thm 9 (`:111` vs `REPORT.md:61`):** `REPORT.md:61` claims `C=4 at m*=17 (N*=131072 > 256)` under Lean Thm 9, whereas Lean Thm 9 proves only `C=3` (`m*=10`); `C=4` exists only in Python/JSON.
+   - **Thm 10 & Karatsuba Interval (`:174-175`, `verifier:1959` vs `REPORT.md:75-79`):** Lean checks points `165, 256, 257, 279` + universal `∀ n ≥ 280`; Python verifies `165` on `[1, 256]` and `0` failures on `[280, 8192]` but hardcodes `"re_crossing_interval": [257, 279]` without asserting all `23` integers fail. *(Independent check verified all `23/23` integers in `[257, 279]` do fail `T_K(n) < 2n^2`, and `[160..164]` is the end of failures `≤ 256`.)*
+   - **Thm 11 (`:207` vs `REPORT.md:63`):** `REPORT.md:63` prints `Strassen (1367/1368)` instead of Lean's `1366/1367` (`1366^24 < 4^125 < 1367^24`) and omits `AKS 79` (`IsCrossoverHorizon (fun m => 78 * m < m * m) 79`) while restricting `AG(4,q) < PG(5,q)` to `q in [2, 27]` (`GalacticShadow.lean:211` proves `∀ q ≥ 2`).
+
+7. **`[MED-3]` `verify_lean_bundle` Checks Theorem Names & Axiom Partition Only, Not Statements or Expected Lean Hash (`galactic_shadow_verifier.py:905-929, 997-1003`):**
+   - Static and live checks verify theorem names (`EXPECTED_THEOREMS`) and axiom buckets (`4/1/7`), never checking theorem types (`#check`) or pinning an expected `GalacticShadow.lean` SHA-256 (`--write` would re-sign trivial `True := trivial` replacements).
+
+8. **`[MED-4]` `tower_cutoff` Unconditional Dominance & Unused `asymp_rank` (`galactic_shadow_verifier.py:1102, 1274-1280`):**
+   - Live-confirmed: `asymp_rank` is parsed and ignored; any `tower_cutoff` on `cost_asymp` unconditionally dominates even another `tower_cutoff` on `cost_practical` (ignoring `cost_practical` completely).
+
+9. **`[MED-5]` Unbounded Rational Denominators / Exponents Enabling CPU/RAM Hang (`galactic_shadow_verifier.py:154-174, 1158-1161, 1181-1189`):**
+   - Unlike JSON integers (`MAX_INT_DIGITS = 1024`), `require_fraction` enforces no digit bound below Python's 4300-digit `str->int` limit (`"1/" + "9"*5000` raises `BAD_FRACTION_STRING` cleanly, but `"999999/1000000"` bypasses the `est_exp_ub > 4096` guard at `:1149` and triggers `r_n ** 1000000` / `mid ** 999999` at `:1159-1161`, and `_eval_polylog_dyadic_lt` runs `1 << (m * p_n)`).
+
+10. **`[MED-6]` `verify_aletheia_calculus_parity` Live Check Compares 3 Scalars Only, Omitting `kernel_basis` & `coupling_map` (`galactic_shadow_verifier.py:1689-1695`; `test_galactic_shadow_r5.py:128-133`; `REPORT.md:106`):**
+    - Live check inspects `dim_dark`, `r_cross`, and `schur[0][0]` (the test fake omits `kernel_basis` and `coupling_map` and passes), whereas `REPORT.md:106` claims live parity on `kernel [-1/1, 1/1]`. *(Independent direct execution against live `aletheia.calculus` confirmed `kernel_basis = ((Fraction(-1, 1), Fraction(1, 1)),)` and `coupling_map = ((Fraction(-2, 1),),)` match.)*
+
+11. **`[MED-7]` `verify_pure_q_ast` Misses `float(...)` Builtin Calls & Negative Powers `2 ** -1` (`galactic_shadow_verifier.py:73-76, 201-221`):**
+    - Live-confirmed: `verify_pure_q_ast("x = float(1)\n", ...)` and `verify_pure_q_ast("x = 2 ** -1\n", ...)` both pass (`_FORBIDDEN_AST_NAMES` lacks `"float"`). Shipped sources contain neither.
+
+12. **`[MED-8]` LDS `masking_survivors_without_boundary` Counts 1st-Order Uncovered Guards, Not 2nd-Order Pairwise Masking (`galactic_shadow_verifier.py:1738-1752, 1905-1915`; `REPORT.md:109`):**
+    - `masking_survivors_without_boundary = 4` evaluates single (`M_1`) `cmp_flip` mutants on 2 vectors `((99, 100), (101, 100))` that never hit the first 3 guards — not pairwise fault masking described at `:1905-1906` and `REPORT.md:109`. (Lean Thm 12 itself gives a valid boundary-masking witness.)
+
+---
+
+## 2. Non-Blocking Observations (`LOW: 7`)
+
+- **`[LOW-1]` `REPORT.md:43` Live Payload SHA Context & `STATIC_ONLY` Nulls (`REPORT.md:3, 43`; `s174_stage2_certificate.json:439-449`):** `REPORT.md:43` cites `828f8860...` as `--live-lean`; live execution shows `828f8860...` is `--live-lean --aletheia-root`, while `--live-lean` alone yields `0b53d609...`. Certificate uses `"queue_id": "EXP-Q60"` (`REPORT.md:3`: `EXP-Q60a`+`EXP-Q60b`) and `null` axiom splits under `STATIC_ONLY`.
+- **`[LOW-2]` `require_fraction` Accepts Non-ASCII Unicode Digits (`galactic_shadow_verifier.py:161-167`):** `Fraction("١٢/٣")` parses to `Fraction(4, 1)`.
+- **`[LOW-3]` Unused `--json` Flag & Ignored `lean --version` Stderr (`galactic_shadow_verifier.py:956, 2264`):** `--json` is parsed with no effect (output is always JSON); `v_err_b` is decoded and dropped (build and axiom commands strictly require empty stderr).
+- **`[LOW-4]` Static `.exists()` Symlink Check & Unpinned Extra `.lean` Files (`galactic_shadow_verifier.py:825, 903-904`):** `lakefile.lean.exists()` / `.lake.exists()` skip broken symlinks, and static checks do not forbid extra `.lean` files or pin `roots`/`globs` to `["GalacticShadow"]` (mitigated in `--live-lean` by copying only the 4 pinned files).
+- **`[LOW-5]` `HIGH-1` Regression Fixtures Conflated with `macro_rules`/`debug.skipKernelTC` (`test_galactic_shadow_r5.py:276-294`):** Fixtures contain explicit forbidden tokens without asserting lexer failure purely via `throwError`/`m!` hiding `sorry`; `_INIT_INTERP_BANGS = {"s!", "f!", "println!"}` itself is genuinely fixed.
+- **`[LOW-6]` `_eval_ast_expr` Fallback to `!=` & Hardcoded `alkashi_u0_passes_all_s` (`galactic_shadow_verifier.py:1830-1831, 2086`):** Unknown `ast.cmpop` silently runs `!=` instead of raising; `alkashi_u0_passes_all_s` is hardcoded `True` in Python (Lean Thm 6 proves `0 < q^S - p^S`).
+- **`[LOW-7]` S161 Cross-Dimension Ratio Presentation (`galactic_shadow_verifier.py:2031-2034`; `REPORT.md:107`):** Frames `14920471/391121` directly after same-`q` `AG(4,q) < PG(5,q)` without noting numerator `q=27` (`PG(5,27)`) vs denominator `q=25` (`AG(4,25)`).
+
+---
+
+## 3. Independently Verified Deterministic, Live Lean 4.36.0, & Adversarial Matrix
+
+| Check | Scope | Result & Evidence |
+|---|---|---|
+| Artifact SHA-256 (`8/8`) & Residue | RO `/dev/shm/cr_s174_s2` vs `track-s174-galactic-shadow-stage2/` | **`PASS`** — `8/8` SHAs & `payload_sha256` (`cdc5d0c3...`) match disk/JSON/`REPORT.md`; Stage-1 prereg `8145a7c7...` exact; `0` `.lake/`, `0` `__pycache__/`, `0` symlinks, `198,323` B total. |
+| `3x -I` Parity (`-I -B`, `-I -O -B`, `-I -B -W error`) | RO `/dev/shm/cr_s174_s2` (`chmod -R a-w`) | **`PASS`** — `galactic_shadow_verifier.py --check` bit-identical (`6e379d051c83cc462c8f7db716c85bcdb4a2b904da787b6467710a0845cbc223` ×3); `test_galactic_shadow_r5.py` `5/5 OK` ×3 (`stdout_bytes = 0` ×3). |
+| RO `--check --live-lean` & `--aletheia-root` | RO `/dev/shm/cr_s174_s2` + `Lean 4.36.0` + `aletheia` | **`PASS`** — `--live-lean` (`-I -B`, `-I -O -B`) bit-identical (`6dbf7287...` ×2, `payload 0b53d609...`, `12/12` theorems `4/1/7` axioms, `0` warnings, `0` `.lake/`); `--live-lean --aletheia-root` `RC=0` (`870e80d9...`, `payload 828f8860...`, `LIVE_ALETHEIA_CALCULUS_PASS`). |
+| Standalone `lean 4.36.0` | RO `/dev/shm/cr_s174_s2/GalacticShadow.lean` | **`PASS`** — `Lean (version 4.36.0, ..., Release)`, `RC=0`, `0` warnings (`Int.add_left_neg` & `Nat.add_sub_cancel'` clean in `v4.36.0`). |
+| Offline Forgery Rejection | Re-signed `LIVE_LEAN_4_36_0_PASS` & `LIVE_ALETHEIA_CALCULUS_PASS` | **`PASS`** — Both rejected offline at **`RC=2`** (`LEAN_LIVE_STATUS_MISMATCH`, `ALETHEIA_LIVE_STATUS_MISMATCH`). |
+| `aletheia audit-check` | `--lean-audit --strict-ancestors --safety-scan --strict-unseeded` | **`PASS`** — RW `track-s174-galactic-shadow-stage2/` (`RC=0`, `8` files, `2/2` R4, `0` Lean/safety/ancestor findings) & RO `/dev/shm/cr_s174_s2` without `--strict-ancestors` (`RC=0`, `8` files, `2/2` R4, `0` findings). |
+| Dual `aletheia mutate` | `galactic_shadow_verifier.py` (`--guards need --max-mutants 0 --workers 8`) | **`PASS`** — **`211/211` (`100.0%`)** killed, `0` survivors, `null_mutant: passed`, `truncated: false`. |
+| Pure-$\mathbb{Q}$ & Live Bypass Cross-Probes | Direct Python / `Lean 4.36.0` / `aletheia.calculus` | **`MIXED`** — `14/14` portfolio (`9/4/1`), Karatsuba `[1..256]` (`165`), `[257..279]` (`23/23` fail), `[280..8192]` (`0` fail), `⧅` live kernel `((-1,1),)`/`((-2,),)` exact; **confirmed `[HIGH-1..4]`, `[MED-1..8]`, `[LOW-1..7]`**. |
+
+**VERDICT: `FAIL` (`HIGH: 4 · MED: 8 · LOW: 7`)** — Resolve `[HIGH-1..4]` (`compare_horizon_gt` `tower_height`/tie/overlap + `REPORT.md:87-88`, polylog early-dip & cap, affine vertex-start, Lean Thm 4 `u=1/N` alignment) and `[MED-1..8]` before final acceptance.

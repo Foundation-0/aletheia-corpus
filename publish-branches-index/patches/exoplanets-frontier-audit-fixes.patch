@@ -1,0 +1,1268 @@
+diff --git a/.github/workflows/converge.yml b/.github/workflows/converge.yml
+index 5c92b58..45bb8e3 100644
+--- a/.github/workflows/converge.yml
++++ b/.github/workflows/converge.yml
+@@ -40,11 +40,13 @@ jobs:
+           uv venv .venv
+           uv pip install --python .venv/bin/python numpy scipy pandas matplotlib astropy astroquery
+           .venv/bin/python -m unittest ledger.py
++          .venv/bin/python -m unittest discover -s tests
+           .venv/bin/python converge.py
+           ls -la results/ results/figures/
+           test -n "$(ls -A results/figures/*.png)"
+ 
+       - name: Commit empirical ledgers, plots, and SHA-256 certificates
++        if: github.ref == 'refs/heads/main'
+         run: |
+           rm -rf _eumemic .venv
+           git config user.name "orda-aska"
+diff --git a/.github/workflows/hz_vet.yml b/.github/workflows/hz_vet.yml
+index 154aa08..5a47512 100644
+--- a/.github/workflows/hz_vet.yml
++++ b/.github/workflows/hz_vet.yml
+@@ -39,6 +39,7 @@ jobs:
+           test -f results/hz_issue5_audit.csv
+ 
+       - name: Commit Issue 5 empirical ledger, plots, and SHA-256 certificates
++        if: github.ref == 'refs/heads/main'
+         run: |
+           rm -rf _eumemic .venv
+           git config user.name "orda-aska"
+diff --git a/METHODS.md b/METHODS.md
+index f8a4d61..c2b6ee3 100644
+--- a/METHODS.md
++++ b/METHODS.md
+@@ -36,3 +36,12 @@ During Phase 1 execution across 39 held-out Sector 106 and 107 blind candidate p
+ ### Technicality 4: Cross-Sector Raw `SAP_FLUX` Baseline Jumps and Silent Figure NaNs
+ - **What stalled**: Concatenating unnormalized raw `SAP_FLUX` across sectors with differing pixel apertures caused spurious `sap_mismatch` flags (`TIC 31281821`), and NaN slices in `np.round(...).astype(int)` aborted figure generation in early runs.
+ - **Convergent resolution (`mdwarf_hunt.py`, `blend_gaia.py`)**: Normalize `SAP_FLUX` per sector with a local running baseline (`norm_sap`), enforce finite-array masks prior to integer orbit casting, and assert non-empty `results/figures/*.png` outputs directly in CI workflows.
++
++## 4. Fail-Closed Vetting Policy & Calibration Trade-Offs
++
++- **Unconditional Alias Exclusion (`vetter.py`)**: Any signal within `0.8%` of the spacecraft/momentum-dump alias periods (`0.5`, `1.0`, `6.85`, `13.7 d`) is unconditionally vetoed (`alias`), regardless of `MES`. Trade-off: a genuine planet orbiting right at `~1.000 d` or `13.7 d` cannot pass the automated vetter and requires dedicated manual follow-up.
++- **Close Unresolved Blends & Missing Neighbor Metadata (`vetter.py`)**: Neighbors within `8"` (sub-pixel for TESS `21"` pixels) cannot produce a measurable centroid offset and are no longer discounted by the `0.18` off-target factor; plausible neighbors within `3"` (or any neighbor entry with missing/`NaN` `sep_arcsec` or `tmag`) are treated fail-closed as unresolved close blends (`Tier N`, blocking `Tier S-Val`).
++- **Missing FFI `SAP_FLUX` / `CROWDSAP` Disclosure (`hz_core.py`, `vetter.py`)**: FFI cutouts carry `sap = NaN` and `crowd = NaN` rather than cloned flux or hardcoded `CROWDSAP`. When `CROWDSAP` or `SAP` corroboration is unavailable, `vet_signal` explicitly records `no_crowdsap` and/or `no_sap` in `notes` and caps the tier below `Tier S-Val` so uncorroborated FFI-only targets are never mistaken for SPOC-corroborated validations.
++- **Broadband-Calibrated Cool-Lane SDE (`cool_io.py`)**: `calibrated_bls_sde` estimates the noise median and MAD strictly from the off-window broadband background (excluding `[p_lo, p_hi]` with matched duration grids) whenever `>= 20` off-window points exist, falling back to top-10%-masked fine-grid wings otherwise, preventing strong transit peaks in the `±1.5%` fine window from inflating their own noise floor.
++- **Conservative TTV Look-Elsewhere Penalty (`ttv_track.py`)**: The sinusoidal TTV model applies a conservative `5 ln(n) + 2 ln(140)` complexity penalty on top of the 140-period super-period grid plus a physical amplitude cap (`<= min(240, max(3*max|rl|, 25))` min). Trade-off: adding `2 ln(140)` on top of `5 ln(n)` double-counts the super-period freedom, driving synthetic null false positives to `0%` while reducing sensitivity to small `~6 min` TTVs (large `>= 10 min` TTV recovery is preserved).
++- **Multi-Epoch Blind Confirmation & Output Manifest Scope (`vetter.py`, `report_v3.py`)**: `blind_check_sector` requires `n_cov >= 2` transits for `CONFIRMED_ON_SCHEDULE` (single-transit sectors cap at `MARGINAL_RECOVERY`) and inflates uncertainties by `pont_beta`. `convergence_certificates.json` is an atomic run record (`utc`, `elapsed_s`) paired with deterministic `code_sha256` (pipeline `.py` files) and `manifest_sha256` (sorted `results/` output artifacts; input catalog hashes are not hashed).
+diff --git a/cool_io.py b/cool_io.py
+index 882d4c2..6d9803c 100644
+--- a/cool_io.py
++++ b/cool_io.py
+@@ -22,10 +22,37 @@ def load_cycles_1_to_8(tid: int, ra: float, dec: float):
+         with cf.ThreadPoolExecutor(max_workers=4) as ex:
+             for r in ex.map(lambda s: ffi_cutout_lc(tid, ra, dec, s), want):
+                 if r:
+-                    raw.append({**r, "sap": r["f"].copy(), "crowd": 0.94, "mode": "FFI"})
++                    raw.append({**r, "sap": np.full(len(r["f"]), np.nan, dtype=float), "crowd": np.nan, "mode": "FFI"})
+     return sorted(raw, key=lambda x: x["sec"]), alls
+ 
+ 
++def calibrated_bls_sde(pw_bg, pw_fn) -> float:
++    """Compute SDE using off-window broadband background (or off-peak fine wings fallback)."""
++    fn = np.asarray(pw_fn, dtype=float)
++    fn = fn[np.isfinite(fn)]
++    if len(fn) == 0:
++        return 0.0
++    peak = float(np.max(fn))
++    if not (np.isfinite(peak) and peak > 0.0):
++        return 0.0
++    bg = np.asarray(pw_bg, dtype=float)
++    bg = bg[np.isfinite(bg)]
++    if len(bg) >= 20:
++        # Use ONLY the off-window broadband background (which excludes [p_lo, p_hi]) so strong
++        # transit peaks and sidelobes in the +-1.5% fine grid cannot inflate their own noise floor.
++        mp_ref = float(np.median(bg))
++        mad_ref = max(1.4826 * float(np.median(np.abs(bg - mp_ref))), 1e-6)
++    else:
++        # Fallback when broadband background is unavailable: mask top-10% peak lobe in fine grid.
++        q_cut = float(np.quantile(fn, 0.90))
++        wings = fn[fn <= q_cut]
++        ref = wings if len(wings) >= 10 else fn
++        mp_ref = float(np.median(ref))
++        mad_ref = max(1.4826 * float(np.median(np.abs(ref - mp_ref))), 1e-6)
++    sde = float((peak - mp_ref) / mad_ref)
++    return sde if np.isfinite(sde) else 0.0
++
++
+ def stack_clean(raw: list[dict], win_s: float, pol_d: float):
+     lcs_s, ts, fs, fes, scs, td, fd, fed, scd, infs = [], [], [], [], [], [], [], [], [], []
+     for l in raw:
+@@ -43,33 +70,54 @@ def stack_clean(raw: list[dict], win_s: float, pol_d: float):
+ 
+ def coherent_planet_bls(t, f, fe, pc: float, rs: float):
+     from astropy.timeseries import BoxLeastSquares
+-    fb = float(t[-1] - t[0]) if len(t) >= 100 else 0.0
++    if not (np.isfinite(pc) and pc > 0 and np.isfinite(rs) and rs > 0):
++        return None
++    t, f, fe = np.asarray(t, float), np.asarray(f, float), np.asarray(fe, float)
++    valid = np.isfinite(t) & np.isfinite(f) & np.isfinite(fe) & (fe > 0)
++    t, f, fe = t[valid], f[valid], fe[valid]
++    if len(t) < 100:
++        return None
++    o = np.argsort(t); t, f, fe = t[o], f[o], fe[o]
++    fb = float(t[-1] - t[0])
+     p_lo, p_hi = 0.985 * pc, min(1.015 * pc, fb / 1.65)
+     if fb < 1.32 * pc or p_hi <= p_lo * 1.001:
+         return None
+     d0 = max(0.020, 0.40 * exp_dur(pc, rs))
+     durs = np.geomspace(d0, min(0.35 * p_lo, max(d0 * 1.25, 1.75 * exp_dur(pc, rs))), 7)
+-    bls = BoxLeastSquares(t, f, dy=fe)
+-    bg_lo, bg_hi = max(0.75, 0.42 * pc), min(34.0, fb / 1.65)
+-    p_bg = 1.0 / np.linspace(1.0 / max(bg_hi, bg_lo * 1.2), 1.0 / bg_lo, 2800)[::-1]
+-    vd = durs[durs < 0.85 * float(np.min(p_bg))]
+-    r_bg = bls.power(p_bg, vd if len(vd) else [0.12 * bg_lo], objective="snr")
+-    pw_bg = np.where(np.asarray(r_bg.depth) > 0, np.asarray(r_bg.power, float), 0.0)
+-    mp_b = float(np.nanmedian(pw_bg)); mad_b = max(1.4826 * float(np.nanmedian(np.abs(pw_bg - mp_b))), 1e-6)
+-    p_fn = 1.0 / np.linspace(1.0 / p_hi, 1.0 / p_lo, 12000)[::-1]
+     vdf = durs[durs < 0.85 * p_lo]
+-    r_fn = bls.power(p_fn, vdf if len(vdf) else [0.12 * p_lo], objective="snr")
+-    pw_f = np.where(np.asarray(r_fn.depth) > 0, np.asarray(r_fn.power, float), 0.0)
++    durs_use = vdf if len(vdf) else np.array([0.12 * p_lo], dtype=float)
++    bls = BoxLeastSquares(t, f, dy=fe)
++    bg_lo = max(0.75, 0.42 * pc, float(np.max(durs_use)) / 0.84)
++    bg_hi = min(34.0, fb / 1.65)
++    pw_bg = np.array([], dtype=float)
++    if bg_hi > bg_lo * 1.05:
++        p_bg = 1.0 / np.linspace(1.0 / bg_hi, 1.0 / bg_lo, 2800)[::-1]
++        p_bg = p_bg[(p_bg < p_lo) | (p_bg > p_hi)]
++        if len(p_bg) >= 20:
++            r_bg = bls.power(p_bg, durs_use, objective="snr")
++            pw_bg = np.where(np.isfinite(r_bg.depth) & (np.asarray(r_bg.depth) > 0) & np.isfinite(r_bg.power), np.asarray(r_bg.power, float), 0.0)
++    p_fn = 1.0 / np.linspace(1.0 / p_hi, 1.0 / p_lo, 12000)[::-1]
++    r_fn = bls.power(p_fn, durs_use, objective="snr")
++    pw_f = np.where(np.isfinite(r_fn.depth) & (np.asarray(r_fn.depth) > 0) & np.isfinite(r_fn.power), np.asarray(r_fn.power, float), 0.0)
++    if len(pw_f) == 0 or not np.any(pw_f > 0):
++        return None
+     bi = int(np.nanargmax(pw_f)); bp, bt0, bdur = float(r_fn.period[bi]), float(r_fn.transit_time[bi]), float(r_fn.duration[bi])
++    if not (np.isfinite(bp) and bp > 0 and np.isfinite(bt0) and np.isfinite(bdur) and bdur > 0):
++        return None
+     st = bls.compute_stats(bp, bdur, bt0)
+     ph = ((t - bt0 + 0.5 * bp) % bp) - 0.5 * bp; it, ot = np.abs(ph) <= 0.5 * bdur, np.abs(ph) > 1.25 * bdur
+     ntr = int(np.sum(np.asarray(st["per_transit_count"]) >= 2)) or int(np.sum(np.asarray(st["per_transit_count"]) >= 1))
+     if np.sum(it) < 4 or np.sum(ot) < 30 or ntr < 2:
+         return None
+     dep = float(np.median(f[ot]) - np.mean(f[it]))
+-    if dep <= 0:
++    if not (np.isfinite(dep) and dep > 0):
+         return None
+     sc = max(1.4826 * float(np.median(np.abs(f[ot] - np.median(f[ot])))), 1e-6)
+     mes = dep / (sc * math.sqrt(1.0 / int(np.sum(it)) + 1.0 / int(np.sum(ot))))
++    beta = max(1.0, float(pont_beta(t[ot], f[ot] - np.median(f[ot]), bdur)))
++    mes_c = mes / beta
++    sde = calibrated_bls_sde(pw_bg, pw_f)
++    if not (np.isfinite(mes) and np.isfinite(mes_c) and np.isfinite(sde)):
++        return None
+     return {"p": bp, "t0": bt0, "dur": bdur, "dep": dep, "sc": sc, "mes": mes,
+-            "mes_c": mes / pont_beta(t[ot], f[ot] - np.median(f[ot]), bdur), "sde": float((np.nanmax(pw_f) - mp_b) / mad_b), "ntr": ntr}
++            "mes_c": mes_c, "sde": sde, "ntr": ntr}
+diff --git a/hz_core.py b/hz_core.py
+index 80c3bf4..b24b375 100644
+--- a/hz_core.py
++++ b/hz_core.py
+@@ -20,7 +20,8 @@ def load_multi(tid: int, ra: float, dec: float):
+         want = [s for s in sorted({alls[i] for i in [0, min(1, n - 1), n // 3, (2 * n) // 3, max(0, n - 2), n - 1]}) if s not in have][:6]
+         with cf.ThreadPoolExecutor(max_workers=3) as ex:
+             for r in ex.map(lambda s: ffi_cutout_lc(tid, ra, dec, s), want):
+-                if r: raw.append({**r, "sap": r["f"].copy(), "crowd": 0.92})
++                if r:
++                    raw.append({**r, "sap": np.full(len(r["f"]), np.nan, dtype=float), "crowd": np.nan})
+     return sorted(raw, key=lambda x: x["sec"]), alls
+ 
+ 
+@@ -30,21 +31,41 @@ def stack_dual(raw: list[dict], win_s: float, pol_d: float):
+         for l in raw:
+             a, b, c, *rest = harmonic_despot(l["t"], l["f"], l["fe"], l["q"], polish_d=pol_d) if dsp_mode else (*detrend_lc(l["t"], l["f"], l["fe"], l["q"], win_s), None)
+             if len(a) >= 60:
+-                im = np.clip(np.searchsorted(l["t"], a), 0, len(l["t"]) - 1)
++                lt = np.asarray(l["t"], dtype=float)
++                lv = np.isfinite(lt)
++                if np.any(lv):
++                    idx_v = np.flatnonzero(lv)
++                    ord_v = idx_v[np.argsort(lt[idx_v])]
++                    im = ord_v[np.clip(np.searchsorted(lt[ord_v], a), 0, len(ord_v) - 1)]
++                else:
++                    im = np.zeros(len(a), dtype=int)
+                 ta.append(a); fa.append(b); fea.append(c); sa.append(np.full(len(a), l["sec"], int))
+-                sapa.append(l["sap"][im]); mxa.append(l["mdx"][im]); mya.append(l["mdy"][im]); crs.append(l["crowd"])
++                sapa.append(np.asarray(l["sap"], dtype=float)[im])
++                mxa.append(np.asarray(l["mdx"], dtype=float)[im])
++                mya.append(np.asarray(l["mdy"], dtype=float)[im])
++                cr = float(l.get("crowd", np.nan))
++                if np.isfinite(cr) and 0.0 < cr <= 1.0:
++                    crs.append(cr)
+                 if rest[0]: infs.append(rest[0])
+         if not ta: return None
+         sc = np.concatenate(sa)
+         return {"t": np.concatenate(ta), "f": np.concatenate(fa), "fe": np.concatenate(fea), "sec": sc,
+                 "sap": norm_sap(np.concatenate(sapa), sc), "mdx": np.concatenate(mxa), "mdy": np.concatenate(mya),
+-                "crowd": float(np.median(crs)) if crs else 0.95, "infs": infs}
++                "crowd": float(np.median(crs)) if crs else float("nan"), "infs": infs}
+     return _cat(False), _cat(True)
+ 
+ 
+ def coherent_seed_bls(t, f, fe, pc: float, rs: float):
+     from astropy.timeseries import BoxLeastSquares
+-    if len(t) < 120 or (t[-1] - t[0]) < 1.35 * pc: return None
++    if not (np.isfinite(pc) and pc > 0 and np.isfinite(rs) and rs > 0):
++        return None
++    t, f, fe = np.asarray(t, float), np.asarray(f, float), np.asarray(fe, float)
++    valid = np.isfinite(t) & np.isfinite(f) & np.isfinite(fe) & (fe > 0)
++    t, f, fe = t[valid], f[valid], fe[valid]
++    if len(t) < 120:
++        return None
++    o = np.argsort(t); t, f, fe = t[o], f[o], fe[o]
++    if (t[-1] - t[0]) < 1.35 * pc: return None
+     p_lo, p_hi = 0.982 * pc, min(1.018 * pc, float(t[-1] - t[0]) / 1.8)
+     if p_hi <= p_lo * 1.002: return None
+     d0 = max(0.018, 0.38 * exp_dur(pc, rs))
+@@ -52,20 +73,28 @@ def coherent_seed_bls(t, f, fe, pc: float, rs: float):
+     bls = BoxLeastSquares(t, f, dy=fe)
+     ps = bls.autoperiod(durs, minimum_period=p_lo, maximum_period=p_hi, frequency_factor=2.5)
+     if len(ps) > 48000: ps = 1.0 / np.linspace(1.0 / p_hi, 1.0 / p_lo, 48000)[::-1]
+-    res = bls.power(ps, durs[durs < 0.85 * p_lo], objective="snr")
+-    pw = np.where(np.asarray(res.depth) > 0, np.asarray(res.power, float), 0.0)
++    vdf = durs[durs < 0.85 * p_lo]
++    res = bls.power(ps, vdf if len(vdf) else [0.12 * p_lo], objective="snr")
++    pw = np.where(np.isfinite(res.depth) & (np.asarray(res.depth) > 0) & np.isfinite(res.power), np.asarray(res.power, float), 0.0)
++    if len(pw) == 0 or not np.any(pw > 0):
++        return None
+     bi = int(np.nanargmax(pw)); mp = float(np.nanmedian(pw))
+     sde = float((np.nanmax(pw) - mp) / max(1.4826 * float(np.nanmedian(np.abs(pw - mp))), 1e-6))
+     bp, bt0, bdur = float(res.period[bi]), float(res.transit_time[bi]), float(res.duration[bi])
++    if not (np.isfinite(bp) and bp > 0 and np.isfinite(bt0) and np.isfinite(bdur) and bdur > 0):
++        return None
+     st = bls.compute_stats(bp, bdur, bt0)
+     ph = ((t - bt0 + 0.5 * bp) % bp) - 0.5 * bp; it, ot = np.abs(ph) <= 0.5 * bdur, np.abs(ph) > 1.2 * bdur
+     ntr = int(np.sum(np.asarray(st["per_transit_count"]) >= 2)) or int(np.sum(np.asarray(st["per_transit_count"]) >= 1))
+     if np.sum(it) < 4 or np.sum(ot) < 30 or ntr < 2: return None
+     dep = float(np.median(f[ot]) - np.mean(f[it]))
+-    if dep <= 0: return None
++    if not (np.isfinite(dep) and dep > 0): return None
+     sc = max(1.4826 * float(np.median(np.abs(f[ot] - np.median(f[ot])))), 1e-6)
+     mes = dep / (sc * math.sqrt(1.0 / int(np.sum(it)) + 1.0 / int(np.sum(ot))))
+-    mc = mes / pont_beta(t[ot], f[ot] - np.median(f[ot]), bdur)
++    beta = max(1.0, float(pont_beta(t[ot], f[ot] - np.median(f[ot]), bdur)))
++    mc = mes / beta
++    if not (np.isfinite(mes) and np.isfinite(mc) and np.isfinite(sde)):
++        return None
+     return {"p": bp, "t0": bt0, "dur": bdur, "dep": dep, "sc": sc, "mes": mes, "mes_c": mc, "sde": sde, "ntr": ntr, "stats": st}
+ 
+ 
+@@ -105,4 +134,5 @@ def audit_target(tid: int, pc: float, lane: str, tr, hits: list[dict], kt: set,
+             "P_fit_d": rep["P_d"] if rep else -1.0, "depth_ppm": rep["depth_ppm"] if rep else 0.0, "Rp_Re": rep["Rp_Re"] if rep else -1.0, "Teq_K": rep["Teq_K"] if rep else -1.0,
+             "wcs_off_as": wr.get("off_target_as", -1.0), "plausible_bebs": wr.get("plausible_nbs", -1), "wcs_verdict": wr.get("verdict", "NONE"),
+             "blind_alt_P_d": repa["P_d"] if repa else -1.0, "blind_alt_MES": repa["MES"] if repa else 0.0, "blind_alt_passed": bool(repa and repa["passed"]),
+-            "survived_hz_planet": bool(rep and rep["passed"]), "vetoes": rep["vetoes"] if rep else "no_multi_sector_dip"}
++            "survived_hz_planet": bool(rep and rep["passed"]), "vetoes": rep["vetoes"] if rep else "no_multi_sector_dip",
++            "notes": rep.get("notes", "NONE") if rep else "NONE"}
+diff --git a/mdwarf_hunt.py b/mdwarf_hunt.py
+index 7b23c97..f221433 100644
+--- a/mdwarf_hunt.py
++++ b/mdwarf_hunt.py
+@@ -15,22 +15,45 @@ from mast_data import gaia_nb, index_mast_sectors, load_catalogs, stack_tic, tpf
+ from vetter import vet_signal
+ 
+ def norm_sap(sap, sec):
+-    out = np.ones_like(sap, dtype=float)
+-    for s in np.unique(sec):
+-        m = (sec == s) & np.isfinite(sap) & (sap > 0)
+-        if np.sum(m) < 30: continue
+-        sm = sap[m] / float(np.median(sap[m])); k = min(int(np.sum(m)) - (1 - int(np.sum(m)) % 2), 301)
++    sap_arr = np.asarray(sap, dtype=float)
++    sec_arr = np.asarray(sec)
++    if sap_arr.shape != sec_arr.shape:
++        raise ValueError(f"norm_sap length mismatch: sap={sap_arr.shape}, sec={sec_arr.shape}")
++    out = np.full(sap_arr.shape, np.nan, dtype=float)
++    for s in np.unique(sec_arr):
++        m = (sec_arr == s) & np.isfinite(sap_arr) & (sap_arr > 0)
++        n_ok = int(np.sum(m))
++        if n_ok < 30:
++            continue
++        med = float(np.median(sap_arr[m]))
++        if not (np.isfinite(med) and med > 0):
++            continue
++        sm = sap_arr[m] / med
++        k = min(n_ok - (1 - n_ok % 2), 301)
+         out[m] = sm / np.maximum(signal.medfilt(sm, kernel_size=max(21, k | 1)), 0.2)
+     return out
+ 
+ def spot_amp(t, f, p, t0, dur):
+-    ph = ((t - t0 + 0.5 * p) % p) - 0.5 * p; ot = np.abs(ph) > 1.3 * dur
+-    if np.sum(ot) < 60: return 0.0
+-    a = 2.0 * np.pi * (t[ot] - t0) / p
+-    X = np.column_stack([np.ones(np.sum(ot)), np.cos(a), np.sin(a), np.cos(2 * a), np.sin(2 * a)])
+-    c, *_ = np.linalg.lstsq(X, f[ot] - np.median(f[ot]), rcond=None); g = np.linspace(0, 2 * np.pi, 120)
++    if not (np.isfinite(p) and p > 0 and np.isfinite(t0) and np.isfinite(dur) and dur >= 0):
++        return math.inf
++    t_arr, f_arr = np.asarray(t, dtype=float), np.asarray(f, dtype=float)
++    if t_arr.shape != f_arr.shape:
++        return math.inf
++    valid = np.isfinite(t_arr) & np.isfinite(f_arr)
++    t_arr, f_arr = t_arr[valid], f_arr[valid]
++    ph = ((t_arr - t0 + 0.5 * p) % p) - 0.5 * p
++    ot = np.abs(ph) > 1.3 * dur
++    if int(np.sum(ot)) < 60:
++        return 0.0
++    a = 2.0 * np.pi * (t_arr[ot] - t0) / p
++    X = np.column_stack([np.ones(int(np.sum(ot))), np.cos(a), np.sin(a), np.cos(2 * a), np.sin(2 * a)])
++    c, *_ = np.linalg.lstsq(X, f_arr[ot] - np.median(f_arr[ot]), rcond=None)
++    if not np.all(np.isfinite(c)):
++        return math.inf
++    g = np.linspace(0, 2 * np.pi, 120)
+     m = c[1] * np.cos(g) + c[2] * np.sin(g) + c[3] * np.cos(2 * g) + c[4] * np.sin(2 * g)
+-    return float(np.max(m) - np.min(m))
++    amp = float(np.max(m) - np.min(m))
++    return amp if np.isfinite(amp) else math.inf
+ 
+ def save_card(out_p, tic, tag, p_d, t0_bt, dur_d, dep_ppm, t, f, sec, tpf=None):
+     out_p.parent.mkdir(parents=True, exist_ok=True)
+diff --git a/report_v3.py b/report_v3.py
+index 4a39b93..d4b12dd 100644
+--- a/report_v3.py
++++ b/report_v3.py
+@@ -11,27 +11,65 @@ def _tbl(rows: list, cols: list) -> list[str]:
+         out.append("| " + s.join(str(r.get(c, "")) for c in cols) + " |")
+     return out
+ 
++def canonical_files_digest(files_sha256: dict[str, str]) -> str:
++    """Deterministic SHA-256 over canonical sorted filename->sha256 mapping."""
++    canon = json.dumps(
++        {str(k): str(v) for k, v in sorted(files_sha256.items())},
++        sort_keys=True,
++        separators=(",", ":"),
++        ensure_ascii=True,
++        allow_nan=False,
++    )
++    return hashlib.sha256(canon.encode("utf-8")).hexdigest()
++
++
+ def save_phase3_outputs(out_dir: Path, fig_d: Path, t0w: float, s_max: int, bench: dict, cat_rows: list, plat: list, ttv_r: list, ep_r: list, sib_r: list, blend_r: list, md_r: list, vpass: list):
++    el_s = round(time.time() - t0w, 1)
++    # Validate all JSON-serialized certificate payload fields BEFORE writing any CSV/MD/JSON to disk
++    # so a NaN/Inf benchmark fails atomically without writing "nan" reports or leaving a stale cert.
++    json.dumps({"elapsed_s": el_s, "s_max": s_max, "benchmark": bench}, sort_keys=True, allow_nan=False)
++    out_dir.mkdir(parents=True, exist_ok=True)
++    fig_d.mkdir(parents=True, exist_ok=True)
+     for nm, rows in [("ttv_ephemeris_audit.csv", ttv_r), ("ttv_transit_epochs.csv", ep_r), ("sibling_residual_search.csv", sib_r), ("blend_localization.csv", blend_r), ("despotted_mdwarf_audit.csv", md_r), ("vetted_new_candidates.csv", vpass)]:
+         pd.DataFrame(rows).to_csv(out_dir / nm, index=False)
+-    el_s = round(time.time() - t0w, 1)
+-    cls_c = pd.DataFrame(cat_rows)["dr4_class"].value_counts().to_dict() if cat_rows else {}
++    cls_raw = pd.DataFrame(cat_rows)["dr4_class"].value_counts().to_dict() if cat_rows else {}
++    cls_c = {str(k): int(v) for k, v in sorted(cls_raw.items())}
+     hz_p = [r for r in plat if r["is_hz_temperate"]]
+     top_p = (hz_p + [x for x in plat if not x["is_hz_temperate"]])[:25]
+     top_m = sorted(md_r, key=lambda x: (bool(x.get("passed")), float(x.get("MES", 0.0))), reverse=True)[:22]
+-    md = [f"# Phase 3 Synthesis: 665-Candidate Gaia DR4 Catalog & Cycle 1-8 Ephemerides ({el_s} s)", "",
++    md = ["# Phase 3 Synthesis: 665-Candidate Gaia DR4 Catalog & Cycle 1-8 Ephemerides", "",
+           f"- Catalog: {len(cat_rows)} indexed ({cls_c}), {len(plat)} Platinum/Gold ({len(hz_p)} temperate HZ 180-325 K).",
+           f"- TOI-540b Benchmark: P={bench['despotted_P_d']} d (MES={bench['despotted_MES']}), Null={bench['null_false_alarms_ge_9p5']}/{bench['null_trials']} | Cool-Dwarfs ({len(md_r)}): {len(vpass)} passed.", "",
+           "## 1. Top Platinum Solo-Verified & Temperate Candidates", ""] + _tbl(top_p, ["tic", "gaia_dr3_id", "upstream_tier", "P_d", "Rp_Re", "Teq_K", "is_hz_temperate", "TSM", "Tmag", "ruwe", "plausible_beb_65as", "dr4_class"]) + [
+           "", "## 2. Full 2018-2026 (Cycles 1-8) Ephemeris & TTV Lock", ""] + _tbl(ttv_r, ["tic", "upstream_tier", "n_sec_avail", "n_sec_used", "n_epochs_fit", "P_orig_d", "P_ref_d", "dP_sec", "rms0_min", "rms_lin_min", "dBIC_lin", "dBIC_ttv", "snr_stale", "snr_refined", "class"]) + [
+           "", "## 3. VizieR Gaia DR3 + WCS Sub-Pixel Blend Audit", ""] + _tbl(blend_r, ["tic", "upstream_tier", "P_d", "gaia_sid", "ruwe", "pm_masyr", "n_sec", "off_target_as", "err_as", "plausible_nbs", "closest_nb_sep_as", "verdict"]) + [
+           "", "## 4. Two-Pass De-Spotted Cool-Dwarf Survey", ""] + _tbl(top_m, ["tic", "lane", "p_rot_d", "raw_ppm", "clean_ppm", "P_d", "MES", "passed", "vetoes"])
+-    (out_dir / "CONVERGENCE_REPORT.md").write_text("\n".join(md) + "\n")
++    (out_dir / "CONVERGENCE_REPORT.md").write_text("\n".join(md) + "\n", encoding="utf-8")
++    artifact_paths = sorted(
++        (
++            fp for fp in list(out_dir.glob("*.csv")) + list(out_dir.glob("*.md")) + list(out_dir.glob("*.json")) + list(fig_d.glob("*.png"))
++            if fp.name != "convergence_certificates.json" and fp.is_file()
++        ),
++        key=lambda fp: fp.relative_to(out_dir).as_posix(),
++    )
++    files_sha256 = {
++        fp.relative_to(out_dir).as_posix(): hashlib.sha256(fp.read_bytes()).hexdigest()
++        for fp in artifact_paths
++    }
++    code_dir = Path(__file__).resolve().parent
++    code_files_sha256 = {
++        fp.name: hashlib.sha256(fp.read_bytes()).hexdigest()
++        for fp in sorted(code_dir.glob("*.py"), key=lambda fp: fp.name)
++        if fp.is_file()
++    }
+     certs = {"utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "elapsed_s": el_s, "s_max": s_max,
+              "catalog_total": len(cat_rows), "platinum_gold_count": len(plat), "temperate_hz_clean_count": len(hz_p),
+              "new_mdwarf_passed": len(vpass), "benchmark": bench,
+-             "files_sha256": {str(fp.relative_to(out_dir)): hashlib.sha256(fp.read_bytes()).hexdigest()
+-                              for fp in sorted(list(out_dir.glob("*.csv")) + list(out_dir.glob("*.md")) + list(out_dir.glob("*.json")) + list(fig_d.glob("*.png")))
+-                              if fp.name != "convergence_certificates.json"}}
+-    (out_dir / "convergence_certificates.json").write_text(json.dumps(certs, indent=2))
+-    print(json.dumps({"cat": len(cat_rows), "plat": len(plat), "hz": len(hz_p), "ttv": len(ttv_r), "blend": len(blend_r), "mdwarf": len(md_r), "new_pass": len(vpass)}, indent=2))
++             "code_sha256": canonical_files_digest(code_files_sha256),
++             "manifest_sha256": canonical_files_digest(files_sha256),
++             "files_sha256": files_sha256}
++    (out_dir / "convergence_certificates.json").write_text(
++        json.dumps(certs, indent=2, sort_keys=True, allow_nan=False) + "\n",
++        encoding="utf-8",
++    )
++    print(json.dumps({"cat": len(cat_rows), "plat": len(plat), "hz": len(hz_p), "ttv": len(ttv_r), "blend": len(blend_r), "mdwarf": len(md_r), "new_pass": len(vpass)}, indent=2, sort_keys=True))
+diff --git a/tests/__init__.py b/tests/__init__.py
+new file mode 100644
+index 0000000..e69de29
+diff --git a/tests/test_scientific_hardening.py b/tests/test_scientific_hardening.py
+new file mode 100644
+index 0000000..d1b706d
+--- /dev/null
++++ b/tests/test_scientific_hardening.py
+@@ -0,0 +1,559 @@
++#!/usr/bin/env python3
++"""Fail-closed scientific & provenance regression tests for Foundation-0/exoplanets-frontier.
++
++Covers all six hardened non-conflicting pipeline modules:
++1. hz_core.py    - FFI SAP/crowd provenance (no flux cloning / hardcoded crowd) & NaN/domain BLS guards.
++2. mdwarf_hunt.py - norm_sap preserves invalid/sparse cadences as NaN; spot_amp NaN/domain guards.
++3. cool_io.py    - FFI SAP/crowd provenance & calibrated coarse-vs-fine SDE + matched duration grids.
++4. ttv_track.py  - 140-trial look-elsewhere BIC penalty, bounded TTV amplitude, & NaN/epoch guards.
++5. report_v3.py  - deterministic CONVERGENCE_REPORT.md & canonical sorted JSON provenance manifest.
++6. vetter.py     - alias veto without MES>=15 amnesty, NaN fail-closed, close-BEB nfpp floor,
++                   multi-epoch blind confirmation, and Pont-beta red-noise blind SNR.
++"""
++
++from __future__ import annotations
++
++import contextlib
++import csv
++import hashlib
++import importlib
++import io
++import json
++import math
++import sys
++import tempfile
++import types
++import unittest
++from pathlib import Path
++from unittest import mock
++
++import numpy as np
++
++REPO_ROOT = Path(__file__).resolve().parent.parent
++if str(REPO_ROOT) not in sys.path:
++    sys.path.insert(0, str(REPO_ROOT))
++
++
++def _ensure_optional_stubs() -> None:
++    """Install lightweight stdlib stubs ONLY for optional plotting/network/table deps absent in minimal envs."""
++    if "matplotlib" not in sys.modules:
++        try:
++            importlib.import_module("matplotlib")
++        except ImportError:
++            mpl = types.ModuleType("matplotlib")
++            mpl.use = lambda *_a, **_k: None
++            plt = types.ModuleType("matplotlib.pyplot")
++            mpl.pyplot = plt
++            sys.modules["matplotlib"] = mpl
++            sys.modules["matplotlib.pyplot"] = plt
++
++    if "pandas" not in sys.modules:
++        try:
++            importlib.import_module("pandas")
++        except ImportError:
++            pd = types.ModuleType("pandas")
++
++            class _MiniSeries:
++                def __init__(self, vals):
++                    self._vals = list(vals)
++
++                def value_counts(self):
++                    counts: dict = {}
++                    for v in self._vals:
++                        counts[v] = counts.get(v, 0) + 1
++                    return _MiniCounts(counts)
++
++            class _MiniCounts:
++                def __init__(self, d):
++                    self._d = dict(d)
++
++                def to_dict(self):
++                    return dict(self._d)
++
++            class _MiniDataFrame:
++                def __init__(self, rows=None):
++                    self._rows = [dict(r) for r in (rows or [])]
++
++                def __getitem__(self, key):
++                    return _MiniSeries([r.get(key) for r in self._rows])
++
++                def to_csv(self, path, index=False):
++                    p = Path(path)
++                    if not self._rows:
++                        p.write_text("\n", encoding="utf-8")
++                        return
++                    cols = list(self._rows[0].keys())
++                    with p.open("w", encoding="utf-8", newline="") as fh:
++                        w = csv.DictWriter(fh, fieldnames=cols)
++                        w.writeheader()
++                        w.writerows(self._rows)
++
++            pd.DataFrame = _MiniDataFrame
++            pd.notna = lambda v: v is not None and not (isinstance(v, float) and math.isnan(v))
++            sys.modules["pandas"] = pd
++
++    if "astropy" not in sys.modules:
++        try:
++            importlib.import_module("astropy")
++        except ImportError:
++            ap = types.ModuleType("astropy")
++            coords = types.ModuleType("astropy.coordinates")
++            coords.SkyCoord = type("SkyCoord", (), {})
++            io_mod = types.ModuleType("astropy.io")
++            fits_mod = types.ModuleType("astropy.io.fits")
++            table_mod = types.ModuleType("astropy.table")
++            table_mod.vstack = lambda xs: xs
++            units_mod = types.ModuleType("astropy.units")
++            units_mod.deg = 1.0
++            units_mod.arcsec = 1.0
++            ts_mod = types.ModuleType("astropy.timeseries")
++            ts_mod.BoxLeastSquares = type("BoxLeastSquares", (), {})
++            sys.modules["astropy"] = ap
++            sys.modules["astropy.coordinates"] = coords
++            sys.modules["astropy.io"] = io_mod
++            sys.modules["astropy.io.fits"] = fits_mod
++            sys.modules["astropy.table"] = table_mod
++            sys.modules["astropy.units"] = units_mod
++            sys.modules["astropy.timeseries"] = ts_mod
++
++    if "astroquery" not in sys.modules:
++        try:
++            importlib.import_module("astroquery")
++        except ImportError:
++            aq = types.ModuleType("astroquery")
++            for sub in (
++                "astroquery.mast",
++                "astroquery.gaia",
++                "astroquery.vizier",
++                "astroquery.ipac",
++                "astroquery.ipac.nexsci",
++                "astroquery.ipac.nexsci.nasa_exoplanet_archive",
++            ):
++                m = types.ModuleType(sub)
++                sys.modules[sub] = m
++            sys.modules["astroquery"] = aq
++            sys.modules["astroquery.mast"].Catalogs = type("Catalogs", (), {"TIMEOUT": 45})
++            sys.modules["astroquery.mast"].Observations = type("Observations", (), {"TIMEOUT": 45})
++            sys.modules["astroquery.mast"].Tesscut = type("Tesscut", (), {})
++            sys.modules["astroquery.gaia"].Gaia = type("Gaia", (), {})
++            sys.modules["astroquery.vizier"].Vizier = type("Vizier", (), {})
++            sys.modules["astroquery.ipac.nexsci.nasa_exoplanet_archive"].NasaExoplanetArchive = type(
++                "NasaExoplanetArchive", (), {}
++            )
++
++
++try:
++    importlib.import_module("astropy.timeseries")
++    _HAS_REAL_ASTROPY = True
++except ImportError:
++    _HAS_REAL_ASTROPY = False
++
++_ensure_optional_stubs()
++
++import cool_io  # noqa: E402
++import hz_core  # noqa: E402
++import mdwarf_hunt  # noqa: E402
++import report_v3  # noqa: E402
++import ttv_track  # noqa: E402
++import vetter  # noqa: E402
++
++
++def _make_synthetic_lc(period=2.45, t0=1500.4, depth=0.0020, dur=0.08, sectors=(12, 106), noise=2e-4, seed=11):
++    rng = np.random.default_rng(seed)
++    ts, fs, fes, secs = [], [], [], []
++    for idx, sec in enumerate(sectors):
++        t_start = 1500.0 + idx * 120.0
++        t = np.arange(t_start, t_start + 26.0, 10.0 / 1440.0)
++        f = 1.0 + rng.normal(0.0, noise, len(t))
++        ph = ((t - t0 + 0.5 * period) % period) - 0.5 * period
++        f[np.abs(ph) <= 0.5 * dur] -= depth
++        ts.append(t)
++        fs.append(f)
++        fes.append(np.full(len(t), noise))
++        secs.append(np.full(len(t), sec, dtype=int))
++    return np.concatenate(ts), np.concatenate(fs), np.concatenate(fes), np.concatenate(secs)
++
++
++class FakeBLSResult:
++    def __init__(self, period, power, depth, transit_time, duration):
++        self.period = np.asarray(period, dtype=float)
++        self.power = np.asarray(power, dtype=float)
++        self.depth = np.asarray(depth, dtype=float)
++        self.transit_time = np.asarray(transit_time, dtype=float)
++        self.duration = np.asarray(duration, dtype=float)
++
++
++class MdwarfHuntHardeningTest(unittest.TestCase):
++    def test_norm_sap_preserves_nan_nonpositive_and_sparse_sectors_as_nan(self):
++        rng = np.random.default_rng(17)
++        sap_s1 = 1000.0 + rng.normal(0.0, 2.0, 120)
++        sap_s1[5] = np.nan
++        sap_s1[12] = 0.0
++        sap_s1[20] = -42.0
++        sap_s1[33] = np.inf
++        # Sparse sector (< 30 cadences) must remain NaN, never fabricated 1.0.
++        sap_s2 = np.full(15, 1000.0)
++        sap = np.concatenate([sap_s1, sap_s2])
++        sec = np.concatenate([np.full(120, 10, dtype=int), np.full(15, 20, dtype=int)])
++
++        out = mdwarf_hunt.norm_sap(sap, sec)
++        self.assertEqual(out.shape, sap.shape)
++        for bad_idx in (5, 12, 20, 33):
++            self.assertTrue(np.isnan(out[bad_idx]), f"index {bad_idx} must remain NaN, got {out[bad_idx]}")
++        self.assertTrue(np.all(np.isnan(out[120:])), "sparse sector must remain NaN, not fabricated 1.0")
++        good_mask = np.ones(120, dtype=bool)
++        good_mask[[5, 12, 20, 33]] = False
++        self.assertTrue(np.all(np.isfinite(out[:120][good_mask])))
++        self.assertAlmostEqual(float(np.median(out[:120][good_mask])), 1.0, delta=0.05)
++
++    def test_norm_sap_rejects_mismatched_lengths(self):
++        with self.assertRaises(ValueError):
++            mdwarf_hunt.norm_sap(np.ones(10), np.ones(9, dtype=int))
++
++    def test_spot_amp_rejects_invalid_period_and_filters_nan_flux(self):
++        t = np.linspace(0.0, 20.0, 500)
++        f = 1.0 + 0.004 * np.sin(2.0 * np.pi * t / 3.5)
++        f[10] = np.nan
++        f[50] = np.inf
++        amp = mdwarf_hunt.spot_amp(t, f, 3.5, 0.0, 0.08)
++        self.assertTrue(np.isfinite(amp))
++        self.assertAlmostEqual(amp, 0.008, delta=5e-4)
++
++        for bad_p, bad_t0, bad_dur in ((0.0, 0.0, 0.05), (-2.0, 0.0, 0.05), (math.nan, 0.0, 0.05), (3.5, math.nan, 0.05), (3.5, 0.0, -0.1)):
++            with self.subTest(p=bad_p, t0=bad_t0, dur=bad_dur):
++                # Batch-safe fail-closed: returns math.inf (rejected by amp > 0.48*dep without aborting batch).
++                self.assertEqual(mdwarf_hunt.spot_amp(t, f, bad_p, bad_t0, bad_dur), math.inf)
++        self.assertEqual(mdwarf_hunt.spot_amp(t, f[:-1], 3.5, 0.0, 0.08), math.inf)
++
++
++class HzCoreAndCoolIoHardeningTest(unittest.TestCase):
++    def test_hz_load_multi_ffi_marks_sap_and_crowd_nan_not_cloned(self):
++        t = np.linspace(1500.0, 1525.0, 200)
++        ffi_rec = {
++            "sec": 12,
++            "t": t,
++            "f": np.full(200, 1000.0),
++            "fe": np.full(200, 0.5),
++            "q": np.zeros(200, dtype=int),
++            "mdx": np.zeros(200),
++            "mdy": np.zeros(200),
++        }
++        with mock.patch.object(hz_core, "fetch_raw_spoc", return_value=[]), \
++             mock.patch.object(hz_core, "discover_all_sectors", return_value=[12]), \
++             mock.patch.object(hz_core, "ffi_cutout_lc", return_value=ffi_rec):
++            raw, _ = hz_core.load_multi(12345, 10.0, -20.0)
++        self.assertEqual(len(raw), 1)
++        self.assertTrue(np.all(np.isnan(raw[0]["sap"])))
++        self.assertTrue(np.isnan(raw[0]["crowd"]))
++
++        std, _ = hz_core.stack_dual(raw, 1.5, 1.2)
++        self.assertIsNotNone(std)
++        self.assertTrue(np.all(np.isnan(std["sap"])))
++        self.assertTrue(np.isnan(std["crowd"]))
++
++    def test_cool_io_load_cycles_ffi_marks_sap_and_crowd_nan(self):
++        t = np.linspace(1500.0, 1525.0, 150)
++        ffi_rec = {
++            "sec": 12,
++            "t": t,
++            "f": np.full(150, 500.0),
++            "fe": np.full(150, 0.5),
++            "q": np.zeros(150, dtype=int),
++            "mdx": np.zeros(150),
++            "mdy": np.zeros(150),
++        }
++        with mock.patch.object(cool_io, "fetch_raw_spoc", return_value=[]), \
++             mock.patch.object(cool_io, "discover_all_sectors", return_value=[12]), \
++             mock.patch.object(cool_io, "ffi_cutout_lc", return_value=ffi_rec):
++            raw, _ = cool_io.load_cycles_1_to_8(12345, 10.0, -20.0)
++        self.assertEqual(len(raw), 1)
++        self.assertTrue(np.all(np.isnan(raw[0]["sap"])))
++        self.assertTrue(np.isnan(raw[0]["crowd"]))
++
++    def test_calibrated_bls_sde_uses_broadband_reference_and_recovers_real_bls_transits(self):
++        # 1. Synthetic unit check: a strong transit peak lobe inside the +-1.5% fine window
++        #    raises pw_fn median/MAD, which MUST NOT suppress SDE when off-window pw_bg is present.
++        pw_bg = np.array([1.0 - 0.5 / 1.4826, 1.0, 1.0 + 0.5 / 1.4826] * 100)
++        pw_fn_strong = np.concatenate([
++            np.array([8.0 - 3.0 / 1.4826, 8.0, 8.0 + 3.0 / 1.4826] * 100),
++            np.array([25.0]),
++        ])
++        sde_bg = cool_io.calibrated_bls_sde(pw_bg, pw_fn_strong)
++        self.assertAlmostEqual(sde_bg, (25.0 - 1.0) / 0.5, delta=0.1)
++
++        # Fallback without broadband background masks top-10% peak lobe instead of letting the peak crush SDE.
++        pw_fn_only = np.concatenate([np.full(90, 1.0) + np.tile([-0.2, 0.0, 0.2], 30), np.linspace(5.0, 20.0, 10)])
++        self.assertGreater(cool_io.calibrated_bls_sde([], pw_fn_only), 15.0)
++
++        # All-NaN or non-positive fine power fails closed to 0.0.
++        self.assertEqual(cool_io.calibrated_bls_sde(pw_bg, np.full(20, np.nan)), 0.0)
++        self.assertEqual(cool_io.calibrated_bls_sde(pw_bg, np.zeros(20)), 0.0)
++
++        # 2. Real astropy BoxLeastSquares null-vs-injection recovery check (runs whenever astropy is installed).
++        if _HAS_REAL_ASTROPY:
++            rng_null = np.random.default_rng(101)
++            t = np.linspace(1500.0, 1554.0, 4000)
++            fe = np.full(len(t), 3e-4)
++            f_null = 1.0 + rng_null.normal(0.0, 3e-4, len(t))
++            res_null = cool_io.coherent_planet_bls(t, f_null, fe, 3.3, 0.55)
++            if res_null is not None:
++                self.assertLess(res_null["sde"], 6.0, f"null noise falsely cleared SDE gate: {res_null['sde']}")
++
++            for depth_ppm in (300.0, 1000.0, 2000.0, 5000.0):
++                with self.subTest(depth_ppm=depth_ppm):
++                    rng = np.random.default_rng(int(depth_ppm) + 7)
++                    f_inj = 1.0 + rng.normal(0.0, 3e-4, len(t))
++                    ph = ((t - 1501.1 + 0.5 * 3.3) % 3.3) - 0.5 * 3.3
++                    f_inj[np.abs(ph) <= 0.04] -= depth_ppm * 1e-6
++                    res_inj = cool_io.coherent_planet_bls(t, f_inj, fe, 3.3, 0.55)
++                    self.assertIsNotNone(res_inj)
++                    self.assertGreater(res_inj["sde"], 8.0, f"depth={depth_ppm} ppm crushed to SDE={res_inj['sde']}")
++                    self.assertAlmostEqual(res_inj["p"], 3.3, delta=0.01)
++
++    def test_coherent_bls_guards_invalid_inputs_and_matches_duration_grids(self):
++        t, f, fe, _ = _make_synthetic_lc(period=4.0, t0=1501.0, depth=0.002, dur=0.08, sectors=(12, 13))
++        self.assertIsNone(hz_core.coherent_seed_bls(t, f, fe, math.nan, 0.5))
++        self.assertIsNone(hz_core.coherent_seed_bls(t, f, fe, -1.0, 0.5))
++        self.assertIsNone(cool_io.coherent_planet_bls(t, f, fe, math.nan, 0.5))
++        self.assertIsNone(cool_io.coherent_planet_bls(t, f, fe, 0.0, 0.5))
++
++        seen_calls = []
++
++        class RecordingBLS:
++            def __init__(self, tt, ff, dy=None):
++                self.tt = tt
++
++            def autoperiod(self, durs, minimum_period, maximum_period, frequency_factor=2.5):
++                return np.linspace(minimum_period, maximum_period, 50)
++
++            def power(self, periods, durations, objective="snr"):
++                p_arr = np.asarray(periods, dtype=float)
++                d_arr = np.asarray(durations, dtype=float)
++                seen_calls.append((p_arr.copy(), d_arr.copy()))
++                # Return zero power to verify clean None fail-closed on zero/all-NaN power.
++                return FakeBLSResult(
++                    p_arr,
++                    np.full(len(p_arr), np.nan),
++                    np.zeros(len(p_arr)),
++                    np.full(len(p_arr), 1501.0),
++                    np.full(len(p_arr), float(d_arr[0])),
++                )
++
++        ts_mod = sys.modules["astropy.timeseries"]
++        with mock.patch.object(ts_mod, "BoxLeastSquares", RecordingBLS):
++            self.assertIsNone(hz_core.coherent_seed_bls(t, f, fe, 4.0, 0.5))
++            seen_calls.clear()
++            self.assertIsNone(cool_io.coherent_planet_bls(t, f, fe, 4.0, 0.5))
++
++        # cool_io must call power twice (broadband bg excluding [p_lo, p_hi] + fine) with IDENTICAL durations.
++        self.assertEqual(len(seen_calls), 2)
++        bg_p, bg_d = seen_calls[0]
++        fn_p, fn_d = seen_calls[1]
++        self.assertTrue(np.array_equal(bg_d, fn_d), "broadband and fine BLS must use identical duration grids")
++        p_lo, p_hi = 0.985 * 4.0, 1.015 * 4.0
++        self.assertFalse(np.any((bg_p >= p_lo) & (bg_p <= p_hi)), "broadband bg must exclude fine signal window")
++
++
++class TtvTrackHardeningTest(unittest.TestCase):
++    def test_fit_ephemeris_applies_look_elsewhere_penalty_and_bounds_collinear_amp(self):
++        # 1. Exact look-elsewhere penalty verification on a clean 12-epoch sinusoid.
++        epochs = np.arange(0, 24, 2, dtype=float)
++        p_sup = 14.0
++        true_amp = 14.0
++        dts = true_amp * np.sin(2.0 * np.pi * epochs / p_sup)
++        rows = [{"epoch": int(e), "dt_min": float(y), "err_min": 2.0, "snr_peak": 6.0} for e, y in zip(epochs, dts)]
++        fit = ttv_track.fit_ephemeris_models(rows, rows, 3.2, 1500.0)
++        self.assertEqual(fit["class"], "DYNAMICAL_TTV_CANDIDATE")
++        self.assertAlmostEqual(fit["ttv_amp_m"], true_amp, delta=1.5)
++
++        # Recompute expected dBIC_ttv with 2*ln(140) look-elsewhere penalty vs unpenalized.
++        n = len(rows)
++        w = np.full(n, 1.0 / 4.0)
++        Xl = np.column_stack([np.ones(n), epochs])
++        cl, *_ = np.linalg.lstsq(Xl * np.sqrt(w)[:, None], dts * np.sqrt(w), rcond=None)
++        bicl = float(np.sum(w * (dts - Xl @ cl) ** 2)) + 2.0 * math.log(n)
++        unpenalized_upper = bicl - 5.0 * math.log(n)
++        penalized_upper = bicl - (5.0 * math.log(n) + 2.0 * math.log(140))
++        self.assertLessEqual(fit["dBIC_ttv"], round(penalized_upper, 1) + 0.2)
++        self.assertLess(fit["dBIC_ttv"], unpenalized_upper - 9.0)
++
++        # 2. Clustered-epoch collinearity attack: 2 pairs of close epochs separated by a huge gap
++        # with tiny 2-min linear residuals must NOT explode ttv_amp_m to hundreds/thousands of minutes.
++        clustered_e = [0, 1, 2, 300, 301, 302]
++        clustered_y = [1.5, -1.5, 0.5, -1.5, 1.5, -0.5]
++        c_rows = [{"epoch": e, "dt_min": y, "err_min": 2.0, "snr_peak": 5.0} for e, y in zip(clustered_e, clustered_y)]
++        c_fit = ttv_track.fit_ephemeris_models(c_rows, c_rows, 2.5, 1500.0)
++        self.assertLessEqual(c_fit["ttv_amp_m"], 25.0)
++        self.assertNotEqual(c_fit["class"], "DYNAMICAL_TTV_CANDIDATE")
++
++    def test_fit_ephemeris_and_extract_reject_nan_and_degenerate_inputs(self):
++        self.assertEqual(ttv_track.extract_transit_times([], -1.0, 1500.0, 0.08), ([], []))
++        self.assertEqual(ttv_track.extract_transit_times([], math.nan, 1500.0, 0.08), ([], []))
++        for bad_p, bad_t0 in ((0.0, 1500.0), (math.nan, 1500.0), (2.5, math.nan)):
++            inv = ttv_track.fit_ephemeris_models([], [], bad_p, bad_t0)
++            self.assertEqual(inv["class"], "INSUFFICIENT_EPOCHS")
++            self.assertEqual(inv["source"], "invalid")
++            self.assertTrue(np.isfinite(inv["P_ref"]) and np.isfinite(inv["T0_ref_BJD"]))
++
++        # NaN rows and identical epochs must return INSUFFICIENT_EPOCHS cleanly without NaN propagation.
++        bad_rows = [
++            {"epoch": 5, "dt_min": 1.0, "err_min": 2.0, "snr_peak": 5.0},
++            {"epoch": 5, "dt_min": 1.5, "err_min": 2.0, "snr_peak": 5.0},
++            {"epoch": 10, "dt_min": math.nan, "err_min": 2.0, "snr_peak": 5.0},
++            {"epoch": 12, "dt_min": 1.0, "err_min": 0.0, "snr_peak": 5.0},
++        ]
++        res = ttv_track.fit_ephemeris_models(bad_rows, [], 2.5, 1500.0)
++        self.assertEqual(res["class"], "INSUFFICIENT_EPOCHS")
++        self.assertTrue(np.isfinite(res["P_ref"]))
++
++
++class ReportV3DeterminismTest(unittest.TestCase):
++    def test_save_phase3_outputs_is_bit_deterministic_and_rejects_nan_json(self):
++        bench = {
++            "despotted_P_d": 1.239126,
++            "despotted_MES": 14.33,
++            "null_false_alarms_ge_9p5": 0,
++            "null_trials": 10,
++        }
++        cat_a = [{"dr4_class": "GOLD_LOW_BLEND"}, {"dr4_class": "PLATINUM_SOLO_VERIFIED"}]
++        cat_b = [{"dr4_class": "PLATINUM_SOLO_VERIFIED"}, {"dr4_class": "GOLD_LOW_BLEND"}]
++        plat = [{
++            "tic": 100, "gaia_dr3_id": 1, "upstream_tier": "S", "P_d": 3.5, "Rp_Re": 2.1,
++            "Teq_K": 310.0, "is_hz_temperate": True, "TSM": 42.0, "Tmag": 11.2, "ruwe": 1.01,
++            "plausible_beb_65as": 0, "dr4_class": "PLATINUM_SOLO_VERIFIED",
++        }]
++        with tempfile.TemporaryDirectory() as d1, tempfile.TemporaryDirectory() as d2:
++            p1, p2 = Path(d1), Path(d2)
++            with contextlib.redirect_stdout(io.StringIO()):
++                report_v3.save_phase3_outputs(p1, p1 / "figures", 1000.0, 108, bench, cat_a, plat, [], [], [], [], [], [])
++                report_v3.save_phase3_outputs(p2, p2 / "figures", 500.0, 108, bench, cat_b, plat, [], [], [], [], [], [])
++
++            md1 = (p1 / "CONVERGENCE_REPORT.md").read_bytes()
++            md2 = (p2 / "CONVERGENCE_REPORT.md").read_bytes()
++            self.assertEqual(md1, md2, "CONVERGENCE_REPORT.md must be bit-identical regardless of elapsed_s or class order")
++            self.assertNotIn(b" s)", md1)
++
++            c1 = json.loads((p1 / "convergence_certificates.json").read_text(encoding="utf-8"))
++            c2 = json.loads((p2 / "convergence_certificates.json").read_text(encoding="utf-8"))
++            self.assertEqual(c1["files_sha256"], c2["files_sha256"])
++            self.assertEqual(c1["manifest_sha256"], c2["manifest_sha256"])
++            self.assertEqual(c1["code_sha256"], c2["code_sha256"])
++            self.assertEqual(c1["manifest_sha256"], report_v3.canonical_files_digest(c1["files_sha256"]))
++            self.assertEqual(
++                c1["files_sha256"]["CONVERGENCE_REPORT.md"],
++                hashlib.sha256(md1).hexdigest(),
++            )
++
++            # NaN in benchmark must fail closed BEFORE writing CSV/MD/JSON (leaving existing files intact).
++            prev_md = (p1 / "CONVERGENCE_REPORT.md").read_bytes()
++            prev_cert = (p1 / "convergence_certificates.json").read_bytes()
++            bad_bench = dict(bench, despotted_MES=float("nan"))
++            with self.assertRaises(ValueError):
++                with contextlib.redirect_stdout(io.StringIO()):
++                    report_v3.save_phase3_outputs(p1, p1 / "figures", 1000.0, 108, bad_bench, cat_a, plat, [], [], [], [], [], [])
++            self.assertEqual((p1 / "CONVERGENCE_REPORT.md").read_bytes(), prev_md)
++            self.assertEqual((p1 / "convergence_certificates.json").read_bytes(), prev_cert)
++
++
++class VetterHardeningTest(unittest.TestCase):
++    def _clean_pk(self, period=2.45, t0=1500.4, dur=0.08, dep=0.0020, mes=22.0, mes_c=20.0, sde=14.0):
++        return {"p": period, "t0": t0, "dur": dur, "dep": dep, "sc": 2e-4, "mes": mes, "mes_c": mes_c, "sde": sde, "ntr": 12}
++
++    def test_alias_veto_fires_even_when_mes_ge_15(self):
++        t, f, fe, sec = _make_synthetic_lc(period=1.001, t0=1500.2, depth=0.0020, dur=0.06, sectors=(12, 106))
++        pk = self._clean_pk(period=1.001, t0=1500.2, dur=0.06, dep=0.0020, mes=28.0, mes_c=25.0, sde=16.0)
++        with mock.patch.object(vetter, "search_bls", return_value=None):
++            rep = vetter.vet_signal(101, pk, t, f, fe, sec, "TEST", meta={"rstar": 0.55, "teff": 4000, "tmag": 11.0, "ruwe": 1.0})
++        self.assertFalse(rep["passed"])
++        self.assertIn("alias", rep["vetoes"])
++
++    def test_vet_signal_fails_closed_on_nan_and_nonpositive_pk(self):
++        t, f, fe, sec = _make_synthetic_lc()
++        with mock.patch.object(vetter, "search_bls", return_value=None):
++            for field, val in (("mes_c", math.nan), ("sde", math.nan), ("dep", math.nan), ("dep", -0.001), ("p", 0.0), ("mes", math.nan)):
++                with self.subTest(field=field, val=val):
++                    pk = self._clean_pk()
++                    pk[field] = val
++                    rep = vetter.vet_signal(102, pk, t, f, fe, sec, "TEST")
++                    self.assertFalse(rep["passed"])
++                    self.assertEqual(rep["tier"], "rejected")
++
++    def test_close_unresolved_beb_not_discounted_to_018_and_blocks_tier_s_val(self):
++        t, f, fe, sec = _make_synthetic_lc(period=2.45, t0=1500.4, depth=0.0012, dur=0.07, sectors=(12, 106), noise=1.5e-4)
++        pk = self._clean_pk(period=2.45, t0=1500.4, dur=0.07, dep=0.0012, mes=22.0, mes_c=18.0, sde=15.0)
++        close_nb = [{"sep_arcsec": 1.5, "tmag": 12.0}]
++        with mock.patch.object(vetter, "search_bls", return_value=None):
++            rep = vetter.vet_signal(
++                103, pk, t, f, fe, sec, "TEST",
++                meta={"rstar": 0.55, "teff": 4000, "tmag": 11.0, "ruwe": 1.0},
++                nbs=close_nb,
++                tpf_off=-1.0,
++            )
++        # Without 0.18 collapse, loc_w = exp(-0.5*(1.5/13)^2) ~ 0.993 -> nfpp ~ 0.00262 (vs buggy 0.00047).
++        self.assertGreater(rep["NFPP"], 0.0020)
++        self.assertNotEqual(rep["tier"], "Tier S-Val")
++        self.assertEqual(rep["tier"], "Tier N")
++
++    def test_nan_neighbor_and_missing_sap_crowdsap_fail_closed(self):
++        t, f, fe, sec = _make_synthetic_lc(period=2.45, t0=1500.4, depth=0.0012, dur=0.07, sectors=(12, 106), noise=1.5e-4)
++        pk = self._clean_pk(period=2.45, t0=1500.4, dur=0.07, dep=0.0012, mes=22.0, mes_c=18.0, sde=15.0)
++        with mock.patch.object(vetter, "search_bls", return_value=None):
++            # 1. Missing CROWDSAP (NaN) and all-NaN SAP must emit no_crowdsap + no_sap notes and cap below Tier S-Val.
++            rep_ffi = vetter.vet_signal(
++                104, pk, t, f, fe, sec, "TEST_FFI",
++                sap=np.full(len(f), np.nan),
++                crowd=math.nan,
++                meta={"rstar": 0.55, "teff": 4000, "tmag": 11.0, "ruwe": 1.0},
++            )
++            self.assertTrue(rep_ffi["passed"])
++            self.assertIn("no_crowdsap", rep_ffi["notes"])
++            self.assertIn("no_sap", rep_ffi["notes"])
++            self.assertEqual(rep_ffi["tier"], "Tier S")
++
++            # 2. Neighbor with NaN separation or NaN tmag must NOT be silently skipped (fail-closed -> Tier N, NFPP > 0.002).
++            for bad_nb in ([{"sep_arcsec": math.nan, "tmag": 12.0}], [{"sep_arcsec": 5.0, "tmag": math.nan}]):
++                with self.subTest(bad_nb=bad_nb):
++                    rep_nb = vetter.vet_signal(
++                        105, pk, t, f, fe, sec, "TEST_NB",
++                        sap=f.copy(),
++                        crowd=0.98,
++                        meta={"rstar": 0.55, "teff": 4000, "tmag": 11.0, "ruwe": 1.0},
++                        nbs=bad_nb,
++                    )
++                    self.assertGreater(rep_nb["NFPP"], 0.0020)
++                    self.assertEqual(rep_nb["tier"], "Tier N")
++                    self.assertIn("unknown_neighbor_meta", rep_nb["notes"])
++
++    def test_blind_check_sector_requires_two_epochs_applies_pont_beta_and_guards_nan(self):
++        # 1. Single-epoch dip (P = 22.98 d in a 25-day sector -> n_cov == 1) must NOT be CONFIRMED_ON_SCHEDULE.
++        t1, f1, _, _ = _make_synthetic_lc(period=22.98, t0=1512.0, depth=0.0020, dur=0.10, sectors=(106,), noise=1.5e-4)
++        b1 = vetter.blind_check_sector(201, "S", 22.98, 1512.0 + vetter.BTJD0, 2000.0, 2.4, 106, t1, f1)
++        self.assertEqual(b1["n_cov"], 1)
++        self.assertNotEqual(b1["verdict"], "CONFIRMED_ON_SCHEDULE")
++        self.assertEqual(b1["verdict"], "MARGINAL_RECOVERY")
++
++        # 2. Multi-epoch dip (P = 2.5 d in 25-day sector -> n_cov >= 2) confirms cleanly.
++        t2, f2, _, _ = _make_synthetic_lc(period=2.5, t0=1501.0, depth=0.0020, dur=0.08, sectors=(106,), noise=1.5e-4)
++        b2 = vetter.blind_check_sector(202, "S", 2.5, 1501.0 + vetter.BTJD0, 2000.0, 1.92, 106, t2, f2)
++        self.assertGreaterEqual(b2["n_cov"], 2)
++        self.assertEqual(b2["verdict"], "CONFIRMED_ON_SCHEDULE")
++
++        # 3. Red-noise correlated light curve must inflate err_ppm via Pont beta and reduce snr.
++        red_wave = 0.0008 * np.sin(2.0 * np.pi * t2 / 1.37)
++        b2_red = vetter.blind_check_sector(202, "S", 2.5, 1501.0 + vetter.BTJD0, 2000.0, 1.92, 106, t2, f2 + red_wave)
++        self.assertGreater(b2_red["err_ppm"], b2["err_ppm"] * 1.5)
++        self.assertLess(b2_red["snr"], b2["snr"])
++
++        # 4. Non-finite parameters and NaN-contaminated flux fail closed without NaN output.
++        f2_nan = f2.copy()
++        f2_nan[::25] = np.nan
++        b2_nan = vetter.blind_check_sector(202, "S", 2.5, 1501.0 + vetter.BTJD0, 2000.0, 1.92, 106, t2, f2_nan)
++        self.assertTrue(np.isfinite(b2_nan["snr"]))
++        self.assertEqual(b2_nan["verdict"], "CONFIRMED_ON_SCHEDULE")
++
++        b_bad = vetter.blind_check_sector(203, "S", math.nan, 1501.0, 2000.0, 1.92, 106, t2, f2)
++        self.assertEqual(b_bad["verdict"], "NO_DATA")
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/ttv_track.py b/ttv_track.py
+index 55e8c4f..6dec686 100644
+--- a/ttv_track.py
++++ b/ttv_track.py
+@@ -5,10 +5,15 @@ import numpy as np
+ from bls_search import BTJD0, search_bls
+ 
+ def extract_transit_times(lcs: list[dict], p0: float, t0_btjd: float, dur_d: float, max_shift_min: float = 240.0):
++    if not (np.isfinite(p0) and p0 > 0 and np.isfinite(t0_btjd) and np.isfinite(dur_d) and dur_d > 0 and np.isfinite(max_shift_min) and max_shift_min > 0):
++        return [], []
+     lim = min(max_shift_min, 0.30 * p0 * 1440.0); grid = np.linspace(-lim, lim, max(61, int(round(lim)) + 1)); sec_r, ind_r = [], []
+     for lc in sorted(lcs, key=lambda x: x["sec"]):
+-        t, f, s = lc["t"], lc["f"], int(lc["sec"])
++        t = np.asarray(lc["t"], dtype=float); f = np.asarray(lc["f"], dtype=float); s = int(lc["sec"])
++        v = np.isfinite(t) & np.isfinite(f)
++        t, f = t[v], f[v]
+         if len(t) < 60: continue
++        o = np.argsort(t); t, f = t[o], f[o]
+         ks = range(math.ceil((float(t[0]) - t0_btjd) / p0) - 1, math.floor((float(t[-1]) - t0_btjd) / p0) + 2)
+         cov = [k for k in ks if np.sum(np.abs(t - (t0_btjd + k * p0)) <= (lim / 1440.0 + 0.5 * dur_d)) >= 2]
+         if not cov: continue
+@@ -45,14 +50,35 @@ def extract_transit_times(lcs: list[dict], p0: float, t0_btjd: float, dur_d: flo
+                               "err_min": round(max(2.0, 0.55 * dur_d * 1440.0 / bs2), 2), "snr_peak": round(bs2, 2), "snr_stale": round(snr0, 2), "depth_ppm": round(bdp, 1)})
+     return sec_r, ind_r
+ 
++def _valid_timing_rows(rows: list[dict]) -> list[dict]:
++    out = []
++    for r in rows:
++        try:
++            vals = (float(r["epoch"]), float(r["dt_min"]), float(r["err_min"]), float(r["snr_peak"]))
++        except (KeyError, TypeError, ValueError):
++            continue
++        if all(np.isfinite(v) for v in vals) and vals[2] > 0.0:
++            out.append(r)
++    return out
++
+ def fit_ephemeris_models(sec_r: list[dict], ind_r: list[dict], p0: float, t0_btjd: float):
+-    use_i = len(ind_r) >= 6 and float(np.median([r["snr_peak"] for r in ind_r])) >= 3.6
+-    rows = [r for r in (ind_r if use_i else sec_r) if r["snr_peak"] >= 2.4]; n = len(rows)
+-    if n < 2:
++    if not (np.isfinite(p0) and p0 > 0 and np.isfinite(t0_btjd)):
++        return {"n_ep": 0, "source": "invalid",
++                "P_ref": round(float(p0), 7) if (np.isfinite(p0) and p0 > 0) else -1.0,
++                "T0_ref_BJD": round(float(t0_btjd) + BTJD0, 6) if np.isfinite(t0_btjd) else -1.0,
++                "dP_sec": 0.0, "rms0_m": 0.0, "rms_lin_m": 0.0,
++                "ttv_amp_m": 0.0, "ttv_sup_orb": 0.0, "dBIC_lin": 0.0,
++                "dBIC_quad": 0.0, "dBIC_ttv": 0.0, "class": "INSUFFICIENT_EPOCHS"}
++    clean_ind = _valid_timing_rows(ind_r)
++    clean_sec = _valid_timing_rows(sec_r)
++    use_i = len(clean_ind) >= 6 and float(np.median([float(r["snr_peak"]) for r in clean_ind])) >= 3.6
++    rows = [r for r in (clean_ind if use_i else clean_sec) if float(r["snr_peak"]) >= 2.4]; n = len(rows)
++    E = np.array([float(r["epoch"]) for r in rows], dtype=float) if n else np.array([], dtype=float)
++    if n < 2 or len(np.unique(E)) < 2:
+         return {"n_ep": n, "source": "low", "P_ref": p0, "T0_ref_BJD": t0_btjd + BTJD0, "dP_sec": 0.0, "rms0_m": 0.0, "rms_lin_m": 0.0,
+                 "ttv_amp_m": 0.0, "ttv_sup_orb": 0.0, "dBIC_lin": 0.0, "dBIC_quad": 0.0, "dBIC_ttv": 0.0, "class": "INSUFFICIENT_EPOCHS"}
+-    E = np.array([float(r["epoch"]) for r in rows]); y = np.array([float(r["dt_min"]) for r in rows])
+-    w = 1.0 / (np.maximum(np.array([float(r["err_min"]) for r in rows]), 1.5) ** 2); bic0 = float(np.sum(w * y ** 2))
++    y = np.array([float(r["dt_min"]) for r in rows], dtype=float)
++    w = 1.0 / (np.maximum(np.array([float(r["err_min"]) for r in rows], dtype=float), 1.5) ** 2); bic0 = float(np.sum(w * y ** 2))
+     Xl = np.column_stack([np.ones(n), E]); cl, *_ = np.linalg.lstsq(Xl * np.sqrt(w)[:, None], y * np.sqrt(w), rcond=None)
+     rl = y - Xl @ cl; chil = float(np.sum(w * rl ** 2)); bicl = chil + 2.0 * math.log(n)
+     p_ref, t0_ref, dbic_q, dbic_t, amp_t, sup_t = p0 + float(cl[1]) / 1440.0, t0_btjd + float(cl[0]) / 1440.0, 0.0, 0.0, 0.0, 0.0
+@@ -60,12 +86,22 @@ def fit_ephemeris_models(sec_r: list[dict], ind_r: list[dict], p0: float, t0_btj
+         Xq = np.column_stack([np.ones(n), E, 0.5 * E ** 2]); cq, *_ = np.linalg.lstsq(Xq * np.sqrt(w)[:, None], y * np.sqrt(w), rcond=None)
+         dbic_q = bicl - (float(np.sum(w * (y - Xq @ cq) ** 2)) + 3.0 * math.log(n))
+     if n >= 6 and len(np.unique(E)) >= 6:
++        n_trials = 140
++        max_amp = min(240.0, max(3.0 * float(np.max(np.abs(rl))), 25.0))
+         bchi = chil
+-        for ps in np.geomspace(3.5, max(16.0, 1.3 * float(np.max(E) - np.min(E))), 140):
++        for ps in np.geomspace(3.5, max(16.0, 1.3 * float(np.max(E) - np.min(E))), n_trials):
+             Xt = np.column_stack([np.ones(n), E, np.cos(2.0 * np.pi * E / ps), np.sin(2.0 * np.pi * E / ps)])
+-            ct, *_ = np.linalg.lstsq(Xt * np.sqrt(w)[:, None], y * np.sqrt(w), rcond=None); ct_chi = float(np.sum(w * (y - Xt @ ct) ** 2))
+-            if ct_chi < bchi: bchi, amp_t, sup_t = ct_chi, float(math.hypot(ct[2], ct[3])), float(ps)
+-        dbic_t = bicl - (bchi + 5.0 * math.log(n))
++            ct, *_ = np.linalg.lstsq(Xt * np.sqrt(w)[:, None], y * np.sqrt(w), rcond=None)
++            if not np.all(np.isfinite(ct)):
++                continue
++            amp_c = float(math.hypot(ct[2], ct[3]))
++            if not (np.isfinite(amp_c) and amp_c <= max_amp):
++                continue
++            ct_chi = float(np.sum(w * (y - Xt @ ct) ** 2))
++            if np.isfinite(ct_chi) and ct_chi < bchi:
++                bchi, amp_t, sup_t = ct_chi, amp_c, float(ps)
++        if amp_t > 0.0:
++            dbic_t = bicl - (bchi + 5.0 * math.log(n) + 2.0 * math.log(n_trials))
+     dbic_l = bic0 - bicl
+     cls = ("DYNAMICAL_TTV_CANDIDATE" if (n >= 6 and dbic_t >= 10.0 and amp_t >= 4.0) else "QUADRATIC_PRECESSION_CANDIDATE" if (n >= 5 and dbic_q >= 10.0) else
+            "LINEAR_DRIFT_RESCUED" if (dbic_l >= 10.0 and float(np.max(np.abs(y))) >= 16.0) else "ON_SCHEDULE_STABLE")
+@@ -74,7 +110,14 @@ def fit_ephemeris_models(sec_r: list[dict], ind_r: list[dict], p0: float, t0_btj
+             "ttv_amp_m": round(amp_t, 2), "ttv_sup_orb": round(sup_t, 1), "dBIC_lin": round(dbic_l, 1), "dBIC_quad": round(dbic_q, 1), "dBIC_ttv": round(dbic_t, 1), "class": cls}
+ 
+ def restack_and_siblings(lcs: list[dict], p0: float, t0_bt: float, p_ref: float, t0_ref_bt: float, dur_d: float, rs: float):
+-    valid = [x for x in lcs if len(x["t"]) >= 60]
++    if not (np.isfinite(p0) and p0 > 0 and np.isfinite(p_ref) and p_ref > 0 and np.isfinite(t0_bt) and np.isfinite(t0_ref_bt) and np.isfinite(dur_d) and dur_d > 0 and np.isfinite(rs) and rs > 0):
++        return {"snr_stale": 0.0, "snr_ref": 0.0, "sib": None, "single_snr": 0.0, "single_btjd": 0.0}
++    valid = []
++    for x in lcs:
++        tx, fx, fex = np.asarray(x["t"], float), np.asarray(x["f"], float), np.asarray(x["fe"], float)
++        m = np.isfinite(tx) & np.isfinite(fx) & np.isfinite(fex) & (fex > 0)
++        if int(np.sum(m)) >= 60:
++            valid.append({"t": tx[m], "f": fx[m], "fe": fex[m]})
+     if not valid: return {"snr_stale": 0.0, "snr_ref": 0.0, "sib": None, "single_snr": 0.0, "single_btjd": 0.0}
+     t = np.concatenate([x["t"] for x in valid]); f = np.concatenate([x["f"] for x in valid]); fe = np.concatenate([x["fe"] for x in valid])
+     o = np.argsort(t); t, f, fe = t[o], f[o], fe[o]
+diff --git a/vetter.py b/vetter.py
+index bfa91bb..ecfb1a9 100644
+--- a/vetter.py
++++ b/vetter.py
+@@ -4,20 +4,47 @@ import math
+ import matplotlib; matplotlib.use("Agg")
+ import matplotlib.pyplot as plt
+ import numpy as np
+-from bls_search import BTJD0, PIX_AS, RSUN_RE, exp_dur, search_bls
++from bls_search import BTJD0, PIX_AS, RSUN_RE, exp_dur, pont_beta, search_bls
+ 
+ def vet_signal(tic, pk, t, f, fe, sec, lane, sap=None, mdx=None, mdy=None, crowd=1.0, meta=None, nbs=None, tpf_off=-1.0):
+     meta = meta or {}; rs = float(meta.get("rstar", 0.65) or 0.65)
+     teff, tmag = float(meta.get("teff", 4200) or 4200), float(meta.get("tmag", 11.5) or 11.5)
++    if not (np.isfinite(rs) and rs > 0): rs = 0.65
++    if not (np.isfinite(teff) and teff > 0): teff = 4200.0
++    if not np.isfinite(tmag): tmag = 11.5
+     ruwe, rve = float(meta.get("ruwe", np.nan)), float(meta.get("rv_err_kms", np.nan))
+-    p, t0, dur, dep, sc = pk["p"], pk["t0"], pk["dur"], pk["dep"], pk["sc"]
+-    cs = float(np.clip(crowd if np.isfinite(crowd) and crowd > 0 else 1.0, 0.15, 1.0))
++    p, t0, dur, dep, sc = float(pk["p"]), float(pk["t0"]), float(pk["dur"]), float(pk["dep"]), float(pk["sc"])
++    mes_v, mes_c, sde_v = float(pk["mes"]), float(pk["mes_c"]), float(pk["sde"])
++    if not (np.isfinite(p) and p > 0 and np.isfinite(t0) and np.isfinite(dur) and dur > 0 and np.isfinite(dep) and dep > 0 and np.isfinite(sc) and sc > 0 and np.isfinite(mes_v)):
++        return {"tic": tic, "lane": lane, "P_d": round(p, 7) if np.isfinite(p) else -1.0, "T0_BJD": round(t0 + BTJD0, 6) if np.isfinite(t0) else -1.0,
++                "depth_ppm": 0.0, "err_ppm": 0.0, "dur_h": 0.0, "Rp_Re": -1.0, "MES": 0.0, "SDE": 0.0, "n_tr": int(pk.get("ntr", 0)),
++                "n_sec": 0, "oe_sig": 0.0, "cent_as": 0.0, "ruwe": round(ruwe, 3) if np.isfinite(ruwe) else -1.0,
++                "Teff": round(teff, 0), "Rstar": round(rs, 3), "Tmag": round(tmag, 2), "Teq_K": -1.0, "TSM": 0.0,
++                "FPP": 0.99, "NFPP": 0.99, "passed": False, "tier": "rejected", "vetoes": "invalid_signal", "notes": "NONE"}
++    t, f, fe, sec = np.asarray(t, float), np.asarray(f, float), np.asarray(fe, float), np.asarray(sec)
++    vf = np.isfinite(t) & np.isfinite(f) & np.isfinite(fe)
++    if sap is not None and len(sap) == len(vf): sap = np.asarray(sap, float)[vf]
++    if mdx is not None and len(mdx) == len(vf): mdx = np.asarray(mdx, float)[vf]
++    if mdy is not None and len(mdy) == len(vf): mdy = np.asarray(mdy, float)[vf]
++    t, f, fe, sec = t[vf], f[vf], fe[vf], sec[vf]
++    if len(t) == 0:
++        return {"tic": tic, "lane": lane, "P_d": round(p, 7), "T0_BJD": round(t0 + BTJD0, 6),
++                "depth_ppm": 0.0, "err_ppm": 0.0, "dur_h": round(dur * 24.0, 2), "Rp_Re": -1.0, "MES": 0.0, "SDE": 0.0,
++                "n_tr": int(pk.get("ntr", 0)), "n_sec": 0, "oe_sig": 0.0, "cent_as": 0.0,
++                "ruwe": round(ruwe, 3) if np.isfinite(ruwe) else -1.0, "Teff": round(teff, 0), "Rstar": round(rs, 3),
++                "Tmag": round(tmag, 2), "Teq_K": -1.0, "TSM": 0.0, "FPP": 0.99, "NFPP": 0.99,
++                "passed": False, "tier": "rejected", "vetoes": "invalid_signal", "notes": "NONE"}
++    notes = []
++    has_crowd = bool(np.isfinite(crowd) and 0.0 < crowd <= 1.0)
++    if not has_crowd:
++        notes.append("no_crowdsap")
++    cs = float(np.clip(crowd if has_crowd else 1.0, 0.15, 1.0))
+     rp = math.sqrt(dep / cs) * rs * RSUN_RE; drt = dur / max(exp_dur(p, rs), 1e-3); vet = []
+-    if pk["mes_c"] < 9.5: vet.append(f"low_mes({pk['mes_c']:.1f})")
+-    if pk["sde"] < 7.5: vet.append(f"low_sde({pk['sde']:.1f})")
+-    if not (0.45 <= rp <= 8.0): vet.append(f"rp({rp:.2f}Re)")
+-    if not (0.20 <= drt <= 2.6): vet.append(f"dur_ratio({drt:.2f})")
+-    if any(abs(p - a) / a < 0.008 for a in (0.5, 1.0, 6.85, 13.7)) and pk["mes_c"] < 15.0: vet.append("alias")
++    if not (np.isfinite(mes_c) and mes_c >= 9.5): vet.append(f"low_mes({mes_c:.1f})")
++    if not (np.isfinite(sde_v) and sde_v >= 7.5): vet.append(f"low_sde({sde_v:.1f})")
++    if not (np.isfinite(rp) and 0.45 <= rp <= 8.0): vet.append(f"rp({rp:.2f}Re)")
++    if not (np.isfinite(drt) and 0.20 <= drt <= 2.6): vet.append(f"dur_ratio({drt:.2f})")
++    if any(abs(p - a) / a < 0.008 for a in (0.5, 1.0, 6.85, 13.7)): vet.append("alias")
+ 
+     ph = ((t - t0 + 0.5 * p) % p) - 0.5 * p; orb = np.round((t - t0) / p).astype(int)
+     it, ot = np.abs(ph) <= 0.5 * dur, np.abs(ph) > 1.25 * dur
+@@ -43,13 +70,17 @@ def vet_signal(tic, pk, t, f, fe, sec, lane, sap=None, mdx=None, mdy=None, crowd
+     usec = np.unique(sec[it])
+     if len(usec) < 2: vet.append("1_sector")
+ 
++    sap_checked = False
+     if sap is not None and len(sap) == len(f):
+         vs = np.isfinite(sap) & (sap > 0)
+         if np.sum(vs & it) >= 5 and np.sum(vs & ot) >= 30:
++            sap_checked = True
+             los = vs & (np.abs(ph) > 1.2 * dur) & (np.abs(ph) <= min(3.5 * dur, 0.45 * p))
+             if np.sum(los) < 15: los = vs & ot
+             ms = float(np.median(sap[los])); ds = (ms - float(np.mean(sap[vs & it]))) / max(ms, 1e-6)
+             if dep > 0 and ds > 0 and not (0.25 <= (ds / cs) / dep <= 2.6): vet.append("sap_mismatch")
++    if not sap_checked:
++        notes.append("no_sap")
+ 
+     ca = csig = 0.0
+     if mdx is not None and mdy is not None and len(mdx) == len(f):
+@@ -70,47 +101,92 @@ def vet_signal(tic, pk, t, f, fe, sec, lane, sap=None, mdx=None, mdy=None, crowd
+     if np.isfinite(ruwe) and ruwe > 1.4: vet.append(f"ruwe({ruwe:.2f})")
+     if np.isfinite(rve) and rve > 5.0: vet.append(f"rv({rve:.1f})")
+ 
+-    cnb, nfpp, effc = 0, 0.0, (tpf_off if tpf_off >= 0 else ca)
++    cnb, close_beb, nfpp, effc = 0, False, 0.0, (tpf_off if tpf_off >= 0 else ca)
+     for nb in (nbs or []):
+-        sp = float(nb.get("sep_arcsec", 99.0)); ff = 10.0 ** (-0.4 * (float(nb.get("tmag", 18.0)) - tmag)); pc = math.exp(-0.5 * (sp / 24.0) ** 2)
++        try:
++            sp = float(nb.get("sep_arcsec", 99.0))
++            nb_tmag = float(nb.get("tmag", 18.0))
++        except (TypeError, ValueError):
++            sp, nb_tmag = float("nan"), float("nan")
++        if not (np.isfinite(sp) and sp >= 0.0 and np.isfinite(nb_tmag)):
++            # Fail-closed: neighbor with missing/NaN separation or magnitude cannot be ruled out;
++            # count as an unresolved close neighbor rather than ignoring it.
++            cnb += 1
++            close_beb = True
++            nfpp += 0.012 * 1.0 * 1.0 * 0.22
++            if "unknown_neighbor_meta" not in notes:
++                notes.append("unknown_neighbor_meta")
++            continue
++        ff = 10.0 ** (-0.4 * (nb_tmag - tmag)); pc = math.exp(-0.5 * (sp / 24.0) ** 2)
+         if 0.5 * (ff * pc) / (1.0 + ff * pc) >= 0.7 * dep:
+-            cnb += 1; nfpp += 0.012 * pc * (math.exp(-0.5 * ((sp - effc) / 13.0) ** 2) if (csig > 2.0 or tpf_off > 8.0) else 0.18) * 0.22
+-    heb = 0.0025 * math.exp(0.5 * min(oes, 3.0) ** 2 - 0.5) * (2.2 if (np.isfinite(ruwe) and ruwe > 1.25) else 1.0) * math.exp(-0.22 * max(0.0, pk["mes_c"] - 9.0))
+-    nfpp = float(np.clip(nfpp, 0.0, 0.99)); fpp = float(np.clip(heb + nfpp, 1e-5, 0.99))
+-    if fpp >= 0.50 or nfpp >= 0.10: vet.append(f"fpp({fpp:.3f})")
++            cnb += 1
++            if sp <= 3.0:
++                close_beb = True
++            if csig > 2.0 or tpf_off > 8.0:
++                loc_w = math.exp(-0.5 * ((sp - effc) / 13.0) ** 2)
++            elif sp <= 8.0:
++                # Close neighbors inside a TESS pixel cannot produce a detectable
++                # centroid shift; do not discount their blend prior to 0.18.
++                loc_w = math.exp(-0.5 * (sp / 13.0) ** 2)
++            else:
++                loc_w = 0.18
++            nfpp += 0.012 * pc * loc_w * 0.22
++    heb = 0.0025 * math.exp(0.5 * min(oes, 3.0) ** 2 - 0.5) * (2.2 if (np.isfinite(ruwe) and ruwe > 1.25) else 1.0) * math.exp(-0.22 * max(0.0, (mes_c if np.isfinite(mes_c) else 0.0) - 9.0))
++    nfpp = float(np.clip(nfpp, 0.0, 0.99)) if np.isfinite(nfpp) else 0.99
++    fpp = float(np.clip(heb + nfpp, 1e-5, 0.99)) if (np.isfinite(heb) and np.isfinite(nfpp)) else 0.99
++    if not (np.isfinite(fpp) and np.isfinite(nfpp)) or fpp >= 0.50 or nfpp >= 0.10: vet.append(f"fpp({fpp:.3f})")
+ 
+     insol = ((rs ** 2) * ((teff / 5772.0) ** 4)) / max(((max(rs ** 0.9, 0.08) * (p / 365.25) ** 2) ** (1.0 / 3.0)) ** 2, 1e-6)
+     teq = 278.5 * (insol ** 0.25) * (0.7 ** 0.25)
+     mp, sf = (max(0.15, rp ** 3.5), 0.190) if rp < 1.5 else (2.69 * (rp ** 0.93), 1.26)
+     tsm = sf * ((rp ** 3) * teq / (mp * rs ** 2)) * (10.0 ** (-0.2 * (tmag - (0.75 if teff < 4200 else 0.45))))
+     ok = len(vet) == 0
+-    tier = "rejected" if not ok else ("Tier N" if (cnb > 0 and nfpp >= 0.001) else ("Tier S-Val" if (fpp < 0.015 and nfpp < 0.001 and pk["mes_c"] >= 10.0) else "Tier S"))
++    corroborated = has_crowd and sap_checked
++    tier = "rejected" if not ok else ("Tier N" if (close_beb or (cnb > 0 and nfpp >= 0.001)) else ("Tier S-Val" if (corroborated and fpp < 0.015 and nfpp < 0.001 and np.isfinite(mes_c) and mes_c >= 10.0) else "Tier S"))
+     return {"tic": tic, "lane": lane, "P_d": round(p, 7), "T0_BJD": round(t0 + BTJD0, 6), "depth_ppm": round(dep * 1e6, 1),
+             "err_ppm": round((sc / math.sqrt(max(int(np.sum(it)), 1))) * 1e6, 1), "dur_h": round(dur * 24.0, 2), "Rp_Re": round(rp, 2),
+-            "MES": round(pk["mes_c"], 2), "SDE": round(pk["sde"], 1), "n_tr": pk["ntr"], "n_sec": int(len(usec)), "oe_sig": round(oes, 2),
++            "MES": round(mes_c, 2) if np.isfinite(mes_c) else 0.0, "SDE": round(sde_v, 1) if np.isfinite(sde_v) else 0.0, "n_tr": pk["ntr"], "n_sec": int(len(usec)), "oe_sig": round(oes, 2),
+             "cent_as": round(effc, 1), "ruwe": round(ruwe, 3) if np.isfinite(ruwe) else -1.0, "Teff": round(teff, 0), "Rstar": round(rs, 3),
+             "Tmag": round(tmag, 2), "Teq_K": round(teq, 0), "TSM": round(float(tsm), 1), "FPP": round(fpp, 5), "NFPP": round(nfpp, 5),
+-            "passed": ok, "tier": tier, "vetoes": ";".join(vet) if vet else "CLEAN"}
++            "passed": ok, "tier": tier, "vetoes": ";".join(vet) if vet else "CLEAN", "notes": ";".join(notes) if notes else "NONE"}
+ 
+ def blind_check_sector(tic, tier, p_d, t0_bjd, pred_ppm, dur_h, sec, t, f, mdx=None, mdy=None):
++    if not (np.isfinite(p_d) and p_d > 0 and np.isfinite(t0_bjd) and np.isfinite(pred_ppm) and pred_ppm > 0 and np.isfinite(dur_h) and dur_h > 0):
++        return {"tic": tic, "tier": tier, "sector": sec, "P_d": round(float(p_d), 6) if np.isfinite(p_d) else -1.0, "pred_ppm": round(float(pred_ppm), 1) if np.isfinite(pred_ppm) else 0.0, "obs_ppm": 0.0, "err_ppm": 0.0, "snr": 0.0, "dt_min": 0.0, "cent_sig": 0.0, "n_cov": 0, "verdict": "NO_DATA"}
++    t_arr, f_arr = np.asarray(t, dtype=float), np.asarray(f, dtype=float)
++    valid = np.isfinite(t_arr) & np.isfinite(f_arr)
++    t_arr, f_arr = t_arr[valid], f_arr[valid]
++    if mdx is not None and mdy is not None and len(mdx) == len(valid) and len(mdy) == len(valid):
++        mdx = np.asarray(mdx, dtype=float)[valid]
++        mdy = np.asarray(mdy, dtype=float)[valid]
++    else:
++        mdx = mdy = None
+     t0 = t0_bjd - BTJD0 if t0_bjd > 2400000 else t0_bjd; dur = max(dur_h / 24.0, 0.025)
+-    if len(t) < 50: return {"tic": tic, "tier": tier, "sector": sec, "P_d": round(p_d, 6), "pred_ppm": round(pred_ppm, 1), "obs_ppm": 0.0, "err_ppm": 0.0, "snr": 0.0, "dt_min": 0.0, "cent_sig": 0.0, "n_cov": 0, "verdict": "NO_DATA"}
+-    preds = [t0 + k * p_d for k in range(math.ceil((float(t[0]) - t0) / p_d), math.floor((float(t[-1]) - t0) / p_d) + 1)]
+-    cov = [tc for tc in preds if np.sum(np.abs(t - tc) <= 0.5 * dur) >= 2]
++    if len(t_arr) < 50: return {"tic": tic, "tier": tier, "sector": sec, "P_d": round(p_d, 6), "pred_ppm": round(pred_ppm, 1), "obs_ppm": 0.0, "err_ppm": 0.0, "snr": 0.0, "dt_min": 0.0, "cent_sig": 0.0, "n_cov": 0, "verdict": "NO_DATA"}
++    o = np.argsort(t_arr); t_arr, f_arr = t_arr[o], f_arr[o]
++    if mdx is not None and mdy is not None:
++        mdx, mdy = mdx[o], mdy[o]
++    preds = [t0 + k * p_d for k in range(math.ceil((float(t_arr[0]) - t0) / p_d), math.floor((float(t_arr[-1]) - t0) / p_d) + 1)]
++    cov = [tc for tc in preds if np.sum(np.abs(t_arr - tc) <= 0.5 * dur) >= 2]
+     if not cov: return {"tic": tic, "tier": tier, "sector": sec, "P_d": round(p_d, 6), "pred_ppm": round(pred_ppm, 1), "obs_ppm": 0.0, "err_ppm": 0.0, "snr": 0.0, "dt_min": 0.0, "cent_sig": 0.0, "n_cov": 0, "verdict": "DATA_GAP"}
+-    ph = ((t - t0 + 0.5 * p_d) % p_d) - 0.5 * p_d; it = np.abs(ph) <= 0.5 * dur
++    ph = ((t_arr - t0 + 0.5 * p_d) % p_d) - 0.5 * p_d; it = np.abs(ph) <= 0.5 * dur
+     loc = (np.abs(ph) > 1.2 * dur) & (np.abs(ph) <= min(4.0 * dur, 0.45 * p_d))
+     if np.sum(loc) < 25: loc = np.abs(ph) > 1.2 * dur
+-    sc = max(1.4826 * float(np.median(np.abs(f[loc] - np.median(f[loc])))), 3e-5) * 1e6
+-    ob = float(np.median(f[loc]) - np.mean(f[it])) * 1e6; er = sc * math.sqrt(1.0 / max(int(np.sum(it)), 1) + 1.0 / max(int(np.sum(loc)), 1))
++    if int(np.sum(it)) < 2 or int(np.sum(loc)) < 10:
++        return {"tic": tic, "tier": tier, "sector": sec, "P_d": round(p_d, 6), "pred_ppm": round(pred_ppm, 1), "obs_ppm": 0.0, "err_ppm": 0.0, "snr": 0.0, "dt_min": 0.0, "cent_sig": 0.0, "n_cov": len(cov), "verdict": "DATA_GAP"}
++    med_loc = float(np.median(f_arr[loc]))
++    sc = max(1.4826 * float(np.median(np.abs(f_arr[loc] - med_loc))), 3e-5) * 1e6
++    beta = max(1.0, float(pont_beta(t_arr[loc], f_arr[loc] - med_loc, dur)))
++    ob = (med_loc - float(np.mean(f_arr[it]))) * 1e6
++    er = sc * beta * math.sqrt(1.0 / int(np.sum(it)) + 1.0 / int(np.sum(loc)))
+     snr = ob / max(er, 1.0); bdt, bsn = 0.0, -99.0
+     for dm in np.linspace(-60.0, 60.0, 61):
+         mt = np.abs(ph - dm / 1440.0) <= 0.5 * dur
+         if np.sum(mt) >= 2:
+-            st = (float(np.median(f[loc]) - np.mean(f[mt])) * 1e6) / (sc / math.sqrt(int(np.sum(mt))))
++            st = ((med_loc - float(np.mean(f_arr[mt]))) * 1e6) / (sc * beta / math.sqrt(int(np.sum(mt))))
+             if st > bsn: bsn, bdt = st, float(dm)
+     csig = 0.0
+-    if mdx is not None and mdy is not None and len(mdx) == len(f):
++    if mdx is not None and mdy is not None and len(mdx) == len(f_arr):
+         vc = np.isfinite(mdx) & np.isfinite(mdy)
+         if np.sum(vc & it) >= 3 and np.sum(vc & loc) >= 20:
+             sx = max(1.4826 * float(np.median(np.abs(mdx[vc & loc] - np.median(mdx[vc & loc])))), 1e-4)
+@@ -118,7 +194,7 @@ def blind_check_sector(tic, tier, p_d, t0_bjd, pred_ppm, dur_h, sec, t, f, mdx=N
+             csig = math.hypot(float(np.mean(mdx[vc & it] - np.median(mdx[vc & loc]))) / (sx / math.sqrt(int(np.sum(vc & it)))),
+                               float(np.mean(mdy[vc & it] - np.median(mdy[vc & loc]))) / (sy / math.sqrt(int(np.sum(vc & it)))))
+     dr, defs = ob / max(pred_ppm, 1.0), (pred_ppm - ob) / max(er, 1.0)
+-    vd = ("CONFIRMED_ON_SCHEDULE" if (snr >= 3.0 and 0.42 <= dr <= 2.15 and csig < 3.2) else
++    vd = ("CONFIRMED_ON_SCHEDULE" if (len(cov) >= 2 and snr >= 3.0 and 0.42 <= dr <= 2.15 and csig < 3.2) else
+           "TIMING_OFFSET_TTV" if (bsn >= 3.5 and abs(bdt) >= 18.0 and csig < 3.2) else
+           "NON_DETECTION_4SIGMA" if (pred_ppm / max(er, 1.0) >= 5.0 and snr < 2.0 and defs >= 4.0 and bsn < 3.0) else
+           "MARGINAL_RECOVERY" if (snr >= 2.0 and 0.38 <= dr <= 2.25) else "LOW_SNR_INCONCLUSIVE")

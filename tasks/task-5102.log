@@ -1,0 +1,56 @@
+MUSE_BIO_W2_SNAP=[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/ap-bio-wave2-muse-KXZH0s
+muse: workspace root: [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/ap-bio-wave2-muse-KXZH0s (cwd default)
+muse: Agent delegation: auto unavailable: workspace is untrusted.
+muse: warning: project MCP servers from .mcp.json, if any, are not loaded because the workspace is untrusted; restart with --trust-workspace to load them
+## Verdict: **PASS x3** — venturi, funi-floors, incentre all pass every audit. Zero defects found.
+
+All `/tmp` scratch scripts (`/tmp/auditx/`) written for this audit were deleted; no files under the snapshot tree were touched (verified clean tree of 12 files, no `__pycache__`/`*.pyc` in any study).
+
+### 1. Hygiene & SHAs — all PASS
+
+| Study | Floats on trust paths | Bare asserts | `/home/` leaks | `__pycache__` |
+|---|---|---|---|---|
+| venturi | 0 (AST consts/calls) | 0 | 0 | 0 |
+| funi-floors | 0 | 0 | 0 | 0 |
+| incentre | 0 | 0 | 0 | 0 |
+
+The 3 float literals per test file (e.g. `1.0, 1.5, 0.5`) were read in context: they are adversarial rejection inputs only (`require_int(bad=1.0)`, `{"x": 1.0}`), never trust-path values. `float` mentions in audit files are only the fail-closed validators (`type is float` checks, `parse_float` hooks).
+
+### 2. Four-mode `-I` parity — all PASS
+
+`--standalone --json` **byte-identical to committed certificate** under all four modes, and `--check` valid, and R5 suite all OK, for all three studies:
+
+- `-I -B`, `-I -O -B`, `-I -B -W error`, `PYTHONHASHSEED=42 -I -B`: `cmp -s` identical (also `-I -O -B -W error` identical as a bonus mode).
+- `--check` rc=0 in all 3 modes: venturi `payload_sha256=4d84ea71…`, funi `payload_sha256=0b9e4a6f…`, incentre `payload_sha256=09be6621…`.
+- R5 tests: venturi **8/8 OK**, funi **3/3 OK**, incentre **4/4 OK** in each of the 3 test modes.
+
+### 3. Zero-shared-code spot math — all PASS (fresh `/tmp` scripts, `Fraction` only)
+
+**Venturi** (independent nodal solver written from scratch, not imported):
+- K^3 moment ratios reproduced: K=1→1, K=2→8, K=4→64, K=8→512; force reductions K=1,2,4,8.
+- Unequal K=4 `(4,4/3,4/3,4/3)`: Jensen excess `je = Σh²−H²/K = 16/3`, pairwise identity `Σ_{i<j}(h_i−h_j)²/K = 16/3`; peak-moment `64→8`, force `4→3`.
+- Choke recurrence `g←g/(1+¼q²)`, q=g: `g₅ = 529177918180/1014556267661`.
+- Tree β₁=0 → q=0, power `0`; ring coboundary `η=Bᵀz` → power `0`; ring non-coboundary → power `1/2`, q=`1/4`×8; 3-loop → power `15/14`, q=`15/28,15/28,15/28,1/7,1/28,1/28,1/28,1/7,−11/28,3/28`, `Bq=0` exactly; 2-edge survival `38/45` (disconnect 7/45, by brute-force enumeration).
+
+**Funi-floors** (independent dense Gaussian solver, not the tridiagonal code):
+- `M(L/4) = 45·81/64 = 3645/64 kN·m`, in `wL²/64` form; `V_key = wL/8 = 405/8 kN`.
+- `e = M/H = (3645/64)/(84321/76) = 285/5552 m ≈ 51.33mm` — `> 11/400 m` (27.5mm shell half-depth, **FAIL**) and `> 11/1200 m` kern, but `=285/5552 < 19/300 m`, the 380mm middle-third kern (`380/6000 = 19/300`, **PASS**).
+- 700 kN Volkersen, α=4, 400mm: uniform 4-pin `[275,75,75,275]` peak **275 > 260 FAIL** (uniform share 175 masks it), graded `[1/6,2/3,1/6]` → `[245,105,105,245]` peak **245 ≤ 260 PASS**, tear `1200·3/5=720 ≥ 700` (6-pin `480 < 700` FAIL). `Σ shares = 1`.
+
+**Incentre** (own vertex/edge enumeration, Bareiss exact Sylvester):
+- RD: `14V` (8 cube `(±1,±1,±1)` + 6 octa `(±2,0,0)`), 24 edges at `|e|²=3`, `χ=14−24+12=2`.
+- Maraldi: edge vectors from `(1,1,1)` to `(2,0,0)`/`(0,2,0)`: dot=−1, `|u|²=|v|²=3`, `cosθ=−1/3`; diagonals `|d_long|²=8, |d_short|²=4`, ratio 2.
+- Farkas slack `2−n·d = 2/3`, `r² = (2/3)²/2 = 2/9`, `D² = 8/9 = 4r²`, `hole/ball = (D−r)/r = 1`, `x_ideal = (2/3)/4 = 1/6`, `S_mar²/S_flat² = 2/3` (from `(3√2/2)²/(3√3/2)²`).
+- Pinned 38-cable web (24 RD + 14 tethers at `2v`): equilibrium residual zero at all 14 interior nodes; all 14 leading principal minors >0 for tension `(1,1,2)` → inertia **(14,0,0)**, and for compression `(−1,−1,−2)` → **(0,14,0)**; unpinned Maxwell trace `72·ω = ±72 ≠ 0`.
+
+### 4. Deep Zone-B red-team — all PASS, every payload rejected (CLI rc=2 + API exception)
+
+Per study, both via `--check` CLI and public-API calls, **every** attack was rejected with the study's own audit error:
+
+- `é`*64 payload_sha → `INVALID_DIGEST_HEX`; 5000-digit int JSON → rejected (venturi `JSON_DECODE_ERROR` via Python int limit, funi/incentre `INT_DIGIT_LIMIT`); in-memory `10**5000−1` → `INT_DIGITS_EXCEEDED`/`INT_TOO_LARGE`, no hang/crash.
+- 100-deep JSON → `JSON_DEPTH_EXCEEDED`/`MAX_DEPTH_EXCEEDED`; 1500-deep Python list → same, never `RecursionError`.
+- `True`/`1==True`/`_IntSubclass` as int, `True`/`0.5`/`"1/2"` as rational, str-subclass keys, lying `list` subclass (`__len__` spoof), `str`/dict as sequence → all `INVALID_*_TYPE`/`INVALID_SEQ*`/`NON_STR_KEY` — strict `type is` checks throughout.
+- `NaN`, `Infinity`, `-Infinity` → `NONFINITE_CONSTANT`/`JSON_CONSTANT_FORBIDDEN`; float JSON `1.0/1.5` → `FLOAT_FORBIDDEN`/`JSON_FLOAT_FORBIDDEN`; duplicate key `{"a":1,"a":2}` → `DUPLICATE_JSON_KEY`/`DUPLICATE_JSON_KEY`; non-dict roots (list, str, int, null) → `CERT_NOT_DICT`.
+- Hollow/tampered and bool→1 forgeries **with freshly recomputed valid SHA-256 over canonical bytes** → all three reject via **full recomputation drift** (`RECOMPUTED_PAYLOAD_DRIFT`), i.e. a self-consistent fingerprint cannot smuggle a changed payload. The non-canonical `json.dumps` variants are already rejected at the canonical-bytes gate.
+
+**No defects.** One non-issue noted for precision: venturi's 5000-digit JSON hits the interpreter's `int` conversion limit before its own digit cap, surfacing as `JSON_DECODE_ERROR` — still fail-closed rc=2 rejection, so behavior is correct.

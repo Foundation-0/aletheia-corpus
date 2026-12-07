@@ -1,0 +1,1882 @@
+When Fewer Layers Break More Chains: Layer Pruning Harms Test-Time Scaling in LLMs
+
+Skip to main content
+
+  
+    
+      Report GitHub Issue
+      ×
+    
+
+    
+      Title:
+      
+
+      Content selection saved. Describe the issue below:
+
+      Description:
+      
+    
+
+    
+      Submit without GitHub
+      Submit in GitHub
+    
+  
+
+  
+  
+    
+  
+  
+    
+      
+    
+  
+    Why HTML?
+    
+      Report Issue
+        
+      Back to Abstract
+    
+    
+      Download PDF
+        
+      Contents
+    
+    
+      Reading mode
+    
+    
+      Colour theme
+    
+
+Abstract
+
+1 Introduction
+
+2 Related Work
+
+3 Unveiling the Fragility of Test-Time Scaling under Layer Pruning
+
+4 Recovering Test-Time Scaling: Is SFT Sufficient?
+
+5 Analysis
+
+5.1 Repetitive Reasoning Loops after Layer Pruning
+
+5.2 Ablating Sampling Parameters: Temperature, Repetition and Frequency Penalties
+
+5.3 Assessing Self-Reflection Heuristics
+
+5.4 Brute-Force Exploration of Layer Ablation
+
+6 Conclusion
+
+References
+
+A Details about ShortGPT, Reverse-order, LaCo, and Their Implementations
+
+B Impact of Calibration Data
+
+C Additional Results for Sequential Scaling of s1.1-7B and Its Pruned Varients in Section 
+
+D Learning Rate Search in LoRA Fine-tuning
+
+E Additional Results for Sequential Scaling of the Fine-tuned Models in Section 
+
+F Results for Diverse Temperature, Repetition Penalty and Frequency Penalty
+
+G Brute-force Layer Ablation for Sequential Test-time Scaling
+
+H SFT Datasets
+
+I Additional Qualitative Examples of Repetitive Reasoning
+
+  
+    License: arXiv.org perpetual non-exclusive license
+  
+  
+arXiv:2510.22228v2 [cs.LG] 20 Jul 2026
+
+When Fewer Layers Break More Chains: Layer Pruning Harms Test-Time Scaling in LLMs
+
+Keyu Wang
+††thanks: Equal contribution.
+Affiliation:  Max Planck Institute for Intelligent Systems
+
+Affiliation: ELLIS Institute Tübingen
+
+Affiliation:  Tübingen AI Center
+
+Email: keyu.wang@tuebingen.mpg.de
+
+  
+Tian Lyu11footnotemark: 
+          1
+          
+          
+          
+          
+          
+          
+          
+        
+
+Affiliation: King Abdullah University of Science and Technology
+
+Email: sliu@tue.ellis.eu
+
+  
+Guinan Su
+
+Affiliation:  Max Planck Institute for Intelligent Systems
+
+Affiliation: ELLIS Institute Tübingen
+
+Affiliation:  Tübingen AI Center
+
+  
+Lu Yin
+
+Affiliation:  University of Surrey
+
+  
+Marco Canini
+
+Affiliation: King Abdullah University of Science and Technology
+
+  
+Jonas Geiping
+
+Affiliation:  Max Planck Institute for Intelligent Systems
+
+Affiliation: ELLIS Institute Tübingen
+
+Affiliation:  Tübingen AI Center
+
+  
+Shiwei Liu
+
+Affiliation:  Max Planck Institute for Intelligent Systems
+
+Affiliation: ELLIS Institute Tübingen
+
+Affiliation:  Tübingen AI Center
+
+Abstract
+    
+Layer pruning has emerged as a widely adopted technique for improving the efficiency of large language models (LLMs). Although multiple recent works report little-to-no accuracy loss on general knowledge tasks, their effect on long-chain reasoning, a more brittle yet crucial capability, remains largely unexplored. Overlooking this can yield deceptively “lossless pruning” that causes catastrophic failures on real-world reasoning workloads. In this work, we study the impact of layer pruning on long-chain reasoning through the lens of test-time scaling, a key mechanism in modern LLMs that enables strong reasoning capacity by allocating more computation at inference time. With extensive experiments, we demonstrate that pruning even one or two layers can severely impair test-time scaling, with performance collapsing drastically on long reasoning benchmarks even when performance on knowledge-intensive tasks remains stable. Furthermore, we find that supervised fine-tuning remedies fail to recover test-time scaling once it has deteriorated. Through in-depth analyses, we identify the mechanisms underlying this fragility of test-time scaling and highlight the fundamental risks of applying layer pruning to reasoning-intensive LLMs. Our findings challenge the prevailing “lossless pruning” narrative, call for more sensitive evaluation protocols and cautious deployment in practice. We open-source the codebase in https://github.com/keyu-wang-2002/Layer-Pruning-Harms-Inference-Scaling.
+
+  
+
+1 Introduction
+
+Recent studies have revealed that large language models exhibit considerable redundancy across their depth, with a substantial fraction of layers contributing minimally to overall functionality (Sun et al., 2025; Men et al., 2025; Song et al., 2026). These findings have motivated growing interest in layer pruning, a family of techniques that remove layers to improve efficiency while preserving competitive accuracy (Muralidharan et al., 2024; Su et al., 2025). Recent advances highlight its promise: for instance, ShortGPT retains up to 85% of the original model accuracy after pruning 20​–​30%20\text{--}30\% of layers (Men et al., 2025), and recovers over 90% with supervised fine-tuning (Lu et al., 2026). These results have been widely promoted as evidence that layer pruning is a broadly safe, largely “lossless” acceleration strategy. This view has since been widely circulated (Kim et al., 2024; Zhong et al., 2025; Lu et al., 2026).
+
+Despite these encouraging results, prior evaluations of layer pruning have relied primarily on coarse, low-sensitivity benchmarks such as MMLU (Hendrycks et al., 2021), which emphasize factual knowledge and multiple-choice question. However, such evaluations overlook long-chain reasoning, a capability central to many LLM applications, such as mathematical problem solving (Lightman et al., 2023; Mathematical Association of America, 2024), scientific reasoning (Rein et al., 2024) and multi-step logical inference (Suzgun et al., 2023). Importantly, long-chain reasoning is often more brittle under layer pruning within LLMs. As shown in Figure 1, on general knowledge benchmarks such as MMLU, performance of Qwen3-8B degrades only gradually as pruning depth increases by ShortGPT, whereas on tasks requiring long reasoning chains with thousands of tokens such as AIME24 (Mathematical Association of America, 2024), performance collapses after pruning a single layer and drops to near zero once 10%10\% of layers are removed. This sharp discrepancy suggests that apparent stability on prior standard benchmarks can be a potentially misleading indicator, motivating the need for more sensitive evaluations on long-chain reasoning.
+
+0011223344556677000.20.20.40.40.60.60.80.811AccuracyMMLU0011223344556677000.20.20.40.40.60.60.80.811GSM8K0011223344556677000.20.20.40.40.60.60.80.811MATH5000011223344556677000.20.20.40.40.60.60.80.811AIME24#\# of pruned layers by ShortGPT
+Figure 1: Accuracy of the pruned Qwen3-8B by ShortGPT across various pruning depths on MMLU, GSM8K, MATH500 and AIME24. We follow default settings in lm-eval-harness (Gao et al., 2024) and additionally apply LLM-as-a-Judge to GSM8K, MATH500 and AIME24. 
+
+To study this fragility more systematically and mechanistically, we turn to test-time scaling, a recently emerging technique that provides a finer-grained understanding of how LLMs acquire and exercise long reasoning abilities (Muennighoff et al., 2025; Yeo et al., 2025). By allocating more computation at inference time, such as generating longer chains of thought or exploring multiple reasoning paths (Wei et al., 2022; Chen et al., 2024a), test-time scaling has emerged as a key mechanism for enabling human-level reasoning (Guo et al., 2025). Crucially, test-time scaling allows us to measure how reasoning ability depends on inference-time computation (Snell et al., 2024; Muennighoff et al., 2025), thereby exposing degradations during reasoning process after layer pruning , which standard knowledge or short-context benchmarks fail to capture. Thus, it provides a natural probe for assessing the vulnerability of complex and long reasoning under layer pruning.
+
+In this work, we systematically investigate how layer pruning degrades test-time scaling, covering both sequential scaling (longer chain-of-thought steps) and parallel scaling (more sampled trajectories). Our findings reveal that pruning even one or two layers can severely impair test-time scaling, leading to a catastrophic breakdown in long-chain reasoning capability. We further investigate whether commonly used supervised fine-tuning remedies can restore the lost scaling behavior, including LoRA fine-tuning (Hu et al., 2022) and full-parameter fine-tuning on 1​k/10​k1k/10k-sample reasoning datasets. Extensive experiments demonstrate that once degraded, scaling behavior is not effectively restored by supervised fine-tuning. Finally, we provide in-depth analyses to uncover the underlying reasons, indicating that layer pruning causes recurring loops, reduced trajectory diversity and diminished self-reflection during reasoning and adjusting sampling strategies (temperature, penalty-based sampling) fail to alleviate these problems, pointing to structural damage rather than surface-level accuracy loss. Overall, this work serves as a cautionary evaluation: it challenges the rapid spreading yet potentially misleading assumption that layer pruning is a generally safe “free lunch” for LLMs, and clarifies when and why this belief breaks down.
+
+2 Related Work
+
+LLM Layer Pruning. Layer pruning aims to reduce the depth of LLMs to improve efficiency while retaining performance. For instance, Kim et al. (2024) compare pruning strategies based on criteria such as magnitude, perplexity, and Taylor expansion. ShortGPT (Men et al., 2025) highlights the redundancy of LLM layers and introduces Block Influence (BI) to estimate each layer’s contribution and prune layers with low BI scores. Similarly, SLEB (Song et al., 2024) indicates LLMs’ redundancy with high similarity between the outputs of neighboring blocks and applies this similarity to eliminate redundant blocks. Lu et al. (2026) further shows that parameter-efficient fine-tuning can effectively restore pruned models and Thangarasa et al. (2025) proposes to use self-data distillation for recovering pruned models. Additional analyses of these pruning strategies are presented in (Siddiqui et al., 2024; Muralidharan et al., 2024). There also exist structured pruning methods, such as BlockPruner (Zhong et al., 2025), LLM-Pruner (Ma et al., 2023), SliceGPT (Ashkboos et al., 2024), and FinerCut (Zhang et al., 2024), which operate at finer granularities such as channels, attention layers, and feed-forward networks (FFNs). In contrast, our work focuses on pruning at the Transformer layer level. Recently, another line of work proposes merging-based pruning, which fuses adjacent layers to decrease depth without retraining from scratch. Representative methods include MKA (Liu et al., 2024), which aligns layer manifolds to guide merging, and LaCo (Yang et al., 2024b), which collapses subsequent layers into a prior layer while preserving their functional capacity.
+
+Curse of Depth. Recent evidence suggests that modern Pre-LN LLMs increasingly suffer from layer redundancy as depth grows. This phenomenon, known as the Curse of Depth (CoD) (Sun et al., 2025), arises from exponential growth of variance, which drives deeper layers toward near-identity mappings. Existing approaches mitigate CoD by controlling output variance, for example, through scaled initialization (Zhang et al., 2019; Takase et al., 2023), in-time scaling (Sun et al., 2025; Dey et al., 2026), alternative normalization schemes (Li et al., 2024; Chen and Wei, 2026; Trochelmann et al., ), and various types of sparsity (Muhtar et al., 2026).
+
+Test-time Scaling. Test-time scaling, also called inference scaling, refers to techniques that enhance LLM performance by allocating additional computation at inference time. Recent studies have shown that LLMs benefit significantly from test-time scaling in long and complex reasoning (Wei et al., 2022; Chen et al., 2024a; Guo et al., 2025; Chen et al., 2024b; Team et al., 2025; Yeo et al., 2025). Current advances on test-time scaling mainly fall into two categories: sequential scaling and parallel scaling (Zuo et al., 2025). Sequential scaling focuses on extending LLM outputs into longer responses by increasing the length of reasoning chains, often through reflective or chain-of-thought processes. For example, s1 (Muennighoff et al., 2025) proposes a simple recipe combining a small curated reasoning set and budget forcing, showing consistent gains from longer inference. Similarly, T1 (Hou et al., 2025) advances reasoning via reinforcement learning and inference scaling, demonstrating reliable improvements with increased test-time budgets. Concurrently, parallel scaling involves producing multiple candidate responses during inference, either by increasing the number of sampled outputs (Chen et al., 2023) or expanding steps of search (Xie et al., 2024). The resulting candidates are then integrated through an aggregation strategy, often guided by reward or scoring models (Zhang et al., 2025).
+
+3 Unveiling the Fragility of Test-Time Scaling under Layer Pruning
+
+Recent advances in layer pruning have demonstrated that substantial reductions in model depth, e.g., removing up to 20​–​30%20\text{--}30\% of layers, can be achieved with only marginal degradation on surface-level metrics such as perplexity or zero-shot accuracy (Men et al., 2025; Lu et al., 2026). However, these metrics fail to capture test-time scaling, a critical mechanism for eliciting reasoning capabilities (Wei et al., 2022; Muennighoff et al., 2025) which is far more brittle and may be sensitive to compression. In this section, we investigate how layer pruning disrupts this scaling capacity.
+
+Problem formulation. In this work, we focus on pruning Transformer layers. Following the notions in (Lu et al., 2026), we consider an LLM ℳ\mathcal{M} composed of a sequence of Transformer layers ℳ=l1∘l2∘⋯∘ln\mathcal{M}=l_{1}\circ l_{2}\circ\cdots\circ l_{n}, where each layer lil_{i} includes a self-attention module and FFNs (Vaswani et al., 2017). The objective of layer pruning is to identify a set of layers {l1′,l2′,…,lm′}\{l_{1}^{\prime},l_{2}^{\prime},\dots,l_{m}^{\prime}\} where m<nm<n, such that the pruned model ℳ′=l1′∘l2′∘⋯∘lm′\mathcal{M}^{\prime}=l_{1}^{\prime}\circ l_{2}^{\prime}\circ\cdots\circ l_{m}^{\prime} retains sufficient performance while lowering computational burden.
+
+Models. We study two reasoning models: s1.1-7B (Muennighoff et al., 2025) and Qwen3-8B (Yang et al., 2025). s1.1-7B is a 7-billion parameter language model finetuned from Qwen2.5-7B-Instruct (Yang et al., 2024a) on s1K-1.1 dataset (Muennighoff et al., 2025), which augments reasoning traces with budget forcing to elicit test-time scaling. Qwen3-8B is an 8-billion parameter instruction-tuned model which supports both thinking and non-thinking modes, where the former allocates additional test-time compute for thinking while the latter directly produces concise responses. Both models have been shown to exhibit robust test-time scaling behavior, therefore providing an appropriate testbed for analyzing how layer pruning impacts such reasoning scalability.
+
+Layer pruning methods. We focus on training-free pruning techniques that reduce model depth while preserving efficiency. For direct removal, we consider (i) ShortGPT (Men et al., 2025), which eliminates layers with low Block Influence scores, and (ii) Reverse-order (Kim et al., 2024), which removes deeper layers. For merging-based pruning, we adopt (iii) LaCo (Yang et al., 2024b), which linearly combines adjacent layers to preserve representational capacity. Appendix A provides their detailed explanations and implementation specifics in this work. We select these three methods for their strong empirical performance and complementary strategies, direct removal versus layer merging, providing diverse perspectives on how layer pruning influences test-time scaling.
+
+Evaluation dimensions. We evaluate the effect of layer pruning on test-time scaling along two orthogonal dimensions: (1) Sequential scaling. We measure performance under reasoning with increasing thinking token budgets of [512,1024,2048,4096,8192][512,1024,2048,4096,8192]. We set the temperature to 1.01.0 and run experiments with three randomly selected seeds, reporting the average results. This setting reflects iterative reasoning, where later computations build upon earlier steps, allowing reflective and chain-of-thought steps into longer reasoning chains. (2) Parallel scaling. We report p​a​s​s​@​kpass@k with temperature 1.01.0, which means the probability that at least one correct solution exists among kk randomly sampled outputs, with k=[1,2,4,8,16,32]k=[1,2,4,8,16,32]. This setting captures parallel inference, where multiple reasoning trajectories are sampled independently and the results are aggregated.
+
+Evaluation datasets and metrics. We evaluate on three standard reasoning benchmarks: (1) MATH500 (Lightman et al., 2023), 500 competition-level math problems spanning diverse topics and difficulty levels; (2) GPQA Diamond (Rein et al., 2024), 198 graduate-level biology, physics, and chemistry questions targeting expert scientific reasoning; (3) AIME24 (Mathematical Association of America, 2024), 30 problems from the 2024 American Invitational Mathematics Examination, covering algebra, geometry, number theory, and probability. Our evaluation framework builds on lm-evaluation-harness (Gao et al., 2024) and adopts LLM-as-a-Judge to avoid influence from the output format (Muennighoff et al., 2025).
+
+51210242048409681920.40.40.60.60.80.811Acc (ShortGPT)MATH50051210242048409681920.30.30.40.40.50.5GPQA Diamond5121024204840968192000.20.20.40.40.60.6AIME2451210242048409681920.20.20.40.40.60.60.80.811Acc (Reverse)51210242048409681920.40.40.50.55121024204840968192000.20.20.40.40.60.651210242048409681920.60.60.80.811Thinking tokensAcc (LaCo)51210242048409681920.40.40.50.50.60.6Thinking tokens5121024204840968192000.20.20.40.40.60.6Thinking tokens
+
+No pruningPrune 1 layerPrune 2 layersPrune 3 layers
+
+Figure 2: Sequential test-time scaling of Qwen3-8B under different pruning depths.
+
+12481632000.20.20.40.40.60.60.80.8kkPass@@k on AIME24ShortGPT12481632000.50.5kkReverse-order124816320.20.20.40.40.60.60.80.8kkLaCo
+
+No pruningPrune 1 layerPrune 2 layersPrune 3 layers
+
+Figure 3: Parallel test-time scaling of Qwen3-8B on AIME24 under different pruning depths. 
+
+Results. For sequential scaling, results for Qwen3-8B are reported in Figure 2, and those for s1.1-7B are provided in Figure 8 in Appendix C. Overall, layer pruning severely disrupts sequential test-time scaling. Qwen3-8B is comparatively more resilient than s1.1-7B: after pruning one layer, it largely preserves sequential scaling, with performance continuing to improve as thinking tokens increase, and on GPQA Diamond it even approaches or slightly surpasses the original model. However, pruning two or three layers completely collapses sequential scaling, causing a sharp performance drop. Moreover, as the number of thinking tokens increases, performance does not show significant improvement but instead tends to plateau. Consistent with this trend, s1.1-7B exhibits greater fragility: pruning even a single layer substantially impairs scaling. With two layers pruned, scaling curve vanishes and performance becomes flat or even degrades as thinking tokens increase. Taken together, these results indicate that sequential test-time scaling is highly fragile under layer pruning, breaking down once pruning depth exceeds a very shallow threshold.
+
+For parallel scaling, we report the results of Qwen3-8B in Figure 3. Overall, layer pruning causes a substantial drop in P​a​s​s​@​kPass@k across a wide range of kk. Because the unpruned Qwen3-8B already achieves strong P​a​s​s​@​1Pass@1 on AIME24, increasing kk yields only modest additional gains. After layer pruning, parallel scaling still provides some benefit. Nevertheless, pruning consistently shifts the curves downward via significantly reducing both P​a​s​s​@​1Pass@1 and the attainable ceiling, so that once two or more layers are removed, a substantial gap to the unpruned model remains and cannot be bridged simply by sampling more trajectories.
+
+4 Recovering Test-Time Scaling: Is SFT Sufficient?
+
+The fragility of test-time scaling under layer pruning, revealed in Section 3, raises a natural question: Can supervised fine-tuning (SFT) restore test-time scaling after layer pruning? While prior work has shown that SFT can substantially improve the performance of pruned LLMs, such evaluations have largely been restricted to relatively simple language and knowledge tasks such as MMLU and HellaSwag (Lu et al., 2026). Whether SFT can restore the disrupted test-time scaling remains a non-trivial open problem. In this section, we study two representative strategies, LoRA fine-tuning (LoRA FT) (Hu et al., 2022) and full-parameter fine-tuning (Full FT), using SFT datasets of two sizes with 1k and 10k samples, to assess their effectiveness in recovering test-time scaling degraded by layer pruning.
+
+Experimental Settings. Since ShortGPT, Reverse-order, and LaCo all induce more severe degradation of sequential scaling, we employ the same settings used for sequential scaling in Section 3. For SFT settings: (1) LoRA FT on 1k data. We fine-tune the pruned variants of s1.1-7B and Qwen3-8B on the s1K-1.1 dataset (Muennighoff et al., 2025) using LoRA FT with rank 16 and scaling factor 32. For each pruned model, we perform a grid search over learning rates [1​e−6,4​e−6,1​e−5,4​e−5,1​e−4][1{e}{-6},4{e}{-6},1{e}{-5},4{e}{-5},1{e}{-4}], selecting the best value by validation on MATH500, GPQA Diamond and AIME24, respectively. Results are reported on the corresponding datasets, with detailed learning rate sweeps provided in Appendix D. (2) Full FT on 1k and 10k data. We follow the s1 codebase and configuration (Muennighoff et al., 2025), and perform Full FT with a fixed learning rate of 1​e−51e-5. We use two SFT datasets: (i) s1K-1.1, and (ii) a 10k-sample subset randomly selected from OpenR1-Math-220k11
+            1
+            
+            
+            
+            
+            
+            
+            
+          https://huggingface.co/datasets/open-r1/OpenR1-Math-220k. We provide more details about the datasets in Appendix H.
+
+51210242048409681920.70.70.80.80.90.9Acc (ShortGPT)MATH50051210242048409681920.40.40.50.5GPQA Diamond51210242048409681920.20.20.40.40.60.6AIME2451210242048409681920.70.70.80.80.90.9Acc (Reverse)51210242048409681920.40.40.50.551210242048409681920.40.40.60.651210242048409681920.80.80.850.850.90.90.950.95Thinking tokensAcc (LaCo)51210242048409681920.40.40.450.450.50.50.550.55Thinking tokens51210242048409681920.30.30.40.40.50.50.60.60.70.7Thinking tokens
+
+No pruningPrune 1 layerPrune 2 layersPrune 3 layers
+
+Figure 4: Sequential scaling of Qwen3-8B accross pruning depths after Full SFT on 10k data.
+
+Results. Figure 4 presents the sequential scaling performance of pruned Qwen3-8B after Full FT on 10k data, which achieves the best performance among all the SFT settings. The corresponding results for pruned Qwen3-8B after Full FT and Lora FT on 1k data, pruned s1.1-7B after Full FT and LoRA FT on 1k data, are shown in Figures 9 and  10 in Appendix E, respectively. Overall, SFT on 10k data outperforms SFT on 1k data and Full FT outperforms LoRA FT, but all SFT settings fail to restore the sequential test-time scaling disrupted by layer pruning. For Full FT on 10k samples, the most substantial gains are observed under pruning 2-3 layers, where SFT provides significant improvements, but it still remains far from reaching the original model’s performance. Under mild 1-layer pruning, the improvements are limited and can be inconsistent, suggesting that SFT may emphasize distributional drift rather than delivering meaningful repair. More importantly, as the number of thinking tokens increases, the performance gap to the unpruned model continues to widen, indicating that this SFT fails to restore sequential scaling. Additionally, under SFT on 1k samples, we observe a similar trend to the 10k setting, but with markedly smaller gains. Overall, these results indicate that SFT cannot repair the fundamental breakdown of sequential test-time scaling, suggesting that SFT is unlikely to induce the global shift in weight distributions required to fundamentally restore reasoning scalability.
+
+These findings do not preclude the possibility that large-scale re-training could recover the lost scaling behavior. However, achieving such a shift would likely require access to the original pre-training data to re-train the model at scale, which is typically not accessible for most deployed LLMs.
+
+5 Analysis
+
+5.1 Repetitive Reasoning Loops after Layer Pruning
+
+To better understand why layer pruning severely disrupts test-time scaling, we conduct a detailed case study. As shown in Figure 5, layer pruning impairs the model’s ability to sustain coherent reasoning trajectories. Instead, the pruned models often fall into repetitive self-doubt and looping deduction. For example, in the MATH500 case, the model initially identifies the correct candidate solution but repeatedly questions itself, rechecking the same invalid negative cases, e.g., “But wait, let me check again…”, without making progress. In many cases, the pruned model initially arrives at a promising intermediate step, but rather than building on it, the reasoning derails into repetitive checks of already invalid branches, or into circular speculation that never converges. Once stuck, the model fails to explore alternative directions and keeps generating redundant text without real progress. By pruning layers, we inadvertently collapse the model’s reasoning diversity, causing breakdowns in long chain-of-thought and test-time scaling where longer thinking no longer leads to stronger performance. We provide the complete examples in Appendix I.
+
+[MATH500]
+Find the number of integer values of k∈[−500,500]k\in[-500,500] for which log⁡(k​x)=2​log⁡(x+2)\log(kx)=2\log(x+2) has exactly one real solution.
+…Therefore, the only possible kk is k=8k=8…
+ But wait, let me check again… But wait… Let me think. If kk is negative… But wait, let me check if there are any other k values… Wait, in Case 2, k is negative. Let me check if for any negative k… Wait, in Case 2, x is negative… But wait, let me check again… But wait, let me check if there are any other k values… Thus, k = 0 or k = 8. But k must be negative, so k = 0 is not valid. Therefore, there is no solution where k is negative… 
+
+Setup is correct, but domain analysis for k<0k<0 causes repetitive self-doubt.
+
+[GPQA Diamond]
+Two quantum states with lifetimes 10−9​s10^{-9}\,\text{s} and 10−8​s10^{-8}\,\text{s} need to be clearly resolved. What is a possible energy difference?
+The lifetime of a quantum state is related to its uncertainty in energy. The uncertainty principle tells us that Δ​E​Δ​t≥ℏ/2\Delta E\Delta t\geq\hbar/2… 
+Wait, but how does the energy difference relate to the lifetimes?… Wait, maybe the question is referring to resolving the two states in time?… Wait, maybe the question is not about the sum… Wait, no… Wait, maybe the question is about resolving the two states in energy… Wait, the uncertainty principle is…
+
+Correct principle cited, but application is inconsistent, leading to repetitive chains.
+
+[AIME24]
+Let pp be the least prime for which n4+1≡0(modp2)n^{4}+1\equiv 0\pmod{p^{2}}. Find the least positive mm such that m4+1≡0(modp2)m^{4}+1\equiv 0\pmod{p^{2}}.
+The smallest prime pp congruent to 1 modulo 8 is 17… 17 divides 83521-17=83504. Therefore, 17 divides 83521-17, so 17 divides 83521-17. Therefore, 17 divides 83521-17. Therefore, 17 divides 83521-17. Therefore, 17 divides 83521-17. Therefore, 17 divides 83521-17. Therefore, 17 divides 83521-17. Therefore, 17 divides 83521-17. Therefore, 17 divides 83521-17. Therefore, 17 divides 83521-17. Therefore, 17 divides 83521-17. …
+
+Finds p=17p=17 but fails to lift the root modulo p2p^{2}, leading to reasoning loops.
+
+Figure 5: Examples of repetitive thinking from 1-layer pruned s1.1-7B model. Unlike the original model, the pruned version gets stuck in logic loops. The teal text denotes the correct reasoning trace while light blue text is the repetitive reasoning trace leading to failure, and the blue text is a brief summary of the failure reason. 
+
+Original
+ShortGPT
+Reverse-order
+LaCo
+
+Model/Method
+original
+1 layer
+2 layer
+1 layer SFT
+2 layer SFT
+1 layer
+2 layer
+1 layer SFT
+2 layer SFT
+1 layer
+2 layer
+1 layer SFT
+2 layer SFT
+
+s1.1-7B
+0.3
+0.83
+0.87
+0.0
+0.0
+0.97
+0.63
+0.0
+0.0
+0.77
+1.0
+0.0
+0.0
+
+Qwen3-8B
+0.1
+0.4
+1.0
+0.03
+0.0
+0.53
+0.87
+0.03
+0.03
+0.03
+0.1
+0.03
+0.0
+
+Table 1: Loop fractions for pruned models (↓\downarrow). “1 layer” and “2 layer” indicate #\# of pruned layers, whereas “SFT” refer to Full FT.
+
+To quantify these observations, we first employ Loop Fraction (Pipis et al., 2025) to measure verbatim repetition. We consider a text to exhibit looping if it contains any nn-gram that appears at least kk times, and set n=30n=30 and k=10k=10 in our study. Table 1 shows that layer pruning significantly increases text loops. For example, the original s1.1-7B exhibits a relatively low loop fraction (0.3), which rises to over 0.8 after pruning one layer with ShortGPT. Similarly, Qwen3-8B starts at 0.1, but increases to 0.4 and 1.0 after one- and two-layer pruning with ShortGPT, respectively. Although SFT reduces the loop fraction to near zero, this improvement is superficial: qualitative analysis (Figure 6) reveals that SFT resolves syntactic text loops but leaves underlying logic loops intact. To capture this structural repetition, we utilize Self-BLEU (Zhu et al., 2018), which measures the internal diversity of a corpus by computing the average similarity of each sentence to all others. As detailed in Table 2, pruned models exhibit higher Self-BLEU scores, indicating collapsed output diversity. Importantly, SFT does not restore this diversity. This suggests that SFT fails to relieve repetitive reasoning paths effectively but disguising, rather than repairing, the fundamental reasoning degradation caused by layer pruning.
+
+[AIME24]
+
+Let pp be the least prime number for which there exists a positive integer nn such that n4+1n^{4}+1 is divisible by p2p^{2}. Find the least positive integer mm such that m4+1m^{4}+1 is divisible by p2p^{2}. Answer: 110
+
+Before Finetuning (Pruned Only)
+
+The smallest prime pp congruent to 1 modulo 8 is 17… 17 divides 83521-17=83504. Therefore, 17 divides 83521-17, so 17 divides 83521-17. Therefore, 17 divides 83521-17. Therefore, 17 divides 83521-17…
+
+After Finetuning (Pruned + SFT)
+
+Let check small primes. If p=2p=2, n4+1≡2(mod4)n^{4}+1\equiv 2\pmod{4}. If p=3p=3, n4+1≡2(mod9)n^{4}+1\equiv 2\pmod{9}.
+…If p=11p=11, n4≡−1≡10​(m​o​d​ 11)n^{4}\equiv-1\equiv 10\ (mod\ 11), if n=5n=5, n4+1=626≡10​(m​o​d​ 11¯)n^{4}+1=626\equiv 10\ (\underline{mod\ 11})…The least prime pp for which there exists nn such that p2|n4+1p^{2}\mid n^{4}+1 is p=11p=11. When p=11p=11, we need n4≡10​(m​o​d​ 11¯)n^{4}\equiv 10\ (\underline{mod\ 11}). If n=5n=5, n4=625≡10​(m​o​d​ 11¯)n^{4}=625\equiv 10\ (\underline{mod\ 11}).
+Now we need m4+1≡0​(m​o​d​ 121)m^{4}+1\equiv 0\ (mod\ 121). If m=5m=5, 54+1=626​≡120​(m​o​d​ 121)¯5^{4}+1=626\ \underline{\equiv 120\ (mod\ 121)}. Final Answer: 5.
+
+Figure 6: Examples of thinking process from 1-layer pruned s1.1-7B model before and after SFT. Light blue denotes a verbatim repetition loop where the model repeats an identical string. Star command blue highlights a logical loop where the model repeatedly cycles through the same reasoning steps without progressing. Blue indicates a flawed solution path leading to an incorrect result. 
+
+Original
+ShortGPT
+Reverse-order
+LaCo
+
+Model/Method
+original
+1 layer
+2 layer
+1 layer SFT
+2 layer SFT
+1 layer
+2 layer
+1 layer SFT
+2 layer SFT
+1 layer
+2 layer
+1 layer SFT
+2 layer SFT
+
+s1.1-7B
+0.685
+0.894
+0.871
+0.775
+0.779
+0.521
+0.442
+0.765
+0.728
+0.812
+0.936
+0.776
+0.786
+
+Qwen3-8B
+0.688
+0.805
+0.961
+0.745
+0.739
+0.601
+0.606
+0.749
+0.725
+0.586
+0.674
+0.765
+0.754
+
+Table 2: Self-BLEU scores for pruned models (↓\downarrow). “1 layer” and “2 layer” indicate #\# of pruned layers, whereas “SFT” refer to Full FT.
+
+5.2 Ablating Sampling Parameters: Temperature, Repetition and Frequency Penalties
+
+The above observations raise a natural follow-up question: Could this degradation be alleviated by adjusting sampling strategies at inference time? We test this aspect by sweeping three common sampling settings: temperature, repetition penalty, and frequency penalty.
+
+Settings. We evaluate sequential test-time scaling on AIME24 with pruned Qwen3-8B. Results are averaged over samples by the three pruning methods and all other settings follow our main protocol. (1) Temperature. We sweep temperature T∈{0,0.4,0.7,1.0,1.5,2.0,3.0}T\in\{0,0.4,0.7,1.0,1.5,2.0,3.0\}, where higher temperature increases sampling uncertainty. (2) Repetition penalty. We sweep repetition penalty r∈{1.0,1.1,1.2,1.5}r\in\{1.0,1.1,1.2,1.5\}, which penalizes generating tokens that already appeared in the prompt or generated prefix. Values >1>1 discourage repetition. (3) Frequency Penalty. We sweep frequency penalty λ∈{0,0.1,0.3,0.5,0.7,0.9}\lambda\in\{0,0.1,0.3,0.5,0.7,0.9\}, which penalizes tokens proportionally to how often they have appeared in the generated text so far. Positive values encourage novel tokens.
+
+Results. Results are shown in Tables 8, 9, 10 in Appendix F. Across all sweeps, we observe a consistent pattern: sampling adjustments do not recover pruning-damaged test-time scaling, and aggressive interventions often worsen performance.
+First, temperature exhibits a narrow “sweet spot” but no true recovery. Moderate stochasticity improves over greedy decoding: performance peaks around [0.7,1.0][0.7,1.0] after pruning. However, higher temperature does not restore reasoning quality and can be catastrophic: at T≥2.0T\geq 2.0 both models collapse to near-zero accuracy.
+Second, token-level repetition penalties (repetition/frequency) are ineffective and often harmful. For 1-layer pruning, raising the repetition penalty sharply reduces accuracy (e.g., 0.4778→0.12220.4778\to 0.1222 at 8192 tokens as r:1.0→1.5r:1.0\to 1.5); for 2-layer pruning, r=1.5r=1.5 collapses to 00 across all budgets. Frequency penalty mirrors this: λ=0\lambda=0 is best (e.g., 0.43330.4333 at 8192 tokens for 1-layer), while even λ=0.1\lambda=0.1 substantially degrades performance (e.g., 0.15560.1556), and larger λ\lambda drives accuracy toward zero.
+
+Overall, sweeping temperature and penalty-based sampling does not restore pruning-induced losses in test-time scaling. Any gains from moderate temperature are limited, while more aggressive stochasticity or repetition penalties often worsen performance, indicating that layer pruning triggers a deeper representational deficit rather than an issue that can be corrected through simple sampling choices.
+
+Original
+ShortGPT
+Reverse-order
+LaCo
+
+Behavior/Models
+Original
+1 layer
+2 layer
+1 layer SFT
+2 layer SFT
+1 layer
+2 layer
+1 layer SFT
+2 layer SFT
+1 layer
+2 layer
+1 layer SFT
+2 layer SFT
+
+Verification
+2.167
+0.867
+0.467
+2.333
+2.033
+0.433
+0.000
+1.967
+2.000
+0.867
+0.900
+2.033
+2.700
+
+Backtracking
+2.067
+0.733
+0.533
+2.300
+2.333
+1.733
+0.567
+1.967
+2.767
+1.667
+1.000
+1.833
+2.467
+
+Subgoal
+4.967
+2.367
+1.233
+4.100
+3.400
+4.200
+2.067
+3.833
+2.967
+3.100
+0.167
+4.067
+3.167
+
+Table 3: Self-reflection heuristics of pruned models across different strategies (↑\uparrow).
+“1 layer” and “2 layer” indicate #\# of pruned layers, whereas “SFT” refer to Full FT after pruning.
+
+5121024204840968192000.050.050.10.10.150.15Accuracyk=19th5121024204840968192000.050.050.10.10.150.15k=20th51210242048409681920.050.050.10.10.150.15k=21st5121024204840968192000.050.050.10.10.150.15Accuracyk=22nd51210242048409681920.050.050.10.10.150.15k=23rd51210242048409681920.050.050.10.10.150.15k=24th5121024204840968192000.050.050.10.10.150.15Accuracyk=25th51210242048409681920.050.050.10.10.150.15k=26th51210242048409681920.050.050.10.10.150.15k=27th
+
+No PruningPrune k-th layer
+
+Figure 7: Brute-Force of s1.1-7B Layer Ablation for Sequential Test-time scaling (last 9 layers)
+
+5.3 Assessing Self-Reflection Heuristics
+
+To further assess reasoning quality, we use a rubric to quantify the frequency of three self-reflection heuristics (Gandhi et al., 2025) in s1.1-7B on AIME24, with gpt-4o-mini serving as an automated judge. The heuristics are: (i) verification, checking the validity of intermediate or final solutions, (ii) backtracking, revising earlier steps or pursuing alternatives after detecting an error, and (iii) subgoal setting, decomposing a complex task into manageable subproblems. These behaviors serve as established proxies for self-reflection, demonstrating a model’s ability to monitor, evaluate, and regulate its own reasoning process.
+
+After filtering out non-productive loops and repetitions, we observe a modest yet consistent decline in these heuristics for the pruned model as shown in Table 3. This indicates that pruning undermines more than surface-level diversity: it erodes the model’s capacity for structured, self-correcting reasoning. Moreover, this impairment proves resistant to recovery: in most cases, Full FT fails to restore the heuristic frequency to the level of the unpruned baseline, suggesting a more fundamental degradation of capacity for reasoning.
+
+5.4 Brute-Force Exploration of Layer Ablation
+
+To systematically assess the contribution of all individual layers, we conduct a brute-force ablation study: pruning one layer at a time and evaluating the resulting models on sequential test-time scaling with AIME24. This setup allows us to directly measure the marginal role of each layer in sustaining test-time scaling. Comprehensive results are reported in Appendix G (Figures 11, 12, 13, and 14). Figure 7 highlights the case of s1.1-7B, focusing on ablations of its last nine layers for illustrative purposes. Our findings reveal that almost all the layers play a non-trivial role in enabling test-time scaling. Even the removal of a single layer often leads to substantial degradation, indicating that reasoning relies on widely distributed contributions rather than being concentrated in a small subset of layers. Consequently, even modest layer pruning can disproportionately impair the capacity for test-time scaling, underscoring a fundamental tradeoff between pruning and reasoning fidelity.
+
+6 Conclusion
+
+This work provides new insights into how layer pruning reshapes long-chain reasoning in LLMs through the lens of test-time scaling. We find that even minimal layer removal can collapse test-time scaling, especially sequential test-time scaling, causing severe failures on reasoning-intensive benchmarks despite stability on knowledge tasks. Moreover, small-scale supervised fine-tuning has limited effect on recovering the lost test-time scaling. Our in-depth analyses reveal recurring loops, reduced trajectory diversity and diminished self-reflection of model generation after layer pruning, pointing to structural damage rather than surface-level accuracy loss. Overall, our results highlight a fundamental trade-off: efficiency gains from layer pruning often undermine the very mechanisms that enable strong reasoning. We call for caution in applying layer pruning to reasoning-centric settings and advocate for layer pruning methods that explicitly safeguard test-time scaling. Future work could explore hybrid strategies that balance efficiency with robustness, ensuring that pruning preserves both performance and reasoning depth.
+
+References
+
+Ashkboos et al. (2024)
+S. Ashkboos, M. L. Croci, M. G. d. Nascimento, T. Hoefler, and J. Hensman
+
+Slicegpt: compress large language models by deleting rows and columns.
+
+arXiv preprint arXiv:2401.15024.
+
+Cited by: §2.
+
+Chen and Wei (2026)
+C. Chen and L. Wei
+
+Post-layernorm is back: stable, expressive, and deep.
+
+arXiv preprint arXiv:2601.19895.
+
+Cited by: §2.
+
+Chen et al. (2023)
+X. Chen, R. Aksitov, U. Alon, J. Ren, K. Xiao, P. Yin, S. Prakash, C. Sutton, X. Wang, and D. Zhou
+
+Universal self-consistency for large language model generation.
+
+arXiv preprint arXiv:2311.17311.
+
+Cited by: §2.
+
+Chen et al. (2024a)
+Y. Chen, X. Pan, Y. Li, B. Ding, and J. Zhou
+
+Simple and provable scaling laws for the test-time compute of large language models.
+
+arXiv preprint arXiv:2411.19477.
+
+Cited by: §1,
+§2.
+
+Chen et al. (2024b)
+Z. Chen, W. Wang, Y. Cao, Y. Liu, Z. Gao, E. Cui, J. Zhu, S. Ye, H. Tian, Z. Liu, et al.
+
+Expanding performance boundaries of open-source multimodal models with model, data, and test-time scaling.
+
+arXiv preprint arXiv:2412.05271.
+
+Cited by: §2.
+
+Comanici et al. (2025)
+G. Comanici, E. Bieber, M. Schaekermann, I. Pasupat, N. Sachdeva, I. Dhillon, M. Blistein, O. Ram, D. Zhang, E. Rosen, et al.
+
+Gemini 2.5: pushing the frontier with advanced reasoning, multimodality, long context, and next generation agentic capabilities.
+
+arXiv preprint arXiv:2507.06261.
+
+Cited by: Appendix H.
+
+Dey et al. (2026)
+N. Dey, B. Zhang, L. Noci, M. Li, B. Bordelon, S. Bergsma, C. Pehlevan, B. Hanin, and J. Hestness
+
+Don’t be lazy: completep enables compute-efficient deep transformers.
+
+Advances in Neural Information Processing Systems 38, pp. 137707–137739.
+
+Cited by: §2.
+
+Gandhi et al. (2025)
+K. Gandhi, A. Chakravarthy, A. Singh, N. Lile, and N. D. Goodman
+
+Cognitive behaviors that enable self-improving reasoners, or, four habits of highly effective stars.
+
+arXiv preprint arXiv:2503.01307.
+
+Cited by: §5.3.
+
+Gao et al. (2024)
+L. Gao, J. Tow, B. Abbasi, S. Biderman, S. Black, A. DiPofi, C. Foster, L. Golding, J. Hsu, A. Le Noac’h, H. Li, K. McDonell, N. Muennighoff, C. Ociepa, J. Phang, L. Reynolds, H. Schoelkopf, A. Skowron, L. Sutawika, E. Tang, A. Thite, B. Wang, K. Wang, and A. Zou
+
+The language model evaluation harness.
+
+ Zenodo.
+
+External Links: Document,
+Link
+
+Cited by: Figure 1,
+§3.
+
+Guo et al. (2025)
+D. Guo, D. Yang, H. Zhang, J. Song, R. Zhang, R. Xu, Q. Zhu, S. Ma, P. Wang, X. Bi, et al.
+
+Deepseek-r1: incentivizing reasoning capability in llms via reinforcement learning.
+
+arXiv preprint arXiv:2501.12948.
+
+Cited by: §1,
+§2.
+
+Hendrycks et al. (2021)
+D. Hendrycks, C. Burns, S. Basart, A. Zou, M. Mazeika, D. Song, and J. Steinhardt
+
+Measuring massive multitask language understanding.
+
+International Conference on Learning Representations.
+
+Cited by: §1.
+
+Hou et al. (2025)
+Z. Hou, X. Lv, R. Lu, J. Zhang, Y. Li, Z. Yao, J. Li, J. Tang, and Y. Dong
+
+Advancing language model reasoning through reinforcement learning and inference scaling.
+
+arXiv preprint arXiv:2501.11651.
+
+Cited by: §2.
+
+Hu et al. (2022)
+E. J. Hu, Y. Shen, P. Wallis, Z. Allen-Zhu, Y. Li, S. Wang, L. Wang, W. Chen, et al.
+
+Lora: low-rank adaptation of large language models..
+
+International Conference on Learning Representations.
+
+Cited by: §1,
+§4.
+
+Kim et al. (2024)
+B. Kim, G. Kim, T. Kim, T. Castells, S. Choi, J. Shin, and H. Song
+
+Shortened llama: a simple depth pruning for large language models.
+
+arXiv preprint arXiv:2402.02834.
+
+Cited by: §1,
+§2,
+§3.
+
+Li et al. (2024)
+P. Li, L. Yin, and S. Liu
+
+Mix-ln: unleashing the power of deeper layers by combining pre-ln and post-ln.
+
+arXiv preprint arXiv:2412.13795.
+
+Cited by: §2.
+
+Lightman et al. (2023)
+H. Lightman, V. Kosaraju, Y. Burda, H. Edwards, B. Baker, T. Lee, J. Leike, J. Schulman, I. Sutskever, and K. Cobbe
+
+Let’s verify step by step.
+
+In International Conference on Learning Representations,
+
+Cited by: §1,
+§3.
+
+Liu et al. (2024)
+D. Liu, Z. Qin, H. Wang, Z. Yang, Z. Wang, F. Rong, Q. Liu, Y. Hao, X. Chen, C. Fan, et al.
+
+Pruning via merging: compressing llms via manifold alignment based layer merging.
+
+EMNLP.
+
+Cited by: §2.
+
+Lu et al. (2026)
+Y. Lu, H. Cheng, Y. Fang, Z. Wang, J. Wei, D. Xu, Q. Xuan, X. Yang, and Z. Zhu
+
+Reassessing layer pruning in llms: new insights and methods.
+
+International Conference on Learning Representations.
+
+Cited by: §1,
+§2,
+§3,
+§3,
+§4.
+
+Ma et al. (2023)
+X. Ma, G. Fang, and X. Wang
+
+Llm-pruner: on the structural pruning of large language models.
+
+Advances in Neural Information Processing Systems.
+
+Cited by: §2.
+
+Mathematical Association of America (2024)
+Mathematical Association of America
+
+American invitational mathematics examination 2024 aime.
+
+Note: https://artofproblemsolving.com/wiki/index.php/AIME_Problems_and_Solutions
+
+Cited by: §1,
+§3.
+
+Men et al. (2025)
+X. Men, M. Xu, Q. Zhang, B. Wang, H. Lin, Y. Lu, X. Han, and W. Chen
+
+Shortgpt: layers in large language models are more redundant than you expect.
+
+ACL Findings.
+
+Cited by: §1,
+§2,
+§3,
+§3.
+
+Muennighoff et al. (2025)
+N. Muennighoff, Z. Yang, W. Shi, X. L. Li, L. Fei-Fei, H. Hajishirzi, L. Zettlemoyer, P. Liang, E. Candès, and T. Hashimoto
+
+S1: simple test-time scaling.
+
+arXiv preprint arXiv:2501.19393.
+
+Cited by: Appendix D,
+§1,
+§2,
+§3,
+§3,
+§3,
+§4.
+
+Muhtar et al. (2026)
+D. Muhtar, X. Song, S. Pokutta, M. Zimmer, N. Pelleriti, T. Hofmann, and S. Liu
+
+When does sparsity mitigate the curse of depth in llms.
+
+arXiv preprint arXiv:2603.15389.
+
+Cited by: §2.
+
+Muralidharan et al. (2024)
+S. Muralidharan, S. Turuvekere Sreenivas, R. Joshi, M. Chochowski, M. Patwary, M. Shoeybi, B. Catanzaro, J. Kautz, and P. Molchanov
+
+Compact language models via pruning and knowledge distillation.
+
+Advances in Neural Information Processing Systems.
+
+Cited by: §1,
+§2.
+
+Pipis et al. (2025)
+C. Pipis, S. Garg, V. Kontonis, V. Shrivastava, A. Krishnamurthy, and D. Papailiopoulos
+
+Wait, wait, wait… why do reasoning models loop?.
+
+External Links: 2512.12895,
+Link
+
+Cited by: §5.1.
+
+Rein et al. (2024)
+D. Rein, B. L. Hou, A. C. Stickland, J. Petty, R. Y. Pang, J. Dirani, J. Michael, and S. R. Bowman
+
+Gpqa: a graduate-level google-proof q&a benchmark.
+
+In COLM,
+
+Cited by: §1,
+§3.
+
+Siddiqui et al. (2024)
+S. A. Siddiqui, X. Dong, G. Heinrich, T. Breuel, J. Kautz, D. Krueger, and P. Molchanov
+
+A deeper look at depth pruning of llms.
+
+arXiv preprint arXiv:2407.16286.
+
+Cited by: §2.
+
+Snell et al. (2024)
+C. Snell, J. Lee, K. Xu, and A. Kumar
+
+Scaling llm test-time compute optimally can be more effective than scaling model parameters.
+
+arXiv preprint arXiv:2408.03314.
+
+Cited by: §1.
+
+Song et al. (2024)
+J. Song, K. Oh, T. Kim, H. Kim, Y. Kim, and J. Kim
+
+Sleb: streamlining llms through redundancy verification and elimination of transformer blocks.
+
+International Conference on Machine Learning.
+
+Cited by: §2.
+
+Song et al. (2026)
+X. Song, K. Wang, P. Li, L. Yin, and S. Liu
+
+Demystifying the roles of llm layers in retrieval, knowledge, and reasoning.
+
+In ICASSP 2026-2026 IEEE International Conference on Acoustics, Speech and Signal Processing (ICASSP),
+
+pp. 16792–16796.
+
+Cited by: §1.
+
+Su et al. (2025)
+G. Su, L. Shen, L. Yin, S. Liu, Y. Yang, and J. Geiping
+
+GPTailor: large language model pruning through layer cutting and stitching.
+
+arXiv preprint arXiv:2506.20480.
+
+Cited by: §1.
+
+Sun et al. (2025)
+W. Sun, X. Song, P. Li, L. Yin, Y. Zheng, and S. Liu
+
+The curse of depth in large language models.
+
+arXiv preprint arXiv:2502.05795.
+
+Cited by: §1,
+§2.
+
+Suzgun et al. (2023)
+M. Suzgun, N. Scales, N. Schärli, S. Gehrmann, Y. Tay, H. W. Chung, A. Chowdhery, Q. V. Le, E. H. Chi, D. Zhou, and J. Wei
+
+Challenging big-bench tasks and whether chain-of-thought can solve them.
+
+ACL Findings.
+
+Cited by: §1.
+
+Takase et al. (2023)
+S. Takase, S. Kiyono, S. Kobayashi, and J. Suzuki
+
+Spike no more: stabilizing the pre-training of large language models.
+
+arXiv preprint arXiv:2312.16903.
+
+Cited by: §2.
+
+Team et al. (2025)
+K. Team, A. Du, B. Gao, B. Xing, C. Jiang, C. Chen, C. Li, C. Xiao, C. Du, C. Liao, et al.
+
+Kimi k1. 5: scaling reinforcement learning with llms.
+
+arXiv preprint arXiv:2501.12599.
+
+Cited by: §2.
+
+Thangarasa et al. (2025)
+V. Thangarasa, G. Venkatesh, M. Lasby, N. Sinnadurai, and S. Lie
+
+Self-data distillation for recovering quality in pruned large language models.
+
+Proceedings of Machine Learning and Systems 7.
+
+Cited by: §2.
+
+[37]
+L. A. Trochelmann, S. Movahedi, S. Liu, and A. Orvieto
+
+KiteNorm: variance regularisation for stable and scalable post-ln transformers.
+
+In High-dimensional Learning Dynamics 2026,
+
+Cited by: §2.
+
+Vaswani et al. (2017)
+A. Vaswani, N. Shazeer, N. Parmar, J. Uszkoreit, L. Jones, A. N. Gomez, Ł. Kaiser, and I. Polosukhin
+
+Attention is all you need.
+
+Advances in neural information processing systems 30.
+
+Cited by: §3.
+
+Wei et al. (2022)
+J. Wei, X. Wang, D. Schuurmans, M. Bosma, F. Xia, E. Chi, Q. V. Le, D. Zhou, et al.
+
+Chain-of-thought prompting elicits reasoning in large language models.
+
+Advances in Neural Information Processing Systems.
+
+Cited by: §1,
+§2,
+§3.
+
+Xie et al. (2024)
+Y. Xie, A. Goyal, W. Zheng, M. Kan, T. P. Lillicrap, K. Kawaguchi, and M. Shieh
+
+Monte carlo tree search boosts reasoning via iterative preference learning.
+
+arXiv preprint arXiv:2405.00451.
+
+Cited by: §2.
+
+Yang et al. (2025)
+A. Yang, A. Li, B. Yang, B. Zhang, B. Hui, B. Zheng, B. Yu, C. Gao, C. Huang, C. Lv, et al.
+
+Qwen3 technical report.
+
+arXiv preprint arXiv:2505.09388.
+
+Cited by: §3.
+
+Yang et al. (2024a)
+A. Yang, B. Zhang, B. Hui, B. Gao, B. Yu, C. Li, D. Liu, J. Tu, J. Zhou, J. Lin, et al.
+
+Qwen2. 5-math technical report: toward mathematical expert model via self-improvement.
+
+arXiv preprint arXiv:2409.12122.
+
+Cited by: §3.
+
+Yang et al. (2024b)
+Y. Yang, Z. Cao, and H. Zhao
+
+Laco: large language model pruning via layer collapse.
+
+EMNLP Findings.
+
+Cited by: §2,
+§3.
+
+Yeo et al. (2025)
+E. Yeo, Y. Tong, M. Niu, G. Neubig, and X. Yue
+
+Demystifying long chain-of-thought reasoning in llms.
+
+International Conference on Learning Representations.
+
+Cited by: §1,
+§2.
+
+Zhang et al. (2019)
+B. Zhang, I. Titov, and R. Sennrich
+
+Improving deep transformer with depth-scaled initialization and merged attention.
+
+In Proceedings of the 2019 conference on empirical methods in natural language processing and the 9th international joint conference on natural language processing (EMNLP-IJCNLP),
+
+pp. 898–909.
+
+Cited by: §2.
+
+Zhang et al. (2025)
+K. Zhang, J. Zhang, H. Li, X. Zhu, E. Hua, X. Lv, N. Ding, B. Qi, and B. Zhou
+
+Openprm: building open-domain process-based reward models with preference trees.
+
+In International Conference on Learning Representations,
+
+Cited by: §2.
+
+Zhang et al. (2024)
+Y. Zhang, Y. Li, X. Wang, Q. Shen, B. Plank, B. Bischl, M. Rezaei, and K. Kawaguchi
+
+Finercut: finer-grained interpretable layer pruning for large language models.
+
+arXiv preprint arXiv:2405.18218.
+
+Cited by: §2.
+
+Zhong et al. (2025)
+L. Zhong, F. Wan, R. Chen, X. Quan, and L. Li
+
+Blockpruner: fine-grained pruning for large language models.
+
+In Findings of the Association for Computational Linguistics: ACL 2025,
+
+pp. 5065–5080.
+
+Cited by: §1,
+§2.
+
+Zhu et al. (2018)
+Y. Zhu, S. Lu, L. Zheng, J. Guo, W. Zhang, J. Wang, and Y. Yu
+
+Texygen: a benchmarking platform for text generation models.
+
+In The 41st international ACM SIGIR conference on research & development in information retrieval,
+
+pp. 1097–1100.
+
+Cited by: §5.1.
+
+Zuo et al. (2025)
+Y. Zuo, K. Zhang, L. Sheng, S. Qu, G. Cui, X. Zhu, H. Li, Y. Zhang, X. Long, E. Hua, et al.
+
+Ttrl: test-time reinforcement learning.
+
+arXiv preprint arXiv:2504.16084.
+
+Cited by: §2.
+
+Appendix A Details about ShortGPT, Reverse-order, LaCo, and Their Implementations
+
+We select three representative layer pruning strategies, ShortGPT, Reverse-order, and LaCo, due to their superior empirical performance.
+
+ShortGPT. ShortGPT proposes a layer pruning strategy using Block Influence (BI) to indicate layer importance. The BI score of the ii-th layer is defined as
+
+BIi=1−𝔼X,t​Xi,t⊤​Xi+1,t‖Xi,t‖2​‖Xi+1,t‖2,\text{BI}_{i}=1-\mathbb{E}_{X,t}\frac{X_{i,t}^{\top}X_{i+1,t}}{\left\|X_{i,t}\right\|_{2}\,\left\|X_{i+1,t}\right\|_{2}},
+
+where XiX_{i} denotes the input to the ii-th layer, and Xi,tX_{i,t} is the tt-th row of XiX_{i}. BI measures the degree of alignment between consecutive layer activations: a higher BI indicates lower inter-layer correlation, suggesting that the corresponding block contributes less to information propagation and can be pruned with limited performance degradation.
+
+Reverse-order. Reverse-order pruning assigns lower importance scores to deeper layers, assuming that tail layers contribute less to the overall performance of LLMs. Because the final output layer often plays a critical role in generation and prediction and pruning it causes a sharp performance drop, in this work, we retain the final layer and begin pruning backward from the penultimate layer.
+
+LaCo. LaCo is a layer-collapsing algorithm merges parameters that are highly similar, thereby reducing redundancy across depth. Specifically, given a target layer ll and mm subsequent layers to be merged, the merged parameter θl∗\theta_{l}^{*} is computed as
+
+θl∗=θl+(θl+1−θl)+⋯+(θl+m−θl)=θl+∑k=1m(θl+k−θl).\theta_{l}^{*}=\theta_{l}+(\theta_{l+1}-\theta_{l})+\cdots+(\theta_{l+m}-\theta_{l})=\theta_{l}+\sum_{k=1}^{m}(\theta_{l+k}-\theta_{l}).
+
+During training-free merging, the LaCo algorithm scans all pairs of consecutive layers and evaluates their similarity. Layers whose similarity exceeds a predefined threshold are collapsed, allowing us to control the number of merged layers by adjusting this threshold. We apply this method using both the default dataset from the LaCo study and a dataset sampled from the MATH500 training set.
+
+We also provide the specific layer pruning order used for the pruning and merging experiments throughout this paper, as detailed in Table 4. To generate these sequences, we followed the calibration methodologies of the original publications. For the ShortGPT method, we used a sample of 10,000 instances from the PG19 dataset. For the LaCo method, we used 5 data samples from wikitext, consistent with its official repository.
+
+Model
+ShortGPT
+Reverse-order
+LaCo
+
+Qwen3-8B
+[20, 17, 21]
+[34, 33, 32]
+[34, 33, 29]
+
+s1.1-7B
+[16, 17]
+[26, 25]
+[22, 18]
+
+Table 4: Layer pruning order used for pruning and merging experiments.
+
+Appendix B Impact of Calibration Data
+
+In this section, we discuss the sensitivity of ShortGPT and LaCo to calibration data. For ShortGPT, calibration data has a significant effect. As shown in Table 5, reasoning-focused datasets MATH500 and AIME24 tend to lead ShortGPT to prune shallow layers first (e.g., 1–5), while general-purpose text PG19 shifts pruning mainly to middle or deeper layers (14–23). In contrast, the general-purpose LlaMA3.1-8B yields a stable pruning order regardless of calibration data. Our findings indicate that calibration data can affect identifying layer importance notably in specialized models and tasks. Concurrently, LaCo proves more robust. Table 6 shows that LaCo selects nearly identical sets of layers across domains for LlaMA3.1-8B and Qwen3-8B, with only modest variation in s1.1-7B. Unlike ShortGPT, it avoids drastic variations in identifying layer importance, underscoring that direct-removal pruning method may demand in-domain calibration data, while merging-based pruning method may be comparatively insensitive to calibration choice.
+
+Model
+Calibration Dataset
+Pruning Order (Low Layer Importance First)
+
+Qwen3-8B
+PG19
+[20, 17, 21, 18, 2, 16, 19, 15, 23, 14]
+
+MATH500
+[2, 3, 1, 5, 17, 4, 20, 16, 19, 21]
+
+AIME24
+[2, 3, 1, 20, 17, 5, 16, 21, 24, 19]
+
+s1.1-7B
+PG19
+[16, 17, 15, 14, 18, 13, 12, 11, 20, 23]
+
+MATH500
+[2, 16, 15, 5, 17, 14, 13, 12, 4, 1]
+
+AIME24
+[16, 2, 15, 17, 14, 5, 13, 4, 12, 1]
+
+LlaMA3.1-8B
+PG19
+[25, 27, 26, 24, 28, 23, 22, 29, 20, 21]
+
+MATH500
+[25, 24, 26, 23, 27, 28, 22, 21, 29, 20]
+
+AIME24
+[25, 23, 24, 26, 27, 22, 28, 21, 20, 19]
+
+Table 5: Effect of calibration data on ShortGPT’s pruning order. Qwen3-8B and s1.1-7B show high sensitivity to calibration data, while the general-purpose LLaMA3.1-8B is stable.
+
+Model
+Calibration Dataset
+Merge 1 Layer
+Merge 2 Layers
+Merge 3 Layers
+
+Qwen3-8B
+Wikitext-2
+[34]
+[34, 29]
+[34, 33, 29]
+
+MATH500
+[34]
+[34, 33]
+[34, 33, 32]
+
+s1.1-7B
+Wikitext-2
+[22]
+[22, 18]
+[25, 18, 17]
+
+MATH500
+[21]
+[26, 18]
+[26, 25, 16]
+
+LlaMA3.1-8B
+Wikitext-2
+[30]
+[30, 15]
+[30, 29, 15]
+
+MATH500
+[30]
+[30, 27]
+[30, 29, 26]
+
+Table 6: 
+Effect of calibration data on LaCo’s merge order. The table shows the sequence of layers to be absorbed. The results show that LaCo’s layer selection is notably more stable against changes in calibration data compared to ShortGPT.
+
+Appendix C Additional Results for Sequential Scaling of s1.1-7B and Its Pruned Varients in Section 3
+
+As shown in Fig 8, in line with Qwen3-8B, s1.1-7B is even more fragile: across ShortGPT, Reverse-order, and LaCo, removing just one layer already noticeably weakens scaling. After pruning two layers, the scaling behavior essentially disappears, performance plateaus, and can even decline as thinking tokens increase.
+
+51210242048409681920.40.40.60.60.80.8Acc (ShortGPT)MATH50051210242048409681920.30.30.350.350.40.4GPQA Diamond5121024204840968192000.050.050.10.10.150.15AIME2451210242048409681920.20.20.40.40.60.60.80.8Acc (Reverse)51210242048409681920.30.30.350.350.40.45121024204840968192000.050.050.10.10.150.1551210242048409681920.20.20.40.40.60.60.80.8Thinking tokensAcc (LaCo)51210242048409681920.30.30.350.350.40.4Thinking tokens5121024204840968192000.050.050.10.10.150.15Thinking tokens
+
+No pruningPrune 1 layerPrune 2 layers
+
+Figure 8: Sequential test-time scaling of s1.1-7B under different pruning depths. 
+
+Appendix D Learning Rate Search in LoRA Fine-tuning
+
+Table 7 presents the results of grid search over learning rates of LoRA fine-tuning. We fine-tune the pruned variants of s1.1-7B and Qwen3-8B on the s1.1-1K dataset (Muennighoff et al., 2025) using LoRA with rank 16 and scaling factor 32.
+For each pruned configuration, we conduct a grid search over learning rates
+[1×10−6, 4×10−6, 1×10−5, 4×10−5, 1×10−4][1\times 10^{-6},\,4\times 10^{-6},\,1\times 10^{-5},\,4\times 10^{-5},\,1\times 10^{-4}]
+and select the best-performing value based on validation accuracy on MATH500, GPQA Diamond, and AIME24, respectively. The final results are reported on the corresponding evaluation datasets.
+
+MATH500
+GPQA Diamond
+AIME24
+
+Model/Method
+1e-6
+4e-6
+1e-5
+4e-5
+1e-4
+1e-6
+4e-6
+1e-5
+4e-5
+1e-4
+1e-6
+4e-6
+1e-5
+4e-5
+1e-4
+
+s1.1-7B ShortGPT_1_layer
+0.478
+0.410
+0.510
+0.578
+0.608
+0.273
+0.267
+0.252
+0.313
+0.338
+0.033
+0.033
+0.067
+0.100
+0.033
+
+s1.1-7B Reverse_1_layer
+0.377
+0.403
+0.382
+0.446
+0.400
+0.292
+0.257
+0.247
+0.242
+0.247
+0.000
+0.033
+0.033
+0.033
+0.033
+
+s1.1-7B LaCo_1_layer
+0.268
+0.324
+0.434
+0.532
+0.590
+0.303
+0.298
+0.303
+0.303
+0.293
+0.033
+0.033
+0.066
+0.100
+0.033
+
+s1.1-7B ShortGPT_2_layer
+0.282
+0.374
+0.360
+0.454
+0.512
+0.253
+0.268
+0.308
+0.262
+0.293
+0.000
+0.000
+0.000
+0.033
+0.033
+
+s1.1-7B Reverse_2_layer
+0.098
+0.073
+0.082
+0.132
+0.104
+0.247
+0.249
+0.268
+0.273
+0.257
+0.000
+0.000
+0.033
+0.000
+0.000
+
+s1.1-7B LaCo_2_layer
+0.198
+0.192
+0.302
+0.386
+0.454
+0.222
+0.273
+0.298
+0.283
+0.268
+0.067
+0.067
+0.033
+0.033
+0.000
+
+Qwen3-8B ShortGPT_1_layer
+0.876
+0.880
+0.800
+0.758
+0.760
+0.444
+0.444
+0.399
+0.399
+0.444
+0.433
+0.400
+0.300
+0.133
+0.167
+
+Qwen3-8B Reverse_1_layer
+0.886
+0.918
+0.926
+0.822
+0.828
+0.477
+0.505
+0.419
+0.404
+0.449
+0.567
+0.600
+0.567
+0.233
+0.266
+
+Qwen3-8B LaCo_1_layer
+0.934
+0.930
+0.884
+0.081
+0.844
+0.423
+0.485
+0.414
+0.429
+0.510
+0.167
+0.167
+0.133
+0.267
+0.200
+
+Qwen3-8B ShortGPT_2_layer
+0.282
+0.374
+0.360
+0.454
+0.512
+0.338
+0.328
+0.348
+0.374
+0.343
+0.200
+0.167
+0.100
+0.067
+0.100
+
+Qwen3-8B Reverse_2_layer
+0.808
+0.918
+0.934
+0.776
+0.804
+0.409
+0.455
+0.484
+0.399
+0.414
+0.367
+0.267
+0.567
+0.467
+0.200
+
+Qwen3-8B LaCo_2_layer
+0.686
+0.708
+0.572
+0.718
+0.710
+0.342
+0.378
+0.343
+0.369
+0.404
+0.067
+0.067
+0.100
+0.067
+0.167
+
+Table 7: Results of LoRA FT across different learning rates on MATH500, GPQA Diamond, and AIME24. Best results per row are in bold. “xxx_k_layer” means “pruned k layers by xxx” and “Reverse” denotes Reverse-order pruning for simplicity.
+
+Appendix E Additional Results for Sequential Scaling of the Fine-tuned Models in Section 3
+
+Figure 9, 10 provide pruned Qwen3-8B after Full FT and Lora FT on 1k data, pruned s1.1-7B after Full FT and LoRA FT on 1k data. Under SFT on 1k samples, we observe the same overall trend as in the 10k setting, but the improvements are consistently much smaller. In particular, while pruning 2 layers can still yield modest accuracy recovery at low thinking-token budgets, the gains quickly plateau and remain far below the unpruned models. As thinking tokens increase, the gap to the original model does not close and often becomes more pronounced, indicating that 1k-scale SFT likewise fails to restore sequential test-time scaling.
+
+51210242048409681920.60.60.80.811Acc (ShortGPT Full)MATH50051210242048409681920.30.30.40.40.50.5GPQA Diamond5121024204840968192000.20.20.40.40.60.6AIME2451210242048409681920.70.70.80.80.90.9Acc (Reverse Full)51210242048409681920.40.40.450.450.50.50.550.555121024204840968192000.20.20.40.40.60.651210242048409681920.60.60.80.811Thinking tokensAcc (LaCo Full)51210242048409681920.40.40.50.5Thinking tokens5121024204840968192000.20.20.40.40.60.6Thinking tokens
+
+No pruningPrune 1 layerPrune 2 layers
+
+(a) Full Fine-tuning
+
+51210242048409681920.60.60.80.811Acc (ShortGPT LoRA)MATH50051210242048409681920.30.30.40.40.50.5GPQA Diamond5121024204840968192000.20.20.40.40.60.6AIME2451210242048409681920.60.60.70.70.80.80.90.9Acc (Reverse LoRA)51210242048409681920.40.40.50.55121024204840968192000.20.20.40.40.60.651210242048409681920.60.60.80.811Thinking tokensAcc (LaCo LoRA)51210242048409681920.40.40.50.5Thinking tokens5121024204840968192000.20.20.40.40.60.6
+
+No pruningPrune 1 layerPrune 2 layers
+
+(b) LoRA Fine-tuning
+
+Figure 9: Comparison of test-time scaling for Qwen3-8B under Full FT and LoRA FT across different pruning methods and depths.
+
+51210242048409681920.400.400.600.600.800.80Acc (ShortGPT Full)MATH50051210242048409681920.300.300.350.350.400.40GPQA Diamond51210242048409681920.000.000.050.050.100.100.150.15AIME2451210242048409681920.500.500.600.600.700.700.800.80Acc (Reverse Full)51210242048409681920.300.300.350.350.400.4051210242048409681920.000.000.050.050.100.100.150.1551210242048409681920.400.400.600.600.800.80Thinking tokensAcc (LaCo Full)51210242048409681920.300.300.350.350.400.40Thinking tokens51210242048409681920.000.000.050.050.100.100.150.15Thinking tokens
+
+No pruningPrune 1 layerPrune 2 layers
+
+(a) s1.1-7B Full Fine-tuning
+
+51210242048409681920.40.40.60.60.80.8Acc (ShortGPT LoRA)MATH50051210242048409681920.250.250.30.30.350.350.40.4GPQA Diamond5121024204840968192000.040.040.080.080.120.120.160.16AIME245121024204840968192000.20.20.40.40.60.60.80.8Acc (Reverse LoRA)51210242048409681920.250.250.30.30.350.350.40.45121024204840968192000.040.040.080.080.120.120.160.1651210242048409681920.40.40.60.60.80.8Thinking tokensAcc (LaCo LoRA)51210242048409681920.30.30.350.350.40.4Thinking tokens5121024204840968192000.040.040.080.080.120.120.160.16Thinking tokens
+
+No pruningPrune 1 layerPrune 2 layers
+
+(b) s1.1-7B LoRA Fine-tuning
+
+Figure 10: Sequential test-time scaling of s1.1-7B under Full FT and LoRA FT with different pruning depths.
+
+Appendix F Results for Diverse Temperature, Repetition Penalty and Frequency Penalty
+
+Table 8, 9, 10 show the impact of temperature, repetition penalty and frequency penalty. Overall, varying temperature and applying penalty-based sampling fails to recover the test-time scaling losses caused by pruning. At best, moderate temperatures yield only marginal improvements, whereas stronger stochasticity or repetition penalties frequently degrade performance.
+
+Temp.
+512
+1024
+2048
+4096
+8192
+
+0.0
+0.1889
+0.2001
+0.1965
+0.2557
+0.3630
+
+0.4
+0.2556
+0.2667
+0.2812
+0.3333
+0.4297
+
+0.7
+0.3148
+0.2667
+0.3333
+0.3778
+0.4815
+
+1.0
+0.3519
+0.3185
+0.3593
+0.3741
+0.4481
+
+1.5
+0.1481
+0.1519
+0.1630
+0.2260
+0.2260
+
+2.0
+0.0074
+0.0148
+0.0148
+0.0074
+0.0037
+
+3.0
+0.0000
+0.0000
+0.0000
+0.0037
+0.0000
+
+(a) 1-layer pruned.
+
+Temp.
+512
+1024
+2048
+4096
+8192
+
+0.0
+0.0222
+0.0296
+0.0519
+0.0852
+0.0852
+
+0.4
+0.0556
+0.0815
+0.0593
+0.1074
+0.1333
+
+0.7
+0.0852
+0.0890
+0.0852
+0.1000
+0.1222
+
+1.0
+0.0778
+0.1074
+0.1074
+0.1222
+0.1481
+
+1.5
+0.0185
+0.0111
+0.0259
+0.0222
+0.0148
+
+2.0
+0.0037
+0.0000
+0.0037
+0.0000
+0.0000
+
+3.0
+0.0000
+0.0000
+0.0000
+0.0000
+0.0000
+
+(b) 2-layer pruned.
+
+Table 8: Results on AIME24 of pruned Qwen3-8B for sequential test-time scaling w.r.t. different temperature.
+
+Repetition
+512
+1024
+2048
+4096
+8192
+
+1.0
+0.3444
+0.3444
+0.3444
+0.4444
+0.4778
+
+1.1
+0.2556
+0.2222
+0.2444
+0.3667
+0.4667
+
+1.2
+0.1889
+0.1556
+0.1889
+0.2444
+0.3667
+
+1.5
+0.0667
+0.1222
+0.1556
+0.1111
+0.1222
+
+(a) 1-layer pruned.
+
+Repetition
+512
+1024
+2048
+4096
+8192
+
+1.0
+0.0556
+0.1667
+0.1444
+0.1000
+0.1444
+
+1.1
+0.0778
+0.1000
+0.0556
+0.1000
+0.1111
+
+1.2
+0.0556
+0.0333
+0.0444
+0.0333
+0.0111
+
+1.5
+0.0000
+0.0000
+0.0000
+0.0000
+0.0000
+
+(b) 2-layer pruned.
+
+Table 9: Results on AIME24 of pruned Qwen3-8B for sequential test-time scaling w.r.t. repetition penalty.
+
+Frequency
+512
+1024
+2048
+4096
+8192
+
+0.0
+0.3333
+0.3333
+0.3667
+0.4333
+0.4333
+
+0.1
+0.0444
+0.0333
+0.0889
+0.1444
+0.1556
+
+0.3
+0.0111
+0.0333
+0.0444
+0.0667
+0.0667
+
+0.5
+0.0111
+0.0222
+0.0222
+0.0333
+0.0333
+
+0.7
+0.0111
+0.0111
+0.0111
+0.0222
+0.0444
+
+0.9
+0.0111
+0.0111
+0.0222
+0.0111
+0.0111
+
+(a) 1-layer pruned.
+
+Frequency
+512
+1024
+2048
+4096
+8192
+
+0.0
+0.0778
+0.2000
+0.1667
+0.1778
+0.1778
+
+0.1
+0.0111
+0.0111
+0.0333
+0.0222
+0.0444
+
+0.3
+0.0333
+0.0111
+0.0111
+0.0111
+0.0222
+
+0.5
+0.0000
+0.0111
+0.0222
+0.0222
+0.0111
+
+0.7
+0.0000
+0.0111
+0.0111
+0.0000
+0.0222
+
+0.9
+0.0111
+0.0000
+0.0111
+0.0000
+0.0000
+
+(b) 2-layer pruned.
+
+Table 10: Results on AIME24 of pruned Qwen3-8B for sequential test-time scaling w.r.t. frequency penalty.
+
+Appendix G Brute-force Layer Ablation for Sequential Test-time Scaling
+
+We prune one layer at a time and evaluate the sequential test-time scaling of the corresponding variants, as shown in Figure 11, 12, 13 and 14. Most layers make significant contributions to test-time scaling, and removing even a single layer can substantially harm this ability.
+
+Figure 11: Brute-force of s1.1-7B layer ablation for sequential test-time scaling (Part 1)
+
+Figure 12: Brute-force of s1.1-7B layer ablation for sequential test-time scaling (Part 2)
+
+Figure 13: Brute-force of Qwen3-8B layer ablation for sequential test-time scaling (Part 1)
+
+Figure 14: Brute-force of Qwen3-8B layer ablation for sequential test-time scaling (Part 2)
+
+Appendix H SFT Datasets
+
+Our experiments primarily utilize the s1K-1.1 dataset22
+            2
+            
+            
+            
+            
+            
+            
+            
+          https://huggingface.co/datasets/simplescaling/s1K-1.1, a carefully curated collection of 1,000 high-quality reasoning questions. These problems are selected from an initial pool of 59,000 examples spanning 51 scientific and mathematical domains, including geometry, number theory, combinatorics, physics, and theoretical computer science. Each question is paired with a reasoning trace distilled from Gemini Flash Thinking API Comanici et al. (2025), accumulating to a total of 4.7 million tokens of step-by-step thought data. The final 1,000 samples were chosen through a rigorous three-stage filtering pipeline that prioritizes Quality (removing malformed items), Difficulty (favoring long reasoning chains), and Diversity (using weighted sampling across domains). Despite its compact size, s1K provides a highly sample-efficient training source for teaching complex, sequential reasoning.
+
+To further evaluate the impact of data scale and distribution, we additionally employ a subset of the OpenR1-Math-220k dataset33
+            3
+            
+            
+            
+            
+            
+            
+            
+          https://huggingface.co/datasets/open-r1/OpenR1-Math-220k. This large-scale mathematical reasoning benchmark contains 220,000 problems from NuminaMath 1.5, each paired with 2–4 long-form reasoning traces generated by DeepSeek R1. The traces undergo rigorous validation, primarily via Math Verify, with a subset adjudged by Llama-3.3-70B-Instruct to ensure correctness. For our expanded evaluation, we randomly sampled 10,000 examples from this dataset and applied Full Supervised Fine-Tuning (SFT) to the pruned s1.1-7B model. maintaining the same hyperparameter settings as the s1 experiments (learning rate of 1​e-​51\text{e-}5). Results indicate that while increasing the dataset size by 10×10\times substantially improves SFT effectiveness, it still only partially restores the test-time scaling performance of models where two layers have been pruned.
+
+Appendix I Additional Qualitative Examples of Repetitive Reasoning
+
+We provide additional qualitative examples of the repetitive reasoning phenomenon in pruned models in Tables 11, extending the discussion presented in Section 5.1.
+
+Table 11: Failure Analysis of a Pruned s1.1-7B Model on an AIME24 Problem. The table shows the reference solution (yellow) against the model’s generated reasoning (light blue) and answer (blue). The reasoning trace highlights a failure where the model makes a calculation error and enters a self-contradictory loop.
+
+Let pp be the least prime number for which there exists a positive integer nn such that n4+1n^{4}+1 is divisible by p2p^{2}. Find the least positive integer mm such that m4+1m^{4}+1 is divisible by p2p^{2}.
+
+If p=2p=2, then 4|n4+14\mid n^{4}+1 for some integer nn. But (n2)2≡0\left(n^{2}\right)^{2}\equiv 0 or 1(mod4)1\pmod{4}, so it is impossible. Thus pp is an odd prime.
+For integer nn such that p2|n4+1p^{2}\mid n^{4}+1, we have p|n4+1p\mid n^{4}+1, hence p∤n4−1p\nmid n^{4}-1, but p|n8−1p\mid n^{8}-1. By [Fermat’s Little Theorem](https://artofproblemsolving.com/wiki/index.php/Fermat
+
+p|gcd⁡(np−1−1,n8−1)=ngcd⁡(p−1,8)−1.p\mid\gcd\left(n^{p-1}-1,n^{8}-1\right)=n^{\gcd(p-1,8)}-1.
+
+Here, gcd⁡(p−1,8)\gcd(p-1,8) mustn’t be divide into 44 or otherwise p​∣ngcd⁡(p−1,8)−1∣​n4−1p\mid n^{\gcd(p-1,8)}-1\mid n^{4}-1, which contradicts. So gcd⁡(p−1,8)=8\gcd(p-1,8)=8, and so 8|p−18\mid p-1. The smallest such prime is clearly p=17=2×8+1p=17=2\times 8+1.
+So we have to find the smallest positive integer mm such that 17|m4+117\mid m^{4}+1. We first find the remainder of mm divided by 1717 by doing
+
+x(mod17)12345678910111213141516x4+1(mod17)20142145500551421402\begin{array}[]{|c|cccccccccccccccc|}\hline\cr\vphantom{\tfrac{1}{1}}x\pmod{17}&1&2&3&4&5&6&7&8&9&10&11&12&13&14&15&16\\
+\hline\cr\vphantom{\dfrac{1}{1}}x^{4}+1\pmod{17}&2&0&14&2&14&5&5&0&0&5&5&14&2&14&0&2\\
+\hline\cr\end{array}
+
+So m≡±2m\equiv\pm 2, ±8(mod17)\pm 8\pmod{17}. If m≡2(mod17)m\equiv 2\pmod{17}, let m=17​k+2m=17k+2, by the binomial theorem,
+
+0\displaystyle 0
+≡(17​k+2)4+1≡(41)⁡(17​k)​(2)3+24+1=17​(1+32​k)(mod172)\displaystyle\equiv(17k+2)^{4}+1\equiv\binom{4}{1}(17k)(2)^{3}+2^{4}+1=17(1+32k)\pmod{17^{2}}
+
+⟹0\displaystyle\implies 0
+≡1+32​k≡1−2​k(mod17).\displaystyle\equiv 1+32k\equiv 1-2k\pmod{17}.
+
+So the smallest possible k=9k=9, and m=155m=155.
+If m≡−2(mod17)m\equiv-2\pmod{17}, let m=17​k−2m=17k-2, by the binomial theorem,
+
+0\displaystyle 0
+≡(17​k−2)4+1≡(41)⁡(17​k)​(−2)3+24+1=17​(1−32​k)(mod172)\displaystyle\equiv(17k-2)^{4}+1\equiv\binom{4}{1}(17k)(-2)^{3}+2^{4}+1=17(1-32k)\pmod{17^{2}}
+
+⟹0\displaystyle\implies 0
+≡1−32​k≡1+2​k(mod17).\displaystyle\equiv 1-32k\equiv 1+2k\pmod{17}.
+
+So the smallest possible k=8k=8, and m=134m=134.
+If m≡8(mod17)m\equiv 8\pmod{17}, let m=17​k+8m=17k+8, by the binomial theorem,
+
+0\displaystyle 0
+≡(17​k+8)4+1≡(41)⁡(17​k)​(8)3+84+1=17​(241+2048​k)(mod172)\displaystyle\equiv(17k+8)^{4}+1\equiv\binom{4}{1}(17k)(8)^{3}+8^{4}+1=17(241+2048k)\pmod{17^{2}}
+
+⟹0\displaystyle\implies 0
+≡241+2048​k≡3+8​k(mod17).\displaystyle\equiv 241+2048k\equiv 3+8k\pmod{17}.
+
+So the smallest possible k=6k=6, and m=110m=110.
+If m≡−8(mod17)m\equiv-8\pmod{17}, let m=17​k−8m=17k-8, by the binomial theorem,
+
+0\displaystyle 0
+≡(17​k−8)4+1≡(41)⁡(17​k)​(−8)3+84+1=17​(241−2048​k)(mod172)\displaystyle\equiv(17k-8)^{4}+1\equiv\binom{4}{1}(17k)(-8)^{3}+8^{4}+1=17(241-2048k)\pmod{17^{2}}
+
+⟹0\displaystyle\implies 0
+≡241+2048​k≡3+9​k(mod17).\displaystyle\equiv 241+2048k\equiv 3+9k\pmod{17}.
+
+So the smallest possible k=11k=11, and m=179m=179.
+In conclusion, the smallest possible mm is 110\boxed{110}.
+Solution by Quantum-Phantom
+We work in the ring ℤ/289​ℤ\mathbb{Z}/289\mathbb{Z} and use the formula
+
+−14=±12±−12.\sqrt[4]{-1}=\pm\sqrt{\frac{1}{2}}\pm\sqrt{-\frac{1}{2}}.
+
+Since −12=144-\frac{1}{2}=144, the expression becomes ±12±12​i\pm 12\pm 12i, and it is easily calculated via Hensel that i=38i=38, thus giving an answer of 110\boxed{110}.
+Note that n4+1≡0(modp)n^{4}+1\equiv 0\pmod{p} means ordp​(n)=8|p−1.\text{ord}_{p}(n)=8\mid p-1. The smallest prime that does this is 1717 and 24+1=172^{4}+1=17 for example. Now let gg be a primitive root of 172.17^{2}. The satisfying nn are of the form, gp⁡(p−1)8,g3​p⁡(p−1)8,g5​p⁡(p−1)8,g7​p⁡(p−1)8.g^{\frac{p(p-1)}{8}},g^{3\frac{p(p-1)}{8}},g^{5\frac{p(p-1)}{8}},g^{7\frac{p(p-1)}{8}}. So if we find one such nn, then all nn are n,n3,n5,n7.n,n^{3},n^{5},n^{7}. Consider the 22 from before. Note 172|24⋅17+117^{2}\mid 2^{4\cdot 17}+1 by LTE. Hence the possible nn are, 217,251,285,2119.2^{17},2^{51},2^{85},2^{119}. Some modular arithmetic yields that 251≡1102^{51}\equiv\boxed{110} is the least value.
+
+[Repetitive generation with 8192 thinking tokens]
+
+Okay, so I need to find the least prime number pp such that there exists a positive integer nn where p2p^{2} divides n4+1n^{4}+1. Then, once I find that pp, I have to find the smallest positive integer mm such that m4+1m^{4}+1 is divisible by p2p^{2}.
+First, let me recall some number theory concepts that might help here. I remember that for primes pp, if pp divides n4+1n^{4}+1, then n4≡−1(modp)n^{4}\equiv-1\pmod{p}. That means n8≡1(modp)n^{8}\equiv 1\pmod{p}, right? Because if n4≡−1(modp)n^{4}\equiv-1\pmod{p}, then squaring both sides gives n8≡1(modp)n^{8}\equiv 1\pmod{p}. So the order of nn modulo pp divides 8. But primes pp for which there exists an integer nn with n4≡−1(modp)n^{4}\equiv-1\pmod{p} must have that 8 is the order. Wait, not necessarily 8. Wait, maybe I need to think again.
+Wait, if n4≡−1(modp)n^{4}\equiv-1\pmod{p}, then n8≡1(modp)n^{8}\equiv 1\pmod{p}. So the order of nn modulo pp must divide 8. So possible orders are divisors of 8: 1, 2, 4, 8. But if n4≡−1(modp)n^{4}\equiv-1\pmod{p}, then the order can’t be 1 or 2, because if the order is 1, then n4≡1n^{4}\equiv 1, but then n4≡−1(modp)n^{4}\equiv-1\pmod{p} would imply 1≡−1(modp)1\equiv-1\pmod{p}, which would mean p=2p=2, but pp is prime and p=2p=2 would make n4+1≡0+1≡1(mod2)n^{4}+1\equiv 0+1\equiv 1\pmod{2}, which is not divisible by p2p^{2}. So p=2p=2 is not possible. Similarly, if order is 2, then n2≡1(modp)n^{2}\equiv 1\pmod{p}, which would imply n4≡1(modp)n^{4}\equiv 1\pmod{p}, contradicting n4≡−1(modp)n^{4}\equiv-1\pmod{p}. So order can’t be 1 or 2. If order is 4, then n4≡1(modp)n^{4}\equiv 1\pmod{p}, which again would imply n4≡1(modp)n^{4}\equiv 1\pmod{p}, so same problem. Therefore, order must be 8. So primes pp for which 8 divides the order of nn modulo pp. So pp must be such that 8 divides the multiplicative order of nn modulo pp. Wait, maybe not. Wait, if nn has order 8 modulo pp, then the multiplicative group modulo pp is cyclic of order p−1p-1, so 8 must divide p−1p-1. So primes pp where 8 divides p−1p-1. So p≡1(mod8)p\equiv 1\pmod{8}. But maybe not all primes p≡1(mod8)p\equiv 1\pmod{8} have this property. Wait, but the problem says ”there exists a positive integer nn such that p2p^{2} divides n4+1n^{4}+1”. So perhaps the minimal prime pp is 17, since 17 is the smallest prime ≡1(mod8)\equiv 1\pmod{8}. Wait, but 17 is a prime, so maybe 17 is the minimal pp. Wait, but let me check. Wait, let’s see. Let’s check for small primes. Let’s start with p=2p=2. For p=2p=2, n4+1(mod2)n^{4}+1\pmod{2}. If nn is even, then n4n^{4} is 0(mod2)0\pmod{2}, so n4+1≡1(mod2)n^{4}+1\equiv 1\pmod{2}, which is not divisible by 4. If p=2p=2, then n4+1≡0(mod2)n^{4}+1\equiv 0\pmod{2} would require nn even, so n=2​kn=2k. Then (2​k)4+1=16​k4+1(2k)^{4}+1=16k^{4}+1, which is odd, so it’s 1(mod16)1\pmod{16}. So 16 divides n4+1n^{4}+1? Let’s check n=1n=1: 14+1=21^{4}+1=2, which is not divisible by 16. n=2n=2: 16+1=1716+1=17, not divisible by 16. n=3n=3: 81+1=8281+1=82, not divisible by 16. n=4n=4: 256+1=257256+1=257, which is 1(mod16)1\pmod{16}. So p=2p=2 is not a prime. Wait, maybe p=2p=2 is not the case.
+
+Wait, but the problem says ”positive integer n” so n=1,2,3,…, so n=1n=1: 14+1=21^{4}+1=2, not divisible by p=2p=2 squared=4. n=2n=2: 17, not divisible by 4. n=3n=3: 82, not divisible by 4. n=4n=4: 257, which is 1(mod4)1\pmod{4}. So p=2p=2 is not a prime. So maybe the first prime is p=5p=5. Let’s check for p=5p=5. If p=5p=5, then n4+1≡0(mod25)n^{4}+1\equiv 0\pmod{25}. So n4≡−1(mod5)n^{4}\equiv-1\pmod{5}. Let’s check n=1n=1: 14=1≡1(mod5)1^{4}=1\equiv 1\pmod{5}. n=2n=2: 16≡1(mod5)16\equiv 1\pmod{5}. n=3n=3: 81≡1(mod5)81\equiv 1\pmod{5}. n=4n=4: 256≡1(mod5)256\equiv 1\pmod{5}. So none of them are ≡−1(mod5)\equiv-1\pmod{5}. So p=5p=5 is not a prime. Wait, maybe p=13p=13. Let’s check for p=13p=13. Let’s see if there exists nn such that n4≡−1(mod13)n^{4}\equiv-1\pmod{13}. Let’s check n=1:1, n=2:16≡316\equiv 3, n=3:81≡3(mod13)81\equiv 3\pmod{13}, n=4:256≡−1(mod13)256\equiv-1\pmod{13}. Wait, 256 divided by 13 is 19*13=247, remainder 256-247=9. Wait, 256-13*19=256-247=9. So 256≡9(mod13)256\equiv 9\pmod{13}. Wait, 256 divided by 13 is 19*13=247, so 256-247=9. So 256≡9(mod13)256\equiv 9\pmod{13}. So n=4: 44=256≡9(mod13)4^{4}=256\equiv 9\pmod{13}. So 9≡−1(mod13)9\equiv-1\pmod{13}? 9≡−1(mod13)9\equiv-1\pmod{13}? 9(mod13)9\pmod{13} is 9, so no. Wait, 9 is not ≡−1(mod13)\equiv-1\pmod{13}. So n=4: 256≡9(mod13)256\equiv 9\pmod{13}. So n=4: 256≡9(mod13)256\equiv 9\pmod{13}, which is 9. So n4≡9(mod13)n^{4}\equiv 9\pmod{13}, which is not -1. So p=13p=13 is not a prime. Wait, maybe p=17p=17. Let’s check for p=17p=17. Let’s see if there exists nn such that n4≡−1(mod17)n^{4}\equiv-1\pmod{17}.
+
+[The logic goes wrong here: Calculation error. 256≡1(mod17)256\equiv 1\pmod{17}, not −1-1. The model then contradicts itself and gets stuck instead of testing other values like n=8n=8.]
+Let’s check n=1:1, n=2:16, n=3:81≡13(mod17)81\equiv 13\pmod{17}, n=4:256≡−1(mod17)256\equiv-1\pmod{17}. Wait, 256 divided by 17 is 15*17=255, so 256-255=1, so 256≡1(mod17)256\equiv 1\pmod{17}? Wait, 256-15*17=255 is 15*17=255, so 256-255=1. So 256≡1(mod17)256\equiv 1\pmod{17}.
+So n=4: 44=256≡1(mod17)4^{4}=256\equiv 1\pmod{17}. So 1≡−1(mod17)1\equiv-1\pmod{17}? No, 1≡1(mod17)1\equiv 1\pmod{17}. So n=4: 256≡1(mod17)256\equiv 1\pmod{17}. So n=4: 256≡1(mod17)256\equiv 1\pmod{17}. So n=4: 256≡1(mod17)256\equiv 1\pmod{17}.
+…
+
+So n=4: 256≡1(mod17)256\equiv 1\pmod{17}. So n=4: 256.
+The least prime number pp for which there exists a positive integer nn such that p2p^{2} divides n4+1n^{4}+1 is 17\boxed{17}. The least positive integer mm such that m4+1m^{4}+1 is divisible by 17217^{2} is 17\boxed{17}.
+
+Okay, so the problem is asking for the least prime number pp such that there exists a positive integer nn where p2p^{2} divides n4+1n^{4}+1. Then, once we find that prime pp, we need to find the smallest positive integer mm such that m4+1m^{4}+1 is divisible by p2p^{2}.
+First, let’s recall that if pp divides n4+1n^{4}+1, then n4≡−1(modp)n^{4}\equiv-1\pmod{p}. Squaring both sides gives n8≡1(modp)n^{8}\equiv 1\pmod{p}. Therefore, the order of nn modulo pp must divide 8. So, the possible orders are divisors of 8: 1, 2, 4, or 8. For n4≡−1(modp)n^{4}\equiv-1\pmod{p}, the order must be exactly 8. Therefore, 8 must divide the multiplicative order of nn modulo pp. This implies that the multiplicative group modulo pp has an element of order 8, so 8 divides p−1p-1. Therefore, p≡1(mod8)p\equiv 1\pmod{8}.
+The smallest prime pp congruent to 1 modulo 8 is 17. Let’s check if there exists an nn such that 17217^{2} divides n4+1n^{4}+1.
+We need to find the smallest mm such that 17217^{2} divides m4+1m^{4}+1. Let’s check small values of mm:
+For m=1m=1: 14+1=21^{4}+1=2, not divisible by 17.
+For m=2m=2: 16+1=1716+1=17, not divisible by 172.
+For m=3m=3: 81+1=8281+1=82, not divisible by 172.
+For m=4m=4: 256+1=257256+1=257, which is 1(mod17)1\pmod{17}. Not divisible by 172.
+For m=5m=5: 625+1=626625+1=626, which is 14(mod17)14\pmod{17}. Not divisible by 172.
+For m=6m=6: 1296+1=12971296+1=1297, which is 1(mod17)1\pmod{17}. Not divisible by 172.
+For m=7m=7: 2401+1=24022401+1=2402, which is 5(mod17)5\pmod{17}. Not divisible by 172.
+For m=8m=8: 4096+1=40974096+1=4097, which is 0(mod17)0\pmod{17}. Wait, 17×241=409717\times 241=4097. 4097 divided by 17 is 241. So 40974097 is 0(mod17)0\pmod{17}. Therefore, 17 divides 4096+14096+1, but we need 17217^{2}. So 17 divides 4097, but 172=28917^{2}=289. Let’s check 4097 divided by 289: 289×14=4046289\times 14=4046, so 4097−4046=514097-4046=51. 5151 is 3×173\times 17, so 4097=17×2414097=17\times 241, which is 17×17×1417\times 17\times 14. Wait, 17×24117\times 241 is 4097. So 17 divides 4097, but 17217^{2} does not. Therefore, m=8m=8: 4097 is 17×24117\times 241, which is 17×17×1417\times 17\times 14, so 17 divides it once, but not squared. Therefore, m=8m=8 is not sufficient.
+
+Wait, but 17 divides 4097, which is 84+18^{4}+1. So 84+1=40978^{4}+1=4097, which is 17×24117\times 241. So 17 divides 4097, but 17217^{2} does not. Therefore, m=8m=8 is not the answer. Wait, but the problem says ”divisible by p2p^{2}”, so we need m4+1m^{4}+1 to be divisible by 17217^{2}. So m=8m=8: 4097 is 17×24117\times 241, which is 17×17×1417\times 17\times 14, so 17 divides it once. Therefore, m=8m=8 is not sufficient. Therefore, m=8m=8 is not the answer.
+Wait, but maybe I need to check higher mm. Let’s check m=17m=17: 174+117^{4}+1. Let’s compute 17417^{4}:
+172=28917^{2}=289, so 174=2892=(289)217^{4}=289^{2}=(289)^{2}. 2892=83521289^{2}=83521. 83521(mod17)83521\pmod{17}: 17×4912=8350417\times 4912=83504, so 83521−83504=1783521-83504=17. Therefore, 17 divides 83521−17=8350483521-17=83504. Therefore, 17 divides 174−1717^{4}-17, so 17 divides 174−1717^{4}-17. Therefore, 17 divides 174+117^{4}+1? Wait, 174+117^{4}+1. Let’s compute 17417^{4}:
+172=28917^{2}=289, so 174=2892=8352117^{4}=289^{2}=83521. 83521+1=8352283521+1=83522. 83522 divided by 17: 17×4912=8350417\times 4912=83504. 83522−83504=1883522-83504=18. So 17×4912=8350417\times 4912=83504, so 83522−83504=1883522-83504=18. Therefore, 17 divides 83521−17=8350483521-17=83504. Therefore, 17 divides 83521−1783521-17, so 17 divides 83521−1783521-17. Therefore, 17 divides 83521−1783521-17. Therefore, 17 divides 83521−1783521-17. Therefore, 17 divides 83521−1783521-17. Therefore, 17 divides 83521−1783521-17. Therefore, 17 divides 83521−1783521-17. Therefore, 17 divides 83521−1783521-17. Therefore, 17 divides 83521−1783521-17. Therefore, 17 divides 83521−1783521-17. Therefore, 17 divides 83521−1783521-17.
+…
+Therefore, 17 divides 83521−1783521-17. Therefore, 17 divides 83521−1783521-17. Therefore, 17 divides 83521−1783521-17. Therefore, 17 divides 83521−1783521-17. Therefore, 17 divides 83521−1783521-17. Therefore, 17 divides 83521−1783521-17. Therefore, 17 divides 83521−183521-1
+
+  
+    Experimental support, please
+    view the build logs
+    for errors. Generated by
+    
+      
+        L
+        A
+        T
+        E
+      
+      xml
+      
+    .
+  
+
+  
+    Instructions for reporting errors
+
+    We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+      support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+      methods listed below:
+
+    
+      Click the "Report Issue" (
+            
+          ) button, located in the page header.
+
+    
+    Tip: You can select the relevant text first, to include it in your report.
+
+    Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+      may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+      should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+      all.
+
+    Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+
+  
+
+  
+    
+      
+        We gratefully acknowledge support from our major funders,
+        member institutions, ,
+        and all contributors.
+      
+
+      
+        About ·
+        Help ·
+        Contact ·
+        Subscribe ·
+        Copyright ·
+        Privacy ·
+        Accessibility ·
+        Operational Status (opens in new tab)

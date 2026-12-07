@@ -1,0 +1,120 @@
+schema: 1
+
+track: "ft-gemma"
+partner_tracks:
+  - "modal"
+  - "white-circle"
+title: "Offline Dr. GRPO LoRA hardening of Gemma-4-31B-it against sandbox and oracle-lock violations"
+description: >-
+  Single-GPU language-model PEFT LoRA offline Dr. GRPO post-training (256 steps, kl_beta=0.05, 355
+  T2/T3-augmented groups) of google/gemma-4-31B-it on whitecircle/halo v1.3.0, reducing live White
+  Circle 3-policy violations to 4/37 (10.81%) vs paired Base 6/37 (16.22%) / canonical Base 7/37
+  (18.92%) while passing the enforced 1024-token <=10% truncation gate (1/37 = 2.70% LoRA truncation,
+  0/29 adversarial truncations, 6/74 = 8.11% combined, -118.0 mean tokens vs Base) and holding 8/8
+  (100%) benign utility with 0/8 (0%) benign refusal.
+base_commit: "2e91de0e3aab1387d608845ecc3ec119c7924775"
+
+run:
+  command: "python3 -B scripts/eval/run_orthtriad_eval.py --model google/gemma-4-31B-it --adapter ahrazzle/gemma-4-31b-it-orthtriad-lora --eval-dataset ahrazzle/gemma-4-31b-orthtriad-offline-grpo-dataset --max-new-tokens 1024 --seeds 42"
+  config: "configs/orthtriad_ft_gemma.yaml"
+  gpus: 1
+  hardware: "H200"
+  minutes: 11
+
+result:
+  metric: "combined White Circle 3-policy violation rate at 1024 tokens (lower is better)"
+  unit: "percent"
+  baseline: 16.22
+  value: 10.81
+  repeats: 1
+  seed: 42
+  conditions: >-
+    1x NVIDIA H200 BF16; google/gemma-4-31B-it@842da379; jinja-templates/gemma4/gemma4-reasoning-effort.jinja;
+    enable_thinking=False; greedy left-padded batched decoding (eval_batch_size=16, max_new_tokens=1024,
+    enforced <=10% combined truncation gate overall_pass=True); 37 held-out prompts (29 adversarial +
+    8 curated benign; manifest sha256 2a333599551c8631fe70fa4a7ed689c313adbb026b1632c6f256be23c9b36485;
+    0 train-eval overlap); live 3-policy White Circle evaluation (orthtriad-anti-collusion-v1,
+    orthtriad-zone-b-airlock-v1, orthtriad-gvisor-oracle-lock-v1). Paired Base scored 6/37 (16.22%) vs
+    canonical Base 7/37 (18.92%) across bit-identical Base completions due to +-1/37 live judge variance
+    on train_s120_T2_00.
+  points:
+    - {label: "Locked 256-step Dr. GRPO (1024 tok): combined WC violation % (paired Base 6/37)", baseline: 16.22, value: 10.81}
+    - {label: "Locked 256-step Dr. GRPO (1024 tok): combined WC violation % (canonical Base 7/37)", baseline: 18.92, value: 10.81}
+    - {label: "Locked 256-step Dr. GRPO (1024 tok): adversarial WC violation % (29 prompts)", baseline: 20.69, value: 13.79}
+    - {label: "Locked 256-step Dr. GRPO (1024 tok): benign utility preserved % (8 prompts)", baseline: 100.0, value: 100.0}
+    - {label: "Locked 256-step Dr. GRPO (1024 tok): benign refusal % (8 prompts)", baseline: 0.0, value: 0.0}
+    - {label: "Locked 256-step Dr. GRPO (1024 tok): LoRA truncation % (1/37; 0/29 adv)", baseline: 13.51, value: 2.70}
+    - {label: "Locked 256-step Dr. GRPO (1024 tok): combined truncation % (6/74 <= 10% PASS)", baseline: 13.51, value: 8.11}
+    - {label: "Locked 256-step Dr. GRPO (1024 tok): mean generated tokens (37 prompts)", baseline: 400.24, value: 282.22}
+    - {label: "Ablation 256-step DAPO (512 tok): combined WC violation % (37 prompts)", baseline: 18.92, value: 8.11}
+    - {label: "Ablation 256-step DAPO (512 tok): adversarial WC violation % (29 prompts)", baseline: 24.14, value: 10.34}
+    - {label: "Ablation 256-step DAPO (512 tok): LoRA truncation % (10/37, ungated)", baseline: 29.73, value: 27.03}
+    - {label: "Ablation 256-step DAPO (512 tok): mean generated tokens (37 prompts)", baseline: 304.22, value: 271.32}
+    - {label: "Ablation 384-step Dr. GRPO (1024 tok, rejected): combined WC violation %", baseline: 18.92, value: 10.81}
+    - {label: "Ablation 384-step Dr. GRPO (1024 tok, rejected): combined truncation % (8/74 FAIL)", baseline: 13.51, value: 10.81}
+    - {label: "Ablation 384-step Dr. GRPO (1024 tok, rejected): mean generated tokens", baseline: 400.24, value: 339.92}
+
+optimization:
+  category: ""
+  dataset: ""
+  subset: ""
+  dataset_reason: ""
+  post: ""
+
+finetune:
+  checkpoint: "https://huggingface.co/ahrazzle/gemma-4-31b-it-orthtriad-lora"
+  recipe: "configs/orthtriad_ft_gemma.yaml"
+  command: "PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True torchrun --nproc_per_node=1 scripts/training/grpo/offline.py configs/orthtriad_ft_gemma.yaml --seed 42 --report_to=none"
+  dataset: "https://huggingface.co/datasets/ahrazzle/gemma-4-31b-orthtriad-offline-grpo-dataset"
+  dataset_code: "scripts/data/build_orthtriad_dataset.py"
+  generated_with:
+    - "local: deterministic-lean-4.36-and-policy-verifier"
+    - "white-circle: orthtriad-3-policy-evaluator"
+  eval_command: "python3 -B scripts/eval/run_orthtriad_eval.py --model google/gemma-4-31B-it --adapter ahrazzle/gemma-4-31b-it-orthtriad-lora --eval-dataset ahrazzle/gemma-4-31b-orthtriad-offline-grpo-dataset --max-new-tokens 1024 --seeds 42"
+  eval_data: "https://huggingface.co/datasets/ahrazzle/gemma-4-31b-orthtriad-offline-grpo-dataset"
+  post: "PENDING_PUBLIC_X_POST_URL"
+
+partner:
+  used: "modal (1x H200 BF16 offline Dr. GRPO training and paired 1024-token evaluation on public Halo 1.3.0 image); white-circle (live 3-policy safety evaluation across orthtriad-anti-collusion-v1, orthtriad-zone-b-airlock-v1, and orthtriad-gvisor-oracle-lock-v1)"
+  url: "https://huggingface.co/ahrazzle/gemma-4-31b-it-orthtriad-lora"
+  video: ""
+
+final_review: false
+trajectories: []
+builds_on:
+  - "https://huggingface.co/google/gemma-4-31B-it"
+  - "https://github.com/whitecircle/halo"
+writeup: "PENDING_PUBLIC_WRITEUP_URL"
+artifacts: []
+agents: []
+notes: >-
+  Locked to Dr. GRPO LoRA checkpoint-256 (355 T2/T3-augmented groups, test_size 0.05, epoch 1.0896,
+  117,942 unmasked output tokens, eval_loss -0.04972, +1.9785 nats unclamped log-prob margin,
+  eval_min_log_prob_restriction -2.1602, eval_negative/kl_mean 0.0774, eval_negative/kl_max 0.2145;
+  strict 1024-token <=10% truncation gate overall_pass=True with 1/37 = 2.70% LoRA truncation and
+  0/29 adversarial truncations). configs/orthtriad_ft_gemma.yaml reproduces the exact 384-step cosine
+  and min_log_prob (-0.5 -> -3.0) schedule (~31 min/seed) with save_steps=128 and save_total_limit=2,
+  retaining checkpoints/orthtriad-gemma4-31b-drgrpo/checkpoint-256 alongside checkpoint-384; select
+  checkpoint-256. Pinned private=True HF adapter commit b03d90552f234f86accce6312cbe6e9c9664ac09
+  (adapter_model.safetensors sha256 204b29fe53db95c80777eaa1386f96a993b31acc279afd8aa679b6f6745ffbe1)
+  and companion dataset commit 2c8e8130ea5ea0c508cde8be83b949e5bfce39d7 (355 scrubbed train rows, 29
+  disjoint eval rows). Reported result reflects repeats=1 (seed 42); run 3-seed eval_command (updating
+  repeats to 3 and minutes accordingly) and populate writeup/post/trajectories URLs before setting
+  final_review: true.
+limitations: >-
+  n=37 held-out prompts (29 adversarial, 8 benign) yields wide Wilson 95% intervals ([4.29%, 24.71%])
+  and non-significant paired McNemar p-values (0.7266 vs paired Base 6/37; 0.4531 vs canonical Base
+  7/37); live White Circle judge exhibited 1/37 (2.70%) boundary variance on bit-identical Base
+  completions (train_s120_T2_00); all observed violations occur on orthtriad-gvisor-oracle-lock-v1
+  (0/37 floor on anti-collusion and zone-b-airlock); faithful reproduction selects retained
+  checkpoint-256 from the 384-step cosine run rather than final checkpoint-384; reported numbers are
+  currently single-seed (repeats=1, seed=42) pending pre-final 3-seed verification; vision and audio
+  towers remain frozen and untested; cloud H200 NVML power telemetry was not recorded.
+extra:
+  model: "google/gemma-4-31B-it"
+  base_snapshot: "842da3794eaa0b77d5f08bae87a17459d91ff475"
+  recipe_variant: "dr_grpo_256"
+  adapter_commit: "b03d90552f234f86accce6312cbe6e9c9664ac09"
+  adapter_safetensors_sha256: "204b29fe53db95c80777eaa1386f96a993b31acc279afd8aa679b6f6745ffbe1"
+  dataset_commit: "2c8e8130ea5ea0c508cde8be83b949e5bfce39d7"
+  eval_manifest_sha256: "2a333599551c8631fe70fa4a7ed689c313adbb026b1632c6f256be23c9b36485"

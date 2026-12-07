@@ -1,0 +1,93 @@
+│ .hermes/cache/scratch/probe_env.py
+│ @@ -0,0 +1,8 @@
+│ +import sys
+│ +print(sys.version)
+│ +for m in ("numpy", "torch", "transformers", "safetensors"):
+│ +    try:
+│ +        mod = __import__(m)
+│ +        print(m, getattr(mod, "__version__", "?"))
+│ +    except Exception as e:
+│ +        print(m, "MISSING", type(e).__name__)
+│ .hermes/cache/scratch/audit_math.py
+│ @@ -0,0 +1,131 @@
+│ +import random, math
+│ +
+│ +# ---------- 1. Reproduce _build_e1_canonical_pools (pure python) ----------
+│ +def magma_classify_exact(tbl):
+│ +    n = len(tbl)
+│ +    comm = all(tbl[i][j] == tbl[j][i] for i in range(n) for j in range(n))
+│ +    assoc = all(tbl[tbl[i][j]][k] == tbl[i][tbl[j][k]]
+│ +                for i in range(n) for j in range(n) for k in range(n))
+│ +    if comm and assoc: return 0
+│ +    if comm and not assoc: return 1
+│ +    if (not comm) and assoc: return 2
+│ +    return 3
+│ +
+│ +ca_seeds = [
+│ +    ((0,1,2,3),(1,2,3,0),(2,3,0,1),(3,0,1,2)),
+│ +    ((0,1,2,3),(1,0,3,2),(2,3,0,1),(3,2,1,0)),
+│ +    ((0,0,0,0),(0,1,1,1),(0,1,2,2),(0,1,2,3)),
+│ +    ((0,1,2,3),(1,1,2,3),(2,2,2,3),(3,3,3,3)),
+│ +    ((0,0,0,0),(0,1,0,1),(0,0,2,2),(0,1,2,3)),
+│ +    ((0,0,0,0),(0,1,2,3),(0,2,3,1),(0,3,1,2)),
+│ +    ((0,0,0,0),(0,0,0,0),(0,0,2,3),(0,0,3,2)),
+│ +    ((0,0,0,0),(0,1,1,0),(0,1,1,0),(0,0,0,0)),
+│ +    ((0,0,0,0),(0,0,0,1),(0,0,0,2),(0,1,2,3)),
+│ +    ((0,0,0,0),(0,1,0,0),(0,0,2,0),(0,0,0,3)),
+│ +    ((0,0,0,0),(0,0,0,0),(0,0,0,0),(0,0,0,0)),
+│ +    ((0,0,0,0),(0,0,1,1),(0,1,2,2),(0,1,2,2)),
+│ +]
+│ +nca_seeds = [
+│ +    ((0,0,0,0),(1,1,1,1),(2,2,2,2),(3,3,3,3)),
+│ +    ((0,1,2,3),(0,1,2,3),(0,1,2,3),(0,1,2,3)),
+│ +    ((0,1,0,1),(0,1,0,1),(2,3,2,3),(2,3,2,3)),
+│ +    ((0,0,2,2),(1,1,3,3),(0,0,2,2),(1,1,3,3)),
+│ +    ((0,0,0,0),(0,1,1,1),(0,2,2,2),(0,3,3,3)),
+│ +    ((0,0,0,0),(0,1,2,3),(0,1,2,3),(0,1,2,3)),
+│ +    ((0,1,2,3),(1,1,1,1),(2,2,2,2),(3,3,3,3)),
+│ +    ((0,1,2,3),(1,1,2,3),(2,1,2,3),(3,1,2,3)),
+│ +    ((0,0,0,0),(0,0,0,0),(0,0,2,2),(0,0,3,3)),
+│ +    ((0,0,0,0),(0,0,0,0),(0,0,2,3),(0,0,2,3)),
+│ +    ((0,0,0,0),(0,1,1,0),(0,2,2,0),(0,0,0,0)),
+│ +    ((0,0,0,0),(0,1,2,0),(0,1,2,0),(0,0,0,0)),
+│ +]
+│ +
+│ +perms = []
+│ +def _gen(arr, idx):
+│ +    if idx == len(arr):
+│ +        perms.append(tuple(arr)); return
+│ +    for i in range(idx, len(arr)):
+│ +        arr[idx], arr[i] = arr[i], arr[idx]
+│ +        _gen(arr, idx+1)
+│ +        arr[idx], arr[i] = arr[i], arr[idx]
+│ +_gen([0,1,2,3], 0)
+│ +
+│ +def _conj(tbl, p):
+│ +    inv = [0]*4
+│ +    for i, v in enumerate(p): inv[v] = i
+│ +    return tuple(tuple(p[tbl[inv[i]][inv[j]]] for j in range(4)) for i in range(4))
+│ +
+│ +rng = random.Random(202601)
+│ +pools = {0:[],1:[],2:[],3:[]}
+│ +seen = set()
+│ +for s in ca_seeds:
+│ +    for p in perms:
+│ +        t = _conj(s, p)
+│ +        if t not in seen and magma_classify_exact(t) == 0:
+│ +            seen.add(t); pools[0].append(t)
+│ +for s in nca_seeds:
+│ +    for p in perms:
+│ +        t = _conj(s, p)
+│ +        if t not in seen and magma_classify_exact(t) == 2:
+│ +            seen.add(t); pools[2].append(t)
+│ +
+│ +while len(pools[1]) < 160:
+│ +    grid = [[0]*4 for _ in range(4)]
+│ +    for i in range(4):
+│ +        for j in range(i,4):
+│ +            v = rng.randint(0,3); grid[i][j] = v; grid[j][i] = v
+│ +    t = tuple(tuple(r) for r in grid)
+│ +    if t not in seen and magma_classify_exact(t) == 1:
+│ … omitted 53 diff line(s) across 1 additional file(s)/section(s)
+
+session_id: local-e6f00bf468cb8e56114ba12daaeef57aef47f9497f0be40b44b1c18472e2acc8

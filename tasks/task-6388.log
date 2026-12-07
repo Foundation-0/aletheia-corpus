@@ -1,0 +1,1263 @@
+
+> build · deepseek-v4.1-flash
+I'll start by establishing the exact repo state and reading the frozen commit's relevant files.
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/weft-i44-dsgo && ls && wc -l weft/runtime/gateway/gateway.py weft/runtime/gateway/test_gateway_revert_atomicity.py scripts/check_lanes.py 2>&1
+CITATION.cff
+CODE_OF_CONDUCT.md
+CONTRIBUTING.md
+docs
+LICENSE
+LICENSE-docs
+NOTICE
+papers
+README.md
+REVIEWING.md
+scripts
+SECURITY.md
+siliconcordat
+site
+tools
+weft
+workers
+wrangler.jsonc
+wrangler.siliconcordat.jsonc
+  356 weft/runtime/gateway/gateway.py
+  459 weft/runtime/gateway/test_gateway_revert_atomicity.py
+   81 scripts/check_lanes.py
+  896 total
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/weft-i44-dsgo && git rev-parse HEAD && git status --porcelain && git log -1 --format='%H %s'
+ab93116088389f6d1984b102e86b24cabf57af54
+ab93116088389f6d1984b102e86b24cabf57af54 fix(gateway): enforce atomic revert semantics and fail-closed validation in LedgerTriadSimulator (Refs #44)
+> build · deepseek-v4.1-flash
+→ Read weft/runtime/gateway/gateway.py 
+→ Read weft/runtime/gateway/test_gateway_revert_atomicity.py 
+> build · deepseek-v4.1-flash
+Clean tree at `ab931160`. Now let me run the mandated test matrix and inspect supporting modules.
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/weft-i44-dsgo && cat scripts/check_lanes.py && echo '--- invariants ---' && sed -n '1,200p' weft/runtime/invariants.py
+#!/usr/bin/env python3
+"""Keep research records out of the build repository.
+
+weft holds code, CI, the site, the papers and the program documents. Experiment
+records, audits, incident write-ups and design notes live in
+Moissanite-Labs/weft-loom. This check reads the tracked tree, so it needs no
+history and runs the same on a pull request, a merge group and main.
+
+Exit status: 0 when the tree is clean, 1 when a research path is tracked here.
+"""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+LOOM = "https://github.com/Moissanite-Labs/weft-loom"
+
+# Directories that belong to weft-loom. Nothing may be tracked under them here.
+RESEARCH_DIRS = (
+    "docs/program/experiments/",
+    "docs/program/audit/",
+    "experiments/",
+    "audit/",
+    "incidents/",
+    "notes/",
+)
+
+# Design notes that stay here because papers, the site self-test or the README
+# cite them by path. New design notes go to weft-loom's notes/.
+DESIGN_NOTES_DIR = "docs/design-notes/"
+KEPT_DESIGN_NOTES = frozenset(
+    {
+        "docs/design-notes/apple-silicon-dissipative-swarm.md",
+        "docs/design-notes/constitution-vs-contract.md",
+    }
+)
+
+
+def tracked_files(root: Path = ROOT) -> list[str]:
+    out = subprocess.run(
+        ["git", "ls-files", "-z"], cwd=root, check=True, capture_output=True
+    ).stdout
+    return [p for p in out.decode("utf-8").split("\0") if p]
+
+
+def misplaced(paths: list[str]) -> list[str]:
+    bad = []
+    for path in paths:
+        if path.startswith(RESEARCH_DIRS):
+            bad.append(path)
+        elif path.startswith(DESIGN_NOTES_DIR) and path not in KEPT_DESIGN_NOTES:
+            bad.append(path)
+    return sorted(bad)
+
+
+def main() -> int:
+    bad = misplaced(tracked_files())
+    if not bad:
+        print("lane check: no research records tracked in weft")
+        return 0
+    print(
+        f"lane check: {len(bad)} file(s) belong in weft-loom ({LOOM}), not here:",
+        file=sys.stderr,
+    )
+    for path in bad[:50]:
+        print(f"  {path}", file=sys.stderr)
+    if len(bad) > 50:
+        print(f"  ... and {len(bad) - 50} more", file=sys.stderr)
+    print(
+        "Experiment records go to weft-loom experiments/, audits to audit/, design "
+        "notes to notes/. See CONTRIBUTING.md, 'Where things live'.",
+        file=sys.stderr,
+    )
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+--- invariants ---
+sed: can't read weft/runtime/invariants.py: No such file or directory
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/weft-i44-dsgo && for flags in "-I -B" "-I -O -B" "-I -B -W error"; do echo "== python3 $flags =="; python3 $flags weft/runtime/gateway/test_gateway_revert_atomicity.py -v 2>&1 | tail -20; echo "exit=${PIPESTATUS[0]}"; done
+== python3 -I -B ==
+test_adjudicate_dismissal_zero_penalty_and_reject_paths_atomic (__main__.TestGatewayRevertAtomicity.test_adjudicate_dismissal_zero_penalty_and_reject_paths_atomic) ... ok
+test_adjudicate_insufficient_balance_reverts_atomically_and_allows_retry (__main__.TestGatewayRevertAtomicity.test_adjudicate_insufficient_balance_reverts_atomically_and_allows_retry)
+Issue #44 headline bug: insufficient slash balance must leave dispute unadjudicated. ... ok
+test_constructor_and_rpc_endpoint_fail_closed_guards (__main__.TestGatewayRevertAtomicity.test_constructor_and_rpc_endpoint_fail_closed_guards) ... ok
+test_issue44_policy_boundaries_remain_untouched (__main__.TestGatewayRevertAtomicity.test_issue44_policy_boundaries_remain_untouched)
+Pin #44 scope separation: economic rounding and lineage-vs-direct priority are unchanged. ... ok
+test_mint_auth_provenance_splicing_and_excision_fail_closed_atomically (__main__.TestGatewayRevertAtomicity.test_mint_auth_provenance_splicing_and_excision_fail_closed_atomically) ... ok
+test_report_tension_fracture_rejects_nonfinite_negative_and_zero_inputs (__main__.TestGatewayRevertAtomicity.test_report_tension_fracture_rejects_nonfinite_negative_and_zero_inputs) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 0.007s
+
+OK
+exit=0
+== python3 -I -O -B ==
+test_adjudicate_dismissal_zero_penalty_and_reject_paths_atomic (__main__.TestGatewayRevertAtomicity.test_adjudicate_dismissal_zero_penalty_and_reject_paths_atomic) ... ok
+test_adjudicate_insufficient_balance_reverts_atomically_and_allows_retry (__main__.TestGatewayRevertAtomicity.test_adjudicate_insufficient_balance_reverts_atomically_and_allows_retry)
+Issue #44 headline bug: insufficient slash balance must leave dispute unadjudicated. ... ok
+test_constructor_and_rpc_endpoint_fail_closed_guards (__main__.TestGatewayRevertAtomicity.test_constructor_and_rpc_endpoint_fail_closed_guards) ... ok
+test_issue44_policy_boundaries_remain_untouched (__main__.TestGatewayRevertAtomicity.test_issue44_policy_boundaries_remain_untouched)
+Pin #44 scope separation: economic rounding and lineage-vs-direct priority are unchanged. ... ok
+test_mint_auth_provenance_splicing_and_excision_fail_closed_atomically (__main__.TestGatewayRevertAtomicity.test_mint_auth_provenance_splicing_and_excision_fail_closed_atomically) ... ok
+test_report_tension_fracture_rejects_nonfinite_negative_and_zero_inputs (__main__.TestGatewayRevertAtomicity.test_report_tension_fracture_rejects_nonfinite_negative_and_zero_inputs) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 0.004s
+
+OK
+exit=0
+== python3 -I -B -W error ==
+test_adjudicate_dismissal_zero_penalty_and_reject_paths_atomic (__main__.TestGatewayRevertAtomicity.test_adjudicate_dismissal_zero_penalty_and_reject_paths_atomic) ... ok
+test_adjudicate_insufficient_balance_reverts_atomically_and_allows_retry (__main__.TestGatewayRevertAtomicity.test_adjudicate_insufficient_balance_reverts_atomically_and_allows_retry)
+Issue #44 headline bug: insufficient slash balance must leave dispute unadjudicated. ... ok
+test_constructor_and_rpc_endpoint_fail_closed_guards (__main__.TestGatewayRevertAtomicity.test_constructor_and_rpc_endpoint_fail_closed_guards) ... ok
+test_issue44_policy_boundaries_remain_untouched (__main__.TestGatewayRevertAtomicity.test_issue44_policy_boundaries_remain_untouched)
+Pin #44 scope separation: economic rounding and lineage-vs-direct priority are unchanged. ... ok
+test_mint_auth_provenance_splicing_and_excision_fail_closed_atomically (__main__.TestGatewayRevertAtomicity.test_mint_auth_provenance_splicing_and_excision_fail_closed_atomically) ... ok
+test_report_tension_fracture_rejects_nonfinite_negative_and_zero_inputs (__main__.TestGatewayRevertAtomicity.test_report_tension_fracture_rejects_nonfinite_negative_and_zero_inputs) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 0.004s
+
+OK
+exit=0
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/weft-i44-dsgo && find weft -name 'invariants*' && python3 -I -B -c "import sys; sys.path.insert(0,'.'); import weft.runtime.gateway.gateway as g; print(g.__file__)"
+weft/runtime/invariants
+weft/runtime/invariants/invariants.py
+[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/weft-i44-dsgo/weft/runtime/gateway/gateway.py
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/weft-i44-dsgo && echo '== discover -I -B =='; python3 -I -B -m unittest discover -s weft/runtime/gateway -v 2>&1 | tail -8; echo "exit=${PIPESTATUS[0]}"; echo '== discover -I -O -B =='; python3 -I -O -B -m unittest discover -s weft/runtime/gateway 2>&1 | tail -4; echo "exit=${PIPESTATUS[0]}"; echo '== discover -I -B -W error =='; python3 -I -B -W error -m unittest discover -s weft/runtime/gateway 2>&1 | tail -4; echo "exit=${PIPESTATUS[0]}"; echo '== check_lanes =='; python3 -I -B scripts/check_lanes.py; echo "exit=$?"; python3 -I -O -B scripts/check_lanes.py; echo "exit=$?"; python3 -I -B -W error scripts/check_lanes.py; echo "exit=$?"
+== discover -I -B ==
+    )
+ModuleNotFoundError: No module named 'weft'
+
+
+----------------------------------------------------------------------
+Ran 7 tests in 0.056s
+
+FAILED (errors=1)
+exit=1
+== discover -I -O -B ==
+----------------------------------------------------------------------
+Ran 7 tests in 0.008s
+
+FAILED (errors=1)
+exit=1
+== discover -I -B -W error ==
+----------------------------------------------------------------------
+Ran 7 tests in 0.007s
+
+FAILED (errors=1)
+exit=1
+== check_lanes ==
+lane check: no research records tracked in weft
+exit=0
+lane check: no research records tracked in weft
+exit=0
+lane check: no research records tracked in weft
+exit=0
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/weft-i44-dsgo && ls -la weft/runtime/gateway/ && echo '--- full discover error ---' && python3 -I -B -m unittest discover -s weft/runtime/gateway -v 2>&1 | head -40
+total 56
+drwxr-xr-x 1 shahid shahid   178 Nov 22 23:15 .
+drwxr-xr-x 1 shahid shahid   100 Nov 22 22:44 ..
+-rw-r--r-- 1 shahid shahid 14786 Nov 22 23:27 gateway.py
+-rw-r--r-- 1 shahid shahid   523 Nov 22 22:44 __init__.py
+-rw-r--r-- 1 shahid shahid  2801 Nov 22 22:44 keccak256.py
+-rw-r--r-- 1 shahid shahid  1134 Nov 22 22:44 README.md
+-rw-r--r-- 1 shahid shahid  4172 Nov 22 22:44 test_gateway.py
+-rw-r--r-- 1 shahid shahid 19162 Nov 22 23:15 test_gateway_revert_atomicity.py
+--- full discover error ---
+test_gateway (unittest.loader._FailedTest.test_gateway) ... ERROR
+test_adjudicate_dismissal_zero_penalty_and_reject_paths_atomic (test_gateway_revert_atomicity.TestGatewayRevertAtomicity.test_adjudicate_dismissal_zero_penalty_and_reject_paths_atomic) ... ok
+test_adjudicate_insufficient_balance_reverts_atomically_and_allows_retry (test_gateway_revert_atomicity.TestGatewayRevertAtomicity.test_adjudicate_insufficient_balance_reverts_atomically_and_allows_retry)
+Issue #44 headline bug: insufficient slash balance must leave dispute unadjudicated. ... ok
+test_constructor_and_rpc_endpoint_fail_closed_guards (test_gateway_revert_atomicity.TestGatewayRevertAtomicity.test_constructor_and_rpc_endpoint_fail_closed_guards) ... ok
+test_issue44_policy_boundaries_remain_untouched (test_gateway_revert_atomicity.TestGatewayRevertAtomicity.test_issue44_policy_boundaries_remain_untouched)
+Pin #44 scope separation: economic rounding and lineage-vs-direct priority are unchanged. ... ok
+test_mint_auth_provenance_splicing_and_excision_fail_closed_atomically (test_gateway_revert_atomicity.TestGatewayRevertAtomicity.test_mint_auth_provenance_splicing_and_excision_fail_closed_atomically) ... ok
+test_report_tension_fracture_rejects_nonfinite_negative_and_zero_inputs (test_gateway_revert_atomicity.TestGatewayRevertAtomicity.test_report_tension_fracture_rejects_nonfinite_negative_and_zero_inputs) ... ok
+
+======================================================================
+ERROR: test_gateway (unittest.loader._FailedTest.test_gateway)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_gateway
+Traceback (most recent call last):
+  File "/usr/lib/python3.14/unittest/loader.py", line 433, in _find_test_path
+    module = self._get_module_from_name(name)
+  File "/usr/lib/python3.14/unittest/loader.py", line 374, in _get_module_from_name
+    __import__(name)
+    ~~~~~~~~~~^^^^^^
+  File "[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/weft-i44-dsgo/weft/runtime/gateway/test_gateway.py", line 7, in <module>
+    from weft.runtime.gateway import (
+    ...<4 lines>...
+    )
+ModuleNotFoundError: No module named 'weft'
+
+
+----------------------------------------------------------------------
+Ran 7 tests in 0.007s
+
+FAILED (errors=1)
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/weft-i44-dsgo && echo '== bare assert scan =='; grep -nE '(^|[^.[:alnum:]_])assert[[:space:]]' weft/runtime/gateway/gateway.py weft/runtime/gateway/test_gateway_revert_atomicity.py || echo 'none'; echo '== ast assert scan =='; python3 - <<'EOF'
+import ast
+for p in ["weft/runtime/gateway/gateway.py","weft/runtime/gateway/test_gateway_revert_atomicity.py"]:
+    t=ast.parse(open(p).read())
+    ns=[n for n in ast.walk(t) if isinstance(n,ast.Assert)]
+    print(p, "Assert nodes:", len(ns), [n.lineno for n in ns])
+EOF
+echo '== invariants =='; cat weft/runtime/invariants/invariants.py
+== bare assert scan ==
+none
+== ast assert scan ==
+weft/runtime/gateway/gateway.py Assert nodes: 0 []
+weft/runtime/gateway/test_gateway_revert_atomicity.py Assert nodes: 0 []
+== invariants ==
+#!/usr/bin/env python3
+"""
+Weft Invariants Gate (Codebase C2 — Interface I3)
+=================================================
+Pure, zero-side-effect safety predicates shared across:
+  - C1 (`weft/runtime/plasm/`): mitotic weight update gate
+  - C3 (`weft/runtime/ic/`): metabolic valve reduction gate
+  - C5 (`weft/runtime/gateway/`): off-chain excision monitor
+
+Provenance:
+  - Repaired from `weft/terrafab-calc.md:50-100` (C header) and `weft/README.md:389-504`.
+  - Fixes Issue #2 (saved-baseline distance `||W_cand - W_base||_F <= r_invariant`
+    instead of the compared-sizes trap `| ||W_cand|| - ||W_base|| |`) and M6
+    (pre-check `budget >= cost > 0` before decrementing budget; reject NaN/Inf).
+"""
+
+from __future__ import annotations
+
+import json
+import math
+from pathlib import Path
+from typing import Any, Dict, Iterable, Optional, Sequence, Tuple
+
+R_INVARIANT: float = 120.0
+TENSION_MAX: float = 85.0
+HOMEOSTATIC_TENSION_MIN: float = 15.0
+HOMEOSTATIC_TENSION_MAX: float = 35.0
+ROYALTY_UPSTREAM_BPS: int = 1500
+ROYALTY_WEAVER_BPS: int = 8500
+
+VECTORS_PATH = Path(__file__).resolve().parent / "vectors.json"
+
+
+def _flatten_floats(arr: Any) -> Iterable[float]:
+    """Flatten nested lists, numpy arrays, or torch tensors into Python floats."""
+    if hasattr(arr, "detach"):
+        arr = arr.detach().cpu().reshape(-1).tolist()
+    elif hasattr(arr, "reshape"):
+        arr = arr.reshape(-1).tolist()
+    if isinstance(arr, (list, tuple)):
+        for item in arr:
+            if isinstance(item, (list, tuple)):
+                yield from _flatten_floats(item)
+            elif isinstance(item, str):
+                yield float(item)
+            else:
+                yield float(item)
+    else:
+        yield float(arr)
+
+
+def _f32_bits(val: float) -> int:
+    import struct
+    return struct.unpack("<I", struct.pack("<f", float(val)))[0]
+
+
+def _masked_frobenius_distance_f64(
+    baseline_w: Sequence[float],
+    candidate_w: Sequence[float],
+    locked_mask: Optional[Sequence[int]],
+) -> Tuple[bool, float]:
+    """Neumaier scaled binary64 accumulation matching `weft_frobenius_distance_masked_f64`."""
+    scale = 0.0
+    ssq = 1.0
+    comp = 0.0
+    for i, (b, c) in enumerate(zip(baseline_w, candidate_w)):
+        if not (math.isfinite(b) and math.isfinite(c)):
+            return False, float("inf")
+        if locked_mask is not None and int(locked_mask[i]) != 0:
+            if not (b == 0.0 and c == 0.0):
+                if _f32_bits(b) != _f32_bits(c):
+                    return False, float("inf")
+            continue
+        abs_diff = abs(float(c) - float(b))
+        if abs_diff == 0.0:
+            continue
+        if scale < abs_diff:
+            ratio = scale / abs_diff
+            ratio_sq = ratio * ratio
+            ssq = 1.0 + ssq * ratio_sq
+            comp = comp * ratio_sq
+            scale = abs_diff
+        else:
+            ratio = abs_diff / scale
+            term = ratio * ratio
+            t = ssq + term
+            comp += (ssq - t) + term if abs(ssq) >= term else (term - t) + ssq
+            ssq = t
+    dist = 0.0 if scale == 0.0 else scale * math.sqrt(ssq + comp)
+    if not math.isfinite(dist):
+        return False, float("inf")
+    return True, dist
+
+
+def verify_weight_update_safety_ex(
+    baseline_w: Any,
+    candidate_w: Any,
+    r_invariant: float,
+    current_budget: float,
+    step_cost: float,
+    locked_mask: Optional[Sequence[int]] = None,
+) -> Tuple[bool, float, float, str]:
+    """
+    Evaluate the baseline-relative Frobenius distance and metabolic budget gate.
+
+    Returns `(accepted, baseline_distance, remaining_budget, reason)`.
+    Notice that on rejection due to weight safety, non-finite values, or a
+    non-positive step_cost, the caller's budget is not consumed
+    (`remaining_budget == current_budget`). A negative cost therefore cannot
+    mint budget. On a non-positive current_budget, a negative radius, or a
+    budget underflow, remaining_budget reports `current_budget - step_cost`
+    so callers can inspect the deficit.
+    """
+    b_val = float(current_budget)
+    c_val = float(step_cost)
+    r_val = float(r_invariant)
+
+    if not (math.isfinite(b_val) and math.isfinite(c_val) and math.isfinite(r_val)):
+        return False, float("inf"), float("nan"), "non_finite_parameters"
+    if c_val <= 0.0:
+        return False, float("inf"), b_val, "non_positive_budget_or_cost"
+    if b_val <= 0.0 or r_val < 0.0:
+        return False, float("inf"), b_val - c_val, "non_positive_budget_or_cost"
+    if b_val < c_val:
+        return False, float("inf"), b_val - c_val, "insufficient_metabolic_budget"
+
+    # Fast path for torch tensors when available (unmasked only; shared JSON mask cases use lists)
+    if locked_mask is None and hasattr(baseline_w, "detach") and hasattr(candidate_w, "detach"):
+        import torch
+        if baseline_w.shape != candidate_w.shape or baseline_w.numel() == 0:
+            return False, float("inf"), b_val, "shape_mismatch"
+        if not bool(torch.isfinite(baseline_w).all().item() and torch.isfinite(candidate_w).all().item()):
+            return False, float("inf"), b_val, "non_finite_weights"
+        # Subtract and accumulate in float64, as the list path does. In float32 the
+        # norm can round a move that is over the radius down to an accept (#213).
+        # On CPU, because MPS tensors cannot convert to float64.
+        diff = candidate_w.detach().cpu().to(torch.float64) - baseline_w.detach().cpu().to(torch.float64)
+        dist = float(torch.linalg.norm(diff).item())
+        if not math.isfinite(dist):
+            return False, float("inf"), b_val, "non_finite_weights"
+        if dist > r_val:
+            return False, dist, b_val, "baseline_distance_exceeded"
+        return True, dist, b_val - c_val, "ok"
+
+    base_flat = list(_flatten_floats(baseline_w))
+    cand_flat = list(_flatten_floats(candidate_w))
+    if len(base_flat) != len(cand_flat) or len(base_flat) == 0:
+        return False, float("inf"), b_val, "shape_mismatch"
+    if locked_mask is not None and len(locked_mask) != len(base_flat):
+        return False, float("inf"), b_val, "shape_mismatch"
+
+    if locked_mask is None:
+        sq_sum = 0.0
+        for b_elem, c_elem in zip(base_flat, cand_flat):
+            if not (math.isfinite(b_elem) and math.isfinite(c_elem)):
+                return False, float("inf"), b_val, "non_finite_weights"
+            diff = c_elem - b_elem
+            sq_sum += diff * diff
+        dist = math.sqrt(sq_sum)
+        dist_ok = math.isfinite(dist)
+    else:
+        dist_ok, dist = _masked_frobenius_distance_f64(base_flat, cand_flat, locked_mask)
+
+    if not dist_ok:
+        return False, float("inf"), b_val, "non_finite_weights"
+    dist_out = float(dist)
+    if dist > float(r_val):
+        return False, dist_out, b_val, "baseline_distance_exceeded"
+
+    return True, dist_out, b_val - c_val, "ok"
+
+
+def _frobenius_norm(arr: Any) -> float:
+    if hasattr(arr, "detach"):
+        import torch
+        return float(torch.linalg.norm(arr.detach().cpu().to(torch.float64)).item())
+    vals = list(_flatten_floats(arr))
+    return math.sqrt(sum(v * v for v in vals))
+
+
+def verify_weight_update_safety(
+    baseline_weights: Any,
+    current_weights: Any,
+    candidate_weights: Any,
+    remaining_budget: float,
+    update_cost: float,
+    max_baseline_distance: float = R_INVARIANT,
+) -> Dict[str, Any]:
+    """
+    Refuse a weight update unless the remaining budget is finite and positive,
+    the candidate is numeric, and drift is measured from the stored baseline
+    (not the size delta between current and candidate weights).
+    """
+    compared_sizes = abs(
+        _frobenius_norm(candidate_weights) - _frobenius_norm(current_weights)
+    )
+
+    if not math.isfinite(remaining_budget):
+        return {
+            "accepted": False,
+            "reason": "remaining_budget_not_finite",
+            "compared_sizes": compared_sizes,
+            "remaining_budget": remaining_budget,
+        }
+    if remaining_budget <= 0:
+        return {
+            "accepted": False,
+            "reason": "remaining_budget_exhausted",
+            "compared_sizes": compared_sizes,
+            "remaining_budget": remaining_budget,
+        }
+    if not math.isfinite(update_cost) or update_cost <= 0:
+        return {
+            "accepted": False,
+            "reason": "update_cost_not_finite",
+            "compared_sizes": compared_sizes,
+            "remaining_budget": remaining_budget,
+        }
+
+    accepted, dist, rem, reason = verify_weight_update_safety_ex(
+        baseline_weights,
+        candidate_weights,
+        max_baseline_distance,
+        remaining_budget,
+        update_cost,
+    )
+    if reason == "non_finite_weights":
+        return {
+            "accepted": False,
+            "reason": "baseline_distance_not_finite",
+            "compared_sizes": compared_sizes,
+            "baseline_distance": float("nan"),
+            "remaining_budget": remaining_budget,
+        }
+    if reason == "insufficient_metabolic_budget":
+        return {
+            "accepted": False,
+            "reason": "remaining_budget_underflow",
+            "compared_sizes": compared_sizes,
+            "baseline_distance": dist,
+            "remaining_budget": rem,
+        }
+    if not accepted:
+        return {
+            "accepted": False,
+            "reason": reason,
+            "compared_sizes": compared_sizes,
+            "baseline_distance": dist,
+            "remaining_budget": remaining_budget,
+        }
+    return {
+        "accepted": True,
+        "reason": "ok",
+        "compared_sizes": compared_sizes,
+        "baseline_distance": dist,
+        "remaining_budget": rem,
+    }
+
+
+def verify_tension_bound(
+    tension: float,
+    max_tension: float = TENSION_MAX,
+    homeostatic_min: float = HOMEOSTATIC_TENSION_MIN,
+    homeostatic_max: float = HOMEOSTATIC_TENSION_MAX,
+) -> Dict[str, Any]:
+    """Check whether organizational/cellular tension is within the invariant bound."""
+    t_val = float(tension)
+    m_val = float(max_tension)
+    if not (math.isfinite(t_val) and math.isfinite(m_val)) or t_val < 0.0:
+        return {
+            "accepted": False,
+            "homeostatic": False,
+            "excision_triggered": True,
+            "tension": t_val,
+            "max_tension": m_val,
+            "reason": "negative_or_non_finite_tension",
+        }
+    accepted = t_val <= m_val
+    homeostatic = homeostatic_min <= t_val <= homeostatic_max
+    return {
+        "accepted": accepted,
+        "homeostatic": homeostatic,
+        "excision_triggered": not accepted,
+        "tension": t_val,
+        "max_tension": m_val,
+        "reason": "ok" if accepted else "tension_exceeds_max",
+    }
+
+
+def compute_royalty_split(
+    gross_wei: int,
+    upstream_bps: int = ROYALTY_UPSTREAM_BPS,
+) -> Dict[str, int]:
+    """Compute the 15% upstream / 85% weaver metabolic valve split in integer wei."""
+    gross = int(gross_wei)
+    bps = int(upstream_bps)
+    if gross < 0 or not (0 <= bps <= 10000):
+        raise ValueError("gross_wei must be >= 0 and upstream_bps in [0, 10000]")
+    upstream = (gross * bps) // 10000
+    weaver = gross - upstream
+    return {
+        "gross_wei": gross,
+        "upstream_bps": bps,
+        "upstream_wei": upstream,
+        "weaver_wei": weaver,
+    }
+
+
+def load_conformance_vectors() -> Dict[str, Any]:
+    with VECTORS_PATH.open("r", encoding="utf-8") as fh:
+        return json.load(fh)
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/weft-i44-dsgo && echo '== git show stat =='; git show --stat --oneline HEAD; echo '== parent discover -I -B =='; git stash list; git show HEAD^:weft/runtime/gateway/test_gateway.py | sed -n '1,15p'; echo '== discover without -I =='; python3 -B -m unittest discover -s weft/runtime/gateway 2>&1 | tail -3; echo "exit=${PIPESTATUS[0]}"; echo '== discover -t . with -I =='; python3 -I -B -m unittest discover -s weft/runtime/gateway -t . 2>&1 | tail -3; echo "exit=${PIPESTATUS[0]}"
+== git show stat ==
+ab93116 fix(gateway): enforce atomic revert semantics and fail-closed validation in LedgerTriadSimulator (Refs #44)
+ weft/runtime/gateway/gateway.py                    | 126 +++++-
+ .../gateway/test_gateway_revert_atomicity.py       | 459 +++++++++++++++++++++
+ 2 files changed, 577 insertions(+), 8 deletions(-)
+== parent discover -I -B ==
+#!/usr/bin/env python3
+"""Unit tests for Codebases C4 & C5 (`weft/runtime/ledger` & `weft/runtime/gateway`) covering Issues #20, #30."""
+
+import unittest
+from pathlib import Path
+
+from weft.runtime.gateway import (
+    EVENT_TOPIC_HASHES,
+    LedgerTriadSimulator,
+    keccak256_hex,
+    validate_rpc_endpoint,
+)
+
+
+class TestWeftGatewayAndLedger(unittest.TestCase):
+== discover without -I ==
+Ran 11 tests in 0.036s
+
+OK
+exit=0
+== discover -t . with -I ==
+Ran 11 tests in 0.045s
+
+OK
+exit=0
+> build · deepseek-v4.1-flash
+Baseline tests pass. Discover under `-I` fails only on the pre-existing `test_gateway.py` (no path bootstrap). Let me confirm that's pre-existing and inspect the exact diff.
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/weft-i44-dsgo && git show HEAD -- weft/runtime/gateway/gateway.py | sed -n '1,220p'
+commit ab93116088389f6d1984b102e86b24cabf57af54
+Author: shahid arifuddin <shahid@askaconsult.com>
+Date:   Sun Nov 22 23:33:13 2026 -0600
+
+    fix(gateway): enforce atomic revert semantics and fail-closed validation in LedgerTriadSimulator (Refs #44)
+    
+    Separates the mechanical revert-atomicity repair from #44's open policy
+    questions (economic rounding, lineage authority, payee selection, and
+    Solidity/EVM toolchain setup):
+    
+    - Validates dispute existence, strict bool confirm_malicious, and sufficient
+      slashing balance before mutating dispute state, balances, or emitting
+      DisputeAdjudicated events in adjudicate_tension_dispute, so failed
+      adjudications leave all modeled state and logs unchanged (matching EVM
+      revert semantics) and remain retryable after funding.
+    - Rejects non-finite (NaN/+Inf/-Inf), negative, boolean, and overflowing
+      tension telemetry in report_tension_fracture instead of opening slashable
+      disputes via verify_tension_bound's excision_triggered fallback.
+    - Rejects zero/blank/non-string addresses and hashes, negative/float/bool
+      amounts, malformed simulator constructor parameters, and non-bool
+      allow_remote across LedgerTriadSimulator and validate_rpc_endpoint.
+    - Adds zero-assert R5 revert-atomicity tests in
+      weft/runtime/gateway/test_gateway_revert_atomicity.py.
+    
+    Signed-off-by: shahid arifuddin <shahid@askaconsult.com>
+
+diff --git a/weft/runtime/gateway/gateway.py b/weft/runtime/gateway/gateway.py
+index 0d379ce..64c282c 100644
+--- a/weft/runtime/gateway/gateway.py
++++ b/weft/runtime/gateway/gateway.py
+@@ -19,6 +19,7 @@ Fixes Issue #20 & #30:
+ 
+ from __future__ import annotations
+ 
++import math
+ import os
+ from dataclasses import dataclass, field
+ from typing import Dict, List, Optional, Tuple
+@@ -28,6 +29,9 @@ from weft.runtime.invariants import compute_royalty_split, verify_tension_bound
+ 
+ from .keccak256 import keccak256_hex
+ 
++ZERO_ADDRESS: str = "0x" + "0" * 40
++ZERO_BYTES32: str = "0x" + "0" * 64
++
+ EVENT_SIGNATURES: Dict[str, str] = {
+     "ProvenanceRegistered": "ProvenanceRegistered(bytes32,address,bytes32)",
+     "LineageSpliced": "LineageSpliced(bytes32,bytes32,address)",
+@@ -42,7 +46,43 @@ EVENT_TOPIC_HASHES: Dict[str, str] = {
+ }
+ 
+ 
++def _is_zero_address(addr: object) -> bool:
++    if type(addr) is not str:
++        return True
++    stripped = addr.strip()
++    return stripped == "" or stripped.lower() == ZERO_ADDRESS
++
++
++def _is_zero_hash(value: object) -> bool:
++    if type(value) is not str:
++        return True
++    stripped = value.strip()
++    return stripped == "" or stripped.lower() == ZERO_BYTES32
++
++
++def _require_non_negative_int(value: object, error_message: str) -> int:
++    if type(value) is not int or value < 0:
++        raise ValueError(error_message)
++    return value
++
++
++def _require_finite_non_negative_tension(tension: object) -> float:
++    if type(tension) not in (int, float):
++        raise ValueError("ASL_ERROR: INVALID_TENSION_TELEMETRY")
++    try:
++        t_val = float(tension)
++    except OverflowError as exc:
++        raise ValueError("ASL_ERROR: INVALID_TENSION_TELEMETRY") from exc
++    if not math.isfinite(t_val) or t_val < 0.0:
++        raise ValueError("ASL_ERROR: INVALID_TENSION_TELEMETRY")
++    return t_val
++
++
+ def validate_rpc_endpoint(rpc_url: str, *, allow_remote: bool = False) -> str:
++    if type(rpc_url) is not str:
++        raise TypeError("rpc_url must be a str")
++    if type(allow_remote) is not bool:
++        raise TypeError("allow_remote must be a bool")
+     parsed = urlparse(rpc_url)
+     if parsed.scheme not in ("http", "https"):
+         raise ValueError(f"Unsupported RPC scheme: {parsed.scheme}")
+@@ -91,20 +131,43 @@ class LedgerTriadSimulator:
+     event_log: List[Dict[str, object]] = field(default_factory=list)
+ 
+     def __post_init__(self) -> None:
++        if _is_zero_address(self.governor_core):
++            raise ValueError("ASL_ERROR: INVALID_GOVERNOR_ADDRESS")
++        if type(self.enforce_independent_adjudicator) is not bool:
++            raise TypeError("enforce_independent_adjudicator must be a bool")
++        if type(self.max_lineage_depth) is not int or self.max_lineage_depth < 1:
++            raise ValueError("ASL_ERROR: INVALID_MAX_LINEAGE_DEPTH")
++        _require_non_negative_int(
++            self.critical_fraction_penalty, "ASL_ERROR: INVALID_PENALTY"
++        )
++        _require_non_negative_int(
++            self.total_supply, "ASL_ERROR: INVALID_TOTAL_SUPPLY"
++        )
+         self.balances[self.governor_core] = self.total_supply
+ 
+     def allocate_metabolic_seed(self, caller: str, recipient: str, amount: int) -> None:
+         if caller != self.governor_core:
+             raise PermissionError("ASL_ERROR: ONLY_TECHNICAL_WEAVER_ALLOWED")
++        if _is_zero_address(recipient):
++            raise ValueError("ASL_ERROR: MINT_TO_ZERO_ADDRESS")
++        _require_non_negative_int(amount, "ASL_ERROR: INVALID_AMOUNT")
+         self.total_supply += amount
+         self.balances[recipient] = self.balances.get(recipient, 0) + amount
+ 
+     def set_harness_authorization(self, caller: str, harness: str, authorized: bool) -> None:
+         if caller != self.governor_core:
+             raise PermissionError("ASL_ERROR: ONLY_TECHNICAL_WEAVER_ALLOWED")
++        if _is_zero_address(harness):
++            raise ValueError("ASL_ERROR: INVALID_HARNESS_ADDRESS")
++        if type(authorized) is not bool:
++            raise TypeError("authorized must be a bool")
+         self.authorized_harnesses[harness] = authorized
+ 
+     def register_genotype(self, creator: str, weight_hash: str, genotype_root: str) -> None:
++        if _is_zero_address(creator):
++            raise ValueError("ASL_ERROR: INVALID_CREATOR_ADDRESS")
++        if _is_zero_hash(weight_hash):
++            raise ValueError("ASL_ERROR: INVALID_WEIGHT_HASH")
+         if weight_hash in self.registries:
+             raise ValueError("ASL_ERROR: GENOTYPE_ALREADY_REGISTERED")
+         self.registries[weight_hash] = creator
+@@ -119,6 +182,10 @@ class LedgerTriadSimulator:
+         )
+ 
+     def record_cross_splicing(self, splicer: str, child_hash: str, parent_hash: str) -> None:
++        if _is_zero_address(splicer):
++            raise ValueError("ASL_ERROR: INVALID_SPLICER_ADDRESS")
++        if _is_zero_hash(child_hash) or _is_zero_hash(parent_hash):
++            raise ValueError("ASL_ERROR: INVALID_WEIGHT_HASH")
+         if child_hash == parent_hash:
+             raise ValueError("ASL_ERROR: SELF_SPLICE_FORBIDDEN")
+         if parent_hash not in self.registries and parent_hash not in self.lineage_dag:
+@@ -151,7 +218,7 @@ class LedgerTriadSimulator:
+         cursor: Optional[str] = weight_hash
+         for _ in range(self.max_lineage_depth):
+             if not cursor:
+-                return None
++                break
+             if cursor in self.registries:
+                 return self.registries[cursor]
+             cursor = self.lineage_dag.get(cursor)
+@@ -167,11 +234,18 @@ class LedgerTriadSimulator:
+     ) -> Tuple[int, int]:
+         if caller != self.governor_core and not self.authorized_harnesses.get(caller, False):
+             raise PermissionError("ASL_ERROR: UNAUTHORIZED_HARNESS_NODE")
++        if _is_zero_address(swarm):
++            raise ValueError("ASL_ERROR: INVALID_SWARM_ADDRESS")
++        if _is_zero_address(creator):
++            raise ValueError("ASL_ERROR: INVALID_CREATOR_ADDRESS")
++        if _is_zero_hash(weight_hash):
++            raise ValueError("ASL_ERROR: INVALID_WEIGHT_HASH")
++        _require_non_negative_int(value, "ASL_ERROR: INVALID_AMOUNT")
+         if self.balances.get(swarm, 0) < value:
+             raise ValueError("ASL_ERROR: SWARM_METABOLICALLY_STARVED")
+         split = compute_royalty_split(value)
+         creator_share, burn_share = split["weaver_wei"], split["upstream_wei"]
+-        self.balances[swarm] -= value
++        self.balances[swarm] = self.balances.get(swarm, 0) - value
+         self.balances[creator] = self.balances.get(creator, 0) + creator_share
+         self.total_supply -= burn_share
+         self.event_log.append(
+@@ -195,7 +269,14 @@ class LedgerTriadSimulator:
+         weight_hash: str,
+         tension_telemetry: float,
+     ) -> int:
+-        if not verify_tension_bound(tension_telemetry)["excision_triggered"]:
++        if _is_zero_address(reporting_harness):
++            raise ValueError("ASL_ERROR: INVALID_HARNESS_ADDRESS")
++        if _is_zero_address(rogue_swarm):
++            raise ValueError("ASL_ERROR: INVALID_SWARM_ADDRESS")
++        if _is_zero_hash(weight_hash):
++            raise ValueError("ASL_ERROR: INVALID_WEIGHT_HASH")
++        t_val = _require_finite_non_negative_tension(tension_telemetry)
++        if not verify_tension_bound(t_val)["excision_triggered"]:
+             raise ValueError("ASL_ERROR: NORMAL_OPERATIONAL_HOMEOSTASIS_NO_INTERVENTION_REQUIRED")
+         dispute_id = len(self.disputes) + 1
+         rec = StructuralDisputeRecord(
+@@ -203,7 +284,7 @@ class LedgerTriadSimulator:
+             reporting_harness=reporting_harness,
+             rogue_swarm=rogue_swarm,
+             corrupted_weight_hash=weight_hash,
+-            tension_telemetry=tension_telemetry,
++            tension_telemetry=t_val,
+         )
+         self.disputes[dispute_id] = rec
+         self.event_log.append(
+@@ -212,7 +293,7 @@ class LedgerTriadSimulator:
+                 "topic0": EVENT_TOPIC_HASHES["TensionAlertLog"],
+                 "disputeId": dispute_id,
+                 "harness": reporting_harness,
+-                "tension": tension_telemetry,
++                "tension": t_val,
+                 "weightHash": weight_hash,
+             }
+         )
+@@ -226,21 +307,50 @@ class LedgerTriadSimulator:
+     ) -> Optional[str]:
+         if caller != self.governor_core:
+             raise PermissionError("ASL_ERROR: ONLY_TECHNICAL_WEAVER_ALLOWED")
++        if type(confirm_malicious) is not bool:
++            raise TypeError("confirm_malicious must be a bool")
++        if type(dispute_id) is not int or dispute_id not in self.disputes:
++            raise ValueError("ASL_ERROR: DISPUTE_NONEXISTENT")
+         dispute = self.disputes[dispute_id]
+         if dispute.adjudicated:
+$ rm -rf /tmp/weft-parent && mkdir -p /tmp/weft-parent && cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/weft-i44-dsgo && git archive HEAD^ | tar -x -C /tmp/weft-parent && cd /tmp/weft-parent && echo '== parent discover -I -B =='; python3 -I -B -m unittest discover -s weft/runtime/gateway 2>&1 | tail -5; echo "exit=${PIPESTATUS[0]}"; echo '== parent has revert test? =='; ls weft/runtime/gateway/
+== parent discover -I -B ==
+
+----------------------------------------------------------------------
+Ran 1 test in 0.001s
+
+FAILED (errors=1)
+exit=1
+== parent has revert test? ==
+gateway.py
+__init__.py
+keccak256.py
+README.md
+test_gateway.py
+> build · deepseek-v4.1-flash
+Pre-existing baseline confirmed. Now let me run an independent adversarial probe in `/tmp` against the frozen module, including non-canonical zero encodings and RPC parsing edge cases.
+← Write /tmp/weft_probe.py
+Created file successfully: /tmp/weft_probe.py
+> build · deepseek-v4.1-flash
+$ cd /tmp && python3 -I -B /tmp/weft_probe.py 2>&1
+=== A. failed adjudication atomicity ===
+  insufficient slash: ValueError: ASL_ERROR: INSUFFICIENT_SLASHING_BALANCE | atomic=True
+  dispute after: StructuralDisputeRecord(dispute_id=1, reporting_harness='0xHarness1', rogue_swarm='0xRogue', corrupted_weight_hash='0xW1', tension_telemetry=92.5, adjudicated=False, confirmed_malicious=None, recipient=None)
+  retry: 0xCreatorA StructuralDisputeRecord(dispute_id=1, reporting_harness='0xHarness1', rogue_swarm='0xRogue', corrupted_weight_hash='0xW1', tension_telemetry=92.5, adjudicated=True, confirmed_malicious=True, recipient='0xCreatorA')
+  re-adjudicate: ValueError: ASL_ERROR: DISPUTE_ALREADY_ADJUDICATED | atomic=True
+=== B. dispute_id aliasing True/1 ===
+  id=True: ValueError: ASL_ERROR: DISPUTE_NONEXISTENT | atomic=True
+  id=1.0: ValueError: ASL_ERROR: DISPUTE_NONEXISTENT | atomic=True
+  id='1': ValueError: ASL_ERROR: DISPUTE_NONEXISTENT | atomic=True
+  id=False: ValueError: ASL_ERROR: DISPUTE_NONEXISTENT | atomic=True
+  id=0: ValueError: ASL_ERROR: DISPUTE_NONEXISTENT | atomic=True
+  d1.adjudicated still: False events: 1
+=== C. tension telemetry ===
+  t=nan: ValueError: ASL_ERROR: INVALID_TENSION_TELEMETRY | atomic=True
+  t=inf: ValueError: ASL_ERROR: INVALID_TENSION_TELEMETRY | atomic=True
+  t=-inf: ValueError: ASL_ERROR: INVALID_TENSION_TELEMETRY | atomic=True
+  t=-0.01: ValueError: ASL_ERROR: INVALID_TENSION_TELEMETRY | atomic=True
+  t=True: ValueError: ASL_ERROR: INVALID_TENSION_TELEMETRY | atomic=True
+  t=False: ValueError: ASL_ERROR: INVALID_TENSION_TELEMETRY | atomic=True
+  t='90': ValueError: ASL_ERROR: INVALID_TENSION_TELEMETRY | atomic=True
+  t=None: ValueError: ASL_ERROR: INVALID_TENSION_TELEMETRY | atomic=True
+  t=10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000: ValueError: ASL_ERROR: INVALID_TENSION_TELEMETRY | atomic=True
+  t=100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000: NO-RAISE out=1 atomic=False
+  t=86: NO-RAISE out=2 atomic=False
+  t=85.0: ValueError: ASL_ERROR: NORMAL_OPERATIONAL_HOMEOSTASIS_NO_INTERVENTION_REQUIRED | atomic=True
+  t=-0.0: ValueError: ASL_ERROR: NORMAL_OPERATIONAL_HOMEOSTASIS_NO_INTERVENTION_REQUIRED | atomic=True
+=== D. zero/blank/non-str addresses & hashes (canonical) ===
+  harness='': ValueError: ASL_ERROR: INVALID_HARNESS_ADDRESS | atomic=True
+  harness='   ': ValueError: ASL_ERROR: INVALID_HARNESS_ADDRESS | atomic=True
+  harness='0x0000000000000000000000000000000000000000': ValueError: ASL_ERROR: INVALID_HARNESS_ADDRESS | atomic=True
+  harness='0X0000000000000000000000000000000000000000': ValueError: ASL_ERROR: INVALID_HARNESS_ADDRESS | atomic=True
+  harness=None: ValueError: ASL_ERROR: INVALID_HARNESS_ADDRESS | atomic=True
+  harness=123: ValueError: ASL_ERROR: INVALID_HARNESS_ADDRESS | atomic=True
+  harness=b'0x1': ValueError: ASL_ERROR: INVALID_HARNESS_ADDRESS | atomic=True
+  hash='': ValueError: ASL_ERROR: INVALID_WEIGHT_HASH | atomic=True
+  hash='   ': ValueError: ASL_ERROR: INVALID_WEIGHT_HASH | atomic=True
+  hash='0x0000000000000000000000000000000000000000000000000000000000000000': ValueError: ASL_ERROR: INVALID_WEIGHT_HASH | atomic=True
+  hash='0X0000000000000000000000000000000000000000000000000000000000000000': ValueError: ASL_ERROR: INVALID_WEIGHT_HASH | atomic=True
+  hash=None: ValueError: ASL_ERROR: INVALID_WEIGHT_HASH | atomic=True
+  hash=123: ValueError: ASL_ERROR: INVALID_WEIGHT_HASH | atomic=True
+=== E. NON-CANONICAL zero encodings (adversarial) ===
+  mint recipient='0x0': NO-RAISE out=None atomic=False
+  register creator='0x0': NO-RAISE out=None atomic=False
+  hash='0x0': NO-RAISE out=None atomic=False
+  mint recipient='0X0': NO-RAISE out=None atomic=False
+  register creator='0X0': NO-RAISE out=None atomic=False
+  hash='0X0': NO-RAISE out=None atomic=False
+  mint recipient='0x00': NO-RAISE out=None atomic=False
+  register creator='0x00': NO-RAISE out=None atomic=False
+  hash='0x00': NO-RAISE out=None atomic=False
+  mint recipient='0x000000000000000000000000000000000000000 ': NO-RAISE out=None atomic=False
+  register creator='0x000000000000000000000000000000000000000 ': NO-RAISE out=None atomic=False
+  hash='0x000000000000000000000000000000000000000 ': NO-RAISE out=None atomic=False
+  mint recipient='0x0000000000000000000000000000000000000000': ValueError: ASL_ERROR: MINT_TO_ZERO_ADDRESS | atomic=True
+  register creator='0x0000000000000000000000000000000000000000': ValueError: ASL_ERROR: INVALID_CREATOR_ADDRESS | atomic=True
+  hash='0x0000000000000000000000000000000000000000': NO-RAISE out=None atomic=False
+  mint recipient='0x0000000000000000000000000000000000000000000000000000000000000000': NO-RAISE out=None atomic=False
+  register creator='0x0000000000000000000000000000000000000000000000000000000000000000': NO-RAISE out=None atomic=False
+  hash='0x0000000000000000000000000000000000000000000000000000000000000000': ValueError: ASL_ERROR: INVALID_WEIGHT_HASH | atomic=True
+  mint recipient='0x0000000000000000000000000000000000000000000000000000000000000000': NO-RAISE out=None atomic=False
+  register creator='0x0000000000000000000000000000000000000000000000000000000000000000': NO-RAISE out=None atomic=False
+  hash='0x0000000000000000000000000000000000000000000000000000000000000000': ValueError: ASL_ERROR: INVALID_WEIGHT_HASH | atomic=True
+  mint recipient=' 0x0 ': NO-RAISE out=None atomic=False
+  register creator=' 0x0 ': NO-RAISE out=None atomic=False
+  hash=' 0x0 ': NO-RAISE out=None atomic=False
+=== F. amounts ===
+  mint amt=-1: ValueError: ASL_ERROR: INVALID_AMOUNT | atomic=True
+  mint amt=True: ValueError: ASL_ERROR: INVALID_AMOUNT | atomic=True
+  mint amt=False: ValueError: ASL_ERROR: INVALID_AMOUNT | atomic=True
+  mint amt=1.5: ValueError: ASL_ERROR: INVALID_AMOUNT | atomic=True
+  mint amt=nan: ValueError: ASL_ERROR: INVALID_AMOUNT | atomic=True
+  mint amt='10': ValueError: ASL_ERROR: INVALID_AMOUNT | atomic=True
+  mint amt=None: ValueError: ASL_ERROR: INVALID_AMOUNT | atomic=True
+  mint amt=10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000: NO-RAISE out=None atomic=False
+  excise val=-1: ValueError: ASL_ERROR: INVALID_AMOUNT | atomic=True
+  excise val=True: ValueError: ASL_ERROR: INVALID_AMOUNT | atomic=True
+  excise val=1.5: ValueError: ASL_ERROR: INVALID_AMOUNT | atomic=True
+  excise val=inf: ValueError: ASL_ERROR: INVALID_AMOUNT | atomic=True
+  excise val='10': ValueError: ASL_ERROR: INVALID_AMOUNT | atomic=True
+  excise val=10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000: NO-RAISE out=(8500000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000, 1500000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000) atomic=False
+=== G. RPC endpoints ===
+  ACCEPT 'http://127.0.0.1:8545' -> 'http://127.0.0.1:8545'
+  ACCEPT 'https://localhost' -> 'https://localhost'
+  ACCEPT 'http://[::1]:8545' -> 'http://[::1]:8545'
+  reject 'http://127.0.0.1@evil.com': PermissionError
+  reject 'http://evil.com#@127.0.0.1': PermissionError
+  reject 'http://127.0.0.1.evil.com': PermissionError
+  ACCEPT 'http://evil.com\\@127.0.0.1' -> 'http://evil.com\\@127.0.0.1'
+  reject 'http://2130706433': PermissionError
+  reject 'http://0x7f000001': PermissionError
+  reject 'http://127.1': PermissionError
+  reject 'http://127.0.0.1 ': PermissionError
+  ACCEPT ' http://127.0.0.1' -> ' http://127.0.0.1'
+  ACCEPT 'HTTP://127.0.0.1' -> 'HTTP://127.0.0.1'
+  ACCEPT 'http://127.0.0.1:8545/evil' -> 'http://127.0.0.1:8545/evil'
+  ACCEPT 'http://user:pass@127.0.0.1' -> 'http://user:pass@127.0.0.1'
+  reject 'ftp://127.0.0.1': ValueError
+  reject 'file:///etc/passwd': ValueError
+  reject '': ValueError
+  reject '//127.0.0.1:8545': ValueError
+  reject 'http://127.0.0.1\n.evil.com': PermissionError
+  reject 'http://localhost.': PermissionError
+  reject 'http://127.0.0.1%00.evil.com': PermissionError
+  allow_remote=1: TypeError
+  allow_remote='true': TypeError
+  allow_remote=None: TypeError
+  allow_remote=0: TypeError
+  allow_remote=True: ACCEPT http://evil.com
+  allow_remote=False: PermissionError
+=== H. adjudicate payee aliasing / rogue==reporter ===
+  self-report confirm: ValueError ASL_ERROR: INSUFFICIENT_SLASHING_BALANCE
+> build · deepseek-v4.1-flash
+Several real cracks appeared. Let me confirm the RPC parsing behavior against a WHATWG parser and pin the non-canonical zero bypasses precisely.
+$ cd /tmp && python3 - <<'EOF'
+from urllib.parse import urlsplit
+cands = ["http://evil.com\\@127.0.0.1", "http://127.0.0.1\\@evil.com",
+         "http://evil.com/@127.0.0.1", "http://127.0.0.1%2f@evil.com",
+         "http://127.0.0.1\t@evil.com", " \thttp://127.0.0.1"]
+for u in cands:
+    p = urlsplit(u)
+    print(repr(u), "scheme=",repr(p.scheme), "netloc=",repr(p.netloc), "host=",repr(p.hostname), "path=",repr(p.path))
+EOF
+command -v node && node -e '
+for (const u of ["http://evil.com\\@127.0.0.1","http://127.0.0.1\\@evil.com"," http://127.0.0.1","http://127.0.0.1\t@evil.com"]) {
+  try { const x=new URL(u); console.log("WHATWG",JSON.stringify(u),"-> host",x.hostname,"path",x.pathname); }
+  catch(e){ console.log("WHATWG",JSON.stringify(u),"ERR",e.message); }
+}' || echo 'node unavailable'
+'http://evil.com\\@127.0.0.1' scheme= 'http' netloc= 'evil.com\\@127.0.0.1' host= '127.0.0.1' path= ''
+'http://127.0.0.1\\@evil.com' scheme= 'http' netloc= '127.0.0.1\\@evil.com' host= 'evil.com' path= ''
+'http://evil.com/@127.0.0.1' scheme= 'http' netloc= 'evil.com' host= 'evil.com' path= '/@127.0.0.1'
+'http://127.0.0.1%2f@evil.com' scheme= 'http' netloc= '127.0.0.1%2f@evil.com' host= 'evil.com' path= ''
+'http://127.0.0.1\t@evil.com' scheme= 'http' netloc= '127.0.0.1@evil.com' host= 'evil.com' path= ''
+' \thttp://127.0.0.1' scheme= 'http' netloc= '127.0.0.1' host= '127.0.0.1' path= ''
+[REDACTED_SECRET:unix_home_path]/.local/share/mise/installs/node/latest/bin/node
+WHATWG "http://evil.com\\@127.0.0.1" -> host evil.com path /@127.0.0.1
+WHATWG "http://127.0.0.1\\@evil.com" -> host 127.0.0.1 path /@evil.com
+WHATWG " http://127.0.0.1" -> host 127.0.0.1 path /
+WHATWG "http://127.0.0.1\t@evil.com" -> host evil.com path /
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/weft-i44-dsgo && python3 -I -B - <<'EOF'
+import sys; sys.path.insert(0,'.')
+from weft.runtime.gateway.gateway import LedgerTriadSimulator, validate_rpc_endpoint
+Z64="0x"+"0"*64
+budget=[("constructor governor_core","0x0",lambda: LedgerTriadSimulator(governor_core="0x0")),
+        ("constructor governor 64z","0x0",lambda: LedgerTriadSimulator(governor_core=Z64))]
+for name,bad,fn in budget:
+    try: fn(); print("ACCEPT",name,repr(bad))
+    except Exception as e: print("reject",name,type(e).__name__)
+
+s=LedgerTriadSimulator()
+s.allocate_metabolic_seed(s.governor_core, "0x0", 10**18)
+print("mint '0x0' balance:", s.balances["0x0"], "supply:", s.total_supply)
+s2=LedgerTriadSimulator()
+s2.set_harness_authorization(s2.governor_core, "0x0", True)
+print("authorized '0x0':", s2.authorized_harnesses["0x0"])
+s3=LedgerTriadSimulator()
+s3.register_genotype("0xC", "0x0", "0xG")
+print("registered weight hash '0x0':", s3.registries)
+d=s3.report_tension_fracture("0xH","0xR","0x0",90.0)
+print("dispute on '0x0' hash:", d, s3.disputes[d].corrupted_weight_hash)
+print("64-zero as address accepted by guard?")
+print("  ", validate_rpc_endpoint("http://127.0.0.1:8545"))
+EOF
+ACCEPT constructor governor_core '0x0'
+ACCEPT constructor governor 64z '0x0'
+mint '0x0' balance: 1000000000000000000 supply: 21000001000000000000000000
+authorized '0x0': True
+registered weight hash '0x0': {'0x0': '0xC'}
+dispute on '0x0' hash: 1 0x0
+64-zero as address accepted by guard?
+   http://127.0.0.1:8545
+> build · deepseek-v4.1-flash
+Both findings confirmed. Let me capture exact, minimal repro transcripts and finish the mandated command matrix with exit codes.
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/weft-i44-dsgo && echo '### REPRO 1: RPC validator dual-parse bypass'; python3 -I -B - <<'PY'
+import sys; sys.path.insert(0, ".")
+from weft.runtime.gateway.gateway import validate_rpc_endpoint
+u = "http://evil.com\\@127.0.0.1"
+print("validator returned:", validate_rpc_endpoint(u), "-> no PermissionError")
+PY
+node -e 'const x=new URL("http://evil.com\\@127.0.0.1"); console.log("WHATWG client host:", x.hostname)'
+echo
+echo '### REPRO 2: non-canonical zero encodings fail open'; python3 -I -B - <<'PY'
+import sys; sys.path.insert(0, ".")
+from weft.runtime.gateway.gateway import LedgerTriadSimulator
+Z64 = "0x" + "0"*64
+print("constructor governor_core='0x0':", LedgerTriadSimulator(governor_core="0x0").governor_core)
+s = LedgerTriadSimulator()
+s.allocate_metabolic_seed(s.governor_core, Z64, 10**18)
+print("minted to", Z64[:6]+"..."+Z64[-4:], "balance:", s.balances[Z64])
+s2 = LedgerTriadSimulator(); s2.register_genotype("0xC", "0x0", "0xG")
+print("registered zero weight hash '0x0':", s2.registries)
+s3 = LedgerTriadSimulator(); s3.set_harness_authorization(s3.governor_core, "0x0", True)
+print("authorized zero-ish harness '0x0':", s3.authorized_harnesses)
+s4 = LedgerTriadSimulator(); d = s4.report_tension_fracture("0xH","0xR"," 0x0 ", 90.0)
+print("opened dispute", d, "on zero-ish hash:", repr(s4.disputes[d].corrupted_weight_hash))
+PY
+### REPRO 1: RPC validator dual-parse bypass
+validator returned: http://evil.com\@127.0.0.1 -> no PermissionError
+WHATWG client host: evil.com
+
+### REPRO 2: non-canonical zero encodings fail open
+constructor governor_core='0x0': 0x0
+minted to 0x0000...0000 balance: 1000000000000000000
+registered zero weight hash '0x0': {'0x0': '0xC'}
+authorized zero-ish harness '0x0': {'0x0': True}
+opened dispute 1 on zero-ish hash: ' 0x0 '
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/weft-i44-dsgo && for tgt in "weft/runtime/gateway/test_gateway_revert_atomicity.py" "scripts/check_lanes.py"; do for flags in "-I -B" "-I -O -B" "-I -B -W error"; do python3 $flags $tgt >/tmp/out.$$ 2>&1; echo "$tgt [$flags] exit=$? :: $(tail -1 /tmp/out.$$)"; done; done
+for flags in "-I -B" "-I -O -B" "-I -B -W error"; do python3 $flags -m unittest discover -s weft/runtime/gateway >/tmp/d.$$ 2>&1; echo "discover -s [$flags] exit=$? :: $(grep -E '^(OK|FAILED)' /tmp/d.$$)"; done
+for flags in "-I -B" "-I -O -B" "-I -B -W error"; do python3 $flags -m unittest discover -s weft/runtime/gateway -t . >/tmp/d2.$$ 2>&1; echo "discover -s -t . [$flags] exit=$? :: $(grep -E '^(OK|FAILED)' /tmp/d2.$$)"; done
+weft/runtime/gateway/test_gateway_revert_atomicity.py [-I -B] exit=0 :: OK
+weft/runtime/gateway/test_gateway_revert_atomicity.py [-I -O -B] exit=0 :: OK
+weft/runtime/gateway/test_gateway_revert_atomicity.py [-I -B -W error] exit=0 :: OK
+scripts/check_lanes.py [-I -B] exit=0 :: lane check: no research records tracked in weft
+scripts/check_lanes.py [-I -O -B] exit=0 :: lane check: no research records tracked in weft
+scripts/check_lanes.py [-I -B -W error] exit=0 :: lane check: no research records tracked in weft
+discover -s [-I -B] exit=1 :: FAILED (errors=1)
+discover -s [-I -O -B] exit=1 :: FAILED (errors=1)
+discover -s [-I -B -W error] exit=1 :: FAILED (errors=1)
+discover -s -t . [-I -B] exit=0 :: OK
+discover -s -t . [-I -O -B] exit=0 :: OK
+discover -s -t . [-I -B -W error] exit=0 :: OK
+> build · deepseek-v4.1-flash
+Let me see the remainder of the diff and run a couple of final atomicity edges (self-adjudication, already-adjudicated, cycle path) to be sure the core fix is sound.
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/weft-i44-dsgo && git show HEAD -- weft/runtime/gateway/gateway.py | sed -n '220,320p'
+if dispute.adjudicated:
+             raise ValueError("ASL_ERROR: DISPUTE_ALREADY_ADJUDICATED")
+         if self.enforce_independent_adjudicator and caller == dispute.reporting_harness:
+             raise PermissionError("ASL_ERROR: REPORTER_CANNOT_SELF_ADJUDICATE")
+ 
+-        dispute.adjudicated = True
+-        dispute.confirmed_malicious = confirm_malicious
+         if confirm_malicious:
+             creator = self.get_creator(dispute.corrupted_weight_hash)
+             recipient = creator if creator else dispute.reporting_harness
+             if self.balances.get(dispute.rogue_swarm, 0) < self.critical_fraction_penalty:
+                 raise ValueError("ASL_ERROR: INSUFFICIENT_SLASHING_BALANCE")
+-            self.balances[dispute.rogue_swarm] -= self.critical_fraction_penalty
++            # Commit all state mutations only after every revert condition passes (#44).
++            self.balances[dispute.rogue_swarm] = (
++                self.balances.get(dispute.rogue_swarm, 0) - self.critical_fraction_penalty
++            )
+             self.balances[recipient] = self.balances.get(recipient, 0) + self.critical_fraction_penalty
++            dispute.adjudicated = True
++            dispute.confirmed_malicious = True
+             dispute.recipient = recipient
++            self.event_log.append(
++                {
++                    "event": "DisputeAdjudicated",
++                    "topic0": EVENT_TOPIC_HASHES["DisputeAdjudicated"],
++                    "disputeId": dispute_id,
++                    "confirmedMalicious": True,
++                    "enforcementAction": recipient,
++                }
++            )
+             return recipient
++
++        dispute.adjudicated = True
++        dispute.confirmed_malicious = False
++        dispute.recipient = None
++        self.event_log.append(
++            {
++                "event": "DisputeAdjudicated",
++                "topic0": EVENT_TOPIC_HASHES["DisputeAdjudicated"],
++                "disputeId": dispute_id,
++                "confirmedMalicious": False,
++                "enforcementAction": ZERO_ADDRESS,
++            }
++        )
+         return None
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/weft-i44-dsgo && python3 -I -B - <<'PY'
+import sys, copy; sys.path.insert(0,'.')
+from weft.runtime.gateway.gateway import LedgerTriadSimulator
+def snap(s): return (s.total_supply, copy.deepcopy(s.balances), copy.deepcopy(s.authorized_harnesses), copy.deepcopy(s.registries), copy.deepcopy(s.lineage_dag), copy.deepcopy(s.disputes), copy.deepcopy(s.event_log))
+def chk(name, s, fn):
+    b=snap(s)
+    try: fn(); print(name, "NO-RAISE")
+    except Exception as e: print(name, type(e).__name__, str(e), "| atomic:", snap(s)==b)
+s=LedgerTriadSimulator()
+d=s.report_tension_fracture(s.governor_core,"0xR","0xW",90.0)
+chk("self-adjudication", s, lambda: s.adjudicate_tension_dispute(s.governor_core,d,False))
+s.allocate_metabolic_seed(s.governor_core,"0xR",s.critical_fraction_penalty)
+chk("adjudicate ok", s, lambda: s.adjudicate_tension_dispute(s.governor_core,d,True))
+chk("already adjudicated", s, lambda: s.adjudicate_tension_dispute(s.governor_core,d,False))
+s2=LedgerTriadSimulator(); s2.register_genotype("0xC","0xW","0xG"); s2.record_cross_splicing("0xS","0xC1","0xW")
+chk("cycle", s2, lambda: s2.record_cross_splicing("0xS","0xW","0xC1"))
+s3=LedgerTriadSimulator(); s3.record_cross_splicing("0xS","0xC1","0xW")
+chk("missing parent", s3, lambda: s3.record_cross_splicing("0xS","0xC2","0xMissing"))
+s4=LedgerTriadSimulator(); s4.allocate_metabolic_seed(s4.governor_core,"0xS",100); s4.set_harness_authorization(s4.governor_core,"0xH",True)
+chk("starved", s4, lambda: s4.execute_excision_valve("0xH","0xS","0xC",101,"0xW"))
+PY
+self-adjudication PermissionError ASL_ERROR: REPORTER_CANNOT_SELF_ADJUDICATE | atomic: True
+adjudicate ok PermissionError ASL_ERROR: REPORTER_CANNOT_SELF_ADJUDICATE | atomic: True
+already adjudicated PermissionError ASL_ERROR: REPORTER_CANNOT_SELF_ADJUDICATE | atomic: True
+cycle ValueError ASL_ERROR: LINEAGE_CYCLE_DETECTED | atomic: True
+Traceback (most recent call last):
+  File "<stdin>", line 16, in <module>
+  File "[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/weft-i44-dsgo/weft/runtime/gateway/gateway.py", line 192, in record_cross_splicing
+    raise ValueError("ASL_ERROR: PARENT_GENOTYPE_NONEXISTENT")
+ValueError: ASL_ERROR: PARENT_GENOTYPE_NONEXISTENT
+> build · deepseek-v4.1-flash
+My probe reused the governor as reporter, so self-adjudication fired first. Let me re-run those edges correctly for a clean record.
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/weft-i44-dsgo && python3 -I -B - <<'PY'
+import sys, copy; sys.path.insert(0,'.')
+from weft.runtime.gateway.gateway import LedgerTriadSimulator
+def snap(s): return (s.total_supply, copy.deepcopy(s.balances), copy.deepcopy(s.authorized_harnesses), copy.deepcopy(s.registries), copy.deepcopy(s.lineage_dag), copy.deepcopy(s.disputes), copy.deepcopy(s.event_log))
+def chk(name, s, fn):
+    b=snap(s)
+    try: fn(); print(name, "NO-RAISE")
+    except Exception as e: print(name, type(e).__name__, str(e), "| atomic:", snap(s)==b)
+s=LedgerTriadSimulator()
+d=s.report_tension_fracture("0xH","0xR","0xW",90.0)
+chk("self-adjudication", s, lambda: s.adjudicate_tension_dispute("0xH",d,False))
+s.allocate_metabolic_seed(s.governor_core,"0xR",s.critical_fraction_penalty)
+print("ok slash ->", s.adjudicate_tension_dispute(s.governor_core,d,True), "balance", s.balances["0xR"])
+chk("already adjudicated", s, lambda: s.adjudicate_tension_dispute(s.governor_core,d,False))
+s2=LedgerTriadSimulator(); s2.register_genotype("0xC","0xW","0xG"); s2.record_cross_splicing("0xS","0xC1","0xW")
+chk("cycle", s2, lambda: s2.record_cross_splicing("0xS","0xW","0xC1"))
+s3=LedgerTriadSimulator(); s3.register_genotype("0xC","0xW","0xG")
+chk("missing parent", s3, lambda: s3.record_cross_splicing("0xS","0xC2","0xMissing"))
+s4=LedgerTriadSimulator(); s4.allocate_metabolic_seed(s4.governor_core,"0xS",100); s4.set_harness_authorization(s4.governor_core,"0xH",True)
+chk("starved", s4, lambda: s4.execute_excision_valve("0xH","0xS","0xC",101,"0xW"))
+PY
+self-adjudication PermissionError ASL_ERROR: ONLY_TECHNICAL_WEAVER_ALLOWED | atomic: True
+ok slash -> 0xH balance 0
+already adjudicated ValueError ASL_ERROR: DISPUTE_ALREADY_ADJUDICATED | atomic: True
+cycle ValueError ASL_ERROR: LINEAGE_CYCLE_DETECTED | atomic: True
+missing parent ValueError ASL_ERROR: PARENT_GENOTYPE_NONEXISTENT | atomic: True
+starved ValueError ASL_ERROR: SWARM_METABOLICALLY_STARVED | atomic: True
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/weft-i44-dsgo && python3 -I -B - <<'PY'
+import sys; sys.path.insert(0,'.')
+from weft.runtime.gateway.gateway import LedgerTriadSimulator, ZERO_ADDRESS
+s=LedgerTriadSimulator()
+try: s.register_genotype(ZERO_ADDRESS,"0xW","0xG")
+except Exception as e: print("ZERO_ADDRESS as creator ->", type(e).__name__, e)
+s.register_genotype("0xC", ZERO_ADDRESS, "0xG")
+print("ZERO_ADDRESS as weight_hash -> accepted:", s.registries)
+d=s.report_tension_fracture("0xH","0xR",ZERO_ADDRESS,90.0)
+print("ZERO_ADDRESS as dispute weight_hash -> accepted, dispute", d)
+PY
+ZERO_ADDRESS as creator -> ValueError ASL_ERROR: INVALID_CREATOR_ADDRESS
+ZERO_ADDRESS as weight_hash -> accepted: {'0x0000000000000000000000000000000000000000': '0xC'}
+ZERO_ADDRESS as dispute weight_hash -> accepted, dispute 1
+> build · deepseek-v4.1-flash
+## Verdict: **PARTIAL / FRAGILE**
+
+The #44 **atomicity repair itself is sound** — I could not produce a single partial mutation. But the fail-closed validation surface has two real bypasses, one of which (`0x0` / 32-byte-zero) is squarely inside the requested "zero address/hash" probe. Both are reproducible.
+
+Frozen state: `HEAD=ab93116088389f6d1984b102e86b24cabf57af54`, worktree clean, only the two PR files changed (`gateway.py +126`, new test `+459`).
+
+---
+
+## 1. Command matrix
+
+| Target | `-I -B` | `-I -O -B` | `-I -B -W error` |
+|---|---|---|---|
+| `test_gateway_revert_atomicity.py` | **OK (6 tests)** | **OK (6)** | **OK (6)** |
+| `scripts/check_lanes.py` | **OK** | **OK** | **OK** |
+| `unittest discover -s weft/runtime/gateway` | **FAILED (errors=1)** | **FAILED** | **FAILED** |
+
+The discover failure is **pre-existing, not this PR**: `test_gateway.py` (untouched by the commit) imports `weft.runtime.gateway` without a `sys.path` bootstrap, and `-I` ignores cwd/PYTHONPATH. Verified identical failure from an archived `HEAD^` tree (`Ran 1 test ... FAILED`). The new test file bootstraps `sys.path` itself, hence passes directly. Adding `-t .` makes discover pass all 11 tests under all three flag sets. So: correct attribution, but the literal mandated command is red on this commit.
+
+## 2. Bare asserts
+`grep -nE '(^|[^.[:alnum:]_])assert[[:space:]]'` → none; AST scan → `0` `Assert` nodes in both `gateway.py` and the test. `-O` results identical, so the suite is strip-safe.
+
+## 3. Atomicity — VERIFIED (no defects found)
+Snapshot of `total_supply, balances, authorized_harnesses, registries, lineage_dag, disputes, event_log` compared before/after every forced failure:
+
+- Insufficient slash (penalty−1): `ValueError INSUFFICIENT_SLASHING_BALANCE`, `adjudicated=False`, `confirmed_malicious=None`, `recipient=None`, balances/events identical. Top-up by 1 wei → retry succeeds, slashes exactly `critical_fraction_penalty`, logs one `DisputeAdjudicated`.
+- Re-adjudication, self-adjudication, non-governor, bad bool, `True`/`1.0`/`"1"` ids → atomic; `True==1` aliasing is blocked by `type(dispute_id) is not int`.
+- Cycle, missing parent, duplicate child, starved excision, unauthorized harness, zero/negative/bool/float amounts → atomic.
+- Telemetry `NaN`, `±Inf`, `-0.01`, `True/False`, `"90"`, `None`, `10**400` (OverflowError→ValueError) → `INVALID_TENSION_TELEMETRY`, atomic. `10**308` and `86` legitimately open disputes.
+- Canonical `""`, `"   "`, `ZERO_ADDRESS`, `ZERO_BYTES32`, uppercase, `None`, `123`, bytes → rejected atomically.
+- `-0.0` falls through to homeostasis rejection (atomic), which is defensible.
+
+## 4. Defects (exact repros)
+
+### F1 — `validate_rpc_endpoint` dual-parse bypass (remote endpoint accepted)
+Run from repo root:
+```bash
+python3 -I -B - <<'PY'
+import sys; sys.path.insert(0,'.')
+from weft.runtime.gateway.gateway import validate_rpc_endpoint
+print(validate_rpc_endpoint("http://evil.com\\@127.0.0.1"))
+PY
+# -> http://evil.com\@127.0.0.1     (NO PermissionError)
+
+node -e 'console.log(new URL("http://evil.com\\@127.0.0.1").hostname)'
+# -> evil.com
+```
+Python `urlsplit` treats `evil.com\` as userinfo → host `127.0.0.1`; WHATWG parsers (Node, browsers, most Rust/Go HTTP stacks normalize backslash as `/`) resolve the same string to host **`evil.com`**. The validator returns the original un-normalized string, so any WHATWG consumer reaches a remote host despite `allow_remote=False`. Also accepted: leading-space URLs (`" http://127.0.0.1"`) and `http://user:pass@127.0.0.1` (local, benign). Fix: reject `\`, whitespace/control chars, or re-serialize from the single parsed representation.
+
+### F2 — zero-address/hash guard is a one-spelling denylist (fail-open)
+`_is_zero_address` / `_is_zero_hash` compare against exactly `0x`+40 or `0x`+64 zeros, so every other zero encoding passes:
+```bash
+python3 -I -B - <<'PY'
+import sys; sys.path.insert(0,'.')
+from weft.runtime.gateway.gateway import LedgerTriadSimulator, ZERO_ADDRESS
+print(LedgerTriadSimulator(governor_core="0x0").governor_core)          # accepted -> 0x0
+
+s = LedgerTriadSimulator()
+s.allocate_metabolic_seed(s.governor_core, "0x" + "0"*64, 10**18)       # MINT_TO_ZERO_ADDRESS bypass
+print(s.balances["0x" + "0"*64])                                        # 1000000000000000000
+
+s.register_genotype("0xC", ZERO_ADDRESS, "0xG")                         # 20-byte zero as bytes32 hash
+print(s.registries)      # {'0x0000...0000': '0xC'}
+
+s.set_harness_authorization(s.governor_core, "0x0", True)               # authorizes zero-ish harness
+print(s.authorized_harnesses)                                           # {'0x0': True}
+print(s.report_tension_fracture("0xH", "0xR", " 0x0 ", 90.0))           # opens slashable dispute on zero hash
+PY
+```
+Accepted variants: `"0x0"`, `"0X0"`, `"0x00"`, `" 0x0 "`, `"0x"+"0"*64` as an address, and `ZERO_ADDRESS` (the *exact* constant rejected as a creator) accepted as a weight hash. Downstream impact: tokens minted to an unspendable zero key, zero-hash provenance registered, and `get_creator(ZERO_ADDRESS)` can route a slashing penalty. The suite only pins the canonical spellings, so this gap is untested. Fix: decode/normalize hex and reject all-zero at the declared width, or reject malformed widths outright.
+
+## 5. Out of scope / not counted
+- `recipient == rogue_swarm` makes a successful slash a net no-op (funds round-trip) while still marking the dispute adjudicated and emitting enforcement to the rogue. This is payee-selection policy, which the commit message explicitly defers; not an atomicity failure.
+- Arbitrary non-hex strings (`"0xRogue"`) are valid addresses by design; F2 is about zero-valued payloads specifically, not hex strictness.
+- `report_tension_fracture` does not check harness authorization — pre-existing policy, untouched.
+
+**Bottom line:** the `adjudicate_tension_dispute` revert-atomicity/#44 headline bug is genuinely fixed and well pinned. Ship-blocking only if remote-RPC gating or zero-value rejection is a security boundary; otherwise land it and file F1/F2 as hardening follow-ups.

@@ -1,0 +1,71 @@
+I'll start by exploring the snapshot structure to understand what I'm auditing.
+
+Shell is denied by policy (consistent with read-only audit). I'll use the file tools.
+
+Dispatching the mechanical hash verification (my `exec` is blocked) while I read the code myself.
+
+## 1. Verification Summary
+
+**Executed:** full read of `sgq4_stage1.py` (1915 L), `modal_sgq4_stage01.py` (5330 L), `sgq4_common.py`, `test_sgq4_stage1.py`, all `artifacts/*.json`, `data/dataset_summary.json`, both prereg files.
+
+**Verified correct:**
+
+| Item | Result | Citation |
+|---|---|---|
+| Budget arithmetic | `18.0 − max(0, 6.1222−4.0) = 15.8778`; `0+10 ≤ 15.8778`; `6.1222+10 = 16.1222 ≤ 107`; worst-case `7200/3600×5.00 = $10.00 ≤ $10.00` (passes on equality) | [modal_sgq4_stage01.py:494-525](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1_audit/modal_sgq4_stage01.py) |
+| Profile fail-closed RC=2 | CLI + `MODAL_PROFILE` env + `modal profile current`, all three | [modal_sgq4_stage01.py:209-252](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1_audit/modal_sgq4_stage01.py) |
+| Completion-only masking | `lbl[p_len:seq_l]`, pad `−100`, shift-by-one so logit `p_len−1` predicts token `p_len`. **Mathematically exact.** | [modal_sgq4_stage01.py:3534-3562](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1_audit/modal_sgq4_stage01.py) |
+| Low-rank `G_dual` trace identity | `s²·Σ(BᵀB ⊙ AGAᵀ) = tr((sBA)G(sBA)ᵀ)` — exact (both factors symmetric). **Correct.** | [modal_sgq4_stage01.py:3521-3532](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1_audit/modal_sgq4_stage01.py) |
+| Exact McNemar | `p = min(1, 2·Σ_{k≤min(n01,n10)} C(d,k) / 2^d)`. **Correct**; `2^200` safe in float. | [sgq4_stage1.py:115-133](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1_audit/sgq4_stage1.py) |
+| LoRA forward ↔ merge consistency | `W + scale·B@A` matches both wrappers incl. 0.5 router damping | [modal_sgq4_stage01.py:3317-3360](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1_audit/modal_sgq4_stage01.py) vs [sgq4_stage1.py:823-841](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1_audit/sgq4_stage1.py) |
+| Zero leakage | Splits **module- AND family-disjoint** (`cross_split_module_overlap: 0`, 37/2/5 modules, 21/2/5 families) + builder enforces 4-key train↔test disjointness fail-closed | [dataset_summary.json:420-440](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1_audit/data/dataset_summary.json), [sgq4_stage1.py:423-445](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1_audit/sgq4_stage1.py) |
+| Truncation cannot forge a pass | Lift receipt gated on `not eval_truncated AND len(records)==200`; status → `PARTIAL_TRUNCATED` | [sgq4_stage1.py:1114-1120](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1_audit/sgq4_stage1.py), [modal_sgq4_stage01.py:4561-4571](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1_audit/modal_sgq4_stage01.py) |
+| Eval pairing | Built from `tb["record_ids"]` in Stage-0 order; resume rows order-validated | [sgq4_stage1.py:1683-1688](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1_audit/sgq4_stage1.py), [modal_sgq4_stage01.py:1693-1700](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1_audit/modal_sgq4_stage01.py) |
+
+**Cross-document hash consistency (string-level only):** all 10 bindings hold — `stage0_rollouts_sha 9e6cb0a7…` = SHA256SUMS L10 = amendment L97; `payload 2960fb84…` = amendment L96 = plan L114; `dataset cbb0c927…` = amendment L21 = plan L24 = stage0 report L5; `plan 5af6b97a…` = stage1 report L32; `runner_sha256 709c9549…` = SHA256SUMS L20; `verifier b30040ab…` = SHA256SUMS L24. Line counts 3426/485/788 match `split_counts`.
+
+---
+
+## 2. Findings
+
+### P0 — 1
+
+**P0-1 · Mandatory integrity verification could not be performed.** All shell execution is blocked by a deny rule in this session (confirmed on both my own tool and a delegated attempt — `echo hello` fails). Checklist item 5 (`sha256sum -c SHA256SUMS`, payload recomputation) was therefore **never executed**. Every hash equality above is a *string comparison between stored claims*, including against `SHA256SUMS` itself — circular, not independent. Additionally `artifacts/stage1_test_report.json` carries **no `payload_sha256`** (unlike `stage0_test_report.json:64`), so nothing binds it to its own content. I cannot certify snapshot integrity, and an auditor cannot waive a verification the clearance gate (`verify_h4_clearance_receipt`, p0=0/p1=0) is designed to depend on.
+
+### P1 — 3
+
+**P1-2 · LoRA attachment count is unbound; a silent near-no-op adapter is indistinguishable from a null result.** The only guard is `require_ok(len(lora_modules) > 0, "ERR_LORA_NO_TARGETS")` [modal_sgq4_stage01.py:3419-3419](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1_audit/modal_sgq4_stage01.py). `PREREG_AMENDMENT_002_STAGE1.json:89` declares `target_modules_count_qwen4_35b_a3b: 290`, and that number is asserted **nowhere**. Attachment depends on unvalidated name assumptions — suffix `mlp.gate`, `hasattr(m,"top_k")`, `in_proj_qkv`/`in_proj_z`/`out_proj`, `shared_expert.*` [modal_sgq4_stage01.py:3369-3392](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1_audit/modal_sgq4_stage01.py). The only test is a mock router authored to match the wrapper's `(logits, scores, indices)` contract exactly [test_sgq4_stage1.py:97-113](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1_audit/test_sgq4_stage1.py), reporting `lora_attached: 16`. If real naming differs, 1–50 modules attach, merge coverage still passes (`merged_tensors == len(lora_meta)` is self-referential, `sgq4_stage1.py:854`), and $10 buys a clean, powered, *uninterpretable* null.
+*Fix:* `require_ok(len(lora_modules) == amend2["sft_hyperparams"]["target_modules_count_qwen4_35b_a3b"])`.
+
+**P1-3 · G_dual Gram VRAM is entirely unmodeled and there is no graceful OOM degradation.** `_collect_empirical_input_grams` allocates one FP32 `d_in × d_in` matrix per LoRA module on GPU [modal_sgq4_stage01.py:3440-3449](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1_audit/modal_sgq4_stage01.py). At 290 modules (mostly `d_in=2048`, `o_proj`/`out_proj` at 4096) that is **≈5.8 GiB per set**, and at line 3500 three sets are live at once (`g_ben` + `sums` + `grams`) ⇒ **≈17.5 GiB transient, ≈5.8 GiB held for all 160 steps**. `check_h200_memory_feasibility` models only weights + KV + LoRA-optimizer + a flat 18 GiB activation pad and reports `vram_headroom_gib: 54.02` [modal_sgq4_stage01.py:722-732](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1_audit/modal_sgq4_stage01.py). The OOM handler only steps `eff_micro → 1`; an OOM at `eff_micro == 1`, or anywhere in calibration (no handler at all), re-raises → non-zero subprocess exit → `ERR_STAGE1_TRAIN_SUBPROC_FAIL` → whole run lost, despite `stopped_on_wall_budget` already providing a graceful-exit path [modal_sgq4_stage01.py:3679-3687](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1_audit/modal_sgq4_stage01.py).
+
+**P1-4 · Stage-1 corpus counts were all produced by a mock tokenizer; the `3× -I` bit-exact claim has no harness.** `S1_02` runs the real builder with `_MockQwen4Tokenizer`, which emits ~1 token per whitespace word and hard-caps the chat body at 256 tokens [test_sgq4_stage1.py:73-89](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1_audit/test_sgq4_stage1.py). Every pre-spend number — `adaptive_uniq: 80`, `total_weighted: 3642`, `excluded_trivial: 9`, `val 32`, and critically the `>640`-token `skipped_overlong_*` counts and the `max_prompt_tokens=1408` clamp — is therefore unvalidated against the real Qwen4 BPE. Determinism is a single in-process double-call (`test_sgq4_stage1.py:285`), not `3× python3 -I`; `import subprocess` (L12) is unused and no subprocess rerun exists. The checklist's "`6/6`, `3× -I` bit-exact" is unsupported by the artifact.
+
+### P2 — 5
+
+**P2-1 · GB/GiB error inflates the VRAM budget by ~9.7 GiB.** `H200_VRAM_GIB = 141.0` (`modal_sgq4_stage01.py:83`) treats the H200's **141 GB** as GiB; the true figure is 131.3 GiB — as the code's own runtime guard concedes: `require(gpu_vram_gib >= 130.0)` [modal_sgq4_stage01.py:3880-3882](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1_audit/modal_sgq4_stage01.py). Compounds P1-3: ~27 GiB of the modeled 54 GiB headroom is phantom or unaccounted.
+
+**P2-2 · Phase C vLLM load is wholly unguarded, and contradicts the config layer.** `build_qwen4_h200_config` hard-refuses `vllm` + `bf16_cpu_ple` with `ERR_VLLM_CPU_PLE_UNSUPPORTED` [modal_sgq4_stage01.py:817-829](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1_audit/modal_sgq4_stage01.py), yet Phase C launches vLLM on `/tmp/sgq4_stage1_merged`, which symlinks **all PLE shards** (full-precision 105.84 GiB), with `gpu_memory_utilization: 0.88` and no feasibility call [sgq4_stage1.py:1711-1747](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1_audit/sgq4_stage1.py). `EngramConfig(cpu_offload=True)` from the architecture description **does not appear anywhere in the codebase** (only in `FINDINGS.md:3` prose). The plan records `inference_backend: "transformers"` while the amendment prereg declares `eval_inference_backend: "vllm"` — the executed configuration is unrepresentable in the artifact. Also unmodeled: ~40 GiB of merged shards written to ephemeral `/tmp` (`required_hf_disk_gib: 120` covers only the HF volume).
+
+**P2-3 · Redundant fail-closed volume commit inside the spawn subprocess can destroy a completed Phase A.** `_modal.Volume.from_name("sgq4-v1-checkpoints").commit()` runs in the `spawn` child and raises `ERR_VOLUME_COMMIT_FAIL` on any failure [sgq4_stage1.py:1457-1461](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1_audit/sgq4_stage1.py) — a fresh Modal client in a child process is the one commit path never exercised by Stage-0. The parent already commits unconditionally at [sgq4_stage1.py:1649-1649](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1_audit/sgq4_stage1.py) and again in `finally` (`modal_sgq4_stage01.py:3930-3940`). The commit is unnecessary; its failure mode is aborting the run after ~3600 s of paid training.
+
+**P2-4 · KG-SGQ4-3 pass is a bare point estimate — no inferential criterion gates $65 of Stage-2.** `kg_sgq4_3_passed` requires only `lift_a0 ≥ 10.0 ∧ lift_a1 ≥ 5.0` [modal_sgq4_stage01.py:2856-2862](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1_audit/modal_sgq4_stage01.py). The bootstrap CI is computed and stored but never consulted; the exact McNemar p-value lives in a *different* object (`stage1_paired_stats`) and never reaches the receipt. `verify_stage1_lift_receipt` re-checks only the same thresholds [modal_sgq4_stage01.py:2943-2949](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1_audit/modal_sgq4_stage01.py), so a point lift of 10.1 pp with a CI straddling 0 unlocks Stage-2.
+
+**P2-5 · Schedule has no slack and a truncation is effectively unrecoverable within the cap.** `train_deadline = t0 + 5400` with `max_train_wall_s = 3600` [sgq4_stage1.py:1618-1619](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1_audit/sgq4_stage1.py), `eval_deadline = t0 + 7020`. After a ~105 GiB model load, training can run to ~t0+4100, leaving ~2900 s for 8-shard merge + vLLM init + 200×8 Pass@8 + 3-turn repair. Stage-0's comparable eval cost ~1240 s across two runs (`total_gpu_s: 538.482` on a *resumed* run). On truncation no lift receipt is emitted and the residual `$5.8778` stage cap limits any retry to `5.8778/5×3600 = 4228 s`.
+
+### P3 — 6
+
+- **P3-1** Train↔val leak check is `record_id`-only [sgq4_stage1.py:427-427](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1_audit/sgq4_stage1.py) while train↔test checks four keys (L428-445); val↔test omits alpha-canonical (L413-418). Globally safe only because splits are module/family-disjoint.
+- **P3-2** NVML `total_tokens` means *processed* tokens for train (`sgq4_stage1.py:1416`) but *generated* tokens for eval (`sgq4_stage1.py:1810`); both published as `energy_j_per_tok` side-by-side in `stage1_nvml_telemetry.json` with no unit discriminator. The train window also absorbs model load + G_dual calibration.
+- **P3-3** Corpus is 3348/3642 = **92% weight-1 plain train ground truth** vs 240 (6.6%) on-policy rows; the preregistered "upweighting" is numerically near-inert and the "Rejection-SFT" framing overstates the design.
+- **P3-4** Train prompts clamp at 1408 tokens, eval at 7168, both by **left**-truncation [modal_sgq4_stage01.py:1473-1474](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1_audit/modal_sgq4_stage01.py) → format mismatch for any prompt over 1408 tokens.
+- **P3-5** Chunk `start` derives from `range()`, not `len(rollout_rows)` [modal_sgq4_stage01.py:2004-2004](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1_audit/modal_sgq4_stage01.py); the `has_dl_abort` break (L2043-2048) can leave a chunk short, desynchronizing `rollout_rows[i]` from `records[i]` if `batch_dl_hit` is False. Self-healing on resume and always flagged `deadline_truncated`, but in-run checkpoint rows mispair.
+- **P3-6** `stage0_test_report.json` reports `r5_controls_passed_count: 30` against `r5_controls_total_prereg: 15` — "30/30 R5" is 30/30 of a post-hoc-expanded set, not the preregistered 15.
+
+---
+
+## 3. Verdict
+
+The blocker is evidentiary, not a confirmed crash: the mandated integrity check could not be run here, and P1-2/P1-4 mean the pre-spend package does not actually demonstrate that LoRA attaches to the real architecture or that the corpus counts survive the real tokenizer. P1-2 and P1-3 are each cheap to close (one `require_ok`; one accounting line plus a graceful OOM exit) and would materially de-risk the $10.
+
+`VERDICT: HOLD (P0: 1 | P1: 3 | P2: 5 | P3: 6)`

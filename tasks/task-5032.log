@@ -1,0 +1,31 @@
+MUSE_AP_R1R2_SNAP=[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/ap-bio-r1r2-muse-z3Eq9M
+muse: workspace root: [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/ap-bio-r1r2-muse-z3Eq9M (cwd default)
+muse: Agent delegation: auto unavailable: workspace is untrusted.
+muse: warning: project MCP servers from .mcp.json, if any, are not loaded because the workspace is untrusted; restart with --trust-workspace to load them
+Verification in progress — hygiene, 4-mode parity, and independent pure-Q reproductions for both studies are running; adversarial results pending.
+Red-team complete for both studies: all `--check` attacks rejected with exit 2 (5000-digit int, 1500/100-deep nesting, float/NaN/Inf, duplicate keys, non-dict roots, CRLF, non-canonical pretty JSON, and bool→1 / hollow / tampered payloads with recomputed SHA-256 all fail closed, the last via `RECOMPUTED_PAYLOAD_DRIFT`). Lying `list`/`dict`/`int`/`str` subclass inputs are rejected by strict `type()` checks across `require_*`, `validate_json_value`, `parse_strict_json`, and `verify_certificate_dict`. The one "accepted" case, `validate_json_value(True)`, is correct behavior — `bool` is a legitimate JSON type and payloads contain booleans. 4-mode parity results still pending.
+# Zone-B Clean-Room Audit — Final Verdict
+
+## cfrp-truss: PASS
+
+**1. Hygiene & SHA-256 inventory.** Zero `__pycache__`/`.pyc`, zero `/home/` leaks, zero bare `assert`s in the audit module. AST scan: zero float constants in [volkersen_anchor_audit.py]([REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/ap-bio-r1r2-muse-z3Eq9M/cfrp-truss/volkersen_anchor_audit.py) (decimal tokens appear only in comments, e.g. `12.66 kN`, and as documentation strings; test-file floats are adversarial rejection inputs). SHA-256: audit `2db289b7…47da`, test `1bdaa60e…9ea5`, certificate `15bc1afd…95416`.
+
+**2. 4-mode `-I` parity.** All four modes (`-I -B`, `-I -O -B`, `-I -B -W error`, `PYTHONHASHSEED=42 -I -B`): `--standalone --json` byte-identical to the certificate (5404 B), `--check` rc=0, `test_volkersen_anchor_r5.py` OK (3 tests).
+
+**3. Independent pure-Q math** (fresh `/tmp` script, dense Gaussian elimination over `Fraction`, no imports from the study tree) reproduced exactly:
+- r=0, α=1/4, uniform 220 mm: peak/anchor `3729244173/210521675` ≈ **17.714 kN > 16.14 FAIL**; graded [100,150,200,250,400] mm: `259786620099/16157707325` ≈ **16.078 kN ≤ 16.14 PASS**
+- r=1, α=3/4, uniform: `125967/7150` ≈ **17.618 kN** vs end-dense [110,165,550,165,110]: `789351/50450` ≈ **15.646 kN**
+- α=6 peaking factors `349/153` (r=1) and `434171/111496` (r=0) confirmed exact; 10-row ligament `49/55` ≈ 89.09% < 90% fails
+
+**4. Red-team.** All attacks exit 2 fail-closed: 5000-digit int (`INT_DIGIT_LIMIT`), 1500-deep list / 100-deep JSON (`MAX_DEPTH_EXCEEDED` at cap 32), float/`1e5`/`NaN`/`±Infinity`, duplicate keys, list/str/int/null/bool roots (`CERT_NOT_DICT`), CRLF, non-canonical pretty JSON, and bool→1, hollow, and tampered payloads with recomputed valid SHA-256 (all via `RECOMPUTED_PAYLOAD_DRIFT`). Lying `list`/`dict`/`int`/`str` subclasses rejected by strict `type()` checks in `require_int`/`require_rat`/`require_seq`/`validate_json_value`/`parse_strict_json`/`verify_certificate_dict`; `True` rejected as int/rational.
+
+## fibral-rigidity: PASS
+
+**1. Hygiene & SHA-256 inventory.** Same clean result: zero `__pycache__`, zero `/home/` leaks, zero bare `assert`s, zero float literals even in comments (AST + grep). SHA-256: audit `0e5a40b7…a85b`, test `1290004e…a39c`, certificate `9bad21ea…0d20a`.
+
+**2. 4-mode `-I` parity.** All four modes: `--standalone --json` byte-identical (4201 B), `--check` rc=0, `test_prestress_localization_r5.py` OK (3 tests).
+
+**3. Independent pure-Q math** (fresh `/tmp` script, own dense solver/rank/inertia, no study imports) reproduced exactly:
+- F₃(t=3/5): none — C11=`2/9`, C12=`1/18`, C44=`0` (inertia (3,0,3), macro rank 3); one_per_plane (3 ties) — C44=`34/253`, C14=`-26/253`; half_2_opp (6 ties) — macro rank 6, inertia (6,0,0), C44=`1/4`, C14=`0`; full_4 (12 ties) — C44=`1/2`, C14=`0`; shear-per-tie `1/24` exact for both half and full
+- Prestress Ω inertia: tension (1,10,11) → int **(7,0,0)**, full (12,0,1); compression (1,−10,−9) → int **(0,7,0)**, full (0,12,1)
+- Sherman–Morrison graded web: Foster sum = 12 = n−1 at λ∈{1,10,100}; remote-tie max LODF 467/1099 ≈ 0.4249 → 152066/1173841 ≈ 0.1295 → 2863851553/151680996053 ≈ 0.01888, rat

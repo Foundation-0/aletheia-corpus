@@ -1,0 +1,15 @@
+MUSE_AP_RANK3_SNAP=[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/ap-rank3-muse-gEkdrM
+muse: workspace root: [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/ap-rank3-muse-gEkdrM (cwd default)
+muse: Agent delegation: auto unavailable: workspace is untrusted.
+muse: warning: project MCP servers from .mcp.json, if any, are not loaded because the workspace is untrusted; restart with --trust-workspace to load them
+**FAIL** — one fail-closed contract defect; all math and parity reproduce exactly.
+
+**1. Hygiene / SHA-256:** `a2059a2d…ff00ce` audit.py, `f24d3c90…937040` test, `d876949c…b3ff` cert, `ea71cc49…e4e6` README (unchanged pre/post audit). Audit file: 0 AST float constants, 0 `Assert` nodes, 0 `float(`, 0 `/home/`; test file floats are only intentional attack literals `1.5`. No `__pycache__`/`*.pyc` in workspace.
+
+**2. Parity:** 4 modes (`-I -B`, `-I -O -B`, `-I -B -W error`, `PYTHONHASHSEED=42 -I -B`) `--standalone --json` all `d876949c…b3ff`, byte-identical to cert (`cmp` OK). `--check` → `{"valid":true,"payload_sha256":"b77d3af2…6441"}` exit 0. R5 suite under `-I -O -B -W error`: 3/3 OK.
+
+**3. Independent pure-Q (fresh `/tmp` script, stdlib-only, forward-elim+back-sub solver):** All Sherman-Morrison == direct re-solve, exact fractions match: 1L bnd `75/56` (+107.1429%, 4w `15/56`), 1L int `3/20` (+12.0000%); 2L bnd `149791675/182124306` (+75.2628%), 2L int `202521/2192008` (+8.4545%), via-ctr `0/1`, via-off `1687675/24404562` (+6.3282%). Cole: intact `0/35`, mean `0/1`; in-span Δ=`2995833500/30354051`=98.6963Ω, `0/35`, mean `0/1`, shifts +41.1235%/+5.3349% (residual misses, baseline catches); shunt β=1/2000 → `35/35`, mean dec `0.09396878`.
+
+**4. Red-team defect:** non-ASCII 64-char `payload_sha256` (`'é'*64`) raises raw `TypeError: comparing strings with non-ASCII characters is not supported` from `hmac.compare_digest` at audit.py:698, **not** `NDTIdentifiabilityError`; `--check` prints a traceback instead of `CHECK FAILED:` (still exit 1, not accepted). All other vectors correctly rejected with `NDTIdentifiabilityError`: 5000-digit ints (file + `10**5000` in-memory), 1500-deep/100-deep JSON, 65-deep boundary, bool-as-int forgeries with recomputed SHA (oracle mismatch), NaN/±Inf/`1.5`/`1e3` JSON + in-memory floats, duplicate keys, non-dict roots, `list/dict/int/str` subclasses, tuples/`Fraction` payloads, hollow/extra-key tampering with recomputed SHA. Minor: `validate_certificate_file` uses `isinstance(path,Path)` (accepts `Path` subclass) vs strict-`type` elsewhere — not exploitable.
+
+Workspace unmodified; `/tmp` scratch removed.

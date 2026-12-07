@@ -1,0 +1,139 @@
+Read-only re-audit complete. No files were written, no Modal/network calls made.
+
+```
+BLINDED R4B RE-AUDIT - EXP-SGQ4-V1 (snapshot /tmp/sgq4_r4b_ro_snap_UCQkyg)
+
+1) CLOSURE TABLE
+------------------------------------------------------------------------------
+R4 P1-1  Funded resume inside $1.50        CLOSED (arithmetic)  [P2 caveat below]
+   modal_sgq4_stage01.py:383-513, 464-485  effective cap = 4.0 + 1.50 = 5.5;
+   3.996 + 1.00 = 4.996 -> remaining 0.504 (=362.9 s @ $5/hr); 3.996+0.50
+   after 4.996 = 5.496 <= 5.5; over-cap 0.05 -> ERR_STAGE_CUMULATIVE_CAP_EXCEEDED.
+   Ledger 0.3355 + 3.6605 = 3.996 (artifacts/modal_spend_ledger.json:2-14).
+   test_sgq4_stage0.py:1654-1718 asserts 5.5 / 1.0 / 0.504 / 4.996, 0.5 /
+   0.004 / 5.496, and the 3rd-shot + 1.51 / 901 s / 1.51 realloc rejections;
+   artifacts/stage0_test_report.json:328-354 reports them passed.
+
+R4 P1-2  Empirical warm-path benchmark        NOT CLOSED            see P2-A
+   artifacts/stage0_warm_path_benchmark.json:14-44 is a genuine CPU
+   measurement (264 prefixes, 247 compiled, 251 eligible; 2x256 candidate
+   proofs, 474.1 s / 187.0 s at 2 workers). But every H200 figure is a
+   straight 7x linear extrapolation (474.132/68.0 = 6.97; 187.021/27.0 =
+   6.93), the repair phase is not measured at all, and no code, test or
+   prereg reference this artifact (grep: 0 hits).
+
+R4 P2-2  Verifier/runner SHA binding          CLOSED
+   modal_sgq4_stage01.py:2334-2349 (sha over on-disk sgq4_lean_verifier.py +
+   modal_sgq4_stage01.py) -> 1505-1534 fp v2 includes both; 1579-1583 stale
+   fp -> None, tamper -> ERR_CHECKPOINT_TAMPERED (1575-1578); tested at
+   test_sgq4_stage0.py:1602-1640.
+
+R4 P2-3  Resume skips completed prefixes     CLOSED
+   modal_sgq4_stage01.py:2404-2417 (rem_test/rem_train/rem_repair drive
+   build_from_records) and 1913-1915 (start_offset = len(rollout_rows));
+   test asserts proposer calls [16, 16, 4] = only the remaining 2 test + 2
+   train + 4 repair (test_sgq4_stage0.py:1571-1600).
+
+R4 P3-3  PARTIAL_TRUNCATED receipt status    CLOSED
+   modal_sgq4_stage01.py:3988-3998 keys off stage_result.deadline_truncated
+   or absent receipt; stage_payload = dict(stage_repair) at 3496 carries the
+   flag; tested at test_sgq4_stage0.py:1720-1763.
+
+PRESERVED INVARIANTS
+   sha256sum -c SHA256SUMS -> 18/18 OK.
+   prereg 4.0/18.0/65.0/20.0/107.0 (prereg_sgq4_v1.json:90-100) still matches
+   STAGE_LIMITS (modal:108-133) via validate_stage_limits_against_prereg
+   (modal:316-357); prereg/data mtimes predate the R4 edits (04:53 / 08:35 vs
+   13:02-13:03), consistent with "frozen, untouched".
+   30/30 R5 controls, all_passed true (artifacts/stage0_test_report.json:65-355).
+   0 RCE: single subprocess site is list-argv, no shell, prlimit + killpg
+   (sgq4_lean_verifier.py:468-515); ban table covers System/IO, #eval, unsafe,
+   extern, implemented_by, meta, set_option, @[..] (sgq4_lean_verifier.py:96-149).
+   0 skipped leanchecker --fresh in the live path (modal:3465, 3593; is_verified
+   requires leanchecker_fresh_ok, modal:1965-1968).
+   ahraz-arifuddin only, SystemExit(2) incl. MODAL_PROFILE env (modal:198-250,
+   4630). Workers 14 <= verifier cap 16 <= 16 H200 vCPUs (modal:83,88;
+   sgq4_lean_verifier.py:1445,1882).
+------------------------------------------------------------------------------
+```
+
+2) REMAINING FINDINGS
+
+P1-A  Truncated repair/train still emits a *validated* Stage-0 receipt that
+      undercounts the A1 repair-3 baseline.
+      modal_sgq4_stage01.py:2563-2568 builds the receipt whenever the A1 trace
+      vector merely has the same length as the test rows; 1793-1814 always
+      emits one trace per record, marking unreached records solved=False;
+      2169-2258 validates only length/bools/n>=200/axiom==0, and the receipt
+      core (2145-2163) carries no truncation flag. Consequence: a run that
+      dies in the repair phase yields a receipt with a1_repair3_solved
+      under-counted, and since lift_vs_a1 = p_a3 - p_a1 (2662-2693) the
+      KG-SGQ4-3 lift is mechanically inflated - a truncation caused by this
+      very plan can flip Stage-1 to PASS. Same path silently accepts a
+      truncated train phase (<64 rollouts; validator only requires len>0,
+      line 2195). Client also writes this receipt to
+      artifacts/stage0_verified_pass8_rollouts.json without checking
+      stage0_rollout_receipt_validated (4013-4023).
+
+P1-B  The proposed $5.496 Stage-0 total breaches the frozen prereg Stage-0 cap.
+      prereg_sgq4_v1.json:90 sets stage0_live_baseline_hard_cap_usd 4.0 and
+      :156 states KG-SGQ4-2 "live Stage-0 baseline <= $4.00". Prior spend is
+      already 3.996, so even Shot 1 exceeds it; modal:464-469 raises the
+      effective cap to 5.5 from --stage0-retry-reallocation-usd, a path that
+      validate_stage_limits_against_prereg (316-357) does not see because it
+      checks STAGE_LIMITS, not the realloc. No amendment/deviation artifact
+      exists in the snapshot. If a timestamped PI amendment bound into the H4
+      receipt already exists outside this snapshot, this downgrades to P3.
+
+P2-A  R4 P1-2 not closed: the plan cannot finish in two shots on its own
+      numbers. At the artifact's measured rates and its own 7x scaling, Stage-0
+      needs 423 s (1600 test cands) + 53 s (512 train) + up to 159 s (<=600
+      repair cands, unmeasured) + 171 s vLLM load + 10 s prefix build = ~816 s
+      single-container; with the second load/build that is ~991 s of
+      two-container wall, against 612 + 270 = 882 s of internal deadlines.
+      Shot 2's real window is 270 s (modal:3358-3363 with timeout 360 -> margin
+      90 s), i.e. ~99 s of work after the second 171 s model load, versus ~212 s
+      of remaining train+repair. Expected outcome is a second truncation, and
+      per P1-A that truncation is silently accepted rather than failed. The
+      single most load-bearing number (171 s warm vLLM load, artifact:52) has no
+      measured provenance; the artifact is not produced or checked by any code.
+
+P2-B  The funded Shot 2 has $0.004 (2.88 s at $5/hr) of ledger slack.
+      Shot 2's pre-flight reads cumulative_usd_by_stage (4080-4094) which Shot 1
+      already incremented by cons_usd computed on billed_wall
+      (570-616: billed_s = max(total_gpu_s, client_wall_s)), not on the
+      requested timeout. This study's own history billed 2635.55 s against a
+      2400 s timeout (artifacts/MODAL_SPEND_RECEIPT.json:5,17), i.e. +9.8%;
+      >$1.004 on Shot 1 makes Shot 2 fail closed with
+      ERR_STAGE_CUMULATIVE_CAP_EXCEEDED, leaving $1.00 spent and no resume.
+      The "$1.00 conservative worst-case" is therefore not a worst case.
+
+P3-A  First-chunk deadline abort records unverified work as measured failure.
+      modal_sgq4_stage01.py:1955-1958 only skips appending when
+      len(rollout_rows) > 0; with an empty resume it appends up to 32 records
+      with solved_count 0 and ERR_BATCH_DEADLINE_EXCEEDED, which are then
+      persisted as completed (2432-2435) and accepted on any later resume.
+
+P3-B  Intra-chunk aborts can persist non-prefix rows, which resume rejects with
+      ERR_RESUME_ROW_ORDER (1604-1611), aborting Shot 2 after it has been paid
+      for. Fail-closed, low probability.
+
+P3-C  Documentation/planning mismatch: the artifact advertises
+      shot2_resume_timeout_seconds 360 (artifact:9) while the effective internal
+      deadline is 270 s; the plan's "$0.504 / 360 s reserve" quotes wall budget
+      the run cannot use.
+
+3) VERDICT
+
+VERDICT: HOLD (P0: 0 | P1: 2 | P2: 2 | P3: 3)
+
+Note on the cap arithmetic the review asked about: it does close exactly as
+stated (5.5 / 4.996 / 0.504 / 5.496 / 0.004 and the 0.05 third-shot rejection),
+and the resume plumbing (fingerprint, remaining-work skip, PARTIAL_TRUNCATED)
+is sound. The HOLD is for (a) a truncated repair phase still producing a
+validated, lift-inflating Stage-0 receipt, and (b) the $5.496 Stage-0 total
+contradicting the frozen prereg's $4.00 Stage-0 cap with no amendment in the
+snapshot. Independently, the benchmark's own numbers say the two shots cannot
+complete the run, so the "well-hedged" premise is not supported.
+
+session_id: local-ca103b9508e1f4820a75695e51742c831728e3c8741dff59e3fd018bbfe9bb13

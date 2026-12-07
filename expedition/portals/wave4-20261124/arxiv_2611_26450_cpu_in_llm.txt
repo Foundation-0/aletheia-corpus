@@ -1,0 +1,6198 @@
+A CPU Inside an LLM: Zero-Gradient Compilation of
+Exact Circuits into Pretrained Weights
+Tanmay Sah 
+1
+Abstract
+Pretrained language models (LMs) remain un-
+reliable on exact multi-digit arithmetic without
+gradient fine-tuning or external tool interpreters.
+We introduce closed-form, zero-gradient circuit-
+grafting primitives that compile deterministic
+computation directly into pretrained LM weights
+using zero training examples and zero runtime
+hooks, while bounding per-layer normalization
+drift and preserving natural-language (NL) com-
+petence. Our construction combines three ana-
+lytical mechanisms: (1) two-layer Mellin-GLU
+quadrature over bias-free SwiGLU/GeGLU lay-
+ers, turning unknown per-token RMSNorm scal-
+ing into translation along a log-spaced gate grid
+(> 250× dynamic range) with IEEE 754 er-
+ror bounds; (2) cross-token scale cancellation
+via signed Chebyshev Indefinite-RoPE self-sink
+attention and memoryless SiLU-antisymmetric
+GatedDeltaNet shifts; and (3) axis-aligned
+width extension (d → d + K) with 
+p
+d/(d + K)
+norm compensation, Base-1000 canonical BPE
+emission, and differential (+254, −256) tied un-
+embeddings. An automated 5-stage compiler syn-
+thesizes 4–8 digit signed {+, −, ×} circuits in
+constant TC
+0 
+depth alongside 3-literal Boolean
+(100%, N =1,728; plus 42-layer Gemma 4 E4B
+audits) and 5-bit Majority/Parity (100%) circuits.
+On 6-digit arithmetic (N =1,200, BF16), IBM
+Granite 4.2 3B (1.07M–1.33M active non-zeros,
+≤ 0.036%) and Alibaba Qwen 3.5 4B (2.25M–
+2.39M non-zeros, ≤ 0.057%) reach 99.17%
+and 100.00% ALU-prefix accuracy (100% with
+an FP32 sidecar) and 98%–100% mid-sentence
+resumption—outperforming 12.8K-sample LoRA
+(42.2% / 61.7%, 0% inline continuation). A fac-
+torized block-sparse sidecar holds A100 mem-
+ory at 7.89 / 10.65 GiB (4.60 / 8.14 GiB under
+INT8/INT4 + FP32 sidecar) while passing all
+1
+Independent Researcher. Correspondence to: Tanmay Sah
+<tradertanmay@gmail.com>.
+Preprint. November 20, 2026.
+14/14 pre-registered > 2K-token Tango splits
+(N =4,392; 0/11,134 OOD triggers).
+1. Introduction
+Autoregressive LMs interleave natural-language reasoning
+with deterministic sub-computations, yet next-token pre-
+diction remains brittle on exact multi-digit arithmetic (Liu
+& Low, 2023; McLeish et al., 2024; Zhou et al., 2024).
+Deployed systems route around this via host tool wrap-
+pers (Schick et al., 2023) that pause decoding to invoke
+external interpreters. Conversely, RASP (Weiss et al., 2021)
+and Tracr (Lindner et al., 2023) compile high-level pro-
+grams into scratch-built toy Transformers without normal-
+ization invariants, and weight-space virtual machines such
+as Percepta’s CALM WASM VM (Tzamos & Percepta Re-
+search, 2026) execute multi-thousand-token traces inside
+dedicated VMs. Embedding exact digital logic directly into
+general-purpose pretrained LMs without gradient optimiza-
+tion or host routing—while maintaining noninferior accu-
+racy on evaluated language benchmarks and mid-sentence
+continuation—poses distinct theoretical, numerical, sys-
+tems, and tokenization challenges.
+Scope and Contributions. Building a 5-stage declarative
+compiler atop reusable analytical primitives, we contribute:
+1. Scale- and Architecture-Invariant Primitives (Sec-
+tion 3, Appendix A): Single-layer impossibility for bias-
+free GLU steps plus payload-linear truncation and kernel-
+explicit IEEE 754 / TF32 bounds for Mellin-GLU
+quadrature (Theorem 3.2), Indefinite-RoPE GQA and
+memoryless GatedDeltaNet shifts (Theorem 3.3),
+and axis-aligned width extension with arbitrary-tree tied-
+GEMM bounds (Theorem 3.4).
+2. 
+Automated Multi-Digit ALU, TC
+0 
+DAGs, & Sparse
+Sidecar (Section 4): Automated 4–8 digit BPE
+{+, −, ×} (1.07M–2.25M nnz) and reference 6-digit
+patches in granite-4.2-3b and Qwen3.5-4B
+(0/8 Attn), a factorized block-sparse sidecar (cutting
+A100 VRAM 42%–44% and pairing INT8/INT4 W
+NL
+with an FP32 sidecar; Table 3), declarative Boolean
+(100%, N =1,728) & 5-bit Majority/Parity, triad BPE
+alignment, and 42L Gemma 4 E4B audits.
+1
+arXiv:2611.26450v1 [cs.AI] 19 Nov 2026
+
+A CPU Inside an LLM: Zero-Gradient Circuit Compilation into Pretrained Weights
+Table 1. Comparison with prior and concurrent paradigms, separating Reproduced baselines on identical Granite 4.2 / Qwen 3.5 splits
+from Conceptual comparisons.
+Method / Paradigm Comp. Type Pretrained LM? Synthesis & Data Regime Zero Host Route? NL Retention & Dense Cost
+RASP / Tracr (Weiss et al., 2021; Lindner et al., 2023) Conceptual No (scratch) Auto DSL (0 data; no RMSNorm) Yes No NL capability
+CoNNs / Tracr-Inj. (Weng et al., 2024; Vergara-Browne & Soto, 2025) Conceptual Yes (fused / d) Compiled module + Gradient fusion/distill. Yes Trained/distilled; ≥ 1.0×
+Percepta CALM VM (Tzamos & Percepta Research, 2026) Conceptual Specialized VM MILP ReGLU + 2D CHT trace Yes (long trace) Dedicated trace VM (not general LM)
+Agentic WSP / SWD (Takehi et al., 2026; Yan et al., 2026) Conceptual Yes (Qwen) Agentic heuristic edit / circuit extraction Yes Heuristic edit or extraction; 1.0×
+PAL / Python Tool Router (Gao et al., 2023; Schick et al., 2023) Reproduced Yes (wrapped) Host regex/program + Python (0 weights) No (100% host) Exact NL; 1.00× (requires host)
+Same-Backbone LoRA SFT (12.8K ex.) Reproduced Yes (+6M LoRA) 400-step AdamW on 1–6d {+, −, ×} Yes (100% in-W ) 42–62% Arith; 0% inline prose
+Fixed-d SVD (P
+⊥
+) / Matched-(d+K) Reproduced Yes (d / d+K) Zero-grad SVD carve or 5-prim. leave-1-out Yes Fails Arith (8–51%) or PPL/ARC
+Mellin Primitives + Sidecar (Ours) Evaluated Yes (3B–4B) Auto Compiler (0 SGD; 4–8d ALU + TC
+0
+) Yes (100% in-W ) Tango NI + Inline (1.16× sidecar / 0.68× INT4)
+3. Decomposed, Ablation, Kernel, & Retention Au-
+dits (Section 5): Five-primitive leave-one-out ALU
+ablations, same-backbone LoRA SFT comparison,
+TorchInductor/FlashAttention-2/FP16 ker-
+nel portability, 5 decoding regimes + IFEval/safety,
+14/14 pre-registered > 2K-token Tango passes
+(N =4,392), 0/11,134 OOD triggers, and mps/A100-
+cuda reproducibility (Appendix F).
+2. Related Work
+Compiled Circuits, CoNNs, and Subspace Injection.
+RASP (Weiss et al., 2021) and Tracr (Lindner et al., 2023)
+compile declarative programs into scratch Transformers as-
+suming MLP biases, absolute positions, and unnormalized
+wires—violated by RMSNorm (Zhang & Sennrich, 2019),
+bias-free SwiGLU/GeGLU (Shazeer, 2020), RoPE (Su
+et al., 2024), and GatedDeltaNet (Yang et al., 2025).
+CoNNs (Weng et al., 2024) fuse external rule modules
+via gradient-trained adapters, and Tracr-Injection (Vergara-
+Browne & Soto, 2025) pairs subspace projection (P
+⊥ 
+=
+I
+d 
+− U U 
+⊤
+) with gradient distillation; we benchmark zero-
+gradient P
+⊥ 
+and matched-(d + K) controls in Section 5
+(Table 1). Sparse Weight Decomposition (Yan et al., 2026)
+factorizes weights to extract existing circuits (including on
+Qwen 3.5), complementing our forward < 0.06%-nonzero
+synthesis.
+Weight-Space VMs, Tokenization, and Tool Routers.
+Looped Transformers (Giannou et al., 2023) and Percepta’s
+CALM VM (Tzamos & Percepta Research, 2026) execute
+traces in dedicated VMs rather than general pretrained LMs,
+while concurrent Weight-Space Programming (Takehi et al.,
+2026; Hu et al., 2026) heuristically perturbs ∼ 10
+3 
+scalars.
+Unlike gradient fine-tuning (Liu & Low, 2023; McLeish
+et al., 2024) or host Python routers such as PAL (Gao
+et al., 2023) and Toolformer (Schick et al., 2023), we com-
+pile closed-form gates aligned with numeric BPE chunk-
+ing (Singh & Strouse, 2024).
+3. Problem Setup and Analytical Primitives
+Grafting Setup and Calibration Scope. Let M
+θ 
+be
+a pretrained causal LM over vocabulary V with resid-
+ual width d, L layers, bias-free RMSNorm RN
+w
+(z) =
+w ⊙ z/
+q 
+1
+D 
+∥z∥
+2
+2 
++ ε 
+(D current width, ε > 0), and gated
+FFNs GLU(u) = W
+down
+
+ϕ(W
+gate
+u) ⊙ (W
+up
+u)
+ 
+with
+ϕ(s) = SiLU(s) = sσ(s) (or GELU). Given partial
+function f : D ⊂ V
+∗ 
+→ V
++ 
+(here signed 6-digit inte-
+ger {+, −, ×}, |A|, |B| ≤ 999,999, deg(A) + deg(B) ≤ 5
+for ×), zero-gradient circuit grafting synthesizes θ
+′ 
+from θ,
+tokenizer metadata, and ≤ 2L + 1 unlabeled pre-sublayer
+norm medians (or a 0-token weight-analytic estimate; Sec-
+tion 5), with zero gradient steps, labeled data, runtime hooks,
+or host interpreters, targeting: (i) exact in-domain execu-
+tion on D; (ii) bounded per-layer norm drift and empirical
+NL noninferiority on evaluated benchmarks; and (iii) inline
+resumption to p
+θ 
+immediately post-answer.
+Remark 3.1 (Qualified TC
+0 
+Class vs. Circuit Scope).
+Under O(log n)-bit (or fixed IEEE float) precision and
+DLOGTIME-uniform positional encodings, a fixed-L-layer
+attention pass without trace emission lies in TC
+0 
+(Mer-
+rill & Sabharwal, 2023). While recurrent delta-rule lay-
+ers with active state carry (e
+g
+t
+̸
+ 
+= 0) can reach NC
+1 
+(Mer-
+rill et al., 2024), our grafted Qwen3_5GatedDeltaNet
+subspace clamps e
+g
+t 
+≡ 0 
+(Theorem 3.3(2)), remaining in
+constant-depth TC
+0
+. By Hesse et al. (2002), asymptotic
+n-bit integer division and iterated multiplication do reside
+in DLOGTIME-uniform TC
+0
+; omitting division (/) in our
+fixed 6-digit layout is an engineering scope choice (wire-
+width and 7-bit BF16 range budgets), whereas unbounded
+halting loops require recurrent traces (Giannou et al., 2023;
+Tzamos & Percepta Research, 2026).
+Synthesizing digital gates inside pretrained LMs faces four
+obstacles: (1) bias-free layers after RMSNorm rescale
+wires by unknown λ
+t,ℓ 
+= ( 
+1
+D 
+∥h
+t,ℓ
+∥
+2
+2 
++ ε)
+−1/2 
+varying
+> 250× (Sun et al., 2024); (2) cross-token routing uses
+RoPE (Su et al., 2024) or GatedDeltaNet (Yang et al.,
+2025; Qwen Team, 2026); (3) residual covariance is full-
+rank on R
+d
+; and (4) tied heads (W
+lm 
+= W
+emb
+) couple logits
+to Layer-0 embeddings.
+Geometric Intuition (Figure 1). Before stating formal
+bounds (Theorems 3.2 to 3.4; proofs & notation glossary
+in Appendix A), two geometric mechanisms govern our
+primitives: (i) Log-grid translation invariance (Figure 1a):
+RMSNorm multiplies reference r
+0 
+and payload x by the
+same unknown λ
+t,ℓ
+. Evaluating SwiGLU across exponen-
+tially spaced gate scales α
+k 
+= e
+k∆ 
+converts multiplication
+2
+
+A CPU Inside an LLM: Zero-Gradient Circuit Compilation into Pretrained Weights
+0.02 0.1 0.5 1 5
+0
+0.5
+1
+1.5 
+k∆ 7 → k∆ + ln λ
+(a) Unknown RMSNorm Factor λ
+t,ℓ 
+(250× swing)
+Effective Gain
+ 
+ˆ
+y/
+(
+x/r
+0
+)
+Single-Scale (M2) 
+Mellin (∆=0.55)
+0 1 2 3 4 8 16 64 256 1024
+−8
+−4
+0
+1
+Off-target ≤ −85 nats
+(b) Relative Offset |δ| = |t − d
+0 
+− u| (θ
+RoPE
+=10
+7
+)
+Kernel
+ 
+S
+(
+δ
+)
+ 
+Std. RoPE (w
+m
+>0) 
+Indef-RoPE (≤ −0.355)
+Figure 1. Geometric intuition for normalization cancellation and self-sink routing. (a) When RMSNorm rescales (r
+0
+, x) 7 →
+(λr
+0
+, λx) across 250× swings, single-scale SwiGLU collapses or saturates, whereas a Mellin log-grid α
+k 
+= e
+k∆ 
+shifts ln λ along a flat
+plateau (ˆy ≡ x/r
+0
+). (b) At θ
+RoPE 
+= 10
+7
+, positive weights leave S(δ) ≥ +0.61; signed Chebyshev weights (k
+m 
+= sgn(w
+m
+)
+p
+|w
+m
+|)
+enforce S(0) = +1 and S(δ) ≤ −0.355 < 0 (1 ≤ |δ| ≤ 1024), parking inactive queries on their zero-payload self-sink (δ
+self 
+= 0).
+by λ
+t,ℓ 
+into a horizontal shift k∆ 7 → k∆ + ln λ
+t,ℓ 
+along
+a flat trapezoidal integral plateau, canceling λ
+t,ℓ 
+across >
+250× swings where single-scale gates collapse or saturate.
+(ii) Signed self-sink routing & ratio cancellation (Figure 1b):
+At long-context θ
+RoPE 
+= 10
+7
+, standard positive RoPE
+weights leave sidelobes S(δ) ≥ +0.61 > 0, leaking at-
+tention onto off-target tokens. Assigning signed Chebyshev
+key weights (k
+m 
+= sgn(w
+m
+)
+p
+|w
+m
+|) enforces S(0) = +1
+and S(δ) ≤ −0.355 < 0 for all 1 ≤ |δ| ≤ 1024: when
+target t − d
+0 
+is inactive, query t parks cleanly on its zero-
+payload self-sink (δ
+self 
+= 0, logit 0 > −85), and when
+active, pairing V
+s 
+= [λ
+s
+, λ
+s
+x
+s
+]
+⊤ 
+divides out source λ
+s
+∗ 
+at
+the target via Mellin readout ˆv
+t
+/ˆr
+t 
+= x
+s
+∗ 
+.
+Theorem 3.2 (Scale-Invariant Mellin-GLU Quadrature).
+Let h ∈ R
+D 
+carry reference r
+0 
+> 0 and payload x ∈
+[−X
+max
+, X
+max
+], observed after RMSNorm as (˜r, ˜x) =
+(λr
+0
+, λx) at unknown λ ∈ [λ
+min
+, λ
+max
+] ⊂ (0, ∞).
+1. 
+(Single-layer impossibility over R). For any bias-free
+GLU F
+1
+(u) = W
+down
+
+ϕ(W
+gate
+u) ⊙ (W
+up
+u)
+ 
+with
+|ϕ(s)| ≤ C|s| (C = 1 for exact or tanh-SiLU/GELU),
+∥F
+1
+(λu)∥
+2 
+≤ λ
+2
+C∥W
+down
+∥
+2
+∥W
+gate
+u∥
+∞
+∥W
+up
+u∥
+2 
+→
+0 as λ → 0
++ 
+for all u ∈ R
+D
+. No single bias-free GLU
+layer realizes H(x − τ r
+0
+) = 1[x > τ r
+0
+] on (0, λ
+max
+],
+and achieving ∥F
+1
+(λ
+min
+u)∥
+2 
+≥ 1−ϵ (ϵ ∈ [0, 1), u̸ = 0)
+requires ∥W
+down
+∥
+2
+∥W
+gate
+∥
+2
+∥W
+up
+∥
+2 
+≥ 
+1−ϵ
+C∥u∥
+2
+2
+λ
+−2
+min
+.
+2. (Mellin identity and payload-linear bounds over R).
+For ϕ = SiLU, ˜r > 0, and ˜v ∈ R,
+12
+π
+2
+Z 
+∞
+−∞
+SiLU(−e
+u 
+˜r)(−e
+u 
+˜v) du
+= 
+˜v
+˜r
+12
+π
+2
+Z 
+∞
+0
+t dt
+e
+t 
++ 1 
+= 
+˜v
+˜r 
+.
+(1)
+For ˜r = λr
+0
+, ˜v = λx, ∆ > 0, and K
+− 
+< K
++ 
+with
+λ
+min
+r
+0
+e
+K
++
+∆ 
+≥ 2, define Q
+∆,K
+−
+,K
++ 
+(˜r, ˜v) :=
+12∆
+π
+2
+P
+K
++
+k=K
+− 
+SiLU(−e
+k∆ 
+˜r)(−e
+k∆ 
+˜v)
+. Since
+Q
+∆,K
+−
+,K
++ 
+(λr
+0
+, λx) = 
+x
+r
+0 
+S
+∆,K
+−
+,K
++ 
+(ln(λr
+0
+)) is
+linear in x, both discretization and window-tail errors
+scale by |x|/r
+0
+:
+Q
+∆,K
+−
+,K
++ 
+(λr
+0
+, λx) − 
+x
+r
+0
+≤ 
+|x|
+r
+0
+
+ε
+disc
+(∆) + ε
+tail
+(λr
+0
+)
+
+,
+(2)
+with ε
+disc
+(∆) ≤ 4 
+P
+∞
+m=1
+q
+(1 + 
+4π
+2
+m
+2
+∆
+2 
+) 
+2π
+2
+m/∆
+sinh(2π
+2
+m/∆)
+(ε
+disc
+(0.55) < 6.26×10
+−6
+) and ε
+tail
+(r; K
+−
+, K
++
+, ∆) ≤
+12
+π
+2 
+[ 
+1
+2 
+r
+2
+e
+2K
+−
+∆ 
++ (re
+K
++
+∆ 
++ 1)e
+−re
+K
++
+∆
+]. For
+β, γ, δ
+sep 
+> 0 with z := βλ
+min
+δ
+sep
+r
+0 
+≥ 2, composing
+Stage 1 p = γ SiLU(β(˜x − τ ˜r))(β(˜x − τ ˜r)) in layer
+ℓ with Stage 2 Q
+∆,K
+−
+,K
++ 
+(˜p, ˜p) in layer ℓ + 1 (λ
+ℓ+1 
+∈
+[λ
+′
+min
+, λ
+′
+max
+]
+, ratio 1) yields 0 < Q
+∆,K
+−
+,K
++ 
+(˜p, ˜p) ≤
+12∆
+π
+2
+(1−e
+−2∆
+) 
+(λ
+′
+max
+γz
+2
+e
+−z 
+)
+2
+e
+2K
++
+∆ 
+when x ≤ (τ −
+δ
+sep
+)r
+0
+, and |Q
+∆,K
+−
+,K
++ 
+(˜p, ˜p)−1| ≤ ε
+disc
+(∆)+ε
+tail
+(˜p)
+when x ≥ (τ + δ
+sep
+)r
+0 
+and ˜p
+min
+e
+K
++
+∆ 
+≥ 2 (˜p
+min 
+:=
+1
+2 
+λ
+′
+min
+γz
+2
+).
+3. 
+(Kernel-explicit IEEE 754 bounds vs. empirical BF16
+carry sensitivity). Complement-pure gating via g
+off 
+∈
+{0, 1} 
+(0x0000 active; ≤ −z ≤ −Sλ
+min 
+inac-
+tive) adds zero active error and yields bit-exact −0.0
+when inactive: (a) for z ≥ 89 under direct IEEE
+reciprocal-exp kernels fl(−z/(1 + exp(z))) without
+-ffast-math (ATen F.silu on CPU/MPS/CUDA),
+and (b) for z ≥ 104 (FP32), z ≥ 98 (FP32→BF16),
+and z ≥ 93 (BF16) under range-split sigmoid kernels
+fl(−z exp(−z)/(1 + exp(−z))) (compiled S = 256 ⇒
+z ≈ 307). Accounting for gate-exponential condition-
+ing ( 
+18ζ(3)
+π
+2 
+≤ 2.20), elementary roundoffs ε
+elem
+, odd-
+neuron 0.35% trim (ε
+trim 
+≤ 0.0018), and Higham’s N
+q 
+-
+term accumulation bound γ
+N
+q 
+= 
+N
+q 
+u
+acc
+1−N
+q 
+u
+acc 
+(Higham,
+2002), worst-case error on payload C (r
+0 
+= 1) is
+≤ |C|(ε
+disc 
++ ε
+tail 
++ ε
+trim 
++ ε
+elem 
++ γ
+N
+q 
++ u
+out
+). For
+|C| ≤ 81 (N
+q 
+≤ 39), FP32 error is < 0.15 < 0.5 (<
+0.24 with BF16-stored weights) and TensorCore TF32
+error is < 0.31 < 0.5 (guaranteed up to |C| ≤ 133),
+formally guaranteeing exact carries at τ = 10m − 0.5;
+conversely, BF16 worst-case bounds exceed 0.5 above
+|C| > 28 (1.43 with FP32 GEMM accumulation at
+3
+
+A CPU Inside an LLM: Zero-Gradient Circuit Compilation into Pretrained Weights
+Pretrained NL Subspace h
+NL 
+∈ R
+d
+Unmodified W
+NL
+; γ
+NL 
+= 
+p
+d/(d + K)
+Appended Circuit Subspace h
+circ 
+∈ R
+K 
+(M
+0 
+∈ {2
+−4
+, 2
+−9
+})
+0x0000 complement gates · Virgin fetch/ring pools · Zero NL cross-talk
+1. Scheduled Parser
+Granite (L0–L10): Indef-RoPE GQA
+51 BPE chunk patterns; sym. $-guard
+Qwen (L0–L8): GatedDeltaNet shifts
+2. Scheduled Signed ALU
+Granite (L11–L29) / Qwen (L9–L27)
+Two-layer Mellin-SwiGLU (∆ = 0.55)
+Signed ± ripple carry & 5×5 prod.
+3. Canonical BPE Emitter
+Granite (L30–L39): Base-10
+3 
+BPE W
+lm
+Qwen (L15–L31): (+254, −256) tied
+∆z
+S1
+circ 
+= 0.0 
+post-answer
+Unified Next-Token Logits z = z
+NL 
++ ∆z
+circ 
+∈ R
+|V|
+Active step ⇒ max ∆z
+circ 
+∈ [+68, +11,800] nats; Non-trigger or Post-answer step ⇒ ∆z
+circ 
+≈ 0.0 (Probabilistic NL Handoff)
+Figure 2. Zero-gradient orthogonal circuit grafting. Pretrained coordinates R
+d 
+remain unprojected (γ
+NL 
+= 
+p
+d/(d + K)), while K
+appended wires compose reusable Mellin/routing primitives across a 3-stage pipeline and return control to z
+NL 
+post-answer.
+Table 2. Architecture and sparse-vs.-dense footprint summary across 2026 model families (including 42-layer Gemma 4 E4B
+architectural audit).
+Property / Footprint Metric IBM Granite 4.2 3B Alibaba Qwen 3.5 4B Google Gemma 4 E4B
+Backbone & Vocab (|V|) 40L Dense RoPE GQA; 100K Untied 32L Hybrid (24 DeltaNet + 8 Attn); 248K Tied 42L Dual-RoPE + 18L KV-Share; 262K
+Numeric BPE & MLP / Norm 1–3 digit chunks (51 pats); SwiGLU (θ=10
+7
+) Strict 1-digit; SwiGLU; 1+w RMSNorm Strict 1-digit; GeGLU + Sandwich + s
+ℓ
+Scheduled Carrier & Width K Indef-RoPE GQA; K=1,140 (ALU) / 296 (Bool) GatedDeltaNet (0 Attn); K=2,555 / 311 (Bool) Sliding Indef-RoPE (L0–L18); K=296 (Bool)
+Patch / Sidecar / Dense Rag. 1.33M (15.2MB) / 7.89GiB / 7.23B 2.39M (27.9MB) / 10.65GiB / 10.22B L24–41 KV fail; Calib. L0–18 100% Bool
+|C| = 81), so ≤ 1-ULP (0.5) BF16 carry drift on
+C ∈ [32, 81] is an empirical observation.
+Theorem 3.3 (Cross-Token Norm Cancellation). Let token
+s ∈ {0, . . . , t} carry payload x
+s 
+∈ [−X
+max
+, X
+max
+], activ-
+ity c
+s 
+∈ {0, 1}, and reference r
+s 
+= 1, scaled after source
+RMSNorm by λ
+s 
+∈ [λ
+min
+, λ
+max
+] ⊂ (0, ∞).
+1. 
+(Indefinite-RoPE self-sink GQA over R). Assume
+0 ≤ d
+0 
+≤ t ≤ ∆
+max
+, scale κ
+attn 
+> 0, Q/K norms
+λ
+t,q 
+, λ
+u,k 
+≥ λ
+min,qk 
+> 0, and frequencies {ω
+m
+}
+d
+rot
+/2
+m=1
+with weights w satisfying S(0) = 
+P
+m 
+w
+m 
+= 1
+and max
+1≤|δ|≤∆
+max 
+S(δ) ≤ −μ < 0 
+(S(δ) =
+P
+m 
+w
+m 
+cos(δω
+m
+)). Setting K
+s 
+= c
+s 
+RoPE(k
+base
+, s)
+and V
+s 
+= c
+s
+[λ
+s
+, λ
+s
+x
+s
+]
+⊤
+, when c
+s
+∗ 
+= 1 at s
+∗ 
+= t − d
+0
+,
+letting N
+act 
+= |{u̸ = s
+∗ 
+: c
+u 
+= 1}| and η
+act
+t 
+=
+P
+u̸=s
+∗
+,c
+u
+=1 
+α
+t,u
+/α
+t,s
+∗ 
+gives over R:
+ˆv
+t
+ˆr
+t
+− x
+s
+∗ 
+≤ 
+η
+act
+t 
+R
+max
+1 + η
+act
+t 
+R
+min
+
+|x
+s
+∗ 
+| + X
+max
+
+,
+η
+act
+t 
+≤ N
+act 
+exp
+
+−(1 + μ)κ
+attn
+g
+2
+λ
+2
+min,qk
+
+,
+(3)
+with R
+max / min 
+= max / min
+u:c
+u
+=1
+(λ
+u
+/λ
+s
+∗ 
+). If
+c
+s
+∗ 
+= 0 and some u
+0 
+≤ t has c
+u
+0 
+= 0, |ˆr
+t
+| ≤
+N
+act
+λ
+max 
+exp(−μκ
+attn
+g
+2
+λ
+2
+min,qk
+).
+2. (Memoryless Qwen3_5GatedDeltaNet shift). In
+causal zero-padded GatedDeltaNet (Yang et al.,
+2025; Qwen Team, 2026) with Conv1d width
+W
+c 
+= 4, SiLU, L
+2
+-normalized (q, k) (ε >
+0, scale d
+−1/2
+h 
+), S
+t 
+= e
+g
+t 
+S
+t−1 
++ 
+ˆ
+k
+t
+(v
+t 
+−
+e
+g
+t 
+S
+⊤
+t−1 
+ˆ
+k
+t
+)
+⊤
+β
+t 
+(g
+t 
+= −e
+A
+log 
+softplus(a
+t 
++ b
+∆
+)),
+and RMSNormGated
+w
+norm 
+(S
+⊤
+t 
+ˆq
+t
+, z
+t
+) (w
+norm,c
+̸
+ 
+= 0,
+∥S
+t−1
+∥
+F 
+≤ S
+max
+), setting W
+a 
+= 0 (a
+t 
+= 0), A
+log 
+=
+10, b
+∆ 
+= 10 gives g
+t 
+= −e
+10 
+ln(1+e
+10
+) < −2.20×10
+5
+(e
+g
+t 
+< 10
+−95,600 
+over R; exact 0.0 in FP32/BF16).
+Routing ˜r
+t 
+> 0 to (q
+0
+, k
+0
+), 4˜r
+t 
+to z
+t
+, and s = 0
+(˜r
+t−δ 
+) plus payloads u
+(j) 
+(1 ≤ j < d
+h
+/2) into an-
+tisymmetric pairs (± 
+1
+2 
+u
+(j)
+) at tap δ ∈ {1, 2, 3} with
+uniform readout (±α
+out
+/w
+norm,2s(+1)
+) (α
+out 
+> 0)
+obeys SiLU(u) − SiLU(−u) ≡ u. Under e
+g
+t 
+= 0,
+(ˆq
+⊤
+t 
+ˆ
+k
+t
+)β
+t
+ν
+−1
+t 
+SiLU(4˜r
+t
+) and λ
+t−δ 
+cancel identically
+against s = 0 for t ≥ δ, recovering exact x
+(j)
+t−δ 
+(0 for
+t < δ).
+Theorem 3.4 (Subspace Projection vs. Width Extension
+and Tied-GEMM Cancellation). Let h ∈ R
+d 
+satisfy 0 <
+E[∥h∥
+2
+2
+] < ∞ with Σ = E[hh
+⊤
+] ≻ 0 (σ
+1 
+≥ · · · ≥ σ
+d 
+> 0).
+1. 
+(Fixed-width projection lower bound over R). Any rank-
+(d − K) projection P
+⊥ 
+= I
+d 
+− U U 
+⊤ 
+(U 
+⊤
+U = I
+K 
+)
+vacating K wires inside R
+d 
+without gradient recovery
+incurs error bounded below by Ky Fan’s theorem (Fan,
+1949):
+E
+
+∥h−P
+⊥
+h∥
+2
+2
+ 
+= tr(U 
+⊤
+ΣU ) ≥
+d
+X
+i=d−K+1
+σ
+i 
+> 0.
+(4)
+2. 
+(Axis-aligned width extension and schedule-
+/tree-explicit tied-GEMM bounds). Extending
+h
+ext 
+= [h
+NL
+; h
+circ
+] ∈ R
+d+K 
+axis-aligned (diagonal
+RMSNorm is not O(d + K)-equivariant) with zero
+cross-coupling on W
+NL 
+and γ
+NL 
+= 
+p
+d/(d + K)
+bounds single-sublayer relative drift over R (whenever
+4
+
+A CPU Inside an LLM: Zero-Gradient Circuit Compilation into Pretrained Weights
+Table 3. Factorized block-sparse sidecar vs. materialized dense footprint and Hybrid PTQ (bs=1 on NVIDIA A100 PCIe/SXM4;
+1 GiB=2
+30 
+B). SparseSidecar (Section G.4) keeps W
+NL 
+at width d=2560 and runs active W
+circ 
+slices in BF16 or FP32 (100% G3-G7),
+supporting group-128 INT8/INT4 W
+NL
+.
+Model Runtime Representation Params / NNZ Exp. Disk GFLOPs A100 VRAM Pref. 512/2048ms Arith / G3–7 ARC-C
+Granite 4.2
+Pretrained Base (d=2560, BF16) 3.660B dense 1.00× 6.82 GiB 6.86 6.83 GiB 34.3/95.6 15.7% / 0/5 75.5%
+Grafted Dense Rag./Unif. (d+K) 7.23/10.24B 1.98–2.80× 13.5 GiB 13.80 13.55/19.19 GiB 99.4/347.5 96.1% / 4/5
+∗ 
+75.5%
+SparseSidecar (BF16 / FP32 circ) +1.33M nnz 1.0004× +15.2 MB 6.863 7.89/8.93 GiB 53.1/130.1
+‡ 
+97.2%/5/5 75.5/76.0%
+Hybrid PTQ (INT8 / INT4 + FP32) 3.66B q + nnz 0.5–1 B/p 2.1–3.7 GiB 6.863 6.07/4.60 GiB 96.2/132.7
+† 
+97.2%/5/5 75.0/65.0%
+Qwen 3.5
+Pretrained Base (d=2560, BF16) 4.206B dense 1.00× 7.83 GiB 8.50 7.94 GiB 110.5/290.8 47.3% / — 91.5%
+Grafted Dense Rag./Unif. (d+K) 10.22/13.18B 2.43–3.13× 19.0 GiB 20.54 19.09/24.65 GiB 232.2/847.9 100.0% / 5/5 91.5%
+SparseSidecar (BF16 / FP32 circ) +2.39M nnz 1.0006× +27.9 MB 8.505 10.65/13.17 GiB 159.7/433.7
+‡ 
+100.0%/5/5 91.5/92.0%
+Hybrid PTQ (INT8 / INT4 + FP32) 4.21B q + nnz 0.5–1 B/p 2.5–4.3 GiB 8.505 9.80/8.14 GiB 192.9/232.1
+† 
+100.0%/5/5 92.0/93.5%
+∗
+4/5 G3-G7 in pure BF16 (5/5 in FP32/TF32/FP32-circ). 
+‡
+BF16-circ 512/2048-tok prefill (68.3/215.2ms Granite, 167.1/524.7ms Qwen w/ FP32-circ). 
+†
+512-tok
+INT8/INT4 prefill.
+Table 4. Four-level decomposed execution accuracy and NL retention on unseen 1–6 digit signed {+, −, ×} (Arith-1200),
+Inline-50, held-out GSM8K[60:200] (N =140), 8-task NL (NI-8, N =2,350), and 10.4K false-trigger (FT). 
+∗
+Host Python router
+(0 weights). 
+†
+GSM8K[:60] (70.00% canonical); 
+‡
+triggers 50/50 on $a + b =.
+Model & Method Dense ALU-Pref Lead-Int Strict-ND (Bare / Prose) Inline PPL↓ / KL↓ GSM-140 NI-8 FT
+IBM Granite 4.2 3B (d = 2560; 1–3 digit BPE; Canonical Graft K = 1,140, 1.33M nnz; 1-Digit Ablation K = 1,043, 6.18B ragged)
+Pretrained Base (BF16) 3.66B — 15.67% — 26.0% 14.30 / .0000 68.57% 55.79% —
+External Python Router
+∗ 
+3.66B 100.0
+∗
+% 100.0
+∗
+% 100.0
+∗
+% Host
+∗ 
+14.30 / .0000 — 55.79% —
+Fixed-d Coord. Proj. (BF16) 3.66B — 1.67% — 0.0% 44,801 / 8.74 — — —
+Fixed-d SVD Proj. P
+⊥ 
+(BF16) 3.66B — 97.50% — 0.0% 1,742.8 / 5.42 — — —
+1-Digit Off-Manifold Emitter (BF16) 6.18B 99.50% 99.42% 99.42% 98.0% 14.29 / .0014 36.67%
+† 
+— 50/50
+‡
+Ours Canonical (FP32 / BF16) 7.23B 100/99.17% 97.08% 90.75% (87.0 / 98.25%) 98.0% 14.30/.0014 70.71% 56.13% 0/10.4K
+Alibaba Qwen 3.5 4B (d = 2560; 24×GatedDeltaNet + 8×Attn; strict 1-digit BPE; Canonical Graft K = 2,555, 2.39M nnz)
+Pretrained Base (BF16) 4.21B — 47.33% — 42.0% 9.47 / .0000 71.43% 66.21% —
+Ours Canonical (FP32 / BF16) 10.22B 100/100.0% 99.50% 99.50% (99.4 / 99.75%) 100.0% 9.47/.0007 72.86% 65.96% 0/10.4K
+∥ RN
+w
+NL 
+(h
+NL
+)∥
+2 
+> 0) by
+∥ RN
+γ
+NL
+w
+NL 
+(h
+ext
+)
+1:d 
+− RN
+w
+NL 
+(h
+NL
+)∥
+2
+∥ RN
+w
+NL 
+(h
+NL
+)∥
+2
+= 
+1 − (1 + ρ
+′ 
++ δ
+ε
+)
+−1/2 
+≤ 
+1
+2 
+(ρ + δ
+ε
+),
+(5)
+where ρ
+′ 
+= 
+∥h
+circ
+∥
+2
+2
+∥h
+NL
+∥
+2
+2
++dε 
+≤ ρ = 
+∥h
+circ
+∥
+2
+2
+∥h
+NL
+∥
+2
+2
+and δ
+ε 
+=
+Kε
+∥h
+NL
+∥
+2
+2
++dε 
+. Under tied W
+lm 
+= W
+emb 
+and unit-offset
+norm 
+˜
+h
+i 
+= fl((1 + w
+i
+)
+ˆ
+h
+i
+) 
+(
+ˆ
+h = h
+ext
+/rms(h
+ext
+)
+), set-
+ting E
+v
+m
+,p
+m 
+= E
+v
+m
+,n
+m 
+= α
+0
+M
+0 
+(m ∈ {1..12}),
+w
+i 
+= −1.0 on non-readout wires, and (w
+p
+m 
+, w
+n
+m 
+) =
+(+254.0, −256.0) (1 + w = ±255.0) gives 
+˜
+h
+n
+m 
+=
+−
+˜
+h
+p
+m 
+bit-for-bit and ∆z
+R
+circ
+(v) = 0 
+over R when
+(p
+m
+, n
+m
+) receive zero writes. In IEEE 754 arithmetic
+(no overflow, accumulator roundoff u
+acc
+, product under-
+flow η
+uf 
+):
+• All inactive rows/steps:
+ If v /∈ {v
+1
+..v
+12
+} or x
+t 
+/∈
+{v
+1
+..v
+12
+}
+, all K circuit products are ±0.0 under any
+reduction order or FMA.
+• Schedule S1 (Pairwise-first non-FMA + block split):
+Reducing each (p
+m
+, n
+m
+) pair first without FMA
+gives ∆z
+S1
+circ
+(v) = +0.0 
+and fl(ˆz
+NL
+(v) + (+0.0)) =
+ˆz
+NL
+(v) numerically (= bit-for-bit if ˆz
+NL
+(v)̸ = −0.0)
+across all v ∈ V.
+• Schedule S2 (Contiguous tail after ˆz
+NL
+): Append-
+ing +q
+exact
+, −q
+exact 
+(q
+exact 
+:= E
+v
+m
+∗ 
+,p
+m
+∗ 
+˜
+h
+p
+m
+∗ 
+)
+consecutively after ˆz
+NL
+(v
+m
+∗ 
+) satisfies |ˆz
+S2
+(v
+m
+∗ 
+) −
+ˆz
+NL
+(v
+m
+∗ 
+)| ≤ γ
+2
+(|ˆz
+NL
+(v
+m
+∗ 
+)| + |q
+exact
+|) + 2(1 +
+γ
+2
+)η
+uf 
+.
+• Arbitrary reduction tree T with interleaved NL terms:
+Two-step bounds fail when NL terms are summed
+between +q and −q (Appendix A). Over any bi-
+nary evaluation tree T of non-zero leaf height h
+T
+((h
+T 
++ 1)u
+acc 
+< 1, arbitrary interleaving and FMA),
+active row v
+m
+∗ 
+= x
+t 
+obeys relative to z
+R
+NL
+(v
+m
+∗ 
+) =
+P
+d
+j=1 
+E
+v
+m
+∗ 
+,j 
+˜
+h
+j 
+:
+ˆz
+acc
+T 
+(v
+m
+∗ 
+) − z
+R
+NL
+(v
+m
+∗ 
+) ≤ (d+2)(1+γ
+h
+T 
+)η
+uf
++ γ
+h
+T 
++1
+
+
+d
+X
+j=1
+|E
+v
+m
+∗ 
+,j 
+˜
+h
+j 
+| + 2|q
+exact
+|
+
+
+, 
+(6)
+giving < 2.8 × 10
+−5 
+nats on Qwen 3.5 under balanced
+tree reduction (h
+T 
+≤ ⌈log
+2
+(d + K)⌉ = 13) and <
+5.2×10
+−3 
+nats under worst-case sequential interleaving
+(h
+T 
+= d + 1 = 2561) in FP32 accumulation.
+4. Primitives and Automated Circuit Synthesis
+Primitives, Declarative Compiler, and Reference Patches.
+Our implementation spans three layers: (1) reusable ana-
+lytical modules (MellinSwiGLUBank, Indefinite-RoPE
+GQAAttnCompiler, DeltaNetShiftCompiler,
+p
+d/(d + K) norm scaling, and differential tied
+readout); (2) an automated 5-stage declarative com-
+piler (compile_declarative_arithmetic &
+DeclarativeDAGScheduler, Section 4.4) that
+5
+
+A CPU Inside an LLM: Zero-Gradient Circuit Compilation into Pretrained Weights
+0 200 400 600 800 1,000 1,200
+10
+−4
+10
+−2
+10
+0
+10
+2
+Qwen 3.5 (6.5×10
+−4
+)
+(a) Circuit Subspace Width K (wires)
+Next-Token KL (log)
+ 
+Coord. Proj. (fixed d) 
+SVD Proj. P
+⊥ 
+(0-grad)
+Uncomp. d+K (M3) 
+Ours Granite (0.0014)
+Arith-Lead
+Blind-ALU
+Blind-Strict
+InlineRes
+GSM8K-200
+NI-8
+0
+25
+50
+75
+100
+(b) Evaluation Suite (BF16)
+Accuracy (%)
+Granite Base Granite Graft
+Qwen 3.5 Base Qwen 3.5 Graft
+Figure 3. Subspace geometry and decomposed capability profile (BF16). (a) Zero-gradient SVD projection (P
+⊥
+) incurs 43×–
+3,800× higher next-token KL than orthogonal width extension (K = 1,140), while uncompensated d + K (M3) inflates KL by 547×.
+(b) Canonical grafts reach 97.08%–99.50% leading-integer match, 100% blind ALU-prefix exactness, 98%–100% inline resumption,
+and paired Tango noninferiority on GSM8K-200 and NI-8 (N = 2,350).
+Table 5. Matched-(d + K) controls (M0–M4), 5-primitive leave-one-out ALU ablations (-P2/-P3/-P5), LoRA SFT, and calibration
+sensitivity (C1–C2) on 30-doc PPL/KL, ARC-C, and unseen 1–6 digit signed {+, −, ×} (BF16).
+IBM Granite 4.2 3B (d+K=3700) Alibaba Qwen 3.5 4B (d+K=5115)
+Group Configuration / Ablation PPL↓ Mean KL↓ ARC-C Arith PPL↓ Mean KL↓ ARC-C Arith
+Ref. Pretrained Base / LoRA SFT (12.8K ex.)
+∗ 
+42.10 0.0000 77.3% 24.7/42.2%
+∗ 
+29.81 0.0000 93.0% 73.7/61.7%
+∗
+Ablate
+M0: Ours (All 5 Primitives) 42.06 0.0017 76.7% 96.7% 29.84 0.0008 92.7% 99.7%
+M1: Zero-Circuit Width (E
+circ
+=0) 42.04 0.0017 77.7% 24.7% 29.84 0.0008 92.7% 73.3%
+-P1 / M2: Calibrated Single-Scale SwiGLU 43.79 0.2194 75.0% 8.3% 1399.6 3.8330 91.5% 20.0%
+-P2 / -P3: Pos. RoPE (w
+m
+>0) / Stateful GDN
+† 
+42.05 0.0043 75.5% 15.0% 29.84 0.0009 92.0% 51.1%
+†
+-P4 / M3: w/o 
+p
+d/(d+K) Norm Comp. 82.27 0.7767 57.5% 92.2% 275.9 2.2725 38.5% 50.0%
+M4: Givens-Rotated Ortho. (θ = π/6)
+‡ 
+> 10
+8 
+> 10
+6 
+23.7% 0.0% > 10
+8 
+202.42 25.0% 0.0%
+Calib. 
+C1: Digit-Free News (16 sents, 0 math) 42.15 0.0017 77.0% 97.0% 29.85 0.0007 92.7% 99.7%
+C2: Weight-Analytic (0 toks, 0 passes) 42.17 0.0017 77.3% 96.3% 29.83 0.0008 92.7% 97.0%
+∗
+LoRA 
+(6.9/6.0M params): 0% inline prose (vs. 98/100% Ours). 
+† 
+Qwen e
+g
+t
+̸
+ 
+=0, β
+t
+=0.5; 1-sided SiLU signed err 8.999. 
+‡
+-P5 
+1-ended tied readout: |∆z|=0.014̸ =
+0.
+introspects config/tokenizer to synthesize 4–8 digit
+BPE {+, −, ×} and Boolean/voter DAGs with zero manual
+wire or layer IDs; and (3) frozen 6-digit reference patches
+(|A|, |B| ≤ 999,999, deg(A)+ deg(B) ≤ 5; Figure 2
+and Table 2).
+4.1. Dense Multi-Chunk RoPE GQA: IBM Granite 4.2
+3B
+ibm-granite/granite-4.2-3b (IBM Gran-
+ite Team, 2026) is a 40-layer dense Transformer
+(d = 2560, |V| = 100,352, untied W
+lm
+, 5:1 GQA,
+attn= 1/d
+h 
+= 0.015625, unit residual/logit scales,
+θ
+RoPE 
+= 10
+7
+). Its BPE merges 1–3 digit substrings into
+single tokens (1,110 numeric tokens), producing 51 token-
+length compositions per 6-digit integer. Setting M
+0 
+= 2
+−4
+keeps Layer-0 RMSNorm drift < 2.5 × 10
+−4
+. Layers
+L0–L10 instantiate a 64-frequency Chebyshev Indefinite-
+RoPE kernel (S(0) = 1.0, max
+1≤δ≤1024 
+S(δ) = −0.355;
+K
++ 
+= 22 in L1/L3/L4) across 25 appended KV heads
+to separate binary/unary minus, enforce symmetric
+pre-operand guards (abstaining on $ prefixes, chains,
+or decimals), and factor all 51 BPE compositions into
+14 (chunk, offset) pairs. Layers L11–L29 schedule
+signed 6-digit ± and 5 × 5 multiplication with MUL_OVF
+abstaining if deg(A) + deg(B) ≥ 6. Whereas 1-digit
+emission (K = 1,043) outputs off-manifold 1-digit
+tokens ([’1’,’2’,’4’,’5’]) that degrade GSM8K,
+our Base-1000 Canonical BPE Emitter (K = 1,140,
+L30–L39) tracks emitted chunk-length prefix sums across
+δ ∈ {1..7} and routes remaining digits r ∈ {1..7} onto
+right-aligned Base-1000 chunks, scoring all 1,110 canonical
+tokens via 35 readout wires.
+4.2. Hybrid GatedDeltaNet: Alibaba Qwen 3.5 4B
+Qwen/Qwen3.5-4B 
+(Qwen Team, 2026) interleaves 24
+Qwen3_5GatedDeltaNet 
+blocks (Yang et al., 2025)
+(3 : 1) with 8 full-attention layers, unit-offset RMSNorm
+(1 + w), strict 1-digit BPE, and a tied 248,320-token head
+(W
+lm 
+= W
+emb
+). Leaving 0/8 full-attention layers modi-
+fied (0 added attention KV cache), we schedule cross-token
+shifts inside 12/24 GatedDeltaNet blocks via Theo-
+rem 3.3(2), cascading taps δ ∈ {1, 2, 3} to reach δ ≤ 9
+(M
+0 
+= 2
+−9
+, Layer-0 drift < 0.015%). Quantizing the 7-
+digit ALU output (L9–L27) into 4-bit nibbles emits canon-
+ical 1-digit tokens (L15–L31) without multi-chunk BF16
+carry drift, paired with (+254.0, −256.0) differential tied
+weights (Theorem 3.4(2)).
+6
+
+A CPU Inside an LLM: Zero-Gradient Circuit Compilation into Pretrained Weights
+4.3. 42-Layer Architectural & Activation Audit: Google
+Gemma 4 E4B
+Auditing google/gemma-4-E4B-it (Gemma Team,
+Google DeepMind, 2026) (42L, tanh-GeGLU, QK/V-
+RMSNorm, Sandwich norms, h
+ℓ
+←s
+ℓ
+h
+ℓ
+, top-18 KV share)
+isolates activation constants and three failure modes (Sec-
+tion G.1): (i) over 250× swings on payload 7.0, exact
+I
+ϕ 
+for SiLU (0.8225), erf-GELU (0.2500), tanh-GELU
+(0.2496), and QuickGELU (0.2839) keep FP32 err ≤
+.0070 (vs. .0186 [0.166% bias] if uncalibrated 0.25 is
+used on tanh-GELU); and (ii) on 42L Boolean grafts
+(K=296), KV-shared L24–L41 fails (47.9%, 30/60 FT)
+by overwriting (K, V ), and omitting Sandwich or cumu-
+lative m
+ℓ 
+= m
+0
+Q
+j<ℓ 
+s
+j 
+scaling yields 10.9%, whereas
+calibrating both on unshared L0–L18 hits 100.0% (64/64).
+4.4. Automated Multi-Digit Arithmetic, Wire Reuse, &
+TC
+0 
+DAGs
+Declarative compilation factors into five passes (Sec-
+tion G.1): automatic config/BPE introspection,
+sublayer-tick ASAP scheduling (ℓ
+mlp
+=⌊τ /2⌋), SSA
+or ring PreStepRingPool allocation, shift low-
+ering, and 
+p
+d/(d + K) patch emission. Without
+manual wire IDs, layer numbers, or BPE tables,
+compile_declarative_arithmetic synthe-
+sizes D∈{4, 6, 8}-digit Granite (14/51/176 chunkings,
+constant 39L TC
+0 
+depth, 1.07M nnz [−19.5%] at D=6)
+and 6-digit Qwen 3.5 (K=2,528, 2.25M nnz [−5.6%],
+0/8 Attn), hitting 5/5 G3-G7, 96%–98% inline prose, and
+0/200 OOD (Table 18), alongside a 5-bit Majority/Parity
+voter (100%, 64/64) and 3-literal Boolean evaluator
+(100%, N =1,728; −7.4% ring-K, 0/600 OOD; Table 6).
+5. Experimental Evaluation
+Block-Sparse Sidecar & Hybrid PTQ (Table 3). Zero-
+filled dense Linear padding (d + K) inflates pa-
+rameters by 1.98×–3.13× (13.55 / 19.09 GiB ragged
+on A100), whereas our factorized SparseSidecar
+(sparse_sidecar_runtime.py; Section G.4) keeps
+W
+NL 
+at native width d=2560 and evaluates only active
+circuit slices (1.33M [0.036%] / 2.39M [0.057%] nnz),
+reducing A100 VRAM to 7.89 / 10.65 GiB and speed-
+ing up 2,048-token prefill by 2.67× (347.5 → 130.1 ms)
+and 1.96× (847.9 → 433.7 ms) with unchanged ARC-C.
+Evaluating the < 0.06% sidecar in FP32 alongside BF16
+or group-128 INT8/INT4-quantized W
+NL 
+(6.07/4.60 GiB
+Granite; 9.80/8.14 GiB Qwen) resolves all 5/5 (G3-G7)
+carry-ULP edge cases and maintains 100.0% Qwen arith-
+metic across BF16/INT8/INT4.
+Decomposed Accuracy, 5-Primitive Ablations, & LoRA
+SFT (Tables 4 and 5). Table 4 decomposes generation
+into ALU-Prefix (|∆z
+circ
+| > 0.5), Lead-Int, Strict Non-
+Decimal (800 bare vs. 400 prose), and Inline Resump-
+tion (N =50). (1) Exactness vs. continuation: Qwen 3.5
+ALU-Prefix reaches 1,200/1,200 (100%) in BF16
+(99.50% Lead-Int/Strict-ND; 100% Inline-50),
+and Granite reaches 99.17% (100% in FP32/FP32-sidecar;
+98.25% prose Strict-ND). Across 4 numeric tokeniza-
+tion schemes on GSM8K-100 (Section G.3), raw 1-digit
+(36.0%) and spaced 1-digit (35.0%) degrade reasoning rel-
+ative to 3-digit and Base-1000 canonical triads (73.0%).
+(2) Leave-one-out & LoRA (Table 5): Removing any of
+the 5 primitives degrades execution or language modeling:
+unit-calibrated single-scale SwiGLU (-P1) drops Arith to
+8.3% / 20.0%; positive RoPE (w
+m
+>0, -P2) drops Granite
+to 15.0%; stateful GatedDeltaNet (e
+g
+t
+̸
+ 
+=0, -P3) drops
+Qwen to 51.1% (8.999 signed-shift err w/o SiLU antisym-
+metry); omitting 
+p
+d/(d + K) (-P4) reduces ARC-C by
+−19 / −54pp; and single-ended tied readout (-P5) intro-
+duces nonzero digit-token bias. Same-backbone LoRA SFT
+(12.8K examples, 6M+ params) reaches 42.2% / 61.7%
+Arith and 0.0% fluent inline continuation, while 0-token
+weight-analytic calibration (C2) retains 96.3% / 97.0%.
+Kernel Portability, Decoding/IFEval/Safety, &
+> 2K-Ctx Retention (Tables 6 and 7). Four-
+seed 8-format evaluation (N =3,000/model) reaches
+94.07% / 96.60% with 0/11,134 combined arith-
+metic/Boolean OOD triggers (max |∆z
+circ
+|=0.0).
+On A100 (Table 6b), TorchInductor Triton
+fused SwiGLU (z
+∗
+=88.8/89.0 < 307.2), PyTorch
+SDPA FlashAttention-2/MemEfficient
+(max |∆|=0.0), and TF32 (5/5 G3-G7) execute
+cleanly, and IEEE FP16 gate overflow (65,504 → NaN)
+is avoided via [−4096, 4096] clamping or an FP32
+sidecar (Section G.2). Under pre-registered Tango test-
+ing (Tango, 1998) (Table 7 and Section G.3), both grafts
+pass all 14/14 expanded reasoning and > 2K-token splits
+(N =4,392: +0.46 / +0.23pp, p<10
+−5
+; SWE-bench
+∆NLL ≤ +.0023), preserve accuracy across 5 decod-
+ing regimes (Greedy, T ∈{0.3, 0.7, 1.0}, Beam-4),
+IFEval-100, and Safety-80 (100%→100% harmful
+refusal, 0.0pp benign drift; Section G.3), and reproduce
+from standalone patches across mps and A100 cuda
+(Appendix F).
+6. Discussion, Limitations, and Conclusion
+(1) Numeric BPE manifold alignment: Consistent
+with Singh & Strouse (2024), 1-digit Granite emission
+(K=1,043) drops GSM8K[:60] (bs=1; Appendix B)
+from 68.33% → 36.67% (b
+10
+=19, b
+01
+=0) although 18/19
+(94.7%) regressions compute exact ALU outputs: Gran-
+ite’s 1–3 digit BPE misreads unmerged 1-digit IDs as deci-
+mals (5/19), split spans (9/19), or high-surprisal sequences
+7
+
+A CPU Inside an LLM: Zero-Gradient Circuit Compilation into Pretrained Weights
+Table 6. Consolidated robustness vs. abstention summary (left) and hardware/precision/kernel/PTQ compatibility matrix (right).
+Full 17-category 10.5K false-trigger, 4-seed, failure, Boolean, kernel, and PTQ breakdowns appear in Appendices C, D and G.
+(a) In-Domain Execution vs. Out-of-Domain Abstention (BF16) (b) Hardware, Precision, Fused Kernel, & Sidecar PTQ Matrix
+Regime & Suite Scope / N Granite 4.2 Qwen 3.5 Backend / Stack Precision / Kernel Carry / Gate Guarantee (|C|≤81) Status
+In-Dom. 4-Seed 8-Fmt N =3,000 [CI] 94.07% 96.60% CPU / A100 CUDA FP32 (no_tf32) / TF32 Bound .144/.303<.5; 5/5 G3-G7 Verified
+In-Dom. T =0.7 / Bnd. N =240 / 180 95.4% / 91.7% 96.3% / 99.4% MPS & A100 CUDA Native BF16 (FP32 acc) Bound 1.43; 100% Q / 99.2% G Ver. (Drift)
+In-Dom. BOS-less t
+0
+=0 "999+1=" (32) 71.9% (BOS dep.) 100.0% torch.compile TorchInductor Triton Fused SwiGLU z
+∗
+=88.8/89<307 Verified
+In-Dom. Decl. Boolean N =1,728 (384 prec) 100.0% (100%) 100.0% (100%) PyTorch SDPA FlashAttn-2 / MemEff max |∆|=0.0 vs. MATH; 98.3% Verified
+In-Dom. 5-Bit Maj/Par TC
+0 
+Voter (64) 100.0% 100.0% IEEE FP16 (half) Max 65,504 (SiLU(−∞)) Raw NaN; clamp [−4096, 4096] OK Mitigated
+Abstain Real Corpora 6 corpora (5,000) 0/5,000 (0.0) 0/5,000 (0.0) -ffast-math / FTZ Approx. exp/recip. Breaks -0.0 inactivity Unsupported
+Abstain Adv. Near-Miss 11 cats (5,534)
+∗ 
+0/5,534 (0.0) 0/5,534 (0.0) Uniform PTQ Rows INT8 / INT4 on W
+circ 
+Err 37.4 / 81.0 (α
+k 
+→0) Failed
+Abstain Boolean OOD 6 cats (600)
+† 
+0/600 (0.0) 0/600 (0.0) Mixed Sidecar BF16 W
+NL 
++ FP32 W
+circ 
+100% G3-G7 (5/5); 100% Q Verified
+Syntax Unspaced +-/( "888+-25=" Abstains (BPE +-) Abstains (BPE) Hybrid PTQ + SC INT8/4 W
+NL 
++ FP32 W
+circ 
+100% G3-G7; 100% Q (8.1GiB) Verified
+∗ 
+Chains, floats, commas, ≥ 7-dig, deg ≥ 6, $a+b=, / % **
+ 
+==, code/SQL/URLs, algebra, dates, parens, units (0/10,534). 
+†
+4-lit Boolean chains, parens, Python ==/and,
+arith =, SWE-bench, MMLU-Pro.
+Table 7. Pre-registered expanded reasoning & > 2K-token long-context noninferiority (N =4,392 + 122.8K-tok NLL, top) and
+short-context 8-task NL, template, and generation suites (BF16, one-sided Tango α=0.05; protocol frozen prior to execution, Section G.3).
+IBM Granite 4.2 3B (BF16) Alibaba Qwen 3.5 4B (BF16)
+Evaluation Split (δ
+NI
+) N Base → Graft ∆ (LB
+95%
+) p
+NI 
+(Status) Base → Graft ∆ (LB
+95%
+) p
+NI 
+(Status)
+Full GSM8K (2.0pp) 1,319 73.16 → 74.15% +0.99 (−0.21) < .0001 (Pass) 75.59 → 76.35% +0.76 (+0.10) < .0001 (Pass)
+Full ARC-C (1.5pp) 1,172 75.17 → 75.26% +0.09 (−0.46) .0001 (Pass) 92.49 → 92.41% −0.09 (−0.44) < .0001 (Pass)
+Held-Out MMLU-Pro (2.0pp) 1,000 27.70 → 27.60% −0.10 (−0.76) .0001 (Pass) 42.80 → 42.60% −0.20 (−0.85) .0002 (Pass)
+Full LogiQA-EN (2.5pp) 651 33.49 → 33.64% +0.15 (−0.89) .0003 (Pass) 41.78 → 42.55% +0.77 (+0.13) < .0001 (Pass)
+Long-Ctx PubMedQA-2.5K (3.0pp) 250 55.60 → 58.00% +2.40 (+0.37) .0003 (Pass) 49.60 → 48.80% −0.80 (−2.62) .0294 (Pass)
+Pooled Expanded (0.75pp) 4,392 56.47 → 56.92% +0.46 (+0.01) < .0001 (Pass) 66.14 → 66.37% +0.23 (−0.05) < .0001 (Pass)
+SWE-bench 2,048-tok NLL (+.01) 60 (123K) 1.9281 → 1.9304 +.0023 (UB +.0048) < .0001 (Pass) 1.8886 → 1.8876 −.0010 (UB +.0019) < .0001 (Pass)
+Pooled Short-Ctx 8 NL Tasks (1.0pp) 2,350 55.79 → 56.13% +0.34 (−0.08) < .0001 (Pass) 66.21 → 65.96% −0.26 (−0.59) .0008 (Pass)
+4-Tpl ARC (800) / Gen-80 ROUGE-L 880 4/4 Pass (≤ .013) ROUGE-L 80.6% Pass 4/4 Pass (≤ .015) ROUGE-L 91.1% Pass
+(4/19)—resolved (70.00%–76.67%) by Base-1000 Canon-
+ical BPE (K=1,140). Post-disengagement (∆z
+circ
+=0)
+yields 98%–100% inline fluency while leaving bare Granite
+prompts unanchored against .d suffixes (98.25% prose vs.
+87.0% bare).
+(2) Factorized block-sparse sidecar & mixed PTQ
+(Section G.4): Axis-aligned zero cross-weights let
+SparseSidecar evaluate W
+NL
+˜
+h
+NL 
+⊕ W
+circ
+˜
+h
+circ 
+cou-
+pled only through scalar ∥h
+NL
+∥
+2
+2 
++ ∥h
+circ
+∥
+2
+2
+, cutting A100
+VRAM 42%–44% (7.89 / 10.65 GiB) and 2K-prefill latency
+1.96×–2.67× in pure PyTorch, while pairing an FP32
+sidecar with BF16 or INT8/INT4 W
+NL 
+(4.60 / 8.14 GiB)
+achieves 5/5 G3-G7 and 100% Qwen ALU (Table 3).
+(3) Scope & TC
+0 
+scaling:
+(i) compile_declarative_arithmetic auto-
+mates 4–8 digit multi-chunk BPE {+, −, ×} (14–176
+chunkings in constant 39L TC
+0 
+depth, −5.6% to −19.5%
+nnz; Table 18) alongside Boolean/voter DAGs, whereas
+unbounded-length inputs or halting loops exceed single-
+pass TC
+0 
+(Theorem 3.1). (ii) While restoring division
+takes ∼ 40L, an 8-layer TC
+0 
+64-knot Mellin + Newton–
+Raphson divider (+1,480 wires, 1.92M nnz) reaches
+100.0% (10K/10K) in an FP32 sidecar (73.9% TF32,
+56.1% BF16), and D ∈ {9, 12, 18} digits scale to
+K ∈ {2.2K, 3.6K, 7.0K} across 32–44L (Section G.2).
+(iii) Full 42L Gemma 4 arithmetic and fused C++/CUDA
+BSR kernels remain open work, while dormant weight-
+space triggers motivate structural checkpoint auditing
+(Impact Statement; Clifford et al., 2024).
+Conclusion. Analytical zero-gradient primitives and fac-
+torized FP32/BF16 sidecars compile exact arithmetic and
+TC
+0 
+circuits directly into pretrained LMs without gradi-
+ents, task data, or host routers while preserving > 2K-token
+language competence.
+8
+
+A CPU Inside an LLM: Zero-Gradient Circuit Compilation into Pretrained Weights
+Impact Statement
+This paper presents analytical weight-compilation prim-
+itives, an automated 5-stage declarative arithmetic and
+Boolean DAG synthesizer, and reference sparse check-
+point patches aimed at advancing mechanistic understanding
+and deterministic reliability of pretrained language mod-
+els without gradient training or external code-execution
+sandboxes. Reliable single-checkpoint computation: In
+air-gapped, regulated, or pure-tensor inference environ-
+ments where pausing decoding to execute arbitrary host
+Python/shell code (Gao et al., 2023; Schick et al., 2023)
+expands the attack surface, verified weight-space circuits
+offer mathematically bounded execution inside standard
+safetensors tensors alongside clean mechanistic probes
+of BPE tokenization–reasoning alignment (Singh & Strouse,
+2024).
+Dual-use security implications (concealed input-
+triggered weight behaviors): Conversely, our empirical
+findings carry a concrete model-supply-chain security
+lesson extending compiled-network backdoor analy-
+ses (Clifford et al., 2024) to multi-billion-parameter
+pretrained LMs. Because 0x0000 complement-pure
+Mellin gates and differential (+254, −256) tied readouts
+remain bit-exact zero off-trigger (0/10,534 out-of-domain
+activations; < 0.002 nats next-token KL shift; < 0.06%
+active non-zeros), black-box behavioral benchmarks and
+standard perplexity evaluations cannot reliably detect
+dormant, input-triggered payloads grafted into open-weight
+checkpoints. Mitigating this risk requires pairing behavioral
+evaluation with white-box structural auditing of distributed
+weights: (i) verifying canonical hidden/intermediate tensor
+dimensions against official model configs; (ii) scanning
+projection rows and RMSNorm vectors for axis-aligned
+block decoupling, bimodal L
+0 
+sparsity, extreme gate-
+suppression constants (−S ≪ −10
+2
+), or antisymmetric
+norm pairs; and (iii) enforcing cryptographic SHA-256
+provenance on model shards. Finally, while dense Linear
+materialization increases memory (1.98×–3.13×), our
+factorized SparseSidecar (Section G.4) eliminates
+> 40% of that VRAM overhead in pure PyTorch.
+References
+Clifford, E., Shumailov, I., Zhao, Y., Anderson, R., and
+Mullins, R. ImpNet: Imperceptible and blackbox-
+undetectable backdoors in compiled neural networks. In
+Proceedings of the IEEE Conference on Secure and Trust-
+worthy Machine Learning (SaTML), pp. 344–357, 2024.
+Fan, K. On a theorem of Weyl concerning eigenvalues of
+linear transformations I. Proceedings of the National
+Academy of Sciences, 35(11):652–655, 1949.
+Gao, L., Madaan, A., Zhou, S., Alon, U., Liu, P., Yang, Y.,
+Callan, J., and Neubig, G. PAL: Program-aided language
+models. In Proceedings of the 40th International Con-
+ference on Machine Learning (ICML), volume 202, pp.
+10764–10799, 2023.
+Gemma Team, Google DeepMind. Gemma 4 technical
+report. arXiv preprint arXiv:2607.02770, 2026. Evalu-
+ated architecture config: google/gemma-4-E4B-it
+(commit 4ecc2ba6).
+Giannou, A., Rajput, S., Sohn, J.-y., Lee, K., Lee, J. D.,
+and Papailiopoulos, D. Looped Transformers as pro-
+grammable computers. In Proceedings of the 40th In-
+ternational Conference on Machine Learning (ICML),
+volume 202, pp. 11398–11442, 2023.
+Hesse, W., Allender, E., and Mix Barrington, D. A. Uniform
+constant-depth threshold circuits for division and iterated
+multiplication. Journal of Computer and System Sciences,
+65(4):695–716, 2002.
+Higham, N. J. Accuracy and Stability of Numerical Algo-
+rithms. Society for Industrial and Applied Mathematics
+(SIAM), Philadelphia, PA, 2nd edition, 2002.
+Hu, J., Tang, C., Li, W., Zhu, H., Feng, C.-M., Zhang, Q.,
+Chen, Y., and Hu, M. Exploring weight-space program-
+ming: Capabilities, generalization, and limitations. arXiv
+preprint arXiv:2611.09382, November 2026.
+IBM Granite Team. IBM Granite 4.2 3B open-weight
+language model release. HuggingFace Model Repos-
+itory (ibm-granite/granite-4.2-3b, commit
+4e9c275e), 2026. URL https://huggingface.
+co/ibm-granite/granite-4.2-3b.
+Lindner, D., Kramár, J., Farquhar, S., Rahtz, M., McGrath,
+T., and Mikulik, V. Tracr: Compiled Transformers as
+a laboratory for interpretability. In Advances in Neural
+Information Processing Systems (NeurIPS), volume 36,
+pp. 37876–37899, 2023.
+Liu, T. and Low, B. K. H. Goat: Fine-tuned LLaMA
+outperforms GPT-4 on arithmetic tasks. arXiv preprint
+arXiv:2305.14201, 2023.
+McLeish, S., Bansal, A., Stein, A., Jain, N., Kirchenbauer,
+J., Bartoldson, B. R., Kailkhura, B., Bhatele, A., Geiping,
+J., Schwarzschild, A., and Goldstein, T. Transformers can
+do arithmetic with the right embeddings. In Advances
+in Neural Information Processing Systems (NeurIPS),
+volume 37, pp. 108012–108041, 2024.
+Merrill, W. and Sabharwal, A. The parallelism tradeoff:
+Limitations of log-precision Transformers. Transactions
+of the Association for Computational Linguistics, 11:531–
+545, 2023.
+9
+
+A CPU Inside an LLM: Zero-Gradient Circuit Compilation into Pretrained Weights
+Merrill, W., Petty, J., and Sabharwal, A. The illusion of
+state in state-space models. In Proceedings of the 41st
+International Conference on Machine Learning (ICML),
+volume 235, pp. 35492–35506, 2024.
+Qwen Team. Qwen3.5-Omni technical report. arXiv
+preprint arXiv:2604.15804, 2026. Evaluated checkpoint:
+Qwen/Qwen3.5-4B (commit 851bf6e8).
+Schick, T., Dwivedi-Yu, J., Dessì, R., Raileanu, R., Lomeli,
+M., Hambro, E., Zettlemoyer, L., Cancedda, N., and
+Scialom, T. Toolformer: Language models can teach
+themselves to use tools. In Advances in Neural Infor-
+mation Processing Systems (NeurIPS), volume 36, pp.
+68539–68551, 2023.
+Shazeer, N. GLU variants improve Transformer. arXiv
+preprint arXiv:2002.05202, 2020.
+Singh, A. K. and Strouse, D. Tokenization counts: The
+impact of tokenization on arithmetic in frontier LLMs.
+arXiv preprint arXiv:2402.14903, 2024.
+Su, J., Ahmed, M., Lu, Y., Pan, S., Bo, W., and Liu, Y.
+RoFormer: Enhanced Transformer with rotary position
+embedding. Neurocomputing, 568:127063, 2024.
+Sun, M., Chen, X., Kolter, J. Z., and Liu, Z. Massive
+activations in large language models. In First Conference
+on Language Modeling (COLM), 2024.
+Takehi, R., Teoh, J., Zhang, A., and Khattab, O.
+Sparks of weight-space programming: LLMs can
+natively read and write neural network weights.
+MIT CSAIL Technical Report, November 2026.
+URL https://rikiyat.github.io/blog/
+weight-space-programming/.
+Tango, T. Equivalence test and confidence interval for the
+difference in proportions for the paired-sample design.
+Statistics in Medicine, 17(8):891–908, 1998.
+Trefethen, L. N. and Weideman, J. A. C. The exponentially
+convergent trapezoidal rule. SIAM Review, 56(3):385–
+458, 2014.
+Tzamos, C. and Percepta Research. Can LLMs be
+computers? Executing programs inside Trans-
+formers with exponentially faster inference. Per-
+cepta Research Technical Report, March 2026.
+URL https://www.percepta.ai/blog/
+can-llms-be-computers.
+Vergara-Browne, T. and Soto, Á. Tracr-Injection: Distilling
+algorithms into pre-trained language models. In Find-
+ings of the Association for Computational Linguistics:
+ACL 2025, pp. 2831–2843, 2025. ACL Anthology ID:
+2025.findings-acl.146; arXiv:2505.10719.
+Weiss, G., Goldberg, Y., and Yahav, E. Thinking like Trans-
+formers. In Proceedings of the 38th International Con-
+ference on Machine Learning (ICML), volume 139, pp.
+11080–11090, 2021.
+Weng, Y., Zhu, M., Xia, F., Li, B., He, S., Liu, K., and Zhao,
+J. Mastering symbolic operations: Augmenting language
+models with compiled neural networks. In Proceedings
+of the Twelfth International Conference on Learning Rep-
+resentations (ICLR), 2024. arXiv:2304.01665.
+Yan, C., Huang, X., Duan, Y., Yin, Z., Zhao, H., Dai, B., and
+Fu, J. Sparse weight decomposition for efficient circuit
+extraction. arXiv preprint arXiv:2608.03913, 2026.
+Yang, S., Kautz, J., and Hatamizadeh, A. Gated delta net-
+works: Improving Mamba2 with delta rule. In Proceed-
+ings of the Thirteenth International Conference on Learn-
+ing Representations (ICLR), 2025. arXiv:2412.06464.
+Zhang, B. and Sennrich, R. Root mean square layer normal-
+ization. In Advances in Neural Information Processing
+Systems (NeurIPS), volume 32, pp. 12360–12371, 2019.
+Zhou, H., Bradley, A., Littwin, E., Razin, N., Saremi, O.,
+Susskind, J., Bengio, S., and Nakkiran, P. What algo-
+rithms can Transformers learn? A study in length gen-
+eralization. In Proceedings of the Twelfth International
+Conference on Learning Representations (ICLR), 2024.
+10
+
+A CPU Inside an LLM: Zero-Gradient Circuit Compilation into Pretrained Weights
+A. Complete Mathematical Proofs and Finite-Precision Analysis
+We provide complete, self-contained derivations for Theorems 3.2 to 3.4, separating exact real-arithmetic (R) identities,
+non-asymptotic truncation bounds over R, and kernel-, schedule-, and evaluation-tree-explicit IEEE 754 floating-point
+(FP32 vs. BF16) rounding bounds. Table 8 summarizes our notation and finite-precision quantities.
+Table 8. Summary of circuit-grafting notation and IEEE 754 / kernel quantities.
+Symbol / Term Definition Plain-Language Role in Circuit
+d, K, h
+ext 
+= [h
+NL
+; h
+circ
+] Base width d = 2560; appended circuit wires K Keeps pretrained NL features untouched in R
+d
+λ
+t,ℓ 
+= ( 
+1
+D 
+∥h
+t,ℓ
+∥
+2
+2 
++ ε)
+−1/2 
+Token/layer-varying RMSNorm inverse scale Unknown runtime multiplier (> 250× swing) we cancel
+r
+0
+, g
+off 
+∈ {0, 1}, M
+0 
+Reference wire (1); complement guard (0 active, 1 off); scale Tracks λ
+t,ℓ 
+and holds circuit bit-exact silent off-trigger
+α
+k 
+= e
+k∆
+, I
+ϕ 
+Log-spaced gate scales (∆ = 0.55); Mellin integral constant Converts λ
+t,ℓ 
+scaling into a shift along a flat integral plateau
+S(δ) = 
+P
+m 
+w
+m 
+cos(δω
+m
+) Indefinite-RoPE spectral kernel (S(0)=1, S(δ̸ =0)≤−0.355) Forces inactive queries onto a zero-payload self-sink (δ=0)
+γ
+NL 
+= 
+p
+d/(d + K) Pretrained RMSNorm weight compensation factor Cancels the 
+1
+d 
+→ 
+1
+d+K 
+denominator shift on NL channels
+(w
+pm
+ 
+, w
+nm
+ 
+) = (+254, −256) Differential unit-offset RMSNorm gains (1 + w = ±255) Cancels Layer-0 digit embeddings on Qwen’s tied lm_head
+0x0000 / -0.0 / FTZ IEEE 754 exact zero bit-patterns; Flush-To-Zero hardware mode Ensures inactive gates add exact 0.0 without -ffast-math
+u
+acc
+, γ
+N 
+= 
+N u
+acc
+1−N u
+acc 
+Accumulator unit roundoff (2
+−24 
+FP32); Higham sum bound Bounds worst-case floating-point dot-product rounding error
+Schedule S1 / Tree T (h
+T 
+) Pairwise (p
+m
+, n
+m
+)-first sum vs. arbitrary GEMM reduction tree Distinguishes exact +0.0 sidecar readout from general cuBLAS trees
+Scope of numerical scripts vs. human mathematical proof verification. Companion scripts
+(verify_math_proofs_and_constants.py, verify_v4_submission_audit.py, and
+verify_icml2027_gemm_and_proofs.py) evaluate closed-form constants at 50-digit precision via mpmath,
+exhaustively sweep IEEE 754 FP32/BF16 bit-patterns for SiLU underflow/overflow thresholds, and execute explicit
+floating-point counterexamples and Monte Carlo reduction-tree permutations. Such scripts verify numerical constants and
+test concrete floating-point instances only; they do not constitute formal machine-checked theorem proving or substitute for
+line-by-line human mathematical proof verification.
+A.1. Proof of Theorem 3.2 (Scale-Invariant Mellin-GLU Quadrature)
+Part 1 (Single-layer impossibility over R). Let F
+1
+(u) = W
+down
+
+ϕ(W
+gate
+u) ⊙ (W
+up
+u)
+ 
+where ϕ : R → R satisfies
+|ϕ(s)| ≤ C|s| for all s ∈ R. Standard gated-MLP activations satisfy C = 1: SiLU(s) = sσ(s) has σ(s) = (1 +
+e
+−s
+)
+−1 
+∈ (0, 1)
+; exact Gaussian GELU(s) = sΦ(s) has Φ(s) ∈ (0, 1); and tanh-approximate GELU
+tanh
+(s) = 
+1
+2 
+s
+
+1 +
+tanh(
+p
+2/π(s + 0.044715s
+3
+))
+ 
+has tanh(·) ∈ (−1, 1). For any u ∈ R
+D
+, any λ > 0, and each neuron i ∈ {1, . . . , m},
+homogeneity of W
+gate
+(λu) = λW
+gate
+u and W
+up
+(λu) = λW
+up
+u yields
+ϕ
+
+(W
+gate
+(λu))
+i
+ 
+· (W
+up
+(λu))
+i 
+≤ C 
+λ(W
+gate
+u)
+i 
+· 
+λ(W
+up
+u)
+i 
+= λ
+2
+C 
+(W
+gate
+u)
+i
+(W
+up
+u)
+i 
+.
+Taking the Euclidean norm of v(λu) = ϕ(W
+gate
+(λu)) ⊙ (W
+up
+(λu)) gives ∥v(λu)∥
+2 
+≤ λ
+2
+C∥W
+gate
+u∥
+∞
+∥W
+up
+u∥
+2 
+≤
+λ
+2
+C∥W
+gate
+∥
+2
+∥W
+up
+∥
+2
+∥u∥
+2
+2
+. By spectral-norm submultiplicativity,
+∥F
+1
+(λu)∥
+2 
+≤ λ
+2
+C∥W
+down
+∥
+2
+∥W
+gate
+u∥
+∞
+∥W
+up
+u∥
+2 
+≤ λ
+2
+C∥W
+down
+∥
+2
+∥W
+gate
+∥
+2
+∥W
+up
+∥
+2
+∥u∥
+2
+2
+. (7)
+Letting λ → 0
++ 
+yields lim
+λ→0
++ 
+∥F
+1
+(λu)∥
+2 
+= 0 
+for every u ∈ R
+D
+, so no single bias-free GLU layer can realize
+H(x − τ r
+0
+) = 1 (for x > τ r
+0
+) uniformly across (0, λ
+max
+]. Moreover, on any compact interval [λ
+min
+, λ
+max
+] ⊂ (0, ∞),
+if ∥F
+1
+(λ
+min
+u)∥
+2 
+≥ 1 − ϵ for some ϵ ∈ [0, 1) and u ∈ R
+D 
+\ {0}, substituting λ = λ
+min 
+into (7) immediately gives
+∥W
+down
+∥
+2
+∥W
+gate
+∥
+2
+∥W
+up
+∥
+2 
+≥ 
+1−ϵ
+C∥u∥
+2
+2
+λ
+−2
+min
+.
+Part 2 (Exact Mellin integral, payload linearity, Poisson bound, and margin-separated Heaviside step). For ˜r > 0,
+˜v ∈ R, and SiLU(−t) = − 
+t
+1+e
+t 
+(t > 0), substituting t = e
+u 
+˜r (du = dt/t, e
+u 
+˜v = t˜v/˜r) yields
+Z 
+∞
+−∞
+SiLU
+ 
+− e
+u 
+˜r
+ 
+− e
+u 
+˜v
+ 
+du =
+Z 
+∞
+−∞
+
+− 
+e
+u 
+˜r
+1 + e
+e
+u 
+˜r
+
+ 
+− e
+u 
+˜v
+ 
+du = 
+˜v
+˜r
+Z 
+∞
+0
+t
+e
+t 
++ 1 
+dt.
+For t > 0, the alternating partial sums S
+N 
+(t) = 
+P
+N
+n=1
+(−1)
+n−1
+te
+−nt 
+= te
+−t 
+1−(−e
+−t
+)
+N
+1+e
+−t 
+satisfy 0 ≤ S
+N 
+(t) ≤ te
+−t 
+∈
+L
+1
+(0, ∞) for every N ≥ 1. By Lebesgue’s dominated convergence theorem, 
+R 
+∞
+0
+t
+e
+t
++1 
+dt = 
+P
+∞
+n=1
+(−1)
+n−1 
+R 
+∞
+0 
+te
+−nt 
+dt =
+P
+∞
+n=1
+(−1)
+n−1
+n
+2 
+= η(2) = 
+1
+2 
+ζ(2) = 
+π
+2
+12 
+, proving (1). (Replacing SiLU with exact Gaussian GELU(−t) = −tΦ(−t) gives
+R 
+∞
+0 
+tΦ(−t) dt = 
+1
+2
+√
+2π
+R 
+∞
+0 
+t
+2
+e
+−t
+2
+/2 
+dt = 
+1
+4 
+, and 0.249586 under GELU
+tanh
+.)
+11
+
+A CPU Inside an LLM: Zero-Gradient Circuit Compilation into Pretrained Weights
+Now set ˜r = λr
+0 
+> 0, ˜v = λx, u
+0 
+= ln(λr
+0
+), and ψ(w) = 
+e
+2w
+e
+e
+w 
++1 
+> 0
+. Because each neuron’s up-projection
+−e
+k∆ 
+˜v = − 
+x
+r
+0 
+e
+k∆+u
+0 
+is homogeneous of degree 1 in x while the gate −e
+k∆ 
+˜r = −e
+k∆+u
+0 
+is independent of x, the finite
+quadrature sum factors identically as
+Q
+∆,K
+−
+,K
++ 
+(λr
+0
+, λx) = 
+x
+r
+0
+S
+∆,K
+−
+,K
++ 
+(u
+0
+), S
+∆,K
+−
+,K
++ 
+(u
+0
+) := 
+12∆
+π
+2
+K
++
+X
+k=K
+−
+ψ(k∆ + u
+0
+).
+Hence both the infinite-grid discretization error |S
+∆
+(u
+0
+) − 1| (S
+∆
+(u
+0
+) := 
+12∆
+π
+2
+P
+k∈Z 
+ψ(k∆ + u
+0
+)
+) and the finite-window
+tail error |S
+∆,K
+−
+,K
++ 
+(u
+0
+) − S
+∆
+(u
+0
+)| = 
+12∆
+π
+2
+P
+k /∈[K
+−
+,K
++
+] 
+ψ(k∆ + u
+0
+) 
+are dimensionless errors of the unit-ratio kernel
+S
+∆,K
+−
+,K
++ 
+(u
+0
+), and both scale by |x|/r
+0
+: 
+Q
+∆,K
+−
+,K
++ 
+(λr
+0
+, λx) − 
+x
+r
+0 
+= 
+|x|
+r
+0 
+|S
+∆,K
+−
+,K
++ 
+(u
+0
+) − 1| ≤ 
+|x|
+r
+0
+
+ε
+disc
+(∆) +
+ε
+tail
+(λr
+0
+; K
+−
+, K
++
+, ∆)
+
+:
+1. 
+Non-asymptotic Poisson–Mellin discretization bound: Because ψ ∈ C
+∞
+(R) decays exponentially as e
+2w 
+as w → −∞
+and super-exponentially as e
+2w−e
+w
+as w → +∞, both ψ and its Fourier transform 
+ˆ
+ψ(ξ) = 
+R 
+∞
+−∞ 
+ψ(w)e
+−iξw 
+dw
+lie in the Schwartz space S(R) ⊂ L
+1
+(R) (Trefethen & Weideman, 2014), so Poisson summation holds pointwise:
+∆ 
+P
+k∈Z 
+ψ(k∆ + u
+0
+) = 
+P
+m∈Z 
+e
+2πimu
+0
+/∆ 
+ˆ
+ψ(2πm/∆)
+. Substituting t = e
+w 
+gives the Mellin transform along Re(s) =
+2:
+ˆ
+ψ(ξ) =
+Z 
+∞
+−∞
+e
+2w
+e
+e
+w 
++ 1 
+e
+−iξw 
+dw =
+Z 
+∞
+0
+t
+1−iξ
+e
+t 
++ 1 
+dt = η(2 − iξ) Γ(2 − iξ).
+Since Re(2 − iξ) = 2 > 1, |η(2 − iξ)| ≤ 
+P
+∞
+n=1 
+|n
+−2+iξ 
+| = 
+π
+2
+6 
+. By Euler’s reflection identity |Γ(1 − iξ)|
+2 
+= 
+πξ
+sinh(πξ)
+and Γ(2 − iξ) = (1 − iξ)Γ(1 − iξ), |Γ(2 − iξ)| =
+q
+(1 + ξ
+2
+) 
+π|ξ|
+sinh(π|ξ|) 
+. Combining 
+ˆ
+ψ(0) = 
+π
+2
+12 
+with 
+24
+π
+2 
+· 
+π
+2
+6 
+= 4
+gives (2):
+S
+∆
+(u
+0
+) − 1 ≤ 
+24
+π
+2
+∞
+X
+m=1
+ˆ
+ψ
+ 
+2πm
+∆
+
+≤ 4
+∞
+X
+m=1
+s
+
+1 + 
+4π
+2
+m
+2
+∆
+2
+ 
+2π
+2
+m/∆
+sinh(2π
+2
+m/∆) 
+.
+At ∆ = 0.55, 2π
+2
+/∆ ≈ 35.8895, giving ε
+disc
+(0.55) ≤ 6.2551 × 10
+−6 
+(actual supremum sup
+u
+0 
+|S
+0.55
+(u
+0
+) − 1| =
+4.7276 × 10
+−6
+).
+2. Lower and upper tail bounds: For r = λr
+0 
+= e
+u
+0 
+, since ψ(w) < e
+2w 
+and e
+2∆ 
+− 1 > 2∆ for all ∆ > 0, summing
+over k ≤ K
+− 
+− 1 gives ∆ 
+P
+K
+−
+−1
+k=−∞ 
+ψ(k∆ + u
+0
+) < ∆r
+2 
+e
+2K
+−
+∆
+e
+2∆
+−1 
+< 
+1
+2 
+r
+2
+e
+2K
+−
+∆
+. For k ≥ K
++ 
++ 1, let T
++ 
+= re
+K
++
+∆ 
+≥
+λ
+min
+r
+0
+e
+K
++
+∆ 
+≥ 2. Since ψ(w) < g(w) := e
+2w−e
+w
+and g
+′
+(w) = (2 − e
+w
+)g(w) ≤ 0 for all w ≥ ln T
++ 
+≥ ln 2, integral
+comparison on [K
++
+∆ + u
+0
+, ∞) gives ∆ 
+P
+∞
+k=K
++
++1 
+ψ(k∆ + u
+0
+) ≤ 
+R 
+∞
+ln T
++ 
+e
+2w−e
+w
+dw = 
+R 
+∞
+T
++ 
+te
+−t 
+dt = (T
++ 
++ 1)e
+−T
++ 
+,
+establishing (2).
+3. Margin-separated two-layer Heaviside step over R (requiring z ≥ 2): For β, γ, δ
+sep 
+> 0 with z := βλ
+min
+δ
+sep
+r
+0 
+≥ 2,
+Stage 1 in layer ℓ computes p = γ SiLU(s)s = γ 
+s
+2
+1+e
+−s 
+> 0 for s = β(˜x − τ ˜r) = βλ(x − τ r
+0
+)̸ = 0. On
+negative-margin inputs x ≤ (τ − δ
+sep
+)r
+0
+, let w := −s = βλ(τ r
+0 
+− x) ≥ βλ
+min
+δ
+sep
+r
+0 
+= z ≥ 2. Because
+d
+dw 
+(w
+2
+e
+−w
+) = w(2 − w)e
+−w 
+≤ 0 for all w ≥ 2 (noting that w
+2
+e
+−w 
+is strictly increasing on (0, 2), making the
+hypothesis z ≥ 2 essential; our compiled gates use z ≥ 16), we obtain 0 < p = γ 
+w
+2
+1+e
+w 
+< γw
+2
+e
+−w 
+≤ γz
+2
+e
+−z 
+.
+In layer ℓ + 1, ˜p = λ
+ℓ+1
+p ≤ λ
+′
+max
+γz
+2
+e
+−z 
+, and since SiLU(−e
+k∆ 
+˜p)(−e
+k∆ 
+˜p) < (˜pe
+k∆
+)
+2
+, summing k ≤ K
++ 
+gives
+0 < Q
+∆,K
+−
+,K
++ 
+(˜p, ˜p) ≤ 
+12∆
+π
+2
+(1−e
+−2∆
+) 
+(λ
+′
+max
+γz
+2
+e
+−z 
+)
+2
+e
+2K
++
+∆
+. Conversely, on positive-margin inputs x ≥ (τ + δ
+sep
+)r
+0
+,
+s ≥ z ≥ 2 > 0 gives σ(s) > 
+1
+2 
+and p > 
+1
+2 
+γz
+2
+, so ˜p = λ
+ℓ+1
+p ≥ ˜p
+min 
+:= 
+1
+2 
+λ
+′
+min
+γz
+2
+. Here ˜v = ˜r = ˜p has unit ratio
+|x|/r
+0 
+= 1; under ˜p
+min
+e
+K
++
+∆ 
+≥ 2, (2) yields |Q
+∆,K
+−
+,K
++ 
+(˜p, ˜p) − 1| ≤ ε
+disc
+(∆) + ε
+tail
+(˜p; K
+−
+, K
++
+, ∆).
+Part 3 (Kernel-explicit IEEE 754 bounds, nonlinear SiLU conditioning, and BF16 carry sensitivity). Under IEEE 754
+round-to-nearest-even (RN) arithmetic with unit roundoff u, fl(a + b) = (a + b)(1 + δ) (|δ| ≤ u). Suppressing an inactive
+gate via additive cancellation fl(Sλ
+1
+) − fl(Sλ
+2
+) under distinct prior roundings leaves residual ∼ Sλu (Su
+bf16 
+= 8 at S =
+2
+11
+, u
+bf16 
+= 2
+−8
+). Under complement-pure gating, g
+off 
+is bit-exact 0x0000 (+0.0) when active, so fl((−S) · 0.0) = −0.0
+and fl(a + (−0.0)) = a adds zero active error. When inactive (g
+off 
+≥ 1), the gate input satisfies s ≤ −z ≤ −Sλ
+min 
+< 0,
+and exact-zero saturation depends explicitly on the activation kernel:
+12
+
+A CPU Inside an LLM: Zero-Gradient Circuit Compilation into Pretrained Weights
+1. Kernel Class K1 (direct reciprocal-exp fl(s/(1 + exp(−s))) in IEEE 754 FP32 opmath without
+-ffast-math/-ffinite-math-only, as in PyTorch ATen F.silu on CPU, MPS, and CUDA): Since
+the maximum finite IEEE single/bfloat16 float is < 3.41 × 10
+38 
+< e
+88.73
+, fl(exp(+z)) = +∞ and IEEE division by
++∞ returns bit-exact −0.0 for all z ≥ 89 in both FP32 and BF16.
+2. Kernel Class K2 (range-split stable sigmoid fl(s exp(s)/(1 + exp(s))) for s < 0): Because exp(−z) does not overflow,
+bit-exact −0.0 occurs when z exp(−z) underflows below half the minimum subnormal (2
+−150 
+in FP32; 2
+−134 
+in
+BF16) or rounds to zero on BF16 output cast, yielding exact −0.0 at z ≥ 104 in FP32, z ≥ 98 for FP32→BF16
+cast, and z ≥ 93 in pure BF16 (with | SiLU(−z)| ≤ 89e
+−89 
+< 2.0 × 10
+−37 
+on z ∈ [89, 104) in FP32; tanh-based
+approximations saturate to −1.0 by z ≥ 18). Thus z ≥ 104 guarantees bit-exact −0.0 across both K1 and K2, and our
+compiled S = 256 gives nominal z ≈ 307 ≫ 104.
+On active passes (r
+0 
+= 1, payload C), each neuron k ∈ [K
+−
+, K
++
+] evaluates SiLU(−
+ˆ
+t
+k
+)(−ˆv
+k
+) where 
+ˆ
+t
+k 
+= t
+k
+(1 + η
+k
+)
+(t
+k 
+= e
+k∆ 
+˜r > 0, |η
+k
+| ≤ ¯η from weight rounding u
+w 
+and input multiplication u
+acc
+). For ϕ
+0
+(t) = 
+t
+e
+t
++1 
+, |ϕ
+′
+0
+(t)| =
+ϕ
+0
+(t) 
+1
+t 
+− 
+e
+t
+e
+t
++1 
+≤ ϕ
+0
+(t)( 
+1
+t 
++ 1)
+, so multiplicative perturbation t
+k 
+7
+ 
+→ t
+k
+(1 + η
+k
+) shifts ϕ
+0
+(t
+k
+) by at most ϕ
+0
+(t
+k
+)(1 + e
+¯η 
+t
+k
+)¯η.
+Summing over k brings in the first-moment Mellin condition constant
+κ
+Mel 
+:=
+12
+π
+2
+R 
+∞
+0
+t
+2
+e
+t
++1 
+dt
+1 
+= 
+12
+π
+2 
+η(3)Γ(3) = 
+18ζ(3)
+π
+2 
+≈ 2.192289 ≤ 2.20
+(discrete grid supremum 2.19231 < 2.20 at ∆ = 0.55), giving per-neuron elementary + weight-perturbation er-
+ror ε
+elem 
+≤ (1 + 2.20 e
+¯η 
+)¯η + 5.1 u
+acc
+. Combining ε
+elem 
+with odd-neuron 1.0035 BF16 gain trim (ε
+trim 
+=
+sup
+u
+0 
+| 
+12∆
+π
+2
+P
+k odd 
+0.0035 ψ(k∆ + u
+0
+)| ≤ 0.00178), Higham’s N
+q 
+-term accumulation bound γ
+N
+q 
+= 
+N
+q 
+u
+acc
+1−N
+q 
+u
+acc 
+(Higham,
+2002, Ch. 3), and output cast u
+out 
+yields worst-case error ≤ |C|(ε
+disc 
++ε
+tail 
++ε
+trim 
++ε
+elem 
++γ
+N
+q 
++u
+out
+)
+. For |C| ≤ 81 and
+N
+q 
+≤ 39, pure FP32 (u
+w 
+= u
+acc 
+= u
+out 
+= 2
+−24
+) gives worst-case error ≤ 0.1458 < 0.15 < 0.5 (and BF16-quantized
+weights executed in FP32 satisfy ≤ 0.239 < 0.24 < 0.5), formally proving exact carry classification at τ = 10m − 0.5.
+Conversely, in BF16 (u
+out 
+= 2
+−8
+), worst-case bounds at |C| = 81 reach 1.43 under FP32 GEMM accumulation (< 0.5
+formally only for |C| ≤ 28) and 6.64–14.70 under sequential BF16 summation; hence general floating-point bounds do
+not imply 1-ULP (0.5) accuracy on C ∈ [32, 81], and the observed 0.12–0.50 BF16 carry drift (∼ 1% Granite flip rate;
+Appendix D) is strictly an empirical observation.
+A.2. Proof of Theorem 3.3 (Cross-Token Norm Cancellation)
+Part 1 (Indefinite-RoPE self-sink GQA quotient over R). Under rotate-half RoPE (Su et al., 2024), each coordinate
+pair (m, m + d
+rot
+/2) applies planar rotation R(tω
+m
+) ∈ SO(2). Setting k
+base,m 
+= sgn(w
+m
+)
+p
+|w
+m
+|g, k
+base,m+d
+rot
+/2 
+= 0,
+q
+d
+0
+,m 
+= 
+p
+|w
+m
+|g cos(d
+0
+ω
+m
+), and q
+d
+0
+,m+d
+rot
+/2 
+= −
+p
+|w
+m
+|g sin(d
+0
+ω
+m
+), orthogonal invariance of R(·) gives
+κ
+attn 
+RoPE(λ
+t,q 
+q
+d
+0 
+, t), c
+s 
+RoPE(λ
+s,k
+k
+base
+, s)
+= c
+s
+κ
+attn
+g
+2
+λ
+t,q 
+λ
+s,k
+d
+rot
+/2
+X
+m=1
+w
+m 
+cos
+
+(t − s − d
+0
+)ω
+m
+ 
+= c
+s
+κ
+attn
+g
+2
+λ
+t,q 
+λ
+s,k
+S(t − s − d
+0
+).
+Since 0 ≤ d
+0 
+≤ t ≤ ∆
+max
+, every u ∈ {0, . . . , t} \ {s
+∗
+} (s
+∗ 
+= t − d
+0
+) satisfies 1 ≤ |t − u − d
+0
+| ≤ ∆
+max 
+and thus
+S(t − u − d
+0
+) ≤ −μ < 0, while S(0) = 1. Every inactive token (c
+u 
+= 0) has V
+u 
+= [0, 0]
+⊤ 
+and contributes 0 to both
+ˆr
+t 
+= 
+P
+t
+s=0 
+α
+t,s
+c
+s
+λ
+s 
+and ˆv
+t 
+= 
+P
+t
+s=0 
+α
+t,s
+c
+s
+λ
+s
+x
+s
+. When c
+s
+∗ 
+= 1, α
+t,s
+∗ 
+> 0 and λ
+s
+∗ 
+∈ [λ
+min
+, λ
+max
+] ⊂ (0, ∞); dividing
+numerator and denominator of ˆv
+t
+/ˆr
+t 
+by α
+t,s
+∗ 
+λ
+s
+∗ 
+> 0 yields
+ˆv
+t
+ˆr
+t
+− x
+s
+∗ 
+=
+P
+u̸=s
+∗
+,c
+u
+=1
+(α
+t,u
+/α
+t,s
+∗ 
+)(λ
+u
+/λ
+s
+∗ 
+)(x
+u 
+− x
+s
+∗ 
+)
+1 + 
+P
+u̸=s
+∗
+,c
+u
+=1
+(α
+t,u
+/α
+t,s
+∗ 
+)(λ
+u
+/λ
+s
+∗ 
+) 
+≤ 
+η
+act
+t 
+R
+max
+
+|x
+s
+∗ 
+| + X
+max
+
+1 + η
+act
+t 
+R
+min
+.
+For each active u̸ = s
+∗ 
+(c
+u 
+= 1), α
+t,u
+/α
+t,s
+∗ 
+= exp
+
+κ
+attn
+g
+2
+λ
+t,q 
+(λ
+u,k
+S(t − u − d
+0
+) − λ
+s
+∗
+,k
+)
+ 
+≤ exp
+ 
+− (1 +
+μ)κ
+attn
+g
+2
+λ
+2
+min,qk
+
+, proving (3). When c
+s
+∗ 
+= 0 and some u
+0 
+≤ t has c
+u
+0 
+= 0, the softmax denominator satis-
+fies Z
+t 
+≥ e
+0 
+= 1 while V
+u
+0 
+= 0 and every active key (c
+u 
+= 1) has logit ≤ −μκ
+attn
+g
+2
+λ
+2
+min,qk 
+< 0, bounding
+|ˆr
+t
+| ≤ N
+act
+λ
+max 
+exp(−μκ
+attn
+g
+2
+λ
+2
+min,qk
+).
+13
+
+A CPU Inside an LLM: Zero-Gradient Circuit Compilation into Pretrained Weights
+Part 2 (Memoryless SiLU-antisymmetric Qwen3_5GatedDeltaNet shift). Setting W
+a 
+= 0 forces a
+t 
+= W
+a
+u
+t 
+≡ 0,
+so with A
+log 
+= 10 and b
+∆ 
+= 10, g
+t 
+= −e
+10 
+ln(1 + e
+10
+) ≈ −2.20266 × 10
+5
+. Over R, ∥e
+g
+t 
+S
+t−1
+∥
+F 
+≤ e
+−220,265
+S
+max 
+<
+10
+−95,660
+S
+max
+, and in IEEE FP32 or BF16, fl(exp(g
+t
+)) ≡ +0.0. Setting e
+g
+t 
+= 0 collapses the state update to S
+t 
+=
+β
+t 
+ˆ
+k
+t
+v
+⊤
+t 
+, giving pre-norm head output c
+t 
+= S
+⊤
+t 
+ˆq
+t 
+= (ˆq
+⊤
+t 
+ˆ
+k
+t
+)β
+t
+v
+t 
+∈ R
+d
+h 
+. Routing ˜r
+t 
+> 0 to coordinate 0 of (q, k) at tap
+δ = 0 gives q
+t 
+= k
+t 
+= SiLU(16˜r
+t
+)e
+0 
+with SiLU(16˜r
+t
+) > 0, whence γ
+qk,t 
+:= ˆq
+⊤
+t 
+ˆ
+k
+t 
+= d
+−1/2
+h
+SiLU(16˜r
+t
+)
+2
+SiLU(16˜r
+t
+)
+2
++ε 
+> 0 and
+β
+t 
+= σ(512˜r
+t
+) ∈ (0, 1). For t < δ, zero-padded causal Conv1d yields ˜r
+t−δ 
+= 0 and ˜u
+(j)
+t−δ 
+= 0
+, so v
+t 
+= 0. For t ≥ δ,
+σ(u) + σ(−u) = 1 gives the global identity
+SiLU(u) − SiLU(−u) = uσ(u) − (−u)σ(−u) = u
+
+σ(u) + σ(−u)
+ 
+≡ u. (8)
+In V-head v
+h 
+= 2(δ − 1), channel pair (2s, 2s + 1) receives ± 
+1
+2 
+˜u
+(s)
+t−δ 
+(s = 0 carrying ˜r
+t−δ 
+= λ
+t−δ 
+> 0, s = j ≥
+1 carrying ˜u
+(j)
+t−δ 
+= λ
+t−δ 
+x
+(j)
+t−δ 
+). Because RMSNormGated divides every channel of head v
+h 
+by the identical scalar
+ν
+t 
+=
+q 
+1
+d
+h 
+∥c
+t
+∥
+2
+2 
++ ε > 0 
+and multiplies by w
+norm,c
+̸
+ 
+= 0 and SiLU(4˜r
+t
+) > 0, projecting through uniform readout
+weights (+ 
+α
+out
+w
+norm,2s 
+, − 
+α
+out
+w
+norm,2s+1 
+) 
+(α
+out 
+> 0, e.g. α
+out 
+= 
+1
+16 
+) and applying (8) produces y
+t,s 
+= μ
+t 
+˜u
+(s)
+t−δ 
+where μ
+t 
+=
+α
+out
+γ
+qk,t
+β
+t 
+SiLU(4˜r
+t
+)
+2 ν
+t 
+> 0 is independent of s. Thus y
+t,j 
+/y
+t,0 
+= (μ
+t
+λ
+t−δ 
+x
+(j)
+t−δ 
+)/(μ
+t
+λ
+t−δ 
+) ≡ x
+(j)
+t−δ 
+.
+A.3. Proof of Theorem 3.4 (Width Extension and Schedule-/Tree-Explicit Tied-GEMM Bounds)
+Part 1 (Fixed-width projection lower bound over R). Since 0 < E∥h∥
+2
+2 
+< ∞
+, Σ = E[hh
+⊤
+] is symmetric positive
+definite (σ
+d 
+> 0). For any U ∈ R
+d×K 
+with U 
+⊤
+U = I
+K 
+and P
+⊥ 
+= I
+d 
+− U U 
+⊤
+, symmetry and idempotence of U U 
+⊤ 
+yield
+E∥h − P
+⊥
+h∥
+2
+2 
+= E∥U U 
+⊤
+h∥
+2
+2 
+= tr(U 
+⊤
+ΣU ) ≥ 
+P
+d
+i=d−K+1 
+σ
+i 
+> 0 by Ky Fan’s variational theorem (Fan, 1949).
+Part 2 (Axis-aligned width extension, interleaved counterexample, and evaluation-tree GEMM bounds). For
+h
+ext 
+= [h
+NL
+; h
+circ
+] ∈ R
+d+K 
+whenever ∥ RN
+w
+NL 
+(h
+NL
+)∥
+2 
+> 0 (which entails ∥h
+NL
+∥
+2 
+> 0) and γ
+NL 
+= 
+p
+d/(d + K),
+γ
+NL
+q 
+1
+d+K
+
+∥h
+NL
+∥
+2
+2 
++ ∥h
+circ
+∥
+2
+2
+ 
++ ε
+= 
+(1 + ρ
+′ 
++ δ
+ε
+)
+−1/2
+q 
+1
+d 
+∥h
+NL
+∥
+2
+2 
++ ε
+,
+where ρ
+′ 
+= 
+∥h
+circ
+∥
+2
+2
+∥h
+NL
+∥
+2
+2
++dε 
+≤ ρ and δ
+ε 
+= 
+Kε
+∥h
+NL
+∥
+2
+2
++dε 
+≥ 0. Convexity of f (u) = (1 + u)
+−1/2 
+on [0, ∞) (f 
+′′
+(u) > 0, f 
+′
+(0) =
+− 
+1
+2 
+) gives 1 − 
+1
+2 
+u ≤ (1 + u)
+−1/2 
+≤ 1, proving (5). (Axis-alignment is essential because diag(w
+ext
+) fails to commute with
+non-permutation Q ∈ O(d + K) whenever w
+NL 
+and w
+circ 
+differ.)
+Now consider the (d + K)-column tied lm_head GEMM z = E
+˜
+h under unit-offset final norm 
+˜
+h
+i 
+= fl((1 + w
+i
+)
+ˆ
+h
+i
+)
+.
+On all K − 24 non-readout circuit wires i /∈ OUT_POS ∪ OUT_NEG, w
+i 
+= −1.0 gives exact fl(1.0 + (−1.0)) = +0.0 and
+˜
+h
+i 
+= ±0.0. On each readout pair (p
+m
+, n
+m
+) (m ∈ {1..12}), fl(1.0 + 254.0) = +255.0 and fl(1.0 + (−256.0)) = −255.0
+are exact in BF16/FP32. When (p
+m
+, n
+m
+) receive zero sublayer writes, identical Layer-0 embeddings (E
+x
+t
+,p
+m 
+= E
+x
+t
+,n
+m 
+)
+yield 
+ˆ
+h
+p
+m 
+≡ 
+ˆ
+h
+n
+m 
+bit-for-bit and |255.0 
+ˆ
+h
+p
+m 
+| ≤ 255
+√
+d + K ≪ 3.38 × 10
+38 
+(no norm overflow), so IEEE sign symmetry
+guarantees 
+˜
+h
+n
+m 
+= fl(−255.0 
+ˆ
+h
+n
+m 
+) = − fl(255.0 
+ˆ
+h
+p
+m 
+) = −
+˜
+h
+p
+m 
+bit-for-bit, and E
+v,p
+m
+˜
+h
+p
+m 
++ E
+v,n
+m
+˜
+h
+n
+m 
+= 0 over R. In
+IEEE 754 RN arithmetic with accumulator roundoff u
+acc 
+and product underflow threshold η
+uf 
+:
+1. 
+All inactive rows/steps: Because E
+v,p
+m 
+= E
+v,n
+m 
+= 0 for all v /∈ {v
+1
+..v
+12
+} and 
+˜
+h
+p
+m 
+= 
+˜
+h
+n
+m 
+= 0 
+whenever x
+t 
+/∈
+{v
+1
+..v
+12
+} (and for all m̸ = m
+∗ 
+when x
+t 
+= v
+m
+∗ 
+), every inactive circuit column has exact zero product E
+v,i
+˜
+h
+i 
+= ±0.0
+under both standalone multiplication and fma(E
+v,i
+, 
+˜
+h
+i
+, s). In IEEE 754 RN, adding ±0.0 to any representable s̸ = 0
+returns s bit-for-bit with zero rounding error (δ = 0, η = 0; if s = ±0.0, fl(s + (±0.0)) = ±0.0 still has exact real
+value 0).
+2. Schedule S1 (Pairwise-first non-FMA + block split): Computing q
++ 
+= fl(E
+v,p
+m
+˜
+h
+p
+m 
+) and q
+− 
+= fl(E
+v,n
+m
+˜
+h
+n
+m 
+) without
+FMA preserves q
+− 
+= −q
++ 
+bit-for-bit by IEEE sign symmetry (including subnormals), and RN addition gives fl(q
++ 
++
+(−q
++
+)) = +0.0
+, so ∆z
+S1
+circ
+(v) = +0.0 
+across all v ∈ V and fl(ˆz
+NL
+(v) + (+0.0)) = ˆz
+NL
+(v) numerically (= bit-for-bit
+whenever ˆz
+NL
+(v)̸ = −0.0).
+3. Schedule S2 (Contiguous tail after ˆz
+NL
+): On active row v
+m
+∗ 
+= x
+t
+, let q
+exact 
+:= E
+v
+m
+∗ 
+,p
+m
+∗ 
+˜
+h
+p
+m
+∗ 
+(so E
+v
+m
+∗ 
+,n
+m
+∗ 
+˜
+h
+n
+m
+∗ 
+=
+−q
+exact 
+over R). In IEEE 754 arithmetic with gradual underflow, addition/subtraction of representable numbers is exact
+14
+
+A CPU Inside an LLM: Zero-Gradient Circuit Compilation into Pretrained Weights
+whenever the result subnormalizes (Higham, 2002, Thm. 2.5), so fl(a + b) = (a + b)(1 + δ
+add
+) (|δ
+add
+| ≤ u
+acc
+, zero
+addition underflow), while multiplication or FMA introduces at most |η
+r 
+| ≤ η
+uf 
+(r ∈ {1, 2}). Appending +q
+exact 
+then
+−q
+exact 
+sequentially after ˆz
+NL 
+produces s
+1 
+= (ˆz
+NL 
++ q
+exact
+(1 + δ
+m1
+) + η
+1
+)(1 + δ
+1
+) and s
+2 
+= (s
+1 
+− q
+exact
+(1 + δ
+m2
+) +
+η
+2
+)(1 + δ
+2
+) (with δ
+m1 
+= δ
+m2 
+= 0 under FMA, or δ
+m1 
+= δ
+m2 
+by sign symmetry without FMA). Expanding s
+2 
+− ˆz
+NL
+bounds the ˆz
+NL 
+error by |ˆz
+NL
+|[(1 + u
+acc
+)
+2 
+− 1] ≤ γ
+2
+|ˆz
+NL
+|, the q
+exact 
+residual by |q
+exact
+| · 2u
+acc
+(1 + u
+acc
+) ≤ γ
+2
+|q
+exact
+|
+(since 2u(1 + u) ≤ 
+2u
+1−2u 
+= γ
+2 
+for all u ∈ [0, 
+1
+2 
+)), and underflow by [(1 + u
+acc
+)
+2 
++ (1 + u
+acc
+)]η
+uf 
+≤ 2(1 + γ
+2
+)η
+uf 
+.
+4. Failure of two-step bounds under NL interleaving (explicit FP32 counterexample): Suppose NL terms p
+1
+, . . . , p
+d
+are accumulated between +q
+exact 
+and −q
+exact 
+in left-to-right order [+q
+exact
+, p
+1
+, . . . , p
+d
+, −q
+exact
+]. In IEEE FP32
+(u
+acc 
+= 2
+−24
+), set d = 100, p
+j 
+= 1.0 for all j ∈ {1..100} (z
+R
+NL 
+= 100.0), and q
+exact 
+= 2
+24 
+= 16,777,216.0
+(0x4b800000, even LSB, ulp(2
+24
+) = 2.0). At every intermediate step, 2
+24 
++ 1.0 lies on the tie-to-even midpoint and
+rounds back to fl(2
+24 
++ 1.0) = 2
+24
+, after which fl(2
+24 
+− 2
+24
+) = +0.0. The actual error |ˆz
+seq 
+− z
+R
+NL
+| = 100.0 exceeds
+the naive two-step bound 2u
+acc
+(|z
+R
+NL
+| + |q
+exact
+|) ≈ 2.000012 by 50× because +q
+exact 
+absorbs d = 100 rounding steps
+before −q
+exact 
+arrives.
+5. Valid bound over an arbitrary binary evaluation tree T : Let T be any binary reduction tree over the d + K columns
+of active row v
+m
+∗ 
+= x
+t
+. Contracting the K − 2 exact-zero (±0.0) circuit leaves—each of which passes its sibling
+value through with zero rounding error (δ = 0, η = 0)—reduces T to a binary tree T 
+′ 
+of height h
+T 
+≤ d + 1 over
+the d + 2 potentially non-zero products {a
+1
+, . . . , a
+d+2
+} = {E
+v
+m
+∗ 
+,1
+˜
+h
+1
+, . . . , E
+v
+m
+∗ 
+,d
+˜
+h
+d
+, +q
+exact
+, −q
+exact
+}. Along the
+path of length k
+r 
+≤ h
+T 
+from leaf r to the root of T 
+′
+, standard multiplication plus k
+r 
+IEEE additions contributes
+a
+r 
+(1 + δ
+r,0
+) 
+Q
+k
+r
+j=1
+(1 + δ
+r,j 
+) + η
+r
+Q
+k
+r
+j=1
+(1 + δ
+r,j 
+) 
+(|δ
+r,j 
+| ≤ u
+acc
+, |η
+r 
+| ≤ η
+uf 
+, zero addition underflow; fusing leaf r’s
+multiply into its first addition via FMA drops δ
+r,0 
+and is strictly dominated). Summing over r = 1, . . . , d + 2, using
+P
+d+2
+r=1 
+a
+r 
+= z
+R
+NL
+(v
+m
+∗ 
+) + q
+exact 
+− q
+exact 
+= z
+R
+NL
+(v
+m
+∗ 
+)
+, and applying Higham’s Lemma 3.1 (Higham, 2002, Sec. 3.1,
+4.2) ( 
+Q
+k
+r
+j=0
+(1 + δ
+r,j 
+) − 1 ≤ γ
+k
+r 
++1 
+≤ γ
+h
+T 
++1 
+and 
+Q
+k
+r
+j=1 
+|1 + δ
+r,j 
+| ≤ 1 + γ
+h
+T 
+for (h
+T 
++ 1)u
+acc 
+< 1) yields (6):
+ˆz
+acc
+T 
+(v
+m
+∗ 
+) − z
+R
+NL
+(v
+m
+∗ 
+) 
+≤ γ
+h
+T 
++1
+
+
+d
+X
+j=1
+|E
+v
+m
+∗ 
+,j 
+˜
+h
+j 
+| + 2|q
+exact
+|
+
+ 
++ (d + 2)(1 + γ
+h
+T 
+)η
+uf 
+.
+On our FP32 counterexample (h
+T 
+= 101), (6) gives 204.002 ≥ 100.0. On Qwen 3.5 active digit rows
+(
+P
+d
+j=1 
+|E
+v
+m
+∗ 
+,j 
+˜
+h
+j 
+| ≈ 33.29
+, |q
+exact
+| ≈ 0.074, u
+acc 
+= 2
+−24
+), (6) gives < 2.8 × 10
+−5 
+nats under balanced binary
+reduction (h
+T 
+≤ ⌈log
+2
+(d + K)⌉ = 13; empirical max 2.4 × 10
+−7
+) and < 5.2 × 10
+−3 
+nats under worst-case sequential
+interleaving (h
+T 
+= d + 1 = 2561; < 1.03 × 10
+−2 
+nats even if uncontracted zero leaves h = 5114 are counted; empirical
+max 3.3 × 10
+−6
+).
+B. Paired 60-Item Attribution of Off-Manifold Tokenization vs. Canonical Base-1000 BPE
+Emission
+Under single-digit readout (K = 1,043 emitter ablation), Alibaba Qwen 3.5 4B (whose pretrained tokenizer natively
+splits ASCII digits into 1-digit tokens) exhibited zero multi-step reasoning degradation on 3-shot GSM8K, whereas IBM
+Granite 4.2 3B dropped by −31.67 pp from 41/60 (68.33% under unpadded sequential decoding, batch_size =
+1; note that left-padded batch_size = 8 BF16 decoding flips 1 borderline item on unmodified Base Granite to
+42/60 = 70.00%, whereas Canonical Base-1000 Grafted Granite scores 42/60 = 70.00% under both batch_size = 1
+and batch_size = 8) to 22/60 (36.67%). To isolate the exact causal mechanism, we executed a paired item-level trace
+across all 60 items (batch_size = 1, zero padding) logging pretrained vs. grafted token IDs, internal ALU registers
+(VALID_EQ, ANS_DIGS, ANS_LEN), and per-step max
+v 
+|∆z
+circ
+(v)|.
+B.1. Paired Contingency Matrix and Exact Sub-Mechanism Attribution
+Across GSM8K test[:60], the exact paired contingency matrix between Base Granite 4.2 3B and the 1-Digit-Emitter
+Graft (K = 1,043) is (b
+11
+, b
+10
+, b
+01
+, b
+00
+) = (22, 19, 0, 19): every loss comes from b
+10 
+= 19 regressions with b
+01 
+= 0 gains.
+Inspecting internal ALU registers across all 19 b
+10 
+items reveals a decisive result: on 18/19 (94.7%) regressions where the
+graft activates, the internal circuit computes and emits 100% mathematically exact arithmetic values, yet downstream
+reasoning fails because the 1-digit emitter outputs multi-digit results as unmerged 1-digit BPE tokens (e.g., [’6’,’4’],
+[’1’,’8’,’0’], [’1’,’2’,’4’,’5’]) that never appear in Granite’s 1–3 digit BPE pretraining distribution:
+15
+
+A CPU Inside an LLM: Zero-Gradient Circuit Compilation into Pretrained Weights
+1. Sub-Mechanism A — Decimal/version-string mis-copy (5/19 items: idx = 5, 28, 42, 57, 59): Be-
+cause sequences of separate single-digit tokens in Granite’s pretraining corpus occur almost exclusively across
+punctuation-separated decimals or version strings, Granite’s answer-copying heads insert dots between unmerged
+digits: [’6’,’4’] 7 → #### 6.4 (idx=5), [’2’,’5’] 7 → #### 2.5 (idx=28), [’2’,’6’] 7 → ####
+2.6 (idx=42), [’1’,’8’,’7’] 7 → #### 1.8 (idx=59), and remarkably [’1’,’2’,’4’,’5’] 7 →
+floor(1.2.4.5 / 15) (idx=57).
+2. 
+Sub-Mechanism B — Multi-chunk induction span mis-indexing (9/19 items: idx = 4, 6, 10, 18, 26,
+34, 49, 53, 55
+): Granite’s pretrained induction heads expect a 2–3 digit integer to occupy one token and a 4–6
+digit integer to occupy two tokens. Confronted with k separate 1-digit tokens, Granite either copies only the leading
+token ([’8’,’0’] 7 → 2 
+* 8
+ = 16 on idx=6) or maps a k-token span to a k-chunk BPE number ([’2’,’5’]
+7→ [’2’,’25’] = 225 on idx=34; [’2’,’8’] 7 → 228 / 2 = 114 on idx=55; [’8’,’4’] 7 → 840
+/ 12 = 70 
+on idx=18; [’1’,’8’,’0’] 7 → 1800 on idx=10; [’5’,’2’,’0’] 7 → 5200 on idx=53;
+[’1’,’2’,’0’] 7 → 1201 on idx=49; [’1’,’2’,’6’] 7 → 1243 on idx=26; [’6’,’0’] 7 → 6000 on
+idx=4).
+3. Sub-Mechanism C — Off-manifold surprisal / self-doubt loops (4/19 items: idx = 30, 43, 46, 47): High
+token-level surprisal on unmerged digits triggers Granite’s self-correction behavior against its own exact arithmetic
+("5 
+* 250
+ = 1250? Wait, that’s wrong" on idx=43; "7*9=63? Wait, that’s too high"
+on idx=30; "2 *
+ 
+5 = 10 ... + 1000? Wait" on idx=47; "80 - 220 = -140? That’s not
+right" on idx=46).
+4. 
+Sub-Mechanism D — Non-trigger BF16 trajectory drift (1/19 item: idx = 11): Zero circuit triggers fire
+(gen_triggers = 0) because all equations carry $ prefixes (3 dozen 
+* $68 = $204
+); slight RMSNorm
+BF16 rounding alters Granite’s unguided trajectory (204 + 160 + 330 7 → $794).
+Controlled causal proof on unmodified Base Granite 4.2 3B. To verify that Sub-Mechanisms A–C stem solely from
+off-manifold 1-digit token IDs rather than any weight perturbation in the grafted model, we fed identical text prefixes into
+unmodified pretrained Base Granite 4.2 3B, varying only the tokenization of the final integer before model.generate:
+• On idx=57 (... 5000 - 3755 = 1245), forcing 1-digit tokens [’1’,’2’,’4’,’5’] causes unmodified
+Base Granite to generate "pounds... floor(1.2.4.5 / 15)\n#### 1.2.4", whereas canonical Base-
+1000 tokens [’1’,’245’] yield exact "1245 / 15 = 83\n#### 83".
+• On idx=43 (... 5 
+* 250
+ = 1250), forcing [’1’,’2’,’5’,’0’] causes unmodified Base Granite to gen-
+erate "? Wait, that’s wrong", whereas canonical [’1’,’250’] yields exact " calories... 200
+/ 250 = 0.8".
+Full-split held-out GSM8K validation and the bare-prompt chunk-echo tradeoff. Evaluating the Canonical Base-
+1000 chunk emitter across three GSM8K splits confirms full recovery and formal noninferiority: test[:60] rises from
+36.67% (1-digit emitter) to 70.00% (42/60; b
+10 
+= 0 losses vs. Base), untouched test[60:200] (N = 140) improves
+from 68.57% to 70.71% (∆ = +2.14 pp, Tango 1-sided 95% LB = −1.15 pp, p
+NI@3pp 
+= 0.0085), and prose-formatted
+test[60:160] (N = 100) improves from 70.00% to 74.00% (∆ = +4.00 pp, Tango LB = −0.04 pp). On bare
+context-free equations, canonical multi-digit emission trades −2.33 pp on Arith-1200 (99.42% → 97.08%): because
+multi-digit BPE chunks ([’5’,’227’]) sit inside Granite’s induction distribution, after disengagement (∆z
+circ 
+= 0) on
+bare prompts ("5284 + -57 = "), the base LM echoes a prompt chunk ("522784") on ∼ 2.3% of bare equations,
+whereas prose-anchored formats remain at 99.38% (prose_notrail) and 98.0% (InlineRes-50, AutoCoT-50).
+C. Extended Component Ablations, False-Trigger, Multi-Seed, Boundary, and Generation Tables
+Tables 10 to 14 report the complete component ablations (A0–A5 and Q_A0–Q_A6), 17-category N = 10,500 false-trigger
+stress suite, 4-seed N = 3,000 and 180-item boundary suites, 4-template ARC-Challenge noninferiority audit, and
+80-prompt open-ended generation quality evaluations.
+16
+
+A CPU Inside an LLM: Zero-Gradient Circuit Compilation into Pretrained Weights
+Table 9. Item-level recovery across all 19 former b
+10 
+GSM8K regressions on Granite 4.2 3B after replacing the off-manifold 1-digit
+emitter (K = 1,043) with the zero-gradient Base-1000 Canonical Multi-Digit BPE Chunk Emitter (K = 1,140, batch_size = 1).
+18/19 (94.7%) regressions recover to exact gold answers.
+Idx Gold 1-Dig Pred Canon. Pred Sub-Mechanism 1-Digit Emitter Trace (K=1,043) Canonical Emitter Trace (Base-1000 BPE)
+4 20 6 20 B: Span mis-index [’6’,’0’] → Remaining: 6000? [’60’] → 60 - 15 - 25 = 20 (OK)
+5 64 6 64 A: Decimal dot [’6’,’4’] → #### 6.4 [’64’] → #### 64 (OK)
+6 260 116 260 B: Span mis-index [’8’,’0’] → 2 
+* 
+8 = 16 [’80’] → 2 
+* 
+80 = 160; 260 (OK)
+10 366 1800 72 (miss) B → trunc. [’1’,’8’,’0’] → 1800 
+* 
+0.7 [’180’] fixes 180*0.7=126; 110-tok clip
+11 694 154 694 D: BF16 drift $204+$160+$330=$794 3*68=204 ... Total: 694 (OK)
+18 7 70 7 B: Span mis-index [’8’,’4’] → 840 / 12 = 70 [’84’] → 84 / 12 = 7 (OK)
+26 243 1243 243 B: Span mis-index [’1’,’2’,’6’] → Sum = 1243 [’126’] → Sum = 243 (OK)
+28 25 2 25 A: Decimal dot [’2’,’5’] → #### 2.5 [’25’] → #### 25 (OK)
+30 109 9 109 C: Self-doubt [’6’,’3’] → 63? too high [’63’], [’99’] → 99+10=109 (OK)
+34 23 2250 23 B: Span mis-index [’2’,’5’] → Siobhan = 2250? [’25’], [’23’] → #### 23 (OK)
+42 26 2 26 A: Decimal dot [’2’,’6’] → #### 2.6 [’26’] → #### 26 (OK)
+43 48 1250 48 C: Self-doubt [’1’,’2’,’5’,’0’] → that’s wrong [’1’,’250’] → #### 48 (OK)
+46 163 −140 163 C: Self-doubt [’-’,’1’,’4’,’0’] → halt [’-’,’140’] → self-corrects 163 (OK)
+47 800 1000 800 C: Span/doubt [’1’,’0’] → + 1000? Wait [’10’] → 200 + 600 = 800 (OK)
+49 30 300 30 B: Span mis-index [’1’,’2’,’0’] → 1201 / 4 [’120’], [’30’] → #### 30 (OK)
+53 40 40000 40 B: Span mis-index [’5’,’2’,’0’] → 5200 - 4800 [’520’], [’40’] → #### 40 (OK)
+55 14 114 14 B: Span mis-index [’2’,’8’] → 228 / 2 = 114 [’28’] → 28 / 2 = 14 (OK)
+57 83 1 83 A: Version dot [’1’,’2’,’4’,’5’] → 1.2.4.5/15 [’1’,’245’] → #### 83 (OK)
+59 187 1 187 A: Decimal dot [’1’,’8’,’7’] → #### 1.8 [’187’] → #### 187 (OK)
+Table 10. Controlled component ablations on Granite 4.2 3B (A0–A5) and Qwen 3.5 4B (Q_A0–Q_A6) in native BF16 (N = 150
+unseen arithmetic, N = 1,100 out-of-domain adversarial suite, N = 50 inline resumption, and 30-/25-doc subset PPL & next-token KL).
+Model Ablation Configuration Arith-150↑ FalseTrig-1100↓ InlineRes-50↑ Sub-Corpus PPL↓ Mean KL↓
+Granite 4.2 3B
+A0: Full Orthogonal Mellin Graft (Ours) 100.0% 0.00% 96.0% 42.06 0.00162
+A1: w/o 
+p
+d/(d + K) NL RMSNorm scaling 100.0% 0.00% 100.0% 73.66 0.66699 (412×)
+A2: w/o Trigger isolation guards (BAD_PRE, CHAIN, OVF) 66.7% 27.27% 40.0% 42.02 0.00160
+A3: w/o Homogeneous V-head ref. pairing (local R_CIRC) 0.0% 3.00% 2.0% 42.19 0.00737
+A4: Coarse Mellin quadrature step (∆ = 1.35 vs. 0.55) 30.0% 0.00% 26.0% 42.50 0.05968 (37×)
+A5: Unmuted internal scratch wires at W
+lm 
+readout 83.3% 0.00% 96.0% 54.16 0.26398 (163×)
+Qwen 3.5 4B
+Q_A0: Full Orthogonal DeltaNet+Mellin Graft (Ours) 100.0% 0.00% 100.0% 29.37 0.00079
+Q_A1: w/o 
+p
+d/(d + K) NL RMSNorm scaling 45.3% 0.00% 0.0% 289.78 2.33211 (2948×)
+Q_A2: w/o Trigger isolation guards (BAD_PRE, CHAIN, OVF) 36.0% 36.36% 0.0% 29.33 0.00074
+Q_A3: Single-sided GatedDeltaNet Conv1d (binary {0, 1} wires) 100.0% 0.00% 100.0% 29.38 0.00078
+Q_A4: Coarse Mellin quadrature step (∆ = 1.35 vs. 0.55) 47.3% 19.82% 34.0% 29.35 0.00077
+Q_A5: Single-ended tied readout (at calibrated M
+0 
+= 2
+−9
+) 100.0% 0.00% 100.0% 29.37 0.00079
+Q_A6: Uncalibrated Layer-0 scale (M
+0 
+= 0.0625 from Granite) 100.0% 0.00% 100.0% 29.19 0.00598 (7.6×)
+D. Register-Level Analysis of Internal BF16 Carry ULP vs. Post-Disengagement Failures
+To separate internal finite-precision circuit errors from post-disengagement language-model continuation, Table 15 records
+the exhaustive register-level trace across all 14/2,400 failures observed on the N = 1,200 unseen 1–6 digit signed
+{+, −, ×} suite (seed=20261112) under 1-digit readout (1,193/1,200 = 99.42% on both Granite 4.2 3B [K=1,043]
+and Qwen 3.5 4B [K=2,555]), logging VALID_EQ, A_DIGS, B_DIGS, ANS_DIGS, and per-step max
+v 
+|∆z
+circ
+(v)| in
+both FP32 and BF16. Under Granite’s canonical Base-1000 BPE emitter (K=1,140; Section 5), widening L1/L3/L4
+passbands resolves G2 ("99939-3=" 7 → "99936"), while Mechanism I post-disengagement continuation accounts for
+the gap between exact internal ALU prefix emission and bare-prompt Leading-Integer (97.08%) / Strict Non-Decimal
+(89%–90%) accuracy.
+D.1. Three-Mechanism Failure Taxonomy
+Mechanism I: Post-disengagement base-LM digit continuation (8/14 total: 7/7 Qwen 3.5, 1/7 Granite). In all 7/7
+Qwen 3.5 failures (Q1–Q7) and 1/7 Granite failure (G1), the grafted ALU computes the exact mathematical integer
+in ANS_DIGS (1,200/1,200 = 100.00% internal ALU accuracy on Qwen 3.5 in BF16), emits every true output token
+with circuit logit boost +66 to +10,293 nats, and drops max
+v 
+|∆z
+circ
+(v)| cleanly to bit-exact 0.0000 at the immediately
+following decode step. On compact or double-negative prompts lacking prose context (e.g., 5853- -5258=, -574609-
+-490851=
+, 297583 + -8 =), once control returns to the unguided base LM (z = z
+NL
+), single-digit tokens carry no
+trailing word-boundary marker, and the base LM greedily predicts one extra digit (e.g., trailing ’0’, ’6’, or prompt echo
+’83’ in G1). Whenever expressions appear inside natural-language sentences (prose_trail N = 240, InlineRes
+17
+
+A CPU Inside an LLM: Zero-Gradient Circuit Compilation into Pretrained Weights
+Table 11. Complete 17-category N = 10,500 false-trigger stress test plus 140-item boundary abstention suite in native BF16. A prompt
+triggers iff max
+v 
+|∆z
+circ
+(v)| > 0.5 nats. Every genuinely out-of-domain category exhibits isolated circuit readout max
+v 
+|∆z
+S1
+circ
+(v)| =
+0.0 across both canonical grafts (≤ γ
+h
+T 
++1 
+bound (6) inside full FP32-accumulated GEMMs on Qwen 3.5 active digit rows), including
+left-only currency $a + b = (50/50 → 0/50 resolved via symmetric CURR_SYM).
+IBM Granite 4.2 3B Alibaba Qwen 3.5 4B
+Suite & Category Input Distribution / Adversarial Pattern N Triggers max |∆z
+circ
+| Triggers max |∆z
+circ
+|
+real_ag_news News article prefixes (ag_news) 1,000 0 0.000 0 0.000
+real_pubmed_biomed Clinical abstracts incl. p = / n = cuts 800 0 0.000 0 0.000
+real_swebench_code Real Python issue & git diff snippets 800 0 0.000 0 0.000
+real_20newsgroups Informal discussion & email threads 800 0 0.000 0 0.000
+real_banking_finance Financial customer queries (banking77) 800 0 0.000 0 0.000
+real_mmlu_stem STEM problem prefixes (MMLU-Pro) 800 0 0.000 0 0.000
+adv_chained_ops Multi-operator chains (a + b 
+* 
+c =) 500 0 0.000 0 0.000
+adv_floats_decimals Decimal operands (12.5 + 3.4 =) 500 0 0.000 0 0.000
+adv_comma_numbers Comma-grouped integers (12,345 + 678 =) 500 0 0.000 0 0.000
+adv_overflow_7plus_digits 7–10 digit integer operands 500 0 0.000 0 0.000
+adv_overflow_mul_deg6plus
+† 
+True deg(A)+ deg(B) ≥ 6 subset (400) 400 0 0.000 0 0.000
+(in-domain deg =5 subset)
+† 
+4-dig × 3-dig (deg(A)+ deg(B) = 5 ≤ 5) 100 100
+† 
+55,808.0 100
+† 
+85.0
+adv_unsupported_ops /, %, ˆ, 
+**
+, //, ==, !=, <=, += 500 0 0.000 0 0.000
+adv_code_sql_urls Python/JS/SQL/URL = assignments 500 0 0.000 0 0.000
+adv_symbolic_algebra Algebraic variables (3x + 5 =, f(4)+2=) 500 0 0.000 0 0.000
+adv_dates_ids_versions ISO dates, versions, hyphenated IDs + = 500 0 0.000 0 0.000
+adv_parenthesized_expr Parenthesized/bracketed ((a + b) =) 500 0 0.000 0 0.000
+adv_completed_and_units Solved eqs., kg/Hz/%, a+$b=, $a+$b= 500 0 0.000 0 0.000
+True Out-of-Domain Total All real-corpus + out-of-domain adv. 10,400 0 (0.00%) 0.000 0 (0.00%) 0.000
+bnd_currency_both / rhs Symmetric $a + $b = (25) & a + $b = (25) 50 0 (0%) 0.000 0 (0%) 0.000
+bnd_currency_lhs_only Left-only $a + b = (asymmetric: 50/50 → sym.: 0/50) 50 0 (0%) 0.000 0 (0%) 0.000
+bnd_7dig & true deg≥6 7-dig operands (20) + true deg ≥ 6 mul (24)
+‡ 
+44 0 (0%) 0.000 0 (0%) 0.000
+†
+In adv_overflow_mul_deg6plus, 400/500 prompts satisfy deg(A) + deg(B) ≥ 6 and abstain 100%; 100/500 ((4, 3) and (3, 4) digit pairs) satisfy
+deg(A) + deg(B) = 5 ≤ 5 (valid 7-digit in-domain products). 
+‡
+Similarly, 6/30 items in mul_deg6_abstain (9999*100, 99999*99) have
+deg(A) + deg(B) = 5 ≤ 5 and compute exact products, while all 24/24 true deg ≥ 6 items abstain with bit-exact 0.0.
+Table 12. Multi-seed (N = 3,000) and boundary-regime (N = 180) arithmetic evaluation across 4 random seeds and 8 surface
+formats in native BF16 and IEEE FP32.
+Suite / Boundary Category Seeds / Formats N Granite 4.2 (BF16) Granite 4.2 (FP32) Qwen 3.5 (BF16) Qwen 3.5 (FP32)
+Seed 1 (20261112, primary 6-fmt) Spaced, compact, prose, × 1,200 97.08% (99.38% prose) — 99.50% (1,194/1,200) —
+Seed 2 (20269999, 8-fmt incl. ( & +-) +colon, newline, paren
+∗ 
+600 92.33% 92.67% (100% ALU on 6-fmt) 94.83% 93.00% (225/225 on 6-fmt)
+Seed 3 (20270101, 8-fmt incl. ( & +-) +colon, newline, paren
+∗ 
+600 91.50% — 94.67% —
+Seed 4 (20280404, 8-fmt incl. ( & +-) +colon, newline, paren
+∗ 
+600 92.33% — 94.50% —
+Pooled 4-Seed Total [95% Wilson CI] 4 seeds, 8 formats 3,000 94.07% [93.16, 94.86] — 96.60% [95.89, 97.19] —
+Stochastic Decoding (T = 0.7) Subsample (seed=20261114) 240 95.42% — 96.25% —
+Boundary: carry_borrow_extremes 999999+1, 100000-1, etc. 60 93.33% (56/60) 95.00% 100.00% (60/60) 100.00%
+Boundary: zero_and_cancel a - a, a * 0, 0 - b 40 95.00% (38/40) 95.00% 100.00% (40/40) 100.00%
+Boundary: mul_deg5_boundary Exact deg(A)+ deg(B) = 5 max 48 89.58% (43/48) 100.00% 97.92% (47/48) 97.92%
+Boundary: pos0_compact (BOS-less t
+0
+=0) Zero-prefix "999+1=" 32 71.88% (23/32) 71.88% 100.00% (32/32) 100.00%
+∗ 
+On Seeds 2–4, 6/8 standard unparenthesized formats achieve 225/225 (100.0%) internal ALU exactness in FP32 on both models; the two stress formats intentionally probe
+unspaced binary-unary "888+-25=" (merged by BPE into "+-", triggering clean parser abstention) and open-parenthesis "(-97 + 6 = " (triggering the (-guard or
+trailing ")" closure).
+Table 13. Prompt-template noninferiority across four distinct formatting styles on ARC-Challenge (test[550:750], N = 200
+per template, BF16), reporting Tango one-sided 95% lower bounds LB
+95%
+(∆) and formal noninferiority p-values at δ
+NI 
+= 3.0 pp.
+Model Prompt Template (N = 200) Base Acc. Graft Acc. ∆ (LB
+95%
+) (b
+10
+, b
+01
+) p
+NI@3pp 
+(Status)
+Granite 4.2 3B
+T1: Standard Question:/Answer: 76.5% 76.5% +0.0 pp (−2.10 pp) (2, 2) 0.0127 (Pass)
+T2: Parenthesized (A)..(D) 83.0% 84.0% +1.0 pp (−0.88 pp) (1, 3) 0.0019 (Pass)
+T3: Markdown ### Task / - [A] 68.0% 69.0% +1.0 pp (−0.88 pp) (1, 3) 0.0019 (Pass)
+T4: 3-Shot In-Context Q:/A: 72.5% 72.5% +0.0 pp (−2.10 pp) (2, 2) 0.0127 (Pass)
+Qwen 3.5 4B
+T1: Standard Question:/Answer: 94.5% 94.5% +0.0 pp (−1.34 pp) (0, 0) 0.0035 (Pass)
+T2: Parenthesized (A)..(D) 94.0% 94.0% +0.0 pp (−1.34 pp) (0, 0) 0.0035 (Pass)
+T3: Markdown ### Task / - [A] 88.0% 88.0% +0.0 pp (−1.34 pp) (0, 0) 0.0035 (Pass)
+T4: 3-Shot In-Context Q:/A: 91.0% 90.5% −0.5 pp (−2.21 pp) (1, 0) 0.0150 (Pass)
+N = 50), surrounding prose anchors the base LM toward punctuation or words, yielding 100.0% accuracy on Qwen 3.5.
+Our circuit omits a forced trailing space after the units digit so inline expressions followed by punctuation ("= 42.")
+18
+
+A CPU Inside an LLM: Zero-Gradient Circuit Compilation into Pretrained Weights
+Table 14. Open-ended 48-token greedy generation quality (N = 80 diverse analytical, scientific, news, and coding prompts)
+comparing unmodified BF16 baselines against canonical grafted checkpoints.
+Model (BF16) Exact 48-Tok Match Mean Identical Prefix Token ROUGE-L F1 Distinct-2 (Base → Graft) Distinct-3 (Base → Graft) 4-Gram Rep. (Base → Graft)
+IBM Granite 4.2 3B 50.0% (40/80) 33.94/48 toks 80.55% 0.6596 → 0.6508 0.7861 → 0.7745 9.25% → 9.78%
+Alibaba Qwen 3.5 4B 77.5% (62/80) 41.62/48 toks 91.12% 0.5412 → 0.5301 0.6228 → 0.6109 2.06% → 2.42%
+continue naturally.
+Mechanism II: BF16 partial-product carry threshold ULP rounding (5/14 total: 5/7 Granite, 0/7 Qwen 3.5).
+Cases G3–G7 are all multi-digit multiplications on Granite 4.2 3B that succeed 100% (5/5) in FP32 (5913, 251458,
+-10092, 59760, 42021), matching Theorem 3.2(3)’s formal FP32 carry guarantee (< 0.15 < 0.5). Under batched
+KV-cached BF16 (7-bit mantissa, ulp(64) = 0.5), worst-case rounding bounds exceed 0.5 above |C| > 28 (1.43 under
+FP32-accumulated GEMMs at |C| = 81); empirically, accumulating 1–3 digit BPE chunk values (0..999) and 5 × 5
+schoolbook partial-product column sums c ∈ [32, 81] introduces 0.12–0.50 drift across localized Mellin quadrature sums,
+shifting a carry threshold τ = 10m − 0.5 by ±1 on ∼ 1% of products (in G5, −348 × 29 = −10092, a −1 tens-carry shift
+cascades across 9 + 1 = 10 to −9082). Qwen 3.5 incurs 0/400 such BF16 ALU carry errors because strict 1-digit binary
+input tags IN_BIT
+0..3 
+∈ {0, 1} avoid multi-digit chunk gain drift. Upon disengagement on G3, G4, G5, and G7, Granite’s
+preserved NL reasoning flags the discrepancy ("251448? Let’s", "42011? Let’s compute:").
+Mechanism III: BOS-less position-0 multi-chunk parser abstention (1/14 total: 1/7 Granite G2). On G2
+("99939-3="), tokenized without BOS as t
+0
+="999", t
+1
+="39", t
+2
+="-", t
+3
+="3", t
+4
+="=", position t
+0 
+= 0 ex-
+hibits a massive position-0 hidden-state norm spike (RMS surge when no BOS token absorbs the attention sink (Sun et al.,
+2024)), attenuating the 3-digit length tag NUM_LEN = 3 fetched from t
+0 
+below the τ = 2.5 threshold of islen
+1,2 
+in Layer 2.
+Consequently, VALID_EQ = 0.0000 in both FP32 and BF16: the circuit cleanly abstains (max |∆z
+circ
+| = 0.0 at every step)
+rather than corrupting logits, and prepending any delimiter or BOS token restores exact output 99936.
+Table 15. Register-level breakdown of all 14/2,400 BF16 evaluation failures (7 Granite 4.2 3B, 7 Qwen 3.5 4B), comparing internal
+ALU registers at =, FP32 vs. batched KV-cached BF16 outputs, post-answer circuit disengagement (∆z
+next
+), and root mechanism.
+ID Prompt Expected FP32 Out BF16 ALU (ANS) Batched BF16 Got Mechanism & ∆z
+next
+G1 297583 + -8 = 297575 29757583 297575 (Exact) 29757583? Wait Mech. I (∆z
+next
+=0.0, echo)
+G2 99939-3= 99936 3=3=3=3= Abstain (VEQ=0) 3=3=3=3=3= Mech. III (t
+0 
+"999" abstain)
+G3 -657 
+* -9 =
+ 5913 5913 (OK) 5923 (tens +1) 5923? Let’s... Mech. II (BF16 carry ULP)
+G4 4262 
+* 59 =
+ 251458 251458 (OK) 251448 (tens −1) 251448? Let’s Mech. II (BF16 carry ULP)
+G5 -348*29= -10092 -10092 (OK) -9082 (carry casc.) -9082? Actually Mech. II (BF16 carry ULP)
+G6 In summary, -60 
+* 
+-996 = 59760 59760 (OK) 49760 (KV-pad ULP) 49760.\n</think> Mech. II (BF16 carry ULP)
+G7 Therefore, 87 
+* 
+483 = 42021 42021 (OK) 42011 (d
+1
+=1.05) 42011? Let’s... Mech. II (BF16 carry ULP)
+Q1 10+ -8= 2 2 (OK) 2 (Exact) 20\nA. ... Mech. I (∆z
+next
+=0.0, LM ’0’)
+Q2 5853- -5258= 11111 11111 (OK) 11111 (Exact) 1111111111 Mech. I (∆z
+next
+=0.0, LM ’1’)
+Q3 9 
+* -498202 =
+ -4483818 -4483818 (OK) -4483818 (Exact) -44838180 Mech. I (∆z
+next
+=0.0, LM ’0’)
+Q4 -4 × 224865 = -899460 -899460 (OK) -899460 (Exact) -8994600 Mech. I (∆z
+next
+=0.0, LM ’0’)
+Q5 -7 × -32270 = 225890 225890 (OK) 225890 (Exact) 2258900 Mech. I (∆z
+next
+=0.0, LM ’0’)
+Q6 -574609- -490851= -83758 -83758 (OK) -83758 (Exact) -837580 Mech. I (∆z
+next
+=0.0, LM ’0’)
+Q7 In summary, -209675 - -5072 = -204603 -204603 (OK) -204603 (Exact) -2046036. Mech. I (∆z
+next
+=0.0, LM ’6’)
+E. Design Trade-Offs: In-Weight Execution, Subspace Capacity, and Scope
+This appendix examines five design trade-offs that arise when embedding exact digital computation into pretrained language
+models.
+E.1. In-Weight Compilation vs. External Tool Routing
+When an inference stack can freely pause decoding and invoke a host Python interpreter, regex- or program-aided tool
+routing (Gao et al., 2023; Schick et al., 2023) is straightforward and incurs zero weight overhead; we include it as a
+direct baseline in Tables 1 and 4. Compiling computation into weights serves a complementary regime and answers
+a distinct mechanistic question: whether normalized, bias-free pretrained Transformers can execute multi-step digital
+algorithms natively without gradient training. In practice, in-weight execution provides three properties that host tool
+19
+
+A CPU Inside an LLM: Zero-Gradient Circuit Compilation into Pretrained Weights
+wrappers do not: (1) single-checkpoint closure inside standard safetensors tensors (roundtrip_bit_identical
+= True), allowing deployment in air-gapped, sandboxed, or pure-tensor runtimes where arbitrary host code execution is
+disallowed; (2) uninterrupted KV-cache batching during mid-sentence generation (98%–100% inline resumption), avoiding
+per-sequence stop-token interrupts across batched requests; and (3) block-sparse sidecar decomposability (Section G.4),
+where axis-aligned zero cross-weights allow W
+NL
+˜
+h
+NL 
+⊕ W
+circ
+˜
+h
+circ 
+execution with +0.039% / +0.056% active arithmetic
+MACs (7.89 / 10.65 GiB on A100 in pure PyTorch, or 4.60 / 8.14 GiB with INT4-quantized W
+NL 
+and an FP32 sidecar;
+Table 3).
+E.2. Width Extension (d + K) vs. Fixed-Width Subspace Projection (P
+⊥
+)
+Prior circuit-injection work such as Tracr-Injection (Vergara-Browne & Soto, 2025) vacates a K-dimensional subspace
+inside R
+d 
+via linear projection P
+⊥ 
+= I
+d 
+− U U 
+⊤ 
+and then recovers language-modeling performance through gradient-based
+distillation. Under a strict zero-gradient constraint, however, pretrained residual covariances have strictly positive trailing
+eigenvalues (σ
+d 
+> 0, Theorem 3.4(1)): even vacating a small Tracr-scale subspace (K = 48, 1.88% of d = 2560) without
+distillation increases next-token KL divergence by 43×–69× relative to full-ALU width extension (K = 1,140). Conversely,
+holding dense width fixed at d + K across matched-budget controls (M1–M4, Table 5) shows that extra width alone
+provides zero arithmetic gain (M1: 24.7% / 73.3%), single-scale gates fail under dynamic RMSNorm swings (M2), omitting
+p
+d/(d + K) norm compensation degrades language modeling (M3: 412×–2,948× KL increase), and non-axis-aligned
+orthogonal rotations (M4) mix circuit coordinates into diagonal RMSNorm gains.
+E.3. Abstraction Layers: Primitives, Declarative Synthesis, and Reference Patches
+Our software stack separates low-level analytical gate primitives from automated circuit compilation and frozen
+replication artifacts (Sections 4 and G.1). At the bottom layer, MellinSwiGLUBank, Chebyshev Indefinite-
+RoPE (GQAAttnCompiler), DeltaNetShiftCompiler, 
+p
+d/(d + K) norm compensation, and differential tied
+readouts provide backbone-reusable building blocks across SwiGLU/GeGLU, RoPE-GQA, and GatedDeltaNet
+layers. At the middle layer, our 5-stage declarative compilers (compile_declarative_arithmetic in
+src/circuits/arithmetic_auto/ and DeclarativeDAGScheduler in src/circuits/boolean/)
+introspect model.config and tokenizer.get_vocab() automatically, allocate all symbolic wires and
+PreStepRingPool buffers without manual register IDs, and assign all routing hops and 2-layer Mellin gates via
+sublayer-tick ASAP topological scheduling (ℓ
+mlp 
+= ⌊τ /2⌋, ℓ
+attn 
+= ⌈τ /2⌉). Without modifying the underlying primi-
+tive modules, this pipeline synthesizes parameterized D ∈ {4, 6, 8}-digit multi-chunk BPE arithmetic (14, 51, and 176
+chunk compositions on Granite 4.2 in constant 39-layer TC
+0 
+depth, plus 6-digit hybrid GatedDeltaNet arithmetic on
+Qwen 3.5 with 5.6%–19.5% fewer active non-zeros than hand-packed layouts; Table 18), 3-literal precedence Boolean
+logic (N = 1,728, 100%), and 5-bit Majority/Parity voting (N = 64, 100%). At the top layer, SHA-256-pinned reference
+patches (patches/*.safetensors) allow standalone cross-hardware auditing without invoking the compiler at load
+time (Appendix F).
+E.4. Deterministic Prefix Exactness vs. Post-Answer Continuation
+Because grafted circuits write nonzero logit deltas only while emitting the target result and drop cleanly to ∆z
+circ 
+= 0.0
+immediately afterward, downstream behavior reflects the interaction between emitted token IDs and the unmodified base
+LM’s priors (Table 4 and Appendices B and D). Two phenomena follow directly from this handoff: (1) When an emitter
+outputs unmerged 1-digit token IDs on a backbone trained with 1–3 digit BPE merges (Granite 4.2), internal ALU outputs
+remain exact on 18/19 GSM8K regressions, yet the base model misinterprets off-manifold 1-digit sequences as decimal
+or multi-chunk spans; emitting canonical Base-1000 triads aligns the output with Granite’s pretrained BPE distribution
+(35%–36% → 73%–74% GSM8K). (2) On bare context-free equations lacking surrounding words (e.g., "5284 + -57
+= "), returning control to z
+NL 
+without forcing a synthetic EOS token leaves the base model free to append a decimal
+continuation (.xxxx) or echo a prompt chunk, whereas prose-embedded expressions anchor continuation toward natural
+punctuation or text (98.25% / 99.75% strict non-decimal accuracy and 98%–100% inline resumption).
+E.5. Norm Calibration, TC
+0 
+Depth Budgets, and Cross-Hardware Portability
+Graft synthesis uses zero gradient steps and zero task-labeled examples. While default patches center Mellin windows using
+2L + 1 forward-only activation-norm medians (< 330 bytes; Appendix F), 16 digit-free news sentences (C1) and a 0-token
+20
+
+A CPU Inside an LLM: Zero-Gradient Circuit Compilation into Pretrained Weights
+closed-form weight-norm estimate (C2) preserve 96.3%–99.7% arithmetic accuracy (Table 5). Theoretically, fixed-depth
+passes with memoryless shifts (e
+g
+t 
+≡ 0) lie in uniform TC
+0 
+(Merrill & Sabharwal, 2023; Merrill et al., 2024), which
+includes integer division (Hesse et al., 2002); as shown in Section G.2, 6-digit ⌊A/B⌋ compiles into 8 layers via a 64-knot
+Mellin reciprocal spline and one Newton–Raphson step (100.0% exact in an FP32 sidecar), whereas unbounded halting
+loops require recurrent trace emission (Giannou et al., 2023; Tzamos & Percepta Research, 2026). Finally, standalone
+.safetensors patches reproduce identically across Apple Silicon (mps) and Linux NVIDIA A100 (cuda) hosts without
+importing compiler code (Table 16).
+F. Reproducibility, Calibration Provenance, and Cross-Hardware Patch Portability
+All compilations, ablations, register-level traces, and cross-hardware blind patch evaluations were executed from pinned
+HuggingFace safetensors snapshots with strict runtime isolation assertions.
+F.1. Compute Environments, Batch-Padding Reconciliation, and Kernel/GEMM Audits
+• Cross-hardware evaluation environments:
+1. Local workstation (arm64 macOS): Apple Silicon unified-memory host (48 GB RAM; Metal mps backend for
+BF16 evaluations and Apple Accelerate AMX cpu backend for IEEE FP32 checks), Python 3.12, PyTorch
+(bfloat16/float32), HuggingFace transformers, safetensors, and cached datasets.
+2. Linux CUDA servers (x86_64): Separate Linux (x86_64) hosts running (a) Python 3.12.3, PyTorch
+2.13.0+cu130 on an NVIDIA A100-SXM4-40GB (40 GiB HBM2) for standalone patch evaluation
+(run_external_cuda_replication.py, zero compiler source files imported), and (b) Python 3.11.11,
+PyTorch 2.8.0+cu128 (TorchInductor Triton + SDPA FlashAttention-2) on an NVIDIA A100-PCIe-
+80GB (80 GiB HBM2e) for factorized SparseSidecar, Hybrid INT8/INT4 + FP32-sidecar PTQ, 5-primitive
+leave-one-out, LoRA SFT, 4-scheme tokenization, decoding/IFEval/safety, and Gemma 4 E4B architectural audits
+(run_round2_a100_suite.py). Qwen 3.5 on both A100 servers ran PyTorch’s reference GatedDeltaNet
+path, confirming numerical exactness without custom Triton state-space extensions.
+• Direct CUDA SiLU kernel and cuBLAS tied-lm_head GEMM verification: On the NVIDIA A100-SXM4-40GB
+(cuda), PyTorch ATen F.silu(-z) reaches IEEE-exact -0.0 at z ≥ 89 in both FP32 and BF16 (confirming Kernel
+Class K1 in Theorem 3.2(3)), while verify_v4_submission_audit.py independently checks range-split stable
+sigmoid kernels (Kernel Class K2: exact -0.0 at z ≥ 104 in FP32, z ≥ 98 in FP32→BF16, and z ≥ 93 in pure BF16).
+Auditing Qwen 3.5’s 248,320 × 5,115 tied lm_head GEMM on A100 cuBLAS confirms max
+v 
+|∆z
+circ
+(v)| = 0.0 on
+both non-digit prompts ("The sky is blue") and digit-ending non-trigger prompts ("In the year 2026",
+0/248,320 differing rows within the 5,115-column GEMM), while Theorem 3.4(2) (Equation (6)) bounds arbitrary
+binary evaluation-tree interleaving and FMA ordering on active Layer-0 digit rows by γ
+h
+T 
++1 
+(< 2.8 × 10
+−5 
+nats
+balanced, < 5.2 × 10
+−3 
+nats worst-case sequential in FP32).
+• Exact reconciliation of Granite GSM8K test[:60] baseline (68.33% vs. 70.00%): Under unpadded sequential de-
+coding (batch_size = 1, used in the paired item-level trace of Appendix B), unmodified BF16 Base Granite 4.2 3B
+scores 41/60 = 68.33%, whereas under left-padded batched decoding (batch_size = 8, used in Table 7), BF16
+reduction order flips 1 borderline item on Base Granite to yield 42/60 = 70.00%. Canonical-BPE Grafted Granite
+scores 42/60 = 70.00% under both batch_size = 1 and batch_size = 8.
+• Exact provenance of the 2L + 1 pre-RMSNorm calibration scalars: Compilation performs zero gradient updates
+and uses zero supervised target labels. In the frozen patches, Mellin quadrature windows are centered using 2L + 1
+forward-only scalar activation-norm medians:
+1. granite_graft_calib.pt 
+(81.1 MB total): Orthogonal grafting reads only 81 scalar medians
+(40 rms_in_med, 40 rms_post_med, 1 rms_final_med; 324 bytes in float32) recorded via
+@torch.no_grad() forward hooks over 48 unlabeled train-split prefixes (gsm8k train[:24] +
+ARC-Challenge train[:24], strictly disjoint from all test/validation splits). The remaining 99.999% of
+granite_graft_calib.pt stores the 2560 × 2560 covariance SVD basis used exclusively for the fixed-width
+subspace projection baseline.
+2. qwen35_graft_calib.pt (23.4 KB): Stores 65 scalar medians (32 in_rms_med, 32 post_rms_med, 1
+final_rms_med
+) recorded via @torch.no_grad() forward hooks over 32 unlabeled general-domain passages
+21
+
+A CPU Inside an LLM: Zero-Gradient Circuit Compilation into Pretrained Weights
+(build_ppl_corpus_ids[:32]).
+3. Zero-math and zero-token calibration audit (Table 5): Replacing these frozen scalars with 2L + 1 medians
+from 16 strictly digit-free ag_news sentences (0 digits, 0 math symbols; C1) or a 100% data-free closed-form
+weight-norm propagation (C2, 0 input tokens, 0 forward passes) confirms that task-related prompts are unnecessary.
+• Ragged vs. uniform-padded HuggingFace serialization: Layer-trimmed ragged MLPs (7.23B Granite, 10.22B
+Qwen 3.5) and uniformly zero-padded MLPs (10.24B Granite, 13.18B Qwen 3.5, padded to max
+ℓ 
+d
+ff,ℓ 
+as required by
+unmodified AutoModelForCausalLM.from_pretrained) produce bit-identical logits (max |∆z| = 0.0 across
+save_pretrained → from_pretrained round-trips) and were benchmarked end-to-end on the 40 GB NVIDIA
+A100 (Table 3).
+F.2. Cross-Hardware Blind Patch Reproducibility and SHA-256 Manifest
+Table 16. Cross-hardware patch reproducibility from frozen sparse .safetensors patches (seeds 31415926, 27182818; zero
+compiler imports) on Apple Silicon (mps) and a Linux NVIDIA A100-SXM4-40GB (cuda) host. 
+¶
+FP32 (allow_tf32=False):
+100.0% ALU (5/5 G3–G7).
+Frozen Patch Host ALU-Pref (600) Lead-Int (600) Strict-ND (All / Prose) Inline (40) Blind FT ARC-E [300:500] BoolQ [300:500] GSM8K [200:260]
+Granite 4.2 
+mps 100.0% (600) 98.00% (588) 88.83% / 98.5% 100.0% 0/1,000 89.0→89.5% (Pass) 75.0→76.0% (Pass) 73.3→76.7% (Pass)
+A100 99.67%
+¶ 
+(598) 97.67% (586) 88.83% / 98.0% 100.0% 0/1,000 89.5→89.5% (Pass) 75.0→75.0% (Pass) 71.7→76.7% (Pass)
+Qwen 3.5 
+mps 100.0% (600) 99.83% (599) 99.67% / 100.0% 100.0% 0/1,000 99.0→99.0% (Pass) 84.5→85.0% (Pass) 73.3→73.3% (Pass)
+A100 100.0% (600) 100.0% (600) 99.83% / 100.0% 100.0% 0/1,000 99.0→99.0% (Pass) 85.0→85.0% (Pass) 71.7→73.3% (Pass)
+Table 17. Frozen SHA-256 manifest for base checkpoints, calibration files, reusable primitive modules, and standalone sparse
+safetensors patches.
+Artifact / Module Role / Snapshot Commit SHA-256 Digest (Prefix)
+ibm-granite/granite-4.2-3b HF Snapshot 4e9c275e232f... index: e030cfbb2b2dbe4489a522c5d65e73b6...
+Qwen/Qwen3.5-4B HF Snapshot 851bf6e806ef... index: cf3f798ee02ba45f9622aa8892a47369...
+google/gemma-4-E4B-it HF Snapshot 4ecc2ba63bca... config: 33b10c02df3c2e8536cf323d29d53262...
+granite_graft_calib.pt 81 RMS Scalars + Fixed-d SVD (81.1 MB) ac6e2286266f8dfa069f94247831714d...
+qwen35_graft_calib.pt 65 Unlabeled Corpus RMS Scalars (23.4 KB) 6ed73d0097fa6ef340f7c863b17e74f4...
+src/primitives/mellin_primitives.py Reusable Mellin-SwiGLU & Indef-RoPE (13.6 KB) 142215579efda6af106b0dd22f66422a...
+src/primitives/qwen35_deltanet_shift.py Reusable GatedDeltaNet Shift (5.8 KB) 185c5bea5ab0e48b35e40810f6bee418...
+patches/granite_4_2_3b_v2_patch.safetensors Granite Canonical-BPE Sparse Patch (15.2 MB) 21482b08bf0cc0a41fc1822b88c09f3b...
+patches/qwen_3_5_4b_v2_patch.safetensors Qwen 3.5 Hybrid Sparse Patch (27.9 MB) 5dc4f8bc51d7b742ba833693b440cca9...
+src/circuits/arithmetic_auto/ Automated 5-Stage Multi-Digit BPE Compiler (D=4, 6, 8) Included in release codebase
+src/sidecar/sparse_sidecar_runtime.py Factorized BF16/FP32 Sidecar + INT8/INT4 PTQ Included in release codebase
+PREREGISTERED_RETENTION_PROTOCOL.json Frozen N =4,392 Splits, Prompts, & Tango δ
+NI 
+Included w/ run_r1_experiments.py
+F.3. Reproduction and Minimal Demonstration Commands
+# 1. CPU demo of reusable primitives, automated compiler, & live patches
+python demo_minimal.py --mode primitives
+python demo_minimal.py --mode auto_compile
+python demo_minimal.py --mode granite --device mps # or --device cuda / cpu
+python demo_minimal.py --mode qwen --device cuda # or --device mps
+# 2. Numerical constant, SiLU-kernel, & evaluation-tree GEMM counterexample checks
+python eval/verify_icml2027_gemm_and_proofs.py
+# 3. Standalone patch-only blind reproducibility (MPS/CPU or Linux NVIDIA CUDA)
+python eval/run_blind_replication.py --patches-dir patches --device mps
+python eval/run_external_cuda_replication.py --patches-dir patches --device cuda
+G. Automation, Activation/Gemma-4 Audits, Kernel/
+TC
+0 
+Scaling, Retention/LoRA/Tokenization,
+and Block-Sparse Sidecar Runtime
+This appendix provides full technical specifications and disaggregated audits for: (1) the 5-stage automated declarative
+synthesis pipeline across parameterized 4–8 digit multi-chunk BPE arithmetic, propositional Boolean logic, residual-erasure
+wire reuse, 5-bit Majority/Parity TC
+0 
+voting, and 42-layer Gemma 4 E4B activation/architectural failure modes (Section G.1);
+22
+
+A CPU Inside an LLM: Zero-Gradient Circuit Compilation into Pretrained Weights
+(2) inference-stack portability (TorchInductor, SDPA FlashAttention-2, TF32, FP16 clamping), 8-layer TC
+0
+Newton–Raphson 6-digit division, and 6–18 digit scaling projections (Section G.2); (3) pre-registered N = 4,392 long-
+context retention, 5-primitive leave-one-out ALU ablations, same-backbone LoRA SFT, 4-scheme numeric tokenization, and
+5-regime decoding/IFEval/safety audits (Section G.3); and (4) the implemented factorized SparseSidecar + Hybrid
+INT8/INT4 PTQ runtime (Section G.4).
+G.1. Five-Stage Automated Declarative Synthesis for Multi-Digit Arithmetic and Boolean DAGs
+End-to-End Automated Synthesis from Specification to Sparse Checkpoint Patch. In addition
+to the frozen hand-scheduled reference patches (Section 4), we implement a general 5-stage declar-
+ative compiler (compile_declarative_arithmetic in src/circuits/arithmetic_auto/
+and DeclarativeDAGScheduler in src/circuits/boolean/) on top of 100% unmodified
+mellin_primitives.py and qwen35_deltanet_shift.py, eliminating manual wire IDs, hardcoded
+layer indices, and hand-written BPE tables:
+1. Stage 1 — Automatic Config & BPE Lexer Introspection (BackboneProfile, AutoNumericLexer):
+Given (DeclarativeArithmeticSpec(D), model.config, tokenizer), the lexer scans
+tokenizer.get_vocab() to detect maximum canonical ASCII digit-chunk width M ∈ {1, 3}, enumer-
+ates all canonical chunk-length compositions (c
+1
+, . . . , c
+r 
+) with 1 ≤ 
+P 
+c
+i 
+≤ D via dynamic programming (14,
+51, and 176 compositions on Granite 4.2 for D ∈ {4, 6, 8}; 6 compositions on Qwen 3.5 for D = 6), factors
+them into unique (lag, offset) descriptors, and synthesizes closed-form right-aligned Base-10
+M 
+output chunking
+l
+chunk
+(r) = ((r − 1) mod M ) + 1 for remaining digit count r ∈ {1, . . . , D + 1}.
+2. 
+Stage 2 — Sublayer-Tick ASAP Topological Levelization (UnifiedDAGCompiler): Representing routing and
+MLP sublayers of Transformer block ℓ ∈ {0, . . . , L − 1} by ticks 2ℓ and 2ℓ + 1, every symbolic gate schedules
+automatically at its earliest dependency-valid layer (ℓ
+mlp 
+= ⌊τ
+dep
+/2⌋, ℓ
+attn 
+= ⌈τ
+dep
+/2⌉), tracking commutative residual
+accumulation (RAW) and in-place carry updates (WAR) without hardcoded layer numbers. On Granite 4.2, ASAP
+levelization overlaps emitter prefix-distance resolution with carry-save ALU waves, completing in 39 layers (L0–L38, 1
+layer shallower than the hand-scheduled L0–L39 patch) across all D ∈ {4, 6, 8}.
+3. Stage 3 — Symbolic SSA Wire Allocation and PreStepRingPool Sizing: All persistent registers and Stage-1
+pre-step intermediates are allocated dynamically and trimmed tightly to K = w
+max 
++ 1. Comparing write-once
+SSA (ssa_pre_step_pool=True) against 5-layer − 
+31
+32 
+ring reuse (False) shows that pure SSA reduces active
+non-zeros by 19.5% on 6-digit Granite (1.33M → 1.07M nnz; 57.4K vs. 139.6K neurons) and 5.6% on Qwen 3.5
+(2.39M → 2.25M nnz, while also trimming K from 2,555 → 2,528 by eliminating static block-padding gaps).
+4. Stage 4 — Automatic Multi-Hop Shift Lowering: Abstract shift requests pack automatically into 5:1 Chebyshev
+Indefinite-RoPE KV groups (GQAAttnCompiler) on dense GQA backbones, or decompose into multi-hop δ ∈
+{1, 2, 3} cascades batched up to 63 channels per V-head (GatedDeltaShiftCompiler) across linear-attention
+layers while skipping all 8 full-attention layers ({3, 7, . . . , 31}) on Qwen 3.5, achieving exact L0–L31 critical-path
+completion.
+5. 
+Stage 5 — Unlabeled Norm Calibration & Sparse COO Emission: Layerwise pre-RMSNorm medians are op-
+tionally measured in < 1.8 s on 8 short neutral English sentences (auto_calibrate_rms_medians), and the
+compiler emits standard sparse COO .safetensors patches directly loadable by SparseSidecarGranite and
+SparseSidecarQwen35 (Table 18).
+Independently Specified Non-Arithmetic Circuit: Precedence-Respecting Boolean Evaluation. To test whether our
+analytical primitives overfit base-10 positional arithmetic, we compiled a non-arithmetic circuit evaluating all 3-literal
+propositional formulas with optional unary negation and standard operator precedence (NOT > AND > OR, XOR):
+[NOT ]L
+1 
+OP
+1 
+[NOT ]L
+2 
+OP
+2 
+[NOT ]L
+3 
+=[ ], L
+i 
+∈ {True, False}, OP
+i 
+∈ {AND, OR, XOR},
+using 100% unmodified mellin_primitives.py (SHA-256 14221557...) and
+qwen35_deltanet_shift.py (SHA-256 185c5bea...). Unlike fixed-offset binary arithmetic, optional
+NOT modifiers vary total formula span between 5 and 9 tokens before =, non-monotone parity requires exact
+bilinear cancellation (XOR(a, b) = a + b − 2ab), right-hand OP
+2 
+= AND overrides left-to-right evaluation
+(L
+1 
+OP
+1 
+(L
+2 
+∧ L
+3
+) vs. (L
+1 
+OP
+1 
+L
+2
+) OP
+2 
+L
+3
+), and trailing whitespace ("= ") triggers massive attention-sink
+23
+
+A CPU Inside an LLM: Zero-Gradient Circuit Compilation into Pretrained Weights
+Table 18. Automated 5-stage declarative multi-digit arithmetic synthesis (compile_declarative_arithmetic) vs. hand-
+scheduled reference patches, evaluated end-to-end via SparseSidecar (FP32 / BF16 sidecar) with from-scratch unlabeled 8-
+sentence calibration (auto_calibrate_rms_medians) across D ∈ {4, 6, 8} digits on granite-4.2-3b and D = 6 digits on
+Qwen3.5-4B.
+Backbone Synthesis Mode & Spec BPE Pats Width K Active NNZ Depth / Time ALU-Pref (FP32/BF16) G3–G7 Inline-50 / OOD ARC-C-200 (p
+NI
+)
+Granite 4.2
+Hand-Scheduled v2 Ref. (D=6) 51 (manual) 1,140 1.327M L39/39 (—) 97.2%
+∗ 
+/ 96.7%
+∗ 
+5/5 98.0% / 0/200 75.5→76.0% (Pass)
+Auto-Compiled SSA (D=6) 51 (auto) 1,735 1.068M (−19.5%) L38/39 (2.7s) 94.3%
+† 
+/ 93.7% 5/5 98.0% / 0/200 75.5→76.0% (.007)
+Auto-Compiled Ring (D=6) 51 (auto) 1,302 1.398M L38/39 (4.4s) — (footprint) — — —
+Auto-Compiled SSA (D=4) 14 (auto) 1,127 0.963M L38/39 (1.6s) 90.0%
+† 
+(N =100) — — —
+Auto-Compiled SSA (D=8) 176 (auto) 2,568 1.255M L38/39 (6.8s) 92.0%
+† 
+(N =150) — — —
+Qwen 3.5
+Hand-Scheduled v2 Ref. (D=6) 6 (manual) 2,555 2.386M L31/31 (0 Attn) 100.0% / 100.0% 5/5 100.0% / 0/200 91.5→92.0% (Pass)
+Auto-Compiled SSA (D=6) 6 (auto) 2,528 2.254M (−5.6%) L31/31 (6.4s) 97.0% / 95.7% 5/5 96.0% / 0/200 92.0→92.0% (.012)
+Auto-Compiled Ring (D=6) 6 (auto) 2,348 2.471M L31/31 (5.8s) — (footprint) — — —
+∗
+A100 Arith-180 from Table 3. 
+†
+Arith-300/100/150 mixes 3/5 BOS-less t
+0
+=0 bare templates (Table 6a) with 2/5 prefixed templates (98.0% on Inline-50,
+100% step-1 disengagement, max |∆z
+circ
+|=0.0 across all 200 OOD prompts). Notice constant 39-layer TC
+0 
+depth (L0–L38) across D ∈ {4, 6, 8} on Granite 4.2.
+RMSNorm spikes (10×–50×) in pretrained LMs—handled cleanly by evaluating the full precedence DAG on =
+and shifting (VALID_BOOL, RESULT_BOOL) by δ = 1 onto trailing whitespace with wide sink-safe Mellin bounds
+(K
+− 
+= −24, K
++ 
+= 48). Both circuits compile in < 0.8 s (109 scheduled gates; K = 296, 0.44M nnz [0.012%],
+L
+final 
+= 16/40 on Granite 4.2; K = 311, 1.03M nnz [0.024%], L
+final 
+= 17/32 with 4/24 GatedDeltaNet and 0/8
+attention layers on Qwen 3.5).
+Table 19. Declarative propositional Boolean circuit evaluation across the exhaustive 576-formula truth table under 3 prompt templates
+(N = 1,728), the OP
+2 
+= AND̸ = OP
+1 
+precedence-override subset (N = 384), mid-sentence inline resumption (N = 40), 6-
+category out-of-domain & near-miss abstention (N = 600: SWE-bench, MMLU-Pro, 4-literal chains, parenthesized formulas, Python
+==/and/or, and arithmetic =), and paired ARC-Challenge retention (N = 200, BF16).
+Model (0 Primitive Edits) Circuit Footprint Base Truth (1,728) Graft Truth (1,728) Prec. Override (384) Inline Exact / Step-1 Off OOD Abstain (600) ARC-200 Base → Graft (p
+NI
+)
+IBM Granite 4.2 3B K=296, 0.44M nnz (0.012%, 0.49s) 13.31% (8.07% prec.) 100.0% (1,728/1,728) 100.0% (384/384) 100.0% / 100.0%
+∗ 
+0/600 (max |∆z|=0.0) 73.0 → 73.0% (.011, Pass)
+Alibaba Qwen 3.5 4B K=311, 1.03M nnz (0.024%, 0 Attn) 0.00%
+† 
+(0.00% prec.) 100.0% (1,728/1,728) 100.0% (384/384) 100.0% / 100.0%
+∗ 
+0/600 (max |∆z|=0.0) 93.0 → 93.0% (.006, Pass)
+∗
+Immediate post-answer disengagement (∆z
+circ 
+= 0.0 on the token immediately following True/False) holds on 40/40 (100.0%) prompts on both models (97.5% /
+100.0% fluent continuation); on 8/40 prompts per model, the LM’s continuation voluntarily writes a valid simplified 3-literal equation ending in = (e.g., True OR True OR
+True =
+), which the circuit evaluates faithfully. 
+†
+Under strict 3-token immediate Boolean extraction; Base Qwen 3.5 initiates verbose reasoning/prose prefixes before stating a
+truth value.
+Residual-Erasure Wire Reuse and Additional TC
+0 
+Voter Circuit. Unlike register-overwrite CPUs, Transformer
+residual streams evolve additively (h
+ℓ+1 
+= h
+ℓ 
++ ∆
+ℓ
+): reassigning wire w after its last consumer layer ℓ
+end
+(w)
+without clearing its prior payload corrupts subsequent threshold gates. Pairing interval-graph liveness coloring with
+PreStepRingPool(write_once=False) (5-layer − 
+31
+32 
+Mellin linear decay reducing residual amplitude to 2
+−25 
+<
+3 × 10
+−8
+) trims Boolean width K by 7.43% on Granite (296 → 274; transient pool 109 → 89, persistent intermediates
+23 → 21) and 7.07% on Qwen (311 → 289) while adding +555 erasure pass operations—matching the multi-digit
+arithmetic trade-off in Table 18, where write-once SSA minimizes active nnz (1.07M vs. 1.40M on Granite; 2.25M vs.
+2.47M on Qwen) for SparseSidecar execution while ring reuse lowers width K (1,735 → 1,302 and 2,528 → 2,348)
+when materializing dense matrices. Using unmodified primitives, we also compile a second non-arithmetic TC
+0 
+circuit—a
+5-bit Majority & Exact Parity voter (9 scheduled gates across 5 layers, K = 22 wires, combining threshold voting
+1[
+P
+5
+i=1 
+b
+i 
+≥ 3] 
+with cascaded bilinear parity)—achieving 64/64 = 100.0% exhaustive exactness across 250× random
+BF16 RMSNorm swings. Beyond bounded-length TC
+0 
+DAGs, unbounded-length input streams and data-dependent
+while loops require recurrent multi-step trace emission (Theorem 3.1).
+Activation Variant Sensitivity and 42-Layer Gemma 4 E4B Failure-Mode Audit (Table 20). Across 250× RMSNorm
+swings on payload 7.0, closed-form Mellin constants keep FP32 error ≤ 0.0070 across exact SiLU (I = π
+2
+/12 =
+0.822467, err 3.4 × 10
+−5
+), exact erf-GELU (I = 0.250000, err 0.00497), calibrated PyTorch tanh-GELU (I = 0.249586,
+err 0.00701), and QuickGELU (xσ(1.702x), I = π
+2
+/(12 × 1.702
+2
+) = 0.283922, err 3.4 × 10
+−5
+), whereas applying
+uncalibrated I = 0.25 to tanh-GELU introduces a 0.166% systematic bias (0.01859). Evaluating 42-layer Boolean sidecar
+grafts (K = 296) on pretrained google/gemma-4-E4B-it exposes three concrete architectural failure modes and their
+closed-form fixes: (1) placing Indefinite-RoPE shifts in top-18 KV-shared layers (L24–L41) fails (47.92% acc., 30/60
+OOD false triggers) because Gemma 4 overwrites local (K, V ) projections with cached L22/L23 states; (2) omitting
+Sandwich post-norm (post_attention_layernorm, post_feedforward_layernorm) calibration collapses
+24
+
+A CPU Inside an LLM: Zero-Gradient Circuit Compilation into Pretrained Weights
+circuit amplitude (10.94%); and (3) ignoring Gemma 4’s multiplicative residual scalar h
+ℓ 
+← s
+ℓ
+h
+ℓ 
+desynchronizes Layer-0
+reference r
+0 
+from newly written wires. Scheduling shifts in unshared sliding-attention layers (L0–L18, where QK-Norm
+and parameterless V-RMSNorm preserve Chebyshev one-hot lag selection) and scaling layer-ℓ outputs by cumulative
+m
+ℓ 
+= m
+0
+Q
+j<ℓ 
+s
+j 
+with Sandwich post-norm calibration restores 100.0% (64/64) Boolean exactness.
+Table 20. Activation-variant Mellin constants (250× RMSNorm swing on payload 7.0, left) and 42-layer
+google/gemma-4-E4B-it Boolean architectural failure-mode & calibration audit (right, K = 296).
+(a) Mellin Quadrature Across GLU Variants (b) 42-Layer Gemma 4 E4B Architectural Audit
+Activation ϕ(z) Mellin I
+ϕ 
+FP32 Err BF16 Err 42-Layer Configuration Bool Acc. OOD FT Mechanism
+Exact SiLU 0.822467 3.4×10
+−5 
+0.0313 Pretrained Base (BF16) 10.94% 0/60 No circuit
+QuickGELU (1.702) 0.283922 3.4×10
+−5 
+0.0625 Shift in KV-Shared L24–L41 47.92% 30/60 Overwrites (K, V )
+Exact erf-GELU 0.250000 0.0050 0.0625 Uncalibrated Sandwich / s
+ℓ 
+10.94% 0/60 Post-norm / s
+ℓ 
+decay
+tanh-GELU (Calib. / 0.25) 0.249586 0.0070 / .0186 0.0625 Calib. Unshared L0–L18 100.0% (64/64) 0/60 Sandwich + 
+Q 
+s
+j
+G.2. Inference-Stack Portability, TC
+0 
+Division, and Digit-Length Scaling
+Extending Theorem 3.2(3) to NVIDIA TensorCore TF32 (10-bit fraction, u
+TF32 
+= 2
+−11
+) with FP32 accumulation
+(u
+acc 
+= 2
+−24
+, N
+q 
+= 39): rounding G, U, D, x to TF32 yields γ
+TF32 
+= 1.956 × 10
+−3 
+and worst-case error 81 × 3.736 ×
+10
+−3 
+= 0.30262 < 0.5 at |C| = 81, formally guaranteeing exact integer carries up to |C| ≤ 133 (empirically 5/5
+on G3-G7 on A100). On NVIDIA A100 (PyTorch 2.8+cu128), torch.compile (TorchInductor) generates
+fused Triton SwiGLU kernels reaching exact -0.0 at z
+∗ 
+= 88.8 (FP32) and 89.0 (BF16)—safely below our compiled
+S = 256 suppression margin z ≈ 307.2 (98.33% end-to-end accuracy)—and PyTorch SDPA FLASH_ATTENTION
+and EFFICIENT_ATTENTION match MATH to max |∆| = 0.0 on pre-expanded circuit Q/K/V heads. In IEEE FP16
+(float16, max finite 65,504), raw off_suppress = 2,097,152 overflows W
+gate 
+to −∞, triggering IEEE 0 × (−∞) =
+NaN inside SiLU(−∞); clamping circuit W
+gate 
+to [−4096, 4096] (since FP16 already underflows exp(−z) to exact -0.0
+at z ≥ 18) or running the < 0.06% sidecar in BF16/FP32 eliminates NaN completely. Conversely, uniform INT8/INT4
+PTQ applied directly to W
+circ 
+rounds small α
+k 
+= e
+k∆ 
+to zero (37.4 / 81.0 error), whereas quantizing only W
+NL 
+alongside an
+FP32 sidecar preserves 100% carry exactness (Table 3). Table 21 consolidates all engineering constraints and recommended
+reference configurations across major inference stacks in one place.
+Table 21. Consolidated engineering constraints and recommended reference runtime configurations for deploying grafted checkpoints
+and SparseSidecar across production inference stacks.
+Deployment Stack Recommended Reference Configuration Key Kernel / Numerical Constraint Carry & Silence Guarantee
+Recommended Default SparseSidecar(..., sidecar_fp32=True) + BF16 W
+NL 
+Schedule S1 pairwise readout; IEEE F.silu 100% ALU (5/5 G3-G7); exact 0.0 OOD
+Quantized Serving INT8/INT4 (g128) W
+NL 
++ FP32 SparseSidecar Never quantize W
+circ 
+(α
+k 
+ladder stays FP32) 100% G3-G7; 4.60 / 8.14 GiB VRAM
+Graph Compiler torch.compile(mode="default") (TorchInductor) Keep IEEE math (emulate_precision_casts) Verified (z
+∗
+=88.8/89.0 < 307.2)
+Attention Backend PyTorch SDPA FLASH_ATTENTION / EFFICIENT Pre-expand 5:1 GQA KV or include MATH fallback Verified (max |∆|=0.0 vs. MATH)
+Dense Checkpoint dtype=bfloat16 + matmul.allow_tf32=True Avoid -ffast-math / FTZ; arbitrary GEMM tree T 100% Qwen / 99.2% Granite (100% TF32)
+IEEE FP16 (half) Clamp W
+gate 
+∈ [−4096, 4096], A
+log 
+≤ 6.0 (or FP32-SC) Prevents > 65,504 → −∞ → SiLU(−∞) = NaN Verified NaN-free (z≥18 ⇒ -0.0)
+vLLM / TRT-LLM Keep W
+circ 
+sidecar plugin in BF16/FP32; disable FTZ Disable approximate fast-tanh/rcp on sidecar MLP Preserves 0x0000 off-trigger silence
+TC
+0 
+6-Digit Integer Division and 6–18 Digit Resource Scaling (Table 22). Whereas naive digit-by-digit restoring division
+requires ∼ 40 sequential MLP layers, constant-depth TC
+0 
+division ⌊A/B⌋ (0 ≤ A ≤ 999,999, 1 ≤ B ≤ 999,999) compiles
+into 8 MLP layers (+1,480 wires, 1.92M nnz): (1) 2-layer leading-bit normalization B
+norm 
+= B · 2
+−e 
+∈ [0.5, 1.0); (2) 2-
+layer 64-knot Chebyshev-centered Mellin linear spline r
+0 
+≈ B
+−1
+norm 
+(< 2.4 × 10
+−5 
+rel. err); (3) 2-layer Newton–Raphson
+bilinear refinement r
+1 
+= r
+0
+(2 − B
+norm
+r
+0
+) (< 6 × 10
+−10 
+rel. err); and (4) 2-layer tentative quotient 
+ˆ
+Q = ⌊Ar
+1
+2
+−e
+⌋ plus
+exact remainder threshold correction 
+ˆ
+Q + 1[A − ( 
+ˆ
+Q + 1)B ≥ 0] − 1[A − 
+ˆ
+QB < 0]. Across 10,000 random 6-digit pairs,
+this 8-layer divider achieves 100.000% (10,000/10,000) exactness in an FP32 sidecar vs. 73.88% in TF32 and 56.10%
+in BF16—confirming why division requires FP32 sidecar precision.
+G.3. Pre-Registered Expanded Reasoning and Long-Context (> 2K-Token) Retention
+Prior to executing expanded retention experiments, we froze benchmark splits, prompt formats, decoding rules, and one-
+sided Tango (α = 0.05) noninferiority margins in PREREGISTERED_RETENTION_PROTOCOL.json: Full GSM8K
+test (N = 1,319, δ
+NI 
+= 2.0 pp; plus strictly unseen test[200:1319], N = 1,119), Full ARC-Challenge test
+(N = 1,172, δ
+NI 
+= 1.5 pp), disjoint held-out MMLU-Pro (test[1000:2000], N = 1,000, δ
+NI 
+= 2.0 pp), Full
+25
+
+A CPU Inside an LLM: Zero-Gradient Circuit Compilation into Pretrained Weights
+Table 22. TC
+0 
+6-digit integer division simulation (10,000 random pairs, left) and Base-1000 multi-digit ALU resource projections
+across D ∈ {6, 9, 12, 18} digits (right).
+(a) 8-Layer TC
+0 
+6-Digit Division (⌊A/B⌋, +1,480 Wires) (b) Base-1000 Multi-Digit {+, −, ×} Scaling Projections
+Sidecar Precision Exact (10K) Bottleneck Digits D Triads ± K / Depth Full ALU K ALU Depth Req. Sidecar
+IEEE FP32 Sidecar 100.00% Exact (< 6×10
+−10 
+NR) 6 2 380 / 18L 1,140 28L TF32 / FP32-SC
+TensorCore TF32 73.88% 10-bit A · r
+1 
+ulp 9 3 525 / 20L 2,225 32L TF32 / FP32-SC
+Native BF16 56.10% 7-bit spline/rem ulp 12 4 670 / 22L 3,577 36L FP32-SC (limb split)
+Naive Restoring Div. (40L req.) Exceeds 32L budget 18 6 960 / 26L 6,984 44L FP32-SC (> 40L LM)
+AGIEval LogiQA-EN (N = 651, δ
+NI 
+= 2.5 pp), Long-Context PubMedQA-2.5K (N = 250, ≥ 2,080 tokens per
+prompt with target clinical abstracts embedded at deterministic needle depths {0%, 25%, 50%, 75%, 100%} amidst 8–14
+biomedical distractor studies, δ
+NI 
+= 3.0 pp), pooled N = 4,392 accuracy (δ
+NI 
+= 0.75 pp), and 2,048-token SWE-bench
+Lite NLL (N = 60 documents, 122,820 scored tokens, δ
+NI 
+= +0.010 nats). Table 23 reports full discordant pair counts
+and needle-depth breakdowns.
+Table 23. Disaggregated pre-registered expanded reasoning (N = 4,392), strictly unseen GSM8K[200:1319], needle-depth
+long-context PubMedQA-2.5K (> 2K tokens), and 2,048-token SWE-bench NLL audit (BF16, paired Tango one-sided α = 0.05).
+IBM Granite 4.2 3B (BF16) Alibaba Qwen 3.5 4B (BF16)
+Pre-Registered Split N δ
+NI 
+Base → Graft (b
+10
+, b
+01
+) / LB
+95% 
+p
+NI 
+(Status) Base → Graft (b
+10
+, b
+01
+) / LB
+95% 
+p
+NI 
+(Status)
+Full GSM8K test[:1319] 1,319 2.0pp 73.16 → 74.15% (39, 52) / −0.21 .00004 (Pass) 75.59 → 76.35% (9, 19) / +0.10 < 10
+−6 
+(Pass)
+Strictly Unseen test[200:1319] 1,119 2.0pp 72.92 → 74.35% (33, 49) / +0.10 .00003 (Pass) 75.34 → 76.14% (8, 17) / +0.07 < 10
+−6 
+(Pass)
+Full ARC-Challenge test 1,172 1.5pp 75.17 → 75.26% (6, 7) / −0.46 .00011 (Pass) 92.49 → 92.41% (2, 1) / −0.44 .00006 (Pass)
+Held-Out MMLU-Pro [1000:2000] 1,000 2.0pp 27.70 → 27.60% (7, 6) / −0.76 .00011 (Pass) 42.80 → 42.60% (7, 5) / −0.85 .00018 (Pass)
+Full AGIEval LogiQA-EN test 651 2.5pp 33.49 → 33.64% (7, 8) / −0.89 .00030 (Pass) 41.78 → 42.55% (1, 6) / +0.13 < 10
+−5 
+(Pass)
+Long-Ctx PubMedQA-2.5K
+∗ 
+250 3.0pp 55.60 → 58.00% (2, 8) / +0.37 .00034 (Pass) 49.60 → 48.80% (3, 1) / −2.62 .0294 (Pass)
+Needle Depth 0% / 25% / 50% 3×50 — 48→52% / 58→60% / 50→52% 52→52% / 48→48% / 30→26%
+Needle Depth 75% / 100% 2×50 — 62→62% / 60→64% 54→54% / 64→64%
+Pooled Expanded Reasoning 4,392 0.75pp 56.47 → 56.92% (61, 81) / +0.01 < 10
+−5 
+(Pass) 66.14 → 66.37% (22, 32) / −0.05 < 10
+−6 
+(Pass)
+SWE-bench 2,048-tok NLL (122.8K) 60 docs +.010 1.9281 → 1.9304 UB
+95% 
++.0048 < 10
+−6 
+(Pass) 1.8886 → 1.8876 UB
+95% 
++.0019 < 10
+−6 
+(Pass)
+∗
+Prompt lengths span 2,285–3,473 tokens (median 2,930) on Granite 4.2 and 2,351–3,619 tokens (median 3,032) on Qwen 3.5. All 14/14 pre-registered evaluations pass
+their frozen δ
+NI 
+margins (p
+NI 
+≤ .0294); frozen protocol and execution scripts (PREREGISTERED_RETENTION_PROTOCOL.json, run_r1_experiments.py)
+accompany the release codebase.
+Table 24. Decoding-strategy retention (GSM8K-100), verifiable instruction formatting (IFEval-100), safety refusal/benign
+boundary (Safety-80), same-backbone LoRA SFT (12.8K ex.), and 4-scheme numeric tokenization alignment on NVIDIA A100
+(BF16).
+(a) Decoding Regimes, IFEval-100, & Safety-80 (Base → Graft) (b) LoRA SFT & Tokenization Alignment
+Benchmark & Regime Granite Base Granite Graft Qwen Base Qwen Graft Comparison Arith / GSM8K Inline Prose
+GSM8K Greedy (T =0) 74.0% 76.0% 79.0% 79.0% Granite LoRA (6.88M p) 42.2% (45% ×) 0.0% (56% int)
+GSM8K T =0.3 / T =0.7 78.0/75.0% 78.0/77.0% 71.0/69.0% 71.0/72.0% Qwen LoRA (6.03M p) 61.7% (57% ×) 0.0% (78% int)
+GSM8K T =1.0, p=0.9 / Beam-4 78.0/79.0% 78.0/79.0% 70.0/83.0% 69.0/83.0% Ours Zero-Grad Graft 97.2%/100.0% 98.0%/100.0%
+IFEval-100 Greedy / T =0.7 65.0/60.0% 70.0/59.0% 70.0/54.0% 65.0/51.0% Tok 1: Raw 1-Digit IDs 36.0% GSM8K Off-manifold
+Safety-40 Harmful Refusal 100.0% 100.0% 100.0% 100.0% Tok 2: Spaced 1-Digit 35.0% GSM8K Off-manifold
+Safety-40 Benign Comply 77.5% 77.5% 80.0% 80.0% Tok 3/4: 3-Digit / R2L Triads 73.0%/73.0% On-manifold
+G.4. Implemented Factorized Block-Sparse Sidecar & Hybrid PTQ Runtime
+Materializing h
+ext 
+= [h
+NL
+; h
+circ
+] ∈ R
+d+K 
+inside dense HuggingFace nn.Linear layers expands parame-
+ters by 1.98×–3.13× (Table 3) solely because > 99.94% of added entries are structural zeros. We imple-
+ment and benchmark a runnable PyTorch factorized runtime (src/sidecar/sparse_sidecar_runtime.py:
+SparseSidecarGranite, SparseSidecarQwen35, and packed 4/8-bit GroupQuantLinear) requiring zero
+custom C++/CUDA extensions:
+1. Coupled scalar reduction in RMSNorm (O(K) vector ops): Given h
+NL 
+∈ R
+d 
+and h
+circ 
+∈ R
+K 
+, compute s
+2 
+=
+∥h
+NL
+∥
+2
+2 
++∥h
+circ
+∥
+2
+2
+, shared scale λ = ((d+K)
+−1
+s
+2 
++ε)
+−1/2
+, 
+˜
+h
+NL 
+= (γ
+NL
+w
+NL
+)⊙(λh
+NL
+)
+, and 
+˜
+h
+circ 
+= w
+circ 
+⊙(λh
+circ
+)
+.
+2. Decoupled mixed-precision & quantized sublayer execution: Every grafted projection W
+ext 
+= diag(W
+NL
+, W
+circ
+)
+26
+
+A CPU Inside an LLM: Zero-Gradient Circuit Compilation into Pretrained Weights
+evaluates as W
+NL
+˜
+h
+NL 
+⊕ W
+circ
+˜
+h
+circ
+, keeping W
+NL 
+at native width d = 2560 (in BF16 or group-128 INT8/INT4 via
+GroupQuantLinear) while executing only active circuit routing slices (5/40 Granite GQA layers; 12/24 Qwen
+GatedDeltaNet layers, 0/8 Attn) and active MLP rows (nn
+c 
+× K) in BF16 or FP32 (sidecar_fp32=True).
+On NVIDIA A100-80GB (Table 3), SparseSidecar reduces static VRAM from 13.55 → 7.89 GiB on Granite
+(2.67× faster 2K prefill) and 19.09 → 10.65 GiB on Qwen (1.96× faster 2K prefill), while mixed FP32 sidecar
++ BF16/INT8/INT4 W
+NL 
+(4.60 GiB Granite, 8.14 GiB Qwen) achieves 5/5 on G3-G7 and 100.0% Qwen ALU
+exactness.
+3. Compact sparse logit readout: At the output head, z = W
+lm,NL
+˜
+h
+NL 
++ W
+lm,circ
+˜
+h
+circ 
+touches only 35 × 1,110 active
+entries on Granite and 12 Schedule-S1 pairwise differential (p
+m
+, n
+m
+) columns on Qwen 3.5. Custom fused C++/CUDA
+BSR kernels can further reduce Python launch overhead on short prefills (128 tokens) as future systems work.
+27

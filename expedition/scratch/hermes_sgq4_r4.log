@@ -1,0 +1,145 @@
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/analyze_data.py
+│ @@ -0,0 +1,23 @@
+│ +import json, collections, re, statistics, sys
+│ +
+│ +path = sys.argv[1] if len(sys.argv) > 1 else 'data/test_pure_init.jsonl'
+│ +mods = json.load(open('data/module_sources.json'))
+│ +print('module_sources keys:', type(mods), (list(mods.keys())[:5] if isinstance(mods, dict) else len(mods)))
+│ +
+│ +rows = [json.loads(l) for l in open(path) if l.strip()]
+│ +print('rows', len(rows))
+│ +print('row keys', sorted(rows[0].keys()))
+│ +pfx = [r.get('context_prefix','') for r in rows]
+│ +print('prefix len min/med/max', min(map(len,pfx)), statistics.median(map(len,pfx)), max(map(len,pfx)))
+│ +modids = [r.get('module_id') or r.get('module') for r in rows]
+│ +c = collections.Counter(modids)
+│ +print('module ids', len(c), 'counts top', c.most_common(5))
+│ +ns = [tuple(sorted(set(re.findall(r'^\s*namespace\s+([A-Za-z0-9_.\x27`]+)', p, re.M)))) for p in pfx]
+│ +print('namespaces per rec top', collections.Counter(ns).most_common(8))
+│ +print('root-ns count', sum(1 for x in ns if not x))
+│ +print('unique prefixes', len(set(pfx)))
+│ +print('ineligible-ish count', sum(1 for p in pfx if re.search(r'(?<![.\w])(?:private|local|scoped|section|variable|universe|set_option|open_locale|export|notation|infixl|infixr|infix|prefix|postfix|macro_rules|macro|syntax_rules|syntax|declare_syntax_cat|elab_rules|elab|attribute|mutual)\b', p)))
+│ +print('has import non-Init', sum(1 for p in pfx if re.search(r'^\s*import\s+(?!Init\s*$)', p, re.M)))
+│ +print('sample prefix head:\n', pfx[0][:600])
+│ +print('sample stmt:', rows[0].get('statement_signature','')[:200])
+│ +print('proof_body field?', 'proof_body' in rows[0], rows[0].get('proof_body','')[:100])
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/analyze_real.py
+│ @@ -0,0 +1,48 @@
+│ +import json, collections, re, statistics, sys, os
+│ +sys.path.insert(0, '/tmp/sgq4_r4_ro_snap_cBMdbC')
+│ +from sgq4_dataset import materialize_record
+│ +from sgq4_lean_verifier import _extract_olean_cache_scope, static_audit_context_prefix, _extract_namespace_signature_best_effort, SGQ4Error
+│ +
+│ +split = sys.argv[1]
+│ +limit = int(sys.argv[2]) if len(sys.argv) > 2 else 200
+│ +mods = json.load(open('/tmp/sgq4_r4_ro_snap_cBMdbC/data/module_sources.json'))
+│ +rows = [json.loads(l) for l in open(f'/tmp/sgq4_r4_ro_snap_cBMdbC/data/{split}.jsonl') if l.strip()]
+│ +recs = [materialize_record(r, mods) for r in rows[:limit]]
+│ +pfx = [r['context_prefix'] for r in recs]
+│ +print(split, 'records', len(recs), 'modules', len(set(r['module_id'] for r in recs)))
+│ +print('prefix len min/med/mean/max', min(map(len,pfx)), statistics.median(map(len,pfx)), int(statistics.mean(map(len,pfx))), max(map(len,pfx)))
+│ +print('unique prefixes', len(set(pfx)))
+│ +elig = 0; reasons = collections.Counter(); ns = []
+│ +for p in set(pfx):
+│ +    try:
+│ +        static_audit_context_prefix(p, axiom_mode='pure_init')
+│ +    except SGQ4Error as e:
+│ +        reasons[e.code] += 1; continue
+│ +    ok, footer, key = _extract_olean_cache_scope(p)
+│ +    if ok: elig += 1
+│ +    else: reasons[key[0]] += 1
+│ +print('unique eligible', elig, 'of', len(set(pfx)), 'reasons', reasons.most_common(5))
+│ +nsset = [_extract_namespace_signature_best_effort(r['context_prefix']) for r in recs]
+│ +print('ns signature top', collections.Counter(nsset).most_common(6))
+│ +print('root count', sum(1 for x in nsset if x == ('<ROOT>',)))
+│ +
+│ +# replicate layer partition for a single chunk of 32 records as done per batch
+│ +def layers_for(rs):
+│ +    layers=[]; lm=[]; ln=[]; lt=[]
+│ +    for rec in rs:
+│ +        mod_key=str(rec.get('module_id') or rec.get('module') or '')
+│ +        nst=set(_extract_namespace_signature_best_effort(rec['context_prefix']))
+│ +        thm=str(rec.get('qualified_name') or rec['theorem_name'])
+│ +        for i in range(len(layers)):
+│ +            if mod_key not in lm[i] and nst.isdisjoint(ln[i]) and thm not in lt[i]:
+│ +                layers[i].append(rec['record_id']); lm[i].add(mod_key); ln[i].update(nst); lt[i].add(thm); break
+│ +        else:
+│ +            layers.append([rec['record_id']]); lm.append({mod_key}); ln.append(set(nst)); lt.append({thm})
+│ +    return layers
+│ +
+│ +chunk = recs[:32]
+│ +L = layers_for(chunk)
+│ +print('chunk32 -> layers', len(L), 'sizes', [len(x) for x in L][:10])
+│ +Lall = layers_for(recs)
+│ +print('all -> layers', len(Lall), 'max size', max(map(len,Lall)), 'avg', round(statistics.mean(map(len,Lall)),2))
+│ +print('sample prefix head:\n', pfx[0][:400])
+AUDIT — EXP-SGQ4-V1 R4 warm-cache Stage-0 H200 retry (read-only snapshot /tmp/sgq4_r4_ro_snap_cBMdbC)
+
+1) CHECKLIST
+
+Fix 1 — RO .olean prefix cache + batched leanchecker --fresh: PASS (sound), with one unexercised scale assumption
+  - Scope gate is conservative and fail-closed: only clean top-level prefixes, balanced namespace/end, Init-only import; every ineligible case falls back to inline compile  [sgq4_lean_verifier.py:561-623, 571-579, 587-590, 726-729]
+  - Every prefix is static-audited before lean is invoked; cache build runs in per-prefix mkdtemp with HOME/TMPDIR=tmp + prlimit and atomic staging+replace  [sgq4_lean_verifier.py:720-725, 741-779]
+  - Sealed read-only: .olean 0o444, cache_dir 0o555, non-.olean leftovers unlinked; cleanup re-chmods 0o700/0o600 then rmtree  [sgq4_lean_verifier.py:854-862, 895-910]
+  - lookup() returns None unless sealed, open, and axiom_mode matches; missing .olean on disk ⇒ miss  [sgq4_lean_verifier.py:879-890]
+  - Cached path imports the sealed module and replays only namespace/open scope footer, then compiles the candidate theorem in its own isolated tmp dir  [sgq4_lean_verifier.py:1039-1058, 1074-1104]
+  - No skipped fresh check: use_leanchecker_fresh=False ⇒ verified=False/ERR_LEANCHECKER_SKIPPED; verified=True only after own-dir leanchecker --fresh RC=0 with empty stderr  [sgq4_lean_verifier.py:1181-1190, 1332-1371, 1374-1398]
+  - Batch: exact dedup, one candidate per (module_id, namespace-token, theorem) per umbrella, umbrella compile+--fresh, and fail-closed per-candidate isolation of the whole layer on any umbrella failure  [sgq4_lean_verifier.py:1458-1475, 1581-1604, 1706-1784]
+  - RCE: #<cmd>, open System/IO/System, unsafe/extern/implemented_by/opaque/partial/meta, axiom, sorry/admit/sorryAx, native_decide/bv_decide/ofReduceBool/trustCompiler, set_option, macro/elab/syntax/notation/attribute, local/scoped instance, Classical (pure_init), @[ and secondary decls in proof body are all unanchored-banned across cleaned/«»/NFKC variants  [sgq4_lean_verifier.py:95-155, 300-337, 340-362]
+  - No temp/subprocess leak: each stage rmtree in finally; start_new_session + killpg on timeout; stage_dir chmod 0o700 and rmtree in finally  [sgq4_lean_verifier.py:468-515, 1261-1263, 1399-1400, 1662-1663, 1838-1848]
+
+Fix 2 — per-chunk /checkpoints commit, resume, non-destructive NVML: PASS on mechanics, FAIL on operational usability (see P1-1)
+  - Atomic self-hashed checkpoint + volume commit callback  [modal_sgq4_stage01.py:1532-1548]
+  - Fail-closed load: schema, payload_sha256 recompute, dataset/config-fingerprint binding; strict_tamper raises  [modal_sgq4_stage01.py:1551-1579]
+  - Resumed rows re-validated: record order, k attempts, solved_count recomputed, pass1/passk recomputed  [modal_sgq4_stage01.py:1582-1635]
+  - Commits after every 32-problem test chunk, train chunk, and every repair turn; final "complete"/"deadline_truncated" flush  [modal_sgq4_stage01.py:2406-2434, 2438-2482, 2487-2531, 2563-2575]
+  - NVML: snapshot is read-only (no stop, no nvmlShutdown), stop_and_summarize idempotent (single shutdown, join once)  [modal_sgq4_stage01.py:1245-1256, 1258-1278]
+  - Teardown ordering correct: stop_and_summarize → write telemetry → receipt → volume commit, in both vllm and transformers Stage-0 paths  [modal_sgq4_stage01.py:3461-3468, 3589-3595]
+
+Fix 3 — deadline/timeouts/caps: PASS on enforcement
+  - Constants: 12s lean, 90s leanchecker, 12 workers, 32-problem chunks, $1.50/900s warm-retry caps  [modal_sgq4_stage01.py:87-94]
+  - Adaptive margin: min(240, max(90, 0.15·timeout)) = 135s at 900s ⇒ internal deadline 765s  [modal_sgq4_stage01.py:3332-3337]
+  - Intra-batch deadline: pre-compile, in-flight cancel, pre-fresh, and umbrella fallback all fail closed with ERR_BATCH_DEADLINE_EXCEEDED/verified=False  [sgq4_lean_verifier.py:1487-1491, 1538-1558, 1639-1643, 1715-1718, 1775-1784]
+  - Guard: realloc ∈ [0,1.50], stage0 only, budget ≤1.50, timeout ∈[60,900], effective stage cap 4.00+1.50, $107 global check, worst-case 900s·$5.00/h=$1.25 ≤ $1.50  [modal_sgq4_stage01.py:433-496]
+  - Stage-1 conservation: s0 overrun above $4.00 is subtracted from Stage-1's effective cap  [modal_sgq4_stage01.py:465-469]
+
+Preserved R2/R3B invariants: PASS
+  - Profile ahraz-arifuddin on every CLI path incl. RC=2; mlabs + MODAL_PROFILE env poisoning rejected; active `modal profile current` checked  [modal_sgq4_stage01.py:198-250, 4590]
+  - 0 active deployments preflight, post-teardown count recorded  [modal_sgq4_stage01.py:278-313, 3915-3917, 3951-3956]
+  - H4 receipt: 64-hex SHA binding, study_id, verdict, p0=0 AND p1=0, ≥2 non-Claude reviewers, prereg JSON SHA and dataset payload SHA binding  [modal_sgq4_stage01.py:515-566]
+  - Image/volume wiring: vllm/vllm-openai:qwen4 + ENTRYPOINT clear + lean 4.36.0 + leanchecker/prlimit verify; volumes /hf_cache=sgq4-v1-hf-cache, /checkpoints=sgq4-v1-checkpoints; function timeout=timeout_seconds  [modal_sgq4_stage01.py:3795-3819, 3854-3862]
+  - Remote rejects non-H200 (<130 GiB) and non-CUDA  [modal_sgq4_stage01.py:3304-3307]
+  - Integrity: sha256sum -c SHA256SUMS = 17/17 OK; prereg_sgq4_v1.json, sgq4_common.py, sgq4_dataset.py, all data/* match the frozen manifest  [SHA256SUMS:1-17]
+  - R5_29 (cache/RO/RCE/batching/dedup/private fallback) and R5_30 (chunk commit, resume, intra-batch deadline, NVML idempotence, retry caps, ladder conservation) present and passing; report 30/30  [test_sgq4_stage0.py:1296-1439, 1443-1694; artifacts/stage0_test_report.json:314-348]
+
+2) FINDINGS
+
+P0 — 0. No RCE, no fake-pass path found: static audit precedes lean on both prefix and body, cache is sealed/immutable, and every accepted proof is re-checked by leanchecker --fresh in its own sandbox. Budget/profile/H4 gates fail closed.
+
+P1-1 — The resume path cannot be funded by this command; the retry is a single shot with $0.004 of headroom.
+  Guard computes effective Stage-0 cap = 4.00 + 1.50 = 5.50  [modal_sgq4_stage01.py:464] and requires prior_stage0 + 1.50 ≤ 5.50  [modal_sgq4_stage01.py:476-480]. The ledger already holds $3.996 stage-0  [artifacts/modal_spend_ledger.json:2-5], so total remaining Stage-0 authorization is $1.504. Any executed retry that spends ≥ $0.004 leaves the ledger at > $4.00 and every subsequent invocation — including a checkpoint resume — is rejected with ERR_STAGE_CUMULATIVE_CAP_EXCEEDED (the same effective cap is recomputed, never cumulative, and realloc is capped at 1.50, so Stage-0 can never exceed $5.50 lifetime). A 765s/900s truncation therefore permanently blocks Stage-0 and the Stage-1 gate, exactly the R3B failure mode Fix 2 claims to close. The R5_30 test only exercises the rejection side of this arithmetic  [test_sgq4_stage0.py:1656-1671].
+
+P1-2 — 900s completion is not established, and there is no measured warm-path benchmark.
+  Work to be verified in one 765s window: 200 test × 8 = 1,600, 64 train × 8 = 512, plus ~600 repair-turn verifications ≈ 2,700 candidates  [modal_sgq4_stage01.py:3427-3451, 1923-1942, 1705-1739]. Batching is bounded by distinct modules per 32-record chunk (5 in test, 4 in train), not by the 12 workers, and same-module candidates can never share a layer  [sgq4_lean_verifier.py:1581-1604]; the only timing evidence in the snapshot is R3B's 2,635.55s billed failure  [artifacts/modal_spend_ledger.json:18-24]. The test report shows 3 live leanchecker proofs and no end-to-end timing  [artifacts/stage0_test_report.json:28-62]. Prefix caching should remove most prefix recompilation (prefixes are 13–47 KB, 264 unique, chain-compiled), but the residual replay cost (~264 cumulative prefix chains under leanchecker --fresh, 90s each) is unmeasured against a 765s deadline. Combined with P1-1 this is an unhedged $1.13–$1.25 bet.
+
+P2-1 — Checkpoint integrity is self-referential. payload_sha256 is computed over the same document and trusted on load  [modal_sgq4_stage01.py:1539-1543, 1567-1573], and resumed verdict flags (verified/leanchecker_fresh_ok) are accepted as-is when solved_count is consistent  [modal_sgq4_stage01.py:1607-1624]. Anyone able to write /checkpoints can mint a "verified" row. Mitigated only by the private volume; no external binding to the run's H4 clearance.
+
+P2-2 — Checkpoint fingerprint does not bind the verifier/toolchain revision. It covers dataset payload SHA, model_id, precision, jets/k/turns, costate flag, and record-id slices only  [modal_sgq4_stage01.py:1517-1528]. A checkpoint produced by a different verifier build with the same config would be accepted; no verifier SHA or lean binary hash is recorded.
+
+P2-3 — Resume rebuilds the whole prefix cache before reading progress. load happens at 2344-2353 but build_from_records for all test+train records runs at 2391-2397, inside the same deadline, so every resume pays the full ~264-prefix build again. The cache is not part of the checkpoint and cannot be reused across runs despite the "warm cache" framing.
+
+P2-4 — Intermediate NVML snapshots can never be telemetry-complete. snapshot() passes thread_stopped=self._stopped, which is False until stop  [modal_sgq4_stage01.py:1245-1256], and phys_ok requires thread_stopped  [modal_sgq4_stage01.py:1211-1219]. Any timeout-killed run persists only telemetry_complete=false blobs. Correct behavior, but it must not be consumed later as final Stage-0 telemetry.
+
+P3-1 — Ladder conservation is enforced only against Stage-1. The reallocation raises Stage-0's cap to 5.50 while Stage-2/3 caps stay 65/20, so the coded caps sum to 108.5 > 107; later stages will fail closed on the global check instead of pre-allocating. Conservative, not a breach  [modal_sgq4_stage01.py:465-469 vs :333-346, :481-485].
+
+P3-2 — Bounded deadline overshoot in umbrella checking: rem_comp = max(3.0, deadline-now) and the later fresh budget max(5.0, deadline-now) can run a few seconds past deadline_monotonic  [sgq4_lean_verifier.py:1740, 1755]. Bounded and fail-closed.
+
+P3-3 — A deadline-truncated run returns a normal result, so the CLI exits 0 and the spend receipt is written with status "OK"  [modal_sgq4_stage01.py:2561, 3963-3964], even though no valid Stage-0 receipt exists. Stage-1 is still gated on the receipt (3895-3903), so no false pass, but the status is misleading for spend accounting.
+
+3) VERDICT
+VERDICT: HOLD (P0: 0 | P1: 2 | P2: 4 | P3: 3)
+
+⚠️ File-mutation verifier: 1 file edit(s) FAILED this turn despite any wording above that may suggest otherwise. Run `git status` or `read_file` to confirm what actually landed.
+  • `/tmp/sgq4_r4_ro_snap_cBMdbC/analyze_data.py` — [write_file] Failed to write file: Permission denied: `/tmp/sgq4_r4_ro_snap_cBMdbC/.hermes-tmp.5e83383a47ba`
+
+session_id: local-225cf19f4309661689f5d0dfa90db996f46f5cf84203b34833c2c1deb2176432

@@ -1,0 +1,34 @@
+VIBE_SNAP=[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/audit103r2-vibe-G7rg5n
+Reading API keys from the system keyring (set them as environment variables to skip this)
+# AUDIT-103R2 (track-s6-siliquant) — Zone-B Clean-Room Verification
+
+**Verdict: PASS** — all 4 steps executed, zero defects found. No files in the snapshot were modified (read-only mount; all outputs redirected to `/tmp`).
+
+## 1. R5 test suite — `python3 -I -O -B -W error test_siliquant_bridge_r5.py`
+- **Exit code: 0**
+- `Ran 6 tests in 18.425s — OK`; stdout: `ALL_AUDIT103_SILIQUANT_BRIDGE_TESTS_PASSED`
+
+## 2. 3-mode isolated `-I` parity — `siliquant_bridge_audit.py --standalone --json`
+| Mode | Exit | SHA-256 of stdout |
+|---|---|---|
+| `-I -B` | 0 | `81fdc286b5bfbe239c5bbb30e74e8c4c172ed18cff186ac71ae12e1e258030d3` |
+| `-I -O -B` | 0 | `81fdc286b5bfbe239c5bbb30e74e8c4c172ed18cff186ac71ae12e1e258030d3` |
+| `-I -B -W error` | 0 | `81fdc286b5bfbe239c5bbb30e74e8c4c172ed18cff186ac71ae12e1e258030d3` |
+
+**Bit-identical across all 3 modes** (stderr empty in all modes); JSON reports `all_five_axes_passed:true`, `all_gates_passed:true`.
+
+## 3. `aletheia audit-check --strict-ancestors --safety-scan --scripts …`
+- **Exit code: 0**, `status=PASS`
+- `files_scanned:5, py_files_scanned:3, json_files_scanned:1`; `crlf/pycache/leak/syntax_error/bare_assert/unseeded_rng/json_error = 0`; `r4_scripts_checked:2, r4_scripts_passed:2`; `ancestor_permission_findings_count:0`; `safety_findings_count:0`
+
+## 4. Adversarial probe — one inline `python3 -I -B` script
+- **46 probes total, 46 behaved as expected, 0 defects, probe script exit 0.** Highlights:
+  - `_design_out_has_smollm2_fix`: duplicate row, `'10.06090'` lookalike, `'0.0609, -'`, 10/12 columns, non-decimal col1/cell, missing label → all `False`; valid baseline → `True`
+  - `bipartite_effective_resistance_exact`: `[[1,0],[0,0]]` same-comp → exactly `1`, cross-comp → `SINGULAR_MATRIX`; `[[1,0],[0,2]]` cross-comp (0,1) → `SINGULAR_MATRIX`, same-comp (1,1) → `1/2`, (0,0) → `1`; `[[2,3],[5,7]]` → exact `59/247`; bool index → `INVALID_INT`
+  - `audit_tpu_v5e_roofline_exact`: `'Q4_K_M '` / `' FP16'` → `INVALID_FORMATS`; bool bpw → `INVALID_FRACTION`; float bpw/params → `FLOAT_FORBIDDEN`; bool hbm → `INVALID_INT`
+  - `_solve_linear_exact`: `[[2,0],[0,2]],[1,1]` → exactly `[Fraction(1,2), Fraction(1,2)]`; bool → `INVALID_FRACTION`; float → `FLOAT_FORBIDDEN`; singular → `SINGULAR_MATRIX`
+  - `certify_siliquant_bridge_audit_exact`: `passed=1` and `vectors_tested=Fraction(48,1)` tampering → `PILLAR_CONTRADICTION` (type-strict `_strict_equal`); live-mode+standalone-fixture and standalone-mode+live-diag both → `PROVENANCE_MISMATCH`; mode/flag contradiction → `MODE_MISMATCH`; axis `1` → `INVALID_BOOL`; clean baseline → `all_gates_passed=True`
+  - `audit_siliquant_repo_diagnostics_exact`: leading/trailing-space, uppercase, degenerate `aaaa…` SHAs → `INVALID_COMMIT`; duplicate SHAs → `DUPLICATE_COMMIT`; `1`/`1.0` flags → `INVALID_BOOL`/`FLOAT_FORBIDDEN`
+  - Report honesty: `SILIQUANT_BRIDGE_REPORT.md:42` states the **`int64` lane requirement** ("requires `int64` lanes (`int32` lanes would overflow)", 52-bit peak, `>> 60`); line 78 states the **matched-ℓ₁ al-Biruni scope** with an explicit scope note for unequal-ℓ₁ vectors — both present and honest.
+
+**Binary verdict: PASS** (exit codes 0/0/0/0; standalone JSON SHA-256 `81fdc286…8030d3` identical in all 3 isolated modes; 46/46 probes fail-closed; 0 defects).

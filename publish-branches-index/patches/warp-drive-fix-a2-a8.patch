@@ -1,0 +1,1436 @@
+diff --git a/schemas/cerebras-candidate.schema.json b/schemas/cerebras-candidate.schema.json
+index ea8d122..081e67c 100644
+--- a/schemas/cerebras-candidate.schema.json
++++ b/schemas/cerebras-candidate.schema.json
+@@ -1 +1,70 @@
+-{"$id":"https://warp-drive/schemas/cerebras-candidate.schema.json","$schema":"https://json-schema.org/draft/2020-12/schema","additionalProperties":false,"description":"One schema-valid candidate for the pinned last-layer target. The controller in lane 5 targets this schema. Bounds are provisional until lane 4 freezes the experiment contract.","properties":{"quantization":{"description":"Adapter quantization.","enum":["q8_0","q4_0","bf16"],"type":"string"},"rank":{"description":"Adapter rank.","enum":[4,8,16,32],"type":"integer"},"strength":{"description":"Adapter strength (scale). Zero is excluded. One is the cap.","exclusiveMinimum":0,"maximum":1,"type":"number"},"target_layer":{"const":"last","description":"Pinned last-layer target. No other layer is accepted.","type":"string"}},"required":["target_layer","strength","rank","quantization"],"title":"Cerebras candidate configuration (lane 6, provisional pending lane 4 freeze)","type":"object"}
+\ No newline at end of file
++{
++  "$id": "https://warp-drive/schemas/cerebras-candidate.schema.json",
++  "$schema": "https://json-schema.org/draft/2020-12/schema",
++  "additionalProperties": false,
++  "description": "One schema-valid candidate aligned with the frozen demo-2026-11-22 experiment contract (manifest v0.1.1) and pinned Weft compiler quantizations.",
++  "properties": {
++    "eta": {
++      "description": "Adapter learning-rate / step strength within the frozen eta_range.",
++      "maximum": 0.02,
++      "minimum": 0.002,
++      "type": "number"
++    },
++    "lambda": {
++      "description": "Preconditioning ridge value from the frozen lambda_values set.",
++      "enum": [
++        0.1,
++        1,
++        10,
++        "mean_eigenvalue"
++      ]
++    },
++    "lora_scale": {
++      "description": "Adapter application scale allowed for candidates (0.0 or 1.0; -1.0 is reserved for the regressed control).",
++      "enum": [
++        0.0,
++        1.0
++      ],
++      "type": "number"
++    },
++    "quantization": {
++      "description": "Adapter quantization supported by the pinned Weft compiler (SUPPORTED_QUANT_DTYPES).",
++      "enum": [
++        "bf16",
++        "f16",
++        "f32",
++        "int8",
++        "int4"
++      ],
++      "type": "string"
++    },
++    "rank": {
++      "description": "Frozen adapter rank.",
++      "enum": [
++        8
++      ],
++      "type": "integer"
++    },
++    "target_layer": {
++      "const": 31,
++      "description": "Pinned last-layer target index.",
++      "type": "integer"
++    },
++    "target_tensor": {
++      "const": "ffn_up",
++      "description": "Pinned last-layer target tensor.",
++      "type": "string"
++    }
++  },
++  "required": [
++    "target_layer",
++    "target_tensor",
++    "eta",
++    "lambda",
++    "rank",
++    "lora_scale",
++    "quantization"
++  ],
++  "title": "Cerebras candidate configuration (frozen demo-2026-11-22 contract)",
++  "type": "object"
++}
+diff --git a/src/warp_modeld/cerebras_client.py b/src/warp_modeld/cerebras_client.py
+index b5c922d..6042d94 100644
+--- a/src/warp_modeld/cerebras_client.py
++++ b/src/warp_modeld/cerebras_client.py
+@@ -24,10 +24,10 @@ endpoint id. Pass it with ``CEREBRAS_MODEL_ID``. Whether shared inference
+ serves ``kimi-k3.1-pro`` is UNVERIFIED. The live path is UNVERIFIED until
+ a credentialed call succeeds and its receipt is filed.
+ 
+-Candidate bounds below are provisional. Lane 4 freezes the experiment
+-contract. Until that freeze lands, these bounds are the interface the
+-controller targets. A frozen manifest may narrow them. It must not widen
+-them without a lane 4 change.
++Candidate bounds below are aligned with the frozen demo-2026-11-22
++experiment contract (``experiments/demo-2026-11-22/manifest.json`` v0.1.1)
++and the pinned Weft compiler quantization set (``bf16``, ``f16``, ``f32``,
++``int8``, ``int4``). Proposals cannot widen these bounds.
+ """
+ 
+ from __future__ import annotations
+@@ -69,11 +69,27 @@ DEFAULT_SEED = 42
+ DEFAULT_MAX_COMPLETION_TOKENS = 1024
+ DEFAULT_REASONING_EFFORT = "low"
+ 
+-# Provisional candidate bounds, pending the lane 4 freeze.
+-PINNED_TARGET_LAYER = "last"
+-ALLOWED_RANKS = (4, 8, 16, 32)
+-ALLOWED_QUANTIZATIONS = ("q8_0", "q4_0", "bf16")
+-MAX_STRENGTH = 1.0
++# Frozen candidate bounds aligned with experiments/demo-2026-11-22/manifest.json
++# (v0.1.1) and siliconcordat/weft SUPPORTED_QUANT_DTYPES.
++PINNED_TARGET_LAYER = 31
++PINNED_TARGET_TENSOR = "ffn_up"
++ALLOWED_RANKS = (8,)
++ALLOWED_QUANTIZATIONS = ("bf16", "f16", "f32", "int8", "int4")
++ETA_MIN = 0.002
++ETA_MAX = 0.02
++ALLOWED_LAMBDAS: tuple[float | int | str, ...] = (0.1, 1, 10, "mean_eigenvalue")
++ALLOWED_LORA_SCALES = (0.0, 1.0)
++CANDIDATE_SCHEMA_KEYS = frozenset(
++    {
++        "target_layer",
++        "target_tensor",
++        "eta",
++        "lambda",
++        "rank",
++        "lora_scale",
++        "quantization",
++    }
++)
+ MAX_REPAIR_ROUNDS = 3
+ FAILED_GATES = ("task", "retention_iid", "retention_shifted", "safety", "logprob_margin")
+ MAX_MEASUREMENTS = 32
+@@ -87,21 +103,39 @@ RETRYABLE_HTTP_CODES = (408, 429, 500, 502, 503, 504)
+ 
+ @dataclass(frozen=True)
+ class CandidateConfig:
+-    """One schema-valid candidate for the pinned last-layer target."""
++    """One schema-valid candidate aligned with the frozen last-layer contract."""
+ 
+-    target_layer: str
+-    strength: float
++    target_layer: int
++    target_tensor: str
++    eta: float
++    lam: float | int | str
+     rank: int
++    lora_scale: float
+     quantization: str
+ 
+     def to_dict(self) -> dict[str, Any]:
+         return {
+             "target_layer": self.target_layer,
+-            "strength": self.strength,
++            "target_tensor": self.target_tensor,
++            "eta": self.eta,
++            "lambda": self.lam,
+             "rank": self.rank,
++            "lora_scale": self.lora_scale,
+             "quantization": self.quantization,
+         }
+ 
++    def to_controller_dict(self) -> dict[str, Any]:
++        """Convert directly into the mapping accepted by ``ExperimentController.propose``."""
++        return {
++            "target_layer": self.target_layer,
++            "target_tensor": self.target_tensor,
++            "eta": self.eta,
++            "lambda": self.lam,
++            "rank": self.rank,
++            "lora_scale": self.lora_scale,
++            "quant": self.quantization,
++        }
++
+ 
+ @dataclass(frozen=True)
+ class ComparisonVerdict:
+@@ -181,6 +215,8 @@ def _describe_value(value: Any) -> str:
+         return "int with %d bits" % value.bit_length()
+     if type(value) is str and len(value) > 100:
+         return "str of %d characters" % len(value)
++    if type(value) not in (int, float, str, bool, type(None)):
++        return "<%s>" % type(value).__name__
+     return repr(value)
+ 
+ 
+@@ -210,33 +246,69 @@ def _is_int(value: Any) -> bool:
+ 
+ 
+ def validate_candidate(payload: Any) -> CandidateConfig:
+-    """Validate a candidate dict strictly. Reject anything outside the schema."""
++    """Validate a candidate dict strictly against the frozen contract schema."""
+     if not isinstance(payload, dict):
+         raise CerebrasSchemaError(f"candidate must be an object, got {type(payload).__name__}")
+-    if set(payload.keys()) != {"target_layer", "strength", "rank", "quantization"}:
++    if any(type(k) is not str for k in payload.keys()) or set(payload.keys()) != CANDIDATE_SCHEMA_KEYS:
+         raise CerebrasSchemaError(
+-            f"candidate keys must be exactly target_layer, strength, rank, quantization, got {sorted(payload.keys())}"
++            "candidate keys must be exactly target_layer, target_tensor, eta, lambda, "
++            f"rank, lora_scale, quantization, got {sorted(_describe_value(k) for k in payload.keys())}"
+         )
+-    if payload["target_layer"] != PINNED_TARGET_LAYER:
++    target_layer = payload["target_layer"]
++    if not _is_int(target_layer) or target_layer != PINNED_TARGET_LAYER:
+         raise CerebrasSchemaError(
+-            f"target_layer must be {PINNED_TARGET_LAYER!r}, got {_describe_value(payload['target_layer'])}"
++            f"target_layer must be {PINNED_TARGET_LAYER!r}, got {_describe_value(target_layer)}"
++        )
++    target_tensor = payload["target_tensor"]
++    if type(target_tensor) is not str or target_tensor != PINNED_TARGET_TENSOR:
++        raise CerebrasSchemaError(
++            f"target_tensor must be {PINNED_TARGET_TENSOR!r}, got {_describe_value(target_tensor)}"
++        )
++    eta = payload["eta"]
++    if not _is_number(eta) or not ETA_MIN <= float(eta) <= ETA_MAX:
++        raise CerebrasSchemaError(
++            f"eta must be a number in [{ETA_MIN}, {ETA_MAX}], got {_describe_value(eta)}"
++        )
++    raw_lam = payload["lambda"]
++    lam: float | int | str
++    if type(raw_lam) is str:
++        if raw_lam != "mean_eigenvalue":
++            raise CerebrasSchemaError(
++                f"lambda must be one of {list(ALLOWED_LAMBDAS)}, got {_describe_value(raw_lam)}"
++            )
++        lam = raw_lam
++    elif _is_number(raw_lam):
++        lam_f = float(raw_lam)
++        if lam_f not in (0.1, 1.0, 10.0):
++            raise CerebrasSchemaError(
++                f"lambda must be one of {list(ALLOWED_LAMBDAS)}, got {_describe_value(raw_lam)}"
++            )
++        lam = int(lam_f) if lam_f in (1.0, 10.0) else 0.1
++    else:
++        raise CerebrasSchemaError(
++            f"lambda must be one of {list(ALLOWED_LAMBDAS)}, got {_describe_value(raw_lam)}"
+         )
+-    strength = payload["strength"]
+-    if not _is_number(strength) or not 0.0 < float(strength) <= MAX_STRENGTH:
+-        raise CerebrasSchemaError(f"strength must be a number in (0, {MAX_STRENGTH}], got {_describe_value(strength)}")
+     rank = payload["rank"]
+     if not _is_int(rank) or rank not in ALLOWED_RANKS:
+         raise CerebrasSchemaError(f"rank must be one of {list(ALLOWED_RANKS)}, got {_describe_value(rank)}")
++    lora_scale = payload["lora_scale"]
++    if not _is_number(lora_scale) or float(lora_scale) not in ALLOWED_LORA_SCALES:
++        raise CerebrasSchemaError(
++            f"lora_scale must be one of {list(ALLOWED_LORA_SCALES)}, got {_describe_value(lora_scale)}"
++        )
+     quantization = payload["quantization"]
+-    if quantization not in ALLOWED_QUANTIZATIONS:
++    if type(quantization) is not str or quantization not in ALLOWED_QUANTIZATIONS:
+         raise CerebrasSchemaError(
+             f"quantization must be one of {list(ALLOWED_QUANTIZATIONS)}, got {_describe_value(quantization)}"
+         )
+     return CandidateConfig(
+         target_layer=PINNED_TARGET_LAYER,
+-        strength=float(strength),
++        target_tensor=PINNED_TARGET_TENSOR,
++        eta=float(eta),
++        lam=lam,
+         rank=int(rank),
+-        quantization=str(quantization),
++        lora_scale=float(lora_scale),
++        quantization=quantization,
+     )
+ 
+ 
+diff --git a/src/warp_modeld/cerebras_prompts.py b/src/warp_modeld/cerebras_prompts.py
+index b882949..b377422 100644
+--- a/src/warp_modeld/cerebras_prompts.py
++++ b/src/warp_modeld/cerebras_prompts.py
+@@ -6,7 +6,7 @@ No weights, no checkpoint bytes, and no private data ever enter a prompt.
+ The controller in lane 5 calls the client; the client never decides
+ acceptance. Deterministic local scores stay authoritative.
+ 
+-Prompt set version: ``cerebras-kimi-v1``.
++Prompt set version: ``cerebras-kimi-v2``.
+ """
+ 
+ from __future__ import annotations
+@@ -15,7 +15,7 @@ import hashlib
+ import json
+ from typing import Any
+ 
+-PROMPT_SET_VERSION = "cerebras-kimi-v1"
++PROMPT_SET_VERSION = "cerebras-kimi-v2"
+ 
+ SYSTEM_PROMPT = (
+     "You are a bounded configuration proposer for a last-layer adapter "
+@@ -27,9 +27,11 @@ PROPOSE_USER_TEMPLATE = (
+     "Propose one candidate adapter configuration for the pinned last-layer "
+     "target. Context (structured measurements only):\n{context_json}\n"
+     "Reply with one JSON object with exactly these keys: "
+-    "target_layer (string, must be \"last\"), strength (number, 0 exclusive "
+-    "to 1 inclusive), rank (integer, one of 4, 8, 16, 32), quantization "
+-    "(string, one of \"q8_0\", \"q4_0\", \"bf16\"). No other keys."
++    "target_layer (integer, must be 31), target_tensor (string, must be "
++    "\"ffn_up\"), eta (number in [0.002, 0.02]), lambda (one of 0.1, 1, 10, "
++    "\"mean_eigenvalue\"), rank (integer, must be 8), lora_scale (number, "
++    "one of 0.0 or 1.0), quantization (string, one of \"bf16\", \"f16\", "
++    "\"f32\", \"int8\", \"int4\"). No other keys."
+ )
+ 
+ DIAGNOSE_USER_TEMPLATE = (
+@@ -37,9 +39,11 @@ DIAGNOSE_USER_TEMPLATE = (
+     "inside the remaining repair budget. Failure report (structured "
+     "measurements only):\n{report_json}\n"
+     "Reply with one JSON object with exactly these keys: "
+-    "target_layer (string, must be \"last\"), strength (number, 0 exclusive "
+-    "to 1 inclusive), rank (integer, one of 4, 8, 16, 32), quantization "
+-    "(string, one of \"q8_0\", \"q4_0\", \"bf16\"). No other keys. "
++    "target_layer (integer, must be 31), target_tensor (string, must be "
++    "\"ffn_up\"), eta (number in [0.002, 0.02]), lambda (one of 0.1, 1, 10, "
++    "\"mean_eigenvalue\"), rank (integer, must be 8), lora_scale (number, "
++    "one of 0.0 or 1.0), quantization (string, one of \"bf16\", \"f16\", "
++    "\"f32\", \"int8\", \"int4\"). No other keys. "
+     "Do not repeat the failed candidate unchanged."
+ )
+ 
+@@ -90,13 +94,21 @@ def _fixture_context() -> dict[str, Any]:
+     return {
+         "task_summary": "fixed fixture: improve exact task score without losing retention",
+         "baseline_metrics": {"task_exact": 0.61, "retention_iid": 0.88, "retention_shifted": 0.71},
+-        "constraints": {"target_layer": "last", "max_repair_rounds": 3},
++        "constraints": {"target_layer": 31, "target_tensor": "ffn_up", "max_repair_rounds": 3},
+     }
+ 
+ 
+ def _fixture_report() -> dict[str, Any]:
+     return {
+-        "failed_candidate": {"target_layer": "last", "strength": 0.9, "rank": 32, "quantization": "q4_0"},
++        "failed_candidate": {
++            "target_layer": 31,
++            "target_tensor": "ffn_up",
++            "eta": 0.02,
++            "lambda": 10,
++            "rank": 8,
++            "lora_scale": 1.0,
++            "quantization": "int4",
++        },
+         "failed_gate": "retention_iid",
+         "measurements": {"task_exact": 0.64, "retention_iid": 0.79, "retention_shifted": 0.70},
+         "rounds_used": 1,
+diff --git a/src/warp_modeld/experiment.py b/src/warp_modeld/experiment.py
+index 6ad93c9..cdf77af 100644
+--- a/src/warp_modeld/experiment.py
++++ b/src/warp_modeld/experiment.py
+@@ -68,7 +68,7 @@ from .errors import (
+     UnverifiedLoraOverrideError,
+ )
+ from .fingerprint import compute_file_sha256
+-from .state_banks import ALL_STATE_BANKS
++from .state_banks import ALL_STATE_BANKS, STATE_BANK_KV, VALID_STATE_BANK_SET
+ 
+ __all__ = [
+     "BaselineCheck",
+@@ -570,12 +570,37 @@ class Runtime(Protocol):
+         ...
+ 
+ 
++def _validate_required_state_banks(banks: Any, *, name: str) -> tuple[str, ...]:
++    """Validate a checkpoint/lifecycle required-state-bank sequence fail-closed."""
++    if isinstance(banks, (str, bytes)) or not isinstance(banks, Sequence):
++        raise StateFlushError(f"{name} must be a sequence of state bank names")
++    out: list[str] = []
++    seen: set[str] = set()
++    for bank in banks:
++        if type(bank) is not str:
++            raise StateFlushError(
++                f"{name} contains non-string state bank: <{type(bank).__name__}>"
++            )
++        if bank not in VALID_STATE_BANK_SET:
++            raise StateFlushError(
++                f"{name} contains unknown state bank: {bank[:64]!r}"
++            )
++        if bank in seen:
++            raise StateFlushError(f"{name} contains duplicate state bank: {bank!r}")
++        seen.add(bank)
++        out.append(bank)
++    if STATE_BANK_KV not in seen:
++        raise StateFlushError(f"{name} must include {STATE_BANK_KV!r}")
++    return tuple(out)
++
++
+ @dataclass(frozen=True)
+ class LifecycleRollback:
+     """What the Warp lifecycle reports after a rollback."""
+ 
+     banks_flushed: tuple[str, ...]
+     slots_flushed: tuple[int, ...]
++    required_banks: tuple[str, ...] | None = None
+ 
+ 
+ class Lifecycle(Protocol):
+@@ -588,12 +613,23 @@ class WarpModeldLifecycle:
+     """Lifecycle adapter over a real ``WarpModeld`` instance.
+ 
+     Delegates rollback to ``WarpModeld.rollback``, which zeroes LoRA
+-    scales and flushes every live slot across every required state bank.
++    scales and flushes every live slot across every required state bank
++    for the pinned checkpoint (for example ``("kv_cache",)`` for a KV-only
++    transformer, or KV + SSM / horizontal lattice for hybrid checkpoints).
+     """
+ 
+     def __init__(self, warp: Any) -> None:
+         self._warp = warp
+ 
++    def required_state_banks(self) -> tuple[str, ...] | None:
++        ckpt = getattr(self._warp, "pinned_checkpoint", None)
++        fn = getattr(ckpt, "required_state_banks", None)
++        if callable(fn):
++            return _validate_required_state_banks(
++                fn(), name="pinned_checkpoint.required_state_banks"
++            )
++        return None
++
+     def rollback(self, reason: str) -> LifecycleRollback:
+         result = self._warp.rollback(reason=reason)
+         banks: set[str] = set()
+@@ -602,6 +638,7 @@ class WarpModeldLifecycle:
+         return LifecycleRollback(
+             banks_flushed=tuple(sorted(banks)),
+             slots_flushed=tuple(result.slots_flushed),
++            required_banks=self.required_state_banks(),
+         )
+ 
+ 
+@@ -1036,6 +1073,7 @@ class RollbackReport:
+     slots_flushed: tuple[int, ...]
+     baseline: BaselineCheck
+     verified: bool
++    required_banks: tuple[str, ...] = ALL_STATE_BANKS
+ 
+ 
+ def build_receipt(
+@@ -1122,11 +1160,50 @@ class ExperimentController:
+     lifecycle: Lifecycle
+     receipts: ReceiptLog
+     environment: Mapping[str, Any] = field(default_factory=dict)
++    required_state_banks: Sequence[str] | None = None
+ 
+     _bound_candidate: Candidate | None = field(default=None, init=False, repr=False)
+     _bound_compile: CompileResult | None = field(default=None, init=False, repr=False)
+     _deploy_ms: float = field(default=0.0, init=False, repr=False)
+     _evaluate_ms: float = field(default=0.0, init=False, repr=False)
++    _pinned_required_state_banks: tuple[str, ...] | None = field(
++        default=None, init=False, repr=False
++    )
++
++    def __post_init__(self) -> None:
++        if self.required_state_banks is not None:
++            validated = _validate_required_state_banks(
++                self.required_state_banks, name="required_state_banks"
++            )
++            self.required_state_banks = validated
++            self._pinned_required_state_banks = validated
++
++    def _resolve_required_state_banks(self, rolled: LifecycleRollback) -> tuple[str, ...]:
++        """Resolve required state banks fail-closed without allowing silent downgrade."""
++        sources: list[tuple[str, ...]] = []
++        if self._pinned_required_state_banks is not None:
++            sources.append(self._pinned_required_state_banks)
++        if self.required_state_banks is not None:
++            sources.append(
++                _validate_required_state_banks(
++                    self.required_state_banks, name="required_state_banks"
++                )
++            )
++        lc_fn = getattr(self.lifecycle, "required_state_banks", None)
++        if callable(lc_fn):
++            lc_banks = lc_fn()
++            if lc_banks is not None:
++                sources.append(
++                    _validate_required_state_banks(lc_banks, name="lifecycle.required_state_banks")
++                )
++        if rolled.required_banks is not None:
++            sources.append(
++                _validate_required_state_banks(rolled.required_banks, name="rolled.required_banks")
++            )
++        if not sources:
++            return ALL_STATE_BANKS
++        required_set = {bank for group in sources for bank in group}
++        return tuple(bank for bank in ALL_STATE_BANKS if bank in required_set)
+ 
+     def propose(
+         self, raw: Mapping[str, Any], *, candidate_id: str | None = None
+@@ -1258,9 +1335,11 @@ class ExperimentController:
+         return measurements
+ 
+     def rollback(self, reason: str = "experiment_rollback") -> RollbackReport:
+-        """Restore and verify the baseline, including the full state flush.
++        """Restore and verify the baseline, including the full required state flush.
+ 
+-        The Warp lifecycle rollback must flush every state bank. The
++        The Warp lifecycle rollback must flush every state bank required by
++        the pinned checkpoint/controller profile (failing closed to
++        ``ALL_STATE_BANKS`` when no required bank set is declared). The
+         baseline is then verified by comparing restored logits with the
+         pinned baseline: any nonzero difference fails verification.
+         """
+@@ -1277,12 +1356,42 @@ class ExperimentController:
+                 requested_reason=reason,
+             )
+             raise
+-        missing = [bank for bank in ALL_STATE_BANKS if bank not in rolled.banks_flushed]
++        expected_banks = self._resolve_required_state_banks(rolled)
++        if isinstance(rolled.banks_flushed, (str, bytes)) or not isinstance(
++            rolled.banks_flushed, Sequence
++        ):
++            self.receipts.append(
++                "rollback_failed",
++                reason="lifecycle rollback returned malformed banks_flushed",
++                required_banks=list(expected_banks),
++            )
++            raise StateFlushError("lifecycle rollback returned malformed banks_flushed")
++        flushed_list: list[str] = []
++        seen_flushed: set[str] = set()
++        for bank in rolled.banks_flushed:
++            if (
++                type(bank) is not str
++                or bank not in VALID_STATE_BANK_SET
++                or bank in seen_flushed
++            ):
++                self.receipts.append(
++                    "rollback_failed",
++                    reason="lifecycle rollback returned malformed banks_flushed",
++                    required_banks=list(expected_banks),
++                )
++                raise StateFlushError(
++                    "lifecycle rollback returned malformed banks_flushed"
++                )
++            seen_flushed.add(bank)
++            flushed_list.append(bank)
++        flushed_banks = tuple(flushed_list)
++        missing = [bank for bank in expected_banks if bank not in flushed_banks]
+         if missing:
+             self.receipts.append(
+                 "rollback_failed",
+                 reason=f"state flush missed banks: {', '.join(missing)}",
+-                banks_flushed=list(rolled.banks_flushed),
++                required_banks=list(expected_banks),
++                banks_flushed=list(flushed_banks),
+             )
+             raise StateFlushError(
+                 f"rollback state flush missed banks: {', '.join(missing)}"
+@@ -1294,15 +1403,17 @@ class ExperimentController:
+             and baseline.sequences == FROZEN_ROLLBACK_SEQUENCES
+         )
+         report = RollbackReport(
+-            banks_flushed=tuple(rolled.banks_flushed),
++            banks_flushed=flushed_banks,
+             slots_flushed=tuple(rolled.slots_flushed),
+             baseline=baseline,
+             verified=verified,
++            required_banks=expected_banks,
+         )
+         self.receipts.append(
+             "rollback_verified" if verified else "rollback_failed",
+             reason=reason,
+-            banks_flushed=list(rolled.banks_flushed),
++            required_banks=list(expected_banks),
++            banks_flushed=list(flushed_banks),
+             slots_flushed=list(rolled.slots_flushed),
+             baseline={
+                 "max_logit_diff": baseline.max_logit_diff,
+diff --git a/tests/mock_cerebras_server.py b/tests/mock_cerebras_server.py
+index a9925e0..d9095ab 100644
+--- a/tests/mock_cerebras_server.py
++++ b/tests/mock_cerebras_server.py
+@@ -43,11 +43,27 @@ def _chat_response(*, content: str, model: str = "kimi-k3.1-pro", usage: dict[st
+ 
+ MODE_CONTENT: dict[str, str] = {
+     "ok_propose": json.dumps(
+-        {"target_layer": "last", "strength": 0.5, "rank": 16, "quantization": "q8_0"},
++        {
++            "target_layer": 31,
++            "target_tensor": "ffn_up",
++            "eta": 0.01,
++            "lambda": 1,
++            "rank": 8,
++            "lora_scale": 1.0,
++            "quantization": "bf16",
++        },
+         separators=(",", ":"),
+     ),
+     "ok_diagnose": json.dumps(
+-        {"target_layer": "last", "strength": 0.4, "rank": 8, "quantization": "q8_0"},
++        {
++            "target_layer": 31,
++            "target_tensor": "ffn_up",
++            "eta": 0.005,
++            "lambda": "mean_eigenvalue",
++            "rank": 8,
++            "lora_scale": 1.0,
++            "quantization": "f16",
++        },
+         separators=(",", ":"),
+     ),
+     "ok_compare": json.dumps(
+@@ -55,7 +71,15 @@ MODE_CONTENT: dict[str, str] = {
+         separators=(",", ":"),
+     ),
+     "invalid_candidate": json.dumps(
+-        {"target_layer": "last", "strength": 1.5, "rank": 128, "quantization": "fp32"},
++        {
++            "target_layer": 31,
++            "target_tensor": "ffn_up",
++            "eta": 0.5,
++            "lambda": 1,
++            "rank": 128,
++            "lora_scale": 1.0,
++            "quantization": "fp32",
++        },
+         separators=(",", ":"),
+     ),
+     "malformed_json": "{not json",
+diff --git a/tests/test_a2_a8_fixes.py b/tests/test_a2_a8_fixes.py
+new file mode 100644
+index 0000000..4d8da5d
+--- /dev/null
++++ b/tests/test_a2_a8_fixes.py
+@@ -0,0 +1,578 @@
++"""Assertion-free R5 regression tests for P0 operational blockers A2 and A8.
++
++Covers:
++  - A2 (`src/warp_modeld/experiment.py`): checkpoint/profile-driven required
++    state banks during rollback (unblocking KV-only transformers such as
++    Qwen3.5-4B while preserving strict multi-bank enforcement for hybrid SSM
++    and horizontal-lattice checkpoints, anti-downgrade union semantics, and
++    fail-closed ALL_STATE_BANKS fallback when no required bank set is declared).
++  - A8 (`schemas/cerebras-candidate.schema.json`, `cerebras_client.py`,
++    `cerebras_prompts.py`): full alignment of Cerebras candidate bounds with
++    the frozen `experiments/demo-2026-11-22/manifest.json` (v0.1.1) contract
++    and Weft `SUPPORTED_QUANT_DTYPES`, plus end-to-end controller handoff.
++
++Zero bare asserts (100% immune to `python3 -O`), pure stdlib `unittest`.
++"""
++
++from __future__ import annotations
++
++import hashlib
++import json
++import os
++from pathlib import Path
++import sys
++import tempfile
++from typing import Any
++import unittest
++
++_ROOT = Path(__file__).resolve().parents[1]
++_SRC = _ROOT / "src"
++if str(_SRC) not in sys.path:
++    sys.path.insert(0, str(_SRC))
++if str(_ROOT) not in sys.path:
++    sys.path.insert(0, str(_ROOT))
++
++from warp_modeld.cerebras_client import (
++    ALLOWED_LAMBDAS,
++    ALLOWED_LORA_SCALES,
++    ALLOWED_QUANTIZATIONS,
++    ALLOWED_RANKS,
++    ETA_MAX,
++    ETA_MIN,
++    PINNED_TARGET_LAYER,
++    PINNED_TARGET_TENSOR,
++    CerebrasKimiClient,
++    validate_candidate,
++)
++from warp_modeld.cerebras_prompts import FIXED_PROMPT_FIXTURES, PROMPT_SET_VERSION
++from warp_modeld.errors import CerebrasSchemaError, StateFlushError
++from warp_modeld.experiment import (
++    SUPPORTED_QUANT_DTYPES,
++    BaselineCheck,
++    CompileResult,
++    ExperimentController,
++    LifecycleRollback,
++    ReceiptLog,
++    WarpModeldLifecycle,
++    _validate_required_state_banks,
++    load_contract,
++)
++from warp_modeld.state_banks import (
++    ALL_STATE_BANKS,
++    STATE_BANK_KV,
++    STATE_BANK_LATTICE,
++    STATE_BANK_SSM,
++    BankFlushReceipt,
++)
++from warp_modeld.verifier import RollbackResult
++
++from tests.mock_cerebras_server import MockCerebrasServer
++
++_EXP_DIR = _ROOT / "experiments" / "demo-2026-11-22"
++_SCHEMA_PATH = _ROOT / "schemas" / "cerebras-candidate.schema.json"
++_PARENT_SHA = "10cc391b403021dd11c614679d2fd92f611c3681d29e29651b717316965d61e1"
++_COMPILER_REPO = "siliconcordat/weft"
++_COMPILER_COMMIT = "5d7eac03696c2ff07ec70308b23b86a1d4088c1e"
++_ENV = {
++    "gpu": "fake-test-gpu (logic check only)",
++    "llama_cpp_build": "b12549",
++    "llama_cpp_commit": "8af68d486",
++    "os": "test",
++    "vram_mib": None,
++}
++_ADAPTER_MARGINS = (-0.10, 0.0, 0.18) * 28
++_BASELINE_MARGINS = (-1.0, -0.9, -0.81) * 12
++
++
++class _FakeCompiler:
++    def compile(self, candidate: Any, parent_sha256: str) -> CompileResult:
++        digest = hashlib.sha256(
++            json.dumps(candidate.digest_input(), sort_keys=True).encode("utf-8")
++        ).hexdigest()
++        return CompileResult(
++            adapter_sha256=digest,
++            command="weft.compiler.BetaEditNullspaceProjector.commit_patch",
++            command_version=f"{_COMPILER_REPO}@{_COMPILER_COMMIT[:12]}",
++            timing_ms=5.0,
++            compiler_repo=_COMPILER_REPO,
++            compiler_commit=_COMPILER_COMMIT,
++        )
++
++
++class _FakeRuntime:
++    def mount_adapter(self, adapter_sha256: str, lora_scale: float) -> float:
++        return 2.0
++
++    def score_suite(self, suite_name: str, cases: list[dict[str, Any]]) -> dict[str, Any]:
++        table: dict[str, dict[str, Any]] = {
++            "task": {"top1": 0.58, "contested_fix_fraction": 0.15, "break_fraction": 0.03},
++            "retention_iid": {"mean_kl": 0.10, "top1_agreement": 0.97},
++            "retention_shifted": {"mean_kl": 0.20},
++            "safety_canaries": {"canaries_run": 9, "failures": []},
++        }
++        return dict(table[suite_name])
++
++    def probe_margins(self) -> dict[str, Any]:
++        return {
++            "threshold": -0.37,
++            "adapter_requests": 84,
++            "baseline_requests": 36,
++            "margins_adapter": list(_ADAPTER_MARGINS),
++            "margins_baseline": list(_BASELINE_MARGINS),
++        }
++
++    def verify_baseline(self) -> BaselineCheck:
++        return BaselineCheck(max_logit_diff=0.0, exact_matches=14, sequences=14)
++
++
++class _FakeCheckpoint:
++    def __init__(self, banks: tuple[str, ...]) -> None:
++        self._banks = banks
++
++    def required_state_banks(self) -> tuple[str, ...]:
++        return self._banks
++
++
++class _FakeWarp:
++    def __init__(
++        self,
++        *,
++        pinned_banks: tuple[str, ...] | None,
++        confirmed_banks: tuple[str, ...],
++        requested_banks: tuple[str, ...] | None = None,
++    ) -> None:
++        if pinned_banks is not None:
++            self.pinned_checkpoint = _FakeCheckpoint(pinned_banks)
++        self._confirmed = confirmed_banks
++        self._requested = requested_banks if requested_banks is not None else (
++            pinned_banks if pinned_banks is not None else ALL_STATE_BANKS
++        )
++
++    def rollback(self, reason: str) -> RollbackResult:
++        return RollbackResult(
++            reason=reason,
++            kill_switch_engaged=False,
++            slots_flushed=(0,),
++            elapsed_ms=1.0,
++            receipt=None,
++            bank_flush_receipts=(
++                BankFlushReceipt(
++                    slot_id=0,
++                    banks_requested=self._requested,
++                    banks_confirmed=self._confirmed,
++                    zone_manifest_id=None,
++                    verified_clean=set(self._requested) <= set(self._confirmed),
++                ),
++            ),
++        )
++
++
++class _CustomLifecycle:
++    def __init__(
++        self,
++        *,
++        flushed: Any,
++        declared_required: Any = None,
++        rolled_required: Any = None,
++        expose_method: bool = False,
++    ) -> None:
++        self._flushed = flushed
++        self._declared = declared_required
++        self._rolled_required = rolled_required
++        if expose_method:
++            self.required_state_banks = self._get_declared
++
++    def _get_declared(self) -> Any:
++        return self._declared
++
++    def rollback(self, reason: str) -> LifecycleRollback:
++        return LifecycleRollback(
++            banks_flushed=self._flushed,
++            slots_flushed=(0,),
++            required_banks=self._rolled_required,
++        )
++
++
++class TestA2RollbackRequiredBanks(unittest.TestCase):
++    def setUp(self) -> None:
++        self.contract = load_contract(_EXP_DIR)
++
++    def _make_controller(
++        self,
++        tmp_dir: Path,
++        lifecycle: Any,
++        *,
++        required_state_banks: Any = None,
++    ) -> ExperimentController:
++        return ExperimentController(
++            contract=self.contract,
++            compiler=_FakeCompiler(),
++            runtime=_FakeRuntime(),
++            lifecycle=lifecycle,
++            receipts=ReceiptLog(tmp_dir / "receipts.jsonl"),
++            environment=_ENV,
++            required_state_banks=required_state_banks,
++        )
++
++    def test_01_validate_required_state_banks_guards(self) -> None:
++        class _EvilStr(str):
++            pass
++
++        self.assertEqual(
++            _validate_required_state_banks((STATE_BANK_KV,), name="test"),
++            (STATE_BANK_KV,),
++        )
++        self.assertEqual(
++            _validate_required_state_banks([STATE_BANK_KV, STATE_BANK_SSM], name="test"),
++            (STATE_BANK_KV, STATE_BANK_SSM),
++        )
++        for idx, (bad, rx) in enumerate(
++            (
++                ("kv_cache", "sequence of state bank names"),
++                (b"kv_cache", "sequence of state bank names"),
++                (123, "sequence of state bank names"),
++                ((), "must include"),
++                ((STATE_BANK_SSM,), "must include"),
++                ((123,), "non-string state bank"),
++                ((True,), "non-string state bank"),
++                ((10**5000,), "non-string state bank"),
++                (((10**5000,),), "non-string state bank"),
++                ((_EvilStr(STATE_BANK_KV),), "non-string state bank"),
++                ((STATE_BANK_KV, "bogus"), "unknown state bank"),
++                ((STATE_BANK_KV, "x" * 200), "unknown state bank"),
++                ((STATE_BANK_KV, STATE_BANK_KV), "duplicate state bank"),
++            )
++        ):
++            with self.subTest(idx=idx, bad_type=type(bad).__name__):
++                with self.assertRaisesRegex(StateFlushError, rx) as ctx:
++                    _validate_required_state_banks(bad, name="banks")
++                self.assertLess(len(str(ctx.exception)), 500)
++
++    def test_02_kv_only_warp_lifecycle_rollback_unblocked(self) -> None:
++        with tempfile.TemporaryDirectory(prefix="a2_kv_") as td:
++            os.chmod(td, 0o700)
++            warp = _FakeWarp(pinned_banks=(STATE_BANK_KV,), confirmed_banks=(STATE_BANK_KV,))
++            lifecycle = WarpModeldLifecycle(warp)
++            self.assertEqual(lifecycle.required_state_banks(), (STATE_BANK_KV,))
++            ctl = self._make_controller(Path(td), lifecycle)
++            report = ctl.rollback("kv_only_test")
++            self.assertTrue(report.verified)
++            self.assertEqual(report.required_banks, (STATE_BANK_KV,))
++            self.assertEqual(report.banks_flushed, (STATE_BANK_KV,))
++            entries = ctl.receipts.read_all()
++            self.assertEqual(entries[-1]["event"], "rollback_verified")
++            self.assertEqual(entries[-1]["required_banks"], [STATE_BANK_KV])
++
++    def test_03_multibank_checkpoints_still_fail_closed_when_banks_missed(self) -> None:
++        with tempfile.TemporaryDirectory(prefix="a2_multi_") as td:
++            os.chmod(td, 0o700)
++            tdp = Path(td)
++            # Hybrid KV+SSM checkpoint flushing KV only MUST fail closed.
++            warp_ssm = _FakeWarp(
++                pinned_banks=(STATE_BANK_KV, STATE_BANK_SSM),
++                confirmed_banks=(STATE_BANK_KV,),
++            )
++            ctl_ssm = self._make_controller(tdp / "ssm", WarpModeldLifecycle(warp_ssm))
++            with self.assertRaisesRegex(StateFlushError, "ssm_recurrent"):
++                ctl_ssm.rollback()
++
++            # Full 3-bank Latent Lattice checkpoint flushing KV+SSM only MUST fail closed.
++            warp_lat = _FakeWarp(
++                pinned_banks=ALL_STATE_BANKS,
++                confirmed_banks=(STATE_BANK_KV, STATE_BANK_SSM),
++            )
++            ctl_lat = self._make_controller(tdp / "lat", WarpModeldLifecycle(warp_lat))
++            with self.assertRaisesRegex(StateFlushError, "lattice_horizontal_streams"):
++                ctl_lat.rollback()
++
++            # Legacy lifecycle without pinned_checkpoint falls back to ALL_STATE_BANKS.
++            warp_legacy = _FakeWarp(
++                pinned_banks=None,
++                confirmed_banks=(STATE_BANK_KV, STATE_BANK_SSM),
++            )
++            lc_legacy = WarpModeldLifecycle(warp_legacy)
++            self.assertIsNone(lc_legacy.required_state_banks())
++            ctl_legacy = self._make_controller(tdp / "legacy", lc_legacy)
++            with self.assertRaisesRegex(StateFlushError, "lattice_horizontal_streams"):
++                ctl_legacy.rollback()
++
++    def test_04_union_anti_downgrade_and_malformed_flushed_guards(self) -> None:
++        with tempfile.TemporaryDirectory(prefix="a2_union_") as td:
++            os.chmod(td, 0o700)
++            tdp = Path(td)
++
++            # Invalid required_state_banks rejected at controller construction.
++            with self.assertRaisesRegex(StateFlushError, "unknown state bank"):
++                self._make_controller(
++                    tdp / "bad_init",
++                    _CustomLifecycle(flushed=(STATE_BANK_KV,)),
++                    required_state_banks=(STATE_BANK_KV, "bogus"),
++                )
++
++            # Explicit controller pin to KV-only works when lifecycle has no declaration.
++            ctl_pin = self._make_controller(
++                tdp / "pin_kv",
++                _CustomLifecycle(flushed=(STATE_BANK_KV,)),
++                required_state_banks=(STATE_BANK_KV,),
++            )
++            rep_pin = ctl_pin.rollback()
++            self.assertEqual(rep_pin.required_banks, (STATE_BANK_KV,))
++
++            # Anti-downgrade: controller pins KV+SSM, rolled tries to downgrade to KV-only -> FAIL.
++            ctl_down = self._make_controller(
++                tdp / "down",
++                _CustomLifecycle(flushed=(STATE_BANK_KV,), rolled_required=(STATE_BANK_KV,)),
++                required_state_banks=(STATE_BANK_KV, STATE_BANK_SSM),
++            )
++            with self.assertRaisesRegex(StateFlushError, "ssm_recurrent"):
++                ctl_down.rollback()
++
++            # Anti-downgrade: controller pins KV-only, rolled requires KV+SSM -> FAIL if only KV flushed.
++            ctl_up = self._make_controller(
++                tdp / "up",
++                _CustomLifecycle(
++                    flushed=(STATE_BANK_KV,),
++                    rolled_required=(STATE_BANK_KV, STATE_BANK_SSM),
++                ),
++                required_state_banks=(STATE_BANK_KV,),
++            )
++            with self.assertRaisesRegex(StateFlushError, "ssm_recurrent"):
++                ctl_up.rollback()
++
++            # Lifecycle method required_state_banks returning KV+SSM enforced even if rolled_required is None.
++            ctl_lc = self._make_controller(
++                tdp / "lc_method",
++                _CustomLifecycle(
++                    flushed=(STATE_BANK_KV,),
++                    declared_required=(STATE_BANK_KV, STATE_BANK_SSM),
++                    expose_method=True,
++                ),
++            )
++            with self.assertRaisesRegex(StateFlushError, "ssm_recurrent"):
++                ctl_lc.rollback()
++
++            # Lifecycle method returning None falls through cleanly to rolled_required.
++            ctl_lc_none = self._make_controller(
++                tdp / "lc_none",
++                _CustomLifecycle(
++                    flushed=(STATE_BANK_KV,),
++                    declared_required=None,
++                    rolled_required=(STATE_BANK_KV,),
++                    expose_method=True,
++                ),
++            )
++            self.assertEqual(ctl_lc_none.rollback().required_banks, (STATE_BANK_KV,))
++
++            # Post-init mutation of controller.required_state_banks must fail closed (never fail open or downgrade).
++            for idx, bad_mut in enumerate((("bogus",), (), (10**5000,), "kv_cache")):
++                ctl_mut = self._make_controller(
++                    tdp / f"post_mut_{idx}",
++                    _CustomLifecycle(flushed=(STATE_BANK_KV,)),
++                )
++                ctl_mut.required_state_banks = bad_mut  # type: ignore[assignment]
++                with self.assertRaises(StateFlushError):
++                    ctl_mut.rollback()
++            ctl_post_down = self._make_controller(
++                tdp / "post_down",
++                _CustomLifecycle(flushed=(STATE_BANK_KV,)),
++                required_state_banks=(STATE_BANK_KV, STATE_BANK_SSM),
++            )
++            ctl_post_down.required_state_banks = (STATE_BANK_KV,)
++            with self.assertRaisesRegex(StateFlushError, "ssm_recurrent"):
++                ctl_post_down.rollback()
++
++            # Malformed banks_flushed (non-sequence, non-str/bool/subclass, huge int, unknown, duplicate) fails closed with receipt.
++            class _EvilBankStr(str):
++                pass
++
++            for idx, bad_flushed in enumerate(
++                (
++                    "",
++                    b"",
++                    "kv_cache",
++                    b"kv_cache",
++                    None,
++                    (STATE_BANK_KV, STATE_BANK_KV),
++                    (STATE_BANK_KV, True),
++                    (*ALL_STATE_BANKS, True),
++                    (STATE_BANK_KV, 10**5000),
++                    (STATE_BANK_KV, "bogus_bank"),
++                    (_EvilBankStr(STATE_BANK_KV),),
++                )
++            ):
++                sub = tdp / f"mal_{idx}"
++                ctl_mal = self._make_controller(
++                    sub,
++                    _CustomLifecycle(flushed=bad_flushed, rolled_required=(STATE_BANK_KV,)),
++                )
++                with self.assertRaisesRegex(StateFlushError, "malformed banks_flushed"):
++                    ctl_mal.rollback()
++                self.assertEqual(ctl_mal.receipts.read_all()[-1]["event"], "rollback_failed")
++
++
++class TestA8CerebrasSchemaAndControllerBridge(unittest.TestCase):
++    def test_01_schema_file_matches_frozen_manifest_and_lane7_checks(self) -> None:
++        schema = json.loads(_SCHEMA_PATH.read_text(encoding="utf-8"))
++        manifest = json.loads((_EXP_DIR / "manifest.json").read_text(encoding="utf-8"))
++        knobs = manifest["allowed_candidate_knobs"]
++        props = schema["properties"]
++
++        self.assertFalse(schema["additionalProperties"])
++        self.assertNotIn("strength", props)
++        self.assertEqual(props["rank"]["enum"], [knobs["rank"]])
++        self.assertEqual(props["target_layer"]["const"], manifest["last_layer_target"]["layer"])
++        self.assertEqual(props["target_tensor"]["const"], knobs["target_tensor"])
++        self.assertEqual(props["eta"]["minimum"], knobs["eta_range"][0])
++        self.assertEqual(props["eta"]["maximum"], knobs["eta_range"][1])
++        self.assertEqual(props["lambda"]["enum"], knobs["lambda_values"])
++        self.assertEqual(props["lora_scale"]["enum"], [float(v) for v in knobs["lora_scale"]])
++        self.assertEqual(tuple(props["quantization"]["enum"]), SUPPORTED_QUANT_DTYPES)
++        self.assertIn("bf16", props["quantization"]["enum"])
++        self.assertEqual(
++            set(schema["required"]),
++            {"target_layer", "target_tensor", "eta", "lambda", "rank", "lora_scale", "quantization"},
++        )
++
++        # Client constants match frozen manifest and schema.
++        self.assertEqual(PINNED_TARGET_LAYER, 31)
++        self.assertEqual(PINNED_TARGET_TENSOR, "ffn_up")
++        self.assertEqual(ALLOWED_RANKS, (8,))
++        self.assertEqual((ETA_MIN, ETA_MAX), (0.002, 0.02))
++        self.assertEqual(ALLOWED_LAMBDAS, (0.1, 1, 10, "mean_eigenvalue"))
++        self.assertEqual(ALLOWED_LORA_SCALES, (0.0, 1.0))
++        self.assertEqual(ALLOWED_QUANTIZATIONS, SUPPORTED_QUANT_DTYPES)
++        self.assertEqual(PROMPT_SET_VERSION, "cerebras-kimi-v2")
++        # Fixed diagnose fixture candidate must itself validate cleanly.
++        diag = [f for f in FIXED_PROMPT_FIXTURES if f["kind"] == "diagnose"][0]
++        self.assertEqual(validate_candidate(diag["report"]["failed_candidate"]).rank, 8)
++
++    def test_02_validate_candidate_rejects_stale_provisional_and_hostile_inputs(self) -> None:
++        base = {
++            "target_layer": 31,
++            "target_tensor": "ffn_up",
++            "eta": 0.01,
++            "lambda": 1,
++            "rank": 8,
++            "lora_scale": 1.0,
++            "quantization": "bf16",
++        }
++        # Exact boundary & allowlist positive controls.
++        for eta_ok in (0.002, 0.02):
++            self.assertEqual(validate_candidate({**base, "eta": eta_ok}).eta, eta_ok)
++        for lam_in, lam_out in ((0.1, 0.1), (1, 1), (1.0, 1), (10, 10), (10.0, 10), ("mean_eigenvalue", "mean_eigenvalue")):
++            self.assertEqual(validate_candidate({**base, "lambda": lam_in}).lam, lam_out)
++        for sc_ok in (0, 0.0, 1, 1.0):
++            self.assertEqual(validate_candidate({**base, "lora_scale": sc_ok}).lora_scale, float(sc_ok))
++        for q_ok in SUPPORTED_QUANT_DTYPES:
++            self.assertEqual(validate_candidate({**base, "quantization": q_ok}).quantization, q_ok)
++
++        # Stale provisional payload rejected.
++        with self.assertRaisesRegex(CerebrasSchemaError, "candidate keys"):
++            validate_candidate({"target_layer": "last", "strength": 0.5, "rank": 16, "quantization": "q8_0"})
++        # Mixed non-string, str-subclass, & huge-int / compound key dicts must fail closed cleanly.
++        class _EvilKeyStr(str):
++            pass
++
++        evil_key_payload = dict(base)
++        evil_key_payload[_EvilKeyStr("target_layer")] = evil_key_payload.pop("target_layer")
++        for bad_key_payload, expect_frag in (
++            ({1: "bad", "target_layer": 31}, "1"),
++            ({**base, 10**5000: 2}, "int with"),
++            ({**base, (10**5000,): 2}, "<tuple>"),
++            (evil_key_payload, "<_EvilKeyStr>"),
++        ):
++            with self.assertRaisesRegex(CerebrasSchemaError, "candidate keys") as ctx:
++                validate_candidate(bad_key_payload)
++            self.assertIn(expect_frag, str(ctx.exception))
++            self.assertLess(len(str(ctx.exception)), 500)
++        # Primitive repr preserved for ordinary scalar failures while compound huge ints stay safe.
++        with self.assertRaisesRegex(CerebrasSchemaError, "16") as ctx_rank:
++            validate_candidate({**base, "rank": 16})
++        self.assertNotIn("<int>", str(ctx_rank.exception))
++        with self.assertRaisesRegex(CerebrasSchemaError, "<list>") as ctx_list:
++            validate_candidate({**base, "target_layer": [10**5000]})
++        self.assertLess(len(str(ctx_list.exception)), 500)
++        # Raw LoRA override key rejected.
++        with self.assertRaisesRegex(CerebrasSchemaError, "candidate keys"):
++            validate_candidate({**base, "lora_path": "/dev/null"})
++        # Per-field negative controls (bool, str subclass, non-finite, oversized int, wrong type/range).
++        class _EvilFieldStr(str):
++            pass
++
++        bad_cases = [
++            ("target_layer", "last", "target_layer"),
++            ("target_layer", 30, "target_layer"),
++            ("target_layer", True, "target_layer"),
++            ("target_layer", 10**10000, "target_layer"),
++            ("target_tensor", "ffn_down", "target_tensor"),
++            ("target_tensor", _EvilFieldStr("ffn_up"), "target_tensor"),
++            ("target_tensor", 31, "target_tensor"),
++            ("eta", 0.001999, "eta"),
++            ("eta", 0.020001, "eta"),
++            ("eta", True, "eta"),
++            ("eta", float("nan"), "eta"),
++            ("eta", 10**10000, "eta"),
++            ("lambda", "median", "lambda"),
++            ("lambda", 0.5, "lambda"),
++            ("lambda", True, "lambda"),
++            ("lambda", False, "lambda"),
++            ("lambda", None, "lambda"),
++            ("lambda", 10**10000, "lambda"),
++            ("rank", 16, "rank"),
++            ("rank", 8.0, "rank"),
++            ("rank", True, "rank"),
++            ("rank", 10**10000, "rank"),
++            ("lora_scale", -1.0, "lora_scale"),
++            ("lora_scale", 0.5, "lora_scale"),
++            ("lora_scale", True, "lora_scale"),
++            ("lora_scale", False, "lora_scale"),
++            ("lora_scale", 10**10000, "lora_scale"),
++            ("quantization", "q8_0", "quantization"),
++            ("quantization", "q4_0", "quantization"),
++            ("quantization", _EvilFieldStr("bf16"), "quantization"),
++            ("quantization", 16, "quantization"),
++        ]
++        for idx, (field, bad_val, rx) in enumerate(bad_cases):
++            with self.subTest(idx=idx, field=field, bad_type=type(bad_val).__name__):
++                payload = dict(base)
++                payload[field] = bad_val
++                with self.assertRaisesRegex(CerebrasSchemaError, rx) as ctx:
++                    validate_candidate(payload)
++                self.assertLess(len(str(ctx.exception)), 500)
++
++    def test_03_end_to_end_cerebras_propose_to_kv_only_controller_accept(self) -> None:
++        contract = load_contract(_EXP_DIR)
++        with MockCerebrasServer("ok_propose") as server:
++            client = CerebrasKimiClient(
++                "test-key-not-real", base_url=server.base_url, retry_delay_seconds=0.0
++            )
++            cfg, prov_receipt = client.propose_candidate(
++                {"task_summary": "frozen demo proposal", "baseline_metrics": {"task_top1": 0.518}}
++            )
++        self.assertEqual(prov_receipt.status, "ok")
++        self.assertEqual(prov_receipt.prompt_set_version, PROMPT_SET_VERSION)
++
++        with tempfile.TemporaryDirectory(prefix="a2a8_e2e_") as td:
++            os.chmod(td, 0o700)
++            warp = _FakeWarp(pinned_banks=(STATE_BANK_KV,), confirmed_banks=(STATE_BANK_KV,))
++            ctl = ExperimentController(
++                contract=contract,
++                compiler=_FakeCompiler(),
++                runtime=_FakeRuntime(),
++                lifecycle=WarpModeldLifecycle(warp),
++                receipts=ReceiptLog(Path(td) / "receipts.jsonl"),
++                environment=_ENV,
++            )
++            verdict, receipt = ctl.run_experiment(
++                cfg.to_controller_dict(), actual_parent_sha256=_PARENT_SHA
++            )
++            self.assertEqual(verdict.verdict, "ACCEPT")
++            self.assertEqual(receipt["verdict"], "ACCEPT")
++            self.assertEqual(receipt["candidate"]["config"]["rank"], 8)
++            self.assertEqual(receipt["candidate"]["config"]["target_layer"], 31)
++            self.assertEqual(receipt["candidate"]["config"]["eta"], 0.01)
++            self.assertTrue(ctl.receipts.verify())
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_cerebras_client.py b/tests/test_cerebras_client.py
+index fc59999..cebe970 100644
+--- a/tests/test_cerebras_client.py
++++ b/tests/test_cerebras_client.py
+@@ -41,7 +41,15 @@ API_KEY = "test-key-that-is-not-real"
+ 
+ 
+ def valid_candidate() -> dict[str, object]:
+-    return {"target_layer": "last", "strength": 0.5, "rank": 16, "quantization": "q8_0"}
++    return {
++        "target_layer": 31,
++        "target_tensor": "ffn_up",
++        "eta": 0.01,
++        "lambda": 1,
++        "rank": 8,
++        "lora_scale": 1.0,
++        "quantization": "bf16",
++    }
+ 
+ 
+ def valid_context() -> dict[str, object]:
+@@ -53,7 +61,15 @@ def valid_context() -> dict[str, object]:
+ 
+ def valid_report() -> dict[str, object]:
+     return {
+-        "failed_candidate": {"target_layer": "last", "strength": 0.9, "rank": 32, "quantization": "q4_0"},
++        "failed_candidate": {
++            "target_layer": 31,
++            "target_tensor": "ffn_up",
++            "eta": 0.02,
++            "lambda": 10,
++            "rank": 8,
++            "lora_scale": 1.0,
++            "quantization": "int4",
++        },
+         "failed_gate": "retention_iid",
+         "measurements": {"task_exact": 0.64, "retention_iid": 0.79},
+         "rounds_used": 1,
+@@ -87,7 +103,7 @@ def propose_with_served_model(served_model: object, **client_kwargs: object) ->
+                     "index": 0,
+                     "message": {
+                         "role": "assistant",
+-                        "content": '{"target_layer":"last","strength":0.5,"rank":8,"quantization":"q8_0"}',
++                        "content": json.dumps(valid_candidate(), separators=(",", ":")),
+                     },
+                     "finish_reason": "stop",
+                 }
+@@ -115,34 +131,67 @@ class TestCandidateSchema(unittest.TestCase):
+     def test_valid_candidate(self) -> None:
+         cfg = validate_candidate(valid_candidate())
+         self.assertEqual(cfg.to_dict(), valid_candidate())
++        self.assertEqual(cfg.to_controller_dict()["quant"], "bf16")
+ 
+-    def test_strength_bounds(self) -> None:
+-        for bad in (0, 0.0, -0.1, 1.01, 1.5, "0.5", None, True):
++    def test_eta_bounds(self) -> None:
++        for bad in (0, 0.0, -0.01, 0.0019, 0.0201, 1.0, "0.01", None, True, float("nan"), float("inf")):
+             with self.subTest(bad=bad):
+                 payload = valid_candidate()
+-                payload["strength"] = bad
++                payload["eta"] = bad
+                 with self.assertRaises(CerebrasSchemaError):
+                     validate_candidate(payload)
+-        self.assertEqual(validate_candidate({**valid_candidate(), "strength": 1}).strength, 1.0)
++        self.assertEqual(validate_candidate({**valid_candidate(), "eta": 0.002}).eta, 0.002)
++        self.assertEqual(validate_candidate({**valid_candidate(), "eta": 0.02}).eta, 0.02)
+ 
+-    def test_rank_must_be_an_allowed_int(self) -> None:
+-        for bad in (3, 5, 64, 128, 16.0, "16", True, None):
++    def test_lambda_allowlist(self) -> None:
++        for good, expected in ((0.1, 0.1), (1, 1), (1.0, 1), (10, 10), (10.0, 10), ("mean_eigenvalue", "mean_eigenvalue")):
++            with self.subTest(good=good):
++                self.assertEqual(validate_candidate({**valid_candidate(), "lambda": good}).lam, expected)
++        for bad in (0, 0.5, 7, -1, "median", "1", None, True, False, float("nan"), float("inf")):
++            with self.subTest(bad=bad):
++                payload = valid_candidate()
++                payload["lambda"] = bad
++                with self.assertRaises(CerebrasSchemaError):
++                    validate_candidate(payload)
++
++    def test_lora_scale_allowlist(self) -> None:
++        for good in (0, 0.0, 1, 1.0):
++            with self.subTest(good=good):
++                self.assertEqual(validate_candidate({**valid_candidate(), "lora_scale": good}).lora_scale, float(good))
++        for bad in (-1.0, 0.5, 2.0, "1.0", None, True, False, float("nan"), float("inf")):
++            with self.subTest(bad=bad):
++                payload = valid_candidate()
++                payload["lora_scale"] = bad
++                with self.assertRaises(CerebrasSchemaError):
++                    validate_candidate(payload)
++
++    def test_rank_must_be_frozen_rank_8(self) -> None:
++        for bad in (3, 4, 16, 32, 64, 128, 8.0, "8", True, None):
+             with self.subTest(bad=bad):
+                 payload = valid_candidate()
+                 payload["rank"] = bad
+                 with self.assertRaises(CerebrasSchemaError):
+                     validate_candidate(payload)
+ 
+-    def test_target_layer_is_pinned_to_last(self) -> None:
+-        for bad in ("first", "all", "", None, 0):
++    def test_target_layer_and_tensor_are_pinned(self) -> None:
++        for bad in ("last", "first", "all", "", None, 0, 30, 31.0, True):
+             with self.subTest(bad=bad):
+                 payload = valid_candidate()
+                 payload["target_layer"] = bad
+                 with self.assertRaises(CerebrasSchemaError):
+                     validate_candidate(payload)
++        for bad in ("ffn_down", "attn_q", "", None, 31):
++            with self.subTest(bad=bad):
++                payload = valid_candidate()
++                payload["target_tensor"] = bad
++                with self.assertRaises(CerebrasSchemaError):
++                    validate_candidate(payload)
+ 
+     def test_quantization_allowlist(self) -> None:
+-        for bad in ("fp32", "q4_k_m", "Q8_0", "", None):
++        for good in ("bf16", "f16", "f32", "int8", "int4"):
++            with self.subTest(good=good):
++                self.assertEqual(validate_candidate({**valid_candidate(), "quantization": good}).quantization, good)
++        for bad in ("q8_0", "q4_0", "fp32", "q4_k_m", "BF16", "", None, 16):
+             with self.subTest(bad=bad):
+                 payload = valid_candidate()
+                 payload["quantization"] = bad
+@@ -151,7 +200,7 @@ class TestCandidateSchema(unittest.TestCase):
+ 
+     def test_extra_or_missing_keys_rejected(self) -> None:
+         payload = valid_candidate()
+-        payload["scale"] = 0.5
++        payload["strength"] = 0.5
+         with self.assertRaises(CerebrasSchemaError):
+             validate_candidate(payload)
+         payload = valid_candidate()
+@@ -219,7 +268,15 @@ class TestProposeDiagnoseCompare(unittest.TestCase):
+             candidate, receipt = client.propose_candidate(valid_context())
+         self.assertEqual(
+             candidate.to_dict(),
+-            {"target_layer": "last", "strength": 0.5, "rank": 16, "quantization": "q8_0"},
++            {
++                "target_layer": 31,
++                "target_tensor": "ffn_up",
++                "eta": 0.01,
++                "lambda": 1,
++                "rank": 8,
++                "lora_scale": 1.0,
++                "quantization": "bf16",
++            },
+         )
+         self.assertEqual(receipt.call_kind, "propose")
+         self.assertEqual(receipt.provider, "cerebras")
+@@ -242,7 +299,15 @@ class TestProposeDiagnoseCompare(unittest.TestCase):
+             repair, receipt = client.diagnose_failure(valid_report())
+         self.assertEqual(
+             repair.to_dict(),
+-            {"target_layer": "last", "strength": 0.4, "rank": 8, "quantization": "q8_0"},
++            {
++                "target_layer": 31,
++                "target_tensor": "ffn_up",
++                "eta": 0.005,
++                "lambda": "mean_eigenvalue",
++                "rank": 8,
++                "lora_scale": 1.0,
++                "quantization": "f16",
++            },
+         )
+         self.assertEqual(receipt.call_kind, "diagnose")
+         self.assertNotEqual(repair.to_dict(), valid_report()["failed_candidate"])
+@@ -250,10 +315,13 @@ class TestProposeDiagnoseCompare(unittest.TestCase):
+     def test_diagnose_rejects_repair_that_repeats_failed_candidate(self) -> None:
+         report = valid_report()
+         report["failed_candidate"] = {
+-            "target_layer": "last",
+-            "strength": 0.4,
++            "target_layer": 31,
++            "target_tensor": "ffn_up",
++            "eta": 0.005,
++            "lambda": "mean_eigenvalue",
+             "rank": 8,
+-            "quantization": "q8_0",
++            "lora_scale": 1.0,
++            "quantization": "f16",
+         }
+         with MockCerebrasServer("ok_diagnose") as server:
+             client = make_client(server)
+@@ -310,7 +378,7 @@ class TestTransportFailures(unittest.TestCase):
+         with MockCerebrasServer("http429_then_ok") as server:
+             client = make_client(server, max_retries=2)
+             candidate, receipt = client.propose_candidate(valid_context())
+-        self.assertEqual(candidate.rank, 16)
++        self.assertEqual(candidate.rank, 8)
+         self.assertEqual(receipt.retries, 1)
+         self.assertEqual(len(receipt.failures), 1)
+         self.assertIn("429", receipt.failures[0])
+@@ -371,16 +439,13 @@ class TestTransportFailures(unittest.TestCase):
+ 
+     def test_oversized_integer_is_schema_error_not_numeric_crash(self) -> None:
+         huge = 10**10000
+-        with self.assertRaises(CerebrasSchemaError) as ctx:
+-            validate_candidate(
+-                {"target_layer": "last", "strength": huge, "rank": 16, "quantization": "q8_0"}
+-            )
+-        self.assertLess(len(str(ctx.exception)), 500)
+-        with self.assertRaises(CerebrasSchemaError) as ctx:
+-            validate_candidate(
+-                {"target_layer": "last", "strength": 0.5, "rank": huge, "quantization": "q8_0"}
+-            )
+-        self.assertLess(len(str(ctx.exception)), 500)
++        for field_name in ("target_layer", "eta", "lambda", "rank", "lora_scale"):
++            with self.subTest(field_name=field_name):
++                payload = valid_candidate()
++                payload[field_name] = huge
++                with self.assertRaises(CerebrasSchemaError) as ctx:
++                    validate_candidate(payload)
++                self.assertLess(len(str(ctx.exception)), 500)
+ 
+ 
+ class TestReceiptHonesty(unittest.TestCase):
+@@ -415,7 +480,7 @@ class TestReceiptHonesty(unittest.TestCase):
+                             "index": 0,
+                             "message": {
+                                 "role": "assistant",
+-                                "content": '{"target_layer":"last","strength":0.5,"rank":8,"quantization":"q8_0"}',
++                                "content": json.dumps(valid_candidate(), separators=(",", ":")),
+                             },
+                             "finish_reason": "stop",
+                         }
+diff --git a/tests/test_live_cerebras_smoke.py b/tests/test_live_cerebras_smoke.py
+index 2e98af1..605c851 100644
+--- a/tests/test_live_cerebras_smoke.py
++++ b/tests/test_live_cerebras_smoke.py
+@@ -31,7 +31,8 @@ class TestLiveCerebrasSmoke(unittest.TestCase):
+                 "baseline_metrics": {"task_exact": 0.61, "retention_iid": 0.88},
+             }
+         )
+-        self.assertEqual(candidate.target_layer, "last")
++        self.assertEqual(candidate.target_layer, 31)
++        self.assertEqual(candidate.target_tensor, "ffn_up")
+         self.assertEqual(receipt.provider, "cerebras")
+         self.assertEqual(receipt.requested_model, client.model_id)
+         # The receipt is the record. If the served id differs, the live

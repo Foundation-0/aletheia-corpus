@@ -1,0 +1,31 @@
+import DDlogZSetAndMean
+
+-- Family 1: EXP-Q110a DDlog / DBSP Z-Set Algebra (10 Theorems)
+#print axioms DDlogZSetAndMean.zset_abelian_group_laws_universal
+#print axioms DDlogZSetAndMean.zset_retraction_inverse_exact
+#print axioms DDlogZSetAndMean.zset_equijoin_bilinear_delta_universal
+#print axioms DDlogZSetAndMean.zset_relational_join_sum_bilinear_universal
+#print axioms DDlogZSetAndMean.zset_filter_and_projection_linear_universal
+#print axioms DDlogZSetAndMean.zset_distinct_nonlinearity_and_ddlog_neg_bug
+#print axioms DDlogZSetAndMean.zset_distinct_incremental_delta_retraction_safe
+#print axioms DDlogZSetAndMean.ddlog_i64_overflow_vs_pr1081_unbounded
+#print axioms DDlogZSetAndMean.ddlog_unstratified_negative_cycle_oscillation
+#print axioms DDlogZSetAndMean.ddlog_stratified_dag_exact_convergence
+
+-- Family 2: EXP-Q110b 0hq/mean CoC Kernel, PR#1 & Rational/Welford Invariants (9 Theorems)
+#print axioms DDlogZSetAndMean.mean_partition_sum_splitting_and_assoc_exact
+#print axioms DDlogZSetAndMean.variance_shift_invariant_decomposition_exact
+#print axioms DDlogZSetAndMean.variance_nonneg_and_cancellation_wall_witness
+#print axioms DDlogZSetAndMean.welford_chan_parallel_merge_exact
+#print axioms DDlogZSetAndMean.mean_pr1_truncating_div_vs_carry_conservation
+#print axioms DDlogZSetAndMean.mean_coc_two_sort_no_type_in_type
+#print axioms DDlogZSetAndMean.mean_coc_open_scopes_zero_axiom_isolation
+#print axioms DDlogZSetAndMean.mean_coc_debruijn_shift_zero_and_scope_bound
+#print axioms DDlogZSetAndMean.mean_pr1_checked_int_overflow_soundness
+
+-- Family 3: SOP-16 Historical Corpus & Cross-Track Bridges (5 Theorems)
+#print axioms DDlogZSetAndMean.khwarizmi_al_jabr_muqabala_group_completion_iff
+#print axioms DDlogZSetAndMean.kashi_sexagesimal_positional_carry_exact
+#print axioms DDlogZSetAndMean.kashi_fixed_radix_truncation_remainder_wall
+#print axioms DDlogZSetAndMean.auto_ontology_fk_containment_and_dense_id_trap
+#print axioms DDlogZSetAndMean.zset_filter_join_incremental_commutes

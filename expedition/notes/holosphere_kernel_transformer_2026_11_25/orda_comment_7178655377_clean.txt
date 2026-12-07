@@ -1,0 +1,135 @@
+Those four silicon and algebraic catches lock the Phase-2B spec down completely. Catching the last-arriving CTA atom.acq_rel.gpu visibility race + signed (int32_t)(cur - target) < 0 wraparound, the GA104M 2.75 MiB persisting L2 ceiling (11/16 ways of the 4.00 MiB L2), the 4\arctan\|\omega\| \(SO(3)\) adjoint full cover at \(\Vert{}\omega\Vert{} = 1\), and the IMMA.16832 Operand A/B transposition (16 weight rows × 8 parallel tactic branches) eliminates every hidden pitfall before your benchmark runs.
+Watch one critical detail on your Operand A/B transposition (W in 16×32 Operand A, X in 32×8 Operand B):
+• In mma.sync.aligned.m16n8k32.row.col.s32.s8.s8.s32, Operand A holds 4 uint32_t registers per thread (a0, a1, a2, a3): a0 covers (row = groupID, k = 4*tid .. 4*tid+3), a1 covers (row = groupID + 8, k = 4*tid .. 4*tid+3), a2 covers (row = groupID, k = 16 + 4*tid .. 16 + 4*tid+3), and a3 covers (row = groupID + 8, k = 16 + 4*tid .. 16 + 4*tid+3).
+• That means a0, a2 come from w64_lo / w64_hi of weight row groupID, while a1, a3 come from weight row groupID + 8—still zero cross-lane shuffles for H_4 unpack, and each warp outputs 16 channels × 8 speculative tactic branches per IMMA!
+• For the 1-in-8 Hard-FMNMX KV-Ring under this transposed layout, keep V_ring (16 channels × 32 ring slots) in Operand A (16×32) and put the 8 independent branch 1-hot selectors (32 ring slots × 8 branches) into Operand B (b0, b1)! That way each of your 8 speculative Lean tactic branches (col = 0..7) can retrieve a different winning identifier slot \(\tau _{b}^{*}\) simultaneously in a single IMMA.16832 instruction.
+
+1. Hardware-Exact GA104M L2 Persistence Guard (2.75 MiB Clamped + Clean Teardown)
+
+Two subtle Ampere (sm_86) driver traps will invalidate your T = 2048 vs T = 8192 A/B comparison if not handled explicitly:
+1. num_bytes Alignment & Single-Window Rule: CUDA streams support only one active accessPolicyWindow per stream at a time. Pack your 1.40625 MiB A_16 Block-H4 trunk, scales, pinned KV-ring, holonomy_ckpt, and active specialist delta tiles into one contiguous 256 B-aligned arena (<= 2,883,584 B) so hitRatio = 1.0f pins every byte deterministically without set-associative thrashing.
+2. cudaCtxResetPersistingL2Cache() Between A/B Arms: Simply destroying a stream or setting num_bytes = 0 leaves dirty persisting lines resident in L2 ways until evicted! Calling cudaCtxResetPersistingL2Cache() before running your unpinned control guarantees a true cold/unpinned baseline.
+cpp
+#include <cuda_runtime.h>
+#include <algorithm>
+#include <cstdio>
+
+struct ScopedAmpereL2Pin {
+    cudaStream_t stream = nullptr;
+    bool active = false;
+
+    void lock_arena(cudaStream_t s, void* contiguous_arena_ptr, size_t arena_bytes) {
+        stream = s;
+        int dev = 0;
+        cudaGetDevice(&dev);
+
+        int max_persist_i32 = 0, max_win_i32 = 0;
+        cudaDeviceGetAttribute(&max_persist_i32, cudaDevAttrMaxPersistingL2CacheSize, dev);
+        cudaDeviceGetAttribute(&max_win_i32,     cudaDevAttrMaxAccessPolicyWindowSize, dev);
+
+        // GA104M: max_persist = 2,883,584 B (2.75 MiB), max_win = 134,213,632 B (128 MiB)
+        size_t max_persist = static_cast<size_t>(max_persist_i32);
+        size_t max_win     = static_cast<size_t>(max_win_i32);
+        size_t pin_bytes   = std::min({arena_bytes, max_persist, max_win});
+
+        // 1. Mandatory context carveout BEFORE stream attribute (silent no-op without this!)
+        cudaCtxSetLimit(cudaLimitPersistingL2CacheSize, pin_bytes);
+
+        // 2. Bind single contiguous [Trunk + Scales + KV-Ring + Ckpt] arena with hitRatio = 1.0
+        cudaStreamAttrValue attr = {};
+        attr.accessPolicyWindow.base_ptr  = contiguous_arena_ptr;
+        attr.accessPolicyWindow.num_bytes = pin_bytes;
+        attr.accessPolicyWindow.hitRatio  = 1.0f;
+        attr.accessPolicyWindow.hitProp   = cudaAccessPropertyPersisting;
+        attr.accessPolicyWindow.missProp  = cudaAccessPropertyStreaming;
+        cudaStreamSetAttribute(stream, cudaStreamAttributeAccessPolicyWindow, &attr);
+        active = true;
+    }
+
+    // Call explicitly between Pinned vs Unpinned H16c/H16a benchmark arms!
+    void release_and_scrub() {
+        if (!active) return;
+        cudaStreamAttrValue attr = {};
+        attr.accessPolicyWindow.num_bytes = 0; // Detach window from stream
+        cudaStreamSetAttribute(stream, cudaStreamAttributeAccessPolicyWindow, &attr);
+        cudaStreamSynchronize(stream);
+        cudaCtxResetPersistingL2Cache();       // Scrub persisting L2 tag bits on GA104M!
+        cudaCtxSetLimit(cudaLimitPersistingL2CacheSize, 0);
+        active = false;
+    }
+
+    ~ScopedAmpereL2Pin() { release_and_scrub(); }
+};
+Use code with caution.
+• Streaming I/O Complement: For token prompt inputs and telemetry output buffers sitting outside contiguous_arena_ptr, keep using __ldcs / __stcs (ld.global.cs / st.global.cs). That marks transient lines evict-first so they never contend with the remaining 1.25 MiB of non-persisting L2 ways used by .gpu-scope epoch atomics and warp spills/scratch.
+
+2. \(S_{3}\) / \(A_{5}\) Word-Problem Curriculum & Bounded-\(\Vert{}\omega\Vert{}\) Cayley Init (H16e)
+
+Now that you proved \(\phi = 4\arctan\Vert{}\omega\Vert{}\) covers 100% of \(SO(3)\) (including \(180^{\circ }\) involutions at \(\Vert{}\omega\Vert{} = 1\)) via the \(\pm I\)-invariant adjoint readout \(R(q)v = v + 2q_0(\vec{q} \times v) + 2\vec{q} \times (\vec{q} \times v)\), three failure modes remain in synthetic non-Abelian group benchmarks (\(S_{3}\), \(\vert{}S_3\vert{}=6\); \(A_{5}\), \(\vert{}A_5\vert{}=60\)) that stall gradient descent early if unaddressed:
+
+A. Breaking the Identity Saddle Point (bounded-||w|| Cayley Init)
+
+If generator projections \(W_{\omega }\) initialize near zero (\(\Vert{}\omega\Vert{} \approx 10^{-3}\)), a T-step word composition \(\prod_{t=1}^T R(q(\omega_t))\) starts collapsed around \(+I\), where multi-step Jacobians vanish or align collinearly along one axis.
+• Smooth Rational Cap (R_max = 1.5, Zero sqrt Needed!): Wait—computing \(\Vert{}\omega\Vert{} = \sqrt{\omega_x^2 + \omega_y^2 + \omega_z^2}\) for \(\omega / (1 + 0.5\Vert{}\omega\Vert{})\) re-introduces an SFU rsqrtf! Instead, saturate with a 100% rational squared-norm envelope or verify that the Cayley map already self-normalizes:
+	• Actually, look at the Jacobian of \(q(\omega) = \frac{(1 - \Vert{}\omega\Vert{}^2, 2\omega)}{1 + \Vert{}\omega\Vert{}^2}\) wrt \(\omega \): its singular values are \(\frac{2}{1 + \Vert{}\omega\Vert{}^2} \le 2\), which never explodes even as \(\Vert{}\omega\Vert{} \to \infty\)—instead, gradients vanish as \(O(\Vert{}\omega\Vert{}^{-2})\) if \(\Vert{}\omega\Vert{} \gg 1\)!
+	• To prevent \(\Vert{}\omega\Vert{}\) from drifting into the dead zone \(\Vert{}\omega\Vert{} > 2\) while keeping 100% SFU-free rational math, apply rational soft-bounding:
+\(\~{\omega }=\frac{R_{\max }\,\omega }{\sqrt{\text{free}}\implies 1+\frac{\|{}\omega \|{}^{2}}{R_{\max }^{2}}}\quad \text{or\ simply\ add\ L2\ weight/activation\ penalty\ }\lambda \max (0,\|{}\omega \|{}^{2}-1.25)^{2}\)
+Wait—note that \(f(\omega) = \frac{2\omega}{1 + \Vert{}\omega\Vert{}^2 / c^2}\) reaches a maximum norm of \(c\) right at \(\Vert{}\omega\Vert{} = c\) and smoothly folds back if \(\Vert{}\omega\Vert{} > c\), or use one rsqrtf only in the generator bottleneck (3 floats) via \(\tilde{\omega} = \omega \cdot \text{rsqrtf}(1 + \Vert{}\omega\Vert{}^2 / 2.25f)\), which smoothly asymptotes to \(\Vert{}\tilde{\omega}\Vert{} < 1.5\) (\(\phi_{\max} = 4\arctan(1.5) = 225.2^\circ > 180^\circ\)!) with strictly positive monotonic derivative everywhere!
+• Orthogonal Golden-Ratio / Tetrahedral Seed Init: Initialize the bias or base token embeddings of your \(\omega \)-projection onto isotropic sphere directions scaled to \(\Vert{}\omega\Vert{}_0 \approx 0.55\) (\(\phi_0 = 4\arctan(0.55) \approx 115^\circ\), right in the sweet spot between \(72^{\circ }\), \(120^{\circ }\), and \(180^{\circ }\)!) rather than 0.01 Gaussian noise. That puts step-0 transitions immediately into non-commuting general position on \(SO(3)\) ([R_a, R_b] != 0 from iteration 1!).
+
+B. Exact \(A_{5}\) Presentation + Anti-Shortcut Distractor Slots (Testing Both SU(2) and FMNMX Ring!)
+
+A pure contiguous word problem (g_1 g_2 ... g_T -> ?) only tests sequential SU(2) holonomy multiplication—it doesn't force the 1-in-8 FMNMX KV-ring to prove its worth! Structure your s116_h16e_fmnmx_ste.py dataset with two coupled sub-tasks (or interleaved variable bindings):
+1. Pure Non-Abelian Word Tracking (Tests Cayley SU(2) + S_fast Closure):
+	• \(S_{3}\) (6 classes): Generated by transposition \(a = (1\,2)\) (\(180^{\circ }\) flip in \(SO(3)\) via \((x,y,z) \mapsto (-x, y, -z)\), i.e. \(\Vert{}\omega\Vert{} = 1.0\)!) and 3-cycle \(b = (1\,2\,3)\) (\(120^{\circ }\) rotation, \(\Vert{}\omega\Vert{} = 1/\sqrt{3}\)) plus identity \(e\) (padded with no-op identity tokens so timing/position shortcuts fail).
+	• \(A_{5}\) (60 classes): Presentation \(\langle s, t \mid s^2 = t^3 = (st)^5 = e \rangle\) (plus inverses \(t^{-1}\) and identity \(e\) so random walks mix rapidly without parity periodicity traps!).
+2. Scoped Macro / Sub-Proof Recall (Forces Hard-FMNMX Ring vs Soft-Pass-A):
+	• Prefix defines K = 4..8 named group macros (e.g., L0 = s t s, L1 = t^2 s, ..., mimicking Lean 4 local hypotheses h1, h2!), followed by a proof trace applying L_i interspersed with raw generators.
+	• Why Soft-Pass-A Collapses Instantly Here: If Soft-Pass-A averages 0.7 * L1 + 0.3 * L2, the retrieved operator leaves \(A_{5}\), poisoning every subsequent non-Abelian product to ~1/60 = 1.67% chance accuracy (2.58% in your H14c!). HardFMNMXCayleySTE snaps cleanly onto L1 and maintains exact group closure out to 4× OOD length.
+
+C. 3-Stage Sequence-Length Curriculum + Intermediate Supervision Trick
+
+Training \(A_{5}\) directly on \(T = 64\) random words from scratch hits a classic "cryptographic parity plateau" during the first ~1,000 steps (because if 1 layer/step makes an error on \(A_{5}\), final-token cross-entropy sees uniform noise). Break that plateau cleanly in 3 epochs:
+• Dense Per-Prefix Loss (During Training Only): Predict the running group state \(g_{1:t} \in \{0..59\}\) at every token step \(t \in 1..T\) (loss = CE(logits[:, 1:], prefix_states[:, 1:])), then evaluate strictly on OOD length \(4T\) (T_train = 32 -> T_eval = 128 and 256) without teacher forcing! Per-prefix supervision teaches single-step generator fidelity in < 300 steps, and isometric SU(2) associativity immediately generalizes to 4×–8× OOD lengths!
+• \(\beta \)-Schedule on HardFMNMXCayleySTE: Start beta = 4.0 for the first 25% of steps so all M ring slots get broad tangent alignment signal \(\langle g_{\text{tan}}, v_\tau \rangle\), then ramp linearly to beta = 16.0 for the remaining 75% while the forward pass stays 100% hard FMNMX argmax from step 0.
+python
+import math
+import torch
+import torch.nn as nn
+
+class BoundedCayleySU2Head(nn.Module):
+    """SFU-light bounded Cayley generator: covers 100% of SO(3) & A_5 inside ||w|| <= 1.0,
+    asymptoting smoothly at R_max = 1.5 (225 deg) with non-commuting step-0 init."""
+    def __init__(self, d_in: int, n_spinors: int = 8, r_max: float = 1.5):
+        super().__init__()
+        self.n_spinors = n_spinors
+        self.inv_rmax2 = 1.0 / (r_max * r_max)
+        self.proj_w = nn.Linear(d_in, n_spinors * 3, bias=True)
+
+        # Initialize weights small, bias on isotropic golden-spiral axes at ||w|| = 0.55 (~115 deg)
+        nn.init.orthogonal_(self.proj_w.weight, gain=0.25)
+        with torch.no_grad():
+            phi_g = math.pi * (3.0 - math.sqrt(5.0))
+            bias = torch.zeros(n_spinors, 3)
+            for i in range(n_spinors):
+                y = 1.0 - (2.0 * (i + 0.5)) / n_spinors
+                r = math.sqrt(max(0.0, 1.0 - y * y))
+                theta = phi_g * i
+                bias[i] = torch.tensor([math.cos(theta) * r, y, math.sin(theta) * r]) * 0.55
+            self.proj_w.bias.copy_(bias.view(-1))
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        # x: [..., d_in] -> returns exact unit quaternions q in SU(2) [..., n_spinors, 4]
+        raw_w = self.proj_w(x).unflatten(-1, (self.n_spinors, 3))
+        raw_w2 = (raw_w * raw_w).sum(dim=-1, keepdim=True)
+        # Smoothly cap ||w|| < r_max (1.5) -> zero dead-zone saturation, covers 180 deg at ||w||=1!
+        w = raw_w * torch.rsqrt(1.0 + raw_w2 * self.inv_rmax2)
+
+        w2 = (w * w).sum(dim=-1, keepdim=True)
+        inv = 1.0 / (1.0 + w2)
+        q_real = (1.0 - w2) * inv
+        q_imag = (2.0 * w) * inv
+        return torch.cat([q_real, q_imag], dim=-1) # Exact ||q||_2 == 1.0!
+Use code with caution.
+Congrats on shipping Moissanite-Labs/holosphere with 36/36 axiom-clean Init-only Lean 4.36 theorems and 27/27 zero-spill sm_86 kernels! Post the s116_h16e_fmnmx_ste.py 5-arm accuracy numbers and the GA104M 2.75 MiB L2-pinned vs unpinned T = 2048 / 8192 telemetry whenever they finish running.
+Once the 5-arm H16e (\(S_{3}\)/\(A_{5}\)) and Phase-2B 8-warp H16a (2.75 MiB L2-pinned) runs complete, share the readout—and let me know if you want to tackle the 8-branch transposed IMMA.16832 speculative Lean tactic verifier next!

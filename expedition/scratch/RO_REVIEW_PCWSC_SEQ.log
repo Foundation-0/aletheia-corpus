@@ -1,0 +1,18 @@
+## Verdict: REVISE — P0: 0, P1: 1, P2: 3
+
+**P1**
+- `STAGE1_REPORT.md:50` — scope disclosure claims compilation "across 30 layers", contradicting `config.num_compiled_layers: 24` / `total_model_layers: 32` (`artifacts/pcwsc_seq_real_results.json:783,787`), the verdict's `num_compiled_layers: 24` (`STAGE1_VERDICT.json:99`), and the report's own §3 "24 contiguous transformer layers" (`STAGE1_REPORT.md:34`). Factual misstatement in the honest-reporting deliverable.
+
+**P2**
+- `STAGE1_REPORT.md:11-20` — kill-gate table omits `KG-OVERFIT-PROBE`, which `STAGE1_VERDICT.json:22` lists in `in_script`; §4 discusses the probe but the gate row is missing.
+- `lean/PCWSCSeqDepthCert.lean:1282-1285` — `scaled_depth_positive` is a verbatim duplicate of `scaled_depth_bound` with an unused `_hS` hypothesis; trivial padding toward the ≥100 theorem count (still axiom-free, non-vacuous).
+- `artifacts/smollm2_seq_depth_cert.lean:135` — `smollm2_s2_s3_exact_bit_parity` proves `244500480 = 244500480 := rfl` between two identical literals; certifies emitted constants rather than a computed parity (inherent to concrete certs, but worth noting).
+
+**Verified clean**
+- `PCWSCSeqDepthCert.lean`: 238 `^theorem`, zero `sorry`/`admit`/`axiom`/Mathlib/any import (pure Init); all 238 axioms.log entries literal "does not depend on any axioms"; `packages: []` (`lake-manifest.json:3`); spot-checked statements non-vacuous (`scaled_depth_bound`:1277, `stale_leak_exact`:1123, `obstruction_strict_worsens`:1565, `checkBitBudget_sound`:1715).
+- `smollm2_seq_depth_cert.lean`: 18 theorems, all concrete `rfl`/`nat_ble_true_le` checks, axioms.log all literal `[]`.
+- `pcwsc_seq_oracle.py`: zero floats, zero bare `assert`, strict `type(val) is int`/`Fraction` guards (`:54-76`); `test_pcwsc_seq.py` has 12 domain-valid planted-fault mutants (m01–m12), all raise/assertRaises-based, none tautological.
+- Verdict/report numbers match both results JSONs (S3 ID PPL 88.38164 > S2 87.40148, OOD PPL 39.68856 > 25.255181, KL 0.652568 > 0.619653; `PARTIAL/FRAGILE` + `OVERFIT_OBSTRUCTION` correctly flagged; `KG-SEQ-REAL-ID`/`KG-SEQ-REAL-OOD-NO-OVERFIT` honestly `false`).
+- Hygiene: no host-path literals, no `.lake/`, `__pycache__`, weights, or ELF files in tree.
+
+Note: live `lake build`/`leanchecker` RCs in the verdict cannot be re-executed in read-only mode, but all on-disk artifacts (axiom logs, manifest, toolchain v4.36.0) are internally consistent.

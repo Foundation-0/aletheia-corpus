@@ -1,0 +1,8 @@
+# Task: 3-Turn Fast Seal for M4 (`aletheia-steelman-lens`) — ZERO Retrain!
+
+Work strictly in `$HOME/Projects/expedition` (cwd) as a single autonomous researcher. CPU-only, ZERO model retraining, `WEIGHTS=0` & `ELF=0` in `expedition/`, zero raw `/home/` paths.
+
+## STRICT 3-TURN PLAN (Finish in < 120s!)
+- **Turn 1 (ONE single shell command):** Check `grep -n '/home/' track-s254-aletheia-micromodels/m4_steelman_lens/STAGE_M4_VERDICT.json || true`, `grep -n 'weights_only' track-s254-aletheia-micromodels/m4_steelman_lens/steelman_infer.py || true`, run `test_build_steelman_corpus.py` & `test_steelman_lens.py` **`3x -I`** (`-I -B`, `-I -O -B`, `-I -B -W error` via `$HOME/.venvs/aletheia-gpu/bin/python3`), run `PYTHONPATH=$HOME/Projects/expedition/publish/aletheia-s168-velocity-engine python3 -B -m aletheia audit-check track-s254-aletheia-micromodels/m4_steelman_lens --safety-scan`, run `(cd $HOME/hf-releases/aletheia-micromodels/m4-steelman-lens && sha256sum -c SHA256SUMS)`, and `cat track-s254-aletheia-micromodels/m4_steelman_lens/STAGE_M4_VERDICT.json`!
+- **Turn 2 (Parallel writes/edits):** Fix ONLY what failed in Turn 1 (scrub raw `/home/` path in verdict if still present, update `KG-3` from `pending_test_run` to `PASS` if tests passed, ensure no unsafe `weights_only=False`), AND write BOTH `track-s254-aletheia-micromodels/m4_steelman_lens/STAGE_M4_REPORT.md` (exact verdict numbers + honest caveats!) AND `scratch/M4_SEAL_RECEIPT.md` (`<= 12 lines`, exact 4-model test table, params/size/latency, `3x -I` + `audit-check` + `SHA256SUMS` PASS, SHA-256s)!
+- **Turn 3:** If you edited any code/verdict in Turn 2, re-run `3x -I` + `audit-check` once, append 1-line `S254-M4-VERIFIED` to `verification/AUDIT_LOG.md`, and stop immediately!

@@ -1,0 +1,30 @@
+# Dual External-CLI Delta Audit (`AUDIT-214-S114-DELTA`) — `publish/aletheia-s114-holosphere @ e147706ea8a5` (`2026-11-25`)
+
+- **Harnesses & Role:** Dual independent cross-family verifiers — Verifier 1 (`claude 2.1.332 -p --strict-mcp-config --effort medium`) & Verifier 2 (`vibe 3.1.4 --model zai-glm-5-3`, session `252d00da-a0ba-cca4-8c34-f5bb9f2f7c9a`), SOP-11 zero-model-pollution prompts (`PYTHONDONTWRITEBYTECODE=1`, `CUDA_VISIBLE_DEVICES=""`, strictly read-only, `0` GPU runs, `100%` pre/post `sha256sum` unchanged across both staged `22`-file PR branch and workspace `track-s114-silisphere-fused-kernel-transformer/`, `git status --short` clean pre & post).
+- **Target Scope:** `publish/aletheia-s114-holosphere/` (`feat/evidence-track-s114-holosphere @ e147706ea8a56feaeeab2cab5057af46a75cbf01`, `22` strictly additive files `+10,133/-0` under `evidence/track-s114-silisphere-fused-kernel-transformer/`, `21/21` shared files byte-identical to workspace `track-s114-silisphere-fused-kernel-transformer/` + PR `README.md`).
+- **Consolidated Verdict:** **`VERIFIED_WITH_NITS`** (**`0` PR blockers — cleared to push `Foundation-0/aletheia` Draft/Ready PR and proceed with `SOP-13` public Hugging Face publish of `ahrazzle/holosphere-v2-cayleysu2-15m`!**).
+
+---
+
+## R2 Blocker Closure Matrix (`B1–B4`)
+
+| Prior Blocker / Item | Verification Evidence Across Both Harnesses | Status |
+| :--- | :--- | :--- |
+| **Git / Staging / Modes** | `HEAD == e147706ea8a56feaeeab2cab5057af46a75cbf01`, `1` DCO-signed commit ahead of `origin/main @ 4924dbc`, `git merge-tree --write-tree origin/main HEAD RC=0` (`db7b9669...`), `22` files inside `evidence/track-s114-silisphere-fused-kernel-transformer/`, `0` files outside, `22/22` uniform `100644` modes (`534/534` repo-wide `100644`), `ELF=0, WEIGHTS=0, PYC=0, CRLF=0, SYMLINKS=0`. | **CLOSED** |
+| **`B1` (`V1 9/9` vs `V2 27/27` Kernel Binding)** | `ptxas_sm86_zero_spill_receipt_v1.json` (`cu_sha256 = 8c9c40ff9ef7...`, `9/9` `0 B` spills) bound to `h14a.cu_sha256` (`H14A_CU_SHA`); `ptxas_sm86_zero_spill_receipt.json` (`15f9b3a2... == sha256(su2_holonomy_scan_sm86.cu)`, `27/27`) bound to `v2` & `h14bc` (`V2_CU_SHA`, `H14BC_CU_SHA`). Adversarial V2-for-V1 swap rejected; `grade_h14a` micro/eager boundary tests verified (`4.99/5.0`, `1.99/2.0`, `3.399/3.40`). *(Advisory disclosure `N1`: V1 source is unarchived in-bundle, already noted as expanded post-V1.)* | **CLOSED** |
+| **`B2` (Fail-Closed PREREG & Amendment 1)** | `PREREG_S114_SILISPHERE_FUSED_ENTITY.md` (`5fa927a0...`) & `PREREG_S114_AMENDMENT1_S107_S108_CONVERGENCE.md` (`b661b543...`) archived directly in-bundle; missing/altered files fail closed with `MISSING_FILE` / `PREREG_SHA_MISMATCH` / `AMENDMENT1_SHA_MISMATCH` (tested, `0` skips); certificate records `prereg_verified: true`; `17` files pinned in `pinned_file_sha256`. | **CLOSED** |
+| **`B3` (Law-4 Accuracy & `T=512` `RoPE-2D-Std` Disclosure)** | `REPORT_S114_HOLOSPHERE_GPU_EVAL.md` restricts `CayleySU2` `#1` claim strictly to `T=2048` (`2.6098 BPB`, `-11.31%` vs `RoPE-2D-nGPT`, `-20.16%` vs `RoPE-2D-Std`), explicitly discloses `RoPE-2D-Std` leads at `T=512` (`2.5846 < 2.6203` across all `3` raw seeds) and absolute inference energy (`0.4755 / 0.6102 mJ/tok`), states honest non-causal attribution (`"consistent with..."`), uses `"trig-free"` (noting `179 MUFU.RCP + 81 MUFU.RSQ`), separates locked V1 vs post-V1 V2, fixes `1.953e-3` max-abs / `2.129e-3` `max_rel` and `1.0936`, includes Limitations, Amendment 1 queued status, and unkeyed Zone-B hash caveat. | **CLOSED** |
+| **`B4` (Mechanical Prereg Arm Independence & Trust Hardening)** | `h14b.preregistered_arms_verdict == "CONFIRMED"` computed strictly over `H14B_PREREG_CANDIDATES` (`SU2-Unlooped` passing `C1/C2/C3`; `Full-Entity` fails `C3`); `_mut_h14b_prereg_fail_exploratory_pass` verifies exploratory arms (`CayleySU2`/`Stage1a`) cannot rescue failed prereg arms (`H14B_VERDICT_MISMATCH`). Verified `allow_nan=False` (`NON_CANONICAL_JSON`), strict `type(x) is int`, `16 MiB` `JSON_TOO_LARGE` cap, `HYGIENE_SYMLINK`, `PTXAS_DUP_SYMBOL`, `21/21` & `30/30` per-seed param parity (`max 0.001792 / 0.002639`), `H14B_BUDGET_OVERSHOOT` (`max 0.115 s <= 1.0 s`), `S114AuditError` wrapping, mutually exclusive CLI flags. | **CLOSED** |
+
+---
+
+## Independent Gate, Parity & Mutation Receipts (Both Harnesses Green)
+
+- **Certificate `--check` (`-I -B`, `-I -O -B`, `-I -B -W error`, stock `/usr/bin/python3`):** **`PASS ×3`**, `cert_sha256 = 5cac86914324ac472c990bd8d5e503105dd37c804a60fdddff501d43c2676336`, verdicts `{H14a: CONFIRMED, H14b: CONFIRMED, H14c: FALSIFIED}`.
+- **Certificate `--standalone --json` ×3 `-I`:** Byte-identical `cmp` vs stored `s114_holosphere_certificate.json`.
+- **`test_s114_holosphere_audit_r5.py` ×3 `-I`:** **`15/15 OK ×3`** (`0` skips, timing-stripped identical).
+- **Mutation Gate (`aletheia mutate --guards require_ok --max-mutants 0 --add-cwd --json`):** Reproduced independently across BOTH local `PYTHONPATH=.` AND external `publish/aletheia-fix-lean-gates-v2`: **`131 total / 131 killed / 0 survived / 100.0%`**, `null_mutant=passed`, `truncated=False`!
+- **Upstream & Track Gates:** `tests/run_all.py` **`180/180 OK`** (`bare_assert=0`); `aletheia audit-check` (with `--strict-ancestors --safety-scan --strict-unseeded --scripts s114_holosphere_audit.py test_s114_holosphere_audit_r5.py`) **`PASS`** (`22` files scanned, `leak_count=0`, `safety_findings_count=0`, `bare_assert_count=0`, `crlf_count=0`, `pycache_count=0`, `r4_scripts=2/2`, `9` ancestor dirs PASS).
+
+## Non-Blocking Advisory Notes (`0` Blockers)
+1. **`N1`–`N6` (Wording/Ergonomics):** V1 source is unarchived in-bundle (`.cu` expanded post-V1, noted); `H14a` grading is slightly stricter on unenumerated C1–C3 pass / C4 fail cases than literal `PREREG-S114:38`; `PREREG:77` & `Amendment 1:88` mention the bare policy phrase inside hash-pinned text (`leak_count=0`); `RecursionError` under 16 MiB fails closed with non-zero traceback; `--check` & `--scripts` take track-local paths cleanly; `.cu:961` still carries legacy comment text inside immutable SHA (`disclosed in REPORT`).

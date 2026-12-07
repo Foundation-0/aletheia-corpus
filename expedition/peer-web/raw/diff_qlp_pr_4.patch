@@ -1,0 +1,314 @@
+diff --git a/PROOF.md b/PROOF.md
+index 58049f1..e9ffb1e 100644
+--- a/PROOF.md
++++ b/PROOF.md
+@@ -40,3 +40,31 @@ Then for $H_{\text{sum}}(s) = h(\pi(s)) + \phi(s)$:
+ - If $\pi(s) \ne \pi(s')$, $H_{\text{sum}}(s) - H_{\text{sum}}(s') \le w_Q(\pi(s), \pi(s')) + 0 \le c(s, s')$.
+ 
+ This matches `Mcproof.Spec.zeroSelfLoop_deficit_composition` and avoids solving a linear program on $S$ when $\phi$ tracks monotone irreversible or boundary-isolated resource creation.
++
++## 4. Rounding Direction for Cost Partitions
++
++A cost partition splits each operator cost $c(e)$ into $K$ shares $c_1(e), \dots, c_K(e) \ge 0$ with $\sum_i c_i(e) \le c(e)$. Each share has its own potential $h_i$, the exact distance to the goal set under $c_i$. The summed bound $\sum_i h_i(v)$ is then a lower bound on the true distance.
++
++To store shares on a grid of step $1/D$, replace each share by $\lfloor D \cdot c_i(e) \rfloor / D$. Three statements follow.
++
++All are checked by `tests/test_rounding.py` on the three instances in `certificate.json` at $D = 10, 100, 10000$.
++
++**4.1 Floored shares stay valid.** Let $c'_i(e) = \lfloor D \cdot c_i(e) \rfloor / D$. Since $\lfloor x \rfloor \le x$, we have $0 \le c'_i(e) \le c_i(e)$. Summing, $\sum_i c'_i(e) \le \sum_i c_i(e) \le c(e)$. The ceiling fails here: with $c(e) = 1$, $K = 3$, equal thirds and $D = 10$, each share becomes $4/10$ and the sum is $12/10 > 1$.
++
++**4.2 Potentials computed before rounding go stale.** Take one edge $1 \to 0$ with goal $0$, cost $1/2$ and $D = 1$. The potential before rounding is $h(1) = 1/2$. The floored cost is $0$, so the edge inequality $h(1) - h(0) \le 0$ fails: $1/2 > 0$. This is the smallest case, with two vertices and one edge.
++
++In the test file it is test 05, and `verify_independent.py` rejects it with `lipschitz_violation_edge_0:1->0`. Recomputing on the floored cost gives $h(1) = 0$, which the checker accepts. In general, floored costs are no larger, so distances can only fall, and the old potential is too high wherever a distance fell.
++
++**4.3 The loss is bounded by edges over $D$.** Fix a share, write $d$ and $d'$ for distances under $c_i$ and $c'_i$, and let $P$ be a shortest path from $v$ under $c'_i$ with $|P|$ edges. For every edge, $c_i(e) - c'_i(e) < 1/D$ because flooring removes less than one grid step. Then
++$$d(v) \le c_i(P) \le c'_i(P) + |P|/D = d'(v) + |P|/D.$$
++So $d(v) - d'(v) \le |P|/D$, strictly less when $|P| > 0$. The bound holds for every shortest path $P$ after rounding, in particular the one with fewest edges, which is what the test uses. Over the 18 runs the largest observed ratio of loss to $|P|/D$ is $6/7$ (about $0.857$), and test 03 asserts that value.
++
++**Controls that must fail.** Each is a test that goes red if the guarded behavior is changed:
++
++- Ceiling in place of floor: the share-budget check finds edges over the cost (test 04).
++- Stale potentials on the one-edge graph: the repository checker rejects them (test 05).
++- A potential raised by $10^{-6}$ at a vertex with a tight edge: the checker reports a Lipschitz violation (test 06).
++- A share raised by $10^{-9}$ on an unrounded partition: the budget check flags exactly that edge (test 07).
++- The loss bound with half the hops is exceeded on a real run, so the loss check is not vacuous (test 08).
++
++What this does not show: the share-sum rule in 4.1 is checked by code in the test file, because `verify_independent.py` verifies one potential at a time and has no notion of a partition.
+diff --git a/README.md b/README.md
+index fbf2ff7..1d0ee95 100644
+--- a/README.md
++++ b/README.md
+@@ -32,6 +32,10 @@ python3 -O -B -m unittest discover -s tests -p 'test_*.py' -v
+ 
+ `verify_independent.py` shares zero imports with `verify.py`. It parses `certificate.json` through a strict float-rejecting JSON loader and checks non-negativity, goal zeroing, edge Lipschitz inequalities, dual flow conservation, exact strong duality, and zero-self-loop deficit monotonicity.
+ 
++## Rounding Direction
++
++Flooring each share of a cost partition to a grid of step 1/D keeps the shares within the operator cost. Potentials computed before rounding go stale wherever a distance falls, so they must be recomputed on the rounded costs. The loss per share at a vertex is at most the edges on its shortest path after rounding, divided by D. The proof and controls are in `PROOF.md` section 4, and `tests/test_rounding.py` checks them on the three instances.
++
+ ## What Is Not Proved
+ 
+ - Quotient LP certificates prove 1-Lipschitz consistency and LP optimality on the supplied quotient graph $Q$. Soundness on a concrete domain $S$ additionally requires verifying that every concrete transition $s \to s'$ maps to an edge (or self-loop) in $Q$.
+diff --git a/SHA256SUMS b/SHA256SUMS
+index 17d5599..e7af000 100644
+--- a/SHA256SUMS
++++ b/SHA256SUMS
+@@ -2,5 +2,6 @@
+ f585df57eee882721166f95f511a1558eeddbf2ad44dfb29ed1b78b503f1ba39  verify_independent.py
+ 5c049d7cf5d5285824356db8938b5ab78391c20c7bfb83888480e18ec7d4ecf7  certificate.json
+ 53f0196b03e727adc79cbc0046932793a0c5d88abd629777a712757afc9bcad1  tests/test_verify.py
+-bf7914c05627f6350b4079b18d24dd5968ae57f95b03dbe635415b5e23f0cc1b  README.md
+-ed1f37f107ed8f642b19fe61975352e3eb02827860f71a4e8928cd765b0b28ff  PROOF.md
++e8bf45aae90d0f6db17c32a1d02a89e93b64a5be3c3e0c989a644223685e9e32  README.md
++7be5e1891c7a8ac4e4dc6bf1f607d0242681effa86db9823c419b76c7aba1261  PROOF.md
++a162664f4342dfdaf1fc59faa286ca591dfbe2d3b9439cee0f077bfa12e40895  tests/test_rounding.py
+diff --git a/tests/test_rounding.py b/tests/test_rounding.py
+new file mode 100644
+index 0000000..891b742
+--- /dev/null
++++ b/tests/test_rounding.py
+@@ -0,0 +1,244 @@
++"""Rounding direction for cost partitions: floor keeps shares valid, old potentials go stale.
++
++Three statements are checked on the three instances in certificate.json, for D = 10, 100, 10000:
++
++  A. Flooring each share of an operator cost to the grid 1/D keeps the sum of shares at or below the
++     operator cost.
++  B. Potentials computed before rounding are rejected by the repository's independent checker on the
++     rounded costs. Potentials recomputed with the repository's synthesizer on the rounded costs are
++     accepted.
++  C. At every vertex, recomputing on the rounded costs lowers a share's potential by at most
++     (edges on a shortest path after rounding) / D.
++
++Each statement has a control that must fail. Plain assertions are written as unittest methods, so
++`python3 -O` does not strip them.
++"""
++from __future__ import annotations
++
++import copy
++import heapq
++import json
++import math
++from fractions import Fraction
++from pathlib import Path
++import unittest
++
++from verify import fmt_q, synthesize_1lipschitz_quotient_lp
++from verify_independent import verify_quotient_lp_certificate
++
++CERT_PATH = Path(__file__).resolve().parent.parent / "certificate.json"
++GRIDS = (10, 100, 10000)
++SHARES = 3
++
++
++def floor_grid(x: Fraction, d: int) -> Fraction:
++    return Fraction(math.floor(x * d), d)
++
++
++def ceil_grid(x: Fraction, d: int) -> Fraction:
++    return Fraction(-math.floor(-x * d), d)
++
++
++def load_instances() -> list:
++    cert = json.loads(CERT_PATH.read_text(encoding="utf-8"))
++    out = []
++    for inst in cert["instances"]:
++        edges = [(u, v, Fraction(str(w))) for u, v, w in inst["edges"]]
++        out.append((inst["name"], inst["num_vertices"], inst["goals"], edges))
++    return out
++
++
++def split_costs(kind: str, costs: list) -> list:
++    """Return SHARES lists of shares, one list per share, each edge cost split exactly."""
++    out = [[] for _ in range(SHARES)]
++    for i, c in enumerate(costs):
++        if kind == "thirds":
++            a = [Fraction(1, 3)] * 3
++        else:
++            cuts = sorted(((3 * i) % 8, (5 * i + 1) % 8))
++            a = [Fraction(cuts[0], 7), Fraction(cuts[1] - cuts[0], 7), Fraction(7 - cuts[1], 7)]
++        for k in range(SHARES):
++            out[k].append(c * a[k])
++        if sum(out[k][-1] for k in range(SHARES)) != c:
++            raise AssertionError("split does not sum to the cost")
++    return out
++
++
++def over_budget_edges(costs: list, shares: list) -> list:
++    """Edges where the shares are negative or sum to more than the operator cost."""
++    bad = []
++    for e, c in enumerate(costs):
++        if any(s[e] < 0 for s in shares) or sum(s[e] for s in shares) > c:
++            bad.append(e)
++    return bad
++
++
++def dist_and_hops(n: int, goals: list, edges: list, cost: list):
++    """Distance to the goal set and fewest edges among shortest paths. Own code, no repo imports."""
++    if any(c < 0 for c in cost):
++        raise AssertionError("negative edge cost")
++    radj = [[] for _ in range(n)]
++    for e, (u, v, _) in enumerate(edges):
++        radj[v].append((u, e))
++    best = [None] * n
++    pq = []
++    for g in goals:
++        best[g] = (Fraction(0), 0)
++        heapq.heappush(pq, (Fraction(0), 0, g))
++    while pq:
++        d, h, v = heapq.heappop(pq)
++        if best[v] != (d, h):
++            continue
++        for u, e in radj[v]:
++            cand = (d + cost[e], h + 1)
++            if best[u] is None or cand < best[u]:
++                best[u] = cand
++                heapq.heappush(pq, (cand[0], cand[1], u))
++    if any(b is None for b in best):
++        raise AssertionError("unreachable vertex")
++    return [b[0] for b in best], [b[1] for b in best]
++
++
++def share_cert(name: str, n: int, goals: list, edges: list, cost: list) -> dict:
++    return synthesize_1lipschitz_quotient_lp(
++        name=name, num_vertices=n, goals=goals,
++        edges=[(u, v, cost[e]) for e, (u, v, _) in enumerate(edges)],
++    )
++
++
++def with_costs(cert: dict, cost: list) -> dict:
++    """Copy of a certificate whose edge costs are replaced; potentials and duals stay as they were."""
++    out = copy.deepcopy(cert)
++    out["edges"] = [[u, v, fmt_q(cost[e])] for e, (u, v, _) in enumerate(cert["edges"])]
++    return out
++
++
++def potentials(cert: dict) -> list:
++    return [Fraction(str(x)) for x in cert["primal_h"]]
++
++
++def loss_bound_violations(pre: list, post: list, hops: list, d: int, scale: Fraction) -> int:
++    """Vertices where the loss exceeds scale * hops / d."""
++    return sum(1 for v in range(len(pre)) if pre[v] - post[v] > scale * Fraction(hops[v], d))
++
++
++class TestFloorRounding(unittest.TestCase):
++    def runs(self):
++        for name, n, goals, edges in load_instances():
++            costs = [e[2] for e in edges]
++            for kind in ("thirds", "sevenths"):
++                for d in GRIDS:
++                    yield name, n, goals, edges, costs, kind, d
++
++    def test_01_floored_shares_stay_within_operator_cost(self) -> None:
++        count = 0
++        for name, n, goals, edges, costs, kind, d in self.runs():
++            shares = split_costs(kind, costs)
++            self.assertEqual(over_budget_edges(costs, shares), [])
++            floored = [[floor_grid(x, d) for x in s] for s in shares]
++            self.assertEqual(over_budget_edges(costs, floored), [], msg=f"{name} {kind} D={d}")
++            count += 1
++        self.assertEqual(count, 18)
++
++    def test_02_stale_potentials_rejected_and_recomputed_accepted(self) -> None:
++        for name, n, goals, edges, costs, kind, d in self.runs():
++            shares = split_costs(kind, costs)
++            floored = [[floor_grid(x, d) for x in s] for s in shares]
++            rejected = 0
++            for k in range(SHARES):
++                pre = share_cert(name, n, goals, edges, shares[k])
++                self.assertTrue(verify_quotient_lp_certificate(pre)["valid"])
++                stale = verify_quotient_lp_certificate(with_costs(pre, floored[k]))
++                if not stale["valid"]:
++                    self.assertTrue(stale["reason"].startswith("lipschitz_violation_edge_"), msg=str(stale))
++                    rejected += 1
++                post = share_cert(name, n, goals, edges, floored[k])
++                res = verify_quotient_lp_certificate(post)
++                self.assertTrue(res["valid"], msg=f"{name} {kind} D={d} share {k}: {res}")
++                # the synthesizer agrees with separate exact Dijkstra code
++                self.assertEqual(potentials(post), dist_and_hops(n, goals, edges, floored[k])[0])
++            self.assertGreater(rejected, 0, msg=f"no stale share rejected: {name} {kind} D={d}")
++
++    def test_03_loss_is_at_most_hops_over_d(self) -> None:
++        worst = Fraction(0)
++        for name, n, goals, edges, costs, kind, d in self.runs():
++            shares = split_costs(kind, costs)
++            for k in range(SHARES):
++                fl = [floor_grid(x, d) for x in shares[k]]
++                pre, _ = dist_and_hops(n, goals, edges, shares[k])
++                post, hops = dist_and_hops(n, goals, edges, fl)
++                self.assertTrue(all(pre[v] >= post[v] for v in range(n)))
++                self.assertEqual(loss_bound_violations(pre, post, hops, d, Fraction(1)), 0,
++                                 msg=f"{name} {kind} D={d} share {k}")
++                for v in range(n):
++                    if hops[v]:
++                        worst = max(worst, (pre[v] - post[v]) * d / hops[v])
++        # The largest ratio over the 18 runs, quoted in PROOF.md 4.3. It is below 1, as the proof says.
++        self.assertEqual(worst, Fraction(6, 7))
++
++    def test_04_must_fail_ceiling_breaks_the_share_budget(self) -> None:
++        name, n, goals, edges = load_instances()[0]
++        costs = [e[2] for e in edges]
++        shares = split_costs("thirds", costs)
++        ceiled = [[ceil_grid(x, 10) for x in s] for s in shares]
++        self.assertGreater(len(over_budget_edges(costs, ceiled)), 0)
++
++    def test_05_must_fail_stale_potentials_on_the_smallest_graph(self) -> None:
++        # One edge 1 -> 0 of cost 1/2, grid step 1. The floored cost is 0, the old potential at 1 is 1/2.
++        edges = [(1, 0, Fraction(1, 2))]
++        pre = synthesize_1lipschitz_quotient_lp(name="one_edge", num_vertices=2, goals=[0], edges=edges)
++        self.assertTrue(verify_quotient_lp_certificate(pre)["valid"])
++        self.assertEqual(potentials(pre), [0, Fraction(1, 2)])
++        stale = verify_quotient_lp_certificate(with_costs(pre, [floor_grid(Fraction(1, 2), 1)]))
++        self.assertFalse(stale["valid"])
++        self.assertEqual(stale["reason"], "lipschitz_violation_edge_0:1->0")
++        post = synthesize_1lipschitz_quotient_lp(
++            name="one_edge", num_vertices=2, goals=[0], edges=[(1, 0, Fraction(0))])
++        self.assertTrue(verify_quotient_lp_certificate(post)["valid"])
++        self.assertEqual(potentials(post), [0, 0])
++
++    def test_06_must_fail_potential_raised_by_one_millionth(self) -> None:
++        name, n, goals, edges = load_instances()[0]
++        costs = [e[2] for e in edges]
++        shares = split_costs("thirds", costs)
++        fl = [floor_grid(x, 10) for x in shares[0]]
++        post = share_cert(name, n, goals, edges, fl)
++        self.assertTrue(verify_quotient_lp_certificate(post)["valid"])
++        h = potentials(post)
++        tight = [(u, v) for e, (u, v, _) in enumerate(edges) if u not in goals and h[u] - h[v] == fl[e]]
++        self.assertTrue(tight)
++        u = tight[0][0]
++        bad = copy.deepcopy(post)
++        bad["primal_h"][u] = fmt_q(h[u] + Fraction(1, 10 ** 6))
++        res = verify_quotient_lp_certificate(bad)
++        self.assertFalse(res["valid"])
++        self.assertTrue(res["reason"].startswith("lipschitz_violation_edge_"), msg=str(res))
++
++    def test_07_must_fail_share_raised_by_one_billionth(self) -> None:
++        name, n, goals, edges = load_instances()[0]
++        costs = [e[2] for e in edges]
++        shares = split_costs("thirds", costs)
++        self.assertEqual(over_budget_edges(costs, shares), [])
++        shares[1][3] += Fraction(1, 10 ** 9)
++        self.assertEqual(over_budget_edges(costs, shares), [3])
++        # A negative share is flagged even though it lowers the sum.
++        shares = split_costs("thirds", costs)
++        shares[0][5] = -Fraction(1, 10 ** 9)
++        self.assertEqual(over_budget_edges(costs, shares), [5])
++
++    def test_08_must_fail_loss_bound_with_half_the_hops(self) -> None:
++        # Shows the loss check is not vacuous: half the allowance is exceeded on a real run.
++        name, n, goals, edges = load_instances()[0]
++        costs = [e[2] for e in edges]
++        shares = split_costs("sevenths", costs)
++        seen = 0
++        for k in range(SHARES):
++            fl = [floor_grid(x, 10) for x in shares[k]]
++            pre, _ = dist_and_hops(n, goals, edges, shares[k])
++            post, hops = dist_and_hops(n, goals, edges, fl)
++            seen += loss_bound_violations(pre, post, hops, 10, Fraction(1, 2))
++        self.assertGreater(seen, 0)
++
++
++if __name__ == "__main__":
++    unittest.main()

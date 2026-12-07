@@ -1,0 +1,16 @@
+# Worker Brief: `council-s192-r2` — R2 External 2-CLI Non-Claude Closure Audit of Track S192 (`EXP-Q84c`: Portals 231–233 `ultrametrica` + `kenwu-lab` + `openai/math` `oaM`)
+
+## Strict Rules
+- **CPU-ONLY READ-ONLY CLOSURE AUDIT.** NEVER touch GPU, PyTorch, HF models, `epistemic_rag.sqlite`, `track-s190`, `track-s191`, or `track-s193`.
+- **NO CLAUDE:** Use ONLY non-Claude external CLIs: **`muse`** (`muse-wonder-full-1.0`, `muse exec --model muse-wonder-full-1.0 --prompt-file <PATH> --workspace <SNAP> --reasoning-effort low --max-model-steps 24 --parallel-tool-calls --disable-write --disable-shell --disable-web-tools --disable-reminders --disable-request-user-input --no-foreign-personal-context --no-session-log --approval-mode never --disable-approval --json`, prepend `"Work strictly as a SINGLE agent; NEVER invoke workflow/subagent delegation tools"` + section guide) AND **`vibe`** (`$HOME/.local/bin/vibe --model mistral-large-4-0 --thinking low --enabled-tools read_file --max-turns 35 --time-limit 360`, forbid bash/shell, parallel `read_file`-only prompt + section guide).
+- **CLEAN PROMPT:** NEVER leak model/vendor/tier/CLI names inside audit prompts (log provenance only in the report and `AUDIT_LOG.md`).
+- **Snapshot Discipline:** Stage ONE read-only snapshot at `$HOME/.cache/aletheia-snaps/s192_audit/r2` (`PYTHONDONTWRITEBYTECODE=1`), verify ALL `20/20` R1 closures (`R1-H1..H5`, `R1-M1..M9`, `R1-L1..L6` from `$HOME/Projects/expedition/verification/reports/AUDIT-S192-P231-MATH-R1.md`) and hunt for any remaining bypasses or regressions in `$HOME/Projects/expedition/track-s192-p231-exact-math/`, run deterministic verification (`3x -I` on `test_s192_exact.py` and `s192_verify_all.py --json` + `--live-lean --json`, live `Lean 4.36.0` compile on `S192ExactCompanion.lean`, `aletheia audit-check --scripts --lean-audit --safety-scan --include-host-hygiene --strict-unseeded --strict-ancestors`), then **`chmod -R u+w` and DELETE the snapshot** before posting verdict!
+
+## Specific R2 Verification Targets
+1. Verify **`R1-H1..H5`**: `s!"{(sorry : Nat)}"` + `r#" " "#` lexer defense, `@[simp]`/`«...»`/`α`/section-shadow theorem extraction, strict `permitted_axioms` + canonical signature binding, live `Lean 4.36.0` `#print axioms` proving `0 Classical.choice` across `12/12` theorems (`1 []`, `4 [propext]`, `7 [propext, Quot.sound]`), and genuine computed $\mathbb{Q}^4$ $S^3$ / non-vacuous companion theorems!
+2. Verify **`R1-M1..M9`** & **`R1-L1..L6`**: ancestor-symlink + atomic `s192_safe_io.py`, `CS-09` `conflict_with_n=3`, `Track_S161_AG4_spread_exact_Z2_oracle`, real Tutte-Coxeter SPFA + Bareiss `8,008` `Had.16.3` + `2^16` `A_16` + Kantorovich dual flow, honest separate Python/Lean RSS, `AST_DUP_DEF={}`, and `STAGE1_VERDICT.json` (`04ac429d...`) vs `S192_REPORT.md` (`3f43cf24...`) exact numeric parity!
+
+## Output & Mandatory Completion Handoff (`SOP-17`)
+- Write report to `$HOME/Projects/expedition/verification/reports/AUDIT-S192-P231-MATH-R2.md` (with `sha256sum` & `SNAP_DELETED=1`).
+- Append audit verdict row to `$HOME/Projects/expedition/verification/AUDIT_LOG.md`.
+- Post `<= 12`-line `[done]` receipt to `@coordinator` via `post_message` and call `swarm_wait` in the **same final turn**!

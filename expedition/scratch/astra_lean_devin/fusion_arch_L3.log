@@ -1,0 +1,529 @@
+I would lock **12 universal theorems and one closed witness**. Two design choices matter for the strength of those locks:
+
+- The deep theorem relates **two independently supplied, dimension-changing chains**. Its hypothesis contains only the layerwise squares; its conclusion contains both the compiled weight square and commutation of the actual forward passes.
+- The Frobenius theorem takes **only** the unquantized weight square and the two Gram identities as hypotheses. Neither norm preservation nor a residual bound is an input.
+
+Below, `Lock.foo : Prop` is the **definition of the closed theorem type**, not a proof, an assumption, or a field of a structure supplied by the caller. The public theorem heads are listed at the end. This makes the entire mathematical contract expressible before any target has a proof body.
+
+This is a read-only blueprint. I checked the witness arithmetic explicitly below; I have **not** run Lean 4.36.0 or obtained an axiom report for completed proofs. The distinction matters: a signature can lock the mathematics, but only the implementations can earn `[]`.
+
+## Shared kernel
+
+Use an ordinary Lean module with **no import lines**: implicit `Init`, not `prelude`. Rationals have positive denominators by construction and need not be reduced. Thus scalar equality is cross-multiplication, matrix equality is pointwise scalar equality, and neither is Lean equality of representatives.
+
+```lean
+set_option autoImplicit false
+
+namespace WeightSpaceHolonomy
+
+structure ZPair where
+  p : Nat
+  n : Nat
+
+namespace ZPair
+
+def eqv (a b : ZPair) : Prop := a.p + b.n = b.p + a.n
+def le  (a b : ZPair) : Prop := a.p + b.n ≤ b.p + a.n
+
+def add (a b : ZPair) : ZPair := ⟨a.p + b.p, a.n + b.n⟩
+def neg (a : ZPair) : ZPair := ⟨a.n, a.p⟩
+def mul (a b : ZPair) : ZPair :=
+  ⟨a.p * b.p + a.n * b.n, a.p * b.n + a.n * b.p⟩
+def timesNat (a : ZPair) (k : Nat) : ZPair := ⟨a.p * k, a.n * k⟩
+
+def ofInt : Int → ZPair
+  | .ofNat a   => ⟨a, 0⟩
+  | .negSucc b => ⟨0, b + 1⟩
+
+def diff : Nat → Nat → Int
+  | a, 0         => .ofNat a
+  | 0, b+1       => .negSucc b
+  | a+1, b+1     => diff a b
+
+def toInt (a : ZPair) : Int := diff a.p a.n
+
+end ZPair
+
+structure RatQ where
+  num : ZPair
+  predDen : Nat
+
+namespace RatQ
+
+def den (a : RatQ) : Nat := a.predDen + 1
+
+-- (u+1)(v+1) has predecessor uv+u+v.
+def prodPred (u v : Nat) : Nat := u * v + u + v
+
+def ofZ (a : ZPair) : RatQ := ⟨a, 0⟩
+def frac (a : Int) (predDen : Nat) : RatQ := ⟨ZPair.ofInt a, predDen⟩
+def whole (a : Int) : RatQ := frac a 0
+
+def eqv (a b : RatQ) : Prop :=
+  ZPair.eqv (a.num.timesNat b.den) (b.num.timesNat a.den)
+
+def le (a b : RatQ) : Prop :=
+  ZPair.le (a.num.timesNat b.den) (b.num.timesNat a.den)
+
+def pos (a : RatQ) : Prop := a.num.n < a.num.p
+
+def add (a b : RatQ) : RatQ :=
+  ⟨(a.num.timesNat b.den).add (b.num.timesNat a.den),
+   prodPred a.predDen b.predDen⟩
+
+def neg (a : RatQ) : RatQ := ⟨a.num.neg, a.predDen⟩
+def sub (a b : RatQ) : RatQ := add a (neg b)
+
+def mul (a b : RatQ) : RatQ :=
+  ⟨a.num.mul b.num, prodPred a.predDen b.predDen⟩
+
+end RatQ
+
+inductive Ix : Nat → Type where
+  | z {n : Nat} : Ix (n+1)
+  | s {n : Nat} : Ix n → Ix (n+1)
+
+def sameIx : {n : Nat} → Ix n → Ix n → Bool
+  | _, .z,   .z   => true
+  | _, .z,   .s _ => false
+  | _, .s _, .z   => false
+  | _, .s i, .s j => sameIx i j
+
+def sumI {α : Type} (zero : α) (add : α → α → α) :
+    (n : Nat) → (Ix n → α) → α
+  | 0, _   => zero
+  | n+1, f => add (f .z) (sumI zero add n (fun i => f (.s i)))
+
+structure Ops (α : Type) where
+  zero : α
+  one : α
+  add : α → α → α
+  mul : α → α → α
+
+def zo : Ops ZPair := ⟨⟨0, 0⟩, ⟨1, 0⟩, ZPair.add, ZPair.mul⟩
+def qo : Ops RatQ := ⟨RatQ.whole 0, RatQ.whole 1, RatQ.add, RatQ.mul⟩
+
+abbrev Mat (α : Type) (m n : Nat) := Ix m → Ix n → α
+abbrev QMat := Mat RatQ
+abbrev ZMat := Mat ZPair
+abbrev QVec (m : Nat) := QMat m 1
+abbrev ZVec (m : Nat) := ZMat m 1
+
+def MatEq {α : Type} {m n : Nat} (R : α → α → Prop)
+    (X Y : Mat α m n) : Prop := ∀ i j, R (X i j) (Y i j)
+
+def mm {α : Type} {m k n : Nat} (o : Ops α)
+    (X : Mat α m k) (Y : Mat α k n) : Mat α m n :=
+  fun i j => sumI o.zero o.add k (fun t => o.mul (X i t) (Y t j))
+
+def tr {α : Type} {m n : Nat} (X : Mat α m n) : Mat α n m :=
+  fun i j => X j i
+
+def eye {α : Type} (o : Ops α) (n : Nat) : Mat α n n :=
+  fun i j => match sameIx i j with
+             | true  => o.one
+             | false => o.zero
+
+def Iq (n : Nat) : QMat n n := eye qo n
+def Oq (m n : Nat) : QMat m n := fun _ _ => qo.zero
+def Oz (m n : Nat) : ZMat m n := fun _ _ => zo.zero
+
+def qeq {m n : Nat} (X Y : QMat m n) : Prop := MatEq RatQ.eqv X Y
+def zeq {m n : Nat} (X Y : ZMat m n) : Prop := MatEq ZPair.eqv X Y
+def qm {m k n : Nat} (X : QMat m k) (Y : QMat k n) := mm qo X Y
+def zm {m k n : Nat} (X : ZMat m k) (Y : ZMat k n) := mm zo X Y
+
+def qa {m n : Nat} (X Y : QMat m n) : QMat m n :=
+  fun i j => RatQ.add (X i j) (Y i j)
+def qs {m n : Nat} (X Y : QMat m n) : QMat m n :=
+  fun i j => RatQ.sub (X i j) (Y i j)
+def sc {m n : Nat} (s : RatQ) (X : QMat m n) : QMat m n :=
+  fun i j => RatQ.mul s (X i j)
+def liftZ {m n : Nat} (X : ZMat m n) : QMat m n :=
+  fun i j => RatQ.ofZ (X i j)
+
+local infixl:72 " ⬝ " => qm
+local infixl:72 " ⬝ᶻ " => zm
+local infixl:65 " +ₘ " => qa
+local infixl:65 " -ₘ " => qs
+local infix:50 " ≈ₘ " => qeq
+local infix:50 " ≈ᵣ " => RatQ.eqv
+local infix:50 " ≈ᶻ " => zeq
+
+def frobSq {m n : Nat} (X : QMat m n) : RatQ :=
+  sumI qo.zero qo.add m (fun i =>
+    sumI qo.zero qo.add n (fun j => RatQ.mul (X i j) (X i j)))
+
+def normSq {n : Nat} (v : QVec n) : RatQ := frobSq v
+```
+
+`Ops` deliberately supplies **operations, not laws**. The public targets below specialize to the concrete `zo` or `qo`; there is no parameter through which a caller can assume the rational ring laws or the desired matrix identities.
+
+## 1. Affine compilation
+
+The convention is output-by-input. The second layer composes on the **left**, and its weight acts on the first layer’s bias. `run` is defined independently of `compile`.
+
+```lean
+structure AffineLayer (m n : Nat) where
+  W : QMat m n
+  b : QVec m
+
+def evalA {m n : Nat} (a : AffineLayer m n) (x : QVec n) : QVec m :=
+  (a.W ⬝ x) +ₘ a.b
+
+def Inter {n n' m m' : Nat} (S : QMat n' n) (T : QMat m' m)
+    (a : AffineLayer m n) (a' : AffineLayer m' n') : Prop :=
+  ((T ⬝ a.W) ≈ₘ (a'.W ⬝ S)) ∧ ((T ⬝ a.b) ≈ₘ a'.b)
+
+def aid (n : Nat) : AffineLayer n n := ⟨Iq n, Oq n 1⟩
+
+def comp {n h m : Nat} (b : AffineLayer m h) (a : AffineLayer h n) :
+    AffineLayer m n :=
+  ⟨b.W ⬝ a.W, (b.W ⬝ a.b) +ₘ b.b⟩
+
+def edit {m n : Nat} (a e : AffineLayer m n) : AffineLayer m n :=
+  ⟨a.W +ₘ e.W, a.b +ₘ e.b⟩
+
+inductive Chain : Nat → Nat → Nat → Type where
+  | nil (n : Nat) : Chain 0 n n
+  | snoc {l n h m : Nat} :
+      Chain l n h → AffineLayer m h → Chain (l+1) n m
+
+def compile : {l n m : Nat} → Chain l n m → AffineLayer m n
+  | _, _, _, .nil n    => aid n
+  | _, _, _, .snoc c a => comp a (compile c)
+
+def run : {l n m : Nat} → Chain l n m → QVec n → QVec m
+  | _, _, _, .nil _, x    => x
+  | _, _, _, .snoc c a, x => evalA a (run c x)
+
+inductive Links : {l n n' m m' : Nat} →
+    Chain l n m → Chain l n' m' → QMat n' n → QMat m' m → Prop where
+  | nil {n n' : Nat} (S : QMat n' n) :
+      Links (.nil n) (.nil n') S S
+  | snoc {l n n' h h' m m' : Nat}
+      {c : Chain l n h} {c' : Chain l n' h'}
+      {a : AffineLayer m h} {a' : AffineLayer m' h'}
+      {S : QMat n' n} {M : QMat h' h} {T : QMat m' m} :
+      Links c c' S M → Inter M T a a' →
+      Links (.snoc c a) (.snoc c' a') S T
+
+namespace Lock
+
+def affine_eval : Prop :=
+  ∀ {n n' m m' : Nat} (S : QMat n' n) (T : QMat m' m)
+    (a : AffineLayer m n) (a' : AffineLayer m' n'),
+    Inter S T a a' → ∀ x : QVec n,
+      (T ⬝ evalA a x) ≈ₘ evalA a' (S ⬝ x)
+
+def affine_comp : Prop :=
+  ∀ {n n' h h' m m' : Nat}
+    (S : QMat n' n) (M : QMat h' h) (T : QMat m' m)
+    (a : AffineLayer h n) (a' : AffineLayer h' n')
+    (b : AffineLayer m h) (b' : AffineLayer m' h'),
+    Inter S M a a' → Inter M T b b' →
+    Inter S T (comp b a) (comp b' a')
+
+def affine_chain : Prop :=
+  ∀ {l n n' m m' : Nat} (c : Chain l n m) (c' : Chain l n' m')
+    (S : QMat n' n) (T : QMat m' m),
+    Links c c' S T →
+    Inter S T (compile c) (compile c') ∧
+    (∀ x : QVec n, (T ⬝ run c x) ≈ₘ run c' (S ⬝ x))
+
+def edit_iff : Prop :=
+  ∀ {n n' m m' : Nat} (S : QMat n' n) (T : QMat m' m)
+    (a e : AffineLayer m n) (a' e' : AffineLayer m' n'),
+    Inter S T a a' →
+    (Inter S T (edit a e) (edit a' e') ↔
+      ((T ⬝ e.W) ≈ₘ (e'.W ⬝ S)) ∧ ((T ⬝ e.b) ≈ₘ e'.b))
+
+end Lock
+```
+
+## 2. Protected spans and LoRA
+
+`compileA` needs only `P U ≈ U`. Requiring `P² ≈ P` in the theorem would unnecessarily exclude other valid compilers. The multitask lock allows **different subspace widths and adapter ranks for every task**.
+
+```lean
+def compileA {r d : Nat} (A : QMat r d) (P : QMat d d) : QMat r d :=
+  A ⬝ (Iq d -ₘ P)
+
+def sumM {K m d : Nat} (F : Ix K → QMat m d) : QMat m d :=
+  fun u v => sumI qo.zero qo.add K (fun j => F j u v)
+
+namespace Lock
+
+def lora_span : Prop :=
+  ∀ {m r d k : Nat} (W : QMat m d) (B : QMat m r)
+    (A : QMat r d) (U : QMat d k),
+    (A ⬝ U) ≈ₘ Oq r k →
+    (((B ⬝ A) ⬝ U) ≈ₘ Oq m k) ∧
+    (∀ (c : QVec k) (x : QVec d), x ≈ₘ (U ⬝ c) →
+      ((W +ₘ (B ⬝ A)) ⬝ x) ≈ₘ (W ⬝ x))
+
+def lora_left_inverse : Prop :=
+  ∀ {m r d k : Nat} (B : QMat m r) (L : QMat r m)
+    (A : QMat r d) (U : QMat d k),
+    (L ⬝ B) ≈ₘ Iq r →
+    ((((B ⬝ A) ⬝ U) ≈ₘ Oq m k) ↔ ((A ⬝ U) ≈ₘ Oq r k))
+
+def projector_compile : Prop :=
+  ∀ {m m' d d' r k : Nat} (A : QMat r d) (P : QMat d d)
+    (U : QMat d k) (B : QMat m r)
+    (W : QMat m d) (W' : QMat m' d') (S : QMat d' d) (T : QMat m' m),
+    (P ⬝ U) ≈ₘ U →
+    ((compileA A P ⬝ U) ≈ₘ Oq r k) ∧
+    (((B ⬝ compileA A P) ⬝ U) ≈ₘ Oq m k) ∧
+    ((((T ⬝ W) ⬝ U) ≈ₘ ((W' ⬝ S) ⬝ U)) →
+      ((T ⬝ (W +ₘ (B ⬝ compileA A P))) ⬝ U) ≈ₘ ((W' ⬝ S) ⬝ U))
+
+def multitask : Prop :=
+  ∀ {K d m : Nat} (k r : Ix K → Nat)
+    (U : (i : Ix K) → QMat d (k i))
+    (B : (i : Ix K) → QMat m (r i))
+    (A : (i : Ix K) → QMat (r i) (k i)),
+    (∀ i, (tr (U i) ⬝ U i) ≈ₘ Iq (k i)) →
+    (∀ i j, i ≠ j → (tr (U i) ⬝ U j) ≈ₘ Oq (k i) (k j)) →
+    ∀ i, (sumM (fun j => (B j ⬝ A j) ⬝ tr (U j)) ⬝ U i)
+      ≈ₘ (B i ⬝ A i)
+
+end Lock
+```
+
+The scope of the last implication in `projector_compile` is intentional: **both annihilation conclusions are unconditional on `W`, `W'`, `S`, or `T` satisfying any square**. Only preservation of the square needs the original restricted square.
+
+## 3. Quantized commutation
+
+`QuantMat` stores integer codes and a positive rational scale. It does not assume a rounding algorithm, a scale-selection policy, or an error bound. The defect identity therefore applies to any integer codes, including saturated low-bit codes. Representable range is a separate, checkable predicate.
+
+```lean
+structure QuantMat (m n : Nat) where
+  scale : RatQ
+  scalePos : RatQ.pos scale
+  q : ZMat m n
+
+def dequant {m n : Nat} (Q : QuantMat m n) : QMat m n :=
+  sc Q.scale (liftZ Q.q)
+
+def residual {m n : Nat} (W : QMat m n) (Q : QuantMat m n) : QMat m n :=
+  W -ₘ dequant Q
+
+def defect {n n' m m' : Nat} (S : QMat n' n) (T : QMat m' m)
+    (Q : QuantMat m n) (Q' : QuantMat m' n') : QMat m' n :=
+  (T ⬝ dequant Q) -ₘ (dequant Q' ⬝ S)
+
+def Grid4 {m n : Nat} (X : ZMat m n) : Prop :=
+  ∀ i j, ZPair.le (ZPair.ofInt (-8)) (X i j) ∧
+         ZPair.le (X i j) (ZPair.ofInt 7)
+
+namespace Lock
+
+def residual_iff : Prop :=
+  ∀ {n n' m m' : Nat} (W : QMat m n) (W' : QMat m' n')
+    (S : QMat n' n) (T : QMat m' m) (Q : QuantMat m n) (Q' : QuantMat m' n'),
+    (T ⬝ W) ≈ₘ (W' ⬝ S) →
+    (defect S T Q Q' ≈ₘ
+      ((residual W' Q' ⬝ S) -ₘ (T ⬝ residual W Q))) ∧
+    (((T ⬝ dequant Q) ≈ₘ (dequant Q' ⬝ S)) ↔
+      ((T ⬝ residual W Q) ≈ₘ (residual W' Q' ⬝ S)))
+
+def integer_scale : Prop :=
+  (∀ {n n' m m' : Nat} (S : ZMat n' n) (T : ZMat m' m)
+     (Q : QuantMat m n) (Q' : QuantMat m' n'),
+     Q.scale ≈ᵣ Q'.scale →
+     (T ⬝ᶻ Q.q) ≈ᶻ (Q'.q ⬝ᶻ S) →
+     (((liftZ T ⬝ dequant Q) ≈ₘ (dequant Q' ⬝ liftZ S)) ∧
+      (defect (liftZ S) (liftZ T) Q Q' ≈ₘ Oq m' n))) ∧
+  (∀ {m n r k : Nat} (Q : QuantMat m n) (B : ZMat m r)
+     (A : ZMat r n) (U : QMat n k) (sD : RatQ),
+     (liftZ A ⬝ U) ≈ₘ Oq r k →
+     ((dequant Q +ₘ sc sD (liftZ (B ⬝ᶻ A))) ⬝ U) ≈ₘ (dequant Q ⬝ U))
+
+def frobenius_bound : Prop :=
+  ∀ {n n' m m' : Nat} (W : QMat m n) (W' : QMat m' n')
+    (S : QMat n' n) (T : QMat m' m) (Q : QuantMat m n) (Q' : QuantMat m' n'),
+    (T ⬝ W) ≈ₘ (W' ⬝ S) →
+    (tr T ⬝ T) ≈ₘ Iq m →
+    (S ⬝ tr S) ≈ₘ Iq n' →
+    RatQ.le (frobSq (defect S T Q Q'))
+      (RatQ.add (RatQ.mul (RatQ.whole 2) (frobSq (residual W Q)))
+                (RatQ.mul (RatQ.whole 2) (frobSq (residual W' Q'))))
+
+end Lock
+```
+
+The conjunction in `integer_scale` separates two facts with genuinely different hypotheses. In particular, an adapter’s non-interference does **not** depend on finding an integer intertwiner or matching the adapter scale to the base scale. Its scale can even be an arbitrary rational.
+
+## 4. Holonomy and the closed witness
+
+Nonzero means **not pointwise equivalent to zero**, not inequality of function objects. The holonomy conclusion measures the error on the original integer vector embedded in the rational space; it does not normalize the vector or assume its squared norm is positive.
+
+```lean
+def roundErr {d h : Nat} (D : QMat d h) (H : QuantMat h d)
+    (v : ZVec d) : QVec d :=
+  ((D ⬝ dequant H) -ₘ Iq d) ⬝ liftZ v
+
+namespace Lock
+
+def bottleneck : Prop :=
+  ∀ {d h : Nat} (H : QuantMat h d) (D : QMat d h) (v : ZVec d),
+    (¬ (v ≈ᶻ Oz d 1)) →
+    (H.q ⬝ᶻ v) ≈ᶻ Oz h 1 →
+    (normSq (roundErr D H v) ≈ᵣ normSq (liftZ v)) ∧
+    RatQ.pos (normSq (liftZ v))
+
+end Lock
+```
+
+Here are the complete witness definitions. The row constructors have **no fallback cell**: an incorrect row length is a dimension error, not a silent zero. The primed base and primed LoRA factors are explicit data, not defined by conjugating the unprimed answer.
+
+```lean
+namespace FourBit
+
+def emptyI {α : Type} (i : Ix 0) : α := nomatch i
+
+def consI {α : Type} {n : Nat} (a : α) (f : Ix n → α) : Ix (n+1) → α
+  | .z   => a
+  | .s i => f i
+
+def row1 {α : Type} (a : α) : Ix 1 → α := consI a emptyI
+def row2 {α : Type} (a b : α) : Ix 2 → α := consI a (row1 b)
+def row4 {α : Type} (a b c d : α) : Ix 4 → α :=
+  consI a (consI b (row2 c d))
+
+def codes {m n : Nat} (X : Mat Int m n) : ZMat m n :=
+  fun i j => ZPair.ofInt (X i j)
+
+def W : ZMat 2 4 := codes (row2
+  (row4 1 2 (-1) 3)
+  (row4 (-2) 1 2 (-1)))
+
+def Wp : ZMat 2 4 := codes (row2
+  (row4 (-2) 1 2 (-1))
+  (row4 (-1) 3 1 2))
+
+def A : ZMat 1 4 := codes (row1 (row4 1 (-1) 2 (-2)))
+def B : ZMat 2 1 := codes (row2 (row1 2) (row1 (-1)))
+
+def Ap : ZMat 1 4 := codes (row1 (row4 2 (-2) 1 (-1)))
+def Bp : ZMat 2 1 := codes (row2 (row1 1) (row1 2))
+
+def S : ZMat 4 4 := codes (row4
+  (row4 0 0 1 0) (row4 0 0 0 1)
+  (row4 1 0 0 0) (row4 0 1 0 0))
+
+def T : ZMat 2 2 := codes (row2 (row2 0 (-1)) (row2 1 0))
+
+def U : ZMat 4 2 := codes (row4
+  (row2 1 0) (row2 1 0) (row2 0 1) (row2 0 1))
+
+def V : ZMat 4 2 := codes (row4
+  (row2 1 0) (row2 (-1) 0) (row2 0 1) (row2 0 (-1)))
+
+def dW  : ZMat 2 4 := B ⬝ᶻ A
+def dWp : ZMat 2 4 := Bp ⬝ᶻ Ap
+def enc : ZMat 2 4 := tr U
+def v : ZVec 4 := tr A
+
+-- Unit numerator, denominator p+1. Positivity is a constructor proof.
+def pack {m n : Nat} (p : Nat) (X : ZMat m n) : QuantMat m n :=
+  ⟨RatQ.frac 1 p, by change 1 ≤ 1; constructor, X⟩
+
+def base   := pack 1 W
+def baseP  := pack 1 Wp
+def delta  := pack 3 dW
+def deltaP := pack 3 dWp
+def hub    := pack 1 enc
+def dec : QMat 4 2 := liftZ U
+
+def codesOK : Prop :=
+  Grid4 W ∧ Grid4 Wp ∧ Grid4 A ∧ Grid4 B ∧ Grid4 Ap ∧ Grid4 Bp ∧
+  Grid4 dW ∧ Grid4 dWp ∧ Grid4 enc ∧ Grid4 U ∧ Grid4 V ∧
+  Grid4 S ∧ Grid4 T ∧ Grid4 v
+
+end FourBit
+
+namespace Lock
+
+open FourBit
+
+def witness4 : Prop :=
+  codesOK ∧
+  ((tr (liftZ U) ⬝ liftZ V) ≈ₘ Oq 2 2) ∧
+  ((tr (liftZ U) ⬝ liftZ U) ≈ₘ sc (RatQ.whole 2) (Iq 2)) ∧
+  ((tr (liftZ V) ⬝ liftZ V) ≈ₘ sc (RatQ.whole 2) (Iq 2)) ∧
+  ((dequant delta ⬝ liftZ U) ≈ₘ Oq 2 2) ∧
+  (frobSq (dequant delta ⬝ liftZ V) ≈ᵣ RatQ.frac 25 3) ∧
+  RatQ.pos (frobSq (dequant delta ⬝ liftZ V)) ∧
+  ((liftZ T ⬝ (dequant base +ₘ dequant delta)) ≈ₘ
+    ((dequant baseP +ₘ dequant deltaP) ⬝ liftZ S)) ∧
+  ((dequant hub ⬝ dec) ≈ₘ Iq 2) ∧
+  ((enc ⬝ᶻ v) ≈ᶻ Oz 2 1) ∧
+  (normSq (roundErr dec hub v) ≈ᵣ RatQ.whole 10) ∧
+  RatQ.pos (normSq (roundErr dec hub v))
+
+end Lock
+```
+
+**Arithmetic check.** `U` uses the sums of coordinate pairs; `V` uses their differences. Thus `UᵀV = 0` and `UᵀU = VᵀV = 2I₂`. These are two actual two-dimensional subspaces, not two duplicate or zero columns.
+
+| Quantity | Exact value |
+|---|---|
+| `B A` | rows `(2, −2, 4, −4)`, `(−1, 1, −2, 2)` |
+| `B' A'` | rows `(2, −2, 1, −1)`, `(4, −4, 2, −2)` |
+| `A U`, `A V` | `(0, 0)`, `(2, 4)` |
+| `dequant(delta) V` | rows `(1, 2)`, `(−1/2, −1)` |
+| Squared edit response | `1 + 4 + 1/4 + 1 = 25/4` |
+| `4(base + delta)` after dequantization | rows `(4, 2, 2, 2)`, `(−5, 3, 2, 0)` |
+| `4(baseP + deltaP)` after dequantization | rows `(−2, 0, 5, −3)`, `(2, 2, 4, 2)` |
+| Four times **either side** of edited commutation | rows `(5, −3, −2, 0)`, `(4, 2, 2, 2)` |
+
+`T` negates the second row and moves it to the first; right multiplication by `S` exchanges the two column pairs. All **stored codes**, including the materialized rank-one updates, are in `[-4,4]`, strictly inside the requested signed 4-bit interval `[-8,7]`. An intermediate product need not fit in four bits; the definitions use exact accumulation, not wrapping arithmetic.
+
+Finally, the dequantized encoder is `Uᵀ/2` and the decoder is `U`. Their product **in hub space** is `I₂`, certifying that the hub has rank exactly two. In the opposite order they annihilate `v = (1,−1,2,−2)ᵀ`. The round-trip **error** is consequently `−v`, with squared norm `10`. This distinguishes a real bottleneck from a zero encoder or a badly chosen decoder.
+
+## Exact theorem heads
+
+These are declaration **heads** for the proof-writing phase, not bodyless declarations to insert into a Lean build. The code blocks defining the locks above need no assumed theorems. Freeze the bodies of their transitive definitions as well as these heads; freezing only the names `Lock.*` would leave a way to weaken the specification.
+
+```lean
+theorem affine_eval       : Lock.affine_eval
+theorem affine_comp       : Lock.affine_comp
+theorem affine_chain      : Lock.affine_chain
+theorem edit_iff          : Lock.edit_iff
+
+theorem lora_span         : Lock.lora_span
+theorem lora_left_inverse : Lock.lora_left_inverse
+theorem projector_compile : Lock.projector_compile
+theorem multitask         : Lock.multitask
+
+theorem residual_iff      : Lock.residual_iff
+theorem integer_scale     : Lock.integer_scale
+theorem frobenius_bound   : Lock.frobenius_bound
+
+theorem bottleneck        : Lock.bottleneck
+theorem witness4          : Lock.witness4
+
+end WeightSpaceHolonomy
+```
+
+## Constructive proof plan
+
+**Scalar foundation.** Prove the necessary `Nat` addition, multiplication, cancellation, and order facts by structural induction; in particular, multiplication by `d+1` reflects equality and order. For `ZPair`, derive congruence under `eqv` by expanding both sides into natural sums and products. Prove `toInt (ofInt z) = z`, `eqv (ofInt (toInt a)) a`, and `eqv a b ↔ toInt a = toInt b`. The second statement must be `eqv`, not structure equality: `(4,3)` and `(1,0)` represent the same integer. For `RatQ`, first prove `prodPred u v + 1 = (u+1)*(v+1)`. Clear positive denominators to prove equivalence, order compatibility, ring laws, and additive cancellation. For square positivity, compare the two natural components of a numerator: equality gives square zero; either strict ordering gives a nonzero natural magnitude with strictly positive square. No quotient or rational normalization algorithm is needed.
+
+**Finite sums and matrices.** Induct on `n` in `sumI` to prove pointwise congruence, sum of zero, distribution over addition, scalar extraction, and exchange of two finite sums. Prove identity-row and identity-column selection by splitting the selected `Ix` into `.z` and `.s`. Matrix associativity then follows entrywise by distributing into a double sum, exchanging its indices, and reassociating each scalar product. The same kernel gives transpose of product, zero absorption, bilinearity, and `liftZ (X ⬝ᶻ Y) ≈ₘ (liftZ X ⬝ liftZ Y)`. Use explicit reflexivity, symmetry, transitivity, and operation-congruence lemmas for `≈ₘ`; **never** convert it to equality of functions.
+
+**Affine targets.** For evaluation, distribute `T`, reassociate the product on `x`, and use the two given squares separately. For composition the bias calculation is `T(b.W a.b + b.b) ≈ b'.W M a.b + b'.b ≈ b'.W a'.b + b'.b`. Induct on `Links` for the chain theorem: identity and zero laws handle `nil`; `affine_comp` proves the compiled square at `snoc`, while `affine_eval` and the induction hypothesis prove the `run` clause. For `edit_iff`, distribute both edited squares and cancel pointwise using the **given base squares**. The reverse direction adds the base and edit squares.
+
+**LoRA targets.** Reassociate `(BA)U` to `B(AU)`; for the span clause, transport across `x ≈ₘ Uc` and distribute. For necessity, multiply the zero equation on the left by `L` and use `LB ≈ₘ I`; setting `L = tr B` gives the left-isometric case. For the compiler, `(I−P)U ≈ U−PU ≈ 0`, after which the restricted edited square reduces to the restricted base square. In particular `P = U Uᵀ` fixes `U` when `UᵀU ≈ I`. For multitask, first move multiplication by `U i` inside the sum. The `j`th summand is `B j A j ((U j)ᵀ U i)`. Split `j = i` constructively by recursion on `Ix`; eliminate the equality **before** substituting task widths. Exactly one summand survives. This avoids any equality between matrices of different dependent widths.
+
+**Quantized targets.** Write `D = dequant Q`. The residual convention fixes the sign: `E'S − TE = W'S − D'S − TW + TD ≈ TD − D'S`. The iff follows from pointwise `X−Y ≈ 0 ↔ X ≈ Y`. For integer equivariance, lift the integer product equality and extract the common scale; the adapter clause instead extracts its own scale from `B(AU)`. For the bound, prove the scalar identity
+\[
+2x^2+2y^2-(x-y)^2=(x+y)^2.
+\]
+Square nonnegativity and finite-sum monotonicity give the matrix inequality. To prove the two norm invariances without a spectral theorem, define the diagonal sum locally in the proof kernel and establish that `frobSq X` equals the diagonal sum of **either** `XᵀX` **or** `XXᵀ`. Use the first form on `TE`, where the middle factor is `TᵀT`; use the second on `E'S`, where it is `SSᵀ`. Apply the matrix inequality to `E'S − TE`. This works for rectangular isometries and for zero dimensions.
+
+**Holonomy, witness, and audit.** Lift the integer kernel equation, extract the scale, and reduce the error to `−liftZ v`. Squaring removes the sign. To derive strict positivity from the actual negative hypothesis `¬ (v ≈ᶻ 0)`, recursively inspect the finite vector using decidable natural equality: return either a nonzero coordinate or a pointwise zero proof. The latter contradicts the hypothesis; the former supplies a positive square, and every other summand is nonnegative. For the witness, split the finite row and column indices by constructors. Use kernel reduction on the integer cells and short constructor proofs of natural inequalities. For the larger rational expressions, use the already proved congruence and sum lemmas to replace intermediate values by the small fractions in the arithmetic table; this avoids normalizing unnecessarily large unreduced denominators.
+
+The acceptance gate is Lean **4.36.0**, no explicit imports, followed by `#print axioms` on **every public theorem and every private or supporting theorem**, not just `witness4`. Require an empty dependency list for each; Lean may print this as “does not depend on any axioms” rather than the literal characters `[]`. A clean source scan alone is insufficient: a reused `Init` lemma or generated proof can bring in a transitive dependency even when the target proof never names it.

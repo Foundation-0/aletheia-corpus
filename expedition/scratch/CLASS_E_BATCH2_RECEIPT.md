@@ -1,0 +1,37 @@
+# Execution Receipt: `class-e-batch2-shipper` (`#7216`, `2026-12-06 UTC`)
+
+- **Worker:** `class-e-batch2-shipper` | **Spend:** `$0.00` (CPU-only, strict `H4` 0-Claude, `WEIGHTS=0`, `PYCACHE=0`, `apros` PRs)
+- **`S129` Coordinator-vs-Crystal Findings (`20L <= 30L`):** `$HOME/Projects/expedition/track-s129-rewrite-holonomy-cs09/FINDINGS.md`
+- **`S129` Diagnostic Sealed Receipt:** `$HOME/Projects/expedition/track-s129-rewrite-holonomy-cs09/s129_coordinator_vs_crystal_results.json` (`result_sha256: 8bdf21956c0977d6ee5d85f7a1f034810908b56c373b143b5b75560c16197102`)
+- **Lossless Queue Archive:** `$HOME/Projects/expedition/cartography/EXPERIMENTATION_QUEUE_ARCHIVE_DEC06.md` (`sha256: 9a516d2a21d5b5afacc85473ad503c318f4b81c58a5e3c374a90f06ceff1d401`, preserving `100%` of `1,627` prior lines verbatim, pre-archive `sha256: 4b510711267efe206eb516c84883eeaa167b552975955ed8dcd906af3e56144a`)
+
+## 1. Live `S129` Self-Rewriting Diagnostic on Coordinator Compactions vs. `coordinator_crystal.md`
+
+Fulfilling `Foundation-0/cave-expedition#39` (*"Run the self-rewriting instruments on the coordinator's own summaries"*), `diagnose_compaction_vs_crystal.py` (`55/55 = 100.0%` `aletheia mutate --guards require_ok` killed, `3x -I` bit-identical, privacy-sanitized aggregate JSON receipt only — zero raw transcript text or host paths) executed Track `S129`'s exact operators directly across all **`96` chronological coordinator `CHECKPOINT` compaction summaries** (`2026-11-21T06:49Z`–`2026-12-06T20:27Z`, `sequence_sha256: ee163dc5abfb...`) versus patch-in-place **`coordinator_crystal.md`** (`9,022 B`, `sha256: 6f60dfd287e2...`, `B = 4,000` seeded permutations, `seed = 20261206`):
+
+- **Two-Regime Law-4 Verdict:** **`SURFACE_STABLE_SYMBOLIC_EVAPORATION`**
+  - Unlike fixed-seed rewrites (`pratikgx/1000-rewrites-later`, `19/19` Markov-trapped), rolling compactions evade naive `S129` `zlib` shrinkage (`15433/11545 = 1.3368`) and period-2 ping-pong trapping (`0/94` steps with lag-2 < lag-1, `0` near-traps `< 3/20`, `E_25 = 0.2361`, `E_end = 0.2541`, origin drift $d_{J,c3} = 2633/5247 = 0.5018$, $d_{J,w2} = 6574/6881 = 0.9554$, `C1` trend `p = 1/4001`, $SO(3)$ holonomy `0.9286`) because new operational logs refill the `~36 KiB` byte budget.
+  - **Selective Symbolic Evaporation:** Verbatim LaTeX mathematical equations decay **`10.22×` faster** than bare track identifiers (`319615/31278`):
+    - **Identifiers** (`S*`, `AUDIT-*`, `EXP-*`, `PREREG-*`, `HWI-*`, `LPI-*`, `SOP-*`): lag 1 `1318/2406 = 54.78%`, lag 2 `906/2391 = 37.89%`, lag 3 `732/2375 = 30.82%`, lag 5 `601/2346 = 25.62%`, lag 10 `452/2289 = 19.75%`, lag 20 `328/2134 = 15.37%`.
+    - **LaTeX equations** (`$...$` / `$$...$$` with relational operator): lag 1 **`26/485 = 5.36%`**, lag 2 `9/483 = 1.86%`, lag 3 `3/478 = 0.63%`, lag 5 **`0/469 = 0.00%`** (`0/446` at lag 10, `0/430` at lag 20; `11/96` checkpoints contain `0` LaTeX equations; paired sign-flip `id > latex` **`p = 1/4001`** over `84` pairs).
+    - **All substantive relational spans** (LaTeX + backtick code relations): lag 1 `584/3927 = 14.87%` -> lag 5 `230/3728 = 6.17%` -> lag 10 `144/3492 = 4.12%` (`3.68×` slower than IDs, paired `p = 1/4001` over `95` pairs).
+  - **Patch-in-Place `coordinator_crystal.md` Comparison:** Packs `27` LaTeX equations (`56` substantive formulas) into `9,022 B` (`4.01×` smaller than mean compaction `36,203 B`), achieving **`21.01×` higher LaTeX equation density** (`13824/4511 = 3.0645` vs `101376/695105 = 0.1458` / KiB) and **`5.41×` higher total formula density** (`6.3560` vs `1.1756` / KiB). Across the last 5 checkpoints (`#92..#96`), verbatim survival of crystal LaTeX equations is `[0, 0, 0, 0, 1] / 27` (all spans `[0, 0, 0, 0, 3] / 56`) even while post-adoption `#96` kept `15/28` crystal IDs.
+  - **Honest Law-4 Scope:** `coordinator_crystal.md` has undergone one patch-in-place update (`37 -> 56` formulas, Cycle 1 -> Cycle 2); longitudinal crystal persistence over $k \ge 5$ patch cycles is explicitly queued as `EXP-S129-CRYSTAL-LONGITUDINAL-TELEMETRY`.
+
+## 2. Four Unshipped Class-E Tracks Rescued & PR-Shipped (`SOP-11b`, `apros`)
+
+1. **`Track S129` (`https://github.com/Foundation-0/aletheia/pull/151`):**
+   - `evidence/track-s129-rewrite-holonomy-cs09/` (`3b16846`): full `19,019`-row `pratikgx/1000-rewrites-later` + `48`-req splash verifier (`51/51` mutate, `PARTIAL` Law-4 verdict, `785a29dd...`) + `diagnose_compaction_vs_crystal.py` (`55/55` mutate, `8bdf2195...`) + `FINDINGS.md` (`20L`) + `3x -I` R5 suites.
+2. **`Track S20d` (`https://github.com/Foundation-0/aletheia/pull/152`):**
+   - `evidence/track-s20d-claim-to-witness-tomography/` (`1be179e`): `11` AI verifier families vs `@orda-aska` `6` live `siliquant` PRs (`15` blocking catches, `4/7 -> 14/14` in-sample closure, Law-4 residual blind-spot lower bound, `85/85` mutate, `25/25` `BoolOp`, `3x -I` byte-exact certificate `ee5d84ac...` / `a97b28d3...`), cross-linked to `aletheia/claim_witness.py` with `EXTERNAL_EVIDENCE.md` (`check_048`) and `spec/twin_contract.json` (`AUDIT-118A` pending `#27`) synced.
+3. **`Track S142` (`https://github.com/Foundation-0/cave-expedition/pull/41`):**
+   - `studies/andean-khipu-tomography/` (`ae74667`, **`23/23` GitHub CI GREEN**): `619` archaeological khipus / `54,403` cords / `110,677` knots (`MIT`, `khipulab/open-khipu-repository @ 4039ca51f4de`), `G1 CONFIRMED` (`49/165` vs `2.10` null `23.3×`, `p_Holm = 4/1001`), `G2 PARTIAL` (Urton `S`/`Z` parity `FALSIFIED` as Simpson's paradox `E`-knot `72.7% Z` vs `L`-knot `47.6% Z`, controlled `L`-knot `p_Holm = 1/1`, color clustering & `R`/`V` summation role `CONFIRMED`), `G3 CONFIRMED` (`0` AST floats); `39.17 MiB` `.db` excluded from git and pinned via `fetch_khipu_db.py` (`60791303...`), with `--check-offline` CI workflow + locally verified live `--check`.
+4. **`Track S131` (`https://github.com/Moissanite-Labs/holosphere/pull/25`):**
+   - `studies/rational-cayley-steering-s131/` + `tests/test_rational_cayley_steering_s131_r5.py` (`350000d`): pure-$\mathbb{Q}$ `T1–T3` (`44/44` mutate, `11/11` `BoolOp`, `0` AST floats), controlled `3`-seed CPU Pre-Norm primary gate honestly `FALSIFIED`, secondary `alpha = 5.0` `W13-OBS-4b` diagnostic **`89.48×` lower BPB drift** (`0.024111` vs `2.157406`, `91.35×` vs `splash#864`, `100.0%` orth acc, `t = +131.37`, `p_Holm = 0.0`), `3x -I` + `TestRepoHygiene` PASS.
+
+## 3. `EXPERIMENTATION_QUEUE.md` Hard WIP Cap (`166 -> 16 <= 25`) & Ledger/Hygiene Verification
+
+- **Queue Pruning (`ZERO DELETION`):** Archived all `1,627` historical lines verbatim into `cartography/EXPERIMENTATION_QUEUE_ARCHIVE_DEC06.md`; active `cartography/EXPERIMENTATION_QUEUE.md` now holds strictly **`16` ranked active open rows (`<= 25` hard cap)**.
+- **Epistemic Health (`epistemic_health_check.py`):** **`HEALTHY (alerts=0, warns=0)`** — `K-07: PASS` (`kaizen-core.md` `50` eqs, `coordinator_crystal.md` `56` eqs), `K-08: PASS` (`11` `LPI`, `67` `HWI`, `13` `PI_INBOX`), **`K-09: PASS` (`queue_open_rows = 16 <= 25`)**, `K-10: PASS`.
+- **Ledgers Updated:** `cartography/EXPERIMENTATION_QUEUE.md`, `cartography/EXPERIMENTATION_QUEUE_ARCHIVE_DEC06.md`, `cartography/RECOVERY_AND_CONVERGENCE_MAP.md`, `verification/AUDIT_LOG.md` (`AUDIT-CLASS-E-BATCH2-SHIP-DEC06`).
+- **Hygiene:** `PYCACHE=0`, `WEIGHTS=0`, `aletheia audit-check --safety-scan PASS` on `track-s129`, `track-s20d`, `track-s131`, `EXPERIMENTATION_QUEUE.md`, `RECOVERY_AND_CONVERGENCE_MAP.md`, and appended `AUDIT_LOG.md` row (`0` secrets, `0` host paths, `0` CRLF, `0` bare `assert`s).

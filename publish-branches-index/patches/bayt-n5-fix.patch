@@ -1,0 +1,64 @@
+diff --git a/arabic-continuum/test_arabic_continuum_r5.py b/arabic-continuum/test_arabic_continuum_r5.py
+index b085e48..e469089 100644
+--- a/arabic-continuum/test_arabic_continuum_r5.py
++++ b/arabic-continuum/test_arabic_continuum_r5.py
+@@ -322,6 +322,13 @@ class TestOraclePrimitives(unittest.TestCase):
+         )
+         # Verify post-strip <4 filtered out ("running" -> "run" len 3, "mapped" -> "map" len 3)
+         self.assertEqual(o.en_content_stems("running mapped"), set())
++        # Verify 3-letter non-stopwords and pre-strip stopwords whose stripped stems are not stopwords
++        # ("indeed" -> "inde", "themselves" -> "themselv", "whereas" -> "wherea", "ourselves" -> "ourselv",
++        # "yourselves" -> "yourselv") are excluded cleanly (regression for bayt-al-hikma#2 mutate2 N5c).
++        self.assertEqual(
++            o.en_content_stems("cat dog sky running mapped indeed themselves whereas ourselves yourselves"),
++            set(),
++        )
+ 
+     def test_block_jaccard_and_naming_guard(self):
+         self.assertEqual(o.block_jaccard_cohesion_exact(["a", "b", "b", "c"], 2), (1, 3, Fraction(1, 3)))
+diff --git a/arabic-lexicon/test_arabic_lexicon_r5.py b/arabic-lexicon/test_arabic_lexicon_r5.py
+index ac14d91..f780d80 100644
+--- a/arabic-lexicon/test_arabic_lexicon_r5.py
++++ b/arabic-lexicon/test_arabic_lexicon_r5.py
+@@ -122,6 +122,19 @@ def test_primitives_holm_and_naming_guard():
+     check(oracle.light_stem_ar("\u0648\u0627\u0644\u0643\u062a\u0628\u0647\u0645") == "\u0643\u062a\u0628", "stem")
+     expect_error(lambda: oracle.en_content_stems(None), "INVALID_TYPE")
+     check(oracle.en_content_stems("wrapped wraps spinning walking fishes ships lorded") == {"wrap", "spin", "walk", "fish", "ship"}, "en stems")
++    # Verify 3-letter non-stopwords, post-strip 3-letter stems ("running" -> "run", "mapped" -> "map"),
++    # 4-letter -s preservation ("gods"), and pre-strip stopwords whose stripped stems are not stopwords
++    # ("indeed" -> "inde", "themselves" -> "themselv", "whereas" -> "wherea", "ourselves" -> "ourselv",
++    # "yourselves" -> "yourselv") are handled accurately (regression for bayt-al-hikma#2 mutate2 N5l).
++    check(
++        oracle.en_content_stems("cat dog sky running mapped indeed themselves whereas ourselves yourselves") == set(),
++        "en stems min-len-4 and pre-strip stopwords",
++    )
++    check(oracle.en_content_stems("gods theirs") == {"gods"}, "en stems 4-char -s and post-strip stopword")
++    check(
++        oracle.en_content_stems("seeing loved trees walked") == {"seeing", "loved", "tree", "walk"},
++        "en stems suffix thresholds and -ed non-double",
++    )
+     check(oracle.renyi2_concentration_pair({"a": 2, "b": 2}) == (8, 16, Fraction(1, 2)), "r2")
+     expect_error(lambda: oracle.renyi2_concentration_pair({}), "INVALID_COUNTS")
+     check(oracle.block_renyi2_cross_pair(["a", "a", "a", "b"], 2) == (2, 4, Fraction(1, 2)), "block r2")
+diff --git a/verify_all_standalone.py b/verify_all_standalone.py
+index 2b9f041..aa75f6f 100755
+--- a/verify_all_standalone.py
++++ b/verify_all_standalone.py
+@@ -87,7 +87,7 @@ STUDY_SPECS: tuple[dict[str, Any], ...] = (
+                 "24e3b164365b7d00fe22e067bcfbc4c298292d714c90491b1e944c344d26dea3"
+             ),
+             "test_arabic_continuum_r5.py": (
+-                "e766e7097d0dec2b6879a9c592214b16e11da476f433211e6f9fbbd89f69cc6d"
++                "847a6f7826c7adf1d01ebeb082cf3ac3217458c320835147d5a6d226ad9da0d4"
+             ),
+         },
+     },
+@@ -120,7 +120,7 @@ STUDY_SPECS: tuple[dict[str, Any], ...] = (
+                 "9d6da97ba142f00b624e23635c6618df9238229425a86b20e427fc0c7e7a11c8"
+             ),
+             "test_arabic_lexicon_r5.py": (
+-                "b83f0139030fb26bdcbeea09734161c650b58ec51fc44271a8e2bf62d9a4f69c"
++                "135538bb309fc4f149c9cbe8b1db11447565c6110802a7e475a016a686c29204"
+             ),
+         },
+     },

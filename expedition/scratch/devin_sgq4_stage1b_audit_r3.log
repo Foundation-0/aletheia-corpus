@@ -1,0 +1,87 @@
+I'll start by exploring the snapshot structure to understand what I'm auditing.
+
+Shell is denied by policy — I'll use the read-only file tools instead (fitting for a read-only audit).
+
+Shell execution is fully denied, so this will be a static-only audit — I'll note what that means for the hash-verification claim. Continuing with direct file inspection.
+
+## Audit Limitation (read first)
+
+All shell execution is blocked by a deny rule in this environment (`sha256sum`, `python3`/`pytest`, `find`, `wc` — both for me and via delegation). This audit is therefore **static source + artifact inspection only**. I could not recompute a single digest nor re-execute `test_sgq4_stage1b_sop25.py`. Everything below is grounded in the files as read; where a claim could only be settled by execution I say so explicitly rather than assert it.
+
+---
+
+## Closure Verification Results
+
+**Closure 1 — `<= $8.00` all-in settled bound & timeout: VERIFIED**
+- `H200_ALL_IN_SETTLED_RATE_USD_PER_HR = 6.90` [modal_sgq4_stage01.py:84-85](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/modal_sgq4_stage01.py), `STAGE1B_HARD_BUDGET_CAP_USD = 8.0` [modal_sgq4_stage01.py:113-113](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/modal_sgq4_stage01.py).
+- `ERR_STAGE1B_SETTLED_TIMEOUT_CAP` enforced in **both** paths: `execute_live_modal_stage` [modal_sgq4_stage01.py:5089-5094](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/modal_sgq4_stage01.py) and `run_dry_run_plan` [modal_sgq4_stage01.py:5274-5279](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/modal_sgq4_stage01.py). Both bound against `min(hard_budget, 8.0)`.
+- `4080/3600 × 6.90 = $7.82` ✓. Modal `timeout=int(timeout_seconds)` is wired from the same value [modal_sgq4_stage01.py:5000-5000](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/modal_sgq4_stage01.py); no `retries=` set (defaults 0), so no multi-attempt billing.
+- Rate bound is empirically supported: Stage-1 settled `$5.339781 / 2846.78s = $6.7526/hr` (wall) or `$6.8042/hr` (GPU-s) — both under `$6.90` (`FINDINGS_STAGE1.md:22`).
+- `steps=120`, `val_eval_every=30`, `max_train_wall_s=2600` present (`PREREG_AMENDMENT_003:152,156,144`) and actually consumed by the worker [sgq4_stage1.py:1631-1644](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/sgq4_stage1.py). Reserve is exactly `1380s` [sgq4_stage1.py:1930-1932](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/sgq4_stage1.py); Stage-1 empirics (merge `21.344s`, eval `781.17s`) fit the resulting `1200s` eval window with ~50% headroom.
+
+**Closure 2 — Protocol-completion & soundness binding: VERIFIED (with caveats P2-3/P2-4/P2-5)**
+- `evaluate_kg_sgq4_3_lift` binds all five fields and gates `passed` on `protocol_complete` [modal_sgq4_stage01.py:2885-2908](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/modal_sgq4_stage01.py); `verify_stage1_lift_receipt` raises `ERR_STAGE1_PROTOCOL_INCOMPLETE` [modal_sgq4_stage01.py:2986-2996](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/modal_sgq4_stage01.py). Production call site passes them for `is_stage1b` [sgq4_stage1.py:2205-2208](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/sgq4_stage1.py), and the trainer always emits `steps_planned` [modal_sgq4_stage01.py:4290-4293](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/modal_sgq4_stage01.py).
+- `evaluate_stage1b_kill_gates` enforces `protocol_complete` inside KG-1B-1 [sgq4_stage1.py:177-197](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/sgq4_stage1.py); `kg1_kl` bound `0.0 < kl <= 10.0` matches `kl_to_base_max: 10.0`.
+- Accepted/rejected axiom split is clean [sgq4_stage1.py:119-125](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/sgq4_stage1.py) and surfaced separately on the receipt [modal_sgq4_stage01.py:2936-2937](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/modal_sgq4_stage01.py). This genuinely fixes the sealed Stage-1 receipt, which conflated them as `axiom_violations: 2` (`artifacts/stage1_lift_receipt.json:5`).
+- `"supersedes_parent_kg_sgq4_3_for_stage2_grpo": false` (`PREREG_AMENDMENT_003:100`) and `"kl_to_base_max": 10.0` (`:80`) both present and machine-readable; mirrored in code [sgq4_stage1.py:218-219](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/sgq4_stage1.py).
+
+**Closure 3 — Two-layer defense-in-depth: VERIFIED**
+- Worker independently pins `forward_kl`, `stage1b_*` filenames, and re-hashes the container amendment [sgq4_stage1.py:1403-1441](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/sgq4_stage1.py). All helpers (`require_ok`, `sha256_bytes`, `read_regular_bytes`, `STAGE1B_*`) are module-level, so the guards are reachable in the spawned process.
+- Sealed-receipt guard fires **before** resume detection, so it covers resumed `stage1_a3` runs [sgq4_stage1.py:1871-1876](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/sgq4_stage1.py), plus a second adapter-level guard [sgq4_stage1.py:1921-1925](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/sgq4_stage1.py).
+- `verify_h4_clearance_receipt` widens `study_id` only when the amendment SHA is bound [modal_sgq4_stage01.py:576-577](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/modal_sgq4_stage01.py) and enforces `ERR_H4_AMEND3_SHA_MISMATCH` [modal_sgq4_stage01.py:601-606](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/modal_sgq4_stage01.py).
+
+**Closure 4 — Manifest & suite: COVERAGE VERIFIED, DIGESTS UNVERIFIED (P2-1), COMPLETENESS CLAIM FALSE (P2-2)**
+- Manifest covers **36/36** non-manifest files, 1:1, no misses, no extras — including `PREREG_AMENDMENT_003` (`:27`), `test_sgq4_stage1b_sop25.py` (`:35`), `artifacts/stage1b_test_report.json` (`:9`), `artifacts/stage1b_dry_run_plan.json` (`:8`).
+- All 7 internal cross-references agree with the manifest (amendment's 5 parent digests at `PREREG_AMENDMENT_003:113,114,116,22,162-164`; plan's amendment digest at `stage1b_dry_run_plan.json:113`; test report's plan payload at `stage1b_test_report.json:58`).
+
+---
+
+## Findings
+
+### P0 — none
+
+### P1 — none
+
+### P2
+
+**P2-1 · No digest or test re-execution possible; `all_passed` is a self-report.** Shell is denied, so SHA256SUMS correctness and `"all_passed": true` (`artifacts/stage1b_test_report.json:2`) are uncorroborated by this audit. Mitigating: SHA256SUMS is *not* load-bearing for run safety — `add_local_file` ships the on-disk sources I read [modal_sgq4_stage01.py:4969-4986](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/modal_sgq4_stage01.py), and the container re-verifies the amendment against a digest computed from that same on-disk file. Recommend an independent `sha256sum -c SHA256SUMS` + suite re-run before dispatch.
+
+**P2-2 · Closure #3's guards have zero test coverage, contradicting Closure #4.** No test imports or invokes `_stage1_train_subprocess_worker`; `ERR_STAGE1B_LORA_DIR`, in-worker `ERR_PREREG_AMEND3_SHA_MISMATCH`, `ERR_STAGE1B_GDUAL_CONFIG`, `ERR_STAGE1B_KL_CONFIG`, `ERR_STAGE1B_CORPUS_WEIGHTS` are never exercised [sgq4_stage1.py:1403-1441](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/sgq4_stage1.py). Likewise `execute_stage1_remote_h200`'s sealed guard (`sgq4_stage1.py:1874,1923`) is untested — the suite only covers the `modal_sgq4_stage01` variant [test_sgq4_stage1b_sop25.py:770-780](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/test_sgq4_stage1b_sop25.py). The `kl <= 10.0` upper bound is also untested (only `kl == 0.0`, `:570-580`). I verified all of these by reading; they fail closed.
+
+**P2-3 · Protocol binding is conditional, not unconditional.** `protocol_checked` is False when all four args are `None`, yielding `protocol_complete = True` [modal_sgq4_stage01.py:2885-2892](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/modal_sgq4_stage01.py), and the verifier only enforces when the keys exist [modal_sgq4_stage01.py:2986-2987](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/modal_sgq4_stage01.py). A receipt omitting the fields passes the Stage-2/3 gate silently — and such a receipt already exists on disk (`artifacts/stage1_lift_receipt.json:1-33`). Off the Stage-1B production path, but should be made unconditional for `sgq4_stage1_lift_receipt.v1`.
+
+**P2-4 · Stage-1B lift receipt is indistinguishable from Stage-1's at the Stage-2 gate.** `evaluate_kg_sgq4_3_lift` hardcodes `"study_id": "EXP-SGQ4-V1"` even for Stage-1B [modal_sgq4_stage01.py:2910-2912](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/modal_sgq4_stage01.py), and `verify_stage1_lift_receipt` requires exactly that value [modal_sgq4_stage01.py:2974-2974](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/modal_sgq4_stage01.py). The receipt core carries no `stage1_variant` and no amendment-003 binding — contrast the proofs doc, which is correctly labelled `EXP-SGQ4-V1B` [sgq4_stage1.py:2242-2245](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/sgq4_stage1.py). The amendment states KG-SGQ4-3 "remains strictly enforced on `stage1b_lift_receipt.json`", but nothing binds the verifier to that file. **Must be closed before any Stage-2 ($65) clearance**; does not affect this $8 decision.
+
+**P2-5 · Weaker fallback when `steps_planned` is absent.** `protocol_complete = (not stopped_wall) and (not stopped_oom)`, both defaulting to `False`, so an empty `sft_result` scores as protocol-complete [sgq4_stage1.py:181-191](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/sgq4_stage1.py). Not independently exploitable (an empty dict also drives `g_pen=0.0`, failing `kg1_gdual`), and the fallback exists for the legacy Stage-1 result. Should be gated on variant.
+
+**P2-6 · The real train budget is `2700s − setup`, not `2600s`, and 120 KL-anchored steps are untimed.** The worker clamps to the deadline *after* model load [sgq4_stage1.py:1608-1613](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/sgq4_stage1.py), so the effective loop budget is `2700 − (corpus + 106 GiB load + G_dual calibration)`. Forward-KL adds a second full forward per micro-batch [modal_sgq4_stage01.py:4084-4113](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/modal_sgq4_stage01.py). From Stage-1 (160 non-KL steps in 2008.76s incl. setup), I estimate ~8.5s/step → ~12s/step with KL → ~1,400s for 120 steps against ~2,050s available: **~1.5x margin**. Adequate, but unmeasured — and Round 3's new coupling means any overrun sets `stopped_on_wall_budget=True`, failing KG-1B-1 *and* the lift receipt, i.e. full ~$7.8 spend for a hard FAIL. This is the single most material residual risk.
+
+**P2-7 · The ladder is tracked in GPU-only dollars while caps are stated in settled dollars.** `_write_spend_receipt_safe` computes `conservative_usd` at `$5.00/hr` [modal_sgq4_stage01.py:631-633](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/modal_sgq4_stage01.py) and that is what accumulates into `cumulative_total_usd` (`artifacts/modal_spend_ledger.json:2`). Actual settled is `$13.139440` vs ledger `$10.3995` (`FINDINGS_STAGE1.md:22`) — a ~26% undercount, while `enforce_stage_budget_guard` tests `$107.00` against the undercounted figure [modal_sgq4_stage01.py:518-522](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/modal_sgq4_stage01.py). Immaterial here ($88.6 headroom) but compounds badly at Stage-2's $65.
+
+### P3
+
+**P3-1** · `_write_spend_receipt_safe` hardcodes `"study_id": "EXP-SGQ4-V1"`, so the Stage-1B spend receipt will be mislabelled [modal_sgq4_stage01.py:636-636](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/modal_sgq4_stage01.py).
+
+**P3-2** · The worker's "independent" re-hash compares against `amend_sha`, which Layer 1 derived from the *same* container file [sgq4_stage1.py:1936-1936](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/sgq4_stage1.py). It is a TOCTOU check, not an independent binding; passing `plan["prereg_amendment_003_sha256"]` through would be strictly stronger.
+
+**P3-3** · `KG-1B-1_details` omits `rejected_disallowed_axiom_attempts` [sgq4_stage1.py:221-234](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/sgq4_stage1.py). Closure #2 asks for the split to be visible on the receipt *and* KG-1B-1; it is only on the receipt and in sibling `stage1_diversity_metrics`.
+
+**P3-4** · `ax_ok = av.get("axiom_ok", True)` fail-opens the soundness gate for verdicts missing the field [sgq4_stage1.py:114-114](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/sgq4_stage1.py). Unreachable in practice — the field is always written (`modal_sgq4_stage01.py:2092,2177`) — but a `.get(..., False)` default would be correct.
+
+**P3-5** · No lower bound or pinning on `timeout_seconds`/`steps` for `stage1b_sop25`: the CLI default of `2700s` (`modal_sgq4_stage01.py:5842`) passes the cap guard [modal_sgq4_stage01.py:5268-5284](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/modal_sgq4_stage01.py) while guaranteeing wall-truncation. Only the amendment SHA pin prevents hyperparameter drift.
+
+**P3-6** · Amendment-003's digest is passed under a parameter named for 002: `compute_stage1_config_fingerprint(..., amendment_002_sha256=amend_sha, ...)` [sgq4_stage1.py:1860-1869](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/sgq4_stage1.py). Cosmetic.
+
+**P3-7** · No fail-closed action on non-zero `active_apps_post_teardown`; the value is recorded and ignored [modal_sgq4_stage01.py:5136-5148](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit/modal_sgq4_stage01.py). Stage-1 recorded `1` (`artifacts/MODAL_SPEND_RECEIPT.json:2,18`), explained as a 1s stopping transition in `FINDINGS_STAGE1.md:23`.
+
+---
+
+## Summary
+
+`P0: 0 | P1: 0 | P2: 7 | P3: 7`
+
+No defect permits a breach of the `$8.00` settled bound, bypasses the `accepted_axiom_violations == 0` soundness gate on the production path, or overwrites sealed Stage-1 artifacts. The two-layer worker guards and both sealed-overwrite guards are present and statically sound; the budget arithmetic is internally consistent and empirically supported by Stage-1's settled billing. The strongest reservations are evidentiary (P2-1/P2-2: nothing could be re-executed, and Closure #3's guards are untested) and forward-looking (P2-4: the Stage-1B lift receipt is not distinguishable at the Stage-2 gate; P2-6: the KL-anchored step-time assumption is unmeasured with an all-or-nothing payoff). None of these meets the P0/P1 bar for this specific `$8` pre-spend decision.
+
+Two actions I would take before dispatch, neither blocking: run `sha256sum -c SHA256SUMS` and `python3 test_sgq4_stage1b_sop25.py` in a shell without the deny rules, and treat P2-4 as a hard blocker on the Stage-2 clearance.
+
+**VERDICT: CLEAR_FOR_LIVE_SPEND**

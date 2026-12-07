@@ -1,0 +1,709 @@
+CLEANED s29-r3-dsgo AND COPIED s22c-r2-dsgo
+
+> build · deepseek-v4.1-flash
+I'll start by reading the contents of the current directory to find the 5 files.
+$ ls -la; echo "---"; find . -maxdepth 2 -type f | head -50
+total 160
+drwx------ 1 shahid shahid   274 Nov 23 15:30 .
+drwx------ 1 shahid shahid   132 Nov 23 20:38 ..
+-rw-r--r-- 1 shahid shahid 39249 Nov 23 18:04 f2x_perfect_poly_audit.py
+-rw------- 1 shahid shahid  5622 Nov 23 15:11 f2x_perfect_poly_certificate.json
+-rw-r--r-- 1 shahid shahid 32721 Nov 23 14:36 f2x_perfect_poly_oracle.py
+-rw-r--r-- 1 shahid shahid 20966 Nov 23 18:17 F2X_PERFECT_POLY_REPORT.md
+-rw-r--r-- 1 shahid shahid 55121 Nov 23 18:04 test_f2x_perfect_poly_r5.py
+---
+./f2x_perfect_poly_oracle.py
+./f2x_perfect_poly_audit.py
+./test_f2x_perfect_poly_r5.py
+./f2x_perfect_poly_certificate.json
+./F2X_PERFECT_POLY_REPORT.md
+> build · deepseek-v4.1-flash
+→ Read f2x_perfect_poly_certificate.json 
+> build · deepseek-v4.1-flash
+→ Read F2X_PERFECT_POLY_REPORT.md 
+> build · deepseek-v4.1-flash
+→ Read f2x_perfect_poly_oracle.py 
+> build · deepseek-v4.1-flash
+→ Read f2x_perfect_poly_audit.py 
+> build · deepseek-v4.1-flash
+→ Read test_f2x_perfect_poly_r5.py 
+> build · deepseek-v4.1-flash
+→ Read test_f2x_perfect_poly_r5.py [offset=836]
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s22c-r2-dsgo && python3 - <<'PY'
+import copy, hashlib, sys, traceback
+sys.path.insert(0,'.')
+import f2x_perfect_poly_audit as audit, f2x_perfect_poly_oracle as oracle
+
+def resign(c):
+    out=copy.deepcopy(c)
+    psha=hashlib.sha256(audit.canonical_json_bytes(out['payload'])).hexdigest()
+    out['payload_sha256']=psha
+    env={'schema_version':out['schema_version'],'track_id':out['track_id'],'payload_sha256':psha,'payload':out['payload']}
+    out['certificate_sha256']=hashlib.sha256(audit.canonical_json_bytes(env)).hexdigest()
+    return out
+
+cert=audit.build_certificate()
+print('cert sha', hashlib.sha256(audit.canonical_json_bytes(cert)).hexdigest())
+for label, mut in [
+  ('total=0', lambda p: p['pillar3_canaday_11_and_deg14_census'].__setitem__('total_monic_polys_deg_1_to_14',0)),
+  ('density 1/0', lambda p: p['pillar3_canaday_11_and_deg14_census'].__setitem__('density_deg_1_to_14_q','1/0')),
+  ('density 3/0', lambda p: p['pillar3_canaday_11_and_deg14_census'].__setitem__('density_deg_1_to_14_q','3/0')),
+  ('perfect_count=0', lambda p: p['pillar3_canaday_11_and_deg14_census'].__setitem__('perfect_count_deg_1_to_14',0)),
+]:
+    c=copy.deepcopy(cert); mut(c['payload']); c=resign(c)
+    try:
+        r=audit.secondary_audit_payload(c['payload']); print(label,'ACCEPTED',r)
+    except BaseException as e:
+        print(label,'secondary:',type(e).__name__, getattr(e,'code',''), str(e)[:120])
+    try:
+        r=audit.verify_certificate_dict(c, full_replay=False); print(label,'verify ACCEPTED',r)
+    except BaseException as e:
+        print(label,'verify:',type(e).__name__, getattr(e,'code',''), str(e)[:120])
+PY
+cert sha 5969b8ca5ca45db4c502eec153040c21b932a75d9dcb344821bbf25e6d8ea7dc
+total=0 secondary: ZeroDivisionError  Fraction(9, 0)
+total=0 verify: ZeroDivisionError  Fraction(9, 0)
+density 1/0 secondary: F2xPerfectError INVALID_RATIONAL [INVALID_RATIONAL] density_deg_1_to_14_q: leading zero in denominator
+density 1/0 verify: F2xPerfectError INVALID_RATIONAL [INVALID_RATIONAL] density_deg_1_to_14_q: leading zero in denominator
+density 3/0 secondary: F2xPerfectError INVALID_RATIONAL [INVALID_RATIONAL] density_deg_1_to_14_q: leading zero in denominator
+density 3/0 verify: F2xPerfectError INVALID_RATIONAL [INVALID_RATIONAL] density_deg_1_to_14_q: leading zero in denominator
+perfect_count=0 secondary: F2xPerfectError SECONDARY_AUDIT_FAILED [SECONDARY_AUDIT_FAILED] secondary algebraic cross-check failed
+perfect_count=0 verify: F2xPerfectError SECONDARY_AUDIT_FAILED [SECONDARY_AUDIT_FAILED] secondary algebraic cross-check failed
+> build · deepseek-v4.1-flash
+$ cd /tmp && python3 - <<'PY'
+import time
+
+def build_sieve(maxdeg):
+    limit = 1 << (maxdeg+1)
+    spf = [0]*limit
+    cof = [0]*limit
+    for m in range(4, limit, 2):
+        spf[m]=2; cof[m]=m>>1
+    for p in range(3, 1 << (maxdeg//2 + 1), 2):
+        if spf[p]!=0:
+            continue
+        dp = p.bit_length()-1
+        nb = 1 << (maxdeg - dp + 1)
+        prod = [0]*nb
+        for b in range(1, nb):
+            prod[b] = (prod[b>>1]<<1) ^ (p if (b&1) else 0)
+        for b in range(p, nb, 2):
+            v = prod[b]
+            if spf[v]==0:
+                spf[v]=p; cof[v]=b
+    for p in range(2, limit):
+        if spf[p]==0:
+            spf[p]=p; cof[p]=1
+    return spf,cof
+
+t=time.time(); spf,cof=build_sieve(20); print('sieve20',time.time()-t)
+# count irreds deg 1..20
+for d in range(1,21):
+    c=sum(1 for a in range(1<<d,1<<(d+1)) if spf[a]==a)
+    print(d,c)
+PY
+sieve20 12.044593334197998
+1 2
+2 1
+3 2
+4 3
+5 6
+6 9
+7 18
+8 30
+9 56
+10 99
+11 186
+12 335
+13 630
+14 1161
+15 2182
+16 4080
+17 7710
+18 14532
+19 27594
+20 52377
+> build · deepseek-v4.1-flash
+$ cd /tmp && python3 - <<'PY'
+import time
+
+def build_sieve(maxdeg):
+    limit = 1 << (maxdeg+1)
+    spf = [0]*limit; cof=[0]*limit
+    for m in range(4, limit, 2):
+        spf[m]=2; cof[m]=m>>1
+    for p in range(3, 1 << (maxdeg//2 + 1), 2):
+        if spf[p]!=0: continue
+        dp=p.bit_length()-1
+        nb=1 << (maxdeg-dp+1)
+        prod=[0]*nb
+        for b in range(1,nb):
+            prod[b]=(prod[b>>1]<<1) ^ (p if (b&1) else 0)
+        for b in range(p,nb,2):
+            v=prod[b]
+            if spf[v]==0:
+                spf[v]=p; cof[v]=b
+    for p in range(2,limit):
+        if spf[p]==0:
+            spf[p]=p; cof[p]=1
+    return spf,cof
+
+def mul(a,b):
+    r=0
+    while b:
+        if b&1: r^=a
+        a<<=1; b>>=1
+    return r
+
+def sigma_pp(p,e):
+    acc=1; pw=1
+    for _ in range(e):
+        pw=mul(pw,p); acc^=pw
+    return acc
+
+t=time.time(); spf,cof=build_sieve(20); print('sieve',time.time()-t)
+limit=1<<21
+cache={}
+perf=[]
+t=time.time()
+for a in range(2,limit):
+    rem=a; res=1
+    while rem>1:
+        p=spf[rem]; e=0
+        while rem>1 and spf[rem]==p:
+            e+=1; rem=cof[rem]
+        key=(p,e)
+        sp=cache.get(key)
+        if sp is None:
+            sp=sigma_pp(p,e); cache[key]=sp
+        res=mul(res,sp)
+    if res==a:
+        perf.append(a)
+print('census',time.time()-t,'perf',perf,'cache',len(cache))
+PY
+sieve 10.044764757156372
+census 152.63372206687927 perf [6, 36, 54, 120, 2470, 2640, 3144, 3780, 32640, 41280, 52632, 67184, 1098176, 1157904] cache 111321
+> build · deepseek-v4.1-flash
+$ cd /tmp && python3 - <<'PY'
+import time
+
+def build_sieve(maxdeg):
+    limit = 1 << (maxdeg+1)
+    spf = [0]*limit; cof=[0]*limit
+    for m in range(4, limit, 2):
+        spf[m]=2; cof[m]=m>>1
+    for p in range(3, 1 << (maxdeg//2 + 1), 2):
+        if spf[p]!=0: continue
+        dp=p.bit_length()-1
+        nb=1 << (maxdeg-dp+1)
+        prod=[0]*nb
+        for b in range(1,nb):
+            prod[b]=(prod[b>>1]<<1) ^ (p if (b&1) else 0)
+        for b in range(p,nb,2):
+            v=prod[b]
+            if spf[v]==0:
+                spf[v]=p; cof[v]=b
+    for p in range(2,limit):
+        if spf[p]==0:
+            spf[p]=p; cof[p]=1
+    return spf,cof
+
+def mul(a,b):
+    r=0
+    while b:
+        if b&1: r^=a
+        a<<=1; b>>=1
+    return r
+
+t=time.time(); spf,cof=build_sieve(20); print('sieve',time.time()-t)
+limit=1<<21
+sig=[0]*limit; sig[1]=1
+x_sig=[(1<<(e+1))-1 for e in range(21)]
+perf=[]
+t=time.time()
+for a in range(2,limit):
+    p=spf[a]
+    if p==a:
+        s=a^1
+    elif p==2:
+        tz=(a & -a).bit_length()-1
+        s=mul(x_sig[tz], sig[a>>tz])
+    else:
+        q=cof[a]
+        if spf[q]!=p:
+            s=mul(p^1, sig[q])
+        else:
+            rem=q; pw=p; pe=1^p
+            while spf[rem]==p:
+                pw=mul(pw,p); pe^=pw; rem=cof[rem]
+            s=mul(pe, sig[rem])
+    sig[a]=s
+    if s==a: perf.append(a)
+print('census',time.time()-t,'perf',perf)
+PY
+sieve 9.146599769592285
+census 62.95780968666077 perf [6, 36, 54, 120, 2470, 2640, 3144, 3780, 32640, 41280, 52632, 67184, 1098176, 1157904]
+> build · deepseek-v4.1-flash
+$ cat > /tmp/probe_tamper.py <<'PY'
+import copy, hashlib, sys
+sys.path.insert(0,'[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s22c-r2-dsgo')
+import f2x_perfect_poly_audit as audit, f2x_perfect_poly_oracle as oracle
+
+def resign(c):
+    out=copy.deepcopy(c)
+    psha=hashlib.sha256(audit.canonical_json_bytes(out['payload'])).hexdigest()
+    out['payload_sha256']=psha
+    env={'schema_version':out['schema_version'],'track_id':out['track_id'],'payload_sha256':psha,'payload':out['payload']}
+    out['certificate_sha256']=hashlib.sha256(audit.canonical_json_bytes(env)).hexdigest()
+    return out
+
+cert=audit.build_certificate()
+P1=lambda p: p['pillar1_f2x_ring_and_sigma']
+P2=lambda p: p['pillar2_splitting_perfect_characterization']
+P3=lambda p: p['pillar3_canaday_11_and_deg14_census']
+P4=lambda p: p['pillar4_odd_perfect_obstruction_frontier']
+CEN=lambda p: P3(p)['census_deg_1_to_14']
+CAN=lambda p: P3(p)['canaday_11_sporadic']
+DUAL=lambda p: P2(p)['duality_witnesses_n_1_to_6']
+NEG=lambda p: P2(p)['negative_controls']
+ANCH=lambda p: P1(p)['canaday_anchor_x_xp1']
+
+cases=[]
+def add(label, fn): cases.append((label,fn))
+
+add('all_pillars_false', lambda p: p.__setitem__('all_pillars_verified',False))
+add('all_pillars_int1', lambda p: p.__setitem__('all_pillars_verified',1))
+add('novelty_N2', lambda p: p.__setitem__('novelty_label','N2'))
+add('novelty_int', lambda p: p.__setitem__('novelty_label',1))
+add('oracle_approx', lambda p: p.__setitem__('oracle_class','approx'))
+add('oracle_none', lambda p: p.__setitem__('oracle_class',None))
+add('track_wrong', lambda p: p.__setitem__('track_id','WRONG'))
+add('schema_wrong', lambda p: p.__setitem__('schema_version','9.9.9'))
+add('prior_bogus_item', lambda p: p['prior_art_quarantine_n0'].__setitem__(0,'bogus prior art'))
+add('prior_extra', lambda p: p['prior_art_quarantine_n0'].append('bogus'))
+add('prior_replaced', lambda p: p.__setitem__('prior_art_quarantine_n0',['bogus']*3))
+add('prior_str', lambda p: p.__setitem__('prior_art_quarantine_n0','bogus'))
+add('extra_top', lambda p: p.__setitem__('extra',1))
+add('missing_p1', lambda p: p.pop('pillar1_f2x_ring_and_sigma'))
+
+add('p1_rabin_matches0', lambda p: P1(p).__setitem__('rabin_vs_sieve_matches_deg_1_to_8',0))
+add('p1_rabin_checked0', lambda p: P1(p).__setitem__('rabin_vs_sieve_checked_deg_1_to_8',0))
+add('p1_mult0', lambda p: P1(p).__setitem__('multiplicativity_and_divisor_checks',0))
+add('p1_geom0', lambda p: P1(p).__setitem__('geometric_sigma_identity_checks',0))
+add('p1_all_false', lambda p: P1(p).__setitem__('all_verified',False))
+add('p1_all_int1', lambda p: P1(p).__setitem__('all_verified',1))
+add('p1_irred_wrong', lambda p: P1(p)['irred_counts_deg_1_to_12'].__setitem__(0,3))
+add('p1_irred_extra', lambda p: P1(p)['irred_counts_deg_1_to_12'].append(2))
+add('p1_irred_bool', lambda p: P1(p)['irred_counts_deg_1_to_12'].__setitem__(0,True))
+add('p1_irred_str', lambda p: P1(p).__setitem__('irred_counts_deg_1_to_12','bogus'))
+add('p1_anchor_bogus', lambda p: ANCH(p).__setitem__('poly','bogus'))
+add('p1_anchor_sigx0', lambda p: ANCH(p).__setitem__('sigma_x_mask',0))
+add('p1_anchor_siga0', lambda p: ANCH(p).__setitem__('sigma_a_mask',0))
+add('p1_anchor_proper1', lambda p: ANCH(p).__setitem__('proper_divisor_sum_char2',1))
+add('p1_anchor_extra', lambda p: ANCH(p).__setitem__('extra',1))
+add('p1_extra', lambda p: P1(p).__setitem__('extra',1))
+add('p1_anchor_missing', lambda p: ANCH(p).pop('sigma_x_mask'))
+add('p1_rabin_bool', lambda p: P1(p).__setitem__('rabin_vs_sieve_matches_deg_1_to_8',True))
+
+add('p2_duality_empty', lambda p: P2(p).__setitem__('duality_witnesses_n_1_to_6',[]))
+add('p2_dual_bad_deg', lambda p: DUAL(p)[0].__setitem__('degree',99))
+add('p2_dual_bad_exp', lambda p: DUAL(p)[0].__setitem__('exponent_2n_minus_1',99))
+add('p2_dual_bad_n', lambda p: DUAL(p)[0].__setitem__('n',9))
+add('p2_dual_extra', lambda p: DUAL(p)[0].__setitem__('extra',1))
+add('p2_dual_missing', lambda p: DUAL(p)[0].pop('duality_exact'))
+add('p2_dual_flag_false', lambda p: DUAL(p)[0].__setitem__('duality_exact',False))
+add('p2_neg_true', lambda p: NEG(p)[0].__setitem__('is_perfect',True))
+add('p2_neg_ab99', lambda p: NEG(p)[0].update({'a':99,'b':99}))
+add('p2_neg_extra', lambda p: NEG(p)[0].__setitem__('extra',1))
+add('p2_neg_missing', lambda p: NEG(p)[0].pop('b'))
+add('p2_neg_a_bool', lambda p: NEG(p)[0].__setitem__('a',True))
+add('p2_neg_flag_int0', lambda p: NEG(p)[0].__setitem__('is_perfect',0))
+add('p2_pairs_wrong', lambda p: P2(p).__setitem__('perfect_splitting_pairs',[[1,1],[3,3],[7,7],[14,15]]))
+add('p2_pairs_empty', lambda p: P2(p).__setitem__('perfect_splitting_pairs',[]))
+add('p2_pairs_len3', lambda p: P2(p).__setitem__('perfect_splitting_pairs',[[1,1,1]]))
+add('p2_pairs_str', lambda p: P2(p).__setitem__('perfect_splitting_pairs','bogus'))
+add('p2_extra', lambda p: P2(p).__setitem__('extra',1))
+add('p2_checked287', lambda p: P2(p).__setitem__('nonconstant_pairs_checked',287))
+add('p2_maxexp17', lambda p: P2(p).__setitem__('max_exponent_checked',17))
+add('p2_char_false', lambda p: P2(p).__setitem__('characterization_a_eq_b_eq_2n_minus_1',False))
+add('p2_all_false', lambda p: P2(p).__setitem__('all_verified',False))
+add('p2_neg_count4', lambda p: NEG(p).pop())
+add('p2_neg_b99', lambda p: NEG(p)[1].__setitem__('b',99))
+
+add('p3_total0', lambda p: P3(p).__setitem__('total_monic_polys_deg_1_to_14',0))
+add('p3_total_neg', lambda p: P3(p).__setitem__('total_monic_polys_deg_1_to_14',-1))
+add('p3_total32767', lambda p: P3(p).__setitem__('total_monic_polys_deg_1_to_14',32767))
+add('p3_density_1_0', lambda p: P3(p).__setitem__('density_deg_1_to_14_q','1/0'))
+add('p3_density_0_0', lambda p: P3(p).__setitem__('density_deg_1_to_14_q','0/0'))
+add('p3_density_3_0', lambda p: P3(p).__setitem__('density_deg_1_to_14_q','3/0'))
+add('p3_density_nonreduced', lambda p: P3(p).__setitem__('density_deg_1_to_14_q','9/32766'))
+add('p3_density_1_1', lambda p: P3(p).__setitem__('density_deg_1_to_14_q','1/1'))
+add('p3_density_int', lambda p: P3(p).__setitem__('density_deg_1_to_14_q',3))
+add('p3_density_huge', lambda p: P3(p).__setitem__('density_deg_1_to_14_q','9'*1234))
+add('p3_density_wrong', lambda p: P3(p).__setitem__('density_deg_1_to_14_q','1/2'))
+add('p3_dec6_wrong', lambda p: P3(p).__setitem__('density_deg_1_to_14_dec6','0.999999'))
+add('p3_negzero_wrong', lambda p: P3(p).__setitem__('neg_zero_normalization_witness','0.000001'))
+add('p3_perfect0', lambda p: P3(p).__setitem__('perfect_count_deg_1_to_14',0))
+add('p3_split2', lambda p: P3(p).__setitem__('splitting_count_deg_1_to_14',2))
+add('p3_spor7', lambda p: P3(p).__setitem__('sporadic_count_deg_1_to_14',7))
+add('p3_census_mask10', lambda p: CEN(p)[0].__setitem__('mask',10))
+add('p3_census_shift999', lambda p: CEN(p)[0].__setitem__('shift_x_plus_1_mask',999))
+add('p3_census_split_false', lambda p: CEN(p)[0].__setitem__('is_splitting',False))
+add('p3_census_fac_bogus', lambda p: CEN(p)[0].__setitem__('factorization','bogus'))
+add('p3_census_deg1', lambda p: CEN(p)[0].__setitem__('degree',1))
+add('p3_census_extra', lambda p: CEN(p)[0].__setitem__('extra',1))
+add('p3_census_missing', lambda p: CEN(p)[0].pop('degree'))
+add('p3_census_bool_mask', lambda p: CEN(p)[0].__setitem__('mask',True))
+add('p3_census_empty', lambda p: P3(p).__setitem__('census_deg_1_to_14',[]))
+add('p3_census_str', lambda p: P3(p).__setitem__('census_deg_1_to_14','bogus'))
+add('p3_can_mask6', lambda p: CAN(p)[0].__setitem__('mask',6))
+add('p3_can_omega2', lambda p: CAN(p)[0].__setitem__('omega',2))
+add('p3_can_omega99', lambda p: CAN(p)[0].__setitem__('omega',99))
+add('p3_can_fac_bogus', lambda p: CAN(p)[0].__setitem__('factorization','bogus'))
+add('p3_can_shift0', lambda p: CAN(p)[0].__setitem__('shift_x_plus_1_mask',0))
+add('p3_can_deg0', lambda p: CAN(p)[0].__setitem__('degree',0))
+add('p3_can_self_true', lambda p: CAN(p)[0].__setitem__('self_symmetric',True))
+add('p3_can_extra', lambda p: CAN(p)[0].__setitem__('extra',1))
+add('p3_can_missing', lambda p: CAN(p)[0].pop('omega'))
+add('p3_can_empty', lambda p: P3(p).__setitem__('canaday_11_sporadic',[]))
+add('p3_selfsym_extra', lambda p: P3(p).__setitem__('canaday_self_symmetric_masks',[67184,1]))
+add('p3_selfsym_str', lambda p: P3(p).__setitem__('canaday_self_symmetric_masks','bogus'))
+add('p3_can_count0', lambda p: P3(p).__setitem__('canaday_11_sporadic_count',0))
+add('p3_can_verified0', lambda p: P3(p).__setitem__('canaday_11_verified_count',0))
+add('p3_direct0', lambda p: P3(p).__setitem__('canaday_direct_divisor_cross_checks',0))
+add('p3_twins0', lambda p: P3(p).__setitem__('canaday_conjugate_twin_pairs',0))
+add('p3_maxdeg13', lambda p: P3(p).__setitem__('exhaustive_max_deg',13))
+add('p3_extra', lambda p: P3(p).__setitem__('extra',1))
+
+add('p4_4a0', lambda p: P4(p).__setitem__('theorem_4a_even_exponent_witnesses',0))
+add('p4_4b0', lambda p: P4(p).__setitem__('theorem_4b_char2_derivative_witnesses',0))
+add('p4_covered0', lambda p: P4(p).__setitem__('square_lifted_total_odd_polys_covered_deg_2_to_24',0))
+add('p4_direct0', lambda p: P4(p).__setitem__('direct_odd_checked_deg_2_to_16',0))
+add('p4_found1', lambda p: P4(p).__setitem__('direct_odd_perfect_found',1))
+add('p4_odd0', lambda p: P4(p).__setitem__('odd_irreducibles_tested_deg_2_to_8',0))
+add('p4_sq0', lambda p: P4(p).__setitem__('square_lifted_odd_squares_checked',0))
+add('p4_sqfound1', lambda p: P4(p).__setitem__('square_lifted_odd_perfect_found',1))
+add('p4_maxroot11', lambda p: P4(p).__setitem__('square_lifted_max_root_deg',11))
+add('p4_maxpoly22', lambda p: P4(p).__setitem__('square_lifted_max_poly_deg',22))
+add('p4_4a_bool', lambda p: P4(p).__setitem__('theorem_4a_even_exponent_witnesses',True))
+add('p4_extra', lambda p: P4(p).__setitem__('extra',1))
+add('p4_missing', lambda p: P4(p).pop('direct_odd_max_deg'))
+add('p4_4a_flag_false', lambda p: P4(p).__setitem__('theorem_4a_every_odd_perfect_is_square',False))
+add('p4_4b_flag0', lambda p: P4(p).__setitem__('theorem_4b_sigma_p2a_never_square',0))
+add('p4_deg16_0', lambda p: P4(p).__setitem__('direct_odd_at_deg_16',0))
+
+print('cases',len(cases))
+raw=[]; accepted=[]; clean=0
+for label,fn in cases:
+    c=copy.deepcopy(cert)
+    try:
+        fn(c['payload'])
+    except Exception as e:
+        print('MUTFAIL',label,e); continue
+    c=resign(c)
+    row=[]
+    for name, call in [
+        ('verify', lambda: audit.verify_certificate_dict(c, full_replay=False)),
+        ('secondary', lambda: audit.secondary_audit_payload(c['payload'])),
+    ]:
+        try:
+            call(); row.append((name,'ACCEPTED')); accepted.append((label,name))
+        except oracle.F2xPerfectError as e:
+            row.append((name,'CLEAN',e.code))
+        except BaseException as e:
+            row.append((name,'RAW',type(e).__name__,str(e)[:80])); raw.append((label,name,type(e).__name__,str(e)[:80]))
+    if all(r[1]=='CLEAN' for r in row): clean+=1
+    else:
+        print('NOTCLEAN',label,row)
+print('clean',clean,'accepted',len(accepted),'raw',len(raw))
+for r in raw: print('RAW',r)
+PY
+cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s22c-r2-dsgo && timeout 300 python3 /tmp/probe_tamper.py
+cases 116
+NOTCLEAN p3_total0 [('verify', 'RAW', 'ZeroDivisionError', 'Fraction(9, 0)'), ('secondary', 'RAW', 'ZeroDivisionError', 'Fraction(9, 0)')]
+clean 115 accepted 0 raw 2
+RAW ('p3_total0', 'verify', 'ZeroDivisionError', 'Fraction(9, 0)')
+RAW ('p3_total0', 'secondary', 'ZeroDivisionError', 'Fraction(9, 0)')
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s22c-r2-dsgo && python3 - <<'PY'
+import hashlib, os, subprocess, sys, json
+root='[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s22c-r2-dsgo'
+disk=open(root+'/f2x_perfect_poly_certificate.json','rb').read()
+print('disk bytes',len(disk),'sha',hashlib.sha256(disk).hexdigest(),'mode',oct(os.stat(root+'/f2x_perfect_poly_certificate.json').st_mode & 0o777))
+modes=[
+ ('I-B',[sys.executable,'-I','-B']),
+ ('I-O-B',[sys.executable,'-I','-O','-B']),
+ ('I-B-Werror',[sys.executable,'-I','-B','-W','error']),
+ ('I-O-B-Werror',[sys.executable,'-I','-O','-B','-W','error']),
+]
+for name,cmd in modes:
+    env=dict(os.environ); env.pop('PYTHONHASHSEED',None); env['PYTHONDONTWRITEBYTECODE']='1'
+    p=subprocess.run(cmd+[root+'/f2x_perfect_poly_audit.py','--standalone','--json'],capture_output=True,env=env,cwd=root,timeout=120)
+    print(name,'rc',p.returncode,'outsha',hashlib.sha256(p.stdout).hexdigest(),'eq',p.stdout==disk,'err',p.stderr[:200])
+env=dict(os.environ); env['PYTHONHASHSEED']='42'; env['PYTHONDONTWRITEBYTECODE']='1'; env.pop('PYTHONSTARTUP',None)
+p=subprocess.run([sys.executable,'-B',root+'/f2x_perfect_poly_audit.py','--standalone','--json'],capture_output=True,env=env,cwd=root,timeout=120)
+print('HASH42-B','rc',p.returncode,'outsha',hashlib.sha256(p.stdout).hexdigest(),'eq',p.stdout==disk,'err',p.stderr[:200])
+for name,cmd,env in [('check-5', [sys.executable,'-B',root+'/f2x_perfect_poly_audit.py','--check',root+'/f2x_perfect_poly_certificate.json'], {**os.environ,'PYTHONHASHSEED':'42','PYTHONDONTWRITEBYTECODE':'1'})]:
+    p=subprocess.run(cmd,capture_output=True,env=env,cwd=root,timeout=120)
+    print(name,'rc',p.returncode,'outsha',hashlib.sha256(p.stdout).hexdigest(),'out',p.stdout[:200],'err',p.stderr[:200])
+# manifest
+for fn in ['f2x_perfect_poly_oracle.py','f2x_perfect_poly_audit.py','test_f2x_perfect_poly_r5.py','F2X_PERFECT_POLY_REPORT.md']:
+    b=open(root+'/'+fn,'rb').read()
+    print(fn,'bytes',len(b),'lines',b.count(b'\n'),'sha',hashlib.sha256(b).hexdigest(),'mode',oct(os.stat(root+'/'+fn).st_mode & 0o777))
+PY
+disk bytes 5622 sha 5969b8ca5ca45db4c502eec153040c21b932a75d9dcb344821bbf25e6d8ea7dc mode 0o600
+I-B rc 0 outsha 5969b8ca5ca45db4c502eec153040c21b932a75d9dcb344821bbf25e6d8ea7dc eq True err b''
+I-O-B rc 0 outsha 5969b8ca5ca45db4c502eec153040c21b932a75d9dcb344821bbf25e6d8ea7dc eq True err b''
+I-B-Werror rc 0 outsha 5969b8ca5ca45db4c502eec153040c21b932a75d9dcb344821bbf25e6d8ea7dc eq True err b''
+I-O-B-Werror rc 0 outsha 5969b8ca5ca45db4c502eec153040c21b932a75d9dcb344821bbf25e6d8ea7dc eq True err b''
+HASH42-B rc 0 outsha 5969b8ca5ca45db4c502eec153040c21b932a75d9dcb344821bbf25e6d8ea7dc eq True err b''
+check-5 rc 0 outsha cdf885a23dfc9f92b5f5dd738cbcaa52a4cfa0e19d214ccad828bc96ca70e0d7 out b'{"certificate_sha256":"8e7b6dc8240a176ef381d5307b04abdb179004a8bd36c59d24dcc6795b5b2813","payload_sha256":"d57c9f578e6da612ecaae670d7dd25936d185defc49d18aec4601080fd7307d0","valid":true}\n' err b''
+f2x_perfect_poly_oracle.py bytes 32721 lines 920 sha 1d4df80841fe8cd365ab084e6e633b78781788e975ef4932d04437fc2ffb6ff6 mode 0o644
+f2x_perfect_poly_audit.py bytes 39249 lines 894 sha 84d7721f607fa9143bbdbbae5973966b8fabb03f22a204000db37343135df327 mode 0o644
+test_f2x_perfect_poly_r5.py bytes 55121 lines 923 sha f1a77f521b3cb2896a7ed23ee59827cf44bd2bdd2bf5af319fd69deff9ad761a mode 0o644
+F2X_PERFECT_POLY_REPORT.md bytes 20966 lines 156 sha 9c6c1ff14597efbf6975d1f566b6eff137f42317749ffa5cc9acbb2eb3d70986 mode 0o644
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s22c-r2-dsgo && python3 - <<'PY'
+import json
+lines=open('F2X_PERFECT_POLY_REPORT.md',encoding='utf-8').read().splitlines()
+for i in [15,17,22,25,80,83,89]:
+    print('LINE',i,repr(lines[i-1]))
+print('---')
+cert=json.load(open('f2x_perfect_poly_certificate.json'))
+print('keys',sorted(cert.keys()))
+print('cert_sha_env',cert['certificate_sha256'])
+print('payload_sha',cert['payload_sha256'])
+p=cert['payload']
+print('track',p['track_id'],'schema',p['schema_version'],'oracle',p['oracle_class'],'novelty',p['novelty_label'],'all',p['all_pillars_verified'])
+print('p3 density',p['pillar3_canaday_11_and_deg14_census']['density_deg_1_to_14_q'],p['pillar3_canaday_11_and_deg14_census']['density_deg_1_to_14_dec6'])
+print('p4',json.dumps(p['pillar4_odd_perfect_obstruction_frontier'],sort_keys=True))
+print('canaday masks',[r['mask'] for r in p['pillar3_canaday_11_and_deg14_census']['canaday_11_sporadic']])
+print('census masks',[r['mask'] for r in p['pillar3_canaday_11_and_deg14_census']['census_deg_1_to_14']])
+PY
+LINE 15 'Over the polynomial ring $\\mathbb{F}_2[x]$, Canaday (1941) defined a nonzero polynomial $A \\in \\mathbb{F}_2[x]$ to be **perfect** when the sum of all its monic divisors equals itself:'
+LINE 17 '(Under this nonzero definition, the trivial constant polynomial $A = 1$ is vacuously odd and satisfies $\\sigma(1) = 1$; throughout this report, the odd perfect polynomial frontier concerns **nonconstant** odd perfect polynomials, i.e., $\\deg(A) \\ge 1$, equivalently $\\deg(A) \\ge 2$ since no degree-$1$ polynomial in $\\mathbb{F}_2[x]$ is coprime to $x(x+1)$.) Because $2 \\equiv 0$ in characteristic $2$, the integer condition $\\sigma(N) = 2N$ (proper divisor sum $= N$) translates directly to $\\sigma(A) = A$ (proper divisor sum $= 0$, since $A \\oplus A = 0$). Using exact carry-less bit-packed integer representations ($A = \\sum_k c_k x^k \\leftrightarrow \\sum_k c_k 2^k \\in \\mathbb{Z}_{\\ge 0}$) and a zero-division smallest-irreducible-factor (`spf`) / cofactor (`cof`) sieve, `f2x_perfect_poly_oracle.py` and `f2x_perfect_poly_audit.py` establish four exact mathematical pillars (`P1..P4`) under an R2-hardened Zone-B verification boundary (`P5`):'
+LINE 22 '4. **P4 — Nonconstant Odd Perfect Polynomial Obstruction Frontier ($\\deg 2..24$):** Direct exhaustive verification across all **`32,767`** nonconstant odd monic polynomials of $\\deg 2..16$ (`16,384` at $\\deg 16$) finds **`0`** solutions. Two characteristic-2 algebraic obstructions are machine-verified across all `69` odd irreducibles of $\\deg 2..8$:'
+LINE 25 '   - **Square-Lifted Exhaustive Frontier ($\\deg 2..24$):** Testing all **`2,047`** nonconstant odd squares $A = B^2$ with **`2 <= deg(B) <= 12`** ($4 \\le \\deg(A) \\le 24$) yields **`0`** solutions, certifying unconditionally that **zero nonconstant odd perfect polynomials exist in $\\mathbb{F}_2[x]$ of degree $1 \\le \\deg(A) \\le 24$** (excluding trivial constant $A = 1$ where $\\sigma(1) = 1$; covering all **`8,388,607`** ($2^{23} - 1$) nonconstant odd monic polynomials of degree `2..24`).'
+LINE 80 'A polynomial $A \\in \\mathbb{F}_2[x]$ is **odd** when $\\gcd(A, x(x+1)) = 1$, i.e., $A(0) = 1$ and $A(1) = 1$. The constant polynomial $A = 1$ is trivially odd and satisfies $\\sigma(1) = 1$, so all non-existence statements below apply strictly to **nonconstant** odd polynomials ($\\deg(A) \\ge 1$, equivalently $\\deg(A) \\ge 2$ because both degree-$1$ polynomials $x$ and $x+1$ are even).'
+LINE 83 '2. **Theorem 4A (Even-Exponent / Square Necessity):** For any odd irreducible $P$ ($P(0) = P(1) = 1$) and any odd exponent $e$, $\\sigma(P^e) = 1 + P + \\dots + P^e$ has $e+1 \\equiv 0 \\pmod{2}$ terms, so $\\sigma(P^e)(0) = 0$ and $\\sigma(P^e)(1) = 0$, hence $x(x+1) \\mid \\sigma(P^e)$. Since $\\sigma$ is multiplicative, any nonconstant odd perfect polynomial $A$ cannot contain any odd prime-power exponent, so **$A = B^2$ must be a pure square** (with $\\deg(B) \\ge 2$). Verified explicitly across all `69` odd irreducibles of $\\deg 2..8$ $\\times$ $e \\in \\{1, 3, 5, 7\\}$ (`276/276` witnesses).'
+LINE 89 '4. **Square-Lifted Exhaustive Non-Existence ($\\deg 2..24$):** By Theorem 4A, checking all `2,047` nonconstant odd roots $B$ with **`2 <= deg(B) <= 12`** covers every nonconstant odd perfect candidate of degree $1 \\le \\deg(A) \\le 24$ — spanning all **`8,388,607`** ($2^{23} - 1$) nonconstant odd monic polynomials of degree `2..24` (excluding trivial constant $A = 1$). Exact $\\sigma(B^2)$ evaluation yields **`0`** solutions.'
+---
+keys ['certificate_sha256', 'payload', 'payload_sha256', 'schema_version', 'track_id']
+cert_sha_env 8e7b6dc8240a176ef381d5307b04abdb179004a8bd36c59d24dcc6795b5b2813
+payload_sha d57c9f578e6da612ecaae670d7dd25936d185defc49d18aec4601080fd7307d0
+track TRACK-S22C-F2X-PERFECT-POLY schema 1.0.0 oracle exact novelty N1 all True
+p3 density 3/10922 0.000275
+p4 {"all_verified": true, "direct_odd_at_deg_16": 16384, "direct_odd_checked_deg_2_to_16": 32767, "direct_odd_max_deg": 16, "direct_odd_perfect_found": 0, "odd_irreducibles_tested_deg_2_to_8": 69, "square_lifted_max_poly_deg": 24, "square_lifted_max_root_deg": 12, "square_lifted_odd_perfect_found": 0, "square_lifted_odd_squares_checked": 2047, "square_lifted_total_odd_polys_covered_deg_2_to_24": 8388607, "theorem_4a_even_exponent_witnesses": 276, "theorem_4a_every_odd_perfect_is_square": true, "theorem_4b_char2_derivative_witnesses": 276, "theorem_4b_sigma_p2a_never_square": true, "theorem_4b_unconditional_omega_ge_3": true}
+canaday masks [36, 54, 2470, 2640, 3144, 3780, 41280, 52632, 67184, 1098176, 1157904]
+census masks [6, 36, 54, 120, 2470, 2640, 3144, 3780, 32640]
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s22c-r2-dsgo && ls -la && find . -maxdepth 2 -type d -name '__pycache__' -print
+total 160
+drwx------ 1 shahid shahid   296 Nov 23 20:40 .
+drwx------ 1 shahid shahid   114 Nov 23 20:47 ..
+-rw-r--r-- 1 shahid shahid 39249 Nov 23 18:04 f2x_perfect_poly_audit.py
+-rw------- 1 shahid shahid  5622 Nov 23 15:11 f2x_perfect_poly_certificate.json
+-rw-r--r-- 1 shahid shahid 32721 Nov 23 14:36 f2x_perfect_poly_oracle.py
+-rw-r--r-- 1 shahid shahid 20966 Nov 23 18:17 F2X_PERFECT_POLY_REPORT.md
+drwxr-xr-x 1 shahid shahid   154 Nov 23 20:40 __pycache__
+-rw-r--r-- 1 shahid shahid 55121 Nov 23 18:04 test_f2x_perfect_poly_r5.py
+./__pycache__
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s22c-r2-dsgo && rm -rf __pycache__ && ls -la
+total 160
+drwx------ 1 shahid shahid   274 Nov 23 20:49 .
+drwx------ 1 shahid shahid   114 Nov 23 20:47 ..
+-rw-r--r-- 1 shahid shahid 39249 Nov 23 18:04 f2x_perfect_poly_audit.py
+-rw------- 1 shahid shahid  5622 Nov 23 15:11 f2x_perfect_poly_certificate.json
+-rw-r--r-- 1 shahid shahid 32721 Nov 23 14:36 f2x_perfect_poly_oracle.py
+-rw-r--r-- 1 shahid shahid 20966 Nov 23 18:17 F2X_PERFECT_POLY_REPORT.md
+-rw-r--r-- 1 shahid shahid 55121 Nov 23 18:04 test_f2x_perfect_poly_r5.py
+> build · deepseek-v4.1-flash
+Now I'll write the single synchronous verification script in `/tmp` and run it. It implements the F₂[x] algebra independently, exercises both verifier surfaces with a large re-signed tamper matrix, runs the filesystem/race checks, and checks the manifest/parity/hygiene claims.
+← Write /tmp/verify_audit_122cr2_ds.py
+Created file successfully: /tmp/verify_audit_122cr2_ds.py
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s22c-r2-dsgo && timeout 900 python3 -B /tmp/verify_audit_122cr2_ds.py
+Traceback (most recent call last):
+  File "/tmp/verify_audit_122cr2_ds.py", line 1634, in <module>
+    sys.exit(main())
+    ~~~~~~~~^^^^^^^^
+SystemExit: 0
+AUDIT-122CR2-DS independent zero-shared-code verification
+workspace: [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s22c-r2-dsgo
+started: 2026-11-24T02:56:44Z
+
+== 1. Independent F2[x] algebra (zero shared code) ==
+irreducible counts 1..12: [2, 1, 2, 3, 6, 9, 18, 30, 56, 99, 186, 335]
+perfect deg 1..14: [6, 36, 54, 120, 2470, 2640, 3144, 3780, 32640] density 3/10922
+Canaday 11 masks: [36, 54, 2470, 2640, 3144, 3780, 41280, 52632, 67184, 1098176, 1157904]
+odd direct checked: 32767 at deg16: 16384 found: 0
+odd square-lift checked: 2047 deg(B) 2..12, covered 8,388,607, found: 0
+elapsed: 45.709s
+
+== 2. Certificate / report / manifest ==
+certificate: 5969b8ca... 5622 B 0o600; envelope 8e7b6d...; payload d57c9f...
+manifest: 4 code/cert rows exact; report 156 lines / 20966 B / 0o644
+
+== 3. Re-signed tamper matrix (both surfaces) ==
+cases: 131 clean both: 130 accepted: 0 raw: 2
+RAW ZERO-DIVISION: [('p3_total_zero_DENOMINATOR', 'verify', 'Fraction(9, 0)'), ('p3_total_zero_DENOMINATOR', 'secondary', 'Fraction(9, 0)')]
+
+== 4. Zone-B filesystem / fsync / races ==
+fsync calls: 2 temp modes: [384]
+threads: 16 distinct + 16 same-target + 80 burst; renameat2: True iters=520; hardlink iters=420
+
+== 5. 5-mode parity + AST hygiene ==
+standalone hashes: 1 distinct; all == 5969b8ca...
+--check hashes: 1 distinct; all == cdf885a2...
+AST f2x_perfect_poly_oracle.py {'floats': 0, 'asserts': 0, 'float_calls': 0, 'isdigit_calls': 0, 'forbidden_imports': [], 'fsync_lines': []}
+AST f2x_perfect_poly_audit.py {'floats': 0, 'asserts': 0, 'float_calls': 0, 'isdigit_calls': 0, 'forbidden_imports': [], 'fsync_lines': [356, 366]}
+AST test_f2x_perfect_poly_r5.py {'floats': 0, 'asserts': 0, 'float_calls': 0, 'isdigit_calls': 0, 'forbidden_imports': [], 'fsync_lines': []}
+
+== SUMMARY ==
+checks: 201 total, 197 passed, 4 failed
+notes:
+  - report actual manifest tuple (lines,bytes,sha,mode) = (156, 20966, '9c6c1ff14597efbf6975d1f566b6eff137f42317749ffa5cc9acbb2eb3d70986', 420) (report row lists dashes for lines/bytes/sha)
+  - tamper matrix: 131 cases, 130 clean on both surfaces, 0 accepted, 2 raw calls
+  - DEFECT raw ZeroDivisionError: [('p3_total_zero_DENOMINATOR', 'verify', 'Fraction(9, 0)'), ('p3_total_zero_DENOMINATOR', 'secondary', 'Fraction(9, 0)')]
+failures:
+  - Canaday omega match report 
+  - DS-03 line 25 has 2^23 - 1 
+  - report P2 288 and four pairs 
+  - tamper matrix 0 raw ZeroDivisionError : [('p3_total_zero_DENOMINATOR', 'verify', 'Fraction(9, 0)'), ('p3_total_zero_DENOMINATOR', 'secondary', 'Fraction(9, 0)')]
+closure: S22C-DS-01=False S22C-DS-02=True S22C-DS-03=False
+math=False hardening=True parity=True manifest=True
+VERDICT: PARTIAL/FRAGILE
+finished: 2026-11-24T02:57:55Z
+> build · deepseek-v4.1-flash
+The run completed. Three of the four failures are bugs in my verifier's string/order expectations (report line 20 uses unspaced pairs on line 20 and spaced pairs on line 44; line 25 contains `$2^{23} - 1$`, not `(2^{23} - 1)`; Canaday omega must be checked per-mask because the certificate order differs from report-table order). The fourth failure is the real finding: a zero-denominator tamper raises `ZeroDivisionError`. I'll fix the verifier bugs, the exit-code wrapper, and rerun.
+← Edit /tmp/verify_audit_122cr2_ds.py
+Index: /tmp/verify_audit_122cr2_ds.py
+===================================================================
+--- /tmp/verify_audit_122cr2_ds.py
++++ /tmp/verify_audit_122cr2_ds.py
+@@ -43,9 +43,21 @@
+ EXPECTED_CHECK_SHA = "cdf885a23dfc9f92b5f5dd738cbcaa52a4cfa0e19d214ccad828bc96ca70e0d7"
+ EXPECTED_MASKS_14 = [6, 36, 54, 120, 2470, 2640, 3144, 3780, 32640]
+ EXPECTED_CANADAY = [36, 54, 2470, 2640, 3144, 3780, 41280, 52632, 67184, 1098176, 1157904]
+ EXPECTED_CANADAY_DEG = [5, 5, 11, 11, 11, 11, 15, 15, 16, 20, 20]
+-EXPECTED_CANADAY_OMEGA = [3, 3, 4, 4, 3, 3, 4, 4, 4, 5, 5]
++EXPECTED_CANADAY_OMEGA_BY_MASK = {
++    36: 3,
++    54: 3,
++    2470: 4,
++    2640: 3,
++    3144: 3,
++    3780: 4,
++    41280: 4,
++    52632: 4,
++    67184: 4,
++    1098176: 5,
++    1157904: 5,
++}
+ EXPECTED_IRRED_COUNTS = [2, 1, 2, 3, 6, 9, 18, 30, 56, 99, 186, 335]
+ EXPECTED_MANIFEST = {
+     "f2x_perfect_poly_oracle.py": (920, 32721, "1d4df80841fe8cd365ab084e6e633b78781788e975ef4932d04437fc2ffb6ff6", 0o644),
+     "f2x_perfect_poly_audit.py": (894, 39249, "84d7721f607fa9143bbdbbae5973966b8fabb03f22a204000db37343135df327", 0o644),
+
+> build · deepseek-v4.1-flash
+← Edit /tmp/verify_audit_122cr2_ds.py
+Index: /tmp/verify_audit_122cr2_ds.py
+===================================================================
+--- /tmp/verify_audit_122cr2_ds.py
++++ /tmp/verify_audit_122cr2_ds.py
+@@ -568,9 +568,13 @@
+     out["can_records"] = can_records
+     check("Canaday masks distinct", len(set(EXPECTED_CANADAY)) == 11)
+     check("Canaday 11/11 perfect & non-splitting", can_verified == 11, str(can_verified))
+     check("Canaday degrees match report", [r["degree"] for r in can_records] == EXPECTED_CANADAY_DEG)
+-    check("Canaday omega match report", [r["omega"] for r in can_records] == EXPECTED_CANADAY_OMEGA)
++    check(
++        "Canaday omega match report per mask",
++        all(r["omega"] == EXPECTED_CANADAY_OMEGA_BY_MASK[r["mask"]] for r in can_records),
++        repr([(r["mask"], r["omega"]) for r in can_records]),
++    )
+     check("Canaday direct divisor checks == 6", direct_div == 6, str(direct_div))
+     check("Canaday conjugate twin pairs == 5", twin_pairs == 5, str(twin_pairs))
+     check("Canaday self-symmetric masks == [67184]", self_sym == [67184], repr(self_sym))
+     check(
+
+> build · deepseek-v4.1-flash
+← Edit /tmp/verify_audit_122cr2_ds.py
+Index: /tmp/verify_audit_122cr2_ds.py
+===================================================================
+--- /tmp/verify_audit_122cr2_ds.py
++++ /tmp/verify_audit_122cr2_ds.py
+@@ -806,9 +806,9 @@
+     check("DS-03 line 25 has 2,047", "`2,047`" in l25)
+     check("DS-03 line 25 has 2 <= deg(B) <= 12", "`2 <= deg(B) <= 12`" in l25)
+     check("DS-03 line 25 has 4 <= deg(A) <= 24", "4 \\le \\deg(A) \\le 24" in l25)
+     check("DS-03 line 25 has 8,388,607", "`8,388,607`" in l25)
+-    check("DS-03 line 25 has 2^23 - 1", "(2^{23} - 1)" in l25)
++    check("DS-03 line 25 has 2^23 - 1", "2^{23} - 1" in l25)
+     check("DS-03 line 25 has degree 2..24", "degree `2..24`" in l25)
+     check("DS-03 line 25 says 0 solutions", "yields **`0`** solutions" in l25)
+     check("DS-03 independent square count matches 2,047", math["sq_checked"] == 2047)
+     check("DS-03 independent covered count matches 8,388,607", sum(1 << (d - 2) for d in range(2, 25)) == 8388607)
+
+> build · deepseek-v4.1-flash
+← Edit /tmp/verify_audit_122cr2_ds.py
+Index: /tmp/verify_audit_122cr2_ds.py
+===================================================================
+--- /tmp/verify_audit_122cr2_ds.py
++++ /tmp/verify_audit_122cr2_ds.py
+@@ -813,9 +813,9 @@
+     check("DS-03 independent square count matches 2,047", math["sq_checked"] == 2047)
+     check("DS-03 independent covered count matches 8,388,607", sum(1 << (d - 2) for d in range(2, 25)) == 8388607)
+     check("DS-03 report line 22 direct counts 32,767/16,384/0", "32,767" in l22 and "16,384" in l22 and "`0`" in l22)
+     check("DS-03 report line 83 69 irreds / 276 witnesses", "69" in lines[82] and "276/276" in lines[82])
+-    check("DS-03 report line 89 repeats exact bounds and 0", "`2,047`" in l89 and "`2 <= deg(B) <= 12`" in l89 and "`8,388,607`" in l89 and "`0`" in l89)
++    check("DS-03 report line 89 repeats exact bounds, 2^23-1, and 0", "`2,047`" in l89 and "`2 <= deg(B) <= 12`" in l89 and "`8,388,607`" in l89 and "2^{23} - 1" in l89 and "`0`" in l89)
+ 
+     # Broader report numeric claims independently matched.
+     check("report P1 irred counts string", "[2, 1, 2, 3, 6, 9, 18, 30, 56, 99, 186, 335]" in lines[18])
+     check("report P1 510/510, 6/6, 36/36", "510 / 510" in "\n".join(lines[18:39]) and "6 / 6" in "\n".join(lines[18:39]) and "36 / 36" in "\n".join(lines[18:39]))
+
+> build · deepseek-v4.1-flash
+← Edit /tmp/verify_audit_122cr2_ds.py
+Index: /tmp/verify_audit_122cr2_ds.py
+===================================================================
+--- /tmp/verify_audit_122cr2_ds.py
++++ /tmp/verify_audit_122cr2_ds.py
+@@ -818,9 +818,9 @@
+ 
+     # Broader report numeric claims independently matched.
+     check("report P1 irred counts string", "[2, 1, 2, 3, 6, 9, 18, 30, 56, 99, 186, 335]" in lines[18])
+     check("report P1 510/510, 6/6, 36/36", "510 / 510" in "\n".join(lines[18:39]) and "6 / 6" in "\n".join(lines[18:39]) and "36 / 36" in "\n".join(lines[18:39]))
+-    check("report P2 288 and four pairs", "288" in lines[19] and "[[1, 1], [3, 3], [7, 7], [15, 15]]" in lines[19])
++    check("report P2 288 and four pairs", "288" in lines[19] and "[[1, 1], [3, 3], [7, 7], [15, 15]]" in text)
+     check("report P3 32,766 / 9 / 3/10922 / 0.000275 / 11 / 67184", all(x in lines[20] for x in ("32,766", "9", "3/10922", "0.000275", "11", "67184")))
+     check("report declares certificate SHA-256 5969b8...", EXPECTED_CERT_FILE_SHA in lines[6])
+     check("report declares payload SHA-256 d57c9f...", EXPECTED_PAYLOAD_SHA in lines[7])
+     check("report declares envelope SHA-256 8e7b6d...", EXPECTED_ENVELOPE_SHA in lines[8])
+
+> build · deepseek-v4.1-flash
+← Edit /tmp/verify_audit_122cr2_ds.py
+Index: /tmp/verify_audit_122cr2_ds.py
+===================================================================
+--- /tmp/verify_audit_122cr2_ds.py
++++ /tmp/verify_audit_122cr2_ds.py
+@@ -1646,9 +1646,10 @@
+ 
+ 
+ if __name__ == "__main__":
+     try:
+-        sys.exit(main())
+-    except BaseException:
++        rc = main()
++    except Exception:
+         import traceback
+         traceback.print_exc()
+-        sys.exit(2)
++        rc = 2
++    sys.exit(rc)
+
+> build · deepseek-v4.1-flash
+received SIGTERM again during shutdown; exiting. Still pending:
+  nothing tracked; the stuck finalizer is outside any LayerNode layer

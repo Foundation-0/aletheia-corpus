@@ -1,0 +1,47 @@
+MUSE_S19BD_SNAP=[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s19bd-muse-MqybGf
+muse: workspace root: [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s19bd-muse-MqybGf (cwd default)
+muse: Agent delegation: auto unavailable: workspace is untrusted.
+muse: warning: project MCP servers from .mcp.json, if any, are not loaded because the workspace is untrusted; restart with --trust-workspace to load them
+# Zone-B Adversarial Audit — s19b & s19d
+
+## Verdicts
+
+| Track | Verdict |
+|---|---|
+| **s19b** (`torus_content_audit.py` + `torus_content_oracle.py`) | **PASS** (2 minor out-of-mandate API leaks noted, §4) |
+| **s19d** (`strict_cert_io.py` + `dual_verifier_router.py` + `pre_push_gate.py`) | **FAIL** — `fmt_q` leaks raw `ValueError` on the mandated `10**5000` probe, contradicting its own stated invariant |
+
+No files under the workspace were modified; all scratch lived in `/tmp` and was removed (pre-existing `/tmp/*.py` files belonging to others were left untouched).
+
+---
+
+## 1. Hygiene & SHAs — PASS (both)
+
+- AST scan: **0 float constants, 0 `float()` calls** in all 5 trust modules (s19b oracle+audit, s19d all 3). The only float literals anywhere are adversarial test *inputs*: [test_torus_content_r5.py]([REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s19bd-muse-MqybGf/s19b/test_torus_content_r5.py:270) (`1.0`) and [test_v21_upgrades_r5.py]([REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s19bd-muse-MqybGf/s19d/test_v21_upgrades_r5.py:87) (`1.0`, `1.5`) — not trust paths.
+- **0 bare `assert`** (only the word "assert" inside docstrings), **0 `/home/`** literals, **no `__pycache__`/`.pyc`** on disk in either track (s19d README's one mention is prose, not a path).
+- SHAs (frozen): s19b audit `1d2a8848…`, oracle `2dee31db…`, cert `60fd00a8…`, test `b7f2ae8e…`; s19d strict `3eb26b0d…`, router `9597a22c…`, gate `ffec8960…`, test `589df3c1…`.
+
+## 2. Four-mode `-I` parity — PASS (both)
+
+All 28 invocations across `-I -B`, `-I -O -B`, `-I -B -W error`, `PYTHONHASHSEED=42 -I -B` returned **rc=0**:
+
+- **s19b:** `--standalone --json` is **byte-identical** to the committed cert (`cmp` clean, 17,921 bytes, both end `}\n`); `--check` → `OK AUDIT-118B payload_sha256=67871ae7… certificate_sha256=e5581801…` in all 4 modes; `test_torus_content_r5.py` → `Ran 7 tests … OK` (38.1s).
+- **s19d:** `test_v21_upgrades_r5.py` → `Ran 5 tests … OK` in all 4 modes; CLI `--self-test --json` output equals API `run_self_test()` exactly (`cli == api: True`) for all three modules, with hashes stable across modes: strict `9dedc3e2…`, router `298f272d…`, gate `09aaa6b8…`.
+
+## 3. Seam spot math (fresh `/tmp` script, zero shared code — PASS all)
+
+Reproduced exactly:
+
+- **SEAM-1:** G₅ non-bridge `h=2/3, gamma=1/3`, `delta_R_eff = 1/3` (direct and Sherman–Morrison agree); warp `s=4 → gamma=3/8`, `s=3 → h=1` critical, `s=5/2 → vᵀMv = -24/25`.
+- **SEAM-2:** F2 at `(2²⁴+2, 2²⁴+1)`: binary32 floors `16777218, 16777216`, diff `2 > 1` (orig diff 1) — constraint breaks as claimed; 5-hop thousandth sum `201/200`, overshoot exactly `1/500`; floor-binary32 sum `33655095/33554432`, overshoot negative (zero overshoot).
+- **SEAM-3:** Diamond D₄ `beta_1 = 1` yet grounded, `phi=[0,1,1,2]`, all `Bᵀphi` diffs `=1`; C₃ Farkas witness `[1,1,1]` with `Bz=0`.
+- **SEAM-4:** `H₈² = 8I₈` ✓; Hamming `[8,4,4]` enumerator `[1,0,0,0,14,0,0,0,1]` ✓; E₈ theta `m=0..3 → [1, 240, 2160, 6720]` (`240·σ₃(m)`) ✓; dets `HAWK=128` vs `Hamming=16` ✓.
+
+## 4. Zone-B red-team — s19b PASS*, s19d FAIL
+
+**Blocked with typed errors in both tracks** (reproduced outputs): non-ASCII `é`*64 and surrogate `\ud800`*64 SHAs → `INVALID_DIGEST_HEX` *before* `compare_digest`; `{schema:'x', 1:2}` → `CERT_SCHEMA_KEYS`/`NON_STR_KEY`; 5000-digit JSON → `INT_DIGIT_LIMIT` (400/620-digit caps, raised *before* `int()`); in-memory `10**5000-1` via `validate`/`canonical`/`require_int` → `INT_BIT_LIMIT`; 1500-deep lists, 100/500-deep JSON, and cyclic list/dict objects → `MAX_DEPTH_EXCEEDED` (iterative, no `RecursionError`); NaN/Inf/float JSON → `JSON_CONSTANT/FLOAT_FORBIDDEN`; in-memory floats → `FLOAT_FORBIDDEN`; duplicate keys → `JSON_DUPLICATE_KEY`; lying `Sequence`/list/dict/int/str subclasses and bool-as-int / int-as-bool → strict-`type()` rejection; hollow payload and `1==True` forgery **with recomputed SHA-256** → `RECOMPUTED_PAYLOAD_DRIFT` (exact-recomputation anchor holds); router/gate huge/bool/float/cyclic inputs → `AletheiaError`. Non-dict roots are rejected at the cert/file layer by design.
+
+**Defects found (raw `ValueError` digit-limit leaks — fail-closed but untyped, CLI still exits 2):**
+
+- **s19d (FAIL):** `D.fmt_q(Fraction(10**5000,1))` and `Fraction(1,10**5000)` → `ValueError: Exceeds the limit (4300 digits)…`, because [strict_cert_io.py]([REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s19bd-muse-MqybGf/s19d/strict_cert_io.py:137) `fmt_q` does `str(q.numerator)` with **no bit cap** — directly violating its module docstring ("`10**5000` never leaks raw `ValueError`"). s19b's `fmt_q` does *not* leak (`RAT_NUM_BIT_LIMIT`), proving the correct pattern exists. Fix: route `fmt_q` through a bit-capped check like s19b's `require_rat`.
+- **Both tracks (minor):** `require_int(1, lo=10**5000)` leaks the same raw `ValueError` via `f"…below min {lo}"` (s19b [oracle:67]([REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s19bd-muse-MqybGf/s19b/torus_content_oracle.py:67), s19d [strict:67]([REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s19bd-muse-MqybGf/s19d/strict_cert_io.py:67)); plus s19b-only `verify_certificate_dict({10**5000: 1})` leaks via `sorted(map(repr, …))` ([audit:87]([REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s19bd-muse-MqybGf/s19b/torus_content_audit.py:87)). These need attacker control of bounds/dict-keys rather than the validated value, and the CLIs still reject with exit 2 — hence s19b stays PASS, but the "zero digit-limit leaks" claim is not literally true for either API surface.

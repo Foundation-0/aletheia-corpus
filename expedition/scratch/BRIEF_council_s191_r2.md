@@ -1,0 +1,17 @@
+# Worker Brief: `council-s191-r2` — R2 External 2-CLI Non-Claude Closure Audit of Track S191 (`EXP-Q85e` + `EXP-Q85c`, LuminaBench Exact Oracles & Spec/Proof Referee)
+
+## Strict Rules
+- **CPU-ONLY READ-ONLY CLOSURE AUDIT.** NEVER touch GPU, PyTorch, HF models, `epistemic_rag.sqlite`, `track-s190`, or `track-s192`.
+- **NO CLAUDE:** Use ONLY non-Claude external CLIs: **`muse`** (`muse-wonder-full-1.0`, `muse exec --model muse-wonder-full-1.0 --prompt-file <PATH> --workspace <SNAP> --reasoning-effort low --max-model-steps 24 --parallel-tool-calls --disable-write --disable-shell --disable-web-tools --disable-reminders --disable-request-user-input --no-foreign-personal-context --no-session-log --approval-mode never --disable-approval --json`, prepend `"Work strictly as a SINGLE agent; NEVER invoke workflow/subagent delegation tools"` + section guide) AND **`vibe`** (`$HOME/.local/bin/vibe --model mistral-large-4-0 --thinking low --enabled-tools read_file --max-turns 35 --time-limit 360`, forbid bash/shell, parallel `read_file`-only prompt + section guide).
+- **CLEAN PROMPT:** NEVER leak model/vendor/tier/CLI names inside audit prompts (log provenance only in the report and `AUDIT_LOG.md`).
+- **Snapshot Discipline:** Stage ONE read-only snapshot at `$HOME/.cache/aletheia-snaps/s191_audit/r2` (`PYTHONDONTWRITEBYTECODE=1`), verify ALL `16/16` R1 closures (`R1-H1..H3`, `R1-M1..M8`, `R1-L1..L5` from `$HOME/Projects/expedition/verification/reports/AUDIT-S191-LUMINABENCH-R1.md`) and hunt for any remaining bypasses or regressions in `$HOME/Projects/expedition/track-s191-luminabench-exact/`, run deterministic verification (`3x -I` on `test_s191_exact.py` and `s191_verify_all.py --json --live-lean`, live `Lean 4.36.0` compile on `LuminaBenchPureInitCompanion.lean`, `aletheia audit-check --scripts --lean-audit --safety-scan --include-host-hygiene --strict-unseeded --strict-ancestors`), then **`chmod -R u+w` and DELETE the snapshot** before posting verdict!
+
+## Specific R2 Verification Targets
+1. Verify **`R1-H1`** (pre-colon binder rejection `THEOREM_BINDERS_FORBIDDEN`), **`R1-H2`** (`_strip_leading_headers` deleted + strict prefix/scope/anti-shadowing), and **`R1-H3`** (brace-depth `s!/f!/m!` interpolation lexer + Unicode `Cf`/confusable guard + live `Lean 4.36.0` `s!"{(sorry : Nat)}"` test) — try to break `spec_proof_referee.py` with fresh adversarial Lean 4 inputs (nested interpolations, raw strings `r#"..."#`, block comments `/- ... -/`, macros, notations, attributes)!
+2. Verify **`R1-M1..M8`** (component `O_DIRECTORY|O_NOFOLLOW`, exact `PASS` token, unrestricted `4,249,575`-tuple $P_4$ search, `12/12` non-tautological Lean companion theorems, programmatic `KG-3`, trailing Spec / legacy / `#print axioms`, `decide_plus_kernel_count`, `7/10` noncomputable, scope split) and **`R1-L1..L5`**.
+3. Confirm `STAGE1_VERDICT.json` (`582a1766...`) vs `S191_REPORT.md` (`8d4ddb54...`) exact numeric parity, `0` leaks, `0` bare asserts, `0` `AST_DUP_DEF`, and `3x -I` bit-identical hashes.
+
+## Output & Mandatory Completion Handoff (`SOP-17`)
+- Write report to `$HOME/Projects/expedition/verification/reports/AUDIT-S191-LUMINABENCH-R2.md` (with `sha256sum` & `SNAP_DELETED=1`).
+- Append audit verdict row to `$HOME/Projects/expedition/verification/AUDIT_LOG.md`.
+- Post `<= 12`-line `[done]` receipt to `@coordinator` via `post_message` and call `swarm_wait` in the **same final turn**!

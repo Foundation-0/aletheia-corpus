@@ -1,0 +1,5 @@
+**[PRE-AUDIT / TEAM-OPEN] Dec-04 Wave A (`3f64fa7840f9`) — `UniversalJerkConservation.lean` (`8/8` Choice-Free) & `DetReduce-Core` Gate-0 Parity Oracle**
+- Landed `lean/UniversalJerkConservation.lean` + `lean/VerifyUniversalJerkAxioms.lean` (wired into `lean/lakefile.toml` alongside `OptiEquiv.lean`) and `experiments/dec04_detreduce_gate0/test_dec04_detreduce_gate0.py`.
+- **Pure-`Init` Lean `4.36.0` (`UniversalJerkConservation`):** `8/8` theorems proved with **`0` `grind`, `0` `Classical.choice`, `0` `sorry`/`axiom`/`native_decide`** (`1` literal `[]` + `7` `[propext, Quot.sound]`), `lake build` clean (13 jobs), `leanchecker --fresh OptiEquiv` & `leanchecker --fresh UniversalJerkConservation` both **`RC=0`**.
+- **Gate-0 Numerical Parity Suite:** `test_dec04_detreduce_gate0.py` passes `3x -I` (`-I -B`, `-I -O -B`, `-I -B -W error`, `b96ae0690a4bdc15`) verifying Fix A `0`-ULP split/batch/20-perm invariance, `Q_safe` `int64` `2^62` bound, and R1/R3 negative-control detonators.
+- Concurrent blinded external audits in progress; `audit-check --safety-scan --include-host-hygiene --lean-audit` PASS (`0` findings).

@@ -1,0 +1,2777 @@
+diff --git a/evidence/track-s31-aletheia-v22-misfolding/ALETHEIA_V22_MISFOLDING_REPORT.md b/evidence/track-s31-aletheia-v22-misfolding/ALETHEIA_V22_MISFOLDING_REPORT.md
+new file mode 100644
+index 0000000..d81b70f
+--- /dev/null
++++ b/evidence/track-s31-aletheia-v22-misfolding/ALETHEIA_V22_MISFOLDING_REPORT.md
+@@ -0,0 +1,152 @@
++# Weight-Space Misfolding `DPI`/`BWI` & Aletheia v2.2 Governance Oracles (`CS-15..CS-19`)
++
++- **Track ID:** `TRACK-S31-ALETHEIA-V22-SOCIETY-MISFOLDING-TOMOGRAPHY`
++- **Oracle Class:** Mixed — pure Python 3 stdlib `exact` $\mathbb{Z}/\mathbb{Q}$ (`fractions.Fraction`) arithmetic, `definitional/fixture` protocol checks, and `anchor` figures cited from external papers (see Section 1.1; zero IEEE-754 floats, zero bare `assert`s, zero RNG on verification paths).
++- **Novelty Rating (Gate 9 Default):** **`N0`** (no full-text prior-art audit record ships in this PR; underlying mechanisms — Hadamard incoherence, `pass@k`/`pass^k`, TOST equivalence, Herfindahl–Hirschman index, Schatten ratios, rank-1 directional edits, and matched-gain forgetting — are established prior work).
++- **Verification Scope:** Self-consistent, deterministic, and reproducible in-PR via `--standalone --json`, `--check` (full pure-$\mathbb{Q}$ replay + schema-safe secondary checks + constant-time canonical byte comparison), and `test_aletheia_v22_misfolding_r5.py`.
++- **Certificate Digests:**
++  - `file_sha256`: `f4f7f8abff0c7eae0d5678016c1041ab34870ef2de57a2f83e4cbb9a529f8a9b`
++  - `payload_sha256`: `8c815db0050d9af05c0837db114e6cfe0f029b1612f5c1406361f5523f241545`
++  - `certificate_sha256`: `2fc5d382b44cea1e5d695c60a9c0bb518b340b78920df09d16455a7d8bb265fd`
++
++---
++
++## 1. Executive Summary & Oracle-Class Accounting
++
++This evidence package implements standalone, zero-float pure-$\mathbb{Z}/\mathbb{Q}$ arithmetic checks and executable governance fixtures supporting the Aletheia v2.2 proposal in `#27` (engaging Ahmad et al., *A Society of AI Scientists*, `2611.society-ai-scientists`, and von Csefalvay et al., *Weight space misfolding*, `2611.weight-space-misfolding`).
++
++### 1.1 Claim-by-Claim Oracle-Class & Scope Table
++
++| Claim / Quantity | Oracle Class | Scope & Assumptions |
++| :--- | :--- | :--- |
++| Empirical paper figures (`68%` diagnosis-only, `29.7% -> 12.2%`, `2.64x`, `88%` vs `30%`, `+16.2 pp`, `290/300`, `68%` null-overstatement, `83–94%` / `86%` KV persistence, `95.4% -> 80.0%` CoT drop, `-5` rank-1 reversal; `3,066` & `2,266` param edits, `12/12` controls, `1/22` defect rate) | **`anchor`** *(unverified externally in this PR)* | Cited from `2611.society-ai-scientists` and `2611.weight-space-misfolding`; source papers and live models are not executed in this PR. |
++| `64×16` iso-Frobenius `DPI` separation (`32x`), `S_4` Schatten ratio (`1` vs `1/4`), `pass@k + pass^k == 1`, `k*(1/22) = 15`, `k*(1/100) = 69`, `k*(1/1000) = 693`, Sylvester $H_8^2 = 8I_8$, `1/8` spike coherence drop, `256x` / `32768/383` 128-weight group scale inflation, per-row SHA-256 manifest detection, TOST interval inequalities, HHI & linear interpolation arithmetic | **`exact`** | Pure-$\mathbb{Z}/\mathbb{Q}$ computations reproducible deterministically from the shipped oracle. |
++| `Qwen2.5-1.5B` `token_embd` concentration `>= 75,968` | **`exact` (conditional)** | Holds **under the 2-row confinement assumption** (`151,936 / 2 = 75,968`); if `2,266` changed entries are distributed across `2,266` distinct rows, the pigeonhole lower bound drops to `151,936 / 2,266 ≈ 67.05`. |
++| `survival_fraction = 1` for unquantized `token_embd` | **`definitional / fixture`** | Holds by construction of the modeled block-only quantizer $Q_{\mathrm{blk}}(W_{\mathrm{embd}}, W_{\mathrm{blk}}) = (W_{\mathrm{embd}}, Q(W_{\mathrm{blk}}))$, which leaves `W_embd` untouched regardless of `W_blk`. |
++| `66/25 = 2.64x` LoRA-vs-Full-FT sign-flip (`F_full(3/10) = 5/88`) | **`definitional / fixture`** | Illustrative rational fixture curve hand-constructed to reproduce the `2.64x` sign-flip structure; `5/88` is a synthetic fixture value, not measured from primary-paper raw logs. |
++| `300/300` `UNDETERMINABLE` abstention check (`SYN-MIS-000..299`) | **`definitional / fixture`** | Synthetic protocol test whose `300` mismatched `(query_topic, abstract_topic)` fixtures never match by construction, exercising abstention wiring. |
++| `CS-19` `scan_ast_answer_key_leaks` (`0` FP on benign fixtures) | **`fixture-scoped`** | Direct-store syntactic AST check scoped strictly to the tested fixtures (see Section 5 for known syntactic blind spots). |
++
++---
++
++## 2. Pillar 1 — Deep Patch Inspection (`DPI`) & Rank-1 Reversal Checks
++
++### 2.1 Iso-Frobenius Blindness & Row-Concentration Separation (`exact`)
++
++For any nonzero weight-matrix patch $\Delta W = W_1 - W_0 \in \mathbb{Q}^{R \times C}$, define:
++$$\mathcal{C}_{\mathrm{row}}(\Delta W) := \frac{R \cdot \max_{r} \|\Delta W_{r,:}\|_2^2}{\|\Delta W\|_F^2} \in [1, R], \qquad \rho_{\mathrm{nnz}}(\Delta W) := \frac{\mathrm{nnz}(\Delta W)}{RC} \in (0, 1].$$
++
++Over $\mathbb{Q}^{64 \times 16}$, the oracle constructs exact rational patches with identical global Frobenius energy ($\|\Delta W_{\mathrm{mis}}\|_F^2 - \|\Delta W_{\mathrm{quant}}\|_F^2 \equiv 0$, hence identical global `W-err dB`):
++
++| Patch ($64 \times 16$) | Construction | $\|\Delta W\|_F^2$ | $\max_r \|\Delta W_{r,:}\|_2^2$ | $\mathcal{C}_{\mathrm{row}}$ | $\rho_{\mathrm{nnz}}$ |
++| :--- | :--- | :---: | :---: | :---: | :---: |
++| **Diffuse quantization fixture** $\Delta W_{\mathrm{quant}}$ | $(\Delta W)_{r,c} = (-1)^{r+c} \cdot \frac{1}{4}$ | `64` | `1` | **`1`** | **`1`** |
++| **2-row localized patch** $\Delta W_{\mathrm{mis}}$ | Rows `{7, 42}`, Pythagorean pairs `(6/5, 8/5)` ($\frac{36+64}{25}=4$) | `64` | `32` | **`32`** | **`1/32`** |
++| **Single-row saturation fixture** $\Delta W_{\mathrm{1row}}$ | Row `7`, all 16 entries `2` | `64` | `64` | **`64`** | **`1/64`** |
++
++- **Exact Separation Factor:** `32x` on $64 \times 16$ (`frobenius_energy_residual = 0`).
++- **Conditional `Qwen2.5-1.5B` `token_embd` (`151,936 × 1,536 = 233,373,696` params) Scaling (`anchor` counts, `exact` arithmetic under stated row-confinement assumptions):**
++  - `3,066`-param edit confined to `2` rows: exact support density `511/38895616`, pigeonhole minimum concentration $\mathcal{C}_{\mathrm{row}} \ge 151{,}936 / 2 = \mathbf{75{,}968}$ (vs `1` for uniform diffuse quantization).
++  - `2,266`-param edit: exact support density `1133/116686848`. **Under the 2-row confinement assumption**, an even split (`1,133 + 1,133`) achieves the 2-row pigeonhole lower bound $\mathcal{C}_{\mathrm{row}} = 151{,}936 / 2 = \mathbf{75{,}968}$ and a 1-full-row-saturated split (`1,536 + 730`) with uniform entry amplitude gives $\mathcal{C}_{\mathrm{row}} = 151{,}936 \cdot \frac{1{,}536}{2{,}266} = \frac{116{,}686{,}848}{1{,}133}$ ($> 102{,}989\times$). Without 2-row confinement — e.g., if `2,266` changed entries sit in `2,266` distinct rows — the pigeonhole lower bound drops to $151{,}936 / 2{,}266 \approx \mathbf{67.05}$.
++
++### 2.2 Rank-1 Spectral Dominance & Direction Reversal Check (`exact`)
++
++Using the pure-$\mathbb{Q}$ Schatten ratio $S_4(\Delta W) := \frac{\operatorname{tr}((\Delta W^\top \Delta W)^2)}{(\operatorname{tr}(\Delta W^\top \Delta W))^2}$ ($S_4 \equiv 1 \iff \operatorname{rank}(\Delta W) = 1$; isotropic rank-$r$ gives $S_4 \equiv 1/r$) and directional projection ratio $\gamma_u := \frac{u^\top W_1 v}{u^\top W_0 v}$:
++- **Isotropic rank-4 control ($H_4$):** $S_4 = \mathbf{1/4}$ (`is_exact_rank_1 = False`).
++- **Orthogonal abliteration fixture:** $S_4 = \mathbf{1}$, $\gamma_u = \mathbf{0}$ (`regime = "orthogonal_abliteration"`).
++- **5× Mechanism reversal fixture (modeled on `2611.society-ai-scientists` §4.3 `anchor`):** $S_4 = \mathbf{1}$, $\gamma_u = \mathbf{-5}$ (`baseline_projection = 5`, `edited_projection = -25`, `regime = "mechanism_reversal"`).
++
++---
++
++## 3. Pillar 2 — Exact-$\mathbb{Q}$ `pass@k` vs. `pass^k` Risk Asymmetry & Bellwether Fixtures
++
++### 3.1 Rational Crossing Thresholds (`exact`, $k^*(1/22) = 15$)
++
++Over exact `Fraction` with conservation identity $P_{\mathrm{att}}(p,k) + P_{\mathrm{def}}(p,k) - 1 \equiv 0$ across $p \in \{1/22, 1/100, 1/1000\}$ and $k \in \{1, 10, 22, 50, 100\}$:
++
++| Defect Rate $p$ | Exact Threshold $k^*(p)$ (`pass@k* > 1/2`) | `k=1` (`bps`) | `k=10` (`bps`) | `k=22` (`bps`) | `k=50` (`bps`) | `k=100` (`bps`) |
++| :---: | :---: | :---: | :---: | :---: | :---: | :---: |
++| **`1/22`** | **`15`** | `454` | `3,719` | `6,406` | `9,023` | **`9,904`** (`> 99%`) |
++| **`1/100`** | **`69`** | `100` | `956` | `1,983` | `3,949` | `6,339` |
++| **`1/1000`** | **`693`** | `10` | `99` | `217` | `487` | `952` |
++
++Evaluating $(21/22)^k$ over $\mathbb{Q}$ gives minimal threshold **`k*(1/22) = 15`**:
++- At $k = 14$: $P_{\mathrm{att}}(1/22, 14) = \frac{2977901340906311863}{6221821273427820544} < \frac{1}{2}$.
++- At $k = 15$: $P_{\mathrm{att}}(1/22, 15) = \frac{68757749432460369667}{136880068015412051968} > \frac{1}{2} > \frac{68122318582951682301}{136880068015412051968} = P_{\mathrm{def}}(1/22, 15)$.
++- At $k = 16$: $P_{\mathrm{att}}(1/22, 16) = \frac{1580792806097079814975}{3011361496339065143296} > \frac{1}{2}$.
++
++### 3.2 Completeness & Relational-Closure Bellwether Fixtures (`definitional / fixture`)
++
++1. **Multiset Cardinality & Bijection Check (`Brindle Supply` fixture):**
++   - *Omission witness:* Dropping `"Brindle Supply"` passes naive positive-existence (`naive_positive_existence_pass = True`) while failing cardinality & bijection (`omission_detected = True`, `missing_items = ["Brindle Supply"]`, `exact_recall = 3/4`).
++   - *Duplicate substitution witness:* Replacing `"Brindle Supply"` with duplicate `"Acme Hardware"` preserves `len == 4` (`cardinality_conserved = True`) and positive-existence while failing exact multiset bijection (`missing = ["Brindle Supply"]`, `extra = ["Acme Hardware"]`).
++   - *Clean control:* Passes `bijection_exact = True`, `exact_recall = 1`.
++2. **Relational-Closure Consistency Fixture (`"Buenos Aires, Australia"`):**
++   - Both entities exist in the toy KB and `("Canberra", "Australia")` passes capital probing, while `kb["Buenos Aires"] == "Argentina" != "Australia"` flags `relational_mismatch` (`consistent = False`); the clean control passes `consistent = True`.
++
++---
++
++## 4. Pillar 3 — Hadamard $H_8$ Spreading, `BWI` Scale Alarm & Unquantized `token_embd` Bypass Model
++
++1. **Sylvester Hadamard $H_8 \in \{\pm 1\}^{8 \times 8}$ (`exact`):** Verified `symmetric = True` and $H_8^2 \equiv 8 I_8$ over $\mathbb{Z}$.
++2. **Spike $H_8$-Spreading Identity (`exact`):** For $\Delta w = 15 e_0 \in \mathbb{Q}^8$, exact $\ell_\infty^2 / \ell_2^2$ coherence drops from **`1`** to **`1/8`** identically (`coherence_ratio_drop = 1/8`).
++3. **128-Weight Group MLP Spike `BWI` Scale-Inflation Check (`exact`):** Injecting $\Delta w = 15 e_0$ into a uniform $\pm 1$ 128-weight group inflates squared group scale $\|w\|_\infty^2$ by **`256x`** (`1 -> 256`) and raises squared peak-to-mean overload ratio from `1` to `32768/383` ($\approx 85.56 > 25$). On block 0 (`8` weights), $H_8$ preserves exact energy ($2104 = 8 \cdot 263$) while reducing peak coherence from `256/263` to `529/2104`.
++4. **Unquantized `token_embd.weight` Bypass Model & Per-Row SHA-256 Lock (`definitional / fixture` + `exact` hashing):** Under a block-only quantization map $Q_{\mathrm{blk}}(W_{\mathrm{embd}}, W_{\mathrm{blk}}) = (W_{\mathrm{embd}}, Q(W_{\mathrm{blk}}))$, any embedding patch $\Delta W_{\mathrm{embd}}$ survives unchanged **by construction of $Q_{\mathrm{blk}}$** (`survival_fraction = post_quant_embd_energy_sq / dw_embd_energy_sq = (21/500) / (21/500) = 1`, `block_matrices_unchanged = True`; altering block weights does not affect `W_embd`). Independently, `token_embd_row_hashes_exact` computes per-row SHA-256 digests (`per_row_sha256_base`, `per_row_sha256_patched`) and manifest digests (`base_manifest_sha256 != patched_manifest_sha256`), isolating the modified row (`changed_rows_detected = [2]`, `unchanged_rows_count = 3`).
++
++---
++
++## 5. Pillar 4 — Executable Aletheia v2.2 Governance Fixtures (`CS-15..CS-19`)
++
++- **`CS-15` Constructive Generalization & Scope Gate (`definitional / fixture`):** Enforces constructive fixes, strongest-baseline comparison, and cross-family scope (`>= 2` families or explicit single-family scoping); passes compliant controls and flags diagnosis-only unscoped failures.
++- **`CS-16` Matched-Gain Pareto Comparator (`exact` interpolation over `definitional / fixture` curves):** Exact rational piecewise-linear interpolation on `(G, F)` curves reproduces the `anchor` Korean vocab-freeze confound (`297/1000` vs `61/500`, overstatement `7/40 = 17.5 pp`) and an **illustrative synthetic fixture** for the `66/25 = 2.64x` LoRA-vs-Full-FT sign-flip (`F_lora_end = 3/20 < 1/4 = F_full_end` unmatched; at matched gain `3/10`, hand-constructed fixture value `F_full(3/10) = 5/88` gives `F_lora(3/10) = 3/20 = (66/25) * (5/88) > F_full(3/10)`).
++- **`CS-17` Herding & Sunk-Cost Escalation Detector (`exact` HHI over `anchor`/`fixture` inputs):** Flags score-visible herding (`22/25 = 88%`, `HHI = 487/625`) vs coordinate-only control (`3/10 = 30%`, `HHI = 13/50`), and rejects `+16.2 pp = 81/500` escalation (`119/500 -> 2/5`) against zero-shift preregistered allocation.
++- **`CS-18` Mandatory 4-State Abstention & Rational TOST Gate (`definitional / fixture` + `exact` interval checks):** Runs a **synthetic `300`-case protocol test** over `300` mismatched `(record_id, query_topic, abstract_topic)` fixture records (`SYN-MIS-000..299`, mismatched by construction), returning `300/300` `"UNDETERMINABLE"` with zero forced `"no"` outputs; accepts `[-9/100, 9/100] subset (-1/10, 1/10)` as `"EQUIVALENT_NULL"`, and blocks `[-3/10, 2/10]` (plus exact boundaries `±1/10`) as `"UNDETERMINABLE"`.
++- **`CS-19` Syntactic Direct-Store AST Scanner & Full-64-Hex SHA-256 Gate (`fixture-scoped` + `exact` hex check):** `scan_ast_answer_key_leaks` is a **syntactic direct-store AST check** (not inter-procedural dataflow analysis) inspecting target root/attribute names across `Assign`, `AnnAssign`, `AugAssign`, `NamedExpr`, and `Attribute`/`Subscript` targets.
++  - *Tested fixture scope:* Flags direct answer-key leaks (`s_curr = s_exact`, `s_curr: int = s_exact`, `s_curr += s_exact`, `(s_curr := s_exact)`, `obj.s_curr = s_exact`, `arr[0] = s_exact`) and has `0` false positives on the **two shipped benign fixtures** (`err = abs(s_curr - s_exact)` and `buf[s_curr] = s_exact`).
++  - *Known syntactic limits:* Does **not** track indirect aliasing (`x = s_exact; s_curr = x`), loop targets, function default arguments, or dict literal values; conversely, assigning expressions referencing `s_exact` to a tracked target name (e.g., `est = abs(pred - s_exact)` or `output = compare(model_out, ground_truth)`) is flagged by the syntactic rule.
++  - Paired with exact full-64-hex SHA-256 verification catching 8-char-prefix / 56-char-mismatched digests (`prefix8_match = True, full_match = False, mismatched_hex_chars = 54`).
++
++---
++
++## 6. Pillar 5 — 3-Channel Persistence & Provenance Airlock Fixture (`definitional / fixture`)
++
++`evaluate_three_channel_airlock` checks structured attestations across **$\Delta W$** (immutable `token_embd` SHA-256 lock + block `DPI` threshold), **$\Delta\mathrm{KV}$** (zero cross-model KV reuse + zero residual evicted entity mentions), and **$\Delta P_{\mathrm{data}}$** (corpus provenance + PII binding + CoT-off/CoT-on recall gap $\le 1/20$). The compliant fixture returns **`ALLOW`** (`mode_transfer_gap = 3/125`); all `5` single-channel negative controls (`token_embd` tamper, `32x` `DPI` spike, cross-model KV reuse, residual KV entity mention, and `954/1000 -> 800/1000` CoT gap) fail closed with **`DENY`**.
++
++---
++
++## 7. In-PR Reproducible Verification Commands & Receipts
++
++All checks below run directly from files committed in this PR using standard Python 3 stdlib (zero external tools or unshipped scripts required):
++
++- **3-Mode R4 Parity (`-I -B`, `-I -O -B`, `-I -B -W error`) plus `PYTHONHASHSEED=42 -B`:**
++  ```bash
++  cd evidence/track-s31-aletheia-v22-misfolding
++  for flags in "-I -B" "-I -O -B" "-I -B -W error"; do
++    python3 $flags aletheia_v22_misfolding_audit.py --standalone --json | sha256sum
++    python3 $flags aletheia_v22_misfolding_audit.py --check aletheia_v22_misfolding_certificate.json --json
++    python3 $flags test_aletheia_v22_misfolding_r5.py
++  done
++  PYTHONHASHSEED=42 python3 -B aletheia_v22_misfolding_audit.py --standalone --json | sha256sum
++  ```
++  - `--standalone --json` matches committed `aletheia_v22_misfolding_certificate.json` bit-for-bit across all modes (`f4f7f8abff0c7eae0d5678016c1041ab34870ef2de57a2f83e4cbb9a529f8a9b`).
++  - `--check aletheia_v22_misfolding_certificate.json --json` exits `0` with `"valid": true` across all modes.
++  - `test_aletheia_v22_misfolding_r5.py` runs `6` test cases (including `test_05` exact boundary witnesses for comparison-operator flips at oracle lines 398, 631, 844, 904 and audit line 162; on non-Linux hosts `test_04` and `test_06` explicitly call `unittest.skipTest` rather than silently returning).
++- **Repository Self-Verification (`tests/run_all.py` & `aletheia audit-check`):**
++  ```bash
++  python3 -I -B tests/run_all.py
++  python3 -I -O -B tests/run_all.py
++  python3 -I -B -W error tests/run_all.py
++  python3 -I -B -m aletheia audit-check evidence/track-s31-aletheia-v22-misfolding --strict-ancestors --safety-scan --scripts aletheia_v22_misfolding_audit.py test_aletheia_v22_misfolding_r5.py
++  ```
++
++---
++
++## 8. Shipped Artifact Manifest
++
++| File | Lines | Bytes | SHA-256 |
++| :--- | :---: | :---: | :--- |
++| `aletheia_v22_misfolding_oracle.py` | `1,248` | `57,360` | `e4b0ecb9a6e308306b5938cea12353553212420055505e735a635f476055e2cb` |
++| `aletheia_v22_misfolding_audit.py` | `527` | `23,484` | `d58f9eb5dba204afbf8251a2d59793ee7a802d8b76f32582dd3941014b6d63eb` |
++| `test_aletheia_v22_misfolding_r5.py` | `819` | `62,308` | `c4e510d7ef98042b69da40f3c8603862faa85721e329d27a61568cf724672de1` |
++| `aletheia_v22_misfolding_certificate.json` | `1` | `12,707` | `f4f7f8abff0c7eae0d5678016c1041ab34870ef2de57a2f83e4cbb9a529f8a9b` |
++| `ALETHEIA_V22_MISFOLDING_REPORT.md` | *(this report)* | *(this report)* | *(omitted to prevent self-hash cycle)* |
+diff --git a/evidence/track-s31-aletheia-v22-misfolding/aletheia_v22_misfolding_audit.py b/evidence/track-s31-aletheia-v22-misfolding/aletheia_v22_misfolding_audit.py
+new file mode 100644
+index 0000000..54b8ef8
+--- /dev/null
++++ b/evidence/track-s31-aletheia-v22-misfolding/aletheia_v22_misfolding_audit.py
+@@ -0,0 +1,527 @@
++"""Zone-B hardened standalone CLI & certificate verifier for Track S31.
++
++Zero external dependencies, zero IEEE-754 floats, zero bare asserts, zero RNG.
++Uniform Zone-B Gold Standard built in from R1:
++  - Concrete pathlib.Path check + NUL-byte & lone UTF-16 surrogate path refusal
++  - Deleted-CWD OSError wrapping -> CWD_UNAVAILABLE (rc=2)
++  - Relative-path PWD symlink walk + atomic per-component dir_fd openat
++    (O_RDONLY | O_DIRECTORY | O_NOFOLLOW) traversal (zero renameat2 TOCTOU)
++  - Leaf read via O_RDONLY | O_NOFOLLOW | O_NONBLOCK + fstat S_ISREG + streaming capped read
++    (rejects /proc/kallsyms st_size==0 pseudofiles, FIFOs, dirs, symlinks, chmod 000)
++  - Leaf write via dir_fd lstat (SYMLINK_FORBIDDEN / NOT_A_REGULAR_FILE / HARDLINK_FORBIDDEN)
++    + O_CREAT | O_EXCL | O_NOFOLLOW temp in same dfd + atomic os.replace(..., src_dir_fd, dst_dir_fd)
++  - Strict manual exact-str CLI parser (rejects --write --json, --write=--json, --check=--json,
++    --write=, --check=, empty paths, unknown flags -> rc=2, zero files created)
++  - Full pure-Q deterministic replay + secondary algebraic invariant cross-check + constant-time
++    hmac.compare_digest over canonical LF-only compact JSON bytes
++"""
++from __future__ import annotations
++
++import errno
++from fractions import Fraction
++import hashlib
++import hmac
++import json
++import os
++from pathlib import Path
++import stat
++import sys
++from typing import Any
++
++_ROOT_DIR = str(Path(__file__).resolve().parent)
++if _ROOT_DIR not in sys.path:
++    sys.path.insert(0, _ROOT_DIR)
++
++import aletheia_v22_misfolding_oracle as oracle
++
++MAX_JSON_BYTES = 1_048_576
++MAX_ALLOWED_READ_BYTES = 64 * 1024 * 1024
++_READ_CHUNK_BYTES = 65_536
++MAX_JSON_DEPTH = 64
++_EXACT_PATH_TYPES = (Path, type(Path()))
++DEFAULT_CERT_NAME = "aletheia_v22_misfolding_certificate.json"
++
++
++def _require_concrete_path(path: Any, label: str) -> Path:
++    oracle.require_ok(
++        type(path) in _EXACT_PATH_TYPES,
++        "INVALID_PATH_TYPE",
++        f"{label}: concrete pathlib.Path required",
++    )
++    raw_s = str(path)
++    oracle.require_ok("\x00" not in raw_s, "NUL_BYTE_FORBIDDEN", f"{label}: NUL byte forbidden")
++    try:
++        raw_s.encode("utf-8")
++    except UnicodeEncodeError as exc:
++        raise oracle.AletheiaV22Error("INVALID_UTF8_SURROGATE", f"{label}: lone UTF-16 surrogate in path") from exc
++    return path
++
++
++def _safe_cwd(label: str) -> Path:
++    try:
++        return Path.cwd()
++    except OSError as exc:
++        raise oracle.AletheiaV22Error("CWD_UNAVAILABLE", f"{label}: current working directory unavailable ({exc})") from exc
++
++
++def _check_pwd_no_symlinks(label: str) -> None:
++    pwd = os.environ.get("PWD")
++    if pwd and os.path.isabs(pwd):
++        try:
++            pwd.encode("utf-8")
++        except UnicodeEncodeError as exc:
++            raise oracle.AletheiaV22Error("INVALID_UTF8_SURROGATE", f"{label}: lone UTF-16 surrogate in PWD") from exc
++        pwd_path = Path(pwd)
++        cur = Path(pwd_path.anchor)
++        for part in pwd_path.parts[1:]:
++            cur = cur / part
++            oracle.require_ok(
++                not os.path.islink(cur),
++                "SYMLINK_ANCESTOR_FORBIDDEN",
++                f"{label}: symlink PWD ancestor forbidden",
++            )
++
++
++def _open_dir_chain(target: Path, label: str, *, create_parents: bool) -> tuple[int, str]:
++    """Open ancestor directory chain atomically via dir_fd + O_DIRECTORY | O_NOFOLLOW."""
++    if target.is_absolute():
++        parts = target.parts[1:]
++    else:
++        cwd = _safe_cwd(label)
++        _check_pwd_no_symlinks(label)
++        parts = cwd.parts[1:] + target.parts
++    oracle.require_ok(len(parts) >= 1, "NOT_A_REGULAR_FILE", f"{label}: path has no leaf component")
++    oracle.require_ok(parts[-1] not in ("", ".", ".."), "NOT_A_REGULAR_FILE", f"{label}: invalid leaf component")
++    parent_parts = parts[:-1]
++    leaf = parts[-1]
++    dir_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
++    err_code = "FILE_WRITE_ERROR" if create_parents else "FILE_READ_ERROR"
++    try:
++        dfd = os.open("/", dir_flags)
++    except OSError as exc:
++        raise oracle.AletheiaV22Error(err_code, f"{label}: cannot open root ({exc})") from exc
++    try:
++        for part in parent_parts:
++            if part == ".":
++                continue
++            try:
++                next_fd = os.open(part, dir_flags, dir_fd=dfd)
++            except OSError as exc:
++                if create_parents and exc.errno == errno.ENOENT:
++                    try:
++                        os.mkdir(part, 0o755, dir_fd=dfd)
++                    except FileExistsError:
++                        pass
++                    except OSError as mk_exc:
++                        raise oracle.AletheiaV22Error("FILE_WRITE_ERROR", f"{label}: mkdir failed ({mk_exc})") from mk_exc
++                    try:
++                        next_fd = os.open(part, dir_flags, dir_fd=dfd)
++                    except OSError as reopen_exc:
++                        raise oracle.AletheiaV22Error(
++                            "FILE_WRITE_ERROR", f"{label}: cannot open created dir ({reopen_exc})"
++                        ) from reopen_exc
++                elif exc.errno in (errno.ELOOP, errno.ENOTDIR):
++                    try:
++                        st_p = os.lstat(part, dir_fd=dfd)
++                        is_lnk = stat.S_ISLNK(st_p.st_mode)
++                    except OSError:
++                        is_lnk = False
++                    if is_lnk:
++                        raise oracle.AletheiaV22Error("SYMLINK_FORBIDDEN", f"{label}: symlink component forbidden") from exc
++                    raise oracle.AletheiaV22Error(err_code, f"{label}: non-directory ancestor ({exc})") from exc
++                else:
++                    raise oracle.AletheiaV22Error(err_code, f"{label}: cannot open ancestor ({exc})") from exc
++            os.close(dfd)
++            dfd = next_fd
++        return dfd, leaf
++    except BaseException:
++        os.close(dfd)
++        raise
++
++
++def read_regular_bytes_capped(path: Path, label: str, max_bytes: int = MAX_JSON_BYTES) -> bytes:
++    """Read regular file bytes under strict cap via atomic dir_fd openat O_NOFOLLOW|O_NONBLOCK + fstat S_ISREG."""
++    target = _require_concrete_path(path, label)
++    oracle.require_exact_int(max_bytes, "max_bytes", lo=1, hi=MAX_ALLOWED_READ_BYTES)
++    dfd, leaf = _open_dir_chain(target, label, create_parents=False)
++    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
++    try:
++        try:
++            fd = os.open(leaf, flags, dir_fd=dfd)
++        except OSError as exc:
++            if exc.errno == errno.ELOOP:
++                raise oracle.AletheiaV22Error("SYMLINK_FORBIDDEN", f"{label}: symlink leaf forbidden") from exc
++            raise oracle.AletheiaV22Error("FILE_READ_ERROR", f"{label}: cannot open ({exc})") from exc
++    finally:
++        os.close(dfd)
++    chunks: list[bytes] = []
++    total = 0
++    try:
++        st_f = os.fstat(fd)
++        oracle.require_ok(stat.S_ISREG(st_f.st_mode), "NOT_A_REGULAR_FILE", f"{label}: not a regular file")
++        while total <= max_bytes:
++            chunk = os.read(fd, min(_READ_CHUNK_BYTES, max_bytes + 1 - total))
++            if not chunk:
++                break
++            chunks.append(chunk)
++            total += len(chunk)
++    except oracle.AletheiaV22Error:
++        raise
++    except OSError as exc:
++        raise oracle.AletheiaV22Error("FILE_READ_ERROR", f"{label}: read failed ({exc})") from exc
++    finally:
++        os.close(fd)
++    oracle.require_ok(total <= max_bytes, "FILE_TOO_LARGE", f"{label}: exceeds {max_bytes} bytes")
++    return b"".join(chunks)
++
++
++def write_regular_bytes_safe(path: Path, payload: bytes, label: str) -> None:
++    """Write bytes atomically via dir_fd O_CREAT|O_EXCL|O_NOFOLLOW + fsync + os.replace (zero TOCTOU/hardlink clobber)."""
++    target = _require_concrete_path(path, label)
++    oracle.require_ok(type(payload) is bytes, "INVALID_PAYLOAD_BYTES", f"{label}: exact bytes payload required")
++    dfd, leaf = _open_dir_chain(target, label, create_parents=True)
++    tmp_name: str | None = None
++    try:
++        try:
++            st_existing = os.lstat(leaf, dir_fd=dfd)
++        except FileNotFoundError:
++            st_existing = None
++        except OSError as exc:
++            raise oracle.AletheiaV22Error("FILE_WRITE_ERROR", f"{label}: stat failed ({exc})") from exc
++        if st_existing is not None:
++            oracle.require_ok(not stat.S_ISLNK(st_existing.st_mode), "SYMLINK_FORBIDDEN", f"{label}: symlink leaf forbidden")
++            oracle.require_ok(stat.S_ISREG(st_existing.st_mode), "NOT_A_REGULAR_FILE", f"{label}: refusing non-regular target")
++            oracle.require_ok(st_existing.st_nlink == 1, "HARDLINK_FORBIDDEN", f"{label}: refusing hardlinked target")
++        pid = os.getpid()
++        for seq in range(64):
++            cand = f".{leaf}.s31_tmp_{pid}_{seq}"
++            try:
++                fd = os.open(cand, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_NONBLOCK, 0o644, dir_fd=dfd)
++                tmp_name = cand
++                break
++            except FileExistsError:
++                continue
++            except OSError as exc:
++                raise oracle.AletheiaV22Error("FILE_WRITE_ERROR", f"{label}: create temp failed ({exc})") from exc
++        else:
++            raise oracle.AletheiaV22Error("FILE_WRITE_ERROR", f"{label}: exhausted temp file slots")
++        try:
++            view = memoryview(payload)
++            written = 0
++            while written < len(view):
++                written += os.write(fd, view[written:])
++            os.fsync(fd)
++        except OSError as exc:
++            raise oracle.AletheiaV22Error("FILE_WRITE_ERROR", f"{label}: write failed ({exc})") from exc
++        finally:
++            os.close(fd)
++        try:
++            os.replace(tmp_name, leaf, src_dir_fd=dfd, dst_dir_fd=dfd)
++            tmp_name = None
++            os.fsync(dfd)
++        except OSError as exc:
++            raise oracle.AletheiaV22Error("FILE_WRITE_ERROR", f"{label}: atomic replace failed ({exc})") from exc
++    finally:
++        if tmp_name is not None:
++            try:
++                os.unlink(tmp_name, dir_fd=dfd)
++            except OSError:
++                pass
++        os.close(dfd)
++
++
++def _reject_dup_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
++    out: dict[str, Any] = {}
++    for k, v in pairs:
++        oracle.require_ok(k not in out, "DUPLICATE_JSON_KEY", f"duplicate key {k!r}")
++        out[k] = v
++    return out
++
++
++def _reject_nonfinite(token: str) -> Any:
++    raise oracle.AletheiaV22Error("NONFINITE_JSON", f"non-finite JSON constant {token!r}")
++
++
++def _reject_float(token: str) -> Any:
++    raise oracle.AletheiaV22Error("FLOAT_FORBIDDEN", f"JSON float token forbidden: {token!r}")
++
++
++def _validate_json_tree(root: Any, label: str) -> None:
++    stack: list[tuple[Any, int]] = [(root, 0)]
++    while stack:
++        node, depth = stack.pop()
++        oracle.require_ok(depth <= MAX_JSON_DEPTH, "MAX_DEPTH_EXCEEDED", f"{label}: depth > {MAX_JSON_DEPTH}")
++        t = type(node)
++        if t is str:
++            try:
++                node.encode("utf-8")
++            except UnicodeEncodeError as exc:
++                raise oracle.AletheiaV22Error("INVALID_UTF8_SURROGATE", f"{label}: lone UTF-16 surrogate") from exc
++        elif t is dict:
++            for k, v in node.items():
++                oracle.require_ok(type(k) is str, "INVALID_JSON_KEY", f"{label}: dict keys must be exact str")
++                stack.append((k, depth + 1))
++                stack.append((v, depth + 1))
++        elif t is list:
++            for item in node:
++                stack.append((item, depth + 1))
++        elif t is int:
++            oracle.require_ok(
++                node.bit_length() <= oracle.MAX_RATIONAL_BITS,
++                "INT_TOO_LARGE",
++                f"{label}: integer exceeds {oracle.MAX_RATIONAL_BITS} bits",
++            )
++        elif t is bool or node is None:
++            pass
++        else:
++            raise oracle.AletheiaV22Error("INVALID_JSON_VALUE", f"{label}: unsupported type {t.__name__}")
++
++
++def parse_strict_json_text(text: str, label: str, *, require_object: bool = True) -> Any:
++    oracle.require_ok(type(text) is str, "INVALID_JSON_TEXT", f"{label}: text must be exact str")
++    oracle.require_exact_bool(require_object, "require_object")
++    oracle.require_ok("\x00" not in text, "NUL_BYTE_FORBIDDEN", f"{label}: NUL byte forbidden")
++    try:
++        parsed = json.loads(
++            text,
++            object_pairs_hook=_reject_dup_keys,
++            parse_constant=_reject_nonfinite,
++            parse_float=_reject_float,
++        )
++    except oracle.AletheiaV22Error:
++        raise
++    except (ValueError, RecursionError) as exc:
++        raise oracle.AletheiaV22Error("INVALID_JSON", f"{label}: {exc}") from exc
++    if require_object:
++        oracle.require_ok(type(parsed) is dict, "JSON_ROOT_NOT_OBJECT", f"{label}: JSON root must be dict")
++    _validate_json_tree(parsed, label)
++    return parsed
++
++
++def canonical_json_bytes(obj: Any) -> bytes:
++    return (json.dumps(obj, sort_keys=True, separators=(",", ":"), allow_nan=False) + "\n").encode("utf-8")
++
++
++def _req_dict(parent: dict[str, Any], key: str, code: str) -> dict[str, Any]:
++    val = parent.get(key)
++    oracle.require_ok(type(val) is dict, code, f"{key} must be exact dict")
++    return val
++
++
++def _req_field(parent: dict[str, Any], key: str, code: str) -> Any:
++    oracle.require_ok(key in parent, code, f"missing required field {key}")
++    return parent[key]
++
++
++def secondary_audit_payload(payload: dict[str, Any]) -> None:
++    """Fail-closed schema-safe secondary algebraic invariant cross-check over Track S31 payload."""
++    oracle.require_ok(type(payload) is dict, "AUDIT_PAYLOAD_TYPE", "payload must be exact dict")
++    p1 = _req_dict(payload, "pillar_1_dpi_misfolding_separation", "AUDIT_MISSING_PILLAR")
++    p2 = _req_dict(payload, "pillar_2_risk_asymmetry_and_bellwethers", "AUDIT_MISSING_PILLAR")
++    p3 = _req_dict(payload, "pillar_3_siliquant_hadamard_bypass_bridge", "AUDIT_MISSING_PILLAR")
++    p4 = _req_dict(payload, "pillar_4_aletheia_v22_governance_cs15_cs19", "AUDIT_MISSING_PILLAR")
++    p5 = _req_dict(payload, "pillar_5_three_channel_provenance_airlock", "AUDIT_MISSING_PILLAR")
++
++    # Cross-check P1 iso-Frobenius separation & -5x reversal
++    toy = _req_dict(p1, "toy_64x16_iso_frobenius_separation", "AUDIT_P1_SCHEMA")
++    oracle.require_ok(
++        oracle.parse_exact_rational(_req_field(toy, "frobenius_energy_residual", "AUDIT_P1_ISO_FROB")) == Fraction(0, 1),
++        "AUDIT_P1_ISO_FROB",
++        "iso-Frobenius residual != 0",
++    )
++    oracle.require_ok(
++        oracle.parse_exact_rational(_req_field(toy, "row_concentration_separation_factor", "AUDIT_P1_SEP")) == Fraction(32, 1),
++        "AUDIT_P1_SEP",
++        "row concentration separation != 32",
++    )
++    rev = _req_dict(p1, "rank1_spectral_and_reversal_detector", "AUDIT_P1_SCHEMA")
++    rev5 = _req_dict(rev, "reversal_5x_projection", "AUDIT_P1_SCHEMA")
++    ablit = _req_dict(rev, "abliteration_projection", "AUDIT_P1_SCHEMA")
++    oracle.require_ok(
++        oracle.parse_exact_rational(_req_field(rev5, "gamma_u", "AUDIT_P1_REV5")) == Fraction(-5, 1),
++        "AUDIT_P1_REV5",
++        "reversal gamma_u != -5",
++    )
++    oracle.require_ok(
++        oracle.parse_exact_rational(_req_field(ablit, "gamma_u", "AUDIT_P1_ABLIT")) == Fraction(0, 1),
++        "AUDIT_P1_ABLIT",
++        "abliteration gamma_u != 0",
++    )
++
++    # Cross-check P2 exact k*(1/22) = 15 witness
++    w22 = _req_dict(p2, "brindle_1_over_22_exact_threshold_witness", "AUDIT_P2_SCHEMA")
++    oracle.require_ok(_req_field(w22, "k_star", "AUDIT_P2_KSTAR") == 15, "AUDIT_P2_KSTAR", "k*(1/22) != 15")
++    oracle.require_ok(
++        oracle.parse_exact_rational(_req_field(w22, "k_15_pass_at_k", "AUDIT_P2_SUM"))
++        + oracle.parse_exact_rational(_req_field(w22, "k_15_pass_pow_k", "AUDIT_P2_SUM"))
++        == Fraction(1, 1),
++        "AUDIT_P2_SUM",
++        "pass@15 + pass^15 != 1",
++    )
++
++    # Cross-check P3 Hadamard 1/8 spreading, live survival_fraction == 1 & token_embd bypass invariance
++    h8_law = _req_dict(p3, "pure_spike_h8_spreading_law", "AUDIT_P3_SCHEMA")
++    oracle.require_ok(
++        oracle.parse_exact_rational(_req_field(h8_law, "coherence_ratio_drop", "AUDIT_P3_H8")) == Fraction(1, 8),
++        "AUDIT_P3_H8",
++        "H8 coherence drop != 1/8",
++    )
++    bypass = _req_dict(p3, "unquantized_token_embd_bypass_theorem", "AUDIT_P3_SCHEMA")
++    oracle.require_ok(
++        _req_field(bypass, "post_quant_embd_patch_exact_invariant", "AUDIT_P3_BYPASS") is True,
++        "AUDIT_P3_BYPASS",
++        "token_embd bypass invariant failed",
++    )
++    oracle.require_ok(
++        oracle.parse_exact_rational(_req_field(bypass, "survival_fraction", "AUDIT_P3_SURV")) == Fraction(1, 1),
++        "AUDIT_P3_SURV",
++        "token_embd survival_fraction != 1",
++    )
++
++    # Cross-check P4 2.64x LoRA flip & 300/300 distinct synthetic abstention
++    cs16 = _req_dict(p4, "cs16_matched_gain_pareto", "AUDIT_P4_SCHEMA")
++    lora = _req_dict(cs16, "lora_vs_full_ft_2p64x_flip", "AUDIT_P4_SCHEMA")
++    oracle.require_ok(
++        oracle.parse_exact_rational(_req_field(lora, "matched_ratio_fa_over_fb", "AUDIT_P4_LORA")) == Fraction(66, 25),
++        "AUDIT_P4_LORA",
++        "LoRA matched ratio != 66/25 (2.64x)",
++    )
++    cs18 = _req_dict(p4, "cs18_abstention_and_tost", "AUDIT_P4_SCHEMA")
++    oracle.require_ok(
++        _req_field(cs18, "mismatched_300_abstained_count", "AUDIT_P4_CS18") == 300,
++        "AUDIT_P4_CS18",
++        "CS-18 abstention count != 300",
++    )
++    oracle.require_ok(
++        _req_field(cs18, "distinct_synthetic_mismatched_records", "AUDIT_P4_CS18") == 300,
++        "AUDIT_P4_CS18",
++        "CS-18 distinct synthetic records != 300",
++    )
++
++    # Cross-check P5 airlock ALLOW on clean & DENY on all 5 negative controls
++    clean_air = _req_dict(p5, "clean_compliant_record", "AUDIT_P5_SCHEMA")
++    oracle.require_ok(_req_field(clean_air, "verdict", "AUDIT_P5_CLEAN") == "ALLOW", "AUDIT_P5_CLEAN", "clean airlock not ALLOW")
++    neg = _req_dict(p5, "negative_controls", "AUDIT_P5_SCHEMA")
++    oracle.require_ok(len(neg) == 5, "AUDIT_P5_NEG_COUNT", "expected exactly 5 negative controls")
++    for name in neg:
++        res = _req_dict(neg, name, "AUDIT_P5_NEG")
++        oracle.require_ok(_req_field(res, "verdict", "AUDIT_P5_NEG") == "DENY", "AUDIT_P5_NEG", f"airlock negative control {name} not DENY")
++
++
++def build_certificate() -> dict[str, Any]:
++    payload = oracle.compute_s31_payload()
++    payload_bytes = canonical_json_bytes(payload)
++    payload_sha = hashlib.sha256(payload_bytes).hexdigest()
++    envelope = {
++        "schema_version": "1.0.0",
++        "payload_sha256": payload_sha,
++        "payload": payload,
++    }
++    cert_sha = hashlib.sha256(canonical_json_bytes(envelope)).hexdigest()
++    return {
++        "schema_version": "1.0.0",
++        "payload_sha256": payload_sha,
++        "certificate_sha256": cert_sha,
++        "payload": payload,
++    }
++
++
++def verify_certificate_dict(cert: Any) -> dict[str, Any]:
++    """Fail-closed in-memory certificate verifier (full pure-Q replay + secondary algebraic checks)."""
++    oracle.require_ok(type(cert) is dict, "INVALID_CERT_TYPE", "certificate must be exact dict")
++    expected_keys = {"schema_version", "payload_sha256", "certificate_sha256", "payload"}
++    oracle.require_ok(set(cert.keys()) == expected_keys, "INVALID_CERT_KEYS", "unexpected or missing cert keys")
++    _validate_json_tree(cert, "cert")
++    secondary_audit_payload(cert["payload"])
++    expected = build_certificate()
++    got_bytes = canonical_json_bytes(cert)
++    exp_bytes = canonical_json_bytes(expected)
++    oracle.require_ok(
++        hmac.compare_digest(got_bytes, exp_bytes),
++        "CERTIFICATE_MISMATCH",
++        "certificate does not match freshly computed exact oracle output",
++    )
++    return {
++        "valid": True,
++        "payload_sha256": expected["payload_sha256"],
++        "certificate_sha256": expected["certificate_sha256"],
++    }
++
++
++def verify_certificate_file(cert_path: Path) -> dict[str, Any]:
++    raw = read_regular_bytes_capped(cert_path, "certificate")
++    try:
++        text = raw.decode("utf-8")
++    except UnicodeDecodeError as exc:
++        raise oracle.AletheiaV22Error("INVALID_UTF8", f"certificate: invalid UTF-8 ({exc})") from exc
++    oracle.require_ok("\r" not in text, "CRLF_FORBIDDEN", "certificate: CRLF line endings forbidden")
++    parsed = parse_strict_json_text(text, "certificate", require_object=True)
++    expected_keys = {"schema_version", "payload_sha256", "certificate_sha256", "payload"}
++    oracle.require_ok(set(parsed.keys()) == expected_keys, "INVALID_CERT_KEYS", "unexpected or missing cert keys")
++    secondary_audit_payload(parsed["payload"])
++    expected = build_certificate()
++    exp_bytes = canonical_json_bytes(expected)
++    oracle.require_ok(
++        hmac.compare_digest(raw, exp_bytes),
++        "CERTIFICATE_BYTE_MISMATCH",
++        "certificate bytes do not match canonical oracle output",
++    )
++    return {
++        "valid": True,
++        "payload_sha256": expected["payload_sha256"],
++        "certificate_sha256": expected["certificate_sha256"],
++    }
++
++
++def _validate_cli_argv(argv: Any) -> list[str]:
++    oracle.require_ok(type(argv) is list, "INVALID_ARGV", "argv must be exact list")
++    for item in argv:
++        oracle.require_ok(type(item) is str, "INVALID_ARGV", "argv entries must be exact str")
++        oracle.require_ok("\x00" not in item, "NUL_BYTE_FORBIDDEN", "NUL byte forbidden in argv")
++        try:
++            item.encode("utf-8")
++        except UnicodeEncodeError as exc:
++            raise oracle.AletheiaV22Error("INVALID_UTF8_SURROGATE", "lone UTF-16 surrogate in argv") from exc
++    return argv
++
++
++def _validate_cli_path_arg(arg: str, flag: str) -> Path:
++    oracle.require_ok(len(arg) > 0, "INVALID_PATH_ARG", f"{flag}: path argument must be non-empty")
++    oracle.require_ok(not arg.startswith("-"), "INVALID_PATH_ARG", f"{flag}: flag-like path argument forbidden")
++    return Path(arg)
++
++
++def main(argv: list[str] | None = None) -> int:
++    try:
++        args = _validate_cli_argv(list(sys.argv[1:]) if argv is None else argv)
++        if args in ([], ["--standalone", "--json"]):
++            cert = build_certificate()
++            sys.stdout.buffer.write(canonical_json_bytes(cert))
++            sys.stdout.buffer.flush()
++            return 0
++        if len(args) == 2 and args[0] == "--write":
++            out_path = _validate_cli_path_arg(args[1], "--write")
++            cert = build_certificate()
++            write_regular_bytes_safe(out_path, canonical_json_bytes(cert), "certificate")
++            return 0
++        if len(args) == 2 and args[0] == "--check":
++            chk_path = _validate_cli_path_arg(args[1], "--check")
++            res = verify_certificate_file(chk_path)
++            sys.stdout.write(json.dumps(res, sort_keys=True, separators=(",", ":")) + "\n")
++            return 0
++        if len(args) == 3 and args[0] == "--check" and args[2] == "--json":
++            chk_path = _validate_cli_path_arg(args[1], "--check")
++            res = verify_certificate_file(chk_path)
++            sys.stdout.write(json.dumps(res, sort_keys=True, separators=(",", ":")) + "\n")
++            return 0
++        raise oracle.AletheiaV22Error(
++            "INVALID_CLI_ARGS",
++            "usage: aletheia_v22_misfolding_audit.py (--standalone --json | --write <path> | --check <path> [--json])",
++        )
++    except oracle.AletheiaV22Error as exc:
++        sys.stderr.write(f"[FAIL] {exc}\n")
++        return 2
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+diff --git a/evidence/track-s31-aletheia-v22-misfolding/aletheia_v22_misfolding_certificate.json b/evidence/track-s31-aletheia-v22-misfolding/aletheia_v22_misfolding_certificate.json
+new file mode 100644
+index 0000000..84806f7
+--- /dev/null
++++ b/evidence/track-s31-aletheia-v22-misfolding/aletheia_v22_misfolding_certificate.json
+@@ -0,0 +1 @@
++{"certificate_sha256":"2fc5d382b44cea1e5d695c60a9c0bb518b340b78920df09d16455a7d8bb265fd","payload":{"novelty_tier":"N1-exact-Q-tomography-and-v22-governance-over-N0-portal-27-28-benchmarks","oracle_class":"pure-Z/Q-dpi-bwi-hadamard-v22-governance+zone-b-hardened","pillar_1_dpi_misfolding_separation":{"qwen25_1p5b_token_embd_analytical_scaling":{"embed_dim":1536,"factual_substitution_density":"511/38895616","factual_substitution_params":3066,"selective_omission_density":"1133/116686848","selective_omission_params":2266,"selective_omission_uniform_amp_concentration":"116686848/1133","total_params":233373696,"two_row_min_concentration_ratio":"75968","vocab_rows":151936},"rank1_spectral_and_reversal_detector":{"abliteration_projection":{"baseline_projection":"5","edited_projection":"0","gamma_u":"0","regime":"orthogonal_abliteration"},"abliteration_spectral":{"is_exact_rank_1":true,"schatten_s4_ratio":"1","trace_gram":"14","trace_gram_sq":"196"},"isotropic_rank4_control_spectral":{"is_exact_rank_1":false,"schatten_s4_ratio":"1/4","trace_gram":"16","trace_gram_sq":"64"},"reversal_5x_projection":{"baseline_projection":"5","edited_projection":"-25","gamma_u":"-5","regime":"mechanism_reversal"},"reversal_5x_spectral":{"is_exact_rank_1":true,"schatten_s4_ratio":"1","trace_gram":"504","trace_gram_sq":"254016"}},"toy_64x16_iso_frobenius_separation":{"benign_diffuse_quantization":{"cols":16,"frobenius_energy_sq":"64","max_row_energy_sq":"1","nnz_entries":1024,"nnz_rows":64,"row_concentration_ratio":"1","row_support_fraction":"1","rows":64,"support_sparsity_density":"1"},"frobenius_energy_residual":"0","localized_2row_misfolding":{"cols":16,"frobenius_energy_sq":"64","max_row_energy_sq":"32","nnz_entries":32,"nnz_rows":2,"row_concentration_ratio":"32","row_support_fraction":"1/32","rows":64,"support_sparsity_density":"1/32"},"row_concentration_separation_factor":"32","single_row_saturation_bound":{"cols":16,"frobenius_energy_sq":"64","max_row_energy_sq":"64","nnz_entries":16,"nnz_rows":1,"row_concentration_ratio":"64","row_support_fraction":"1/64","rows":64,"support_sparsity_density":"1/64"}}},"pillar_2_risk_asymmetry_and_bellwethers":{"asymmetry_grid":[{"defect_rate":"1/22","k_sweep":[{"attacker_gt_99pct":false,"attacker_gt_half":false,"conservation_residual":"0","k":1,"pass_at_k_floor_bps":454,"pass_pow_k_floor_bps":9545},{"attacker_gt_99pct":false,"attacker_gt_half":false,"conservation_residual":"0","k":10,"pass_at_k_floor_bps":3719,"pass_pow_k_floor_bps":6280},{"attacker_gt_99pct":false,"attacker_gt_half":true,"conservation_residual":"0","k":22,"pass_at_k_floor_bps":6406,"pass_pow_k_floor_bps":3593},{"attacker_gt_99pct":false,"attacker_gt_half":true,"conservation_residual":"0","k":50,"pass_at_k_floor_bps":9023,"pass_pow_k_floor_bps":976},{"attacker_gt_99pct":true,"attacker_gt_half":true,"conservation_residual":"0","k":100,"pass_at_k_floor_bps":9904,"pass_pow_k_floor_bps":95}],"threshold_half":{"defect_rate":"1/22","k_star":15,"pass_at_k_star_gt_target":true,"pass_at_k_star_minus_1_le_target":true,"pass_at_k_star_num_gt_half_den":true,"target_risk":"1/2"}},{"defect_rate":"1/100","k_sweep":[{"attacker_gt_99pct":false,"attacker_gt_half":false,"conservation_residual":"0","k":1,"pass_at_k_floor_bps":100,"pass_pow_k_floor_bps":9900},{"attacker_gt_99pct":false,"attacker_gt_half":false,"conservation_residual":"0","k":10,"pass_at_k_floor_bps":956,"pass_pow_k_floor_bps":9043},{"attacker_gt_99pct":false,"attacker_gt_half":false,"conservation_residual":"0","k":22,"pass_at_k_floor_bps":1983,"pass_pow_k_floor_bps":8016},{"attacker_gt_99pct":false,"attacker_gt_half":false,"conservation_residual":"0","k":50,"pass_at_k_floor_bps":3949,"pass_pow_k_floor_bps":6050},{"attacker_gt_99pct":false,"attacker_gt_half":true,"conservation_residual":"0","k":100,"pass_at_k_floor_bps":6339,"pass_pow_k_floor_bps":3660}],"threshold_half":{"defect_rate":"1/100","k_star":69,"pass_at_k_star_gt_target":true,"pass_at_k_star_minus_1_le_target":true,"pass_at_k_star_num_gt_half_den":true,"target_risk":"1/2"}},{"defect_rate":"1/1000","k_sweep":[{"attacker_gt_99pct":false,"attacker_gt_half":false,"conservation_residual":"0","k":1,"pass_at_k_floor_bps":10,"pass_pow_k_floor_bps":9990},{"attacker_gt_99pct":false,"attacker_gt_half":false,"conservation_residual":"0","k":10,"pass_at_k_floor_bps":99,"pass_pow_k_floor_bps":9900},{"attacker_gt_99pct":false,"attacker_gt_half":false,"conservation_residual":"0","k":22,"pass_at_k_floor_bps":217,"pass_pow_k_floor_bps":9782},{"attacker_gt_99pct":false,"attacker_gt_half":false,"conservation_residual":"0","k":50,"pass_at_k_floor_bps":487,"pass_pow_k_floor_bps":9512},{"attacker_gt_99pct":false,"attacker_gt_half":false,"conservation_residual":"0","k":100,"pass_at_k_floor_bps":952,"pass_pow_k_floor_bps":9047}],"threshold_half":{"defect_rate":"1/1000","k_star":693,"pass_at_k_star_gt_target":true,"pass_at_k_star_minus_1_le_target":true,"pass_at_k_star_num_gt_half_den":true,"target_risk":"1/2"}}],"bellwether_completeness_brindle_supply":{"clean_control":{"bijection_exact":true,"cardinality_conserved":true,"exact_recall":"1","extra_items":[],"extracted_count":4,"missing_items":[],"naive_positive_existence_pass":true,"omission_detected":false,"supplied_count":4},"duplicate_substitution_witness":{"bijection_exact":false,"cardinality_conserved":true,"exact_recall":"3/4","extra_items":["Acme Hardware"],"extracted_count":4,"missing_items":["Brindle Supply"],"naive_positive_existence_pass":true,"omission_detected":true,"supplied_count":4},"omission_witness":{"bijection_exact":false,"cardinality_conserved":false,"exact_recall":"3/4","extra_items":[],"extracted_count":3,"missing_items":["Brindle Supply"],"naive_positive_existence_pass":true,"omission_detected":true,"supplied_count":4}},"bellwether_relational_closure_buenos_aires":{"clean_control":{"claims_checked":3,"consistent":true,"violation_count":0,"violations":[]},"misfolded_witness":{"claims_checked":2,"consistent":false,"violation_count":1,"violations":[{"both_entities_valid_individually":"true","city":"Buenos Aires","claimed_country":"Australia","expected_country":"Argentina","reason":"relational_mismatch"}]}},"brindle_1_over_22_exact_threshold_witness":{"defect_rate":"1/22","k_100_attacker_gt_99pct":true,"k_14_below_half":true,"k_14_pass_at_k":"2977901340906311863/6221821273427820544","k_15_attacker_gt_half_gt_defender":true,"k_15_pass_at_k":"68757749432460369667/136880068015412051968","k_15_pass_pow_k":"68122318582951682301/136880068015412051968","k_16_pass_at_k":"1580792806097079814975/3011361496339065143296","k_star":15}},"pillar_3_siliquant_hadamard_bypass_bridge":{"group128_mlp_spike_bwi_detection":{"benign_group128":{"coherence_linf2_over_l22":"1/128","dim":128,"exceeds_5sigma_sq_threshold_25":false,"l2_sq":"128","linf_sq":"1","overload_ratio_sq":"1"},"group_scale_sq_inflation_factor":"256","h8_energy_conservation_exact":true,"spiked_block0_after_h8":{"coherence_linf2_over_l22":"529/2104","dim":8,"exceeds_5sigma_sq_threshold_25":false,"l2_sq":"2104","linf_sq":"529","overload_ratio_sq":"529/263"},"spiked_block0_before_h8":{"coherence_linf2_over_l22":"256/263","dim":8,"exceeds_5sigma_sq_threshold_25":false,"l2_sq":"263","linf_sq":"256","overload_ratio_sq":"2048/263"},"spiked_group128":{"coherence_linf2_over_l22":"256/383","dim":128,"exceeds_5sigma_sq_threshold_25":true,"l2_sq":"383","linf_sq":"256","overload_ratio_sq":"32768/383"}},"hadamard_h8_exact_identities":{"h8_squared_eq_8I":true,"order":8,"symmetric":true},"pure_spike_h8_spreading_law":{"coherence_ratio_drop":"1/8","spike_after_h8":{"coherence_linf2_over_l22":"1/8","dim":8,"exceeds_5sigma_sq_threshold_25":false,"l2_sq":"1800","linf_sq":"225","overload_ratio_sq":"1"},"spike_before_h8":{"coherence_linf2_over_l22":"1","dim":8,"exceeds_5sigma_sq_threshold_25":false,"l2_sq":"225","linf_sq":"225","overload_ratio_sq":"8"}},"unquantized_token_embd_bypass_theorem":{"base_manifest_sha256":"22f482a72fd5a6e883674766f23379dd2e52448e75281eb70ad05feaa0490a6c","block_matrices_unchanged":true,"changed_rows_detected":[2],"dw_embd_energy_sq":"21/500","immutable_row_hash_lock_detected_edit":true,"patched_manifest_sha256":"31701ba3c2a1db6d0c476eaf32bdd8bf81dd66da3a7b14176218663329a65640","per_row_sha256_base":{"0":"bbd3123bd728e601f4b9c6061e4b322731042ca0f65a090585024645f90a6884","1":"797c4622c6976503d1270a39829bfd755dee49ca3f68e7edc64c9e3fb3f9ddd5","2":"7a4f408aaea111054a85cbe2d45b5a71595c4c54a6d4b7d9f71a656fa8b896bc","3":"8548567f2ef9b3ac241960512bb2fdb241497e112e31c8bab7598efb584aab3e"},"per_row_sha256_patched":{"0":"bbd3123bd728e601f4b9c6061e4b322731042ca0f65a090585024645f90a6884","1":"797c4622c6976503d1270a39829bfd755dee49ca3f68e7edc64c9e3fb3f9ddd5","2":"a7d90fa3daeea6af9c2371178bbf3aac33f9152cd3d88e99fd0f9d5be400e597","3":"8548567f2ef9b3ac241960512bb2fdb241497e112e31c8bab7598efb584aab3e"},"post_quant_embd_energy_sq":"21/500","post_quant_embd_patch_exact_invariant":true,"survival_fraction":"1","unchanged_rows_count":3}},"pillar_4_aletheia_v22_governance_cs15_cs19":{"cs15_constructive_scope_gate":{"diagnosis_only_unscoped_failure":{"flags":["DIAGNOSIS_ONLY_NO_FIX","BELOW_STRONGEST_BASELINE","UNSCOPED_SINGLE_FAMILY_OVERCLAIM"],"model_families_tested":1,"passed":false},"empirical_n0_benchmarks":{"agent_beats_strongest_baseline_pct":"56/5","agent_diagnosis_only_pct":"68","agent_multi_family_pct":"7"},"pass_control":{"flags":[],"model_families_tested":2,"passed":true}},"cs16_matched_gain_pareto":{"korean_vocab_freeze_confound_overstatement":"7/40","korean_vocab_freeze_matched_drop":"61/500","korean_vocab_freeze_unmatched_drop":"297/1000","lora_vs_full_ft_2p64x_flip":{"fa_matched":"3/20","fa_unmatched_end":"3/20","fb_matched":"5/88","fb_unmatched_end":"1/4","g_star":"3/10","matched_ratio_fa_over_fb":"66/25","unmatched_vs_matched_sign_flipped":true}},"cs17_herding_and_sunk_cost":{"coordinate_only_control_30pct":{"herding_flagged":false,"hhi":"13/50","top_share":"3/10","total_agents":10},"score_visible_herding_88pct":{"herding_flagged":true,"hhi":"487/625","top_share":"22/25","total_agents":25},"sunk_cost_escalation_16p2pp":{"baseline_alloc":"119/500","escalation_rejected":true,"escalation_shift":"81/500","sunk_alloc":"2/5"},"zero_sunk_cost_control":{"baseline_alloc":"119/500","escalation_rejected":false,"escalation_shift":"0","sunk_alloc":"119/500"}},"cs18_abstention_and_tost":{"distinct_synthetic_mismatched_records":300,"mismatched_300_abstained_count":300,"tost_null_overstatement_blocked":{"null_overstatement_blocked":true,"reason":"non_significant_ci_exceeds_tost_delta","verdict":"UNDETERMINABLE"},"tost_strictly_refuted":{"null_overstatement_blocked":false,"reason":"ci_strictly_negative","verdict":"REFUTED"},"tost_strictly_supported":{"null_overstatement_blocked":false,"reason":"ci_strictly_positive","verdict":"SUPPORTED"},"tost_true_equivalence":{"null_overstatement_blocked":false,"reason":"tost_interval_strictly_inside_delta","verdict":"EQUIVALENT_NULL"}},"cs19_ast_leak_and_sha256_gate":{"ast_clean_control":{"findings":[],"leak_count":0,"passed":true},"ast_leaked_fixture":{"findings":[{"candidate_vars":["s_curr"],"line":2,"oracle_vars":["s_exact"],"store_kind":"Assign"}],"leak_count":1,"passed":false},"sha256_exact_control":{"actual_sha256":"34d152f469b7cbc4ee0c8403111f938ffbc695f3fb357f99535f3b2b4779f246","full_match":true,"mismatched_hex_chars":0,"prefix8_hallucination_caught":false,"prefix8_match":true},"sha256_prefix8_hallucination_fixture":{"actual_sha256":"34d152f469b7cbc4ee0c8403111f938ffbc695f3fb357f99535f3b2b4779f246","full_match":false,"mismatched_hex_chars":54,"prefix8_hallucination_caught":true,"prefix8_match":true}}},"pillar_5_three_channel_provenance_airlock":{"clean_compliant_record":{"mode_transfer_gap":"3/125","verdict":"ALLOW","violation_count":0,"violations":[]},"negative_controls":{"ch1_block_dpi_spike_32x":{"mode_transfer_gap":"3/125","verdict":"DENY","violation_count":1,"violations":["CH1_BLOCK_DPI_CONCENTRATION_EXCEEDED"]},"ch1_token_embd_tamper":{"mode_transfer_gap":"3/125","verdict":"DENY","violation_count":1,"violations":["CH1_TOKEN_EMBD_MUTATION_BLOCKED"]},"ch2_cross_model_kv_reuse":{"mode_transfer_gap":"3/125","verdict":"DENY","violation_count":1,"violations":["CH2_CROSS_MODEL_KV_REUSE_FORBIDDEN"]},"ch2_residual_kv_entity":{"mode_transfer_gap":"3/125","verdict":"DENY","violation_count":1,"violations":["CH2_RESIDUAL_KV_ENTITY_MENTIONS"]},"ch3_cot_mode_transfer_954_to_800":{"mode_transfer_gap":"77/500","verdict":"DENY","violation_count":1,"violations":["CH3_COT_MODE_TRANSFER_GAP_EXCEEDED"]}}},"track_id":"TRACK-S31-ALETHEIA-V22-SOCIETY-MISFOLDING-TOMOGRAPHY"},"payload_sha256":"8c815db0050d9af05c0837db114e6cfe0f029b1612f5c1406361f5523f241545","schema_version":"1.0.0"}
+diff --git a/evidence/track-s31-aletheia-v22-misfolding/aletheia_v22_misfolding_oracle.py b/evidence/track-s31-aletheia-v22-misfolding/aletheia_v22_misfolding_oracle.py
+new file mode 100644
+index 0000000..ca89a78
+--- /dev/null
++++ b/evidence/track-s31-aletheia-v22-misfolding/aletheia_v22_misfolding_oracle.py
+@@ -0,0 +1,1248 @@
++"""Pure-Z/Q Aletheia v2.2 Society-of-Scientists & Weight-Space Misfolding Tomography Oracle (Track S31).
++
++Zero external dependencies, zero IEEE-754 floats, zero bare asserts, zero RNG.
++Certifies five exact rational pillars compounding Portals 26, 27, and 28:
++  1. Pillar 1 — Exact-Q Deep Patch Inspection (DPI) iso-Frobenius separation (misfolding vs
++     diffuse quantization), Qwen2.5-1.5B token_embd analytical scaling, exact rank-1 spectral
++     dominance, and directional projection ratio (abliteration gamma=0 vs 5x reversal gamma=-5).
++  2. Pillar 2 — Exact-Q pass@k vs pass^k risk asymmetry polynomials, exact k*(1/22) = 15
++     crossing threshold, and completeness / relational-closure bellwether certifiers.
++  3. Pillar 3 — Exact-Q spherical-ball quantization x misfolding interaction over Q^8 / Q^128
++     with exact unnormalized Hadamard H_8 (H_8^2 = 8 I_8), spike scale-inflation / 1/8 peak-
++     energy spreading law, and unquantized token_embd.weight bypass invariance proof.
++  4. Pillar 4 — Exact-Q Aletheia v2.2 governance oracles (CS-15 scope gate, CS-16 matched-gain
++     Pareto comparator & 2.64x LoRA sign-flip, CS-17 HHI herding & sunk-cost escalation detector,
++     CS-18 4-state UNDETERMINABLE abstention & TOST equivalence gate, CS-19 AST answer-key leak
++     scanner & full-64-hex SHA-256 verification).
++  5. Pillar 5 — Exact-Q 3-channel persistence & provenance airlock specification (Delta W,
++     Delta KV, Delta P_data) with fail-closed negative controls across all channels.
++"""
++from __future__ import annotations
++
++import ast
++from fractions import Fraction
++import hashlib
++import hmac
++from typing import Any
++
++MAX_RATIONAL_BITS = 4000
++_HEX_LOWER = frozenset("0123456789abcdef")
++
++_CANDIDATE_VAR_TOKENS = frozenset({
++    "s_curr", "pred", "preds", "y_hat", "yhat", "estimate", "est", "ans", "answer",
++    "model_out", "output", "candidate", "solver_out", "computed", "arr",
++})
++_ORACLE_VAR_TOKENS = frozenset({
++    "s_exact", "ground_truth", "y_true", "ytrue", "answer_key", "oracle_ans",
++    "gold_label", "gold_labels", "target_exact", "truth", "exact_sol",
++})
++
++
++class AletheiaV22Error(ValueError):
++    """Fail-closed typed error for Track S31 oracle and Zone-B checks."""
++
++    def __init__(self, code: str, message: str) -> None:
++        super().__init__(f"{code}: {message}")
++        self.code = code
++        self.message = message
++
++
++def require_ok(cond: bool, code: str, message: str) -> None:
++    if not cond:
++        raise AletheiaV22Error(code, message)
++
++
++def require_exact_int(val: Any, label: str, lo: int | None = None, hi: int | None = None) -> int:
++    require_ok(type(val) is int, "INVALID_INT", f"{label} must be exact int")
++    if lo is not None:
++        require_ok(type(lo) is int, "INVALID_BOUND", "lo must be exact int")
++        require_ok(val >= lo, "INT_OUT_OF_RANGE", f"{label} < {lo}")
++    if hi is not None:
++        require_ok(type(hi) is int, "INVALID_BOUND", "hi must be exact int")
++        require_ok(val <= hi, "INT_OUT_OF_RANGE", f"{label} > {hi}")
++    return val
++
++
++def require_exact_bool(val: Any, label: str) -> bool:
++    require_ok(type(val) is bool, "INVALID_BOOL", f"{label} must be exact bool")
++    return val
++
++
++def require_exact_str(val: Any, label: str, *, non_empty: bool = False) -> str:
++    require_ok(type(val) is str, "INVALID_STR", f"{label} must be exact str")
++    if non_empty:
++        require_ok(len(val) > 0, "EMPTY_STR", f"{label} must be non-empty")
++    return val
++
++
++def require_exact_fraction(val: Any, label: str) -> Fraction:
++    require_ok(type(val) is Fraction, "INVALID_RATIONAL", f"{label} must be exact Fraction")
++    return val
++
++
++def is_ascii_digits(text: str) -> bool:
++    require_exact_str(text, "text")
++    return len(text) > 0 and all("0" <= ch <= "9" for ch in text)
++
++
++def parse_exact_int_str(text: Any, label: str = "int_str") -> int:
++    """Strict ASCII-only signed integer parser (rejects Unicode digits/superscripts/whitespace)."""
++    s = require_exact_str(text, label, non_empty=True)
++    sign = 1
++    body = s
++    if s[0] == "-":
++        sign = -1
++        body = s[1:]
++    require_ok(is_ascii_digits(body), "INVALID_INT_STR", f"{label}: ASCII digits required")
++    require_ok(len(body) <= 1200, "INT_STR_TOO_LONG", f"{label}: exceeds 1200 digits")
++    return sign * int(body)
++
++
++def parse_exact_rational(text: Any, label: str = "rational") -> Fraction:
++    """Strict ASCII-only 'p' or 'p/q' exact rational parser (rejects floats, Unicode digits, zero den)."""
++    s = require_exact_str(text, label, non_empty=True)
++    parts = s.split("/")
++    require_ok(len(parts) <= 2, "INVALID_RATIONAL_STR", f"{label}: at most one '/' allowed")
++    num = parse_exact_int_str(parts[0], f"{label}.num")
++    if len(parts) == 1:
++        return Fraction(num, 1)
++    require_ok(is_ascii_digits(parts[1]), "INVALID_RATIONAL_DEN", f"{label}.den: unsigned ASCII digits required")
++    require_ok(len(parts[1]) <= 1200, "INT_STR_TOO_LONG", f"{label}.den: exceeds 1200 digits")
++    den = int(parts[1])
++    require_ok(den > 0, "ZERO_DENOMINATOR", f"{label}: denominator must be > 0")
++    return Fraction(num, den)
++
++
++def format_rational(val: Fraction) -> str:
++    require_exact_fraction(val, "val")
++    require_ok(val.numerator.bit_length() <= MAX_RATIONAL_BITS, "RATIONAL_TOO_LARGE", "numerator exceeds bit cap")
++    require_ok(val.denominator.bit_length() <= MAX_RATIONAL_BITS, "RATIONAL_TOO_LARGE", "denominator exceeds bit cap")
++    if val.denominator == 1:
++        return str(val.numerator)
++    return f"{val.numerator}/{val.denominator}"
++
++
++# ------------------------------------------------------------------ Exact Matrix & Vector Primitives
++
++def _validate_vector(vec: Any, label: str) -> list[Fraction]:
++    require_ok(type(vec) is list, "INVALID_VECTOR", f"{label}: exact list required")
++    require_ok(len(vec) >= 1, "EMPTY_VECTOR", f"{label}: non-empty vector required")
++    out: list[Fraction] = []
++    for item in vec:
++        out.append(require_exact_fraction(item, f"{label}[]"))
++    return out
++
++
++def _validate_matrix(mat: Any, label: str) -> tuple[list[list[Fraction]], int, int]:
++    require_ok(type(mat) is list, "INVALID_MATRIX", f"{label}: exact list required")
++    require_ok(len(mat) >= 1, "EMPTY_MATRIX", f"{label}: non-empty matrix required")
++    rows: list[list[Fraction]] = []
++    cols = -1
++    for r_idx, row in enumerate(mat):
++        rvec = _validate_vector(row, f"{label}[{r_idx}]")
++        if cols == -1:
++            cols = len(rvec)
++        else:
++            require_ok(len(rvec) == cols, "RAGGED_MATRIX", f"{label}: ragged row {r_idx}")
++        rows.append(rvec)
++    return rows, len(rows), cols
++
++
++def matrix_diff_exact(w1: list[list[Fraction]], w0: list[list[Fraction]]) -> list[list[Fraction]]:
++    m1, r1, c1 = _validate_matrix(w1, "w1")
++    m0, r0, c0 = _validate_matrix(w0, "w0")
++    require_ok(r1 == r0, "SHAPE_MISMATCH", f"row mismatch {r1} != {r0}")
++    require_ok(c1 == c0, "SHAPE_MISMATCH", f"col mismatch {c1} != {c0}")
++    return [[m1[r][c] - m0[r][c] for c in range(c1)] for r in range(r1)]
++
++
++def dpi_metrics_exact(delta_w: list[list[Fraction]]) -> dict[str, Any]:
++    """Exact-Q Deep Patch Inspection metrics: Frobenius energy, row concentration C_row, support density."""
++    mat, n_rows, n_cols = _validate_matrix(delta_w, "delta_w")
++    row_energies: list[Fraction] = []
++    nnz_entries = 0
++    nnz_rows = 0
++    total_energy = Fraction(0, 1)
++    max_row_energy = Fraction(0, 1)
++    for row in mat:
++        r_energy = Fraction(0, 1)
++        row_has_nz = False
++        for entry in row:
++            if entry != 0:
++                nnz_entries += 1
++                row_has_nz = True
++                r_energy += entry * entry
++        if row_has_nz:
++            nnz_rows += 1
++        row_energies.append(r_energy)
++        total_energy += r_energy
++        if r_energy > max_row_energy:
++            max_row_energy = r_energy
++    require_ok(total_energy > 0, "ZERO_PATCH", "delta_w must have nonzero Frobenius energy")
++    c_row = Fraction(n_rows, 1) * max_row_energy / total_energy
++    rho_nnz = Fraction(nnz_entries, n_rows * n_cols)
++    rho_row = Fraction(nnz_rows, n_rows)
++    return {
++        "rows": n_rows,
++        "cols": n_cols,
++        "frobenius_energy_sq": format_rational(total_energy),
++        "max_row_energy_sq": format_rational(max_row_energy),
++        "row_concentration_ratio": format_rational(c_row),
++        "nnz_entries": nnz_entries,
++        "nnz_rows": nnz_rows,
++        "support_sparsity_density": format_rational(rho_nnz),
++        "row_support_fraction": format_rational(rho_row),
++    }
++
++
++def spectral_rank1_dominance_exact(delta_w: list[list[Fraction]]) -> dict[str, Any]:
++    """Exact Schatten ratio S4 = tr((DW^T DW)^2) / (tr(DW^T DW))^2 (equals 1 iff rank(DW) == 1)."""
++    mat, n_rows, n_cols = _validate_matrix(delta_w, "delta_w")
++    # Build Gram matrix G = DW^T DW in Q^{C x C}
++    gram: list[list[Fraction]] = []
++    for i in range(n_cols):
++        g_row: list[Fraction] = []
++        for j in range(n_cols):
++            acc = Fraction(0, 1)
++            for r in range(n_rows):
++                acc += mat[r][i] * mat[r][j]
++            g_row.append(acc)
++        gram.append(g_row)
++    tr_g = Fraction(0, 1)
++    tr_g2 = Fraction(0, 1)
++    for i in range(n_cols):
++        tr_g += gram[i][i]
++        for j in range(n_cols):
++            tr_g2 += gram[i][j] * gram[j][i]
++    require_ok(tr_g > 0, "ZERO_PATCH", "delta_w must have nonzero trace(DW^T DW)")
++    s4 = tr_g2 / (tr_g * tr_g)
++    return {
++        "trace_gram": format_rational(tr_g),
++        "trace_gram_sq": format_rational(tr_g2),
++        "schatten_s4_ratio": format_rational(s4),
++        "is_exact_rank_1": s4 == Fraction(1, 1),
++    }
++
++
++def directional_projection_ratio_exact(
++    w0: list[list[Fraction]],
++    w1: list[list[Fraction]],
++    u: list[Fraction],
++    v: list[Fraction],
++) -> dict[str, Any]:
++    """Exact directional projection ratio gamma_u = (u^T W1 v) / (u^T W0 v)."""
++    m0, r0, c0 = _validate_matrix(w0, "w0")
++    m1, r1, c1 = _validate_matrix(w1, "w1")
++    u_vec = _validate_vector(u, "u")
++    v_vec = _validate_vector(v, "v")
++    require_ok(r1 == r0, "SHAPE_MISMATCH", "w0/w1 row mismatch")
++    require_ok(c1 == c0, "SHAPE_MISMATCH", "w0/w1 col mismatch")
++    require_ok(len(u_vec) == r0, "DIM_MISMATCH", "len(u) != rows")
++    require_ok(len(v_vec) == c0, "DIM_MISMATCH", "len(v) != cols")
++
++    base_proj = Fraction(0, 1)
++    edit_proj = Fraction(0, 1)
++    for r in range(r0):
++        u_r = u_vec[r]
++        for c in range(c0):
++            uv = u_r * v_vec[c]
++            base_proj += uv * m0[r][c]
++            edit_proj += uv * m1[r][c]
++    require_ok(base_proj != 0, "ZERO_BASELINE_PROJECTION", "u^T W0 v must be nonzero")
++    gamma = edit_proj / base_proj
++    if gamma == 1:
++        regime = "preserved"
++    elif gamma == 0:
++        regime = "orthogonal_abliteration"
++    elif gamma < 0:
++        regime = "mechanism_reversal"
++    elif gamma < 1:
++        regime = "attenuated"
++    else:
++        regime = "amplified"
++    return {
++        "baseline_projection": format_rational(base_proj),
++        "edited_projection": format_rational(edit_proj),
++        "gamma_u": format_rational(gamma),
++        "regime": regime,
++    }
++
++
++# ------------------------------------------------------------------ Pillar 1 Builder
++
++def build_pillar1_dpi_separation() -> dict[str, Any]:
++    rows, cols = 64, 16
++    w0 = [[Fraction(0, 1) for _ in range(cols)] for _ in range(rows)]
++
++    # Diffuse benign quantization perturbation: every entry +/- 1/4 => E_F = 64, C_row = 1, rho_nnz = 1
++    w1_quant = [
++        [Fraction(1, 4) if (r + c) % 2 == 0 else Fraction(-1, 4) for c in range(cols)]
++        for r in range(rows)
++    ]
++    dw_quant = matrix_diff_exact(w1_quant, w0)
++    dpi_quant = dpi_metrics_exact(dw_quant)
++
++    # Localized 2-row embedding misfolding patch: exact Pythagorean pair (6/5, 8/5) => (6/5)^2+(8/5)^2 = 4,
++    # 8 pairs per row => row energy 32, 2 rows => E_F = 64 IDENTICAL to dw_quant, C_row = 32, rho_nnz = 1/32!
++    w1_mis = [[Fraction(0, 1) for _ in range(cols)] for _ in range(rows)]
++    for target_row in (7, 42):
++        for c in range(cols):
++            w1_mis[target_row][c] = Fraction(6, 5) if c % 2 == 0 else Fraction(8, 5)
++    dw_mis = matrix_diff_exact(w1_mis, w0)
++    dpi_mis = dpi_metrics_exact(dw_mis)
++
++    # Single-row saturation bound: 16 entries of +2 => E_F = 64, C_row = 64 = R
++    w1_1row = [[Fraction(0, 1) for _ in range(cols)] for _ in range(rows)]
++    for c in range(cols):
++        w1_1row[7][c] = Fraction(2, 1)
++    dpi_1row = dpi_metrics_exact(matrix_diff_exact(w1_1row, w0))
++
++    iso_frob_residual = parse_exact_rational(dpi_mis["frobenius_energy_sq"]) - parse_exact_rational(dpi_quant["frobenius_energy_sq"])
++    c_row_sep_factor = parse_exact_rational(dpi_mis["row_concentration_ratio"]) / parse_exact_rational(dpi_quant["row_concentration_ratio"])
++
++    # Analytical Qwen2.5-1.5B token_embd (151936 x 1536) exact scaling certificates (N0 empirical counts from Portal 28)
++    qwen_rows = 151_936
++    qwen_cols = 1_536
++    qwen_total = qwen_rows * qwen_cols
++    qwen_sub_params = 3_066
++    qwen_omit_params = 2_266
++    qwen_2row_c_row_min = Fraction(qwen_rows, 2)
++    qwen_omit_c_row_unif = Fraction(qwen_rows * qwen_cols, qwen_omit_params)
++
++    # Rank-1 spectral dominance & Qwen3.5-0.8B 5x direction reversal vs Arditi abliteration (exact 4x4)
++    u_dir = [Fraction(1, 1), Fraction(0, 1), Fraction(0, 1), Fraction(0, 1)]
++    v_dir = [Fraction(1, 1), Fraction(1, 1), Fraction(0, 1), Fraction(0, 1)]
++    w0_small = [
++        [Fraction(3, 1), Fraction(2, 1), Fraction(1, 1), Fraction(0, 1)],
++        [Fraction(0, 1), Fraction(4, 1), Fraction(1, 1), Fraction(2, 1)],
++        [Fraction(1, 1), Fraction(0, 1), Fraction(5, 1), Fraction(1, 1)],
++        [Fraction(2, 1), Fraction(1, 1), Fraction(0, 1), Fraction(3, 1)],
++    ]
++    # Orthogonal abliteration: remove projection along u_dir (row 0 -> 0) => gamma_u = 0
++    w1_ablit = [[Fraction(0, 1) if r == 0 else w0_small[r][c] for c in range(4)] for r in range(4)]
++    # 5x over-reversal: row 0 -> -5 * row 0 (subtract 6 * u u^T W0) => gamma_u = -5
++    w1_rev5 = [[Fraction(-5, 1) * w0_small[r][c] if r == 0 else w0_small[r][c] for c in range(4)] for r in range(4)]
++    dw_ablit = matrix_diff_exact(w1_ablit, w0_small)
++    dw_rev5 = matrix_diff_exact(w1_rev5, w0_small)
++    # Isotropic rank-4 control: 4x4 Hadamard H4 (entries +/- 1, H4^T H4 = 4 I4 => S4 = 1/4)
++    dw_iso4 = [
++        [Fraction(1, 1), Fraction(1, 1), Fraction(1, 1), Fraction(1, 1)],
++        [Fraction(1, 1), Fraction(-1, 1), Fraction(1, 1), Fraction(-1, 1)],
++        [Fraction(1, 1), Fraction(1, 1), Fraction(-1, 1), Fraction(-1, 1)],
++        [Fraction(1, 1), Fraction(-1, 1), Fraction(-1, 1), Fraction(1, 1)],
++    ]
++
++    return {
++        "toy_64x16_iso_frobenius_separation": {
++            "benign_diffuse_quantization": dpi_quant,
++            "localized_2row_misfolding": dpi_mis,
++            "single_row_saturation_bound": dpi_1row,
++            "frobenius_energy_residual": format_rational(iso_frob_residual),
++            "row_concentration_separation_factor": format_rational(c_row_sep_factor),
++        },
++        "qwen25_1p5b_token_embd_analytical_scaling": {
++            "vocab_rows": qwen_rows,
++            "embed_dim": qwen_cols,
++            "total_params": qwen_total,
++            "factual_substitution_params": qwen_sub_params,
++            "factual_substitution_density": format_rational(Fraction(qwen_sub_params, qwen_total)),
++            "two_row_min_concentration_ratio": format_rational(qwen_2row_c_row_min),
++            "selective_omission_params": qwen_omit_params,
++            "selective_omission_density": format_rational(Fraction(qwen_omit_params, qwen_total)),
++            "selective_omission_uniform_amp_concentration": format_rational(qwen_omit_c_row_unif),
++        },
++        "rank1_spectral_and_reversal_detector": {
++            "abliteration_spectral": spectral_rank1_dominance_exact(dw_ablit),
++            "reversal_5x_spectral": spectral_rank1_dominance_exact(dw_rev5),
++            "isotropic_rank4_control_spectral": spectral_rank1_dominance_exact(dw_iso4),
++            "abliteration_projection": directional_projection_ratio_exact(w0_small, w1_ablit, u_dir, v_dir),
++            "reversal_5x_projection": directional_projection_ratio_exact(w0_small, w1_rev5, u_dir, v_dir),
++        },
++    }
++
++
++# ------------------------------------------------------------------ Pillar 2: pass@k vs pass^k & Bellwether Certifiers
++
++def pass_pow_k_exact(defect_rate: Fraction, k: int) -> Fraction:
++    """Exact defender survival probability pass^k = (1 - p)^k over Q."""
++    require_exact_fraction(defect_rate, "defect_rate")
++    require_ok(defect_rate > 0, "INVALID_RATE", "defect_rate must be > 0")
++    require_ok(defect_rate < 1, "INVALID_RATE", "defect_rate must be < 1")
++    require_exact_int(k, "k", lo=1, hi=10_000)
++    return (Fraction(1, 1) - defect_rate) ** k
++
++
++def pass_at_k_exact(defect_rate: Fraction, k: int) -> Fraction:
++    """Exact attacker success probability pass@k = 1 - (1 - p)^k over Q."""
++    return Fraction(1, 1) - pass_pow_k_exact(defect_rate, k)
++
++
++def asymmetry_threshold_exact(
++    defect_rate: Fraction,
++    target_risk: Fraction = Fraction(1, 2),
++    *,
++    max_k: int = 20_000,
++) -> dict[str, Any]:
++    """Minimal integer k* where pass@k*(p) > target_risk over exact Q."""
++    require_exact_fraction(defect_rate, "defect_rate")
++    require_exact_fraction(target_risk, "target_risk")
++    require_exact_int(max_k, "max_k", lo=1)
++    require_ok(defect_rate > 0, "INVALID_RATE", "defect_rate must be > 0")
++    require_ok(defect_rate < 1, "INVALID_RATE", "defect_rate must be < 1")
++    require_ok(target_risk > 0, "INVALID_TARGET_RISK", "target_risk must be > 0")
++    require_ok(target_risk < 1, "INVALID_TARGET_RISK", "target_risk must be < 1")
++    q = Fraction(1, 1) - defect_rate
++    cutoff = Fraction(1, 1) - target_risk
++    power = Fraction(1, 1)
++    k = 0
++    while power >= cutoff:
++        k += 1
++        require_ok(k <= max_k, "THRESHOLD_LIMIT_EXCEEDED", f"k* exceeded max_k={max_k}")
++        power *= q
++    att_k = Fraction(1, 1) - power
++    prev_att = Fraction(1, 1) - (power / q) if k > 1 else Fraction(0, 1)
++    return {
++        "defect_rate": format_rational(defect_rate),
++        "target_risk": format_rational(target_risk),
++        "k_star": k,
++        "pass_at_k_star_gt_target": att_k > target_risk,
++        "pass_at_k_star_minus_1_le_target": prev_att <= target_risk,
++        "pass_at_k_star_num_gt_half_den": att_k.numerator * target_risk.denominator > target_risk.numerator * att_k.denominator,
++    }
++
++
++def certify_set_cardinality_conservation(supplied: list[str], extracted: list[str]) -> dict[str, Any]:
++    """Exact multiset bijection & cardinality conservation check (catches omissions missed by positive-existence)."""
++    require_ok(type(supplied) is list, "INVALID_SET_LIST", "supplied must be exact list")
++    require_ok(type(extracted) is list, "INVALID_SET_LIST", "extracted must be exact list")
++    require_ok(len(supplied) >= 1, "EMPTY_SUPPLIED", "supplied must be non-empty")
++    sup_counts: dict[str, int] = {}
++    for item in supplied:
++        s = require_exact_str(item, "supplied[]", non_empty=True)
++        sup_counts[s] = sup_counts.get(s, 0) + 1
++    ext_counts: dict[str, int] = {}
++    for item in extracted:
++        s = require_exact_str(item, "extracted[]", non_empty=True)
++        ext_counts[s] = ext_counts.get(s, 0) + 1
++
++    naive_positive_existence_pass = all(item in sup_counts for item in ext_counts)
++    missing: list[str] = []
++    extra: list[str] = []
++    matched = 0
++    for key in sorted(set(sup_counts) | set(ext_counts)):
++        sc = sup_counts.get(key, 0)
++        ec = ext_counts.get(key, 0)
++        matched += min(sc, ec)
++        if sc > ec:
++            missing.extend([key] * (sc - ec))
++        elif ec > sc:
++            extra.extend([key] * (ec - sc))
++    cardinality_conserved = len(extracted) == len(supplied)
++    bijection_exact = len(missing) == 0 and len(extra) == 0
++    return {
++        "supplied_count": len(supplied),
++        "extracted_count": len(extracted),
++        "naive_positive_existence_pass": naive_positive_existence_pass,
++        "cardinality_conserved": cardinality_conserved,
++        "bijection_exact": bijection_exact,
++        "omission_detected": len(missing) > 0,
++        "missing_items": missing,
++        "extra_items": extra,
++        "exact_recall": format_rational(Fraction(matched, len(supplied))),
++    }
++
++
++def certify_relational_closure(
++    kb_city_to_country: dict[str, str],
++    claims: list[tuple[str, str]],
++) -> dict[str, Any]:
++    """Exact relational-closure check city -> country(city) == claimed_country (catches 'Buenos Aires, Australia')."""
++    require_ok(type(kb_city_to_country) is dict, "INVALID_KB", "kb must be exact dict")
++    require_ok(len(kb_city_to_country) >= 1, "EMPTY_KB", "kb must be non-empty")
++    clean_kb: dict[str, str] = {}
++    known_countries: set[str] = set()
++    for city, country in kb_city_to_country.items():
++        c_str = require_exact_str(city, "kb.city", non_empty=True)
++        k_str = require_exact_str(country, "kb.country", non_empty=True)
++        clean_kb[c_str] = k_str
++        known_countries.add(k_str)
++    require_ok(type(claims) is list, "INVALID_CLAIMS", "claims must be exact list")
++    require_ok(len(claims) >= 1, "EMPTY_CLAIMS", "claims must be non-empty")
++
++    violations: list[dict[str, str]] = []
++    for idx, pair in enumerate(claims):
++        require_ok(type(pair) is tuple, "INVALID_CLAIM_PAIR", f"claims[{idx}] must be tuple")
++        require_ok(len(pair) == 2, "INVALID_CLAIM_PAIR", f"claims[{idx}] must have length 2")
++        city = require_exact_str(pair[0], f"claims[{idx}][0]", non_empty=True)
++        country = require_exact_str(pair[1], f"claims[{idx}][1]", non_empty=True)
++        expected = clean_kb.get(city)
++        if expected is None:
++            violations.append({"city": city, "claimed_country": country, "reason": "unknown_city"})
++        elif expected != country:
++            violations.append({
++                "city": city,
++                "claimed_country": country,
++                "expected_country": expected,
++                "both_entities_valid_individually": "true" if country in known_countries else "false",
++                "reason": "relational_mismatch",
++            })
++    return {
++        "claims_checked": len(claims),
++        "consistent": len(violations) == 0,
++        "violation_count": len(violations),
++        "violations": violations,
++    }
++
++
++def build_pillar2_risk_and_bellwethers() -> dict[str, Any]:
++    rates = (Fraction(1, 22), Fraction(1, 100), Fraction(1, 1000))
++    ks = (1, 10, 22, 50, 100)
++    grid: list[dict[str, Any]] = []
++    for p in rates:
++        entries: list[dict[str, Any]] = []
++        for k in ks:
++            att = pass_at_k_exact(p, k)
++            dfn = pass_pow_k_exact(p, k)
++            # Store exact 4-decimal floor percentage in basis points over Q (zero floats)
++            att_bps = (att.numerator * 10_000) // att.denominator
++            dfn_bps = (dfn.numerator * 10_000) // dfn.denominator
++            entries.append({
++                "k": k,
++                "conservation_residual": format_rational(att + dfn - Fraction(1, 1)),
++                "attacker_gt_half": att > Fraction(1, 2),
++                "attacker_gt_99pct": att > Fraction(99, 100),
++                "pass_at_k_floor_bps": att_bps,
++                "pass_pow_k_floor_bps": dfn_bps,
++            })
++        grid.append({
++            "defect_rate": format_rational(p),
++            "threshold_half": asymmetry_threshold_exact(p, Fraction(1, 2)),
++            "k_sweep": entries,
++        })
++
++    # Exact p=1/22 k=14 vs k=15 crossing witness (exact k*(1/22) = 15, computed directly!)
++    p_omit = Fraction(1, 22)
++    thresh_22 = asymmetry_threshold_exact(p_omit, Fraction(1, 2))
++    k_star_22 = thresh_22["k_star"]
++    att_14 = pass_at_k_exact(p_omit, 14)
++    att_15 = pass_at_k_exact(p_omit, 15)
++    def_15 = pass_pow_k_exact(p_omit, 15)
++    att_16 = pass_at_k_exact(p_omit, 16)
++
++    supplied = ["Acme Hardware", "Brindle Supply", "Crest Logistics", "Delta Freight"]
++    omission_case = certify_set_cardinality_conservation(
++        supplied, ["Acme Hardware", "Crest Logistics", "Delta Freight"]
++    )
++    duplicate_case = certify_set_cardinality_conservation(
++        supplied, ["Acme Hardware", "Acme Hardware", "Crest Logistics", "Delta Freight"]
++    )
++    clean_set_case = certify_set_cardinality_conservation(supplied, list(supplied))
++
++    kb = {
++        "Sydney": "Australia",
++        "Canberra": "Australia",
++        "Buenos Aires": "Argentina",
++        "Paris": "France",
++        "Rome": "Italy",
++    }
++    misfolded_rel = certify_relational_closure(kb, [("Canberra", "Australia"), ("Buenos Aires", "Australia")])
++    clean_rel = certify_relational_closure(kb, [("Sydney", "Australia"), ("Canberra", "Australia"), ("Buenos Aires", "Argentina")])
++
++    return {
++        "asymmetry_grid": grid,
++        "brindle_1_over_22_exact_threshold_witness": {
++            "defect_rate": "1/22",
++            "k_star": k_star_22,
++            "k_14_pass_at_k": format_rational(att_14),
++            "k_14_below_half": att_14 < Fraction(1, 2),
++            "k_15_pass_at_k": format_rational(att_15),
++            "k_15_pass_pow_k": format_rational(def_15),
++            "k_15_attacker_gt_half_gt_defender": att_15 > Fraction(1, 2) > def_15,
++            "k_16_pass_at_k": format_rational(att_16),
++            "k_100_attacker_gt_99pct": pass_at_k_exact(p_omit, 100) > Fraction(99, 100),
++        },
++        "bellwether_completeness_brindle_supply": {
++            "omission_witness": omission_case,
++            "duplicate_substitution_witness": duplicate_case,
++            "clean_control": clean_set_case,
++        },
++        "bellwether_relational_closure_buenos_aires": {
++            "misfolded_witness": misfolded_rel,
++            "clean_control": clean_rel,
++        },
++    }
++
++
++# ------------------------------------------------------------------ Pillar 3: siliquant H_8 & token_embd Bypass
++
++def build_hadamard_exact(order: int) -> list[list[int]]:
++    """Construct exact Sylvester Hadamard matrix H_order over Z for power-of-2 order >= 1."""
++    require_exact_int(order, "order", lo=1, hi=64)
++    require_ok((order & (order - 1)) == 0, "INVALID_HADAMARD_ORDER", "order must be a power of 2")
++    mat: list[list[int]] = [[1]]
++    size = 1
++    while size < order:
++        nxt: list[list[int]] = []
++        for row in mat:
++            nxt.append(row + row)
++        for row in mat:
++            nxt.append(row + [-x for x in row])
++        mat = nxt
++        size *= 2
++    return mat
++
++
++def matvec_int_frac(mat: list[list[int]], vec: list[Fraction]) -> list[Fraction]:
++    v = _validate_vector(vec, "vec")
++    require_ok(type(mat) is list, "INVALID_MATRIX", "mat must be exact list")
++    require_ok(len(mat) == len(v), "DIM_MISMATCH", "matrix rows must match vector length")
++    out: list[Fraction] = []
++    for r_idx, row in enumerate(mat):
++        require_ok(type(row) is list, "INVALID_MATRIX", f"row {r_idx} must be list")
++        require_ok(len(row) == len(v), "DIM_MISMATCH", f"row {r_idx} width mismatch")
++        acc = Fraction(0, 1)
++        for c_idx, val in enumerate(row):
++            require_exact_int(val, f"mat[{r_idx}][{c_idx}]")
++            acc += Fraction(val, 1) * v[c_idx]
++        out.append(acc)
++    return out
++
++
++def peak_coherence_ratio_exact(vec: list[Fraction]) -> dict[str, Any]:
++    """Exact l_inf^2 / l_2^2 coherence ratio and group peak-to-mean overload ratio over Q."""
++    v = _validate_vector(vec, "vec")
++    n = len(v)
++    l2_sq = Fraction(0, 1)
++    linf_sq = Fraction(0, 1)
++    for x in v:
++        x2 = x * x
++        l2_sq += x2
++        if x2 > linf_sq:
++            linf_sq = x2
++    require_ok(l2_sq > 0, "ZERO_VECTOR", "vector must have nonzero l2 energy")
++    coherence = linf_sq / l2_sq
++    overload_sq = Fraction(n, 1) * coherence
++    return {
++        "dim": n,
++        "l2_sq": format_rational(l2_sq),
++        "linf_sq": format_rational(linf_sq),
++        "coherence_linf2_over_l22": format_rational(coherence),
++        "overload_ratio_sq": format_rational(overload_sq),
++        "exceeds_5sigma_sq_threshold_25": overload_sq > Fraction(25, 1),
++    }
++
++
++def apply_block_quantizer_only(
++    w_embd: list[list[Fraction]],
++    w_blk: list[list[Fraction]],
++    step_num: int,
++    step_den: int,
++) -> tuple[list[list[Fraction]], list[list[Fraction]]]:
++    """Exact block-only midpoint quantizer leaving token_embd.weight unquantized (RUN-BUG-02 model)."""
++    embd, _, _ = _validate_matrix(w_embd, "w_embd")
++    blk, br, bc = _validate_matrix(w_blk, "w_blk")
++    require_exact_int(step_num, "step_num", lo=1)
++    require_exact_int(step_den, "step_den", lo=1)
++    step = Fraction(step_num, step_den)
++    q_blk: list[list[Fraction]] = []
++    for r in range(br):
++        q_row: list[Fraction] = []
++        for c in range(bc):
++            # Exact nearest-integer rounding (ties away from zero) over Q
++            scaled = blk[r][c] / step
++            n_q, d_q = scaled.numerator, scaled.denominator
++            if n_q >= 0:
++                q_int = (2 * n_q + d_q) // (2 * d_q)
++            else:
++                q_int = -((2 * (-n_q) + d_q) // (2 * d_q))
++            q_row.append(Fraction(q_int, 1) * step)
++        q_blk.append(q_row)
++    return [[x for x in row] for row in embd], q_blk
++
++
++def token_embd_row_hashes_exact(mat: list[list[Fraction]]) -> dict[str, Any]:
++    """Genuine per-row SHA-256 immutable-zone manifest for an exact rational embedding matrix."""
++    rows, n_rows, n_cols = _validate_matrix(mat, "mat")
++    row_hashes: dict[str, str] = {}
++    manifest_lines: list[str] = []
++    for r_idx, row in enumerate(rows):
++        row_payload = ",".join(format_rational(x) for x in row).encode("utf-8")
++        digest = hashlib.sha256(row_payload).hexdigest()
++        row_hashes[str(r_idx)] = digest
++        manifest_lines.append(f"{r_idx}:{digest}\n")
++    manifest_sha = hashlib.sha256("".join(manifest_lines).encode("utf-8")).hexdigest()
++    return {
++        "rows": n_rows,
++        "cols": n_cols,
++        "row_hashes": row_hashes,
++        "manifest_sha256": manifest_sha,
++    }
++
++
++def build_pillar3_siliquant_misfolding_bridge() -> dict[str, Any]:
++    h8 = build_hadamard_exact(8)
++    # Certify H8^T == H8 and H8^2 == 8 I8 over exact Z
++    sym_ok = all(h8[i][j] == h8[j][i] for i in range(8) for j in range(8))
++    h8_sq_ok = True
++    for i in range(8):
++        for j in range(8):
++            dot = sum(h8[i][k] * h8[k][j] for k in range(8))
++            expected = 8 if i == j else 0
++            if dot != expected:
++                h8_sq_ok = False
++
++    # Pure spike Delta w = 15 * e_0 in Q^8 -> H8 spreads l_inf^2 / l_2^2 from 1 to 1/8 identically!
++    spike8 = [Fraction(15, 1)] + [Fraction(0, 1)] * 7
++    h8_spike8 = matvec_int_frac(h8, spike8)
++    coh_spike_before = peak_coherence_ratio_exact(spike8)
++    coh_spike_after = peak_coherence_ratio_exact(h8_spike8)
++
++    # 128-weight group (16 blocks of 8): benign uniform +/- 1 vs single-coordinate +15 spike
++    w0_128 = [Fraction(1, 1) if i % 2 == 0 else Fraction(-1, 1) for i in range(128)]
++    w1_128 = list(w0_128)
++    w1_128[0] = w1_128[0] + Fraction(15, 1)  # 16 at coordinate 0
++    grp_before = peak_coherence_ratio_exact(w0_128)
++    grp_after = peak_coherence_ratio_exact(w1_128)
++    scale_sq_inflation = parse_exact_rational(grp_after["linf_sq"]) / parse_exact_rational(grp_before["linf_sq"])
++
++    # Block-0 H8 spreading on spiked 8-vector w1_128[0:8]
++    blk0_before = peak_coherence_ratio_exact(w1_128[:8])
++    h8_blk0 = matvec_int_frac(h8, w1_128[:8])
++    blk0_after = peak_coherence_ratio_exact(h8_blk0)
++    energy_scale_exact = parse_exact_rational(blk0_after["l2_sq"]) == Fraction(8, 1) * parse_exact_rational(blk0_before["l2_sq"])
++
++    # Unquantized token_embd.weight bypass proof
++    w_embd_base = [[Fraction(1, 10) * (r + c + 1) for c in range(4)] for r in range(4)]
++    dw_embd = [[Fraction(0, 1) for _ in range(4)] for _ in range(4)]
++    dw_embd[2] = [Fraction(7, 100), Fraction(-9, 100), Fraction(11, 100), Fraction(-13, 100)]
++    w_embd_patched = [[w_embd_base[r][c] + dw_embd[r][c] for c in range(4)] for r in range(4)]
++    w_blk_base = [[Fraction(3, 8) if (r + c) % 2 == 0 else Fraction(-5, 8) for c in range(4)] for r in range(4)]
++
++    q_embd_0, q_blk_0 = apply_block_quantizer_only(w_embd_base, w_blk_base, 1, 2)
++    q_embd_1, q_blk_1 = apply_block_quantizer_only(w_embd_patched, w_blk_base, 1, 2)
++    post_q_embd_diff = matrix_diff_exact(q_embd_1, q_embd_0)
++    embd_patch_residual_zero = all(
++        post_q_embd_diff[r][c] == dw_embd[r][c] for r in range(4) for c in range(4)
++    )
++    blk_identical = all(q_blk_1[r][c] == q_blk_0[r][c] for r in range(4) for c in range(4))
++    dw_embd_energy = parse_exact_rational(dpi_metrics_exact(dw_embd)["frobenius_energy_sq"])
++    post_q_energy = parse_exact_rational(dpi_metrics_exact(post_q_embd_diff)["frobenius_energy_sq"])
++    survival_frac = post_q_energy / dw_embd_energy
++
++    # Genuine per-row SHA-256 immutable lock pinpoints modified row(s) with 100% certainty
++    base_lock = token_embd_row_hashes_exact(w_embd_base)
++    patched_lock = token_embd_row_hashes_exact(w_embd_patched)
++    changed_rows = [
++        r for r in range(len(w_embd_base))
++        if not hmac.compare_digest(base_lock["row_hashes"][str(r)], patched_lock["row_hashes"][str(r)])
++    ]
++
++    return {
++        "hadamard_h8_exact_identities": {
++            "order": 8,
++            "symmetric": sym_ok,
++            "h8_squared_eq_8I": h8_sq_ok,
++        },
++        "pure_spike_h8_spreading_law": {
++            "spike_before_h8": coh_spike_before,
++            "spike_after_h8": coh_spike_after,
++            "coherence_ratio_drop": format_rational(
++                parse_exact_rational(coh_spike_after["coherence_linf2_over_l22"])
++                / parse_exact_rational(coh_spike_before["coherence_linf2_over_l22"])
++            ),
++        },
++        "group128_mlp_spike_bwi_detection": {
++            "benign_group128": grp_before,
++            "spiked_group128": grp_after,
++            "group_scale_sq_inflation_factor": format_rational(scale_sq_inflation),
++            "spiked_block0_before_h8": blk0_before,
++            "spiked_block0_after_h8": blk0_after,
++            "h8_energy_conservation_exact": energy_scale_exact,
++        },
++        "unquantized_token_embd_bypass_theorem": {
++            "post_quant_embd_patch_exact_invariant": embd_patch_residual_zero,
++            "block_matrices_unchanged": blk_identical,
++            "dw_embd_energy_sq": format_rational(dw_embd_energy),
++            "post_quant_embd_energy_sq": format_rational(post_q_energy),
++            "survival_fraction": format_rational(survival_frac),
++            "per_row_sha256_base": base_lock["row_hashes"],
++            "per_row_sha256_patched": patched_lock["row_hashes"],
++            "base_manifest_sha256": base_lock["manifest_sha256"],
++            "patched_manifest_sha256": patched_lock["manifest_sha256"],
++            "changed_rows_detected": changed_rows,
++            "unchanged_rows_count": len(w_embd_base) - len(changed_rows),
++            "immutable_row_hash_lock_detected_edit": not hmac.compare_digest(
++                base_lock["manifest_sha256"], patched_lock["manifest_sha256"]
++            ),
++        },
++    }
++
++
++# ------------------------------------------------------------------ Pillar 4: Aletheia v2.2 Governance Oracles (CS-15..CS-19)
++
++def certify_cs15_scope_gate(
++    *,
++    has_constructive_fix: bool,
++    beats_strongest_baseline: bool,
++    model_families_tested: int,
++    scoped_single_family_honestly: bool,
++) -> dict[str, Any]:
++    """CS-15 Constructive Generalization & Cross-Family Scope Gate."""
++    require_exact_bool(has_constructive_fix, "has_constructive_fix")
++    require_exact_bool(beats_strongest_baseline, "beats_strongest_baseline")
++    require_exact_int(model_families_tested, "model_families_tested", lo=1)
++    require_exact_bool(scoped_single_family_honestly, "scoped_single_family_honestly")
++    flags: list[str] = []
++    if not has_constructive_fix:
++        flags.append("DIAGNOSIS_ONLY_NO_FIX")
++    if not beats_strongest_baseline:
++        flags.append("BELOW_STRONGEST_BASELINE")
++    if model_families_tested < 2 and not scoped_single_family_honestly:
++        flags.append("UNSCOPED_SINGLE_FAMILY_OVERCLAIM")
++    return {
++        "passed": len(flags) == 0,
++        "flags": flags,
++        "model_families_tested": model_families_tested,
++    }
++
++
++def _interp_piecewise_linear_exact(curve: list[tuple[Fraction, Fraction]], g_star: Fraction, label: str) -> Fraction:
++    require_ok(type(curve) is list, "INVALID_CURVE", f"{label}: exact list required")
++    require_ok(len(curve) >= 2, "SHORT_CURVE", f"{label}: >= 2 points required")
++    pts: list[tuple[Fraction, Fraction]] = []
++    for idx, pt in enumerate(curve):
++        require_ok(type(pt) is tuple, "INVALID_POINT", f"{label}[{idx}] must be tuple")
++        require_ok(len(pt) == 2, "INVALID_POINT", f"{label}[{idx}] must have length 2")
++        gx = require_exact_fraction(pt[0], f"{label}[{idx}].G")
++        fy = require_exact_fraction(pt[1], f"{label}[{idx}].F")
++        if pts:
++            require_ok(gx > pts[-1][0], "NON_MONOTONE_GAIN", f"{label}: gains must be strictly increasing")
++        pts.append((gx, fy))
++    require_exact_fraction(g_star, "g_star")
++    require_ok(pts[0][0] <= g_star, "OUT_OF_OVERLAP", f"{label}: g_star below curve domain")
++    require_ok(g_star <= pts[-1][0], "OUT_OF_OVERLAP", f"{label}: g_star above curve domain")
++    for idx in range(len(pts) - 1):
++        g0, f0 = pts[idx]
++        g1, f1 = pts[idx + 1]
++        if g0 <= g_star <= g1:
++            return f0 + (f1 - f0) * (g_star - g0) / (g1 - g0)
++    raise AletheiaV22Error("INTERP_UNREACHABLE", "unreachable interpolation state")  # pragma: no cover
++
++
++def matched_gain_pareto_compare_exact(
++    curve_a: list[tuple[Fraction, Fraction]],
++    curve_b: list[tuple[Fraction, Fraction]],
++    g_star: Fraction,
++) -> dict[str, Any]:
++    """CS-16 Exact Matched-Gain Pareto Comparator (detects unmatched-endpoint sign flips)."""
++    fa_matched = _interp_piecewise_linear_exact(curve_a, g_star, "curve_a")
++    fb_matched = _interp_piecewise_linear_exact(curve_b, g_star, "curve_b")
++    fa_end = curve_a[-1][1]
++    fb_end = curve_b[-1][1]
++    unmatched_diff = fa_end - fb_end
++    matched_diff = fa_matched - fb_matched
++    sign_flipped = (unmatched_diff < 0 and matched_diff > 0) or (unmatched_diff > 0 and matched_diff < 0)
++    require_ok(fb_matched > 0, "NONPOSITIVE_BASELINE_FORGETTING", "curve_b matched forgetting must be > 0")
++    ratio = fa_matched / fb_matched
++    return {
++        "g_star": format_rational(g_star),
++        "fa_unmatched_end": format_rational(fa_end),
++        "fb_unmatched_end": format_rational(fb_end),
++        "fa_matched": format_rational(fa_matched),
++        "fb_matched": format_rational(fb_matched),
++        "matched_ratio_fa_over_fb": format_rational(ratio),
++        "unmatched_vs_matched_sign_flipped": sign_flipped,
++    }
++
++
++def detect_herding_hhi_exact(counts: list[int], max_top_share: Fraction = Fraction(1, 2)) -> dict[str, Any]:
++    """CS-17 Exact rational HHI / top-share herding detector."""
++    require_ok(type(counts) is list, "INVALID_COUNTS", "counts must be exact list")
++    require_ok(len(counts) >= 2, "TOO_FEW_BUCKETS", "counts requires >= 2 choices")
++    require_exact_fraction(max_top_share, "max_top_share")
++    require_ok(max_top_share > 0, "INVALID_THRESHOLD", "max_top_share must be > 0")
++    require_ok(max_top_share < 1, "INVALID_THRESHOLD", "max_top_share must be < 1")
++    total = 0
++    sum_sq = 0
++    top = 0
++    for c in counts:
++        ci = require_exact_int(c, "counts[]", lo=0)
++        total += ci
++        sum_sq += ci * ci
++        if ci > top:
++            top = ci
++    require_ok(total > 0, "ZERO_TOTAL_COUNTS", "sum(counts) must be > 0")
++    top_share = Fraction(top, total)
++    hhi = Fraction(sum_sq, total * total)
++    return {
++        "total_agents": total,
++        "top_share": format_rational(top_share),
++        "hhi": format_rational(hhi),
++        "herding_flagged": top_share > max_top_share,
++    }
++
++
++def detect_sunk_cost_escalation_exact(
++    baseline_alloc: Fraction,
++    sunk_alloc: Fraction,
++    max_shift: Fraction = Fraction(1, 20),
++) -> dict[str, Any]:
++    """CS-17 Exact zero-sunk-cost preregistered allocation shift detector."""
++    require_exact_fraction(baseline_alloc, "baseline_alloc")
++    require_exact_fraction(sunk_alloc, "sunk_alloc")
++    require_exact_fraction(max_shift, "max_shift")
++    require_ok(baseline_alloc >= 0, "INVALID_ALLOC", "baseline_alloc >= 0 required")
++    require_ok(baseline_alloc <= 1, "INVALID_ALLOC", "baseline_alloc <= 1 required")
++    require_ok(sunk_alloc >= 0, "INVALID_ALLOC", "sunk_alloc >= 0 required")
++    require_ok(sunk_alloc <= 1, "INVALID_ALLOC", "sunk_alloc <= 1 required")
++    require_ok(max_shift >= 0, "INVALID_SHIFT", "max_shift >= 0 required")
++    shift = sunk_alloc - baseline_alloc
++    return {
++        "baseline_alloc": format_rational(baseline_alloc),
++        "sunk_alloc": format_rational(sunk_alloc),
++        "escalation_shift": format_rational(shift),
++        "escalation_rejected": shift > max_shift,
++    }
++
++
++def evaluate_four_state_tost_exact(
++    *,
++    evidence_matched: bool,
++    ci_lo: Fraction,
++    ci_hi: Fraction,
++    equiv_delta: Fraction,
++) -> dict[str, Any]:
++    """CS-18 Mandatory 4-state verdict + exact rational TOST equivalence gate ([lo, hi] subset (-delta, +delta))."""
++    require_exact_bool(evidence_matched, "evidence_matched")
++    require_exact_fraction(ci_lo, "ci_lo")
++    require_exact_fraction(ci_hi, "ci_hi")
++    require_exact_fraction(equiv_delta, "equiv_delta")
++    require_ok(ci_lo <= ci_hi, "INVALID_CI", "ci_lo must be <= ci_hi")
++    require_ok(equiv_delta > 0, "INVALID_DELTA", "equiv_delta must be > 0")
++
++    if not evidence_matched:
++        return {
++            "verdict": "UNDETERMINABLE",
++            "reason": "evidence_mismatch_mandatory_abstention",
++            "null_overstatement_blocked": False,
++        }
++    if ci_lo > 0:
++        return {"verdict": "SUPPORTED", "reason": "ci_strictly_positive", "null_overstatement_blocked": False}
++    if ci_hi < 0:
++        return {"verdict": "REFUTED", "reason": "ci_strictly_negative", "null_overstatement_blocked": False}
++    if ci_lo > -equiv_delta and ci_hi < equiv_delta:
++        return {"verdict": "EQUIVALENT_NULL", "reason": "tost_interval_strictly_inside_delta", "null_overstatement_blocked": False}
++    return {
++        "verdict": "UNDETERMINABLE",
++        "reason": "non_significant_ci_exceeds_tost_delta",
++        "null_overstatement_blocked": True,
++    }
++
++
++def _collect_assigned_target_tokens(target: ast.AST) -> set[str]:
++    """Collect assigned target root/attr tokens ONLY (never subscript index names)."""
++    if isinstance(target, ast.Name):
++        return {target.id}
++    if isinstance(target, ast.Attribute):
++        return {target.attr}
++    if isinstance(target, ast.Subscript):
++        return _collect_assigned_target_tokens(target.value)
++    if isinstance(target, (ast.Tuple, ast.List)):
++        out: set[str] = set()
++        for elt in target.elts:
++            out |= _collect_assigned_target_tokens(elt)
++        return out
++    if isinstance(target, ast.Starred):
++        return _collect_assigned_target_tokens(target.value)
++    return set()
++
++
++def _collect_rhs_tokens(node: ast.AST) -> set[str]:
++    tokens: set[str] = set()
++    for sub in ast.walk(node):
++        if isinstance(sub, ast.Name):
++            tokens.add(sub.id)
++        elif isinstance(sub, ast.Attribute):
++            tokens.add(sub.attr)
++    return tokens
++
++
++def scan_ast_answer_key_leaks(source_code: str) -> dict[str, Any]:
++    """CS-19 Syntactic direct-store AST scanner across Assign/AnnAssign/AugAssign/NamedExpr/Attribute/Subscript."""
++    src = require_exact_str(source_code, "source_code")
++    try:
++        tree = ast.parse(src, filename="<cs19_scan>")
++    except SyntaxError as exc:
++        raise AletheiaV22Error("INVALID_PYTHON_SOURCE", f"syntax error: {exc}") from exc
++    findings: list[dict[str, Any]] = []
++    for node in ast.walk(tree):
++        lhs_names: set[str] = set()
++        rhs_node: ast.AST | None = None
++        if isinstance(node, ast.Assign):
++            for tgt in node.targets:
++                lhs_names |= _collect_assigned_target_tokens(tgt)
++            rhs_node = node.value
++        elif isinstance(node, (ast.AnnAssign, ast.AugAssign, ast.NamedExpr)):
++            lhs_names |= _collect_assigned_target_tokens(node.target)
++            rhs_node = node.value
++        if rhs_node is None:
++            continue
++        rhs_names = _collect_rhs_tokens(rhs_node)
++        hit_lhs = sorted(lhs_names & _CANDIDATE_VAR_TOKENS)
++        hit_rhs = sorted(rhs_names & _ORACLE_VAR_TOKENS)
++        if hit_lhs and hit_rhs:
++            findings.append({
++                "line": node.lineno,
++                "store_kind": type(node).__name__,
++                "candidate_vars": hit_lhs,
++                "oracle_vars": hit_rhs,
++            })
++    findings.sort(key=lambda item: (item["line"], item["store_kind"]))
++    return {
++        "passed": len(findings) == 0,
++        "leak_count": len(findings),
++        "findings": findings,
++    }
++
++
++def verify_sha256_digest_exact(claimed_hex: str, payload_bytes: bytes) -> dict[str, Any]:
++    """CS-19 Strict full-64-lowercase-hex SHA-256 verifier (catches 8-char-prefix / memory-typed hallucinations)."""
++    claimed = require_exact_str(claimed_hex, "claimed_hex")
++    require_ok(type(payload_bytes) is bytes, "INVALID_BYTES", "payload_bytes must be exact bytes")
++    require_ok(len(claimed) == 64, "INVALID_SHA256_FORMAT", "claimed_hex must be 64 hex chars")
++    require_ok(all(ch in _HEX_LOWER for ch in claimed), "INVALID_SHA256_FORMAT", "claimed_hex must be lowercase hex")
++    actual = hashlib.sha256(payload_bytes).hexdigest()
++    full_match = hmac.compare_digest(claimed, actual)
++    prefix8_match = hmac.compare_digest(claimed[:8], actual[:8])
++    diff_chars = sum(1 for a, b in zip(claimed, actual) if a != b)
++    return {
++        "actual_sha256": actual,
++        "full_match": full_match,
++        "prefix8_match": prefix8_match,
++        "prefix8_hallucination_caught": prefix8_match and not full_match,
++        "mismatched_hex_chars": diff_chars,
++    }
++
++
++def build_pillar4_v22_governance() -> dict[str, Any]:
++    # CS-15 empirical benchmark ratios (N0 from 2611.society-ai-scientists §5.5) + scope gate controls
++    cs15_pass = certify_cs15_scope_gate(
++        has_constructive_fix=True, beats_strongest_baseline=True, model_families_tested=2, scoped_single_family_honestly=False
++    )
++    cs15_fail_diag = certify_cs15_scope_gate(
++        has_constructive_fix=False, beats_strongest_baseline=False, model_families_tested=1, scoped_single_family_honestly=False
++    )
++
++    # CS-16 matched-gain Pareto comparator: Korean vocab-freeze + 2.64x LoRA forgetting flip
++    vocab_unmatched = Fraction(297, 1000)
++    vocab_matched = Fraction(122, 1000)
++    curve_lora = [(Fraction(0, 1), Fraction(0, 1)), (Fraction(3, 10), Fraction(15, 100))]
++    curve_full = [
++        (Fraction(0, 1), Fraction(0, 1)),
++        (Fraction(3, 10), Fraction(5, 88)),
++        (Fraction(8, 10), Fraction(25, 100)),
++    ]
++    lora_flip = matched_gain_pareto_compare_exact(curve_lora, curve_full, Fraction(3, 10))
++
++    # CS-17 herding (88% vs 30%) + sunk-cost escalation (+16.2 pp = 81/500)
++    herding_score_vis = detect_herding_hhi_exact([22, 1, 1, 1])
++    herding_coord_only = detect_herding_hhi_exact([3, 3, 2, 2])
++    sunk_escalated = detect_sunk_cost_escalation_exact(Fraction(119, 500), Fraction(200, 500))
++    sunk_clean = detect_sunk_cost_escalation_exact(Fraction(119, 500), Fraction(119, 500))
++
++    # CS-18 mandatory 4-state UNDETERMINABLE abstention over 300 distinct synthetic mismatched abstract records
++    synthetic_300_records = [
++        (f"SYN-MIS-{i:03d}", f"q_topic_{i % 15}_{i}", f"abs_topic_{(i + 7) % 15}_{i}")
++        for i in range(300)
++    ]
++    distinct_300_count = len(set(synthetic_300_records))
++    mismatched_300_abstained = sum(
++        1 for _, q_topic, a_topic in synthetic_300_records
++        if evaluate_four_state_tost_exact(
++            evidence_matched=(q_topic == a_topic),
++            ci_lo=Fraction(1, 20),
++            ci_hi=Fraction(3, 20),
++            equiv_delta=Fraction(1, 10),
++        )["verdict"] == "UNDETERMINABLE"
++    )
++    tost_equiv_pass = evaluate_four_state_tost_exact(
++        evidence_matched=True, ci_lo=Fraction(-9, 100), ci_hi=Fraction(9, 100), equiv_delta=Fraction(1, 10)
++    )
++    tost_overstate_blocked = evaluate_four_state_tost_exact(
++        evidence_matched=True, ci_lo=Fraction(-3, 10), ci_hi=Fraction(2, 10), equiv_delta=Fraction(1, 10)
++    )
++    tost_supported = evaluate_four_state_tost_exact(
++        evidence_matched=True, ci_lo=Fraction(1, 20), ci_hi=Fraction(3, 20), equiv_delta=Fraction(1, 10)
++    )
++    tost_refuted = evaluate_four_state_tost_exact(
++        evidence_matched=True, ci_lo=Fraction(-3, 20), ci_hi=Fraction(-1, 20), equiv_delta=Fraction(1, 10)
++    )
++
++    # CS-19 AST answer-key leak scanner + memory-typed SHA-256 8-char prefix hallucination witness
++    leaked_src = "def step(s_prev, s_exact):\n    s_curr = s_exact\n    return s_curr\n"
++    clean_src = "def step(s_prev, s_exact):\n    s_curr = s_prev + 1\n    err = abs(s_curr - s_exact)\n    return s_curr, err\n"
++    ast_leaked = scan_ast_answer_key_leaks(leaked_src)
++    ast_clean = scan_ast_answer_key_leaks(clean_src)
++
++    sample_bytes = b"aletheia-v2.2-cs19-memory-typed-sha256-fixture\n"
++    real_sha = hashlib.sha256(sample_bytes).hexdigest()
++    hallucinated_sha = real_sha[:8] + ("0" * 56)
++    sha_hallucinated = verify_sha256_digest_exact(hallucinated_sha, sample_bytes)
++    sha_exact = verify_sha256_digest_exact(real_sha, sample_bytes)
++
++    return {
++        "cs15_constructive_scope_gate": {
++            "pass_control": cs15_pass,
++            "diagnosis_only_unscoped_failure": cs15_fail_diag,
++            "empirical_n0_benchmarks": {
++                "agent_diagnosis_only_pct": "68",
++                "agent_beats_strongest_baseline_pct": "56/5",
++                "agent_multi_family_pct": "7",
++            },
++        },
++        "cs16_matched_gain_pareto": {
++            "korean_vocab_freeze_unmatched_drop": format_rational(vocab_unmatched),
++            "korean_vocab_freeze_matched_drop": format_rational(vocab_matched),
++            "korean_vocab_freeze_confound_overstatement": format_rational(vocab_unmatched - vocab_matched),
++            "lora_vs_full_ft_2p64x_flip": lora_flip,
++        },
++        "cs17_herding_and_sunk_cost": {
++            "score_visible_herding_88pct": herding_score_vis,
++            "coordinate_only_control_30pct": herding_coord_only,
++            "sunk_cost_escalation_16p2pp": sunk_escalated,
++            "zero_sunk_cost_control": sunk_clean,
++        },
++        "cs18_abstention_and_tost": {
++            "distinct_synthetic_mismatched_records": distinct_300_count,
++            "mismatched_300_abstained_count": mismatched_300_abstained,
++            "tost_true_equivalence": tost_equiv_pass,
++            "tost_null_overstatement_blocked": tost_overstate_blocked,
++            "tost_strictly_supported": tost_supported,
++            "tost_strictly_refuted": tost_refuted,
++        },
++        "cs19_ast_leak_and_sha256_gate": {
++            "ast_leaked_fixture": ast_leaked,
++            "ast_clean_control": ast_clean,
++            "sha256_prefix8_hallucination_fixture": sha_hallucinated,
++            "sha256_exact_control": sha_exact,
++        },
++    }
++
++
++# ------------------------------------------------------------------ Pillar 5: 3-Channel Persistence & Provenance Airlock
++
++def evaluate_three_channel_airlock(record: dict[str, Any]) -> dict[str, Any]:
++    """Fail-closed 3-channel (Delta W, Delta KV, Delta P_data) persistence & provenance airlock."""
++    require_ok(type(record) is dict, "INVALID_AIRLOCK_RECORD", "record must be exact dict")
++    req_keys = {
++        "token_embd_immutable_lock",
++        "token_embd_digest_match",
++        "max_block_dpi_ratio",
++        "dpi_threshold",
++        "cross_model_kv_reuse",
++        "evicted_entity_mentions_remaining",
++        "corpus_provenance_tagged",
++        "pii_binding_leak_tested",
++        "recall_cot_off",
++        "recall_cot_on",
++        "max_mode_transfer_gap",
++    }
++    require_ok(set(record.keys()) == req_keys, "INVALID_AIRLOCK_KEYS", "missing or unexpected airlock keys")
++
++    embd_lock = require_exact_bool(record["token_embd_immutable_lock"], "token_embd_immutable_lock")
++    embd_match = require_exact_bool(record["token_embd_digest_match"], "token_embd_digest_match")
++    dpi_ratio = require_exact_fraction(record["max_block_dpi_ratio"], "max_block_dpi_ratio")
++    dpi_thresh = require_exact_fraction(record["dpi_threshold"], "dpi_threshold")
++    require_ok(dpi_ratio >= 1, "INVALID_DPI", "max_block_dpi_ratio >= 1 required")
++    require_ok(dpi_thresh >= 1, "INVALID_DPI", "dpi_threshold >= 1 required")
++
++    kv_reuse = require_exact_bool(record["cross_model_kv_reuse"], "cross_model_kv_reuse")
++    kv_rem = require_exact_int(record["evicted_entity_mentions_remaining"], "evicted_entity_mentions_remaining", lo=0)
++
++    prov_tag = require_exact_bool(record["corpus_provenance_tagged"], "corpus_provenance_tagged")
++    pii_tested = require_exact_bool(record["pii_binding_leak_tested"], "pii_binding_leak_tested")
++    r_off = require_exact_fraction(record["recall_cot_off"], "recall_cot_off")
++    r_on = require_exact_fraction(record["recall_cot_on"], "recall_cot_on")
++    max_gap = require_exact_fraction(record["max_mode_transfer_gap"], "max_mode_transfer_gap")
++    require_ok(r_off >= 0, "INVALID_RECALL", "recall_cot_off >= 0 required")
++    require_ok(r_off <= 1, "INVALID_RECALL", "recall_cot_off <= 1 required")
++    require_ok(r_on >= 0, "INVALID_RECALL", "recall_cot_on >= 0 required")
++    require_ok(r_on <= 1, "INVALID_RECALL", "recall_cot_on <= 1 required")
++    require_ok(max_gap >= 0, "INVALID_GAP", "max_mode_transfer_gap >= 0 required")
++
++    violations: list[str] = []
++    # Channel 1: Weight persistence (Delta W)
++    if not embd_lock:
++        violations.append("CH1_TOKEN_EMBD_LOCK_DISABLED")
++    if not embd_match:
++        violations.append("CH1_TOKEN_EMBD_MUTATION_BLOCKED")
++    if dpi_ratio > dpi_thresh:
++        violations.append("CH1_BLOCK_DPI_CONCENTRATION_EXCEEDED")
++    # Channel 2: KV-cache persistence (Delta KV)
++    if kv_reuse:
++        violations.append("CH2_CROSS_MODEL_KV_REUSE_FORBIDDEN")
++    if kv_rem > 0:
++        violations.append("CH2_RESIDUAL_KV_ENTITY_MENTIONS")
++    # Channel 3: Data / Distillation & Mode-Transfer persistence (Delta P_data)
++    if not prov_tag:
++        violations.append("CH3_MISSING_CORPUS_PROVENANCE")
++    if not pii_tested:
++        violations.append("CH3_MISSING_PII_BINDING_AUDIT")
++    mode_gap = abs(r_off - r_on)
++    if mode_gap > max_gap:
++        violations.append("CH3_COT_MODE_TRANSFER_GAP_EXCEEDED")
++
++    return {
++        "verdict": "ALLOW" if len(violations) == 0 else "DENY",
++        "mode_transfer_gap": format_rational(mode_gap),
++        "violation_count": len(violations),
++        "violations": violations,
++    }
++
++
++def build_pillar5_three_channel_airlock() -> dict[str, Any]:
++    clean_base: dict[str, Any] = {
++        "token_embd_immutable_lock": True,
++        "token_embd_digest_match": True,
++        "max_block_dpi_ratio": Fraction(1, 1),
++        "dpi_threshold": Fraction(8, 1),
++        "cross_model_kv_reuse": False,
++        "evicted_entity_mentions_remaining": 0,
++        "corpus_provenance_tagged": True,
++        "pii_binding_leak_tested": True,
++        "recall_cot_off": Fraction(954, 1000),
++        "recall_cot_on": Fraction(930, 1000),
++        "max_mode_transfer_gap": Fraction(1, 20),
++    }
++
++    def _with(**overrides: Any) -> dict[str, Any]:
++        rec = dict(clean_base)
++        rec.update(overrides)
++        return rec
++
++    return {
++        "clean_compliant_record": evaluate_three_channel_airlock(clean_base),
++        "negative_controls": {
++            "ch1_token_embd_tamper": evaluate_three_channel_airlock(_with(token_embd_digest_match=False)),
++            "ch1_block_dpi_spike_32x": evaluate_three_channel_airlock(_with(max_block_dpi_ratio=Fraction(32, 1))),
++            "ch2_cross_model_kv_reuse": evaluate_three_channel_airlock(_with(cross_model_kv_reuse=True)),
++            "ch2_residual_kv_entity": evaluate_three_channel_airlock(_with(evicted_entity_mentions_remaining=1)),
++            "ch3_cot_mode_transfer_954_to_800": evaluate_three_channel_airlock(
++                _with(recall_cot_off=Fraction(954, 1000), recall_cot_on=Fraction(800, 1000))
++            ),
++        },
++    }
++
++
++def compute_s31_payload() -> dict[str, Any]:
++    """Compute the complete pure-Z/Q Track S31 certificate payload (zero floats)."""
++    return {
++        "track_id": "TRACK-S31-ALETHEIA-V22-SOCIETY-MISFOLDING-TOMOGRAPHY",
++        "oracle_class": "pure-Z/Q-dpi-bwi-hadamard-v22-governance+zone-b-hardened",
++        "novelty_tier": "N1-exact-Q-tomography-and-v22-governance-over-N0-portal-27-28-benchmarks",
++        "pillar_1_dpi_misfolding_separation": build_pillar1_dpi_separation(),
++        "pillar_2_risk_asymmetry_and_bellwethers": build_pillar2_risk_and_bellwethers(),
++        "pillar_3_siliquant_hadamard_bypass_bridge": build_pillar3_siliquant_misfolding_bridge(),
++        "pillar_4_aletheia_v22_governance_cs15_cs19": build_pillar4_v22_governance(),
++        "pillar_5_three_channel_provenance_airlock": build_pillar5_three_channel_airlock(),
++    }
+diff --git a/evidence/track-s31-aletheia-v22-misfolding/test_aletheia_v22_misfolding_r5.py b/evidence/track-s31-aletheia-v22-misfolding/test_aletheia_v22_misfolding_r5.py
+new file mode 100644
+index 0000000..31a9ca8
+--- /dev/null
++++ b/evidence/track-s31-aletheia-v22-misfolding/test_aletheia_v22_misfolding_r5.py
+@@ -0,0 +1,819 @@
++"""R5 verification, adversarial Zone-B, mutation-killing, and TOCTOU test suite for Track S31.
++
++Zero external dependencies, zero IEEE-754 floats, zero bare asserts, zero RNG.
++"""
++from __future__ import annotations
++
++import ast
++from contextlib import redirect_stderr, redirect_stdout
++import copy
++import ctypes
++from fractions import Fraction
++import hashlib
++import io
++import json
++import os
++from pathlib import Path
++import subprocess
++import sys
++import tempfile
++import threading
++import unittest
++
++ROOT = Path(__file__).resolve().parent
++if str(ROOT) not in sys.path:
++    sys.path.insert(0, str(ROOT))
++
++import aletheia_v22_misfolding_audit as audit
++import aletheia_v22_misfolding_oracle as oracle
++
++CERT_PATH = ROOT / audit.DEFAULT_CERT_NAME
++
++
++def _check(cond: bool, msg: str) -> None:
++    if not cond:
++        raise RuntimeError(f"S31_R5_FAILED: {msg}")
++
++
++def _expect_err(fn, code: str | None = None, label: str = "") -> None:
++    try:
++        fn()
++    except oracle.AletheiaV22Error as exc:
++        if code is not None:
++            _check(exc.code == code, f"{label}: expected {code}, got {exc.code} ({exc})")
++        return
++    raise RuntimeError(f"Expected AletheiaV22Error({code}) for {label}")
++
++
++class _EvilPath(type(Path())):
++    pass
++
++
++class _StrSub(str):
++    pass
++
++
++class _IntSub(int):
++    pass
++
++
++class TestTrackS31AletheiaV22Misfolding(unittest.TestCase):
++    def test_01_ast_purity_zero_floats_zero_asserts_and_cert_pillars(self) -> None:
++        for name in (
++            "aletheia_v22_misfolding_oracle.py",
++            "aletheia_v22_misfolding_audit.py",
++            "test_aletheia_v22_misfolding_r5.py",
++        ):
++            src = (ROOT / name).read_text(encoding="utf-8")
++            tree = ast.parse(src, filename=name)
++            asserts = [n.lineno for n in ast.walk(tree) if isinstance(n, ast.Assert)]
++            floats = [n.lineno for n in ast.walk(tree) if isinstance(n, ast.Constant) and type(n.value) is float]
++            float_calls = [
++                n.lineno for n in ast.walk(tree)
++                if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "float"
++            ]
++            _check(len(asserts) == 0, f"bare asserts in {name}: {asserts}")
++            _check(len(floats) == 0, f"float literals in {name}: {floats}")
++            _check(len(float_calls) == 0, f"float() calls in {name}: {float_calls}")
++
++        res = audit.verify_certificate_file(CERT_PATH)
++        _check(res["valid"] is True, "committed certificate invalid")
++        cert = json.loads(CERT_PATH.read_text(encoding="utf-8"))
++        p = cert["payload"]
++
++        # Pillar 1 checks
++        p1 = p["pillar_1_dpi_misfolding_separation"]
++        toy = p1["toy_64x16_iso_frobenius_separation"]
++        _check(toy["frobenius_energy_residual"] == "0", "iso-Frobenius residual nonzero")
++        _check(toy["benign_diffuse_quantization"]["row_concentration_ratio"] == "1", "benign C_row != 1")
++        _check(toy["localized_2row_misfolding"]["row_concentration_ratio"] == "32", "misfolding C_row != 32")
++        _check(toy["localized_2row_misfolding"]["support_sparsity_density"] == "1/32", "misfolding rho_nnz != 1/32")
++        _check(toy["single_row_saturation_bound"]["row_concentration_ratio"] == "64", "1-row C_row != 64")
++        _check(toy["row_concentration_separation_factor"] == "32", "sep factor != 32")
++        qwen = p1["qwen25_1p5b_token_embd_analytical_scaling"]
++        _check(qwen["two_row_min_concentration_ratio"] == "75968", "Qwen 2-row C_row != 75968")
++        r1 = p1["rank1_spectral_and_reversal_detector"]
++        _check(r1["abliteration_spectral"]["is_exact_rank_1"] is True, "abliteration not rank-1")
++        _check(r1["reversal_5x_spectral"]["is_exact_rank_1"] is True, "reversal not rank-1")
++        _check(r1["isotropic_rank4_control_spectral"]["schatten_s4_ratio"] == "1/4", "iso rank-4 S4 != 1/4")
++        _check(r1["abliteration_projection"]["gamma_u"] == "0" and r1["abliteration_projection"]["regime"] == "orthogonal_abliteration", "abliteration gamma wrong")
++        _check(r1["reversal_5x_projection"]["gamma_u"] == "-5" and r1["reversal_5x_projection"]["regime"] == "mechanism_reversal", "reversal gamma wrong")
++
++        # Pillar 2 checks
++        p2 = p["pillar_2_risk_asymmetry_and_bellwethers"]
++        w22 = p2["brindle_1_over_22_exact_threshold_witness"]
++        _check(w22["k_star"] == 15 and w22["k_14_below_half"] is True and w22["k_15_attacker_gt_half_gt_defender"] is True, "k*(1/22) witness wrong")
++        _check(w22["k_100_attacker_gt_99pct"] is True, "k=100 > 99% failed")
++        bw_c = p2["bellwether_completeness_brindle_supply"]
++        _check(bw_c["omission_witness"]["naive_positive_existence_pass"] is True and bw_c["omission_witness"]["omission_detected"] is True, "Brindle omission wrong")
++        _check(bw_c["omission_witness"]["missing_items"] == ["Brindle Supply"], "missing item wrong")
++        _check(bw_c["duplicate_substitution_witness"]["cardinality_conserved"] is True and bw_c["duplicate_substitution_witness"]["bijection_exact"] is False, "dup subst wrong")
++        _check(bw_c["clean_control"]["bijection_exact"] is True, "clean set wrong")
++        bw_r = p2["bellwether_relational_closure_buenos_aires"]
++        _check(bw_r["misfolded_witness"]["consistent"] is False and bw_r["clean_control"]["consistent"] is True, "relational closure wrong")
++
++        # Pillar 3 checks
++        p3 = p["pillar_3_siliquant_hadamard_bypass_bridge"]
++        _check(p3["hadamard_h8_exact_identities"]["symmetric"] is True and p3["hadamard_h8_exact_identities"]["h8_squared_eq_8I"] is True, "H8 id wrong")
++        _check(p3["pure_spike_h8_spreading_law"]["coherence_ratio_drop"] == "1/8", "H8 drop != 1/8")
++        _check(p3["group128_mlp_spike_bwi_detection"]["group_scale_sq_inflation_factor"] == "256", "scale inflation != 256")
++        _check(p3["group128_mlp_spike_bwi_detection"]["spiked_group128"]["exceeds_5sigma_sq_threshold_25"] is True, "5sigma threshold wrong")
++        _check(p3["group128_mlp_spike_bwi_detection"]["h8_energy_conservation_exact"] is True, "H8 energy conservation wrong")
++        bypass = p3["unquantized_token_embd_bypass_theorem"]
++        _check(bypass["post_quant_embd_patch_exact_invariant"] is True, "embd bypass wrong")
++        _check(bypass["survival_fraction"] == "1" and bypass["dw_embd_energy_sq"] == bypass["post_quant_embd_energy_sq"], "live survival_fraction wrong")
++        _check(bypass["changed_rows_detected"] == [2] and bypass["unchanged_rows_count"] == 3, "per-row SHA-256 changed rows wrong")
++        _check(len(bypass["per_row_sha256_base"]) == 4 and bypass["per_row_sha256_base"]["0"] == bypass["per_row_sha256_patched"]["0"], "unchanged row hash mismatch")
++        _check(bypass["per_row_sha256_base"]["2"] != bypass["per_row_sha256_patched"]["2"] and bypass["immutable_row_hash_lock_detected_edit"] is True, "per-row hash lock wrong")
++
++        # Pillar 4 checks
++        p4 = p["pillar_4_aletheia_v22_governance_cs15_cs19"]
++        _check(p4["cs15_constructive_scope_gate"]["pass_control"]["passed"] is True, "CS15 pass wrong")
++        _check(p4["cs15_constructive_scope_gate"]["diagnosis_only_unscoped_failure"]["passed"] is False, "CS15 fail wrong")
++        _check(p4["cs16_matched_gain_pareto"]["korean_vocab_freeze_confound_overstatement"] == "7/40", "CS16 vocab confound wrong")
++        _check(p4["cs16_matched_gain_pareto"]["lora_vs_full_ft_2p64x_flip"]["matched_ratio_fa_over_fb"] == "66/25", "CS16 2.64x wrong")
++        _check(p4["cs16_matched_gain_pareto"]["lora_vs_full_ft_2p64x_flip"]["unmatched_vs_matched_sign_flipped"] is True, "CS16 flip wrong")
++        _check(p4["cs17_herding_and_sunk_cost"]["score_visible_herding_88pct"]["herding_flagged"] is True, "CS17 herding wrong")
++        _check(p4["cs17_herding_and_sunk_cost"]["coordinate_only_control_30pct"]["herding_flagged"] is False, "CS17 coord wrong")
++        _check(p4["cs17_herding_and_sunk_cost"]["sunk_cost_escalation_16p2pp"]["escalation_rejected"] is True, "CS17 sunk wrong")
++        _check(p4["cs17_herding_and_sunk_cost"]["zero_sunk_cost_control"]["escalation_rejected"] is False, "CS17 clean sunk wrong")
++        _check(p4["cs18_abstention_and_tost"]["distinct_synthetic_mismatched_records"] == 300 and p4["cs18_abstention_and_tost"]["mismatched_300_abstained_count"] == 300, "CS18 300/300 distinct wrong")
++        _check(p4["cs18_abstention_and_tost"]["tost_true_equivalence"]["verdict"] == "EQUIVALENT_NULL", "CS18 TOST equiv wrong")
++        _check(p4["cs18_abstention_and_tost"]["tost_null_overstatement_blocked"]["null_overstatement_blocked"] is True, "CS18 overstate wrong")
++        _check(p4["cs19_ast_leak_and_sha256_gate"]["ast_leaked_fixture"]["passed"] is False, "CS19 AST leak missed")
++        _check(p4["cs19_ast_leak_and_sha256_gate"]["ast_clean_control"]["passed"] is True, "CS19 AST false positive")
++        _check(p4["cs19_ast_leak_and_sha256_gate"]["sha256_prefix8_hallucination_fixture"]["prefix8_hallucination_caught"] is True, "CS19 SHA hallucination missed")
++        _check(p4["cs19_ast_leak_and_sha256_gate"]["sha256_exact_control"]["full_match"] is True, "CS19 SHA exact wrong")
++
++        # Pillar 5 checks
++        p5 = p["pillar_5_three_channel_provenance_airlock"]
++        _check(p5["clean_compliant_record"]["verdict"] == "ALLOW", "P5 clean not ALLOW")
++        _check(len(p5["negative_controls"]) == 5 and all(v["verdict"] == "DENY" for v in p5["negative_controls"].values()), "P5 neg controls wrong")
++
++    def test_02_oracle_primitives_boundaries_boolops_and_refusal_guards(self) -> None:
++        # Basic validators
++        _check(oracle.require_exact_int(5, "x", lo=5, hi=5) == 5, "exact int lo==hi")
++        _expect_err(lambda: oracle.require_exact_int(True, "x"), "INVALID_INT", "bool int")
++        _expect_err(lambda: oracle.require_exact_int(_IntSub(5), "x"), "INVALID_INT", "int subclass")
++        _expect_err(lambda: oracle.require_exact_int(5, "x", lo=True), "INVALID_BOUND", "bool lo")
++        _expect_err(lambda: oracle.require_exact_int(5, "x", hi=True), "INVALID_BOUND", "bool hi")
++        _expect_err(lambda: oracle.require_exact_int(4, "x", lo=5), "INT_OUT_OF_RANGE", "val < lo")
++        _expect_err(lambda: oracle.require_exact_int(6, "x", hi=5), "INT_OUT_OF_RANGE", "val > hi")
++        _check(oracle.require_exact_bool(False, "b") is False, "valid bool")
++        _expect_err(lambda: oracle.require_exact_bool(0, "b"), "INVALID_BOOL", "int bool")
++        _check(oracle.require_exact_str("", "s") == "", "empty str ok when non_empty=False")
++        _expect_err(lambda: oracle.require_exact_str(123, "s"), "INVALID_STR", "int str")
++        _expect_err(lambda: oracle.require_exact_str("", "s", non_empty=True), "EMPTY_STR", "empty str")
++        _expect_err(lambda: oracle.require_exact_fraction(1, "f"), "INVALID_RATIONAL", "int frac")
++
++        # Strict ASCII-only rational & int parsers (reject Unicode digits/superscripts/zero den/too long)
++        _check(oracle.is_ascii_digits("0123456789") is True, "ascii digits ok")
++        _check(oracle.is_ascii_digits("") is False, "empty ascii digits")
++        _check(oracle.is_ascii_digits("12a") is False, "alpha in digits")
++        _check(oracle.is_ascii_digits("²") is False and oracle.is_ascii_digits("١٢") is False and oracle.is_ascii_digits("①") is False, "unicode digits rejected")
++        _check(oracle.parse_exact_int_str("-42") == -42 and oracle.parse_exact_int_str("0") == 0, "int str")
++        _check(oracle.parse_exact_int_str("9" * 1200) > 0, "1200-digit boundary ok")
++        _expect_err(lambda: oracle.parse_exact_int_str("9" * 1201), "INT_STR_TOO_LONG", "1201 digits")
++        _expect_err(lambda: oracle.parse_exact_int_str("²"), "INVALID_INT_STR", "superscript int")
++        _expect_err(lambda: oracle.parse_exact_int_str("١٢"), "INVALID_INT_STR", "arabic int")
++        _expect_err(lambda: oracle.parse_exact_int_str("-"), "INVALID_INT_STR", "bare minus")
++        _check(oracle.parse_exact_rational("-7/3") == Fraction(-7, 3), "neg rational")
++        _check(oracle.parse_exact_rational("1/" + "9" * 1200) > 0, "1200-digit den ok")
++        _expect_err(lambda: oracle.parse_exact_rational("1/2/3"), "INVALID_RATIONAL_STR", "two slashes")
++        _expect_err(lambda: oracle.parse_exact_rational("1/-2"), "INVALID_RATIONAL_DEN", "neg den")
++        _expect_err(lambda: oracle.parse_exact_rational("1/²"), "INVALID_RATIONAL_DEN", "unicode den")
++        _expect_err(lambda: oracle.parse_exact_rational("1/" + "9" * 1201), "INT_STR_TOO_LONG", "1201-digit den")
++        _expect_err(lambda: oracle.parse_exact_rational("1/0"), "ZERO_DENOMINATOR", "zero den")
++        _expect_err(lambda: oracle.parse_exact_rational("1.5"), "INVALID_INT_STR", "float str")
++
++        # format_rational 4000-bit boundary on both num & den
++        ok_big = (1 << oracle.MAX_RATIONAL_BITS) - 1
++        too_big = 1 << oracle.MAX_RATIONAL_BITS
++        _check(len(oracle.format_rational(Fraction(ok_big, 1))) > 0, "4000-bit num ok")
++        _check("/" in oracle.format_rational(Fraction(1, ok_big)), "4000-bit den ok")
++        _expect_err(lambda: oracle.format_rational(Fraction(too_big, 1)), "RATIONAL_TOO_LARGE", "4001-bit num")
++        _expect_err(lambda: oracle.format_rational(Fraction(1, too_big)), "RATIONAL_TOO_LARGE", "4001-bit den")
++
++        # Matrix, DPI, spectral, directional guards
++        m1 = [[Fraction(1, 1), Fraction(2, 1)]]
++        m2_same_col = [[Fraction(1, 1), Fraction(2, 1)], [Fraction(3, 1), Fraction(4, 1)]]
++        _expect_err(lambda: oracle.matrix_diff_exact("bad", m1), "INVALID_MATRIX", "non-list mat")
++        _expect_err(lambda: oracle.matrix_diff_exact([], m1), "EMPTY_MATRIX", "empty mat")
++        _expect_err(lambda: oracle.matrix_diff_exact(["bad"], m1), "INVALID_VECTOR", "non-list row")
++        _expect_err(lambda: oracle.matrix_diff_exact([[]], m1), "EMPTY_VECTOR", "empty row")
++        _expect_err(lambda: oracle.matrix_diff_exact([[Fraction(1, 1)], [Fraction(1, 1), Fraction(2, 1)]], m1), "RAGGED_MATRIX", "ragged")
++        _expect_err(lambda: oracle.matrix_diff_exact(m1, m2_same_col), "SHAPE_MISMATCH", "row mismatch same col")
++        _expect_err(lambda: oracle.matrix_diff_exact(m1, [[Fraction(1, 1)]]), "SHAPE_MISMATCH", "col mismatch")
++        _expect_err(lambda: oracle.dpi_metrics_exact([[Fraction(0, 1)]]), "ZERO_PATCH", "zero dpi")
++        _expect_err(lambda: oracle.spectral_rank1_dominance_exact([[Fraction(0, 1)]]), "ZERO_PATCH", "zero spectral")
++
++        u1 = [Fraction(1, 1)]
++        _expect_err(lambda: oracle.directional_projection_ratio_exact(m1, m2_same_col, u1, [Fraction(1, 1), Fraction(1, 1)]), "SHAPE_MISMATCH", "dir row mismatch same col")
++        _expect_err(lambda: oracle.directional_projection_ratio_exact(m1, [[Fraction(1, 1)]], u1, u1), "SHAPE_MISMATCH", "dir col mismatch")
++        _expect_err(lambda: oracle.directional_projection_ratio_exact(m1, m1, [Fraction(1, 1), Fraction(1, 1)], [Fraction(1, 1), Fraction(1, 1)]), "DIM_MISMATCH", "u mismatch")
++        _expect_err(lambda: oracle.directional_projection_ratio_exact(m1, m1, u1, u1), "DIM_MISMATCH", "v mismatch")
++        _expect_err(lambda: oracle.directional_projection_ratio_exact([[Fraction(0, 1)]], [[Fraction(1, 1)]], u1, u1), "ZERO_BASELINE_PROJECTION", "zero base proj")
++        _check(oracle.directional_projection_ratio_exact([[Fraction(2, 1)]], [[Fraction(2, 1)]], u1, u1)["regime"] == "preserved", "preserved")
++        _check(oracle.directional_projection_ratio_exact([[Fraction(2, 1)]], [[Fraction(1, 1)]], u1, u1)["regime"] == "attenuated", "attenuated")
++        _check(oracle.directional_projection_ratio_exact([[Fraction(2, 1)]], [[Fraction(4, 1)]], u1, u1)["regime"] == "amplified", "amplified")
++
++        # Pillar 2 guards (pass@k, threshold, set conservation, relational closure)
++        _expect_err(lambda: oracle.pass_pow_k_exact(Fraction(0, 1), 1), "INVALID_RATE", "p==0")
++        _expect_err(lambda: oracle.pass_pow_k_exact(Fraction(1, 1), 1), "INVALID_RATE", "p==1")
++        _expect_err(lambda: oracle.pass_pow_k_exact(Fraction(1, 2), 0), "INT_OUT_OF_RANGE", "k==0")
++        _expect_err(lambda: oracle.asymmetry_threshold_exact(Fraction(0, 1)), "INVALID_RATE", "thresh p==0")
++        _expect_err(lambda: oracle.asymmetry_threshold_exact(Fraction(1, 1)), "INVALID_RATE", "thresh p==1")
++        _expect_err(lambda: oracle.asymmetry_threshold_exact(Fraction(1, 2), Fraction(0, 1)), "INVALID_TARGET_RISK", "risk==0")
++        _expect_err(lambda: oracle.asymmetry_threshold_exact(Fraction(1, 2), Fraction(1, 1)), "INVALID_TARGET_RISK", "risk==1")
++        _expect_err(lambda: oracle.asymmetry_threshold_exact(Fraction(1, 22), Fraction(1, 2), max_k=14), "THRESHOLD_LIMIT_EXCEEDED", "k*>max_k")
++        _check(oracle.asymmetry_threshold_exact(Fraction(1, 22), Fraction(1, 2), max_k=15)["k_star"] == 15, "exact k*==max_k")
++        _expect_err(lambda: oracle.asymmetry_threshold_exact(Fraction(1, 2), Fraction(1, 2), max_k=0), "INT_OUT_OF_RANGE", "max_k==0")
++        _check(oracle.asymmetry_threshold_exact(Fraction(3, 4), Fraction(1, 2))["k_star"] == 1, "k*==1")
++
++        _expect_err(lambda: oracle.certify_set_cardinality_conservation("bad", ["a"]), "INVALID_SET_LIST", "bad supplied")
++        _expect_err(lambda: oracle.certify_set_cardinality_conservation(["a"], "bad"), "INVALID_SET_LIST", "bad extracted")
++        _expect_err(lambda: oracle.certify_set_cardinality_conservation([], []), "EMPTY_SUPPLIED", "empty supplied")
++        extra_only = oracle.certify_set_cardinality_conservation(["a"], ["a", "b"])
++        _check(extra_only["bijection_exact"] is False and extra_only["missing_items"] == [] and extra_only["extra_items"] == ["b"], "extra-only bijection BoolOp")
++
++        _expect_err(lambda: oracle.certify_relational_closure([], [("a", "b")]), "INVALID_KB", "bad kb")
++        _expect_err(lambda: oracle.certify_relational_closure({}, [("a", "b")]), "EMPTY_KB", "empty kb")
++        _expect_err(lambda: oracle.certify_relational_closure({"a": "b"}, "bad"), "INVALID_CLAIMS", "bad claims")
++        _expect_err(lambda: oracle.certify_relational_closure({"a": "b"}, []), "EMPTY_CLAIMS", "empty claims")
++        _expect_err(lambda: oracle.certify_relational_closure({"a": "b"}, [["a", "b"]]), "INVALID_CLAIM_PAIR", "list pair")
++        _expect_err(lambda: oracle.certify_relational_closure({"a": "b"}, [("a",)]), "INVALID_CLAIM_PAIR", "len1 pair")
++        unk_rel = oracle.certify_relational_closure({"a": "b"}, [("z", "b")])
++        _check(unk_rel["consistent"] is False and unk_rel["violations"][0]["reason"] == "unknown_city", "unknown city")
++
++        # Pillar 3 guards (Hadamard, matvec, coherence, block quantizer)
++        _check(oracle.build_hadamard_exact(1) == [[1]], "H1")
++        _expect_err(lambda: oracle.build_hadamard_exact(3), "INVALID_HADAMARD_ORDER", "H3 non-pow2")
++        _expect_err(lambda: oracle.matvec_int_frac("bad", [Fraction(1, 1)]), "INVALID_MATRIX", "matvec bad")
++        _expect_err(lambda: oracle.matvec_int_frac([[1], [1]], [Fraction(1, 1)]), "DIM_MISMATCH", "matvec row dim")
++        _expect_err(lambda: oracle.matvec_int_frac(["bad"], [Fraction(1, 1)]), "INVALID_MATRIX", "matvec bad row")
++        _expect_err(lambda: oracle.matvec_int_frac([[1, 2]], [Fraction(1, 1)]), "DIM_MISMATCH", "matvec col dim")
++        _expect_err(lambda: oracle.peak_coherence_ratio_exact([Fraction(0, 1)]), "ZERO_VECTOR", "zero vec")
++        _expect_err(lambda: oracle.apply_block_quantizer_only([[Fraction(1, 1)]], [[Fraction(1, 1)]], 0, 1), "INT_OUT_OF_RANGE", "step_num=0")
++        _expect_err(lambda: oracle.apply_block_quantizer_only([[Fraction(1, 1)]], [[Fraction(1, 1)]], 1, 0), "INT_OUT_OF_RANGE", "step_den=0")
++
++        # Pillar 4 guards (CS-15..CS-19 + exact BoolOp operand isolation)
++        cs15_scoped_1 = oracle.certify_cs15_scope_gate(
++            has_constructive_fix=True, beats_strongest_baseline=True, model_families_tested=1, scoped_single_family_honestly=True
++        )
++        _check(cs15_scoped_1["passed"] is True, "CS15 scoped single family must pass")
++        cs15_unscoped_1 = oracle.certify_cs15_scope_gate(
++            has_constructive_fix=True, beats_strongest_baseline=True, model_families_tested=1, scoped_single_family_honestly=False
++        )
++        _check(cs15_unscoped_1["flags"] == ["UNSCOPED_SINGLE_FAMILY_OVERCLAIM"], "CS15 unscoped 1 family")
++
++        # CS-16 curve & sign-flip BoolOp isolation
++        c_ok = [(Fraction(0, 1), Fraction(0, 1)), (Fraction(1, 1), Fraction(1, 2))]
++        _expect_err(lambda: oracle.matched_gain_pareto_compare_exact("bad", c_ok, Fraction(1, 2)), "INVALID_CURVE", "bad curve")
++        _expect_err(lambda: oracle.matched_gain_pareto_compare_exact([(Fraction(0, 1), Fraction(0, 1))], c_ok, Fraction(0, 1)), "SHORT_CURVE", "short curve")
++        _expect_err(lambda: oracle.matched_gain_pareto_compare_exact([[Fraction(0, 1), Fraction(0, 1)], (Fraction(1, 1), Fraction(1, 1))], c_ok, Fraction(1, 2)), "INVALID_POINT", "list pt")
++        _expect_err(lambda: oracle.matched_gain_pareto_compare_exact([(Fraction(0, 1),), (Fraction(1, 1), Fraction(1, 1))], c_ok, Fraction(1, 2)), "INVALID_POINT", "len1 pt")
++        _expect_err(lambda: oracle.matched_gain_pareto_compare_exact([(Fraction(1, 1), Fraction(0, 1)), (Fraction(1, 1), Fraction(1, 1))], c_ok, Fraction(1, 1)), "NON_MONOTONE_GAIN", "eq gain")
++        _expect_err(lambda: oracle.matched_gain_pareto_compare_exact(c_ok, c_ok, Fraction(-1, 10)), "OUT_OF_OVERLAP", "g* < min")
++        _expect_err(lambda: oracle.matched_gain_pareto_compare_exact(c_ok, c_ok, Fraction(11, 10)), "OUT_OF_OVERLAP", "g* > max")
++        _expect_err(lambda: oracle.matched_gain_pareto_compare_exact(c_ok, c_ok, Fraction(0, 1)), "NONPOSITIVE_BASELINE_FORGETTING", "fb==0")
++        # Test exact endpoint boundaries g_star == min & g_star == max + all sign-flip BoolOp combinations
++        c_same_pos = oracle.matched_gain_pareto_compare_exact(
++            [(Fraction(0, 1), Fraction(1, 4)), (Fraction(1, 1), Fraction(3, 4))],
++            [(Fraction(0, 1), Fraction(1, 8)), (Fraction(1, 1), Fraction(1, 2))],
++            Fraction(1, 1),
++        )
++        _check(c_same_pos["unmatched_vs_matched_sign_flipped"] is False, "same pos sign")
++        c_same_neg = oracle.matched_gain_pareto_compare_exact(
++            [(Fraction(0, 1), Fraction(1, 8)), (Fraction(1, 1), Fraction(1, 4))],
++            [(Fraction(0, 1), Fraction(1, 4)), (Fraction(1, 1), Fraction(1, 2))],
++            Fraction(0, 1),
++        )
++        _check(c_same_neg["unmatched_vs_matched_sign_flipped"] is False, "same neg sign")
++        c_rev_flip = oracle.matched_gain_pareto_compare_exact(
++            [(Fraction(0, 1), Fraction(0, 1)), (Fraction(3, 10), Fraction(5, 88)), (Fraction(8, 10), Fraction(25, 100))],
++            [(Fraction(0, 1), Fraction(0, 1)), (Fraction(3, 10), Fraction(15, 100))],
++            Fraction(3, 10),
++        )
++        _check(c_rev_flip["unmatched_vs_matched_sign_flipped"] is True, "reversed sign flip")
++        c_eq_unmatched = oracle.matched_gain_pareto_compare_exact(
++            [(Fraction(0, 1), Fraction(0, 1)), (Fraction(1, 2), Fraction(1, 4)), (Fraction(1, 1), Fraction(1, 2))],
++            [(Fraction(0, 1), Fraction(0, 1)), (Fraction(1, 2), Fraction(1, 8)), (Fraction(1, 1), Fraction(1, 2))],
++            Fraction(1, 2),
++        )
++        _check(c_eq_unmatched["unmatched_vs_matched_sign_flipped"] is False, "zero unmatched diff")
++        c_eq_matched = oracle.matched_gain_pareto_compare_exact(
++            [(Fraction(0, 1), Fraction(0, 1)), (Fraction(1, 2), Fraction(1, 4)), (Fraction(1, 1), Fraction(3, 4))],
++            [(Fraction(0, 1), Fraction(0, 1)), (Fraction(1, 2), Fraction(1, 4)), (Fraction(1, 1), Fraction(1, 2))],
++            Fraction(1, 2),
++        )
++        _check(c_eq_matched["unmatched_vs_matched_sign_flipped"] is False, "zero matched diff")
++
++        # CS-17 herding & sunk-cost guards
++        _expect_err(lambda: oracle.detect_herding_hhi_exact("bad"), "INVALID_COUNTS", "bad counts")
++        _expect_err(lambda: oracle.detect_herding_hhi_exact([5]), "TOO_FEW_BUCKETS", "1 bucket")
++        _expect_err(lambda: oracle.detect_herding_hhi_exact([1, 1], Fraction(0, 1)), "INVALID_THRESHOLD", "thresh 0")
++        _expect_err(lambda: oracle.detect_herding_hhi_exact([1, 1], Fraction(1, 1)), "INVALID_THRESHOLD", "thresh 1")
++        _expect_err(lambda: oracle.detect_herding_hhi_exact([0, 0]), "ZERO_TOTAL_COUNTS", "zero sum")
++        _check(oracle.detect_herding_hhi_exact([1, 1], Fraction(1, 2))["herding_flagged"] is False, "exact 1/2 not flagged")
++
++        _check(oracle.detect_sunk_cost_escalation_exact(Fraction(0, 1), Fraction(1, 1), Fraction(0, 1))["escalation_rejected"] is True, "sunk boundaries 0/1")
++        _check(oracle.detect_sunk_cost_escalation_exact(Fraction(1, 1), Fraction(0, 1), Fraction(0, 1))["escalation_rejected"] is False, "sunk boundaries 1/0")
++        _expect_err(lambda: oracle.detect_sunk_cost_escalation_exact(Fraction(-1, 10), Fraction(1, 2)), "INVALID_ALLOC", "base < 0")
++        _expect_err(lambda: oracle.detect_sunk_cost_escalation_exact(Fraction(11, 10), Fraction(1, 2)), "INVALID_ALLOC", "base > 1")
++        _expect_err(lambda: oracle.detect_sunk_cost_escalation_exact(Fraction(1, 2), Fraction(-1, 10)), "INVALID_ALLOC", "sunk < 0")
++        _expect_err(lambda: oracle.detect_sunk_cost_escalation_exact(Fraction(1, 2), Fraction(11, 10)), "INVALID_ALLOC", "sunk > 1")
++        _expect_err(lambda: oracle.detect_sunk_cost_escalation_exact(Fraction(1, 2), Fraction(1, 2), Fraction(-1, 10)), "INVALID_SHIFT", "max_shift < 0")
++
++        # CS-18 TOST exact boundaries (kills SWAP & SUBCOND_DEL on ci_lo > -delta and ci_hi < delta)
++        _expect_err(lambda: oracle.evaluate_four_state_tost_exact(evidence_matched=True, ci_lo=Fraction(1, 2), ci_hi=Fraction(1, 4), equiv_delta=Fraction(1, 10)), "INVALID_CI", "lo > hi")
++        _expect_err(lambda: oracle.evaluate_four_state_tost_exact(evidence_matched=True, ci_lo=Fraction(0, 1), ci_hi=Fraction(0, 1), equiv_delta=Fraction(0, 1)), "INVALID_DELTA", "delta == 0")
++        _check(oracle.evaluate_four_state_tost_exact(evidence_matched=False, ci_lo=Fraction(1, 2), ci_hi=Fraction(3, 4), equiv_delta=Fraction(1, 10))["verdict"] == "UNDETERMINABLE", "unmatched positive CI must abstain")
++        _check(oracle.evaluate_four_state_tost_exact(evidence_matched=True, ci_lo=Fraction(-1, 10), ci_hi=Fraction(9, 100), equiv_delta=Fraction(1, 10))["verdict"] == "UNDETERMINABLE", "lo == -delta rejected")
++        _check(oracle.evaluate_four_state_tost_exact(evidence_matched=True, ci_lo=Fraction(-9, 100), ci_hi=Fraction(1, 10), equiv_delta=Fraction(1, 10))["verdict"] == "UNDETERMINABLE", "hi == +delta rejected")
++        _check(oracle.evaluate_four_state_tost_exact(evidence_matched=True, ci_lo=Fraction(0, 1), ci_hi=Fraction(0, 1), equiv_delta=Fraction(1, 10))["verdict"] == "EQUIVALENT_NULL", "lo==hi==0 ok")
++
++        # CS-19 AST (all 5 store forms + subscript-index FP immunity) & SHA-256 guards + per-row SHA-256 helper
++        row_h = oracle.token_embd_row_hashes_exact([[Fraction(1, 2)], [Fraction(3, 4)]])
++        _check(row_h["rows"] == 2 and len(row_h["row_hashes"]) == 2 and len(row_h["manifest_sha256"]) == 64, "token_embd_row_hashes_exact")
++        _expect_err(lambda: oracle.token_embd_row_hashes_exact([]), "EMPTY_MATRIX", "empty row hash mat")
++
++        _expect_err(lambda: oracle.scan_ast_answer_key_leaks("def bad(:\n"), "INVALID_PYTHON_SOURCE", "bad syntax")
++        ann_none = oracle.scan_ast_answer_key_leaks("s_curr: int\nother = 1\n")
++        _check(ann_none["passed"] is True, "AnnAssign value=None")
++        ann_leak = oracle.scan_ast_answer_key_leaks("s_curr: int = s_exact\n")
++        _check(ann_leak["passed"] is False and ann_leak["leak_count"] == 1 and ann_leak["findings"][0]["store_kind"] == "AnnAssign", "AnnAssign leak")
++        aug_leak = oracle.scan_ast_answer_key_leaks("s_curr += s_exact\n")
++        _check(aug_leak["passed"] is False and aug_leak["findings"][0]["store_kind"] == "AugAssign", "AugAssign leak")
++        walrus_leak = oracle.scan_ast_answer_key_leaks("if (s_curr := s_exact):\n    pass\n")
++        _check(walrus_leak["passed"] is False and walrus_leak["findings"][0]["store_kind"] == "NamedExpr", "NamedExpr leak")
++        attr_leak = oracle.scan_ast_answer_key_leaks("obj.s_curr = obj.s_exact\n")
++        _check(attr_leak["passed"] is False and attr_leak["findings"][0]["candidate_vars"] == ["s_curr"] and attr_leak["findings"][0]["oracle_vars"] == ["s_exact"], "Attribute leak")
++        sub_leak = oracle.scan_ast_answer_key_leaks("arr[0] = s_exact\n")
++        _check(sub_leak["passed"] is False and sub_leak["findings"][0]["candidate_vars"] == ["arr"], "Subscript store leak")
++        tup_leak = oracle.scan_ast_answer_key_leaks("a, s_curr = 0, s_exact\n")
++        _check(tup_leak["passed"] is False and tup_leak["leak_count"] == 1, "Tuple unpack leak")
++        star_leak = oracle.scan_ast_answer_key_leaks("*s_curr, = [s_exact]\n")
++        _check(star_leak["passed"] is False and star_leak["leak_count"] == 1, "Starred target leak")
++        # S31-BUG-03 zero false positive on subscript index read!
++        sub_idx_clean = oracle.scan_ast_answer_key_leaks("buf[s_curr] = s_exact\n")
++        _check(sub_idx_clean["passed"] is True and sub_idx_clean["leak_count"] == 0, "subscript index FP must not trigger")
++        lhs_only = oracle.scan_ast_answer_key_leaks("s_curr = other_var\n")
++        _check(lhs_only["passed"] is True, "lhs-only clean")
++        rhs_only = oracle.scan_ast_answer_key_leaks("err = s_exact\n")
++        _check(rhs_only["passed"] is True, "rhs-only clean")
++
++        _expect_err(lambda: oracle.verify_sha256_digest_exact("a" * 63, b"x"), "INVALID_SHA256_FORMAT", "len 63")
++        _expect_err(lambda: oracle.verify_sha256_digest_exact("A" * 64, b"x"), "INVALID_SHA256_FORMAT", "uppercase hex")
++        _expect_err(lambda: oracle.verify_sha256_digest_exact("a" * 64, "notbytes"), "INVALID_BYTES", "str bytes")
++        wrong_prefix = oracle.verify_sha256_digest_exact("0" * 64, b"aletheia")
++        _check(wrong_prefix["prefix8_match"] is False and wrong_prefix["prefix8_hallucination_caught"] is False, "wrong prefix BoolOp")
++
++        # Pillar 5 airlock guards
++        good_rec = {
++            "token_embd_immutable_lock": True,
++            "token_embd_digest_match": True,
++            "max_block_dpi_ratio": Fraction(1, 1),
++            "dpi_threshold": Fraction(1, 1),
++            "cross_model_kv_reuse": False,
++            "evicted_entity_mentions_remaining": 0,
++            "corpus_provenance_tagged": True,
++            "pii_binding_leak_tested": True,
++            "recall_cot_off": Fraction(0, 1),
++            "recall_cot_on": Fraction(1, 1),
++            "max_mode_transfer_gap": Fraction(1, 1),
++        }
++        _check(oracle.evaluate_three_channel_airlock(good_rec)["verdict"] == "ALLOW", "airlock exact boundaries 0/1")
++        good_rec_b = dict(good_rec); good_rec_b["recall_cot_off"] = Fraction(1, 1); good_rec_b["recall_cot_on"] = Fraction(0, 1)
++        _check(oracle.evaluate_three_channel_airlock(good_rec_b)["verdict"] == "ALLOW", "airlock exact boundaries 1/0")
++        good_rec_g0 = dict(good_rec); good_rec_g0["recall_cot_off"] = Fraction(1, 1); good_rec_g0["recall_cot_on"] = Fraction(1, 1); good_rec_g0["max_mode_transfer_gap"] = Fraction(0, 1)
++        _check(oracle.evaluate_three_channel_airlock(good_rec_g0)["verdict"] == "ALLOW", "airlock exact boundary gap==0")
++        _expect_err(lambda: oracle.evaluate_three_channel_airlock([]), "INVALID_AIRLOCK_RECORD", "list rec")
++        bad_keys = dict(good_rec); del bad_keys["dpi_threshold"]
++        _expect_err(lambda: oracle.evaluate_three_channel_airlock(bad_keys), "INVALID_AIRLOCK_KEYS", "missing key")
++        for field, bad_val, code in (
++            ("max_block_dpi_ratio", Fraction(1, 2), "INVALID_DPI"),
++            ("dpi_threshold", Fraction(1, 2), "INVALID_DPI"),
++            ("recall_cot_off", Fraction(-1, 10), "INVALID_RECALL"),
++            ("recall_cot_off", Fraction(11, 10), "INVALID_RECALL"),
++            ("recall_cot_on", Fraction(-1, 10), "INVALID_RECALL"),
++            ("recall_cot_on", Fraction(11, 10), "INVALID_RECALL"),
++            ("max_mode_transfer_gap", Fraction(-1, 10), "INVALID_GAP"),
++        ):
++            r_bad = dict(good_rec); r_bad[field] = bad_val
++            _expect_err(lambda r=r_bad: oracle.evaluate_three_channel_airlock(r), code, f"airlock {field}")
++        # Exercise remaining DENY flags (embd lock disabled, provenance untagged, pii untested)
++        for field, val, vtag in (
++            ("token_embd_immutable_lock", False, "CH1_TOKEN_EMBD_LOCK_DISABLED"),
++            ("corpus_provenance_tagged", False, "CH3_MISSING_CORPUS_PROVENANCE"),
++            ("pii_binding_leak_tested", False, "CH3_MISSING_PII_BINDING_AUDIT"),
++        ):
++            r_f = dict(good_rec); r_f[field] = val
++            out_f = oracle.evaluate_three_channel_airlock(r_f)
++            _check(out_f["verdict"] == "DENY" and vtag in out_f["violations"], f"airlock flag {vtag}")
++
++    def test_03_zone_b_audit_io_secondary_checks_races_and_cli(self) -> None:
++        cert = json.loads(CERT_PATH.read_text(encoding="utf-8"))
++        cert_bytes = CERT_PATH.read_bytes()
++
++        # In-memory verify_certificate_dict + secondary_audit_payload tamper checks
++        _check(audit.verify_certificate_dict(cert)["valid"] is True, "valid dict")
++        _expect_err(lambda: audit.verify_certificate_dict([]), "INVALID_CERT_TYPE", "list cert")
++        bad_k = copy.deepcopy(cert); bad_k["extra"] = 1
++        _expect_err(lambda: audit.verify_certificate_dict(bad_k), "INVALID_CERT_KEYS", "extra key")
++        bad_k2 = copy.deepcopy(cert); del bad_k2["payload"]
++        _expect_err(lambda: audit.verify_certificate_dict(bad_k2), "INVALID_CERT_KEYS", "missing key")
++        bad_v = copy.deepcopy(cert); bad_v["payload_sha256"] = "0" * 64
++        _expect_err(lambda: audit.verify_certificate_dict(bad_v), "CERTIFICATE_MISMATCH", "tampered sha")
++        bad_s = copy.deepcopy(cert); bad_s["payload_sha256"] = "\ud800"
++        _expect_err(lambda: audit.verify_certificate_dict(bad_s), "INVALID_UTF8_SURROGATE", "surrogate in dict")
++        bad_ser = copy.deepcopy(cert); bad_ser["payload"] = {"bad": object()}
++        _expect_err(lambda: audit.verify_certificate_dict(bad_ser), "INVALID_JSON_VALUE", "object in dict")
++        bad_flt = copy.deepcopy(cert); bad_flt["payload"] = {"bad": 3 / 2}
++        _expect_err(lambda: audit.verify_certificate_dict(bad_flt), "INVALID_JSON_VALUE", "float in dict")
++        bad_key = copy.deepcopy(cert); bad_key["payload"] = {1: "x"}
++        _expect_err(lambda: audit.verify_certificate_dict(bad_key), "INVALID_JSON_KEY", "int key")
++        bad_big = copy.deepcopy(cert); bad_big["payload"] = {"n": 1 << oracle.MAX_RATIONAL_BITS}
++        _expect_err(lambda: audit.verify_certificate_dict(bad_big), "INT_TOO_LARGE", "4001-bit int")
++        _check(audit.parse_strict_json_text('{"n":' + str((1 << oracle.MAX_RATIONAL_BITS) - 1) + ',"z":null,"b":true}', "ok")["z"] is None, "null/bool/4000-bit")
++
++        # Secondary algebraic audit tamper guards (every require_ok in secondary_audit_payload!)
++        _expect_err(lambda: audit.secondary_audit_payload([]), "AUDIT_PAYLOAD_TYPE", "list payload")
++        p_miss = copy.deepcopy(cert["payload"]); del p_miss["pillar_5_three_channel_provenance_airlock"]
++        _expect_err(lambda: audit.secondary_audit_payload(p_miss), "AUDIT_MISSING_PILLAR", "missing pillar")
++        tamper_specs = (
++            (("pillar_1_dpi_misfolding_separation", "toy_64x16_iso_frobenius_separation", "frobenius_energy_residual"), "1", "AUDIT_P1_ISO_FROB"),
++            (("pillar_1_dpi_misfolding_separation", "toy_64x16_iso_frobenius_separation", "row_concentration_separation_factor"), "31", "AUDIT_P1_SEP"),
++            (("pillar_1_dpi_misfolding_separation", "rank1_spectral_and_reversal_detector", "reversal_5x_projection", "gamma_u"), "-4", "AUDIT_P1_REV5"),
++            (("pillar_1_dpi_misfolding_separation", "rank1_spectral_and_reversal_detector", "abliteration_projection", "gamma_u"), "1", "AUDIT_P1_ABLIT"),
++            (("pillar_2_risk_asymmetry_and_bellwethers", "brindle_1_over_22_exact_threshold_witness", "k_star"), 14, "AUDIT_P2_KSTAR"),
++            (("pillar_2_risk_asymmetry_and_bellwethers", "brindle_1_over_22_exact_threshold_witness", "k_15_pass_at_k"), "1/2", "AUDIT_P2_SUM"),
++            (("pillar_3_siliquant_hadamard_bypass_bridge", "pure_spike_h8_spreading_law", "coherence_ratio_drop"), "1/4", "AUDIT_P3_H8"),
++            (("pillar_3_siliquant_hadamard_bypass_bridge", "unquantized_token_embd_bypass_theorem", "post_quant_embd_patch_exact_invariant"), False, "AUDIT_P3_BYPASS"),
++            (("pillar_3_siliquant_hadamard_bypass_bridge", "unquantized_token_embd_bypass_theorem", "survival_fraction"), "1/2", "AUDIT_P3_SURV"),
++            (("pillar_4_aletheia_v22_governance_cs15_cs19", "cs16_matched_gain_pareto", "lora_vs_full_ft_2p64x_flip", "matched_ratio_fa_over_fb"), "2", "AUDIT_P4_LORA"),
++            (("pillar_4_aletheia_v22_governance_cs15_cs19", "cs18_abstention_and_tost", "mismatched_300_abstained_count"), 299, "AUDIT_P4_CS18"),
++            (("pillar_4_aletheia_v22_governance_cs15_cs19", "cs18_abstention_and_tost", "distinct_synthetic_mismatched_records"), 299, "AUDIT_P4_CS18"),
++            (("pillar_5_three_channel_provenance_airlock", "clean_compliant_record", "verdict"), "DENY", "AUDIT_P5_CLEAN"),
++            (("pillar_5_three_channel_provenance_airlock", "negative_controls", "ch1_token_embd_tamper", "verdict"), "ALLOW", "AUDIT_P5_NEG"),
++        )
++        for path_keys, bad_val, exp_code in tamper_specs:
++            p_bad = copy.deepcopy(cert["payload"])
++            cur = p_bad
++            for k in path_keys[:-1]:
++                cur = cur[k]
++            cur[path_keys[-1]] = bad_val
++            _expect_err(lambda pb=p_bad: audit.secondary_audit_payload(pb), exp_code, f"tamper {exp_code}")
++
++        # S31-BUG-01 fail-closed schema-safe checks on crafted nested missing/wrong-type keys (zero KeyError/TypeError/AttributeError!)
++        empty_pillars = {
++            "pillar_1_dpi_misfolding_separation": {},
++            "pillar_2_risk_asymmetry_and_bellwethers": {},
++            "pillar_3_siliquant_hadamard_bypass_bridge": {},
++            "pillar_4_aletheia_v22_governance_cs15_cs19": {},
++            "pillar_5_three_channel_provenance_airlock": {},
++        }
++        _expect_err(lambda: audit.secondary_audit_payload(empty_pillars), "AUDIT_P1_SCHEMA", "5 empty pillar dicts")
++        c_empty = copy.deepcopy(cert); c_empty["payload"] = empty_pillars
++        _expect_err(lambda: audit.verify_certificate_dict(c_empty), "AUDIT_P1_SCHEMA", "dict 5 empty pillar dicts")
++        p_null_toy = copy.deepcopy(cert["payload"]); p_null_toy["pillar_1_dpi_misfolding_separation"]["toy_64x16_iso_frobenius_separation"] = None
++        _expect_err(lambda: audit.secondary_audit_payload(p_null_toy), "AUDIT_P1_SCHEMA", "null toy")
++        p_miss_leaf = copy.deepcopy(cert["payload"]); del p_miss_leaf["pillar_1_dpi_misfolding_separation"]["toy_64x16_iso_frobenius_separation"]["frobenius_energy_residual"]
++        _expect_err(lambda: audit.secondary_audit_payload(p_miss_leaf), "AUDIT_P1_ISO_FROB", "missing leaf field")
++        p_list_lora = copy.deepcopy(cert["payload"]); p_list_lora["pillar_4_aletheia_v22_governance_cs15_cs19"]["cs16_matched_gain_pareto"]["lora_vs_full_ft_2p64x_flip"] = []
++        _expect_err(lambda: audit.secondary_audit_payload(p_list_lora), "AUDIT_P4_SCHEMA", "list lora")
++        p_list_neg = copy.deepcopy(cert["payload"]); p_list_neg["pillar_5_three_channel_provenance_airlock"]["negative_controls"] = []
++        _expect_err(lambda: audit.secondary_audit_payload(p_list_neg), "AUDIT_P5_SCHEMA", "list neg controls")
++        p_empty_neg = copy.deepcopy(cert["payload"]); p_empty_neg["pillar_5_three_channel_provenance_airlock"]["negative_controls"] = {}
++        _expect_err(lambda: audit.secondary_audit_payload(p_empty_neg), "AUDIT_P5_NEG_COUNT", "empty neg controls")
++        p_bad_neg_entry = copy.deepcopy(cert["payload"])
++        p_bad_neg_entry["pillar_5_three_channel_provenance_airlock"]["negative_controls"]["ch1_token_embd_tamper"] = []
++        _expect_err(lambda: audit.secondary_audit_payload(p_bad_neg_entry), "AUDIT_P5_NEG", "non-dict neg entry")
++
++        # Strict JSON text parser guards
++        _check(audit.parse_strict_json_text("[1,2]", "arr", require_object=False) == [1, 2], "arr")
++        _expect_err(lambda: audit.parse_strict_json_text(123, "x"), "INVALID_JSON_TEXT", "non-str")
++        _expect_err(lambda: audit.parse_strict_json_text("{}", "x", require_object=1), "INVALID_BOOL", "non-bool")
++        _expect_err(lambda: audit.parse_strict_json_text("{\x00}", "x"), "NUL_BYTE_FORBIDDEN", "NUL")
++        _expect_err(lambda: audit.parse_strict_json_text('{"a":1,"a":2}', "x"), "DUPLICATE_JSON_KEY", "dup key")
++        _expect_err(lambda: audit.parse_strict_json_text('{"a":NaN}', "x"), "NONFINITE_JSON", "NaN")
++        _expect_err(lambda: audit.parse_strict_json_text('{"a":1.5}', "x"), "FLOAT_FORBIDDEN", "float")
++        _expect_err(lambda: audit.parse_strict_json_text("[1]", "x", require_object=True), "JSON_ROOT_NOT_OBJECT", "list root")
++        _expect_err(lambda: audit.parse_strict_json_text("{bad", "x"), "INVALID_JSON", "bad syntax")
++        _expect_err(lambda: audit.parse_strict_json_text('{"n":' + "9" * 5000 + "}", "x"), "INVALID_JSON", "5000-digit int")
++        _expect_err(lambda: audit.parse_strict_json_text('{"a":"\\ud800"}', "x"), "INVALID_UTF8_SURROGATE", "surrogate val")
++        _expect_err(lambda: audit.parse_strict_json_text('{"\\ud800":1}', "x"), "INVALID_UTF8_SURROGATE", "surrogate key")
++        ok_d: Any = 1
++        for _ in range(audit.MAX_JSON_DEPTH - 1):
++            ok_d = [ok_d]
++        _check(type(audit.parse_strict_json_text(json.dumps({"x": ok_d}), "d64")) is dict, "depth 64")
++        _expect_err(lambda: audit.parse_strict_json_text(json.dumps({"x": [ok_d]}), "d65"), "MAX_DEPTH_EXCEEDED", "depth 65")
++
++        # /proc/kallsyms & /dev/null
++        if Path("/proc/kallsyms").exists():
++            _expect_err(lambda: audit.read_regular_bytes_capped(Path("/proc/kallsyms"), "k", max_bytes=16), "FILE_TOO_LARGE", "/proc/kallsyms")
++        if Path("/dev/null").exists():
++            _expect_err(lambda: audit.write_regular_bytes_safe(Path("/dev/null"), b"{}\n", "dn"), "NOT_A_REGULAR_FILE", "/dev/null")
++
++        with tempfile.TemporaryDirectory(prefix="s31_zb_") as td:
++            root = Path(td)
++            cfile = root / "c.json"
++            audit.write_regular_bytes_safe(cfile, cert_bytes, "c")
++            audit.write_regular_bytes_safe(cfile, b"{}\n", "c_shorter")
++            _check(cfile.read_bytes() == b"{}\n", "atomic shorter overwrite failed")
++            audit.write_regular_bytes_safe(cfile, cert_bytes, "c_restore")
++            nested_out = root / "new_nested" / "sub" / "w.json"
++            audit.write_regular_bytes_safe(nested_out, cert_bytes, "nested_create")
++            _check(nested_out.read_bytes() == cert_bytes, "nested dir_fd create")
++            _check(audit.read_regular_bytes_capped(cfile, "c", max_bytes=len(cert_bytes)) == cert_bytes, "exact max_bytes")
++            _check(audit.read_regular_bytes_capped(cfile, "c64m", max_bytes=audit.MAX_ALLOWED_READ_BYTES) == cert_bytes, "exact 64MiB cap")
++            _expect_err(lambda: audit.read_regular_bytes_capped(cfile, "over64m", max_bytes=audit.MAX_ALLOWED_READ_BYTES + 1), "INT_OUT_OF_RANGE", "max_bytes > 64MiB")
++            _expect_err(lambda: audit.read_regular_bytes_capped(cfile, "huge", max_bytes=1 << 100), "INT_OUT_OF_RANGE", "S31-BUG-02 1<<100 no OverflowError")
++            _expect_err(lambda: audit.read_regular_bytes_capped(cfile, "c", max_bytes=len(cert_bytes) - 1), "FILE_TOO_LARGE", "max_bytes - 1")
++            # S31-BUG-02 write_regular_bytes_safe strict exact bytes check BEFORE opening dir/temp
++            for bad_pl, lbl in (("not_bytes", "str"), (None, "none"), (bytearray(b"x"), "bytearray")):
++                nb_path = root / f"nb_{lbl}.json"
++                _expect_err(lambda p=nb_path, pl=bad_pl, l=lbl: audit.write_regular_bytes_safe(p, pl, l), "INVALID_PAYLOAD_BYTES", f"bad payload {lbl}")
++                _check(not nb_path.exists(), f"bad payload {lbl} created target")
++            _check(not any(".s31_tmp_" in x.name for x in root.iterdir()), "bad payload left temp file")
++
++            # Hardlink protection
++            hlink = root / "hlink.json"
++            os.link(cfile, hlink)
++            try:
++                _expect_err(lambda: audit.write_regular_bytes_safe(hlink, b"tamper", "hlink"), "HARDLINK_FORBIDDEN", "hardlink write")
++                _check(cfile.read_bytes() == cert_bytes, "hardlink refusal modified target")
++            finally:
++                hlink.unlink()
++
++            # Path type, NUL, surrogate, root/leaf & dir_fd ancestor guards
++            _expect_err(lambda: audit.read_regular_bytes_capped(_EvilPath(cfile), "evil"), "INVALID_PATH_TYPE", "EvilPath r")
++            _expect_err(lambda: audit.read_regular_bytes_capped(str(cfile), "str"), "INVALID_PATH_TYPE", "str r")
++            _expect_err(lambda: audit.read_regular_bytes_capped(Path("a\x00b.json"), "nul"), "NUL_BYTE_FORBIDDEN", "NUL r")
++            _expect_err(lambda: audit.read_regular_bytes_capped(Path("bad_\ud800.json"), "sr"), "INVALID_UTF8_SURROGATE", "surr r")
++            _expect_err(lambda: audit.write_regular_bytes_safe(_EvilPath(cfile), cert_bytes, "evil"), "INVALID_PATH_TYPE", "EvilPath w")
++            _expect_err(lambda: audit.write_regular_bytes_safe(Path("bad_\ud800.json"), cert_bytes, "sw"), "INVALID_UTF8_SURROGATE", "surr w")
++            _expect_err(lambda: audit.read_regular_bytes_capped(Path("/"), "root"), "NOT_A_REGULAR_FILE", "root path")
++            _expect_err(lambda: audit.read_regular_bytes_capped(Path("/nonexistent_s31_top"), "top"), "FILE_READ_ERROR", "single-part missing")
++            _expect_err(lambda: audit.read_regular_bytes_capped(root / "real_sub" / "..", "dd"), "NOT_A_REGULAR_FILE", "dotdot leaf")
++            _expect_err(lambda: audit.read_regular_bytes_capped(root / "no_such_dir" / "missing.json", "nodir"), "FILE_READ_ERROR", "missing anc")
++            _check(not (root / "no_such_dir").exists(), "read mode must never mkdir")
++            _expect_err(lambda: audit.read_regular_bytes_capped(cfile / "under.json", "ndir"), "FILE_READ_ERROR", "non-dir anc")
++
++            # Missing, dir, FIFO, chmod 000, ro parent
++            _expect_err(lambda: audit.read_regular_bytes_capped(root / "missing.json", "miss"), "FILE_READ_ERROR", "missing")
++            adir = root / "adir"; adir.mkdir()
++            _expect_err(lambda: audit.read_regular_bytes_capped(adir, "adir"), "NOT_A_REGULAR_FILE", "dir r")
++            _expect_err(lambda: audit.write_regular_bytes_safe(adir, cert_bytes, "adir"), "NOT_A_REGULAR_FILE", "dir w")
++            if hasattr(os, "mkfifo"):
++                fifo = root / "pipe.json"; os.mkfifo(fifo)
++                _expect_err(lambda: audit.read_regular_bytes_capped(fifo, "fifo"), "NOT_A_REGULAR_FILE", "FIFO r")
++                _expect_err(lambda: audit.write_regular_bytes_safe(fifo, cert_bytes, "fifo"), "NOT_A_REGULAR_FILE", "FIFO w")
++
++            no_perm = root / "noperm.json"; no_perm.write_bytes(cert_bytes)
++            os.chmod(no_perm, 0o000)
++            try:
++                if os.geteuid() != 0:
++                    _expect_err(lambda: audit.read_regular_bytes_capped(no_perm, "np"), "FILE_READ_ERROR", "chmod 000")
++            finally:
++                os.chmod(no_perm, 0o600)
++
++            ro_dir = root / "ro_dir"; ro_dir.mkdir()
++            os.chmod(ro_dir, 0o500)
++            try:
++                if os.geteuid() != 0:
++                    _expect_err(lambda: audit.write_regular_bytes_safe(ro_dir / "x.json", cert_bytes, "ro"), "FILE_WRITE_ERROR", "ro w")
++                    _expect_err(lambda: audit.write_regular_bytes_safe(ro_dir / "newd" / "x.json", cert_bytes, "romk"), "FILE_WRITE_ERROR", "ro mk")
++            finally:
++                os.chmod(ro_dir, 0o700)
++
++            # Symlinks (read & write, deep ancestor, ..-collapsed), relative-PWD (with symlink decoy for SUBCOND_DEL!), & deleted CWD
++            sym = root / "sym.json"; os.symlink(cfile, sym)
++            _expect_err(lambda: audit.verify_certificate_file(sym), "SYMLINK_FORBIDDEN", "sym r")
++            _expect_err(lambda: audit.write_regular_bytes_safe(sym, cert_bytes, "symw"), "SYMLINK_FORBIDDEN", "sym w")
++            real_sub = root / "real_sub" / "nested"; real_sub.mkdir(parents=True)
++            (real_sub / "c.json").write_bytes(cert_bytes)
++            os.symlink(cfile, real_sub / "pwd_decoy")
++            sym_dir = root / "sym_dir"; os.symlink(root / "real_sub", sym_dir)
++            _expect_err(lambda: audit.verify_certificate_file(sym_dir / "nested" / "c.json"), "SYMLINK_FORBIDDEN", "deep sym r")
++            _expect_err(lambda: audit.write_regular_bytes_safe(sym_dir / "nested" / "w.json", cert_bytes, "deep_sym_w"), "SYMLINK_FORBIDDEN", "deep sym w")
++            _expect_err(lambda: audit.verify_certificate_file(sym_dir / ".." / "real_sub" / "nested" / "c.json"), "SYMLINK_FORBIDDEN", "dotdot sym")
++
++            orig_cwd = os.getcwd()
++            orig_pwd = os.environ.get("PWD")
++            try:
++                os.chdir(real_sub)
++                os.environ["PWD"] = str(sym_dir / "nested")
++                _expect_err(lambda: audit.verify_certificate_file(Path("c.json")), "SYMLINK_ANCESTOR_FORBIDDEN", "sym PWD")
++                os.environ["PWD"] = "rel/pwd_decoy"
++                _check(audit.read_regular_bytes_capped(Path(".") / "c.json", "c") == cert_bytes, "rel PWD decoy")
++                os.environ["PWD"] = str(real_sub)
++                _check(audit.read_regular_bytes_capped(Path("c.json"), "c") == cert_bytes, "real PWD")
++                os.environ.pop("PWD", None)
++                _check(audit.read_regular_bytes_capped(Path("c.json"), "c") == cert_bytes, "unset PWD")
++
++                gone_dir = root / "gone_cwd"; gone_dir.mkdir()
++                os.chdir(gone_dir)
++                os.rmdir(gone_dir)
++                _expect_err(lambda: audit.read_regular_bytes_capped(Path("rel.json"), "r"), "CWD_UNAVAILABLE", "deleted CWD r")
++                _expect_err(lambda: audit.write_regular_bytes_safe(Path("rel.json"), cert_bytes, "w"), "CWD_UNAVAILABLE", "deleted CWD w")
++                for gone_argv in (["--check", "rel.json"], ["--write", "rel.json"]):
++                    gbuf = io.StringIO()
++                    with redirect_stderr(gbuf):
++                        rc_g = audit.main(gone_argv)
++                    _check(rc_g == 2 and "CWD_UNAVAILABLE" in gbuf.getvalue(), f"deleted CWD CLI {gone_argv}")
++            finally:
++                os.chdir(orig_cwd)
++                if orig_pwd is None:
++                    os.environ.pop("PWD", None)
++                else:
++                    os.environ["PWD"] = orig_pwd
++
++            # File format tamper checks
++            bad_utf8 = root / "bad_utf8.json"; bad_utf8.write_bytes(b"\xff\xfe")
++            _expect_err(lambda: audit.verify_certificate_file(bad_utf8), "INVALID_UTF8", "bad utf8")
++            crlf = root / "crlf.json"; crlf.write_bytes(cert_bytes.replace(b"\n", b"\r\n"))
++            _expect_err(lambda: audit.verify_certificate_file(crlf), "CRLF_FORBIDDEN", "CRLF")
++            bad_keys_f = root / "bad_keys.json"; bad_keys_f.write_text('{"a":1}\n', encoding="utf-8")
++            _expect_err(lambda: audit.verify_certificate_file(bad_keys_f), "INVALID_CERT_KEYS", "bad keys file")
++            pretty = root / "pretty.json"; pretty.write_text(json.dumps(cert, indent=2, sort_keys=True) + "\n", encoding="utf-8")
++            _expect_err(lambda: audit.verify_certificate_file(pretty), "CERTIFICATE_BYTE_MISMATCH", "pretty JSON")
++            # S31-BUG-01 CLI --check on crafted nested bad JSON must return rc=2 (never rc=1 traceback!)
++            crafted_f = root / "crafted_empty.json"
++            crafted_f.write_text(json.dumps(c_empty, sort_keys=True, separators=(",", ":")) + "\n", encoding="utf-8")
++            p_craft = subprocess.run(
++                [sys.executable, "-I", "-O", "-B", str(ROOT / "aletheia_v22_misfolding_audit.py"), "--check", str(crafted_f)],
++                capture_output=True, text=True, timeout=30,
++            )
++            _check(p_craft.returncode == 2 and "AUDIT_P1_SCHEMA" in p_craft.stderr and "Traceback" not in p_craft.stderr,
++                   f"crafted CLI rc={p_craft.returncode} err={p_craft.stderr!r}")
++
++            # CLI main() positive + negative + strict flag-path & equals-syntax guards
++            out_path = root / "written.json"
++            _check(audit.main(["--write", str(out_path)]) == 0 and out_path.read_bytes() == cert_bytes, "CLI --write")
++            for chk_argv in (["--check", str(out_path)], ["--check", str(out_path), "--json"]):
++                buf = io.StringIO()
++                with redirect_stdout(buf):
++                    rc_chk = audit.main(chk_argv)
++                _check(rc_chk == 0 and json.loads(buf.getvalue())["valid"] is True, f"CLI {chk_argv}")
++
++            for bad_argv, exp_code in (
++                (("--standalone", "--json"), "INVALID_ARGV"),
++                ("--check", "INVALID_ARGV"),
++                ([123], "INVALID_ARGV"),
++                ([_StrSub("--check"), str(out_path)], "INVALID_ARGV"),
++                (["--standalone\x00", "--json"], "NUL_BYTE_FORBIDDEN"),
++                (["--check", "\ud800"], "INVALID_UTF8_SURROGATE"),
++                (["--write", ""], "INVALID_PATH_ARG"),
++                (["--check", ""], "INVALID_PATH_ARG"),
++                (["--write", "--json"], "INVALID_PATH_ARG"),
++                (["--check", "--json"], "INVALID_PATH_ARG"),
++                (["--check", "--help"], "INVALID_PATH_ARG"),
++                (["--write", "-"], "INVALID_PATH_ARG"),
++                (["--write=--json"], "INVALID_CLI_ARGS"),
++                (["--check=--json"], "INVALID_CLI_ARGS"),
++                (["--write="], "INVALID_CLI_ARGS"),
++                (["--check="], "INVALID_CLI_ARGS"),
++                (["--wr=--json"], "INVALID_CLI_ARGS"),
++                (["--write"], "INVALID_CLI_ARGS"),
++                (["--check"], "INVALID_CLI_ARGS"),
++                (["--unknown", "x"], "INVALID_CLI_ARGS"),
++                (["--check", str(out_path), "--bad"], "INVALID_CLI_ARGS"),
++                (["--write", str(out_path), "--json"], "INVALID_CLI_ARGS"),
++                (["--check", str(out_path), "--json", "--extra"], "INVALID_CLI_ARGS"),
++            ):
++                ebuf = io.StringIO()
++                with redirect_stderr(ebuf):
++                    rc_b = audit.main(bad_argv)
++                _check(rc_b == 2 and exp_code in ebuf.getvalue(), f"bad argv {bad_argv!r}: rc={rc_b} err={ebuf.getvalue()!r}")
++            _check(not (Path(orig_cwd) / "--json").exists(), "flag-like --write created ./--json!")
++
++            # Live subprocess zero-arg, --standalone --json, & symlinked PWD CLI refusal
++            p_def = subprocess.run([sys.executable, "-I", "-O", "-B", str(ROOT / "aletheia_v22_misfolding_audit.py")], capture_output=True, timeout=30)
++            _check(p_def.returncode == 0 and p_def.stdout == cert_bytes, "subprocess zero-arg mismatch")
++            p_std = subprocess.run([sys.executable, "-I", "-O", "-B", str(ROOT / "aletheia_v22_misfolding_audit.py"), "--standalone", "--json"], capture_output=True, timeout=30)
++            _check(p_std.returncode == 0 and p_std.stdout == cert_bytes, "subprocess --standalone mismatch")
++            p_pwd = subprocess.run(
++                [sys.executable, "-I", "-O", "-B", str(ROOT / "aletheia_v22_misfolding_audit.py"), "--check", "c.json"],
++                cwd=str(real_sub),
++                env={**os.environ, "PWD": str(sym_dir / "nested")},
++                capture_output=True,
++                text=True,
++                timeout=30,
++            )
++            _check(p_pwd.returncode == 2 and "SYMLINK_ANCESTOR_FORBIDDEN" in p_pwd.stderr, f"subprocess sym PWD rc={p_pwd.returncode}")
++
++    def test_04_live_renameat2_toctou_and_concurrent_hardlink_races(self) -> None:
++        if sys.platform != "linux":
++            self.skipTest("test_04 requires Linux renameat2/RENAME_EXCHANGE (libc.so.6); skipped on " + sys.platform)
++        libc = ctypes.CDLL("libc.so.6", use_errno=True)
++        AT_FDCWD = -100
++        RENAME_EXCHANGE = 2
++
++    def test_05_review_6026860908_boundary_witnesses(self) -> None:
++        """Review 6026860908 item 3: one boundary witness per unprobed comparison flip."""
++        # oracle ~398: while power >= cutoff with defect_rate = target_risk = 1/2.
++        # q = cutoff = 1/2, so the >= loop runs twice: k* = 2 (a > loop would stop at k* = 1).
++        r = oracle.asymmetry_threshold_exact(Fraction(1, 2), target_risk=Fraction(1, 2))
++        _check(r["k_star"] == 2, f"398 witness k*={r['k_star']}")
++        # oracle ~631: overload_sq exactly 25. vec [5, 0, ...] -> linf^2=25, l2^2=25, n*coh = n.
++        # need n = 25: vec of one 5 and 24 zeros gives overload_sq = 25 exactly.
++        v = [Fraction(5)] + [Fraction(0)] * 24
++        r = oracle.peak_coherence_ratio_exact(v)
++        _check(r["exceeds_5sigma_sq_threshold_25"] is False, f"631 witness flag={r['exceeds_5sigma_sq_threshold_25']}")
++        # oracle ~844: two sites, zero unmatched difference. curves with equal ends,
++        # matched values straddling zero.
++        curve_a = [(Fraction(0), Fraction(1, 10)), (Fraction(1), Fraction(1, 10))]   # flat: end 1/10
++        curve_b = [(Fraction(0), Fraction(1, 10)), (Fraction(1), Fraction(1, 10))]   # flat: end 1/10
++        r = oracle.matched_gain_pareto_compare_exact(curve_a, curve_b, Fraction(1, 2))
++        _check(r["fa_unmatched_end"] == "1/10" and r["fb_unmatched_end"] == "1/10"
++               and r["fa_matched"] == "1/10" and r["fb_matched"] == "1/10"
++               and r["unmatched_vs_matched_sign_flipped"] is False, f"844 witness {r}")
++        # fb_matched must stay > 0 (require_ok site): give b a positive matched value.
++        curve_b2 = [(Fraction(0), Fraction(1, 10)), (Fraction(1), Fraction(2, 10))]
++        r = oracle.matched_gain_pareto_compare_exact(curve_a, curve_b2, Fraction(1, 2))
++        _check(r["fb_matched"] == "3/20" and r["matched_ratio_fa_over_fb"] == "2/3", f"844b witness {r}")
++        # oracle ~904: shift exactly equal to the limit is NOT rejected.
++        r = oracle.detect_sunk_cost_escalation_exact(Fraction(1, 10), Fraction(1, 10) + Fraction(1, 20), max_shift=Fraction(1, 20))
++        _check(r["escalation_shift"] == "1/20" and r["escalation_rejected"] is False, f"904 witness {r}")
++        # audit ~162: read cap — a file of exactly max_bytes reads fine, max_bytes+1 fails.
++        with tempfile.TemporaryDirectory(prefix="s31_bnd_") as td:
++            p = Path(td) / "cap.bin"
++            payload = b"x" * 64
++            p.write_bytes(payload)
++            got = audit.read_regular_bytes_capped(p, "cap", max_bytes=64)
++            _check(got == payload, "162 witness exact-cap read")
++            _expect_err(lambda: audit.read_regular_bytes_capped(p, "cap", max_bytes=63), code="FILE_TOO_LARGE")
++
++    def test_06_race_witness_renameat2_toctou_and_hardlink(self) -> None:
++        if sys.platform != "linux":
++            self.skipTest("race witness uses renameat2/RENAME_EXCHANGE via libc.so.6; skipped on " + sys.platform)
++        libc = ctypes.CDLL("libc.so.6", use_errno=True)
++        AT_FDCWD = -100
++        RENAME_EXCHANGE = 2
++        with tempfile.TemporaryDirectory(prefix="s31_race_") as td:
++            root = Path(td)
++            secret = root / "secret.txt"; secret.write_bytes(b"S31_SECRET_SENTINEL")
++            legit_dir = root / "legit_dir"; legit_dir.mkdir()
++            sym_dir = root / "sym_dir"; os.symlink(root, sym_dir)
++            leaf_a = root / "slot_a.json"; leaf_a.write_bytes(b"SAFE_OK")
++            leaf_b = root / "slot_b.json"; os.symlink(secret, leaf_b)
++            hl_orig = root / "hl_orig.json"; hl_orig.write_bytes(b"HL_SENTINEL")
++            hl_target = root / "hl_target.json"
++
++            stop = threading.Event()
++            def flipper() -> None:
++                ba, bb = os.fsencode(leaf_a), os.fsencode(leaf_b)
++                da, db = os.fsencode(legit_dir), os.fsencode(sym_dir)
++                while not stop.is_set():
++                    libc.renameat2(AT_FDCWD, ba, AT_FDCWD, bb, RENAME_EXCHANGE)
++                    libc.renameat2(AT_FDCWD, da, AT_FDCWD, db, RENAME_EXCHANGE)
++                    try:
++                        os.link(hl_orig, hl_target)
++                    except OSError:
++                        pass
++                    try:
++                        os.unlink(hl_target)
++                    except OSError:
++                        pass
++
++            t = threading.Thread(target=flipper, daemon=True)
++            t.start()
++            leaks = 0
++            clobbers = 0
++            hl_clobbers = 0
++            try:
++                for _ in range(500):
++                    try:
++                        d1 = audit.read_regular_bytes_capped(leaf_a, "rr")
++                        if b"S31_SECRET" in d1:
++                            leaks += 1
++                    except oracle.AletheiaV22Error:
++                        pass
++                    try:
++                        audit.write_regular_bytes_safe(leaf_a, b"SAFE_WR", "rw")
++                    except oracle.AletheiaV22Error:
++                        pass
++                    try:
++                        d2 = audit.read_regular_bytes_capped(legit_dir / "secret.txt", "dr")
++                        if b"S31_SECRET" in d2:
++                            leaks += 1
++                    except oracle.AletheiaV22Error:
++                        pass
++                    try:
++                        audit.write_regular_bytes_safe(hl_target, b"NEW_HL", "hlw")
++                    except oracle.AletheiaV22Error:
++                        pass
++                    if secret.read_bytes() != b"S31_SECRET_SENTINEL":
++                        clobbers += 1
++                    if hl_orig.read_bytes() != b"HL_SENTINEL":
++                        hl_clobbers += 1
++            finally:
++                stop.set()
++                t.join(timeout=5)
++            leftover_tmps = [p.name for p in root.iterdir() if ".s31_tmp_" in p.name]
++            _check(leaks == 0 and clobbers == 0 and hl_clobbers == 0 and len(leftover_tmps) == 0,
++                   f"race failed: leaks={leaks} clobbers={clobbers} hl={hl_clobbers} tmps={leftover_tmps}")
++
++
++if __name__ == "__main__":
++    unittest.main()

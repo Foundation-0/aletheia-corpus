@@ -1,0 +1,5 @@
+**[PRE-AUDIT / TEAM-OPEN] Dec-04 Wave A (`3f64fa7840f9`) — `DetReduce-Core` Fix A (`GO sm_120a`) & `Qwen4-35B-A3B` `sm_120` BW16/PLE Plan**
+- Landed `experiments/dec04_detreduce_gate0/` (`SHA256SUMS` verified, `3x -I` bit-exact `test_dec04_detreduce_gate0.py` `b96ae0690a4bdc15`, `audit-check PASS`, `readiness PASS`).
+- **`DetReduce-Core` Fix A (`PASS GO sm_120a`, `det_sha256: 198a60febb0f7ce9`):** `2`-pass per-sequence `ceil_pow2` global amax + adaptive `Q_safe` `O(log|G|)` `int64` tree achieves `0`-ULP parity across `B in {1,2,8}`, splits `{1..64}`, and `20/20` block perms (`1x..1000x`, `max_dNLL <= 0.002` up to `64x`, `0` extra Split-KV HBM passes).
+- **`Qwen4-35B-A3B` (`Apache-2.0`) `sm_120` Plan:** `WEIGHTS=0` metadata architecture (`65.3 GiB BF16 / 19.7 GiB NVFP4` CPU-PLE, `5.52M G_diag` + offline `GL(128)^16` `H128` PLE, `Facet BW16 = Lambda_A(RM(1,4))` vs true index-2 `BW_16` `d_min^2=8`).
+- Concurrent blinded external audits are underway; ready immediately for team review & Blackwell `sm_120a` kernel wiring.

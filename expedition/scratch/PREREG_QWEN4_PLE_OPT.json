@@ -1,0 +1,77 @@
+{
+  "experiment_id": "EXP-SILIQWEN4-PLE-OPT",
+  "created_utc": "2026-12-05T00:48:00Z",
+  "owner": "qwen4-ple-opt",
+  "board_ref": "#6383",
+  "governance": {
+    "cpu_only": true,
+    "cuda_visible_devices": "",
+    "weights_downloaded": 0,
+    "h4_zero_claude": true,
+    "pythondontwritebytecode": 1,
+    "bare_asserts_allowed": 0,
+    "parity_modes": ["-I -B", "-I -O -B", "-I -B -W error"],
+    "zero_peeking_rule": "All hyperparameter, whitening damping/condition clamp, SVD rank, and adaptive spectral gate thresholds are selected strictly on primary seeds 0..4 ONLY, frozen verbatim, and evaluated ONCE on held_out_blind 10..14 and fresh_blind 20..24."
+  },
+  "seeds": {
+    "primary": [0, 1, 2, 3, 4],
+    "held_out_blind": [10, 11, 12, 13, 14],
+    "fresh_blind": [20, 21, 22, 23, 24]
+  },
+  "exact_oracle_inputs": {
+    "qwen4_config": "scratch/qwen4_meta/config.json",
+    "qwen4_tensor_shapes": "scratch/qwen4_meta/tensor_shapes_exact.json",
+    "qwen4_fp8_config": "scratch/qwen4_meta/qwen4_fp8_config.json",
+    "qwen4_8gb_budget": "scratch/qwen4_8gb_budget_verified.json",
+    "arithmetic": "exact int and fractions.Fraction only",
+    "cs04_real_architecture_disclosure": "Qwen/Qwen4-35B-A3B PLE resides at layer_idx=1 (ple_layer_ids=[2], 1 layer, 16 prime-hashed n-gram heads x 128 dim across 128 shards of [1250028, 128] BF16 = 20,480,458,752 params = 40,960,917,504 B = 38.1478 GiB), NOT a 40-layer [40, V, d] unigram table. Exact anatomy reports real Qwen4 [16, ~10M, 128] Head-Major vs N-Gram-Major [K, 8, 128] + embed_tokens [248320, 2048] AND contrasts against multi-layer [40, V, d] Token-Major [V, 40, d]."
+  },
+  "benchmark_architecture": {
+    "scope_disclosure": "controlled_cpu_ple_layer_benchmark (exact Qwen4ExpTextPLELayer equations with quantized key_proj/value_proj; sampled CPU control, not 35B pretrained weights, CS-04 compliant)",
+    "num_heads": 4,
+    "head_dim": 64,
+    "ple_embed_dim": 256,
+    "hc_count": 4,
+    "hidden_size": 64,
+    "hc_hidden_size": 256,
+    "vocab_per_head": 1024,
+    "conv_kernel_size": 4,
+    "conv_dilation": 3,
+    "zipf_alpha": 1.15,
+    "cal_tokens": 4096,
+    "eval_tokens": 2048,
+    "frequency_split_rule": "Tier assignment and empirical covariance use strictly disjoint calibration token draws (cal_tokens); evaluation metrics (wMSE, logit_MSE, KL, delta_NLL, cache hit rate) are measured strictly on independent held-out eval_tokens.",
+    "proj_quant_bpw": "4.125 bpw E8+H64 applied to key_proj and value_proj after folding M_h^-1 (honest conditioning penalty; zero FP64 projection cheat)"
+  },
+  "regimes": {
+    "Regime_A_LowRank_Correlated": {
+      "description": "Smooth low-effective-rank PLE (within-head true rank 16/64 carrying ~96% energy + cross-head aligned semantic correlation) with anisotropic channel outliers and anisotropic downstream sensitivity.",
+      "true_rank_per_head": 16,
+      "noise_energy_fraction": 0.04
+    },
+    "Regime_B_HighRank_Adversarial": {
+      "description": "High-rank uncorrelated adversarial PLE (full-rank 64/64 flat spectral tail, zero cross-head alignment) retaining Zipf access skew and anisotropic channel outliers / downstream sensitivity.",
+      "true_rank_per_head": 64,
+      "spectral_decay_exp": 0.12
+    }
+  },
+  "operators": {
+    "P0_naive_int8": "Uniform INT8 (8.125 bpw, per-64 scale), no gauge whitening, no Zipf tiering.",
+    "P0_naive_z1_4bit": "Uniform Z1 INT4 [-8, 7] (4.125 bpw, per-64 scale), no gauge whitening, no Zipf tiering.",
+    "P0_naive_z1_2bit": "Uniform symmetric Z1 2-bit {-1.5,-0.5,0.5,1.5} (2.125 bpw, per-64 scale), no gauge whitening, no Zipf tiering.",
+    "P1_gl_whitened_e8_4bit": "Exact GL(d)^H offline sensitivity-whitening + H64 (max |delta_f0| < 1e-13 pre-quant) + bit-exact E8 4.125 bpw.",
+    "P1_gl_whitened_d4_2bit": "Exact GL(d)^H offline sensitivity-whitening + H64 (max |delta_f0| < 1e-13 pre-quant) + bit-exact D4/4D4 2.125 bpw.",
+    "P2_lowrank_svd_d4_e8": "Fixed within-head SVD truncation (rank r selected on primary Regime A) folded into key_proj/value_proj + E8 4.125 bpw factors + D4/4D4* residual on hot rows (tested honestly in BOTH Regime A and Regime B!).",
+    "P3_zipf_tiered_lattice": "Calibration-ranked Zipf 3-tier allocation (hot 6.25% E8 4.125 bpw on GPU / warm 18.75% D4/4D4 2.125 bpw / cold 75% D4/4D4* 1.5625 bpw = 1.828125 bpw effective, + H64, no GL whitening, no SVD truncation).",
+    "P4_b2pro_ple_opt_hybrid": "Combined GL(d)^H offline whitening + Zipf 3-tier E8/D4/D4* + automatic SVD spectral-concentration gate (eta_half >= tau_svd selected strictly on primary 0..4 -> low-rank in Regime A, automatic full-rank fallback in Regime B!)."
+  },
+  "kill_gates": {
+    "KG_PLE_ANATOMY": "Exact int/Fraction oracle reconciles 100% of real Qwen4 PLE tensors (128 shards x [1250028, 128] = 20,480,458,752 params = 40,960,917,504 B, 16 prime head sizes summing to 160,003,086 padded to 160,003,584, 262,144 GL(128)^16 DOFs) and exact B2 Pro baseline (13,491,170,304 B = 12.5646 GiB Host RAM) with 0 mismatch.",
+    "KG_LATTICE_BITEXACT": "Bit-exact integer encode/decode round-trip error == 0.0 on D4/4D4* (6-bit, 1.5 bpw), D4/4D4 (8-bit, 2.0 bpw), and E8/16E8 (32-bit, 4.0 bpw) across all seeds and R5 controls, plus exact D3=0 cubic moment cancellation on D4 & E8 minimal shells vs nonzero Z1 INT4 (-512).",
+    "KG_P1_GAUGE_INVARIANCE_AND_GAIN": "Pre-quant FP64 GL(d)^H exact functional invariance max |delta_f0| < 1e-13 on 15/15 seeds in BOTH regimes; P1_gl_whitened_d4_2bit beats P0_naive_z1_2bit AND P1_gl_whitened_e8_4bit beats P0_naive_z1_4bit on frequency-weighted PLE output MSE and logit KL on >= 4/5 seeds in BOTH blind splits (10..14 and 20..24) across BOTH Regime A and Regime B.",
+    "KG_P2_HONEST_REGIME_SPLIT": "In Regime A, P2 beats P0_naive_z1_2bit at <= 2.0 bpw on >= 4/5 seeds in both blind splits; in Regime B (high-rank adversarial), P2 honestly degrades relative to full-rank P1_gl_whitened_d4_2bit (confirming necessity of live Brev SVD gating).",
+    "KG_P3_ZIPF_TIER_WIN": "At strictly lower average bpw (1.828125 bpw < 2.125 bpw), P3 beats P0_naive_z1_2bit on frequency-weighted PLE MSE and logit KL on >= 4/5 seeds in both blind splits across BOTH Regime A and Regime B, while eliminating >= 55% of eval lookups from PCIe via the 6.25% on-GPU hot tier.",
+    "KG_P4_ADAPTIVE_HYBRID_APEX": "Automatic SVD spectral gate achieves 100% (10/10 blind seeds per regime) accurate Regime-A vs Regime-B routing with zero peeking; P4 beats P0_naive_z1_2bit on 5/5 seeds in BOTH blind splits in BOTH regimes, matches/beats P2 in Regime A at <= 1.5 bpw, and strictly beats P2 AND P3 in Regime B (zero Regime-B collapse!).",
+    "KG_B2_PRO_PLE_OPT_KPI": "Exact integer byte accounting confirms B2 Pro + PLE-Opt cuts Host RAM from 12.5646 GiB to <= 7.0 GiB (Regime B conservative full-rank) and <= 5.0 GiB (Regime A rank-64), keeps total VRAM @ 64K <= 7.80 GiB (>= 200 MiB free) INCLUDING the N-Gram-Major + unigram on-GPU hot cache, and cuts total model disk by >= 28%."
+  }
+}

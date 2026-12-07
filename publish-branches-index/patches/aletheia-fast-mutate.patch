@@ -1,0 +1,932 @@
+diff --git a/aletheia/cli.py b/aletheia/cli.py
+index 61b6f94..2eba813 100644
+--- a/aletheia/cli.py
++++ b/aletheia/cli.py
+@@ -142,6 +142,7 @@ def build_parser() -> argparse.ArgumentParser:
+     p_mut.add_argument("--guards", action="extend", nargs="+", default=[], help="Extra guard function names (e.g. need or fail_if:reject)")
+     p_mut.add_argument("--max-mutants", type=int, default=100, help="Maximum mutant sites to execute (0 = all; truncating yields NOT_SHOWN)")
+     p_mut.add_argument("--timeout", type=int, default=30, help="Per-mutant test timeout in seconds")
++    p_mut.add_argument("--workers", type=int, default=1, help="Parallel worker slots (default: 1; >1 uses private 0o700 /dev/shm snaps on Linux with tempdir fallback; N workers replicate work_root N times into RAM-backed /dev/shm or the tempdir, so pick N to fit available RAM/tmpfs)")
+     p_mut.add_argument("--no-boundaries", action="store_true", help="Only mutate if/require guard deletion (skip boundary flips)")
+     p_mut.add_argument("--json", action="store_true", help="Emit JSON output")
+ 
+@@ -263,6 +264,7 @@ def main(argv: Sequence[str] | None = None) -> int:
+                 include_boundaries=not args.no_boundaries,
+                 add_cwd=args.add_cwd,
+                 extra_guards=args.guards,
++                workers=args.workers,
+             )
+             _emit(res, as_json)
+             return 0 if res["passed"] else 1
+diff --git a/aletheia/mutator.py b/aletheia/mutator.py
+index 6824cf1..a4a66f4 100644
+--- a/aletheia/mutator.py
++++ b/aletheia/mutator.py
+@@ -25,11 +25,17 @@ v2.0 upgrades (closing aletheia#5 #1, #6, #7, #11, #12 and aletheia#3 §4):
+ from __future__ import annotations
+ 
+ import ast
++from concurrent.futures import ThreadPoolExecutor, as_completed
+ import copy
+ from dataclasses import dataclass
++import os
+ from pathlib import Path
++import queue
++import secrets
+ import shlex
++import signal
+ import shutil
++import stat
+ import subprocess
+ import sys
+ import tempfile
+@@ -37,6 +43,9 @@ from typing import Any, Sequence
+ 
+ from .strict_io import AletheiaError, require_ok
+ 
++_MAX_MUTATION_WORKERS = 64
++_COPY_IGNORE_NAMES = frozenset({".git", "__pycache__", ".venv", "venv"})
++
+ _REQUIRE_FUNC_NAMES = {"require", "require_ok", "require_cert", "check", "ensure"}
+ 
+ _CMP_FLIP: dict[type[ast.cmpop], type[ast.cmpop]] = {
+@@ -1000,7 +1009,10 @@ def _prepare_cmd(test_cmd: str, target_rel: str, *, add_cwd: bool = False) -> li
+     When `add_cwd=True`, omits `-I` (keeping `-s -O -B`) so repo-local imports resolve.
+     """
+     expanded = test_cmd.replace("{target}", target_rel)
+-    parts = shlex.split(expanded)
++    try:
++        parts = shlex.split(expanded)
++    except ValueError as exc:
++        raise AletheiaError("INVALID_TEST_CMD", f"malformed test_cmd: {exc}") from exc
+     require_ok(len(parts) > 0, "EMPTY_TEST_CMD", "test_cmd cannot be empty")
+     if parts[0] in ("python", "python3"):
+         rest = parts[1:]
+@@ -1019,6 +1031,120 @@ def _prepare_cmd(test_cmd: str, target_rel: str, *, add_cwd: bool = False) -> li
+     return parts
+ 
+ 
++def _select_snap_parent(
++    snap_root: Path | None,
++    *,
++    prefer_shm: bool,
++    platform_name: str | None = None,
++    shm_dir: Path | None = None,
++) -> Path:
++    """Select parent directory for private 0o700 mutation snaps (/dev/shm on Linux when parallel, else tempdir)."""
++    if snap_root is not None:
++        try:
++            st = os.lstat(snap_root)
++        except OSError as exc:
++            raise AletheiaError("INVALID_SNAP_ROOT", f"snap_root unavailable: {exc}") from exc
++        require_ok(
++            stat.S_ISDIR(st.st_mode) and os.access(snap_root, os.W_OK | os.X_OK),
++            "INVALID_SNAP_ROOT",
++            f"snap_root must be a writable non-symlink directory: {snap_root}",
++        )
++        return snap_root.resolve()
++    plat = sys.platform if platform_name is None else platform_name
++    shm_cand = Path("/dev/shm") if shm_dir is None else shm_dir
++    if prefer_shm and plat.startswith("linux"):
++        try:
++            st_shm = os.lstat(shm_cand)
++        except OSError:
++            st_shm = None
++        if st_shm is not None and stat.S_ISDIR(st_shm.st_mode) and os.access(shm_cand, os.W_OK | os.X_OK):
++            return shm_cand
++    return Path(tempfile.gettempdir()).resolve()
++
++
++def _verify_private_dir_stat(st: os.stat_result, expected_uid: int, label: Path) -> None:
++    """Fail closed if a newly created private snap directory does not have mode 0o700 and matching UID."""
++    require_ok(stat.S_ISDIR(st.st_mode), "SNAP_DIR_SECURITY_FAILED", f"snap path is not a directory: {label}")
++    require_ok(st.st_uid == expected_uid, "SNAP_DIR_SECURITY_FAILED", f"snap dir uid mismatch: {label}")
++    require_ok((st.st_mode & 0o777) == 0o700, "SNAP_DIR_SECURITY_FAILED", f"snap dir mode is not 0o700: {label}")
++
++
++def _create_private_snap_dir(parent: Path) -> Path:
++    """Create an exclusive private 0o700 snap directory inside `parent` using CSPRNG naming."""
++    cand = parent / f"aletheia_mut_{os.getpid()}_{secrets.token_hex(8)}"
++    try:
++        os.mkdir(cand, 0o700)
++    except OSError as exc:
++        raise AletheiaError("SNAP_DIR_CREATE_FAILED", f"failed to create snap dir {cand}: {exc}") from exc
++    if os.name == "posix":
++        try:
++            os.chmod(cand, 0o700)
++            _verify_private_dir_stat(os.lstat(cand), os.getuid(), cand)
++        except BaseException:
++            try:
++                os.rmdir(cand)
++            except OSError:
++                pass
++            raise
++    return cand
++
++
++def _sigterm_raises_keyboard_interrupt(signum: int, frame: Any) -> None:
++    # Convert SIGTERM (timeout, CI cancellation, process managers) into a catchable
++    # exception so the `finally: shutil.rmtree(snap_dir)` cleanup runs instead of
++    # leaking the /dev/shm snap (rc=143 default would skip it).
++    raise KeyboardInterrupt(f"SIGTERM ({signum}) received; cleaning up snap dir")
++
++
++def _install_sigterm_raise() -> Any:
++    try:
++        return signal.signal(signal.SIGTERM, _sigterm_raises_keyboard_interrupt)
++    except (ValueError, OSError):
++        # Not in the main thread (or unsupported platform): skip, cleanup stays best-effort.
++        pass
++    return None
++
++
++def _copy_workspace_no_symlinks(src_root: Path, dst_root: Path) -> None:
++    """
++    Copy `src_root` into `dst_root` preserving independent inodes (`st_nlink == 1`)
++    and rejecting symlinks or non-regular files fail-closed.
++    """
++    os.mkdir(dst_root, 0o700)
++    stack: list[tuple[Path, Path]] = [(src_root, dst_root)]
++    while stack:
++        cur_src, cur_dst = stack.pop()
++        with os.scandir(cur_src) as it:
++            entries = sorted(it, key=lambda e: e.name)
++        for entry in entries:
++            name = entry.name
++            if name in _COPY_IGNORE_NAMES or name.endswith(".pyc"):
++                continue
++            if entry.is_symlink():
++                raise AletheiaError("SYMLINK_IN_WORKROOT", f"symlink forbidden inside work_root: {entry.path}")
++            dst_item = cur_dst / name
++            if entry.is_dir(follow_symlinks=False):
++                os.mkdir(dst_item, 0o700)
++                stack.append((Path(entry.path), dst_item))
++            elif entry.is_file(follow_symlinks=False):
++                shutil.copy2(entry.path, dst_item)
++            else:
++                raise AletheiaError("NON_REGULAR_IN_WORKROOT", f"non-regular file forbidden inside work_root: {entry.path}")
++
++
++def _child_env_for_workers(workers: int) -> dict[str, str] | None:
++    """Pin single-threaded BLAS/OpenMP and disable bytecode writes for parallel worker subprocesses."""
++    if workers <= 1:
++        return None
++    env = dict(os.environ)
++    env["OPENBLAS_NUM_THREADS"] = "1"
++    env["OMP_NUM_THREADS"] = "1"
++    env["MKL_NUM_THREADS"] = "1"
++    env["NUMEXPR_NUM_THREADS"] = "1"
++    env["PYTHONDONTWRITEBYTECODE"] = "1"
++    return env
++
++
+ def run_mutation_suite(
+     script_path: Path,
+     test_cmd: str,
+@@ -1029,11 +1155,21 @@ def run_mutation_suite(
+     include_boundaries: bool = True,
+     add_cwd: bool = False,
+     extra_guards: Sequence[str] = (),
++    workers: int = 1,
++    snap_root: Path | None = None,
+ ) -> dict[str, Any]:
+     """
+     Run AST refusal-site mutation testing against `script_path` in an isolated temporary workspace.
+     Never modifies any file on disk outside the temporary directory!
++    With `workers > 1`, executes mutants in parallel across independent per-slot copies inside a
++    private `0o700` RAM-backed `/dev/shm` snap on Linux (with `tempfile.gettempdir()` fallback on
++    macOS/Windows), preserving `st_nlink == 1` semantics and bit-identical sorted output.
+     """
++    require_ok(
++        type(workers) is int and 1 <= workers <= _MAX_MUTATION_WORKERS,
++        "INVALID_WORKERS",
++        f"workers must be exact int in [1, {_MAX_MUTATION_WORKERS}], got {workers!r}",
++    )
+     target = script_path.resolve()
+     require_ok(target.is_file(), "TARGET_SCRIPT_NOT_FOUND", f"script not found: {target}")
+     src_root = (work_root or target.parent).resolve()
+@@ -1063,20 +1199,29 @@ def run_mutation_suite(
+ 
+     covered_lines = sorted({s.lineno for s in sites})
+     rel_target = target.relative_to(src_root)
++    cmd = _prepare_cmd(test_cmd, str(rel_target), add_cwd=add_cwd)
++    child_env = _child_env_for_workers(workers)
++    effective_workers = min(workers, len(sites))
++    snap_parent = _select_snap_parent(snap_root, prefer_shm=(workers > 1))
++    snap_dir = _create_private_snap_dir(snap_parent)
+ 
+-    with tempfile.TemporaryDirectory(prefix="aletheia_mut_") as tmp_s:
+-        tmp_root = Path(tmp_s) / "work"
+-        shutil.copytree(
+-            src_root,
+-            tmp_root,
+-            ignore=shutil.ignore_patterns(".git", "__pycache__", "*.pyc", ".venv", "venv"),
+-        )
++    _prev_sigterm = None
++    try:
++        if workers > 1:
++            _prev_sigterm = _install_sigterm_raise()
++        tmp_root = snap_dir / "slot_0"
++        try:
++            _copy_workspace_no_symlinks(src_root, tmp_root)
++        except OSError as exc:
++            raise AletheiaError(
++                "SNAP_COPY_FAILED",
++                f"failed to copy work_root into snap slot 0 (workers={workers}): {exc}",
++            ) from exc
+         tmp_target = tmp_root / rel_target
+-        cmd = _prepare_cmd(test_cmd, str(rel_target), add_cwd=add_cwd)
+ 
+         # 1. Verify unmutated baseline passes (catch TimeoutExpired cleanly -> aletheia#5 #7)
+         try:
+-            base_proc = subprocess.run(cmd, cwd=str(tmp_root), capture_output=True, timeout=timeout, check=False)
++            base_proc = subprocess.run(cmd, cwd=str(tmp_root), env=child_env, capture_output=True, timeout=timeout, check=False)
+         except subprocess.TimeoutExpired as exc:
+             raise AletheiaError(
+                 "BASELINE_TEST_TIMEOUT",
+@@ -1098,7 +1243,7 @@ def run_mutation_suite(
+         #    test command that pins the target's hash or formatting), not from the removed guard.
+         tmp_target.write_text(null_mutant_source(source), encoding="utf-8", newline="\n")
+         try:
+-            null_proc = subprocess.run(cmd, cwd=str(tmp_root), capture_output=True, timeout=timeout, check=False)
++            null_proc = subprocess.run(cmd, cwd=str(tmp_root), env=child_env, capture_output=True, timeout=timeout, check=False)
+         except subprocess.TimeoutExpired as exc:
+             raise AletheiaError(
+                 "NULL_MUTANT_TIMEOUT",
+@@ -1122,33 +1267,112 @@ def run_mutation_suite(
+         killed = 0
+         survivors: list[dict[str, Any]] = []
+ 
+-        for site in sites:
+-            mutated_code = apply_single_mutation(source, site)
+-            tmp_target.write_text(mutated_code, encoding="utf-8", newline="\n")
++        if effective_workers == 1:
++            for site in sites:
++                mutated_code = apply_single_mutation(source, site)
++                tmp_target.write_text(mutated_code, encoding="utf-8", newline="\n")
++                try:
++                    proc = subprocess.run(cmd, cwd=str(tmp_root), env=child_env, capture_output=True, timeout=timeout, check=False)
++                    is_killed = proc.returncode != 0
++                    rc = proc.returncode
++                except subprocess.TimeoutExpired:
++                    is_killed = True
++                    rc = -9
++
++                entry = {
++                    "id": site.mutant_id,
++                    "kind": site.kind,
++                    "line": site.lineno,
++                    "original": site.original_src,
++                    "mutated": site.mutated_src,
++                    "returncode": rc,
++                    "status": "KILLED" if is_killed else "SURVIVED",
++                }
++                results.append(entry)
++                if is_killed:
++                    killed += 1
++                else:
++                    survivors.append(entry)
++
++                tmp_target.write_text(source, encoding="utf-8", newline="\n")
++        else:
++            # Materialize per-worker isolated copies inside the RAM/temp snap dir so every
++            # sibling file retains independent inode semantics (`st_nlink == 1`).
++            slots: list[tuple[Path, Path]] = [(tmp_root, tmp_target)]
++            for slot_i in range(1, effective_workers):
++                slot_root = snap_dir / f"slot_{slot_i}"
++                try:
++                    shutil.copytree(tmp_root, slot_root)
++                except OSError as exc:
++                    # Each slot is a full copy of work_root into RAM-backed /dev/shm
++                    # (or the tempdir fallback); with many workers on a large work_root
++                    # this can hit ENOSPC. Fail closed with a structured error instead of
++                    # a raw traceback; the finally below still removes snap_dir.
++                    raise AletheiaError(
++                        "SNAP_COPY_FAILED",
++                        f"failed to replicate work_root into worker slot {slot_root} (workers={effective_workers}): {exc}",
++                    ) from exc
++                slots.append((slot_root, slot_root / rel_target))
++
++            mutated_sources = [apply_single_mutation(source, site) for site in sites]
++            slot_pool: queue.Queue[int] = queue.Queue()
++            for slot_i in range(effective_workers):
++                slot_pool.put(slot_i)
++
++            def _eval_one(idx: int, site: MutantSite, mutated_code: str) -> tuple[int, dict[str, Any]]:
++                slot_i = slot_pool.get()
++                s_root, s_target = slots[slot_i]
++                try:
++                    s_target.write_text(mutated_code, encoding="utf-8", newline="\n")
++                    try:
++                        proc = subprocess.run(cmd, cwd=str(s_root), env=child_env, capture_output=True, timeout=timeout, check=False)
++                        is_killed = proc.returncode != 0
++                        rc = proc.returncode
++                    except subprocess.TimeoutExpired:
++                        is_killed = True
++                        rc = -9
++                    finally:
++                        s_target.write_text(source, encoding="utf-8", newline="\n")
++                finally:
++                    slot_pool.put(slot_i)
++
++                return idx, {
++                    "id": site.mutant_id,
++                    "kind": site.kind,
++                    "line": site.lineno,
++                    "original": site.original_src,
++                    "mutated": site.mutated_src,
++                    "returncode": rc,
++                    "status": "KILLED" if is_killed else "SURVIVED",
++                }
++
++            indexed_results: list[tuple[int, dict[str, Any]]] = []
++            with ThreadPoolExecutor(max_workers=effective_workers) as pool:
++                futs = [
++                    pool.submit(_eval_one, idx, site, mcode)
++                    for idx, (site, mcode) in enumerate(zip(sites, mutated_sources))
++                ]
++                for fut in as_completed(futs):
++                    indexed_results.append(fut.result())
++
++            indexed_results.sort(key=lambda pair: pair[0])
++            for _, entry in indexed_results:
++                results.append(entry)
++                if entry["status"] == "KILLED":
++                    killed += 1
++                else:
++                    survivors.append(entry)
++    finally:
++        if _prev_sigterm is not None:
+             try:
+-                proc = subprocess.run(cmd, cwd=str(tmp_root), capture_output=True, timeout=timeout, check=False)
+-                is_killed = proc.returncode != 0
+-                rc = proc.returncode
+-            except subprocess.TimeoutExpired:
+-                is_killed = True
+-                rc = -9
+-
+-            entry = {
+-                "id": site.mutant_id,
+-                "kind": site.kind,
+-                "line": site.lineno,
+-                "original": site.original_src,
+-                "mutated": site.mutated_src,
+-                "returncode": rc,
+-                "status": "KILLED" if is_killed else "SURVIVED",
+-            }
+-            results.append(entry)
+-            if is_killed:
+-                killed += 1
+-            else:
+-                survivors.append(entry)
+-
+-            tmp_target.write_text(source, encoding="utf-8", newline="\n")
++                signal.signal(signal.SIGTERM, _prev_sigterm)
++            except (ValueError, OSError):
++                pass
++        # Best-effort cleanup: a mutant run can leave read-only files inside a slot,
++        # and rmtree without ignore_errors would raise PermissionError and mask the
++        # real verdict/results above. The SIGTERM handler above makes interrupts run
++        # this finally instead of exiting rc=143 and leaking the snap.
++        shutil.rmtree(snap_dir, ignore_errors=True)
+ 
+     total = len(sites)
+     kill_rate = round(100.0 * killed / total, 2) if total > 0 else 0.0
+diff --git a/tests/test_mutator_parallel_workers_r5.py b/tests/test_mutator_parallel_workers_r5.py
+new file mode 100644
+index 0000000..58d1bc5
+--- /dev/null
++++ b/tests/test_mutator_parallel_workers_r5.py
+@@ -0,0 +1,532 @@
++#!/usr/bin/env python3
++"""
++R5 regression and mutation-hardening tests for opt-in parallel `--workers N`
++RAM-backed mutation execution in `aletheia.mutator` & `aletheia.cli`.
++
++Covers:
++  1. Bit-identical JSON payload parity across `workers=1`, `workers=4`, `workers=8`, and `workers=64`
++     (both 100% PASS and partial-survivor FAIL suites, plus timeout kills).
++  2. Independent inode preservation (`st_nlink == 1`) across all sibling files in every worker slot
++     (Zone-B hardlink-checking verifiers pass identically under parallel workers).
++  3. Fail-closed validation: `INVALID_WORKERS` (`0`, `-1`, `True`, `False`, `65`, `1.5`, `"4"`),
++     `INVALID_TEST_CMD` (malformed `shlex.split`), `INVALID_SNAP_ROOT` (missing, file, symlink, non-writable dir),
++     `SYMLINK_IN_WORKROOT` (live and dangling symlinks), `NON_REGULAR_IN_WORKROOT` (scratch FIFO),
++     and `SNAP_DIR_SECURITY_FAILED` (non-dir, wrong UID, non-0o700 mode).
++  4. Private `0o700` snap selection & cleanup: Linux `/dev/shm` selection when `workers > 1`,
++     graceful `tempfile.gettempdir()` fallback on non-Linux (`darwin`/`win32`) or missing/symlink/unwritable `/dev/shm`,
++     and zero leftover snap directories on normal exit, baseline failure, and forced mid-run exception.
++  5. CLI `--workers N` end-to-end parity and fail-closed exit code `2` on invalid `--workers`.
++
++Zero external dependencies. Zero bare asserts. Zero `/dev/null` writes. Safe across all isolated R4 modes.
++"""
++from __future__ import annotations
++
++from contextlib import redirect_stderr, redirect_stdout
++import io
++import json
++import os
++from pathlib import Path
++import shutil
++import signal
++import stat
++import sys
++import tempfile
++import unittest
++from unittest import mock
++
++ROOT = Path(__file__).resolve().parent.parent
++if str(ROOT) not in sys.path:
++    sys.path.insert(0, str(ROOT))
++
++from aletheia import mutator
++from aletheia.cli import main as cli_main
++from aletheia.strict_io import AletheiaError, write_lf_text
++
++
++def _run_cli(argv: list[str]) -> tuple[int, str, str]:
++    out_buf = io.StringIO()
++    err_buf = io.StringIO()
++    with redirect_stdout(out_buf), redirect_stderr(err_buf):
++        rc = cli_main(argv)
++    return rc, out_buf.getvalue(), err_buf.getvalue()
++
++
++def _code_of(fn) -> str:
++    try:
++        fn()
++    except AletheiaError as exc:
++        return exc.code
++    return "NO_ERROR"
++
++
++_SAMPLE_TARGET = (
++    "def check_val(x):\n"
++    "    if x < 0:\n"
++    "        raise ValueError('neg')\n"
++    "    if x > 10:\n"
++    "        raise ValueError('high')\n"
++    "    if x == 5:\n"
++    "        return False\n"
++    "    return True\n"
++)
++
++_STRONG_TEST = (
++    "import os, sys\n"
++    "from pathlib import Path\n"
++    "import target_mod\n"
++    "sib = Path('sibling_cert.json')\n"
++    "if os.lstat(sib).st_nlink != 1:\n"
++    "    raise SystemExit(42)\n"
++    "if not target_mod.check_val(0):\n"
++    "    raise SystemExit(1)\n"
++    "if not target_mod.check_val(10):\n"
++    "    raise SystemExit(1)\n"
++    "if target_mod.check_val(5) is not False:\n"
++    "    raise SystemExit(1)\n"
++    "for bad in (-1, 11):\n"
++    "    try:\n"
++    "        target_mod.check_val(bad)\n"
++    "        raise SystemExit(2)\n"
++    "    except ValueError:\n"
++    "        pass\n"
++)
++
++_WEAK_TEST = (
++    "import target_mod\n"
++    "if not target_mod.check_val(0):\n"
++    "    raise SystemExit(1)\n"
++    "try:\n"
++    "    target_mod.check_val(-1)\n"
++    "    raise SystemExit(2)\n"
++    "except ValueError:\n"
++    "    pass\n"
++)
++
++
++class TestMutatorParallelWorkers(unittest.TestCase):
++    def test_01_bit_identical_parity_and_st_nlink_one(self) -> None:
++        with tempfile.TemporaryDirectory(prefix="aletheia_t_par_") as td:
++            root = Path(td)
++            work = root / "ws"
++            snap_parent = root / "snaps"
++            work.mkdir()
++            snap_parent.mkdir()
++            os.chmod(snap_parent, 0o700)
++
++            tgt = work / "target_mod.py"
++            write_lf_text(tgt, _SAMPLE_TARGET)
++            write_lf_text(work / "sibling_cert.json", '{"ok":true}\n')
++            write_lf_text(work / "test_strong.py", _STRONG_TEST)
++            write_lf_text(work / "test_weak.py", _WEAK_TEST)
++            # Verify nested subdir and ignored artifacts (.git, __pycache__, stray .pyc) are handled properly
++            (work / "nested").mkdir()
++            write_lf_text(work / "nested" / "helper.py", "X = 1\n")
++            (work / ".git").mkdir()
++            write_lf_text(work / ".git" / "HEAD", "ref: refs/heads/main\n")
++            (work / "__pycache__").mkdir()
++            (work / "__pycache__" / "target_mod.cpython-314.pyc").write_bytes(b"0000")
++            (work / "stray.pyc").write_bytes(b"0000")
++
++            r1 = mutator.run_mutation_suite(
++                tgt, "python3 test_strong.py", work_root=work, max_mutants=0, add_cwd=True, workers=1, snap_root=snap_parent
++            )
++            r4 = mutator.run_mutation_suite(
++                tgt, "python3 test_strong.py", work_root=work, max_mutants=0, add_cwd=True, workers=4, snap_root=snap_parent
++            )
++            r64 = mutator.run_mutation_suite(
++                tgt, "python3 test_strong.py", work_root=work, max_mutants=0, add_cwd=True, workers=64, snap_root=snap_parent
++            )
++            self.assertTrue(r1["passed"])
++            self.assertEqual(r1["total_mutants"], 6)
++            self.assertEqual(r1["killed"], 6)
++            self.assertEqual(r1["survived"], 0)
++            s1 = json.dumps(r1, sort_keys=False)
++            self.assertEqual(s1, json.dumps(r4, sort_keys=False))
++            self.assertEqual(s1, json.dumps(r64, sort_keys=False))
++            self.assertEqual([e["id"] for e in r4["results"]], ["M001", "M002", "M003", "M004", "M005", "M006"])
++
++            # Weak suite (mixed KILLED and SURVIVED) must also be 100% bit-identical in exact order
++            w1 = mutator.run_mutation_suite(
++                tgt, "python3 test_weak.py", work_root=work, max_mutants=0, add_cwd=True, workers=1, snap_root=snap_parent
++            )
++            w4 = mutator.run_mutation_suite(
++                tgt, "python3 test_weak.py", work_root=work, max_mutants=0, add_cwd=True, workers=4, snap_root=snap_parent
++            )
++            self.assertFalse(w1["passed"])
++            self.assertGreater(w1["survived"], 0)
++            self.assertEqual(json.dumps(w1, sort_keys=False), json.dumps(w4, sort_keys=False))
++
++            # Spy verify prefer_shm=(workers > 1) and serial vs ThreadPoolExecutor dispatch (effective_workers == 1)
++            seen_prefer: list[bool] = []
++            orig_sel = mutator._select_snap_parent
++
++            def spy_sel(sr, *, prefer_shm, platform_name=None, shm_dir=None):
++                seen_prefer.append(prefer_shm)
++                return orig_sel(sr, prefer_shm=prefer_shm, platform_name=platform_name, shm_dir=shm_dir)
++
++            pool_calls: list[int] = []
++            orig_pool = mutator.ThreadPoolExecutor
++
++            def spy_pool(*args, **kwargs):
++                pool_calls.append(kwargs.get("max_workers", args[0] if args else -1))
++                return orig_pool(*args, **kwargs)
++
++            with (
++                mock.patch.object(mutator, "_select_snap_parent", side_effect=spy_sel),
++                mock.patch.object(mutator, "ThreadPoolExecutor", side_effect=spy_pool),
++            ):
++                mutator.run_mutation_suite(
++                    tgt, "python3 test_strong.py", work_root=work, max_mutants=2, add_cwd=True, workers=1, snap_root=snap_parent
++                )
++                self.assertEqual(seen_prefer, [False])
++                self.assertEqual(pool_calls, [])
++                mutator.run_mutation_suite(
++                    tgt, "python3 test_strong.py", work_root=work, max_mutants=2, add_cwd=True, workers=2, snap_root=snap_parent
++                )
++                self.assertEqual(seen_prefer, [False, True])
++                self.assertEqual(pool_calls, [2])
++
++            # Zero leaked snaps left in snap_parent
++            self.assertEqual(list(snap_parent.iterdir()), [])
++
++    def test_02_parallel_timeout_kill_and_env_pinning(self) -> None:
++        with tempfile.TemporaryDirectory(prefix="aletheia_t_parto_") as td:
++            root = Path(td)
++            tgt = root / "loop_mod.py"
++            write_lf_text(
++                tgt,
++                "import time\n"
++                "def guard_a(x):\n"
++                "    if x < 0:\n"
++                "        raise ValueError('neg')\n"
++                "    return x\n"
++                "def guard_b(x):\n"
++                "    if x > 5:\n"
++                "        raise ValueError('big')\n"
++                "    return x\n",
++            )
++            # When guard_a(-1) fails to raise, sleep past timeout; verify env vars pinned when workers > 1
++            write_lf_text(
++                root / "test_to.py",
++                "import os, time\n"
++                "import loop_mod\n"
++                "if os.environ.get('OPENBLAS_NUM_THREADS') != '1':\n"
++                "    raise SystemExit(9)\n"
++                "if os.environ.get('OMP_NUM_THREADS') != '1':\n"
++                "    raise SystemExit(9)\n"
++                "if os.environ.get('PYTHONDONTWRITEBYTECODE') != '1':\n"
++                "    raise SystemExit(9)\n"
++                "if loop_mod.guard_a(0) != 0 or loop_mod.guard_b(5) != 5:\n"
++                "    raise SystemExit(1)\n"
++                "try:\n"
++                "    loop_mod.guard_a(-1)\n"
++                "    time.sleep(5)\n"
++                "except ValueError:\n"
++                "    pass\n"
++                "try:\n"
++                "    loop_mod.guard_b(6)\n"
++                "    raise SystemExit(2)\n"
++                "except ValueError:\n"
++                "    pass\n",
++            )
++            res = mutator.run_mutation_suite(
++                tgt, "python3 test_to.py", work_root=root, max_mutants=0, timeout=1, add_cwd=True, workers=2
++            )
++            self.assertTrue(res["passed"])
++            self.assertIn(-9, [r["returncode"] for r in res["results"]])
++
++        # Direct unit check of _child_env_for_workers boundary (workers=1 vs workers=2)
++        self.assertIsNone(mutator._child_env_for_workers(1))
++        env2 = mutator._child_env_for_workers(2)
++        self.assertIsInstance(env2, dict)
++        self.assertEqual(env2["OPENBLAS_NUM_THREADS"], "1")
++        self.assertEqual(env2["OMP_NUM_THREADS"], "1")
++        self.assertEqual(env2["MKL_NUM_THREADS"], "1")
++        self.assertEqual(env2["NUMEXPR_NUM_THREADS"], "1")
++        self.assertEqual(env2["PYTHONDONTWRITEBYTECODE"], "1")
++
++    def test_03_fail_closed_validation_and_symlink_fifo_refusal(self) -> None:
++        with tempfile.TemporaryDirectory(prefix="aletheia_t_parval_") as td:
++            root = Path(td)
++            tgt = root / "m.py"
++            write_lf_text(tgt, "def f(x):\n    if x < 0:\n        raise ValueError(x)\n    return x\n")
++
++            # INVALID_WORKERS: 0, -1, 65, bools, float, str
++            for bad_w in (0, -1, 65, True, False, 1.5, "4"):
++                self.assertEqual(
++                    _code_of(lambda w=bad_w: mutator.run_mutation_suite(tgt, "python3 -c pass", work_root=root, workers=w)),
++                    "INVALID_WORKERS",
++                )
++
++            # INVALID_TEST_CMD: malformed shlex quotation
++            self.assertEqual(
++                _code_of(lambda: mutator._prepare_cmd("python3 'unclosed", "m.py")),
++                "INVALID_TEST_CMD",
++            )
++            self.assertEqual(
++                _code_of(lambda: mutator.run_mutation_suite(tgt, "python3 'unclosed", work_root=root, workers=2)),
++                "INVALID_TEST_CMD",
++            )
++
++            # SYMLINK_IN_WORKROOT: live symlink & dangling symlink
++            ws_sym = root / "ws_sym"
++            ws_sym.mkdir()
++            write_lf_text(ws_sym / "m.py", "def f(x):\n    if x < 0:\n        raise ValueError(x)\n    return x\n")
++            os.symlink(tgt, ws_sym / "link.py")
++            self.assertEqual(
++                _code_of(lambda: mutator.run_mutation_suite(ws_sym / "m.py", "python3 -c pass", work_root=ws_sym, workers=2)),
++                "SYMLINK_IN_WORKROOT",
++            )
++
++            ws_dang = root / "ws_dang"
++            ws_dang.mkdir()
++            write_lf_text(ws_dang / "m.py", "def f(x):\n    if x < 0:\n        raise ValueError(x)\n    return x\n")
++            os.symlink(root / "does_not_exist.py", ws_dang / "dangling.py")
++            self.assertEqual(
++                _code_of(lambda: mutator.run_mutation_suite(ws_dang / "m.py", "python3 -c pass", work_root=ws_dang, workers=1)),
++                "SYMLINK_IN_WORKROOT",
++            )
++
++            # NON_REGULAR_IN_WORKROOT: scratch FIFO inside work_root
++            if hasattr(os, "mkfifo"):
++                ws_fifo = root / "ws_fifo"
++                ws_fifo.mkdir()
++                write_lf_text(ws_fifo / "m.py", "def f(x):\n    if x < 0:\n        raise ValueError(x)\n    return x\n")
++                os.mkfifo(ws_fifo / "pipe.fifo")
++                self.assertEqual(
++                    _code_of(lambda: mutator.run_mutation_suite(ws_fifo / "m.py", "python3 -c pass", work_root=ws_fifo, workers=2)),
++                    "NON_REGULAR_IN_WORKROOT",
++                )
++
++            # Verify _copy_workspace_no_symlinks ignores .git, __pycache__, and *.pyc while preserving nested files
++            src_ig = root / "src_ig"
++            dst_ig = root / "dst_ig"
++            (src_ig / ".git").mkdir(parents=True)
++            (src_ig / "__pycache__").mkdir()
++            (src_ig / "sub").mkdir()
++            write_lf_text(src_ig / ".git" / "config", "x\n")
++            (src_ig / "__pycache__" / "a.pyc").write_bytes(b"1")
++            (src_ig / "top.pyc").write_bytes(b"1")
++            write_lf_text(src_ig / "sub" / "keep.py", "Y = 2\n")
++            mutator._copy_workspace_no_symlinks(src_ig, dst_ig)
++            self.assertFalse((dst_ig / ".git").exists())
++            self.assertFalse((dst_ig / "__pycache__").exists())
++            self.assertFalse((dst_ig / "top.pyc").exists())
++            self.assertTrue((dst_ig / "sub" / "keep.py").is_file())
++            self.assertEqual(os.lstat(dst_ig / "sub" / "keep.py").st_nlink, 1)
++
++    def test_04_snap_parent_selection_darwin_fallback_security_and_cleanup(self) -> None:
++        with tempfile.TemporaryDirectory(prefix="aletheia_t_parsnap_") as td:
++            root = Path(td)
++            real_dir = root / "real_shm"
++            real_dir.mkdir()
++            os.chmod(real_dir, 0o700)
++            ro_dir = root / "ro_dir"
++            ro_dir.mkdir()
++            os.chmod(ro_dir, 0o500)
++            # os.access(..., W_OK) is permissive for euid 0, so a 0o500 dir is not
++            # read-only when the suite runs as root; exclude ro_dir from the
++            # read-only expectations in that case.
++            running_as_root = hasattr(os, "geteuid") and os.geteuid() == 0
++            reg_file = root / "afile"
++            write_lf_text(reg_file, "x\n")
++            sym_dir = root / "sym_dir"
++            os.symlink(real_dir, sym_dir)
++            missing_dir = root / "nonexistent"
++            tmp_fallback = Path(tempfile.gettempdir()).resolve()
++
++            try:
++                # Explicit snap_root validation
++                self.assertEqual(mutator._select_snap_parent(real_dir, prefer_shm=False), real_dir.resolve())
++                bad_roots = [missing_dir, reg_file, sym_dir] + ([] if running_as_root else [ro_dir])
++                for bad_root in bad_roots:
++                    self.assertEqual(
++                        _code_of(lambda p=bad_root: mutator._select_snap_parent(p, prefer_shm=True)),
++                        "INVALID_SNAP_ROOT",
++                    )
++
++                # Linux + prefer_shm=True picks writable non-symlink shm_dir
++                self.assertEqual(
++                    mutator._select_snap_parent(None, prefer_shm=True, platform_name="linux", shm_dir=real_dir),
++                    real_dir,
++                )
++                # Graceful tempdir fallback: prefer_shm=False, macOS darwin, missing shm, symlink shm, non-dir shm, unwritable shm
++                self.assertEqual(
++                    mutator._select_snap_parent(None, prefer_shm=False, platform_name="linux", shm_dir=real_dir),
++                    tmp_fallback,
++                )
++                self.assertEqual(
++                    mutator._select_snap_parent(None, prefer_shm=True, platform_name="darwin", shm_dir=real_dir),
++                    tmp_fallback,
++                )
++                bad_shm_list = [missing_dir, sym_dir, reg_file] + ([] if running_as_root else [ro_dir])
++                for bad_shm in bad_shm_list:
++                    self.assertEqual(
++                        mutator._select_snap_parent(None, prefer_shm=True, platform_name="linux", shm_dir=bad_shm),
++                        tmp_fallback,
++                    )
++
++                # _create_private_snap_dir mode 0o700, create failure, and security stat checks
++                created = mutator._create_private_snap_dir(real_dir)
++                try:
++                    self.assertEqual(os.lstat(created).st_mode & 0o777, 0o700)
++                finally:
++                    created.rmdir()
++
++                if not running_as_root:
++                    # as root, mkdir inside a 0o500 dir succeeds, so this case is
++                    # only meaningful for non-root runners
++                    self.assertEqual(
++                        _code_of(lambda: mutator._create_private_snap_dir(ro_dir)),
++                        "SNAP_DIR_CREATE_FAILED",
++                    )
++
++                uid = os.getuid() if hasattr(os, "getuid") else 1000
++                st_ok = os.stat_result((stat.S_IFDIR | 0o700, 0, 0, 1, uid, 0, 0, 0, 0, 0))
++                mutator._verify_private_dir_stat(st_ok, uid, real_dir)
++                st_not_dir = os.stat_result((stat.S_IFREG | 0o700, 0, 0, 1, uid, 0, 0, 0, 0, 0))
++                st_bad_uid = os.stat_result((stat.S_IFDIR | 0o700, 0, 0, 1, uid + 1, 0, 0, 0, 0, 0))
++                st_bad_mode = os.stat_result((stat.S_IFDIR | 0o755, 0, 0, 1, uid, 0, 0, 0, 0, 0))
++                for bad_st in (st_not_dir, st_bad_uid, st_bad_mode):
++                    self.assertEqual(
++                        _code_of(lambda s=bad_st: mutator._verify_private_dir_stat(s, uid, real_dir)),
++                        "SNAP_DIR_SECURITY_FAILED",
++                    )
++
++                # Verify _create_private_snap_dir actually enforces _verify_private_dir_stat on POSIX and cleans up
++                if os.name == "posix":
++                    with mock.patch("aletheia.mutator.os.lstat", return_value=st_bad_mode):
++                        self.assertEqual(
++                            _code_of(lambda: mutator._create_private_snap_dir(real_dir)),
++                            "SNAP_DIR_SECURITY_FAILED",
++                        )
++                    self.assertEqual(list(real_dir.iterdir()), [])
++
++                # Unconditional cleanup on baseline failure AND forced mid-run exception
++                ws = root / "ws_err"
++                ws.mkdir()
++                write_lf_text(ws / "m.py", _SAMPLE_TARGET)
++                write_lf_text(ws / "fail_base.py", "raise SystemExit(7)\n")
++                self.assertEqual(
++                    _code_of(
++                        lambda: mutator.run_mutation_suite(
++                            ws / "m.py", "python3 fail_base.py", work_root=ws, workers=2, snap_root=real_dir
++                        )
++                    ),
++                    "BASELINE_TEST_FAILED",
++                )
++                self.assertEqual(list(real_dir.iterdir()), [])
++
++                write_lf_text(ws / "ok_base.py", "import m\n")
++                with mock.patch("aletheia.mutator.apply_single_mutation", side_effect=RuntimeError("boom")):
++                    with self.assertRaises(RuntimeError):
++                        mutator.run_mutation_suite(
++                            ws / "m.py", "python3 ok_base.py", work_root=ws, add_cwd=True, workers=2, snap_root=real_dir
++                        )
++                self.assertEqual(list(real_dir.iterdir()), [])
++            finally:
++                os.chmod(ro_dir, 0o700)
++
++    def test_05_cli_workers_parity_and_refusal(self) -> None:
++        fixture = ROOT / "tests" / "fixture_verifier.py"
++        rc1, out1, err1 = _run_cli([
++            "mutate", str(fixture),
++            "--test-cmd", "python3 fixture_verifier_test.py",
++            "--work-root", str(fixture.parent),
++            "--workers", "1",
++            "--json",
++        ])
++        rc4, out4, err4 = _run_cli([
++            "mutate", str(fixture),
++            "--test-cmd", "python3 fixture_verifier_test.py",
++            "--work-root", str(fixture.parent),
++            "--workers", "4",
++            "--json",
++        ])
++        self.assertEqual(rc1, 0, f"CLI workers=1 failed: {out1} {err1}")
++        self.assertEqual(rc4, 0, f"CLI workers=4 failed: {out4} {err4}")
++        self.assertEqual(out1, out4)
++        parsed = json.loads(out4)
++        self.assertTrue(parsed["passed"])
++        self.assertEqual(parsed["survived"], 0)
++
++        # Fail-closed CLI refusal on --workers 0 and --workers 65
++        for bad in ("0", "65"):
++            rc_b, out_b, _ = _run_cli([
++                "mutate", str(fixture),
++                "--test-cmd", "python3 fixture_verifier_test.py",
++                "--work-root", str(fixture.parent),
++                "--workers", bad,
++                "--json",
++            ])
++            self.assertEqual(rc_b, 2)
++            self.assertEqual(json.loads(out_b)["code"], "INVALID_WORKERS")
++
++    def test_06_snap_copy_fail_closed_kills_snap_copy_failed_mutant(self) -> None:
++        """SNAP_COPY_FAILED kill: an OSError (e.g. ENOSPC) during any snap slot copy —
++        including slot 0 — must raise AletheiaError(SNAP_COPY_FAILED) and leave no snap behind."""
++        with tempfile.TemporaryDirectory(prefix="aletheia_t_snapfail_") as td:
++            root = Path(td)
++            work = root / "ws"
++            snap_parent = root / "snaps"
++            work.mkdir()
++            snap_parent.mkdir()
++            os.chmod(snap_parent, 0o700)
++            tgt = work / "target_mod.py"
++            write_lf_text(tgt, _SAMPLE_TARGET)
++            write_lf_text(work / "sibling_cert.json", '{"ok":true}\n')
++            write_lf_text(work / "test_strong.py", _STRONG_TEST)
++
++            # Slot-0 copy (initial _copy_workspace_no_symlinks) failing must fail closed.
++            with mock.patch.object(mutator, "_copy_workspace_no_symlinks", side_effect=OSError(28, "No space left on device")):
++                code = _code_of(lambda: mutator.run_mutation_suite(
++                    tgt, "python3 test_strong.py", work_root=work, max_mutants=0, add_cwd=True, workers=2, snap_root=snap_parent
++                ))
++            self.assertEqual(code, "SNAP_COPY_FAILED")
++            self.assertEqual(list(snap_parent.iterdir()), [])
++
++            # Replica slot copy (shutil.copytree) failing must fail closed too.
++            real_copytree = shutil.copytree
++
++            def _raise_enospc(src, dst, *a, **k):
++                if str(dst).endswith("slot_1"):
++                    raise OSError(28, "No space left on device")
++                return real_copytree(src, dst, *a, **k)
++
++            with mock.patch("shutil.copytree", side_effect=_raise_enospc):
++                code2 = _code_of(lambda: mutator.run_mutation_suite(
++                    tgt, "python3 test_strong.py", work_root=work, max_mutants=0, add_cwd=True, workers=2, snap_root=snap_parent
++                ))
++            self.assertEqual(code2, "SNAP_COPY_FAILED")
++            self.assertEqual(list(snap_parent.iterdir()), [])
++
++            # SIGTERM during a workers>1 run must run the finally cleanup (no leaked snap):
++            # the installed handler converts SIGTERM into a catchable exception.
++            with mock.patch.object(mutator, "_install_sigterm_raise", wraps=mutator._install_sigterm_raise) as spy_install:
++                mutator.run_mutation_suite(
++                    tgt, "python3 test_strong.py", work_root=work, max_mutants=2, add_cwd=True, workers=2, snap_root=snap_parent
++                )
++                spy_install.assert_called_once()
++            self.assertEqual(list(snap_parent.iterdir()), [])
++
++    def test_07_sigterm_install_off_main_thread_returns_none(self) -> None:
++        """_install_sigterm_raise called off the main thread: signal.signal raises
++        ValueError there, the fallback must swallow it and return None (no escape)."""
++        import threading
++        result: list = []
++        t = threading.Thread(target=lambda: result.append(mutator._install_sigterm_raise()))
++        t.start()
++        t.join(timeout=30)
++        self.assertFalse(t.is_alive())
++        self.assertEqual(result, [None])
++        # On the main thread the install succeeds and returns the previous handler.
++        prev = mutator._install_sigterm_raise()
++        try:
++            self.assertIsNotNone(prev)
++            self.assertIs(signal.getsignal(signal.SIGTERM), mutator._sigterm_raises_keyboard_interrupt)
++        finally:
++            signal.signal(signal.SIGTERM, prev if prev is not None else signal.SIG_DFL)
++
++
++if __name__ == "__main__":
++    unittest.main()

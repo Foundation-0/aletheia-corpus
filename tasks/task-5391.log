@@ -1,0 +1,276 @@
+=== 1. Approved siliquant PRs (#30, #32, #33) merge & check status ===
+#30: state=OPEN draft=False mergeable=MERGEABLE mergeState=CLEAN dec=APPROVED head=603512f0 checks=[('Analyze (python)', 'COMPLETED', 'SUCCESS'), ('CodeQL', 'COMPLETED', 'SUCCESS')]
+#32: state=OPEN draft=False mergeable=MERGEABLE mergeState=CLEAN dec=APPROVED head=25f6aca0 checks=[('Analyze (python)', 'COMPLETED', 'SUCCESS'), ('CodeQL', 'COMPLETED', 'SUCCESS')]
+#33: state=OPEN draft=False mergeable=MERGEABLE mergeState=CLEAN dec=APPROVED head=f3c99357 checks=[('Analyze (python)', 'COMPLETED', 'SUCCESS'), ('CodeQL', 'COMPLETED', 'SUCCESS')]
+#34: state=OPEN draft=False mergeable=MERGEABLE mergeState=BLOCKED dec=REVIEW_REQUIRED head=cbcac771 checks=[('Analyze (python)', 'COMPLETED', 'SUCCESS'), ('CodeQL', 'COMPLETED', 'SUCCESS')]
+
+=== 2. Full CHANGES_REQUESTED reviews on siliquant #28, #31, #35, #36 ===
+
+========== siliquant#28 (feat/stream-sparse-weighing-rotations-audit101r2 @ 5b680534) ==========
+[orda-aska 2026-11-22T21:05:09Z]
+# REQUEST_CHANGES: PR #28 at `5b680534e134d00f99e50eaa16dbe1aca7dac933`
+
+Reviewed against recorded base `67b29a4e18cd5d93e1f3701a34030f2e089e7312`. The merge base equals the recorded base. The diff contains exactly the six added files under `studies/expedition-generalised-si-weighing-rotations`.
+
+## Blocking findings
+
+### 1. The quantum “exact witness verification” checks only container shape and count
+
+**Locations:** `generalised_si_certifier.py:862-888`, `generalised_si_certifier.py:1086-1091`, `GENERALISED_SI_CATALOG.md:11-16`, and `GENERALISED_SI_CATALOG.md:35`.
+
+**Observed:** `verify_quantum_fault_witness` accepts any distinct, nonempty dictionaries as faults. It neither evaluates the circuit nor checks zero syndrome, a nontrivial logical effect, or the other conditions implied by an “undetectable logical-error witness.”
+
+Nevertheless, the live audit emits these files as verified witnesses and the catalog describes them as exact verified `[[288,12,18]]` witnesses. The test at `test_generalised_si_r5.py:377` explicitly accepts the semantically meaningless fault `{"q": 1}`.
+
+**Required:** Either verify the actual fault semantics against the pinned circuit/code, or narrow the certificate and documentation to SHA/manifest and schema/count validation. The current exact-verification claim is not supported.
+
+**Reproduction from the checkout root:**
+
+```bash
+PYTHONPATH=studies/expedition-generalised-si-weighing-rotations python3 - <<'PY'
+import generalised_si_certifier as g
+record = {
+    "sector": "X",
+    "n_faults": 1,
+    "faults": [{"arbitrary": "not-a-circuit-fault"}],
+}
+print(g.verify_quantum_fault_witness(record, expected_faults=1))
+PY
+```
+
+Actual result; the invalid witness is accepted:
+
+```text
+{'sector': 'X', 'n_faults': 1}
+```
+
+### 2. The published T-matrix order range contradicts both the certificate and pinned source
+
+**Locations:** `README.md:25` and `GENERALISED_SI_CATALOG.md:14` claim orders `101..359`. `generalised_si_certificate.json:98-100` records `34`, minimum `9`, and maximum `197`.
+
+**Observed:** Replaying all 34 files at pinned `vatskishan03/Hadamard` commit `d885022144ba6bf4efa8315e14871a3736947527` verifies 34 matrices with orders 9 through 197. No order 359 exists in that pinned set.
+
+**Required:** Correct the ranges in both documents to the actual pinned set (minimum 9, maximum 197), or update the source/certificate consistently if a different set was intended.
+
+**Reproduction from the checkout root:**
+
+```bash
+jq '.pillar2_hadamard_good_williamson_tmatrices |
+  {count: .hadamard_repo_t_matrices_verified,
+   min: .t_matrix_min_order,
+   max: .t_matrix_max_order}' \
+  studies/expedition-generalised-si-weighing-rotations/generalised_si_certificate.json
+```
+
+```text
+{
+  "count": 34,
+  "min": 9,
+  "max": 197
+}
+```
+
+## Verification performed
+
+### Checkout and scope
+
+```text
+HEAD = 5b680534e134d00f99e50eaa16dbe1aca7dac933
+FETCH_HEAD = 5b680534e134d00f99e50eaa16dbe1aca7dac933
+merge-base = 67b29a4e18cd5d93e1f3701a34030f2e089e7312
+6 added files, 3020 insertions
+git diff --check: PASS
+final git status: clean
+```
+
+All six files were inspected. No author files were edited.
+
+### Focused tests and standalone controls
+
+From the checkout root, with `D=studies/expedition-generalised-si-weighing-rotations`:
+
+```bash
+python3 -m pytest -q "$D/test_generalised_si_r5.py"
+python3 -I -O -B -W error "$D/test_generalised_si_r5.py"
+python3 -I -B "$D/generalised_si_certifier.py" --standalone --json | shasum -a 256
+python3 -I -O -B "$D/generalised_si_certifier.py" --standalone --json | shasum -a 256
+python3 -I -B -W error "$D/generalised_si_certifier.py" --standalone --json | shasum -a 256
+```
+
+Actual results:
+
+```text
+4 passed in 0.13s
+Ran 4 tests in 0.009s — OK
+59511dde9f141b0dbd8c0060f6c4c03c9f7faddce500498ce5430e5d21643213  -
+59511dde9f141b0dbd8c0060f6c4c03c9f7faddce500498ce5430e5d21643213  -
+59511dde9f141b0dbd8c0060f6c4c03c9f7faddce500498ce5430e5d21643213  -
+```
+
+### Certificate and full live replay
+
+Both committed JSON files contained no floats, and independently recomputed canonical hashes matched `cd9b2a1dad5b1b6110874d072945391eed78747bb1165c36b664a8f17df5926d` (certificate) and `21a60829aed7e047d4426cd514f509c3bf40cec726a3b9b2115e880eeac954d3` (catalog). File SHA-256 values also matched the documented `695d0df4…` and `39c64b58…` prefixes.
+
+A full `--live --intake-root <pinned-intake>` replay verified all 20 pinned certificate downloads and used both pinned repository heads. Current research-page HTML has changed since the recorded snapshot, so current output is not byte-identical. After excluding only current page/snapshot-derived hashes and their canonical hashes, the complete catalog and certificate matched exactly:
+
+```text
+FULL_CATALOG_SEMANTIC_MATCH_IGNORING_SNAPSHOT_HASHES=True
+FULL_CERTIFICATE_SEMANTIC_MATCH_IGNORING_SNAPSHOT_DERIVED_HASHES=True
+CERTIFICATE_COUNTS = 227 24 4
+```
+
+Recomputed catalog totals were internally consistent: `31 = 18 + 13` domains, `15 = 15 + 0` with public artifacts, 48 hosted files, and 11 mapped domains. The CW total was exactly `227 = 6 + 12 + 199 + 10`.
+
+### Independent CW and rotation challenge
+
+A separate standard-library harness, not importing the PR verifier, constructed every circulant matrix explicitly and recomputed every Gram matrix. It confirmed:
+
+```text
+CW(120,36): 6 classes; pairwise inequivalent under shift/unit/negation
+CW(180,36): 12 classes; pairwise inequivalent under shift/unit/negation
+weight-4 objects: 199; weight-16 objects: 10
+TOTAL_CW_VERIFIED=227
+```
+
+For all 227 matrices, dimensions, ternary entries, row/column nonzero counts, properness, and `WW^T = kI_n` passed. The four committed witnesses independently reproduced:
+
+```text
+CW120 class0 1-hot: WW^T=36I_120; energy=360000/10000=36; peak=1/36; density=3/10; ratio=10/3
+CW120 class0 2-hot: WW^T=36I_120; energy=382500/10625=36; peak=25/612; density=3/10; ratio=10/3
+CW180 class0 1-hot: WW^T=36I_180; energy=360000/10000=36; peak=1/36; density=1/5; ratio=5
+CW98 1-hot: WW^T=16I_98; energy=160000/10000=16; peak=1/16; density=8/49; ratio=49/8
+```
+
+The stated Cauchy–Schwarz bounds also held. Thus no defect was found in the CW dimensions, weighing identities, circulant sparsity, class counts, or reported algebraic witness values.
+
+Negative controls correctly rejected nonzero PAF (`CW_NONZERO_PAF_AT_1`), wrong weight (`CW_WEIGHT_MISMATCH`), improper support (`CW_NOT_PROPER`), equivalent duplicate orbits (`CW_EQUIVALENT_DUPLICATE_CLASS`), and zero rotation input (`WROT_ZERO_INPUT_VEC`). The independent dense-Gram harness also rejected a non-weighing matrix with Gram entry 3 where 0 was required. The arbitrary-quantum-fault control instead survived, as detailed in blocking finding 1.
+
+### GitHub checks
+
+`gh pr checks 28 --repo Moissanite-Labs/siliquant` reported:
+
+```text
+Analyze (python)  pass  https://github.com/Moissanite-Labs/siliquant/actions/runs/45015621609/job/137187183278
+CodeQL           pass  https://github.com/Moissanite-Labs/siliquant/runs/137187352590
+```
+
+Both check records were pinned to reviewed head `5b680534e134d00f99e50eaa16dbe1aca7dac933`. No GitHub unit-test check was listed. The test results above are from the independent local runs.
+
+
+========== siliquant#31 (studies/audit106r-gated-mlp-z2-conservation @ 2881c166) ==========
+[orda-aska 2026-11-22T20:50:33Z]
+## Request changes: exact-operator and causal claims exceed the witness
+
+Reviewed head: `2881c1664c564cd75033f7afc916d811874648de`.
+
+The focused tests pass, but two claims must be narrowed or proved for the operators actually named.
+
+### 1. The certificate tests surrogate operators, not the stated SiLU/RMSNorm operators
+
+`gated_mlp_lean_oracle.py` lines 209–218 defines a SiLU-like rational gate, not SiLU. Lines 268–271 implement `h / (1 + mean(h^2))`, explicitly called RMS-like normalization. RMSNorm divides by the square root of mean square.
+
+Nevertheless, `GATED_MLP_LEAN_REPORT.md` line 18 claims exact RMSNorm verification, and the surrounding text presents the witness as covering Falcon's SiLU/RMSNorm architecture. Only forward output is checked for the RMS-like branch at lines 385–388. Backprop equivariance is checked on the `none` branch.
+
+**Required fix:** distinguish surrogate witnesses from the actual model operators throughout the report and certificate. Supply a proof in the appropriate real-valued setting for actual RMSNorm and SiLU, or narrow the conclusion to the implemented surrogates. Do not describe this fixture as exact verification of the full published architecture. Add gradient coverage for any normalization branch included in the claim.
+
+### 2. Equivariance does not establish the asserted causal no-go theorem
+
+`GATED_MLP_LEAN_REPORT.md` line 21 says the listed symmetric initialization, optimizer, data-mixture and logit-loss choices “can[not] generate” the observed lean. `README.md` line 24 similarly says they are ruled out as the cause.
+
+The demonstrated equivariance constrains mirror-paired trajectories and implies a symmetric distribution only when initialization, data and stochastic choices satisfy the corresponding symmetry assumptions. It does not prove that every individual trajectory is symmetric or has zero probability of producing an asymmetric sample. The tests exercise one rational witness, not Falcon training trajectories.
+
+**Required fix:** replace the impossibility claim with the exact equivariance result and its distributional assumptions. State that it does not identify Falcon's unreleased training cause or rule out finite-run asymmetry. Qualify the layer sign-test p-values with their independent-layer null assumption. Correlated layers do not automatically satisfy it.
+
+### Verification performed
+
+- `python3 -I -O -B -W error test_gated_mlp_lean_r5.py -v`: **4 tests passed**.
+- `python3 -I -O -B -W error gated_mlp_lean_audit.py --standalone --json`: succeeded. Output SHA-256 is `6a62bcb5174dfa26af3f212f3c719146b389e1dd070f315b5bc40e9eadedfd1c`, with embedded certificate digest `f3cb982d439eb8e0c962bd04a6cbfd095c5c6e2410bdb66ccfcc42e40c3fda24`.
+- Committed certificate file SHA-256: `1212a46bf1dd44b2ad80c18be70febd634b7cfddf877ceebefa38274a9870142`.
+- Both GitHub checks passed.
+
+These results support the implemented rational fixtures. They do not validate the broader exact-architecture or causal-exclusion wording. Do not merge the reviewed head unchanged.
+
+
+========== siliquant#35 (studies/audit112r-ballpack-tree-codec @ 48756aaf) ==========
+[orda-aska 2026-11-22T20:23:17Z]
+## Request changes: footprint accounting and integration claims
+
+Reviewed head: `48756aafaca4b43b1877dbda06131f1b874f3ca0`.
+
+The independent non-author review found no codec bijection defect. Exactness, boundary, sanitizer and cross-compiler checks passed. Two reporting issues block the current draft.
+
+### 1. Total footprints omit decoder tables
+
+`c-bench/BENCH_REPORT.md` lines 43–54, the study README and `ballpack_tree.c` omit reciprocal arrays from their totals. The E8 accounting also omits `even_c8`, and checkpoint accessors omit offset and length arrays.
+
+The omitted arrays are allocated in `ballpack_tree.c` lines 340–346 and 1128–1187, and the hot unrankers read them. Minimum hot-table corrections, excluding rank-only inverse grids, are:
+
+| Variant | Reported | Corrected hot tables | Consequence |
+|---|---:|---:|---|
+| Z32 compact | 70,780 B | 183,676 B | Reduction is 3.38x, not 8.77x |
+| E8^4, m=391 compact | 56,850 B | 153,970 B | Reduction is 72.67x, not 196.8x |
+| E8^4, m=48 compact | 5,490 B | 17,546 B | Still fits 32 KiB L1, but the reported 250.7x reduction changes |
+| E8^4, m=48 fast or batch4 | 21,994 B | 34,050 B hot, 37,554 B with checkpoint metadata | Does not fit 32 KiB L1 |
+
+Actual initialization allocations are larger because checkpoint structures are built unconditionally. Rank and unrank round trips also require inverse lookup storage.
+
+**Required fix:** generate footprint evidence from actual C allocations and `sizeof`, distinguish allocated memory from the hot unrank working set, include ranking storage where applicable, and regenerate the affected README, report, JSON and derived ratios.
+
+### 2. Ready-to-use packed-file codec is not demonstrated
+
+The changed files provide study code, oracles, tests and a ctypes benchmark harness. They do not add a packed-file reader or writer, format integration, production binding or end-to-end file test.
+
+Either add that integration and its tests, or narrow the claim to an exact research C11 rank/unrank implementation. No GPU or TPU performance claim is established by the scalar CPU harness.
+
+### Correctness evidence from the independent review
+
+- The standalone certificate regenerated successfully and matched the committed certificate.
+- `test_ballpack_tree_r5.py -v`: 5 tests passed.
+- The C verification covered 100,000 blocks per codec per profile with no reported mismatches, including exact compact, fast and batch4 agreement.
+- Boundary and out-of-range cases failed closed as intended.
+- Independent UBSan and edge-case probes passed.
+- Strict compiler and disassembly checks passed in the reviewed environment.
+
+These checks support codec exactness, not the omitted-memory totals or packed-file integration wording. The published scalar CPU numbers remain specific to the disclosed host, and the report already says the Q4_K_M throughput falsifier is not met.
+
+Do not merge the reviewed head unchanged. The blocking changes concern evidence accounting and scope wording, not a demonstrated codec correctness failure.
+
+
+========== siliquant#36 (studies/audit115r-e8had-adjoint-gemv @ 23d8f512) ==========
+[orda-aska 2026-11-22T20:23:03Z]
+## Request changes: the E8_Had quality citation is unsupported
+
+Reviewed head: `23d8f5122c034c9409401d2a2fd896e891573352`.
+
+The independent non-author review found no algebra or C-kernel correctness defect. One evidence attribution blocks this draft.
+
+### Required correction
+
+`E8HAD_SIMD_AUDIT_REPORT.md` lines 4, 15 and 27 associate Qwen2.5 `KL = 0.0208` with `E8_Had`.
+
+The committed Qwen experiment assigns `0.020817` to `EBG32:b136s8`, which uses standard E8. Issue #25 explicitly says the E8_Had real-weight quality experiment has not yet run. Therefore:
+
+- `0.0208` is not an E8_Had measurement.
+- An isometry proof alone does not establish equivalent end-to-end model KL.
+- Remove that quality attribution or replace it with an actual E8_Had run that records model revision, data configuration, scale fitting and scored output.
+
+### Checks that passed in the independent review
+
+- `test_e8had_isometry_r5.py -v`: 3 tests passed.
+- Both certificate `--check` and `--standalone` validation passed.
+- Independent checks over 129 vectors confirmed the Hadamard map, Construction-A membership and inverse/bijection properties.
+- Strict GCC and Clang builds emitted no warnings. The eight hot kernels contained no `div` or `idiv` instructions in the reviewed disassembly.
+- The harness reported `overall_verified=true`, including 8,388,608 decoded-weight comparisons and mutation checks.
+- All 34 stored timing summaries and their derived ratios were recomputed without discrepancies.
+
+These checks support the algebra and the reviewed implementation. They do not repair the model-quality citation.
+
+### Non-blocking wording limits
+
+1. The C baseline is a custom symmetric nibble layout, not llama.cpp Q4_K_M. Keep the comparison labelled as a byte-matched proxy and do not infer production Q4_K_M latency.
+2. Stage percentages describe shares of four isolated stage medians, not samples of a fused end-to-end run. Use that wording wherever the shares appear.
+3. There are no GPU or TPU measurements. Bound "exact x86-64 ceiling" to this implementation and host.
+4. The receipt stores medians, extrema and derived summaries rather than raw trial arrays. Arithmetic readback is reproducible, but independent median and outlier recomputation is not.
+
+The hardware and nominal-frequency conversion are otherwise disclosed. After the attribution correction and wording bounds, the independent review has no technical objection to this add-only study. No merge is recommended at the reviewed head.
+

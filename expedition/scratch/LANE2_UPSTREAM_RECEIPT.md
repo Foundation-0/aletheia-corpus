@@ -1,0 +1,9 @@
+# Lane 2 Upstream Receipt — 2026-12-01
+1. OpiniMARL PR (opened): https://github.com/flipbagels/OpiniMARL/pull/2 — public, MIT, base main, OPEN/MERGEABLE, exactly 6 files, no CI checks configured; head ahrazzle:fix/numerical-stability-and-shape-bugs @ 0bfca9b, author ahrazzle <38987266+ahrazzle@users.noreply.github.com>.
+2. Verified 5 bugs / 6 regression tests (tests/test_bugfixes.py): 6 failed on unpatched main, 6 passed after fix (jax 0.6.0 / flax 0.10.4, CPU); untouched paths asserted unchanged.
+3. TRMP issue (opened): https://github.com/rel-int/TRMP/issues/1 — public, NO LICENSE, issues-only; no fork under ahrazzle (404 + search verified), zero code pushed.
+4. TRMP verified: 2 gradient hazards — dropped state cotangents (kernel/autograd.py L77–96) and stale-pack uncompose (kernel/packing.py L243–277) — confirmed by CPU repro driving the repo's real pack/uncompose (torch 2.13.0) plus a silent-drop autograd demo; 1 paper/code clarification (sudoku/geometric.py L23–24: order 1,679,616 vs paper's 3,359,232, arXiv:2610.18649). Project-guard candidate excluded: unreachable and lives in discopy-next, not TRMP.
+5. discopy-next: https://github.com/rel-int/discopy-next — public, BSD-3-Clause, fork of discopy/discopy; 118 open issues / 19 open PRs; CONTRIBUTING.md + STYLE.md present.
+6. Lean readiness: pinned e84d7976 has lean/ (Audit/EGraph/Oracle/Premonoidal/Statements); main renamed to discolean/ (DisCoLean lib + oracle exe, mathlib + lean-toolchain v4.35.0); CONTRIBUTING "Run the Lean proofs": lake exe cache get / lake build / lake env lean Audit.lean (no sorry, only 3 standard axioms) + differential tests; lean CI workflow runs on PRs touching discolean/ — pure-Init follow-up PR should target discolean/.
+7. Leaks: 0 — diff, commit message, PR body and issue body (as posted) scanned: no internal IDs, raw home paths, secrets, or model/CLI names.
+8. Cleanup: staging worktree deregistered and /tmp/lane2_upstream_work removed.

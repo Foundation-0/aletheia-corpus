@@ -1,0 +1,23 @@
+# Mission: `mlabs-c3-c5-bridge` — Moissanite-Labs Exact-Operator Science (`C3` Schur/Farkas/Krein Obstruction Game, `C5` Finite-Mantissa Cliffs + `holoemit` PTX Soundness, & Section 3.3 Cross-Repo Parity Audit)
+
+Load profile: `$HOME/.gemini/config/plugins/aletheia-research/profiles/engineer.md` (ONLY from this path).
+
+## Hard Guardrails
+- **CPU / Lean / exact-Q ONLY (`K-06`):** Do NOT load multi-GB PyTorch/HF models or touch the local GPU (`MemAvailable` is tight; keep RAM light).
+- **Strict Public-Repo Gate (`SOP-11` / `SOP-14`):** Do NOT push un-audited commits to public `Moissanite-Labs/*` repos (`isPrivate == false`). Build & verify inside `$HOME/Projects/expedition/studies/mlabs_c3_c5_exact_bridge/` and prepare clean, audit-ready patch diffs / findings reports for blinded council review first!
+- **Own-Terms-First & Anti-Smuggling (Law 5):** Every claimed bridge (`C3`, `C4`, `C5`, `C6`, `Seed Bridge 1`) and every claimed silent inconsistency (`Section 3.3`) MUST be verified against real source files on disk — NEVER trust weave claims blindly! Confirm or falsify each with exact file paths, line numbers, exact-$\mathbb{Q}$ / Lean 4.36.0 proofs, or minimal counterexamples.
+- **Aletheia Verification Standards:** Pure-`Init` Lean 4.36.0 (`packages = []`, `0` `Classical.choice`/`propext`/`Quot.sound`/`sorry`, `leanchecker --fresh RC=0`), `VerifyAxioms.lean`, zero-shared-code exact-$\mathbb{Q}$ oracle (`int`/`Fraction`/`math.isqrt`, zero `float`), real domain-valid R5 falsification controls (run in `--test`), `3x` bit-identical `-I -B`, `aletheia mutate` 100% kill rate, `PYTHONPATH=$HOME/Projects/expedition/publish/aletheia-s168-velocity-engine python3 -B -m aletheia audit-check <dir> --safety-scan` exit 0, zero host path leaks.
+
+## Primary Scientific Objectives
+1. **Verify Section 3.1 (Unblock Matrix) & Section 3.3 (Silent Inconsistencies / Parity Gaps) Against Live `Moissanite-Labs` Repos:**
+   - Read `$HOME/Projects/expedition/scratch/GLOBAL_CROSS_REPO_WEAVE_HY4.md` (especially `Seed Bridge 1`, `C3`, `C4`, `C5`, `C6`, `Section 3.1`, `3.3`, `3.4`).
+   - Inspect live local repos under `$HOME/Projects/` (`holoemit`, `holosphere`, `siliquant`, `silikernels`, `silistack`, `siligemma`, `siliqwen`, `sililoop`, `silisense`, `math0`, plus `expedition/studies/*` and any `continuum`/`abios`/`quotient-lp`/`spectral-inertia`/`weft` checkouts) to verify which Section 3.3 parity gaps are **REAL bugs/mismatches** vs **false alarms**!
+   - Specifically inspect **`holoemit`'s `compileToPTX_end_to_end_sound`**: verify its exact Lean theorem signature, axiom footprint (`#print axioms`), supported IR ops, and what exact gap separates it from certifying `D^*`/`U_64`/`BW_16^int`/`SIH-Col`/`gauge_free_bilinear` fused kernels in `SiliStack` / `silikernels` / `wc-opti`!
+2. **Formally Unify & Prove Convergence C5 (Finite-Mantissa Exactness Cliffs) + C3 (Unified Schur/Farkas/Krein Obstruction Certificate) in Pure-`Init` Lean 4.36.0:**
+   - **C5 (Finite-Mantissa Exactness Cliffs across `Moissanite-Labs` hardware/quant stack):** Unify the exact integer/dyadic boundary cliffs (`W_max 64/65`, BF16 `g = 511/512`, `bf16AddScale256`, INT8 `78/156`, folded-parity / `U_64` / `BW_16^int` scale-shift exactness) into a single parametrized Pure-`Init` exact-mantissa cliff theorem (`cliff_exact_iff` + sharp `cliff_failure_witness` at `+1` ULPs!) with exact-$\mathbb{Q}$ zero-shared-code verifier + R5 controls!
+   - **C3 (Unified Schur / Farkas / Krein / Anti-Goodhart Obstruction Game):** Prove the exact algebraic equivalence / certificate duality theorem connecting Schur complement PSD/range-inclusion, Farkas exact-$\mathbb{Q}$ witness infeasibility, and Krein inertia sign-flip obstruction over exact $\mathbb{Z}$/$\mathbb{Q}$ matrices — and connect it directly to `holoemit` / `siliquant` / `continuum` / `transverse-interp` certification!
+3. **Deliverables & Ledger Updates:**
+   - Self-contained verified study at `$HOME/Projects/expedition/studies/mlabs_c3_c5_exact_bridge/` (`README.md`, `STAGE1_REPORT.md`, `STAGE1_VERDICT.json`, `lean/`, `oracle.py`, `test_oracle.py`, `SHA256SUMS`).
+   - Verified parity-gap + `holoemit` PTX-bridge dossier at `$HOME/Projects/expedition/verification/reports/MLABS_C3_C5_PARITY_REPORT.md`.
+   - Update `$HOME/Projects/expedition/cartography/frontier_portals.md` and `$HOME/Projects/expedition/verification/AUDIT_LOG.md` with Law-4 honesty (`CONFIRMED` vs `FALSIFIED` per weave claim).
+   - Final handoff (`SOP-17`): `post_message` (`<=8L`, `<=1,500 B`, tag `[done]`, report path + SHA-256 + verdict + theorem count) + `swarm_wait(since=<head>)` in the same final turn!

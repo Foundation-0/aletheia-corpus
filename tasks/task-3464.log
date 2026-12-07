@@ -1,0 +1,75 @@
+CLAUDE_104R3_SNAP=[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/audit104r3-claude-SdOcUZ
+## AUDIT-104R3 verdict: **FAIL**
+
+The mechanical gates all pass and most red-team surfaces hold. It fails for three reasons: a tampered `final_committed_weights` is still accepted end-to-end, the report says those weights are replayed when they are only format-checked, and Python's whitespace-dotted import syntax gets past the one-way visibility check. I edited nothing in the snapshot.
+
+### Snapshot SHA-256 (5 files)
+| File | SHA-256 |
+|---|---|
+| `siliconcordat_d5_audit.py` | `7c9bec337d0dc62d5a73a9d2f5a82812ef23182fe3f2b34501967664f69b0c48` |
+| `siliconcordat_d5_oracle.py` | `bd8385de7d71a9b753fb1fcbfc0b2b4103b21ef463775869e6a48af838965e92` |
+| `test_siliconcordat_d5_r5.py` | `86fe1efe4d2d0bb4c8841672b0e2a6cb272b73bcb8faca986d05611270294aa4` |
+| `siliconcordat_d5_certificate.json` | `9718f9c7208b439b7e2d96c4234ce921c9a46495ec3e5f08c34351297e50d59f` |
+| `SILICONCORDAT_D5_PORTAL_REPORT.md` | `def832d916fc90d81617ca2ba01023d65d5231755be5605e7e3eaf9ac905119c` |
+
+### 1. Tests and 3-mode parity: PASS
+- `python3 -I -O -B -W error test_siliconcordat_d5_r5.py` exited **0**: 10 tests ran, all OK.
+- `--standalone --json` exited **0** in all three modes (`-I -B`, `-I -O -B`, `-I -B -W error`). Stdout was byte-identical (SHA-256 `7ad6c996a355154f4b0d80fb21cc50f4c8eea2dc073f7f20f9a29da2f41f4487`) with empty stderr.
+- `payload_sha256` is `f1c33328…d402` in both standalone output and the live certificate file. The `certificate_sha256` field is `c49eecbe…` for standalone and `78e6bbcc…` for live.
+
+### 2. aletheia audit-check: PASS
+Exit **0**, `status=PASS`. It scanned 5 files (3 .py, 1 .json). Every finding count was 0, and the R4 script check ran 1 script, which passed.
+
+### 3. Red-team probes (about 126 run)
+
+**Probe counts**
+| Surface | Probes | Result |
+|---|---|---|
+| Visibility, must be flagged | 22 | 15 flagged, **7 missed** |
+| Visibility, must stay allowed | 4 | 4 allowed, including `coreutils.py` and `import coreutils` |
+| `host://` severance targets | 7 | 7 rejected, including `host://.` and `host://a/./b` |
+| `_parse_frac_str` | 19 bad + 3 good | 19 rejected, 3 accepted |
+| `assemble_certificate` | 15 | 15 rejected |
+| Certifier tampering | 43 (one was a no-op, re-run with real values) | 42 rejected, **1 accepted**, 0 crashes |
+
+**Visibility**
+- All four required strings are flagged: `import core`, `import x, core as c`, `importlib.import_module("…core")` and the quoted `…/core/gate.py` path.
+- **Bypass (valid Python; I confirmed each with `ast.parse`):**
+  - `from vendor . splices . bounded_ratchet_gate import core`
+  - `from vendor.splices .bounded_ratchet_gate import core`
+  - `from vendor.splices.bounded_ratchet_gate. core import gate`
+  - `import vendor.splices.bounded_ratchet_gate . core`
+
+  Each of these imports core, and none is flagged. Folding whitespace around `.` before the regex match would close this.
+- Also not flagged, and arguably out of scope for a syntactic check: importing the package itself (`from vendor.splices import bounded_ratchet_gate`, `import vendor.splices.bounded_ratchet_gate as g`) and building the module name by string concatenation.
+
+**`assemble_certificate`:** all 15 strict-typing probes were rejected with `CordatAuditError`. That covers int `1` in place of `True` on all five gate booleans, a tuple or `[0]` for `violations`, an extra gate key, `live_portal_recount` with `pinned_inputs_verified=False`, a live flag of `1`, `pinned_inputs_verified=0` or missing, a mode/flag mismatch, an invalid mode, and a float in provenance.
+
+**Certifier**
+- These were all rejected with `CordatAuditError`:
+  - extra or missing keys at every level, including `portal_summary`, `law2b_invariants`, `trace[i]` and the defect counts
+  - a non-monotone committed `behavior_score`
+  - a false `BUDGET_EXCEEDED` on an in-budget step
+  - tampered `final_drift_sq`, `total_spent` (`8/1` and `10/1`), `final_best_behavior` or `committed_count`
+  - made-up, duplicate or unhashable rejection, veto and violation codes
+  - a Reply 9.1 multiplier forged to `-1/1` or `1/1`, plus tampered `dec4` and `calm` values
+  - int-for-bool substitutions, `None` or list inputs, and floats
+- **Bug:** setting `final_committed_weights` to `["99/1","-7/1"]` is accepted, and `assemble_certificate` still issues `certified: true`. The stored `final_drift_sq` stays `5/1`, but the forged weights would give 9850. The certifier only checks that each weight is a canonical fraction and that the list has `dim` entries; nothing ties the weights to the trace.
+
+**`_parse_frac_str`:** `01/2`, `1/02`, `-0/1`, `0/2`, `2/4` and the 5000-digit numerators and denominators all raise `CordatAuditError` (the digit-limit `ValueError` is wrapped correctly).
+
+**Report honesty**
+- `_UNSAFE_CMD_RE` is described honestly as a "bounded syntactic denylist, NOT an OS sandbox".
+- The R4 scope note about the sibling intake folder is honest: it says `--live` needs `../intake-siliconcordat-d5/` and `--standalone` doesn't.
+- There are 0 `/home/` or user-identifying leaks.
+- **Inaccurate claim:** the report says Invariant B "replays … `final_committed_weights`", which the bug above contradicts.
+- Minor: the "certificate SHA-256" values `9718f9c7…` and `7ad6c996…` are hashes of the file bytes, not the `certificate_sha256` field. The report also says "2/2 scripts", but this run checked 1.
+
+### Lower-severity residuals (not blocking on their own)
+- **Unchecked witness fields are accepted.** These include the Invariant A `candidates` list and `alpha_effective` (`01/2` passes), `ah_bad.cohort_size="lots"`, a tampered `sp_bad.airlock_boundary` or `sp_ok.capability`, a non-empty `visibility_leaks` while compliant, and `rt.dim` together with matching weights.
+- **Self-consistent forgeries are accepted.** For example, flipping `require_monotone_behavior` to `False` and editing the trace to match still passes.
+- **Live provenance isn't verified on assembly.** `assemble_certificate` accepts `live_portal_recount` with a bogus `raw_json_sha256`, because it never checks provenance against the pins. Only `run_live_audit` actually reads the files.
+- **Crash path.** `reject_floats` raises an uncaught `RecursionError`, not `CordatAuditError`, on a list nested about 3000 levels deep inside `candidates`.
+
+### Verdict: **FAIL**
+Gates 1 and 2 pass with exit codes 0, 0 and 0. The verdict fails on three required items: the tampered `final_committed_weights` acceptance, the inaccurate report claim about it, and the whitespace-dotted import visibility bypass.

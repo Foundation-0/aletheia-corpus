@@ -1,0 +1,126 @@
+{
+  "experiment": "EXP-S242-SILQING-2.1-COMPACT",
+  "track": "track-s242-silqing-2-1-compact",
+  "created_utc": "2026-12-01T00:00:00Z",
+  "scientific_goal": "Test whether upgrading early layers L0..L5 from 2-bit to 3-bit while keeping 6-8 bit v_proj/o_proj (+ BF16 loop W_o), protected 4-bit L18 PKM, and frequency-tiered lm_head/embed (Silqing-2.1-Compact) cures the S240 2-bit WT2 wall (+0.2104 NLL) while staying <= 9.5 GB and beating the matched-byte inverted-sensitivity null on GSM8K.",
+  "model": {
+    "name": "thinkingmachines/Inkling-2-Mini",
+    "snapshot": "c9d028302cd0f035fdf8e7e91f089a4ce94d2195",
+    "lamq_reference": "shinmegamiboson/Inkling-2-Mini-LookAtMyQuant-3.9-5.6GB",
+    "lamq_snapshot": "8d833b73a814b86928e26ca8ec9f26aead49a0c1",
+    "silqing_v2_baseline_slqi_rel": "hf-releases/staging-silqing-2.0/inkling2_formb.slqi",
+    "num_layers": 24,
+    "loop_start": 6,
+    "loop_end": 18,
+    "loop_passes": 3,
+    "hidden_size": 2304,
+    "moe_intermediate_size": 1152,
+    "num_experts": 128,
+    "num_experts_per_tok": 8,
+    "vocab_size": 200058,
+    "eos_token_id": 200006
+  },
+  "governance": {
+    "no_claude_on_rl_or_inference": true,
+    "no_hf_upload_or_git_push": true,
+    "probe_profile_enforced": true,
+    "energy_power_status": "UNCONTROLLED_LAPTOP_NOT_CLAIMED",
+    "energy_disclaimer": "Energy readings are not guaranteed to be consistent due to uncontrollable variables (thermal state, ambient temperature, fan curve, and dynamic power limits).",
+    "nvml_known_throttle_mask": "0x7FFULL"
+  },
+  "immutable_anchors": {
+    "had163_d_seed": 242101,
+    "had163_s_seed": 242102,
+    "nvml_hz": 100,
+    "bos_token_id": 200006,
+    "matched_byte_tol_rel": 0.005,
+    "bpw_audit_tol": 1e-6,
+    "require_zero_weights_in_expedition": true,
+    "require_zero_home_leaks": true
+  },
+  "arms": {
+    "arm0_silqing20_ref": {
+      "label": "Silqing-2.0 uniform 4-bit baseline",
+      "description": "L0..19 experts 3.125 bpw (3b g=128), L20..23 experts 4.500 bpw (4b g=32), attn 4.500 bpw (4b g=32), loop wo BF16, embed BF16, lm_head 4.500 bpw (4b g=32); approx 12.01 GB"
+    },
+    "arm1_silqing21_compact": {
+      "label": "Silqing-2.1-Compact",
+      "description": "Experts L0..L5 3b g=128, L6..L17 2b g=256, L18 4b g=128 PKM-protected, L19..L23 3b g=128; v_proj 8b g=32, o_proj 6b g=32, other attn 4b g=32, loop W_o BF16; frequency-tiered embed and lm_head 8b/6b/4b/3b/2b; exact footprint <= 9.5 GB"
+    },
+    "arm2_matched_byte_inverted_null": {
+      "label": "Matched-byte inverted-sensitivity adversarial null",
+      "description": "Exact matched byte budget (within 0.5% of arm1): experts L0..L5 2b g=256, L6..L17+L19 3b g=128, L18 2b g=256 unprotected, L20..L23 2b g=256; q_proj 8b g=32, k_proj 6b g=32, v_proj/o_proj 3b g=128 unprotected, other attn 4b g=32, loop W_o BF16; inverted frequency tiers for embed and lm_head (top rows 2b, tail 8b) with byte-identical tier totals"
+    },
+    "arm3_s240_2bit_early_ref": {
+      "label": "S240 2-bit early-layer reference",
+      "description": "Identical to arm1 except experts L0..L5 at 2b g=256 (S240 schedule); approx 8.32 GB; isolates the 2-bit vs 3-bit early-layer cure within-run"
+    }
+  },
+  "benchmarks": {
+    "wikitext2": {
+      "dataset": "Salesforce/wikitext",
+      "dataset_revision": "b08601e04326c79dfdd32d625aee71d232d685c3",
+      "val_parquet_bytes": 657209,
+      "val_parquet_sha256": "204929b7ff9d6184953f867dedb860e40aa69c078fc1e54b3baaa8fb28511c4c",
+      "test_parquet_bytes": 732610,
+      "test_parquet_sha256": "5f1bea067869d04849c0f975a2b29c4ff47d867f484f5010ea5e861eab246d91",
+      "eval_seqs": 4,
+      "eval_seq_len": 2048
+    },
+    "gsm8k": {
+      "dataset": "openai/gsm8k",
+      "dataset_revision": "740312add88f781978c0658806c59bc2815b9866",
+      "test_parquet_bytes": 419088,
+      "test_parquet_sha256": "ee7b8da9e381df27b9e3f7758a159ab2bdaa4dbaa910546cbbc47e0cb44e4f59",
+      "eval_items": 6
+    },
+    "arc_easy": {
+      "dataset": "allenai/ai2_arc",
+      "dataset_revision": "210d026faf9955653af8916fad021475a3f00453",
+      "test_parquet_bytes": 346257,
+      "test_parquet_sha256": "4160597d618ae851c7eb04e281574f3f654776216ac6b6641588d64527b47177",
+      "eval_items": 64,
+      "eval_seed": 206004
+    },
+    "passkey_niah": {
+      "context_lengths": [1024, 2048],
+      "depths_pct": [10, 30, 50, 70, 90],
+      "items_per_depth_per_len": 4,
+      "total_items": 40,
+      "passkey_digits": 6,
+      "max_new_tokens": 12,
+      "seed": 219501
+    }
+  },
+  "kill_gates": {
+    "KG-S242-1": {
+      "arm1_total_bytes_le": 9500000000,
+      "arm1_vs_arm0_ratio_le": 0.8,
+      "bpw_audit_err_lt": 1e-6
+    },
+    "KG-S242-2": {
+      "wt2_nll_delta_arm1_vs_arm0_le": 0.04,
+      "s240_2bit_wall_nll": 0.2104
+    },
+    "KG-S242-3": {
+      "gsm8k_nll_delta_arm1_vs_arm0_le": 0.03,
+      "gsm8k_adv_arm2null_minus_arm1_ge": 0.02
+    },
+    "KG-S242-4": {
+      "passkey_hits_eq": 40,
+      "passkey_total_eq": 40
+    },
+    "KG-S242-5": {
+      "matched_byte_rel_diff_le": 0.005,
+      "r5_probes_ge": 30,
+      "peak_vram_gib_lt": 7.5,
+      "require_3x_dash_I_parity": true,
+      "require_audit_check_pass": true,
+      "post_exit_gpu_mib_lt": 50
+    }
+  },
+  "gate_verification_scope": {
+    "in_script_gates": ["KG-S242-1", "KG-S242-2", "KG-S242-3", "KG-S242-4", "KG-S242-5_in_script"],
+    "external_cli_gates_required": ["aletheia_audit_check"]
+  }
+}

@@ -1,0 +1,47 @@
+I'll start by exploring the snapshot structure and verifying the file inventory.
+
+Shell is denied by policy — this is a read-only audit, so I'll use the file tools directly.
+
+25 files confirmed. Let me read the core files.
+
+Audit complete. All targeted Round-3 closures inspected directly.
+
+## Findings
+
+**Closure 1 — Fail-closed missing spend ledger: VERIFIED**
+- `require_ok(ledger_path.is_file(), "ERR_V2_LEDGER_MISSING", ...)` is the **first** statement in the guard, strictly before `load_strict_json_file(ledger_path)` at :292. No fail-open path remains. [modal_sgq4_v2_base_rlvr.py:287-292](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2_rlvr_audit/modal_sgq4_v2_base_rlvr.py)
+- Enforced on both entry points: `build_v2_dry_run_plan` (:2045) and `execute_live_v2_modal` (:2177).
+- Test coverage present: [test_sgq4_v2_base_rlvr.py:586-587](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2_rlvr_audit/test_sgq4_v2_base_rlvr.py) (alongside `ERR_V2_CUMULATIVE_CAP` :580 and `ERR_V2_GLOBAL_LADDER_CAP` :584).
+
+**Closure 2a — Identity alignment: VERIFIED**
+- Baseline arms (`_from_eval`, applied to all three of `A0_base`/`A2_plain_sft`/`A3B_sop25_sft` at :1995-2009): per-element `record_id` identity via `ERR_V2_BASE_ALIGN_ID` (:1967) plus `zip(..., strict=True)` and an explicit length check (:1965-1966); repair traces bound by per-element `theorem_name` via `ERR_V2_BASE_REPAIR_ALIGN_NAME`. [modal_sgq4_v2_base_rlvr.py:1964-1972](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2_rlvr_audit/modal_sgq4_v2_base_rlvr.py)
+- Candidate A4: full `record_id` list equality (`ERR_V2_A4_PASS8_ALIGN_ID`) and full `theorem_name` list equality (`ERR_V2_A4_REPAIR_ALIGN_NAME`) against `paired_test_recs`. [modal_sgq4_v2_base_rlvr.py:1660-1672](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2_rlvr_audit/modal_sgq4_v2_base_rlvr.py)
+- Ordering source is consistent across all three call sites — `test_eval_baseline.record_ids` from the SHA-pinned Stage-0 receipt (:1570, :2066, :2197).
+- Truncated/short-eval case correctly falls to the fail-closed `FAIL_CLOSED_EVAL_TRUNCATED` branch rather than skipping alignment (:1697-1715).
+
+**Closure 2b — Timeout lower bound: VERIFIED (math checks out)**
+- `1800 <= timeout_seconds <= 7800` enforced. [modal_sgq4_v2_base_rlvr.py:331-335](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2_rlvr_audit/modal_sgq4_v2_base_rlvr.py)
+- With `train_offset = min(5400, max(600, T−1260))` (:1086) and `eval_offset = max(180, T−180)` (:1576, `STAGE1_EVAL_DEADLINE_MARGIN_S = 180.0` at [sgq4_stage1.py:81-81](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2_rlvr_audit/sgq4_stage1.py)): for `T ≤ 1860` → `600 < T−180 ≥ 1620`; for `T > 1860` → `train ≤ T−1260 < T−180`. Strict inequality holds across the entire admissible range. The `min()` also caps any `max_rlvr_loop_wall_s` hyperparameter override.
+- New upper bound 7800 does not breach the cap: `7800/3600 × $6.90 = $14.95 ≤ $15.00`, independently re-checked by `ERR_V2_SETTLED_TIMEOUT_CAP` (:337-342).
+
+**Closure 3 — Remaining R2 items: VERIFIED**
+- Exactly three GPU subprocess spawns exist (:1249, :1471, :1598), each immediately followed by `wait_for_gpu_vram_teardown(require_nvml=True)` + fail-closed `require_ok`: rollout :1265-1272, train :1479-1486, eval :1606-1613. `require_nvml=True` makes absent NVML fail closed (:175).
+- `strip_lean_comments` handles char literals including escapes, with a prime-guard that avoids breaking `h'`/`x'` identifiers. [sgq4_v2_base_rlvr.py:154-164](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2_rlvr_audit/sgq4_v2_base_rlvr.py)
+- `norm_ast_lean_proof` applies the header-strip fallback on `SGQ4Error` (and on absent signature). [sgq4_v2_base_rlvr.py:214-222](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2_rlvr_audit/sgq4_v2_base_rlvr.py)
+- Only end-of-line `;` is stripped (`r";[ \t]*$"`); inline `;` and `<;>` survive (`<;>` does not match the anchor because `>` follows). [sgq4_v2_base_rlvr.py:228-230](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2_rlvr_audit/sgq4_v2_base_rlvr.py)
+- Compact JSON confirmed for both IPC payloads: `rollout_out_{k}.json` at :592 (path :1227) and `active_groups_{k}.json` at :1440 (path :1439).
+- `SHA256SUMS` has 25 lines covering exactly the 25 non-manifest snapshot files (26 on disk incl. the manifest itself), 1:1, no missing or extra entries. All eight shared digests are cross-consistent: PREREG `59374691…` = plan `prereg_v2_sha256`; proposal `d2b9f6e5…`, parent prereg `a1fd84f3…`, dataset summary `0774c3fa…`, Stage-0 rollouts `9e6cb0a7…`, and sealed baselines `f31ffe2e…`/`7264c7ee…`/`a5dd6cb8…` all match PREREG and `v2_dry_run_plan.json`. Test report `dry_run_plan_sha = "1b07a0bc443bf3ae"` matches the plan's `payload_sha256`; ledger `cumulative_total_usd = 13.8214` with no `v2_base_rlvr` key matches the plan's `prior_global_total_usd`/`prior_v2_usd = 0.0`.
+
+### Issues
+
+- **P2** — Digest *recomputation* for `SHA256SUMS` was not performed: all shell execution is blocked by a deny rule in this session, so I verified coverage and cross-document digest consistency only, not that each digest matches its file's actual bytes. Materiality is low because the runtime independently recomputes and fail-closed enforces every security-relevant digest at spend time (`verify_v2_h4_clearance_receipt` binds all 8 code modules + prereg + dataset summary + 3 sealed baselines, [modal_sgq4_v2_base_rlvr.py:241-269](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2_rlvr_audit/modal_sgq4_v2_base_rlvr.py); `_extract_aligned_baseline_vectors` re-verifies the baselines at :1949-1958). Operator action: run `sha256sum -c SHA256SUMS` immediately before spend.
+- **P3** — `str(tr.get("theorem_name")) == str(r.get("theorem_name"))` (:1969) would pass vacuously (`"None" == "None"`) if both sides lacked the key. Not reachable here: the SHA-pinned artifacts carry `theorem_name` on both pass@8 records and repair traces (e.g. `stage0_live_h200_result.json:388` and `:18281`). Consider an explicit non-empty assertion.
+- **P3** — Repair traces carry no `record_id`, so trace→record identity rests on `theorem_name` uniqueness within the n=200 set. Sound for these sealed artifacts; a duplicate name would degrade the check to positional.
+- **P3** — `ERR_V2_TIMEOUT_BOUNDS` test exercises only the upper bound (`7830`, test :516); no case pins the new `1800` lower bound.
+- **P3** — `_LEAN_TOKEN_RE` (sgq4_v2_base_rlvr.py:106-114) has no atomic `<;>` alternative, so it tokenizes as `< ; >`. The documented guarantee still holds (distinct from a bare `;`), but the distinction is incidental rather than explicit.
+
+## Summary
+
+P0: 0 | P1: 0 | P2: 1 | P3: 4
+
+VERDICT: CLEAR_FOR_LIVE_SPEND

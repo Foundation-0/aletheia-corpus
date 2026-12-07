@@ -1,0 +1,5 @@
+**[BLINDED PASS] Wave A R3 Verification Cleared — Gate-0 `W_K` Gradcheck & Pure-`Init` Lean (`wc-opti@0adba21dab86`, `P0=0 | P1=0 | P2=5`)**
+
+- **Audit Receipt:** `AUDIT_WAVE_A_R3_DEC04.md` (`sha256: 822af26eb34f2d03b25ddca1f34a15b35228b568ca7767b901b6331a8e4e5e9d`), **10/10** R2 P1 findings verified **CLOSED** across 3 non-Gemini external architectures (`vibe`, `qwen`, `hermes`).
+- **Probe-2 & Gate-0 Closure (`P1-1`):** `probe_fp4_cayley_bent4.py:555` (`dk[s]`) central-FD gradcheck passes across all `6` matrices (`worst_abs = 3.64e-11`, `W_K max|g| = 8.1681e-03`, err `3.27e-11`), `test_dec04_detreduce_gate0.py` passes `3x -I` bit-exact (`a469b102...`, incl. unit-scale Gaussian `W_K` stress), and full CPU re-run reproduces `HUNT_LIVE_PROBES.md` Tables 2A/2B + `1/20` `int64` `0`-ULP permutation digest.
+- **Lean `4.36.0` & Readiness:** `wc-opti/lean` (`OptiEquiv`, `UniversalJerkConservation`, `VerifyUniversalJerkAxioms`) passes `lake build` + `leanchecker --fresh RC=0` (`0` `Classical.choice`, `0` `.lake`), `dec04_detreduce_gate0/SHA256SUMS` (`9/9`) OK, `check_submission_readiness.py` & `audit-check` **PASS**.

@@ -1,0 +1,1356 @@
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 6cf5d05..b8c6222 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -1,10 +1,13 @@
+-name: HoloSphere CPU Verification (3-Mode Isolated)
++name: HoloSphere CPU & Lean 4.36.0 Verification
+ 
+ on:
+   push:
+     branches: [main]
+   pull_request:
+ 
++permissions:
++  contents: read
++
+ jobs:
+   verify-cpu:
+     runs-on: ubuntu-latest
+@@ -12,8 +15,8 @@ jobs:
+       matrix:
+         python-version: ["3.11", "3.12", "3.13"]
+     steps:
+-      - uses: actions/checkout@v4
+-      - uses: actions/setup-python@v5
++      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
++      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+         with:
+           python-version: ${{ matrix.python-version }}
+       - name: Install PyTorch CPU, setuptools, & HoloSphere (editable)
+@@ -21,7 +24,7 @@ jobs:
+           python3 -m pip install --upgrade pip "setuptools>=77" numpy
+           python3 -m pip install --index-url https://download.pytorch.org/whl/cpu torch
+           python3 -m pip install --no-build-isolation --no-deps -e .
+-      - name: Run 3-mode isolated -I test parity (0 bare asserts, 0 leaks)
++      - name: Run 3-mode isolated -I test parity (0 bare asserts, 0 leaks, 128/128 vendored digests)
+         env:
+           CUDA_VISIBLE_DEVICES: ""
+           PYTHONDONTWRITEBYTECODE: "1"
+@@ -29,25 +32,64 @@ jobs:
+           python3 -I -B tests/run_all.py
+           python3 -I -O -B tests/run_all.py
+           python3 -I -B -W error tests/run_all.py
+-      - name: Run PREREG-S114 CPU preflight parity
++      - name: Run PREREG-S114 CPU preflight parity & ptxas receipt gate
+         env:
+           CUDA_VISIBLE_DEVICES: ""
+           PYTHONDONTWRITEBYTECODE: "1"
+         run: |
+           python3 -I -B holosphere/benchmarks/prereg_s114_suite.py --cpu-preflight --json
+-      - name: Lean 4.36.0 static R13b certificate gate & optional live 51-theorem replay
++          python3 -I -B holosphere/kernels/ptxas_check.py --verify-receipts --json
++      - name: Verify 51-theorem Lean 4.36.0 certificate envelope (static R13b + replay)
+         env:
+           CUDA_VISIBLE_DEVICES: ""
+           PYTHONDONTWRITEBYTECODE: "1"
+         run: |
+           python3 -I -B lean/verify_holosphere_lean.py --check --json
+-          if python3 -I -B -c "import shutil, sys; sys.exit(0 if shutil.which('lean') else 1)"; then
+-            python3 -I -B lean/verify_holosphere_lean.py --verify-all-lean --json
+-          else
+-            echo "::notice title=Lean 4.36.0 live replay skipped::lean binary not preinstalled on ubuntu-latest; static R13b/SHA-256 --check passed. Run 'make lean-verify' locally with lean 4.36.0."
+-            if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+-              echo "### Lean 4.36.0 Verification" >> "$GITHUB_STEP_SUMMARY"
+-              echo "- Static R13b + SHA-256 certificate check (\`--check\`): **PASS**" >> "$GITHUB_STEP_SUMMARY"
+-              echo "- Live \`lean --verify-all-lean\` (5 modules, 51 theorems): **SKIPPED** (\`lean\` not installed on runner; run \`make lean-verify\` locally with \`leanprover/lean4:v4.36.0\`)." >> "$GITHUB_STEP_SUMMARY"
+-            fi
+-          fi
++
++  verify-lean-51:
++    runs-on: ubuntu-latest
++    timeout-minutes: 15
++    steps:
++      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
++      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
++        with:
++          python-version: "3.12"
++      - name: Cache Lean 4.36.0 toolchain
++        id: cache-lean4
++        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
++        with:
++          path: ${{ runner.tool_cache }}/lean-4.36.0
++          key: lean4-v4.36.0-${{ runner.os }}-${{ runner.arch }}-2b7ab1ed
++      - name: Install Lean 4.36.0 from SHA-256-verified official release
++        if: steps.cache-lean4.outputs.cache-hit != 'true'
++        env:
++          LEAN_TARBALL_URL: "https://github.com/leanprover/lean4/releases/download/v4.36.0/lean-4.36.0-linux.tar.zst"
++          LEAN_TARBALL_SHA256: "2b7ab1ed8b92d2e6abfaf41344823b510064dbc9c0260cac73eb496ab2dea6eb"
++          LEAN_DIR: ${{ runner.tool_cache }}/lean-4.36.0
++          TMP_ARCHIVE: ${{ runner.temp }}/lean-4.36.0-linux.tar.zst
++        run: |
++          set -euo pipefail
++          [ "$(uname -m)" = "x86_64" ]
++          curl --proto '=https' --tlsv1.2 -fsSL --retry 3 --retry-delay 5 \
++            -o "$TMP_ARCHIVE" "$LEAN_TARBALL_URL"
++          printf '%s  %s\n' "$LEAN_TARBALL_SHA256" "$TMP_ARCHIVE" | sha256sum -c -
++          mkdir -p "$LEAN_DIR"
++          tar --zstd -xf "$TMP_ARCHIVE" --strip-components=1 -C "$LEAN_DIR"
++          rm -f "$TMP_ARCHIVE"
++      - name: Run unconditional live 51-theorem Lean 4.36.0 replay & 3-mode R5 suite
++        env:
++          CUDA_VISIBLE_DEVICES: ""
++          PYTHONDONTWRITEBYTECODE: "1"
++          LEAN_DIR: ${{ runner.tool_cache }}/lean-4.36.0
++          LEAN_BIN_SHA256: "db7f559d05795e7af52e42bc966c90240a39dcb9712161c54c97afa546e20c00"
++        run: |
++          set -euo pipefail
++          printf '%s  %s\n' "$LEAN_BIN_SHA256" "$LEAN_DIR/bin/lean" | sha256sum -c -
++          export PATH="$LEAN_DIR/bin:$PATH"
++          lean --version
++          lean --version | grep -Fq "version 4.36.0,"
++          python3 -I -B lean/verify_holosphere_lean.py --check --json
++          python3 -I -B lean/verify_holosphere_lean.py --verify-all-lean --json
++          for flags in "-I -B" "-I -O -B" "-I -B -W error"; do
++            python3 $flags lean/test_holosphere_lean_r5.py
++          done
+diff --git a/Makefile b/Makefile
+index 126e72e..12e7020 100644
+--- a/Makefile
++++ b/Makefile
+@@ -2,19 +2,21 @@ PYTHON ?= python3
+ NVCC ?= nvcc
+ CUDA_ARCH ?= sm_86
+ 
+-.PHONY: help test test-3mode bench-cpu lean-verify lean-test cuda-build cuda-verify-e2e audit-hygiene clean
++.PHONY: help test test-3mode bench-cpu lean-verify lean-test cuda-build cuda-build-all cuda-verify-ptxas cuda-verify-e2e audit-hygiene clean
+ 
+ help:
+ 	@echo "HoloSphere targets:"
+-	@echo "  make test            Run CPU unit test suite (CUDA_VISIBLE_DEVICES='')"
+-	@echo "  make test-3mode      Run 3-mode isolated -I parity (-I -B, -I -O -B, -I -B -W error)"
+-	@echo "  make bench-cpu       Run PREREG-S114 CPU preflight parity & gradcheck benchmark"
+-	@echo "  make lean-verify     Verify pure-Init Lean 4.36.0 suite (5 modules, 51 theorems, 0 sorryAx)"
+-	@echo "  make lean-test       Run 3-mode isolated -I Lean R5 verification test suite"
+-	@echo "  make cuda-build      Compile bare-metal sm_86 CUDA kernel (printing ptxas register & spill stats)"
+-	@echo "  make cuda-verify-e2e Verify 16/16 zero-spill E2E engine ptxas + Zone-B live receipts & stdlib ABI"
+-	@echo "  make audit-hygiene   Verify 0 bare asserts, 0 /home/ leaks, 0 weights, 0 __pycache__"
+-	@echo "  make clean           Remove build artifacts and bytecode"
++	@echo "  make test              Run CPU unit test suite (CUDA_VISIBLE_DEVICES='')"
++	@echo "  make test-3mode        Run 3-mode isolated -I parity (-I -B, -I -O -B, -I -B -W error)"
++	@echo "  make bench-cpu         Run PREREG-S114 CPU preflight parity & gradcheck benchmark"
++	@echo "  make lean-verify       Verify pure-Init Lean 4.36.0 suite (5 modules, 51 theorems, 0 sorryAx)"
++	@echo "  make lean-test         Run 3-mode isolated -I Lean R5 verification test suite"
++	@echo "  make cuda-build        Compile 27-kernel su2_holonomy_scan_sm86.cu unit (printing ptxas register & spill stats)"
++	@echo "  make cuda-build-all    Compile all 40/40 core/S117/V3 sm_86 kernels offline via local nvcc (0 B spills enforced)"
++	@echo "  make cuda-verify-ptxas Verify 13 pinned nvcc 13.4.92 ptxas receipts (S117 11/11 + V3 2/2) + 27-kernel SU(2) source SHA"
++	@echo "  make cuda-verify-e2e   Verify 16/16 zero-spill E2E engine ptxas + Zone-B live receipts & stdlib ABI"
++	@echo "  make audit-hygiene     Verify 0 bare asserts, 0 /home/ leaks, 0 weights, 0 __pycache__"
++	@echo "  make clean             Remove build artifacts and bytecode"
+ 
+ test:
+ 	CUDA_VISIBLE_DEVICES="" PYTHONDONTWRITEBYTECODE=1 $(PYTHON) -B -m unittest discover -s tests -p "test_*.py" -v
+@@ -59,3 +61,13 @@ clean:
+ 	rm -rf build dist *.egg-info holosphere/kernels/csrc/*.so holosphere/kernels/csrc/*.o
+ 	find . -name "__pycache__" -type d -prune -exec rm -rf {} +
+ 	find . -name "*.pyc" -delete
++
++# Local offline nvcc compile of all 40/40 core/S117/V3 sm_86 kernels (27 + 11 + 2, 0 B spills enforced)
++cuda-build-all:
++	CUDA_VISIBLE_DEVICES="" PYTHONDONTWRITEBYTECODE=1 $(PYTHON) -I -B holosphere/kernels/ptxas_check.py \
++		--nvcc "$(NVCC)" --arch "$(CUDA_ARCH)" --compile --json
++
++# CPU receipt check: verifies 13 committed nvcc 13.4.92 receipts (S117 11/11 + V3 2/2) + 27-kernel SU(2) source presence/SHA
++cuda-verify-ptxas:
++	CUDA_VISIBLE_DEVICES="" PYTHONDONTWRITEBYTECODE=1 $(PYTHON) -I -B holosphere/kernels/ptxas_check.py \
++		--verify-receipts --json
+diff --git a/README.md b/README.md
+index f373729..60eca7c 100644
+--- a/README.md
++++ b/README.md
+@@ -57,9 +57,11 @@ Input x_t in S^{d-1}
+ 
+ ## Verified Empirical & Formal Foundation (`S106–S114`, Honest Law-4 Scorecard)
+ 
+-HoloSphere retains **only** mechanisms that survived preregistered RTX 3080 (`mlos` Zone-B hardware-stamped) experiments and explicit falsification audits — and transparently documents every falsified hypothesis and structural obstruction in [`research/SCORECARD_S106_S114.md`](research/SCORECARD_S106_S114.md).
++HoloSphere retains **only** mechanisms that survived preregistered RTX 3080 experiments (with `mlos` Zone-B receipts certifying **source binding and functional/determinism provenance only** — never controlled laptop energy or power) and explicit falsification audits — and transparently documents every falsified hypothesis and structural obstruction in [`research/SCORECARD_S106_S114.md`](research/SCORECARD_S106_S114.md).
+ 
+-| Track | Mechanism / Experiment | Literal Locked Verdict | Headline Verified Result (`WEIGHTS=0`, Zone-B Stamped) | Provenance |
++> **Verification & Energy Scope Note:** The `51/51` pure-`Init` `Lean 4.36.0` proofs (`lean/`, verified live by the required `verify-lean-51` CI job and `make lean-verify`; note `verify_holosphere_lean.py --check` alone replays the certificate envelope without re-scanning `.lean` sources), the `128/128` vendored `silisense` `profile_sha256()` digests (`tests/fixtures/silisense_128_profile_digests.json`), and the offline `nvcc 13.4.92` `ptxas` checks (`make cuda-verify-ptxas` verifies `13` committed zero-spill kernel receipts — `S117` `11/11` + `V3` `2/2` — plus source presence and SHA-256 `8171710f…` of the `27`-kernel core `SU(2)` unit, while full `40/40` core/S117/V3 `0 B`-spill compilation holds locally via `make cuda-build-all` with `nvcc`; separately, `make cuda-verify-e2e` verifies the `+16/16` E2E kernel receipts) are mechanically checked in CI/locally. Live RTX 3080 Laptop (`GA104M`) runtime figures in the table below (including `148,382 tok/s`, `2.409×`, `20.51` / `21.52 us/tok`, `135,250.38` / `47,781.41` / `24,053.71 tok/s`, `3.064×` / `2.513×`, `2,768.90 MiB`, `466.24` / `464.62 us/tok`, `1.431e-6` logit parity, and BER canary `0` clean / `16/16` SEC `0.0` / `1/1` DED) are **author-reported GPU measurement claims**, not re-run in CPU CI and not bound by the offline `ptxas` receipts. **Uncontrolled Laptop Telemetry Exclusion:** `mlos` Zone-B receipts certify source binding and functional/determinism provenance only — never controlled energy or power; any pre-existing RTX 3080 Laptop (`GA104M`) `mJ/tok†` / `W†` readings retained in historical table rows below (specifically `S117` `0.4105 mJ/tok†`, `S117` E2E `0.725` / `1.1728` / `3.1432 mJ/tok†`, and `S114` `1.431 mJ/tok†` / `-40.1%†` `mJ/tok†`) are **uncontrolled mobile-GPU laptop telemetry**, explicitly excluded from Zone-B certificates and not claimed as controlled energy measurements. `include/razor_abi_4byte_sys.h` (`Apache-2.0`) is **layout-compatible** with `Moissanite-Labs/silisense` (`MIT`, distinct include guard).
++
++| Track | Mechanism / Experiment | Literal Locked Verdict | Headline Verified Result (`WEIGHTS=0`, Zone-B = Source & Determinism Provenance Only) | Provenance |
+ | :--- | :--- | :---: | :--- | :--- |
+ | **`S106 H6c`** | Native Hopf-$S^3$ coupled quaternion residual (`0` extra params) | **`CONFIRMED`** | **`-11.5%` Val BPB** (`2.6612` & `2.6197` vs flat `2.9348` & `3.0295`) at exact `10,818,432`-param parity; even 3-bit PTQ Hopf (`2.663`) beats FP32 flat (`2.982`). *(Caveat: unfused eager ops `2.57×` slower — motivating HoloSphere fusion.)* | `Foundation-0/aletheia#102` |
+ | **`S107 H7b`** | Path-ordered $SU(2)$ holonomy scan (`T=512` train $\to$ `T=2048` zero-shot) | **`PARTIAL`** | **`-7.37%` (`z=-13.32`)** `4×` `T=2048` BPB vs `RoPE-2D-nGPT`, **`-8.13%`** vs `Block4-RandOrtho`, **`-15.38%`** vs `RoPE-2D-Std`, **`-4.93%`** vs `LieRE-4D` (`N0`). *(Eager `3.913×` slowdown & QK-only $S_3/A_5$ floor motivated `H14a`/`H14c`!)* | `Foundation-0/aletheia#105` |
+@@ -72,7 +74,7 @@ HoloSphere retains **only** mechanisms that survived preregistered RTX 3080 (`ml
+ | **`S117` + `S118` + `S119` + `S120`** | Chunk32 Woodbury Ops + `W10-OBS-61` `HMMA.16816` + `16`-Warp `d=512` CellOp `.sys` Canary + `2I` Spinor-Barrington + Cross-Spine Bridges | **`40/40` `0 B`-Spill Kernels + Live Zone-B** | Live RTX 3080 (`sm_86`) `d=512, L=12`: **`W10-OBS-61` `HMMA.16816` backward `148,382 tok/s` (`220.84 ms`, `2.409×` over Choice B, `0.4105 mJ/tok†`)**; V3 `d=512` CellOp **`20.51 us/tok`** / **`21.52 us/tok`** E2E (`0`-`POPC` dual-SWAR hot path, `0 B` tied `FWHT_256 × bent4`, **`16/16` live `.sys` BER canary `0.0` bit-exact**, `0` clean PCIe writes, `1/1` DED); `include/razor_abi_4byte_sys.h` (UB-free `64 B` `.sys` ABI + `48/48` upper-bit closure); `holosphere/barrington_su2.py`; `holosphere/bridges.py`. | [`Moissanite-Labs/silisense`](https://github.com/Moissanite-Labs/silisense) · [`ahrazzle/holosphere-v2-cayleysu2-15m`](https://huggingface.co/ahrazzle/holosphere-v2-cayleysu2-15m) |
+ | **`S117` E2E Engine** | Persistent Multi-Chunk Fused V3 Training (`holosphere_v3_ext.cu`) + Real-Weight Bare-Metal Inference (`holosphere_v3_infer_sm86.cu`, `D<=512, H<=16`) | **`+16/16` (`56/56` Total) `0 B`-Spill Kernels + Live RTX 3080 (measured on pre-refactor sources, not re-run on the committed sources)** | Live RTX 3080 (measured on pre-refactor sources, not re-run on the committed sources) (`mlos_zone_b_s117_e2e_engine.json`, `c989c697...`, pre-PR capture `git_head: null`): Core `6L` persistent `Chunk32` fwd+bwd **`135,250.38 tok/s` (`0.725 mJ/tok†`, `3` launches/layer vs `512`)**; `15.23M` `B=1 T=8192` prefill **`47,781.41 tok/s` (`1.1728 mJ/tok†`, `3.318×†` less energy vs Slot-6 `3.891 mJ/tok†`)**; `B=4 T=8192` train (`gc=True`) **`24,053.71 tok/s` (`3.064×` vs Slot-6 `7,851 tok/s`, `2.513×` vs same-batch `B=4` `9,572.5 tok/s`, `3.1432 mJ/tok†`, `2,768.90 MiB`)**; real-weight inference on early 80-step `eval_bpb=4.25` checkpoint (`945,280` `A_16` `uint64_t` blocks, `0` syndrome errors, `1.431e-6` logit parity, `16/16` SEC `0.0` bit-exact, `1/1` DED + `Weft` `16 B` $\Pi_{t_0}$ rollback `64/64` bit-exact, **`466.24 us/tok` / `2,145 tok/s`** trained head & **`464.62 us/tok` / `2,152 tok/s`** `0 B` tied `FWHT_256`). | `holosphere/e2e_engine.py` · `holosphere/e2e_inference.py` |
+ | **`S114` (`H14a` + `V2`)** | Fused `sm_86` `SU(2)` Holonomy + `Cayley2x2` + `cayley_su2` | **`H14a CONFIRMED` + `V2` Live** | **`27/27` `0 B`-spill `sm_86` kernels**: **`0.6313×` `RoPE-2D-nGPT`** (`71.57 ms`, **`-13.4%` VRAM**, **`-40.1%†` `mJ/tok†` at `1.431 mJ/tok†`**, `6.35×` vs eager `H7b`); `Cayley2x2` **`9.77×`**, `Hopf-S^3+Cayley2x2` **`28.58×`**; measured FP32 parity `<= 5.87e-6` (V1 fiber-major `348.37 GB/s` = `97.69%` Triad; V2 zero-permute `329.40 GB/s` = `92.37%` Triad). | `Moissanite-Labs/silikernels#3` |
+-| **`S114` (`H14b`)** | Equal-Wall-Clock (`CS-08`) + Equal-Step `15M` Showdown (`7` arms × `3` seeds) | **`CONFIRMED`** | **`3/3` unlooped `HoloSphere-V2` arms pass ALL gates (`C1/C2/C3`)**: **`#1` SFU-free `CayleySU2`** **`-11.31%`** Eq-WC `T=2048` (`t=-15.43, p_t=0.00418`; **`-20.16%`** vs `RoPE-2D-Std`), **`-4.80%`** Eq-WC `T=512` (`p_t=0.00228`), **`0.80×†`** `mJ/tok†`; **`#2` `Stage1a-Cayley2x2`** **`-10.81%`** (`p_t=0.00155`, **`#1` Eq-Step `-7.40%` `p_t=0.000079`**); **`#3` `SU2-Unlooped`** **`-10.00%`**, **`0.76×†`** `mJ/tok†`. `RoPE+MarkovMTP8` control `+0.66%` (zero MTP confound). | `research/SCORECARD_S106_S114.md` |
++| **`S114` (`H14b`)** | Equal-Wall-Clock (`CS-08`) + Equal-Step `15M` Showdown (`7` arms × `3` seeds) | **`CONFIRMED`** | **`3/3` unlooped `HoloSphere-V2` arms pass ALL gates (`C1/C2/C3`)**: **`#1` SFU-free `CayleySU2`** **`-11.31%`** Eq-WC `T=2048` (`t=-15.43, p_t=0.00418`; **`-20.16%`** vs `RoPE-2D-Std`), **`-4.80%`** Eq-WC `T=512` (`p_t=0.00228`); **`#2` `Stage1a-Cayley2x2`** **`-10.81%`** (`p_t=0.00155`, **`#1` Eq-Step `-7.40%` `p_t=0.000079`**); **`#3` `SU2-Unlooped`** **`-10.00%`**. `RoPE+MarkovMTP8` control `+0.66%` (zero MTP confound). | `research/SCORECARD_S106_S114.md` |
+ | **`S114` (`H14c`)** | Full Covariant $(Q,K,V)$ + $\Pi_t^{-1} O_t$ on Non-Abelian $S_3$ / $A_5$ (`5` arms × `3` seeds) | **`FALSIFIED`** | `Full-Covariant-QKV` ranked **`#1/5` on $S_3$ (`35.30%` OOD, `+15.81 pp` vs `RoPE` `p_t=0.00943`)**, below locked `>= 50%` gate (`+4.24 pp` vs `QK-Only`); $A_5$ remained near chance (`2.58%` vs `2.42%` `RoPE`). Directly confirms the **softmax convex-hull group-closure obstruction**. | `research/SCORECARD_S106_S114.md` |
+ 
+ † Energy figures (mJ/tok, W, and energy ratios) come from RTX 3080 laptop NVML readings in sessions that were not controlled (machine moved, in use, or unplugged). They are uncontrolled and provisional, not controlled results.
+@@ -110,6 +112,11 @@ make bench-cpu
+ 
+ # Verify all 51 pure-Init Lean 4.36.0 invariants across 5 modules (requires lean 4.36.0)
+ make lean-verify
++
++# Verify 13 pinned nvcc 13.4.92 ptxas kernel receipts (S117 11/11 + V3 2/2) + 27-kernel SU(2) source SHA on CPU
++make cuda-verify-ptxas
++# Compile all 40/40 core/S117/V3 sm_86 kernels offline via local nvcc (0 B spills enforced)
++make cuda-build-all
+ ```
+ 
+ ```python
+diff --git a/holosphere/chunk32_ops.py b/holosphere/chunk32_ops.py
+index 25f7e2c..ac6400f 100644
+--- a/holosphere/chunk32_ops.py
++++ b/holosphere/chunk32_ops.py
+@@ -379,12 +379,12 @@ def verify_s117_ptxas_receipt(csrc_dir: Path = DEFAULT_CSRC_DIR) -> Dict[str, An
+ 
+ def verify_v3_frontier_ptxas_receipt(csrc_dir: Path = DEFAULT_CSRC_DIR) -> Dict[str, Any]:
+     """Fail-closed verification of ``ptxas_v3_frontier_zero_spill_receipt.json`` against ``holosphere_v3_frontier_sm86.cu``."""
+-    cu_sha, _rec, kernels, sass = _verify_ptxas_receipt_core(
++    cu_sha, rec, kernels, sass = _verify_ptxas_receipt_core(
+         csrc_dir=csrc_dir,
+         cu_filename=V3_CU_FILENAME,
+         rec_filename=V3_PTXAS_FILENAME,
+         expected_symbols=EXPECTED_V3_KERNEL_SYMBOLS,
+-        require_zero_spill_key=False,
++        require_zero_spill_key=True,
+     )
+     hmma = sass.get("HMMA_16816")
+     idp4a = sass.get("IDP4A")
+@@ -396,7 +396,7 @@ def verify_v3_frontier_ptxas_receipt(csrc_dir: Path = DEFAULT_CSRC_DIR) -> Dict[
+     )
+     return {
+         "total_kernels": len(kernels),
+-        "zero_spill_kernels": len(kernels),
++        "zero_spill_kernels": rec["zero_spill_kernels"],
+         "cu_sha256": cu_sha,
+         "sass_HMMA_16816": hmma,
+         "sass_IDP4A": idp4a,
+diff --git a/holosphere/kernels/csrc/README.md b/holosphere/kernels/csrc/README.md
+index 031b8c8..68f11e5 100644
+--- a/holosphere/kernels/csrc/README.md
++++ b/holosphere/kernels/csrc/README.md
+@@ -21,8 +21,8 @@ This directory hosts **56 bare-metal zero-spill NVIDIA Ampere `sm_86` CUDA/PTX k
+ ## Track S117 Full-Stack Collapse & Razor `.sys` Canary (`holosphere_h256_chunk32_sm86.cu`)
+ 
+ - **Zero-Spill Gate (`ptxas_s117_zero_spill_receipt.json`):** **`11/11` kernels `0 B` stack / `0 B` spills** (`LDL: 0, STL: 0, ATOMG_GPU: 0, MEMBAR_GL: 0, IDP4A: 16, IMMA_16832: 6, RED_SYS: 2, MEMBAR_SYS: 2`).
+-- **Single-CTA `16`-Warp `d_model = 512` V2 CellOp (`s117_uniform_cell_16warp_d512_v2_sm86`):** `48` regs, `16,040 B` SMEM, `0` cross-CTA barriers; live RTX 3080 (`GA104M`) **`26.23 us/tok`** CellOp-only and **`27.43 us/tok` / `0.989 mJ/tok†`** full E2E with `0 B`-VRAM tied `FWHT_256 x bent4` LM head (`1.83e-7` parity vs FP64 dense) + double-buffered inline `[16, 11, 4]` LSB SECDED `.sys` BER canary (**`0` clean PCIe writes, `16/16` SEC `0.0` bit-exact across all `512` hidden floats & `256` logits, `1/1` DED flagged**).
+-- **Razor `64 B` `.sys` Telemetry ABI (`include/razor_abi_4byte_sys.h`):** Cacheline-aligned `HoloSphereRazorCanary64` (`sizeof=64, alignof=64`) + `16 B` `HoloSpherePiRollback16` (`Apache-2.0` SPDX) bridging `30 kHz` BER detection to [`Moissanite-Labs/silisense`](https://github.com/Moissanite-Labs/silisense). *Scope boundary:* `[16, 11, 4]` LSB SECDED covers `16/16` LSB flips and `120/120` 2-bit LSB pairs (`0/48` on signed-nibble upper bits `1..3` alone); `include/razor_abi_4byte_sys.h` closes `48/48` upper-bit single faults via folded `bit1^bit2^bit3` parity (`0` extra DRAM B) and epoch-rotated bit-plane checks (`b = epoch & 3`).
++- **Single-CTA `16`-Warp `d_model = 512` V2 CellOp (`s117_uniform_cell_16warp_d512_v2_sm86`):** `48` regs, `16,040 B` SMEM, `0` cross-CTA barriers; live RTX 3080 Laptop (`GA104M`) **`26.23 us/tok`** CellOp-only and **`27.43 us/tok`** full E2E with `0 B`-VRAM tied `FWHT_256 x bent4` LM head (`1.83e-7` parity vs FP64 dense) + double-buffered inline `[16, 11, 4]` LSB SECDED `.sys` BER canary (**`0` clean PCIe writes, `16/16` SEC `0.0` bit-exact across all `512` hidden floats & `256` logits, `1/1` DED flagged**).
++- **Razor `64 B` `.sys` Telemetry ABI (`include/razor_abi_4byte_sys.h`):** Cacheline-aligned `HoloSphereRazorCanary64` (`sizeof=64, alignof=64`) + `16 B` `HoloSpherePiRollback16` (`Apache-2.0` SPDX; **layout-compatible** with [`Moissanite-Labs/silisense`](https://github.com/Moissanite-Labs/silisense) — matching struct layout, field offsets, and helper semantics, while `silisense` uses `MIT` SPDX and its own include guard). *Scope boundary:* `[16, 11, 4]` LSB SECDED covers `16/16` LSB flips and `120/120` 2-bit LSB pairs (`0/48` on signed-nibble upper bits `1..3` alone); `include/razor_abi_4byte_sys.h` closes `48/48` upper-bit single faults via folded `bit1^bit2^bit3` parity (`0` extra DRAM B) and epoch-rotated bit-plane checks (`b = epoch & 3`).
+ 
+ ## Core Isomorphism: `1` Unit Quaternion `q ∈ SU(2)` = `1` `float4` (`LDG.E.128`)
+ 
+@@ -35,3 +35,8 @@ This directory hosts **56 bare-metal zero-spill NVIDIA Ampere `sm_86` CUDA/PTX k
+ - **V2 Beltrami `Cayley2x2` & Zero-HBM-Epilogue `Hopf-S^3 + Cayley2x2` (`+8` kernels, FP32 & BF16):** Packs `2` channel pairs per `float4` quad (`LDG.E.128`) with closed-form reverse-mode adjoint $\partial\mathcal{L}/\partial w = \frac{2}{1+w^2}(g_0 y_1 - g_1 y_0)$ (`9.77×` / `28.58×` vs eager).
+ - **Safety Hardening:** `m2 < 1e-3f` SLERP antipodal radial-term guard (eliminating `O(eps^-3)` gradient spikes just above `eps^2`), `q_norm(0) -> (1, 0, 0, 0)` non-sticky identity fallback, host `_valid_eps(eps)` + `int64_t` grid checks, and explicit `stride % 4 == 0` / `% 3 == 0` divisibility guards in `cuda_bridge.py`.
+ - **Zero-Spill Gate (`ptxas -v`):** All **`27/27`** exported kernels (`17` `__global__` templates) compiled with `nvcc -O3 -std=c++17 -arch=sm_86 --ptxas-options=-v` report **`0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads`**.
++
++## Receipt Scope vs. Live RTX 3080 Measurement Claims
++
++- **Offline `ptxas` Toolchain Scope (`40/40` Core/S117/V3 + `16/16` E2E = `56/56` `0 B`-Spill Kernels):** The pinned JSON receipts (`ptxas_s117_zero_spill_receipt.json` `11/11` + `ptxas_v3_frontier_zero_spill_receipt.json` `2/2`) record `nvcc 13.4.92` (`Build cuda_13.4.r13.4/compiler.38855100_0`, `sm_86`) register and SASS counts (and `ptxas_e2e_engine_zero_spill_receipt.json` covers the `+16/16` E2E kernels via `make cuda-verify-e2e`). On other CUDA 13.x toolchains (e.g., `nvcc 13.0` / `13.2`), per-kernel register counts may vary by `±1` while preserving `0 B` stack frame and `0 B` spill stores/loads. Run `make cuda-build-all` (offline `nvcc`, no GPU required) to verify all `40/40` core/S117/V3 kernels (`27 + 11 + 2`) have `0 B` spill on your local `nvcc`, or `make cuda-verify-ptxas` to check the pinned receipts on CPU.
++- **Measurement Claims vs. Receipt-Certified Results (Uncontrolled Laptop Telemetry Exclusion):** Live RTX 3080 Laptop (`GA104M`) runtime figures cited above (`148,382.09 tok/s`, `2.409×`, `20.51` / `21.52 us/tok`, `46,468 tok/s`, `26.23` / `27.43 us/tok`, `135,250.38` / `47,781.41` / `24,053.71 tok/s`, `3.064×` / `2.513×`, `2,768.90 MiB`, `466.24` / `464.62 us/tok`, BER canary `0 / 16 / 0.0 / 1`, `1.96e-7` / `1.83e-7` vs FP64, and `1.431e-6` logit parity) are **author-reported live RTX 3080 Laptop measurement claims** — they are not re-executed in CPU CI and are **not** cryptographically bound by the offline `ptxas` zero-spill receipts. All `†`-marked `mJ/tok†` / energy-ratio figures retained above (in both `S117 E2E` and `S117 V3 Frontier`) are **uncontrolled mobile-GPU laptop telemetry**, explicitly excluded from `mlos` Zone-B provenance certificates (which certify **source binding and functional/determinism provenance only** — never controlled energy or power).
+diff --git a/holosphere/kernels/csrc/ptxas_s117_zero_spill_receipt.json b/holosphere/kernels/csrc/ptxas_s117_zero_spill_receipt.json
+index 7709ac9..9e76a6a 100644
+--- a/holosphere/kernels/csrc/ptxas_s117_zero_spill_receipt.json
++++ b/holosphere/kernels/csrc/ptxas_s117_zero_spill_receipt.json
+@@ -308,6 +308,7 @@
+     "STL": 0
+   },
+   "schema": "holosphere.track_s117.ptxas_zero_spill_receipt.v3",
++  "toolchain_note": "Recorded with nvcc 13.4.92 (Build cuda_13.4.r13.4/compiler.38855100_0, sm_86); register counts may vary by +/-1 on other CUDA 13.x toolchains (e.g., 13.0/13.2) while preserving 0 B stack/spill.",
+   "total_kernels": 11,
+   "zero_spill_kernels": 11
+ }
+diff --git a/holosphere/kernels/csrc/ptxas_v3_frontier_zero_spill_receipt.json b/holosphere/kernels/csrc/ptxas_v3_frontier_zero_spill_receipt.json
+index 0c3183c..9c80592 100644
+--- a/holosphere/kernels/csrc/ptxas_v3_frontier_zero_spill_receipt.json
++++ b/holosphere/kernels/csrc/ptxas_v3_frontier_zero_spill_receipt.json
+@@ -77,5 +77,7 @@
+     "total_insns": 3072
+   },
+   "schema": "holosphere.track_s117.ptxas_v3_frontier_zero_spill.v1",
+-  "total_kernels": 2
++  "toolchain_note": "Recorded with nvcc 13.4.92 (Build cuda_13.4.r13.4/compiler.38855100_0, sm_86); register counts may vary by +/-1 on other CUDA 13.x toolchains (e.g., 13.0/13.2) while preserving 0 B stack/spill.",
++  "total_kernels": 2,
++  "zero_spill_kernels": 2
+ }
+diff --git a/holosphere/kernels/ptxas_check.py b/holosphere/kernels/ptxas_check.py
+new file mode 100644
+index 0000000..f31921b
+--- /dev/null
++++ b/holosphere/kernels/ptxas_check.py
+@@ -0,0 +1,270 @@
++#!/usr/bin/env python3
++"""Offline 40-kernel Ampere sm_86 ptxas zero-spill compiler & receipt checker (pure stdlib).
++
++Covers the 3 core HoloSphere CUDA translation units (40 kernels total):
++  1. `su2_holonomy_scan_sm86.cu`        (27 kernels)
++  2. `holosphere_h256_chunk32_sm86.cu`  (11 kernels, receipt-pinned in `ptxas_s117_zero_spill_receipt.json`)
++  3. `holosphere_v3_frontier_sm86.cu`   ( 2 kernels, receipt-pinned in `ptxas_v3_frontier_zero_spill_receipt.json`)
++
++Zero GPU touch, zero torch dependency, zero bare asserts. Compiles into an ephemeral
++temporary directory so no `.so`/`.o` binaries are ever left in the repository.
++"""
++
++from __future__ import annotations
++
++import hashlib
++import json
++from pathlib import Path
++import re
++import subprocess
++import sys
++import tempfile
++from typing import Any, Dict, List, Sequence, Tuple
++
++REPO_ROOT = Path(__file__).resolve().parent.parent.parent
++if str(REPO_ROOT) not in sys.path:
++    sys.path.insert(0, str(REPO_ROOT))
++
++from holosphere.chunk32_ops import (
++    DEFAULT_CSRC_DIR,
++    verify_s117_ptxas_receipt,
++    verify_v3_frontier_ptxas_receipt,
++)
++from holosphere.errors import HoloSphereError, require_ok
++
++DEFAULT_INCLUDE_DIR = REPO_ROOT / "include"
++
++CORE_40_CU_SPECS: Tuple[Tuple[str, int], ...] = (
++    ("su2_holonomy_scan_sm86.cu", 27),
++    ("holosphere_h256_chunk32_sm86.cu", 11),
++    ("holosphere_v3_frontier_sm86.cu", 2),
++)
++
++_ENTRY_RE = re.compile(r"Compiling entry function '([^']+)'")
++_SPILL_RE = re.compile(r"(\d+) bytes stack frame, (\d+) bytes spill stores, (\d+) bytes spill loads")
++_REGS_RE = re.compile(r"Used (\d+) registers")
++
++
++def parse_ptxas_verbose(stderr: str, *, expected_kernels: int | None = None) -> Dict[str, Any]:
++    """Parse `nvcc --ptxas-options=-v` output and fail closed on any stack frame or spill."""
++    require_ok(isinstance(stderr, str), "ptxas stderr must be str", code="PTXAS_BAD_LOG")
++    kernels: List[Dict[str, Any]] = []
++    cur: Dict[str, Any] | None = None
++    for line in stderr.splitlines():
++        m_ent = _ENTRY_RE.search(line)
++        if m_ent is not None:
++            cur = {
++                "symbol": m_ent.group(1),
++                "registers": None,
++                "stack_frame_bytes": None,
++                "spill_store_bytes": None,
++                "spill_load_bytes": None,
++            }
++            kernels.append(cur)
++            continue
++        m_sp = _SPILL_RE.search(line)
++        if m_sp is not None:
++            sf, ss, sl = int(m_sp.group(1)), int(m_sp.group(2)), int(m_sp.group(3))
++            require_ok(
++                sf == 0 and ss == 0 and sl == 0,
++                f"Non-zero stack/spill detected in {cur['symbol'] if cur is not None else '<orphan>'}: {sf}/{ss}/{sl}",
++                code="PTXAS_SPILL_DETECTED",
++            )
++            require_ok(cur is not None, "Spill stats appeared before any entry function header", code="PTXAS_ORPHAN_STATS")
++            require_ok(
++                cur["stack_frame_bytes"] is None,
++                f"Duplicate spill stats for {cur['symbol']}",
++                code="PTXAS_DUPLICATE_STATS",
++            )
++            cur["stack_frame_bytes"] = sf
++            cur["spill_store_bytes"] = ss
++            cur["spill_load_bytes"] = sl
++        m_rg = _REGS_RE.search(line)
++        if m_rg is not None:
++            require_ok(cur is not None, "Register stats appeared before any entry function header", code="PTXAS_ORPHAN_STATS")
++            require_ok(
++                cur["registers"] is None,
++                f"Duplicate register stats for {cur['symbol']}",
++                code="PTXAS_DUPLICATE_STATS",
++            )
++            cur["registers"] = int(m_rg.group(1))
++
++    require_ok(len(kernels) > 0, "No compiled kernels found in ptxas output", code="PTXAS_NO_KERNELS")
++    if expected_kernels is not None:
++        require_ok(
++            len(kernels) == expected_kernels,
++            f"Expected {expected_kernels} kernels, parsed {len(kernels)}",
++            code="PTXAS_COUNT_MISMATCH",
++        )
++
++    zero_spill = 0
++    max_regs = 0
++    for k in kernels:
++        require_ok(
++            k["stack_frame_bytes"] is not None and k["registers"] is not None,
++            f"Incomplete ptxas stats for {k['symbol']}",
++            code="PTXAS_INCOMPLETE_STATS",
++        )
++        zero_spill += 1
++        if k["registers"] > max_regs:
++            max_regs = k["registers"]
++
++    return {
++        "total_kernels": len(kernels),
++        "zero_spill_kernels": zero_spill,
++        "max_registers": max_regs,
++        "kernels": kernels,
++    }
++
++
++def verify_all_40_receipts(csrc_dir: Path = DEFAULT_CSRC_DIR) -> Dict[str, Any]:
++    """Verify the pinned S117 (11) & V3 Frontier (2) receipts and core SU(2) (27) CUDA source presence."""
++    su2_path = csrc_dir / "su2_holonomy_scan_sm86.cu"
++    require_ok(su2_path.is_file(), f"Missing {su2_path}", code="PTXAS_NO_CU")
++    su2_sha = hashlib.sha256(su2_path.read_bytes()).hexdigest()
++
++    s117 = verify_s117_ptxas_receipt(csrc_dir)
++    v3 = verify_v3_frontier_ptxas_receipt(csrc_dir)
++
++    receipt_zero = int(s117["zero_spill_kernels"]) + int(v3["zero_spill_kernels"])
++    return {
++        "schema": "holosphere.ptxas_40_receipts_verified.v1",
++        "receipt_toolchain": "nvcc 13.4.92 (Build cuda_13.4.r13.4/compiler.38855100_0, sm_86)",
++        "toolchain_scope_note": (
++            "Pinned ptxas register/SASS counts are scoped to nvcc 13.4.92; other CUDA 13.x "
++            "toolchains (e.g. 13.0/13.2) may vary register counts by +/-1 while preserving 0 B spill."
++        ),
++        "total_kernels_catalogued": 40,
++        "receipt_verified_zero_spill_kernels": receipt_zero,
++        "core_su2_cu_sha256": su2_sha,
++        "core_su2_expected_kernels": 27,
++        "s117_receipt": s117,
++        "v3_frontier_receipt": v3,
++    }
++
++
++def compile_all_40_kernels(
++    csrc_dir: Path = DEFAULT_CSRC_DIR,
++    include_dir: Path = DEFAULT_INCLUDE_DIR,
++    *,
++    nvcc: str = "nvcc",
++    arch: str = "sm_86",
++    timeout: float = 180.0,
++) -> Dict[str, Any]:
++    """Compile all 3 HoloSphere CUDA files (40 kernels) into a tempdir and enforce 40/40 0 B spills."""
++    require_ok(isinstance(nvcc, str) and nvcc.strip() != "", "nvcc path must be non-empty str", code="NVCC_BAD_ARG")
++    require_ok(isinstance(arch, str) and arch.startswith("sm_"), f"invalid arch {arch!r}", code="NVCC_BAD_ARCH")
++    try:
++        v_proc = subprocess.run([nvcc, "--version"], capture_output=True, text=True, timeout=30.0, check=False)
++    except (OSError, subprocess.SubprocessError) as exc:
++        require_ok(False, f"Failed to execute {nvcc!r}: {exc}", code="NVCC_UNAVAILABLE")
++        return {}
++    require_ok(v_proc.returncode == 0, f"nvcc --version exited {v_proc.returncode}", code="NVCC_VERSION_FAIL")
++    version_lines = [ln.strip() for ln in v_proc.stdout.splitlines() if ln.strip()]
++    nvcc_version = version_lines[-1] if version_lines else "unknown"
++
++    units: List[Dict[str, Any]] = []
++    total_kernels = 0
++    total_zero = 0
++    with tempfile.TemporaryDirectory(prefix="holosphere_ptxas40_") as td:
++        for cu_name, exp_n in CORE_40_CU_SPECS:
++            cu_path = csrc_dir / cu_name
++            require_ok(cu_path.is_file(), f"Missing {cu_path}", code="PTXAS_NO_CU")
++            cu_sha = hashlib.sha256(cu_path.read_bytes()).hexdigest()
++            out_so = Path(td) / f"{cu_path.stem}.so"
++            cmd = [
++                nvcc,
++                "-O3",
++                "-std=c++17",
++                f"-arch={arch}",
++                f"-I{include_dir}",
++                "--ptxas-options=-v",
++                "-Xcompiler",
++                "-fPIC",
++                "-shared",
++                str(cu_path),
++                "-o",
++                str(out_so),
++            ]
++            try:
++                proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False)
++            except (OSError, subprocess.SubprocessError) as exc:
++                require_ok(False, f"nvcc compile failed for {cu_name}: {exc}", code="NVCC_COMPILE_ERROR")
++                return {}
++            require_ok(
++                proc.returncode == 0,
++                f"nvcc exited {proc.returncode} on {cu_name}: {proc.stderr[:400]}",
++                code="NVCC_COMPILE_FAIL",
++            )
++            parsed = parse_ptxas_verbose(proc.stderr, expected_kernels=exp_n)
++            total_kernels += parsed["total_kernels"]
++            total_zero += parsed["zero_spill_kernels"]
++            units.append(
++                {
++                    "cu_filename": cu_name,
++                    "cu_sha256": cu_sha,
++                    "total_kernels": parsed["total_kernels"],
++                    "zero_spill_kernels": parsed["zero_spill_kernels"],
++                    "max_registers": parsed["max_registers"],
++                }
++            )
++
++    return {
++        "schema": "holosphere.ptxas_40_compile_verified.v1",
++        "arch": arch,
++        "nvcc_version": nvcc_version,
++        "total_kernels": total_kernels,
++        "zero_spill_kernels": total_zero,
++        "units": units,
++    }
++
++
++def main(argv: Sequence[str] | None = None) -> int:
++    args = list(sys.argv[1:] if argv is None else argv)
++    as_json = False
++    do_compile = False
++    do_receipts = False
++    nvcc = "nvcc"
++    arch = "sm_86"
++    i = 0
++    try:
++        while i < len(args):
++            tok = args[i]
++            if tok == "--json":
++                as_json = True
++                i += 1
++            elif tok == "--compile":
++                do_compile = True
++                i += 1
++            elif tok == "--verify-receipts":
++                do_receipts = True
++                i += 1
++            elif tok == "--nvcc":
++                require_ok(i + 1 < len(args), "--nvcc requires a value", code="CLI_BAD_ARG")
++                nvcc = args[i + 1]
++                i += 2
++            elif tok == "--arch":
++                require_ok(i + 1 < len(args), "--arch requires a value", code="CLI_BAD_ARG")
++                arch = args[i + 1]
++                i += 2
++            else:
++                require_ok(False, f"Unrecognized argument: {tok}", code="CLI_BAD_ARG")
++        if not do_compile and not do_receipts:
++            do_receipts = True
++        out: Dict[str, Any] = {}
++        if do_receipts:
++            out["receipts"] = verify_all_40_receipts()
++        if do_compile:
++            out["compile"] = compile_all_40_kernels(nvcc=nvcc, arch=arch)
++        if as_json:
++            sys.stdout.write(json.dumps(out, indent=2, sort_keys=True) + "\n")
++        else:
++            sys.stdout.write("OK ptxas_check\n")
++        return 0
++    except HoloSphereError as exc:
++        sys.stderr.write(f"ERROR {exc.code}: {exc}\n")
++        return 2
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+diff --git a/include/razor_abi_4byte_sys.h b/include/razor_abi_4byte_sys.h
+index 7bcc0cc..f4354ee 100644
+--- a/include/razor_abi_4byte_sys.h
++++ b/include/razor_abi_4byte_sys.h
+@@ -7,6 +7,11 @@
+  * PCIe atomic traffic on clean cycles and drop-in offset-0 compatibility with a 4-byte
+  * `uint32_t* host_ber_canary` pointer.
+  *
++ * Layout-compatible with Moissanite-Labs/silisense (same 64 B / 16 B wire layouts,
++ * field offsets, and helper semantics; this header carries Apache-2.0 SPDX and
++ * HOLOSPHERE_RAZOR_ABI_4BYTE_SYS_H include guard, while silisense uses MIT and its
++ * own include guard).
++ *
+  * SPDX-License-Identifier: Apache-2.0
+  */
+ 
+diff --git a/lean/README.md b/lean/README.md
+index 74603c7..2f9f14b 100644
+--- a/lean/README.md
++++ b/lean/README.md
+@@ -1,6 +1,8 @@
+ # HoloSphere Pure-`Init` Lean 4.36.0 Algebraic Invariants
+ 
+-Machine-checked formal proofs for **Project HoloSphere** (`HoloSphereInvariants.lean`), compiled strictly in **Pure `Init` `Lean 4.36.0`** (`0` external imports, `0` Mathlib, `0` `Classical.choice`, `0` `sorryAx`, `0` `native_decide`, `0` compiler warnings; every public theorem depends solely on subsets of `{propext, Quot.sound}`).
++Machine-checked formal proofs for **Project HoloSphere** (`5` pure-`Init` modules, **`51/51`** public theorems), compiled strictly in **Pure `Init` `Lean 4.36.0`** (`0` external imports, `0` Mathlib, `0` `Classical.choice`, `0` `sorryAx`, `0` `native_decide`, `0` `bv_decide`, `0` compiler warnings; every public theorem depends solely on subsets of `{propext, Quot.sound}`).
++
++- **5-Module / 51-Theorem Frozen Certificate (`lean/holosphere_lean_certificate.json`):** Cryptographically binds all `5` `.lean` source SHA-256 hashes, all `51` theorem names (`lean_suite`), and exact pure-$\mathbb{Q}$ witness payloads (`certificate_sha256 = 35f94fd633eb344c4f1c2dfd562bc26e96878c426f7d25544f4d4a6b88387eb5`, `payload_sha256 = e2a15396d169241e8b32560bcad4ffa396e7f11f9fad4614a554d1eb54264a56`).
+ 
+ ---
+ 
+diff --git a/lean/holosphere_lean_certificate.json b/lean/holosphere_lean_certificate.json
+index 7b2d44b..6617a43 100644
+--- a/lean/holosphere_lean_certificate.json
++++ b/lean/holosphere_lean_certificate.json
+@@ -1 +1 @@
+-{"certificate_sha256":"94c60c74f5891729ed84131304f25ca860ebddb4a2ff936e7e6205400907d819","payload":{"lean_companion":{"helper_theorem_count":50,"lean_file":"HoloSphereInvariants.lean","lean_source_sha256":"0ce44d8063ba721cd73edabea7a0b17a4ee6b505ca05297f290dc012dd15d5fb","lean_toolchain":"leanprover/lean4:v4.36.0","named_theorem_count":36,"theorem_names":["HoloSphereInvariants.p1_quat_mul_assoc","HoloSphereInvariants.p1_quat_identity_and_conj_antihom","HoloSphereInvariants.p1_quat_noncommutative_su2_holonomy_witness","HoloSphereInvariants.p1_quat_euler_four_square_norm","HoloSphereInvariants.p1_quat_prefix_scan_unit_norm","HoloSphereInvariants.p1_quat_chunked_scan_eq_sequential","HoloSphereInvariants.p1_quat_hillis_steele_8lane_eq_sequential","HoloSphereInvariants.p1_quat_bilinear_two_sided_adjoint","HoloSphereInvariants.p1_quat_scan_step_backward_factorization","HoloSphereInvariants.p1_quat_scan_suffix_sum_adjoint_collapse","HoloSphereInvariants.p1_cayley_su2_unit_norm_and_acute_positivity","HoloSphereInvariants.p1_local_4d_s3_zero_cross_bank_bleed","HoloSphereInvariants.p2_covariant_left_right_inverse_cancel","HoloSphereInvariants.p2_covariant_left_transport_isometry","HoloSphereInvariants.p2_covariant_qk_score_relative_holonomy","HoloSphereInvariants.p2_covariant_interval_path_cancellation","HoloSphereInvariants.p2_covariant_value_untransport_single","HoloSphereInvariants.p2_covariant_value_untransport_weighted_sum","HoloSphereInvariants.p3_cayley_rational_unit_circle_identity","HoloSphereInvariants.p3_cayley_acute_cone_strict_pos_and_floor","HoloSphereInvariants.p3_cayley_acute_strict_monotone_distinct","HoloSphereInvariants.p3_w10_obs31_obtuse_antipodal_sign_flip","HoloSphereInvariants.p3_hopf_s3_to_s2_norm_and_right_fiber_invariance","HoloSphereInvariants.p4_beltrami_cayley_2x2_orthogonality_and_det","HoloSphereInvariants.p4_beltrami_paired_commutator_and_helicity_conservation","HoloSphereInvariants.p4_beltrami_symmetric_residual_rayleigh_drift","HoloSphereInvariants.p4_poloidal_bingham_hodge_stagnant_lid","HoloSphereInvariants.p4_darboux_isospectral_intertwining_and_dark_kernel","HoloSphereInvariants.p4_cayley2x2_closed_form_adjoint","HoloSphereInvariants.p5_weft_w10_obs20_cancellation_attack_blocked","HoloSphereInvariants.p5_weft_tri_conjunctive_commit_soundness","HoloSphereInvariants.p5_weft_isotropic_sleep_preserves_crow_gate","HoloSphereInvariants.p5_weft_atomic_rollback_exact_involution","HoloSphereInvariants.p5_su2_holonomy_repoisoning_and_16b_rollback","HoloSphereInvariants.p5_gate_asymmetric_recovery_vs_symmetric_deadlock","HoloSphereInvariants.p5_asymmetric_left_factor_zero_nullspace_drift"],"total_theorem_declarations":86},"n2_claims":0,"novelty_grade":"N1","pillar1_su2_scan_and_suffix_adjoint":{"adjoint_collapse_diff_q":"0","assoc_diff_sq_q":"0","cayley_su2_acute_w_q":"13/37","cayley_su2_norm_err_q":"0","chunked_vs_seq_diff_sq_q":"0","final_pi7_norm_sq_q":"1","global_coupled_bank_a_bleed_sq_q":"343/20736","hillis_vs_seq_8lane_diff_sq_q":"0","local_4d_bank_a_bleed_sq_q":"0","nonabelian_commutator_norm_sq_q":"1024/625","per_step_grad_q":"5902/125","suffix_sum_grad_q":"5902/125"},"pillar2_covariant_qkv_transport":{"interval_cancel_diff_sq_q":"0","qk_relative_holonomy_diff_q":"0","self_untransport_diff_sq_q":"0","transport_isometry_diff_q":"0","weighted_untransport_diff_sq_q":"0"},"pillar3_cayley_safe_hopf_and_fiber":{"cos_floor_tmax_4_5_q":"9/41","fiber_rotated_diff_sq_q":"0","hopf_s2_norm_sq_q":"1","min_schedule_cos_q":"2289/6161","obs31_obtuse_cos_q":"-12/13","obs31_self_align_q":"-12","off_fiber_diff_sq_q":"64/25","strictly_monotone_schedule":true,"unit_circle_max_err_q":"0"},"pillar4_beltrami_bingham_darboux":{"beltrami_commutator_diff_sq_q":"0","beltrami_energy_in_q":"14","beltrami_energy_out_q":"14","beltrami_helicity_in_q":"36","beltrami_helicity_out_q":"36","bingham_pol_gated_norm_sq_q":"0","bingham_pol_in_norm_sq_q":"5","bingham_tau_sq_q":"9","bingham_tor_out_norm_sq_q":"25","cayley2x2_adjoint_diff_q":"0","cayley2x2_closed_form_grad_w_q":"-9952/625","cross_swap_energy_out_q":"14","cross_swap_helicity_out_q":"-12","darboux_ak_norm_sq_q":"0","darboux_intertwine_diff_sq_q":"0","darboux_kernel_collision_diff_sq_q":"0","rayleigh_after_sym_res_q":"9/5","rayleigh_before_q":"0"},"pillar5_weft_crow_safety_and_rollback":{"asym_recovery_excess_sq_q":"0","c_max_q":"3/5","c_row_composed_attack_q":"1","c_row_patch1_q":"1/2","c_row_patch2_q":"1/2","c_row_post_isotropic_sleep_q":"1/2","composed_attack_accepted":false,"gate_asymmetric_recovery_accepted":true,"gate_symmetric_zero_headroom_accepted":false,"left_quant_nullspace_drift_sq_q":"0","lifo_rollback_diff_sq_q":"0","repoison_err_step1_sq_q":"2","repoison_err_step5_sq_q":"2","restored_16b_err_sq_q":"0","right_quant_nullspace_drift_sq_q":"13","safe_single_patch_accepted":true,"sym_recovery_dist_sq_q":"13"},"scope_note":"Pure-Init Lean 4.36.0 machine-checked algebraic invariants and exact rational witnesses for Project HoloSphere across SU(2) holonomy scan, covariant QKV transport, SFU-free Cayley Safe-Hopf, Beltrami/Bingham/Darboux, and Weft safety."},"payload_sha256":"7184a42de264a7e73bfbe9bbada2b0c08e842959a32f320023f17dcdbca7bee4","schema_version":"holosphere.lean_invariants.v1","track_id":"holosphere-lean-invariants"}
++{"certificate_sha256":"35f94fd633eb344c4f1c2dfd562bc26e96878c426f7d25544f4d4a6b88387eb5","payload":{"lean_companion":{"helper_theorem_count":50,"lean_file":"HoloSphereInvariants.lean","lean_source_sha256":"0ce44d8063ba721cd73edabea7a0b17a4ee6b505ca05297f290dc012dd15d5fb","lean_toolchain":"leanprover/lean4:v4.36.0","named_theorem_count":36,"theorem_names":["HoloSphereInvariants.p1_quat_mul_assoc","HoloSphereInvariants.p1_quat_identity_and_conj_antihom","HoloSphereInvariants.p1_quat_noncommutative_su2_holonomy_witness","HoloSphereInvariants.p1_quat_euler_four_square_norm","HoloSphereInvariants.p1_quat_prefix_scan_unit_norm","HoloSphereInvariants.p1_quat_chunked_scan_eq_sequential","HoloSphereInvariants.p1_quat_hillis_steele_8lane_eq_sequential","HoloSphereInvariants.p1_quat_bilinear_two_sided_adjoint","HoloSphereInvariants.p1_quat_scan_step_backward_factorization","HoloSphereInvariants.p1_quat_scan_suffix_sum_adjoint_collapse","HoloSphereInvariants.p1_cayley_su2_unit_norm_and_acute_positivity","HoloSphereInvariants.p1_local_4d_s3_zero_cross_bank_bleed","HoloSphereInvariants.p2_covariant_left_right_inverse_cancel","HoloSphereInvariants.p2_covariant_left_transport_isometry","HoloSphereInvariants.p2_covariant_qk_score_relative_holonomy","HoloSphereInvariants.p2_covariant_interval_path_cancellation","HoloSphereInvariants.p2_covariant_value_untransport_single","HoloSphereInvariants.p2_covariant_value_untransport_weighted_sum","HoloSphereInvariants.p3_cayley_rational_unit_circle_identity","HoloSphereInvariants.p3_cayley_acute_cone_strict_pos_and_floor","HoloSphereInvariants.p3_cayley_acute_strict_monotone_distinct","HoloSphereInvariants.p3_w10_obs31_obtuse_antipodal_sign_flip","HoloSphereInvariants.p3_hopf_s3_to_s2_norm_and_right_fiber_invariance","HoloSphereInvariants.p4_beltrami_cayley_2x2_orthogonality_and_det","HoloSphereInvariants.p4_beltrami_paired_commutator_and_helicity_conservation","HoloSphereInvariants.p4_beltrami_symmetric_residual_rayleigh_drift","HoloSphereInvariants.p4_poloidal_bingham_hodge_stagnant_lid","HoloSphereInvariants.p4_darboux_isospectral_intertwining_and_dark_kernel","HoloSphereInvariants.p4_cayley2x2_closed_form_adjoint","HoloSphereInvariants.p5_weft_w10_obs20_cancellation_attack_blocked","HoloSphereInvariants.p5_weft_tri_conjunctive_commit_soundness","HoloSphereInvariants.p5_weft_isotropic_sleep_preserves_crow_gate","HoloSphereInvariants.p5_weft_atomic_rollback_exact_involution","HoloSphereInvariants.p5_su2_holonomy_repoisoning_and_16b_rollback","HoloSphereInvariants.p5_gate_asymmetric_recovery_vs_symmetric_deadlock","HoloSphereInvariants.p5_asymmetric_left_factor_zero_nullspace_drift"],"total_theorem_declarations":86},"lean_suite":{"all_theorem_names":["HoloSphereInvariants.p1_quat_mul_assoc","HoloSphereInvariants.p1_quat_identity_and_conj_antihom","HoloSphereInvariants.p1_quat_noncommutative_su2_holonomy_witness","HoloSphereInvariants.p1_quat_euler_four_square_norm","HoloSphereInvariants.p1_quat_prefix_scan_unit_norm","HoloSphereInvariants.p1_quat_chunked_scan_eq_sequential","HoloSphereInvariants.p1_quat_hillis_steele_8lane_eq_sequential","HoloSphereInvariants.p1_quat_bilinear_two_sided_adjoint","HoloSphereInvariants.p1_quat_scan_step_backward_factorization","HoloSphereInvariants.p1_quat_scan_suffix_sum_adjoint_collapse","HoloSphereInvariants.p1_cayley_su2_unit_norm_and_acute_positivity","HoloSphereInvariants.p1_local_4d_s3_zero_cross_bank_bleed","HoloSphereInvariants.p2_covariant_left_right_inverse_cancel","HoloSphereInvariants.p2_covariant_left_transport_isometry","HoloSphereInvariants.p2_covariant_qk_score_relative_holonomy","HoloSphereInvariants.p2_covariant_interval_path_cancellation","HoloSphereInvariants.p2_covariant_value_untransport_single","HoloSphereInvariants.p2_covariant_value_untransport_weighted_sum","HoloSphereInvariants.p3_cayley_rational_unit_circle_identity","HoloSphereInvariants.p3_cayley_acute_cone_strict_pos_and_floor","HoloSphereInvariants.p3_cayley_acute_strict_monotone_distinct","HoloSphereInvariants.p3_w10_obs31_obtuse_antipodal_sign_flip","HoloSphereInvariants.p3_hopf_s3_to_s2_norm_and_right_fiber_invariance","HoloSphereInvariants.p4_beltrami_cayley_2x2_orthogonality_and_det","HoloSphereInvariants.p4_beltrami_paired_commutator_and_helicity_conservation","HoloSphereInvariants.p4_beltrami_symmetric_residual_rayleigh_drift","HoloSphereInvariants.p4_poloidal_bingham_hodge_stagnant_lid","HoloSphereInvariants.p4_darboux_isospectral_intertwining_and_dark_kernel","HoloSphereInvariants.p4_cayley2x2_closed_form_adjoint","HoloSphereInvariants.p5_weft_w10_obs20_cancellation_attack_blocked","HoloSphereInvariants.p5_weft_tri_conjunctive_commit_soundness","HoloSphereInvariants.p5_weft_isotropic_sleep_preserves_crow_gate","HoloSphereInvariants.p5_weft_atomic_rollback_exact_involution","HoloSphereInvariants.p5_su2_holonomy_repoisoning_and_16b_rollback","HoloSphereInvariants.p5_gate_asymmetric_recovery_vs_symmetric_deadlock","HoloSphereInvariants.p5_asymmetric_left_factor_zero_nullspace_drift","HoloSphereCellOpInvariants.p1_blockh4_involutory_and_int8_bounds","HoloSphereCellOpInvariants.p2_cayley_unit_ball_so3_involution_and_even","HoloSphereCellOpInvariants.p3_cayley_exact_inverse_reversibility","HoloSphereCellOpInvariants.p4_hadamard256_byte_orthogonality","HoloSphereCellOpInvariants.p4b_bent_phase_preserves_orthogonality","HoloSphereConvergenceTheorems.p41_woodbury_zero_inv_chunked_adjoint","HoloSphereConvergenceTheorems.p42_relational_macro_holonomy_left_gauge_invariance","HoloSphereConvergenceTheorems.p43_a16_hamming16_11_4_inline_secded","HoloSphereConvergenceTheorems.p44_dyadic_23bit_gumbel_strict_unit_interval","HoloSphereConvergenceTheorems.p45_su2_nonabelian_3line_adjoint_identity","HoloSphereSpinorBarrington.p46_spinor_barrington_c10_exact_closure","HoloSphereSpinorBarrington.p47_su2_commutator_trace_and_order5_obstruction","HoloSphereSpinorBarrington.p48_spinor_barrington_acute_cayley_ball","HoloSphereCrossSpineBridges.p49_bridge11_bent4_u4_symplectic_and_flat_wht","HoloSphereCrossSpineBridges.p50_bridge12_nonscalar_krein_holonomy_order_split"],"allowed_axioms":["propext","Quot.sound"],"lean_toolchain":"leanprover/lean4:v4.36.0","module_count":5,"modules":[{"filename":"HoloSphereInvariants.lean","module":"HoloSphereInvariants","named_theorem_count":36,"sha256":"0ce44d8063ba721cd73edabea7a0b17a4ee6b505ca05297f290dc012dd15d5fb","theorem_names":["HoloSphereInvariants.p1_quat_mul_assoc","HoloSphereInvariants.p1_quat_identity_and_conj_antihom","HoloSphereInvariants.p1_quat_noncommutative_su2_holonomy_witness","HoloSphereInvariants.p1_quat_euler_four_square_norm","HoloSphereInvariants.p1_quat_prefix_scan_unit_norm","HoloSphereInvariants.p1_quat_chunked_scan_eq_sequential","HoloSphereInvariants.p1_quat_hillis_steele_8lane_eq_sequential","HoloSphereInvariants.p1_quat_bilinear_two_sided_adjoint","HoloSphereInvariants.p1_quat_scan_step_backward_factorization","HoloSphereInvariants.p1_quat_scan_suffix_sum_adjoint_collapse","HoloSphereInvariants.p1_cayley_su2_unit_norm_and_acute_positivity","HoloSphereInvariants.p1_local_4d_s3_zero_cross_bank_bleed","HoloSphereInvariants.p2_covariant_left_right_inverse_cancel","HoloSphereInvariants.p2_covariant_left_transport_isometry","HoloSphereInvariants.p2_covariant_qk_score_relative_holonomy","HoloSphereInvariants.p2_covariant_interval_path_cancellation","HoloSphereInvariants.p2_covariant_value_untransport_single","HoloSphereInvariants.p2_covariant_value_untransport_weighted_sum","HoloSphereInvariants.p3_cayley_rational_unit_circle_identity","HoloSphereInvariants.p3_cayley_acute_cone_strict_pos_and_floor","HoloSphereInvariants.p3_cayley_acute_strict_monotone_distinct","HoloSphereInvariants.p3_w10_obs31_obtuse_antipodal_sign_flip","HoloSphereInvariants.p3_hopf_s3_to_s2_norm_and_right_fiber_invariance","HoloSphereInvariants.p4_beltrami_cayley_2x2_orthogonality_and_det","HoloSphereInvariants.p4_beltrami_paired_commutator_and_helicity_conservation","HoloSphereInvariants.p4_beltrami_symmetric_residual_rayleigh_drift","HoloSphereInvariants.p4_poloidal_bingham_hodge_stagnant_lid","HoloSphereInvariants.p4_darboux_isospectral_intertwining_and_dark_kernel","HoloSphereInvariants.p4_cayley2x2_closed_form_adjoint","HoloSphereInvariants.p5_weft_w10_obs20_cancellation_attack_blocked","HoloSphereInvariants.p5_weft_tri_conjunctive_commit_soundness","HoloSphereInvariants.p5_weft_isotropic_sleep_preserves_crow_gate","HoloSphereInvariants.p5_weft_atomic_rollback_exact_involution","HoloSphereInvariants.p5_su2_holonomy_repoisoning_and_16b_rollback","HoloSphereInvariants.p5_gate_asymmetric_recovery_vs_symmetric_deadlock","HoloSphereInvariants.p5_asymmetric_left_factor_zero_nullspace_drift"]},{"filename":"HoloSphereCellOpInvariants.lean","module":"HoloSphereCellOpInvariants","named_theorem_count":5,"sha256":"78c8e3bae5bd16569c539ceadc4b0f8a82fc3ee762625579687f8cddc914dfc4","theorem_names":["HoloSphereCellOpInvariants.p1_blockh4_involutory_and_int8_bounds","HoloSphereCellOpInvariants.p2_cayley_unit_ball_so3_involution_and_even","HoloSphereCellOpInvariants.p3_cayley_exact_inverse_reversibility","HoloSphereCellOpInvariants.p4_hadamard256_byte_orthogonality","HoloSphereCellOpInvariants.p4b_bent_phase_preserves_orthogonality"]},{"filename":"HoloSphereConvergenceTheorems.lean","module":"HoloSphereConvergenceTheorems","named_theorem_count":5,"sha256":"6d0f7875e4a98a2e6f7292a7a5538f8daeb1ad246cc8295606ee03fbe7840765","theorem_names":["HoloSphereConvergenceTheorems.p41_woodbury_zero_inv_chunked_adjoint","HoloSphereConvergenceTheorems.p42_relational_macro_holonomy_left_gauge_invariance","HoloSphereConvergenceTheorems.p43_a16_hamming16_11_4_inline_secded","HoloSphereConvergenceTheorems.p44_dyadic_23bit_gumbel_strict_unit_interval","HoloSphereConvergenceTheorems.p45_su2_nonabelian_3line_adjoint_identity"]},{"filename":"HoloSphereSpinorBarrington.lean","module":"HoloSphereSpinorBarrington","named_theorem_count":3,"sha256":"972c14c36e991ab4b4c6a342bb24c499e8d7deb68749ba175d8af6893500e37e","theorem_names":["HoloSphereSpinorBarrington.p46_spinor_barrington_c10_exact_closure","HoloSphereSpinorBarrington.p47_su2_commutator_trace_and_order5_obstruction","HoloSphereSpinorBarrington.p48_spinor_barrington_acute_cayley_ball"]},{"filename":"HoloSphereCrossSpineBridges.lean","module":"HoloSphereCrossSpineBridges","named_theorem_count":2,"sha256":"2381dd26ca5c8411e5e8b427a820a50e277938b5c3e93f59d9e8143a8ab5b040","theorem_names":["HoloSphereCrossSpineBridges.p49_bridge11_bent4_u4_symplectic_and_flat_wht","HoloSphereCrossSpineBridges.p50_bridge12_nonscalar_krein_holonomy_order_split"]}],"total_named_theorems":51,"zero_classical_choice":true,"zero_sorry_ax":true},"n2_claims":0,"novelty_grade":"N1","pillar1_su2_scan_and_suffix_adjoint":{"adjoint_collapse_diff_q":"0","assoc_diff_sq_q":"0","cayley_su2_acute_w_q":"13/37","cayley_su2_norm_err_q":"0","chunked_vs_seq_diff_sq_q":"0","final_pi7_norm_sq_q":"1","global_coupled_bank_a_bleed_sq_q":"343/20736","hillis_vs_seq_8lane_diff_sq_q":"0","local_4d_bank_a_bleed_sq_q":"0","nonabelian_commutator_norm_sq_q":"1024/625","per_step_grad_q":"5902/125","suffix_sum_grad_q":"5902/125"},"pillar2_covariant_qkv_transport":{"interval_cancel_diff_sq_q":"0","qk_relative_holonomy_diff_q":"0","self_untransport_diff_sq_q":"0","transport_isometry_diff_q":"0","weighted_untransport_diff_sq_q":"0"},"pillar3_cayley_safe_hopf_and_fiber":{"cos_floor_tmax_4_5_q":"9/41","fiber_rotated_diff_sq_q":"0","hopf_s2_norm_sq_q":"1","min_schedule_cos_q":"2289/6161","obs31_obtuse_cos_q":"-12/13","obs31_self_align_q":"-12","off_fiber_diff_sq_q":"64/25","strictly_monotone_schedule":true,"unit_circle_max_err_q":"0"},"pillar4_beltrami_bingham_darboux":{"beltrami_commutator_diff_sq_q":"0","beltrami_energy_in_q":"14","beltrami_energy_out_q":"14","beltrami_helicity_in_q":"36","beltrami_helicity_out_q":"36","bingham_pol_gated_norm_sq_q":"0","bingham_pol_in_norm_sq_q":"5","bingham_tau_sq_q":"9","bingham_tor_out_norm_sq_q":"25","cayley2x2_adjoint_diff_q":"0","cayley2x2_closed_form_grad_w_q":"-9952/625","cross_swap_energy_out_q":"14","cross_swap_helicity_out_q":"-12","darboux_ak_norm_sq_q":"0","darboux_intertwine_diff_sq_q":"0","darboux_kernel_collision_diff_sq_q":"0","rayleigh_after_sym_res_q":"9/5","rayleigh_before_q":"0"},"pillar5_weft_crow_safety_and_rollback":{"asym_recovery_excess_sq_q":"0","c_max_q":"3/5","c_row_composed_attack_q":"1","c_row_patch1_q":"1/2","c_row_patch2_q":"1/2","c_row_post_isotropic_sleep_q":"1/2","composed_attack_accepted":false,"gate_asymmetric_recovery_accepted":true,"gate_symmetric_zero_headroom_accepted":false,"left_quant_nullspace_drift_sq_q":"0","lifo_rollback_diff_sq_q":"0","repoison_err_step1_sq_q":"2","repoison_err_step5_sq_q":"2","restored_16b_err_sq_q":"0","right_quant_nullspace_drift_sq_q":"13","safe_single_patch_accepted":true,"sym_recovery_dist_sq_q":"13"},"scope_note":"Pure-Init Lean 4.36.0 5-module, 51-theorem machine-checked algebraic invariants and exact rational witnesses for Project HoloSphere across SU(2) holonomy scan, covariant QKV transport, SFU-free Cayley Safe-Hopf, Beltrami/Bingham/Darboux, Weft safety, Chunk32/SECDED, Spinor-Barrington 2I, and Cross-Spine bridges."},"payload_sha256":"e2a15396d169241e8b32560bcad4ffa396e7f11f9fad4614a554d1eb54264a56","schema_version":"holosphere.lean_invariants.v1","track_id":"holosphere-lean-invariants"}
+diff --git a/lean/holosphere_lean_oracle.py b/lean/holosphere_lean_oracle.py
+index 9ecf80f..2032860 100644
+--- a/lean/holosphere_lean_oracle.py
++++ b/lean/holosphere_lean_oracle.py
+@@ -78,6 +78,70 @@ LEAN_THEOREM_NAMES: tuple[str, ...] = tuple(
+     f"HoloSphereInvariants.{short}" for short in LEAN_THEOREM_SHORT_NAMES
+ )
+ 
++# Companion pure-Init Lean 4.36.0 modules (#37-#50 -> 51/51 total public theorems across 5 modules)
++LEAN_COMPANION_MODULES: tuple[dict[str, Any], ...] = (
++    {
++        "filename": "HoloSphereCellOpInvariants.lean",
++        "namespace": "HoloSphereCellOpInvariants",
++        "sha256": "78c8e3bae5bd16569c539ceadc4b0f8a82fc3ee762625579687f8cddc914dfc4",
++        "theorems": (
++            "p1_blockh4_involutory_and_int8_bounds",
++            "p2_cayley_unit_ball_so3_involution_and_even",
++            "p3_cayley_exact_inverse_reversibility",
++            "p4_hadamard256_byte_orthogonality",
++            "p4b_bent_phase_preserves_orthogonality",
++        ),
++    },
++    {
++        "filename": "HoloSphereConvergenceTheorems.lean",
++        "namespace": "HoloSphereConvergenceTheorems",
++        "sha256": "6d0f7875e4a98a2e6f7292a7a5538f8daeb1ad246cc8295606ee03fbe7840765",
++        "theorems": (
++            "p41_woodbury_zero_inv_chunked_adjoint",
++            "p42_relational_macro_holonomy_left_gauge_invariance",
++            "p43_a16_hamming16_11_4_inline_secded",
++            "p44_dyadic_23bit_gumbel_strict_unit_interval",
++            "p45_su2_nonabelian_3line_adjoint_identity",
++        ),
++    },
++    {
++        "filename": "HoloSphereSpinorBarrington.lean",
++        "namespace": "HoloSphereSpinorBarrington",
++        "sha256": "972c14c36e991ab4b4c6a342bb24c499e8d7deb68749ba175d8af6893500e37e",
++        "theorems": (
++            "p46_spinor_barrington_c10_exact_closure",
++            "p47_su2_commutator_trace_and_order5_obstruction",
++            "p48_spinor_barrington_acute_cayley_ball",
++        ),
++    },
++    {
++        "filename": "HoloSphereCrossSpineBridges.lean",
++        "namespace": "HoloSphereCrossSpineBridges",
++        "sha256": "2381dd26ca5c8411e5e8b427a820a50e277938b5c3e93f59d9e8143a8ab5b040",
++        "theorems": (
++            "p49_bridge11_bent4_u4_symplectic_and_flat_wht",
++            "p50_bridge12_nonscalar_krein_holonomy_order_split",
++        ),
++    },
++)
++
++LEAN_ALL_MODULES: tuple[dict[str, Any], ...] = (
++    {
++        "filename": LEAN_FILE_NAME,
++        "namespace": "HoloSphereInvariants",
++        "sha256": LEAN_SOURCE_SHA256,
++        "theorems": LEAN_THEOREM_SHORT_NAMES,
++    },
++    *LEAN_COMPANION_MODULES,
++)
++LEAN_TOTAL_MODULES = len(LEAN_ALL_MODULES)
++LEAN_ALL_THEOREM_NAMES: tuple[str, ...] = tuple(
++    f"{m['namespace']}.{short}"
++    for m in LEAN_ALL_MODULES
++    for short in m["theorems"]
++)
++LEAN_ALL_NAMED_THEOREM_COUNT = len(LEAN_ALL_THEOREM_NAMES)
++
+ QuatQ = tuple[Fraction, Fraction, Fraction, Fraction]
+ 
+ 
+@@ -583,13 +647,24 @@ def _build_pillar5() -> dict[str, Any]:
+ 
+ 
+ def build_payload() -> dict[str, Any]:
++    suite_modules = [
++        {
++            "filename": require_exact_str(m["filename"], "mod_file"),
++            "module": require_exact_str(m["namespace"], "mod_ns"),
++            "named_theorem_count": require_exact_int(len(m["theorems"]), "mod_cnt"),
++            "sha256": require_exact_str(m["sha256"], "mod_sha"),
++            "theorem_names": [f"{m['namespace']}.{short}" for short in m["theorems"]],
++        }
++        for m in LEAN_ALL_MODULES
++    ]
+     return {
+         "novelty_grade": "N1",
+         "n2_claims": 0,
+         "scope_note": (
+-            "Pure-Init Lean 4.36.0 machine-checked algebraic invariants and exact rational "
+-            "witnesses for Project HoloSphere across SU(2) holonomy scan, covariant QKV "
+-            "transport, SFU-free Cayley Safe-Hopf, Beltrami/Bingham/Darboux, and Weft safety."
++            "Pure-Init Lean 4.36.0 5-module, 51-theorem machine-checked algebraic invariants "
++            "and exact rational witnesses for Project HoloSphere across SU(2) holonomy scan, "
++            "covariant QKV transport, SFU-free Cayley Safe-Hopf, Beltrami/Bingham/Darboux, "
++            "Weft safety, Chunk32/SECDED, Spinor-Barrington 2I, and Cross-Spine bridges."
+         ),
+         "lean_companion": {
+             "lean_file": require_exact_str(LEAN_FILE_NAME, "lean_file"),
+@@ -600,6 +675,16 @@ def build_payload() -> dict[str, Any]:
+             "total_theorem_declarations": require_exact_int(LEAN_TOTAL_THEOREM_DECLS, "total_cnt"),
+             "theorem_names": list(LEAN_THEOREM_NAMES),
+         },
++        "lean_suite": {
++            "lean_toolchain": require_exact_str(LEAN_TOOLCHAIN, "suite_toolchain"),
++            "module_count": require_exact_int(LEAN_TOTAL_MODULES, "suite_mod_cnt"),
++            "total_named_theorems": require_exact_int(LEAN_ALL_NAMED_THEOREM_COUNT, "suite_thm_cnt"),
++            "allowed_axioms": ["propext", "Quot.sound"],
++            "zero_classical_choice": True,
++            "zero_sorry_ax": True,
++            "modules": suite_modules,
++            "all_theorem_names": list(LEAN_ALL_THEOREM_NAMES),
++        },
+         "pillar1_su2_scan_and_suffix_adjoint": _build_pillar1(),
+         "pillar2_covariant_qkv_transport": _build_pillar2(),
+         "pillar3_cayley_safe_hopf_and_fiber": _build_pillar3(),
+@@ -635,7 +720,9 @@ def main(argv: Sequence[str] | None = None) -> int:
+     require_ok(args == [], "UNKNOWN_ORACLE_ARG", f"unrecognized args: {args}")
+     summary = {
+         "track_id": TRACK_ID,
+-        "lean_theorems": LEAN_NAMED_THEOREM_COUNT,
++        "lean_modules": LEAN_TOTAL_MODULES,
++        "lean_theorems": LEAN_ALL_NAMED_THEOREM_COUNT,
++        "core_theorems": LEAN_NAMED_THEOREM_COUNT,
+         "payload_sha256": cert["payload_sha256"],
+         "certificate_sha256": cert["certificate_sha256"],
+     }
+diff --git a/lean/test_holosphere_lean_r5.py b/lean/test_holosphere_lean_r5.py
+index ca363ee..c6c5bfd 100644
+--- a/lean/test_holosphere_lean_r5.py
++++ b/lean/test_holosphere_lean_r5.py
+@@ -105,6 +105,12 @@ class Test01OraclePrimitivesAndCLI(unittest.TestCase):
+         with self.assertRaises(oracle.HoloSphereOracleError) as cm_mv:
+             oracle.mat_vec_q([[Fraction(1), Fraction(2)]], [Fraction(1)])
+         self.assertEqual(cm_mv.exception.code, "DIM_MISMATCH")
++        with self.assertRaises(oracle.HoloSphereOracleError) as cm_mve:
++            oracle.mat_vec_q([], [])
++        self.assertEqual(cm_mve.exception.code, "EMPTY_MATRIX")
++        with self.assertRaises(oracle.HoloSphereOracleError) as cm_rce:
++            oracle.row_concentration_q([])
++        self.assertEqual(cm_rce.exception.code, "EMPTY_MATRIX")
+         with self.assertRaises(oracle.HoloSphereOracleError) as cm_zn:
+             oracle.row_concentration_q([[Fraction(0), Fraction(0)]])
+         self.assertEqual(cm_zn.exception.code, "ZERO_NORM_MATRIX")
+@@ -123,7 +129,9 @@ class Test01OraclePrimitivesAndCLI(unittest.TestCase):
+         finally:
+             sys.stdout = old_out
+         summary = json.loads(buf_sum.getvalue())
+-        self.assertEqual(summary["lean_theorems"], 36)
++        self.assertEqual(summary["lean_modules"], 5)
++        self.assertEqual(summary["lean_theorems"], 51)
++        self.assertEqual(summary["core_theorems"], 36)
+         self.assertEqual(summary["certificate_sha256"], FROZEN_CERT["certificate_sha256"])
+         self.assertEqual(buf_std.getvalue().encode("utf-8"), CERT_PATH.read_bytes())
+         with self.assertRaises(oracle.HoloSphereOracleError) as cm_arg:
+@@ -245,13 +253,20 @@ class Test03R13bLeanLexerAndStaticGate(unittest.TestCase):
+             ("R01_LITERAL_OR_GUILLEMET", "def «bad» := 1"),
+             ("R02_IMPORT", "import Init"),
+             ("R03_SORRY_ADMIT", "theorem t : True := sorry"),
++            ("R03_SORRY_ADMIT", "def f := Lean.ofReduceBool"),
++            ("R03_SORRY_ADMIT", "def f := Lean.trustCompiler"),
+             ("R04_AXIOM_DECL", "axiom bad : False"),
++            ("R04_AXIOM_DECL", "@[simp] axiom bad : False"),
+             ("R05_UNSAFE_EXTERN", "unsafe def f := 1"),
+             ("R05_UNSAFE_EXTERN", "@[implemented_by foo] def f := 1"),
++            ("R05_UNSAFE_EXTERN", "attribute [implemented_by foo] bar"),
+             ("R06_OPAQUE_PARTIAL", "partial def f : Nat := f"),
+             ("R06_OPAQUE_PARTIAL", "opaque g : Nat"),
+             ("R07_NATIVE_DECIDE", "theorem t : True := by native_decide"),
++            ("R07_NATIVE_DECIDE", "theorem t : True := by bv_decide"),
++            ("R07_NATIVE_DECIDE", "theorem t : True := by bv_check"),
+             ("R07_NATIVE_DECIDE", "theorem t : True := by decide +native"),
++            ("R07_NATIVE_DECIDE", "theorem t : True := by decide (native := true)"),
+             ("R08_DBG_TRACE", "def f := dbg_trace 1"),
+             ("R08_DBG_TRACE", "def f := dbgSleep 1"),
+             ("R09_INIT_EXPORT_ATTR", "@[export foo] def f := 1"),
+@@ -385,6 +400,13 @@ class Test04SemanticAndShapeAudits(unittest.TestCase):
+             (["n2_claims"], 1, "SEC_N2_ZERO"),
+             (["lean_companion", "named_theorem_count"], 35, "SEC_LEAN_CNT"),
+             (["lean_companion", "total_theorem_declarations"], 99, "SEC_LEAN_TOTAL"),
++            (["lean_suite", "module_count"], 4, "SEC_SUITE_MOD_CNT"),
++            (["lean_suite", "total_named_theorems"], 50, "SEC_SUITE_THM_CNT"),
++            (["lean_suite", "zero_classical_choice"], False, "SEC_SUITE_AXIOM_FLAGS"),
++            (["lean_suite", "zero_sorry_ax"], False, "SEC_SUITE_AXIOM_FLAGS"),
++            (["lean_suite", "allowed_axioms", 0], "Classical.choice", "SEC_SUITE_AXIOMS"),
++            (["lean_suite", "modules", 0, "named_theorem_count"], 35, "SEC_SUITE_MOD_SUM"),
++            (["lean_suite", "modules", 0, "sha256"], "Z" * 64, "SEC_SUITE_MOD_SHAPE"),
+             (["pillar1_su2_scan_and_suffix_adjoint", "assoc_diff_sq_q"], "1", "SEC_P1_ASSOC"),
+             (["pillar1_su2_scan_and_suffix_adjoint", "nonabelian_commutator_norm_sq_q"], "0", "SEC_P1_NONABELIAN"),
+             (["pillar1_su2_scan_and_suffix_adjoint", "final_pi7_norm_sq_q"], "2", "SEC_P1_UNIT_NORM"),
+@@ -453,6 +475,33 @@ class Test04SemanticAndShapeAudits(unittest.TestCase):
+             ver.secondary_audit_payload({"wrong_key": 1})
+         self.assertEqual(cm_sh.exception.code, "SCHEMA_SHAPE_MISMATCH")
+ 
++        # Direct _independent_semantics controls for list-length & swapped-sum lean_suite guards
++        p_swap = ver.expected_payload()
++        p_swap["lean_suite"]["modules"][0]["named_theorem_count"] = 35
++        p_swap["lean_suite"]["modules"][1]["named_theorem_count"] = 6
++        with self.assertRaises(ver.HoloSphereLeanError) as cm_ms:
++            ver._independent_semantics(p_swap)
++        self.assertEqual(cm_ms.exception.code, "SEC_SUITE_MOD_SHAPE")
++
++        p_all = ver.expected_payload()
++        p_all["lean_suite"]["all_theorem_names"].pop()
++        with self.assertRaises(ver.HoloSphereLeanError) as cm_an:
++            ver._independent_semantics(p_all)
++        self.assertEqual(cm_an.exception.code, "SEC_SUITE_ALL_NAMES")
++
++        # Exact equality boundary controls (kills >= -> > and <= -> < mutants in _independent_semantics)
++        for path, eq_val in (
++            (["pillar3_cayley_safe_hopf_and_fiber", "min_schedule_cos_q"], "9/41"),
++            (["pillar4_beltrami_bingham_darboux", "bingham_pol_in_norm_sq_q"], "9"),
++            (["pillar5_weft_crow_safety_and_rollback", "c_row_patch1_q"], "3/5"),
++            (["pillar5_weft_crow_safety_and_rollback", "c_row_patch2_q"], "3/5"),
++        ):
++            p_eq = ver.expected_payload()
++            _set_path(p_eq, path, eq_val)
++            if path[-1] == "c_row_patch1_q":
++                p_eq["pillar5_weft_crow_safety_and_rollback"]["c_row_post_isotropic_sleep_q"] = eq_val
++            ver._independent_semantics(p_eq)
++
+ 
+ class Test05ExhaustiveLeafSweepAndEnvelope(unittest.TestCase):
+     def test_10_envelope_and_replay_rejection(self) -> None:
+diff --git a/lean/verify_holosphere_lean.py b/lean/verify_holosphere_lean.py
+index 967b825..636e93d 100644
+--- a/lean/verify_holosphere_lean.py
++++ b/lean/verify_holosphere_lean.py
+@@ -52,13 +52,19 @@ _LEAN4_ID_REST = _LEAN4_ID_FIRST | frozenset("0123456789'!?")
+ LEAN4_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
+     ("R01_LITERAL_OR_GUILLEMET", re.compile(r'["«»]')),
+     ("R02_IMPORT", re.compile(r"(?m)^\s*import\b")),
+-    ("R03_SORRY_ADMIT", re.compile(r"\b(?:sorry|admit|sorryAx)\b")),
+-    ("R04_AXIOM_DECL", re.compile(r"(?m)^\s*(?:private\s+|protected\s+)?axiom\b")),
+-    ("R05_UNSAFE_EXTERN", re.compile(r"\bunsafe\b|@\[[^\]]*\b(?:extern|implemented_by|csimp)\b")),
++    ("R03_SORRY_ADMIT", re.compile(r"\b(?:sorry|admit|sorryAx|ofReduceBool|trustCompiler)\b")),
++    ("R04_AXIOM_DECL", re.compile(r"(?<!\.)\baxiom\b")),
++    ("R05_UNSAFE_EXTERN", re.compile(r"\bunsafe\b|(?:@|attribute\s+)\[[^\]]*\b(?:extern|implemented_by|csimp)\b")),
+     ("R06_OPAQUE_PARTIAL", re.compile(r"\b(?:opaque|partial|noncomputable)\b")),
+-    ("R07_NATIVE_DECIDE", re.compile(r"\bnative_decide\b|\bdecide\s*\+\s*(?:native|revert)\b")),
++    (
++        "R07_NATIVE_DECIDE",
++        re.compile(r"\bnative_decide\b|\bbv_(?:decide|check)\b|\bdecide\s*\+\s*(?:native|revert)\b|\bdecide\s*\([^)]*\bnative\b"),
++    ),
+     ("R08_DBG_TRACE", re.compile(r"\b(?:dbg_trace|dbgTrace|dbgTraceVal|dbgTraceIfShared|dbgSleep|dbgStackTrace)\b")),
+-    ("R09_INIT_EXPORT_ATTR", re.compile(r"@\[[^\]]*\b(?:export|init|builtin_init)\b|\b(?:initialize|builtin_initialize)\b")),
++    (
++        "R09_INIT_EXPORT_ATTR",
++        re.compile(r"(?:@|attribute\s+)\[[^\]]*\b(?:export|init|builtin_init)\b|\b(?:initialize|builtin_initialize)\b"),
++    ),
+     ("R10_GUARD_MSGS", re.compile(r"#guard_msgs\b")),
+     ("R11_WARN_SORRY_OPT", re.compile(r"\b(?:warn\.sorry|terminalTacticsAsSorry|allowUnsafeReducibility)\b")),
+     ("R12_META_EVAL_CMD", re.compile(r"#(?:eval|reduce|synth|check_failure)\b|\brun_cmd\b|\brun_meta\b")),
+@@ -75,52 +81,8 @@ _LEAN4_VALID_PRINT_RE = re.compile(r"^#print\s+axioms\s+(HoloSphereInvariants\.[
+ _LEAN4_AXIOM_NONE_RE = re.compile(r"^'(HoloSphereInvariants\.[A-Za-z0-9_]+)' does not depend on any axioms$")
+ _LEAN4_AXIOM_DEP_RE = re.compile(r"^'(HoloSphereInvariants\.[A-Za-z0-9_]+)' depends on axioms: \[([^\]]*)\]$")
+ 
+-# Companion pure-Init Lean 4.36.0 modules (#37-#50 -> 51/51 total public theorems)
+-COMPANION_LEAN_MODULES: tuple[dict[str, Any], ...] = (
+-    {
+-        "filename": "HoloSphereCellOpInvariants.lean",
+-        "namespace": "HoloSphereCellOpInvariants",
+-        "sha256": "78c8e3bae5bd16569c539ceadc4b0f8a82fc3ee762625579687f8cddc914dfc4",
+-        "theorems": (
+-            "p1_blockh4_involutory_and_int8_bounds",
+-            "p2_cayley_unit_ball_so3_involution_and_even",
+-            "p3_cayley_exact_inverse_reversibility",
+-            "p4_hadamard256_byte_orthogonality",
+-            "p4b_bent_phase_preserves_orthogonality",
+-        ),
+-    },
+-    {
+-        "filename": "HoloSphereConvergenceTheorems.lean",
+-        "namespace": "HoloSphereConvergenceTheorems",
+-        "sha256": "6d0f7875e4a98a2e6f7292a7a5538f8daeb1ad246cc8295606ee03fbe7840765",
+-        "theorems": (
+-            "p41_woodbury_zero_inv_chunked_adjoint",
+-            "p42_relational_macro_holonomy_left_gauge_invariance",
+-            "p43_a16_hamming16_11_4_inline_secded",
+-            "p44_dyadic_23bit_gumbel_strict_unit_interval",
+-            "p45_su2_nonabelian_3line_adjoint_identity",
+-        ),
+-    },
+-    {
+-        "filename": "HoloSphereSpinorBarrington.lean",
+-        "namespace": "HoloSphereSpinorBarrington",
+-        "sha256": "972c14c36e991ab4b4c6a342bb24c499e8d7deb68749ba175d8af6893500e37e",
+-        "theorems": (
+-            "p46_spinor_barrington_c10_exact_closure",
+-            "p47_su2_commutator_trace_and_order5_obstruction",
+-            "p48_spinor_barrington_acute_cayley_ball",
+-        ),
+-    },
+-    {
+-        "filename": "HoloSphereCrossSpineBridges.lean",
+-        "namespace": "HoloSphereCrossSpineBridges",
+-        "sha256": "2381dd26ca5c8411e5e8b427a820a50e277938b5c3e93f59d9e8143a8ab5b040",
+-        "theorems": (
+-            "p49_bridge11_bent4_u4_symplectic_and_flat_wht",
+-            "p50_bridge12_nonscalar_krein_holonomy_order_split",
+-        ),
+-    },
+-)
++# Companion pure-Init Lean 4.36.0 modules (#37-#50 -> 51/51 total public theorems; single source of truth)
++COMPANION_LEAN_MODULES: tuple[dict[str, Any], ...] = oracle.LEAN_COMPANION_MODULES
+ 
+ _EXPECTED_PAYLOAD_CACHE: dict[str, Any] | None = None
+ 
+@@ -596,6 +558,29 @@ def _independent_semantics(p: dict[str, Any]) -> None:
+         "SEC_LEAN_TOTAL",
+         "theorem declaration sum mismatch",
+     )
++    ls = p["lean_suite"]
++    require_ok(ls["module_count"] == 5, "SEC_SUITE_MOD_CNT", "5 pure-Init Lean modules required")
++    require_ok(ls["total_named_theorems"] == 51, "SEC_SUITE_THM_CNT", "51 total named theorems required")
++    require_ok(
++        ls["zero_classical_choice"] is True and ls["zero_sorry_ax"] is True,
++        "SEC_SUITE_AXIOM_FLAGS",
++        "zero_classical_choice and zero_sorry_ax must be True",
++    )
++    require_ok(ls["allowed_axioms"] == ["propext", "Quot.sound"], "SEC_SUITE_AXIOMS", "allowed_axioms mismatch")
++    mod_sum = sum(m["named_theorem_count"] for m in ls["modules"])
++    require_ok(mod_sum == ls["total_named_theorems"], "SEC_SUITE_MOD_SUM", "module theorem count sum mismatch")
++    for mod in ls["modules"]:
++        require_ok(
++            _HEX64_RE.fullmatch(mod["sha256"]) is not None
++            and len(mod["theorem_names"]) == mod["named_theorem_count"],
++            "SEC_SUITE_MOD_SHAPE",
++            f"invalid module entry {mod['module']}",
++        )
++    require_ok(
++        len(ls["all_theorem_names"]) == ls["total_named_theorems"],
++        "SEC_SUITE_ALL_NAMES",
++        "all_theorem_names count mismatch",
++    )
+ 
+     # Pillar 1: SU(2) Associative Scan & Suffix-Sum Adjoint Collapse + cayley_su2 + Local-S^3
+     p1 = p["pillar1_su2_scan_and_suffix_adjoint"]
+diff --git a/tests/fixtures/silisense_128_profile_digests.json b/tests/fixtures/silisense_128_profile_digests.json
+new file mode 100644
+index 0000000..6c4a5c9
+--- /dev/null
++++ b/tests/fixtures/silisense_128_profile_digests.json
+@@ -0,0 +1,137 @@
++{
++  "aggregate_sha256": "cd9f310972496e171bacee072ccbbe36113c708940af279079c257625695516d",
++  "count": 128,
++  "digests": [
++    "424b9c987dc0b43a136dc8057ed68e2ca84660c8f7183786f5c3925ade060066",
++    "424b9c987dc0b43a136dc8057ed68e2ca84660c8f7183786f5c3925ade060066",
++    "424b9c987dc0b43a136dc8057ed68e2ca84660c8f7183786f5c3925ade060066",
++    "f45249cd04152f82ed825206db0c70bec49c71b958601f7f2e2cf91c086bfe5b",
++    "3b6c422077942923b1268a7e8a08f4eb67810659db7fce9fa1f00621768b12e8",
++    "3b6c422077942923b1268a7e8a08f4eb67810659db7fce9fa1f00621768b12e8",
++    "3b6c422077942923b1268a7e8a08f4eb67810659db7fce9fa1f00621768b12e8",
++    "8d32fb553a1c463bc5670ca67dbbfde044a31fdd78c3a10ea9db8c252b44eed2",
++    "47fc2e3cbba05f810e6e0d9093149781e1bcecc54169b6f4bcff661963cde9e5",
++    "47fc2e3cbba05f810e6e0d9093149781e1bcecc54169b6f4bcff661963cde9e5",
++    "47fc2e3cbba05f810e6e0d9093149781e1bcecc54169b6f4bcff661963cde9e5",
++    "4ca661da6a84de7fbe3a4f36fdd3315289699437ccb16cfd1857788ad02331ca",
++    "d63548abf6e37cbe69868fd485059cd5e804e46029ade7c6b0fc9c8ec3785c89",
++    "d63548abf6e37cbe69868fd485059cd5e804e46029ade7c6b0fc9c8ec3785c89",
++    "d63548abf6e37cbe69868fd485059cd5e804e46029ade7c6b0fc9c8ec3785c89",
++    "8c97e35ff5182acbe8a7a2472f4badbb1e12ce6ae83ebfff0ae564c26cea9996",
++    "18867e0aeafb4c97962d8a5af0483fdb75b622b97a0fff414b1ba1bfa163eaee",
++    "18867e0aeafb4c97962d8a5af0483fdb75b622b97a0fff414b1ba1bfa163eaee",
++    "18867e0aeafb4c97962d8a5af0483fdb75b622b97a0fff414b1ba1bfa163eaee",
++    "ed3b9863a5b9f0b67fee89a54ea8bc88deb6d3ea6c0ee3cf383b3a1289cd806d",
++    "7f9af7156f1e7247721a215e2db843f9e162a01e6c04c694537c5118014b5405",
++    "7f9af7156f1e7247721a215e2db843f9e162a01e6c04c694537c5118014b5405",
++    "7f9af7156f1e7247721a215e2db843f9e162a01e6c04c694537c5118014b5405",
++    "a2a4deed39aa2eaf686d40ddcc1485ec00e001b74398bf769fb3437c6fb43d56",
++    "06c737207e0830d5ad3b803d40839be99f0a1cf8052b53c8a883f7b93cd5e67c",
++    "06c737207e0830d5ad3b803d40839be99f0a1cf8052b53c8a883f7b93cd5e67c",
++    "06c737207e0830d5ad3b803d40839be99f0a1cf8052b53c8a883f7b93cd5e67c",
++    "84e83ea2cb6503da76c363593578612458efa8f5dc7d2a6688d31dd7d25989f5",
++    "5882710ae72153841872a1b82122fdb2f24528a1ccd961c112ff81fd9d79f4ce",
++    "5882710ae72153841872a1b82122fdb2f24528a1ccd961c112ff81fd9d79f4ce",
++    "5882710ae72153841872a1b82122fdb2f24528a1ccd961c112ff81fd9d79f4ce",
++    "f82bbaa7b7ffe53be4114c7203b66f06f3d7aebe86701fd94ce0dd3fd5d35db1",
++    "b539dc16af7960835b5f2f13454f8081e733e18bb2838f276b9b6e7e342a3deb",
++    "b539dc16af7960835b5f2f13454f8081e733e18bb2838f276b9b6e7e342a3deb",
++    "b539dc16af7960835b5f2f13454f8081e733e18bb2838f276b9b6e7e342a3deb",
++    "e8d078e788771e324bdb60303837d1e7140b8b7bfa804ecc119da854733c3f11",
++    "7e818c08cb3346102d612e96ee97c75458fb1bd73f5b35f2391a084a097a3b37",
++    "7e818c08cb3346102d612e96ee97c75458fb1bd73f5b35f2391a084a097a3b37",
++    "7e818c08cb3346102d612e96ee97c75458fb1bd73f5b35f2391a084a097a3b37",
++    "26c1a9631a9b6ab5163f8301ef5e094a4bff36e6a4767d9112d7f7f1d651a446",
++    "00a116f78ab48304215e8b434e1c1470775bb8c9ec7e752d7357ef2ed5a3e5ca",
++    "00a116f78ab48304215e8b434e1c1470775bb8c9ec7e752d7357ef2ed5a3e5ca",
++    "00a116f78ab48304215e8b434e1c1470775bb8c9ec7e752d7357ef2ed5a3e5ca",
++    "4f585999e712f64afc67c29445388337fcd290bd26352cc71a9a6ec2772050d6",
++    "14dd2888397d14f257687e64e6ca274f1e3a6824184ac723d307cdca1612108f",
++    "14dd2888397d14f257687e64e6ca274f1e3a6824184ac723d307cdca1612108f",
++    "14dd2888397d14f257687e64e6ca274f1e3a6824184ac723d307cdca1612108f",
++    "293d9f4223ffce30541ffc506fcdcf96a1059e57261377ba04c696523dd3e450",
++    "ffd9f83f82263da297c04c6379e71af74cda412beeb0f051cf0ec0c3de179e47",
++    "ffd9f83f82263da297c04c6379e71af74cda412beeb0f051cf0ec0c3de179e47",
++    "ffd9f83f82263da297c04c6379e71af74cda412beeb0f051cf0ec0c3de179e47",
++    "808cc0b868b56f82f8a03ecef3b86d3bd0e1ed4bd55a6325a5f2aced5d452409",
++    "38789487ab52d8ee30a7d6bd1828b1b6b3bf23949e7aa3c82b7a26322734c0df",
++    "38789487ab52d8ee30a7d6bd1828b1b6b3bf23949e7aa3c82b7a26322734c0df",
++    "38789487ab52d8ee30a7d6bd1828b1b6b3bf23949e7aa3c82b7a26322734c0df",
++    "ba8ccd8ef071664ca50c9b12c2f9f371192add73180d64e2c131562f9ff509d7",
++    "ae51294e0d48eaf62300e98c97acf9fd0726f5852b83ab83c77f8fc2bde59c91",
++    "ae51294e0d48eaf62300e98c97acf9fd0726f5852b83ab83c77f8fc2bde59c91",
++    "ae51294e0d48eaf62300e98c97acf9fd0726f5852b83ab83c77f8fc2bde59c91",
++    "295f0aba139c2ea5c1cd1dfe2ea23cba90f0bd65d6d286cd3b4bdfd2e849365a",
++    "d458a0abb652dc744d1b9b564387b6c05a7d23212051064830315bb000df161c",
++    "d458a0abb652dc744d1b9b564387b6c05a7d23212051064830315bb000df161c",
++    "d458a0abb652dc744d1b9b564387b6c05a7d23212051064830315bb000df161c",
++    "d5c048bf2bb8c7fdcd32977f40ec7dc501290afa654f32b9c51524cc52859a6d",
++    "abf277ad5a066695a54b47497da94b877ebf515a10afb1c22943465b0242bf1f",
++    "abf277ad5a066695a54b47497da94b877ebf515a10afb1c22943465b0242bf1f",
++    "abf277ad5a066695a54b47497da94b877ebf515a10afb1c22943465b0242bf1f",
++    "8550484f650aec014cd95d4b2d549a5e889941dc2b132452fc1e156897cbb247",
++    "c5a2f10b905b4b5bde9036d46c68dec47ba44acd6f6c78449792b391fd5c0c0c",
++    "c5a2f10b905b4b5bde9036d46c68dec47ba44acd6f6c78449792b391fd5c0c0c",
++    "c5a2f10b905b4b5bde9036d46c68dec47ba44acd6f6c78449792b391fd5c0c0c",
++    "ab6c6a754ae64cc23f2f2fe5f6ffe8f1b1b1f39fdb8cefd635124b2ad8a347c0",
++    "f7c79de6765c669a27a29314e06a7b8377d61cf1dc8dcd2fa1665712c28021cf",
++    "f7c79de6765c669a27a29314e06a7b8377d61cf1dc8dcd2fa1665712c28021cf",
++    "f7c79de6765c669a27a29314e06a7b8377d61cf1dc8dcd2fa1665712c28021cf",
++    "17147e99cc7fc9ce21a28476147a2a7b489eb8a8742b5f1c8280258484d88109",
++    "338398c307bf3ac9d62b0202e6b9319193f60fa02f68797069b54bf313d66f37",
++    "338398c307bf3ac9d62b0202e6b9319193f60fa02f68797069b54bf313d66f37",
++    "338398c307bf3ac9d62b0202e6b9319193f60fa02f68797069b54bf313d66f37",
++    "476411331b8993c614f6bfa00c6b87033d86b6af428aab7125f19a548bb672df",
++    "bab00db481f555e32b6f5477782dabf08bb3063dcd400df101426a2b5a3c8909",
++    "bab00db481f555e32b6f5477782dabf08bb3063dcd400df101426a2b5a3c8909",
++    "bab00db481f555e32b6f5477782dabf08bb3063dcd400df101426a2b5a3c8909",
++    "40f13ecad6fbdf9f86b34e01a23312851a4184a59fbae29f44e8b0c0fb122350",
++    "c3cc7add4ef5c3e5adc22ce9aa0762492a050c30769dc80f4e514fc0b2b1e8f7",
++    "c3cc7add4ef5c3e5adc22ce9aa0762492a050c30769dc80f4e514fc0b2b1e8f7",
++    "c3cc7add4ef5c3e5adc22ce9aa0762492a050c30769dc80f4e514fc0b2b1e8f7",
++    "85cc19ec61c4800270674cdee9e5ecebda3425274543659f298d3ed77c873e4b",
++    "b9e1a8f009601809c586050403ee31cefc92b5eb6d90d87b02694cc5da1cfbc1",
++    "b9e1a8f009601809c586050403ee31cefc92b5eb6d90d87b02694cc5da1cfbc1",
++    "b9e1a8f009601809c586050403ee31cefc92b5eb6d90d87b02694cc5da1cfbc1",
++    "cc165e89142ecfed71ae46d4d51afb7eb9ecf98f97802461148ab704fab406a2",
++    "c2a0a3957a8c9e818e202dc4473e6e154b239837dbff078ba0013fddecd2091b",
++    "c2a0a3957a8c9e818e202dc4473e6e154b239837dbff078ba0013fddecd2091b",
++    "c2a0a3957a8c9e818e202dc4473e6e154b239837dbff078ba0013fddecd2091b",
++    "bd19e98fdcb2b7232e8f6b61938f0e3c77903a535a85241b9ac603514d6ca044",
++    "6a51b1a4182af2f1e25ccc4dfae547d220846827c7f839996b3db5e8c5df0949",
++    "6a51b1a4182af2f1e25ccc4dfae547d220846827c7f839996b3db5e8c5df0949",
++    "6a51b1a4182af2f1e25ccc4dfae547d220846827c7f839996b3db5e8c5df0949",
++    "8aa2b16d7e3b1d64034f0d2d576cb6e5ea93ee590e43f616b7ef11b2f9a4dd7f",
++    "05206c5b0f995bb1549be6a44dc3f943da9d12afc8aa863497bf83ae26311ad3",
++    "05206c5b0f995bb1549be6a44dc3f943da9d12afc8aa863497bf83ae26311ad3",
++    "05206c5b0f995bb1549be6a44dc3f943da9d12afc8aa863497bf83ae26311ad3",
++    "02bd4685f9a7f365ecaaf5e245b97bd20605fec97294324e18ae29fb61615266",
++    "5d17d688e5f6dab5457ad7ad3eecb9dab0ccd5a64f239ca9c755b711f877362a",
++    "5d17d688e5f6dab5457ad7ad3eecb9dab0ccd5a64f239ca9c755b711f877362a",
++    "5d17d688e5f6dab5457ad7ad3eecb9dab0ccd5a64f239ca9c755b711f877362a",
++    "ed0f4aeb4251ee63045fd5ebc0fe21e76d9edbdd77ea4a9802f736b75e65a4e9",
++    "96e7bae37d8d3c245600883ee5d95e1e6b0f055feca3c372987edde9d12eebf7",
++    "96e7bae37d8d3c245600883ee5d95e1e6b0f055feca3c372987edde9d12eebf7",
++    "96e7bae37d8d3c245600883ee5d95e1e6b0f055feca3c372987edde9d12eebf7",
++    "beaec3473b2c87dcec4cd33eeea3e62ddde0b7f2ccf28232fb3c1640c3b490c6",
++    "e36f94cafca0cf83bd9063fc4bcc8de4f8c056abe5fabe22b01a02253062e512",
++    "e36f94cafca0cf83bd9063fc4bcc8de4f8c056abe5fabe22b01a02253062e512",
++    "e36f94cafca0cf83bd9063fc4bcc8de4f8c056abe5fabe22b01a02253062e512",
++    "07bc6ade44b2d81b517d2430ed463a357e2e7f21c69c1e3cdbd5a691b5567476",
++    "0c6b588c48f43d195bcdb56dbf50683341fb999e0cc508018e4755fc48f6d1b8",
++    "0c6b588c48f43d195bcdb56dbf50683341fb999e0cc508018e4755fc48f6d1b8",
++    "0c6b588c48f43d195bcdb56dbf50683341fb999e0cc508018e4755fc48f6d1b8",
++    "9f346940e8752ae0b9965b5c96e492d8983b98a94a3377d3dddbe7ee46117185",
++    "06574f2023d20d1e1f5f8f7e8fe9a05169926d82620ce96f863b7a406d99c5ad",
++    "06574f2023d20d1e1f5f8f7e8fe9a05169926d82620ce96f863b7a406d99c5ad",
++    "06574f2023d20d1e1f5f8f7e8fe9a05169926d82620ce96f863b7a406d99c5ad",
++    "cc5c039ebea0f32c461f704a5ab248c7a42b79edd1ca2e74005ca9660f51f910",
++    "da0eaca80a15be906eb7faf4d2fbc78f2a4f0a66443b04e66e273f710699be49",
++    "da0eaca80a15be906eb7faf4d2fbc78f2a4f0a66443b04e66e273f710699be49",
++    "da0eaca80a15be906eb7faf4d2fbc78f2a4f0a66443b04e66e273f710699be49",
++    "59d41c9c63326542feea945e9b15230909f4be0aa8f8ad8a895a5463d0a5e9c6"
++  ],
++  "schema": "holosphere.silisense_128_profile_digests.v1",
++  "silisense_commit": "d621fd00c95cf7b589a40a624ac73086cbb72239",
++  "silisense_repo": "Moissanite-Labs/silisense"
++}
+diff --git a/tests/test_s117_chunk32_and_h256.py b/tests/test_s117_chunk32_and_h256.py
+index 2bf04ca..0ca624b 100644
+--- a/tests/test_s117_chunk32_and_h256.py
++++ b/tests/test_s117_chunk32_and_h256.py
+@@ -206,6 +206,7 @@ class TestS117Chunk32AndH256(unittest.TestCase):
+         for code, mut in (
+             ("PTXAS_CU_SHA", lambda r: r.__setitem__("cu_sha256", "0" * 64)),
+             ("PTXAS_NONZERO", lambda r: r.__setitem__("nonzero_spill_kernels", 1)),
++            ("PTXAS_ZERO_SPILL_KEY", lambda r: r.pop("zero_spill_kernels")),
+             ("PTXAS_SYMBOLS", lambda r: r.__setitem__("kernels", [copy.deepcopy(r["kernels"][0])] * 2)),
+             ("SASS_V3_OPS", lambda r: r["sass_instruction_counts"].__setitem__("HMMA_16816", 27)),
+             ("SASS_V3_OPS", lambda r: r["sass_instruction_counts"].__setitem__("IDP4A", 23)),
+@@ -325,6 +326,207 @@ class TestS117Chunk32AndH256(unittest.TestCase):
+                 c32.chunk32_holosphere_layer(x_ok, w_ok, W_ok, S_ok, U_ok, chunk_size=2, **bad_pkw)  # type: ignore[arg-type]
+             self.assertEqual(ctx_bp.exception.code, "BAD_PARAM")
+ 
++    def test_04_ptxas_check_40_kernel_parser_receipts_and_cli(self) -> None:
++        import io
++        import os
++        from contextlib import redirect_stderr, redirect_stdout
++        from holosphere.kernels import ptxas_check as pc
++
++        # 1. parse_ptxas_verbose positive + negative controls
++        ok_log = (
++            "ptxas info    : Compiling entry function 'k1' for 'sm_86'\n"
++            "ptxas info    : Function properties for k1\n"
++            "    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\n"
++            "ptxas info    : Used 48 registers, 400 bytes cmem[0]\n"
++            "ptxas info    : Compiling entry function 'k2' for 'sm_86'\n"
++            "    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\n"
++            "ptxas info    : Used 96 registers, 400 bytes cmem[0]\n"
++        )
++        parsed = pc.parse_ptxas_verbose(ok_log, expected_kernels=2)
++        self.assertEqual(parsed["total_kernels"], 2)
++        self.assertEqual(parsed["zero_spill_kernels"], 2)
++        self.assertEqual(parsed["max_registers"], 96)
++
++        with self.assertRaises(HoloSphereError) as cm_t:
++            pc.parse_ptxas_verbose(123)  # type: ignore[arg-type]
++        self.assertEqual(cm_t.exception.code, "PTXAS_BAD_LOG")
++        with self.assertRaises(HoloSphereError) as cm_nk:
++            pc.parse_ptxas_verbose("no kernels here\n")
++        self.assertEqual(cm_nk.exception.code, "PTXAS_NO_KERNELS")
++        with self.assertRaises(HoloSphereError) as cm_cnt:
++            pc.parse_ptxas_verbose(ok_log, expected_kernels=3)
++        self.assertEqual(cm_cnt.exception.code, "PTXAS_COUNT_MISMATCH")
++        with self.assertRaises(HoloSphereError) as cm_inc:
++            pc.parse_ptxas_verbose("ptxas info : Compiling entry function 'k1' for 'sm_86'\n")
++        self.assertEqual(cm_inc.exception.code, "PTXAS_INCOMPLETE_STATS")
++        with self.assertRaises(HoloSphereError) as cm_inc2:
++            pc.parse_ptxas_verbose(
++                "ptxas info : Compiling entry function 'k1' for 'sm_86'\n"
++                "    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\n"
++            )
++        self.assertEqual(cm_inc2.exception.code, "PTXAS_INCOMPLETE_STATS")
++        for bad_sp in (
++            "    16 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\n",
++            "    0 bytes stack frame, 16 bytes spill stores, 0 bytes spill loads\n",
++            "    0 bytes stack frame, 0 bytes spill stores, 16 bytes spill loads\n",
++        ):
++            bad_log = (
++                "ptxas info : Compiling entry function 'k1' for 'sm_86'\n"
++                + bad_sp
++                + "ptxas info : Used 48 registers\n"
++            )
++            with self.assertRaises(HoloSphereError) as cm_sp:
++                pc.parse_ptxas_verbose(bad_log, expected_kernels=1)
++            self.assertEqual(cm_sp.exception.code, "PTXAS_SPILL_DETECTED")
++            # A1: non-zero spill BEFORE first entry header must fail closed immediately
++            with self.assertRaises(HoloSphereError) as cm_pre:
++                pc.parse_ptxas_verbose(bad_sp + ok_log)
++            self.assertEqual(cm_pre.exception.code, "PTXAS_SPILL_DETECTED")
++            # A1: non-zero spill overwritten by later 0/0/0 line on same kernel must fail closed
++            overwritten = (
++                "ptxas info : Compiling entry function 'k1' for 'sm_86'\n"
++                + bad_sp
++                + "    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\n"
++                + "ptxas info : Used 48 registers\n"
++            )
++            with self.assertRaises(HoloSphereError) as cm_ov:
++                pc.parse_ptxas_verbose(overwritten, expected_kernels=1)
++            self.assertEqual(cm_ov.exception.code, "PTXAS_SPILL_DETECTED")
++
++        # A1: orphan 0/0/0 spill or register line before first entry header -> PTXAS_ORPHAN_STATS
++        with self.assertRaises(HoloSphereError) as cm_osp:
++            pc.parse_ptxas_verbose("    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\n" + ok_log)
++        self.assertEqual(cm_osp.exception.code, "PTXAS_ORPHAN_STATS")
++        with self.assertRaises(HoloSphereError) as cm_org:
++            pc.parse_ptxas_verbose("ptxas info : Used 32 registers\n" + ok_log)
++        self.assertEqual(cm_org.exception.code, "PTXAS_ORPHAN_STATS")
++
++        # A1: duplicate spill or register stats on same kernel -> PTXAS_DUPLICATE_STATS
++        dup_sp = (
++            "ptxas info : Compiling entry function 'k1' for 'sm_86'\n"
++            "    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\n"
++            "    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\n"
++            "ptxas info : Used 48 registers\n"
++        )
++        with self.assertRaises(HoloSphereError) as cm_dsp:
++            pc.parse_ptxas_verbose(dup_sp, expected_kernels=1)
++        self.assertEqual(cm_dsp.exception.code, "PTXAS_DUPLICATE_STATS")
++        dup_rg = (
++            "ptxas info : Compiling entry function 'k1' for 'sm_86'\n"
++            "    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\n"
++            "ptxas info : Used 48 registers\n"
++            "ptxas info : Used 48 registers\n"
++        )
++        with self.assertRaises(HoloSphereError) as cm_drg:
++            pc.parse_ptxas_verbose(dup_rg, expected_kernels=1)
++        self.assertEqual(cm_drg.exception.code, "PTXAS_DUPLICATE_STATS")
++
++        # 2. verify_all_40_receipts positive & missing-core control
++        rec40 = pc.verify_all_40_receipts()
++        self.assertEqual(rec40["total_kernels_catalogued"], 40)
++        self.assertEqual(rec40["receipt_verified_zero_spill_kernels"], 13)
++        self.assertEqual(rec40["v3_frontier_receipt"]["zero_spill_kernels"], 2)
++
++        td = Path(tempfile.mkdtemp(prefix="holo_ptxas40_"))
++        self.addCleanup(lambda: shutil.rmtree(td, ignore_errors=True))
++        with self.assertRaises(HoloSphereError) as cm_miss:
++            pc.verify_all_40_receipts(td)
++        self.assertEqual(cm_miss.exception.code, "PTXAS_NO_CU")
++
++        # 3. compile_all_40_kernels negative & mocked-nvcc positive controls (CPU-safe, 0 GPU)
++        with self.assertRaises(HoloSphereError) as cm_ba:
++            pc.compile_all_40_kernels(nvcc="  ")
++        self.assertEqual(cm_ba.exception.code, "NVCC_BAD_ARG")
++        with self.assertRaises(HoloSphereError) as cm_ar:
++            pc.compile_all_40_kernels(arch="compute_86")
++        self.assertEqual(cm_ar.exception.code, "NVCC_BAD_ARCH")
++        with self.assertRaises(HoloSphereError) as cm_un:
++            pc.compile_all_40_kernels(nvcc="/nonexistent/nvcc_holo_test")
++        self.assertEqual(cm_un.exception.code, "NVCC_UNAVAILABLE")
++
++        def _fake_nvcc(name: str, body: str) -> str:
++            p = td / name
++            p.write_text("#!/bin/sh\n" + body + "\n", encoding="utf-8")
++            os.chmod(p, 0o700)
++            return str(p)
++
++        nv_ver_fail = _fake_nvcc("nv_vf.sh", "exit 1")
++        with self.assertRaises(HoloSphereError) as cm_vf:
++            pc.compile_all_40_kernels(nvcc=nv_ver_fail)
++        self.assertEqual(cm_vf.exception.code, "NVCC_VERSION_FAIL")
++
++        nv_comp_fail = _fake_nvcc(
++            "nv_cf.sh",
++            'if [ "$1" = "--version" ]; then echo "Build mock"; exit 0; fi\necho "err" >&2\nexit 1',
++        )
++        with self.assertRaises(HoloSphereError) as cm_cf:
++            pc.compile_all_40_kernels(nvcc=nv_comp_fail)
++        self.assertEqual(cm_cf.exception.code, "NVCC_COMPILE_FAIL")
++
++        # Missing .cu inside custom csrc_dir
++        nv_ok_stub = _fake_nvcc(
++            "nv_ok.sh",
++            'if [ "$1" = "--version" ]; then echo "Build cuda_mock"; exit 0; fi\n'
++            'case "$*" in\n'
++            '  *su2_holonomy_scan_sm86.cu*) N=27 ;;\n'
++            '  *holosphere_h256_chunk32_sm86.cu*) N=11 ;;\n'
++            '  *holosphere_v3_frontier_sm86.cu*) N=2 ;;\n'
++            '  *) N=0 ;;\n'
++            'esac\n'
++            'i=1\n'
++            'while [ "$i" -le "$N" ]; do\n'
++            '  echo "ptxas info : Compiling entry function \'k$i\' for \'sm_86\'" >&2\n'
++            '  echo "    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads" >&2\n'
++            '  echo "ptxas info : Used 48 registers" >&2\n'
++            '  i=$((i + 1))\n'
++            'done\n'
++            'exit 0',
++        )
++        with self.assertRaises(HoloSphereError) as cm_mc:
++            pc.compile_all_40_kernels(csrc_dir=td, nvcc=nv_ok_stub)
++        self.assertEqual(cm_mc.exception.code, "PTXAS_NO_CU")
++
++        # Mocked subprocess error during compile
++        orig_run = pc.subprocess.run
++        calls = {"n": 0}
++        try:
++            def _boom_on_second(cmd, **kw):
++                calls["n"] += 1
++                if calls["n"] == 1:
++                    return orig_run(cmd, **kw)
++                raise OSError("compile_boom")
++            pc.subprocess.run = _boom_on_second
++            with self.assertRaises(HoloSphereError) as cm_ce:
++                pc.compile_all_40_kernels(nvcc=nv_ok_stub)
++            self.assertEqual(cm_ce.exception.code, "NVCC_COMPILE_ERROR")
++        finally:
++            pc.subprocess.run = orig_run
++
++        # Mocked full 40/40 compile pass
++        comp40 = pc.compile_all_40_kernels(nvcc=nv_ok_stub)
++        self.assertEqual(comp40["total_kernels"], 40)
++        self.assertEqual(comp40["zero_spill_kernels"], 40)
++
++        # 4. CLI flags positive & fail-closed
++        out_b, err_b = io.StringIO(), io.StringIO()
++        with redirect_stdout(out_b), redirect_stderr(err_b):
++            rc = pc.main(["--verify-receipts", "--compile", "--nvcc", nv_ok_stub, "--arch", "sm_86", "--json"])
++        self.assertEqual(rc, 0, err_b.getvalue())
++        cli_obj = json.loads(out_b.getvalue())
++        self.assertEqual(cli_obj["compile"]["zero_spill_kernels"], 40)
++        self.assertEqual(cli_obj["receipts"]["total_kernels_catalogued"], 40)
++
++        out_def, err_def = io.StringIO(), io.StringIO()
++        with redirect_stdout(out_def), redirect_stderr(err_def):
++            self.assertEqual(pc.main([]), 0)
++        self.assertIn("OK ptxas_check", out_def.getvalue())
++
++        for bad_argv in (["--nvcc"], ["--arch"], ["--unknown-flag"]):
++            err_bad = io.StringIO()
++            with redirect_stderr(err_bad):
++                self.assertEqual(pc.main(bad_argv), 2)
++            self.assertIn("CLI_BAD_ARG", err_bad.getvalue())
++
+ 
+ if __name__ == "__main__":
+     unittest.main()
+diff --git a/tests/test_telemetry_cayley_vardepth.py b/tests/test_telemetry_cayley_vardepth.py
+index fef19af..31a4ef9 100644
+--- a/tests/test_telemetry_cayley_vardepth.py
++++ b/tests/test_telemetry_cayley_vardepth.py
+@@ -205,24 +205,35 @@ class TestTelemetryCayleyAndVarDepth(unittest.TestCase):
+             )
+         self.assertEqual(cm_ov_tel.exception.code, "TEL_STEP_MS")
+ 
+-        # Cross-repo 128/128 profile_sha256() parity vs sibling Moissanite-Labs/silisense when present locally
++        # Always-on 128/128 profile_sha256() parity vs vendored Moissanite-Labs/silisense fixture (0 skips in CI!)
++        cases = [
++            (b, bt, mbs, cd, rl)
++            for b in ("auto", "cuda_sm86", "triton", "torch_cpu")
++            for bt in (32, 64, 128, 256)
++            for mbs in (None, 4)
++            for cd in (0, 0.0, -0.0, 2.5)
++            for rl in (None,)
++        ]
++        self.assertEqual(len(cases), 128)
++        local_hashes = [
++            HoloSphereTuningProfile(
++                backend=b, block_t=bt, microbatch_size=mbs, inter_step_cooldown_ms=cd, r_loops_override=rl
++            ).profile_sha256()
++            for b, bt, mbs, cd, rl in cases
++        ]
++        fixture_path = REPO_ROOT / "tests" / "fixtures" / "silisense_128_profile_digests.json"
++        self.assertTrue(fixture_path.is_file(), f"Missing vendored fixture {fixture_path}")
++        fixture = json.loads(fixture_path.read_text(encoding="utf-8"))
++        self.assertEqual(fixture["schema"], "holosphere.silisense_128_profile_digests.v1")
++        self.assertEqual(fixture["count"], 128)
++        self.assertEqual(fixture["digests"], local_hashes)
++        import hashlib
++        agg_sha = hashlib.sha256(json.dumps(local_hashes, separators=(",", ":")).encode("ascii")).hexdigest()
++        self.assertEqual(fixture["aggregate_sha256"], agg_sha)
++
++        # Optional live cross-repo parity check when sibling Moissanite-Labs/silisense is also checked out locally
+         silisense_root = REPO_ROOT.parent / "silisense"
+         if silisense_root.is_dir():
+-            cases = [
+-                (b, bt, mbs, cd, rl)
+-                for b in ("auto", "cuda_sm86", "triton", "torch_cpu")
+-                for bt in (32, 64, 128, 256)
+-                for mbs in (None, 4)
+-                for cd in (0, 0.0, -0.0, 2.5)
+-                for rl in (None,)
+-            ]
+-            self.assertEqual(len(cases), 128)
+-            local_hashes = [
+-                HoloSphereTuningProfile(
+-                    backend=b, block_t=bt, microbatch_size=mbs, inter_step_cooldown_ms=cd, r_loops_override=rl
+-                ).profile_sha256()
+-                for b, bt, mbs, cd, rl in cases
+-            ]
+             sili_probe = (
+                 f"import json, sys; sys.path.insert(0, {str(silisense_root)!r}); "
+                 "from silisense.holosphere_bridge import HoloSphereTuningProfile; "

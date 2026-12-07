@@ -1,0 +1,85 @@
+CLAUDE_ALETHEIA_SNAP=[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/aletheia-pr1-claude-UWoDd2
+The red-team and doc checks are done. Two mutation runs are still going in the background: `aletheia mutate` on safety.py and on gates_v2.py. They test the CHANGELOG's mutation-kill counts (4/4 + 14/14 for safety.py, 156/156 + 213/213 for gates_v2.py), which `run_all.py` never reruns. I'll write the final verdict when they finish.
+
+**Commands**
+- `python3 -I -O -B -W error tests/run_all.py`: **exit 0**. 45 tests ran, 0 failures, 0 errors. The R5 self-check on the fixture killed 13 of 13 mutants. The self-audit found 0 bare asserts.
+- `audit-check <snap> --strict-ancestors --safety-scan`: **exit 1**, with 48 safety findings. All 48 are in docs, tests, adapters and prompts: CHANGELOG, spec, `tests/`, 10 `~/` paths under `adapters/`, and 2 under `prompts/`. Scanning only the `aletheia/` package is clean (0 findings). The README says these docs/tests findings are expected "by design". The 10 adapter `~/` paths are real install paths, not quoted test patterns, so that README wording stretches a little.
+
+**safety.py red-team** (scratch dirs in /tmp, all removed afterwards; snapshot untouched)
+- **UTF-32-LE with BOM, U+202E and U+E0001:** the hidden characters are **not reported as hidden-Unicode findings**. The file goes into `undecodable_files` with reason `undecodable_or_binary`. The scan still fails (`clean=False`, CLI exit 1), and the docs and tests say this is intended. But your requirement was "flagged, not skipped as binary", and this is literally classed as binary. **Criterion not met as written.**
+- **UTF-32-BE with BOM plus hidden controls:** same result. **Not met as written.**
+- **FIFO, absolute and relative symlinks to it, and the FIFO as the direct target:** no hang and no crash. All three are listed as `non_regular_file`, scan fails, CLI exit 1. **Met.**
+- **New bypass (scan passes clean):** BOM-less UTF-16 text with no NUL bytes is read as UTF-8/ASCII. For example, four U+202E characters encoded as UTF-16-LE (bytes `2E 20 …`) come out as `clean=True` with 0 findings. Several bidi and zero-width characters have code units where both bytes are printable ASCII. Low practical risk, but it is a real case where hidden characters pass clean.
+- **Also passes clean:** a UTF-7 file containing U+202E (`+IC4-`). Low practical risk.
+- **No size cap:** whole files are read into memory, and the scan runs at about 20 µs per byte. A 400 KB file took 13–44 s. A 50 MB file was still running after more than 5 minutes when I stopped it. That lets one large file stall `audit-check`.
+- **Nested `.git` directories are skipped at any depth:** in my test, `sub/.git/evil.md` containing U+202E scanned `clean=True`. This matches the documented `.git` exclusion and only matters for trees that aren't git checkouts.
+- **Symlinks to files outside the scan root are followed and scanned.** Content found there is still flagged, so this is not a bypass.
+- **Small race:** the code stats a path and then reads it, so a file swapped for a FIFO in between would block. Theoretical only.
+- **Handled correctly:**
+  - symlinked directory loops
+  - broken symlinks
+  - symlink to `/dev/zero`
+  - unreadable files and directories
+  - a regular file named `.git`
+  - a scan root that is itself a symlink
+
+**gates_v2.py and the docs**
+- **Scope wording is honest.** `evaluate_r6_r7_gate` really recomputes the SHA-256, alpha and exact norm from the raw bytes. The four Law 2b / Own-Terms-First gates each carry a "Declared-record scope" docstring, and `spec/LAWS_AND_GATES.md` has the matching boundary paragraph.
+- **Minor wording nits:**
+  - The module docstring says "Implements all verified … gates" and has no scope caveat.
+  - The `certify_own_terms_phase1` summary line says "held-out + second-instrument verification", although it only checks booleans the caller declares.
+- **Commands and counts:** the README commands are current. The 45 tests and 13/13 fixture kills reproduce.
+- **Mutation counts not reproduced by the suite:** the CHANGELOG figures 156/156, 213/213, 4/4 and 14/14 only appear in test docstrings. The background runs above will check them.
+
+**Guard mutations in a /tmp copy, tested with `-I -O -B`:** 16 of 17 killed.
+- gates_v2.py: 9 of 9 killed (declared-norm and SHA-256 checks removed, overrides, null minimum 10→9, p ≥ alpha, no-op R3 case, degrees of freedom, latch boundary, number of axes).
+- safety.py: 7 of 8 killed.
+- **One survivor:** in safety.py's BOM-less UTF-16 detection, changing the ¾ threshold to 4/4 (`odd_nuls*4 >= 3*half` → `4*half`) still passes `test_safety_r5.py`. Wrong values there would only make more files undecodable, which still fails the scan, but the boundary isn't tested.
+
+**Provisional verdict: FAIL.** The UTF-32-LE and UTF-32-BE cases are rejected as binary rather than flagged, which misses your requirement as written. On top of that, BOM-less UTF-16 and UTF-7 hidden characters pass the scan clean, and there is no size cap. The suite itself passes, the FIFO handling is sound, and the gates_v2 scope wording is honest. The two mutation runs could add overclaim findings to this list but won't change the FAIL.
+
+The safety.py mutation run reproduced the CHANGELOG figure: 14 of 14 `aletheia mutate` sites killed, exit 0, no truncation. Those 14 sites don't include the UTF-16 detection threshold that survived my manual mutation, so "14/14" is accurate only for the sites the tool found. Still waiting on the gates_v2.py run (the 213/213 claim).
+
+Waiting for background work to finish (shell "Run aletheia mutate on gates_v2.py", scheduled wakeup). Press Ctrl+C to exit now.
+
+**Verdict: FAIL.** The test suite and the mutation-count claims check out. It fails because of how safety.py handles certain text encodings, which your brief listed as hard requirements.
+
+**Commands**
+- `python3 -I -O -B -W error tests/run_all.py`: exit 0. 45 tests ran, 0 failures, 0 errors. The mutation self-check killed 13 of 13 mutants, and there are 0 bare asserts.
+- `audit-check <snapshot> --strict-ancestors --safety-scan`: exit 1, with 48 safety findings.
+  - All 48 are in docs, tests, `adapters/` (10 home-directory `~/` paths) and `prompts/` (2).
+  - The `aletheia/` package on its own scans clean.
+  - The README says scanning the docs and tests fails by design because they quote attack patterns. The 10 adapter paths are real install paths, not quoted patterns, so that note doesn't quite cover them.
+
+**safety.py**
+- **UTF-32-LE with BOM (U+202E plus the U+E0001 tag): not met.** The file is listed as `undecodable_or_binary` and the hidden characters are never reported as hidden-Unicode findings. The scan still fails (`clean=False`, CLI exit 1), and the docs say this is intended. But your brief said "flagged, not skipped as binary", and it is treated as binary.
+- **UTF-32-BE with BOM: not met,** for the same reason.
+- **FIFO, symlinks to it, and the FIFO as the scan target: met.** Nothing hangs or crashes. Each is listed as a skipped non-regular file, and the CLI exits 1.
+- **New bypass, scan passes clean:**
+  - UTF-16 text without a BOM and without any zero bytes gets read as plain ASCII. Four U+202E characters encoded this way scan as `clean=True` with 0 findings.
+  - A UTF-7 file containing U+202E also passes clean.
+  - Both are unlikely in practice, but hidden characters get through.
+- **No size cap.** Each file is read whole, at roughly 20 µs per byte. A 400 KB file took 13–44 s, and a 50 MB file was still running after more than 5 minutes. One large file can stall `audit-check`.
+- **Smaller points:**
+  - Any directory named `.git`, at any depth, is skipped. A nested `.git` holding a hidden character scanned clean; this matches the documented exclusion.
+  - Symlinks to files outside the scan root are followed. What's found there is still flagged.
+  - The code checks a path and then opens it, so a file swapped for a FIFO in between would block. That is theoretical only.
+- **Handled correctly:** symlinked directory loops, broken symlinks, a symlink to `/dev/zero`, unreadable files and directories, a regular file named `.git`, and a scan root that is itself a symlink.
+
+**gates_v2.py and the docs**
+- **Scope wording is honest.**
+  - The R6/R7 gate really recomputes the SHA-256, alpha and exact norm from the raw bytes.
+  - The four Law 2b and Own-Terms-First gates are labelled in their docstrings as checking caller-declared records only. The spec says the same.
+- **Wording nits:** the module docstring says "Implements all verified … gates" with no scope caveat. The phase-1 gate's summary line says "held-out + second-instrument verification", but it only checks yes/no flags the caller supplies.
+- **Mutation counts I reproduced:**
+  - safety.py: 14 of 14 `aletheia mutate` sites killed, not truncated.
+  - gates_v2.py: 213 of 213 sites killed, not truncated.
+- **Not reproduced:** the "156/156" and "4/4" raise-guard deletion figures. They only appear in test docstrings and no tool regenerates them.
+- **Commands:** the README commands are current.
+
+**My own guard mutations** (a /tmp copy, run with `-I -O -B`): 16 of 17 killed.
+- gates_v2.py: 9 of 9 killed.
+- safety.py: 7 of 8 killed.
+- The survivor is the 75% threshold that decides whether a BOM-less file is UTF-16. Raising it to 100% still passes `test_safety_r5.py`. A wrong value there only makes more files undecodable, which still fails the scan, but the boundary isn't tested. The mutate tool's 14 sites don't include this line, so its 14/14 is accurate only for the sites it found.
+
+The snapshot was not modified (no `__pycache__`), and all /tmp scratch directories have been removed.

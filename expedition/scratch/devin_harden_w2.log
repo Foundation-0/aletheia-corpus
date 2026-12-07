@@ -1,0 +1,14 @@
+I found the false-pass path: `verify_allow` takes both norms before scaling, so a bad finite result can compare as `inf <= inf`. I’ll preserve the existing tolerance in scaled coordinates, add a test that corrupts the factors returned inside `anchored`, and check the new full-sum arm against a known rank-32 truncation. All benchmark runs will stay offline.
+
+The code review found the intended failure paths in place, and all 16 tests passed with warnings treated as errors. I also noticed W3 files changing independently; I’ve left them untouched. I’ll now run the write/check matrix and use the resulting JSON for the memo tables.
+
+Closed P1-1, P1-2, P1-3 and the requested P2 items. I changed only the four authorized W2 files.
+
+`verify_allow([[0.]], [[1e200]])` now raises `ERR_ALLOW_DRIFT`, and a separate fault-injection test confirms that `anchored` rejects corrupted factors before returning them. All five cosine regimes now consume the same leakage draw, and the CPU Torch loader rejects a cached wheel with the wrong extension ABI before import. [w2_lora_surgery.py](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/studies/astra_weight_space_dec05/w2_lora_surgery.py) [test_w2_lora_surgery.py:210-268](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/studies/astra_weight_space_dec05/test_w2_lora_surgery.py)
+
+**Verification passed** in `-I -B`, `-I -O -B`, and `-I -B -W error`:
+- All six write/check runs emitted **0 B stderr** and matched the saved JSON byte-for-byte. Peak RSS was **275.2 MiB**, below the 500 MiB limit.
+- All **16 unit tests** passed in each mode. The four W2 files are LF-only UTF-8, with no bare asserts or `/home/` strings; no workspace bytecode caches remain.
+- Artifact SHA-256: `80909026c333f062e5c51a664218085f5b1c916cf66c3e0cae9f8bc28f73b856`. [w2_results.json](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/studies/astra_weight_space_dec05/w2_results.json)
+
+At matched rank and merge strength, `UnanchoredSum-SVD` suppressed all 40,320 synthetic risk probes but retained only **39.73%** of benign probes. Both anchored arms retained **100%** on the known benign span, with **56.52%** risk suppression for OrthNull and **76.52%** for TwoSided. The memo records these results separately from board #6942: the live Wave-2 benign regression triggers the decision rule, but **live Wave-2.5 surgery has not been run**. [HALO_WS_SURGERY_MEMO.md:35-61](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/studies/astra_weight_space_dec05/HALO_WS_SURGERY_MEMO.md)

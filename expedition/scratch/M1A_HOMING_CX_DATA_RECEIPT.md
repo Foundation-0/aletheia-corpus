@@ -1,0 +1,14 @@
+# M1A HOMING-CX DATA RECEIPT — 2026-12-01 18:05Z (Track S254 / EXP-Q122, CPU-only, 0 GPU loads)
+- N_runs=568: scratch/*.log=26 + tasks/task-*.log=542 (excluded: 3788 sub-1KiB tasks, 7117 tasks + 10 scratch without unambiguous terminal outcome incl. live session; content-dedup applied)
+- Classes: OK=19, STALL_TURNS=6, STALL_WALL=6, FAIL_OTHER=537 (task FAILs dominated by trailing-exception terminals: 666 pre-dedup; rc/verdict/JSON-terminal rules the rest)
+- Chronological split (zero future leakage): train=369 [2026-11-20T23:35Z→2026-11-26T01:38Z], val=85 [→2026-11-27T01:48Z], test=114 [→2026-12-01T17:48Z]
+- Records=11,360 (T=20 strictly causal prefix bins/run, 19 numeric features, early-prefix t<=8 covered); export 7,541,954 B, schema numeric + SHA-IDs + enums only
+- Anti-leakage: terminal footers stripped BEFORE slicing; R5 negative controls (footer-swap invariance, future-prefix independence) PASS; 0 forbidden tokens (raw paths/footers/secrets) in export
+- Tests: 10 tests × 3x -I (-I -B / -I -O -B / -I -B -W error) = 30/30 PASS; full rebuild bit-identical (determinism test)
+- KG-1 power (honest): N_runs>=200 PASS, but y_stall positives=12 (<30 floor), OK=19, and all 12 stalls sit in val/test (train 368/369 FAIL_OTHER) ⇒ M1b TRAINING BLOCKED
+- Remedy before M1b: mine additional on-disk sources (transcript.jsonl / swarm / aletheia-router ablation logs) for OK+stall runs, or class-balanced augmentation + re-split; then re-adjudicate KG-1
+- SHA-256 PREREG_M1_M6.md: 2197ffde8e2e2ac6a7ed0ed03f12a6da727868845d68eb9a9c0d188b3d68cc76
+- SHA-256 build_dataset.py: 417a00c566acc4e0221680301d94bcd1b8f08f295eca430301d99a2911cceb13
+- SHA-256 dataset_manifest.json: 0bfc57badbc40a9f2447bb8daa81ca2db28d5fa3f656237fb149a054a634a083
+- SHA-256 trajectories.jsonl ($HOME/hf-releases/aletheia-micromodels/m1-homing-cx/data/): c5e08ddf3b76e02e14619b141deb2216ae0cc4ebbadc6fc825c8cd4089054773
+- Ledgers appended (append-only): cartography/EXPERIMENTATION_QUEUE.md (M1..M6 table under EXP-Q122) + verification/AUDIT_LOG.md (PREREG-S254-M1-M6 entry)

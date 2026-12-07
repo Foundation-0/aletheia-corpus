@@ -1,0 +1,259 @@
+=== SOP-10: alesha-pro/inference-optimization-playbook ===
+{"description":"97 tested hypotheses on making huge MoE LLMs fast on consumer GPUs (4x RTX 3090 + experts in RAM): what worked, what failed and why. A playbook for people and a ready skill for coding agents.","licenseInfo":{"key":"mit","name":"MIT License","nickname":""},"nameWithOwner":"alesha-pro/inference-optimization-playbook","pushedAt":"2026-11-26T02:44:01Z","stargazerCount":103}
+# Inference optimization playbook
+
+My field notebook for tuning LLM inference on consumer GPUs. The ledger covers 138 tested hypotheses across 7 model cases, with the verdict, measurements and test conditions for each. I publish it as a read-only reference for people tuning local inference and as a skill for coding agents.
+
+My rig measurements use 1-4 RTX 3090 cards (24 GB each). The cases cover expert offload to RAM and models or quants that fit in VRAM, including Inkling 2 Mini on 1 card and Ling-3.2-air R3 on 3-4 cards. Engines include Strata, Maya forks, an exllamav3 fork, llama.cpp and vLLM. [Rig details and model cases](cases/README.md)
+
+| Model and setup | What changed | Result |
+|---|---|---|
+| [DeepSeek V4.1 Flash](cases/deepseek-v4.1-flash.md), 4 cards | DMA from pinned RAM for all formats, prompt layer skipping, automatic chunking | 32K prefill rose from 430 to 2,199 tok/s |
+| DeepSeek V4.1 Flash, Zen 2 CPU | Disabled the PDEP path at build time | Time per cold expert dropped from 1.6 to 0.44 ms |
+| [Hy4 Flash](cases/hy4-flash.md), 1 card | Loaded each needed expert once per block of up to 57,600 tokens, with 2,048-token attention tiles | The full build raised 57,587-token prefill from 415.6 to 1,510.2 tok/s |
+| Hy4 Flash, 2 cards | Ran cold experts on the CPU while the GPUs ran hot experts | Short code decode rose from 24.6 to 70.4 tok/s |
+| [Qwen3.8-Flash-Next](cases/qwen3.8-flash-next.md), 1-2 cards | DFlash2 drafter | Decode gained 44-46% over plain decode |
+| Qwen3.8-Flash-Next, Russian | Cyrillic draft vocabulary | Draft acceptance rose from 32% to 54% |
+| [MiniMax-M3.1-Flash](cases/minimax-m3.1-flash.md) | Gathered attention K/V into VRAM once per chunk | 3.3x faster 64K prefill |
+| [GLM-5.3-Flash](cases/glm-5.3-flash.md), 2.05 bpw in VRAM, 4 cards | Switched from layer split to tensor parallel | Decode rose from 48.3 to 66-68 tok/s |
+| [Inkling 2 Mini](cases/inkling-2-mini.md), 1 card | Resident experts, 1 CUDA graph per token, tensor cores for experts and attention | The final build reached 128.7 tok/s after 47 prompt tokens with a 344K window, and 62.3 tok/s after 340K tokens |
+| [Ling-3.2-air](cases/ling-3.2-air.md) R3, 4 cards, FP16 KV | Restored stage pipelining with every expert in VRAM | 32K prefill rose from 2,230 to 5,439 tok/s. Plain decode reached 124.4 tok/s |
+| Ling-3.2-air R3, 2 cards, INT8 KV | Enabled adaptive `blk.42` MTP | Warm decode after a 2K prompt rose from 120.31 to 143.8 tok/s |
+
+### Negative results
+
+- A static MiniMax expert profile gave 64-69% hits against 61% for random placement (sim).
+- Fine-tuning drafters on my own data gave little or no gain across 3 models.
+- A short DeepSeek quant benchmark showed a 27% decode gain. Real generation gained 2%.
+- On Hy4 Flash, quantizing the drafter head matched the first 4,400 tokens and shifted a cache snapshot boundary, changing the second turn.
+- When streaming Ling-3.2-air experts from NVMe with a cold page cache, buffered reads gave 45-92% higher throughput than `O_DIRECT` under 8 and 24 GiB memory caps.
+
+The cheapest way to serve an expert miss flipped between models on the same rig. Use the placement, hardware and workload tags to find a result that applies to your setup. Chapters 01-15 end with steps for testing the mechanism on another model.
+
+## Start
+
+| You want to | Open |
+|---|---|
+| Describe your case and get its tags | [protocol/situation-card.md](protocol/situation-card.md) |
+| Find your place by regime or by symptom | [playbook/00-start-here.md](playbook/00-start-here.md) |
+| Check if an idea was already tried under your conditions | [ledger/hypotheses.md](ledger/hypotheses.md) |
+| See how it went on a model like yours | [cases/](cases/README.md) |
+| Run an experiment so the result means something | [protocol/experiment-rules.md](protocol/experiment-rules.md) |
+| Bring up a new model from zero | [protocol/new-model-checklist.md](protocol/new-model-checklist.md) |
+| Look up a term | [glossary.md](glossary.md) |
+
+## What is inside
+
+```
+playbook/    start page and 15 chapters by mechanism
+  00  the map: entry by regime and by symptom, 15 findings
+  01  cost model: time = constant + misses × cost of a miss, ceilings
+  02  where to serve a miss: CPU lane vs PCIe copy
+  03  hot experts: profile, domain, placement
+  04  live expert cache
+  05  several GPUs: layer split, TP, EP, all-reduce
+  06  CPU and RAM: channels, NUMA, threads
+  07  prefill and re-reading the prompt
+  08  speculative decoding
+  09  quants: bits vs experts in VRAM
+  10  pruning and merging experts
+  11  sessions, KV and the prompt cache in agent work
+  12  loading, page cache, THP, big tables on NVMe, lent-VRAM vision
+  13  the output head
+  14  how to benchmark, and the traps
+  15  quality and release gates
+ledger/      every hypothesis: verdict, numbers, why, "revisit when", condition tags
+cases/       the rig, a traits table and 7 model case files
+protocol/    situation card, experiment rules, new-model checklist, rig experiment log format
+tools/       route_sim.py (skew and cache simulator), fit_cost.py (time model fit)
+SKILL.md     entry point for agents
+AGENTS.md    internal notebook maintenance rules
+```
+
+## Use it with an agent
+
+The repo root is a skill directory: `SKILL.md`, plain markdown and 2 standard-library Python scripts.
+
+Clone it where your agent looks for skills, for example:
+
+```bash
+git clone https://github.com/alesha-pro/inference-optimization-playbook ~/.claude/skills/inference-optimization-playbook
+```
+
+or into `.agents/skills/` or `.claude/skills/` of a project. Then ask the agent things like:
+
+- "Decode on my 2-GPU box is 20 tok/s with most experts in RAM. What do I check first?"
+- "I want to add a drafter to this engine. Was a separate wide drafter worth it?"
+- "Plan the bring-up of this new MoE on 1x 24 GB + 128 GB RAM."
+
+Without skills support, point the agent at the repo and tell it to read `SKILL.md` first.
+
+The agent fills a situation card, gets a tag line such as `#offload #weak-skew #cpu-lane #multi-gpu #agent`, and filters the ledger with it:
+
+```bash
+grep "#weak-skew" ledger/hypotheses.md
+python3 tools/route_sim.py --demo uniform --fraction 0.3
+```
+
+## Notes on the measurements
+
+Most measurements are for 1 active request. The tools estimate routing, cache behavior and token time from inputs you supply. Use your engine's benchmark or session replay to measure throughput.
+
+Unlabeled results come from measured runs. Labels mark simulations (sim), calculations (calc), microbenchmarks (micro), external measurements (ext) and single runs (1 run). When a later test changes a verdict, I keep the earlier result next to the new one.
+
+## Related
+
+- Per-run speed measurements and exact launch commands. [4x3090 benchmark archive](https://github.com/alesha-pro/4x3090-llm-benchmarks)
+- Qwen3.8-Flash-Next setup and raw traces. [Strata recipe](https://github.com/alesha-pro/qwen38-flashnext-strata-4x3090)
+- GLM-5.3-Flash engine and setup. [exllamav3 fork](https://github.com/alesha-pro/exllamav3-glm53-4x3090)
+- Hy4 Flash engine and implementation notes. [Maya fork](https://github.com/alesha-pro/project-maya), [Hy4 Flash notes](https://github.com/alesha-pro/project-maya/blob/82a77bf/docs/HY4-FLASH.md)
+- Inkling 2 Mini engine and setup for 1 RTX 3090. [maya-inkling-mini](https://github.com/alesha-pro/maya-inkling-mini)
+- Ling-3.2-air engine and benchmark notes. [Upstream Maya pull request #1224](https://github.com/mw00/project-maya/pull/1224)
+
+MIT license. [@superalesha](https://x.com/superalesha)
+
+=== SOP-10: alesha-pro/vllm-cross-model-kv ===
+{"description":"Cross-model KV cache transfer in vLLM: a smaller model prefills, a bigger one answers from its cache (independent implementation of arXiv:2608.03893, measured on 2x RTX 3090)","licenseInfo":{"key":"apache-2.0","name":"Apache License 2.0","nickname":""},"nameWithOwner":"alesha-pro/vllm-cross-model-kv","pushedAt":"2026-08-10T12:17:39Z","stargazerCount":24}
+# vllm-cross-model-kv
+
+KV cache transfer between two different models in vLLM. A small model computes
+the prefill, a bigger model of the same family answers from that cache through
+a learned linear mapping, so the big model skips most of its own prefill.
+
+This is an independent implementation of NVIDIA's paper
+[Cross-Model KV Cache Transfer in LLM Families: A Closed-Form Linear Mapping
+for Prefill Reuse](https://arxiv.org/abs/2608.03893) inside the real vLLM
+serving path. The authors did not publish code, so everything here is built
+from the paper text against vLLM `v0.26.0`.
+
+It runs on stock vLLM. No fork: the whole thing is a standard V1 KV connector
+loaded through `kv_connector_module_path`, plus offline tools to fit the
+mapper.
+
+Measured on two RTX 3090s (PCIe 3.0, no NVLink), Qwen3-0.6B source and
+Qwen3-1.7B target, BF16:
+
+- held-out R² of the mapping: K 0.760, V 0.625 (paper-scale calibration,
+  500 sequences, k=8)
+- HellaSwag-1000 retention 0.940, WikiText-2 tail-PPL ratio 1.100
+- 32K context: warm TTFT 1645 ms against 3657 ms full prefill (2.22x); the
+  mapper itself takes 626 ms where re-prefill takes 3657 ms (5.8x)
+- mapping quality gets better with length: tail-PPL ratio 1.090 on 1K chunks,
+  1.0022 on 32K chunks
+- 0 import failures across every eval; any load or mapping error fails closed
+  into a normal recompute
+
+## How it works
+
+```text
+client
+  |
+  v
+source vLLM :18110, GPU0, Qwen3-0.6B          target vLLM :18120, GPU1, Qwen3-1.7B
+  computes prompt KV,                            CrossModelKVConnector:
+  exports block-aligned prefix        ---->        load canonical KV
+  to shared storage (/dev/shm)                     inverse source RoPE on K
+                                                   ridge mapping K and V
+                                                   target RoPE on K
+                                                   scatter into paged blocks
+                                                   recompute the last <=16 tokens
+                                                   normal decode
+```
+
+The paper's claim is that KV caches of models inside one family are close to
+linearly related. For every target layer you pick the top-k most predictive
+source layers, strip RoPE from K so the regression works in content space,
+and fit one ridge regression per target layer (lambda 0.01, closed form, no
+gradient training). V has no positional rotation and maps directly. The fit
+takes about 15 minutes for the 0.6B to 1.7B pair on two 3090s, with the
+fp64 covariance accumulation and eval GEMMs on GPU.
+
+The connector handles the serving side: block-aligned safe prefix (the target
+always recomputes at least the last token, so it produces its own logits),
+manifests with model/tokenizer/mapper hashes, atomic publication, and an
+event log. Any mismatch or damaged file is a visible miss, never a silent
+decode on a broken cache.
+
+## Requirements
+
+- vLLM `0.26.0` (pinned; the V1 connector API is experimental and moves)
+- a model pair with the same tokenizer and matched KV geometry: same
+  `num_key_value_heads`, same `head_dim`. Qwen3-0.6B and Qwen3-1.7B is such
+  a pair (8 KV heads, head_dim 128, 28 layers both)
+- two GPUs, one per model. Nothing here needs NVLink or P2P
+
+## Install
+
+```bash
+pip install vllm==0.26.0
+git clone https://github.com/alesha-pro/vllm-cross-model-kv
+cd vllm-cross-model-kv
+pip install -e ".[tools]"
+```
+
+## Quick start
+
+Serve the identity pair first (same model both sides, passthrough mapper).
+This proves the transfer path on your machine before any cross-model math:
+
+```bash
+python tools/make_passthrough_mapper.py \
+  --model Qwen/Qwen3-0.6B \
+  --out mappers/identity-qwen3-0.6b
+
+./examples/serve_pair.sh identity
+
+python examples/transfer_gate.py \
+  --tokenizer Qwen/Qwen3-0.6B \
+  --control-url http://127.0.0.1:18130/v1 \
+  --target-event-log /tmp/cross-kv-logs/target-events.jsonl \
+  --expect-identical
+```
+
+Then the real pair with a fitted mapper. Both mappers from the runs below are
+on Hugging Face, so you can skip the fit:
+[anonymousmaharaj/vllm-cross-model-kv](https://huggingface.co/anonymousmaharaj/vllm-cross-model-kv)
+
+```bash
+./examples/serve_pair.sh cross mappers/ridge-qwen3-0.6b-to-1.7b-k8-n500
+```
+
+The consumer side is configured like any vLLM KV connector:
+
+```json
+{"kv_connector": "CrossModelKVConnector",
+ "kv_connector_module_path": "cross_model_kv.connector",
+ "kv_role": "kv_consumer",
+ "kv_load_failure_policy": "recompute",
+ "kv_connector_extra_config": {
+   "storage_path": "/dev/shm/cross-model-kv",
+   "mapper_path": "mappers/ridge-qwen3-0.6b-to-1.7b-k8-n500",
+   "source_model_path": "Qwen/Qwen3-0.6B",
+   "event_log_path": "/tmp/cross-kv-logs/target-events.jsonl"}}
+```
+
+## Fit your own mapper
+
+
+=== SOP-9: alesha-pro/llm.asm PR #1 ===
+1 [arm64-qwen3-port] Add native ARM64 Qwen3-0.6B inference
+Files: Makefile, README.md, arm64/README.md, arm64/main.cpp, assets/arm64-run.png, scripts/download_qwen3_06b.sh
+## Summary
+
+- Add a native Apple Silicon/AArch64 Qwen3-0.6B inference path that consumes the repository's `.asmbin` model and tokenizer format.
+- Implement Q8_0 transformer inference, BPE tokenization, interactive multi-turn chat, and ARM NEON integer dot products.
+- Add a model download/export helper and build/run instructions.
+
+## Verification
+
+- Built a native `Mach-O 64-bit executable arm64` with warnings treated as errors.
+- Ran the official Qwen3-0.6B weights exported through this repository's exporter.
+- Verified interactive answers and multi-turn context on Apple Silicon.
+- `git diff --check` and `bash -n scripts/download_qwen3_06b.sh` pass.
+
+## Run evidence
+
+![Qwen3-0.6B answering a prompt on Apple Silicon](https://raw.githubusercontent.com/benmarten/llm.asm/arm64-qwen3-port/assets/arm64-run.png)
+
+This adds a native userland inference path. The existing bare-metal boot kernel remains x86-64-specific.
+

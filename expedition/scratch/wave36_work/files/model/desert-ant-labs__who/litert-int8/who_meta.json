@@ -1,0 +1,160 @@
+{
+  "schema": 2,
+  "model": {
+    "id": "who",
+    "architecture": "eend_m2f",
+    "dim": 256,
+    "queries": 50
+  },
+  "audio": {
+    "sample_rate": 16000
+  },
+  "frontend": {
+    "frame_samples": 400,
+    "shift_samples": 160,
+    "n_fft": 512,
+    "n_mels": 23,
+    "low_hz": 20.0,
+    "preemphasis": 0.97,
+    "scale": 32768.0,
+    "window": "hamming_symmetric_0.54_0.46",
+    "log_floor": 1.1920928955078125e-07,
+    "mean": "removed_over_the_recording",
+    "banks": "who_mel_banks.f32"
+  },
+  "frames": {
+    "mel_frames_per_frame": 1,
+    "step_s": 0.01,
+    "downsample": 10,
+    "first_centre_s": 0.005
+  },
+  "io_dtype": "float32",
+  "compute_units": "cpu",
+  "windows": [
+    {
+      "seconds": 60.0,
+      "frames": 6000,
+      "low": 600,
+      "chunks": [
+        6000
+      ],
+      "encoder": {
+        "compiled": "who.tflite",
+        "signature": "encoder_6000",
+        "inputs": [
+          "args_0"
+        ],
+        "outputs": [
+          "output_0",
+          "output_1"
+        ]
+      },
+      "queries": {
+        "compiled": "who.tflite",
+        "signature": "queries_6000",
+        "inputs": [
+          "args_0",
+          "args_1"
+        ],
+        "outputs": [
+          "output_0",
+          "output_1",
+          "output_2"
+        ]
+      }
+    },
+    {
+      "seconds": 300.0,
+      "frames": 30000,
+      "low": 3000,
+      "chunks": [
+        16380,
+        13620
+      ],
+      "encoder": {
+        "compiled": "who.tflite",
+        "signature": "encoder_30000",
+        "inputs": [
+          "args_0"
+        ],
+        "outputs": [
+          "output_0",
+          "output_1"
+        ]
+      },
+      "queries": {
+        "compiled": "who.tflite",
+        "signature": "queries_30000",
+        "inputs": [
+          "args_0",
+          "args_1",
+          "args_2"
+        ],
+        "outputs": [
+          "output_0",
+          "output_1",
+          "output_2",
+          "output_3"
+        ]
+      }
+    }
+  ],
+  "pieces": {
+    "cut": "the longest window's frames, end to end",
+    "pad": "the window's last mel frame repeated, and the frames it produced dropped",
+    "queries": "a piece's queries come out beside its masks, one vector a speaker; the join does not read them"
+  },
+  "decision": {
+    "presence_threshold": 0.8,
+    "mask_threshold": 0.5,
+    "step_s": 0.01,
+    "rule": "mask",
+    "pool": 1,
+    "note": "a query is a speaker where its presence is above the presence threshold, and talks where its mask alone is above the mask threshold, frame by frame",
+    "time": "a frame's start is its index times step_s"
+  },
+  "voice": {
+    "compiled": "who.tflite",
+    "signature": "voice_3256",
+    "inputs": [
+      "args_0"
+    ],
+    "outputs": [
+      "output_0"
+    ],
+    "mel_frames": 3256,
+    "margin_mel_frames": 128,
+    "mel_frames_per_column": 8,
+    "columns_dim": 2560,
+    "frontend": {
+      "frame_samples": 400,
+      "shift_samples": 160,
+      "n_fft": 512,
+      "n_mels": 80,
+      "low_hz": 20.0,
+      "preemphasis": 0.97,
+      "scale": 32768.0,
+      "window": "hamming_symmetric_0.54_0.46",
+      "log_floor": 1.1920928955078125e-07,
+      "mean": "removed_over_the_recording",
+      "banks": "who_voice_banks.f32"
+    },
+    "embedding": {
+      "weights": "who_embed.f16",
+      "dim": 256,
+      "pooling": "mean then unbiased std over the columns where the lane speaks alone",
+      "format": "[out, in] as two little-endian UInt32, then the weight rows, then the bias, as little-endian Float16"
+    }
+  },
+  "join": {
+    "kind": "cluster",
+    "linkage": "average",
+    "metric": "cosine",
+    "cosine": 0.65,
+    "min_solo_s": 1.0,
+    "solo": "a column is a lane's when half its frames have that lane's mask on and no other's",
+    "voiceless": "fold",
+    "no_voice": "a lane with less solo speech than min_solo_s has no voice: `fold` gives it the speaker of the voiced lane nearest it in time (the smallest gap between their turns, an overlap counting as none, the most overlap among those), `keep` a label of its own",
+    "numbering": "speakers numbered in order of first appearance"
+  }
+}

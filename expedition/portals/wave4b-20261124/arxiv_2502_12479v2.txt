@@ -1,0 +1,3620 @@
+MotifBench: A standardized protein design benchmark for motif-scaffolding problems
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+arXiv is now an independent nonprofit!
+Learn more
+×
+Back to arXiv
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Abstract
+1
+The motif-scaffolding problem: task specification and evaluation metrics
+Motif specification (inputs):
+Scaffold set specification (outputs):
+Evaluation:
+The MotifBench score for ranking performance across a set of problems.
+Pseudo-code algorithms detailing the evaluation procedure.
+2
+The MotifBench test cases: composition and considerations
+3
+Baseline performance and analysis of reference scaffolds
+Demonstration of MotifBench and performance evaluation with RFdiffusion scaffolds.
+Stability against stochasticity in MotifBench evaluation and scaffold generation.
+Sensitivity of MotifBench to different structure prediction methods.
+Evaluation of reference scaffolds from experimental structures and the feasibility of “unsolved” problems.
+4
+Benchmark implementation details
+Compute requirements:
+Code sources:
+5
+Community guidelines
+Reproducibility:
+Compute time:
+Problem-specific adjustments:
+References
+A
+Considerations and subjective choices in MotifBench evaluation
+Placement of motif segments:
+Scaffold length:
+Number of sequences per backbone:
+motifRMSD and scRMSD thresholds:
+Structural similarity thresholds for clustering and novelty:
+Filtering on structure prediction confidence:
+Fixed-backbone sequence design (inverse folding) method:
+Structure prediction method:
+Structural clustering and similarity method:
+B
+Algorithmic details of aligned error computation
+C
+Test case visualizations and example specification
+Visualization:
+Example motif specification PDB:
+D
+Evaluation example complete results
+License: CC BY 4.0
+arXiv:2502.12479v2 [cs.LG] 19 Feb 2025
+MotifBench: A standardized protein design benchmark for motif-scaffolding problems
+Zhuoqi Zheng
+Affiliation:
+Department of Bioinformatics and Biostatistics, Shanghai Jiao Tong University
+Bo Zhang
+Affiliation:
+Department of Bioinformatics and Biostatistics, Shanghai Jiao Tong University
+Affiliation:
+School of Life Sciences, Tsinghua University
+Kieran Didi
+Affiliation:
+Department of Computer Science, Oxford University
+Affiliation:
+NVIDIA
+Kevin K. Yang
+Affiliation:
+Microsoft Research
+Jason Yim
+Affiliation:
+Department of Computer Science, Massachusetts Institute of Technology
+Joseph L. Watson
+Affiliation:
+Department of Biochemistry, University of Washington
+Hai-Feng Chen
+Affiliation:
+Department of Bioinformatics and Biostatistics, Shanghai Jiao Tong University
+Brian L. Trippe
+†
+†
+thanks:
+Correspondence to: btrippe@stanford.edu
+Affiliation:
+Department of Statistics, Stanford University
+Affiliation:
+Stanford Data Science, Stanford University
+Abstract
+The motif-scaffolding problem is a central task in computational protein design:
+Given the coordinates of atoms in a geometry chosen to confer a desired biochemical function (a motif), the task is to identify diverse protein structures (scaffolds) that include the motif and maintain its geometry.
+Significant recent progress on motif-scaffolding has been made due to computational evaluation with reliable protein structure prediction and fixed-backbone sequence design methods
+[
+1
+,
+2
+,
+3
+,
+4
+,
+5
+,
+6
+,
+7
+,
+8
+,
+9
+,
+10
+,
+11
+,
+12
+,
+13
+,
+14
+,
+15
+,
+16
+,
+17
+]
+.
+However, significant variability in evaluation strategies across publications has hindered comparability of results, challenged reproducibility, and impeded robust progress.
+In response we introduce MotifBench, comprising
+(1) a precisely specified pipeline and evaluation metrics,
+(2) a collection of 30 benchmark problems, and
+(3) an implementation of this benchmark and leaderboard at
+github.com/blt2114/MotifBench
+.
+The MotifBench test cases are more difficult compared to earlier benchmarks (e.g.
+[
+4
+]
+),
+and include protein design problems for which solutions are known but on which, to the best of our knowledge, state-of-the-art methods fail to identify any solution.
+Contents
+1
+The motif-scaffolding problem: task specification and evaluation metrics
+2
+The MotifBench test cases: composition and considerations
+3
+Baseline performance and analysis of reference scaffolds
+4
+Benchmark implementation details
+5
+Community guidelines
+References
+A
+Considerations and subjective choices in MotifBench evaluation
+B
+Algorithmic details of aligned error computation
+C
+Test case visualizations and example specification
+D
+Evaluation example complete results
+1
+The motif-scaffolding problem: task specification and evaluation metrics
+A motif-scaffolding method
+takes a motif as input and returns a set of putatively compatible scaffolds as output.
+This section details how motifs and scaffolds in MotifBench are specified,
+proposes metrics by which a scaffold set is evaluated,
+and describes how these metrics are computed.
+Appendix
+A
+describes considerations upon which these specifications and metrics were chosen.
+Motif specification (inputs):
+A
+motif
+is specified by the coordinates of the backbone atoms of several residues and (in some cases) the amino acid types of a subset of those residues.
+•
+Motif atom coordinates are extracted from experimental structures deposited in the Protein Data Bank (PDB)
+[
+18
+]
+.
+•
+Each problem comprises the N, C
+α
+\alpha
+, and C backbone coordinates of several residues.
+•
+The residues may be part of a single sequence-contiguous segment, or they may be divided across multiple segments.
+•
+When the amino acid types at particular positions are thought to be important to the biochemical function of the motif, these types and positions are specified and may not be modified in designed scaffolds. Side-chain heavy atom coordinates for these positions are also provided as optional inputs.
+Scaffold set specification (outputs):
+For each motif, the motif-scaffolding method outputs a collection of 100
+scaffolds
+, each specified through the coordinates of backbone atoms (including those in the motif) of a single protein chain.
+•
+Coordinates for C
+α
+\alpha
+atoms must be given, and additional backbone atoms (N, C and O) may be specified as well.
+•
+All scaffolds must contain the same number of residues. This fixed overall length of scaffolds is part of the problem specification.
+•
+Each scaffold is accompanied by metadata specifying the placement of the motif segment(s) in the scaffold sequence.
+These placements may be chosen in any way (e.g. to match the order and spacing in the experimental structures, algorithmically, or manually).
+Evaluation:
+Figure 1:
+MotifBench evaluation pipeline.
+Three metrics comprise the evaluation of each scaffold set: the
+number of unique solutions
+, the
+novelty
+of solutions, and overall
+success rate
+.
+The “number of unique solutions” counts the number of substantively distinct scaffolds in the set that are predicted to maintain the geometry of the motif within an experimentally realizable backbone.
+This metric emphasizes that a method for the motif-scaffolding problem should ideally provide a variety of solutions;
+protein design problems often have additional difficult-to-specify constraints and so benefit from further computational filtering and experimental screening.
+This metric is computed as follows:
+1.
+For each scaffold, eight amino acid sequences are generated using a fixed backbone sequence design method. MotifBench uses
+ProteinMPNN
+[
+19
+]
+as default.
+If not all backbone atoms (N, C
+α
+\alpha
+, C and O) are specified, then C
+α
+\alpha
+-only
+ProteinMPNN
+is used.
+2.
+For each generated sequence, a backbone structure is predicted using
+ESMFold
+[
+20
+]
+.
+3.
+A scaffold backbone is a “success” if at least one of the eight sequences satisfies both of the following creteria:
+•
+Motif maintenance:
+The root mean squared distance (RMSD) between the backbone atoms (N, C
+α
+\alpha
+, and C) of the input motif and corresponding atoms of the predicted structure (the
+motifRMSD
+) is at most 1.0 Angstrom (Å);
+•
+Scaffold validity:
+The RMSD between corresponding backbone atoms (C
+α
+\alpha
+only) of the generated and predicted structures (the
+self-consistency RMSD
+, or
+scRMSD
+[
+3
+]
+) is at most 2.0 Å.
+For each of the above steps, the Kabsch algorithm
+[
+21
+]
+is first used to align structures so that the minimum RMSD across all possible alignments is returned.
+4.
+The “number of unique solutions” is the number of clusters into which “successful” backbones are assigned by
+Foldseek-Cluster
+[
+22
+]
+.
+Secondarily, a scaffold set is evaluated by two additional metrics:
+•
+“Novelty” quantifies the typical distance of solutions to any structure in the PDB
+[
+18
+]
+.
+To compute the novelty, for each success we use
+FoldSeek-Search
+[
+23
+]
+to approximate the highest TM-score
+[
+24
+]
+to any structure in the PDB.
+Then for each cluster of successes we compute the mean of one minus this TMscore within the cluster.
+The “Novelty” is the mean of this score across clusters, or
+0
+0
+if there are no successful scaffolds.
+•
+The “Success rate” is the fraction of scaffolds in the set that are successes, independent of their diversity and novelty.
+The MotifBench score for ranking performance across a set of problems.
+To enable ranking the relative ability of a motif-scaffolding method to provide unique solutions across a collection of test cases we introduce the “MotifBench score”. The MotifBench score has the form
+MotifBench score
+=
+1
+#
+​
+test
+​
+cases
+​
+∑
+i
+=
+1
+#
+​
+test
+​
+cases
+(
+100
++
+α
+)
+​
+#
+​
+unique
+​
+solutions
+​
+for
+​
+case
+​
+i
+α
++
+#
+​
+unique
+​
+solutions
+​
+for
+​
+case
+​
+i
+,
+with
+​
+α
+=
+5
+.
+\textrm{MotifBench score}=\frac{1}{\#\mathrm{\ test\ cases}}\sum_{i=1}^{\#\mathrm{\ test\ cases}}(100+\alpha)\frac{\#\mathrm{\ unique\ solutions\ for\ case\ }i}{\alpha+\#\mathrm{\ unique\ solutions\ for\ case\ }i}\ ,\quad\mathrm{with}\ \alpha=5.
+We choose the form of this score to capture that the marginal value of an additional solution for a given problem is much larger when the number of unique solutions is low. If there were just one motif, one could rank on the number of unique solutions.
+However, simply averaging this across misses that the marginal value of an additional solution is much larger when the number of solutions is low.
+We note two properties of this metric:
+•
+It ranges from 0 to 100; the score is 0 if no solutions are found and 100 every backbone is a unique solution for every problem.
+•
+The choice of
+α
+=
+5
+\alpha=5
+gives high weight to first solutions and increases much more slowly as the number of solutions grows larger.
+As examples, with 1, 5, or 50 solutions the MotifBench score is 17.5, 52.5 or 95.5, respectively.
+As a consequence of the second property, the MotifBench score reflects that it is preferable for a method to provide few solutions to more motifs rather than to provide more solutions to few motifs.
+So a method (“method A”) that gives one unique solution for every test case would achieve a much higher score (17.5/100) than another method (“method B”) that returns one hundred solutions for one of the thirty total test cases and zero solutions to the twenty-nine every other problem (3.33/100). By contrast, the simpler score that is just the average number of unique solutions would be lower for method A (1./100) than method B (3.33/100).
+The MotifBench score is not, however, intended to capture every aspect of a motif-scaffolding method and cannot be taken to indicate that one method is superior than another in every setting. Indeed a method that tends to provide a smaller number of unique solutions than another may still be preferable in some applications if the solutions it identifies are more novel or have different secondary structure content on average.
+Pseudo-code algorithms detailing the evaluation procedure.
+Algorithms
+1
+and
+2
+detail the evaluation procedure and metrics.
+They use the following notation:
+•
+x
+→
+n
+,
+l
+,
+a
+design
+:
+\vec{x}_{n,l,a}^{\mathrm{design}}:
+3D coordinate of atom
+a
+a
+in residue
+l
+l
+of designed scaffold
+n
+n
+.
+•
+I
+n
+,
+m
+design
+:
+I_{n,m}^{\mathrm{design}}:
+Index of the first residue of motif segment
+m
+m
+in scaffold
+n
+n
+.
+•
+x
+→
+m
+,
+l
+,
+a
+motif
+:
+\vec{x}_{m,l,a}^{\mathrm{motif}}:
+3D coordinate of atom
+a
+a
+in residue
+l
+l
+of motif segment
+m
+.
+m.
+•
+s
+m
+,
+l
+motif
+:
+s_{m,l}^{\mathrm{motif}}:
+Amino acid type of residue
+l
+l
+of motif segment
+m
+.
+m.
+•
+r
+m
+,
+l
+motif
+:
+r_{m,l}^{\mathrm{motif}}:
+Indicator of whether the amino acid type of residue
+l
+l
+of motif segment
+m
+m
+may be redesigned.
+Algorithm 1
+Compute metrics for a scaffold set for a given motif
+procedure
+backbone_metrics
+(
+{
+x
+→
+n
+,
+l
+,
+a
+design
+}
+,
+{
+I
+n
+,
+m
+design
+}
+,
+{
+x
+→
+m
+,
+l
+,
+a
+motif
+}
+,
+{
+s
+m
+,
+l
+motif
+}
+,
+{
+r
+m
+,
+l
+motif
+}
+\{\vec{x}_{n,l,a}^{\mathrm{design}}\},\{I_{n,m}^{\mathrm{design}}\},\{\vec{x}_{m,l,a}^{\mathrm{motif}}\},\{s_{m,l}^{\mathrm{motif}}\},\{r_{m,l}^{\mathrm{motif}}\}
+)
+# Identify successful scaffolds
+success
+n
+←
+testScaffold
+​
+(
+{
+x
+→
+n
+,
+l
+,
+a
+design
+}
+,
+{
+I
+n
+,
+m
+design
+}
+,
+{
+x
+m
+,
+l
+,
+a
+motif
+}
+,
+{
+s
+m
+,
+l
+motif
+}
+,
+{
+r
+m
+,
+l
+motif
+}
+)
+\textrm{success}_{n}{\leftarrow}\texttt{testScaffold}(\{\vec{x}_{n,l,a}^{\mathrm{design}}\},\{I_{n,m}^{\mathrm{design}}\},\{x^{\mathrm{motif}}_{m,l,a}\},\{s^{\mathrm{motif}}_{m,l}\},\{r_{m,l}^{\mathrm{motif}}\})
+⊳
+\triangleright
+n
+∈
+{
+1
+,
+…
+,
+100
+}
+n\in\{1,\dots,100\}
+{
+x
+→
+n
+,
+l
+,
+a
+success
+}
+←
+{
+{
+x
+→
+n
+,
+l
+,
+a
+design
+}
+for
+n
+∈
+{
+1
+,
+…
+,
+100
+}
+if success
+n
+=
+𝐓𝐫𝐮𝐞
+}
+\{\vec{x}_{n,l,a}^{\mathrm{success}}\}\leftarrow\{\{\vec{x}_{n,l,a}^{\mathrm{design}}\}\textrm{\ for\ }n\in\{1,\dots,100\}\ \textrm{if success}_{n}=\mathbf{True}\}
+N
+success
+←
+|
+{
+x
+→
+n
+,
+l
+,
+a
+success
+}
+|
+N_{\mathrm{success}}\leftarrow|\{\vec{x}_{n,l,a}^{\mathrm{success}}\}|
+# Cluster for the number of unique solutions.
+clusters
+←
+Foldseek-cluster
+​
+(
+{
+x
+→
+n
+,
+l
+,
+a
+success
+}
+CLOSE
+\leftarrow\texttt{Foldseek-cluster}(\{\vec{x}_{n,l,a}^{\mathrm{success}}\}
+)
+num_solutions =
+|
+clusters
+|
+|\textrm{clusters}|
+# Compute novelty
+{
+pdb
+​
+_
+​
+tm
+c
+,
+n
+}
+←
+Foldseek-search
+​
+(
+{
+x
+n
+,
+l
+,
+a
+success
+}
+)
+\{\mathrm{pdb\_tm}_{c,n}\}\leftarrow\texttt{Foldseek-search}(\{x_{n,l,a}^{\mathrm{success}}\})
+⊳
+\triangleright
+c
+∈
+clusters
+,
+n
+∈
+c
+c\in\textrm{clusters},n\in\textrm{c}
+novelty
+c
+\textrm{novelty}_{c}
+←
+1
+−
+mean
+(
+{
+pdb
+_
+tm
+c
+,
+n
+for
+n
+∈
+c
+}
+\leftarrow 1\ -\ \mathrm{mean}(\{\mathrm{pdb\_tm}_{c,n}\ \textrm{for}\ n\in c\}
+)
+⊳
+\triangleright
+c
+∈
+clusters
+c\in\textrm{clusters}
+novelty
+←
+mean
+(
+{
+novelty
+c
+for
+c
+∈
+clusters
+}
+\leftarrow\mathrm{mean}(\{\mathrm{novelty}_{c}\ \textrm{for}\ c\in\textrm{clusters}\}
+)
+# Compute success rate
+success_rate
+=
+N
+success
+/
+100
+\textrm{success\_rate}=N_{\mathrm{success}}/100
+return
+num_solutions, novelty, success_rate
+Algorithm 2
+Test backbone for motif maintenance and scaffold validity
+procedure
+testBackbone
+(
+{
+x
+→
+l
+,
+a
+design
+}
+,
+{
+I
+m
+design
+}
+,
+{
+x
+m
+,
+l
+,
+a
+motif
+}
+,
+{
+s
+m
+,
+l
+motif
+}
+,
+{
+r
+m
+,
+l
+motif
+}
+\{\vec{x}_{l,a}^{\mathrm{design}}\},\{I_{m}^{\mathrm{design}}\},\{x^{\mathrm{motif}}_{m,l,a}\},\{s^{\mathrm{motif}}_{m,l}\},\{r_{m,l}^{\mathrm{motif}}\}
+)
+# Fixed-backbone sequence design with motif sequence restricted
+if
+designed_scaffold has N-Ca-C-O atoms
+then
+⊳
+\triangleright
+Use full-backbone
+ProteinMPNN
+{
+s
+n
+,
+l
+}
+←
+\{s_{n,l}\}\leftarrow
+ProteinMPNN
+(
+OPEN
+{
+x
+→
+l
+,
+a
+design
+}
+,
+{
+I
+m
+design
+}
+,
+{
+s
+m
+,
+l
+motif
+}
+,
+{
+r
+m
+,
+l
+motif
+}
+)
+\{\vec{x}_{l,a}^{\mathrm{design}}\},\{I_{m}^{\mathrm{design}}\},\{s^{\mathrm{motif}}_{m,l}\},\{r_{m,l}^{\mathrm{motif}}\})
+⊳
+\triangleright
+n
+∈
+{
+1
+,
+…
+,
+8
+}
+n\in\{1,\dots,8\}
+else
+⊳
+\triangleright
+Use C
+α
+\alpha
+only
+ProteinMPNN
+{
+s
+n
+,
+l
+}
+←
+CA-ProteinMPNN
+​
+(
+{
+x
+→
+l
+,
+C
+​
+α
+design
+}
+,
+{
+I
+m
+design
+}
+,
+{
+s
+m
+,
+l
+motif
+}
+,
+{
+r
+m
+,
+l
+motif
+}
+CLOSE
+\{s_{n,l}\}\leftarrow\texttt{CA-ProteinMPNN}(\{\vec{x}_{l,C\alpha}^{\mathrm{design}}\},\{I_{m}^{\mathrm{design}}\},\{s^{\mathrm{motif}}_{m,l}\},\{r_{m,l}^{\mathrm{motif}}\}
+)
+⊳
+\triangleright
+n
+​
+{
+1
+,
+…
+,
+8
+}
+n\{1,\dots,8\}
+# Structure prediction
+{
+x
+→
+n
+,
+l
+,
+a
+pred
+}
+←
+\{\vec{x}_{n,l,a}^{\mathrm{pred}}\}\leftarrow
+ESMFold
+(
+{
+s
+n
+,
+l
+}
+)
+(\{s_{n,l}\})
+⊳
+\triangleright
+n
+∈
+{
+1
+,
+…
+,
+8
+}
+n\in\{1,\dots,8\}
+# Motif maintenance: compute motif RMSD across segments (C, C
+α
+,
+\alpha,
+and N atoms)
+{
+x
+→
+n
+,
+m
+,
+l
+,
+a
+motif
+,
+pred
+}
+←
+{
+x
+→
+n
+,
+I
+m
++
+l
+,
+a
+pred
+}
+\{\vec{x}_{n,m,l,a}^{\mathrm{motif},\mathrm{pred}}\}\leftarrow\{\vec{x}_{n,I_{m}+l,a}^{\mathrm{pred}}\}
+⊳
+\triangleright
+n
+∈
+{
+1
+,
+…
+,
+8
+}
+,
+m
+∈
+{
+1
+,
+…
+}
+,
+a
+∈
+{
+N
+,
+C
+​
+α
+,
+C
+}
+n\in\{1,\dots,8\},m\in\{1,\dots\},a\in\{N,C\alpha,C\}
+motifRMSD
+n
+\textrm{motifRMSD}_{n}
+←
+\leftarrow
+ComputeAlignedRMSD
+(
+{
+x
+→
+n
+,
+m
+,
+l
+,
+a
+motif
+,
+pred
+}
+,
+{
+x
+→
+m
+,
+l
+,
+a
+motif
+,
+true
+}
+)
+(\{\vec{x}_{n,m,l,a}^{\mathrm{motif},\mathrm{pred}}\},\{\vec{x}^{\mathrm{motif},\mathrm{true}}_{m,l,a}\})
+⊳
+\triangleright
+n
+∈
+{
+1
+,
+…
+,
+8
+}
+n\in\{1,\dots,8\}
+# Scaffold validity: compute self-consistency RMSD (C
+α
+\alpha
+only)
+scRMSD
+n
+\textrm{scRMSD}_{n}
+←
+\leftarrow
+ComputeAlignedRMSD
+(
+{
+x
+→
+n
+,
+l
+,
+C
+​
+α
+pred
+}
+,
+{
+x
+→
+n
+,
+l
+,
+C
+​
+α
+design
+}
+)
+(\{\vec{x}_{n,l,C\alpha}^{\mathrm{pred}}\},\{\vec{x}^{\mathrm{design}}_{n,l,C\alpha}\})
+⊳
+\triangleright
+n
+∈
+{
+1
+,
+…
+,
+8
+}
+n\in\{1,\dots,8\}
+successes
+←
+{
+n
+|
+motifRMSD
+n
+<
+1
+\leftarrow\{n\ |\ \mathrm{motifRMSD}_{n}<1
+Å
+𝐚𝐧𝐝
+​
+scRMSD
+n
+<
+2
+\mathbf{and}\ \mathrm{scRMSD}_{n}<2
+Å}
+if
+successes ={ }
+then
+return
+False
+return
+True
+Algorithm
+2
+relies on the Kabsch algorithm in two calls to
+ComputedAlignedRMSD
+.
+This algorithm is provided in
+Algorithm
+3
+of
+Appendix
+B
+.
+2
+The MotifBench test cases: composition and considerations
+MotifBench comprises 30 test problems.
+We specify these problems in
+Table
+1
+, which has the following columns:
+•
+PDB ID
+: The Protein Data Bank identifier of the experimentally characterized structure from which the motif extracted.
+•
+Group:
+The problem group into which the motif is assigned. This grouping is defined based on the number of contiguous segments that comprise the motif: Group 1 motifs have only one segment, Group 2 motifs have 2 segments, and Group 3 motifs have 3 or more segments. We provide an additional visualization of motifs by group in
+Figures
+2
+,
+3
+and
+4
+.
+•
+Length
+: The number of residues required in each scaffold.
+•
+Motif Residues
+: The chain ID and indices of residues that comprise the motif. Discontiguous residue ranges are separated by semicolons.
+•
+Redesign Indices
+: The indices of residues within motif segments for which the amino acid type is not constrained to match its identity in the reference protein, and will be “redesigned” during inverse-folding. This column is included because in cases where side-chain atoms are not involved in protein function, the motif-scaffolding problem may be made easier by allowing alternative amino acid types to be chosen for these positions during fixed-backbone sequence design. This field is blank when no positions are allowed to be redesigned.
+•
+Description:
+A short explanation and reference for the source of the motif.
+Table 1:
+MotifBench test-cases.
+#
+PDB ID
+Group
+Length
+Motif Residues
+Positions where residue type may be designed
+Description
+1
+1LDB
+1
+125
+A186-206
+Lactate dehydrogenase
+[
+13
+]
+2
+1ITU
+1
+150
+A124-147
+Renal dipeptidase
+[
+13
+]
+3
+2CGA
+1
+125
+A184-194
+Strained chymotrypsinogen loop that undergoes conformation change
+[
+25
+]
+4
+5WN9
+1
+75
+A170-189
+A170-175;A188-189
+RSV G-protein 2D10 site
+[
+26
+]
+5
+5ZE9
+1
+100
+A229-243
+P-loop
+[
+13
+]
+6
+6E6R
+1
+75
+A25-35
+A25-35
+Ferredoxin Protein
+[
+3
+]
+7
+6E6R
+1
+200
+A25-35
+A25-35
+Ferredoxin Protein
+[
+3
+]
+8
+7AD5
+1
+125
+A99-113
+Orphan protein
+[
+27
+]
+9
+7CG5
+1
+125
+A6-20
+Orphan protein
+[
+27
+]
+10
+7WRK
+1
+125
+A80-94
+Orphan protein
+[
+27
+]
+11
+3TQB
+2
+125
+A37-51;A65-79
+Parallel beta strand and loop
+[
+28
+]
+12
+4JHW
+2
+100
+F63-69;F196-212
+F63;F69;F196;F198; F203;F211-212
+RSV F-protein Site 0
+[
+29
+]
+13
+4JHW
+2
+200
+F63-69;F196-212
+F63;F69;F196;F198; F203;F211-212
+RSV F-protein Site 0
+[
+29
+]
+14
+5IUS
+2
+100
+A63-82;A119-140
+A63;A65;A67;A69; A71-72;A76;A79-80;A82;A119-123; A125;A127;A129-130; A133;A135;A137-138;A140
+PD-L1 binding interface on PD-1
+[
+4
+]
+15
+7A8S
+2
+100
+A41-55;A72-86
+Orphan protein
+[
+27
+]
+16
+7BNY
+2
+125
+A83-97;A111-125
+Orphan protein
+[
+27
+]
+17
+7DGW
+2
+125
+A22-36;A70-84
+Orphan protein
+[
+27
+]
+18
+7MQQ
+2
+100
+A80-94;A115-129
+Orphan protein
+[
+27
+]
+19
+7MQQ
+2
+200
+A80-94;A115-129
+Orphan protein
+[
+27
+]
+20
+7UWL
+2
+175
+E63-73;E101-111
+E63-73;E101-103;E105-111
+IL17-RA interface to IL17-RB
+[
+30
+]
+21
+1B73
+3
+125
+A7-8;A70;A178-180
+A179
+Glutamate racemase active site
+[
+31
+]
+22
+1BCF
+3
+125
+A18-25;A47-54;A92-99;A123-130
+A19-25;A47-50;A52-53; A92-93;A95-99;A123-126;A128-129
+Di-iron binding motif
+[
+4
+]
+23
+1MPY
+3
+125
+A153;A199;A214;A246; A255;A265
+Catechol deoxygenase active site
+[
+31
+]
+24
+1QY3
+3
+225
+A58-71;A96;A222
+A58-61;A63-64;A68-71
+GFP pre-cyclized state
+[
+13
+]
+.
+1
+1
+1
+The deposited structure includes an inactivating mutation (R96A) mutation. Following
+[
+13
+]
+, this mutation must be reverted in generated scaffolds.
+25
+2RKX
+3
+225
+A9-11;A48-50;A101;A128; A169;A176;A201;A222-224
+A10;A49;A223
+De novo designed Kemp eliminase
+[
+32
+]
+26
+3B5V
+3
+200
+A51-53;A81;A110;A131; A159;A180-184;A210-211;A231-233
+A52;A181;A183;A232
+De novo designed retro-aldol enzyme
+[
+33
+]
+27
+4XOJ
+3
+150
+A55;A99;A190-192
+A191
+Trypsin catalytic triad and oxyanion hole
+[
+34
+]
+28
+5YUI
+3
+75
+A93-97;A118-120;A198-200
+A93;A95;A97;A118;A120
+Carbonic anhydrase active site
+[
+4
+]
+29
+6CPA
+3
+200
+A69-72;A127;A196; A248;A270
+A70-71
+Carboxypeptidase active site
+[
+31
+]
+30
+7UWL
+3
+175
+E63-73;E101-111;E132-142;E165-174
+E63-73;E101-103;E105-111;E132-142;E165-174
+IL17-RA interface to IL17-RB
+[
+30
+]
+These test cases are derived from several sources.
+•
+Eight problems are motifs considered in published protein design papers collected in an earlier benchmark set
+[
+4
+, Table S9 of ]
+. Compared to the 25 problems in the this earlier benchmark, we drop one problem that involves multiple chains (6VW1), two problems for which we observed ESMFold to dramatically increase the success rate compared to AlphaFold2 with no MSA input (1QJG, 1PRW), and several problems that are already readily solved by existing methods. The problems we include this set are 5WN9 (4), 6E6R (6 and 7), 4JHW (12 and 13), 5IUS (14), 1BCF (22), and 5YUI (28).
+•
+Eight problems are fragments of “orphan” proteins selected in
+[
+4
+, Table S11 of ]
+from structures in
+[
+27
+]
+with little sequence or structure homology other known proteins. These were selected from among an initial set of 25 problems for structural diversity and greater difficulty. These problems are 7AD5 (8), 7CG5 (9), 7WRK (10), 78AS (15), 7BNY (16), 7DGW(17), 7MQQ (18-19).
+•
+Four problems are obtained from the test cases considered in another protein design paper
+[
+13
+]
+. These problems are 1LDB (1), 1ITU (2), 5ZE9 (5), and 1QY3 (25). Problem the PDB entry 1QY3 is crystal structure of the green fluorescent protein (GFP) with a mutation (Arg
+→
+\rightarrow
+Ala at residue 96) which prevents the formation of the GFP fluorophore. Our motif definition involves the reversion of this mutation to the native Arginine.
+•
+One problem, 2CGA (3) was identified as a difficult single-segment case in a strained conformation; this motif is loop in chymotrypsinogen that has a documented conformation change after a cleavage of its native scaffold and activation to chymotrypsin
+[
+25
+]
+.
+•
+One problem, 3TQB (11) was selected because it includes a parallel beta strand structure not elsewhere represented in the benchmark
+[
+28
+]
+.
+•
+Six problems are additional enzyme active sites:
+–
+Three are from natural enzymes in the “Mechanism and Catalytic Site Atlas”
+[
+31
+]
+: 1B73 (21), 1MPY (23) and 6CPA (29).
+–
+Two are active sites of
+de novo
+designed enzymes, 2RKX (22)
+[
+32
+]
+and 3BV5 (26)
+[
+33
+]
+.
+–
+One is the active residues of a serine protease described in a structural study
+[
+34
+]
+: 4XOJ (27).
+For the motifs from natural enzymes, the motif residues are chosen from among those that are documented as involved in the catalytic mechanism and or can be observed from the experimental structure to make polar contacts within the annotated active site. When there is a gap between involved residues of no more than three amino acids in the sequence these residues are also included as part of the motif, but with these positions marked as redesignable.
+Residues are also marked as redesignable when only their backbone atoms appear to be involved in the mechanism.
+For the motifs from
+de novo
+design papers, the motif residues are chosen to be those that were chosen when constructing the putative active site.
+•
+Two problems, 7UWL (20 and 30), are segments of a binding interface of IL17-RA that interacts with IL17-RB
+[
+30
+]
+.
+The native interface involves four segments; two of these segments are included in problem 20 and all four segments are included in problem 30.
+These problems were chosen for their difficulty and the potential therapeutic relevance of novel scaffolds that reconstitute this interface.
+We prioritized the following characteristics when selecting the motifs above.
+•
+Relevance to design
+: Most of the test cases are minimal, biochemically active substructures obtained from or characteristic of protein design problems.
+•
+Diversity
+: The motifs in the benchmark exhibit a range of characteristics:
+–
+The number of residues in the motifs ranges from as few as five to several dozens. Because the lengths demanded in a scaffold can be a significant factor for the performance of some methods, for three motifs (4JHW, 6E6R, and 7MQQ) we include two problem variations with different scaffold lengths.
+–
+The number of contiguous segments ranges from one to eight.
+–
+The number of residues demanded of scaffolds varies from 75 to 225.
+–
+The secondary structure of motifs across problems includes helical, strand, and loop segments, and combinations thereof.
+•
+Inclusion of “Orphan” motifs
+: Eight “orphan protein” motifs are included to ease assessment of possible dependence of measured performance on overfitting by data-driven motif-scaffolding methods and the MotifBench evaluation pipeline. In particular, evaluations may be artificially inflated for motifs that are structurally conserved (and therefore more highly represented in protein sequence databases and in the PDB) if the corresponding native sequence and then native motif structure are readily predicted by ProteinMPNN and ESMFold as a result of memorization even without a suitable supporting scaffold. By contrast, motifs extracted from orphan proteins are less likely to be highly represented in these datasets and therefore are less likely to be susceptible to this bias.
+3
+Baseline performance and analysis of reference scaffolds
+We demonstrate MotifBench using the well-established motif-scaffolding method RFdiffusion
+[
+4
+]
+to assess various aspects of the evaluation pipeline. Key ingredients are summarized below:
+•
+Performance
+: We provide an running example for practitioners to start with MotifBench and demonstrated the challenge of designing cases in MotifBench.
+•
+Stability
+: We showcased MotifBench is robust to the randomness from multiple replicates of both design and evaluation is on a low level.
+•
+Sensitivity to forward folding method
+: We demonstrate a relatively low sensitivity to the choice of two commonly-used forward folding methods, ESMFold and AlphaFold2 (no MSA input), for validating designed scaffolds.
+•
+Rationality of curated cases
+: We show that there exist reasonable solutions for curated cases in MotifBench by running evaluation on reference proteins from which the motifs were defined.
+Altogether, these findings (1) suggest that substantial improvements could be made to motif-scaffolding methods and (2) point to limitations of the MotifBench V0 evaluation that might be addressed by future versions.
+Demonstration of MotifBench and performance evaluation with RFdiffusion scaffolds.
+To assess the feasibility and difficulty of the MotifBench test cases, we evaluated scaffold sets produced with RFdiffusion
+[
+4
+]
+. We chose RFdiffusion for both its popularity among motif-scaffolding methods and its good performance relative to more recent motif-scaffolding methods
+[
+8
+,
+15
+,
+14
+, see e.g.]
+.
+We generated 100 scaffolds for each of the 30 test cases using the open-source RFDiffusion implementation with default hyperparameter settings and contigs under the specification of MotifBench. Generation required approximately 30 GPU hours across a variety of GPU types on a university cluster. We then evaluated these scaffolds with MotifBench. We provide full details of this generation and code to replicate generation of the scaffolds sets at
+github.com/blt2114/motif_scaffolding/benchmark/example
+and have uploaded the scaffolds and associated metadata in the format required by MotifBench accompanied with all evaluated results to zenodo at
+https://zenodo.org/records/14731790
+for replicability.
+RFdiffusion provided at least one solution on 16 of the 30 cases, which indicates greater difficulty of MotifBench test cases as compared to earlier the benchmark set introduced in
+[
+4
+]
+;
+on this earlier benchmark set, RFdiffusion has been found by
+Watson et al. [4]
+,
+Yim et al. [14]
+,
+Zhang et al. [12]
+to provide at least one solution in 20 of 24 single-chain test cases. Across the present test cases, the mean number of unique solutions across problems was 8.83, but 5 or more unique solutions were found for only 7 test cases. The mean novelty across cases was 0.19 and the overall MotifBench score was 28.05. RFdiffusion identified solutions for 7/10 cases for cases in both group 1 and group 2 but 2/10 for group 3 motifs, highlighting challenges for scaffolding motifs including multiple discontinuous segments (
+Table
+2
+).
+Stability against stochasticity in MotifBench evaluation and scaffold generation.
+A challenge in motif-scaffolding evaluation is stochasticity arising from (1) the sequence design step of the evaluation pipeline and (2) the scaffold generation. To assess the stability and reproducibility of MotifBench metrics, we evaluate the variability of MotifBench results across replicates due to each source of stochasticity:
+•
+Stochasticity across evaluations on a single scaffold set
+. We repeated the evaluation on the initial set of the generated scaffold described above four times. See “Variability from Benchmark” in
+Table
+2
+.
+•
+stochasticity across scaffold generations
+. We also replicated the RFdiffusion scaffold generation procedure and evaluated thenceforth. See “Variability from Scaffolds” in
+Table
+2
+.
+We observed variability from both sources, with greater variability across replicate scaffold generations in which case both sources of stochasticity contribute. The standard deviation of MotifBench score was 0.39 for multiple evaluations and 0.47 for multiple scaffold sets. Rougnly, this result suggests that differences in the MotifBench score of less than about 1 may not be sufficient to confidently conclude one method outperforms another based on a single evaluation.
+Sensitivity of MotifBench to different structure prediction methods.
+We explored how the choice of structure prediction method (ESMFold vs. AlphaFold2 without MSA input) affects MotifBench results. While performance was similar for most cases, we observed notable variability for a few cases between the two methods (
+Table
+3
+); this discrepancy has a non-trivial impact on the MotifBench score (28.1 with ESMFold vs. 22.5 with AF2), yet does not imply superiority of one method over the other, as it may reflect either false positives from ESMFold or false negatives from AlphaFold2 (in non-MSA mode) or both.
+Evaluation of reference scaffolds from experimental structures and the feasibility of “unsolved” problems.
+We next consider the extent to which the failure of RFdiffusion to identify solutions for 14/30 test cases owes to limitations in scaffold generation that could be addressed by improved methods versus limitations of the MotifBench evaluation; though each motif comes from an experimentally characterized structure, it remains possible that neither this experimental
+reference
+scaffold nor any other scaffold could pass the MotifBench evaluation. To assess these possibilities we evaluated the reference scaffold for each motif according to MotifBench (
+Table
+4
+) and compare the overlaps in the test cases for which RFdiffusion succeeds or fails with the cases for which the reference scaffold succeeds or fails in a contingency table (
+Table
+5
+).
+The reference scaffold was found to be a “success” in the majority (20/30) cases (
+Table
+4
+). RFdiffusion failed to identify a solution for 6 of these successes, indicating the low success rates are at least partly due to design limitations rather than evaluation. Surprisingly, 2 of these 6 cases for which the reference scaffold is a success but RFdiffusion identifies no solutions are motifs derived from
+de novo
+proteins that were scaffolded by a pre-deep learning method, 2RKX
+[
+32
+]
+and 3B5B
+[
+33
+]
+. This result indicates the recent wave of deep-learning methods may not improve uniformly upon techniques used for case-specific designs more than 15 years ago.
+For the remaining 8 unsolved cases the reference scaffold fails to pass the MotifBench evaluation.
+Upon inspection, the majority of these failure cases exhibit a high proportion of loop regions, suggesting a limitation of the evaluation pipeline to precisely reconstruct flexible regions in these motifs.
+This limitation could owe to the sequence design or structure prediction steps, and may be addressed by improvements in methodologies for these tasks, and could be incorporated into future versions of MotifBench.
+However, this failure is not conclusive evidence for the impossibility of identifying successes for these cases even with the MotifBench evaluation; indeed, for 2 of the cases for which the reference scaffold is not a success RFdiffusion nonetheless identifies passing scaffolds.
+4
+Benchmark implementation details
+Evaluation scripts implementing the benchmark are provided at
+https://github.com/blt2114/MotifBench
+along with detailed instructions for formatting the inputs, i.e. the scaffold pdb-files and metadata.
+We here briefly discuss compute requirements and other software upon which our benchmark implementation is built.
+Compute requirements:
+Due to the heavy use of neural network methods,
+evaluation of the full benchmark benefits significantly from GPU acceleration.
+The benchmark takes roughly 36 hours on one Nvidia A4000 GPU.
+For fast debugging purposes, we recommend running for a single problem;
+for example on problem 6 (6E6R with 75 residue scaffold) evaluation requires only a few minutes.
+Code sources:
+Beyond the tools used for evaluation already mentioned, this projects adapts code from several other open-source projects. These include Scaffold-Lab
+[
+35
+]
+, FrameDiff
+[
+36
+]
+,
+the RigidTransform3D
+[
+37
+]
+implementation of the Kabsch algorithm
+[
+21
+,
+38
+]
+, and Openfold
+[
+39
+]
+.
+5
+Community guidelines
+This section describes best practices for method development that we suggest to
+those using MotifBench to improve reproducibility and community progress.
+We encourage discussion about this benchmark in the form of issues on the github repository
+so that the benchmark may be usefully updated in the future.
+Reproducibility:
+Method developers publishing results using the benchmark are encouraged to make their code available so that others may replicate their results.
+In the absence of code, the designed backbones can be shared.
+Designed scaffold structures for the entire benchmark should demand roughly 100Mb.
+Such files may be shared publicly through open data platforms such as Zenodo
+[
+40
+]
+or the Open Science Framework (OSF)
+[
+41
+]
+.
+Compute time:
+When reporting results computed using this benchmark,
+please also report the compute expense of generating the backbones on which the benchmark is evaluated.
+Problem-specific adjustments:
+It is “okay” to tailor methods to each specific problem (e.g. choices of placement of motif segments or method-specific hyperparameters).
+However, problem specific adjustments should be noted and explained to the extent that they are necessary for reproducibility.
+Acknowledgements
+We thank Daniel J. Diaz for suggestions on enzyme active site test cases (1B73, 1MPY, and 6CPA) and Steven C. Wilson for the IL17-RA binding interface motif (7UWL).
+We thank Bozitao Zhong, Ting Wei, Kexin Liu, Junjie Zhu for helpful discussions. Z.Z., B.Z., and H.C. acknowledge the supported by the Center for HPC at Shanghai Jiao Tong University, and the National Key Research and Development Program of China (2020YFA0907700 and 2023YFF1205102), the National Natural Science Foundation of China (21977068 and 32171242), and the Fundamental Research Funds for the Central Universities (YG2023LC03).
+References
+[1]
+Doug Tischer, Sidney Lisanza, Jue Wang, Runze Dong, Ivan Anishchenko, Lukas F
+Milles, Sergey Ovchinnikov, and David Baker.
+Design of proteins presenting discontinuous functional sites using
+deep learning.
+bioRxiv
+, 2020.
+[2]
+Jue Wang, Sidney Lisanza, David Juergens, Doug Tischer, Joseph L Watson,
+Karla M Castro, Robert Ragotte, Amijai Saragovi, Lukas F Milles, Minkyung
+Baek, Ivan Anishchenko, Wei Yang, Derrick R Hicks, Marc Exposit, Thomas
+Schlichthaerle, Jung-Ho Chun, Nathaniel Dauparas, Justas Bennett, Basile I M
+Wicky, Andrew Muenks, Frank DiMaio, Bruno Correia, Sergey Ovchinnikov, and
+David Baker.
+Scaffolding protein functional sites using deep learning.
+Science
+, 2022.
+[3]
+Brian L Trippe, Jason Yim, Doug Tischer, Tamara Broderick, David Baker, Regina
+Barzilay, and Tommi Jaakkola.
+Diffusion probabilistic modeling of protein backbones in 3D for the
+motif-scaffolding problem.
+In
+International Conference on Learning Representations
+, 2023.
+[4]
+Joseph L. Watson, David Juergens, Nathaniel R. Bennett, Brian L. Trippe, Jason
+Yim, Helen E. Eisenach, Woody Ahern, Andrew J. Borst, Robert J. Ragotte,
+Lukas F. Milles, Basile I. M. Wicky, Nikita Hanikel, Samuel J. Pellock,
+Alexis Courbet, William Sheffler, Jue Wang, Preetham Venkatesh, Isaac
+Sappington, Susana Vázquez Torres, Anna Lauko, Valentin De Bortoli, Emile
+Mathieu, Sergey Ovchinnikov, Regina Barzilay, Tommi S. Jaakkola, Frank
+DiMaio, Minkyung Baek, and David Baker.
+De novo design of protein structure and function with RFdiffusion.
+Nature
+, 2023.
+[5]
+John B. Ingraham, Max Baranov, Zak Costello, Karl W. Barber, Wujie Wang, Ahmed
+Ismail, Vincent Frappier, Dana M. Lord, Christopher Ng-Thow-Hing, Erik R.
+Van Vlack, Shan Tie, Vincent Xue, Sarah C. Cowles, Alan Leung, João V.
+Rodrigues, Claudio L. Morales-Perez, Alex M. Ayoub, Robin Green, Katherine
+Puentes, Frank Oplinger, Nishant V. Panwar, Fritz Obermeyer, Adam R. Root,
+Andrew L. Beam, Frank J. Poelwijk, and Gevorg Grigoryan.
+Illuminating protein space with a programmable generative model.
+Nature
+, 2023.
+[6]
+James Matthew Uygongco Young.
+Diffusion posterior sampling via sequential Monte Carlo for
+zero-shot scaffolding of protein motifs.
+Master’s thesis, Imperial College of Science, Technology and
+Medicine, London, UK, 2024.
+[7]
+Zhenqiao Song, Yunlong Zhao, Yufei Song, Wenxian Shi, Yang Yang, and Lei Li.
+Joint design of protein sequence and structure based on motifs.
+arXiv
+, 2023.
+[8]
+Luhuan Wu, Brian L Trippe, Christian Naesseth, David Blei, and John P
+Cunningham.
+Practical and asymptotically exact conditional sampling in diffusion
+models.
+In
+Advances in Neural Information Processing Systems
+, 2023.
+[9]
+Shugao Chen, Ziyao Li, and Guolin Ke.
+Amalga: Designable protein backbone generation with folding and
+inverse folding guidance.
+In
+NeurIPS 2023 Generative AI and Biology Workshop
+, 2023.
+[10]
+Kieran Didi, Francisco Vargas, Simon V Mathis, Vincent Dutordoir, Emile
+Mathieu, Urszula J Komorowska, and Pietro Lio.
+A framework for conditional diffusion modelling with applications in
+motif scaffolding for protein design.
+In
+NeurIPS 2023 Workskshop on New Frontiers of AI for Drug
+Discovery and Development
+, 2023.
+[11]
+Sarah Alamdari, Nitya Thakkar, Rianne van den Berg, Neil Tenenholtz, Bob
+Strome, Alan Moses, Alex Xijie Lu, Nicolo Fusi, Ava Pardis Amini, and Kevin K
+Yang.
+Protein generation with evolutionary diffusion: sequence is all you
+need.
+bioRxiv
+, 2023.
+[12]
+Bo Zhang, Kexin Liu, Zhuoqi Zheng, Yunfeiyang Liu, Junxi Mu, Ting Wei, and
+Hai-Feng Chen.
+Protein language model supervised precise and efficient protein
+backbone design method.
+bioRxiv
+, 2023.
+[13]
+Thomas Hayes, Roshan Rao, Halil Akin, Nicholas J. Sofroniew, Deniz Oktay,
+Zeming Lin, Robert Verkuil, Vincent Q. Tran, Jonathan Deaton, Marius Wiggert,
+Rohil Badkundri, Irhum Shafkat, Jun Gong, Alexander Derry, Raul S. Molina,
+Neil Thomas, Yousuf A. Khan, Chetan Mishra, Carolyn Kim, Liam J. Bartie,
+Matthew Nemeth, Patrick D. Hsu, Tom Sercu, Salvatore Candido, and Alexander
+Rives.
+Simulating 500 million years of evolution with a language model.
+bioRxiv
+, 2024.
+[14]
+Jason Yim, Andrew Campbell, Emile Mathieu, Andrew Y. K. Foong, Michael
+Gastegger, Jose Jimenez-Luna, Sarah Lewis, Victor Garcia Satorras,
+Bastiaan S. Veeling, Frank Noe, Regina Barzilay, and Tommi Jaakkola.
+Improved motif-scaffolding with SE(3) flow matching.
+Transactions on Machine Learning Research
+, 2024.
+[15]
+Yeqing Lin, Minji Lee, Zhao Zhang, and Mohammed AlQuraishi.
+Out of many, one: Designing and scaffolding proteins at the scale of
+the structural universe with Genie 2.
+arXiv
+, 2024.
+[16]
+Xinyou Wang, Zaixiang Zheng, Fei Ye, Dongyu Xue, Shujian Huang, and Quanquan
+Gu.
+DPLM-2: A multimodal diffusion protein language model.
+arXiv
+, 2024.
+[17]
+Christopher Frank, Ali Khoshouei, Lara Fu
+β
+\beta
+, Dominik Schiwietz, Dominik
+Putz, Lara Weber, Zhixuan Zhao, Motoyuki Hattori, Shihao Feng, Yosta
+de Stigter, Sergey Ovchinnikov, and Hendrik Dietz.
+Scalable protein design using optimization in a relaxed sequence
+space.
+Science
+, 2024.
+[18]
+Helen M Berman, John Westbrook, Zukang Feng, Gary Gilliland, Talapady N Bhat,
+Helge Weissig, Ilya N Shindyalov, and Philip E Bourne.
+The protein data bank.
+Nucleic acids research
+, 2000.
+[19]
+Justas Dauparas, Ivan Anishchenko, Nathaniel Bennett, Hua Bai, Robert J
+Ragotte, Lukas F Milles, Basile IM Wicky, Alexis Courbet, Rob J de Haas,
+Neville Bethel, , Philip J Leung, Timothy Huddy, Sam Pellock, Doug Tischer,
+F Chan, Brian Koepnick, H Nguyen, Alex Kang, B Sankaran, Asim K. Bera,
+Neil P. King, and David Baker.
+Robust deep learning-based protein sequence design using
+ProteinMPNN.
+Science
+, 2022.
+[20]
+Zeming Lin, Halil Akin, Roshan Rao, Brian Hie, Zhongkai Zhu, Wenting Lu, Nikita
+Smetanin, Robert Verkuil, Ori Kabeli, Yaniv Shmueli, Allan dos Santos Costa,
+Maryam Fazel-Zarandi, Tom Sercu, Salvatore Candido, and Alexander Rives.
+Evolutionary-scale prediction of atomic-level protein structure with
+a language model.
+Science
+, 2023.
+[21]
+Wolfgang Kabsch.
+A solution for the best rotation to relate two sets of vectors.
+Acta Crystallographica Section A: Crystal Physics, Diffraction,
+Theoretical and General Crystallography
+, 1976.
+[22]
+Inigo Barrio-Hernandez, Jingi Yeo, Jürgen Jänes, Milot Mirdita,
+Cameron LM Gilchrist, Tanita Wein, Mihaly Varadi, Sameer Velankar, Pedro
+Beltrao, and Martin Steinegger.
+Clustering predicted structures at the scale of the known protein
+universe.
+Nature
+, 622(7983):637–645, 2023.
+[23]
+Michel Van Kempen, Stephanie S Kim, Charlotte Tumescheit, Milot Mirdita,
+Jeongjae Lee, Cameron LM Gilchrist, Johannes Söding, and Martin
+Steinegger.
+Fast and accurate protein structure search with Foldseek.
+Nature biotechnology
+, 2024.
+[24]
+Yang Zhang and Jeffrey Skolnick.
+TM-align: a protein structure alignment algorithm based on the
+TM-score.
+Nucleic acids research
+, 2005.
+[25]
+Dacheng Wang, Wolfram Bode, and Robert Huber.
+Bovine chymotrypsinogen a: X-ray crystal structure analysis and
+refinement of a new crystal form at 1.8 Å resolution.
+Journal of molecular biology
+, 1985.
+[26]
+Che Yang, Fabian Sesterhenn, Jaume Bonet, Eva A van Aalen, Leo Scheller,
+Luciano A Abriata, Johannes T Cramer, Xiaolin Wen, Stéphane Rosset,
+Sandrine Georgeon, et al.
+Bottom-up de novo design of functional proteins with complex
+structural features.
+Nature Chemical Biology
+, 17(4):492–500,
+2021.
+[27]
+Ruidong Wu, Fan Ding, Rui Wang, Rui Shen, Xiwen Zhang, Shitong Luo, Chenpeng
+Su, Zuofan Wu, Qi Xie, Bonnie Berger, Jianzhu Ma, and Jian Peng.
+High-resolution de novo structure prediction from primary sequence.
+bioRxiv
+, 2022.
+[28]
+Karolina L Tkaczuk, Igor A. Shumilin, Maksymilian Chruszcz, Elena Evdokimova,
+Alexei Savchenko, and Wladek Minor.
+Structural and functional insight into the universal stress protein
+family.
+Evolutionary applications
+, 2013.
+[29]
+Fabian Sesterhenn, Che Yang, Jaume Bonet, Johannes T. Cramer, Xiaolin Wen,
+Yimeng Wang, Chi-I Chiang, Luciano A. Abriata, Iga Kucharska, Giacomo
+Castoro, Sabrina S. Vollers, Marie Galloux, Elie Dheilly, Stéphane Rosset,
+Patricia Corthésy, Sandrine Georgeon, Mélanie Villard, Charles-Adrien
+Richard, Delphyne Descamps, Teresa Delgado, Elisa Oricchio, Marie-Anne
+Rameix-Welti, Vicente Más, Sean Ervin, Jean-François Eléouët, Sabine
+Riffault, John T. Bates, Jean-Philippe Julien, Yuxing Li, Theodore Jardetzky,
+Thomas Krey, and Bruno E. Correia.
+De novo protein design enables the precise induction of
+RSV-neutralizing antibodies.
+Science
+, 2020.
+[30]
+Steven C Wilson, Nathanael A Caveney, Michelle Yen, Christoph Pollmann, Xinyu
+Xiang, Kevin M Jude, Maximillian Hafer, Naotaka Tsutsumi, Jacob Piehler, and
+K Christopher Garcia.
+Organizing structural principles of the IL-17 ligand–receptor
+axis.
+Nature
+, 2022.
+[31]
+Ant’onio J M Ribeiro, Gemma L Holliday, Nicholas Furnham, Jonathan D Tyzack,
+Katherine Ferris, and Janet M Thornton.
+Mechanism and catalytic site atlas (M-CSA): a database of enzyme
+reaction mechanisms and active sites.
+Nucleic acids research
+, 2018.
+[32]
+Daniela Röthlisberger, Olga Khersonsky, Andrew M Wollacott, Lin Jiang,
+Jason DeChancie, Jamie Betker, Jasmine L Gallaher, Eric A Althoff, Alexandre
+Zanghellini, Orly Dym, Shira Albeck, Kendall N. Houk, Dan S. Tawfik, and
+David Baker.
+Kemp elimination catalysts by computational enzyme design.
+Nature
+, 2008.
+[33]
+Lin Jiang, Eric A. Althoff, Fernando R. Clemente, Lindsey Doyle, Daniela
+Röthlisberger, Alexandre Zanghellini, Jasmine L. Gallaher, Jamie L. Betker,
+Fujie Tanaka, Carlos F. Barbas, Donald Hilvert, Kendall N. Houk, Barry L.
+Stoddard, and David Baker.
+De novo computational design of retro-aldol enzymes.
+Science
+, 2008.
+[34]
+Siyuan Du, Rachael C Kretsch, Jacob Parres-Gold, Elisa Pieri, Vinícius
+Wilian D Cruzeiro, Mingning Zhu, Margaux M Pinney, Filip Yabukarski, Jason P
+Schwans, Todd J Martinez, and Daniel Herschlag.
+Conformational ensembles reveal the origins of serine protease
+catalysis.
+bioRxiv
+, 2024.
+[35]
+Zhuoqi Zheng, Bo Zhang, Bozitao Zhong, Kexin Liu, Zhengxin Li, Junjie Zhu,
+Jinyu Yu, Ting Wei, and Hai-Feng Chen.
+Scaffold-lab: Critical evaluation and ranking of protein backbone
+generation methods in a unified framework.
+bioRxiv
+, 2024.
+[36]
+Jason Yim, Brian L Trippe, Valentin De Bortoli, Emile Mathieu, Arnaud Doucet,
+Regina Barzilay, and Tommi Jaakkola.
+SE(3) diffusion model with application to protein backbone
+generation.
+In
+International Conference on Machine Learning
+, 2023.
+[37]
+Nghia Ho, Raphael Falque, Jacob Duijnhouwer, and Adam Morrissett.
+rigid_transform_3d.
+https://github.com/nghiaho12/rigid_transform_3D
+, 2016.
+Matlab/Octave/Python implementation of the rigid 3D transform
+algorithm from ”Least-Squares Fitting of Two 3-D Point Sets”, Arun, K. S.,
+Huang, T. S., and Blostein, S. D, IEEE Transactions on Pattern Analysis and
+Machine Intelligence, Volume 9 Issue 5, May 1987. Accessed: 2024-07-29.
+[38]
+K Somani Arun, Thomas S Huang, and Steven D Blostein.
+Least-squares fitting of two 3-d point sets.
+IEEE Transactions on Pattern Analysis and Machine
+Intelligence
+, 1987.
+[39]
+Gustaf Ahdritz, Nazim Bouatta, Christina Floristean, Sachin Kadyan, Qinghui
+Xia, William Gerecke, Timothy J O’Donnell, Daniel Berenberg, Ian Fisk,
+Niccolò Zanichelli, et al.
+Openfold: Retraining alphafold2 yields new insights into its learning
+mechanisms and capacity for generalization.
+Nature Methods
+, pages 1–11, 2024.
+[40]
+European Organization For Nuclear Research and OpenAIRE.
+Zenodo, 2013.
+URL
+https://www.zenodo.org/
+.
+[41]
+Erin D Foster and Ariel Deardorff.
+Open science framework (OSF).
+Journal of the Medical Library Association: JMLA
+, 2017.
+[42]
+Yufeng Liu, Lu Zhang, Weilun Wang, Min Zhu, Chenchen Wang, Fudong Li, Jiahai
+Zhang, Houqiang Li, Quan Chen, and Haiyan Liu.
+Rotamer-free protein sequence design based on deep learning and
+self-consistency.
+Nature Computational Science
+, 2022.
+[43]
+Namrata Anand, Raphael Eguchi, Irimpan I Mathews, Carla P Perez, Alexander
+Derry, Russ B Altman, and Po-Ssu Huang.
+Protein sequence design with a learned potential.
+Nature communications
+, 2022.
+[44]
+Minkyung Baek, Frank DiMaio, Ivan Anishchenko, Justas Dauparas, Sergey
+Ovchinnikov, Gyu Rie Lee, Jue Wang, Qian Cong, Lisa N. Kinch, R. Dustin
+Schaeffer, Claudia Millán, Hahnbeom Park, Carson Adams, Caleb R. Glassman,
+Andy DeGiovanni, Jose H. Pereira, Andria V. Rodrigues, Alberdina A. van Dijk,
+Ana C. Ebrecht, Diederik J. Opperman, Theo Sagmeister, Christoph Buhlheller,
+Tea Pavkov-Keller, Manoj K. Rathinaswamy, Udit Dalwadi, Calvin K. Yip,
+John E. Burke, K. Christopher Garcia, Nick V. Grishin, Paul D. Adams,
+Randy J. Read, and David Baker.
+Accurate prediction of protein structures and interactions using a
+three-track neural network.
+Science
+, 2021.
+[45]
+John M. Jumper, Richard Evans, Alexander Pritzel, Tim Green, Michael Figurnov,
+Olaf Ronneberger, Kathryn Tunyasuvunakool, Russ Bates, Augustin Zídek,
+Anna Potapenko, Alex Bridgland, Clemens Meyer, Simon A A Kohl, Andy Ballard,
+Andrew Cowie, Bernardino Romera-Paredes, Stanislav Nikolov, Rishub Jain,
+Jonas Adler, Trevor Back, Stig Petersen, David A. Reiman, Ellen Clancy,
+Michal Zielinski, Martin Steinegger, Michalina Pacholska, Tamas Berghammer,
+Sebastian Bodenstein, David Silver, Oriol Vinyals, Andrew W. Senior, Koray
+Kavukcuoglu, Pushmeet Kohli, and Demis Hassabis.
+Highly accurate protein structure prediction with AlphaFold.
+Nature
+, 2021.
+[46]
+Alvaro Martin, Carolin Berner, Sergey Ovchinnikov, and Anastassia Andreevna
+Vorobieva.
+Validation of de novo designed water-soluble and transmembrane
+proteins by in silico folding and melting.
+bioRxiv
+, 2023.
+This appendix is organized as follows.
+Appendix
+A
+provides a discussion of choices incorporated into the MotifBench evaluation approach beyond those described in the main text.
+Appendix
+B
+provides the algorithm for computing aligned error that is part of the evaluation pipeline but which was deferred from
+Section
+1
+.
+Appendix
+C
+provides visualizations of each of the test cases and an problem specification file.
+Finally,
+Appendix
+D
+provides full results of the evaluations described in
+Section
+3
+.
+Appendix A
+Considerations and subjective choices in MotifBench evaluation
+Several steps of the pipeline involve necessarily subjective choices made in order to precisely define replicable evaluation procedures and metrics.
+Pending community feedback, these choices may be altered in subsequent MotifBench versions.
+Problem specification, inputs, and outputs
+Placement of motif segments:
+Most previous evaluations have relied on pre-specified orderings and suggested ranges for the placements of sequence-contiguous motif segments within scaffolds (see, e.g. the “contig” specifications in
+[
+4
+]
+).
+Such pre-specification simplifies the task and allows methods for image inpainting/outpainting to be more easily applied, as these methods typically assume a fixed mask.
+Accordingly, we include as suggested motif-placement for each problem chosen as the placement of the motif within the experimentally validated scaffold in the PDB from which the motif is derived.
+However, ideal placements of motif segments may not be known in general for realistic problems and so it may be beneficial to automate this choice.
+Furthermore, it may be helpful to vary this hyper-parameter to achieve larger numbers of diverse solutions,
+success rates, and novelty (e.g. by random sampling
+[
+4
+, see e.g.]
+or dynamically throughout the course of generation
+[
+8
+, see e.g.]
+).
+Scaffold length:
+By contrast with the placement of motif segments, the lengths of the scaffolds to be generated are specified as part of each problem.
+The scaffold length is also a subjective hyper-parameter whose choice could be automated in principle.
+However, we restrict to a single length to avoid length-dependent biases that can appear in several parts of the evaluation pipeline, e.g. diversity and novelty.
+In the problem specifications in
+table
+1
+, these scaffold lengths are subjectively chosen based on the length of the native scaffolds and what seemed plausible to the authors.
+Number of sequences per backbone:
+Most previous evaluations have relied on the design of several sequences for each backbone and evaluated generations as successes if the metrics of one or more of the generated sequences passed the cutoffs.
+This choice reflects that computational filtering is a practical technique that is commonly in protein engineering,
+and addresses the limitation that the stochastic generations of common fixed backbone sequence design methods sometimes fail to identify an adequate sequence on the first generation.
+However using a larger number of sequences also increases computational cost and risks higher false-positive rates.
+MotifBench specifies eight sequences for each scaffold as a practical balance that has been used across several previous works
+[
+3
+,
+36
+,
+4
+]
+.
+Choices of thresholds in evaluation
+We next discuss several subjective thresholds in the definition of evaluation metrics.
+motifRMSD and scRMSD thresholds:
+The success criteria in MotifBench includes thresholds on the precision to which the motif and full scaffold must be recapitulated.
+The 1Å threshold on motif recapitulation is chosen to demand atomic precision;
+by comparison, the atomic radius of a hydrogen atom is about 1.2Å.
+The 2Å threshold on backbone recapitulation is set as a coarser level of precision that demands the overall backbone structure can be designed.
+Structural similarity thresholds for clustering and novelty:
+We adopt default settings of Foldseek-search and Foldseek-cluster for simplicity.
+However, these methods have several parameters that impact their behavior for which different settings could in principle better align the number of unique solutions and novelty metrics with the efficacy of a design method in application.
+Filtering on structure prediction confidence:
+Predictions of high confidence in the accuracy of protein structure prediction outputs has been included in previous motif-scaffolding evaluations as a proxy for the quality of designed scaffolds.
+However, this criterion is partly largely redundant with the designability metric of scRMSD
+<
+2
+<2
+Å and is highly dependent on the accuracy of confidence head for specified structure prediction method.
+Therefore, we dropped this criterion for simplicity.
+Software choices
+MotifBench makes several choices of open sources methods in the evaluation pipeline on the basis of
+demonstrated predictive power for viability in
+in vitro
+experiments,
+computational efficiency and convenience,
+and prior community adoption.
+Fixed-backbone sequence design (inverse folding) method:
+A number of inverse folding methods exist that could in principle be used for the the sequence design step
+[
+19
+,
+42
+,
+43
+, e.g.]
+.
+MotifBench specifies ProteinMPNN
+[
+19
+]
+with default parameters (including sampling temperature set to 0.1) for its precedent in past work
+[
+3
+, e.g.]
+, its significant experimental validation
+[
+19
+,
+4
+]
+, and for its familiarity to the authors.
+Structure prediction method:
+Several public software packages provide an accurate prediction of a protein structure from its amino acid sequence
+[
+44
+,
+45
+,
+20
+,
+27
+]
+.
+MotifBench specifies folding using ESMFold
+[
+20
+]
+for its simplicity of implementation and computational efficiency.
+However, the predictions of any computational structure prediction method may be incorrect and should be interpreted with this fact in mind;
+and in some cases
+ESMFold
+is known to be less predictive of experimental viability as compared to AlphaFold2
+[
+45
+]
+when run with no multiple sequence alignment input
+[
+46
+]
+.
+As such, the choice of ESMFold in MotifBench should not be interpreted as an endorsement for its use as an
+in silico
+filter in protein design campaigns and we encourage users to report results by both ESMFold and AlphaFold2 (with no MSA input) for an orthogonal test when not computationally burdensome.
+Structural clustering and similarity method:
+MotifBench specifies the use of
+Foldseek-cluster
+[
+22
+]
+and
+Foldseek-search
+[
+23
+]
+for clustering and novelty evaluation (version
+8.ef4e960
+).
+We choose these approaches as a alternative to the more widely used TMscore
+[
+24
+]
+for their computational speed.
+A limitation of Foldseek-Cluster is that it sometimes raises opaque errors during a “prefilter” step on certain scaffold sets.
+We found that this error can be resolved by (1) adding an additional backbone unrelated to the design task to scaffold set, (2) re-running Foldseek-Cluster on the augmented set, and (3) removing the unrelated protein from the clustering results to limit its impact on the
+number of unique solutions
+metric.
+Appendix B
+Algorithmic details of aligned error computation
+Algorithm 3
+Compute aligned root mean squared distance via Kabsch
+Algorithm
+procedure
+ComputeAlignedRMSD
+(
+{
+x
+→
+l
+pred
+}
+,
+{
+x
+→
+l
+design
+}
+\{\vec{x}_{l}^{\mathrm{pred}}\},\{\vec{x}_{l}^{\mathrm{design}}\}
+)
+# Center lists of coordinates by subtracting centers of mass
+{
+x
+→
+l
+pred
+}
+←
+{
+x
+→
+l
+pred
+−
+1
+L
+​
+∑
+l
+′
+=
+1
+L
+x
+→
+l
+′
+pred
+}
+\{\vec{x}_{l}^{\mathrm{pred}}\}\leftarrow\{\vec{x}^{\mathrm{pred}}_{l}-\frac{1}{L}\sum_{l^{\prime}=1}^{L}\vec{x}^{\mathrm{pred}}_{l^{\prime}}\}
+⊳
+\triangleright
+l
+∈
+{
+1
+,
+…
+,
+L
+}
+l\in\{1,\dots,L\}
+{
+x
+→
+l
+design
+}
+←
+{
+x
+→
+l
+design
+−
+1
+L
+​
+∑
+l
+′
+=
+1
+L
+x
+→
+l
+′
+design
+}
+\{\vec{x}_{l}^{\mathrm{design}}\}\leftarrow\{\vec{x}^{\mathrm{design}}_{l}-\frac{1}{L}\sum_{l^{\prime}=1}^{L}\vec{x}^{\mathrm{design}}_{l^{\prime}}\}
+⊳
+\triangleright
+l
+∈
+{
+1
+,
+…
+,
+L
+}
+l\in\{1,\dots,L\}
+# Compute singular value decomposition of cross-covariance matrix
+U
+​
+Σ
+​
+V
+T
+←
+SVD
+​
+(
+∑
+l
+x
+→
+l
+pred
+​
+(
+x
+→
+l
+design
+)
+T
+)
+U\Sigma V^{T}\leftarrow\texttt{SVD}(\sum_{l}\vec{x}_{l}^{\mathrm{pred}}(\vec{x}_{l}^{\mathrm{design}})^{T})
+# If
+U
+​
+V
+T
+UV^{T}
+is not a rotation, apply a reflection along direction with least singular value
+d
+←
+sign
+​
+(
+det
+(
+U
+​
+V
+T
+)
+)
+d\leftarrow\text{sign}(\det(UV^{T}))
+S
+←
+(
+1
+0
+0
+0
+1
+0
+0
+0
+d
+)
+S\leftarrow\begin{pmatrix}1&0&0\\
+0&1&0\\
+0&0&d\end{pmatrix}
+# Compute and apply optimal rotation matrix
+R
+←
+V
+​
+S
+​
+U
+T
+R\leftarrow VSU^{T}
+{
+x
+→
+l
+aligned
+}
+←
+{
+R
+​
+x
+→
+l
+pred
+}
+\{\vec{x}_{l}^{\mathrm{aligned}}\}\leftarrow\{R\vec{x}_{l}^{\mathrm{pred}}\}
+⊳
+\triangleright
+l
+∈
+{
+1
+,
+…
+,
+L
+}
+l\in\{1,\dots,L\}
+# Compute the square root of the mean squared distance (RMSD
+RMSD
+←
+1
+L
+​
+∑
+l
+=
+1
+L
+‖
+x
+→
+l
+aligned
+−
+x
+→
+l
+design
+‖
+2
+\text{RMSD}\leftarrow\sqrt{\frac{1}{L}\sum_{l=1}^{L}\|\vec{x}^{\mathrm{aligned}}_{l}-\vec{x}^{\mathrm{design}}_{l}\|^{2}}
+return
+RMSD
+Algorithm
+2
+relies on the
+Kabsch algorithm to compute the minimum aligned root mean squared distance between atomic structures.
+We detail this computation in
+Algorithm
+3
+.
+Appendix C
+Test case visualizations and example specification
+Visualization:
+We divide the benchmark set into three groups: Group 1 for single-segment motifs, Group 2 for double-segment motifs and Group 3 for multiple-segment motifs, with 10 problems for each group. We visualize the motif problems in
+Figures
+2
+,
+3
+and
+4
+.
+Example motif specification PDB:
+We provide an example motif specification in
+Figure
+5
+.
+Figure 2:
+Visualization of single-segment motifs in PyMol. Colored by segment. Side-chain atoms are shown only for positions for which amino acid type is fixed in the problem specification. “†” denotes the problem has a variation case with a different specified scaffold length.
+Figure 3:
+Visualization of double-segment motifs in PyMol. Colored by segment. Side-chain atoms are shown only for positions for which amino acid type is fixed in the problem specification. “†” denotes the problem has a variation case with a different specified scaffold length. “‡” denotes the problem has a variation case with different specified motif segments from the same reference protein.
+Figure 4:
+Visualization of multiple-segment motifs in PyMol. Colored by segment. Side-chain atoms are shown only for positions for which amino acid type is fixed in the problem specification. “‡” denotes the problem has a variation case with different specified motif segments from the same reference protein.
+REMARK 1 Reference PDB ID: 4XOJ
+REMARK 2 Motif Segment Placement in Reference PDB: 39;A;43;B;90;C;46
+REMARK 3 Length for Designed Scaffolds: 150
+ATOM      1  N   HIS A   1      -2.924  -3.724   2.088  1.00  0.00           N
+ATOM      2  CA  HIS A   1      -1.871  -3.781   3.096  1.00  0.00           C
+ATOM      3  C   HIS A   1      -1.802  -2.517   3.945  1.00  0.00           C
+ATOM      4  O   HIS A   1      -1.071  -2.501   4.936  1.00  0.00           O
+ATOM      5  CB  HIS A   1      -0.502  -4.109   2.485  1.00  0.00           C
+ATOM      6  CG  HIS A   1       0.119  -2.995   1.722  1.00  0.00           C
+ATOM      7  ND1 HIS A   1       0.033  -2.839   0.365  1.00  0.00           N
+ATOM      8  CD2 HIS A   1       0.846  -1.950   2.150  1.00  0.00           C
+ATOM      9  CE1 HIS A   1       0.703  -1.723   0.052  1.00  0.00           C
+ATOM     10  NE2 HIS A   1       1.215  -1.148   1.102  1.00  0.00           N
+TER
+ATOM     11  N   ASP B   1      -4.487  -6.677  -3.743  1.00  0.00           N
+ATOM     12  CA  ASP B   1      -4.063  -5.623  -2.793  1.00  0.00           C
+ATOM     13  C   ASP B   1      -4.922  -4.362  -3.009  1.00  0.00           C
+ATOM     14  O   ASP B   1      -4.495  -3.371  -3.582  1.00  0.00           O
+ATOM     15  CB  ASP B   1      -2.583  -5.335  -2.926  1.00  0.00           C
+ATOM     16  CG  ASP B   1      -2.042  -4.468  -1.808  1.00  0.00           C
+ATOM     17  OD1 ASP B   1      -2.752  -4.286  -0.791  1.00  0.00           O
+ATOM     18  OD2 ASP B   1      -0.880  -4.003  -1.955  1.00  0.00           O
+TER
+ATOM     19  N   GLY C   1       5.361   5.214   1.901  1.00  0.00           N
+ATOM     20  CA  GLY C   1       4.400   6.252   2.188  1.00  0.00           C
+ATOM     21  C   GLY C   1       3.501   6.577   1.006  1.00  0.00           C
+ATOM     22  O   GLY C   1       2.479   7.251   1.188  1.00  0.00           O
+ATOM     23  N   UNK C   2       3.821   6.075  -0.188  1.00  0.00           N
+ATOM     24  CA  UNK C   2       2.965   6.247  -1.351  1.00  0.00           C
+ATOM     25  C   UNK C   2       1.905   5.154  -1.494  1.00  0.00           C
+ATOM     26  O   UNK C   2       0.929   5.369  -2.228  1.00  0.00           O
+ATOM     27  N   SER C   3       2.100   4.015  -0.827  1.00  0.00           N
+ATOM     28  CA  SER C   3       1.156   2.896  -0.909  1.00  0.00           C
+ATOM     29  C   SER C   3      -0.271   3.352  -0.782  1.00  0.00           C
+ATOM     30  O   SER C   3      -0.604   4.170   0.069  1.00  0.00           O
+ATOM     31  CB  SER C   3       1.374   1.891   0.223  1.00  0.00           C
+ATOM     32  OG  SER C   3       2.357   0.946  -0.128  1.00  0.00           O
+TER
+END
+Figure 5:
+Example motif specification in PDB format (problem 27, 4XOJ).
+Appendix D
+Evaluation example complete results
+In this part, we provide detailed results described in
+3
+Baseline performance and analysis of reference scaffolds
+in the following manner:
+•
+Table
+2
+summarizes the RFdiffusion baseline results along with stochasticity test across different replicates for both evaluation and scaffold generation.
+•
+Table
+3
+demonstrates the evaluation results against different structure prediction method.
+•
+Tables
+4
+and
+5
+display the evaluation results on reference scaffolds in comparison with RFdiffusion
+Table 2:
+RFdiffusion benchmark performances across replicates
+Case
+Example Run
+Variability from Benchmark
+*
+Variability from Scaffolds
+*
+#
+PDB ID
+Group
+# Solutions
+Novelty
+Success Rate (%)
+# Solutions
+Novelty
+Success Rate (%)
+# Solutions
+Novelty
+Success Rate (%)
+1
+1LDB
+1
+2
+0.369
+2
+2.00 ± 0.00
+0.36 ± 0.00
+2.20 ± 0.45
+0.60 ± 0.89
+0.16 ± 0.22
+0.60 ± 0.89
+2
+1ITU
+1
+2
+0.324
+4
+2.20 ± 0.45
+0.33 ± 0.01
+4.20 ± 0.45
+2.20 ± 0.45
+0.33 ± 0.01
+3.81 ± 1.48
+3
+2CGA
+1
+0
+0
+0
+0.00 ± 0.00
+0.00 ± 0.00
+0.00 ± 0.00
+0.00 ± 0.00
+0.00 ± 0.00
+0.00 ± 0.00
+4
+5WN9
+1
+10
+0.336
+11
+9.80 ± 0.45
+0.34 ± 0.01
+10.80 ± 0.45
+6.60 ± 2.41
+0.33 ± 0.07
+6.80 ± 2.77
+5
+5ZE9
+1
+27
+0.355
+31
+27.25 ± 0.96
+0.36 ± 0.00
+31.40 ± 0.71
+26.00 ± 1.41
+0.36 ± 0.01
+31.40 ± 0.55
+6
+6E6R
+1
+44
+0.316
+72
+44.00 ± 0.00
+0.32 ± 0.00
+72.00 ± 0.00
+45.80 ± 2.49
+0.31 ± 0.00
+77.70 ± 5.12
+7
+6E6R
+1
+74
+0.388
+75
+73.75 ± 0.50
+0.40 ± 0.00
+74.94 ± 0.12
+75.25 ± 3.20
+0.40 ± 0.00
+76.00 ± 3.37
+8
+7AD5
+1
+0
+0
+0
+0.00 ± 0.00
+0.00 ± 0.00
+0.00 ± 0.00
+0.00 ± 0.00
+0.00 ± 0.00
+0.00 ± 0.00
+9
+7CG5
+1
+32
+0.376
+74
+31.50 ± 0.58
+0.38 ± 0.00
+73.50 ± 0.58
+31.75 ± 0.50
+0.37 ± 0.01
+73.25 ± 0.96
+10
+7WRK
+1
+0
+0
+0
+0.00 ± 0.00
+0.00 ± 0.00
+0.00 ± 0.00
+0.00 ± 0.00
+0.00 ± 0.00
+0.00 ± 0.00
+11
+3TQB
+2
+55
+0.405
+96
+55.00 ± 0.00
+0.40 ± 0.00
+96.00 ± 0.00
+55.50 ± 0.71
+0.41 ± 0.01
+96.00 ± 0.00
+12
+4JHW
+2
+0
+0
+0
+0.00 ± 0.00
+0.00 ± 0.00
+0.00 ± 0.00
+0.00 ± 0.00
+0.00 ± 0.00
+0.00 ± 0.00
+13
+4JHW
+2
+0
+0
+0
+0.00 ± 0.00
+0.00 ± 0.00
+0.00 ± 0.00
+0.00 ± 0.00
+0.00 ± 0.00
+0.00 ± 0.00
+14
+5IUS
+2
+4
+0.367
+25
+2.40 ± 0.89
+0.38 ± 0.00
+25.50 ± 1.22
+3.20 ± 1.10
+0.36 ± 0.01
+28.00 ± 0.71
+15
+7A8S
+2
+2
+0.417
+12
+2.00 ± 0.00
+0.41 ± 0.00
+12.02 ± 0.05
+2.40 ± 0.89
+0.42 ± 0.01
+11.40 ± 1.52
+16
+7BNY
+2
+2
+0.434
+9
+2.00 ± 0.00
+0.42 ± 0.00
+9.20 ± 0.45
+3.00 ± 1.41
+0.44 ± 0.02
+8.50 ± 1.73
+17
+7DGW
+2
+1
+0.138
+37
+1.40 ± 0.55
+0.14 ± 0.01
+37.20 ± 0.45
+1.20 ± 0.45
+0.14 ± 0.01
+36.67 ± 0.47
+18
+7MQQ
+2
+1
+0.455
+4
+1.00 ± 0.00
+0.45 ± 0.00
+4.01 ± 0.02
+1.20 ± 0.45
+0.44 ± 0.03
+4.21 ± 0.44
+19
+7MQQ
+2
+7
+0.426
+8
+7.00 ± 0.00
+0.41 ± 0.00
+8.02 ± 0.04
+5.75 ± 1.50
+0.40 ± 0.03
+7.25 ± 0.96
+20
+7UWL
+2
+0
+0
+0
+0.00 ± 0.00
+0.00 ± 0.00
+0.00 ± 0.00
+0.00 ± 0.00
+0.00 ± 0.00
+0.00 ± 0.00
+21
+1B73
+3
+0
+0
+0
+0.00 ± 0.00
+0.00 ± 0.00
+0.00 ± 0.00
+0.00 ± 0.00
+0.00 ± 0.00
+0.00 ± 0.00
+22
+1BCF
+3
+1
+0.167
+100
+1.00 ± 0.00
+0.17 ± 0.00
+100.0 ± 0.00
+1.00 ± 0.00
+0.17 ± 0.00
+100.0 ± 0.00
+23
+1MPY
+3
+0
+0
+0
+0.00 ± 0.00
+0.00 ± 0.00
+0.00 ± 0.00
+0.00 ± 0.00
+0.00 ± 0.00
+0.00 ± 0.00
+24
+1QY3
+3
+0
+0
+0
+0.00 ± 0.00
+0.00 ± 0.00
+0.00 ± 0.00
+0.00 ± 0.00
+0.00 ± 0.00
+0.00 ± 0.00
+25
+2RKX
+3
+0
+0
+0
+0.00 ± 0.00
+0.00 ± 0.00
+0.00 ± 0.00
+0.00 ± 0.00
+0.00 ± 0.00
+0.00 ± 0.00
+26
+3B5V
+3
+0
+0
+0
+0.00 ± 0.00
+0.00 ± 0.00
+0.00 ± 0.00
+0.00 ± 0.00
+0.00 ± 0.00
+0.00 ± 0.00
+27
+4XOJ
+3
+0
+0
+0
+0.00 ± 0.00
+0.00 ± 0.00
+0.00 ± 0.00
+0.00 ± 0.00
+0.00 ± 0.00
+0.00 ± 0.00
+28
+5YUI
+3
+3
+0.377
+7
+3.00 ± 0.00
+0.43 ± 0.00
+7.41 ± 0.54
+3.40 ± 0.55
+0.41 ± 0.02
+6.80 ± 0.84
+29
+6CPA
+3
+0
+0
+0
+0.00 ± 0.00
+0.00 ± 0.00
+0.00 ± 0.00
+0.00 ± 0.00
+0.00 ± 0.00
+0.00 ± 0.00
+30
+7UWL
+3
+0
+0
+0
+0.00 ± 0.00
+0.00 ± 0.00
+0.00 ± 0.00
+0.00 ± 0.00
+0.00 ± 0.00
+0.00 ± 0.00
+MotifBench Score
+28.05
+28.37 ± 0.39
+27.80 ± 0.47
+*
+Values denoted as “Mean ± Standard deviation”.
+Table 3:
+RFdiffusion benchmark metrics with ESMFold and AlphaFold2
+Case
+ESMFold
+AlphaFold2 (with no MSA input)
+#
+PDB ID
+Group
+# Solutions
+Novelty
+Success Rate (%)
+# Solutions
+Novelty
+Success Rate (%)
+1
+1LDB
+1
+2
+0.369
+2
+0
+0
+0
+2
+1ITU
+1
+2
+0.324
+4
+1
+0.367
+1
+3
+2CGA
+1
+0
+0
+0
+0
+0
+0
+4
+5WN9
+1
+10
+0.336
+11
+21
+0.297
+24
+5
+5ZE9
+1
+27
+0.355
+31
+0
+0
+0
+6
+6E6R
+1
+44
+0.316
+72
+47
+0.306
+76
+7
+6E6R
+1
+74
+0.388
+75
+67
+0.395
+69
+8
+7AD5
+1
+0
+0
+0
+0
+0
+0
+9
+7CG5
+1
+32
+0.376
+74
+21
+0.372
+55
+10
+7WRK
+1
+0
+0
+0
+0
+0
+0
+11
+3TQB
+2
+55
+0.405
+96
+56
+0.406
+95
+12
+4JHW
+2
+0
+0
+0
+0
+0
+0
+13
+4JHW
+2
+0
+0
+0
+0
+0
+0
+14
+5IUS
+2
+4
+0.367
+25
+4
+0.367
+29
+15
+7A8S
+2
+2
+0.417
+12
+0
+0
+0
+16
+7BNY
+2
+2
+0.434
+9
+3
+0.456
+6
+17
+7DGW
+2
+1
+0.138
+37
+0
+0
+0
+18
+7MQQ
+2
+1
+0.455
+4
+1
+0.442
+2
+19
+7MQQ
+2
+7
+0.426
+8
+2
+0.460
+2
+20
+7UWL
+2
+0
+0
+0
+0
+0
+0
+21
+1B73
+3
+0
+0
+0
+0
+0
+0
+22
+1BCF
+3
+1
+0.167
+100
+1
+0.167
+100
+23
+1MPY
+3
+0
+0
+0
+0
+0
+0
+24
+1QY3
+3
+0
+0
+0
+0
+0
+0
+25
+2RKX
+3
+0
+0
+0
+0
+0
+0
+26
+3B5V
+3
+0
+0
+0
+0
+0
+0
+27
+4XOJ
+3
+0
+0
+0
+0
+0
+0
+28
+5YUI
+3
+3
+0.377
+7
+4
+0.379
+8
+29
+6CPA
+3
+0
+0
+0
+0
+0
+0
+30
+7UWL
+3
+0
+0
+0
+0
+0
+0
+Table 4:
+Evaluation of Reference Scaffolds Compared with RFdiffusion
+#
+PDB ID
+Group
+RFdiffusion # solutions
+Reference structure passes
+RFdiffusion solves
+Minimum motif-RMSD of reference scaffold (Å)
+Minimum sc-RMSD of reference scaffold (Å)
+1
+1LDB
+1
+2
+✓
+✓
+0.478
+1.242
+2
+1ITU
+1
+2
+✓
+✓
+0.21
+1.226
+3
+2CGA
+1
+0
+✗
+✗
+2.05
+1.102
+4
+5WN9
+1
+10
+✓
+✓
+0.434
+0.323
+5
+5ZE9
+1
+27
+✓
+✓
+0.257
+1.01
+6
+6E6R
+1
+44
+✓
+✓
+0.218
+0.325
+7
+6E6R
+1
+74
+✓
+✓
+0.218
+0.325
+8
+7AD5
+1
+0
+✗
+✗
+2.48
+2.156
+9
+7CG5
+1
+32
+✓
+✓
+0.156
+1.066
+10
+7WRK
+1
+0
+✓
+✗
+0.219
+0.68
+11
+3TQB
+2
+55
+✓
+✓
+0.607
+0.523
+12
+4JHW
+2
+0
+✗
+✗
+2.059
+16.413
+13
+4JHW
+2
+0
+✗
+✗
+2.059
+16.413
+14
+5IUS
+2
+4
+✓
+✓
+0.868
+0.884
+15
+7A8S
+2
+2
+✓
+✓
+0.344
+0.781
+16
+7BNY
+2
+2
+✓
+✓
+0.818
+1.688
+17
+7DGW
+2
+1
+✓
+✓
+0.478
+0.451
+18
+7MQQ
+2
+1
+✗
+✓
+1.213
+1.649
+19
+7MQQ
+2
+7
+✗
+✓
+1.213
+1.649
+20
+7UWL
+2
+0
+✗
+✗
+1.657
+3.627
+21
+1B73
+3
+0
+✗
+✗
+1.313
+1.286
+22
+1BCF
+3
+1
+✓
+✓
+0.289
+0.803
+23
+1MPY
+3
+0
+✓
+✗
+0.28
+0.975
+24
+1QY3
+3
+0
+✗
+✗
+1.498
+2.291
+25
+2RKX
+3
+0
+✓
+✗
+0.276
+0.475
+26
+3B5V
+3
+0
+✓
+✗
+0.348
+0.661
+27
+4XOJ
+3
+0
+✓
+✗
+0.167
+0.424
+28
+5YUI
+3
+3
+✓
+✓
+0.462
+0.591
+29
+6CPA
+3
+0
+✓
+✗
+0.25
+0.575
+30
+7UWL
+3
+0
+✗
+✗
+1.717
+3.627
+# Reference structure passes
+20
+# RFdiffusion solves
+16
+Table 5:
+Contingency Results between Reference Structures and RFdiffusion
+Reference Structure
+RFdiffusion
+Pass
+Fail
+Pass
+14
+6
+Fail
+2
+8
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue"
+(
+)
+button, located in the page header.
+Tip:
+You can select the relevant text first, to include it in your report.
+Our team has already identified
+the following issues
+. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a
+list of packages that need conversion
+, and welcome
+developer contributions
+.
+We gratefully acknowledge support from
+our
+major funders
+,
+member institutions
+,
+,
+and all contributors.
+About
+·
+Help
+·
+Contact
+·
+Subscribe
+·
+Copyright
+·
+Privacy
+·
+Accessibility
+·
+Operational Status
+(opens in new tab)
+Major funding support from

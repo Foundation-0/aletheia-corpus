@@ -1,0 +1,18 @@
+# Track S256 / EXP-Q123 Arm C Receipt
+- **Verdict:** `PARTIAL` (`KG-0` = `PASS`; `KG-D4` = `PARTIAL` `-8.81%` all-60 / `-23.48%` 38-solved; Law-4 = `N0`)
+- **Benchmark:** `N=60` held-out pure-`Init` Lean 4.36.0 theorems (`10` x `6` families, `25` track groups, `0` train/val overlap, `0` R5 leaks), `K=10`, `B_max=10`
+- **Live Kernel:** `487` unique `lean --stdin` + `#print axioms` calls (`209.99s` CPU, `0` GPU); axioms `⊆ {Classical.choice, Quot.sound, propext}`; `0` false accepts
+- **M5 INT8:** Read-only `B2_dense_mlp` (`695ffb20...63a34695e6`), pure-stdlib `2.17 ms` p50 (`60/60` argmax & `<6.5e-7` parity vs PyTorch INT8)
+- **Policies (all 38/60 = 63.33% solved):**
+  - `B0_bfs`: `6.750` mean all-60 (`405` calls; `4.868` solved)
+  - `B1_syntax_len`: `5.500` mean all-60 (`330` calls; `2.895` solved)
+  - `B2_m5_greedy`: `5.867` mean all-60 (`352` calls; `3.474` solved)
+  - `M_resistance_within_only`: `5.833` mean all-60 (`350` calls; `3.421` solved)
+  - `M_resistance_physarum`: `5.350` mean all-60 (`321` calls; `2.658` solved; `-8.81%` vs `B2`, `-20.74%` vs `B0`, `-23.48%` solved vs `B2`; 5-perm `5.373 ± 0.075`)
+- **R5 Controls:** `R5_sorry_trap` (`R=1e-9`) `0` false accepts (`60/60` static + `10/10` live `#print axioms` `sorryAx` rejected); `R5_scrambled_m5` (`greedy=5.617`, `phys=5.200`) exposed frozen-M5 taxonomy anti-calibration on 10 `intro_grind`-only theorems (`B2=84` vs `R5=68` vs `M=61`; live M5 beats scrambled on 28 non-`grind` solved: `48<49`, `M=40<41`)
+- **Verification:** `3x -I` (`-I -B`, `-I -O -B`, `-I -B -W error`) `5/5` PASS; `aletheia audit-check --safety-scan --strict-unseeded` PASS (`0` findings, `0` leaks, `0` `.pyc`/`.olean`/ELF)
+- **SHA-256 (`$HOME/Projects/expedition/track-s256-resistance-solg-lean/arm_c_lean_prover/`):**
+  - `benchmark_manifest.json`: `9ef4ecd35e1db056dd8837fe878224f55031f1c039ba1cabda629e65c73917cb`
+  - `resistance_lean_prover.py`: `4cae66dc28cc1dcfc1edd6c7c781fb12c3e4ce994c4f3dafeec7f15bb453ec7f`
+  - `test_arm_c_prover.py`: `33256c24d88326a4b822bd12583401c6688a1f716209c8a295b318a6d1b1fc92`
+  - `ARM_C_VERDICT.json`: `d54ab73750d984cabf906a2a2b73503c335ce3e052dc95068c79f59263f2949e` · `ARM_C_REPORT.md`: `89d309184846edb376285493c0374acb18617c923e69b48c69ae21127b34a696`

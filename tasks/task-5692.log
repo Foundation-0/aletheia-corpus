@@ -1,0 +1,22 @@
+muse: workspace root: [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/a2a8-r2-muse (cwd default)
+muse: Agent delegation: auto unavailable: workspace is untrusted.
+muse: warning: project MCP servers from .mcp.json, if any, are not loaded because the workspace is untrusted; restart with --trust-workspace to load them
+**VERDICT: PARTIAL/FRAGILE** — core A2/A8 fixes verified, but one fail-open mutation path and sibling-validator crash paths remain.
+
+**Verified (no defect)**
+- `tests/test_a2_a8_fixes.py`: 7 tests OK. `unittest discover`: 138 ran, 2 FAIL + 1 ERROR, all pre-existing/environmental (pytest missing under `-I`; daemon socket failure reproduces identically on base `063aaee`).
+- **BUG-01 (cerebras_client)**: 5000-digit int keys/values, tuple keys `(10**5000,)`, surrogates, NaN/±Inf, bool-as-int, str-subclass values — all raise bounded `CerebrasSchemaError` (`<500` chars). `_is_number` bit-length bound prevents `float()` Overflow; `_describe_value` avoids huge-int repr.
+- **BUG-02 (experiment)**: `_validate_required_state_banks` rejects 5000-digit int, tuple, bool, float, str-subclass, bytes, empty string, bogus, duplicate, set/dict — all `StateFlushError`. KV-only unblocks, hybrid fail-closed, union anti-downgrade, `ALL_STATE_BANKS` fallback all pass.
+- Per-element `banks_flushed` on rollback: duplicates, bool, int, str-subclass, bogus, bytes, empty string → `StateFlushError("malformed banks_flushed")` + `rollback_failed` receipt.
+
+**Defects (exact repros)**
+1. **Fail-open via mutable controller field.** `ExperimentController` is a non-frozen `@dataclass`; `_resolve_required_state_banks` does `tuple(self.required_state_banks)` with no re-validation (invariants only from `__post_init__`). Repro: construct with `(kv_cache, ssm_recurrent)`, then `ctl.required_state_banks=("kv_cache",)` → rollback `ACCEPTED required=('kv_cache',)` (downgrade). Worse: `ctl.required_state_banks=("bogus",)` → `ACCEPTED required=()` — empty requirement, any flush verifies. Fix: re-validate in `_resolve` or freeze/slot the field.
+2. **Str-subclass keys accepted in `validate_candidate`.** Dict with all 7 keys as `EvilStr` subclass instances validates `ACCEPTED` — values require `type is str` but keys only compare by equality. Low impact (config pinned to constants), but inconsistent with the strict-typing claim.
+3. **Sibling validators crash with wrong exception (not `CerebrasSchemaError`)** — `sorted(keys)` / `f"{key!r}"` on hostile keys:
+   - `validate_failure_report({**good, 10**5000:1})` → `TypeError: '<' not supported between int and str`
+   - `validate_failure_report(measurements={(10**5000,):0.5})` and `{10**5000:0.5}` → `ValueError: Exceeds the limit (4300 digits)`
+   - `validate_comparison_verdict({…, 10**5000:1})` → `TypeError`; `validate_propose_context({10**5000:1})` → `ValueError`
+   These fail closed (no acceptance) but break the schema-error contract callers rely on.
+4. **Minor:** `slots_flushed` unvalidated — `slots_flushed="evil"` accepted as `('e','v','i','l')`; huge-int slots raise `ValueError` from receipt logging (wrong exception). Pre-existing, untouched by this commit. Surrogate/str-subclass measurement keys (`{"\ud800":0.5}`) accepted and propagate lone surrogates into cleaned dicts.
+
+No repo files modified; probes live in `/tmp/probe.py`, `/tmp/probe2.py`.

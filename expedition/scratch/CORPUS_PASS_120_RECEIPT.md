@@ -1,0 +1,45 @@
+# Corpus Pass #120 Receipt (`P492–P520` & Dec 5–6 Breakthroughs Sync to `Foundation-0/aletheia-corpus`)
+
+- **Swarm Brief:** `#7038` (`corpus-compiler-p120`), executed under `$HOME/.gemini/config/plugins/aletheia-research/profiles/corpus-compiler.md` (`SOP-8` / `SOP-17` / `SOP-20`, CPU-only `$0.00`).
+- **Date / Cutoff:** `2026-12-06`, swarm cutoff `seq 7040` (`7,036` archived swarm messages across `track-s19a..s19d` + `25` core agent transcripts + main expedition).
+
+## 1. Pass #120 Card, Portal & Breakthrough Delta
+
+- **Operator Cards (`cartography/operator_cards.json`):** `106 -> 106` (`+0` new operator cards; `sha256:592ae5cb9fb93cf66d6abab0b75c8d3d7524e936c0b886dd0cf57ca1ea699118`, `deterministic_payload_sha256:5a1aa5c24ad28793168b8554be3fdc80ef266eec0cb432a951ece12f9c004430`, `50` `portal:` cards through `P491` merged in Pass #119).
+- **Frontier Portals (`cartography/frontier_portals.md`, `sha256:abd06b1531e5b14a`):** **`P491 -> P520` (`+29` portals)** across `P492–P494` (ROSETTA / ByTheirOwnMaking / RSInfer), `P495–P496` (NanoCast-40M / ProbFormer), `P497` (`open-math-results` `436` targets / `65` Lean, `license: null` quarantined), `P498–P499` (daVinci-Prover / `google-deepmind/formal-papers`), `P500–P507` (Dec-05 Math/Systems wave), `P508–P519` (Aion-2.3B / HistoConceptBench / Sico / `Cua` / `antigravity-supermemory` security-rejected / `Chantless` / `Latent Merger` + `deleting-weights` / `dStreamer`), and `P520` (`EXP-PC-WSC-V1` `Moissanite-Labs/pc-wsc#1`).
+- **Dec 5–6 Breakthroughs Captured:**
+  - **Upstream PRs & Trackers:** `Foundation-0/math0#79` (`776` Pure-`Init` Lean `4.36.0` thms: `SumOrGap` `154<157` + `UlasStern18` `331`, `OpenMathLifts` `277`, `F4OctonionCert` `168`; `F0_MATH0_PROMO_RECEIPT.md`), `Moissanite-Labs/siliquant#141` (`feat/feistel-had163-rho-star @ f6515d78d21c`, `189` Pure-`Init` thms + `D1_no_diag`, `19/19` study files `audit-check PASS`), `Moissanite-Labs/silitrain#3` (`feat/weight-space-surgery-certs @ fa02cb32797d`, `579` Pure-`Init` thms `W8`/`B2`/`WeightSpaceHolonomy` + `W2`/`W3`, `audit-check PASS`), `Moissanite-Labs/pc-wsc#1` (`studies/pc-wsc-v1` + `studies/pc-wsc-seq`), and `Foundation-0/hbri-platos-key @ 77c519c` (`publish-branches-index/`).
+  - **Astra Sprints (`W1–W10` & `B1–B2`) & `f0-pure-math-frontier`:** `studies/astra_weight_space_dec05` (`W1–W3`, `W1` `119/119 []`), `studies/astra-ws-wave2` (`W4–W6`, `431/431 []`, `W4R2-P1-1` closed), `studies/astra-ws-wave4` (`W7–W8`, `454/454`), `studies/astra-dag-aion` (`W9` `118/118 []` + `W10` `180/180`), `studies/astra-braid-wave3` (`B1` `142/142` + `B2` `148/148`), `studies/uzu-feistel-had163-braid` (`47/47`), `studies/dec05-sum-or-gap-lean` (`331/331`), `studies/astra_lean_sprint_dec05`, and `studies/f0-pure-math-frontier/` (`844/844 []` Pure-`Init` Lean `4.36.0`, `AUDIT_F0_PURE_MATH_DEC06.md` `0` P0, Strike 1 `N1` `|P|+|Q|=148<154<157` `q=149` `306 []`, Strike 2 `AlKashiIterativeCert` `295 []`, Strike 3 `IncentreCWCBridge` `243 []`).
+  - **Kaizen-Weaver Cycle 3:** `cartography/{KAIZEN_CHANGELOG,CONVERGENCE_WEAVES,UNLOCK_FRONTIER,EXPERIMENTATION_QUEUE,UPSTREAM_PR_QUEUE}.md`, `kaizen_watermark.json` (`scan_count: 65`), `weaver_watermark.json` (`cycle: 3`), `UNLOCK_FRONTIER.md` §34–37, `UPSTREAM_PR_QUEUE.md` (`154` rows, Pass-107 privacy-filtered), `plugins/aletheia-research/`, and `scratch/{KAIZEN_WEAVER_V3_RECEIPT,CORPUS_PASS_119_RECEIPT}.md`.
+
+## 2. Compiler Hardening, Privacy Exclusions & `3x -I` Verification
+
+- **Compiler Updates (`publish/aletheia-corpus/tools/compile_aletheia_corpus.py`, `sha256:0725784b72c2ff353eeac82d3f0ff27c1d5e707b6832d161ed77e0535d5e9dcc`):**
+  - Excluded **ALL `HOLD_PRIVATE_TOS` Meta raw/verified outputs** and concurrent Meta Phase-2 WIP: added `verified_outputs` under `expedition/scratch/meta_wave2_synth/staged` (alongside `archive_r6_canary` and `results_chat`) and `staged_phase2` under `expedition/scratch/meta_wave2_synth`.
+  - Excluded **third-party & `license: null` clones**: added `"worktrees"` (`open_math_results_ro`, `open_conjectures_ro`, `soko-pr-prep`, `upstream_*`) to `EXCLUDED_TOP_EXPEDITION_DIRS` / `EXCLUDED_DIR_NAMES`, added `{"daVinci-prover", "formal-papers", "gdm_meta"}` under `expedition/scratch/formal_papers_work`, and generalized `.git` directory skipping to any depth under `expedition/scratch/`.
+  - Added `"standalone-projects/silitrain"` to `CARRY_FORWARD_MISSING_FILE_SUBTREES` (`2` carried files from prior branch + `17` `siliquant` + `320`/`46` `symbiosis/round3..4` + `2` scratch probes -> `DELETED_IN_GIT=0`).
+  - Extended `_sanitize_pass107_expedition_bytes` to `UPSTREAM_PR_QUEUE.md` and `upstream_prs_w1/lean-stochastic-thermodynamics.patch`, and registered `sync-dec06-p492-p520-breakthroughs-pass120` + new `run_self_test()` cases.
+- **Self-Test, Build & Verify Determinism (`3x -I` `-B`, `-O -B`, `-B -W error`, `0 B` stderr):**
+  - `--self-test` (`3/3` identical): `91cf20bbbedba64f68fa169b3496112a17ccdc78db5ef30a02f0475abeb611cc`
+  - Build (`--include-torus --stage-label sync-dec06-p492-p520-breakthroughs-pass120`): `15,904` total tracked files (`15,902` in `CORPUS_MANIFEST.json`, `2,229,450,969` manifest bytes / `2,235,884,840` total bytes, max single file `88,316,539` B `transcripts/coordinator/transcript_full.jsonl` `< 95 MiB`).
+  - `--verify-only` (`3/3` identical): `fc6725f53b0630dbb8a9eb91220c5b6612e901e2142a359380d671f6a51326fc` (`valid: true`, `live_secrets_remaining: 0`).
+  - `sha256sum -c SHA256SUMS --quiet`: **`RC=0`** (`15,903/15,903` entries OK).
+  - `SECRET_SCRUB_RECEIPT.json` (`sha256:1d4794efb4d893055a8ffd234b629c10acceb0f4486d5537d402c704712c1e83`): `live_secrets_remaining: 0`, `total_redactions: 603,528` across `1,283` files (`unix_home_path: 587,463`, `private_org_ref: 15,865`, `bearer_token: 92`, `macos_users_path: 34`, `sk_api_key: 22`, `github_ghp: 16`, `private_key_block: 12`, `jwt_token: 9`, `env_secret: 8`, `authorization_header: 3`, `aws_access_key: 3`, `github_ghu: 1`).
+  - **Corpus Hygiene & Privacy Scan:** `WEIGHTS=0`, `ELF=0`, `SQLITE_DB=0`, `LAKE=0`, `PYC=0`, `DELETED_IN_GIT=0`, `OVER_95MIB=0`, `REAL_USER_HOME_HITS=0` (`0` real `/home/<user>` paths), `META_RAW_TOS_HITS=0` (`0` `HOLD_PRIVATE_TOS` Meta raw files).
+- **Root Artifact SHA-256 Digests (`publish/aletheia-corpus/`):**
+  - `README.md`: `56b15617becc98c3f4b130acd4de19c8bb2008a585f1aefa283600b93d981bea`
+  - `SECRET_SCRUB_RECEIPT.json`: `1d4794efb4d893055a8ffd234b629c10acceb0f4486d5537d402c704712c1e83`
+  - `CORPUS_MANIFEST.json`: `37e19f49e8b97e691c3c6678e8fa28b0d871f85bf3d456bff7395872de36454f`
+  - `SHA256SUMS`: `c26894d6491a63e1e78cfc80ec63eaf6b723ef3e5971a14178f2e10ed4819ce3`
+  - `tools/compile_aletheia_corpus.py`: `0725784b72c2ff353eeac82d3f0ff27c1d5e707b6832d161ed77e0535d5e9dcc`
+
+## 3. Private Repo Verification, Clean Push & `aletheia audit-check`
+
+- **Privacy & Remote Verification (`Foundation-0/aletheia-corpus`):**
+  - `gh repo view`: `isPrivate: true`, `visibility: "PRIVATE"`.
+  - Pre-push `git merge-tree --write-tree`: `RC=0` against `origin/main` (`16a956bdd7bee386c19a667030f48cb16e362357`) and `PR #2` (`origin/outside/pulse-check-prereg` @ `425ab56f49b903f0aad92a00d0d248928f64a115`).
+  - DCO-signed commit & fast-forward push on `corpus/bulk-initial-import`: `2ec5921b1f46e6d7a78dc90b35dbe598210e8875 -> b553f86e8b0d6711c7838af0a67f15bbac34d8db` (`883 files changed, +305368/-976`, `0` deletions, clean working tree).
+  - `PR #1` (`corpus/bulk-initial-import` -> `main`): `state: OPEN`, `headRefOid: b553f86e8b0d6711c7838af0a67f15bbac34d8db`, `mergeable: MERGEABLE`, `mergeStateStatus: CLEAN`.
+  - `origin/main` strictly untouched (`e63ac7cf01d8f6543daa8136838fc7b0a76a4730`); `PR #2` strictly untouched (`425ab56f49b903f0aad92a00d0d248928f64a115`, `OPEN`, `MERGEABLE`, `CLEAN`).
+- **Single-Path `aletheia audit-check --safety-scan --include-host-hygiene`:**
+  - `PASS` on `README.md`, `SECRET_SCRUB_RECEIPT.json`, `CORPUS_MANIFEST.json`, `SHA256SUMS` (`--safety-max-file-bytes 33554432`), `tools/compile_aletheia_corpus.py`, `publish-branches-index/INDEX.json`, `expedition/cartography/{frontier_portals.md,operator_cards.json,UNLOCK_FRONTIER.md,CONVERGENCE_WEAVES.md,UPSTREAM_PR_QUEUE.md,KAIZEN_CHANGELOG.md,kaizen_watermark.json,weaver_watermark.json,EXPERIMENTATION_QUEUE.md}`, `expedition/studies/{f0-pure-math-frontier,astra_weight_space_dec05,astra-ws-wave2,astra-ws-wave4,astra-dag-aion,astra-braid-wave3,pc-wsc-seq,pc-wsc-v1,dec05-sum-or-gap-lean,astra_lean_sprint_dec05,uzu-feistel-had163-braid}`, `expedition/standalone-projects/{silitrain,siliquant/studies/feistel-had163-rho-star}`, `expedition/plugins/aletheia-research`, `expedition/verification/AUDIT_LOG.md` tail (`80` lines), `7` new `AUDIT_*.md` reports (`AUDIT_F0_PURE_MATH_DEC06.md`, `AUDIT_ASTRA_WS_WAVE4_DEC05.md`, `AUDIT_R2_W789_DEC05.md`, `AUDIT_ASTRA_W123_W4R2_DEC05.md`, `AUDIT_ASTRA_BRAID_W3_DEC05.md`, `AUDIT_PCWSC_SEQ_R2_DEC06.md`, `AUDIT_PCWSC_V1_DEC05.md`), `expedition/scratch/{CORPUS_PASS_119_RECEIPT,KAIZEN_WEAVER_V3_RECEIPT,F0_VALUE_HUNTER_RECEIPT}.md`, and `scratch/CORPUS_PASS_120_RECEIPT.md`.

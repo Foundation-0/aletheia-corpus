@@ -1,0 +1,42 @@
+# AUDIT-207-S107-QWEN4MAX — Independent Cross-Family Audit of Completed `Track S107` (`H7a`, `H7c`, `H7b`, `111/111` GPU Runs)
+
+- **Report ID:** `AUDIT-207-S107-QWEN4MAX`
+- **Date:** 2026-11-25
+- **Target:** `track-s107-hypersphere-transformer/` (`12` deliverables) audited against immutable `notes/sphere_pi_forces_2026_11_25/PREREG_S107_NATIVE_HYPERSPHERE_TRANSFORMER.md` and `PREREG_S107_S108_AMENDMENT1_COUNCIL_HARDENING.md`
+- **External Collaborator Provenance:** Alibaba Qwen4-Max (`qwen4-max`, Qwen Code CLI `qwen 0.28.4`, session `955795f4-76c1-4ae0-84f4-04052636b4c5`, recovered cleanly after wall-clock budget via `qwen -r` read-only harvest, `--advisor off --exclude-tools edit write_file enter_worktree agent save_memory manage_memory`, strict CPU-only `CUDA_VISIBLE_DEVICES="" PYTHONDONTWRITEBYTECODE=1`, zero GPU touch, zero model/CLI identity in prompt per `SOP-11`)
+- **Verdict:** **`VERIFIED_WITH_NITS`** (`0` gate/science defects; `1` moderate corpus-header doc discrepancy `D1` + `1` stale `PREFLIGHT_REPORT.md` digest nit `D2` + minor code/method/env notes) — Every locked scorecard statistic reproduces identically from raw per-run JSON (`max |deviation| <= 5e-7`), `9/9` CPU preflight passes bit-identically across all 3 `-I` modes at refreshed `fc493a4f...`, `3/3` Zone-B `mlos` receipts are clean, hygiene is spotless, and all `12/12` deliverables + `2` PREREG protocols are byte-identical pre & post.
+
+---
+
+## 1. File Integrity, Hygiene & Pre-Flight Parity (`Pre == Post`) — `PASS`
+
+- **Frozen `12/12` Files + `2/2` PREREGs (`0` Byte Drift Pre vs Post):** Verified identical SHA-256 digests matching `REPORT_S107_GPU_EVAL.md §5` and `AUDIT-207-S107-EXT2` (`h7a` `561572d9...`, `h7b` `0775dd1c...`, `h7c` `81f00fd4...`, `mlos_zone_b_h7a/b/c` `f246750c...` / `a9aeecbf...` / `7ec65601...`, `PREFLIGHT_REPORT.md` `2f19645f...`, `REPORT_S107_GPU_EVAL.md` `9c3327eb...`, `s107_cpu_preflight_receipt.json` `127f3479...`, `s107_cpu_preflight.py` `c6524a02...`, `s107_models.py` `0ab571df...`, `s107_train_eval.py` `75037d49...`, `PREREG_S107` `6e197152...`, `AMENDMENT1` `5a9ddf08...`).
+- **Hygiene (`Pre == Post`):** `0` weight files (`.pt/.pth/.safetensors/.ckpt/.bin/.onnx`), `0` `__pycache__` / `.pyc` / `.pyo`, `0` AST bare `assert`s across `3` `.py` files, `0` `/home/` leaks across `12` files, `0` CRLF files, `0` net `/tmp` files written (`all` read-only / stdout-only / `-B`).
+- **`aletheia audit-check --strict-ancestors --safety-scan --scripts s107_cpu_preflight.py`:** Venv Python (`3.12.16`, torch `2.15.0+cu132`) **`PASS` (`exit 0`)**: `files_scanned=12, py=3, json=7, crlf=0, pycache=0, leak=0, syntax=0, bare_assert=0, unseeded_rng=0, json_err=0, r4_scripts=1/1, ancestor_findings=0, safety_findings=0`. System `python3` (`3.14.8`) passes static checks when given `PYTHONPATH` (`r4_scripts=0/0` because `torch` is absent outside the venv).
+- **Live 3-Mode CPU Pre-Flight (`s107_cpu_preflight.py --json`, venv Python, `CUDA_VISIBLE_DEVICES=""`):**
+  - `-I -B` (`6.22s`), `-I -O -B` (`8.49s`), `-I -B -W error` (`6.06s`): **`rc=0 ×3`, `9/9` gates `all_passed=true`**, stdout SHA **`127f347919e7a6595b26af076413012a7f0ac300f8c465c0c3e3a1ff1939c949`** (byte-identical to `s107_cpu_preflight_receipt.json`) and canonical `payload_sha256` = **`fc493a4f4beaf24707052d099c5bef46109194e580428fd851622490662ed0c1`** (`==` receipt self-hash `==` GPU report).
+- **Stale `PREFLIGHT_REPORT.md` Digest Adjudicated (`b20efe64...` vs `fc493a4f...`):** Provenance lookup traced `b20efe645302de3602cbe36d675237b418c911c9c9fedb840e94a3635b4b9bd8` to an earlier pre-refresh freeze (`seq #2908`, `s107_models.py bc08ec25...` `1222` L, `s107_train_eval.py 43fd21e6...` `446` L). After code refresh (`s107_train_eval.py` grew `446 -> 1,067` L, changing Gate-9 outputs), `s107_cpu_preflight_receipt.json` was regenerated cleanly (`fc493a4f...`) while `PREFLIGHT_REPORT.md` (`2f19645f...`) remained un-refreshed. Strictly a documentation staleness nit.
+
+---
+
+## 2. Zone-B Telemetry, Corpus Provenance & Raw-JSON Recomputation — `PASS`
+
+- **`mlos` Zone-B Receipts (`3/3` Clean):** `mlos_zone_b_h7{a,b,c}.json` all show `clean_hardware_run=true`, `anomalies=[]`, `exit=0`, `throttle=false/false`, `slowdown_active=false`, `end compute VRAM = 0 MiB`, duration `2,268,284.8` / `2,592,505.8` / `1,460,058.4` ms, end temps `71 / 67 / 69 degC`.
+- **Corpus Disjointness & Moderate Documentation Discrepancy (`D1`):**
+  - `H7a`: train `43a81400291ee8fe...` (`2,568,794` B) vs eval `ee88d7b3f67b5676...` (`json=126,194`, `python=273,445`, `wikitext=1,290,546`, sum `1,690,185` B / joined `1,690,187` B with `+2` newline separators).
+  - `H7b` & `H7c`: train `ea2f47fad9c28635...` (`2,590,339` B) vs eval `10024fe40bd4d1b2...` (`json=126,194`, `python=302,743`, `wikitext=1,290,546`).
+  - Within every track, `train_sha256 != eval_sha256`, `track-s107` is excluded, `python`/`json` files split disjointly by `sha256(filename)[0] < 204` vs `>= 204`, and all arms share an identical corpus stream — so intra-track `CS-08` parity holds `100%`, while `REPORT_S107_GPU_EVAL.md`'s header over-generalizes `H7a`'s corpus digest across `H7b/H7c`.
+- **Recomputed Stored Summary Fidelity:** Max `|stored arm_summary - recomputed from raw runs|` is **`5e-7` (`h7a`)**, **`3e-7` (`h7b`)**, and **`4e-7` (`h7c`)** across all `111/111` entries (`h7a=30/0`, `h7b=15/30`, `h7c=18/18`):
+  - **`H7a` (`30` runs, `2,193.89s`):** Max non-emb param diff **`0.1631%`** (`<=0.5%`), FLOP diff **`0.0000%`** (`<=1.0%`). `0/4` `BPB_PASS`, `0/4` `KL_PASS` -> **`FALSIFIED`**. (`Cyl-Std 2.533602±0.046497`, `S3-Eq-Std 2.619742±0.030250` `+3.3999% z=+2.611`, `S3-Eq-nGPT 2.465235±0.007359` `-1.0243% z=-1.531` vs `Cyl-nGPT`, `-0.5706% z=-1.077` vs `Null`.)
+  - **`H7c` (`18` LM + `18` bracket, `1,371.45s`):** Max looped param diff vs `Unlooped-8L` **`0.2023%`**, max `R=3` FLOP diff vs `Unlooped-16L` **`1.3273%`** (`Hopf +0.0156%`, `RandRot +1.3273%`). `Hopf` (`2.662148±0.010198`) beats `FlatLoop-Std` (**`-5.2927% z=-4.651`**), `NoClock` (**`-9.4401% z=-42.458`**), `Unlooped-16L` (**`-12.5305% z=-14.442`**), while `RandRotClock` (`2.637838`) gives `-10.2671% z=-39.449` vs `NoClock` and `-0.9132% z=-1.863` vs `Hopf`. `R_test=6` `Hopf` hits `8.0699 BPB` / `21.07%` bracket (`M1-H1` `4b/3b` `3.0665/3.0950 > 2.0`) -> **`PARTIAL`**. *(Note: `Val BPB(R=3)` evaluates `val_chunks[:64]` while `R_test R3` evaluates `val_chunks[:16]`.)*
+  - **`H7b` (`15` LM + `30` $S_3$/$A_5$, `2,521.66s`):** Max param diff **`0.1628%`**, max FLOP diff **`0.8739%`**. `SU2-Holonomy-Scan-nGPT` at **`T=2048`** (`2.7462`) beats `RoPE-2D-nGPT` (**`-7.3723% z=-13.318`**), `Block4-RandOrtho` (**`-8.132% z=-18.169`**), `RoPE-2D-Std` (**`-15.3779% z=-12.300`**), and `LieRE-4D` (`N0`, **`-4.927% z=-3.908`**), while `T=512` is **`+1.2153% (z=+1.276)`**, `T=1024` `-0.0288% (z=-0.042)`, `3b` KL rises (`0.017281` vs `0.012228`), $S_3$/$A_5$ sit near `16.67%` / `1.67%` chance, and wall-clock ratio `SU2/RoPE-nGPT = 3.913x` (`276.6s / 70.7s`) -> **`PARTIAL`**.
+
+---
+
+## 3. Mathematical Soundness & Consolidated Non-Blocking Nits (`0` Defects)
+
+Direct code inspection confirms lower-triangular causal attention (`is_causal=True`), disjoint train/eval chunking, `fp32` `log_softmax` UTF-8 BPB (`BOS` masked from targets), right-quaternion Hopf algebra (`norm` err `1.2e-7`, inter-pass non-cancellation, smooth `safe_slerp_step` `<= 2e-7` drift), order-correct $SU(2)$ Hillis–Steele prefix scan (`prefix-leak 2.4e-7`, parallel-vs-seq `5.7e-7`, bounded `tanh*0.75` angles), and RTN group-128 PTQ KL with untouched embeddings.
+
+1. **D1 (Moderate doc):** Update `REPORT_S107_GPU_EVAL.md` header to list per-track corpus SHAs/sizes (`H7a` vs `H7b/H7c`) and exact `+2`-byte joined stream size (`1,690,187` B).
+2. **D2 (Stale doc):** Refresh `PREFLIGHT_REPORT.md` to `fc493a4f...` (updating `OOD 65..256 -> 65..192` and noted steps/seeds `800/600` & `3` seeds).
+3. **D3 & N1–N6 (Minor code/method/doc):** `3.913x` vs printed `3.89x` wall-clock ratio; `FlatLoop-Std` shared scalar pass gate; `sphere_randrot` Haar $O(d)$ without `det=+1` vs comment's $SO(d)$; Hopf `/11` vs PREREG `/R`; `LieRE/Block4` positional FLOP ~2× undercount (`<1%` even corrected); `nGPT` geodesic-SLERP clamp variant as `N0` anchor; pilot LR selection using `val_chunks[:16]` symmetrically across arms; `"EOS scored"` docstring prose (`chunk_stream` inserts `BOS` only); `H7c` `val(64)` vs `R_test(16)` subset note; system `python3` lacks `torch`/`aletheia` (`--scripts` requires venv).

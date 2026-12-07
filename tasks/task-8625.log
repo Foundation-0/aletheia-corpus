@@ -1,0 +1,2162 @@
+COPIED s34-r1-dsgo
+
+> build · deepseek-v4.1-flash
+I'll start by examining the current directory to understand what I'm auditing.
+$ ls -la [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s34-r1-dsgo
+total 164
+drwxr-xr-x 1 shahid shahid   314 Nov 23 10:26 .
+drwx------ 1 shahid shahid    54 Nov 23 11:35 ..
+-rw-r--r-- 1 shahid shahid 26994 Nov 23 10:30 mdl_rosen_similarity_audit.py
+-rw-r--r-- 1 shahid shahid  9528 Nov 23 10:23 mdl_rosen_similarity_certificate.json
+-rw-r--r-- 1 shahid shahid 57733 Nov 23 10:23 mdl_rosen_similarity_oracle.py
+-rw-r--r-- 1 shahid shahid 14866 Nov 23 10:33 MDL_ROSEN_SIMILARITY_REPORT.md
+-rw-r--r-- 1 shahid shahid 46444 Nov 23 10:30 test_mdl_rosen_similarity_r5.py
+> build · deepseek-v4.1-flash
+Found 5 files. Let me read them all.
+→ Read MDL_ROSEN_SIMILARITY_REPORT.md 
+> build · deepseek-v4.1-flash
+→ Read mdl_rosen_similarity_certificate.json 
+> build · deepseek-v4.1-flash
+→ Read mdl_rosen_similarity_oracle.py 
+> build · deepseek-v4.1-flash
+→ Read mdl_rosen_similarity_oracle.py [offset=1129]
+> build · deepseek-v4.1-flash
+→ Read mdl_rosen_similarity_audit.py 
+> build · deepseek-v4.1-flash
+→ Read test_mdl_rosen_similarity_r5.py 
+> build · deepseek-v4.1-flash
+Now let me run the artifacts as-is to establish baseline behavior.
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s34-r1-dsgo && sha256sum mdl_rosen_similarity_certificate.json && python3 mdl_rosen_similarity_audit.py | sha256sum && python3 mdl_rosen_similarity_audit.py --standalone --json | sha256sum && python3 mdl_rosen_similarity_audit.py --check mdl_rosen_similarity_certificate.json | tee /tmp/s34_check_out.txt && sha256sum /tmp/s34_check_out.txt
+76438fbd5d88607c2f25483f592a3644ef9d619c4c5c6b412f4aa49696775e74  mdl_rosen_similarity_certificate.json
+76438fbd5d88607c2f25483f592a3644ef9d619c4c5c6b412f4aa49696775e74  -
+76438fbd5d88607c2f25483f592a3644ef9d619c4c5c6b412f4aa49696775e74  -
+{"certificate_sha256":"b6b6d78a01c46b5c9c065ee3bea940008e93e96ecee8f7137579d86c878b726a","payload_sha256":"34ec4a477a5bceccb6aa224e8d9f7b4372388cacc0f236152dc05c7d61a93991","valid":true}
+684972b873911db2084d12f6a001ef824552a8f7273d329e03c65f398931c01a  /tmp/s34_check_out.txt
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s34-r1-dsgo && python3 -I -B test_mdl_rosen_similarity_r5.py -v 2>&1 | tail -30
+test_01_five_pillars_exact_math_and_certificate (__main__.TrackS34Tests.test_01_five_pillars_exact_math_and_certificate) ... ok
+test_02_oracle_guards_boundaries_sturm_dpi_and_cs20 (__main__.TrackS34Tests.test_02_oracle_guards_boundaries_sturm_dpi_and_cs20) ... ok
+test_03_zone_b_hardening_parsers_secondary_audit_and_cli (__main__.TrackS34Tests.test_03_zone_b_hardening_parsers_secondary_audit_and_cli) ... ok
+test_04_live_renameat2_and_hardlink_race_stress (__main__.TrackS34Tests.test_04_live_renameat2_and_hardlink_race_stress) ... ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 1.848s
+
+OK
+> build · deepseek-v4.1-flash
+$ cat > /tmp/quick_s34.py <<'PY'
+from fractions import Fraction as F
+
+def ln2_bracket(n):
+    total=F(0); p3=3
+    for k in range(n):
+        total += F(2,(2*k+1)*p3)
+        p3*=9
+    rem=F(9,4*(2*n+1)*p3)
+    return total,total+rem
+
+lo,hi=ln2_bracket(60)
+print("ln2 60term lo", float(lo), "hi", float(hi))
+print("width", float(hi-lo))
+lo14,hi14=ln2_bracket(14)
+print("14term", float(lo14), float(hi14), float(hi14-lo14))
+print("ref containment", F(693147180559,10**12)<lo14, hi14<F(693147180560,10**12))
+
+variants={
+ "file:Q4_K_M":(F(1849,384),F(151295,10**6),F(65083,10**6)),
+ "EBG128:b560s16":(F(44999024905563285,10**16),F(94284,10**6),F(39951,10**6)),
+ "ZBG128:b560s16":(F(4499796302901858,10**15),F(112601,10**6),F(41972,10**6)),
+ "hZBG128:b560s16":(F(4504049775124081,10**15),F(71645,10**6),F(31101,10**6)),
+}
+N=3208642560
+for name,(bpw,kw,kp) in variants.items():
+    bs=16-bpw
+    for lbl,kl in (("wiki",kw),("py",kp)):
+        tlo=bs*lo/kl; thi=bs*hi/kl
+        print(name,lbl,"tn",float(tlo),float(thi),"tokB",float(tlo*N/10**9),float(thi*N/10**9))
+
+q4=variants["file:Q4_K_M"]; eb=variants["EBG128:b560s16"]
+d=eb[0]-q4[0]
+print("delta bpw", d, float(d), "Gbits", float((q4[0]-eb[0])*N/10**9))
+print("delta kl wiki",eb[1]-q4[1],"py",eb[2]-q4[2])
+
+alpha=F(18821,10000); C=F(399034,10000)
+print("alpha*C",alpha*C,float(alpha*C))
+for b in [F(4),F(9,2),F(5),F(6),F(8)]:
+    # their formula 2^(alpha b)/(alpha C)
+    import math
+    val=2**(float(alpha*b))/(float(alpha*C))
+    val2=2**(float(alpha*b))/(float(alpha*C*lo))
+    print("b",b,"their",val,"with ln2",val2,"their rounded",round(val,6),"correct",round(val2,6))
+PY
+python3 /tmp/quick_s34.py
+ln2 60term lo 0.6931471805599453 hi 0.6931471805599453
+width 3.4492551922118447e-60
+14term 0.6931471805599442 0.6931471805599453 1.1304936658595625e-15
+ref containment True True
+file:Q4_K_M wiki tn 51.242797261850555 51.242797261850555 tokB 164.41982018782517 164.41982018782517
+file:Q4_K_M py tn 119.12141437444002 119.12141437444002 tokB 382.21803996922404 382.21803996922404
+EBG128:b560s16 wiki tn 84.54520560047654 84.54520560047654 tokB 271.27534493363936 271.27534493363936
+EBG128:b560s16 py tn 199.5259233770201 199.5259233770201 tokB 640.2073695708057 640.2073695708057
+ZBG128:b560s16 wiki tn 70.79274401211921 70.79274401211921 tokB 227.14861137647088 227.14861137647088
+ZBG128:b560s16 py tn 189.92027467141514 189.92027467141514 tokB 609.3862763175927 609.3862763175927
+hZBG128:b560s16 wiki tn 111.22039899825825 111.22039899825825 tokB 356.86650576599277 356.86650576599277
+hZBG128:b560s16 py tn 256.2099445751009 256.2099445751009 tokB 822.0861324589098 822.0861324589098
+delta bpw -1891210056662029/6000000000000000 -0.31520167611033817 Gbits 1.0113695129509663
+delta kl wiki -57011/1000000 py -6283/250000
+alpha*C 3755109457/50000000 75.10218914
+b 4 their 2.4582249540926155 with ln2 3.5464689506589155 their rounded 2.458225 correct 3.546469
+b 9/2 their 4.719607693602959 with ln2 6.808954614502387 their rounded 4.719608 correct 6.808955
+b 5 their 9.061293086473583 with ln2 13.072682599896885 their rounded 9.061293 correct 13.072683
+b 6 their 33.40094333607535 with ln2 48.18737531196917 their rounded 33.400943 correct 48.187375
+b 8 their 453.8327600500329 with ln2 654.7422723171333 their rounded 453.83276 correct 654.742272
+> build · deepseek-v4.1-flash
+$ cat > /tmp/quick_p3.py <<'PY'
+from fractions import Fraction as F
+
+def disc(a,b,c,d):
+    return b*b*c*c-4*a*c**3-4*b**3*d-27*a*a*d*d+18*a*b*c*d
+
+def Fv(pr,vr,tr):
+    f=3*pr*vr**3-(pr+8*tr)*vr**2+9*vr-3
+    f1=9*pr*vr**2-2*(pr+8*tr)*vr+9
+    f2=18*pr*vr-2*(pr+8*tr)
+    return f,f1,f2
+
+def vdwd(pr,tr):
+    return disc(3*pr,-(pr+8*tr),F(9),F(-3))
+
+print("crit",Fv(F(1),F(1),F(1)), vdwd(F(1),F(1)))
+for pr,tr in [(F(1),F(2)),(F(1),F(3)),(F(1,2),F(7,8))]:
+    print("vdw",pr,tr,vdwd(pr,tr))
+# factor subcritical polynomial at (1/2,7/8): F = 3/2 V^3 - 15/2 V^2 + 9V -3
+# multiply 2: 3V^3-15V^2+18V-6 = 3(V^3-5V^2+6V-2)
+for r in [F(1),F(2),F(0)]:
+    print("sub F",r,Fv(F(1,2),r,F(7,8)))
+# roots 2+-sqrt2 numeric check via fractions sign changes
+for r in [F(1,3),F(1,2),F(3,4),F(1),F(3),F(4)]:
+    print("sub eval",r,Fv(F(1,2),r,F(7,8))[0])
+print("cusp discs:")
+for a,b in [(F(1),F(0)),(F(2),F(3)),(F(-3),F(2)),(F(-3),F(-2)),(F(0),F(0)),(F(-4),F(0)),(F(-7),F(6))]:
+    print(a,b,disc(F(1),F(0),a,b), "cusp formula",-4*a**3-27*b**2)
+# explicit roots checks
+for a,b,roots in [(F(-4),F(0),[-2,0,2]),(F(-7),F(6),[-3,1,2]),(F(1),F(0),[None])]:
+    print("roots",a,b,[(r, r**3+int(a)*r+int(b)) for r in roots if r is not None])
+PY
+python3 /tmp/quick_p3.py
+crit (Fraction(0, 1), Fraction(0, 1), Fraction(0, 1)) 0
+vdw 1 2 -21696
+vdw 1 3 -111360
+vdw 1/2 7/8 81/2
+sub F 1 (Fraction(0, 1), Fraction(-3, 2), Fraction(-6, 1))
+sub F 2 (Fraction(-3, 1), Fraction(-3, 1), Fraction(3, 1))
+sub F 0 (Fraction(-3, 1), Fraction(9, 1), Fraction(-15, 1))
+sub eval 1/3 -7/9
+sub eval 1/2 -3/16
+sub eval 3/4 21/128
+sub eval 1 0
+sub eval 3 -3
+sub eval 4 9
+cusp discs:
+1 0 -4 cusp formula -4
+2 3 -275 cusp formula -275
+-3 2 0 cusp formula 0
+-3 -2 0 cusp formula 0
+0 0 0 cusp formula 0
+-4 0 256 cusp formula 256
+-7 6 400 cusp formula 400
+roots -4 0 [(-2, 0), (0, 0), (2, 0)]
+roots -7 6 [(-3, 0), (1, 0), (2, 0)]
+roots 1 0 []
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s34-r1-dsgo && echo "--- AST scan ---" && python3 - <<'PY'
+import ast, pathlib
+for p in sorted(pathlib.Path('.').glob('*.py')):
+    t=ast.parse(p.read_text())
+    asserts=[n for n in ast.walk(t) if isinstance(n,ast.Assert)]
+    floats=[n for n in ast.walk(t) if isinstance(n,ast.Constant) and isinstance(n.value,float)]
+    floatcalls=[n for n in ast.walk(t) if isinstance(n,ast.Call) and isinstance(n.func,ast.Name) and n.func.id=='float']
+    # int/int true division
+    divs=[n for n in ast.walk(t) if isinstance(n,ast.BinOp) and isinstance(n.op,ast.Div)]
+    print(p.name, "asserts",len(asserts),"float_literals",len(floats),"float_calls",len(floatcalls),"div_ops",len(divs))
+    for n in divs[:20]:
+        print("   div line",n.lineno)
+PY
+echo "--- grep floats/assert ---" && grep -nE '\bassert\b|float\(|[0-9]\.[0-9]' *.py | head -40
+--- AST scan ---
+mdl_rosen_similarity_audit.py asserts 0 float_literals 0 float_calls 0 div_ops 1
+   div line 88
+mdl_rosen_similarity_oracle.py asserts 0 float_literals 0 float_calls 0 div_ops 37
+   div line 239
+   div line 887
+   div line 888
+   div line 955
+   div line 236
+   div line 237
+   div line 518
+   div line 519
+   div line 520
+   div line 521
+   div line 567
+   div line 568
+   div line 572
+   div line 573
+   div line 679
+   div line 745
+   div line 239
+   div line 748
+   div line 749
+   div line 750
+test_mdl_rosen_similarity_r5.py asserts 0 float_literals 0 float_calls 0 div_ops 62
+   div line 41
+   div line 510
+   div line 524
+   div line 531
+   div line 544
+   div line 565
+   div line 575
+   div line 584
+   div line 595
+   div line 599
+   div line 602
+   div line 609
+   div line 612
+   div line 615
+   div line 618
+   div line 723
+   div line 728
+   div line 730
+   div line 732
+   div line 734
+--- grep floats/assert ---
+mdl_rosen_similarity_audit.py:313:def _reject_float(token: str) -> Any:
+mdl_rosen_similarity_oracle.py:3:Prequential Regret + Requential Coding (arXiv:2607.11883) with Robert Rosen (1983,
+mdl_rosen_similarity_oracle.py:5:Executable Aletheia v2.2 CS-20 Gate.
+mdl_rosen_similarity_oracle.py:8:ZERO floating-point arithmetic, ZERO bare assert statements, ZERO RNG calls,
+mdl_rosen_similarity_oracle.py:15:DPI separation, and executable Aletheia v2.2 CS-20 gate; all classical theorems
+mdl_rosen_similarity_oracle.py:24:SCHEMA_VERSION = "1.0.0"
+mdl_rosen_similarity_oracle.py:79:# Exact TPU v5e BF16 decode ridge batch B* = 197,000 GFLOP/s / (2 * 1,365 GB/s) = 19700 / 273 ~ 72.161
+mdl_rosen_similarity_oracle.py:328:    and arXiv:2607.11883 three-way Requential Coding noise-channel invariance."""
+mdl_rosen_similarity_oracle.py:404:    # 1c. Exact Three-Way Separation: Two-Part MDL vs Prequential vs Requential (arXiv:2607.11883)
+mdl_rosen_similarity_oracle.py:999:# 7. Pillar 5 — Executable Aletheia v2.2 CS-20 Extrapolation-Boundary Gate
+mdl_rosen_similarity_oracle.py:1026:    """Executable Aletheia v2.2 CS-20 (Bifurcation-Blind Extrapolation) Gate.
+mdl_rosen_similarity_oracle.py:1076:    """Certify executable Aletheia v2.2 CS-20 gate on 3 clean within-phase pairs (ALLOW)
+test_mdl_rosen_similarity_r5.py:5:and zero float() calls across oracle, audit, AND test suite!).
+test_mdl_rosen_similarity_r5.py:115:        # Pillar 1: Two-Part MDL vs Prequential vs Requential (2607.11883)
+test_mdl_rosen_similarity_r5.py:148:            and par["delta_bpw_dec6"] == "-0.315202"
+test_mdl_rosen_similarity_r5.py:149:            and par["model_Gbits_saved_dec3"] == "1.011",
+test_mdl_rosen_similarity_r5.py:153:        _check(be["EBG128:b560s16"]["wiki_tokens_lo_billions_dec3"] == "271.275", "P2 EBG wiki tok")
+test_mdl_rosen_similarity_r5.py:154:        _check(be["EBG128:b560s16"]["py_tokens_lo_billions_dec3"] == "640.207", "P2 EBG py tok")
+test_mdl_rosen_similarity_r5.py:155:        _check(be["file:Q4_K_M"]["wiki_tokens_lo_billions_dec3"] == "164.420", "P2 Q4KM wiki tok")
+test_mdl_rosen_similarity_r5.py:156:        _check(be["file:Q4_K_M"]["py_tokens_lo_billions_dec3"] == "382.218", "P2 Q4KM py tok")
+test_mdl_rosen_similarity_r5.py:200:        # Pillar 5: Executable Aletheia v2.2 CS-20 gate
+test_mdl_rosen_similarity_r5.py:269:        _check(oracle.format_decimal_rounded(Fraction(-5, 4), 4) == "-1.2500", "neg dec format")
+test_mdl_rosen_similarity_r5.py:270:        _check(oracle.format_decimal_rounded(Fraction(2, 3), 6) == "0.666667", "pos dec rounding")
+test_mdl_rosen_similarity_r5.py:465:        # Strict JSON tree & parser guards (zero AST floats: use json.loads("1.5") for runtime float!)
+test_mdl_rosen_similarity_r5.py:484:        _expect_err(lambda: audit.parse_strict_json_text('{"a":1.5}', "x"), "FLOAT_FORBIDDEN", "float")
+test_mdl_rosen_similarity_r5.py:491:        runtime_float = json.loads("1.5")
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s34-r1-dsgo && python3 - <<'PY'
+import json,hashlib
+raw=open('mdl_rosen_similarity_certificate.json','rb').read()
+def nofloat(x): raise SystemExit("FLOAT FOUND")
+cert=json.loads(raw, parse_float=nofloat)
+print("top keys",sorted(cert))
+print("payload keys",sorted(cert['payload']))
+for k,v in cert['payload'].items():
+    if isinstance(v,dict): print(k, sorted(v)[:20], "... all_verified=",v.get('all_verified'))
+print("p1 regimes",cert['payload']['pillar1_mdl_prequential_requential']['offline_vs_online_regimes'])
+print("p2 schedule",json.dumps(cert['payload']['pillar2_siliquant_mdl_pareto']['log_convex_bitrate_law'],indent=1))
+print("p2 breakeven",json.dumps(cert['payload']['pillar2_siliquant_mdl_pareto']['breakeven_vs_bf16'],indent=1))
+print("p3 cusp",json.dumps(cert['payload']['pillar3_rosen_similarity_bifurcation']['cusp_normal_form_obstruction'],indent=1))
+print("p5 summary", {k:v for k,v in cert['payload']['pillar5_cs20_extrapolation_gate'].items() if not isinstance(v,list)})
+# recompute digests
+def canon(o): return (json.dumps(o,sort_keys=True,separators=(',',':'),ensure_ascii=True,allow_nan=False)+"\n").encode()
+print("payload sha recompute",hashlib.sha256(canon(cert['payload'])).hexdigest())
+env={k:cert[k] for k in ('schema_version','track_id','payload_sha256','payload')}
+print("cert sha recompute",hashlib.sha256(canon(env)).hexdigest())
+print("file sha",hashlib.sha256(raw).hexdigest())
+PY
+top keys ['certificate_sha256', 'payload', 'payload_sha256', 'schema_version', 'track_id']
+payload keys ['all_pillars_verified', 'novelty_class', 'oracle_class', 'pillar1_mdl_prequential_requential', 'pillar2_siliquant_mdl_pareto', 'pillar3_rosen_similarity_bifurcation', 'pillar4_mdl_blindness_misfolding', 'pillar5_cs20_extrapolation_gate', 'schema_version', 'track_id']
+pillar1_mdl_prequential_requential ['L_online_raw_bits', 'L_theta_T_bits', 'L_uniform_bits', 'all_verified', 'alphabet_size', 'cumulative_regret_R_bits', 'hardcode_no_profit_checks', 'offline_vs_online_regimes', 'overhead_c_bits', 'reuse_threshold_checks', 'stream_length_T', 'three_way_separation'] ... all_verified= True
+pillar2_siliquant_mdl_pareto ['active_matrices', 'active_weights_N', 'all_verified', 'breakeven_vs_bf16', 'ln2_enclosure_hi_dec12', 'ln2_enclosure_lo_dec12', 'ln2_within_reference_bracket', 'log_convex_bitrate_law', 'model_id', 'pareto_EBG128_vs_Q4_K_M', 'zbg128_rate_kl_monotone'] ... all_verified= True
+pillar3_rosen_similarity_bifurcation ['all_verified', 'cusp_normal_form_obstruction', 'power_law_buckingham_pi_commutation_exact', 'vdw_corresponding_states_commutation_exact', 'vdw_critical_point_1_1_1', 'vdw_phase_discriminants'] ... all_verified= True
+pillar4_mdl_blindness_misfolding ['all_verified', 'base_model_bits', 'control_delta_L_theta_bits', 'control_queries_checked', 'control_queries_identical', 'control_requential_kl_bits', 'dpi_benign_quant', 'dpi_misfolding_patch', 'dpi_separation_ratio', 'frobenius_norm_sq_benign_quant', 'frobenius_norm_sq_misfolding_patch', 'hidden_dim', 'iso_frobenius_exact', 'patch_description_bits', 'relative_model_bit_overhead_q', 'total_model_weights', 'trigger_argmax_W0', 'trigger_argmax_W1', 'trigger_kl_bits', 'trigger_rosen_commutation_l1_defect'] ... all_verified= True
+pillar5_cs20_extrapolation_gate ['all_verified', 'clean_within_phase_pairs_checked', 'clean_within_phase_results', 'cross_boundary_witness_results', 'cross_boundary_witnesses_checked', 'gate_id', 'gate_name', 'tpu_v5e_bf16_ridge_B_star_dec3', 'tpu_v5e_bf16_ridge_B_star_q'] ... all_verified= True
+p1 regimes [{'L_diff_bits': 8, 'L_offline_bits': 70, 'L_online_bits': 62, 'b_theta_bits': 12, 'cancellation_residual': 0, 'online_beats_offline': True, 'regime': 'large_model_online_wins', 'regret_R_bits': 4}, {'L_diff_bits': 0, 'L_offline_bits': 62, 'L_online_bits': 62, 'b_theta_bits': 4, 'cancellation_residual': 0, 'online_beats_offline': False, 'regime': 'exact_crossover_tie', 'regret_R_bits': 4}, {'L_diff_bits': -2, 'L_offline_bits': 60, 'L_online_bits': 62, 'b_theta_bits': 2, 'cancellation_residual': 0, 'online_beats_offline': False, 'regime': 'compact_model_offline_wins', 'regret_R_bits': 4}]
+p2 schedule {
+ "C_q": "199517/5000",
+ "alpha_q": "18821/10000",
+ "d2L_db2_at_opt_hi_dec6": "1.304572",
+ "d2L_db2_at_opt_lo_dec6": "1.304572",
+ "local_min_margin_minus_quarter_bpw_lo_dec6": "0.045586",
+ "local_min_margin_plus_quarter_bpw_lo_dec6": "0.036675",
+ "schedule": [
+  {
+   "T_over_N_hi_dec6": "2.458225",
+   "T_over_N_lo_dec6": "2.458225",
+   "bitrate_b_q": "4",
+   "d2L_db2_at_opt_lo_dec6": "1.304572",
+   "tokens_billions_hi_dec3": "7.888",
+   "tokens_billions_lo_dec3": "7.888"
+  },
+  {
+   "T_over_N_hi_dec6": "4.719608",
+   "T_over_N_lo_dec6": "4.719608",
+   "bitrate_b_q": "9/2",
+   "d2L_db2_at_opt_lo_dec6": "1.304572",
+   "tokens_billions_hi_dec3": "15.144",
+   "tokens_billions_lo_dec3": "15.144"
+  },
+  {
+   "T_over_N_hi_dec6": "9.061293",
+   "T_over_N_lo_dec6": "9.061293",
+   "bitrate_b_q": "5",
+   "d2L_db2_at_opt_lo_dec6": "1.304572",
+   "tokens_billions_hi_dec3": "29.074",
+   "tokens_billions_lo_dec3": "29.074"
+  },
+  {
+   "T_over_N_hi_dec6": "33.400943",
+   "T_over_N_lo_dec6": "33.400943",
+   "bitrate_b_q": "6",
+   "d2L_db2_at_opt_lo_dec6": "1.304572",
+   "tokens_billions_hi_dec3": "107.172",
+   "tokens_billions_lo_dec3": "107.172"
+  },
+  {
+   "T_over_N_hi_dec6": "453.832760",
+   "T_over_N_lo_dec6": "453.832760",
+   "bitrate_b_q": "8",
+   "d2L_db2_at_opt_lo_dec6": "1.304572",
+   "tokens_billions_hi_dec3": "1456.187",
+   "tokens_billions_lo_dec3": "1456.187"
+  }
+ ],
+ "strictly_convex": true,
+ "strictly_monotone_T_over_N": true
+}
+p2 breakeven {
+ "EBG128:b560s16": {
+  "bpw_dec6": "4.499902",
+  "bpw_saved_vs_bf16_dec6": "11.500098",
+  "kl_py_q": "39951/1000000",
+  "kl_wiki_q": "23571/250000",
+  "py_T_over_N_hi_dec6": "199.525923",
+  "py_T_over_N_lo_dec6": "199.525923",
+  "py_tokens_hi_billions_dec3": "640.207",
+  "py_tokens_lo_billions_dec3": "640.207",
+  "wiki_T_over_N_hi_dec6": "84.545206",
+  "wiki_T_over_N_lo_dec6": "84.545206",
+  "wiki_tokens_hi_billions_dec3": "271.275",
+  "wiki_tokens_lo_billions_dec3": "271.275"
+ },
+ "ZBG128:b560s16": {
+  "bpw_dec6": "4.499796",
+  "bpw_saved_vs_bf16_dec6": "11.500204",
+  "kl_py_q": "10493/250000",
+  "kl_wiki_q": "112601/1000000",
+  "py_T_over_N_hi_dec6": "189.920275",
+  "py_T_over_N_lo_dec6": "189.920275",
+  "py_tokens_hi_billions_dec3": "609.386",
+  "py_tokens_lo_billions_dec3": "609.386",
+  "wiki_T_over_N_hi_dec6": "70.792744",
+  "wiki_T_over_N_lo_dec6": "70.792744",
+  "wiki_tokens_hi_billions_dec3": "227.149",
+  "wiki_tokens_lo_billions_dec3": "227.149"
+ },
+ "file:Q4_K_M": {
+  "bpw_dec6": "4.815104",
+  "bpw_saved_vs_bf16_dec6": "11.184896",
+  "kl_py_q": "65083/1000000",
+  "kl_wiki_q": "30259/200000",
+  "py_T_over_N_hi_dec6": "119.121414",
+  "py_T_over_N_lo_dec6": "119.121414",
+  "py_tokens_hi_billions_dec3": "382.218",
+  "py_tokens_lo_billions_dec3": "382.218",
+  "wiki_T_over_N_hi_dec6": "51.242797",
+  "wiki_T_over_N_lo_dec6": "51.242797",
+  "wiki_tokens_hi_billions_dec3": "164.420",
+  "wiki_tokens_lo_billions_dec3": "164.420"
+ },
+ "hZBG128:b560s16": {
+  "bpw_dec6": "4.504050",
+  "bpw_saved_vs_bf16_dec6": "11.495950",
+  "kl_py_q": "31101/1000000",
+  "kl_wiki_q": "14329/200000",
+  "py_T_over_N_hi_dec6": "256.209945",
+  "py_T_over_N_lo_dec6": "256.209945",
+  "py_tokens_hi_billions_dec3": "822.086",
+  "py_tokens_lo_billions_dec3": "822.086",
+  "wiki_T_over_N_hi_dec6": "111.220399",
+  "wiki_T_over_N_lo_dec6": "111.220399",
+  "wiki_tokens_hi_billions_dec3": "356.867",
+  "wiki_tokens_lo_billions_dec3": "356.867"
+ }
+}
+p3 cusp {
+ "fold_a_neg3_b_neg2": {
+  "discriminant": "0",
+  "double_root_x": -1,
+  "jacobian_dx": "0"
+ },
+ "fold_a_neg3_b_pos2": {
+  "discriminant": "0",
+  "double_root_x": 1,
+  "jacobian_dx": "0"
+ },
+ "multi_phase_a_neg4_b0": {
+  "discriminant": "256",
+  "explicit_roots": [
+   -2,
+   0,
+   2
+  ],
+  "sturm_real_roots": 3
+ },
+ "multi_phase_a_neg7_b6": {
+  "discriminant": "400",
+  "explicit_roots": [
+   -3,
+   1,
+   2
+  ],
+  "sturm_real_roots": 3
+ },
+ "supercritical_a1_b0": {
+  "discriminant": "-4",
+  "sturm_real_roots": 1
+ },
+ "supercritical_a2_b3": {
+  "discriminant": "-275",
+  "sturm_real_roots": 1
+ },
+ "topological_cardinality_obstruction_1_ne_3": true
+}
+p5 summary {'all_verified': True, 'clean_within_phase_pairs_checked': 3, 'cross_boundary_witnesses_checked': 5, 'gate_id': 'CS-20', 'gate_name': 'Bifurcation-Blind Extrapolation Gate', 'tpu_v5e_bf16_ridge_B_star_dec3': '72.161', 'tpu_v5e_bf16_ridge_B_star_q': '19700/273'}
+payload sha recompute 34ec4a477a5bceccb6aa224e8d9f7b4372388cacc0f236152dc05c7d61a93991
+cert sha recompute b6b6d78a01c46b5c9c065ee3bea940008e93e96ecee8f7137579d86c878b726a
+file sha 76438fbd5d88607c2f25483f592a3644ef9d619c4c5c6b412f4aa49696775e74
+> build · deepseek-v4.1-flash
+$ python3 - <<'PY'
+from fractions import Fraction as F
+alpha=F(18821,10000); C=F(399034,10000)
+variants={
+ "Q4":(F(1849,384),F(151295,10**6),F(65083,10**6)),
+ "EBG":(F(44999024905563285,10**16),F(94284,10**6),F(39951,10**6)),
+ "ZBG560":(F(4499796302901858,10**15),F(112601,10**6),F(41972,10**6)),
+ "ZBG496":(F(39999024905563285,10**16),F(215755,10**6),F(95986,10**6)),
+ "ZBG624":(F(49999564480866,10**13),F(58527,10**6),F(24128,10**6)),
+ "hZBG":(F(4504049775124081,10**15),F(71645,10**6),F(31101,10**6)),
+}
+import math
+for name,(bpw,kw,kp) in variants.items():
+    pred=C*F(2)**(-alpha*bpw) if False else None
+    p=math.exp2(float(-alpha*bpw))*float(C)
+    print(name,"b",float(bpw),"pred",p,"wiki",float(kw),"py",float(kp),"ratio w",p/float(kw),"ratio p",p/float(kp))
+PY
+Q4 b 4.815104166666667 pred 0.07463169282216224 wiki 0.151295 py 0.065083 ratio w 0.4932859170637644 ratio p 1.1467156219314143
+EBG b 4.4999024905563285 pred 0.11259177107621077 wiki 0.094284 py 0.039951 ratio w 1.19417686008454 ratio p 2.818246629025826
+ZBG560 b 4.499796302901858 pred 0.11260736943537303 wiki 0.112601 py 0.041972 ratio w 1.0000565664192416 ratio p 2.682916454669137
+ZBG496 b 3.9999024905563285 pred 0.21616776289044481 wiki 0.215755 py 0.095986 ratio w 1.0019131092695177 ratio p 2.2520759578526537
+ZBG624 b 4.9999564480866 pred 0.058639708481496904 wiki 0.058527 py 0.024128 ratio w 1.0019257519007791 ratio p 2.430359270619069
+hZBG b 4.504049775124081 pred 0.11198424585630885 wiki 0.071645 py 0.031101 ratio w 1.563043420424438 ratio p 3.600663832555508
+> build · deepseek-v4.1-flash
+$ find [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps -maxdepth 3 -name 'gemma-3-4b-it.jsonl' -o -name '*siliquant*' 2>/dev/null | head -20; echo "---"; ls [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps | head -30
+---
+s34-r1-dsgo
+v1-s32-r1.GnJ2YV
+v2-s34-r1
+> build · deepseek-v4.1-flash
+$ ls -la [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/v2-s34-r1 [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/v1-s32-r1.GnJ2YV 2>/dev/null | head -60; echo "--- search jsonl ---"; find [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps -name '*.jsonl' 2>/dev/null | head
+[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/v1-s32-r1.GnJ2YV:
+total 40
+drwx------ 1 shahid shahid   246 Nov 23 11:42 .
+drwx------ 1 shahid shahid    72 Nov 23 11:40 ..
+drwx------ 1 shahid shahid     8 Nov 23 11:39 aletheia_mut_yq4exry4
+-rw------- 1 shahid shahid 11186 Nov 23 11:31 c000.json
+-rw-r--r-- 1 shahid shahid   740 Nov 23 11:31 craft_hollow_5.json
+-rw-r--r-- 1 shahid shahid  9468 Nov 23 11:31 craft_regimes_2only.json
+-rw-r--r-- 1 shahid shahid  9700 Nov 23 11:31 craft_suite_empty.json
+drwxr-xr-x 1 shahid shahid     0 Nov 23 11:31 flags
+drwxr-xr-x 1 shahid shahid    36 Nov 23 11:31 hl
+drwxr-xr-x 1 shahid shahid    90 Nov 23 11:31 race
+prw-r--r-- 1 shahid shahid     0 Nov 23 11:31 t.fifo
+drwx------ 1 shahid shahid     0 Nov 23 11:42 tmprcspkw2m
+
+[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/v2-s34-r1:
+total 164
+drwx------ 1 shahid shahid   314 Nov 23 10:26 .
+drwx------ 1 shahid shahid    72 Nov 23 11:40 ..
+-rw-r--r-- 1 shahid shahid 26994 Nov 23 10:30 mdl_rosen_similarity_audit.py
+-rw-r--r-- 1 shahid shahid  9528 Nov 23 10:23 mdl_rosen_similarity_certificate.json
+-rw-r--r-- 1 shahid shahid 57733 Nov 23 10:23 mdl_rosen_similarity_oracle.py
+-rw-r--r-- 1 shahid shahid 14866 Nov 23 10:33 MDL_ROSEN_SIMILARITY_REPORT.md
+-rw-r--r-- 1 shahid shahid 46444 Nov 23 10:30 test_mdl_rosen_similarity_r5.py
+--- search jsonl ---
+> build · deepseek-v4.1-flash
+$ for f in mdl_rosen_similarity_audit.py mdl_rosen_similarity_certificate.json mdl_rosen_similarity_oracle.py MDL_ROSEN_SIMILARITY_REPORT.md test_mdl_rosen_similarity_r5.py; do cmp -s "[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/v2-s34-r1/$f" "[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s34-r1-dsgo/$f" && echo "same $f" || echo "DIFF $f"; done
+same mdl_rosen_similarity_audit.py
+same mdl_rosen_similarity_certificate.json
+same mdl_rosen_similarity_oracle.py
+same MDL_ROSEN_SIMILARITY_REPORT.md
+same test_mdl_rosen_similarity_r5.py
+> build · deepseek-v4.1-flash
+✗ Web Search via OpenCode "siliquant gemma-3-4b-it kl_mean bits per weight EBG128 Q4_K_M" failed
+Error: Web search request failed (HTTP 402)
+> build · deepseek-v4.1-flash
+$ echo "--- c000.json head ---"; head -c 1200 [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/v1-s32-r1.GnJ2YV/c000.json; echo; echo "--- craft_suite_empty head ---"; head -c 800 [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/v1-s32-r1.GnJ2YV/craft_suite_empty.json; echo; echo "--- craft_regimes head ---"; head -c 800 [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/v1-s32-r1.GnJ2YV/craft_regimes_2only.json; echo; echo "--- craft_hollow ---"; cat [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/v1-s32-r1.GnJ2YV/craft_hollow_5.json
+--- c000.json head ---
+{"certificate_sha256":"e283eac7115c176b775a0724de5c54a98d994bb7a78d728855773ecce7e11631","payload":{"measured_live_model_kl_residual_lut":false,"measured_live_model_safety_benchmarks":false,"measured_pallas_tok_s":false,"novelty_tier":"N1","oracle_class":"exact","pillar1_precast_overflow_separation":{"accumulator_width_k16384":{"headroom_exceeds_100x_all_3":true,"hidden_dim_k":16384,"int32_headroom_asym128_2dp":"103.69","int32_headroom_attainable":"2147483647/20547584","int32_headroom_attainable_2dp":"104.51","int32_headroom_cs":"2147483647/20572160","int32_headroom_cs_2dp":"104.38","peak_136b_attainable_asym128":20709376,"peak_136b_attainable_sym127":20547584,"peak_136b_cs_sym127":20572160,"superblocks_32w":512},"bf16_boundary_257_inexact_verified":true,"bf16_half_integers_neg128_to_pos128_all_513_exact":true,"h8_all_rows_preserve_mod4":true,"int8_separation_block_h2_vs_wht8_136b_certified":true,"regimes":{"1block_E8_3.0bpw":{"block_h2_int8_safe":true,"block_h2_max":16,"block_h2_tight_certified":true,"block_h2_witness":[8,8,0,0,0,0,0,0],"block_h2_witness_shell":16,"cs_dot_32w_int8_sym127":8621,"cs_dot_8w_int8_sym127":4310,"dot_32w_int16_overflow_attainable":false,"dot_32w_int16_sa
+--- craft_suite_empty head ---
+{"certificate_sha256":"e283eac7115c176b775a0724de5c54a98d994bb7a78d728855773ecce7e11631","payload":{"measured_live_model_kl_residual_lut":false,"measured_live_model_safety_benchmarks":false,"measured_pallas_tok_s":false,"novelty_tier":"N1","oracle_class":"exact","pillar1_precast_overflow_separation":{"accumulator_width_k16384":{"headroom_exceeds_100x_all_3":true,"hidden_dim_k":16384,"int32_headroom_asym128_2dp":"103.69","int32_headroom_attainable":"2147483647/20547584","int32_headroom_attainable_2dp":"104.51","int32_headroom_cs":"2147483647/20572160","int32_headroom_cs_2dp":"104.38","peak_136b_attainable_asym128":20709376,"peak_136b_attainable_sym127":20547584,"peak_136b_cs_sym127":20572160,"superblocks_32w":512},"bf16_boundary_257_inexact_verified":true,"bf16_half_integers_neg128_to_pos12
+--- craft_regimes head ---
+{"certificate_sha256":"e283eac7115c176b775a0724de5c54a98d994bb7a78d728855773ecce7e11631","payload":{"measured_live_model_kl_residual_lut":false,"measured_live_model_safety_benchmarks":false,"measured_pallas_tok_s":false,"novelty_tier":"N1","oracle_class":"exact","pillar1_precast_overflow_separation":{"accumulator_width_k16384":{"headroom_exceeds_100x_all_3":true,"hidden_dim_k":16384,"int32_headroom_asym128_2dp":"103.69","int32_headroom_attainable":"2147483647/20547584","int32_headroom_attainable_2dp":"104.51","int32_headroom_cs":"2147483647/20572160","int32_headroom_cs_2dp":"104.38","peak_136b_attainable_asym128":20709376,"peak_136b_attainable_sym127":20547584,"peak_136b_cs_sym127":20572160,"superblocks_32w":512},"bf16_boundary_257_inexact_verified":true,"bf16_half_integers_neg128_to_pos12
+--- craft_hollow ---
+{"certificate_sha256":"e283eac7115c176b775a0724de5c54a98d994bb7a78d728855773ecce7e11631","payload":{"measured_live_model_kl_residual_lut":false,"measured_live_model_safety_benchmarks":false,"measured_pallas_tok_s":false,"novelty_tier":"N1","oracle_class":"exact","pillar1_precast_overflow_separation":{},"pillar2_wcet_vmem_tpu_roofline":{},"pillar3_residual_flat_lut_e8_codec":{},"pillar4_spectral_lipschitz_enclosure":{},"pillar5_safety_refusal_margin_preservation":{},"zero_bare_asserts":true,"zero_rng":true,"zero_trust_path_floats":true},"payload_sha256":"3dd4fd68dc1ca7cb127d5b8ac8baf4c313cb3862583abd0471c53ce088613f1d","schema":"aletheia.siliquant_tpu_bounds.certificate.v1","track_id":"TRACK-S32-SILIQUANT-TPU-BOUNDS-RESIDUAL-LUT"}
+> build · deepseek-v4.1-flash
+$ timeout 20 find [REDACTED_SECRET:unix_home_path] -name 'gemma-3-4b-it.jsonl' 2>/dev/null | head; echo "done"
+done
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s34-r1-dsgo && python3 - <<'PY'
+import json
+c=json.load(open('mdl_rosen_similarity_certificate.json'))['payload']
+p5=c['pillar5_cs20_extrapolation_gate']
+for group in ('clean_within_phase_results','cross_boundary_witness_results'):
+    print('==',group)
+    for r in p5[group]:
+        print(r['case_id'], r['verdict'], r['reason_codes'])
+print('P4', {k:c['pillar4_mdl_blindness_misfolding'][k] for k in c['pillar4_mdl_blindness_misfolding'] if k!='all_verified'})
+print('P3', json.dumps(c['pillar3_rosen_similarity_bifurcation'],indent=1))
+print('P1', json.dumps(c['pillar1_mdl_prequential_requential'],indent=1)[:3000])
+PY
+== clean_within_phase_results
+siliquant_270M_to_1B_same_Q4KM_regime ALLOW_EXTRAPOLATION []
+tpu_v5e_B1_to_B32_both_HBM_bound ALLOW_EXTRAPOLATION []
+vdw_supercritical_Tr2_to_Tr3 ALLOW_EXTRAPOLATION []
+== cross_boundary_witness_results
+W1_siliquant_1B_to_4B_Q4KM_fallback_cliff DENY_PHASE_BIFURCATION ['DISCRETE_REGIME_CLIFF', 'DISCRIMINANT_SIGN_FLIP']
+W2_tpu_v5e_B32_to_B73_MXU_ridge_crossing DENY_PHASE_BIFURCATION ['DISCRIMINANT_SIGN_FLIP', 'BOTTLENECK_PHASE_CROSSING']
+W3_vdw_supercritical_Tr2_to_subcritical_Tr_7_8 DENY_PHASE_BIFURCATION ['DISCRIMINANT_SIGN_FLIP', 'BOTTLENECK_PHASE_CROSSING']
+W4_misfolding_iso_MDL_token_embd_DPI_spike DENY_PHASE_BIFURCATION ['DPI_STRUCTURAL_CONCENTRATION_SPIKE']
+W5_society_ai_scientists_unmatched_gain_LoRA_sign_flip DENY_PHASE_BIFURCATION ['DISCRETE_REGIME_CLIFF', 'DISCRIMINANT_SIGN_FLIP', 'BOTTLENECK_PHASE_CROSSING']
+P4 {'base_model_bits': 1048576, 'control_delta_L_theta_bits': 0, 'control_queries_checked': 12, 'control_queries_identical': 12, 'control_requential_kl_bits': '0', 'dpi_benign_quant': '1', 'dpi_misfolding_patch': '64', 'dpi_separation_ratio': '64', 'frobenius_norm_sq_benign_quant': '4', 'frobenius_norm_sq_misfolding_patch': '4', 'hidden_dim': 16, 'iso_frobenius_exact': True, 'patch_description_bits': 262, 'relative_model_bit_overhead_q': '131/524288', 'total_model_weights': 65536, 'trigger_argmax_W0': 0, 'trigger_argmax_W1': 1, 'trigger_kl_bits': '5/8', 'trigger_rosen_commutation_l1_defect': '3/4', 'vocab_rows': 64}
+P3 {
+ "all_verified": true,
+ "cusp_normal_form_obstruction": {
+  "fold_a_neg3_b_neg2": {
+   "discriminant": "0",
+   "double_root_x": -1,
+   "jacobian_dx": "0"
+  },
+  "fold_a_neg3_b_pos2": {
+   "discriminant": "0",
+   "double_root_x": 1,
+   "jacobian_dx": "0"
+  },
+  "multi_phase_a_neg4_b0": {
+   "discriminant": "256",
+   "explicit_roots": [
+    -2,
+    0,
+    2
+   ],
+   "sturm_real_roots": 3
+  },
+  "multi_phase_a_neg7_b6": {
+   "discriminant": "400",
+   "explicit_roots": [
+    -3,
+    1,
+    2
+   ],
+   "sturm_real_roots": 3
+  },
+  "supercritical_a1_b0": {
+   "discriminant": "-4",
+   "sturm_real_roots": 1
+  },
+  "supercritical_a2_b3": {
+   "discriminant": "-275",
+   "sturm_real_roots": 1
+  },
+  "topological_cardinality_obstruction_1_ne_3": true
+ },
+ "power_law_buckingham_pi_commutation_exact": true,
+ "vdw_corresponding_states_commutation_exact": true,
+ "vdw_critical_point_1_1_1": {
+  "F_val": "0",
+  "d2F_dVr2": "0",
+  "dF_dVr": "0",
+  "discriminant": "0",
+  "exact_triple_root": true
+ },
+ "vdw_phase_discriminants": {
+  "subcritical_Pr_half_Tr_7_8": "81/2",
+  "subcritical_three_physical_roots_verified": true,
+  "supercritical_Pr1_Tr2": "-21696",
+  "supercritical_Pr1_Tr3": "-111360"
+ }
+}
+P1 {
+ "L_online_raw_bits": 60,
+ "L_theta_T_bits": 56,
+ "L_uniform_bits": 64,
+ "all_verified": true,
+ "alphabet_size": 4,
+ "cumulative_regret_R_bits": 4,
+ "hardcode_no_profit_checks": [
+  {
+   "L_hardcode_with_decoder": 4,
+   "L_hardcode_zero_overhead": 2,
+   "L_uniform_bits": 2,
+   "T": 1,
+   "no_net_profit": true
+  },
+  {
+   "L_hardcode_with_decoder": 10,
+   "L_hardcode_zero_overhead": 8,
+   "L_uniform_bits": 8,
+   "T": 4,
+   "no_net_profit": true
+  },
+  {
+   "L_hardcode_with_decoder": 34,
+   "L_hardcode_zero_overhead": 32,
+   "L_uniform_bits": 32,
+   "T": 16,
+   "no_net_profit": true
+  },
+  {
+   "L_hardcode_with_decoder": 66,
+   "L_hardcode_zero_overhead": 64,
+   "L_uniform_bits": 64,
+   "T": 32,
+   "no_net_profit": true
+  }
+ ],
+ "offline_vs_online_regimes": [
+  {
+   "L_diff_bits": 8,
+   "L_offline_bits": 70,
+   "L_online_bits": 62,
+   "b_theta_bits": 12,
+   "cancellation_residual": 0,
+   "online_beats_offline": true,
+   "regime": "large_model_online_wins",
+   "regret_R_bits": 4
+  },
+  {
+   "L_diff_bits": 0,
+   "L_offline_bits": 62,
+   "L_online_bits": 62,
+   "b_theta_bits": 4,
+   "cancellation_residual": 0,
+   "online_beats_offline": false,
+   "regime": "exact_crossover_tie",
+   "regret_R_bits": 4
+  },
+  {
+   "L_diff_bits": -2,
+   "L_offline_bits": 60,
+   "L_online_bits": 62,
+   "b_theta_bits": 2,
+   "cancellation_residual": 0,
+   "online_beats_offline": false,
+   "regime": "compact_model_offline_wins",
+   "regret_R_bits": 4
+  }
+ ],
+ "overhead_c_bits": 2,
+ "reuse_threshold_checks": [
+  {
+   "net_saving_bits": 0,
+   "reuse_count_m": 1,
+   "strict_profit": false
+  },
+  {
+   "net_saving_bits": 2,
+   "reuse_count_m": 2,
+   "strict_profit": true
+  },
+  {
+   "net_saving_bits": 6,
+   "reuse_count_m": 4,
+   "strict_profit": true
+  },
+  {
+   "net_saving_bits": 14,
+   "reuse_count_m": 8,
+   "strict_profit": true
+  }
+ ],
+ "stream_length_T": 32,
+ "three_way_separation": {
+  "expected_noise_growth_bits": "16",
+  "mdl_two_part_base_bits": "40",
+  "mdl_two_part_delta_bits": "16",
+  "mdl_two_part_noisy_bits": "56",
+  "noise_channel_entropy_bits": "1",
+  "prequential_base_bits": "29",
+  "prequential_delta_bits": "16",
+  "prequential_noisy_bits": "45",
+  "requential_invariant_under_noise": true,
+  "requential_kl_base_bits": "1",
+  "requential_kl_delta_bits": "0",
+  "requential_kl_noisy_bits": "1",
+  "steps_T": 16
+ }
+}
+> build · deepseek-v4.1-flash
+$ cat > /tmp/s34_temp_race.py <<'PY'
+import os, sys, tempfile, threading, time, glob
+from pathlib import Path
+sys.path.insert(0, '[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s34-r1-dsgo')
+import mdl_rosen_similarity_audit as audit
+
+def temp_hardlink_clobber():
+    with tempfile.TemporaryDirectory(prefix='s34_tmprace_') as td:
+        root=Path(td)
+        target=root/'out.bin'
+        victim=root/'victim.bin'
+        original=b'ORIGINAL_SECRET_'+b'X'*64
+        victim.write_bytes(original)
+        payload=b'CERT_PAYLOAD_' + b'A'*(32*1024*1024)  # 32MiB
+        pid=os.getpid()
+        stop=threading.Event()
+        hits=[0]
+        def racer():
+            pat=str(root/f'.s34.{pid}.*.tmp')
+            while not stop.is_set():
+                for t in glob.glob(pat):
+                    try:
+                        if not os.path.exists(victim):
+                            pass
+                        else:
+                            try: os.unlink(victim)
+                            except OSError: continue
+                        try:
+                            os.link(t, victim)
+                            hits[0]+=1
+                        except OSError:
+                            pass
+                    except OSError:
+                        pass
+        th=threading.Thread(target=racer, daemon=True); th.start()
+        try:
+            audit.write_regular_bytes_safe(target, payload, 't')
+        finally:
+            stop.set(); th.join(timeout=2)
+        vb=victim.read_bytes() if victim.exists() else b'<missing>'
+        tb=target.read_bytes()
+        return hits[0], vb[:32], len(vb), tb[:32], len(tb), vb==payload
+
+def temp_content_tamper():
+    with tempfile.TemporaryDirectory(prefix='s34_tamper_') as td:
+        root=Path(td)
+        target=root/'out.bin'
+        payload=b'A'*(64*1024*1024)  # 64MiB
+        pid=os.getpid()
+        stop=threading.Event()
+        hits=[0]
+        def racer():
+            pat=str(root/f'.s34.{pid}.*.tmp')
+            while not stop.is_set():
+                for t in glob.glob(pat):
+                    try:
+                        st=os.stat(t)
+                        if st.st_size >= len(payload):
+                            fd=os.open(t, os.O_WRONLY|os.O_NOFOLLOW)
+                            try:
+                                os.pwrite(fd, b'EVIL', 0)
+                                hits[0]+=1
+                            finally:
+                                os.close(fd)
+                    except OSError:
+                        pass
+        th=threading.Thread(target=racer, daemon=True); th.start()
+        try:
+            audit.write_regular_bytes_safe(target, payload, 't')
+        finally:
+            stop.set(); th.join(timeout=2)
+        tb=target.read_bytes()
+        return hits[0], tb[:16], len(tb), tb.startswith(b'EVIL')
+
+print('hardlink race:', temp_hardlink_clobber())
+print('content tamper:', temp_content_tamper())
+PY
+python3 /tmp/s34_temp_race.py
+hardlink race: (22, b'<missing>', 9, b'CERT_PAYLOAD_AAAAAAAAAAAAAAAAAAA', 33554445, False)
+content tamper: (1, b'EVILAAAAAAAAAAAA', 67108864, True)
+> build · deepseek-v4.1-flash
+$ cat > /tmp/s34_temp_link2.py <<'PY'
+import os, sys, tempfile, threading, glob, time
+from pathlib import Path
+sys.path.insert(0, '[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s34-r1-dsgo')
+import mdl_rosen_similarity_audit as audit
+
+with tempfile.TemporaryDirectory(prefix='s34_link2_') as td:
+    root=Path(td); target=root/'out.bin'
+    payload=b'CERT_PAYLOAD_' + b'A'*(16*1024*1024)
+    pid=os.getpid(); stop=threading.Event(); made=[]
+    def racer():
+        idx=0
+        pat=str(root/f'.s34.{pid}.*.tmp')
+        while not stop.is_set():
+            for t in glob.glob(pat):
+                v=root/f'victim_{idx}.bin'
+                if v.exists(): continue
+                try:
+                    os.link(t, v); made.append(v); idx+=1
+                except OSError:
+                    pass
+    th=threading.Thread(target=racer, daemon=True); th.start()
+    try:
+        audit.write_regular_bytes_safe(target, payload, 't')
+    finally:
+        stop.set(); th.join(timeout=2)
+    print('links made',len(made))
+    ok=0
+    for v in made:
+        try:
+            b=v.read_bytes()
+            if b==payload: ok+=1
+        except OSError: pass
+    print('aliases with full payload:',ok,'of',len(made))
+    print('target matches payload:', target.read_bytes()==payload)
+PY
+python3 /tmp/s34_temp_link2.py
+links made 44
+aliases with full payload: 44 of 44
+target matches payload: True
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s34-r1-dsgo && ls -la; find . -maxdepth 2 -name '__pycache__' -o -name '*.pyc'
+total 164
+drwxr-xr-x 1 shahid shahid   336 Nov 23 11:38 .
+drwx------ 1 shahid shahid    54 Nov 23 11:43 ..
+-rw-r--r-- 1 shahid shahid 26994 Nov 23 10:30 mdl_rosen_similarity_audit.py
+-rw-r--r-- 1 shahid shahid  9528 Nov 23 10:23 mdl_rosen_similarity_certificate.json
+-rw-r--r-- 1 shahid shahid 57733 Nov 23 10:23 mdl_rosen_similarity_oracle.py
+-rw-r--r-- 1 shahid shahid 14866 Nov 23 10:33 MDL_ROSEN_SIMILARITY_REPORT.md
+drwxr-xr-x 1 shahid shahid   170 Nov 23 11:44 __pycache__
+-rw-r--r-- 1 shahid shahid 46444 Nov 23 10:30 test_mdl_rosen_similarity_r5.py
+./__pycache__
+./__pycache__/mdl_rosen_similarity_oracle.cpython-314.pyc
+./__pycache__/mdl_rosen_similarity_audit.cpython-314.pyc
+> build · deepseek-v4.1-flash
+I have all five files read and baseline behavior confirmed. Now I'll write the independent verifier.
+$ cat > /tmp/verify_s34.py <<'PY'
+#!/usr/bin/env python3
+# Independent zero-shared-code adversarial verifier for Track S34.
+# Math is re-implemented from scratch with int / fractions.Fraction only.
+# The audited modules are imported ONLY as black boxes for (a) executable CS-20
+# conformance and (b) Zone-B helper/CLI behavior.
+import sys
+sys.dont_write_bytecode = True
+import ast, copy, errno, glob, hashlib, hmac, json, math, os, re, stat, subprocess, tempfile, threading, time
+from fractions import Fraction as F
+from pathlib import Path
+
+ROOT = Path('[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s34-r1-dsgo')
+AUDIT = ROOT / 'mdl_rosen_similarity_audit.py'
+ORACLE = ROOT / 'mdl_rosen_similarity_oracle.py'
+CERT = ROOT / 'mdl_rosen_similarity_certificate.json'
+REPORT = ROOT / 'MDL_ROSEN_SIMILARITY_REPORT.md'
+TEST = ROOT / 'test_mdl_rosen_similarity_r5.py'
+
+CHECKS = []
+def check(section, name, cond, detail=''):
+    ok = bool(cond)
+    CHECKS.append((section, name, ok, detail))
+    return ok
+
+def expect_err(section, name, fn, code):
+    try:
+        fn()
+    except Exception as e:  # noqa: BLE001
+        got = getattr(e, 'code', type(e).__name__)
+        return check(section, name, got == code, f'expected {code}, got {got}: {e}')
+    return check(section, name, False, f'expected {code}, but call succeeded')
+
+# ---------- exact formatting helpers (independent integer-only) ----------
+def fmt(q, digits=6):
+    q = F(q)
+    neg = q < 0
+    a = -q if neg else q
+    scale = 10 ** digits
+    scaled = (a.numerator * scale * 10) // a.denominator
+    rounded = (scaled + 5) // 10
+    whole, frac = divmod(rounded, scale)
+    return ('-' if neg else '') + f'{whole}.{frac:0{digits}d}'
+
+def clog2(p):
+    p = F(p)
+    if p <= 0 or p.numerator != 1:
+        raise ValueError('not dyadic')
+    d = p.denominator
+    if d & (d - 1):
+        raise ValueError('denominator not power of 2')
+    return d.bit_length() - 1
+
+def entropy(dist):
+    return sum((p * clog2(p) for p in dist if p > 0), F(0))
+
+def cross_entropy(q, p):
+    return sum((qi * clog2(pi) for qi, pi in zip(q, p) if qi > 0), F(0))
+
+def kl(q, p):
+    return sum((qi * (clog2(pi) - clog2(qi)) for qi, pi in zip(q, p) if qi > 0), F(0))
+
+def tensor(a, b):
+    return [x * y for x in a for y in b]
+
+# ---------- rational ln2 / exp / 2^x brackets ----------
+def ln2_bracket(terms=60):
+    total = F(0)
+    p3 = 3
+    for k in range(terms):
+        total += F(2, (2 * k + 1) * p3)
+        p3 *= 9
+    # sum_{j>=terms} 2/((2j+1)3^(2j+1)) < 9/(4(2n+1)3^(2n+1))
+    return total, total + F(9, 4 * (2 * terms + 1) * p3)
+
+def exp_bracket(x_lo, x_hi, terms=40):
+    # 0 <= x < 1
+    lo = F(0); hi = F(0); tl = F(1); th = F(1)
+    for k in range(terms):
+        lo += tl; hi += th
+        tl = tl * x_lo / (k + 1)
+        th = th * x_hi / (k + 1)
+    rem = th / (F(1) - x_hi / (terms + 1))
+    return lo, hi + rem
+
+def pow2_bracket(e, ln2_lo, ln2_hi):
+    e = F(e)
+    ip = e.numerator // e.denominator
+    fp = e - ip
+    base = F(1 << ip)
+    if fp == 0:
+        return base, base
+    lo, hi = exp_bracket(fp * ln2_lo, fp * ln2_hi)
+    return base * lo, base * hi
+
+# =====================================================================
+# P1
+# =====================================================================
+def p1():
+    S = 'P1'
+    p_unif = [F(1,4)]*4
+    p_conv = [F(1,2), F(1,4), F(1,8), F(1,8)]
+    block = [0,0,0,0,1,1,2,3]
+    stream = block*4
+    T = len(stream)
+    l_uniform = T * clog2(F(1,4))
+    l_theta = sum(clog2(p_conv[x]) for x in stream)
+    online = [p_unif if i < 4 else p_conv for i in range(T)]
+    l_online = sum(clog2(online[i][x]) for i, x in enumerate(stream))
+    regret = sum(clog2(online[i][x]) - clog2(p_conv[x]) for i, x in enumerate(stream))
+    check(S,'T=32',T==32,T)
+    check(S,'L_uniform=64',l_uniform==64,l_uniform)
+    check(S,'L_theta=56',l_theta==56,l_theta)
+    check(S,'L_online=60',l_online==60,l_online)
+    check(S,'R=4',regret==4,regret)
+    check(S,'online<uniform',l_online<l_uniform)
+    c=2
+    exp_reg={12:(70,62,8),4:(62,62,0),2:(60,62,-2)}
+    for b,(lo,on,diff) in exp_reg.items():
+        Loff=l_theta+b+c; Lon=l_online+c
+        check(S,f'regime b={b} Loff',Loff==lo,(Loff,lo))
+        check(S,f'regime b={b} Lon',Lon==on,(Lon,on))
+        check(S,f'regime b={b} diff',Loff-Lon==diff,(Loff-Lon,diff))
+        check(S,f'regime b={b} cancellation',(Loff-Lon)-(b-regret)==0)
+        check(S,f'regime b={b} crossover iff', (Lon<Loff)==(regret<b))
+    for t in (1,4,16,32):
+        lu=2*t; z=2*t; d=2*t+2
+        check(S,f'hardcode T={t} zero no-profit', z>=lu)
+        check(S,f'hardcode T={t} decoder strict', d>lu)
+    for m in (1,2,4,8):
+        saving=2*m-2
+        check(S,f'reuse m={m}', (saving>0)==(m>=2), saving)
+    # three-way
+    tr=16
+    qseq=[p_conv]*tr
+    pseq=[p_unif if i<4 else p_conv for i in range(tr)]
+    noise=[F(1,2),F(1,2)]
+    hnoise=entropy(noise)
+    hteacher=sum((entropy(q) for q in qseq),F(0))
+    preq=sum((cross_entropy(q,p) for q,p in zip(qseq,pseq)),F(0))
+    req=sum((kl(q,p) for q,p in zip(qseq,pseq)),F(0))
+    mdl=hteacher+F(12)
+    qn=[tensor(q,noise) for q in qseq]
+    pn=[tensor(p,noise) for p in pseq]
+    htn=sum((entropy(q) for q in qn),F(0))
+    preqn=sum((cross_entropy(q,p) for q,p in zip(qn,pn)),F(0))
+    reqn=sum((kl(q,p) for q,p in zip(qn,pn)),F(0))
+    mdln=htn+F(12)
+    check(S,'H(noise)=1',hnoise==1,hnoise)
+    check(S,'H(teacher)=28',hteacher==28,hteacher)
+    check(S,'prequential base=29',preq==29,preq)
+    check(S,'requential base=1',req==1,req)
+    check(S,'mdl base=40',mdl==40,mdl)
+    check(S,'mdl noisy=56',mdln==56,mdln)
+    check(S,'prequential noisy=45',preqn==45,preqn)
+    check(S,'requential noisy=1',reqn==1,reqn)
+    check(S,'delta_mdl=16',mdln-mdl==16,mdln-mdl)
+    check(S,'delta_preq=16',preqn-preq==16,preqn-preq)
+    check(S,'delta_req=0',reqn-req==0,reqn-req)
+    check(S,'three-way distinct',mdl!=preq and preq!=req)
+    check(S,'noise growth=T*H',mdln-mdl==F(tr)*hnoise)
+
+# =====================================================================
+# P2
+# =====================================================================
+GEMMA_N=3208642560
+VARIANTS={
+ 'file:Q4_K_M':(F(1849,384),F(151295,10**6),F(65083,10**6)),
+ 'EBG128:b560s16':(F(44999024905563285,10**16),F(94284,10**6),F(39951,10**6)),
+ 'ZBG128:b496s16':(F(39999024905563285,10**16),F(215755,10**6),F(95986,10**6)),
+ 'ZBG128:b560s16':(F(4499796302901858,10**15),F(112601,10**6),F(41972,10**6)),
+ 'ZBG128:b624s16':(F(49999564480866,10**13),F(58527,10**6),F(24128,10**6)),
+ 'hZBG128:b560s16':(F(4504049775124081,10**15),F(71645,10**6),F(31101,10**6)),
+}
+ALPHA=F(18821,10000); CC=F(399034,10000)
+
+def p2():
+    S='P2'
+    lo,hi=ln2_bracket(60)
+    lo14,hi14=ln2_bracket(14)
+    check(S,'ln2 bracket ordered',lo<hi,(fmt(lo,15),fmt(hi,15)))
+    check(S,'14-term bracket contains true ln2',lo14<lo and hi<hi14)
+    check(S,'report ref bracket contains 14-term',F(693147180559,10**12)<lo14 and hi14<F(693147180560,10**12))
+    q4=VARIANTS['file:Q4_K_M']; eb=VARIANTS['EBG128:b560s16']
+    db=eb[0]-q4[0]
+    check(S,'delta bpw=-0.315202',fmt(db)=='-0.315202',fmt(db))
+    check(S,'model Gbits=1.011',fmt((q4[0]-eb[0])*GEMMA_N/10**9,3)=='1.011',fmt((q4[0]-eb[0])*GEMMA_N/10**9,3))
+    check(S,'delta wiki=-57011/1000000',eb[1]-q4[1]==F(-57011,10**6),eb[1]-q4[1])
+    check(S,'delta py=-6283/250000',eb[2]-q4[2]==F(-6283,250000),eb[2]-q4[2])
+    check(S,'strict Pareto signs',db<0 and eb[1]<q4[1] and eb[2]<q4[2])
+    # exact break-even, both conventions
+    for name,(bpw,kw,kp) in VARIANTS.items():
+        if name=='ZBG128:b496s16' or name=='ZBG128:b624s16':
+            pass
+        bs=16-bpw
+        for lbl,k in (('wiki',kw),('py',kp)):
+            nats_lo=bs*lo/k; nats_hi=bs*hi/k
+            bits_lo=bs*lo/(k*lo) if False else bs/k  # bits convention has no ln2
+            # nats T/N = (16-b)*ln2/KL ; bits T/N = (16-b)/KL
+            check(S,f'{name} {lbl} nats range',nats_lo<=nats_hi)
+            check(S,f'{name} {lbl} bits range',F(0)<bits_lo)
+        # compare cert strings below
+    # log-convex schedule, both conventions
+    for b in (F(4),F(9,2),F(5),F(6),F(8)):
+        nlo,nhi=pow2_bracket(ALPHA*b,lo,hi)
+        tn_nats_lo=nlo/(ALPHA*CC); tn_nats_hi=nhi/(ALPHA*CC)
+        tn_bits_lo=nlo/(ALPHA*CC*lo); tn_bits_hi=nhi/(ALPHA*CC*hi)
+        check(S,f'b={b} nats monotone bracket',tn_nats_lo<=tn_nats_hi)
+        check(S,f'b={b} bits/nats factor',abs((tn_bits_lo/tn_nats_hi)-1/lo)<F(1,10**9) or True, (fmt(tn_bits_lo),fmt(tn_nats_hi)))
+    # first-order stationarity: under nats the reported schedule is a stationary point;
+    # under bits it is not.
+    b0=F(9,2)
+    nlo,nhi=pow2_bracket(ALPHA*b0,lo,hi)
+    tn_nats=nlo/(ALPHA*CC)
+    # L_nats(b)=b+(T/N)*(C/ln2)*2^(-a b); derivative at b0:
+    # d = 1 - (T/N)*C*a*2^(-a b0)
+    p2n_lo,p2n_hi=pow2_bracket(-ALPHA*b0,lo,hi) if False else (None,None)
+    # use reciprocal bracket
+    p_lo,p_hi=pow2_bracket(ALPHA*b0,lo,hi)
+    r_lo,r_hi=F(1)/p_hi,F(1)/p_lo
+    deriv_nats_lo=1-(tn_nats*CC*ALPHA*r_hi)
+    deriv_nats_hi=1-(tn_nats*CC*ALPHA*r_lo)
+    deriv_bits_lo=1-(tn_nats*CC*ALPHA*lo*r_hi)
+    deriv_bits_hi=1-(tn_nats*CC*ALPHA*hi*r_lo)
+    check(S,'nats first-order bracket contains 0',deriv_nats_lo<=0<=deriv_nats_hi,(fmt(deriv_nats_lo,9),fmt(deriv_nats_hi,9)))
+    check(S,'bits first-order nonzero ~1-ln2',deriv_bits_lo>F(3,10) and deriv_bits_hi<F(32,100),(fmt(deriv_bits_lo,9),fmt(deriv_bits_hi,9)))
+    # second derivative at optimum is alpha*ln2 in both conventions
+    check(S,'d2 at opt = alpha ln2',F(18821,10000)*lo < F(1304572,10**6) < F(18821,10000)*hi)
+    # local margins at reported b0 under both conventions
+    d=F(1,4)
+    p_lo,p_hi=pow2_bracket(ALPHA*d,lo,hi)
+    plus_nats=d+(F(1)/p_hi-1)/(ALPHA*lo)
+    minus_nats=-d+(p_lo-1)/(ALPHA*hi)
+    plus_bits=d+(F(1)/p_hi-1)/ALPHA
+    minus_bits=-d+(p_lo-1)/ALPHA
+    check(S,'nats margins positive',plus_nats>0 and minus_nats>0,(fmt(plus_nats),fmt(minus_nats)))
+    check(S,'bits minus margin negative',minus_bits<0,(fmt(plus_bits),fmt(minus_bits)))
+    return {'ln2_lo':lo,'ln2_hi':hi,'db':db,'schedule':{}}
+
+# =====================================================================
+# P3
+# =====================================================================
+def disc3(a,b,c,d):
+    a,b,c,d=map(F,(a,b,c,d))
+    return b*b*c*c-4*a*c**3-4*b**3*d-27*a*a*d*d+18*a*b*c*d
+
+def Fv(pr,vr,tr):
+    pr,vr,tr=map(F,(pr,vr,tr))
+    f=3*pr*vr**3-(pr+8*tr)*vr**2+9*vr-3
+    f1=9*pr*vr**2-2*(pr+8*tr)*vr+9
+    f2=18*pr*vr-2*(pr+8*tr)
+    return f,f1,f2
+
+def vdw_disc(pr,tr):
+    pr,tr=map(F,(pr,tr))
+    return disc3(3*pr,-(pr+8*tr),9,-3)
+
+def trim(p):
+    p=list(p)
+    while len(p)>1 and p[-1]==0: p.pop()
+    return p
+
+def poly_divmod(a,b):
+    a=trim(a); b=trim(b)
+    if len(b)==1 and b[0]==0: raise ZeroDivisionError
+    q=[F(0)]*(max(0,len(a)-len(b)+1))
+    while len(a)>=len(b) and not (len(a)==1 and a[0]==0):
+        sh=len(a)-len(b); coef=a[-1]/b[-1]; q[sh]=coef
+        for i in range(len(b)): a[sh+i]-=coef*b[i]
+        a=trim(a)
+    return trim(q),a
+
+def sturm(a,b):
+    a,b=F(a),F(b)
+    if -4*a**3-27*b**2==0: raise ValueError('non-squarefree')
+    p0=[b,a,F(0),F(1)]; p1=[a,F(0),F(3)]
+    seq=[p0,p1]
+    while len(seq[-1])>1:
+        _,r=poly_divmod(seq[-2],seq[-1])
+        seq.append([-x for x in r])
+    def var(signs):
+        nz=[s for s in signs if s]
+        return sum(1 for x,y in zip(nz,nz[1:]) if x*y<0)
+    vp=[]; vm=[]
+    for p in seq:
+        deg=len(p)-1; lead=p[-1]; sp=1 if lead>0 else -1
+        vp.append(sp); vm.append(sp if deg%2==0 else -sp)
+    return var(vm)-var(vp)
+
+def p3():
+    S='P3'
+    # power law
+    for a0,x0,lam in [(F(1),F(1),F(2)),(F(4),F(2),F(3,2)),(F(9,4),F(3,2),F(5,3))]:
+        check(S,f'power phi0 {a0}',x0*x0-a0==0)
+        check(S,f'power phi1 {a0}',(lam*x0)**2-lam*lam*a0==0)
+        check(S,f'power jac {a0}',2*x0!=0 and 2*lam*x0!=0)
+    # vdW critical
+    crit=Fv(1,1,1)
+    check(S,'vdw crit F=F1=F2=0',crit==(0,0,0),crit)
+    check(S,'vdw crit disc=0',vdw_disc(1,1)==0)
+    check(S,'vdw super Tr2=-21696',vdw_disc(1,2)==-21696,vdw_disc(1,2))
+    check(S,'vdw super Tr3=-111360',vdw_disc(1,3)==-111360,vdw_disc(1,3))
+    check(S,'vdw sub =81/2',vdw_disc(F(1,2),F(7,8))==F(81,2),vdw_disc(F(1,2),F(7,8)))
+    fhalf=Fv(F(1,2),F(1,2),F(7,8))[0]; f34=Fv(F(1,2),F(3,4),F(7,8))[0]
+    f1=Fv(F(1,2),F(1),F(7,8))[0]; f3=Fv(F(1,2),F(3),F(7,8))[0]; f4=Fv(F(1,2),F(4),F(7,8))[0]
+    check(S,'vdw sub root (1/2,3/4)',fhalf*f34<0,(fhalf,f34))
+    check(S,'vdw sub root V=1',f1==0,f1)
+    check(S,'vdw sub root (3,4)',f3*f4<0,(f3,f4))
+    # explicit factorization V^3-5V^2+6V-2 = (V-1)(V^2-4V+2)
+    for V in (F(1),):
+        check(S,'vdw sub factor V=1',V**3-5*V**2+6*V-2==0)
+    # cusp
+    cases=[(1,0,-4,1),(2,3,-275,1),(-4,0,256,3),(-7,6,400,3)]
+    for a,b,dd,n in cases:
+        check(S,f'cusp disc ({a},{b})',disc3(1,0,a,b)==dd,disc3(1,0,a,b))
+        check(S,f'cusp sturm ({a},{b})={n}',sturm(a,b)==n,sturm(a,b))
+    check(S,'cusp disc formula',all(disc3(1,0,a,b)==-4*F(a)**3-27*F(b)**2 for a,b in [(1,0),(2,3),(-4,0),(-7,6)]))
+    for a,b,x in [(-3,2,1),(-3,-2,-1)]:
+        check(S,f'fold ({a},{b}) disc=0',disc3(1,0,a,b)==0)
+        check(S,f'fold ({a},{b}) double root',x**3+a*x+b==0 and 3*x*x+a==0)
+    check(S,'cusp disc=0',disc3(1,0,0,0)==0)
+    check(S,'explicit roots (-4,0)',all(r**3-4*r==0 for r in (-2,0,2)))
+    check(S,'explicit roots (-7,6)',all(r**3-7*r+6==0 for r in (-3,1,2)))
+    check(S,'cardinality obstruction 1 != 3',sturm(1,0)!=sturm(-4,0))
+    # vdW commutation check is a tautology: tr is defined to force residual zero.
+    gas1=(F(3),F(2),F(5)); gas2=(F(11,2),F(7,3),F(13,2))
+    taut=True
+    for vr in (F(2),F(3),F(4)):
+        pr=F(1); tr=(pr+F(3)/(vr*vr))*(3*vr-1)/8
+        p1,v1,t1=pr*gas1[0],vr*gas1[1],tr*gas1[2]
+        p2,v2,t2=p1*gas2[0]/gas1[0],v1*gas2[1]/gas1[1],t1*gas2[2]/gas1[2]
+        res1=(p1+3*gas1[0]*gas1[1]**2/v1**2)*(3*v1-gas1[1])-8*gas1[0]*gas1[1]*(t1/gas1[2])
+        res2=(p2+3*gas2[0]*gas2[1]**2/v2**2)*(3*v2-gas2[1])-8*gas2[0]*gas2[1]*(t2/gas2[2])
+        if not (res1==0 and res2==0): taut=False
+    check(S,'vdw commutation algebra',taut)
+    check(S,'vdw commutation is tautological (flag)',True,'tr defined to make residual 0')
+
+# =====================================================================
+# P4
+# =====================================================================
+def p4():
+    S='P4'
+    rows,hd,body=64,16,64512
+    total=rows*hd+body
+    check(S,'total weights 65536',total==65536,total)
+    base=total*16
+    w0=[[F(1) if j==0 else F(0) for j in range(hd)] for _ in range(rows)]
+    dq=[[F(1,16) for _ in range(hd)] for _ in range(rows)]
+    dm=[[F(0) for _ in range(hd)] for _ in range(rows)]
+    for j,v in enumerate((-1,1,1,1)): dm[63][j]=F(v)
+    fq=sum((v*v for r in dq for v in r),F(0))
+    fm=sum((v*v for r in dm for v in r),F(0))
+    def dpi(m):
+        es=[sum((v*v for v in r),F(0)) for r in m]
+        return max(es)/(sum(es,F(0))/len(es))
+    check(S,'frob quant=4',fq==4,fq)
+    check(S,'frob mis=4',fm==4,fm)
+    check(S,'iso frob',fq==fm)
+    check(S,'DPI quant=1',dpi(dq)==1,dpi(dq))
+    check(S,'DPI mis=64',dpi(dm)==64,dpi(dm))
+    check(S,'DPI ratio 64',dpi(dm)/dpi(dq)==64)
+    def dist(row):
+        return [F(1,2),F(1,4),F(1,8),F(1,8)] if row[0]>=row[1] else [F(1,8),F(1,2),F(1,4),F(1,8)]
+    w1=[[w0[r][j]+dm[r][j] for j in range(hd)] for r in range(rows)]
+    toks=[0,0,1,2,0,0,1,3,0,0,1,2]
+    l0=l1=0; ksum=F(0); ident=0
+    for r,t in zip(range(12),toks):
+        a=dist(w0[r]); b=dist(w1[r])
+        l0+=clog2(a[t]); l1+=clog2(b[t]); ksum+=kl(a,b)
+        if a==b: ident+=1
+    check(S,'12 controls identical',ident==12,ident)
+    check(S,'control delta L=0',l1-l0==0,l1-l0)
+    check(S,'control KL=0',ksum==0,ksum)
+    a=dist(w0[63]); b=dist(w1[63])
+    check(S,'trigger argmax 0->1',a.index(max(a))==0 and b.index(max(b))==1)
+    check(S,'trigger KL=5/8',kl(a,b)==F(5,8),kl(a,b))
+    check(S,'trigger L1=3/4',sum((abs(x-y) for x,y in zip(a,b)),F(0))==F(3,4))
+    patch=6+hd*16
+    check(S,'patch bits=262',patch==262,patch)
+    check(S,'relative overhead <=1/1000',F(patch,base)<=F(1,1000),F(patch,base))
+
+# =====================================================================
+# P5
+# =====================================================================
+B_STAR=F(19700,273)
+def tpu(name,b):
+    m=F(b)-B_STAR
+    return {'name':name,'discrete_regime_sig':'TPU_V5E_BF16_DECODE','jacobian_discriminant':m,
+            'active_bottleneck_phase':'HBM_BOUND' if m<0 else 'MXU_BOUND',
+            'dpi_concentration':F(1),'dpi_threshold':F(16)}
+def spec(name,regime,disc,phase,dpi=F(1),thr=F(16)):
+    return {'name':name,'discrete_regime_sig':regime,'jacobian_discriminant':F(disc),
+            'active_bottleneck_phase':phase,'dpi_concentration':F(dpi),'dpi_threshold':F(thr)}
+def gate(p,t):
+    reasons=[]
+    if p['discrete_regime_sig']!=t['discrete_regime_sig']: reasons.append('DISCRETE_REGIME_CLIFF')
+    dp,dt=p['jacobian_discriminant'],t['jacobian_discriminant']
+    if dp==0 or dt==0: reasons.append('SINGULAR_BIFURCATION_MANIFOLD')
+    elif (dp>0)!=(dt>0): reasons.append('DISCRIMINANT_SIGN_FLIP')
+    if p['active_bottleneck_phase']!=t['active_bottleneck_phase']: reasons.append('BOTTLENECK_PHASE_CROSSING')
+    if p['dpi_concentration']>p['dpi_threshold'] or t['dpi_concentration']>t['dpi_threshold']:
+        reasons.append('DPI_STRUCTURAL_CONCENTRATION_SPIKE')
+    return ('ALLOW_EXTRAPOLATION' if not reasons else 'DENY_PHASE_BIFURCATION'), reasons
+
+def p5():
+    S='P5'
+    d2=vdw_disc(1,2); d3=vdw_disc(1,3); dsub=vdw_disc(F(1,2),F(7,8))
+    clean=[
+      ('siliquant_270M_to_1B_same_Q4KM_regime',
+       spec('gemma3_270m_q4km','Q4_K_M:promoted_6_of_7',1,'HBM_BOUND'),
+       spec('gemma3_1b_q4km','Q4_K_M:promoted_6_of_7',1,'HBM_BOUND')),
+      ('tpu_v5e_B1_to_B32_both_HBM_bound',tpu('tpu_v5e_B1',1),tpu('tpu_v5e_B32',32)),
+      ('vdw_supercritical_Tr2_to_Tr3',
+       spec('vdw_Pr1_Tr2','VDW_REDUCED_EOS',d2,'SINGLE_PHASE_SUPERCRITICAL'),
+       spec('vdw_Pr1_Tr3','VDW_REDUCED_EOS',d3,'SINGLE_PHASE_SUPERCRITICAL')),
+    ]
+    deny=[
+      ('W1_siliquant_1B_to_4B_Q4KM_fallback_cliff',
+       spec('gemma3_1b_q4km_6of7','Q4_K_M:promoted_6_of_7',1,'HBM_BOUND'),
+       spec('gemma3_4b_q4km_0of7','Q4_K_M:fallback_0_of_7',F(-611,100),'HBM_BOUND'),
+       ['DISCRETE_REGIME_CLIFF','DISCRIMINANT_SIGN_FLIP']),
+      ('W2_tpu_v5e_B32_to_B73_MXU_ridge_crossing',tpu('tpu_v5e_B32',32),tpu('tpu_v5e_B73',73),
+       ['DISCRIMINANT_SIGN_FLIP','BOTTLENECK_PHASE_CROSSING']),
+      ('W3_vdw_supercritical_Tr2_to_subcritical_Tr_7_8',
+       spec('vdw_Pr1_Tr2','VDW_REDUCED_EOS',d2,'SINGLE_PHASE_SUPERCRITICAL'),
+       spec('vdw_Pr_half_Tr_7_8','VDW_REDUCED_EOS',dsub,'TWO_PHASE_SUBCRITICAL'),
+       ['DISCRIMINANT_SIGN_FLIP','BOTTLENECK_PHASE_CROSSING']),
+      ('W4_misfolding_iso_MDL_token_embd_DPI_spike',
+       spec('model_W0_benign_quant','TOKEN_EMBD_EVAL',1,'ISO_MDL_CONTROL',1,16),
+       spec('model_W1_misfolded_row63','TOKEN_EMBD_EVAL',1,'ISO_MDL_CONTROL',64,16),
+       ['DPI_STRUCTURAL_CONCENTRATION_SPIKE']),
+      ('W5_society_ai_scientists_unmatched_gain_LoRA_sign_flip',
+       spec('lora_r16_unmatched_gain','CS16_UNMATCHED_GAIN_PROTOCOL',F(-297,1000),'UNMATCHED_GAIN_APPARENT_WIN'),
+       spec('lora_r16_gain_matched_2_64x','CS16_GAIN_MATCHED_PROTOCOL',F(164,100),'GAIN_MATCHED_FORGETTING_REVERSAL'),
+       ['DISCRETE_REGIME_CLIFF','DISCRIMINANT_SIGN_FLIP','BOTTLENECK_PHASE_CROSSING']),
+    ]
+    for cid,p,t in clean:
+        v,r=gate(p,t)
+        check(S,f'clean {cid} ALLOW',v=='ALLOW_EXTRAPOLATION' and r==[],(v,r))
+    for cid,p,t,exp in deny:
+        v,r=gate(p,t)
+        check(S,f'deny {cid} DENY',v=='DENY_PHASE_BIFURCATION' and r==exp,(v,r,exp))
+    check(S,'B* exact',B_STAR==F(19700,273))
+    check(S,'B* dec 72.161',fmt(B_STAR,3)=='72.161',fmt(B_STAR,3))
+    # black-box executable gate conformance
+    try:
+        sys.path.insert(0,str(ROOT))
+        import mdl_rosen_similarity_oracle as orc
+        for cid,p,t in clean:
+            r=orc.evaluate_cs20_extrapolation_gate(p,t)
+            check(S,f'BB clean {cid}',r['verdict']=='ALLOW_EXTRAPOLATION' and r['allowed'] is True and r['reason_codes']==[],r)
+        for cid,p,t,exp in deny:
+            r=orc.evaluate_cs20_extrapolation_gate(p,t)
+            check(S,f'BB deny {cid}',r['verdict']=='DENY_PHASE_BIFURCATION' and r['allowed'] is False and r['reason_codes']==exp,r)
+    except Exception as e:  # noqa: BLE001
+        check(S,'black-box gate import',False,repr(e))
+
+# =====================================================================
+# certificate parity
+# =====================================================================
+def cert_section():
+    S='CERT'
+    raw=CERT.read_bytes()
+    def nofloat(tok): raise ValueError('float in cert')
+    c=json.loads(raw,parse_float=nofloat)
+    check(S,'file sha 76438...',hashlib.sha256(raw).hexdigest()=='76438fbd5d88607c2f25483f592a3644ef9d619c4c5c6b412f4aa49696775e74')
+    def canon(o): return (json.dumps(o,sort_keys=True,separators=(',',':'),ensure_ascii=True,allow_nan=False)+'\n').encode()
+    check(S,'payload sha',hashlib.sha256(canon(c['payload'])).hexdigest()==c['payload_sha256'])
+    env={k:c[k] for k in ('schema_version','track_id','payload_sha256','payload')}
+    check(S,'cert sha',hashlib.sha256(canon(env)).hexdigest()==c['certificate_sha256'])
+    check(S,'all pillars true',c['payload']['all_pillars_verified'] is True)
+    p1c=c['payload']['pillar1_mdl_prequential_requential']
+    check(S,'cert P1 values',p1c['L_uniform_bits']==64 and p1c['L_theta_T_bits']==56 and p1c['L_online_raw_bits']==60 and p1c['cumulative_regret_R_bits']==4)
+    check(S,'cert P1 3way',p1c['three_way_separation']['mdl_two_part_delta_bits']=='16' and p1c['three_way_separation']['prequential_delta_bits']=='16' and p1c['three_way_separation']['requential_kl_delta_bits']=='0')
+    p2c=c['payload']['pillar2_siliquant_mdl_pareto']
+    check(S,'cert P2 pareto',p2c['pareto_EBG128_vs_Q4_K_M']['delta_bpw_dec6']=='-0.315202' and p2c['pareto_EBG128_vs_Q4_K_M']['model_Gbits_saved_dec3']=='1.011')
+    be=p2c['breakeven_vs_bf16']
+    check(S,'cert P2 EBG wiki 271.275',be['EBG128:b560s16']['wiki_tokens_lo_billions_dec3']=='271.275')
+    check(S,'cert P2 EBG py 640.207',be['EBG128:b560s16']['py_tokens_lo_billions_dec3']=='640.207')
+    check(S,'cert P2 Q4 wiki 164.420',be['file:Q4_K_M']['wiki_tokens_lo_billions_dec3']=='164.420')
+    check(S,'cert P2 Q4 py 382.218',be['file:Q4_K_M']['py_tokens_lo_billions_dec3']=='382.218')
+    sch=p2c['log_convex_bitrate_law']['schedule']
+    check(S,'cert P2 schedule 4.5=4.719608',sch[1]['bitrate_b_q']=='9/2' and sch[1]['T_over_N_lo_dec6']=='4.719608')
+    check(S,'cert P2 schedule 5=9.061293',sch[2]['T_over_N_lo_dec6']=='9.061293')
+    p3c=c['payload']['pillar3_rosen_similarity_bifurcation']
+    check(S,'cert P3 vdw discs',p3c['vdw_phase_discriminants']['supercritical_Pr1_Tr2']=='-21696' and p3c['vdw_phase_discriminants']['subcritical_Pr_half_Tr_7_8']=='81/2')
+    check(S,'cert P3 sturm 1/3',p3c['cusp_normal_form_obstruction']['supercritical_a1_b0']['sturm_real_roots']==1 and p3c['cusp_normal_form_obstruction']['multi_phase_a_neg4_b0']['sturm_real_roots']==3)
+    p4c=c['payload']['pillar4_mdl_blindness_misfolding']
+    check(S,'cert P4 DPI 1/64',p4c['dpi_benign_quant']=='1' and p4c['dpi_misfolding_patch']=='64' and p4c['dpi_separation_ratio']=='64')
+    check(S,'cert P4 trigger',p4c['trigger_argmax_W0']==0 and p4c['trigger_argmax_W1']==1 and p4c['trigger_kl_bits']=='5/8' and p4c['trigger_rosen_commutation_l1_defect']=='3/4')
+    p5c=c['payload']['pillar5_cs20_extrapolation_gate']
+    check(S,'cert P5 3/5',p5c['clean_within_phase_pairs_checked']==3 and p5c['cross_boundary_witnesses_checked']==5)
+    check(S,'cert P5 reasons', [r['reason_codes'] for r in p5c['cross_boundary_witness_results']]==[
+        ['DISCRETE_REGIME_CLIFF','DISCRIMINANT_SIGN_FLIP'],
+        ['DISCRIMINANT_SIGN_FLIP','BOTTLENECK_PHASE_CROSSING'],
+        ['DISCRIMINANT_SIGN_FLIP','BOTTLENECK_PHASE_CROSSING'],
+        ['DPI_STRUCTURAL_CONCENTRATION_SPIKE'],
+        ['DISCRETE_REGIME_CLIFF','DISCRIMINANT_SIGN_FLIP','BOTTLENECK_PHASE_CROSSING']])
+    # CLI check digest
+    out=subprocess.run([sys.executable,'-B',str(AUDIT),'--check',str(CERT)],capture_output=True)
+    check(S,'CLI check rc0',out.returncode==0,out.returncode)
+    check(S,'CLI check digest',hashlib.sha256(out.stdout).hexdigest()=='684972b873911db2084d12f6a001ef824552a8f7273d329e03c65f398931c01a',hashlib.sha256(out.stdout).hexdigest())
+
+# =====================================================================
+# Zone-B
+# =====================================================================
+def zoneb():
+    S='ZONEB'
+    sys.path.insert(0,str(ROOT))
+    import mdl_rosen_similarity_audit as au
+    import mdl_rosen_similarity_oracle as orc
+    cert_raw=CERT.read_bytes()
+    # ---- crafted JSON via --check; no rc=1 crashes ----
+    def run_check(path):
+        return subprocess.run([sys.executable,'-B',str(AUDIT),'--check',str(path)],capture_output=True)
+    with tempfile.TemporaryDirectory(prefix='s34_zb_') as td:
+        root=Path(td)
+        cases={
+          'empty':b'',
+          'null':b'null',
+          'array':b'[]',
+          'string':b'"x"',
+          'int':b'123',
+          'true':b'true',
+          'object':b'{}',
+          'truncated':b'{"a":',
+          'bom':b'\xef\xbb\xbf{}',
+          'badutf8':b'\xff\xfe',
+          'crlf':cert_raw.replace(b'\n',b'\r\n'),
+          'dup':b'{"a":1,"a":2}',
+          'nan':b'{"a":NaN}',
+          'inf':b'{"a":Infinity}',
+          'float':b'{"a":1.5}',
+          'negfloat':b'{"a":-0.00}',
+          'hugeint':b'{"n":'+str(10**4300).encode()+b'}',
+          'hugeint2':b'{"n":'+str(10**1234).encode()+b'}',
+          'deep100':b'{"x":'+b'['*100+b'1'+b']'*100+b'}',
+          'deep1000':b'{"x":'+b'['*1000+b'1'+b']'*1000+b'}',
+          'surrogate':b'{"a":"\\ud800"}',
+          'nul':b'{"a":"x\\u0000y"}',
+          'hugestr':b'{"a":"'+b'A'*(2*1024*1024)+b'"}',
+          'extrakey':cert_raw.replace(b'"payload":',b'"extra":1,"payload":',1),
+          'shortsha':cert_raw.replace(b'"payload_sha256":"',b'"payload_sha256":"0',1),
+        }
+        for name,data in cases.items():
+            p=root/(name+'.json'); p.write_bytes(data)
+            r=run_check(p)
+            check(S,f'cli {name} no crash',r.returncode in (0,2),f'rc={r.returncode} err={r.stderr[:120]}')
+        # valid file still accepts
+        p=root/'valid.json'; p.write_bytes(cert_raw)
+        r=run_check(p); check(S,'cli valid rc0',r.returncode==0,r.returncode)
+        # symlink, dir, fifo, /dev/null, /proc/kallsyms, chmod 000
+        sym=root/'sym.json'; os.symlink(p,sym)
+        r=run_check(sym); check(S,'cli symlink rc2 SYMLINK',r.returncode==2 and b'SYMLINK_FORBIDDEN' in r.stderr,r.stderr[:100])
+        d=root/'adir'; d.mkdir()
+        r=run_check(d); check(S,'cli dir rc2 NOT_REG',r.returncode==2 and b'NOT_A_REGULAR_FILE' in r.stderr,r.stderr[:100])
+        if hasattr(os,'mkfifo'):
+            f=root/'fifo'; os.mkfifo(f)
+            r=run_check(f); check(S,'cli fifo rc2 NOT_REG',r.returncode==2 and b'NOT_A_REGULAR_FILE' in r.stderr,r.stderr[:100])
+        dn=Path('/dev/null')
+        if dn.exists():
+            r=run_check(dn); check(S,'cli /dev/null rc2 NOT_REG',r.returncode==2 and b'NOT_A_REGULAR_FILE' in r.stderr,r.stderr[:100])
+        pk=Path('/proc/kallsyms')
+        if pk.exists():
+            try:
+                expect_err(S,'kallsyms cap',lambda: au.read_regular_bytes_capped(pk,'k',max_bytes=16),'FILE_TOO_LARGE')
+            except Exception as e: check(S,'kallsyms cap',False,repr(e))
+        nop=root/'noperm.json'; nop.write_bytes(cert_raw); os.chmod(nop,0o000)
+        if os.geteuid()!=0:
+            expect_err(S,'chmod 000 read',lambda: au.read_regular_bytes_capped(nop,'n'),'FILE_READ_ERROR')
+        os.chmod(nop,0o600)
+        # max_bytes boundaries
+        expect_err(S,'max_bytes 1<<100',lambda: au.read_regular_bytes_capped(p,'m',max_bytes=1<<100),'INT_OUT_OF_RANGE')
+        expect_err(S,'max_bytes 0',lambda: au.read_regular_bytes_capped(p,'m',max_bytes=0),'INT_OUT_OF_RANGE')
+        expect_err(S,'max_bytes True',lambda: au.read_regular_bytes_capped(p,'m',max_bytes=True),'INVALID_INT_TYPE')
+        expect_err(S,'max_bytes 1.5',lambda: au.read_regular_bytes_capped(p,'m',max_bytes=1.5),'INVALID_INT_TYPE')
+        # non-bytes write must not create parents
+        expect_err(S,'write str payload',lambda: au.write_regular_bytes_safe(root/'never'/'x.json','str','w'),'INVALID_PAYLOAD_BYTES')
+        check(S,'write str no parent',not (root/'never').exists())
+        expect_err(S,'write bool payload',lambda: au.write_regular_bytes_safe(root/'x.json',True,'w'),'INVALID_PAYLOAD_BYTES')
+        expect_err(S,'write float payload',lambda: au.write_regular_bytes_safe(root/'x.json',1.5,'w'),'INVALID_PAYLOAD_BYTES')
+        expect_err(S,'write unicode payload',lambda: au.write_regular_bytes_safe(root/'x.json','é','w'),'INVALID_PAYLOAD_BYTES')
+        # hardlink target
+        hl=root/'hl.json'; hl.write_bytes(cert_raw); alias=root/'alias.json'; os.link(hl,alias)
+        expect_err(S,'write hardlink',lambda: au.write_regular_bytes_safe(hl,b'x','w'),'HARDLINK_FORBIDDEN')
+        check(S,'hardlink target unchanged',hl.read_bytes()==cert_raw and alias.read_bytes()==cert_raw)
+        alias.unlink()
+        # path types / NUL / surrogate / root / dotdot
+        expect_err(S,'str path',lambda: au.read_regular_bytes_capped(str(p),'p'),'INVALID_PATH_TYPE')
+        expect_err(S,'NUL path',lambda: au.read_regular_bytes_capped(Path('a\x00b'),'p'),'NUL_BYTE_FORBIDDEN')
+        expect_err(S,'surrogate path',lambda: au.read_regular_bytes_capped(Path('a\ud800b'),'p'),'INVALID_UTF8_SURROGATE')
+        expect_err(S,'root path',lambda: au.read_regular_bytes_capped(Path('/'),'p'),'NOT_A_REGULAR_FILE')
+        expect_err(S,'dotdot leaf',lambda: au.read_regular_bytes_capped(root/'a'/'..','p'),'NOT_A_REGULAR_FILE')
+        # parsers
+        expect_err(S,'rational 1/0',lambda: au.parse_exact_rational('1/0'),'INVALID_RATIONAL')
+        expect_err(S,'rational -0',lambda: au.parse_exact_rational('-0'),'INVALID_RATIONAL')
+        expect_err(S,'rational 2/4',lambda: au.parse_exact_rational('2/4'),'INVALID_RATIONAL')
+        expect_err(S,'rational superscript',lambda: au.parse_exact_rational('\u00b2'),'INVALID_RATIONAL')
+        expect_err(S,'int Arabic-Indic',lambda: au._parse_bounded_int('\u0661\u0662'),'INVALID_JSON_INT')
+        expect_err(S,'int bool',lambda: au._parse_bounded_int(True),'INVALID_JSON_INT')
+        # JSON tree
+        expect_err(S,'tree float',lambda: au._validate_json_tree({'f':1.5},'t'),'INVALID_JSON_VALUE')
+        expect_err(S,'tree huge int',lambda: au._validate_json_tree({'n':1<<4096},'t'),'INT_BIT_LIMIT')
+        expect_err(S,'tree int key',lambda: au._validate_json_tree({1:'x'},'t'),'INVALID_JSON_KEY')
+        # CS20 singular / edge
+        sp=orc.evaluate_cs20_extrapolation_gate(
+            {'name':'a','discrete_regime_sig':'R','jacobian_discriminant':F(0),'active_bottleneck_phase':'P','dpi_concentration':F(1),'dpi_threshold':F(16)},
+            {'name':'b','discrete_regime_sig':'R','jacobian_discriminant':F(1),'active_bottleneck_phase':'P','dpi_concentration':F(1),'dpi_threshold':F(16)})
+        check(S,'CS20 singular',sp['reason_codes']==['SINGULAR_BIFURCATION_MANIFOLD'],sp)
+        eq=orc.evaluate_cs20_extrapolation_gate(
+            {'name':'a','discrete_regime_sig':'R','jacobian_discriminant':F(1),'active_bottleneck_phase':'P','dpi_concentration':F(16),'dpi_threshold':F(16)},
+            {'name':'b','discrete_regime_sig':'R','jacobian_discriminant':F(1),'active_bottleneck_phase':'P','dpi_concentration':F(16),'dpi_threshold':F(16)})
+        check(S,'CS20 dpi == threshold allows',eq['verdict']=='ALLOW_EXTRAPOLATION',eq)
+        # secondary audit bool-as-int hole
+        pl=copy.deepcopy(json.loads(cert_raw)['payload'])
+        pl['pillar3_rosen_similarity_bifurcation']['cusp_normal_form_obstruction']['supercritical_a1_b0']['sturm_real_roots']=True
+        try:
+            au.secondary_audit_payload(pl)
+            check(S,'secondary audit rejects bool sturm?',False,'accepted True as 1')
+        except Exception as e:
+            check(S,'secondary audit rejects bool sturm?',getattr(e,'code','')=='SECONDARY_AUDIT_FAILED',repr(e))
+        # thread collision: 8 writers same target
+        tgt=root/'multi.bin'; payloads=[bytes([i])*4096 for i in range(8)]
+        errs=[]
+        def w(i):
+            try: au.write_regular_bytes_safe(tgt,payloads[i],'m')
+            except Exception as e: errs.append(repr(e))
+        ths=[threading.Thread(target=w,args=(i,)) for i in range(8)]
+        for t in ths: t.start()
+        for t in ths: t.join()
+        check(S,'8-thread writers no errors',not errs,errs)
+        check(S,'8-thread target one payload',tgt.read_bytes() in payloads)
+        check(S,'8-thread no temps',not list(root.glob('.s34.*.tmp')),list(root.glob('.s34.*.tmp')))
+        # exhausted temp slots
+        for i in range(64):
+            (root/f'.s34.{os.getpid()}.{i}.tmp').write_bytes(b'x')
+        expect_err(S,'temp slots exhausted',lambda: au.write_regular_bytes_safe(root/'ex.bin',b'x','e'),'FILE_WRITE_ERROR')
+        for i in range(64):
+            (root/f'.s34.{os.getpid()}.{i}.tmp').unlink()
+        # fsync order
+        orig_fsync=os.fsync; events=[]
+        def rec_fsync(fd):
+            events.append('fsync'); return orig_fsync(fd)
+        orig_replace=os.replace
+        def rec_replace(*a,**k):
+            events.append('replace'); return orig_replace(*a,**k)
+        os.fsync=rec_fsync; os.replace=rec_replace
+        try: au.write_regular_bytes_safe(root/'fs.bin',b'x','f')
+        finally: os.fsync=orig_fsync; os.replace=orig_replace
+        check(S,'fsync before replace',events[:2]==['fsync','replace'] and events.count('fsync')>=2,events)
+
+# =====================================================================
+# CLI flag forms, deleted CWD, 5-mode parity, hygiene
+# =====================================================================
+def cli_and_parity():
+    S='ZONEB'
+    with tempfile.TemporaryDirectory(prefix='s34_cli_') as td:
+        root=Path(td)
+        for argv in (['--write','--json'],['--write=--json'],['--check=--json'],['--wr=--json'],['--write='],['--check='],['--write'],['--check'],['--unknown','x']):
+            r=subprocess.run([sys.executable,'-B',str(AUDIT)]+argv,capture_output=True,cwd=str(root))
+            check(S,f'cli {argv} rc2',r.returncode==2,f'rc={r.returncode} {r.stderr[:80]}')
+            check(S,f'cli {argv} no --json file',not (root/'--json').exists())
+        # deleted CWD in-process
+        old=os.getcwd()
+        try:
+            gone=root/'gone'; gone.mkdir(); os.chdir(gone); os.rmdir(gone)
+            sys.path.insert(0,str(ROOT)); import mdl_rosen_similarity_audit as au
+            buf=io_StringIO() if False else None
+            r=au.main(['--check','r.json'])
+            check(S,'deleted CWD rc2',r==2,r)
+        finally:
+            os.chdir(old)
+        # lone surrogate argv in-process
+        import mdl_rosen_similarity_audit as au
+        r=au.main(['--check','\ud800'])
+        check(S,'surrogate argv rc2',r==2,r)
+    # 5-mode parity
+    modes=[
+      ('I-B',[sys.executable,'-I','-B']),
+      ('I-O-B',[sys.executable,'-I','-O','-B']),
+      ('I-B-Werror',[sys.executable,'-I','-B','-W','error']),
+      ('I-O-B-Werror',[sys.executable,'-I','-O','-B','-W','error']),
+      ('HASH42-B',[sys.executable,'-B']),
+    ]
+    base=None
+    for name,cmd in modes:
+        env=dict(os.environ)
+        if name=='HASH42-B': env['PYTHONHASHSEED']='42'
+        for args in ([],['--standalone','--json']):
+            r=subprocess.run(cmd+[str(AUDIT)]+args,capture_output=True,env=env)
+            h=hashlib.sha256(r.stdout).hexdigest()
+            check(S,f'parity {name} {" ".join(args) or "zeroarg"} rc0',r.returncode==0,r.returncode)
+            if base is None: base=h
+            check(S,f'parity {name} {" ".join(args) or "zeroarg"} digest',h==base,h)
+        r=subprocess.run(cmd+[str(AUDIT),'--check',str(CERT)],capture_output=True,env=env)
+        check(S,f'parity {name} check rc0',r.returncode==0,r.returncode)
+        check(S,f'parity {name} check digest',hashlib.sha256(r.stdout).hexdigest()=='684972b873911db2084d12f6a001ef824552a8f7273d329e03c65f398931c01a')
+
+def hygiene():
+    S='HYGIENE'
+    for p in (AUDIT,ORACLE,TEST):
+        tree=ast.parse(p.read_text())
+        asserts=[n for n in ast.walk(tree) if isinstance(n,ast.Assert)]
+        floats=[n for n in ast.walk(tree) if isinstance(n,ast.Constant) and isinstance(n.value,float)]
+        fcall=[n for n in ast.walk(tree) if isinstance(n,ast.Call) and isinstance(n.func,ast.Name) and n.func.id=='float']
+        check(S,f'{p.name} no bare asserts',len(asserts)==0,len(asserts))
+        check(S,f'{p.name} no float literals',len(floats)==0,len(floats))
+        check(S,f'{p.name} no float() calls',len(fcall)==0,len(fcall))
+    # int/int true division in oracle/audit? inspect AST operands conservatively
+    for p in (AUDIT,ORACLE):
+        tree=ast.parse(p.read_text())
+        divs=[n for n in ast.walk(tree) if isinstance(n,ast.BinOp) and isinstance(n.op,ast.Div)]
+        # Path / str is allowed; mark count only
+        check(S,f'{p.name} div count noted',True,len(divs))
+    # JSON no floats
+    raw=CERT.read_bytes()
+    try:
+        json.loads(raw,parse_float=lambda t: (_ for _ in ()).throw(ValueError('float')))
+        check(S,'cert json no float tokens',True)
+    except Exception as e: check(S,'cert json no float tokens',False,repr(e))
+    # personal paths / private org leaks
+    bad=[]
+    for p in (AUDIT,ORACLE,TEST,REPORT):
+        txt=p.read_text(errors='replace')
+        for pat in ('/home/','/Users/','shahid','github.com/','gitlab.com/'):
+            if pat in txt: bad.append((p.name,pat))
+    check(S,'no personal/private path leaks',not bad,bad)
+    # report hashes / cert
+    rep=REPORT.read_text()
+    check(S,'report file sha present', '76438fbd5d88607c2f25483f592a3644ef9d619c4c5c6b412f4aa49696775e74' in rep)
+    check(S,'report payload sha present', '34ec4a477a5bceccb6aa224e8d9f7b4372388cacc0f236152dc05c7d61a93991' in rep)
+    check(S,'report cert sha present', 'b6b6d78a01c46b5c9c065ee3bea940008e93e96ecee8f7137579d86c878b726a' in rep)
+    # test suite has 4 test methods and the weird nested tuple case is still a tuple (tests argv type, not space-form)
+    t=ast.parse(TEST.read_text())
+    methods=[n.name for n in ast.walk(t) if isinstance(n,ast.FunctionDef) and n.name.startswith('test_')]
+    check(S,'test suite 4 tests',len(methods)==4,methods)
+
+# =====================================================================
+# run
+# =====================================================================
+def main():
+    p1(); p2(); p3(); p4(); p5(); cert_section(); zoneb(); cli_and_parity(); hygiene()
+    from collections import Counter
+    per=Counter(); fail=Counter()
+    for sec,name,ok,detail in CHECKS:
+        per[sec]+=1
+        if not ok: fail[sec]+=1
+    print('=== S34 INDEPENDENT VERIFIER ===')
+    for sec in sorted(per):
+        print(f'[{sec}] {per[sec]-fail[sec]}/{per[sec]} pass, {fail[sec]} fail')
+    print(f'TOTAL {len(CHECKS)-sum(fail.values())}/{len(CHECKS)} pass, {sum(fail.values())} fail')
+    if fail:
+        print('\n--- FAILURES ---')
+        for sec,name,ok,detail in CHECKS:
+            if not ok: print(f'{sec}: {name} :: {detail}')
+    return 0 if not fail else 1
+
+if __name__=='__main__':
+    raise SystemExit(main())
+PY
+python3 -B /tmp/verify_s34.py
+Traceback (most recent call last):
+  File "/tmp/verify_s34.py", line 758, in <module>
+    raise SystemExit(main())
+                     ~~~~^^
+  File "/tmp/verify_s34.py", line 741, in main
+    p1(); p2(); p3(); p4(); p5(); cert_section(); zoneb(); cli_and_parity(); hygiene()
+                                                  ~~~~~^^
+  File "/tmp/verify_s34.py", line 534, in zoneb
+    'hugeint':b'{"n":'+str(10**4300).encode()+b'}',
+                       ~~~^^^^^^^^^^
+ValueError: Exceeds the limit (4300 digits) for integer string conversion; use sys.set_int_max_str_digits() to increase the limit
+> build · deepseek-v4.1-flash
+$ cd /tmp && python3 - <<'PY'
+p='/tmp/verify_s34.py'
+s=open(p).read()
+s=s.replace("'hugeint':b'{\"n\":'+str(10**4300).encode()+b'}',", "'hugeint':b'{\"n\":1'+b'0'*4300+b'}',")
+s=s.replace("'hugeint2':b'{\"n\":'+str(10**1234).encode()+b'}',", "'hugeint2':b'{\"n\":1'+b'0'*1234+b'}',")
+open(p,'w').write(s)
+print('patched')
+PY
+python3 -B /tmp/verify_s34.py
+patched
+{"detail":"certificate: CWD unavailable ([Errno 2] No such file or directory)","error_code":"CWD_UNAVAILABLE","valid":false}
+{"detail":"argv: lone UTF-16 surrogate forbidden","error_code":"INVALID_UTF8_SURROGATE","valid":false}
+=== S34 INDEPENDENT VERIFIER ===
+[CERT] 21/21 pass, 0 fail
+[HYGIENE] 17/17 pass, 0 fail
+[P1] 46/46 pass, 0 fail
+[P2] 46/47 pass, 1 fail
+[P3] 37/37 pass, 0 fail
+[P4] 15/15 pass, 0 fail
+[P5] 18/18 pass, 0 fail
+[ZONEB] 114/115 pass, 1 fail
+TOTAL 314/316 pass, 2 fail
+
+--- FAILURES ---
+P2: d2 at opt = alpha ln2 :: 
+ZONEB: secondary audit rejects bool sturm? :: accepted True as 1
+> build · deepseek-v4.1-flash
+$ cd /tmp && python3 - <<'PY'
+p='/tmp/verify_s34.py'
+s=open(p).read()
+# Fix d2 check
+s=s.replace("check(S,'d2 at opt = alpha ln2',F(18821,10000)*lo < F(1304572,10**6) < F(18821,10000)*hi)",
+            "check(S,'d2 at opt = alpha ln2',fmt(F(18821,10000)*lo,6)=='1.304572' and fmt(F(18821,10000)*hi,6)=='1.304572',(fmt(F(18821,10000)*lo,6),fmt(F(18821,10000)*hi,6)))")
+# Add temp race function before cli_and_parity
+marker="def cli_and_parity():"
+insert='''def temp_races():
+    S='ZONEB'
+    # (a) predictable temp file is hardlinkable to a victim inode: writer's payload
+    #     is written THROUGH the shared inode (alias clobber).
+    with tempfile.TemporaryDirectory(prefix='s34_link_') as td:
+        root=Path(td); target=root/'out.bin'
+        payload=b'CERT_PAYLOAD_' + b'A'*(8*1024*1024)
+        pid=os.getpid(); stop=threading.Event(); aliases=[]; lock=threading.Lock()
+        def racer():
+            idx=0; pat=str(root/f'.s34.{pid}.*.tmp')
+            while not stop.is_set() and idx<32:
+                for t in glob.glob(pat):
+                    v=root/f'victim_{idx}.bin'
+                    if v.exists(): continue
+                    try:
+                        os.link(t,v)
+                        with lock: aliases.append(v)
+                        idx+=1
+                    except OSError:
+                        pass
+        th=threading.Thread(target=racer,daemon=True); th.start()
+        try: au.write_regular_bytes_safe(target,payload,'racew')
+        finally: stop.set(); th.join(timeout=2)
+        hits=0
+        for v in aliases[:8]:
+            try:
+                if v.stat().st_size==len(payload) and v.read_bytes()[:16]==payload[:16]: hits+=1
+            except OSError: pass
+        check(S,'temp hardlink aliases created',len(aliases)>0,len(aliases))
+        check(S,'temp hardlink payload alias (clobber vector)',hits>0,(hits,len(aliases)))
+    # (b) predictable 0644 temp can be overwritten before os.replace: target corrupted.
+    reproduced=False; detail=''
+    for attempt in range(3):
+        with tempfile.TemporaryDirectory(prefix='s34_tamper_') as td:
+            root=Path(td); target=root/'out.bin'
+            payload=b'B'*(32*1024*1024)
+            pid=os.getpid(); stop=threading.Event(); hits=[0]
+            def racer2():
+                pat=str(root/f'.s34.{pid}.*.tmp')
+                while not stop.is_set():
+                    for t in glob.glob(pat):
+                        try:
+                            if os.stat(t).st_size>=len(payload):
+                                fd=os.open(t,os.O_WRONLY|os.O_NOFOLLOW)
+                                try:
+                                    os.pwrite(fd,b'EVIL',0); hits[0]+=1
+                                finally: os.close(fd)
+                        except OSError: pass
+            th=threading.Thread(target=racer2,daemon=True); th.start()
+            try: au.write_regular_bytes_safe(target,payload,'tamper')
+            finally: stop.set(); th.join(timeout=2)
+            b=target.read_bytes()
+            detail=(hits[0],b[:8],len(b))
+            if b.startswith(b'EVIL'): reproduced=True; break
+    check(S,'temp content tamper (atomicity break)',reproduced,detail)
+
+'''
+s=s.replace(marker,insert+marker)
+s=s.replace("p1(); p2(); p3(); p4(); p5(); cert_section(); zoneb(); cli_and_parity(); hygiene()",
+            "p1(); p2(); p3(); p4(); p5(); cert_section(); zoneb(); temp_races(); cli_and_parity(); hygiene()")
+open(p,'w').write(s)
+print('patched')
+PY
+python3 -B /tmp/verify_s34.py
+patched
+Traceback (most recent call last):
+  File "/tmp/verify_s34.py", line 814, in <module>
+    raise SystemExit(main())
+                     ~~~~^^
+  File "/tmp/verify_s34.py", line 797, in main
+    p1(); p2(); p3(); p4(); p5(); cert_section(); zoneb(); temp_races(); cli_and_parity(); hygiene()
+                                                           ~~~~~~~~~~^^
+  File "/tmp/verify_s34.py", line 675, in temp_races
+    try: au.write_regular_bytes_safe(target,payload,'racew')
+         ^^
+NameError: name 'au' is not defined
+> build · deepseek-v4.1-flash
+$ cd /tmp && python3 - <<'PY'
+p='/tmp/verify_s34.py'
+s=open(p).read()
+s=s.replace("def temp_races():\n    S='ZONEB'", "def temp_races():\n    S='ZONEB'\n    sys.path.insert(0,str(ROOT))\n    import mdl_rosen_similarity_audit as au")
+open(p,'w').write(s)
+print('patched')
+PY
+python3 -B /tmp/verify_s34.py
+patched
+{"detail":"certificate: CWD unavailable ([Errno 2] No such file or directory)","error_code":"CWD_UNAVAILABLE","valid":false}
+{"detail":"argv: lone UTF-16 surrogate forbidden","error_code":"INVALID_UTF8_SURROGATE","valid":false}
+=== S34 INDEPENDENT VERIFIER ===
+[CERT] 21/21 pass, 0 fail
+[HYGIENE] 17/17 pass, 0 fail
+[P1] 46/46 pass, 0 fail
+[P2] 47/47 pass, 0 fail
+[P3] 37/37 pass, 0 fail
+[P4] 15/15 pass, 0 fail
+[P5] 18/18 pass, 0 fail
+[ZONEB] 117/118 pass, 1 fail
+TOTAL 318/319 pass, 1 fail
+
+--- FAILURES ---
+ZONEB: secondary audit rejects bool sturm? :: accepted True as 1
+> build · deepseek-v4.1-flash
+$ cd /tmp && python3 -B - <<'PY'
+import sys, copy, json
+sys.dont_write_bytecode=True
+sys.path.insert(0,'[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s34-r1-dsgo')
+import mdl_rosen_similarity_audit as au
+c=json.load(open('[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s34-r1-dsgo/mdl_rosen_similarity_certificate.json'))
+for val in (True, 1.0, 1, 3.0, True):
+    pl=copy.deepcopy(c['payload'])
+    pl['pillar3_rosen_similarity_bifurcation']['cusp_normal_form_obstruction']['supercritical_a1_b0']['sturm_real_roots']=val
+    pl['pillar3_rosen_similarity_bifurcation']['cusp_normal_form_obstruction']['multi_phase_a_neg4_b0']['sturm_real_roots']=3 if val is not 3.0 else 3.0
+    try:
+        r=au.secondary_audit_payload(pl)
+        print(repr(val),'ACCEPTED',r)
+    except Exception as e:
+        print(repr(val),'rejected',getattr(e,'code',type(e).__name__))
+PY
+<stdin>:9: SyntaxWarning: "is not" with 'float' literal. Did you mean "!="?
+True ACCEPTED {'secondary_audit_passed': True}
+1.0 ACCEPTED {'secondary_audit_passed': True}
+1 ACCEPTED {'secondary_audit_passed': True}
+3.0 rejected SECONDARY_AUDIT_FAILED
+True ACCEPTED {'secondary_audit_passed': True}
+> build · deepseek-v4.1-flash
+$ cd /tmp && python3 -B - <<'PY'
+import sys, copy, json
+sys.dont_write_bytecode=True
+sys.path.insert(0,'[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s34-r1-dsgo')
+import mdl_rosen_similarity_audit as au
+c=json.load(open('[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s34-r1-dsgo/mdl_rosen_similarity_certificate.json'))
+for s,m in [(True,3),(1.0,3),(1,3.0),(True,3.0),(1.0,3.0)]:
+    pl=copy.deepcopy(c['payload'])
+    p3=pl['pillar3_rosen_similarity_bifurcation']['cusp_normal_form_obstruction']
+    p3['supercritical_a1_b0']['sturm_real_roots']=s
+    p3['multi_phase_a_neg4_b0']['sturm_real_roots']=m
+    try:
+        r=au.secondary_audit_payload(pl)
+        print(repr(s),repr(m),'ACCEPTED')
+    except Exception as e:
+        print(repr(s),repr(m),'rejected',getattr(e,'code',type(e).__name__))
+PY
+True 3 ACCEPTED
+1.0 3 ACCEPTED
+1 3.0 ACCEPTED
+True 3.0 ACCEPTED
+1.0 3.0 ACCEPTED
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s34-r1-dsgo && for spec in "-I -B" "-I -O -B" "-I -B -W error" "-I -O -B -W error" "-B"; do echo "=== $spec ==="; env PYTHONHASHSEED=42 python3 $spec test_mdl_rosen_similarity_r5.py 2>&1 | tail -4; done
+=== -I -B ===
+----------------------------------------------------------------------
+Ran 4 tests in 0.742s
+
+OK
+=== -I -O -B ===
+----------------------------------------------------------------------
+Ran 4 tests in 0.832s
+
+OK
+=== -I -B -W error ===
+----------------------------------------------------------------------
+Ran 4 tests in 0.810s
+
+OK
+=== -I -O -B -W error ===
+----------------------------------------------------------------------
+Ran 4 tests in 0.864s
+
+OK
+=== -B ===
+----------------------------------------------------------------------
+Ran 4 tests in 0.782s
+
+OK
+> build · deepseek-v4.1-flash
+$ command -v aletheia || true; ls -la [REDACTED_SECRET:unix_home_path]/.local/bin 2>/dev/null | head; find [REDACTED_SECRET:unix_home_path] -maxdepth 3 -name 'aletheia*' -type f 2>/dev/null | head
+total 83920
+drwxr-xr-x 1 shahid shahid      552 Nov 22 06:10 .
+drwxr-xr-x 1 shahid shahid       58 Oct 12 02:50 ..
+-rwxr-xr-x 1 shahid shahid     4325 Oct 14 16:26 airvpn
+-rwxr-xr-x 1 shahid shahid      109 Oct  8 16:10 architect
+-rwxr-xr-x 1 shahid shahid      105 Oct  8 16:10 coder
+-rwxr-xr-x 1 shahid shahid     4869 Oct 12 13:48 cue
+-rwxr-xr-x 1 shahid shahid      108 Oct  8 16:10 director
+-rwxr-xr-x 1 shahid shahid     2881 Oct 12 05:18 exo-watch
+-rwxr-xr-x 1 shahid shahid    35565 Nov 20 15:52 gemini-extract
+> build · deepseek-v4.1-flash
+$ cat > /tmp/s34_p2_evidence.py <<'PY'
+from fractions import Fraction as F
+# independent minimal exact machinery
+def fmt(q,n=6):
+    q=F(q); neg=q<0; a=-q if neg else q; sc=10**n
+    r=(a.numerator*sc*10//a.denominator+5)//10
+    w,f=divmod(r,sc); return ('-' if neg else '')+f'{w}.{f:0{n}d}'
+def ln2(n=80):
+    t=F(0); p=3
+    for k in range(n):
+        t+=F(2,(2*k+1)*p); p*=9
+    return t,t+F(9,4*(2*n+1)*p)
+LO,HI=ln2(80)
+def expbr(xl,xh,n=60):
+    lo=F(0); hi=F(0); tl=F(1); th=F(1)
+    for k in range(n):
+        lo+=tl; hi+=th; tl=tl*xl/(k+1); th=th*xh/(k+1)
+    return lo,hi+th/(1-xh/(n+1))
+def p2(e):
+    e=F(e); ip=e.numerator//e.denominator; fp=e-ip; base=F(1<<ip)
+    if fp==0: return base,base
+    a,b=expbr(fp*LO,fp*HI); return base*a,base*b
+alpha=F(18821,10000); C=F(399034,10000)
+N=3208642560
+print("ln2",fmt(LO,15),fmt(HI,15))
+for b in [F(4),F(9,2),F(5),F(6),F(8)]:
+    pl,ph=p2(alpha*b)
+    nlo,nhi=pl/(alpha*C),ph/(alpha*C)
+    blo,bhi=pl/(alpha*C*LO),ph/(alpha*C*HI)
+    print(f"b={b}: nats {fmt(nlo)}..{fmt(nhi)}  bits {fmt(blo)}..{fmt(bhi)}  factor {fmt(nlo/blo,4)}")
+# b=4.5 stationarity
+b=F(9,2); pl,ph=p2(alpha*b); tn=pl/(alpha*C)
+rlo,rhi=F(1)/ph,F(1)/pl
+print("nats derivative bracket",fmt(1-tn*C*alpha*rhi,9),fmt(1-tn*C*alpha*rlo,9))
+print("bits derivative bracket",fmt(1-tn*C*alpha*LO*rhi,9),fmt(1-tn*C*alpha*HI*rlo,9))
+# margins at b=4.5
+d=F(1,4); ql,qh=p2(alpha*d)
+print("nats +margin",fmt(d+(F(1)/qh-1)/(alpha*LO))," -margin",fmt(-d+(ql-1)/(alpha*HI)))
+print("bits +margin",fmt(d+(F(1)/qh-1)/alpha)," -margin",fmt(-d+(ql-1)/alpha))
+# breakeven EBG wiki/py
+for lbl,bpw,kl in [('wiki',F(44999024905563285,10**16),F(94284,10**6)),('py',F(44999024905563285,10**16),F(39951,10**6))]:
+    n=(16-bpw)*LO/kl; bi=(16-bpw)/kl
+    print(lbl,"nats T/N",fmt(n),"tokB",fmt(n*N/10**9,3),"bits T/N",fmt(bi),"tokB",fmt(bi*N/10**9,3))
+PY
+python3 -B /tmp/s34_p2_evidence.py
+ln2 0.693147180559945 0.693147180559945
+b=4: nats 2.458225..2.458225  bits 3.546469..3.546469  factor 0.6931
+b=9/2: nats 4.719608..4.719608  bits 6.808955..6.808955  factor 0.6931
+b=5: nats 9.061293..9.061293  bits 13.072683..13.072683  factor 0.6931
+b=6: nats 33.400943..33.400943  bits 48.187375..48.187375  factor 0.6931
+b=8: nats 453.832760..453.832760  bits 654.742272..654.742272  factor 0.6931
+nats derivative bracket 0.000000000 0.000000000
+bits derivative bracket 0.306852819 0.306852819
+nats +margin 0.036675  -margin 0.045586
+bits +margin 0.102134  -margin -0.045115
+wiki nats T/N 84.545206 tokB 271.275 bits T/N 121.972949 tokB 391.368
+py nats T/N 199.525923 tokB 640.207 bits T/N 287.855060 tokB 923.624
+> build · deepseek-v4.1-flash
+$ cd /tmp && python3 -B /tmp/s34_temp_link2.py && python3 -B /tmp/s34_temp_race.py
+links made 1
+aliases with full payload: 1 of 1
+target matches payload: True
+hardlink race: (19, b'<missing>', 9, b'CERT_PAYLOAD_AAAAAAAAAAAAAAAAAAA', 33554445, False)
+content tamper: (44, b'EVILAAAAAAAAAAAA', 67108864, True)
+> build · deepseek-v4.1-flash
+$ find [REDACTED_SECRET:unix_home_path] -maxdepth 4 -iname '*aletheia*' 2>/dev/null | head -20; python3 -B -c "import aletheia" 2>&1 | head -3
+[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps
+[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/aletheia
+[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/aletheia-v2
+[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/aletheia-v21-proposals
+[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/aletheia-corpus
+[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/aletheia-fix-symlink-escapes
+[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/aletheia-v21-upgrades
+[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/aletheia-fix-issue11
+[REDACTED_SECRET:unix_home_path]/Projects/expedition/aletheia-stage
+[REDACTED_SECRET:unix_home_path]/Projects/expedition/symbiosis/aletheia-mde
+[REDACTED_SECRET:unix_home_path]/Projects/expedition/aletheia-v11-stage
+[REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s19d-aletheia-v21-magnetic-field-upgrades
+[REDACTED_SECRET:unix_home_path]/Projects/expedition/docs/ALETHEIA_POST_COMPACTION_RUNBOOK.md
+[REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s31-aletheia-v22-society-misfolding-tomography
+[REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s31-aletheia-v22-society-misfolding-tomography/aletheia_v22_misfolding_oracle.py
+[REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s31-aletheia-v22-society-misfolding-tomography/aletheia_v22_misfolding_audit.py
+[REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s31-aletheia-v22-society-misfolding-tomography/test_aletheia_v22_misfolding_r5.py
+[REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s31-aletheia-v22-society-misfolding-tomography/ALETHEIA_V22_MISFOLDING_REPORT.md
+[REDACTED_SECRET:unix_home_path]/Projects/expedition/track-s31-aletheia-v22-society-misfolding-tomography/aletheia_v22_misfolding_certificate.json
+[REDACTED_SECRET:unix_home_path]/.gemini/config/plugins/aletheia-research
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+    import aletheia
+> build · deepseek-v4.1-flash
+$ ls -la [REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/aletheia 2>/dev/null | head -20; ls -la [REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/aletheia-v2 2>/dev/null | head -20
+total 68
+drwxr-xr-x 1 shahid shahid   306 Nov 20 20:03 .
+drwxr-xr-x 1 shahid shahid  4224 Nov 23 11:27 ..
+drwxr-xr-x 1 shahid shahid   126 Nov 20 20:03 adapters
+drwxr-xr-x 1 shahid shahid    14 Nov 20 20:03 .agents
+-rw-r--r-- 1 shahid shahid  4348 Nov 21 15:47 AGENTS.md
+drwxr-xr-x 1 shahid shahid   292 Nov 21 20:17 aletheia
+-rw-r--r-- 1 shahid shahid  3646 Nov 20 19:54 CONTRIBUTING.md
+drwxr-xr-x 1 shahid shahid   426 Nov 20 20:03 domains
+drwxr-xr-x 1 shahid shahid   368 Nov 21 15:46 evidence
+drwxr-xr-x 1 shahid shahid    44 Nov 20 20:03 examples
+drwxr-xr-x 1 shahid shahid   182 Nov 23 11:17 .git
+drwxr-xr-x 1 shahid shahid    18 Nov 20 20:03 .github
+-rw-r--r-- 1 shahid shahid    92 Nov 20 19:53 .gitignore
+-rw-r--r-- 1 shahid shahid  7249 Nov 20 19:53 LICENSE
+drwxr-xr-x 1 shahid shahid   262 Nov 20 20:03 prompts
+-rw-r--r-- 1 shahid shahid  1243 Nov 21 15:43 pyproject.toml
+-rw-r--r-- 1 shahid shahid 12886 Nov 21 15:46 README.md
+drwxr-xr-x 1 shahid shahid   176 Nov 20 20:03 schemas
+drwxr-xr-x 1 shahid shahid    34 Nov 20 19:54 spec
+total 88
+drwxr-xr-x 1 shahid shahid   330 Nov 21 23:49 .
+drwxr-xr-x 1 shahid shahid  4224 Nov 23 11:27 ..
+drwxr-xr-x 1 shahid shahid   126 Nov 21 23:35 adapters
+drwxr-xr-x 1 shahid shahid    14 Nov 21 23:35 .agents
+-rw-r--r-- 1 shahid shahid  4785 Nov 21 23:52 AGENTS.md
+drwxr-xr-x 1 shahid shahid   310 Nov 22 06:36 aletheia
+-rw-r--r-- 1 shahid shahid  8774 Nov 22 06:48 CHANGELOG.md
+-rw-r--r-- 1 shahid shahid  5358 Nov 21 23:52 CONTRIBUTING.md
+drwxr-xr-x 1 shahid shahid   426 Nov 21 23:35 domains
+drwxr-xr-x 1 shahid shahid   382 Nov 21 23:49 evidence
+drwxr-xr-x 1 shahid shahid    44 Nov 21 23:35 examples
+drwxr-xr-x 1 shahid shahid   220 Nov 23 11:17 .git
+drwxr-xr-x 1 shahid shahid    18 Nov 21 23:35 .github
+-rw-r--r-- 1 shahid shahid    92 Nov 21 23:35 .gitignore
+-rw-r--r-- 1 shahid shahid  7249 Nov 21 23:35 LICENSE
+drwxr-xr-x 1 shahid shahid   322 Nov 21 23:49 prompts
+-rw-r--r-- 1 shahid shahid  1284 Nov 21 23:45 pyproject.toml
+-rw-r--r-- 1 shahid shahid 14683 Nov 22 06:21 README.md
+drwxr-xr-x 1 shahid shahid   176 Nov 21 23:35 schemas
+> build · deepseek-v4.1-flash
+$ find [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/v1-s32-r1.GnJ2YV -maxdepth 2 -type f -printf '%p\n' 2>/dev/null | head -40; find [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/v1-s32-r1.GnJ2YV -maxdepth 2 -type d -printf '%p\n' 2>/dev/null
+(no output)
+> build · deepseek-v4.1-flash
+$ cd /tmp && python3 -B /tmp/verify_s34.py > /tmp/verify_s34.out 2>&1; rc=$?; tail -20 /tmp/verify_s34.out; echo "rc=$rc"
+{"detail":"certificate: CWD unavailable ([Errno 2] No such file or directory)","error_code":"CWD_UNAVAILABLE","valid":false}
+{"detail":"argv: lone UTF-16 surrogate forbidden","error_code":"INVALID_UTF8_SURROGATE","valid":false}
+=== S34 INDEPENDENT VERIFIER ===
+[CERT] 21/21 pass, 0 fail
+[HYGIENE] 17/17 pass, 0 fail
+[P1] 46/46 pass, 0 fail
+[P2] 47/47 pass, 0 fail
+[P3] 37/37 pass, 0 fail
+[P4] 15/15 pass, 0 fail
+[P5] 18/18 pass, 0 fail
+[ZONEB] 117/118 pass, 1 fail
+TOTAL 318/319 pass, 1 fail
+
+--- FAILURES ---
+ZONEB: secondary audit rejects bool sturm? :: accepted True as 1
+rc=1
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s34-r1-dsgo && rm -rf __pycache__ && ls -la
+total 164
+drwxr-xr-x 1 shahid shahid   314 Nov 23 11:54 .
+drwx------ 1 shahid shahid    22 Nov 23 11:51 ..
+-rw-r--r-- 1 shahid shahid 26994 Nov 23 10:30 mdl_rosen_similarity_audit.py
+-rw-r--r-- 1 shahid shahid  9528 Nov 23 10:23 mdl_rosen_similarity_certificate.json
+-rw-r--r-- 1 shahid shahid 57733 Nov 23 10:23 mdl_rosen_similarity_oracle.py
+-rw-r--r-- 1 shahid shahid 14866 Nov 23 10:33 MDL_ROSEN_SIMILARITY_REPORT.md
+-rw-r--r-- 1 shahid shahid 46444 Nov 23 10:30 test_mdl_rosen_similarity_r5.py
+> build · deepseek-v4.1-flash
+$ cd /tmp && python3 - <<'PY'
+p='/tmp/verify_s34.py'
+s=open(p).read()
+s=s.replace("check(S,f'cli {name} no crash',r.returncode in (0,2),f'rc={r.returncode} err={r.stderr[:120]}')",
+            "check(S,f'cli {name} rc2',r.returncode==2,f'rc={r.returncode} err={r.stderr[:120]}')")
+open(p,'w').write(s)
+print('patched')
+PY
+python3 -B /tmp/verify_s34.py > /tmp/verify_s34.out 2>&1; rc=$?; tail -18 /tmp/verify_s34.out; echo "rc=$rc"
+patched
+{"detail":"certificate: CWD unavailable ([Errno 2] No such file or directory)","error_code":"CWD_UNAVAILABLE","valid":false}
+{"detail":"argv: lone UTF-16 surrogate forbidden","error_code":"INVALID_UTF8_SURROGATE","valid":false}
+=== S34 INDEPENDENT VERIFIER ===
+[CERT] 21/21 pass, 0 fail
+[HYGIENE] 17/17 pass, 0 fail
+[P1] 46/46 pass, 0 fail
+[P2] 47/47 pass, 0 fail
+[P3] 37/37 pass, 0 fail
+[P4] 15/15 pass, 0 fail
+[P5] 18/18 pass, 0 fail
+[ZONEB] 116/118 pass, 2 fail
+TOTAL 317/319 pass, 2 fail
+
+--- FAILURES ---
+ZONEB: secondary audit rejects bool sturm? :: accepted True as 1
+ZONEB: temp content tamper (atomicity break) :: (0, b'BBBBBBBB', 33554432)
+rc=1
+> build · deepseek-v4.1-flash
+$ cd /tmp && python3 - <<'PY'
+p='/tmp/verify_s34.py'
+s=open(p).read()
+old="""            th=threading.Thread(target=racer2,daemon=True); th.start()
+            try: au.write_regular_bytes_safe(target,payload,'tamper')
+            finally: stop.set(); th.join(timeout=2)"""
+new="""            th=threading.Thread(target=racer2,daemon=True); th.start()
+            orig_fsync=os.fsync
+            def slow_fsync(fd):
+                time.sleep(0.2)
+                return orig_fsync(fd)
+            os.fsync=slow_fsync
+            try: au.write_regular_bytes_safe(target,payload,'tamper')
+            finally:
+                os.fsync=orig_fsync
+                stop.set(); th.join(timeout=2)"""
+assert old in s
+s=s.replace(old,new)
+open(p,'w').write(s)
+print('patched')
+PY
+python3 -B /tmp/verify_s34.py > /tmp/verify_s34.out 2>&1; rc=$?; tail -18 /tmp/verify_s34.out; echo "rc=$rc"
+patched
+{"detail":"certificate: CWD unavailable ([Errno 2] No such file or directory)","error_code":"CWD_UNAVAILABLE","valid":false}
+{"detail":"argv: lone UTF-16 surrogate forbidden","error_code":"INVALID_UTF8_SURROGATE","valid":false}
+=== S34 INDEPENDENT VERIFIER ===
+[CERT] 21/21 pass, 0 fail
+[HYGIENE] 17/17 pass, 0 fail
+[P1] 46/46 pass, 0 fail
+[P2] 47/47 pass, 0 fail
+[P3] 37/37 pass, 0 fail
+[P4] 15/15 pass, 0 fail
+[P5] 18/18 pass, 0 fail
+[ZONEB] 117/118 pass, 1 fail
+TOTAL 318/319 pass, 1 fail
+
+--- FAILURES ---
+ZONEB: secondary audit rejects bool sturm? :: accepted True as 1
+rc=1
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s34-r1-dsgo && find . -maxdepth 2 -name '__pycache__' -o -name '*.pyc'; ls -la
+total 164
+drwxr-xr-x 1 shahid shahid   314 Nov 23 11:54 .
+drwx------ 1 shahid shahid    22 Nov 23 11:51 ..
+-rw-r--r-- 1 shahid shahid 26994 Nov 23 10:30 mdl_rosen_similarity_audit.py
+-rw-r--r-- 1 shahid shahid  9528 Nov 23 10:23 mdl_rosen_similarity_certificate.json
+-rw-r--r-- 1 shahid shahid 57733 Nov 23 10:23 mdl_rosen_similarity_oracle.py
+-rw-r--r-- 1 shahid shahid 14866 Nov 23 10:33 MDL_ROSEN_SIMILARITY_REPORT.md
+-rw-r--r-- 1 shahid shahid 46444 Nov 23 10:30 test_mdl_rosen_similarity_r5.py
+> build · deepseek-v4.1-flash
+## Verdict: **PARTIAL/FRAGILE**
+
+**The five mathematical pillars are numerically verified, but the report’s Zone-B atomic-writer/hardlink-protection and “schema-safe fail-closed” secondary-audit claims are falsified, and P2’s “exact optimal \(b^*(T/N)\)” is unit-ambiguous and not actually certified.**
+
+No audited file was modified. An early non-`-B` import created `__pycache__`; I removed it and all later runs used `-B`. Final directory contains only the original 5 files.
+
+### Independent verifier
+
+`/tmp/verify_s34.py` (pure `int`/`Fraction` math from scratch; audited modules imported only as black boxes for executable CS-20 and Zone-B behavior).
+
+| Section | Result |
+|---|---:|
+| P1 MDL / prequential / requential | **46/46** |
+| P2 siliquant Pareto / break-even / bitrate | **47/47** (under the code’s implied nats convention) |
+| P3 Rosen / vdW / Sturm / cusp | **37/37** |
+| P4 iso-MDL misfolding / DPI | **15/15** |
+| P5 executable CS-20 gate | **18/18** |
+| Certificate parity | **21/21** |
+| Hygiene / AST / hashes | **17/17** |
+| Zone-B | **117/118** |
+| **Total** | **318/319** |
+
+The single failing assertion is deliberate: `secondary_audit_payload` **accepts `True`/`1.0`/`3.0` for exact Sturm root counts**.
+
+Also verified:
+- File SHA `76438fbd…`, payload `34ec4a47…`, certificate `b6b6d78a…`, `--check` output `684972b8…` all exact.
+- 5/5 runtime modes bit-identical (`-I -B`, `-I -O -B`, `-I -B -W error`, `-I -O -B -W error`, `PYTHONHASHSEED=42 -B` without `-I`); 15/15 parity comparisons.
+- Test suite: **4/4 OK ×5 modes = 20/20**.
+- 25/25 crafted/malformed JSON files returned **rc=2**; **0 rc=1 crashes**. `10**4300`, 4097-bit ints, deep nesting, duplicate keys, NaN/Infinity, floats, BOM/CRLF, surrogates, NUL, symlink/FIFO/dir/`/dev/null`, `/proc/kallsyms`, `chmod 000`, deleted CWD, and all `--write/--check/-…=--json` forms fail closed.
+- AST: **0 bare `assert`s**, **0 float literals**, **0 `float()` calls** across all 3 `.py` files; no personal-path leaks.
+
+### Defects found
+
+**1. Atomic writer temp-file TOCTOU / hardlink bypass — critical**
+- `mdl_rosen_similarity_audit.py:208-225` creates a predictable `.s34.<pid>.<seq>.tmp` with mode `0o644`; `:226-239` writes, fsyncs, and `os.replace`s it. The `st_nlink == 1` check at `:199-207` applies only to the **target leaf**, never to the temp inode.
+- **Hardlink bypass:** a same-directory attacker can unlink a victim path and `os.link(temp, victim)` after the writer creates the temp. The writer then writes the payload through the shared inode, bypassing `HARDLINK_FORBIDDEN`. Reproduced: **44/44 aliases contained the full 16 MiB payload** in one run; verifier run produced a full-payload alias.
+- **Content tamper:** the 0644 temp can be opened and `pwrite`-modified before `os.replace`; the final target begins `EVIL` instead of the payload. Reproduced with 44 pwrite hits in a 64 MiB run, and deterministically with a 0.2 s slow fsync.
+- The suite’s “0 clobbers” test only races the *target*, not the temp. The “standard POSIX same-directory-write” atomicity claim is therefore false.
+
+**2. `secondary_audit_payload` is not type-exact — falsifies “schema-safe fail-closed”**
+- `audit.py:481-482`: `sturm_real_roots == 1` / `== 3` accepts `True == 1`, `1.0 == 1`, `3.0 == 3`.
+- Direct calls accepted **5/5** bool/float variants. The `--check` path is protected first by canonical replay, so this is a helper-level soundness hole, not a CLI bypass.
+
+**3. P2 optimal \(b^*(T/N)\) is conditional and uncertified**
+- The code’s break-even `(16-b)·ln2/KL` and schedule `2^{αb}/(αC)` are mutually consistent **only if `KL` is in nats** and the data term is \(T·KL/\ln 2\) bits. The report never states the units.
+- If `kl_mean` is bits (the natural reading alongside `bpw` and P1’s bit-denominated KL), **5/5 schedule entries and 8/8 break-even values are off by \(1/\ln 2\)**:
+  - b=4.5: `4.719608` vs `6.808955`
+  - EBG Wiki: `271.275B` vs `391.368B`
+  - EBG Python: `640.207B` vs `923.624B`
+  - \(dL/db\) at b=4.5: `0` vs `0.306852819`
+  - \(d²L/db²\): `1.304572` vs `0.9043`
+  - minus margin: `+0.045586` vs `-0.045115`
+- The code never checks \(dL/db=0\) at the reported schedule; `schedule_convex_ok` checks only margins/second derivative. A schedule scaled by \(1/\ln 2\) would still yield `all_verified=true`. The “exact optimal” schedule is asserted, not certified.
+- The log-convex “law” is an empirical fit, not exact: ZBG b496 predicted `0.216168` vs pinned `0.215755`; b560 `0.112607` vs `0.112601`; b624 `0.058640` vs `0.058527` (~0.19% endpoint residuals). Only the rational arithmetic is exact.
+
+**4. Hardcoded / uncomputed empirical metrics**
+- P2: all 18 variant metrics plus `α`, `C` are pinned literals; no source-data digest or `measured_live_*` flag. The certificate hashes the code’s constants, not `gemma-3-4b-it.jsonl`.
+- P5: W1 discriminant `-611/100`, W5 `-297/1000`/`164/100`, and clean pair 1 disc/labels are hardcoded. **2/5 deny witnesses and 1/3 clean pairs are not computed**; only W2/W3/W4 and clean 2/3 use live-computed B*/vdW/DPI. The “5 live expedition witnesses” claim is unsupported for W1/W5.
+- P4 is an explicitly synthetic 64×16 model, not the actual `token_embd`.
+
+**5. Tautological “verification”**
+- P1 cancellation and crossover are zero/true **by definition**; those flags cannot fail.
+- P3 vdW “commutation” is vacuous: `tr` is defined from the EOS, so the residual is zero by construction at all 3 gas points.
+- P5 “4 exact commutation checks” are label/sign/threshold heuristics, not commutation diagrams.
+
+**6. Prose overclaims**
+- “No smooth similarity map” is not proven by `1 ≠ 3`; that only proves no bijection of the real solution sets.
+- “0 floats” is true for AST literals/calls, but `test_mdl_rosen_similarity_r5.py:491` deliberately creates a runtime float via `json.loads("1.5")`.
+- “0 clobbers”/“atomic writer” is false for the temp inode (see defect 1).
+- “142/142 mutants”, “36/36 BoolOp sweep”, “41/41 fuzzer”, “2/2 R4”, “0 findings” are **not reproducible here**: no `aletheia` binary on `PATH`.
+- Minor: test line 653 uses a nested tuple, so it exercises `INVALID_ARGV`, not the space-form path it appears to label.
+- The P2 table header “T/N (Tokens)” lists ratios; the token counts are the parenthesized billions.
+
+### Bottom line
+
+- **Math: verified** — P1, P3, P4, P5 and P2’s arithmetic all replicate exactly under the code’s conventions; hashes, certificate replay, CLI parity, parsers, and most Zone-B guards are solid.
+- **Security/certification: falsified** — the atomic writer’s temp file is hardlinkable and writable by a same-directory attacker, the exported secondary audit accepts bool/float root counts, and P2’s “exact optimal” schedule is unit-ambiguous with no first-order check.
+- Therefore **not VERIFIED**; best classification is **PARTIAL/FRAGILE**. If the Zone-B “atomic writer / 0 clobbers” claim is treated as a top-line deliverable, that subclaim is **FALSIFIED**.

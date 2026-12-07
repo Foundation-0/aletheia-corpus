@@ -1,0 +1,47 @@
+## Round-4 Hotfix Clearance Audit — EXP-SGQ4-V2 (read-only)
+
+Method: static verification of all 5 hotfix items + `sha256sum -c SHA256SUMS` + full dry-run execution in a throwaway copy (`~/.hermes/cache/scratch/r4copy`); the snapshot itself was not written to. No P0/P1-level defect found.
+
+### Verified hotfix items (evidence)
+
+1. mb=1 / allocator fix — CONFIRMED
+   - `micro_batch_size=1` reaches the kernel from `PREREG_SGQ4_V2_BASE_RLVR.json:85` → `modal_sgq4_v2_base_rlvr.py:749` → `sgq4_v2_base_rlvr.py:1214` (`nograd_mb`), used for both no-grad passes (`:1222`, `:1237`) and training (`eff_micro`, `:1302`). Same shape on both paths, so no GEMM/padding mismatch.
+   - `torch.cuda.empty_cache()` after `ref_logps` (`:1226-1227`) and after `old_logps` (`:1241-1242`).
+   - `PYTORCH_CUDA_ALLOC_CONF="expandable_segments:True"` at `modal_sgq4_v2_base_rlvr.py:606`, `import torch` only at `:610`. I grepped the whole spawn import chain (`modal_*`, `sgq4_common/dataset/lean_verifier/stage1/stage01`) — no top-level `torch/transformers/vllm` import, so the env var is genuinely in place before allocator init.
+   - `"cublas_status_alloc_failed"` caught with `"out of memory"` at `sgq4_v2_base_rlvr.py:1379` (with clean step restart at `:1383-1395`).
+2. MoE `k3` spike fix — CONFIRMED
+   - `log_ratio_clamp=5.0`: default `:912`, passed to `compute_chunked_dr_grpo_loss` `:1365`, applied at `:751/757/764` (ρ and u both clamped → max `exp(5)=148.4`, not 22,026).
+   - `lr_max 1.5e-5 → lr_min 5e-6`: `:1445-1449`, prereg `:80-81`. `kl_stop_threshold=0.50` / `kl_base_stop_threshold=1.50`: `:910-911`, enforced `:1442-1449`, prereg `:88-89`.
+   - Intact: `eps=0.2` (`:696/908/1360`), `beta=0.02` k3 anchor (`:751/765/1361`), `1/sqrt(c)` AST-dedup zero-mean advantage (`:239-278`).
+3. Budget cap & timeout — CONFIRMED (and proven fail-closed live)
+   - `V2_DEFAULT_TIMEOUT_SECONDS = 6600` (`modal:122`) → `6600/3600*6.9 = 12.65`; ledger prior `1.9816` (`artifacts/modal_spend_ledger.json:8,84`) → **14.6316 ≤ 15.00**; global **28.453 ≤ 107.00** — reproduced byte-identically by `v2_dry_run_plan.json:6,8,18-24` (payload sha `7feb09a9…` recomputed, identical).
+   - Guard `enforce_v2_cumulative_spend_guard` (`modal:279-317`, called `:2183-2187` and at dry-run). Executed negative tests against a copied ledger: prior 2.5 → `ERR_V2_CUMULATIVE_CAP $15.15`; total 95.0 → `ERR_V2_GLOBAL_LADDER_CAP $107.65`; `--timeout-seconds 1700` and `7830` → `ERR_V2_TIMEOUT_BOUNDS [1800, 7800]`.
+   - `1800 ≤ 6600 ≤ 7800` (`:331-342`); `train_loop_deadline = t0+min(5400, 6600-1260) = t0+5340` (`:1088`) < `eval_deadline = t0+max(180, 6600-180) = t0+6420` (`:1578`) — 1,260 s reserve, 180 s post-eval margin.
+4. Teardown / serialization — CONFIRMED
+   - `int(q["active_apps"])` at `modal:2249` matches the key actually returned by `query_modal_zero_deployments` (`modal_sgq4_stage01.py:323`); zero occurrences of `active_apps_count` remain.
+   - `SGQ4Error → RuntimeError(str(exc)) from None` at `modal:1841-1843`.
+5. SHA256SUMS / test report — CONFIRMED
+   - `sha256sum -c SHA256SUMS`: 25/25 OK; file list diff against the tree is exact (25 files, no extras/missing), `SHA256SUMS` mtime 23:00 > newest source 22:58. Cross-checks hold: prereg sha `f474c410…` = plan `prereg_v2_sha256`; `a1fd84f3…`/`d2b9f6e5…` = `parent_prereg_sha256`/`proposal_sha256`.
+   - Test coverage: `test_sgq4_v2_base_rlvr.py:517` rejects 1700, `:516` rejects 7830, `:513-514` asserts default bound `12.65`.
+
+### Findings
+
+P2
+- `PREREG_SGQ4_V2_BASE_RLVR.json:5` — `authorization_basis` still states `timeout=7680s … = $14.72`, contradicting `budget_policy` in the same file (`:103` 6600s, `:105` $12.65, `:107` $14.6316). Same stale narrative in `modal_sgq4_v2_base_rlvr.py:20-22`. Runtime is bounded by 6600 (tighter, no spend risk), but the SHA-bound prereg is internally inconsistent.
+- `PREREG_SGQ4_V2_BASE_RLVR.json:37` — registered loss formula says `clamp(…, -10, 10)` for log-ratio and `u_t`, while `rlvr_hyperparams:90` sets `log_ratio_clamp 5.0` and the code clamps at 5.0 (`sgq4_v2_base_rlvr.py:1355,1365,751`). The preregistered formula no longer describes the executed update; needs an amendment note before it is used to interpret results.
+
+P3
+- `sgq4_v2_base_rlvr.py:841` (nograd default 4) and `:907` (trainer default 2) — the OOM-prone defaults remain in the signatures; mb=1 arrives only via injected config (`modal:749`). Any future caller omitting the arg silently reverts to the Run #1 shape.
+- `sgq4_v2_base_rlvr.py:888` — no-grad OOM handler matches only `"out of memory"`; `"cublas_status_alloc_failed"` is handled only in the training loop (`:1379`). A CUBLAS alloc failure in the ref/old passes aborts the worker (fail-fast, no silent corruption).
+- `test_sgq4_v2_base_rlvr.py:576,580,581,585,588` — cumulative-guard tests still use the retired `14.72` bound; no assertion on the live boundary (1.9816 + 12.65 = 14.6316 passes, 2.5 + 12.65 fails).
+- No regression test for either item-4 fix (`modal:2249`, `:1841-1843`); `active_apps` appears nowhere in the test module.
+- `sgq4_v2_base_rlvr.py:706,708` — loss docstring still documents `clamp(…, -10, 10)`; runtime clamp is 5.0.
+- No programmatic binding between `PREREG…budget_policy` (`:103,108`) and `V2_DEFAULT_TIMEOUT_SECONDS`/`V2_EVAL_RESERVE_SECONDS` (`modal:122-123`): grep for `budget_policy` returns 0 hits in all `.py` files, so future drift between prereg and code would go undetected (dry-run only records, never compares).
+
+Evidence limitation: `torch` and `pytest` are not installed on this host, so `test_sgq4_v2_base_rlvr.py` (and therefore the numeric claims inside `v2_test_report.json`) could not be re-executed here; the report's structure, `all_passed`, and `dry_run_plan_sha` do match the code and artifacts. Item-5 coverage was verified by reading and by live dry-run, not by test execution.
+
+P0: 0 | P1: 0 | P2: 2 | P3: 6
+
+VERDICT: CLEAR_FOR_LIVE_SPEND
+
+session_id: local-946c2036858b93243962987c40e3b7ba73ed89bb3aab34580a65a82d7879f18f

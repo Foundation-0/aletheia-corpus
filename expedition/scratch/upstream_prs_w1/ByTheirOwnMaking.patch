@@ -1,0 +1,117 @@
+diff --git i/src/alchemi_rsi_experiment.py w/src/alchemi_rsi_experiment.py
+index fce7d1c..62f4571 100644
+--- i/src/alchemi_rsi_experiment.py
++++ w/src/alchemi_rsi_experiment.py
+@@ -473,10 +473,14 @@ class OrthogonalExpandingLoRALinear(nn.Module):
+     def finalize_reference_capture(self, energy_keep: float = 0.990, max_k: int = 512):
+         """Memory-light dual-Gram SVD (M x M with M <= 1024 instead of d_in x d_in eigh)."""
+         self.capturing_cov = False
++        dev = self.base_layer.weight.device
+         if len(self.ref_chunks) > 0:
+             with torch.no_grad():
+-                dev = self.base_layer.weight.device
+                 X = torch.cat(self.ref_chunks, dim=0)  # on CPU float16/32
++                if X.shape[0] == 0:
++                    self.V_in_ref = torch.empty((self.in_features, 0), device=dev, dtype=torch.float32)
++                    self.ref_chunks = []
++                    return
+                 if X.shape[0] > 1024:
+                     idx = torch.linspace(0, X.shape[0] - 1, 1024).long()
+                     X = X[idx]
+@@ -490,12 +494,18 @@ class OrthogonalExpandingLoRALinear(nn.Module):
+                 n_req = int(torch.searchsorted(csum, energy_keep).item()) + 1
+                 valid_pos = int((evals_pos > 1e-6 * float(evals_pos[-1].item() + 1e-12)).sum().item())
+                 k = min(max_k, max(32, n_req), valid_pos, self.in_features // 2)
++                if k <= 0:
++                    self.V_in_ref = torch.empty((self.in_features, 0), device=dev, dtype=torch.float32)
++                    self.ref_chunks = []
++                    return
+                 U_top = U[:, -k:]
+                 inv_s = torch.rsqrt(torch.clamp(evals_pos[-k:], min=1e-8))
+                 V = (Xf.T @ (U_top * inv_s.unsqueeze(0)))
+                 # Re-orthonormalize via thin QR (d_in x k, tiny!) for machine-precision V^T V = I_k
+                 Vq, _ = torch.linalg.qr(V, mode="reduced")
+                 self.V_in_ref = Vq.contiguous()
++        else:
++            self.V_in_ref = torch.empty((self.in_features, 0), device=dev, dtype=torch.float32)
+         self.ref_chunks = []
+ 
+     def bake_active_projection(self):
+diff --git i/tests/test_reference_capture.py w/tests/test_reference_capture.py
+new file mode 100644
+index 0000000..f8a6d18
+--- /dev/null
++++ w/tests/test_reference_capture.py
+@@ -0,0 +1,72 @@
++"""Regression tests for OrthogonalExpandingLoRALinear reference capture."""
++
++from __future__ import annotations
++
++import sys
++from pathlib import Path
++import unittest
++
++import torch
++import torch.nn as nn
++
++ROOT = Path(__file__).resolve().parents[1]
++if str(ROOT) not in sys.path:
++    sys.path.insert(0, str(ROOT))
++
++from src.alchemi_rsi_experiment import OrthogonalExpandingLoRALinear
++
++
++class TestReferenceCapture(unittest.TestCase):
++    def test_zero_activation_chunks_leave_v_in_ref_empty(self) -> None:
++        mod = OrthogonalExpandingLoRALinear(nn.Linear(64, 32, bias=False))
++        mod.start_reference_capture()
++        mod.ref_chunks.append(torch.zeros((8, 64), dtype=torch.float32))
++        mod.finalize_reference_capture()
++        self.assertEqual(tuple(mod.V_in_ref.shape), (64, 0))
++        self.assertEqual(mod.ref_chunks, [])
++
++    def test_empty_row_chunks_and_no_chunks_leave_v_in_ref_empty(self) -> None:
++        mod = OrthogonalExpandingLoRALinear(nn.Linear(16, 8, bias=False))
++        mod.start_reference_capture()
++        mod.ref_chunks.append(torch.empty((0, 16), dtype=torch.float32))
++        mod.finalize_reference_capture()
++        self.assertEqual(tuple(mod.V_in_ref.shape), (16, 0))
++
++        mod.start_reference_capture()
++        mod.finalize_reference_capture()
++        self.assertEqual(tuple(mod.V_in_ref.shape), (16, 0))
++
++    def test_valid_capture_extracts_orthonormal_subspace(self) -> None:
++        gen = torch.Generator().manual_seed(42)
++        mod = OrthogonalExpandingLoRALinear(nn.Linear(16, 8, bias=False))
++        mod.start_reference_capture()
++        mod.ref_chunks.append(torch.randn((12, 16), generator=gen, dtype=torch.float32))
++        mod.finalize_reference_capture()
++        k = mod.V_in_ref.shape[1]
++        self.assertGreater(k, 0)
++        self.assertLessEqual(k, 8)
++        gram = mod.V_in_ref.T @ mod.V_in_ref
++        self.assertTrue(torch.allclose(gram, torch.eye(k), atol=1e-5))
++
++        # Re-capturing over degenerate zero chunks must reset V_in_ref back to empty.
++        mod.start_reference_capture()
++        mod.ref_chunks.append(torch.zeros((4, 16), dtype=torch.float32))
++        mod.finalize_reference_capture()
++        self.assertEqual(tuple(mod.V_in_ref.shape), (16, 0))
++
++    def test_tiny_in_features_and_nonpositive_max_k(self) -> None:
++        mod_tiny = OrthogonalExpandingLoRALinear(nn.Linear(1, 4, bias=False))
++        mod_tiny.start_reference_capture()
++        mod_tiny.ref_chunks.append(torch.ones((4, 1), dtype=torch.float32))
++        mod_tiny.finalize_reference_capture()
++        self.assertEqual(tuple(mod_tiny.V_in_ref.shape), (1, 0))
++
++        mod = OrthogonalExpandingLoRALinear(nn.Linear(16, 8, bias=False))
++        mod.start_reference_capture()
++        mod.ref_chunks.append(torch.ones((4, 16), dtype=torch.float32))
++        mod.finalize_reference_capture(max_k=0)
++        self.assertEqual(tuple(mod.V_in_ref.shape), (16, 0))
++
++
++if __name__ == "__main__":
++    unittest.main()

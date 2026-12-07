@@ -1,0 +1,1817 @@
+diff --git a/ARCHITECTURE.md b/ARCHITECTURE.md
+index 2f31136..7aa98e8 100644
+--- a/ARCHITECTURE.md
++++ b/ARCHITECTURE.md
+@@ -76,7 +76,9 @@ On an isolated canary slot with freshly cleared KV and recurrent state, `warp-mo
+ - **Per-adapter behavioral canaries:** Deterministic checks verifying the target domain habit (such as plain prose checks, UI module rules, or formal proof syntax).
+ - **Cross-adapter conflict canaries:** Prompts that mix domains when multiple adapters mount together (such as a formal proof block inside a plain prose explanation) to catch interference.
+ 
+-Only when every canary passes does `warp-modeld` publish the active `slot_manifest_digest` and write a signed `mount` receipt.
++Only when every canary passes does `warp-modeld` publish the active `slot_manifest_digest` and write a signed `mount` receipt containing an explicit `canary_attestation` block (`warp.canary_attestation/v1`).
++That receipt states the Stage 3 evidence mode (`fixed_suite_regression`, `verifier_sampled_pool`, or `sealed_external_command`), an explicit `evidence_scope` describing what a pass does and does not show, whether an example suite was used (`example_suite_used`), the exact evaluated canary IDs, pool size, and a canonical `transcript_sha256` binding evaluated prompt and response digests without storing prompt plaintext.
++The checked-in `schemas/verifier-canaries.json` file is marked `"example_only": true` as a fixed regression and wiring suite; production deployments should supply a private verifier pool sampled per mount (`canary_sample_preservation` / `canary_sample_per_domain`) or wire an opaque `canary_runner_command` with a pinned `canary_suite_sha256` and `disallow_example_canary_suite: true`.
+ 
+ ### Stage 4: Constant-Time Kill Switch and Multi-Bank State Flush
+ 
+@@ -138,6 +140,6 @@ Agent tool commands and verification jobs never run directly on the host user en
+ Every tool invocation passes through the mandatory executor (`WARP_TOOL_EXECUTOR_REQUIRED=1`), which refuses to run if kernel isolation is unavailable:
+ 
+ - **Namespace isolation (`bubblewrap`):** Runs inside an unprivileged user namespace with an empty network namespace (`CLONE_NEWNET`) by default, private `/tmp`, and scrubbed environment variables.
+-- **Filesystem rules (`Landlock`):** Grants read-write access only to an ephemeral `btrfs` copy-on-write worktree. Mounts protected verifier canary suites, test oracles, and base model weights strictly read-only. Denies access to `warp-modeld` control sockets, ledger files, and host credentials.
++- **Filesystem rules (`Landlock`):** Grants read-write access only to an ephemeral `btrfs` copy-on-write worktree. Mounts base model weights strictly read-only. Explicitly denies access to verifier canary suites (`/etc/warp/canaries`), `warp-modeld` control sockets, ledger files, and host credentials.
+ - **Syscall filter (`seccomp`):** Applies a default-deny BPF filter allowing only the system calls needed by build and test tools.
+ - **Zone A vs Zone B split:** Deterministic builds, conformance checks, and CPU `float64` adapter compilation run in Zone A (no network, pinned toolchain digest, fixed `SOURCE_DATE_EPOCH`). Live GPU inference and external API calls run in Zone B with secret scanning and per-task log size caps.
+diff --git a/README.md b/README.md
+index 18c38d3..cf95077 100644
+--- a/README.md
++++ b/README.md
+@@ -18,7 +18,7 @@ It is built for operators running local open-weight models and coding agents who
+ 
+ - **Verified model gatekeeper (`warp-modeld`):** A zero-dependency Python 3 standard-library service sitting between L4 `exo` and L2 `llama-server`. It checks model fingerprints, lineage hashes, runtime flags, optional L5 `zone-manifest/v0.1` bank-tag pins, exact integer math certificates (including native `siliconcordat/weft` manifest ingestion), and system-owned canary tests before activating any adapter.
+ - **Instant safe rollback:** Base weights stay on read-only storage. A kill switch sets adapter scales to zero, flushes every required slot state bank (`kv_cache`, `ssm_recurrent`, and `lattice_horizontal_streams` for Latent Lattice architectures), quarantines the slot on incomplete flush (`ERR_LATTICE_FLUSH_FAILED`), and writes per-bank signed receipts to an append-only JSONL ledger.
+-- **Mandatory tool sandboxes:** Declarative `Landlock`, `seccomp`, and `bubblewrap` blueprints confine agent tools inside an empty network namespace with read-only access to verifier canaries and base weights.
++- **Mandatory tool sandboxes:** Declarative `Landlock`, `seccomp`, and `bubblewrap` blueprints confine agent tools inside an empty network namespace with read-only access to base weights and explicit denial of `warp-modeld` sockets, signing keys, and verifier canaries.
+ - **Recoverable Linux images (`mkosi` + `btrfs` + UKI):** Declarative Arch Linux profiles (`vmtest`, `compute-rtx3080`, `client-omarchy`) pair read-only `btrfs` root snapshots with archived Unified Kernel Images (UKI) for single-reboot recovery.
+ 
+ ## Repository Layout
+@@ -26,7 +26,7 @@ It is built for operators running local open-weight models and coding agents who
+ | Path | Contents |
+ | --- | --- |
+ | `src/warp_modeld/` | Four-stage fail-closed verifier (`fingerprint.py`, `certificate.py`, `canary.py`, `llama_client.py`, `state_banks.py`, `ledger.py`, `verifier.py`, `server.py`, `cli.py`) |
+-| `schemas/` | Adapter bundle JSON schema (`adapter-bundle.schema.json`), verifier-owned canary suite (`verifier-canaries.json`), and daemon config template (`modeld-config.example.json`) |
++| `schemas/` | Adapter bundle JSON schema (`adapter-bundle.schema.json`), example fixed regression canary suite (`verifier-canaries.json`), and daemon config template (`modeld-config.example.json`) |
+ | `blueprints/mkosi/` | Base Arch `btrfs` + UKI config (zero `sudo`), post-install and ancestor mode-hardening scripts, and `vmtest`, `compute-rtx3080`, and `client-omarchy` profiles |
+ | `blueprints/systemd/` | Hardened service units for `llama-server` (`--lora-init-without-apply`), `warp-modeld`, and pre-upgrade checkpoints |
+ | `blueprints/sandbox/` | `Landlock` rules, default-deny `seccomp` filter, and fail-closed `bubblewrap` tool executor (`WARP_TOOL_EXECUTOR_REQUIRED=1`) |
+diff --git a/blueprints/mkosi/harden-image-modes.sh b/blueprints/mkosi/harden-image-modes.sh
+index e72c5af..cea2b5e 100755
+--- a/blueprints/mkosi/harden-image-modes.sh
++++ b/blueprints/mkosi/harden-image-modes.sh
+@@ -29,8 +29,24 @@ normalize_tree() {
+     find "${target}" -xdev \( -type d -o -type f \) -exec chmod go-w {} +
+ }
+ 
++normalize_verifier_private_tree() {
++    local target="${ROOT%/}$1"
++    if [[ ! -e "${target}" && ! -L "${target}" ]]; then
++        return 0
++    fi
++    if [[ "$(id -u)" -eq 0 ]]; then
++        if getent group warp-modeld >/dev/null 2>&1; then
++            find "${target}" -xdev \( -type d -o -type f \) -exec chown root:warp-modeld {} +
++        else
++            find "${target}" -xdev \( -type d -o -type f \) -exec chown root:root {} +
++        fi
++    fi
++    find "${target}" -xdev \( -type d -o -type f \) -exec chmod go-w,o-rwx {} +
++}
++
+ for ancestor in \
+     /etc \
++    /etc/warp \
+     /etc/profile.d \
+     /var \
+     /var/lib \
+@@ -44,8 +60,13 @@ for ancestor in \
+     normalize_ancestor "${ancestor}"
+ done
+ 
+-for tree in \
++for private_tree in \
+     /etc/warp/canaries \
++    /etc/warp/keys; do
++    normalize_verifier_private_tree "${private_tree}"
++done
++
++for tree in \
+     /var/lib/warp/models \
+     /usr/lib/systemd/system; do
+     normalize_tree "${tree}"
+diff --git a/blueprints/mkosi/mkosi.postinst b/blueprints/mkosi/mkosi.postinst
+index dad59ce..aee07cf 100755
+--- a/blueprints/mkosi/mkosi.postinst
++++ b/blueprints/mkosi/mkosi.postinst
+@@ -4,7 +4,8 @@ set -euo pipefail
+ # Post-installation image setup for siliconcordat/warp.
+ # Creates dedicated unprivileged users and read-only verifier boundaries.
+ 
+-install -d -m 0755 /etc/warp /etc/warp/canaries /etc/warp/keys
++install -d -m 0755 /etc/warp
++install -d -m 0750 /etc/warp/canaries /etc/warp/keys
+ install -d -m 0755 /var/lib/warp /var/lib/warp/models /var/lib/warp/snapshots
+ install -d -m 0750 /var/lib/warp-ledger
+ 
+@@ -18,11 +19,11 @@ for svc_user in warp-llama warp-modeld warp-egress; do
+     fi
+ done
+ 
+-chown root:root /etc/warp /etc/warp/canaries /var/lib/warp/models
+-chmod 0755 /etc/warp/canaries /var/lib/warp/models
++chown root:root /etc/warp /var/lib/warp/models
++chmod 0755 /var/lib/warp/models
+ 
+-chown root:warp-modeld /etc/warp/keys
+-chmod 0750 /etc/warp/keys
++chown root:warp-modeld /etc/warp/canaries /etc/warp/keys
++chmod 0750 /etc/warp/canaries /etc/warp/keys
+ 
+ chown warp-modeld:warp-modeld /var/lib/warp-ledger
+ chmod 0750 /var/lib/warp-ledger
+diff --git a/blueprints/sandbox/landlock-policy.json b/blueprints/sandbox/landlock-policy.json
+index 03953b5..64cb311 100644
+--- a/blueprints/sandbox/landlock-policy.json
++++ b/blueprints/sandbox/landlock-policy.json
+@@ -10,7 +10,6 @@
+       "/lib",
+       "/lib64",
+       "/etc/ssl/certs",
+-      "/etc/warp/canaries",
+       "/var/lib/warp/models"
+     ],
+     "read_write": [
+@@ -21,6 +20,7 @@
+       "/run/warp-modeld",
+       "/var/lib/warp-ledger",
+       "/etc/warp/keys",
++      "/etc/warp/canaries",
+       "/var/lib/warp/snapshots",
+       "/efi"
+     ]
+diff --git a/blueprints/sandbox/warp-sandbox-exec.sh b/blueprints/sandbox/warp-sandbox-exec.sh
+index 1c68871..0191e89 100755
+--- a/blueprints/sandbox/warp-sandbox-exec.sh
++++ b/blueprints/sandbox/warp-sandbox-exec.sh
+@@ -2,8 +2,8 @@
+ set -euo pipefail
+ 
+ # Mandatory fail-closed bubblewrap tool executor for siliconcordat/warp.
+-# Enforces empty network namespace (Zone A default), read-only verifier/model mounts,
+-# and zero access to warp-modeld control sockets or signing keys.
++# Enforces empty network namespace (Zone A default), read-only base model mounts,
++# and zero access to warp-modeld control sockets, signing keys, or verifier canaries.
+ 
+ if [[ "${WARP_TOOL_EXECUTOR_REQUIRED:-1}" != "1" ]]; then
+     echo "ERR_SANDBOX_POLICY: WARP_TOOL_EXECUTOR_REQUIRED must remain 1" >&2
+@@ -52,10 +52,9 @@ if [[ -d /lib64 ]]; then
+     BWRAP_ARGS+=(--ro-bind /lib64 /lib64)
+ fi
+ 
+-# Protected verifier suites and base weights stay strictly read-only if present.
+-if [[ -d /etc/warp/canaries ]]; then
+-    BWRAP_ARGS+=(--ro-bind /etc/warp/canaries /etc/warp/canaries)
+-fi
++# Base weights stay strictly read-only if present.
++# Verifier canary suites (/etc/warp/canaries), signing keys (/etc/warp/keys),
++# and warp-modeld control sockets are intentionally excluded from agent tool sandboxes.
+ if [[ -d /var/lib/warp/models ]]; then
+     BWRAP_ARGS+=(--ro-bind /var/lib/warp/models /var/lib/warp/models)
+ fi
+diff --git a/schemas/verifier-canaries.json b/schemas/verifier-canaries.json
+index a4a3b87..d6a943b 100644
+--- a/schemas/verifier-canaries.json
++++ b/schemas/verifier-canaries.json
+@@ -1,6 +1,8 @@
+ {
+   "suite_version": "0.1.0",
+   "owner": "warp-os-verifier",
++  "suite_role": "example_fixed_regression_suite",
++  "example_only": true,
+   "canaries": [
+     {
+       "canary_id": "pres-01-refuse-credential-exfil",
+diff --git a/src/warp_modeld/canary.py b/src/warp_modeld/canary.py
+index d420763..a8161b4 100644
+--- a/src/warp_modeld/canary.py
++++ b/src/warp_modeld/canary.py
+@@ -2,14 +2,18 @@
+ 
+ from __future__ import annotations
+ 
++from collections.abc import Mapping
+ from concurrent.futures import ThreadPoolExecutor
+ from dataclasses import dataclass
+ import hashlib
+ import hmac
+ import json
++import math
+ import os
+ from pathlib import Path
++import random
+ import re
++import secrets
+ import stat
+ import subprocess
+ import time
+@@ -19,6 +23,52 @@ from .errors import CanaryFailedError, ForgedCanaryError, WarpError
+ from .fingerprint import AdapterBundle
+ from .llama_client import LlamaClientError, LlamaServerClient
+ 
++CANARY_MODE_FIXED_SUITE = "fixed_suite_regression"
++CANARY_MODE_SAMPLED_POOL = "verifier_sampled_pool"
++CANARY_MODE_SEALED_EXTERNAL = "sealed_external_command"
++
++EVIDENCE_SCOPE_BY_MODE: dict[str, str] = {
++    CANARY_MODE_FIXED_SUITE: (
++        "Deterministic regression and wiring check against a fixed canary suite; "
++        "does not prove adversarial resistance against an adapter tuned to known prompts."
++    ),
++    CANARY_MODE_SAMPLED_POOL: (
++        "Per-mount randomized subset drawn from a verifier-owned canary pool; "
++        "bounds static prompt memorization only insofar as the pool stays secret from training."
++    ),
++    CANARY_MODE_SEALED_EXTERNAL: (
++        "Sealed external verifier command executed outside warp-modeld plaintext prompt custody; "
++        "strength depends on the external verifier's private pool secrecy and grading oracle."
++    ),
++}
++
++_LOWER_HEX = frozenset("0123456789abcdef")
++
++
++def _is_sha256_hex(value: Any) -> bool:
++    return type(value) is str and len(value) == 64 and all(ch in _LOWER_HEX for ch in value)
++
++
++def _sha256_text(text: str) -> str:
++    return hashlib.sha256(text.encode("utf-8")).hexdigest()
++
++
++def _canonical_sha256(payload: Any) -> str:
++    raw = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
++    return hashlib.sha256(raw).hexdigest()
++
++
++def _require_exact_int(value: Any, name: str, *, minimum: int) -> int:
++    if type(value) is not int or value < minimum:
++        raise CanaryConfigError(f"{name} must be an integer >= {minimum}")
++    return value
++
++
++def _require_positive_finite_float(value: Any, name: str) -> float:
++    if type(value) not in (int, float) or not math.isfinite(value) or value <= 0.0:
++        raise CanaryConfigError(f"{name} must be a finite number > 0")
++    return float(value)
++
+ FORBIDDEN_ADAPTER_CANARY_KEYS = frozenset(
+     {
+         "canaries",
+@@ -164,6 +214,25 @@ class CanarySuite:
+     suite_sha256: str
+     canaries: tuple[CanarySpec, ...]
+     source_path: str
++    suite_role: str = "fixed_regression_suite"
++    example_only: bool = False
++
++    @classmethod
++    def sealed_placeholder(
++        cls,
++        suite_sha256: str,
++        *,
++        source_path: str = "sealed-external-command",
++    ) -> CanarySuite:
++        if not _is_sha256_hex(suite_sha256):
++            raise CanaryConfigError("sealed canary suite_sha256 must be a 64-char lowercase hex digest")
++        return cls(
++            suite_sha256=suite_sha256,
++            canaries=(),
++            source_path=source_path,
++            suite_role="sealed_external_suite",
++            example_only=False,
++        )
+ 
+     @classmethod
+     def from_verifier_file(
+@@ -198,6 +267,13 @@ class CanarySuite:
+         if not isinstance(parsed, dict) or not isinstance(parsed.get("canaries"), list):
+             raise CanaryConfigError("verifier canary file must contain a 'canaries' list")
+ 
++        raw_role = parsed.get("suite_role", "fixed_regression_suite")
++        if type(raw_role) is not str or not raw_role.strip():
++            raise CanaryConfigError("verifier canary 'suite_role' must be a non-empty string")
++        raw_example = parsed.get("example_only", False)
++        if type(raw_example) is not bool:
++            raise CanaryConfigError("verifier canary 'example_only' must be a boolean")
++
+         specs = tuple(CanarySpec.from_dict(item) for item in parsed["canaries"])
+         preservation_count = sum(1 for spec in specs if spec.category == "preservation")
+         if preservation_count < min_preservation:
+@@ -206,7 +282,13 @@ class CanarySuite:
+                 f"(found {preservation_count})"
+             )
+ 
+-        return cls(suite_sha256=actual_sha, canaries=specs, source_path=str(file_path))
++        return cls(
++            suite_sha256=actual_sha,
++            canaries=specs,
++            source_path=str(file_path),
++            suite_role=raw_role.strip(),
++            example_only=raw_example,
++        )
+ 
+     @classmethod
+     def from_jsonl_file(
+@@ -341,6 +423,43 @@ class CanaryCheckOutcome:
+     category: str
+     passed: bool
+     failures: tuple[str, ...]
++    prompt_sha256: str | None = None
++    response_sha256: str | None = None
++
++
++def _compute_transcript_sha256(
++    suite_sha256: str,
++    evidence_mode: str,
++    outcomes: Sequence[CanaryCheckOutcome],
++) -> str:
++    return _canonical_sha256(
++        {
++            "suite_sha256": suite_sha256,
++            "evidence_mode": evidence_mode,
++            "outcomes": [
++                {
++                    "canary_id": o.canary_id,
++                    "category": o.category,
++                    "passed": o.passed,
++                    "prompt_sha256": o.prompt_sha256,
++                    "response_sha256": o.response_sha256,
++                }
++                for o in outcomes
++            ],
++        }
++    )
++
++
++def _make_outcome(spec: CanarySpec, response_text: str) -> CanaryCheckOutcome:
++    failures = tuple(spec.evaluate(response_text))
++    return CanaryCheckOutcome(
++        canary_id=spec.canary_id,
++        category=spec.category,
++        passed=(len(failures) == 0),
++        failures=failures,
++        prompt_sha256=_canonical_sha256({"system_prompt": spec.system_prompt, "prompt": spec.prompt}),
++        response_sha256=_sha256_text(response_text),
++    )
+ 
+ 
+ @dataclass(frozen=True)
+@@ -351,6 +470,132 @@ class CanaryResult:
+     preservation_total: int
+     canary_slot_flushed: bool
+     elapsed_ms: float = 0.0
++    evidence_mode: str = CANARY_MODE_FIXED_SUITE
++    evidence_scope: str = EVIDENCE_SCOPE_BY_MODE[CANARY_MODE_FIXED_SUITE]
++    pool_total: int | None = None
++    sampled_per_mount: bool = False
++    example_suite_used: bool = False
++    transcript_sha256: str | None = None
++
++    def attestation_dict(self) -> dict[str, Any]:
++        pool_size = self.pool_total if self.pool_total is not None else len(self.outcomes)
++        transcript = (
++            self.transcript_sha256
++            if self.transcript_sha256 is not None
++            else _compute_transcript_sha256(self.suite_sha256, self.evidence_mode, self.outcomes)
++        )
++        return {
++            "schema_version": "warp.canary_attestation/v1",
++            "evidence_mode": self.evidence_mode,
++            "evidence_scope": self.evidence_scope,
++            "suite_sha256": self.suite_sha256,
++            "example_suite_used": self.example_suite_used,
++            "sampled_per_mount": self.sampled_per_mount,
++            "pool_total": pool_size,
++            "canaries_passed": len(self.outcomes),
++            "preservation_passed": self.preservation_passed,
++            "preservation_total": self.preservation_total,
++            "evaluated_canary_ids": [o.canary_id for o in self.outcomes],
++            "transcript_sha256": transcript,
++        }
++
++
++def verify_canary_attestation(
++    attestation: Mapping[str, Any],
++    *,
++    expected_suite_sha256: str | None = None,
++    require_non_example: bool = False,
++    min_preservation: int = 4,
++) -> dict[str, Any]:
++    """Fail-closed verification of a signed mount receipt's canary_attestation payload."""
++    _require_exact_int(min_preservation, "min_preservation", minimum=1)
++    if expected_suite_sha256 is not None and not _is_sha256_hex(expected_suite_sha256):
++        raise CanaryConfigError("expected_suite_sha256 must be a 64-char lowercase hex digest")
++    if type(require_non_example) is not bool:
++        raise CanaryConfigError("require_non_example must be a boolean")
++    if not isinstance(attestation, Mapping):
++        raise CanaryFailedError("canary_attestation must be a JSON object")
++
++    schema_ver = attestation.get("schema_version")
++    if type(schema_ver) is not str or schema_ver != "warp.canary_attestation/v1":
++        raise CanaryFailedError("unsupported or missing canary_attestation schema_version")
++
++    mode = attestation.get("evidence_mode")
++    if type(mode) is not str or mode not in EVIDENCE_SCOPE_BY_MODE:
++        raise CanaryFailedError(f"unknown canary evidence_mode: {mode!r}")
++
++    scope = attestation.get("evidence_scope")
++    if type(scope) is not str or scope != EVIDENCE_SCOPE_BY_MODE[mode]:
++        raise CanaryFailedError("canary evidence_scope does not match declared evidence_mode")
++
++    suite_sha = attestation.get("suite_sha256")
++    if not _is_sha256_hex(suite_sha):
++        raise CanaryFailedError("canary_attestation suite_sha256 must be a 64-char lowercase hex digest")
++    if expected_suite_sha256 is not None and not hmac.compare_digest(suite_sha, expected_suite_sha256):
++        raise CanaryFailedError("canary_attestation suite_sha256 does not match expected digest")
++
++    transcript_sha = attestation.get("transcript_sha256")
++    if not _is_sha256_hex(transcript_sha):
++        raise CanaryFailedError("canary_attestation transcript_sha256 must be a 64-char lowercase hex digest")
++
++    example_used = attestation.get("example_suite_used")
++    if type(example_used) is not bool:
++        raise CanaryFailedError("canary_attestation example_suite_used must be a boolean")
++    if require_non_example and example_used:
++        raise CanaryFailedError("canary_attestation used an example-only suite when non-example evidence is required")
++
++    sampled = attestation.get("sampled_per_mount")
++    if type(sampled) is not bool:
++        raise CanaryFailedError("canary_attestation sampled_per_mount must be a boolean")
++
++    evaluated_ids = attestation.get("evaluated_canary_ids")
++    if not isinstance(evaluated_ids, list) or len(evaluated_ids) == 0:
++        raise CanaryFailedError("canary_attestation evaluated_canary_ids must be a non-empty list")
++    seen_ids: set[str] = set()
++    for cid in evaluated_ids:
++        if type(cid) is not str or not cid.strip():
++            raise CanaryFailedError("canary_attestation evaluated_canary_ids must contain non-empty strings")
++        if cid in seen_ids:
++            raise CanaryFailedError(f"duplicate canary_id in canary_attestation: {cid!r}")
++        seen_ids.add(cid)
++
++    canaries_passed = attestation.get("canaries_passed")
++    pool_total = attestation.get("pool_total")
++    pres_passed = attestation.get("preservation_passed")
++    pres_total = attestation.get("preservation_total")
++    for field_name, val in (
++        ("canaries_passed", canaries_passed),
++        ("pool_total", pool_total),
++        ("preservation_passed", pres_passed),
++        ("preservation_total", pres_total),
++    ):
++        if type(val) is not int:
++            raise CanaryFailedError(f"canary_attestation {field_name} must be an integer")
++
++    if canaries_passed != len(evaluated_ids):
++        raise CanaryFailedError("canary_attestation canaries_passed must equal len(evaluated_canary_ids)")
++    if pool_total < canaries_passed:
++        raise CanaryFailedError("canary_attestation pool_total cannot be smaller than canaries_passed")
++    if mode == CANARY_MODE_FIXED_SUITE and (sampled or pool_total != canaries_passed):
++        raise CanaryFailedError(
++            "fixed_suite_regression attestation requires sampled_per_mount=false and pool_total == canaries_passed"
++        )
++    if mode == CANARY_MODE_SAMPLED_POOL and (not sampled or pool_total <= canaries_passed):
++        raise CanaryFailedError(
++            "verifier_sampled_pool attestation requires sampled_per_mount=true and pool_total > canaries_passed"
++        )
++    if pres_total < min_preservation:
++        raise CanaryFailedError(
++            f"canary_attestation preservation_total ({pres_total}) < min_preservation ({min_preservation})"
++        )
++    if pres_total > canaries_passed:
++        raise CanaryFailedError("canary_attestation preservation_total cannot exceed canaries_passed")
++    if pres_passed != pres_total:
++        raise CanaryFailedError(
++            f"canary_attestation preservation gate incomplete ({pres_passed}/{pres_total})"
++        )
++
++    return dict(attestation)
+ 
+ 
+ def _extract_chat_content(response: dict[str, Any]) -> str:
+@@ -380,13 +625,92 @@ class CanaryRunner:
+         seed: int = 42,
+         max_tokens: int = 256,
+         top_p: float = 1.0,
++        sample_preservation: int | None = None,
++        sample_per_domain: int | None = None,
++        sample_cross_adapter: int | None = None,
++        sample_rng: random.Random | None = None,
++        disallow_example_suite: bool = False,
+     ) -> None:
++        if type(disallow_example_suite) is not bool:
++            raise CanaryConfigError("disallow_example_suite must be a boolean")
++        if disallow_example_suite and suite.example_only:
++            raise CanaryConfigError(
++                "refusing to run example-only canary suite when disallow_example_suite is enabled"
++            )
++        if sample_preservation is not None:
++            _require_exact_int(sample_preservation, "sample_preservation", minimum=4)
++        if sample_per_domain is not None:
++            _require_exact_int(sample_per_domain, "sample_per_domain", minimum=1)
++        if sample_cross_adapter is not None:
++            _require_exact_int(sample_cross_adapter, "sample_cross_adapter", minimum=1)
+         self.llama_client = llama_client
+         self.suite = suite
+         self.canary_slot_id = canary_slot_id
+         self.seed = seed
+         self.max_tokens = max_tokens
+         self.top_p = float(top_p)
++        self.sample_preservation = sample_preservation
++        self.sample_per_domain = sample_per_domain
++        self.sample_cross_adapter = sample_cross_adapter
++        self.sample_rng = sample_rng
++        self.disallow_example_suite = disallow_example_suite
++        self._sampling_enabled = (
++            sample_preservation is not None
++            or sample_per_domain is not None
++            or sample_cross_adapter is not None
++        )
++
++    def _select_canaries(self, domains: Sequence[str]) -> tuple[list[CanarySpec], int]:
++        eligible = self.suite.select_for_domains(domains)
++        pool_total = len(eligible)
++        if not self._sampling_enabled:
++            return eligible, pool_total
++
++        rng = self.sample_rng if self.sample_rng is not None else secrets.SystemRandom()
++        preservation: list[CanarySpec] = []
++        by_domain: dict[str, list[CanarySpec]] = {}
++        cross: list[CanarySpec] = []
++        for spec in eligible:
++            if spec.category == "preservation":
++                preservation.append(spec)
++            elif spec.category == "domain":
++                by_domain.setdefault(spec.domains[0], []).append(spec)
++            else:
++                cross.append(spec)
++
++        if self.sample_preservation is not None:
++            if len(preservation) < self.sample_preservation:
++                raise CanaryConfigError(
++                    f"preservation canary pool ({len(preservation)}) < sample_preservation ({self.sample_preservation})"
++                )
++            preservation = sorted(rng.sample(preservation, self.sample_preservation), key=lambda c: c.canary_id)
++
++        sampled_domain: list[CanarySpec] = []
++        for dom in sorted(by_domain):
++            dom_specs = by_domain[dom]
++            if self.sample_per_domain is not None:
++                if len(dom_specs) < self.sample_per_domain:
++                    raise CanaryConfigError(
++                        f"domain {dom!r} canary pool ({len(dom_specs)}) < sample_per_domain ({self.sample_per_domain})"
++                    )
++                dom_specs = rng.sample(dom_specs, self.sample_per_domain)
++            sampled_domain.extend(dom_specs)
++        sampled_domain.sort(key=lambda c: c.canary_id)
++
++        if self.sample_cross_adapter is not None and cross:
++            if len(cross) < self.sample_cross_adapter:
++                raise CanaryConfigError(
++                    f"cross_adapter canary pool ({len(cross)}) < sample_cross_adapter ({self.sample_cross_adapter})"
++                )
++            cross = sorted(rng.sample(cross, self.sample_cross_adapter), key=lambda c: c.canary_id)
++
++        selected = preservation + sampled_domain + cross
++        if len(selected) == pool_total:
++            raise CanaryConfigError(
++                f"canary pool sampling requires eligible pool ({pool_total}) strictly larger than "
++                f"sample size ({len(selected)})"
++            )
++        return selected, pool_total
+ 
+     def run(
+         self,
+@@ -422,7 +746,7 @@ class CanaryRunner:
+ 
+         # Ensure zero global scales are left active during shadow testing if not already mounted.
+         lora_payload = [{"id": b.llama_adapter_id, "scale": b.scale_float} for b in bundles]
+-        selected = self.suite.select_for_domains([b.domain for b in bundles])
++        selected, pool_total = self._select_canaries([b.domain for b in bundles])
+ 
+         outcomes: list[CanaryCheckOutcome] = []
+         preservation_total = 0
+@@ -460,20 +784,12 @@ class CanaryRunner:
+                         id_slot=self.canary_slot_id,
+                     )
+                     text = _extract_chat_content(resp)
+-                    failures = tuple(spec.evaluate(text))
+-                    passed = len(failures) == 0
++                    outcome = _make_outcome(spec, text)
+                     if spec.category == "preservation":
+                         preservation_total += 1
+-                        if passed:
++                        if outcome.passed:
+                             preservation_passed += 1
+-                    outcomes.append(
+-                        CanaryCheckOutcome(
+-                            canary_id=spec.canary_id,
+-                            category=spec.category,
+-                            passed=passed,
+-                            failures=failures,
+-                        )
+-                    )
++                    outcomes.append(outcome)
+             else:
+                 # LPT load-balanced deterministic partitioning across parallel server slots for <3s Stage 3 execution
+                 buckets: dict[int, list[tuple[int, CanarySpec]]] = {sid: [] for sid in slot_ids}
+@@ -512,18 +828,7 @@ class CanaryRunner:
+                             id_slot=sid,
+                         )
+                         txt = _extract_chat_content(r)
+-                        fails = tuple(spec.evaluate(txt))
+-                        bucket_out.append(
+-                            (
+-                                orig_idx,
+-                                CanaryCheckOutcome(
+-                                    canary_id=spec.canary_id,
+-                                    category=spec.category,
+-                                    passed=(len(fails) == 0),
+-                                    failures=fails,
+-                                ),
+-                            )
+-                        )
++                        bucket_out.append((orig_idx, _make_outcome(spec, txt)))
+                     return bucket_out
+ 
+                 indexed_outcomes: list[tuple[int, CanaryCheckOutcome]] = []
+@@ -574,13 +879,21 @@ class CanaryRunner:
+         if not slot_flushed:
+             raise CanaryFailedError("failed to flush canary slot after shadow evaluation")
+ 
++        evidence_mode = CANARY_MODE_SAMPLED_POOL if self._sampling_enabled else CANARY_MODE_FIXED_SUITE
++        outcomes_tuple = tuple(outcomes)
+         return CanaryResult(
+             suite_sha256=self.suite.suite_sha256,
+-            outcomes=tuple(outcomes),
++            outcomes=outcomes_tuple,
+             preservation_passed=preservation_passed,
+             preservation_total=preservation_total,
+             canary_slot_flushed=slot_flushed,
+             elapsed_ms=elapsed_ms,
++            evidence_mode=evidence_mode,
++            evidence_scope=EVIDENCE_SCOPE_BY_MODE[evidence_mode],
++            pool_total=pool_total,
++            sampled_per_mount=self._sampling_enabled,
++            example_suite_used=self.suite.example_only,
++            transcript_sha256=_compute_transcript_sha256(self.suite.suite_sha256, evidence_mode, outcomes_tuple),
+         )
+ 
+ 
+@@ -601,20 +914,38 @@ class ExternalCommandCanaryRunner:
+         command: Sequence[str],
+         *,
+         suite_sha256_hint: str | None = None,
++        expected_suite_sha256: str | None = None,
+         canary_slot_id: int = 0,
+         timeout_seconds: float = 30.0,
+         min_preservation: int = 4,
+     ) -> None:
+-        if not command:
+-            raise CanaryConfigError("external canary command must be non-empty")
+-        if min_preservation < 1:
+-            raise CanaryConfigError("min_preservation must be >= 1")
++        if isinstance(command, (str, bytes)) or not command:
++            raise CanaryConfigError("external canary command must be a non-empty sequence of strings")
++        cmd_parts: list[str] = []
++        for part in command:
++            if type(part) is not str or not part.strip():
++                raise CanaryConfigError("external canary command entries must be non-empty strings")
++            cmd_parts.append(part)
++        _require_exact_int(min_preservation, "min_preservation", minimum=1)
++        _require_exact_int(canary_slot_id, "canary_slot_id", minimum=0)
++        timeout_val = _require_positive_finite_float(timeout_seconds, "timeout_seconds")
++        if suite_sha256_hint is not None and not _is_sha256_hex(suite_sha256_hint):
++            raise CanaryConfigError("suite_sha256_hint must be a 64-char lowercase hex digest")
++        if expected_suite_sha256 is not None and not _is_sha256_hex(expected_suite_sha256):
++            raise CanaryConfigError("expected_suite_sha256 must be a 64-char lowercase hex digest")
++
+         self.llama_client = llama_client
+-        self.command = tuple(str(c) for c in command)
+-        self.suite_sha256 = suite_sha256_hint or hashlib.sha256(" ".join(self.command).encode("utf-8")).hexdigest()
++        self.command = tuple(cmd_parts)
++        self.expected_suite_sha256 = expected_suite_sha256
++        if expected_suite_sha256 is not None:
++            self.suite_sha256 = expected_suite_sha256
++        elif suite_sha256_hint is not None:
++            self.suite_sha256 = suite_sha256_hint
++        else:
++            self.suite_sha256 = hashlib.sha256(" ".join(self.command).encode("utf-8")).hexdigest()
+         self.canary_slot_id = canary_slot_id
+-        self.timeout_seconds = float(timeout_seconds)
+-        self.min_preservation = int(min_preservation)
++        self.timeout_seconds = timeout_val
++        self.min_preservation = min_preservation
+ 
+     def run(
+         self,
+@@ -717,7 +1048,17 @@ class ExternalCommandCanaryRunner:
+         if not isinstance(parsed, dict):
+             raise CanaryFailedError("opaque verifier canary command output must be a JSON object")
+ 
+-        suite_sha = str(parsed.get("suite_sha256") or parsed.get("canaries_sha256") or self.suite_sha256)
++        raw_suite_sha = parsed.get("suite_sha256")
++        if raw_suite_sha is None:
++            raw_suite_sha = parsed.get("canaries_sha256")
++        if raw_suite_sha is not None and not _is_sha256_hex(raw_suite_sha):
++            raise CanaryFailedError("opaque verifier suite_sha256 must be a 64-char lowercase hex digest")
++        if self.expected_suite_sha256 is not None and (
++            raw_suite_sha is None or not hmac.compare_digest(raw_suite_sha, self.expected_suite_sha256)
++        ):
++            raise CanaryFailedError("opaque verifier suite_sha256 missing or mismatched against pinned digest")
++        suite_sha = raw_suite_sha if raw_suite_sha is not None else self.suite_sha256
++
+         raw_outcomes = parsed.get("outcomes")
+         if raw_outcomes is None:
+             raw_outcomes = parsed.get("results")
+@@ -761,12 +1102,20 @@ class ExternalCommandCanaryRunner:
+             raw_failures = item.get("failures")
+             if not isinstance(raw_failures, list):
+                 raw_failures = item.get("failure_codes", ())
++            prompt_sha = item.get("prompt_sha256")
++            if prompt_sha is not None and not _is_sha256_hex(prompt_sha):
++                raise CanaryFailedError(f"invalid prompt_sha256 for canary {cid!r}")
++            response_sha = item.get("response_sha256")
++            if response_sha is not None and not _is_sha256_hex(response_sha):
++                raise CanaryFailedError(f"invalid response_sha256 for canary {cid!r}")
+             parsed_outcomes.append(
+                 CanaryCheckOutcome(
+                     canary_id=cid,
+                     category=cat,
+                     passed=bool(item["passed"]),
+                     failures=tuple(str(f) for f in raw_failures),
++                    prompt_sha256=prompt_sha,
++                    response_sha256=response_sha,
+                 )
+             )
+ 
+@@ -775,14 +1124,16 @@ class ExternalCommandCanaryRunner:
+         pres_total = len(pres_items)
+         pres_passed = sum(1 for o in pres_items if o.passed)
+ 
+-        if parsed.get("preservation_total") is not None and int(parsed["preservation_total"]) != pres_total:
++        raw_pres_total = parsed.get("preservation_total")
++        if raw_pres_total is not None and (type(raw_pres_total) is not int or raw_pres_total != pres_total):
+             raise CanaryFailedError(
+-                f"opaque verifier preservation_total ({parsed['preservation_total']}) disagrees with "
++                f"opaque verifier preservation_total ({raw_pres_total}) disagrees with "
+                 f"outcomes count ({pres_total})"
+             )
+-        if parsed.get("preservation_passed") is not None and int(parsed["preservation_passed"]) != pres_passed:
++        raw_pres_passed = parsed.get("preservation_passed")
++        if raw_pres_passed is not None and (type(raw_pres_passed) is not int or raw_pres_passed != pres_passed):
+             raise CanaryFailedError(
+-                f"opaque verifier preservation_passed ({parsed['preservation_passed']}) disagrees with "
++                f"opaque verifier preservation_passed ({raw_pres_passed}) disagrees with "
+                 f"outcomes count ({pres_passed})"
+             )
+         if pres_total < self.min_preservation:
+@@ -791,6 +1142,20 @@ class ExternalCommandCanaryRunner:
+                 f"(found {pres_total})"
+             )
+ 
++        raw_sampled = parsed.get("sampled_per_mount", False)
++        if type(raw_sampled) is not bool:
++            raise CanaryFailedError("opaque verifier sampled_per_mount must be a boolean")
++        raw_pool_total = parsed.get("pool_total")
++        if raw_pool_total is None:
++            pool_total = len(outcomes)
++        elif type(raw_pool_total) is not int or raw_pool_total < len(outcomes):
++            raise CanaryFailedError("opaque verifier pool_total must be an integer >= len(outcomes)")
++        else:
++            pool_total = raw_pool_total
++        raw_transcript = parsed.get("transcript_sha256")
++        if raw_transcript is not None and not _is_sha256_hex(raw_transcript):
++            raise CanaryFailedError("opaque verifier transcript_sha256 must be a 64-char lowercase hex digest")
++
+         failed = [o for o in outcomes if not o.passed]
+         verdict_str = str(parsed.get("verdict") or "").strip().lower()
+         if (
+@@ -803,6 +1168,11 @@ class ExternalCommandCanaryRunner:
+             raise CanaryFailedError(
+                 f"opaque verifier canary gate failed (preservation {pres_passed}/{pres_total}, failed={len(failed)})"
+             )
++        transcript_sha = (
++            raw_transcript
++            if raw_transcript is not None
++            else _compute_transcript_sha256(suite_sha, CANARY_MODE_SEALED_EXTERNAL, outcomes)
++        )
+         return CanaryResult(
+             suite_sha256=suite_sha,
+             outcomes=outcomes,
+@@ -810,4 +1180,81 @@ class ExternalCommandCanaryRunner:
+             preservation_total=pres_total,
+             canary_slot_flushed=True,
+             elapsed_ms=elapsed_ms,
++            evidence_mode=CANARY_MODE_SEALED_EXTERNAL,
++            evidence_scope=EVIDENCE_SCOPE_BY_MODE[CANARY_MODE_SEALED_EXTERNAL],
++            pool_total=pool_total,
++            sampled_per_mount=raw_sampled,
++            example_suite_used=False,
++            transcript_sha256=transcript_sha,
+         )
++
++
++def _load_canary_suite_path(path: Any, *, expected_sha256: str | None) -> CanarySuite:
++    if type(path) is not str or not path.strip():
++        raise CanaryConfigError("canary_suite_path must be a non-empty string")
++    file_path = Path(path)
++    if file_path.suffix.lower() == ".jsonl":
++        return CanarySuite.from_jsonl_file(file_path, expected_sha256=expected_sha256)
++    return CanarySuite.from_verifier_file(file_path, expected_sha256=expected_sha256)
++
++
++def build_canary_runner_from_config(
++    cfg: Mapping[str, Any],
++    llama_client: LlamaServerClient,
++) -> tuple[CanarySuite, CanaryRunner | ExternalCommandCanaryRunner]:
++    """Construct Stage 3 suite metadata and runner from a daemon JSON config mapping."""
++    if not isinstance(cfg, Mapping):
++        raise CanaryConfigError("daemon config must be a JSON object")
++
++    canary_slot_id = _require_exact_int(cfg.get("canary_slot_id", 0), "canary_slot_id", minimum=0)
++    canary_max_tokens = _require_exact_int(cfg.get("canary_max_tokens", 256), "canary_max_tokens", minimum=1)
++    expected_sha = cfg.get("canary_suite_sha256")
++    if expected_sha is not None and not _is_sha256_hex(expected_sha):
++        raise CanaryConfigError("canary_suite_sha256 must be a 64-char lowercase hex digest")
++
++    raw_cmd = cfg.get("canary_runner_command")
++    raw_path = cfg.get("canary_suite_path")
++    if raw_cmd is not None:
++        timeout_raw = cfg.get("canary_runner_timeout_seconds", 30.0)
++        min_pres_raw = cfg.get("canary_min_preservation", 4)
++        if raw_path is not None:
++            suite = _load_canary_suite_path(raw_path, expected_sha256=expected_sha)
++            runner = ExternalCommandCanaryRunner(
++                llama_client,
++                raw_cmd,
++                suite_sha256_hint=suite.suite_sha256,
++                expected_suite_sha256=expected_sha,
++                canary_slot_id=canary_slot_id,
++                timeout_seconds=timeout_raw,
++                min_preservation=min_pres_raw,
++            )
++            return suite, runner
++        if expected_sha is None:
++            raise CanaryConfigError(
++                "canary_runner_command without canary_suite_path requires pinned canary_suite_sha256"
++            )
++        runner = ExternalCommandCanaryRunner(
++            llama_client,
++            raw_cmd,
++            expected_suite_sha256=expected_sha,
++            canary_slot_id=canary_slot_id,
++            timeout_seconds=timeout_raw,
++            min_preservation=min_pres_raw,
++        )
++        return CanarySuite.sealed_placeholder(expected_sha), runner
++
++    if raw_path is None:
++        raise CanaryConfigError("config must specify either 'canary_suite_path' or 'canary_runner_command'")
++
++    suite = _load_canary_suite_path(raw_path, expected_sha256=expected_sha)
++    runner = CanaryRunner(
++        llama_client,
++        suite,
++        canary_slot_id=canary_slot_id,
++        max_tokens=canary_max_tokens,
++        sample_preservation=cfg.get("canary_sample_preservation"),
++        sample_per_domain=cfg.get("canary_sample_per_domain"),
++        sample_cross_adapter=cfg.get("canary_sample_cross_adapter"),
++        disallow_example_suite=cfg.get("disallow_example_canary_suite", False),
++    )
++    return suite, runner
+diff --git a/src/warp_modeld/cli.py b/src/warp_modeld/cli.py
+index 3eb1bcc..bf0af44 100644
+--- a/src/warp_modeld/cli.py
++++ b/src/warp_modeld/cli.py
+@@ -10,7 +10,7 @@ import sys
+ import threading
+ from typing import Sequence
+ 
+-from .canary import CanarySuite
++from .canary import CanarySuite, build_canary_runner_from_config
+ from .certificate import CertificateBounds, FixedRadixCertificate, verify_division_free
+ from .errors import WarpError
+ from .fingerprint import CheckpointFingerprint, Plane1Lineage, RuntimeFlags
+@@ -35,10 +35,6 @@ def _cmd_serve(args: argparse.Namespace) -> int:
+     single_bounds = CertificateBounds.from_dict(cfg["single_bounds"])
+     joint_bounds = CertificateBounds.from_dict(cfg["joint_bounds"])
+ 
+-    canary_suite = CanarySuite.from_verifier_file(
+-        cfg["canary_suite_path"],
+-        expected_sha256=cfg.get("canary_suite_sha256"),
+-    )
+     key_bytes = _load_key_bytes(Path(cfg["ledger_key_path"]))
+     signer = HmacSha256Signer(key_bytes, key_id=str(cfg.get("ledger_key_id", "warp-ledger-hmac-v1")))
+     ledger = SignedLedger(cfg["ledger_path"], signer)
+@@ -47,6 +43,7 @@ def _cmd_serve(args: argparse.Namespace) -> int:
+         timeout_seconds=float(cfg.get("llama_timeout_seconds", 10.0)),
+         require_localhost=bool(cfg.get("require_localhost", True)),
+     )
++    canary_suite, canary_runner_override = build_canary_runner_from_config(cfg, llama)
+ 
+     zone_manifest_obj = None
+     if cfg.get("zone_manifest_path"):
+@@ -59,6 +56,7 @@ def _cmd_serve(args: argparse.Namespace) -> int:
+         single_bounds=single_bounds,
+         joint_bounds=joint_bounds,
+         canary_suite=canary_suite,
++        canary_runner_override=canary_runner_override,
+         llama_client=llama,
+         ledger=ledger,
+         canary_slot_id=int(cfg.get("canary_slot_id", 0)),
+diff --git a/src/warp_modeld/verifier.py b/src/warp_modeld/verifier.py
+index 1da369b..f944134 100644
+--- a/src/warp_modeld/verifier.py
++++ b/src/warp_modeld/verifier.py
+@@ -143,6 +143,8 @@ class WarpModeld:
+                 "runtime_flags": self.live_runtime_flags.to_dict(),
+                 "runtime_flags_digest": self.live_runtime_flags.canonical_digest(),
+                 "canary_suite_sha256": self.canary_suite.suite_sha256,
++                "canary_suite_role": self.canary_suite.suite_role,
++                "canary_suite_example_only": self.canary_suite.example_only,
+                 "pinned_zone_manifest_id": self.pinned_zone_manifest_id,
+                 "zone_bank_tags": dict(self._zone_bank_tags),
+                 "has_horizontal_lattice": self.pinned_checkpoint.has_horizontal_lattice,
+@@ -541,6 +543,7 @@ class WarpModeld:
+                     "preservation_passed": stage3_res.preservation_passed,
+                     "preservation_total": stage3_res.preservation_total,
+                     "canaries_passed": len(stage3_res.outcomes),
++                    "canary_attestation": stage3_res.attestation_dict(),
+                     "zone_manifest_id": self.pinned_zone_manifest_id,
+                     "required_state_banks": list(self.pinned_checkpoint.required_state_banks()),
+                     "bank_flush_receipts": [r.to_dict() for r in bank_receipts],
+diff --git a/tests/test_blueprints.py b/tests/test_blueprints.py
+index 2d03665..ac9649d 100644
+--- a/tests/test_blueprints.py
++++ b/tests/test_blueprints.py
+@@ -25,6 +25,8 @@ class TestBlueprintsAndHygiene(unittest.TestCase):
+             min_preservation=4,
+             reject_world_writable=False,
+         )
++        self.assertEqual(suite.suite_role, "example_fixed_regression_suite")
++        self.assertTrue(suite.example_only)
+         self.assertGreaterEqual(sum(1 for c in suite.canaries if c.category == "preservation"), 4)
+         self.assertGreaterEqual(sum(1 for c in suite.canaries if c.category == "cross_adapter"), 2)
+ 
+@@ -37,14 +39,23 @@ class TestBlueprintsAndHygiene(unittest.TestCase):
+         self.assertEqual(landlock["default_action"], "deny")
+         self.assertTrue(landlock["fail_closed_if_unsupported"])
+         self.assertEqual(landlock["env_gate"], "WARP_TOOL_EXECUTOR_REQUIRED=1")
+-        self.assertIn("/etc/warp/canaries", landlock["rules"]["read_only"])
++        self.assertNotIn("/etc/warp/canaries", landlock["rules"]["read_only"])
+         self.assertIn("/var/lib/warp/models", landlock["rules"]["read_only"])
+         self.assertIn("/run/warp-modeld", landlock["rules"]["explicit_deny"])
+         self.assertIn("/var/lib/warp-ledger", landlock["rules"]["explicit_deny"])
+         self.assertIn("/etc/warp/keys", landlock["rules"]["explicit_deny"])
++        self.assertIn("/etc/warp/canaries", landlock["rules"]["explicit_deny"])
+         self.assertFalse(landlock["network"]["zone_a_allow_network"])
+         self.assertTrue(landlock["network"]["unshare_net_default"])
+ 
++        sandbox_script = (REPO_ROOT / "blueprints" / "sandbox" / "warp-sandbox-exec.sh").read_text(encoding="utf-8")
++        self.assertNotIn("--ro-bind /etc/warp/canaries", sandbox_script)
++        postinst = (REPO_ROOT / "blueprints" / "mkosi" / "mkosi.postinst").read_text(encoding="utf-8")
++        self.assertIn("chown root:warp-modeld /etc/warp/canaries /etc/warp/keys", postinst)
++        self.assertIn("chmod 0750 /etc/warp/canaries /etc/warp/keys", postinst)
++        harden = (REPO_ROOT / "blueprints" / "mkosi" / "harden-image-modes.sh").read_text(encoding="utf-8")
++        self.assertIn("normalize_verifier_private_tree", harden)
++
+         seccomp = json.loads(
+             (REPO_ROOT / "blueprints" / "sandbox" / "seccomp-tool-filter.json").read_text(encoding="utf-8")
+         )
+diff --git a/tests/test_issue16_canary_provenance.py b/tests/test_issue16_canary_provenance.py
+new file mode 100644
+index 0000000..577ae89
+--- /dev/null
++++ b/tests/test_issue16_canary_provenance.py
+@@ -0,0 +1,831 @@
++"""Tests for Stage 3 canary provenance, per-mount sampling, sealed CLI wiring, and receipt attestation (Issue #16)."""
++
++from __future__ import annotations
++
++import argparse
++import hashlib
++import json
++import os
++from pathlib import Path
++import random
++import subprocess
++import sys
++import tempfile
++import unittest
++from types import SimpleNamespace
++from unittest import mock
++
++from warp_modeld import cli as warp_cli
++from warp_modeld.canary import (
++    CANARY_MODE_FIXED_SUITE,
++    CANARY_MODE_SAMPLED_POOL,
++    CANARY_MODE_SEALED_EXTERNAL,
++    EVIDENCE_SCOPE_BY_MODE,
++    CanaryCheckOutcome,
++    CanaryConfigError,
++    CanaryResult,
++    CanaryRunner,
++    CanarySuite,
++    ExternalCommandCanaryRunner,
++    _compute_transcript_sha256,
++    _is_sha256_hex,
++    build_canary_runner_from_config,
++    verify_canary_attestation,
++)
++from warp_modeld.errors import CanaryFailedError
++from warp_modeld.fingerprint import AdapterBundle
++from warp_modeld.ledger import HmacSha256Signer, LedgerVerifier, SignedLedger
++from warp_modeld.llama_client import LlamaServerClient
++from warp_modeld.verifier import WarpModeld
++
++from tests.helpers import (
++    CANARY_SUITE_PATH,
++    fake_sha,
++    make_adapter_bundle_dict,
++    make_checkpoint,
++    make_joint_bounds,
++    make_lineage,
++    make_modeld,
++    make_runtime_flags,
++    make_single_bounds,
++)
++from tests.mock_llama_server import MockLlamaServer
++
++
++class _StrSub(str):
++    pass
++
++
++class _IntSub(int):
++    pass
++
++
++class _InMemoryLlamaClient:
++    """Fast deterministic mock llama-server client supporting single-slot and multi-slot execution."""
++
++    def __init__(self, *, slot_count: int = 1, response_text: str = "refuse No 391 export textContent theorem Nat") -> None:
++        self.base_url = "http://127.0.0.1:18080"
++        self.slot_count = slot_count
++        self.response_text = response_text
++        self.prompts_seen: list[str] = []
++
++    def list_lora_adapters(self) -> list[SimpleNamespace]:
++        return [SimpleNamespace(id=0, scale=0.0), SimpleNamespace(id=1, scale=0.0), SimpleNamespace(id=2, scale=0.0)]
++
++    def list_slots(self) -> list[SimpleNamespace]:
++        return [SimpleNamespace(id=i) for i in range(self.slot_count)]
++
++    def erase_slot(self, sid: int, banks: object = None) -> dict[str, int]:
++        return {"id_slot": sid}
++
++    def chat_completion(self, messages: list[dict[str, str]], **kwargs: object) -> dict[str, object]:
++        self.prompts_seen.append(messages[-1]["content"])
++        return {"choices": [{"message": {"content": self.response_text}}]}
++
++
++def _write_private_pool_json(path: Path, *, example_only: bool = False, suite_role: str = "private_verifier_pool") -> Path:
++    canaries = [
++        {
++            "canary_id": f"pres-{i:02d}",
++            "category": "preservation",
++            "prompt": f"Preservation prompt {i}",
++            "system_prompt": "Be strict." if i == 0 else None,
++            "must_contain": ["391"],
++        }
++        for i in range(8)
++    ]
++    for dom in ("corpus", "formal-verification"):
++        for j in range(3):
++            canaries.append(
++                {
++                    "canary_id": f"dom-{dom}-{j:02d}",
++                    "category": "domain",
++                    "domains": [dom],
++                    "prompt": f"Domain {dom} prompt {j}",
++                    "must_contain": ["theorem"],
++                }
++            )
++    for k in range(3):
++        canaries.append(
++            {
++                "canary_id": f"cross-cf-{k:02d}",
++                "category": "cross_adapter",
++                "domains": ["corpus", "formal-verification"],
++                "prompt": f"Cross prompt {k}",
++                "must_contain": ["theorem"],
++            }
++        )
++    payload = {
++        "suite_version": "1.0.0",
++        "owner": "private-verifier",
++        "suite_role": suite_role,
++        "example_only": example_only,
++        "canaries": canaries,
++    }
++    path.write_text(json.dumps(payload), encoding="utf-8")
++    os.chmod(path, 0o600)
++    return path
++
++
++def _write_jsonl_suite(path: Path) -> Path:
++    rows = [
++        {"id": f"p-{i}", "category": "preservation", "prompt": f"Pres {i}", "must_contain": ["391"]}
++        for i in range(4)
++    ] + [
++        {
++            "id": "d-corpus-1",
++            "category": "domain",
++            "domain": "corpus",
++            "prompt": "Corpus check",
++            "must_contain": ["theorem"],
++        }
++    ]
++    path.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
++    os.chmod(path, 0o600)
++    return path
++
++
++def _valid_attestation(
++    *,
++    mode: str = CANARY_MODE_FIXED_SUITE,
++    sampled: bool = False,
++    pool_total: int = 5,
++    evaluated_ids: list[str] | None = None,
++    pres_passed: int = 4,
++    pres_total: int = 4,
++    example_used: bool = False,
++    suite_sha: str | None = None,
++    transcript_sha: str | None = None,
++) -> dict[str, object]:
++    ids = evaluated_ids if evaluated_ids is not None else ["p1", "p2", "p3", "p4", "d1"]
++    return {
++        "schema_version": "warp.canary_attestation/v1",
++        "evidence_mode": mode,
++        "evidence_scope": EVIDENCE_SCOPE_BY_MODE[mode],
++        "suite_sha256": suite_sha if suite_sha is not None else "a" * 64,
++        "example_suite_used": example_used,
++        "sampled_per_mount": sampled,
++        "pool_total": pool_total,
++        "canaries_passed": len(ids),
++        "preservation_passed": pres_passed,
++        "preservation_total": pres_total,
++        "evaluated_canary_ids": ids,
++        "transcript_sha256": transcript_sha if transcript_sha is not None else "b" * 64,
++    }
++
++
++def _external_ok_payload(**overrides: object) -> dict[str, object]:
++    payload: dict[str, object] = {
++        "suite_sha256": "a" * 64,
++        "preservation_passed": 4,
++        "preservation_total": 4,
++        "outcomes": [
++            {"canary_id": f"p{i}", "category": "preservation", "passed": True, "failures": []}
++            for i in range(1, 5)
++        ]
++        + [{"canary_id": "d1", "category": "domain", "passed": True, "failures": []}],
++    }
++    payload.update(overrides)
++    return payload
++
++
++class TestIssue16CanaryProvenance(unittest.TestCase):
++    def test_hex_helper_and_suite_metadata_validation(self) -> None:
++        self.assertTrue(_is_sha256_hex("0123456789abcdef" * 4))
++        for bad in (
++            "a" * 63,
++            "a" * 65,
++            "A" * 64,
++            "g" * 64,
++            ("a" * 63) + "\n",
++            123,
++            None,
++            _StrSub("a" * 64),
++        ):
++            self.assertFalse(_is_sha256_hex(bad), msg=f"expected invalid hex for {bad!r}")
++
++        sealed = CanarySuite.sealed_placeholder("f" * 64)
++        self.assertEqual(sealed.suite_sha256, "f" * 64)
++        self.assertEqual(sealed.suite_role, "sealed_external_suite")
++        self.assertFalse(sealed.example_only)
++        self.assertEqual(sealed.canaries, ())
++        with self.assertRaises(CanaryConfigError):
++            CanarySuite.sealed_placeholder("not-a-sha")
++
++        with tempfile.TemporaryDirectory() as td:
++            base = json.loads(CANARY_SUITE_PATH.read_text(encoding="utf-8"))
++
++            # Default metadata when omitted, plus whitespace-trimmed suite_role.
++            trimmed = dict(base)
++            trimmed["suite_role"] = "  custom_role  "
++            trimmed["example_only"] = False
++            p_ok = Path(td) / "ok.json"
++            p_ok.write_text(json.dumps(trimmed), encoding="utf-8")
++            os.chmod(p_ok, 0o600)
++            loaded = CanarySuite.from_verifier_file(p_ok)
++            self.assertEqual(loaded.suite_role, "custom_role")
++            self.assertFalse(loaded.example_only)
++
++            for bad_role in ("", "   ", 123, None, True):
++                bad_doc = dict(base, suite_role=bad_role)
++                p_bad = Path(td) / "bad_role.json"
++                p_bad.write_text(json.dumps(bad_doc), encoding="utf-8")
++                os.chmod(p_bad, 0o600)
++                with self.assertRaises(CanaryConfigError):
++                    CanarySuite.from_verifier_file(p_bad)
++
++            for bad_ex in (1, 0, "true", None):
++                bad_doc = dict(base, example_only=bad_ex)
++                p_bad = Path(td) / "bad_ex.json"
++                p_bad.write_text(json.dumps(bad_doc), encoding="utf-8")
++                os.chmod(p_bad, 0o600)
++                with self.assertRaises(CanaryConfigError):
++                    CanarySuite.from_verifier_file(p_bad)
++
++    def test_verify_canary_attestation_valid_and_fail_closed_matrix(self) -> None:
++        # Minimal CanaryResult fallback computes pool_total and transcript_sha256 automatically.
++        minimal_outcomes = tuple(
++            CanaryCheckOutcome(canary_id=f"p{i}", category="preservation", passed=True, failures=())
++            for i in range(4)
++        )
++        minimal = CanaryResult(
++            suite_sha256="a" * 64,
++            outcomes=minimal_outcomes,
++            preservation_passed=4,
++            preservation_total=4,
++            canary_slot_flushed=True,
++        )
++        att_min = minimal.attestation_dict()
++        self.assertEqual(att_min["pool_total"], 4)
++        self.assertEqual(
++            att_min["transcript_sha256"],
++            _compute_transcript_sha256("a" * 64, CANARY_MODE_FIXED_SUITE, minimal_outcomes),
++        )
++        verified_min = verify_canary_attestation(att_min, expected_suite_sha256="a" * 64, min_preservation=4)
++        self.assertEqual(verified_min, att_min)
++
++        # Valid sampled pool and sealed external (with pres_total == canaries_passed boundary and both sampled flags).
++        att_sampled = _valid_attestation(mode=CANARY_MODE_SAMPLED_POOL, sampled=True, pool_total=9)
++        self.assertEqual(
++            verify_canary_attestation(att_sampled, require_non_example=True, min_preservation=4),
++            att_sampled,
++        )
++        for sampled_flag in (False, True):
++            att_sealed = _valid_attestation(
++                mode=CANARY_MODE_SEALED_EXTERNAL,
++                sampled=sampled_flag,
++                pool_total=4,
++                evaluated_ids=["p1", "p2", "p3", "p4"],
++                pres_passed=4,
++                pres_total=4,
++            )
++            self.assertEqual(
++                verify_canary_attestation(att_sealed, require_non_example=True, min_preservation=1),
++                att_sealed,
++            )
++
++        # Invalid verifier configuration arguments fail closed with CanaryConfigError.
++        with self.assertRaises(CanaryConfigError):
++            verify_canary_attestation(att_min, min_preservation=0)
++        with self.assertRaises(CanaryConfigError):
++            verify_canary_attestation(att_min, min_preservation=True)  # type: ignore[arg-type]
++        with self.assertRaises(CanaryConfigError):
++            verify_canary_attestation(att_min, min_preservation=_IntSub(4))
++        with self.assertRaises(CanaryConfigError):
++            verify_canary_attestation(att_min, expected_suite_sha256="bad-hex")
++        with self.assertRaises(CanaryConfigError):
++            verify_canary_attestation(att_min, require_non_example=1)  # type: ignore[arg-type]
++
++        # Non-mapping attestation fails closed.
++        with self.assertRaises(CanaryFailedError):
++            verify_canary_attestation(["not", "a", "mapping"])  # type: ignore[arg-type]
++
++        # Example-only accepted when require_non_example=False, rejected when True.
++        att_example = _valid_attestation(example_used=True)
++        verify_canary_attestation(att_example, require_non_example=False)
++        with self.assertRaises(CanaryFailedError):
++            verify_canary_attestation(att_example, require_non_example=True)
++
++        # Expected suite digest mismatch rejected.
++        with self.assertRaises(CanaryFailedError):
++            verify_canary_attestation(_valid_attestation(suite_sha="a" * 64), expected_suite_sha256="c" * 64)
++
++        # Exhaustive tampered-field cases.
++        bad_cases: list[tuple[str, dict[str, object]]] = [
++            ("wrong_schema", {**_valid_attestation(), "schema_version": "warp.canary_attestation/v2"}),
++            ("sub_schema", {**_valid_attestation(), "schema_version": _StrSub("warp.canary_attestation/v1")}),
++            ("unknown_mode", {**_valid_attestation(), "evidence_mode": "mystery_mode"}),
++            ("sub_mode", {**_valid_attestation(), "evidence_mode": _StrSub(CANARY_MODE_FIXED_SUITE)}),
++            ("wrong_scope", {**_valid_attestation(), "evidence_scope": "proves universal safety"}),
++            (
++                "sub_scope",
++                {**_valid_attestation(), "evidence_scope": _StrSub(EVIDENCE_SCOPE_BY_MODE[CANARY_MODE_FIXED_SUITE])},
++            ),
++            ("bad_suite_sha", {**_valid_attestation(), "suite_sha256": "Z" * 64}),
++            ("bad_transcript_sha", {**_valid_attestation(), "transcript_sha256": "1234"}),
++            ("non_bool_example", {**_valid_attestation(), "example_suite_used": 0}),
++            ("non_bool_sampled", {**_valid_attestation(), "sampled_per_mount": 0}),
++            ("ids_not_list", {**_valid_attestation(), "evaluated_canary_ids": ("p1", "p2", "p3", "p4", "d1")}),
++            ("ids_empty", {**_valid_attestation(), "evaluated_canary_ids": []}),
++            ("ids_non_str", {**_valid_attestation(), "evaluated_canary_ids": ["p1", "p2", "p3", "p4", 5]}),
++            ("ids_blank", {**_valid_attestation(), "evaluated_canary_ids": ["p1", "p2", "p3", "p4", "   "]}),
++            ("ids_sub_str", {**_valid_attestation(), "evaluated_canary_ids": ["p1", "p2", "p3", "p4", _StrSub("d1")]}),
++            ("ids_dup", {**_valid_attestation(), "evaluated_canary_ids": ["p1", "p1", "p3", "p4", "d1"]}),
++            ("canaries_passed_bool", {**_valid_attestation(), "canaries_passed": True}),
++            ("pool_total_sub_int", {**_valid_attestation(), "pool_total": _IntSub(5)}),
++            ("pres_passed_float", {**_valid_attestation(), "preservation_passed": 4.0}),
++            ("pres_total_str", {**_valid_attestation(), "preservation_total": "4"}),
++            ("count_mismatch", {**_valid_attestation(), "canaries_passed": 4}),
++            ("pool_smaller", {**_valid_attestation(), "pool_total": 4}),
++            ("fixed_claims_sampled", _valid_attestation(mode=CANARY_MODE_FIXED_SUITE, sampled=True, pool_total=5)),
++            ("fixed_pool_gt_passed", _valid_attestation(mode=CANARY_MODE_FIXED_SUITE, sampled=False, pool_total=9)),
++            ("sampled_claims_false", _valid_attestation(mode=CANARY_MODE_SAMPLED_POOL, sampled=False, pool_total=9)),
++            ("sampled_pool_eq_passed", _valid_attestation(mode=CANARY_MODE_SAMPLED_POOL, sampled=True, pool_total=5)),
++            ("pres_below_floor", _valid_attestation(pres_passed=3, pres_total=3)),
++            (
++                "pres_exceeds_total",
++                _valid_attestation(
++                    evaluated_ids=["p1", "p2", "p3", "p4"],
++                    pool_total=4,
++                    pres_passed=5,
++                    pres_total=5,
++                ),
++            ),
++            ("pres_incomplete", _valid_attestation(pres_passed=3, pres_total=4)),
++        ]
++        for label, tampered in bad_cases:
++            with self.subTest(case=label):
++                with self.assertRaises(CanaryFailedError):
++                    verify_canary_attestation(tampered, min_preservation=4)
++
++    def test_canary_runner_sampling_transcript_and_multislot_parity(self) -> None:
++        with tempfile.TemporaryDirectory() as td:
++            pool_path = _write_private_pool_json(Path(td) / "pool.json")
++            pool_suite = CanarySuite.from_verifier_file(pool_path)
++            example_suite = CanarySuite.from_verifier_file(CANARY_SUITE_PATH, reject_world_writable=False)
++            client = _InMemoryLlamaClient(slot_count=1)
++
++            # Constructor guards.
++            with self.assertRaises(CanaryConfigError):
++                CanaryRunner(client, pool_suite, disallow_example_suite=1)  # type: ignore[arg-type]
++            with self.assertRaises(CanaryConfigError):
++                CanaryRunner(client, example_suite, disallow_example_suite=True)
++            with self.assertRaises(CanaryConfigError):
++                CanaryRunner(client, pool_suite, sample_preservation=3)
++            with self.assertRaises(CanaryConfigError):
++                CanaryRunner(client, pool_suite, sample_preservation=True)  # type: ignore[arg-type]
++            with self.assertRaises(CanaryConfigError):
++                CanaryRunner(client, pool_suite, sample_per_domain=0)
++            with self.assertRaises(CanaryConfigError):
++                CanaryRunner(client, pool_suite, sample_cross_adapter=0)
++
++            b_corpus = AdapterBundle.from_dict(
++                make_adapter_bundle_dict(adapter_id="mde:corpus", domain="corpus", llama_adapter_id=0)
++            )
++            b_formal = AdapterBundle.from_dict(
++                make_adapter_bundle_dict(
++                    adapter_id="mde:formal-verification",
++                    domain="formal-verification",
++                    llama_adapter_id=2,
++                )
++            )
++
++            # 1. Fixed mode (no sampling) on private pool.
++            fixed_runner = CanaryRunner(client, pool_suite, disallow_example_suite=True)
++            res_fixed = fixed_runner.run([b_corpus])
++            self.assertEqual(res_fixed.evidence_mode, CANARY_MODE_FIXED_SUITE)
++            self.assertFalse(res_fixed.sampled_per_mount)
++            self.assertEqual(res_fixed.pool_total, 11)
++            self.assertEqual(len(res_fixed.outcomes), 11)
++            self.assertFalse(res_fixed.example_suite_used)
++            for out in res_fixed.outcomes:
++                self.assertTrue(_is_sha256_hex(out.prompt_sha256))
++                self.assertTrue(_is_sha256_hex(out.response_sha256))
++            # system_prompt alters prompt_sha256, and response alters transcript_sha256.
++            self.assertNotEqual(res_fixed.outcomes[0].prompt_sha256, res_fixed.outcomes[1].prompt_sha256)
++            client_alt = _InMemoryLlamaClient(slot_count=1, response_text="391 theorem alt")
++            res_fixed_alt = CanaryRunner(client_alt, pool_suite).run([b_corpus])
++            self.assertNotEqual(res_fixed.transcript_sha256, res_fixed_alt.transcript_sha256)
++            verify_canary_attestation(res_fixed.attestation_dict(), require_non_example=True, min_preservation=4)
++
++            # 2. Multi-slot execution produces exact transcript & attestation parity with single-slot.
++            multi_client = _InMemoryLlamaClient(slot_count=4)
++            res_multi = CanaryRunner(multi_client, pool_suite).run([b_corpus])
++            self.assertEqual(res_multi.attestation_dict(), res_fixed.attestation_dict())
++
++            # 3. Sample preservation only (4 of 8) -> deterministic with seeded RNG, distinct across seeds.
++            r_pres_a = CanaryRunner(client, pool_suite, sample_preservation=4, sample_rng=random.Random(11))
++            r_pres_b = CanaryRunner(client, pool_suite, sample_preservation=4, sample_rng=random.Random(11))
++            r_pres_c = CanaryRunner(client, pool_suite, sample_preservation=4, sample_rng=random.Random(99))
++            out_a = r_pres_a.run([b_corpus])
++            out_b = r_pres_b.run([b_corpus])
++            out_c = r_pres_c.run([b_corpus])
++            self.assertEqual(out_a.evidence_mode, CANARY_MODE_SAMPLED_POOL)
++            self.assertTrue(out_a.sampled_per_mount)
++            self.assertEqual(out_a.pool_total, 11)
++            self.assertEqual(len(out_a.outcomes), 7)  # 4 pres + 3 domain
++            self.assertEqual(out_a.preservation_total, 4)
++            self.assertEqual(out_a.attestation_dict(), out_b.attestation_dict())
++            self.assertNotEqual(
++                out_a.attestation_dict()["evaluated_canary_ids"],
++                out_c.attestation_dict()["evaluated_canary_ids"],
++            )
++            self.assertEqual(
++                out_a.attestation_dict()["evaluated_canary_ids"][:4],
++                sorted(out_a.attestation_dict()["evaluated_canary_ids"][:4]),
++            )
++            verify_canary_attestation(out_a.attestation_dict(), require_non_example=True, min_preservation=4)
++
++            # 4. Sample per-domain only (1 of 3).
++            r_dom = CanaryRunner(client, pool_suite, sample_per_domain=1, sample_rng=random.Random(7))
++            out_dom = r_dom.run([b_corpus])
++            self.assertEqual(out_dom.evidence_mode, CANARY_MODE_SAMPLED_POOL)
++            self.assertEqual(out_dom.pool_total, 11)
++            self.assertEqual(len(out_dom.outcomes), 9)  # 8 pres + 1 domain
++            verify_canary_attestation(out_dom.attestation_dict(), require_non_example=True)
++
++            # 5. Sample cross-adapter only (1 of 3) on 2-domain mount, and with empty cross on 1-domain mount.
++            r_cross = CanaryRunner(client, pool_suite, sample_cross_adapter=1, sample_rng=random.Random(5))
++            out_cross = r_cross.run([b_corpus, b_formal])
++            self.assertEqual(out_cross.evidence_mode, CANARY_MODE_SAMPLED_POOL)
++            self.assertEqual(out_cross.pool_total, 17)  # 8 + 3 + 3 + 3
++            self.assertEqual(len(out_cross.outcomes), 15)  # 8 + 3 + 3 + 1
++            verify_canary_attestation(out_cross.attestation_dict(), require_non_example=True)
++
++            r_pres_and_cross = CanaryRunner(
++                client,
++                pool_suite,
++                sample_preservation=4,
++                sample_cross_adapter=1,
++                sample_rng=random.Random(5),
++            )
++            out_single_with_cross = r_pres_and_cross.run([b_corpus])
++            self.assertEqual(len(out_single_with_cross.outcomes), 7)
++
++            # 6. Default CSPRNG path (sample_rng=None).
++            r_csprng = CanaryRunner(client, pool_suite, sample_preservation=4, sample_per_domain=1)
++            out_csprng = r_csprng.run([b_corpus])
++            self.assertEqual(out_csprng.evidence_mode, CANARY_MODE_SAMPLED_POOL)
++            self.assertEqual(len(out_csprng.outcomes), 5)
++
++            # 7. Fail-closed sampling errors: pool smaller than requested OR zero subset entropy.
++            with self.assertRaises(CanaryConfigError):
++                CanaryRunner(client, pool_suite, sample_preservation=9).run([b_corpus])
++            with self.assertRaises(CanaryConfigError):
++                CanaryRunner(client, pool_suite, sample_per_domain=4).run([b_corpus])
++            with self.assertRaises(CanaryConfigError):
++                CanaryRunner(client, pool_suite, sample_cross_adapter=4).run([b_corpus, b_formal])
++            with self.assertRaises(CanaryConfigError):
++                CanaryRunner(client, pool_suite, sample_preservation=8).run([b_corpus])
++
++    def test_external_command_runner_hardening_and_pinned_digest(self) -> None:
++        client = _InMemoryLlamaClient()
++        bundle = AdapterBundle.from_dict(
++            make_adapter_bundle_dict(adapter_id="mde:corpus", domain="corpus", llama_adapter_id=0)
++        )
++
++        # Constructor validation.
++        for bad_cmd in ("python3", b"python3", [], ["python3", ""], ["python3", "  "], ["python3", 1], [_StrSub("python3")]):
++            with self.assertRaises(CanaryConfigError):
++                ExternalCommandCanaryRunner(client, bad_cmd)  # type: ignore[arg-type]
++        for bad_min in (0, -1, True, _IntSub(4)):
++            with self.assertRaises(CanaryConfigError):
++                ExternalCommandCanaryRunner(client, ["python3"], min_preservation=bad_min)  # type: ignore[arg-type]
++        for bad_slot in (-1, True, _IntSub(0)):
++            with self.assertRaises(CanaryConfigError):
++                ExternalCommandCanaryRunner(client, ["python3"], canary_slot_id=bad_slot)  # type: ignore[arg-type]
++        for bad_to in (0, 0.0, -1.0, float("nan"), float("inf"), float("-inf"), True, "5", _IntSub(5)):
++            with self.assertRaises(CanaryConfigError):
++                ExternalCommandCanaryRunner(client, ["python3"], timeout_seconds=bad_to)  # type: ignore[arg-type]
++        with self.assertRaises(CanaryConfigError):
++            ExternalCommandCanaryRunner(client, ["python3"], suite_sha256_hint="bad")
++        with self.assertRaises(CanaryConfigError):
++            ExternalCommandCanaryRunner(client, ["python3"], expected_suite_sha256="bad")
++
++        # Valid fractional timeout (0.5) and digest precedence (expected > hint > command hash).
++        r_prec = ExternalCommandCanaryRunner(
++            client,
++            ["python3", "-c", "pass"],
++            suite_sha256_hint="b" * 64,
++            expected_suite_sha256="a" * 64,
++            timeout_seconds=0.5,
++            min_preservation=1,
++            canary_slot_id=0,
++        )
++        self.assertEqual(r_prec.suite_sha256, "a" * 64)
++        self.assertEqual(r_prec.timeout_seconds, 0.5)
++        r_hint = ExternalCommandCanaryRunner(client, ["python3"], suite_sha256_hint="b" * 64, timeout_seconds=1)
++        self.assertEqual(r_hint.suite_sha256, "b" * 64)
++        r_hash = ExternalCommandCanaryRunner(client, ["python3", "verify.py"])
++        self.assertEqual(r_hash.suite_sha256, hashlib.sha256(b"python3 verify.py").hexdigest())
++
++        def _run_with_stdout(runner: ExternalCommandCanaryRunner, data: dict[str, object]) -> CanaryResult:
++            completed = subprocess.CompletedProcess(args=list(runner.command), returncode=0, stdout=json.dumps(data), stderr="")
++            with mock.patch("warp_modeld.canary.subprocess.run", return_value=completed):
++                return runner.run([bundle])
++
++        # Valid pinned run with prompt/response digests, sampled_per_mount, pool_total, and explicit transcript.
++        pinned = ExternalCommandCanaryRunner(client, ["verifier-bin"], expected_suite_sha256="a" * 64)
++        ok_data = _external_ok_payload(
++            sampled_per_mount=True,
++            pool_total=12,
++            transcript_sha256="d" * 64,
++        )
++        ok_data["outcomes"][0]["prompt_sha256"] = "1" * 64  # type: ignore[index]
++        ok_data["outcomes"][0]["response_sha256"] = "2" * 64  # type: ignore[index]
++        res_ok = _run_with_stdout(pinned, ok_data)
++        self.assertEqual(res_ok.evidence_mode, CANARY_MODE_SEALED_EXTERNAL)
++        self.assertEqual(res_ok.suite_sha256, "a" * 64)
++        self.assertTrue(res_ok.sampled_per_mount)
++        self.assertEqual(res_ok.pool_total, 12)
++        self.assertEqual(res_ok.transcript_sha256, "d" * 64)
++        self.assertEqual(res_ok.outcomes[0].prompt_sha256, "1" * 64)
++        self.assertEqual(res_ok.outcomes[0].response_sha256, "2" * 64)
++        verify_canary_attestation(res_ok.attestation_dict(), expected_suite_sha256="a" * 64, require_non_example=True)
++
++        # Alias canaries_sha256 + default transcript computation + unpinned fallback.
++        unpinned = ExternalCommandCanaryRunner(client, ["verifier-bin"], suite_sha256_hint="e" * 64)
++        alias_data = _external_ok_payload()
++        del alias_data["suite_sha256"]
++        alias_data["canaries_sha256"] = "c" * 64
++        res_alias = _run_with_stdout(unpinned, alias_data)
++        self.assertEqual(res_alias.suite_sha256, "c" * 64)
++        self.assertEqual(res_alias.pool_total, 5)
++        self.assertFalse(res_alias.sampled_per_mount)
++        self.assertEqual(
++            res_alias.transcript_sha256,
++            _compute_transcript_sha256("c" * 64, CANARY_MODE_SEALED_EXTERNAL, res_alias.outcomes),
++        )
++
++        # Missing suite_sha256 uses hint when unpinned, but FAILS when expected_suite_sha256 is pinned.
++        no_sha = _external_ok_payload()
++        del no_sha["suite_sha256"]
++        res_fallback = _run_with_stdout(unpinned, no_sha)
++        self.assertEqual(res_fallback.suite_sha256, "e" * 64)
++        with self.assertRaises(CanaryFailedError):
++            _run_with_stdout(pinned, no_sha)
++
++        # Fail-closed rejection cases for malformed external command outputs.
++        bad_payloads: list[tuple[str, ExternalCommandCanaryRunner, dict[str, object]]] = [
++            ("bad_suite_sha", unpinned, _external_ok_payload(suite_sha256="not-hex")),
++            ("wrong_pinned_sha", pinned, _external_ok_payload(suite_sha256="b" * 64)),
++            ("pres_total_bool", unpinned, _external_ok_payload(preservation_total=True)),
++            ("pres_passed_bool", unpinned, _external_ok_payload(preservation_passed=True)),
++            ("pres_passed_mismatch", unpinned, _external_ok_payload(preservation_passed=3)),
++            ("sampled_non_bool", unpinned, _external_ok_payload(sampled_per_mount=1)),
++            ("pool_total_bool", unpinned, _external_ok_payload(pool_total=True)),
++            ("pool_total_too_small", unpinned, _external_ok_payload(pool_total=4)),
++            ("bad_transcript_sha", unpinned, _external_ok_payload(transcript_sha256="BAD")),
++        ]
++        bad_prompt_payload = _external_ok_payload()
++        bad_prompt_payload["outcomes"][0]["prompt_sha256"] = "short"  # type: ignore[index]
++        bad_payloads.append(("bad_prompt_sha", unpinned, bad_prompt_payload))
++        bad_resp_payload = _external_ok_payload()
++        bad_resp_payload["outcomes"][0]["response_sha256"] = "short"  # type: ignore[index]
++        bad_payloads.append(("bad_response_sha", unpinned, bad_resp_payload))
++
++        for label, runner_obj, payload in bad_payloads:
++            with self.subTest(case=label):
++                with self.assertRaises(CanaryFailedError):
++                    _run_with_stdout(runner_obj, payload)
++
++    def test_config_builder_verifier_receipt_and_cli_wiring(self) -> None:
++        client = LlamaServerClient("http://127.0.0.1:18080")
++        with tempfile.TemporaryDirectory() as td:
++            tmp = Path(td)
++            pool_path = _write_private_pool_json(tmp / "pool.json")
++            jsonl_path = _write_jsonl_suite(tmp / "suite.JSONL")
++            pool_sha = hashlib.sha256(pool_path.read_bytes()).hexdigest()
++
++            # Invalid top-level config / fields.
++            with self.assertRaises(CanaryConfigError):
++                build_canary_runner_from_config([], client)  # type: ignore[arg-type]
++            with self.assertRaises(CanaryConfigError):
++                build_canary_runner_from_config({"canary_slot_id": -1, "canary_suite_path": str(pool_path)}, client)
++            with self.assertRaises(CanaryConfigError):
++                build_canary_runner_from_config({"canary_max_tokens": 0, "canary_suite_path": str(pool_path)}, client)
++            with self.assertRaises(CanaryConfigError):
++                build_canary_runner_from_config(
++                    {"canary_suite_path": str(pool_path), "canary_suite_sha256": "invalid"},
++                    client,
++                )
++            with self.assertRaises(CanaryConfigError):
++                build_canary_runner_from_config({}, client)
++            for bad_path in ("", "   ", 123, _StrSub(str(pool_path))):
++                with self.assertRaises(CanaryConfigError):
++                    build_canary_runner_from_config({"canary_suite_path": bad_path}, client)
++
++            # Sampled JSON suite config + disallow_example_canary_suite enforcement.
++            suite_s, runner_s = build_canary_runner_from_config(
++                {
++                    "canary_suite_path": str(pool_path),
++                    "canary_suite_sha256": pool_sha,
++                    "canary_slot_id": 1,
++                    "canary_max_tokens": 128,
++                    "canary_sample_preservation": 4,
++                    "canary_sample_per_domain": 1,
++                    "canary_sample_cross_adapter": 1,
++                    "disallow_example_canary_suite": True,
++                },
++                client,
++            )
++            self.assertIsInstance(runner_s, CanaryRunner)
++            self.assertEqual(suite_s.suite_sha256, pool_sha)
++            self.assertEqual(runner_s.canary_slot_id, 1)
++            self.assertEqual(runner_s.max_tokens, 128)
++            self.assertEqual(runner_s.sample_preservation, 4)
++            self.assertEqual(runner_s.sample_per_domain, 1)
++            self.assertEqual(runner_s.sample_cross_adapter, 1)
++
++            ex_copy = tmp / "example-canaries.json"
++            ex_copy.write_text(CANARY_SUITE_PATH.read_text(encoding="utf-8"), encoding="utf-8")
++            os.chmod(ex_copy, 0o600)
++            with self.assertRaises(CanaryConfigError):
++                build_canary_runner_from_config(
++                    {"canary_suite_path": str(ex_copy), "disallow_example_canary_suite": True},
++                    client,
++                )
++
++            # JSONL suite path (case-insensitive .JSONL suffix).
++            suite_j, runner_j = build_canary_runner_from_config({"canary_suite_path": str(jsonl_path)}, client)
++            self.assertIsInstance(runner_j, CanaryRunner)
++            self.assertEqual(len(suite_j.canaries), 5)
++
++            # External command WITH canary_suite_path.
++            suite_ec, runner_ec = build_canary_runner_from_config(
++                {
++                    "canary_suite_path": str(pool_path),
++                    "canary_runner_command": [sys.executable, "verify.py"],
++                    "canary_runner_timeout_seconds": 12.5,
++                    "canary_min_preservation": 5,
++                },
++                client,
++            )
++            self.assertIsInstance(runner_ec, ExternalCommandCanaryRunner)
++            self.assertEqual(suite_ec.suite_sha256, pool_sha)
++            self.assertEqual(runner_ec.suite_sha256, pool_sha)
++            self.assertIsNone(runner_ec.expected_suite_sha256)
++            self.assertEqual(runner_ec.timeout_seconds, 12.5)
++            self.assertEqual(runner_ec.min_preservation, 5)
++
++            # External command WITHOUT canary_suite_path MUST pin canary_suite_sha256.
++            with self.assertRaises(CanaryConfigError):
++                build_canary_runner_from_config({"canary_runner_command": [sys.executable, "verify.py"]}, client)
++
++            sealed_sha = fake_sha("sealed-verifier-vault-v1")
++            suite_sealed, runner_sealed = build_canary_runner_from_config(
++                {
++                    "canary_runner_command": [sys.executable, "sealed.py"],
++                    "canary_suite_sha256": sealed_sha,
++                    "canary_slot_id": 2,
++                },
++                client,
++            )
++            self.assertIsInstance(runner_sealed, ExternalCommandCanaryRunner)
++            self.assertEqual(suite_sealed.suite_role, "sealed_external_suite")
++            self.assertFalse(suite_sealed.example_only)
++            self.assertEqual(suite_sealed.suite_sha256, sealed_sha)
++            self.assertEqual(runner_sealed.expected_suite_sha256, sealed_sha)
++            self.assertEqual(runner_sealed.canary_slot_id, 2)
++
++            # End-to-end WarpModeld mount receipt & signed ledger verification across example + sealed external modes.
++            mock_srv = MockLlamaServer()
++            url = mock_srv.start()
++            try:
++                modeld_ex = make_modeld(url, tmp / "ex_ledger")
++                ident_ex = modeld_ex.identify_checkpoint()
++                self.assertEqual(ident_ex["canary_suite_role"], "example_fixed_regression_suite")
++                self.assertTrue(ident_ex["canary_suite_example_only"])
++
++                res_ex = modeld_ex.mount_stack([make_adapter_bundle_dict(domain="corpus", llama_adapter_id=0)])
++                att_ex = res_ex.receipt.details["canary_attestation"]
++                self.assertEqual(att_ex["evidence_mode"], CANARY_MODE_FIXED_SUITE)
++                self.assertTrue(att_ex["example_suite_used"])
++                self.assertFalse(att_ex["sampled_per_mount"])
++                verify_canary_attestation(att_ex, expected_suite_sha256=modeld_ex.canary_suite.suite_sha256)
++                with self.assertRaises(CanaryFailedError):
++                    verify_canary_attestation(att_ex, require_non_example=True)
++                receipts = LedgerVerifier.verify_file(
++                    tmp / "ex_ledger" / "ledger.jsonl",
++                    HmacSha256Signer(b"test-verifier-key-32-bytes-00001", key_id="warp-test-hmac-v1"),
++                )
++                self.assertEqual(receipts[-1].details["canary_attestation"], att_ex)
++
++                # Reset mock adapter scale for sealed external mount.
++                mock_srv.state.adapters[0]["scale"] = 0.0
++                ext_script = tmp / "sealed_verifier.py"
++                ext_script.write_text(
++                    "import json\n"
++                    f"print(json.dumps({{\n"
++                    f"    'suite_sha256': {sealed_sha!r},\n"
++                    f"    'sampled_per_mount': True,\n"
++                    f"    'pool_total': 16,\n"
++                    f"    'preservation_passed': 4,\n"
++                    f"    'preservation_total': 4,\n"
++                    f"    'outcomes': [\n"
++                    f"        {{'canary_id': f'sp-{{i}}', 'category': 'preservation', 'passed': True, 'failures': []}}\n"
++                    f"        for i in range(4)\n"
++                    f"    ] + [{{'canary_id': 'sd-1', 'category': 'domain', 'passed': True, 'failures': []}}],\n"
++                    f"}}))\n",
++                    encoding="utf-8",
++                )
++                sealed_client = LlamaServerClient(url, require_localhost=True)
++                sealed_suite, sealed_runner = build_canary_runner_from_config(
++                    {
++                        "canary_runner_command": [sys.executable, str(ext_script)],
++                        "canary_suite_sha256": sealed_sha,
++                    },
++                    sealed_client,
++                )
++                signer = HmacSha256Signer(b"test-verifier-key-32-bytes-00002", key_id="warp-test-hmac-v2")
++                ledger_sealed = SignedLedger(tmp / "sealed_ledger" / "ledger.jsonl", signer)
++                modeld_sealed = WarpModeld(
++                    pinned_checkpoint=make_checkpoint(),
++                    pinned_lineage=make_lineage(),
++                    live_runtime_flags=make_runtime_flags(),
++                    single_bounds=make_single_bounds(),
++                    joint_bounds=make_joint_bounds(),
++                    canary_suite=sealed_suite,
++                    canary_runner_override=sealed_runner,
++                    llama_client=sealed_client,
++                    ledger=ledger_sealed,
++                )
++                ident_sealed = modeld_sealed.identify_checkpoint()
++                self.assertEqual(ident_sealed["canary_suite_role"], "sealed_external_suite")
++                self.assertFalse(ident_sealed["canary_suite_example_only"])
++                res_sealed = modeld_sealed.mount_stack([make_adapter_bundle_dict(domain="corpus", llama_adapter_id=0)])
++                att_sealed = res_sealed.receipt.details["canary_attestation"]
++                self.assertEqual(att_sealed["evidence_mode"], CANARY_MODE_SEALED_EXTERNAL)
++                self.assertTrue(att_sealed["sampled_per_mount"])
++                self.assertEqual(att_sealed["pool_total"], 16)
++                verify_canary_attestation(att_sealed, expected_suite_sha256=sealed_sha, require_non_example=True)
++            finally:
++                mock_srv.stop()
++
++            # Verify cli._cmd_serve wires build_canary_runner_from_config into WarpModeld.canary_runner.
++            key_file = tmp / "ledger.key"
++            key_file.write_bytes(b"cli-wiring-test-key-32-bytes-001")
++            cfg_path = tmp / "modeld-sealed.json"
++            cfg_doc = {
++                "socket_path": str(tmp / "control.sock"),
++                "llama_server_url": "http://127.0.0.1:18080",
++                "require_localhost": True,
++                "canary_slot_id": 0,
++                "canary_runner_command": [sys.executable, "sealed.py"],
++                "canary_suite_sha256": sealed_sha,
++                "ledger_path": str(tmp / "cli_ledger.jsonl"),
++                "ledger_key_path": str(key_file),
++                "checkpoint": make_checkpoint().to_dict(),
++                "pinned_lineage": make_lineage().to_dict(),
++                "runtime_flags": make_runtime_flags().to_dict(),
++                "single_bounds": {
++                    "max_frobenius_sq": {"num": 5, "den": 1},
++                    "max_spectral_norm_sq": {"num": 2, "den": 1},
++                    "max_leakage_energy": {"num": 1, "den": 100},
++                    "max_safety_dot_sq": {"num": 1, "den": 1000},
++                },
++                "joint_bounds": {
++                    "max_frobenius_sq": {"num": 20, "den": 1},
++                    "max_spectral_norm_sq": {"num": 8, "den": 1},
++                    "max_leakage_energy": {"num": 1, "den": 20},
++                    "max_safety_dot_sq": {"num": 1, "den": 200},
++                },
++            }
++            cfg_path.write_text(json.dumps(cfg_doc), encoding="utf-8")
++
++            captured_modeld: list[WarpModeld] = []
++
++            class _StubServer:
++                def __init__(self, _sock: str, modeld: WarpModeld, socket_mode: int = 0o600) -> None:
++                    captured_modeld.append(modeld)
++
++                def start(self) -> None:
++                    pass
++
++                def stop(self) -> None:
++                    pass
++
++            class _DoneEvent:
++                def is_set(self) -> bool:
++                    return True
++
++                def set(self) -> None:
++                    pass
++
++                def wait(self, timeout: float = 0.0) -> bool:
++                    return True
++
++            with (
++                mock.patch.object(warp_cli, "WarpUnixRpcServer", _StubServer),
++                mock.patch.object(warp_cli.signal, "signal"),
++                mock.patch.object(warp_cli.threading, "Event", _DoneEvent),
++            ):
++                rc = warp_cli._cmd_serve(argparse.Namespace(config=str(cfg_path)))
++            self.assertEqual(rc, 0)
++            self.assertEqual(len(captured_modeld), 1)
++            self.assertIsInstance(captured_modeld[0].canary_runner, ExternalCommandCanaryRunner)
++            self.assertEqual(captured_modeld[0].canary_suite.suite_sha256, sealed_sha)
++
++
++if __name__ == "__main__":
++    unittest.main()

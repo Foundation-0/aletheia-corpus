@@ -1,0 +1,6 @@
+**[PRE-AUDIT / TEAM-OPEN] Dec-04 Wave A (`3f64fa7840f9`) — Grand Convergence `S5` (`0.388x` Blind), `E8+H64` + `PostTrain-KN`, & HALO RLVR / Apollo `DetReduce-TSD`**
+- Landed `experiments/dec04_grand_convergence_s5/`, `experiments/dec04_harmonic_gauge_e8/`, and `experiments/dec04_halo_rlvr_apollo_tsd/` (`SHA256SUMS` OK, `3x -I` bit-exact, `audit-check PASS`, `readiness PASS`, `$0` CPU).
+- **Grand Convergence `S5` + Boundary `PostTrain-KN`:** `0.420x -> 0.388x` blind composite GMean vs `S0` (`5/5` blind wins on Cat-5 storm `-42.5%`, 25% lesion `-44.4%`, spike jump `-97.2%`, `T=400` RMSE `-79.5%`, rotational drift `-100%`), Boundary `PostTrain-KN` cuts blind `dPTQ4` `-41.2%` (`-35.2%` primary).
+- **Lattice/Gauge & 4-Kingdom Bio-Evo:** `C3 Beehive E8+H64` (`-25.6%` vs `Z1+H64`), exact `G_free` (`6.22e-15`), `bent_4` (`-54.2%`), `W5 Cataglyphis` ring, `C1 Weaver`, `F1 Myco`, `F3 Plant Ca2+`, `AdamW-JerkBrake`.
+- **HALO RLVR + Apollo `DetReduce-TSD` (`a3bcd24dcee42ac6`):** `DetReduce-Core` Fix A cuts TSD bias **`117x–157x`** & restores `100%` ESS; `Plant Ca2+ + AdamW-JerkBrake` kills **`10/10 -> 0/10`** `J_q`-GARL collapses; `gVisor Oracle-Lock` cuts steady hacking **`-99.3%`**.
+- Concurrent blinded external audits in progress; open for team benchmarking & integration now.

@@ -1,0 +1,52 @@
+## 1. Closure table
+
+```
+FINDING                                    STATUS   EVIDENCE
+-----------------------------------------  -------  --------------------------------
+R4C P1a  isolated-namespace soundness      CLOSED   see S1-S5 below
+R4C P1b  measured core-second feasibility  CLOSED   see F1-F6 below
+R4C P2   client-wall spinup buffer         CLOSED   $1.45 cap @780s: 1.0833 GPU
+                                                    worst-case, 0.3667 = 264.0s
+                                                    buffer > 235.55s observed
+R4C P3   status polish / invariants        CLOSED   19/19 SHA OK; 30/30 controls
+```
+
+S1 — Escape via `proof_body` is blocked three ways. `_PROOF_ONLY_BANS` bans `end|namespace|section|theorem|lemma|def|...` unanchored (`sgq4_lean_verifier.py:142-155`), backed by `axiom|opaque|constant-class|unsafe|sorry|partial|meta` in `_SHARED_TERM_BANS` (`:95-111`) and any `#<cmd>` (`:131-136`), all scanned over 4 variants (cleaned / guillemet-unwrapped / NFKC / NFKC+unwrapped, `:300-305`) and applied to the body at `:1026`. I re-executed the ban regex against the actual attack strings: `end _SGQ4Fresh_0` → banned, `«end»` → banned, `foo.end` → correctly not banned (projection). Belt-and-braces: even if `end` slipped through, closing the namespace early leaves the wrapper’s own `end` (“insufficient scopes”, rc≠0) → `ERR_LEAN_SYNTAX` at `:1202-1215`.
+
+S2 — `open <ns>` is a strict subset of `namespace <ns>`. `open` only shortens already-declared names during resolution; it declares nothing and cannot introduce a constant or axiom. Footer content is provably restricted to `namespace X` and simple `open` lines (`:592-623`), and prefixes containing `private|local|scoped|section|variable|universe|set_option|notation|attribute|...` are cache-ineligible and never reach this path (`:547-579`). `_scope_footer_to_opens` therefore only ever rewrites `namespace X` → `open X` (`:959-970`); its pass-through branch can only see `open` lines. The only asymmetry (`protected` names) fails *closed* via the lossless fallback (`:1147-1167`).
+
+S3 — `#print axioms` binding is exact. Iso path emits `#print axioms _SGQ4Fresh_<uid>.<theorem_name>` after closing the namespace (`:1081-1089`), skipped entirely when `theorem_name` contains a dot (`:1076`). Parser requires exactly one matching line (`ERR_AXIOM_LINE_DUPLICATE`, `:394-403`) and enforces `ALWAYS_FORBIDDEN_AXIOMS` + Pure-Init allowlist `{propext, Quot.sound}` (`:78-88, 406-413`). A candidate cannot emit a competing print line (`#`-ban) nor declare a same-named constant (`theorem/namespace`-ban).
+
+S4 — `leanchecker --fresh` covers every accepted olean. Each candidate module is compiled and its olean preserved (`:1291-1308`); Phase 2 packs distinct `_SGQ4Fresh_<uid>` constants, one chain-root per module, into `SGQ4Umb_<L>` (`:1647-1702`, `chain_root` recorded at `:813-824`), then `leanchecker --fresh SGQ4Umb_<L>` with `LEAN_PATH = [umb, stage_dir, cache_dir]` (`:1826-1867`). Any umbrella failure isolates every candidate individually and fail-closed (`:1874-1883`, `:1735-1803`). No candidate is accepted on the umbrella alone — per-candidate `lean` rc=0 + `#print axioms` must already have passed (`:1218-1241`). The “replays the import closure” premise is consistent with the measured 7.03× batching speedup. Cache is sealed 0444/0555 and lookups are `(sha256, axiom_mode)`-bound (`:858-866, 883-894`).
+
+S5 — `R5_29` exercises the same-theorem single-umbrella pass plus escape/RCE/sorry/tamper (`test_sgq4_stage0.py:1296-1453`; recorded `artifacts/stage0_test_report.json:314-329`).
+
+F1 — Benchmark v3 is internally consistent: 264 prefixes `33.692s`/`67.4` core-s; TEST CHUNK32 256 cands/33 verified `67.45s`/`134.9` core-s (`474.13/67.45 = 7.029` ✔); TRAIN 256/29 `77.68s`/`155.36`; REPAIR 200/63 `61.16s`/`122.32`, 63/63 in one `leanchecker --fresh` pass (`artifacts/stage0_warm_path_benchmark.json:9-52`).
+
+F2 — Scaled full-stage verification: test 200×8=1600 cands → 843.1 core-s; train 512 → 310.7; repair 200 → 122.3; +67.4 prefix build = 1343.6 core-s, matching the artifact’s `1365` estimate within 1.6%.
+
+F3 — 1365 core-s / 14 remote workers (`modal_sgq4_stage01.py:88`, forwarded at `:1490`) = 97.5s wall; +171.05s warm vLLM load = 268.6s, leaving 394.4s of the 663s internal deadline for generation/commit.
+
+F4 — 663s is confirmed, not assumed: `deadline_mono = t_gpu0 + max(120, 780 - min(240, max(90, 0.15·780)))` = `780 - 117 = 663s` (`:3402-3407`), threaded into cache build and all three phases (`:2439-2444, 2474-2481, 2515`).
+
+F5 — Overflow is fail-closed, not silently invalid: truncation withholds `stage0_verified_pass8_rollouts.json` and returns `PARTIAL_TRUNCATED` (`:2595-2631`, `:4040-4046`).
+
+F6 — Budget arithmetic re-computed: `780/3600·5.00 = 1.0833`; `(780+235.55)/3600·5.00 = 1.4105`; `1.45−1.0833 = 0.3667 = 264.0s`; guard allows `1.0833 ≤ 1.45` (`:511-516`), `3.996+1.45 = 5.446 ≤ 5.5` effective cap (`:484-500`), `≤ 107.0` (`:501-505`). 235.55s is corroborated by the ledger (`2635.55 − 2400`, `artifacts/MODAL_SPEND_RECEIPT.json:6`). Amendment binding is enforced when `realloc > 0` (`:449-484`).
+
+## 2. Remaining findings (all non-blocking)
+
+P0 — none. P1 — none. P2 — none.
+
+P3 (4):
+1. `total_leanchecker_fresh_waves_all_phases: 8` (`stage0_warm_path_benchmark.json:68`) undercounts: 200/64 + 64/64 + 200/64 = **9 chunks**, hence ≥9 waves, and layer-packing can yield more than one wave per chunk. Documentation only — wave cost is already inside the measured wall/core-second figures, so feasibility is unaffected.
+2. `1365.0` is labelled `est` and is an extrapolation (test 6.25×, train 2.0× from one chunk each); R4C TRAIN/REPAIR baselines are implied (187.2s) rather than recorded, and vLLM generation throughput is not measured anywhere in this snapshot. The 663s fit is therefore arithmetic + inference, not an end-to-end measurement — with the residual risk capped by the fail-closed truncation path (F5).
+3. `171.05s` warm-load provenance points at `SGQ4_STAGE0_LIVE_H200_RECEIPT.md` (sha `61cf9450…`, `stage0_warm_path_benchmark.json:2-8`), which is not in this snapshot; it is only hash-pinned indirectly via the amendment’s `prior_stage0_receipt_sha256`. Not independently re-verifiable here.
+4. `R5_29`’s escape control is rejected by `ERR_BANNED_AXIOM`, not the `end` rule (`test_sgq4_stage0.py:1371`, `stage0_test_report.json:326`), so a hypothetical regression removing only the `end` ban would not be caught by that control. I verified the rule itself rejects bare `end`/`«end»` and that a double-`end` structure also fails structurally (S1), so this is a test-coverage nit, not a code defect.
+
+Preserved invariants re-checked: `sha256sum -c SHA256SUMS` → 19/19 OK; `prereg_sgq4_v1.json` = `a1fd84f3…` = amendment `parent_prereg_sha256`; `PREREG_AMENDMENT_001` = `26cd8408…`; `data/source_lock.json` pins `module_sources_sha256` = on-disk `681aa50a…`; `VALIDATION_FAILED` reachable only on non-truncated validation failure (`modal_sgq4_stage01.py:4045-4048`); `r5_controls_passed_count: 30`, `all_passed: true`; `REQUIRED_MODAL_PROFILE = "ahraz-arifuddin"`, `FORBIDDEN_MODAL_PROFILES = {"mlabs"}` (`:77-78`), R5_11 `subprocess_rc: 2`.
+
+## 3. Verdict
+
+VERDICT: CLEAR_FOR_LIVE_SPEND (P0: 0 | P1: 0 | P2: 0 | P3: 4)
+
+session_id: local-da27f407a924aed56710bc8448e417c2e091bedd778676dc7d0dc9fe601e3734

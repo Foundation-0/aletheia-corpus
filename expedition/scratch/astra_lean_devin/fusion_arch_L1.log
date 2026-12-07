@@ -1,0 +1,245 @@
+Lock `uA` and `covA` in their **uncentered** forms, and `repairedVar` in its **centered** form. Then covariance recovery is a theorem relating two independently specified computations, not an equality made true by definition. The same distinction matters for the obstruction: the certificate is a *strictly positive second difference*, not a claim that every individual nonzero shift changes Eq. (33).
+
+Below are the definitions and theorem headers for one namespace in `ProbFormerShift.lean`. The headers intentionally omit proof bodies; this is a read-only signature blueprint, not a claim that a completed module has passed an axiom audit. Use Lean’s implicit `Init` environment: no `import` lines and no `prelude` command.
+
+**1. Arithmetic and finite sums**
+
+`dp` stores the denominator **minus one**. No quotient, reduction to lowest terms, denominator proof field, or equality of functions is needed. `≐` is a proposition, not Lean’s Boolean `==`.
+
+```lean
+namespace ProbFormerShift
+
+structure ZPair where
+  p : Nat
+  m : Nat
+
+def ZEq (x y : ZPair) : Prop := x.p + y.m = y.p + x.m
+
+def zdiff : Nat → Nat → Int
+  | 0, 0         => .ofNat 0
+  | 0, m+1       => .negSucc m
+  | p+1, 0       => .ofNat (p+1)
+  | p+1, m+1     => zdiff p m
+
+def ZPair.toInt (x : ZPair) : Int := zdiff x.p x.m
+
+def ZPair.ofInt : Int → ZPair
+  | .ofNat p   => ⟨p, 0⟩
+  | .negSucc m => ⟨0, m+1⟩
+
+def zadd (x y : ZPair) : ZPair := ⟨x.p + y.p, x.m + y.m⟩
+def zneg (x : ZPair) : ZPair := ⟨x.m, x.p⟩
+def zscale (x : ZPair) (k : Nat) : ZPair := ⟨x.p*k, x.m*k⟩
+def zmul (x y : ZPair) : ZPair :=
+  ⟨x.p*y.p + x.m*y.m, x.p*y.m + x.m*y.p⟩
+
+structure RatQ where
+  num : ZPair
+  dp  : Nat
+
+def RatQ.den (x : RatQ) : Nat := x.dp.succ
+def prodDP (x y : RatQ) : Nat := x.dp * y.den + y.dp
+
+def cross (x y : RatQ) : Nat := x.num.p * y.den + y.num.m * x.den
+def RatEq (x y : RatQ) : Prop := cross x y = cross y x
+local infix:50 " ≐ " => RatEq
+
+instance : LE RatQ := ⟨fun x y => cross x y ≤ cross y x⟩
+instance : LT RatQ := ⟨fun x y => cross x y < cross y x⟩
+instance (k : Nat) : OfNat RatQ k := ⟨⟨⟨k, 0⟩, 0⟩⟩
+instance : Add RatQ where
+  add x y := ⟨zadd (zscale x.num y.den) (zscale y.num x.den), prodDP x y⟩
+instance : Neg RatQ where
+  neg x := ⟨zneg x.num, x.dp⟩
+instance : Sub RatQ where
+  sub x y := x + (-y)
+instance : Mul RatQ where
+  mul x y := ⟨zmul x.num y.num, prodDP x y⟩
+
+def inv (x : RatQ) : RatQ :=
+  match x.num.toInt with
+  | .ofNat 0     => 0
+  | .ofNat (k+1) => ⟨⟨x.den, 0⟩, k⟩
+  | .negSucc k   => ⟨⟨0, x.den⟩, k⟩
+
+def sq (x : RatQ) : RatQ := x*x
+abbrev V (n : Nat) := Fin n → RatQ
+abbrev K (n d : Nat) := Fin n → Fin d → RatQ
+
+def finSum : (n : Nat) → V n → RatQ
+  | 0,   _ => 0
+  | n+1, f => f ⟨0, Nat.zero_lt_succ n⟩ + finSum n (fun i => f i.succ)
+
+variable {n d : Nat}
+
+def total (f : V n) : RatQ := finSum n f
+def C (x : RatQ) : V n := fun _ => x
+def omitSum (j : Fin n) (f : V n) : RatQ :=
+  total (fun k => if k.val = j.val then 0 else f k)
+
+def Pos (f : V n) : Prop := ∀ j, 0 < f j
+def NN (f : V n) : Prop := ∀ j, 0 ≤ f j
+def UnitMass (a : V n) : Prop := total a ≐ 1
+def Constant (v : V n) : Prop := ∀ i j, v i ≐ v j
+```
+
+**2. Locked model definitions**
+
+`softmax` takes unnormalized positive weights, not rational logits pretending to have a rational exponential. Its partition theorem uses `Fin (n+1)`: strict positivity of every entry alone does not exclude an empty vector.
+
+```lean
+def scale (s : RatQ) (e : V n) : V n := fun j => s * e j
+def shift (c : RatQ) (v : V n) : V n := fun j => v j + c
+def keyShift (b : V d) (k : K n d) : K n d := fun j r => k j r + b r
+
+def softmax (e : V n) : V n := fun j => e j * inv (total e)
+def unnormMoment (e v : V n) : RatQ :=
+  total (fun j => sq (e j) * sq (v j))
+
+def mu (a v : V n) : RatQ := total (fun j => a j * v j)
+def noise (a u : V n) : RatQ := total (fun j => sq (a j) * u j)
+
+def uA (a uS : V n) : V n := fun j =>
+  sq (a j) * (noise a uS + (1 - 2*a j) * uS j)
+
+def eq33Var (a uS v uV : V n) : RatQ :=
+  noise a uV + total (fun j => uA a uS j * sq (v j))
+
+def repairedVar (a uS v uV : V n) : RatQ :=
+  noise a uV + total (fun j => sq (a j) * uS j * sq (v j - mu a v))
+
+def covA (a uS : V n) (j m : Fin n) : RatQ :=
+  if j.val = m.val then uA a uS j
+  else a j * a m * (noise a uS - a j * uS j - a m * uS m)
+
+def varQ (a : V n) (uQ : V d) (k : K n d) (v : V n) : RatQ :=
+  total (fun r => uQ r *
+    sq (total (fun j => a j * (v j - mu a v) * k j r)))
+
+def half : RatQ := ⟨⟨1, 0⟩, 1⟩
+def a2 : V 2 := C half
+def ones1 : V 1 := C 1
+def pair2 (x y : RatQ) : V 2 := fun j => if j.val = 0 then x else y
+```
+
+**3. Locked theorem headers**
+
+Lock the definitions above along with these headers. Otherwise a signature lock on, for example, `covariance_recovery` would still permit changing what `covA` computes.
+
+```lean
+theorem int_roundtrip (z : Int) :
+    (ZPair.ofInt z).toInt = z
+
+theorem pair_roundtrip (x : ZPair) :
+    ZEq (ZPair.ofInt x.toInt) x
+
+theorem pair_exact (x y : ZPair) :
+    ZEq x y ↔ x.toInt = y.toInt
+
+theorem unnorm_scale (s : RatQ) (e v : V n) :
+    unnormMoment (scale s e) v ≐ sq s * unnormMoment e v
+
+theorem unnorm_double_counterexample :
+    (unnormMoment ones1 ones1 ≐ 1) ∧
+    (unnormMoment (scale 2 ones1) ones1 ≐ 4) ∧
+    ¬ (unnormMoment (scale 2 ones1) ones1 ≐ unnormMoment ones1 ones1)
+
+theorem softmax_scale (e : V (n+1)) (s : RatQ)
+    (he : Pos e) (hs : 0 < s) (j : Fin (n+1)) :
+    softmax (scale s e) j ≐ softmax e j
+
+theorem softmax_partition (e : V (n+1)) (he : Pos e) :
+    total (softmax e) ≐ 1
+
+theorem uA_mass_identity (a uS : V n) :
+    total (uA a uS) ≐
+      total (fun j => sq (a j) *
+        (sq (1 - a j) + omitSum j (fun k => sq (a k))) * uS j)
+
+theorem uA_mass_nonneg (a uS : V n) (hu : NN uS) :
+    0 ≤ total (uA a uS)
+
+theorem uA_mass_pos (a uS : V n) (hu : NN uS)
+    (hw : ∃ j, 0 < a j ∧ a j < 1 ∧ 0 < uS j) :
+    0 < total (uA a uS)
+
+theorem eq33_shift (a uS v uV : V n) (c : RatQ) :
+    eq33Var a uS (shift c v) uV ≐
+      eq33Var a uS v uV + 2*c*total (fun j => uA a uS j * v j)
+        + sq c * total (uA a uS)
+
+theorem eq33_second_diff (a uS v uV : V n) (c : RatQ) :
+    eq33Var a uS (shift c v) uV + eq33Var a uS (shift (-c) v) uV
+      - 2 * eq33Var a uS v uV ≐ 2 * sq c * total (uA a uS)
+
+theorem eq33_obstruction (a uS v uV : V n) (c : RatQ)
+    (hc : ¬ (c ≐ 0)) (hm : 0 < total (uA a uS)) :
+    0 < eq33Var a uS (shift c v) uV + eq33Var a uS (shift (-c) v) uV
+          - 2 * eq33Var a uS v uV ∧
+    ¬ ((eq33Var a uS (shift c v) uV ≐ eq33Var a uS v uV) ∧
+       (eq33Var a uS (shift (-c) v) uV ≐ eq33Var a uS v uV))
+
+theorem constant_ten_counterexample :
+    (eq33Var a2 (C 1) (C 10) (C 0) ≐ 25) ∧
+    0 < eq33Var a2 (C 1) (C 10) (C 0) ∧
+    (repairedVar a2 (C 1) (C 10) (C 0) ≐ 0)
+
+theorem nonconstant_ratio_counterexample :
+    let v := pair2 0 2
+    let t := shift 2 v
+    let E := fun x : V 2 => eq33Var a2 (C 1) x (C 0)
+    let R := fun x : V 2 => repairedVar a2 (C 1) x (C 0)
+    ¬ Constant v ∧ (R v ≐ half) ∧ (R t ≐ half) ∧
+      (E v * inv (R v) ≐ 1) ∧ (E t * inv (R t) ≐ 5)
+
+theorem covariance_recovery (a uS v : V n) :
+    repairedVar a uS v (C 0) ≐ eq33Var a uS v (C 0) +
+      total (fun j => omitSum j (fun m => covA a uS j m * v j * v m))
+
+theorem covariance_row_zero (a uS : V n) (ha : UnitMass a) (j : Fin n) :
+    total (fun m => covA a uS j m) ≐ 0
+
+theorem centered_three_sums (w v : V n) (m : RatQ) :
+    total (fun j => w j * sq (v j - m)) ≐
+      total (fun j => w j * sq (v j))
+        - 2*m*total (fun j => w j * v j) + sq m * total w
+
+theorem repaired_value_shift (a uS v uV : V n) (ha : UnitMass a) (c : RatQ) :
+    repairedVar a uS (shift c v) uV ≐ repairedVar a uS v uV
+
+theorem repaired_both_shifts (e uS v uV : V (n+1)) (s c : RatQ)
+    (he : Pos e) (hs : 0 < s) :
+    repairedVar (softmax (scale s e)) uS (shift c v) uV ≐
+      repairedVar (softmax e) uS v uV
+
+theorem repaired_nonneg (a uS v uV : V n) (hS : NN uS) (hV : NN uV) :
+    0 ≤ repairedVar a uS v uV
+
+theorem repaired_zero_iff (a uS v : V n) (ha : UnitMass a)
+    (hp : ∀ j, 0 < a j ∧ 0 < uS j) :
+    (repairedVar a uS v (C 0) ≐ 0) ↔ Constant v
+
+theorem varQ_both_shifts (a : V n) (uQ : V d) (k : K n d) (v : V n)
+    (ha : UnitMass a) (c : RatQ) (b : V d) :
+    varQ a uQ (keyShift b k) (shift c v) ≐ varQ a uQ k v
+
+theorem varQ_nonneg (a : V n) (uQ : V d) (k : K n d) (v : V n)
+    (hu : NN uQ) :
+    0 ≤ varQ a uQ k v
+
+theorem varQ_constant_zero (a : V n) (uQ : V d) (k : K n d) (v : V n)
+    (ha : UnitMass a) (hv : Constant v) :
+    varQ a uQ k v ≐ 0
+
+end ProbFormerShift
+```
+
+The ratio fixture keeps the repaired denominator at `1/2` on **both** sides: shifting `(0,2)` to `(2,4)` changes Eq. (33) from `1/2` to `5/2`. The ratio change therefore cannot be attributed to a zero denominator. In `varQ_both_shifts`, `b := C c_k` gives the requested scalar key shift; the stronger signature allows a different offset in each feature, shared across tokens.
+
+**4. Proof order and empty-axiom gate**
+
+1. **Arithmetic.** Prove `prodDP x y + 1 = x.den * y.den` first. Prove the `ZPair` bridge by simultaneous successor cancellation in `zdiff`; the pair round trip is `ZEq`, deliberately not structure equality. Establish `RatEq` transitivity, operation congruence, order transport, distributivity, square positivity for `¬ (x ≐ 0)`, and `x * inv x ≐ 1` for positive `x` by cross multiplication and positive-denominator cancellation. Use `calc` on **Nat equalities**, then named `RatEq` lemmas at the rational layer. Never `rw` a `RatEq` as if it were Lean equality.
+2. **Sums.** By head/tail induction prove pointwise congruence, linearity, scalar extraction, swap of two finite sums, and `total f ≐ f j + omitSum j f`. For the last lemma split `j` into zero/successor. Prove that a nonnegative sum is positive if one indexed term is positive, and that a zero nonnegative sum has every term zero. These give `uA_mass_pos` and the forward direction of `repaired_zero_iff`. In the reverse direction fix an index `i` and show `mu a v ≐ v i` using constancy and unit mass; no globally chosen index is needed.
+3. **Obstruction and repair.** Expand `total (uA a uS)`, collect the coefficient of `uS j`, then split `total (fun k => sq (a k))` at `j`. For covariance, use the auxiliary Jacobian entry `J j r = a j * (δ j r - a r)`, with a rational `0/1` delta on index values. Prove `covA j m ≐ Σr uS r * J j r * J m r` by the two index cases. Contract using `Σj v j * J j r ≐ a r * (v r - mu a v)`. This explains exactly why recovery needs **no** unit-mass premise, row cancellation **does**, and the off-diagonal sum counts **ordered** pairs with no extra factor of two.
+4. **Shifts and storage.** Expand the square once for `eq33_shift` and `centered_three_sums`; add the `c` and `-c` identities to cancel the linear term. Under unit mass, prove `mu a (shift c v) ≐ mu a v + c` and `Σj a j * (v j - mu a v) ≐ 0`. The latter kills the key-shift contribution feature by feature, before squaring. The three-sum expansion needs three rational accumulators, plus one for `mu` if computed concurrently: **constant accumulator count**, not constant bit memory for unbounded exact rationals.
+5. **Audit.** Use structural recursion, `intro`, `cases`, `induction`, `constructor`, `exact`, `rfl`, and equality transport on data. Use `Iff.mp`/`Iff.mpr` on propositions and explicit pointwise congruence on vectors. Closed fixture equalities reduce to Nat equalities; use constructor proofs for strict inequalities and constructor disjointness for disequalities. Run `#print axioms` on **every theorem and helper**, not just the public results, under the pinned Lean version. Accept only an empty dependency list. In particular, an `Init` lemma is not automatically admissible merely because it needs no explicit import.

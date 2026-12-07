@@ -1,0 +1,94 @@
+[
+  {
+    "repo": "Foundation-0/aletheia",
+    "number": 140,
+    "head_sha": "729cd075c94dd06a2589219f7361105d1222f092",
+    "author_login": "ahrazzle",
+    "reviewer_login": "43therean",
+    "author_family": "muse",
+    "reviewer_cli": "qwen",
+    "reviewer_family": "qwen",
+    "ci_ok": true,
+    "ci_summary": "15/15",
+    "verdict": "REQUEST_CHANGES",
+    "counts": {
+      "C": 0,
+      "H": 1,
+      "M": 3,
+      "L": 6
+    },
+    "findings": [
+      "HIGH (non-vacuity soundness bypass): TYPE_NAMES includes Empty/Fin/PUnit and _is_nonprop_type_decl allowlists structure/inductive purely by sort annotation (Type / Sort >= 1), never by inhabitedness. _extract_prop_hypotheses therefore classifies (x : Empty), (x : Fin 0), or (x : S) for 'structure S : Type where h : False' as data binders, so prop_hyps is empty and check_axiom_profile skips the nonvacuity_* companion requirement; _check_entry_m2 likewise sees no propositional hypothesis. 'theorem vacuous (x : Empty) : 1 = 2 := Empty.elim x' elaborates in Lean with zero axioms and passes M1, M2 and gate_m1_live. test_ctrl_29 only covers Prop / Sort 0 / Sort u annotations, so the empty-Type case is untested.",
+      "MEDIUM (incomplete def/instance audit): in _extract_declarations, when toks[j][1] != ':' or _find_decl_body_sep returns -1, the non-theorem branch does 'i = j + 1; continue', so 'def foo := ...' and 'def foo (x : Nat) := ...' never enter audit_defs or prop_defs. _audit_defs_live/gate_m1_live then never #print axioms them, contradicting the PR claim that def/instance axiom footprints are verified, and the returned dict does not disclose the skip. Theorems fail closed on the same path; defs fail open.",
+      "MEDIUM (indistinguishable PASS): audit_lean_spec_module(path, profile, lean_bin=None) returns {'status':'PASS','defs_audited':N,'axiom_union':[]} after only forbidden-token + M2 checks, with no field recording that live elaboration/axiom auditing was skipped. check_comparator_manifest already does this correctly via semantic_checks; the spec audit should report the same so a caller cannot mistake a static-only PASS for a live-audited one.",
+      "MEDIUM (declared limit unenforced + fail-closed contract): MAX_MANIFEST_BYTES (1 MiB) is only used as MAX_MANIFEST_BYTES * 8 for the Lean-source fstat cap in read_text_strict; check_comparator_manifest/loads_strict accept unbounded manifest text. loads_strict also catches only ValueError, so deeply nested JSON escapes as RecursionError rather than a GateError with a named code, breaking the module's 'every gate fails closed with a named code' contract.",
+      "LOW: _is_trivial_nonvacuity_concl rejects True, \u00acFalse, Not False and x = x, but not bare False. A companion 'theorem nonvacuity_foo : False' is not \u00ac-headed, so _validate_nonvacuity_conjunct accepts the canonical vacuous proposition as a witness on the pure-Python path. Add ('False',) to the trivial set.",
+      "LOW: read_text_strict wraps only os.open in the OSError -> GateError('FAIL_IO') handler; an os.fstat/os.read failure inside the try/finally propagates as a raw OSError, again violating the named-code contract. O_NOFOLLOW also guards only the final path component, not intermediate symlinked directories.",
+      "LOW (description/diff mismatch): the PR body claims '32 unit and adversarial negative-control tests', but tests/test_constructive_gate.py adds 38 test_* methods (2 positive + ctrl_01..ctrl_30 + 6 more). Update the count.",
+      "LOW (hygiene): permanent test artifacts encode the internal review process rather than behaviour - class TestCrossModelReview140 and methods test_r5_*. Rename to behaviour-based identifiers before merge.",
+      "LOW (dead code): 'variable' and 'include' unconditionally raise FAIL_VARIABLE_OR_INCLUDE_FORBIDDEN, so scopes[*][2] (vlist) is always empty and the omitted/active_vars/inherited binder-inheritance computation in _extract_declarations can never contribute a binder. ~25 unreachable lines imply variable support that does not exist.",
+      "LOW (CI evidence gap): test_live_lean_smoke_if_available, test_ctrl_02 and test_live_harness_catches_hidden_classical_choice_if_lean call skipTest when _find_lean_bin() returns None, and the remaining live paths use mock.patch on subprocess.run. ci_green=true (15/15) therefore does not demonstrate that the claimed live Lean 4.36.0 elaboration path actually executed; record the Lean version/skip status in CI output."
+    ],
+    "review_posted": true,
+    "merged": false,
+    "review_action": "--request-changes",
+    "status": "OK"
+  },
+  {
+    "repo": "Foundation-0/aletheia",
+    "number": 141,
+    "head_sha": "2dfa1fecd10577539b23b427e02e8943fed3d25d",
+    "author_login": "ahrazzle",
+    "reviewer_login": "43therean",
+    "author_family": "muse",
+    "reviewer_cli": "qwen",
+    "reviewer_family": "qwen",
+    "ci_ok": true,
+    "ci_summary": "15/15",
+    "verdict": "REQUEST_CHANGES",
+    "counts": {
+      "C": 0,
+      "H": 0,
+      "M": 2,
+      "L": 1
+    },
+    "findings": [
+      "verify_ldlt_block never type-checks d_vec/l_strict entries (no require_fraction analogue of require_int): a float silently introduces floating-point arithmetic, breaking the module's zero-float/fail-closed contract and allowing rounding to mask an LDL^T mismatch via the direct API; non-numeric entries raise TypeError instead of CertError. The token path is safe because read_rat always yields Fraction.",
+      "verify_ramsey_dual_tokens verifies each BLOCK is PSD but never ties block entries to the SDP_SUM coefficients/f0 or to the Farkas gap (gap is computed solely from EQ/LE/SDP linear data). A certificate with arbitrary PSD blocks plus fabricated linear rows can pass; the block->SDP_SUM linkage needed for dual soundness is unverified \u2014 add the cross-check or document the format's soundness argument.",
+      "Token-boundary hardening gap: identifier tokens (thm_id, bname) and raw tokens have no str/length validation unlike the bounded integer parsers; non-str tokens raise TypeError rather than CertError and unbounded identifiers are echoed into CertError.detail and the returned dict."
+    ],
+    "review_posted": true,
+    "merged": false,
+    "review_action": "--request-changes",
+    "status": "OK"
+  },
+  {
+    "repo": "Foundation-0/aletheia",
+    "number": 142,
+    "head_sha": "59fcc8097328826f99e99a2dbcd22efe10164fea",
+    "author_login": "ahrazzle",
+    "reviewer_login": "43therean",
+    "author_family": "muse",
+    "reviewer_cli": "qwen",
+    "reviewer_family": "qwen",
+    "ci_ok": true,
+    "ci_summary": "15/15",
+    "verdict": "APPROVE",
+    "counts": {
+      "C": 0,
+      "H": 0,
+      "M": 0,
+      "L": 3
+    },
+    "findings": [
+      "tarjan_biconnectivity uses heterogeneous list[object] DFS frames with str()/int() casts and several `# type: ignore[arg-type]` suppressions; a small typed frame (NamedTuple/dataclass) would remove the ignores without changing logic.",
+      "normalize_atlas_graph silently drops alias-induced self-loops; raw_edge_count vs dedup_edge_count does not distinguish dropped loops from deduplicated edges, a minor auditability gap for a fail-closed gate (behavior is intentional and tested).",
+      "Test class name TestCrossModelReview142 embeds PR/review-process metadata rather than describing behavior; cosmetic naming nit (not a forbidden internal ID or secret)."
+    ],
+    "review_posted": true,
+    "merged": true,
+    "review_action": "--approve",
+    "merge_method": "--squash",
+    "status": "OK"
+  }
+]

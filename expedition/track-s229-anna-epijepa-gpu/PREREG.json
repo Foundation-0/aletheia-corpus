@@ -1,0 +1,171 @@
+{
+  "schema": "aletheia.track_s229.prereg.v1",
+  "track_id": "S229",
+  "experiment_id": "EXP-Q111b",
+  "title": "ANNA + EpiJEPA Log-Det Barrier: Rank-1 Collapse Cure, Modular Addition Grokking, and Continuous Manifold Symmetry-vs-MSE Pareto Trade-off",
+  "upstream_anchors": {
+    "anna_repo": "github.com/the-puzzler/ANNA",
+    "anna_commit": "7d2f109b22e354c0d9d2502bd41289be8039bb20",
+    "epijepa_repo": "github.com/the-puzzler/epijepa",
+    "formal_proof_track": "Track S224 (S224.lean Theorems 18-21)",
+    "wave27_dossier": "scratch/WAVE27_CLUSTER_C_ANNA.md"
+  },
+  "seeds": [101, 202, 303],
+  "device_policy": {
+    "single_gpu_pass": true,
+    "peak_vram_max_gib": 4.0,
+    "cuda_alloc_after_bytes_required": 0,
+    "post_run_nvidia_smi_max_mib": 50.0,
+    "nvml_min_hz": 50.0,
+    "nvml_min_samples": 10,
+    "nvml_known_throttle_mask_hex": "0x7ff",
+    "nvml_provenance_tag": "UNCONTROLLED_LAPTOP_NOT_CLAIMED",
+    "nvml_disclaimer": "Energy readings are not guaranteed to be consistent due to uncontrollable variables (thermal state, ambient temperature, fan curve, and dynamic power limits)."
+  },
+  "operators": {
+    "col_bn_eps": 1e-6,
+    "sphere_norm_eps": 1e-8,
+    "epijepa_eta": 10.0,
+    "epijepa_formula": "L_EpiJEPA(Z_hat) = 0.5*log2(1 + eta) - (1/(2*d))*log2 det(I_d + eta*(d/n)*Z_hat^T Z_hat)",
+    "anna_formula": "L_ANNA(H) = (1/L) sum_l mean_{a, b in TopK_detached(Z_hat_l, k_l)} ||z_a - z_b||_2^2",
+    "supercritical_bifurcation_threshold": "collapse_escape: lam_epi*eta/lam_anna > 4*ln(2) < 14/5; full_isotropy_zero_task: lam_epi/lam_anna > 4*ln(2)*(1 + 1/eta) < 77/25",
+    "antipodal_collapse_threshold_abs_cos": 0.99,
+    "no_detach_softmax_tau": 8.0
+  },
+  "probe0_rank1_collapse": {
+    "name": "R5_RANK1_COLLAPSE_INJECT",
+    "n_samples": 256,
+    "dim": 32,
+    "k_neighbors": 32,
+    "init_noise_eps": 0.05,
+    "steps": 400,
+    "lr": 0.05,
+    "lam_anna": 1.0,
+    "lam_epi": 3.5,
+    "mlp_in_dim": 16,
+    "mlp_hidden_dim": 32,
+    "mlp_task_mse_weight": 0.05,
+    "arms": ["ANNA_ORIG", "EPIJEPA_ONLY", "ANNA_PLUS_EPIJEPA"]
+  },
+  "task1_grokking": {
+    "name": "modular_addition_mod_97",
+    "modulus": 97,
+    "train_fraction": 0.5,
+    "n_train": 4704,
+    "n_val": 4705,
+    "data_split_seed": 42,
+    "d_emb": 64,
+    "d_model": 128,
+    "n_layers": 3,
+    "batch_size": 512,
+    "max_steps": 8000,
+    "eval_every_steps": 50,
+    "grok_acc_threshold": 0.99,
+    "lr": 1e-3,
+    "lr_warmup_steps": 10,
+    "betas": [0.9, 0.98],
+    "adam_eps": 1e-8,
+    "weight_decay": 1.0,
+    "reg_ramp_start": 250,
+    "reg_ramp_end": 500,
+    "anna_k_first": 64,
+    "anna_k_last": 5,
+    "anna_ks": [64, 18, 5],
+    "lam_anna": 1.0,
+    "lam_epi": 0.5,
+    "arms": [
+      "BASELINE_STD",
+      "ANNA_ORIG",
+      "EPIJEPA_ONLY",
+      "ANNA_PLUS_EPIJEPA",
+      "R5_UNMATCHED_SHUFFLED_KNN",
+      "R5_NO_DETACH_ABLA",
+      "R5_SHUFFLED_LABELS"
+    ]
+  },
+  "task2_manifold_ae": {
+    "name": "torus_sphere_multiscale_asymmetric_ae",
+    "ambient_dim": 24,
+    "encoder_dims": [64, 64, 64, 32],
+    "decoder_dims": [64, 64, 24],
+    "n_train": 4096,
+    "n_val": 2048,
+    "train_data_seed": 22901,
+    "val_data_seed": 22902,
+    "sym_probe_n": 512,
+    "intrinsic_knn_k": 16,
+    "batch_size": 512,
+    "max_steps": 2500,
+    "lr": 3e-3,
+    "lr_min": 1e-4,
+    "lr_decay_start_frac": 0.8,
+    "reg_ramp_start": 250,
+    "reg_ramp_end": 500,
+    "anna_k_first": 64,
+    "anna_k_last": 6,
+    "anna_ks": [64, 29, 13, 6],
+    "lam_anna": 0.5,
+    "lam_epi": 0.5,
+    "anna_unit_grad": true,
+    "arms": [
+      "BASELINE_STD",
+      "ANNA_ORIG",
+      "EPIJEPA_ONLY",
+      "ANNA_PLUS_EPIJEPA",
+      "R5_UNMATCHED_SHUFFLED_KNN",
+      "R5_NO_DETACH_ABLA"
+    ]
+  },
+  "kill_gates": {
+    "KG-1": {
+      "name": "Rank-1 Collapse Prevention & Effective Rank",
+      "description": "ANNA_PLUS_EPIJEPA achieves strictly higher effective spectral rank than ANNA_ORIG across all 3 seeds (paired one-sided t-test p < 0.05) on R5_RANK1_COLLAPSE_INJECT AND Task 1/2 representations, AND prevents Rank-1 antipodal collapse (collapse_frac == 0.0 vs ANNA_ORIG collapse > 0.5 on R5 probe).",
+      "alpha": 0.05,
+      "cand_max_collapse_frac": 0.0,
+      "anna_r5_min_collapse_frac": 0.5
+    },
+    "KG-2": {
+      "name": "Grokking Acceleration Retained or Improved",
+      "description": "On (a+b) mod 97 across 3 seeds, ANNA_PLUS_EPIJEPA reaches >= 99% val accuracy on all 3 seeds in strictly fewer mean steps than BASELINE_STD (or higher final val acc at matched budget) while staying within <= 1.2x of ANNA_ORIG mean grokking steps (or faster / higher grok count).",
+      "grok_acc_threshold": 0.99,
+      "max_step_ratio_vs_anna": 1.2
+    },
+    "KG-3": {
+      "name": "Symmetry-vs-MSE Pareto Improvement",
+      "description": "On Task 2 manifold reconstruction across 3 seeds, ANNA_PLUS_EPIJEPA reduces held-out reconstruction MSE by >= 15% vs ANNA_ORIG while preserving strictly better (lower) intrinsic manifold Dirichlet smoothness than BASELINE_STD across all 3 seeds, AND R5_SHUFFLED_LABELS stays at chance (< 5% val accuracy).",
+      "min_mse_reduction_vs_anna": 0.15,
+      "max_shuffled_label_val_acc": 0.05
+    },
+    "KG-4": {
+      "name": "Hardware & Hygiene",
+      "description": "Peak VRAM <= 4.0 GiB (> 0 GiB), teardown cuda_alloc_after_bytes == 0, live NVML telemetry complete with mandatory disclaimer, >= 20 offline R5/closure probes blocked, exact-Q proofs PASS, AST/text/unlisted-file hygiene PASS, strict verdict/report parity PASS (external CLI gates: 3x -I --check, audit-check PASS, post-run nvidia-smi < 50 MiB).",
+      "min_r5_closure_probes": 20,
+      "peak_vram_max_gib": 4.0,
+      "cuda_alloc_after_bytes_required": 0
+    }
+  },
+  "gate_verification_scope": {
+    "in_script": [
+      "prereg_sha256_pin",
+      "exact_q_anna_epijepa_proofs",
+      "r5_26_offline_closure_probes",
+      "python_ast_and_track_hygiene",
+      "strict_json_verdict_rederivation_parity",
+      "stage1_report_md_exact_parity",
+      "nvml_telemetry_completeness_and_disclaimer",
+      "cuda_vram_and_zero_teardown_bounds"
+    ],
+    "external_cli_gates_required": [
+      "host_resource_guard_k06_single_loader_exec",
+      "post_run_nvidia_smi_lt_50mib",
+      "three_mode_isolated_check_bit_identical",
+      "aletheia_audit_check_safety_host_hygiene_pass"
+    ]
+  },
+  "required_r5_controls": [
+    "R5_RANK1_COLLAPSE_INJECT",
+    "R5_UNMATCHED_SHUFFLED_KNN",
+    "R5_NO_DETACH_ABLA",
+    "R5_SHUFFLED_LABELS"
+  ]
+}

@@ -1,0 +1,74 @@
+GROK_ROOT=/tmp/mcproof-pr16-grok-vHdrVM
+I'll verify the frozen snapshot and staged PR docs without editing them: run both pytest commands, then independently retest all 20 mutations and check the PR prose against the measured results.
+
+The full-suite run exited 1. I’ll capture exact pass/fail/skip counts and the two failure traces, and finish mapping the 20 review guards.
+
+The full suite on the read-only tree is 117 passed, 2 failed, 31 skipped. Next I’ll confirm those two failures, measure the other claimed counts, and run the 20 guard deletions against a temp copy of `src`.
+
+**PASS**
+
+The PR counts match a writable run of this tree. All 20 review-guard edits fail `tests/test_pr16_hardening_and_issue12.py` under `python -I -O -B`. `PR16_BODY_R3.md` has no active `49/49`, `74/74`, or `5000` claim, and neither doc contains `/home/`.
+
+## Pytest counts
+
+Mandated command on the frozen read-only snapshot (`-I -O -B`, ignore `test_candidate_confinement.py`):
+
+- **117 passed, 2 failed, 31 skipped** (150 collected)
+- Both failures are `PermissionError` on `write_bytes` after `shutil.copytree` preserved mode `0444`:
+  - `test_lineage_detects_tamper_siliconcordat_drift_and_deps_drift`
+  - `test_zero_control_bytes_across_tracked_files_and_nul_rejected`
+
+The same bytes with only `chmod u+w` on a copy:
+
+| Command | Result | JUnit |
+|---|---|---|
+| `-I -O -B` full suite, confinement ignored | **119 passed, 31 skipped, 0 failed** (31.61s) | 150 tests, 0 failures, 0 errors, 31 skipped |
+| `-I -B` full suite, confinement ignored | **119 passed, 31 skipped, 0 failed** (34.67s) | 150 tests, 0 failures, 0 errors, 31 skipped |
+| Subset of the seven files named in the PR body, `-I -O -B` | **101 passed, 13 skipped, 0 failed** (20.41s) | 114 tests, 0 failures, 0 errors, 13 skipped |
+
+Mandated dedicated file on the frozen snapshot: **32 passed, 0 failed, 0 skipped** in 1.95s (junit 32 / 0 / 0 / 0).
+
+Named-rule script from the PR body, run in the snapshot: **`47/47 missing=[]`**.
+
+`-I` drops `PYTHONPATH`. Pytest still loaded this snapshot: `pyproject.toml` `pythonpath` and `conftest.py` insert `repo/src`, and `mcproof` is not installed in the venv.
+
+## Mutations
+
+A temp copy of `src` was imported (probe path was the temp `domain_protocol.py`). Unmutated baseline: **32 passed**. Each edit was applied alone and the PR16 file was run with `-I -O -B -p no:cacheprovider -x`. The temp tree was removed.
+
+**20 killed, 0 survived.**
+
+| # | Edit | Result |
+|---|---|---|
+| 01 | Delete `key=repr` on the injected-global sort | KILLED at `test_review_6012069978_01` |
+| 02 | `shortest_known > live_record` changed to `>=` | KILLED at `test_review_6012069978_02` |
+| 03 | `proven_floor > live_record` changed to `>=` | KILLED at `test_review_6012069978_03` |
+| 04 | Drop `witness_or_proof_sha256` from `_CERT_TEXT_FIELDS` | KILLED at `test_review_6012069978_04` |
+| 05 | Drop `instance_sha256` from `_CERT_TEXT_FIELDS` | KILLED at `test_review_6012069978_05` |
+| 06 | Drop `canonical_instance_sha256` from `_CERT_TEXT_FIELDS` | KILLED at `test_review_6012069978_06` |
+| 07 | Delete the oracle-list entry type loop | KILLED. `-x` stops at `test_blank_unicode_rejected_across_witness_engines_controls_and_known_citation`. Direct run of `test_review_6012069978_07` also fails |
+| 08 | Delete `.strip()` on control-record names | KILLED at `test_review_6012069978_08` |
+| 09 | Iterate a non-list `control_records` | KILLED at `test_review_6012069978_09` |
+| 10 | Delete `.strip()` in the `must_fail_controls` coverage set | KILLED at `test_review_6012069978_10` |
+| 11 | Delete `.strip()` in the F-01 engine set | KILLED at `test_review_6012069978_11` |
+| 12 | Delete `bool(present_chk_keys) and` | KILLED at `test_review_6012069978_12` |
+| 13 | Drop `PROVEN` from the witness-status guard | KILLED at `test_review_6012069978_13` |
+| 14 | Delete the explicit `witness_cost` mismatch check | KILLED at `test_review_6012069978_14` |
+| 15 | Delete `isinstance(raw_b, list)` | KILLED at `test_review_6012069978_15` |
+| 16 | Delete `isinstance(raw_y, list)` | KILLED at `test_review_6012069978_16` |
+| 17 | Delete U+115F from `_CITATION_INVISIBLE_CHARS` | KILLED at `test_review_6012069978_17` |
+| 18 | Delete U+1160 from `_CITATION_INVISIBLE_CHARS` | KILLED at `test_review_6012069978_18` |
+| 19 | Delete recursive list-element checks in `_witness_value_valid` | KILLED. `-x` stops at `test_blank_unicode_...`. Direct run of `test_review_6012069978_19` also fails |
+| 20 | Delete `isinstance(k, str)` before key visibility | KILLED at `test_review_6012069978_20` |
+
+Tests 02 and 03 lock equality. The comparison is strict `>`. The killing edit is `>` to `>=`. U+115F and U+1160 are category `Lo`, printable, and not space, so the frozenset is what rejects them. The PR16 module has no bare `assert`; `helpers.expect_*` raises `AssertionError`, so `-O` still enforces the checks.
+
+## Docs
+
+`PR16_BODY_R3.md` matches the writable measurements: 119/31 twice, 32 passed, 101/13, and 47/47. Cited ranges match the file: 427–440, 605–683, 686–714, 985–1040, 1115–1150, 1306–1420. `forbid_subtier_early_stop` defaults to `False`. There are 32 test functions, including review tests 01 through 20.
+
+`49/49`, `74/74`, and `5000` are absent from `PR16_BODY_R3.md`. In `REPLY_REVIEW_6012069978.md` they appear only in the retraction paragraph. `/home/` appears in neither file.
+
+No prose claim checked against this tree was false. The reply’s statements that `8695c9e` is strictly test-only, and that the PR commits touch only four paths, cannot be checked: the snapshot has no `.git`.
+
+The frozen repo and the staged docs were not modified.

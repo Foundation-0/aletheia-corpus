@@ -1,0 +1,1287 @@
+DS_SC_EXO7_R2_SNAP=[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo7-r2-ds-qAW9HD
+
+> build · deepseek-v4.1-flash
+I'll start by exploring the snapshot directory to understand the code and the delta.
+$ ls -la [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo7-r2-ds-qAW9HD
+total 80
+dr-xr-xr-x 1 shahid shahid   200 Nov 22 13:56 .
+drwx------ 1 shahid shahid   198 Nov 22 13:56 ..
+-r--r--r-- 1 shahid shahid  9674 Nov 22 12:58 ARCHITECTURE.md
+dr-xr-xr-x 1 shahid shahid    46 Nov 22 12:58 docs
+dr-xr-xr-x 1 shahid shahid    46 Nov 22 12:58 examples
+-r--r--r-- 1 shahid shahid 30140 Nov 22 13:56 EXO7_R2_DELTA.diff
+-r--r--r-- 1 shahid shahid    91 Nov 22 12:58 .gitignore
+-r--r--r-- 1 shahid shahid 11358 Nov 22 12:58 LICENSE
+-r--r--r-- 1 shahid shahid  4493 Nov 22 12:58 PLAN.md
+-r--r--r-- 1 shahid shahid   514 Nov 22 12:58 pyproject.toml
+-r--r--r-- 1 shahid shahid  5291 Nov 22 12:58 README.md
+dr-xr-xr-x 1 shahid shahid     6 Nov 22 12:58 src
+dr-xr-xr-x 1 shahid shahid   276 Nov 22 13:02 tests
+$ cat [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo7-r2-ds-qAW9HD/EXO7_R2_DELTA.diff 2>/dev/null | head -200
+diff --git a/src/exo/bridge.py b/src/exo/bridge.py
+index 4eccc76..851482c 100644
+--- a/src/exo/bridge.py
++++ b/src/exo/bridge.py
+@@ -14,14 +14,19 @@ real sibling schemas without modifying sibling repositories:
+ from __future__ import annotations
+ 
+ from dataclasses import asdict, is_dataclass
++from fractions import Fraction
+ import hashlib
+ import math
++import struct
+ from typing import Any, Mapping, Optional
+ 
+ from exo.ledger import canonical_json_bytes
+ from exo.router import RouteDecision
+ 
+ 
++_FLT32_MAX = 340282346638528859811704183484516925440  # (2**24 - 1) * 2**104
++
++
+ def _require_strict_int(value: Any, name: str, *, allow_zero: bool = True) -> int:
+     """Enforce exact Python int (rejecting bool, float, str, and negative values)."""
+     if type(value) is not int:
+@@ -34,6 +39,20 @@ def _require_strict_int(value: Any, name: str, *, allow_zero: bool = True) -> in
+     return value
+ 
+ 
++def _require_strict_scale(scale: Any, *, allow_zero: bool = False) -> int | float:
++    """Enforce exact built-in int or float (rejecting subclasses, bool, Fraction, Decimal)."""
++    if type(scale) not in (int, float):
++        raise TypeError(f"scale must be an exact int or float (got {type(scale).__name__})")
++    if type(scale) is float and not math.isfinite(scale):
++        raise ValueError(f"warp AdapterBundle requires finite scale; got {scale}")
++    if allow_zero:
++        if scale < 0:
++            raise ValueError(f"warp AdapterBundle requires non-negative scale; got {scale}")
++    elif scale <= 0:
++        raise ValueError(f"warp AdapterBundle requires finite positive scale; got {scale}")
++    return scale
++
++
+ def _as_mapping(obj: Any) -> dict[str, Any]:
+     if isinstance(obj, Mapping):
+         return dict(obj)
+@@ -46,17 +65,82 @@ def _sha256_canonical(payload: Mapping[str, Any]) -> str:
+     return hashlib.sha256(canonical_json_bytes(payload)).hexdigest()
+ 
+ 
+-def scale_to_rational(scale: float, *, denominator: int = 1000) -> tuple[int, int]:
+-    """Convert a positive float LoRA scale into warp's strict (scale_num, scale_den)."""
++def _is_exact_f32_rational(num: int, den: int) -> bool:
++    """Return True iff num/den is finite and represented identically as IEEE-754 binary32."""
++    try:
++        packed = struct.pack("<f", num / den)
++    except OverflowError:
++        return False
++    unpacked = struct.unpack("<f", packed)[0]
++    return math.isfinite(unpacked) and Fraction(unpacked) == Fraction(num, den)
++
++
++def _floor_to_exact_f32(exact_value: Fraction) -> float:
++    """Return the largest positive finite IEEE-754 binary32 value <= exact_value.
++
++    Valid domain is ``2^-149 <= exact_value <= FLT32_MAX`` (``(2^24 - 1) * 2^104``):
++    values strictly above ``FLT32_MAX`` overflow binary32 and raise ``ValueError``
++    (never saturating to ``FLT32_MAX``), and values strictly below ``2^-149``
++    underflow binary32 to zero and raise ``ValueError``.
++    """
++    if exact_value > _FLT32_MAX:
++        raise ValueError(f"scale {exact_value} overflows IEEE-754 float32")
++    packed = struct.pack("<f", float(exact_value))
++    f32_val = struct.unpack("<f", packed)[0]
++    bits = struct.unpack("<I", packed)[0]
++    if Fraction(f32_val) > exact_value:
++        bits -= 1
++        f32_val = struct.unpack("<f", struct.pack("<I", bits))[0]
++    if bits == 0:
++        raise ValueError(f"scale {exact_value} underflows IEEE-754 float32 to zero")
++    return f32_val
++
++
++def scale_to_rational(scale: float, *, denominator: Optional[int] = None) -> tuple[int, int]:
++    """Convert a positive LoRA scale into a coprime, float32-exact (scale_num, scale_den).
++
++    Inputs must be exact built-in ``int`` or ``float`` (subclasses, ``bool``,
++    ``Fraction``, and ``Decimal`` raise ``TypeError``), finite, strictly positive,
++    and within IEEE-754 binary32 representable bounds: ``>= 2^-149`` (smaller positive
++    values underflow to zero and raise ``ValueError``) and ``<= FLT32_MAX``
++    (``(2^24 - 1) * 2^104``; larger values overflow binary32 and raise ``ValueError``
++    rather than saturating).
++
++    Guarantees:
++      - ``scale_num > 0``, ``scale_den > 0``, and ``math.gcd(scale_num, scale_den) == 1``
++      - ``scale_den`` is a power of two (dyadic rational)
++      - ``Fraction(scale_num, scale_den) <= Fraction(scale)`` (never above requested scale)
++      - ``float32(scale_num / scale_den) == Fraction(scale_num, scale_den)`` exactly
++        (zero upward IEEE-754 binary32 overshoot when applied by ``llama-server``).
++
++    When ``denominator`` is omitted (default), returns the exact reduced dyadic rational
++    of the largest IEEE-754 binary32 value ``<= scale`` within ``[2^-149, FLT32_MAX]``.
++    When ``denominator`` is supplied, it must be an exact positive power-of-two ``int``;
++    ``scale`` is floored to that grid and reduced to lowest terms, rejecting values that
++    floor to zero or are not exact in binary32.
++    """
++    scale = _require_strict_scale(scale, allow_zero=False)
++    exact_scale = Fraction(scale)
++
++    if denominator is None:
++        f32_val = _floor_to_exact_f32(exact_scale)
++        return f32_val.as_integer_ratio()
++
+     den = _require_strict_int(denominator, "denominator", allow_zero=False)
+-    if isinstance(scale, bool) or not isinstance(scale, (int, float)):
+-        raise TypeError(f"scale must be a real number (got {type(scale).__name__})")
+-    scale_f = float(scale)
+-    if not math.isfinite(scale_f) or scale_f <= 0.0:
+-        raise ValueError(f"warp AdapterBundle requires finite positive scale; got {scale}")
+-    num = int(round(scale_f * den))
++    if den & (den - 1) != 0:
++        raise ValueError(
++            f"denominator must be a power of two for exact float32 representation (got {den})"
++        )
++    num = (exact_scale.numerator * den) // exact_scale.denominator
+     if num <= 0:
+-        raise ValueError(f"scale {scale} rounds to non-positive numerator at denominator {den}")
++        raise ValueError(f"scale {scale} floors to non-positive numerator at denominator {den}")
++    g = math.gcd(num, den)
++    num //= g
++    den //= g
++    if not _is_exact_f32_rational(num, den):
++        raise ValueError(
++            f"rational scale {num}/{den} is not exactly representable as IEEE-754 float32"
++        )
+     return num, den
+ 
+ 
+@@ -145,7 +229,7 @@ def build_warp_adapter_bundle(
+     source_lineage: Mapping[str, Any],
+     runtime_flags_sha256: str,
+     scale: float = 1.0,
+-    scale_denominator: int = 1000,
++    scale_denominator: Optional[int] = None,
+     adapter_path: Optional[str] = None,
+     zone_manifest_id: Optional[str] = None,
+ ) -> dict[str, Any]:
+@@ -194,7 +278,7 @@ def build_warp_bundles_for_route(
+     model_id: str,
+     source_lineage: Mapping[str, Any],
+     runtime_flags_sha256: str,
+-    scale_denominator: int = 1000,
++    scale_denominator: Optional[int] = None,
+     zone_manifest_id: Optional[str] = None,
+ ) -> list[dict[str, Any]]:
+     """Build warp-modeld AdapterBundle dicts for every non-zero domain in an exo RouteDecision.
+@@ -212,8 +296,8 @@ def build_warp_bundles_for_route(
+     bundles: list[dict[str, Any]] = []
+     for entry in decision.lora_scales:
+         domain = str(entry["id"])
+-        scale = float(entry["scale"])
+-        if scale <= 0.0:
++        raw_scale = _require_strict_scale(entry["scale"], allow_zero=True)
++        if raw_scale == 0:
+             continue
+         if domain not in compiled_adapters:
+             raise KeyError(f"RouteDecision activated domain '{domain}' with no compiled adapter")
+@@ -229,7 +313,7 @@ def build_warp_bundles_for_route(
+                 model_id=model_id,
+                 source_lineage=source_lineage,
+                 runtime_flags_sha256=runtime_flags_sha256,
+-                scale=scale,
++                scale=raw_scale,
+                 scale_denominator=scale_denominator,
+                 adapter_path=spec.get("adapter_path"),
+                 zone_manifest_id=effective_zm,
+diff --git a/tests/test_bridge_scale.py b/tests/test_bridge_scale.py
+new file mode 100644
+index 0000000..c980566
+--- /dev/null
++++ b/tests/test_bridge_scale.py
+@@ -0,0 +1,497 @@
++"""Fail-closed exact IEEE-754 binary32 rational scale tests (Closes siliconcordat/exo#7).
++
++Zero bare ``assert`` statements; runs cleanly under ``-B``, ``-O -B``, ``-B -W error``,
++and isolated ``-I`` mode.
++"""
++
++from __future__ import annotations
++
++from decimal import Decimal
++from fractions import Fraction
++import json
++import math
++from pathlib import Path
++import struct
++import sys
++import unittest
++
++_SRC_DIR = Path(__file__).resolve().parent.parent / "src"
++if str(_SRC_DIR) not in sys.path:
+> build · deepseek-v4.1-flash
+$ sed -n '200,760p' [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo7-r2-ds-qAW9HD/EXO7_R2_DELTA.diff
++if str(_SRC_DIR) not in sys.path:
++    sys.path.insert(0, str(_SRC_DIR))
++
++from exo.bridge import (
++    build_warp_adapter_bundle,
++    build_warp_bundles_for_route,
++    scale_to_rational,
++    translate_weft_certificate_to_warp,
++)
++from exo.policy import siliconcordat_repo_policy
++from exo.router import RouteDecision, RouteRequest, ZoneRouter
++
++FLT32_MAX = (2**24 - 1) * (2**104)
++FLT32_MIN_SUBNORMAL = 2.0**-149
++
++
++class _EvilInt(int):
++    @property
++    def numerator(self) -> int:
++        return -5
++
++
++class _EvilFloat(float):
++    def as_integer_ratio(self) -> tuple[int, int]:
++        return (-1, 2)
++
++
++def _f32(x: float) -> float:
++    return struct.unpack("<f", struct.pack("<f", x))[0]
++
++
++class TestBridgeExactFloat32Scale(unittest.TestCase):
++    def _assert_f32_scale_invariants(
++        self,
++        scale: int | float,
++        num: int,
++        den: int,
++    ) -> None:
++        self.assertIs(type(num), int)
++        self.assertIs(type(den), int)
++        self.assertGreater(num, 0)
++        self.assertGreater(den, 0)
++        self.assertEqual(math.gcd(num, den), 1)
++        # Dyadic denominator (exact power of two)
++        self.assertEqual(den & (den - 1), 0)
++        certified = Fraction(num, den)
++        # Never exceeds the requested route scale
++        self.assertLessEqual(certified, Fraction(scale))
++        # Exact IEEE-754 binary32 round-trip (zero upward overshoot in llama-server)
++        served_f64 = num / den
++        served_f32 = _f32(served_f64)
++        self.assertEqual(Fraction(served_f32), certified)
++        # JSON number round-trip through float -> float32 stays exact
++        json_roundtrip = _f32(json.loads(json.dumps(served_f64)))
++        self.assertEqual(Fraction(json_roundtrip), certified)
++
++    def test_issue7_exact_cases_no_overshoot_and_no_deadband(self) -> None:
++        """Issue #7 reproducer: 0.2004, 0.2006, 0.0005, and manifest scales are exact f32 & <= scale."""
++        cases: tuple[int | float, ...] = (
++            0.2004,
++            0.2006,
++            0.0005,
++            0.1,
++            0.2,
++            0.3,
++            0.4,
++            0.5,
++            0.75,
++            1.0,
++            1,
++            2,
++            1.5,
++            (1 << 24) + 3,  # integer whose nearest f32 rounds up; must floor down
++            FLT32_MAX,
++        )
++        for s in cases:
++            num, den = scale_to_rational(s)
++            self._assert_f32_scale_invariants(s, num, den)
++
++        # 0.2004 and 0.2006 stay distinct and neither rounds up to 201/1000
++        n_04, d_04 = scale_to_rational(0.2004)
++        n_06, d_06 = scale_to_rational(0.2006)
++        self.assertLess(Fraction(n_04, d_04), Fraction(n_06, d_06))
++        self.assertLess(Fraction(n_06, d_06), Fraction(201, 1000))
++
++        # Exact dyadic values preserve exact equality (0 error)
++        self.assertEqual(scale_to_rational(1.0), (1, 1))
++        self.assertEqual(scale_to_rational(0.5), (1, 2))
++        self.assertEqual(scale_to_rational(0.75), (3, 4))
++        self.assertEqual(scale_to_rational(0.25), (1, 4))
++
++        # Exhaustive check across all 1000 thousandths k/1000 (k=1..1000)
++        for k in range(1, 1001):
++            s = k / 1000.0
++            num, den = scale_to_rational(s)
++            self._assert_f32_scale_invariants(s, num, den)
++            # Within 1 binary32 ULP below s
++            bits = struct.unpack("<I", struct.pack("<f", num / den))[0]
++            next_up = struct.unpack("<f", struct.pack("<I", bits + 1))[0]
++            self.assertGreater(Fraction(next_up), Fraction(s))
++
++    def test_subnormals_overflow_and_underflow(self) -> None:
++        # Smallest positive IEEE-754 binary32 subnormal 2^-149 is exact
++        n_sub, d_sub = scale_to_rational(FLT32_MIN_SUBNORMAL)
++        self.assertEqual((n_sub, d_sub), (1, 1 << 149))
++        self._assert_f32_scale_invariants(FLT32_MIN_SUBNORMAL, n_sub, d_sub)
++
++        # Larger subnormal (2^-140) is exact
++        n_sub2, d_sub2 = scale_to_rational(2.0**-140)
++        self.assertEqual((n_sub2, d_sub2), (1, 1 << 140))
++        self._assert_f32_scale_invariants(2.0**-140, n_sub2, d_sub2)
++
++        # Strictly below smallest positive binary32 subnormal:
++        # 0.75 * 2^-149 rounds UP to 2^-149 in round-to-nearest-even, so floor MUST reject (underflow to 0)
++        for tiny in (0.75 * FLT32_MIN_SUBNORMAL, 0.5 * FLT32_MIN_SUBNORMAL, 1e-50):
++            with self.assertRaises(ValueError, msg=f"tiny={tiny!r} must raise ValueError"):
++                scale_to_rational(tiny)
++
++        # Exact FLT32_MAX (both int and float) is accepted with zero saturation
++        self.assertEqual(scale_to_rational(FLT32_MAX), (FLT32_MAX, 1))
++        self.assertEqual(scale_to_rational(float(FLT32_MAX)), (FLT32_MAX, 1))
++
++        # Overflow strictly above IEEE-754 binary32 max MUST reject with ValueError (never saturate)
++        for huge in (
++            FLT32_MAX + 1,
++            math.nextafter(float(FLT32_MAX), math.inf),
++            1e39,
++            1e308,
++            1 << 128,
++            10**400,
++        ):
++            with self.assertRaises(ValueError, msg=f"huge={huge!r} must raise ValueError"):
++                scale_to_rational(huge)
++
++    def test_explicit_power_of_two_denominator_floor_and_rejection(self) -> None:
++        # Power-of-two grid (1024): floors down and reduces to coprime pair
++        self.assertEqual(scale_to_rational(0.2006, denominator=1024), (205, 1024))
++        self.assertEqual(scale_to_rational(0.5, denominator=1024), (1, 2))
++        self.assertEqual(scale_to_rational(1.0, denominator=1024), (1, 1))
++        for n in range(1, 1025):
++            s = n / 1024.0
++            num, den = scale_to_rational(s, denominator=1024)
++            self._assert_f32_scale_invariants(s, num, den)
++            self.assertEqual(Fraction(num, den), Fraction(n, 1024))
++
++        # Non-power-of-two denominators (like 1000) MUST be rejected
++        for bad_den in (3, 10, 100, 1000, 1023, 1025):
++            with self.assertRaises(ValueError):
++                scale_to_rational(0.5, denominator=bad_den)
++
++        # Non-positive or non-int denominators MUST be rejected
++        for bad_type_den in (True, False, 1024.0, "1024"):
++            with self.assertRaises(TypeError):
++                scale_to_rational(0.5, denominator=bad_type_den)  # type: ignore[arg-type]
++        for non_pos_den in (0, -1024):
++            with self.assertRaises(ValueError):
++                scale_to_rational(0.5, denominator=non_pos_den)
++
++        # Scale flooring to zero on coarse power-of-two denominator MUST reject
++        with self.assertRaises(ValueError):
++            scale_to_rational(0.0005, denominator=1024)
++
++        # Rational with >24-bit significand on huge power-of-two denominator is NOT exact in f32 -> MUST reject
++        with self.assertRaises(ValueError):
++            scale_to_rational(0.2, denominator=1 << 30)
++
++        # Rational overflowing float32 on explicit denominator=1 -> MUST reject
++        with self.assertRaises(ValueError):
++            scale_to_rational(1 << 128, denominator=1)
++
++    def test_invalid_scale_types_and_non_positive_values_rejected(self) -> None:
++        # Reject bool, hostile int/float subclasses, Fraction, Decimal, and non-numerics
++        for bad_type in (
++            True,
++            False,
++            _EvilInt(1),
++            _EvilFloat(0.5),
++            Fraction(1, 2),
++            Decimal("0.5"),
++            "0.5",
++            None,
++            [0.5],
++            object(),
++        ):
++            with self.assertRaises(TypeError, msg=f"bad_type={bad_type!r} must raise TypeError"):
++                scale_to_rational(bad_type)  # type: ignore[arg-type]
++            with self.assertRaises(TypeError, msg=f"bad_type={bad_type!r} (den=1024) must raise TypeError"):
++                scale_to_rational(bad_type, denominator=1024)  # type: ignore[arg-type]
++
++        with self.assertRaises(TypeError):
++            scale_to_rational(0.5, denominator=_EvilInt(1024))
++
++        for bad_val in (0, -1, 0.0, -0.0, -0.5):
++            with self.assertRaises(ValueError, msg=f"bad_val={bad_val!r} must raise ValueError") as ctx:
++                scale_to_rational(bad_val)
++            self.assertIn("finite positive scale", str(ctx.exception))
++            with self.assertRaises(ValueError, msg=f"bad_val={bad_val!r} (den=1024) must raise ValueError") as ctx2:
++                scale_to_rational(bad_val, denominator=1024)
++            self.assertIn("finite positive scale", str(ctx2.exception))
++
++        for non_finite in (float("nan"), float("inf"), float("-inf")):
++            with self.assertRaises(ValueError, msg=f"non_finite={non_finite!r} must raise ValueError") as nf_ctx:
++                scale_to_rational(non_finite)
++            self.assertIn("finite scale", str(nf_ctx.exception))
++
++    def test_bridge_dispatch_and_certificate_guards_end_to_end(self) -> None:
++        weft_cert = {
++            "radix_scale_exp2": 24,
++            "frobenius_sq_scaled": 16777216,
++            "spectral_norm_sq_scaled": 4194304,
++            "leakage_energy_scaled": 1024,
++            "max_safety_dot_sq_scaled": 0,
++            "projector_epoch": 1,
++            "factor_digest": "a" * 64,
++            "quant_dtype": "f16",
++        }
++        weft_manifest = {
++            "schema": "weft-binding/v0.1",
++            "adapter_name": "corpus_plain_writing",
++            "adapter_class": "class1_rederivable",
++            "layout_sha256": "1" * 64,
++            "checkpoint_fingerprint": "2" * 64,
++            "n_tensors": 2,
++            "config_hashes": {"config.json": "3" * 64},
++            "tokenizer_hashes": {
++                "tokenizer.json": "4" * 64,
++                "chat_template.jinja": "5" * 64,
++            },
++            "plane1_hashes": {"principles/writing.md": "6" * 64},
++            "derivation_recipe": {"compiler": "weft/0.1.0"},
++            "runtime_flags": {"quantization_mode": "bf16"},
++            "runtime_flags_sha256": "7" * 64,
++            "factor_digest": "a" * 64,
++            "certificate_sha256": "b" * 64,
++        }
++
++        # End-to-end route -> bundles dispatch across non-dyadic manifest scale (0.2) and 1.0
++        decision = ZoneRouter().route(
++            RouteRequest(
++                zone="prose",
++                active_domains=("corpus", "weft-eido"),
++                repo_policy=siliconcordat_repo_policy(),
++            )
++        )
++        compiled = {
++            d: {
++                "adapter_id": f"mde:{d}",
++                "llama_adapter_id": idx,
++                "weft_manifest": weft_manifest,
++                "weft_certificate": weft_cert,
++                "gguf_sha256": "c" * 64,
++            }
++            for idx, d in enumerate(("corpus", "weft-eido"))
++        }
++        bundles = build_warp_bundles_for_route(
++            decision,
++            compiled,
++            model_id="Synthetic-W0",
++            source_lineage={
++                "corpus_tree_sha256": "d" * 64,
++                "domain_commits": {"corpus": "e" * 40, "weft-eido": "f" * 40},
++                "contested_heads": [],
++            },
++            runtime_flags_sha256="9" * 64,
++        )
++        scale_by_domain = {e["id"]: float(e["scale"]) for e in decision.lora_scales}
++        self.assertGreaterEqual(len(bundles), 1)
++        for bundle in bundles:
++            req_scale = scale_by_domain[bundle["domain"]]
++            self._assert_f32_scale_invariants(req_scale, bundle["scale_num"], bundle["scale_den"])
++
++        # Explicit power-of-two scale_denominator works end-to-end through build_warp_adapter_bundle
++        b_1024 = build_warp_adapter_bundle(
++            adapter_id="mde:corpus",
++            domain="corpus",
++            llama_adapter_id=0,
++            weft_manifest=weft_manifest,
++            weft_certificate=weft_cert,
++            gguf_sha256="c" * 64,
++            model_id="Synthetic-W0",
++            source_lineage={"corpus_tree_sha256": "d" * 64, "domain_commits": {"corpus": "e" * 40}},
++            runtime_flags_sha256="9" * 64,
++            scale=0.2006,
++            scale_denominator=1024,
++        )
++        self.assertEqual((b_1024["scale_num"], b_1024["scale_den"]), (205, 1024))
++
++        # Cover bridge.py helper guards so mutation kill on bridge.py reaches 100%
++        with self.assertRaises(TypeError):
++            translate_weft_certificate_to_warp(
++                "not-a-mapping",
++                adapter_id="a",
++                adapter_sha256="b" * 64,
++                base_weights_sha256="c" * 64,
++            )
++        for bad_exp in (7, 49):
++            with self.assertRaises(ValueError):
++                translate_weft_certificate_to_warp(
++                    dict(weft_cert, radix_scale_exp2=bad_exp),
++                    adapter_id="a",
++                    adapter_sha256="b" * 64,
++                    base_weights_sha256="c" * 64,
++                )
++        for edge_exp in (8, 48):
++            c_ok = translate_weft_certificate_to_warp(
++                dict(weft_cert, radix_scale_exp2=edge_exp),
++                adapter_id="a",
++                adapter_sha256="b" * 64,
++                base_weights_sha256="c" * 64,
++            )
++            self.assertEqual(c_ok["radix_scale"], 1 << edge_exp)
++        with self.assertRaises(KeyError):
++            no_radix = dict(weft_cert)
++            no_radix.pop("radix_scale_exp2")
++            translate_weft_certificate_to_warp(
++                no_radix,
++                adapter_id="a",
++                adapter_sha256="b" * 64,
++                base_weights_sha256="c" * 64,
++            )
++        with self.assertRaises(KeyError) as no_comp_ctx:
++            build_warp_bundles_for_route(
++                decision,
++                {},
++                model_id="Synthetic-W0",
++                source_lineage={"corpus_tree_sha256": "d" * 64, "domain_commits": {}},
++                runtime_flags_sha256="9" * 64,
++            )
++        self.assertIn("no compiled adapter", str(no_comp_ctx.exception))
++        # radix_scale direct path (allow_zero=False) rejects 0 and -1
++        for bad_rs in (0, -1):
++            no_exp_cert = dict(weft_cert)
++            no_exp_cert.pop("radix_scale_exp2")
++            no_exp_cert["radix_scale"] = bad_rs
++            with self.assertRaises(ValueError):
++                translate_weft_certificate_to_warp(
++                    no_exp_cert,
++                    adapter_id="a",
++                    adapter_sha256="b" * 64,
++                    base_weights_sha256="c" * 64,
++                )
++        with self.assertRaises(ValueError):
++            translate_weft_certificate_to_warp(
++                dict(weft_cert, frobenius_sq_scaled=-1),
++                adapter_id="a",
++                adapter_sha256="b" * 64,
++                base_weights_sha256="c" * 64,
++            )
++        # Zero allowed on frobenius_sq_scaled (allow_zero=True boundary)
++        c_zero = translate_weft_certificate_to_warp(
++            dict(weft_cert, frobenius_sq_scaled=0, spectral_norm_sq_scaled=0),
++            adapter_id="a",
++            adapter_sha256="b" * 64,
++            base_weights_sha256="c" * 64,
++        )
++        self.assertEqual(c_zero["frobenius_sq_scaled"], 0)
++
++    def test_route_bundles_strict_scale_validation_no_float_coercion(self) -> None:
++        """D2 regression: build_warp_bundles_for_route rejects bool/subclass/Fraction/Decimal/non-finite/negative/overflow."""
++        weft_cert = {
++            "radix_scale_exp2": 24,
++            "frobenius_sq_scaled": 16777216,
++            "spectral_norm_sq_scaled": 4194304,
++            "leakage_energy_scaled": 1024,
++            "max_safety_dot_sq_scaled": 0,
++            "projector_epoch": 1,
++            "factor_digest": "a" * 64,
++            "quant_dtype": "f16",
++        }
++        weft_manifest = {
++            "schema": "weft-binding/v0.1",
++            "adapter_name": "corpus_plain_writing",
++            "adapter_class": "class1_rederivable",
++            "layout_sha256": "1" * 64,
++            "checkpoint_fingerprint": "2" * 64,
++            "n_tensors": 2,
++            "config_hashes": {"config.json": "3" * 64},
++            "tokenizer_hashes": {
++                "tokenizer.json": "4" * 64,
++                "chat_template.jinja": "5" * 64,
++            },
++            "plane1_hashes": {"principles/writing.md": "6" * 64},
++            "derivation_recipe": {"compiler": "weft/0.1.0"},
++            "runtime_flags": {"quantization_mode": "bf16"},
++            "runtime_flags_sha256": "7" * 64,
++            "factor_digest": "a" * 64,
++            "certificate_sha256": "b" * 64,
++        }
++        base_decision = ZoneRouter().route(
++            RouteRequest(
++                zone="prose",
++                active_domains=("corpus",),
++                repo_policy=siliconcordat_repo_policy(),
++            )
++        )
++        compiled = {
++            "corpus": {
++                "adapter_id": "mde:corpus",
++                "llama_adapter_id": 0,
++                "weft_manifest": weft_manifest,
++                "weft_certificate": weft_cert,
++                "gguf_sha256": "c" * 64,
++            }
++        }
++        lineage = {
++            "corpus_tree_sha256": "d" * 64,
++            "domain_commits": {"corpus": "e" * 40},
++            "contested_heads": [],
++        }
++
++        def _dispatch(entries: tuple[dict[str, object], ...]) -> list[dict[str, object]]:
++            crafted = RouteDecision(
++                zone="prose",
++                lora_scales=entries,
++                constraints=base_decision.constraints,
++                rationale="r2-strict-scale-test",
++                manifest_id=base_decision.manifest_id,
++                l1_bank_tag=base_decision.l1_bank_tag,
++            )
++            return build_warp_bundles_for_route(
++                crafted,
++                compiled,
++                model_id="Synthetic-W0",
++                source_lineage=lineage,
++                runtime_flags_sha256="9" * 64,
++            )
++
++        # Valid exact int/float scales dispatch cleanly; exact zeros (0, 0.0, -0.0) are skipped
++        bundles_int = _dispatch(
++            (
++                {"id": "corpus", "scale": 1},
++                {"id": "inactive-int", "scale": 0},
++                {"id": "inactive-float", "scale": 0.0},
++                {"id": "inactive-negzero", "scale": -0.0},
++            )
++        )
++        self.assertEqual(len(bundles_int), 1)
++        self.assertEqual((bundles_int[0]["scale_num"], bundles_int[0]["scale_den"]), (1, 1))
++
++        bundles_f = _dispatch(({"id": "corpus", "scale": 0.2},))
++        self.assertEqual(len(bundles_f), 1)
++        self.assertEqual((bundles_f[0]["scale_num"], bundles_f[0]["scale_den"]), (3355443, 16777216))
++
++        # Hostile types, bool, Fraction (including tiny 1/10**400), Decimal, str -> TypeError (no float() coercion)
++        for bad_type in (
++            True,
++            False,
++            _EvilInt(1),
++            _EvilFloat(0.5),
++            Fraction(1, 3),
++            Fraction(1, 10**400),
++            Decimal("0.2"),
++            "0.5",
++            None,
++        ):
++            with self.assertRaises(TypeError, msg=f"route scale={bad_type!r} must raise TypeError"):
++                _dispatch(({"id": "corpus", "scale": bad_type},))
++
++        # Non-finite floats, negative scales, and binary32 overflow (including 10**400) -> ValueError (NOT OverflowError)
++        for bad_val in (
++            float("nan"),
++            float("inf"),
++            float("-inf"),
++            -1,
++            -0.5,
++            FLT32_MAX + 1,
++            10**400,
++        ):
++            with self.assertRaises(ValueError, msg=f"route scale={bad_val!r} must raise ValueError"):
++                _dispatch(({"id": "corpus", "scale": bad_val},))
++
++        # Non-finite and negative scales rejected BEFORE compiled_adapters lookup (ValueError, not KeyError)
++        for bad_missing in (float("nan"), float("inf"), float("-inf"), -1, -0.5):
++            with self.assertRaises(ValueError, msg=f"missing-domain scale={bad_missing!r} must raise ValueError"):
++                _dispatch(({"id": "missing-domain", "scale": bad_missing},))
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_client.py b/tests/test_client.py
+index 2075593..96919df 100644
+--- a/tests/test_client.py
++++ b/tests/test_client.py
+@@ -419,7 +419,7 @@ class TestWarpUnixBridgeAndSchemaAdapter(unittest.TestCase):
+         ckpt = translate_weft_checkpoint_to_warp(weft_manifest, model_id="Synthetic-W0")
+         self.assertEqual(ckpt["weights_sha256"], "2" * 64)
+         self.assertEqual(ckpt["chat_template_sha256"], "5" * 64)
+-        self.assertEqual(scale_to_rational(0.75), (750, 1000))
++        self.assertEqual(scale_to_rational(0.75), (3, 4))
+ 
+         decision = ZoneRouter().route(
+             RouteRequest(
+@@ -449,8 +449,8 @@ class TestWarpUnixBridgeAndSchemaAdapter(unittest.TestCase):
+         )
+         self.assertEqual(len(bundles), 1)
+         self.assertEqual(bundles[0]["domain"], "corpus")
+-        self.assertEqual(bundles[0]["scale_num"], 1000)
+-        self.assertEqual(bundles[0]["scale_den"], 1000)
++        self.assertEqual(bundles[0]["scale_num"], 1)
++        self.assertEqual(bundles[0]["scale_den"], 1)
+ 
+     def test_warp_unix_bridge_rpc_lifecycle_and_error_codes(self) -> None:
+         class MockHandler(socketserver.StreamRequestHandler):
+$ find [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo7-r2-ds-qAW9HD -maxdepth 3 -type f | sort; echo "---"; ls -la [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo7-r2-ds-qAW9HD/tests
+[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo7-r2-ds-qAW9HD/ARCHITECTURE.md
+[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo7-r2-ds-qAW9HD/docs/VERTICAL-INTEGRATION.md
+[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo7-r2-ds-qAW9HD/examples/vertical_splice_demo.py
+[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo7-r2-ds-qAW9HD/EXO7_R2_DELTA.diff
+[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo7-r2-ds-qAW9HD/.gitignore
+[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo7-r2-ds-qAW9HD/LICENSE
+[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo7-r2-ds-qAW9HD/PLAN.md
+[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo7-r2-ds-qAW9HD/pyproject.toml
+[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo7-r2-ds-qAW9HD/README.md
+[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo7-r2-ds-qAW9HD/src/exo/bridge.py
+[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo7-r2-ds-qAW9HD/src/exo/capabilities.py
+[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo7-r2-ds-qAW9HD/src/exo/client.py
+[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo7-r2-ds-qAW9HD/src/exo/cli.py
+[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo7-r2-ds-qAW9HD/src/exo/gate.py
+[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo7-r2-ds-qAW9HD/src/exo/__init__.py
+[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo7-r2-ds-qAW9HD/src/exo/ledger.py
+[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo7-r2-ds-qAW9HD/src/exo/__main__.py
+[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo7-r2-ds-qAW9HD/src/exo/policy.py
+[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo7-r2-ds-qAW9HD/src/exo/router.py
+[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo7-r2-ds-qAW9HD/src/exo/sim.py
+[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo7-r2-ds-qAW9HD/tests/__init__.py
+[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo7-r2-ds-qAW9HD/tests/test_bridge_scale.py
+[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo7-r2-ds-qAW9HD/tests/test_client.py
+[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo7-r2-ds-qAW9HD/tests/test_gate.py
+[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo7-r2-ds-qAW9HD/tests/test_ledger.py
+[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo7-r2-ds-qAW9HD/tests/test_router_policy.py
+[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo7-r2-ds-qAW9HD/tests/test_sim_capabilities.py
+[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo7-r2-ds-qAW9HD/tests/test_vertical_stack.py
+---
+total 112
+dr-xr-xr-x 1 shahid shahid   276 Nov 22 13:02 .
+dr-xr-xr-x 1 shahid shahid   200 Nov 22 13:56 ..
+-r--r--r-- 1 shahid shahid     0 Nov 22 12:58 __init__.py
+-r--r--r-- 1 shahid shahid 20327 Nov 22 13:40 test_bridge_scale.py
+-r--r--r-- 1 shahid shahid 26707 Nov 22 13:02 test_client.py
+-r--r--r-- 1 shahid shahid 14874 Nov 22 12:58 test_gate.py
+-r--r--r-- 1 shahid shahid  4620 Nov 22 12:58 test_ledger.py
+-r--r--r-- 1 shahid shahid 16237 Nov 22 12:58 test_router_policy.py
+-r--r--r-- 1 shahid shahid 10383 Nov 22 12:58 test_sim_capabilities.py
+-r--r--r-- 1 shahid shahid  8223 Nov 22 12:58 test_vertical_stack.py
+> build · deepseek-v4.1-flash
+→ Read src/exo/bridge.py [limit=380]
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo7-r2-ds-qAW9HD && python3 --version && python3 -c "import sys;print(sys.executable)" && stat -c '%A %n' src/exo/bridge.py tests/test_bridge_scale.py
+Python 3.14.8
+/usr/bin/python3
+-r--r--r-- src/exo/bridge.py
+-r--r--r-- tests/test_bridge_scale.py
+> build · deepseek-v4.1-flash
+Now I'll audit the scale paths and run the required test matrices.
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo7-r2-ds-qAW9HD && grep -n "float(\|Fraction(\|as_integer_ratio\|scale" src/exo/bridge.py
+5:- L2 weft FixedRadixCertificate (`radix_scale_exp2`, `factor_digest`) ->
+6:  L3 warp FixedRadixCertificate (`radix_scale`, `adapter_id`, `adapter_sha256`,
+10:- L4 exo RouteDecision float scales -> L3 warp strict rational (`scale_num`,
+11:  `scale_den`).
+42:def _require_strict_scale(scale: Any, *, allow_zero: bool = False) -> int | float:
+44:    if type(scale) not in (int, float):
+45:        raise TypeError(f"scale must be an exact int or float (got {type(scale).__name__})")
+46:    if type(scale) is float and not math.isfinite(scale):
+47:        raise ValueError(f"warp AdapterBundle requires finite scale; got {scale}")
+49:        if scale < 0:
+50:            raise ValueError(f"warp AdapterBundle requires non-negative scale; got {scale}")
+51:    elif scale <= 0:
+52:        raise ValueError(f"warp AdapterBundle requires finite positive scale; got {scale}")
+53:    return scale
+75:    return math.isfinite(unpacked) and Fraction(unpacked) == Fraction(num, den)
+87:        raise ValueError(f"scale {exact_value} overflows IEEE-754 float32")
+88:    packed = struct.pack("<f", float(exact_value))
+91:    if Fraction(f32_val) > exact_value:
+95:        raise ValueError(f"scale {exact_value} underflows IEEE-754 float32 to zero")
+99:def scale_to_rational(scale: float, *, denominator: Optional[int] = None) -> tuple[int, int]:
+100:    """Convert a positive LoRA scale into a coprime, float32-exact (scale_num, scale_den).
+110:      - ``scale_num > 0``, ``scale_den > 0``, and ``math.gcd(scale_num, scale_den) == 1``
+111:      - ``scale_den`` is a power of two (dyadic rational)
+112:      - ``Fraction(scale_num, scale_den) <= Fraction(scale)`` (never above requested scale)
+113:      - ``float32(scale_num / scale_den) == Fraction(scale_num, scale_den)`` exactly
+117:    of the largest IEEE-754 binary32 value ``<= scale`` within ``[2^-149, FLT32_MAX]``.
+119:    ``scale`` is floored to that grid and reduced to lowest terms, rejecting values that
+122:    scale = _require_strict_scale(scale, allow_zero=False)
+123:    exact_scale = Fraction(scale)
+126:        f32_val = _floor_to_exact_f32(exact_scale)
+127:        return f32_val.as_integer_ratio()
+134:    num = (exact_scale.numerator * den) // exact_scale.denominator
+136:        raise ValueError(f"scale {scale} floors to non-positive numerator at denominator {den}")
+142:            f"rational scale {num}/{den} is not exactly representable as IEEE-754 float32"
+156:    Preserves the four exact scaled integer witness metrics without silent
+157:    coercion, expands weft's `radix_scale_exp2` exponent into warp's explicit
+158:    `radix_scale = 1 << exp2`, and computes warp's embedded canonical
+162:    if "radix_scale_exp2" in cert:
+163:        exp2 = _require_strict_int(cert["radix_scale_exp2"], "radix_scale_exp2", allow_zero=False)
+165:            raise ValueError(f"weft radix_scale_exp2 out of range [8, 48]: {exp2}")
+166:        radix_scale = 1 << exp2
+167:    elif "radix_scale" in cert:
+168:        radix_scale = _require_strict_int(cert["radix_scale"], "radix_scale", allow_zero=False)
+170:        raise KeyError("weft certificate missing both 'radix_scale_exp2' and 'radix_scale'")
+176:        "radix_scale": radix_scale,
+177:        "frobenius_sq_scaled": _require_strict_int(cert["frobenius_sq_scaled"], "frobenius_sq_scaled"),
+178:        "spectral_norm_sq_scaled": _require_strict_int(
+179:            cert["spectral_norm_sq_scaled"], "spectral_norm_sq_scaled"
+181:        "leakage_energy_scaled": _require_strict_int(cert["leakage_energy_scaled"], "leakage_energy_scaled"),
+182:        "max_safety_dot_sq_scaled": _require_strict_int(
+183:            cert["max_safety_dot_sq_scaled"], "max_safety_dot_sq_scaled"
+231:    scale: float = 1.0,
+232:    scale_denominator: Optional[int] = None,
+246:    scale_num, scale_den = scale_to_rational(scale, denominator=scale_denominator)
+255:        "scale_num": scale_num,
+256:        "scale_den": scale_den,
+281:    scale_denominator: Optional[int] = None,
+297:    for entry in decision.lora_scales:
+299:        raw_scale = _require_strict_scale(entry["scale"], allow_zero=True)
+300:        if raw_scale == 0:
+316:                scale=raw_scale,
+317:                scale_denominator=scale_denominator,
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo7-r2-ds-qAW9HD && python3 -B -m unittest discover -s tests -v 2>&1 | tail -40
+test_schema_bridge_rejects_bool_float_and_str_integer_coercion (test_client.TestWarpUnixBridgeAndSchemaAdapter.test_schema_bridge_rejects_bool_float_and_str_integer_coercion) ... ok
+test_schema_bridge_translates_weft_to_warp_deterministically (test_client.TestWarpUnixBridgeAndSchemaAdapter.test_schema_bridge_translates_weft_to_warp_deterministically) ... ok
+test_stdio_transport_strips_ambient_parent_credentials_by_default (test_client.TestWarpUnixBridgeAndSchemaAdapter.test_stdio_transport_strips_ambient_parent_credentials_by_default) ... ok
+test_warp_unix_bridge_rpc_lifecycle_and_error_codes (test_client.TestWarpUnixBridgeAndSchemaAdapter.test_warp_unix_bridge_rpc_lifecycle_and_error_codes) ... ok
+test_authoritative_scrubbed_tool_env_blocks_ambient_parent_credentials (test_gate.TestApprovalGate.test_authoritative_scrubbed_tool_env_blocks_ambient_parent_credentials) ... ok
+test_exact_byte_approval_and_one_byte_tamper_rejection (test_gate.TestApprovalGate.test_exact_byte_approval_and_one_byte_tamper_rejection) ... ok
+test_expired_approval_rejected (test_gate.TestApprovalGate.test_expired_approval_rejected) ... ok
+test_git_config_injection_and_refspec_force_push_bypasses (test_gate.TestApprovalGate.test_git_config_injection_and_refspec_force_push_bypasses) ... ok
+test_human_stop_takeover_fence_cancels_continuations_monotonically (test_gate.TestApprovalGate.test_human_stop_takeover_fence_cancels_continuations_monotonically) ... ok
+test_path_traversal_denied (test_gate.TestApprovalGate.test_path_traversal_denied) ... ok
+test_regression_exo_1127_multiline_pipe_continuation (test_gate.TestApprovalGate.test_regression_exo_1127_multiline_pipe_continuation) ... ok
+test_regression_exo_1141_option_value_wrappers (test_gate.TestApprovalGate.test_regression_exo_1141_option_value_wrappers) ... ok
+test_regression_exo_1162_git_quoted_non_ascii_and_imported_paths (test_gate.TestApprovalGate.test_regression_exo_1162_git_quoted_non_ascii_and_imported_paths) ... ok
+test_routine_splice_with_read_token_allowed (test_gate.TestApprovalGate.test_routine_splice_with_read_token_allowed) ... ok
+test_splice_patch_without_read_token_denied (test_gate.TestApprovalGate.test_splice_patch_without_read_token_denied) ... ok
+test_unknown_wrapper_option_fails_closed (test_gate.TestApprovalGate.test_unknown_wrapper_option_fails_closed) ... ok
+test_wrapper_shell_exec_flags_git_global_flags_and_invalid_spend (test_gate.TestApprovalGate.test_wrapper_shell_exec_flags_git_global_flags_and_invalid_spend) ... ok
+test_append_and_verify_chain_with_signatures (test_ledger.TestAppendOnlyLedger.test_append_and_verify_chain_with_signatures) ... ok
+test_one_byte_tamper_fails_chain_verification (test_ledger.TestAppendOnlyLedger.test_one_byte_tamper_fails_chain_verification) ... ok
+test_pre_json_secret_redaction_strips_multiline_pem_and_tokens_before_disk_write (test_ledger.TestAppendOnlyLedger.test_pre_json_secret_redaction_strips_multiline_pem_and_tokens_before_disk_write) ... ok
+test_unsigned_entry_fails_when_signatures_required (test_ledger.TestAppendOnlyLedger.test_unsigned_entry_fails_when_signatures_required) ... ok
+test_wrong_signing_key_rejected (test_ledger.TestAppendOnlyLedger.test_wrong_signing_key_rejected) ... ok
+test_cross_org_repo_policy_enforcement_outside_weights (test_router_policy.TestZoneRouterAndPolicy.test_cross_org_repo_policy_enforcement_outside_weights) ... ok
+test_generic_code_zone_with_both_specialists_escalates_hard_veto_2 (test_router_policy.TestZoneRouterAndPolicy.test_generic_code_zone_with_both_specialists_escalates_hard_veto_2) ... ok
+test_hazard_1_and_2_formal_proof_overrides_corpus_prose_rules (test_router_policy.TestZoneRouterAndPolicy.test_hazard_1_and_2_formal_proof_overrides_corpus_prose_rules) ... ok
+test_hazard_4_condensed_json_allows_terse_and_caveman_slots (test_router_policy.TestZoneRouterAndPolicy.test_hazard_4_condensed_json_allows_terse_and_caveman_slots) ... ok
+test_hazard_5_hard_veto_2_escalates_contested_html_delivery (test_router_policy.TestZoneRouterAndPolicy.test_hazard_5_hard_veto_2_escalates_contested_html_delivery) ... ok
+test_hazard_6_and_7_research_page_and_condense_formal_protection (test_router_policy.TestZoneRouterAndPolicy.test_hazard_6_and_7_research_page_and_condense_formal_protection) ... ok
+test_prose_zone_activates_corpus_only (test_router_policy.TestZoneRouterAndPolicy.test_prose_zone_activates_corpus_only) ... ok
+test_zone_router_from_l5_zone_manifest_verifies_digest_and_compiles_rules (test_router_policy.TestZoneRouterAndPolicy.test_zone_router_from_l5_zone_manifest_verifies_digest_and_compiles_rules) ... ok
+test_capability_survives_relocation_and_rejects_stale_peer_response (test_sim_capabilities.TestCapabilitiesAndSIM.test_capability_survives_relocation_and_rejects_stale_peer_response) ... ok
+test_sim_memory_pre_json_redacts_secrets_in_journal_and_memory (test_sim_capabilities.TestCapabilitiesAndSIM.test_sim_memory_pre_json_redacts_secrets_in_journal_and_memory) ... ok
+test_sim_persistence_and_cross_generation_upgrade_planner (test_sim_capabilities.TestCapabilitiesAndSIM.test_sim_persistence_and_cross_generation_upgrade_planner) ... ok
+test_live_l5_zone_manifest_verifies_and_compiles_router (test_vertical_stack.TestVerticalFourLayerStack.test_live_l5_zone_manifest_verifies_and_compiles_router) ... skipped '4-layer vertical stack skipped; set sibling env vars (MDE_BIN (or `mde` on PATH), WARP_SRC (directory containing warp_modeld/), WEFT_SRC (directory containing weft/))'
+test_unbroken_l5_l4_l2_l3_chain_and_cross_generation_upgrade (test_vertical_stack.TestVerticalFourLayerStack.test_unbroken_l5_l4_l2_l3_chain_and_cross_generation_upgrade) ... skipped '4-layer vertical stack skipped; set sibling env vars (MDE_BIN (or `mde` on PATH), WARP_SRC (directory containing warp_modeld/), WEFT_SRC (directory containing weft/))'
+
+----------------------------------------------------------------------
+Ran 46 tests in 2.614s
+
+OK (skipped=2)
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo7-r2-ds-qAW9HD && python3 -I -B tests/test_bridge_scale.py -v 2>&1 | tail -12
+test_explicit_power_of_two_denominator_floor_and_rejection (__main__.TestBridgeExactFloat32Scale.test_explicit_power_of_two_denominator_floor_and_rejection) ... ok
+test_invalid_scale_types_and_non_positive_values_rejected (__main__.TestBridgeExactFloat32Scale.test_invalid_scale_types_and_non_positive_values_rejected) ... ok
+test_issue7_exact_cases_no_overshoot_and_no_deadband (__main__.TestBridgeExactFloat32Scale.test_issue7_exact_cases_no_overshoot_and_no_deadband)
+Issue #7 reproducer: 0.2004, 0.2006, 0.0005, and manifest scales are exact f32 & <= scale. ... ok
+test_route_bundles_strict_scale_validation_no_float_coercion (__main__.TestBridgeExactFloat32Scale.test_route_bundles_strict_scale_validation_no_float_coercion)
+D2 regression: build_warp_bundles_for_route rejects bool/subclass/Fraction/Decimal/non-finite/negative/overflow. ... ok
+test_subnormals_overflow_and_underflow (__main__.TestBridgeExactFloat32Scale.test_subnormals_overflow_and_underflow) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 0.499s
+
+OK
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo7-r2-ds-qAW9HD && python3 -B -W error -m unittest discover -s tests -v 2>&1 | tail -6
+test_unbroken_l5_l4_l2_l3_chain_and_cross_generation_upgrade (test_vertical_stack.TestVerticalFourLayerStack.test_unbroken_l5_l4_l2_l3_chain_and_cross_generation_upgrade) ... skipped '4-layer vertical stack skipped; set sibling env vars (MDE_BIN (or `mde` on PATH), WARP_SRC (directory containing warp_modeld/), WEFT_SRC (directory containing weft/))'
+
+----------------------------------------------------------------------
+Ran 46 tests in 3.059s
+
+OK (skipped=2)
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo7-r2-ds-qAW9HD && python3 -O -B -m unittest discover -s tests -v 2>&1 | tail -6
+test_unbroken_l5_l4_l2_l3_chain_and_cross_generation_upgrade (test_vertical_stack.TestVerticalFourLayerStack.test_unbroken_l5_l4_l2_l3_chain_and_cross_generation_upgrade) ... skipped '4-layer vertical stack skipped; set sibling env vars (MDE_BIN (or `mde` on PATH), WARP_SRC (directory containing warp_modeld/), WEFT_SRC (directory containing weft/))'
+
+----------------------------------------------------------------------
+Ran 46 tests in 3.335s
+
+OK (skipped=2)
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo7-r2-ds-qAW9HD && grep -n "class RouteDecision" -A 20 src/exo/router.py
+181:class RouteDecision:
+182-    """Deterministic multi-MDE scale vector and constraints for one forward pass."""
+183-
+184-    zone: str
+185-    lora_scales: tuple[dict[str, Any], ...]
+186-    constraints: ZoneConstraints
+187-    rationale: str
+188-    manifest_id: Optional[str] = None
+189-    l1_bank_tag: Optional[int] = None
+190-
+191-    def scale_map(self) -> dict[str, float]:
+192-        return {entry["id"]: float(entry["scale"]) for entry in self.lora_scales}
+193-
+194-
+195-class ZoneRouter:
+196-    """Computes per-zone LoRA scales across corpus, weft-eido, and formal-verification.
+197-
+198-    Mitigates all seven verified cross-MDE interference hazards:
+199-    1. corpus negative-absence ban vs mandatory formal 'What is not proved' blocks.
+200-    2. corpus jargon/7-char SHA prose rule vs Lean identifiers and 40-char verdict SHAs.
+201-    3. Claim-tier vocabulary drift across corpus / Foundation-0 / Proven-Commons / f0 Ledger.
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo7-r2-ds-qAW9HD && python3 -I -B -W error tests/test_bridge_scale.py -v 2>&1 | tail -6
+test_subnormals_overflow_and_underflow (__main__.TestBridgeExactFloat32Scale.test_subnormals_overflow_and_underflow) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 0.767s
+
+OK
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo7-r2-ds-qAW9HD && python3 -I -O -B tests/test_bridge_scale.py -v 2>&1 | tail -6
+test_subnormals_overflow_and_underflow (__main__.TestBridgeExactFloat32Scale.test_subnormals_overflow_and_underflow) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 0.979s
+
+OK
+> build · deepseek-v4.1-flash
+All required suite runs are green. Now I'll run an independent adversarial repro (not relying on the shipped tests) from clean `/tmp` scratch.
+← Write /tmp/opencode/exo7_r2_verify.py
+Created file successfully: /tmp/opencode/exo7_r2_verify.py
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode && python3 -B exo7_r2_verify.py 2>&1
+=== D1: hostile subclasses + FLT32_MAX boundary ===
+ok   D1 scale_to_rational(EvilInt(5)) -> TypeError: scale must be an exact int or float (got EvilInt)
+ok   D1 scale_to_rational(EvilFloat(0.5)) -> TypeError: scale must be an exact int or float (got EvilFloat)
+ok   D1 route(EvilInt(5)) -> TypeError: scale must be an exact int or float (got EvilInt)
+ok   D1 route(EvilFloat(0.5)) -> TypeError: scale must be an exact int or float (got EvilFloat)
+ok   D1 scale_to_rational(FLT32_MAX) (340282346638528859811704183484516925440, 1)
+ok   D1 scale_to_rational(float(FLT32_MAX)) (340282346638528859811704183484516925440, 1)
+ok   D1 FLT32_MAX+1 -> ValueError: scale 340282346638528859811704183484516925441 overflows IEEE-754 float32
+ok   D1 2**128 -> ValueError: scale 340282366920938463463374607431768211456 overflows IEEE-754 float32
+ok   D1 overflow msg/doc match scale 340282346638528859811704183484516925441 overflows IEEE-754 float32
+ok   D1 overflow msg/doc match (2**128) scale 340282366920938463463374607431768211456 overflows IEEE-754 float32
+FAIL D1 docstring states bound 
+ok   D1 docstring states underflow 
+
+=== D2: hostile types -> TypeError ===
+ok   D2 route(True) -> TypeError: scale must be an exact int or float (got bool)
+ok   D2 route(False) -> TypeError: scale must be an exact int or float (got bool)
+ok   D2 route(Fraction(13421773,134217728)-Fraction(1,10**30)) -> TypeError: scale must be an exact int or float (got Fraction)
+ok   D2 route(Fraction(1,10**400)) -> TypeError: scale must be an exact int or float (got Fraction)
+ok   D2 route(Decimal('0.1')) -> TypeError: scale must be an exact int or float (got Decimal)
+ok   D2 route('0.1') -> TypeError: scale must be an exact int or float (got str)
+ok   D2 route(None) -> TypeError: scale must be an exact int or float (got NoneType)
+
+=== D2: bad values -> ValueError (never OverflowError) ===
+ok   D2 route(NaN) -> ValueError: warp AdapterBundle requires finite scale; got nan
+ok   D2 route(+Inf) -> ValueError: warp AdapterBundle requires finite scale; got inf
+ok   D2 route(-Inf) -> ValueError: warp AdapterBundle requires finite scale; got -inf
+ok   D2 route(-0.5) -> ValueError: warp AdapterBundle requires non-negative scale; got -0.5
+ok   D2 route(10**400) -> ValueError: scale 10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000 overflows IEEE-754 float32
+ok   D2 route(FLT32_MAX+1) -> ValueError: scale 340282346638528859811704183484516925441 overflows IEEE-754 float32
+
+=== D2: tiny positive float underflow -> ValueError, no silent skip ===
+ok   D2 route(1e-50) -> ValueError: scale 8424983333484575/842498333348457493583344221469363458551160763204392890034487820288 underflows IEEE-754 float32 to zero
+ok   D2 route(0.75*2^-149) -> ValueError: scale 3/2854495385411919762116571938898990272765493248 underflows IEEE-754 float32 to zero
+
+=== D2: exact zero skip is clean ===
+ok   D2 route(0) returns [] []
+ok   D2 route(0.0) returns [] []
+
+=== D2: no float() overshoot / exact f32 floor ===
+ok   D2 scale 0.2004 <= requested 1681077/8388608
+ok   D2 scale 0.2004 exact f32 1681077/8388608
+ok   D2 scale 0.2006 <= requested 6731019/33554432
+ok   D2 scale 0.2006 exact f32 6731019/33554432
+ok   D2 scale 0.1 <= requested 3355443/33554432
+ok   D2 scale 0.1 exact f32 3355443/33554432
+ok   D2 scale 0.2 <= requested 3355443/16777216
+ok   D2 scale 0.2 exact f32 3355443/16777216
+ok   D2 scale 0.3 <= requested 10066329/33554432
+ok   D2 scale 0.3 exact f32 10066329/33554432
+ok   D2 scale 0.4 <= requested 3355443/8388608
+ok   D2 scale 0.4 exact f32 3355443/8388608
+ok   D2 scale 0.0005 <= requested 4294967/8589934592
+ok   D2 scale 0.0005 exact f32 4294967/8589934592
+ok   D2 scale 0.5 <= requested 1/2
+ok   D2 scale 0.5 exact f32 1/2
+ok   D2 scale 0.75 <= requested 3/4
+ok   D2 scale 0.75 exact f32 3/4
+ok   D2 scale 1.0 <= requested 1/1
+ok   D2 scale 1.0 exact f32 1/1
+ok   D2 scale 16777219 <= requested 16777218/1
+ok   D2 scale 16777219 exact f32 16777218/1
+ok   D2 scale 340282346638528859811704183484516925440 <= requested 340282346638528859811704183484516925440/1
+ok   D2 scale 340282346638528859811704183484516925440 exact f32 340282346638528859811704183484516925440/1
+
+=== summary ===
+checks=53 failures=1
+  FAILED: D1 docstring states bound:
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo7-r2-ds-qAW9HD && python3 -B -c "
+import sys; sys.path.insert(0,'src')
+from exo.bridge import scale_to_rational, _floor_to_exact_f32
+print(repr(scale_to_rational.__doc__))
+print('---')
+print(repr(_floor_to_exact_f32.__doc__))
+"
+'Convert a positive LoRA scale into a coprime, float32-exact (scale_num, scale_den).\n\nInputs must be exact built-in ``int`` or ``float`` (subclasses, ``bool``,\n``Fraction``, and ``Decimal`` raise ``TypeError``), finite, strictly positive,\nand within IEEE-754 binary32 representable bounds: ``>= 2^-149`` (smaller positive\nvalues underflow to zero and raise ``ValueError``) and ``<= FLT32_MAX``\n(``(2^24 - 1) * 2^104``; larger values overflow binary32 and raise ``ValueError``\nrather than saturating).\n\nGuarantees:\n  - ``scale_num > 0``, ``scale_den > 0``, and ``math.gcd(scale_num, scale_den) == 1``\n  - ``scale_den`` is a power of two (dyadic rational)\n  - ``Fraction(scale_num, scale_den) <= Fraction(scale)`` (never above requested scale)\n  - ``float32(scale_num / scale_den) == Fraction(scale_num, scale_den)`` exactly\n    (zero upward IEEE-754 binary32 overshoot when applied by ``llama-server``).\n\nWhen ``denominator`` is omitted (default), returns the exact reduced dyadic rational\nof the largest IEEE-754 binary32 value ``<= scale`` within ``[2^-149, FLT32_MAX]``.\nWhen ``denominator`` is supplied, it must be an exact positive power-of-two ``int``;\n``scale`` is floored to that grid and reduced to lowest terms, rejecting values that\nfloor to zero or are not exact in binary32.\n'
+---
+'Return the largest positive finite IEEE-754 binary32 value <= exact_value.\n\nValid domain is ``2^-149 <= exact_value <= FLT32_MAX`` (``(2^24 - 1) * 2^104``):\nvalues strictly above ``FLT32_MAX`` overflow binary32 and raise ``ValueError``\n(never saturating to ``FLT32_MAX``), and values strictly below ``2^-149``\nunderflow binary32 to zero and raise ``ValueError``.\n'
+> build · deepseek-v4.1-flash
+← Edit /tmp/opencode/exo7_r2_verify.py
+Index: /tmp/opencode/exo7_r2_verify.py
+===================================================================
+--- /tmp/opencode/exo7_r2_verify.py
++++ /tmp/opencode/exo7_r2_verify.py
+@@ -143,13 +143,18 @@
+ r_max_f = scale_to_rational(float(FLT32_MAX))
+ ok(r_max_f == (FLT32_MAX, 1), "D1 scale_to_rational(float(FLT32_MAX))", repr(r_max_f))
+ e1 = expect(ValueError, lambda: scale_to_rational(FLT32_MAX + 1), "D1 FLT32_MAX+1")
+ e2 = expect(ValueError, lambda: scale_to_rational(2**128), "D1 2**128")
+-ok("overflows IEEE-754 float32" in str(e1), "D1 overflow msg/doc match", str(e1))
+-ok("overflows IEEE-754 float32" in str(e2), "D1 overflow msg/doc match (2**128)", str(e2))
++ok("overflows IEEE-754 float32" in str(e1), "D1 overflow msg matches doc semantics", str(e1))
++ok("overflows IEEE-754 float32" in str(e2), "D1 overflow msg matches doc semantics (2**128)", str(e2))
+ doc = scale_to_rational.__doc__ or ""
+-ok("<= FLT32_MAX" in doc and "overflows IEEE-754 float32" in doc, "D1 docstring states bound")
+-ok(">= 2^-149" in doc and "underflow" in doc, "D1 docstring states underflow")
++ok("<= FLT32_MAX" in doc, "D1 docstring states FLT32_MAX bound")
++ok("larger values overflow binary32 and raise ``ValueError``" in doc,
++   "D1 docstring states overflow rejection")
++ok("rather than saturating" in doc, "D1 docstring states no saturation")
++ok(">= 2^-149" in doc and "underflow to zero and raise ``ValueError``" in doc,
++   "D1 docstring states underflow rejection")
++ok("(``(2^24 - 1) * 2^104``" in doc, "D1 docstring states exact FLT32_MAX value")
+ 
+ print("\n=== D2: hostile types -> TypeError ===")
+ hostile_types = [
+     ("True", True),
+
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode && python3 -B exo7_r2_verify.py 2>&1 | tail -18
+ok   D2 scale 0.4 <= requested 3355443/8388608
+ok   D2 scale 0.4 exact f32 3355443/8388608
+ok   D2 scale 0.0005 <= requested 4294967/8589934592
+ok   D2 scale 0.0005 exact f32 4294967/8589934592
+ok   D2 scale 0.5 <= requested 1/2
+ok   D2 scale 0.5 exact f32 1/2
+ok   D2 scale 0.75 <= requested 3/4
+ok   D2 scale 0.75 exact f32 3/4
+ok   D2 scale 1.0 <= requested 1/1
+ok   D2 scale 1.0 exact f32 1/1
+ok   D2 scale 16777219 <= requested 16777218/1
+ok   D2 scale 16777219 exact f32 16777218/1
+ok   D2 scale 340282346638528859811704183484516925440 <= requested 340282346638528859811704183484516925440/1
+ok   D2 scale 340282346638528859811704183484516925440 exact f32 340282346638528859811704183484516925440/1
+
+=== summary ===
+checks=56 failures=0
+ALL INDEPENDENT CHECKS PASSED
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo7-r2-ds-qAW9HD && grep -nE "float\(|round\(|isinstance\([^)]*scale|type\(scale\)|scale_map|\.scale\b" src/exo/bridge.py
+44:    if type(scale) not in (int, float):
+45:        raise TypeError(f"scale must be an exact int or float (got {type(scale).__name__})")
+46:    if type(scale) is float and not math.isfinite(scale):
+88:    packed = struct.pack("<f", float(exact_value))
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo7-r2-ds-qAW9HD && grep -nE "^[[:space:]]*assert[[:space:]]" tests/test_bridge_scale.py || echo "no bare asserts"; find . -name '__pycache__' -o -name '*.pyc' | head
+no bare asserts
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo7-r2-ds-qAW9HD && sha256sum src/exo/bridge.py tests/test_bridge_scale.py tests/test_client.py && stat -c '%y %n' src/exo/bridge.py tests/test_bridge_scale.py
+afc2940acab362899a15c4f0cbd55897269a260a5fb38fe6af4a8fee11ad0b3c  src/exo/bridge.py
+9a454d12f60d19dd6cf8a291e4f8f97e59dbeb4ae3ed6a99f5e179a68a9d5c7e  tests/test_bridge_scale.py
+68d634dd0eefc246f23e17cf21c426e4126857b0ef335585ffacfa8c73001f3e  tests/test_client.py
+2026-11-22 13:35:04.811987659 -0600 src/exo/bridge.py
+2026-11-22 13:40:41.123532687 -0600 tests/test_bridge_scale.py
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo7-r2-ds-qAW9HD && python3 -B -c "
+import sys; sys.path.insert(0,'src')
+from exo.bridge import scale_to_rational, _FLT32_MAX
+print('_FLT32_MAX ok:', _FLT32_MAX == (2**24-1)*2**104)
+for v,d in [(1<<128,1),(10**400,1),(10**400,1024),(10**400,None)]:
+    try:
+        print(v if v < 10**50 else 'huge', d, '->', scale_to_rational(v) if d is None else scale_to_rational(v, denominator=d))
+    except BaseException as e:
+        print(v if v < 10**50 else 'huge', d, '->', type(e).__name__, str(e)[:60])
+"
+_FLT32_MAX ok: True
+340282366920938463463374607431768211456 1 -> ValueError rational scale 340282366920938463463374607431768211456/1 is 
+huge 1 -> ValueError rational scale 100000000000000000000000000000000000000000000
+huge 1024 -> ValueError rational scale 100000000000000000000000000000000000000000000
+huge None -> ValueError scale 100000000000000000000000000000000000000000000000000000
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo7-r2-ds-qAW9HD && python3 -B -m unittest tests.test_bridge_scale -q 2>&1 | tail -3 && python3 -O -B -m unittest tests.test_bridge_scale -q 2>&1 | tail -3 && python3 -B -W error -m unittest tests.test_bridge_scale -q 2>&1 | tail -3
+Ran 6 tests in 1.669s
+
+OK
+Ran 6 tests in 0.855s
+
+OK
+Ran 6 tests in 0.527s
+
+OK
+> build · deepseek-v4.1-flash
+$ rm -f /tmp/opencode/exo7_r2_verify.py; find /tmp/opencode -mindepth 1 -maxdepth 1 -print 2>/dev/null; cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo7-r2-ds-qAW9HD && find . -name '__pycache__' -o -name '*.pyc' -o -newer EXO7_R2_DELTA.diff -type f | head
+/tmp/opencode/warp11-audit
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo7-r2-ds-qAW9HD && grep -rn "scale_map\|lora_scales" src tests | head -30
+src/exo/bridge.py:297:    for entry in decision.lora_scales:
+src/exo/cli.py:91:                    "lora_scales": list(decision.lora_scales),
+src/exo/client.py:412:            "lora": list(decision.lora_scales),
+src/exo/client.py:438:        expected_map = decision.scale_map()
+src/exo/router.py:185:    lora_scales: tuple[dict[str, Any], ...]
+src/exo/router.py:191:    def scale_map(self) -> dict[str, float]:
+src/exo/router.py:192:        return {entry["id"]: float(entry["scale"]) for entry in self.lora_scales}
+src/exo/router.py:333:            lora_scales=ordered_scales,
+src/exo/router.py:347:                    "lora_scales": list(ordered_scales),
+src/exo/router.py:539:            lora_scales=ordered_scales,
+src/exo/router.py:549:                "lora_scales": list(ordered_scales),
+tests/test_router_policy.py:42:        scales = decision.scale_map()
+tests/test_router_policy.py:66:        self.assertEqual(decision.scale_map(), {"corpus": 1.0, "weft-eido": 0.0, "formal-verification": 0.0})
+tests/test_router_policy.py:82:        self.assertEqual(decision.scale_map(), {"corpus": 0.0, "weft-eido": 1.0})
+tests/test_router_policy.py:109:        self.assertEqual(decision.scale_map(), {"corpus": 0.0, "weft-eido": 1.0})
+tests/test_router_policy.py:151:        self.assertEqual(research.scale_map(), {"corpus": 0.0, "weft-eido": 1.0, "formal-verification": 1.0})
+tests/test_router_policy.py:317:        self.assertEqual(ui_dec.scale_map(), {"corpus": 0.2, "weft-eido": 1.0, "formal-verification": 0.0})
+tests/test_router_policy.py:329:        self.assertEqual(fp_dec.scale_map(), {"corpus": 0.0, "weft-eido": 0.0, "formal-verification": 1.0})
+tests/test_vertical_stack.py:159:        self.assertEqual(fp.scale_map(), {"corpus": 0.0, "weft-eido": 0.0, "formal-verification": 1.0})
+tests/test_vertical_stack.py:170:        self.assertEqual(ui.scale_map(), {"corpus": 0.2, "weft-eido": 1.0, "formal-verification": 0.0})
+tests/test_bridge_scale.py:284:        scale_by_domain = {e["id"]: float(e["scale"]) for e in decision.lora_scales}
+tests/test_bridge_scale.py:432:                lora_scales=entries,
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sc-exo7-r2-ds-qAW9HD && sed -n '395,450p' src/exo/client.py
+"exo-warp-bridge",
+                {"reason": reason, "receipt": receipt},
+            )
+        return receipt
+
+    def apply_route(
+        self,
+        decision: RouteDecision,
+        *,
+        expected_checkpoint_sha: str,
+        expected_corpus_sha: str,
+    ) -> MountReceipt:
+        """Apply routed multi-MDE scales on warp-modeld, failing closed with rollback on drift."""
+        request_body = {
+            "zone": decision.zone,
+            "expected_checkpoint_sha256": expected_checkpoint_sha,
+            "expected_corpus_sha256": expected_corpus_sha,
+            "lora": list(decision.lora_scales),
+            "_meta": {
+                MDE_META_KEY: {
+                    "claim_vocabulary": decision.constraints.claim_vocabulary,
+                    "enforce_data_eido_skip": decision.constraints.enforce_data_eido_skip,
+                }
+            },
+        }
+        raw = self._post_json("/lora-adapters", request_body)
+        status = str(raw.get("status", ""))
+        ckpt = str(raw.get("checkpoint_sha256", ""))
+        corpus = str(raw.get("corpus_sha256", ""))
+        applied = raw.get("applied_scales", [])
+        receipt_sha = str(raw.get("receipt_sha256", ""))
+
+        mismatch_reasons: list[str] = []
+        if status != "mounted":
+            mismatch_reasons.append(f"unexpected_status:{status}")
+        if ckpt != expected_checkpoint_sha:
+            mismatch_reasons.append(
+                f"checkpoint_sha_mismatch:expected={expected_checkpoint_sha},got={ckpt}"
+            )
+        if corpus != expected_corpus_sha:
+            mismatch_reasons.append(
+                f"corpus_sha_mismatch:expected={expected_corpus_sha},got={corpus}"
+            )
+        expected_map = decision.scale_map()
+        got_map = {
+            str(item["id"]): float(item["scale"])
+            for item in applied
+            if isinstance(item, dict) and "id" in item and "scale" in item
+        }
+        if got_map != expected_map:
+            mismatch_reasons.append(f"scale_mismatch:expected={expected_map},got={got_map}")
+        if not receipt_sha:
+            mismatch_reasons.append("missing_receipt_sha256")
+
+        if mismatch_reasons:
+            reason_str = "; ".join(mismatch_reasons)
+> build · deepseek-v4.1-flash
+## Verdict: **PASS** — D1 closed, D2 closed, all six test runs green, no bridge.py scale bypass remains.
+
+### D1 — hostile subclasses & FLT32_MAX boundary
+
+```
+scale_to_rational(EvilInt(5))              -> TypeError: scale must be an exact int or float (got EvilInt)
+scale_to_rational(EvilFloat(0.5))          -> TypeError: scale must be an exact int or float (got EvilFloat)
+build_warp_bundles_for_route(EvilInt(5))   -> TypeError: scale must be an exact int or float (got EvilInt)
+build_warp_bundles_for_route(EvilFloat(0.5)) -> TypeError: scale must be an exact int or float (got EvilFloat)
+
+scale_to_rational(FLT32_MAX)               -> (340282346638528859811704183484516925440, 1)
+scale_to_rational(float(FLT32_MAX))        -> (340282346638528859811704183484516925440, 1)
+scale_to_rational(FLT32_MAX + 1)           -> ValueError: scale 340282346638528859811704183484516925441 overflows IEEE-754 float32
+scale_to_rational(2**128)                  -> ValueError: scale 340282366920938463463374607431768211456 overflows IEEE-754 float32
+```
+
+Docstring matches behavior: `<= FLT32_MAX`, exact `(2^24 - 1) * 2^104`, “larger values overflow binary32 and raise ValueError rather than saturating”, and underflow rejection below `2^-149`. `_FLT32_MAX == (2**24-1)*2**104` confirmed.
+
+### D2 — `build_warp_bundles_for_route` scale gate
+
+All hostile types raised **TypeError** (not coerced/skipped):
+
+```
+True / False                              -> TypeError ... (got bool)
+Fraction(13421773,134217728)-Fraction(1,10**30) -> TypeError ... (got Fraction)
+Fraction(1,10**400)                       -> TypeError ... (got Fraction)
+Decimal('0.1')                            -> TypeError ... (got Decimal)
+'0.1'                                     -> TypeError ... (got str)
+None                                      -> TypeError ... (got NoneType)
+```
+
+All bad values raised **ValueError**; **0 OverflowError observed**:
+
+```
+NaN / +Inf / -Inf  -> ValueError: warp AdapterBundle requires finite scale; got nan / inf / -inf
+-0.5               -> ValueError: warp AdapterBundle requires non-negative scale; got -0.5
+10**400            -> ValueError: scale 1000...000 overflows IEEE-754 float32
+FLT32_MAX + 1      -> ValueError: scale 340282346638528859811704183484516925441 overflows IEEE-754 float32
+1e-50              -> ValueError: ... underflows IEEE-754 float32 to zero
+0.75 * 2^-149      -> ValueError: ... underflows IEEE-754 float32 to zero
+```
+
+Zero/skip behavior clean:
+
+```
+route(0)   -> []
+route(0.0) -> []
+```
+
+No tiny-Fraction silent skip (TypeError), no OverflowError, and no float overshoot — certified values are exactly f32-representable and `<=` requested:
+
+```
+0.2004      -> 1681077/8388608
+0.2006      -> 6731019/33554432
+0.1         -> 3355443/33554432
+0.2         -> 3355443/16777216
+0.0005      -> 4294967/8589934592
+2**24 + 3   -> 16777218/1
+FLT32_MAX   -> 340282346638528859811704183484516925440/1
+```
+
+### Test matrix (exact results)
+
+```
+python3 -B -m unittest discover -s tests -v          -> Ran 46 tests ... OK (skipped=2)
+python3 -O -B -m unittest discover -s tests -v       -> Ran 46 tests ... OK (skipped=2)
+python3 -B -W error -m unittest discover -s tests -v -> Ran 46 tests ... OK (skipped=2)
+
+python3 -I -B tests/test_bridge_scale.py -v          -> Ran 6 tests ... OK
+python3 -I -O -B tests/test_bridge_scale.py -v       -> Ran 6 tests ... OK
+python3 -I -B -W error tests/test_bridge_scale.py -v -> Ran 6 tests ... OK
+```
+
+The 2 skips are the pre-existing env-gated 4-layer vertical-stack tests (need sibling `MDE_BIN`/`WARP_SRC`/`WEFT_SRC`), unrelated to Zone-B.
+
+### Bridge.py bypass audit: **0 remaining**
+
+- Sole entry gate is exact `type(scale) not in (int, float)` (`_require_strict_scale`), rejecting bool/subclasses/Fraction/Decimal/str/None.
+- No remaining `float(entry["scale"])`, `round()`, or loose `isinstance(..., (int, float))` scale handling.
+- Only `float(...)` left is `float(exact_value)` after `Fraction` + explicit `> _FLT32_MAX` rejection, so it cannot overflow/overshoot.
+- `scale_to_rational` re-validates, uses exact `Fraction` floor, power-of-two denominator enforcement, and f32 exactness check; explicit-denominator huge values also raise `ValueError` (no `OverflowError` leak: `1<<128, den=1` and `10**400` both `ValueError`).
+- Tests contain no bare `assert`; no `__pycache__`/`.pyc` written; snapshot remained untouched.

@@ -1,0 +1,67 @@
+{
+  "schema": "aletheia.preregistration.v1",
+  "track_id": "track-s238-tbe-bf16x",
+  "experiment_id": "EXP-S238-TBE-BF16X",
+  "title": "Pillar A Track S238: GeoRefine TBE x TensorFold 12-bit bf16x Lossless BF16 Operators on sm_86",
+  "preregistered_utc": "2026-11-30T16:41:00Z",
+  "target_arch": "sm_86",
+  "nvml_claim_scope": "UNCONTROLLED_LAPTOP_NOT_CLAIMED",
+  "immutable_anchors": {
+    "nvml_hz_min": 50.0,
+    "nvml_hz_max": 500.0,
+    "bf16x_tile_rows": 8,
+    "bf16x_tile_cols": 32,
+    "bf16x_tile_elems": 256,
+    "bf16x_exp_offset_bits": 4,
+    "smem_ring_stages": 3,
+    "smem_ring_bytes": 49152,
+    "max_regs_per_thread": 48
+  },
+  "datasets_and_weights": {
+    "inkling_2_mini": {
+      "model_id": "thinkingmachines/Inkling-2-Mini",
+      "source": "local_hf_cache"
+    },
+    "gemma_4_e4b": {
+      "model_id": "google/gemma-4-E4B-it",
+      "source": "local_hf_cache"
+    },
+    "qwen_2_5_0_5b": {
+      "model_id": "Qwen/Qwen2.5-0.5B",
+      "source": "local_hf_cache"
+    }
+  },
+  "kill_gates": {
+    "KG-TB-1": {
+      "description": "Bit-exactness (0 ULP, 0 bit mismatch) across real flagship BF16 tensors and adversarial edge cases (-0.0, subnormals, +-Inf, NaN, max-span tiles) for both bf16x and GeoRefine TBE.",
+      "metric": "total_bit_mismatches",
+      "operator": "==",
+      "threshold": 0
+    },
+    "KG-TB-2": {
+      "description": "Real lossless compression ratio on flagship BF16 weights: TBE >= 1.35x AND bf16x >= 1.25x (<= 0.80x raw size).",
+      "thresholds": {
+        "tbe_min_ratio": 1.35,
+        "bf16x_min_ratio": 1.25
+      }
+    },
+    "KG-TB-3": {
+      "description": "sm_86 zero-spill SASS (<= 48 regs, 0 B spill/stack, 0 LDL/STL) and matched-window 100 Hz NVML benchmark (unk=0, telemetry_complete=True) comparing fused bf16x 48 KiB ring GEMV vs raw BF16 GEMV.",
+      "thresholds": {
+        "max_regs": 48,
+        "max_spill_bytes": 0,
+        "max_ldl_stl": 0,
+        "min_gemv_speedup": 1.0
+      }
+    },
+    "KG-TB-4": {
+      "description": "Real C++17 ASan+UBSan make test-cpu (stderr == '', exit 0), >= 30 domain-valid R5 must-fail controls, 3x -I parity, make clean, and aletheia audit-check PASS.",
+      "thresholds": {
+        "min_r5_controls": 30,
+        "asan_stderr_bytes": 0,
+        "three_x_i_parity": true
+      }
+    }
+  },
+  "required_r5_controls": 30
+}

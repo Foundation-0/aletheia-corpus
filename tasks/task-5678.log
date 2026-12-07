@@ -1,0 +1,47 @@
+muse: workspace root: [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s20d-muse (cwd default)
+muse: Agent delegation: auto unavailable: workspace is untrusted.
+muse: warning: project MCP servers from .mcp.json, if any, are not loaded because the workspace is untrusted; restart with --trust-workspace to load them
+# VERIFIED — Track S20d frozen snapshot audit (Zone-B adversarial review)
+
+**Scope:** `claim_witness_checker.py`, `claim_witness_audit.py`, `test_claim_witness_r5.py`, `CLAIM_WITNESS_TOMOGRAPHY_REPORT.md`, `claim_witness_certificate.json` in cwd. No out-of-tree files modified; probes under `/tmp` only.
+
+## Executed checks (all passing)
+
+Runs (observed, not inferred):
+- `python3 -I -B test_claim_witness_r5.py -v` → `Ran 8 tests … OK` (exit 0)
+- `python3 -I -O -B -W error test_claim_witness_r5.py` → `OK` (exit 0)
+- `python3 -I -B -W error test_claim_witness_r5.py` → `OK` (exit 0)
+- `python3 -I -B/-O -B -W error claim_witness_audit.py --check claim_witness_certificate.json` → `OK verified` both modes
+- `sha256sum claim_witness_certificate.json` → `9a975b…e4c959b`, matching report pin; `--standalone --json | sha256sum` bit-identical → `9a975b…` (report's `--standalone` claim holds)
+
+## Adversarial battery — no break found
+
+| Attack | Result |
+|---|---|
+| bool-as-int (`require_int(True)`) | `INVALID_INT_TYPE` PASS |
+| `10**5000` / `"9"*5000` / 5000-digit JSON int | `INT_BIT_LIMIT_EXCEEDED` / `INT_DIGIT_LIMIT_EXCEEDED` PASS |
+| surrogate `\ud800` (str, dict key, JSON `\ud800`, hex64) | `INVALID_UTF8_SURROGATE` PASS |
+| `NaN`/`Inf` floats, JSON `NaN`/`Infinity`/`1e5` | `UNSUPPORTED_JSON_TYPE` / `JSON_CONSTANT_FORBIDDEN` / `JSON_FLOAT_FORBIDDEN` PASS |
+| 1500-deep list/dict, cyclic list/dict | `JSON_DEPTH_EXCEEDED` PASS (iterative `validate_json_value`) |
+| missing/extra keys, int/str subclasses, lying containers | missing → fail-closed `INVALID_*`; subclasses rejected; non-mutation confirmed |
+| self-hash bypass (`resign_hash_field` on destroyed witness) | correctly flagged `HOLLOW_WITNESS_VERIFIER` — this is the intended Law-2b behaviour, not a bypass |
+| cert tampering (re-signed payload/header) | `PAYLOAD_RECOMPUTATION_MISMATCH` / `CERT_RECOMPUTATION_MISMATCH` PASS |
+
+Repro script: `/tmp/muse_shell_sandbox-43c27290-8fd8-47aa-bb6b-0beefa690b3e/adv.py`.
+
+## Code-level claims — verified
+
+- **Zero floats / zero asserts:** AST scan → 0 `Assert` nodes, 0 `float` constants in both source files; `%` hit is only integer modulo at `claim_witness_checker.py:312`. `parse_float`/`parse_constant` hooks reject floats/constants; `validate_json_value` rejects `float` via `UNSUPPORTED_JSON_TYPE`.
+- **Strict typing:** every guard uses exact `type() is not …` (no `isinstance`), so bool-as-int, int/str/dict/list/Fraction subclasses are all rejected.
+- **Exact Q arithmetic:** cert carries `4/7`, `3/7`, `5/8`, `3/8`, `2/3`, `1/3`, `3/7`, `1`, `0` as strings; decimal prose (`57.14%`, `42.86%`, `37.50%`, `62.50%`) is correct rounding of those fractions. Gains: `8/14=4/7`, `6/14=3/7`, `+3/7`, pillar shares `4/6=2/3`, `2/6=1/3` — all recomputed exactly.
+- **Cert integrity:** canonical-JSON bytes check + dual SHA recomputation + deterministic recomputation vs `build_certificate()` — forgery without re-signing, and even with re-signing, is caught.
+
+## Overclaim check — none found in-snapshot; two external claims unverifiable here
+
+- §5 explicitly limits closure to in-sample `14/14` over observed classes and enumerates 4 residual blind-spot classes. No universal-soundness overclaim.
+- The `78/78 + 7/7 = 85/85`, `25/25 BoolOp` mutation claims and the upstream `AUDIT-118A`/`TORUS_ACTIVITY_REPORT.md` pointers reference tooling/files **outside this snapshot** and could not be re-executed here; internally, the checker does contain exactly 25 `BoolOp` nodes and the audit 0, consistent with the stated node counts. Nothing in-snapshot contradicts them.
+
+**Minor leniency (not a defect against stated guarantees):** pillar records silently ignore unknown extra keys (e.g. a typo'd extra field with all required fields present still passes). The strict key-set guarantee is claimed and enforced only for the certificate — pillar leniency does not enable any false pass of the stated 6/6 + 6/6 suite.
+
+**Verdict: VERIFIED.** All in-snapshot mathematical/empirical claims are backed by exact zero-float computation with no hollow checks; the adversarial battery produced zero escapes, leaks, or crashes.
+

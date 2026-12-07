@@ -1,0 +1,1953 @@
+
+> build · deepseek-v4.1-flash
+I'll start by inspecting the commit and repository state.
+$ git log --oneline -5 && echo "---STAT---" && git show --stat 85973fb1 && echo "---FULL DIFF---" && git diff fa5f397f..HEAD
+85973fb fix(shape): match llama.cpp \p{N} Unicode numbers in npforward tokenizer (#37)
+fa5f397 Study (AUDIT-116R): Stage-1 E_8 leaf unranking proofs & silicon audit (#25, #35, #36) (#39)
+4cf7682 feat(studies): add verified zero-float Inkling-2-Mini Loom quantized speculative tomography (AUDIT-074R) (#27)
+8de2540 studies: add verified laya/vegaml conformal, Wilson & siliquant x vega-U port recovery study (AUDIT-107R) (#34)
+26a5128 studies: add verified weight-edit minimization, ffn_down quantization-survival & self-rewriting governance study (AUDIT-097R) (#33)
+---STAT---
+commit 85973fb1a5e87dc3f1e1a54dc9389642b8fb5097
+Author: shahid arifuddin <shahid@askaconsult.com>
+Date:   Sun Nov 22 19:57:28 2026 -0600
+
+    fix(shape): match llama.cpp \p{N} Unicode numbers in npforward tokenizer (#37)
+    
+    Replace decimal-only \d (Nd) Pass-1 split in shape/npforward.py with exact
+    
+    Unicode General Category N (Nd|Nl|No via unicodedata.category) matching
+    
+    llama.cpp LLAMA_VOCAB_PRE_TYPE_SMOLLM at eada89c, with zero external deps.
+    
+    Exact audit on wiki.test.raw (173c87a5..., 303,415 SmolLM2 tokens): only
+    
+    token indices 238,941..238,942 (passage 466, '4 ½') change; 0/8,192 scored
+    
+    tokens and 0/20,480 reference tokens in lattice-split-smollm2-2026-11-17
+    
+    are affected (0/18 committed rows superseded).
+    
+    Fixes #37
+    
+    Signed-off-by: shahid arifuddin <shahid@askaconsult.com>
+
+ shape/npforward.py      | 42 +++++++++++++++++------
+ shape/test_npforward.py | 89 ++++++++++++++++++++++++++++++++++++++++++++++++-
+ 2 files changed, 119 insertions(+), 12 deletions(-)
+---FULL DIFF---
+diff --git a/shape/npforward.py b/shape/npforward.py
+index c7d81d1..b3007c3 100644
+--- a/shape/npforward.py
++++ b/shape/npforward.py
+@@ -7,14 +7,17 @@ of them does to the output: the model's tokenizer (byte-pair merges, as GPT-2),
+ of the changed model's next-token distribution from the reference's, at the positions
+ llama-perplexity scores: the second half of each passage.
+ 
+-The tokenizer splits every digit off as its own piece before GPT-2's expression is applied,
+-where GPT-2 itself keeps a run of digits together. That is llama.cpp's rule for this model, not
+-a choice made here: the file names its pre-tokenizer "smollm", and for that name llama.cpp
+-(src/llama-vocab.cpp at eada89c) first applies an expression that matches one number character
+-at a time, and GPT-2's expression second. Without the split the token ids, and so every KL from
+-this file, would not be those the harness scores. One difference is left: the class used here
+-is the decimal digits, and llama.cpp's is every number character, which also takes signs such
+-as a fraction. The wikitext-2 test text has 20,679 decimal digits and one other number character.
++The tokenizer splits every Unicode number character (`\\p{N}`, General Categories `Nd`, `Nl`, and
++`No`) off as its own piece before GPT-2's expression is applied, where GPT-2 itself keeps a run of
++numbers together. That is llama.cpp's rule for this model, not a choice made here: the file names
++its pre-tokenizer "smollm", and for that name llama.cpp (`src/llama-vocab.cpp` and
++`scripts/gen-unicode-data.py` at `eada89c`) first applies `\\p{N}` (one `Nd`/`Nl`/`No` character at
++a time) and GPT-2's expression second. Without the split the token ids, and so every KL from this
++file, would not be those the harness scores. On the committed wikitext-2 test text (SHA-256
++`173c87a5...`, 303,415 tokens, 20,679 `Nd` digits and one `No` character `½` at char 1,015,754),
++switching from `\\d` to `\\p{N}` changes only token indices 238,941..238,942 (passage 466 of 512-token
++passages), leaving the first 40 reference passages (20,480 tokens) and 16 scored passages (8,192
++tokens) of `experiments/lattice-split-smollm2-2026-11-17` bit-identical.
+ 
+ It is slow and exact enough, not fast: 32-bit floats, one passage at a time through attention.
+ It handles what SmolLM2 has: as many key heads as heads, no biases, the output matrix tied to
+@@ -30,6 +33,7 @@ from __future__ import annotations
+ import math
+ import re
+ import sys
++import unicodedata
+ from pathlib import Path
+ 
+ import numpy as np
+@@ -38,10 +42,26 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
+ import ggufread  # noqa: E402
+ 
+ KINDS = ("attn_q", "attn_k", "attn_v", "attn_output", "ffn_gate", "ffn_up", "ffn_down")
+-_DIGIT = re.compile(r"(\d)")
+ _PIECE = re.compile(r"'s|'t|'re|'ve|'m|'ll|'d| ?[^\W\d_]+| ?\d+| ?(?:[^\s\w]|_)+|\s+(?!\S)|\s+")
+ 
+ 
++def _split_unicode_numbers(text: str) -> list[tuple[bool, str]]:
++    """Split text into (is_number, chunk) spans matching llama.cpp's first pass \\p{N} (Nd|Nl|No)."""
++    if type(text) is not str:
++        raise TypeError("text must be str")
++    spans: list[tuple[bool, str]] = []
++    start = 0
++    for i, ch in enumerate(text):
++        if unicodedata.category(ch)[0] == "N":
++            if i > start:
++                spans.append((False, text[start:i]))
++            spans.append((True, ch))
++            start = i + 1
++    if start < len(text):
++        spans.append((False, text[start:]))
++    return spans
++
++
+ def _byte_names():
+     """GPT-2's printable name for every byte."""
+     keep = list(range(33, 127)) + list(range(161, 173)) + list(range(174, 256))
+@@ -86,8 +106,8 @@ class Tokenizer:
+ 
+     def encode(self, text):
+         out = []
+-        for chunk in _DIGIT.split(text):
+-            pieces = [chunk] if len(chunk) == 1 and chunk.isdigit() else _PIECE.findall(chunk)
++        for is_num, chunk in _split_unicode_numbers(text):
++            pieces = [chunk] if is_num else _PIECE.findall(chunk)
+             for piece in pieces:
+                 got = self.cache.get(piece)
+                 if got is None:
+diff --git a/shape/test_npforward.py b/shape/test_npforward.py
+index 650ae86..0a98cc6 100644
+--- a/shape/test_npforward.py
++++ b/shape/test_npforward.py
+@@ -1,5 +1,6 @@
+ """Tests of the parts of shape/npforward.py that need no model file. Run from the root of a checkout: python3 -m unittest shape/test_npforward.py"""
+ import sys
++import unicodedata
+ import unittest
+ from pathlib import Path
+ 
+@@ -10,6 +11,10 @@ sys.path.insert(0, str(HERE))
+ import npforward as F  # noqa: E402
+ 
+ 
++class _StrSub(str):
++    pass
++
++
+ class TestTokenizer(unittest.TestCase):
+     def setUp(self):
+         names = F._byte_names()
+@@ -28,8 +33,90 @@ class TestTokenizer(unittest.TestCase):
+         ids = self.tok.encode("the 12")
+         self.assertEqual(len(ids), 4)                                  # the, space, 1, 2
+ 
++    def test_unicode_number_categories_split_individually(self):
++        # Exact Pass-1 \p{N} span splitting across Nd (0-9, ٣), Nl (Ⅰ, Ⅱ, 〇), and No (½, ², ①)
++        self.assertEqual(F._split_unicode_numbers(""), [])
++        self.assertEqual(F._split_unicode_numbers("1"), [(True, "1")])
++        self.assertEqual(F._split_unicode_numbers("12a"), [(True, "1"), (True, "2"), (False, "a")])
++        self.assertEqual(F._split_unicode_numbers("a1"), [(False, "a"), (True, "1")])
++        self.assertEqual(
++            F._split_unicode_numbers("4 ½ km² ⅡⅢ ① 〇 ٣"),
++            [
++                (True, "4"),
++                (False, " "),
++                (True, "½"),
++                (False, " km"),
++                (True, "²"),
++                (False, " "),
++                (True, "Ⅱ"),
++                (True, "Ⅲ"),
++                (False, " "),
++                (True, "①"),
++                (False, " "),
++                (True, "〇"),
++                (False, " "),
++                (True, "٣"),
++            ],
++        )
++
++        # Reproduce the exact wiki.test.raw '4 ½' SmolLM2 BPE divergence:
++        # In SmolLM2, 'Ġ Â' has higher merge priority than 'Â ½'; without splitting '½' in Pass 1,
++        # ' ½' stays a single piece and merges to [ĠÂ, ½] instead of [Ġ, Â½].
++        names = F._byte_names()
++        singles = [names[b] for b in range(256)]
++        b_space = names[ord(" ")]
++        b_c2, b_bd = (names[b] for b in "½".encode("utf-8"))
++        b_b2 = names["²".encode("utf-8")[1]]
++        tok_frac = F.Tokenizer(
++            singles + [b_space + b_c2, b_c2 + b_bd, "km", "m" + b_c2],
++            [f"{b_space} {b_c2}", f"{b_c2} {b_bd}", "k m", f"m {b_c2}"],
++        )
++        # "4 ½" must split into ["4", " ", "½"] -> [4, Ġ, Â½], NEVER merging Ġ+Â!
++        ids_half = tok_frac.encode("4 ½")
++        self.assertEqual(ids_half, [ord("4"), ord(" "), 256 + 1])
++        # "km²" must split into ["km", "²"] -> [km, Â, ²], NEVER merging m+Â!
++        ids_km2 = tok_frac.encode("km²")
++        self.assertEqual(ids_km2, [256 + 2, 0xC2, 0xB2])
++        # Consecutive Nl Roman numerals and leading space stay separate pieces: [" ", "Ⅱ", "Ⅲ"]
++        ids_roman = tok_frac.encode(" ⅡⅢ")
++        expected_roman = [ord(" ")] + list("Ⅱ".encode("utf-8")) + list("Ⅲ".encode("utf-8"))
++        self.assertEqual(ids_roman, expected_roman)
++        # Unused helper var check for byte table sanity
++        self.assertEqual(b_b2, names[0xB2])
++
++    def test_cjk_numeric_ideographs_are_letters_not_unicode_numbers(self):
++        # U+4E94 '五' and U+4E8C '二' have str.isnumeric()==True but General Category Lo (not \p{N}).
++        # llama.cpp maps only Nd|Nl|No to \p{N}, so Lo characters must remain in non-number spans.
++        self.assertEqual(unicodedata.category("五"), "Lo")
++        self.assertEqual(unicodedata.category("二"), "Lo")
++        self.assertEqual(F._split_unicode_numbers(" 五二"), [(False, " 五二")])
++
++    def test_exhaustive_unicode_p_n_category_parity(self):
++        # Verify exact parity with Unicode General Category N (Nd|Nl|No) over all 1,114,112 codepoints.
++        all_cps = "".join(chr(cp) for cp in range(0x110000))
++        spans = F._split_unicode_numbers(all_cps)
++        self.assertEqual("".join(ch for _, ch in spans), all_cps)
++        self.assertTrue(all(len(ch) > 0 for _, ch in spans))
++        self.assertTrue(all(len(ch) == 1 for is_n, ch in spans if is_n))
++        got_n = [ord(ch) for is_n, ch in spans if is_n]
++        n_cats = ("Nd", "Nl", "No")
++        expected_n = [cp for cp in range(0x110000) if unicodedata.category(chr(cp)) in n_cats]
++        self.assertEqual(got_n, expected_n)
++        self.assertGreaterEqual(len(got_n), 1900)
++
++    def test_edge_cases_surrogates_and_strict_str_guard(self):
++        self.assertEqual(self.tok.encode(""), [])
++        self.assertEqual(len(self.tok.encode("1234")), 4)
++        with self.assertRaises(UnicodeEncodeError):
++            self.tok.encode(chr(0xD800))
++        for bad in (None, 123, b"12", ["1"], _StrSub("12")):
++            with self.assertRaises(TypeError):
++                F._split_unicode_numbers(bad)  # type: ignore[arg-type]
++            with self.assertRaises(TypeError):
++                self.tok.encode(bad)  # type: ignore[arg-type]
++
+     def test_every_text_has_tokens(self):
+-        text = "Naïve — 3.5 km²\n\tthe_end"
++        text = "Naïve — 3.5 km² 4 ½ ⅡⅢ ① 〇 ٣ 五二\n\tthe_end"
+         ids = self.tok.encode(text)
+         names = {v: k for k, v in self.tok.ids.items()}
+         back = {v: k for k, v in self.tok.names.items()}
+$ ls -la && echo "---" && ls -la shape checks 2>/dev/null | head -60
+total 28
+drwxr-xr-x 1 shahid shahid   184 Nov 22 19:19 .
+drwx------ 1 shahid shahid   146 Nov 22 20:05 ..
+drwxr-xr-x 1 shahid shahid    38 Nov 22 19:19 bounds
+drwxr-xr-x 1 shahid shahid   220 Nov 22 19:19 checks
+drwxr-xr-x 1 shahid shahid    20 Nov 22 19:19 docs
+drwxr-xr-x 1 shahid shahid  1470 Nov 22 19:19 experiments
+drwxr-xr-x 1 shahid shahid   202 Nov 22 19:58 .git
+-rw-r--r-- 1 shahid shahid    41 Nov 22 19:19 .gitignore
+drwxr-xr-x 1 shahid shahid   106 Nov 22 19:19 harness
+drwxr-xr-x 1 shahid shahid    54 Nov 22 19:19 lattice
+drwxr-xr-x 1 shahid shahid   464 Nov 22 19:19 notes
+drwxr-xr-x 1 shahid shahid    80 Nov 22 19:19 perm
+drwxr-xr-x 1 shahid shahid    86 Nov 22 19:19 persist
+-rw-r--r-- 1 shahid shahid 22340 Nov 22 19:19 README.md
+drwxr-xr-x 1 shahid shahid   982 Nov 22 19:19 shape
+drwxr-xr-x 1 shahid shahid   434 Nov 22 19:19 studies
+---
+checks:
+total 72
+drwxr-xr-x 1 shahid shahid   220 Nov 22 19:19 .
+drwxr-xr-x 1 shahid shahid   184 Nov 22 19:19 ..
+-rw-r--r-- 1 shahid shahid   954 Nov 22 19:19 claim_ledger.out
+-rw-r--r-- 1 shahid shahid  7335 Nov 22 19:19 claim_ledger.py
+-rw-r--r-- 1 shahid shahid 19373 Nov 22 19:19 number_trace.out
+-rw-r--r-- 1 shahid shahid 10204 Nov 22 19:19 number_trace.py
+-rw-r--r-- 1 shahid shahid 12223 Nov 22 19:19 plan_before_data.out
+-rw-r--r-- 1 shahid shahid  6800 Nov 22 19:19 plan_before_data.py
+-rw-r--r-- 1 shahid shahid  5633 Nov 22 19:19 README.md
+
+shape:
+total 260
+drwxr-xr-x 1 shahid shahid   982 Nov 22 19:19 .
+drwxr-xr-x 1 shahid shahid   184 Nov 22 19:19 ..
+-rw-r--r-- 1 shahid shahid  5386 Nov 22 19:19 ballformula.py
+-rw-r--r-- 1 shahid shahid  1770 Nov 22 19:19 ballindex.out
+-rw-r--r-- 1 shahid shahid  9746 Nov 22 19:19 ballindex.py
+-rw-r--r-- 1 shahid shahid  3279 Nov 22 19:19 ballindex_report.py
+-rw-r--r-- 1 shahid shahid  6194 Nov 22 19:19 ballpack.c
+-rw-r--r-- 1 shahid shahid 18607 Nov 22 19:19 ballpack.py
+-rw-r--r-- 1 shahid shahid 10861 Nov 22 19:19 certified.py
+-rw-r--r-- 1 shahid shahid  8015 Nov 22 19:19 check_certificate.py
+-rw-r--r-- 1 shahid shahid  6217 Nov 22 19:19 design.out
+-rw-r--r-- 1 shahid shahid 10571 Nov 22 19:19 design.py
+-rw-r--r-- 1 shahid shahid  3385 Nov 22 19:19 ggufread.py
+-rw-r--r-- 1 shahid shahid  2276 Nov 22 19:19 group_shape.out
+-rw-r--r-- 1 shahid shahid  3397 Nov 22 19:19 group_shape.py
+-rw-r--r-- 1 shahid shahid  9654 Nov 22 19:19 lattice_spread.py
+-rw-r--r-- 1 shahid shahid  2765 Nov 22 19:19 lattice_spread.qwen25.out
+-rw-r--r-- 1 shahid shahid  2761 Nov 22 19:19 lattice_spread.smollm2.out
+-rw-r--r-- 1 shahid shahid 11984 Nov 22 19:43 npforward.py
+-rw-r--r-- 1 shahid shahid  5027 Nov 22 19:19 output_law.py
+-rw-r--r-- 1 shahid shahid  3295 Nov 22 19:19 output_law.qwen25.out
+-rw-r--r-- 1 shahid shahid  2226 Nov 22 19:19 output_law.smollm2.out
+-rw-r--r-- 1 shahid shahid  6296 Nov 22 19:19 row_spread.py
+-rw-r--r-- 1 shahid shahid  1241 Nov 22 19:19 row_spread.qwen25.out
+-rw-r--r-- 1 shahid shahid  1240 Nov 22 19:19 row_spread.smollm2.out
+-rw-r--r-- 1 shahid shahid 22645 Nov 22 19:19 shapelib.py
+-rw-r--r-- 1 shahid shahid  4198 Nov 22 19:19 test_ballformula.py
+-rw-r--r-- 1 shahid shahid  3976 Nov 22 19:19 test_ballindex.py
+-rw-r--r-- 1 shahid shahid 14671 Nov 22 19:19 test_ballpack.py
+-rw-r--r-- 1 shahid shahid  9828 Nov 22 19:19 test_certified.py
+-rw-r--r-- 1 shahid shahid  3885 Nov 22 19:19 test_ggufread.py
+-rw-r--r-- 1 shahid shahid  7582 Nov 22 19:44 test_npforward.py
+-rw-r--r-- 1 shahid shahid 10356 Nov 22 19:19 test_shapelib.py
+> build · deepseek-v4.1-flash
+I have the diff. Now let me read the full implementation and test, then run the required commands.
+→ Read shape/npforward.py 
+→ Read shape/test_npforward.py 
+> build · deepseek-v4.1-flash
+Now running the test suite in all three required modes, plus the three checks.
+$ python3 -I -B checks/claim_ledger.py 2>&1; echo "EXIT=$?"
+The Basis column of the check notes, read against two rules
+kinds: recomputed, proved, derived, checked, reported, record, source, search, read, none. A recomputed or proved row has to name a file of this repository that exists, or a record.
+
+note | rows | of them recomputed or proved | name a file that exists | name a record only | name neither | parts of a Basis outside the list | rows that could not be read
+notes/brief-check.md | 19 | 7 | 7 | 0 | 0 | 0 | 0
+notes/issue10-followup.md | 7 | 6 | 6 | 0 | 0 | 0 | 0
+notes/issue10-proposal-check.md | 43 | 15 | 1 | 14 | 0 | 0 | 0
+notes/issue15-proposal-check.md | 15 | 10 | 10 | 0 | 0 | 0 | 0
+notes/persistence-and-flow-check.md | 24 | 9 | 9 | 0 | 0 | 0 | 0
+notes/pr6-proposal-check.md | 43 | 10 | 10 | 0 | 0 | 0 | 0
+
+How often each kind is named, over all rows: recomputed 56, proved 4, derived 21, checked 36, reported 35, record 24, source 17, search 3, read 2, none 8
+
+Rows that break a rule
+  none
+EXIT=0
+$ time python3 -I -B shape/test_npforward.py 2>&1; echo "EXIT=$?"
+...........
+----------------------------------------------------------------------
+Ran 11 tests in 13.367s
+
+OK
+
+real	0m15.875s
+user	0m0.846s
+sys	0m0.129s
+EXIT=0
+$ time python3 -I -O -B shape/test_npforward.py 2>&1; echo "EXIT=$?"
+...........
+----------------------------------------------------------------------
+Ran 11 tests in 13.279s
+
+OK
+
+real	0m17.205s
+user	0m0.845s
+sys	0m0.158s
+EXIT=0
+$ time python3 -I -B -W error shape/test_npforward.py 2>&1; echo "EXIT=$?"
+...........
+----------------------------------------------------------------------
+Ran 11 tests in 15.432s
+
+OK
+
+real	0m18.971s
+user	0m0.880s
+sys	0m0.140s
+EXIT=0
+$ python3 -I -B checks/plan_before_data.py 2>&1; echo "EXIT=$?"
+Plans and data in the order git has them, for every record under experiments/
+head 85973fb
+
+record | first plan | data files committed with it | first data after it | plan before data | plan changed before first data | plan changed after first data | of those, followed by new data | named in the README | programs changed after first data
+ball-dimension-no-clip-rule-2026-11-17 | 5398096 | 0 | 801a4c6 | yes | 0 | 0 | 0 | 0 of 0 | 0
+bit-split-held-out-qwen25-2026-11-18 | 4ce900b | 0 | 07c66d9 | yes | 0 | 0 | 0 | 0 of 0 | 0
+clip-by-layer-qwen25-2026-11-18 | 4ce900b | 1 | 681972b | yes | 0 | 0 | 0 | 0 of 0 | 0
+clip-by-layer-smollm2-2026-11-18 | a6598fa | 2 | edbf5bb | yes | 0 | 0 | 0 | 0 of 0 | 0
+e8-gain-largest-entry-rule-2026-11-17 | 61c552b | 0 | affbdfd | yes | 0 | 0 | 0 | 0 of 0 | 1
+fold-path-codebooks-2026-11-17 | cae753e | 0 | cda52eb | yes | 0 | 1 | 1 | 1 of 1 | 0
+imatrix-baseline-2026-11-17 | 86a18b5 | 0 | ee48f57 | yes | 0 | 2 | 2 | 2 of 2 | 2
+imatrix-gain-parts-2026-11-18 | 453d907 | 1 | 0cdc5f4 | yes | 0 | 2 | 2 | 2 of 2 | 6
+incentre-vortex-codebooks-2026-11-17 | 61c552b | 0 | 8d709ad | yes | 2 | 0 | 0 | 0 of 0 | 0
+lattice-split-smollm2-2026-11-17 | eac2ef2 | 0 | 0355136 | yes | 0 | 3 | 3 | 3 of 3 | 6
+lattice-vs-scalar-rounding-2026-11-15 | 195f06e | 0 | 1c3d4c9 | yes | 0 | 0 | 0 | 0 of 0 | 1
+loud-columns-2026-11-18 | 566c318 | 3 | d6e7752 | yes | 0 | 1 | 1 | 1 of 1 | 2
+mmlu-subset-2026-11-18 | e81eafa | 0 | 968ddbb | yes | 0 | 0 | 0 | 0 of 0 | 0
+model-output-gemma-e4b-2026-11-15 | 60ec5aa | 0 | eac9d89 | yes | 6 | 2 | 2 | 2 of 2 | 5
+model-output-qwen25-2026-11-17 | 81b83d2 | 0 | 8de998d | yes | 0 | 1 | 1 | 1 of 1 | 8
+model-output-smollm2-2026-11-17 | 14726fd | 0 | acc5c55 | yes | 0 | 0 | 0 | 0 of 0 | 0
+output-budget-gemma-e4b-2026-11-17 | ec636b1 | 0 | c253666 | yes | 0 | 2 | 2 | 2 of 2 | 10
+packed-ball-format-2026-11-18 | 4d3995c | 0 | 170806c | yes | 0 | 0 | 0 | 0 of 0 | 0
+packed-kept-columns-2026-11-19 | d93fccd | 0 | 200e3e6 | yes | 0 | 0 | 0 | 0 of 0 | 0
+region-shapes-no-clip-rule-2026-11-17 | 6964d05 | 0 | dfe9da0 | yes | 0 | 0 | 0 | 0 of 0 | 0
+second-text-python-2026-11-18 | 66acffb | 0 | bb02a8d | yes | 0 | 0 | 0 | 0 of 0 | 1
+shape-formula-held-out-2026-11-17 | 41e4480 | 3 | 997a182 | yes | 0 | 1 | 1 | 1 of 1 | 1
+third-model-llama32-2026-11-18 | b6da101 | 0 | 535c830 | yes | 0 | 2 | 2 | 2 of 2 | 3
+
+Data committed with a plan, each change to a plan, and each program changed after the first data
+  clip-by-layer-qwen25-2026-11-18: 1 data files were committed with the first plan: weights_only.jsonl
+  clip-by-layer-smollm2-2026-11-18: 2 data files were committed with the first plan: columns.out, weights_only.jsonl
+  e8-gain-largest-entry-rule-2026-11-17: program detail.py changed at 3bc2de2 after the first data
+  fold-path-codebooks-2026-11-17: plan changed at cda52eb (2026-11-17T10:27), new data followed, named in the README. Fold study: amendment 1 of the plan, before any matrix is rounded
+  imatrix-baseline-2026-11-17: plan changed at 79fb0cc (2026-11-17T22:16), new data followed, named in the README. Importance-matrix baseline: extension 1, the ball arm given the same matrix
+  imatrix-baseline-2026-11-17: plan changed at b148352 (2026-11-17T22:48), new data followed, named in the README. Importance-matrix baseline: extension 2, the strength chosen on validation text
+  imatrix-baseline-2026-11-17: program summary.py changed at 76904f3 after the first data
+  imatrix-baseline-2026-11-17: program summary.py changed at 10e2677 after the first data
+  imatrix-gain-parts-2026-11-18: 1 data files were committed with the first plan: forecast-smollm2.out
+  imatrix-gain-parts-2026-11-18: plan changed at a68145f (2026-11-18T19:22), new data followed, named in the README. Extension 1 of the imatrix-gain-parts plan: the matrix of no meaning on the readers only
+  imatrix-gain-parts-2026-11-18: plan changed at 932781d (2026-11-18T19:49), new data followed, named in the README. Extension 2 of the imatrix-gain-parts plan: the no-text arm as a packed file, before its v
+  imatrix-gain-parts-2026-11-18: program run.py changed at a68145f after the first data
+  imatrix-gain-parts-2026-11-18: program summary.py changed at a68145f after the first data
+  imatrix-gain-parts-2026-11-18: program summary.py changed at 932781d after the first data
+  imatrix-gain-parts-2026-11-18: program run.py changed at 2edd30c after the first data
+  imatrix-gain-parts-2026-11-18: program summary.py changed at f3fe7bf after the first data
+  imatrix-gain-parts-2026-11-18: program summary.py changed at 330979f after the first data
+  incentre-vortex-codebooks-2026-11-17: plan changed at fb54260 (2026-11-17T04:16), before the first data was committed. Codebook study: extension 1 of the plan, before it is scored
+  incentre-vortex-codebooks-2026-11-17: plan changed at b56c08e (2026-11-17T04:46), before the first data was committed. Codebook study: amendment 1 of the plan, a smaller run, before any result
+  lattice-split-smollm2-2026-11-17: plan changed at e1f4dac (2026-11-17T22:32), new data followed, named in the README. Lattice split on SmolLM2, extension 1: is it the weights rounded to zero? The plan, before
+  lattice-split-smollm2-2026-11-17: plan changed at cfa99c2 (2026-11-17T22:57), new data followed, named in the README. Lattice split on SmolLM2: no single matrix sees the gain; extension 2, the plan before its
+  lattice-split-smollm2-2026-11-17: plan changed at 07ffdaf (2026-11-17T23:21), new data followed, named in the README. Lattice split on SmolLM2, extension 3: finer levels at zero against the same bits everywhe
+  lattice-split-smollm2-2026-11-17: program run.py changed at e1f4dac after the first data
+  lattice-split-smollm2-2026-11-17: program summary.py changed at 8964ab3 after the first data
+  lattice-split-smollm2-2026-11-17: program run.py changed at cfa99c2 after the first data
+  lattice-split-smollm2-2026-11-17: program summary.py changed at e75b90a after the first data
+  lattice-split-smollm2-2026-11-17: program run.py changed at 07ffdaf after the first data
+  lattice-split-smollm2-2026-11-17: program summary.py changed at 07ffdaf after the first data
+  lattice-vs-scalar-rounding-2026-11-15: program detail.py changed at 7815d19 after the first data
+  loud-columns-2026-11-18: 3 data files were committed with the first plan: picks-qwen25.out, picks-smollm2.out, weights_only.jsonl
+  loud-columns-2026-11-18: plan changed at 8f24288 (2026-11-18T17:30), new data followed, named in the README. Extension 1 of the loud-columns plan: one column, before any of its variants is scored
+  loud-columns-2026-11-18: program run.py changed at 8f24288 after the first data
+  loud-columns-2026-11-18: program summary.py changed at 8f24288 after the first data
+  model-output-gemma-e4b-2026-11-15: plan changed at d864dee (2026-11-15T18:46), before the first data was committed. Model output run: round 2 plan, before round 2 is scored
+  model-output-gemma-e4b-2026-11-15: plan changed at 7d53f77 (2026-11-15T18:47), before the first data was committed. Plan: correct the time stated for round 2 to the commit's own
+  model-output-gemma-e4b-2026-11-15: plan changed at d7764c9 (2026-11-15T19:00), before the first data was committed. Model output run: round 3 plan, before round 3 is scored
+  model-output-gemma-e4b-2026-11-15: plan changed at 223ca16 (2026-11-15T19:10), before the first data was committed. Model output run: round 4 plan, before round 4 is scored
+  model-output-gemma-e4b-2026-11-15: plan changed at aab5b32 (2026-11-15T19:32), before the first data was committed. Model output run: round 5 plan
+  model-output-gemma-e4b-2026-11-15: plan changed at 90df081 (2026-11-15T19:32), before the first data was committed. Plan: split one long paragraph of round 5 (wording only)
+  model-output-gemma-e4b-2026-11-15: plan changed at e2ff142 (2026-11-15T19:56), new data followed, named in the README. Model output run: round 6 plan, before the measure is computed
+  model-output-gemma-e4b-2026-11-15: plan changed at 7961368 (2026-11-15T20:19), new data followed, named in the README. Model output run: fixes after a second read, and round 6 folded in
+  model-output-gemma-e4b-2026-11-15: program summary.py changed at 5420a66 after the first data
+  model-output-gemma-e4b-2026-11-15: program large_entries.py changed at 7961368 after the first data
+  model-output-gemma-e4b-2026-11-15: program run.py changed at 7961368 after the first data
+  model-output-gemma-e4b-2026-11-15: program summary.py changed at 7961368 after the first data
+  model-output-gemma-e4b-2026-11-15: program checks.py changed at bad596a after the first data
+  model-output-qwen25-2026-11-17: plan changed at 7ba09a0 (2026-11-17T16:24), new data followed, named in the README. Qwen run: extension 1 of the arms plan, before any of its arms is scored
+  model-output-qwen25-2026-11-17: program summary.py changed at 0128eed after the first data
+  model-output-qwen25-2026-11-17: program summary.py changed at d7bf51e after the first data
+  model-output-qwen25-2026-11-17: program run.py changed at 7ba09a0 after the first data
+  model-output-qwen25-2026-11-17: program summary.py changed at 2d80534 after the first data
+  model-output-qwen25-2026-11-17: program summary.py changed at a05db0f after the first data
+  model-output-qwen25-2026-11-17: program run.py changed at 79fb0cc after the first data
+  model-output-qwen25-2026-11-17: program run.py changed at 84b38d0 after the first data
+  model-output-qwen25-2026-11-17: program run.py changed at b148352 after the first data
+  output-budget-gemma-e4b-2026-11-17: plan changed at bdc2b2b (2026-11-17T13:38), new data followed, named in the README. Extension 1 of the plan: where the clip's damage lives, and a closure in the budget
+  output-budget-gemma-e4b-2026-11-17: plan changed at c21dd06 (2026-11-17T14:05), new data followed, named in the README. Extension 2 of the plan: one layer carries the clip's damage
+  output-budget-gemma-e4b-2026-11-17: program allocate.py changed at 2b543c5 after the first data
+  output-budget-gemma-e4b-2026-11-17: program run.py changed at 2b543c5 after the first data
+  output-budget-gemma-e4b-2026-11-17: program run.py changed at e4c70eb after the first data
+  output-budget-gemma-e4b-2026-11-17: program summary.py changed at e4c70eb after the first data
+  output-budget-gemma-e4b-2026-11-17: program test_programs.py changed at e4c70eb after the first data
+  output-budget-gemma-e4b-2026-11-17: program run.py changed at 566fbbe after the first data
+  output-budget-gemma-e4b-2026-11-17: program summary.py changed at 566fbbe after the first data
+  output-budget-gemma-e4b-2026-11-17: program test_programs.py changed at 566fbbe after the first data
+  output-budget-gemma-e4b-2026-11-17: program run.py changed at 39ce552 after the first data
+  output-budget-gemma-e4b-2026-11-17: program detail.py changed at 71727f9 after the first data
+  second-text-python-2026-11-18: program summary.py changed at 36c09dc after the first data
+  shape-formula-held-out-2026-11-17: 3 data files were committed with the first plan: pilot.detail.json, pilot.json, pilot.out
+  shape-formula-held-out-2026-11-17: plan changed at 8331606 (2026-11-17T07:56), new data followed, named in the README. Study on issue #10: extension 1 of the plan, a rule with a proved guarantee, before it is 
+  shape-formula-held-out-2026-11-17: program detail.py changed at eb44099 after the first data
+  third-model-llama32-2026-11-18: plan changed at 10d0b93 (2026-11-18T23:52), new data followed, named in the README. Extension 1 of the third-model plan: which matrices the gain is in, before its variants ar
+  third-model-llama32-2026-11-18: plan changed at f0ddca3 (2026-11-19T00:07), new data followed, named in the README. Extension 2 of the third-model plan: a few columns left whole, before its variants are sco
+  third-model-llama32-2026-11-18: program summary.py changed at 10d0b93 after the first data
+  third-model-llama32-2026-11-18: program summary.py changed at f0ddca3 after the first data
+  third-model-llama32-2026-11-18: program summary.py changed at 15383d5 after the first data
+
+records with data from before their first plan, or first data that does not descend from it: 0
+EXIT=0
+$ python3 -I -B checks/number_trace.py 2>&1; echo "EXIT=$?"
+Numbers with a decimal point in each record's README, looked for in committed outputs
+own = the record's own *.out, *.json and *.jsonl. dB = ten times the log of a value stored in its json. plan = the record's PREREG files.
+elsewhere = the outputs of the other records and bounds/bounds.out. A number is found if some number rounds to it, sign aside.
+
+1. One number at a time
+record | numbers | found in own outputs | only as dB of a stored value | only in the plan | only elsewhere | not found | of those, with two decimals or more | numbers with two decimals or more | still found in own outputs when changed by 3 in the last place
+ball-dimension-no-clip-rule-2026-11-17 | 307 | 306 | 0 | 0 | 1 | 0 | 0 | 270 | 187
+bit-split-held-out-qwen25-2026-11-18 | 134 | 130 | 0 | 4 | 0 | 0 | 0 | 61 | 14
+clip-by-layer-qwen25-2026-11-18 | 89 | 81 | 1 | 2 | 5 | 0 | 0 | 36 | 10
+clip-by-layer-smollm2-2026-11-18 | 95 | 78 | 1 | 5 | 11 | 0 | 0 | 52 | 7
+e8-gain-largest-entry-rule-2026-11-17 | 304 | 303 | 1 | 0 | 0 | 0 | 0 | 274 | 215
+fold-path-codebooks-2026-11-17 | 294 | 291 | 2 | 1 | 0 | 0 | 0 | 268 | 186
+imatrix-baseline-2026-11-17 | 147 | 147 | 0 | 0 | 0 | 0 | 0 | 106 | 25
+imatrix-gain-parts-2026-11-18 | 231 | 227 | 0 | 4 | 0 | 0 | 0 | 153 | 51
+incentre-vortex-codebooks-2026-11-17 | 429 | 419 | 4 | 3 | 2 | 1 | 1 | 373 | 305
+lattice-split-smollm2-2026-11-17 | 219 | 207 | 0 | 6 | 6 | 0 | 0 | 174 | 75
+lattice-vs-scalar-rounding-2026-11-15 | 93 | 89 | 3 | 0 | 1 | 0 | 0 | 88 | 81
+loud-columns-2026-11-18 | 176 | 175 | 0 | 0 | 1 | 0 | 0 | 105 | 24
+mmlu-subset-2026-11-18 | 169 | 167 | 0 | 1 | 1 | 0 | 0 | 83 | 7
+model-output-gemma-e4b-2026-11-15 | 269 | 266 | 0 | 1 | 2 | 0 | 0 | 231 | 61
+model-output-qwen25-2026-11-17 | 377 | 374 | 0 | 0 | 3 | 0 | 0 | 316 | 87
+model-output-smollm2-2026-11-17 | 218 | 206 | 0 | 3 | 9 | 0 | 0 | 181 | 25
+output-budget-gemma-e4b-2026-11-17 | 424 | 423 | 0 | 1 | 0 | 0 | 0 | 349 | 129
+packed-ball-format-2026-11-18 | 138 | 124 | 1 | 5 | 8 | 0 | 0 | 84 | 6
+packed-kept-columns-2026-11-19 | 104 | 101 | 0 | 3 | 0 | 0 | 0 | 46 | 1
+region-shapes-no-clip-rule-2026-11-17 | 200 | 199 | 0 | 0 | 1 | 0 | 0 | 180 | 139
+second-text-python-2026-11-18 | 126 | 117 | 1 | 0 | 8 | 0 | 0 | 57 | 6
+shape-formula-held-out-2026-11-17 | 310 | 305 | 4 | 0 | 1 | 0 | 0 | 226 | 223
+third-model-llama32-2026-11-18 | 186 | 185 | 0 | 0 | 1 | 0 | 0 | 62 | 3
+
+in all: 5039 numbers, 1 not found
+
+Not found, with two decimals or more: the line of the README, the number, and where it stands
+  incentre-vortex-codebooks-2026-11-17
+    line 81: 0.746865   ...fractions for these point sets: 0.2233, and 0.746865 for the CaB6 packing. A...
+
+2. A line at a time: lines of a README with three numbers or more, against the best two lines of the record's *.out files
+record | lines | all numbers on two output lines | not | a number changed by 3 in the last place is caught, of the lines that were covered
+ball-dimension-no-clip-rule-2026-11-17 | 54 | 45 | 9 | 20 of 45
+bit-split-held-out-qwen25-2026-11-18 | 28 | 25 | 3 | 25 of 25
+clip-by-layer-qwen25-2026-11-18 | 19 | 13 | 6 | 12 of 13
+clip-by-layer-smollm2-2026-11-18 | 20 | 10 | 10 | 10 of 10
+e8-gain-largest-entry-rule-2026-11-17 | 57 | 46 | 11 | 31 of 46
+fold-path-codebooks-2026-11-17 | 50 | 40 | 10 | 20 of 40
+imatrix-baseline-2026-11-17 | 20 | 14 | 6 | 14 of 14
+imatrix-gain-parts-2026-11-18 | 49 | 40 | 9 | 27 of 40
+incentre-vortex-codebooks-2026-11-17 | 54 | 21 | 33 | 11 of 21
+lattice-split-smollm2-2026-11-17 | 50 | 40 | 10 | 37 of 40
+lattice-vs-scalar-rounding-2026-11-15 | 17 | 3 | 14 | 3 of 3
+loud-columns-2026-11-18 | 37 | 31 | 6 | 30 of 31
+mmlu-subset-2026-11-18 | 22 | 19 | 3 | 19 of 19
+model-output-gemma-e4b-2026-11-15 | 50 | 35 | 15 | 27 of 35
+model-output-qwen25-2026-11-17 | 71 | 53 | 18 | 41 of 53
+model-output-smollm2-2026-11-17 | 43 | 32 | 11 | 25 of 32
+output-budget-gemma-e4b-2026-11-17 | 75 | 61 | 14 | 45 of 61
+packed-ball-format-2026-11-18 | 22 | 7 | 15 | 7 of 7
+packed-kept-columns-2026-11-19 | 15 | 8 | 7 | 8 of 8
+region-shapes-no-clip-rule-2026-11-17 | 38 | 9 | 29 | 5 of 9
+second-text-python-2026-11-18 | 24 | 18 | 6 | 18 of 18
+shape-formula-held-out-2026-11-17 | 61 | 43 | 18 | 5 of 43
+third-model-llama32-2026-11-18 | 43 | 39 | 4 | 36 of 39
+
+Lines not covered by two output lines: the line of the README, how many of its numbers the best two lines hold, and its numbers
+  ball-dimension-no-clip-rule-2026-11-17
+    line 21: 3 of 5   1.83 4.18 1.90 4.17 0.07
+    line 25: 6 of 7   4.125 4.5 -23.3 4.125 -22.3 4.5 -20.5
+    line 26: 3 of 4   0.2 0.15 0.5 1.8
+    line 87: 2 of 5   +1.90 +2.62 +3.25 +3.78 +4.17
+    line 89: 2 of 3   0.63 0.66 0.65
+    line 147: 2 of 4   +0.01 +0.13 +0.23 +0.24
+    line 148: 2 of 4   -0.11 -0.06 +0.25 +0.26
+    line 157: 4 of 6   0.5 1.6 +0.75 +2.35 +0.72 +2.35
+    line 159: 3 of 4   0.6 1.3 +0.85 +1.73
+  bit-split-held-out-qwen25-2026-11-18
+    line 24: 2 of 4   31.4 4.5 0.0620 0.0227
+    line 91: 4 of 6   0.0464 4.5 0.0473 3.5 0.1834 0.2028
+    line 100: 3 of 4   4.5 0.0637 0.0509 7.1
+  clip-by-layer-qwen25-2026-11-18
+    line 21: 2 of 4   40.6 29.8 83.3 89.6
+    line 24: 2 of 3   0.593 0.118 1.06
+    line 27: 0 of 3   0.03 4.5 0.062
+    line 57: 4 of 7   -23.0 -30.4 0.0001 0.0009 7.1 98.5 99.5
+    line 84: 3 of 6   19.8 76.1 73.5 98.0 0.6 22.2
+    line 96: 2 of 3   0.7 1.4 0.199
+  clip-by-layer-smollm2-2026-11-18
+    line 22: 1 of 4   16.8 1.74 4.5 0.127
+    line 59: 5 of 7   -32.1 -36.3 0.0001 0.0019 0.3 97.9 99.4
+    line 91: 1 of 3   89.6 40.6 56.9
+    line 92: 2 of 3   78.4 29.8 40.9
+    line 94: 1 of 3   0.753 0.766 0.389
+    line 95: 1 of 3   0.164 0.593 4.120
+    line 96: 1 of 3   1.063 0.199 0.742
+    line 106: 2 of 3   0.7 1.4 0.742
+    line 112: 2 of 3   58.1 56.9 1.2
+    line 138: 1 of 3   0.16 0.59 4.12
+  e8-gain-largest-entry-rule-2026-11-17
+    line 5: 3 of 4   1.51 2.52 2.55 0.65
+    line 17: 4 of 6   1.36 2.29 2.32 1.51 2.52 2.55
+    line 21: 2 of 3   0.26 0.97 0.07
+    line 78: 6 of 10   1.0 2.2 1.7 3.2 1.36 1.38 2.27 2.31 2.31 2.33
+    line 79: 4 of 5   0.3 0.01 0.29 0.30 0.35
+    line 80: 3 of 4   0.3 0.30 0.36 0.005
+    line 82: 5 of 7   1.0 3.0 1.5 4.0 0.5 1.77 2.71
+    line 87: 3 of 4   1.75 2.6 1.36 2.29
+    line 89: 2 of 5   1.25 1.249 1.250 0.25 0.26
+    line 91: 2 of 3   0.30 0.35 0.07
+    line 141: 3 of 6   0.22 0.62 0.03 3.10 0.65 2.48
+  fold-path-codebooks-2026-11-17
+    line 25: 3 of 5   1.86 0.25 0.55 +0.251 +0.245
+    line 28: 3 of 4   0.3 2.2 0.9 5.1
+    line 62: 2 of 5   0.005 0.007 0.011 +0.257 0.006
+    line 89: 8 of 10   0.27 0.28 0.32 0.36 0.19 0.20 0.3 2.2 0.9 5.1
+    line 124: 3 of 4   2.3 4.5 0.07 3.5
+    line 132: 4 of 6   1.86 0.25 0.03 -1.863 +0.251 +0.245
+    line 136: 6 of 8   0.15 0.30 0.27 0.28 0.19 0.20 0.32 0.36
+    line 137: 1 of 3   0.15 0.195 0.15
+    line 138: 5 of 7   0.76 0.89 1.12 0.3 0.33 0.77 1.06
+    line 139: 2 of 5   0.05 0.03 0.06 0.07 0.11
+  imatrix-baseline-2026-11-17
+    line 24: 4 of 5   4.5 0.0227 0.0282 0.0560 0.0378
+    line 25: 6 of 9   4.51 0.0209 0.0282 4.81 4.82 0.0282 0.0378 9.2 10.0
+    line 106: 3 of 5   0.15 0.35 7.7 9.9 0.25
+    line 107: 6 of 7   0.15 0.25 1.4 0.15 0.25 0.25 0.15
+    line 114: 2 of 3   -24.94 -24.22 -22.33
+    line 144: 3 of 4   0.15 0.25 0.35 0.25
+  imatrix-gain-parts-2026-11-18
+    line 23: 5 of 6   18.75 0.0369 68.5 9.5 21.9 99.9
+    line 25: 3 of 7   88.6 0.0314 0.0282 95.5 0.0399 0.0378 0.0838
+    line 26: 3 of 6   0.0228 0.0227 76.5 0.0294 0.0282 0.0333
+    line 27: 6 of 8   4.5 4.8 0.0314 0.0378 6.6 0.0228 0.0282 7.1
+    line 28: 4 of 5   0.0358 1.8 0.0256 3.3 0.0245
+    line 58: 4 of 5   18.75 0.0369 34.0 14.4 0.685
+    line 60: 4 of 5   31.25 0.0499 10.8 4.2 0.219
+    line 69: 3 of 4   61.8 3.99 3.79 4.51
+    line 146: 2 of 3   0.75 1.25 0.999
+  incentre-vortex-codebooks-2026-11-17
+    line 30: 3 of 4   1.2 2.0 1.04 0.68
+    line 32: 6 of 7   3.2 4.0 0.586 0.7 1.7 1.3 1.9
+    line 33: 4 of 6   -9.34 -14.56 -9.30 -14.62 -10.12 -15.55
+    line 89: 6 of 12   1.50 +0.91 +1.39 1.31 +0.46 +0.76 1.57 +0.88 +1.46 1.33 +0.42 +0.73
+    line 90: 6 of 12   2.08 +1.03 +1.94 1.90 +0.60 +1.38 2.16 +0.69 +1.64 1.92 +0.44 +1.25
+    line 91: 7 of 12   2.50 +1.08 +2.19 2.31 +0.71 +1.74 2.57 +0.70 +1.84 2.33 +0.46 +1.49
+    line 92: 6 of 12   3.50 +1.21 +2.66 3.31 +0.79 +2.20 3.57 +0.67 +2.15 3.33 +0.39 +1.80
+    line 93: 6 of 12   4.50 +1.30 +3.02 4.31 +0.88 +2.55 4.57 +0.74 +2.47 4.33 +0.42 +2.10
+    line 94: 7 of 12   1.50 +0.59 +1.79 1.31 +0.24 +1.27 1.57 +0.41 +1.70 1.33 +0.12 +1.16
+    line 95: 6 of 12   2.08 +0.47 +2.19 1.90 +0.21 +1.77 2.16 +0.16 +1.91 1.92 +0.01 +1.59
+    line 96: 8 of 12   2.50 +0.62 +2.57 2.31 +0.36 +2.19 2.57 +0.25 +2.24 2.33 +0.07 +1.92
+    line 97: 6 of 12   3.50 +0.71 +3.09 3.31 +0.43 +2.76 3.57 +0.32 +2.74 3.33 +0.12 +2.45
+    line 98: 6 of 12   4.50 +0.77 +3.54 4.31 +0.51 +3.21 4.57 +0.41 +3.20 4.33 +0.21 +2.92
+    line 99: 6 of 12   2.50 +1.00 +2.24 2.31 +0.86 +1.85 2.57 +0.32 +1.68 2.33 +0.36 +1.36
+    line 100: 6 of 12   4.50 +1.14 +3.14 4.31 +0.71 +2.72 4.57 +0.45 +2.56 4.33 +0.17 +2.19
+    line 112: 5 of 8   -0.18 +0.30 -0.38 -0.08 -0.14 +0.44 -0.40 -0.09
+    line 113: 6 of 8   -0.35 +0.57 -0.41 +0.38 -0.49 +0.45 -0.47 +0.34
+    line 114: 5 of 8   -0.39 +0.72 -0.40 +0.63 -0.55 +0.59 -0.51 +0.52
+    line 115: 5 of 8   -0.25 +1.21 -0.43 +0.98 -0.59 +0.89 -0.66 +0.76
+    line 116: 4 of 8   +0.21 +1.93 -0.09 +1.58 -0.23 +1.50 -0.44 +1.23
+    line 117: 4 of 8   -1.46 -0.26 -1.61 -0.58 -1.66 -0.38 -1.68 -0.64
+    line 118: 4 of 8   -1.56 +0.16 -1.63 -0.07 -1.70 +0.05 -1.72 -0.13
+    line 119: 5 of 8   -1.29 +0.65 -1.41 +0.42 -1.49 +0.50 -1.56 +0.28
+    line 120: 4 of 8   -0.56 +1.83 -0.78 +1.54 -0.83 +1.58 -1.01 +1.33
+    line 121: 4 of 8   +0.02 +2.79 -0.19 +2.51 -0.27 +2.52 -0.44 +2.26
+    line 122: 4 of 8   -0.61 +0.63 -0.41 +0.58 -1.11 +0.25 -0.77 +0.22
+    line 123: 4 of 8   +0.29 +2.28 -0.05 +1.96 -0.33 +1.78 -0.52 +1.50
+    line 145: 5 of 10   0.78 1.42 1.05 0.33 1.50 0.99 1.70 1.00 0.66 3.43
+    line 146: 4 of 6   0.10 0.26 0.09 0.31 0.50 0.53
+    line 163: 4 of 6   0.82 0.86 0.79 0.44 0.61 0.57
+    line 166: 2 of 3   -9.30 0.6987 -4.21
+    line 186: 11 of 13   -6.4 -6.7 -5.6 -5.7 -5.75 -5.20 -6.66 -5.66 0.4 0.7 1.0 -6.38 -5.62
+    line 204: 2 of 3   0.19 0.26 1.3
+  lattice-split-smollm2-2026-11-17
+    line 5: 4 of 5   0.0560 0.0609 0.66 1.1 1.5
+    line 28: 2 of 3   0.0569 7.8 0.0706
+    line 29: 2 of 3   0.0152 7.8 0.0319
+    line 32: 3 of 5   0.96 0.31 0.76 0.20 0.9
+    line 96: 4 of 5   0.0096 3.3 0.0015 0.7 0.0004
+    line 106: 3 of 4   7.8 0.0706 +0.99 -0.14
+    line 123: 2 of 3   0.01 0.58 0.66
+    line 147: 2 of 3   4.625 7.84 4.624
+    line 151: 2 of 3   4.5 0.0562 -24.928
+    line 173: 2 of 3   0.19 0.4 6.5
+  lattice-vs-scalar-rounding-2026-11-15
+    line 35: 2 of 3   +0.85 +1.27 +1.53
+    line 45: 2 of 4   +0.16 +0.85 +0.79 +1.05
+    line 47: 2 of 4   +0.16 +0.87 +0.83 +1.06
+    line 48: 2 of 4   +0.41 +1.17 +1.13 +1.21
+    line 49: 3 of 4   +0.39 +1.18 +1.05 +1.35
+    line 51: 3 of 7   -0.08 1.58 +0.43 +0.56 +0.57 +1.27 +1.53
+    line 56: 2 of 3   0.16 0.86 1.58
+    line 58: 4 of 8   0.60 0.75 0.19 0.26 0.18 0.34 0.10 0.41
+    line 59: 4 of 10   0.76 1.12 0.04 0.06 0.16 0.25 4.1 0.17 0.28 4.4
+    line 60: 3 of 6   1.94 0.99 4.34 2.76 0.04 0.06
+    line 63: 2 of 4   1.53 0.65 0.82 0.71
+    line 69: 4 of 10   0.58 0.81 0.94 0.71 1.58 0.12 0.10 0.07 1.58 0.26
+    line 73: 1 of 3   0.05 0.005 0.012
+    line 75: 3 of 4   0.010 0.5 1.2 0.07
+  loud-columns-2026-11-18
+    line 23: 3 of 4   1.449 0.0003 1.232 0.0001
+    line 24: 3 of 5   98.19 1.7 1.175 0.347 1.232
+    line 26: 4 of 5   0.0528 0.0560 5.6 2.2 0.0531
+    line 28: 3 of 5   0.0279 0.0282 0.0222 0.0227 0.6
+    line 67: 2 of 3   1.741 1.449 0.0003
+    line 103: 4 of 5   20.5 18.0 11.5 57.7 32.1
+  mmlu-subset-2026-11-18
+    line 20: 6 of 7   -0.70 -0.50 -0.10 +0.15 1.5 1.1 1.3
+    line 21: 2 of 4   90.4 92.8 87.5 93.6
+    line 22: 5 of 6   4.5 4.8 0.5 0.7 1.6 2.3
+  model-output-gemma-e4b-2026-11-15
+    line 15: 5 of 6   4.5 0.075 0.117 5.005 0.059 0.118
+    line 16: 3 of 4   2.79 1.6 0.00005 99.93
+    line 34: 3 of 4   0.0004 0.1173 89.41 89.40
+    line 134: 2 of 3   0.7 0.86 0.18
+    line 136: 6 of 10   0.9 0.142 0.8 0.220 0.7 0.416 0.117 4.9 7.5 11.1
+    line 149: 4 of 5   3.45 2.22 3.92 3.27 0.18
+    line 164: 5 of 6   0.007 0.028 -32.73 -42.93 0.002 0.006
+    line 176: 4 of 5   4.500 0.117 0.075 1.51 1.96
+    line 177: 4 of 5   5.005 0.118 0.059 2.55 2.99
+    line 178: 4 of 5   4.005 0.448 0.215 2.52 3.20
+    line 184: 4 of 8   4.5 0.075 4.8 0.069 4.005 0.215 3.83 0.188
+    line 190: 3 of 5   0.751 0.721 3.45 5.8 2.7
+    line 193: 4 of 5   0.889 0.603 4.6 9.6 0.916
+    line 206: 3 of 4   0.5 1.5 -0.23 0.89
+    line 218: 3 of 4   0.8 0.889 0.603 4.6
+  model-output-qwen25-2026-11-17
+    line 31: 6 of 9   4.5 0.0551 0.0620 0.52 1.96 3.658 0.632 1.041 0.129
+    line 32: 7 of 8   0.82 0.209 0.050 0.0434 1.55 4.81 4.13 0.06
+    line 33: 6 of 8   4.5 0.0195 93.1 0.0623 88.2 4.81 0.0333 91.1
+    line 34: 2 of 3   0.0227 4.5 0.66
+    line 36: 3 of 4   4.0 4.5 0.91 1.08
+    line 74: 7 of 8   4.5 0.0620 88.19 0.0551 89.41 2.8 0.52 1.96
+    line 86: 6 of 7   4.5 0.0620 0.0434 89.55 10.2 1.55 1.96
+    line 87: 6 of 7   4.008 0.6317 0.2088 77.90 50.5 4.81 3.20
+    line 88: 6 of 7   5.008 0.1293 0.0500 89.88 32.9 4.13 2.99
+    line 96: 11 of 12   0.07 0.33 0.03 -0.57 0.36 0.14 -0.16 0.26 0.82 0.000 0.19 0.65
+    line 104: 4 of 5   -8.01 +1.90 -7.53 -17.80 -15.40
+    line 146: 4 of 5   4.124 0.0331 4.812 0.0333 0.2
+    line 155: 2 of 3   0.0367 0.0339 0.34
+    line 158: 2 of 3   0.0195 0.0227 -0.66
+    line 181: 4 of 5   4.5 0.0620 0.0551 0.0339 0.0367
+    line 182: 4 of 5   4.125 0.1003 0.1014 0.0331 0.0377
+    line 186: 4 of 7   0.0577 0.0683 4.008 0.632 0.209 1.5 1.0
+    line 188: 6 of 9   0.0487 5.5 0.14 0.0163 5.008 93.9 20.3 4.81 1.041
+  model-output-smollm2-2026-11-17
+    line 19: 6 of 9   4.5 4.82 0.0560 0.0609 0.0838 4.5 0.1271 14.7 11.1
+    line 20: 1 of 3   2.9 0.65 0.65
+    line 21: 5 of 7   3.76 3.51 0.93 0.02 0.71 0.91 1.08
+    line 22: 5 of 6   0.329 0.493 0.338 0.1247 0.1166 2.8
+    line 23: 4 of 5   4.5 0.33 2.9 1.96 0.52
+    line 61: 4 of 5   4.500 0.0560 4.822 0.0838 14.7
+    line 62: 4 of 5   4.500 0.0609 4.822 0.0838 11.1
+    line 83: 2 of 7   0.73 0.65 2.04 2.24 1.0 1.3 0.65
+    line 92: 2 of 3   0.6317 3.6580 0.2088
+    line 94: 2 of 3   0.0620 0.0551 0.0434
+    line 106: 1 of 3   0.75 1.25 0.71
+  output-budget-gemma-e4b-2026-11-17
+    line 31: 2 of 4   0.0085 0.0274 3.24 40.7
+    line 35: 6 of 8   4.5 0.0805 0.1173 31.4 3.5 0.3164 0.4959 36.2
+    line 36: 2 of 4   19.0 14.4 31.4 36.2
+    line 37: 6 of 9   0.17 0.2071 0.4489 0.0520 0.1180 0.049 0.42 0.11 20.6
+    line 38: 6 of 8   2.1 0.245 8.3 0.308 0.0815 4.514 30.6 0.014
+    line 39: 7 of 8   0.0629 4.484 46.4 0.016 4.80 0.0689 4.5 0.0747
+    line 42: 3 of 5   0.3395 0.1180 0.66 33.2 55.0
+    line 44: 2 of 3   0.462 0.891 0.900
+    line 83: 2 of 3   0.4959 0.1173 0.0313
+    line 108: 6 of 10   0.1006 0.1359 19.0 31.4 4.5 14.4 36.2 3.5 0.847 0.746
+    line 134: 6 of 8   3.45 0.2071 0.1173 2.5 0.1063 4.444 4.5 1.5
+    line 188: 3 of 4   1.063 89.6 78.4 2.9
+    line 237: 2 of 3   0.2215 33.2 55.0
+    line 261: 3 of 4   0.603 0.891 0.0805 0.0950
+  packed-ball-format-2026-11-18
+    line 22: 6 of 7   4.8 0.0245 0.0333 0.0589 0.0838 10.5 13.2
+    line 23: 6 of 9   0.0227 0.0282 0.0309 0.0378 4.51 4.81 4.82 7.1 6.8
+    line 57: 3 of 4   4.50004 8.4 54.2 24.1
+    line 58: 3 of 4   4.50626 8.8 54.0 24.3
+    line 59: 3 of 4   4.50003 8.2 64.4 25.0
+    line 60: 3 of 4   4.50491 8.4 81.8 19.7
+    line 62: 3 of 5   4.5 0.00003 0.00004 0.005 0.006
+    line 86: 4 of 5   -24.44 -24.94 0.0245 0.0227 1.078
+    line 87: 4 of 5   -23.72 -24.22 0.0227 0.0209 1.085
+    line 88: 4 of 5   -24.41 -24.93 0.0589 0.0560 1.052
+    line 89: 4 of 5   -24.03 -24.50 0.0309 0.0282 1.097
+    line 91: 4 of 7   0.47 0.52 1.12 1.05 1.10 1.9 3.0
+    line 99: 2 of 6   4.501 4.52 4.50004 4.50003 4.50626 4.50491
+    line 102: 2 of 5   1.25 1.078 1.085 1.052 1.097
+    line 103: 2 of 4   24.1 24.3 25.0 19.7
+  packed-kept-columns-2026-11-19
+    line 19: 6 of 12   4.5 4.8 0.0247 0.0333 0.0581 0.0838 0.0340 0.0432 3.2 10.2 13.5 11.9
+    line 20: 4 of 5   3.2 0.0519 9.0 0.0340 34.5
+    line 21: 2 of 6   0.0247 0.0245 0.0581 0.0589 0.3 0.5
+    line 53: 4 of 9   4.81 4.82 4.80 0.0333 0.0838 0.0432 0.0282 0.0378 0.0359
+    line 57: 2 of 6   0.0222 0.0528 0.0302 0.0247 0.0581 0.0340
+    line 59: 3 of 4   4.3 3.2 2.7 15.5
+    line 65: 2 of 3   10.2 13.5 11.9
+  region-shapes-no-clip-rule-2026-11-17
+    line 21: 5 of 6   0.80 1.83 1.88 1.36 2.29 2.32
+    line 22: 4 of 5   0.08 0.22 0.13 0.20 0.3
+    line 23: 5 of 7   0.75 2.8 2.9 0.40 0.49 0.6 0.7
+    line 25: 2 of 3   0.25 0.59 0.64
+    line 61: 3 of 4   -0.57 -1.15 +0.08 -0.58
+    line 62: 3 of 4   -0.46 -1.29 +0.20 -0.69
+    line 63: 3 of 4   -0.43 -1.20 +0.22 -0.58
+    line 64: 2 of 4   -0.56 +0.19 +0.07 +0.75
+    line 65: 2 of 4   -0.80 +2.26 -0.27 +2.78
+    line 66: 2 of 4   -0.96 +2.27 -0.30 +2.88
+    line 67: 3 of 4   -0.42 -0.50 +0.13 -0.02
+    line 68: 3 of 4   -0.30 -0.06 +0.20 +0.40
+    line 69: 3 of 4   -0.39 -0.03 +0.17 +0.49
+    line 77: 3 of 5   +1.36 +0.80 +0.22 +1.44 +0.79
+    line 78: 3 of 5   +2.29 +1.83 +1.00 +2.49 +1.60
+    line 79: 3 of 5   +2.32 +1.88 +1.12 +2.54 +1.74
+    line 80: 3 of 5   +2.89 +2.32 +3.07 +2.95 +3.64
+    line 81: 3 of 5   +4.61 +3.81 +6.87 +4.34 +7.39
+    line 82: 3 of 5   +5.02 +4.06 +7.30 +4.72 +7.90
+    line 83: 3 of 5   +1.77 +1.35 +1.27 +1.90 +1.75
+    line 84: 4 of 5   +2.71 +2.40 +2.64 +2.91 +3.10
+    line 85: 3 of 5   +2.92 +2.53 +2.89 +3.10 +3.41
+    line 91: 4 of 8   0.5 1.2 1.5 2.2 0.79 0.81 1.82 1.89
+    line 92: 4 of 5   0.1 0.4 +0.08 +0.20 +0.22
+    line 94: 3 of 5   0.5 1.5 +0.75 +2.78 +2.88
+    line 96: 4 of 7   0.6 +1.27 +2.64 +2.89 -0.50 -0.06 -0.03
+    line 100: 3 of 11   0.3 0.22 0.62 0.06 0.34 1.58 1.64 2.82 2.48 0.80 0.92
+    line 102: 4 of 8   0.59 0.80 0.81 0.76 0.89 0.3 0.6 0.65
+    line 112: 5 of 9   0.650 +0.91 +0.77 0.651 0.662 0.07 3.18 2.19 1.04
+  second-text-python-2026-11-18
+    line 23: 2 of 6   13.2 9.3 11.2 5.0 8.7 3.6
+    line 24: 3 of 4   99.3 95.1 1.6 3.5
+    line 25: 2 of 6   0.0140 0.0154 0.0162 2.2 3.0 2.3
+    line 27: 2 of 5   0.56 0.74 4.1 9.4 9.2
+    line 83: 2 of 4   2.3 2.2 2.8 5.5
+    line 108: 2 of 3   3.6 2.2 3.0
+  shape-formula-held-out-2026-11-17
+    line 30: 2 of 3   0.3 96.6 0.085
+    line 91: 7 of 9   0.75 0.75 0.61 0.56 2.43 0.75 0.61 0.56 2.43
+    line 99: 4 of 5   0.000 0.001 0.04 0.990 0.993
+    line 100: 4 of 5   0.000 0.001 0.01 0.992 0.998
+    line 160: 2 of 3   19.5 16.0 12.2
+    line 161: 2 of 3   20.0 17.6 14.0
+    line 162: 2 of 3   22.8 21.6 18.6
+    line 163: 2 of 3   7.2 8.5 8.1
+    line 165: 4 of 6   1.99 2.06 99.3 99.4 1.5 0.01
+    line 184: 2 of 3   1.26 1.33 1.59
+    line 185: 2 of 3   1.81 1.96 2.28
+    line 188: 2 of 3   1.11 1.28 1.84
+    line 189: 2 of 3   1.69 1.86 2.82
+    line 191: 1 of 4   0.117 0.118 -21.06 -22.39
+    line 199: 6 of 8   0.12 0.3 0.085 96.6 0.094 96.0 0.059 98.5
+    line 244: 3 of 4   0.10 0.3 0.044 97.6
+    line 252: 3 of 6   -4.53 +4.50 -6.55 +11.51 -2.02 +7.01
+    line 293: 2 of 3   2.5 11.51 4.50
+  third-model-llama32-2026-11-18
+    line 25: 2 of 3   12.5 16.8 17.3
+    line 66: 2 of 4   82.4 90.4 68.5 79.6
+    line 110: 2 of 3   99.0 51.9 31.0
+    line 152: 2 of 3   0.75 1.25 0.954
+EXIT=0
+> build · deepseek-v4.1-flash
+All three test modes pass, and all three checks exit 0. Now let me verify the upstream llama.cpp semantics and run my own exhaustive audit.
+% WebFetch https://raw.githubusercontent.com/ggml-org/llama.cpp/eada89c/scripts/gen-unicode-data.py 
+% WebFetch https://raw.githubusercontent.com/ggml-org/llama.cpp/eada89c/src/llama-vocab.cpp 
+$ python3 - <<'PY'
+import unicodedata, sys, sysconfig
+print("python", sys.version)
+print("unidata_version", unicodedata.unidata_version)
+from collections import Counter
+c=Counter()
+for cp in range(0x110000):
+    c[unicodedata.category(chr(cp))]+=1
+print({k:v for k,v in sorted(c.items()) if k.startswith('N')})
+print("N total", sum(v for k,v in c.items() if k.startswith('N')))
+PY
+python 3.14.8 (main, Oct  2 2026, 10:23:31) [GCC 16.2.1 20260810]
+unidata_version 16.0.0
+{'Nd': 760, 'Nl': 236, 'No': 915}
+N total 1911
+$ find [REDACTED_SECRET:unix_home_path] /usr/local /opt /tmp -name 'llama-vocab.cpp' -o -name 'unicode-data.cpp' -o -name 'gen-unicode-data.py' 2>/dev/null | head -20
+Command moved to the background (shell ID: sh_20628f6380017XoxsUA7D34Uog).
+PID: 1225525
+Output is streaming to: [REDACTED_SECRET:unix_home_path]/.local/share/opencode/shell/ae6e6abafae5db5d54e095f28c020457b7961756/sh_20628f6380017XoxsUA7D34Uog.out
+
+The command did not finish within its timeout of 120 seconds and was moved to the background. Do not start another copy while it is running.
+> build · deepseek-v4.1-flash
+Upstream confirms SMOLLM uses `\p{N}` then GPT‑2. Now let me check for other number-split code in the repo, available Python versions, and the exact upstream Unicode table at that commit.
+$ grep -rn --include='*.py' --include='*.md' -E '_DIGIT|_split_unicode_numbers|unicodedata|isnumeric|isdigit|\\\\p\{N\}|\\p\{N\}' . | head -100
+./experiments/clip-by-layer-smollm2-2026-11-18/summary.py:39:        if len(p) == 7 and p[0].isdigit():
+./experiments/output-budget-gemma-e4b-2026-11-17/run.py:162:            if k not in KINDS or not q.isdigit():
+./experiments/shape-formula-held-out-2026-11-17/detail.py:178:        if len(parts) == 7 and parts[0].isdigit():
+./shape/npforward.py:10:The tokenizer splits every Unicode number character (`\\p{N}`, General Categories `Nd`, `Nl`, and
+./shape/npforward.py:14:`scripts/gen-unicode-data.py` at `eada89c`) first applies `\\p{N}` (one `Nd`/`Nl`/`No` character at
+./shape/npforward.py:18:switching from `\\d` to `\\p{N}` changes only token indices 238,941..238,942 (passage 466 of 512-token
+./shape/npforward.py:36:import unicodedata
+./shape/npforward.py:48:def _split_unicode_numbers(text: str) -> list[tuple[bool, str]]:
+./shape/npforward.py:49:    """Split text into (is_number, chunk) spans matching llama.cpp's first pass \\p{N} (Nd|Nl|No)."""
+./shape/npforward.py:55:        if unicodedata.category(ch)[0] == "N":
+./shape/npforward.py:109:        for is_num, chunk in _split_unicode_numbers(text):
+./shape/test_npforward.py:3:import unicodedata
+./shape/test_npforward.py:37:        # Exact Pass-1 \p{N} span splitting across Nd (0-9, ٣), Nl (Ⅰ, Ⅱ, 〇), and No (½, ², ①)
+./shape/test_npforward.py:38:        self.assertEqual(F._split_unicode_numbers(""), [])
+./shape/test_npforward.py:39:        self.assertEqual(F._split_unicode_numbers("1"), [(True, "1")])
+./shape/test_npforward.py:40:        self.assertEqual(F._split_unicode_numbers("12a"), [(True, "1"), (True, "2"), (False, "a")])
+./shape/test_npforward.py:41:        self.assertEqual(F._split_unicode_numbers("a1"), [(False, "a"), (True, "1")])
+./shape/test_npforward.py:43:            F._split_unicode_numbers("4 ½ km² ⅡⅢ ① 〇 ٣"),
+./shape/test_npforward.py:88:        # U+4E94 '五' and U+4E8C '二' have str.isnumeric()==True but General Category Lo (not \p{N}).
+./shape/test_npforward.py:89:        # llama.cpp maps only Nd|Nl|No to \p{N}, so Lo characters must remain in non-number spans.
+./shape/test_npforward.py:90:        self.assertEqual(unicodedata.category("五"), "Lo")
+./shape/test_npforward.py:91:        self.assertEqual(unicodedata.category("二"), "Lo")
+./shape/test_npforward.py:92:        self.assertEqual(F._split_unicode_numbers(" 五二"), [(False, " 五二")])
+./shape/test_npforward.py:97:        spans = F._split_unicode_numbers(all_cps)
+./shape/test_npforward.py:103:        expected_n = [cp for cp in range(0x110000) if unicodedata.category(chr(cp)) in n_cats]
+./shape/test_npforward.py:114:                F._split_unicode_numbers(bad)  # type: ignore[arg-type]
+./studies/expedition-siliquant-bridges-audit103r2/siliquant_bridge_oracle.py:19:import unicodedata
+./studies/expedition-siliquant-bridges-audit103r2/siliquant_bridge_oracle.py:82:        if code < 32 or code == 127 or unicodedata.category(ch) == "Cf":
+./studies/expedition-siliquant-bridges-audit103r2/siliquant_bridge_oracle.py:169:        name = unicodedata.normalize("NFKC", require_non_empty_str(raw, f"labels[{idx}]")).lower()
+$ find . -iname '*wiki*' -o -iname '*.raw' | head -30; echo '--- experiments record ---'; ls -la experiments/lattice-split-smollm2-2026-11-17 | head -40
+./experiments/third-model-llama32-2026-11-18/results-wikitext.jsonl
+--- experiments record ---
+total 116
+drwxr-xr-x 1 shahid shahid   370 Nov 22 19:19 .
+drwxr-xr-x 1 shahid shahid  1470 Nov 22 19:19 ..
+-rw-r--r-- 1 shahid shahid   322 Nov 22 19:19 build.out
+-rw-r--r-- 1 shahid shahid  1815 Nov 22 19:19 layer_error.out
+-rw-r--r-- 1 shahid shahid  4408 Nov 22 19:19 layer_error.py
+-rw-r--r-- 1 shahid shahid  2716 Nov 22 19:19 PREREG-extension-1.md
+-rw-r--r-- 1 shahid shahid  2332 Nov 22 19:19 PREREG-extension-2.md
+-rw-r--r-- 1 shahid shahid  2808 Nov 22 19:19 PREREG-extension-3.md
+-rw-r--r-- 1 shahid shahid  7036 Nov 22 19:19 PREREG.md
+-rw-r--r-- 1 shahid shahid 16731 Nov 22 19:19 README.md
+-rw-r--r-- 1 shahid shahid   154 Nov 22 19:19 reference.out
+-rw-r--r-- 1 shahid shahid 12556 Nov 22 19:19 results.jsonl
+-rw-r--r-- 1 shahid shahid  6229 Nov 22 19:19 results.out
+-rw-r--r-- 1 shahid shahid   230 Nov 22 19:19 results.start
+-rw-r--r-- 1 shahid shahid 13219 Nov 22 19:19 run.py
+-rw-r--r-- 1 shahid shahid 11078 Nov 22 19:19 summary.py
+$ curl -fsSL --max-time 90 https://raw.githubusercontent.com/ggml-org/llama.cpp/eada89c/src/unicode-data.cpp -o /tmp/llama-unicode-data.cpp && wc -c -l /tmp/llama-unicode-data.cpp && head -5 /tmp/llama-unicode-data.cpp
+11019 288635 /tmp/llama-unicode-data.cpp
+// generated with scripts/gen-unicode-data.py
+
+#include "unicode-data.h"
+
+#include <cstdint>
+$ ls -1 /usr/bin/python3* 2>/dev/null; for p in python3.11 python3.12 python3.13 python3.14; do command -v $p >/dev/null && $p -c 'import sys,unicodedata; print(sys.version.split()[0], unicodedata.unidata_version, sum(1 for c in range(0x110000) if unicodedata.category(chr(c))[0]=="N"))'; done
+/usr/bin/python3
+/usr/bin/python3.14
+/usr/bin/python3.14-config
+/usr/bin/python3-config
+3.13.16 15.1.0 1831
+3.14.8 16.0.0 1911
+> build · deepseek-v4.1-flash
+A key portability issue surfaced: Python 3.13 (Unicode 15.1) has only 1,831 N codepoints, below the test's hardcoded `>=1900`. Let me confirm that failure mode and inspect the record's data sources.
+$ grep -n -E '303,?415|20,?679|238,?941|1,?015,?754|173c87a5|wiki\.test|½|unicode|number' experiments/lattice-split-smollm2-2026-11-17/README.md experiments/lattice-split-smollm2-2026-11-17/*.out experiments/lattice-split-smollm2-2026-11-17/*.jsonl | head -60
+experiments/lattice-split-smollm2-2026-11-17/README.md:190:python3 $E/run.py reference --model SmolLM2-1.7B-Instruct-f16.gguf --text wiki.test.raw --work DIR > $E/reference.out
+experiments/lattice-split-smollm2-2026-11-17/README.md:192:python3 $E/run.py score --model SmolLM2-1.7B-Instruct-f16.gguf --text wiki.test.raw --work DIR --out $E/results.jsonl ARM [ARM ...]
+experiments/lattice-split-smollm2-2026-11-17/README.md:194:python3 $E/layer_error.py --model SmolLM2-1.7B-Instruct-f16.gguf --text wiki.test.raw --work DIR > $E/layer_error.out
+experiments/lattice-split-smollm2-2026-11-17/reference.out:1:{"step": "reference", "tokens": 303415, "passages": 40, "positions": 10200, "ppl": 9.429181199502672, "ppl_first_16": 11.189579428887793, "seconds": 351}
+experiments/lattice-split-smollm2-2026-11-17/results.jsonl:14:{"variant": "only(ZBG128:b560s16)@small", "passages": 16, "positions": 4080, "kl_mean": 0.015171794252988874, "kl_mean_se": 0.00042935768698663333, "kl_median": 0.008158319822711691, "kl_max": 0.4185357060981815, "kl_by_passage": [0.011704829442817, 0.01608028637036497, 0.0162027189351517, 0.011866811150441501, 0.013460203771481815, 0.016881708145969503, 0.013547474769529227, 0.015771046511562806, 0.013471165667881375, 0.014132330341546687, 0.009947212359412323, 0.02474852924810214, 0.012791993058144763, 0.018514117274267328, 0.019593814777731703, 0.014034466223417145], "ppl": 11.36749276110436, "ppl_base": 11.189579428887793, "weight_err_db_mean": -36.009930288832784, "matrices": 168, "seconds": 380}
+$ grep -n -E 'wiki|raw|sha|hash|download|http|token|assert' experiments/lattice-split-smollm2-2026-11-17/run.py | head -80
+4:The plan is PREREG.md in this folder. The model is run by shape/npforward.py, in NumPy, and not
+10:  python3 run.py reference --model M.gguf --text wiki.test.raw --work DIR
+14:  python3 run.py score --model M.gguf --text wiki.test.raw --work DIR --out results.jsonl ARM [ARM ...]
+39:import hashlib
+52:sys.path.insert(0, str(ROOT / "shape"))
+74:def sha256_of(path):
+75:    h = hashlib.sha256()
+87:    """The scalar largest-entry rule, as shape/shapelib.py and the harness round it."""
+88:    rows, cols = W.shape
+89:    X = W.reshape(-1, group)
+94:    return R.reshape(rows, cols).astype(np.float16)
+171:            rows, cols = E.shape
+175:                zero = (B == 0).reshape(-1, GROUP)
+177:                G = E.reshape(-1, GROUP) * on                             # the base arm's error on one part, nothing on the other
+180:                    n = rng.standard_normal(G.shape) * on
+183:                E = G.reshape(rows, cols)
+186:                zero = (B == 0).reshape(-1, GROUP)                       # the weights the base arm rounds to zero
+188:                G = E.reshape(-1, GROUP)
+189:                n = rng.standard_normal(G.shape) * on
+192:                E = np.where(on, n, G).reshape(rows, cols)
+195:                G = E.reshape(-1, GROUP)
+197:                    E = rng.permuted(G, axis=1).reshape(rows, cols)
+199:                    n = rng.standard_normal(G.shape)
+201:                    E = n.reshape(rows, cols)
+209:    got = sha256_of(path)
+212:    return model.tokenize(Path(path).read_text(encoding="utf-8"))
+225:    if sha256_of(args.model) != MODEL_SHA:
+240:        share = sum(z for _, z, _ in done) / sum(n for _, _, n in done)
+242:        print(json.dumps({"step": "build", "weights_rounded_to_zero_by_the_integer_arm": share,
+243:                          "bits_of_fine0_if_the_choice_of_three_is_coded_at_its_entropy_bound": 4.5 + share * math.log2(3.0),
+254:        print(json.dumps({"step": "reference", "tokens": len(ids), "passages": ALL, "positions": int(len(lp)),
+270:               "kl_by_passage": [float(v) for v in kl.reshape(KEPT, per).mean(axis=1)],
+$ python3.13 -I -B shape/test_npforward.py 2>&1 | tail -30; echo "EXIT=${PIPESTATUS[0]}"
+Traceback (most recent call last):
+  File "[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sq37-dsgo/shape/test_npforward.py", line 7, in <module>
+    import numpy as np
+ModuleNotFoundError: No module named 'numpy'
+EXIT=1
+$ find . -name '*.gguf' -o -name '*tokenizer*.json' -o -name '*.model' | head -20; python3.13 -c 'import numpy; print("numpy", numpy.__version__)' 2>&1 | tail -2; python3 -c 'import tokenizers; print("tokenizers", tokenizers.__version__)' 2>&1 | tail -1
+^^^^^^^^^^^^
+ModuleNotFoundError: No module named 'numpy'
+ModuleNotFoundError: No module named 'tokenizers'
+> build · deepseek-v4.1-flash
+The record confirms 303,415 tokens and 16 scored passages. Let me locate the exact wiki.test.raw source/hash and check the repo's Python-version contract.
+$ wc -l experiments/lattice-split-smollm2-2026-11-17/results.jsonl; cat experiments/lattice-split-smollm2-2026-11-17/reference.out; sed -n '180,205p' experiments/lattice-split-smollm2-2026-11-17/README.md
+18 experiments/lattice-split-smollm2-2026-11-17/results.jsonl
+{"step": "reference", "tokens": 303415, "passages": 40, "positions": 10200, "ppl": 9.429181199502672, "ppl_first_16": 11.189579428887793, "seconds": 351}
+- `summary.py` was written while the first arm was being scored and before any row was read. Its parts for the extensions were each committed before that extension's rows.
+- The commit `93c3ade` says it holds two rows of this run. It holds three: the third landed while it was being made.
+- The plan's time is given as "about 21:10". Its commit is at 21:09.
+
+## How to rerun
+
+From the root of a checkout, with NumPy. The model file and the text are those of `model-output-smollm2-2026-11-17`.
+
+```bash
+E=experiments/lattice-split-smollm2-2026-11-17
+python3 $E/run.py reference --model SmolLM2-1.7B-Instruct-f16.gguf --text wiki.test.raw --work DIR > $E/reference.out
+python3 $E/run.py build --model SmolLM2-1.7B-Instruct-f16.gguf --work DIR > $E/build.out
+python3 $E/run.py score --model SmolLM2-1.7B-Instruct-f16.gguf --text wiki.test.raw --work DIR --out $E/results.jsonl ARM [ARM ...]
+python3 $E/summary.py > $E/results.out
+python3 $E/layer_error.py --model SmolLM2-1.7B-Instruct-f16.gguf --text wiki.test.raw --work DIR > $E/layer_error.out
+python3 -m unittest shape/test_npforward.py
+```
+
+The reference pass takes 6 minutes on 4 CPU threads, the build 11, an arm 4 to 9. The work folder holds 16 GB. No weights and no text are committed.
+
+## Disclosure
+
+Written by Claude (Anthropic), in a session that owns issue #10. The rows of `model-output-smollm2-2026-11-17` are another session's.
+$ grep -rn --include='*.py' --include='*.md' --include='*.out' -E '173c87a5|wiki\.test\.raw|wikitext-2|test\.raw|python_requires|Python 3\.|python3\.1[0-9]' . | head -80
+./README.md:23:The counting code needs only Python 3. The rest needs NumPy. The harness also needs torch. The shape toolkit does not.
+./experiments/bit-split-held-out-qwen25-2026-11-18/PREREG.md:3:Written 2026-11-18, before any variant of this plan was scored. This is run 1 of issue #20, claimed there for the seat that holds the Qwen2.5 file and the wikitext-2 texts.
+./experiments/bit-split-held-out-qwen25-2026-11-18/PREREG.md:15:**Two texts.** The fit reads the wikitext-2 **validation** text, SHA-256 `4cd0f6876d07a413aa911261ff6d363c72d757d47f0fdd6015702014c89cb9c7`. The test is on the wikitext-2 **test** text, SHA-256 `173c87a53759e0201f33e0ccf978e510c2042d7f2cb78229d9a50d79b9e7dd08`. 40 passages of 512 tokens of each, the second half scored. The reference outputs on both exist from earlier records. Both texts are Wikipedia prose of one source, so this is the mildest test of a held-out text.
+./experiments/bit-split-held-out-qwen25-2026-11-18/README.md:13:`complete`, 2026-11-18. 30 variants on `Qwen2.5-1.5B-Instruct`: 22 to fit on the wikitext-2 validation text, 8 to test on it and on the test text. All 5 predictions hold.
+./experiments/bit-split-held-out-qwen25-2026-11-18/README.md:33:**Two texts.** The fit reads the wikitext-2 validation text. The test is on the wikitext-2 test text. 40 passages of 512 tokens of each, the second half scored: 10,200 positions. Both are Wikipedia prose of one source, so this is the mildest held-out text there is.
+./experiments/bit-split-held-out-qwen25-2026-11-18/results.out:1:Bits split by kind of matrix on Qwen2.5-1.5B: fitted on the wikitext-2 validation text, scored on the test text. 10,200 positions of each
+./experiments/bit-split-held-out-qwen25-2026-11-18/summary.py:50:    print("Bits split by kind of matrix on Qwen2.5-1.5B: fitted on the wikitext-2 validation text, scored on the test text. 10,200 positions of each")
+./experiments/clip-by-layer-qwen25-2026-11-18/PREREG.md:17:**The model, the text and the score** are those of the record model-output-qwen25-2026-11-17: `Qwen2.5-1.5B-Instruct`, 16-bit file, the wikitext-2 test text, 10,200 positions, mean KL against the reference's saved outputs.
+./experiments/clip-by-layer-qwen25-2026-11-18/README.md:35:**The model, the text and the score** are those of the record model-output-qwen25-2026-11-17: `Qwen2.5-1.5B-Instruct`, 16-bit file, the wikitext-2 test text, 10,200 positions, mean KL against the reference's saved outputs, with `llama-perplexity --kl-divergence` of llama.cpp at `eada89c`.
+./experiments/clip-by-layer-qwen25-2026-11-18/README.md:76:`columns.py`, written after the scores were in. Nothing is scored. A column of `ffn_down` is one hidden unit of the feed-forward block. A unit's activity is the mean squared size of its output on the wikitext-2 training text, from llama.cpp's importance matrix of the record imatrix-baseline-2026-11-17.
+./experiments/clip-by-layer-qwen25-2026-11-18/columns.py:7:importance matrix of the record imatrix-baseline-2026-11-17 (wikitext-2 training text).
+./experiments/clip-by-layer-qwen25-2026-11-18/results.out:1:The clip of ffn_down at 5 standard deviations of a row, one layer of Qwen2.5 at a time: wikitext-2 test text, 10,200 positions
+./experiments/clip-by-layer-qwen25-2026-11-18/summary.py:59:    print("The clip of ffn_down at 5 standard deviations of a row, one layer of Qwen2.5 at a time: wikitext-2 test text, 10,200 positions")
+./experiments/clip-by-layer-smollm2-2026-11-18/PREREG.md:17:**The model, the text and the score** are those of the record model-output-smollm2-2026-11-17: `SmolLM2-1.7B-Instruct`, 16-bit file, the wikitext-2 test text, 10,200 positions, mean KL against the reference's saved outputs. A row of `ffn_down` has 8,192 entries and there are 2,048 rows.
+./experiments/clip-by-layer-smollm2-2026-11-18/README.md:35:**The model, the text and the score** are those of the record model-output-smollm2-2026-11-17: `SmolLM2-1.7B-Instruct`, 16-bit file, the wikitext-2 test text, 10,200 positions, mean KL against the reference's saved outputs, with `llama-perplexity --kl-divergence` of llama.cpp at `eada89c`. A row of `ffn_down` has 8,192 entries and there are 2,048 rows.
+./experiments/clip-by-layer-smollm2-2026-11-18/README.md:39:**Activity.** A column of `ffn_down` is one hidden unit of the feed-forward block. Its activity is the mean squared size of its output on the wikitext-2 training text, from llama.cpp's importance matrix of the record imatrix-baseline-2026-11-17. `columns.out` has it for the ten columns of each layer that lose most to the clip.
+./experiments/clip-by-layer-smollm2-2026-11-18/README.md:125:- **Activity is measured on text of the same source as the test text.** The importance matrix is from the wikitext-2 training text. How well it ranks the layers with other calibration text is not tested.
+./experiments/clip-by-layer-smollm2-2026-11-18/results.out:1:The clip of ffn_down at 5 standard deviations of a row, one layer of SmolLM2-1.7B at a time: wikitext-2 test text, 10,200 positions
+./experiments/clip-by-layer-smollm2-2026-11-18/summary.py:49:    print("The clip of ffn_down at 5 standard deviations of a row, one layer of SmolLM2-1.7B at a time: wikitext-2 test text, 10,200 positions")
+./experiments/e8-gain-largest-entry-rule-2026-11-17/README.md:193:The program refuses a weights file whose SHA-256 is not the one in the plan. `run.py --smoke` runs the code path on a small matrix that is not in the study. The run took 28 minutes on 4 shared CPU cores with torch 2.15 on CPU, NumPy 2.5.3 and Python 3.13.
+./experiments/imatrix-baseline-2026-11-17/PREREG.md:13:**The importance matrix.** llama.cpp's own tool at commit `eada89c`, on the wikitext-2 **training** text, `wiki.train.raw` of the same archive as the test text, SHA-256 `6707892fa3788b5ab9ed78ab5ff37d9fe825f6011a2ad4fcd6a6d467f0e7da57`. The first 100 passages of 512 tokens:
+./experiments/imatrix-baseline-2026-11-17/PREREG.md:27:**The score.** As in the two records: mean KL divergence and first-choice agreement against the reference model on the wikitext-2 **test** text, 10,200 positions.
+./experiments/imatrix-baseline-2026-11-17/README.md:32:**The importance matrix.** llama.cpp's `llama-imatrix` at commit `eada89c` on the first 100 passages of 512 tokens of the wikitext-2 training text, SHA-256 `6707892fa3788b5ab9ed78ab5ff37d9fe825f6011a2ad4fcd6a6d467f0e7da57`. It took 16 minutes for Qwen2.5 and 12 for SmolLM2 on 4 CPU cores.
+./experiments/imatrix-baseline-2026-11-17/README.md:46:**The score.** As in the model-output records: mean KL divergence and first-choice agreement against the reference model on the wikitext-2 test text, 10,200 positions.
+./experiments/imatrix-baseline-2026-11-17/README.md:91:Extension 2. The wikitext-2 validation text, which no earlier run had read, scored as the test text is. The matrix is still the one from the training text.
+./experiments/imatrix-baseline-2026-11-17/README.md:186:Needs what the model-output records need, and the wikitext-2 training text.
+./experiments/imatrix-baseline-2026-11-17/results.out:1:llama.cpp's files made with an importance matrix from the wikitext-2 training text, scored on the test text: 10,200 positions
+./experiments/imatrix-baseline-2026-11-17/results.out:84:Extension 2: the strength of the weighting on the wikitext-2 validation text, 10,200 positions
+./experiments/imatrix-baseline-2026-11-17/summary.py:39:    print("llama.cpp's files made with an importance matrix from the wikitext-2 training text, scored on the test text: 10,200 positions")
+./experiments/imatrix-baseline-2026-11-17/summary.py:125:    print("Extension 2: the strength of the weighting on the wikitext-2 validation text, 10,200 positions")
+./experiments/imatrix-gain-parts-2026-11-18/PREREG.md:19:**The models, the text and the score** are those of the model-output records: `SmolLM2-1.7B-Instruct` and `Qwen2.5-1.5B-Instruct`, 16-bit files, the wikitext-2 test text, 10,200 positions, mean KL against the reference's saved outputs.
+./experiments/imatrix-gain-parts-2026-11-18/PREREG.md:23:**Part A, 3 variants on SmolLM2.** The weighted arm on some kinds of matrix and the plain arm on the rest, with the matrix of the wikitext-2 training text.
+./experiments/imatrix-gain-parts-2026-11-18/README.md:35:**The models, the text and the score** are those of the model-output records: `SmolLM2-1.7B-Instruct` and `Qwen2.5-1.5B-Instruct`, 16-bit files, the wikitext-2 test text, 10,200 positions, mean KL against the reference's saved outputs, with `llama-perplexity --kl-divergence` of llama.cpp at `eada89c`.
+./experiments/imatrix-gain-parts-2026-11-18/README.md:39:**Part A, SmolLM2.** The weighted arm on some kinds of matrix and the plain arm on the rest, with the matrix of the wikitext-2 training text: the attention's readers (`attn_q`, `attn_k`, `attn_v`), the feed-forward readers (`ffn_gate`, `ffn_up`), the writers (`attn_output`, `ffn_down`).
+./experiments/imatrix-gain-parts-2026-11-18/README.md:47:**The forecast.** `run.py --forecast` rounds every block matrix by each arm and counts its squared error with each column multiplied by its input's mean square over the wikitext-2 training text. Nothing is scored in it. It is what the output of that matrix would lose if its inputs did not move together.
+./experiments/imatrix-gain-parts-2026-11-18/README.md:81:| SmolLM2 | llama.cpp `Q4_K_M` | wikitext-2 training text, earlier record | 4.8223 | 0.0378 | 89.6% | |
+./experiments/imatrix-gain-parts-2026-11-18/README.md:84:| SmolLM2 | the ball arm | wikitext-2 training text, earlier record | 4.5047 | 0.0282 | 91.4% | |
+./experiments/imatrix-gain-parts-2026-11-18/README.md:88:| Qwen2.5 | llama.cpp `Q4_K_M` | wikitext-2 training text, earlier record | 4.8120 | 0.0282 | 91.8% | |
+./experiments/imatrix-gain-parts-2026-11-18/README.md:91:| Qwen2.5 | the ball arm | wikitext-2 training text, earlier record | 4.5060 | 0.0209 | 92.6% | |
+./experiments/imatrix-gain-parts-2026-11-18/README.md:106:| SmolLM2 | wikitext-2 training text, packed-format record | 906,958,422 | 4.50491 | 0.0309 | 91.1% | 6.8 |
+./experiments/imatrix-gain-parts-2026-11-18/README.md:109:| Qwen2.5 | wikitext-2 training text, packed-format record | 738,009,622 | 4.50626 | 0.0227 | 92.9% | 7.1 |
+./experiments/imatrix-gain-parts-2026-11-18/README.md:201:Needs NumPy, torch, llama.cpp's `gguf` package, `llama-imatrix`, `llama-quantize` and `llama-perplexity`, a model file, its reference outputs on the test text and its importance matrix from the wikitext-2 training text.
+./experiments/imatrix-gain-parts-2026-11-18/forecast-qwen25-rand.out:2:plain: ZBG128:b560s16. real: hZBG128:b560s16 with the matrix of the wikitext-2 training text. rand: the same arm with the matrix of the text with no meaning.
+./experiments/imatrix-gain-parts-2026-11-18/forecast-qwen25-rand.out:3:counted by activity: each column's squared error and squared weight are multiplied by its input's mean square over the wikitext-2 training text
+./experiments/imatrix-gain-parts-2026-11-18/forecast-smollm2-rand.out:2:plain: ZBG128:b560s16. real: hZBG128:b560s16 with the matrix of the wikitext-2 training text. rand: the same arm with the matrix of the text with no meaning.
+./experiments/imatrix-gain-parts-2026-11-18/forecast-smollm2-rand.out:3:counted by activity: each column's squared error and squared weight are multiplied by its input's mean square over the wikitext-2 training text
+./experiments/imatrix-gain-parts-2026-11-18/guess-qwen25.out:2:gain: what the weighted arm gains over the plain arm, in dB, with each column counted by its input's mean square over the wikitext-2 training text. Mean over the layers, and the worst layer.
+./experiments/imatrix-gain-parts-2026-11-18/guess-smollm2.out:2:gain: what the weighted arm gains over the plain arm, in dB, with each column counted by its input's mean square over the wikitext-2 training text. Mean over the layers, and the worst layer.
+./experiments/imatrix-gain-parts-2026-11-18/guess.py:11:square over the wikitext-2 training text, against the plain arm.
+./experiments/imatrix-gain-parts-2026-11-18/guess.py:87:    print("gain: what the weighted arm gains over the plain arm, in dB, with each column counted by its input's mean square over the wikitext-2 training text. Mean over the layers, and the worst layer.")
+./experiments/imatrix-gain-parts-2026-11-18/results.out:1:What the gain of an importance matrix is made of: wikitext-2 test text, 10,200 positions.
+./experiments/imatrix-gain-parts-2026-11-18/results.out:4:Part A, SmolLM2-1.7B: one ball per group of 128 weights at 4.5 bits, with columns weighted by the matrix of the wikitext-2 training text on some kinds of matrix only
+./experiments/imatrix-gain-parts-2026-11-18/results.out:14:Part B: the same arms with a matrix made from a text with no meaning, beside the matrix of the wikitext-2 training text and no matrix
+./experiments/imatrix-gain-parts-2026-11-18/results.out:17:SmolLM2-1.7B | llama.cpp Q4_K_M | wikitext-2 training text | 4.8223 | 0.037827 | 0.000739 | 89.56 | 1.000 | -26.6
+./experiments/imatrix-gain-parts-2026-11-18/results.out:20:SmolLM2-1.7B | one ball per group of 128 | wikitext-2 training text | 4.5047 | 0.028205 | 0.000610 | 91.35 | 1.000 | -22.7
+./experiments/imatrix-gain-parts-2026-11-18/results.out:29:Qwen2.5-1.5B | llama.cpp Q4_K_M | wikitext-2 training text | 4.8120 | 0.028205 | 0.000634 | 91.84 | 1.000 | -5.5
+./experiments/imatrix-gain-parts-2026-11-18/results.out:32:Qwen2.5-1.5B | one ball per group of 128 | wikitext-2 training text | 4.5060 | 0.020898 | 0.000479 | 92.64 | 1.000 | -2.3
+./experiments/imatrix-gain-parts-2026-11-18/results.out:42:SmolLM2-1.7B | wikitext-2 training text, from the packed-format record | 906958422 | 4.50491 | 0.030939 | 0.000693 | 91.09 | 6.8
+./experiments/imatrix-gain-parts-2026-11-18/results.out:46:Qwen2.5-1.5B | wikitext-2 training text, from the packed-format record | 738009622 | 4.50626 | 0.022679 | 0.000455 | 92.89 | 7.1
+./experiments/imatrix-gain-parts-2026-11-18/run.py:11:                                    The weights are from --imatrix, the matrix of the wikitext-2 training text
+./experiments/imatrix-gain-parts-2026-11-18/run.py:23:                        counted by its input's mean square over the wikitext-2 training text. By kind. Nothing scored.
+./experiments/imatrix-gain-parts-2026-11-18/run.py:107:    print("plain: ZBG128:b560s16. real: hZBG128:b560s16 with the matrix of the wikitext-2 training text." + (" rand: the same arm with the matrix of the text with no meaning." if rand else ""))
+./experiments/imatrix-gain-parts-2026-11-18/run.py:108:    print("counted by activity: each column's squared error and squared weight are multiplied by its input's mean square over the wikitext-2 training text")
+./experiments/imatrix-gain-parts-2026-11-18/run.py:138:    ap.add_argument("--imatrix", required=True, help="the importance matrix of the wikitext-2 training text")
+./experiments/imatrix-gain-parts-2026-11-18/run.py:184:        row = {"variant": v, "model": model, "text": args.text, "matrix": "no meaning" if rand else "wikitext-2 training text",
+./experiments/imatrix-gain-parts-2026-11-18/summary.py:63:    print("What the gain of an importance matrix is made of: wikitext-2 test text, 10,200 positions.")
+./experiments/imatrix-gain-parts-2026-11-18/summary.py:66:    print("Part A, SmolLM2-1.7B: one ball per group of 128 weights at 4.5 bits, with columns weighted by the matrix of the wikitext-2 training text on some kinds of matrix only")
+./experiments/imatrix-gain-parts-2026-11-18/summary.py:83:    print("Part B: the same arms with a matrix made from a text with no meaning, beside the matrix of the wikitext-2 training text and no matrix")
+./experiments/imatrix-gain-parts-2026-11-18/summary.py:89:            rows = [("none", none), ("wikitext-2 training text", real), ("no meaning", rand)]
+./experiments/imatrix-gain-parts-2026-11-18/summary.py:125:        for label, r in (("none, from the packed-format record", load(PACKED, m).get(FILE[1:])), ("wikitext-2 training text, from the packed-format record", load(PACKED, m).get(FILE)),
+./experiments/incentre-vortex-codebooks-2026-11-17/README.md:235:`run.py --smoke` runs the code path on a small matrix that is not in the study. The main run took 12 minutes on 4 CPU cores with NumPy 2.5.3 and Python 3.13, the extension 6 minutes, and the sweep about 6.
+./experiments/lattice-split-smollm2-2026-11-17/PREREG.md:17:**Model**: `SmolLM2-1.7B-Instruct-f16.gguf`, SHA-256 `cf3f0569…0852`, the file of that record. **Text**: the wikitext-2 test set, SHA-256 `173c87a5…dd08`, the file of that record. Passages of 512 tokens, the second half of each scored, as there.
+./experiments/lattice-split-smollm2-2026-11-17/README.md:37:This session has no build of llama.cpp. `shape/npforward.py` runs the model from its GGUF file in NumPy: the tokenizer from the file's merges, 32-bit floats. The model, the text and the positions are the other record's: `SmolLM2-1.7B-Instruct-f16.gguf`, the wikitext-2 test set, passages of 512 tokens with the second half scored. Arms are scored on the first 16 of its 40 passages, 4,080 positions.
+./experiments/lattice-split-smollm2-2026-11-17/README.md:190:python3 $E/run.py reference --model SmolLM2-1.7B-Instruct-f16.gguf --text wiki.test.raw --work DIR > $E/reference.out
+./experiments/lattice-split-smollm2-2026-11-17/README.md:192:python3 $E/run.py score --model SmolLM2-1.7B-Instruct-f16.gguf --text wiki.test.raw --work DIR --out $E/results.jsonl ARM [ARM ...]
+./experiments/lattice-split-smollm2-2026-11-17/README.md:194:python3 $E/layer_error.py --model SmolLM2-1.7B-Instruct-f16.gguf --text wiki.test.raw --work DIR > $E/layer_error.out
+./experiments/lattice-split-smollm2-2026-11-17/layer_error.py:16:  python3 layer_error.py --model M.gguf --text wiki.test.raw --work DIR > layer_error.out
+./experiments/lattice-split-smollm2-2026-11-17/run.py:10:  python3 run.py reference --model M.gguf --text wiki.test.raw --work DIR
+./experiments/lattice-split-smollm2-2026-11-17/run.py:14:  python3 run.py score --model M.gguf --text wiki.test.raw --work DIR --out results.jsonl ARM [ARM ...]
+./experiments/lattice-split-smollm2-2026-11-17/run.py:59:TEXT_SHA = "173c87a53759e0201f33e0ccf978e510c2042d7f2cb78229d9a50d79b9e7dd08"
+$ grep -rn -E '173c87a5|wiki\.test\.raw|wikitext' README.md notes docs shape experiments/lattice-split-smollm2-2026-11-17 2>/dev/null | head -60
+README.md:163:- **The matrix does not need a text with a meaning.** Made from random pieces of the model's own vocabulary, it buys the ball arm 88.6 percent of what the wikitext matrix buys on SmolLM2, and llama.cpp's `Q4_K_M` 95.5 percent. On Qwen2.5 it does the ball arm neither good nor harm.
+README.md:169:- **All three hold on both models.** The ball arm at 4.5 bits is under `Q4_K_M` at 4.8 bits by 13.2 and 9.3 errors with no matrix on either side, by 11.2 and 5.0 with the wikitext matrix on both, and by 8.7 and 3.6 with a matrix from noise on its side against the wikitext matrix on the other.
+README.md:171:- **On Qwen2.5 the ball arm is best with no matrix on this text.** Both matrices cost it 2 to 3 errors. Its gain from the wikitext matrix on prose was a gain on the kind of text the matrix was made from.
+README.md:175:- **With no matrix on either side the ball arm is behind `Q4_K_M` on this model**: 0.0478 against 0.0432 on the wikitext text, 4.9 errors, and 8.3 errors behind on Python. On the two earlier models it was 9 to 15 errors ahead.
+README.md:176:- **With a matrix it is far ahead, as on the other two**: 18.2 and 17.0 errors with the wikitext matrix on both sides, 11.1 and 13.7 with a matrix from noise against the wikitext matrix. Those two comparisons now hold on three models and two texts.
+notes/issue15-proposal-check.md:21:| 1 | `EBG128:b560s16`: mean KL 0.0195 and 93.1 percent first-choice agreement at 4.50 bits | Confirmed, on one model and one text | 0.019549 and 93.08 percent on `Qwen2.5-1.5B-Instruct`, wikitext-2 test set, 10,200 positions. The bits are log2 of the codebook and 16 for the scale. No file of that size exists | measured, `experiments/model-output-qwen25-2026-11-17/results.jsonl` |
+notes/issue15-proposal-check.md:50:**What can be run here now, and is planned.** An importance matrix from the wikitext-2 training text, llama.cpp's `Q4_K_M` and `Q4_0` made with it, and both scored on the test text beside the arms above, on both models. The calibration text is from the same source as the test text, which favours the baseline. This answers the question in the measure the records use.
+shape/npforward.py:16:file, would not be those the harness scores. On the committed wikitext-2 test text (SHA-256
+shape/npforward.py:17:`173c87a5...`, 303,415 tokens, 20,679 `Nd` digits and one `No` character `½` at char 1,015,754),
+shape/npforward.py:27:  ids = m.tokenize(open("wiki.test.raw", encoding="utf-8").read())
+shape/test_npforward.py:62:        # Reproduce the exact wiki.test.raw '4 ½' SmolLM2 BPE divergence:
+experiments/lattice-split-smollm2-2026-11-17/PREREG.md:17:**Model**: `SmolLM2-1.7B-Instruct-f16.gguf`, SHA-256 `cf3f0569…0852`, the file of that record. **Text**: the wikitext-2 test set, SHA-256 `173c87a5…dd08`, the file of that record. Passages of 512 tokens, the second half of each scored, as there.
+experiments/lattice-split-smollm2-2026-11-17/README.md:37:This session has no build of llama.cpp. `shape/npforward.py` runs the model from its GGUF file in NumPy: the tokenizer from the file's merges, 32-bit floats. The model, the text and the positions are the other record's: `SmolLM2-1.7B-Instruct-f16.gguf`, the wikitext-2 test set, passages of 512 tokens with the second half scored. Arms are scored on the first 16 of its 40 passages, 4,080 positions.
+experiments/lattice-split-smollm2-2026-11-17/README.md:190:python3 $E/run.py reference --model SmolLM2-1.7B-Instruct-f16.gguf --text wiki.test.raw --work DIR > $E/reference.out
+experiments/lattice-split-smollm2-2026-11-17/README.md:192:python3 $E/run.py score --model SmolLM2-1.7B-Instruct-f16.gguf --text wiki.test.raw --work DIR --out $E/results.jsonl ARM [ARM ...]
+experiments/lattice-split-smollm2-2026-11-17/README.md:194:python3 $E/layer_error.py --model SmolLM2-1.7B-Instruct-f16.gguf --text wiki.test.raw --work DIR > $E/layer_error.out
+experiments/lattice-split-smollm2-2026-11-17/layer_error.py:16:  python3 layer_error.py --model M.gguf --text wiki.test.raw --work DIR > layer_error.out
+experiments/lattice-split-smollm2-2026-11-17/run.py:10:  python3 run.py reference --model M.gguf --text wiki.test.raw --work DIR
+experiments/lattice-split-smollm2-2026-11-17/run.py:14:  python3 run.py score --model M.gguf --text wiki.test.raw --work DIR --out results.jsonl ARM [ARM ...]
+experiments/lattice-split-smollm2-2026-11-17/run.py:59:TEXT_SHA = "173c87a53759e0201f33e0ccf978e510c2042d7f2cb78229d9a50d79b9e7dd08"
+> build · deepseek-v4.1-flash
+$ grep -n -E 'wikitext|wiki\.test|SHA-256|archive|zip|URL|http' experiments/model-output-smollm2-2026-11-17/README.md experiments/model-output-smollm2-2026-11-17/PREREG.md 2>/dev/null | head -50
+experiments/model-output-smollm2-2026-11-17/README.md:28:**Model.** `SmolLM2-1.7B-Instruct`, the 16-bit float GGUF of `bartowski/SmolLM2-1.7B-Instruct-GGUF`, SHA-256 `cf3f0569a9d0b56d5d3b5b7944768c71bd2fef789f8b36b1b85a05d390850852`. A conversion of the publisher's weights by a third party. 24 layers, 168 block matrices, 1.61 billion block weights, rows of 2,048 or 8,192.
+experiments/model-output-smollm2-2026-11-17/README.md:30:**Text and score.** As in the Qwen2.5 record: the wikitext-2 test set, 40 passages of 512 tokens with the second half scored, 10,200 positions, `llama-perplexity --kl-divergence` at llama.cpp commit `eada89c` on 4 CPU threads. The reference perplexity is 9.43. llama.cpp's files were made with only the block matrices changed and no importance matrix.
+experiments/model-output-smollm2-2026-11-17/README.md:158:llama-perplexity -m SmolLM2-1.7B-Instruct-f16.gguf -f wiki.test.raw --chunks 40 -c 512 -t 4 --kl-divergence-base base.kld
+experiments/model-output-smollm2-2026-11-17/PREREG.md:16:**Model: `SmolLM2-1.7B-Instruct`.** A third publisher and a third family: the Llama layout, 24 layers, 168 block matrices holding 1.61 billion weights, rows of 2,048 or 8,192, one token table used at both ends, no separate output matrix. The file is `SmolLM2-1.7B-Instruct-f16.gguf` from `bartowski/SmolLM2-1.7B-Instruct-GGUF`, a 16-bit float conversion of the publisher's weights, SHA-256 `cf3f0569a9d0b56d5d3b5b7944768c71bd2fef789f8b36b1b85a05d390850852`. The publisher's own GGUF repository holds only a 4-bit file.
+experiments/model-output-smollm2-2026-11-17/PREREG.md:18:**Text: the wikitext-2 test set**, the file of the Qwen2.5 run, SHA-256 `173c87a53759e0201f33e0ccf978e510c2042d7f2cb78229d9a50d79b9e7dd08`. 40 passages of 512 tokens, the second half of each scored. So this is a third model and not a third text.
+experiments/model-output-smollm2-2026-11-17/PREREG.md:30:`Q4_0` is 4.500 bits per block weight (SHA-256 `ee1c87054df98b36e4b32539fe99fba817ae8e9704080c0165d327f6340f081a`). `Q4_K_M` is 4.822 (SHA-256 `25e0bcfb12f106a5556863f7a94a88aaa0bcdcf1ae76c8034c6c690fabfccdf9`): 144 matrices in `Q4_K` and 24 in `Q6_K`. No importance matrix was used.
+$ grep -rn -E 'wikitext-2-raw|wikitext-2\.zip|test\.raw|validation\.raw|train\.raw' experiments/model-output-smollm2-2026-11-17 experiments/lattice-split-smollm2-2026-11-17 2>/dev/null | head -40
+experiments/model-output-smollm2-2026-11-17/README.md:158:llama-perplexity -m SmolLM2-1.7B-Instruct-f16.gguf -f wiki.test.raw --chunks 40 -c 512 -t 4 --kl-divergence-base base.kld
+experiments/lattice-split-smollm2-2026-11-17/README.md:190:python3 $E/run.py reference --model SmolLM2-1.7B-Instruct-f16.gguf --text wiki.test.raw --work DIR > $E/reference.out
+experiments/lattice-split-smollm2-2026-11-17/README.md:192:python3 $E/run.py score --model SmolLM2-1.7B-Instruct-f16.gguf --text wiki.test.raw --work DIR --out $E/results.jsonl ARM [ARM ...]
+experiments/lattice-split-smollm2-2026-11-17/README.md:194:python3 $E/layer_error.py --model SmolLM2-1.7B-Instruct-f16.gguf --text wiki.test.raw --work DIR > $E/layer_error.out
+experiments/lattice-split-smollm2-2026-11-17/layer_error.py:16:  python3 layer_error.py --model M.gguf --text wiki.test.raw --work DIR > layer_error.out
+experiments/lattice-split-smollm2-2026-11-17/run.py:10:  python3 run.py reference --model M.gguf --text wiki.test.raw --work DIR
+experiments/lattice-split-smollm2-2026-11-17/run.py:14:  python3 run.py score --model M.gguf --text wiki.test.raw --work DIR --out results.jsonl ARM [ARM ...]
+> build · deepseek-v4.1-flash
+Let me fetch the corpus and tokenizer to independently reproduce the commit's audit numbers, while I build the exhaustive checker.
+$ cd /tmp && curl -fsSL --max-time 120 https://s3.amazonaws.com/research.metamind.io/wikitext/wikitext-2-raw-v1.zip -o wikitext-2-raw-v1.zip && unzip -o -q wikitext-2-raw-v1.zip -d wt2 && find wt2 -name 'wiki.test.raw' -exec sha256sum {} \; && wc -c wt2/wikitext-2-raw/wiki.test.raw
+[wikitext-2-raw-v1.zip]
+  End-of-central-directory signature not found.  Either this file is not
+  a zipfile, or it constitutes one disk of a multi-part archive.  In the
+  latter case the central directory and zipfile comment will be found on
+  the last disk(s) of this archive.
+unzip:  cannot find zipfile directory in one of wikitext-2-raw-v1.zip or
+        wikitext-2-raw-v1.zip.zip, and cannot find wikitext-2-raw-v1.zip.ZIP, period.
+$ cd /tmp && curl -fsSL --max-time 120 https://huggingface.co/HuggingFaceTB/SmolLM2-1.7B-Instruct/resolve/main/tokenizer.json -o smollm2-tokenizer.json && wc -c smollm2-tokenizer.json && python3 - <<'PY'
+import json
+j=json.load(open('/tmp/smollm2-tokenizer.json'))
+print(j.get('model',{}).get('type'), len(j['model']['vocab']), len(j['model']['merges']))
+print('merges sample', j['model']['merges'][:3])
+print('pre_tokenizer', json.dumps(j.get('pre_tokenizer'))[:400])
+PY
+2104556 smollm2-tokenizer.json
+BPE 49152 48900
+merges sample ['Ġ t', 'Ġ a', 'i n']
+pre_tokenizer {"type": "Sequence", "pretokenizers": [{"type": "Digits", "individual_digits": true}, {"type": "ByteLevel", "add_prefix_space": false, "trim_offsets": true, "use_regex": true}]}
+> build · deepseek-v4.1-flash
+The tokenizer is available (49,152 vocab, 48,900 merges; its own HF pre-tokenizer uses `Digits(individual_digits=true)`). The S3 zip failed, so let me fetch the test text from Hugging Face.
+$ cd /tmp && for u in \
+ 'https://huggingface.co/datasets/Salesforce/wikitext/resolve/main/wikitext-2-raw-v1/test.raw' \
+ 'https://huggingface.co/datasets/iohadrubin/wikitext-2-raw-v1/resolve/main/test.raw' \
+ 'https://huggingface.co/datasets/wikitext/resolve/main/wikitext-2-raw-v1/test.raw'; do
+  echo "TRY $u"
+  if curl -fsSL --max-time 60 "$u" -o wiki.test.raw; then echo OK; break; fi
+done
+wc -c wiki.test.raw 2>/dev/null && sha256sum wiki.test.raw 2>/dev/null && head -c 200 wiki.test.raw 2>/dev/null
+TRY https://huggingface.co/datasets/Salesforce/wikitext/resolve/main/wikitext-2-raw-v1/test.raw
+curl: (22) The requested URL returned error: 404
+TRY https://huggingface.co/datasets/iohadrubin/wikitext-2-raw-v1/resolve/main/test.raw
+curl: (22) The requested URL returned error: 401
+TRY https://huggingface.co/datasets/wikitext/resolve/main/wikitext-2-raw-v1/test.raw
+curl: (22) The requested URL returned error: 404
+$ ls -la /tmp/wikitext-2-raw-v1.zip; head -c 300 /tmp/wikitext-2-raw-v1.zip | strings | head -10; find [REDACTED_SECRET:unix_home_path]/.cache -iname 'wiki.test.raw' -o -iname '*wikitext*' 2>/dev/null | head -20
+-rw-r--r-- 1 shahid shahid 467 Nov 22 20:12 /tmp/wikitext-2-raw-v1.zip
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>PermanentRedirect</Code><Message>The bucket you are attempting to access must be addressed using the specified endpoint. Please send all future requests to this endpoint.</Message><Bucket>research.metamind.io</Bucket><Endpoint>research.metamind.io.
+[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sq37-dsgo/experiments/third-model-llama32-2026-11-18/results-wikitext.jsonl
+> build · deepseek-v4.1-flash
+$ curl -fsSL --max-time 60 'https://huggingface.co/api/datasets/Salesforce/wikitext/tree/main?recursive=true' | head -c 4000
+[{"type":"directory","oid":"a19074c9596bf624f0a021044650706ed3ef1687","size":0,"path":"wikitext-103-raw-v1"},{"type":"directory","oid":"3cdf9d5630fac64c33bcc4b996e442d2ca8a4b06","size":0,"path":"wikitext-103-v1"},{"type":"directory","oid":"ba046aaa541c363ee66e64e8e5003be2e3560054","size":0,"path":"wikitext-2-raw-v1"},{"type":"directory","oid":"92e20708412463eccb214b8c4addd38b1b04e97c","size":0,"path":"wikitext-2-v1"},{"type":"file","oid":"957b2579c6ef20995a09efd9a17f8fd90606f5ed","size":1174,"path":".gitattributes"},{"type":"file","oid":"2a4fec2bc8df76c9d4da1c8e8865b625eb221c76","size":10464,"path":"README.md"},{"type":"file","oid":"6ba58cb2514e5816aa401f841c34a0e3a6b727b4","size":732610,"lfs":{"oid":"5f1bea067869d04849c0f975a2b29c4ff47d867f484f5010ea5e861eab246d91","size":732610,"pointerSize":131},"xetHash":"7de3dcce1cea5e705855da1066e35fa2936b25bfeda0133d1cb6662410de1561","path":"wikitext-103-raw-v1/test-00000-of-00001.parquet"},{"type":"file","oid":"1806afe43f6e4abb6f503df3cd08638bce806d49","size":156987808,"lfs":{"oid":"74da360f23826045b3e6ac6375411fdb15f003030aa74f2596ed08b857cb9212","size":156987808,"pointerSize":134},"xetHash":"8d76dead9d8253b6b8ec0ebefbd6882c9f7894b6c227791c44a9f2db8bd20882","path":"wikitext-103-raw-v1/train-00000-of-00002.parquet"},{"type":"file","oid":"2b494c50c58fff9343b7af61c2f73c529bcc5629","size":157088770,"lfs":{"oid":"ba090ac30dbf5461e8dcbdd1a1b8e6f3cf9c2c756d64f0c1220450acd514f720","size":157088770,"pointerSize":134},"xetHash":"253fd06d5ac818631d776111cf579826884f397f9cbafc88539c34f62417a4f7","path":"wikitext-103-raw-v1/train-00001-of-00002.parquet"},{"type":"file","oid":"41c5457d2df9e8f98a0629fe0039de49edbba387","size":657209,"lfs":{"oid":"204929b7ff9d6184953f867dedb860e40aa69c078fc1e54b3baaa8fb28511c4c","size":657209,"pointerSize":131},"xetHash":"e2fa7c93f2d790192dbfa32859e3ae2c7d5ff26ec9cc6013fa3f5c71c2c3f5d9","path":"wikitext-103-raw-v1/validation-00000-of-00001.parquet"},{"type":"file","oid":"c6189462a24639f57711a26da55ab52378a64a54","size":721735,"lfs":{"oid":"abdfc9f83b1103b502924072460d4c92f277c9b49c313cef3e48cfcf7428e125","size":721735,"pointerSize":131},"xetHash":"294e45f37af2d7524684dd0775c6a69316430cb66ad03dfd55e83fd3082eb7a7","path":"wikitext-103-v1/test-00000-of-00001.parquet"},{"type":"file","oid":"c3db0cd513c4b95402e2562b347710317fb47a54","size":155788327,"lfs":{"oid":"c2ecca8c3250e79518e45d125f3a9a757d8014f6b2d8435c602be87c1f79ec3b","size":155788327,"pointerSize":134},"xetHash":"1ecdef034bb587d42c525c194a0971d1de3582d332840e55973f1d83220e0761","path":"wikitext-103-v1/train-00000-of-00002.parquet"},{"type":"file","oid":"b28a21475364003827a9eaecd06f5ca40a441f2e","size":155928670,"lfs":{"oid":"720f2503551f33c25bb822aad74d699fee4d5331a7373d0c262f1bfb01354fcf","size":155928670,"pointerSize":134},"xetHash":"a04be03b46aa6fe74a25e2a280e31c9628101567d0644277de90cb40f94b1d0b","path":"wikitext-103-v1/train-00001-of-00002.parquet"},{"type":"file","oid":"644647ebfe80179dc8ce4185c1e01116da42fa1e","size":655106,"lfs":{"oid":"a586125adab06f115018c43507ac267ea70850ce6218cbb96e08bb3b4db0899b","size":655106,"pointerSize":131},"xetHash":"bff22ae063c84f4109ef9dc37f2086a760564f69e405d4642fd47c49db93a1ff","path":"wikitext-103-v1/validation-00000-of-00001.parquet"},{"type":"file","oid":"6ba58cb2514e5816aa401f841c34a0e3a6b727b4","size":732610,"lfs":{"oid":"5f1bea067869d04849c0f975a2b29c4ff47d867f484f5010ea5e861eab246d91","size":732610,"pointerSize":131},"xetHash":"7de3dcce1cea5e705855da1066e35fa2936b25bfeda0133d1cb6662410de1561","path":"wikitext-2-raw-v1/test-00000-of-00001.parquet"},{"type":"file","oid":"f0ce4bc13873f9e74671a2fbf874f54f85110fc1","size":6357543,"lfs":{"oid":"e83889baabc497075506f91975be5fac0d45c5290b6b20582c8cd1e853d0c9f7","size":6357543,"pointerSize":132},"xetHash":"70b75dfe5ef7d36ddba34bece99a73e817403a79cb985d1b92291e672521ffa1","path":"wikitext-2-raw-v1/train-00000-of-00001.parquet"},{"type":"file","oid":"41c5457d2df9e8f98a0629fe0039de49edbba387","size":657209,"lfs":{"oid":"204929curl: Failed writing body
+$ cat /tmp/wikitext-2-raw-v1.zip; echo; for u in \
+ 'https://research.metamind.io.s3.amazonaws.com/wikitext/wikitext-2-raw-v1.zip' \
+ 'https://s3.amazonaws.com/research.metamind.io/wikitext/wikitext-2-raw-v1.zip?x-id=GetObject'; do
+ echo "TRY $u"; if curl -fsSL --max-time 90 "$u" -o /tmp/wt2.zip; then echo OK; break; fi; done
+ls -l /tmp/wt2.zip 2>/dev/null; file /tmp/wt2.zip 2>/dev/null
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>PermanentRedirect</Code><Message>The bucket you are attempting to access must be addressed using the specified endpoint. Please send all future requests to this endpoint.</Message><Bucket>research.metamind.io</Bucket><Endpoint>research.metamind.io.s3.amazonaws.com</Endpoint><RequestId>VCEP7YRKDVDM38QQ</RequestId><HostId>Wf/PIqpAo0SREK1sbIF565EJvQHRye11n8b4dZauutl/jN4nmJZeavvL0O9glOAFM5KYnLn4ChA=</HostId></Error>
+TRY https://research.metamind.io.s3.amazonaws.com/wikitext/wikitext-2-raw-v1.zip
+curl: (60) SSL: no alternative certificate subject name matches target hostname 'research.metamind.io.s3.amazonaws.com'
+More details here: https://curl.se/docs/sslcerts.html
+
+curl failed to verify the legitimacy of the server and therefore could not
+establish a secure connection to it. To learn more about this situation and
+how to fix it, please visit the webpage mentioned above.
+TRY https://s3.amazonaws.com/research.metamind.io/wikitext/wikitext-2-raw-v1.zip?x-id=GetObject
+OK
+-rw-r--r-- 1 shahid shahid 487 Nov 22 20:13 /tmp/wt2.zip
+/tmp/wt2.zip: XML 1.0 document, ASCII text, with very long lines (448)
+> build · deepseek-v4.1-flash
+Now I'll write the exhaustive independent checker in /tmp (no repo writes).
+← Write /tmp/audit_npforward.py
+Created file successfully: /tmp/audit_npforward.py
+> build · deepseek-v4.1-flash
+$ python3 -c 'import pyarrow; print("pyarrow", pyarrow.__version__)' 2>&1 | tail -1; python3 -c 'import pandas; print("pandas", pandas.__version__)' 2>&1 | tail -1; curl -fsSL --max-time 120 'https://huggingface.co/datasets/Salesforce/wikitext/resolve/main/wikitext-2-raw-v1/test-00000-of-00001.parquet' -o /tmp/wt2-test.parquet && ls -l /tmp/wt2-test.parquet
+ModuleNotFoundError: No module named 'pyarrow'
+ModuleNotFoundError: No module named 'pandas'
+-rw-r--r-- 1 shahid shahid 732610 Nov 22 20:13 /tmp/wt2-test.parquet
+$ time python3 -I -B /tmp/audit_npforward.py 2>&1 | tee /tmp/audit_npforward.out; echo "EXIT=${PIPESTATUS[0]}"
+=== 0. environment ===
+python 3.14.8 | unicodedata 16.0.0
+
+=== A. exhaustive 0..0x10FFFF category parity ===
+expected N total 1911 {'Nd': 760, 'Nl': 236, 'No': 915}
+got N total 1911
+N list exact match: True
+concat preserves input: True
+no empty span: True
+every number span is exactly one char: True
+every number span char is category N: True
+every non-number span contains no category-N char: True
+per-codepoint single-char mismatches: 0
+Lo chars with str.isnumeric(): 91 | wrongly split: 0
+CJK five/two categories: Lo Lo | split? False False
+' 五二' spans: [(False, ' 五二')]
+Lo numeric sample: U+3405 '㐅', U+3483 '㒃', U+382A '㠪', U+3B4D '㭍', U+4E00 '一', U+4E03 '七', U+4E07 '万', U+4E09 '三', U+4E24 '两', U+4E5D '九', U+4E8C '二', U+4E94 '五'
+isnumeric-but-not-N chars: 91 | wrongly split: 0
+
+=== B. edge inputs ===
+empty: []
+"1": [(True, '1')]
+"12a": [(True, '1'), (True, '2'), (False, 'a')]
+"a1": [(False, 'a'), (True, '1')]
+"0123456789" span count: 10 | all one-char number: True
+encode("") : []
+encode("1234") len: 4 [49, 50, 51, 52]
+encode("4 ½") len/ids: 4 [52, 32, 194, 189]
+split U+D800.. (1 chars): [(False, '\ud800')]
+encode surrogate U+D800.. raised UnicodeEncodeError
+split U+DFFF.. (1 chars): [(False, '\udfff')]
+encode surrogate U+DFFF.. raised UnicodeEncodeError
+split U+D83D.. (2 chars): [(False, '\ud83d\ude00')]
+encode surrogate U+D83D.. raised UnicodeEncodeError
+input  NoneType         None -> split TypeError: text must be str  encode TypeError
+input       int          123 -> split TypeError: text must be str  encode TypeError
+input     float          1.0 -> split TypeError: text must be str  encode TypeError
+input      bool         True -> split TypeError: text must be str  encode TypeError
+input     bytes        b'12' -> split TypeError: text must be str  encode TypeError
+input bytearray bytearray(b'12') -> split TypeError: text must be str  encode TypeError
+input      list        ['1'] -> split TypeError: text must be str  encode TypeError
+input     tuple       ('1',) -> split TypeError: text must be str  encode TypeError
+input    StrSub         '12' -> split TypeError: text must be str  encode TypeError
+
+=== C. other digit/number handling in npforward.py ===
+_DIGIT still present: False
+_PIECE pattern: 's|'t|'re|'ve|'m|'ll|'d| ?[^\W\d_]+| ?\d+| ?(?:[^\s\w]|_)+|\s+(?!\S)|\s+
+_PIECE has \d alternatives: ['\\d', '\\d']
+non-number spans that still contain an N char: 0
+non-N chars where [^\W\d_] != \p{L}: 0 []
+non-N chars where (?:[^\s\w]|_) != [^\s\p{L}\p{N}]: 0 []
+Python \s vs upstream White_Space: py-only ['0x1c', '0x1d', '0x1e', '0x1f'] up-only []
+
+=== D. old \d Pass-1 vs new \p{N} Pass-1 ===
+"4 ½" old: ['4', ' ½']
+"4 ½" new: ['4', ' ', '½']
+" Ⅱ" old: [' Ⅱ'] new: [' ', 'Ⅱ']
+" 五" old: [' 五'] new: [' 五']
+"the 12" old: ['the', ' ', '1', '2'] new: ['the', ' ', '1', '2']
+N codepoints whose token pieces change in any tested context: {'Nd': 0, 'Nl': 236, 'No': 915} | unchanged: {'Nd': 760, 'Nl': 0, 'No': 0}
+  example U+00B2 No ' ²' [' ²'] [' ', '²']
+  example U+00B3 No ' ³' [' ³'] [' ', '³']
+  example U+00B9 No ' ¹' [' ¹'] [' ', '¹']
+  example U+00BC No ' ¼' [' ¼'] [' ', '¼']
+  example U+00BD No ' ½' [' ½'] [' ', '½']
+  example U+00BE No ' ¾' [' ¾'] [' ', '¾']
+Nd multi-digit runs where old != new: 0 []
+
+=== E. parity with llama.cpp src/unicode-data.cpp at eada89c ===
+upstream N total: 1831 | local Python N total: 1911
+local-only (Python N, upstream not): 80 ['0x10d40', '0x10d41', '0x10d42', '0x10d43', '0x10d44', '0x10d45', '0x10d46', '0x10d47', '0x10d48', '0x10d49', '0x116d0', '0x116d1']
+upstream-only (upstream N, local not): 0 []
+local-only by category: {'Nd': 80}
+upstream-only by category: {}
+
+=== F. test-file portability check (shape/test_npforward.py:105) ===
+current local N total: 1911 | test asserts >= 1900
+This passes only on Python whose unicodedata has >=1900 N chars (here 16.0.0).
+On system python3.13 (Unicode 15.1.0) N total is 1831 -> the assertion would fail.
+
+=== SUMMARY ===
+category parity: PASS
+CJK Lo not split: PASS
+upstream table parity: CHECK
+
+real	2m46.656s
+user	0m7.978s
+sys	0m0.396s
+EXIT=0
+> build · deepseek-v4.1-flash
+Critical finding: upstream llama.cpp at `eada89c` carries a **Unicode 15.1** table (1,831 N chars), while this environment's Python 3.14 uses **Unicode 16.0** (1,911). Python 3.14 therefore splits 80 code points that llama.cpp treats as non-numbers. Let me pin that down exactly.
+$ curl -fsSL --max-time 60 'https://datasets-server.huggingface.co/rows?dataset=Salesforce%2Fwikitext&config=wikitext-2-raw-v1&split=test&offset=0&length=2' | python3 -c 'import sys,json; j=json.load(sys.stdin); print(j.get("num_rows_total"), j.get("features")); print(repr(j["rows"][0]["row"]["text"][:200])); print(repr(j["rows"][1]["row"]["text"][:200]))'
+4358 [{'feature_idx': 0, 'name': 'text', 'type': {'dtype': 'string', '_type': 'Value'}}]
+''
+' = Robert Boulter = \n'
+$ python3.13 - <<'PY'
+import re, unicodedata
+block=open('/tmp/llama-unicode-data.cpp').read().split('unicode_ranges_flags = {',1)[1].split('};',1)[0]
+pairs=[(int(a,16),int(b,16)) for a,b in re.findall(r'\{0x([0-9A-Fa-f]+),\s*0x([0-9A-Fa-f]+)\}',block)]
+up=set()
+for i,(s,f) in enumerate(pairs[:-1]):
+    if f & 2: up.update(range(s,pairs[i+1][0]))
+py={cp for cp in range(0x110000) if unicodedata.category(chr(cp)) in ('Nd','Nl','No')}
+print("python",unicodedata.unidata_version,"N",len(py),"upstream",len(up))
+print("py-only",len(py-up),sorted(py-up)[:10])
+print("up-only",len(up-py),sorted(up-py)[:10])
+print("sets equal:",py==up)
+PY
+python 15.1.0 N 1831 upstream 1831
+py-only 0 []
+up-only 0 []
+sets equal: True
+$ python3 - <<'PY'
+import re, unicodedata
+block=open('/tmp/llama-unicode-data.cpp').read().split('unicode_ranges_flags = {',1)[1].split('};',1)[0]
+pairs=[(int(a,16),int(b,16)) for a,b in re.findall(r'\{0x([0-9A-Fa-f]+),\s*0x([0-9A-Fa-f]+)\}',block)]
+up=set()
+for i,(s,f) in enumerate(pairs[:-1]):
+    if f & 2: up.update(range(s,pairs[i+1][0]))
+py16={cp for cp in range(0x110000) if unicodedata.category(chr(cp)) in ('Nd','Nl','No')}
+diff=sorted(py16-up)
+print("upstream N:",len(up),"| py3.14 N:",len(py16),"| py3.14-only:",len(diff))
+for cp in diff:
+    try: name=unicodedata.name(chr(cp))
+    except ValueError: name='?'
+    print(f"U+{cp:05X} {unicodedata.category(chr(cp))} {chr(cp)} {name}")
+PY
+upstream N: 1831 | py3.14 N: 1911 | py3.14-only: 80
+U+10D40 Nd 𐵀 GARAY DIGIT ZERO
+U+10D41 Nd 𐵁 GARAY DIGIT ONE
+U+10D42 Nd 𐵂 GARAY DIGIT TWO
+U+10D43 Nd 𐵃 GARAY DIGIT THREE
+U+10D44 Nd 𐵄 GARAY DIGIT FOUR
+U+10D45 Nd 𐵅 GARAY DIGIT FIVE
+U+10D46 Nd 𐵆 GARAY DIGIT SIX
+U+10D47 Nd 𐵇 GARAY DIGIT SEVEN
+U+10D48 Nd 𐵈 GARAY DIGIT EIGHT
+U+10D49 Nd 𐵉 GARAY DIGIT NINE
+U+116D0 Nd 𑛐 MYANMAR PAO DIGIT ZERO
+U+116D1 Nd 𑛑 MYANMAR PAO DIGIT ONE
+U+116D2 Nd 𑛒 MYANMAR PAO DIGIT TWO
+U+116D3 Nd 𑛓 MYANMAR PAO DIGIT THREE
+U+116D4 Nd 𑛔 MYANMAR PAO DIGIT FOUR
+U+116D5 Nd 𑛕 MYANMAR PAO DIGIT FIVE
+U+116D6 Nd 𑛖 MYANMAR PAO DIGIT SIX
+U+116D7 Nd 𑛗 MYANMAR PAO DIGIT SEVEN
+U+116D8 Nd 𑛘 MYANMAR PAO DIGIT EIGHT
+U+116D9 Nd 𑛙 MYANMAR PAO DIGIT NINE
+U+116DA Nd 𑛚 MYANMAR EASTERN PWO KAREN DIGIT ZERO
+U+116DB Nd 𑛛 MYANMAR EASTERN PWO KAREN DIGIT ONE
+U+116DC Nd 𑛜 MYANMAR EASTERN PWO KAREN DIGIT TWO
+U+116DD Nd 𑛝 MYANMAR EASTERN PWO KAREN DIGIT THREE
+U+116DE Nd 𑛞 MYANMAR EASTERN PWO KAREN DIGIT FOUR
+U+116DF Nd 𑛟 MYANMAR EASTERN PWO KAREN DIGIT FIVE
+U+116E0 Nd 𑛠 MYANMAR EASTERN PWO KAREN DIGIT SIX
+U+116E1 Nd 𑛡 MYANMAR EASTERN PWO KAREN DIGIT SEVEN
+U+116E2 Nd 𑛢 MYANMAR EASTERN PWO KAREN DIGIT EIGHT
+U+116E3 Nd 𑛣 MYANMAR EASTERN PWO KAREN DIGIT NINE
+U+11BF0 Nd 𑯰 SUNUWAR DIGIT ZERO
+U+11BF1 Nd 𑯱 SUNUWAR DIGIT ONE
+U+11BF2 Nd 𑯲 SUNUWAR DIGIT TWO
+U+11BF3 Nd 𑯳 SUNUWAR DIGIT THREE
+U+11BF4 Nd 𑯴 SUNUWAR DIGIT FOUR
+U+11BF5 Nd 𑯵 SUNUWAR DIGIT FIVE
+U+11BF6 Nd 𑯶 SUNUWAR DIGIT SIX
+U+11BF7 Nd 𑯷 SUNUWAR DIGIT SEVEN
+U+11BF8 Nd 𑯸 SUNUWAR DIGIT EIGHT
+U+11BF9 Nd 𑯹 SUNUWAR DIGIT NINE
+U+16130 Nd 𖄰 GURUNG KHEMA DIGIT ZERO
+U+16131 Nd 𖄱 GURUNG KHEMA DIGIT ONE
+U+16132 Nd 𖄲 GURUNG KHEMA DIGIT TWO
+U+16133 Nd 𖄳 GURUNG KHEMA DIGIT THREE
+U+16134 Nd 𖄴 GURUNG KHEMA DIGIT FOUR
+U+16135 Nd 𖄵 GURUNG KHEMA DIGIT FIVE
+U+16136 Nd 𖄶 GURUNG KHEMA DIGIT SIX
+U+16137 Nd 𖄷 GURUNG KHEMA DIGIT SEVEN
+U+16138 Nd 𖄸 GURUNG KHEMA DIGIT EIGHT
+U+16139 Nd 𖄹 GURUNG KHEMA DIGIT NINE
+U+16D70 Nd 𖵰 KIRAT RAI DIGIT ZERO
+U+16D71 Nd 𖵱 KIRAT RAI DIGIT ONE
+U+16D72 Nd 𖵲 KIRAT RAI DIGIT TWO
+U+16D73 Nd 𖵳 KIRAT RAI DIGIT THREE
+U+16D74 Nd 𖵴 KIRAT RAI DIGIT FOUR
+U+16D75 Nd 𖵵 KIRAT RAI DIGIT FIVE
+U+16D76 Nd 𖵶 KIRAT RAI DIGIT SIX
+U+16D77 Nd 𖵷 KIRAT RAI DIGIT SEVEN
+U+16D78 Nd 𖵸 KIRAT RAI DIGIT EIGHT
+U+16D79 Nd 𖵹 KIRAT RAI DIGIT NINE
+U+1CCF0 Nd 𜳰 OUTLINED DIGIT ZERO
+U+1CCF1 Nd 𜳱 OUTLINED DIGIT ONE
+U+1CCF2 Nd 𜳲 OUTLINED DIGIT TWO
+U+1CCF3 Nd 𜳳 OUTLINED DIGIT THREE
+U+1CCF4 Nd 𜳴 OUTLINED DIGIT FOUR
+U+1CCF5 Nd 𜳵 OUTLINED DIGIT FIVE
+U+1CCF6 Nd 𜳶 OUTLINED DIGIT SIX
+U+1CCF7 Nd 𜳷 OUTLINED DIGIT SEVEN
+U+1CCF8 Nd 𜳸 OUTLINED DIGIT EIGHT
+U+1CCF9 Nd 𜳹 OUTLINED DIGIT NINE
+U+1E5F1 Nd 𞗱 OL ONAL DIGIT ZERO
+U+1E5F2 Nd 𞗲 OL ONAL DIGIT ONE
+U+1E5F3 Nd 𞗳 OL ONAL DIGIT TWO
+U+1E5F4 Nd 𞗴 OL ONAL DIGIT THREE
+U+1E5F5 Nd 𞗵 OL ONAL DIGIT FOUR
+U+1E5F6 Nd 𞗶 OL ONAL DIGIT FIVE
+U+1E5F7 Nd 𞗷 OL ONAL DIGIT SIX
+U+1E5F8 Nd 𞗸 OL ONAL DIGIT SEVEN
+U+1E5F9 Nd 𞗹 OL ONAL DIGIT EIGHT
+U+1E5FA Nd 𞗺 OL ONAL DIGIT NINE
+> build · deepseek-v4.1-flash
+Confirmed: upstream table is exactly Unicode 15.1 (matches Python 3.13). Python 3.14 adds 80 Nd digits from six Unicode‑16 scripts. Now let me reconstruct the corpus and reproduce the commit's token audit.
+← Write /tmp/fetch_wiki_rows.py
+Created file successfully: /tmp/fetch_wiki_rows.py
+> build · deepseek-v4.1-flash
+$ time python3 -I -B /tmp/fetch_wiki_rows.py 2>&1 | tail -20
+rows 2800 / 4358
+rows 2900 / 4358
+rows 3000 / 4358
+rows 3100 / 4358
+rows 3200 / 4358
+rows 3300 / 4358
+rows 3400 / 4358
+rows 3500 / 4358
+rows 3600 / 4358
+rows 3700 / 4358
+rows 3800 / 4358
+rows 3900 / 4358
+rows 4000 / 4358
+rows 4100 / 4358
+rows 4200 / 4358
+rows 4300 / 4358
+rows 4358 / 4358
+fetched 4358 total 4358
+join_empty 1285622 bbf94c53a05abe9ee670d3b6343608095822c85e26de37c70b24fc571964574a
+join_nl 1289979 aca2f46735043bcfd0a44eca981d04627b9cdf74c4c9a04bf0856d04066f58fc
+
+real	0m8.490s
+user	0m0.229s
+sys	0m0.050s
+> build · deepseek-v4.1-flash
+$ websearch '173c87a53759e0201f33e0ccf978e510c2042d7f2cb78229d9a50d79b9e7dd08 wiki.test.raw'
+/usr/bin/bash: line 1: websearch: command not found
+$ python3 - <<'PY'
+import json, hashlib, unicodedata
+rows=json.load(open('/tmp/wt2_rows.json'))
+text=''.join(rows)
+print("rows",len(rows),"len",len(text),"expected sha 173c87a5...")
+print("nonempty rows not ending \\n:",sum(1 for r in rows if r and not r.endswith('\n')))
+print("empty rows:",sum(1 for r in rows if not r))
+print("rows with \\r:",sum(1 for r in rows if '\r' in r))
+variants={
+ 'raw':text,
+ 'plus_nl':text+'\n',
+ 'strip_plus_nl':text.rstrip('\n')+'\n',
+ 'crlf':text.replace('\n','\r\n'),
+ 'rstrip':text.rstrip(),
+ 'plus_two_nl':text+'\n\n',
+}
+for k,v in variants.items():
+    print(k,len(v),hashlib.sha256(v.encode()).hexdigest())
+from collections import Counter
+c=Counter(unicodedata.category(ch) for ch in text)
+print("N cats",{k:c[k] for k in ('Nd','Nl','No')},"total",sum(c[k] for k in ('Nd','Nl','No')))
+for cat in ('Nl','No'):
+    for i,ch in enumerate(text):
+        if unicodedata.category(ch)==cat:
+            print(cat,"U+%04X"%ord(ch),repr(ch),"pos",i,repr(text[max(0,i-15):i+15]))
+PY
+rows 4358 len 1285622 expected sha 173c87a5...
+nonempty rows not ending \n: 0
+empty rows: 1467
+rows with \r: 0
+raw 1285622 bbf94c53a05abe9ee670d3b6343608095822c85e26de37c70b24fc571964574a
+plus_nl 1285623 6fa22eb8ef293bae223382b4e35d878c3cb08cd604d3cb5abff3170cad317f3d
+strip_plus_nl 1285622 bbf94c53a05abe9ee670d3b6343608095822c85e26de37c70b24fc571964574a
+crlf 1288513 4f3e427e4aff23acff917a8a51aeae21bf12832256e26914c8fc250dcef4103c
+rstrip 1285620 de85240657f000587d55ce363a30d20d29be1e18e5e0692f0c98ef161591b768
+plus_two_nl 1285624 8bac8e8071c9388881ff944f786d2713cae28965dd0ea60c681eace7213b7d1e
+N cats {'Nd': 20679, 'Nl': 0, 'No': 1} total 20680
+No U+00BD '½' pos 1013580 'ded and died 4 ½ months later '
+> build · deepseek-v4.1-flash
+Character counts match (20,679 Nd, exactly one No `½`), but the reconstructed file's SHA and the `½` offset do not. Let me fetch the original archive properly.
+$ cd /tmp && for u in \
+ 'https://research.metamind.io.s3.amazonaws.com/wikitext/wikitext-2-raw-v1.zip' \
+ 'http://research.metamind.io.s3.amazonaws.com/wikitext/wikitext-2-raw-v1.zip' \
+ 'https://s3.amazonaws.com/research.metamind.io/wikitext/wikitext-2-raw-v1.zip'; do
+  echo "TRY $u"
+  if curl -k -fsSL --max-time 120 "$u" -o wt2orig.zip; then echo OK; file wt2orig.zip; break; fi
+done
+ls -l wt2orig.zip 2>/dev/null; file wt2orig.zip 2>/dev/null
+TRY https://research.metamind.io.s3.amazonaws.com/wikitext/wikitext-2-raw-v1.zip
+curl: (22) The requested URL returned error: 403
+TRY http://research.metamind.io.s3.amazonaws.com/wikitext/wikitext-2-raw-v1.zip
+curl: (22) The requested URL returned error: 403
+TRY https://s3.amazonaws.com/research.metamind.io/wikitext/wikitext-2-raw-v1.zip
+OK
+wt2orig.zip: XML 1.0 document, ASCII text, with very long lines (428)
+-rw-r--r-- 1 shahid shahid 467 Nov 22 20:18 wt2orig.zip
+wt2orig.zip: XML 1.0 document, ASCII text, with very long lines (428)
+> build · deepseek-v4.1-flash
+$ python3 - <<'PY'
+import json, hashlib
+rows=json.load(open('/tmp/wt2_rows.json'))
+print("empty rows:",sum(r=='' for r in rows),"| rows == '\\n':",sum(r=='\n' for r in rows),"| whitespace-only:",sum(r.strip()=='' and r!='' for r in rows))
+def pos(text):
+    i=text.find('½')
+    return i
+variants={}
+variants['raw']=''.join(rows)
+variants['add_empty_nl']=''.join(r if r else '\n' for r in rows)
+variants['add_empty_and_nlrow_nl']=''.join(r if r not in ('','\n') else (r+'\n') for r in rows)
+variants['add_empty_nl_and_nlrow_nl']=''.join(r if r else '\n' for r in rows)  # placeholder
+# add one newline to rows that are '' or '\n'
+variants['all_blank_plus_nl']=''.join((r+'\n') if r in ('','\n') else r for r in rows)
+# add newline only after '\n' rows too
+for k,v in variants.items():
+    print(k,"len",len(v),"half_pos",pos(v),"sha",hashlib.sha256(v.encode()).hexdigest())
+PY
+empty rows: 1467 | rows == '\n': 0 | whitespace-only: 0
+raw len 1285622 half_pos 1013580 sha bbf94c53a05abe9ee670d3b6343608095822c85e26de37c70b24fc571964574a
+add_empty_nl len 1287089 half_pos 1014667 sha 7952b062817620ac99b47296dc945942b55068d0e85baf1f95f300c7ad1480ef
+add_empty_and_nlrow_nl len 1287089 half_pos 1014667 sha 7952b062817620ac99b47296dc945942b55068d0e85baf1f95f300c7ad1480ef
+add_empty_nl_and_nlrow_nl len 1287089 half_pos 1014667 sha 7952b062817620ac99b47296dc945942b55068d0e85baf1f95f300c7ad1480ef
+all_blank_plus_nl len 1287089 half_pos 1014667 sha 7952b062817620ac99b47296dc945942b55068d0e85baf1f95f300c7ad1480ef
+> build · deepseek-v4.1-flash
+The `½` offset is exactly `1,013,580 + 2×1,087`, suggesting each blank line needs two newlines. Let me test that reconstruction.
+$ python3 - <<'PY'
+import json, hashlib
+rows=json.load(open('/tmp/wt2_rows.json'))
+for n in (1,2,3):
+    v=''.join(r if r else '\n'*n for r in rows)
+    print("blank_newlines",n,"len",len(v),"half_pos",v.find('½'),"sha",hashlib.sha256(v.encode()).hexdigest())
+    open(f'/tmp/wiki.test.raw.v{n}','w',encoding='utf-8').write(v)
+PY
+blank_newlines 1 len 1287089 half_pos 1014667 sha 7952b062817620ac99b47296dc945942b55068d0e85baf1f95f300c7ad1480ef
+blank_newlines 2 len 1288556 half_pos 1015754 sha 29f7f7d66718109c418ee22ab2bc3f4725a300f634d9094f7c5b0c6e8a053b8c
+blank_newlines 3 len 1290023 half_pos 1016841 sha 2ee1143b3f74a68dbe4bf1d0945aaa5f5ff3ec2cf28347afc5d03379cb757605
+> build · deepseek-v4.1-flash
+The `½` position now matches exactly (1,015,754), but the file SHA still differs. Let me find an exact mirror of the original `wiki.test.raw`.
+✗ Web Search via OpenCode ""173c87a53759e0201f33e0ccf978e510c2042d7f2cb78229d9a50d79b9e7dd08"" failed
+Error: Web search request failed (HTTP 402)
+$ curl -fsSL --max-time 60 'https://huggingface.co/api/datasets?search=wikitext-2-raw&limit=50' | python3 -c 'import sys,json; [print(d["id"]) for d in json.load(sys.stdin)]'
+closji/user__wikitext__wikitext-2-raw-v1
+closji/wikitext__wikitext-2-raw-v1
+lilacai/lilac-wikitext-2-raw-v1
+pietrolesci/wikitext-103-raw-v1_gpt2-20k
+tyzhu/wikitext-2-raw-v1-shuffled
+mia-llm/wikitext2-raw-MIA
+Self-GRIT/wikitext-2-raw-v1-preprocessed
+Self-GRIT/wikitext-2-raw-v1-preprocessed-5k
+Self-GRIT/wikitext-2-raw-v1-preprocessed-5k-PI_KFI_claude-claude-3-5-sonnet-20240620
+Self-GRIT/wikitext-2-raw-v1-preprocessed-1k
+Self-GRIT/wikitext-2-raw-v1-preprocessed-4k
+Self-GRIT/wikitext-2-raw-v1-preprocessed-1k-PI_KFI_claude-claude-3-5-sonnet-20240620
+Self-GRIT/wikitext-2-raw-v1-preprocessed-200
+Self-GRIT/wikitext-2-raw-v1-preprocessed-200-PI_KFI_claude-claude-3-5-sonnet-20240620
+Self-GRIT/wikitext-2-raw-v1-preprocessed-4k-PI_KFI_claude-claude-3-5-sonnet-20240620
+will33am/wikitext-2-raw-v1-preprocessed-5k-PI_KFI_claude-claude-3-5-sonnet-20240620
+Self-GRIT/wikitext-2-raw-v1-preprocessed-200-PI_KFI_claude-claude-3-5-sonnet-20240620-FK_claude
+Self-GRIT/wikitext-2-raw-v1-preprocessed-200-PP_RIP_PTP_claude-claude-3-5-sonnet-20240620
+Self-GRIT/wikitext-2-raw-v1-preprocessed-200-PI_KFI-FK_claude-train-PI_KFI-perplexity
+Self-GRIT/wikitext-2-raw-v1-preprocessed-200-PI_KFI-FK_claude-train-PI_KFI_IK-perplexity
+Self-GRIT/wikitext-2-raw-v1-preprocessed-200-PP_RIP_PTP-train-PP_RIP_PTP-perplexity
+Self-GRIT/wikitext-2-raw-v1-forbidden-titles-train
+Self-GRIT/wikitext-2-raw-v1-forbidden-titles-5k
+Self-GRIT/wikitext-2-raw-v1-forbidden-titles-1k
+Self-GRIT/wikitext-2-raw-v1-forbidden-titles-200
+Self-GRIT/wikitext-2-raw-v1-forbidden-titles
+Self-GRIT/wikitext-2-raw-v1-preprocessed-200-PI_KFI_claude-wikipedia-dpr-k-1-OP-True
+Self-GRIT/wikitext-2-raw-v1-preprocessed-200-PI_KFI_claude-wikipedia-dpr-k-1-OP-False
+Self-GRIT/wikitext-2-raw-v1-preprocessed-200-PI_KFI_claude-wikipedia-dpr-k-2-OP-True
+Self-GRIT/wikitext-2-raw-v1-preprocessed-200-PI_KFI_claude-wikipedia-dpr-k-2-OP-False
+Self-GRIT/wikitext-2-raw-v1-preprocessed-200-PI_KFI_-wikipedia-dpr-k-2-OP-False-train-PI_KFI_IK-perplexity
+Self-GRIT/wikitext-2-raw-v1-preprocessed-200-PI_KFI_-wikipedia-dpr-k-2-OP-True-train-PI_KFI_IK-perplexity
+Self-GRIT/wikitext-2-raw-v1-preprocessed-200-PI_KFI_-wikipedia-dpr-k-2-OP-True-train-PI_KFI-perplexity
+Self-GRIT/wikitext-2-raw-v1-preprocessed-200-PI_KFI_-wikipedia-dpr-k-2-OP-False-train-PI_KFI-perplexity
+Self-GRIT/wikitext-2-raw-v1-preprocessed-200-PI_KFI_-wikipedia-dpr-k-1-OP-True-train-PI_KFI_IK-perplexity
+Self-GRIT/wikitext-2-raw-v1-preprocessed-200-PI_KFI_-wikipedia-dpr-k-1-OP-False-train-PI_KFI_IK-perplexity
+Self-GRIT/wikitext-2-raw-v1-preprocessed-200-PI_KFI_-wikipedia-dpr-k-1-OP-False-train-PI_KFI-perplexity
+Self-GRIT/wikitext-2-raw-v1-preprocessed-200-PI_KFI_-wikipedia-dpr-k-1-OP-True-train-PI_KFI-perplexity
+Self-GRIT/wikitext-2-raw-v1-preprocessed-200-PP_RIP_PTP-train-PP_RIP_PTP_IK-perplexity
+Self-GRIT/wikitext-2-raw-v1-preprocessed-200-PP_RIP_PTP_claude-wikipedia-dpr-k-1-OP-True
+Self-GRIT/wikitext-2-raw-v1-preprocessed-200-PP_RIP_PTP_claude-wikipedia-dpr-k-1-OP-False
+Self-GRIT/wikitext-2-raw-v1-preprocessed-200-PP_RIP_PTP_claude-wikipedia-dpr-k-2-OP-True
+Self-GRIT/wikitext-2-raw-v1-preprocessed-200-PP_RIP_PTP_claude-wikipedia-dpr-k-2-OP-False
+Self-GRIT/wikitext-2-raw-v1-preprocessed-200-PP_RIP_PTP_-wikipedia-dpr-k-1-OP-False-train-perplexity
+Self-GRIT/wikitext-2-raw-v1-preprocessed-200-PP_RIP_PTP_-wikipedia-dpr-k-1-OP-True-train-perplexity
+Self-GRIT/wikitext-2-raw-v1-preprocessed-200-PP_RIP_PTP_-wikipedia-dpr-k-2-OP-True-train-perplexity
+Self-GRIT/wikitext-2-raw-v1-preprocessed-200-PP_RIP_PTP_-wikipedia-dpr-k-2-OP-False-train-perplexity
+Self-GRIT/wikitext-2-raw-v1-preprocessed-200-PI_KFI-FK_-train-perplexity
+Self-GRIT/wikitext-2-raw-v1-preprocessed-200-PI_KFI_-wikipedia-dpr-k-1-OP-False-train-perplexity
+Self-GRIT/wikitext-2-raw-v1-preprocessed-200-PI_KFI_-wikipedia-dpr-k-1-OP-True-train-perplexity
+> build · deepseek-v4.1-flash
+$ curl -fsSL --max-time 60 'https://huggingface.co/api/datasets/closji/wikitext__wikitext-2-raw-v1' | head -c 2000
+{"_id":"6418fa800841e29bbe13f87b","id":"closji/wikitext__wikitext-2-raw-v1","author":"closji","sha":"d575192455c5e98b8daed777574046264579cb09","lastModified":"2023-03-21T00:31:06.000Z","private":false,"gated":false,"disabled":false,"tags":["size_categories:10K<n<100K","format:parquet","modality:text","library:datasets","library:pandas","library:polars","library:mlcroissant","region:us"],"description":"\n\t\n\t\t\n\t\n\t\n\t\tDataset Card for \"wikitext__wikitext-2-raw-v1\"\n\t\n\nMore Information needed\n","downloads":422,"likes":1,"cardData":{"dataset_info":{"features":[{"name":"text","dtype":"string"}],"splits":[{"name":"test","num_bytes":1305088,"num_examples":4358},{"name":"train","num_bytes":11061717,"num_examples":36718},{"name":"validation","num_bytes":1159288,"num_examples":3760}],"download_size":7747359,"dataset_size":13526093}},"siblings":[{"rfilename":".gitattributes"},{"rfilename":"README.md"},{"rfilename":"data/test-00000-of-00001-7231805191546d57.parquet"},{"rfilename":"data/train-00000-of-00001-6506f33274247c0c.parquet"},{"rfilename":"data/validation-00000-of-00001-ee9a0a71dcb41f66.parquet"}],"createdAt":"2023-03-21T00:29:52.000Z","usedStorage":7747359}
+$ for d in closji/user__wikitext__wikitext-2-raw-v1 closji/wikitext__wikitext-2-raw-v1 lilacai/lilac-wikitext-2-raw-v1; do echo "== $d"; curl -fsSL --max-time 60 "https://huggingface.co/api/datasets/$d/tree/main?recursive=true" | python3 -c 'import sys,json; [print(x["type"],x.get("size"),x["path"]) for x in json.load(sys.stdin)][:60]' 2>/dev/null | head -40; done
+== closji/user__wikitext__wikitext-2-raw-v1
+file 2265 .gitattributes
+== closji/wikitext__wikitext-2-raw-v1
+directory 0 data
+file 2265 .gitattributes
+file 500 README.md
+file 732609 data/test-00000-of-00001-7231805191546d57.parquet
+file 6357542 data/train-00000-of-00001-6506f33274247c0c.parquet
+file 657208 data/validation-00000-of-00001-ee9a0a71dcb41f66.parquet
+== lilacai/lilac-wikitext-2-raw-v1
+directory 0 lilac
+directory 0 lilac/wikitext-2-raw-v1
+directory 0 lilac/wikitext-2-raw-v1/text
+directory 0 lilac/wikitext-2-raw-v1/text/cluster_hdbscan(embedding=gte-small)
+directory 0 lilac/wikitext-2-raw-v1/text/gte-small
+directory 0 lilac/wikitext-2-raw-v1/text/lang_detection
+directory 0 lilac/wikitext-2-raw-v1/text/lilac
+directory 0 lilac/wikitext-2-raw-v1/text/lilac/legal-termination
+directory 0 lilac/wikitext-2-raw-v1/text/lilac/legal-termination/gte-small
+directory 0 lilac/wikitext-2-raw-v1/text/lilac/legal-termination/gte-small/v0
+directory 0 lilac/wikitext-2-raw-v1/text/lilac/negative-sentiment
+directory 0 lilac/wikitext-2-raw-v1/text/lilac/negative-sentiment/gte-small
+directory 0 lilac/wikitext-2-raw-v1/text/lilac/negative-sentiment/gte-small/v0
+directory 0 lilac/wikitext-2-raw-v1/text/lilac/non-english
+directory 0 lilac/wikitext-2-raw-v1/text/lilac/non-english/gte-small
+directory 0 lilac/wikitext-2-raw-v1/text/lilac/non-english/gte-small/v189
+directory 0 lilac/wikitext-2-raw-v1/text/lilac/positive-sentiment
+directory 0 lilac/wikitext-2-raw-v1/text/lilac/positive-sentiment/gte-small
+directory 0 lilac/wikitext-2-raw-v1/text/lilac/positive-sentiment/gte-small/v11
+directory 0 lilac/wikitext-2-raw-v1/text/lilac/profanity
+directory 0 lilac/wikitext-2-raw-v1/text/lilac/profanity/gte-small
+directory 0 lilac/wikitext-2-raw-v1/text/lilac/profanity/gte-small/v34
+directory 0 lilac/wikitext-2-raw-v1/text/lilac/question
+directory 0 lilac/wikitext-2-raw-v1/text/lilac/question/gte-small
+directory 0 lilac/wikitext-2-raw-v1/text/lilac/question/gte-small/v373
+directory 0 lilac/wikitext-2-raw-v1/text/lilac/source-code
+directory 0 lilac/wikitext-2-raw-v1/text/lilac/source-code/gte-small
+directory 0 lilac/wikitext-2-raw-v1/text/lilac/source-code/gte-small/v62
+directory 0 lilac/wikitext-2-raw-v1/text/lilac/toxicity
+directory 0 lilac/wikitext-2-raw-v1/text/lilac/toxicity/gte-small
+directory 0 lilac/wikitext-2-raw-v1/text/lilac/toxicity/gte-small/v175
+directory 0 lilac/wikitext-2-raw-v1/text/near_dup
+directory 0 lilac/wikitext-2-raw-v1/text/pii
+directory 0 lilac/wikitext-2-raw-v1/text/text_statistics
+file 2307 .gitattributes
+file 3270 README.md
+file 532 lilac/wikitext-2-raw-v1/config.yml
+file 9171984 lilac/wikitext-2-raw-v1/data-00000-of-00001.parquet
+file 417 lilac/wikitext-2-raw-v1/manifest.json
+file 1786514 lilac/wikitext-2-raw-v1/text/cluster_hdbscan(embedding=gte-small)/data-00000-of-00001.parquet
+> build · deepseek-v4.1-flash
+The mirror stores Parquet only. Let me install a reader into `/tmp` (no repo changes) and reconstruct exactly from the committed dataset rows.
+$ python3 -m pip --version 2>&1 | head -2; python3 -m pip install --quiet --disable-pip-version-check --target /tmp/auditdeps pyarrow 2>&1 | tail -10; ls -d /tmp/auditdeps/pyarrow 2>/dev/null && echo INSTALLED
+pip 26.2.2 from /usr/lib/python3.14/site-packages/pip (python 3.14)
+/tmp/auditdeps/pyarrow
+INSTALLED
+> build · deepseek-v4.1-flash
+$ PYTHONPATH=/tmp/auditdeps python3 - <<'PY'
+import pyarrow.parquet as pq, hashlib, json
+t=pq.read_table('/tmp/wt2-test.parquet')
+print(t.schema, t.num_rows)
+col=t.column('text').to_pylist()
+print("rows",len(col))
+print("first 5",[repr(x[:60]) for x in col[:5]])
+print("empty",sum(x=='' for x in col),"nl",sum(x=='\n' for x in col),"nonempty_no_nl",sum(x and not x.endswith('\n') for x in col))
+api=json.load(open('/tmp/wt2_rows.json'))
+print("same as API rows:", col==api)
+if col!=api:
+    d=[i for i,(a,b) in enumerate(zip(col,api)) if a!=b]
+    print("row diffs",len(d),"first",[(i,repr(col[i][:80]),repr(api[i][:80])) for i in d[:5]])
+for name,text in [('raw',''.join(col)),('blank1',''.join(r if r else '\n' for r in col)),('blank2',''.join(r if r else '\n\n' for r in col))]:
+    print(name,len(text),text.find('½'),hashlib.sha256(text.encode()).hexdigest())
+    open('/tmp/wiki.test.raw.parquet_'+name,'w',encoding='utf-8').write(text)
+PY
+text: string
+-- schema metadata --
+huggingface: '{"info": {"features": {"text": {"dtype": "string", "_type":' + 12 4358
+rows 4358
+first 5 ["''", "' = Robert Boulter = \\n'", "''", "' Robert Boulter is an English film , television and theatre '", "' In 2006 , Boulter starred alongside Whishaw in the play Cit'"]
+Traceback (most recent call last):
+  File "<stdin>", line 7, in <module>
+TypeError: unsupported operand type(s) for +: 'int' and 'str'
+> build · deepseek-v4.1-flash
+$ PYTHONPATH=/tmp/auditdeps python3 - <<'PY'
+import pyarrow.parquet as pq, hashlib, json
+t=pq.read_table('/tmp/wt2-test.parquet')
+texts=t.column('text').to_pylist()
+print("rows",len(texts))
+print("empty",sum(1 for x in texts if x==''),"nl",sum(1 for x in texts if x=='\n'),
+      "nonempty_no_nl",sum(1 for x in texts if x and not x.endswith('\n')))
+api=json.load(open('/tmp/wt2_rows.json'))
+print("parquet == API rows:", texts==api)
+if texts!=api:
+    d=[i for i,(a,b) in enumerate(zip(texts,api)) if a!=b]
+    print("row diffs",len(d),"first",[(i,repr(texts[i][:100]),repr(api[i][:100])) for i in d[:5]])
+for name,text in [('raw',''.join(texts)),('blank1',''.join(r if r else '\n' for r in texts)),('blank2',''.join(r if r else '\n\n' for r in texts))]:
+    print(name,len(text),text.find('½'),hashlib.sha256(text.encode()).hexdigest())
+    open('/tmp/wiki.test.raw.parquet_'+name,'w',encoding='utf-8').write(text)
+PY
+rows 4358
+empty 1467 nl 0 nonempty_no_nl 0
+parquet == API rows: True
+raw 1285622 1013580 bbf94c53a05abe9ee670d3b6343608095822c85e26de37c70b24fc571964574a
+blank1 1287089 1014667 7952b062817620ac99b47296dc945942b55068d0e85baf1f95f300c7ad1480ef
+blank2 1288556 1015754 29f7f7d66718109c418ee22ab2bc3f4725a300f634d9094f7c5b0c6e8a053b8c
+> build · deepseek-v4.1-flash
+The corpus rows confirm 20,679 Nd and one No, and the `½` position matches exactly with two newlines per blank line. Let me now reproduce the token-level claim using the published SmolLM2 tokenizer.
+← Write /tmp/token_audit.py
+Created file successfully: /tmp/token_audit.py
+> build · deepseek-v4.1-flash
+$ time python3 -I -B /tmp/token_audit.py 2>&1 | tee /tmp/token_audit.out; echo "EXIT=${PIPESTATUS[0]}"
+vocab 49152 merges 48900 max id 49151 None holes 0
+chars 1020754 half at 1015754 full False
+new tokens 239947 seconds 11.6
+old tokens 239947 seconds 8.8
+length delta 0
+diff count 2 first [238837, 238838] last [238837, 238838]
+context old [4242, 216, 36, 3351, 138, 2704, 1916, 2481]
+context new [4242, 216, 36, 216, 16738, 2704, 1916, 2481]
+238834 'Ġdied' -> 'Ġdied'
+238835 'Ġ' -> 'Ġ'
+238836 '4' -> '4'
+238837 'ĠÂ' -> 'Ġ'
+238838 '½' -> 'Â½'
+238839 'Ġmonths' -> 'Ġmonths'
+238840 'Ġlater' -> 'Ġlater'
+238841 'Ġ)' -> 'Ġ)'
+passage of first diff: 466
+first 40 passages end 20480 first 16 scored end 8192
+prefix equal before first diff: True
+
+real	0m23.817s
+user	0m1.905s
+sys	0m0.225s
+EXIT=0
+> build · deepseek-v4.1-flash
+The exact `½` divergence is reproduced (`ĠÂ`+`½` → `Ġ`+`Â½`, passage 466), but at 238,837–238,838, not the claimed 238,941–238,942. Let me check full-file token count to see whether the offset is text reconstruction or tokenizer metadata.
+$ time python3 -I -B /tmp/token_audit.py --full 2>&1 | tee /tmp/token_audit_full.out; echo "EXIT=${PIPESTATUS[0]}"
+vocab 49152 merges 48900 max id 49151 None holes 0
+chars 1288556 half at 1015754 full True
+new tokens 303275 seconds 16.0
+old tokens 303275 seconds 15.5
+length delta 0
+diff count 2 first [238837, 238838] last [238837, 238838]
+context old [4242, 216, 36, 3351, 138, 2704, 1916, 2481]
+context new [4242, 216, 36, 216, 16738, 2704, 1916, 2481]
+238834 'Ġdied' -> 'Ġdied'
+238835 'Ġ' -> 'Ġ'
+238836 '4' -> '4'
+238837 'ĠÂ' -> 'Ġ'
+238838 '½' -> 'Â½'
+238839 'Ġmonths' -> 'Ġmonths'
+238840 'Ġlater' -> 'Ġlater'
+238841 'Ġ)' -> 'Ġ)'
+passage of first diff: 466
+first 40 passages end 20480 first 16 scored end 8192
+prefix equal before first diff: True
+
+real	0m34.835s
+user	0m2.195s
+sys	0m0.215s
+EXIT=0
+> build · deepseek-v4.1-flash
+Let me produce an exact divergence repro for the 80 Unicode‑16 digits and confirm the test's failing assertion under Python 3.13.
+$ git status --porcelain; git rev-parse HEAD; git diff --stat fa5f397f..HEAD
+85973fb1a5e87dc3f1e1a54dc9389642b8fb5097
+ shape/npforward.py      | 42 +++++++++++++++++------
+ shape/test_npforward.py | 89 ++++++++++++++++++++++++++++++++++++++++++++++++-
+ 2 files changed, 119 insertions(+), 12 deletions(-)
+$ python3 - <<'PY'
+import importlib.util, re, unicodedata
+spec=importlib.util.spec_from_file_location('npf','[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sq37-dsgo/shape/npforward.py')
+F=importlib.util.module_from_spec(spec); spec.loader.exec_module(F)
+block=open('/tmp/llama-unicode-data.cpp').read().split('unicode_ranges_flags = {',1)[1].split('};',1)[0]
+pairs=[(int(a,16),int(b,16)) for a,b in re.findall(r'\{0x([0-9A-Fa-f]+),\s*0x([0-9A-Fa-f]+)\}',block)]
+up=set()
+for i,(s,f) in enumerate(pairs[:-1]):
+    if f & 2: up.update(range(s,pairs[i+1][0]))
+def upstream_pieces(text):
+    # first pass: llama.cpp eada89c \p{N} table (Unicode 15.1); then GPT-2-like second pass
+    pieces=[]; start=0
+    for i,ch in enumerate(text):
+        if ord(ch) in up:
+            if i>start: pieces.extend(F._PIECE.findall(text[start:i]))
+            pieces.append(ch); start=i+1
+    if start<len(text): pieces.extend(F._PIECE.findall(text[start:]))
+    return pieces
+for s in [' 𐵀',' 𐵀𐵁𐵂','4 𐵀','x𐵀y']:
+    print(repr(s), 'local:', F._split_unicode_numbers(s), '->', [p for n,c in F._split_unicode_numbers(s) for p in ([c] if n else F._PIECE.findall(c))])
+    print(' '*len(repr(s)), 'upstream15.1 pieces:', upstream_pieces(s))
+print('U+10D40 local category:', unicodedata.category('\U00010D40'), '| in upstream N table:', 0x10D40 in up)
+PY
+' 𐵀' local: [(False, ' '), (True, '𐵀')] -> [' ', '𐵀']
+     upstream15.1 pieces: [' 𐵀']
+' 𐵀𐵁𐵂' local: [(False, ' '), (True, '𐵀'), (True, '𐵁'), (True, '𐵂')] -> [' ', '𐵀', '𐵁', '𐵂']
+       upstream15.1 pieces: [' 𐵀𐵁𐵂']
+'4 𐵀' local: [(True, '4'), (False, ' '), (True, '𐵀')] -> ['4', ' ', '𐵀']
+      upstream15.1 pieces: ['4', ' 𐵀']
+'x𐵀y' local: [(False, 'x'), (True, '𐵀'), (False, 'y')] -> ['x', '𐵀', 'y']
+      upstream15.1 pieces: ['x', '𐵀', 'y']
+U+10D40 local category: Nd | in upstream N table: False
+$ python3.13 - <<'PY'
+import unicodedata
+n_cats=('Nd','Nl','No')
+n=sum(1 for cp in range(0x110000) if unicodedata.category(chr(cp)) in n_cats)
+print('python',unicodedata.unidata_version,'expected_n',n)
+try:
+    assert n>=1900
+    print('assert >=1900: PASS')
+except AssertionError:
+    print('assert >=1900: AssertionError  <-- shape/test_npforward.py line 105 fails on this interpreter')
+PY
+python 15.1.0 expected_n 1831
+assert >=1900: AssertionError  <-- shape/test_npforward.py line 105 fails on this interpreter
+> build · deepseek-v4.1-flash
+$ python3 - <<'PY'
+import re
+ch='\U00010D40'
+print('py3.14 re \\d matches U+10D40:', bool(re.fullmatch(r'\d',ch)), '| str.isdigit:', ch.isdigit())
+PY
+python3.13 - <<'PY'
+import re
+ch='\U00010D40'
+print('py3.13 re \\d matches U+10D40:', bool(re.fullmatch(r'\d',ch)), '| str.isdigit:', ch.isdigit())
+PY
+py3.14 re \d matches U+10D40: True | str.isdigit: True
+py3.13 re \d matches U+10D40: False | str.isdigit: False
+> build · deepseek-v4.1-flash
+## Verdict
+
+**PARTIAL / FRAGILE** — the core `\p{N}` fix is correct for the local Unicode database and for issue #37's `½` case, but the commit's stronger claim of **exact parity with llama.cpp at `eada89c` is FALSIFIED on this environment**, and the new exhaustive test is version-brittle.
+
+---
+
+## 1. Required commands — all green, but checks are orthogonal
+
+| Command | Result |
+|---|---|
+| `python3 -I -B shape/test_npforward.py` | **OK**, 11 tests, ~13.4 s |
+| `python3 -I -O -B shape/test_npforward.py` | **OK** |
+| `python3 -I -B -W error shape/test_npforward.py` | **OK** |
+| `python3 -I -B checks/claim_ledger.py` | exit 0, “Rows that break a rule: none” |
+| `python3 -I -B checks/number_trace.py` | exit 0, 5039 numbers, 1 unrelated not-found in `incentre-vortex-codebooks` |
+| `python3 -I -B checks/plan_before_data.py` | exit 0, 0 records with data before plan |
+
+The three `checks/` programs do **not** inspect `shape/npforward.py`:
+`claim_ledger` scans `notes/*.md`, `number_trace` scans experiment READMEs vs outputs, and `plan_before_data` scans experiment git history. Their green status is not evidence for this commit.
+
+`git show --stat` / `git diff fa5f397f..HEAD` confirm exactly two files changed: `shape/npforward.py` (+42/−?) and `shape/test_npforward.py` (+89). Working tree remained clean.
+
+---
+
+## 2. Exhaustive local category parity — VERIFIED
+
+Independent sweep of all **1,114,112** codepoints:
+
+- expected `N` total: **1,911** (`Nd` 760, `Nl` 236, `No` 915)
+- got `N` total: **1,911**
+- `N` lists identical; concatenation preserves input; no empty spans; every number span is length 1; every non-number span contains no `N` char
+- per-single-codepoint check: **0 mismatches**
+- CJK `Lo` numerics: **91** chars with `str.isnumeric()` (including `五`, `二`, `一`, `七`), **0 wrongly split**
+- `_split_unicode_numbers(" 五二")` → `[(False, " 五二")]`
+- `str.isnumeric()`-but-not-`N`: 91, **0 wrongly split**
+
+Upstream semantics confirmed from `llama-vocab.cpp` at `eada89c`: `LLAMA_VOCAB_PRE_TYPE_SMOLLM` is exactly
+
+```cpp
+"\\p{N}",
+"'s|'t|'re|'ve|'m|'ll|'d| ?\\p{L}+| ?\\p{N}+| ?[^\\s\\p{L}\\p{N}]+|\\s+(?!\\S)",
+```
+
+so one `N` character per piece, then GPT‑2 — matching the implementation's design.
+
+---
+
+## 3. Exact upstream parity — FALSIFIED on Python 3.14
+
+The checked-in `src/unicode-data.cpp` at `eada89c` was parsed directly (`unicode_ranges_flags`, flag `0x0002` = `CODEPOINT_FLAG_NUMBER`):
+
+| Source | Unicode | `N` count |
+|---|---|---|
+| llama.cpp `eada89c` checked-in table | **15.1** | **1,831** |
+| Python 3.13.16 `unicodedata` | 15.1 | 1,831 — **exactly equal to upstream** |
+| Python 3.14.8 `unicodedata` (audit env) | **16.0** | **1,911** |
+
+The implementation splits **80 extra `Nd` codepoints** that llama.cpp at `eada89c` does **not** treat as `\p{N}`. All are Unicode‑16 additions:
+
+- `U+10D40–U+10D49` Garay
+- `U+116D0–U+116D9` Myanmar Pao
+- `U+116DA–U+116E3` Myanmar Eastern Pwo Karen
+- `U+11BF0–U+11BF9` Sunuwar
+- `U+16130–U+16139` Gurung Khema
+- `U+16D70–U+16D79` Kirat Rai
+- `U+1CCF0–U+1CCF9` Outlined digits
+- `U+1E5F1–U+1E5FA` Ol Onal
+
+### Exact repro
+
+```bash
+python3 - <<'PY'
+import importlib.util
+s = importlib.util.spec_from_file_location(
+    "F", "[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sq37-dsgo/shape/npforward.py")
+F = importlib.util.module_from_spec(s); s.loader.exec_module(F)
+
+print(F._split_unicode_numbers(" \U00010D40"))
+# [(False, ' '), (True, '\U00010D40')]   -> pieces [' ', '𐵀']
+PY
+```
+
+At `eada89c`, `U+10D40` is **not** in the `\p{N}` table; the upstream second pass treats it as a non-letter/non-number symbol, so the pieces are:
+
+```text
+[' \U00010D40']     # upstream eada89c
+[' ', '\U00010D40'] # this commit on Python 3.14
+```
+
+This is **not a regression**: old `\d` on Python 3.14 also matched `U+10D40` (`re.fullmatch(r"\d", "\U00010D40")` is `True`). The commit simply fails to remove the pre-existing interpreter-version divergence. On Python 3.13 the code would be exactly aligned with upstream for these chars.
+
+---
+
+## 4. The exhaustive test is tautological and version-brittle
+
+`shape/test_npforward.py:94–105` compares the implementation against `unicodedata.category` from the *same interpreter*, so it cannot detect upstream drift. It also hardcodes:
+
+```python
+self.assertGreaterEqual(len(got_n), 1900)
+```
+
+Exact failure on Python 3.13 (Unicode 15.1, which is what upstream `eada89c` uses):
+
+```bash
+python3.13 -c "import unicodedata; n=sum(1 for cp in range(0x110000) if unicodedata.category(chr(cp)) in ('Nd','Nl','No')); assert n>=1900"
+# AssertionError
+```
+
+The value is **1,831 < 1,900**. The full suite cannot run here under 3.13 because NumPy is absent from that interpreter, but the failing assertion's condition is reproduced exactly. The repo README says “only Python 3”, and other records cite Python 3.13, so this is a real portability defect.
+
+A correct test would compare against the pinned upstream 15.1 range table, not against local `unicodedata`, and would not impose a hardcoded minimum.
+
+---
+
+## 5. Edge cases — all behave as claimed
+
+- `""` → `[]`; `encode("")` → `[]`
+- `"1234"` → 4 one-character number spans / 4 tokens
+- `"0123456789"` → 10 number spans
+- lone surrogates `\ud800`, `\udfff`, paired `\ud83d\ude00` → non-number spans; `encode` raises `UnicodeEncodeError`
+- `None`, `int`, `float`, `bool`, `bytes`, `bytearray`, `list`, `tuple` → `TypeError`
+- `str` subclass → `TypeError: text must be str` (intentional, tested; minor narrowing vs old code, which accepted subclasses)
+
+---
+
+## 6. No other missed number split in `shape/npforward.py`
+
+- `_DIGIT` is gone; no other tokenizer split exists.
+- `_PIECE` still contains `\d` twice (`[^\W\d_]`, ` ?\d+`), but after Pass 1 **no `N`/`Nd` char survives in any non-number span** (exhaustively 0). Those `\d` alternatives are dead code, not missed splits.
+- `[^\W\d_]` equals `\p{L}` for every non-`N` codepoint: **0 differences**.
+- `(?:[^\s\w]|_)` equals `[^\s\p{L}\p{N}]` for every non-`N` codepoint: **0 differences**.
+- Tensor-name regex `blk\.\d+` is not a text split.
+- Pre-existing, unrelated: Python `\s` includes `U+001C–U+001F`; llama.cpp's White_Space table does not. Not introduced by this commit.
+
+---
+
+## 7. Corpus/audit claims — mechanism reproduced, exact numbers not independently reproducible
+
+I reconstructed the wikitext‑2 test text from the official Hugging Face `Salesforce/wikitext` test parquet (4,358 rows):
+
+- **20,679 `Nd`**, exactly **one `No` (`½`)**, **0 `Nl`** — matches the commit.
+- With two newlines per blank row, `½` is at char **1,015,754** — matches the commit exactly.
+- But the reconstruction's SHA‑256 is `29f7f7d6…`, not the committed `173c87a5…`, so it is not the exact file.
+- Using the published SmolLM2 tokenizer (`49,152` vocab, `48,900` merges), old vs new gives **exactly two changed tokens**, `ĠÂ`,`½` → `Ġ`,`Â½`, in **passage 466**, with the prefix before the change identical. The mechanism and passage are confirmed.
+- Full-file token count of the reconstruction is **303,275**, not the reference's **303,415**; first changed index is **238,837–238,838**, not the claimed **238,941–238,942**. The offset is explained by the non-identical text reconstruction, so the exact indices remain **unverified** rather than contradicted. The claim that the first 16 scored passages (8,192 tokens) and first 40 reference passages (20,480 tokens) are unaffected follows from passage 466 > 40 and is consistent with the reproduction.
+
+---
+
+## Bottom line
+
+- **Issue #37 fix itself: correct.** `Nd|Nl|No` are split individually; `Nl`/`No` like `½`, `Ⅱ`, `①` now match llama.cpp; CJK `Lo` numerics like `五`/`二` are correctly not split.
+- **“Exact parity with llama.cpp `eada89c`”: false on Python 3.14.** Upstream carries Unicode 15.1 (`1,831` N chars); Python 3.14.8 carries 16.0 (`1,911`), over-splitting 80 new `Nd` digits.
+- **Test suite: green only because the test’s expected set is the same interpreter’s `unicodedata`.** On Python 3.13, where the code actually matches upstream, the hardcoded `>= 1900` assertion fails.
+- **Recommended fix:** pin the `\p{N}` ranges to the upstream `src/unicode-data.cpp` at `eada89c` (or generate a 15.1 table once), and change the exhaustive test to compare against that pinned table instead of local `unicodedata`.

@@ -1,0 +1,38 @@
+READ-ONLY delta audit complete. All operations were reads (grep/sed/sha256sum -c); nothing was written, no Modal calls, no network.
+
+1. CHECKLIST (with citations)
+
+  [PASS] Zero `_rbytes` occurrences
+    - `grep -rc _rbytes modal_sgq4_stage01.py` -> 0 (and 0 repo-wide)
+    - Import block at modal_sgq4_stage01.py:3461-3485 has `_read_checkpoint_bytes_mount_safe as _read_ckpt_bytes` (line 3475) and no `_rbytes`.
+    - Line shift 4000 -> 3999 corroborates exactly one import line removed above the call site.
+
+  [PASS] lift_path uses mount-safe reader
+    - modal_sgq4_stage01.py:3986 `lift_path = _Path("/checkpoints") / "stage1_lift_receipt.json"`
+    - modal_sgq4_stage01.py:3999 `... = _sha256b(_read_ckpt_bytes(lift_path))`
+    - `_read_ckpt_bytes` == `_read_checkpoint_bytes_mount_safe` (def 1583-1637): strict leaf `lstat`+`S_ISREG`, `read_regular_bytes(..., allow_private_0600=True)` (1595/1607), symlink/FUSE-parent fallback with `O_NOFOLLOW` leaf. Also note the prior failure point `load_stage0_progress_checkpoint` now routes through this helper at 1647 (no raw `read_regular_bytes` in entrypoint 3438-4110).
+
+  [PASS] Report rebound to new runner + unchanged verifier
+    - actual sha256(modal_sgq4_stage01.py) = d42aec87...ba9c; report `runner_sha256` at artifacts/stage0_test_report.json:364 = d42aec87...ba9c
+    - actual sha256(sgq4_lean_verifier.py) = b30040ab...8a14c; report `verifier_sha256` at :372 = b30040ab...8a14c
+    - `all_passed: true` (:2); `r5_controls_passed_count: 30` (:362); 30 R5_* keys, zero `"passed": false`
+
+  [PASS] SHA256SUMS 20/20
+    - `sha256sum -c SHA256SUMS` RC=0, 20/20 OK (incl. report 13e41350... and runner d42aec87...)
+
+  [PASS] Ledger / cap math
+    - artifacts/modal_spend_ledger.json:2 cumulative_total_usd = 5.3397
+    - 5.3397 + 1.00 = 6.3397 <= effective stage0 cap 6.35 (PREREG_AMENDMENT_001...: `effective_stage0_cap_usd` 6.35; guard at modal_sgq4_stage01.py:481-500 enforces p_stg+b <= max_b+realloc)
+    - 6.3397 <= global 107.00 (guard 502-507)
+
+  [PASS] Profile ahraz-arifuddin only, mlabs RC=2
+    - guard modal_sgq4_stage01.py:200-249: cli/env/active `mlabs` or any non-`ahraz-arifuddin` -> `SystemExit(2)`
+    - R5_11 control: subprocess_rc 2, passed true (report:148-151)
+
+2. FINDINGS
+  None. P0: 0 | P1: 0 | P2: 0 | P3: 0
+  (Observation, not a defect: projected spend leaves $0.0103 headroom under the $6.35 effective cap, and worst-case 720s @ $5.00/hr = exactly $1.00 = hard budget — both within the PI-authorized envelope.)
+
+VERDICT: CLEAR_FOR_LIVE_SPEND (P0: 0 | P1: 0 | P2: 0 | P3: 0)
+
+session_id: local-f69ed1bca64ec85cf6948c363932fbbce978042fc0bd24b39fe8b0c4df08effc

@@ -1,0 +1,7 @@
+# M1_R2_CLOSED_RECEIPT — S254 M1-v2 final R2 P1/P2 closed (2026-12-01 20:10Z, `qwen-code`, CPU-only, zero retrain)
+- **P1:** `test_homing_cx.py` `setUpClass` reads `$HOME/hf-releases/aletheia-micromodels/m1-homing-cx/test_predictions_aligned.jsonl` (1677 runs + `_meta`), SHA-256 verified vs `SHA256SUMS` = `7186a0f328b8135a33ac6378ae8dc8919f80f66c920253018c33ab44a54622cc`; new `test_16` re-derives ALL `STAGE_M1_VERDICT.json` held-out metrics (4 models × t4/8/12/20: AUROC, PR-AUC, F1@stored val thr, Brier, precision, recall; per-model STALL_TIMEOUT slice; shuffled null t4/t8) — all `<= 1e-4`.
+- **P2:** `test_13` exact pins from aligned preds: `B2_gru` stall `n=20`, recall_t20 `= 0.0`, recall_t8 `= 0.1`, recall@FPR10 t8/t20 `= 0.0/0.0`, mean_p/stall-vs-rest AUROC `<= 1e-4`; `B0_heur` recall_t20 `0.85 >= 0.80`; weakness `<= 0.05` recorded `advisory only` (verdict `kg4` PASS, `tier0_bypass = 0`).
+- **Tests:** `16/16 OK ×3 -I` — `python3 -I -B` (0.348s), `python3 -I -O -B` (0.351s), `python3 -I -B -W error` (0.344s); `0` bare asserts.
+- **Audit:** `audit-check track-s254-aletheia-micromodels/m1_homing_cx --safety-scan` → `status=PASS` (0 path findings, 0 pinned mismatches, 0 symlinks).
+- `test_homing_cx.py` SHA-256: `c2d25552294f61c684e31e7a7086e965ffc47df4a2dd779bef78e8c682830f93`.
+- 1-line `S254-M1-R2-CLOSED` appended to `verification/AUDIT_LOG.md`; no weights/ELF touched, path hygiene clean.

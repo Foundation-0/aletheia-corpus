@@ -1,0 +1,119 @@
+{
+  "schema": "vehicle_operators_prereg.v1",
+  "experiment_id": "EXP-VEHICLE-OPERATORS-V1",
+  "timestamp_utc": "2026-12-06T11:32:00Z",
+  "novelty_tier": "N0",
+  "axiom_verification_mode": "LIVE_LEAN_LITERAL_EMPTY",
+  "gate_verification_scope": {
+    "in_script": [
+      "KG-VO-1",
+      "KG-VO-2",
+      "KG-VO-3",
+      "KG-VO-4",
+      "KG-VO-5",
+      "KG-VO-6"
+    ],
+    "external_cli_gates_required": [
+      "lake_build_zero_warnings",
+      "leanchecker_fresh_rc0",
+      "aletheia_audit_check_pass",
+      "three_x_isolated_python_parity",
+      "sha256sums_verified"
+    ]
+  },
+  "budget_spec": {
+    "cloud_spend_usd": 0,
+    "compute_mode": "CPU_ONLY",
+    "max_runtime_seconds": 60,
+    "max_ram_mib": 500,
+    "legacy_models_banned": [
+      "Qwen2.5",
+      "SmolLM2"
+    ],
+    "large_model_loads_allowed": false
+  },
+  "energy_power_status": "CPU_ONLY_NO_ENERGY_OR_GPU_CLAIMS",
+  "operators": [
+    "V1_watt_maxwell_routh_hurwitz_stability_and_droop",
+    "V2_ice_inline6_mirror_balance_vs_inline4_and_lanchester",
+    "V3_froude_high_bypass_cauchy_schwarz_and_betz_16_27",
+    "V4_ev_clarke_park_dq_decoupling_and_regen_conservation",
+    "V5_naval_coaxial_torque_cancellation_and_cavitation_floor",
+    "V6_submarine_neutral_buoyancy_and_metacentric_stability"
+  ],
+  "kill_gates": {
+    "KG-VO-1": {
+      "description": "Pure-Init Lean 4.36.0 VehicleOperators.lean: >=120 public domain theorems (and >=120 total literal [] theorems), 0 external packages, whitelisted lakefile.toml, 0 banned directives, lake build 0 warnings, leanchecker --fresh RC=0, 100% literal [] axioms verified live",
+      "min_theorems": 120,
+      "min_domain_theorems": 120,
+      "allowed_axioms": [],
+      "max_packages": 0
+    },
+    "KG-VO-2": {
+      "description": "Bench P1 Watt-Maxwell Routh-Hurwitz Governor: exact boundary K_crit=10 (a1*a2=a0*a3=66), all K in {1,2,5,8,9} strictly damped (max_re_eig<0, damped tail decay <=0.10 for K<=8), K=10 sustained hunting (|max_re_eig|<=1e-12, freq error <=1e-3 vs sqrt(11)), all K in {11,12,15,20} divergent (max_re_eig>0, tail_to_init>=10.0 for K>=12), exact proportional droop e_ss=1/(1+K) within <=1e-3 for K<=5, and zero-damping R5 control unstable for all K>0",
+      "k_crit_exact": 10,
+      "max_damped_tail_ratio_k_le_8": 0.1,
+      "max_crit_real_eig_abs": 1e-12,
+      "max_crit_freq_rel_err": 0.001,
+      "min_supercrit_blowup_k_ge_12": 10.0,
+      "max_droop_abs_err_k_le_5": 0.001,
+      "require_finite_droop_obstruction": true,
+      "require_zero_damping_unstable": true
+    },
+    "KG-VO-3": {
+      "description": "Bench P2 Inline-6 vs Inline-4 & Monte Carlo: Inline-6 mirror cancels k=1,2 forces and k=1,2 rocking moments to <=1e-12 while honestly preserving k=3 tertiary resonance (>=0.999999); Inline-4 cancels k=1 force & k=1,2 moments (<=1e-12) while exposing uncancelled k=2 force (>=0.999999); Lanchester 2x cancels k=2 vertical & lateral force to <=1e-12; cyclic non-mirror 6-phase breaks rocking-moment cancellation (>0.5); ES gradient MSE reduction >=10.0x vs N=6 IID Monte Carlo and vs uncompensated Inline-4",
+      "max_cancelled_residual": 1e-12,
+      "min_obstruction_retention": 0.999999,
+      "min_nonmirror_moment_norm": 0.5,
+      "min_es_mse_gain_vs_iid": 10.0,
+      "min_es_mse_gain_vs_i4": 10.0
+    },
+    "KG-VO-4": {
+      "description": "Bench P3 Froude High-Bypass & Betz 16/27: exact-Q 1/B quadratic forgetting energy scaling E(1)/E(128)==128/1, strict monotone Froude efficiency increase across B in {1..128}, strict Cauchy-Schwarz penalty for skewed updates across all B>=2, empirical softmax KL reduction >=50.0x from B=1 to B=128, exact Betz identity 16-108a(1-a)^2 == 4(3a-1)^2(4-3a) residual 0/1 on all 97 grid points a in [0,1], unique max 16/27 at a=1/3, and over-extraction choking C_p(2/3)==8/27",
+      "exact_energy_ratio_b1_to_b128": 128,
+      "min_empirical_kl_reduction_b128": 50.0,
+      "require_strict_skew_penalty_all_b_ge_2": true,
+      "require_exact_betz_identity_zero_residual": true,
+      "require_unique_betz_peak_one_third": true,
+      "require_overextraction_choking_witness": true
+    },
+    "KG-VO-5": {
+      "description": "Bench P4 Clarke-Park dq + Shrouded Cavitation + Metacentric Stability: Park dq cross-axis leakage <=1e-12 & Parseval norm drift <=1e-12 & zero-sequence residual <=1e-12 vs static leakage >=0.40 & R5 desynchronized null >=0.20; exact-Q regen round-trip eta1*eta2 < 1; coaxial net torque == 0/1 vs co-rotating == 2x; Hadamard orthogonal shroud lifts cavitation margin >=10.0x strictly above sigma_c=1.0 and cuts 4-bit clipping MSE >=5.0x vs raw & R5 permutation null (0% lift); stable GM>0 bounded roll <=1.05x theta_0 vs top-heavy GM<0 capsizing >=10.0x theta_0",
+      "max_park_dq_leakage": 1e-12,
+      "max_parseval_norm_drift": 1e-12,
+      "max_zero_seq_residual": 1e-12,
+      "min_static_frame_leakage": 0.4,
+      "min_desync_null_leakage": 0.2,
+      "min_shroud_cavitation_lift": 10.0,
+      "min_shroud_quant_mse_gain": 5.0,
+      "max_perm_null_lift_deviation": 1e-12,
+      "max_stable_roll_amplification": 1.05,
+      "min_capsizing_amplification": 10.0
+    },
+    "KG-VO-6": {
+      "description": "Hardened Verification: exact-Q AST zero-float oracle_audited==True, root .py allowlist & (st_dev,st_ino) lock, >=12 (16 implemented) R5 adversarial controls passing 3x -I/-O/-W error, 3x -I bit-exact payload_sha256 & mode-conditional STAGE1_REPORT.md parity, --static-lean fails closed RC=1, SHA256SUMS 100%, 0 leaks/.lake/pycache/binaries/symlinks, aletheia audit-check PASS",
+      "min_r5_controls": 12,
+      "require_zero_floats_oracle_ast": true,
+      "require_3x_isolated_parity": true,
+      "require_static_lean_fail_closed": true
+    }
+  },
+  "required_r5_controls": [
+    "R5-01_p1_zero_damping_destabilizes_all_gains",
+    "R5-02_p1_finite_gain_droop_obstruction_nonzero",
+    "R5-03_p2_inline4_k2_secondary_force_obstruction",
+    "R5-04_p2_nonmirror_cyclic6_breaks_rocking_moments",
+    "R5-05_p2_inline6_k3_tertiary_resonance_obstruction",
+    "R5-06_p3_skewed_update_cauchy_schwarz_penalty",
+    "R5-07_p3_betz_overextraction_choking_a_two_thirds",
+    "R5-08_p4_desynchronized_park_null_restores_leakage",
+    "R5-09_p4_permutation_shroud_null_zero_cavitation_lift",
+    "R5-10_p4_top_heavy_gm_negative_capsizing_witness",
+    "R5-11_oracle_float_and_alias_ast_injection_rejected",
+    "R5-12_oracle_duplicate_json_key_and_nan_rejected",
+    "R5-13_oracle_symlink_and_fifo_refused",
+    "R5-14_stdlib_shadow_rogue_py_allowlist_rejected",
+    "R5-15_lean_sorry_axiom_propext_injection_rejected",
+    "R5-16_prereg_gate_tamper_rejected"
+  ]
+}

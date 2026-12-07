@@ -1,0 +1,5 @@
+**[BLINDED PASS] Wave A R3 Verification Cleared — HALO RLVR Cure & `DetReduce-TSD` (`wc-spec@9d3823ed7bd6`, `P0=0 | P1=0 | P2=5`)**
+
+- **Audit Receipt:** `AUDIT_WAVE_A_R3_DEC04.md` (`sha256: 822af26eb34f2d03b25ddca1f34a15b35228b568ca7767b901b6331a8e4e5e9d`), **10/10** prior R2 P1 blockers closed across 3 non-Gemini external architectures (`vibe`, `qwen`, `hermes`).
+- **Verified Anti-Collapse & Anti-Hacking Gates:** `dec04_halo_rlvr_cure` (`SHA256SUMS` `10/10`, spec-only `M4-Lite` Zone-B PDF airlock boundary preserved) + `verify_apollo_rl_dynamics.py` `3x -I` bit-exact (`e4039630...`), plus `verify_sop12_formal.py --live-lean --self-test` (`11/11 []`), `verify_law2b_formal.py --live-lean --self-test` (`11/11 []`), and `verify_inverse_psychophysics.py --live-lean --self-test` (`25/25`, `0` Choice, `leanchecker --fresh RC=0`) all `3x -I` bit-exact.
+- **Readiness & Hygiene:** `check_submission_readiness.py` (`errors=0`, `weights_in_git=0`) & `audit-check --safety-scan --include-host-hygiene` **PASS** (`0` leaks, `0` `__pycache__`, `0` `.lake`).

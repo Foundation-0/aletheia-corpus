@@ -1,0 +1,1070 @@
+
+> build · deepseek-v4.1-flash
+I'll start by inspecting the track files in the working directory.
+$ ls -la [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s23a-dsgo
+total 156
+drwxr-xr-x 1 shahid shahid   276 Nov 23 03:29 .
+drwx------ 1 shahid shahid    18 Nov 23 03:56 ..
+-rw-r--r-- 1 shahid shahid 13568 Nov 23 03:26 ck_helicity_fft_audit.py
+-rw-r--r-- 1 shahid shahid 13159 Nov 23 03:29 CK_HELICITY_FFT_AUDIT_REPORT.md
+-rw------- 1 shahid shahid  8761 Nov 23 03:20 ck_helicity_fft_certificate.json
+-rw-r--r-- 1 shahid shahid 69838 Nov 23 03:26 ck_helicity_fft_oracle.py
+-rw-r--r-- 1 shahid shahid 37679 Nov 23 03:29 test_ck_helicity_fft_r5.py
+$ python3 --version; free -m | head -3; nproc
+Python 3.14.8
+               total        used        free      shared  buff/cache   available
+Mem:            5849        3953         285          27        2087        1895
+Swap:          11701        1584       10116
+1
+> build · deepseek-v4.1-flash
+→ Read CK_HELICITY_FFT_AUDIT_REPORT.md 
+> build · deepseek-v4.1-flash
+→ Read ck_helicity_fft_audit.py 
+> build · deepseek-v4.1-flash
+→ Read ck_helicity_fft_oracle.py [limit=400]
+> build · deepseek-v4.1-flash
+→ Read ck_helicity_fft_oracle.py [offset=401, limit=500]
+> build · deepseek-v4.1-flash
+→ Read ck_helicity_fft_oracle.py [limit=500, offset=901]
+> build · deepseek-v4.1-flash
+→ Read ck_helicity_fft_oracle.py [limit=500, offset=1401]
+> build · deepseek-v4.1-flash
+→ Read test_ck_helicity_fft_r5.py 
+> build · deepseek-v4.1-flash
+Now I'll run the three mandated interpreter modes on both the test suite and the certificate check.
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s23a-dsgo && python3 -I -B test_ck_helicity_fft_r5.py 2>&1 | tail -20
+............
+----------------------------------------------------------------------
+Ran 12 tests in 5.008s
+
+OK
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s23a-dsgo && python3 -I -O -B test_ck_helicity_fft_r5.py 2>&1 | tail -20
+............
+----------------------------------------------------------------------
+Ran 12 tests in 11.421s
+
+OK
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s23a-dsgo && python3 -I -B -W error test_ck_helicity_fft_r5.py 2>&1 | tail -20
+............
+----------------------------------------------------------------------
+Ran 12 tests in 12.108s
+
+OK
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s23a-dsgo && for f in "-I -B" "-I -O -B" "-I -B -W error" "-I -O -B -W error"; do echo "MODE $f"; python3 $f ck_helicity_fft_audit.py --check ck_helicity_fft_certificate.json 2>&1 | tail -3; echo "rc=$?"; done
+MODE -I -B
+OK aletheia.ck_helicity_fft.certificate.v1 payload_sha256=58ac1991e9e2a24b35cd3805bba1c42e1dad9518798fb36b469205708ddfcccb certificate_sha256=0ba996aaea3dfad160172eaae722e76fa385e77b1461b1ffe81c0053fd165df1
+rc=0
+MODE -I -O -B
+OK aletheia.ck_helicity_fft.certificate.v1 payload_sha256=58ac1991e9e2a24b35cd3805bba1c42e1dad9518798fb36b469205708ddfcccb certificate_sha256=0ba996aaea3dfad160172eaae722e76fa385e77b1461b1ffe81c0053fd165df1
+rc=0
+MODE -I -B -W error
+OK aletheia.ck_helicity_fft.certificate.v1 payload_sha256=58ac1991e9e2a24b35cd3805bba1c42e1dad9518798fb36b469205708ddfcccb certificate_sha256=0ba996aaea3dfad160172eaae722e76fa385e77b1461b1ffe81c0053fd165df1
+rc=0
+MODE -I -O -B -W error
+OK aletheia.ck_helicity_fft.certificate.v1 payload_sha256=58ac1991e9e2a24b35cd3805bba1c42e1dad9518798fb36b469205708ddfcccb certificate_sha256=0ba996aaea3dfad160172eaae722e76fa385e77b1461b1ffe81c0053fd165df1
+rc=0
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s23a-dsgo && python3 -I -B -c "
+import json
+c=json.load(open('ck_helicity_fft_certificate.json'))
+p=c['payload']
+t2=p['theorem2_ck_and_woltjer']
+print('traces', [x['real_sym6_traces'] for x in t2['pythagorean_helical_projectors']])
+print('sat', {k:t2['woltjer_arnold_saturated'][k] for k in ('energy_E','helicity_H','lambda_1','woltjer_arnold_slack_2E_minus_lam1_absH','n_full_modes')})
+print('strict', {k:t2['woltjer_arnold_strict_slack'][k] for k in ('energy_E','helicity_H','lambda_1','woltjer_arnold_slack_2E_minus_lam1_absH','n_full_modes')})
+print('vir', {k:v for k,v in t2['chandrasekhar_fermi_virial'].items() if k!='scalar_virial_cases'})
+print('cases', t2['chandrasekhar_fermi_virial']['scalar_virial_cases'])
+t3=p['theorem3_triads_and_fft']
+for tr in t3['triads']: print('triad', tr['name'], tr['per_leg_ideal_dH_dt'], tr['total_ideal_dH_dt'], tr['total_resistive_dH_dt'], tr['resistive_spectral_matches'], tr['velocity_is_non_solenoidal'])
+print('fft4', t3['spectral_convolutions']['qcomplex_fft3d_n4'])
+print('ntt', t3['spectral_convolutions']['ntt_crt_3d'])
+print('cert keys', list(c), 'file len')
+" 2>&1
+traces [['2', '2'], ['2', '2'], ['2', '2'], ['2', '2'], ['2', '2'], ['2', '2'], ['2', '2']]
+sat {'energy_E': '15/2', 'helicity_H': '15', 'lambda_1': '1', 'woltjer_arnold_slack_2E_minus_lam1_absH': '0', 'n_full_modes': 6}
+strict {'energy_E': '1625/18', 'helicity_H': '-317/27', 'lambda_1': '1', 'woltjer_arnold_slack_2E_minus_lam1_absH': '4558/27', 'n_full_modes': 8}
+vir {'cube_lorentz_virial_int': '-428/9', 'cube_magnetic_energy_M': '149/9', 'cube_surface_stress_flux': '-577/9', 'gauss_virial_cube_identity_exact': True, 'pointwise_maxwell_virial_identity_zero': True, 'polynomial_div_B_zero': True, 'self_confined_R3_obstructed': True}
+cases [{'M': '149/9', 'Omega': '0', 'Sigma_S': '0', 'T': '0', 'U': '0', 'case': 'self_confined_force_free_vacuum_R3', 'equilibrium_admissible': False, 'gamma': '5/3', 'virial_residual': '149/9'}, {'M': '149/9', 'Omega': '-239/9', 'Sigma_S': '0', 'T': '0', 'U': '5', 'case': 'gravity_confined_magnetized_star', 'equilibrium_admissible': True, 'gamma': '5/3', 'virial_residual': '0'}, {'M': '149/9', 'Omega': '0', 'Sigma_S': '149/9', 'T': '0', 'U': '0', 'case': 'wall_confined_force_free_spheromak', 'equilibrium_admissible': True, 'gamma': '5/3', 'virial_residual': '0'}]
+triad pythagorean_triad_3_3_4_solenoidal_u ['-40/3', '178/9', '-58/9'] 0 0 True False
+triad pythagorean_triad_7_3_6_compressible_u ['-14746/21', '1178/3', '6500/21'] 0 0 True True
+triad pythagorean_triad_3_4_5_resistive_control ['0', '-81', '81'] 0 -177/5 True True
+fft4 {'convolution_theorem_exact': True, 'convolution_theorem_mismatches': 0, 'grid_shape': [4, 4, 4], 'parseval_exact': True, 'roundtrip_exact': True, 'spatial_l2': '2688', 'spectral_l2': '172032'}
+ntt {'crt_modulus': '167477612308856833', 'n4_all_192_entries_exact_match': True, 'n4_max_abs_entry': 310, 'n8_grid_nodes': 512, 'n8_modular_parseval_p1_exact': True, 'n8_roundtrip_p1_exact': True, 'n8_spotcheck_direct_match': True, 'primes': [998244353, 167772161], 'primitive_root': 3}
+cert keys ['certificate_sha256', 'payload', 'payload_sha256', 'schema', 'track_id'] file len
+> build · deepseek-v4.1-flash
+Now I'll probe the topology claims numerically (independent Gauss integral) before writing the full verifier.
+$ mkdir -p /tmp/s23a_audit && cd /tmp/s23a_audit && cat > topo_probe.py <<'EOF'
+import math
+
+def curve_circle(cx,cy,cz,r,plane,n):
+    pts=[]
+    for i in range(n):
+        t=2*math.pi*i/n
+        if plane=='xy': p=(cx+r*math.cos(t), cy+r*math.sin(t), cz)
+        elif plane=='xz': p=(cx+r*math.cos(t), cy, cz+r*math.sin(t))
+        elif plane=='yz': p=(cx, cy+r*math.cos(t), cz+r*math.sin(t))
+        pts.append(p)
+    return pts
+
+def torus_curve(p,q,R,r,n,rr=None,phase=0.0):
+    if rr is None: rr=r
+    pts=[]
+    for i in range(n):
+        t=2*math.pi*i/n
+        pts.append(((R+rr*math.cos(q*t+phase))*math.cos(p*t),
+                    (R+rr*math.cos(q*t+phase))*math.sin(p*t),
+                    rr*math.sin(q*t+phase)))
+    return pts
+
+def link_gauss(A,B):
+    # midpoint quadrature of Gauss double integral
+    n=len(A); m=len(B)
+    tot=0.0
+    for i in range(n):
+        a0=A[i]; a1=A[(i+1)%n]
+        da=tuple(a1[j]-a0[j] for j in range(3))
+        am=tuple((a0[j]+a1[j])/2 for j in range(3))
+        for k in range(m):
+            b0=B[k]; b1=B[(k+1)%m]
+            db=tuple(b1[j]-b0[j] for j in range(3))
+            bm=tuple((b0[j]+b1[j])/2 for j in range(3))
+            rx=am[0]-bm[0]; ry=am[1]-bm[1]; rz=am[2]-bm[2]
+            d2=rx*rx+ry*ry+rz*rz
+            if d2 < 1e-18: continue
+            crx=da[1]*db[2]-da[2]*db[1]
+            cry=da[2]*db[0]-da[0]*db[2]
+            crz=da[0]*db[1]-da[1]*db[0]
+            tot += (rx*crx+ry*cry+rz*crz)/(d2*math.sqrt(d2))
+    return tot/(4*math.pi)
+
+N=240
+# Hopf + / -
+pA=curve_circle(0,0,0,2,'xy',N)
+pBp=curve_circle(2,0,0,1,'xz',N)
+pBm=[(x,y,-z) for (x,y,z) in pBp]
+print('hopf+', link_gauss(pA,pBp))
+print('hopf-', link_gauss(pA,pBm))
+# Borromean ellipses
+def ellipse(plane,a,b,n):
+    pts=[]
+    for i in range(n):
+        t=2*math.pi*i/n
+        c=math.cos(t); s=math.sin(t)
+        if plane==0: pts.append((a*c,b*s,0))
+        elif plane==1: pts.append((0,a*c,b*s))
+        else: pts.append((b*s,0,a*c))
+    return pts
+for a,b in [(2,1),(1.6,1),(2.2,1)]:
+    E=[ellipse(i,a,b,N) for i in range(3)]
+    print('borr a,b',a,b,[link_gauss(E[0],E[1]),link_gauss(E[1],E[2]),link_gauss(E[2],E[0])])
+# torus nested
+for (p,q) in [(2,3),(2,5),(3,4)]:
+    for rr2 in [0.15,0.3]:
+        K1=torus_curve(p,q,2.0,1.0,N,rr=1.0)
+        K2=torus_curve(p,q,2.0,1.0,N,rr=1.0+rr2)
+        print('torus',p,q,'dr',rr2,'Lk',link_gauss(K1,K2))
+EOF
+python3 -B topo_probe.py
+hopf+ -1.000114242624931
+hopf- 1.000114242624931
+borr a,b 2 1 [1.2118725212991466e-16, 1.7390422986721193e-16, 1.9129465285393314e-16]
+borr a,b 1.6 1 [1.321932059669248e-15, 1.3032938401308594e-15, 1.3251060140785453e-15]
+borr a,b 2.2 1 [6.900444347821881e-16, 6.895256879011577e-16, 6.861441268918639e-16]
+torus 2 3 dr 0.15 Lk -6.026901611258675
+torus 2 3 dr 0.3 Lk -6.004449442356915
+torus 2 5 dr 0.15 Lk -10.106084773430984
+torus 2 5 dr 0.3 Lk -10.012059995883721
+torus 3 4 dr 0.15 Lk -12.192624571912644
+torus 3 4 dr 0.3 Lk -12.023360604123365
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s23a-dsgo && for i in 1 2 3; do python3 -I -B ck_helicity_fft_audit.py --standalone --json | sha256sum; done; echo '--- check json'; python3 -I -B ck_helicity_fft_audit.py --check ck_helicity_fft_certificate.json --json | python3 -c "import sys,json; d=json.load(sys.stdin); print({k:d[k] for k in ('valid','payload_sha256','certificate_sha256','file_sha256','full_replay')}); print(d['independent_audit'])"
+b55631b1be71e8e46c5f6d153015c83b65bdf73bde7788933053e84b64aa6d31  -
+b55631b1be71e8e46c5f6d153015c83b65bdf73bde7788933053e84b64aa6d31  -
+b55631b1be71e8e46c5f6d153015c83b65bdf73bde7788933053e84b64aa6d31  -
+--- check json
+{'valid': True, 'payload_sha256': '58ac1991e9e2a24b35cd3805bba1c42e1dad9518798fb36b469205708ddfcccb', 'certificate_sha256': '0ba996aaea3dfad160172eaae722e76fa385e77b1461b1ffe81c0053fd165df1', 'file_sha256': 'b55631b1be71e8e46c5f6d153015c83b65bdf73bde7788933053e84b64aa6d31', 'full_replay': True}
+{'ck_modes_checked': 3, 'independent_audit_passed': True, 'projectors_checked': 7, 'torus_cables_checked': 3, 'triads_checked': 3}
+> build · deepseek-v4.1-flash
+✗ Web Search via OpenCode "Whitehead link braid word sigma 5 crossings" failed
+Error: Web search request failed (HTTP 402)
+> build · deepseek-v4.1-flash
+$ cd /tmp/s23a_audit && cat > braid_probe.py <<'EOF'
+import math
+
+def braid_closure(word,n,samples_per=24,h=0.6):
+    # word: list of ints, +i means sigma_i, -i means sigma_i^{-1}
+    m=len(word)
+    # build strand polylines bottom->top: list of segments levels
+    # positions: strand labels at each level; track physical strand id positions
+    # We'll track each physical strand's (x,y,z) as function of level.
+    # start positions x=i, y=0, z=0
+    pos={i:[float(i),0.0,0.0] for i in range(n)}
+    polys={i:[] for i in range(n)}
+    for i in range(n): polys[i].append((float(i),0.0,0.0))
+    z=0.0
+    cur={i:float(i) for i in range(n)}
+    for L,gen in enumerate(word, start=1):
+        i=abs(gen)-1
+        a,b=i,i+1
+        sgn=1 if gen>0 else -1
+        # sample t in (0,1]
+        for k in range(1,samples_per+1):
+            t=k/samples_per
+            # smooth swap s(t)=3t^2-2t^3
+            s=3*t*t-2*t*t*t
+            xa=cur[a]+(cur[b]-cur[a])*s
+            xb=cur[b]+(cur[a]-cur[b])*s
+            ya=h*math.sin(math.pi*t)*sgn
+            yb=-h*math.sin(math.pi*t)*sgn
+            za=z+t
+            # for strands not involved, x stays cur, y=0
+            for st in range(n):
+                if st==a:
+                    polys[st].append((xa,ya,za))
+                elif st==b:
+                    polys[st].append((xb,yb,za))
+                else:
+                    polys[st].append((cur[st],0.0,za))
+        cur[a],cur[b]=cur[b],cur[a]
+        z+=1.0
+    # permutation: cur[i] is x position of physical strand i at top; top indices are x positions
+    # top position of strand i = int(round(cur[i]))
+    sigma={i:int(round(cur[i])) for i in range(n)}
+    # component cycles: start bottom i -> top sigma[i] -> closure to bottom sigma[i]
+    seen=set(); comps=[]
+    for i in range(n):
+        if i in seen: continue
+        cyc=[]; j=i
+        while j not in seen:
+            seen.add(j); cyc.append(j); j=sigma[j]
+        comps.append(cyc)
+    # build closed polylines for each component: follow strands in cycle order, bottom->top
+    curves=[]
+    for cyc in comps:
+        pts=[]
+        for idx in cyc:
+            pts.extend(polys[idx])
+        # close by connecting last to first (closure lines) - linear
+        curves.append(pts)
+    return curves,comps,sigma
+
+def link_gauss(A,B):
+    n=len(A); m=len(B); tot=0.0
+    for i in range(n):
+        a0=A[i]; a1=A[(i+1)%n]
+        da=(a1[0]-a0[0],a1[1]-a0[1],a1[2]-a0[2])
+        am=((a0[0]+a1[0])/2,(a0[1]+a1[1])/2,(a0[2]+a1[2])/2)
+        for k in range(m):
+            b0=B[k]; b1=B[(k+1)%m]
+            db=(b1[0]-b0[0],b1[1]-b0[1],b1[2]-b0[2])
+            bm=((b0[0]+b1[0])/2,(b0[1]+b1[1])/2,(b0[2]+b1[2])/2)
+            rx=am[0]-bm[0]; ry=am[1]-bm[1]; rz=am[2]-bm[2]
+            d2=rx*rx+ry*ry+rz*rz
+            if d2<1e-18: continue
+            crx=da[1]*db[2]-da[2]*db[1]; cry=da[2]*db[0]-da[0]*db[2]; crz=da[0]*db[1]-da[1]*db[0]
+            tot+=(rx*crx+ry*cry+rz*crz)/(d2*math.sqrt(d2))
+    return tot/(4*math.pi)
+
+words={
+ 's1 s2- s1 s2- s1':[1,-2,1,-2,1],
+ 's1 s2- s1 s2-':[1,-2,1,-2],
+ 's1 s2- s1 s2- s2':[1,-2,1,-2,2],
+ 's1 s2 s1- s2- s1':[1,2,-1,-2,1],
+ 's1- s2 s1- s2 s1-':[-1,2,-1,2,-1],
+ 's1 s2- s2 s1- s2':[1,-2,2,-1,2],
+ 's1 s2- s1- s2 s1':[1,-2,-1,2,1],
+}
+for name,w in words.items():
+    curves,comps,sigma=braid_closure(w,3,samples_per=40)
+    print(name,'comps',comps,'sigma',sigma)
+    if len(curves)==2:
+        print('  Lk',link_gauss(curves[0],curves[1]))
+EOF
+python3 -B braid_probe.py
+s1 s2- s1 s2- s1 comps [[0], [1, 2]] sigma {0: 0, 1: 2, 2: 1}
+  Lk 2.069796218574523
+s1 s2- s1 s2- comps [[0, 2, 1]] sigma {0: 2, 1: 0, 2: 1}
+s1 s2- s1 s2- s2 comps [[0, 2], [1]] sigma {0: 2, 1: 1, 2: 0}
+  Lk 0.267151583601416
+s1 s2 s1- s2- s1 comps [[0], [1, 2]] sigma {0: 0, 1: 2, 2: 1}
+  Lk -0.67868982626435
+s1- s2 s1- s2 s1- comps [[0], [1, 2]] sigma {0: 0, 1: 2, 2: 1}
+  Lk -2.069796218574523
+s1 s2- s2 s1- s2 comps [[0], [1, 2]] sigma {0: 0, 1: 2, 2: 1}
+  Lk 0.1985444098594311
+s1 s2- s1- s2 s1 comps [[0], [1, 2]] sigma {0: 0, 1: 2, 2: 1}
+  Lk -0.17227715596005957
+> build · deepseek-v4.1-flash
+$ cd /tmp/s23a_audit && python3 -B - <<'EOF'
+import math
+def lg(A,B):
+    n=len(A); m=len(B); tot=0.0
+    for i in range(n):
+        a0=A[i]; a1=A[(i+1)%n]
+        da=(a1[0]-a0[0],a1[1]-a0[1],a1[2]-a0[2])
+        am=((a0[0]+a1[0])/2,(a0[1]+a1[1])/2,(a0[2]+a1[2])/2)
+        for k in range(m):
+            b0=B[k]; b1=B[(k+1)%m]
+            db=(b1[0]-b0[0],b1[1]-b0[1],b1[2]-b0[2])
+            bm=((b0[0]+b1[0])/2,(b0[1]+b1[1])/2,(b0[2]+b1[2])/2)
+            rx=am[0]-bm[0]; ry=am[1]-bm[1]; rz=am[2]-bm[2]
+            d2=rx*rx+ry*ry+rz*rz
+            if d2<1e-18: continue
+            crx=da[1]*db[2]-da[2]*db[1]; cry=da[2]*db[0]-da[0]*db[2]; crz=da[0]*db[1]-da[1]*db[0]
+            tot+=(rx*crx+ry*cry+rz*crz)/(d2*math.sqrt(d2))
+    return tot/(4*math.pi)
+N=400
+C1=[(math.cos(2*math.pi*i/N),math.sin(2*math.pi*i/N),0.0) for i in range(N)]
+for a,b in [(0.6,1.4),(0.9,1.2),(0.4,1.7)]:
+    C2=[(a*math.cos(2*math.pi*i/N),0.0,b*math.sin(2*math.pi*i/N)) for i in range(N)]
+    print(a,b,lg(C1,C2))
+EOF
+0.6 1.4 9.600678242581767e-16
+0.9 1.2 -1.756483410023515e-15
+0.4 1.7 1.0260878015329132e-15
+> build · deepseek-v4.1-flash
+Now I'll build the independent zero-shared-code verifier in /tmp. It will re-derive every numeric claim from scratch (no imports from the track).
+← Write /tmp/s23a_audit/verify_theorems.py
+Created file successfully: /tmp/s23a_audit/verify_theorems.py
+> build · deepseek-v4.1-flash
+$ cd /tmp/s23a_audit && time python3 -I -B verify_theorems.py 2>&1 | tail -60
+Traceback (most recent call last):
+  File "/tmp/s23a_audit/verify_theorems.py", line 808, in <module>
+    raise SystemExit(main())
+                     ~~~~^^
+  File "/tmp/s23a_audit/verify_theorems.py", line 797, in main
+    t2_bessel(); t2_projectors(); t2_woltjer(); t2_virial()
+    ~~~~~~~~~^^
+  File "/tmp/s23a_audit/verify_theorems.py", line 343, in t2_bessel
+    r=ck_series(lam,kz,m,D)
+  File "/tmp/s23a_audit/verify_theorems.py", line 334, in ck_series
+    ode=s_add(s_add(s_sub(s_add(d2f,df_r), s_scale(C(F(m*m)),f_r2)), s_scale(C(g2),f)))
+TypeError: s_add() missing 1 required positional argument: 'b'
+
+real	0m0.723s
+user	0m0.609s
+sys	0m0.013s
+> build · deepseek-v4.1-flash
+← Edit /tmp/s23a_audit/verify_theorems.py
+Index: /tmp/s23a_audit/verify_theorems.py
+===================================================================
+--- /tmp/s23a_audit/verify_theorems.py
++++ /tmp/s23a_audit/verify_theorems.py
+@@ -330,9 +330,9 @@
+     rz=s_sub(cz,s_scale(C(lam),bz))
+     maxp=m+2*D-3
+     low=lambda s:[p for p in sorted(s) if p<=maxp]
+     # Bessel ODE residual: f'' + f'/r - m^2 f/r^2 + g2 f
+-    ode=s_add(s_add(s_sub(s_add(d2f,df_r), s_scale(C(F(m*m)),f_r2)), s_scale(C(g2),f)))
++    ode=s_add(s_sub(s_add(d2f,df_r), s_scale(C(F(m*m)),f_r2)), s_scale(C(g2),f))
+     return dict(lam=lam,kz=kz,g2=g2,m=m,D=D,maxp=maxp,
+                 div=sorted(div), rr=low(rr), rt=low(rt), rz=low(rz),
+                 rz_all=sorted(rz), ode=sorted(ode),
+                 leading_bz=bz.get(m,C0), nbz=len(bz))
+
+> build · deepseek-v4.1-flash
+$ cd /tmp/s23a_audit && time python3 -I -B verify_theorems.py 2>&1 | tail -80
+FAIL T2 Bessel ODE 0 ode=[16]
+ bessel 0 maxp 13 div 0 hi [] ode_hi [16]
+FAIL T2 Bessel ODE 1 ode=[17]
+ bessel 1 maxp 14 div 0 hi [] ode_hi [17]
+FAIL T2 Bessel ODE 2 ode=[16]
+ bessel 2 maxp 13 div 0 hi [] ode_hi [16]
+FAIL T2C self-confined residual got=Fraction(194, 9) want=Fraction(149, 9)
+Traceback (most recent call last):
+  File "/tmp/s23a_audit/verify_theorems.py", line 808, in <module>
+    raise SystemExit(main())
+                     ~~~~^^
+  File "/tmp/s23a_audit/verify_theorems.py", line 798, in main
+    t3_triads(); t3_fft(); t3_ntt()
+                 ~~~~~~^^
+  File "/tmp/s23a_audit/verify_theorems.py", line 652, in t3_fft
+    uxb_hat=[dft3([[uxb[x][y][z][com] for z in range(4)] for y in range(4)] for x in range(4)) for com in range(3)]
+             ~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/s23a_audit/verify_theorems.py", line 614, in dft3
+    n=len(grid)
+TypeError: object of type 'generator' has no len()
+
+real	0m1.145s
+user	0m0.907s
+sys	0m0.009s
+> build · deepseek-v4.1-flash
+← Edit /tmp/s23a_audit/verify_theorems.py
+Index: /tmp/s23a_audit/verify_theorems.py
+===================================================================
+--- /tmp/s23a_audit/verify_theorems.py
++++ /tmp/s23a_audit/verify_theorems.py
+@@ -344,9 +344,9 @@
+         eq(f"T2 g2 {m}", r["g2"], F(g2))
+         ck(f"T2 div exact {m}", r["div"]==[], f"div={r['div'][:5]}")
+         ck(f"T2 curl low zero {m}", r["rr"]==[] and r["rt"]==[] and r["rz"]==[], f"{r['rr'][:3]} {r['rt'][:3]} {r['rz'][:3]}")
+         # Bessel ODE must vanish through the highest non-truncated power
+-        ck(f"T2 Bessel ODE {m}", all(p<=m+2*D-2 for p in r["ode"]), f"ode={r['ode'][:5]}")
++        ck(f"T2 Bessel ODE {m}", all(p>=m+2*D for p in r["ode"]), f"ode={r['ode'][:5]}")
+         # residual at the top truncation powers must be explainable (can be nonzero)
+         r_hi=[p for p in r["rz_all"] if p>r["maxp"]]
+         ck(f"T2 truncation boundary {m}", all(p>=m+2*D-2 for p in r_hi), f"hi={r_hi[:5]}")
+         print(" bessel",m,"maxp",r["maxp"],"div",len(r["div"]),"hi",r_hi[:4],"ode_hi",r["ode"][-2:])
+
+> build · deepseek-v4.1-flash
+← Edit /tmp/s23a_audit/verify_theorems.py
+Index: /tmp/s23a_audit/verify_theorems.py
+===================================================================
+--- /tmp/s23a_audit/verify_theorems.py
++++ /tmp/s23a_audit/verify_theorems.py
+@@ -520,9 +520,9 @@
+     eq("T2C Lorentz", L, F(-428,9))
+     eq("T2C surface", S, F(-577,9))
+     eq("T2C Gauss", S+M-L, F(0))
+     # scalar budget
+-    self_res=2*F(0)+3*F(5,3)-3*F(0)+M+F(0)-F(0)
++    self_res=2*F(0)+3*(F(5,3)-1)*F(0)+M+F(0)-F(0)
+     eq("T2C self-confined residual", self_res, F(149,9))
+     grav=2*F(0)+3*(F(5,3)-1)*F(5)+M-(F(10)+M)-F(0)
+     eq("T2C gravity residual", grav, F(0))
+     wall=2*F(0)+3*(F(5,3)-1)*F(0)+M+F(0)-M
+
+> build · deepseek-v4.1-flash
+← Edit /tmp/s23a_audit/verify_theorems.py
+Index: /tmp/s23a_audit/verify_theorems.py
+===================================================================
+--- /tmp/s23a_audit/verify_theorems.py
++++ /tmp/s23a_audit/verify_theorems.py
+@@ -648,9 +648,9 @@
+     uh=[dft3(u[c]) for c in range(3)]
+     uxb=grid3(4)
+     uxb=[[[vcross((u[0][x][y][z],u[1][x][y][z],u[2][x][y][z]),
+                (b[0][x][y][z],b[1][x][y][z],b[2][x][y][z])) for z in range(4)] for y in range(4)] for x in range(4)]
+-    uxb_hat=[dft3([[uxb[x][y][z][com] for z in range(4)] for y in range(4)] for x in range(4)) for com in range(3)]
++    uxb_hat=[dft3([[[uxb[x][y][z][com] for z in range(4)] for y in range(4)] for x in range(4)]) for com in range(3)]
+     bad=0
+     for kx in range(4):
+         for ky in range(4):
+             for kz in range(4):
+
+> build · deepseek-v4.1-flash
+$ cd /tmp/s23a_audit && time python3 -I -B verify_theorems.py 2>&1 | tail -80
+bessel 0 maxp 13 div 0 hi [] ode_hi [16]
+ bessel 1 maxp 14 div 0 hi [] ode_hi [17]
+ bessel 2 maxp 13 div 0 hi [] ode_hi [16]
+Traceback (most recent call last):
+  File "/tmp/s23a_audit/verify_theorems.py", line 808, in <module>
+    raise SystemExit(main())
+                     ~~~~^^
+  File "/tmp/s23a_audit/verify_theorems.py", line 798, in main
+    t3_triads(); t3_fft(); t3_ntt()
+                           ~~~~~~^^
+  File "/tmp/s23a_audit/verify_theorems.py", line 761, in t3_ntt
+    d=direct_conv3(u,b)
+  File "/tmp/s23a_audit/verify_theorems.py", line 749, in direct_conv3
+    c0+=u1*b2-u2*b1; c1+=u2*b0-u0*b2; c2+=u0*b1-u1*b0
+        ~~^~~
+TypeError: can't multiply sequence by non-int of type 'tuple'
+
+real	0m1.443s
+user	0m1.187s
+sys	0m0.018s
+> build · deepseek-v4.1-flash
+← Edit /tmp/s23a_audit/verify_theorems.py
+Index: /tmp/s23a_audit/verify_theorems.py
+===================================================================
+--- /tmp/s23a_audit/verify_theorems.py
++++ /tmp/s23a_audit/verify_theorems.py
+@@ -606,8 +606,11 @@
+ # ---------------------------------------------------------------------------
+ def make_field(n,salt):
+     return tuple([[[C(((3*x+5*y+7*z+11*c+salt)%13)-6) for z in range(n)] for y in range(n)] for x in range(n)] for c in range(3))
+ 
++def make_int_field(n,salt):
++    return tuple([[[((3*x+5*y+7*z+11*c+salt)%13)-6 for z in range(n)] for y in range(n)] for x in range(n)] for c in range(3))
++
+ def grid3(n,fill=C0):
+     return [[[fill for _ in range(n)] for _ in range(n)] for _ in range(n)]
+ 
+ def dft3(grid,inverse=False):
+
+> build · deepseek-v4.1-flash
+$ cd /tmp/s23a_audit && python3 - <<'EOF'
+import re
+p='verify_theorems.py'
+s=open(p).read()
+s=s.replace('    u=make_field(4,1); b=make_field(4,7)\n    d=direct_conv3(u,b)','    u=make_int_field(4,1); b=make_int_field(4,7)\n    d=direct_conv3(u,b)')
+s=s.replace('    u8=make_field(8,3); b8=make_field(8,11)','    u8=make_int_field(8,3); b8=make_int_field(8,11)')
+open(p,'w').write(s)
+EOF
+time python3 -I -B verify_theorems.py 2>&1 | tail -80
+bessel 0 maxp 13 div 0 hi [] ode_hi [16]
+ bessel 1 maxp 14 div 0 hi [] ode_hi [17]
+ bessel 2 maxp 13 div 0 hi [] ode_hi [16]
+
+271/271 checks passed
+ALL INDEPENDENT CHECKS PASSED
+
+real	0m4.228s
+user	0m2.499s
+sys	0m0.024s
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s23a-dsgo && echo '--- bare asserts'; grep -nE '^\s*assert\b' ck_helicity_fft_oracle.py ck_helicity_fft_audit.py test_ck_helicity_fft_r5.py || echo none; echo '--- float literals'; grep -nE '(^|[^0-9A-Za-z_])[0-9]+\.[0-9]*([eE][-+]?[0-9]+)?' ck_helicity_fft_oracle.py ck_helicity_fft_audit.py | head -20 || echo none; echo '--- imports oracle'; grep -nE '^(from|import) ' ck_helicity_fft_oracle.py; echo '--- imports audit'; grep -nE '^(from|import) ' ck_helicity_fft_audit.py
+--- bare asserts
+none
+--- float literals
+ck_helicity_fft_oracle.py:352:    """Compute i * (k x v) over exact Q[i]^3."""
+ck_helicity_fft_oracle.py:763:    # so curl(B) - lam*B vanishes identically for all radial powers <= m + 2*deg - 3.
+ck_helicity_fft_oracle.py:1045:    """Exact integral of polynomial over [-1, 1]^3."""
+ck_helicity_fft_oracle.py:1054:    """Exact surface integral over face x_axis = val (+1 or -1) of [-1, 1]^3."""
+ck_helicity_fft_oracle.py:1515:    # 1. Exact 4x4x4 3D Q[i]-FFT convolution & Parseval check (w_4 = i exact in Q[i]!)
+ck_helicity_fft_oracle.py:1593:    # 2. Exact Dual-Prime NTT + CRT 3D cross-convolution vs direct O(N^6) reference on N=4
+ck_helicity_fft_oracle.py:1601:    # 3. Exact 8x8x8 (512-node) Dual-Prime NTT roundtrip + modular Parseval + cross-conv sanity
+--- imports oracle
+9:from __future__ import annotations
+11:from fractions import Fraction
+12:import hashlib
+13:import hmac
+14:import json
+15:import math
+16:from typing import Any, Mapping, Sequence
+--- imports audit
+9:from __future__ import annotations
+11:from fractions import Fraction
+12:import hashlib
+13:import os
+14:from pathlib import Path
+15:import stat
+16:import sys
+17:from typing import Any, Sequence
+23:from ck_helicity_fft_oracle import (
+> build · deepseek-v4.1-flash
+← Write /tmp/s23a_audit/zoneb_probe.py
+Created file successfully: /tmp/s23a_audit/zoneb_probe.py
+> build · deepseek-v4.1-flash
+$ cd /tmp/s23a_audit && time python3 -I -B zoneb_probe.py 2>&1 | tail -100
+scratch /tmp/s23a_zoneb_eo839i7k
+PASS CLI write rc0
+PASS cert exists
+  /proc/kallsyms -> ckerror ('FILE_TOO_LARGE', 'file exceeds 1048576 bytes') 0.010s
+PASS kallsyms no hang/clean :: ckerror 0.010046005249023438
+PASS chmod000 FILE_READ_ERROR :: ckerror ('FILE_READ_ERROR', 'cannot open file: PermissionError')
+PASS hardlink write rc2 :: rc=2
+PASS hardlink write code :: HARDLINK_FORBIDDEN
+PASS hardlink original intact :: b'ORIGINAL_SENTINEL\n'
+PASS symlinked PWD rejected :: rc=2 SYMLINK_FORBIDDEN
+PASS raw .. symlink rejected :: ckerror ('SYMLINK_FORBIDDEN', 'symlink forbidden at path_component')
+PASS FIFO read no hang :: ckerror ('NON_REGULAR_FILE', 'target is not a regular file') dt=7.176399230957031e-05
+PASS FIFO read code :: ckerror ('NON_REGULAR_FILE', 'target is not a regular file')
+PASS FIFO write no hang :: ckerror ('FILE_WRITE_ERROR', 'cannot open output file: OSError') dt=7.224082946777344e-05
+PASS FIFO write code :: ckerror ('FILE_WRITE_ERROR', 'cannot open output file: OSError')
+PASS EvilPath rejected :: ckerror ('INVALID_PATH_TYPE', 'path must be exact pathlib.Path')
+PASS JSON dup :: got DUPLICATE_JSON_KEY want DUPLICATE_JSON_KEY
+PASS JSON float :: got FLOAT_FORBIDDEN want FLOAT_FORBIDDEN
+PASS JSON nan :: got NONFINITE_CONSTANT want NONFINITE_CONSTANT
+PASS JSON inf :: got NONFINITE_CONSTANT want NONFINITE_CONSTANT
+PASS JSON ninf :: got NONFINITE_CONSTANT want NONFINITE_CONSTANT
+PASS JSON lone-surrogate :: got INVALID_UNICODE want INVALID_UNICODE
+PASS JSON deep :: got JSON_DEPTH_EXCEEDED want JSON_DEPTH_EXCEEDED
+PASS flag-like ['--check', '--json'] :: got INVALID_PATH_ARG
+PASS flag-like ['--write', '--json'] :: got INVALID_PATH_ARG
+PASS flag-like ['--check', '-x'] :: got INVALID_PATH_ARG
+PASS flag-like ['--write', '-x'] :: got INVALID_PATH_ARG
+PASS file crlf :: ckerror ('CRLF_FORBIDDEN', 'CRLF line endings forbidden in certificate')
+PASS file nolf :: ckerror ('MISSING_TRAILING_LF', 'certificate must end with a single LF')
+PASS file badutf8 :: ckerror ('INVALID_UTF8', 'certificate is not valid UTF-8')
+PASS file pretty :: ckerror ('NON_CANONICAL_BYTES', 'certificate bytes are not canonical ASCII JSON + LF')
+PASS certfile dup-cert :: ckerror ('DUPLICATE_JSON_KEY', 'duplicate JSON key: a')
+PASS certfile float-cert :: ckerror ('FLOAT_FORBIDDEN', 'float literal forbidden: 1.5')
+PASS certfile nan-cert :: ckerror ('NONFINITE_CONSTANT', 'non-finite JSON constant forbidden: NaN')
+PASS certfile sur-cert :: ckerror ('INVALID_UNICODE', 'json_str contains lone UTF-16 surrogate')
+PASS API hardlink reject :: ckerror ('HARDLINK_FORBIDDEN', 'cannot write through hardlinked file')
+PASS API hardlink orig intact
+PASS API /dev/null write reject :: ckerror ('NON_REGULAR_FILE', 'cannot write to non-regular file')
+PASS API dir write reject :: ckerror ('FILE_WRITE_ERROR', 'cannot open output file: IsADirectoryError')
+PASS API missing parent reject :: ckerror ('FILE_WRITE_ERROR', 'cannot open output file: FileNotFoundError')
+PASS API symlink write reject :: ckerror ('SYMLINK_FORBIDDEN', 'symlink forbidden at path_component')
+PASS CLI symlink write reject :: SYMLINK_FORBIDDEN
+PASS CLI --check --json :: INVALID_PATH_ARG
+PASS CLI --write --json :: INVALID_PATH_ARG
+PASS re-signed tamper rejected :: rc=2 RECOMPUTATION_MISMATCH
+PASS independent audit blind to virial M (expected True=defect) :: if False, audit catches it
+  deleted cwd require_safe_path -> exc ('FileNotFoundError', '[Errno 2] No such file or directory')
+FAIL deleted cwd clean error :: exc ('FileNotFoundError', '[Errno 2] No such file or directory')
+Traceback (most recent call last):
+  File "/tmp/s23a_audit/zoneb_probe.py", line 238, in <module>
+    raise SystemExit(main())
+                     ~~~~^^
+  File "/tmp/s23a_audit/zoneb_probe.py", line 202, in main
+    os.environ["PWD"]="bad\x00path"
+    ~~~~~~~~~~^^^^^^^
+  File "<frozen os>", line 715, in __setitem__
+ValueError: embedded null byte
+
+real	0m4.265s
+user	0m2.684s
+sys	0m0.120s
+> build · deepseek-v4.1-flash
+Core math verifier passed 271/271. Now I'll reproduce the five interpreter-mode receipts and the Law-4 claims.
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s23a-dsgo && for spec in "-I -B" "-I -O -B" "-I -B -W error" "-I -O -B -W error" "HASH42 -I -B"; do
+  if [ "$spec" = "HASH42 -I -B" ]; then export PYTHONHASHSEED=42; flags="-I -B"; else unset PYTHONHASHSEED; flags="$spec"; fi
+  out=$(python3 $flags test_ck_helicity_fft_r5.py 2>&1 | tail -2 | tr '\n' ' ')
+  st=$(python3 $flags ck_helicity_fft_audit.py --standalone --json | sha256sum | cut -d' ' -f1)
+  chk=$(python3 $flags ck_helicity_fft_audit.py --check ck_helicity_fft_certificate.json --json | sha256sum | cut -d' ' -f1)
+  echo "SPEC[$spec] TEST[$out] STANDALONE[$st] CHECKJSON[$chk]"
+done; unset PYTHONHASHSEED
+SPEC[-I -B] TEST[ OK ] STANDALONE[b55631b1be71e8e46c5f6d153015c83b65bdf73bde7788933053e84b64aa6d31] CHECKJSON[1eab8fb2726123a312b0f84c040aeebc3c23aaa08f04a928c1e7bbb276aaa57d]
+SPEC[-I -O -B] TEST[ OK ] STANDALONE[b55631b1be71e8e46c5f6d153015c83b65bdf73bde7788933053e84b64aa6d31] CHECKJSON[1eab8fb2726123a312b0f84c040aeebc3c23aaa08f04a928c1e7bbb276aaa57d]
+SPEC[-I -B -W error] TEST[ OK ] STANDALONE[b55631b1be71e8e46c5f6d153015c83b65bdf73bde7788933053e84b64aa6d31] CHECKJSON[1eab8fb2726123a312b0f84c040aeebc3c23aaa08f04a928c1e7bbb276aaa57d]
+SPEC[-I -O -B -W error] TEST[ OK ] STANDALONE[b55631b1be71e8e46c5f6d153015c83b65bdf73bde7788933053e84b64aa6d31] CHECKJSON[1eab8fb2726123a312b0f84c040aeebc3c23aaa08f04a928c1e7bbb276aaa57d]
+SPEC[HASH42 -I -B] TEST[ OK ] STANDALONE[b55631b1be71e8e46c5f6d153015c83b65bdf73bde7788933053e84b64aa6d31] CHECKJSON[1eab8fb2726123a312b0f84c040aeebc3c23aaa08f04a928c1e7bbb276aaa57d]
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s23a-dsgo && echo 'aletheia:'; command -v aletheia || echo MISSING; echo 'zone_b_fuzzer:'; ls [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps 2>/dev/null | head -20; find [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps -maxdepth 2 -name 'zone_b_fuzzer.py' -print 2>/dev/null | head; echo 'test method count:'; grep -cE '^\s+def test_' test_ck_helicity_fft_r5.py; echo 'report numeric claims:'; grep -nE '12/12|78/78|36/36|114/114|41/41|100\.0%|b55631|58ac19|0ba996' CK_HELICITY_FFT_AUDIT_REPORT.md
+aletheia:
+MISSING
+zone_b_fuzzer:
+s23a-dsgo
+test method count:
+12
+report numeric claims:
+86:### Verification & Hardening Receipts (`100.0% PASS`)
+88:  - `--standalone --json` bit-identical **`b55631b1be71e8e46c5f6d153015c83b65bdf73bde7788933053e84b64aa6d31`** ×5 (`payload_sha256: 58ac1991e9e2a24b35cd3805bba1c42e1dad9518798fb36b469205708ddfcccb`, `certificate_sha256: 0ba996aaea3dfad160172eaae722e76fa385e77b1461b1ffe81c0053fd165df1`).
+89:  - `--check ck_helicity_fft_certificate.json --json` bit-identical `valid: true` ×5; `test_ck_helicity_fft_r5.py` **`12/12 OK`** ×5 (`0` warnings, `0` bare `assert`s).
+91:  - `ck_helicity_fft_oracle.py`: **`78/78` (`100.0%`, `survived=0`, `truncated=False`) KILLED**.
+92:  - `ck_helicity_fft_audit.py`: **`36/36` (`100.0%`, `survived=0`, `truncated=False`) KILLED**.
+93:  - **Combined:** **`114/114` (`100.0%`) KILLED**.
+95:  - `ck_helicity_fft_oracle.py`: **`24/24`** + `ck_helicity_fft_audit.py`: **`12/12`** = **`36/36` (`100.0%`, `survived=[]`) KILLED**.
+97:  - **`23/23` CLI + `18/18` In-Memory = `41/41` (`100.0%`, `bypasses=0`, `crashes=0`, `status: PASS`)**.
+> build · deepseek-v4.1-flash
+$ cd /tmp/s23a_audit && cat > audit_blind.py <<'EOF'
+import copy, json, sys
+sys.path.insert(0,"[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s23a-dsgo")
+import ck_helicity_fft_oracle as o
+import ck_helicity_fft_audit as a
+base=o.build_standalone_certificate()["payload"]
+mutations={
+ "whitehead h_total":"t1",
+ "unknot h_total":"t1b",
+ "virial M":"t2",
+ "virial Lorentz":"t2b",
+ "triad resistive":"t3",
+ "fft spatial_l2":"t3b",
+ "ntt max_abs":"t3c",
+ "woltjer direct_AB":"t2c",
+ "ck mode m":"t2d",
+ "proj traces":"t2e",
+ "torus self_linkings":"t1c",
+}
+def apply(p,name):
+    if name=="t1": p["theorem1_flux_tube_helicity"]["whitehead_link"]["h_total"]="999"
+    elif name=="t1b": p["theorem1_flux_tube_helicity"]["unknot"]["h_total"]="999"
+    elif name=="t1c": p["theorem1_flux_tube_helicity"]["torus_cables"][0]["self_linkings"]=["999","999"]
+    elif name=="t2": p["theorem2_ck_and_woltjer"]["chandrasekhar_fermi_virial"]["cube_magnetic_energy_M"]="1/9"
+    elif name=="t2b": p["theorem2_ck_and_woltjer"]["chandrasekhar_fermi_virial"]["cube_lorentz_virial_int"]="0"
+    elif name=="t2c": p["theorem2_ck_and_woltjer"]["woltjer_arnold_saturated"]["direct_AB_matches_spectral"]=False
+    elif name=="t2d": p["theorem2_ck_and_woltjer"]["cylindrical_ck_modes"][0]["m"]=5
+    elif name=="t2e": p["theorem2_ck_and_woltjer"]["pythagorean_helical_projectors"][0]["real_sym6_traces"]=["999","999"]
+    elif name=="t3": p["theorem3_triads_and_fft"]["triads"][2]["total_resistive_dH_dt"]="0"
+    elif name=="t3b": p["theorem3_triads_and_fft"]["spectral_convolutions"]["qcomplex_fft3d_n4"]["spatial_l2"]="0"
+    elif name=="t3c": p["theorem3_triads_and_fft"]["spectral_convolutions"]["ntt_crt_3d"]["n4_max_abs_entry"]=999
+for label,key in mutations.items():
+    p=copy.deepcopy(base); apply(p,key)
+    try:
+        r=a.independent_audit_payload(p)
+        print("PASS-THROUGH",label,"-> audit accepted forged payload",r)
+    except Exception as e:
+        print("CAUGHT",label,type(e).__name__,e)
+EOF
+python3 -I -B audit_blind.py
+PASS-THROUGH whitehead h_total -> audit accepted forged payload {'independent_audit_passed': True, 'torus_cables_checked': 3, 'ck_modes_checked': 3, 'projectors_checked': 7, 'triads_checked': 3}
+PASS-THROUGH unknot h_total -> audit accepted forged payload {'independent_audit_passed': True, 'torus_cables_checked': 3, 'ck_modes_checked': 3, 'projectors_checked': 7, 'triads_checked': 3}
+PASS-THROUGH virial M -> audit accepted forged payload {'independent_audit_passed': True, 'torus_cables_checked': 3, 'ck_modes_checked': 3, 'projectors_checked': 7, 'triads_checked': 3}
+PASS-THROUGH virial Lorentz -> audit accepted forged payload {'independent_audit_passed': True, 'torus_cables_checked': 3, 'ck_modes_checked': 3, 'projectors_checked': 7, 'triads_checked': 3}
+PASS-THROUGH triad resistive -> audit accepted forged payload {'independent_audit_passed': True, 'torus_cables_checked': 3, 'ck_modes_checked': 3, 'projectors_checked': 7, 'triads_checked': 3}
+PASS-THROUGH fft spatial_l2 -> audit accepted forged payload {'independent_audit_passed': True, 'torus_cables_checked': 3, 'ck_modes_checked': 3, 'projectors_checked': 7, 'triads_checked': 3}
+PASS-THROUGH ntt max_abs -> audit accepted forged payload {'independent_audit_passed': True, 'torus_cables_checked': 3, 'ck_modes_checked': 3, 'projectors_checked': 7, 'triads_checked': 3}
+PASS-THROUGH woltjer direct_AB -> audit accepted forged payload {'independent_audit_passed': True, 'torus_cables_checked': 3, 'ck_modes_checked': 3, 'projectors_checked': 7, 'triads_checked': 3}
+PASS-THROUGH ck mode m -> audit accepted forged payload {'independent_audit_passed': True, 'torus_cables_checked': 3, 'ck_modes_checked': 3, 'projectors_checked': 7, 'triads_checked': 3}
+PASS-THROUGH proj traces -> audit accepted forged payload {'independent_audit_passed': True, 'torus_cables_checked': 3, 'ck_modes_checked': 3, 'projectors_checked': 7, 'triads_checked': 3}
+PASS-THROUGH torus self_linkings -> audit accepted forged payload {'independent_audit_passed': True, 'torus_cables_checked': 3, 'ck_modes_checked': 3, 'projectors_checked': 7, 'triads_checked': 3}
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s23a-dsgo && python3 -I -B - <<'EOF'
+import json
+p=json.load(open('ck_helicity_fft_certificate.json'))['payload']
+t1=p['theorem1_flux_tube_helicity']
+for k in ['unknot','hopf_positive','hopf_negative','whitehead_link','borromean_rings']:
+    d=t1[k]; print(k, 'n',d['n_components'],'x',d['n_crossings'],'flux',d['fluxes'],'Lk',d['linking_matrix'],'self',d['self_linkings'],'Hm',d['h_mutual'],'Hs',d['h_self'],'Ht',d['h_total'],'RI',d['ri_framing_invariant'],'kinks',d['ri_kinks_tested'])
+for d in t1['torus_cables']:
+    print(d['name'],'p,q',d['torus_p'],d['torus_q'],'x',d['n_crossings'],'Lk',d['linking_matrix'],'self',d['self_linkings'],'Hm',d['h_mutual'],'Ht',d['h_total'],'flag',d['torus_framing_matches_pq'])
+print('law5',t1['law5_borromean_obstruction'])
+print('control',t1['must_fail_odd_crossing_sum'])
+t2=p['theorem2_ck_and_woltjer']
+for m in t2['cylindrical_ck_modes']:
+    print('ck',m['lambda'],m['kz'],m['m'],m['gamma_sq'],m['degree_terms'],m['verified_max_power'],m['div_zero_exact'],m['curl_eq_lambda_b_exact'],m['leading_bz_coeff'])
+print('broken',t2['must_fail_broken_dispersion'])
+for pr in t2['pythagorean_helical_projectors']:
+    print('proj',pr['k'],pr['norm_k'],pr['completeness_eq_I3'],pr['idempotent'],pr['orthogonal'],pr['hermitian'],pr['curl_eigen_exact'],pr['real_sym6_symmetric'],pr['real_sym6_traces'])
+print('sat',t2['woltjer_arnold_saturated']); print('strict',t2['woltjer_arnold_strict_slack'])
+EOF
+unknot n 1 x 0 flux ['3/2'] Lk [[0]] self ['0'] Hm 0 Hs 0 Ht 0 RI True kinks [2]
+hopf_positive n 2 x 2 flux ['3/2', '5/3'] Lk [[0, 1], [1, 0]] self ['0', '0'] Hm 5 Hs 0 Ht 5 RI True kinks [1, -1]
+hopf_negative n 2 x 2 flux ['3/2', '5/3'] Lk [[0, -1], [-1, 0]] self ['0', '0'] Hm -5 Hs 0 Ht -5 RI True kinks [-1, 1]
+whitehead_link n 2 x 5 flux ['2', '3'] Lk [[0, 0], [0, 0]] self ['0', '0'] Hm 0 Hs 0 Ht 0 RI True kinks [1, 0]
+borromean_rings n 3 x 6 flux ['2', '3', '5'] Lk [[0, 0, 0], [0, 0, 0], [0, 0, 0]] self ['0', '0', '0'] Hm 0 Hs 0 Ht 0 RI True kinks [1, -1, 2]
+trefoil_2_3_parallel_cable p,q 2 3 x 18 Lk [[0, 6], [6, 0]] self ['6', '6'] Hm 24 Ht 54 flag True
+cinquefoil_2_5_parallel_cable p,q 2 5 x 30 Lk [[0, 10], [10, 0]] self ['10', '10'] Hm 15 Ht 40 flag True
+torus_3_4_parallel_cable p,q 3 4 x 40 Lk [[0, 12], [12, 0]] self ['12', '12'] Hm 8 Ht 64/3 flag True
+law5 {'abelian_mutual_helicity': '0', 'abelian_u1_blind_to_brunnian_triple_linking': True, 'all_pairwise_lk_zero': True, 'milnor_triple_invariant_abs_reference': 1}
+control {'error_code': 'ODD_CROSSING_SUM', 'rejected': True}
+ck 5 3 0 16 8 13 True True ['16', '0']
+ck 13/2 5/2 1 36 8 14 True True ['36', '0']
+ck -10 6 2 64 7 13 True True ['64', '0']
+broken {'curl_eq_lambda_b_exact': False, 'div_zero_exact': True, 'residual_detected': True}
+proj [1, 0, 0] 1 True True True True True True ['2', '2']
+proj [0, 1, 0] 1 True True True True True True ['2', '2']
+proj [0, 0, 1] 1 True True True True True True ['2', '2']
+proj [1, 2, 2] 3 True True True True True True ['2', '2']
+proj [2, 3, 6] 7 True True True True True True ['2', '2']
+proj [1, 4, 8] 9 True True True True True True ['2', '2']
+proj [4, 4, 7] 9 True True True True True True ['2', '2']
+sat {'direct_AB_matches_spectral': True, 'energy_E': '15/2', 'helicity_H': '15', 'is_minimal_beltrami_ck_state': True, 'lambda_1': '1', 'n_full_modes': 6, 'name': 'lowest_shell_beltrami_ck_saturated', 'woltjer_arnold_holds': True, 'woltjer_arnold_saturated': True, 'woltjer_arnold_slack_2E_minus_lam1_absH': '0'}
+strict {'direct_AB_matches_spectral': True, 'energy_E': '1625/18', 'helicity_H': '-317/27', 'is_minimal_beltrami_ck_state': False, 'lambda_1': '1', 'n_full_modes': 8, 'name': 'mixed_shell_helical_strict_slack', 'woltjer_arnold_holds': True, 'woltjer_arnold_saturated': False, 'woltjer_arnold_slack_2E_minus_lam1_absH': '4558/27'}
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s23a-dsgo && echo '--- random/rng'; grep -nE '\brandom\b|secrets|urandom|uuid' ck_helicity_fft_oracle.py ck_helicity_fft_audit.py || echo none; echo '--- euid'; python3 -c 'import os; print(os.geteuid())'; echo '--- deleted cwd repro'; cd /tmp/s23a_audit && python3 -I -B - <<'EOF'
+import os, sys, tempfile
+sys.path.insert(0,"[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s23a-dsgo")
+import ck_helicity_fft_audit as a
+d=tempfile.mkdtemp(prefix="s23a_delcwd_")
+os.chdir(d); os.rmdir(d)
+try:
+    rc=a.main(["--check","x.json"])
+    print("rc",rc)
+except BaseException as e:
+    print("UNCAUGHT",type(e).__name__,e)
+EOF
+--- random/rng
+none
+--- euid
+1000
+--- deleted cwd repro
+UNCAUGHT FileNotFoundError [Errno 2] No such file or directory
+> build · deepseek-v4.1-flash
+$ cd /tmp/s23a_audit && python3 -I -B - <<'EOF'
+import copy,sys
+sys.path.insert(0,"[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s23a-dsgo")
+import ck_helicity_fft_oracle as o, ck_helicity_fft_audit as a
+p=o.build_standalone_certificate()["payload"]
+for key,val in [("zero_floats_exact_arithmetic",False),("oracle_class","float"),("novelty_classification","N0")]:
+    q=copy.deepcopy(p); q[key]=val
+    try:
+        a.independent_audit_payload(q); print("BLIND",key,"->",val)
+    except Exception as e: print("caught",key,e)
+EOF
+BLIND zero_floats_exact_arithmetic -> False
+BLIND oracle_class -> float
+BLIND novelty_classification -> N0
+> build · deepseek-v4.1-flash
+The specified static Zone-B probes all pass. I'll check one residual hard claim: "immune to symlink traversal" under a concurrent directory swap (TOCTOU).
+$ cd /tmp/s23a_audit && cat > race_probe.py <<'EOF'
+import ctypes, os, shutil, sys, tempfile, threading, time
+from pathlib import Path
+sys.path.insert(0,"[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s23a-dsgo")
+import ck_helicity_fft_audit as a
+
+AT_FDCWD=-100; RENAME_EXCHANGE=2
+libc=ctypes.CDLL(None, use_errno=True)
+def exchange(p1,p2):
+    r=libc.syscall(316, AT_FDCWD, os.fsencode(p1), AT_FDCWD, os.fsencode(p2), RENAME_EXCHANGE)
+    if r!=0:
+        e=ctypes.get_errno(); raise OSError(e, os.strerror(e))
+
+base=Path(tempfile.mkdtemp(prefix="s23a_race_", dir="/tmp"))
+try:
+    A=base/"A"; B=base/"B"; A.mkdir(); B.mkdir()
+    (A/"target").write_bytes(b"SAFE\n"); (B/"target").write_bytes(b"EVIL\n")
+    swap=base/"swap"; stage=base/"stage"
+    # swap initially a real directory with target, stage a symlink to B
+    os.rename(str(A), str(swap)); os.symlink(str(B), str(stage))
+    stop=False; count=[0,0,0,0]
+    def toggler():
+        n=0
+        while not stop:
+            try:
+                exchange(str(swap),str(stage)); n+=1
+            except OSError as e:
+                print("exchange error",e); stop=True; return
+        count[3]=n
+    th=threading.Thread(target=toggler, daemon=True); th.start()
+    t0=time.time(); hit=None; it=0
+    p=Path(str(swap/"target"))
+    while time.time()-t0 < 8:
+        it+=1
+        try:
+            data=a.read_regular_file_bytes(p)
+            if data==b"EVIL\n":
+                hit=it; break
+            count[0]+=1
+        except a.CKHelicityError:
+            count[1]+=1
+        except BaseException as e:
+            count[2]+=1
+    stop=True; th.join(timeout=1)
+    print("iterations",it,"safe",count[0],"rejected",count[1],"other",count[2],"exchanges",count[3],"HIT",hit)
+    if hit: print("RACE EXPLOITED: read EVIL through intermediate symlink")
+finally:
+    shutil.rmtree(base, ignore_errors=True)
+EOF
+timeout 30 python3 -I -B race_probe.py 2>&1 | tail -20
+Exception in thread Thread-1 (toggler):
+Traceback (most recent call last):
+  File "/usr/lib/python3.14/threading.py", line 1082, in _bootstrap_inner
+    self._context.run(self.run)
+    ~~~~~~~~~~~~~~~~~^^^^^^^^^^
+  File "/usr/lib/python3.14/threading.py", line 1024, in run
+    self._target(*self._args, **self._kwargs)
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/s23a_audit/race_probe.py", line 23, in toggler
+    while not stop:
+              ^^^^
+UnboundLocalError: cannot access local variable 'stop' where it is not associated with a value
+iterations 111145 safe 111145 rejected 0 other 0 exchanges 0 HIT None
+> build · deepseek-v4.1-flash
+$ cd /tmp/s23a_audit && python3 - <<'EOF'
+p='race_probe.py'; s=open(p).read()
+s=s.replace("    def toggler():\n        n=0\n        while not stop:","    def toggler():\n        nonlocal stop\n        n=0\n        while not stop:")
+open(p,'w').write(s)
+EOF
+timeout 30 python3 -I -B race_probe.py 2>&1 | tail -20
+File "/tmp/s23a_audit/race_probe.py", line 22
+    nonlocal stop
+    ^^^^^^^^^^^^^
+SyntaxError: no binding for nonlocal 'stop' found
+> build · deepseek-v4.1-flash
+$ cd /tmp/s23a_audit && python3 - <<'EOF'
+p='race_probe.py'; s=open(p).read()
+s=s.replace("    stop=False; count=[0,0,0,0]","    stop=[False]; count=[0,0,0,0]")
+s=s.replace("        nonlocal stop\n        n=0\n        while not stop:","        n=0\n        while not stop[0]:")
+s=s.replace("stop=True; return","stop[0]=True; return")
+s=s.replace("    stop=True; th.join(timeout=1)","    stop[0]=True; th.join(timeout=1)")
+open(p,'w').write(s)
+EOF
+timeout 30 python3 -I -B race_probe.py 2>&1 | tail -20
+iterations 2409 safe 393 rejected 2015 other 0 exchanges 5864 HIT 2409
+RACE EXPLOITED: read EVIL through intermediate symlink
+> build · deepseek-v4.1-flash
+$ cd /tmp/s23a_audit && python3 -I -B - <<'EOF'
+import sys
+from pathlib import Path
+sys.path.insert(0,"[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s23a-dsgo")
+import ck_helicity_fft_audit as a
+for s in ["\ud800", "ok\ud800", "\udfff"]:
+    try:
+        a.require_safe_path(Path(s)); print("accepted",repr(s))
+    except a.CKHelicityError as e: print("ckerror",repr(s),e.code)
+    except BaseException as e: print("UNCAUGHT",repr(s),type(e).__name__,e)
+EOF
+UNCAUGHT '\ud800' UnicodeEncodeError 'utf-8' codec can't encode character '\ud800' in position 16: surrogates not allowed
+UNCAUGHT 'ok\ud800' UnicodeEncodeError 'utf-8' codec can't encode character '\ud800' in position 18: surrogates not allowed
+UNCAUGHT '\udfff' UnicodeEncodeError 'utf-8' codec can't encode character '\udfff' in position 16: surrogates not allowed
+> build · deepseek-v4.1-flash
+The static Zone-B probes are all green, but I found a reproducible TOCTOU symlink race and two fail-closed gaps. I'll clean up the /tmp scratch now and confirm the track directory was not modified.
+$ rm -rf /tmp/s23a_audit /tmp/s23a_zoneb_* /tmp/s23a_race_* /tmp/s23a_delcwd_* 2>/dev/null; echo 'remaining scratch:'; ls -d /tmp/s23a_* 2>/dev/null || echo none; echo 'cwd listing:'; ls -la [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s23a-dsgo
+remaining scratch:
+none
+cwd listing:
+total 156
+drwxr-xr-x 1 shahid shahid   276 Nov 23 03:29 .
+drwx------ 1 shahid shahid    18 Nov 23 03:56 ..
+-rw-r--r-- 1 shahid shahid 13568 Nov 23 03:26 ck_helicity_fft_audit.py
+-rw-r--r-- 1 shahid shahid 13159 Nov 23 03:29 CK_HELICITY_FFT_AUDIT_REPORT.md
+-rw------- 1 shahid shahid  8761 Nov 23 03:20 ck_helicity_fft_certificate.json
+-rw-r--r-- 1 shahid shahid 69838 Nov 23 03:26 ck_helicity_fft_oracle.py
+-rw-r--r-- 1 shahid shahid 37679 Nov 23 03:29 test_ck_helicity_fft_r5.py
+> build · deepseek-v4.1-flash
+# Track S23a — Independent Audit Verdict
+
+## **PARTIAL / FRAGILE**
+
+- **Core mathematical certificate: VERIFIED.** My zero-shared-code verifier passed **271/271** exact checks across Theorems 1–3.
+- **Two advertised sub-claims are FALSIFIED:**
+  1. `ck_helicity_fft_audit.py` is **not** a “zero-shared-code independent semantic auditor”; it imports the oracle and is blind to most certificate fields.
+  2. The claim “**immune to symlink traversal**” is false under a concurrent directory swap: a reproducible TOCTOU race reads through an unchecked intermediate symlink.
+- Plus two fail-closed gaps (deleted cwd, lone-surrogate `Path`) and several receipts not reproducible in this snapshot.
+
+No files in cwd were modified; all `/tmp` scratch was removed.
+
+---
+
+## 1. Mandated runs
+
+All passed:
+
+| Mode | `test_ck_helicity_fft_r5.py` | `--check ck_helicity_fft_certificate.json` |
+|---|---|---|
+| `python3 -I -B` | 12/12 OK | OK, rc 0 |
+| `python3 -I -O -B` | 12/12 OK | OK, rc 0 |
+| `python3 -I -B -W error` | 12/12 OK | OK, rc 0 |
+
+Five-mode parity also reproduced:
+
+- `--standalone --json` SHA-256 ×5: `b55631b1be71e8e46c5f6d153015c83b65bdf73bde7788933053e84b64aa6d31`
+- `--check ... --json` output SHA-256 ×5: `1eab8fb2726123a312b0f84c040aeebc3c23aaa08f04a928c1e7bbb276aaa57d`
+- `payload_sha256`: `58ac1991e9e2a24b35cd3805bba1c42e1dad9518798fb36b469205708ddfcccb`
+- `certificate_sha256`: `0ba996aaea3dfad160172eaae722e76fa385e77b1461b1ffe81c0053fd165df1`
+
+No bare `assert`s, no float literals in the oracle/audit, no RNG, no external imports.
+
+---
+
+## 2. Independent verifier — Theorem 1/2/3
+
+Written from scratch in `/tmp`, importing nothing from the track. It re-derived all arithmetic over `Q`, `Q[i]`, and exact polynomials, plus independent numerical Gauss integrals and direct DFT/direct convolution references.
+
+**271/271 checks passed.** Key confirmations:
+
+- **Theorem 1:** Hopf `H=+5/−5`, chiral antisymmetry; torus `Lk=6,10,12` and `Wr+Tw=pq`; Whitehead `Lk=0, H=0`; Borromean all pairwise `Lk=0` and `H=0` for arbitrary fluxes; RI compensation invariant for `k=±1,±2,±3,±5`; odd-crossing control rejected.
+  - Independent numerical Gauss integral: Hopf `|Lk|=1` with opposite signs; nested torus `|Lk|=6,10,12`; Borromean pairwise `<1e-15`; Whitehead clasp model `Lk≈0`.
+- **Theorem 2:** Bessel series `div≡0`, `curl=λB` through/beyond the advertised orders for `(5,3,0)`, `(13/2,5/2,1)`, `(−10,6,2)`; broken `γ²=17` residual detected. All 7 Pythagorean wavevectors satisfy `P0+P++P−=I`, idempotence, orthogonality, Hermiticity, curl eigenrelation, and `Mᵀ=M`, `Tr(M±)=2`.
+  - Woltjer–Arnold: saturated `E=15/2, H=15, slack=0`; mixed `E=1625/18, H=−317/27, slack=4558/27`; direct Coulomb-gauge `A·B` equals spectral helicity.
+  - Virial: exact `M=149/9`, Lorentz `−428/9`, surface `−577/9`, Gauss identity `0`; pointwise Maxwell identity zero; scalar budgets `149/9, 0, 0`.
+- **Theorem 3:** Triad per-leg values exact:
+  - `(3,3,4)`: `[−40/3, 178/9, −58/9]`, sum `0`
+  - `(7,3,6)` compressible: `[−14746/21, 1178/3, 6500/21]`, sum `0`
+  - `(3,4,5)` resistive: `[0, −81, 81]`, total resistive `−177/5`, direct = helical
+  - FFT/NTT: roundtrip, Parseval `64×2688=172032`, `0` convolution mismatches over 192 entries, NTT/CRT 192/192 exact, `max_abs=310`, 8³ roundtrip/Parseval/spot checks.
+
+**Scope notes:** The Bessel `curl=λB` is a finite-order truncation identity, as the report states. The Borromean `μ=1` is a cited reference in the certificate, not computed; the certificate proves pairwise Abelian `Lk=0`. The Whitehead check verifies the claimed Abelian data, not a non-Abelian identification.
+
+---
+
+## 3. Specified Zone-B probes — all static probes pass
+
+| Probe | Result |
+|---|---|
+| `/proc/kallsyms` | `FILE_TOO_LARGE` in 0.010 s; no hang |
+| `chmod 000` | `FILE_READ_ERROR` (non-root, euid 1000) |
+| hardlink `--write` | `HARDLINK_FORBIDDEN`; original bytes intact |
+| symlinked `PWD` | `SYMLINK_FORBIDDEN` |
+| raw `sym/../real/ok.json` | `SYMLINK_FORBIDDEN` |
+| FIFO read/write | `NON_REGULAR_FILE` / `FILE_WRITE_ERROR`; zero hang |
+| EvilPath | `INVALID_PATH_TYPE` |
+| duplicate keys / float / NaN / Inf / lone surrogate | `DUPLICATE_JSON_KEY` / `FLOAT_FORBIDDEN` / `NONFINITE_CONSTANT` / `INVALID_UNICODE` |
+| `--check --json`, `--write --json` | `INVALID_PATH_ARG` |
+| CRLF / no LF / bad UTF-8 / pretty JSON | clean rejection codes |
+| re-signed forged certificate | `RECOMPUTATION_MISMATCH` via full replay |
+
+---
+
+## 4. Defects
+
+### D1 — FALSIFIED: “zero-shared-code independent semantic auditor”
+
+`ck_helicity_fft_audit.py` lines 23–33 import **8 symbols** from the oracle, including `build_standalone_certificate`, `parse_exact_rational`, `canonical_json_bytes`, and `validate_certificate_payload`. Its `check_certificate_file()` calls the oracle’s full replay. The “independent” audit is not independent.
+
+It is also blind to most fields. Exact repro:
+
+```python
+import sys
+sys.path.insert(0, "[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s23a-dsgo")
+import ck_helicity_fft_oracle as o
+import ck_helicity_fft_audit as a
+
+p = o.build_standalone_certificate()["payload"]
+p["oracle_class"] = "float"
+p["zero_floats_exact_arithmetic"] = False
+p["theorem2_ck_and_woltjer"]["chandrasekhar_fermi_virial"]["cube_magnetic_energy_M"] = "1/9"
+p["theorem3_triads_and_fft"]["triads"][2]["total_resistive_dH_dt"] = "0"
+p["theorem1_flux_tube_helicity"]["whitehead_link"]["h_total"] = "999"
+print(a.independent_audit_payload(p))
+# {'independent_audit_passed': True, ...}
+```
+
+All of these forged values pass the “independent” audit. A re-signed file is caught by `check_certificate_file` only because it re-runs the oracle’s builder; that is full replay, not independent verification. The N1 bullet claiming a zero-shared-code auditor is factually false.
+
+### D2 — FALSIFIED: “immune to symlink traversal” (confirmed TOCTOU race)
+
+`require_safe_path()` does `lstat` checks and then `os.open()`; `O_NOFOLLOW` protects only the final component. An intermediate directory can be atomically swapped to a symlink between the check and the open.
+
+Repro (x86_64 Linux; `renameat2` syscall 316, `RENAME_EXCHANGE=2`):
+
+```python
+import ctypes, os, tempfile, threading
+from pathlib import Path
+import sys
+sys.path.insert(0, "[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s23a-dsgo")
+import ck_helicity_fft_audit as audit
+
+AT_FDCWD, RENAME_EXCHANGE = -100, 2
+libc = ctypes.CDLL(None, use_errno=True)
+
+def xchg(a, b):
+    r = libc.syscall(316, AT_FDCWD, os.fsencode(a), AT_FDCWD,
+                     os.fsencode(b), RENAME_EXCHANGE)
+    if r != 0:
+        e = ctypes.get_errno(); raise OSError(e, os.strerror(e))
+
+base = Path(tempfile.mkdtemp(prefix="s23a_race_", dir="/tmp"))
+(base/"safe").mkdir(); (base/"evil").mkdir()
+(base/"safe"/"target").write_bytes(b"SAFE\n")
+(base/"evil"/"target").write_bytes(b"EVIL\n")
+swap, stage = base/"swap", base/"stage"
+os.rename(base/"safe", swap)          # swap = real directory
+os.symlink(base/"evil", stage)        # stage = symlink to evil
+stop = [False]
+
+def flip():
+    while not stop[0]:
+        xchg(swap, stage)
+
+threading.Thread(target=flip, daemon=True).start()
+p = Path(str(swap/"target"))
+for i in range(200000):
+    try:
+        if audit.read_regular_file_bytes(p) == b"EVIL\n":
+            print("RACE HIT at iteration", i); break
+    except audit.CKHelicityError:
+        pass
+stop[0] = True
+```
+
+Observed: `RACE HIT at iteration 2409`. `require_safe_path` saw a real directory; `os.open` followed the swapped symlink and read `EVIL`. The same check-then-open pattern exists in `write_regular_file_bytes`, so writes are exposed too.
+
+Fix: use `openat2(..., RESOLVE_NO_SYMLINKS)` or traverse components with `O_PATH|O_NOFOLLOW` and `openat` on directory fds; `lstat` + `O_NOFOLLOW` on the full path is inherently racy.
+
+### D3 — Fail-closed gap: deleted cwd
+
+```python
+import os, tempfile, sys
+sys.path.insert(0, "[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s23a-dsgo")
+import ck_helicity_fft_audit as a
+d = tempfile.mkdtemp(); os.chdir(d); os.rmdir(d)
+a.main(["--check", "x.json"])
+# FileNotFoundError: [Errno 2] No such file or directory
+```
+
+`require_safe_path()` calls `Path.cwd()` for relative paths; the `FileNotFoundError` is not converted to `CKHelicityError`, so `main()` does not emit clean error JSON. Fail-closed, but not the advertised fail-closed CLI behavior.
+
+### D4 — Fail-closed gap: lone-surrogate `Path`
+
+```python
+from pathlib import Path
+import sys
+sys.path.insert(0, "[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s23a-dsgo")
+import ck_helicity_fft_audit as a
+a.require_safe_path(Path("\ud800"))
+# UnicodeEncodeError: surrogates not allowed
+```
+
+`require_safe_path` checks NUL but not UTF-8 encodability. `require_str` already rejects lone surrogates for JSON; the path path does not. An in-memory fuzzer can crash the API with `main(["--check", "\ud800"])`.
+
+### D5 — Receipts and N0/N1 honesty
+
+- **Not reproducible in this snapshot:** `aletheia` is not installed; `zone_b_fuzzer.py` is absent. Therefore the `78/78`, `36/36`, `114/114`, `36/36` BoolOp, `41/41` fuzzer, and `audit-check ... PASS` receipts cannot be verified. They are not disproven, but they do not support “100.0% PASS” here.
+- **N0/N1:** The substantive theorems are classical (`N0`); the `N1` claim is defensible only as an exact executable engine/witness, which the report mostly scopes. The specific `N1` “zero-shared-code independent semantic auditor” claim is false as shown in D1. The “Milnor triple `|μ|=1`” is a hardcoded reference, not computed; the certificate demonstrates only pairwise Abelian vanishing.
+- Minor nits: the test name “atomic regular write” is inaccurate—the write is in-place `ftruncate` + write, not temp-file + rename; the “Cooley–Tukey FFT/NTT (1965)” attribution is loose for NTT. These do not affect the certificate.
+
+---
+
+## Bottom line
+
+- **The certificate’s mathematics is sound**: independent exact verification passed 271/271, and the canonical certificate/full replay is self-consistent.
+- **The track’s audit and hardening claims are not sound**: the “zero-shared-code independent auditor” claim is false and the audit is shallow; the “immune to symlink traversal” claim is false under a confirmed TOCTOU race; two adversarial environments crash instead of failing cleanly.
+- **Overall: PARTIAL / FRAGILE.** If the rubric requires any falsified advertised security/audit sub-claim to yield `FALSIFIED`, then those sub-claims are **FALSIFIED**; the mathematical certificate itself is **VERIFIED**.

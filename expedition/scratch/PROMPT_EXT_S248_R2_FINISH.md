@@ -1,0 +1,18 @@
+Task: Complete the final verification and write the final `VERIFICATION_RECEIPT.md` for `$HOME/Projects/expedition/track-s248-boltzmann-lumpability-metashield/` (continuation after the 151/151 100% mutation PASS).
+
+Read the current files in `$HOME/Projects/expedition/track-s248-boltzmann-lumpability-metashield/` (`lakefile.toml`, `ATTRIBUTION.md`, `LICENSE`, `RatQ.lean`, `BoltzmannLumpability.lean`, `HarderNarasimhanPolygon.lean`, `MetaObserverShield.lean`, `VerifyAxioms.lean`, `verify_boltzmann_hn_shield.py`, `test_boltzmann_hn_shield_r5.py`) and `$HOME/Projects/expedition/verification/reports/AUDIT-S248-R1-PEER-{A,B}.md`.
+
+Required Steps:
+1. Check every file in the directory for ALL R1 findings closure (0 internal IDs `STRIKE*`, `track-s*`, `Wave-*`, `LOCK-*`, `SLOT-*`; 0 raw `/home/` or `$HOME` paths; 0 `aletheia` / tool / model / vendor names; `SPDX-License-Identifier: MIT` on `.lean`, `.py`, `.toml`, `.md`; clean `LICENSE` + `ATTRIBUTION.md`; non-tautological `RatPolymatroid` fibring theorem using `IsSubmodular`; strict `validate_fca_verdict_json`; `MetaObserverShield` constructors clean; `VerifyAxioms.lean` covering 100% of public theorems). Fix any small leak or gap if discovered.
+2. Replace the placeholder `VERIFICATION_RECEIPT.md` with the complete, accurate, self-contained receipt (`<!-- SPDX-License-Identifier: MIT -->` on line 1):
+   - Gates table (`lake build` 0-warn, `VerifyAxioms.lean` exact theorem count <= `[propext, Quot.sound]`, `3x -I` parity on both Python files, AST mutation 151/151 100% killed without naming internal tools, static audit 0 findings, dynamic AST hygiene `ast.Assert == 0`, `ast.Div == 0`, `float_consts == 0`, `validate_fca_verdict_json` strict rules).
+   - Accurate formalized theorem summary & honest `MetaObserverShield` scope (explicitly an abstract algebraic model on caller-supplied `DeclMeta` / `PropExpr`, not inspecting `.olean` binaries; honest `ctorIdx` scope; honest `BoltzmannGraph` rational weights scope; honest HN combinatorial polygon scope; honest R7 syntactic scope).
+   - Law-4 prior-art `N0`/`N1` table (Kemeny-Snell 1960, Harder-Narasimhan 1975, Bost, Grayson, Fujishige 2005, GGMT; zero `N2` claims).
+   - Do NOT include uncheckable external repository commit hashes or file SHA-256 digests for external repos not shipped in the bundle! Only document the clean-room 13-key verdict schema spec and self-contained bundle R5 controls.
+   - Exact SHA-256 + line-count manifest for every shipped file in the bundle (excluding `VERIFICATION_RECEIPT.md` itself).
+3. Run ALL verification gates after your final edit:
+   - `lake build` (0 warnings, 0 errors) and `lake env lean VerifyAxioms.lean` (RC=0, 100% theorems <= `[propext, Quot.sound]`)
+   - `3x -I` (`-I -B`, `-I -O -B`, `-I -B -W error`) on BOTH `verify_boltzmann_hn_shield.py` and `test_boltzmann_hn_shield_r5.py` (0 `__pycache__`!)
+   - `PYTHONPATH=$HOME/Projects/expedition/publish/aletheia-s168-velocity-engine python3 -B -m aletheia mutate verify_boltzmann_hn_shield.py --test-cmd "python3 -I -B test_boltzmann_hn_shield_r5.py" --max-mutants 0 --workers 4` (if `verify_boltzmann_hn_shield.py` wasn't edited, verify still 100% or re-run to confirm!)
+   - Copy bundle (excluding `.lake/` and `__pycache__`) to `/tmp/check_s248_clean` and run `PYTHONPATH=$HOME/Projects/expedition/publish/aletheia-s168-velocity-engine python3 -B -m aletheia audit-check /tmp/check_s248_clean --safety-scan --include-host-hygiene --lean-audit --allow-project-import RatQ BoltzmannLumpability HarderNarasimhanPolygon MetaObserverShield` -> PASS (0 findings!), then delete `/tmp/check_s248_clean`.
+4. Write <=15-line summary to `$HOME/Projects/expedition/scratch/EXT_S248_R2_RECEIPT.md`.

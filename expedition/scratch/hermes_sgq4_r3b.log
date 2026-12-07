@@ -1,0 +1,33 @@
+READ-ONLY audit complete (no writes, no modal/network calls; `sha256sum -c SHA256SUMS` = 15/15 OK).
+
+CLOSURE TABLE
+Item                        Status   Evidence
+R3-P1 batched vLLM Stage-0  CLOSED   modal_sgq4_stage01.py:82 (BATCH=256), :2722-2731 (TP=1, prefix caching, bf16/auto), :2746-2775 (batched generate, per-req seed :2766)
+R3-P1 parallel verify       CLOSED   :83 (WORKERS=8), :1366-1367 (workers<=12, lean_threads=1 when parallel), :1387 ThreadPoolExecutor, :1380 unchanged verify_proof(use_leanchecker_fresh=True)
+R3-P1 deadline guard        CLOSED   :84 margin 240s, :2705 deadline=t+max(120,timeout-240), checked :1443/:1594/:1675; :2786/:2799/:2809 passed into all 3 loops
+R3-P1 alignment             CLOSED   :2789 aligned_test_records, :2790-2800 repair on aligned set; :1490-1511 batch repair always emits one trace per record, so build receipt (:1790) cannot length-mismatch
+R3-P1 self-validate+commit  CLOSED   :2823-2831 validate_stage0_rollout_receipt_doc, :2847-2848 flags recorded, :2833-2840 /checkpoints write+commit
+R3-P1 local artifacts       CLOSED   :3331-3337 artifacts/stage0_verified_pass8_rollouts.json, :3338-3341 stage0_live_h200_result.json
+R3-Image leanchecker        CLOSED   :3159 `lean --version && test -x leanchecker && command -v prlimit` (no `leanchecker --version`), :3168/:3189 util-linux
+R3-Image vllm:qwen4         CLOSED   :3165-3166 from_registry(...).entrypoint([]), zero add_python, :3172 only `--no-deps nvidia-ml-py`
+R3-Image transformers       CLOSED   :3188 python_version="3.12", :2869 dtype=, :2884 torch_dtype= only on TypeError
+R3-Image Modal func spec    CLOSED   :77-78 RAM=128.0/CPU=16, :3213-3217 cpu/memory=131072/serialized=False, :3205-3208 importlib resolution under __main__
+R3-Modal17 lowercase state  CLOSED   :258-263 accepts "state", fail-closed on missing/empty; :290 non-stopped/terminated => active (fail-closed)
+R2 P0-1 (H4 + live exec)    INTACT   :2620-3136 remote executor, :3261-3266 verify_h4_clearance_receipt, digests unchanged
+R2 P0-2 (Stage-0 receipt)   INTACT   :1819-1918 validator, :3243-3259 Stage-1 gate before dispatch, :2993-3010 volume re-verify
+R2 P1-1/2/3/4/5             INTACT   :3932 profile guard, :2213/:2872-2877 device map+PLE freeze, :722-747 precision/model pairing, :3071-3099 lift eval, :987 NVML + :3237 unimplemented-stage reject
+R2 digests (prereg/verifier/common/dataset/data) INTACT  SHA256SUMS lines 1-15 all OK; sgq4_lean_verifier.py unchanged and thread-safe (per-call mkdtemp :644, no shared cwd/version probe)
+R5_28 suite                 28/28    test_sgq4_stage0.py:1187-1271; artifacts/stage0_test_report.json:305-315 ("r5_controls_passed_count":28, all_passed true, report mtime 09:45 > runner 09:41)
+pass_at_1 fresh gate        CLOSED   :1651-1654 (batch) and :1723-1726 (scalar) require leanchecker_fresh_ok
+
+REMAINING FINDINGS (live command: stage0_baseline / Qwen4-35B-A3B / bf16_full_h200 / vllm / $4.0 / 2700s)
+P2-1 Deadline truncation of stage_repair is silently recorded as "unsolved": batch repair breaks the turn loop (:1443-1445) then still emits full-length traces with turns_used=0 (:1493-1511), so a truncated A1 repair baseline (a1_repair3_solved deflated -> easier Stage-1 lift) passes validate_stage0_rollout_receipt_doc, which only enforces test n>=200 (:1888-1893) and never checks deadline_truncated (:2786/:2799 flags are carried but unvalidated). No crash, no zero-artifact kill - but a partial receipt can be marked validated/committed.
+P2-2 Spend-invalidation risk at :1908: axiom_violations must be exactly 0 over 200x8 base-model samples; one compiling candidate using a non-pure_init axiom (allowlist only propext/Quot.sound, :77-80 verifier) fails the receipt after the full H200 spend. Pre-registered criterion, not an R3 regression, but it is an all-or-nothing post-spend gate.
+P3-1 R5_28 does not assert the R3 constants/wiring: no check of STAGE0_VLLM_BATCH_SIZE=256, 240s margin, batch_problems_per_chunk, or vLLM llm_kwargs (prefix caching/TP).
+P3-2 No test covers aligned truncation, receipt self-validation flags, or the local artifact persistence branch (:3331-3341 is skipped whenever remote_executor is set, as in all tests).
+P3-3 The real Qwen4 chat-template kwargs (reasoning_effort="off") and TokensPrompt path are only exercised by the live vllm:qwen4 image, never in the CPU suite (tests mock batch_proposer_fn).
+Note (not a blocker): the quoted CLI omits required `--profile`, `--execute-live`, `--h4-clearance-sha`, `--h4-receipt` (:3906, :3927-3929, :3983-3987).
+
+VERDICT: CLEAR_FOR_LIVE_SPEND (P0: 0 | P1: 0 | P2: 2 | P3: 3)
+
+session_id: local-7e0e246968f20aaa5d882f12a0e2562543106a5ee2dedf7e32381f261290e10d

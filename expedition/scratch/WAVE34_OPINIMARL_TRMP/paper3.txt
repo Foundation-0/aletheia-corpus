@@ -1,0 +1,3145 @@
+Report GitHub Issue
+
+×
+
+Title:
+
+Content selection saved. Describe the issue below:
+
+Description:
+
+Submit without GitHub
+Submit in GitHub
+
+arXiv is now an independent nonprofit!
+Learn more
+×
+
+Back to arXiv
+
+Why HTML?
+
+Report Issue
+
+Back to Abstract
+
+Download PDF
+
+Abstract
+
+1 Introduction
+
+2 Related Works
+
+Recurrent message passing.
+
+Deep recursive computation.
+
+3 Background
+
+Pooling module.
+
+Deep Sets module.
+
+4 Methods
+
+Looped Iterations
+
+Truncated gradients.
+
+Adaptive computation time.
+
+Discrete lattice.
+
+5 Experiments
+
+Peer or factor?
+
+5.1 Sudoku-extreme and Maze-unique
+
+Datasets.
+
+Baselines.
+
+5.1.1 Results
+
+Truncated gradients.
+
+5.2 N-Queens
+
+Model.
+
+Results.
+
+5.3 Boolean satisfiability (SAT)
+
+Datasets.
+
+Model.
+
+Inference and baselines.
+
+Results.
+
+6 Conclusion
+
+References
+
+A Pseudocode
+
+B Recursive message passing with truncated gradients
+
+Notation.
+
+B.1 Architecture
+
+Graphs.
+
+Cell vertices: pooling module.
+
+Unit vertices: Deep Sets module.
+
+Two time scales.
+
+Initial state.
+
+Widths and parameter count.
+
+B.2 Two readouts: the discrete lattice and adaptive halting
+
+B.2.1 Lattice model
+
+Carried object.
+
+Readout and projection.
+
+Training.
+
+Inference by chain search.
+
+B.2.2 ACT model
+
+Readout.
+
+Halting.
+
+Deep supervision with a carried state.
+
+Inference.
+
+B.3 The truncated gradient
+
+Stabilisation.
+
+B.4 Sudoku-Extreme
+
+Data.
+
+Augmentation.
+
+Lattice recipes.
+
+Lattice evaluation.
+
+Lattice results.
+
+ACT recipes.
+
+ACT evaluation.
+
+ACT results.
+
+B.5 Maze-unique
+
+Data.
+
+Augmentation.
+
+Lattice recipe.
+
+Lattice evaluation.
+
+Lattice results.
+
+ACT recipe and evaluation.
+
+ACT results.
+
+B.6 Practical notes
+
+Precision.
+
+Compute.
+
+C N-Queens: experimental setup
+
+Puzzles and correctness.
+
+Graphs.
+
+Splitting by symmetry orbits.
+
+Size-transfer probes.
+
+Supervising many answers.
+
+Training protocol.
+
+Model selection.
+
+Metrics.
+
+D Boolean satisfiability: experimental setup
+
+Formulas.
+
+Datasets.
+
+Graph.
+
+Lattice recipe.
+
+ACT recipe.
+
+Training protocol.
+
+License: CC BY 4.0
+
+arXiv:2610.18649v1 [cs.LG] 13 Oct 2026
+
+## Tiny Recursive Message Passing
+
+Abstract
+
+Message passing neural networks have shown remarkable performance in algorithmic and constraint reasoning, due to their ability to encode the structure of the task directly in the architecture. Recent work has shown that better results can be achieved using recursive transformers trained with deep supervision and truncated recursions, which make extremely deep loops stable to train, and equipped with test-time procedures such as discrete deduction lattices. In this work, we apply the same procedures to message passing networks, and show that the two ingredients are complementary, and lead to parameter efficient models: we obtain about $99\%$ test accuracy on Sudoku-Extreme with a model of $16$ k parameters that trains in about $10$ minutes on an H100, or in $9$ hours on a CPU. We further show that the cost of truncating gradients grows with the number of rounds information needs to cross the graph, making the choice of wiring a trade-off between robustness to truncation and transfer across problem sizes. We conclude by showing that our models transfer zero-shot to larger instances than those seen during training, outperforming popular neural baselines on N-queens and Boolean satisfiability with a fraction of their parameters.
+
+## 1 Introduction
+
+Structured reasoning tasks consist of problems whose solution is computed by executing a specific set of instructions, or by searching over a known set of constraints. Such tasks are traditionally solved by symbolic methods, which are exact and scale to arbitrarily large instances, but require the solving procedure to be designed by hand. Neural networks instead learn this procedure directly from examples. To be competitive, however, they must exploit the structure of the problem and generalize to instances larger than those seen during training. Initially, message passing methods (Gilmer et al., 2017; Scarselli et al., 2008) dominated the neural subfield of algorithmic reasoning, as they are able to wire the interaction patterns of the problem directly inside the structure of the model. This way, no capacity is spent learning which variables constrain which, and the symmetries of the problem hold by construction rather than being learned from data (Xu et al., 2019). Furthermore, they can run any number of rounds, and thus spend more computation on harder instances (Selsam et al., 2019). This is particularly important when it comes to generalizing to problems that are harder than the ones encountered during training. Learning, however, is performed using backpropagation through time (BPTT) on the unrolled computational graph, which is memory expensive and hence limits in practice how deep the recursion can go.
+
+Recent work has attacked this bottleneck by iterating a recurrent transformer model many times while replacing full backpropagation through the trajectory with a cheaper gradient. Deep equilibrium models differentiate through the fixed point of the forward pass, giving a parameter update in $\mathcal{O}(1)$ memory (Bai et al., 2019; Bai et al., 2020), while tiny recursive models use a coarser approximation, running the recursion detached and differentiating only its final segment (Jolicoeur-Martineau, 2025). The final ingredient that makes such deep loops trainable is deep supervision, which keeps the gradient path short (Graves, 2016; Wang et al., 2025). Together these have brought Sudoku-Extreme within reach of small models: the work introducing the benchmark reported $55\%$ accuracy with 27M parameters (Wang et al., 2025), while models with 800k parameters now approach a perfect score (Davis et al., 2026; Sghaier et al., 2026; Huang et al., 2026). Whether these approximations carry over to message passing is not obvious: the gradient that detached recursion discards is exactly the one that travels along the edges, and different wirings of the same constraint satisfaction problem depend on it very differently.
+
+The transformer models that achieved the above results are parameter efficient even though they do not encode the structure of the problem. Can the parameter count of a recursive model be reduced even further by giving it the structure in the way message-passing architectures do, while keeping the inference and learning procedures that made looped transformers work? Can we use this modern machinery to design message passing architectures that generalize well to larger scale tasks at test time? We answer both questions positively: Deep supervision, detached recursion, and adaptive halting all presuppose a computation that decomposes into resumable segments carrying an explicit state. Recursive GNNs also carry such a state: at every round, each node reads the messages sitting on its edges together with its own memory, which is a tensor that can be paused and resumed like any other. What recursive GNNs lack is not this state but a training procedure built around it, which is what we provide. Architecturally, what we propose is close to recurrent relational networks (Palm et al., 2018); our contribution is the training and inference procedure, together with an analysis of how it interacts with the choice of wiring. Our contributions are briefly as follows:
+
+•
+
+We adapt the training and inference machinery of tiny recursive models to recursive GNNs. While deep supervision and truncated recursion carry over directly, adaptive halting and the deduction lattice require reformulation, namely per-vertex halting logits pooled with a smooth minimum, and a lattice defined over residual formulas for SAT.
+
+•
+
+We show that encoding the graph structure and using the recursive machinery are complementary: On Sudoku-Extreme and maze-unique, a $32$ k-parameter recursive lattice transformer and a recursive GNN with the same graph trained with BPTT are outperformed by our method, which combines the two.
+
+•
+
+We show that the cost of truncating gradients grows with the propagation distance of the graph: dense wirings are robust to truncation, while factor graphs require longer gradient windows. We also show how a recent lattice-based method developed to improve performance of recursive transformers (Davis et al., 2026), when ported to message passing models, largely increases the robustness to truncated gradients.
+
+•
+
+We conclude with experiments that test zero-shot generalization to larger instances: on N-Queens, we train on $10\times 10$ boards and evaluate on boards up to $16\times 16$ ; on Boolean satisfiability (SAT), we train on medium-size SR and 3-SAT formulas and evaluate on hard ones. Our models often match or outperform the current state of the art, despite using smaller models. We also test a recently introduced 4-SAT benchmark (Skenderi et al., 2026), where we outperform all of the neural methods reported in the original work.
+
+## 2 Related Works
+
+Recurrent message passing.
+
+The original graph neural network (Scarselli et al., 2008) was already recursive: a single transition function, shared across vertices and iterations, is iterated to the fixed point of a contraction. GGNNs (Li et al., 2015) drop the contraction, unroll a GRU for a fixed number of steps, and train by backpropagation through time. Implicit GNNs (Gu et al., 2020) return to the equilibrium view. Because a GNN is a distributed algorithm whose number of rounds must grow with the problem (Loukas, 2019), weight-tied networks can be run longer at test time to solve larger or harder instances (Tang et al., 2020; Schwarzschild et al., 2021; Bansal et al., 2022). Belief propagation is the canonical recursive message-passing algorithm, extended to the neural case with separate updates for variables and factors (Kuck et al., 2020; Satorras and Welling, 2021; Zhang et al., 2020). In this work, we will extensively use graphs with this topology. This is a special case of relational and heterogeneous networks (Schlichtkrull et al., 2018; Wang et al., 2019). Our modules also address neighbours individually, as in the port-numbering model (Angluin, 1980; Hella et al., 2012) and CPNGNN (Sato et al., 2019), and fall back on Deep Sets parameter sharing (Zaheer et al., 2017; Maron et al., 2018) when ports are interchangeable. The closest precedents are Recurrent Relational Networks (Palm et al., 2018), which solve Sudoku with deep supervision, and NeuroSAT (Selsam et al., 2019), which passes messages over the bipartite structure of SAT and runs longer at inference than in training. Both backpropagate through the full unrolled trajectory, which bounds their depth in practice.
+
+Deep recursive computation.
+
+A complementary line of work has investigated how weight-shared models can be iterated to greater depths without backpropagating through the entire trajectory. Implicit and equilibrium GNNs allow message passing to approach arbitrary depth through fixed-point computation and implicit differentiation (Yang et al., 2025; Georgiev et al., 2024), while recurrent GNNs have explored adaptive message passing and the allocation of additional computation at test time (Sun et al., 2026). In parallel, recursive reasoning models have shown that much simpler approximations, based on detached recursion, deep supervision, and adaptive halting, can train extremely deep recurrent computations efficiently on combinatorial reasoning problems (Jolicoeur-Martineau, 2025; Wang et al., 2025). In recent months, the performance of such recursive models on combinatorial tasks has further improved thanks to novel inference procedures, which either inject Gaussian noise in the search (Huang et al., 2026; Sghaier et al., 2026), or project the output into a lattice to guide search (Davis et al., 2026). In this work, we implement, adapt, and test all of them to see which one performs better and in which case.
+
+## 3 Background
+
+Figure 1: (a) On the left, a graph with four nodes $(u,v,w,z)$ , of types $(\tau_{1},\tau_{2},\tau_{2},\tau_{3})$ respectively. On the right, the trajectory of a single message passing step on the corresponding model. The three types correspond to three different neural modules $f_{\tau}$ , while modules of the same type are identical and share their weights. (b) Structure of the two main neural modules used in this work. The pooling module is invariant, and carries a latent state, used to compute the output when the iterative process has converged; the deep sets module is equivariant, and does not carry any latent memory.
+
+Let us assume we have a graph $(V,E)$ , where every vertex $v$ is assigned a type $\tau$ from a finite set $\mathcal{T}$ . In a message passing model, each vertex $v$ exchanges messages with its neighbours $w\in N(v)$ : at every round $t$ , the vertex reads the messages $m^{(t)}_{w\to v}\in\mathbb{R}^{n}$ it has received, combines them with its memory $h^{(t)}_{v}\in\mathbb{R}^{d_{\tau}}$ , if it has one, and a fixed input $c_{v}\in\mathbb{R}^{d^{c}_{\tau}}$ to update the memory, and sends a new message $m^{(t+1)}_{v\to w}$ back to every neighbour. This message becomes the incoming message at that neighbour for the next round $t+1$ . Repeating this for many rounds lets information travel across the whole graph. In neural message passing, all vertices of a given type $\tau$ share the same module $f_{\tau}$ , whose memory, when present, is defined as the latent state of a gated recurrent unit (GRU) (Chung et al., 2014). For every vertex $v$ of type $\tau$ , the module then performs the following operation:
+
+$\big((m^{(t+1)}_{v\to w})_{w\in N(v)},\,h^{(t+1)}_{v}\big)=f_{\tau}\big((m^{(t)}_{w\to v})_{w\in N(v)},\,h^{(t)}_{v},\,c_{v}\big).$
+
+(1)
+
+The input embedding $c_{v}$ (the clue) is how the datapoint $x_{v}$ enters the model, and it is the same at every round: For discrete inputs, such as the given digits of a Sudoku, $c_{v}=Ex_{v}$ . The structure of each module is task dependent: we use larger modules for vertices that solve harder tasks, and design each module to respect the symmetries of its neighbours. The two modules below, which cover almost every vertex type in this paper, are the special case in which all neighbours are interchangeable. When neighbours are not interchangeable, each edge is labelled with a port type, and the weights of the modules are shared only among edges of the same type. In what follows, $\mathrm{MLP}$ denotes a two-layer MLP (linear layer, ReLU activation, and a linear layer). All parameters are specific to the vertex type, and we omit the subscript $\tau$ for readability. We also drop all bias terms from the notation for simplicity.
+
+Pooling module.
+
+This module is invariant to permutations of the neighbours, and is hence used when the neighbours of $v$ are interchangeable and $v$ needs only one, shared answer, as for the cells of a Sudoku. Every incoming message is encoded jointly with the memory by an $\mathrm{MLP}$ , and the results are summed over all neighbours into $\bar{e}_{v}\in\mathbb{R}^{d_{e}}$ , where $d_{e}$ is the embedding width of the module. This sum, together with the input, is passed to a GRU whose hidden state is the memory; we write $\mathrm{GRU}(\text{input},\text{state})$ . The new memory is then projected by a matrix $W_{\mathrm{out}}\in\mathbb{R}^{n\times d_{\tau}}$ , and the same message is sent to every neighbour:
+
+$\displaystyle e_{w\to v}$
+
+$\displaystyle=\mathrm{MLP}([h^{(t)}_{v},m^{(t)}_{w\to v}]),$
+
+$\displaystyle\bar{e}_{v}$
+
+$\displaystyle=\textstyle\sum_{w\in N(v)}e_{w\to v},$
+
+$\displaystyle h^{(t+1)}_{v}$
+
+$\displaystyle=\mathrm{GRU}([\bar{e}_{v},c_{v}],h^{(t)}_{v}),$
+
+$\displaystyle m^{(t+1)}_{v\to w}$
+
+$\displaystyle=W_{\mathrm{out}}\,h^{(t+1)}_{v}.$
+
+Deep Sets module.
+
+This module is equivariant to permutations of the neighbours: reordering the neighbours reorders the outgoing messages correspondingly. It has no memory and no input, and is used when the neighbours are interchangeable but $v$ must answer each one individually, as for the rows, columns, and blocks of a Sudoku. Each incoming message is embedded by a matrix $W_{\mathrm{emb}}\in\mathbb{R}^{d_{e}\times n}$ , shared across neighbours, and the embeddings are summed into a summary $\bar{e}_{v}$ . For each neighbour $w$ , an $\mathrm{MLP}$ then decodes the concatenation of its incoming message with this summary into the outgoing message (Zaheer et al., 2017):
+
+$\displaystyle e_{w\to v}$
+
+$\displaystyle=\mathrm{ReLU}(W_{\mathrm{emb}}\,m^{(t)}_{w\to v}),$
+
+$\displaystyle\bar{e}_{v}$
+
+$\displaystyle=\textstyle\sum_{w\in N(v)}e_{w\to v},$
+
+$\displaystyle m^{(t+1)}_{v\to w}$
+
+$\displaystyle=\mathrm{MLP}([m^{(t)}_{w\to v},\bar{e}_{v}]).$
+
+A complete forward pass hence works as follows: First, we embed each discrete input $x_{v}$ into $c_{v}$ ; then, we unroll the message passing schema for a fixed number of rounds $T$ , and compute the output of every vertex with memory via a linear map $\hat{y}_{v}=W_{\mathrm{y}}\,h_{v}^{(T)}$ . During training, this output is used to compute a cross entropy loss, whose gradients are computed via BPTT across all $T$ rounds. In what follows, we replace this pipeline with the machinery of modern recursive models, namely deep supervision, truncated recursion, and adaptive halting, so that the same modules can be trained without this cost. For more details, we refer to the pseudocode in the Appendix.
+
+## 4 Methods
+
+We now discuss techniques already present in the literature that we use to scale up recursive models to complex reasoning tasks, and discuss how we have adapted them to work for message passing models: (1) the division of training and inference in three different loops, the inner loop, outer loop, and deep supervision loop (Wang et al., 2025); (2) the use of truncated gradients, that only store a small number of iterations of the outer loop in memory (Jolicoeur-Martineau, 2025); (3) an adaptive computation time (ACT) head, that is, a small linear layer that learns whether the model has converged or not, and is able to stop the deep-supervision loop early (Graves, 2016); or, alternatively (4) the use of a discrete lattice that represents the intermediate inferred solution across steps (Davis et al., 2026). Here, we intuitively sketch the methods; all the details can be found in the Appendix.
+
+None of the techniques we use here significantly alters the structure of the model presented in the previous section. The only difference is the addition of a new latent state $a_{v}\in\mathbb{R}^{d_{\tau}}$ , which we call answer state, and a small cell in charge of updating it: During the inner loop, the answer state $a_{v}$ is concatenated with $\bar{e}_{v}$ and $c_{v}$ as an additional input to the GRU of the pooling module. It is held fixed during the inner loop and updated by $\mathrm{GRU}_{a}$ at its end. This has been shown to be fundamental for propagating information across the different nested loops (Wang et al., 2025). We have tested both the original formulation of the HRM, that uses an independent layer to perform the update of the answer state, and the TRM version, that uses the same module. Our early results showed that a smaller layer dedicated to the update of the answer state worked better, and hence we use this formulation throughout this work. To conclude, we have also tested the addition of noise on a trained model as done in probabilistic TRM, which allows one to compute multiple predictions from the same input by adding Gaussian noise at the end of every deep supervision step, and to pick the one that has the highest likelihood of being correct using the ACT head (Sghaier et al., 2026).
+
+Looped Iterations
+
+We divide computation into three nested recurrent loops. The inner loop consists of $R$ rounds as defined in Eq. (1), during which messages $m$ and vertex memories $h$ evolve while the current answer state $a$ , representing the current proposed solution of the network, is held fixed. At the end of the inner loop, the outer loop updates $a$ and starts a new inner loop, so the complete recurrence can be written as
+
+$(m^{(k+1)},h^{(k+1)})=\Phi_{\theta}^{R}(m^{(k)},h^{(k)},c,a^{(k)}),\qquad a^{(k+1)}=\mathrm{LayerNorm}\big(\mathrm{GRU}_{a}(h^{(k+1)},a^{(k)})\big).$
+
+(2)
+
+Here $\Phi_{\theta}^{R}$ denotes $R$ sequential applications of the shared vertex modules $f_{\tau}$ from Eq. (1), with $c$ and $a$ held fixed, and $\theta$ collects the parameters. Superscripts $(k)$ index outer iterations rather than rounds: $h^{(k)}$ is the memory after $k$ inner loops, that is, after $kR$ rounds. In terms of size, the GRU cell for the outer loop is smaller than the main one, as it is always less than $10\%$ of the total parameters of the model. Increasing either the inner- or outer-loop depth therefore increases computation while leaving the model parameters and state dimensions unchanged. At the end of $K$ outer iterations, the answer vector of every cell is projected to the output space, $\hat{y}_{v}=W_{\mathrm{y}}\,a_{v}^{(K)}$ , and a parameter update is performed. Instead of moving to the next batch, however, this whole process is repeated multiple times in a row, thus forming our third level of nested loop, called deep supervision. We call each outer iteration a cycle: a deep-supervision step consists of $K$ cycles of $R$ rounds each, that is, $K\cdot R$ applications of Eq. (1), and we denote this configuration by $K\times R$ (e.g., $8\times 12$ is 8 cycles of 12 rounds). Implementation details are given in the Appendix.
+
+Truncated gradients.
+
+Due to the large number of nested loops, backpropagating through the entire trajectory would require storing all intermediate activations. While feasible on small models, this is problematic when scaling up to larger tasks. We therefore truncate the computational graph: earlier iterations are executed normally in the forward pass but their resulting state is detached before continuing, so gradients propagate only through a subset of the trajectory. If $K$ outer iterations are executed and gradients are retained only for the last $K_{g}\leq K$ , the computation is
+
+$s^{(K)}=G_{\theta}^{\,K_{g}}\!\left(\operatorname{sg}\!\left(G_{\theta}^{\,K-K_{g}}\big(s^{(0)}\big)\right)\right),$
+
+(3)
+
+where $s=(m,h,a)$ , $G^{j}$ denotes $j$ -fold composition, and $\operatorname{sg}$ denotes stop-gradient. Here, $U_{\theta}$ is the answer update in Eq. (2), so $G_{\theta}=U_{\theta}\circ\Phi_{\theta}^{R}$ is one cycle. Truncation therefore changes neither the forward dynamics nor the parameters or latent states of the model; it only limits temporal credit assignment and reduces training memory from the full recursive trajectory to the subset for which gradients are stored.
+
+Adaptive computation time.
+
+To avoid always running the full supervision loop, we follow the previous literature and train a halting head that stops the training of a specific datapoint and moves to the following one (Jolicoeur-Martineau, 2025). Unlike previous work, however, a linear head defined on the vertices of a graph produces one logit per vertex via $q_{v}=w_{q}\,\operatorname{sg}(a_{v})$ , and not one for the overall latent state. This creates the need to aggregate the results of the individual logits, in order to reach a global, graph-level decision. As in all the problems considered in this work, a task is correct if and only if all of the individual cells are correctly classified, we pool with a smooth minimum $q=-\log\sum_{v}\exp(-q_{v})$ , so a single unconvinced vertex is enough to keep the whole graph from halting. To train such a module, we minimize a binary cross-entropy loss defined on every $q_{v}$ , against whether the decoded value of its vertex $v$ is already correct.
+
+Interestingly, such a halting head can also be used to compute the confidence of the model with respect to a specific solution. To this end, let us assume we have two possible predictions for a given task, we could use the ACT head to select the most promising one. Following the probabilistic formulation of the TRM (Sghaier et al., 2026), we implement their way of scoring a test point: we run inference on a batch of $P$ identical instances of the same datapoint, and we perturb the answer state with Gaussian noise at the end of every deep supervision step, resulting in $P$ different predictions. Then, we use the halting head to select the solution with the highest confidence. In the original work, this has allowed a pre-trained TRM to go from $87\%$ to $98\%$ test accuracy on sudoku-extreme (Sghaier et al., 2026).
+
+Discrete lattice.
+
+Deep-supervision steps are connected through a discrete lattice representing the partial solution accumulated so far (Davis et al., 2026). For each variable, the lattice distinguishes values that have already been committed from those that remain unresolved; hence a state $L_{\ell}$ represents not only a candidate solution, but also the information inferred up to deep-supervision step $\ell$ . For example, in Sudoku tasks, the entry of each cell in $L_{\ell}$ is a multi-hot subset of $\{1,\dots,9\}$ : a blank cell starts with all nine candidates alive, and successive projections can only kill candidates, never revive them, until a cell is left with one alive candidate (committed) or, in a failure case, none; the support of $L_{\ell}$ therefore encodes the full history of eliminations made up to step $\ell$ , not merely a current best guess. After each inference phase, the model produces a distribution $p_{\theta}(\cdot\mid L_{\ell})$ over possible values. A projection operator $\Pi$ converts this continuous prediction into discrete deductions. After each deep-supervision step, the projection $\Pi$ removes every non-given candidate whose predicted keep probability falls below a threshold, and declares the board in conflict if some cell is left with no candidate. If the board is neither solved nor in conflict, $\Pi$ then commits one randomly chosen undecided cell to a symbol sampled from the predicted distribution of the model over its surviving candidates.
+The resulting lattice then becomes the problem presented to the next deep-supervision step,
+
+$L_{\ell+1}=\Pi\left(p_{\theta}(\cdot\mid L_{\ell}),L_{\ell}\right).$
+
+(4)
+
+A partial solution that hits an internal conflict is reset and the process restarts from scratch, until a maximum number of deep supervision steps is completed. This creates two kinds of failures: timeout, meaning that the model has failed to reach any solution after multiple trials, and wrong, meaning that the model produces an actual, wrong prediction. In short, this process can be seen as a way of guiding the recursive model towards the correct solution by providing each deep supervision loop the discrete partial solution produced by the previous supervision step.
+
+## 5 Experiments
+
+Before applying message passing to a task, we must choose the graph that describes it, and hence the module each vertex runs, as tasks like Sudoku admit more than one sensible choice: In a factor graph, every constraint is a vertex connected to the variables it involves, so variables communicate only through the constraints they share. In a peer graph, only variables are vertices, and two are adjacent whenever some constraint involves both, so every constraint becomes a clique. In a $4\times 4$ Sudoku, the sixteen cells are constrained by twelve units: four rows, four columns, and four $2\times 2$ blocks. The peer graph connects each cell to the seven cells it shares a unit with, for $56$ edges. The factor graph connects each cell to its three units, for $28$ vertices and $48$ edges.
+
+Peer or factor?
+
+The peer graph needs a single module, and two constrained cells exchange information in one round. The factor graph needs a second module, the Deep Sets module for the units, and two rounds per cell-to-cell exchange. On a $9\times 9$ board, its cell-to-cell diameter is therefore $4$ rather than $2$ . In exchange, a constraint over $k$ variables costs $k$ edges rather than $k(k-1)/2$ . More importantly, every unit sees all its cells at once and can reason about them jointly, for instance detecting that a digit fits in only one of its cells. A peer-graph cell pools its $20$ peers together without knowing which unit each belongs to, which makes such reasoning much harder. Finally, the factor graph gives each cell a fixed number of ports regardless of problem size, which is what allows it to transfer across sizes. In short, the factor graph is more expressive and transfers across sizes, at the price of longer paths, which make it more sensitive to truncated gradients.
+
+## 5.1 Sudoku-extreme and Maze-unique
+
+Table 1: Performance on Sudoku-Extreme and Maze-Unique.
+
+Peer Graph no Lattice (32k)
+
+Lattice (<24k)
+
+Baselines (32k)
+
+Dataset
+
+Single Pass
+
+Noisy Single
+
+best-of- $64$
+
+Peer graph
+
+Factor graph
+
+LDT
+
+Graph-LDT
+
+RRN
+
+SE-RRN
+
+Sudoku-Extreme
+
+$98.7{\scriptstyle\,\pm\,0.06}$
+
+$98.2{\scriptstyle\,\pm\,1.2}$
+
+$\mathbf{99.9}{\scriptstyle\,\pm\,0.1}$
+
+$99.1{\scriptstyle\,\pm\,0.04}$
+
+$97.6{\scriptstyle\,\pm\,0.04}$
+
+$96.9{\scriptstyle\,\pm\,0.5}$
+
+$98.1{\scriptstyle\,\pm\,0.4}$
+
+$13.2{\scriptstyle\,\pm\,2.9}$
+
+$41.1{\scriptstyle\,\pm\,6.3}$
+
+Maze-Unique
+
+$99.9{\scriptstyle\,\pm\,0.0}$
+
+$99.9{\scriptstyle\,\pm\,0.1}$
+
+$\mathbf{100}{\scriptstyle\,\pm\,0.0}$
+
+$99.9{\scriptstyle\,\pm\,0.0}$
+
+n.a.
+
+$18.6{\scriptstyle\,\pm\,3.2}$
+
+$99.4{\scriptstyle\,\pm\,0.2}$
+
+$5.8{\scriptstyle\,\pm\,2.7}$
+
+$11.3{\scriptstyle\,\pm\,4.2}$
+
+Figure 2: (a) Sudoku-extreme with the full gradient and lattice; (b) The same comparison under truncated backpropagation, $12\times 6$ ; (c) Maze-unique, 24 $\times$ 8, sweeping the truncation depth with the lattice; (d) Training curves when only $g$ rounds carry the gradients, no lattice; (e) Test-time extrapolation: board accuracy as a function of the number of inference steps $t$ for the same configurations; (f) Test accuracies using the lattice, under different numbers of cycles and rounds with gradient $g$ .
+
+We test our method on the two constraint satisfaction puzzles most used in the recent literature: Sudoku-extreme (Wang et al., 2025), boards of $9\times 9$ cells to be completed, and Maze-unique (Huang et al., 2026), a variant of Maze-Hard restricted to $30\times 30$ mazes with a single correct path between an entrance and an exit cell. We will investigate different questions: which one of the two graph structures performs better and survives the truncation of the gradients. We also compare the performance of a lattice-based model against that of the noisy halting head. We train models of different sizes, wirings, and truncation regimes on both tasks. A factor graph model with $16$ k parameters trains on Sudoku-extreme in about ten minutes on a single H100, or in about nine hours on $32$ CPU threads of an Intel Xeon Platinum 8480C. Training on Maze-unique takes longer, since every round of message passing now runs over a grid of $900$ cells rather than a board of $81$ . To select which configurations of cycles and rounds to report, we use the ones that have reached the highest validation accuracy over a single parametrization (average over $5$ seeds). To conclude, we evaluate the models without a lattice via a single pass with $128$ deep supervision steps, with a noisy pass with Gaussian noise of std $1.0$ , via $64$ parallel noisy passes, which we call best-of-64.
+
+Datasets.
+
+Sudoku-extreme has $1000$ training, $300$ validation, and $1000$ test boards, selected as in (Davis et al., 2026). The symmetry group of Sudoku is the direct product of two groups: the group of geometric symmetries, defined by the wreath product $(S_{3}\wr S_{3})\wr S_{2}$ , of order $3{,}359{,}232$ , generated by permuting rows within a band, bands, columns within a stack, and stacks, and by transposition. The second is the group $S_{9}$ of digit relabelings. Since the geometric group is the automorphism group of both the peer and the factor graph, our models are equivariant to the group of geometric symmetries by construction. Hence, we augment only with random digit relabelings. Maze-unique has disjoint train and test splits of $1000$ mazes each, and a validation set of $300$ datapoints. As augmentation, we add the swapping of the entrance and exit points. To conclude, for every table we generate the peer graph such that pairs of connected walkable cells in the maze are connected in the graph.
+
+Baselines.
+
+To separate the contributions of architecture and training, we use four baselines; three transformer-based ones and a graph one. The first is a $32$ k-parameter lattice deduction transformer (LDT) (Davis et al., 2026), which differs from our lattice models in its architecture. As this model does not have knowledge of the graph structure, we also implement a graph-LDT, where we embed the structure of the graph inside the architecture by masking connections that are not adjacent. Then, we use the symbol-equivariant (SE-RRN) recursive model (Freinschlag et al., 2026). As a message passing alternative, we consider RRNs (Palm et al., 2018) with the same shape and parameters as our models, so that they isolate the advantage given by the training procedure. We have tuned the hyperparameters of all baselines for the small-parameter regime. We have also tested our baselines when using models of $16k$ parameters, and observed a drop in performance, with none of them managed to get past $20\%$ board accuracy on Sudoku-extreme. The performance, reported in Table 1, shows that our peer graph model outperforms all of the baselines at such small scales.
+
+## 5.1.1 Results
+
+With the full gradient, both wirings reach about 99% on Sudoku-Extreme from 16k parameters onwards (Fig. 2(a)), and the peer graph reaches near-perfect accuracy on Maze-unique (Table 1). On a single-pass evaluation, the peer-graph lattice model outperforms the standard one on Sudoku-Extreme, and matches it on Maze-unique, even though it needs a larger amount of compute at test time, while the factor-graph lattice model stays slightly below both. Increasing the test-time compute of non-lattice based models and scoring them as done in probabilistic TRMs allows them to reach the best results, 99.9% on Sudoku-Extreme and 100% on Maze-unique with 64 passes. Under truncated gradients (Fig. 2(b)), the peer graph stays above 98% at every size, while the factor graph degrades, especially for small models, and does not fully recover even with a longer gradient window. This is consistent with path length: in the bipartite factor graph, two cells of the same unit are two rounds apart rather than one, so a fixed truncation window covers half as many cell-to-cell exchanges. Maze-unique, whose graph has a far larger diameter, amplifies the effect (Fig. 2(c)): it needs more cycles and rounds, and exceeds 99% at every size only with the longest gradient window.
+
+The accuracy results also hold when using the standard TRM recipe with the ACT head, and 32 deep supervision steps. We compare models with 32k parameters under one deterministic pass in Table 1, and the same model under a single and 64 noisy passes, with the best run selected by the halting head. Dropping the lattice slightly affects performance on Sudoku-Extreme in the deterministic setting even when running $1024$ deep supervision steps, and a single noisy pass does not improve on it, but it allows us to reach the best results once we use 64 parallel noisy passes. The lattice and the noisy halting head address the same difficulty from opposite directions: the lattice commits to partial deductions explicitly and restarts on conflict, while the halting head perturbs the answer state and picks among the resulting candidates.
+
+Truncated gradients.
+
+Let us call $g$ the number of rounds that carry gradients. In Figure 2, we study how the performance is affected when varying the number of cycles, gradient rounds $g$ , and number of parameters of the model. Panel (d) varies the number of gradient-carrying rounds $g$ at fixed total depth, without the lattice. Accuracy rises sharply with $g$ , more than doubling when going from $g=12$ to $g=24$ , so a short window is not enough to learn Sudoku-Extreme from scratch. Figure 2(e) shows that this gap is further widened at inference: models trained with more gradients make better use of test-time iterations, while the others tend to converge earlier. The credit horizon thus sets a ceiling at training time, so it should be treated as a per-task hyperparameter that grows with the propagation distance and diameter of the graph. We also observe a stark difference in performance between factor graphs and peer graphs (Fig. 2(f)), with the second being much more robust to the truncation of the gradients, due to its graph diameter being smaller; and between lattice and non-lattice methods (Fig. 2(d) and (f)): the lattice provides a simpler intermediate supervision signal, that allows the model to make improvements even using the small number of steps. This may not be the case for the standard supervision, as filling the next sudoku cell may need a larger number of backtracking steps than the ones that carry gradients, hence leaving the model with no useful signal.
+
+∗Used for model selection
+
+Test board size
+
+Model
+
+$10\times 10^{*}$
+
+$12\times 12$
+
+$14\times 14$
+
+$15\times 15$
+
+$16\times 16$
+
+RRN, $T=64$
+
+$0.83{\scriptstyle\,\pm\,0.21}$
+
+$0.68{\scriptstyle\,\pm\,0.15}$
+
+$0.41{\scriptstyle\,\pm\,0.11}$
+
+$0.14{\scriptstyle\,\pm\,0.10}$
+
+$0.02{\scriptstyle\,\pm\,0.03}$
+
+RRN, $T=128$
+
+$0.84{\scriptstyle\,\pm\,0.16}$
+
+$0.62{\scriptstyle\,\pm\,0.13}$
+
+$0.38{\scriptstyle\,\pm\,0.21}$
+
+$0.32{\scriptstyle\,\pm\,0.19}$
+
+$0.26{\scriptstyle\,\pm\,0.14}$
+
+Ours, FG $8\times 12$
+
+$0.96{\scriptstyle\,\pm\,0.03}$
+
+$0.98{\scriptstyle\,\pm\,0.01}$
+
+$0.55{\scriptstyle\,\pm\,0.27}$
+
+$0.38{\scriptstyle\,\pm\,0.31}$
+
+$0.28{\scriptstyle\,\pm\,0.26}$
+
+Ours, FG $10\times 12$
+
+$0.97{\scriptstyle\,\pm\,0.02}$
+
+$0.88{\scriptstyle\,\pm\,0.14}$
+
+$0.63{\scriptstyle\,\pm\,0.44}$
+
+$0.61{\scriptstyle\,\pm\,0.44}$
+
+$0.57{\scriptstyle\,\pm\,0.34}$
+
+Ours, FG $12\times 12$
+
+$0.99{\scriptstyle\,\pm\,0.01}$
+
+$\mathbf{0.98}{\scriptstyle\,\pm\,0.02}$
+
+$\mathbf{0.83}{\scriptstyle\,\pm\,0.12}$
+
+$\mathbf{0.67}{\scriptstyle\,\pm\,0.30}$
+
+$\mathbf{0.63}{\scriptstyle\,\pm\,0.35}$
+
+Figure 3: Zero-shot size transfer on N-Queens.
+Left: Full board accuracy across test board sizes using a single deterministic pass.
+Right: Full board accuracy via multiple probabilistic passes, assuming we have access to a verifier.
+
+## 5.2 N-Queens
+
+To test generalization to boards larger than those seen in training, we use the N-Queens dataset (Nandwani et al., 2020). Given an $N\times N$ chess board with some queens already placed, the task is to complete it to $N$ queens, no two sharing a row, column, or diagonal. For every complete $10\times 10$ solution we sample $60$ partial boards, $20$ each with $1$ , $2$ , and $3$ queens. Since our models are equivariant to the eight symmetries of the square, we split by orbit under this group, so that no test board is a rotation or reflection of a training board. This gives 13,442 training and 2,372 validation boards. For larger boards $N\in\{12,\dots,16\}$ , we sample $400$ solutions, keep $1$ , $2$ , or $3$ queens, giving $\approx 750$ test boards per size.
+
+Model.
+
+Each cell is a node with a recurrent hidden state and an answer state, and receives an embedding of its clue (queen or empty) at every step. As peer graphs do not have the structure to generalize to larger boards, here we use factor graphs, where every row, column, diagonal and anti-diagonal is a factor node. Every cell lies on exactly four lines, so it has exactly four ports for every $N$ , while factors pool over their variable number of cells; no part of the model depends on $N$ . As a baseline, we run an RRN on the same factor graph with the same widths, data, and target selection, trained as a single segment of $T\in\{64,128\}$ rounds with full BPTT and evaluated at a depth that increases with the board size, until we noted that more iterations were not improving the results anymore. We also tested $T=256$ , but the training with full BPTT did not fit into a single GPU. All models have $16$ k parameters, and training follows the same procedure used for Sudoku-extreme, without the lattice and with the ACT head only. Since a partial board may have several completions, we use as label the board consistent solution with the lowest current cross-entropy, as done in previous work (Nandwani et al., 2020). A board counts as solved if and only if it contains $N$ queens with no two sharing a line.
+
+Results.
+
+All models transfer beyond their training size: On $16\times 16$ boards, our best configuration solves $63\%$ on average (Figure 3 left). The RRN degrades faster than our models: $T=64$ , drops to $2\%$ at $16\times 16$ , and only $T=128$ retains $26\%$ , while requiring more memory and training time than our models. We have also tested the probabilistic formulation, where we have assumed we had access to a verifier that allows us to pick the correct solution out of sampled ones. The results in Figure 3(right) show that our $12\times 12$ configuration is able to reach near-perfect accuracy up to boards of size $20\times 20$ . We have observed that selecting the solution using the ACT head performs slightly worse, or on par with the deterministic single pass.
+
+## 5.3 Boolean satisfiability (SAT)
+
+We consider SAT, a standard testbed for algorithmic reasoning (Selsam et al., 2019; Ozolins et al., 2022; Chang and Liu, 2025). We focus on satisfying assignment prediction: A formula in conjunctive normal form (CNF)
+is a conjunction of clauses, each a disjunction of literals, where a literal is a Boolean variable or its negation. Given a satisfiable CNF formula, the model must assign a truth value to every variable so that all clauses hold.
+
+Datasets.
+
+We use two benchmarks. From G4SATBench (Li et al., 2024) we take
+the random SR and 3-SAT families and its assignment task, which keeps
+only satisfiable formulas. Difficulty is the number of variables, drawn
+uniformly per instance: $n\in[10,40]$ (easy), $[40,200]$ (medium), and
+$[200,400]$ for SR or $[200,300]$ for 3-SAT (hard). Easy and medium provide
+$80$ k training, $10$ k validation and test formulas each, and hard is test-only. RandCSPBench (Skenderi et al., 2026) instead mixes every
+size $N\in\{16,\dots,256\}$ and every clause-to-variable ratio $\alpha$ into one
+pool per family ( $\alpha\in[3.0,5.0]$ for 3-SAT, $[8.0,10.0]$ for 4-SAT, in
+steps of $0.1$ ), holding size fixed while sweeping across the satisfiability
+threshold, where random instances are hardest. Its training pools contain $168$ k
+3-SAT and $80.8$ k 4-SAT formulas,
+its test splits $42$ k and $21$ k.
+
+Model.
+
+We use the VCG∗ encoding of G4SATBench: a bipartite
+graph between variables and clauses with polarity-typed edges, i.e. the factor
+graph of Sudoku and N-Queens with variables as cells and clauses as factors, the
+two polarities entering as two port types. Variables run the pooling module and
+emit one logit each; clauses run the Deep Sets module. No parameter depends on
+the number of variables or on clause length, so one model runs on formulas of
+any size. Since a formula admits many satisfying assignments, we train on the
+unsupervised loss of G4SATBench, the negative log-probability that each clause
+is satisfied. Without lattice, the ACT head scores clauses rather than
+variables, pooled per instance by a size-corrected smooth minimum, and halts the
+recursion once that score clears a threshold; best-of- $P$ perturbs the answer
+state and keeps the rollout the head scores highest. With the lattice, every
+variable is undecided, committed, or in conflict, and the loss is conditioned on
+the commitments, so the model learns to complete a partial assignment.
+
+Inference and baselines.
+
+The lattice model reads the assignment off
+the commitments where present and the readout elsewhere, then repairs it: it
+picks an unsatisfied clause at random, commits one of its free variables so that
+its literal becomes true, and restarts a chain whose commitments conflict. It
+therefore never returns a wrong assignment, only timeouts. Methods also differ in
+whether they evaluate the formula at inference. NeuroSAT, GGNN and our
+no-lattice model do not: the latter halts and selects rollouts from a learned
+score rather than from a satisfaction check. Our lattice model and QuerySAT
+instead round the current assignment and test every clause as they run, which
+steers the next step and lets them stop as soon as the formula is satisfied. As
+baselines we use NeuroSAT and GGNN on G4SATBench, and NeuroSAT and QuerySAT on
+RandCSPBench.
+
+Results.
+
+With a single rollout, our model roughly matches NeuroSAT
+on both benchmarks: in distribution on G4SATBench it is within $1.2$ points on
+three of the four splits and $5$ points below on 3-SAT easy, and on RandCSPBench
+it is $0.9$ points below on 3-SAT and $0.5$ above on 4-SAT. It already
+outperforms GGNN on the medium splits, and under zero-shot transfer to hard
+formulas it exceeds NeuroSAT by a factor of $1.5$ ( $8.0$ vs. $5.2$ on SR,
+$17.7$ vs. $11.3$ on 3-SAT). Selecting among noisy rollouts with the halting
+head improves every column, and more so the harder the split: best-of- $64$ gains
+about $20$ points on the G4SATBench medium splits and reaches $4$ – $5\times$
+NeuroSAT on hard, and on RandCSPBench it draws level with QuerySAT ( $90.9$ vs. $92.4$ on 3-SAT, $67.8$ vs. $66.6$ on 4-SAT) at a fifth of its parameters. The
+lattice is the strongest recipe in the aggregate on both benchmarks: it solves
+over $99\%$ of the easy G4SATBench formulas, nearly doubles NeuroSAT on the
+medium ones, and is the strongest neural method on both RandCSPBench families
+( $95.6$ and $72.9$ ), the only one above QuerySAT on 3-SAT. On the hard splits,
+however, it falls behind the no-lattice model, whose best-of- $64$ noisy rollouts generalize better to larger formulas.
+
+Table 2: Solve rate on G4SATBench (Li et al., 2024)
+and RandCSPBench (Skenderi et al., 2026), mean $\pm$ sample standard
+deviation over three seeds.
+Zero-shot transfer models are trained on medium and evaluated on hard without
+further tuning; RandCSPBench is scored against the benchmark’s satisfiable set.
+All baseline solve rates are taken from the original work. NeuroSAT implementation is the same in both RandCSPBench and G4SATBench.
+
+G4SATBench
+
+RandCSPBench
+
+Easy
+
+Medium
+
+Hard
+
+$N\leq 256$
+
+Model
+
+Params
+
+SR
+
+3-SAT
+
+SR
+
+3-SAT
+
+SR
+
+3-SAT
+
+3-SAT
+
+4-SAT
+
+NeuroSAT
+
+$430$ k
+
+$79.79$
+
+$80.59$
+
+$37.25$
+
+$41.61$
+
+$5.19$
+
+$11.34$
+
+$84.48$
+
+$47.52$
+
+GGNN
+
+$445$ k
+
+$78.75$
+
+$76.42$
+
+$21.18$
+
+$25.68$
+
+–
+
+–
+
+–
+
+–
+
+QuerySAT
+
+$363$ k
+
+–
+
+–
+
+–
+
+–
+
+–
+
+–
+
+$92.38$
+
+$66.57$
+
+Ours, ACT ( $P=1$ )
+
+$65$ k
+
+$79.1_{\pm 1.5}$
+
+$75.6_{\pm 0.7}$
+
+$36.6_{\pm 1.1}$
+
+$42.8_{\pm 3.4}$
+
+$8.0_{\pm 0.4}$
+
+$17.7_{\pm 3.3}$
+
+$83.6_{\pm 1.1}$
+
+$48.0_{\pm 4.7}$
+
+Ours, ACT best-of- $8$
+
+$65$ k
+
+$86.1_{\pm 0.9}$
+
+$82.7_{\pm 0.7}$
+
+$47.6_{\pm 3.4}$
+
+$54.9_{\pm 3.0}$
+
+$16.4_{\pm 1.4}$
+
+$32.2_{\pm 3.7}$
+
+$88.5_{\pm 0.7}$
+
+$60.5_{\pm 3.2}$
+
+Ours, ACT best-of- $64$
+
+$65$ k
+
+$89.6_{\pm 1.1}$
+
+$86.7_{\pm 1.0}$
+
+$55.8_{\pm 5.0}$
+
+$63.2_{\pm 2.2}$
+
+$\mathbf{26.7}_{\pm 3.8}$
+
+$\mathbf{44.8}_{\pm 3.5}$
+
+$90.9_{\pm 0.8}$
+
+$67.8_{\pm 2.7}$
+
+Ours, lattice
+
+$65$ k
+
+$\mathbf{99.7}_{\pm 0.1}$
+
+$\mathbf{99.5}_{\pm 0.3}$
+
+$\mathbf{72.5}_{\pm 1.3}$
+
+$\mathbf{76.1}_{\pm 1.6}$
+
+$12.3_{\pm 1.4}$
+
+$29.5_{\pm 4.7}$
+
+$\mathbf{95.6}_{\pm 0.5}$
+
+$\mathbf{72.9}_{\pm 2.1}$
+
+## 6 Conclusion
+
+Our results show that the machinery of recent recursive transformers (deep supervision, truncated recursion, adaptive halting and deduction lattices) carries over to typed message passing, and that it is complementary to encoding the graph structure. Together they yield models with 16k–65k parameters that match or exceed neural baselines up to an order of magnitude larger. Truncation, however, becomes more costly as graph diameter grows, making wiring a trade-off between robustness to truncation and size transfer. A natural next step is to use such models as learned heuristics inside exact solvers, for problems with known constraint structure such as scheduling, configuration and verification-derived SAT.
+
+## References
+
+Angluin (1980)
+D. Angluin
+
+Local and global properties in networks of processors.
+
+In Proceedings of the twelfth annual ACM symposium on Theory of computing,
+
+pp. 82–93.
+
+Cited by: §2.
+
+Bai et al. (2019)
+S. Bai, J. Z. Kolter, and V. Koltun
+
+Deep equilibrium models.
+
+In Advances in Neural Information Processing Systems 32 (NeurIPS 2019),
+
+Cited by: §1.
+
+Bai et al. (2020)
+S. Bai, V. Koltun, and J. Z. Kolter
+
+Multiscale deep equilibrium models.
+
+Advances in neural information processing systems 33, pp. 5238–5250.
+
+Cited by: §1.
+
+Bansal et al. (2022)
+A. Bansal, A. Schwarzschild, E. Borgnia, Z. Emam, F. Huang, M. Goldblum, and T. Goldstein
+
+End-to-end algorithm synthesis with recurrent networks: extrapolation without overthinking.
+
+Advances in Neural Information Processing Systems 35, pp. 20232–20242.
+
+Cited by: §2.
+
+Chang and Liu (2025)
+W. Chang and W. Liu
+
+SAT-GATv2: A Dynamic Attention-Based Graph Neural Network for Solving Boolean Satisfiability Problem.
+
+Electronics, pp. 423.
+
+Cited by: §5.3.
+
+Chung et al. (2014)
+J. Chung, C. Gulcehre, K. Cho, and Y. Bengio
+
+Empirical evaluation of gated recurrent neural networks on sequence modeling.
+
+arXiv preprint arXiv:1412.3555.
+
+Cited by: §3.
+
+Davis et al. (2026)
+L. Davis, L. Haller, A. Alfarano, and M. Santolucito
+
+Lattice deduction transformers.
+
+arXiv preprint arXiv:2605.08605.
+
+Cited by: 3rd item,
+§1,
+§2,
+§4,
+§4,
+§5.1,
+§5.1.
+
+De Felice et al. (2020)
+G. De Felice, A. Toumi, and B. Coecke
+
+DisCoPy: monoidal categories in python.
+
+arXiv preprint arXiv:2005.02975.
+
+Cited by: §B.6.
+
+Freinschlag et al. (2026)
+R. Freinschlag, T. Bertram, E. Kobler, A. Mayr, and G. Klambauer
+
+Symbol-equivariant recurrent reasoning models.
+
+arXiv preprint arXiv:2603.02193.
+
+Cited by: §5.1.
+
+Georgiev et al. (2024)
+D. Georgiev, J. Wilson, D. Buffelli, and P. Liò
+
+Deep equilibrium algorithmic reasoning.
+
+Advances in Neural Information Processing Systems 37, pp. 33638–33667.
+
+Cited by: §2.
+
+Gilmer et al. (2017)
+J. Gilmer, S. S. Schoenholz, P. F. Riley, O. Vinyals, and G. E. Dahl
+
+Neural message passing for quantum chemistry.
+
+In International conference on machine learning,
+
+pp. 1263–1272.
+
+Cited by: §1.
+
+Graves (2016)
+A. Graves
+
+Adaptive computation time for recurrent neural networks.
+
+arXiv preprint arXiv:1603.08983.
+
+Cited by: §1,
+§4.
+
+Gu et al. (2020)
+F. Gu, H. Chang, W. Zhu, S. Sojoudi, and L. El Ghaoui
+
+Implicit graph neural networks.
+
+Advances in neural information processing systems 33, pp. 11984–11995.
+
+Cited by: §2.
+
+Hella et al. (2012)
+L. Hella, M. Järvisalo, A. Kuusisto, J. Laurinharju, T. Lempiäinen, K. Luosto, J. Suomela, and J. Virtema
+
+Weak models of distributed computing, with connections to modal logic.
+
+In Proceedings of the 2012 ACM Symposium on Principles of distributed computing,
+
+pp. 185–194.
+
+Cited by: §2.
+
+Huang et al. (2026)
+B. Huang, Z. Geng, and Z. Kolter
+
+Equilibrium reasoners: learning attractors enables scalable reasoning.
+
+arXiv preprint arXiv:2605.21488.
+
+Cited by: §1,
+§2,
+§5.1.
+
+Jolicoeur-Martineau (2025)
+A. Jolicoeur-Martineau
+
+Less is more: recursive reasoning with tiny networks.
+
+arXiv preprint arXiv:2510.04871.
+
+Cited by: §1,
+§2,
+§4,
+§4.
+
+Kuck et al. (2020)
+J. Kuck, S. Chakraborty, H. Tang, R. Luo, J. Song, A. Sabharwal, and S. Ermon
+
+Belief propagation neural networks.
+
+Advances in Neural Information Processing Systems 33, pp. 667–678.
+
+Cited by: §2.
+
+Li et al. (2015)
+Y. Li, D. Tarlow, M. Brockschmidt, and R. Zemel
+
+Gated graph sequence neural networks.
+
+arXiv preprint arXiv:1511.05493.
+
+Cited by: §2.
+
+Li et al. (2024)
+Z. Li, J. Guo, and X. Si
+
+G4SATBench: benchmarking and advancing sat solving with graph neural networks.
+
+arXiv preprint arXiv:2309.16941.
+
+Cited by: §5.3,
+Table 2,
+Table 2.
+
+Loukas (2019)
+A. Loukas
+
+What graph neural networks cannot learn: depth vs width.
+
+arXiv preprint arXiv:1907.03199.
+
+Cited by: §2.
+
+Maron et al. (2018)
+H. Maron, H. Ben-Hamu, N. Shamir, and Y. Lipman
+
+Invariant and equivariant graph networks.
+
+arXiv preprint arXiv:1812.09902.
+
+Cited by: §2.
+
+Nandwani et al. (2020)
+Y. Nandwani, D. Jindal, P. Singla, et al.
+
+Neural learning of one-of-many solutions for combinatorial problems in structured output spaces.
+
+arXiv preprint arXiv:2008.11990.
+
+Cited by: §5.2,
+§5.2.
+
+Ozolins et al. (2022)
+E. Ozolins, K. Freivalds, A. Draguns, E. Gaile, R. Zakovskis, and S. Kozlovics
+
+Goal-aware neural SAT solver.
+
+In IJCNN,
+
+Cited by: §5.3.
+
+Palm et al. (2018)
+R. Palm, U. Paquet, and O. Winther
+
+Recurrent relational networks.
+
+Advances in neural information processing systems 31.
+
+Cited by: §1,
+§2,
+§5.1.
+
+Sato et al. (2019)
+R. Sato, M. Yamada, and H. Kashima
+
+Approximation ratios of graph neural networks for combinatorial problems.
+
+Advances in neural information processing systems 32.
+
+Cited by: §2.
+
+Satorras and Welling (2021)
+V. G. Satorras and M. Welling
+
+Neural enhanced belief propagation on factor graphs.
+
+In International Conference on Artificial Intelligence and Statistics,
+
+pp. 685–693.
+
+Cited by: §2.
+
+Scarselli et al. (2008)
+F. Scarselli, M. Gori, A. C. Tsoi, M. Hagenbuchner, and G. Monfardini
+
+The graph neural network model.
+
+IEEE transactions on neural networks 20 (1), pp. 61–80.
+
+Cited by: §1,
+§2.
+
+Schlichtkrull et al. (2018)
+M. Schlichtkrull, T. N. Kipf, P. Bloem, R. Van Den Berg, I. Titov, and M. Welling
+
+Modeling relational data with graph convolutional networks.
+
+In European semantic web conference,
+
+pp. 593–607.
+
+Cited by: §2.
+
+Schwarzschild et al. (2021)
+A. Schwarzschild, E. Borgnia, A. Gupta, F. Huang, U. Vishkin, M. Goldblum, and T. Goldstein
+
+Can you learn an algorithm? generalizing from easy to hard problems with recurrent networks.
+
+Advances in Neural Information Processing Systems 34, pp. 6695–6706.
+
+Cited by: §2.
+
+Selsam et al. (2019)
+D. Selsam, M. Lamm, B. Bünz, P. Liang, L. de Moura, and D. L. Dill
+
+Learning a SAT solver from single-bit supervision.
+
+In International Conference on Learning Representations,
+
+Cited by: §1,
+§2,
+§5.3.
+
+Sghaier et al. (2026)
+A. Sghaier, A. Parviz, and A. Jolicoeur-Martineau
+
+Probabilistic tiny recursive model.
+
+arXiv preprint arXiv:2605.19943.
+
+Cited by: §1,
+§2,
+§4,
+§4.
+
+Skenderi et al. (2026)
+G. Skenderi, L. Buffoni, F. D’Amico, D. Machado, R. Marino, M. Negri, F. Ricci-Tersenghi, C. Lucibello, and M. C. Angelini
+
+Benchmarking graph neural networks in solving hard constraint satisfaction problems.
+
+CoRR abs/2602.18419.
+
+Cited by: 4th item,
+§5.3,
+Table 2,
+Table 2.
+
+Sun et al. (2026)
+J. Sun, W. Chang, Q. Huang, and S. Wang
+
+Adaptive recurrent message passing for test time computing on graphs.
+
+arXiv preprint arXiv:2606.22462.
+
+Cited by: §2.
+
+Tang et al. (2020)
+H. Tang, Z. Huang, J. Gu, B. Lu, and H. Su
+
+Towards scale-invariant graph-related problem solving by iterative homogeneous gnns.
+
+Advances in Neural Information Processing Systems 33, pp. 15811–15822.
+
+Cited by: §2.
+
+Wang et al. (2025)
+G. Wang, J. Li, Y. Sun, X. Chen, C. Liu, Y. Wu, M. Lu, S. Song, and Y. A. Yadkori
+
+Hierarchical reasoning model.
+
+arXiv preprint arXiv:2506.21734.
+
+Cited by: §1,
+§2,
+§4,
+§4,
+§5.1.
+
+Wang et al. (2019)
+X. Wang, H. Ji, C. Shi, B. Wang, Y. Ye, P. Cui, and P. S. Yu
+
+Heterogeneous graph attention network.
+
+In The world wide web conference,
+
+pp. 2022–2032.
+
+Cited by: §2.
+
+Xu et al. (2019)
+K. Xu, J. Li, M. Zhang, S. S. Du, K. Kawarabayashi, and S. Jegelka
+
+What can neural networks reason about?.
+
+arXiv preprint arXiv:1905.13211.
+
+Cited by: §1.
+
+Yang et al. (2025)
+Y. Yang, T. Liu, Y. Wang, Z. Huang, and D. Wipf
+
+Implicit vs unfolded graph neural networks.
+
+Journal of Machine Learning Research 26 (82), pp. 1–46.
+
+Cited by: §2.
+
+Zaheer et al. (2017)
+M. Zaheer, S. Kottur, S. Ravanbakhsh, B. Poczos, R. R. Salakhutdinov, and A. Smola
+
+Deep sets.
+
+Advances in neural information processing systems 30.
+
+Cited by: §2,
+§3.
+
+Zhang et al. (2020)
+Z. Zhang, F. Wu, and W. S. Lee
+
+Factor graph neural networks.
+
+Advances in Neural Information Processing Systems 33, pp. 8577–8587.
+
+Cited by: §2.
+
+## Appendix A Pseudocode
+
+Algorithm 1 Training with deep supervision, truncated recursion and adaptive halting (one instance; batched in practice).
+
+1:
+
+function Cycle( $s=(m,h,a),\ c$ ) $\triangleright$ $G_{\theta}=U_{\theta}\circ F^{R}_{\theta}$
+
+2:
+
+for $r=1,\dots,R$ do $\triangleright$ inner loop, Eq. (1); $a$ held fixed
+
+3:
+
+for all $v\in V$ in parallel do
+
+4:
+
+$\big((m^{\prime}_{v\to w})_{w\in N(v)},\,h^{\prime}_{v}\big)\leftarrow f_{\tau(v)}\big((m_{w\to v})_{w\in N(v)},\,h_{v},\,c_{v},\,a_{v}\big)$
+
+5:
+
+end for
+
+6:
+
+$(m,h)\leftarrow(m^{\prime},h^{\prime})$
+
+7:
+
+end for
+
+8:
+
+for all $v\in V$ with memory do $\triangleright$ answer update $U_{\theta}$ , Eq. (2)
+
+9:
+
+$a_{v}\leftarrow\operatorname{LN}\big(\mathrm{GRU}_{a}(h_{v},\,a_{v})\big)$
+
+10:
+
+end for
+
+11:
+
+return $(m,h,a)$
+
+12:
+
+end function
+
+13:
+
+14:
+
+graph $(V,E)$ , inputs $(x_{v})$ , labels $(y_{v})$ , configuration $K\times R$ , gradient window $K_{g}\leq K$ , budget $D$
+
+15:
+
+$c_{v}\leftarrow E\,x_{v}$ for all $v\in V$
+
+16:
+
+$s\leftarrow s^{(0)}$ $\triangleright$ initial messages, memories and answer states
+
+17:
+
+for $\ell=1,\dots,D$ do $\triangleright$ deep-supervision loop
+
+18:
+
+for $k=1,\dots,K-K_{g}$ do $\triangleright$ no activations stored
+
+19:
+
+$s\leftarrow\textsc{Cycle}(s,\,c)$
+
+20:
+
+end for
+
+21:
+
+$s\leftarrow\operatorname{sg}(s)$
+
+22:
+
+for $k=1,\dots,K_{g}$ do $\triangleright$ gradients through the last $R_{g}=K_{g}R$ rounds, Eq. (3)
+
+23:
+
+$s\leftarrow\textsc{Cycle}(s,\,c)$
+
+24:
+
+end for
+
+25:
+
+$\hat{y}_{v}\leftarrow W_{y}\,a_{v}$ , $q_{v}\leftarrow w_{q}^{\top}\operatorname{sg}(a_{v})$ for all $v$ with memory
+
+26:
+
+$\mathcal{L}\leftarrow\sum_{v}\mathrm{CE}(\hat{y}_{v},\,y_{v})+\sum_{v}\mathrm{BCE}\big(q_{v},\ \mathbb{1}[\arg\max\hat{y}_{v}=y_{v}]\big)$
+
+27:
+
+update $\theta$ with $\nabla_{\theta}\mathcal{L}$
+
+28:
+
+$s\leftarrow\operatorname{sg}(s)$ $\triangleright$ state carried to the next step, detached
+
+29:
+
+if $-\log\sum_{v}e^{-q_{v}}>\delta_{\mathrm{halt}}$ then $\triangleright$ smooth-minimum halting
+
+30:
+
+break $\triangleright$ batch slot is refilled with a new instance
+
+31:
+
+end if
+
+32:
+
+end for
+
+Algorithm 2 Inference. Best-of- $P$ with $P=1,\ \sigma=0$ is the deterministic single pass.
+
+1:
+
+function BestOfP( $x,\ P,\ \sigma,\ D$ )
+
+2:
+
+for $i=1,\dots,P$ in parallel do
+
+3:
+
+$c_{v}\leftarrow E\,x_{v}$ for all $v$ ; $s_{i}\leftarrow s^{(0)}$
+
+4:
+
+for $\ell=1,\dots,D$ do
+
+5:
+
+for $k=1,\dots,K$ do
+
+6:
+
+$s_{i}\leftarrow\textsc{Cycle}(s_{i},\,c)$
+
+7:
+
+end for
+
+8:
+
+if $\ell<D$ then $\triangleright$ perturb the answer state
+
+9:
+
+$a_{i,v}\leftarrow a_{i,v}+\varepsilon_{i,v}$ , $\varepsilon_{i,v}\sim\mathcal{N}(0,\sigma^{2}I)$
+
+10:
+
+end if
+
+11:
+
+end for
+
+12:
+
+$\hat{y}_{i,v}\leftarrow\arg\max\,W_{y}\,a_{i,v}$ , $q_{i}\leftarrow-\log\sum_{v}e^{-w_{q}^{\top}a_{i,v}}$
+
+13:
+
+end for
+
+14:
+
+return $\hat{y}_{i^{\star}}$ , with $i^{\star}=\arg\max_{i}q_{i}$ $\triangleright$ selected by the halting head
+
+15:
+
+end function
+
+16:
+
+17:
+
+function Lattice( $x,\ D$ )
+
+18:
+
+$L^{0}\leftarrow$ lattice of $x$ $\triangleright$ givens committed, blanks hold all candidates
+
+19:
+
+$L\leftarrow L^{0}$ ; $s\leftarrow s^{(0)}$
+
+20:
+
+for $\ell=1,\dots,D$ do
+
+21:
+
+$c_{v}\leftarrow E\,L_{v}$ for all $v$ $\triangleright$ multi-hot embedding of surviving candidates
+
+22:
+
+for $k=1,\dots,K$ do
+
+23:
+
+$s\leftarrow\textsc{Cycle}(s,\,c)$
+
+24:
+
+end for
+
+25:
+
+$p_{v}\leftarrow\mathrm{softmax}(W_{y}\,a_{v})$ for all $v$
+
+26:
+
+$(L,\ \mathit{status})\leftarrow\textsc{Project}(p,\,L)$ $\triangleright$ Eq. (4)
+
+27:
+
+if $\mathit{status}=\textsc{solved}$ then
+
+28:
+
+return $L$
+
+29:
+
+else if $\mathit{status}=\textsc{conflict}$ then
+
+30:
+
+$L\leftarrow L^{0}$ ; $s\leftarrow s^{(0)}$ $\triangleright$ restart
+
+31:
+
+end if
+
+32:
+
+end for
+
+33:
+
+return timeout
+
+34:
+
+end function
+
+35:
+
+36:
+
+function Project( $p,\ L$ )
+
+37:
+
+for all non-given $v$ and $j\in L_{v}$ do
+
+38:
+
+if $p_{v}(j)<\delta$ then
+
+39:
+
+$L_{v}\leftarrow L_{v}\setminus\{j\}$ $\triangleright$ candidates are only removed
+
+40:
+
+end if
+
+41:
+
+end for
+
+42:
+
+if $L_{v}=\emptyset$ for some $v$ then
+
+43:
+
+return $(L,\ \textsc{conflict})$
+
+44:
+
+else if $|L_{v}|=1$ for all $v$ then
+
+45:
+
+return $(L,\ \textsc{solved})$
+
+46:
+
+end if
+
+47:
+
+pick an undecided $v$ uniformly at random; sample $j\sim p_{v}$ restricted to $L_{v}$
+
+48:
+
+$L_{v}\leftarrow\{j\}$ $\triangleright$ commit one cell
+
+49:
+
+return $(L,\ \textsc{continue})$
+
+50:
+
+end function
+
+## Appendix B Recursive message passing with truncated gradients
+
+This appendix documents the models and protocols behind our Sudoku-Extreme and
+Maze-unique experiments, in which back-propagation reaches only the final part
+of the recursion. We first describe the recurrent message-passing network
+shared by every model (§B.1), then the two ways in which we
+read it out and train it: a lattice model that prunes sets of candidate
+symbols and searches over them, and an ACT model that decodes a one-hot
+answer and halts adaptively (§B.2).
+Section B.3 states precisely what the truncated gradient
+computes. Sections B.4 and B.5 give, for
+each task, the data, the hyperparameters and the evaluation protocol needed to
+reproduce the reported numbers, together with the full results tables. We close
+with the observations we found most instructive and
+with practical notes on training (§B.6).
+
+Notation.
+
+Every vertex $v$ of a graph $(V,E)$ , with neighbours $N(v)$ , holds a memory
+$h_{v}$ , a clue embedding $c_{v}=Ex_{v}$ of its input $x_{v}$ , and an answer state
+$a_{v}$ ; every ordered pair of adjacent vertices carries a message
+$m_{w\to v}$ . Computation is organised in three nested loops: an
+inner loop of $R$ rounds of message passing
+(§B.1), an outer loop of $C$ cycles, each
+closed by one update of the answer state (Eq. (10)), and
+deep-supervision steps, each of which runs one full sweep of $C$ cycles
+and is followed by a parameter update. We write the shape of a
+deep-supervision step as $C\times R$ . When training with truncated gradients
+(§B.3), the first $D$ cycles of a deep-supervision step
+are executed without recording a computational graph, and back-propagation
+reaches only the last $T=C-D$ cycles. The number of message-passing rounds that
+receive credit,
+
+$h\;=\;TR\;=\;(C-D)\,R,$
+
+(5)
+
+is what we call the credit horizon; it is the quantity varied by all of
+our truncation studies. Setting $D=0$ recovers full back-propagation through
+time, with $h=CR$ . We write $\Sigma$ for the set of symbols a cell can take
+and $k$ for the number of parallel chains or noisy rollouts used at test time.
+
+## B.1 Architecture
+
+All models are recurrent message-passing networks on a fixed graph whose cell
+vertices are the cells of the puzzle. A single module is shared by all
+vertices of the same type, and is applied at every round, every cycle and every
+deep-supervision step, so the parameter count does not depend on the amount of
+computation ( $C$ , $R$ ), and the same weights can be iterated for as long as
+desired at test time.
+
+Graphs.
+
+For Sudoku we use two wirings of the same constraint structure. In the factor graph (FG), the 81 cell vertices are joined to
+27 unit vertices (nine rows, nine columns and nine $3\times 3$ boxes); every
+unit has nine neighbours and every cell has three, one per unit it belongs to.
+In the peer graph the unit vertices are removed and two cells are
+adjacent whenever they share a unit, which gives every cell exactly 20
+neighbours (eight in its row, eight in its column and four more in its box),
+and 810 undirected edges in total. The peer graph is generated
+programmatically from the factor graph, so the two wirings encode identical
+constraints and differ only in how information is routed. In a round, every
+vertex fires synchronously on the messages produced in the previous round, so a
+cell-to-cell exchange takes one round in the peer graph and two rounds
+(cell $\to$ unit, unit $\to$ cell) in the factor graph; the cell-to-cell diameter
+is therefore 2 rounds in the peer graph and 4 in the factor graph.
+
+For Maze-unique, each of the $30\times 30=900$ cells has seven neighbours: its
+four grid neighbours (a neighbour that falls outside the grid sends an
+all-zero message, which is how a cell learns that it lies on the border), and
+three unit vertices, namely its row, its column, and a single unit containing
+the whole grid. There is a single wiring for this task.
+
+No vertex carries a positional encoding, no edge carries a type, and all
+vertices of the same type share their weights. As a consequence the networks
+are exactly equivariant to the symmetries of their graphs: for Sudoku,
+to the geometric group generated by permutations of bands, of stacks, of rows
+within a band, of columns within a stack, and by transposition; for the Maze,
+to the eight symmetries of the square. We verify both properties numerically
+(agreement to $10^{-12}$ in double precision), and neither task therefore needs
+geometric data augmentation. Digit relabellings (the group $S_{9}$ ), by contrast,
+are not a symmetry of the architecture, because the input embedding and
+the readout assign a meaning to each digit channel; we handle them by
+augmentation (§B.4).
+
+Cell vertices: pooling module.
+
+Cells run a pooling module, which is invariant to the order of their
+neighbours and broadcasts a single message to all of them. One round updates every cell $v$ synchronously as
+
+$\displaystyle e_{w}$
+
+$\displaystyle=\operatorname{MLP}\big([h_{v};\,m_{w\to v}]\big),\qquad w\in N(v),$
+
+(6)
+
+$\displaystyle h_{v}^{\prime}$
+
+$\displaystyle=\operatorname{LN}\!\Big(\operatorname{GRU}\big([\operatorname{mean}_{w}(e_{w});\,c_{v};\,a_{v}],\,h_{v}\big)\Big),$
+
+(7)
+
+$\displaystyle m_{v\to w}^{\prime}$
+
+$\displaystyle=Wh_{v}^{\prime}\qquad\forall\,w\in N(v),$
+
+(8)
+
+after which the new messages are routed along the edges of the graph. Here
+$[\cdot\,;\cdot]$ denotes concatenation, $\operatorname{MLP}$ is a two-layer
+perceptron with a ReLU, $\operatorname{GRU}(\cdot,h)$ is a standard gated
+recurrent cell with hidden state $h$ , and $\operatorname{LN}$ is layer
+normalisation. We omit biases from the equations; they are present in the
+models and counted in Eq. (11). Every
+incoming message is processed by the same MLP before the mean, which makes the
+update invariant to the order of the neighbours, and a single message is
+broadcast unchanged to all of them. Apart from the gates of the GRU there are
+no residual connections, and no attention is used anywhere.
+
+Unit vertices: Deep Sets module.
+
+The Sudoku factor-graph units and the Maze row, column and grid units run the
+Deep Sets module, which is equivariant to the order of their members. Given the messages $m_{w\to c}$ of the members $w\in N(c)$ of a unit $c$ , the
+unit replies to each member individually with
+
+$\varphi_{w}=\operatorname{ReLU}\big(W_{\varphi}\,m_{w\to c}\big),\qquad m_{c\to w}^{\prime}=\operatorname{MLP}\Big(\big[m_{w\to c};\,\textstyle\bigoplus_{w^{\prime}\in N(c)}\varphi_{w^{\prime}}\big]\Big),$
+
+(9)
+
+which the member receives as one of its incoming messages. Units carry no
+memory. The pooling $\bigoplus$ is a sum for Sudoku and a mean for the Maze,
+where a unit has 30 (a row or a column) or 900 (the grid) members. All 27
+Sudoku units share one module, so rows, columns and boxes are not
+distinguished; the Maze uses one module for rows and columns and a second one
+for the grid. The peer graph has no units at all: the message
+$m_{w\to v}=Wh_{w}$ of a cell is read directly by its 20 neighbours.
+
+Two time scales.
+
+After the $R$ rounds of a cycle, the answer state of every cell is refreshed
+once by a second, smaller gated recurrent cell that reads the memory:
+
+$a_{v}\leftarrow\operatorname{LN}_{a}\!\big(\operatorname{GRU}_{a}(h_{v},\,a_{v})\big).$
+
+(10)
+
+The memory $h$ is therefore a fast variable, updated at every round, while the
+answer state $a$ is a slow variable, updated once per cycle; this mirrors the
+latent and answer states of HRM and TRM.
+Every readout is a linear function of $a$ .
+
+Initial state.
+
+A deep-supervision step starts from $h=0$ , zero messages and $a=a_{0}$ , where
+$a_{0}$ is a learned vector initialised at zero. Because the initial state is
+built outside the autograd graph, $a_{0}$ never receives a gradient and remains
+zero in practice, so the starting state is a deterministic function of the
+input alone. The lattice model re-initialises this state at every
+deep-supervision step; the ACT model initialises it once per puzzle and carries
+it across deep-supervision steps (§B.2).
+
+Widths and parameter count.
+
+A model is specified by four widths $(n,m,n_{\mathrm{hid}},m_{a})$ : messages and
+clue embeddings $m_{w\to v},u_{v}\in\mathbb{R}^{n}$ , memories
+$h_{v}\in\mathbb{R}^{m}$ , the hidden layer of every MLP
+$\mathbb{R}^{n_{\mathrm{hid}}}$ , and answer states $a_{v}\in\mathbb{R}^{m_{a}}$ .
+Let $|\Sigma|$ be the number of input channels ( $|\Sigma|=9$ for Sudoku,
+$|\Sigma|=5$ for the Maze) and $n_{\mathrm{rel}}$ the number of Deep Sets
+modules ( $0$ for the peer graph, $1$ for the factor graph, $2$ for the Maze).
+The number of trainable parameters is
+
+$\displaystyle P_{\mathrm{cell}}$
+
+$\displaystyle=(m+n)\,n_{\mathrm{hid}}+n_{\mathrm{hid}}^{2}+2n_{\mathrm{hid}}+3m\,(n_{\mathrm{hid}}+n+m_{a}+m)+8m+n\,m+n,$
+
+$\displaystyle P_{\mathrm{rel}}$
+
+$\displaystyle=3\,n\,n_{\mathrm{hid}}+n_{\mathrm{hid}}^{2}+2n_{\mathrm{hid}}+n,$
+
+$\displaystyle P_{\mathrm{ans}}$
+
+$\displaystyle=3m_{a}\,(m+m_{a})+8m_{a},$
+
+$\displaystyle P_{\mathrm{io}}$
+
+$\displaystyle=(|\Sigma|+1)\,n+2(|\Sigma|+1)\,m_{a}+2|\Sigma|+1,$
+
+$\displaystyle P$
+
+$\displaystyle=P_{\mathrm{cell}}+n_{\mathrm{rel}}\,P_{\mathrm{rel}}+P_{\mathrm{ans}}+P_{\mathrm{io}},$
+
+(11)
+
+where $P_{\mathrm{io}}$ collects the input embedding $E$ , $a_{0}$ and the three
+lattice readout heads of §B.2. The ACT models keep the
+same heads and add an $(m_{a}+1)$ -parameter halting head. The answer update
+$P_{\mathrm{ans}}$ is below 10% of the total for every model. To reach a
+target budget we scan $n$ along the ray
+$(n,m,n_{\mathrm{hid}},m_{a})\approx n\cdot(1,\,2.615,\,5.231,\,1.308)$ , build each
+candidate, and keep the one whose exact parameter count is closest to the
+budget. Table 3 lists the widths used in this appendix.
+
+Table 3: Widths $(n,m,n_{\mathrm{hid}},m_{a})$ and exact parameter counts of the
+models in this appendix. Sizes are referred to by their nominal budget.
+
+Task and wiring
+
+Budget
+
+Widths
+
+Parameters
+
+Sudoku, peer graph
+
+16k
+
+$(10,27,55,14)$
+
+16,485
+
+Sudoku, peer graph
+
+24k
+
+$(12,34,65,16)$
+
+23,978
+
+Sudoku, peer graph
+
+32k
+
+$(15,39,76,20)$
+
+32,763
+
+Sudoku, peer graph, with halting head
+
+32k
+
+$(15,39,76,20)$
+
+32,784
+
+Sudoku, factor graph
+
+16k
+
+$(9,24,48,12)$
+
+16,543
+
+Sudoku, factor graph
+
+32k
+
+$(13,34,68,17)$
+
+32,798
+
+Maze
+
+32k
+
+$(12,31,64,16)$
+
+34,786
+
+## B.2 Two readouts: the discrete lattice and adaptive halting
+
+The same network is used in two different systems, which differ in what is
+carried from one deep-supervision step to the next, in how the output is read,
+and in how the model is trained. We refer to them as the lattice and the
+ACT models.
+
+## B.2.1 Lattice model
+
+Carried object.
+
+The lattice model maintains, outside the recurrent state, a discrete lattice
+$x_{d}\in\{0,1\}^{|V|\times|\Sigma|}$ , where $d$ indexes deep-supervision steps and $V$ here denotes the cell
+vertices: the row $x_{d,v}$ is the set of symbols still considered possible
+for cell $v$ . A given cell is a singleton; a blank Sudoku cell starts with all
+nine digits, and a blank Maze cell with the two symbols free and
+path. The input of a cell is its row of the lattice, so that
+$u_{v}=E\,x_{d,v}$ .
+
+Readout and projection.
+
+Three linear heads read the answer state $a$ : a keep probability
+$p^{\mathrm{keep}}_{v,j}$ for every candidate $j$ of every cell, a symbol
+distribution $p^{\mathrm{sym}}_{v}$ over $\Sigma$ for every cell, and a conflict
+logit for every cell, whose log-sum-exp over cells gives a board-level conflict
+probability $p^{\mathrm{conf}}$ . Together they form the prediction
+$p_{\theta}(\cdot\mid x_{d})$ . After each deep-supervision step, the non-differentiable projection $\Pi$
+computes $x_{d+1}=\Pi\big(p_{\theta}(\cdot\mid x_{d}),x_{d}\big)$ as follows:
+
+1.
+
+every non-given candidate $j$ of cell $v$ with
+$p^{\mathrm{keep}}_{v,j}<\varpi=0.1$ is removed;
+
+2.
+
+the board is declared in conflict if some cell has no candidate left,
+or if $p^{\mathrm{conf}}>\varpi_{\mathrm{cls}}$
+( $0.5$ during training and $0.8$ when evaluating Sudoku);
+
+3.
+
+it is declared solved if every cell is a singleton and there is no
+conflict;
+
+4.
+
+otherwise one undecided cell is chosen uniformly at random and
+committed to a symbol sampled from $p^{\mathrm{sym}}_{v}$ at temperature
+$1.5$ , restricted to its surviving candidates.
+
+Candidates are only ever removed, so the lattice descends monotonically; the
+procedure is a DPLL-style solver whose propagation and branching heuristics are
+learned. The recurrent state is rebuilt from the current lattice at every
+deep-supervision step, so the only memory between steps is $x_{d}$ itself.
+
+Training.
+
+Training uses a persistent pool of $B$ boards, which also serves as the batch.
+At every optimisation step one deep-supervision step is run on every board in
+the pool, the loss is computed, and the lattice is projected; boards leave the
+pool and are replaced by fresh draws once they are finished, and after at most
+100 steps. The loss is
+
+$\mathcal{L}=\mathrm{BCE}_{w}\big(p^{\mathrm{keep}},\,x_{d}\odot x^{\star}_{d}\big)+0.2\,\mathrm{CE}\big(p^{\mathrm{sym}}\big)+0.1\,\mathrm{BCE}\big(p^{\mathrm{conf}}\big)\;\big[\,+\,0.1\,\mathrm{BCE}(\text{cell conflict})\,\big],$
+
+(12)
+
+where $x^{\star}_{d}\in\{0,1\}^{|V|\times|\Sigma|}$ marks, for every cell, the
+symbols that it takes in the solutions still compatible with $x_{d}$ , and
+$\mathrm{BCE}_{w}$ weights positives by $4$ and negatives by $0.5$ . When a
+commitment has excluded every solution, the board is labelled as a conflict.
+The symbol cross-entropy is applied only to cells that are neither given nor
+ambiguous in the target, and only on satisfiable boards; the per-cell conflict
+term is used for the Maze only. Every differentiated cycle is read out, and the
+terms are averaged over these readouts. For Sudoku, every fresh draw starts
+from the raw puzzle with probability $0.20$ , from a partial fill with the
+correct digits with probability $0.55$ , and from a partial fill in which
+1–30% of the filled cells are wrong with probability $0.25$ , so that the
+model learns both to complete assignments and to recognise contradictions; the
+Maze uses an analogous mixture of partially solved and corrupted starts.
+
+Inference by chain search.
+
+At test time each puzzle is attacked by $k$ independent stochastic chains run
+in parallel. At every step every chain runs one deep-supervision step followed
+by one projection; a chain that reaches a conflict restarts from the original
+puzzle, and the first chain that reaches a solved board provides the answer,
+which is graded afterwards (no oracle is involved). The compute budget is the
+maximum number of deep-supervision steps per puzzle; a puzzle that is not
+solved within the budget counts as a failure (a timeout).
+
+## B.2.2 ACT model
+
+Readout.
+
+The ACT model uses the symbol head alone and decodes every cell by
+$\arg\max_{j}p^{\mathrm{sym}}_{v,j}$ , writing the givens back; on the Maze the
+$\arg\max$ is restricted to the symbols that the puzzle allows at that cell
+(free or path on a blank cell), which reads the puzzle and never
+the label. There is no lattice, no projection and no search, and the puzzle
+encoding is never modified.
+
+Halting.
+
+A linear head maps the answer state of every cell to a halting logit, and the
+logits are pooled into a board-level logit by a smooth minimum:
+
+$q_{v}=w_{q}\,\operatorname{sg}(a_{v})+b_{h},\qquad q=-\log\sum_{v}\exp(-q_{v}),$
+
+(13)
+
+with $w_{q}$ initialised at zero and $b_{h}$ at $-5$ , so that the model never halts
+at initialisation. The smooth minimum $q$ lets a board stop only once every
+cell is individually confident. Because the head reads $\operatorname{sg}(a)$ ,
+halting is trained without shaping the representation, and its gradient
+reaches only its own $m_{a}+1$ parameters.
+
+Deep supervision with a carried state.
+
+A deep-supervision step runs $C$ cycles starting from the carried state
+$(h,a)$ ; the state is passed on to the next step and detached in between, so no
+gradient ever crosses the boundary between two deep-supervision steps.
+Training follows the persistent-batch scheme of TRM: the batch consists of $B$
+slots, every optimisation step advances every slot by one deep-supervision
+step, and a slot is refilled with a fresh puzzle and a fresh state as soon as
+$q>0$ or its trajectory has reached $n_{\mathrm{sup}}=32$ deep-supervision
+steps. Slots are initialised at staggered depths (slot $i$ starts at phase
+$i\bmod n_{\mathrm{sup}}$ ), which prevents the whole pool from expiring in the
+same step, and the periodic gradient spikes that this otherwise causes. With
+$p^{\mathrm{sym}}_{k}$ the readout after cycle $k$ , the loss of a
+deep-supervision step is
+
+$\mathcal{L}=\frac{1}{C-D}\sum_{k=D+1}^{C}\mathrm{CE}\big(p^{\mathrm{sym}}_{k},\,\text{target}\big)+\frac{1}{|V|}\sum_{v}\mathrm{BCE}\big(q_{v},\,\mathbf{1}[v\text{ correct}]\big)+\lambda_{\mathrm{board}}\,\mathrm{BCE}\big(q,\,\mathbf{1}[\text{board correct}]\big),$
+
+(14)
+
+with the cross-entropy averaged over cells and the halting targets computed
+from the final readout of the step. The target is the single solution provided
+with each puzzle.
+
+Inference.
+
+We read a trained model in three ways: (i) at fixed compute, running a
+prescribed number of deep-supervision steps and decoding the result;
+(ii) with halting, stopping at the first deep-supervision step with
+$q>0$ , up to a cap; and (iii) with best-of- $k$ selection, running $k$
+rollouts in which Gaussian noise of scale $\sigma$ is added to $a$ at every
+deep-supervision step, each rollout halting by its own rule, and returning the
+rollout whose $q$ is highest. Best-of- $k$ uses only the model’s own
+confidence; we also report pass@ $k$ , the fraction of puzzles for which
+any rollout is correct, as an oracle upper bound on what selection could
+achieve.
+
+## B.3 The truncated gradient
+
+Write one cycle as $s_{k}=G_{\theta}(s_{k-1})$ , where $s$ collects all memories,
+messages and answer states, and $G_{\theta}$ applies $R$ rounds of
+Eqs. (6)–(9) followed by the answer
+update (10). Let $\ell_{k}$ be the loss of the readout after
+cycle $k$ . With $D$ detached cycles, the state reached by the differentiated
+window is
+
+$s_{C}=G_{\theta}^{\,T}\big(\operatorname{sg}\big[G_{\theta}^{\,D}(s_{0})\big]\big),\qquad T=C-D,$
+
+(15)
+
+where $\operatorname{sg}$ denotes stop-gradient, and training minimises
+$\sum_{k=D+1}^{C}\ell_{k}$ while treating $s_{D}$ as a constant: every term of the
+chain rule that would pass through $s_{D}$ into the first $D$ cycles is dropped.
+Concretely, in both models:
+
+•
+
+the first $D$ cycles run inside a no-gradient context, so they build no
+graph, and their values are handed to the differentiated window as
+constants;
+
+•
+
+the clue embedding $u=Ex$ is recomputed with gradient at the start of
+the differentiated window, so that the input embedding is still
+trained, through the last $T$ cycles only;
+
+•
+
+every differentiated cycle is read out and supervised, while the
+detached cycles contribute no loss term at all;
+
+•
+
+activation memory and backward cost scale with $h$ rather than with
+$CR$ , while the forward computation is unchanged: at test time the
+network is identical to one trained with full gradients, and $D$ only
+affects how its parameters were obtained.
+
+In the ACT model, deep-supervision steps are additionally separated by a
+detach, so the credit horizon of a single optimisation step is $h$ in both
+systems. For example, the peer-graph Sudoku recipe with $C\times R=12\times 5$
+and $D=11$ differentiates five rounds out of sixty, and the Maze lattice recipe
+$24\times 8$ with $D=20$ differentiates 32 rounds out of 192.
+
+Stabilisation.
+
+Long credit horizons back-propagate through deep unrolled recurrences, whose
+per-board gradient gain is heavy-tailed. All recipes clip the global gradient
+norm. The ACT recipes additionally bound the influence of individual
+trajectories: the gradient $g_{b}$ of board $b$ is rescaled by
+$\min\!\big(1,\,\kappa\,\bar{r}/r_{b}\big)$ , where $r_{b}=\lVert g_{b}\rVert/\ell_{b}$ is
+the board’s gradient per unit of its own loss, $\bar{r}$ is a slowly updated
+reference for the median of $r_{b}$ (in the main recipes, an exponential moving
+average with decay $0.99$ that moves by at most 1.4% per accepted step), and
+$\kappa=50$ in the main recipes and $5$ otherwise. An optimisation step whose
+pre-clipping gradient norm exceeds a threshold is skipped altogether, since a
+single very large gradient corrupts Adam’s second-moment estimate for thousands
+of steps. All reported models are the bias-corrected exponential moving average
+(EMA) of the training weights (§B.6).
+
+## B.4 Sudoku-Extreme
+
+Data.
+
+We use the Sudoku-Extreme benchmark released with HRM, downloaded from the Hugging Face dataset sapientinc/sudoku-extreme. A
+deterministic build (seed 0) draws 1,000 training puzzles and a disjoint pool
+of 18,000 validation puzzles from the official training split, and shuffles
+the official test split, of which the first 1,000 puzzles form our test set.
+Validation uses 500 puzzles from the validation pool. Every puzzle has a unique
+solution.
+
+Augmentation.
+
+Every time a training puzzle is drawn, its digits are relabelled by a fresh
+uniformly random permutation in $S_{9}$ , applied to puzzle and solution alike.
+This is the only augmentation: the geometric symmetries are exact symmetries of
+the network, and digit relabelling supplies the remaining factor of the
+symmetry group, to which the network is not equivariant.
+
+Lattice recipes.
+
+Table 4 lists the lattice recipes. All use
+AdamW with $\beta=(0.9,0.95)$ and weight decay on matrices only, a linear
+warm-up followed by cosine decay to 5% of the peak learning rate, bf16
+autocast with TF32 matrix products. The width
+study trains the peer graph at $12\times 5$ with $D=11$ ( $h=5$ ) at six budgets
+between 6k and 32k parameters; its factor-graph counterpart uses the same shape
+with $D=10$ ( $h=10$ , i.e. two differentiated cycles), because a single
+differentiated factor-graph cycle is much less reliable.
+The credit-horizon ablation fixes $R=5$ and the 16k models, and varies $C$ and
+$D$ to obtain $h\in\{5,10\}$ .
+
+Table 4: Lattice recipes for Sudoku-Extreme. $h$ counts rounds; a
+cell-to-cell exchange takes one round in the peer graph and two in the
+factor graph.
+
+Full gradient
+
+Width study
+
+Credit-horizon ablation
+
+factor graph
+
+peer graph
+
+peer graph
+
+factor graph
+
+Shape $C\times R$
+
+$14\times 2$
+
+$12\times 5$
+
+$\{4,7,10\}\times 5$
+
+$\{7,10\}\times 5$
+
+Detached cycles $D$
+
+0
+
+11
+
+$C-1$ , $C-2$
+
+$C-1$ , $C-2$
+
+Credit horizon $h$
+
+28
+
+5
+
+5, 10
+
+5, 10
+
+Widths
+
+$(9,24,48,12)$
+
+6k–32k; 24k: $(12,34,65,16)$
+
+$(10,27,55,14)$
+
+$(9,24,48,12)$
+
+Peak learning rate
+
+$6.8742\times 10^{-3}$
+
+$4.8119\times 10^{-3}$
+
+$6.8742\times 10^{-3}$
+
+$6.8742\times 10^{-3}$
+
+Gradient-norm clip
+
+1.0
+
+0.5
+
+1.0
+
+1.0
+
+Weight decay
+
+0.04821
+
+0.04821
+
+0.04821
+
+0.04821
+
+Warm-up fraction
+
+0.1009
+
+0.1009
+
+0.1009
+
+0.1009
+
+Pool / batch size
+
+512
+
+512
+
+512
+
+512
+
+EMA decay
+
+0.9995
+
+0.9995
+
+0.9995
+
+0.9995
+
+Training steps
+
+20,000
+
+20,000
+
+20,000
+
+20,000
+
+Lattice evaluation.
+
+From step 12,000, and then every 2,000 steps, the EMA weights are evaluated
+on the 500 validation puzzles with 64 chains and a budget of 300
+deep-supervision steps. The best validation checkpoint (ties broken in favour
+of the later one) is then evaluated once on the 1,000 test puzzles, with 64
+chains and a budget of 1,000 deep-supervision steps. For the full-gradient
+factor-graph recipe, chains are checked for acceptance or reset every 4
+deep-supervision steps on validation and at every step on test. We report exact
+board accuracy: a board counts as solved only if all 81 cells are correct.
+
+Lattice results.
+
+With full gradients, the 16k factor graph exceeds 99%. Table 5 reports the truncated width study, with the
+peer graph trained with full gradients at its best shape ( $4\times 6$ , $D=0$ ) as
+a reference. With a credit horizon of only five rounds out of sixty, the peer
+graph matches full back-propagation between 12k and 16k parameters and exceeds
+it at 24k, where it reaches 99.1%. At 32k this recipe, tuned at 24k, falls
+behind (98.1% against 99.4%). Truncation does not move the small-model cliff:
+both regimes drop to about 54% at 6k parameters. The factor graph trained on
+the same shape, even with twice the credit horizon, loses at every width, and
+dramatically so at 12k (82.9% against 98.5%).
+Table 6 isolates the credit horizon at 16k parameters:
+doubling $h$ from five to ten rounds helps the peer graph only marginally, but
+lifts the factor graph by more than ten points.
+
+Table 5: Sudoku-Extreme, lattice model, truncated width study. Exact test
+accuracy (%) on 1,000 puzzles, mean $\pm$ standard deviation over
+independent runs. The last row is the full-gradient reference.
+
+6k
+
+9k
+
+12k
+
+16k
+
+24k
+
+32k
+
+Peer, $12\times 5$ , $D=11$ ( $h=5$ )
+
+$53.9\pm 6.5$
+
+$87.4\pm 2.7$
+
+$98.5\pm 0.2$
+
+$98.6\pm 0.3$
+
+$\mathbf{99.1\pm 0.2}$
+
+$98.1\pm 0.4$
+
+FG, $12\times 5$ , $D=10$ ( $h=10$ )
+
+–
+
+–
+
+$82.9\pm 2.2$
+
+–
+
+–
+
+$97.6$
+
+Peer, $4\times 6$ , $D=0$ (full)
+
+$54.9\pm 10.8$
+
+$89.6\pm 5.7$
+
+$97.7\pm 0.9$
+
+$98.8\pm 0.3$
+
+$98.3\pm 0.6$
+
+$99.4\pm 0.1$
+
+Table 6: Sudoku-Extreme, lattice model, credit-horizon ablation at 16k
+parameters with $R=5$ . Mean exact test accuracy (%) over all shapes and
+runs of each cell.
+
+$h=5$ (one cycle)
+
+$h=10$ (two cycles)
+
+Peer graph
+
+97.5
+
+98.3
+
+Factor graph
+
+85.3
+
+95.7
+
+ACT recipes.
+
+Table 7 lists the ACT recipes, all on the 32k peer
+graph. Our main recipe runs deep-supervision steps of $8\times 12$ with $D=6$ ,
+so that two of the eight cycles, i.e. $h=24$ of 96 rounds, are
+differentiated. The credit-horizon ladder fixes $C\times R=9\times 3$ and varies
+only $D$ , giving $h\in\{3,9,18,27\}$ , the last being full back-propagation. The
+truncation ladder fixes $R=12$ and compares two values of $C$ at
+$h\in\{12,24\}$ . All recipes use AdamW with $\beta=(0.9,0.95)$ , weight decay
+$0.04821$ , 10% warm-up and cosine decay to 5%, EMA decay $0.9995$ , a global
+gradient-norm clip of $0.5$ , 512 slots and $n_{\mathrm{sup}}=32$ , and run in
+single precision.
+
+Table 7: ACT recipes for Sudoku-Extreme, 32k peer graph, $(15,39,76,20)$ .
+
+Main recipe
+
+Credit-horizon ladder
+
+Truncation ladder
+
+Shape $C\times R$
+
+$8\times 12$
+
+$9\times 3$
+
+$8\times 12$ , $4\times 12$
+
+Detached cycles $D$
+
+6
+
+8, 6, 3, 0
+
+$C-2$ , $C-1$
+
+Credit horizon $h$
+
+24
+
+3, 9, 18, 27
+
+24, 12
+
+Peak learning rate
+
+$7.5\times 10^{-4}$
+
+$1.5\times 10^{-3}$
+
+$1.5\times 10^{-3}$
+
+Training steps
+
+275,000
+
+150,000
+
+180,000
+
+Board-level halting loss
+
+$\lambda_{\mathrm{board}}=1$
+
+–
+
+–
+
+Per-trajectory clip
+
+$\kappa=50$
+
+$\kappa=5$
+
+$\kappa=5$
+
+Step rejection
+
+norm $>50$
+
+$>200\times$ running median
+
+$>200\times$ running median
+
+Checkpoint selection
+
+fixed compute, 128 deep-supervision steps, 500 validation puzzles
+
+ACT evaluation.
+
+During training the EMA weights are evaluated on 500 validation puzzles, and
+the checkpoint with the best fixed-compute board accuracy after 128
+deep-supervision steps is kept. The final model is tested on the same 1,000
+test puzzles as the lattice model, at fixed compute (32 to 2,048
+deep-supervision steps), with halting at $q>0$ , and with best-of- $k$ selection
+over noisy rollouts; the noise scale $\sigma$ is chosen per run from a sweep,
+and the selected values were 0.1 and 0.5.
+
+ACT results.
+
+The main recipe reaches a mean exact test accuracy of 98.7% with
+deterministic halting (capped at 1,024 deep-supervision steps), and 99.9%
+with best-of-64 selection, matching the pass@64 oracle:
+when the correct answer is among the rollouts, the halting head finds it.
+Table 8 shows the two ladders. Credit sets the
+level that training can reach: with $h=3$ or $h=9$ the model never leaves an
+early plateau within 150,000 steps, $h=18$ escapes it after about 64,000
+steps, and full back-propagation ( $h=27$ ) after about 40,000. At equal credit
+horizon the longer deep-supervision step is markedly better (89.6% against
+61.2% at $h=24$ ), so the detached cycles are not wasted computation: they
+bring the state to where the differentiated window can use its credit.
+
+Table 8: Sudoku-Extreme, ACT model: validation board accuracy (%) at a fixed
+compute of 128 deep-supervision steps. Left: credit-horizon
+ladder after 150,000 steps. Right: truncation ladder after 180,000 steps.
+
+$9\times 3$
+
+$R=12$
+
+$D$
+
+$h$
+
+Accuracy
+
+Escape step
+
+$C\times R$
+
+$D$
+
+$h$
+
+Accuracy
+
+8
+
+3
+
+15.8
+
+never
+
+$8\times 12$
+
+7
+
+12
+
+34.4
+
+6
+
+9
+
+25.0
+
+never
+
+$8\times 12$
+
+6
+
+24
+
+89.6
+
+3
+
+18
+
+41.4
+
+$\sim$ 64k
+
+$4\times 12$
+
+3
+
+12
+
+31.9
+
+0
+
+27
+
+87.2
+
+$\sim$ 40k
+
+$4\times 12$
+
+2
+
+24
+
+61.2
+
+Longer credit horizons are also harder to train. At a peak learning rate of
+$1.5\times 10^{-3}$ the $8\times 12$ , $h=24$ arm diverged, and the value in
+Table 8 was obtained at $7.5\times 10^{-4}$ , the
+learning rate of the main recipe. The $4\times 12$ , $h=24$ arm was also
+unstable at $1.5\times 10^{-3}$ . Warm-started runs with credit horizons of 36 and
+54 rounds diverged at the default learning rate as well (gradient norms up to
+$4.5\times 10^{6}$ ) and needed a four-fold smaller one. The runs of both ladders
+were trained without the board-level halting loss, and in several of them the
+halting head never fires within 1,024 deep-supervision steps, which is why we
+compare them at fixed compute.
+
+## B.5 Maze-unique
+
+Data.
+
+We use the maze-30x30-unique-1k set released with Equilibrium
+Reasoners (locuslab/EqR), whose $30\times 30$ mazes have exactly one shortest path between entrance and
+exit, of length 100–140 cells. Unlike Maze-Hard, where a maze can admit
+$10^{4}$ – $10^{10}$ equally short paths, a maze here has a single correct answer,
+so exact and lenient scoring coincide; we verify uniqueness for every maze by an
+exact count over the shortest-path graph. We train on all 1,000 released
+training mazes and test on all 1,000 released test mazes. For model selection
+we generated 100 additional validation mazes with the authors’ own generator
+and recipe (perfect mazes, wall probability 0.37, path lengths drawn uniformly
+in $[100,140]$ ) at seed 20260910, and checked that none of them coincides with
+any of the 2,000 released mazes, either as a grid or as a grid–solution pair.
+The input has $|\Sigma|=5$ channels (wall, free, entrance, exit, path): walls,
+entrance and exit are one-hot, and every originally blank cell is two-hot on
+free and path, so that deciding between the two is exactly the
+task.
+
+Augmentation.
+
+Since the network is exactly equivariant to the eight symmetries of the square,
+no geometric augmentation is used. The only augmentation swaps the entrance and
+exit channels with probability 1/2 at every draw, which preserves the solution
+because paths are undirected.
+
+Lattice recipe.
+
+Our main lattice recipe runs deep-supervision steps of $24\times 8$ with $D=20$ ,
+i.e. a credit horizon of four cycles or $h=32$ rounds;
+Table 9 summarises it. Training budgets grow as the model
+shrinks: 10,000 steps at 128k parameters, 12,000 at 64k, 15,000 at 32k,
+20,000 at 16k, and 25,000 at 12k and 9k. The shape study uses the same
+recipe with $24\times 8$ , $D=22$ ( $h=16$ ), $16\times 8$ , $D=12$ ( $h=32$ , with a
+third fewer forward rounds), and $24\times 8$ , $D=23$ ( $h=8$ ). During training
+the detached cycles run through a fused kernel in bf16.
+
+Lattice evaluation.
+
+Checkpoints are evaluated as they are written, on the 100 validation mazes with
+16 chains and a budget of 400 deep-supervision steps; training stops early once
+all 100 are solved. A run whose best validation score does not exceed 85/100 is
+not taken to test. The best validation checkpoint is tested on the 1,000 test
+mazes with 64 chains and a budget of 1,000 deep-supervision steps. The larger
+test budget matters: validation, with its smaller budget, systematically
+understates a converged model.
+
+Table 9: Truncated-gradient recipes for Maze-unique.
+
+Lattice
+
+ACT
+
+Shape $C\times R$
+
+$24\times 8$
+
+$12\times 12$
+
+Detached cycles $D$
+
+20
+
+10
+
+Credit horizon $h$
+
+32
+
+24
+
+Parameters
+
+9k–128k; 32k: $(12,31,64,16)$
+
+60,720; $(16,42,84,21)$
+
+Optimiser
+
+AdamW, $\beta=(0.9,0.95)$ , decay on matrices only
+
+Peak learning rate
+
+$3.4\times 10^{-4}$
+
+$7.5\times 10^{-4}$
+
+Weight decay
+
+0.18
+
+0.04821
+
+Schedule
+
+10% linear warm-up, cosine decay to 5%
+
+EMA decay
+
+0.999
+
+0.9995
+
+Gradient-norm clip
+
+1.0
+
+0.5
+
+Per-trajectory clip
+
+–
+
+$\kappa=50$ , reference decay 0.99
+
+Step rejection
+
+–
+
+norm $>50$
+
+Board-level halting loss
+
+–
+
+$\lambda_{\mathrm{board}}=1$
+
+Pool / slots
+
+96
+
+128, $n_{\mathrm{sup}}=32$
+
+Training steps
+
+10k–25k (by size)
+
+120,000
+
+Precision
+
+bf16
+
+bf16 forward kernels
+
+Model selection
+
+100 val., 16 chains, 400 steps
+
+100 val., 128 steps
+
+Lattice results.
+
+Table 10 reports the size study at $24\times 8$ , $D=20$ .
+Every budget from 128k down to 9k parameters solves on average between 98.9%
+and 99.9% of the test mazes, so shrinking the model by more than an order of
+magnitude barely affects accuracy. What it changes is training time: the number
+of steps needed to reach a perfect validation score grows by a factor of two to
+three from 128k to 9k parameters.
+
+Table 10: Maze-unique, lattice model, $24\times 8$ , $D=20$ ( $h=32$ ). Exact
+test accuracy (%) on 1,000 mazes, averaged over the runs that passed the
+validation threshold of val accuracy $>40\%$ .
+
+Budget
+
+Steps
+
+Accuracy
+
+128k
+
+10,000
+
+99.10
+
+64k
+
+12,000
+
+99.63
+
+32k
+
+15,000
+
+99.90
+
+16k
+
+20,000
+
+98.92
+
+12k
+
+25,000
+
+99.20
+
+9k
+
+25,000
+
+99.15
+
+Table 11 varies the shape at fixed size. Halving the
+credit horizon at fixed depth, from $24\times 8$ with $D=20$ to $D=22$ , lowers
+the accuracy at every size and slows training down. Keeping the credit horizon
+at four cycles but removing a third of the forward computation ( $16\times 8$ ,
+$D=12$ ) preserves the accuracy at every size. The length of the differentiated
+window, rather than the depth of the unroll or the parameter budget, is what
+governs how well the model trains.
+
+Table 11: Maze-unique, lattice model, shape study. Exact test accuracy (%),
+mean $\pm$ standard deviation over the best runs of each cell.
+
+Shape ( $h$ )
+
+9k
+
+12k
+
+16k
+
+32k
+
+$24\times 8$ , $D=20$ (32)
+
+$99.7\pm 0.5$
+
+$99.5\pm 0.5$
+
+$99.3\pm 0.7$
+
+$99.9\pm 0.0$
+
+$24\times 8$ , $D=22$ (16)
+
+$98.7\pm 0.9$
+
+$95.5\pm 3.7$
+
+$98.2\pm 1.5$
+
+$98.7\pm 0.9$
+
+$16\times 8$ , $D=12$ (32)
+
+$99.4\pm 0.4$
+
+$99.8\pm 0.2$
+
+$99.3\pm 0.7$
+
+$99.3\pm 0.3$
+
+ACT recipe and evaluation.
+
+The ACT Maze model (Table 9) is a direct port of the
+Sudoku main recipe to deep-supervision steps of $12\times 12$ with $D=10$
+( $h=24$ of 144 rounds), trained for 120,000 steps. The checkpoint with the
+best exact board accuracy at 128 deep-supervision steps on the 100 validation
+mazes, evaluated every 5,000 steps from step 40,000, is tested on the
+1,000 test mazes in four stages: deterministic rollouts at fixed compute from
+32 to 2,048 deep-supervision steps; a scan of the noise scale
+$\sigma\in\{0.1,0.2,0.3,0.5\}$ with eight rollouts at 256 deep-supervision
+steps; best-of- $k$ scaling with 32 rollouts; and 64 noisy rollouts up to
+1,024 deep-supervision steps, reporting both best-of- $k$ and pass@ $k$ . The
+selected noise scales were 0.1 and 0.2.
+
+ACT results.
+
+On average the model solves 99.90% (s.e. 0.07) of the test mazes with
+deterministic rollouts at 256 deep-supervision steps, and 100.0%
+with best-of-64 selection at 64 deep-supervision steps; pass@ $k$ reaches 100%
+by $k=32$ . The halting head stops after 1.41 deep-supervision
+steps on average, i.e. after roughly 200 rounds of message passing. Two arms of
+a truncation ladder at fixed $R=12$ , $12\times 12$ with $D=11$ ( $h=12$ ) and
+$6\times 12$ with $D=4$ ( $h=24$ ), both solve all 100 validation mazes at 32
+deep-supervision steps; they have not been taken to the test set.
+
+## B.6 Practical notes
+
+Precision.
+
+The fused kernels re-associate the same arithmetic as the reference
+implementation (agreement to about $10^{-15}$ in double and $10^{-5}$ in single
+precision), but the bf16 kernels used for the Maze change gradients by 3–10%
+in relative terms. All Maze numbers in this appendix were obtained with the
+bf16 kernels; the Sudoku ACT models were trained in single precision, and
+the Sudoku lattice models under bf16 autocast.
+
+Compute.
+
+All experiments ran on single NVIDIA H100 GPUs (80 GB), often with two jobs
+sharing a GPU. Under that load, a 20,000-step Sudoku lattice run at 16k
+parameters takes about 15 minutes, a 10,000-step Maze lattice run at 128k
+about half an hour, and a 180,000-step Sudoku ACT run with $8\times 12$
+deep-supervision steps eight to nine hours. The peer graph and the factor graph architectures have been initially implemented in Discopy De Felice et al. (2020), used to accelerate training via a designed Triton kernel.
+
+## Appendix C N-Queens: experimental setup
+
+N-Queens differs from Sudoku-Extreme and Maze-unique in one respect that shapes
+the whole protocol: a puzzle generally admits many solutions. This affects how
+the data are split, what the model is trained against, and how its outputs are
+scored. This appendix describes these choices; the models and the training
+machinery are those of Appendix B, and we use its notation.
+
+Puzzles and correctness.
+
+A puzzle on an $N\times N$ board is obtained from a complete solution by
+removing the queens of all but one, two or three rows; the remaining queens are
+the clues. A prediction is correct if it places $N$ queens of which no two share
+a row, a column or a diagonal, and keeps every clue. Since clues are written
+back before scoring, correctness amounts to validity of the board. For every
+puzzle $x$ , the set $\mathcal{S}(x)$ of consistent solutions is computed
+exactly by enumerating all solutions of the board with bitmask backtracking, so
+every puzzle is solvable by construction. On a $10\times 10$ board a puzzle has
+up to 93 consistent solutions.
+
+Graphs.
+
+Every cell is a vertex with a memory $h_{v}$ and an answer state $a_{v}$ , and
+receives the embedding $u_{v}$ of its clue (queen or empty) at every round. We
+compare the two wirings of Appendix B.1. In the peer
+graph, two cells are adjacent whenever they share a line. In the factor
+graph, every row, column, diagonal and anti-diagonal is a unit vertex running
+the Deep Sets module of Eq. (9). Every cell lies on
+exactly four lines, so it has exactly four neighbours for every $N$ , while the
+units pool over a variable number of members; no parameter of the factor-graph
+model depends on $N$ . In the peer graph, instead, the number of neighbours of a
+cell grows with $N$ .
+
+Splitting by symmetry orbits.
+
+Our networks are exactly equivariant to the eight symmetries of the square, so
+a model that has seen a puzzle has, in effect, seen its seven images as well.
+An ordinary split of the puzzles therefore leaks. We instead group puzzles by
+dihedral orbit (identified by the lexicographically smallest of the eight
+images), assign whole orbits to either side, and check that no orbit is
+shared. On $10\times 10$ we sample, for every one of the 724 solutions, 20
+removal patterns for each number of clues, i.e. 60 puzzles per solution, which
+gives 13,442 training and 2,372 test puzzles. The split is drawn once, so
+all runs share the same test set. There is no separate validation set (see
+Model selection below).
+
+Size-transfer probes.
+
+To measure generalisation to larger boards we build test-only sets for
+$N=11,\dots,16$ . For each size we sample 400 complete solutions, take one
+removal pattern per solution and number of clues, and keep one puzzle per
+dihedral orbit, which gives about 750 test puzzles per size. Consistent
+solutions are counted against all solutions of the board, up to 14.8 million at
+$N=16$ ; at most 64 of them are stored per puzzle. Models trained on
+$10\times 10$ are evaluated on these sets without any fine-tuning, which the
+factor graph allows because none of its parameters depends on the board size.
+Table 12 summarises all datasets.
+
+Table 12: N-Queens datasets. Orbits are dihedral orbits of puzzles. The
+coverage floor is the mean of $1/|\mathcal{S}(x)|$ over the test puzzles,
+i.e. the coverage of a model that always returns a single correct
+solution.
+
+$N$
+
+Solutions of the board
+
+Train puzzles
+
+Test puzzles
+
+Test orbits
+
+Coverage floor
+
+10
+
+724
+
+13,442
+
+2,372
+
+756
+
+0.426
+
+11
+
+2,680
+
+–
+
+703
+
+703
+
+0.146
+
+12
+
+14,200
+
+–
+
+736
+
+736
+
+0.037
+
+13
+
+73,712
+
+–
+
+777
+
+777
+
+0.009
+
+14
+
+365,596
+
+–
+
+782
+
+782
+
+0.002
+
+15
+
+2,279,184
+
+–
+
+799
+
+799
+
+0.0005
+
+16
+
+14,772,512
+
+–
+
+808
+
+808
+
+0.0001
+
+Supervising many answers.
+
+With several correct answers, the training target must be chosen with care. We
+train against the consistent solution that the model is currently closest to,
+
+$\mathcal{L}_{\mathrm{CE}}=\min_{y\in\mathcal{S}(x)}\mathrm{CE}\big(p^{\mathrm{sym}},\,y\big),$
+
+(16)
+
+where the minimiser $y^{\star}$ is selected without gradient and the ordinary
+cross-entropy to $y^{\star}$ is back-propagated, which is exactly the gradient of
+Eq. (16). This term replaces the single-target cross-entropy
+of Eq. (14), and the halting logits $q_{v}$ and $q$ are
+likewise trained to predict agreement with $y^{\star}$ . The obvious alternative,
+a solution drawn at random at every deep-supervision step, drives a
+deterministic model towards the average of the solutions, whose per-cell
+$\arg\max$ is generally not a valid board; in our experiments its test accuracy
+peaked early and then declined as training continued. All reported models use
+the minimum-over-solutions target. No data augmentation is used.
+
+Training protocol.
+
+All models are ACT models (§B.2), without lattice, held to
+at most 16k parameters (15,913 for the peer graph, 15,985 for the factor
+graph). Every model is trained for 30,000 steps with 256 slots and
+$n_{\mathrm{sup}}=32$ , AdamW with a peak learning rate of $2\times 10^{-3}$ , 10%
+warm-up and cosine decay to 5%, weight decay 0.04821, a gradient-norm clip of
+0.5, EMA decay 0.9995 and $\lambda_{\mathrm{board}}=1$ . On $10\times 10$ we
+train the peer graph with full gradients at $C\times R=3\times 9$ , and the
+factor graph with truncated gradients at $C\times R\in\{12\times 8,\,12\times 10,\,12\times 12\}$ with $D\in\{10,11\}$ , i.e. with the last one or two
+cycles differentiated. As a baseline we train a Recurrent Relational Network
+(RRN; Palm et al., 2018) on the same factor graph, with the same widths, data, target and parameter
+budget: a single deep-supervision step unrolled for 32, 64 or 128 rounds,
+trained with full back-propagation through time, without halting, for at most
+30,000 steps, and evaluated at the depth it was trained with.
+
+Model selection.
+
+Lacking a validation set, we evaluate on the $10\times 10$ test set every
+3,000 steps, with a cap of 32 deep-supervision steps, and keep both the final
+checkpoint and the best one. Because the best checkpoint is selected on test,
+all in-distribution numbers are reported for the final checkpoint. For
+size transfer we use the best $10\times 10$ checkpoint: the set on which it was
+selected is disjoint from the $11\times 11$ to $16\times 16$ probes, so the
+selection does not bias the transfer numbers.
+
+Metrics.
+
+Accuracy is the fraction of test puzzles solved by a single
+deterministic rollout. Coverage measures diversity: the fraction of a
+puzzle’s consistent solutions that appear among $k$ samples, averaged over
+puzzles, to be compared with the floor of Table 12. We draw
+samples in two ways: categorical sampling draws $k$ boards from the
+per-cell distribution $p^{\mathrm{sym}}_{v}$ of one deterministic rollout at
+temperature 1, whereas latent noise runs $k$ independent rollouts in
+which Gaussian noise of scale $\sigma$ perturbs the answer state $a$ at every
+deep-supervision step, each rollout being read at its own halting step. From
+the same samples we report pass@ $k$ , the fraction of puzzles on which at least
+one sample is valid according to an external verifier, and the accuracy of the
+single sample chosen by the halting head (highest $q$ ); the gap between the two
+isolates the selection error of the halting head from the solving ability of
+the network. Unless stated otherwise, all evaluations, including size
+transfer, use the same cap of 32 deep-supervision steps.
+
+## Appendix D Boolean satisfiability: experimental setup
+
+SAT differs from the other tasks in two respects: a satisfiable formula admits
+many satisfying assignments, none of which we use as a target, and correctness
+is decided exactly, by testing the returned assignment against every clause. The
+machinery is that of Appendix B, whose notation we use.
+
+Formulas.
+
+A formula in conjunctive normal form over $x_{1},\dots,x_{N}$
+is a conjunction of $M$ clauses, each a disjunction of literals, and an
+assignment satisfies it when every clause holds a true literal. Hardness comes
+from the ratio $\alpha=M/N$ rather than the size: random formulas are easy to
+satisfy below a critical value, about $4.27$ for clauses of three literals,
+almost never satisfiable above it, and hard near it.
+
+Datasets.
+
+The two benchmarks approach that threshold from opposite
+directions. RandCSPBench sweeps the ratio, crossing $21$ ratios in steps of
+$0.1$ – $3.0$ to $5.0$ for 3-SAT, $8.0$ to $10.0$ for 4-SAT – with the five
+sizes $N\in\{16,\dots,256\}$ , and drawing each clause from $k$ distinct
+variables with random polarities: $168{,}000$ and $80{,}800$ training formulas,
+$42{,}000$ and $21{,}000$ test. We train on a $95\%$ subsample ( $159{,}600$ and
+$76{,}760$ ) and select on the satisfiable part of the remainder ( $5{,}728$ for
+3-SAT). G4SATBench pins each formula to the threshold: its 3-SAT family draws
+the number of variables from the difficulty range ( $[10,40]$ , $[40,200]$ ,
+$[200,300]$ ; $[200,400]$ for hard SR) and sets the clause count to the empirical
+estimate of the critical value, while its SR family appends clauses until a
+solver reports unsatisfiability, one flipped literal of the last clause making
+the formula satisfiable again. Each easy and medium dataset holds $80{,}000$
+training, $10{,}000$ validation and $10{,}000$ test formulas, hard is test-only,
+and we use the satisfiable half throughout. Checkpoints are scored on $1{,}000$
+validation formulas and the test splits are decoded in full, once.
+
+Graph.
+
+A formula is a factor graph in the sense of
+§B.1: variables are vertices with a memory $h_{v}$ and an answer
+state $a_{v}$ , clauses are unit vertices running the Deep Sets module of
+Eq. (9) pooled by a mean, and each edge carries the
+polarity of an occurrence as one of two port types. Nothing depends on the
+number of variables or clauses or on clause length, so a medium-trained model
+runs on hard formulas unchanged. Both recipes use the widths $(n,m,n_{\mathrm{hid}},m_{a})=(48,64,64,16)$ of
+Eq. (11), giving $64{,}689$ parameters for the lattice model
+and $64{,}722$ for the ACT model.
+
+Lattice recipe.
+
+Deep-supervision steps of $C\times R=12\times 6$
+with $D=10$ , a credit horizon of two cycles or $h=12$ rounds out of $72$ .
+With $\Sigma=\{\texttt{T},\texttt{F}\}$ the lattice of
+§B.2 records which truth values remain possible per
+variable, and the readout collapses to the symbol head alone, the clauses
+stating exactly which assignments stay viable. The projection $\Pi$ commits
+rather than kills: the assignment is the commitments where present and the
+rounded readout elsewhere, accepted once it satisfies the formula; a conflict is
+declared when the commitments alone leave a clause unsatisfiable; otherwise a
+free variable of a uniformly drawn unsatisfied clause is committed to make its
+literal true. Lacking a target $x^{\star}_{d}$ , the loss of
+Eq. (12) becomes the clause objective conditioned on
+the lattice – committed variables entering as hard values, violated clauses
+excluded – plus a cross-entropy tying the readout to the commitments. Steps
+start blank with probability $0.20$ and otherwise from random commitments that
+leave every clause satisfiable.
+
+ACT recipe.
+
+Three supervision segments per step, each $12\times 6$
+with $D=6$ and the differentiated window at a random position, so $h=36$
+rounds of $72$ per segment. The halting head of Eq. (13) reads
+clauses rather than variables, with its pooling corrected for their number,
+$q=-\log|C|^{-1}\sum_{c}\exp(-q_{c})$ , and is trained against exact clause and
+formula satisfaction.
+
+Training protocol.
+
+Both recipes use AdamW with $\beta=(0.9,0.999)$
+and decay on matrices only, a peak learning rate of $7.56\times 10^{-4}$ , a
+$400$ -step warm-up and cosine decay, weight decay $7.04\times 10^{-3}$ , a
+gradient-norm clip of $1.0$ , EMA decay $0.99$ , batches of $128$ and single
+precision. Lattice models train for $20{,}000$ steps everywhere, ACT models for
+$10{,}000$ on the easy splits and $20{,}000$ otherwise.
+
+Experimental support, please
+view the build logs
+for errors. Generated by
+
+L
+A
+T
+E
+
+xml
+
+.
+
+## Instructions for reporting errors
+
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+
+Click the "Report Issue" () button, located in the page header.
+
+Tip: You can select the relevant text first, to include it in your report.
+
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+
+We gratefully acknowledge support from
+our major funders,
+member institutions, ,
+and all contributors.
+
+About
+·
+Help
+·
+Contact
+·
+Subscribe
+·
+Copyright
+·
+Privacy
+·
+Accessibility
+·
+Operational Status (opens in new tab)
+
+Major funding support from

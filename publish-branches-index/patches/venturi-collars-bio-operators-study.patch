@@ -1,0 +1,1526 @@
+diff --git a/studies/cascaded-choke-and-cycle-ventilation-audit/README.md b/studies/cascaded-choke-and-cycle-ventilation-audit/README.md
+new file mode 100644
+index 0000000..8c20223
+--- /dev/null
++++ b/studies/cascaded-choke-and-cycle-ventilation-audit/README.md
+@@ -0,0 +1,49 @@
++# Cascaded Choke Contraction & Cycle-Space Passive Ventilation Audit (`VENTURI-BIO-OP23`)
++
++- **Target Repository:** `aska-physical/venturi-collars` (add-only study off `origin/main @ d53f85a35d17a7bd`; zero edits to `verify.py` or `results/certificate.json`).
++- **Governance & Claim Scope (`aska-physical/dock#8`):** All results here are **`model` / `checker`** mathematical proofs in pure Python 3 standard-library exact arithmetic (`int`, `fractions.Fraction`, `math.comb`). Zero IEEE-754 floats on trust paths, zero bare `assert`s, zero external dependencies, zero bench claims.
++- **Anchored Source Lines (`venturi-collars/verify.py @ d53f85a3`):**
++  - `verify.py:17-41` — isolated 1D duct & `K_venturi` gradual (`7 deg`) vs. abrupt (`45 deg`) diffuser pressure loss.
++  - `verify.py:68-69` — hard reed tip-amplitude clamp `min(0.0040, ...)`.
++  - `verify.py:109-125` — isolated 1D duct velocity sweep & abrupt `45 deg` baffle control.
++
++---
++
++## Certified Exact-$\mathbb{Z}/\mathbb{Q}$ Pillars
++
++1. **Pillar 1 — Cascaded Load Splitting, Multi-Stage Attenuation & Rational Negative-Feedback Choke (Operator 2):**
++   - **Exact $K$-stage hydrostatic splitting ($H=8$):** Equal-stage cascades $K \in \{1, 2, 4, 8\}$ achieve exact overturning-moment reduction $M_{\mathrm{mono}}/M_{\mathrm{stage}} = K^3 \in \{1, 8, 64, 512\}$ and total-thrust reduction $F_{\mathrm{mono}}/F_{\mathrm{tot}} = K \in \{1, 2, 4, 8\}$ with `jensen_excess = 0/1`, cross-checked against exact pairwise identity $\frac{1}{K}\sum_{i<j}(h_i-h_j)^2$. Unequal partition `(4, 4/3, 4/3, 4/3)` carries exact `jensen_excess = 16/3`, dropping peak-moment reduction `64 -> 8` and thrust reduction `4 -> 3`.
++   - **Exact discrete cascade convolution vs. negative-binomial closed form ($\alpha = 1/2, 16$ steps):** Exact match across all steps with monotone peak attenuation `1/2 (t=0) > 1/4 (t=0) > 5/32 (t=2) > 429/4096 (t=6)`. Honest fixed-residence-time control ($\tau = 7, \alpha_K = K/(K+7)$) explicitly discloses non-monotonicity (`1/8 > 5488/59049 < 1129026575925248/9730975341796875`) when subdividing fixed storage without adding volume.
++   - **Exact rational choke feedback ($g_0 = 1, h = 1, \alpha = \beta = 1/4, T = 5$):** Replaces the hard clamp in `verify.py:68-69` with contractive $g_{t+1} = g_t/(1+\alpha q_t^2)$, proving strict contraction to `529177918180/1014556267661` ($\approx 0.5216$) satisfying the telescoping Lyapunov bound $g_t^{-2} > g_0^{-2} + 2 t \alpha h^2$ at every step, vs. positive-feedback runaway $g_{t+1} = g_t(1+\beta q_t^2)$ exceeding $521\times$ the contractive value at $T=5$.
++
++2. **Pillar 2 — Cycle-Space Passive Ventilation & Blockage Survivability (Operator 3):**
++   - **Dual exact-$\mathbb{Q}$ Kirchhoff solver** (nodal weighted Laplacian $B G B^\top \phi = B G \eta$ cross-checked identically against independent fundamental cycle-basis solve $(C G^{-1} C^\top) i_{\mathrm{loop}} = C\eta$, verifying $B q = 0$ and $\eta^\top q = q^\top G^{-1} q$) on 8-junction collar manifolds:
++     - `tree_duct` (`|E|=7, beta_1=0`): `convective_power = 0/1` (zero flow regardless of driving head).
++     - `ring_duct` with elevation coboundary $\eta = B^\top z$ (`|E|=8, beta_1=1`): `convective_power = 0/1` (proves $\beta_1 \ge 1$ alone is insufficient; requires $[\eta] \ne 0 \in H^1(G;\mathbb{Q})$).
++     - `ring_duct` with non-coboundary stack head (`|E|=8, beta_1=1`): `convective_power = 1/2` and exact diurnal sign reversal $q(-\eta) = -q(\eta)$.
++     - `redundant_collar_3loop` (`|E|=10, beta_1=3`): `convective_power = 15/14`.
++   - **Exhaustive 1-edge and 2-edge duct-blockage survival fractions:**
++     - `tree_duct` (`|E|=7`): 1-edge `0/1`, 2-edge `0/1`.
++     - `ring_duct` (`|E|=8`): 1-edge **`1/1`**, 2-edge `0/1`.
++     - `redundant_collar_3loop` (`|E|=10`): 1-edge **`1/1`**, 2-edge **`38/45`** (disconnect `7/45`).
++     - `cube_collar_5loop` (`|E|=12`): 1-edge **`1/1`**, 2-edge **`1/1`**.
++
++3. **Pillar 3 — `dock#8` Receiving-Side Pass/Fail Collar Gate:**
++   - **PASS** on balanced 4-stage contractive 3-loop collar (`failed_reasons = []`).
++   - **FAIL** on 5 distinct negative controls: `CHOKE_NOT_CONTRACTIVE` (runaway feedback), `NONZERO_JENSEN_EXCESS` (unbalanced stages), `BETTI1_ZERO_NO_CYCLE` + `ZERO_PASSIVE_CIRCULATION` + `SINGLE_EDGE_BLOCKAGE_VULNERABLE` (tree duct), `ZERO_PASSIVE_CIRCULATION` (coboundary-blocked loop), and `SINGLE_EDGE_BLOCKAGE_VULNERABLE` alone (looped bridge manifold).
++
++---
++
++## Reproduce & Verify
++
++```bash
++for flags in "-I -B" "-I -O -B" "-I -B -W error" "-I -O -B -W error"; do
++  python3 $flags cascaded_cycle_ventilation_audit.py --check cascaded_cycle_ventilation_certificate.json
++  python3 $flags test_cascaded_cycle_ventilation_r5.py
++done
++PYTHONHASHSEED=42 python3 -I -B cascaded_cycle_ventilation_audit.py --standalone --json | sha256sum
++```
++
++- **Pinned Certificate Digests (`cascaded_cycle_ventilation_certificate.json`):**
++  - `payload_sha256`: `4d84ea71121f6db6af4bbbd7078954955322acc8aa112ab0ecd788cdbc254492`
++  - `certificate_sha256`: `b357c1e326459d82ab8805d1853d5af885c8b53d73409d2a6b6d4677ac751f02`
+diff --git a/studies/cascaded-choke-and-cycle-ventilation-audit/cascaded_cycle_ventilation_audit.py b/studies/cascaded-choke-and-cycle-ventilation-audit/cascaded_cycle_ventilation_audit.py
+new file mode 100644
+index 0000000..ab89de6
+--- /dev/null
++++ b/studies/cascaded-choke-and-cycle-ventilation-audit/cascaded_cycle_ventilation_audit.py
+@@ -0,0 +1,1033 @@
++#!/usr/bin/env python3
++"""
++Exact Pure-Z/Q Receiving-Side Checker for Cascaded Choke Contraction & Cycle-Space
++Passive Ventilation (`aska-physical/venturi-collars`, Operators 2 & 3 from AUDIT-117).
++
++Governance (`aska-physical/dock#8`):
++  - Pure Python 3 standard library only (`int`, `fractions.Fraction`, `math.comb`).
++  - Zero floats on trust paths. Zero bare `assert` statements. Zero RNG calls.
++  - All outputs are certified `model` / `checker` results in exact rational arithmetic
++    (never bench measurements).
++  - Bridges `venturi-collars/verify.py:17-41, 68-69, 109-125` (`origin/main @ d53f85a3`).
++
++CLI:
++  - `--standalone --json`: emit canonical zero-float certificate JSON to stdout
++  - `--write [PATH]`: write canonical certificate to `cascaded_cycle_ventilation_certificate.json` (or PATH)
++  - `--check PATH`: fail-closed verification (symlink guard, size cap, CRLF/UTF-8,
++    iterative depth/digit/zero-float JSON check, `hmac.compare_digest` on `payload_sha256`
++    and `certificate_sha256`, exact recomputation, canonical byte parity).
++"""
++from __future__ import annotations
++
++import argparse
++from collections import deque
++from fractions import Fraction
++import hashlib
++import hmac
++import json
++import math
++from pathlib import Path
++import sys
++from typing import Any
++
++HERE = Path(__file__).resolve().parent
++CERT_SCHEMA = "venturi_collars.cascaded_cycle_ventilation.certificate.v1"
++CERT_STUDY_ID = "VENTURI-BIO-OP23"
++DEFAULT_CERT_PATH = HERE / "cascaded_cycle_ventilation_certificate.json"
++MAX_JSON_BYTES = 1_048_576
++MAX_JSON_DEPTH = 64
++MAX_INT_DIGITS = 1000
++_HEX_LOWER = frozenset("0123456789abcdef")
++_CERT_KEYS = frozenset({"schema", "study_id", "claim_scope", "payload_sha256", "certificate_sha256", "payload"})
++_CLAIM_SCOPE = "model_and_checker_only_no_bench_measurement"
++
++
++class VenturiBioError(ValueError):
++    """Fail-closed typed error carrying a machine-readable code."""
++
++    def __init__(self, code: str, message: str) -> None:
++        super().__init__(f"{code}: {message}")
++        self.code = code
++
++
++def require_exact_int(
++    val: Any,
++    label: str,
++    min_val: int | None = None,
++    max_val: int | None = None,
++) -> int:
++    if type(val) is not int:
++        raise VenturiBioError("INVALID_INT", f"{label} must be strict int")
++    if min_val is not None and val < min_val:
++        raise VenturiBioError("INT_TOO_SMALL", f"{label} < {min_val}")
++    if max_val is not None and val > max_val:
++        raise VenturiBioError("INT_TOO_LARGE", f"{label} > {max_val}")
++    return val
++
++
++def require_exact_fraction(val: Any, label: str, positive: bool = False) -> Fraction:
++    if type(val) is int:
++        out = Fraction(val, 1)
++    elif type(val) is Fraction:
++        out = val
++    else:
++        raise VenturiBioError("INVALID_FRACTION", f"{label} must be strict int or Fraction")
++    if positive and out <= 0:
++        raise VenturiBioError("NON_POSITIVE_FRACTION", f"{label} must be > 0")
++    return out
++
++
++def require_strict_seq(val: Any, label: str) -> list[Any]:
++    if type(val) not in (list, tuple):
++        raise VenturiBioError("INVALID_SEQ", f"{label} must be strict list or tuple")
++    return list(val)
++
++
++def frac_str(val: Fraction) -> str:
++    f = require_exact_fraction(val, "frac")
++    return f"{f.numerator}/{f.denominator}"
++
++
++def _int_digit_len(n: int) -> int:
++    val = -n if n < 0 else n
++    if val == 0:
++        return 1
++    # Exact base-10 digit count without invoking sys.int_max_str_digits limits on huge ints
++    # Fast bit-length upper check first, then exact str only within safe bound
++    if val.bit_length() > MAX_INT_DIGITS * 4:
++        return MAX_INT_DIGITS + 1
++    return len(str(val))
++
++
++def validate_json_tree_iterative(obj: Any, max_depth: int = MAX_JSON_DEPTH) -> None:
++    """Iteratively reject floats, non-strict containers, oversized ints, and excessive nesting."""
++    limit = require_exact_int(max_depth, "max_depth", min_val=1, max_val=256)
++    stack: list[tuple[Any, int]] = [(obj, 0)]
++    while stack:
++        cur, depth = stack.pop()
++        if depth > limit:
++            raise VenturiBioError("JSON_DEPTH_EXCEEDED", f"nesting depth > {limit}")
++        t = type(cur)
++        if t is dict:
++            for k, v in cur.items():
++                if type(k) is not str:
++                    raise VenturiBioError("NON_STR_KEY", "dict keys must be strict str")
++                stack.append((v, depth + 1))
++        elif t is list:
++            for item in cur:
++                stack.append((item, depth + 1))
++        elif t is int:
++            if _int_digit_len(cur) > MAX_INT_DIGITS:
++                raise VenturiBioError("INT_DIGITS_EXCEEDED", f"int exceeds {MAX_INT_DIGITS} digits")
++        elif t in (str, bool) or cur is None:
++            continue
++        else:
++            raise VenturiBioError("FORBIDDEN_JSON_TYPE", f"forbidden JSON value type: {t.__name__}")
++
++
++def _strict_no_dups_hook(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
++    out: dict[str, Any] = {}
++    for k, v in pairs:
++        if k in out:
++            raise VenturiBioError("DUPLICATE_JSON_KEY", f"duplicate key: {k}")
++        out[k] = v
++    return out
++
++
++def _forbid_float(token: str) -> Any:
++    raise VenturiBioError("FLOAT_FORBIDDEN", f"float literal forbidden: {token}")
++
++
++def _forbid_constant(token: str) -> Any:
++    raise VenturiBioError("NONFINITE_CONSTANT", f"non-finite constant forbidden: {token}")
++
++
++def parse_strict_json(text: str) -> Any:
++    if type(text) is not str:
++        raise VenturiBioError("INVALID_JSON_TEXT", "JSON input must be strict str")
++    try:
++        parsed = json.loads(
++            text,
++            object_pairs_hook=_strict_no_dups_hook,
++            parse_float=_forbid_float,
++            parse_constant=_forbid_constant,
++        )
++    except VenturiBioError:
++        raise
++    except (json.JSONDecodeError, ValueError, RecursionError) as exc:
++        raise VenturiBioError("JSON_DECODE_ERROR", f"invalid JSON: {exc}") from exc
++    validate_json_tree_iterative(parsed)
++    return parsed
++
++
++def canonical_json_bytes(obj: Any) -> bytes:
++    validate_json_tree_iterative(obj)
++    return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
++
++
++def _require_sha256_hex(val: Any, label: str) -> str:
++    if type(val) is not str:
++        raise VenturiBioError("INVALID_DIGEST_TYPE", f"{label} must be strict str")
++    if len(val) != 64:
++        raise VenturiBioError("INVALID_DIGEST_LEN", f"{label} must have length 64")
++    if any(ch not in _HEX_LOWER for ch in val):
++        raise VenturiBioError("INVALID_DIGEST_HEX", f"{label} must be lowercase hex")
++    return val
++
++
++def _require_no_symlink_path(path: Path) -> None:
++    if path.is_symlink():
++        raise VenturiBioError("SYMLINK_FORBIDDEN", f"symlink path forbidden: {path}")
++    for parent in path.parents:
++        if parent.is_symlink():
++            raise VenturiBioError("SYMLINK_ANCESTOR_FORBIDDEN", f"symlink ancestor forbidden: {parent}")
++
++
++# ---------------------------------------------------------------------------
++# Exact-Q Linear Algebra & Graph Connectivity Helpers
++# ---------------------------------------------------------------------------
++
++def solve_linear_exact(matrix: list[list[Fraction]], rhs: list[Fraction]) -> list[Fraction]:
++    """Exact Gaussian elimination over Q with partial pivoting and zero-residual check."""
++    mat_rows = require_strict_seq(matrix, "matrix")
++    rhs_vec = require_strict_seq(rhs, "rhs")
++    n = len(mat_rows)
++    if n == 0 or len(rhs_vec) != n:
++        raise VenturiBioError("INVALID_LINEAR_SYSTEM", "empty or mismatched linear system")
++    aug: list[list[Fraction]] = []
++    for i, row in enumerate(mat_rows):
++        row_seq = require_strict_seq(row, f"matrix[{i}]")
++        if len(row_seq) != n:
++            raise VenturiBioError("NON_SQUARE_MATRIX", f"row {i} length != {n}")
++        aug.append([require_exact_fraction(x, f"A[{i},{j}]") for j, x in enumerate(row_seq)] + [require_exact_fraction(rhs_vec[i], f"b[{i}]")])
++
++    for col in range(n):
++        pivot = -1
++        for r in range(col, n):
++            if aug[r][col] != 0:
++                pivot = r
++                break
++        if pivot < 0:
++            raise VenturiBioError("SINGULAR_MATRIX", f"singular matrix at column {col}")
++        if pivot != col:
++            aug[col], aug[pivot] = aug[pivot], aug[col]
++        piv_val = aug[col][col]
++        for j in range(col, n + 1):
++            aug[col][j] /= piv_val
++        for r in range(n):
++            if r == col:
++                continue
++            factor = aug[r][col]
++            if factor != 0:
++                for j in range(col, n + 1):
++                    aug[r][j] -= factor * aug[col][j]
++
++    return [aug[i][n] for i in range(n)]
++
++
++def _validate_graph(
++    n_nodes: Any,
++    edges: Any,
++) -> tuple[int, list[tuple[int, int]]]:
++    n = require_exact_int(n_nodes, "n_nodes", min_val=2, max_val=64)
++    edge_seq = require_strict_seq(edges, "edges")
++    clean_edges: list[tuple[int, int]] = []
++    seen_undirected: set[tuple[int, int]] = set()
++    for idx, edge in enumerate(edge_seq):
++        pair = require_strict_seq(edge, f"edges[{idx}]")
++        if len(pair) != 2:
++            raise VenturiBioError("INVALID_EDGE", f"edges[{idx}] must have length 2")
++        u = require_exact_int(pair[0], f"edges[{idx}][0]", min_val=0, max_val=n - 1)
++        v = require_exact_int(pair[1], f"edges[{idx}][1]", min_val=0, max_val=n - 1)
++        if u == v:
++            raise VenturiBioError("SELF_LOOP_FORBIDDEN", f"self-loop at node {u}")
++        und = (u, v) if u < v else (v, u)
++        if und in seen_undirected:
++            raise VenturiBioError("DUPLICATE_EDGE", f"parallel/duplicate edge {und}")
++        seen_undirected.add(und)
++        clean_edges.append((u, v))
++    return n, clean_edges
++
++
++def _connected_components(n: int, edges: list[tuple[int, int]]) -> list[list[int]]:
++    adj: list[list[int]] = [[] for _ in range(n)]
++    for u, v in edges:
++        adj[u].append(v)
++        adj[v].append(u)
++    visited = [False] * n
++    comps: list[list[int]] = []
++    for start in range(n):
++        if visited[start]:
++            continue
++        comp: list[int] = []
++        q: deque[int] = deque([start])
++        visited[start] = True
++        while q:
++            cur = q.popleft()
++            comp.append(cur)
++            for nxt in adj[cur]:
++                if not visited[nxt]:
++                    visited[nxt] = True
++                    q.append(nxt)
++        comps.append(sorted(comp))
++    return comps
++
++
++# ---------------------------------------------------------------------------
++# Pillar 1 (Operator 2): Cascaded Load Splitting, Attenuation & Choke Contraction
++# ---------------------------------------------------------------------------
++
++def evaluate_head_cascade_exact(total_head: Any, stage_heads: Any) -> dict[str, Any]:
++    """Exact-Q K-stage hydrostatic thrust/moment splitting and Jensen excess."""
++    H = require_exact_fraction(total_head, "total_head", positive=True)
++    raw_stages = require_strict_seq(stage_heads, "stage_heads")
++    if len(raw_stages) == 0:
++        raise VenturiBioError("EMPTY_STAGES", "stage_heads must be non-empty")
++    hs = [require_exact_fraction(x, f"stage_heads[{i}]", positive=True) for i, x in enumerate(raw_stages)]
++    if sum(hs, Fraction(0, 1)) != H:
++        raise VenturiBioError("HEAD_CONSERVATION_MISMATCH", "sum(stage_heads) != total_head")
++
++    k = len(hs)
++    f_mono = H * H / 2
++    m_mono = H * H * H / 6
++    f_stages = [h * h / 2 for h in hs]
++    m_stages = [h * h * h / 6 for h in hs]
++    f_tot = sum(f_stages, Fraction(0, 1))
++    m_tot = sum(m_stages, Fraction(0, 1))
++    m_peak = max(m_stages)
++
++    # Exact Jensen excess: sum(h_i^2) - H^2/K == (1/K) * sum_{i<j} (h_i - h_j)^2
++    sum_sq = sum((h * h for h in hs), Fraction(0, 1))
++    jensen_excess = sum_sq - (H * H) / k
++    pairwise_excess = Fraction(0, 1)
++    for i in range(k):
++        for j in range(i + 1, k):
++            diff = hs[i] - hs[j]
++            pairwise_excess += diff * diff
++    pairwise_excess /= k
++    jensen_identity_ok = jensen_excess == pairwise_excess
++
++    return {
++        "k_stages": k,
++        "total_head": frac_str(H),
++        "stage_heads": [frac_str(h) for h in hs],
++        "force_reduction_factor": frac_str(f_mono / f_tot),
++        "peak_moment_reduction_factor": frac_str(m_mono / m_peak),
++        "total_moment_reduction_factor": frac_str(m_mono / m_tot),
++        "jensen_excess": frac_str(jensen_excess),
++        "jensen_identity_verified": jensen_identity_ok,
++        "is_uniform": jensen_excess == 0,
++    }
++
++
++def evaluate_cascade_attenuation_exact(k_stages: Any, alpha: Any, steps: Any) -> dict[str, Any]:
++    """Exact discrete K-stage linear-basin impulse convolution vs negative-binomial closed form."""
++    k = require_exact_int(k_stages, "k_stages", min_val=1, max_val=16)
++    a = require_exact_fraction(alpha, "alpha", positive=True)
++    if a >= 1:
++        raise VenturiBioError("INVALID_ALPHA", "alpha must lie strictly in (0, 1)")
++    n_steps = require_exact_int(steps, "steps", min_val=1, max_val=64)
++
++    # Discrete cascade recurrence Q_i[t] = a * Q_{i-1}[t] + (1 - a) * Q_i[t-1]
++    prev_stage = [Fraction(1, 1) if t == 0 else Fraction(0, 1) for t in range(n_steps)]
++    one_minus_a = Fraction(1, 1) - a
++    for _ in range(k):
++        cur_stage: list[Fraction] = []
++        running = Fraction(0, 1)
++        for t in range(n_steps):
++            running = a * prev_stage[t] + one_minus_a * running
++            cur_stage.append(running)
++        prev_stage = cur_stage
++
++    # Independent closed-form negative-binomial verification at every step
++    a_pow_k = a ** k
++    closed_form_ok = all(
++        prev_stage[t] == Fraction(math.comb(t + k - 1, k - 1), 1) * a_pow_k * (one_minus_a ** t)
++        for t in range(n_steps)
++    )
++
++    peak_val = max(prev_stage)
++    peak_t = prev_stage.index(peak_val)
++    return {
++        "k_stages": k,
++        "alpha": frac_str(a),
++        "steps": n_steps,
++        "peak_outflow": frac_str(peak_val),
++        "peak_step": peak_t,
++        "closed_form_verified": closed_form_ok,
++    }
++
++
++def evaluate_choke_feedback_exact(
++    g0: Any,
++    head: Any,
++    feedback_coeff: Any,
++    steps: Any,
++    mode: Any,
++) -> dict[str, Any]:
++    """Exact-Q rational reed-choke negative feedback vs runaway positive feedback."""
++    g = require_exact_fraction(g0, "g0", positive=True)
++    h = require_exact_fraction(head, "head", positive=True)
++    coeff = require_exact_fraction(feedback_coeff, "feedback_coeff", positive=True)
++    n_steps = require_exact_int(steps, "steps", min_val=1, max_val=12)
++    if type(mode) is not str or mode not in ("contractive", "runaway"):
++        raise VenturiBioError("INVALID_CHOKE_MODE", "mode must be 'contractive' or 'runaway'")
++
++    g_init = g
++    inv_g0_sq = Fraction(1, 1) / (g_init * g_init)
++    two_c_h2 = 2 * coeff * h * h
++    trace_g: list[Fraction] = [g]
++    lyapunov_holds = True
++    strictly_contracting = True
++    strictly_expanding = True
++
++    for t in range(1, n_steps + 1):
++        q = g * h
++        factor = Fraction(1, 1) + coeff * q * q
++        if mode == "contractive":
++            g_next = g / factor
++            if g_next >= g:
++                strictly_contracting = False
++            if Fraction(1, 1) / (g_next * g_next) <= inv_g0_sq + t * two_c_h2:
++                lyapunov_holds = False
++            strictly_expanding = False
++        else:
++            g_next = g * factor
++            if g_next <= g:
++                strictly_expanding = False
++            strictly_contracting = False
++            lyapunov_holds = False
++        g = g_next
++        trace_g.append(g)
++
++    return {
++        "mode": mode,
++        "g0": frac_str(g_init),
++        "head": frac_str(h),
++        "feedback_coeff": frac_str(coeff),
++        "steps": n_steps,
++        "g_final": frac_str(trace_g[-1]),
++        "q_final": frac_str(trace_g[-1] * h),
++        "ratio_g_final_to_g0": frac_str(trace_g[-1] / g_init),
++        "strictly_contracting": strictly_contracting,
++        "strictly_expanding": strictly_expanding,
++        "lyapunov_bound_verified": lyapunov_holds,
++    }
++
++
++# ---------------------------------------------------------------------------
++# Pillar 2 (Operator 3): Cycle-Space Passive Ventilation & Blockage Survival
++# ---------------------------------------------------------------------------
++
++def solve_kirchhoff_circulation_exact(
++    n_nodes: Any,
++    edges: Any,
++    conductances: Any,
++    eta: Any,
++) -> dict[str, Any]:
++    """Exact-Q Kirchhoff circulation solved twice (nodal Laplacian + cycle-basis projection)."""
++    n, clean_edges = _validate_graph(n_nodes, edges)
++    m = len(clean_edges)
++    g_seq = require_strict_seq(conductances, "conductances")
++    eta_seq = require_strict_seq(eta, "eta")
++    if len(g_seq) != m or len(eta_seq) != m:
++        raise VenturiBioError("VECTOR_LENGTH_MISMATCH", "conductances and eta must match len(edges)")
++    gs = [require_exact_fraction(x, f"conductances[{i}]", positive=True) for i, x in enumerate(g_seq)]
++    etas = [require_exact_fraction(x, f"eta[{i}]") for i, x in enumerate(eta_seq)]
++
++    comps = _connected_components(n, clean_edges)
++    n_comps = len(comps)
++    beta1 = m - n + n_comps
++
++    # Method 1: Nodal weighted Laplacian solve per connected component (pin first node of each comp)
++    phi = [Fraction(0, 1)] * n
++    for comp in comps:
++        if len(comp) == 1:
++            continue
++        idx_map = {node: idx for idx, node in enumerate(comp)}
++        k_free = len(comp) - 1
++        mat = [[Fraction(0, 1)] * k_free for _ in range(k_free)]
++        rhs = [Fraction(0, 1)] * k_free
++        for e_idx, (u, v) in enumerate(clean_edges):
++            if u not in idx_map:
++                continue
++            iu, iv = idx_map[u], idx_map[v]
++            ge = gs[e_idx]
++            ee = etas[e_idx]
++            # B has +1 at head v, -1 at tail u; q_e = g_e * (eta_e - (phi_v - phi_u))
++            # (B G B^T phi)_node = (B G eta)_node
++            if iu > 0:
++                mat[iu - 1][iu - 1] += ge
++                rhs[iu - 1] -= ge * ee
++                if iv > 0:
++                    mat[iu - 1][iv - 1] -= ge
++            if iv > 0:
++                mat[iv - 1][iv - 1] += ge
++                rhs[iv - 1] += ge * ee
++                if iu > 0:
++                    mat[iv - 1][iu - 1] -= ge
++        sol = solve_linear_exact(mat, rhs)
++        for pos, val in enumerate(sol):
++            phi[comp[pos + 1]] = val
++
++    q_nodal = [gs[i] * (etas[i] - (phi[v] - phi[u])) for i, (u, v) in enumerate(clean_edges)]
++
++    # Verify exact Kirchhoff node conservation B q == 0
++    node_div = [Fraction(0, 1)] * n
++    for i, (u, v) in enumerate(clean_edges):
++        node_div[u] -= q_nodal[i]
++        node_div[v] += q_nodal[i]
++    kirchhoff_ok = all(d == 0 for d in node_div)
++
++    # Method 2: Independent cycle-basis projection (C G^-1 C^T) i_loop = C eta
++    adj_edges: list[list[tuple[int, int, int]]] = [[] for _ in range(n)]
++    for e_idx, (u, v) in enumerate(clean_edges):
++        adj_edges[u].append((v, e_idx, 1))
++        adj_edges[v].append((u, e_idx, -1))
++    parent_node: list[int] = [-1] * n
++    parent_edge: list[int] = [-1] * n
++    parent_sign: list[int] = [0] * n
++    depth: list[int] = [-1] * n
++    in_tree = [False] * m
++    for start in range(n):
++        if depth[start] >= 0:
++            continue
++        depth[start] = 0
++        dq: deque[int] = deque([start])
++        while dq:
++            cur = dq.popleft()
++            for nxt, e_idx, sign in adj_edges[cur]:
++                if depth[nxt] < 0:
++                    depth[nxt] = depth[cur] + 1
++                    parent_node[nxt] = cur
++                    parent_edge[nxt] = e_idx
++                    parent_sign[nxt] = sign  # orientation from cur -> nxt
++                    in_tree[e_idx] = True
++                    dq.append(nxt)
++
++    cycle_rows: list[list[Fraction]] = []
++    for e_idx, (u, v) in enumerate(clean_edges):
++        if in_tree[e_idx]:
++            continue
++        row = [Fraction(0, 1)] * m
++        row[e_idx] = Fraction(1, 1)  # traverse chord u -> v
++        # Close cycle from v back to u along the spanning tree
++        a, b = v, u
++        path_a: list[tuple[int, int]] = []
++        path_b: list[tuple[int, int]] = []
++        while depth[a] > depth[b]:
++            # step a -> parent[a] is opposite to parent[a] -> a
++            path_a.append((parent_edge[a], -parent_sign[a]))
++            a = parent_node[a]
++        while depth[b] > depth[a]:
++            # step parent[b] -> b is +parent_sign[b]
++            path_b.append((parent_edge[b], parent_sign[b]))
++            b = parent_node[b]
++        while a != b:
++            path_a.append((parent_edge[a], -parent_sign[a]))
++            path_b.append((parent_edge[b], parent_sign[b]))
++            a = parent_node[a]
++            b = parent_node[b]
++        for pe, ps in path_a:
++            row[pe] += ps
++        for pe, ps in reversed(path_b):
++            row[pe] += ps
++        cycle_rows.append(row)
++
++    cycle_rank_ok = len(cycle_rows) == beta1
++
++    if beta1 == 0:
++        q_cycle = [Fraction(0, 1)] * m
++    else:
++        r_mat = [[Fraction(0, 1)] * beta1 for _ in range(beta1)]
++        c_rhs = [Fraction(0, 1)] * beta1
++        for i in range(beta1):
++            c_rhs[i] = sum((cycle_rows[i][e] * etas[e] for e in range(m)), Fraction(0, 1))
++            for j in range(beta1):
++                r_mat[i][j] = sum((cycle_rows[i][e] * cycle_rows[j][e] / gs[e] for e in range(m)), Fraction(0, 1))
++        i_loop = solve_linear_exact(r_mat, c_rhs)
++        q_cycle = [
++            sum((cycle_rows[i][e] * i_loop[i] for i in range(beta1)), Fraction(0, 1))
++            for e in range(m)
++        ]
++
++    dual_ok = q_nodal == q_cycle
++    power_input = sum((etas[e] * q_nodal[e] for e in range(m)), Fraction(0, 1))
++    power_diss = sum((q_nodal[e] * q_nodal[e] / gs[e] for e in range(m)), Fraction(0, 1))
++    power_balance_ok = power_input == power_diss
++
++    nonzero_flow = any(q != 0 for q in q_nodal)
++    return {
++        "n_nodes": n,
++        "n_edges": m,
++        "n_components": n_comps,
++        "beta1": beta1,
++        "flow_vector": [frac_str(q) for q in q_nodal],
++        "convective_power": frac_str(power_input),
++        "has_nonzero_circulation": nonzero_flow,
++        "kirchhoff_conservation_verified": kirchhoff_ok,
++        "cycle_basis_rank_verified": cycle_rank_ok,
++        "dual_solver_verified": dual_ok,
++        "power_balance_verified": power_balance_ok,
++    }
++
++
++def evaluate_duct_blockage_survival_exact(n_nodes: Any, edges: Any) -> dict[str, Any]:
++    """Exhaustive exact-Q 1-edge and 2-edge blockage connectivity survival fractions."""
++    n, clean_edges = _validate_graph(n_nodes, edges)
++    m = len(clean_edges)
++    if m < 2:
++        raise VenturiBioError("TOO_FEW_EDGES", "need at least 2 edges for 1- and 2-edge blockage audit")
++    base_comps = len(_connected_components(n, clean_edges))
++    if base_comps != 1:
++        raise VenturiBioError("DISCONNECTED_BASE_GRAPH", "base duct network must be connected")
++
++    surv_1 = 0
++    for i in range(m):
++        rem = clean_edges[:i] + clean_edges[i + 1:]
++        if len(_connected_components(n, rem)) == 1:
++            surv_1 += 1
++
++    total_2 = m * (m - 1) // 2
++    surv_2 = 0
++    for i in range(m):
++        for j in range(i + 1, m):
++            rem = [e for idx, e in enumerate(clean_edges) if idx != i and idx != j]
++            if len(_connected_components(n, rem)) == 1:
++                surv_2 += 1
++
++    return {
++        "n_nodes": n,
++        "n_edges": m,
++        "beta1": m - n + 1,
++        "cut1_survive_count": surv_1,
++        "cut1_total": m,
++        "cut1_survival_fraction": frac_str(Fraction(surv_1, m)),
++        "cut1_disconnect_fraction": frac_str(Fraction(m - surv_1, m)),
++        "cut2_survive_count": surv_2,
++        "cut2_total": total_2,
++        "cut2_survival_fraction": frac_str(Fraction(surv_2, total_2)),
++        "cut2_disconnect_fraction": frac_str(Fraction(total_2 - surv_2, total_2)),
++    }
++
++
++# ---------------------------------------------------------------------------
++# Pillar 3 (dock#8): Receiving-Side Pass/Fail Collar Network Gate
++# ---------------------------------------------------------------------------
++
++def evaluate_receiving_collar_gate(
++    *,
++    label: str,
++    total_head: Fraction,
++    stage_heads: list[Fraction],
++    choke_mode: str,
++    choke_coeff: Fraction,
++    choke_steps: int,
++    n_nodes: int,
++    edges: list[tuple[int, int]],
++    conductances: list[Fraction],
++    eta: list[Fraction],
++) -> dict[str, Any]:
++    """Receiving-side pass/fail checker (`dock#8`) combining Operators 2 & 3."""
++    if type(label) is not str or not label.strip():
++        raise VenturiBioError("INVALID_LABEL", "label must be non-empty str")
++    cascade = evaluate_head_cascade_exact(total_head, stage_heads)
++    choke = evaluate_choke_feedback_exact(Fraction(1, 1), Fraction(1, 1), choke_coeff, choke_steps, choke_mode)
++    vent = solve_kirchhoff_circulation_exact(n_nodes, edges, conductances, eta)
++    blockage = evaluate_duct_blockage_survival_exact(n_nodes, edges)
++
++    reasons: list[str] = []
++    if not cascade["is_uniform"]:
++        reasons.append("NONZERO_JENSEN_EXCESS")
++    if not (choke["strictly_contracting"] and choke["lyapunov_bound_verified"]):
++        reasons.append("CHOKE_NOT_CONTRACTIVE")
++    if vent["beta1"] < 1:
++        reasons.append("BETTI1_ZERO_NO_CYCLE")
++    if not vent["has_nonzero_circulation"]:
++        reasons.append("ZERO_PASSIVE_CIRCULATION")
++    if blockage["cut1_survive_count"] < blockage["cut1_total"]:
++        reasons.append("SINGLE_EDGE_BLOCKAGE_VULNERABLE")
++
++    return {
++        "label": label,
++        "passed": len(reasons) == 0,
++        "failed_reasons": reasons,
++        "cascade": cascade,
++        "choke": choke,
++        "ventilation": vent,
++        "blockage": blockage,
++    }
++
++
++# ---------------------------------------------------------------------------
++# Canonical Study Payload & Certificate Builder / Verifier
++# ---------------------------------------------------------------------------
++
++def _canonical_graphs() -> dict[str, tuple[int, list[tuple[int, int]], list[Fraction]]]:
++    # 8-junction Q3 manifold vertices 0..7
++    # Tree: spanning path 0-1-2-3-4-5-6-7 (7 edges, beta1=0)
++    tree_edges = [(0, 1), (1, 2), (2, 3), (3, 4), (4, 5), (5, 6), (6, 7)]
++    # Ring: close 7->0 (8 edges, beta1=1)
++    ring_edges = tree_edges + [(7, 0)]
++    # Redundant 3-loop collar: add 2 cross-ducts (0,3) and (4,7) -> 10 edges, beta1=3
++    sparse_3loop_edges = ring_edges + [(0, 3), (4, 7)]
++    # Full Q3 cube manifold: 12 edges, beta1=5 (vertices indexed by 3-bit mask)
++    cube_edges = [
++        (0, 1), (2, 3), (4, 5), (6, 7),
++        (0, 2), (1, 3), (4, 6), (5, 7),
++        (0, 4), (1, 5), (2, 6), (3, 7),
++    ]
++    # Looped graph with a single cut-edge (bridge (3,4) between 4-cycle 0-1-2-3-0 and 4-cycle 4-5-6-7-4)
++    # Wait: (0,1),(1,2),(2,3),(3,0),(3,4),(4,5),(5,6),(6,7),(7,4) -> 9 edges, beta1=2, bridge (3,4)!
++    bridge_loop_edges = [(0, 1), (1, 2), (2, 3), (3, 0), (3, 4), (4, 5), (5, 6), (6, 7), (7, 4)]
++
++    # Non-coboundary thermal/wind stack head: +1 on (0,1) and (2,3) -> nonzero cycle integral around ring!
++    eta_tree = [Fraction(1, 1), Fraction(0, 1), Fraction(1, 1), Fraction(0, 1), Fraction(0, 1), Fraction(0, 1), Fraction(0, 1)]
++    eta_ring_day = eta_tree + [Fraction(0, 1)]
++    # Exact coboundary eta = B^T z with z = [0,1,2,3,4,5,6,7] on ring
++    z_elev = [Fraction(i, 1) for i in range(8)]
++    eta_ring_coboundary = [z_elev[v] - z_elev[u] for u, v in ring_edges]
++    eta_3loop_day = eta_ring_day + [Fraction(0, 1), Fraction(0, 1)]
++    eta_bridge_day = [Fraction(1, 1), Fraction(0, 1), Fraction(1, 1), Fraction(0, 1), Fraction(0, 1), Fraction(0, 1), Fraction(0, 1), Fraction(0, 1), Fraction(0, 1)]
++
++    return {
++        "tree": (8, tree_edges, eta_tree),
++        "ring_day": (8, ring_edges, eta_ring_day),
++        "ring_coboundary": (8, ring_edges, eta_ring_coboundary),
++        "sparse_3loop": (8, sparse_3loop_edges, eta_3loop_day),
++        "cube_5loop": (8, cube_edges, [Fraction(1, 1)] + [Fraction(0, 1)] * 11),
++        "bridge_loop": (8, bridge_loop_edges, eta_bridge_day),
++    }
++
++
++def build_study_payload() -> dict[str, Any]:
++    """Compute complete pure-Z/Q Operators 2 & 3 payload for aska-physical/venturi-collars."""
++    # Pillar 1: Head cascades (K=1,2,4,8 uniform + unequal control), convolution attenuation, choke vs runaway
++    h_total = Fraction(8, 1)
++    uniform_cascades = [
++        evaluate_head_cascade_exact(h_total, [h_total / k] * k)
++        for k in (1, 2, 4, 8)
++    ]
++    unequal_cascade = evaluate_head_cascade_exact(
++        h_total, [Fraction(4, 1), Fraction(4, 3), Fraction(4, 3), Fraction(4, 3)]
++    )
++
++    added_storage_attenuation = [
++        evaluate_cascade_attenuation_exact(k, Fraction(1, 2), 16)
++        for k in (1, 2, 4, 8)
++    ]
++    # Law-2b fixed-mean-residence-time control (tau=7, alpha_K = K/(K+7)) -> honest non-monotone disclosure
++    fixed_storage_control = [
++        evaluate_cascade_attenuation_exact(k, Fraction(k, k + 7), 16)
++        for k in (1, 2, 8)
++    ]
++
++    choke_contractive = evaluate_choke_feedback_exact(Fraction(1, 1), Fraction(1, 1), Fraction(1, 4), 5, "contractive")
++    choke_runaway = evaluate_choke_feedback_exact(Fraction(1, 1), Fraction(1, 1), Fraction(1, 4), 5, "runaway")
++    runaway_over_contractive = Fraction(choke_runaway["g_final"]) / Fraction(choke_contractive["g_final"])
++
++    # Pillar 2: Kirchhoff circulation + diurnal reversal + blockage survival
++    graphs = _canonical_graphs()
++    n_t, e_t, eta_t = graphs["tree"]
++    n_r, e_r, eta_r_day = graphs["ring_day"]
++    _, _, eta_r_cob = graphs["ring_coboundary"]
++    n_s, e_s, eta_s_day = graphs["sparse_3loop"]
++    n_c, e_c, _ = graphs["cube_5loop"]
++    n_b, e_b, eta_b_day = graphs["bridge_loop"]
++
++    vent_tree = solve_kirchhoff_circulation_exact(n_t, e_t, [Fraction(1, 1)] * len(e_t), eta_t)
++    vent_ring_cob = solve_kirchhoff_circulation_exact(n_r, e_r, [Fraction(1, 1)] * len(e_r), eta_r_cob)
++    vent_ring_day = solve_kirchhoff_circulation_exact(n_r, e_r, [Fraction(1, 1)] * len(e_r), eta_r_day)
++    vent_ring_night = solve_kirchhoff_circulation_exact(n_r, e_r, [Fraction(1, 1)] * len(e_r), [-x for x in eta_r_day])
++    diurnal_exact_reversal = all(
++        Fraction(qd) == -Fraction(qn)
++        for qd, qn in zip(vent_ring_day["flow_vector"], vent_ring_night["flow_vector"])
++    )
++    vent_3loop_day = solve_kirchhoff_circulation_exact(n_s, e_s, [Fraction(1, 1)] * len(e_s), eta_s_day)
++
++    blockage_frontier = {
++        "tree_duct": evaluate_duct_blockage_survival_exact(n_t, e_t),
++        "ring_duct": evaluate_duct_blockage_survival_exact(n_r, e_r),
++        "redundant_collar_3loop": evaluate_duct_blockage_survival_exact(n_s, e_s),
++        "cube_collar_5loop": evaluate_duct_blockage_survival_exact(n_c, e_c),
++    }
++
++    # Pillar 3: Receiving-side dock#8 pass/fail controls (1 PASS + 5 distinct FAIL controls)
++    gate_pass = evaluate_receiving_collar_gate(
++        label="pass_balanced_contractive_3loop_collar",
++        total_head=h_total,
++        stage_heads=[Fraction(2, 1)] * 4,
++        choke_mode="contractive",
++        choke_coeff=Fraction(1, 4),
++        choke_steps=5,
++        n_nodes=n_s,
++        edges=e_s,
++        conductances=[Fraction(1, 1)] * len(e_s),
++        eta=eta_s_day,
++    )
++    gate_fail_runaway = evaluate_receiving_collar_gate(
++        label="fail_runaway_feedback_blowup",
++        total_head=h_total,
++        stage_heads=[Fraction(2, 1)] * 4,
++        choke_mode="runaway",
++        choke_coeff=Fraction(1, 4),
++        choke_steps=5,
++        n_nodes=n_s,
++        edges=e_s,
++        conductances=[Fraction(1, 1)] * len(e_s),
++        eta=eta_s_day,
++    )
++    gate_fail_unequal = evaluate_receiving_collar_gate(
++        label="fail_unbalanced_stage_partition",
++        total_head=h_total,
++        stage_heads=[Fraction(4, 1), Fraction(4, 3), Fraction(4, 3), Fraction(4, 3)],
++        choke_mode="contractive",
++        choke_coeff=Fraction(1, 4),
++        choke_steps=5,
++        n_nodes=n_s,
++        edges=e_s,
++        conductances=[Fraction(1, 1)] * len(e_s),
++        eta=eta_s_day,
++    )
++    gate_fail_tree = evaluate_receiving_collar_gate(
++        label="fail_tree_duct_zero_circulation",
++        total_head=h_total,
++        stage_heads=[Fraction(2, 1)] * 4,
++        choke_mode="contractive",
++        choke_coeff=Fraction(1, 4),
++        choke_steps=5,
++        n_nodes=n_t,
++        edges=e_t,
++        conductances=[Fraction(1, 1)] * len(e_t),
++        eta=eta_t,
++    )
++    gate_fail_coboundary = evaluate_receiving_collar_gate(
++        label="fail_coboundary_blocked_loop",
++        total_head=h_total,
++        stage_heads=[Fraction(2, 1)] * 4,
++        choke_mode="contractive",
++        choke_coeff=Fraction(1, 4),
++        choke_steps=5,
++        n_nodes=n_r,
++        edges=e_r,
++        conductances=[Fraction(1, 1)] * len(e_r),
++        eta=eta_r_cob,
++    )
++    gate_fail_bridge = evaluate_receiving_collar_gate(
++        label="fail_single_point_bridge_blockage",
++        total_head=h_total,
++        stage_heads=[Fraction(2, 1)] * 4,
++        choke_mode="contractive",
++        choke_coeff=Fraction(1, 4),
++        choke_steps=5,
++        n_nodes=n_b,
++        edges=e_b,
++        conductances=[Fraction(1, 1)] * len(e_b),
++        eta=eta_b_day,
++    )
++
++    gate_checks = {
++        "positive_control_passes": gate_pass["passed"] is True,
++        "rejects_runaway_feedback": gate_fail_runaway["failed_reasons"] == ["CHOKE_NOT_CONTRACTIVE"],
++        "rejects_unequal_stage_partition": gate_fail_unequal["failed_reasons"] == ["NONZERO_JENSEN_EXCESS"],
++        "rejects_tree_duct_zero_circulation": gate_fail_tree["failed_reasons"] == [
++            "BETTI1_ZERO_NO_CYCLE",
++            "ZERO_PASSIVE_CIRCULATION",
++            "SINGLE_EDGE_BLOCKAGE_VULNERABLE",
++        ],
++        "rejects_coboundary_blocked_loop": gate_fail_coboundary["failed_reasons"] == ["ZERO_PASSIVE_CIRCULATION"],
++        "rejects_single_point_bridge_blockage": gate_fail_bridge["failed_reasons"] == ["SINGLE_EDGE_BLOCKAGE_VULNERABLE"],
++        "diurnal_exact_reversal": diurnal_exact_reversal,
++        "added_storage_monotone_peak_drop": (
++            Fraction(added_storage_attenuation[0]["peak_outflow"])
++            > Fraction(added_storage_attenuation[1]["peak_outflow"])
++            > Fraction(added_storage_attenuation[2]["peak_outflow"])
++            > Fraction(added_storage_attenuation[3]["peak_outflow"])
++        ),
++        "fixed_storage_nonmonotone_disclosed": (
++            Fraction(fixed_storage_control[1]["peak_outflow"]) < Fraction(fixed_storage_control[0]["peak_outflow"])
++            and Fraction(fixed_storage_control[1]["peak_outflow"]) < Fraction(fixed_storage_control[2]["peak_outflow"])
++        ),
++        "runaway_exceeds_500x_contractive": runaway_over_contractive > 500,
++    }
++    failed_invariants = [k for k, ok in gate_checks.items() if not ok]
++    if failed_invariants:
++        raise VenturiBioError("STUDY_INVARIANT_FAILED", f"failed invariants: {failed_invariants}")
++
++    return {
++        "target_repository": "aska-physical/venturi-collars",
++        "target_baseline_commit": "d53f85a35d17a7bd46d0b5320c8879fc9f381978",
++        "target_code_anchors": [
++            "verify.py:17-41 (1D duct & K_venturi gradual vs abrupt diffuser)",
++            "verify.py:68-69 (hard reed amplitude clamp min(0.0040, ...))",
++            "verify.py:109-125 (isolated duct sweep & abrupt 45-deg baffle control)",
++        ],
++        "claim_scope": _CLAIM_SCOPE,
++        "pillar_1_cascaded_choke_operator2": {
++            "uniform_head_cascades": uniform_cascades,
++            "unequal_head_cascade_control": unequal_cascade,
++            "added_storage_attenuation": added_storage_attenuation,
++            "fixed_storage_nonmonotone_control": fixed_storage_control,
++            "choke_contractive": choke_contractive,
++            "choke_runaway": choke_runaway,
++            "runaway_to_contractive_g_ratio": frac_str(runaway_over_contractive),
++        },
++        "pillar_2_cycle_ventilation_operator3": {
++            "tree_duct_zero_flow": vent_tree,
++            "ring_duct_coboundary_zero_flow": vent_ring_cob,
++            "ring_duct_noncoboundary_day": vent_ring_day,
++            "ring_duct_noncoboundary_night": vent_ring_night,
++            "diurnal_exact_reversal": diurnal_exact_reversal,
++            "redundant_3loop_collar_day": vent_3loop_day,
++            "blockage_survival_frontier": blockage_frontier,
++        },
++        "pillar_3_receiving_gate_controls": {
++            "pass_balanced_contractive_3loop": gate_pass,
++            "fail_runaway_feedback": gate_fail_runaway,
++            "fail_unbalanced_stages": gate_fail_unequal,
++            "fail_tree_duct": gate_fail_tree,
++            "fail_coboundary_loop": gate_fail_coboundary,
++            "fail_bridge_blockage": gate_fail_bridge,
++        },
++        "invariant_checks": gate_checks,
++        "all_passed": True,
++    }
++
++
++def build_certificate() -> dict[str, Any]:
++    payload = build_study_payload()
++    payload_sha256 = hashlib.sha256(canonical_json_bytes(payload)).hexdigest()
++    envelope = {
++        "schema": CERT_SCHEMA,
++        "study_id": CERT_STUDY_ID,
++        "claim_scope": _CLAIM_SCOPE,
++        "payload_sha256": payload_sha256,
++        "payload": payload,
++    }
++    certificate_sha256 = hashlib.sha256(canonical_json_bytes(envelope)).hexdigest()
++    return {
++        "schema": CERT_SCHEMA,
++        "study_id": CERT_STUDY_ID,
++        "claim_scope": _CLAIM_SCOPE,
++        "payload_sha256": payload_sha256,
++        "certificate_sha256": certificate_sha256,
++        "payload": payload,
++    }
++
++
++def verify_certificate_dict(cert: Any) -> dict[str, Any]:
++    """Fail-closed verification of a parsed certificate dictionary."""
++    if type(cert) is not dict:
++        raise VenturiBioError("CERT_NOT_DICT", "certificate root must be a JSON object")
++    if set(cert.keys()) != _CERT_KEYS:
++        raise VenturiBioError("CERT_SCHEMA_KEYS", f"unexpected keys: {sorted(cert.keys())}")
++    if cert["schema"] != CERT_SCHEMA:
++        raise VenturiBioError("CERT_SCHEMA_MISMATCH", "schema mismatch")
++    if cert["study_id"] != CERT_STUDY_ID:
++        raise VenturiBioError("CERT_STUDY_ID_MISMATCH", "study_id mismatch")
++    if cert["claim_scope"] != _CLAIM_SCOPE:
++        raise VenturiBioError("CERT_CLAIM_SCOPE_MISMATCH", "claim_scope mismatch")
++
++    stored_payload_sha = _require_sha256_hex(cert["payload_sha256"], "payload_sha256")
++    stored_cert_sha = _require_sha256_hex(cert["certificate_sha256"], "certificate_sha256")
++
++    computed_payload_sha = hashlib.sha256(canonical_json_bytes(cert["payload"])).hexdigest()
++    if not hmac.compare_digest(stored_payload_sha, computed_payload_sha):
++        raise VenturiBioError("PAYLOAD_SHA_MISMATCH", "payload_sha256 mismatch")
++
++    envelope = {
++        "schema": cert["schema"],
++        "study_id": cert["study_id"],
++        "claim_scope": cert["claim_scope"],
++        "payload_sha256": stored_payload_sha,
++        "payload": cert["payload"],
++    }
++    computed_cert_sha = hashlib.sha256(canonical_json_bytes(envelope)).hexdigest()
++    if not hmac.compare_digest(stored_cert_sha, computed_cert_sha):
++        raise VenturiBioError("CERTIFICATE_SHA_MISMATCH", "certificate_sha256 mismatch")
++
++    expected = build_certificate()
++    if not hmac.compare_digest(computed_payload_sha, expected["payload_sha256"]):
++        raise VenturiBioError("RECOMPUTED_PAYLOAD_DRIFT", "payload digest differs from exact recomputation")
++
++    return {
++        "valid": True,
++        "study_id": CERT_STUDY_ID,
++        "payload_sha256": computed_payload_sha,
++        "certificate_sha256": computed_cert_sha,
++    }
++
++
++def check_certificate_file(path: Path) -> dict[str, Any]:
++    if not isinstance(path, Path):
++        raise VenturiBioError("INVALID_PATH_TYPE", "path must be pathlib.Path")
++    _require_no_symlink_path(path)
++    if not path.is_file():
++        raise VenturiBioError("CERT_FILE_NOT_FOUND", f"certificate file not found: {path}")
++    if path.stat().st_size > MAX_JSON_BYTES:
++        raise VenturiBioError("CERT_FILE_TOO_LARGE", "certificate file exceeds byte cap")
++    raw = path.read_bytes()
++    if b"\r\n" in raw:
++        raise VenturiBioError("CRLF_FORBIDDEN", "CRLF line endings forbidden in certificate")
++    try:
++        text = raw.decode("utf-8")
++    except UnicodeDecodeError as exc:
++        raise VenturiBioError("INVALID_UTF8", f"invalid UTF-8: {exc}") from exc
++    parsed = parse_strict_json(text)
++    canonical_raw = canonical_json_bytes(parsed)
++    if raw not in (canonical_raw, canonical_raw + b"\n"):
++        raise VenturiBioError("NON_CANONICAL_CERT_BYTES", "certificate file is not canonical JSON")
++    return verify_certificate_dict(parsed)
++
++
++def write_certificate_file(path: Path) -> dict[str, Any]:
++    _require_no_symlink_path(path)
++    cert = build_certificate()
++    raw = canonical_json_bytes(cert) + b"\n"
++    path.parent.mkdir(parents=True, exist_ok=True)
++    path.write_bytes(raw)
++    return check_certificate_file(path)
++
++
++def main(argv: list[str] | None = None) -> int:
++    parser = argparse.ArgumentParser(
++        description="Exact-Q receiving-side checker for cascaded choke & cycle-space passive ventilation."
++    )
++    parser.add_argument("--standalone", action="store_true", help="Run full standalone exact verification")
++    parser.add_argument("--json", action="store_true", help="Emit canonical JSON certificate to stdout")
++    parser.add_argument("--write", nargs="?", const=str(DEFAULT_CERT_PATH), help="Write canonical certificate file")
++    parser.add_argument("--check", type=str, help="Fail-closed verification of a certificate JSON file")
++    args = parser.parse_args(argv)
++
++    try:
++        if args.check is not None:
++            res = check_certificate_file(Path(args.check))
++            print(
++                f"OK {CERT_STUDY_ID} payload_sha256={res['payload_sha256']} "
++                f"certificate_sha256={res['certificate_sha256']}"
++            )
++            return 0
++        if args.write is not None:
++            res = write_certificate_file(Path(args.write))
++            print(
++                f"WROTE {CERT_STUDY_ID} payload_sha256={res['payload_sha256']} "
++                f"certificate_sha256={res['certificate_sha256']}"
++            )
++            return 0
++        cert = build_certificate()
++        if args.json:
++            sys.stdout.buffer.write(canonical_json_bytes(cert) + b"\n")
++            return 0
++        print(
++            f"OK {CERT_STUDY_ID} payload_sha256={cert['payload_sha256']} "
++            f"certificate_sha256={cert['certificate_sha256']} "
++            f"all_passed={cert['payload']['all_passed']}"
++        )
++        return 0
++    except (VenturiBioError, ValueError, RecursionError, OSError) as exc:
++        print(f"REJECT {exc}", file=sys.stderr)
++        return 2
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+diff --git a/studies/cascaded-choke-and-cycle-ventilation-audit/cascaded_cycle_ventilation_certificate.json b/studies/cascaded-choke-and-cycle-ventilation-audit/cascaded_cycle_ventilation_certificate.json
+new file mode 100644
+index 0000000..40f4644
+--- /dev/null
++++ b/studies/cascaded-choke-and-cycle-ventilation-audit/cascaded_cycle_ventilation_certificate.json
+@@ -0,0 +1 @@
++{"certificate_sha256":"b357c1e326459d82ab8805d1853d5af885c8b53d73409d2a6b6d4677ac751f02","claim_scope":"model_and_checker_only_no_bench_measurement","payload":{"all_passed":true,"claim_scope":"model_and_checker_only_no_bench_measurement","invariant_checks":{"added_storage_monotone_peak_drop":true,"diurnal_exact_reversal":true,"fixed_storage_nonmonotone_disclosed":true,"positive_control_passes":true,"rejects_coboundary_blocked_loop":true,"rejects_runaway_feedback":true,"rejects_single_point_bridge_blockage":true,"rejects_tree_duct_zero_circulation":true,"rejects_unequal_stage_partition":true,"runaway_exceeds_500x_contractive":true},"pillar_1_cascaded_choke_operator2":{"added_storage_attenuation":[{"alpha":"1/2","closed_form_verified":true,"k_stages":1,"peak_outflow":"1/2","peak_step":0,"steps":16},{"alpha":"1/2","closed_form_verified":true,"k_stages":2,"peak_outflow":"1/4","peak_step":0,"steps":16},{"alpha":"1/2","closed_form_verified":true,"k_stages":4,"peak_outflow":"5/32","peak_step":2,"steps":16},{"alpha":"1/2","closed_form_verified":true,"k_stages":8,"peak_outflow":"429/4096","peak_step":6,"steps":16}],"choke_contractive":{"feedback_coeff":"1/4","g0":"1/1","g_final":"529177918180/1014556267661","head":"1/1","lyapunov_bound_verified":true,"mode":"contractive","q_final":"529177918180/1014556267661","ratio_g_final_to_g0":"529177918180/1014556267661","steps":5,"strictly_contracting":true,"strictly_expanding":false},"choke_runaway":{"feedback_coeff":"1/4","g0":"1/1","g_final":"1921631425503369142624569066778423040232394594626827836908229255022210544005/7067388259113537318333190002971674063309935587502475832486424805170479104","head":"1/1","lyapunov_bound_verified":false,"mode":"runaway","q_final":"1921631425503369142624569066778423040232394594626827836908229255022210544005/7067388259113537318333190002971674063309935587502475832486424805170479104","ratio_g_final_to_g0":"1921631425503369142624569066778423040232394594626827836908229255022210544005/7067388259113537318333190002971674063309935587502475832486424805170479104","steps":5,"strictly_contracting":false,"strictly_expanding":true},"fixed_storage_nonmonotone_control":[{"alpha":"1/8","closed_form_verified":true,"k_stages":1,"peak_outflow":"1/8","peak_step":0,"steps":16},{"alpha":"2/9","closed_form_verified":true,"k_stages":2,"peak_outflow":"5488/59049","peak_step":3,"steps":16},{"alpha":"8/15","closed_form_verified":true,"k_stages":8,"peak_outflow":"1129026575925248/9730975341796875","peak_step":6,"steps":16}],"runaway_to_contractive_g_ratio":"389920641375757033104380075629846149797101340397837107062726218950372893836686639784461/747981161185495218074259486674187698866370646860891077326185738302245246449582342144","unequal_head_cascade_control":{"force_reduction_factor":"3/1","is_uniform":false,"jensen_excess":"16/3","jensen_identity_verified":true,"k_stages":4,"peak_moment_reduction_factor":"8/1","stage_heads":["4/1","4/3","4/3","4/3"],"total_head":"8/1","total_moment_reduction_factor":"36/5"},"uniform_head_cascades":[{"force_reduction_factor":"1/1","is_uniform":true,"jensen_excess":"0/1","jensen_identity_verified":true,"k_stages":1,"peak_moment_reduction_factor":"1/1","stage_heads":["8/1"],"total_head":"8/1","total_moment_reduction_factor":"1/1"},{"force_reduction_factor":"2/1","is_uniform":true,"jensen_excess":"0/1","jensen_identity_verified":true,"k_stages":2,"peak_moment_reduction_factor":"8/1","stage_heads":["4/1","4/1"],"total_head":"8/1","total_moment_reduction_factor":"4/1"},{"force_reduction_factor":"4/1","is_uniform":true,"jensen_excess":"0/1","jensen_identity_verified":true,"k_stages":4,"peak_moment_reduction_factor":"64/1","stage_heads":["2/1","2/1","2/1","2/1"],"total_head":"8/1","total_moment_reduction_factor":"16/1"},{"force_reduction_factor":"8/1","is_uniform":true,"jensen_excess":"0/1","jensen_identity_verified":true,"k_stages":8,"peak_moment_reduction_factor":"512/1","stage_heads":["1/1","1/1","1/1","1/1","1/1","1/1","1/1","1/1"],"total_head":"8/1","total_moment_reduction_factor":"64/1"}]},"pillar_2_cycle_ventilation_operator3":{"blockage_survival_frontier":{"cube_collar_5loop":{"beta1":5,"cut1_disconnect_fraction":"0/1","cut1_survival_fraction":"1/1","cut1_survive_count":12,"cut1_total":12,"cut2_disconnect_fraction":"0/1","cut2_survival_fraction":"1/1","cut2_survive_count":66,"cut2_total":66,"n_edges":12,"n_nodes":8},"redundant_collar_3loop":{"beta1":3,"cut1_disconnect_fraction":"0/1","cut1_survival_fraction":"1/1","cut1_survive_count":10,"cut1_total":10,"cut2_disconnect_fraction":"7/45","cut2_survival_fraction":"38/45","cut2_survive_count":38,"cut2_total":45,"n_edges":10,"n_nodes":8},"ring_duct":{"beta1":1,"cut1_disconnect_fraction":"0/1","cut1_survival_fraction":"1/1","cut1_survive_count":8,"cut1_total":8,"cut2_disconnect_fraction":"1/1","cut2_survival_fraction":"0/1","cut2_survive_count":0,"cut2_total":28,"n_edges":8,"n_nodes":8},"tree_duct":{"beta1":0,"cut1_disconnect_fraction":"1/1","cut1_survival_fraction":"0/1","cut1_survive_count":0,"cut1_total":7,"cut2_disconnect_fraction":"1/1","cut2_survival_fraction":"0/1","cut2_survive_count":0,"cut2_total":21,"n_edges":7,"n_nodes":8}},"diurnal_exact_reversal":true,"redundant_3loop_collar_day":{"beta1":3,"convective_power":"15/14","cycle_basis_rank_verified":true,"dual_solver_verified":true,"flow_vector":["15/28","15/28","15/28","1/7","1/28","1/28","1/28","1/7","-11/28","3/28"],"has_nonzero_circulation":true,"kirchhoff_conservation_verified":true,"n_components":1,"n_edges":10,"n_nodes":8,"power_balance_verified":true},"ring_duct_coboundary_zero_flow":{"beta1":1,"convective_power":"0/1","cycle_basis_rank_verified":true,"dual_solver_verified":true,"flow_vector":["0/1","0/1","0/1","0/1","0/1","0/1","0/1","0/1"],"has_nonzero_circulation":false,"kirchhoff_conservation_verified":true,"n_components":1,"n_edges":8,"n_nodes":8,"power_balance_verified":true},"ring_duct_noncoboundary_day":{"beta1":1,"convective_power":"1/2","cycle_basis_rank_verified":true,"dual_solver_verified":true,"flow_vector":["1/4","1/4","1/4","1/4","1/4","1/4","1/4","1/4"],"has_nonzero_circulation":true,"kirchhoff_conservation_verified":true,"n_components":1,"n_edges":8,"n_nodes":8,"power_balance_verified":true},"ring_duct_noncoboundary_night":{"beta1":1,"convective_power":"1/2","cycle_basis_rank_verified":true,"dual_solver_verified":true,"flow_vector":["-1/4","-1/4","-1/4","-1/4","-1/4","-1/4","-1/4","-1/4"],"has_nonzero_circulation":true,"kirchhoff_conservation_verified":true,"n_components":1,"n_edges":8,"n_nodes":8,"power_balance_verified":true},"tree_duct_zero_flow":{"beta1":0,"convective_power":"0/1","cycle_basis_rank_verified":true,"dual_solver_verified":true,"flow_vector":["0/1","0/1","0/1","0/1","0/1","0/1","0/1"],"has_nonzero_circulation":false,"kirchhoff_conservation_verified":true,"n_components":1,"n_edges":7,"n_nodes":8,"power_balance_verified":true}},"pillar_3_receiving_gate_controls":{"fail_bridge_blockage":{"blockage":{"beta1":2,"cut1_disconnect_fraction":"1/9","cut1_survival_fraction":"8/9","cut1_survive_count":8,"cut1_total":9,"cut2_disconnect_fraction":"5/9","cut2_survival_fraction":"4/9","cut2_survive_count":16,"cut2_total":36,"n_edges":9,"n_nodes":8},"cascade":{"force_reduction_factor":"4/1","is_uniform":true,"jensen_excess":"0/1","jensen_identity_verified":true,"k_stages":4,"peak_moment_reduction_factor":"64/1","stage_heads":["2/1","2/1","2/1","2/1"],"total_head":"8/1","total_moment_reduction_factor":"16/1"},"choke":{"feedback_coeff":"1/4","g0":"1/1","g_final":"529177918180/1014556267661","head":"1/1","lyapunov_bound_verified":true,"mode":"contractive","q_final":"529177918180/1014556267661","ratio_g_final_to_g0":"529177918180/1014556267661","steps":5,"strictly_contracting":true,"strictly_expanding":false},"failed_reasons":["SINGLE_EDGE_BLOCKAGE_VULNERABLE"],"label":"fail_single_point_bridge_blockage","passed":false,"ventilation":{"beta1":2,"convective_power":"1/1","cycle_basis_rank_verified":true,"dual_solver_verified":true,"flow_vector":["1/2","1/2","1/2","1/2","0/1","0/1","0/1","0/1","0/1"],"has_nonzero_circulation":true,"kirchhoff_conservation_verified":true,"n_components":1,"n_edges":9,"n_nodes":8,"power_balance_verified":true}},"fail_coboundary_loop":{"blockage":{"beta1":1,"cut1_disconnect_fraction":"0/1","cut1_survival_fraction":"1/1","cut1_survive_count":8,"cut1_total":8,"cut2_disconnect_fraction":"1/1","cut2_survival_fraction":"0/1","cut2_survive_count":0,"cut2_total":28,"n_edges":8,"n_nodes":8},"cascade":{"force_reduction_factor":"4/1","is_uniform":true,"jensen_excess":"0/1","jensen_identity_verified":true,"k_stages":4,"peak_moment_reduction_factor":"64/1","stage_heads":["2/1","2/1","2/1","2/1"],"total_head":"8/1","total_moment_reduction_factor":"16/1"},"choke":{"feedback_coeff":"1/4","g0":"1/1","g_final":"529177918180/1014556267661","head":"1/1","lyapunov_bound_verified":true,"mode":"contractive","q_final":"529177918180/1014556267661","ratio_g_final_to_g0":"529177918180/1014556267661","steps":5,"strictly_contracting":true,"strictly_expanding":false},"failed_reasons":["ZERO_PASSIVE_CIRCULATION"],"label":"fail_coboundary_blocked_loop","passed":false,"ventilation":{"beta1":1,"convective_power":"0/1","cycle_basis_rank_verified":true,"dual_solver_verified":true,"flow_vector":["0/1","0/1","0/1","0/1","0/1","0/1","0/1","0/1"],"has_nonzero_circulation":false,"kirchhoff_conservation_verified":true,"n_components":1,"n_edges":8,"n_nodes":8,"power_balance_verified":true}},"fail_runaway_feedback":{"blockage":{"beta1":3,"cut1_disconnect_fraction":"0/1","cut1_survival_fraction":"1/1","cut1_survive_count":10,"cut1_total":10,"cut2_disconnect_fraction":"7/45","cut2_survival_fraction":"38/45","cut2_survive_count":38,"cut2_total":45,"n_edges":10,"n_nodes":8},"cascade":{"force_reduction_factor":"4/1","is_uniform":true,"jensen_excess":"0/1","jensen_identity_verified":true,"k_stages":4,"peak_moment_reduction_factor":"64/1","stage_heads":["2/1","2/1","2/1","2/1"],"total_head":"8/1","total_moment_reduction_factor":"16/1"},"choke":{"feedback_coeff":"1/4","g0":"1/1","g_final":"1921631425503369142624569066778423040232394594626827836908229255022210544005/7067388259113537318333190002971674063309935587502475832486424805170479104","head":"1/1","lyapunov_bound_verified":false,"mode":"runaway","q_final":"1921631425503369142624569066778423040232394594626827836908229255022210544005/7067388259113537318333190002971674063309935587502475832486424805170479104","ratio_g_final_to_g0":"1921631425503369142624569066778423040232394594626827836908229255022210544005/7067388259113537318333190002971674063309935587502475832486424805170479104","steps":5,"strictly_contracting":false,"strictly_expanding":true},"failed_reasons":["CHOKE_NOT_CONTRACTIVE"],"label":"fail_runaway_feedback_blowup","passed":false,"ventilation":{"beta1":3,"convective_power":"15/14","cycle_basis_rank_verified":true,"dual_solver_verified":true,"flow_vector":["15/28","15/28","15/28","1/7","1/28","1/28","1/28","1/7","-11/28","3/28"],"has_nonzero_circulation":true,"kirchhoff_conservation_verified":true,"n_components":1,"n_edges":10,"n_nodes":8,"power_balance_verified":true}},"fail_tree_duct":{"blockage":{"beta1":0,"cut1_disconnect_fraction":"1/1","cut1_survival_fraction":"0/1","cut1_survive_count":0,"cut1_total":7,"cut2_disconnect_fraction":"1/1","cut2_survival_fraction":"0/1","cut2_survive_count":0,"cut2_total":21,"n_edges":7,"n_nodes":8},"cascade":{"force_reduction_factor":"4/1","is_uniform":true,"jensen_excess":"0/1","jensen_identity_verified":true,"k_stages":4,"peak_moment_reduction_factor":"64/1","stage_heads":["2/1","2/1","2/1","2/1"],"total_head":"8/1","total_moment_reduction_factor":"16/1"},"choke":{"feedback_coeff":"1/4","g0":"1/1","g_final":"529177918180/1014556267661","head":"1/1","lyapunov_bound_verified":true,"mode":"contractive","q_final":"529177918180/1014556267661","ratio_g_final_to_g0":"529177918180/1014556267661","steps":5,"strictly_contracting":true,"strictly_expanding":false},"failed_reasons":["BETTI1_ZERO_NO_CYCLE","ZERO_PASSIVE_CIRCULATION","SINGLE_EDGE_BLOCKAGE_VULNERABLE"],"label":"fail_tree_duct_zero_circulation","passed":false,"ventilation":{"beta1":0,"convective_power":"0/1","cycle_basis_rank_verified":true,"dual_solver_verified":true,"flow_vector":["0/1","0/1","0/1","0/1","0/1","0/1","0/1"],"has_nonzero_circulation":false,"kirchhoff_conservation_verified":true,"n_components":1,"n_edges":7,"n_nodes":8,"power_balance_verified":true}},"fail_unbalanced_stages":{"blockage":{"beta1":3,"cut1_disconnect_fraction":"0/1","cut1_survival_fraction":"1/1","cut1_survive_count":10,"cut1_total":10,"cut2_disconnect_fraction":"7/45","cut2_survival_fraction":"38/45","cut2_survive_count":38,"cut2_total":45,"n_edges":10,"n_nodes":8},"cascade":{"force_reduction_factor":"3/1","is_uniform":false,"jensen_excess":"16/3","jensen_identity_verified":true,"k_stages":4,"peak_moment_reduction_factor":"8/1","stage_heads":["4/1","4/3","4/3","4/3"],"total_head":"8/1","total_moment_reduction_factor":"36/5"},"choke":{"feedback_coeff":"1/4","g0":"1/1","g_final":"529177918180/1014556267661","head":"1/1","lyapunov_bound_verified":true,"mode":"contractive","q_final":"529177918180/1014556267661","ratio_g_final_to_g0":"529177918180/1014556267661","steps":5,"strictly_contracting":true,"strictly_expanding":false},"failed_reasons":["NONZERO_JENSEN_EXCESS"],"label":"fail_unbalanced_stage_partition","passed":false,"ventilation":{"beta1":3,"convective_power":"15/14","cycle_basis_rank_verified":true,"dual_solver_verified":true,"flow_vector":["15/28","15/28","15/28","1/7","1/28","1/28","1/28","1/7","-11/28","3/28"],"has_nonzero_circulation":true,"kirchhoff_conservation_verified":true,"n_components":1,"n_edges":10,"n_nodes":8,"power_balance_verified":true}},"pass_balanced_contractive_3loop":{"blockage":{"beta1":3,"cut1_disconnect_fraction":"0/1","cut1_survival_fraction":"1/1","cut1_survive_count":10,"cut1_total":10,"cut2_disconnect_fraction":"7/45","cut2_survival_fraction":"38/45","cut2_survive_count":38,"cut2_total":45,"n_edges":10,"n_nodes":8},"cascade":{"force_reduction_factor":"4/1","is_uniform":true,"jensen_excess":"0/1","jensen_identity_verified":true,"k_stages":4,"peak_moment_reduction_factor":"64/1","stage_heads":["2/1","2/1","2/1","2/1"],"total_head":"8/1","total_moment_reduction_factor":"16/1"},"choke":{"feedback_coeff":"1/4","g0":"1/1","g_final":"529177918180/1014556267661","head":"1/1","lyapunov_bound_verified":true,"mode":"contractive","q_final":"529177918180/1014556267661","ratio_g_final_to_g0":"529177918180/1014556267661","steps":5,"strictly_contracting":true,"strictly_expanding":false},"failed_reasons":[],"label":"pass_balanced_contractive_3loop_collar","passed":true,"ventilation":{"beta1":3,"convective_power":"15/14","cycle_basis_rank_verified":true,"dual_solver_verified":true,"flow_vector":["15/28","15/28","15/28","1/7","1/28","1/28","1/28","1/7","-11/28","3/28"],"has_nonzero_circulation":true,"kirchhoff_conservation_verified":true,"n_components":1,"n_edges":10,"n_nodes":8,"power_balance_verified":true}}},"target_baseline_commit":"d53f85a35d17a7bd46d0b5320c8879fc9f381978","target_code_anchors":["verify.py:17-41 (1D duct & K_venturi gradual vs abrupt diffuser)","verify.py:68-69 (hard reed amplitude clamp min(0.0040, ...))","verify.py:109-125 (isolated duct sweep & abrupt 45-deg baffle control)"],"target_repository":"aska-physical/venturi-collars"},"payload_sha256":"4d84ea71121f6db6af4bbbd7078954955322acc8aa112ab0ecd788cdbc254492","schema":"venturi_collars.cascaded_cycle_ventilation.certificate.v1","study_id":"VENTURI-BIO-OP23"}
+diff --git a/studies/cascaded-choke-and-cycle-ventilation-audit/test_cascaded_cycle_ventilation_r5.py b/studies/cascaded-choke-and-cycle-ventilation-audit/test_cascaded_cycle_ventilation_r5.py
+new file mode 100644
+index 0000000..f6b2bd4
+--- /dev/null
++++ b/studies/cascaded-choke-and-cycle-ventilation-audit/test_cascaded_cycle_ventilation_r5.py
+@@ -0,0 +1,419 @@
++#!/usr/bin/env python3
++"""
++Assertion-free R5 verification & Zone-B adversarial test suite for
++`cascaded_cycle_ventilation_audit.py` (`aska-physical/venturi-collars`, Operators 2 & 3).
++
++Runs cleanly under:
++  python3 -I -B test_cascaded_cycle_ventilation_r5.py
++  python3 -I -O -B test_cascaded_cycle_ventilation_r5.py
++  python3 -I -B -W error test_cascaded_cycle_ventilation_r5.py
++  PYTHONHASHSEED=42 python3 -I -B test_cascaded_cycle_ventilation_r5.py
++
++Zero bare `assert` statements. Zero floats on trust paths. Zero external dependencies.
++"""
++from __future__ import annotations
++
++from collections.abc import Sequence
++from fractions import Fraction
++import hashlib
++import io
++import json
++import os
++from pathlib import Path
++import subprocess
++import sys
++import tempfile
++import unittest
++from unittest import mock
++
++HERE = Path(__file__).resolve().parent
++if str(HERE) not in sys.path:
++    sys.path.insert(0, str(HERE))
++
++import cascaded_cycle_ventilation_audit as mod
++
++
++class _LyingSequence(Sequence):
++    """Adversarial Sequence whose __len__ lies relative to iteration."""
++
++    def __getitem__(self, idx: int) -> int:
++        if idx == 0:
++            return 1
++        raise IndexError(idx)
++
++    def __len__(self) -> int:
++        return 2
++
++
++class _IntSubclass(int):
++    pass
++
++
++class _StrSubclass(str):
++    pass
++
++
++class TestPrimitivesAndJsonGuards(unittest.TestCase):
++    def _assert_err(self, code: str, fn, *args, **kwargs) -> None:
++        with self.assertRaises(mod.VenturiBioError) as ctx:
++            fn(*args, **kwargs)
++        self.assertEqual(ctx.exception.code, code)
++
++    def test_exact_int_fraction_and_seq_boundaries(self) -> None:
++        self.assertEqual(mod.require_exact_int(5, "x", min_val=5, max_val=5), 5)
++        self._assert_err("INVALID_INT", mod.require_exact_int, True, "x")
++        self._assert_err("INVALID_INT", mod.require_exact_int, _IntSubclass(3), "x")
++        self._assert_err("INVALID_INT", mod.require_exact_int, 1.0, "x")
++        self._assert_err("INT_TOO_SMALL", mod.require_exact_int, 4, "x", min_val=5)
++        self._assert_err("INT_TOO_LARGE", mod.require_exact_int, 6, "x", max_val=5)
++
++        self.assertEqual(mod.require_exact_fraction(0, "q", positive=False), Fraction(0, 1))
++        self.assertEqual(mod.require_exact_fraction(-2, "q", positive=False), Fraction(-2, 1))
++        self.assertEqual(mod.require_exact_fraction(Fraction(3, 4), "q", positive=True), Fraction(3, 4))
++        self._assert_err("INVALID_FRACTION", mod.require_exact_fraction, False, "q")
++        self._assert_err("INVALID_FRACTION", mod.require_exact_fraction, 0.5, "q")
++        self._assert_err("INVALID_FRACTION", mod.require_exact_fraction, "1/2", "q")
++        self._assert_err("NON_POSITIVE_FRACTION", mod.require_exact_fraction, 0, "q", positive=True)
++        self._assert_err("NON_POSITIVE_FRACTION", mod.require_exact_fraction, Fraction(-1, 2), "q", positive=True)
++
++        self.assertEqual(mod.require_strict_seq([1, 2], "s"), [1, 2])
++        self.assertEqual(mod.require_strict_seq((3, 4), "s"), [3, 4])
++        self._assert_err("INVALID_SEQ", mod.require_strict_seq, _LyingSequence(), "s")
++        self._assert_err("INVALID_SEQ", mod.require_strict_seq, "abc", "s")
++
++    def test_iterative_json_depth_digit_and_type_guards(self) -> None:
++        # Exact boundary depth == 1 allowed, depth == 2 rejected when max_depth=1
++        mod.validate_json_tree_iterative([1], max_depth=1)
++        mod.validate_json_tree_iterative({"a": None, "b": True, "c": "ok", "d": 0}, max_depth=1)
++        self._assert_err("JSON_DEPTH_EXCEEDED", mod.validate_json_tree_iterative, [[1]], max_depth=1)
++
++        # Deep 1,500-nested Python list raises VenturiBioError (never RecursionError)
++        deep: list = []
++        cur = deep
++        for _ in range(1500):
++            nxt: list = []
++            cur.append(nxt)
++            cur = nxt
++        self._assert_err("JSON_DEPTH_EXCEEDED", mod.validate_json_tree_iterative, deep)
++
++        # Exact digit-count boundary: 1000 digits allowed, 1001 & huge 5000 digits rejected
++        exact_1000 = int("9" * mod.MAX_INT_DIGITS)
++        over_1001 = int("1" + "0" * mod.MAX_INT_DIGITS)
++        huge_5000 = 10 ** 5000
++        mod.validate_json_tree_iterative({"ok": exact_1000, "neg": -exact_1000})
++        self._assert_err("INT_DIGITS_EXCEEDED", mod.validate_json_tree_iterative, {"bad": over_1001})
++        self._assert_err("INT_DIGITS_EXCEEDED", mod.validate_json_tree_iterative, {"huge": huge_5000})
++
++        # Non-str dict keys, floats, tuples, str subclasses
++        self._assert_err("NON_STR_KEY", mod.validate_json_tree_iterative, {1: "a"})
++        self._assert_err("NON_STR_KEY", mod.validate_json_tree_iterative, {_StrSubclass("a"): 1})
++        self._assert_err("FORBIDDEN_JSON_TYPE", mod.validate_json_tree_iterative, {"f": 1.5})
++        self._assert_err("FORBIDDEN_JSON_TYPE", mod.validate_json_tree_iterative, {"t": (1, 2)})
++
++        # Strict JSON parser checks
++        self._assert_err("INVALID_JSON_TEXT", mod.parse_strict_json, b"{}")
++        self._assert_err("FLOAT_FORBIDDEN", mod.parse_strict_json, '{"x": 1.25}')
++        self._assert_err("NONFINITE_CONSTANT", mod.parse_strict_json, '{"x": NaN}')
++        self._assert_err("NONFINITE_CONSTANT", mod.parse_strict_json, '{"x": Infinity}')
++        self._assert_err("DUPLICATE_JSON_KEY", mod.parse_strict_json, '{"a": 1, "a": 2}')
++        self._assert_err("JSON_DECODE_ERROR", mod.parse_strict_json, "{bad")
++        self._assert_err("JSON_DECODE_ERROR", mod.parse_strict_json, '{"huge": ' + "9" * 5000 + "}")
++        self._assert_err("JSON_DEPTH_EXCEEDED", mod.parse_strict_json, "[" * 100 + "0" + "]" * 100)
++
++
++class TestLinearAlgebraAndOperators(unittest.TestCase):
++    def _assert_err(self, code: str, fn, *args, **kwargs) -> None:
++        with self.assertRaises(mod.VenturiBioError) as ctx:
++            fn(*args, **kwargs)
++        self.assertEqual(ctx.exception.code, code)
++
++    def test_solve_linear_exact_and_guards(self) -> None:
++        # Triggers row swap (pivot != col) and exact Q solve
++        sol = mod.solve_linear_exact(
++            [[Fraction(0), Fraction(2)], [Fraction(3), Fraction(1)]],
++            [Fraction(4), Fraction(5)],
++        )
++        self.assertEqual(sol, [Fraction(1), Fraction(2)])
++        self._assert_err("INVALID_LINEAR_SYSTEM", mod.solve_linear_exact, [], [])
++        self._assert_err("INVALID_LINEAR_SYSTEM", mod.solve_linear_exact, [[Fraction(1)]], [])
++        self._assert_err("NON_SQUARE_MATRIX", mod.solve_linear_exact, [[Fraction(1), Fraction(2)]], [Fraction(1)])
++        self._assert_err("SINGULAR_MATRIX", mod.solve_linear_exact, [[Fraction(1), Fraction(1)], [Fraction(2), Fraction(2)]], [Fraction(1), Fraction(2)])
++
++    def test_pillar1_head_cascade_attenuation_and_choke(self) -> None:
++        # Uniform cascades K=1,2,4,8: exact K^3 peak moment & K force reduction
++        for k in (1, 2, 4, 8):
++            res = mod.evaluate_head_cascade_exact(Fraction(8, 1), [Fraction(8, k)] * k)
++            self.assertEqual(res["force_reduction_factor"], f"{k}/1")
++            self.assertEqual(res["peak_moment_reduction_factor"], f"{k ** 3}/1")
++            self.assertEqual(res["jensen_excess"], "0/1")
++            self.assertTrue(res["jensen_identity_verified"])
++            self.assertTrue(res["is_uniform"])
++
++        uneq = mod.evaluate_head_cascade_exact(Fraction(8, 1), [Fraction(4, 1), Fraction(4, 3), Fraction(4, 3), Fraction(4, 3)])
++        self.assertEqual(uneq["jensen_excess"], "16/3")
++        self.assertEqual(uneq["peak_moment_reduction_factor"], "8/1")
++        self.assertEqual(uneq["force_reduction_factor"], "3/1")
++        self.assertFalse(uneq["is_uniform"])
++
++        self._assert_err("EMPTY_STAGES", mod.evaluate_head_cascade_exact, Fraction(8, 1), [])
++        self._assert_err("HEAD_CONSERVATION_MISMATCH", mod.evaluate_head_cascade_exact, Fraction(8, 1), [Fraction(3, 1), Fraction(4, 1)])
++
++        # Cascade attenuation & alpha boundaries
++        a4 = mod.evaluate_cascade_attenuation_exact(4, Fraction(1, 2), 16)
++        self.assertEqual(a4["peak_outflow"], "5/32")
++        self.assertEqual(a4["peak_step"], 2)
++        self.assertTrue(a4["closed_form_verified"])
++        self._assert_err("INVALID_ALPHA", mod.evaluate_cascade_attenuation_exact, 2, Fraction(1, 1), 8)
++        self._assert_err("INVALID_ALPHA", mod.evaluate_cascade_attenuation_exact, 2, Fraction(3, 2), 8)
++
++        # Choke contractive vs runaway
++        c_ok = mod.evaluate_choke_feedback_exact(Fraction(1, 1), Fraction(1, 1), Fraction(1, 4), 5, "contractive")
++        c_bad = mod.evaluate_choke_feedback_exact(Fraction(1, 1), Fraction(1, 1), Fraction(1, 4), 5, "runaway")
++        self.assertEqual(c_ok["g_final"], "529177918180/1014556267661")
++        self.assertTrue(c_ok["strictly_contracting"])
++        self.assertTrue(c_ok["lyapunov_bound_verified"])
++        self.assertFalse(c_ok["strictly_expanding"])
++        self.assertTrue(c_bad["strictly_expanding"])
++        self.assertFalse(c_bad["strictly_contracting"])
++        self.assertFalse(c_bad["lyapunov_bound_verified"])
++        self.assertGreater(Fraction(c_bad["g_final"]) / Fraction(c_ok["g_final"]), 500)
++
++        self._assert_err("INVALID_CHOKE_MODE", mod.evaluate_choke_feedback_exact, 1, 1, Fraction(1, 4), 2, 123)
++        self._assert_err("INVALID_CHOKE_MODE", mod.evaluate_choke_feedback_exact, 1, 1, Fraction(1, 4), 2, "invalid")
++
++    def test_pillar2_kirchhoff_and_blockage_survival(self) -> None:
++        # Graph validation guards
++        self._assert_err("INVALID_EDGE", mod.solve_kirchhoff_circulation_exact, 3, [(0, 1, 2)], [1], [0])
++        self._assert_err("SELF_LOOP_FORBIDDEN", mod.solve_kirchhoff_circulation_exact, 3, [(0, 0)], [1], [0])
++        self._assert_err("DUPLICATE_EDGE", mod.solve_kirchhoff_circulation_exact, 3, [(0, 1), (1, 0)], [1, 1], [0, 0])
++        self._assert_err("VECTOR_LENGTH_MISMATCH", mod.solve_kirchhoff_circulation_exact, 3, [(0, 1)], [1, 1], [0])
++        self._assert_err("VECTOR_LENGTH_MISMATCH", mod.solve_kirchhoff_circulation_exact, 3, [(0, 1)], [1], [0, 0])
++
++        # Disconnected component (including isolated node) works in Kirchhoff solver
++        disc = mod.solve_kirchhoff_circulation_exact(4, [(0, 1), (1, 2), (2, 0)], [1, 1, 1], [1, 0, 0])
++        self.assertEqual(disc["n_components"], 2)
++        self.assertEqual(disc["beta1"], 1)
++        self.assertEqual(disc["convective_power"], "1/3")
++        self.assertTrue(disc["dual_solver_verified"])
++        self.assertTrue(disc["kirchhoff_conservation_verified"])
++        self.assertTrue(disc["cycle_basis_rank_verified"])
++        self.assertTrue(disc["power_balance_verified"])
++
++        # Blockage survival guards
++        self._assert_err("TOO_FEW_EDGES", mod.evaluate_duct_blockage_survival_exact, 2, [(0, 1)])
++        self._assert_err("DISCONNECTED_BASE_GRAPH", mod.evaluate_duct_blockage_survival_exact, 4, [(0, 1), (2, 3)])
++
++        # Exact blockage check on 4-cycle: 1-edge survival 1/1, 2-edge survival 0/1
++        c4 = mod.evaluate_duct_blockage_survival_exact(4, [(0, 1), (1, 2), (2, 3), (3, 0)])
++        self.assertEqual(c4["cut1_survival_fraction"], "1/1")
++        self.assertEqual(c4["cut2_survival_fraction"], "0/1")
++
++    def test_pillar3_receiving_gate_and_boolop_branches(self) -> None:
++        self._assert_err(
++            "INVALID_LABEL",
++            mod.evaluate_receiving_collar_gate,
++            label=123,
++            total_head=Fraction(8),
++            stage_heads=[Fraction(4), Fraction(4)],
++            choke_mode="contractive",
++            choke_coeff=Fraction(1, 4),
++            choke_steps=2,
++            n_nodes=3,
++            edges=[(0, 1), (1, 2), (2, 0)],
++            conductances=[Fraction(1)] * 3,
++            eta=[Fraction(1), Fraction(0), Fraction(0)],
++        )
++        self._assert_err(
++            "INVALID_LABEL",
++            mod.evaluate_receiving_collar_gate,
++            label="   ",
++            total_head=Fraction(8),
++            stage_heads=[Fraction(4), Fraction(4)],
++            choke_mode="contractive",
++            choke_coeff=Fraction(1, 4),
++            choke_steps=2,
++            n_nodes=3,
++            edges=[(0, 1), (1, 2), (2, 0)],
++            conductances=[Fraction(1)] * 3,
++            eta=[Fraction(1), Fraction(0), Fraction(0)],
++        )
++
++        # Exercise BoolOp arm: strictly_contracting=True, lyapunov_bound_verified=False -> CHOKE_NOT_CONTRACTIVE
++        fake_choke = {
++            "mode": "contractive",
++            "strictly_contracting": True,
++            "strictly_expanding": False,
++            "lyapunov_bound_verified": False,
++        }
++        with mock.patch.object(mod, "evaluate_choke_feedback_exact", return_value=fake_choke):
++            res = mod.evaluate_receiving_collar_gate(
++                label="lyap_fail_arm",
++                total_head=Fraction(8),
++                stage_heads=[Fraction(4), Fraction(4)],
++                choke_mode="contractive",
++                choke_coeff=Fraction(1, 4),
++                choke_steps=2,
++                n_nodes=3,
++                edges=[(0, 1), (1, 2), (2, 0)],
++                conductances=[Fraction(1)] * 3,
++                eta=[Fraction(1), Fraction(0), Fraction(0)],
++            )
++            self.assertFalse(res["passed"])
++            self.assertEqual(res["failed_reasons"], ["CHOKE_NOT_CONTRACTIVE"])
++
++        # Exercise BoolOp arm in build_study_payload: fixed_storage_control[1] < [0] True, [1] < [2] False
++        orig_atten = mod.evaluate_cascade_attenuation_exact
++
++        def _fake_atten(k_stages, alpha, steps):
++            out = orig_atten(k_stages, alpha, steps)
++            if k_stages == 8 and alpha == Fraction(8, 15):
++                out["peak_outflow"] = "1/100"
++            return out
++
++        with mock.patch.object(mod, "evaluate_cascade_attenuation_exact", side_effect=_fake_atten):
++            self._assert_err("STUDY_INVARIANT_FAILED", mod.build_study_payload)
++
++
++class TestCertificateAndCliHardening(unittest.TestCase):
++    def _assert_err(self, code: str, fn, *args, **kwargs) -> None:
++        with self.assertRaises(mod.VenturiBioError) as ctx:
++            fn(*args, **kwargs)
++        self.assertEqual(ctx.exception.code, code)
++
++    def test_verify_certificate_dict_all_rejection_paths(self) -> None:
++        cert = mod.build_certificate()
++        ok = mod.verify_certificate_dict(cert)
++        self.assertTrue(ok["valid"])
++        self.assertEqual(ok["payload_sha256"], cert["payload_sha256"])
++        self.assertEqual(ok["certificate_sha256"], cert["certificate_sha256"])
++
++        self._assert_err("CERT_NOT_DICT", mod.verify_certificate_dict, [])
++        bad_keys = dict(cert)
++        bad_keys["extra"] = 1
++        self._assert_err("CERT_SCHEMA_KEYS", mod.verify_certificate_dict, bad_keys)
++
++        for field, bad_val, expected_code in [
++            ("schema", "wrong", "CERT_SCHEMA_MISMATCH"),
++            ("study_id", "wrong", "CERT_STUDY_ID_MISMATCH"),
++            ("claim_scope", "bench_measured", "CERT_CLAIM_SCOPE_MISMATCH"),
++            ("payload_sha256", 123, "INVALID_DIGEST_TYPE"),
++            ("payload_sha256", "abcd", "INVALID_DIGEST_LEN"),
++            ("payload_sha256", "A" * 64, "INVALID_DIGEST_HEX"),
++            ("payload_sha256", "0" * 64, "PAYLOAD_SHA_MISMATCH"),
++            ("certificate_sha256", "0" * 64, "CERTIFICATE_SHA_MISMATCH"),
++        ]:
++            mut = json.loads(mod.canonical_json_bytes(cert).decode("utf-8"))
++            mut[field] = bad_val
++            self._assert_err(expected_code, mod.verify_certificate_dict, mut)
++
++        # Forged self-consistent certificate with altered payload -> RECOMPUTED_PAYLOAD_DRIFT
++        forged = json.loads(mod.canonical_json_bytes(cert).decode("utf-8"))
++        forged["payload"]["all_passed"] = False
++        forged["payload_sha256"] = hashlib.sha256(mod.canonical_json_bytes(forged["payload"])).hexdigest()
++        env = {
++            "schema": forged["schema"],
++            "study_id": forged["study_id"],
++            "claim_scope": forged["claim_scope"],
++            "payload_sha256": forged["payload_sha256"],
++            "payload": forged["payload"],
++        }
++        forged["certificate_sha256"] = hashlib.sha256(mod.canonical_json_bytes(env)).hexdigest()
++        self._assert_err("RECOMPUTED_PAYLOAD_DRIFT", mod.verify_certificate_dict, forged)
++
++    def test_file_checks_and_cli_modes(self) -> None:
++        # Committed certificate must verify cleanly and match canonical bytes
++        committed = mod.DEFAULT_CERT_PATH
++        res = mod.check_certificate_file(committed)
++        self.assertTrue(res["valid"])
++
++        self._assert_err("INVALID_PATH_TYPE", mod.check_certificate_file, str(committed))
++
++        with tempfile.TemporaryDirectory() as td:
++            td_path = Path(td)
++            self._assert_err("CERT_FILE_NOT_FOUND", mod.check_certificate_file, td_path / "missing.json")
++
++            # Write and verify in temp dir
++            out_file = td_path / "cert.json"
++            wres = mod.write_certificate_file(out_file)
++            self.assertEqual(wres["certificate_sha256"], res["certificate_sha256"])
++            self.assertEqual(out_file.read_bytes(), committed.read_bytes())
++
++            # Symlink target & symlink ancestor rejected
++            sym_file = td_path / "sym.json"
++            sym_file.symlink_to(out_file)
++            self._assert_err("SYMLINK_FORBIDDEN", mod.check_certificate_file, sym_file)
++
++            sub_dir = td_path / "real_dir"
++            sub_dir.mkdir()
++            (sub_dir / "c.json").write_bytes(out_file.read_bytes())
++            sym_dir = td_path / "sym_dir"
++            sym_dir.symlink_to(sub_dir)
++            self._assert_err("SYMLINK_ANCESTOR_FORBIDDEN", mod.check_certificate_file, sym_dir / "c.json")
++
++            # Exact size boundary (== MAX_JSON_BYTES) allowed, (> MAX_JSON_BYTES) rejected
++            with mock.patch.object(mod, "MAX_JSON_BYTES", len(out_file.read_bytes())):
++                self.assertTrue(mod.check_certificate_file(out_file)["valid"])
++            big = td_path / "big.json"
++            big.write_bytes(b" " * (mod.MAX_JSON_BYTES + 1))
++            self._assert_err("CERT_FILE_TOO_LARGE", mod.check_certificate_file, big)
++
++            # CRLF forbidden
++            crlf = td_path / "crlf.json"
++            crlf.write_bytes(out_file.read_bytes().replace(b"\n", b"\r\n"))
++            self._assert_err("CRLF_FORBIDDEN", mod.check_certificate_file, crlf)
++
++            # Invalid UTF-8
++            bad_utf8 = td_path / "bad_utf8.json"
++            bad_utf8.write_bytes(b"\xff\xfe")
++            self._assert_err("INVALID_UTF8", mod.check_certificate_file, bad_utf8)
++
++            # Non-canonical formatting (extra spaces)
++            noncanon = td_path / "noncanon.json"
++            noncanon.write_text(json.dumps(json.loads(out_file.read_text(encoding="utf-8")), indent=2) + "\n", encoding="utf-8")
++            self._assert_err("NON_CANONICAL_CERT_BYTES", mod.check_certificate_file, noncanon)
++
++            # CLI in-process checks: --check, --write, --standalone, --standalone --json, error rc=2
++            buf = io.StringIO()
++            with mock.patch.object(sys, "stdout", buf):
++                self.assertEqual(mod.main(["--check", str(out_file)]), 0)
++            self.assertIn("OK VENTURI-BIO-OP23", buf.getvalue())
++
++            buf_w = io.StringIO()
++            out_cli = td_path / "cli_out.json"
++            with mock.patch.object(sys, "stdout", buf_w):
++                self.assertEqual(mod.main(["--write", str(out_cli)]), 0)
++            self.assertIn("WROTE VENTURI-BIO-OP23", buf_w.getvalue())
++
++            buf_s = io.StringIO()
++            with mock.patch.object(sys, "stdout", buf_s):
++                self.assertEqual(mod.main(["--standalone"]), 0)
++            self.assertIn("all_passed=True", buf_s.getvalue())
++
++            err_buf = io.StringIO()
++            with mock.patch.object(sys, "stderr", err_buf):
++                self.assertEqual(mod.main(["--check", str(noncanon)]), 2)
++            self.assertIn("NON_CANONICAL_CERT_BYTES", err_buf.getvalue())
++
++            # Subprocess --standalone --json exact byte match + 5,000-digit JSON int -> rc=2
++            p_json = subprocess.run(
++                [sys.executable, "-I", "-O", "-B", "-W", "error", str(HERE / "cascaded_cycle_ventilation_audit.py"), "--standalone", "--json"],
++                capture_output=True,
++                check=False,
++            )
++            self.assertEqual(p_json.returncode, 0, msg=p_json.stderr.decode("utf-8", errors="replace"))
++            self.assertEqual(p_json.stdout, committed.read_bytes())
++
++            huge_file = td_path / "huge_int.json"
++            huge_file.write_text('{"x": ' + "9" * 5000 + "}\n", encoding="utf-8")
++            p_huge = subprocess.run(
++                [sys.executable, "-I", "-O", "-B", "-W", "error", str(HERE / "cascaded_cycle_ventilation_audit.py"), "--check", str(huge_file)],
++                capture_output=True,
++                text=True,
++                check=False,
++            )
++            self.assertEqual(p_huge.returncode, 2)
++            self.assertIn("REJECT", p_huge.stderr)
++
++
++if __name__ == "__main__":
++    unittest.main()

@@ -1,0 +1,703 @@
+diff --git a/weft/runtime/gateway/gateway.py b/weft/runtime/gateway/gateway.py
+index 0d379ce..64c282c 100644
+--- a/weft/runtime/gateway/gateway.py
++++ b/weft/runtime/gateway/gateway.py
+@@ -19,6 +19,7 @@ Fixes Issue #20 & #30:
+ 
+ from __future__ import annotations
+ 
++import math
+ import os
+ from dataclasses import dataclass, field
+ from typing import Dict, List, Optional, Tuple
+@@ -28,6 +29,9 @@ from weft.runtime.invariants import compute_royalty_split, verify_tension_bound
+ 
+ from .keccak256 import keccak256_hex
+ 
++ZERO_ADDRESS: str = "0x" + "0" * 40
++ZERO_BYTES32: str = "0x" + "0" * 64
++
+ EVENT_SIGNATURES: Dict[str, str] = {
+     "ProvenanceRegistered": "ProvenanceRegistered(bytes32,address,bytes32)",
+     "LineageSpliced": "LineageSpliced(bytes32,bytes32,address)",
+@@ -42,7 +46,43 @@ EVENT_TOPIC_HASHES: Dict[str, str] = {
+ }
+ 
+ 
++def _is_zero_address(addr: object) -> bool:
++    if type(addr) is not str:
++        return True
++    stripped = addr.strip()
++    return stripped == "" or stripped.lower() == ZERO_ADDRESS
++
++
++def _is_zero_hash(value: object) -> bool:
++    if type(value) is not str:
++        return True
++    stripped = value.strip()
++    return stripped == "" or stripped.lower() == ZERO_BYTES32
++
++
++def _require_non_negative_int(value: object, error_message: str) -> int:
++    if type(value) is not int or value < 0:
++        raise ValueError(error_message)
++    return value
++
++
++def _require_finite_non_negative_tension(tension: object) -> float:
++    if type(tension) not in (int, float):
++        raise ValueError("ASL_ERROR: INVALID_TENSION_TELEMETRY")
++    try:
++        t_val = float(tension)
++    except OverflowError as exc:
++        raise ValueError("ASL_ERROR: INVALID_TENSION_TELEMETRY") from exc
++    if not math.isfinite(t_val) or t_val < 0.0:
++        raise ValueError("ASL_ERROR: INVALID_TENSION_TELEMETRY")
++    return t_val
++
++
+ def validate_rpc_endpoint(rpc_url: str, *, allow_remote: bool = False) -> str:
++    if type(rpc_url) is not str:
++        raise TypeError("rpc_url must be a str")
++    if type(allow_remote) is not bool:
++        raise TypeError("allow_remote must be a bool")
+     parsed = urlparse(rpc_url)
+     if parsed.scheme not in ("http", "https"):
+         raise ValueError(f"Unsupported RPC scheme: {parsed.scheme}")
+@@ -91,20 +131,43 @@ class LedgerTriadSimulator:
+     event_log: List[Dict[str, object]] = field(default_factory=list)
+ 
+     def __post_init__(self) -> None:
++        if _is_zero_address(self.governor_core):
++            raise ValueError("ASL_ERROR: INVALID_GOVERNOR_ADDRESS")
++        if type(self.enforce_independent_adjudicator) is not bool:
++            raise TypeError("enforce_independent_adjudicator must be a bool")
++        if type(self.max_lineage_depth) is not int or self.max_lineage_depth < 1:
++            raise ValueError("ASL_ERROR: INVALID_MAX_LINEAGE_DEPTH")
++        _require_non_negative_int(
++            self.critical_fraction_penalty, "ASL_ERROR: INVALID_PENALTY"
++        )
++        _require_non_negative_int(
++            self.total_supply, "ASL_ERROR: INVALID_TOTAL_SUPPLY"
++        )
+         self.balances[self.governor_core] = self.total_supply
+ 
+     def allocate_metabolic_seed(self, caller: str, recipient: str, amount: int) -> None:
+         if caller != self.governor_core:
+             raise PermissionError("ASL_ERROR: ONLY_TECHNICAL_WEAVER_ALLOWED")
++        if _is_zero_address(recipient):
++            raise ValueError("ASL_ERROR: MINT_TO_ZERO_ADDRESS")
++        _require_non_negative_int(amount, "ASL_ERROR: INVALID_AMOUNT")
+         self.total_supply += amount
+         self.balances[recipient] = self.balances.get(recipient, 0) + amount
+ 
+     def set_harness_authorization(self, caller: str, harness: str, authorized: bool) -> None:
+         if caller != self.governor_core:
+             raise PermissionError("ASL_ERROR: ONLY_TECHNICAL_WEAVER_ALLOWED")
++        if _is_zero_address(harness):
++            raise ValueError("ASL_ERROR: INVALID_HARNESS_ADDRESS")
++        if type(authorized) is not bool:
++            raise TypeError("authorized must be a bool")
+         self.authorized_harnesses[harness] = authorized
+ 
+     def register_genotype(self, creator: str, weight_hash: str, genotype_root: str) -> None:
++        if _is_zero_address(creator):
++            raise ValueError("ASL_ERROR: INVALID_CREATOR_ADDRESS")
++        if _is_zero_hash(weight_hash):
++            raise ValueError("ASL_ERROR: INVALID_WEIGHT_HASH")
+         if weight_hash in self.registries:
+             raise ValueError("ASL_ERROR: GENOTYPE_ALREADY_REGISTERED")
+         self.registries[weight_hash] = creator
+@@ -119,6 +182,10 @@ class LedgerTriadSimulator:
+         )
+ 
+     def record_cross_splicing(self, splicer: str, child_hash: str, parent_hash: str) -> None:
++        if _is_zero_address(splicer):
++            raise ValueError("ASL_ERROR: INVALID_SPLICER_ADDRESS")
++        if _is_zero_hash(child_hash) or _is_zero_hash(parent_hash):
++            raise ValueError("ASL_ERROR: INVALID_WEIGHT_HASH")
+         if child_hash == parent_hash:
+             raise ValueError("ASL_ERROR: SELF_SPLICE_FORBIDDEN")
+         if parent_hash not in self.registries and parent_hash not in self.lineage_dag:
+@@ -151,7 +218,7 @@ class LedgerTriadSimulator:
+         cursor: Optional[str] = weight_hash
+         for _ in range(self.max_lineage_depth):
+             if not cursor:
+-                return None
++                break
+             if cursor in self.registries:
+                 return self.registries[cursor]
+             cursor = self.lineage_dag.get(cursor)
+@@ -167,11 +234,18 @@ class LedgerTriadSimulator:
+     ) -> Tuple[int, int]:
+         if caller != self.governor_core and not self.authorized_harnesses.get(caller, False):
+             raise PermissionError("ASL_ERROR: UNAUTHORIZED_HARNESS_NODE")
++        if _is_zero_address(swarm):
++            raise ValueError("ASL_ERROR: INVALID_SWARM_ADDRESS")
++        if _is_zero_address(creator):
++            raise ValueError("ASL_ERROR: INVALID_CREATOR_ADDRESS")
++        if _is_zero_hash(weight_hash):
++            raise ValueError("ASL_ERROR: INVALID_WEIGHT_HASH")
++        _require_non_negative_int(value, "ASL_ERROR: INVALID_AMOUNT")
+         if self.balances.get(swarm, 0) < value:
+             raise ValueError("ASL_ERROR: SWARM_METABOLICALLY_STARVED")
+         split = compute_royalty_split(value)
+         creator_share, burn_share = split["weaver_wei"], split["upstream_wei"]
+-        self.balances[swarm] -= value
++        self.balances[swarm] = self.balances.get(swarm, 0) - value
+         self.balances[creator] = self.balances.get(creator, 0) + creator_share
+         self.total_supply -= burn_share
+         self.event_log.append(
+@@ -195,7 +269,14 @@ class LedgerTriadSimulator:
+         weight_hash: str,
+         tension_telemetry: float,
+     ) -> int:
+-        if not verify_tension_bound(tension_telemetry)["excision_triggered"]:
++        if _is_zero_address(reporting_harness):
++            raise ValueError("ASL_ERROR: INVALID_HARNESS_ADDRESS")
++        if _is_zero_address(rogue_swarm):
++            raise ValueError("ASL_ERROR: INVALID_SWARM_ADDRESS")
++        if _is_zero_hash(weight_hash):
++            raise ValueError("ASL_ERROR: INVALID_WEIGHT_HASH")
++        t_val = _require_finite_non_negative_tension(tension_telemetry)
++        if not verify_tension_bound(t_val)["excision_triggered"]:
+             raise ValueError("ASL_ERROR: NORMAL_OPERATIONAL_HOMEOSTASIS_NO_INTERVENTION_REQUIRED")
+         dispute_id = len(self.disputes) + 1
+         rec = StructuralDisputeRecord(
+@@ -203,7 +284,7 @@ class LedgerTriadSimulator:
+             reporting_harness=reporting_harness,
+             rogue_swarm=rogue_swarm,
+             corrupted_weight_hash=weight_hash,
+-            tension_telemetry=tension_telemetry,
++            tension_telemetry=t_val,
+         )
+         self.disputes[dispute_id] = rec
+         self.event_log.append(
+@@ -212,7 +293,7 @@ class LedgerTriadSimulator:
+                 "topic0": EVENT_TOPIC_HASHES["TensionAlertLog"],
+                 "disputeId": dispute_id,
+                 "harness": reporting_harness,
+-                "tension": tension_telemetry,
++                "tension": t_val,
+                 "weightHash": weight_hash,
+             }
+         )
+@@ -226,21 +307,50 @@ class LedgerTriadSimulator:
+     ) -> Optional[str]:
+         if caller != self.governor_core:
+             raise PermissionError("ASL_ERROR: ONLY_TECHNICAL_WEAVER_ALLOWED")
++        if type(confirm_malicious) is not bool:
++            raise TypeError("confirm_malicious must be a bool")
++        if type(dispute_id) is not int or dispute_id not in self.disputes:
++            raise ValueError("ASL_ERROR: DISPUTE_NONEXISTENT")
+         dispute = self.disputes[dispute_id]
+         if dispute.adjudicated:
+             raise ValueError("ASL_ERROR: DISPUTE_ALREADY_ADJUDICATED")
+         if self.enforce_independent_adjudicator and caller == dispute.reporting_harness:
+             raise PermissionError("ASL_ERROR: REPORTER_CANNOT_SELF_ADJUDICATE")
+ 
+-        dispute.adjudicated = True
+-        dispute.confirmed_malicious = confirm_malicious
+         if confirm_malicious:
+             creator = self.get_creator(dispute.corrupted_weight_hash)
+             recipient = creator if creator else dispute.reporting_harness
+             if self.balances.get(dispute.rogue_swarm, 0) < self.critical_fraction_penalty:
+                 raise ValueError("ASL_ERROR: INSUFFICIENT_SLASHING_BALANCE")
+-            self.balances[dispute.rogue_swarm] -= self.critical_fraction_penalty
++            # Commit all state mutations only after every revert condition passes (#44).
++            self.balances[dispute.rogue_swarm] = (
++                self.balances.get(dispute.rogue_swarm, 0) - self.critical_fraction_penalty
++            )
+             self.balances[recipient] = self.balances.get(recipient, 0) + self.critical_fraction_penalty
++            dispute.adjudicated = True
++            dispute.confirmed_malicious = True
+             dispute.recipient = recipient
++            self.event_log.append(
++                {
++                    "event": "DisputeAdjudicated",
++                    "topic0": EVENT_TOPIC_HASHES["DisputeAdjudicated"],
++                    "disputeId": dispute_id,
++                    "confirmedMalicious": True,
++                    "enforcementAction": recipient,
++                }
++            )
+             return recipient
++
++        dispute.adjudicated = True
++        dispute.confirmed_malicious = False
++        dispute.recipient = None
++        self.event_log.append(
++            {
++                "event": "DisputeAdjudicated",
++                "topic0": EVENT_TOPIC_HASHES["DisputeAdjudicated"],
++                "disputeId": dispute_id,
++                "confirmedMalicious": False,
++                "enforcementAction": ZERO_ADDRESS,
++            }
++        )
+         return None
+diff --git a/weft/runtime/gateway/test_gateway_revert_atomicity.py b/weft/runtime/gateway/test_gateway_revert_atomicity.py
+new file mode 100644
+index 0000000..2870207
+--- /dev/null
++++ b/weft/runtime/gateway/test_gateway_revert_atomicity.py
+@@ -0,0 +1,459 @@
++#!/usr/bin/env python3
++"""Revert-atomicity and fail-closed state-invariant tests for LedgerTriadSimulator (Refs #44).
++
++Verifies the mechanical revert repair separated from policy questions in #44:
++  - Failed transactions leave all modeled state and event logs completely unchanged
++    (matching EVM revert semantics).
++  - Dispute adjudication validates balance, dispute existence, and boolean types
++    before committing state or emitting DisputeAdjudicated events.
++  - Non-finite, negative, boolean, or overflowing inputs fail closed across all
++    state-mutating entry points without corrupting balances, supply, or logs.
++  - Policy behavior explicitly held separate by #44 (85/15 integer rounding for
++    amount 1 and direct-registration lookup precedence) remains unchanged.
++"""
++
++from __future__ import annotations
++
++import copy
++import sys
++import unittest
++from pathlib import Path
++from typing import Any, Callable, Tuple, Type
++
++_REPO_ROOT = str(Path(__file__).resolve().parents[3])
++if _REPO_ROOT not in sys.path:
++    sys.path.insert(0, _REPO_ROOT)
++
++from weft.runtime.gateway.gateway import (
++    EVENT_TOPIC_HASHES,
++    ZERO_ADDRESS,
++    ZERO_BYTES32,
++    LedgerTriadSimulator,
++    validate_rpc_endpoint,
++)
++
++
++def _snapshot(sim: LedgerTriadSimulator) -> Tuple[Any, ...]:
++    return (
++        sim.total_supply,
++        copy.deepcopy(sim.balances),
++        copy.deepcopy(sim.authorized_harnesses),
++        copy.deepcopy(sim.registries),
++        copy.deepcopy(sim.lineage_dag),
++        copy.deepcopy(sim.disputes),
++        copy.deepcopy(sim.event_log),
++    )
++
++
++class TestGatewayRevertAtomicity(unittest.TestCase):
++    def _assert_reverts_atomically(
++        self,
++        sim: LedgerTriadSimulator,
++        exc_type: Type[BaseException],
++        expected_substr: str,
++        fn: Callable[[], Any],
++    ) -> None:
++        before = _snapshot(sim)
++        with self.assertRaises(exc_type) as ctx:
++            fn()
++        self.assertIn(expected_substr, str(ctx.exception))
++        self.assertEqual(_snapshot(sim), before)
++
++    def test_adjudicate_insufficient_balance_reverts_atomically_and_allows_retry(self) -> None:
++        """Issue #44 headline bug: insufficient slash balance must leave dispute unadjudicated."""
++        sim = LedgerTriadSimulator()
++        sim.register_genotype("0xCreatorA", "0xW1", "0xGen0")
++        # Fund just 1 wei below critical_fraction_penalty to pin the exact boundary.
++        sim.allocate_metabolic_seed(
++            sim.governor_core, "0xRogue", sim.critical_fraction_penalty - 1
++        )
++        dispute_id = sim.report_tension_fracture("0xHarness1", "0xRogue", "0xW1", 92.5)
++
++        self._assert_reverts_atomically(
++            sim,
++            ValueError,
++            "INSUFFICIENT_SLASHING_BALANCE",
++            lambda: sim.adjudicate_tension_dispute(sim.governor_core, dispute_id, True),
++        )
++        self.assertFalse(sim.disputes[dispute_id].adjudicated)
++        self.assertIsNone(sim.disputes[dispute_id].confirmed_malicious)
++        self.assertIsNone(sim.disputes[dispute_id].recipient)
++
++        # Top up by 1 wei so balance == critical_fraction_penalty; retry must now succeed.
++        sim.allocate_metabolic_seed(sim.governor_core, "0xRogue", 1)
++        recipient = sim.adjudicate_tension_dispute(sim.governor_core, dispute_id, True)
++        self.assertEqual(recipient, "0xCreatorA")
++        self.assertTrue(sim.disputes[dispute_id].adjudicated)
++        self.assertTrue(sim.disputes[dispute_id].confirmed_malicious)
++        self.assertEqual(sim.disputes[dispute_id].recipient, "0xCreatorA")
++        self.assertEqual(sim.balances["0xRogue"], 0)
++        self.assertEqual(sim.balances["0xCreatorA"], sim.critical_fraction_penalty)
++        self.assertEqual(
++            sim.event_log[-1],
++            {
++                "event": "DisputeAdjudicated",
++                "topic0": EVENT_TOPIC_HASHES["DisputeAdjudicated"],
++                "disputeId": dispute_id,
++                "confirmedMalicious": True,
++                "enforcementAction": "0xCreatorA",
++            },
++        )
++
++        # Second adjudication on the same dispute must revert atomically.
++        self._assert_reverts_atomically(
++            sim,
++            ValueError,
++            "DISPUTE_ALREADY_ADJUDICATED",
++            lambda: sim.adjudicate_tension_dispute(sim.governor_core, dispute_id, False),
++        )
++
++    def test_adjudicate_dismissal_zero_penalty_and_reject_paths_atomic(self) -> None:
++        sim = LedgerTriadSimulator()
++        d1 = sim.report_tension_fracture("0xHarness1", "0xUnfundedRogue", "0xUnknownW", 88.0)
++
++        # Reject non-governor caller, malformed confirm_malicious, nonexistent/bool dispute_id.
++        self._assert_reverts_atomically(
++            sim,
++            PermissionError,
++            "ONLY_TECHNICAL_WEAVER_ALLOWED",
++            lambda: sim.adjudicate_tension_dispute("0xNotGovernor", d1, False),
++        )
++        for bad_flag in ("false", 1, 0, None):
++            self._assert_reverts_atomically(
++                sim,
++                TypeError,
++                "confirm_malicious must be a bool",
++                lambda flag=bad_flag: sim.adjudicate_tension_dispute(sim.governor_core, d1, flag),  # type: ignore[arg-type]
++            )
++        for bad_id in (999, True, "1", 1.0):
++            self._assert_reverts_atomically(
++                sim,
++                ValueError,
++                "DISPUTE_NONEXISTENT",
++                lambda did=bad_id: sim.adjudicate_tension_dispute(sim.governor_core, did, False),  # type: ignore[arg-type]
++            )
++
++        # Dismissal (confirm_malicious=False) succeeds even with 0 rogue balance and logs ZERO_ADDRESS.
++        res = sim.adjudicate_tension_dispute(sim.governor_core, d1, False)
++        self.assertIsNone(res)
++        self.assertTrue(sim.disputes[d1].adjudicated)
++        self.assertFalse(sim.disputes[d1].confirmed_malicious)
++        self.assertIsNone(sim.disputes[d1].recipient)
++        self.assertEqual(
++            sim.event_log[-1],
++            {
++                "event": "DisputeAdjudicated",
++                "topic0": EVENT_TOPIC_HASHES["DisputeAdjudicated"],
++                "disputeId": d1,
++                "confirmedMalicious": False,
++                "enforcementAction": ZERO_ADDRESS,
++            },
++        )
++
++        # Fallback payee routes to reporting_harness when weight has no registered creator.
++        sim.allocate_metabolic_seed(sim.governor_core, "0xRogue2", sim.critical_fraction_penalty)
++        d2 = sim.report_tension_fracture("0xHarness2", "0xRogue2", "0xUnregisteredW", 91.0)
++        self.assertEqual(
++            sim.adjudicate_tension_dispute(sim.governor_core, d2, True),
++            "0xHarness2",
++        )
++
++        # Self-adjudication blocked when enforce_independent_adjudicator=True, permitted when False.
++        d3 = sim.report_tension_fracture(sim.governor_core, "0xRogue3", "0xW3", 95.0)
++        self._assert_reverts_atomically(
++            sim,
++            PermissionError,
++            "REPORTER_CANNOT_SELF_ADJUDICATE",
++            lambda: sim.adjudicate_tension_dispute(sim.governor_core, d3, False),
++        )
++        sim_non_indep = LedgerTriadSimulator(
++            enforce_independent_adjudicator=False,
++            critical_fraction_penalty=0,
++        )
++        d4 = sim_non_indep.report_tension_fracture(
++            sim_non_indep.governor_core, "0xUnfundedSwarm", "0xW4", 90.0
++        )
++        self.assertEqual(
++            sim_non_indep.adjudicate_tension_dispute(sim_non_indep.governor_core, d4, True),
++            sim_non_indep.governor_core,
++        )
++        self.assertEqual(sim_non_indep.balances["0xUnfundedSwarm"], 0)
++
++    def test_report_tension_fracture_rejects_nonfinite_negative_and_zero_inputs(self) -> None:
++        sim = LedgerTriadSimulator()
++        for bad_tension in (
++            float("nan"),
++            float("inf"),
++            float("-inf"),
++            -0.01,
++            -100.0,
++            True,
++            False,
++            "90.0",
++            None,
++            10**400,
++        ):
++            self._assert_reverts_atomically(
++                sim,
++                ValueError,
++                "INVALID_TENSION_TELEMETRY",
++                lambda t=bad_tension: sim.report_tension_fracture("0xHarness1", "0xRogue", "0xW1", t),  # type: ignore[arg-type]
++            )
++
++        # Exact 0.0 and 85.0 pass telemetry validation and fail the homeostasis threshold.
++        for safe_tension in (0.0, 85.0):
++            self._assert_reverts_atomically(
++                sim,
++                ValueError,
++                "NORMAL_OPERATIONAL_HOMEOSTASIS",
++                lambda t=safe_tension: sim.report_tension_fracture("0xHarness1", "0xRogue", "0xW1", t),
++            )
++
++        # Zero / blank / non-string addresses and hashes fail closed.
++        for bad_addr in ("", "   ", ZERO_ADDRESS, ZERO_ADDRESS.upper(), None, 123):
++            self._assert_reverts_atomically(
++                sim,
++                ValueError,
++                "INVALID_HARNESS_ADDRESS",
++                lambda a=bad_addr: sim.report_tension_fracture(a, "0xRogue", "0xW1", 90.0),  # type: ignore[arg-type]
++            )
++            self._assert_reverts_atomically(
++                sim,
++                ValueError,
++                "INVALID_SWARM_ADDRESS",
++                lambda a=bad_addr: sim.report_tension_fracture("0xHarness1", a, "0xW1", 90.0),  # type: ignore[arg-type]
++            )
++        for bad_hash in ("", "   ", ZERO_BYTES32, ZERO_BYTES32.upper(), None, 123):
++            self._assert_reverts_atomically(
++                sim,
++                ValueError,
++                "INVALID_WEIGHT_HASH",
++                lambda h=bad_hash: sim.report_tension_fracture("0xHarness1", "0xRogue", h, 90.0),  # type: ignore[arg-type]
++            )
++
++        # Exact integer tension > 85 is accepted.
++        did = sim.report_tension_fracture("0xHarness1", "0xRogue", "0xW1", 86)
++        self.assertEqual(did, 1)
++        self.assertEqual(sim.disputes[1].tension_telemetry, 86.0)
++
++    def test_mint_auth_provenance_splicing_and_excision_fail_closed_atomically(self) -> None:
++        sim = LedgerTriadSimulator()
++
++        # allocate_metabolic_seed
++        self._assert_reverts_atomically(
++            sim,
++            PermissionError,
++            "ONLY_TECHNICAL_WEAVER_ALLOWED",
++            lambda: sim.allocate_metabolic_seed("0xOther", "0xSwarm1", 10),
++        )
++        for bad_addr in ("", ZERO_ADDRESS, None):
++            self._assert_reverts_atomically(
++                sim,
++                ValueError,
++                "MINT_TO_ZERO_ADDRESS",
++                lambda a=bad_addr: sim.allocate_metabolic_seed(sim.governor_core, a, 10),  # type: ignore[arg-type]
++            )
++        for bad_amt in (-1, True, 1.5, "10"):
++            self._assert_reverts_atomically(
++                sim,
++                ValueError,
++                "INVALID_AMOUNT",
++                lambda v=bad_amt: sim.allocate_metabolic_seed(sim.governor_core, "0xSwarm1", v),  # type: ignore[arg-type]
++            )
++        # Exact 0 mint boundary succeeds without error.
++        supply_before = sim.total_supply
++        sim.allocate_metabolic_seed(sim.governor_core, "0xSwarm1", 0)
++        self.assertEqual(sim.total_supply, supply_before)
++        self.assertEqual(sim.balances["0xSwarm1"], 0)
++
++        # set_harness_authorization
++        self._assert_reverts_atomically(
++            sim,
++            PermissionError,
++            "ONLY_TECHNICAL_WEAVER_ALLOWED",
++            lambda: sim.set_harness_authorization("0xOther", "0xHarness1", True),
++        )
++        self._assert_reverts_atomically(
++            sim,
++            ValueError,
++            "INVALID_HARNESS_ADDRESS",
++            lambda: sim.set_harness_authorization(sim.governor_core, ZERO_ADDRESS, True),
++        )
++        for bad_bool in (1, "true", None):
++            self._assert_reverts_atomically(
++                sim,
++                TypeError,
++                "authorized must be a bool",
++                lambda b=bad_bool: sim.set_harness_authorization(sim.governor_core, "0xHarness1", b),  # type: ignore[arg-type]
++            )
++        sim.set_harness_authorization(sim.governor_core, "0xHarness1", True)
++
++        # register_genotype
++        self._assert_reverts_atomically(
++            sim,
++            ValueError,
++            "INVALID_CREATOR_ADDRESS",
++            lambda: sim.register_genotype(ZERO_ADDRESS, "0xRoot", "0xGen0"),
++        )
++        self._assert_reverts_atomically(
++            sim,
++            ValueError,
++            "INVALID_WEIGHT_HASH",
++            lambda: sim.register_genotype("0xCreatorA", ZERO_BYTES32, "0xGen0"),
++        )
++        sim.register_genotype("0xCreatorA", "0xRoot", "0xGen0")
++        self._assert_reverts_atomically(
++            sim,
++            ValueError,
++            "GENOTYPE_ALREADY_REGISTERED",
++            lambda: sim.register_genotype("0xCreatorB", "0xRoot", "0xGen0"),
++        )
++
++        # record_cross_splicing
++        self._assert_reverts_atomically(
++            sim,
++            ValueError,
++            "INVALID_SPLICER_ADDRESS",
++            lambda: sim.record_cross_splicing(ZERO_ADDRESS, "0xChild1", "0xRoot"),
++        )
++        self._assert_reverts_atomically(
++            sim,
++            ValueError,
++            "INVALID_WEIGHT_HASH",
++            lambda: sim.record_cross_splicing("0xSplicer", ZERO_BYTES32, "0xRoot"),
++        )
++        self._assert_reverts_atomically(
++            sim,
++            ValueError,
++            "INVALID_WEIGHT_HASH",
++            lambda: sim.record_cross_splicing("0xSplicer", "0xChild1", ZERO_BYTES32),
++        )
++        self._assert_reverts_atomically(
++            sim,
++            ValueError,
++            "SELF_SPLICE_FORBIDDEN",
++            lambda: sim.record_cross_splicing("0xSplicer", "0xRoot", "0xRoot"),
++        )
++        self._assert_reverts_atomically(
++            sim,
++            ValueError,
++            "PARENT_GENOTYPE_NONEXISTENT",
++            lambda: sim.record_cross_splicing("0xSplicer", "0xChild1", "0xMissingParent"),
++        )
++        sim.record_cross_splicing("0xSplicer", "0xChild1", "0xRoot")
++        self._assert_reverts_atomically(
++            sim,
++            ValueError,
++            "CHILD_LINEAGE_ALREADY_RECORDED",
++            lambda: sim.record_cross_splicing("0xSplicer", "0xChild1", "0xRoot"),
++        )
++        self._assert_reverts_atomically(
++            sim,
++            ValueError,
++            "LINEAGE_CYCLE_DETECTED",
++            lambda: sim.record_cross_splicing("0xSplicer", "0xRoot", "0xChild1"),
++        )
++
++        # execute_excision_valve
++        self._assert_reverts_atomically(
++            sim,
++            PermissionError,
++            "UNAUTHORIZED_HARNESS_NODE",
++            lambda: sim.execute_excision_valve("0xOther", "0xSwarm1", "0xCreatorA", 10, "0xRoot"),
++        )
++        self._assert_reverts_atomically(
++            sim,
++            ValueError,
++            "INVALID_SWARM_ADDRESS",
++            lambda: sim.execute_excision_valve("0xHarness1", ZERO_ADDRESS, "0xCreatorA", 10, "0xRoot"),
++        )
++        self._assert_reverts_atomically(
++            sim,
++            ValueError,
++            "INVALID_CREATOR_ADDRESS",
++            lambda: sim.execute_excision_valve("0xHarness1", "0xSwarm1", ZERO_ADDRESS, 10, "0xRoot"),
++        )
++        self._assert_reverts_atomically(
++            sim,
++            ValueError,
++            "INVALID_WEIGHT_HASH",
++            lambda: sim.execute_excision_valve("0xHarness1", "0xSwarm1", "0xCreatorA", 10, ZERO_BYTES32),
++        )
++        for bad_val in (-1, True, 1.5, "10"):
++            self._assert_reverts_atomically(
++                sim,
++                ValueError,
++                "INVALID_AMOUNT",
++                lambda v=bad_val: sim.execute_excision_valve("0xHarness1", "0xSwarm1", "0xCreatorA", v, "0xRoot"),  # type: ignore[arg-type]
++            )
++        # Value == 0 on unfunded swarm succeeds cleanly (no KeyError).
++        self.assertEqual(
++            sim.execute_excision_valve("0xHarness1", "0xNeverFunded", "0xCreatorA", 0, "0xRoot"),
++            (0, 0),
++        )
++        self.assertEqual(sim.balances["0xNeverFunded"], 0)
++
++        sim.allocate_metabolic_seed(sim.governor_core, "0xSwarm1", 100)
++        self._assert_reverts_atomically(
++            sim,
++            ValueError,
++            "SWARM_METABOLICALLY_STARVED",
++            lambda: sim.execute_excision_valve("0xHarness1", "0xSwarm1", "0xCreatorA", 101, "0xRoot"),
++        )
++        # Governor core is authorized directly; exact full-balance excision succeeds.
++        c_share, b_share = sim.execute_excision_valve(
++            sim.governor_core, "0xSwarm1", "0xCreatorA", 100, "0xRoot"
++        )
++        self.assertEqual((c_share, b_share), (85, 15))
++        self.assertEqual(sim.balances["0xSwarm1"], 0)
++
++    def test_constructor_and_rpc_endpoint_fail_closed_guards(self) -> None:
++        with self.assertRaises(ValueError):
++            LedgerTriadSimulator(governor_core=ZERO_ADDRESS)
++        with self.assertRaises(TypeError):
++            LedgerTriadSimulator(enforce_independent_adjudicator="true")  # type: ignore[arg-type]
++        for bad_depth in (0, -1, True):
++            with self.assertRaises(ValueError):
++                LedgerTriadSimulator(max_lineage_depth=bad_depth)  # type: ignore[arg-type]
++        for bad_penalty in (-1, True):
++            with self.assertRaises(ValueError):
++                LedgerTriadSimulator(critical_fraction_penalty=bad_penalty)  # type: ignore[arg-type]
++        for bad_supply in (-1, True):
++            with self.assertRaises(ValueError):
++                LedgerTriadSimulator(total_supply=bad_supply)  # type: ignore[arg-type]
++
++        # Exact minimal valid boundary constructor values succeed.
++        minimal = LedgerTriadSimulator(
++            max_lineage_depth=1, critical_fraction_penalty=0, total_supply=0
++        )
++        self.assertEqual(minimal.balances[minimal.governor_core], 0)
++
++        # RPC endpoint strict type and localhost checks.
++        with self.assertRaises(TypeError):
++            validate_rpc_endpoint(123)  # type: ignore[arg-type]
++        for bad_allow in ("false", 1, None):
++            with self.assertRaises(TypeError):
++                validate_rpc_endpoint("http://127.0.0.1:8545", allow_remote=bad_allow)  # type: ignore[arg-type]
++        with self.assertRaises(ValueError):
++            validate_rpc_endpoint("ftp://127.0.0.1:8545")
++        self.assertEqual(
++            validate_rpc_endpoint("https://rpc.example.org", allow_remote=True),
++            "https://rpc.example.org",
++        )
++
++    def test_issue44_policy_boundaries_remain_untouched(self) -> None:
++        """Pin #44 scope separation: economic rounding and lineage-vs-direct priority are unchanged."""
++        sim = LedgerTriadSimulator()
++        sim.allocate_metabolic_seed(sim.governor_core, "0xSwarm1", 1)
++        sim.register_genotype("0xCreatorA", "0xRoot", "0xGen0")
++        sim.record_cross_splicing("0xSplicer", "0xChild", "0xRoot")
++        sim.register_genotype("0xCreatorB", "0xChild", "0xGenB")
++        self.assertEqual(sim.get_creator("0xChild"), "0xCreatorB")
++        self.assertEqual(
++            sim.execute_excision_valve(sim.governor_core, "0xSwarm1", "0xCreatorA", 1, "0xRoot"),
++            (1, 0),
++        )
++
++
++if __name__ == "__main__":
++    unittest.main()

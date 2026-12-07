@@ -1,0 +1,84 @@
+Read-only audit complete (no writes, no Modal, no network; all hashes and arithmetic recomputed locally).
+
+CLOSURE TABLE
+  R4B P1-A  CLOSED — truncated run cannot emit a validated receipt
+     modal_sgq4_stage01.py:2595-2601 any_truncated = test/train/repair deadline flags OR
+       len(test_pass8.records) < len(test_records) OR len(train records) < train_rollout_records
+     :2606-2612 receipt built only when every phase complete and repair traces == test rows
+     :2628-2631 else s0_rcpt=None, rcpt_validated=False, ERR_STAGE0_DEADLINE_TRUNCATED
+     :3536-3538 remote writes /checkpoints receipt only if built; :4065-4075 local
+       artifacts/stage0_verified_pass8_rollouts.json only when validated is True
+     test_sgq4_stage0.py:1766-1781 (evaluated_count==0, records==[]), :1782-1806 (rcpt None,
+       False, code present) — real loops, no mocks of the assertion path
+
+  R4B P1-B  CLOSED — amendment bound + enforced fail-closed
+     PREREG_AMENDMENT_001_STAGE0_WARM_RETRY.json:11 parent_prereg_sha256 == a1fd84f3… ==
+       sha256(prereg_sgq4_v1.json) (recomputed); :7 max_reallocation 1.5; :19 cap 107.0
+     In SHA256SUMS (line present, 19/19 OK) and mounted: modal_sgq4_stage01.py:3916-3919
+     Enforcement gated on realloc>0: :449-464 (stage0 only, b<=1.50, 60<=t<=900),
+       :466-483 amendment file + schema/study/parent-sha/profile/max_realloc check,
+       :484-505 effective cap 5.5 and $107 ladder, :511-516 worst-case <= budget
+     Frozen set unchanged vs manifest: prereg a1fd84f3…, sgq4_common d07677b5…,
+       sgq4_dataset 024733ec…, data/* all OK
+
+  R4B P2-A/P2-B  PARTIAL — mechanics verified, feasibility refuted
+     benchmark v2 present and self-consistent: artifacts/stage0_warm_path_benchmark.json:2-23
+       (21.83+149.22=171.05s), :44-54 (0.15+1.25=1.40, deadline 765, 900s, truncation policy);
+       code: 3402-3407 deadline=900-min(240,135)=765, single vLLM load 3430-3462,
+       truncation commit phase 2585-2593 + 3536-3538
+     BUT its own numbers do not fit 765s — see P1.
+
+  R4B P3-A/P3-B  CLOSED
+     run_pass_at_k_eval_loop:1936-1938 pre-chunk deadline break; :1974-1979 any
+       ERR_BATCH_DEADLINE_EXCEEDED -> deadline_truncated, break before append
+       (no solved_count=0 / non-prefix rows); :2029-2031 batch-level break;
+       :2117-2123 evaluated_count = len(rows)
+     verifier fail-closed unstarted slots: sgq4_lean_verifier.py:1833-1837, 1770-1784
+
+PRESERVED INVARIANTS — all hold
+  sha256sum -c SHA256SUMS: 19/19 OK. Report self-hash recomputed e3a68e78… matches; dataset
+  payload cbb0c927… matches; 30/30 R5 controls all_passed. Profile: :206-249 single-profile
+  guard (SystemExit 2), R5_11 subprocess_rc=2 for mlabs. leanchecker --fresh: live call
+  hard-True (:3509), required at receipt build/validate (:2153-2158, :2201), no skip flag on
+  any live path (only :4674 cpu-selftest, RC=1). RCE controls R5_16/R5_29 real rejects.
+
+REMAINING FINDINGS
+  P1 — 765s deadline cannot cover the measured Stage-0 workload; the $1.40 run is expected to
+  truncate and emit no receipt, and leaves no funded resume.
+    Per-candidate cost from the artifact's own 2-worker timings (474.132s/256 and 187.021s/256):
+    test 1600 cands = 5927 core-s, train 512 = 748 core-s, repair (200 problems, costate total
+    600 turns) = 2222 core-s => 8897 core-s. Budget after load+prefix: (765-171.05-50.91)*16 =
+    8689 core-s. Ideal-wall floor = 778.0s > 765s with zero vLLM generation; ~2.7k samples of
+    generation (unmeasured in the benchmark — only pass@8 chunks are measured) puts realistic
+    wall at ~900-1000s, at/over the 900s container timeout. Corroborated by the prior billed run:
+    2400s timeout, incomplete, no checkpoint.
+    Budget consequence: guard projection 3.996+1.40 = 5.396 vs 5.5 => headroom $0.104
+    (max $0.254 if only $1.25 bills). R5_30's "funded_two_shot_retry_resume_ok" (test:1654-1688)
+    exercises $1.00+$0.50, which the commanded $1.40 cannot reproduce.
+    Cap-compliant remedies: max-eval-problems ~128 or 2 repair turns (fits ~705s), since
+    1200s would need $1.67 > $1.50.
+
+  P2 — Client-wall buffer is smaller than observed spin-up/queue overhead.
+    Artifact budgets $0.15 = 108s at $5/hr (benchmark:44-45); last billed run shows
+    billed_wall 2635.55s for a 2400s timeout => 235.55s overhead (MODAL_SPEND_RECEIPT.json).
+    A timeout-bound 900s execution therefore bills ~1135s ≈ $1.577 > $1.40 hard budget and
+    5.396+0.18 = $5.58 > $5.50 effective stage cap. Guard's worst-case model (:511-516) uses
+    timeout only, so it cannot see this overhead.
+
+  P3 — H4 clearance binds prereg+dataset only (:556-581), not the amendment SHA, stage, budget
+    or timeout; one clearance is reusable across plan variants (no cap escalation, since
+    :449-505 still applies).
+  P3 — Spend status can read "OK" with stage0_rollout_receipt_validated=false when a receipt is
+    built but fails validation (remote writes rcpt if built, :3536; local is_trunc test :4040-4044
+    treats a non-null receipt as complete). Artifact correctly withheld, status semantics only.
+  P3 — prior_stage0_receipt_sha256 61cf9450… (amendment:12) and the 171.05s provenance receipt are
+    not in the snapshot and not checked by code; amendment's total_ladder_hard_cap_usd /
+    effective_stage0_cap_usd are documentary (the 107 and 5.5 caps are enforced independently).
+
+PREFLIGHT NOTE (not a finding): MODAL_SPEND_RECEIPT.json reports active_apps_post_teardown=1,
+teardown_verified_zero=false; the zero-deployment preflight (:279-308, :3991) will fail closed
+until that orphan app is stopped.
+
+VERDICT: HOLD (P0: 0 | P1: 1 | P2: 1 | P3: 3)
+
+session_id: local-8d730c6f9c7be3a86276e012429614a11daa67325bc6812a7f27e6d7597634e0

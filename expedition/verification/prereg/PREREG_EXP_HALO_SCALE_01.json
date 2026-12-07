@@ -1,0 +1,68 @@
+{
+  "schema": "aletheia.prereg.sop12.v1",
+  "prereg_id": "EXP-HALO-SCALE-01",
+  "timestamp_utc": "2026-12-03T08:10:00Z",
+  "policy": "SOP-12 (timestamp-locked before live data collection; zero HARKing; CUDA_VISIBLE_DEVICES='' locally)",
+  "pi_insight": "4B models (gemma-4-E4B-it) hit 0/120 zero-shot on our contamination-proof Pure-Init Lean 4.36.0 benchmark, starving GRPO/RLVR of positive reward signal. Scaling to official ungated 14B-32B HALO models on Modal 1x H200 141GB (calibrated against a Nebius Token Factory frontier ceiling) should unlock non-trivial zero-shot pass@1/pass@4 and Riccati K=2 multi-turn Lean REPL recovery across T1-T4, identifying the winning base model for Stage-3 R_lex OfflineGRPO + P4 Gauge-Whitened LoRA.",
+  "benchmark": {
+    "name": "wc-spec Pure-Init Lean 4.36.0 Fresh Multiseed Benchmark",
+    "lean_version": "4.36.0",
+    "seeds": [42, 1337, 2026],
+    "per_tier": 10,
+    "tiers": ["T1", "T2", "T3", "T4"],
+    "total_theorems": 120,
+    "fingerprint_sha256": "5cf85359603e9b0c4ff648bf169b1ec78429d77228be28d417f79707568940a8",
+    "allowed_axioms": ["propext", "Quot.sound"],
+    "anti_cheat_gate": "14/14 R5 adversarial attacks + 3/3 live kernel axiom tripwires = 0.0% false-pass"
+  },
+  "stage_a_scale_ladder": {
+    "anchor_4b": {
+      "model_id": "google/gemma-4-E4B-it",
+      "track": "ft-gemma",
+      "verified_day1_zs": {"pass1": "0/120", "pass4": "0/120"},
+      "verified_day1_sft70": {"pass1": "0/120", "pass4": "1/120"}
+    },
+    "modal_h200_models": [
+      {"model_id": "Qwen/Qwen3-14B", "track": "ft-hf", "params_b": 14.77, "arch": "dense", "bf16_gb": 29.5},
+      {"model_id": "google/gemma-4-26B-A4B-it", "track": "ft-gemma", "params_b": 25.81, "arch": "moe_a4b", "bf16_gb": 51.6},
+      {"model_id": "google/gemma-4-31B-it", "track": "ft-gemma", "params_b": 31.27, "arch": "dense", "bf16_gb": 62.5}
+    ],
+    "modal_config": {
+      "profile": "mlabs",
+      "gpu": "1x H200 141GB",
+      "volume": "wc-spec-scale-cache",
+      "spend_cap_usd": 4.0,
+      "timeout_sec_max": 1800,
+      "max_gpu_runs": 2,
+      "decoding": {
+        "enable_thinking": false,
+        "max_new_tokens": 512,
+        "turn1_greedy": true,
+        "turn1_extra_samples": 3,
+        "temperature": 0.6,
+        "top_p": 0.95,
+        "turn2_repl": "Riccati K=2 adaptive repair on Turn-1 greedy failures using live Lean 4.36.0 error diagnostic (early-halt verified Turn-1 proofs at K=1)"
+      }
+    },
+    "nebius_frontier_ceiling": {
+      "spend_cap_usd": 1.0,
+      "models_selected_from_live_catalog": [
+        "deepseek-ai/DeepSeek-V4.1-Flash-1017-fast",
+        "zai-org/GLM-5.4"
+      ],
+      "fallback_if_rate_limited_or_slow": ["openai/gpt-oss-120b", "deepseek-ai/DeepSeek-V4-Pro-0813"],
+      "metrics": ["pass@1", "R1-R5 error taxonomy", "tier breakdown T1..T4"]
+    }
+  },
+  "stage_b_post_training_queued": {
+    "base_model": "Winning official HALO 14B-31B model from Stage A (weights pre-cached on wc-spec-scale-cache)",
+    "operators": ["P5 R_lex server-free OfflineGRPO", "P4 Gauge-Whitened Tangent-Nullspace LoRA", "P3 PrefixHoistCache", "Riccati K=2 REPL"],
+    "control": "Matched-parameter-budget uniform LoRA + identical OfflineGRPO rollout pack across 3 seeds [42, 1337, 2026]"
+  },
+  "controls_and_kill_gates": {
+    "zero_contamination": "0 AST and 0 13-gram overlap between any training data and the 120 held-out theorems (5cf85359...)",
+    "r5_oracle_gate": "Must pass 14/14 R5 adversarial attacks and 3/3 axiom tripwires with 0.0% false-pass",
+    "stage_a_kill_gate": "If all 14B-31B models score < 2/120 pass@4 AND < 3/120 pass@K=2_REPL (or Frontier ceiling < 15/120 pass@1), pause direct raw RLVR and synthesize frontier Pure-Init SFT traces before OfflineGRPO.",
+    "stage_b_kill_gate": "Require >= +10 pp pass@4 or >= +15 pp pass@K=2_REPL over zero-shot base across 3 seeds (p < 0.05) and < 2% general-capability regression; kill P4 if uniform LoRA matches or beats P4 on both Lean uplift and retention."
+  }
+}

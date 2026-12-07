@@ -1,0 +1,338 @@
+=== REPO: MiaAI-Lab/Inkling-2-Mini-DGX-Spark-TensorFold ===
+{"defaultBranchRef":{"name":"main"},"description":"Serve Inkling 2 Mini on one NVIDIA DGX Spark (GB10, sm_121) with TensorFold (DSpark drafts, fp8 KV, FP4/MXFP8 prefill tensor cores, vision, structured output)","isFork":false,"isPrivate":false,"licenseInfo":{"key":"apache-2.0","name":"Apache License 2.0","nickname":""},"nameWithOwner":"MiaAI-Lab/Inkling-2-Mini-DGX-Spark-TensorFold","parent":null,"pushedAt":"2026-11-24T22:16:12Z","stargazerCount":39,"url":"https://github.com/MiaAI-Lab/Inkling-2-Mini-DGX-Spark-TensorFold"}
+--- BRANCHES & ANCESTRY vs main (SOP-9) ---
+  [default] main 9e3cf20b76
+--- OPEN PRS (SOP-9) ---
+--- TOP FILE TREE ---
+tree	0	.github
+blob	53194	.github/spark.webp
+blob	333	.gitignore
+blob	5439	CREDITS.md
+blob	11358	LICENSE
+blob	5992	NOTICE
+blob	24368	README.md
+tree	0	patches
+blob	48645	patches/0001-mini-verify-windows-rollback-taps.patch
+blob	49190	patches/0002-mini-dspark-drafter.patch
+blob	34844	patches/0003-mini-kv-cache-fp8.patch
+blob	55917	patches/0004-inkling-reply-split.patch
+blob	50607	patches/0005-mini-speed.patch
+blob	25105	patches/0006-mini-drafts.patch
+blob	10725	patches/0007-mini-expert-split.patch
+blob	46085	patches/0008-mini-lazy-head.patch
+blob	33828	patches/0009-mini-prompt-attention-fused-rows.patch
+blob	17707	patches/0010-inkling-thinking-effort-reasoning-field.patch
+blob	14366	patches/0011-mini-attention-prefetch.patch
+blob	5440	patches/0012-mini-attention-fp8-optin.patch
+blob	75502	patches/0013-mini-structured-output.patch
+blob	5877	patches/0014-mini-wide-graphs-prompt-rows.patch
+blob	38279	patches/0015-mini-prefill-tc.patch
+blob	50976	patches/0016-mini-vision.patch
+blob	43409	patches/0017-server-compat-fixes.patch
+blob	75823	patches/0018-mini-dflash2-drafter.patch
+tree	0	scripts
+blob	1148	scripts/banner.sh
+blob	11019	scripts/config.sh
+blob	1532	scripts/fetch.sh
+blob	13809	scripts/prepare.sh
+blob	15591	start.sh
+blob	1520	stop.sh
+tree	0	tools
+blob	3493	tools/bench_streams.py
+blob	17057	tools/client.py
+blob	6899	tools/exact.py
+blob	2846	tools/needle.py
+blob	4289	tools/prompt_reuse.py
+--- README ---
+<h1 align="center">Inkling 2 Mini on one DGX Spark (TensorFold)</h1>
+
+<p align="center">
+  <sub>by <a href="https://x.com/MiaAI_lab">Mia's AI Lab</a></sub>
+  <br><br>
+  <a href="https://github.com/sponsors/MiaAI-Lab" target="_blank" rel="noopener noreferrer" style="display:inline-block;margin:0 8px;vertical-align:middle;"><img src="https://img.shields.io/badge/Sponsor%20me%20on%20GitHub-181717?style=for-the-badge&logo=githubsponsors&logoColor=white" alt="Sponsor me on GitHub" height="28" style="height:28px;width:auto;vertical-align:middle;border:0;" /></a>
+  <a href="https://x.com/MiaAI_lab" target="_blank" rel="noopener noreferrer" style="display:inline-block;margin:0 8px;vertical-align:middle;"><img src="https://img.shields.io/badge/Follow%20me%20on%20X-000000?style=for-the-badge&logo=x&logoColor=white" alt="Follow Mia on X" height="28" style="height:28px;width:auto;vertical-align:middle;border:0;" /></a>
+</p>
+
+<p align="center">
+  <img src=".github/spark.webp" alt="Inkling 2 Mini on DGX Spark (TensorFold)" width="100%" />
+</p>
+
+Serve **[Inkling 2 Mini](https://huggingface.co/thinkingmachines/Inkling-2-Mini)** on a single **NVIDIA DGX Spark** (GB10, `sm_121`, 128 GB
+unified memory) through an OpenAI-compatible API (plus a `/v1/messages` Messages-format endpoint). It runs [TensorFold](https://github.com/ashhart/TensorFold)'s Zig engine
+(`tensorfold-native`, Jürgen Schmied's Inkling 2 Mini CUDA engine at [PR #4441](https://github.com/ashhart/TensorFold/pull/4441), commit
+`dc2ca8a1`) plus `patches/0001`–`0018` in NVIDIA's PyTorch container. It has native CUDA vision (`inkling2_vision`: PNG, JPEG, WebP) and
+structured output and tool calling (`libtfgrammar.so`).
+
+- **Model:** a looped mixture of experts.
+  - 26.4B parameters in total, 3.4B active (~5.4B effective).
+  - 24 physical layers; the middle 12 run 3×, so a token takes 48 visits.
+  - Each layer routes a token to 8 of 128 experts.
+  - Attention: 40 visits use a 1,024-token sliding window, 8 attend the whole context.
+  - Vision: a 23-layer `inkling2_vision` ViT encoder (0.59 GiB bf16).
+  - Checkpoint: NVIDIA ModelOpt, with NVFP4 experts (layers 0–19) and MXFP8 (20–23). Its bf16 MTP module (`mtp.safetensors`) is the DSpark
+    drafter (`DRAFTER=dspark`).
+- **Default drafter:** [`incoai/Inkling-2-Mini-DFlash2`](https://huggingface.co/incoai/Inkling-2-Mini-DFlash2), a DFlash 2 block-diffusion
+  draft model (5 layers, 0.49B parameters, Apache-2.0).
+  - Pinned at revision `4f9088ea`, downloaded into `$HOME/models/hf/Inkling-2-Mini-DFlash2` by `scripts/fetch.sh drafter` (~1 GB), then
+    SHA-256 verified.
+  - One pass drafts a block of 7 tokens. It reads the target's visits 5, 23, 41 and the final norm, keeps each position's 16 best tokens from
+    the target's head, and its candidate selector picks one path. Sampled requests pick with the target sampler's own keyed noise.
+  - Patch `0018` runs it natively in the engine (`--drafter /models/draft`). The target verifies every draft, so replies are unchanged.
+- **Default checkpoint:** upstream `thinkingmachines/Inkling-2-Mini`.
+  - Pinned at revision `7a67ae23` and downloaded into `$HOME/models/hf/Inkling-2-Mini` by `scripts/fetch.sh`, then SHA-256 verified.
+  - `RERISKED=1` serves a local [`Inkling-2-Mini-Derisked`](https://huggingface.co/Blackfrost-AI/Inkling-2-Mini-Derisked) folder instead. It is
+    never downloaded automatically. It is a behaviorally modified derivative with most safety refusals removed, so treat its output as
+    untrusted data.
+  - Blackfrost's [deployment kit](https://huggingface.co/Blackfrost-AI/Inkling-2-Mini-Derisked/blob/main/deployment-kit/AGENT_INSTRUCTIONS.md)
+    ships only for vLLM. This recipe matches it on TensorFold: vLLM's `reasoning_effort` and `reasoning` output field, the SHA-256 checks, and
+    the readiness gate.
+- **Default serving config:**
+  - **262,144** tokens a stream (the model's limit is 1,048,576) and **8** concurrent streams.
+  - `fp8` KV cache, the DFlash2 drafter (`DRAFTS=1`, `DRAFTER=dflash2`) and native CUDA vision (`VISION=1`).
+  - Structured output and `tool_choice`.
+  - FP8 attention projections (`TF_INKLING2_ATTN_FP8=1`) and Blackwell native FP4/MXFP8 prefill tensor cores (`TF_INKLING2_PREFILL_TC=1`).
+- **One command:** `./start.sh` downloads the weights, builds the `sm_121` image on the first run and starts the server; `./stop.sh` stops it.
+
+## Performance
+
+### DFlash2 vs DSpark decode
+
+Same engine build (patches `0001`–`0018`) and server settings on one DGX Spark, only `--drafter` changed: `Inkling-2-Mini-Derisked`,
+`CONTEXT=262144`, `PARALLEL=8`, `KV_DTYPE=fp8`, `TF_INKLING2_ATTN_FP8=1`, `TF_INKLING2_PREFILL_TC=1`, thinking on. Requests: `temperature 0.7`,
+`top_k 20`, 512 tokens, eight different prompts. Aggregate decode tok/s (sum of the streams' decode rates), median of 2 runs.
+
+| Streams | Prose DSpark | Prose **DFlash2** | Code DSpark | Code **DFlash2** |
+| --- | ---: | ---: | ---: | ---: |
+| ×1 | 46.3 | **52.1** (+13%) | 54.4 | **74.3** (+37%) |
+| ×2 | 68.0 | **84.6** (+24%) | 63.4 | **111.1** (+75%) |
+| ×4 | 96.6 | **115.6** (+20%) | 129.2 | **159.2** (+23%) |
+| ×8 | 136.5 | **168.1** (+23%) | 190.0 | **237.5** (+25%) |
+
+- **Tokens a round** at ×1–×8 (the drafter before its NVFP4 head and chances): **2.48** for DFlash2 (59.7% of drafts accepted), 1.75 for DSpark
+  (51.7%).
+- **Greedy, thinking off** (`temperature 0`, 1,024 tokens), the same harness: one stream does 106.7 tok/s on code and 65.1 on prose, two
+  streams 154.0 and 97.6, six streams 243.3 and 163.3.
+- **The NVFP4 head and calibrated chances** (after [tonyd2wild](https://github.com/tonyd2wild)'s patch, see Credits) add +33% (code) and +18% (prose) for one greedy stream and +20%
+  (code) for one stream at `temperature 0.7`. With two streams or more they change nothing; that's where the chances switch off.
+
+### sparkDash (DSpark)
+
+Measured with [sparkDash](https://github.com/MiaAI-Lab/sparkDash/) before DFlash2, on one **NVIDIA DGX Spark** (GB10, `sm_121`). Settings:
+`Inkling-2-Mini`, `CONTEXT=262144`, `PARALLEL=8`, `KV_DTYPE=fp8`, `DRAFTS=1` (DSpark), `TF_INKLING2_ATTN_FP8=1`, `TF_INKLING2_PREFILL_TC=1`.
+Prefill doesn't depend on the drafter.
+
+#### Prefill
+
+| Context | tok/s | TTFT | Prompt tokens |
+| --- | ---: | ---: | ---: |
+| 4k | **3,497.1 tok/s** | 1.34 s | 4,131 |
+| 8k | **3,343.6 tok/s** | 2.62 s | 8,224 |
+| 16k | **3,252.5 tok/s** | 5.21 s | 16,415 |
+| 32k | **3,072.2 tok/s** | 10.84 s | 32,802 |
+| 64k | **2,749.6 tok/s** | 24.01 s | 65,573 |
+| 128k | **2,267.3 tok/s** | 57.99 s | 131,106 |
+
+#### Decode (`temp 0.7` · thinking on · `top_k 20` · DSpark drafts)
+
+| Streams | Prose agg | Prose / stream | Prose TTFT | Code agg | Code / stream | Code TTFT |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| ×1 | **48.3 tok/s** | 48.3 tok/s | 71 ms | **56.1 tok/s** | 56.1 tok/s | 183 ms |
+| ×2 | **74.9 tok/s** | 37.6 tok/s | 312 ms | **86.5 tok/s** | 46.5 tok/s | 216 ms |
+| ×4 | **106.1 tok/s** | 27.9 tok/s | 366 ms | **108.5 tok/s** | 31.6 tok/s | 407 ms |
+| ×8 | **145.0 tok/s** | 20.1 tok/s | 697 ms | **149.4 tok/s** | 24.6 tok/s | 755 ms |
+
+## Checks
+
+**DFlash2 (patches `0001`–`0018`, `DRAFTER=dflash2`)**, with the defaults (`CONTEXT=262144`, `PARALLEL=8`, `KV_DTYPE=fp8`, `DRAFTS=1`). The image
+`./start.sh` built served the live checks:
+
+- **`tools/exact.py`**: **PASS** at pads 0, 3k and 24k (551–594 drafts accepted). Serial drafted, `"draft": false` and 6-way concurrent replies
+  match on every prompt. The live image repeated it at 3k.
+- **`tools/prompt_reuse.py`** (30k, 4 follow-up turns, another conversation in between): **PASS**. Each follow-up reused 99.4%–99.5% of its
+  prompt, with a 0.22 s warm prefill.
+- **200k-token needle** (199,951 prompt tokens, `max_tokens=512`): **PASS** at 10% and 90% depth (`warm-library-4557`). These ran with the
+  prompt resumed from the cache, which drafts from a context that starts mid-prompt.
+- **Structured output and `tool_choice`** (live image): **PASS**, 10/10. Covers `json_schema` (greedy, sampled, thinking off), `json_object`,
+  `required`, a named function, `auto`, `guided_regex` and `guided_choice`.
+- **Vision** (live image, `VISION=1`): **PASS**. Three PNGs drafted equal `"draft": false`, and 4 requests at once equal serial ones.
+- Startup smoke test and the Derisked readiness check: **PASS**.
+
+**DSpark (patches `0001`–`0017`)**, the same defaults:
+
+- **`tools/exact.py`** (pads 0, 3k and 24k): **PASS**. Every prompt matches across serial drafted, `"draft": false` and 6-way concurrent replies
+  (494–503 drafts accepted).
+- **`tools/prompt_reuse.py`** (30k, 4 follow-up turns, another conversation in between): **PASS**. Each follow-up reused 99.4%–99.5% of its prompt
+  from the cache, with a 0.22 s warm prefill.
+- **200k-token needle in a haystack** (199,951 prompt tokens, `max_tokens=512`): **PASS** at 10%, 50% and 90% depth (`warm-library-4557`; ~106 s
+  cold prefill).
+- **Structured output and `tool_choice`**: **PASS**, 10/10, with valid JSON and tool calls across greedy and sampled draws, and no HTTP 500s.
+  Covers `json_schema`, `json_object`, `guided_regex`, `guided_choice`, `required` and a named function.
+- **Vision**: **PASS**, 17/17.
+  - PNG: solid colour, RGBA alpha, two images in order, and a 3000×2000 image (downscaled).
+  - JPEG: text, shapes and EXIF orientation. WebP: text.
+  - Images with `json_schema` and with `tool_choice: "required"`.
+  - Streamed replies equal whole ones, drafted equal `"draft": false`, 4 requests at once.
+  - A corrupt image returns HTTP 400.
+- **Lossy defaults, task accuracy:** a 734-problem set covers arithmetic, word problems, code tracing, logic, record lookups at 8k–120k tokens
+  and two-record sums. It scored **732/734** with `TF_INKLING2_PREFILL_TC=1` and with `0`. Teacher-forced top-1 agreement of the tensor-core
+  prefill with the exact path is 96.3%.
+
+## Requirements
+
+- An **NVIDIA DGX Spark** (or another GB10 system with 128 GB of unified memory, aarch64), with nothing else large in memory.
+  - Loading takes about 25 GiB, and each stream holds its whole window from the start.
+  - `start.sh` stops before launching when `MemAvailable` is below what the settings need (`MEM_NEED_GIB`; `MEM_CHECK=0` starts anyway).
+- Docker with the NVIDIA Container Toolkit, and your user in the `docker` group.
+- ~40 GB free under Docker's root for the image, plus ~20 GB for the checkpoint and ~1 GB for the DFlash2 draft model.
+
+## Quick start
+
+```bash
+git clone https://github.com/MiaAI-Lab/Inkling-2-Mini-DGX-Spark-TensorFold.git
+cd Inkling-2-Mini-DGX-Spark-TensorFold
+./start.sh
+```
+
+On the first run, `./start.sh` does five things:
+1. Downloads `thinkingmachines/Inkling-2-Mini` (~18.8 GB) and `incoai/Inkling-2-Mini-DFlash2` (~1 GB), both resumable.
+2. Builds `tensorfold-inkling2:c4-dc2ca8a`, with the kernels embedded in the binary for `sm_121`.
+3. Verifies the checkpoint's and the draft model's SHA-256 once.
+4. Launches the server on port `8888`.
+5. Runs a smoke test.
+
+Override settings with environment variables or a `.env` file next to `start.sh`.
+
+```bash
+curl -s http://<spark-address>:8888/v1/models
+
+curl -s http://<spark-address>:8888/v1/chat/completions -H 'Content-Type: application/json' -d '{
+  "model": "Inkling-2-Mini",
+  "messages": [{"role": "user", "content": "Write a Python fibonacci function."}],
+  "max_tokens": 2000
+}'
+```
+
+```bash
+./start.sh restart                  # restart (validates args before stopping)
+RERISKED=1 ./start.sh restart       # serve the local Inkling-2-Mini-Derisked folder
+PARALLEL=4 ./start.sh restart       # fewer streams, more prompt cache
+./stop.sh                           # stop the container
+docker logs -f inkling2-mini-tf     # follow server logs
+curl -s http://<spark-address>:8888/health
+```
+
+- `FOREGROUND=1 ./start.sh` stays attached.
+- `DRY_RUN=1 ./start.sh` prints the `docker run` command without changing anything.
+- Extra arguments pass straight to `tensorfold-native serve` (`./start.sh restart --context 131072`).
+
+## KV cache & memory budget
+
+On a 128 GB DGX Spark with the defaults (`CONTEXT=262144`, `PARALLEL=8`, `KV_DTYPE=fp8`, `DRAFTS=1`, `VISION=1`,
+`TENSORFOLD_MEMORY_RESERVE_GIB=9`):
+
+- **Weights:** ~19.9 GiB (`17.60 GiB` target + `1.67 GiB` DFlash2 + `0.59 GiB` vision), plus scratch. DFlash2's share holds its layers as
+  FP8 copies, the target head as an NVFP4 copy, the selector's codebooks and its scratch.
+- **Active KV slots:** **36.7 GiB** (`4.59 GiB` a stream × 8 streams = **2,097,152 active tokens**). That's the `fp8` target KV plus DFlash2's
+  fixed 40 MiB ring a stream: 5 layers' bf16 K/V over its 2,048-position window.
+- **Prompt cache pool:** whatever is left after a `9.0 GiB` reserve. That's **18.5 GiB** on an otherwise idle Spark, less when other
+  containers share the memory.
+- **Engine total:** ~59.8 GiB (`model 59.83 GiB` in the log) plus the prompt cache.
+- **`DRAFTER=dspark`:** `1.54 GiB` of drafter weights and `5.56 GiB` a stream, because DSpark's global layer keeps a bf16 K/V row for every
+  position in the window. That leaves a 16.0 GiB prompt cache.
+
+Every stream reserves its full `CONTEXT` window at startup. For exact serving:
+- `KV_DTYPE=bf16` (with, say, `PARALLEL=4`) for bf16 KV caches;
+- `TF_INKLING2_ATTN_FP8=0` for bf16 attention projections;
+- `TF_INKLING2_PREFILL_TC=0` for bf16 prefill experts.
+
+## Configuration
+
+All defaults live in [`scripts/config.sh`](scripts/config.sh). Override them from the environment (`PARALLEL=4 ./start.sh restart`) or from
+`.env` (the environment wins):
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `RERISKED` | `0` | `0`: upstream `Inkling-2-Mini` (auto-fetched); `1`: local `Inkling-2-Mini-Derisked` |
+| `MODEL_DIR` | `$HOME/models/hf/Inkling-2-Mini` | checkpoint folder, mounted read-only at `/models/ink` |
+| `PARALLEL` | `8` | concurrent request slots (each gets a full `CONTEXT` window) |
+| `CONTEXT` | `262144` | prompt + reply window a stream (up to `1048576`) |
+| `KV_DTYPE` | `fp8` | target KV cache: `fp8` or `bf16` (exact) |
+| `DRAFTS` | `1` | `1`: draft with `DRAFTER`; `0`: `--no-drafts` |
+| `DRAFTER` | `dflash2` | `dflash2`: the DFlash2 draft model (`--drafter /models/draft`); `dspark`: the checkpoint's DSpark head (`--drafter /models/ink`) |
+| `DRAFTER_DIR` | `$HOME/models/hf/Inkling-2-Mini-DFlash2` | DFlash2 folder (auto-fetched), mounted read-only at `/models/draft` |
+| `VISION` | `1` | `1`: Inkling 2 vision tower (`--vision`, ~0.59 GiB, PNG/JPEG/WebP); `0`: text only |
+| `VISION_URLS` | `0` | `1`: also fetch http(s) image URLs (`--vision-urls`); `data:` URLs always work |
+| `VISION_MAX_IMAGES` / `VISION_IMAGE_TOKENS` | unset | images a request (engine default 4, up to 100) and an image's token budget (default 4,096) |
+| `THINKING` / `REASONING_EFFORT` | `1` / unset | thinking toggle and an optional default effort (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, or `0`–`0.99`) |
+| `TEMPERATURE` / `TOP_P` / `TOP_K` | `1.0` / `1.0` / `0` | default sampling (a request's own values win) |
+| `MAX_TOKENS` | `32768` | reply budget when a request sets none |
+| `PORT` / `HOST` | `8888` / `0.0.0.0` | API listen address |
+| `TENSORFOLD_MEMORY_RESERVE_GIB` | `9` | memory kept free when sizing the KV and prompt-cache pool |
+| `TF_INKLING2_ATTN_FP8` | `1` | FP8 attention projections (`0` for exact bf16) |
+| `TF_INKLING2_PREFILL_TC` | `1` | Blackwell native FP4/MXFP8 prefill tensor cores (`0` for exact bf16 MMA) |
+| `NATIVE_FP_DECODE` | `1` | build with `-Dnative-fp-decode` (sm_121a's native FP4/FP8 decode in the expert kernels; exact) |
+
+### API notes
+
+- **Endpoints:** `/v1/chat/completions`, `/v1/completions`, `/v1/responses`, `/v1/messages` (Messages format), `/v1/models`, `/tokenize`,
+  `/detokenize`, `/health`, `/metrics`.
+- **Vision:** on by default (`VISION=1`, `--vision`). It takes PNG, JPEG and WebP `image_url` data URLs: 4 images a request by default, up to
+  100 with `VISION_MAX_IMAGES`. `VISION_URLS=1` also allows http(s) image URLs. An image that can't be decoded is an HTTP 400.
+- **Structured output & tool calling:** `response_format` (`json_schema`, `json_object`), `guided_regex`, `guided_choice`, and `tool_choice`
+  (`auto`, `required` or a named function). `TF_TOOL_CALL_GUARD=1` hides well-formed calls to tools the request did not offer, and
+  `TF_TOOL_CALL_DEBUG=1` logs rejected envelopes.
+- **Dashboard:** pass `--dashboard`. With `TENSORFOLD_API_KEY` set, add `--dashboard-open` so a browser can open `/dashboard` and `/stats`
+  without the key.
+- **Thinking:** the model reasons before answering even at `reasoning_effort: "none"`, so give replies enough `max_tokens`. Per request,
+  `"chat_template_kwargs": {"reasoning_effort": "low"}` adjusts it.
+- **Exact serial reference:** `"draft": false` on any request turns drafting off. Drafted replies match `"draft": false` token for token.
+- **Admission:** when all `PARALLEL` slots are full, new requests are rejected rather than queued.
+
+## Patches (`patches/0001`–`0018`)
+
+Applied in order onto TensorFold `dc2ca8a1` (PR #4441) by `scripts/prepare.sh`:
+
+| Patches | Summary |
+| --- | --- |
+| `0001`–`0004` | Drafted verify windows with exact conv rollback and taps; the CUDA DSpark drafter (`mtp.safetensors`); `--kv-cache fp8`; the Inkling 2 reply, reasoning and tool parser (PR #4124) |
+| `0005`–`0009` | Kernel speedups, all exact: tiled loop mix, batched DSpark holds, FP8 draft head and layers, a 2-warp NVFP4 expert split, a certified lazy unembedding head, warp top-k, fused sliding prompt attention and multi-row projections |
+| `0010`–`0012` | vLLM-compatible `reasoning_effort` and `reasoning` field; bf16 decode attention prefetch (`cp.async`); opt-in FP8 attention projections (`TF_INKLING2_ATTN_FP8=1`) |
+| `0013` | Structured output (`response_format`, `guided_*`) and `tool_choice` (`required`, a named function) on CUDA: grammar-masked greedy and sampled draws, vLLM-parity Inkling framing and tool-choice prompts, and `libtfgrammar.so` built from the patched tree with xgrammar v0.2.8's compile cache off |
+| `0014` | Exact speedups: 4,096-row prompt passes and a 64-entry CUDA graph cache (`wide_graphs`) for drafted and multi-row verify rounds (`TF_INKLING2_WIDE_GRAPHS=0` for the old path) |
+| `0015` | Blackwell native block-scaled tensor-core prefill experts (`sm_121a`, `TF_INKLING2_PREFILL_TC=1`): prompt activations quantized once a layer (38 MiB of scratch), then `kind::mxf4nvf4` (layers 0–19) and `kind::mxf8f6f4` (20–23) run directly over TensorFold's packed weights |
+| `0016` | Native CUDA vision encoder (`inkling2_vision`): `Inkling2ImageProcessor` (PNG/JPEG/WebP, EXIF orientation, 8×8 checkerboard alpha, `-1.0` padding to 40×40 tiles), the 23-layer ViT with 2D pairwise axial RoPE, LayerScale and bilinear position embeddings, `vision_kernel<64, 8>` tensor-core attention, the 2×2 spatial merge and GELU projector, and image embeddings spliced into the prompt (`--vision`) |
+| `0017` | Server fixes: the reply grammar is freed when a stream fails to start (`lane_stream.zig`); opt-in `TF_TOOL_CALL_GUARD=1` and rejected tool-envelope logs (`TF_TOOL_CALL_DEBUG=1`); `--vision-max-images` up to 100; `--dashboard-open` |
+| `0018` | DFlash2 drafter (`mini_dflash.zig`, `inkling2/dflash.cu`): `--drafter` on a DFlash2 folder loads it in place of DSpark. Committed taps go through `fc` and the hidden norm into 5 layers' 2,048-position K/V rings; one pass embeds the pending token and 7 masks and runs the two-tap dynamic convs, non-causal block attention and SwiGLU (layers as FP8 copies); an NVFP4 copy of the target head gives each row's top 16, and a GPU candidate selector walks the path (keyed draws for sampled requests). A stream alone gives the round planner each draft's chance, the selector's probability calibrated by what landed. After TensorFold's GLM-5.3-Flash CUDA DFlash2 and [tonyd2wild](https://github.com/tonyd2wild)'s [Inkling DFlash2 patch](https://github.com/tonyd2wild/Inkling-2-Mini-NVFP4-DGX-Spark) |
+
+
+--- AUTHOR/ORG PUBLIC REPOS (SOP-10: MiaAI-Lab, isPrivate==false) ---
+  sparkDash (★947, fork=false, lic=apache-2.0, 2026-11-25): sparkDash ⚡ — Multi-DGX Spark Monitoring Dashboard
+  GLM-5.3-Flash-EXL3-2x-DGX-Sparks (★765, fork=false, lic=agpl-3.0, 2026-11-04): GLM-5.3 Flash EXL3 for 2-4x DGX Sparks
+  GLM-5.3-Flash-EXL3-2x-DGX-Sparks-TensorFold (★536, fork=false, lic=apache-2.0, 2026-11-04): GLM-5.3-Flash EXL3 on 2x DGX Spark with TensorFold
+  DeepSeek-v4.1-Flash-1017-2x-DGX-Sparks (★514, fork=false, lic=apache-2.0, 2026-11-09): DeepSeek-V4.1-Flash-1017 EXL3 on 2x DGX Sparks with TensorFold
+  m3code (★460, fork=true, lic=mit, 2026-11-26): 
+  Qwen3.8-Flash-Next-Single-DGX-Spark-TensorFold (★457, fork=false, lic=other, 2026-11-18): Qwen3.8 Flash Next on one DGX Spark (TensorFold)
+  GLM-5.3-Flash-DGX-Sparks-1104 (★173, fork=false, lic=apache-2.0, 2026-11-21): GLM-5.3-Flash on DGX Sparks (ver 1104) with TensorFold
+  Claude-Fable-5.2-HTML-Files (★143, fork=false, lic=none, 2026-11-09): Claude Fable 5.2 HTML Files — 76 visual studies with screenshots and original prompts
+  sparkLimiter (★112, fork=false, lic=mit, 2026-11-09): Cap the GPU clock on NVIDIA DGX Sparks across all your machines, persistently
+  DeepSeek-V4.1-Flash-1017-4x-DGX-Sparks-TensorFold (★88, fork=false, lic=apache-2.0, 2026-11-04): DeepSeek-V4.1-Flash-1017 on 4 DGX Sparks with TensorFold, switchless support
+  Inkling-2-Mini-DGX-Spark-TensorFold (★39, fork=false, lic=apache-2.0, 2026-11-24): Serve Inkling 2 Mini on one NVIDIA DGX Spark (GB10, sm_121) with TensorFold (DSpark drafts, fp8 KV, FP4/MXFP8 prefi
+  GLM-5.3-Flash-2x-RTX-PRO-6000-TensorFold (★36, fork=false, lic=apache-2.0, 2026-11-21): GLM-5.3-Flash EXL3 on 2x RTX PRO 6000
+  DSH-Open-Access-Plugin (★30, fork=false, lic=mit, 2026-11-01): Keyless browser entry, LAN hostname access, and a Tailscale address alias for a DeepSeek Harness web profile
+  Nemotron-3.5-Bolt-TensorFold-DGX-Spark (★18, fork=false, lic=other, 2026-11-01): NVIDIA Nemotron 3.5 Bolt // TensorFold // DGX Spark
+  Qwen3.8-Flash-Next-RTX-PRO-6000-TernsorFold (★12, fork=false, lic=other, 2026-11-02): Qwen3.8 Flash Next on one RTX PRO 6000 (TensorFold)
+  Inkling-2-Mini-RTX-5090-TensorFold (★9, fork=false, lic=apache-2.0, 2026-11-25): Serve Inkling 2 Mini on one NVIDIA GeForce RTX 5090 (sm_120, 32 GiB) with TensorFold (256k context, DFlash2 drafts,
+  TensorFold (★7, fork=true, lic=apache-2.0, 2026-11-21): Fast, exact LLM decoding on Apple Silicon (MLX) behind an OpenAI-compatible endpoint
+  Inkling-2-Mini-RTX-PRO-6000-TensorFold (★6, fork=false, lic=apache-2.0, 2026-11-24): Serve Inkling 2 Mini on one NVIDIA RTX PRO 6000 Blackwell (sm_120) with TensorFold (DSpark drafts, fp8 KV, Blackwel
+  pico-dgx-ds4 (★6, fork=true, lic=mit, 2026-11-16): DeepSeek V4.1 Flash on 4x DGX Spark: 438 tok/s at 16 users, ~80/138 single-user, 1M context. Fork of blaesus/dsgx10
+  Imagination-Studio-by-keys-Wasserman (★5, fork=true, lic=apache-2.0, 2026-11-07): Mia's fork of Imagination Studio by keys+Wasserman
+  GLM-5.3-DERISKED-Cyber-DGX-Sparks-TensorFold (★4, fork=false, lic=apache-2.0, 2026-11-25): GLM-5.3 for DGX Sparks /w DERISKED (Cyber) Lane
+  GLM-5.3-Flash-local-100-HTML-Files (★3, fork=false, lic=none, 2026-11-01): The Gallery of 100 - one hundred self-contained premium HTML artworks hand-written by GLM 5.3 Flash (local). Each p
+  GPT-6.1-Terra-100-HTML-files (★2, fork=false, lic=none, 2026-10-26): A gallery of 100 self-contained HTML studies created with GPT-6.1-Terra
+  Qwen3.8-Flash-Next-100-HTML-Files (★1, fork=false, lic=none, 2026-11-21): One hundred self-contained HTML studies generated with Qwen3.8-Flash-Next — with screenshots and original prompts.
+  GPT-6.2-Astra-100-HTML-Files (★1, fork=false, lic=none, 2026-11-18): 100 self-contained HTML visual studies generated with GPT-6.2 Astra
+  GPT-6.2-Sol-100-HTML-Files (★1, fork=false, lic=none, 2026-11-17): GPT-6.2-Sol 100 HTML Files
+  Hy4-100-HTML-Files (★1, fork=false, lic=none, 2026-11-04): One hundred self-contained visual studies — generative art, physics, typography, interfaces and scenes — generated 
+  HungerG-11-HTML-Files (★0, fork=false, lic=none, 2026-11-25): HungerG 11-HTML Files — eleven visual studies with screenshots and prompts
+  Gemini-4-Neon-100-HTML-Files (★0, fork=false, lic=none, 2026-11-19): 100 self-contained HTML studies generated with Gemini 4 Neon
+  Hy4-Flash-100-HTML-Files (★0, fork=false, lic=none, 2026-11-16): 100 self-contained HTML visual studies generated with Hy4 Flash

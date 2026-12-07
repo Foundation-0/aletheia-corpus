@@ -1,0 +1,1182 @@
+diff --git a/README.md b/README.md
+index 778bf01..c67f0c5 100644
+--- a/README.md
++++ b/README.md
+@@ -6,9 +6,9 @@
+ 
+ `ramanujan` is a **zero-dependency, pure Python 3 standard-library** (`int`, `fractions.Fraction`) verification suite bridging four independently verified strands of Ramanujan mathematics under one exact algebraic lens (**Schur-complement fiber elimination, Krein inertia, $PGL(2, \mathbb{Q}[[q]])$ cross-ratio invariance, Euler–Witt Hankel filtrations, and exact integer orthogonality**):
+ 
+-- **Zero third-party dependencies** (pure Python 3 stdlib only, `>=3.10`)
++- **Zero required third-party dependencies** (pure Python 3 stdlib `>=3.10` runs all 4 modules and `ramanujan verify`; optional `numpy` extra `pip install -e '.[sampled]'` enables `btz_graphs` Part C2's sampled float64 Monte Carlo $G$ & 400×24 quantization benchmark)
+ - **Zero bare `assert`s** (every verification gate remains active under `python3 -O`)
+-- **Pure-$\mathbb{Q}/\mathbb{Z}$ exact mathematical proofs** across all 4 modules (`mock_shadows` and `pgl2_mellin` emit `0` floats anywhere in JSON; `btz_graphs` and `sums_mixers` carry explicitly labeled diagnostic float fields only for their Milnor quantization benchmark and float64 DCT-II / spike-peak contrasts)
++- **Explicit float / sampled accounting:** `mock_shadows`, `pgl2_mellin`, and `btz_graphs` Parts A/B/C1/D (or `--exact-only`) emit `0` JSON floats (`exact_math_zero_floats: true`). `btz_graphs` Part C2 (when `numpy` is installed, `30` float64 fields) and `sums_mixers` float64 DCT-II / mirage contrasts (`11` diagnostic float fields) are explicitly labeled as sampled/diagnostic floats (`exact_math_zero_floats: false`, never overstated as zero-float)
+ - **Bit-identical deterministic receipts** across all 4 isolated interpreter modes (`-I -B`, `-I -O -B`, `-I -B -W error`, `-I -O -B -W error`)
+ - **Strict Epistemic Honesty (Law 4 & Law 5):** Every classical theorem (`R4-N0-01`–`R4-N0-17`) is explicitly quarantined as `N0` prior art. All four bundled modules are honestly classified **`N1`**; we deliberately reserve any *"The Ramanujan Theorem"* title for a future, independently audited **`N2`** unification (see [Open `N2` Proof Program](#open-n2-proof-program-toward-the-ramanujan-theorem)).
+ 
+@@ -26,7 +26,7 @@ PYTHONPATH=. python3 -s -B -m ramanujan verify
+ # Emit canonical JSON receipt bundle
+ PYTHONPATH=. python3 -s -B -m ramanujan verify --json
+ 
+-# Run the full isolated (-I) master verification & R5 test suite (all 4 modules + 3 R5 suites + CLI checks)
++# Run the full isolated (-I) master verification & R5 test suite (all 4 modules + 4 R5 suites + CLI checks)
+ python3 -I -B tests/run_all.py
+ ```
+ 
+diff --git a/pyproject.toml b/pyproject.toml
+index 9feeb6d..b59849d 100644
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -5,12 +5,15 @@ build-backend = "setuptools.build_meta"
+ [project]
+ name = "ramanujan"
+ version = "0.1.0"
+-description = "Exact zero-dependency pure-stdlib verification instruments for Ramanujan graphs & H^1(G, Z_2) signed 2-lifts, mock modular Euler-Witt shadows, PGL(2, Q[[q]]) continued fractions & Mellin equalizers, and integer Ramanujan-sum subspaces."
++description = "Exact pure-stdlib verification instruments for Ramanujan graphs & H^1(G, Z_2) signed 2-lifts, mock modular Euler-Witt shadows, PGL(2, Q[[q]]) continued fractions & Mellin equalizers, and integer Ramanujan-sum subspaces (with optional numpy sampled Part C2 benchmark)."
+ readme = "README.md"
+ license = { file = "LICENSE" }
+ requires-python = ">=3.10"
+ dependencies = []
+ 
++[project.optional-dependencies]
++sampled = ["numpy>=1.24"]
++
+ [project.scripts]
+ ramanujan = "ramanujan.cli:main"
+ 
+diff --git a/ramanujan/btz_graphs.py b/ramanujan/btz_graphs.py
+index 771c31e..4f52c00 100644
+--- a/ramanujan/btz_graphs.py
++++ b/ramanujan/btz_graphs.py
+@@ -16,8 +16,12 @@ Strict Law-4 Prior-Art Quarantine (N0 — cited, never claimed new):
+   Conway-Sloane (SPLAG), Ramanujan (1916), Deligne (1974), Cheng-Duncan-Harvey (2014).
+ 
+ Standards:
+-- Pure Python stdlib + numpy (numpy used ONLY for Part C2 sampled G & 160x24 quantization
+-  benchmarks; Parts A, B, C1, D are 100% pure Fraction/int with ZERO floats!).
++- Pure Python stdlib for Parts A, B, C1, and D (100% exact `int`/`Fraction`, ZERO floats,
++  ZERO third-party imports).
++- Optional `numpy` (lazy-imported ONLY inside Part C2 for the sampled float64 Monte Carlo G
++  estimator and 400x24 Gaussian safe-scale quantization benchmark, using explicit float
++  tolerances 1e-12, 1e-6, 1e-9). When `numpy` is unavailable (or `include_sampled=False`),
++  Part C2 is explicitly skipped and Parts A, B, C1, D complete with 0 floats.
+ - Zero bare `assert`s; 4-mode isolated `-I` deterministic replay; 8/8 built-in R5 controls.
+ """
+ 
+@@ -32,8 +36,6 @@ from fractions import Fraction
+ from pathlib import Path
+ from typing import Any
+ 
+-import numpy as np
+-
+ 
+ # =============================================================================
+ # 0. Strict Verification Helper (Zero Bare Asserts)
+@@ -813,7 +815,13 @@ def exact_theta_e4_and_tau(max_m: int) -> tuple[list[int], list[int], list[int]]
+     return e4_3, tau, leech
+ 
+ 
+-def _decode_dn_batch(x: np.ndarray) -> np.ndarray:
++def _require_numpy() -> Any:
++    import numpy as np
++    return np
++
++
++def _decode_dn_batch(x: Any) -> Any:
++    np = _require_numpy()
+     z = np.rint(x)
+     odd = (np.sum(z.astype(np.int64), axis=-1) & 1) != 0
+     if np.any(odd):
+@@ -826,8 +834,9 @@ def _decode_dn_batch(x: np.ndarray) -> np.ndarray:
+     return z
+ 
+ 
+-def decode_dn_plus_batch(x: np.ndarray) -> np.ndarray:
++def decode_dn_plus_batch(x: Any) -> Any:
+     """Exact nearest-point decoder for even unimodular D_{8k}^+ (E8=D8+, D16+, D24+)."""
++    np = _require_numpy()
+     c1 = _decode_dn_batch(x)
+     c2 = _decode_dn_batch(x - 0.5) + 0.5
+     d1 = np.sum((x - c1) ** 2, axis=-1, keepdims=True)
+@@ -835,18 +844,19 @@ def decode_dn_plus_batch(x: np.ndarray) -> np.ndarray:
+     return np.where(d1 <= d2, c1, c2)
+ 
+ 
+-def decode_d16p_e8_batch(x: np.ndarray) -> np.ndarray:
++def decode_d16p_e8_batch(x: Any) -> Any:
+     """Exact nearest-point decoder for Niemeier lattice D16+ (+) E8 (isospectral twin of E8^3!)."""
++    np = _require_numpy()
+     q16 = decode_dn_plus_batch(x[:, :16])
+     q8 = decode_dn_plus_batch(x[:, 16:])
+     return np.concatenate([q16, q8], axis=-1)
+ 
+ 
+-def decode_e8x3_batch(x: np.ndarray) -> np.ndarray:
++def decode_e8x3_batch(x: Any) -> Any:
+     return decode_dn_plus_batch(x.reshape(-1, 8)).reshape(x.shape)
+ 
+ 
+-def run_part_c_niemeier_24_and_quantization() -> dict[str, Any]:
++def run_part_c_niemeier_24_and_quantization(include_sampled: bool = True) -> dict[str, Any]:
+     require(len(NIEMEIER_24) == 24, "NIEMEIER_COUNT", "Must have exactly 24 Niemeier lattices")
+     max_m = 214
+     e4_3, tau, leech = exact_theta_e4_and_tau(max_m)
+@@ -898,16 +908,50 @@ def run_part_c_niemeier_24_and_quantization() -> dict[str, Any]:
+     isospectral_pairs = [sorted(names) for h_val, names in sorted(by_h.items()) if len(names) > 1]
+     require(len(isospectral_pairs) == 5, "ISO_PAIRS_ERR", f"Expected 5 isospectral Niemeier pairs, got {isospectral_pairs}")
+ 
+-    # Exact-decoder comparison of 4 unimodular 24D Niemeier lattices:
++    base_exact: dict[str, Any] = {
++        "niemeier_count_verified": 24,
++        "five_exact_isospectral_pairs": isospectral_pairs,
++        "ramanujan_tau_partial_sum_sign_census_m1_214": {
++            "positive_count": sum(1 for m in range(1, max_m + 1) if t_sum[m] > 0),
++            "negative_count": sum(1 for m in range(1, max_m + 1) if t_sum[m] < 0),
++            "zero_count": sum(1 for m in range(1, max_m + 1) if t_sum[m] == 0),
++            "T_1": t_sum[1],
++            "T_2": t_sum[2],
++            "T_13": t_sum[13],
++            "T_53": t_sum[53],
++            "T_214": t_sum[214],
++        },
++        "universal_ball_cap_invariance_all_24_niemeier": universal_mcaps,
++    }
++
++    if not include_sampled:
++        return {
++            "oracle_class": "exact",
++            "sampled_benchmark_executed": False,
++            "sampled_benchmark_status": "skipped_exact_only",
++            **base_exact,
++        }
++
++    try:
++        np = _require_numpy()
++    except ImportError:
++        return {
++            "oracle_class": "exact",
++            "sampled_benchmark_executed": False,
++            "sampled_benchmark_status": "skipped_optional_numpy_unavailable",
++            **base_exact,
++        }
++
++    # Optional Part C2 sampled float64 benchmark (seeded numpy, explicit float tolerances 1e-12/1e-6/1e-9):
+     # Lambda_24 (r=0, rho^2=2, G=0.065771), D16+ (+) E8 (r=720, rho^2=3), E8^3 (r=720, rho^2=3), D24+ (r=1104, rho^2=3)
+     rng = np.random.default_rng(20260401)
+-    # Exact unbiased G on fundamental-cell union [0, 2)^24 (2^{23} cells for D24+ & D16+E8 & E8^3)
++    # Sampled unbiased G on fundamental-cell union [0, 2)^24 (2^{23} cells for D24+ & D16+E8 & E8^3)
+     n_mc = 30000
+     u24 = rng.uniform(0.0, 2.0, size=(n_mc, 24))
+     g_e8x3 = float(np.mean(np.sum((u24 - decode_e8x3_batch(u24)) ** 2, axis=-1))) / 24.0
+     g_d16e8 = float(np.mean(np.sum((u24 - decode_d16p_e8_batch(u24)) ** 2, axis=-1))) / 24.0
+     g_d24p = float(np.mean(np.sum((u24 - decode_dn_plus_batch(u24)) ** 2, axis=-1))) / 24.0
+-    # Verify exact deep holes: (1/2^8, 0^8) + (1/2^4, 0^4) for D16+E8 => rho^2=3; (1/2^12, 0^12) for D24+ => rho^2=3
++    # Deep-hole check (float64 tolerance 1e-12): (1/2^8, 0^8) + (1/2^4, 0^4) for D16+E8 => rho^2=3; (1/2^12, 0^12) for D24+ => rho^2=3
+     h_d24 = np.array([[0.5] * 12 + [0.0] * 12])
+     rho2_d24 = float(np.sum((h_d24 - decode_dn_plus_batch(h_d24)) ** 2))
+     h_d16e8 = np.array([[0.5] * 8 + [0.0] * 8 + [0.5] * 4 + [0.0] * 4])
+@@ -958,19 +1002,9 @@ def run_part_c_niemeier_24_and_quantization() -> dict[str, Any]:
+ 
+     return {
+         "oracle_class": "exact+sampled",
+-        "niemeier_count_verified": 24,
+-        "five_exact_isospectral_pairs": isospectral_pairs,
+-        "ramanujan_tau_partial_sum_sign_census_m1_214": {
+-            "positive_count": sum(1 for m in range(1, max_m + 1) if t_sum[m] > 0),
+-            "negative_count": sum(1 for m in range(1, max_m + 1) if t_sum[m] < 0),
+-            "zero_count": sum(1 for m in range(1, max_m + 1) if t_sum[m] == 0),
+-            "T_1": t_sum[1],
+-            "T_2": t_sum[2],
+-            "T_13": t_sum[13],
+-            "T_53": t_sum[53],
+-            "T_214": t_sum[214],
+-        },
+-        "universal_ball_cap_invariance_all_24_niemeier": universal_mcaps,
++        "sampled_benchmark_executed": True,
++        "sampled_benchmark_status": "executed_numpy_float64",
++        **base_exact,
+         "unbiased_G_and_rho2_comparison": {
+             "Leech24_r0_exact_rho2": 2,
+             "Leech24_r0_ref_G_AUDIT028": 0.065771,
+@@ -1050,15 +1084,22 @@ def run_part_d_r5_controls() -> dict[str, Any]:
+ # 6. Main Driver
+ # =============================================================================
+ 
+-def run_all() -> dict[str, Any]:
++def run_all(include_sampled: bool = True) -> dict[str, Any]:
+     part_ab1 = run_parts_a_and_b1_regular_cohomology()
+     part_b2 = run_part_b2_btz_wormhole_holonomy()
+-    part_c = run_part_c_niemeier_24_and_quantization()
++    part_c = run_part_c_niemeier_24_and_quantization(include_sampled=include_sampled)
+     part_d = run_part_d_r5_controls()
+ 
++    all_passed = bool(
++        part_c["niemeier_count_verified"] == 24
++        and len(part_c["five_exact_isospectral_pairs"]) == 5
++        and part_d["controls_passed"] == part_d["controls_total"]
++        and part_d["controls_total"] == 8
++    )
+     payload: dict[str, Any] = {
+         "schema": "aletheia.wave2.round4.ramanujan_btz_graphs.v1",
+-        "verdict": "ALL_RAMANUJAN_BTZ_NIEMEIER_PARTS_VERIFIED",
++        "all_passed": all_passed,
++        "verdict": "ALL_RAMANUJAN_BTZ_NIEMEIER_PARTS_VERIFIED" if all_passed else "FAILED",
+         "parts_a_b1_ramanujan_cohomology_sweep": part_ab1,
+         "part_b2_btz_wormhole_holonomy_parity": part_b2,
+         "part_c_niemeier_24_and_quantization": part_c,
+@@ -1071,13 +1112,14 @@ def run_all() -> dict[str, Any]:
+ 
+ def main() -> int:
+     parser = argparse.ArgumentParser(
+-        description="Zero-float integer Ramanujan certifier, H^1(G, Z_2) BTZ wormhole sweep & 24 Niemeier lattice verifier"
++        description="Exact integer Ramanujan certifier, H^1(G, Z_2) BTZ wormhole sweep & 24 Niemeier lattice verifier (optional sampled Part C2)"
+     )
+     parser.add_argument("--json", action="store_true", help="Emit canonical JSON to stdout")
++    parser.add_argument("--exact-only", action="store_true", help="Skip optional numpy float64 Part C2 quantization benchmark")
+     parser.add_argument("--write-cert", type=Path, default=None, help="Write JSON certificate to path")
+     args = parser.parse_args()
+ 
+-    result = run_all()
++    result = run_all(include_sampled=not args.exact_only)
+     text = json.dumps(result, indent=2, sort_keys=True, allow_nan=False) + "\n"
+     if args.write_cert is not None:
+         args.write_cert.write_text(text, encoding="utf-8")
+@@ -1089,7 +1131,7 @@ def main() -> int:
+         print(f"Total H^1(G, Z_2) classes certified zero-float: {result['parts_a_b1_ramanujan_cohomology_sweep']['total_h1_z2_classes_exhaustively_certified']}")
+         print(f"24 Niemeier universal m_caps: {result['part_c_niemeier_24_and_quantization']['universal_ball_cap_invariance_all_24_niemeier']}")
+         print(f"R5 Controls: {result['part_d_r5_controls']['controls_passed']}/{result['part_d_r5_controls']['controls_total']}")
+-    return 0
++    return 0 if result["all_passed"] else 1
+ 
+ 
+ if __name__ == "__main__":
+diff --git a/ramanujan/cli.py b/ramanujan/cli.py
+index ab0eacf..5637c41 100644
+--- a/ramanujan/cli.py
++++ b/ramanujan/cli.py
+@@ -2,22 +2,19 @@
+ 
+ Usage:
+     PYTHONPATH=. python3 -s -B -m ramanujan list
+-    PYTHONPATH=. python3 -s -B -m ramanujan verify [--json] [--module all|btz_graphs|mock_shadows|pgl2_mellin|sums_mixers]
++    PYTHONPATH=. python3 -s -B -m ramanujan verify [--json] [--exact-only] [--module all|btz_graphs|mock_shadows|pgl2_mellin|sums_mixers]
+ """
+ 
+ from __future__ import annotations
+ 
+ import argparse
+ import hashlib
++import importlib
+ import json
+ import sys
+ from typing import Any, Callable, Dict, Optional, Sequence, Tuple
+ 
+ from . import __version__
+-from . import btz_graphs
+-from . import mock_shadows
+-from . import pgl2_mellin
+-from . import sums_mixers
+ 
+ 
+ def _canonical_digest(payload: Dict[str, Any]) -> Tuple[str, str]:
+@@ -26,45 +23,75 @@ def _canonical_digest(payload: Dict[str, Any]) -> Tuple[str, str]:
+ 
+ 
+ def _count_floats(obj: Any) -> int:
+-    if isinstance(obj, float):
++    if type(obj) is float:
+         return 1
+-    if isinstance(obj, dict):
+-        return sum(_count_floats(v) for v in obj.values())
+-    if isinstance(obj, list):
++    if type(obj) is dict:
++        return sum(_count_floats(k) + _count_floats(v) for k, v in obj.items())
++    if type(obj) in (list, tuple):
+         return sum(_count_floats(v) for v in obj)
+     return 0
+ 
+ 
++def _build_btz(exact_only: bool = False) -> Dict[str, Any]:
++    mod = importlib.import_module("ramanujan.btz_graphs")
++    return mod.run_all(include_sampled=not exact_only)
++
++
++def _build_mock(exact_only: bool = False) -> Dict[str, Any]:
++    _ = exact_only
++    mod = importlib.import_module("ramanujan.mock_shadows")
++    return mod.run_all_probes(write_certificate=False)
++
++
++def _build_pgl2(exact_only: bool = False) -> Dict[str, Any]:
++    _ = exact_only
++    mod = importlib.import_module("ramanujan.pgl2_mellin")
++    return mod.run_all()
++
++
++def _build_sums(exact_only: bool = False) -> Dict[str, Any]:
++    _ = exact_only
++    mod = importlib.import_module("ramanujan.sums_mixers")
++    return mod.run_all_pillars()
++
++
+ # (description, oracle_class, strict_zero_json_floats, builder)
+-_MODULES: Dict[str, Tuple[str, str, bool, Callable[[], Dict[str, Any]]]] = {
++_MODULES: Dict[str, Tuple[str, str, bool, Callable[..., Dict[str, Any]]]] = {
+     "btz_graphs": (
+-        "AUDIT-044: Exact Integer Ramanujan Certifier, 840 H^1(G, Z_2) Signed 2-Lifts, BTZ Wormhole Parity & 24 Niemeier Lattices",
++        "AUDIT-044: Exact Integer Ramanujan Certifier, 840 H^1(G, Z_2) Signed 2-Lifts, BTZ Wormhole Parity & 24 Niemeier Lattices (optional sampled Part C2)",
+         "exact+sampled+anchor",
+         False,
+-        btz_graphs.run_all,
++        _build_btz,
+     ),
+     "mock_shadows": (
+         "AUDIT-045: Deathbed Mock Theta Library, 4-Tier Euler-Witt Filtration, Rank-Crank Schur Obstruction & tau(1..500) / Cubic AGM",
+         "exact+anchor",
+         True,
+-        lambda: mock_shadows.run_all_probes(write_certificate=False),
++        _build_mock,
+     ),
+     "pgl2_mellin": (
+         "AUDIT-046: PGL(2, Q[[q]]) <-> Schur-Tridiagonal Continued Fractions, Hard-Core Inertia/Peeling & Q((eps)) Mellin Equalizer",
+         "exact",
+         True,
+-        pgl2_mellin.run_all,
++        _build_pgl2,
+     ),
+     "sums_mixers": (
+         "AUDIT-048R: Exact Integer Ramanujan Subspaces c_q(n), Coordinate-Free Ramanujan Mixers & Exact CF / Pell Numerology Refutation",
+         "exact+anchor",
+         False,
+-        sums_mixers.run_all_pillars,
++        _build_sums,
+     ),
+ }
+ 
+ 
+-def run_verify(module_choice: str = "all") -> Dict[str, Any]:
++def _invoke_builder(builder: Callable[..., Dict[str, Any]], exact_only: bool) -> Dict[str, Any]:
++    try:
++        return builder(exact_only=exact_only)
++    except TypeError:
++        return builder()
++
++
++def run_verify(module_choice: str = "all", *, exact_only: bool = False) -> Dict[str, Any]:
+     if module_choice == "all":
+         selected = list(_MODULES.keys())
+     elif module_choice in _MODULES:
+@@ -75,28 +102,45 @@ def run_verify(module_choice: str = "all") -> Dict[str, Any]:
+     receipts: Dict[str, Dict[str, Any]] = {}
+     for key in selected:
+         desc, oracle_class, strict_zero, builder = _MODULES[key]
+-        payload = builder()
++        payload = _invoke_builder(builder, exact_only=exact_only)
++        if type(payload) is not dict:
++            raise RuntimeError(f"Module {key} builder returned non-dict payload")
+         _, digest = _canonical_digest(payload)
+         float_count = _count_floats(payload)
+         if strict_zero and float_count != 0:
+             raise RuntimeError(
+                 f"Module {key} emitted {float_count} float(s); strict zero floats required"
+             )
++        # Fail-closed: every module MUST explicitly report all_passed is True.
++        payload_passed = payload.get("all_passed") is True
++        if "zero_floats_certified" in payload and payload["zero_floats_certified"] is not True:
++            payload_passed = False
++
++        effective_oracle = oracle_class
++        if key == "btz_graphs":
++            part_c = payload.get("part_c_niemeier_24_and_quantization")
++            if type(part_c) is dict and part_c.get("sampled_benchmark_executed") is False:
++                effective_oracle = "exact+anchor"
++
++        zero_floats = float_count == 0
+         receipts[key] = {
+             "description": desc,
+-            "oracle_class": oracle_class,
+-            "exact_math_zero_floats": True,
++            "oracle_class": effective_oracle,
++            "exact_math_zero_floats": zero_floats,
+             "strict_zero_json_floats": strict_zero,
+             "diagnostic_float_fields": float_count,
+             "canonical_sha256": digest,
+-            "verified": True,
++            "verified": payload_passed,
+         }
+ 
++    verified_count = sum(1 for r in receipts.values() if r["verified"] is True)
++    all_verified = bool(receipts) and verified_count == len(receipts)
+     bundle: Dict[str, Any] = {
+         "package": "ramanujan",
+         "version": __version__,
+-        "modules_verified": len(receipts),
+-        "all_verified": all(r["verified"] for r in receipts.values()),
++        "modules_verified": verified_count,
++        "modules_selected": len(receipts),
++        "all_verified": all_verified,
+         "receipts": receipts,
+     }
+     _, bundle_sha = _canonical_digest(bundle)
+@@ -107,7 +151,7 @@ def run_verify(module_choice: str = "all") -> Dict[str, Any]:
+ def main(argv: Optional[Sequence[str]] = None) -> int:
+     parser = argparse.ArgumentParser(
+         prog="ramanujan",
+-        description="Foundation-0/ramanujan zero-dependency exact verification suite",
++        description="Foundation-0/ramanujan exact verification suite (pure-stdlib core; optional numpy for btz_graphs Part C2)",
+     )
+     parser.add_argument("--version", action="version", version=f"ramanujan {__version__}")
+     sub = parser.add_subparsers(dest="command")
+@@ -119,6 +163,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
+         default="all",
+         help="Module to verify (default: all)",
+     )
++    p_ver.add_argument(
++        "--exact-only",
++        action="store_true",
++        help="Skip optional numpy float64 Part C2 benchmark in btz_graphs",
++    )
+     p_ver.add_argument("--json", action="store_true", help="Emit canonical JSON receipt bundle to stdout")
+ 
+     sub.add_parser("list", help="List available verified Ramanujan modules")
+@@ -130,20 +179,21 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
+         return 0
+ 
+     if args.command == "verify":
+-        bundle = run_verify(args.module)
++        bundle = run_verify(args.module, exact_only=args.exact_only)
+         if args.json:
+             text, _ = _canonical_digest(bundle)
+             sys.stdout.write(text)
+         else:
+             print(f"=== Foundation-0/ramanujan v{__version__} Verification Suite ===")
+             for key, info in bundle["receipts"].items():
++                tag = "PASS" if info["verified"] else "FAIL"
+                 print(
+-                    f"[PASS] {key:14s}  sha256={info['canonical_sha256'][:16]}...  "
++                    f"[{tag}] {key:14s}  sha256={info['canonical_sha256'][:16]}...  "
+                     f"({info['oracle_class']}, diag_floats={info['diagnostic_float_fields']})"
+                 )
+-            print(f"Modules verified: {bundle['modules_verified']}/{len(_MODULES) if args.module == 'all' else 1}")
++            print(f"Modules verified: {bundle['modules_verified']}/{bundle['modules_selected']}")
+             print(f"Bundle SHA-256:   {bundle['bundle_sha256']}")
+-        return 0
++        return 0 if bundle["all_verified"] else 1
+ 
+     parser.print_help()
+     return 0
+diff --git a/ramanujan/mock_shadows.py b/ramanujan/mock_shadows.py
+index d118588..6bb2d19 100644
+--- a/ramanujan/mock_shadows.py
++++ b/ramanujan/mock_shadows.py
+@@ -1761,12 +1761,21 @@ def run_all_probes(write_certificate: bool = False) -> dict[str, Any]:
+     part4_lean = run_three_lab_lean4_audit()
+     part5_r3 = run_r3_negative_controls()
+ 
++    all_passed = bool(
++        part1["identities_all_verified"]
++        and part2["law3_additive_hankel_refutation"]["theta3_vs_partial_theta_shifted_H12_exact_ratio_2"]
++        and part2["tier3_ramanujan_ode_all_exact_zero_residual"]
++        and part4_math["tau"]["lehmer_nonzero_all_n"]
++        and part4_math["cubic_theta_agm"]["a3_eq_b3_plus_c3"]
++        and part5_r3["all_rejected"]
++    )
+     payload: dict[str, Any] = {
+         "probe_id": "AUDIT-045",
+         "arm": "R4-2",
+         "title": "Ramanujan Mock Modular Shadows, Rank-Crank Schur Obstructions, 4-Tier Hankel/Euler-Witt Filtration & 3-Lab Lean 4 Forensics",
+         "oracle_class": "exact+anchor",
+         "honest_novelty_claim": "N1",
++        "all_passed": all_passed,
+         "zero_floats_certified": True,
+         "part1_mock_theta_and_appell_lerch": part1,
+         "part2_four_tier_hankel_euler_witt_filtration": part2,
+diff --git a/ramanujan/pgl2_mellin.py b/ramanujan/pgl2_mellin.py
+index 44fe97c..2bb79f5 100644
+--- a/ramanujan/pgl2_mellin.py
++++ b/ramanujan/pgl2_mellin.py
+@@ -847,6 +847,198 @@ def _laurent_const_term_fk(k: int, lam: Fraction, b_nums: Sequence[Fraction]) ->
+     return pole_coeff, const_term
+ 
+ 
++def _ps_inv_sqrt_cube_1_plus_x(mod: int) -> Poly:
++    """Compute exact Taylor series of f(x) = (1 + x)^(-3/2) mod x^mod by solving
++    f(x)^2 * (1 + x)^3 == 1 in Q[[x]] coefficient-by-coefficient (zero use of Pochhammer)."""
++    _validate_mod(mod)
++    one_plus_x = [Fraction(0, 1)] * mod
++    one_plus_x[0] = Fraction(1, 1)
++    if mod > 1:
++        one_plus_x[1] = Fraction(1, 1)
++    target = ps_inv(ps_pow(one_plus_x, 3, mod), mod)
++    f = [Fraction(0, 1)] * mod
++    f[0] = Fraction(1, 1)
++    for n in range(1, mod):
++        cross = Fraction(0, 1)
++        for j in range(1, n):
++            cross += f[j] * f[n - j]
++        f[n] = (target[n] - cross) / Fraction(2, 1)
++    return f
++
++
++def _validate_positive_fraction(lam: Any) -> None:
++    if not isinstance(lam, Fraction) or lam <= 0:
++        raise ValueError("lam must be positive Fraction")
++
++
++def _validate_pos_s(s: Any) -> None:
++    if type(s) is not int or s < 1:
++        raise ValueError("s must be strict int >= 1")
++
++
++def _validate_beta_ks(k_exp: Any, s: Any) -> None:
++    if type(k_exp) is not int or type(s) is not int or s < 1 or s >= k_exp:
++        raise ValueError("requires strict ints 1 <= s < k_exp")
++
++
++def _dilate_series(coeffs: Sequence[Fraction], lam: Fraction) -> Poly:
++    """Apply exact dilation operator (D_lam f)(x) = f(lam * x) to truncated power series."""
++    _validate_positive_fraction(lam)
++    out: Poly = []
++    pw = Fraction(1, 1)
++    for c in coeffs:
++        out.append(c * pw)
++        pw *= lam
++    return out
++
++
++def _mellin_exp_moment_by_parts(lam: Fraction, s: int) -> Fraction:
++    """Direct integration-by-parts recurrence for M{exp(-lam*x)}(s) = int_0^inf x^{s-1} exp(-lam*x) dx.
++
++    Base: M(1) = [-exp(-lam*x)/lam]_0^inf = 1/lam.
++    Step: M(s) = ((s - 1) / lam) * M(s - 1) for s >= 2.
++    Independent of Gamma(s) and Ramanujan Master Theorem phi(-s).
++    """
++    _validate_positive_fraction(lam)
++    _validate_pos_s(s)
++    val = Fraction(1, 1) / lam
++    for k in range(2, s + 1):
++        val = val * Fraction(k - 1, 1) / lam
++    return val
++
++
++def _mellin_beta_moment_by_parts(lam: Fraction, k_exp: int, s: int) -> Fraction:
++    """Direct integration-by-parts recurrence for M{(1 + lam*x)^(-k)}(s) for 1 <= s < k.
++
++    Base: int_0^inf (1 + lam*x)^(-k) dx = 1 / ((k - 1) * lam).
++    Step: I_k(lam, s) = ((s - 1) / ((k - s) * lam)) * I_k(lam, s - 1).
++    """
++    _validate_positive_fraction(lam)
++    _validate_beta_ks(k_exp, s)
++    val = Fraction(1, k_exp - 1) / lam
++    for m in range(2, s + 1):
++        val = val * Fraction(m - 1, k_exp - m) / lam
++    return val
++
++
++def _rmt_mellin_from_dilated_exp_series(
++    dilated_coeffs: Sequence[Fraction],
++    s: int,
++) -> Fraction:
++    """Extract phi_lam(n) = (-1)^n * n! * [x^n] f(lam*x) from the dilated series itself,
++    verify its exact geometric ratio r = phi_lam(n+1)/phi_lam(n) across all terms,
++    and evaluate Ramanujan Master Theorem M_RMT(s) = Gamma(s) * phi_lam(-s) = (s-1)! * phi_lam(0) * r^(-s)."""
++    _validate_pos_s(s)
++    if len(dilated_coeffs) < 3:
++        raise ValueError("dilated_coeffs must have length >= 3")
++    phis = [
++        Fraction((-1) ** n * factorial(n), 1) * dilated_coeffs[n]
++        for n in range(len(dilated_coeffs))
++    ]
++    if phis[0] == 0:
++        raise ValueError("leading RMT coefficient phi(0) must be nonzero")
++    ratio = phis[1] / phis[0]
++    if ratio <= 0:
++        raise ValueError("exponential dilation ratio must be positive")
++    for n in range(1, len(phis) - 1):
++        if phis[n] == 0 or (phis[n + 1] / phis[n]) != ratio:
++            raise ValueError(f"dilated series violates constant exponential RMT ratio at n={n}")
++    return Fraction(factorial(s - 1), 1) * phis[0] * (ratio ** (-s))
++
++
++def _rmt_mellin_from_dilated_beta_series(
++    dilated_coeffs: Sequence[Fraction],
++    k_exp: int,
++    s: int,
++) -> Fraction:
++    """Extract phi_lam(n) = (-1)^n * n! * [x^n] (1 + lam*x)^(-k) from the dilated series,
++    verify the exact Pochhammer step phi_lam(n+1)/phi_lam(n) == (k + n) * r across all terms,
++    and evaluate M_RMT(s) = Gamma(s) * phi_lam(-s) = ((s-1)!(k-1-s)!/(k-1)!) * phi_lam(0) * r^(-s)."""
++    _validate_beta_ks(k_exp, s)
++    if len(dilated_coeffs) < 3:
++        raise ValueError("dilated_coeffs must have length >= 3")
++    phis = [
++        Fraction((-1) ** n * factorial(n), 1) * dilated_coeffs[n]
++        for n in range(len(dilated_coeffs))
++    ]
++    if phis[0] == 0:
++        raise ValueError("leading RMT coefficient phi(0) must be nonzero")
++    ratio = phis[1] / (Fraction(k_exp, 1) * phis[0])
++    if ratio <= 0:
++        raise ValueError("beta dilation ratio must be positive")
++    for n in range(1, len(phis) - 1):
++        if phis[n] == 0 or (phis[n + 1] / phis[n]) != Fraction(k_exp + n, 1) * ratio:
++            raise ValueError(f"dilated series violates Pochhammer RMT step at n={n}")
++    beta_base = Fraction(factorial(s - 1) * factorial(k_exp - 1 - s), factorial(k_exp - 1))
++    return beta_base * phis[0] * (ratio ** (-s))
++
++
++def verify_mellin_scale_equivariance(
++    lam: Fraction,
++    max_s: int = 5,
++    *,
++    scale_exponent_sign: int = -1,
++    scale_exponent_shift: int = 0,
++    corrupt_series_c1: Fraction = Fraction(0, 1),
++) -> Dict[str, Any]:
++    """Three-way independent exact-Q Mellin scale-equivariance certifier for D_lam f(x) = f(lam*x).
++
++    Compares, without algebraic tautologies:
++      (1) Direct integration-by-parts moment M_ibp{D_lam f}(s),
++      (2) Series-extracted RMT evaluation Gamma(s) * phi_lam(-s) from D_lam(Taylor(f)),
++      (3) Scale law lam^(sign * s + shift) * M_ibp{f}(s),
++    across both exponential f(x) = exp(-x) and rational Beta f(x) = (1 + x)^(-6) families.
++    """
++    _validate_positive_fraction(lam)
++    if type(max_s) is not int or max_s < 1 or max_s > 5:
++        raise ValueError("max_s must be strict int in 1..5")
++    if scale_exponent_sign not in (-1, 1) or type(scale_exponent_shift) is not int:
++        raise ValueError("invalid exponent sign or shift")
++
++    mod = max_s + 3
++    exp_base = _exp_neg_series(Fraction(1, 1), mod)
++    exp_dil = _dilate_series(exp_base, lam)
++    if corrupt_series_c1 != 0:
++        exp_dil[1] += corrupt_series_c1
++
++    k_beta = 6
++    one_plus_x = [Fraction(0, 1)] * mod
++    one_plus_x[0] = Fraction(1, 1)
++    one_plus_x[1] = Fraction(1, 1)
++    beta_base = ps_inv(ps_pow(one_plus_x, k_beta, mod), mod)
++    beta_dil = _dilate_series(beta_base, lam)
++
++    exp_all_ok = True
++    beta_all_ok = True
++    exp_samples: Dict[str, str] = {}
++    beta_samples: Dict[str, str] = {}
++    for s in range(1, max_s + 1):
++        scale_factor = lam ** (scale_exponent_sign * s + scale_exponent_shift)
++
++        m_exp_ibp = _mellin_exp_moment_by_parts(lam, s)
++        m_exp_rmt = _rmt_mellin_from_dilated_exp_series(exp_dil, s)
++        m_exp_scaled = scale_factor * _mellin_exp_moment_by_parts(Fraction(1, 1), s)
++        if not (m_exp_ibp == m_exp_rmt and m_exp_ibp == m_exp_scaled):
++            exp_all_ok = False
++        exp_samples[f"s={s}"] = str(m_exp_ibp)
++
++        m_beta_ibp = _mellin_beta_moment_by_parts(lam, k_beta, s)
++        m_beta_rmt = _rmt_mellin_from_dilated_beta_series(beta_dil, k_beta, s)
++        m_beta_scaled = scale_factor * _mellin_beta_moment_by_parts(Fraction(1, 1), k_beta, s)
++        if not (m_beta_ibp == m_beta_rmt and m_beta_ibp == m_beta_scaled):
++            beta_all_ok = False
++        beta_samples[f"s={s}"] = str(m_beta_ibp)
++
++    return {
++        "lam": str(lam),
++        "exp_3way_exact": exp_all_ok,
++        "beta_k6_3way_exact": beta_all_ok,
++        "all_exact": exp_all_ok and beta_all_ok,
++        "exp_moments": exp_samples,
++        "beta_k6_moments": beta_samples,
++    }
++
++
+ def audit_ramanujan_master_and_summation() -> Dict[str, Any]:
+     b_nums = exact_bernoulli_numbers(12)
+     # Exact zeta(-k) for k = 0..5 (independently cross-checked by direct Laurent multiplication!)
+@@ -957,50 +1149,62 @@ def audit_ramanujan_master_and_summation() -> Dict[str, Any]:
+             "equals_neg_1_12": (const_shifted == Fraction(-1, 12)),
+         })
+ 
+-    # 4. Exact Q Ramanujan Master Theorem Residue Parity & Mellin Scale Equivariance
+-    #    For f(x) = sum_{n>=0} (phi(n)/n!) (-x)^n, Res_{s=-n}(Gamma(s)*phi(-s)) == ((-1)^n / n!) * phi(n) == [x^n] f(x).
+-    #    Verify across 4 exact rational families + Mellin scaling M{f(lam*x)}(s) = lam^{-s} M{f}(s) at s=1,2,3!
++    # 4. Exact Q Ramanujan Master Theorem Residue Parity & Non-Tautological Mellin Scale Equivariance
++    #    For each family, [x^n] f(x) is computed INDEPENDENTLY via power-series / ODE / algebraic
++    #    equations (never from phi_fn), then compared against Res_{s=-n}(Gamma(s)*phi(-s)) = ((-1)^n / n!) * phi(n).
+     def _falling_poch_ratio(alpha: Fraction, n: int) -> Fraction:
+-        # Gamma(n + alpha) / Gamma(alpha) = alpha * (alpha + 1) * ... * (alpha + n - 1)
+         acc = Fraction(1, 1)
+         for j in range(n):
+             acc *= (alpha + Fraction(j, 1))
+         return acc
+ 
+-    rmt_families: Dict[str, Tuple[Callable[[int], Fraction], Callable[[int], Fraction]]] = {
+-        "exp_neg_x": (lambda n: Fraction(1, 1), lambda n: Fraction((-1) ** n, factorial(n))),
+-        "binomial_1_plus_x_neg_3_2": (
+-            lambda n: _falling_poch_ratio(Fraction(3, 2), n),
+-            lambda n: Fraction((-1) ** n, factorial(n)) * _falling_poch_ratio(Fraction(3, 2), n),
+-        ),
+-        "sinc_exp_1_minus_exp_over_x": (
+-            lambda n: Fraction(1, n + 1),
+-            lambda n: Fraction((-1) ** n, factorial(n + 1)),
+-        ),
+-        "scaled_exp_neg_7_3_x": (
+-            lambda n: Fraction(7, 3) ** n,
+-            lambda n: (Fraction(-7, 3) ** n) / Fraction(factorial(n), 1),
+-        ),
++    mod_rmt = 10
++    exp1_ser = _exp_neg_series(Fraction(1, 1), mod_rmt + 1)
++    binom_inv_3_2_ser = _ps_inv_sqrt_cube_1_plus_x(mod_rmt)
++    # Independent ODE recurrence for f(x) = exp(-(7/3)x): f'(x) = -(7/3) f(x) => n*c[n] = -(7/3)*c[n-1]
++    scaled_exp_ser = [Fraction(1, 1)]
++    for n in range(1, mod_rmt):
++        scaled_exp_ser.append(scaled_exp_ser[-1] * Fraction(-7, 3) / Fraction(n, 1))
++    # Independent shift for (1 - exp(-x)) / x: [x^n] = -[x^{n+1}] exp(-x)
++    sinc_exp_ser = [-exp1_ser[n + 1] for n in range(mod_rmt)]
++
++    rmt_families: Dict[str, Tuple[Callable[[int], Fraction], Poly]] = {
++        "exp_neg_x": (lambda n: Fraction(1, 1), exp1_ser[:mod_rmt]),
++        "binomial_1_plus_x_neg_3_2": (lambda n: _falling_poch_ratio(Fraction(3, 2), n), binom_inv_3_2_ser),
++        "sinc_exp_1_minus_exp_over_x": (lambda n: Fraction(1, n + 1), sinc_exp_ser),
++        "scaled_exp_neg_7_3_x": (lambda n: Fraction(7, 3) ** n, scaled_exp_ser),
+     }
+     rmt_all_exact = True
+     rmt_summary: Dict[str, Any] = {}
+-    for fname, (phi_fn, taylor_fn) in rmt_families.items():
++    for fname, (phi_fn, indep_taylor) in rmt_families.items():
+         res_ok = all(
+-            (Fraction((-1) ** n, factorial(n)) * phi_fn(n) == taylor_fn(n)) for n in range(10)
++            (Fraction((-1) ** n, factorial(n)) * phi_fn(n) == indep_taylor[n]) for n in range(mod_rmt)
+         )
+         rmt_all_exact = rmt_all_exact and res_ok
+         rmt_summary[fname] = {
+-            "first_6_residues_eq_taylor": [str(taylor_fn(n)) for n in range(6)],
++            "first_6_residues_eq_taylor": [str(indep_taylor[n]) for n in range(6)],
+             "exact_parity_n_0_to_9": res_ok,
+         }
+ 
+-    # Exact Mellin scale equivariance at integer s=1,2,3,4 for f(x) = exp(-x) -> f(lam*x) = exp(-lam*x):
+-    # M{D_lam f}(s) = Gamma(s) * phi_lam(-s) = (s-1)! * lam^{-s} == lam^{-s} * M{f}(s)
+-    lam_m = Fraction(7, 3)
+-    mellin_scale_equiv = all(
+-        (Fraction(factorial(s - 1), 1) * (lam_m ** (-s)) == (lam_m ** (-s)) * Fraction(factorial(s - 1), 1))
+-        and (Fraction(factorial(s - 1), 1) * (Fraction(1, 1) / (lam_m ** s)) == Fraction(factorial(s - 1), 1) / (lam_m ** s))
+-        for s in range(1, 6)
++    # Three-way independent Mellin scale equivariance across lam in {7/3, 2/5, 5/1} and s=1..5
++    # plus built-in must-fail negative controls (wrong sign, shifted exponent, corrupted series)
++    mellin_cases = [
++        verify_mellin_scale_equivariance(lam_val, max_s=5)
++        for lam_val in (Fraction(7, 3), Fraction(2, 5), Fraction(5, 1))
++    ]
++    mellin_scale_equiv = all(c["all_exact"] for c in mellin_cases)
++
++    neg_wrong_sign = verify_mellin_scale_equivariance(Fraction(7, 3), max_s=5, scale_exponent_sign=1)
++    neg_shifted_exp = verify_mellin_scale_equivariance(Fraction(7, 3), max_s=5, scale_exponent_shift=1)
++    corrupted_rejected = False
++    try:
++        verify_mellin_scale_equivariance(Fraction(7, 3), max_s=5, corrupt_series_c1=Fraction(1, 1))
++    except ValueError:
++        corrupted_rejected = True
++    mellin_neg_controls_ok = (
++        (neg_wrong_sign["all_exact"] is False)
++        and (neg_shifted_exp["all_exact"] is False)
++        and corrupted_rejected
+     )
+ 
+     return {
+@@ -1021,19 +1225,68 @@ def audit_ramanujan_master_and_summation() -> Dict[str, Any]:
+         "ramanujan_master_theorem": {
+             "all_4_families_residue_parity_exact": rmt_all_exact,
+             "mellin_scale_equivariance_exact": mellin_scale_equiv,
++            "mellin_negative_controls_all_rejected": mellin_neg_controls_ok,
++            "mellin_scale_cases": mellin_cases,
+             "families": rmt_summary,
+         },
+     }
+ 
+ 
++def _pillars_all_passed(p1: Dict[str, Any], p2: Dict[str, Any], p3: Dict[str, Any]) -> bool:
++    rr = p1["rogers_ramanujan"]
++    rc = p1["ramanujan_cubic"]
++    gg = p1["gollnitz_gordon"]
++    rmt = p3["ramanujan_master_theorem"]
++    return bool(
++        rr["pgl2_equals_schur_tridiagonal"] is True
++        and rr["pgl2_equals_euler_product"] is True
++        and rr["G_3way_schur_det_eq_qsum_eq_product"] is True
++        and rr["H_3way_schur_det_eq_qsum_eq_product"] is True
++        and rr["quadratic_q_adic_lockin_all_exact"] is True
++        and rr["pgl2_4pt_cross_ratio_poly_invariant"] is True
++        and rr["pgl2_4pt_cross_ratio_at_q_third_invariant"] is True
++        and rr["consec_convergent_cr_closed_law_exact"] is True
++        and rr["quintic_identity_exact_mod_q36"] is True
++        and rr["klein_icosahedral_syzygy_exact"] is True
++        and rr["j_tau_from_R_equals_E4_Delta_exact"] is True
++        and rr["baxter_critical_poly_equals_icosahedral_H_inv"] is True
++        and rc["pgl2_equals_schur_tridiagonal"] is True
++        and rc["pgl2_equals_product_mod_q36"] is True
++        and rc["pgl2_4pt_cross_ratio_poly_invariant"] is True
++        and rc["consec_convergent_cr_closed_law_exact"] is True
++        and gg["pgl2_equals_schur_tridiagonal"] is True
++        and gg["pgl2_equals_product_mod_q36"] is True
++        and gg["pgl2_4pt_cross_ratio_poly_invariant"] is True
++        and gg["consec_convergent_cr_closed_law_exact"] is True
++        and p2["z2_symmetry_schur_block_exact"] is True
++        and all(b["certified_strict_bracket"] is True for b in p2["exact_perron_brackets"])
++        and p2["tropical_cochain_peeling_w3"]["strong_duality_exact_match"] is True
++        and p2["tropical_cochain_peeling_w3"]["strict_separation_3_2_lt_2"] is True
++        and p3["bernoulli_two_oracle_exact_match"] is True
++        and p3["faulhaber_polynomial_exact_k0_to_k5"] is True
++        and p3["shift_anomaly_theorem"]["all_exact_int_0_1_x_pow_k"] is True
++        and p3["regulator_net_equalizer"]["const_term_invariant_across_all_4_nets_k0_to_k5"] is True
++        and p3["regulator_net_equalizer"]["divergent_poles_differ_across_nets"] is True
++        and p3["regulator_net_equalizer"]["shifted_cutoff_breakage_exact"] is True
++        and rmt["all_4_families_residue_parity_exact"] is True
++        and rmt["mellin_scale_equivariance_exact"] is True
++        and rmt["mellin_negative_controls_all_rejected"] is True
++    )
++
++
+ def run_all() -> Dict[str, Any]:
++    p1 = audit_ramanujan_continued_fractions()
++    p2 = audit_hardcore_transfer_and_peeling()
++    p3 = audit_ramanujan_master_and_summation()
++    all_passed = _pillars_all_passed(p1, p2, p3)
+     return {
+         "instrument": "ramanujan_pgl2_mellin",
+-        "epistemic_status": "VERIFIED",
++        "all_passed": all_passed,
++        "epistemic_status": "VERIFIED" if all_passed else "FAILED",
+         "honest_novelty_class": "N1",
+-        "pillar_1_continued_fractions_pgl2_schur": audit_ramanujan_continued_fractions(),
+-        "pillar_2_hardcore_transfer_inertia_peeling": audit_hardcore_transfer_and_peeling(),
+-        "pillar_3_ramanujan_master_mellin_summation": audit_ramanujan_master_and_summation(),
++        "pillar_1_continued_fractions_pgl2_schur": p1,
++        "pillar_2_hardcore_transfer_inertia_peeling": p2,
++        "pillar_3_ramanujan_master_mellin_summation": p3,
+     }
+ 
+ 
+@@ -1053,7 +1306,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
+         print(f"Cubic exact={p1['ramanujan_cubic']['pgl2_equals_product_mod_q36']}, GG exact={p1['gollnitz_gordon']['pgl2_equals_product_mod_q36']}")
+         print(f"Hard-Core W=3 peeling: {p2['tropical_cochain_peeling_w3']['peeled_max_edge_weight']} < {p2['tropical_cochain_peeling_w3']['naive_single_column_upper']}")
+         print(f"Shift anomaly exact={p3['shift_anomaly_theorem']['all_exact_int_0_1_x_pow_k']}, Regulator equalizer={p3['regulator_net_equalizer']['const_term_invariant_across_all_4_nets_k0_to_k5']}")
+-    return 0
++    return 0 if rep["all_passed"] else 1
+ 
+ 
+ if __name__ == "__main__":
+diff --git a/tests/run_all.py b/tests/run_all.py
+index b805845..a8829b9 100644
+--- a/tests/run_all.py
++++ b/tests/run_all.py
+@@ -6,10 +6,12 @@ Executes:
+   2. Clean-room R5 unittest suite for `ramanujan.mock_shadows` (AUDIT-045)
+   3. Clean-room R5 test suite for `ramanujan.pgl2_mellin` (AUDIT-046)
+   4. Clean-room R5 unittest suite for `ramanujan.sums_mixers` (AUDIT-048R)
+-  5. CLI smoke checks (`list`, `verify --module pgl2_mellin --json`)
++  5. Clean-room R5 regression suite for issues #2-#5 (`test_cli_and_issues_2_5_r5`)
++  6. CLI smoke checks (`list`, `verify --module pgl2_mellin --json`)
+ 
+-Zero third-party dependencies; zero bare `assert`s; bit-identical across all 4 isolated
+-R4 modes (`-I -B`, `-I -O -B`, `-I -B -W error`, `-I -O -B -W error`).
++Zero required third-party dependencies (optional `numpy` enables `btz_graphs` Part C2);
++zero bare `assert`s; bit-identical across all 4 isolated R4 modes
++(`-I -B`, `-I -O -B`, `-I -B -W error`, `-I -O -B -W error`).
+ """
+ 
+ from __future__ import annotations
+@@ -28,6 +30,7 @@ for p in (str(ROOT), str(TESTS_DIR)):
+         sys.path.insert(0, p)
+ 
+ from ramanujan import cli  # noqa: E402
++import test_cli_and_issues_2_5_r5  # noqa: E402
+ import test_mock_shadows_r5  # noqa: E402
+ import test_pgl2_mellin_r5  # noqa: E402
+ import test_sums_mixers_r5  # noqa: E402
+@@ -58,6 +61,7 @@ def main() -> int:
+     n_pgl2 = test_pgl2_mellin_r5.run_all_tests()
+     require(n_pgl2 == 3, f"Expected 3 pgl2_mellin test groups, got {n_pgl2}")
+     n_sums = _run_unittest_module(test_sums_mixers_r5, "sums_mixers_r5")
++    n_issues = _run_unittest_module(test_cli_and_issues_2_5_r5, "cli_and_issues_2_5_r5")
+ 
+     # 3. CLI smoke checks (no disk side effects)
+     buf_list = io.StringIO()
+@@ -78,6 +82,7 @@ def main() -> int:
+     print(f"  [PASS] mock_shadows R5 unittest: {n_mock}/{n_mock} tests")
+     print(f"  [PASS] pgl2_mellin R5 suite:     {n_pgl2}/3 groups")
+     print(f"  [PASS] sums_mixers R5 unittest:  {n_sums}/{n_sums} tests")
++    print(f"  [PASS] issues #2-#5 R5 unittest: {n_issues}/{n_issues} tests")
+     print(f"  Bundle SHA-256: {bundle['bundle_sha256']}")
+     return 0
+ 
+diff --git a/tests/test_cli_and_issues_2_5_r5.py b/tests/test_cli_and_issues_2_5_r5.py
+new file mode 100644
+index 0000000..fe31e6e
+--- /dev/null
++++ b/tests/test_cli_and_issues_2_5_r5.py
+@@ -0,0 +1,203 @@
++#!/usr/bin/env python3
++"""Regression & R5 fail-closed test suite closing Foundation-0/ramanujan issues #2, #3, #4, #5.
++
++Zero bare `assert` statements; runs identically across -I -B, -I -O -B, and -I -B -W error.
++"""
++from __future__ import annotations
++
++from contextlib import redirect_stdout
++from fractions import Fraction
++import io
++import json
++from pathlib import Path
++import subprocess
++import sys
++import unittest
++from unittest import mock
++
++ROOT = Path(__file__).resolve().parent.parent
++if str(ROOT) not in sys.path:
++    sys.path.insert(0, str(ROOT))
++
++from ramanujan import cli, pgl2_mellin  # noqa: E402
++
++
++class TestCliUnitGuards(unittest.TestCase):
++    """Fast deterministic unit tests exercising 100% of fail-closed guards in ramanujan.cli."""
++
++    def test_01_count_floats_exact(self) -> None:
++        self.assertEqual(cli._count_floats({"a": [1, (2, 3.5)]}), 1)
++        self.assertEqual(cli._count_floats({1.5: "k"}), 1)
++        self.assertEqual(cli._count_floats({"a": [1, True, "x", None]}), 0)
++
++    def test_02_unknown_selector_and_non_dict_and_strict_zero_rejected(self) -> None:
++        with self.assertRaises(ValueError):
++            cli.run_verify("nonexistent_module")
++
++        orig_sums = cli._MODULES["sums_mixers"]
++        with mock.patch.dict(cli._MODULES, {"sums_mixers": (orig_sums[0], orig_sums[1], orig_sums[2], lambda: [1, 2])}):
++            with self.assertRaises(RuntimeError):
++                cli.run_verify("sums_mixers")
++
++        orig_pgl2 = cli._MODULES["pgl2_mellin"]
++        with mock.patch.dict(
++            cli._MODULES,
++            {"pgl2_mellin": (orig_pgl2[0], orig_pgl2[1], orig_pgl2[2], lambda: {"all_passed": True, "leak": 0.25})},
++        ):
++            with self.assertRaises(RuntimeError):
++                cli.run_verify("pgl2_mellin")
++
++    def test_03_fail_closed_all_passed_and_zero_floats_certified(self) -> None:
++        for label, bad_payload in (
++            ("explicit_false", {"all_passed": False}),
++            ("missing_key", {"schema": "no_all_passed"}),
++            ("truthy_int_not_bool", {"all_passed": 1}),
++            ("zero_floats_false", {"all_passed": True, "zero_floats_certified": False}),
++            ("zero_floats_int_not_bool", {"all_passed": True, "zero_floats_certified": 1}),
++        ):
++            with self.subTest(case=label):
++                orig = cli._MODULES["sums_mixers"]
++                patched = (orig[0], orig[1], orig[2], lambda p=bad_payload: p)
++                with mock.patch.dict(cli._MODULES, {"sums_mixers": patched}):
++                    bundle = cli.run_verify("sums_mixers")
++                    self.assertFalse(bundle["receipts"]["sums_mixers"]["verified"])
++                    self.assertFalse(bundle["all_verified"])
++                    self.assertEqual(bundle["modules_verified"], 0)
++                    buf = io.StringIO()
++                    with redirect_stdout(buf):
++                        rc = cli.main(["verify", "--module", "sums_mixers", "--json"])
++                    self.assertEqual(rc, 1)
++                    self.assertFalse(json.loads(buf.getvalue())["all_verified"])
++
++    def test_04_dynamic_oracle_float_accounting_and_cli_entry_paths(self) -> None:
++        btz_exact = {
++            "all_passed": True,
++            "part_c_niemeier_24_and_quantization": {"sampled_benchmark_executed": False},
++        }
++        btz_sampled = {
++            "all_passed": True,
++            "part_c_niemeier_24_and_quantization": {"sampled_benchmark_executed": True, "err": 0.125},
++        }
++        mock_ok = {"all_passed": True, "zero_floats_certified": True}
++        pgl2_ok = {"all_passed": True}
++        sums_ok = {"all_passed": True, "diag": 1.25}
++
++        def fake_btz(exact_only: bool = False) -> dict:
++            return btz_exact if exact_only else btz_sampled
++
++        patched = {
++            "btz_graphs": (cli._MODULES["btz_graphs"][0], cli._MODULES["btz_graphs"][1], False, fake_btz),
++            "mock_shadows": (cli._MODULES["mock_shadows"][0], cli._MODULES["mock_shadows"][1], True, lambda: mock_ok),
++            "pgl2_mellin": (cli._MODULES["pgl2_mellin"][0], cli._MODULES["pgl2_mellin"][1], True, lambda: pgl2_ok),
++            "sums_mixers": (cli._MODULES["sums_mixers"][0], cli._MODULES["sums_mixers"][1], False, lambda: sums_ok),
++        }
++        with mock.patch.dict(cli._MODULES, patched):
++            b_full = cli.run_verify("all", exact_only=False)
++            self.assertTrue(b_full["all_verified"])
++            self.assertEqual(b_full["modules_verified"], 4)
++            self.assertEqual(b_full["receipts"]["btz_graphs"]["oracle_class"], "exact+sampled+anchor")
++            self.assertFalse(b_full["receipts"]["btz_graphs"]["exact_math_zero_floats"])
++            self.assertFalse(b_full["receipts"]["sums_mixers"]["exact_math_zero_floats"])
++            self.assertTrue(b_full["receipts"]["pgl2_mellin"]["exact_math_zero_floats"])
++
++            b_ex = cli.run_verify("all", exact_only=True)
++            self.assertTrue(b_ex["all_verified"])
++            self.assertEqual(b_ex["receipts"]["btz_graphs"]["oracle_class"], "exact+anchor")
++            self.assertEqual(b_ex["receipts"]["btz_graphs"]["diagnostic_float_fields"], 0)
++            self.assertTrue(b_ex["receipts"]["btz_graphs"]["exact_math_zero_floats"])
++
++            buf_txt = io.StringIO()
++            with redirect_stdout(buf_txt):
++                rc_txt = cli.main(["verify", "--exact-only"])
++            self.assertEqual(rc_txt, 0)
++            self.assertIn("[PASS] btz_graphs", buf_txt.getvalue())
++
++            buf_list = io.StringIO()
++            with redirect_stdout(buf_list):
++                rc_list = cli.main(["list"])
++            self.assertEqual(rc_list, 0)
++            self.assertIn("btz_graphs", buf_list.getvalue())
++
++            buf_help = io.StringIO()
++            with redirect_stdout(buf_help):
++                rc_help = cli.main([])
++            self.assertEqual(rc_help, 0)
++
++
++class TestIssues2Through5(unittest.TestCase):
++    def test_01_issue2_zero_dependency_cli_and_btz_without_numpy(self) -> None:
++        """Issue #2: blocking numpy must not break `ramanujan list` or `ramanujan verify`."""
++        script = (
++            "import json, sys\n"
++            f"sys.path.insert(0, {str(ROOT)!r})\n"
++            "sys.modules['numpy'] = None\n"
++            "from ramanujan import cli\n"
++            "rc_list = cli.main(['list'])\n"
++            "b_pgl2 = cli.run_verify('pgl2_mellin')\n"
++            "b_btz = cli.run_verify('btz_graphs')\n"
++            "print(json.dumps({\n"
++            "  'rc_list': rc_list,\n"
++            "  'pgl2_ok': b_pgl2['all_verified'],\n"
++            "  'btz_ok': b_btz['all_verified'],\n"
++            "  'btz_oracle': b_btz['receipts']['btz_graphs']['oracle_class'],\n"
++            "  'btz_floats': b_btz['receipts']['btz_graphs']['diagnostic_float_fields'],\n"
++            "  'btz_zero_floats': b_btz['receipts']['btz_graphs']['exact_math_zero_floats'],\n"
++            "}))\n"
++        )
++        proc = subprocess.run(
++            [sys.executable, "-I", "-O", "-B", "-W", "error", "-c", script],
++            capture_output=True,
++            text=True,
++            check=False,
++        )
++        self.assertEqual(proc.returncode, 0, proc.stderr)
++        data = json.loads(proc.stdout.strip().splitlines()[-1])
++        self.assertEqual(data["rc_list"], 0)
++        self.assertTrue(data["pgl2_ok"])
++        self.assertTrue(data["btz_ok"])
++        self.assertEqual(data["btz_oracle"], "exact+anchor")
++        self.assertEqual(data["btz_floats"], 0)
++        self.assertTrue(data["btz_zero_floats"])
++
++    def test_02_issue3_pgl2_fail_closed_on_tampered_pillar(self) -> None:
++        """Issue #3: pgl2_mellin must fail closed (all_passed=False, FAILED, rc=1) on pillar failure."""
++        orig_p3 = pgl2_mellin.audit_ramanujan_master_and_summation()
++        tampered_p3 = json.loads(json.dumps(orig_p3))
++        tampered_p3["ramanujan_master_theorem"]["mellin_scale_equivariance_exact"] = False
++        with mock.patch.object(pgl2_mellin, "audit_ramanujan_master_and_summation", return_value=tampered_p3):
++            rep = pgl2_mellin.run_all()
++            self.assertFalse(rep["all_passed"])
++            self.assertEqual(rep["epistemic_status"], "FAILED")
++            buf = io.StringIO()
++            with redirect_stdout(buf):
++                rc = pgl2_mellin.main(["--json"])
++            self.assertEqual(rc, 1)
++
++    def test_03_issue4_honest_live_float_accounting(self) -> None:
++        """Issue #4: live sums_mixers & btz_graphs(--exact-only) reflect real float counts."""
++        b_sums = cli.run_verify("sums_mixers")
++        r_sums = b_sums["receipts"]["sums_mixers"]
++        self.assertTrue(r_sums["verified"])
++        self.assertGreater(r_sums["diagnostic_float_fields"], 0)
++        self.assertFalse(r_sums["exact_math_zero_floats"])
++
++        b_exact = cli.run_verify("btz_graphs", exact_only=True)
++        r_exact = b_exact["receipts"]["btz_graphs"]
++        self.assertTrue(r_exact["verified"])
++        self.assertEqual(r_exact["oracle_class"], "exact+anchor")
++        self.assertEqual(r_exact["diagnostic_float_fields"], 0)
++        self.assertTrue(r_exact["exact_math_zero_floats"])
++
++    def test_04_issue5_mellin_scale_equivariance_non_tautological(self) -> None:
++        """Issue #5: verify 3-way independent Mellin scale equivariance and must-fail perturbations."""
++        for lam in (Fraction(7, 3), Fraction(2, 5), Fraction(5, 1)):
++            ok = pgl2_mellin.verify_mellin_scale_equivariance(lam, max_s=5)
++            self.assertTrue(ok["all_exact"], f"lam={lam} failed: {ok}")
++        self.assertFalse(pgl2_mellin.verify_mellin_scale_equivariance(Fraction(7, 3), scale_exponent_sign=1)["all_exact"])
++        self.assertFalse(pgl2_mellin.verify_mellin_scale_equivariance(Fraction(7, 3), scale_exponent_shift=1)["all_exact"])
++        with self.assertRaises(ValueError):
++            pgl2_mellin.verify_mellin_scale_equivariance(Fraction(7, 3), corrupt_series_c1=Fraction(1, 3))
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_pgl2_mellin_r5.py b/tests/test_pgl2_mellin_r5.py
+index 3a9e176..e3046b0 100644
+--- a/tests/test_pgl2_mellin_r5.py
++++ b/tests/test_pgl2_mellin_r5.py
+@@ -153,12 +153,54 @@ def run_all_tests() -> int:
+     require_cond(p2["tropical_cochain_peeling_w3"]["strong_duality_exact_match"] is True and p2["tropical_cochain_peeling_w3"]["strict_separation_3_2_lt_2"] is True, "W=3 peeling 3/2 < 2")
+ 
+     p3 = rep["pillar_3_ramanujan_master_mellin_summation"]
++    require_cond(rep["all_passed"] is True and rep["epistemic_status"] == "VERIFIED", "pgl2_mellin all_passed & VERIFIED")
+     require_cond(p3["bernoulli_two_oracle_exact_match"] is True and p3["faulhaber_polynomial_exact_k0_to_k5"] is True, "Bernoulli & Faulhaber")
+     require_cond(p3["shift_anomaly_theorem"]["all_exact_int_0_1_x_pow_k"] is True, "Shift anomaly exact")
+     require_cond(p3["regulator_net_equalizer"]["const_term_invariant_across_all_4_nets_k0_to_k5"] is True, "Regulator equalizer inv")
+     require_cond(p3["regulator_net_equalizer"]["divergent_poles_differ_across_nets"] is True, "Poles differ across nets")
+     require_cond(p3["regulator_net_equalizer"]["shifted_cutoff_breakage_exact"] is True, "Shifted cutoff breakage exact")
+-    require_cond(p3["ramanujan_master_theorem"]["all_4_families_residue_parity_exact"] is True and p3["ramanujan_master_theorem"]["mellin_scale_equivariance_exact"] is True, "RMT & Mellin scale equiv")
++    require_cond(
++        p3["ramanujan_master_theorem"]["all_4_families_residue_parity_exact"] is True
++        and p3["ramanujan_master_theorem"]["mellin_scale_equivariance_exact"] is True
++        and p3["ramanujan_master_theorem"]["mellin_negative_controls_all_rejected"] is True,
++        "RMT & non-tautological Mellin scale equiv + negative controls",
++    )
++    # Verify independent (1+x)^(-3/2) series satisfies f(x)^2 * (1+x)^3 == 1 mod x^10
++    f_binom = rpm._ps_inv_sqrt_cube_1_plus_x(10)
++    one_plus_x = [Fraction(1), Fraction(1)] + [Fraction(0)] * 8
++    prod_id = rpm.ps_mul(rpm.ps_mul(f_binom, f_binom, 10), rpm.ps_pow(one_plus_x, 3, 10), 10)
++    require_cond(prod_id == [Fraction(1)] + [Fraction(0)] * 9, "f^2 * (1+x)^3 == 1 exact")
++    # Direct Mellin scale-equivariance input guards, boundary checks & must-fail controls
++    expect_raises(ValueError, lambda: rpm._validate_positive_fraction(Fraction(0)), "lam == 0", match="lam")
++    expect_raises(ValueError, lambda: rpm._validate_positive_fraction(Fraction(-1, 2)), "lam < 0", match="lam")
++    expect_raises(ValueError, lambda: rpm._validate_positive_fraction(1), "lam non-Fraction", match="lam")
++    expect_raises(ValueError, lambda: rpm._validate_pos_s(0), "s < 1", match="strict int")
++    expect_raises(ValueError, lambda: rpm._validate_pos_s(True), "s bool", match="strict int")
++    expect_raises(ValueError, lambda: rpm._validate_beta_ks(6, 0), "beta s < 1", match="1 <= s < k_exp")
++    expect_raises(ValueError, lambda: rpm._validate_beta_ks(6, 6), "beta s == k_exp", match="1 <= s < k_exp")
++    expect_raises(ValueError, lambda: rpm._validate_beta_ks(True, 1), "beta k bool", match="1 <= s < k_exp")
++    # Length == 2 rejected and length == 3 boundary accepted for both RMT series extractors
++    exp_len3 = [Fraction(1), Fraction(-2), Fraction(2)]
++    require_cond(rpm._rmt_mellin_from_dilated_exp_series(exp_len3, 1) == Fraction(1, 2), "exp RMT len==3 boundary ok")
++    expect_raises(ValueError, lambda: rpm._rmt_mellin_from_dilated_exp_series([Fraction(1), Fraction(-2)], 1), "exp len < 3", match="length >= 3")
++    expect_raises(ValueError, lambda: rpm._rmt_mellin_from_dilated_exp_series([Fraction(0), Fraction(-1), Fraction(1)], 1), "exp phi0 == 0", match="leading RMT")
++    expect_raises(ValueError, lambda: rpm._rmt_mellin_from_dilated_exp_series([Fraction(1), Fraction(0), Fraction(0)], 1), "exp ratio == 0", match="positive")
++    expect_raises(ValueError, lambda: rpm._rmt_mellin_from_dilated_exp_series([Fraction(1), Fraction(1), Fraction(1, 2)], 1), "exp ratio < 0", match="positive")
++    beta_len3 = [Fraction(1), Fraction(-6), Fraction(21)]
++    require_cond(rpm._rmt_mellin_from_dilated_beta_series(beta_len3, 6, 1) == Fraction(1, 5), "beta RMT len==3 boundary ok")
++    expect_raises(ValueError, lambda: rpm._rmt_mellin_from_dilated_beta_series([Fraction(1), Fraction(-6)], 6, 1), "beta len < 3", match="length >= 3")
++    expect_raises(ValueError, lambda: rpm._rmt_mellin_from_dilated_beta_series([Fraction(0), Fraction(-6), Fraction(21)], 6, 1), "beta phi0 == 0", match="leading RMT")
++    expect_raises(ValueError, lambda: rpm._rmt_mellin_from_dilated_beta_series([Fraction(1), Fraction(0), Fraction(0)], 6, 1), "beta ratio == 0", match="positive")
++    expect_raises(ValueError, lambda: rpm._rmt_mellin_from_dilated_beta_series([Fraction(1), Fraction(6), Fraction(21)], 6, 1), "beta ratio < 0", match="positive")
++    expect_raises(ValueError, lambda: rpm._rmt_mellin_from_dilated_beta_series([Fraction(1), Fraction(-6), Fraction(20)], 6, 1), "beta corrupt Pochhammer step", match="Pochhammer")
++
++    expect_raises(ValueError, lambda: rpm.verify_mellin_scale_equivariance(Fraction(0)), "lam <= 0", match="lam")
++    expect_raises(ValueError, lambda: rpm.verify_mellin_scale_equivariance(Fraction(7, 3), max_s=0), "max_s < 1", match="max_s")
++    expect_raises(ValueError, lambda: rpm.verify_mellin_scale_equivariance(Fraction(7, 3), max_s=6), "max_s > 5", match="max_s")
++    expect_raises(ValueError, lambda: rpm.verify_mellin_scale_equivariance(Fraction(7, 3), scale_exponent_sign=0), "bad sign", match="sign")
++    expect_raises(ValueError, lambda: rpm.verify_mellin_scale_equivariance(Fraction(7, 3), corrupt_series_c1=Fraction(1, 5)), "corrupt series rejected", match="ratio")
++    require_cond(rpm.verify_mellin_scale_equivariance(Fraction(7, 3), scale_exponent_sign=1)["all_exact"] is False, "wrong sign fails")
++    require_cond(rpm.verify_mellin_scale_equivariance(Fraction(7, 3), scale_exponent_shift=1)["all_exact"] is False, "shifted exp fails")
+     groups += 1
+ 
+     return groups

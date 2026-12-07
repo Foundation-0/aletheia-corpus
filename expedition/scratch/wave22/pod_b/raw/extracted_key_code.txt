@@ -1,0 +1,898 @@
+=== Sparse_Topology_Distance/sparse_topology_distance.py ===
+# Official implementation of Topological Insights into Sparse Neural Networks with Graph Theory of Liu et al.
+# The compared sparse topologies should be saved as .nzp format by "scipy.sparse.save_npz".
+
+
+import matplotlib.pyplot as plt
+from os import listdir
+from os.path import isfile, join
+import pickle as pickle
+import time
+import numpy as np
+import scipy.sparse as ss
+from multiprocessing import Process, Manager
+from scipy.optimize import linear_sum_assignment
+from mpl_toolkits.axes_grid1 import make_axes_locatable
+import sys
+import os
+import argparse
+
+################################################################
+# Parameters
+################################################################
+parser = argparse.ArgumentParser(description='Spars topology distance')
+parser.add_argument('--epoch', default=0, type=int, help='Topology graph of which epoch to measure')
+parser.add_argument('--layer', default=0, type=int, help='Topology graph of which layer to measure')
+parser.add_argument('--hidden_size', default=784, type=int, help='Hidden size of the network.')
+parser.add_argument('--nprocessor', default=7, type=int, help='Number of processors to process calculation')
+parser.add_argument('--topo_root', metavar='DIR', default='topo/', help='path to topology (default: topo/)')
+parser.add_argument('--plot_path', metavar='DIR', default='plot/', help='path to save topology distance heatmap (default: plot)')
+
+args = parser.parse_args()
+
+if not os.path.exists(args.plot_path):
+    os.mkdir(args.plot_path)
+
+LAYER = args.layer
+################################################################
+# Main
+################################################################
+def main():
+    # File to save calculated topology distance matrix
+    DATAFILE = 'Distance_e5_set_l%.d_epoch%.3d' % (args.layer, args.epoch)
+    compute(args.epoch, DATAFILE)
+    imshow(args.epoch, DATAFILE)
+################################################################
+# Sparse toplogy distance functions
+################################################################
+def compute(epoch, DATAFILE):
+    all_epochs_dirs = sorted([f for f in listdir(args.topo_root) if not isfile(join(args.topo_root, f))])
+
+    print("Network name:",all_epochs_dirs)
+    matrices = sorted(
+        [args.topo_root + e + '/' + 'epoch_%.3d/' % epoch + f for e in all_epochs_dirs for f in
+         listdir(args.topo_root + e + '/' + 'epoch_%.3d/' % epoch) if
+         (isfile(args.topo_root + e + '/'+ 'epoch_%.3d/' % epoch + f) and '.npz' in f and 'l' + str(LAYER) in f)])
+    print('Matrices:', matrices)
+
+    mana = Manager()
+    data = mana.dict({})
+    # exit(1)
+
+    saved_data = mana.dict(load_obj(DATAFILE))
+
+
+
+    # multi processor opti
+    num_procs = args.nprocessor
+    print("Starting to compute with",num_procs,"processors...")
+    indices = [[] for _ in range(num_procs)]
+    c2 = 0
+    for i1, m1 in enumerate(matrices):
+        for i2, m2 in enumerate(matrices):
+            if i2 <= i1:
+                indices[c2 % num_procs].append((i1, i2))
+                c2 += 1
+    ps = []
+    for i in range(num_procs):
+        p = Process(target=proc_run, args=(i, saved_data, data, indices[i], matrices))
+        ps.append(p)
+    for p in ps:
+        p.start()
+    for p in ps:
+        p.join()
+    sys.stdout.flush()
+    save_obj(dict(saved_data), DATAFILE)
+
+def getNormalizedEditDistance(a, b):
+
+    # for two hidden neuron trees, return 1 if they are completely different, 0 if they are exactly the same
+    if (len(a) == 0 and len(b) == 0):
+        return 0
+    intersect, inda, indb = np.intersect1d(a, b, return_indices=True)
+    if (intersect.shape[0] > 0):
+        edit = np.delete(a, inda).shape[0] + np.delete(b, indb).shape[0]
+        normalizedEdit = edit / np.unique(np.concatenate((a, b), axis=0)).shape[0]
+    else:
+        normalizedEdit = 1
+    return normalizedEdit
+
+def proc_run(counter, saved_data, datad, indices, matrices):
+    c1 = 0
+    print('Process ' + str(counter) + ' started with ' + str(len(indices)) + ' computations! Let\'s go!')
+    t1 = time.time()
+    for (i1, i2) in indices:
+        c = NNSTD(matrices[i1], matrices[i2], saved_data)
+        datad[(i1, i2)] = np.mean(c)
+        datad[(i2, i1)] = np.mean(c)
+        c1 += 1
+        print(counter,
+              "Progress:", {100 * int(1000 * c1 / (len(indices))) / 1000},
+               format_time((time.time() - t1) / c1, len(indices) - c1), "left")
+        sys.stdout.flush()
+
+def compareLayers(layer1, layer2, saved_data={}, name1="", name2=""):
+    try:
+        # Assume symmetric
+        col_ind, minCost = saved_data[(name2, name1)]
+        row_ind = list(range(len(col_ind)))
+    except KeyError:
+        try:
+            col_ind, minCost = saved_data[(name1, name2)]
+            row_ind = list(range(len(col_ind)))
+        except KeyError:
+            bottomList1 = []
+            for j in range(layer1.shape[1]):
+                bottomList1.append(np.nonzero(layer1[:, j])[0])
+            bottomList2 = []
+            for j in range(layer2.shape[1]):
+                bottomList2.append(np.nonzero(layer2[:, j])[0])
+
+            editMatrix = np.zeros((layer1.shape[1], layer2.shape[1]))
+            for j1 in range(layer1.shape[1]):
+                for j2 in range(layer2.shape[1]):
+                    editMatrix[j1, j2] = getNormalizedEditDistance(bottomList1[j1], bottomList2[j2])
+
+            row_ind, col_ind = linear_sum_assignment(editMatrix)
+            minCost = editMatrix[row_ind, col_ind].sum()
+
+            if name1 != '': saved_data[(name1, name2)] = col_ind, minCost
+    return minCost / layer1.shape[1], row_ind, col_ind
+
+
+def compareNetworkSemiTopological(weightsNN1, weightsNN2, saved_data={}, names1=[], names2=[]):
+    numLayers = len(weightsNN1)
+    assert len(weightsNN2) == numLayers
+    editDistance = np.zeros(numLayers)
+    k = 0
+    layerNN1 = weightsNN1[k].copy()
+    layerNN2 = weightsNN2[k].copy()
+    try:
+        n1, n2 = names1[k], names2[k]
+    except:
+        n1, n2 = '', ''
+
+    editDistance[k], hid_layerNN1, hid_layerNN2 = compareLayers(layerNN1, layerNN2, saved_data, n1, n2)
+    for k in range(1, numLayers):
+        layerNN1 = weightsNN1[k].copy()
+        layerNN2 = weightsNN2[k].copy()
+        try:
+            n1, n2 = names1[k], names2[k]
+        except:
+            n1, n2 = '', ''
+        for j in range(weightsNN2[k].shape[0]):
+            layerNN2[j, :] = weightsNN2[k][hid_layerNN2[j], :].copy()
+        editDistance[k], hid_layerNN1, hid_layerNN2 = compareLayers(layerNN1, layerNN2, saved_data, n1, n2)
+    return editDistance
+
+def NNSTD(topo1, topo2, saved_data={}):
+    '''
+    topo1: sparse topology matrice saved by .npz format.
+    topo2: sparse topology matrice saved by .npz format.
+    Note: Two topologies compared should have the same shape after converting to dense matrices.
+    '''
+    def get_mats(topo):
+        def get_mat(layer, layermax):
+            new_topo = topo.replace('_l' + str(layermax) + '.', '_l' + str(layer) + '.')
+            mat = ss.load_npz(new_topo).A[:-1, :]
+            mat[mat > 0] = 1
+            mat[mat < 0] = 1
+            return mat, new_topo
+
+        layer_max = int(topo[-5])
+        layer = 0
+        mat = []
+        names = []
+
+        while (layer <= layer_max):
+            m, n = get_mat(layer, layer_max)
+            mat.append(m)
+            names.append(n)
+            layer = layer + 1
+        return mat, names
+
+    mat1, names1 = get_mats(topo1)
+    mat2, names2 = get_mats(topo2)
+
+    s = compareNetworkSemiTopological(listtonp(mat1), listtonp(mat2), saved_data, names1, names2)
+    return s
+
+def format_time(seconds_one, amount_left):
+    exa = 1.05
+    return str(int(exa * seconds_one * amount_left / (60 * 60))) + "h " + str(
+        int(exa * seconds_one * amount_left / 60) % (60)) + "min " + str(
+        int(exa * seconds_one * amount_left % 60)) + "s"
+
+def save_obj(obj, name):
+    with open('./save/' + name + '.pkl', 'wb') as f:
+        pickle.dump(obj, f, pickle.HIGHEST_PROTOCOL)
+
+def load_obj(name):
+    try:
+        with open('./save/' + name + '.pkl', 'rb') as f:
+            dic = pickle.load(f)
+            print("Loading {name} with {len(dic.keys())} keys... Last ten: {list(dic.keys())[-10:]}")
+            return dic
+    except FileNotFoundError:
+        print("WARNING: did not find {name}. Cancel compute (CTRL-C/CTRL-Z) to avoid overwriting.")
+        time.sleep(3)
+        return {}
+
+def listtonp(listin):
+    a = []
+    for item in listin:
+        a.append(np.array(item))
+    return a
+
+def rename(matrice_name):
+    # used for the xticks and yticks for heatmaps
+    name = matrice_name[11:13]
+    return name
+################################################################
+# Topology Visualization
+################################################################
+def imshow(epoch, DATAFILE):
+    all_epochs_dirs = sorted([f for f in listdir(args.topo_root) if not isfile(args.topo_root + f)] )
+    print("Network name:",all_epochs_dirs)
+    matrices = sorted(
+        [args.topo_root + e + '/' + 'epoch_%.3d/' % epoch  + f for e in all_epochs_dirs for f in listdir(args.topo_root + e + '/' + 'epoch_%.3d/' % epoch) if
+         (isfile(args.topo_root + e + '/' + 'epoch_%.3d/' % epoch  + f) and '.npz' in f and 'l' + str(LAYER) in f)])
+
+    print('Length', len(matrices))
+    print("matrices:", matrices)
+    print("Heatmap with {len(matrices) ** 2} pixels...")
+    print(matrices[:6], '... len', len(matrices))
+
+    mana = Manager()
+
+    saved_data = mana.dict(load_obj(DATAFILE))
+
+    data = []
+    hidden_size = args.hidden_size
+    for m1 in matrices:
+        data.append([])
+        for m2 in matrices:
+            pixel = []
+            for interm_layer in range(LAYER + 1):
+                m1_n = m1.replace('l' + str(LAYER) + '_', 'l' + str(interm_layer) + '_')
+                m2_n = m2.replace('l' + str(LAYER) + '_', 'l' + str(interm_layer) + '_')
+                try:
+                    v = saved_data[(m1_n, m2_n)][1]
+                    pixel.append(v)
+                except KeyError:
+                    try:
+                        v = saved_data[(m2_n, m1_n)][1]
+                        pixel.append(v)
+                    except:
+                        raise AssertionError
+            print(m1, m2, pixel)
+            data[-1].append(np.mean(pixel) / (hidden_size))
+    data = np.array(data)
+
+    plt.figure(figsize=(4, 4.4))
+    ax = plt.gca()
+    im = ax.imshow(data, interpolation='none', cmap=plt.get_cmap('gnuplot'),vmax=1,vmin=0,)#gnuplot
+    plt.xticks(list(range(len(matrices))), labels=[rename(s) for s in matrices], rotation='vertical')
+    plt.yticks(list(range(len(matrices))), labels=[rename(s) for s in matrices])
+    plt.title('Layer ' + str(LAYER))
+    plt.xlabel('Density')
+    plt.ylabel('Density')
+    # create an axes on the right side of ax. The width of cax will be 5%
+    # of ax and the padding between cax and ax will be fixed at 0.05 inch.
+    divider = make_axes_locatable(ax)
+    cax = divider.append_axes("right", size="5%", pad=0.05)
+
+    plt.colorbar(im, cax=cax)
+    plt.tight_layout()
+
+    plt.savefig(args.plot_path +  DATAFILE + '.pdf')
+    plt.show()
+
+if __name__ == '__main__':
+    main()
+
+
+=== InfiLoop/sudoku/model.py ===
+import math
+from dataclasses import dataclass
+
+import torch
+from torch import nn
+from torch.nn import functional as F
+
+
+@dataclass
+class Config:
+    hidden_size: int = 512
+    num_heads: int = 8
+    layers: int = 2
+    h_cycles: int = 3
+    l_cycles: int = 6
+    beta_init: float = 0.55
+
+    def __post_init__(self):
+        if min(self.hidden_size, self.num_heads, self.layers, self.h_cycles, self.l_cycles) < 1:
+            raise ValueError('Model dimensions and loop counts must be positive')
+        if self.hidden_size % self.num_heads or (self.hidden_size // self.num_heads) % 2:
+            raise ValueError('hidden_size / num_heads must be an even integer')
+        if not 0 < self.beta_init < 1:
+            raise ValueError('beta_init must be between zero and one')
+
+
+def initialize(tensor, std):
+    with torch.no_grad():
+        bound = math.erf(2 / math.sqrt(2))
+        scale = std / math.sqrt(1 - 4 * math.exp(-2) / (math.sqrt(2 * math.pi) * bound))
+        tensor.uniform_(-bound, bound).erfinv_().mul_(math.sqrt(2) * scale)
+        return tensor.clamp_(-2 * scale, 2 * scale)
+
+
+def rms_norm(x, eps=1e-5):
+    value = x.float()
+    return (value * torch.rsqrt(value.square().mean(-1, keepdim=True) + eps)).to(x.dtype)
+
+
+class Linear(nn.Module):
+    def __init__(self, in_features, out_features):
+        super().__init__()
+        self.weight = nn.Parameter(initialize(torch.empty(out_features, in_features), in_features ** -0.5))
+
+    def forward(self, x):
+        return F.linear(x, self.weight.to(x.dtype))
+
+
+class Attention(nn.Module):
+    def __init__(self, config):
+        super().__init__()
+        self.heads = config.num_heads
+        self.head_dim = config.hidden_size // self.heads
+        self.qkv = Linear(config.hidden_size, 3 * config.hidden_size)
+        self.output = Linear(config.hidden_size, config.hidden_size)
+        freq = 1 / (10000 ** (torch.arange(0, self.head_dim, 2).float() / self.head_dim))
+        angles = torch.outer(torch.arange(97).float(), freq).repeat(1, 2)
+        self.register_buffer('cos', angles.cos()[None, :, None, :], persistent=False)
+        self.register_buffer('sin', angles.sin()[None, :, None, :], persistent=False)
+
+    def rotate(self, x):
+        value = x.float()
+        left, right = value.chunk(2, dim=-1)
+        return (value * self.cos + torch.cat((-right, left), dim=-1) * self.sin).to(x.dtype)
+
+    def forward(self, x):
+        batch, length, width = x.shape
+        q, k, v = self.qkv(x).reshape(batch, length, 3 * self.heads, self.head_dim).chunk(3, dim=2)
+        q, k, v = self.rotate(q).transpose(1, 2), self.rotate(k).transpose(1, 2), v.transpose(1, 2)
+        value = F.scaled_dot_product_attention(q, k, v, scale=self.head_dim ** -0.5)
+        return self.output(value.transpose(1, 2).reshape(batch, length, width))
+
+
+class Layer(nn.Module):
+    def __init__(self, config):
+        super().__init__()
+        self.attention = Attention(config)
+        intermediate = math.ceil(round(4 * config.hidden_size * 2 / 3) / 256) * 256
+        self.gate_up = Linear(config.hidden_size, 2 * intermediate)
+        self.down = Linear(intermediate, config.hidden_size)
+
+    def forward(self, x):
+        x = rms_norm(x + self.attention(x))
+        gate, value = self.gate_up(x).chunk(2, dim=-1)
+        return rms_norm(x + self.down(F.silu(gate) * value))
+
+
+class Block(nn.Module):
+    def __init__(self, config):
+        super().__init__()
+        self.layers = nn.ModuleList([Layer(config) for _ in range(config.layers)])
+        self.conv = nn.Conv2d(config.hidden_size, config.hidden_size, 3, padding=1,
+                              groups=config.hidden_size, bias=False)
+
+    def forward(self, state, injection):
+        batch, _, width = state.shape
+        grid = state[:, 16:].reshape(batch, 9, 9, width).permute(0, 3, 1, 2).contiguous()
+        grid = F.conv2d(grid, self.conv.weight.to(state.dtype), padding=1, groups=width)
+        grid = grid.permute(0, 2, 3, 1).reshape(batch, 81, width).contiguous()
+        x = torch.cat((state[:, :16], grid), dim=1) + injection
+        for layer in self.layers:
+            x = layer(x)
+        return x
+
+
+class Connection(nn.Module):
+    def __init__(self, config):
+        super().__init__()
+        self.weight = nn.Parameter(torch.zeros(1, config.hidden_size))
+        self.beta_logit = nn.Parameter(torch.logit(torch.tensor([config.beta_init])))
+
+    def score(self, x):
+        return torch.einsum('hd,btd->bth', self.weight.to(x.dtype), rms_norm(x, 1e-6)).float().clamp(-8, 8).exp()
+
+    def start(self, x):
+        weight = self.score(x)
+        return weight * x.float(), weight
+
+    def forward(self, x, memory):
+        numerator, denominator = memory
+        weight = self.score(x)
+        beta = self.beta_logit.sigmoid().float()
+        numerator = beta * numerator + weight * x.float()
+        denominator = beta * denominator + weight
+        return (numerator / denominator).to(x.dtype), (numerator, denominator)
+
+
+class InfiLoop(nn.Module):
+    def __init__(self, config, dtype=torch.float32):
+        super().__init__()
+        self.config = config
+        self.dtype = dtype
+        self.embedding = nn.Parameter(initialize(torch.empty(11, config.hidden_size), config.hidden_size ** -0.5))
+        self.head = Linear(config.hidden_size, 11)
+        self.prefix = nn.Parameter(torch.zeros(1, config.hidden_size))
+        self.block = Block(config)
+        self.inner = Connection(config)
+        self.outer = Connection(config)
+        self.register_buffer('initial_h', initialize(torch.empty(config.hidden_size, dtype=dtype), 1))
+        self.register_buffer('initial_l', initialize(torch.empty(config.hidden_size, dtype=dtype), 1))
+
+    def initial_state(self, batch_size):
+        shape = (batch_size, 97, self.config.hidden_size)
+        high, low = self.initial_h.expand(shape), self.initial_l.expand(shape)
+        with torch.no_grad():
+            numerator, denominator = self.outer.start(high)
+        return high, low, numerator, denominator
+
+    def cycle(self, high, low, memory, embedding):
+        inner_memory = self.inner.start(low)
+        for _ in range(self.config.l_cycles):
+            candidate = self.block(low, high + embedding)
+            low, inner_memory = self.inner(candidate, inner_memory)
+        high, memory = self.outer(self.block(high, low), memory)
+        return high, low, memory
+
+    def forward(self, inputs, state=None):
+        if state is None:
+            state = self.initial_state(len(inputs))
+        high, low, numerator, denominator = state
+        embedding = F.embedding(inputs, self.embedding.to(self.dtype))
+        prefix = F.pad(self.prefix.expand(len(inputs), -1).to(self.dtype), (0, 15 * self.config.hidden_size))
+        prefix = prefix.reshape(len(inputs), 16, self.config.hidden_size)
+        embedding = math.sqrt(self.config.hidden_size) * torch.cat((prefix, embedding), dim=1)
+        memory = (numerator, denominator)
+        with torch.no_grad():
+            for _ in range(self.config.h_cycles - 1):
+                high, low, memory = self.cycle(high, low, memory, embedding)
+        high, low, memory = self.cycle(high, low, memory, embedding)
+        logits = self.head(high)[:, 16:]
+        return logits, tuple(x.detach() for x in (high, low, *memory))
+
+
+def loss_function(logits, labels):
+    x = logits.double()
+    positive = torch.where(x < 0, 1 / (1 - x + 1e-30), x + 1)
+    log_probability = (positive / positive.sum(-1, keepdim=True)).log()
+    return -log_probability.gather(-1, labels.unsqueeze(-1)).mean()
+
+
+=== InfiLoop/sudoku/run.py ===
+import argparse
+import json
+import math
+from contextlib import nullcontext
+from dataclasses import asdict
+from pathlib import Path
+
+import numpy as np
+import torch
+
+from data import load_split, train_batches
+from model import Config, InfiLoop, loss_function
+
+
+def environment(args):
+    torch.set_num_threads(args.threads)
+    device = torch.device(('cuda' if torch.cuda.is_available() else 'cpu') if args.device == 'auto' else args.device)
+    dtype = args.dtype
+    if dtype == 'auto':
+        dtype = 'bfloat16' if device.type == 'cuda' and torch.cuda.is_bf16_supported() else 'float32'
+    return device, getattr(torch, dtype)
+
+
+def precision(device, dtype):
+    return torch.autocast(device.type, dtype=dtype) if dtype == torch.bfloat16 else nullcontext()
+
+
+def tensors(x, y, device):
+    return (torch.as_tensor(np.array(x, dtype=np.int64), device=device),
+            torch.as_tensor(np.array(y, dtype=np.int64), device=device))
+
+
+def save_model(path, model, ema, step):
+    state = {name: value.detach().cpu().clone() for name, value in model.state_dict().items()}
+    state.update({name: value.detach().cpu().clone() for name, value in ema.items()})
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix('.tmp')
+    torch.save(dict(config=asdict(model.config), model=state, step=step), temporary)
+    temporary.replace(path)
+
+
+def train(args):
+    device, dtype = environment(args)
+    torch.manual_seed(args.seed)
+    config = Config(args.hidden_size, args.num_heads, args.layers, args.h_cycles, args.l_cycles)
+    model = InfiLoop(config, dtype).to(device).train()
+    parameters = {name: value for name, value in model.named_parameters() if name != 'prefix'}
+    optimizer = torch.optim.AdamW(parameters.values(), lr=args.lr, betas=(0.9, 0.95), weight_decay=1.0)
+    ema = {name: value.detach().clone() for name, value in parameters.items()}
+    batches = train_batches(args.data, args.batch_size, args.seed)
+    output = Path(args.output)
+    output.mkdir(parents=True, exist_ok=True)
+    if (output / 'model.pt').exists() or (output / 'train.jsonl').exists():
+        raise FileExistsError(f'{output} already contains a run; choose another output directory')
+    (output / 'config.json').write_text(json.dumps(vars(args), indent=2) + '\n')
+    train_x, _ = load_split(args.data, 'train')
+    groups = np.load(Path(args.data) / 'train/all__group_indices.npy')
+    print(json.dumps(dict(device=str(device), dtype=str(dtype), parameters=sum(p.numel() for p in model.parameters()),
+                          train_examples=len(train_x), train_base_puzzles=len(groups) - 1,
+                          batch_size=args.batch_size, micro_batch_size=min(args.micro_batch_size, args.batch_size),
+                          steps=args.steps, segments=args.segments)), flush=True)
+    states = []
+    with (output / 'train.jsonl').open('w') as log:
+        for step in range(1, args.steps + 1):
+            if (step - 1) % args.segments == 0:
+                x, y = next(batches)
+                states = [None] * math.ceil(len(x) / args.micro_batch_size)
+            optimizer.zero_grad(set_to_none=True)
+            model.prefix.grad = None
+            loss_value = solved = cells = 0
+            for index, start in enumerate(range(0, len(x), args.micro_batch_size)):
+                inputs, labels = tensors(x[start:start + args.micro_batch_size], y[start:start + args.micro_batch_size], device)
+                with precision(device, dtype):
+                    logits, states[index] = model(inputs, states[index])
+                    loss = loss_function(logits, labels) * (len(inputs) / len(x))
+                loss.backward()
+                loss_value += loss.item()
+                correct = logits.detach().argmax(-1).eq(labels)
+                solved += correct.all(-1).sum().item()
+                cells += correct.sum().item()
+            if not math.isfinite(loss_value) or any(p.grad is not None and not torch.isfinite(p.grad).all() for p in model.parameters()):
+                raise FloatingPointError(f'Non-finite loss or gradient at step {step}')
+            if step < args.warmup:
+                multiplier = step / max(1, args.warmup)
+            else:
+                progress = (step - args.warmup) / max(1, args.steps - args.warmup)
+                multiplier = 0.1 + 0.9 * 0.5 * (1 + math.cos(math.pi * progress))
+            for group in optimizer.param_groups:
+                group['lr'] = args.lr * multiplier
+            with torch.no_grad():
+                prefix_lr = args.prefix_lr * multiplier
+                model.prefix.mul_(1 - prefix_lr).add_(model.prefix.grad.sign(), alpha=-prefix_lr)
+            optimizer.step()
+            with torch.no_grad():
+                for name, value in parameters.items():
+                    ema[name].mul_(0.999).add_(value, alpha=0.001)
+            if step == 1 or step % args.log_every == 0 or step == args.steps:
+                record = dict(step=step, loss=loss_value, exact_accuracy=solved / len(x),
+                              cell_accuracy=cells / (81 * len(x)), lr=args.lr * multiplier)
+                text = json.dumps(record)
+                print(text, flush=True)
+                log.write(text + '\n')
+                log.flush()
+            if step % args.save_every == 0 or step == args.steps:
+                save_model(output / 'model.pt', model, ema, step)
+                save_model(output / f'step_{step}.pt', model, ema, step)
+
+
+@torch.no_grad()
+def evaluate(args):
+    device, dtype = environment(args)
+    checkpoint = torch.load(args.checkpoint, map_location='cpu', weights_only=True)
+    settings = checkpoint['config'].copy()
+    for name in ('h_cycles', 'l_cycles'):
+        if getattr(args, name) is not None:
+            settings[name] = getattr(args, name)
+    model = InfiLoop(Config(**settings), dtype).to(device).eval()
+    model.load_state_dict(checkpoint['model'], strict=True)
+    x, y = load_split(args.data, 'test')
+    count = min(args.limit, len(x)) if args.limit else len(x)
+    solved = cells = 0
+    for start in range(0, count, args.batch_size):
+        inputs, labels = tensors(x[start:min(start + args.batch_size, count)], y[start:min(start + args.batch_size, count)], device)
+        state = None
+        with precision(device, dtype):
+            for _ in range(args.segments):
+                logits, state = model(inputs, state)
+        if not torch.isfinite(logits).all():
+            raise FloatingPointError('Non-finite evaluation logits')
+        correct = logits.argmax(-1).eq(labels)
+        solved += correct.all(-1).sum().item()
+        cells += correct.sum().item()
+        print(f'{min(start + args.batch_size, count)}/{count}', flush=True)
+    result = dict(examples=count, exact_accuracy=solved / count, cell_accuracy=cells / (81 * count),
+                  segments=args.segments, h_cycles=model.config.h_cycles, l_cycles=model.config.l_cycles,
+                  transformer_layer_evaluations=args.segments * model.config.h_cycles * (model.config.l_cycles + 1) * model.config.layers,
+                  checkpoint_step=checkpoint['step'], dtype=str(dtype), device=str(device))
+    print(json.dumps(result, indent=2))
+    if args.output:
+        path = Path(args.output)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(result, indent=2) + '\n')
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    commands = parser.add_subparsers(dest='command', required=True)
+    training = commands.add_parser('train')
+    evaluation = commands.add_parser('evaluate')
+    for command in (training, evaluation):
+        command.add_argument('--data', default='data/sudoku')
+        command.add_argument('--batch-size', type=int, default=32)
+        command.add_argument('--segments', type=int, default=12)
+        command.add_argument('--device', default='auto')
+        command.add_argument('--dtype', choices=('auto', 'float32', 'bfloat16'), default='auto')
+        command.add_argument('--threads', type=int, default=4)
+    training.add_argument('--output', default='runs/sudoku')
+    training.set_defaults(batch_size=768)
+    training.add_argument('--steps', type=int, default=78125)
+    training.add_argument('--micro-batch-size', type=int, default=32)
+    training.add_argument('--hidden-size', type=int, default=512)
+    training.add_argument('--num-heads', type=int, default=8)
+    training.add_argument('--layers', type=int, default=2)
+    training.add_argument('--h-cycles', type=int, default=3)
+    training.add_argument('--l-cycles', type=int, default=6)
+    training.add_argument('--lr', type=float, default=1e-4)
+    training.add_argument('--prefix-lr', type=float, default=1e-3)
+    training.add_argument('--warmup', type=int, default=2000)
+    training.add_argument('--seed', type=int, default=991231)
+    training.add_argument('--log-every', type=int, default=10)
+    training.add_argument('--save-every', type=int, default=6510)
+    evaluation.add_argument('--checkpoint', required=True)
+    evaluation.add_argument('--h-cycles', type=int)
+    evaluation.add_argument('--l-cycles', type=int)
+    evaluation.add_argument('--limit', type=int, default=0)
+    evaluation.add_argument('--output')
+    args = parser.parse_args()
+    for key in ('batch_size', 'micro_batch_size', 'segments', 'threads', 'steps', 'log_every', 'save_every', 'h_cycles', 'l_cycles'):
+        value = getattr(args, key, None)
+        if value is not None and value < 1:
+            parser.error(f'{key} must be positive')
+    if args.command == 'train' and (args.warmup < 0 or args.lr <= 0 or args.prefix_lr <= 0):
+        parser.error('Learning rates must be positive and warmup must be nonnegative')
+    if args.command == 'evaluate' and args.limit < 0:
+        parser.error('limit must be nonnegative')
+    train(args) if args.command == 'train' else evaluate(args)
+
+
+if __name__ == '__main__':
+    main()
+
+
+=== AgenticPPL/agenticppl/measure.py ===
+"""From one model's per-token bits on its own rendering of the trajectories to AgenticPPL and plain PPL (numpy only).
+
+Coordinates. A pick is a byte range [start, end) of a trajectory's canonical rendering (`text` in trajectories.jsonl,
+the rendering with the evaluator Flint's template). Every rendering holds the same non-markup spans (task, thought,
+action, observation) with the same text in the same order; only the template markup between them differs. So a range
+is mapped to a model's rendering by (non-markup span, offset in it). A range outside a non-markup span is dropped.
+
+Rows of a range: the model's tokens that start inside the span holding the range and overlap the range.
+
+Combines (each pick set names its own; higher = predicted higher TB2.1; ranges with no scored row are left out, as a
+doc's first token has no loss):
+  capped_bits  (the default set's) minus the mean over ranges of min(2, sum over the range's rows of min(2, bits)):
+               a confidently wrong token costs at most 2 bits.
+  prob_mean    the arithmetic mean over ranges of the probability 2^-bits, bits = (sum of the rows' bits) * (range
+               bytes / the rows' bytes), so a token that sticks out of the range counts only for its share.
+
+Plain PPL: bits per byte over all tokens of the model's rendering (template markup included), tokens with a loss only.
+Lower = lower loss.
+"""
+import gzip, json, os
+
+import numpy as np
+
+
+def open_text(path):
+    return gzip.open(path, "rt", encoding="utf-8") if path.endswith(".gz") else open(path, encoding="utf-8")
+
+
+def read_jsonl(path):
+    with open_text(path) as f:
+        return [json.loads(l) for l in f if l.strip()]
+
+
+def nonmarkup(spans):
+    """The non-markup spans in order, as (start, end, type, turn)."""
+    return [(int(s[0]), int(s[1]), s[2], s[3]) for s in sorted(spans, key=lambda x: x[0]) if s[2] != "markup"]
+
+
+def char_to_byte(text):
+    """Byte offset of every character offset (len(text) + 1 entries)."""
+    cb = np.zeros(len(text) + 1, dtype=np.int64)
+    np.cumsum([len(ch.encode("utf-8")) for ch in text], out=cb[1:])
+    return cb
+
+
+def token_bytes(text, offsets):
+    """(start, end) byte offsets of tokens from a tokenizer's character offset mapping."""
+    cb = char_to_byte(text)
+    off = np.asarray(offsets, np.int64).reshape(-1, 2)
+    return cb[off[:, 0]], cb[off[:, 1]]
+
+
+def same_spans(canon_text, canon_spans, text, spans):
+    """True if the two renderings hold the same non-markup spans (type, turn, text) in the same order."""
+    a, b = nonmarkup(canon_spans), nonmarkup(spans)
+    ca, cb = canon_text.encode(), text.encode()
+    return len(a) == len(b) and all(x[2] == y[2] and x[3] == y[3] and ca[x[0]:x[1]] == cb[y[0]:y[1]] for x, y in zip(a, b))
+
+
+def range_rows(canon_spans, model_spans, ranges, start, end):
+    """For ranges [[a, b), ...] (canonical bytes) of one doc: (kept, rows, rid).
+    kept: bool per range (inside one non-markup span); rows: token indices; rid: the kept range of each row (index
+    among the kept ranges of this doc). model_spans=None: the doc's rendering did not match; kept ranges get no rows."""
+    r = np.asarray(ranges, np.int64).reshape(-1, 2)
+    a, b = r[:, 0], r[:, 1]
+    cn = nonmarkup(canon_spans)
+    cs = np.array([x[0] for x in cn], np.int64)
+    ce = np.array([x[1] for x in cn], np.int64)
+    j = np.searchsorted(cs, a, "right") - 1
+    jj = np.maximum(j, 0)
+    kept = (j >= 0) & (a >= cs[jj]) & (b <= ce[jj]) if len(cs) else np.zeros(len(a), bool)
+    if model_spans is None or not kept.any():
+        return kept, np.zeros(0, np.int64), np.zeros(0, np.int64)
+    ms = np.array([x[0] for x in nonmarkup(model_spans)], np.int64)[j[kept]]
+    A = ms + (a[kept] - cs[j[kept]])
+    B = A + (b[kept] - a[kept])
+    start, end = np.asarray(start, np.int64), np.asarray(end, np.int64)
+    lo = np.maximum(np.searchsorted(end, A, "right"), np.searchsorted(start, ms, "left"))
+    hi = np.searchsorted(start, B, "left")
+    n = np.maximum(hi - lo, 0)
+    rid = np.repeat(np.arange(len(A)), n)
+    first = np.repeat(lo - np.concatenate([[0], np.cumsum(n)[:-1]]), n)
+    return kept, first + np.arange(int(n.sum())), rid
+
+
+CAP = 2.0
+
+
+def capped_bits(bits, rid, n):
+    """Minus the mean over ranges of min(CAP, sum of min(CAP, row bits)). Returns (value, ranges with a scored row)."""
+    ok = ~np.isnan(bits)
+    has = np.bincount(rid[ok], minlength=n) > 0
+    if not has.any():
+        return float("nan"), 0
+    tot = np.bincount(rid[ok], weights=np.minimum(np.asarray(bits, np.float64)[ok], CAP), minlength=n)
+    return -float(np.minimum(tot[has], CAP).mean()), int(has.sum())
+
+
+def agenticppl(bits, nbytes, rid, range_bytes):
+    """Arithmetic mean over ranges of 2^-(range bits), range bits = sum of row bits * range bytes / row bytes.
+    Returns (value, number of ranges with a scored row)."""
+    n = len(range_bytes)
+    ok = ~np.isnan(bits)
+    raw_bits = np.bincount(rid[ok], weights=np.asarray(bits, np.float64)[ok], minlength=n)
+    raw_bytes = np.bincount(rid[ok], weights=np.asarray(nbytes, np.float64)[ok], minlength=n)
+    has = raw_bytes > 0
+    est = raw_bits[has] * (np.asarray(range_bytes, np.float64)[has] / raw_bytes[has])
+    if not has.any():
+        return float("nan"), 0
+    return float((2.0 ** (-np.clip(est, 0.0, 60.0))).mean()), int(has.sum())
+
+
+def gather(docs, picks, model):
+    """One model's rows of one pick set over docs (in doc order). docs: canonical records (id, text, spans); picks:
+    {doc id: [[a, b], ...]}; model: {doc id: (spans or None, token start, token end)}.
+    Returns ([(doc id, rows, rid as a range index over all docs)], range_bytes of the kept ranges, dropped ranges)."""
+    out, rbytes, dropped, base = [], [], 0, 0
+    for d in docs:
+        rs = picks.get(d["id"])
+        if not rs:
+            continue
+        spans, start, end = model[d["id"]]
+        kept, rows, rid = range_rows(d["spans"], spans, rs, start, end)
+        r = np.asarray(rs, np.int64).reshape(-1, 2)[kept]
+        dropped += int((~kept).sum())
+        out.append((d["id"], rows, rid + base))
+        rbytes.append(r[:, 1] - r[:, 0])
+        base += len(r)
+    return out, (np.concatenate(rbytes) if rbytes else np.zeros(0, np.int64)), dropped
+
+
+def agenticppl_of(docs, picks, model, bits, combine="prob_mean"):
+    """AgenticPPL of one model and pick set. bits: {doc id: float array per token}. Returns a dict."""
+    doc_rows, rbytes, dropped = gather(docs, picks, model)
+    b = [np.asarray(bits[i], np.float64)[rows] for i, rows, _ in doc_rows]
+    nb = [(np.asarray(model[i][2])[rows] - np.asarray(model[i][1])[rows]) for i, rows, _ in doc_rows]
+    rid = [r for _, _, r in doc_rows]
+    cat = lambda xs, dt: np.concatenate(xs).astype(dt) if xs else np.zeros(0, dt)
+    if combine == "capped_bits":
+        v, n = capped_bits(cat(b, np.float64), cat(rid, np.int64), len(rbytes))
+    elif combine == "prob_mean":
+        v, n = agenticppl(cat(b, np.float64), cat(nb, np.float64), cat(rid, np.int64), rbytes)
+    else:
+        raise ValueError(f"unknown combine {combine!r}")
+    return {"agenticppl": v, "combine": combine, "n_ranges": n, "n_ranges_in_set": int(len(rbytes) + dropped)}
+
+
+def plain_ppl(docs, model, bits):
+    """Bits per byte over every token with a loss in the model's renderings of docs."""
+    tot_bits = tot_bytes = 0.0
+    for d in docs:
+        _, s, e = model[d["id"]]
+        b = np.asarray(bits[d["id"]], np.float64)
+        ok = ~np.isnan(b)
+        tot_bits += float(b[ok].sum())
+        tot_bytes += float((np.asarray(e) - np.asarray(s))[ok].sum())
+    return tot_bits / tot_bytes if tot_bytes else float("nan")
+
+
+def ranks(v):
+    """Average ranks (ties share their mean rank), 1-based."""
+    v = np.asarray(v, float)
+    o = np.argsort(v, kind="mergesort")
+    r = np.empty(len(v))
+    sv = v[o]
+    i = 0
+    while i < len(v):
+        j = i
+        while j + 1 < len(v) and sv[j + 1] == sv[i]:
+            j += 1
+        r[o[i:j + 1]] = (i + j) / 2 + 1
+        i = j + 1
+    return r
+
+
+def spearman(a, b):
+    a, b = ranks(a), ranks(b)
+    if a.std() == 0 or b.std() == 0:
+        return float("nan")
+    return float(np.corrcoef(a, b)[0, 1])
+
+
+=== AgenticPPL/agenticppl/data.py ===
+"""The release files (built by scripts/build_dataset.py):
+
+  trajectories.jsonl.gz   one trajectory per line, in canonical order:
+                          id (content hash), split (dev | heldout), source, source_revision, source_ref, licence,
+                          task_id, teacher, n_turns, messages [{role, content, parts [[type, turn, c0, c1]]}],
+                          text + spans [[b0, b1, type, turn]] (the canonical rendering, Flint's chat template)
+  picks/<name>.json       a pick set: {name, default, combine, splits, evaluator, program_sha256, description,
+                          ranges {doc id: [[b0, b1]]}} (bytes of the doc's canonical text; every split's docs)
+  scores_<split>.json     {"benchmark", "models": {hf repo: {"R": score}}}
+  MANIFEST.json           files, sizes, SHA-256, counts
+"""
+import glob, json, os
+
+from .measure import read_jsonl
+
+SPLITS = ("dev", "heldout")
+DEFAULT_PICKS = "obsgain-easy"   # the owner's choice (2026-11-24), after the held-out test
+
+
+def default_dir():
+    return os.environ.get("AGENTICPPL_DATA") or os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "release")
+
+
+def trajectories(data_dir):
+    p = os.path.join(data_dir, "trajectories.jsonl.gz")
+    if not os.path.exists(p):
+        raise SystemExit(f"no {p}: build the release first (scripts/build_dataset.py) or pass --data")
+    return read_jsonl(p)
+
+
+def pick_sets(data_dir, names=None):
+    out = {}
+    for p in sorted(glob.glob(os.path.join(data_dir, "picks", "*.json"))):
+        s = json.load(open(p))
+        if names is None or s["name"] in names:
+            out[s["name"]] = s
+    if names is not None and set(names) - set(out):
+        raise SystemExit(f"unknown pick set(s) {sorted(set(names) - set(out))}; have {sorted(pick_sets(data_dir))}")
+    return dict(sorted(out.items(), key=lambda kv: (kv[0] != DEFAULT_PICKS, kv[0])))   # the default first
+
+
+def load_scores(path):
+    """{model: {"R": ..}} from a scores file (a release scores_<split>.json or a plain mapping)."""
+    d = json.load(open(path))
+    return d.get("models", d)

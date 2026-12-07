@@ -1,0 +1,228 @@
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/check_env.py
+│ @@ -0,0 +1,7 @@
+│ +import sys
+│ +try:
+│ +    import torch
+│ +    print("torch", torch.__version__)
+│ +except Exception as e:
+│ +    print("NO_TORCH", type(e).__name__, e)
+│ +print(sys.version)
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/drive_stage1b.py
+│ @@ -0,0 +1,13 @@
+│ +import sys, json, traceback
+│ +STUDY = "[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit"
+│ +sys.path.insert(0, STUDY)
+│ +import test_sgq4_stage1b_sop25 as t
+│ +
+│ +for fn in (t.run_t1b_04_diversity_and_kill_gates, t.run_t1b_05_governance_and_isolation):
+│ +    try:
+│ +        print("RUN", fn.__name__)
+│ +        print(json.dumps(fn(), indent=1, default=str))
+│ +        print("RESULT PASS")
+│ +    except Exception as e:
+│ +        print("RESULT FAIL", type(e).__name__, e)
+│ +        traceback.print_exc()
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/probe_guards.py
+│ @@ -0,0 +1,86 @@
+│ +import sys, json, tempfile
+│ +from pathlib import Path
+│ +STUDY = "[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit"
+│ +sys.path.insert(0, STUDY)
+│ +
+│ +from sgq4_common import SGQ4Error, sha256_bytes, canonical_json_bytes, write_atomic_text_lf, dumps_pretty_json_lf, load_strict_json_file
+│ +import modal_sgq4_stage01 as m
+│ +import sgq4_stage1 as s1
+│ +from test_sgq4_stage1b_sop25 import _expect_sgq4_error
+│ +
+│ +ART = m.ARTIFACTS_DIR
+│ +s0 = ART / "stage0_verified_pass8_rollouts.json"
+│ +ds = str(load_strict_json_file(m.DATASET_SUMMARY_PATH)["payload_sha256"])
+│ +prereg = load_strict_json_file(m.PREREG_PATH)
+│ +s0sha = sha256_bytes(s0.read_bytes())
+│ +
+│ +print("=== A. prereg 4080 binding probe ===")
+│ +for to, bud in ((4080, 8.0), (4173, 8.0), (4174, 8.0), (3600, 7.0)):
+│ +    try:
+│ +        p = m.run_dry_run_plan(profile="ahraz-arifuddin", stage="stage1_sft", stage1_variant="stage1b_sop25",
+│ +                               hard_budget_usd=bud, timeout_seconds=to, model_id="Qwen/Qwen4-35B-A3B",
+│ +                               precision="bf16_cpu_ple", inference_backend="transformers",
+│ +                               stage0_rollouts_receipt_path=s0, check_active_cli=False)
+│ +        print(f"timeout={to} budget={bud} ACCEPTED worst_all_in={p['budget_guard']['worst_case_all_in_settled_usd']}")
+│ +    except SGQ4Error as e:
+│ +        print(f"timeout={to} budget={bud} REJECTED [{e.code}]")
+│ +
+│ +print("=== B. execute_live second-layer settled guard (mutated plan, timeout=4500) ===")
+│ +p = m.run_dry_run_plan(profile="ahraz-arifuddin", stage="stage1_sft", stage1_variant="stage1b_sop25",
+│ +                       hard_budget_usd=8.0, timeout_seconds=4080, model_id="Qwen/Qwen4-35B-A3B",
+│ +                       precision="bf16_cpu_ple", inference_backend="transformers",
+│ +                       stage0_rollouts_receipt_path=s0, check_active_cli=False)
+│ +p2 = dict(p); p2["budget_guard"] = dict(p["budget_guard"]); p2["budget_guard"]["timeout_seconds"] = 4500
+│ +try:
+│ +    m.execute_live_modal_stage(plan=p2, h4_clearance_sha="0"*64, h4_receipt_path=m.PREREG_PATH,
+│ +                               stage0_rollout_receipt_path=s0, remote_executor=None, update_ledger=False)
+│ +    print("MUTATED PLAN ACCEPTED (BAD)")
+│ +except SGQ4Error as e:
+│ +    print("mutated plan rejected:", e.code)
+│ +
+│ +print("=== C. lift receipt study_id + optional-protocol fail-open ===")
+│ +a0 = [i < 100 for i in range(200)]
+│ +a1 = [i < 90 for i in range(200)]
+│ +a3 = [i < 130 for i in range(200)]
+│ +rc_no_proto = m.evaluate_kg_sgq4_3_lift(a0_pass8_solved=a0, a1_repair3_solved=a1, a3_pass8_solved=a3,
+│ +    axiom_violations=0, dataset_summary_payload_sha256=ds, stage0_rollouts_sha256=s0sha,
+│ +    checkpoint_sha256="a"*64, prereg=prereg)
+│ +print("no-protocol receipt: study_id=", rc_no_proto["study_id"], "passed=", rc_no_proto["kg_sgq4_3_passed"],
+│ +      "has_protocol=", "protocol_complete" in rc_no_proto)
+│ +with tempfile.TemporaryDirectory() as td:
+│ +    fp = Path(td) / "r.json"
+│ +    write_atomic_text_lf(fp, dumps_pretty_json_lf(rc_no_proto))
+│ +    try:
+│ +        v = m.verify_stage1_lift_receipt(fp)
+│ +        print("verify_stage1_lift_receipt ACCEPTED receipt WITHOUT protocol fields ->", v["stage1_lift_verified"])
+│ +    except SGQ4Error as e:
+│ +        print("rejected:", e.code)
+│ +    fp2 = Path(td) / "r2.json"
+│ +    rc_ok = m.evaluate_kg_sgq4_3_lift(a0_pass8_solved=a0, a1_repair3_solved=a1, a3_pass8_solved=a3,
+│ +        axiom_violations=0, rejected_disallowed_axiom_attempts=2, steps_planned=120, steps_completed=120,
+│ +        stopped_on_wall_budget=False, stopped_on_oom=False,
+│ +        dataset_summary_payload_sha256=ds, stage0_rollouts_sha256=s0sha, checkpoint_sha256="a"*64, prereg=prereg)
+│ +    print("stage1b-shaped receipt keys:", sorted(rc_ok.keys()))
+│ +    write_atomic_text_lf(fp2, dumps_pretty_json_lf(rc_ok))
+│ +    print("verify stage1b-shaped:", m.verify_stage1_lift_receipt(fp2)["stage1_lift_verified"])
+│ +
+│ +print("=== D. KG-1B-1 fail-open when steps_planned absent ===")
+│ +kg = s1.evaluate_stage1b_kill_gates(
+│ +    sft_result={"dual_gram_penalty_last":0.12,"kl_to_base_last":0.18,"val_loss_step0":0.55,"best_val_loss":0.30},
+│ +    diversity_metrics={"tampered_errors":2,"accepted_axiom_violations":0,"single_mode_collapse_pct":28.0,"distinct_accepted_proofs":252},
+│ +    paired_stats={"a3_pass8_pp":61.0,"a3_pass1_pp":38.5,"a3_repair3_pp":51.0}, a0_base_pass8_pp=58.0)
+│ +print("KG-1B-1 passed without steps fields:", kg["KG-1B-1_passed"], "protocol_complete:", kg["KG-1B-1_details"]["protocol_complete"])
+│ +kg2 = s1.evaluate_stage1b_kill_gates(
+│ +    sft_result={"dual_gram_penalty_last":0.12,"kl_to_base_last":0.18,"val_loss_step0":0.55,"best_val_loss":0.30,
+│ +                "steps_completed":0,"stopped_on_wall_budget":False,"stopped_on_oom":False},
+│ +    diversity_metrics={"tampered_errors":2,"accepted_axiom_violations":0,"single_mode_collapse_pct":28.0,"distinct_accepted_proofs":252},
+│ +    paired_stats={"a3_pass8_pp":61.0,"a3_pass1_pp":38.5,"a3_repair3_pp":51.0}, a0_base_pass8_pp=58.0)
+│ +print("KG-1B-1 with steps_completed=0 but no steps_planned:", kg2["KG-1B-1_passed"], kg2["KG-1B-1_details"]["protocol_complete"])
+│ … omitted 8 diff line(s) across 1 additional file(s)/section(s)
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/probe_live.py
+│ @@ -0,0 +1,47 @@
+│ +import sys, json, tempfile
+│ +from pathlib import Path
+│ +STUDY = "[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit"
+│ +sys.path.insert(0, STUDY)
+│ +from sgq4_common import SGQ4Error, sha256_bytes, write_atomic_text_lf, dumps_pretty_json_lf, load_strict_json_file
+│ +import modal_sgq4_stage01 as m
+│ +
+│ +ART = m.ARTIFACTS_DIR
+│ +s0 = ART / "stage0_verified_pass8_rollouts.json"
+│ +prereg_sha = sha256_bytes(m.PREREG_PATH.read_bytes())
+│ +ds = str(load_strict_json_file(m.DATASET_SUMMARY_PATH)["payload_sha256"])
+│ +a3 = sha256_bytes(m.PREREG_AMENDMENT_003_PATH.read_bytes())
+│ +
+│ +plan = m.run_dry_run_plan(profile="ahraz-arifuddin", stage="stage1_sft", stage1_variant="stage1b_sop25",
+│ +                          hard_budget_usd=8.0, timeout_seconds=4080, model_id="Qwen/Qwen4-35B-A3B",
+│ +                          precision="bf16_cpu_ple", inference_backend="transformers",
+│ +                          stage0_rollouts_receipt_path=s0, check_active_cli=False)
+│ +
+│ +def h4(study_id):
+│ +    return {"schema":"sgq4_h4_clearance_receipt.v1","study_id":study_id,"verdict":"CLEAR_FOR_LIVE_SPEND",
+│ +            "p0_count":0,"p1_count":0,"reviewers":["peer-a","peer-b"],
+│ +            "prereg_json_sha256":prereg_sha,"dataset_summary_payload_sha256":ds,"amendment_003_sha256":a3}
+│ +
+│ +with tempfile.TemporaryDirectory() as td:
+│ +    d = Path(td)
+│ +    for study in ("EXP-SGQ4-V1B", "EXP-SGQ4-V1"):
+│ +        p = d / f"{study}.json"
+│ +        write_atomic_text_lf(p, dumps_pretty_json_lf(h4(study)))
+│ +        try:
+│ +            r = m.verify_h4_clearance_receipt(sha256_bytes(p.read_bytes()), p, expected_amendment_003_sha256=a3)
+│ +            print(f"H4 study_id={study} ACCEPTED verdict={r['verdict']}")
+│ +        except SGQ4Error as e:
+│ +            print(f"H4 study_id={study} rejected {e.code}")
+│ +
+│ +    p = d / "ok.json"
+│ +    write_atomic_text_lf(p, dumps_pretty_json_lf(h4("EXP-SGQ4-V1B")))
+│ +    good_sha = sha256_bytes(p.read_bytes())
+│ +    for to in (4080, 4500):
+│ +        pm = dict(plan); pm["budget_guard"] = dict(plan["budget_guard"]); pm["budget_guard"]["timeout_seconds"] = to
+│ +        try:
+│ +            m.execute_live_modal_stage(plan=pm, h4_clearance_sha=good_sha, h4_receipt_path=p,
+│ +                                       stage0_rollout_receipt_path=s0, remote_executor=None, update_ledger=False)
+│ +            print(f"live timeout={to}: NO ERROR (reached modal dispatch)")
+│ +        except SGQ4Error as e:
+│ +            print(f"live timeout={to}: rejected {e.code}")
+│ +        except Exception as e:
+│ +            print(f"live timeout={to}: non-SGQ4 {type(e).__name__}: {e}")
+# Round-3 Pre-Spend Clearance Audit — EXP-SGQ4-V1B / PREREG-AMEND-003
+
+Scope: read-only inspection of the snapshot in `[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1b_audit`. No study file was modified; all executable probes ran from `[REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch`.
+
+Integrity: `sha256sum -c SHA256SUMS` → 36/36 OK. Coverage is complete: 36 manifest entries vs 36 files on disk excluding `SHA256SUMS` itself; the four named files are covered (`SHA256SUMS:8,9,27,35`).
+
+Round-3 closure verification (what actually holds)
+
+1. Budget/timeout
+   - `H200_ALL_IN_SETTLED_RATE_USD_PER_HR = 6.90` — modal_sgq4_stage01.py:85. Observed Stage-1 $6.7526/hr is recorded at PREREG_AMENDMENT_003_STAGE1B_SOP25.json:118.
+   - Cap `STAGE1B_HARD_BUDGET_CAP_USD = 8.0` — :113. Plan arithmetic `4080/3600 × 6.90 = 7.82` reproduced exactly (`artifacts/stage1b_dry_run_plan.json:16-19`).
+   - `ERR_STAGE1B_SETTLED_TIMEOUT_CAP` present in BOTH paths: live modal_sgq4_stage01.py:5089-5095, dry-run :5274-5279. I exercised both: a mutated plan with timeout=4500 against a valid H4 receipt raises `ERR_STAGE1B_SETTLED_TIMEOUT_CAP`; timeout=4080 proceeds to Modal dispatch (blocked only by the absent `modal` package), i.e. the second layer is real, not dead code.
+   - The `$8.00` ceiling itself is enforced: timeout 4173 → $7.9983 accepted, 4174 → rejected.
+   - `steps=120`, `val_eval_every=30`, `max_train_wall_s=2600` — amendment lines 152/156/144. Margin is real: 4080−2600 = 1480 s ≥ 1380 s; Stage-1 observed merge 21.344 s + eval 781.17 s = 802.5 s (FINDINGS_STAGE1.md:4,20).
+
+2. Protocol/soundness binding
+   - `evaluate_kg_sgq4_3_lift` binds steps_planned/steps_completed/stopped_on_wall_budget/stopped_on_oom and sets `protocol_complete` (modal_sgq4_stage01.py:2886-2906); `verify_stage1_lift_receipt` raises `ERR_STAGE1_PROTOCOL_INCOMPLETE` (:2986-2995); KG-1B-1 includes it in the pass conjunction (sgq4_stage1.py:181-197, 222-233). Truncated/OOM controls pass in the live suite I ran.
+   - Axiom split is correct in `compute_pass8_diversity_metrics` (sgq4_stage1.py:111-128): `ERR_DISALLOWED_AXIOM` with `verified=false` → `rejected_disallowed_axiom_errors`; only accepted violations increment `accepted_axiom_violations`. Stage-1B lift uses the accepted counter (:2196-2200) and records the rejected count separately (:2200-2204, 2936-2937).
+   - `"supersedes_parent_kg_sgq4_3_for_stage2_grpo": false` — amendment:100; `"kl_to_base_max": 10.0` — amendment:80, and the code hard-codes the same 10.0 bound (sgq4_stage1.py:190).
+
+3. Two-layer worker/volume defense
+   - Worker independently pins `active_kl_mode == "forward_kl"`, the three `stage1b_*` filenames, and re-hashes the amendment (sgq4_stage1.py:1409-1436); layer 2 repeats the same checks pre-flight (:1829-1850).
+   - Sealed V1 receipt guarded before resume logic (:1874-1879) and again before adapter overwrite (:1921-1927); Stage-1B writes only `stage1b_*` (:1805, 2191-2215).
+   - `verify_h4_clearance_receipt` accepts V1/V1B only when the amendment SHA is bound (modal_sgq4_stage01.py:576) and enforces `ERR_H4_AMEND3_SHA_MISMATCH` (:601-604). Verified live for both study_ids and for a wrong amendment hash.
+
+4. Suite/manifest
+   - Manifest intact and complete. I executed the guard-relevant functions of `test_sgq4_stage1b_sop25.py` (T1B_04, T1B_05) in this environment: both pass, and the dry-run plan hash reproduces `1ce62c52e68b9cb146a5d8256cbfc040c784dfb913344780445e741a301adea5`. T1B_01/02/03 could not be re-executed (no `torch` in this interpreter); their claimed results are only read from the report artifact.
+
+Findings
+
+P0 — none.
+
+P1 — none.
+
+P2
+
+1. `verify_stage1_lift_receipt`'s protocol-completeness check is schema-optional, not fail-closed. modal_sgq4_stage01.py:2986 (`if "protocol_complete" in doc or "steps_planned" in doc:`). I constructed a receipt with `kg_sgq4_3_passed=true`, zero axiom violations, and no step fields; `verify_stage1_lift_receipt` returned `stage1_lift_verified=True`. Any receipt in the legacy shape passes with no evidence the training protocol completed. The Round-3 closure language "binds steps_planned … failing closed" is only true when the keys are present.
+
+2. KG-1B-1 is fail-open when `steps_planned` is absent. sgq4_stage1.py:181-191 — the `else` branch sets `protocol_complete = (not stopped_wall) and (not stopped_oom)`; missing flags coerce to False via `bool(None)`, so `protocol_complete=True`. Verified: an `sft_result` with `steps_completed=0` and no `steps_planned` yields `KG-1B-1_passed=True, protocol_complete=True`. The live worker always emits `steps_planned` (modal_sgq4_stage01.py:4283), so this is a defense-in-depth gap, not a reachable bypass on the planned run.
+
+3. The Stage-1B lift receipt is emitted with the parent study_id. modal_sgq4_stage01.py:2797/2919 builds `study_id: "EXP-SGQ4-V1"` unconditionally, and `verify_stage1_lift_receipt` requires exactly `"EXP-SGQ4-V1"` (:2970). Verified: the V1B-shaped receipt carries `study_id=EXP-SGQ4-V1` and has no `stage1_variant` field. The primary deliverable of the $8 spend is therefore structurally indistinguishable from a V1 receipt, and study-level provenance is lost in the signed artifact.
+
+4. The prereg's 4080 s / 8.0 USD pair is not machine-bound; only the $8 ceiling is. modal_sgq4_stage01.py:5274-5279 and 5089-5095 test `timeout/3600 × 6.90 ≤ min(hard_budget, 8.0)`. Verified: timeout 4173/budget 8.0 is accepted ($7.9983) and timeout 3600/budget 7.0 is accepted. Nothing reads `planned_single_run_timeout_seconds` or `planned_single_run_hard_budget_usd` (amendment:119-121) — grep finds zero references outside the JSON. An operator invocation that drifts from the declared 4080 s cannot be detected by any guard or test.
+
+5. KG-1B-2's diversity gate is solve-rate-confounded. sgq4_stage1.py:98-105 accumulates `distinct_accepted_proofs` as a per-theorem unique count summed over solved theorems, and :193-195 gates on the raw count `> 198`. A run that simply solves more theorems at 8/8 raises the count mechanically without improving per-proof diversity; the normalized `uniq_over_accepted_pct` is computed (:129) and never used in the gate. A run with 700 accepted proofs and 199 distinct (28.4% unique, worse than Stage-1's 30.23%) would "pass" diversity recovery.
+
+6. The suite does not exercise all new fail-closed guards, contrary to the closure claim. test_sgq4_stage1b_sop25.py:695-842 covers the dry-run settled guard (:740-755) but not the live-path guard at modal_sgq4_stage01.py:5089-5095 (I had to verify it manually), does not cover the worker's forward_kl/filename/amendment pins (sgq4_stage1.py:1409-1436), and does not cover the container-side sealed-overwrite guard (:1874).
+
+7. `artifacts/stage1_test_report.json` is stale relative to the Round-3 code it ships beside. It attests `runner_sha256: 60b3fe2a…` and `stage1_mod_sha256: 18eb3113…` (:41,43), but the manifest hashes are `modal_sgq4_stage01.py = 0b5d3df7…` and `sgq4_stage1.py = 23d18bd8…` (SHA256SUMS:24,33), and both files are timestamped 20:31 versus the report's 18:00. The Stage-1 regression suite has not been re-established against the code that contains the Round-3 edits. (No Stage-1 path can spend here — it is sealed — so this is not a spend risk.)
+
+P3
+
+1. A protocol-incomplete Stage-1B run is recorded as spend status "OK": `is_s1_trunc` checks only eval truncation or a missing lift receipt (modal_sgq4_stage01.py:5165-5174), while a wall-stopped/OOM run still writes a lift receipt with `protocol_complete=false`.
+2. `KG-1B-1_details` omits `rejected_disallowed_axiom_attempts` (sgq4_stage1.py:222-233); the count is only in the diversity block and the lift receipt, not in the gate document as the closure text implies.
+3. A V1-labelled H4 receipt authorizes a V1B spend when the amendment SHA is bound (modal_sgq4_stage01.py:576); verified accepted. The dry-run plan also carries `study_id: EXP-SGQ4-V1` for a `stage1b_sop25` run (artifacts/stage1b_dry_run_plan.json:120).
+4. The $107 ladder is denominated in GPU-only dollars: the ledger accrues at `H200_CONSERVATIVE_RATE_USD_PER_HR = 5.00` (modal_sgq4_stage01.py:635-638, 659-660) while the settled bound is 6.90. `projected_total_ladder_usd: 18.3995` understates true settled (~$24); the $107 cap is not a settled-dollar cap. Declared in amendment:3, so not a Stage-1B breach.
+5. `PREREG_AMENDMENT_002_STAGE1.json` pins no eval temperature/top-p/top-k/seed; the "identical vLLM sampling protocol" claim rests on unchanged code defaults (sgq4_stage1.py:2094-2098), which Amendment 003 now pins explicitly.
+6. KG-1B-1's KL bound is estimated from ≤8 val sequences at the final step only (modal_sgq4_stage01.py:4228-4230); no CI, no sequence count in the gate output.
+7. No ablation isolates the three simultaneous changes (dimensionless G_dual, forward KL, tempered 3×/2× weights) nor the 120-vs-160 step reduction; any win cannot be attributed to a single mechanism.
+8. `artifacts/stage1b_test_report.json` binds no runner/stage1/verifier SHA (unlike the Stage-1 report), so test/code drift for this spend cannot be detected from the artifact.
+
+Summary counts
+
+P0: 0 | P1: 0 | P2: 7 | P3: 8
+
+Verdict
+
+The spend ceiling is sound: the live and dry-run layers both reject any timeout whose all-in settled cost exceeds $8.00, the plan computes 7.82, the sealed V1 artifacts are protected on both layers, and the protocol/soundness fields are populated on the only path that can run. Every P2 above is either a conditional-fail-open on fields the live path always emits, a provenance/labelling defect, a test-coverage gap, or a prereg-binding gap — none permits a settled-dollar breach or a Stage-2 unlock from an incomplete run.
+
+VERDICT: CLEAR_FOR_LIVE_SPEND
+
+Verification limitation, stated plainly: T1B_01, T1B_02 and T1B_03 could not be executed here (`torch` absent from the available interpreter), so their invariance/KL/corpus claims are taken from `artifacts/stage1b_test_report.json` rather than reproduced. T1B_04 and T1B_05 were executed against the live code and passed.
+
+session_id: local-8ecac3a146c679e580d7801c04bf410e57cf214101111c27c3f09b3371ceef51

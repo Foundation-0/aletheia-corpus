@@ -1,0 +1,3029 @@
+diff --git a/examples/vertical_splice_demo.py b/examples/vertical_splice_demo.py
+index b104bfd..7cd59c2 100644
+--- a/examples/vertical_splice_demo.py
++++ b/examples/vertical_splice_demo.py
+@@ -57,7 +57,15 @@ from exo.gate import ActionEnvelope, ApprovalGate
+ from exo.ledger import AppendOnlyLedger, canonical_json_bytes
+ from exo.policy import siliconcordat_repo_policy
+ from exo.router import ContestedPreferenceError, RouteDecision, RouteRequest, ZoneRouter
+-from exo.sim import BaselineProbe, CrossGenerationPlanner, SIMAttempt, SIMMemory, SIMRuleRecord
++from exo.sim import (
++    BaselineProbe,
++    CrossGenerationPlanner,
++    SIMAttempt,
++    SIMMemory,
++    SIMRuleRecord,
++    record_baseline_probe_receipt,
++    record_evaluation_receipt,
++)
+ 
+ DOMAIN_TO_LLAMA_ID = {
+     "corpus": 0,
+@@ -846,6 +854,15 @@ def run_vertical_stack_demo(env: SiblingEnvironment) -> dict[str, Any]:
+                     corpus_sha=corpus_tree_sha,
+                 )
+             )
++            eval_receipt = record_evaluation_receipt(
++                exo_ledger,
++                rule_id="rule.corpus.plain_prose",
++                round_id=1,
++                outcome="improved",
++                base_checkpoint_sha=w_old_sha,
++                corpus_sha=corpus_tree_sha,
++                details={"evidence_bundle_id": evidence["bundle_id"]},
++            )
+             sim.record_attempt(
+                 "rule.corpus.plain_prose",
+                 SIMAttempt(
+@@ -859,6 +876,7 @@ def run_vertical_stack_demo(env: SiblingEnvironment) -> dict[str, Any]:
+                     outcome="improved",
+                     files=("security/policy_gate.py",),
+                     domain="corpus",
++                    evidence_receipt_sha256=eval_receipt.entry_sha256,
+                 ),
+             )
+             sim.register_rule(
+@@ -887,6 +905,15 @@ def run_vertical_stack_demo(env: SiblingEnvironment) -> dict[str, Any]:
+                     contested_reason="two teams disagree on condensed vs verbose reports",
+                 )
+             )
++            eos_probe_receipt = record_baseline_probe_receipt(
++                exo_ledger,
++                rule_id="rule.old.eos_guard",
++                checkpoint_sha=w_new_sha,
++                passed_natively=True,
++                bare_model=True,
++                observed_corpus_sha=corpus_tree_sha,
++                notes="W_new emits complete tool JSON natively.",
++            )
+             upgrade_plan = CrossGenerationPlanner().plan_upgrade(
+                 sim,
+                 old_checkpoint_sha=w_old_sha,
+@@ -896,9 +923,12 @@ def run_vertical_stack_demo(env: SiblingEnvironment) -> dict[str, Any]:
+                     "rule.old.eos_guard": BaselineProbe(
+                         rule_id="rule.old.eos_guard",
+                         passed_natively=True,
++                        observed_corpus_sha=corpus_tree_sha,
+                         notes="W_new emits complete tool JSON natively.",
++                        evidence_receipt_sha256=eos_probe_receipt.entry_sha256,
+                     )
+                 },
++                ledger=exo_ledger,
+             )
+             plan_by_rule = {a.rule_id: a.action for a in upgrade_plan.actions}
+ 
+diff --git a/src/exo/__init__.py b/src/exo/__init__.py
+index 880e9aa..e01c451 100644
+--- a/src/exo/__init__.py
++++ b/src/exo/__init__.py
+@@ -59,7 +59,22 @@ from exo.router import (
+     compute_zone_manifest_id,
+     verify_zone_manifest,
+ )
+-from exo.sim import BaselineProbe, CrossGenerationPlanner, SIMAttempt, SIMMemory, SIMRuleRecord, UpgradeAction, UpgradePlan
++from exo.sim import (
++    BASELINE_PROBE_RECEIPT_EVENT_TYPE,
++    EVALUATION_RECEIPT_EVENT_TYPE,
++    BaselineProbe,
++    CrossGenerationPlanner,
++    SIMAttempt,
++    SIMEvidenceError,
++    SIMMemory,
++    SIMRuleRecord,
++    UpgradeAction,
++    UpgradePlan,
++    record_baseline_probe_receipt,
++    record_evaluation_receipt,
++    verify_attempt_evidence,
++    verify_baseline_probe_evidence,
++)
+ 
+ __all__ = [
+     "ActionEnvelope",
+@@ -67,6 +82,7 @@ __all__ = [
+     "AppendOnlyLedger",
+     "ApprovalChallenge",
+     "ApprovalGate",
++    "BASELINE_PROBE_RECEIPT_EVENT_TYPE",
+     "BaselineProbe",
+     "CapabilityCharter",
+     "CapabilityRegistry",
+@@ -74,6 +90,7 @@ __all__ = [
+     "ContinuationToken",
+     "CrossGenerationPlanner",
+     "DEFAULT_ALLOWED_TOOL_ENV_KEYS",
++    "EVALUATION_RECEIPT_EVENT_TYPE",
+     "GateVerdict",
+     "HumanApproval",
+     "InMemoryJsonRpcTransport",
+@@ -86,6 +103,7 @@ __all__ = [
+     "RouteDecision",
+     "RouteRequest",
+     "SIMAttempt",
++    "SIMEvidenceError",
+     "SIMMemory",
+     "SIMRuleRecord",
+     "StdioJsonRpcTransport",
+@@ -107,6 +125,8 @@ __all__ = [
+     "foundation0_repo_policy",
+     "normalize_repo_path",
+     "proven_commons_repo_policy",
++    "record_baseline_probe_receipt",
++    "record_evaluation_receipt",
+     "redact_secrets_in_text",
+     "redact_secrets_in_value",
+     "scale_to_rational",
+@@ -117,6 +137,8 @@ __all__ = [
+     "translate_weft_checkpoint_to_warp",
+     "unwrap_command_argv",
+     "validate_change_against_policy",
++    "verify_attempt_evidence",
++    "verify_baseline_probe_evidence",
+     "verify_zone_manifest",
+     "weft_eido_repo_policy",
+ ]
+diff --git a/src/exo/cli.py b/src/exo/cli.py
+index 82e241e..2e2b2c9 100644
+--- a/src/exo/cli.py
++++ b/src/exo/cli.py
+@@ -19,7 +19,7 @@ from exo.policy import (
+     weft_eido_repo_policy,
+ )
+ from exo.router import ContestedPreferenceError, RouteRequest, ZoneRouter
+-from exo.sim import BaselineProbe, CrossGenerationPlanner, SIMMemory
++from exo.sim import BaselineProbe, CrossGenerationPlanner, SIMEvidenceError, SIMMemory
+ 
+ PRESETS = {
+     "corpus": corpus_repo_policy,
+@@ -58,6 +58,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
+     p_up.add_argument("--new-sha", required=True)
+     p_up.add_argument("--corpus-sha", required=True)
+     p_up.add_argument("--probes", type=Path, default=None)
++    p_up.add_argument("--ledger", type=Path, default=None)
+ 
+     args = parser.parse_args(argv)
+ 
+@@ -109,26 +110,30 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
+         return 0 if not violations else 1
+ 
+     if args.cmd == "plan-upgrade":
+-        sim = SIMMemory(args.sim_path)
+-        probes: dict[str, BaselineProbe] = {}
+-        if args.probes is not None:
+-            raw_probes = json.loads(args.probes.read_text(encoding="utf-8"))
+-            for item in raw_probes:
+-                p = BaselineProbe(
+-                    rule_id=str(item["rule_id"]),
+-                    passed_natively=bool(item["passed_natively"]),
+-                    regression_detected=bool(item.get("regression_detected", False)),
+-                    peer_conflict=bool(item.get("peer_conflict", False)),
+-                    notes=str(item.get("notes", "")),
+-                )
+-                probes[p.rule_id] = p
+-        plan = CrossGenerationPlanner().plan_upgrade(
+-            sim,
+-            old_checkpoint_sha=args.old_sha,
+-            new_checkpoint_sha=args.new_sha,
+-            active_corpus_sha=args.corpus_sha,
+-            probes=probes,
+-        )
++        try:
++            ledger = AppendOnlyLedger(args.ledger) if args.ledger is not None else None
++            sim = SIMMemory(args.sim_path, ledger=ledger)
++            probes: dict[str, BaselineProbe] = {}
++            if args.probes is not None:
++                raw_probes = json.loads(args.probes.read_text(encoding="utf-8"))
++                if not isinstance(raw_probes, list):
++                    raise ValueError("probes file must contain a JSON array")
++                for item in raw_probes:
++                    p = BaselineProbe.from_dict(item)
++                    if p.rule_id in probes:
++                        raise ValueError(f"duplicate baseline probe for rule_id {p.rule_id!r}")
++                    probes[p.rule_id] = p
++            plan = CrossGenerationPlanner().plan_upgrade(
++                sim,
++                old_checkpoint_sha=args.old_sha,
++                new_checkpoint_sha=args.new_sha,
++                active_corpus_sha=args.corpus_sha,
++                probes=probes,
++                ledger=ledger,
++            )
++        except (SIMEvidenceError, ValueError, TypeError, KeyError, OSError, json.JSONDecodeError) as exc:
++            print(json.dumps({"ok": False, "error": str(exc)}, indent=2))
++            return 1
+         print(
+             json.dumps(
+                 {
+diff --git a/src/exo/ledger.py b/src/exo/ledger.py
+index d4edda7..010e935 100644
+--- a/src/exo/ledger.py
++++ b/src/exo/ledger.py
+@@ -13,6 +13,7 @@ from typing import Any, Mapping, Optional
+ 
+ GENESIS_HASH = "0" * 64
+ REDACTED_PLACEHOLDER = "[REDACTED]"
++_SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
+ 
+ # Pre-JSON raw-string secret patterns (applied BEFORE json.dumps escaping so
+ # multiline PEM private keys and quoted secrets cannot slip past JSON escaping).
+@@ -137,16 +138,48 @@ class LedgerEntry:
+ 
+     @classmethod
+     def from_dict(cls, raw: Mapping[str, Any]) -> "LedgerEntry":
++        if not isinstance(raw, Mapping):
++            raise ValueError(f"ledger entry must be a mapping (got {type(raw).__name__})")
++        required = (
++            "seq",
++            "timestamp_utc",
++            "event_type",
++            "actor_id",
++            "payload",
++            "prev_sha256",
++            "entry_sha256",
++        )
++        missing = [k for k in required if k not in raw]
++        if missing:
++            raise ValueError(f"ledger entry missing required field(s): {', '.join(missing)}")
++        raw_seq = raw["seq"]
++        if type(raw_seq) is not int or raw_seq < 1:
++            raise ValueError(f"ledger entry seq must be a positive int (got {raw_seq!r})")
++        raw_payload = raw["payload"]
++        if not isinstance(raw_payload, dict):
++            raise ValueError(f"ledger entry payload must be a dict (got {type(raw_payload).__name__})")
++        for key in ("timestamp_utc", "event_type", "actor_id", "prev_sha256", "entry_sha256"):
++            if type(raw[key]) is not str:
++                raise ValueError(f"ledger entry {key} must be a string (got {type(raw[key]).__name__})")
++        if (
++            _SHA256_HEX_RE.fullmatch(raw["entry_sha256"]) is None
++            or _SHA256_HEX_RE.fullmatch(raw["prev_sha256"]) is None
++        ):
++            raise ValueError("ledger entry digests must be 64-character lowercase hex SHA-256 strings")
++        sig_kind = raw.get("signature_kind", "unsigned")
++        sig = raw.get("signature")
++        if type(sig_kind) is not str or (sig is not None and (type(sig) is not str or not sig.isascii())):
++            raise ValueError("ledger entry signature metadata must be ASCII strings")
+         return cls(
+-            seq=int(raw["seq"]),
+-            timestamp_utc=str(raw["timestamp_utc"]),
+-            event_type=str(raw["event_type"]),
+-            actor_id=str(raw["actor_id"]),
+-            payload=dict(raw["payload"]),
+-            prev_sha256=str(raw["prev_sha256"]),
+-            entry_sha256=str(raw["entry_sha256"]),
+-            signature_kind=str(raw.get("signature_kind", "unsigned")),
+-            signature=raw.get("signature"),
++            seq=raw_seq,
++            timestamp_utc=raw["timestamp_utc"],
++            event_type=raw["event_type"],
++            actor_id=raw["actor_id"],
++            payload=dict(raw_payload),
++            prev_sha256=raw["prev_sha256"],
++            entry_sha256=raw["entry_sha256"],
++            signature_kind=sig_kind,
++            signature=sig,
+         )
+ 
+ 
+@@ -163,7 +196,10 @@ class AppendOnlyLedger:
+         if self.path is None:
+             raise RuntimeError("cannot load ledger from disk when path is None")
+         loaded: list[LedgerEntry] = []
+-        raw_text = self.path.read_text(encoding="utf-8")
++        try:
++            raw_text = self.path.read_text(encoding="utf-8")
++        except (OSError, UnicodeDecodeError) as exc:
++            raise ValueError(f"cannot read ledger file {self.path}: {exc}") from exc
+         for line_no, line in enumerate(raw_text.splitlines(), 1):
+             if not line.strip():
+                 continue
+@@ -286,3 +322,57 @@ class AppendOnlyLedger:
+                         errors.append(f"entry {idx}: invalid hmac-sha256 signature")
+             expected_prev = entry.entry_sha256
+         return errors
++
++    def verified_entries(
++        self,
++        *,
++        event_type: Optional[str] = None,
++        signing_key: Optional[bytes] = None,
++        require_signatures: bool = False,
++        require_file: bool = False,
++    ) -> list[LedgerEntry]:
++        """Verify full hash-chain integrity and return verified entries."""
++        errors = self.verify_chain(
++            signing_key=signing_key,
++            require_signatures=require_signatures,
++        )
++        if errors:
++            raise ValueError(f"ledger verification failed: {errors[0]}")
++        if self.path is not None:
++            if not self.path.exists():
++                if require_file or self._entries:
++                    raise ValueError(f"ledger file does not exist: {self.path}")
++                records: list[LedgerEntry] = []
++            else:
++                records = self._load_from_disk()
++        else:
++            records = list(self._entries)
++        if event_type is None:
++            return records
++        return [e for e in records if e.event_type == event_type]
++
++    def resolve_verified_entry(
++        self,
++        entry_sha256: str,
++        *,
++        expected_event_type: Optional[str] = None,
++        signing_key: Optional[bytes] = None,
++        require_signatures: bool = False,
++    ) -> LedgerEntry:
++        """Verify full chain integrity and resolve one entry by exact entry_sha256."""
++        if type(entry_sha256) is not str or _SHA256_HEX_RE.fullmatch(entry_sha256) is None:
++            raise ValueError("entry_sha256 must be a 64-character lowercase hex SHA-256 digest")
++        records = self.verified_entries(
++            signing_key=signing_key,
++            require_signatures=require_signatures,
++            require_file=True,
++        )
++        for entry in records:
++            if hmac.compare_digest(entry.entry_sha256, entry_sha256):
++                if expected_event_type is not None and entry.event_type != expected_event_type:
++                    raise ValueError(
++                        f"ledger receipt {entry_sha256} has event_type {entry.event_type!r}, "
++                        f"expected {expected_event_type!r}"
++                    )
++                return entry
++        raise ValueError(f"ledger receipt digest not found: {entry_sha256}")
+diff --git a/src/exo/sim.py b/src/exo/sim.py
+index b851607..e8d995c 100644
+--- a/src/exo/sim.py
++++ b/src/exo/sim.py
+@@ -5,10 +5,12 @@ from __future__ import annotations
+ from dataclasses import dataclass, field
+ import json
+ from pathlib import Path
+-from typing import Any, Mapping, Optional, Sequence
++import re
++from typing import Any, Mapping, Optional
+ 
+ from exo.ledger import (
+     AppendOnlyLedger,
++    LedgerEntry,
+     canonical_json_bytes,
+     redact_secrets_in_text,
+     redact_secrets_in_value,
+@@ -17,6 +19,125 @@ from exo.ledger import (
+ 
+ VALID_RULE_KINDS = frozenset({"durable_invariant", "model_workaround", "preference"})
+ VALID_OUTCOMES = frozenset({"pending", "improved", "regressed", "neutral", "failed"})
++RESOLVED_OUTCOMES = frozenset({"improved", "regressed", "neutral", "failed"})
++EVALUATION_RECEIPT_EVENT_TYPE = "sim_evaluation_receipt"
++BASELINE_PROBE_RECEIPT_EVENT_TYPE = "sim_baseline_probe_receipt"
++
++_SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
++_REGISTERED_METADATA_FIELDS = (
++    "capability_id",
++    "rule_kind",
++    "adapter_id",
++    "base_checkpoint_sha",
++    "corpus_sha",
++)
++
++
++class SIMEvidenceError(ValueError):
++    """Raised when a SIM attempt outcome or baseline probe lacks verified ledger evidence."""
++
++
++def _require_exact_int(value: Any, name: str, *, min_value: int = 1) -> int:
++    if type(value) is not int:
++        raise TypeError(f"{name} must be an exact int (got {type(value).__name__})")
++    if value < min_value:
++        raise ValueError(f"{name} must be >= {min_value} (got {value})")
++    return value
++
++
++def _require_exact_bool(value: Any, name: str) -> bool:
++    if type(value) is not bool:
++        raise TypeError(f"{name} must be a bool (got {type(value).__name__})")
++    return value
++
++
++def _require_non_empty_str(value: Any, name: str) -> str:
++    if type(value) is not str or not value.strip():
++        raise ValueError(f"{name} must be a non-empty string")
++    return value
++
++
++def _require_sha256_hex(value: Any, name: str) -> str:
++    if type(value) is not str or _SHA256_HEX_RE.fullmatch(value) is None:
++        raise SIMEvidenceError(f"{name} must be a 64-character lowercase hex SHA-256 digest")
++    return value
++
++
++def record_evaluation_receipt(
++    ledger: AppendOnlyLedger,
++    *,
++    rule_id: str,
++    round_id: int,
++    outcome: str,
++    base_checkpoint_sha: str,
++    corpus_sha: str,
++    actor_id: str = "exo-evaluator",
++    details: Optional[Mapping[str, Any]] = None,
++    signing_key: Optional[bytes] = None,
++) -> LedgerEntry:
++    """Append a verifiable SIM evaluation receipt to the ledger and return its entry."""
++    _require_non_empty_str(rule_id, "rule_id")
++    _require_exact_int(round_id, "round_id", min_value=1)
++    if outcome not in RESOLVED_OUTCOMES:
++        raise ValueError(f"evaluation receipt requires a resolved outcome (got {outcome!r})")
++    _require_non_empty_str(base_checkpoint_sha, "base_checkpoint_sha")
++    _require_non_empty_str(corpus_sha, "corpus_sha")
++    payload: dict[str, Any] = {
++        "rule_id": rule_id,
++        "round_id": round_id,
++        "outcome": outcome,
++        "base_checkpoint_sha": base_checkpoint_sha,
++        "corpus_sha": corpus_sha,
++    }
++    if details is not None:
++        payload["details"] = dict(details)
++    return ledger.append(
++        EVALUATION_RECEIPT_EVENT_TYPE,
++        actor_id,
++        payload,
++        signing_key=signing_key,
++    )
++
++
++def record_baseline_probe_receipt(
++    ledger: AppendOnlyLedger,
++    *,
++    rule_id: str,
++    checkpoint_sha: str,
++    passed_natively: bool,
++    bare_model: bool = True,
++    regression_detected: bool = False,
++    peer_conflict: bool = False,
++    observed_corpus_sha: Optional[str] = None,
++    actor_id: str = "exo-probe",
++    notes: str = "",
++    signing_key: Optional[bytes] = None,
++) -> LedgerEntry:
++    """Append a verifiable bare-model baseline probe receipt on W_new to the ledger."""
++    _require_non_empty_str(rule_id, "rule_id")
++    _require_non_empty_str(checkpoint_sha, "checkpoint_sha")
++    _require_exact_bool(passed_natively, "passed_natively")
++    _require_exact_bool(bare_model, "bare_model")
++    _require_exact_bool(regression_detected, "regression_detected")
++    _require_exact_bool(peer_conflict, "peer_conflict")
++    if observed_corpus_sha is not None:
++        _require_non_empty_str(observed_corpus_sha, "observed_corpus_sha")
++    payload: dict[str, Any] = {
++        "rule_id": rule_id,
++        "checkpoint_sha": checkpoint_sha,
++        "bare_model": bare_model,
++        "passed_natively": passed_natively,
++        "regression_detected": regression_detected,
++        "peer_conflict": peer_conflict,
++        "observed_corpus_sha": observed_corpus_sha,
++        "notes": str(notes),
++    }
++    return ledger.append(
++        BASELINE_PROBE_RECEIPT_EVENT_TYPE,
++        actor_id,
++        payload,
++        signing_key=signing_key,
++    )
+ 
+ 
+ @dataclass(frozen=True)
+@@ -34,6 +155,14 @@ class SIMAttempt:
+     files: tuple[str, ...] = ()
+     domain: str = "general"
+     timestamp_utc: str = field(default_factory=utc_now_iso)
++    evidence_receipt_sha256: Optional[str] = None
++
++    def __post_init__(self) -> None:
++        _require_exact_int(self.round_id, "round_id", min_value=1)
++        if self.evidence_receipt_sha256 is not None:
++            _require_sha256_hex(self.evidence_receipt_sha256, "evidence_receipt_sha256")
++            if self.outcome == "pending":
++                raise SIMEvidenceError("pending attempt must not carry evidence_receipt_sha256")
+ 
+     def to_dict(self) -> dict[str, Any]:
+         return {
+@@ -48,12 +177,14 @@ class SIMAttempt:
+             "files": list(self.files),
+             "domain": self.domain,
+             "timestamp_utc": self.timestamp_utc,
++            "evidence_receipt_sha256": self.evidence_receipt_sha256,
+         }
+ 
+     @classmethod
+     def from_dict(cls, raw: Mapping[str, Any]) -> "SIMAttempt":
++        round_id = _require_exact_int(raw["round_id"], "round_id", min_value=1)
+         return cls(
+-            round_id=int(raw["round_id"]),
++            round_id=round_id,
+             what=str(raw["what"]),
+             predicted=str(raw["predicted"]),
+             fixed=tuple(raw.get("fixed", ())),
+@@ -64,9 +195,187 @@ class SIMAttempt:
+             files=tuple(raw.get("files", ())),
+             domain=str(raw.get("domain", "general")),
+             timestamp_utc=str(raw.get("timestamp_utc", "")),
++            evidence_receipt_sha256=raw.get("evidence_receipt_sha256"),
+         )
+ 
+ 
++def verify_attempt_evidence(
++    ledger: Optional[AppendOnlyLedger],
++    *,
++    rule_id: str,
++    attempt: SIMAttempt,
++    signing_key: Optional[bytes] = None,
++    require_signatures: bool = False,
++) -> Optional[LedgerEntry]:
++    """Verify that a non-pending SIMAttempt resolves to a matching ledger evaluation receipt
++    and that a pending attempt does not downgrade an already-resolved ledger evaluation."""
++    if attempt.outcome not in VALID_OUTCOMES:
++        raise ValueError(f"invalid attempt outcome: {attempt.outcome!r}")
++    if attempt.outcome == "pending":
++        if ledger is not None:
++            try:
++                eval_entries = ledger.verified_entries(
++                    event_type=EVALUATION_RECEIPT_EVENT_TYPE,
++                    signing_key=signing_key,
++                    require_signatures=require_signatures,
++                )
++            except ValueError as exc:
++                raise SIMEvidenceError(str(exc)) from exc
++            for entry in eval_entries:
++                p = entry.payload
++                if (
++                    p.get("rule_id") == rule_id
++                    and type(p.get("round_id")) is int
++                    and p.get("round_id") == attempt.round_id
++                    and p.get("base_checkpoint_sha") == attempt.base_checkpoint_sha
++                    and p.get("corpus_sha") == attempt.corpus_sha
++                    and p.get("outcome") in RESOLVED_OUTCOMES
++                ):
++                    raise SIMEvidenceError(
++                        f"pending attempt for rule {rule_id!r} round {attempt.round_id} conflicts with "
++                        f"resolved evaluation receipt {entry.entry_sha256}"
++                    )
++        return None
++    if attempt.evidence_receipt_sha256 is None:
++        raise SIMEvidenceError(
++            f"attempt outcome {attempt.outcome!r} for rule {rule_id!r} requires evidence_receipt_sha256"
++        )
++    if ledger is None:
++        raise SIMEvidenceError(
++            f"attempt outcome {attempt.outcome!r} for rule {rule_id!r} requires a ledger to verify evidence"
++        )
++    try:
++        entry = ledger.resolve_verified_entry(
++            attempt.evidence_receipt_sha256,
++            expected_event_type=EVALUATION_RECEIPT_EVENT_TYPE,
++            signing_key=signing_key,
++            require_signatures=require_signatures,
++        )
++    except ValueError as exc:
++        raise SIMEvidenceError(str(exc)) from exc
++
++    payload = entry.payload
++    if payload.get("rule_id") != rule_id:
++        raise SIMEvidenceError(
++            f"evaluation receipt rule_id mismatch: expected {rule_id!r}, got {payload.get('rule_id')!r}"
++        )
++    receipt_round = payload.get("round_id")
++    if type(receipt_round) is not int or receipt_round != attempt.round_id:
++        raise SIMEvidenceError(
++            f"evaluation receipt round_id mismatch: expected {attempt.round_id!r}, got {receipt_round!r}"
++        )
++    if payload.get("outcome") != attempt.outcome:
++        raise SIMEvidenceError(
++            f"evaluation receipt outcome mismatch: expected {attempt.outcome!r}, got {payload.get('outcome')!r}"
++        )
++    if payload.get("base_checkpoint_sha") != attempt.base_checkpoint_sha:
++        raise SIMEvidenceError("evaluation receipt base_checkpoint_sha mismatch")
++    if payload.get("corpus_sha") != attempt.corpus_sha:
++        raise SIMEvidenceError("evaluation receipt corpus_sha mismatch")
++    return entry
++
++
++def _verify_rule_state_against_ledger(
++    ledger: AppendOnlyLedger,
++    record: "SIMRuleRecord",
++    *,
++    signing_key: Optional[bytes] = None,
++    require_signatures: bool = False,
++) -> None:
++    """Cross-check registered metadata, contested state, and resolved receipt completeness against ledger."""
++    try:
++        entries = ledger.verified_entries(
++            signing_key=signing_key,
++            require_signatures=require_signatures,
++        )
++    except ValueError as exc:
++        raise SIMEvidenceError(str(exc)) from exc
++
++    latest_reg: Optional[LedgerEntry] = None
++    has_contested_state = False
++    expected_contested: Any = None
++    resolved_eval_entries: list[LedgerEntry] = []
++
++    for entry in entries:
++        payload = entry.payload
++        if payload.get("rule_id") != record.rule_id:
++            continue
++        if entry.event_type == "sim_rule_registered":
++            latest_reg = entry
++            if "contested" in payload:
++                expected_contested = payload["contested"]
++                has_contested_state = True
++        elif entry.event_type == "sim_rule_contested":
++            expected_contested = payload.get("contested")
++            has_contested_state = True
++        elif entry.event_type == EVALUATION_RECEIPT_EVENT_TYPE and payload.get("outcome") in RESOLVED_OUTCOMES:
++            resolved_eval_entries.append(entry)
++
++    if latest_reg is not None:
++        for field_name in _REGISTERED_METADATA_FIELDS:
++            ledger_val = latest_reg.payload.get(field_name)
++            journal_val = getattr(record, field_name)
++            if ledger_val != journal_val:
++                raise SIMEvidenceError(
++                    f"{field_name} mismatch for rule {record.rule_id!r}: journal has {journal_val!r}, "
++                    f"ledger registration recorded {ledger_val!r}"
++                )
++
++    if has_contested_state and (type(expected_contested) is not bool or expected_contested is not record.contested):
++        raise SIMEvidenceError(
++            f"contested state mismatch for rule {record.rule_id!r}: journal has {record.contested!r}, "
++            f"ledger recorded {expected_contested!r}"
++        )
++
++    recorded_receipts = {
++        att.evidence_receipt_sha256
++        for att in record.attempts
++        if att.outcome in RESOLVED_OUTCOMES and att.evidence_receipt_sha256 is not None
++    }
++    for eval_entry in resolved_eval_entries:
++        if eval_entry.entry_sha256 not in recorded_receipts:
++            raise SIMEvidenceError(
++                f"missing resolved attempt for rule {record.rule_id!r} ledger evaluation receipt "
++                f"{eval_entry.entry_sha256}"
++            )
++
++
++_LEDGER_RULE_STATE_EVENTS = frozenset({"sim_rule_registered", "sim_rule_contested"})
++
++
++def _verify_ledger_rule_completeness(
++    ledger: AppendOnlyLedger,
++    known_rule_ids: set[str],
++    *,
++    signing_key: Optional[bytes] = None,
++    require_signatures: bool = False,
++) -> None:
++    """Require every rule referenced by ledger registration, contest, or resolved receipt to exist in SIM."""
++    try:
++        entries = ledger.verified_entries(
++            signing_key=signing_key,
++            require_signatures=require_signatures,
++        )
++    except ValueError as exc:
++        raise SIMEvidenceError(str(exc)) from exc
++
++    for entry in entries:
++        payload = entry.payload
++        is_rule_state = entry.event_type in _LEDGER_RULE_STATE_EVENTS
++        is_resolved_eval = (
++            entry.event_type == EVALUATION_RECEIPT_EVENT_TYPE
++            and payload.get("outcome") in RESOLVED_OUTCOMES
++        )
++        if not (is_rule_state or is_resolved_eval):
++            continue
++        rid = payload.get("rule_id")
++        if type(rid) is not str or rid not in known_rule_ids:
++            raise SIMEvidenceError(
++                f"ledger {entry.event_type} entry {entry.entry_sha256} references rule_id "
++                f"{rid!r} omitted from SIM journal"
++            )
++
++
+ @dataclass
+ class SIMRuleRecord:
+     """Causal problem-and-attempts record bound to a durable capability_id."""
+@@ -109,7 +418,7 @@ class SIMRuleRecord:
+             adapter_id=str(raw["adapter_id"]),
+             base_checkpoint_sha=str(raw["base_checkpoint_sha"]),
+             corpus_sha=str(raw["corpus_sha"]),
+-            contested=bool(raw.get("contested", False)),
++            contested=_require_exact_bool(raw.get("contested", False), "contested"),
+             contested_reason=raw.get("contested_reason"),
+             attempts=[SIMAttempt.from_dict(a) for a in raw.get("attempts", ())],
+         )
+@@ -123,9 +432,13 @@ class SIMMemory:
+         path: Optional[Path] = None,
+         *,
+         ledger: Optional[AppendOnlyLedger] = None,
++        signing_key: Optional[bytes] = None,
++        require_signatures: bool = False,
+     ) -> None:
+         self.path = Path(path) if path is not None else None
+         self.ledger = ledger
++        self.signing_key = signing_key
++        self.require_signatures = require_signatures
+         self._rules: dict[str, SIMRuleRecord] = {}
+         if self.path is not None and self.path.exists():
+             self._replay_disk()
+@@ -133,23 +446,76 @@ class SIMMemory:
+     def _replay_disk(self) -> None:
+         if self.path is None:
+             raise RuntimeError("cannot load SIM journal from disk when path is None")
+-        for line_no, line in enumerate(self.path.read_text(encoding="utf-8").splitlines(), 1):
++        try:
++            raw_text = self.path.read_text(encoding="utf-8")
++        except (OSError, UnicodeDecodeError) as exc:
++            raise SIMEvidenceError(f"cannot read SIM journal {self.path}: {exc}") from exc
++        for line_no, line in enumerate(raw_text.splitlines(), 1):
+             if not line.strip():
+                 continue
+-            event = json.loads(line)
++            try:
++                event = json.loads(line)
++            except (json.JSONDecodeError, ValueError, RecursionError) as exc:
++                raise SIMEvidenceError(f"malformed SIM journal JSON at line {line_no}: {exc}") from exc
++            if not isinstance(event, dict):
++                raise SIMEvidenceError(f"non-object SIM journal record at line {line_no}")
+             kind = event.get("op")
+             if kind == "register_rule":
+-                rec = SIMRuleRecord.from_dict(event["record"])
++                try:
++                    rec = SIMRuleRecord.from_dict(event["record"])
++                except (KeyError, TypeError, ValueError, AttributeError) as exc:
++                    raise SIMEvidenceError(f"invalid register_rule record at line {line_no}: {exc}") from exc
++                if rec.rule_kind not in VALID_RULE_KINDS:
++                    raise SIMEvidenceError(f"invalid rule_kind at line {line_no}: {rec.rule_kind!r}")
++                if self.ledger is not None:
++                    for att in rec.attempts:
++                        verify_attempt_evidence(
++                            self.ledger,
++                            rule_id=rec.rule_id,
++                            attempt=att,
++                            signing_key=self.signing_key,
++                            require_signatures=self.require_signatures,
++                        )
+                 self._rules[rec.rule_id] = rec
+             elif kind == "append_attempt":
+-                rid = event["rule_id"]
+-                self._rules[rid].attempts.append(SIMAttempt.from_dict(event["attempt"]))
++                rid = event.get("rule_id")
++                if type(rid) is not str or rid not in self._rules:
++                    raise SIMEvidenceError(f"append_attempt references unknown rule_id at line {line_no}: {rid!r}")
++                try:
++                    att = SIMAttempt.from_dict(event["attempt"])
++                except (KeyError, TypeError, ValueError, AttributeError) as exc:
++                    raise SIMEvidenceError(f"invalid append_attempt at line {line_no}: {exc}") from exc
++                if self.ledger is not None:
++                    verify_attempt_evidence(
++                        self.ledger,
++                        rule_id=rid,
++                        attempt=att,
++                        signing_key=self.signing_key,
++                        require_signatures=self.require_signatures,
++                    )
++                self._rules[rid].attempts.append(att)
+             elif kind == "mark_contested":
+-                rid = event["rule_id"]
+-                self._rules[rid].contested = bool(event["contested"])
++                rid = event.get("rule_id")
++                if type(rid) is not str or rid not in self._rules or type(event.get("contested")) is not bool:
++                    raise SIMEvidenceError(f"invalid mark_contested event at line {line_no}")
++                self._rules[rid].contested = event["contested"]
+                 self._rules[rid].contested_reason = event.get("reason")
+             else:
+                 raise ValueError(f"unknown SIM journal op at line {line_no}: {kind!r}")
++        if self.ledger is not None:
++            for rec in self._rules.values():
++                _verify_rule_state_against_ledger(
++                    self.ledger,
++                    rec,
++                    signing_key=self.signing_key,
++                    require_signatures=self.require_signatures,
++                )
++            _verify_ledger_rule_completeness(
++                self.ledger,
++                set(self._rules.keys()),
++                signing_key=self.signing_key,
++                require_signatures=self.require_signatures,
++            )
+ 
+     def _write_event(self, event: Mapping[str, Any]) -> None:
+         if self.path is not None:
+@@ -164,6 +530,14 @@ class SIMMemory:
+         if not record.capability_id.strip():
+             raise ValueError("capability_id must be non-empty")
+         safe_record = SIMRuleRecord.from_dict(redact_secrets_in_value(record.to_dict()))
++        for att in safe_record.attempts:
++            verify_attempt_evidence(
++                self.ledger,
++                rule_id=safe_record.rule_id,
++                attempt=att,
++                signing_key=self.signing_key,
++                require_signatures=self.require_signatures,
++            )
+         self._rules[safe_record.rule_id] = safe_record
+         self._write_event({"op": "register_rule", "record": safe_record.to_dict()})
+         if self.ledger is not None:
+@@ -177,7 +551,9 @@ class SIMMemory:
+                     "adapter_id": safe_record.adapter_id,
+                     "base_checkpoint_sha": safe_record.base_checkpoint_sha,
+                     "corpus_sha": safe_record.corpus_sha,
++                    "contested": safe_record.contested,
+                 },
++                signing_key=self.signing_key,
+             )
+         return safe_record
+ 
+@@ -185,11 +561,16 @@ class SIMMemory:
+         """Append an attempt without ever deleting earlier failed or superseded attempts."""
+         if rule_id not in self._rules:
+             raise KeyError(f"unknown rule_id: {rule_id}")
+-        if attempt.outcome not in VALID_OUTCOMES:
+-            raise ValueError(f"invalid attempt outcome: {attempt.outcome!r}")
+         if not attempt.predicted.strip():
+             raise ValueError("attempt must log predicted effect before evaluation")
+         safe_attempt = SIMAttempt.from_dict(redact_secrets_in_value(attempt.to_dict()))
++        verify_attempt_evidence(
++            self.ledger,
++            rule_id=rule_id,
++            attempt=safe_attempt,
++            signing_key=self.signing_key,
++            require_signatures=self.require_signatures,
++        )
+         self._rules[rule_id].attempts.append(safe_attempt)
+         self._write_event({"op": "append_attempt", "rule_id": rule_id, "attempt": safe_attempt.to_dict()})
+         if self.ledger is not None:
+@@ -202,13 +583,16 @@ class SIMMemory:
+                     "outcome": safe_attempt.outcome,
+                     "base_checkpoint_sha": safe_attempt.base_checkpoint_sha,
+                     "corpus_sha": safe_attempt.corpus_sha,
++                    "evidence_receipt_sha256": safe_attempt.evidence_receipt_sha256,
+                 },
++                signing_key=self.signing_key,
+             )
+         return safe_attempt
+ 
+     def mark_contested(self, rule_id: str, reason: str, *, contested: bool = True) -> None:
+         if rule_id not in self._rules:
+             raise KeyError(f"unknown rule_id: {rule_id}")
++        _require_exact_bool(contested, "contested")
+         safe_reason = redact_secrets_in_text(reason)
+         self._rules[rule_id].contested = contested
+         self._rules[rule_id].contested_reason = safe_reason
+@@ -223,6 +607,7 @@ class SIMMemory:
+                 "sim_rule_contested",
+                 "exo-sim",
+                 {"rule_id": rule_id, "contested": contested, "reason": safe_reason},
++                signing_key=self.signing_key,
+             )
+ 
+     def rules(self) -> list[SIMRuleRecord]:
+@@ -236,7 +621,7 @@ class SIMMemory:
+ 
+ @dataclass(frozen=True)
+ class BaselineProbe:
+-    """Fresh baseline evaluation of a rule's problem on the upgraded checkpoint W_new."""
++    """Fresh bare-model baseline evaluation of a rule's problem on the upgraded checkpoint W_new."""
+ 
+     rule_id: str
+     passed_natively: bool
+@@ -244,6 +629,91 @@ class BaselineProbe:
+     peer_conflict: bool = False
+     observed_corpus_sha: Optional[str] = None
+     notes: str = ""
++    evidence_receipt_sha256: Optional[str] = None
++
++    def __post_init__(self) -> None:
++        _require_exact_bool(self.passed_natively, "passed_natively")
++        _require_exact_bool(self.regression_detected, "regression_detected")
++        _require_exact_bool(self.peer_conflict, "peer_conflict")
++        if self.evidence_receipt_sha256 is not None:
++            _require_sha256_hex(self.evidence_receipt_sha256, "evidence_receipt_sha256")
++
++    @classmethod
++    def from_dict(cls, raw: Mapping[str, Any]) -> "BaselineProbe":
++        if not isinstance(raw, Mapping):
++            raise TypeError(f"baseline probe entry must be a mapping (got {type(raw).__name__})")
++        obs_sha = raw.get("observed_corpus_sha")
++        if obs_sha is not None:
++            _require_non_empty_str(obs_sha, "observed_corpus_sha")
++        return cls(
++            rule_id=_require_non_empty_str(raw["rule_id"], "rule_id"),
++            passed_natively=_require_exact_bool(raw["passed_natively"], "passed_natively"),
++            regression_detected=_require_exact_bool(
++                raw.get("regression_detected", False), "regression_detected"
++            ),
++            peer_conflict=_require_exact_bool(raw.get("peer_conflict", False), "peer_conflict"),
++            observed_corpus_sha=obs_sha,
++            notes=str(raw.get("notes", "")),
++            evidence_receipt_sha256=raw.get("evidence_receipt_sha256"),
++        )
++
++
++def verify_baseline_probe_evidence(
++    ledger: Optional[AppendOnlyLedger],
++    *,
++    rule_id: str,
++    probe: BaselineProbe,
++    new_checkpoint_sha: str,
++    expected_corpus_sha: Optional[str] = None,
++    signing_key: Optional[bytes] = None,
++    require_signatures: bool = False,
++) -> LedgerEntry:
++    """Verify that a BaselineProbe resolves to a matching bare-model ledger probe receipt on W_new."""
++    if probe.rule_id != rule_id:
++        raise SIMEvidenceError(
++            f"baseline probe rule_id mismatch: expected {rule_id!r}, got {probe.rule_id!r}"
++        )
++    if probe.evidence_receipt_sha256 is None:
++        raise SIMEvidenceError(
++            f"baseline probe for rule {rule_id!r} requires evidence_receipt_sha256"
++        )
++    if ledger is None:
++        raise SIMEvidenceError(
++            f"baseline probe for rule {rule_id!r} requires a ledger to verify evidence"
++        )
++    try:
++        entry = ledger.resolve_verified_entry(
++            probe.evidence_receipt_sha256,
++            expected_event_type=BASELINE_PROBE_RECEIPT_EVENT_TYPE,
++            signing_key=signing_key,
++            require_signatures=require_signatures,
++        )
++    except ValueError as exc:
++        raise SIMEvidenceError(str(exc)) from exc
++
++    payload = entry.payload
++    if payload.get("rule_id") != rule_id:
++        raise SIMEvidenceError(
++            f"baseline probe receipt rule_id mismatch: expected {rule_id!r}, got {payload.get('rule_id')!r}"
++        )
++    if payload.get("checkpoint_sha") != new_checkpoint_sha:
++        raise SIMEvidenceError("baseline probe receipt checkpoint_sha mismatch")
++    if payload.get("bare_model") is not True:
++        raise SIMEvidenceError("baseline probe receipt must record bare_model=True")
++    if payload.get("passed_natively") is not probe.passed_natively:
++        raise SIMEvidenceError("baseline probe receipt passed_natively mismatch")
++    if payload.get("regression_detected") is not probe.regression_detected:
++        raise SIMEvidenceError("baseline probe receipt regression_detected mismatch")
++    if payload.get("peer_conflict") is not probe.peer_conflict:
++        raise SIMEvidenceError("baseline probe receipt peer_conflict mismatch")
++    rec_corpus = payload.get("observed_corpus_sha")
++    if probe.observed_corpus_sha != rec_corpus:
++        raise SIMEvidenceError("baseline probe receipt observed_corpus_sha mismatch")
++    if expected_corpus_sha is not None and rec_corpus != expected_corpus_sha:
++        raise SIMEvidenceError(
++            f"baseline probe receipt observed_corpus_sha {rec_corpus!r} does not match expected {expected_corpus_sha!r}"
++        )
++    return entry
+ 
+ 
+ @dataclass(frozen=True)
+@@ -276,7 +746,8 @@ class CrossGenerationPlanner:
+ 
+     Enforces Hard Veto 2: contested rules, peer conflicts, preference drift, or
+     unexpected regressions always yield ``escalate_human`` instead of silent
+-    automated resolution.
++    automated resolution. Every non-pending attempt outcome and every supplied
++    baseline probe must resolve to a chain-verified ledger receipt.
+     """
+ 
+     def plan_upgrade(
+@@ -287,11 +758,57 @@ class CrossGenerationPlanner:
+         new_checkpoint_sha: str,
+         active_corpus_sha: str,
+         probes: Mapping[str, BaselineProbe] = {},
++        ledger: Optional[AppendOnlyLedger] = None,
++        signing_key: Optional[bytes] = None,
++        require_signatures: bool = False,
+     ) -> UpgradePlan:
++        active_ledger = ledger if ledger is not None else sim.ledger
++        effective_key = signing_key if signing_key is not None else sim.signing_key
++        effective_req_sig = require_signatures or sim.require_signatures
++
++        rules_sorted = sorted(sim.rules(), key=lambda r: r.rule_id)
++        known_rule_ids = {rec.rule_id for rec in rules_sorted}
++        if active_ledger is not None:
++            _verify_ledger_rule_completeness(
++                active_ledger,
++                known_rule_ids,
++                signing_key=effective_key,
++                require_signatures=effective_req_sig,
++            )
++        verified_probes: dict[str, LedgerEntry] = {}
++        for probe_rule_id, probe in sorted(probes.items()):
++            if probe_rule_id not in known_rule_ids:
++                raise SIMEvidenceError(f"baseline probe supplied for unknown rule_id {probe_rule_id!r}")
++            verified_probes[probe_rule_id] = verify_baseline_probe_evidence(
++                active_ledger,
++                rule_id=probe_rule_id,
++                probe=probe,
++                new_checkpoint_sha=new_checkpoint_sha,
++                expected_corpus_sha=active_corpus_sha,
++                signing_key=effective_key,
++                require_signatures=effective_req_sig,
++            )
++
+         actions: list[UpgradeAction] = []
+-        for rec in sorted(sim.rules(), key=lambda r: r.rule_id):
++        for rec in rules_sorted:
++            for att in rec.attempts:
++                verify_attempt_evidence(
++                    active_ledger,
++                    rule_id=rec.rule_id,
++                    attempt=att,
++                    signing_key=effective_key,
++                    require_signatures=effective_req_sig,
++                )
++            if active_ledger is not None:
++                _verify_rule_state_against_ledger(
++                    active_ledger,
++                    rec,
++                    signing_key=effective_key,
++                    require_signatures=effective_req_sig,
++                )
+             probe = probes.get(rec.rule_id)
+-            action, reason = self._classify(rec, probe, active_corpus_sha)
++            probe_receipt = verified_probes.get(rec.rule_id)
++            action, reason = self._classify(rec, probe, active_corpus_sha, probe_receipt=probe_receipt)
+             actions.append(
+                 UpgradeAction(
+                     rule_id=rec.rule_id,
+@@ -314,6 +831,8 @@ class CrossGenerationPlanner:
+         rec: SIMRuleRecord,
+         probe: Optional[BaselineProbe],
+         active_corpus_sha: str,
++        *,
++        probe_receipt: Optional[LedgerEntry] = None,
+     ) -> tuple[str, str]:
+         # Hard Veto 2: never silently resolve contested rules or peer conflicts.
+         if rec.contested:
+@@ -335,6 +854,10 @@ class CrossGenerationPlanner:
+ 
+         if rec.rule_kind == "model_workaround":
+             if probe is not None and probe.passed_natively:
++                if probe_receipt is None:
++                    raise SIMEvidenceError(
++                        f"cannot emit retire_candidate for rule {rec.rule_id!r} without verified probe receipt"
++                    )
+                 return "retire_candidate", "new_checkpoint_passes_natively_without_workaround"
+             if probe is None:
+                 return "recompile", "workaround_unprobed_on_new_checkpoint_keep_pinned"
+diff --git a/tests/test_client.py b/tests/test_client.py
+index 2075593..65982a2 100644
+--- a/tests/test_client.py
++++ b/tests/test_client.py
+@@ -36,7 +36,7 @@ from exo.gate import ActionEnvelope, ApprovalGate
+ from exo.ledger import AppendOnlyLedger, canonical_json_bytes
+ from exo.policy import corpus_repo_policy, siliconcordat_repo_policy
+ from exo.router import RouteRequest, ZoneRouter
+-from exo.sim import SIMMemory, SIMRuleRecord
++from exo.sim import SIMMemory, SIMRuleRecord, record_baseline_probe_receipt
+ 
+ 
+ class TestMdeClient(unittest.TestCase):
+@@ -339,8 +339,10 @@ class TestExoCli(unittest.TestCase):
+             self.assertTrue(json.loads(buf3.getvalue())["ok"])
+ 
+             sim_path = Path(tmp) / "sim.jsonl"
++            sim_ledger_path = Path(tmp) / "sim-ledger.jsonl"
+             probes_path = Path(tmp) / "probes.json"
+-            sim = SIMMemory(sim_path)
++            sim_ledger = AppendOnlyLedger(sim_ledger_path)
++            sim = SIMMemory(sim_path, ledger=sim_ledger)
+             sim.register_rule(
+                 SIMRuleRecord(
+                     rule_id="rule.eos",
+@@ -353,8 +355,23 @@ class TestExoCli(unittest.TestCase):
+                     corpus_sha="c1",
+                 )
+             )
++            eos_probe_entry = record_baseline_probe_receipt(
++                sim_ledger,
++                rule_id="rule.eos",
++                checkpoint_sha="new",
++                passed_natively=True,
++                bare_model=True,
++                observed_corpus_sha="c1",
++            )
+             probes_path.write_text(
+-                json.dumps([{"rule_id": "rule.eos", "passed_natively": True}]),
++                json.dumps([
++                    {
++                        "rule_id": "rule.eos",
++                        "passed_natively": True,
++                        "observed_corpus_sha": "c1",
++                        "evidence_receipt_sha256": eos_probe_entry.entry_sha256,
++                    }
++                ]),
+                 encoding="utf-8",
+             )
+             buf4 = io.StringIO()
+@@ -370,11 +387,31 @@ class TestExoCli(unittest.TestCase):
+                     "c1",
+                     "--probes",
+                     str(probes_path),
++                    "--ledger",
++                    str(sim_ledger_path),
+                 ])
+             self.assertEqual(rc4, 0)
+             plan_out = json.loads(buf4.getvalue())
+             self.assertEqual(plan_out["actions"][0]["action"], "retire_candidate")
+ 
++            # Without --ledger, plan-upgrade must fail closed rather than retire on caller's word
++            buf5 = io.StringIO()
++            with redirect_stdout(buf5):
++                rc5 = cli_main([
++                    "plan-upgrade",
++                    str(sim_path),
++                    "--old-sha",
++                    "old",
++                    "--new-sha",
++                    "new",
++                    "--corpus-sha",
++                    "c1",
++                    "--probes",
++                    str(probes_path),
++                ])
++            self.assertEqual(rc5, 1)
++            self.assertFalse(json.loads(buf5.getvalue())["ok"])
++
+ 
+ class TestWarpUnixBridgeAndSchemaAdapter(unittest.TestCase):
+     def test_schema_bridge_translates_weft_to_warp_deterministically(self) -> None:
+diff --git a/tests/test_sim_capabilities.py b/tests/test_sim_capabilities.py
+index 168a624..1ca7a45 100644
+--- a/tests/test_sim_capabilities.py
++++ b/tests/test_sim_capabilities.py
+@@ -8,7 +8,15 @@ import unittest
+ 
+ from exo.capabilities import AdaptationProposal, CapabilityCharter, CapabilityRegistry, PeerResponse
+ from exo.ledger import AppendOnlyLedger
+-from exo.sim import BaselineProbe, CrossGenerationPlanner, SIMAttempt, SIMMemory, SIMRuleRecord
++from exo.sim import (
++    BaselineProbe,
++    CrossGenerationPlanner,
++    SIMAttempt,
++    SIMMemory,
++    SIMRuleRecord,
++    record_baseline_probe_receipt,
++    record_evaluation_receipt,
++)
+ 
+ 
+ class TestCapabilitiesAndSIM(unittest.TestCase):
+@@ -93,6 +101,14 @@ class TestCapabilitiesAndSIM(unittest.TestCase):
+                     corpus_sha="corpus-sha-1",
+                 )
+             )
++            clean_eval = record_evaluation_receipt(
++                ledger,
++                rule_id="rule.clean-writing",
++                round_id=1,
++                outcome="improved",
++                base_checkpoint_sha="ckpt-old",
++                corpus_sha="corpus-sha-1",
++            )
+             sim.record_attempt(
+                 "rule.clean-writing",
+                 SIMAttempt(
+@@ -104,6 +120,7 @@ class TestCapabilitiesAndSIM(unittest.TestCase):
+                     base_checkpoint_sha="ckpt-old",
+                     corpus_sha="corpus-sha-1",
+                     outcome="improved",
++                    evidence_receipt_sha256=clean_eval.entry_sha256,
+                 ),
+             )
+ 
+@@ -165,9 +182,38 @@ class TestCapabilitiesAndSIM(unittest.TestCase):
+                 )
+             )
+ 
+-            # Reload from append-only disk journal
+-            reloaded = SIMMemory(sim_path)
++            # Reload from append-only disk journal with backing ledger
++            reloaded = SIMMemory(sim_path, ledger=ledger)
+             self.assertEqual(len(reloaded.get("rule.clean-writing").attempts), 1)
++            self.assertEqual(
++                reloaded.get("rule.clean-writing").attempts[0].evidence_receipt_sha256,
++                clean_eval.entry_sha256,
++            )
++
++            xml_probe = record_baseline_probe_receipt(
++                ledger,
++                rule_id="rule.xml-eos-fix",
++                checkpoint_sha="ckpt-new",
++                passed_natively=True,
++                bare_model=True,
++                observed_corpus_sha="corpus-sha-1",
++            )
++            omega_probe = record_baseline_probe_receipt(
++                ledger,
++                rule_id="rule.lean-omega-guard",
++                checkpoint_sha="ckpt-new",
++                passed_natively=False,
++                bare_model=True,
++                observed_corpus_sha="corpus-sha-1",
++            )
++            prose_probe = record_baseline_probe_receipt(
++                ledger,
++                rule_id="rule.clean-writing",
++                checkpoint_sha="ckpt-new",
++                passed_natively=True,
++                bare_model=True,
++                observed_corpus_sha="corpus-sha-1",
++            )
+ 
+             planner = CrossGenerationPlanner()
+             plan = planner.plan_upgrade(
+@@ -176,10 +222,26 @@ class TestCapabilitiesAndSIM(unittest.TestCase):
+                 new_checkpoint_sha="ckpt-new",
+                 active_corpus_sha="corpus-sha-1",
+                 probes={
+-                    "rule.xml-eos-fix": BaselineProbe("rule.xml-eos-fix", passed_natively=True),
+-                    "rule.lean-omega-guard": BaselineProbe("rule.lean-omega-guard", passed_natively=False),
+-                    "rule.clean-writing": BaselineProbe("rule.clean-writing", passed_natively=True),
++                    "rule.xml-eos-fix": BaselineProbe(
++                        "rule.xml-eos-fix",
++                        passed_natively=True,
++                        observed_corpus_sha="corpus-sha-1",
++                        evidence_receipt_sha256=xml_probe.entry_sha256,
++                    ),
++                    "rule.lean-omega-guard": BaselineProbe(
++                        "rule.lean-omega-guard",
++                        passed_natively=False,
++                        observed_corpus_sha="corpus-sha-1",
++                        evidence_receipt_sha256=omega_probe.entry_sha256,
++                    ),
++                    "rule.clean-writing": BaselineProbe(
++                        "rule.clean-writing",
++                        passed_natively=True,
++                        observed_corpus_sha="corpus-sha-1",
++                        evidence_receipt_sha256=prose_probe.entry_sha256,
++                    ),
+                 },
++                ledger=ledger,
+             )
+ 
+             by_id = {a.rule_id: a for a in plan.actions}
+@@ -209,6 +271,14 @@ class TestCapabilitiesAndSIM(unittest.TestCase):
+                     corpus_sha="b" * 64,
+                 )
+             )
++            secret_eval = record_evaluation_receipt(
++                ledger,
++                rule_id="rule.secret-test",
++                round_id=1,
++                outcome="improved",
++                base_checkpoint_sha="a" * 64,
++                corpus_sha="b" * 64,
++            )
+             att = sim.record_attempt(
+                 "rule.secret-test",
+                 SIMAttempt(
+@@ -220,6 +290,7 @@ class TestCapabilitiesAndSIM(unittest.TestCase):
+                     base_checkpoint_sha="a" * 64,
+                     corpus_sha="b" * 64,
+                     outcome="improved",
++                    evidence_receipt_sha256=secret_eval.entry_sha256,
+                 ),
+             )
+             raw_journal = sim_path.read_text(encoding="utf-8")
+diff --git a/tests/test_sim_evidence.py b/tests/test_sim_evidence.py
+new file mode 100644
+index 0000000..9ece1ce
+--- /dev/null
++++ b/tests/test_sim_evidence.py
+@@ -0,0 +1,1717 @@
++"""Fail-closed SIM ledger evidence binding tests (Closes siliconcordat/exo#8).
++
++Zero bare ``assert`` statements; runs cleanly under ``-B``, ``-O -B``, ``-B -W error``,
++and isolated ``-I`` mode.
++"""
++
++from __future__ import annotations
++
++from contextlib import redirect_stdout
++import io
++import json
++from pathlib import Path
++import sys
++import tempfile
++import unittest
++
++_SRC_DIR = Path(__file__).resolve().parent.parent / "src"
++if str(_SRC_DIR) not in sys.path:
++    sys.path.insert(0, str(_SRC_DIR))
++
++from exo.cli import main as cli_main
++from exo.ledger import AppendOnlyLedger, LedgerEntry
++from exo.sim import (
++    BASELINE_PROBE_RECEIPT_EVENT_TYPE,
++    EVALUATION_RECEIPT_EVENT_TYPE,
++    BaselineProbe,
++    CrossGenerationPlanner,
++    SIMAttempt,
++    SIMEvidenceError,
++    SIMMemory,
++    SIMRuleRecord,
++    record_baseline_probe_receipt,
++    record_evaluation_receipt,
++    verify_attempt_evidence,
++    verify_baseline_probe_evidence,
++)
++
++H_OLD = "a" * 64
++H_NEW = "b" * 64
++C_CUR = "c" * 64
++C_ALT = "d" * 64
++UNKNOWN_DIGEST = "f" * 64
++
++
++def _make_rule(rule_id: str, rule_kind: str, *, corpus_sha: str = C_CUR) -> SIMRuleRecord:
++    return SIMRuleRecord(
++        rule_id=rule_id,
++        capability_id=f"cap.{rule_id}",
++        name=rule_id,
++        problem=f"problem for {rule_id}",
++        rule_kind=rule_kind,
++        adapter_id="corpus",
++        base_checkpoint_sha=H_OLD,
++        corpus_sha=corpus_sha,
++    )
++
++
++def _make_attempt(
++    round_id: int,
++    outcome: str,
++    *,
++    base_checkpoint_sha: str = H_OLD,
++    corpus_sha: str = C_CUR,
++    evidence_receipt_sha256: str | None = None,
++    predicted: str = "expected change",
++) -> SIMAttempt:
++    return SIMAttempt(
++        round_id=round_id,
++        what="test attempt",
++        predicted=predicted,
++        fixed=(),
++        missed=(),
++        base_checkpoint_sha=base_checkpoint_sha,
++        corpus_sha=corpus_sha,
++        outcome=outcome,
++        evidence_receipt_sha256=evidence_receipt_sha256,
++    )
++
++
++class TestSIMLedgerEvidenceBinding(unittest.TestCase):
++    def test_issue8_reproducer_fails_closed_for_attempts_and_probes(self) -> None:
++        """Exact Issue #8 reproducer: caller-declared outcomes and unbacked probes raise."""
++        with tempfile.TemporaryDirectory() as tmp:
++            sim_no_ledger = SIMMemory(Path(tmp) / "sim.jsonl")
++            sim_no_ledger.register_rule(_make_rule("pref", "preference"))
++            sim_no_ledger.register_rule(_make_rule("wk", "model_workaround"))
++
++            # Pending is allowed without a ledger or receipt digest
++            pending = sim_no_ledger.record_attempt("pref", _make_attempt(1, "pending"))
++            self.assertEqual(pending.outcome, "pending")
++            self.assertIsNone(pending.evidence_receipt_sha256)
++
++            # Every non-pending outcome without a resolvable ledger receipt MUST raise
++            for outcome in ("neutral", "improved", "regressed", "failed"):
++                with self.assertRaises(SIMEvidenceError, msg=f"outcome={outcome} must raise"):
++                    sim_no_ledger.record_attempt("pref", _make_attempt(2, outcome))
++
++            # Planner MUST NEVER return retire_candidate for a probe with no receipt
++            planner = CrossGenerationPlanner()
++            for passed_flag in (True, False):
++                with self.assertRaises(SIMEvidenceError):
++                    planner.plan_upgrade(
++                        sim_no_ledger,
++                        old_checkpoint_sha=H_OLD,
++                        new_checkpoint_sha=H_NEW,
++                        active_corpus_sha=C_CUR,
++                        probes={"wk": BaselineProbe("wk", passed_natively=passed_flag)},
++                    )
++
++            # Unprobed workaround with only pending attempts stays safely pinned (recompile)
++            plan_unprobed = planner.plan_upgrade(
++                sim_no_ledger,
++                old_checkpoint_sha=H_OLD,
++                new_checkpoint_sha=H_NEW,
++                active_corpus_sha=C_CUR,
++            )
++            by_id = {a.rule_id: a for a in plan_unprobed.actions}
++            self.assertEqual(by_id["wk"].action, "recompile")
++            self.assertEqual(by_id["wk"].reason, "workaround_unprobed_on_new_checkpoint_keep_pinned")
++            self.assertEqual(by_id["pref"].action, "recompile")
++            self.assertEqual(by_id["pref"].reason, "authorized_preference_repin_to_new_checkpoint")
++            self.assertEqual(len(plan_unprobed.by_action("recompile")), 2)
++            self.assertEqual(plan_unprobed.by_action("retire_candidate"), [])
++
++    def test_verified_attempt_and_probe_receipts_drive_planner_and_boundaries(self) -> None:
++        """Verified receipts enable retire_candidate, 1-vs-2 regression threshold, and escalations."""
++        with tempfile.TemporaryDirectory() as tmp:
++            ledger = AppendOnlyLedger(Path(tmp) / "ledger.jsonl")
++            sim = SIMMemory(Path(tmp) / "sim.jsonl", ledger=ledger)
++            sim.register_rule(_make_rule("pref.one", "preference"))
++            sim.register_rule(_make_rule("pref.two", "preference"))
++            sim.register_rule(_make_rule("wk.retire", "model_workaround"))
++            sim.register_rule(_make_rule("wk.keep", "model_workaround"))
++            sim.register_rule(_make_rule("wk.reg", "model_workaround"))
++            sim.register_rule(_make_rule("wk.conflict", "model_workaround"))
++            sim.register_rule(_make_rule("inv.drifted", "durable_invariant", corpus_sha=C_ALT))
++
++            # 1 regressed attempt on preference stays below threshold (>= 2) -> recompile
++            r1 = record_evaluation_receipt(
++                ledger,
++                rule_id="pref.one",
++                round_id=1,
++                outcome="regressed",
++                base_checkpoint_sha=H_OLD,
++                corpus_sha=C_CUR,
++                details={"score_delta": -1},
++            )
++            self.assertEqual(r1.event_type, EVALUATION_RECEIPT_EVENT_TYPE)
++            self.assertEqual(r1.payload["details"], {"score_delta": -1})
++            sim.record_attempt(
++                "pref.one",
++                _make_attempt(1, "regressed", evidence_receipt_sha256=r1.entry_sha256),
++            )
++
++            # 2 regressed attempts on preference cross >= 2 threshold -> escalate_human
++            for rnd in (1, 2):
++                rec_entry = record_evaluation_receipt(
++                    ledger,
++                    rule_id="pref.two",
++                    round_id=rnd,
++                    outcome="regressed",
++                    base_checkpoint_sha=H_OLD,
++                    corpus_sha=C_CUR,
++                )
++                sim.record_attempt(
++                    "pref.two",
++                    _make_attempt(rnd, "regressed", evidence_receipt_sha256=rec_entry.entry_sha256),
++                )
++
++            p_retire = record_baseline_probe_receipt(
++                ledger,
++                rule_id="wk.retire",
++                checkpoint_sha=H_NEW,
++                passed_natively=True,
++                bare_model=True,
++                observed_corpus_sha=C_CUR,
++                notes="bare W_new passed",
++            )
++            self.assertEqual(p_retire.event_type, BASELINE_PROBE_RECEIPT_EVENT_TYPE)
++            p_keep = record_baseline_probe_receipt(
++                ledger,
++                rule_id="wk.keep",
++                checkpoint_sha=H_NEW,
++                passed_natively=False,
++                bare_model=True,
++                observed_corpus_sha=C_CUR,
++            )
++            p_reg = record_baseline_probe_receipt(
++                ledger,
++                rule_id="wk.reg",
++                checkpoint_sha=H_NEW,
++                passed_natively=False,
++                bare_model=True,
++                regression_detected=True,
++                observed_corpus_sha=C_CUR,
++            )
++            p_conf = record_baseline_probe_receipt(
++                ledger,
++                rule_id="wk.conflict",
++                checkpoint_sha=H_NEW,
++                passed_natively=False,
++                bare_model=True,
++                peer_conflict=True,
++                observed_corpus_sha=C_CUR,
++            )
++
++            plan = CrossGenerationPlanner().plan_upgrade(
++                sim,
++                old_checkpoint_sha=H_OLD,
++                new_checkpoint_sha=H_NEW,
++                active_corpus_sha=C_CUR,
++                probes={
++                    "wk.retire": BaselineProbe(
++                        "wk.retire",
++                        passed_natively=True,
++                        observed_corpus_sha=C_CUR,
++                        evidence_receipt_sha256=p_retire.entry_sha256,
++                    ),
++                    "wk.keep": BaselineProbe(
++                        "wk.keep",
++                        passed_natively=False,
++                        observed_corpus_sha=C_CUR,
++                        evidence_receipt_sha256=p_keep.entry_sha256,
++                    ),
++                    "wk.reg": BaselineProbe(
++                        "wk.reg",
++                        passed_natively=False,
++                        regression_detected=True,
++                        observed_corpus_sha=C_CUR,
++                        evidence_receipt_sha256=p_reg.entry_sha256,
++                    ),
++                    "wk.conflict": BaselineProbe(
++                        "wk.conflict",
++                        passed_natively=False,
++                        peer_conflict=True,
++                        observed_corpus_sha=C_CUR,
++                        evidence_receipt_sha256=p_conf.entry_sha256,
++                    ),
++                },
++            )
++            by_id = {a.rule_id: a for a in plan.actions}
++            self.assertEqual(by_id["pref.one"].action, "recompile")
++            self.assertEqual(by_id["pref.two"].action, "escalate_human")
++            self.assertEqual(by_id["pref.two"].reason, "repeated_preference_regressions")
++            self.assertEqual(by_id["wk.retire"].action, "retire_candidate")
++            self.assertEqual(by_id["wk.keep"].action, "recompile")
++            self.assertEqual(by_id["wk.keep"].reason, "workaround_still_required_on_new_checkpoint")
++            self.assertEqual(by_id["wk.reg"].action, "escalate_human")
++            self.assertEqual(by_id["wk.reg"].reason, "unexpected_regression_on_new_checkpoint")
++            self.assertEqual(by_id["wk.conflict"].action, "escalate_human")
++            self.assertEqual(by_id["wk.conflict"].reason, "peer_steward_conflict_on_new_checkpoint")
++            self.assertEqual(by_id["inv.drifted"].action, "recompile")
++            self.assertEqual(by_id["inv.drifted"].reason, "durable_invariant_corpus_updated")
++            self.assertEqual(ledger.verify_chain(), [])
++
++            # Mark contested persists and reloads cleanly
++            sim.mark_contested("pref.one", "steward dispute")
++            reloaded = SIMMemory(Path(tmp) / "sim.jsonl", ledger=ledger)
++            self.assertTrue(reloaded.get("pref.one").contested)
++            self.assertEqual(reloaded.get("pref.one").contested_reason, "steward dispute")
++
++    def test_attempt_receipt_rejects_missing_forged_wrong_type_and_mismatched_fields(self) -> None:
++        ledger = AppendOnlyLedger()
++        sim = SIMMemory(ledger=ledger)
++        sim.register_rule(_make_rule("r1", "preference"))
++        sim.register_rule(_make_rule("r2", "preference"))
++
++        # Wrong event type (sim_rule_registered, baseline_probe, AND lookalike payload with wrong event_type!)
++        reg_digest = ledger.entries("sim_rule_registered")[0].entry_sha256
++        probe_entry = record_baseline_probe_receipt(
++            ledger, rule_id="r1", checkpoint_sha=H_NEW, passed_natively=True, bare_model=True
++        )
++        lookalike_eval = ledger.append(
++            "unrelated_note",
++            "spoof",
++            {
++                "rule_id": "r1",
++                "round_id": 1,
++                "outcome": "improved",
++                "base_checkpoint_sha": H_OLD,
++                "corpus_sha": C_CUR,
++            },
++        )
++        with self.assertRaises(ValueError) as wrong_ev_ctx:
++            ledger.resolve_verified_entry(lookalike_eval.entry_sha256, expected_event_type=EVALUATION_RECEIPT_EVENT_TYPE)
++        self.assertIn("event_type", str(wrong_ev_ctx.exception))
++        for bad_digest in (UNKNOWN_DIGEST, reg_digest, probe_entry.entry_sha256, lookalike_eval.entry_sha256):
++            with self.assertRaises(SIMEvidenceError):
++                sim.record_attempt("r1", _make_attempt(1, "improved", evidence_receipt_sha256=bad_digest))
++
++        # Missing evidence_receipt_sha256 even when a real ledger is attached MUST cite evidence_receipt_sha256
++        with self.assertRaises(SIMEvidenceError) as missing_att_ctx:
++            sim.record_attempt("r1", _make_attempt(1, "improved", evidence_receipt_sha256=None))
++        self.assertIn("requires evidence_receipt_sha256", str(missing_att_ctx.exception))
++
++        # Bogus outcome rejected specifically as invalid attempt outcome (even if a forged ledger entry claims it)
++        bogus_entry = ledger.append(
++            EVALUATION_RECEIPT_EVENT_TYPE,
++            "rogue",
++            {
++                "rule_id": "r1",
++                "round_id": 1,
++                "outcome": "bogus",
++                "base_checkpoint_sha": H_OLD,
++                "corpus_sha": C_CUR,
++            },
++        )
++        with self.assertRaises(ValueError) as bogus_ctx:
++            sim.record_attempt("r1", _make_attempt(1, "bogus", evidence_receipt_sha256=bogus_entry.entry_sha256))
++        self.assertNotIsInstance(bogus_ctx.exception, SIMEvidenceError)
++        self.assertIn("invalid attempt outcome", str(bogus_ctx.exception))
++
++        # Valid receipt for (r1, round_id=1, outcome="regressed", H_OLD, C_CUR)
++        eval_entry = record_evaluation_receipt(
++            ledger,
++            rule_id="r1",
++            round_id=1,
++            outcome="regressed",
++            base_checkpoint_sha=H_OLD,
++            corpus_sha=C_CUR,
++        )
++
++        # Replay on wrong rule_id
++        with self.assertRaises(SIMEvidenceError):
++            sim.record_attempt("r2", _make_attempt(1, "regressed", evidence_receipt_sha256=eval_entry.entry_sha256))
++
++        # Replay with mismatched round_id
++        with self.assertRaises(SIMEvidenceError):
++            sim.record_attempt("r1", _make_attempt(2, "regressed", evidence_receipt_sha256=eval_entry.entry_sha256))
++
++        # Replay downgrading outcome ("regressed" -> "neutral")
++        with self.assertRaises(SIMEvidenceError):
++            sim.record_attempt("r1", _make_attempt(1, "neutral", evidence_receipt_sha256=eval_entry.entry_sha256))
++
++        # Replay with mismatched base_checkpoint_sha
++        with self.assertRaises(SIMEvidenceError):
++            sim.record_attempt(
++                "r1",
++                _make_attempt(1, "regressed", base_checkpoint_sha=H_NEW, evidence_receipt_sha256=eval_entry.entry_sha256),
++            )
++
++        # Replay with mismatched corpus_sha
++        with self.assertRaises(SIMEvidenceError):
++            sim.record_attempt(
++                "r1",
++                _make_attempt(1, "regressed", corpus_sha=C_ALT, evidence_receipt_sha256=eval_entry.entry_sha256),
++            )
++
++        # Receipt with bool round_id injected directly into ledger payload MUST fail
++        bad_round_entry = ledger.append(
++            EVALUATION_RECEIPT_EVENT_TYPE,
++            "rogue",
++            {
++                "rule_id": "r1",
++                "round_id": True,
++                "outcome": "improved",
++                "base_checkpoint_sha": H_OLD,
++                "corpus_sha": C_CUR,
++            },
++        )
++        with self.assertRaises(SIMEvidenceError):
++            sim.record_attempt("r1", _make_attempt(1, "improved", evidence_receipt_sha256=bad_round_entry.entry_sha256))
++
++        # Valid matching attempt succeeds; ledger records evidence_receipt_sha256
++        saved = sim.record_attempt("r1", _make_attempt(1, "regressed", evidence_receipt_sha256=eval_entry.entry_sha256))
++        self.assertEqual(saved.evidence_receipt_sha256, eval_entry.entry_sha256)
++        recorded_events = ledger.entries("sim_attempt_recorded")
++        self.assertEqual(recorded_events[-1].payload["evidence_receipt_sha256"], eval_entry.entry_sha256)
++
++        # Smuggling an unbacked non-pending attempt inside register_rule MUST fail
++        smuggled = SIMRuleRecord(
++            rule_id="r3",
++            capability_id="cap.r3",
++            name="r3",
++            problem="p",
++            rule_kind="preference",
++            adapter_id="corpus",
++            base_checkpoint_sha=H_OLD,
++            corpus_sha=C_CUR,
++            attempts=[_make_attempt(1, "improved")],
++        )
++        with self.assertRaises(SIMEvidenceError):
++            sim.register_rule(smuggled)
++
++        # Registering a rule with a verified attempt succeeds (and reloads with ledger)
++        ledger_s2 = AppendOnlyLedger()
++        ev_r3 = record_evaluation_receipt(
++            ledger_s2, rule_id="r3", round_id=1, outcome="improved", base_checkpoint_sha=H_OLD, corpus_sha=C_CUR
++        )
++        valid_with_att = SIMRuleRecord(
++            rule_id="r3",
++            capability_id="cap.r3",
++            name="r3",
++            problem="p",
++            rule_kind="preference",
++            adapter_id="corpus",
++            base_checkpoint_sha=H_OLD,
++            corpus_sha=C_CUR,
++            attempts=[_make_attempt(1, "improved", evidence_receipt_sha256=ev_r3.entry_sha256)],
++        )
++        with tempfile.TemporaryDirectory() as tmp:
++            sp = Path(tmp) / "sim.jsonl"
++            s2 = SIMMemory(sp, ledger=ledger_s2)
++            s2.register_rule(valid_with_att)
++            s2_reloaded = SIMMemory(sp, ledger=ledger_s2)
++            self.assertEqual(len(s2_reloaded.get("r3").attempts), 1)
++
++            # Tampering with register_rule's embedded attempt on disk fails reload
++            txt = sp.read_text(encoding="utf-8").replace('"improved"', '"neutral"')
++            sp.write_text(txt, encoding="utf-8")
++            with self.assertRaises(SIMEvidenceError):
++                SIMMemory(sp, ledger=ledger_s2)
++
++    def test_baseline_probe_rejects_forged_adapter_assisted_and_mismatched_fields(self) -> None:
++        ledger = AppendOnlyLedger()
++        sim = SIMMemory(ledger=ledger)
++        sim.register_rule(_make_rule("wk1", "model_workaround"))
++        sim.register_rule(_make_rule("wk2", "model_workaround"))
++        planner = CrossGenerationPlanner()
++
++        # Non-bare-model probe (adapter still mounted) MUST fail even if passed_natively=True
++        assisted = record_baseline_probe_receipt(
++            ledger,
++            rule_id="wk1",
++            checkpoint_sha=H_NEW,
++            passed_natively=True,
++            bare_model=False,
++            observed_corpus_sha=C_CUR,
++        )
++        with self.assertRaises(SIMEvidenceError):
++            planner.plan_upgrade(
++                sim,
++                old_checkpoint_sha=H_OLD,
++                new_checkpoint_sha=H_NEW,
++                active_corpus_sha=C_CUR,
++                probes={
++                    "wk1": BaselineProbe(
++                        "wk1",
++                        passed_natively=True,
++                        observed_corpus_sha=C_CUR,
++                        evidence_receipt_sha256=assisted.entry_sha256,
++                    )
++                },
++            )
++
++        # Receipt with bare_model=1 (int, not bool) in raw ledger payload MUST fail
++        non_bool_bare = ledger.append(
++            BASELINE_PROBE_RECEIPT_EVENT_TYPE,
++            "rogue",
++            {
++                "rule_id": "wk1",
++                "checkpoint_sha": H_NEW,
++                "bare_model": 1,
++                "passed_natively": True,
++                "regression_detected": False,
++                "peer_conflict": False,
++                "observed_corpus_sha": C_CUR,
++            },
++        )
++        with self.assertRaises(SIMEvidenceError):
++            planner.plan_upgrade(
++                sim,
++                old_checkpoint_sha=H_OLD,
++                new_checkpoint_sha=H_NEW,
++                active_corpus_sha=C_CUR,
++                probes={
++                    "wk1": BaselineProbe(
++                        "wk1",
++                        passed_natively=True,
++                        observed_corpus_sha=C_CUR,
++                        evidence_receipt_sha256=non_bool_bare.entry_sha256,
++                    )
++                },
++            )
++
++        # Valid bare-model receipt for wk1 on H_NEW with observed_corpus_sha=C_CUR
++        valid = record_baseline_probe_receipt(
++            ledger,
++            rule_id="wk1",
++            checkpoint_sha=H_NEW,
++            passed_natively=True,
++            bare_model=True,
++            regression_detected=False,
++            peer_conflict=False,
++            observed_corpus_sha=C_CUR,
++        )
++        wrong_event = record_evaluation_receipt(
++            ledger, rule_id="wk1", round_id=1, outcome="improved", base_checkpoint_sha=H_OLD, corpus_sha=C_CUR
++        )
++        sim.record_attempt("wk1", _make_attempt(1, "improved", evidence_receipt_sha256=wrong_event.entry_sha256))
++
++        # Wrong event type, unknown digest, dict-key vs probe.rule_id mismatch, cross-rule replay
++        bad_probes: list[tuple[str, dict[str, BaselineProbe], str, str]] = [
++            (
++                "wrong_event",
++                {"wk1": BaselineProbe("wk1", True, observed_corpus_sha=C_CUR, evidence_receipt_sha256=wrong_event.entry_sha256)},
++                H_NEW,
++                "event_type",
++            ),
++            (
++                "unknown_digest",
++                {"wk1": BaselineProbe("wk1", True, observed_corpus_sha=C_CUR, evidence_receipt_sha256=UNKNOWN_DIGEST)},
++                H_NEW,
++                "ledger receipt digest not found",
++            ),
++            (
++                "probe_key_mismatch",
++                {"wk1": BaselineProbe("wk2", True, observed_corpus_sha=C_CUR, evidence_receipt_sha256=valid.entry_sha256)},
++                H_NEW,
++                "baseline probe rule_id mismatch",
++            ),
++            (
++                "cross_rule_receipt",
++                {"wk2": BaselineProbe("wk2", True, observed_corpus_sha=C_CUR, evidence_receipt_sha256=valid.entry_sha256)},
++                H_NEW,
++                "baseline probe receipt rule_id mismatch",
++            ),
++            (
++                "wrong_checkpoint",
++                {"wk1": BaselineProbe("wk1", True, observed_corpus_sha=C_CUR, evidence_receipt_sha256=valid.entry_sha256)},
++                H_OLD,
++                "checkpoint_sha mismatch",
++            ),
++            (
++                "passed_flip",
++                {"wk1": BaselineProbe("wk1", False, observed_corpus_sha=C_CUR, evidence_receipt_sha256=valid.entry_sha256)},
++                H_NEW,
++                "passed_natively mismatch",
++            ),
++            (
++                "regression_flip",
++                {
++                    "wk1": BaselineProbe(
++                        "wk1",
++                        True,
++                        regression_detected=True,
++                        observed_corpus_sha=C_CUR,
++                        evidence_receipt_sha256=valid.entry_sha256,
++                    )
++                },
++                H_NEW,
++                "regression_detected mismatch",
++            ),
++            (
++                "conflict_flip",
++                {
++                    "wk1": BaselineProbe(
++                        "wk1",
++                        True,
++                        peer_conflict=True,
++                        observed_corpus_sha=C_CUR,
++                        evidence_receipt_sha256=valid.entry_sha256,
++                    )
++                },
++                H_NEW,
++                "peer_conflict mismatch",
++            ),
++            (
++                "corpus_mismatch",
++                {
++                    "wk1": BaselineProbe(
++                        "wk1", True, observed_corpus_sha=C_ALT, evidence_receipt_sha256=valid.entry_sha256
++                    )
++                },
++                H_NEW,
++                "observed_corpus_sha mismatch",
++            ),
++            (
++                "corpus_none_wildcard_blocked",
++                {
++                    "wk1": BaselineProbe(
++                        "wk1", True, observed_corpus_sha=None, evidence_receipt_sha256=valid.entry_sha256
++                    )
++                },
++                H_NEW,
++                "observed_corpus_sha mismatch",
++            ),
++        ]
++        for label, probe_map, target_ckpt, expected_msg in bad_probes:
++            with self.assertRaises(SIMEvidenceError, msg=f"case {label} must raise") as bp_ctx:
++                planner.plan_upgrade(
++                    sim,
++                    old_checkpoint_sha=H_OLD,
++                    new_checkpoint_sha=target_ckpt,
++                    active_corpus_sha=C_CUR,
++                    probes=probe_map,
++                )
++            self.assertIn(expected_msg, str(bp_ctx.exception))
++
++        # Missing evidence_receipt_sha256 on BaselineProbe even with a real ledger MUST cite evidence_receipt_sha256
++        with self.assertRaises(SIMEvidenceError) as missing_probe_ctx:
++            planner.plan_upgrade(
++                sim,
++                old_checkpoint_sha=H_OLD,
++                new_checkpoint_sha=H_NEW,
++                active_corpus_sha=C_CUR,
++                probes={"wk1": BaselineProbe("wk1", True, evidence_receipt_sha256=None)},
++            )
++        self.assertIn("requires evidence_receipt_sha256", str(missing_probe_ctx.exception))
++
++        # Lookalike probe payload stored under a wrong ledger event_type MUST be rejected
++        lookalike_probe = ledger.append(
++            "unrelated_probe_note",
++            "spoof",
++            {
++                "rule_id": "wk1",
++                "checkpoint_sha": H_NEW,
++                "bare_model": True,
++                "passed_natively": True,
++                "regression_detected": False,
++                "peer_conflict": False,
++                "observed_corpus_sha": C_CUR,
++            },
++        )
++        with self.assertRaises(SIMEvidenceError):
++            planner.plan_upgrade(
++                sim,
++                old_checkpoint_sha=H_OLD,
++                new_checkpoint_sha=H_NEW,
++                active_corpus_sha=C_CUR,
++                probes={
++                    "wk1": BaselineProbe(
++                        "wk1", True, observed_corpus_sha=C_CUR, evidence_receipt_sha256=lookalike_probe.entry_sha256
++                    )
++                },
++            )
++
++        # No ledger provided with a probe digest MUST fail
++        with self.assertRaises(SIMEvidenceError):
++            verify_baseline_probe_evidence(
++                None,
++                rule_id="wk1",
++                probe=BaselineProbe("wk1", True, evidence_receipt_sha256=valid.entry_sha256),
++                new_checkpoint_sha=H_NEW,
++            )
++
++        # Defense-in-depth: direct _classify without verified probe_receipt cannot emit retire_candidate
++        with self.assertRaises(SIMEvidenceError):
++            CrossGenerationPlanner._classify(
++                sim.get("wk1"),
++                BaselineProbe("wk1", passed_natively=True),
++                C_CUR,
++                probe_receipt=None,
++            )
++
++    def test_disk_tampering_signatures_and_deleted_ledger_fail_closed(self) -> None:
++        key = b"sim-evidence-hmac-key-32-bytes!!"
++        wrong_key = b"wrong-evidence-hmac-key-32bytes!"
++        with tempfile.TemporaryDirectory() as tmp:
++            ledger_path = Path(tmp) / "ledger.jsonl"
++            sim_path = Path(tmp) / "sim.jsonl"
++            ledger = AppendOnlyLedger(ledger_path)
++            sim = SIMMemory(sim_path, ledger=ledger, signing_key=key, require_signatures=True)
++            sim.register_rule(_make_rule("pref.signed", "preference"))
++            sim.register_rule(_make_rule("wk.signed", "model_workaround"))
++
++            # Unsigned receipt MUST be rejected when require_signatures=True
++            unsigned_eval = record_evaluation_receipt(
++                ledger,
++                rule_id="pref.signed",
++                round_id=1,
++                outcome="regressed",
++                base_checkpoint_sha=H_OLD,
++                corpus_sha=C_CUR,
++                signing_key=None,
++            )
++            with self.assertRaises(SIMEvidenceError):
++                sim.record_attempt(
++                    "pref.signed",
++                    _make_attempt(1, "regressed", evidence_receipt_sha256=unsigned_eval.entry_sha256),
++                )
++
++            # Build a clean signed ledger from scratch
++            signed_ledger_path = Path(tmp) / "signed-ledger.jsonl"
++            signed_sim_path = Path(tmp) / "signed-sim.jsonl"
++            s_ledger = AppendOnlyLedger(signed_ledger_path)
++            s_sim = SIMMemory(signed_sim_path, ledger=s_ledger, signing_key=key, require_signatures=True)
++            s_sim.register_rule(_make_rule("pref.signed", "preference"))
++            s_sim.register_rule(_make_rule("wk.signed", "model_workaround"))
++            ev = record_evaluation_receipt(
++                s_ledger,
++                rule_id="pref.signed",
++                round_id=1,
++                outcome="regressed",
++                base_checkpoint_sha=H_OLD,
++                corpus_sha=C_CUR,
++                signing_key=key,
++            )
++            s_sim.record_attempt("pref.signed", _make_attempt(1, "regressed", evidence_receipt_sha256=ev.entry_sha256))
++            pr = record_baseline_probe_receipt(
++                s_ledger,
++                rule_id="wk.signed",
++                checkpoint_sha=H_NEW,
++                passed_natively=True,
++                bare_model=True,
++                observed_corpus_sha=C_CUR,
++                signing_key=key,
++            )
++            planner = CrossGenerationPlanner()
++            ok_plan = planner.plan_upgrade(
++                s_sim,
++                old_checkpoint_sha=H_OLD,
++                new_checkpoint_sha=H_NEW,
++                active_corpus_sha=C_CUR,
++                probes={
++                    "wk.signed": BaselineProbe(
++                        "wk.signed",
++                        True,
++                        observed_corpus_sha=C_CUR,
++                        evidence_receipt_sha256=pr.entry_sha256,
++                    )
++                },
++            )
++            self.assertEqual({a.rule_id: a.action for a in ok_plan.actions}["wk.signed"], "retire_candidate")
++
++            # Wrong signing_key MUST fail
++            with self.assertRaises(SIMEvidenceError):
++                planner.plan_upgrade(
++                    s_sim,
++                    old_checkpoint_sha=H_OLD,
++                    new_checkpoint_sha=H_NEW,
++                    active_corpus_sha=C_CUR,
++                    signing_key=wrong_key,
++                    require_signatures=True,
++                )
++
++            # Replaying sim.jsonl without a ledger cannot bypass attempt evidence check in plan_upgrade
++            reloaded_no_ledger = SIMMemory(signed_sim_path)
++            with self.assertRaises(SIMEvidenceError):
++                planner.plan_upgrade(
++                    reloaded_no_ledger,
++                    old_checkpoint_sha=H_OLD,
++                    new_checkpoint_sha=H_NEW,
++                    active_corpus_sha=C_CUR,
++                )
++
++            # Tampering sim.jsonl outcome on disk ("regressed" -> "neutral") fails BOTH reload & plan_upgrade
++            tampered_sim_path = Path(tmp) / "tampered-sim.jsonl"
++            tampered_sim_path.write_text(
++                signed_sim_path.read_text(encoding="utf-8").replace('"regressed"', '"neutral"'),
++                encoding="utf-8",
++            )
++            with self.assertRaises(SIMEvidenceError):
++                SIMMemory(tampered_sim_path, ledger=s_ledger, signing_key=key, require_signatures=True)
++            tampered_mem = SIMMemory(tampered_sim_path)
++            with self.assertRaises(SIMEvidenceError):
++                planner.plan_upgrade(
++                    tampered_mem,
++                    old_checkpoint_sha=H_OLD,
++                    new_checkpoint_sha=H_NEW,
++                    active_corpus_sha=C_CUR,
++                    ledger=s_ledger,
++                    signing_key=key,
++                    require_signatures=True,
++                )
++
++            # Tampering ledger.jsonl on disk (1-byte payload mutation) fails verification
++            lines = signed_ledger_path.read_text(encoding="utf-8").splitlines()
++            for idx, line in enumerate(lines):
++                obj = json.loads(line)
++                if obj["event_type"] == EVALUATION_RECEIPT_EVENT_TYPE:
++                    obj["payload"]["outcome"] = "neutral"
++                    lines[idx] = json.dumps(obj, sort_keys=True, separators=(",", ":"))
++                    break
++            signed_ledger_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
++            with self.assertRaises(SIMEvidenceError):
++                verify_attempt_evidence(
++                    s_ledger,
++                    rule_id="pref.signed",
++                    attempt=_make_attempt(1, "regressed", evidence_receipt_sha256=ev.entry_sha256),
++                    signing_key=key,
++                    require_signatures=True,
++                )
++
++            # Deleted ledger file on disk MUST fail even though in-memory cache held entries
++            signed_ledger_path.unlink()
++            with self.assertRaises(ValueError):
++                s_ledger.resolve_verified_entry(ev.entry_sha256)
++
++            # Ledger seq=True (bool) rejected by LedgerEntry.from_dict
++            with self.assertRaises(ValueError):
++                LedgerEntry.from_dict(
++                    {
++                        "seq": True,
++                        "timestamp_utc": "2026-11-22T00:00:00Z",
++                        "event_type": "note",
++                        "actor_id": "a",
++                        "payload": {},
++                        "prev_sha256": "0" * 64,
++                        "entry_sha256": "1" * 64,
++                    }
++                )
++            with self.assertRaises(ValueError):
++                LedgerEntry.from_dict(
++                    {
++                        "seq": 0,
++                        "timestamp_utc": "2026-11-22T00:00:00Z",
++                        "event_type": "note",
++                        "actor_id": "a",
++                        "payload": {},
++                        "prev_sha256": "0" * 64,
++                        "entry_sha256": "1" * 64,
++                    }
++                )
++
++    def test_strict_type_validation_and_malformed_inputs_rejected(self) -> None:
++        ledger = AppendOnlyLedger()
++        sim = SIMMemory(ledger=ledger)
++        sim.register_rule(_make_rule("r1", "preference"))
++
++        # bool-as-int and non-positive round_id rejected on SIMAttempt and from_dict
++        for bad_round in (True, False, 1.0, "1"):
++            with self.assertRaises(TypeError):
++                _make_attempt(bad_round, "pending")  # type: ignore[arg-type]
++            with self.assertRaises(TypeError):
++                SIMAttempt.from_dict(
++                    {
++                        "round_id": bad_round,
++                        "what": "w",
++                        "predicted": "p",
++                        "base_checkpoint_sha": H_OLD,
++                        "corpus_sha": C_CUR,
++                    }
++                )
++        for bad_int_round in (0, -1):
++            with self.assertRaises(ValueError):
++                _make_attempt(bad_int_round, "pending")
++
++        # Malformed evidence_receipt_sha256 rejected on SIMAttempt, BaselineProbe, resolve_verified_entry
++        for bad_sha in ("", "a" * 63, "a" * 65, "A" * 64, "g" * 64, 123, True):
++            with self.assertRaises(SIMEvidenceError):
++                _make_attempt(1, "pending", evidence_receipt_sha256=bad_sha)  # type: ignore[arg-type]
++            with self.assertRaises(SIMEvidenceError):
++                BaselineProbe("r1", True, evidence_receipt_sha256=bad_sha)  # type: ignore[arg-type]
++            with self.assertRaises(ValueError):
++                ledger.resolve_verified_entry(bad_sha)  # type: ignore[arg-type]
++
++        # Non-bool flags rejected on BaselineProbe & BaselineProbe.from_dict
++        for bad_bool in (1, 0, "true", "false", None):
++            with self.assertRaises(TypeError):
++                BaselineProbe("r1", bad_bool)  # type: ignore[arg-type]
++            with self.assertRaises(TypeError):
++                BaselineProbe("r1", True, regression_detected=bad_bool)  # type: ignore[arg-type]
++            with self.assertRaises(TypeError):
++                BaselineProbe("r1", True, peer_conflict=bad_bool)  # type: ignore[arg-type]
++            with self.assertRaises(TypeError):
++                BaselineProbe.from_dict({"rule_id": "r1", "passed_natively": bad_bool})
++        with self.assertRaises(TypeError):
++            BaselineProbe.from_dict("not-a-mapping")  # type: ignore[arg-type]
++        with self.assertRaises(ValueError):
++            BaselineProbe.from_dict({"rule_id": " ", "passed_natively": True})
++        with self.assertRaises(ValueError):
++            BaselineProbe.from_dict({"rule_id": "r1", "passed_natively": True, "observed_corpus_sha": ""})
++
++        # record_evaluation_receipt validation
++        with self.assertRaises(ValueError):
++            record_evaluation_receipt(
++                ledger, rule_id="r1", round_id=1, outcome="pending", base_checkpoint_sha=H_OLD, corpus_sha=C_CUR
++            )
++        with self.assertRaises(ValueError):
++            record_evaluation_receipt(
++                ledger, rule_id="r1", round_id=1, outcome="bogus", base_checkpoint_sha=H_OLD, corpus_sha=C_CUR
++            )
++        with self.assertRaises(ValueError):
++            record_evaluation_receipt(
++                ledger, rule_id="", round_id=1, outcome="improved", base_checkpoint_sha=H_OLD, corpus_sha=C_CUR
++            )
++        with self.assertRaises(ValueError):
++            record_evaluation_receipt(
++                ledger, rule_id="r1", round_id=1, outcome="improved", base_checkpoint_sha=" ", corpus_sha=C_CUR
++            )
++        with self.assertRaises(ValueError):
++            record_evaluation_receipt(
++                ledger, rule_id="r1", round_id=1, outcome="improved", base_checkpoint_sha=H_OLD, corpus_sha=""
++            )
++        with self.assertRaises(TypeError):
++            record_evaluation_receipt(
++                ledger, rule_id="r1", round_id=True, outcome="improved", base_checkpoint_sha=H_OLD, corpus_sha=C_CUR  # type: ignore[arg-type]
++            )
++
++        # record_baseline_probe_receipt validation
++        with self.assertRaises(ValueError):
++            record_baseline_probe_receipt(ledger, rule_id="", checkpoint_sha=H_NEW, passed_natively=True)
++        with self.assertRaises(ValueError):
++            record_baseline_probe_receipt(ledger, rule_id="r1", checkpoint_sha="", passed_natively=True)
++        with self.assertRaises(TypeError):
++            record_baseline_probe_receipt(ledger, rule_id="r1", checkpoint_sha=H_NEW, passed_natively=1)  # type: ignore[arg-type]
++        with self.assertRaises(TypeError):
++            record_baseline_probe_receipt(ledger, rule_id="r1", checkpoint_sha=H_NEW, passed_natively=True, bare_model=1)  # type: ignore[arg-type]
++        with self.assertRaises(ValueError):
++            record_baseline_probe_receipt(
++                ledger, rule_id="r1", checkpoint_sha=H_NEW, passed_natively=True, observed_corpus_sha="  "
++            )
++
++        # SIMMemory error guards
++        with self.assertRaises(ValueError):
++            sim.register_rule(_make_rule("badkind", "unknown_kind"))
++        with self.assertRaises(ValueError):
++            sim.register_rule(
++                SIMRuleRecord("r_empty_cap", "  ", "n", "p", "preference", "corpus", H_OLD, C_CUR)
++            )
++        with self.assertRaises(KeyError) as rec_missing_ctx:
++            sim.record_attempt("missing", _make_attempt(1, "pending"))
++        self.assertIn("unknown rule_id", str(rec_missing_ctx.exception))
++        with self.assertRaises(ValueError):
++            sim.record_attempt("r1", _make_attempt(1, "pending", predicted="   "))
++        with self.assertRaises(ValueError) as bad_out_ctx:
++            sim.record_attempt("r1", _make_attempt(1, "bogus"))
++        self.assertIn("invalid attempt outcome", str(bad_out_ctx.exception))
++        with self.assertRaises(KeyError) as contest_missing_ctx:
++            sim.mark_contested("missing", "why")
++        self.assertIn("unknown rule_id", str(contest_missing_ctx.exception))
++        with self.assertRaises(KeyError) as get_missing_ctx:
++            sim.get("missing")
++        self.assertIn("unknown rule_id", str(get_missing_ctx.exception))
++        with self.assertRaises(RuntimeError):
++            sim._replay_disk()
++
++    def test_cli_plan_upgrade_rejects_unbacked_non_bool_and_non_list_probes(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            sim_path = Path(tmp) / "sim.jsonl"
++            ledger_path = Path(tmp) / "ledger.jsonl"
++            probes_path = Path(tmp) / "probes.json"
++            ledger = AppendOnlyLedger(ledger_path)
++            sim = SIMMemory(sim_path, ledger=ledger)
++            sim.register_rule(_make_rule("wk.cli", "model_workaround"))
++
++            # Non-list probes JSON (including empty dict {}) MUST be rejected
++            probes_path.write_text(json.dumps({}), encoding="utf-8")
++            buf1 = io.StringIO()
++            with redirect_stdout(buf1):
++                rc1 = cli_main([
++                    "plan-upgrade",
++                    str(sim_path),
++                    "--old-sha",
++                    H_OLD,
++                    "--new-sha",
++                    H_NEW,
++                    "--corpus-sha",
++                    C_CUR,
++                    "--probes",
++                    str(probes_path),
++                    "--ledger",
++                    str(ledger_path),
++                ])
++            self.assertEqual(rc1, 1)
++            out1 = json.loads(buf1.getvalue())
++            self.assertFalse(out1["ok"])
++            self.assertIn("JSON array", out1["error"])
++
++            # String "false" for passed_natively MUST be rejected (not bool("false") == True!)
++            pr = record_baseline_probe_receipt(
++                ledger,
++                rule_id="wk.cli",
++                checkpoint_sha=H_NEW,
++                passed_natively=True,
++                bare_model=True,
++                observed_corpus_sha=C_CUR,
++            )
++            probes_path.write_text(
++                json.dumps([
++                    {
++                        "rule_id": "wk.cli",
++                        "passed_natively": "false",
++                        "observed_corpus_sha": C_CUR,
++                        "evidence_receipt_sha256": pr.entry_sha256,
++                    }
++                ]),
++                encoding="utf-8",
++            )
++            buf2 = io.StringIO()
++            with redirect_stdout(buf2):
++                rc2 = cli_main([
++                    "plan-upgrade",
++                    str(sim_path),
++                    "--old-sha",
++                    H_OLD,
++                    "--new-sha",
++                    H_NEW,
++                    "--corpus-sha",
++                    C_CUR,
++                    "--probes",
++                    str(probes_path),
++                    "--ledger",
++                    str(ledger_path),
++                ])
++            self.assertEqual(rc2, 1)
++            self.assertFalse(json.loads(buf2.getvalue())["ok"])
++
++            # Valid receipt passes cleanly through CLI
++            probes_path.write_text(
++                json.dumps([
++                    {
++                        "rule_id": "wk.cli",
++                        "passed_natively": True,
++                        "observed_corpus_sha": C_CUR,
++                        "evidence_receipt_sha256": pr.entry_sha256,
++                    }
++                ]),
++                encoding="utf-8",
++            )
++            buf3 = io.StringIO()
++            with redirect_stdout(buf3):
++                rc3 = cli_main([
++                    "plan-upgrade",
++                    str(sim_path),
++                    "--old-sha",
++                    H_OLD,
++                    "--new-sha",
++                    H_NEW,
++                    "--corpus-sha",
++                    C_CUR,
++                    "--probes",
++                    str(probes_path),
++                    "--ledger",
++                    str(ledger_path),
++                ])
++            self.assertEqual(rc3, 0)
++            out3 = json.loads(buf3.getvalue())
++            self.assertEqual(out3["actions"][0]["action"], "retire_candidate")
++
++    def test_unknown_sim_journal_op_and_blank_lines_handled(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            sp = Path(tmp) / "sim.jsonl"
++            sp.write_text("\n{\"op\":\"bogus_op\"}\n", encoding="utf-8")
++            with self.assertRaises(ValueError):
++                SIMMemory(sp)
++
++    def test_r2_exo8_bug01_to_bug05_and_rule_kind_cross_check(self) -> None:
++        """Closes all 5 dual-family Zone-B defects (EXO8-BUG-01..05) + rule_kind ledger cross-check."""
++        planner = CrossGenerationPlanner()
++
++        # EXO8-BUG-01: wrong-corpus, None-corpus wildcard, and missing-corpus probes MUST fail closed
++        ledger1 = AppendOnlyLedger()
++        sim1 = SIMMemory(ledger=ledger1)
++        sim1.register_rule(_make_rule("r_patch", "model_workaround", corpus_sha=C_CUR))
++        sim1.register_rule(_make_rule("r_inv", "durable_invariant", corpus_sha=C_CUR))
++
++        wrong_corpus_receipt = record_baseline_probe_receipt(
++            ledger1,
++            rule_id="r_patch",
++            checkpoint_sha=H_NEW,
++            passed_natively=True,
++            bare_model=True,
++            observed_corpus_sha=C_ALT,
++        )
++        missing_corpus_receipt = record_baseline_probe_receipt(
++            ledger1,
++            rule_id="r_patch",
++            checkpoint_sha=H_NEW,
++            passed_natively=True,
++            bare_model=True,
++            observed_corpus_sha=None,
++        )
++        # (a) Direct verify_baseline_probe_evidence forbids observed_corpus_sha=None wildcard against non-null receipt
++        with self.assertRaises(SIMEvidenceError) as wild_ctx:
++            verify_baseline_probe_evidence(
++                ledger1,
++                rule_id="r_patch",
++                probe=BaselineProbe("r_patch", True, observed_corpus_sha=None, evidence_receipt_sha256=wrong_corpus_receipt.entry_sha256),
++                new_checkpoint_sha=H_NEW,
++            )
++        self.assertIn("observed_corpus_sha mismatch", str(wild_ctx.exception))
++        # (b) plan_upgrade rejects wrong-corpus probe matching its own receipt (C_ALT != active C_CUR)
++        with self.assertRaises(SIMEvidenceError) as wrong_c_ctx:
++            planner.plan_upgrade(
++                sim1,
++                old_checkpoint_sha=H_OLD,
++                new_checkpoint_sha=H_NEW,
++                active_corpus_sha=C_CUR,
++                probes={
++                    "r_patch": BaselineProbe(
++                        "r_patch",
++                        True,
++                        observed_corpus_sha=C_ALT,
++                        evidence_receipt_sha256=wrong_corpus_receipt.entry_sha256,
++                    )
++                },
++            )
++        self.assertIn("does not match expected", str(wrong_c_ctx.exception))
++        # (c) plan_upgrade rejects missing-corpus probe (None != active C_CUR)
++        with self.assertRaises(SIMEvidenceError):
++            planner.plan_upgrade(
++                sim1,
++                old_checkpoint_sha=H_OLD,
++                new_checkpoint_sha=H_NEW,
++                active_corpus_sha=C_CUR,
++                probes={
++                    "r_patch": BaselineProbe(
++                        "r_patch",
++                        True,
++                        observed_corpus_sha=None,
++                        evidence_receipt_sha256=missing_corpus_receipt.entry_sha256,
++                    )
++                },
++            )
++
++        # EXO8-BUG-05: forged probe on durable_invariant OR unknown rule_id MUST fail up front
++        with self.assertRaises(SIMEvidenceError):
++            planner.plan_upgrade(
++                sim1,
++                old_checkpoint_sha=H_OLD,
++                new_checkpoint_sha=H_NEW,
++                active_corpus_sha=C_CUR,
++                probes={"r_inv": BaselineProbe("r_inv", True, observed_corpus_sha=C_CUR, evidence_receipt_sha256=UNKNOWN_DIGEST)},
++            )
++        valid_patch_receipt = record_baseline_probe_receipt(
++            ledger1,
++            rule_id="r_patch",
++            checkpoint_sha=H_NEW,
++            passed_natively=True,
++            bare_model=True,
++            observed_corpus_sha=C_CUR,
++        )
++        with self.assertRaises(SIMEvidenceError) as unk_probe_ctx:
++            planner.plan_upgrade(
++                sim1,
++                old_checkpoint_sha=H_OLD,
++                new_checkpoint_sha=H_NEW,
++                active_corpus_sha=C_CUR,
++                probes={
++                    "ghost_rule": BaselineProbe(
++                        "ghost_rule",
++                        True,
++                        observed_corpus_sha=C_CUR,
++                        evidence_receipt_sha256=valid_patch_receipt.entry_sha256,
++                    )
++                },
++            )
++        self.assertIn("unknown rule_id", str(unk_probe_ctx.exception))
++
++        # EXO8-BUG-02: regressed -> pending downgrade MUST fail closed (both with & without digest)
++        with tempfile.TemporaryDirectory() as tmp:
++            lp2 = Path(tmp) / "ledger2.jsonl"
++            sp2 = Path(tmp) / "sim2.jsonl"
++            ledger2 = AppendOnlyLedger(lp2)
++            # Brand-new empty file-backed ledger accepts a genuine pending attempt
++            sim_empty = SIMMemory(Path(tmp) / "sim_empty.jsonl", ledger=ledger2)
++            sim_empty.register_rule(_make_rule("r_pending_ok", "preference"))
++            sim_empty.record_attempt("r_pending_ok", _make_attempt(1, "pending"))
++
++            # Pending attempt carrying a valid 64-hex digest is rejected immediately at construction
++            with self.assertRaises(SIMEvidenceError) as pend_sha_ctx:
++                _make_attempt(1, "pending", evidence_receipt_sha256="1" * 64)
++            self.assertIn("pending attempt must not carry evidence_receipt_sha256", str(pend_sha_ctx.exception))
++
++            sim2 = SIMMemory(sp2, ledger=ledger2)
++            sim2.register_rule(_make_rule("r_deg", "preference"))
++            ev_deg = record_evaluation_receipt(
++                ledger2,
++                rule_id="r_deg",
++                round_id=1,
++                outcome="regressed",
++                base_checkpoint_sha=H_OLD,
++                corpus_sha=C_CUR,
++            )
++            sim2.record_attempt("r_deg", _make_attempt(1, "regressed", evidence_receipt_sha256=ev_deg.entry_sha256))
++
++            # (a) Tamper disk: "regressed" -> "pending" keeping evidence_receipt_sha256
++            sp2_keep_sha = Path(tmp) / "sim2_keep_sha.jsonl"
++            sp2_keep_sha.write_text(
++                sp2.read_text(encoding="utf-8").replace('"regressed"', '"pending"'),
++                encoding="utf-8",
++            )
++            with self.assertRaises(SIMEvidenceError):
++                SIMMemory(sp2_keep_sha, ledger=ledger2)
++
++            # (b) Tamper disk: "regressed" -> "pending" AND strip evidence_receipt_sha256 -> null
++            sp2_strip = Path(tmp) / "sim2_strip.jsonl"
++            stripped_lines = []
++            for ln in sp2.read_text(encoding="utf-8").splitlines():
++                obj = json.loads(ln)
++                if obj.get("op") == "append_attempt":
++                    obj["attempt"]["outcome"] = "pending"
++                    obj["attempt"]["evidence_receipt_sha256"] = None
++                stripped_lines.append(json.dumps(obj, sort_keys=True, separators=(",", ":")))
++            sp2_strip.write_text("\n".join(stripped_lines) + "\n", encoding="utf-8")
++            with self.assertRaises(SIMEvidenceError) as conflict_ctx:
++                SIMMemory(sp2_strip, ledger=ledger2)
++            self.assertIn("conflicts with resolved evaluation receipt", str(conflict_ctx.exception))
++            # Even loaded without ledger, plan_upgrade with ledger rejects the downgraded pending attempt
++            mem_strip = SIMMemory(sp2_strip)
++            with self.assertRaises(SIMEvidenceError):
++                planner.plan_upgrade(
++                    mem_strip,
++                    old_checkpoint_sha=H_OLD,
++                    new_checkpoint_sha=H_NEW,
++                    active_corpus_sha=C_CUR,
++                    ledger=ledger2,
++                )
++            # Direct record_attempt("r_deg", pending round 1) against resolved ledger receipt also fails
++            with self.assertRaises(SIMEvidenceError):
++                sim2.record_attempt("r_deg", _make_attempt(1, "pending"))
++
++            # Item 6 bonus: tampering rule_kind on disk ("durable_invariant" -> "model_workaround") fails closed
++            lp_rk = Path(tmp) / "ledger_rk.jsonl"
++            ledger_rk = AppendOnlyLedger(lp_rk)
++            sp_rk = Path(tmp) / "sim_rk.jsonl"
++            sim_rk = SIMMemory(sp_rk, ledger=ledger_rk)
++            sim_rk.register_rule(_make_rule("r_durable", "durable_invariant"))
++            sp_rk_bad = Path(tmp) / "sim_rk_bad.jsonl"
++            sp_rk_bad.write_text(
++                sp_rk.read_text(encoding="utf-8").replace('"durable_invariant"', '"model_workaround"'),
++                encoding="utf-8",
++            )
++            with self.assertRaises(SIMEvidenceError) as rk_ctx:
++                SIMMemory(sp_rk_bad, ledger=ledger_rk)
++            self.assertIn("rule_kind mismatch", str(rk_ctx.exception))
++            mem_rk_bad = SIMMemory(sp_rk_bad)
++            with self.assertRaises(SIMEvidenceError):
++                planner.plan_upgrade(
++                    mem_rk_bad,
++                    old_checkpoint_sha=H_OLD,
++                    new_checkpoint_sha=H_NEW,
++                    active_corpus_sha=C_CUR,
++                    ledger=ledger_rk,
++                )
++
++            # Deleting populated ledger2.jsonl causes verified_entries / pending check to fail closed
++            lp2.unlink()
++            with self.assertRaises(SIMEvidenceError):
++                verify_attempt_evidence(ledger2, rule_id="r_deg", attempt=_make_attempt(99, "pending"))
++
++        # EXO8-BUG-03: malformed & non-dict sim.jsonl records fail cleanly with SIMEvidenceError (never AttributeError)
++        with tempfile.TemporaryDirectory() as tmp:
++            bad_journals: list[tuple[str, bytes]] = [
++                ("non_dict_list", b"[]\n"),
++                ("bad_json", b"{not json\n"),
++                ("bad_utf8", b"\xff\xfe\n"),
++                ("reg_non_dict", b'{"op":"register_rule","record":[]}\n'),
++                ("reg_missing_fields", b'{"op":"register_rule","record":{}}\n'),
++                (
++                    "reg_bad_kind",
++                    (
++                        json.dumps(
++                            {
++                                "op": "register_rule",
++                                "record": {
++                                    "rule_id": "x",
++                                    "capability_id": "c",
++                                    "name": "n",
++                                    "problem": "p",
++                                    "rule_kind": "bogus_kind",
++                                    "adapter_id": "corpus",
++                                    "base_checkpoint_sha": H_OLD,
++                                    "corpus_sha": C_CUR,
++                                },
++                            }
++                        )
++                        + "\n"
++                    ).encode("utf-8"),
++                ),
++                (
++                    "att_unknown_rule",
++                    (
++                        json.dumps({"op": "append_attempt", "rule_id": "missing", "attempt": _make_attempt(1, "pending").to_dict()})
++                        + "\n"
++                    ).encode("utf-8"),
++                ),
++                (
++                    "att_bad_body",
++                    (
++                        json.dumps({"op": "register_rule", "record": _make_rule("r1", "preference").to_dict()})
++                        + "\n"
++                        + '{"op":"append_attempt","rule_id":"r1","attempt":{"round_id":"bad"}}\n'
++                    ).encode("utf-8"),
++                ),
++                (
++                    "contested_non_bool",
++                    (
++                        json.dumps({"op": "register_rule", "record": _make_rule("r1", "preference").to_dict()})
++                        + "\n"
++                        + '{"op":"mark_contested","rule_id":"r1","contested":"yes"}\n'
++                    ).encode("utf-8"),
++                ),
++            ]
++            for label, payload_bytes in bad_journals:
++                jp = Path(tmp) / f"bad_{label}.jsonl"
++                jp.write_bytes(payload_bytes)
++                with self.assertRaises(SIMEvidenceError, msg=f"bad journal {label} must raise SIMEvidenceError"):
++                    SIMMemory(jp)
++
++            # CLI plan-upgrade on non-dict sim.jsonl ("[]\n") returns clean JSON error exit 1
++            buf_cli = io.StringIO()
++            with redirect_stdout(buf_cli):
++                rc_cli = cli_main([
++                    "plan-upgrade",
++                    str(Path(tmp) / "bad_non_dict_list.jsonl"),
++                    "--old-sha",
++                    H_OLD,
++                    "--new-sha",
++                    H_NEW,
++                    "--corpus-sha",
++                    C_CUR,
++                ])
++            self.assertEqual(rc_cli, 1)
++            self.assertFalse(json.loads(buf_cli.getvalue())["ok"])
++
++        # EXO8-BUG-04: malformed ledger entries & non-ASCII digests raise ValueError (never KeyError/TypeError)
++        valid_raw = {
++            "seq": 1,
++            "timestamp_utc": "2026-11-22T00:00:00Z",
++            "event_type": "note",
++            "actor_id": "a",
++            "payload": {},
++            "prev_sha256": "0" * 64,
++            "entry_sha256": "1" * 64,
++        }
++        bad_ledger_dicts: list[tuple[str, Any]] = [
++            ("non_mapping_int", 123),
++            ("non_mapping_list", []),
++            ("empty_dict", {}),
++            ("payload_int", dict(valid_raw, payload=5)),
++            ("non_str_event_type", dict(valid_raw, event_type=123)),
++            ("non_ascii_entry_sha", dict(valid_raw, entry_sha256="\u2603" * 64)),
++            ("bad_prev_sha", dict(valid_raw, prev_sha256="short")),
++            ("non_str_sig_kind", dict(valid_raw, signature_kind=123)),
++            ("non_ascii_sig", dict(valid_raw, signature="\u2603")),
++        ]
++        for label, bad_raw in bad_ledger_dicts:
++            with self.assertRaises(ValueError, msg=f"LedgerEntry.from_dict({label}) must raise ValueError"):
++                LedgerEntry.from_dict(bad_raw)  # type: ignore[arg-type]
++
++        with tempfile.TemporaryDirectory() as tmp:
++            lp_empty_obj = Path(tmp) / "empty_obj.jsonl"
++            lp_empty_obj.write_text("{}\n", encoding="utf-8")
++            with self.assertRaises(ValueError):
++                AppendOnlyLedger(lp_empty_obj)
++
++            lp_bad_utf8 = Path(tmp) / "bad_utf8.jsonl"
++            lp_bad_utf8.write_bytes(b"\xff\xfe\n")
++            with self.assertRaises(ValueError):
++                AppendOnlyLedger(lp_bad_utf8)
++
++            # Mutating an already-opened ledger file on disk to "{}\n" fails cleanly inside resolve_verified_entry
++            lp_live = Path(tmp) / "live_mutated.jsonl"
++            live_ledger = AppendOnlyLedger(lp_live)
++            e_live = live_ledger.append("note", "a", {"ok": True})
++            lp_live.write_text("{}\n", encoding="utf-8")
++            with self.assertRaises(ValueError):
++                live_ledger.resolve_verified_entry(e_live.entry_sha256)
++
++    def test_r3_journal_completeness_metadata_contested_and_duplicate_probes(self) -> None:
++        """Closes EXO8-R2-J1..J4 (receipt completeness, all registered metadata, contested state) & CLI dup probes."""
++        planner = CrossGenerationPlanner()
++
++        with tempfile.TemporaryDirectory() as tmp:
++            # --- J1 & J2: Ledger-to-journal resolved receipt completeness ---
++            lp_j12 = Path(tmp) / "ledger_j12.jsonl"
++            sp_j12 = Path(tmp) / "sim_j12.jsonl"
++            ledger_j12 = AppendOnlyLedger(lp_j12)
++            sim_j12 = SIMMemory(sp_j12, ledger=ledger_j12)
++            sim_j12.register_rule(_make_rule("pref.reg2", "preference", corpus_sha=C_CUR))
++            ev1 = record_evaluation_receipt(
++                ledger_j12,
++                rule_id="pref.reg2",
++                round_id=1,
++                outcome="regressed",
++                base_checkpoint_sha=H_OLD,
++                corpus_sha=C_CUR,
++            )
++            sim_j12.record_attempt("pref.reg2", _make_attempt(1, "regressed", evidence_receipt_sha256=ev1.entry_sha256))
++            ev2 = record_evaluation_receipt(
++                ledger_j12,
++                rule_id="pref.reg2",
++                round_id=2,
++                outcome="regressed",
++                base_checkpoint_sha=H_OLD,
++                corpus_sha=C_CUR,
++            )
++            sim_j12.record_attempt("pref.reg2", _make_attempt(2, "regressed", evidence_receipt_sha256=ev2.entry_sha256))
++
++            # Clean journal reloads & escalates on 2 regressions
++            clean_j12 = SIMMemory(sp_j12, ledger=ledger_j12)
++            plan_clean = planner.plan_upgrade(
++                clean_j12,
++                old_checkpoint_sha=H_OLD,
++                new_checkpoint_sha=H_NEW,
++                active_corpus_sha=C_CUR,
++            )
++            self.assertEqual(plan_clean.actions[0].action, "escalate_human")
++            self.assertEqual(plan_clean.actions[0].reason, "repeated_preference_regressions")
++
++            orig_lines = sp_j12.read_text(encoding="utf-8").splitlines()
++
++            # J1: Relabel round 2 regressed attempt to round_id=99, outcome="pending", evidence_receipt_sha256=None
++            j1_lines: list[str] = []
++            for ln in orig_lines:
++                obj = json.loads(ln)
++                if obj.get("op") == "append_attempt" and obj["attempt"]["round_id"] == 2:
++                    obj["attempt"]["round_id"] = 99
++                    obj["attempt"]["outcome"] = "pending"
++                    obj["attempt"]["evidence_receipt_sha256"] = None
++                j1_lines.append(json.dumps(obj, sort_keys=True, separators=(",", ":")))
++            sp_j1 = Path(tmp) / "sim_j1_relabeled.jsonl"
++            sp_j1.write_text("\n".join(j1_lines) + "\n", encoding="utf-8")
++            with self.assertRaises(SIMEvidenceError) as j1_reload_ctx:
++                SIMMemory(sp_j1, ledger=ledger_j12)
++            self.assertIn("missing resolved attempt", str(j1_reload_ctx.exception))
++            mem_j1 = SIMMemory(sp_j1)
++            with self.assertRaises(SIMEvidenceError) as j1_plan_ctx:
++                planner.plan_upgrade(
++                    mem_j1,
++                    old_checkpoint_sha=H_OLD,
++                    new_checkpoint_sha=H_NEW,
++                    active_corpus_sha=C_CUR,
++                    ledger=ledger_j12,
++                )
++            self.assertIn("missing resolved attempt", str(j1_plan_ctx.exception))
++
++            # J2: Delete ALL append_attempt lines from sim.jsonl completely while 2 regressed receipts remain in ledger
++            j2_lines = [ln for ln in orig_lines if json.loads(ln).get("op") != "append_attempt"]
++            sp_j2 = Path(tmp) / "sim_j2_deleted.jsonl"
++            sp_j2.write_text("\n".join(j2_lines) + "\n", encoding="utf-8")
++            with self.assertRaises(SIMEvidenceError) as j2_reload_ctx:
++                SIMMemory(sp_j2, ledger=ledger_j12)
++            self.assertIn("missing resolved attempt", str(j2_reload_ctx.exception))
++            mem_j2 = SIMMemory(sp_j2)
++            with self.assertRaises(SIMEvidenceError) as j2_plan_ctx:
++                planner.plan_upgrade(
++                    mem_j2,
++                    old_checkpoint_sha=H_OLD,
++                    new_checkpoint_sha=H_NEW,
++                    active_corpus_sha=C_CUR,
++                    ledger=ledger_j12,
++                )
++            self.assertIn("missing resolved attempt", str(j2_plan_ctx.exception))
++
++            # Duplicate round-1 attempt while dropping round-2 receipt MUST still fail completeness
++            j2_dup_lines = [orig_lines[0], orig_lines[1], orig_lines[1]]
++            sp_j2_dup = Path(tmp) / "sim_j2_dup.jsonl"
++            sp_j2_dup.write_text("\n".join(j2_dup_lines) + "\n", encoding="utf-8")
++            with self.assertRaises(SIMEvidenceError):
++                SIMMemory(sp_j2_dup, ledger=ledger_j12)
++
++            # --- J3: Cross-check ALL 5 registered metadata fields against sim_rule_registered ---
++            lp_j3 = Path(tmp) / "ledger_j3.jsonl"
++            sp_j3 = Path(tmp) / "sim_j3.jsonl"
++            ledger_j3 = AppendOnlyLedger(lp_j3)
++            sim_j3 = SIMMemory(sp_j3, ledger=ledger_j3)
++            sim_j3.register_rule(_make_rule("pref.meta", "preference", corpus_sha=C_CUR))
++
++            # Clean preference with corpus drift C_CUR != C_ALT escalates to human
++            plan_drift = planner.plan_upgrade(
++                SIMMemory(sp_j3, ledger=ledger_j3),
++                old_checkpoint_sha=H_OLD,
++                new_checkpoint_sha=H_NEW,
++                active_corpus_sha=C_ALT,
++            )
++            self.assertEqual(plan_drift.actions[0].action, "escalate_human")
++            self.assertEqual(plan_drift.actions[0].reason, "preference_corpus_sha_drifted_needs_human_confirmation")
++
++            reg_obj = json.loads(sp_j3.read_text(encoding="utf-8").splitlines()[0])
++            tamper_cases: tuple[tuple[str, str], ...] = (
++                ("corpus_sha", C_ALT),
++                ("capability_id", "cap.forged"),
++                ("rule_kind", "durable_invariant"),
++                ("adapter_id", "weft-eido"),
++                ("base_checkpoint_sha", H_NEW),
++            )
++            for field_name, tampered_val in tamper_cases:
++                mutated = json.loads(json.dumps(reg_obj))
++                mutated["record"][field_name] = tampered_val
++                sp_mut = Path(tmp) / f"sim_j3_{field_name}.jsonl"
++                sp_mut.write_text(json.dumps(mutated, sort_keys=True, separators=(",", ":")) + "\n", encoding="utf-8")
++                with self.assertRaises(SIMEvidenceError, msg=f"reload must reject tampered {field_name}") as r_ctx:
++                    SIMMemory(sp_mut, ledger=ledger_j3)
++                self.assertIn(f"{field_name} mismatch", str(r_ctx.exception))
++                mem_mut = SIMMemory(sp_mut)
++                with self.assertRaises(SIMEvidenceError, msg=f"plan_upgrade must reject tampered {field_name}") as p_ctx:
++                    planner.plan_upgrade(
++                        mem_mut,
++                        old_checkpoint_sha=H_OLD,
++                        new_checkpoint_sha=H_NEW,
++                        active_corpus_sha=C_ALT,
++                        ledger=ledger_j3,
++                    )
++                self.assertIn(f"{field_name} mismatch", str(p_ctx.exception))
++
++            # --- J4: Contested state cross-check against sim_rule_registered & sim_rule_contested ---
++            lp_j4 = Path(tmp) / "ledger_j4.jsonl"
++            sp_j4 = Path(tmp) / "sim_j4.jsonl"
++            ledger_j4 = AppendOnlyLedger(lp_j4)
++            sim_j4 = SIMMemory(sp_j4, ledger=ledger_j4)
++            sim_j4.register_rule(_make_rule("pref.veto", "preference", corpus_sha=C_CUR))
++            sim_j4.mark_contested("pref.veto", "hard veto 2 dispute")
++
++            # Clean contested rule escalates
++            plan_veto = planner.plan_upgrade(
++                SIMMemory(sp_j4, ledger=ledger_j4),
++                old_checkpoint_sha=H_OLD,
++                new_checkpoint_sha=H_NEW,
++                active_corpus_sha=C_CUR,
++            )
++            self.assertEqual(plan_veto.actions[0].action, "escalate_human")
++            self.assertEqual(plan_veto.actions[0].reason, "contested_rule:hard veto 2 dispute")
++
++            # Deleting mark_contested from sim.jsonl MUST fail closed on BOTH reload & plan_upgrade
++            j4_lines = sp_j4.read_text(encoding="utf-8").splitlines()
++            sp_j4_deleted = Path(tmp) / "sim_j4_deleted.jsonl"
++            sp_j4_deleted.write_text(j4_lines[0] + "\n", encoding="utf-8")
++            with self.assertRaises(SIMEvidenceError) as j4_r_ctx:
++                SIMMemory(sp_j4_deleted, ledger=ledger_j4)
++            self.assertIn("contested state mismatch", str(j4_r_ctx.exception))
++            mem_j4_del = SIMMemory(sp_j4_deleted)
++            with self.assertRaises(SIMEvidenceError) as j4_p_ctx:
++                planner.plan_upgrade(
++                    mem_j4_del,
++                    old_checkpoint_sha=H_OLD,
++                    new_checkpoint_sha=H_NEW,
++                    active_corpus_sha=C_CUR,
++                    ledger=ledger_j4,
++                )
++            self.assertIn("contested state mismatch", str(j4_p_ctx.exception))
++
++            # Legitimate resolution via mark_contested(..., contested=False) updates ledger & clears cleanly
++            sim_j4.mark_contested("pref.veto", "resolved by human steward", contested=False)
++            resolved_plan = planner.plan_upgrade(
++                SIMMemory(sp_j4, ledger=ledger_j4),
++                old_checkpoint_sha=H_OLD,
++                new_checkpoint_sha=H_NEW,
++                active_corpus_sha=C_CUR,
++            )
++            self.assertEqual(resolved_plan.actions[0].action, "recompile")
++
++            # Rule initially registered with contested=True cannot be flipped to contested=False in sim.jsonl
++            lp_j4b = Path(tmp) / "ledger_j4b.jsonl"
++            sp_j4b = Path(tmp) / "sim_j4b.jsonl"
++            ledger_j4b = AppendOnlyLedger(lp_j4b)
++            sim_j4b = SIMMemory(sp_j4b, ledger=ledger_j4b)
++            init_contested = SIMRuleRecord(
++                rule_id="pref.init_veto",
++                capability_id="cap.init_veto",
++                name="init veto",
++                problem="contested at birth",
++                rule_kind="preference",
++                adapter_id="corpus",
++                base_checkpoint_sha=H_OLD,
++                corpus_sha=C_CUR,
++                contested=True,
++                contested_reason="born contested",
++            )
++            sim_j4b.register_rule(init_contested)
++            sp_j4b_tampered = Path(tmp) / "sim_j4b_tampered.jsonl"
++            sp_j4b_tampered.write_text(
++                sp_j4b.read_text(encoding="utf-8").replace('"contested":true', '"contested":false'),
++                encoding="utf-8",
++            )
++            with self.assertRaises(SIMEvidenceError) as j4b_ctx:
++                SIMMemory(sp_j4b_tampered, ledger=ledger_j4b)
++            self.assertIn("contested state mismatch", str(j4b_ctx.exception))
++
++            # Non-bool contested rejected on mark_contested, SIMRuleRecord.from_dict, & malformed ledger entry
++            with self.assertRaises(TypeError):
++                sim_j4b.mark_contested("pref.init_veto", "bad type", contested=1)  # type: ignore[arg-type]
++            with self.assertRaises(TypeError):
++                SIMRuleRecord.from_dict(dict(init_contested.to_dict(), contested="yes"))
++            ledger_j4b.append(
++                "sim_rule_contested",
++                "rogue",
++                {"rule_id": "pref.init_veto", "contested": "yes", "reason": "bad"},
++            )
++            with self.assertRaises(SIMEvidenceError):
++                SIMMemory(sp_j4b, ledger=ledger_j4b)
++
++            # --- Bonus CLI Guard: duplicate rule_id in --probes JSON array fails closed with exit 1 ---
++            lp_dup = Path(tmp) / "ledger_dup.jsonl"
++            sp_dup = Path(tmp) / "sim_dup.jsonl"
++            probes_dup = Path(tmp) / "probes_dup.json"
++            ledger_dup = AppendOnlyLedger(lp_dup)
++            sim_dup = SIMMemory(sp_dup, ledger=ledger_dup)
++            sim_dup.register_rule(_make_rule("wk.dup", "model_workaround"))
++            pr_dup = record_baseline_probe_receipt(
++                ledger_dup,
++                rule_id="wk.dup",
++                checkpoint_sha=H_NEW,
++                passed_natively=True,
++                bare_model=True,
++                observed_corpus_sha=C_CUR,
++            )
++            probes_dup.write_text(
++                json.dumps([
++                    {
++                        "rule_id": "wk.dup",
++                        "passed_natively": False,
++                        "observed_corpus_sha": C_CUR,
++                        "evidence_receipt_sha256": UNKNOWN_DIGEST,
++                    },
++                    {
++                        "rule_id": "wk.dup",
++                        "passed_natively": True,
++                        "observed_corpus_sha": C_CUR,
++                        "evidence_receipt_sha256": pr_dup.entry_sha256,
++                    },
++                ]),
++                encoding="utf-8",
++            )
++            buf_dup = io.StringIO()
++            with redirect_stdout(buf_dup):
++                rc_dup = cli_main([
++                    "plan-upgrade",
++                    str(sp_dup),
++                    "--old-sha",
++                    H_OLD,
++                    "--new-sha",
++                    H_NEW,
++                    "--corpus-sha",
++                    C_CUR,
++                    "--probes",
++                    str(probes_dup),
++                    "--ledger",
++                    str(lp_dup),
++                ])
++            self.assertEqual(rc_dup, 1)
++            out_dup = json.loads(buf_dup.getvalue())
++            self.assertFalse(out_dup["ok"])
++            self.assertIn("duplicate baseline probe", out_dup["error"])
++
++    def test_whole_rule_deletion_rename_orphan_and_5000_digit_journal_fail_closed(self) -> None:
++        """EXO8-R3-J5 (whole-rule deletion / rename-to-ghost) & EXO8-R3-J6 (5000-digit int JSON)."""
++        planner = CrossGenerationPlanner()
++        with tempfile.TemporaryDirectory() as tmp:
++            lp = Path(tmp) / "ledger_j5.jsonl"
++            sp = Path(tmp) / "sim_j5.jsonl"
++            ledger = AppendOnlyLedger(lp)
++            sim = SIMMemory(sp, ledger=ledger)
++            sim.register_rule(_make_rule("pref.reg_j5", "preference"))
++            e1 = record_evaluation_receipt(
++                ledger,
++                rule_id="pref.reg_j5",
++                round_id=1,
++                outcome="regressed",
++                base_checkpoint_sha=H_OLD,
++                corpus_sha=C_CUR,
++            )
++            sim.record_attempt(
++                "pref.reg_j5",
++                _make_attempt(1, "regressed", evidence_receipt_sha256=e1.entry_sha256),
++            )
++            sim.mark_contested("pref.reg_j5", "j5 dispute")
++
++            # Benign non-SIM ledger event carrying outcome/rule_id keys must NOT break completeness
++            ledger.append("audit_note", "exo-audit", {"rule_id": "unrelated.note", "outcome": "verified"})
++            clean_plan = planner.plan_upgrade(
++                SIMMemory(sp, ledger=ledger),
++                old_checkpoint_sha=H_OLD,
++                new_checkpoint_sha=H_NEW,
++                active_corpus_sha=C_CUR,
++            )
++            self.assertEqual(clean_plan.actions[0].action, "escalate_human")
++
++            # J5a: Whole-rule deletion (empty sim.jsonl) fails closed on BOTH reload & plan_upgrade
++            sp_empty = Path(tmp) / "sim_j5_empty.jsonl"
++            sp_empty.write_text("", encoding="utf-8")
++            with self.assertRaises(SIMEvidenceError) as r_empty:
++                SIMMemory(sp_empty, ledger=ledger)
++            self.assertIn("omitted from SIM journal", str(r_empty.exception))
++            mem_empty = SIMMemory(sp_empty)
++            with self.assertRaises(SIMEvidenceError) as p_empty:
++                planner.plan_upgrade(
++                    mem_empty,
++                    old_checkpoint_sha=H_OLD,
++                    new_checkpoint_sha=H_NEW,
++                    active_corpus_sha=C_CUR,
++                    ledger=ledger,
++                )
++            self.assertIn("omitted from SIM journal", str(p_empty.exception))
++
++            # J5b: Renaming rule_id in sim.jsonl (pref.reg_j5 -> pref.ghost) fails closed on BOTH reload & plan_upgrade
++            reg_line = json.loads(sp.read_text(encoding="utf-8").splitlines()[0])
++            reg_line["record"]["rule_id"] = "pref.ghost"
++            sp_ghost = Path(tmp) / "sim_j5_ghost.jsonl"
++            sp_ghost.write_text(json.dumps(reg_line, sort_keys=True, separators=(",", ":")) + "\n", encoding="utf-8")
++            with self.assertRaises(SIMEvidenceError) as r_ghost:
++                SIMMemory(sp_ghost, ledger=ledger)
++            self.assertIn("omitted from SIM journal", str(r_ghost.exception))
++            mem_ghost = SIMMemory(sp_ghost)
++            with self.assertRaises(SIMEvidenceError) as p_ghost:
++                planner.plan_upgrade(
++                    mem_ghost,
++                    old_checkpoint_sha=H_OLD,
++                    new_checkpoint_sha=H_NEW,
++                    active_corpus_sha=C_CUR,
++                    ledger=ledger,
++                )
++            self.assertIn("omitted from SIM journal", str(p_ghost.exception))
++
++            # J5c: Orphaned resolved sim_evaluation_receipt & orphaned sim_rule_contested with no registration
++            lp_eval_only = Path(tmp) / "ledger_eval_only.jsonl"
++            led_eval = AppendOnlyLedger(lp_eval_only)
++            record_evaluation_receipt(
++                led_eval,
++                rule_id="pref.orphan_eval",
++                round_id=1,
++                outcome="regressed",
++                base_checkpoint_sha=H_OLD,
++                corpus_sha=C_CUR,
++            )
++            with self.assertRaises(SIMEvidenceError):
++                SIMMemory(sp_empty, ledger=led_eval)
++
++            lp_cont_only = Path(tmp) / "ledger_cont_only.jsonl"
++            led_cont = AppendOnlyLedger(lp_cont_only)
++            led_cont.append("sim_rule_contested", "exo-sim", {"rule_id": "pref.orphan_cont", "contested": True})
++            with self.assertRaises(SIMEvidenceError):
++                SIMMemory(sp_empty, ledger=led_cont)
++
++            # J6: 5000-digit integer JSON line in sim.jsonl raises SIMEvidenceError (never raw 4300-digit ValueError)
++            sp_big5000 = Path(tmp) / "sim_big5000.jsonl"
++            sp_big5000.write_text('{"op":"register_rule","x":' + ("9" * 5000) + "}\n", encoding="utf-8")
++            with self.assertRaises(SIMEvidenceError) as big_ctx:
++                SIMMemory(sp_big5000)
++            self.assertIn("malformed SIM journal JSON", str(big_ctx.exception))
++
++
++if __name__ == "__main__":
++    unittest.main()

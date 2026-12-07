@@ -1,0 +1,324 @@
+diff --git i/src/run.c w/src/run.c
+index 13b3fa9..ac0b158 100644
+--- i/src/run.c
++++ w/src/run.c
+@@ -383,10 +383,12 @@ Port inject_io_err_str(Net* net, char* err) {
+ // - 1 -> stdout
+ // - 2 -> stderr
+ static FILE* FILE_POINTERS[256];
++#define FILE_POINTERS_LEN (sizeof(FILE_POINTERS) / sizeof(FILE_POINTERS[0]))
+ 
+ // Open dylibs handles. Indices into this array
+ // are used as opaque loadedd object "handles".
+ static void* DYLIBS[256];
++#define DYLIBS_LEN (sizeof(DYLIBS) / sizeof(DYLIBS[0]))
+ 
+ // Converts a NUM port (file descriptor) to file pointer.
+ FILE* readback_file(Port port) {
+@@ -400,9 +402,14 @@ FILE* readback_file(Port port) {
+   if (idx == 0) return stdin;
+   if (idx == 1) return stdout;
+   if (idx == 2) return stderr;
++  if (idx >= FILE_POINTERS_LEN) {
++    fprintf(stderr, "invalid file descriptor\n");
++    return NULL;
++  }
+ 
+   FILE* fp = FILE_POINTERS[idx];
+   if (fp == NULL) {
++    fprintf(stderr, "invalid file descriptor\n");
+     return NULL;
+   }
+ 
+@@ -417,6 +424,10 @@ void* readback_dylib(Port port) {
+   }
+ 
+   u32 idx = get_u24(get_val(port));
++  if (idx >= DYLIBS_LEN) {
++    fprintf(stderr, "invalid dylib handle\n");
++    return NULL;
++  }
+ 
+   void* dl = DYLIBS[idx];
+   if (dl == NULL) {
+@@ -473,7 +484,7 @@ Port io_open(Net* net, Book* book, Port argm) {
+   Str name = readback_str(net, book, tup.elem_buf[0]);
+   Str mode = readback_str(net, book, tup.elem_buf[1]);
+ 
+-  for (u32 fd = 3; fd < sizeof(FILE_POINTERS); fd++) {
++  for (u32 fd = 3; fd < FILE_POINTERS_LEN; fd++) {
+     if (FILE_POINTERS[fd] == NULL) {
+       FILE_POINTERS[fd] = fopen(name.buf, mode.buf);
+ 
+@@ -498,16 +509,21 @@ Port io_open(Net* net, Book* book, Port argm) {
+ // Closes a file, reclaiming the file descriptor.
+ // Returns: Result<*, IOError<i24>>
+ Port io_close(Net* net, Book* book, Port argm) {
+-  FILE* fp = readback_file(argm);
+-  if (fp == NULL) {
++  if (get_tag(argm) != NUM) {
+     return inject_io_err_inner(net, new_port(NUM, new_i24(EBADF)));
+   }
+ 
+-  if (fclose(fp) != 0) {
+-    return inject_io_err_inner(net, new_port(NUM, new_i24(ferror(fp))));
++  u32 idx = get_u24(get_val(argm));
++  if (idx < 3 || idx >= FILE_POINTERS_LEN || FILE_POINTERS[idx] == NULL) {
++    return inject_io_err_inner(net, new_port(NUM, new_i24(EBADF)));
+   }
+ 
+-  FILE_POINTERS[get_u24(get_val(argm))] = NULL;
++  FILE* fp = FILE_POINTERS[idx];
++  FILE_POINTERS[idx] = NULL;
++
++  if (fclose(fp) != 0) {
++    return inject_io_err_inner(net, new_port(NUM, new_i24(errno)));
++  }
+ 
+   return inject_ok(net, new_port(ERA, 0));
+ }
+@@ -646,12 +662,16 @@ Port io_sleep(Net* net, Book* book, Port argm) {
+ // Returns: Result<Dylib, IOError<String>>
+ Port io_dl_open(Net* net, Book* book, Port argm) {
+   Tup tup = readback_tup(net, book, argm, 2);
++  if (tup.elem_len != 2 || get_tag(tup.elem_buf[1]) != NUM) {
++    return inject_io_err_type(net);
++  }
++
+   Str str = readback_str(net, book, tup.elem_buf[0]);
+   u32 lazy = get_u24(get_val(tup.elem_buf[1]));
+ 
+   int flags = lazy ? RTLD_LAZY : RTLD_NOW;
+ 
+-  for (u32 dl = 0; dl < sizeof(DYLIBS); dl++) {
++  for (u32 dl = 0; dl < DYLIBS_LEN; dl++) {
+     if (DYLIBS[dl] == NULL) {
+       DYLIBS[dl] = dlopen(str.buf, flags);
+ 
+@@ -665,6 +685,8 @@ Port io_dl_open(Net* net, Book* book, Port argm) {
+     }
+   }
+ 
++  free(str.buf);
++
+   return inject_io_err_str(net, "too many open dylibs");
+ }
+ 
+@@ -685,11 +707,16 @@ Port io_dl_call(Net* net, Book* book, Port argm) {
+   }
+ 
+   void* dl = readback_dylib(tup.elem_buf[0]);
++  if (dl == NULL) {
++    return inject_io_err_type(net);
++  }
++
+   Str symbol = readback_str(net, book, tup.elem_buf[1]);
+ 
+   dlerror();
+   Port (*func)(Net*, Book*, Port) = dlsym(dl, symbol.buf);
+   char* error = dlerror();
++  free(symbol.buf);
+   if (error != NULL) {
+     return inject_io_err_str(net, error);
+   }
+@@ -701,18 +728,25 @@ Port io_dl_call(Net* net, Book* book, Port argm) {
+ //
+ // Returns:  Result<*, IOError<String>>
+ Port io_dl_close(Net* net, Book* book, Port argm) {
+-  void* dl = readback_dylib(argm);
+-  if (dl == NULL) {
++  if (get_tag(argm) != NUM) {
++    fprintf(stderr, "io_dl_close: invalid handle\n");
+     return inject_io_err_type(net);
+   }
+ 
++  u32 idx = get_u24(get_val(argm));
++  if (idx >= DYLIBS_LEN || DYLIBS[idx] == NULL) {
++    fprintf(stderr, "io_dl_close: invalid handle\n");
++    return inject_io_err_type(net);
++  }
++
++  void* dl = DYLIBS[idx];
++  DYLIBS[idx] = NULL;
++
+   int err = dlclose(dl) != 0;
+   if (err != 0) {
+     return inject_io_err_str(net, dlerror());
+   }
+ 
+-  DYLIBS[get_u24(get_val(argm))] = NULL;
+-
+   return inject_ok(net, new_port(ERA, 0));
+ }
+ 
+@@ -730,7 +764,7 @@ void book_init(Book* book) {
+   book->ffns_buf[book->ffns_len++] = (FFn){"SLEEP", io_sleep};
+   book->ffns_buf[book->ffns_len++] = (FFn){"DL_OPEN", io_dl_open};
+   book->ffns_buf[book->ffns_len++] = (FFn){"DL_CALL", io_dl_call};
+-  book->ffns_buf[book->ffns_len++] = (FFn){"DL_CLOSE", io_dl_open};
++  book->ffns_buf[book->ffns_len++] = (FFn){"DL_CLOSE", io_dl_close};
+ }
+ 
+ // Monadic IO Evaluator
+diff --git i/src/run.cu w/src/run.cu
+index 970f8a0..21e5445 100644
+--- i/src/run.cu
++++ w/src/run.cu
+@@ -497,10 +497,12 @@ extern "C" Port gnet_inject_io_err_str(GNet* gnet, char* err) {
+ // - 1 -> stdout
+ // - 2 -> stderr
+ static FILE* FILE_POINTERS[256];
++#define FILE_POINTERS_LEN (sizeof(FILE_POINTERS) / sizeof(FILE_POINTERS[0]))
+ 
+ // Open dylibs handles. Indices into this array
+ // are used as opaque loadedd object "handles".
+ static void* DYLIBS[256];
++#define DYLIBS_LEN (sizeof(DYLIBS) / sizeof(DYLIBS[0]))
+ 
+ // Converts a NUM port (file descriptor) to file pointer.
+ FILE* readback_file(Port port) {
+@@ -514,6 +516,10 @@ FILE* readback_file(Port port) {
+   if (idx == 0) return stdin;
+   if (idx == 1) return stdout;
+   if (idx == 2) return stderr;
++  if (idx >= FILE_POINTERS_LEN) {
++    fprintf(stderr, "invalid file descriptor\n");
++    return NULL;
++  }
+ 
+   FILE* fp = FILE_POINTERS[idx];
+   if (fp == NULL) {
+@@ -532,6 +538,10 @@ void* readback_dylib(Port port) {
+   }
+ 
+   u32 idx = get_u24(get_val(port));
++  if (idx >= DYLIBS_LEN) {
++    fprintf(stderr, "invalid dylib handle\n");
++    return NULL;
++  }
+ 
+   void* dl = DYLIBS[idx];
+   if (dl == NULL) {
+@@ -590,7 +600,7 @@ Port io_open(GNet* gnet, Port argm) {
+   Str name = gnet_readback_str(gnet, tup.elem_buf[0]);
+   Str mode = gnet_readback_str(gnet, tup.elem_buf[1]);
+ 
+-  for (u32 fd = 3; fd < sizeof(FILE_POINTERS); fd++) {
++  for (u32 fd = 3; fd < FILE_POINTERS_LEN; fd++) {
+     if (FILE_POINTERS[fd] == NULL) {
+       FILE_POINTERS[fd] = fopen(name.buf, mode.buf);
+ 
+@@ -615,16 +625,21 @@ Port io_open(GNet* gnet, Port argm) {
+ // Closes a file, reclaiming the file descriptor.
+ // Returns: Result<*, IOError<i24>>
+ Port io_close(GNet* gnet, Port argm) {
+-  FILE* fp = readback_file(argm);
+-  if (fp == NULL) {
++  if (get_tag(argm) != NUM) {
+     return gnet_inject_io_err_inner(gnet, new_port(NUM, new_i24(EBADF)));
+   }
+ 
+-  if (fclose(fp) != 0) {
+-    return gnet_inject_io_err_inner(gnet, new_port(NUM, new_i24(ferror(fp))));
++  u32 idx = get_u24(get_val(argm));
++  if (idx < 3 || idx >= FILE_POINTERS_LEN || FILE_POINTERS[idx] == NULL) {
++    return gnet_inject_io_err_inner(gnet, new_port(NUM, new_i24(EBADF)));
+   }
+ 
+-  FILE_POINTERS[get_u24(get_val(argm))] = NULL;
++  FILE* fp = FILE_POINTERS[idx];
++  FILE_POINTERS[idx] = NULL;
++
++  if (fclose(fp) != 0) {
++    return gnet_inject_io_err_inner(gnet, new_port(NUM, new_i24(errno)));
++  }
+ 
+   return gnet_inject_ok(gnet, new_port(ERA, 0));
+ }
+@@ -760,12 +775,17 @@ Port io_sleep(GNet* gnet, Port argm) {
+ // Returns: Result<Dylib, IOError<String>>
+ Port io_dl_open(GNet* gnet, Port argm) {
+   Tup tup = gnet_readback_tup(gnet, argm, 2);
++  if (tup.elem_len != 2 || get_tag(tup.elem_buf[1]) != NUM) {
++    fprintf(stderr, "io_dl_open: expected (String, Num) 2-tuple\n");
++    return gnet_inject_io_err_type(gnet);
++  }
++
+   Str str = gnet_readback_str(gnet, tup.elem_buf[0]);
+   u32 lazy = get_u24(get_val(tup.elem_buf[1]));
+ 
+   int flags = lazy ? RTLD_LAZY : RTLD_NOW;
+ 
+-  for (u32 dl = 0; dl < sizeof(DYLIBS); dl++) {
++  for (u32 dl = 0; dl < DYLIBS_LEN; dl++) {
+     if (DYLIBS[dl] == NULL) {
+       DYLIBS[dl] = dlopen(str.buf, flags);
+ 
+@@ -779,6 +799,8 @@ Port io_dl_open(GNet* gnet, Port argm) {
+     }
+   }
+ 
++  free(str.buf);
++
+   return gnet_inject_io_err_str(gnet, "too many open dylibs");
+ }
+ 
+@@ -801,11 +823,16 @@ Port io_dl_call(GNet* gnet, Port argm) {
+   }
+ 
+   void* dl = readback_dylib(tup.elem_buf[0]);
++  if (dl == NULL) {
++    return gnet_inject_io_err_type(gnet);
++  }
++
+   Str symbol = gnet_readback_str(gnet, tup.elem_buf[1]);
+ 
+   dlerror();
+   Port (*func)(GNet*, Port) = (Port (*)(GNet*, Port)) dlsym(dl, symbol.buf);
+   char* error = dlerror();
++  free(symbol.buf);
+   if (error != NULL) {
+     return gnet_inject_io_err_str(gnet, error);
+   }
+@@ -816,21 +843,26 @@ Port io_dl_call(GNet* gnet, Port argm) {
+ // Closes a loaded dylib, reclaiming the handle.
+ //
+ // Returns:  Result<*, IOError<String>>
+-Port io_dl_close(GNet* gnet, Book* book, Port argm) {
+-  void* dl = readback_dylib(argm);
+-  if (dl == NULL) {
++Port io_dl_close(GNet* gnet, Port argm) {
++  if (get_tag(argm) != NUM) {
+     fprintf(stderr, "io_dl_close: invalid handle\n");
+-
+     return gnet_inject_io_err_type(gnet);
+   }
+ 
++  u32 idx = get_u24(get_val(argm));
++  if (idx >= DYLIBS_LEN || DYLIBS[idx] == NULL) {
++    fprintf(stderr, "io_dl_close: invalid handle\n");
++    return gnet_inject_io_err_type(gnet);
++  }
++
++  void* dl = DYLIBS[idx];
++  DYLIBS[idx] = NULL;
++
+   int err = dlclose(dl) != 0;
+   if (err != 0) {
+     return gnet_inject_io_err_str(gnet, dlerror());
+   }
+ 
+-  DYLIBS[get_u24(get_val(argm))] = NULL;
+-
+   return gnet_inject_ok(gnet, new_port(ERA, 0));
+ }
+ 
+@@ -845,7 +877,7 @@ void book_init(Book* book) {
+   book->ffns_buf[book->ffns_len++] = (FFn){"SLEEP", io_sleep};
+   book->ffns_buf[book->ffns_len++] = (FFn){"DL_OPEN", io_dl_open};
+   book->ffns_buf[book->ffns_len++] = (FFn){"DL_CALL", io_dl_call};
+-  book->ffns_buf[book->ffns_len++] = (FFn){"DL_CLOSE", io_dl_open};
++  book->ffns_buf[book->ffns_len++] = (FFn){"DL_CLOSE", io_dl_close};
+ 
+   cudaMemcpyToSymbol(BOOK, book, sizeof(Book));
+ }

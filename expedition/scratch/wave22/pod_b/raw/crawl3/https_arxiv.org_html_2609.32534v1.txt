@@ -1,0 +1,2215 @@
+1Left: Validation loss across aspect ratios under an approximately fixed 400M parameter budget and shared pre-training recipe. Right: Model sizes and aspect ratios of representative industry-released models with Pre-LN architecture, overlaid with shaded regions illustrating the contrasting shape preferences observed in DepthBench.
+
+Skip to main content
+
+  
+    
+      Report GitHub Issue
+      ×
+    
+
+    
+      Title:
+      
+
+      Content selection saved. Describe the issue below:
+
+      Description:
+      
+    
+
+    
+      Submit without GitHub
+      Submit in GitHub
+    
+  
+
+  
+  
+    
+  
+  
+    
+      
+    
+  
+    Why HTML?
+    
+      Report Issue
+        
+      Back to Abstract
+    
+    
+      Download PDF
+        
+      Contents
+    
+    
+      Reading mode
+    
+    
+      Colour theme
+    
+
+1 Introduction
+
+2 Preliminaries & Setup
+
+2.1 Modern Deep Transformer Architectures
+
+Pre-LN Transformers with Residual Connections.
+
+Pre-LN Issues and Improvements.
+
+2.2 DepthBench Design
+
+Controlled Width–Depth Aspect Ratio Scaling.
+
+Architectural Backbone.
+
+Model Configurations.
+
+2.3 Pre-training Settings
+
+3 Main Results
+
+Pre-LN and normalization variants are largely insensitive or even unfavorable to increasingly deep–narrow shape.
+
+HC and Full AttnRes scale favorably with depth and even surprisingly continue to improve at extremely deep shapes.
+
+The favorable width-depth scaling behavior of HC and Full AttnRes is less evident in their derived variants, Block AttnRes and mHC.
+
+A wide range of scales coupled with domain-specific evaluation shows the consistent trend.
+
+4 Analysis
+
+4.1 Evaluating Depth Utilization Across Architectures
+
+Representation diversity across depth.
+
+Layer perturbations across depth.
+
+4.2 Characterizing Depth Processing in Full AttnRes and HC
+
+Explicit paths across depth.
+
+Functional consequences.
+
+4.3 Potential Hidden Cost for mHC and Block AttnRes
+
+Block AttnRes.
+
+mHC.
+
+4.4 No Free Lunch: The Accuracy–Efficiency Trade-off of Depth Scaling
+
+5 Related Work
+
+Scaling Laws and Model Aspect Ratios.
+
+Deep Transformer Training and the Curse of Depth.
+
+Residual Connections.
+
+6 Conclusion
+
+References
+
+A Architecture-specific Settings
+
+Pre-LN Xiong et al. (2020).
+
+Sandwich-LN Ding et al. (2021).
+
+LayerNorm Scaling (LNS) Sun et al. (2026).
+
+DeepNorm Wang et al. (2024).
+
+KEEL Chen & Wei (2026).
+
+AttnRes (Full) Team et al. (2026b).
+
+AttnRes (Block) Team et al. (2026b).
+
+Hyper-Connections (HC) Zhu et al. (2025).
+
+Manifold-Constrained Hyper-Connections (mHC) Xie et al. (2025).
+
+Mixture-of-Depth Attention (MoDA) Zhu et al. (2026).
+
+B Complete Model Configurations
+
+C Learning Rates & Their Impact
+
+D FLOP Accounting
+
+Pre-LN Transformer.
+
+HC.
+
+mHC.
+
+Full AttnRes.
+
+Block AttnRes.
+
+E Complete Results of Causal Score, Permutation Score and Angular Distance
+
+  
+    License: arXiv.org perpetual non-exclusive license
+  
+  
+arXiv:2609.32534v1 [cs.CV] 26 Sep 2026
+
+marginparsep has been altered.
+topmargin has been altered.
+marginparpush has been altered.
+
+The page layout violates the ICML style.
+
+Please do not change the page layout, or include packages like geometry,
+savetrees, or fullpage, which change it for you.
+
+We’re not able to reliably undo arbitrary changes to the style. Please remove
+the offending package(s), or layout-changing commands and try again.
+
+ DepthBench: Measuring How Residual Connections Enable More Computational Depth
+
+Keyu Wang1,2,3∗,
+Yangyi Huang4∗,
+Jiale Kang4,
+David González-Martínez1,2,3,
+Weiyang Liu4,
+Shiwei Liu1,2,3
+1ELLIS Institute Tübingen, 2Max Planck Institute for Intelligent Systems,
+3Tübingen AI Center,
+4The Chinese University of Hong Kong 
+∗Equal contribution.
+Correspondence to: keyu.wang@tuebingen.mpg.de, sliu@tue.ellis.eu
+
+Depth is a natural way to increase the computational capacity in Transformers, yet the contribution of deeper layers can diminish as depth grows larger. Recent approaches enhance normalization (e.g., LayerNorm Scaling) or residual connections (e.g., mHC, AttnRes) to enable better information flow and depth utilization. However, it remains unclear whether they truly translate increased architectural depth into effective computational depth, and whether their reported gains stem from better access to information across depth, or unaccounted-for confounding factors. In this paper, we introduce DepthBench, a controlled benchmark for studying computational depth across various architectures. We systematically vary the width–depth aspect ratio (dmodel/nlayerd_{\text{model}}/n_{\text{layer}}) from shallow–wide to deep–narrow shapes, while keeping the model size and pre-training recipe fixed. Across 10 representative architectures, we find that the benefit of allocating more capacity to depth is strongly architecture-dependent. Standard Pre-LN and most of its norm- and scaling-based variants provide little benefit and can even degrade performance as models become deeper and narrower, whereas HC and Full AttnRes improve consistently even at extreme deep shapes. These gains extend beyond pre-training loss and consistently translate into improved domain-specific performance and effective computation. Controlled layer-level analyses further show that the gains of HC and Full AttnRes are associated with more effective utilization of additional layers, revealing distinct mechanisms of computational depth across architectures. Overall, our results identify residual connection design as a key determinant of whether depth can serve as a meaningful scaling axis by enabling additional architectural depth to translate into effective computation.
+Code: DepthBench
+  Checkpoints: HuggingFace
+
+Figure 1: Left: Validation loss across aspect ratios under an approximately fixed 400M parameter budget and shared pre-training recipe. Right:  Model sizes and aspect ratios of representative industry-released models with Pre-LN architecture, overlaid with shaded regions illustrating the contrasting shape preferences observed in DepthBench.
+
+1 Introduction
+
+Scaling depth is a fundamental way to increase the computational capacity of Transformers, as more layers allow representations to undergo a longer sequence of nonlinear transformations (Levine et al., 2020; Sanford et al., 2024). However, current LLMs suffer from the curse of depth (Sun et al., 2026), where purely increasing architectural depth does not necessarily yield a proportional increase in model capacity. In conventional Pre-LN Transformers, residual connections make deep networks easier to optimize (Xiong et al., 2020), but they do not ensure that every layer contributes useful computation (Sun et al., 2026). As models become deeper, later-layer updates can become increasingly weak, redundant, or similar to those of preceding layers (Li et al., 2024; Sun et al., 2026; Team et al., 2026b; Liu et al., 2026). Consequently, additional layers may therefore increase nominal depth without comparable gains in effective computation or model quality.
+
+Recent work addresses this problem by modifying normalization or residual propagation. For instance, LayerNorm Scaling (LNS) (Sun et al., 2026) and KEEL (Chen & Wei, 2026) refine normalization, whereas AttnRes (Team et al., 2026b), HC (Zhu et al., 2025), and mHC (Xie et al., 2025) redesign the residual pathway.
+These methods report improved optimization and model quality at large scales, and related designs are being adopted in frontier LLMs such as Kimi K3 (Team et al., 2026a) and DeepSeek V4 (Xu et al., 2026).
+
+However, it remains unclear whether they truly translate increased architectural depth into effective computational depth11
+            1
+            
+            
+            
+            
+            
+            
+            
+          Effective computational depth is the amount of sequential computation that a model can exploit through successive layers, as measured by the incremental benefit of additional layers or iterations under a controlled compute budget.. Existing methods are typically evaluated with different architectures, training recipes, and system configurations. Their gains therefore cannot be cleanly attributed to improved optimization, better access to information across depth, preservation of diverse features, or differences in capacity and computational overhead.
+
+We therefore still lack a unified and comprehensive understanding of which architectural designs can reliably translate more architectural depth into useful computational depth. This motivates our primary research question:
+
+        
+
+Which architectural designs make additional depth computationally effective?
+
+      
+
+Answering this question determines when depth can serve as a reliable scaling axis rather than merely increasing the number of layers.
+
+To address this question, we develop DepthBench to study when depth pays off under a fixed parameter budget. Varying the aspect ratio (dmodel/nlayerd_{\text{model}}/n_{\text{layer}}) reallocates parameters between width and depth, enabling a direct comparison between shallow-wide and deep-narrow architectures with a broad range of aspect ratios for 10 representative residual designs while holding both the parameter count and training recipe fixed. We sweep multiple learning rates for every aspect ratio and report each configuration at its best-performing learning rate, ensuring that differences reflect the architecture rather than a suboptimal learning rate. We then rank model performance across configurations and conduct controlled layer-level analyses to determine whether each approach enables effective aspect ratio scaling by making better use of the greater depth.
+
+Our results reveal several insights about how residual connections affect computational depth:
+
+• 
+
+Conventional residual connections do not benefit consistently from deeper architectures at iso-parameter (Section 3).
+Pre-LN and its normalization/residual-scaling variants do not benefit from deeper, narrower architectures. Their optima remain at relatively large aspect ratios 42.742.7–76.076.0 (e.g., dmodel=1120d_{\text{model}}=1120 and nlayer=20n_{\text{layer}}=20), obscuring aspect ratio as a useful scaling axis.
+
+• 
+
+New residual designs unleash the power of deeper models even with extremely small aspect ratios (Section 3).
+HC and Full AttnRes continue to reduce pre-training loss as models become deeper-narrower under iso-parameter scaling, even at an extreme aspect ratio of 9.1 with dmodel=640d_{\text{model}}=640 and nlayer=70n_{\text{layer}}=70. Effective residual design thus turns aspect ratio into a practical scaling dimension.
+
+• 
+
+Alternative residual mechanisms fundamentally change how computation evolves across depth (Section 4.1 and Section 4.2). Full AttnRes and HC preserve heterogeneous, layer-specific transformations across layers, unlike the increasingly homogeneous deep-layer representations in Pre-LN.
+
+• 
+
+The benefits of depth scaling extend beyond pre-training loss (Section 3 and Section 4.1).
+The gains of HC and Full AttnRes transfer to domain-specific evaluations. Layer-wise diagnostics further indicate that these methods make more effective use of the additional computational depth.
+
+• 
+
+No free lunch: deep models introduce a systems-level efficiency trade-off (Section 4.4).
+Although deeper architectures can improve modeling performance, they increase compute and memory overhead while reducing hardware utilization. Realizing their benefits at scale therefore requires better infrastructure and kernel optimization.
+
+2 Preliminaries & Setup
+
+2.1 Modern Deep Transformer Architectures
+
+Pre-LN Transformers with Residual Connections.
+
+Modern LLMs predominantly adopt the Pre-LN Transformer architectures (Xiong et al., 2020), where layer normalization is applied before each transformation branch and the resulting update is added to the residual stream (Baevski & Auli, 2018; Dai et al., 2019). Formally, a Pre-LN sublayer updates the hidden state as:
+
+hℓ=hℓ−1+Fℓ​(LN⁡(hℓ−1))h_{\ell}=h_{\ell-1}+F_{\ell}\!\left(\mathrm{LN}(h_{\ell-1})\right)
+
+(1)
+
+where FℓF_{\ell} denotes the attention or feed-forward transformation at layer ℓ\ell, and LN\mathrm{LN} is typically instantiated as RMSNorm (Zhang & Sennrich, 2019). Compared with Post-Layer Normalization (Post-LN) Ba et al. (2016), Pre-LN substantially improves training stability at large depth by preserving a direct residual pathway for gradient propagation Xiong et al. (2020); Li et al. (2024).
+
+Pre-LN Issues and Improvements.
+
+While Pre-LN largely resolves the trainability issue of deep Transformers Xiong et al. (2020), it does not necessarily guarantee effective compuational depth: a model can be made very deep without fully utilizing its later layers Li et al. (2024); Sun et al. (2026). This limitation has been widely described as the Curse of Depth Sun et al. (2026) and Pre-LN dilution Team et al. (2026b), where the contribution of deeper layers progressively weakens.
+
+A growing line of architectures therefore modifies normalization and residual connections, seeking better depth utilization Chen & Wei (2026); Sun et al. (2026); Team et al. (2026b); Li et al. (2026). To provide a thorough evaluation, we categorize the architectures considered in this work into four groups, summarized in Table 1:
+
+Table 1: 
+Overview of residual update mechanisms for the architectures (Team et al., 2026b).
+Architectures differ primarily in how layer ℓ\ell receives and aggregates
+information from preceding layers. Weight: whether the mixing coefficients are fixed or input-dependent (dynamic). Source: which earlier representations layer ℓ\ell can access.
+
+Method
+Update rule
+Weight
+Source
+
+Baseline
+
+  Pre-LN (Xiong et al., 2020)
+hℓ=hℓ−1+Fℓ​(LN⁡(hℓ−1))h_{\ell}=h_{\ell-1}+F_{\ell}(\mathrm{LN}(h_{\ell-1}))
+Fixed
+hℓ−1h_{\ell-1}
+
+LayerNorm variants
+
+  Sandwich-LN (Ding et al., 2021)
+hℓ=hℓ−1+LNout​(Fℓ​(LNin​(hℓ−1)))h_{\ell}=h_{\ell-1}+\mathrm{LN}_{\mathrm{out}}\!\left(F_{\ell}(\mathrm{LN}_{\mathrm{in}}(h_{\ell-1}))\right)
+Fixed
+hℓ−1h_{\ell-1}
+
+  LNS (Sun et al., 2026)
+hℓ=hℓ−1+Fℓ​(1ℓ​LN​(hℓ−1))h_{\ell}=h_{\ell-1}+F_{\ell}\!\left(\frac{1}{\sqrt{\ell}}\mathrm{LN}(h_{\ell-1})\right)
+Fixed
+hℓ−1h_{\ell-1}
+
+  DeepNorm (Wang et al., 2024)
+hℓ=LN⁡(α​hℓ−1+Fℓ​(hℓ−1))h_{\ell}=\mathrm{LN}\!\left(\alpha h_{\ell-1}+F_{\ell}(h_{\ell-1})\right)
+Fixed
+hℓ−1h_{\ell-1}
+
+  KEEL (Chen & Wei, 2026)
+hℓ=LN⁡(α​hℓ−1+Fℓ​(LN⁡(hℓ−1)))h_{\ell}=\mathrm{LN}\!\left(\alpha h_{\ell-1}+F_{\ell}(\mathrm{LN}(h_{\ell-1}))\right)
+Fixed
+hℓ−1h_{\ell-1}
+
+Multi-stream residuals
+
+  HC (Zhu et al., 2025)
+Hℓ=Hℓ−1​Aℓ+Fℓ​(LN⁡(Hℓ−1​αℓ))​βℓ⊤H_{\ell}=H_{\ell-1}A_{\ell}+F_{\ell}\!\left(\mathrm{LN}(H_{\ell-1}\alpha_{\ell})\right)\beta_{\ell}^{\top}
+Dynamic
+mm residual streams
+
+  mHC (Xie et al., 2025)
+Hℓ=Hℓ−1​Sinkhorn​(A~ℓ)+Fℓ​(LN⁡(Hℓ−1​σ​(α~ℓ)))​2​σ​(β~ℓ⊤)\begin{aligned} H_{\ell}&=H_{\ell-1}\mathrm{Sinkhorn}(\widetilde{A}_{\ell})+F_{\ell}\!\left(\mathrm{LN}(H_{\ell-1}\sigma(\widetilde{\alpha}_{\ell}))\right)2\sigma(\widetilde{\beta}_{\ell}^{\top})\end{aligned}
+Dynamic
+mm residual streams
+
+Cross-layer access
+
+ AttnRes (Team et al., 2026b)
+Full:hℓ∝∑i=0ℓ−1ϕ(wℓ,vi)vi,v0=h1,vi≥1=fi(hi)\textit{Full:}\quad h_{\ell}\propto\sum_{i=0}^{\ell-1}\phi(w_{\ell},v_{i})v_{i},\quad v_{0}=h_{1},\;v_{i\geq 1}=f_{i}(h_{i})
+Dynamic
+[h1,…,hℓ−1][h_{1},\ldots,h_{\ell-1}]
+
+Block:hℓ∝∑i=0n−1ϕ(wℓ,vi)vi+ϕ(wℓ,vnj)vnj\textit{Block:}\quad h_{\ell}\propto\sum_{i=0}^{n-1}\phi(w_{\ell},v_{i})v_{i}+\phi(w_{\ell},v_{n}^{j})v_{n}^{j}
+Dynamic
+[v0,…,vn−1,vnj][v_{0},\ldots,v_{n-1},v_{n}^{j}]
+
+  MoDA (Pre-LN) (Zhu et al., 2026)
+hℓ=hℓ−1+MoDAℓ​(LN⁡(hℓ−1),𝒞<ℓ)h_{\ell}=h_{\ell-1}+\mathrm{MoDA}_{\ell}\!\left(\mathrm{LN}(h_{\ell-1});\mathcal{C}_{<\ell}\right)
+Dynamic
+[hℓ−1,≤t;h0,t,…,hℓ−2,t]\bigl[h_{\ell-1,\leq t};h_{0,t},\ldots,h_{\ell-2,t}\bigr]
+
+• 
+
+Baseline.
+We employ standard Pre-LN Xiong et al. (2020) as our primary baseline.
+
+• 
+
+Normalization Variants.
+This category primarily modifies layer normalization.
+We include Sandwich-LN (also called Peri-LN) Ding et al. (2021); Kim et al. (2025), which introduces normalization before and after transformation branch; LNS Sun et al. (2026), which adjusts the scale of LayerNorm outputs in Pre-LN; DeepNorm Wang et al. (2024) and KEEL Chen & Wei (2026), which improve upon the Post-LN formulation to enable more stable gradient propagation in deep Transformers.
+
+• 
+
+Multi-stream Residuals.
+These architectures extend the conventional single residual stream into multiple streams.
+We include HC Zhu et al. (2025) and mHC Xie et al. (2025), which maintain and mix multiple residual streams to provide more flexible cross-layer information propagation.
+
+• 
+
+Cross-layer Access.
+Finally, this category enables each layer to directly access representations from earlier depths, rather than receiving information solely through recursive propagation from the immediately preceding layer.
+We include AttnRes Team et al. (2026b), which aggregates preceding hidden states through attention-based residual connections, and MoDA Zhu et al. (2026), which dynamically combines KV cache representations from earlier layers.
+
+2.2 DepthBench Design
+
+Controlled Width–Depth Aspect Ratio Scaling.
+
+Simply increasing depth at fixed width also increases model size and compute, confounding the effect of depth with generic scale.
+DepthBench instead treats depth as a capacity allocation choice, varying dmodel/nlayerd_{\mathrm{model}}/n_{\mathrm{layer}} from shallow–wide to deep–narrow configurations under an approximately fixed parameter budget.
+
+Architectural Backbone.
+
+To isolate the effects of norm- and residual- design, we instantiate all variants on a shared LLaMA-like backbone.
+For sub-1B models, the backbone uses multi-head self-attention (MHA) (Vaswani et al., 2017) with 16 heads, rotary positional embeddings (RoPE) (Su et al., 2024), RMSNorm (Zhang & Sennrich, 2019) with ϵ=10−6\epsilon=10^{-6}, SwiGLU feed-forward layers (Shazeer, 2020), the GPT-NeoX tokenizer (Black et al., 2022) with a vocabulary size of 50280, and untied input and output embeddings.
+For the 1.6B models, we follow the Qwen3-1.7B attention configuration (Yang et al., 2025), replacing MHA with grouped-query attention (GQA) (Ainslie et al., 2023) using 16 query heads and 8 key-value heads.
+All other architectural choices remain unchanged.
+Architecture-specific implementation details are provided in Appendix A.
+
+Table 2: 
+Overview of the experimental settings in DepthBench.
+
+Setting
+Matched Budget
+# Shapes
+Aspect Ratios
+Purpose
+
+Main benchmark
+≈\approx400M total
+7
+9.19.1–76.076.0
+Comprehensive architecture comparison
+
+Iso-backbone control
+≈\approx300M backbone
+6
+6.56.5–78.078.0
+Control for backbone-size variation
+
+Multi-scale suite
+200M–500M total
+3
+≈\approx28, ≈\approx43, ≈\approx76
+Test consistency across model scales
+
+Validation at scale
+≈\approx1.6B total
+3
+27.9, 43.2, 73.127.9,\ 43.2,\ 73.1
+Validate trends at larger scale
+
+Table 3: 400M model configurations across different width–depth aspect ratios.
+
+Layers
+Hidden
+Intermediate
+Heads
+Head Dim.
+Aspect Ratio
+Backbone Size
+Total Size
+Total Diff.
+
+16
+1216
+3248
+16
+76
+76.00
+284M
+407M
++0.28%+0.28\%
+
+20
+1120
+2992
+16
+70
+56.00
+301M
+414M
++2.14%+2.14\%
+
+24
+1024
+2736
+16
+64
+42.67
+302M
+405M
+0.00%0.00\%
+
+28
+960
+2560
+16
+60
+34.29
+310M
+406M
++0.21%+0.21\%
+
+32
+896
+2400
+16
+56
+28.00
+309M
+399M
+−1.49%-1.49\%
+
+42
+800
+2144
+16
+50
+19.05
+324M
+404M
+−0.31%-0.31\%
+
+70
+640
+1712
+16
+40
+9.14
+345M
+409M
++0.94%+0.94\%
+
+Model Configurations.
+
+We organize DepthBench into four complementary experimental suites, summarized in Table 2.
+Our main benchmark operates at the 400M total size scale and compares 10 architectures across seven model shapes, spanning aspect ratios from 76.0 (dmodel=1216d_{\mathrm{model}}=1216, nlayer=16n_{\mathrm{layer}}=16) to 9.1 (dmodel=640d_{\mathrm{model}}=640, nlayer=70n_{\mathrm{layer}}=70).
+We additionally conduct an iso-backbone control, in which the Transformer backbone size, excluding the input embeddings and LM head, is held fixed at 300M parameters.
+This removes a confound of fixed-total-parameter comparisons: narrower models allocate fewer parameters to the embedding and LM head, and thus a larger fraction of the total budget to the Transformer backbone (Porian et al., 2024).
+To assess robustness across scale, we evaluate three representative aspect ratios at {200M, 300M, 400M, 500M} parameters.
+Finally, we test whether the same trends persist at the 1.6B scale under three shapes.
+400M model configurations are shown in Table 3 and full model configurations for the other three experimental suites are provided in Appendix B.
+
+For each depth L=nlayerL=n_{\mathrm{layer}}, we choose hidden dimension
+d=dmodeld=d_{\mathrm{model}}
+such that the relevant parameter budget is approximately matched.
+For sub-1B models, we set the intermediate dimension to
+dff=ceil16⁡(8​d/3),d_{\mathrm{ff}}=\operatorname{ceil}_{16}\left({8d}/{3}\right),
+where ceil16\operatorname{ceil}_{16} denotes rounding up to the next multiple of 16.
+For the 1.6B models, we use
+dff=3​dd_{\mathrm{ff}}=3d.
+Since total parameters scale approximately as N∝12​L​d2+2​V​dN\propto 12Ld^{2}+2Vd where VV is vocabulary size, increasing depth under a fixed total or backbone parameter budget necessarily requires reducing width. This construction yields a controlled spectrum from shallow–wide to deep–narrow shapes, enabling us to isolate how architectures trade off capacity between width and depth.
+
+Table 4: Optimal learning rate across architectures.
+
+Pre-LN
+Sandwich-LN
+LNS
+DeepNorm
+KEEL
+MoDA
+Full AttnRes
+Block AttnRes
+HC
+mHC
+
+2×10−32\times 10^{-3}
+2×10−32\times 10^{-3}
+1×10−21\times 10^{-2}
+1×10−31\times 10^{-3}
+2×10−32\times 10^{-3}
+2×10−32\times 10^{-3}
+2×10−32\times 10^{-3}
+2×10−32\times 10^{-3}
+2×10−32\times 10^{-3}
+2×10−32\times 10^{-3}
+
+2.3 Pre-training Settings
+
+We use OLMo-core22
+              2
+              
+              
+              
+              
+              
+              
+              
+            https://github.com/allenai/OLMo-core to pre-train all models from scratch on FineWeb-Edu (Penedo et al., 2024), with a token budget of 20 tokens per parameter following the Chinchilla scaling law (Hoffmann et al., 2022) (especially, 8B tokens for 400M models and 32B for 1.6B models), and reserve a disjoint held-out split for evaluation.
+We use a sequence length of 2048 and a global batch size of 512 sequences, corresponding to approximately 1M tokens per optimization step.
+Optimization uses AdamW (Loshchilov & Hutter, 2017) with β1=0.9\beta_{1}=0.9, β2=0.95\beta_{2}=0.95, ϵ=10−8\epsilon=10^{-8}, weight decay 0.10.1, and gradient clipping at 1.01.0.
+We follow the default OLMo-core initialization with normally distributed weights and standard deviation 0.020.02.
+The learning rate follows cosine decay with a 10%10\% linear warmup and decays to 10%10\% of its peak value (Loshchilov & Hutter, 2016).
+
+For 400M models, we perform architecture-specific learning rate sweeps over
+{5×10−4,1×10−3,2×10−3,5×10−3}\{5\times 10^{-4},1\times 10^{-3},2\times 10^{-3},5\times 10^{-3}\},
+except for LNS, for which we use
+{2×10−3,5×10−3,1×10−2,2×10−2}\{2\times 10^{-3},5\times 10^{-3},1\times 10^{-2},2\times 10^{-2}\}.
+The optimal learning rate is consistent across width–depth shapes within each architecture and reported in Table 4. We provide the detailed learning rate sweep results in Appendix C.
+We reuse these learning rates for the iso-backbone and 200M–500M multi-scale experiments, and use 5×10−45\times 10^{-4} for 1.6B models following common practice (Sun et al., 2026; Li et al., 2024).
+All other pre-training settings are held fixed across architectural variants and aspect ratios.
+
+3 Main Results
+
+Figure 2 shows validation loss on the 400M benchmark across a wide range of
+architectures and aspect ratios. Figure 3 shows validation loss across aspect ratios of Pre-LN, Full AttnRes and HC in 200M–500M and 1.6B suites. To complement the validation loss, we further evaluate teacher-forced negative log-likelihood (NLL) on coding, STEM, and math
+tasks in Figure 4, following the NLL-based
+pre-training evaluation protocol in
+(Team, 2026; Chen et al., 2026). We observe a clear pattern:
+whether increasing depth helps strongly depends on the residual connections.
+
+Figure 2: Left: 400M main results of validation loss across 10 architectures. Right: Validation loss across a wider range of shapes, including extreme small aspect ratios, under fixed total size (400M, top) and fixed backbone size (300M, bottom) for Pre-LN, HC and Full AttnRes. 
+
+Pre-LN and normalization variants are largely insensitive or even unfavorable to increasingly deep–narrow shape.
+
+As shown in Figure 2 (a), for Pre-LN, validation loss monotonically increases from 2.759 at L=16L=16 to 2.782 at
+L=32L=32, showing that reallocating parameters from width to depth hurts
+performance. Sandwich-LN, LNS, DeepNorm, KEEL and MoDA also show either weak or
+non-monotonic trends, with their optima occurring at
+intermediate or shallower shapes.
+
+HC and Full AttnRes scale favorably with depth and even surprisingly continue to improve at extremely deep shapes.
+
+In contrast, both HC and Full AttnRes consistently improve as models become deeper
+and narrower. Full AttnRes steadily improves from 2.751 at L=16L=16 to 2.718 at L=32L=32, while HC
+improves from 2.729 at L=16L=16 to 2.699 at L=32L=32.
+This trend is the opposite of Pre-LN, suggesting that these new residual designs
+strongly prefer deep shapes.
+
+We further extend the scaling range, up to 70 layers. As shown in Figure 2 (b-c), the favorable trend persists in both fixing total size and backbone size. Notably, with the backbone size fixed, deep–narrow models improve even as the total size decreases. This suggests that their depth-scaling gains arise from the width–depth allocation itself rather than simply from increased backbone size. Overall, HC and Full AttnRes are exceptionally well suited to depth scaling, with performance continuing to improve as models are pushed toward increasingly deep–narrow, even extreme, shapes.
+
+The favorable width-depth scaling behavior of HC and Full AttnRes is less evident in their derived variants, Block AttnRes and mHC.
+
+As shown in Figure 2 (a), Block AttnRes remains competitive but performs best at an intermediate shape, reaching 2.715 at L=20L=20 before degrading to 2.730 at L=32L=32.
+Similarly, mHC achieves strong overall performance and its best performance at L=24L=24 but shows no consistent
+gain with increasing depth.
+
+Figure 3: Validation loss for Pre-LN, Full AttnRes, and HC under three aspect ratios. Left: {200M, 300M, 400M, 500M} models. Right: 1.6B models.
+
+Figure 4: NLL results of 400M models on Coding, STEM and Math categories. We report negative log-likelihood across model aspect ratios and architectures. Each panel shows the average NLL over two representative tasks: MBPP (Austin et al., 2021) and HumanEval (Chen et al., 2021) for coding (left), SciQ (Welbl et al., 2017) and GPQA (Rein et al., 2023) for STEM (middle), and GSM8K (Cobbe et al., 2021) and MATH-500 (Lightman et al., 2024) for math (right).
+
+A wide range of scales coupled with domain-specific evaluation shows the consistent trend.
+
+As shown in Figure 3, across 200M–500M models, Full AttnRes consistently benefits from deeper–narrower shapes, and this trend persists at 1.6B, suggesting that its favorable depth scaling extends beyond the 400M regime. HC shows a similar trend at smaller scales, but exhibits less stable behavior as scale increases: the 500M run at the largest aspect ratio encounters gradient explosion, while the 1.6B results do not show the same clear improvement with depth. The reason is that HC is more sensitive to optimization hyperparameters and may require finer learning-rate tuning across scales, consistent with the motivation of mHC to improve the large-scale optimization stability of unconstrained HC (Zhu et al., 2025; Xie et al., 2025).
+
+As shown in Figure 4, deeper HC and Full AttnRes models
+generally achieve lower NLL across coding, STEM, and math evaluations.
+The trend is particularly clear for STEM and math, where both architectures
+consistently improve as capacity is shifted toward depth.
+In contrast, Pre-LN and most other variants show weaker or non-monotonic
+trends.
+These results suggest that the favorable width-depth scaling
+translates to domain-specific predictive capability rather than only lower
+held-out pre-training loss.
+
+Overall, our results identify HC and Full AttnRes as the two architectures with
+the clearest favorable depth-scaling behavior.
+We next study how these architectures utilize their layers.
+
+4 Analysis
+
+4.1 Evaluating Depth Utilization Across Architectures
+
+Prior work has shown that deep layers in Pre-LN Transformers can become
+increasingly ineffective Sun et al. (2026); Yang et al. (2026).
+In particular, representations produced by neighboring deep layers become
+increasingly similar Sun et al. (2026); Liu et al. (2026), suggesting that many layers only make small
+refinements to the residual stream Csordás et al. (2025).
+We therefore ask whether the favorable depth scaling is
+accompanied by more effective utilization across their layers.
+
+Figure 5: Angular distance from the initial layer ℓ\ell (x-axis) and its subsequent nt​hn^{th} layer (y-axis). Angular distance ranges in [0, 1] and yellow indicates smaller distances and dark blue indicates larger distances. Here, we use a unified learning rate of 2×10−32\times 10^{-3} for all models (only LNS does not use the optimal learning rate), because the learning rate significantly affects the learned representations, as shown in Appendix C. We exclude DeepNorm because it explodes at a learning rate of 2×10−32\times 10^{-3}.
+
+Representation diversity across depth.
+
+We first examine the angular distance between representations at
+different depths, following prior work Sun et al. (2026); Li et al. (2024).
+For representations hℓh_{\ell} and hℓ+nh_{\ell+n} after the outputs33
+                3
+                
+                
+                
+                
+                
+                
+                
+              The representation here corresponds to hℓh_{\ell} or HℓH_{\ell} in Table 1. For HC and mHC, the outputs from the four streams are concatenated together; for AttnRes, we use the output after each depth mixing. from layers ℓ\ell and
+ℓ+n\ell+n, respectively, the angular distance is defined as:
+
+d⁡(hℓ,hℓ+n)=1π​arccos⁡(hℓ⋅hℓ+n‖hℓ‖2​‖hℓ+n‖2).d(h_{\ell},h_{\ell+n})=\frac{1}{\pi}\arccos\left(\frac{h_{\ell}\cdot h_{\ell+n}}{\|h_{\ell}\|_{2}\|h_{\ell+n}\|_{2}}\right).
+
+(2)
+
+A smaller angular distance indicates more similar representations and therefore
+less representational change.
+
+As shown in Figure 5, The hidden representations of Pre-LN, Sandwich-LN, LNS, DeepNorm and KEEL become broadly similar across depth, generally similar with patterns in Sun et al. (2026); Li et al. (2024). In contrast, HC- and AttnRes- architectures exhibit not only larger angular distances, but
+more importantly, a markedly non-smooth structure across depth.
+Their representations continue to change in a layer-specific and non-uniform
+manner, rather than gradually converging toward small refinements of the same
+underlying representation.
+Block AttnRes exhibits a distinct block-structured pattern:
+representations remain relatively smooth within each block, but change sharply
+across block boundaries.
+mHC shows a more moderate non-smooth pattern, but remains clearly distinct from
+the progressively smoothed representations like Pre-LN.
+
+The key distinction is therefore not merely the magnitude of representational
+change, but its structure across depth: HC, mHC and AttnRes preserve
+heterogeneous, layer-specific transformations, whereas other architectures progressively
+collapses toward smoother and increasingly similar deep-layer representations.
+
+Layer perturbations across depth.
+
+We further study
+whether each layer is functionally important by adopting causal scores and permutation scores from Muhtar et al. (2026); Csordás et al. (2025) to quantify how strongly individual layers
+affect subsequent computation and how interchangeable different layers are. For a skipped layer ss and a subsequent layer ℓ>s\ell>s, the causal score is
+defined as:
+
+C⁡(s,ℓ)=‖(hℓ+1−hℓ)−(h¯ℓ+1−h¯ℓ)‖2‖hℓ+1−hℓ‖2,C(s,\ell)=\frac{\left\|(h_{\ell+1}-h_{\ell})-(\bar{h}_{\ell+1}-\bar{h}_{\ell})\right\|_{2}}{\|h_{\ell+1}-h_{\ell}\|_{2}},
+
+(3)
+
+where hh denotes the original hidden states and h¯\bar{h} denotes the hidden
+states obtained after skipping layer ss.
+A larger C⁡(s,ℓ)C(s,\ell) means that removing layer ss more strongly changes the
+update performed by a subsequent layer ℓ\ell, indicating stronger causal
+dependence across depth.
+
+We additionally measure how sensitive the model is to exchanging the order of
+two layers.
+For layers ℓ1\ell_{1} and ℓ2\ell_{2}, the permutation score is defined as:
+
+P⁡(ℓ1,ℓ2)=|ℒ⁡(M)−ℒ⁡(Mswap⁡(ℓ1,ℓ2))|ℒ⁡(M),P(\ell_{1},\ell_{2})=\frac{\left|\mathcal{L}(M)-\mathcal{L}(M_{\mathrm{swap}(\ell_{1},\ell_{2})})\right|}{\mathcal{L}(M)},
+
+(4)
+
+where ℒ⁡(M)\mathcal{L}(M) denotes the language modeling loss of the original
+model and ℒ⁡(Mswap⁡(ℓ1,ℓ2))\mathcal{L}(M_{\mathrm{swap}(\ell_{1},\ell_{2})}) denotes the loss of the model after swapping
+layers ℓ1\ell_{1} and ℓ2\ell_{2}.
+A larger permutation score indicates that exchanging the two layers causes a
+larger performance degradation, suggesting that they perform more specialized
+and order-dependent computations.
+
+Figure 6: (a,c) Fraction of layer pairs in the last 3/43/4 of the network exceeding the causal-score (>0.45>0.45) and permutation-score (>0.15>0.15) thresholds, respectively.
+(b,d) Pairwise causal and permutation score maps for L=32L=32 models.
+Higher causal scores indicate stronger cross-layer dependence, while higher permutation scores indicate lower layer interchangeability.
+
+While we use the pairwise scores above, our aggregation differs from that
+of Muhtar et al. (2026).
+We find that the first few layers are typically important across almost all
+architectures, which can dominate a global layer effectiveness statistic and
+obscure differences in how later layers are utilized.
+Since our focus is specifically on effective deep computation, we
+therefore restrict the analysis to the last three quarters of the network and
+measure the fraction of pairwise scores that exceed a fixed threshold. Specifically, let
+
+𝒮late={(s,ℓ):s≥⌈L/4⌉,ℓ>s}\mathcal{S}_{\mathrm{late}}=\left\{(s,\ell):s\geq\left\lceil L/4\right\rceil,\;\ell>s\right\}
+
+(5)
+
+denote the causal pairs whose skipped layer lies in the last three quarters of
+the network.
+We summarize causal utilization as:
+
+Rcausal=1|𝒮late|∑(s,ℓ)∈𝒮late𝟏[C(s,ℓ)>τc],τc=0.45.R_{\mathrm{causal}}=\frac{1}{|\mathcal{S}_{\mathrm{late}}|}\sum_{(s,\ell)\in\mathcal{S}_{\mathrm{late}}}\mathbf{1}\left[C(s,\ell)>\tau_{c}\right],\qquad\tau_{c}=0.45.
+
+(6)
+
+Similarly, for layer pairs
+
+𝒫late={(ℓ1,ℓ2):ℓ1≥⌈L/4⌉,ℓ2>ℓ1},\mathcal{P}_{\mathrm{late}}=\left\{(\ell_{1},\ell_{2}):\ell_{1}\geq\left\lceil L/4\right\rceil,\;\ell_{2}>\ell_{1}\right\},
+
+(7)
+
+we define:
+
+Rperm=1|𝒫late|∑(ℓ1,ℓ2)∈𝒫late𝟏[P(ℓ1,ℓ2)>τp],τp=0.15.R_{\mathrm{perm}}=\frac{1}{|\mathcal{P}_{\mathrm{late}}|}\sum_{(\ell_{1},\ell_{2})\in\mathcal{P}_{\mathrm{late}}}\mathbf{1}\left[P(\ell_{1},\ell_{2})>\tau_{p}\right],\qquad\tau_{p}=0.15.
+
+(8)
+
+These statistics directly measure how frequently later layers exhibit
+substantial causal influence or non-interchangeable computation, while avoiding
+the universally strong effects of the earliest layers.
+
+As shown in Figure 6, Pre-LN and its normalization variants, as well as MoDA, exhibit very few
+strong causal interactions in its deeper layers.
+For the L=32L=32 model, only about 1%1\% of Pre-LN’s late-layer causal scores exceed
+0.450.45, compared with roughly 16%16\% for Full AttnRes and 7%7\% for HC.
+The separation is even clearer under layer permutation: only about 8%8\% of
+Pre-LN permutation scores exceed 0.150.15, compared with approximately 46%46\%
+for Full AttnRes and 35%35\% for HC. Although focusing on the last three quarters could potentially benefit
+Post-LN-based methods such as DeepNorm and KEEL, these methods still do not
+exhibit larger causal or permutation scores in our analysis. mHC likewise shows a marked drop in
+permutation sensitivity, consistent with its weaker width-depth scaling.
+The corresponding pairwise heatmaps show the same pattern, with substantially
+stronger cross-layer dependence and order sensitivity in Full AttnRes and HC. Complete visualizations are provided in Appendix E.
+
+Taken together,
+Pre-LN, most normalization-based variants and MoDA become broadly smooth
+across depth, with weak causal influence and limited sensitivity to
+layer permutation, indicating that many late layers contribute only small and
+partly substitutable refinements.
+In contrast, HC and Full AttnRes maintain non-smooth, layer-specific
+representational changes together with substantially stronger causal dependence
+and permutation sensitivity, suggesting that their additional layers remain
+functionally consequential.
+
+4.2 Characterizing Depth Processing in Full AttnRes and HC
+
+Section 4.1 shows that AttnRes and HC retain stronger
+cross-layer dependence and order sensitivity than Pre-LN and its normalization variants. We next examine whether
+these architectures realize more effective depth through different computational mechanism.
+
+Explicit paths across depth.
+
+Figure 7 traces how earlier sublayer outputs contribute to
+later computations. Pre-LN accumulates all updates in a single residual stream,
+giving wi→ℓ≡1w_{i\rightarrow\ell}\equiv 1. Full AttnRes instead forms a normalized,
+non-negative mixture over the embedding and all preceding sublayer outputs,
+providing direct access to earlier computations. HC realizes cross-depth access
+recursively, with the contribution of branch output fif_{i} to branch ℓ\ell given by
+wi→ℓ=βi⊤Ai+1⋯Aℓ−1αℓ.w_{i\rightarrow\ell}=\beta_{i}^{\top}A_{i+1}\cdots A_{\ell-1}\alpha_{\ell}.
+Its learned paths are strongest locally but remain substantial over longer ranges.
+Thus, Full AttnRes directly retrieves stored earlier outputs, whereas HC propagates
+and recombines them through interacting residual streams.
+
+Figure 7: Explicit residual-path weights wi→ℓw_{i\to\ell}.
+Each cell shows the mixing weight of sublayer output fif_{i} to the pre-norm input of a later sublayer ℓ\ell, averaged over validation calibration tokens.
+(a) Pre-LN: wi→ℓ≡1w_{i\to\ell}\equiv 1.
+(b) Full AttnRes: wi→ℓw_{i\to\ell} is the per-token softmax weight on fif_{i}.
+(c) HC: wi→ℓ=βi⊤Ai+1⋯Aℓ−1αℓw_{i\to\ell}=\beta_{i}^{\top}A_{i+1}\cdots A_{\ell-1}\alpha_{\ell}, combining write mappings, residual mappings, and read mappings.
+
+Figure 8: Left: Performance drop after removing a single layer.
+Right: The KL divergence between layerwise and final prediction distributions. 
+
+Functional consequences.
+
+We first prune individual layers and measure the resulting change in ARC-Easy
+accuracy (Figure 8 (a)). Pre-LN and HC show similar patterns:
+both are dominated by the first layer, while pruning most later layers causes only
+modest degradation. Full AttnRes is sensitive across a broader range, with strong
+dependence on both its first and final layers.
+
+We further apply LogitLens (Csordás et al., 2025) to track how predictions evolve
+across depth. For Pre-LN, we decode the current residual stream; for Full AttnRes,
+the mixture produced by the next layer’s depth-mixing query; and for
+HC44
+                4
+                
+                
+                
+                
+                
+                
+                
+              We implement HC following the original HC paper (Zhu et al., 2025), where the final output is an
+sum of the four residual streams. Later HC/mHC implementations, such as
+DeepSeek V4 (Xu et al., 2026), may instead use a learnable final mixer., the sum of
+its four residual streams. For probe state hℓh_{\ell}, we compute
+pprobe(ℓ)=softmax⁡(WLM​Norm⁡(hℓ))p_{\mathrm{probe}}^{(\ell)}=\operatorname{softmax}\!\left(W_{\mathrm{LM}}\operatorname{Norm}(h_{\ell})\right)
+and report
+DKL(pfinal∥pprobe(ℓ))D_{\mathrm{KL}}(p_{\mathrm{final}}\|p_{\mathrm{probe}}^{(\ell)}).
+As shown in Figure 8 (b), Pre-LN approaches the final
+prediction monotonically, consistent with progressive refinement of a single
+residual stream. HC follows a similarly smooth trajectory, but its earlier
+representations remain farther from the final prediction. Full AttnRes is markedly
+less monotonic, consistent with continued retrieval and late integration of stored
+sub-layer output sources.
+
+Together, these results suggest that Full AttnRes and HC need not make every layer
+individually indispensable. Rather, their learned cross-depth routing preserves
+differentiated access to earlier computations, maintaining stronger cross-layer
+dependence and order sensitivity instead of reducing later layers to largely
+interchangeable refinements.
+
+4.3 Potential Hidden Cost for mHC and Block AttnRes
+
+Figure 2 shows that the scaling behavior of Full AttnRes and HC is less evident in their derived variants, Block AttnRes and mHC. We investigate the underlying causes of this discrepancy.
+
+Block AttnRes.
+
+Block AttnRes restricts the sources for depth-mixing to a slower growing schedule.
+Layer outputs are accumulated into a running sum 𝐬ℓ\mathbf{s}_{\ell}, and only at
+a block boundary, every b/2b/2 layers for block size bb, is the running
+sum appended to the set ℬℓ\mathcal{B}_{\ell} of saved block outputs that later
+layers may attend over and then reset.
+At every layer the depth-mixing softmax is taken over
+{𝐬ℓ}∪ℬℓ\{\mathbf{s}_{\ell}\}\cup\mathcal{B}_{\ell}, so the mixed input is
+
+𝐡~ℓ∝αℓ​𝐬ℓ+∑𝐯∈ℬℓβℓ,𝐯​𝐯,αℓ+∑𝐯βℓ,𝐯=1,\tilde{\mathbf{h}}_{\ell}\;\propto\;\alpha_{\ell}\,\mathbf{s}_{\ell}\;+\;\sum_{\mathbf{v}\in\mathcal{B}_{\ell}}\beta_{\ell,\mathbf{v}}\,\mathbf{v},\qquad\alpha_{\ell}+\textstyle\sum_{\mathbf{v}}\beta_{\ell,\mathbf{v}}=1,
+
+(9)
+
+where αℓ\alpha_{\ell} is the weight on the last layer output (the running
+sum) and the βℓ,𝐯\beta_{\ell,\mathbf{v}} are the weights on previous block
+outputs.
+We follow original AttnRes (Team et al., 2026b) and Kimi K3 (Team et al., 2026a) settings to fix the number of boundaries at 8, and the block
+size grows with depth (b=4,5,6,7,8b=4,5,6,7,8 for L=16,20,24,28,32L=16,20,24,28,32).
+Figure 9 shows how this schedule shapes the
+computation, by plotting αℓ\alpha_{\ell} for the pre-trained models.
+
+Figure 9: Block AttnRes depth-mixing mechanism
+at L=16L=16, 2424, 3232.
+At each layer, the share of the depth-mixing weight in
+Eq.  9 placed on the last layer output
+(αℓ\alpha_{\ell}, green) versus on previous block outputs
+(∑𝐯βℓ,𝐯\sum_{\mathbf{v}}\beta_{\ell,\mathbf{v}}, grey); dashed lines mark block
+boundaries, where the set of saved block outputs is updated.
+
+Before the first block output has been saved, the depth-mixing softmax assigns
+essentially zero weight to the running sum: each layer’s own computation is dropped from
+the mixed input, and the network effectively keeps re-reading the embedding.
+Only once saved block outputs exist does αℓ\alpha_{\ell} rise.
+The length of this initial dead segment scales with depth (22, 55, and 88
+layers at L=16L=16, 2424, and 3232), so a quarter of the L=32L=32 network
+can not benefit from stacking layers. This potentially explains why Block AttnRes stops benefiting from added depth.
+
+Figure 10: Residual transport in HC and mHC.
+(a) Effective rank across aspect ratios, with shapes (L,d)(L,d) below
+each tick. Effective rank is the exponential of the entropy of the
+normalized singular values.
+(b) Mean absolute cosine similarity between propagated stream
+directions in L=32L=32 models.
+(c) Singular values of their full residual products, normalized
+by the largest.
+Statistics are averaged over sampled held-out FineWeb-Edu data;
+bands and error bars show 95% document-bootstrap intervals.
+
+mHC.
+
+mHC retains HC’s multi-stream structure but constrains its read/write
+weights to be non-negative and uses Sinkhorn–Knopp normalization to make
+residual mappings approximately doubly stochastic (Xie et al., 2025).
+These constraints aim to stabilize propagation across depth.
+However, as shown in Figure 2,
+mHC performs best at L=24L=24 and does not retain HC’s gains in deeper,
+narrower models.
+
+To examine this difference, we compose all attention and FFN residual
+maps along each forward pass.
+As shown in Figure 10(a), the resulting products
+have consistently lower effective rank in mHC: 1.441.44–1.651.65, compared
+with 2.532.53–2.812.81 for HC.
+At L=32L=32, mHC’s propagated stream directions become nearly collinear,
+with much weaker non-leading singular values, as shown in
+Figure 10(b–c).
+
+The doubly stochastic constraint suggests a mechanism for this
+concentration. Exact doubly stochastic maps share the uniform mixing
+matrix as a fixed point:
+
+U=1m​𝟏𝟏⊤,Aℓ​U=U​Aℓ=U.U=\frac{1}{m}\mathbf{1}\mathbf{1}^{\top},\qquad A_{\ell}U=UA_{\ell}=U.
+
+(10)
+
+When repeated mixing contracts the remaining stream directions,
+residual products approach UU, making earlier contributions less
+distinguishable across streams even as new branch outputs enter.
+Different sufficiently mixing orders of fixed residual maps then
+approach the same average, consistent with mHC’s weaker permutation
+effects as shown in Figure 6.
+Together, these observations suggest a trade-off: stabilizing residual
+transport can reduce the diversity of long-range routes through which
+additional layers reuse earlier computations.
+
+Figure 11: Measured prefill cost including FLOPs, KV cache memory, Peak GPU memory and GPU hours at sequence length =4096=4096, model size at about 400M, BF16, A100-SXM4-40GB. The dashed line in (a) corresponds to validation loss.
+
+4.4 No Free Lunch: The Accuracy–Efficiency Trade-off of Depth Scaling
+
+Depth scaling is not free even under a fixed parameter budget. Since
+N≈12​L​d2+2​V​dN\approx 12Ld^{2}+2Vd, while the dominant projection cost proportional to L​d2Ld^{2} remains approximately
+constant, quantities proportional to L​dLd increase when scaling depth. For example, during prefill
+with sequence length TT, attention prefill cost scales as 𝒪⁡(T2​L​d)\mathcal{O}(T^{2}Ld) and
+becomes increasingly important in the long-context regime T≫dT\gg d, while KV cache
+memory similarly scales as 𝒪⁡(T​L​d)\mathcal{O}(TLd). We provide the FLOPs counting analysis in Appendix D.
+
+Moreover, the practical latency overhead can exceed the increase suggested by FLOPs alone, as deeper models incur lower hardware utilization. Figure 11 reports
+prefill cost at sequence length T=4096T=4096 for our 400M models in BF16 on
+A100-SXM4-40GB GPUs under specific setting. We measure forward FLOPs and KV-cache size per sequence,
+as well as peak memory and GPU-hours for a batch size of 8.
+A first observation is that depth itself introduces a non-negligible
+systems cost even at a fixed parameter scale. As the aspect ratio decreases
+from 76.0 to 9.1, prefill FLOPs increase from roughly 3.0 to 4.4 TFLOPs per
+sequence, while the KV cache increases by more than 2×2\times. The latter is
+identical across architectures, confirming that this component is intrinsic
+to the width–depth reallocation rather than to a particular residual design.
+More importantly, the practical cost of depth grows substantially
+fast. Peak memory and GPU-hours increase sharply
+toward the deepest configurations. Full AttnRes has the largest peak-memory
+footprint, consistent with its explicit cross-layer source access, whereas HC
+shows the highest measured GPU-hour cost despite having a much smaller
+difference in nominal FLOPs.
+
+Notably, those algorithmic and empirical forward costs do not directly reflect training wall clock. Deeper models incur more sequential execution and smaller matrix multiplications, so their practical cost depends strongly on hardware, kernels, parallelism, and memory behavior. When fixing parameter counts, depth scaling therefore introduces a systems-level efficiency trade-off rather than a universally fixed compute penalty. HC and Full AttnRes obtain better
+modeling performance from additional depth, but realizing these gains at scale
+likely requires architecture–system co-design. In particular, specialized kernels and infrastructure-level aspecs such as pipeline scheduling, communication overlap among others might shape the practical frontier. To facilitate further exploration of these systems-level trade-offs, we release our codebase together with checkpoints spanning the wide range of model aspect ratios.
+
+5 Related Work
+
+Scaling Laws and Model Aspect Ratios.
+
+Scaling laws have primarily characterized language modeling performance as a
+function of model size, data, and training compute Kaplan et al. (2020); Hoffmann et al. (2022).
+Within the regimes considered by early studies, architectural choices such as
+network width and depth were found to have comparatively limited effects once
+model size was controlled Kaplan et al. (2020).
+However, subsequent work has shown that how capacity is allocated across
+architectural dimensions can matter. Levine et al. (2020)
+characterizes distinct depth-efficient and depth-inefficient regimes in
+self-attention. Tay et al. (2021) and Petty et al. (2024) show that model shape can substantially affect downstream fine-tuning performance, implying that deep models potentially have better generalization.
+Relatedly, MobileLLM Liu et al. (2024) demonstrates the practical
+effectiveness of deep-and-thin architectures in the sub-billion-parameter
+regime. More recently, Gemstones McLeish et al. (2025) systematically studies
+scaling across diverse model shapes and shows that scaling-law prescriptions
+can be sensitive to width–depth choices and experimental design.
+
+These studies, however, largely examine model shape on fixed conventional model architectures.
+In contrast, we study width–depth allocation across different normalization and residual
+architectures and show that whether reallocating capacity from width to depth
+is beneficial depends strongly on residual connection design.
+
+Deep Transformer Training and the Curse of Depth.
+
+The original Post-LN Transformer Ba et al. (2016) can exhibit unstable gradients at
+initialization, while Pre-LN substantially improves optimization stability by
+providing better-behaved gradient propagation Xiong et al. (2020). Subsequent work further improves the trainability of deep Transformers through normalization, residual scaling, and initialization. For example, DeepNorm Wang et al. (2024) combines residual scaling with
+depth-aware initialization to stably train Post-LN Transformers with up to thousands
+of layers, while Sandwich-LN Ding et al. (2021); Kim et al. (2025) improves activation-variance
+control and gradient stability through putting
+normalization both before and after the transformation branch.
+
+More recent work has shifted attention from merely training deep models
+to whether their additional layers are effectively utilized. Mix-LN Li et al. (2024) shows that Pre-LN can produce increasingly weak
+gradients in deeper layers and combines Pre- and Post-LN to improve their
+contribution.
+Similarly, the Curse of Depth Sun et al. (2026) attributes ineffective deep
+layers in Pre-LN Transformers to depth-dependent residual-stream variance growth and
+introduces LayerNorm Scaling to strengthen deep-layer updates. Recent approaches further revisit the Pre-/Post-Norm trade-off:
+KEEL Chen & Wei (2026) stabilizes very deep Post-LN Transformers through
+highway-style residual connections, SiameseNorm Li et al. (2026)
+decouples Pre- and Post-Norm behavior using two coupled streams, and
+KiteNorm Trochelmann et al. (2026) regularizes hidden-state variance to
+stabilize Post-LN training.
+
+These studies establish that trainability and depth utilization are distinct:
+a Transformer can be optimized successfully at large architectural depth while
+still deriving limited benefit from its later layers.
+Our work takes the next step by asking whether improved deep-layer utilization
+is sufficient to make depth a favorable scaling axis under a fixed parameter
+budget.
+
+Residual Connections.
+
+Residual connections are a fundamental mechanism for enabling information and
+gradient propagation through deep networks.
+Highway Networks Srivastava et al. (2015) introduced gated shortcuts to
+regulate information flow across layers, while ResNet He et al. (2016)
+established identity residual connections as a simple and effective means of
+optimizing substantially deeper networks.
+Beyond local identity shortcuts, DenseNet Huang et al. (2017) showed the
+benefit of providing layers with direct access to earlier representations,
+motivating richer forms of cross-depth information reuse.
+
+Recent work has generalized this idea in Transformers by making residual
+propagation increasingly learnable.
+DenseFormer Pagliardini et al. (2024) mixes current and preceding
+representations through learned depth-weighted averaging, while
+LAuReL Menghani et al. (2024) augments the canonical residual layer with
+learnable residual mappings.
+Hyper-Connections (HC) Zhu et al. (2025) expand the
+single residual stream into multiple streams with learned read, write, and
+mixing operations. mHC Xie et al. (2025) further constrains these mappings to
+restore the identity-preserving properties required for stable large-scale
+training.
+Complementarily, AttnRes Team et al. (2026b) replace
+fixed residual accumulation with input-dependent attention over preceding
+layer outputs, enabling selective access to computations across depth, and
+Block AttnRes trades this fine-grained access for a more efficient block-wise
+variant.
+Related approaches such as MoDA Zhu et al. (2026) and Depth-Attention Zeng et al. (2026) provide direct cross-layer
+access through depth-wise key–value representations.
+
+While these methods demonstrate that richer residual pathways can improve
+optimization and model quality, they are typically evaluated under different
+model shapes and training settings.
+We instead study them under controlled width–depth aspect ratio scaling, asking whether
+their residual topology actually converts additional architectural depth into
+effective computation.
+
+6 Conclusion
+
+In this work, we introduce DepthBench, a controlled benchmark for studying when architectural depth translates into effective computational depth in Transformers. By systematically varying width–depth aspect ratios under approximately fixed parameter and training budgets, we show that the benefit of allocating more capacity to depth is strongly architecture-dependent. In particular, HC and Full AttnRes consistently benefit from deeper and narrower model shapes, while Pre-LN and most normalization-based variants show much weaker or even unfavorable depth scaling. Our layer-wise analyses further suggest that these gains are associated with more heterogeneous, consequential, and order-sensitive computation across depth, rather than simply improved trainability. We also show the hidden cost of mHC and Block AttnRes. Finally, these gains come with additional efficiency costs, highlighting an important accuracy–efficiency trade-off. Overall, our results identify residual connection design as a key determinant of whether depth can serve as a meaningful scaling axis for Transformer models.
+
+References
+
+      
+Ainslie et al. (2023)
+
+Ainslie, J., Lee-Thorp, J., De Jong, M., Zemlyanskiy, Y., Lebrón, F., and Sanghai, S.
+
+Gqa: Training generalized multi-query transformer models from multi-head checkpoints.
+
+In Proceedings of the 2023 conference on empirical methods in natural language processing, pp.  4895–4901, 2023.
+
+      
+Austin et al. (2021)
+
+Austin, J., Odena, A., Nye, M., Bosma, M., Michalewski, H., Dohan, D., Jiang, E., Cai, C., Terry, M., Le, Q., et al.
+
+Program synthesis with large language models.
+
+arXiv preprint arXiv:2108.07732, 2021.
+
+      
+Ba et al. (2016)
+
+Ba, J. L., Kiros, J. R., and Hinton, G. E.
+
+Layer normalization.
+
+arXiv preprint arXiv:1607.06450, 2016.
+
+      
+Baevski & Auli (2018)
+
+Baevski, A. and Auli, M.
+
+Adaptive input representations for neural language modeling.
+
+arXiv preprint arXiv:1809.10853, 2018.
+
+      
+Black et al. (2022)
+
+Black, S., Biderman, S., Hallahan, E., Anthony, Q., Gao, L., Golding, L., He, H., Leahy, C., McDonell, K., Phang, J., Pieler, M., Prashanth, U. S., Purohit, S., Reynolds, L., Tow, J., Wang, B., and Weinbach, S.
+
+Gpt-neox-20b: An open-source autoregressive language model, 2022.
+
+URL https://arxiv.org/abs/2204.06745.
+
+      
+Chen & Wei (2026)
+
+Chen, C. and Wei, L.
+
+Post-layernorm is back: Stable, expressive, and deep.
+
+arXiv preprint arXiv:2601.19895, 2026.
+
+      
+Chen et al. (2026)
+
+Chen, H., Zhang, H., Li, X., Dong, Y., Shen, K., and Zhu, J.
+
+Nexus: Same pretraining loss, better downstream generalization via common minima.
+
+arXiv preprint arXiv:2604.09258, 2026.
+
+      
+Chen et al. (2021)
+
+Chen, M., Tworek, J., Jun, H., Yuan, Q., Pinto, H. P. D. O., Kaplan, J., Edwards, H., Burda, Y., Joseph, N., Brockman, G., et al.
+
+Evaluating large language models trained on code.
+
+arXiv preprint arXiv:2107.03374, 2021.
+
+      
+Cobbe et al. (2021)
+
+Cobbe, K., Kosaraju, V., Bavarian, M., Chen, M., Jun, H., Kaiser, L., Plappert, M., Tworek, J., Hilton, J., Nakano, R., et al.
+
+Training verifiers to solve math word problems.
+
+arXiv preprint arXiv:2110.14168, 2021.
+
+      
+Csordás et al. (2025)
+
+Csordás, R., Manning, C. D., and Potts, C.
+
+Do language models use their depth efficiently?
+
+In Belgrave, D., Zhang, C., Lin, H., Pascanu, R., Koniusz, P., Ghassemi, M., and Chen, N. (eds.), Advances in Neural Information Processing Systems, volume 38, Main Conference, pp.  160313–160362. Curran Associates, Inc., 2025.
+
+doi: 10.52202/085713-5357.
+
+URL https://proceedings.neurips.cc/paper_files/paper/2025/file/eae3af0f5868f0a2eceb74208966d55b-Paper-Conference.pdf.
+
+      
+Dai et al. (2019)
+
+Dai, Z., Yang, Z., Yang, Y., Carbonell, J. G., Le, Q., and Salakhutdinov, R.
+
+Transformer-xl: Attentive language models beyond a fixed-length context.
+
+In Proceedings of the 57th annual meeting of the association for computational linguistics, pp.  2978–2988, 2019.
+
+      
+Ding et al. (2021)
+
+Ding, M., Yang, Z., Hong, W., Zheng, W., Zhou, C., Yin, D., Lin, J., Zou, X., Shao, Z., Yang, H., et al.
+
+Cogview: Mastering text-to-image generation via transformers.
+
+Advances in neural information processing systems, 34:19822–19835, 2021.
+
+      
+He et al. (2016)
+
+He, K., Zhang, X., Ren, S., and Sun, J.
+
+Deep residual learning for image recognition.
+
+In Proceedings of the IEEE conference on computer vision and pattern recognition, pp.  770–778, 2016.
+
+      
+Hoffmann et al. (2022)
+
+Hoffmann, J., Borgeaud, S., Mensch, A., Buchatskaya, E., Cai, T., Rutherford, E., Casas, D. d. L., Hendricks, L. A., Welbl, J., Clark, A., et al.
+
+Training compute-optimal large language models.
+
+arXiv preprint arXiv:2203.15556, 2022.
+
+      
+Huang et al. (2017)
+
+Huang, G., Liu, Z., Van Der Maaten, L., and Weinberger, K. Q.
+
+Densely connected convolutional networks.
+
+In 2017 IEEE conference on computer vision and pattern recognition (CVPR), pp.  2261–2269. Ieee, 2017.
+
+      
+Kaplan et al. (2020)
+
+Kaplan, J., McCandlish, S., Henighan, T., Brown, T. B., Chess, B., Child, R., Gray, S., Radford, A., Wu, J., and Amodei, D.
+
+Scaling laws for neural language models.
+
+arXiv preprint arXiv:2001.08361, 2020.
+
+      
+Kim et al. (2025)
+
+Kim, J., Lee, B., Park, C., Oh, Y., Kim, B., Yoo, T., Shin, S., Han, D., Shin, J., and Yoo, K. M.
+
+Peri-ln: Revisiting normalization layer in the transformer architecture.
+
+arXiv preprint arXiv:2502.02732, 2025.
+
+      
+Levine et al. (2020)
+
+Levine, Y., Wies, N., Sharir, O., Bata, H., and Shashua, A.
+
+Limits to depth efficiencies of self-attention.
+
+Advances in Neural Information Processing Systems, 33:22640–22651, 2020.
+
+      
+Li et al. (2024)
+
+Li, P., Yin, L., and Liu, S.
+
+Mix-ln: Unleashing the power of deeper layers by combining pre-ln and post-ln.
+
+arXiv preprint arXiv:2412.13795, 2024.
+
+      
+Li et al. (2026)
+
+Li, T., Han, D., Cao, Z., Huang, H., Zhou, M., Chen, M., Zhao, E., Jiang, X., Jiang, G., and Huang, G.
+
+Siamesenorm: Breaking the barrier to reconciling pre/post-norm.
+
+arXiv preprint arXiv:2602.08064, 2026.
+
+      
+Lightman et al. (2024)
+
+Lightman, H., Kosaraju, V., Burda, Y., Edwards, H., Baker, B., Lee, T., Leike, J., Schulman, J., Sutskever, I., and Cobbe, K.
+
+Let’s verify step by step.
+
+In International Conference on Learning Representations, volume 2024, pp.  39578–39601, 2024.
+
+      
+Liu et al. (2026)
+
+Liu, Y., Kangaslahti, S., Liu, Z., and Gore, J.
+
+Inverse depth scaling from most layers being similar.
+
+arXiv preprint arXiv:2602.05970, 2026.
+
+      
+Liu et al. (2024)
+
+Liu, Z., Zhao, C., Iandola, F., Lai, C., Tian, Y., Fedorov, I., Xiong, Y., Chang, E., Shi, Y., Krishnamoorthi, R., et al.
+
+Mobilellm: Optimizing sub-billion parameter language models for on-device use cases.
+
+arXiv preprint arXiv:2402.14905, 2024.
+
+      
+Loshchilov & Hutter (2016)
+
+Loshchilov, I. and Hutter, F.
+
+Sgdr: Stochastic gradient descent with warm restarts.
+
+arXiv preprint arXiv:1608.03983, 2016.
+
+      
+Loshchilov & Hutter (2017)
+
+Loshchilov, I. and Hutter, F.
+
+Decoupled weight decay regularization.
+
+arXiv preprint arXiv:1711.05101, 2017.
+
+      
+McLeish et al. (2025)
+
+McLeish, S., Kirchenbauer, J., Miller, D., Singh, S., Bhatele, A., Goldblum, M., Panda, A., and Goldstein, T.
+
+Gemstones: A model suite for multi-faceted scaling laws.
+
+In Belgrave, D., Zhang, C., Lin, H., Pascanu, R., Koniusz, P., Ghassemi, M., and Chen, N. (eds.), Advances in Neural Information Processing Systems, volume 38, Main Conference, pp.  123419–123454. Curran Associates, Inc., 2025.
+
+doi: 10.52202/085713-4114.
+
+URL https://proceedings.neurips.cc/paper_files/paper/2025/file/b2b781badeeb49896c4b324c466ec442-Paper-Conference.pdf.
+
+      
+Menghani et al. (2024)
+
+Menghani, G., Kumar, R., and Kumar, S.
+
+Laurel: Learned augmented residual layer.
+
+arXiv preprint arXiv:2411.07501, 2024.
+
+      
+Muhtar et al. (2026)
+
+Muhtar, D., Song, X., Pokutta, S., Zimmer, M., Pelleriti, N., Hofmann, T., and Liu, S.
+
+When does sparsity mitigate the curse of depth in llms.
+
+arXiv preprint arXiv:2603.15389, 2026.
+
+      
+Pagliardini et al. (2024)
+
+Pagliardini, M., Mohtashami, A., Fleuret, F., and Jaggi, M.
+
+Denseformer: Enhancing information flow in transformers via depth weighted averaging.
+
+Advances in neural information processing systems, 37:136479–136508, 2024.
+
+      
+Penedo et al. (2024)
+
+Penedo, G., Kydlíček, H., allal, L. B., Lozhkov, A., Mitchell, M., Raffel, C., Von Werra, L., and Wolf, T.
+
+The fineweb datasets: Decanting the web for the finest text data at scale.
+
+In Globerson, A., Mackey, L., Belgrave, D., Fan, A., Paquet, U., Tomczak, J., and Zhang, C. (eds.), Advances in Neural Information Processing Systems, volume 37, pp.  30811–30849. Curran Associates, Inc., 2024.
+
+doi: 10.52202/079017-0970.
+
+URL https://proceedings.neurips.cc/paper_files/paper/2024/file/370df50ccfdf8bde18f8f9c2d9151bda-Paper-Datasets_and_Benchmarks_Track.pdf.
+
+      
+Petty et al. (2024)
+
+Petty, J., van Steenkiste, S., Dasgupta, I., Sha, F., Garrette, D., and Linzen, T.
+
+The impact of depth on compositional generalization in transformer language models.
+
+In Proceedings of the 2024 Conference of the North American Chapter of the Association for Computational Linguistics: Human Language Technologies (Volume 1: Long Papers), pp.  7239–7252, 2024.
+
+      
+Porian et al. (2024)
+
+Porian, T., Wortsman, M., Jitsev, J., Schmidt, L., and Carmon, Y.
+
+Resolving discrepancies in compute-optimal scaling of language models.
+
+Advances in Neural Information Processing Systems, 37:100535–100570, 2024.
+
+      
+Rein et al. (2023)
+
+Rein, D., Hou, B. L., Stickland, A. C., Petty, J., Pang, R. Y., Dirani, J., Michael, J., and Bowman, S. R.
+
+Gpqa: A graduate-level google-proof q&a benchmark.
+
+arXiv preprint arXiv:2311.12022, 2023.
+
+      
+Sanford et al. (2024)
+
+Sanford, C., Hsu, D., and Telgarsky, M.
+
+Transformers, parallel computation, and logarithmic depth.
+
+arXiv preprint arXiv:2402.09268, 2024.
+
+      
+Shazeer (2020)
+
+Shazeer, N.
+
+Glu variants improve transformer.
+
+arXiv preprint arXiv:2002.05202, 2020.
+
+      
+Srivastava et al. (2015)
+
+Srivastava, R. K., Greff, K., and Schmidhuber, J.
+
+Highway networks.
+
+arXiv preprint arXiv:1505.00387, 2015.
+
+      
+Su et al. (2024)
+
+Su, J., Ahmed, M., Lu, Y., Pan, S., Bo, W., and Liu, Y.
+
+Roformer: Enhanced transformer with rotary position embedding.
+
+Neurocomputing, 568:127063, 2024.
+
+      
+Sun et al. (2026)
+
+Sun, W., Song, X., Li, P., Yin, L., Zheng, Y., and Liu, S.
+
+The curse of depth in large language models, 2026.
+
+URL https://arxiv.org/abs/2502.05795.
+
+      
+Tay et al. (2021)
+
+Tay, Y., Dehghani, M., Rao, J., Fedus, W., Abnar, S., Chung, H. W., Narang, S., Yogatama, D., Vaswani, A., and Metzler, D.
+
+Scale efficiently: Insights from pre-training and fine-tuning transformers.
+
+arXiv preprint arXiv:2109.10686, 2021.
+
+      
+Team et al. (2026a)
+
+Team, K., Bai, T., Bai, Y., Bao, Y., Cai, J., Cai, X., Cao, P., Cao, Y., Chai, Z., Charles, Y., et al.
+
+Kimi k3: Open frontier intelligence.
+
+arXiv preprint arXiv:2607.24653, 2026a.
+
+      
+Team et al. (2026b)
+
+Team, K., Chen, G., Zhang, Y., Su, J., Xu, W., Pan, S., Wang, Y., Wang, Y., Chen, G., Yin, B., et al.
+
+Attention residuals.
+
+arXiv preprint arXiv:2603.15031, 2026b.
+
+      
+Team (2026)
+
+Team, T. M. A.
+
+Mai-thinking-1: Building a hill-climbing machine.
+
+Technical report, Microsoft AI, 2026.
+
+URL https://microsoft.ai/pdf/mai-thinking-1.pdf.
+
+      
+Trochelmann et al. (2026)
+
+Trochelmann, L. A., Movahedi, S., Liu, S., and Orvieto, A.
+
+Kitenorm: Variance regularisation for stable and scalable post-ln transformers.
+
+In High-dimensional Learning Dynamics 2026, 2026.
+
+      
+Vaswani et al. (2017)
+
+Vaswani, A., Shazeer, N., Parmar, N., Uszkoreit, J., Jones, L., Gomez, A. N., Kaiser, Ł., and Polosukhin, I.
+
+Attention is all you need.
+
+Advances in neural information processing systems, 30, 2017.
+
+      
+Wang et al. (2024)
+
+Wang, H., Ma, S., Dong, L., Huang, S., Zhang, D., and Wei, F.
+
+Deepnet: Scaling transformers to 1,000 layers.
+
+IEEE Transactions on Pattern Analysis and Machine Intelligence, 46(10):6761–6774, 2024.
+
+      
+Welbl et al. (2017)
+
+Welbl, J., Liu, N. F., and Gardner, M.
+
+Crowdsourcing multiple choice science questions.
+
+In Derczynski, L., Xu, W., Ritter, A., and Baldwin, T. (eds.), Proceedings of the 3rd Workshop on Noisy User-generated Text, pp.  94–106, Copenhagen, Denmark, September 2017. Association for Computational Linguistics.
+
+doi: 10.18653/v1/W17-4413.
+
+URL https://aclanthology.org/W17-4413/.
+
+      
+Xie et al. (2025)
+
+Xie, Z., Wei, Y., Cao, H., Zhao, C., Deng, C., Li, J., Dai, D., Gao, H., Chang, J., Yu, K., et al.
+
+mhc: Manifold-constrained hyper-connections.
+
+arXiv preprint arXiv:2512.24880, 2025.
+
+      
+Xiong et al. (2020)
+
+Xiong, R., Yang, Y., He, D., Zheng, K., Zheng, S., Xing, C., Zhang, H., Lan, Y., Wang, L., and Liu, T.
+
+On layer normalization in the transformer architecture.
+
+In International conference on machine learning, pp.  10524–10533. PMLR, 2020.
+
+      
+Xu et al. (2026)
+
+Xu, A., Lin, B., Xue, B., Wang, B., Xu, B., Wu, B., Zhang, B., Lin, C., Dong, C., Ling, C., et al.
+
+Deepseek-v4: Towards highly efficient million-token context intelligence.
+
+arXiv preprint arXiv:2606.19348, 2026.
+
+      
+Yang et al. (2025)
+
+Yang, A., Li, A., Yang, B., Zhang, B., Hui, B., Zheng, B., Yu, B., Gao, C., Huang, C., Lv, C., Zheng, C., Liu, D., Zhou, F., Huang, F., Hu, F., Ge, H., Wei, H., Lin, H., Tang, J., Yang, J., Tu, J., Zhang, J., Yang, J., Yang, J., Zhou, J., Zhou, J., Lin, J., Dang, K., Bao, K., Yang, K., Yu, L., Deng, L., Li, M., Xue, M., Li, M., Zhang, P., Wang, P., Zhu, Q., Men, R., Gao, R., Liu, S., Luo, S., Li, T., Tang, T., Yin, W., Ren, X., Wang, X., Zhang, X., Ren, X., Fan, Y., Su, Y., Zhang, Y., Zhang, Y., Wan, Y., Liu, Y., Wang, Z., Cui, Z., Zhang, Z., Zhou, Z., and Qiu, Z.
+
+Qwen3 technical report.
+
+arXiv preprint arXiv:2505.09388, 2025.
+
+      
+Yang et al. (2026)
+
+Yang, W., Ma, Y., Conzelmann, A., Zheng, X., Mahoney, M. W., Rusch, T. K., and Liu, S.
+
+Alphaq: Calibration-free bit allocation for mixture-of-experts quantization.
+
+arXiv preprint arXiv:2606.04980, 2026.
+
+      
+Zeng et al. (2026)
+
+Zeng, B., Hao, Y., Wang, Z., Song, S., Li, H., Song, F., Liu, Y., He, Z., Wang, X., and Lin, Z.
+
+Depth-attention: Cross-layer value mixing for language models.
+
+arXiv preprint arXiv:2606.05014, 2026.
+
+      
+Zhang & Sennrich (2019)
+
+Zhang, B. and Sennrich, R.
+
+Root mean square layer normalization.
+
+Advances in neural information processing systems, 32, 2019.
+
+      
+Zhu et al. (2025)
+
+Zhu, D., Huang, H., Huang, Z., Zeng, Y., Mao, Y., Wu, B., Min, Q., and Zhou, X.
+
+Hyper-connections.
+
+In International Conference on Learning Representations, volume 2025, pp.  97183–97219, 2025.
+
+      
+Zhu et al. (2026)
+
+Zhu, L., Fang, Y., Liao, B., Wang, S., Cheng, T., Huang, Z., Chen, C., Wei, L., Zeng, Y., Wang, Y., et al.
+
+Mixture-of-depths attention.
+
+arXiv preprint arXiv:2603.15619, 2026.
+
+    
+
+Appendix A Architecture-specific Settings
+
+All variants share the LLaMA-like backbone described in
+Section 2.1. Here we record every architecture-specific choice that deviates from it.
+Table 6 summarises the resulting parameter counts.
+
+Pre-LN Xiong et al. (2020).
+
+The reference block hℓ=hℓ−1+Fℓ​(RMSNorm⁡(hℓ−1))h_{\ell}=h_{\ell-1}+F_{\ell}(\mathrm{RMSNorm}(h_{\ell-1}))
+with one pre-normalisation per sub-layer and no additional parameters.
+
+Sandwich-LN Ding et al. (2021).
+
+Each sub-layer output is normalised a second time before the residual
+addition,
+hℓ=hℓ−1+RMSNormout​(Fℓ​(RMSNormin​(hℓ−1)))h_{\ell}=h_{\ell-1}+\mathrm{RMSNorm}_{\text{out}}\!\big(F_{\ell}(\mathrm{RMSNorm}_{\text{in}}(h_{\ell-1}))\big),
+giving four RMSNorms per block. The output norms are initialised to the
+identity (unit scale). This adds 2​d2d parameters per block.
+
+LayerNorm Scaling (LNS) Sun et al. (2026).
+
+The normalised input of both sub-layers in block ℓ\ell (1-indexed) is
+multiplied by 1/ℓ1/\sqrt{\ell} before entering attention and the feed-forward
+network; the same factor is used for both sub-layers of a block, so it ranges
+from 11 in the first block to 1/L1/\sqrt{L} in the last (e.g., 0.200.20 at L=24L{=}24,
+0.180.18 at L=32L{=}32). LNS introduces no parameters but requires a
+5×5\times larger optimal learning rate (1×10−21\times 10^{-2}) than the other variants.
+
+DeepNorm Wang et al. (2024).
+
+Based on Post-LN Ba et al. (2016), DeepNorm up-scales the residual connection before performing layer
+normalization.
+
+hℓ=LN⁡(α​hℓ−1+Fℓ​(hℓ−1)),α=(2​L)1/4,h_{\ell}=\mathrm{LN}\big(\alpha\,h_{\ell-1}+F_{\ell}(h_{\ell-1})\big),\qquad\alpha=(2L)^{1/4},
+
+with α\alpha ranging from 2.382.38 at L=16L{=}16 to 2.832.83 at L=32L{=}32.
+Following the original recipe Wang et al. (2024), the block normalisation is a mean-centring
+LayerNorm (without bias) rather than RMSNorm, while the head normalisation
+remains RMSNorm.
+Initialisation follows DeepNet Wang et al. (2024): the value and output projections of attention
+and all three feed-forward matrices are scaled by
+β=(8L)−1/4\beta=(8L)^{-1/4} (std 0.02,β≈0.00540.02,\beta\approx 0.0054 at L=24L{=}24); query,
+key, embedding, and head weights keep std 0.020.02.
+DeepNorm is trained with optimal learning rate 1×10−31\times 10^{-3}.
+
+KEEL Chen & Wei (2026).
+
+KEEL combines pre- and post-normalisation with a large residual gain,
+
+hℓ=RMSNormpost​(α​hℓ−1+Fℓ​(RMSNormpre​(hℓ−1))),α=total number of sub-layers,h_{\ell}=\mathrm{RMSNorm}_{\text{post}}\big(\alpha\,h_{\ell-1}+F_{\ell}(\mathrm{RMSNorm}_{\text{pre}}(h_{\ell-1}))\big),\qquad\alpha=\texttt{total number of sub-layers},
+
+where α\alpha counts attention and feed-forward sub-layers separately.
+The first block is treated specially: its attention sub-layer is a plain
+Pre-LN update (no post-norm, no residual up-scaling), and its feed-forward sub-layer is
+both pre-normarlised and post-normalised without residual up-scaling.
+KEEL adds dd parameters in the first block and 2​d2d in every other block.
+
+AttnRes (Full) Team et al. (2026b).
+
+Every sub-layer replaces the residual sum by a softmax-weighted mixture over
+the outputs of all preceding sub-layers and the embedding, i.e. the sources
+are individual sub-layer outputs rather than accumulated hidden states.
+The attention sub-layer of block ℓ\ell mixes 2​ℓ+12\ell{+}1 sources, the
+feed-forward sub-layer 2​ℓ+22\ell{+}2, and the output head 2​L+12L{+}1
+(4949 at L=24L{=}24).
+Each sub-layer owns a learned query vector 𝐰∈ℝd\mathbf{w}\in\mathbb{R}^{d} and a
+per-query RMSNorm gain applied to the keys, and scores are
+𝐰⊤​rmsnorm​(𝐯𝐢)\mathbf{w}^{\top}\texttt{rmsnorm}(\mathbf{v_{i}}) with softmax temperature
+11 (no 1/d1/\sqrt{d} scaling).
+The mixture is RMS-normalised with the consuming sub-layer’s pre-norm weights
+inside the fused kernel, so the standard pre-normalisation is folded into the
+mixing step, and the Language modeling (LM) head likewise consumes a mixture normalised with the LM head
+norm.
+All query vectors, including the LM head query, are zero-initialised, so training
+starts from uniform averaging over sources.
+The first block’s attention reads the embedding directly and has no query.
+Query vectors and key gains are subject to the global weight decay.
+AttnRes adds 2​d2d parameters per sub-layer plus 2​d2d for the head.
+
+AttnRes (Block) Team et al. (2026b).
+
+Block AttnRes uses the same block, kernel, initialisation, and parameter
+count as Full AttnRes and differs only in the depth mixing schedule.
+Sub-layer outputs are accumulated into a running sum like Pre-LN. At every bb-th
+sub-layer (block size b=(2​L)/8b=(2L)/8: 4,5,6,7,84,5,6,7,8 sub-layers for L=16,20,24,28,32L=16,20,24,28,32) the
+running sum is frozen as a new source and reset.
+Each mixture is taken over the frozen block sums and the current running sum,
+so the network is always partitioned into 2​L/b=82L/b=8 55
+              5
+              
+              
+              
+              
+              
+              
+              
+            We follow the same recipe in AttnRes report Team et al. (2026b) and Kimi K3 report Team et al. (2026a) for choosing block size, i.e., fixing the number of blocks at approximately 8. blocks and the head
+mixes the embedding with eight block outputs.
+For even bb the boundaries fall on attention sub-layers only; for odd bb
+(L=20L{=}20, 2828) they alternate between attention and feed-forward
+sub-layers.
+
+Hyper-Connections (HC) Zhu et al. (2025).
+
+We use n=4n=4 residual streams, with an HC connector replacing the residual
+addition around each pre-normalised attention and FFN branch.
+Routing combines learned static coefficients with input-dependent tanh\tanh
+corrections projected from each affine-free RMS-normalised stream.
+Routing parameters use BF16. Dynamic projections are zero-initialised,
+with two learned scalar gains initialised to 0.010.01.
+The initial residual map is the identity.
+Zero-indexed sub-layer kk reads only stream kmodnk\bmod n and writes its
+output to all streams, with unit read and write weights.
+Attention output and FFN down-projections are additionally scaled by
+1/n=1/21/\sqrt{n}=1/2 at initialisation. Static routing weights receive no weight
+decay, while dynamic projections use 0.10.1.
+Embeddings are replicated across streams, which are summed before the
+final RMSNorm and LM head.
+
+Manifold-Constrained Hyper-Connections (mHC) Xie et al. (2025).
+
+We use Liger Kernel 0.8.066
+              6
+              
+              
+              
+              
+              
+              
+              
+            https://github.com/linkedin/Liger-Kernel/tree/v0.8.0
+with n=4n=4 streams and 20 Sinkhorn–Knopp iterations.
+Each attention and FFN connector replaces the standard residual addition
+around the pre-normalised branch. A linear projection of the affine-free
+RMS-normalised, concatenated streams produces input-dependent routing
+logits: read weights use sigmoid, write weights use twice sigmoid, and
+residual maps use Sinkhorn normalisation, without tanh\tanh.
+RMS and Sinkhorn epsilons are 10−610^{-6}. The read-weight epsilon is zero.
+Projection weights and branch computation use BF16, while routing biases,
+learned gains, and coefficient normalisation use FP32.
+
+We initialise the dynamic projection Φ\Phi to zero and its three scalar
+gains to 0.010.01. At zero-indexed sub-layer kk, read biases are +8+8 for
+stream kmodnk\bmod n and −8-8 otherwise; write biases are zero; residual
+biases are 00 on the diagonal and −8-8 off-diagonal (the 0/-8 GAP-8 init mentioned in Figure 12).
+This gives approximately one-hot reads, unit writes, and near-identity
+residual mixing, overriding Liger’s default initialisation.
+Attention output and FFN down-projection weights are scaled by
+1/n=1/21/\sqrt{n}=1/2 after the base initialisation with std 0.020.02.
+Biases and scalar gains receive no weight decay, while Φ\Phi uses 0.10.1.
+Embeddings are replicated across streams, which are averaged before the
+final RMSNorm and LM head.
+
+Mixture-of-Depth Attention (MoDA) Zhu et al. (2026).
+
+We use Pre-LN MoDA with the authors’ v17 Triton kernel, patched
+for our GPU types and head dimensions. RMSNorm precedes both attention
+and the FFN. Attention uses one softmax over causal sequence KV and
+earlier-layer, same-token depth KV, with scale
+1/dhead1/\sqrt{d_{\mathrm{head}}}. Attention KV projections are reused;
+FFN branches add KV projections, except in the final block where no later
+layer reads them. The baseline’s RoPE and additive residuals are retained.
+
+Although the original study favours Post-LN (Zhu et al., 2026), it optimises
+poorly under our shared recipe. As shown in
+Table 5, at L=24L=24 and learning rate
+2×10−32\times 10^{-3}, Post-LN MoDA ends at validation CE 3.8423.842 versus 2.7642.764
+for Pre-LN MoDA. Reducing the learning rate to 1×10−31\times 10^{-3} gives the best tested
+Post-LN MoDA result, 2.9122.912, still above Pre-LN MoDA. We therefore retain Pre-LN MoDA
+for the shape comparison.
+
+Table 5: Validation loss for MoDA normalization variants (L=24L=24 model).
+
+Peak LR
+5×10−35\times 10^{-3}
+2×10−32\times 10^{-3}
+1×10−31\times 10^{-3}
+5×10−45\times 10^{-4}
+2×10−42\times 10^{-4}
+
+Pre-LN MoDA
+2.775
+2.764
+2.773
+2.864
+–
+
+Post-LN MoDA
+4.893
+3.842
+2.912
+2.933
+3.443
+
+Table 6: Total parameters and overhead relative to Pre-LN at L=24L=24
+(dmodel=1024d_{\text{model}}{=}1024). 
+
+Architecture
+Parameters
+Δ\Delta vs. Pre-LN
+
+Pre-LN / LNS / DeepNorm
+405.41M
+—
+
+Sandwich-LN
+405.46M
++0.049+0.049M
+
+KEEL
+405.45M
++0.048+0.048M
+
+AttnRes (Full / Block)
+405.51M
++0.098+0.098M
+
+HC (n=4n{=}4)
+405.70M
++0.296+0.296M
+
+mHC (n=4n{=}4)
+410.13M
++4.72+4.72M
+
+MoDA
+453.64M
++48.2+48.2M
+
+Appendix B Complete Model Configurations
+
+Tables 3,
+7,
+8 and 9 summarize the complete model configurations used in our experiments.
+
+For the 400M benchmark, we use (L,d)=(24,1024)(L,d)=(24,1024) as the reference configuration. This is a convenient and representative Transformer shape: d=1024d=1024 is a standard hidden dimension, gives a head dimension of 64 with 16 attention heads, and results in a model of approximately 405M parameters under our backbone. We construct the remaining shapes around this reference by trading width for depth, extending from the shallow–wide (16,1216)(16,1216) configuration to the substantially deeper (70,640)(70,640) configuration. The reference shape also serves as the anchor for our iso-backbone study, making the two experimental settings directly comparable.
+
+For the 1.6B experiments, we choose (L,d)=(28,2048)(L,d)=(28,2048) as the reference shape, matching the same Qwen3-1.7B (Yang et al., 2025) shape to define our larger-scale backbone. In particular, it uses dff=6144d_{\mathrm{ff}}=6144, 16 query heads, 8 key–value heads, and head dimension 128. We then construct two deeper and narrower variants, (40,1728)(40,1728) and (54,1504)(54,1504), while keeping the total model size close to 1.6B. This gives three representative aspect ratios, 73.1, 43.2, and 27.9, covering a comparable shallow-to-deep range to the main 400M study.
+
+The multi-scale 200M–500M suite is designed to preserve approximately the same three width–depth regimes across model scales. We use aspect ratios near 28, 43, and 76, corresponding to the deep, intermediate, and shallow reference points in the 400M sweep. For example, at 400M these are exactly (32,896)(32,896), (24,1024)(24,1024), and (16,1216)(16,1216). At other parameter scales, we adjust LL and dd to reproduce these aspect ratios as closely as possible while keeping the total parameter count matched within each scale. This construction allows us to test whether the preferred width–depth allocation changes with model size rather than with a particular absolute choice of width or depth.
+
+Table 7: Iso-backbone 300M model configurations
+
+Layers
+Hidden
+Intermediate
+Heads
+Head Dim.
+Aspect Ratio
+Backbone Size
+Backbone Diff.
+Total Size
+
+16
+1248
+3328
+16
+78
+78.00
+299M
+−1.11%-1.11\%
+425M
+
+24
+1024
+2736
+16
+64
+42.67
+302M
+0.00%\phantom{+}0.00\%
+405M
+
+32
+896
+2400
+16
+56
+28.00
+309M
++2.26%+2.26\%
+399M
+
+42
+768
+2048
+16
+48
+18.29
+297M
+−1.69%-1.69\%
+375M
+
+70
+608
+1632
+16
+38
+8.69
+312M
++3.15%+3.15\%
+373M
+
+84
+544
+1456
+16
+34
+6.48
+299M
+−0.99%-0.99\%
+354M
+
+Table 8: Model configurations for the depth scaling ladder across 200M–500M scales.
+
+Layers
+Hidden
+Intermediate
+Heads
+Head Dim.
+Aspect Ratio
+Backbone Size
+Total Size
+Total Diff.
+
+200M – 4B training tokens
+
+24
+672
+1792
+16
+42
+28.00
+130M
+198M
+−3.42%-3.42\%
+
+18
+768
+2048
+16
+48
+42.67
+127M
+205M
+0.00%0.00\%
+
+12
+896
+2400
+16
+56
+74.67
+116M
+206M
++0.69%+0.69\%
+
+300M – 6B training tokens
+
+28
+800
+2144
+16
+50
+28.57
+216M
+296M
++1.09%+1.09\%
+
+21
+896
+2400
+16
+56
+42.67
+203M
+293M
+0.00%0.00\%
+
+14
+1056
+2816
+16
+66
+75.43
+187M
+294M
++0.18%+0.18\%
+
+400M – 8B training tokens
+
+32
+896
+2400
+16
+56
+28.00
+309M
+399M
+−1.49%-1.49\%
+
+24
+1024
+2736
+16
+64
+42.67
+302M
+405M
+0.00%0.00\%
+
+16
+1216
+3248
+16
+76
+76.00
+284M
+406M
++0.28%+0.28\%
+
+500M – 10B training tokens
+
+34
+992
+2656
+16
+62
+29.18
+403M
+502M
+−0.42%-0.42\%
+
+26
+1120
+2992
+16
+70
+43.08
+392M
+504M
+0.00%0.00\%
+
+17
+1344
+3584
+16
+84
+79.06
+368M
+504M
+−0.16%-0.16\%
+
+Table 9: 1.6B model configurations across different width–depth aspect ratios.
+
+Layers
+Hidden
+Intermediate
+Q/KV Heads
+Head Dim.
+Aspect Ratio
+Backbone Size
+Total Size
+Total Diff.
+
+28
+2048
+6144
+16 / 8
+128
+73.14
+1.409B
+1.615B
+0.00%0.00\%
+
+40
+1728
+5184
+16 / 8
+108
+43.20
+1.433B
+1.607B
+−0.51-0.51%
+
+54
+1504
+4512
+16 / 8
+94
+27.85
+1.466B
+1.617B
++0.11%+0.11\%
+
+Figure 12: Learn rate sweep over the architectures. We choose the same optimal learning rate for Block AttnRes as for Full AttnRes. For mHC, we used Legacy near-uniform init for the learning rate sweep, which differs very slightly from the results reported in the main text using 0/-8 gap-8 init.
+
+Appendix C Learning Rates & Their Impact
+
+Figure 12 presents the learning-rate sweeps for the architectures evaluated in DepthBench across different model shapes. These results are used to select the architecture-specific learning rates adopted in our main results.
+
+Figure 13 shows the analyses in Section 4.1 can be affected by the choice of learning rate. While 2×10−32\times 10^{-3} is optimal for most architectures, LNS is substantially more sensitive and achieves its best performance at a much larger learning rate of 1×10−21\times 10^{-2}, which correspondingly affects its layer-wise analysis.
+
+Figure 13: The analyses in Section 4.1 can be affected by the choice of learning rate.
+
+Appendix D FLOP Accounting
+
+We report forward pass FLOPs using the convention that one multiply–add counts as two FLOPs. We count the dominant matrix multiplications and vector dot products, but omit secondary operations like element-wise functions or RMSNorm. We follow the notation used throughout the paper: TT is the sequence length, L=nlayerL=n_{\mathrm{layer}} is the number of Transformer layers, d=dmodeld=d_{\mathrm{model}} is the hidden dimension, dffd_{\mathrm{ff}} is the FFN intermediate dimension, VV is the vocabulary size, and mm is the number of residual streams for HC and mHC. We use m=4m=4 in all experiments.
+
+Pre-LN Transformer.
+
+For the baseline Transformer, we count the four attention projections Q,K,V,OQ,K,V,O, the three SwiGLU projections, the causal attention matrix products, and the LM head. The resulting cost is
+
+FPre​-​LN=L⁡(8​T​d2+6​T​d​dff+2​T2​d)+Fhead,F_{\mathrm{Pre\text{-}LN}}=L\left(8Td^{2}+6Td\,d_{\mathrm{ff}}+2T^{2}d\right)+F_{\mathrm{head}},
+
+where
+
+Fhead={2​T​d​V,for logits at all positions,2​d​V,for final position logits.F_{\mathrm{head}}=\begin{cases}2TdV,&\text{for logits at all positions},\\
+2dV,&\text{for final position logits}.\end{cases}
+
+The 2​T2​d2T^{2}d term accounts for both Q​K⊤QK^{\top} and P​VPV under causal attention. Each product would cost 2​T2​d2T^{2}d if evaluated densely, but we follow the convention that a causal kernel evaluates approximately half of the T2T^{2} query–key pairs and that the two products together cost approximately 2​T2​d2T^{2}d. A dense implementation that evaluates the full attention matrix would instead require approximately 4​T2​d4T^{2}d.
+
+HC.
+
+HC replaces the residual addition around each attention and FFN sublayer with a hyper-connection, giving 2​L2L connectors. We count the dynamic routing projections and the read, residual mixing, and write operations, while omitting normalization and elementwise operations. The additional cost is
+
+Δ​FHC=2​L​[2​T​m​d​(m+1)+2​T​m​d+2​T​m​(m+1)​d+2​T​m​d].\Delta F_{\mathrm{HC}}=2L\left[2Tmd(m+1)+2Tmd+2Tm(m+1)d+2Tmd\right].
+
+For m=4m=4,
+
+Δ​FHC=192​T​d​L.\Delta F_{\mathrm{HC}}=192\,TdL.
+
+mHC.
+
+mHC likewise introduces one connector around each attention and FFN sub-layer. Its dominant additional cost is the projection of the flattened m​dmd-dimensional residual state to the m2+2​mm^{2}+2m routing logits, followed by the read, m×mm\times m residual-stream mixing, and write operations. RMSNorm, sigmoid evaluations, and Sinkhorn–Knopp normalization (which is done entirely on-chip over very small matrices) are omitted under our FLOP convention. Thus,
+
+Δ​FmHC=2​L​[2​T​m​d​(m2+2​m)+2​T​m​d+2​T​m2​d+2​T​m​d].\Delta F_{\mathrm{mHC}}=2L\left[2Tmd(m^{2}+2m)+2Tmd+2Tm^{2}d+2Tmd\right].
+
+For m=4m=4,
+
+Δ​FmHC=480​T​d​L.\Delta F_{\mathrm{mHC}}=480\,TdL.
+
+The higher FLOP cost of mHC relative to HC is therefore dominated by its m​d→m2+2​mmd\rightarrow m^{2}+2m routing projection rather than by the Sinkhorn iterations.
+
+Full AttnRes.
+
+Full AttnRes scores each preceding residual source using the query–source dot product w⊤​viw^{\top}v_{i} and forms a weighted sum of the source vectors. For each source, these two operations cost 2​T​d2Td FLOPs each, giving 4​T​d4Td FLOPs per source. Source normalization and the softmax over depth are omitted. The first attention sub-layer reads the embedding directly and requires no depth-mixing operation. The remaining sub-layers and the LM-head readout mix 2,3,…,2​L+12,3,\ldots,2L+1 sources, respectively. Hence,
+
+Δ​FFull=4​T​d​∑ℓ=22​L+1ℓ=4​T​d​L​(2​L+3),\Delta F_{\mathrm{Full}}=4Td\sum_{\ell=2}^{2L+1}\ell=4TdL(2L+3),
+
+and we further approximate for simplicity
+
+Δ​FFull≈8​T​d​L2.\Delta F_{\mathrm{Full}}\approx 8TdL^{2}.
+
+Block AttnRes.
+
+Block AttnRes uses the same depth-mixing operation but accumulates sub-layer outputs within blocks. Following our experimental setup, the 2​L2L attention and FFN sub-layers are divided into eight blocks (more blocks are possible, but here we use 8 following their recommendations) with block size
+
+b=2​L8.b=\frac{2L}{8}.
+
+Indexing the sub-layers by k=0,…,2​L−1k=0,\ldots,2L-1, the first attention sub-layer (k=0k=0) reads the embedding directly and requires no depth-mixing operation. For k=1,…,2​L−1k=1,\ldots,2L-1, the mixture contains the embedding, the current running block sum, and one additional frozen source for every completed block, giving
+
+2+⌊kb⌋2+\left\lfloor\frac{k}{b}\right\rfloor
+
+sources. The LM head mixes the embedding with the eight completed block outputs, giving nine sources. The additional cost is therefore
+
+Δ​FBlock=4​T​d​[∑k=12​L−1(2+⌊kb⌋)+9],b=2​L8.\Delta F_{\mathrm{Block}}=4Td\left[\sum_{k=1}^{2L-1}\left(2+\left\lfloor\frac{k}{b}\right\rfloor\right)+9\right],\qquad b=\frac{2L}{8}.
+
+Appendix E Complete Results of Causal Score, Permutation Score and Angular Distance
+
+This section reports the complete layer-pair heatmaps in Section 4.1 for all 10
+architectures at L=16L=16, 2424, and 3232.
+
+Causal score: entry (s,ℓ)(s,\ell) measures the effect of skipping layer ss on the
+update of a later layer ℓ\ell.
+
+Permutation score: entry (ℓ1,ℓ2)(\ell_{1},\ell_{2}) measures the effect of swapping
+layers ℓ1<ℓ2\ell_{1}<\ell_{2}; blue means the two layers are interchangeable, red that
+their order matters.
+
+Angular distance: entry (ℓ,n)(\ell,n) is the distance between the residual state
+after layer ℓ\ell and the state nn layers later (ℓ=0\ell=0 is the embedding).
+
+Figure 14: Causal score for all architectures at L=16L=16, 2424, and 3232 (top to bottom).
+
+Figure 15: Permutation score for all architectures at L=16L=16, 2424, and 3232 (top to bottom).
+
+Figure 16: Angular distance for all architectures at L=16L=16, 2424, and 3232 (top to bottom).
+
+  
+    Experimental support, please
+    view the build logs
+    for errors. Generated by
+    
+      
+        L
+        A
+        T
+        E
+      
+      xml
+      
+    .
+  
+
+  
+    Instructions for reporting errors
+
+    We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+      support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+      methods listed below:
+
+    
+      Click the "Report Issue" (
+            
+          ) button, located in the page header.
+
+    
+    Tip: You can select the relevant text first, to include it in your report.
+
+    Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+      may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+      should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+      all.
+
+    Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+
+  
+
+  
+    
+      
+        We gratefully acknowledge support from our major funders,
+        member institutions, ,
+        and all contributors.
+      
+
+      
+        About ·
+        Help ·
+        Contact ·
+        Subscribe ·
+        Copyright ·
+        Privacy ·
+        Accessibility ·
+        Operational Status (opens in new tab)

@@ -1,0 +1,2263 @@
+diff --git a/aletheia/safety.py b/aletheia/safety.py
+index 3bc9d49..dd19fc2 100644
+--- a/aletheia/safety.py
++++ b/aletheia/safety.py
+@@ -6,10 +6,14 @@ pure Python 3 stdlib deterministic scanners integrated into `aletheia audit-chec
+   - CYA-GAP-01: Hidden / Trojan-Source Unicode (ZWSP/BOM, U+00AD soft hyphen, U+2061..2064 invisible operators,
+                 CVE-2021-42574 BiDi controls, Variation Selectors U+FE00..FE0F & U+E0100..E01EF, Unicode Tags)
+   - CYA-GAP-02: Unpinned MCP tags, auto-yes package runners (shell + single/multi-line JSON/YAML),
+-                permission-bypass flags, and session hooks
+-  - CYA-GAP-03: Unguarded recursive force-delete of shell/Makefile variables across shell scripts, YAML `run:`,
+-                command substitutions, backslash continuations, `xargs`, `sh -c`, and Makefiles without top-level
+-                non-conditional/non-heredoc `set -u` (guards unset only) or `${VAR:?}` (guards unset and empty)
++                duplicate JSON keys, bounded-depth JSON traversal, permission-bypass flags, and session hooks
++  - CYA-GAP-03: (a) Unguarded recursive force-delete of shell/Makefile variables without
++                top-level non-conditional/non-heredoc `set -u` (guards unset only) or `${VAR:?}`
++                (guards unset and empty); and (b) unconditional detection of dynamic-execution and
++                deletion-wrapper evasions (eval-wrapped deletion, find delete and -exec removal
++                actions, busybox deletion wrappers, xargs removal invocations including spaceless
++                forms, and printf piped to shell interpreters), which fire regardless of `set -u`,
++                `${VAR:?}`, or literal paths.
+   - CYA-GAP-04: Untrusted CI workflow privilege (`pull_request_target` with secrets, `secrets: inherit`, write
+                 permissions, or untrusted PR head checkout via dot/bracket exprs, step outputs, `pull/N/head`, or `gh pr checkout`)
+   - CYA-GAP-05: Prose-only governance illusions & host-home tilde path dependencies in rule/prompt docs
+@@ -17,6 +21,7 @@ pure Python 3 stdlib deterministic scanners integrated into `aletheia audit-chec
+ """
+ from __future__ import annotations
+ 
++import errno
+ import json
+ import os
+ from pathlib import Path
+@@ -24,67 +29,102 @@ import re
+ import stat
+ from typing import Any
+ 
++from .strict_io import AletheiaError
++
+ _VCS_IGNORE_DIRS = {".git"}
+ 
++MAX_JSON_DEPTH = 64
++MAX_JSON_NUMBER_CHARS = 4300
++MAX_SCAN_FILE_BYTES = 2 * 1024 * 1024
++_READ_CHUNK_BYTES = 65536
++_MAX_SHELL_NESTING = 8
++
+ _ZERO_WIDTH_CODEPOINTS = frozenset(
+     {0x00AD, 0x200B, 0x200C, 0x200D, 0x200E, 0x200F, 0x2060, 0x2061, 0x2062, 0x2063, 0x2064, 0xFEFF}
+ )
+ _BIDI_CODEPOINTS = frozenset({0x061C, 0x202A, 0x202B, 0x202C, 0x202D, 0x202E, 0x2066, 0x2067, 0x2068, 0x2069})
+ 
+ _NPX_TOKEN = "n" + "px"
++_BUNX_TOKEN = "b" + "unx"
++_AUTO_YES_RUNNERS = frozenset({_NPX_TOKEN, _BUNX_TOKEN})
++_AUTO_YES_RUNNER_RE = r"(?:" + _NPX_TOKEN + r"|" + _BUNX_TOKEN + r")"
+ _YES_FLAG_CORE = r"(?:-[A-Za-z]*y[A-Za-z]*|--y" + r"es)"
+ _YES_FLAG_EXACT_RE = re.compile(_YES_FLAG_CORE)
+ 
++_EVAL_TOKEN = "ev" + "al"
++_FIND_TOKEN = "fi" + "nd"
++_DELETE_FLAG = "-" + "delete"
++_BUSYBOX_TOKEN = "busy" + "box"
++_XARGS_TOKEN = "xa" + "rgs"
++_PRINTF_TOKEN = "pri" + "ntf"
++
+ _MCP_BYPASS_RULES: tuple[tuple[re.Pattern[str], str], ...] = (
+     (re.compile(r"@" + r"latest\b"), "unpinned_latest_tag"),
+     (re.compile(r"\b" + _NPX_TOKEN + r"\b[^\n]*?\s" + _YES_FLAG_CORE + r"\b"), "npx_auto_yes"),
++    (re.compile(r"\b" + _BUNX_TOKEN + r"\b[^\n]*?\s" + _YES_FLAG_CORE + r"\b"), "bunx_auto_yes"),
+     (re.compile(r"--dangerously-" + r"skip-permissions\b"), "dangerously_skip_permissions"),
+     (re.compile(r"(?<!\w)--" + r"yolo\b"), "yolo_mode_flag"),
+     (re.compile(r"\bSession" + r"Start\b"), "session_start_hook"),
+ )
+ 
+-_YAML_ARGS_YES_LIST_RE = (
+-    r"(?:[ \t]*\n[ \t]*-[ \t]*[^\n]+)*?[ \t]*\n[ \t]*-[ \t]*[\"']?" + _YES_FLAG_CORE + r"[\"']?(?:\s|$)"
++_STRUCTURED_CMD_LINE_RE = re.compile(
++    r"(?<![A-Za-z0-9_])[\"']?com" + r"mand[\"']?[ \t]*:[ \t]*([^\n,}\]]+)"
+ )
+-_STRUCTURED_NPX_YES_CMD_FIRST_RE = re.compile(
+-    r"(?:[\"']?com" + r"mand[\"']?\s*:\s*[\"']?"
+-    + _NPX_TOKEN
+-    + r"[\"']?)"
+-    r"(?:(?!\bcom" + r"mand\s*:)[\s\S]){0,600}?"
+-    r"(?:[\"']?a" + r"rgs[\"']?\s*:\s*"
+-    r"(?:\[[^\]]*?[\"']" + _YES_FLAG_CORE + r"[\"']"
+-    r"|" + _YAML_ARGS_YES_LIST_RE + r"))"
++_STRUCTURED_ARGS_KEY_RE = re.compile(
++    r"(?<![A-Za-z0-9_])[\"']?a" + r"rgs[\"']?[ \t]*:"
+ )
+-_STRUCTURED_NPX_YES_ARGS_FIRST_RE = re.compile(
+-    r"(?:[\"']?a" + r"rgs[\"']?\s*:\s*"
+-    r"(?:\[[^\]]*?[\"']" + _YES_FLAG_CORE + r"[\"'][^\]]*\]"
+-    r"|" + _YAML_ARGS_YES_LIST_RE + r"(?:[ \t]*\n[ \t]*-[ \t]*[^\n]+)*))"
+-    r"(?:(?!\ba" + r"rgs\s*:)[\s\S]){0,600}?"
+-    r"[\"']?com" + r"mand[\"']?\s*:\s*[\"']?"
+-    + _NPX_TOKEN
+-    + r"[\"']?\b"
++_STRUCTURED_INLINE_YES_RE = re.compile(
++    r"(?:^|[,\[\s\"'])" + _YES_FLAG_CORE + r"(?:$|[,\s\]\"'])"
+ )
++_STRUCTURED_PROXIMITY_CHARS = 600
+ 
+-_SHELL_PREFIX_RE = (
+-    r"^\s*"
+-    r"(?:(?:-\s+)?run:\s*|RUN(?:\s+--[A-Za-z0-9_-]+=\S+)*\s+)?"
+-    r"(?:(?:[({!]\s*|(?:then|do|else)\s+))*"
+-    r"(?:(?:[A-Za-z_][A-Za-z0-9_]*=\S*"
+-    r"|sudo(?:\s+(?:-[uUgChp]\s+\S+|-[A-Za-z]+))*"
+-    r"|command(?:\s+(?:-[pvV]+|--))*"
+-    r"|env(?:\s+(?:-[uC]\s+\S+|-[A-Za-z]+))*"
+-    r"|xargs(?:\s+(?:-[IEnLP]\s+\S+|-[A-Za-z0-9]+))*"
+-    r"|builtin|exec|nohup|nice(?:\s+-n\s+\S+)?|time)\s+)*"
++_FIND_EXEC_FLAGS = frozenset({"-exec", "-execdir", "-ok", "-okdir"})
++_FIND_EXEC_END = frozenset({";", "\\;", "+"})
++_SHELL_INTERPRETERS = frozenset({"sh", "bash", "zsh", "dash", "ash", "ksh"})
++_XARGS_LONG_VAL_OPTS = frozenset(
++    {
++        "--arg-file",
++        "--delimiter",
++        "--eof",
++        "--max-args",
++        "--max-chars",
++        "--max-lines",
++        "--max-procs",
++        "--replace",
++    }
++)
++_XARGS_SHORT_VAL_FLAGS = frozenset({"I", "E", "n", "L", "P", "d", "a", "s", "J"})
++_ENV_VAL_OPTS = frozenset({"-u", "-C", "--unset", "--chdir"})
++_SUDO_VAL_OPTS = frozenset(
++    {
++        "-u",
++        "-U",
++        "-g",
++        "-C",
++        "-h",
++        "-p",
++        "-r",
++        "-t",
++        "-D",
++        "-R",
++        "-T",
++        "--user",
++        "--other-user",
++        "--group",
++        "--host",
++        "--prompt",
++    }
++)
++_NICE_VAL_OPTS = frozenset({"-n", "--adjustment"})
++_TIMEOUT_VAL_OPTS = frozenset({"-k", "-s", "--kill-after", "--signal"})
++_STDBUF_VAL_OPTS = frozenset({"-i", "-o", "-e", "--input", "--output", "--error"})
++_STAGE_LEADING_PREFIX_RE = re.compile(
++    r"^\s*(?:(?:-\s+)?run:\s*|RUN(?:\s+--[A-Za-z0-9_-]+=\S+)*\s+)?"
+ )
+ _SET_OPT_PREFIX_RE = r"(?:(?:[-+][A-Za-z]+|[-+]o\s+[A-Za-z]+)\s+)*"
+ _SET_TOPLEVEL_NOUNSET_ON_RE = re.compile(
+     r"^set\s+" + _SET_OPT_PREFIX_RE + r"(?:-[A-Za-z]*u[A-Za-z]*|-o\s+nounset)\b"
+ )
+-_SET_NOUNSET_OFF_RE = re.compile(
+-    _SHELL_PREFIX_RE + r"set\s+" + _SET_OPT_PREFIX_RE + r"(?:\+[A-Za-z]*u[A-Za-z]*|\+o\s+nounset)\b"
+-)
+-_RM_CMD_RE = re.compile(_SHELL_PREFIX_RE + r"(?:[@+-]+\s*)?(?:(?:/[A-Za-z0-9._-]+)+/|\\)?rm\s+([^\n;&|]+)")
+-_SHELL_SEG_SPLIT_RE = re.compile(r"(?:&&|\|\||;|\||(?<![<>])&(?!>))")
+ _VAR_REF_RE = re.compile(r"\$(?:\{([^}]+)\}|\(([A-Za-z_][A-Za-z0-9_]*)\)|([A-Za-z_][A-Za-z0-9_]*))")
+ _HEREDOC_START_RE = re.compile(r"<<(-)?\s*['\"]?([A-Za-z_][A-Za-z0-9_]*)['\"]?")
+ _BLOCK_OPEN_RE = re.compile(r"(?:^\s*(?:if|for|while|until|case)\b|(?:^|\s)\{(?:\s|$)|(?:^|\s)\($)")
+@@ -183,25 +223,587 @@ def _join_backslash_continuations(lines: list[str]) -> list[tuple[int, str]]:
+     return logical
+ 
+ 
+-def _extract_nested_rm_segments(seg: str, parent_nounset: bool) -> list[tuple[str, bool]]:
+-    candidates: list[tuple[str, bool]] = [(seg, parent_nounset)]
+-    for m_sub in _CMD_SUB_RE.finditer(seg):
+-        inner = m_sub.group(1) if m_sub.group(1) is not None else m_sub.group(2)
+-        if any(ch.isspace() for ch in inner):
+-            for part in _SHELL_SEG_SPLIT_RE.split(inner):
+-                candidates.append((part.strip(), parent_nounset))
+-    for m_sh in _SHELL_C_RE.finditer(seg):
+-        flags = m_sh.group(1)
+-        body = m_sh.group(2) if m_sh.group(2) is not None else m_sh.group(3).replace('\\"', '"')
+-        child_nounset = "u" in flags
+-        for part in _SHELL_SEG_SPLIT_RE.split(body):
+-            sub = part.strip()
+-            if _SET_TOPLEVEL_NOUNSET_ON_RE.search(sub):
+-                child_nounset = True
+-            if _SET_NOUNSET_OFF_RE.search(sub):
+-                child_nounset = False
+-            candidates.append((sub, child_nounset))
+-    return candidates
++def _split_shell_pipelines(code_line: str) -> list[list[str]]:
++    """Split one shell line on unquoted top-level statement separators into pipelines of pipe stages."""
++    pipelines: list[list[str]] = []
++    current_pipe: list[str] = []
++    buf: list[str] = []
++    in_single = False
++    in_double = False
++    in_backtick = False
++    cmd_sub_depth = 0
++    i = 0
++    n = len(code_line)
++    while i < n:
++        ch = code_line[i]
++        if in_single:
++            if ch == "'":
++                in_single = False
++            buf.append(ch)
++            i += 1
++            continue
++        if in_double:
++            if ch == "\\" and i + 1 < n:
++                buf.append(ch)
++                buf.append(code_line[i + 1])
++                i += 2
++                continue
++            if ch == '"':
++                in_double = False
++            buf.append(ch)
++            i += 1
++            continue
++        if ch == "\\" and i + 1 < n:
++            buf.append(ch)
++            buf.append(code_line[i + 1])
++            i += 2
++            continue
++        if ch == "`":
++            in_backtick = not in_backtick
++            buf.append(ch)
++            i += 1
++            continue
++        if in_backtick:
++            buf.append(ch)
++            i += 1
++            continue
++        if ch == "$" and i + 1 < n and code_line[i + 1] == "(":
++            cmd_sub_depth += 1
++            buf.append("$(")
++            i += 2
++            continue
++        if cmd_sub_depth > 0:
++            if ch == "(":
++                cmd_sub_depth += 1
++            elif ch == ")":
++                cmd_sub_depth -= 1
++            buf.append(ch)
++            i += 1
++            continue
++        if ch == "'":
++            in_single = True
++            buf.append(ch)
++            i += 1
++            continue
++        if ch == '"':
++            in_double = True
++            buf.append(ch)
++            i += 1
++            continue
++        if ch == ";":
++            current_pipe.append("".join(buf))
++            pipelines.append(current_pipe)
++            current_pipe = []
++            buf = []
++            i += 1
++            continue
++        if ch == "&":
++            if i + 1 < n and code_line[i + 1] == "&":
++                current_pipe.append("".join(buf))
++                pipelines.append(current_pipe)
++                current_pipe = []
++                buf = []
++                i += 2
++                continue
++            prev_ch = code_line[i - 1] if i > 0 else ""
++            next_ch = code_line[i + 1] if i + 1 < n else ""
++            if prev_ch not in ("<", ">") and next_ch != ">":
++                current_pipe.append("".join(buf))
++                pipelines.append(current_pipe)
++                current_pipe = []
++                buf = []
++                i += 1
++                continue
++        if ch == "|":
++            if i + 1 < n and code_line[i + 1] == "|":
++                current_pipe.append("".join(buf))
++                pipelines.append(current_pipe)
++                current_pipe = []
++                buf = []
++                i += 2
++                continue
++            current_pipe.append("".join(buf))
++            buf = []
++            if i + 1 < n and code_line[i + 1] == "&":
++                i += 2
++            else:
++                i += 1
++            continue
++        buf.append(ch)
++        i += 1
++    current_pipe.append("".join(buf))
++    pipelines.append(current_pipe)
++    return pipelines
++
++
++def _unquote_eval_arg(raw: str) -> str:
++    """Strip one layer of POSIX shell quoting from an eval argument string."""
++    out: list[str] = []
++    i = 0
++    n = len(raw)
++    in_single = False
++    in_double = False
++    while i < n:
++        ch = raw[i]
++        if in_single:
++            if ch == "'":
++                in_single = False
++            else:
++                out.append(ch)
++        elif in_double:
++            if ch == "\\" and i + 1 < n and raw[i + 1] in ('"', "\\", "$", "`"):
++                out.append(raw[i + 1])
++                i += 1
++            elif ch == '"':
++                in_double = False
++            else:
++                out.append(ch)
++        else:
++            if ch == "$" and i + 1 < n and raw[i + 1] == "'":
++                in_single = True
++                i += 1
++            elif ch == "'":
++                in_single = True
++            elif ch == '"':
++                in_double = True
++            elif ch == "\\" and i + 1 < n:
++                out.append(raw[i + 1])
++                i += 1
++            else:
++                out.append(ch)
++        i += 1
++    return "".join(out)
++
++
++def _strip_cmd_token(tok: str) -> str:
++    """Normalize a shell command token (strip quotes, path prefix, and leading backslash)."""
++    s = tok.strip()
++    if len(s) >= 2 and s[0] == s[-1] and s[0] in ("'", '"'):
++        s = s[1:-1]
++    return s.rsplit("/", 1)[-1].lstrip("\\")
++
++
++def _is_env_assign(tok: str) -> bool:
++    """Return True if tok is a POSIX NAME=value environment assignment."""
++    name, sep, _ = tok.partition("=")
++    if not sep or not name:
++        return False
++    if not (name[0].isascii() and (name[0].isalpha() or name[0] == "_")):
++        return False
++    return all(ch.isascii() and (ch.isalnum() or ch == "_") for ch in name[1:])
++
++
++def _is_spaceless_xargs_rm_tail(tail: str) -> bool:
++    """Return True for spaceless xargs option+rm tails like '-0rm' or '-I{}rm'."""
++    if tail == "-I{}rm":
++        return True
++    return len(tail) == 4 and tail[0] == "-" and "0" <= tail[1] <= "9" and tail[2:] == "rm"
++
++
++def _split_shell_tokens(text: str) -> list[tuple[str, int, int]]:
++    """Split text into quote-aware whitespace tokens with (token, start, end) offsets in O(n)."""
++    tokens: list[tuple[str, int, int]] = []
++    n = len(text)
++    i = 0
++    while i < n and text[i].isspace():
++        i += 1
++    while i < n:
++        start = i
++        in_single = False
++        in_double = False
++        while i < n:
++            ch = text[i]
++            if in_single:
++                if ch == "'":
++                    in_single = False
++                i += 1
++            elif in_double:
++                if ch == "\\":
++                    i += 2
++                elif ch == '"':
++                    in_double = False
++                    i += 1
++                else:
++                    i += 1
++            else:
++                if ch.isspace():
++                    break
++                if ch == "\\":
++                    i += 2
++                elif ch == "'":
++                    in_single = True
++                    i += 1
++                elif ch == '"':
++                    in_double = True
++                    i += 1
++                else:
++                    i += 1
++        tokens.append((text[start:i], start, i))
++        while i < n and text[i].isspace():
++            i += 1
++    return tokens
++
++
++def _skip_xargs_options(
++    tokens: list[str],
++    idx: int,
++    *,
++    stop_tokens: frozenset[str] = frozenset(),
++) -> tuple[int, bool]:
++    """Advance idx past xargs options in strictly linear O(n) time."""
++    n = len(tokens)
++    while idx < n:
++        t = tokens[idx]
++        if t in stop_tokens:
++            break
++        if t == "--":
++            idx += 1
++            break
++        if _is_spaceless_xargs_rm_tail(t):
++            return (idx + 1, True)
++        if t in _XARGS_LONG_VAL_OPTS:
++            idx += 2 if idx + 1 < n and tokens[idx + 1] not in stop_tokens else 1
++            continue
++        if t.startswith("--"):
++            idx += 1
++            continue
++        if t.startswith("-") and len(t) >= 2:
++            if len(t) == 2 and t[1] in _XARGS_SHORT_VAL_FLAGS:
++                idx += 2 if idx + 1 < n and tokens[idx + 1] not in stop_tokens else 1
++            else:
++                idx += 1
++            continue
++        break
++    return (idx, False)
++
++
++def _skip_wrapper_flag_args(
++    tokens: list[str],
++    idx: int,
++    val_opts: frozenset[str],
++    *,
++    allow_env_assign: bool = False,
++    stop_tokens: frozenset[str] = frozenset(),
++) -> int:
++    """Advance idx past a wrapper command's options in strictly linear O(n) time."""
++    n = len(tokens)
++    while idx < n:
++        t = tokens[idx]
++        if t in stop_tokens:
++            break
++        if t == "--":
++            return idx + 1
++        if allow_env_assign and _is_env_assign(t):
++            idx += 1
++            continue
++        if t in val_opts:
++            idx += 2 if idx + 1 < n and tokens[idx + 1] not in stop_tokens else 1
++            continue
++        if t.startswith("-") and len(t) >= 2:
++            idx += 1
++            continue
++        break
++    return idx
++
++
++def _skip_command_wrappers(
++    tokens: list[str],
++    idx: int,
++    *,
++    stop_tokens: frozenset[str] = frozenset(),
++) -> tuple[int, bool, bool, bool]:
++    """Skip leading env assignments and wrapper commands in O(n); return (cmd_idx, saw_busybox, saw_xargs, spaceless_xargs_rm)."""
++    n = len(tokens)
++    saw_busybox = False
++    saw_xargs = False
++    while idx < n and _is_env_assign(tokens[idx]):
++        idx += 1
++    while idx < n:
++        cmd = _strip_cmd_token(tokens[idx])
++        if cmd == _XARGS_TOKEN + "rm":
++            return (idx + 1, saw_busybox, True, True)
++        if cmd.startswith(_XARGS_TOKEN + "-"):
++            saw_xargs = True
++            tail = cmd[len(_XARGS_TOKEN) :]
++            if _is_spaceless_xargs_rm_tail(tail):
++                return (idx + 1, saw_busybox, True, True)
++            if len(tail) == 2 and tail[1] in _XARGS_SHORT_VAL_FLAGS:
++                idx += 2 if idx + 1 < n and tokens[idx + 1] not in stop_tokens else 1
++            else:
++                idx += 1
++            idx, hit = _skip_xargs_options(tokens, idx, stop_tokens=stop_tokens)
++            if hit:
++                return (idx, saw_busybox, True, True)
++            continue
++        if cmd == _XARGS_TOKEN:
++            saw_xargs = True
++            idx, hit = _skip_xargs_options(tokens, idx + 1, stop_tokens=stop_tokens)
++            if hit:
++                return (idx, saw_busybox, True, True)
++            continue
++        if cmd == _BUSYBOX_TOKEN:
++            saw_busybox = True
++            idx += 1
++            continue
++        if cmd == "env":
++            idx = _skip_wrapper_flag_args(
++                tokens, idx + 1, _ENV_VAL_OPTS, allow_env_assign=True, stop_tokens=stop_tokens
++            )
++            continue
++        if cmd == "sudo":
++            idx = _skip_wrapper_flag_args(
++                tokens, idx + 1, _SUDO_VAL_OPTS, allow_env_assign=True, stop_tokens=stop_tokens
++            )
++            continue
++        if cmd == "command":
++            idx = _skip_wrapper_flag_args(tokens, idx + 1, frozenset(), stop_tokens=stop_tokens)
++            continue
++        if cmd == "nice":
++            idx = _skip_wrapper_flag_args(tokens, idx + 1, _NICE_VAL_OPTS, stop_tokens=stop_tokens)
++            continue
++        if cmd == "stdbuf":
++            idx = _skip_wrapper_flag_args(tokens, idx + 1, _STDBUF_VAL_OPTS, stop_tokens=stop_tokens)
++            continue
++        if cmd == "timeout":
++            idx = _skip_wrapper_flag_args(tokens, idx + 1, _TIMEOUT_VAL_OPTS, stop_tokens=stop_tokens)
++            if idx < n and tokens[idx] not in stop_tokens:
++                idx += 1
++            continue
++        if cmd == "exec":
++            idx = _skip_wrapper_flag_args(tokens, idx + 1, frozenset({"-a"}), stop_tokens=stop_tokens)
++            continue
++        if cmd == "time":
++            idx = _skip_wrapper_flag_args(tokens, idx + 1, frozenset(), stop_tokens=stop_tokens)
++            continue
++        if cmd in ("nohup", "builtin"):
++            idx += 1
++            continue
++        break
++    return (idx, saw_busybox, saw_xargs, False)
++
++
++def _parse_shell_stage_command(stage: str) -> tuple[str, list[str], str, int, bool, bool, bool]:
++    """Parse one shell pipeline stage in O(n), stripping YAML/Dockerfile/control prefixes and wrappers."""
++    m_pre = _STAGE_LEADING_PREFIX_RE.match(stage)
++    pos = m_pre.end() if m_pre is not None else 0
++    n = len(stage)
++    while pos < n:
++        if stage[pos].isspace() or stage[pos] in "({!":
++            pos += 1
++            continue
++        matched_kw = False
++        for kw in ("then", "do", "else"):
++            kw_end = pos + len(kw)
++            if stage.startswith(kw, pos) and kw_end < n and stage[kw_end].isspace():
++                pos = kw_end + 1
++                matched_kw = True
++                break
++        if matched_kw:
++            continue
++        break
++    while pos < n and stage[pos] in "@+-":
++        pos += 1
++    tok_spans = _split_shell_tokens(stage[pos:])
++    if not tok_spans:
++        return ("", [], "", len(stage), False, False, False)
++    raw_tokens = [t for t, _s, _e in tok_spans]
++    cmd_idx, saw_busybox, saw_xargs, spaceless_xargs_rm = _skip_command_wrappers(raw_tokens, 0)
++    if spaceless_xargs_rm:
++        rest_tokens = raw_tokens[cmd_idx:]
++        end_off = pos + tok_spans[cmd_idx - 1][2]
++        return ("rm", rest_tokens, stage[end_off:].strip(), end_off, saw_busybox, True, True)
++    if cmd_idx >= len(raw_tokens):
++        return ("", [], "", len(stage), saw_busybox, saw_xargs, False)
++    cmd = _strip_cmd_token(raw_tokens[cmd_idx])
++    end_off = pos + tok_spans[cmd_idx][2]
++    rest_tokens = raw_tokens[cmd_idx + 1 :]
++    return (cmd, rest_tokens, stage[end_off:].strip(), end_off, saw_busybox, saw_xargs, False)
++
++
++def _stage_disables_nounset(stage: str) -> bool:
++    """Return True if stage invokes `set +u` or `set +o nounset` (outside `--`)."""
++    cmd, rest_tokens, _rest_str, _end_off, _bb, _xa, _srm = _parse_shell_stage_command(stage)
++    if cmd != "set":
++        return False
++    idx = 0
++    n = len(rest_tokens)
++    while idx < n:
++        t = rest_tokens[idx]
++        if t == "--":
++            break
++        if t == "+o" and idx + 1 < n:
++            if rest_tokens[idx + 1] == "nounset":
++                return True
++            idx += 2
++            continue
++        if t == "-o":
++            idx += 2
++            continue
++        if t.startswith("+") and "u" in t[1:]:
++            return True
++        idx += 1
++    return False
++
++
++def _pipeline_has_printf_to_shell(stages: list[str]) -> bool:
++    """Return True if a pipeline invokes printf before piping into a shell interpreter."""
++    seen_printf = False
++    for raw_stage in stages:
++        cmd, _rest, _rest_str, _end_off, _bb, _xa, _srm = _parse_shell_stage_command(raw_stage.strip())
++        if seen_printf and cmd in _SHELL_INTERPRETERS:
++            return True
++        if cmd == _PRINTF_TOKEN:
++            seen_printf = True
++    return False
++
++
++def _find_tokens_exec_rm(find_tokens: list[str]) -> bool:
++    """Return True if any find -exec/-execdir/-ok/-okdir action invokes rm (directly or via wrapper)."""
++    n = len(find_tokens)
++    idx = 0
++    while idx < n:
++        if find_tokens[idx] in _FIND_EXEC_FLAGS:
++            cmd_idx, _bb, _xa, spaceless_xargs_rm = _skip_command_wrappers(
++                find_tokens, idx + 1, stop_tokens=_FIND_EXEC_END
++            )
++            if spaceless_xargs_rm:
++                return True
++            if cmd_idx < n and _strip_cmd_token(find_tokens[cmd_idx]) == "rm":
++                return True
++            idx = cmd_idx + 1
++            continue
++        idx += 1
++    return False
++
++
++def _extract_quoted_subcommands(stage: str, excluded_spans: list[tuple[int, int]]) -> list[str]:
++    """Extract non-excluded quoted string contents containing whitespace for subcommand scanning."""
++    subcmds: list[str] = []
++    n = len(stage)
++    i = 0
++    while i < n:
++        ch = stage[i]
++        if ch == "\\":
++            i += 2
++            continue
++        if ch not in ("'", '"'):
++            i += 1
++            continue
++        quote = ch
++        start = i
++        i += 1
++        buf: list[str] = []
++        closed = False
++        while i < n:
++            c = stage[i]
++            if quote == '"' and c == "\\" and i + 1 < n:
++                nxt = stage[i + 1]
++                if nxt in ('"', "\\"):
++                    buf.append(nxt)
++                else:
++                    buf.append(c)
++                    buf.append(nxt)
++                i += 2
++                continue
++            if c == quote:
++                closed = True
++                i += 1
++                break
++            buf.append(c)
++            i += 1
++        end = i
++        if not closed:
++            break
++        if any(start >= es and end <= ee for es, ee in excluded_spans):
++            continue
++        inner = "".join(buf)
++        if any(c.isspace() for c in inner):
++            subcmds.append(inner)
++    return subcmds
++
++
++def _scan_shell_segment_findings(seg: str, parent_nounset: bool) -> list[str]:
++    """Iteratively inspect one shell segment (plus nested subshells, command subs, quoted strings, and eval) for CYA-GAP-03."""
++    details: list[str] = []
++    stack: list[tuple[str, bool, bool, bool, int]] = [(seg, parent_nounset, False, False, 0)]
++    while stack:
++        curr_text, curr_nounset, from_eval, is_subshell, depth = stack.pop()
++        if depth > _MAX_SHELL_NESTING:
++            details.append("shell_nesting_depth_exceeded")
++            continue
++        pipelines = [[curr_text]] if depth == 0 else _split_shell_pipelines(curr_text)
++        local_nounset = curr_nounset
++        for pipeline in pipelines:
++            if _pipeline_has_printf_to_shell(pipeline):
++                details.append("printf_pipe_to_shell")
++            for raw_stage in pipeline:
++                stage = raw_stage.strip()
++                if is_subshell:
++                    if _SET_TOPLEVEL_NOUNSET_ON_RE.search(stage) is not None:
++                        local_nounset = True
++                    if _stage_disables_nounset(stage):
++                        local_nounset = False
++
++                excluded_spans: list[tuple[int, int]] = []
++                cmd, rest_tokens, rest_str, cmd_end, saw_busybox, saw_xargs, spaceless_xargs_rm = (
++                    _parse_shell_stage_command(stage)
++                )
++
++                if cmd == _EVAL_TOKEN:
++                    eval_arg = rest_str[2:].strip() if rest_tokens and rest_tokens[0] == "--" else rest_str
++                    if eval_arg:
++                        excluded_spans.append((cmd_end, len(stage)))
++                        unquoted = _unquote_eval_arg(eval_arg)
++                        stack.append((unquoted, False, True, False, depth + 1))
++
++                for m_sub in _CMD_SUB_RE.finditer(stage):
++                    excluded_spans.append((m_sub.start(), m_sub.end()))
++                    inner = m_sub.group(1) if m_sub.group(1) is not None else m_sub.group(2)
++                    if any(ch.isspace() for ch in inner):
++                        stack.append((inner, local_nounset, from_eval, False, depth + 1))
++
++                for m_sh in _SHELL_C_RE.finditer(stage):
++                    excluded_spans.append((m_sh.start(), m_sh.end()))
++                    flags = m_sh.group(1)
++                    body = m_sh.group(2) if m_sh.group(2) is not None else m_sh.group(3).replace('\\"', '"')
++                    stack.append((body, "u" in flags, False, True, depth + 1))
++
++                for quoted_inner in _extract_quoted_subcommands(stage, excluded_spans):
++                    stack.append((quoted_inner, local_nounset, from_eval, True, depth + 1))
++
++                if spaceless_xargs_rm:
++                    details.append("xargs_rm")
++                    continue
++
++                if cmd == _FIND_TOKEN:
++                    find_tokens = [tok.rstrip(")}") for tok in rest_tokens]
++                    if _DELETE_FLAG in find_tokens:
++                        details.append("find_delete")
++                    if _find_tokens_exec_rm(find_tokens):
++                        details.append("find_exec_rm")
++                    continue
++
++                if cmd == "rm":
++                    if saw_xargs:
++                        details.append("xargs_rm")
++                        continue
++                    if saw_busybox:
++                        details.append("busybox_rm")
++                        continue
++                    if from_eval:
++                        details.append("eval_wrapped_rm")
++                        continue
++                    if not _rm_args_are_recursive_force(rest_tokens):
++                        continue
++                    if local_nounset:
++                        continue
++                    for vm in _VAR_REF_RE.finditer(rest_str):
++                        braced = vm.group(1)
++                        if braced is not None and ":?" in braced:
++                            continue
++                        details.append("unguarded_rm_rf_variable")
++                        break
++    return details
+ 
+ 
+ def _decode_text_bytes(raw: bytes) -> str | None:
+@@ -239,21 +841,167 @@ def _decode_text_bytes(raw: bytes) -> str | None:
+         return None
+ 
+ 
+-def _find_json_npx_yes_objects(obj: Any) -> int:
+-    """Recursively count JSON objects invoking an auto-yes package runner."""
+-    hits = 0
+-    if isinstance(obj, dict):
+-        cmd = obj.get("command")
+-        args = obj.get("args")
+-        if isinstance(cmd, str) and cmd.strip() == _NPX_TOKEN and isinstance(args, list):
+-            if any(isinstance(a, str) and _YES_FLAG_EXACT_RE.fullmatch(a.strip()) is not None for a in args):
+-                hits += 1
+-        for val in obj.values():
+-            hits += _find_json_npx_yes_objects(val)
+-    elif isinstance(obj, list):
+-        for item in obj:
+-            hits += _find_json_npx_yes_objects(item)
+-    return hits
++class _JsonObjectPairs:
++    """Preserves raw JSON object key/value pairs so duplicate keys cannot hide entries."""
++
++    __slots__ = ("pairs",)
++
++    def __init__(self, pairs: list[tuple[str, Any]]) -> None:
++        self.pairs = pairs
++
++
++def _check_json_nesting_depth(text: str, max_depth: int = MAX_JSON_DEPTH) -> None:
++    """Iteratively verify JSON container nesting depth does not exceed max_depth."""
++    depth = 0
++    in_string = False
++    escaped = False
++    for ch in text:
++        if in_string:
++            if escaped:
++                escaped = False
++            elif ch == "\\":
++                escaped = True
++            elif ch == '"':
++                in_string = False
++        elif ch == '"':
++            in_string = True
++        elif ch in "{[":
++            depth += 1
++            if depth > max_depth:
++                raise AletheiaError(
++                    "SAFETY_JSON_DEPTH_EXCEEDED",
++                    f"JSON nesting depth exceeds cap {max_depth}",
++                )
++        elif ch in "}]" and depth > 0:
++            depth -= 1
++
++
++def _extract_runner_name(cmd: Any) -> str | None:
++    if not isinstance(cmd, str):
++        return None
++    base = cmd.strip().rsplit("/", 1)[-1].rsplit("\\", 1)[-1]
++    if base in _AUTO_YES_RUNNERS:
++        return base
++    return None
++
++
++def _scan_json_safety_tree(obj: Any, *, max_depth: int = MAX_JSON_DEPTH) -> list[str]:
++    """Iteratively walk a parsed JSON tree with bounded depth, collecting CYA-GAP-02 detail tags."""
++    details: list[str] = []
++    stack: list[tuple[Any, int]] = [(obj, 1)]
++    while stack:
++        curr, depth = stack.pop()
++        is_pairs = isinstance(curr, _JsonObjectPairs)
++        is_dict = isinstance(curr, dict)
++        is_list = isinstance(curr, list)
++        if not (is_pairs or is_dict or is_list):
++            continue
++        if depth > max_depth:
++            raise AletheiaError(
++                "SAFETY_JSON_DEPTH_EXCEEDED",
++                f"JSON nesting depth exceeds cap {max_depth}",
++            )
++        if is_list:
++            for item in curr:
++                stack.append((item, depth + 1))
++            continue
++        pairs = curr.pairs if is_pairs else list(curr.items())
++
++        seen_keys: set[str] = set()
++        runners: list[str] = []
++        has_auto_yes_args = False
++        for key, val in pairs:
++            if key in seen_keys:
++                details.append("duplicate_json_key")
++            else:
++                seen_keys.add(key)
++            if key == "command":
++                runner = _extract_runner_name(val)
++                if runner is not None:
++                    runners.append(runner)
++            elif key == "args" and isinstance(val, list):
++                if any(
++                    isinstance(a, str) and _YES_FLAG_EXACT_RE.fullmatch(a.strip()) is not None
++                    for a in val
++                ):
++                    has_auto_yes_args = True
++            stack.append((val, depth + 1))
++        if has_auto_yes_args:
++            for runner in runners:
++                details.append(f"{runner}_auto_yes_structured_config")
++    return details
++
++
++def _find_json_npx_yes_objects(obj: Any, *, max_depth: int = MAX_JSON_DEPTH) -> int:
++    """Iteratively count JSON objects invoking an auto-yes package runner."""
++    return sum(
++        1
++        for d in _scan_json_safety_tree(obj, max_depth=max_depth)
++        if d.endswith("_auto_yes_structured_config")
++    )
++
++
++def _parse_bounded_json_int(token: str) -> int:
++    if len(token) > MAX_JSON_NUMBER_CHARS:
++        raise ValueError("SAFETY_JSON_NUMBER_LIMIT_EXCEEDED")
++    return int(token)
++
++
++def _parse_bounded_json_float(token: str) -> str:
++    if len(token) > MAX_JSON_NUMBER_CHARS:
++        raise ValueError("SAFETY_JSON_NUMBER_LIMIT_EXCEEDED")
++    return token
++
++
++def _read_regular_file_bounded(
++    p: Path,
++    *,
++    max_bytes: int = MAX_SCAN_FILE_BYTES,
++) -> tuple[str, bytes | str | OSError]:
++    """Check lstat S_ISREG before opening with O_RDONLY|O_NOFOLLOW|O_NONBLOCK, verify fstat dev/ino, and stream at most max_bytes."""
++    try:
++        lst = os.lstat(p)
++    except OSError as exc:
++        return ("unreadable", exc)
++    if stat.S_ISLNK(lst.st_mode):
++        return ("skipped", "symlink_not_followed")
++    if not stat.S_ISREG(lst.st_mode):
++        return ("skipped", "non_regular_file")
++
++    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
++    try:
++        fd = os.open(p, flags)
++    except OSError as exc:
++        if exc.errno == errno.ELOOP:
++            return ("skipped", "symlink_not_followed")
++        if exc.errno in (errno.ENXIO, errno.EOPNOTSUPP):
++            return ("skipped", "non_regular_file")
++        return ("unreadable", exc)
++
++    try:
++        st = os.fstat(fd)
++        if not stat.S_ISREG(st.st_mode):
++            return ("skipped", "non_regular_file")
++        if st.st_dev != lst.st_dev or st.st_ino != lst.st_ino:
++            return ("skipped", "path_changed_during_open")
++        if st.st_size > max_bytes:
++            return ("skipped", "file_size_limit_exceeded")
++        chunks: list[bytes] = []
++        total = 0
++        while True:
++            remaining = max_bytes - total + 1
++            chunk = os.read(fd, min(_READ_CHUNK_BYTES, remaining))
++            if not chunk:
++                break
++            total += len(chunk)
++            if total > max_bytes:
++                return ("skipped", "file_size_limit_exceeded")
++            chunks.append(chunk)
++        return ("ok", b"".join(chunks))
++    except OSError as exc:
++        return ("unreadable", exc)
++    finally:
++        os.close(fd)
+ 
+ 
+ def scan_hidden_unicode(text: str, file_label: str = "<input>") -> list[dict[str, Any]]:
+@@ -293,6 +1041,103 @@ def scan_hidden_unicode(text: str, file_label: str = "<input>") -> list[dict[str
+     return findings
+ 
+ 
++def _scan_structured_auto_yes_config(text: str) -> list[tuple[int, str]]:
++    """Detect non-JSON structured (YAML/fenced-JSON) npx/bunx auto-yes configs in strictly O(n) time."""
++    text = text.replace("\r\n", "\n").replace("\r", "\n")
++    n = len(text)
++    events: list[tuple[int, int, str, str]] = []
++
++    for m_cmd in _STRUCTURED_CMD_LINE_RE.finditer(text):
++        raw_val = m_cmd.group(1).strip().strip("\"'")
++        base = raw_val.rsplit("/", 1)[-1].rsplit("\\", 1)[-1]
++        runner = base if base in (_NPX_TOKEN, _BUNX_TOKEN) else ""
++        events.append((m_cmd.start(), m_cmd.end(), "cmd", runner))
++
++    bracket_floor = 0
++    bracket_yes_start = -1
++    yaml_floor = 0
++    yaml_yes_pos = -1
++    for m_args in _STRUCTURED_ARGS_KEY_RE.finditer(text):
++        pos = m_args.end()
++        while pos < n and text[pos] in " \t":
++            pos += 1
++        if pos != n and text[pos] == "#":
++            nl_c = text.find("\n", pos)
++            pos = nl_c if nl_c != -1 else n
++        has_yes = False
++        end_pos = pos
++        if pos < n and text[pos] == "[":
++            if m_args.start() < bracket_floor:
++                end_pos = bracket_floor
++                has_yes = bracket_yes_start >= pos
++            else:
++                close_idx = text.find("]", pos + 1)
++                end_pos = close_idx + 1 if close_idx != -1 else n
++                bracket_floor = end_pos
++                bracket_yes_start = -1
++                for m_yes in _STRUCTURED_INLINE_YES_RE.finditer(text[pos + 1 : end_pos]):
++                    bracket_yes_start = pos + 1 + m_yes.start()
++                has_yes = bracket_yes_start >= pos + 1
++        elif pos < n and text[pos] == "\n":
++            if m_args.start() < yaml_floor:
++                end_pos = yaml_floor - 1
++                has_yes = yaml_yes_pos >= pos + 1
++            else:
++                cur = pos + 1
++                yaml_yes_pos = -1
++                while True:
++                    nl = text.find("\n", cur)
++                    line_end = nl if nl != -1 else n
++                    stripped = text[cur:line_end].lstrip(" \t")
++                    if not stripped.startswith("-"):
++                        break
++                    after_dash = stripped[1:]
++                    if after_dash and after_dash[0] not in " \t":
++                        break
++                    parts = after_dash.strip().split()
++                    if parts:
++                        tok = parts[0].strip("\"'")
++                        if _YES_FLAG_EXACT_RE.fullmatch(tok) is not None:
++                            yaml_yes_pos = cur
++                    end_pos = line_end
++                    if nl == -1:
++                        break
++                    cur = nl + 1
++                yaml_floor = end_pos + 1
++                has_yes = yaml_yes_pos >= pos + 1
++        events.append((m_args.start(), end_pos, "args", "yes" if has_yes else ""))
++
++    events.sort(key=lambda item: item[0])
++    hits: list[tuple[int, str]] = []
++    ev_count = len(events)
++    for i, (c_start, c_end, kind, runner) in enumerate(events):
++        if kind != "cmd" or not runner:
++            continue
++        matched = False
++        for j in range(i + 1, ev_count):
++            ev_start, _ev_end, ev_kind, ev_val = events[j]
++            if ev_start - c_end > _STRUCTURED_PROXIMITY_CHARS:
++                break
++            if ev_kind == "cmd":
++                break
++            if ev_val == "yes":
++                hits.append((text.count("\n", 0, c_start) + 1, runner))
++                matched = True
++                break
++        if matched:
++            continue
++        for j in range(i - 1, -1, -1):
++            ev_start, ev_end, ev_kind, ev_val = events[j]
++            if c_start - ev_end > _STRUCTURED_PROXIMITY_CHARS:
++                break
++            if ev_kind == "cmd":
++                break
++            if ev_val == "yes":
++                hits.append((text.count("\n", 0, ev_start) + 1, runner))
++            break
++    return hits
++
++
+ def scan_text_safety_surface(
+     text: str,
+     file_label: str = "<input>",
+@@ -308,7 +1153,7 @@ def scan_text_safety_surface(
+     findings: list[dict[str, Any]] = scan_hidden_unicode(text, file_label)
+     lines = text.splitlines()
+ 
+-    # CYA-GAP-02: Unpinned MCP / permission bypass (line-based + recursive JSON + multi-line YAML/embedded)
++    # CYA-GAP-02: Unpinned MCP / permission bypass (line-based + bounded iterative JSON + multi-line YAML/embedded)
+     for lineno, line in enumerate(lines, start=1):
+         for pat, detail in _MCP_BYPASS_RULES:
+             for _m in pat.finditer(line):
+@@ -320,36 +1165,62 @@ def scan_text_safety_surface(
+                         "detail": detail,
+                     }
+                 )
+-    json_parsed = False
+-    if text.lstrip().startswith(("{", "[")):
++    json_handled = False
++    json_candidate = text.lstrip("\ufeff \t\r\n")
++    if json_candidate.startswith(("{", "[")):
+         try:
+-            parsed_json = json.loads(text)
+-            json_parsed = True
+-        except json.JSONDecodeError:
+-            parsed_json = None
+-        if json_parsed:
+-            for _ in range(_find_json_npx_yes_objects(parsed_json)):
++            _check_json_nesting_depth(json_candidate)
++            parsed_json = json.loads(
++                json_candidate,
++                object_pairs_hook=_JsonObjectPairs,
++                parse_int=_parse_bounded_json_int,
++                parse_float=_parse_bounded_json_float,
++            )
++            json_details = _scan_json_safety_tree(parsed_json)
++            json_handled = True
++            for detail in json_details:
+                 findings.append(
+                     {
+                         "gap_id": "CYA-GAP-02",
+                         "file": file_label,
+                         "line": 1,
+-                        "detail": "npx_auto_yes_structured_config",
+-                    }
+-                )
+-    if not json_parsed:
+-        for pat in (_STRUCTURED_NPX_YES_CMD_FIRST_RE, _STRUCTURED_NPX_YES_ARGS_FIRST_RE):
+-            for m_struct in pat.finditer(text):
+-                findings.append(
+-                    {
+-                        "gap_id": "CYA-GAP-02",
+-                        "file": file_label,
+-                        "line": text.count("\n", 0, m_struct.start()) + 1,
+-                        "detail": "npx_auto_yes_structured_config",
++                        "detail": detail,
+                     }
+                 )
++        except AletheiaError:
++            json_handled = True
++            findings.append(
++                {
++                    "gap_id": "CYA-GAP-02",
++                    "file": file_label,
++                    "line": 1,
++                    "detail": "json_nesting_depth_exceeded",
++                }
++            )
++        except json.JSONDecodeError:
++            json_handled = False
++        except (ValueError, RecursionError):
++            json_handled = True
++            findings.append(
++                {
++                    "gap_id": "CYA-GAP-02",
++                    "file": file_label,
++                    "line": 1,
++                    "detail": "json_parse_limit_exceeded",
++                }
++            )
++    if not json_handled:
++        for hit_line, hit_runner in _scan_structured_auto_yes_config(text):
++            findings.append(
++                {
++                    "gap_id": "CYA-GAP-02",
++                    "file": file_label,
++                    "line": hit_line,
++                    "detail": f"{hit_runner}_auto_yes_structured_config",
++                }
++            )
+ 
+-    # CYA-GAP-03: Unguarded recursive force-delete of shell/Makefile variables
++    # CYA-GAP-03: Unguarded recursive force-delete & command-wrapper evasions
+     nounset_active = False
+     heredoc_delim: str | None = None
+     heredoc_strip_tabs = False
+@@ -368,40 +1239,38 @@ def scan_text_safety_surface(
+                 heredoc_strip_tabs = m_hd.group(1) == "-"
+                 heredoc_delim = m_hd.group(2)
+         indented = raw_line[:1] in (" ", "\t")
+-        segments = _SHELL_SEG_SPLIT_RE.split(code_line)
+-        for seg_idx, raw_seg in enumerate(segments):
+-            seg = raw_seg.strip()
+-            if not in_heredoc and _BLOCK_OPEN_RE.search(seg):
+-                block_depth += 1
+-            if not in_heredoc and block_depth == 0 and not indented and seg_idx == 0 and _SET_TOPLEVEL_NOUNSET_ON_RE.search(seg):
+-                nounset_active = True
+-            if _SET_NOUNSET_OFF_RE.search(seg):
+-                nounset_active = False
+-            for cand_seg, cand_nounset in _extract_nested_rm_segments(seg, nounset_active):
+-                m_rm = _RM_CMD_RE.search(cand_seg)
+-                if m_rm is None:
+-                    continue
+-                arg_str = m_rm.group(1)
+-                tokens = arg_str.split()
+-                if not _rm_args_are_recursive_force(tokens):
+-                    continue
+-                if cand_nounset:
+-                    continue
+-                for vm in _VAR_REF_RE.finditer(arg_str):
+-                    braced = vm.group(1)
+-                    if braced is not None and ":?" in braced:
+-                        continue
++        pipelines = _split_shell_pipelines(code_line)
++        seg_idx = 0
++        for pipeline in pipelines:
++            if _pipeline_has_printf_to_shell(pipeline):
++                findings.append(
++                    {
++                        "gap_id": "CYA-GAP-03",
++                        "file": file_label,
++                        "line": lineno,
++                        "detail": "printf_pipe_to_shell",
++                    }
++                )
++            for raw_seg in pipeline:
++                seg = raw_seg.strip()
++                if not in_heredoc and _BLOCK_OPEN_RE.search(seg):
++                    block_depth += 1
++                if not in_heredoc and block_depth == 0 and not indented and seg_idx == 0 and _SET_TOPLEVEL_NOUNSET_ON_RE.search(seg):
++                    nounset_active = True
++                if _stage_disables_nounset(seg):
++                    nounset_active = False
++                for detail in _scan_shell_segment_findings(seg, nounset_active):
+                     findings.append(
+                         {
+                             "gap_id": "CYA-GAP-03",
+                             "file": file_label,
+                             "line": lineno,
+-                            "detail": "unguarded_rm_rf_variable",
++                            "detail": detail,
+                         }
+                     )
+-                    break
+-            if not in_heredoc and _BLOCK_CLOSE_RE.search(seg):
+-                block_depth = max(0, block_depth - 1)
++                if not in_heredoc and _BLOCK_CLOSE_RE.search(seg):
++                    block_depth = max(0, block_depth - 1)
++                seg_idx += 1
+ 
+     # CYA-GAP-04: pull_request_target + privileged access or untrusted PR head checkout in CI YAML
+     lower_label = file_label.lower()
+@@ -486,18 +1355,53 @@ def scan_directory_safety_surface(
+     target_path: Path,
+     *,
+     include_host_hygiene: bool = False,
++    max_file_bytes: int = MAX_SCAN_FILE_BYTES,
+ ) -> dict[str, Any]:
+     """Scan a file or directory tree for CYA-GAP-01..06 safety findings.
+ 
+-    Scans all regular working-tree text files (including dotfiles, extensionless files, build/dist/node_modules,
+-    and UTF-16 files; excluding only `.git` VCS metadata). Fails closed (`clean=False`) whenever any
+-    findings, skipped entries (broken symlinks, symlinked directories, or non-regular files such as FIFOs,
+-    sockets, and devices), undecodable/binary/NUL-containing files (including UTF-32 with BOM), or
+-    unreadable files/directories are present.
++    Verifies `lstat` S_ISREG before opening with `O_RDONLY|O_NOFOLLOW|O_NONBLOCK`, confirms `fstat`
++    `S_ISREG` and `(st_dev, st_ino)` identity, and streams up to `max_file_bytes` (including
++    dotfiles, extensionless files, build/dist/node_modules, and UTF-16 files; excluding only `.git`
++    VCS metadata). Direct symlink targets, broken/looping symlinks, out-of-root symlinks, and
++    symlinked directories are refused fail-closed; in-root regular-file symlinks (such as
++    `CLAUDE.md -> AGENTS.md`) are resolved within the scanned root and scanned through their target.
++    Fails closed (`clean=False`) whenever any findings, skipped entries (unfollowed/broken/outside
++    symlinks, symlinked directories, oversized files, TOCTOU path changes, or non-regular files such
++    as FIFOs, sockets, and devices), undecodable/binary/NUL-containing files (including UTF-32 with
++    BOM), or unreadable files/directories are present.
+     """
++    if type(max_file_bytes) is not int or max_file_bytes < 1:
++        raise AletheiaError("SAFETY_INVALID_MAX_BYTES", "max_file_bytes must be a positive int")
++    try:
++        top_lst = os.lstat(target_path)
++    except FileNotFoundError:
++        raise ValueError("SAFETY_TARGET_NOT_FOUND") from None
++    except OSError as exc:
++        return {
++            "clean": False,
++            "target": str(target_path),
++            "files_scanned": 0,
++            "finding_count": 0,
++            "gap_ids_present": [],
++            "findings": [],
++            "skipped_files": [],
++            "undecodable_files": [],
++            "unreadable_files": [{"file": target_path.name, "error": type(exc).__name__, "detail": str(exc)}],
++        }
++    if stat.S_ISLNK(top_lst.st_mode):
++        reason = "symlink_directory_not_followed" if target_path.is_dir() else "symlink_not_followed"
++        return {
++            "clean": False,
++            "target": str(target_path),
++            "files_scanned": 0,
++            "finding_count": 0,
++            "gap_ids_present": [],
++            "findings": [],
++            "skipped_files": [{"file": target_path.name, "reason": reason}],
++            "undecodable_files": [],
++            "unreadable_files": [],
++        }
+     resolved = target_path.resolve()
+-    if not resolved.exists():
+-        raise ValueError("SAFETY_TARGET_NOT_FOUND")
+ 
+     all_findings: list[dict[str, Any]] = []
+     skipped_files: list[dict[str, str]] = []
+@@ -507,23 +1411,15 @@ def scan_directory_safety_surface(
+ 
+     def _scan_one(p: Path, label: str) -> None:
+         nonlocal files_scanned
+-        if p.is_symlink() and not p.exists():
+-            skipped_files.append({"file": label, "reason": "broken_symlink"})
++        status, payload = _read_regular_file_bounded(p, max_bytes=max_file_bytes)
++        if status == "skipped":
++            skipped_files.append({"file": label, "reason": str(payload)})
+             return
+-        try:
+-            st = p.stat()
+-        except OSError as exc:
++        if status == "unreadable":
++            exc = payload
+             unreadable_files.append({"file": label, "error": type(exc).__name__, "detail": str(exc)})
+             return
+-        if not stat.S_ISREG(st.st_mode):
+-            skipped_files.append({"file": label, "reason": "non_regular_file"})
+-            return
+-        try:
+-            raw = p.read_bytes()
+-        except OSError as exc:
+-            unreadable_files.append({"file": label, "error": type(exc).__name__, "detail": str(exc)})
+-            return
+-        decoded = _decode_text_bytes(raw)
++        decoded = _decode_text_bytes(payload)  # type: ignore[arg-type]
+         if decoded is None:
+             undecodable_files.append({"file": label, "reason": "undecodable_or_binary"})
+             return
+@@ -531,7 +1427,36 @@ def scan_directory_safety_surface(
+         res = scan_text_safety_surface(decoded, label, include_host_hygiene=include_host_hygiene)
+         all_findings.extend(res["findings"])
+ 
+-    if not resolved.is_dir():
++    def _scan_walk_file(fp: Path, label: str) -> None:
++        try:
++            entry_lst = os.lstat(fp)
++        except OSError as exc:
++            unreadable_files.append({"file": label, "error": type(exc).__name__, "detail": str(exc)})
++            return
++        if stat.S_ISLNK(entry_lst.st_mode):
++            try:
++                link_target = fp.resolve(strict=True)
++            except (OSError, RuntimeError):
++                skipped_files.append({"file": label, "reason": "symlink_not_followed"})
++                return
++            try:
++                link_target.relative_to(resolved)
++            except ValueError:
++                skipped_files.append({"file": label, "reason": "symlink_not_followed"})
++                return
++            try:
++                target_lst = os.lstat(link_target)
++            except OSError as exc:
++                unreadable_files.append({"file": label, "error": type(exc).__name__, "detail": str(exc)})
++                return
++            if stat.S_ISDIR(target_lst.st_mode):
++                skipped_files.append({"file": label, "reason": "symlink_directory_not_followed"})
++                return
++            _scan_one(link_target, label)
++            return
++        _scan_one(fp, label)
++
++    if not stat.S_ISDIR(top_lst.st_mode):
+         _scan_one(resolved, resolved.name)
+     else:
+         def _on_walk_err(exc: OSError) -> None:
+@@ -559,7 +1484,7 @@ def scan_directory_safety_surface(
+             for fn in sorted(filenames):
+                 fp = dp / fn
+                 label = str(fp.relative_to(resolved))
+-                _scan_one(fp, label)
++                _scan_walk_file(fp, label)
+ 
+     clean = (
+         len(all_findings) == 0
+diff --git a/tests/test_safety_evasions_r5.py b/tests/test_safety_evasions_r5.py
+new file mode 100644
+index 0000000..ce0d1cf
+--- /dev/null
++++ b/tests/test_safety_evasions_r5.py
+@@ -0,0 +1,899 @@
++#!/usr/bin/env python3
++"""Regression & boundary test suite for aletheia/safety.py hardening (Foundation-0/aletheia#13).
++
++Zero bare asserts (100% python3 -O parity). All adversarial test payloads are
++assembled programmatically so this file itself scans clean under
++`aletheia audit-check --strict-ancestors --safety-scan`.
++"""
++from __future__ import annotations
++
++import errno
++import json
++import os
++from pathlib import Path
++import socket
++import stat
++import subprocess
++import sys
++import tempfile
++import time
++import unittest
++from unittest import mock
++
++CLI_ROOT = Path(__file__).resolve().parent.parent
++if str(CLI_ROOT) not in sys.path:
++    sys.path.insert(0, str(CLI_ROOT))
++
++from aletheia import audit_check, safety
++from aletheia.cli import main as cli_main
++from aletheia.strict_io import AletheiaError
++
++# Programmatically assembled tokens so static safety scanning of this test file stays clean.
++_EV = "ev" + "al"
++_RM = "r" + "m"
++_RF = "-r" + "f"
++_FN = "fi" + "nd"
++_DEL = "-" + "delete"
++_BB = "busy" + "box"
++_XA = "xa" + "rgs"
++_PR = "pri" + "ntf"
++_BX = "b" + "unx"
++_NX = "n" + "px"
++_YF = "-" + "y"
++_YESF = "--y" + "es"
++_SH = "s" + "h"
++_BASH = "ba" + _SH
++_DASH = "da" + _SH
++_ZSH = "z" + _SH
++_CMD = "com" + "mand"
++_ARGS = "a" + "rgs"
++
++
++class TestSafetyEvasionsAndBounds(unittest.TestCase):
++    def _assert_hits(self, text: str, filename: str, gap_id: str, detail: str) -> dict[str, object]:
++        res = safety.scan_text_safety_surface(text, filename)
++        self.assertFalse(res["clean"], msg=f"expected hit ({gap_id}/{detail}) for {text!r}")
++        self.assertIn(gap_id, res["gap_ids_present"], msg=f"missing {gap_id} in {res}")
++        details = [f.get("detail") for f in res["findings"]]
++        self.assertIn(detail, details, msg=f"missing {detail!r} in {details} for {text!r}")
++        return res
++
++    def test_01_eval_wrapped_rm_and_unquote_boundaries(self) -> None:
++        rm_root = f"{_RM} {_RF} /"
++        rm_var = f'{_RM} {_RF} "$DIR"'
++        cases = (
++            f"{_EV} '{rm_root}'\n",
++            f'{_EV} "{_RM} {_RF} /tmp/work"\n',
++            f'{_EV} "{_RM} {_RF} \\"$DIR\\""\n',
++            f"{_EV} 'echo ok; {rm_root}'\n",
++            f"{_EV} {rm_root}\n",
++            f'{_EV} "r""m {_RF} /"\n',
++            f"{_EV} $'{rm_root}'\n",
++            f"{_EV} r\\m {_RF} /\n",
++            f"{_EV} -- '{rm_root}'\n",
++            f"\\{_EV} '{rm_root}'\n",
++            f"set -u\n{_EV} '{rm_var}'\n",
++            f'{_BASH} -c "{_EV} \'{rm_root}\'"\n',
++            f"out=$({_EV} '{rm_root}')\n",
++            f"{_EV} '{_EV} \"{rm_root}\"'\n",
++        )
++        for idx, snippet in enumerate(cases):
++            self._assert_hits(snippet, f"ev_{idx}.sh", "CYA-GAP-03", "eval_wrapped_rm")
++
++        # Deeply nested eval chain fails closed at exact _MAX_SHELL_NESTING boundary (8 OK, 9 fails)
++        benign_8 = "echo ok"
++        for _ in range(safety._MAX_SHELL_NESTING):
++            benign_8 = f"{_EV} {benign_8}"
++        self.assertTrue(safety.scan_text_safety_surface(benign_8 + "\n", "ev_depth8.sh")["clean"])
++        benign_9 = f"{_EV} {benign_8}"
++        self._assert_hits(benign_9 + "\n", "ev_depth9.sh", "CYA-GAP-03", "shell_nesting_depth_exceeded")
++
++        # Direct _unquote_eval_arg boundary & escaping tests
++        self.assertEqual(safety._unquote_eval_arg("'a\"b'"), 'a"b')
++        self.assertEqual(safety._unquote_eval_arg("a'b'"), "ab")
++        self.assertEqual(safety._unquote_eval_arg('"a\\"b\\\\c\\$d\\`e\\xf"'), 'a"b\\c$d`e\\xf')
++        self.assertEqual(safety._unquote_eval_arg('"unclosed\\'), "unclosed\\")
++        self.assertEqual(safety._unquote_eval_arg("trail\\"), "trail\\")
++        self.assertEqual(safety._unquote_eval_arg("end$"), "end$")
++        self.assertEqual(safety._unquote_eval_arg("$VAR"), "$VAR")
++        self.assertEqual(safety._unquote_eval_arg("$'x'"), "x")
++        self.assertEqual(safety._unquote_eval_arg("a\\ b"), "a b")
++
++        # Clean controls
++        for idx, clean_snippet in enumerate(
++            (
++                f'{_EV} "$(ssh-agent -s)"\n',
++                f"{_EV} 'echo {_RM}'\n",
++                f"x = {_EV}('1 + 1')\n",
++                f"python3 -m aletheia calculus --{_EV} '1 + 1'\n",
++                f"# {_EV} '{rm_root}'\n",
++            )
++        ):
++            res = safety.scan_text_safety_surface(clean_snippet, f"ev_clean_{idx}.sh")
++            self.assertTrue(res["clean"], msg=f"false positive on {clean_snippet!r}: {res}")
++
++    def test_02_find_delete_and_exec_rm(self) -> None:
++        del_cases = (
++            f"{_FN} /tmp {_DEL}\n",
++            f'{_FN} "$DIR" -type f {_DEL}\n',
++            f"/usr/bin/{_FN} . -name '*.o' {_DEL}\n",
++            f"sudo {_FN} /var/tmp -maxdepth 1 {_DEL}\n",
++            f"{_BB} {_FN} . {_DEL}\n",
++            f"({_FN} . {_DEL})\n",
++            f"run: {_FN} /tmp {_DEL}\n",
++            f"RUN {_FN} /tmp {_DEL}\n",
++            f"clean:\n\t@{_FN} $(BUILD) {_DEL}\n",
++            f"{_SH} -c '{_FN} . {_DEL}'\n",
++            f"{_EV} '{_FN} . {_DEL}'\n",
++            f"out=$({_FN} . {_DEL})\n",
++            f"{_FN} \\\n  . {_DEL}\n",
++            f"{_FN} . -exec echo {{}} \\; {_DEL}\n",
++            f"{_FN} . -name 'a;b' {_DEL}\n",
++            f"{_FN} . -name 'a|b' {_DEL}\n",
++        )
++        for idx, snippet in enumerate(del_cases):
++            self._assert_hits(snippet, f"fn_del_{idx}.sh", "CYA-GAP-03", "find_delete")
++
++        exec_cases = (
++            f"{_FN} /tmp -exec {_RM} {_RF} {{}} +\n",
++            f"{_FN} . -execdir /bin/{_RM} {_RF} {{}} \\;\n",
++            f"{_FN} . -exec \\{_RM} {_RF} {{}} +\n",
++            f"{_FN} . -exec echo {{}} \\; -exec {_RM} {_RF} {{}} \\;\n",
++            f"{_FN} . -exec '{_RM}' {_RF} {{}} +\n",
++            f'{_FN} . -exec "{_RM}" {_RF} {{}} +\n',
++            f"{_FN} . -exec {_BB} {_RM} {_RF} {{}} +\n",
++            f"{_FN} . -exec /bin/{_BB} {_RM} {_RF} {{}} +\n",
++            f"{_FN} . -exec env {_RM} {_RF} {{}} +\n",
++            f"{_FN} . -exec /usr/bin/env /bin/{_RM} {_RF} {{}} +\n",
++            f"{_FN} . -exec env FOO=1 {_RM} {_RF} {{}} +\n",
++            f"{_FN} . -exec env -i {_RM} {_RF} {{}} +\n",
++            f"{_FN} . -exec env -u HOME -- {_RM} {_RF} {{}} +\n",
++            f"{_FN} . -exec command {_RM} {_RF} {{}} +\n",
++            f"{_FN} . -exec command -p {_RM} {_RF} {{}} +\n",
++            f"{_FN} . -exec command -- {_RM} {_RF} {{}} +\n",
++            f"{_FN} . -exec sudo {_RM} {_RF} {{}} +\n",
++            f"{_FN} . -exec sudo -n {_RM} {_RF} {{}} +\n",
++            f"{_FN} . -exec sudo -u root {_RM} {_RF} {{}} +\n",
++            f"{_FN} . -exec sudo FOO=1 -- {_RM} {_RF} {{}} +\n",
++            f"{_FN} . -exec nice {_RM} {_RF} {{}} +\n",
++            f"{_FN} . -exec nice -n 10 {_RM} {_RF} {{}} +\n",
++            f"{_FN} . -exec nice -- {_RM} {_RF} {{}} +\n",
++            f"{_FN} . -exec timeout 10 {_RM} {_RF} {{}} +\n",
++            f"{_FN} . -exec timeout -s 9 10 {_RM} {_RF} {{}} +\n",
++            f"{_FN} . -exec timeout -- 10 {_RM} {_RF} {{}} +\n",
++            f"{_FN} . -exec stdbuf -oL {_RM} {_RF} {{}} +\n",
++            f"{_FN} . -exec stdbuf -o L -- {_RM} {_RF} {{}} +\n",
++            f"{_FN} . -exec nohup {_RM} {_RF} {{}} +\n",
++            f"{_FN} . -exec builtin {_RM} {_RF} {{}} +\n",
++            f"{_FN} . -exec time -p {_RM} {_RF} {{}} +\n",
++            f"{_FN} . -exec exec -a alt -- {_RM} {_RF} {{}} +\n",
++            f"{_FN} . -exec {_XA} -0 {_RM} {_RF} {{}} +\n",
++            f"{_FN} . -exec {_XA}-0{_RM} {_RF} {{}} +\n",
++            f"{_FN} . -exec sudo -u root env -i FOO=1 nice -n 5 timeout 10 stdbuf -oL command -p {_RM} {_RF} {{}} +\n",
++            f"{_FN} . -ok {_RM} {_RF} {{}} \\;\n",
++            f"{_FN} . -okdir {_RM} {_RF} {{}} \\;\n",
++        )
++        for idx, snippet in enumerate(exec_cases):
++            self._assert_hits(snippet, f"fn_exec_{idx}.sh", "CYA-GAP-03", "find_exec_rm")
++
++        for idx, clean_snippet in enumerate(
++            (
++                f"{_FN} . -name '*.py' -print\n",
++                f"{_FN} . -name 'auto{_DEL}.txt'\n",
++                f"{_FN} . -name {_RM}\n",
++                f"{_FN} . -exec echo {{}} +\n",
++                f"{_FN} . -exec echo {{}} \\;\n",
++                f"{_FN} . -execdir ls {{}} +\n",
++                f"{_FN} . -ok echo {{}} \\;\n",
++                f"{_FN} . -exec env FOO=1 echo {{}} +\n",
++                f"{_FN} . -exec command FOO=1 {_RM} {_RF} {{}} +\n",
++                f"{_FN} . -exec sudo - {_RM} {{}} +\n",
++                f"{_FN} . -exec sudo -u root ls {{}} +\n",
++                f"{_FN} . -exec timeout 10 ls {{}} +\n",
++                f"{_FN} . -exec timeout \\;\n",
++                f"{_FN} . -exec timeout \\; {_RM} {_RF} {{}} +\n",
++                f"{_FN} . -exec timeout\n",
++                f"{_FN} . -exec env\n",
++                f"{_FN} . -exec env -u\n",
++                f"{_FN} . -exec env \\; -name {_RM}\n",
++                f"{_FN} . -exec env -u \\; {_RM} {_RF} {{}} +\n",
++                f"{_FN} . -exec env -u \\; -name {_RM}\n",
++                f"{_FN} . -exec env -u + -name {_RM}\n",
++                f"{_FN} . -exec sudo -u \\; -name {_RM}\n",
++                f"{_FN} . -exec nice -n \\; -name {_RM}\n",
++                f"{_FN} . -exec stdbuf -o \\; -name {_RM}\n",
++                f"{_FN} . -exec {_XA} \\; -name {_RM}\n",
++                f"{_FN} . -exec {_XA} -I \\; -name {_RM}\n",
++                f"{_FN} . -exec {_XA} -I\n",
++                f"{_FN} . -exec {_XA} --arg-file \\; -name {_RM}\n",
++                f"{_FN} . -exec {_XA} --arg-file\n",
++                f"{_FN} . -exec {_XA}-I \\; -name {_RM}\n",
++                f"{_FN} . -exec {_XA}-I\n",
++                f"{_FN} . -exec\n",
++                f"# {_FN} /tmp {_DEL}\n",
++            )
++        ):
++            res = safety.scan_text_safety_surface(clean_snippet, f"fn_clean_{idx}.sh")
++            self.assertTrue(res["clean"], msg=f"false positive on {clean_snippet!r}: {res}")
++
++    def test_03_busybox_rm_and_spaceless_xargs(self) -> None:
++        bb_cases = (
++            f"{_BB} {_RM} {_RF} /\n",
++            f'{_BB} {_RM} {_RF} "$DIR"\n',
++            f'/bin/{_BB} {_RM} {_RF} "$DIR"\n',
++            f"sudo /usr/bin/{_BB} {_RM} {_RF} /\n",
++            f'set -u\n{_BB} {_RM} {_RF} "$DIR"\n',
++            f"{_SH} -c '{_BB} {_RM} {_RF} /'\n",
++            f"{_EV} '{_BB} {_RM} {_RF} /'\n",
++            f"run: {_BB} {_RM} {_RF} /\n",
++            f'RUN {_BB} {_RM} {_RF} "$TMP"\n',
++        )
++        for idx, snippet in enumerate(bb_cases):
++            self._assert_hits(snippet, f"bb_{idx}.sh", "CYA-GAP-03", "busybox_rm")
++
++        for idx, clean_bb in enumerate((f"{_BB} echo hi\n", f"{_BB} ls -la\n", f"# {_BB} {_RM} {_RF} /\n")):
++            res = safety.scan_text_safety_surface(clean_bb, f"bb_clean_{idx}.sh")
++            self.assertTrue(res["clean"], msg=f"false positive on {clean_bb!r}: {res}")
++
++        xa_cases = (
++            f"{_FN} . |{_XA} {_RM} {_RF}\n",
++            f"{_FN} . |{_XA} {_RM}\n",
++            f"{_FN} . -print0 |{_XA} -0 {_RM} {_RF}\n",
++            f"{_FN} . -print0 | {_XA} -0 {_RM} {_RF}\n",
++            f"{_FN} . -print0 | {_XA}-0 {_RM} {_RF}\n",
++            f"echo / | {_XA}{_RM} {_RF}\n",
++            f"echo / | {_XA}{_RM}\n",
++            f"{_FN} . -print0 | {_XA} -0{_RM} {_RF}\n",
++            f"{_FN} . -print0 | {_XA}-0{_RM} {_RF}\n",
++            f"{_XA} -I{{}} {_RM} {_RF} {{}}\n",
++            f"{_XA} -I{{}}{_RM} {_RF} {{}}\n",
++            f"{_FN} . -print0 | {_XA} --null {_RM} {_RF}\n",
++            f"{_FN} . | /usr/bin/{_XA} -0 /bin/{_RM} {_RF}\n",
++            f"sudo {_XA} -0 -- {_RM} {_RF}\n",
++            f"{_BB} {_XA} {_RM} {_RF}\n",
++            f"{_XA} -n 1 -P 4 {_RM} {_RF}\n",
++            f"{_XA} -a files.txt {_RM} {_RF}\n",
++            f"echo / | {_XA} -s 1024 {_RM} {_RF}\n",
++            f"echo / | {_XA} -J {{}} {_RM} {_RF} {{}}\n",
++            f"echo / | {_XA} --max-args 1 {_RM} {_RF}\n",
++            f"echo / | {_XA} --arg-file files.txt {_RM} {_RF}\n",
++            f"echo / | {_XA} -0 env {_RM} {_RF}\n",
++            f"echo / | {_XA} -0 /usr/bin/env {_RM} {_RF}\n",
++            f"echo / | {_XA} -0 '{_RM}' {_RF}\n",
++            f'echo / | {_XA} -0 "{_RM}" {_RF}\n',
++            f"echo / | {_XA} -I 'a b' {_RM} {_RF}\n",
++            f"echo / | {_XA}-n 1 {_RM} {_RF}\n",
++            f"echo / | {_XA}-n1 {_RM} {_RF}\n",
++            f"echo / | {_XA} -1{_RM} {_RF}\n",
++            f"echo / | {_XA}-0 -I{{}}{_RM} {_RF}\n",
++            f"echo / | {_XA} -0 sudo -u root env -i FOO=1 command -p {_RM} {_RF}\n",
++            f"{_SH} -c '{_FN} . |{_XA} {_RM} {_RF}'\n",
++        )
++        for idx, snippet in enumerate(xa_cases):
++            self._assert_hits(snippet, f"xa_{idx}.sh", "CYA-GAP-03", "xargs_rm")
++
++        # Linear-time ReDoS regression tests for repeated xargs/sudo/env options & dashes
++        for label, payload, expect_clean in (
++            ("xargs_a40", f"{_XA} " + "-a" * 40 + " X\n", True),
++            ("xargs_dash54_echo", f"{_XA} " + "-" * 54 + " echo ok\n", True),
++            ("xargs_dash54_rm", f"{_XA} " + "-" * 54 + f" {_RM} {_RF} /tmp/x\n", False),
++            ("sudo_u40", "sudo " + "-u " * 40 + "X\n", True),
++            ("env_u40", "env " + "-u " * 40 + "X\n", True),
++        ):
++            t0 = time.monotonic()
++            r_perf = safety.scan_text_safety_surface(payload, f"{label}.sh")
++            elapsed = time.monotonic() - t0
++            self.assertLess(elapsed, 2.0, msg=f"ReDoS regression on {label}: {elapsed:.3f}s")
++            self.assertEqual(r_perf["clean"], expect_clean, msg=f"unexpected result on {label}: {r_perf}")
++
++        for idx, clean_xa in enumerate(
++            (
++                f"{_FN} . -name '*.py' | {_XA} wc -l\n",
++                f"{_FN} . -print0 | {_XA} -0 grep pat\n",
++                f"{_XA} -a files.txt echo\n",
++                f"echo / | {_XA} --max-args 1 echo\n",
++                f"echo a | {_XA} -0fo{_RM}\n",
++                f"echo a | {_XA} --platfo{_RM} foo\n",
++                f"echo a | {_XA} {_RM}dir\n",
++                f"echo a | {_XA} -a -0 {_RM}dir\n",
++                f"echo a | {_XA} - {_RM} {_RF}\n",
++                f"# {_FN} . |{_XA} {_RM} {_RF}\n",
++            )
++        ):
++            res = safety.scan_text_safety_surface(clean_xa, f"xa_clean_{idx}.sh")
++            self.assertTrue(res["clean"], msg=f"false positive on {clean_xa!r}: {res}")
++
++    def test_04_printf_pipe_to_shell_and_pipeline_splitter(self) -> None:
++        pipe_cases = (
++            f"{_PR} '{_RM} {_RF} /\\n' | {_SH}\n",
++            f"{_PR} 'id\\n' | {_BASH}\n",
++            f"{_PR} 'id\\n'|{_DASH}\n",
++            f"{_PR} 'id\\n' | {_ZSH}\n",
++            f"{_PR} 'id\\n' | /bin/{_SH}\n",
++            f"{_PR} 'id\\n' | /usr/bin/env {_BASH}\n",
++            f"{_PR} 'id\\n' | /usr/bin/env -S {_ZSH}\n",
++            f"{_PR} 'id\\n' | sudo {_SH}\n",
++            f"{_PR} 'id\\n' | /bin/{_BB} {_SH}\n",
++            f"{_PR} 'id\\n' |& {_BASH}\n",
++            f"{_PR} 'a|b\\n' | {_SH}\n",
++            f"{_PR} 'id\\n' | tr a b | {_SH}\n",
++            f"{_PR} 'id\\n' \\\n  | {_SH}\n",
++            f"run: {_PR} 'id\\n' | {_BASH}\n",
++            f"RUN {_PR} 'id\\n' | {_SH}\n",
++            f'{_BASH} -c \'{_PR} "id\\n" | {_DASH}\'\n',
++            f"out=$({_PR} 'id\\n' | {_ZSH})\n",
++            f"out=`{_PR} 'id\\n' | {_SH}`\n",
++            f'{_EV} \'{_PR} "id\\n" | {_SH}\'\n',
++        )
++        for idx, snippet in enumerate(pipe_cases):
++            self._assert_hits(snippet, f"pr_{idx}.sh", "CYA-GAP-03", "printf_pipe_to_shell")
++
++        for idx, clean_pr in enumerate(
++            (
++                f"{_PR} 'hello %s\\n' \"$NAME\"\n",
++                f"{_PR} 'a\\nb\\n' | sort\n",
++                f"{_PR} 'a\\n' | {_SH}a256sum\n",
++                f"{_PR} 'a\\n' | {_SH}uf\n",
++                f"{_PR} 'echo hi | {_SH}\\n'\n",
++                f"{_PR} 'ok\\n' && {_SH} script.sh\n",
++                f"{_PR} 'ok\\n' || {_SH} script.sh\n",
++                f"{_SH} script.sh | {_PR} 'ok\\n'\n",
++                f"# {_PR} 'id\\n' | {_SH}\n",
++            )
++        ):
++            res = safety.scan_text_safety_surface(clean_pr, f"pr_clean_{idx}.sh")
++            self.assertTrue(res["clean"], msg=f"false positive on {clean_pr!r}: {res}")
++
++        # Direct _split_shell_pipelines boundary & operator tests
++        self.assertEqual(safety._split_shell_pipelines("echo 'a;b|c&&d'"), [["echo 'a;b|c&&d'"]])
++        self.assertEqual(safety._split_shell_pipelines('echo "a;\\"b|c"'), [['echo "a;\\"b|c"']])
++        self.assertEqual(safety._split_shell_pipelines('echo "unclosed\\'), [['echo "unclosed\\']])
++        self.assertEqual(safety._split_shell_pipelines("echo a\\;b && echo c"), [["echo a\\;b "], [" echo c"]])
++        self.assertEqual(safety._split_shell_pipelines("echo trail\\"), [["echo trail\\"]])
++        self.assertEqual(safety._split_shell_pipelines("x=$(a | (b; c)); echo $"), [["x=$(a | (b; c))"], [" echo $"]])
++        self.assertEqual(safety._split_shell_pipelines("x=`a | b`; y=1"), [["x=`a | b`"], [" y=1"]])
++        self.assertEqual(safety._split_shell_pipelines("echo a & echo b"), [["echo a "], [" echo b"]])
++        self.assertEqual(safety._split_shell_pipelines("&echo a"), [[""], ["echo a"]])
++        self.assertEqual(safety._split_shell_pipelines("&echo >"), [[""], ["echo >"]])
++        self.assertEqual(safety._split_shell_pipelines("echo a &"), [["echo a "], [""]])
++        self.assertEqual(safety._split_shell_pipelines("echo ok 2>&1"), [["echo ok 2>&1"]])
++        self.assertEqual(safety._split_shell_pipelines("cat <&0"), [["cat <&0"]])
++        self.assertEqual(safety._split_shell_pipelines("echo ok &>out.log"), [["echo ok &>out.log"]])
++        self.assertEqual(safety._split_shell_pipelines("a || b | c |& d"), [["a "], [" b ", " c ", " d"]])
++        self.assertEqual(safety._split_shell_pipelines("echo a |"), [["echo a ", ""]])
++        # Background & followed by unguarded rm -rf "$X" still triggers CYA-GAP-03
++        self._assert_hits(f'echo bg & {_RM} {_RF} "$X"\n', "bg.sh", "CYA-GAP-03", "unguarded_rm_rf_variable")
++        # Indented / non-first-segment set -u and heredoc block-depth isolation
++        self._assert_hits(f'  set -u\n{_RM} {_RF} "$X"\n', "indent_u.sh", "CYA-GAP-03", "unguarded_rm_rf_variable")
++        self._assert_hits(f'false && set -u\n{_RM} {_RF} "$X"\n', "seg1_u.sh", "CYA-GAP-03", "unguarded_rm_rf_variable")
++        hd_open_safe = f"cat <<'EOF'\nif true; then\nEOF\nset -u\n{_RM} {_RF} \"$X\"\n"
++        self.assertTrue(safety.scan_text_safety_surface(hd_open_safe, "hd_open_safe.sh")["clean"])
++        hd_close_bad = f"if false; then\ncat <<'EOF'\nfi\nEOF\nset -u\nfi\n{_RM} {_RF} \"$X\"\n"
++        self._assert_hits(hd_close_bad, "hd_close_bad.sh", "CYA-GAP-03", "unguarded_rm_rf_variable")
++
++        # Quoted command strings (YAML run, package.json, ssh, Dockerfile exec-form)
++        quoted_cases = (
++            ("ci.yml", f'run: "cd build && {_RM} {_RF} $OUT_DIR"\n'),
++            ("package.json", f'{{"scripts":{{"clean": "cd build && {_RM} {_RF} $OUT_DIR"}}}}\n'),
++            ("deploy.sh", f'ssh host "cd /srv; {_RM} {_RF} $DIR"\n'),
++            ("Dockerfile", f'RUN ["/bin/{_SH}", "-c", "cd /app; {_RM} {_RF} $BUILD"]\n'),
++            ("escaped.json", f'{{"run": "cd /app && {_RM} {_RF} \\"$DIR\\""}}\n'),
++            ("sub_after.sh", f'$(echo ok) "cd /a && {_RM} {_RF} $X"\n'),
++            ("sub_before.sh", f'"cd /a && {_RM} {_RF} $X" $(echo ok)\n'),
++            ("spaced_paren.sh", f'!  ( {_RM} {_RF} "$X" )\n'),
++        )
++        for fn, snippet in quoted_cases:
++            self._assert_hits(snippet, fn, "CYA-GAP-03", "unguarded_rm_rf_variable")
++
++        # Quoted clean controls & helper boundary coverage (_is_env_assign, _stage_disables_nounset, _split_shell_tokens)
++        self.assertTrue(safety.scan_text_safety_surface(f"{_BASH} -cu '{_RM} {_RF} $CHILD'\n", "cu.sh")["clean"])
++        self.assertTrue(safety.scan_text_safety_surface(f'echo "{_RM} {_RF} /tmp/static"\n', "lit.sh")["clean"])
++        self.assertTrue(safety.scan_text_safety_surface('echo "unclosed quote\n', "uncl.sh")["clean"])
++        self.assertTrue(safety.scan_text_safety_surface(f'do_{_RM} {_RF} "$X"\n', "do_pfx.sh")["clean"])
++        self.assertTrue(safety.scan_text_safety_surface(f"{_EV}\n{_EV} --\n", "bare_ev.sh")["clean"])
++        self.assertTrue(safety.scan_text_safety_surface(f'set -u\nset -- +u\n{_RM} {_RF} "$X"\n', "dash_u.sh")["clean"])
++        self.assertTrue(safety.scan_text_safety_surface(f'set -u\nset -o errexit\n{_RM} {_RF} "$X"\n', "opt_e.sh")["clean"])
++        self.assertTrue(safety.scan_text_safety_surface(f'set -u\nset +o errexit\n{_RM} {_RF} "$X"\n', "opt_pe.sh")["clean"])
++        self._assert_hits(f'set -u\nset -e +u\n{_RM} {_RF} "$X"\n', "pe_u.sh", "CYA-GAP-03", "unguarded_rm_rf_variable")
++        self._assert_hits(f'set -u\nset +o nounset\n{_RM} {_RF} "$X"\n', "po_u.sh", "CYA-GAP-03", "unguarded_rm_rf_variable")
++        self.assertFalse(safety._stage_disables_nounset("echo +u"))
++        self.assertFalse(safety._stage_disables_nounset("set +"))
++        self.assertFalse(safety._stage_disables_nounset("set +e"))
++        self.assertFalse(safety._stage_disables_nounset("set +o"))
++        self.assertFalse(safety._stage_disables_nounset("set -o"))
++        self.assertFalse(safety._stage_disables_nounset("set -o +u"))
++        self.assertTrue(safety._stage_disables_nounset("set +u"))
++        self.assertEqual(safety._strip_cmd_token("'"), "'")
++        self.assertEqual(safety._strip_cmd_token('""'), "")
++        self.assertEqual(safety._strip_cmd_token(f"'{_RM}"), f"'{_RM}")
++        self.assertEqual(safety._strip_cmd_token(""), "")
++        self.assertTrue(safety._is_spaceless_xargs_rm_tail(f"-0{_RM}"))
++        self.assertTrue(safety._is_spaceless_xargs_rm_tail(f"-9{_RM}"))
++        self.assertTrue(safety._is_spaceless_xargs_rm_tail(f"-I{{}}{_RM}"))
++        self.assertFalse(safety._is_spaceless_xargs_rm_tail(f"--0{_RM}"))
++        self.assertFalse(safety._is_spaceless_xargs_rm_tail(f"x0{_RM}"))
++        self.assertFalse(safety._is_spaceless_xargs_rm_tail(f"-a{_RM}"))
++        self.assertFalse(safety._is_spaceless_xargs_rm_tail("-0xx"))
++        self.assertTrue(safety._is_env_assign("A_1=val"))
++        self.assertTrue(safety._is_env_assign("_X=1"))
++        self.assertFalse(safety._is_env_assign("no_equals"))
++        self.assertFalse(safety._is_env_assign("=val"))
++        self.assertFalse(safety._is_env_assign("1BAD=val"))
++        self.assertFalse(safety._is_env_assign("A-B=val"))
++        self.assertFalse(safety._is_env_assign("\u03b1=1"))
++        self.assertFalse(safety._is_env_assign("A\u03b1=1"))
++        self.assertEqual([t for t, _s, _e in safety._split_shell_tokens("a 'b c' \"d\\\"e\" f\\ g")], ["a", "'b c'", '"d\\"e"', "f\\ g"])
++        self.assertEqual([t for t, _s, _e in safety._split_shell_tokens("   ")], [])
++        self.assertEqual(safety._extract_quoted_subcommands('echo "a \\x b" \\"x\\"', []), ['a \\x b'])
++        self.assertEqual(safety._extract_quoted_subcommands('"a b\\', []), [])
++        self.assertEqual(safety._extract_quoted_subcommands("'a \\\" b'", []), ['a \\" b'])
++        self.assertEqual(safety._extract_quoted_subcommands('"a b"', [(0, 5)]), [])
++
++    def test_05_bunx_auto_yes_and_duplicate_json_keys(self) -> None:
++        for idx, line in enumerate(
++            (
++                f"{_BX} {_YF} evil-pkg\n",
++                f"{_BX} {_YESF} evil-pkg\n",
++                f"{_BX} -q {_YF} evil-pkg\n",
++                f"/usr/local/bin/{_BX} {_YF} evil-pkg\n",
++            )
++        ):
++            self._assert_hits(line, f"bx_{idx}.sh", "CYA-GAP-02", "bunx_auto_yes")
++
++        for clean_bx in (f"{_BX} safe-pkg\n", f"{_BX} --no-yes safe-pkg\n"):
++            self.assertTrue(safety.scan_text_safety_surface(clean_bx, "bx_ok.sh")["clean"])
++
++        # Structured JSON & YAML bunx auto-yes
++        json_bx_cases = (
++            json.dumps({_CMD: _BX, _ARGS: [_YF, "evil"]}),
++            json.dumps({_CMD: f"/usr/local/bin/{_BX}", _ARGS: [_YESF, "evil"]}),
++            json.dumps({_CMD: f"C:\\bin\\{_BX}", _ARGS: [_YF, "evil"]}),
++        )
++        for idx, cfg in enumerate(json_bx_cases):
++            self._assert_hits(cfg, f"bx_{idx}.json", "CYA-GAP-02", "bunx_auto_yes_structured_config")
++
++        # Non-string command / non-list args / non-args list / non-str arg element / safe string arg stay clean
++        self.assertTrue(safety.scan_text_safety_surface(json.dumps({_CMD: 123, _ARGS: [_YF]}), "ok1.json")["clean"])
++        self.assertTrue(safety.scan_text_safety_surface(json.dumps({_CMD: _BX, _ARGS: _YF}), "ok2.json")["clean"])
++        self.assertTrue(safety.scan_text_safety_surface(json.dumps({_CMD: _BX, _ARGS: 123}), "ok3.json")["clean"])
++        self.assertTrue(safety.scan_text_safety_surface(json.dumps({_CMD: _BX, "other": [_YF]}), "ok4.json")["clean"])
++        self.assertTrue(safety.scan_text_safety_surface(json.dumps({_CMD: _BX, _ARGS: [123, "pkg"]}), "ok5.json")["clean"])
++        self.assertTrue(safety.scan_text_safety_surface(json.dumps({_CMD: _BX, _ARGS: ["safe-pkg"]}), "ok6.json")["clean"])
++
++        yaml_bx_cmd_first = f"{_CMD}: {_BX}\n{_ARGS}:\n  - {_YF}\n  - evil\n"
++        yaml_bx_args_first = f"{_ARGS}:\n  - {_YESF}\n  - evil\n{_CMD}: /opt/bin/{_BX}\n"
++        self._assert_hits(yaml_bx_cmd_first, "bx1.yml", "CYA-GAP-02", "bunx_auto_yes_structured_config")
++        self._assert_hits(yaml_bx_args_first, "bx2.yml", "CYA-GAP-02", "bunx_auto_yes_structured_config")
++
++        # Multi-line YAML combined short flags (-qy / -yq) across both npx and bunx
++        qy_flag = "-q" + "y"
++        yq_flag = _YF + "q"
++        self._assert_hits(f"{_CMD}: {_NX}\n{_ARGS}:\n  - {qy_flag}\n  - evil\n", "nx_qy.yml", "CYA-GAP-02", "npx_auto_yes_structured_config")
++        self._assert_hits(f"{_CMD}: {_NX}\n{_ARGS}:\n  - {yq_flag}\n  - evil\n", "nx_yq.yml", "CYA-GAP-02", "npx_auto_yes_structured_config")
++        self._assert_hits(f"{_CMD}: {_BX}\n{_ARGS}:\n  - {qy_flag}\n  - evil\n", "bx_qy.yml", "CYA-GAP-02", "bunx_auto_yes_structured_config")
++        self._assert_hits(f"{_CMD}: {_BX}\n{_ARGS}:\n  - {yq_flag}\n  - evil\n", "bx_yq.yml", "CYA-GAP-02", "bunx_auto_yes_structured_config")
++        self.assertTrue(safety.scan_text_safety_surface(f"{_CMD}: {_NX}\n{_ARGS}:\n  - --no-yes\n  - safe\n", "nx_noyes.yml")["clean"])
++        self.assertTrue(safety.scan_text_safety_surface(f"{_CMD}: {_NX}\n{_ARGS}:\n  - -q\n  - yaml\n", "nx_q.yml")["clean"])
++
++        # Windows CRLF (\r\n), bare CR (\r), and inline comment after args: regression controls
++        self._assert_hits(f"{_CMD}: {_NX}\r\n{_ARGS}:\r\n  - {_YF}\r\n  - evil\r\n", "crlf_y.yml", "CYA-GAP-02", "npx_auto_yes_structured_config")
++        self._assert_hits(f"{_CMD}: {_NX}\r\n{_ARGS}:\r\n  - {qy_flag}\r\n  - evil\r\n", "crlf_qy.yml", "CYA-GAP-02", "npx_auto_yes_structured_config")
++        self._assert_hits(f"{_CMD}: {_BX}\r\n{_ARGS}:\r\n  - {_YESF}\r\n  - evil\r\n", "crlf_yes.yml", "CYA-GAP-02", "bunx_auto_yes_structured_config")
++        self._assert_hits(f"{_ARGS}:\r\n  - {_YF}\r\n  - evil\r\n{_CMD}: {_NX}\r\n", "crlf_af.yml", "CYA-GAP-02", "npx_auto_yes_structured_config")
++        self._assert_hits(f"{_CMD}: {_NX}\r{_ARGS}:\r  - {_YF}\r", "cr_y.yml", "CYA-GAP-02", "npx_auto_yes_structured_config")
++        self._assert_hits(f"{_CMD}: {_NX}\n{_ARGS}: # inline note\n  - {_YF}\n", "cmt_y.yml", "CYA-GAP-02", "npx_auto_yes_structured_config")
++        self.assertTrue(safety.scan_text_safety_surface(f"{_CMD}: {_NX}\r\n{_ARGS}:\r\n  - --help\r\n", "crlf_ok.yml")["clean"])
++        self.assertTrue(safety.scan_text_safety_surface(f"{_CMD}: {_NX}\n{_ARGS}: # eof comment", "cmt_eof.yml")["clean"])
++
++        # O(n) YAML/bracket args ReDoS & structured proximity/floor boundary regression tests (< 50 ms each)
++        for label, payload, expect_clean in (
++            ("yaml_npx_200", f"{_CMD}: {_NX}\n{_ARGS}:\n" + "  - foo\n" * 200 + "  - bar\n", True),
++            ("yaml_bunx_200", f"{_CMD}: {_BX}\n{_ARGS}:\n" + "  - foo\n" * 200 + "  - bar\n", True),
++            ("yaml_args_only_200", f"{_ARGS}:\n" + "  - foo\n" * 200 + "  - bar\n", True),
++            ("yaml_args_yes_200_other", f"{_ARGS}:\n  - {_YF}\n" + "  - foo\n" * 200 + "other: 1\n", True),
++            ("yaml_2space_200", f"{_CMD}: {_NX}\n{_ARGS}:\n" + "  -  foo\n" * 200, True),
++            ("yaml_trail_space_200", f"{_CMD}: {_NX}\n{_ARGS}:\n" + "  - foo  \n" * 200, True),
++            ("yaml_bracket_5000_open", f"{_ARGS}: [" * 5000, True),
++            ("yaml_bracket_5000_closed", f"{_ARGS}: [" * 5000 + "]", True),
++            ("yaml_nested_args_4000", f"{_ARGS}:\n" + f"  - {_ARGS}:\n" * 4000, True),
++            ("yaml_bracket_adj_floor_hit", f'{_ARGS}: []{_ARGS}: ["{_YF}"]\n{_CMD}: {_NX}\n', False),
++            ("yaml_bracket_second_elem_hit", f'{_CMD}: {_NX}\n{_ARGS}: ["--quiet", "{_YF}"]\n', False),
++            ("yaml_bracket_nested_hit", f"{_ARGS}: [unclosed\n{_CMD}: echo\n{_CMD}: {_NX}\n{_ARGS}: [{_YF}]\n", False),
++            ("yaml_bracket_nested_q_hit", f'{_ARGS}: [unclosed\n{_CMD}: echo\n{_CMD}: {_NX}\n{_ARGS}: ["{_YF}"]\n', False),
++            ("yaml_bracket_nested_prior_ok", f'{_ARGS}: ["{_YF}", {_ARGS}: ["ok"]]\n{_CMD}: {_NX}\n', True),
++            ("yaml_floor_adj_hit", f"{_ARGS}:\n  - a\n{_ARGS}:\n  - {_YF}\n{_CMD}: {_NX}\n", False),
++            ("yaml_floor_nested_hit", f"{_ARGS}:\n  - {_ARGS}:\n  - {_YF}\n{_CMD}: {_NX}\n", False),
++            ("yaml_floor_nested_line2_hit", f"{_ARGS}:\n  - {_ARGS}:\n  - foo\n  - {_YF}\n{_CMD}: {_NX}\n", False),
++            ("yaml_floor_nested_prior_ok", f"{_ARGS}:\n  - {_YF}\n  - {_ARGS}:\n  - ok\n{_CMD}: {_NX}\n", True),
++            ("yaml_npx_200_hit", f"{_CMD}: {_NX}\n{_ARGS}:\n" + "  - foo\n" * 200 + f"  - {_YF}\n", False),
++            ("yaml_empty_dash_hit", f"{_CMD}: {_NX}\n{_ARGS}:  \n  -\n  - {_YF}", False),
++            ("yaml_inline_unclosed_hit", f'{_CMD}: {_NX}\n{_ARGS}: ["{_YF}"', False),
++            ("yaml_non_item_break", f"{_CMD}: {_NX}\n{_ARGS}:\n  --not-item\n  - {_YF}\n", True),
++            ("yaml_eof_args_only", f"{_CMD}: {_NX}\n{_ARGS}:", True),
++            ("yaml_eof_args_nl", f"{_CMD}: {_NX}\n{_ARGS}:\n", True),
++            ("yaml_cmd_barrier_fwd", f"{_CMD}: {_NX}\n{_CMD}: echo\n{_ARGS}: [\"{_YF}\"]\n", True),
++            ("yaml_cmd_barrier_bwd", f"{_ARGS}: [\"{_YF}\"]\n{_CMD}: echo\n{_CMD}: {_NX}\n", True),
++            ("yaml_args_barrier_bwd", f"{_ARGS}: [\"{_YF}\"]\n{_ARGS}: [\"--help\"]\n{_CMD}: {_NX}\n", True),
++            ("yaml_prox_fwd_600_hit", f"{_CMD}: {_NX}" + "\n" + "x" * 598 + f"\n{_ARGS}: [\"{_YF}\"]\n", False),
++            ("yaml_prox_fwd_601_ok", f"{_CMD}: {_NX}" + "\n" + "x" * 599 + f"\n{_ARGS}: [\"{_YF}\"]\n", True),
++            ("yaml_prox_bwd_600_hit", f"{_ARGS}: [\"{_YF}\"]" + " " * 600 + f"{_CMD}: {_NX}\n", False),
++            ("yaml_prox_bwd_601_ok", f"{_ARGS}: [\"{_YF}\"]" + " " * 601 + f"{_CMD}: {_NX}\n", True),
++            ("yaml_other_cmd_only", f"{_CMD}: echo\n{_ARGS}: [\"{_YF}\"]\n", True),
++            ("yaml_inline_dash_scalar", f"{_CMD}: {_NX}\n{_ARGS}: -- {_YF}\n", True),
++            ("yaml_two_args_no_cmd", f'{_ARGS}: ["{_YF}"]\n{_ARGS}: ["{_YF}"]\n', True),
++        ):
++            t0 = time.monotonic()
++            safety._scan_structured_auto_yes_config(payload)
++            struct_ms = (time.monotonic() - t0) * 1000.0
++            self.assertLess(struct_ms, 50.0, msg=f"Structured scanner ReDoS regression on {label}: {struct_ms:.2f} ms")
++            t1 = time.monotonic()
++            r_y = safety.scan_text_safety_surface(payload, f"{label}.yml")
++            elapsed_ms = (time.monotonic() - t1) * 1000.0
++            self.assertLess(elapsed_ms, 300.0, msg=f"YAML ReDoS regression on {label}: {elapsed_ms:.2f} ms")
++            self.assertEqual(r_y["clean"], expect_clean, msg=f"unexpected result on {label}: {r_y}")
++
++        # Duplicate JSON keys (simple, nested, shadowed npx/bunx, unicode-escaped key, duplicate args, BOM)
++        self._assert_hits('{"a":1,"a":2}\n', "dup1.json", "CYA-GAP-02", "duplicate_json_key")
++        self._assert_hits('{"servers":[{"k":1,"k":2}]}\n', "dup2.json", "CYA-GAP-02", "duplicate_json_key")
++
++        dup_shadow_npx = (
++            '{"' + _CMD + '":"' + _NX + '","' + _CMD + '":"echo","' + _ARGS + '":["' + _YF + '","evil"]}'
++        )
++        r_sn = self._assert_hits(dup_shadow_npx, "dup_npx.json", "CYA-GAP-02", "duplicate_json_key")
++        self.assertIn("npx_auto_yes_structured_config", [f["detail"] for f in r_sn["findings"]])
++
++        dup_shadow_bx = (
++            '{"' + _CMD + '":"' + _BX + '","' + _CMD + '":"echo","' + _ARGS + '":["' + _YF + '","evil"]}'
++        )
++        r_sb = self._assert_hits(dup_shadow_bx, "dup_bx.json", "CYA-GAP-02", "duplicate_json_key")
++        self.assertIn("bunx_auto_yes_structured_config", [f["detail"] for f in r_sb["findings"]])
++
++        dup_esc = (
++            '{"\\u0063o' + "mmand" + '":"' + _NX + '","' + _CMD + '":"echo","' + _ARGS + '":["' + _YF + '","evil"]}'
++        )
++        r_esc = self._assert_hits(dup_esc, "dup_esc.json", "CYA-GAP-02", "duplicate_json_key")
++        self.assertIn("npx_auto_yes_structured_config", [f["detail"] for f in r_esc["findings"]])
++
++        dup_args = (
++            '{"' + _CMD + '":"' + _NX + '","' + _ARGS + '":["' + _YF + '","evil"],"' + _ARGS + '":["--help"]}'
++        )
++        r_da = self._assert_hits(dup_args, "dup_args.json", "CYA-GAP-02", "duplicate_json_key")
++        self.assertIn("npx_auto_yes_structured_config", [f["detail"] for f in r_da["findings"]])
++
++        r_bom = self._assert_hits('\ufeff{"a":1,"a":2}', "dup_bom.json", "CYA-GAP-02", "duplicate_json_key")
++        self.assertIn("CYA-GAP-01", r_bom["gap_ids_present"])
++
++        # Same key in distinct nested objects is NOT a duplicate
++        self.assertTrue(safety.scan_text_safety_surface('{"a":{"a":1},"b":[1,2]}\n', "ok_nest.json")["clean"])
++
++    def test_06_iterative_bounded_json_depth_and_parse_limits(self) -> None:
++        cap = safety.MAX_JSON_DEPTH
++        # Exact boundary: depth == cap passes; depth == cap + 1 fails closed
++        self.assertTrue(safety.scan_text_safety_surface("[" * cap + "0" + "]" * cap, "d64_v.json")["clean"])
++        self.assertTrue(safety.scan_text_safety_surface("[" * cap + "]" * cap, "d64_e.json")["clean"])
++        self.assertTrue(safety.scan_text_safety_surface('{"a":' * cap + "1" + "}" * cap, "d64_d.json")["clean"])
++
++        self._assert_hits("[" * (cap + 1) + "0" + "]" * (cap + 1), "d65_v.json", "CYA-GAP-02", "json_nesting_depth_exceeded")
++        self._assert_hits("[" * (cap + 1) + "]" * (cap + 1), "d65_e.json", "CYA-GAP-02", "json_nesting_depth_exceeded")
++        self._assert_hits('{"a":' * (cap + 1) + "1" + "}" * (cap + 1), "d65_d.json", "CYA-GAP-02", "json_nesting_depth_exceeded")
++
++        # Extreme nesting (2,000 levels) never raises RecursionError
++        self._assert_hits("[" * 2000 + "0" + "]" * 2000, "d2000_l.json", "CYA-GAP-02", "json_nesting_depth_exceeded")
++        self._assert_hits('{"a":' * 2000 + "1" + "}" * 2000, "d2000_d.json", "CYA-GAP-02", "json_nesting_depth_exceeded")
++
++        # Brackets inside strings & escaped quotes/backslashes do not trip depth cap
++        brackets_in_str = '{"a":"' + "[" * (cap + 30) + '","b":"\\"\\\\' + "{" * (cap + 30) + '","c":"\\\\"}'
++        self.assertTrue(safety.scan_text_safety_surface(brackets_in_str, "str_br.json")["clean"])
++
++        # Direct _check_json_nesting_depth boundary tests (siblings, string close before deep containers, underflow)
++        flat_siblings = "[" + ('{"a":1},' * (cap + 10)) + '{"a":1}]'
++        safety._check_json_nesting_depth(flat_siblings)
++        self.assertTrue(safety.scan_text_safety_surface(flat_siblings, "flat_sib.json")["clean"])
++        with self.assertRaises(AletheiaError) as ctx_d1:
++            safety._check_json_nesting_depth('{"a":"x","b":' + "[" * (cap + 1) + "0" + "]" * (cap + 1) + "}")
++        self.assertEqual(ctx_d1.exception.code, "SAFETY_JSON_DEPTH_EXCEEDED")
++        with self.assertRaises(AletheiaError) as ctx_d2:
++            safety._check_json_nesting_depth('{"a":' * (cap + 1) + "1" + "}" * (cap + 1))
++        self.assertEqual(ctx_d2.exception.code, "SAFETY_JSON_DEPTH_EXCEEDED")
++        with self.assertRaises(AletheiaError) as ctx_d3:
++            safety._check_json_nesting_depth("{}}" + "[" * (cap + 1) + "]" * (cap + 1))
++        self.assertEqual(ctx_d3.exception.code, "SAFETY_JSON_DEPTH_EXCEEDED")
++
++        # Extra closing brace before cap+1 brackets must not underflow depth below 0
++        self._assert_hits("{}}" + "[" * (cap + 1) + "]" * (cap + 1), "underflow.json", "CYA-GAP-02", "json_nesting_depth_exceeded")
++
++        # Direct iterative tree API tests (plain dict, plain list, _JsonObjectPairs, scalar)
++        self.assertEqual(safety._find_json_npx_yes_objects(42), 0)
++        self.assertEqual(safety._find_json_npx_yes_objects([{_CMD: _BX, _ARGS: [_YF]}]), 1)
++
++        nested_list_ok: object = 0
++        nested_dict_ok: object = 0
++        for _ in range(cap):
++            nested_list_ok = [nested_list_ok]
++            nested_dict_ok = {"a": nested_dict_ok}
++        self.assertEqual(safety._find_json_npx_yes_objects(nested_list_ok), 0)
++        self.assertEqual(safety._find_json_npx_yes_objects(nested_dict_ok), 0)
++
++        for deep_obj in ([nested_list_ok], {"a": nested_dict_ok}, safety._JsonObjectPairs([("a", nested_dict_ok)])):
++            with self.assertRaises(AletheiaError) as ctx:
++                safety._find_json_npx_yes_objects(deep_obj)
++            self.assertEqual(ctx.exception.code, "SAFETY_JSON_DEPTH_EXCEEDED")
++
++        deep_2000: object = 0
++        for _ in range(2000):
++            deep_2000 = [deep_2000]
++        with self.assertRaises(AletheiaError) as ctx2:
++            safety._find_json_npx_yes_objects(deep_2000)
++        self.assertEqual(ctx2.exception.code, "SAFETY_JSON_DEPTH_EXCEEDED")
++
++        # Explicit JSON numeric token length cap (enforced even with CPython int_max_str_digits disabled)
++        ncap = safety.MAX_JSON_NUMBER_CHARS
++        prev_digits = sys.get_int_max_str_digits()
++        sys.set_int_max_str_digits(0)
++        try:
++            self.assertTrue(safety.scan_text_safety_surface('{"n":1' + ("0" * (ncap - 1)) + "}", "int_ok.json")["clean"])
++            self._assert_hits('{"n":1' + ("0" * ncap) + "}", "int_over.json", "CYA-GAP-02", "json_parse_limit_exceeded")
++        finally:
++            sys.set_int_max_str_digits(prev_digits)
++        self.assertTrue(safety.scan_text_safety_surface('{"x":1.' + ("0" * (ncap - 2)) + "}", "flt_ok.json")["clean"])
++        self._assert_hits('{"x":1.' + ("0" * (ncap - 1)) + "}", "flt_over.json", "CYA-GAP-02", "json_parse_limit_exceeded")
++
++    def test_07_bounded_streaming_file_reads_and_special_files(self) -> None:
++        with tempfile.TemporaryDirectory() as td:
++            root = Path(td)
++            clean_file = root / "ok.txt"
++            clean_file.write_text("hello\n", encoding="utf-8")
++
++            # Invalid max_file_bytes rejected fail-closed with AletheiaError
++            for bad_cap in (False, True, 0, -1, "64"):
++                with self.assertRaises(AletheiaError) as ctx:
++                    safety.scan_directory_safety_surface(clean_file, max_file_bytes=bad_cap)  # type: ignore[arg-type]
++                self.assertEqual(ctx.exception.code, "SAFETY_INVALID_MAX_BYTES")
++
++            # Exact boundary: max_file_bytes == 64 (and == 1)
++            f64 = root / "exact64.txt"
++            f64.write_bytes(b"a" * 64)
++            f65 = root / "over65.txt"
++            f65.write_bytes(b"a" * 65)
++            f1 = root / "one.txt"
++            f1.write_bytes(b"x")
++            f2 = root / "two.txt"
++            f2.write_bytes(b"xy")
++
++            r_eq = safety.scan_directory_safety_surface(f64, max_file_bytes=64)
++            self.assertTrue(r_eq["clean"])
++            self.assertEqual(r_eq["files_scanned"], 1)
++
++            r_over = safety.scan_directory_safety_surface(f65, max_file_bytes=64)
++            self.assertFalse(r_over["clean"])
++            self.assertEqual(r_over["files_scanned"], 0)
++            self.assertEqual(r_over["skipped_files"], [{"file": "over65.txt", "reason": "file_size_limit_exceeded"}])
++
++            self.assertTrue(safety.scan_directory_safety_surface(f1, max_file_bytes=1)["clean"])
++            r_two = safety.scan_directory_safety_surface(f2, max_file_bytes=1)
++            self.assertFalse(r_two["clean"])
++            self.assertEqual(r_two["skipped_files"], [{"file": "two.txt", "reason": "file_size_limit_exceeded"}])
++
++            # Multi-chunk regular file (> 65536 B) succeeds when within cap
++            big_ok = root / "multi_chunk.txt"
++            big_len = safety._READ_CHUNK_BYTES + 128
++            big_ok.write_bytes(b"x" * big_len)
++            r_big = safety.scan_directory_safety_surface(big_ok, max_file_bytes=big_len)
++            self.assertTrue(r_big["clean"])
++            self.assertEqual(r_big["files_scanned"], 1)
++
++            # Pseudo-regular file simulation (fstat reports st_size=0, streaming loop enforces cap)
++            real_fstat = os.fstat
++
++            def _zero_size_fstat(fd: int) -> os.stat_result:
++                st = real_fstat(fd)
++                vals = list(st)
++                vals[stat.ST_SIZE] = 0
++                return os.stat_result(vals)
++
++            with mock.patch("aletheia.safety.os.fstat", side_effect=_zero_size_fstat):
++                r_z_ok = safety.scan_directory_safety_surface(f64, max_file_bytes=64)
++                self.assertTrue(r_z_ok["clean"])
++                self.assertEqual(r_z_ok["files_scanned"], 1)
++
++                r_z_over = safety.scan_directory_safety_surface(f65, max_file_bytes=64)
++                self.assertFalse(r_z_over["clean"])
++                self.assertEqual(r_z_over["files_scanned"], 0)
++                self.assertEqual(
++                    r_z_over["skipped_files"],
++                    [{"file": "over65.txt", "reason": "file_size_limit_exceeded"}],
++                )
++
++            # Live /proc/kallsyms bounded read (when readable on host Linux)
++            kallsyms = Path("/proc/kallsyms")
++            if kallsyms.exists():
++                r_ks = safety.scan_directory_safety_surface(kallsyms)
++                self.assertFalse(r_ks["clean"])
++                self.assertEqual(r_ks["files_scanned"], 0)
++                if r_ks["skipped_files"]:
++                    self.assertEqual(
++                        r_ks["skipped_files"],
++                        [{"file": "kallsyms", "reason": "file_size_limit_exceeded"}],
++                    )
++
++            # Character device (/dev/null) -> non_regular_file
++            dev_null = Path("/dev/null")
++            if dev_null.exists():
++                r_dn = safety.scan_directory_safety_surface(dev_null)
++                self.assertFalse(r_dn["clean"])
++                self.assertEqual(r_dn["skipped_files"], [{"file": "null", "reason": "non_regular_file"}])
++
++            # Symlink to regular file OUTSIDE directory -> refused as symlink_not_followed
++            sym_dir = root / "sym_case"
++            sym_dir.mkdir()
++            sym_file = sym_dir / "sym_file.txt"
++            sym_file.symlink_to(clean_file)
++            r_sym = safety.scan_directory_safety_surface(sym_dir)
++            self.assertFalse(r_sym["clean"])
++            self.assertEqual(r_sym["files_scanned"], 0)
++            self.assertEqual(r_sym["skipped_files"], [{"file": "sym_file.txt", "reason": "symlink_not_followed"}])
++
++            # In-tree file symlink (CLAUDE.md -> AGENTS.md) is followed & scanned; audit-check --allow-symlinks passes
++            in_root_dir = root / "in_root_sym"
++            in_root_dir.mkdir()
++            (in_root_dir / "AGENTS.md").write_text("# Clean repository guide\n", encoding="utf-8")
++            (in_root_dir / "CLAUDE.md").symlink_to("AGENTS.md")
++            r_inroot = safety.scan_directory_safety_surface(in_root_dir)
++            self.assertTrue(r_inroot["clean"])
++            self.assertEqual(r_inroot["files_scanned"], 2)
++            self.assertEqual(r_inroot["skipped_files"], [])
++            ac_allow = audit_check.run_audit_check(in_root_dir, safety_scan=True, allow_symlinks=True)
++            self.assertTrue(ac_allow["passed"], msg=f"audit-check --safety-scan --allow-symlinks failed: {ac_allow['failures']}")
++
++            # In-tree symlink to hazardous file reports findings on both files
++            haz_dir = root / "in_root_haz"
++            haz_dir.mkdir()
++            (haz_dir / "a.sh").write_text(f'{_RM} {_RF} "$DIR"\n', encoding="utf-8")
++            (haz_dir / "b.sh").symlink_to("a.sh")
++            r_haz = safety.scan_directory_safety_surface(haz_dir)
++            self.assertFalse(r_haz["clean"])
++            self.assertEqual(r_haz["files_scanned"], 2)
++            self.assertEqual(r_haz["finding_count"], 2)
++
++            # In-tree symlink loop refused cleanly as symlink_not_followed
++            loop_dir = root / "loop_case"
++            loop_dir.mkdir()
++            (loop_dir / "la").symlink_to("lb")
++            (loop_dir / "lb").symlink_to("la")
++            r_loop = safety.scan_directory_safety_surface(loop_dir)
++            self.assertFalse(r_loop["clean"])
++            self.assertEqual(len(r_loop["skipped_files"]), 2)
++            self.assertTrue(all(s["reason"] == "symlink_not_followed" for s in r_loop["skipped_files"]))
++
++            # FIFO blocked-writer non-release test (lstat before open never opens or breaks FIFO writers)
++            if hasattr(os, "mkfifo"):
++                fifo_dir = root / "fifo_live"
++                fifo_dir.mkdir()
++                fifo_live = fifo_dir / "pipe"
++                os.mkfifo(fifo_live)
++                (fifo_dir / "link_to_pipe").symlink_to("pipe")
++                writer = subprocess.Popen(
++                    [sys.executable, "-c", f"f=open({str(fifo_live)!r},'w'); print('OPENED', flush=True); f.write('x'); f.flush()"],
++                    stdout=subprocess.PIPE,
++                    stderr=subprocess.PIPE,
++                    text=True,
++                )
++                try:
++                    time.sleep(0.15)
++                    self.assertIsNone(writer.poll())
++                    r_flive = safety.scan_directory_safety_surface(fifo_dir)
++                    time.sleep(0.15)
++                    self.assertIsNone(writer.poll(), msg="FIFO writer was released by scanner open()")
++                    self.assertFalse(r_flive["clean"])
++                    self.assertEqual(
++                        r_flive["skipped_files"],
++                        [
++                            {"file": "link_to_pipe", "reason": "non_regular_file"},
++                            {"file": "pipe", "reason": "non_regular_file"},
++                        ],
++                    )
++                finally:
++                    writer.terminate()
++                    w_out, w_err = writer.communicate(timeout=3)
++                self.assertEqual(w_out, "")
++                self.assertNotIn("BrokenPipeError", w_err)
++
++            # Direct _read_regular_file_bounded lstat/open/fstat TOCTOU race-window controls
++            self.assertEqual(safety._read_regular_file_bounded(sym_file), ("skipped", "symlink_not_followed"))
++            with mock.patch("aletheia.safety.os.open", side_effect=OSError(errno.ELOOP, "loop")):
++                self.assertEqual(safety._read_regular_file_bounded(clean_file), ("skipped", "symlink_not_followed"))
++            with mock.patch("aletheia.safety.os.open", side_effect=OSError(errno.ENXIO, "enxio")):
++                self.assertEqual(safety._read_regular_file_bounded(clean_file), ("skipped", "non_regular_file"))
++            with mock.patch("aletheia.safety.os.open", side_effect=OSError(errno.EACCES, "denied")):
++                st_acc, _ = safety._read_regular_file_bounded(clean_file)
++                self.assertEqual(st_acc, "unreadable")
++            with mock.patch("aletheia.safety.os.lstat", side_effect=OSError(errno.EACCES, "denied")):
++                st_ls, _ = safety._read_regular_file_bounded(clean_file)
++                self.assertEqual(st_ls, "unreadable")
++                r_top_err = safety.scan_directory_safety_surface(clean_file)
++                self.assertFalse(r_top_err["clean"])
++                self.assertEqual(len(r_top_err["unreadable_files"]), 1)
++
++            def _fifo_fstat(fd: int) -> os.stat_result:
++                vals = list(real_fstat(fd))
++                vals[stat.ST_MODE] = stat.S_IFIFO | 0o600
++                return os.stat_result(vals)
++
++            def _ino_changed_fstat(fd: int) -> os.stat_result:
++                vals = list(real_fstat(fd))
++                vals[stat.ST_INO] = vals[stat.ST_INO] + 1
++                return os.stat_result(vals)
++
++            def _dev_changed_fstat(fd: int) -> os.stat_result:
++                vals = list(real_fstat(fd))
++                vals[stat.ST_DEV] = vals[stat.ST_DEV] + 1
++                return os.stat_result(vals)
++
++            with mock.patch("aletheia.safety.os.fstat", side_effect=_fifo_fstat):
++                self.assertEqual(safety._read_regular_file_bounded(clean_file), ("skipped", "non_regular_file"))
++            with mock.patch("aletheia.safety.os.fstat", side_effect=_ino_changed_fstat):
++                self.assertEqual(safety._read_regular_file_bounded(clean_file), ("skipped", "path_changed_during_open"))
++            with mock.patch("aletheia.safety.os.fstat", side_effect=_dev_changed_fstat):
++                self.assertEqual(safety._read_regular_file_bounded(clean_file), ("skipped", "path_changed_during_open"))
++
++            # Direct symlink target_path (regular file, directory, and broken) refused before resolve()
++            r_dsf = safety.scan_directory_safety_surface(sym_file)
++            self.assertFalse(r_dsf["clean"])
++            self.assertEqual(r_dsf["files_scanned"], 0)
++            self.assertEqual(r_dsf["skipped_files"], [{"file": "sym_file.txt", "reason": "symlink_not_followed"}])
++
++            real_sub = root / "real_sub"
++            real_sub.mkdir()
++            (real_sub / "ok.txt").write_text("clean\n", encoding="utf-8")
++            sym_dir_target = root / "sym_dir_target"
++            sym_dir_target.symlink_to(real_sub)
++            r_dsd = safety.scan_directory_safety_surface(sym_dir_target)
++            self.assertFalse(r_dsd["clean"])
++            self.assertEqual(r_dsd["files_scanned"], 0)
++            self.assertEqual(
++                r_dsd["skipped_files"],
++                [{"file": "sym_dir_target", "reason": "symlink_directory_not_followed"}],
++            )
++
++            broken_sym = root / "broken_sym"
++            broken_sym.symlink_to(root / "nonexistent_target")
++            r_brk = safety.scan_directory_safety_surface(broken_sym)
++            self.assertFalse(r_brk["clean"])
++            self.assertEqual(r_brk["files_scanned"], 0)
++            self.assertEqual(r_brk["skipped_files"], [{"file": "broken_sym", "reason": "symlink_not_followed"}])
++
++            # UNIX domain socket -> non_regular_file via ENXIO/EOPNOTSUPP
++            if hasattr(socket, "AF_UNIX"):
++                sock_dir = root / "sock_case"
++                sock_dir.mkdir()
++                sock_path = sock_dir / "srv.sock"
++                srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
++                try:
++                    srv.bind(str(sock_path))
++                    r_sock = safety.scan_directory_safety_surface(sock_dir)
++                    self.assertFalse(r_sock["clean"])
++                    self.assertEqual(r_sock["skipped_files"], [{"file": "srv.sock", "reason": "non_regular_file"}])
++                finally:
++                    srv.close()
++
++            # Mid-read OSError -> unreadable_files + fd closed cleanly
++            with mock.patch("aletheia.safety.os.read", side_effect=OSError(errno.EIO, "io failure")):
++                r_io = safety.scan_directory_safety_surface(clean_file)
++                self.assertFalse(r_io["clean"])
++                self.assertEqual(r_io["files_scanned"], 0)
++                self.assertEqual(len(r_io["unreadable_files"]), 1)
++                self.assertEqual(r_io["unreadable_files"][0]["file"], "ok.txt")
++
++            # CLI end-to-end check on deep JSON + duplicate JSON keys + bunx auto-yes (no crash, exit 1)
++            cli_dir = root / "cli_case"
++            cli_dir.mkdir()
++            (cli_dir / "deep.json").write_text("[" * 1500 + "0" + "]" * 1500, encoding="utf-8")
++            (cli_dir / "dup.json").write_text('{"a":1,"a":2}\n', encoding="utf-8")
++            (cli_dir / "run.sh").write_text(f"{_BX} {_YF} pkg\n", encoding="utf-8")
++            with mock.patch("sys.stdout") as _out:
++                rc_cli = cli_main(["safety-scan", str(cli_dir), "--json"])
++            self.assertEqual(rc_cli, 1)
++
++
++if __name__ == "__main__":
++    unittest.main()

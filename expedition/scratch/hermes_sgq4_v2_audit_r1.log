@@ -1,0 +1,60 @@
+# EXP-SGQ4-V2 — Adversarial Pre-Spend Audit
+
+Execution note: this snapshot cannot be run. `sgq4_dataset.py` is absent (imported unconditionally at `modal_sgq4_v2_base_rlvr.py:58`, `test_sgq4_v2_base_rlvr.py:49`, `reverify_v2_local.py:34`), `data/train.jsonl|val.jsonl|test_pure_init.jsonl|module_sources.json` are absent, `artifacts/stage0_verified_pass8_rollouts.json` and `stage0/1/1b_live_h200_result.json` are absent, and no `torch` is installed here. All findings below are from static inspection; the shipped `v2_test_report.json` / `v2_dry_run_plan.json` could not be reproduced.
+
+## What checks out
+
+- H200 budget math: `7680/3600*6.9 = 14.7200`; even the loosest accepted timeout `7800s -> 14.9500` (verified by calculation). `validate_v2_budget_and_timeout` (`modal_sgq4_v2_base_rlvr.py:243-273`) enforces `<= $15.00` fail-closed.
+- Zero-colocation structure is sound: parent never calls `torch.cuda`; Step A/B/C are `spawn` children; `p.join()` precedes `wait_for_gpu_vram_teardown`; volume `commit` happens in the parent after join (`:1145-1160, :1354-1380, :1479-1495`).
+- Loss alignment is correct: `lbl[:,1:]` + `logits[:,:-1,:][active_mask]` (`sgq4_v2_base_rlvr.py:1294-1305`) with an explicit active-token-count assertion; `old_cat/ref_cat/adv_cat` are concatenated in the same sub-batch order (`:1243-1245`).
+- Dr. GRPO normalization is correct: denominator `num_step_rollouts * length_norm_constant` (`:1316, :779-780`) applies one constant per sequence, no `1/|y|`; the test's 2×-length gradient parity check is a genuine check of this.
+- Schulman k3 sign is correct: `u = ref - new`, `exp(u)-u-1 >= 0`, unbiased for KL(pi_theta||pi_0) (`:730-732`), and PPO clip sign/gradient is correct (`:727-728`).
+- Advantage math is exact: zero-mean enforced (`:295-299`), 0/8 and 8/8 skipped, valid `r_dedup>0` always beats invalid `0`, `c1<c2 => 1/sqrt(c1)>1/sqrt(c2)`.
+- KG-V2-1/2/3 numeric thresholds match `PREREG_SGQ4_V2_BASE_RLVR.json:133-152` and `PROPOSAL_V2_BASE_RLVR.md:22-25` exactly (30.0/240/0/0; 39.0/0.01/38.0; 64.0/0.05/65.5/14), and `protocol_complete` is fail-closed on incomplete iters/OOM/truncation/NVML (`sgq4_v2_base_rlvr.py:1682-1690`).
+
+## Findings
+
+### P0 — none found
+
+### P1 — high / bug-or-bias
+
+1. **Router-gate LoRA wrapper silently changes routing vs the frozen base; breaks the "pi_theta0 == pi_0 bit-exact" claim.**
+   `sgq4_v2_base_rlvr.py:977-983` reads only `getattr(getattr(self.base,"config",None),"norm_topk_prob",False)`. The parent implementation this was copied from reads the module attribute first: `modal_sgq4_stage01.py:3711-3717`. HuggingFace-style MoE routers store `self.norm_topk_prob` directly and have no `.config`, so for such a gate the LoRA-enabled forward skips the top-k renormalization the frozen base gate performs. With `lora_b == 0` the routing weights then differ, so `pi_theta0 != pi_0`, step-1 k3 KL is non-zero, and a spurious anchor gradient is applied from the first update. Nothing detects this: at iter 0 `old_logps` is cloned from `ref_logps` and `old_ref_max_abs_diff_init` is hard-coded to `0.0` (`:1187-1190`), and `mean_k3_kl_to_base` at step 1 is never asserted to be 0 in the live path. Fix: restore the two-level `getattr`, and replace the clone with an actual LoRA-enabled forward diff assertion.
+
+2. **H4 clearance and config fingerprint do not bind the reward verifier or the dataset module.**
+   `verify_v2_h4_clearance_receipt` verifies only prereg, dataset-summary payload, `sgq4_v2_base_rlvr.py`, and `modal_sgq4_v2_base_rlvr.py` (`modal_sgq4_v2_base_rlvr.py:209-234`). `sgq4_lean_verifier.py`, `sgq4_dataset.py`, `sgq4_stage1.py`, and `modal_sgq4_stage01.py` — which decide `verified`, axioms, tamper, `materialize_record`, eval and merge — are not bound by the receipt. The `verifier_sha256` included in `compute_v2_config_fingerprint` (`:923-934`) is only compared against a fingerprint computed in the same run (resume check `:1031-1035`); it is never compared to any cleared value. A substituted verifier or dataset module passes H4 unchanged.
+
+3. **The A0/A2/A3B comparison vectors that decide KG-V2-2/3 come from unhashed local artifacts.**
+   `_extract_aligned_baseline_vectors` loads `artifacts/stage0_live_h200_result.json`, `stage1_live_h200_result.json`, `stage1b_live_h200_result.json` with no SHA check and they are not in the plan, the config fingerprint, or the H4 receipt (`modal_sgq4_v2_base_rlvr.py:1779-1817`, injected at `:1961-1964`). `_from_eval` only checks `record_id` order. Only `a0_pass8_solved` has a hash-bound counterpart (`stage0_rollout_receipt.test_eval_baseline.a0_pass8_solved`, `modal_sgq4_stage01.py:2270`), and it is never cross-checked; `a0_pass1`, `a0_zero_shot`, `a0_repair3`, and the 1/8 tail list have no bound source at all. A stale or edited artifact silently changes the McNemar baseline and the tail gate.
+
+4. **The snapshot is not self-contained, so none of the shipped pre-spend evidence is reproducible.**
+   Missing: `sgq4_dataset.py` (needed by `modal_sgq4_v2_base_rlvr.py:58` and added to the image at `:1751`), `data/*.jsonl`, `data/module_sources.json`, `artifacts/stage0_verified_pass8_rollouts.json` (used at `:1834`), and the three `*_live_h200_result.json` files (`:1781-1783`). Consequences: the image cannot be built from this tree, `build_v2_dry_run_plan()` and `--live` both fail, and the supplied `v2_test_report.json` (`all_passed: true`) and `v2_dry_run_plan.json` cannot be tied to these file hashes.
+
+### P2 — medium / hardening
+
+5. **The real router-gate wrapper is never exercised by any test.** The mock's `mlp.gate` is `nn.Linear` (`modal_sgq4_stage01.py:5451`), so `_is_topk_router_gate` returns False and `_V2MoELoRAGate` is never instantiated; the test's "router gate" assertion (`test_sgq4_v2_base_rlvr.py:303`) counts the Linear path only. The 40 real gate modules — the highest-risk part of the zero-init claim — have zero coverage.
+6. **VRAM teardown check is fail-open.** `within_teardown_limit` is `True` when `query_nvml_used_vram_gib` returns `None` (`modal_sgq4_v2_base_rlvr.py:156-163`), so a pynvml failure silently certifies "0 MiB" and permits the next GPU phase.
+7. **Zero-leak check silently skips absent dedup keys.** `{str(r[key]) for r in pool_records if r.get(key) is not None}` (`sgq4_v2_base_rlvr.py:353-364`; same pattern at `:409-414`) means a missing `alpha_canonical_statement_sha256` / `exact_header_sha256` yields an empty set and a trivially "0/0" result. No assertion requires all five keys on every record. (Likely present given the parent's stricter `str(r.get(key,""))` check at `sgq4_stage1.py:588-628`, but the snapshot cannot prove it.)
+8. **`kl_stop_threshold` bounds the wrong quantity.** `:1385-1392` stops on `mean_approx_kl` = k3 to the *old* policy, not `mean_k3_kl_to_base` (the beta=0.02 anchor). Excessive drift from pi_0 is not a stopping condition, despite the prereg listing `kl_stop_threshold` next to the anchor.
+9. **Kill gates are silently omitted on truncated eval.** If `eval_truncated` or a record-count mismatch occurs, `paired_stats`/`kill_gates` stay `None` (`:1531-1555`), `v2_final_result.json` is still written as a successful result, and no `FAIL_CLOSED` gate artifact is produced (`:2032-2033`).
+10. **Tail gate does not assert the denominator.** `tail_kept >= 14` (`sgq4_v2_base_rlvr.py:1729`) is evaluated against whatever list is passed; `len(a0_tail_1_of_8_record_ids) == 20` is never checked (`:1655-1662`), so 14/14 passes as "14/20".
+11. **H4 receipt is self-asserted.** It is an unsigned JSON hash (`:187-193`); `p0_count`/`p1_count`/`verdict`/`snap_gone` are free fields; reviewers are free text filtered only for `claude`/`anthropic` (`:202-207`). The test itself fabricates a passing receipt naming this model as reviewer (`test_sgq4_v2_base_rlvr.py:447`). This proves file integrity, not that an audit happened.
+12. **Profile guard's first check is vacuous.** `enforce_modal_profile_guard(REQUIRED_MODAL_PROFILE, ...)` is called with the constant (`modal_sgq4_v2_base_rlvr.py:1967`), so `cli_profile` always equals itself. `modal profile current` reflects the default profile, not a per-command `modal run --profile ...`, so that channel is not covered.
+13. **Resume validation is incomplete.** On resume, `c_ro`'s `v2_config_fingerprint_sha256` is loaded but not compared (`:1025-1046`); `stopped_on_oom`/`stopped_on_wall_budget` from a previous partial run are not restored, and resumed iter summaries lose `peak_train_vram_gib`/`train_wall_s`.
+14. **`norm_ast_lean_proof` deletes every bare `;`.** `:216-223` keeps `;` only after `<`, so `t1; t2` and `t1 t2` collide (`t1; t2` vs newline-separated `t1\nt2` collapsing is desirable, but collapsing `;` into juxtaposition is not semantics-preserving), while `A <;> B` becomes `A < ; > B` and stays distinct from the equivalent `A; B`. This is a rare over-merge and a systematic under-merge, both of which feed `c` and the 1/sqrt(c) weights. String literals and `<;>` themselves are preserved correctly (`:106-114, :144-157`).
+
+### P3 — minor / note
+
+15. NVML valid-sample thresholds are inconsistent: monitor default 0.95 (`modal_sgq4_stage01.py:1106`), aggregate 0.99 (`sgq4_v2_base_rlvr.py:1503`), prereg 1.0; the eval phase is judged by the raw 0.95 summary (`modal_sgq4_v2_base_rlvr.py:1508-1512`).
+16. `merge_lora_adapter_into_safetensors_dir` hard-codes `ple_shards_modified: 0` (`sgq4_stage1.py:1054`); the guard that checks it is vacuous (the real protection is the `.ple.` name check at `:953-957`).
+17. `single_mode_collapse_pct` is `0.0` when no theorem has `solved_count >= 2` (`sgq4_stage1.py:129`; AST variant `sgq4_v2_base_rlvr.py:1807`), so KG-V2-1 can pass vacuously in a degenerate all-singleton distribution.
+18. `fresh_sweet_spot_count` is set to `len(fresh_records)` even when some came from the out-of-band `by_mod_fallback` bucket (`sgq4_v2_base_rlvr.py:496-498, :528`), so the manifest can overstate sweet-spot composition.
+19. Prompt clamping keeps the first 64 tokens + tail (`modal_sgq4_stage01.py:1489-1494`); long contexts can be cut mid-declaration, and the reward is computed on `_extract_candidate_proof` text while training uses raw completion tokens — consistent but untracked.
+20. If signature-based header extraction raises, `norm_ast_lean_proof` silently falls back with the header retained (`sgq4_v2_base_rlvr.py:201-208`), over-counting diversity; `strip_lean_comments` does not model raw/char string literals (`:122-170`).
+21. On OOM with `eff_micro > 1`, a partial backward before the exception can leave gradients that are then re-accumulated on the `eff_micro=1` retry (`:1329-1337`).
+
+P0: 0 | P1: 4 | P2: 10 | P3: 7
+
+VERDICT: HOLD
+
+session_id: local-4a8bac6ea78d271dbd54b4979b1bb0a0aeda13611bfe9902e42d63f77fd5ab3c

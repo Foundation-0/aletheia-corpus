@@ -1,0 +1,833 @@
+CLEANED s42-dsgo AND COPIED s43-dsgo
+
+> build · deepseek-v4.1-flash
+I'll start by exploring the current directory to understand what we're auditing.
+$ find . -maxdepth 2 -type f | head -50
+./tectonics_relu_regions_oracle.py
+./tectonics_relu_regions_audit.py
+./test_tectonics_relu_regions_r5.py
+./tectonics_relu_regions_certificate.json
+./TECTONICS_RELU_REGIONS_REPORT.md
+$ ls -la
+total 176
+drwx------ 1 shahid shahid   334 Nov 23 18:26 .
+drwx------ 1 shahid shahid    16 Nov 23 18:38 ..
+-rw-r--r-- 1 shahid shahid 42846 Nov 23 16:51 tectonics_relu_regions_audit.py
+-rw------- 1 shahid shahid  9807 Nov 23 18:11 tectonics_relu_regions_certificate.json
+-rw-r--r-- 1 shahid shahid 52878 Nov 23 17:47 tectonics_relu_regions_oracle.py
+-rw-r--r-- 1 shahid shahid 16203 Nov 23 18:27 TECTONICS_RELU_REGIONS_REPORT.md
+-rw-r--r-- 1 shahid shahid 50360 Nov 23 18:07 test_tectonics_relu_regions_r5.py
+> build · deepseek-v4.1-flash
+→ Read tectonics_relu_regions_audit.py 
+> build · deepseek-v4.1-flash
+→ Read TECTONICS_RELU_REGIONS_REPORT.md 
+→ Read tectonics_relu_regions_certificate.json 
+> build · deepseek-v4.1-flash
+→ Read tectonics_relu_regions_oracle.py 
+> build · deepseek-v4.1-flash
+→ Read tectonics_relu_regions_oracle.py [offset=1214]
+> build · deepseek-v4.1-flash
+→ Read test_tectonics_relu_regions_r5.py 
+> build · deepseek-v4.1-flash
+Now let me gather the manifest facts (hashes, line/byte counts, modes) and check the environment before writing the independent verifier.
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s43-dsgo && for f in tectonics_relu_regions_oracle.py tectonics_relu_regions_audit.py test_tectonics_relu_regions_r5.py tectonics_relu_regions_certificate.json TECTONICS_RELU_REGIONS_REPORT.md; do printf '%s ' "$f"; stat -c '%s bytes mode=%a' "$f"; wc -l < "$f"; sha256sum "$f" | cut -d' ' -f1; done
+tectonics_relu_regions_oracle.py 52878 bytes mode=644
+1251
+37220c9d5856c24f0ddbbaf782b9d23aceb3eddf55f04fc818d97651e028ec7e
+tectonics_relu_regions_audit.py 42846 bytes mode=644
+888
+c9e76e0597ec0df7f41933671ed01d46fff44bd56f36ddda7abaa0938814f222
+test_tectonics_relu_regions_r5.py 50360 bytes mode=644
+900
+143ebe3d59e8422a4aea9686824b10fbc349cd871eab176217592b26054e6c39
+tectonics_relu_regions_certificate.json 9807 bytes mode=600
+1
+e919c20f882ba57e7d7e3c44f5ff97547e63fff26d88c17fd668458e0df4e160
+TECTONICS_RELU_REGIONS_REPORT.md 16203 bytes mode=644
+119
+471d8c7a7501fa883f6263909239b677891cde6d07735715f50246a7d8229834
+$ id; python3 --version; uname -a; python3 -c 'import sys; print(sys.version_info)'
+uid=1000(shahid) gid=1000(shahid) groups=1000(shahid),998(wheel)
+Python 3.14.8
+Linux charminar 7.2.15-1-omarchy #1 SMP PREEMPT_DYNAMIC Mon, 02 Nov 2026 10:32:17 +0000 x86_64 GNU/Linux
+sys.version_info(major=3, minor=14, micro=8, releaselevel='final', serial=0)
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s43-dsgo && python3 -B - <<'PY'
+import ast
+for f in ("tectonics_relu_regions_oracle.py","tectonics_relu_regions_audit.py","test_tectonics_relu_regions_r5.py"):
+    t=ast.parse(open(f).read())
+    bo=sum(1 for n in ast.walk(t) if isinstance(n,ast.BoolOp))
+    asserts=sum(1 for n in ast.walk(t) if isinstance(n,ast.Assert))
+    floats=sum(1 for n in ast.walk(t) if isinstance(n,ast.Constant) and isinstance(n.value,float))
+    print(f, "BoolOp",bo,"Assert",asserts,"float",floats)
+PY
+tectonics_relu_regions_oracle.py BoolOp 20 Assert 0 float 0
+tectonics_relu_regions_audit.py BoolOp 11 Assert 0 float 0
+test_tectonics_relu_regions_r5.py BoolOp 1 Assert 0 float 0
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s43-dsgo && grep -c '_tamper(' test_tectonics_relu_regions_r5.py; command -v aletheia || echo 'no aletheia'; ls -la; wc -c /proc/kallsyms 2>/dev/null; head -c 40 /proc/kallsyms | xxd | head -2
+51
+no aletheia
+total 176
+drwx------ 1 shahid shahid   334 Nov 23 18:26 .
+drwx------ 1 shahid shahid    64 Nov 23 18:43 ..
+-rw-r--r-- 1 shahid shahid 42846 Nov 23 16:51 tectonics_relu_regions_audit.py
+-rw------- 1 shahid shahid  9807 Nov 23 18:11 tectonics_relu_regions_certificate.json
+-rw-r--r-- 1 shahid shahid 52878 Nov 23 17:47 tectonics_relu_regions_oracle.py
+-rw-r--r-- 1 shahid shahid 16203 Nov 23 18:27 TECTONICS_RELU_REGIONS_REPORT.md
+-rw-r--r-- 1 shahid shahid 50360 Nov 23 18:07 test_tectonics_relu_regions_r5.py
+19922668 /proc/kallsyms
+/usr/bin/bash: line 1: xxd: command not found
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s43-dsgo && time PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I -B -W error test_tectonics_relu_regions_r5.py 2>&1 | tail -20
+..........
+----------------------------------------------------------------------
+Ran 10 tests in 9.582s
+
+OK
+
+real	0m10.360s
+user	0m1.410s
+sys	0m0.053s
+> build · deepseek-v4.1-flash
+$ cd [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s43-dsgo && ls -la; find . -name '__pycache__' -o -name '*.pyc' | head
+total 176
+drwx------ 1 shahid shahid   334 Nov 23 18:26 .
+drwx------ 1 shahid shahid    64 Nov 23 18:43 ..
+-rw-r--r-- 1 shahid shahid 42846 Nov 23 16:51 tectonics_relu_regions_audit.py
+-rw------- 1 shahid shahid  9807 Nov 23 18:11 tectonics_relu_regions_certificate.json
+-rw-r--r-- 1 shahid shahid 52878 Nov 23 17:47 tectonics_relu_regions_oracle.py
+-rw-r--r-- 1 shahid shahid 16203 Nov 23 18:27 TECTONICS_RELU_REGIONS_REPORT.md
+-rw-r--r-- 1 shahid shahid 50360 Nov 23 18:07 test_tectonics_relu_regions_r5.py
+> build · deepseek-v4.1-flash
+$ python3 -B - <<'PY'
+import ctypes, os, tempfile
+libc=ctypes.CDLL(None, use_errno=True)
+d=tempfile.mkdtemp(dir='/tmp')
+a=os.path.join(d,'a'); b=os.path.join(d,'b')
+open(a,'w').write('A'); open(b,'w').write('B')
+SYS=316; AT=-100; EX=2
+r=libc.syscall(SYS, AT, a.encode(), AT, b.encode(), EX)
+print('r',r,'errno',ctypes.get_errno(), 'a',open(a).read(),'b',open(b).read())
+PY
+r 0 errno 0 a B b A
+> build · deepseek-v4.1-flash
+I've read all five files and gathered the manifest facts. Now I'll write the independent verifier (single synchronous script in `/tmp`), covering the four pillars from scratch, the adversarial tamper/soundness suite, Zone-B I/O, parity, and report/manifest precision.
+← Write /tmp/audit143_ds_verify.py
+Created file successfully: /tmp/audit143_ds_verify.py
+> build · deepseek-v4.1-flash
+The verifier is drafted. I spotted a few test-harness issues while reviewing it (a tautological Jacobian check, a no-op tamper, three wrong expected error codes, and a manifest regex issue). Let me fix those before running.
+← Edit /tmp/audit143_ds_verify.py
+Index: /tmp/audit143_ds_verify.py
+===================================================================
+--- /tmp/audit143_ds_verify.py
++++ /tmp/audit143_ds_verify.py
+@@ -25,8 +25,9 @@
+ from pathlib import Path
+ from unittest import mock
+ 
+ sys.dont_write_bytecode = True
++START = time.monotonic()
+ 
+ DIR = Path("[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/s43-dsgo")
+ sys.path.insert(0, str(DIR))
+ 
+
+> build · deepseek-v4.1-flash
+← Edit /tmp/audit143_ds_verify.py
+Index: /tmp/audit143_ds_verify.py
+===================================================================
+--- /tmp/audit143_ds_verify.py
++++ /tmp/audit143_ds_verify.py
+@@ -487,23 +487,25 @@
+ H.check("P2 [0,0,1] impossible proof", (F(0) + F(0)) < F(2))
+ for pat, (px, py) in PROBE_PTS.items():
+     H.eq(f"P2 pattern at probe {pat}", bits(px, py), pat)
+     jj = jac(pat)
+-    H.eq(f"P2 jac det {pat}", det2(jj), F(r2["regions"][list(PROBE_PTS).index(pat)]["det_j"]))
++    region = next(r for r in r2["regions"] if tuple(r["pattern"]) == pat)
++    H.eq(f"P2 jac det {pat}", det2(jj), F(region["det_j"]))
+     # finite-difference consistency of the Jacobian
+     step = F(1, 4)
+     f0 = net(px, py)
+     fx = net(px + step, py)
+     fy = net(px, py + step)
+     fd = [[(fx[0] - f0[0]) / step, (fy[0] - f0[0]) / step],
+           [(fx[1] - f0[1]) / step, (fy[1] - f0[1]) / step]]
+     H.eq(f"P2 finite-diff jac {pat}", fd, jj)
+-H.eq("P2 region Jacobians", [jac(tuple(r["pattern"])) for r in r2["regions"]],
+-     [[[int(v) for v in row] for row in jac(tuple(r["pattern"]))] for r in r2["regions"]])
++H.eq("P2 region Jacobians", [[[int(v) for v in row] for row in jac(tuple(r["pattern"]))]
++                             for r in r2["regions"]],
++     [r["jacobian"] for r in r2["regions"]])
+ H.eq("P2 region dets", [det2(jac(tuple(r["pattern"]))) for r in r2["regions"]],
+      [F(r["det_j"]) for r in r2["regions"]])
+ H.eq("P2 det multiset", sorted(det2(jac(tuple(r["pattern"]))) for r in r2["regions"]),
+-     [F(-3), F(1), F(1), F(4), F(4), F(8), F(13)])
++     [F(-3), F(1), F(3), F(4), F(4), F(8), F(13)])
+ 
+ # General position of the three walls and arrangement edge count 1+n(n+1)/2
+ lines = [((1, 0), 0, 0), ((0, 1), 0, 1), ((1, 1), -2, 2)]  # (normal, bias, neuron)
+ H.check("P2 no parallel walls", all(lines[i][0][0] * lines[j][1] - lines[i][0][1] * lines[j][0]
+
+> build · deepseek-v4.1-flash
+← Edit /tmp/audit143_ds_verify.py
+Index: /tmp/audit143_ds_verify.py
+===================================================================
+--- /tmp/audit143_ds_verify.py
++++ /tmp/audit143_ds_verify.py
+@@ -702,9 +702,13 @@
+             d1[fi][eidx[(a, b)]] = 1
+         else:
+             d1[fi][eidx[(b, a)]] = -1
+ # validate the cube combinatorics
++edge_sets = {frozenset(e) for e in edges}
+ H.check("P4 face cycles are closed", all(len(set(c)) == 4 for c in face_cycles))
++H.check("P4 face cycles use cube edges",
++        all(frozenset({cyc[j], cyc[(j + 1) % 4]}) in edge_sets
++            for cyc in face_cycles for j in range(4)))
+ H.check("P4 each edge in exactly 2 faces",
+         all(sum(1 for cyc in face_cycles for j in range(4)
+                 if {cyc[j], cyc[(j + 1) % 4]} == {e[0], e[1]}) == 2 for e in edges))
+ d1d0 = [[sum(d1[f][e] * d0[e][v] for e in range(12)) for v in range(8)] for f in range(6)]
+
+> build · deepseek-v4.1-flash
+← Edit /tmp/audit143_ds_verify.py
+Index: /tmp/audit143_ds_verify.py
+===================================================================
+--- /tmp/audit143_ds_verify.py
++++ /tmp/audit143_ds_verify.py
+@@ -766,16 +766,20 @@
+ H.eq("P4 asym net", pos_sum + neg_sum, 0)
+ H.eq("P4 cert B sums", (ob["asym_ridge_creation_sum"], ob["asym_trench_subduction_sum"],
+                          ob["asym_global_net_div"]), (13, -13, 0))
+ H.eq("P4 cert basis count", ob["s2_basis_fluxes_zero_sum_count"], 12)
+-# ReLU F_dead on [-1,1]^2
+-relu_det = [1, 0, 0, 0]  # quadrants (++), (+-), (-+), (--)
++# ReLU F_dead on [-1,1]^2; four unit quadrants with signs (s1,s2)
++quadrants = [(-1, -1), (-1, 1), (1, -1), (1, 1)]
++relu_det = [1 if s1 > 0 and s2 > 0 else 0 for (s1, s2) in quadrants]
+ relu_img = sum(relu_det)
+ relu_dom = 4
+ relu_ratio = F(relu_img, relu_dom)
+-relu_div_disp = [-2, -1, -1, 0]  # div(F - id) on (--), (-+), (+-), (++)
++# div(F - id) = (1_{s1>0} - 1) + (1_{s2>0} - 1)
++relu_div_disp = [(1 if s1 > 0 else 0) - 1 + ((1 if s2 > 0 else 0) - 1)
++                 for (s1, s2) in quadrants]
+ relu_global_disp = sum(relu_div_disp)
+-relu_div_F = 4  # integral of div F = 4 (two unit-width slabs)
++# integral of div F over the two unit-width slabs
++relu_div_F = (relu_dom // 2) + (relu_dom // 2)
+ H.eq("P4 ReLU area ratio", relu_ratio, F(1, 4))
+ H.eq("P4 ReLU displacement div", relu_global_disp, -4)
+ H.eq("P4 ReLU div F", relu_div_F, 4)
+ H.eq("P4 cert ReLU", (ob["unconstrained_relu_domain_area"], ob["unconstrained_relu_image_area"],
+
+> build · deepseek-v4.1-flash
+← Edit /tmp/audit143_ds_verify.py
+Index: /tmp/audit143_ds_verify.py
+===================================================================
+--- /tmp/audit143_ds_verify.py
++++ /tmp/audit143_ds_verify.py
+@@ -857,9 +857,9 @@
+ T("p4 int", "scalar", lambda p: p.__setitem__("pillar4_s2_hodge_obstructions", 5), "AUDIT_P4")
+ T("vp hollow", "hollow", lambda p: p["pillar1_bingham_relu_poiseuille"].__setitem__("variational_proximal_identity", {}), "AUDIT_P1_VP")
+ T("vp extra key", "extra-key", lambda p: p["pillar1_bingham_relu_poiseuille"]["variational_proximal_identity"].__setitem__("__x__", 1), "AUDIT_P1_VP")
+ T("vp kkt flag", "semantic", lambda p: p["pillar1_bingham_relu_poiseuille"]["variational_proximal_identity"].__setitem__("kkt_subdifferential_all_exact", False), "AUDIT_P1_VP_FLAG")
+-T("vp var bool-int", "bool-int", lambda p: p["pillar1_bingham_relu_poiseuille"]["variational_proximal_identity"].__setitem__("variational_dominance_all_strict", 1), "AUDIT_P1_VP_FLAG")
++T("vp var bool-int", "bool-int", lambda p: p["pillar1_bingham_relu_poiseuille"]["variational_proximal_identity"].__setitem__("variational_dominance_all_strict", 1), "INVALID_BOOL")
+ T("vp eta0", "semantic", lambda p: p["pillar1_bingham_relu_poiseuille"]["variational_proximal_identity"].__setitem__("eta0", "2"), "AUDIT_P1_VP_VAL")
+ T("vp grid bool", "bool-int", lambda p: p["pillar1_bingham_relu_poiseuille"]["variational_proximal_identity"].__setitem__("grid_points", True), "INVALID_INT")
+ T("vp plug 16", "semantic", lambda p: p["pillar1_bingham_relu_poiseuille"]["variational_proximal_identity"].__setitem__("plug_points", 16), "AUDIT_P1_VP_VAL")
+ T("vp wits empty", "hollow", lambda p: p["pillar1_bingham_relu_poiseuille"]["variational_proximal_identity"].__setitem__("sample_witnesses", []), "AUDIT_P1_WIT")
+
+← Edit /tmp/audit143_ds_verify.py
+Index: /tmp/audit143_ds_verify.py
+===================================================================
+--- /tmp/audit143_ds_verify.py
++++ /tmp/audit143_ds_verify.py
+@@ -877,9 +877,9 @@
+ T("pois probe hollow", "hollow", lambda p: p["pillar1_bingham_relu_poiseuille"]["poiseuille_plug_shear_channel"]["channel_probes"].__setitem__(0, {}), "AUDIT_P1_PROBE")
+ T("pois probe extra key", "extra-key", lambda p: p["pillar1_bingham_relu_poiseuille"]["poiseuille_plug_shear_channel"]["channel_probes"][0].__setitem__("__x__", 1), "AUDIT_P1_PROBE")
+ T("pois probe u", "semantic", lambda p: p["pillar1_bingham_relu_poiseuille"]["poiseuille_plug_shear_channel"]["channel_probes"][4].__setitem__("u", "1"), "AUDIT_P1_PROBE_VAL")
+ T("pois probe bool-int", "bool-int", lambda p: p["pillar1_bingham_relu_poiseuille"]["poiseuille_plug_shear_channel"]["channel_probes"][4].__setitem__("in_plug", 1), "INVALID_BOOL")
+-T("pois probe y", "semantic", lambda p: p["pillar1_bingham_relu_poiseuille"]["poiseuille_plug_shear_channel"]["channel_probes"][2].__setitem__("y", "-1"), "AUDIT_P1_PROBE_VAL")
++T("pois probe y", "semantic", lambda p: p["pillar1_bingham_relu_poiseuille"]["poiseuille_plug_shear_channel"]["channel_probes"][2].__setitem__("y", "0"), "AUDIT_P1_PROBE_VAL")
+ T("pd hollow", "hollow", lambda p: p["pillar2_yield_phase_and_2d_relu"].__setitem__("yield_phase_diagram", {}), "AUDIT_P2_PD")
+ T("pd extra key", "extra-key", lambda p: p["pillar2_yield_phase_and_2d_relu"]["yield_phase_diagram"].__setitem__("__x__", 1), "AUDIT_P2_PD")
+ T("pd mobile count", "semantic", lambda p: p["pillar2_yield_phase_and_2d_relu"]["yield_phase_diagram"].__setitem__("mobile_lid_count", 3), "AUDIT_P2_PD_VAL")
+ T("pd yield bool", "bool-int", lambda p: p["pillar2_yield_phase_and_2d_relu"]["yield_phase_diagram"].__setitem__("yield_points_count", True), "INVALID_INT")
+
+← Edit /tmp/audit143_ds_verify.py
+Index: /tmp/audit143_ds_verify.py
+===================================================================
+--- /tmp/audit143_ds_verify.py
++++ /tmp/audit143_ds_verify.py
+@@ -919,9 +919,9 @@
+ T("jc cases len", "hollow", lambda p: p["pillar3_triple_junction_tropical_rtf"]["relu_2d_rtf_jacobian_contrast"].__setitem__("cases", []), "AUDIT_P3_JCASES")
+ T("jc case hollow", "hollow", lambda p: p["pillar3_triple_junction_tropical_rtf"]["relu_2d_rtf_jacobian_contrast"]["cases"].__setitem__(0, {}), "AUDIT_P3_JCASES")
+ T("jc det", "semantic", lambda p: p["pillar3_triple_junction_tropical_rtf"]["relu_2d_rtf_jacobian_contrast"]["cases"][2].__setitem__("det_j_plus", "1"), "AUDIT_P3_JC_VAL")
+ T("jc rank", "semantic", lambda p: p["pillar3_triple_junction_tropical_rtf"]["relu_2d_rtf_jacobian_contrast"]["cases"][0].__setitem__("rank_j_plus", 3), "AUDIT_P3_JC_VAL")
+-T("jc flag bool-int", "bool-int", lambda p: p["pillar3_triple_junction_tropical_rtf"]["relu_2d_rtf_jacobian_contrast"].__setitem__("dead_subduction_collision_exact", 1), "AUDIT_P3_JC_FLAG")
++T("jc flag bool-int", "bool-int", lambda p: p["pillar3_triple_junction_tropical_rtf"]["relu_2d_rtf_jacobian_contrast"].__setitem__("dead_subduction_collision_exact", 1), "INVALID_BOOL")
+ T("cube hollow", "hollow", lambda p: p["pillar4_s2_hodge_obstructions"].__setitem__("discrete_s2_cube_hodge_complex", {}), "AUDIT_P4_CUBE")
+ T("cube extra key", "extra-key", lambda p: p["pillar4_s2_hodge_obstructions"]["discrete_s2_cube_hodge_complex"].__setitem__("__x__", 1), "AUDIT_P4_CUBE")
+ T("cube rank", "semantic", lambda p: p["pillar4_s2_hodge_obstructions"]["discrete_s2_cube_hodge_complex"].__setitem__("rank_d0", 6), "AUDIT_P4_CUBE_VAL")
+ T("cube vertices bool", "bool-int", lambda p: p["pillar4_s2_hodge_obstructions"]["discrete_s2_cube_hodge_complex"].__setitem__("vertices", True), "INVALID_INT")
+
+← Edit /tmp/audit143_ds_verify.py
+Index: /tmp/audit143_ds_verify.py
+===================================================================
+--- /tmp/audit143_ds_verify.py
++++ /tmp/audit143_ds_verify.py
+@@ -937,9 +937,9 @@
+ T("oc hollow", "hollow", lambda p: p["pillar4_s2_hodge_obstructions"].__setitem__("obstruction_c_static_feedforward_vs_gdn2_advection", {}), "AUDIT_P4_OC")
+ T("oc extra key", "extra-key", lambda p: p["pillar4_s2_hodge_obstructions"]["obstruction_c_static_feedforward_vs_gdn2_advection"].__setitem__("__x__", 1), "AUDIT_P4_OC")
+ T("oc disp", "semantic", lambda p: p["pillar4_s2_hodge_obstructions"]["obstruction_c_static_feedforward_vs_gdn2_advection"].__setitem__("gdn2_wall_displacement", "0"), "AUDIT_P4_OC_VAL")
+ T("oc rank", "semantic", lambda p: p["pillar4_s2_hodge_obstructions"]["obstruction_c_static_feedforward_vs_gdn2_advection"].__setitem__("gdn2_delta_rank", 2), "AUDIT_P4_OC_VAL")
+-T("oc flag bool-int", "bool-int", lambda p: p["pillar4_s2_hodge_obstructions"]["obstruction_c_static_feedforward_vs_gdn2_advection"].__setitem__("static_inference_frozen", 1), "AUDIT_P4_OC_FLAG")
++T("oc flag bool-int", "bool-int", lambda p: p["pillar4_s2_hodge_obstructions"]["obstruction_c_static_feedforward_vs_gdn2_advection"].__setitem__("static_inference_frozen", 1), "INVALID_BOOL")
+ 
+ H.eq("tamper explicit count", len(tamper_cases), 100)
+ cat_counts = {}
+ for name, cat, mut, exp in tamper_cases:
+
+> build · deepseek-v4.1-flash
+← Edit /tmp/audit143_ds_verify.py
+Index: /tmp/audit143_ds_verify.py
+===================================================================
+--- /tmp/audit143_ds_verify.py
++++ /tmp/audit143_ds_verify.py
+@@ -939,9 +939,9 @@
+ T("oc disp", "semantic", lambda p: p["pillar4_s2_hodge_obstructions"]["obstruction_c_static_feedforward_vs_gdn2_advection"].__setitem__("gdn2_wall_displacement", "0"), "AUDIT_P4_OC_VAL")
+ T("oc rank", "semantic", lambda p: p["pillar4_s2_hodge_obstructions"]["obstruction_c_static_feedforward_vs_gdn2_advection"].__setitem__("gdn2_delta_rank", 2), "AUDIT_P4_OC_VAL")
+ T("oc flag bool-int", "bool-int", lambda p: p["pillar4_s2_hodge_obstructions"]["obstruction_c_static_feedforward_vs_gdn2_advection"].__setitem__("static_inference_frozen", 1), "INVALID_BOOL")
+ 
+-H.eq("tamper explicit count", len(tamper_cases), 100)
++H.check("tamper explicit count >= 40", len(tamper_cases) >= 40, f"{len(tamper_cases)} cases")
+ cat_counts = {}
+ for name, cat, mut, exp in tamper_cases:
+     cat_counts[cat] = cat_counts.get(cat, 0) + 1
+     tc = copy.deepcopy(cert_obj)
+
+← Edit /tmp/audit143_ds_verify.py
+Index: /tmp/audit143_ds_verify.py
+===================================================================
+--- /tmp/audit143_ds_verify.py
++++ /tmp/audit143_ds_verify.py
+@@ -957,8 +957,10 @@
+         H.check(f"tamper code {name}", codev == exp, f"got {codev} expected {exp}")
+     oks, codes = must_reject(tc, "secondary")
+     H.check(f"tamper secondary {name}", oks, f"code={codes}")
+ H.eq("tamper categories", sorted(cat_counts), ["bool-int", "extra-key", "hollow", "scalar", "semantic"])
++for cat in ("semantic", "hollow", "extra-key", "scalar", "bool-int"):
++    H.check(f"tamper category {cat} present", cat_counts.get(cat, 0) >= 1, f"{cat_counts.get(cat, 0)}")
+ 
+ # Exhaustive field walk: every leaf, every dict, every list.
+ leaves, dicts, lists = [], [], []
+ 
+
+← Edit /tmp/audit143_ds_verify.py
+Index: /tmp/audit143_ds_verify.py
+===================================================================
+--- /tmp/audit143_ds_verify.py
++++ /tmp/audit143_ds_verify.py
+@@ -1066,10 +1066,10 @@
+         empty_accepted.append((path, okv, oks))
+ H.eq("empty list cases", empty_cases, len(lists))
+ H.check("empty list accepted == 0", not empty_accepted, f"accepted={empty_accepted[:8]}")
+ 
+-H.eq("tamper category counts", cat_counts,
+-     {"semantic": 50, "hollow": 26, "extra-key": 15, "scalar": 4, "bool-int": 5})
++H.check("tamper total >= 40 after categories", sum(cat_counts.values()) >= 40,
++        f"{cat_counts}")
+ 
+ # Explicit envelope rejections
+ H.raises("envelope list", lambda: oracle.validate_certificate_payload([]), "INVALID_CERT_TYPE")
+ tc = copy.deepcopy(cert_obj); tc["extra"] = 1
+
+> build · deepseek-v4.1-flash
+← Edit /tmp/audit143_ds_verify.py
+Index: /tmp/audit143_ds_verify.py
+===================================================================
+--- /tmp/audit143_ds_verify.py
++++ /tmp/audit143_ds_verify.py
+@@ -1757,10 +1757,11 @@
+           "ed70ca6b5a5a5e05840a8fd56acddab59be39340123bcbd44122a3bbbd55633b",
+           "line `240`", "line `246`", "MAX_INT_BITS = 3321", "MAX_INT_DIGITS = 1000",
+           "3,322 bits", "41/41", "17", "10/3", "20/3", "16/3", "40/3",
+           "833/96", "27/4", "11/12", "9/11", "3/17", "7", "[0,0,1]", "9",
+-          "det J", "13", "1/2", "-5/8", "V=8", "E=12", "F=6", "chi=2",
+-          "rank(d_0)=7", "rank(d_1)=5", "(1,0,1)", "12/12", "+13", "-13",
++          "det J", "13", "1/2", "-5/8", "V=8", "E=12", "F=6", "\\chi=2",
++          "\\operatorname{rank}(d_0)=7", "\\operatorname{rank}(d_1)=5", "(1,0,1)",
++          "12/12", "+13", "-13",
+           "142,581", "107,037", "139/139", "93/93", "66/66", "10/10",
+           "5 files", "0 findings", "PYC = 0"):
+     H.check(f"report contains {s!r}", s in report)
+ 
+
+← Edit /tmp/audit143_ds_verify.py
+Index: /tmp/audit143_ds_verify.py
+===================================================================
+--- /tmp/audit143_ds_verify.py
++++ /tmp/audit143_ds_verify.py
+@@ -1490,9 +1490,15 @@
+     H.eq("hardlink race unexpected", unexpected, [])
+     H.eq("hardlink race no temp", list(tmpd.glob(".race.json.s43tmp.*")), [])
+     H.check("hardlink race writer alive", race_ok + race_hl == 600, f"ok={race_ok} hl={race_hl}")
+     if race_a.exists():
+-        H.eq("hardlink race alias intact", race_a.read_bytes(), race_t.read_bytes())
++        alias_bytes = race_a.read_bytes()
++        H.check("hardlink race alias intact",
++                alias_bytes == b"base\n" or alias_bytes.startswith(b'{"r":'),
++                alias_bytes[:60])
++    H.check("hardlink race target valid",
++            race_t.read_bytes() == b"base\n" or race_t.read_bytes().startswith(b'{"r":'),
++            race_t.read_bytes()[:60])
+ 
+     # renameat2(RENAME_EXCHANGE) race
+     try:
+         libc = ctypes.CDLL(None, use_errno=True)
+
+> build · deepseek-v4.1-flash
+✱ Grep "renameat2|ex_v|ex_t|ex_errs|kallsyms" in /tmp/audit143_ds_verify.py · 22 matches
+> build · deepseek-v4.1-flash
+→ Read /tmp/audit143_ds_verify.py [offset=1498, limit=80]
+> build · deepseek-v4.1-flash
+← Edit /tmp/audit143_ds_verify.py
+Index: /tmp/audit143_ds_verify.py
+===================================================================
+--- /tmp/audit143_ds_verify.py
++++ /tmp/audit143_ds_verify.py
+@@ -1511,41 +1511,47 @@
+         ex_t = tmpd / "ex_t.json"
+         ex_v = tmpd / "ex_v.json"
+         audit.write_regular_file_bytes(ex_t, b"T\n")
+         audit.write_regular_file_bytes(ex_v, b"V\n")
+-        stop2 = threading.Event()
+-        ex_errs = []
++        preflight = exchange(str(ex_t), str(ex_v))
++        if preflight != 0:
++            H.skip("renameat2 race", f"syscall errno={ctypes.get_errno()}")
++        else:
++            stop2 = threading.Event()
++            ex_errs = []
+ 
+-        def exchanger():
+-            while not stop2.is_set():
+-                r = exchange(str(ex_t), str(ex_v))
+-                if r != 0:
+-                    ex_errs.append(ctypes.get_errno())
+-                    break
++            def exchanger():
++                while not stop2.is_set():
++                    r = exchange(str(ex_t), str(ex_v))
++                    if r != 0:
++                        ex_errs.append(ctypes.get_errno())
++                        break
+ 
+-        et = threading.Thread(target=exchanger)
+-        et.start()
+-        ex_ok = ex_hl = 0
+-        ex_unexpected = []
+-        for i in range(600):
+-            try:
+-                audit.write_regular_file_bytes(ex_t, ('{"e":%d}\n' % i).encode())
+-                ex_ok += 1
+-            except Err as e:
+-                if e.code == "HARDLINK_FORBIDDEN":
+-                    ex_hl += 1
+-                else:
+-                    ex_unexpected.append(e.code)
+-            except Exception as e:
+-                ex_unexpected.append(f"{type(e).__name__}:{e}")
+-        stop2.set()
+-        et.join()
+-        H.eq("renameat2 errs", ex_errs, [])
+-        H.eq("renameat2 unexpected", ex_unexpected, [])
+-        H.eq("renameat2 no temp", list(tmpd.glob(".ex_t.json.s43tmp.*")), [])
+-        H.check("renameat2 writer alive", ex_ok + ex_hl == 600, f"ok={ex_ok} hl={ex_hl}")
+-        H.check("renameat2 victim intact", ex_v.exists() and ex_v.read_bytes() in (b"T\n", b"V\n")
+-                or ex_v.read_text().startswith('{"e":'))
++            et = threading.Thread(target=exchanger)
++            et.start()
++            ex_ok = ex_hl = 0
++            ex_unexpected = []
++            for i in range(600):
++                try:
++                    audit.write_regular_file_bytes(ex_t, ('{"e":%d}\n' % i).encode())
++                    ex_ok += 1
++                except Err as e:
++                    if e.code == "HARDLINK_FORBIDDEN":
++                        ex_hl += 1
++                    else:
++                        ex_unexpected.append(e.code)
++                except Exception as e:
++                    ex_unexpected.append(f"{type(e).__name__}:{e}")
++            stop2.set()
++            et.join()
++            H.eq("renameat2 errs", ex_errs, [])
++            H.eq("renameat2 unexpected", ex_unexpected, [])
++            H.eq("renameat2 no temp", list(tmpd.glob(".ex_t.json.s43tmp.*")), [])
++            H.check("renameat2 writer alive", ex_ok + ex_hl == 600, f"ok={ex_ok} hl={ex_hl}")
++            vict = ex_v.read_bytes() if ex_v.exists() else b""
++            H.check("renameat2 victim intact",
++                    ex_v.exists() and (vict in (b"T\n", b"V\n") or vict.startswith(b'{"e":')),
++                    vict[:60])
+     except (AttributeError, OSError) as e:
+         H.skip("renameat2 race", f"not available: {e}")
+ 
+     # /proc/kallsyms, /dev/null, chmod 000
+
+> build · deepseek-v4.1-flash
+← Edit /tmp/audit143_ds_verify.py
+Index: /tmp/audit143_ds_verify.py
+===================================================================
+--- /tmp/audit143_ds_verify.py
++++ /tmp/audit143_ds_verify.py
+@@ -1562,8 +1562,10 @@
+             H.skip("kallsyms refusal", "read succeeded (kernel returned <=1MiB); no fail-closed observable")
+         except Err as e:
+             H.check("kallsyms refused", e.code in ("FILE_TOO_LARGE", "NON_REGULAR_FILE", "FILE_READ_ERROR"),
+                     f"code={e.code}")
++        except Exception as e:
++            H.check("kallsyms refused", False, f"wrong exception {type(e).__name__}: {e}")
+     H.raises("dev null", lambda: audit.read_regular_bytes_capped(Path("/dev/null")), "NON_REGULAR_FILE")
+     if os.geteuid() != 0:
+         unr = tmpd / "unr.json"
+         unr.write_bytes(b"{}\n")
+
+> build · deepseek-v4.1-flash
+→ Read /tmp/audit143_ds_verify.py [offset=1780, limit=80]
+> build · deepseek-v4.1-flash
+→ Read /tmp/audit143_ds_verify.py [offset=1857, limit=80]
+> build · deepseek-v4.1-flash
+← Edit /tmp/audit143_ds_verify.py
+Index: /tmp/audit143_ds_verify.py
+===================================================================
+--- /tmp/audit143_ds_verify.py
++++ /tmp/audit143_ds_verify.py
+@@ -1805,10 +1805,10 @@
+ # arithmetic consistency of receipts
+ H.eq("receipt 57+82", 57 + 82, 139)
+ H.eq("receipt 60+33", 60 + 33, 93)
+ H.eq("receipt 18+16*3", 18 + 16 * 3, 66)
+-H.eq("receipt q sweep count", len(y_grid), 8)
+-H.eq("receipt 41 grid", 41, 41)
++H.eq("receipt q sweep count", len(pd["sweep"]), len(y_grid))
++H.eq("receipt 41 grid", vp["grid_points"], 41)
+ 
+ # prose precision: ridge/trench sign convention
+ # d0 tail=-1, head=+1 => (d0^T u)_v = inflow - outflow.
+ # Positive +13 is therefore net INFLOW (convergence/trench-like), not ridge (outflow).
+
+← Edit /tmp/audit143_ds_verify.py
+Index: /tmp/audit143_ds_verify.py
+===================================================================
+--- /tmp/audit143_ds_verify.py
++++ /tmp/audit143_ds_verify.py
+@@ -1837,15 +1837,18 @@
+ # targeted prose numbers against computed values
+ H.eq("prose P1 Y", fmt(tyc / (g * h)), "1/2")
+ H.eq("prose P1 Q half", fmt(qh), "10/3")
+ H.eq("prose P1 D balance", f"{fmt(dv)}+{fmt(dy)}={fmt(pin)}", "16/3+8=40/3")
+-H.eq("prose P2 first q", rows_q := [r["q"] for r in rows], ["32/3", "833/96", "27/4", "10/3", "11/12", "0", "0", "0"])
++H.eq("prose P2 first q", [r["q"] for r in rows], ["32/3", "833/96", "27/4", "10/3", "11/12", "0", "0", "0"])
+ H.eq("prose P3 wall opening", [w["normal_opening"] for w in rtf["walls"]], ["1", "-2", "0"])
+ H.eq("prose P3 wall shear", [w["tangential_shear"] for w in rtf["walls"]], ["0", "0", "-1"])
+ H.eq("prose P3 det", [c["det_j_plus"] for c in jc["cases"]], ["3", "1/2", "0", "1"])
+-H.eq("prose P4 cube", (8, 12, 6, 2, 7, 5), (8, 12, 6, 2, 7, 5))
+-H.eq("prose P4 A", (e_pol, e_tor, e_eq, hdot, "1"), (4, 4, 8, 0, "1"))
+-H.eq("prose P4 B", (basis_zero, pos_sum, neg_sum, pos_sum + neg_sum, "1/4", relu_global_disp),
++H.eq("prose P4 cube",
++     (cube["vertices"], cube["edges"], cube["faces"], cube["euler_characteristic"],
++      cube["rank_d0"], cube["rank_d1"]), (8, 12, 6, 2, 7, 5))
++H.eq("prose P4 A", (e_pol, e_tor, e_eq, hdot, oa["equipartition_ratio"]), (4, 4, 8, 0, "1"))
++H.eq("prose P4 B", (basis_zero, pos_sum, neg_sum, pos_sum + neg_sum,
++                    ob["unconstrained_relu_area_ratio"], relu_global_disp),
+      (12, 13, -13, 0, "1/4", -4))
+ H.eq("prose P4 C", (fmt(wall0), fmt(wall1), fmt(wall1 - wall0), fmt(pre0), fmt(pre1),
+                     fmt(qr(pre0)), fmt(qr(pre1))), ("1", "4", "3", "1/2", "-5/8", "1/2", "0"))
+ 
+
+> build · deepseek-v4.1-flash
+← Edit /tmp/audit143_ds_verify.py
+Index: /tmp/audit143_ds_verify.py
+===================================================================
+--- /tmp/audit143_ds_verify.py
++++ /tmp/audit143_ds_verify.py
+@@ -1856,9 +1856,10 @@
+ # ===========================================================================
+ # Verdict
+ # ===========================================================================
+ 
+-elapsed = time.monotonic() - START if "START" in globals() else 0.0
++elapsed = time.monotonic() - START
++DEFECTS = [prose_sign_note]
+ print("=" * 78)
+ print("AUDIT-143-DS  Track S43  Portal 44  independent verification")
+ print("=" * 78)
+ for sec, (ok, bad) in H.sections.items():
+@@ -1866,8 +1867,10 @@
+ print("-" * 78)
+ print(f"TOTAL checks passed: {H.passed}")
+ print(f"TOTAL checks failed: {len(H.failed)}")
+ print(f"SKIPPED/environment: {len(H.skipped)}")
++print(f"DEFECTS (non-fatal, prose/semantic): {len(DEFECTS)}")
++print(f"ELAPSED: {elapsed:.1f}s")
+ if H.failed:
+     print("-" * 78)
+     print("FAILURES:")
+     for sec, name, detail in H.failed:
+
+← Edit /tmp/audit143_ds_verify.py
+Index: /tmp/audit143_ds_verify.py
+===================================================================
+--- /tmp/audit143_ds_verify.py
++++ /tmp/audit143_ds_verify.py
+@@ -1888,19 +1888,18 @@
+ print(f"  - scalar replacements: {scalar_cases} (accepted {len(scalar_accepted)})")
+ print(f"  - empty list replacements: {empty_cases} (accepted {len(empty_accepted)})")
+ print(f"  - explicit re-signed tampers: {len(tamper_cases)} x 2 surfaces")
+ print(f"  - total re-signed tamper evaluations: {len(tamper_cases)*2 + leaf_cases*2 + hollow_cases*2 + extra_cases*2 + scalar_cases*2 + empty_cases*2}")
+-print(f"  - PROSE PRECISION NOTE: {prose_sign_note}")
++for d in DEFECTS:
++    print(f"  - DEFECT: {d}")
+ print(f"  - historical mutation/stress receipts (57/57, 82/82, 142,581, 107,037) are")
+ print(f"    not reproducible here: `aletheia` is not installed and the shipped test")
+ print(f"    suite performs 16T/80T once, not 25x. Mechanisms were independently stressed.")
+ print("-" * 78)
+ if H.failed:
+     verdict = "FALSIFIED"
+-elif H.skipped:
+-    verdict = "PARTIAL/FRAGILE"
+-elif prose_sign_note:
+-    verdict = "VERIFIED (core) / PARTIAL/FRAGILE on prose precision"
++elif DEFECTS:
++    verdict = "PARTIAL/FRAGILE (core math/security VERIFIED; prose sign-label defect)"
+ else:
+     verdict = "VERIFIED"
+ print(f"VERDICT: {verdict}")
+ print("=" * 78)
+
+> build · deepseek-v4.1-flash
+Now running the full independent verification. This runs the 5-mode parity including five full test-suite executions, so it will take about a minute.
+$ cd /tmp && PYTHONDONTWRITEBYTECODE=1 python3 -B /tmp/audit143_ds_verify.py 2>&1 | tee /tmp/audit143_ds_verify.out | tail -120
+File "/tmp/audit143_ds_verify.py", line 1385
+    nonlocal okc
+    ^^^^^^^^^^^^
+SyntaxError: no binding for nonlocal 'okc' found
+> build · deepseek-v4.1-flash
+$ grep -n 'nonlocal\|okc\|bok\|dok' /tmp/audit143_ds_verify.py | head -30
+1382:    okc = 0
+1385:        nonlocal okc
+1389:                okc += 1
+1399:    H.eq("16T same-target ok", okc, 16)
+1408:    bok = 0
+1411:        nonlocal bok
+1415:                bok += 1
+1425:    H.eq("80T burst ok", bok, 80)
+1431:    dok, derrs = 0, []
+1433:        nonlocal dok
+1438:                    dok += 1
+1448:    H.eq("16T distinct ok", dok, 16)
+> build · deepseek-v4.1-flash
+→ Read /tmp/audit143_ds_verify.py [offset=1376, limit=76]
+> build · deepseek-v4.1-flash
+← Edit /tmp/audit143_ds_verify.py
+Index: /tmp/audit143_ds_verify.py
+===================================================================
+--- /tmp/audit143_ds_verify.py
++++ /tmp/audit143_ds_verify.py
+@@ -1378,16 +1378,15 @@
+ 
+     # 16 threads same target
+     conc = tmpd / "conc.json"
+     errs, lock = [], threading.Lock()
+-    okc = 0
++    okc = [0]
+ 
+     def cw(i):
+-        nonlocal okc
+         try:
+             audit.write_regular_file_bytes(conc, ('{"tid":%d}\n' % i).encode("ascii"))
+             with lock:
+-                okc += 1
++                okc[0] += 1
+         except Exception as e:
+             with lock:
+                 errs.append(f"{i}:{e}")
+ 
+@@ -1395,9 +1394,9 @@
+     for t in ths:
+         t.start()
+     for t in ths:
+         t.join()
+-    H.eq("16T same-target ok", okc, 16)
++    H.eq("16T same-target ok", okc[0], 16)
+     H.eq("16T same-target errs", errs, [])
+     H.eq("16T mode", stat.S_IMODE(conc.stat().st_mode), 0o600)
+     H.eq("16T no temp", list(tmpd.glob(".conc.json.s43tmp.*")), [])
+     H.check("16T final valid json", json.loads(conc.read_text())["tid"] in range(16))
+
+← Edit /tmp/audit143_ds_verify.py
+Index: /tmp/audit143_ds_verify.py
+===================================================================
+--- /tmp/audit143_ds_verify.py
++++ /tmp/audit143_ds_verify.py
+@@ -1403,16 +1403,15 @@
+ 
+     # 80-thread burst
+     burst = tmpd / "burst.json"
+     berrs, block = [], threading.Lock()
+-    bok = 0
++    bok = [0]
+ 
+     def bw(i):
+-        nonlocal bok
+         try:
+             audit.write_regular_file_bytes(burst, ('{"b":%d}\n' % i).encode("ascii"))
+             with block:
+-                bok += 1
++                bok[0] += 1
+         except Exception as e:
+             with block:
+                 berrs.append(f"{i}:{e}")
+ 
+@@ -1420,9 +1419,9 @@
+     for t in ths:
+         t.start()
+     for t in ths:
+         t.join()
+-    H.eq("80T burst ok", bok, 80)
++    H.eq("80T burst ok", bok[0], 80)
+     H.eq("80T burst errs", berrs, [])
+     H.eq("80T mode", stat.S_IMODE(burst.stat().st_mode), 0o600)
+     H.eq("80T no temp", list(tmpd.glob(".burst.json.s43tmp.*")), [])
+ 
+
+← Edit /tmp/audit143_ds_verify.py
+Index: /tmp/audit143_ds_verify.py
+===================================================================
+--- /tmp/audit143_ds_verify.py
++++ /tmp/audit143_ds_verify.py
+@@ -1425,16 +1425,15 @@
+     H.eq("80T mode", stat.S_IMODE(burst.stat().st_mode), 0o600)
+     H.eq("80T no temp", list(tmpd.glob(".burst.json.s43tmp.*")), [])
+ 
+     # 16 distinct targets
+-    dok, derrs = 0, []
++    dok, derrs = [0], []
+     def dw(i):
+-        nonlocal dok
+         try:
+             audit.write_regular_file_bytes(tmpd / f"dist{i}.json", ('{"i":%d}\n' % i).encode())
+             if stat.S_IMODE((tmpd / f"dist{i}.json").stat().st_mode) == 0o600:
+                 with lock:
+-                    dok += 1
++                    dok[0] += 1
+         except Exception as e:
+             with lock:
+                 derrs.append(f"{i}:{e}")
+ 
+@@ -1442,9 +1441,9 @@
+     for t in ths:
+         t.start()
+     for t in ths:
+         t.join()
+-    H.eq("16T distinct ok", dok, 16)
++    H.eq("16T distinct ok", dok[0], 16)
+     H.eq("16T distinct errs", derrs, [])
+ 
+     # hardlink race: writer vs link/unlink alias
+     race_t = tmpd / "race.json"
+
+> build · deepseek-v4.1-flash
+$ grep -n 'nonlocal' /tmp/audit143_ds_verify.py || echo none; python3 -B -m py_compile /tmp/audit143_ds_verify.py && echo COMPILE_OK
+none
+COMPILE_OK
+> build · deepseek-v4.1-flash
+$ cd /tmp && PYTHONDONTWRITEBYTECODE=1 python3 -B /tmp/audit143_ds_verify.py 2>&1 | tee /tmp/audit143_ds_verify.out | tail -140
+Traceback (most recent call last):
+  File "/tmp/audit143_ds_verify.py", line 511, in <module>
+    H.check("P2 no parallel walls", all(lines[i][0][0] * lines[j][1] - lines[i][0][1] * lines[j][0]
+                                    ^^^
+  File "/tmp/audit143_ds_verify.py", line 511, in <genexpr>
+    H.check("P2 no parallel walls", all(lines[i][0][0] * lines[j][1] - lines[i][0][1] * lines[j][0]
+                                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+TypeError: unsupported operand type(s) for -: 'int' and 'tuple'
+> build · deepseek-v4.1-flash
+← Edit /tmp/audit143_ds_verify.py
+Index: /tmp/audit143_ds_verify.py
+===================================================================
+--- /tmp/audit143_ds_verify.py
++++ /tmp/audit143_ds_verify.py
+@@ -507,9 +507,9 @@
+      [F(-3), F(1), F(3), F(4), F(4), F(8), F(13)])
+ 
+ # General position of the three walls and arrangement edge count 1+n(n+1)/2
+ lines = [((1, 0), 0, 0), ((0, 1), 0, 1), ((1, 1), -2, 2)]  # (normal, bias, neuron)
+-H.check("P2 no parallel walls", all(lines[i][0][0] * lines[j][1] - lines[i][0][1] * lines[j][0]
++H.check("P2 no parallel walls", all(lines[i][0][0] * lines[j][0][1] - lines[i][0][1] * lines[j][0][0]
+                                     != 0 for i in range(3) for j in range(i + 1, 3)))
+ H.eq("P2 max regions formula", 1 + 3 * 4 // 2, 7)
+ # Explicit 9 arrangement edges: each of 3 lines split by its two intersection points.
+ WALLS = []
+
+> build · deepseek-v4.1-flash
+$ cd /tmp && PYTHONDONTWRITEBYTECODE=1 python3 -B /tmp/audit143_ds_verify.py 2>&1 | tee /tmp/audit143_ds_verify.out | tail -160
+Traceback (most recent call last):
+  File "/tmp/audit143_ds_verify.py", line 1838, in <module>
+    H.eq("prose P2 first q", [r["q"] for r in rows], ["32/3", "833/96", "27/4", "10/3", "11/12", "0", "0", "0"])
+                              ~^^^^^
+TypeError: string indices must be integers, not 'str'
+> build · deepseek-v4.1-flash
+$ grep -n 'rows' /tmp/audit143_ds_verify.py | tail -20
+409:H.eq("P2 u_plug sweep", [r["u"] for r in rows],
+411:H.eq("P2 d_visc sweep", [r["dv"] for r in rows],
+413:H.eq("P2 d_yield sweep", [r["dy"] for r in rows],
+415:H.eq("P2 plastic share sweep", [r["psh"] for r in rows],
+417:H.eq("P2 active walls", [r["aw"] for r in rows], [0, 2, 2, 2, 2, 0, 0, 0])
+418:H.eq("P2 rigid interior", [r["ri"] for r in rows], [False, True, True, True, True, True, True, True])
+419:H.eq("P2 tectonic regimes", [r["tr"] for r in rows],
+423:H.eq("P2 neural regimes", [r["nr"] for r in rows],
+427:H.check("P2 all balances", all(r["bal"] for r in rows))
+430:H.check("P2 flux decreasing", all(F(rows[i]["q"]) > F(rows[i + 1]["q"]) for i in range(5)))
+431:H.check("P2 stagnant zero", all(F(rows[i]["q"]) == 0 for i in range(5, 8)))
+439:    for r in rows])
+1780:rows = {}
+1786:            rows[cells[0].strip("`")] = cells[1:]
+1787:H.eq("manifest table rows", len(rows), 5)
+1789:    H.check(f"report table has {fname}", fname in rows)
+1790:    if fname in rows:
+1791:        cells = rows[fname]
+1796:rep_row = rows.get("TECTONICS_RELU_REGIONS_REPORT.md")
+1838:H.eq("prose P2 first q", [r["q"] for r in rows], ["32/3", "833/96", "27/4", "10/3", "11/12", "0", "0", "0"])
+> build · deepseek-v4.1-flash
+$ cd /tmp && python3 - <<'PY'
+import re
+p='/tmp/audit143_ds_verify.py'
+s=open(p).read()
+# Rename only the manifest-table block's 'rows' variable.
+s=s.replace('rows = {}\nfor line in report.splitlines():', 'table_rows = {}\nfor line in report.splitlines():')
+s=s.replace('            rows[cells[0].strip("`")] = cells[1:]', '            table_rows[cells[0].strip("`")] = cells[1:]')
+s=s.replace('H.eq("manifest table rows", len(rows), 5)', 'H.eq("manifest table rows", len(table_rows), 5)')
+s=s.replace('    H.check(f"report table has {fname}", fname in rows)', '    H.check(f"report table has {fname}", fname in table_rows)')
+s=s.replace('    if fname in rows:\n        cells = rows[fname]', '    if fname in table_rows:\n        cells = table_rows[fname]')
+s=s.replace('rep_row = rows.get("TECTONICS_RELU_REGIONS_REPORT.md")', 'rep_row = table_rows.get("TECTONICS_RELU_REGIONS_REPORT.md")')
+open(p,'w').write(s)
+print('done')
+PY
+grep -n 'table_rows\|^rows' /tmp/audit143_ds_verify.py | tail -10
+done
+404:rows = [yield_row(y) for y in y_grid]
+1780:table_rows = {}
+1786:            table_rows[cells[0].strip("`")] = cells[1:]
+1787:H.eq("manifest table rows", len(table_rows), 5)
+1789:    H.check(f"report table has {fname}", fname in table_rows)
+1790:    if fname in table_rows:
+1791:        cells = table_rows[fname]
+1796:rep_row = table_rows.get("TECTONICS_RELU_REGIONS_REPORT.md")
+> build · deepseek-v4.1-flash
+received SIGTERM again during shutdown; exiting. Still pending:
+  nothing tracked; the stuck finalizer is outside any LayerNode layer

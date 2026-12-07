@@ -1,0 +1,65 @@
+# Track 2B `.slqw v5` R5 Surgical Fix Receipt
+
+- **Date (UTC):** `2026-12-05`
+- **Agent:** `fix-track2b-r5` (Board `#6638`)
+- **Live Cloud Spend:** `$0.00` (zero paid HF Jobs launched; host CPU/SASS verification + `$0` `hf jobs uv run --dry-run` only)
+- **Git Branch & Commit SHA (`Moissanite-Labs/sili-vertical`):** `feat/track2b-v5-adapters` pushed `8986f459a727245b8feb32db29441277cb008cb7` -> **`bb3be76c23a3dfc44041652344b5679c23239c7c`** (`origin/feat/track2b-v5-adapters` exact match; `3 files changed, +1038 / -134`; `lean/` & `csrc/` `0` diffs)
+- **Worktree Isolation:** Executed in isolated worktree `/tmp/wt_track2b_r5`, then removed and pruned (`WT_GONE=1`). `$HOME/Projects/expedition/repos/sili-vertical` remained clean and untouched on `main @ d092a47bb4f4dd3ab76f980815afc452d8e2fa96` (`MAIN_DIRTY=0`).
+
+---
+
+## 1. Exact Closure Matrix (`1/1 P1 + 9/9 P2 = 10/10 CLOSED`)
+
+| ID | Severity | R4 Audit Finding Summary | Exact Closure Implemented (Both `v5_hf_packer.py` & `converged_v2_packer.py` + `converged_v2_registry.py`) | Verification Proof |
+| :--- | :---: | :--- | :--- | :--- |
+| **P1-1** | P1 | `9/10` public HF cards falsely claimed Stage-2 SQNR verification; Stage-2 enforced zero SQNR floor (promoting `-0.4683 dB` corrupted archives & deleting `staging_repo`) and did not block promotion on `--skip-upstream-sqnr` | Added calibrated per-codec positive SQNR floors (`STAGE2_CODEC_MIN_SQNR_DB`: `D4_4D4STAR_H64=6.0`, `D4_SHIFT256_H128=8.0`, `D4_SHIFT256_H64=8.0`, `E8_H64=14.0`, `E8_PLE_OFFLINE=14.0`, `MXFP8_G32=20.0`, `FP32_RAW=60.0`) and `evaluate_stage2_sqnr_gate()` requiring `status=="VERIFIED"`, `tensors_verified_count > 0`, finite `min_sqnr_db`/`mean_sqnr_db` and per-tensor `sqnr_db`, positive floors, and `>= 1` tensor per available quantized codec. `run_live_stage2_verify` blocks promotion on `--skip-upstream-sqnr` (`STAGE2_SQNR_REQUIRED_FOR_PROMOTION`) and, on any SQNR gate failure, writes a local `"status": "FAIL"` `stage2_verify_receipt.json`, raises `STAGE2_SQNR_BELOW_THRESHOLD`, NEVER promotes `target_repo`, and PRESERVES `staging_repo`. `render_hf_model_card` is now strictly conditional (`stage2_verified=False` in Stage-1 emits `Stage-2 standalone verify: NOT_RUN` + `NOT_RUN_IN_STAGE1` for the `9/10` Stage-1-only specs and `PENDING_STAGE2` for Stage-1 staging of `siliqwen4_v2_b2pro`; `run_live_stage2_verify` re-renders `README.md` with `stage2_verified=True` and measured SQNR ONLY after `evaluate_stage2_sqnr_gate` passes, guarded by `CARD_UNVERIFIED_STAGE2_CLAIM`). | Unit controls proved `-0.4683 dB`, `NaN`, `+inf`, `0` tensors, `5.9 dB` D4*, and `-1.0 dB` floor all return `status == "FAIL"`, and `render_hf_model_card(..., stage2_verified=True)` rejects `-0.4683 dB` (`CARD_UNVERIFIED_STAGE2_CLAIM`). End-to-end sign-flipped corrupted `.slqw` Stage-2 test raised `STAGE2_SQNR_BELOW_THRESHOLD`, wrote local `status == "FAIL"` receipt (`min_sqnr_db < 0`), left `target_repo` unpromoted, and preserved `staging_repo` intact. Verified `9/10` Stage-1-only cards emit `NOT_RUN`, Stage-1 Qwen4 emits `PENDING_STAGE2`, and post-Stage-2 Qwen4 emits measured SQNR + `NOT_RUN_IN_STAGE2`. |
+| **P2-1** | P2 | `9/10` Stage-1-only specs uploaded to orphaned `-staging` repos with no Stage-2 job to promote or clean them | `build_hf_job_command` / `generate_hf_jobs_commands` emit `--target-repo {ns}/{repo_slug}` (direct private deliverable, zero orphaned `-staging` repos) for all `9/10` Stage-1-only specs, keeping `--staging-repo` + Stage-2 `--target-repo --cleanup-staging-repo` for `siliqwen4_v2_b2pro`; `run_live_pack` accepts `target_repo` (rejecting conflicting `staging_repo != target_repo` with `AMBIGUOUS_STAGE1_REPO`) and records `delivery_mode`. Plan JSON records `delivery_repo` and `delivery_mode` for all 10 specs (`$0` budget change). | Verified `cmds_ph[1]` emits `--target-repo ahrazzle/siligemma4-31b-v2` without `--staging-repo`, `AMBIGUOUS_STAGE1_REPO` trapped, and `4/4` `hf jobs uv run --dry-run` `38/38 RC=0` at exact unchanged budget (`5997/200`, `3961/100`). |
+| **P2-2** | P2 | Stage-2 `snapshot_download` defaulted `revision=staging_revision or "main"` while batch commands omitted `--staging-revision` | Removed `"main"` fallback completely: `run_live_stage2_verify` requires exact 40-char hex `staging_revision` (`UNPINNED_STAGING_REVISION`) whenever pulling from `staging_repo` and cross-anchors `verification_receipt.json` (`slug`, `base_model`, `base_model_sha`, `archive_sha256`). Stage-2 commands emit `--staging-revision` (`${STAGE1_COMMIT_SHA40}` in static/dry-run plans), and `launch_hf_jobs_batch(dry_run=False)` resolves the exact 40-char commit SHA via `resolve_staging_revision_fn` / `HfApi.repo_info().sha` between Stage-1 completion and Stage-2 submission. | Verified `staging_revision=None` and `staging_revision="main"` both raise `UNPINNED_STAGING_REVISION`, and mocked live `launch_hf_jobs_batch` passes resolved 40-char SHA into Stage-2 `--staging-revision`. |
+| **P2-3** | P2 | `run_live_stage2_verify` accepted slugs with `hf_job_stage2_flavor=None` via CLI, falling back to Stage-1 timeout while emitting `"cpu-basic"` | Added fail-closed guard requiring `spec.hf_job_stage2_flavor is not None and spec.hf_job_stage2_hours_num > 0` (`STAGE2_NOT_CONFIGURED_FOR_SPEC`) in `run_live_stage2_verify` and `build_hf_job_command(..., stage=2)`. | Verified `run_live_stage2_verify(slug="siligemma4_26b_a4b_v2", ...)` raises `STAGE2_NOT_CONFIGURED_FOR_SPEC` in both test suites. |
+| **P2-4** | P2 | Multi-shard aux fetch re-downloaded the same aux shard once per primary shard and retained already-consumed keys in `prefetched_raw` | `CrossShardScaleResolver` now indexes `aux_keys_by_shard`, batch-reads all remaining unconsumed aux keys in an aux shard in ONE fetch (stashing siblings into `prefetched_raw` before single eviction), skips already-consumed/prefetched keys on shard revisit, and pops consumed keys in `mark_consumed`. | Verified 3-shard test (Shards 1 & 2 both referencing Shard 3 scales) fetches Shard 3 as aux **exactly once** (`aux_shard_fetch_count == 1`) with `len(prefetched_raw) == 0` at completion. |
+| **P2-5** | P2 | Pure-stdlib fallback unpacked full 3-D MoE tensors to `list[float]` before slicing experts | Replaced full-tensor reads on 4-D MXFP4, 3-D NVFP4, 3-D MXFP8, and 3-D MoE (`F32`/`F16`/`BF16`/`F8_E4M3` + optional `_scale_inv`) in pure-stdlib `_iter_safetensors_streaming` with per-expert `os.pread` subslice reads (`_read_subslice_raw` / `_rd_sub`). | Verified 3-D `F32`, `F8_E4M3` + 3-D `scale_inv`, MXFP8, MXFP4, and NVFP4 MoE expert streaming in pure-stdlib mode across both suites. |
+| **P2-6** | P2 | `_find_companion_base` returned opaque `bool` for regex-only suffixes and `elif` skipped F8 dual-scale (`_scale_inv` + U8 `_scale`) layouts | Changed `_find_companion_base` to explicit `("supported" | "unsupported_regex" | "")`, rejected unsupported regex companions up-front in `CrossShardScaleResolver.__init__` (`UNCONSUMED_WEIGHT_SCALE`), and added explicit fail-closed `FP8_AMBIGUOUS_SCALE` when an `F8_E4M3` weight carries both `_scale_inv` and U8 `_scale`. | Verified `FP8_AMBIGUOUS_SCALE` and up-front `CrossShardScaleResolver` regex-companion rejection in both suites. |
+| **P2-7** | P2 | Nested `model.language_model.{vision_model,visual,multi_modal_projector,audio_tower,embed_vision}.` missing from `_STRIP_PREFIXES` | Expanded `_STRIP_PREFIXES` symmetrically from `22` to `30` identical entries across both packers (mirroring all 9 `model.*` prefixes under `model.language_model.*`). | Verified `len(_STRIP_PREFIXES) == 30`, cross-packer equality, and `14/14` stripped tensors in both mock pack suites. |
+| **P2-8** | P2 | `_verify_slqw_manifest_integrity` skipped exact per-codec `nbytes(shape)` parity; CLI submit timeout left unparsed remote job untracked | Added `_expected_codec_nbytes(cid, shape)` exact byte-size check (`STAGE2_MANIFEST_NBYTES_MISMATCH`) + sorted non-overlapping span check (`STAGE2_MANIFEST_OVERLAP`) in `_verify_slqw_manifest_integrity`. Added `pending_submit_name` tracking + `hf jobs ps --name <name> --format json --namespace <ns>` (`parse_hf_jobs_ps_active_ids`) orphan discovery & cancel on `HF_JOB_SUBMIT_TIMEOUT` in `launch_hf_jobs_batch`. | Verified `STAGE2_MANIFEST_NBYTES_MISMATCH`, `STAGE2_MANIFEST_OVERLAP`, `parse_hf_jobs_ps_active_ids`, and simulated `HF_JOB_SUBMIT_TIMEOUT` triggering `hf jobs ps` -> `hf jobs cancel --namespace M-Labs orphan-job-999`. |
+| **P2-9** | P2 | Cross-packer card template & spec metadata drift (`Layers/Hidden/Vocab`, `spec.notes`, `packed_q5 KV` vs `kv_mode="nvfp4"`, divergent `family_name`) | Unified `render_hf_model_card`, all 10 `family_name`s, and all 10 `notes` (fixing `siliqwen4_v2_b2pro` to `"NVFP4 KV cache, and Block-4 QSA sparse indexer"` and cleaning internal comment tokens) identically across `v5_hf_packer.py`, `converged_v2_registry.py`, and `converged_v2_packer.py` standalone fallback, plus added `budget_cap_usd` parity and rounded stage hours in standalone fallback. | `--require-cross-parse` asserts `10/10` **byte-for-byte identical** model cards between `v5_hf_packer.py` and `converged_v2_packer.py` for BOTH Stage-1 and Stage-2 modes. |
+
+---
+
+## 2. Unchanged Exact Timeout-Inclusive HF Jobs Budget (`$0.00` Delta)
+
+- **Core-8F** (`7` core + `$0` Inkling-2-Mini reuse, `8` jobs): **`5997/200`** (`$29.985` -> `$29.99 <= $29.99`)
+- **Full-10** (`10` specs, `11` jobs): **`3961/100`** (`$39.610` -> `$39.61 <= $39.61`)
+- **Core-8F Net Reuse** (`SilInkling-2.0` + `SiliGoedel-V3` reused, `7` jobs): **`5007/200`** (`$25.035` -> `$25.04 <= $29.99`)
+- **`h200` hours:** `0`; **`cpu-basic` hours:** `1` (`$0.01`).
+
+---
+
+## 3. Host Verification Ledger (`$0.00`)
+
+- **C11 ASan + UBSan (`make clean && make test-cpu`):** `PASS: test_sili_vertical (slqw v4/v5 + neg controls + E8/D4/GL128/packed_q5 + A1..A4 + Center-2)`, **`SAN_STDERR_BYTES=0`**.
+- **CUDA SASS Audit (`make sass-audit`):** `PASS: sass-audit verified LDL=0 / STL=0 on sm_86` (**`26/26 <= 48` regs**, `0 B` stack/spill).
+- **`3x -I` Bit-Exact Determinism (`-I -B`, `-I -O -B`, `-I -B -W error`, `CUDA_VISIBLE_DEVICES="" HF_HUB_OFFLINE=1`):**
+  - `sili-vertical` bare `/usr/bin/python3` (`75` v5 R5 controls): `3c0c9480db82e26e0e34424a0f4972ffa1903f167318d5fec27ecd8960fa0e94` (`3/3` identical)
+  - `sili-vertical` venv PyTorch (`75` v5 R5 controls + e2e runtime + Torch Stage-2 SQNR + Torch cross-shard): `6de0198f3efc02294f27e151e55dc34424dcf0135011a372fe3568b2c63e8230` (`3/3` identical)
+  - `track2b_v2` bare `/usr/bin/python3` (`63/63` R5 controls + `--require-cross-parse` incl. 10/10 card byte-parity): `7f4c4cad3f376b1943ccffb204a9b5671123378ea36672a39779e69f6d4c69e9` (`3/3` identical)
+  - `track2b_v2` venv PyTorch (`63/63` R5 controls + Torch cross-shard parity): `82540ab7e55d549fcb9858959b9866f0c82149bc071fbc625d8aeb6bee2da6c0` (`3/3` identical)
+  - Solo standalone copy of `converged_v2_packer.py` (no `converged_v2_registry.py`): `PASS` (`63/63` R5, `core=5997/200`, `all=3961/100`, `payload_sha256: c68188e2452aae687c842eff4fcfe5d4bd5e46294d7ab1e6715061a2e7e49143`).
+- **Live `$0` `4/4` `hf jobs uv run --dry-run` Matrices (from `/tmp` CWD — `38/38 RC=0`):**
+  - `v5_hf_packer.py --dry-run-all --namespace ahrazzle`: `PASS` (`11/11`, `3961/100`, cap `3961/100`)
+  - `v5_hf_packer.py --core-only --dry-run-all --namespace M-Labs`: `PASS` (`8/8`, `5997/200`, cap `2999/100`)
+  - `converged_v2_packer.py --dry-run-all --namespace ahrazzle`: `PASS` (`11/11`, `3961/100`, cap `3961/100`)
+  - `converged_v2_packer.py --core-only --dry-run-all --namespace M-Labs`: `PASS` (`8/8`, `5997/200`, cap `2999/100`)
+- **Hygiene, `apros`, & `aletheia audit-check`:**
+  - `sili-vertical` worktree (post `make clean`): **`PASS`** (`24` files, `leaks=0`, `bare_asserts=0`, `safety_findings=0`, `crlf=0`, `WEIGHTS=0`, `ELF=0`, `PYCACHE=0`, `SYMLINKS=0`)
+  - `$HOME/Projects/expedition/scratch/track2b_v2/`: **`PASS`** (`--strict-ancestors`, `4` files, `leaks=0`, `bare_asserts=0`, `safety_findings=0`, `crlf=0`, `WEIGHTS=0`, `ELF=0`, `PYCACHE=0`, `SYMLINKS=0`)
+  - Rendered HF model cards (`9` Stage-1-only `NOT_RUN` + `1` Stage-1 `PENDING_STAGE2` + `1` Stage-2 verified, byte-identical across both packers): **`PASS`** (`leaks=0`, `internal_ids=0`, `apros_prose_clean=True`, `audit-check PASS`).
+
+---
+
+## 4. Artifact Checksums
+
+- `Moissanite-Labs/sili-vertical` (`feat/track2b-v5-adapters`): **`bb3be76c23a3dfc44041652344b5679c23239c7c`**
+- `$HOME/Projects/expedition/scratch/track2b_v2/converged_v2_packer.py`: `5f445bf82816cd22d41e778e29e5486a5d871a8980bdf26fc47c6587b08dd136`
+- `$HOME/Projects/expedition/scratch/track2b_v2/converged_v2_registry.py`: `a5a006e42f5fbf15d6759766e8d63dbe52bf1e772e20f728b7996d21daa74c46`
+- `$HOME/Projects/expedition/scratch/track2b_v2/hf_jobs_staging_plan.json`: `88b238f5d382f2844e80728b9e3a90066b7b18c7d7d7d021d480b2c06cabe7de`
+- `$HOME/Projects/expedition/scratch/track2b_v2/selftest_receipt.json`: `18f5af1ae90c6c4326dc71ba03eb68446227021208c96fd905901aab67e18600`

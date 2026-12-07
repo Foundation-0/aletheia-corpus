@@ -1,0 +1,126 @@
+READ-ONLY audit complete. No files were written or modified; snapshot inspected at [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_stage1_audit (all entries read-only).
+
+1. CHECKLIST (exact citations)
+
+[PASS] Snapshot integrity: `sha256sum -c SHA256SUMS` = 27/27 OK, 27 entries.
+       27 files listed, 0 mismatches; SHA256SUMS does not self-hash (expected).
+
+[PASS] Provenance binding (all verified against on-disk bytes):
+       - stage1_test_report.json:41  runner_sha256 60b3fe2a… = modal_sgq4_stage01.py ✓
+       - stage1_test_report.json:43  stage1_mod_sha256 e3bf3b01… = sgq4_stage1.py ✓
+       - stage1_test_report.json:3   amendment_002_sha256 9db33832… = PREREG_AMENDMENT_002_STAGE1.json ✓
+       - stage0_test_report.json:364 runner_sha256 60b3fe2a… (same runner) ✓
+       - stage0_test_report.json:372 verifier_sha256 b30040ab… = sgq4_lean_verifier.py ✓
+       - stage0 report 30/30 R5 (line 362), stage1 report 7/7 (lines 5-38), both all_passed.
+       - stage1_test_report.json file SHA = 4b8b7af2f65d… (matches claimed 3x-identical hash; the
+         3x -I re-execution itself is attested by the report, not re-run here — read-only, no Lean).
+       - Amendment chain: parent_prereg a1fd84f3… = prereg_sgq4_v1.json; parent_amend_001 b706bed0…
+         = PREREG_AMENDMENT_001 (verified by sha256sum).
+       NOTE: report/dry-run `payload_sha256` values were not independently recomputed — the sandbox
+       blocks all Python execution in this unattended session. File-level provenance is fully verified.
+
+[PASS] Fix 1 — Phase C EngramConfig: sgq4_stage1.py:1717-1735 inspects EngineArgs dataclass fields and
+       sets `engram_config=EngramConfig(cpu_offload=True)` (import probe vllm.config / .engram / .model),
+       plus KernelConfig(enable_flashinfer_autotune=False) at 1736-1745 and the TypeError drop-and-retry
+       fallback at 1754-1769. Log flag at 1748-1751. (Residual risk: see P2-1.)
+
+[PASS] Fix 2 — fail-closed exact counts: modal_sgq4_stage01.py:3430-3441 raises ERR_LORA_COUNT_MISMATCH /
+       ERR_LORA_ROUTER_COUNT_MISMATCH before the optimizer is created (optimizer at 3610); values 290/40
+       sourced from amendment sft_hyperparams (PREREG…002:91-92) via sgq4_stage1.py:1394-1395; fail-closed
+       test S1_03 at test_sgq4_stage1.py:417-432. Counts are architecturally consistent (10 QSA×4 + 30 GDN×3
+       + 40 shared-expert×3 = 290; 40 mlp.gate routers = 40).
+
+[PASS] Fix 3 — streamed CPU G_dual + graceful OOM: modal_sgq4_stage01.py:3502-3517 moves each finished Gram
+       to CPU (`sums.pop(...).detach().cpu()`), empties cache between passes (3515-3516), so G_ben and G_tgt
+       are never GPU-resident together; OOM ladder 3701-3717 (micro_batch 2→1, then graceful stop at ≥10
+       completed steps) with stopped_on_oom surfaced at 3813-3814 and adapters saved by the caller
+       (sgq4_stage1.py:1402-1414).
+
+[PASS] Fix 4 — zero parent CUDA context pre-spawn + parent-only commit: modal_sgq4_stage01.py:3918-3930 queries
+       H200 via pynvml (nvmlInit/Shutdown, no torch.cuda) for stage1_sft; spawn at sgq4_stage1.py:1632-1638;
+       parent commits immediately after join (1646); no Volume.commit exists anywhere in sgq4_stage1.py;
+       unconditional parent commits in finally at modal_sgq4_stage01.py:3978-3988. Real spawn test S1_07 at
+       test_sgq4_stage1.py:738-749 (exitcode 0).
+
+[PASS] Fix 5 — val step-0 separation: modal_sgq4_stage01.py:3642-3653 records `val_loss_step0` and history
+       step=0 without touching best_val_*; best_val_step only advances on trained evals (3752-3754, 3767-3769)
+       and restore is conditional on `best_val_step != steps_completed` (3776-3784); result fields 3822-3826.
+       Test asserts val_loss_step0 not None and best_val_step >= 1 (test:411-412).
+
+[PASS] Fix 6 — resumed axiom accounting + real 3-shot test: modal_sgq4_stage01.py:1714-1721 counts
+       axiom violations in `_validate_resumed_passk_rows` using lean_compile_ok/error_code identically to the
+       live path (2060-2076); S1_05 runs truncate → resumed (resumed_from_checkpoint True) → idempotent
+       (0 proposer calls) against live Lean with leanchecker_fresh=True (test:603-682, commits=5).
+
+[PASS] Fix 7 — weights/hashes/truncation/McNemar/units/provenance:
+       - PREREG…002:5 (adaptive weight 10), :12 (hard-0 weight 4), :14 (max_prompt_tokens 2048); applied at
+         sgq4_stage1.py:585-589; S1_02 shows 4254 weighted / 80 adaptive uniq = 18.8% (~19%).
+       - Non-empty statement hashes + all-pairs checks: sgq4_stage1.py:401-444.
+       - Header-preserving truncation (first 64 + tail): modal_sgq4_stage01.py:1473-1476.
+       - Aligned A0 Pass@1 attach with exact record_id zip check: modal_sgq4_stage01.py:4542-4551; consumed at
+         sgq4_stage1.py:1874-1886; McNemar key at 278; returns None (not fabricated) if unaligned (210-215).
+       - NVML units: sgq4_stage1.py:1418 and 1833.
+       - Provenance in report: test_sgq4_stage1.py:753-763 (runner/stage1_mod/amendment/payload).
+
+[PASS] Budget ($0.00 spent to audit):
+       effective Stage-1 cap = 18.0 − (6.1222 − 4.0) = 15.8778 (modal_sgq4_stage01.py:494-498);
+       stage cumulative 0 + 10.00 ≤ 15.8778 (505-508); ladder 6.1222 + 10.00 = 16.1222 ≤ 107.0 (510-513);
+       worst case 7200s × $5.00/h = $10.00 ≤ $10.00 (520-524). Ledger 6.1222 (artifacts/modal_spend_ledger.json:2),
+       dry run reproduces all of these (artifacts/stage1_dry_run_plan.json:3-17).
+
+[PASS] Profile pinning / zero leak / regressions: guard raises SystemExit(2) unless CLI+env+active profile all
+       equal ahraz-arifuddin (modal_sgq4_stage01.py:209-252), invoked before any other CLI work (5295);
+       R5_11 records subprocess_rc=2. Zero active deployments required pre-dispatch (4563-4565, 5295/5302).
+       Cross-split overlap 0 statement / 0 alpha (data/dataset_summary.json; enforced 4780-4788 and
+       sgq4_stage1.py:398-444). Stage-0 rollouts SHA 9e6cb0a7… matches command/amendment and is enforced at
+       4798-4803 and 4534-4541. No new P0/P1 regression found.
+
+2. REMAINING FINDINGS
+
+P2-1 (spend-waste, not cap breach) — Phase C CPU-PLE offload is fail-open.
+  sgq4_stage1.py:1725 only wires `engram_config` if EngineArgs declares the field, :1734 swallows import
+  failures, :1762 drops it on TypeError, and nothing asserts `engram_offload_explicit`. If the field is absent
+  or dropped, vLLM loads the full ~105.84 GiB BF16 merged model and near-certainly OOMs at KV allocation —
+  after Phase A/B spend (~$4-6 of the $10) — even though PREREG…002:36 asserts `engram_cpu_offload_explicit:
+  true`. Fix: fail closed (require_ok on engram_offload_explicit) or preflight EngineArgs+EngramConfig before
+  Phase A.
+
+P2-2 (gate weakness) — H4 clearance receipt is not bound to the stage/plan it authorizes.
+  verify_h4_clearance_receipt (modal_sgq4_stage01.py:545-596) binds study_id, verdict, 0/0, reviewers, prereg
+  SHA and dataset SHA, but not stage, hard_budget_usd, or plan payload_sha256. A stale Stage-0 (0|0) receipt with
+  the same prereg/dataset would authorize this Stage-1 command. Loss is bounded by the code caps, so P2 not P1.
+  Fix: require `stage` and `plan_payload_sha256` fields in the receipt.
+
+P3-1 — OOM micro-batch fallback may not actually free memory: the caught `RuntimeError` (modal:3701) keeps the
+  failed batch's tensors alive through its traceback, so `empty_cache()` cannot reclaim them before the
+  `eff_micro=1` retry (3705-3709), which can spuriously trip the graceful exit. Separately, a 10/160-step OOM
+  exit still proceeds to the full 200×8 eval, spending eval budget on a known-underpowered adapter.
+
+P3-2 — ERR_LORA_ROUTER_COUNT_MISMATCH is implemented (modal:3436-3441) but untested; S1_03 only exercises the
+  total-module mismatch (test_sgq4_stage1.py:417-432).
+
+P3-3 — FINDINGS.md:16 cites a stale Stage-1 dry-run payload hash `1d09e755b0d15159`; the actual plan/report
+  value is `05d646318bcad3da…` (artifacts/stage1_dry_run_plan.json:110; stage1_test_report.json:33).
+
+P3-4 — stage1_test_report.json does not bind `sgq4_lean_verifier.py` SHA even though S1_05/Phase C depend on it
+  (test_sgq4_stage1.py:753-761 omit it; only stage0_test_report.json:372 carries it).
+
+P3-5 — The container reads the mounted Amendment-002 and folds its SHA into the config fingerprint
+  (sgq4_stage1.py:1539-1566, 1915) but never compares it to the validated `plan["prereg_amendment_002_sha256"]`;
+  likewise amendment `effective_stage1_cap_usd` is never asserted against the computed guard. Fingerprint drift
+  is detectable, but not fail-closed.
+
+P3-6 — `worst_case_single_pass_usd` equals `hard_budget_usd` exactly ($10.00 at 7200s × $5.00/h, modal:520-524),
+  so any client-wall overhead (cold start/queue) makes the receipt's conservative `within_hard_cap` false and
+  books >$10.00 to the ledger; the $5.8778 Stage-1 headroom absorbs it and no cap is breached, but the recorded
+  Stage-1 spend will overstate actual GPU billing.
+
+Required at execution: the H4 receipt supplied in place of `<SHA>/<PATH>` must itself carry verdict
+CLEAR_FOR_LIVE_SPEND, p0=p1=0, ≥2 non-Claude reviewers, prereg SHA a1fd84f3…, dataset payload SHA cbb0c927…
+(modal_sgq4_stage01.py:553-590), or the run aborts RC=2 before any Modal construction.
+
+3. VERDICT
+
+VERDICT: CLEAR_FOR_LIVE_SPEND (P0: 0 | P1: 0 | P2: 2 | P3: 6)
+
+session_id: local-08371aa57cd5244a330ddbfa3e900badfaf61d4c5686a306fa36a8472e7d8749
