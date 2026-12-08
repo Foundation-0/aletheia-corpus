@@ -95,8 +95,25 @@ VALID_BRIDGE_CLASSES: frozenset[str] = frozenset((
 ))
 
 TOP_CONNECTIONS_LIMIT = 6
+PORTAL_FILE_MAX_BYTES = 16 * 1024 * 1024
 _RATIONAL_RE = re.compile(r"^-?[0-9]+/[0-9]+$")
 _HOST_PATH_SCRUB_RE = re.compile(r"(?:/" + r"home|" + r"/" + r"Users)/[^\s\"'`)\]>]+")
+_PRIVATE_DIR_TOKENS: tuple[str, ...] = (
+    "private",
+    "wc-opti",
+    "wc-spec",
+    "wc-showcase",
+    "halo-private",
+    "chabi",
+    "meta_private",
+    "hold_private_tos",
+)
+_PRIVATE_PORTAL_LINE_RE = re.compile(
+    r"(?:private-publish[/\\]|chabi[/\\]|HOLD_PRIVATE_TOS|meta_private|"
+    r"\b(?:wc-opti|wc-spec|wc-showcase|halo-private|halo_hf_space|halo_trajectories|"
+    r"halo_3seed_results|modal_run_halo_3seed)\b)",
+    re.IGNORECASE,
+)
 
 # Top active public repos queried read-only for open PRs (strictly subset of 141 public repos).
 DEFAULT_ACTIVE_PR_REPOS: tuple[str, ...] = (
@@ -331,6 +348,28 @@ def require_ok(cond: bool, code: str, message: str) -> None:
 def scrub_host_paths(text: str) -> str:
     """Remove any accidental host filesystem prefix before storing summaries."""
     return _HOST_PATH_SCRUB_RE.sub("<local-path>", text)
+
+
+def sanitize_portal_text(text: str) -> str:
+    """Sanitize full portal body text: scrub host paths and drop private/WC/Meta/chabi/secret lines."""
+    scrubbed = scrub_host_paths(text)
+    clean_lines: list[str] = []
+    for raw_line in scrubbed.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        if _PRIVATE_PORTAL_LINE_RE.search(line) or _SECRET_RE.search(line):
+            continue
+        clean_lines.append(line)
+    return "\n".join(clean_lines)
+
+
+def _sanitize_portal_heading(heading: str) -> str:
+    """Sanitize a portal heading while keeping it non-empty and privacy-safe."""
+    cleaned = scrub_host_paths(heading.strip())
+    cleaned = _PRIVATE_PORTAL_LINE_RE.sub("<redacted>", cleaned)
+    cleaned = _SECRET_RE.sub("<redacted>", cleaned)
+    return cleaned.strip()
 
 
 def validate_privacy_guard(node_id: str, org: str, text_fields: Sequence[str]) -> None:
@@ -993,7 +1032,7 @@ def _local_public_readme_enrichment(expedition_root: Path) -> dict[str, str]:
         if not child.is_dir():
             continue
         name = child.name.lower()
-        if any(f in name for f in FORBIDDEN_REPO_NAMES) or "private" in name:
+        if any(f in name for f in FORBIDDEN_REPO_NAMES) or any(tok in name for tok in _PRIVATE_DIR_TOKENS):
             continue
         readme = child / "README.md"
         if not readme.is_file():
@@ -1131,7 +1170,8 @@ def _ingest_expedition_tracks(expedition_root: Path) -> list[dict[str, Any]]:
         if not child.is_dir():
             continue
         tname = child.name
-        if "private" in tname.lower():
+        low_tname = tname.lower()
+        if any(tok in low_tname for tok in _PRIVATE_DIR_TOKENS):
             continue
         report_files = sorted(child.glob("REPORT*.md"))
         text_sample = ""
@@ -1167,29 +1207,30 @@ def _ingest_frontier_portals(expedition_root: Path) -> list[dict[str, Any]]:
     portal_file = expedition_root / "cartography" / "frontier_portals.md"
     if not portal_file.is_file():
         return []
-    raw = _read_text_bounded(portal_file, 2 * 1024 * 1024)
+    raw = _read_text_bounded(portal_file, PORTAL_FILE_MAX_BYTES)
     nodes: list[dict[str, Any]] = []
     sec_re = re.compile(r"^(#{2,3})\s+(Portal(?:s)?\s+\d+[^\n]*)$", re.MULTILINE)
     matches = list(sec_re.finditer(raw))
     seen_ids: set[str] = set()
     for idx, m in enumerate(matches):
-        heading = scrub_host_paths(m.group(2).strip())
+        heading = _sanitize_portal_heading(m.group(2))
         body_start = m.end()
         body_end = matches[idx + 1].start() if idx + 1 < len(matches) else len(raw)
-        body = scrub_host_paths(raw[body_start:body_end][:2048])
+        body = sanitize_portal_text(raw[body_start:body_end])
+        summary_text = f"{heading}\n{body}".strip() if body else heading
         num_m = re.search(r"Portal(?:s)?\s+(\d+)", heading)
         pnum = int(num_m.group(1)) if num_m else (idx + 1)
         pid = f"portal:P{pnum:03d}"
         if pid in seen_ids:
             pid = f"portal:P{pnum:03d}_{idx}"
         seen_ids.add(pid)
-        ops, obs = extract_fingerprints(f"{heading}\n{body}")
+        ops, obs = extract_fingerprints(summary_text)
         nodes.append({
             "id": pid,
             "kind": "frontier_portal",
             "org": "expedition",
             "title": heading[:180],
-            "summary": heading[:240],
+            "summary": summary_text,
             "url": "",
             "operator_tags": ops,
             "obstruction_tags": obs,

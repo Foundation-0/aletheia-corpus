@@ -1,0 +1,58 @@
+diff --git a/planning/ired-eqm/samplers.py b/planning/ired-eqm/samplers.py
+index 0d2553d..776c65b 100644
+--- a/planning/ired-eqm/samplers.py
++++ b/planning/ired-eqm/samplers.py
+@@ -113,6 +113,7 @@ class HMC:
+         self.num_leapfrog_steps = config.num_leapfrog_steps
+         self.damping = config.damping
+         self.persistent = config.persistent
++        self.detailed_balance = bool(getattr(config, "detailed_balance", False))
+         self.p = None
+ 
+     def step(self, x, energy_func):
+@@ -124,6 +125,7 @@ class HMC:
+         else:
+             self.p = self.damping * self.p + (1 - self.damping**2)**0.5 * torch.randn_like(x)
+ 
++        p_init = self.p.clone() if (self.persistent and self.detailed_balance) else None
+         H_init = energy.sum(dim=-1) + 0.5 * (self.p**2).sum(dim=list(range(1, self.p.ndim)))
+         self.p = self.p - 0.5 * self.step_size * grad
+         x_new = x.detach().requires_grad_(True)
+@@ -147,6 +149,8 @@ class HMC:
+             accept = accept.unsqueeze(-1)
+ 
+         x = accept * x_new + (1 - accept) * x
++        if self.persistent and self.detailed_balance:
++            self.p = accept * self.p + (1 - accept) * (-p_init)
+ 
+         return x
+ 
+diff --git a/reasoning/samplers.py b/reasoning/samplers.py
+index 0d2553d..776c65b 100644
+--- a/reasoning/samplers.py
++++ b/reasoning/samplers.py
+@@ -113,6 +113,7 @@ class HMC:
+         self.num_leapfrog_steps = config.num_leapfrog_steps
+         self.damping = config.damping
+         self.persistent = config.persistent
++        self.detailed_balance = bool(getattr(config, "detailed_balance", False))
+         self.p = None
+ 
+     def step(self, x, energy_func):
+@@ -124,6 +125,7 @@ class HMC:
+         else:
+             self.p = self.damping * self.p + (1 - self.damping**2)**0.5 * torch.randn_like(x)
+ 
++        p_init = self.p.clone() if (self.persistent and self.detailed_balance) else None
+         H_init = energy.sum(dim=-1) + 0.5 * (self.p**2).sum(dim=list(range(1, self.p.ndim)))
+         self.p = self.p - 0.5 * self.step_size * grad
+         x_new = x.detach().requires_grad_(True)
+@@ -147,6 +149,8 @@ class HMC:
+             accept = accept.unsqueeze(-1)
+ 
+         x = accept * x_new + (1 - accept) * x
++        if self.persistent and self.detailed_balance:
++            self.p = accept * self.p + (1 - accept) * (-p_init)
+ 
+         return x
+ 
