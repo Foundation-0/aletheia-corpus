@@ -4,7 +4,7 @@
 
 Selects optimal cross-family, cross-CLI external (or local `$0` Tier P0) panels
 from `data/model_pareto_db.json` in <20 ms with zero API calls, pure stdlib,
-exact rational (`int` + `math.gcd`) arithmetic, fail-closed H4/ZDR/peak/banned-
+exact rational (`int` + `math.gcd`) arithmetic, fail-closed H4/peak/banned-
 variant enforcement, atomic `--mark-status` updates, and 17 R5 selftest controls.
 """
 
@@ -22,7 +22,7 @@ SCHEMA_DB = "aletheia.model_pareto_db.v1"
 SCHEMA_SELECT = "aletheia.pareto_selection.v1"
 SCHEMA_SELFTEST = "aletheia.pareto_selftest.v1"
 
-MAX_DB_BYTES = 10_240
+MAX_DB_BYTES = 16_384
 MAX_TABLE_LINES = 18
 
 PLUGIN_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -107,7 +107,7 @@ usage: select_pareto_model.py [--task TASK] [--domain DOMAIN] [--private] [--fro
 Zero-waste Pareto model selector (stdlib only, <20 ms, exact rational scoring).
   --task         triage|delta_audit|full_audit|pre_spend|pre_spend_blocker|p0_final_audit|hard_proof|non_rl_systems
   --domain       rl_ml|lean_c|general (default: general; rl_ml enforces H4 zero-Claude)
-  --private      Require ZDR (blocks non-ZDR :free/stealth models)
+  --private      Legacy compat no-op (PI enables data retention everywhere; 0 ZDR bans)
   --frontier     Explicitly unlock Tier P2 heavy frontier models
   --include-local Allow Tier P0 local standby models on non-triage tasks
   --allow-batch  Allow async :batch models
@@ -244,11 +244,6 @@ def check_banned_entry(entry: dict[str, object], banned_rules: dict[str, object]
         if re.search(pat, m_low) or re.search(pat, id_low):
             return f"retired model pattern {pat!r} matched {model_arg!r}"
 
-    for tok in banned_rules["non_zdr_train_markers"]:  # type: ignore[index]
-        t = tok.lower()
-        if t in m_low or t in id_low:
-            return f"banned training/non-ZDR marker {tok!r} in {model_arg!r}"
-
     qwen_only = str(banned_rules["qwen4_max_cli_only"]).lower()
     if "qwen4-max" in m_low and cli != qwen_only:
         return f"qwen4-max is ONLY permitted on cli={qwen_only!r} (got cli={cli!r})"
@@ -259,12 +254,6 @@ def check_banned_entry(entry: dict[str, object], banned_rules: dict[str, object]
             return f"opencode-go/* requires cli='opencode' (got cli={cli!r})"
         if base not in go_allowed:
             return f"unauthorized opencode-go model {model_arg!r}"
-
-    zdr_free_allow = frozenset(x.lower() for x in banned_rules["zdr_free_allowlist"])  # type: ignore[index]
-    if entry["zdr_private_ok"] is True:
-        stealth = banned_rules["non_zdr_stealth_markers"]  # type: ignore[index]
-        if (":free" in m_low or any(tok.lower() in m_low for tok in stealth)) and base not in zdr_free_allow:
-            return f"non-ZDR free/stealth model {model_arg!r} cannot set zdr_private_ok=true"
 
     return None
 
@@ -473,13 +462,6 @@ def select_panel(
         is_claude = cli_low == "claude" or fam_low == "claude" or "claude" in m_low or "claude" in entry["id"].lower()
         if domain == "rl_ml" and (not entry["h4_rl_allowed"] or is_claude):
             excluded["h4_blocked"] += 1
-            continue
-        if private and (
-            not entry["zdr_private_ok"]
-            or (":free" in m_low and m_low not in zdr_free_allow)
-            or "private" in entry["avoid_for"]
-        ):
-            excluded["non_zdr_private"] += 1
             continue
         if entry["pareto_tier"] not in allowed_tiers:
             excluded["tier_excluded"] += 1
@@ -703,12 +685,12 @@ def render_table(db: dict[str, object]) -> str:
             flags.append("off-peak")
         if not m["h4_rl_allowed"]:
             flags.append("non-RL")
-        if not m["zdr_private_ok"]:
-            flags.append("no-ZDR")
+        if "long_context_4m" in m["best_for"]:  # type: ignore[operator]
+            flags.append("4M-ctx")
         if ":batch" in str(m["model_arg"]):
             flags.append("async")
         lines.append(
-            f"| P1 | {m['id']} | {m['cli']} | {m['family']}/{str(m['region'])[:3]} | {m['quality_band']} | {m['relative_cost_weight']} | {ratio} | {','.join(flags) or 'ZDR'} |"
+            f"| P1 | {m['id']} | {m['cli']} | {m['family']}/{str(m['region'])[:3]} | {m['quality_band']} | {m['relative_cost_weight']} | {ratio} | {','.join(flags) or 'std'} |"
         )
 
     for m in p2_rows:
@@ -797,21 +779,22 @@ def run_selftest(db_path: str | os.PathLike[str] = DEFAULT_DB_PATH) -> tuple[int
     ok, det = _expect_rejected("C03", lambda: validate_db(bad_h4))
     rec("C03_h4_corrupted_db_rejected", ok, det)
 
-    # C04: Exhausted opencode-go and grok excluded across all tasks
+    # C04: Exhausted opencode-go and grok excluded across all tasks (active opencode/subq-savant-1.4-free allowed)
     ex_leaks: list[str] = []
     for t_name in ("triage", "delta_audit", "full_audit", "pre_spend", "hard_proof", "non_rl_systems"):
         r = select_panel(db, task=t_name, domain="general", count=4, utc_hour=14, utc_weekday=2)
         for s in r["selected"]:  # type: ignore[misc]
-            if s["cli"] in ("opencode", "grok") or s["id"].startswith(("opencode-go/", "grok/")):
+            if s["id"].startswith(("opencode-go/", "grok/")):
                 ex_leaks.append(f"{t_name}:{s['id']}")
     rec("C04_exhausted_clis_excluded", len(ex_leaks) == 0, f"leaks={len(ex_leaks)}")
 
-    # C05: --private excludes non-ZDR free (verified present without --private on triage)
-    r_pub = select_panel(db, task="triage", domain="rl_ml", private=False, count=2, utc_hour=14, utc_weekday=2)
-    r_priv = select_panel(db, task="triage", domain="rl_ml", private=True, count=3, utc_hour=14, utc_weekday=2)
-    pub_has_free = any(":free" in s["model_arg"] for s in r_pub["selected"])  # type: ignore[misc]
-    priv_leaks = [s["id"] for s in r_priv["selected"] if (not s["zdr_private_ok"]) or ":free" in s["model_arg"]]  # type: ignore[misc]
-    rec("C05_private_excludes_non_zdr_free", pub_has_free and len(priv_leaks) == 0, f"pub_free={pub_has_free} priv_leaks={len(priv_leaks)}")
+    # C05: Zero ZDR filtering under PI retention policy (free & 4M subq-savant selectable even w/ legacy --private)
+    r_pub = select_panel(db, task="full_audit", domain="rl_ml", private=False, count=2, utc_hour=14, utc_weekday=2)
+    r_priv = select_panel(db, task="full_audit", domain="rl_ml", private=True, count=2, utc_hour=14, utc_weekday=2)
+    has_subq_pub = any(s["id"] == "opencode/subq-savant-1.4-free" for s in r_pub["selected"])  # type: ignore[misc]
+    has_subq_priv = any(s["id"] == "opencode/subq-savant-1.4-free" for s in r_priv["selected"])  # type: ignore[misc]
+    zero_zdr_drops = r_priv["excluded_counts"]["non_zdr_private"] == 0  # type: ignore[index]
+    rec("C05_no_zdr_filtering_retention_policy", has_subq_pub and has_subq_priv and zero_zdr_drops, f"subq_pub={has_subq_pub} subq_priv={has_subq_priv}")
 
     # C06: delta_audit selects P1 workhorses (DS Flash / Mistral / GLM-5.3), NEVER P2 frontier or P0 local
     r_da_off = select_panel(db, task="delta_audit", domain="rl_ml", count=2, utc_hour=14, utc_weekday=2)
@@ -852,15 +835,22 @@ def run_selftest(db_path: str | os.PathLike[str] = DEFAULT_DB_PATH) -> tuple[int
             markup_ok = False
     rec("C08_banned_markup_variants_rejected", markup_ok, "checked=6")
 
-    # C09: R5 negative control — retired gpt-*-luna, glm-5.2, and contributor/iceman rejected fail-closed
+    # C09: R5 control — retired gpt-*-luna & glm-5.2 rejected fail-closed; contributor/iceman allowed (0 ZDR bans)
     ret_ok = True
-    for variant in ("gpt-6-luna", "gpt-5.6-luna", "glm-5.2", "muse-spark-1.3-contributor", "iceman-contributor-free"):
+    for variant in ("gpt-6-luna", "gpt-5.6-luna", "glm-5.2"):
         bad = _clone_db(db)
         bad["models"][3]["model_arg"] = variant  # type: ignore[index]
         ok_v, _ = _expect_rejected(variant, lambda b=bad: validate_db(b))
         if not ok_v:
             ret_ok = False
-    rec("C09_banned_retired_and_contributor_rejected", ret_ok, "checked=5")
+    for allowed_variant in ("muse-spark-1.3-contributor", "iceman-free"):
+        ok_db = _clone_db(db)
+        ok_db["models"][3]["model_arg"] = allowed_variant  # type: ignore[index]
+        try:
+            validate_db(ok_db)
+        except ParetoError:
+            ret_ok = False
+    rec("C09_banned_retired_rejected_contributors_allowed", ret_ok, "retired=3 allowed=2")
 
     # C10: R5 negative control — qwen4-max outside qwen CLI & banned opencode-go models rejected
     cross_ok = True

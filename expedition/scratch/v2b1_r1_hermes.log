@@ -1,0 +1,43 @@
+# EXP-SGQ4-V2B-1 — Read-Only Pre-Spend Audit
+
+Scope note (important): Python execution is blocked in this unattended session (`python3 -c` and `execute_code` both refused by policy), so I could **not** re-run the offline suite or rebuild the dry-run plan. I audited statically, and verified everything hash-checkable with `sha256sum` only. All runtime modules imported by the runner were also readable from the identical study tree, so imported-API contracts were checked symbol-by-symbol (all 7 module SHAs and the prereg SHA `b4038c48…` match between snapshot and study tree, and match the value recorded in `v2b1_dry_run_plan.json`).
+
+## What verifies clean
+
+Braid math. `compute_lora_pair_inner_product` (:592-615) is algebraically exact: `tr(U G Vᵀ) = s_u s_v · Σ(B_vᵀB_u ∘ (A_u G A_vᵀ)ᵀ)`; the G form and the G=I form both check out, and `_low_rank_frobenius_norm_qr` (:618-630) is correct (`‖B A L‖_F = ‖R_b R_aᵀ‖_F`, `G = LLᵀ`). `c_m = <V,U>/‖U‖²` (:699), `V⊥ = [s₄B₄, −c·s₂B₂]·[A₄;A₂]` (:701-704), and the `(α − βc)` refactor for `αU + βV⊥` (:716) are all correct. `kappa_add_orth ≤ √2` follows from the Pythagorean identity the tests assert in exact `Fraction` arithmetic. Merge is per-module float64 → cast to base dtype with a real dense residual gate `≤1e-9` (:933-939), PLE modules hard-refused (:875-879, :531), untouched shards symlinked bit-exact (:894-902). The merge is a faithful generalization of the Stage-1 merge used to build A4 (`sgq4_stage1.py:926-1012`), so delta semantics are apples-to-apples.
+
+Parity. `repair3` seeds = `20261206 + 1600` (:1470, :1570, :1601) exactly equal A4's continued cursor after 1600 pass@8 prompts (same `run_*` helpers, same `_format_qwen4_chat_prompt_ids`, same T/p/k, same `submission_mode="auto"/unwrap_markdown=True/allow_shaped_partial=False`). `ReadOnlyOleanPrefixCacheView` is a faithful duck-type of `SharedOleanPrefixCache` for every attribute the verifier touches (`axiom_mode`, `cache_dir`, `is_sealed`, `lookup`; identical entry schema, `cache_dir` as `str`) — no contract break in `verify_proofs_leanchecker_fresh`.
+
+Integrity/budget/hygiene. All four sealed baseline files match the prereg SHAs byte-exactly, as does the Stage-0 rollout receipt; the JSON paths `extract_aligned_4arm_baseline_vectors` reads all exist. `2310/3600 × 6.90 = 4.4275 ≤ 4.50`, enforced fail-closed pre-spend. Zero bare `assert`s, strict JSON (rejects `-0.0`, NaN/Inf, duplicate keys, underflow), no secrets, no host paths, `serialized=False` with JSON-string arg/return (no pickle of `plan`/result).
+
+## Findings
+
+P1-1 — Guaranteed-repair3 reserve is 120 s, not the preregistered 300 s, and Phase A has no per-arm wall slice (→ structurally FAIL_CLOSED)
+`modal_sgq4_v2b1_braid.py:2031` (`min_needed = 120.0 if rank_pos == 0 else extra_rep3_margin`), inline gate at `:1568` (`rem_s >= 180.0`), Phase A dispatch at `:1960` (`pass8_dl=hard_deadline` for all four arms).
+Mechanism: all four pass@8 arms draw from one `hard_deadline` (`:1756`, timeout−45 s), so Phase B starts with whatever is left. `winner_repair3_complete` requires a full 200×3 trace set (`:2145`), and 120 s cannot cover a 200-problem × up to 3-turn repair3 **plus** the ~15 s merge and ~60-90 s vLLM reload that precede it in `_run_spawn_phase`. If it starts at all it truncates; if `rem < 120` it is skipped. Either way `protocol_complete=False` → `verdict=FAIL_CLOSED_INCOMPLETE` (:1390) even if an arm clears every scientific sub-gate. Using A4's measured 670 s for pass8+repair3 (FINDINGS_V2 line 26), four arms ≈ 1.4-1.8 ks + 4 merges + 4 engine loads + cache build + winner repair3 ≈ 2.1-2.5 ks against a 2.31 ks cap — this is not a corner case. Fix: `min_needed = float(budget_pol.get("winner_repair3_reserve_seconds", 300.0))` for `rank_pos == 0` (and use the same constant at `:1568`), and give each arm `pass8_dl = min(hard_deadline, t_arm_start + per_arm_slice)` so the reserve is structurally guaranteed rather than hoped for.
+
+P1-2 — Persisted `G_dual` is detected but never used, and never blocks the run (silent primary-metric substitution)
+`modal_sgq4_v2b1_braid.py:1709` (`g_dual_map=None,` hardcoded), discovery at `:386-412`, prereg `braid_geometry_and_metric_policy.primary_metric_if_g_dual_persisted = dual_gram_fisher_tr_U_G_VT`.
+Mechanism: `discover_persisted_g_dual_files` runs at preflight and the list is recorded (`:1713`, `:2213`), but the geometry call is unconditionally Frobenius. If any `*g_dual*`/`*fisher*` tensor file is present, the run silently switches to G=I, so B4's `c_m` is a Frobenius projection, not the preregistered G-orthogonal braid, and no gate or flag distinguishes "absent" from "present but ignored". (The scan also only looks at 5 directories and 5 suffixes.) Fix: fail closed when the list is non-empty — `require_ok(not adapters["g_dual_files_found"], "ERR_V2B1_G_DUAL_PRESENT_UNSUPPORTED", …)` — or actually load them into `g_dual_map`, and record an explicit `g_dual_metric_selected` in the geometry summary.
+
+P2 (7)
+1. `:979` `"ple_shards_modified": 0` is a hardcoded literal, not a measurement; the only real evidence is the module-name guard. A shard containing both PLE tensors and a LoRA target is rewritten (re-serialized) and still reports 0. The unit test only covers a separate-PLE-shard layout (`test…:237-282`). Measure PLE tensor bytes pre/post instead.
+2. Resume is weaker than advertised: `initial_pass8_rows` is written into the cfg (`:1841`) but never populated by the caller (`:1956-1962`), so chunk-level resume in `run_pass_at_k_eval_loop` is dead code; `arm_{id}_pass8_progress.json` (`:1530`) is written and never read; and for B4 the authoritative `arm_B4_pass8.json` is only written after the inline repair3 returns (`:1979-1990`), so a kill during inline repair3 loses B4's finished pass8 and re-pays for it.
+3. `:706-709` the orthogonality residual is tautological (`inner_uv − c·norm2_u` with `c` derived from `inner_uv`), so `max_module_orth_rel_residual` can never detect a bad low-rank inner product. The independent check lives only in the merge residual and the unit tests.
+4. `stopped_on_oom` (`:1777`) is never assigned `True` anywhere; an OOM/child crash raises out of `_run_spawn_phase` (:1877-1881) and never reaches `evaluate_v2b1_kill_gates`, so the documented `stopped_on_oom` path is unreachable.
+5. Ledger is not conservative as claimed: `artifacts/modal_spend_ledger.json` prices S0/S1 rows at \$5.00/hr (e.g. 2635.55 s → 3.6605) and V2 rows at \$6.90/hr all-in, giving `cumulative_total_usd = 27.5735`, while `FINDINGS_V2_BASE_RLVR.md` states \$31.177 settled. The guard therefore under-states the true baseline by ~\$3.6 (\$4.50 cap untouched; \$107 cap untouched). Normalise one rate basis.
+6. `:1876` `proc.join()` has no timeout: a wedged vLLM child blocks until Modal kills the function at 2310 s, producing no result artifacts (spend stays bounded, but the whole run is lost).
+7. Test-coverage gaps behind the "5/5 PASS" artifact: no real worker/merge→vLLM/NVML-strict/ledger-update/local-reverify/resume coverage; `telemetry_complete=True` segments are fabricated in the mock (`:1848-1866`); and `extra_arm_repair3_min_margin_seconds=99999` (`test…:614`) forces the skip path, so the ranked-remaining-arms scheduler is never exercised as scheduled.
+
+P3 (5)
+`:1163-1167` winner key #1 over-constrains the prereg tiebreak (adds `accepted_tamper_or_sorry==0` and `not truncated` to `accepted_axiom_violations==0`); `:1357` hardcodes `evaluated_n == 200` instead of deriving from `paired_test_pure_init_n`; `:1894`/`:2105` label B4's inline segment `generated_eval_tokens` while it contains pass8+repair3 tokens; `:2600-2627` the `finally` receipt write can mask the original exception and `teardown_verified_zero=False` is recorded but never fatal; `execute_live_v2b1_modal` never compares the recomputed `plan["payload_sha256"]` to a frozen audited plan value.
+
+## Required summary
+
+P0=0 | P1=2 | P2=7 | P3=5
+
+Both P1s are cheap to fix (one constant + one slicing change; one guard clause). Neither is a crash, corruption, or spend-overrun: the budget guard, H4 binding, SHA pinning, mount-safe reads, write isolation, and zero-colocation architecture all hold.
+
+VERDICT: HOLD (0|2)
+
+session_id: local-762d0e074c51c8abfa36300f6dd594d09b167637a635f240844ecc9e2af55438

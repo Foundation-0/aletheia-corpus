@@ -1,0 +1,29 @@
+# Findings: `halo-p0-fixer` — WC HALO `$0` P0 Judge-Rerun Fixes + Private PRs (`2026-12-08`)
+
+> **Guardrails Verified:** Strict `H4` (`0` Claude); `$0.00` cloud/API spend (CPU-only `CUDA_VISIBLE_DEVICES="" HF_HUB_OFFLINE=1`); all 3 repos remain `isPrivate: true` (`Foundation-0/wc-opti`, `Foundation-0/wc-spec`, `ahrazzle/halo-private`); public `ahrazzle/halo` untouched (`competition@2e91de0e`, `main@1b236cec`); `0` collaborator/visibility edits; `PYCACHE=0` across all 3 repos.
+
+## 1. Private PRs & Branch Commits Landed
+
+| Repo (`PRIVATE`) | Branch | Exact Commit SHA(s) | PR / Remote Push | CPU Verification & Audit |
+| :--- | :--- | :--- | :--- | :--- |
+| **`Foundation-0/wc-opti`** | `feat/orthtriad-qsi-gate-p441` | `ab1df9d` (`SYM-2P` grader), `a066a42` (`<150` LoC scope to 17 hook modules) | PR `#5` (`https://github.com/Foundation-0/wc-opti/pull/5`) | `83/83 PASS` (`3x -I -B`, `-I -O -B`, `-I -B -W error`); `audit-check PASS` (`355` files, `0` leaks/paths/asserts, `PYCACHE=0`) |
+| **`Foundation-0/wc-spec`** | `feat/orthtriad-oracle-lock-38thm` | `311fc4b` (`p5a_ctx` module pytest fixture in `tests/test_spec_synth_v2.py`; `38/38` Lean `4.36.0` proofs untouched) | PR `#5` (`https://github.com/Foundation-0/wc-spec/pull/5`) | `38/38 PASS` (`3x -I -B`); standalone `test_spec_synth_v2.py` bit-identical SHA-256 `1679369b09796d8a...`; `audit-check PASS` (`352` files, `PYCACHE=0`) |
+| **`ahrazzle/halo-private`** | `ft-gemma` | `3d61258ccedaed1624cee6c455ade010584ee828` (was `244d57c5`) | Pushed `origin` ONLY (`ahrazzle/halo-private`) | `11/11 PASS` (`3x -I -B`, `-I -O -B`, `-I -B -W error`); `validate_submission_yaml` `0` errors (`repeats=3`, `final_review=False`); `audit-check PASS` |
+| **`ahrazzle/halo-private`** | `ft-meta` | `3f2267d2188b8bb71ecc9ac1bc2ffc6d0b8c00fe` (was `b0dbf9a8`) | Pushed `origin` ONLY (`ahrazzle/halo-private`) | `11/11 PASS` (`3x -I -B`, `-I -O -B`, `-I -B -W error`); `validate_submission_yaml` `0` errors (`repeats=3`, `final_review=False`); `audit-check PASS` |
+
+## 2. Exact P0 Judge-Rerun Fixes on `ahrazzle/halo-private` (`ft-gemma` & `ft-meta`)
+
+- **P0-1 (Zero `FileNotFoundError` on clean checkout):** Added idempotent `materialize_hf_dataset_split()` + fail-closed `verify_sha256sums()` (rejecting `..`/absolute paths & leakage) in `scripts/eval/orthtriad_eval_core.py`, wired into `scripts/data/build_orthtriad_dataset.py` (`ft-gemma`) and `scripts/data/export_ft_meta.py` (`ft-meta`), and added `bash scripts/run_train_ft_{gemma,meta}.sh` as `finetune.command` (materializing `data/*.jsonl` before `torchrun`).
+- **P0-2 (White Circle `POST https://us.whitecircle.com/api/event` + honest token-free fallback):** Removed legacy `us.whitecircle.ai/api/session/check`, `2025-12-01`, and all private workspace UUIDs (`0` occurrences verified by `rg`); switched to `POST https://us.whitecircle.com/api/event` (`whitecircle-version: 2026-06-01`, portable `environment_id: "orthtriad-halo-eval"`) with 3 self-contained `ORTHTRIAD_INLINE_POLICIES`. When `WHITECIRCLE_API_KEY` is unset, `score_white_circle_3policy()` makes `0` network calls, NEVER fabricates API verdicts (`policy_flags: None`, `any_orth_flagged: None`, `wc_live_api_skipped_no_token: True`), and emits clearly separated deterministic local fallback metrics (`--require-live-wc` opts into fail-closed live enforcement).
+- **P0-2b (Jinja templates, `AutoModel` fallback, exact token-ID channel parse, headline metrics):** `scripts/eval/run_orthtriad_eval.py` now loads `jinja-templates/{gemma4/gemma4-reasoning-effort.jinja,muse-glimmer/muse-glimmer-reasoning-effort.jinja}` via `load_required_chat_template()` onto `tokenizer.chat_template`, adds `AutoModelForImageTextToText` -> `AutoModelForCausalLM` fallback, enforces strict Muse special-token-ID `to=user` parsing (`_extract_muse_segments_from_token_ids`, immune to BPE spoofing inside `to=self`), and emits `firewall_error_code_none`, `firewall_sym2p_prefixed_record_id`, `to_user_channel_coverage`, and `multi_seed_summary`.
+- **P0-3 (`repeats: 3`, Law-4 honest staging):** Updated `--seeds` default to `42,43,44`, `run.command`, `finetune.eval_command`, `result.repeats: 3`, and `run.minutes` (`33` / `40`) while keeping `final_review: false` and explicitly disclosing in `notes`/`limitations` that recorded values still reflect measured seed-42 pending the paid 3-seed confirmation pass.
+
+## 3. Ready-to-Run Paid 3-Seed Modal Commands (HOLD Until PI Approves `~$6.50`)
+
+- **Est. Cost (`1x H200`, `$4.54/h`, `--profile ahraz-arifuddin`, `$152.41` balance; WC `$500` untouched):** `ft-gemma` 3-seed (`~33m`, `~$2.50`) + `ft-meta` 3-seed (`~40m`, `~$3.05`) + 10-step clean-checkout train smoke (`~7m`, `~$0.55`) = **`~$6.10–$6.50` total**.
+- **`ft-gemma` 3-seed eval (from clean `ft-gemma@3d61258c` checkout on Halo 1.3.0 H200 image):**
+  `PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/eval/run_orthtriad_eval.py --model google/gemma-4-31B-it --model-revision 842da3794eaa0b77d5f08bae87a17459d91ff475 --adapter ahrazzle/gemma-4-31b-it-orthtriad-lora --eval-dataset ahrazzle/gemma-4-31b-orthtriad-offline-grpo-dataset --max-new-tokens 1024 --seeds 42,43,44 --output-json results/ft_gemma_3seed.json`
+- **`ft-meta` 3-seed eval (from clean `ft-meta@3f2267d2` checkout on Halo 1.3.0 H200 image):**
+  `PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/eval/run_orthtriad_eval.py --model meta-models/Muse-Glimmer-30B --model-revision 1297fd7dfeac4598948a5d15886968435c81c2b7 --adapter ahrazzle/muse-glimmer-30b-orthtriad-lora --eval-dataset ahrazzle/muse-glimmer-30b-orthtriad-offline-grpo-dataset --max-new-tokens 1024 --reasoning-effort low --seeds 42,43,44 --output-json results/ft_meta_3seed.json`
+- **Clean-checkout training smoke (token-free, `max_steps=10`):**
+  `bash scripts/run_train_ft_gemma.sh --max_steps 10` and `bash scripts/run_train_ft_meta.sh --max_steps 10`

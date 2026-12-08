@@ -963,6 +963,8 @@ def render_index_markdown(doc: dict[str, Any]) -> str:
         "",
         "## Top Historical-Corpus Interpositions (`SOP-16`)",
         "",
+        "Exact-`Q` operator overlap: $S_{\\mathbb{Q}}(A,B) = \\frac{3}{5}J(\\mathcal{O}_A,\\mathcal{O}_B) + \\frac{2}{5}J(\\mathcal{B}_A,\\mathcal{B}_B) + \\frac{s_{\\mathrm{op}} + 2s_{\\mathrm{obs}}}{24} \\in \\mathbb{Q}$ (`0` float heuristics).",
+        "",
         "| Source | Target | Exact `Q` Score | Shared Operators / Obstructions |",
         "|---|---|---|---|",
     ])

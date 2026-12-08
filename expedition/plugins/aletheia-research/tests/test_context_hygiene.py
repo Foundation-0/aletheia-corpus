@@ -858,7 +858,6 @@ class TestExtWorkerRun(unittest.TestCase):
             ("opencode", "opencode-go/gpt-6-luna", "retired"),
             ("commandcode", "gpt-6-luna", "retired"),
             ("opencode", "opencode-go/muse-spark-1.3-contributor", "opencode-go is reserved"),
-            ("opencode", "opencode/iceman-free", "trains on prompt data"),
             ("commandcode", "deepseek/deepseek-v4.1-flash-ultrafast", "latency markup"),
             ("commandcode", "glm-5.3-flashx", "latency markup"),
             ("qwen", "opencode-go/glm-5.3", "require --cli opencode"),
@@ -876,7 +875,10 @@ class TestExtWorkerRun(unittest.TestCase):
             ("opencode", "opencode-go/glm-5.3"),
             ("opencode", "opencode-go/glm-5.3-flash"),
             ("opencode", "opencode/deepseek-v4.1-flash-free"),
+            ("opencode", "opencode/subq-savant-1.4-free"),
+            ("opencode", "opencode/iceman-free"),
             ("opencode", ""),  # defaults to opencode-go/glm-5.3
+            ("muse", "muse-spark-1.3-contributor"),
             ("vibe", "mistral-large-4-0"),
             ("commandcode", "thinkingmachines/inkling-2-mini"),
             ("hermes", "tencent/hy4-flash:free"),

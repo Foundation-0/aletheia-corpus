@@ -1,0 +1,128 @@
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/audit_check.py
+│ @@ -0,0 +1,35 @@
+│ +import json, hashlib, pathlib
+│ +def canon(o): return json.dumps(o, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False).encode()
+│ +def sha(b): return hashlib.sha256(b).hexdigest()
+│ +
+│ +base = pathlib.Path("[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2b1_audit")
+│ +plan = json.loads((base/"artifacts/v2b1_dry_run_plan.json").read_text())
+│ +rep = json.loads((base/"artifacts/v2b1_test_report.json").read_text())
+│ +
+│ +for name, doc in (("plan", plan), ("report", rep)):
+│ +    core = {k: v for k, v in doc.items() if k != "payload_sha256"}
+│ +    print(name, "payload_ok", sha(canon(core)) == doc["payload_sha256"], doc["payload_sha256"][:12])
+│ +
+│ +runner_sha = sha((base/"modal_sgq4_v2b1_braid.py").read_bytes())
+│ +prereg = plan["prereg_v2b1"]
+│ +fp_payload = {
+│ +    "schema": "sgq4_v2b1_config_fp.v1",
+│ +    "study_id": "EXP-SGQ4-V2B-1",
+│ +    "prereg_v2b1_sha256": plan["prereg_v2b1_sha256"],
+│ +    "dataset_summary_payload_sha256": plan["dataset_summary_payload_sha256"],
+│ +    "stage0_rollouts_sha256": plan["stage0_rollouts_sha256"],
+│ +    "a2_weights_sha256": prereg["source_adapters_readonly"]["a2_expected_weights_sha256"],
+│ +    "a4_weights_sha256": prereg["source_adapters_readonly"]["a4_expected_weights_sha256"],
+│ +    "braid_arms": prereg["braid_arms"],
+│ +    "eval_policy": prereg["eval_policy"],
+│ +    "runner_sha256": runner_sha,
+│ +}
+│ +print("runner_sha", runner_sha[:12], "size", (base/"modal_sgq4_v2b1_braid.py").stat().st_size)
+│ +print("fp recomputed", sha(canon(fp_payload))[:16], "plan fp", plan["v2b1_config_fingerprint_sha256"][:16],
+│ +      "match", sha(canon(fp_payload)) == plan["v2b1_config_fingerprint_sha256"])
+│ +print("2340s*6.9/3600 =", round(2340/3600*6.9, 4))
+│ +print("report dry_run sha", rep["results"]["test_governance_budget_h4_sanitization_and_dry_run"]["dry_run_plan_sha256"][:16],
+│ +      "plan payload", plan["payload_sha256"][:16])
+│ +led = json.loads((base/"artifacts/modal_spend_ledger.json").read_text())
+│ +print("ledger total", led.get("cumulative_total_usd"), "cap", led.get("total_ladder_hard_cap_usd"),
+│ +      "by_stage", led.get("cumulative_usd_by_stage"), "sum", round(sum(led.get("cumulative_usd_by_stage", {}).values()), 4))
+AUDIT RESULT — EXP-SGQ4-V2B-1 ROUND-4 CLOSURE
+
+1. Round-3 P1: CLOSED
+
+The composed gate is now scoped as claimed:
+
+- `nvml_all_complete` (modal_sgq4_v2b1_braid.py:2372-2375) is built only from
+  `core_nvml_segments` = the 4 prereg Pass@8 arm segments + the winner's repair3
+  segment (present only when `winner_arm_id in arm_nvml_rep3`), and requires
+  `len(core_nvml_segments) == expected_core_nvml_cnt` where
+  `expected_core_nvml_cnt = len(braid_arms) + (1 if winner_repair3_complete else 0)`
+  (2362-2371). A missing/unavailable winner segment therefore fails the count check
+  rather than being silently dropped.
+- Each core segment goes through `_nvml_segment_strict_ok(s, min_valid_ratio=nvml_min_ratio)`
+  (1712-1718): requires `telemetry_complete is True`, `sample_count >= 30`,
+  `pwr_valid_ratio >= 0.999` and `pwr_fail_cnt <= max(1, sample_count//1000)`. A 1/2000
+  blip (ratio 0.9995, fail=1) passes; 20/2000 (0.990) fails.
+- `nvml_min_ratio`/interval/min_samples are read from `nvml_telemetry_policy` (1830-1833),
+  and the monitor is constructed with the prereg interval/min_samples (1949).
+- `aggregate_nvml_phase_summaries` is still called, but only for reporting
+  (`nvml_pass8_agg`, `nvml_sweep_total`, `arm_nvml_combined`, 2352-2361, 2396-2401) and
+  `evaluate_v2b1_kill_gates` consumes only the per-segment result (2378-2387, 1523-1531).
+  No remaining V2-era `pwr_fail == 0 / ratio == 1.0` path reaches the verdict.
+- Optional non-winner repair3 segments are appended to `all_nvml_segments` but excluded
+  from the core list, so a non-winner failure cannot poison PASS
+  (rank-0/extra-arm handling at 2247-2279 also preserves the winner).
+
+The regression test is genuinely discriminating: test_sgq4_v2b1_braid.py:724-758 deletes
+all repair3 checkpoints, injects `{sample_count:2000, pwr_fail_cnt:1, pwr_valid_ratio:0.9995}`
+into winner B2's core repair3 segment, fails optional rank-2 B4, and asserts
+`nvml_all_complete is True`, `verdict == "PASS_KG_V2B1"` and
+`FAILED_OPTIONAL_EXTRA` present. Under the old all-segment aggregate this exact input
+yields `pwr_fail=1` → `telemetry_complete=False` → `FAIL_CLOSED_NVML_INCOMPLETE`, so the
+test fails if the P1 is reintroduced.
+
+2. Polish items verified
+
+- finalize_margin protection: `rep_child_dl = min(hard_deadline - 20.0, now + max(120, rep3_subproc_timeout-30))`
+  and `join_timeout_s = min(rep3_subproc_timeout, max(120, rem_s - 5.0))` (2263-2268).
+- Phase-2 verify uses `lean_threads=2` on the live path (2137); repair3 inherits the same
+  default (stage01 eval loop, lean_threads=2).
+- `single_mode_le_30_0` uses integer-exact `sm_num*1000 <= 300*sm_den` with a pct fallback
+  only when den==0 (1491).
+- Docstring/budget consistent: 2340 s × $6.90/h = $4.4850 ≤ $4.50 (verified arithmetically).
+- Artifacts are internally consistent and fresh: test report payload SHA self-valid
+  (5f3d7bce…, 5/5 PASS), dry-run plan payload SHA self-valid (e9cb4147…) and equal to the
+  SHA recorded in the test report; plan `prereg_v2b1_sha256` (4953bdb6…) matches the on-disk
+  prereg; `v2b1_config_fingerprint_sha256` (bc2e47ce…) recomputes exactly from the plan's
+  inputs plus the current runner SHA (950594d9…). Ledger: 27.5735 total, projected 32.0585
+  against the $107.00 ladder cap; v2b1 cumulative 4.485 ≤ 4.50.
+- Prereg ↔ code parameters agree (480/540 s phase timeouts, 45/360/360 s margins, k=8,
+  n=200, seeds 20261206/+1600, NVML 0.999/0.05/30, isolated `v2b1_braid` subdir).
+
+3. Limitation of my verification
+
+I could not finish an independent execution of the 5-test suite or the 3× `-I -B`
+bit-identical claim. The staged audit directory has no `data/` or sealed baseline
+artifacts, so the tests cannot run in place; I built a scratch copy with fixtures pulled
+from the live study directory (prereg/code/test SHA-256 identical to the audited files) and
+launched the suite under the `aletheia-gpu` venv, but the run was still executing when my
+tool budget expired. Everything above is static verification plus hash/arithmetic checks;
+the test-pass and determinism claims remain un-reproduced by me, though the test logic and
+fixture hashes are sound.
+
+4. Remaining findings
+
+P2-1 Reporting contradiction: `aggregate_nvml_phase_summaries` (sgq4_v2_base_rlvr.py:1559-1569)
+still defines `telemetry_complete` with `pwr_fail == 0 and pwr_valid_ratio == 1.0`, and its
+output is written as `pass8_gpu_only`/`sweep_total`/`per_arm_combined` in
+`v2b1_nvml_summary.json` and `nvml_telemetry`. With a tolerated 1/2000 blip the gate reports
+`all_complete = true` while `sweep_total.telemetry_complete = false` in the same result.
+Not a verdict defect (gate is stricter and independent), but contradictory audit fields.
+
+P2-2 Kill-gate test coverage: `_mk_sm` in test_sgq4_v2b1_braid.py:539-555 omits
+`single_mode_num`, so the unit test's `single_mode_le_30_0` check always evaluates
+`0 <= 300*den` and ignores the supplied `single_mode_pct`; there is no boundary case at
+30.0/30.01. Production `compute_arm_summary` always supplies num/den, and the integer
+formula is correct, so this is test-evidence weakness, not a gate bug.
+
+P3-1 `_nvml_segment_strict_ok` hardcodes `sample_count >= 30` instead of taking the prereg
+`min_samples_per_segment` (currently also enforced by the monitor, so behaviorally inert).
+
+P3-2 The "optional non-winner failure" regression branch raises before producing a segment,
+so an optional non-winner *completed* segment carrying a blip is not exercised; the core-blip
+assertion still discriminates the old aggregate gate, so the P1 regression is covered.
+
+P0=0 | P1=0 | P2=2 | P3=2
+
+VERDICT: CLEAR_FOR_LIVE_SPEND (0|0)
+
+session_id: local-1b1fc015449285095d7aab82c2c4c98fae7f35e695a3a744ed8eb1461545c334

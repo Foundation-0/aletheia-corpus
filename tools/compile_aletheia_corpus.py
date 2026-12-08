@@ -244,10 +244,14 @@ EXCLUDED_NESTED_DIRS: dict[str, frozenset[str]] = {
         "cluster_a_cache",
         "eka1_adapter",
         "eqb_tmp",
+        "eriksson_mit_cache",
         "fv_codegen_raw",
+        "gsi_dec08_repos",
+        "halo_trajectories_stage",
         "hbri_lean4",
         "live_halo_flagship_v5",
         "live_track2b_v5",
+        "org_triage",
         "platos_key_excavation",
         "soko_packed24_transfer",
     }),
@@ -279,9 +283,7 @@ EXCLUDED_NESTED_DIRS: dict[str, frozenset[str]] = {
     "expedition/scratch/portals_gw_qhw/p537": frozenset({
         "repo",
     }),
-    "expedition/studies": frozenset({
-        "eriksson-nonvacuous-filter",
-    }),
+    "expedition/studies": frozenset(),
 }
 EXCLUDED_CORPUS_FILENAMES: frozenset[str] = frozenset({
     f"PORTAL_{_PEER_NUM}_PEER_GDOC.md",
@@ -762,6 +764,7 @@ def _sanitize_pass107_expedition_bytes(rel_path: str, raw: bytes) -> tuple[bytes
         "expedition/scratch/SHIP_CORPUS_PASS110_RECEIPT.md",
         "expedition/scratch/WAVE2_SHIP_CORPUS_PASS111_RECEIPT.md",
         "expedition/scratch/CORPUS_PASS112_RECEIPT.md",
+        "expedition/scratch/CORPUS_SYNC_122_RECEIPT.md",
         "expedition/scratch/QUALIA_DRIVER_RECEIPT.md",
         "expedition/scratch/SCAFFOLD_WC_OPTI_RECEIPT.md",
         "expedition/scratch/upstream_prs_w1/lean-stochastic-thermodynamics.patch",
@@ -2334,6 +2337,7 @@ class CorpusBuilder:
             "sync-dec06-p492-p520-breakthroughs-pass120": "Incremental Rule-8 Sync Snapshot (Dec 5-6 Breakthroughs & Portals P492-P520 [frontier_portals P491->P520, operator_cards 106 unchanged]: Foundation-0/math0#79 [776 Pure-Init Lean 4.36.0: SumOrGap 154<157 + UlasStern18 331, OpenMathLifts 277, F4OctonionCert 168], Moissanite-Labs/siliquant#141 [189 Pure-Init BF16BitPack+ChantlessFeistelCert+D1_no_diag], Moissanite-Labs/silitrain#3 [579 Pure-Init W8+B2+WeightSpaceHolonomy+W2/W3], Moissanite-Labs/pc-wsc#1 [EXP-PC-WSC-V1 242/242 [] + EXP-PC-WSC-SEQ 257/257 []], W1-W10 & B1-B2 [astra_weight_space_dec05, astra-ws-wave2, astra-ws-wave4, astra-dag-aion, astra-braid-wave3, uzu-feistel-had163-braid], studies/f0-pure-math-frontier [844/844 [] AUDIT_F0_PURE_MATH_DEC06: Strike 1 N1 |P|+|Q|=148<154 q=149 306 [], Strike 2 AlKashiIterativeCert 295 [], Strike 3 IncentreCWCBridge 243 []], Kaizen Cycle 3 [kaizen-weaver-v3, Kaizen #69 reanchor_receipt.py, kaizen_watermark 65, weaver_watermark 3, UNLOCK_FRONTIER sec 34-37, UPSTREAM_PR_QUEUE 154 rows], hbri-platos-key 77c519c, & CORPUS_PASS_119_RECEIPT [strictly excluding HOLD_PRIVATE_TOS Meta raw/verified outputs in meta_wave2_synth/{staged/{results_chat,verified_outputs,archive_r6_canary},staged_phase2}, third-party clones worktrees/* & formal_papers_work/{formal-papers,daVinci-prover,gdm_meta}, active WIP, chabi/*, raw tokenizer.json/vocab.json, fv_codegen_raw, cluster_a_cache, Stage-B3 private IR, weights, .lake, __pycache__, and license:null sources])",
             "sync-dec06-wave4-wave5-frontier-pass121": "Incremental Rule-8 Sync Snapshot (Dec 6 Frontier Wave-3/4/5 Breakthroughs & Build-in-Public PR Waves: Pure-Init Lean 4.36.0 Studies [ground0-para-polytr 335 [], braid-sw-plato 155 [], pc-wsc-v1 275 [], pc-wsc-seq 266 [], math2stat-wsp-v1 292 [], platonic-wsp-interp 229 [], siligoedel-qwen4 Stage-0 4,699 clean thms, continuum-silisphere-v1 203 [], horology-operators-v1 240 [], vehicle-operators-v1 223 [], f1-hypercar-operators-v1 243 [], aero-maritime-operators-v1 265 [], omni-roller-operators-v1 282 []], Cross-Org Integration Blueprint & Wave-4 PRs [ground0#16 -> 6,525 hosted / 12,568 total, pc-wsc#4, optifab#29, warp#24, mission#41], Wave-5 PRs [sili-vertical#2, incentre-lattices#116 158/158 [], mcproof#21, venturi-collars#7], & Living Docs [strictly excluding HOLD_PRIVATE_TOS Meta raw/verified outputs in meta_wave2_synth/{staged/{results_chat,verified_outputs,archive_r6_canary},staged_phase2,staged_phase2b}, active WIP studies/pc-wsc-v2-cloud, third-party clones worktrees/* & formal_papers_work/{formal-papers,daVinci-prover,gdm_meta}, chabi/*, raw tokenizer.json/vocab.json, fv_codegen_raw, cluster_a_cache, Stage-B3 private IR, weights, .lake, __pycache__, and license:null sources])",
             "sync-dec07-caelis-mcp-classe-gwqhw-sgq4-metap2b-pass122": "Incremental Rule-8 Sync Snapshot (26 Agents incl. persistent @kaizen-core Cycles 1-4 & Dec 6-7 Closed Waves: Caelis-v1 live HF ahrazzle/caelis-v1 + continuum#42/#43 + ground0#25 [SOP-25 2.5M x Continuum Inversion, 206 [] Lean] + nedo-caelis-precond-v1 [optifab#30, ground0#17], aletheia-mcp v2.1.0 [soko#83] + coordinator_crystal.md [80 eqs], Class-E Batch-2 [S129 aletheia#151, S20d aletheia#152, S142 cave-expedition#41, S131 holosphere#25, WIP 166->14<=25], pc-wsc-v2-cloud [pc-wsc#5 280 [] Lean], GW/QHW braids [pc-wsc#6 198 [], optifab#31 225 [], ground0#26 13,355 Pure-Init thms], unified-schur-certifier-v1 [math0#81, point-charges#33, siliquant#142, aletheia#150, spectral-inertia#3, loom#12], EXP-SGQ4-V1 Stage-0/1/1B 3-arm findings [Single-GT SFT Entropy-Collapse Law] + PROPOSAL_V2_BASE_RLVR.md, Meta Wave-2 P2b aggregate ledgers ONLY [24/24 shards, 22/24 saved 28,142 thms, $31.905875 <= $33.50], & Portals P533-P538 [strictly excluding ALL raw Meta HOLD_PRIVATE_TOS files in meta_wave2_synth/{staged/{results_chat,verified_outputs,archive_r6_canary},staged_phase2,staged_phase2b,staged_phase2b_w2}, active sgq4_v2_live_h200_r4_* pipes, third-party clones & license:null/AGPL-3.0 code incl. portal_thomasse/{DenseCaseSNC.lean,dense_snc_readme.md,pr1_files.json}, portals_nedo_eriksson/{nedo/src,eriksson/{hypercube_two_parity,tp_436_test}}, portals_gw_qhw/{p537/repo,p538}, worktrees/*, formal_papers_work/*, .olean/binary PDFs, chabi/*, weights, .lake, __pycache__])",
+            "sync-dec08-harvest-pass123": "Incremental Rule-8 Sync Snapshot (26 Agents incl. persistent @kaizen-core Cycles 5-12 & Dec 7-8 Harvest: Kaizen Cycles 5-12 + zero-ZDR accelerationist policy [AGENTS.md/SKILL.md/model_pareto_db], Portals P539-P548 [LeanPDE, EMS, PRH, Ark, Stepanov/Alpoge, Nemotron-Cascade], Theta-200M U-1 S^{127} Cayley probe [61.01% +7.08pp] + weightspacelabs/theta#1/#2, siliquant#144/#145 + HF_GEMMA_AUDIT_DEC08.md [SOP-13 FAIL diagnostics + staged HF_GEMMA_CARD_PROPOSED.md], SubQ 4M retroactive weave [opencode/subq-savant-1.4-free#low 1.905M tok, 97.1% cite, B5 Stepanov/Mozart/F2[x], D5 gravity#32, D7, 53/53 oracle cert], GSI 5-repo Apache-2.0 Lean v4.35.0 audit [64 files, 5/5 lake+leanchecker], Stepanov GRH toy cert, gravity#32, 0ld-ways#3, SGQ4-V2 Base-RLVR/V2B-1 B4/V2B-2 A5 + eriksson-nonvacuous-filter [345 MIT Pure-Init thms, aletheia#153], & updated ledgers/crystals [strictly excluding private WC competition code/transcripts/trajectories wc-opti, wc-spec, wc-showcase, halo-private, halo_trajectories_stage, raw Meta HOLD_PRIVATE_TOS 0600 files in meta_wave2_synth/*, eriksson_mit_cache, gsi_dec08_repos, org_triage, chabi/*, weights, .lake, .olean, __pycache__])",
             "stage2-dryrun": "Stage 2 Dry-Run Snapshot (20 Agents + Track S19a..S19d, Pre-Final Freeze)",
             "stage1": "Stage 1 Snapshot (Pre-Torus Integration)",
         }
@@ -2893,11 +2897,19 @@ def run_self_test() -> dict[str, Any]:
         (src_exp / "scratch" / "portals_gw_qhw" / "p537" / "repo" / "jlens.py").write_text("# 3p\n", encoding="utf-8")
         (src_exp / "scratch" / "portals_gw_qhw" / "LINK_DAG.json").write_text("{}\n", encoding="utf-8")
         (src_exp / "scratch" / "sgq4_v2_live_h200_r4_stdout.json").write_text("{}\n", encoding="utf-8")
+        (src_exp / "scratch" / "halo_trajectories_stage" / "trajectories" / "sessions").mkdir(parents=True)
+        (src_exp / "scratch" / "halo_trajectories_stage" / "trajectories" / "sessions" / "s1.jsonl").write_text("{\"x\":1}\n", encoding="utf-8")
+        (src_exp / "scratch" / "eriksson_mit_cache" / "repo1").mkdir(parents=True)
+        (src_exp / "scratch" / "eriksson_mit_cache" / "repo1" / "Test.lean").write_text("-- 3p\n", encoding="utf-8")
+        (src_exp / "scratch" / "gsi_dec08_repos" / "Cyclic-Hadamard" / ".git").mkdir(parents=True)
+        (src_exp / "scratch" / "gsi_dec08_repos" / "Cyclic-Hadamard" / "Main.lean").write_text("-- 3p\n", encoding="utf-8")
+        (src_exp / "scratch" / "org_triage" / "gravity-branch" / ".git").mkdir(parents=True)
+        (src_exp / "scratch" / "org_triage" / "gravity-branch" / "README.md").write_text("3p\n", encoding="utf-8")
         (src_exp / "tools" / "bad.olean").write_bytes(b"olean")
         (src_exp / "studies" / "pc-wsc-v2-cloud").mkdir(parents=True)
         (src_exp / "studies" / "pc-wsc-v2-cloud" / "ok.txt").write_text("closed\n", encoding="utf-8")
         (src_exp / "studies" / "eriksson-nonvacuous-filter").mkdir(parents=True)
-        (src_exp / "studies" / "eriksson-nonvacuous-filter" / "wip.py").write_text("# wip\n", encoding="utf-8")
+        (src_exp / "studies" / "eriksson-nonvacuous-filter" / "ok.py").write_text("# closed\n", encoding="utf-8")
         (src_exp / "scratch" / "qwen4_meta").mkdir(parents=True)
         (src_exp / "scratch" / "qwen4_meta" / "config.json").write_text("{\"vocab_size\": 248320}\n", encoding="utf-8")
         (src_exp / "scratch" / "qwen4_meta" / "tokenizer.json").write_text("{}\n", encoding="utf-8")
@@ -3235,6 +3247,7 @@ def run_self_test() -> dict[str, Any]:
                 and "expedition/studies/hist0ria_ab_fusion/wip.lean" in emitted_rels
                 and "expedition/studies/cooper_conj112_lean/wip.lean" in emitted_rels
                 and "expedition/studies/pc-wsc-v2-cloud/ok.txt" in emitted_rels
+                and "expedition/studies/eriksson-nonvacuous-filter/ok.py" in emitted_rels
                 and "expedition/scratch/portal_thomasse/LINK_DAG.json" in emitted_rels
                 and "expedition/scratch/portals_nedo_eriksson/LINK_DAG.json" in emitted_rels
                 and "expedition/scratch/portals_gw_qhw/LINK_DAG.json" in emitted_rels,
@@ -3313,7 +3326,10 @@ def run_self_test() -> dict[str, Any]:
                 "expedition/scratch/portals_gw_qhw/p537/commentaries.pdf",
                 "expedition/scratch/portals_gw_qhw/p537/repo/jlens.py",
                 "expedition/scratch/sgq4_v2_live_h200_r4_stdout.json",
-                "expedition/studies/eriksson-nonvacuous-filter/wip.py",
+                "expedition/scratch/halo_trajectories_stage/trajectories/sessions/s1.jsonl",
+                "expedition/scratch/eriksson_mit_cache/repo1/Test.lean",
+                "expedition/scratch/gsi_dec08_repos/Cyclic-Hadamard/Main.lean",
+                "expedition/scratch/org_triage/gravity-branch/README.md",
                 "expedition/tools/bad.olean",
                 "expedition/scratch/qwen4_meta/tokenizer.json",
                 "expedition/scratch/qwen4_meta/tokenizer-compat__tokenizer.json",

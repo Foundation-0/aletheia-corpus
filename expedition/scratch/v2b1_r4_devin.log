@@ -1,0 +1,47 @@
+I'll start by exploring the working directory to understand the audit scope.
+
+Shell is denied by user settings — I'll use the read-only file tools instead (which suits a read-only audit).
+
+I've completed a full static read of the four in-scope surfaces. Here is the audit.
+
+## Scope & method caveat
+
+`exec` is blocked by a deny rule in this session, so this is a **static read-only audit**. I could not re-run `test_sgq4_v2b1_braid.py`, recompute SHA-256 digests, or reproduce the "3x `-I -B` bit-identical" claim. The snapshot also omits `data/`, `artifacts/stage0_verified_pass8_rollouts.json`, and the four sealed baseline artifacts, so the two regenerated artifacts were verified by **internal cross-consistency** only (plan `payload_sha256` `e9cb4147…` == test-report `dry_run_plan_sha256` `e9cb4147…`; ledger `27.5735 + 4.485 = 32.0585` matches `projected_global_total_usd`). I did statically confirm the test report payload carries **no wall-clock or timestamp fields**, which is consistent with the determinism claim.
+
+## Round-3 P1: CLOSED
+
+`nvml_all_complete` is now computed solely from the preregistered core segments [modal_sgq4_v2b1_braid.py:2362-2375](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2b1_audit/modal_sgq4_v2b1_braid.py):
+
+- Core set = 4 × `arm_nvml_gen[braid_arms]` + winner `repair3` only. No AND with `aggregate_nvml_phase_summaries`, no optional non-winner segments.
+- `nvml_min_ratio` is read from `prereg.nvml_telemetry_policy.valid_sample_ratio_required` (0.999), not hardcoded [modal_sgq4_v2b1_braid.py:1830-1833](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2b1_audit/modal_sgq4_v2b1_braid.py).
+- `len(core_nvml_segments) == expected_core_nvml_cnt` prevents the gate from silently passing on a short list.
+- `_nvml_segment_strict_ok` layers 0.999 strictly **on top of** `NvmlEnergyMonitor.telemetry_complete` (which itself requires `thread_stopped`, ≥30 samples, ratio ≥ 0.95, physical power/temp bounds, `tokens > 0`) — so the composition is strictly tighter, never looser.
+- The 0.9995 arithmetic checks out: `samp=2000`, `fail=1` → `1 ≤ max(1, 2)` and `0.9995 ≥ 0.999`. At the live 0.05 s interval a ~300 s segment yields ~6000 samples, so a single blip gives 0.99983.
+
+The regression test is a genuine guard, not a tautology: in `res3` the winner (B2) core `repair3` segment is overridden to 0.9995 while non-winner B4 `repair3` raises, and `nvml_all_complete is True` / `PASS_KG_V2B1` is asserted [test_sgq4_v2b1_braid.py:724-758](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2b1_audit/test_sgq4_v2b1_braid.py). Under the Round-3 composition, `aggregate_nvml_phase_summaries` over `all_nvml_segments` would see `pwr_fail=1` → `phys_ok=False` → `FAIL_CLOSED_NVML_INCOMPLETE`, so this test fails without the fix.
+
+I also verified each "additional polish" claim against the code: `rep_child_dl`/`join_timeout_s` [modal_sgq4_v2b1_braid.py:2263-2268](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2b1_audit/modal_sgq4_v2b1_braid.py), `lean_threads=2` on live (line 2137, matching `run_stage0_baseline_eval_loop`'s default of 2 used by `repair3`), integer-exact `single_mode_le_30_0` (line 1491 — exactly equivalent to `count/den ≤ 0.3`, closing the `round(…, 2)` boundary hole), the `repair3` token-unit label (line 1981), and every docstring figure (2340 s → $4.4850; 1667–1972 s ≈ 28–33 min). Pass@8 generation parity with the sealed baselines also holds: identical rec-major → attempt prompt ordering, identical sequential seed assignment from 20261206, and identical 256-prompt vLLM batch boundaries (baseline chunks 64×8=512, a multiple of 256).
+
+## P2 (non-blocking)
+
+1. **NVML receipt self-contradiction.** `aggregate_nvml_phase_summaries` still enforces the V2-era `pwr_fail == 0 and pwr_valid_ratio == 1.0` [sgq4_v2_base_rlvr.py:1559-1575](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2b1_audit/sgq4_v2_base_rlvr.py). With a tolerated 1-in-6000 blip, `v2b1_nvml_summary.json` and `stage_result.nvml_telemetry.sweep_total.telemetry_complete` will read `false` while `kill_gates.nvml_all_complete` reads `true`. Non-gating, but a downstream reviewer sees an apparent contradiction in the published receipt.
+2. **Tail wall-clock margin on winner `repair3`.** The child deadline is `hard_deadline − 20` while the parent `join` fires at `hard_deadline − 5` (15 s gap at the 360 s reserve floor; 30 s otherwise). The deadline is only checked at the *start* of each repair turn, and `_vllm_batch_proposer` has no in-batch deadline check in `repair3` mode, so a turn begun just before the deadline can overshoot by a full generation batch and be hard-killed → `ERR_V2B1_SUBPROC_TIMEOUT` → `FAIL_CLOSED_INCOMPLETE`. This is fail-closed and all four arms' Pass@8 are already committed, but the $4.485-of-$4.50 cumulative cap leaves no headroom for a resume run. Tail-only: in the expected 260–315 s repair3 the `now+510` child deadline is never approached.
+3. **Degenerate hole in the anti-collapse gate.** When `single_mode_den == 0` (no theorem solved ≥2/8), `single_mode_le_30_0` is vacuously true. V2's KG-V2-1 paired this with `multi_solved_ge2_nonempty` and `distinct_proofs ≥ 240`; V2B1 drops both. The code faithfully implements `PREREG_SGQ4_V2B1_BRAID.json`, so this is a prereg design choice, not an implementation deviation.
+
+## P3
+
+1. `_nvml_segment_strict_ok` hardcodes `samp >= 30` instead of reading `min_samples_per_segment` (currently 30, so no behavioural delta today, but it will drift silently if the prereg changes — the sampler at line 1949 does read it).
+2. `evaluate_v2b1_kill_gates` defaults `single_mode_num` to `0` (pass) when absent rather than failing closed; unreachable today since `compute_arm_summary` always emits it.
+3. When the winner's `repair3` runs but is truncated, `len(core)=5 != expected 4` makes `nvml_all_complete` read `false` for a non-telemetry reason. Verdict is still correctly `FAIL_CLOSED_INCOMPLETE`.
+4. `stopped_on_oom` is set for any `SGQ4Error` from the rank-0 `repair3`, including a plain subprocess timeout; the field name misdescribes the condition (detail is preserved in `oom_or_subproc_error`).
+5. Phase 3 `break`s out of the ranked loop on the first optional non-winner failure, skipping later arms that may still have ≥360 s margin.
+6. No test exercises the integer-exact `single_mode_le_30_0` boundary: `_mk_sm` omits `single_mode_num`, so the "30.0 boundary" arm passes via the trivially-true `0*1000 <= 300*80` path.
+7. `commit_ckpt_vol_fn()` in `_run_spawn_phase`'s `finally` can raise and mask the original exception.
+8. The spend receipt bills `max(total_gpu_s, client_wall_s)`; `client_wall_s` includes local Modal image build/push, so a cold-image run over-records in the ledger (conservative, never under).
+9. No artifact in `artifacts/` records the "3x `-I -B` bit-identical" determinism check; the claim rests on the closure summary alone.
+
+None of the P2/P3 items can produce a false `PASS_KG_V2B1`, admit an unsound proof, mutate a sealed adapter, or breach the $4.50 / $107.00 caps.
+
+P0=0 | P1=0 | P2=3 | P3=9
+
+VERDICT: CLEAR_FOR_LIVE_SPEND (0|0)

@@ -1,0 +1,69 @@
+I'll start by surveying the staged files to understand the scope and structure of what I'm auditing.
+
+Shell is denied by policy — I'll audit using read-only file tools.
+
+Now let me examine the imported runtime modules for contract parity.
+
+I've completed the audit. Here is my review.
+
+## Verified Clean
+
+**1. Wall-time & reserve enforcement.** `timeout=2310s × $6.90/hr = $4.4275 ≤ $4.50` is arithmetically correct, and `V2B1_MAX_TIMEOUT_SECONDS=2340` (→ `$4.485`) keeps every CLI-reachable timeout under cap [modal_sgq4_v2b1_braid.py:222-252](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2b1_audit/modal_sgq4_v2b1_braid.py). Ledger guard is sound (`27.5735 + 4.4275 = 32.001 ≤ 107.0`; `v2b1_braid` key absent → `existing=0`). `hard_deadline = t_gpu0 + 2265`, `pass8_and_verify_deadline = hard_deadline − 360` correctly carves the winner reserve, and `time.monotonic()` is CLOCK_MONOTONIC (system-wide on Linux), so the parent-computed `deadline_monotonic` is valid inside spawn children.
+
+**2. Braid math.** `compute_lora_pair_inner_product` correctly computes `tr(U G Vᵀ) = s_u·s_v·Σ(B_vᵀB_u ⊙ (A_u G A_vᵀ)ᵀ)`; `_low_rank_frobenius_norm_qr` is a correct reduced-QR `‖R_b R_aᵀ‖_F` (shape-safe even when `out < 2r`); `b_perp_cat`/`a_perp_cat` build a genuine rank-2r `V − cU` and the residual `<U, V^perp>` is computed independently, not by scalar subtraction [modal_sgq4_v2b1_braid.py:698-706](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2b1_audit/modal_sgq4_v2b1_braid.py). `(α − βc)U + βV` in the merge is the exact algebraic equal of `αU + β(V − cU)`, gated by a dense `rel_err ≤ 1e-9` cross-check. `ple_shards_modified` is genuinely measured over rewritten shard key sets and fails closed before any write.
+
+**3. Eval parity.** `_vllm_batch_proposer` is byte-identical to the V2 baseline's. Prompt order is record-major/attempt-minor in both, and `STAGE0_CHECKPOINT_CHUNK_PROBLEMS=64 × k=8 = 512` re-chunks to exactly `6×256 + 1×64` — the same batch boundaries V2B1 produces by slicing 1,600 prompts at 256. Seeds `20261206..20262805` match; `+1600` reproduces V2's continuous cursor (pass8 ran before repair3 in `execute_stage1_eval_with_checkpoints`). `verify_proofs_batch` does perform exact `(ctx_sha, sig_sha, thm, qual, cand)` dedup and expands verdicts back in input order, so the "unified cross-arm deduplicated" claim is real and alignment is correct. `ReadOnlyOleanPrefixCacheView` supplies every member the verifier actually touches (`lookup`, `is_sealed`, `cache_dir`) and its `cleanup()` correctly refuses to delete the parent-owned cache.
+
+**4. Governance.** O_NOFOLLOW leaf reads, recursive depth-3 `G_dual` fail-closed scan, strict `v2b1_braid` write isolation, 8-module + 4-baseline H4 binding, recursive `-0.0` sanitization, zero bare `assert`s, zero host-path literals — all confirmed. No CUDA context is created in the parent.
+
+## Findings
+
+### P1-1 — Optional non-winner `repair3` failure poisons the whole protocol verdict
+
+`modal_sgq4_v2b1_braid.py:2209-2212` (consumed at `:1464`)
+
+The prereg makes extra-arm repair3 strictly opportunistic (`repair3_schedule_policy: guaranteed_on_best_pass8_winner_plus_ranked_remaining_if_wall_margin_ge_360s`). But the Phase-3 loop treats *any* arm's failure identically:
+
+```python
+except SGQ4Error as exc:
+    stopped_on_oom = True
+    oom_error_detail = str(exc)
+    break
+```
+
+For `rank_pos > 0` this is best-effort work, yet `stopped_on_oom=True` flows into
+`protocol_complete = bool(all_4_pass8_complete and winner_repair3_complete and (not stopped_on_oom) and ...)` → verdict `FAIL_CLOSED_INCOMPLETE`.
+
+**Mechanism:** after 4/4 Pass@8 and a successful guaranteed winner `repair3`, a second-ranked arm's `repair3` can fail on `ERR_V2B1_SUBPROC_TIMEOUT` (join cap `min(420, rem_s+15)` at `:2207`, while the child's own graceful deadline is `hard_deadline`, typically ~600s further out), on `ERR_V2B1_VRAM_LEAK` (15s teardown window, `require_nvml=True`), or on any non-zero child exit. A scientifically complete, preregistered $4.43 run is then discarded as incomplete.
+
+**Minimal fix:**
+```python
+except SGQ4Error as exc:
+    if rank_pos == 0:
+        stopped_on_oom = True
+        oom_error_detail = str(exc)
+    else:
+        repair3_schedule_log.append(
+            {"arm_id": aid, "rank": rank_pos + 1, "status": "FAILED_OPTIONAL_EXTRA", "error": str(exc)}
+        )
+    break
+```
+
+## P2 (non-blocking, recommended)
+
+- **`:2295-2299`** — `nvml_all_complete` folds opportunistic extra-arm `repair3` segments into the strict conjunction, so one transient `nvmlDeviceGetPowerUsage` failure during optional work yields `FAIL_CLOSED_NVML_INCOMPLETE`. Scope the check to the preregistered set (4 gen + winner repair3). (Arguable under `nvml_telemetry_policy`, hence P2 not P1.)
+- **Wall budget understated by ~73s.** `wall_budget_breakdown_expected_s.winner_repair3_guaranteed=253` omits the repair3 subprocess's *own* vLLM load (~58s warm) and its re-merge (~15s, `_run_spawn_phase` re-merges for `mode="repair3"`). True core ≈ **1,628s**, headroom ≈ **637s**, not 1,555/710. Still fits; but `repair3_subproc_timeout_seconds=420` must cover ~311s warm / ~403s cold-load, and overrun is a hard `SGQ4Error`, not the child's graceful path. Suggest `join_timeout_s = min(rep3_subproc_timeout, max(120.0, rem_s - 20.0))` with `rep3_subproc_timeout` raised to ~540.
+- **`:1997-2000`** — `verify_floor = 240.0` is below the preregistered 400s unified-verify budget, and it is not actually a floor: `arm_dl = min(pass8_and_verify_deadline, now_m + arm_slice)` with `arm_slice >= 180` lets a late arm consume the entire verify window.
+- **`:1690-1696`** — `_nvml_segment_strict_ok` demands `pwr_valid_ratio == 1.0` exactly across ~20k–40k polls. Preregistered, but a single transient poll error fails the gate.
+
+## P3
+
+- `build_pass8_eval_from_verdicts:1147-1160` omits the `attempts` key present in `run_pass_at_k_eval_loop` rows (no consumer reads it); `pass1_bp` uses `round()` vs `//` (identical at n=200).
+- `:1511` `track2_v2b2_handoff_recommendation` takes `passing_track2_init_arms[0]` in alphabetical `arm_id` order, not the preregistered winner tie-break order.
+- Pass@8 NVML `duration_s` includes vLLM load and the ≤15s VRAM-teardown wait, diluting "pure GPU J/tok" (same convention as V2, so cross-study comparable).
+- Resume checkpoints are bound by config fingerprint only, with no payload SHA.
+- `:888-893` symlink mirroring skips subdirectories of the HF snapshot view.
+
+Severity counts: `P0=0 | P1=1 | P2=4 | P3=5`
+
+VERDICT: HOLD (0|1)

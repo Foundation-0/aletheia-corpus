@@ -1,0 +1,62 @@
+I'll start by surveying the staged files.
+
+Shell is denied by policy — I'll work entirely through the read-only file tools.
+
+I've completed the read-only audit. Below are the findings.
+
+## Scope 1 — Wall-time, budget, verify floor, repair3 isolation
+
+**Budget cap is sound (no P0).** `2340 s / 3600 × $6.90/hr = $4.4850 ≤ $4.50` is enforced twice — at plan build and again at live dispatch — and the same `timeout_seconds` is what reaches `app.function(timeout=...)`, so the Modal-side kill bounds spend at the cap regardless of internal scheduling. [modal_sgq4_v2b1_braid.py:238-244](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2b1_audit/modal_sgq4_v2b1_braid.py) Cumulative guard is consistent with the on-disk ledger (`27.5735 + 4.485 = 32.0585 ≤ 107.00`). No retries are configured, and the post-run `active_apps == 0` assertion holds.
+
+**Cross-arm memoization is sound.** Keys are `(record_id, candidate_text)`; verdicts are deterministic given a fixed verifier config, and every non-deterministic verdict class is excluded from the cache — I confirmed `timed_out=True` is set on `ERR_LEAN_TIMEOUT`, `ERR_LEANCHECKER_TIMEOUT` *and* `ERR_BATCH_DEADLINE_EXCEEDED`, so the filter at [modal_sgq4_v2b1_braid.py:2139-2141](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2b1_audit/modal_sgq4_v2b1_braid.py) is complete. Per-arm checkpoint commits do remove the all-or-nothing cliff.
+
+**Non-winner `repair3` isolation is correctly implemented** — `rank_pos > 0` failures log `FAILED_OPTIONAL_EXTRA` without setting `stopped_on_oom`. [modal_sgq4_v2b1_braid.py:2262-2271](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2b1_audit/modal_sgq4_v2b1_braid.py)
+
+## Scope 2 — Braid math, merge, G_dual, RO cache, parity
+
+All verified correct. The low-rank trace identity `tr(UGVᵀ) = tr((B_vᵀB_u)(A_u G A_vᵀ))`, the reduced-QR norm `‖BA‖_F = ‖R_B R_Aᵀ‖_F`, the rank-2r independent orthogonality residual, and the algebraic identity `αU + β(V − cU) ≡ (α − βc)U + βV` used for the lean-memory merge all check out. `proj_coeff` is stored **unrounded** (`_no_neg_zero`, not `_r`), so the merge consumes full float64 precision. `ple_shards_modified` is genuinely measured over loaded shard key sets and fails closed *before* any write. `ReadOnlyOleanPrefixCacheView` supplies every member the verifier actually touches (`lookup`, `is_sealed`, `cache_dir`) and its `cleanup()` is correctly a no-op on the parent-owned dir.
+
+**Seed parity is exact.** V2B1 flattens all 1,600 prompts and sub-batches by 256; the baselines chunk 64 problems (= 512 prompts) then sub-batch by 256. Because 512 is a multiple of 256 the sub-batch boundaries *coincide*, and the global seed cursor `20261206…20262805` matches per `(record, attempt)`. `repair3_seed_offset=1600` lands on `20262806`, exactly where the baselines' shared cursor continues.
+
+## Scope 3 — NVML, KG integer checks, Track-2, H4, hygiene
+
+KG integer checks are genuinely exact (`p8*1000 ≥ 630*n`, `≥ 370*n`, `≥ 595*n`). I verified the one remaining float comparison (`single_mode_pct ≤ 30.0` on a round-2 value) cannot produce a false pass: `100c − 30d ∈ (0,1)` is unsatisfiable for integers with `d ≤ 200`. Track-2 handoff is correctly ranked. H4 binds 8 modules + 4 sealed baselines. No `eval`/`exec`/`shell=True`/`pickle`/`torch.load`; `-0.0` sanitization covers every JSON round-trip boundary.
+
+---
+
+### P1 — Preregistered 0.999 NVML tolerance is unreachable; gate is effectively 1.0 and over-scoped
+
+`nvml_all_complete` ANDs the tolerant per-segment predicate with **two aggregates**: [modal_sgq4_v2b1_braid.py:2354-2362](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2b1_audit/modal_sgq4_v2b1_braid.py)
+
+But `aggregate_nvml_phase_summaries` defines `telemetry_complete` with zero tolerance: [sgq4_v2_base_rlvr.py:1559-1569](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2b1_audit/sgq4_v2_base_rlvr.py) — `pwr_fail == 0 and pwr_valid_ratio == 1.0`.
+
+Two consequences:
+
+1. **The 0.999 tolerance is dead.** `_nvml_segment_strict_ok` ([modal_sgq4_v2b1_braid.py:1709-1715](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2b1_audit/modal_sgq4_v2b1_braid.py)) can only *tighten* the conjunction, never loosen it. The binding constraint is a literal zero failed power polls across ~23,000–30,000 NVML reads (20 Hz × ~25 min). Any transient `nvmlDeviceGetPowerUsage`/`GetTemperature` exception increments `_pwr_fail_cnt` ([modal_sgq4_stage01.py:1172-1196](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2b1_audit/modal_sgq4_stage01.py)) and flips the verdict to `FAIL_CLOSED_NVML_INCOMPLETE` on an otherwise complete, gate-passing run. This is exactly the failure mode the prereg's `valid_sample_ratio_required: 0.999` ([PREREG_SGQ4_V2B1_BRAID.json:191-195](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2b1_audit/PREREG_SGQ4_V2B1_BRAID.json)) was written to survive; the shipped code enforces the V2-era 1.0 instead.
+
+2. **Scope violation.** `nvml_sweep_total` is built from `all_nvml_segments`, which includes *optional non-winner* `repair3` segments appended at line 2276 — contradicting `core_gated_segments: "all_4_pass8_arms_plus_winner_repair3"`. A blip in an optional extra arm fails the core gate, which also partly undoes the non-winner isolation fix.
+
+The test suite cannot catch this: the orchestrator test runs through `subproc_runner`, which substitutes a synthetic segment hardcoded to `pwr_fail_cnt: 0, pwr_valid_ratio: 1.0` ([modal_sgq4_v2b1_braid.py:1920-1938](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2b1_audit/modal_sgq4_v2b1_braid.py)), and the 0.999 assertions exercise `_nvml_segment_strict_ok` in isolation, never the composed gate ([test_sgq4_v2b1_braid.py:448-458](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2b1_audit/test_sgq4_v2b1_braid.py)).
+
+Fail-closed, so no false PASS — but it is a prereg-vs-implementation mismatch that converts a $4.485 spend into an unrecoverable non-verdict on a single telemetry blip.
+
+### P2 (3)
+
+1. **Finalize margin can be squeezed below the work it must cover.** `join_timeout_s = min(540, max(120, rem_s + 15))` lets the winner `repair3` join run ~15 s *past* `hard_deadline` when `rem_s ≈ 360` (lines 2255-2260, 1829), leaving ≤30 s of the 45 s `finalize_margin_seconds` for ~48 pure-Python 2000-rep bootstraps (`_paired_bootstrap_diff_ci` is a nested Python loop, ~0.6 s each ⇒ ~30 s) plus multi-MB JSON writes and three volume commits. A kill at 2340 s still posts the full $4.485, and `enforce_v2b1_cumulative_spend_guard` then makes resume arithmetically impossible (would need `timeout ≤ 7.8 s` vs. `V2B1_MIN_TIMEOUT_SECONDS=600`), stranding the committed per-arm checkpoints.
+2. **Verifier-config parity deviation.** Phase-2 Pass@8 verification passes `lean_threads=1` (line 2129) while the sealed A0/A2/A3B/A4 Pass@8 baselines — and V2B1's own `repair3` path — use the `lean_threads=2` default (`modal_sgq4_stage01.py:1504`). Outcome-neutral except at the 12 s `lean_timeout_s` edge, and the direction favors V2B1, but it is an unregistered deviation from the claimed "exact A0/A2/A3B/A4 parity" and is internally inconsistent between the two V2B1 phases.
+3. **Generation-deadline granularity aborts the whole run rather than truncating one arm.** The child checks the deadline only between 256-prompt vLLM batches (line 1641) while the parent grants only `arm_dl − now + 30 s` (line 2029). A batch straddling `arm_dl` triggers `ERR_V2B1_SUBPROC_TIMEOUT`, which Phase 1 re-raises (line 2046) instead of recording a truncated arm. Unreachable on the expected schedule (~218 s used of a 440–480 s slice), but the blast radius is the entire run.
+
+### P3 (6)
+
+1. Module docstring still states `timeout=2310s / $4.4275` and "ONE unified cross-arm deduplicated `verify_proofs_batch`" (lines 19-20, 25), contradicting the shipped 2340 s / $4.485 and the arm-by-arm design.
+2. `verify_floor = 500.0` (line 2017) and the NVML sampler constants `sample_interval_s=0.05, min_samples=30` (line 1941) are hardcoded rather than read from the prereg, making those preregistered values decorative.
+3. The `repair3` NVML segment is labelled `generated_repair3_tokens` (lines 1937, 1973) although it also spans the in-subprocess vLLM load; only the pass8 label carries `incl_vllm_load`.
+4. Phase 1's `except SGQ4Error` (lines 2031-2046) records every failure — VRAM leak, `ERR_BRAID_PLE_SHARD_TOUCHED`, merge errors — as `stopped_on_oom` / `oom_or_subproc_error`, misattributing the cause in the permanent artifact.
+5. `test_sgq4_v2b1_braid.py` is absent from `V2B1_H4_BOUND_CODE_FILES` (lines 129-138), so the suite the clearance rests on is not cryptographically bound by the H4 receipt.
+6. Lean 4.36.0 is installed via `curl … | tar` with no checksum pinning (lines 2566-2569).
+
+---
+
+`P0=0 | P1=1 | P2=3 | P3=6`
+
+VERDICT: HOLD (0|1)

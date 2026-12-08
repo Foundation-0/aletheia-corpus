@@ -7,7 +7,7 @@
 
 * Enforces the SOP-11 CLI/pricing routing guard (`rc=2`: `qwen4-max` ONLY on
   `qwen`, `opencode-go` strictly 1st GLM / 2nd off-peak `deepseek-v4.1-flash`,
-  retired `gpt-*-luna` / deprecated `glm-5.2` / training contributors /
+  retired `gpt-*-luna` / deprecated `glm-5.2` /
   `commandcode` latency-markup traps, DeepSeek 2x peak windows, and Anthropic or
   opaque `adaptive` models on `devin` blocked) AND the No-Claude-on-ML/RL/Quant/
   Inference guard (H4, `rc=3`, shared policy in `hooks/hygiene_policy.json`,
@@ -60,7 +60,6 @@ RETIRED_LUNA_RE = re.compile(r"gpt-[a-z0-9._-]*-luna\b")
 ANTHROPIC_MODEL_MARKERS = ("claude", "opus", "sonnet", "haiku", "fable")
 DEVIN_OPAQUE_AUTO_MODELS = ("adaptive",)
 COMMANDCODE_MARKUP_MARKERS = ("-ultrafast", "-ultraspeed", "-fast", "max-prime", "highspeed", "flashx")
-NON_ZDR_TRAIN_MARKERS = ("contributor", "iceman")
 
 
 def resolve_model(cli: str, model: str) -> str:
@@ -93,7 +92,7 @@ def routing_guard(cli: str, model: str, *, now_utc: datetime | None = None) -> s
         )
     if any(tok in m_low for tok in RETIRED_MODELS) or RETIRED_LUNA_RE.search(m_low):
         return (
-            f"[ROUTING-GUARD] {m} is retired (poor cost/quality & no ZDR). "
+            f"[ROUTING-GUARD] {m} is retired (poor cost/quality). "
             f"Use --cli claude --model claude-sonnet-5-5 (non-ML), --cli vibe --model mistral-large-4-0, "
             f"or --cli opencode --model opencode-go/glm-5.3."
         )
@@ -124,11 +123,6 @@ def routing_guard(cli: str, model: str, *, now_utc: datetime | None = None) -> s
         return (
             f"[ROUTING-GUARD] {m} was deprecated on opencode (2026-11-19). "
             f"Use --model opencode-go/glm-5.3 or opencode-go/glm-5.3-flash."
-        )
-    if cli in ("opencode", "commandcode", "hermes") and any(tok in m_low for tok in NON_ZDR_TRAIN_MARKERS):
-        return (
-            f"[ROUTING-GUARD] {m} trains on prompt data (not ZDR). "
-            f"Route to a ZDR model instead (e.g., opencode-go/glm-5.3)."
         )
     if cli == "commandcode":
         if any(tok in m_low for tok in COMMANDCODE_MARKUP_MARKERS):
