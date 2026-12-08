@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Lean standalone Epistemic Health Checker (`K-07..K-10`, `SOP-21` Restoration; <=250L, stdlib-only).
+"""Lean standalone Epistemic Health Checker (`K-07..K-11`, `SOP-21`/`SOP-26` Restoration; stdlib-only).
 
 Complements mechanical `kaizen_session_scanner.py` (`K-01..K-06`) by auditing scientific &
-epistemic retention directly (`GAP-02..GAP-08` from `cave-expedition` Issue #39 / PR #40):
+epistemic retention directly (`GAP-02..GAP-08` from `cave-expedition` Issue #39 / PR #40 + `LPI-13`):
   - K-07: Hot-Cache Mind Crystal verbatim formula retention + `Track S129` char-3-shingle /
           zlib contraction & period-1/2 Markov trapping check on summary sequences.
   - K-08: Living PI Ideas fidelity (`PI_INBOX.jsonl > 0 B` strict JSONL + `PI_IDEAS_LEDGER.md`
@@ -10,6 +10,9 @@ epistemic retention directly (`GAP-02..GAP-08` from `cave-expedition` Issue #39 
   - K-09: Epistemic RAG index freshness (`epistemic_rag.sqlite`, `EPISTEMIC_WEB_INDEX.json` <= 72h)
           + `EXPERIMENTATION_QUEUE.md` open WIP backlog accounting + track survival summary.
   - K-10: `Track S20d` prose-to-witness & permutation Holm p-value floor check (`p_Holm >= m/(B+1)`).
+  - K-11: Portal anti-skim convergence depth check (`SOP-26` / `CS-36`): verifies recent portal
+          batches in `frontier_portals.md` have matching convergence/braid receipts in
+          `CONVERGENCE_WEAVES.md` or `scratch/PORTALS_*_CONVERGE*.md` (warning on skimmed portals).
 
 Zero bare asserts, LF-only, zero host-path leaks, R4-parity clean across `-I -B`, `-I -O -B`, `-I -B -W error`.
 """
@@ -197,12 +200,92 @@ def check_k10_claim_witness_spot(exp: Path) -> dict[str, Any]:
     }
 
 
+_PORTAL_HEADING_RE = re.compile(r"^#{1,4}\s+(?:\*\*)?(?:Portal|P)\s*(\d+)\b", re.MULTILINE | re.IGNORECASE)
+_PORTAL_RANGE_RE = re.compile(r"\b(?:Portals?\s+|P)(\d{1,5})\s*(?:\.\.|–|-|—|to)\s*(?:P)?(\d{1,5})\b", re.IGNORECASE)
+_PORTAL_SINGLE_RE = re.compile(r"\b(?:Portal\s+|P)(\d{1,5})\b", re.IGNORECASE)
+_CONVERGE_EVIDENCE_RE = re.compile(
+    r"(?:CONV-|OPERATOR_CARD|3x\s*-I|5x\s*bit-exact|oracle|PASS|exact-?\$?\\mathbb|Fraction)",
+    re.IGNORECASE,
+)
+
+
+def _extract_covered_portals(text: str) -> set[int]:
+    covered: set[int] = set()
+    for m in _PORTAL_RANGE_RE.finditer(text):
+        lo = int(m.group(1))
+        hi = int(m.group(2))
+        if lo <= hi and (hi - lo) <= 50:
+            covered.update(range(lo, hi + 1))
+    for m in _PORTAL_SINGLE_RE.finditer(text):
+        covered.add(int(m.group(1)))
+    return covered
+
+
+def check_k11_portal_convergence_depth(exp: Path, *, recent_window: int = 10) -> dict[str, Any]:
+    """K-11 Portal Anti-Skim Depth Check: recent portals must have convergence/braid receipts."""
+    fp = exp / "cartography" / "frontier_portals.md"
+    weaves = exp / "cartography" / "CONVERGENCE_WEAVES.md"
+    scratch = exp / "scratch"
+    warnings: list[str] = []
+
+    if not fp.is_file():
+        return {
+            "gate": "K-11",
+            "status": "WARN",
+            "recent_portals_checked": [],
+            "covered_portals": [],
+            "uncovered_portals": [],
+            "convergence_sources": [],
+            "warnings": ["frontier_portals.md missing; cannot audit portal convergence depth"],
+        }
+
+    portal_ids = sorted({int(m.group(1)) for m in _PORTAL_HEADING_RE.finditer(fp.read_text(encoding="utf-8", errors="replace"))})
+    recent = portal_ids[-recent_window:] if portal_ids else []
+
+    conv_texts: list[str] = []
+    conv_sources: list[str] = []
+    if weaves.is_file():
+        conv_texts.append(weaves.read_text(encoding="utf-8", errors="replace"))
+        conv_sources.append("cartography/CONVERGENCE_WEAVES.md")
+    if scratch.is_dir():
+        for pat in ("PORTALS_*CONVERGE*.md", "SUBQ_4M_RETRO_WEAVE*.md"):
+            for p in sorted(scratch.glob(pat)):
+                if p.is_file() and not p.is_symlink():
+                    conv_texts.append(p.read_text(encoding="utf-8", errors="replace"))
+                    conv_sources.append(f"scratch/{p.name}")
+
+    combined = "\n".join(conv_texts)
+    covered_all = _extract_covered_portals(combined)
+    has_evidence = _CONVERGE_EVIDENCE_RE.search(combined) is not None
+
+    covered = [pid for pid in recent if pid in covered_all]
+    uncovered = [pid for pid in recent if pid not in covered_all]
+    if recent and not conv_sources:
+        warnings.append(f"No convergence receipt files found for recent portals P{recent[0]}..P{recent[-1]}")
+    elif uncovered:
+        uncov_s = ", ".join(f"P{pid}" for pid in uncovered)
+        warnings.append(f"Recent portals lack convergence/braid receipt coverage (K-11 anti-skim): {uncov_s}")
+    elif recent and not has_evidence:
+        warnings.append("Convergence receipts lack verified oracle/operator-card evidence markers")
+
+    return {
+        "gate": "K-11",
+        "status": "WARN" if warnings else "PASS",
+        "recent_portals_checked": recent,
+        "covered_portals": covered,
+        "uncovered_portals": uncovered,
+        "convergence_sources": conv_sources,
+        "warnings": warnings,
+    }
+
+
 def run_all(exp: Path, *, max_rag_age_hours: float = 96.0) -> dict[str, Any]:
     gates = [
         check_k07_crystals(exp),
         check_k08_pi_fidelity(exp),
         check_k09_rag_and_queues(exp, max_rag_age_hours=max_rag_age_hours),
         check_k10_claim_witness_spot(exp),
+        check_k11_portal_convergence_depth(exp),
     ]
     alerts = sum(1 for g in gates if g["status"] == "ALERT")
     warns = sum(1 for g in gates if g["status"] == "WARN")
@@ -226,11 +309,20 @@ def _self_test() -> dict[str, Any]:
         k08_bad = check_k08_pi_fidelity(tmp)
         if k08_bad["status"] != "ALERT":
             raise RuntimeError("Zero-byte PI_INBOX.jsonl failed to trigger K-08 ALERT")
+        (tmp / "cartography" / "frontier_portals.md").write_text("## Portal 998: Foo\n## Portal 999: Bar\n", encoding="utf-8")
+        (tmp / "cartography" / "CONVERGENCE_WEAVES.md").write_text("Verified P998 via CONV-TEST PASS.\n", encoding="utf-8")
+        k11_skim = check_k11_portal_convergence_depth(tmp)
+        if k11_skim["status"] != "WARN" or k11_skim["uncovered_portals"] != [999]:
+            raise RuntimeError(f"K-11 failed to flag skimmed portal P999: {k11_skim}")
+        (tmp / "cartography" / "CONVERGENCE_WEAVES.md").write_text("Verified P998..P999 via CONV-TEST PASS.\n", encoding="utf-8")
+        k11_ok = check_k11_portal_convergence_depth(tmp)
+        if k11_ok["status"] != "PASS" or k11_ok["uncovered_portals"]:
+            raise RuntimeError(f"K-11 failed to pass covered portals P998..P999: {k11_ok}")
     return {"schema": SCHEMA, "self_test": "PASS"}
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="Standalone Epistemic Health Checker (K-07..K-10).")
+    ap = argparse.ArgumentParser(description="Standalone Epistemic Health Checker (K-07..K-11).")
     ap.add_argument("--expedition", default=os.path.expanduser("~/Projects/expedition"))
     ap.add_argument("--max-rag-age-hours", type=float, default=96.0)
     ap.add_argument("--self-test", action="store_true")

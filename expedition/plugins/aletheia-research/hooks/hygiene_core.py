@@ -182,6 +182,7 @@ def fresh_state(sid: str) -> dict[str, Any]:
         "inflight": {},
         "unmeasured": 0,
         "errors_seen": 0.0,
+        "sop26_last_turn_key": "",
         "updated": 0.0,
     }
 

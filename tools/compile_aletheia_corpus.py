@@ -247,6 +247,8 @@ EXCLUDED_NESTED_DIRS: dict[str, frozenset[str]] = {
         "eriksson_mit_cache",
         "fv_codegen_raw",
         "gsi_dec08_repos",
+        "halo_3seed_results_dec08",
+        "halo_hf_space_stage",
         "halo_trajectories_stage",
         "hbri_lean4",
         "live_halo_flagship_v5",
@@ -308,6 +310,7 @@ EXCLUDED_CORPUS_FILENAMES: frozenset[str] = frozenset({
     _EXP_RECON_REPORT,
     "sgq4_v2_live_h200_r4_stdout.json",
     "sgq4_v2_live_h200_r4_stderr.log",
+    "modal_run_halo_3seed_dec08.py",
 })
 EXCLUDED_BOARD_SEQS: frozenset[int] = frozenset({5681, 5684, 5786, 5787})
 NO_BINARY_PDF_PORTAL_PREFIXES: tuple[str, ...] = (
@@ -478,6 +481,7 @@ def _is_forbidden_corpus_file(rel_fn: str, fname: str) -> bool:
         or is_private_isolated_segment(fname)
         or is_excluded_secret_filename(fname)
         or fname in EXCLUDED_CORPUS_FILENAMES
+        or fname.startswith(("HALO_X_POSTS_DRAFT", "FINDINGS_HALO_", "WC_HACKATHON_"))
         or fname in (
             "tokenizer.json",
             "tokenizer-compat__tokenizer.json",
@@ -1294,6 +1298,7 @@ class CorpusBuilder:
         include_torus: bool,
         stage_label: str | None = None,
         carry_forward_ref: str | None = "HEAD",
+        swarm_max_seq: int | None = None,
     ) -> None:
         self.corpus_root = corpus_root.resolve()
         self.brain_root = brain_root.resolve()
@@ -1304,6 +1309,7 @@ class CorpusBuilder:
         self.include_torus = include_torus
         self.stage_label_override = stage_label
         self.carry_forward_ref = carry_forward_ref
+        self.swarm_max_seq = swarm_max_seq
         self.rules = build_scrub_rules()
         self.records: list[CompiledFileRecord] = []
         self.excluded_counts: dict[str, int] = {}
@@ -1405,6 +1411,9 @@ class CorpusBuilder:
                     f"swarm/board.jsonl line {idx + 1}: {exc}",
                 ) from exc
             if isinstance(obj, dict) and isinstance(obj.get("seq"), int):
+                if self.swarm_max_seq is not None and obj["seq"] > self.swarm_max_seq:
+                    self._note_excluded("board:above_max_seq_cutoff")
+                    continue
                 if obj["seq"] > max_seq:
                     max_seq = obj["seq"]
                 if obj["seq"] in EXCLUDED_BOARD_SEQS:
@@ -2338,6 +2347,7 @@ class CorpusBuilder:
             "sync-dec06-wave4-wave5-frontier-pass121": "Incremental Rule-8 Sync Snapshot (Dec 6 Frontier Wave-3/4/5 Breakthroughs & Build-in-Public PR Waves: Pure-Init Lean 4.36.0 Studies [ground0-para-polytr 335 [], braid-sw-plato 155 [], pc-wsc-v1 275 [], pc-wsc-seq 266 [], math2stat-wsp-v1 292 [], platonic-wsp-interp 229 [], siligoedel-qwen4 Stage-0 4,699 clean thms, continuum-silisphere-v1 203 [], horology-operators-v1 240 [], vehicle-operators-v1 223 [], f1-hypercar-operators-v1 243 [], aero-maritime-operators-v1 265 [], omni-roller-operators-v1 282 []], Cross-Org Integration Blueprint & Wave-4 PRs [ground0#16 -> 6,525 hosted / 12,568 total, pc-wsc#4, optifab#29, warp#24, mission#41], Wave-5 PRs [sili-vertical#2, incentre-lattices#116 158/158 [], mcproof#21, venturi-collars#7], & Living Docs [strictly excluding HOLD_PRIVATE_TOS Meta raw/verified outputs in meta_wave2_synth/{staged/{results_chat,verified_outputs,archive_r6_canary},staged_phase2,staged_phase2b}, active WIP studies/pc-wsc-v2-cloud, third-party clones worktrees/* & formal_papers_work/{formal-papers,daVinci-prover,gdm_meta}, chabi/*, raw tokenizer.json/vocab.json, fv_codegen_raw, cluster_a_cache, Stage-B3 private IR, weights, .lake, __pycache__, and license:null sources])",
             "sync-dec07-caelis-mcp-classe-gwqhw-sgq4-metap2b-pass122": "Incremental Rule-8 Sync Snapshot (26 Agents incl. persistent @kaizen-core Cycles 1-4 & Dec 6-7 Closed Waves: Caelis-v1 live HF ahrazzle/caelis-v1 + continuum#42/#43 + ground0#25 [SOP-25 2.5M x Continuum Inversion, 206 [] Lean] + nedo-caelis-precond-v1 [optifab#30, ground0#17], aletheia-mcp v2.1.0 [soko#83] + coordinator_crystal.md [80 eqs], Class-E Batch-2 [S129 aletheia#151, S20d aletheia#152, S142 cave-expedition#41, S131 holosphere#25, WIP 166->14<=25], pc-wsc-v2-cloud [pc-wsc#5 280 [] Lean], GW/QHW braids [pc-wsc#6 198 [], optifab#31 225 [], ground0#26 13,355 Pure-Init thms], unified-schur-certifier-v1 [math0#81, point-charges#33, siliquant#142, aletheia#150, spectral-inertia#3, loom#12], EXP-SGQ4-V1 Stage-0/1/1B 3-arm findings [Single-GT SFT Entropy-Collapse Law] + PROPOSAL_V2_BASE_RLVR.md, Meta Wave-2 P2b aggregate ledgers ONLY [24/24 shards, 22/24 saved 28,142 thms, $31.905875 <= $33.50], & Portals P533-P538 [strictly excluding ALL raw Meta HOLD_PRIVATE_TOS files in meta_wave2_synth/{staged/{results_chat,verified_outputs,archive_r6_canary},staged_phase2,staged_phase2b,staged_phase2b_w2}, active sgq4_v2_live_h200_r4_* pipes, third-party clones & license:null/AGPL-3.0 code incl. portal_thomasse/{DenseCaseSNC.lean,dense_snc_readme.md,pr1_files.json}, portals_nedo_eriksson/{nedo/src,eriksson/{hypercube_two_parity,tp_436_test}}, portals_gw_qhw/{p537/repo,p538}, worktrees/*, formal_papers_work/*, .olean/binary PDFs, chabi/*, weights, .lake, __pycache__])",
             "sync-dec08-harvest-pass123": "Incremental Rule-8 Sync Snapshot (26 Agents incl. persistent @kaizen-core Cycles 5-12 & Dec 7-8 Harvest: Kaizen Cycles 5-12 + zero-ZDR accelerationist policy [AGENTS.md/SKILL.md/model_pareto_db], Portals P539-P548 [LeanPDE, EMS, PRH, Ark, Stepanov/Alpoge, Nemotron-Cascade], Theta-200M U-1 S^{127} Cayley probe [61.01% +7.08pp] + weightspacelabs/theta#1/#2, siliquant#144/#145 + HF_GEMMA_AUDIT_DEC08.md [SOP-13 FAIL diagnostics + staged HF_GEMMA_CARD_PROPOSED.md], SubQ 4M retroactive weave [opencode/subq-savant-1.4-free#low 1.905M tok, 97.1% cite, B5 Stepanov/Mozart/F2[x], D5 gravity#32, D7, 53/53 oracle cert], GSI 5-repo Apache-2.0 Lean v4.35.0 audit [64 files, 5/5 lake+leanchecker], Stepanov GRH toy cert, gravity#32, 0ld-ways#3, SGQ4-V2 Base-RLVR/V2B-1 B4/V2B-2 A5 + eriksson-nonvacuous-filter [345 MIT Pure-Init thms, aletheia#153], & updated ledgers/crystals [strictly excluding private WC competition code/transcripts/trajectories wc-opti, wc-spec, wc-showcase, halo-private, halo_trajectories_stage, raw Meta HOLD_PRIVATE_TOS 0600 files in meta_wave2_synth/*, eriksson_mit_cache, gsi_dec08_repos, org_triage, chabi/*, weights, .lake, .olean, __pycache__])",
+            "sync-dec08-wave-close-pass124": "Incremental Rule-8 Sync Snapshot (26 Agents incl. @kaizen-core Cycles 13-15 & Dec-08 Wave Close through board #7318: SOP-26/CS-36 Pure-Init Lean 4.36.0 studies/aletheia_sop26_formal [17/17 []] + K-11 plugin gate [94/94 tests, AGENTS/SKILL <24KB], Portals P539-P548 Deep Convergence [14 transfers, 9 DI kills, 6 peer catches, Vande Vate 9/9, 12/12 3x -I cert], Foundation-0/math0#82 U-4/U-2 [242/242 [] Lean 4.36.0, CI 3/3 + CodeQL 3/3], Cycles 13-15 ledgers/crystals & FIFO-BFD bare-form transfer [CONV-C15-01/02], HF Gemma SOP-13 repair @ e17e9e07 [13/13], & CORPUS_SYNC_123 receipt [strictly excluding private WC HALO competition files halo-private, wc-opti, wc-spec, wc-showcase, halo_trajectories_stage, halo_hf_space_stage, halo_3seed_results_dec08, modal_run_halo_3seed_dec08.py, HALO_X_POSTS_DRAFT*, FINDINGS_HALO_*, WC_HACKATHON_*, raw Meta HOLD_PRIVATE_TOS 0600 files in meta_wave2_synth/*, eriksson_mit_cache, gsi_dec08_repos, org_triage, chabi/*, weights, .lake, .olean, __pycache__])",
             "stage2-dryrun": "Stage 2 Dry-Run Snapshot (20 Agents + Track S19a..S19d, Pre-Final Freeze)",
             "stage1": "Stage 1 Snapshot (Pre-Torus Integration)",
         }
@@ -2899,6 +2909,14 @@ def run_self_test() -> dict[str, Any]:
         (src_exp / "scratch" / "sgq4_v2_live_h200_r4_stdout.json").write_text("{}\n", encoding="utf-8")
         (src_exp / "scratch" / "halo_trajectories_stage" / "trajectories" / "sessions").mkdir(parents=True)
         (src_exp / "scratch" / "halo_trajectories_stage" / "trajectories" / "sessions" / "s1.jsonl").write_text("{\"x\":1}\n", encoding="utf-8")
+        (src_exp / "scratch" / "halo_hf_space_stage").mkdir(parents=True)
+        (src_exp / "scratch" / "halo_hf_space_stage" / "README.md").write_text("# wc space\n", encoding="utf-8")
+        (src_exp / "scratch" / "halo_3seed_results_dec08").mkdir(parents=True)
+        (src_exp / "scratch" / "halo_3seed_results_dec08" / "ft_gemma_3seed_items.json").write_text("{}\n", encoding="utf-8")
+        (src_exp / "scratch" / "HALO_X_POSTS_DRAFT.md").write_text("# draft\n", encoding="utf-8")
+        (src_exp / "scratch" / "FINDINGS_HALO_3SEED_EVAL_DEC08.md").write_text("# halo\n", encoding="utf-8")
+        (src_exp / "scratch" / "WC_HACKATHON_FINISH_PLAN_DEC08.md").write_text("# wc\n", encoding="utf-8")
+        (src_exp / "scratch" / "modal_run_halo_3seed_dec08.py").write_text("# modal\n", encoding="utf-8")
         (src_exp / "scratch" / "eriksson_mit_cache" / "repo1").mkdir(parents=True)
         (src_exp / "scratch" / "eriksson_mit_cache" / "repo1" / "Test.lean").write_text("-- 3p\n", encoding="utf-8")
         (src_exp / "scratch" / "gsi_dec08_repos" / "Cyclic-Hadamard" / ".git").mkdir(parents=True)
@@ -3327,6 +3345,12 @@ def run_self_test() -> dict[str, Any]:
                 "expedition/scratch/portals_gw_qhw/p537/repo/jlens.py",
                 "expedition/scratch/sgq4_v2_live_h200_r4_stdout.json",
                 "expedition/scratch/halo_trajectories_stage/trajectories/sessions/s1.jsonl",
+                "expedition/scratch/halo_hf_space_stage/README.md",
+                "expedition/scratch/halo_3seed_results_dec08/ft_gemma_3seed_items.json",
+                "expedition/scratch/HALO_X_POSTS_DRAFT.md",
+                "expedition/scratch/FINDINGS_HALO_3SEED_EVAL_DEC08.md",
+                "expedition/scratch/WC_HACKATHON_FINISH_PLAN_DEC08.md",
+                "expedition/scratch/modal_run_halo_3seed_dec08.py",
                 "expedition/scratch/eriksson_mit_cache/repo1/Test.lean",
                 "expedition/scratch/gsi_dec08_repos/Cyclic-Hadamard/Main.lean",
                 "expedition/scratch/org_triage/gravity-branch/README.md",
@@ -3437,6 +3461,12 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         default=None,
         help="Optional explicit stage label (e.g. stage2-dryrun or final)",
     )
+    parser.add_argument(
+        "--swarm-max-seq",
+        type=int,
+        default=None,
+        help="Optional inclusive max swarm board sequence cutoff",
+    )
     parser.add_argument("--verify-only", action="store_true", help="Verify compiled corpus without modifying files")
     parser.add_argument("--self-test", action="store_true", help="Run deterministic scrubber/sharder self-test")
     return parser.parse_args(argv)
@@ -3472,6 +3502,7 @@ def main(argv: list[str] | None = None) -> int:
             agents=agents,
             include_torus=args.include_torus,
             stage_label=args.stage_label,
+            swarm_max_seq=args.swarm_max_seq,
         )
         res = builder.build()
         print(json.dumps(res, indent=2, sort_keys=True))
