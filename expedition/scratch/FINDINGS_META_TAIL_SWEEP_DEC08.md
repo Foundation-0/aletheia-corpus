@@ -1,0 +1,22 @@
+# Findings: Expiring Meta `$3.103313` Tail Final Sweep — Option A (`EXP-META-TAIL-FINAL-SWEEP-DEC08`)
+
+- **Verdict:** **PASS (All Kill Gates Cleared)** — PI-greenlit Option A (`PREREG_META_TAIL_SWEEP_DEC08.json`, `sha256:9e87eeb3eb88`) executed on `100% muse-ember-1.0` (`low@6144`, `POST https://api.meta.ai/v1/chat/completions`), strict `H4` (`0` Claude), strict `HOLD_PRIVATE_TOS` (`0700`/`0600`, `0` raw Meta text in public repos/`cartography`/this report, `0` git/HF uploads).
+- **Exact Credit Accounting (Exact `Fraction`, Expiry `2026-12-09 15:00 PST` / `23:00 UTC`):**
+  - Pre-sweep balance: `$3.103313` (`31033131/10000000` USD); hard cap: `$2.90` (`29/10`); canary cap: `$0.05` (`1/20`).
+  - Reconciled HTTP-200 spend (`1,439` rows): **`$2.519294`** (`5038587/2000000`); ambiguous tombstone (`1` row, Shard 2 row 5 `60s` socket read timeout, never retried): **`$0.003197`** (`7993/2500000`).
+  - **Conservative Total Billed Spend:** **`$2.522491`** (`25224907/10000000` USD <= `$2.90` cap; `$0.377509` below cap; `$0.001752/row <= $0.0022` kill gate).
+  - **Remaining Meta Credit:** **`$0.580822`** conservative lower bound (`181507/312500` USD; `$0.584020` [`1460049/2500000`] if tombstoned row 5 unbilled).
+- **Token & HTTP Telemetry:** `1,440` dispatched (`1,439` `HTTP 200`, `1` `ambiguous` 60s timeout before raising `--http-timeout-sec 180`, `0` retries, `0` fatal 4xx/5xx); `1,054,645` prompt + `4,827,658` completion = **`5,882,303` tokens**.
+- **Canary Gate (`8` rows, `4`/shard):** **PASS** — `8/8 HTTP 200`, `$0.014308 <= $0.05` (`$0.001789/row <= $0.0022`), `3/8` (`37.5% >= 25%`) verified (`13` thms incl. `3` literal `[]`), `leanchecker --fresh RC=0`, `ORPHAN_LEAN=0`, `NON600=0`.
+- **Option A Sequential Local Lean `4.36.0` Verified Yield (`host_resource_guard.py --pool lean`, `taskset -c 0`, `killpg` `#7224` fix):**
+  - **Shard 1 (`tail_asym_clip_drgrpo_arith`):** `720/720 HTTP 200` (`$1.211863`, `96949/80000`) -> **`213/720` (`29.58% >= 25%`)** unique files, **`881` verified theorems** (`74` literal `[]` thms / `1` all-`[]` file), `leanchecker --fresh RC=0`, `0` forbidden axioms, `0` dupes (`verified_sha256: 66349cfc8fece191`).
+  - **Shard 2 (`tail_sterbenz_bf16_barycenter`):** `719/720 HTTP 200` + `1` amb (`$1.307431` + `$0.003197`) -> **`286/719` (`39.78% >= 25%`)** unique files, **`987` verified theorems** (`172` literal `[]` thms / `19` all-`[]` files), `leanchecker --fresh RC=0`, `0` forbidden axioms, `0` dupes (`verified_sha256: aced4e22781181c3`).
+  - **Combined Option A Verified Total:** **`499` unique Pure-`Init` Lean `4.36.0` files (`34.68%` of `1,439`), `1,868` unique `leanchecker --fresh RC=0` theorems** (`740.5` thms/USD; **`246` literal `[]` zero-axiom theorems / `20` all-`[]` files**; remaining use standard Pure-`Init` axioms only: `propext: 1,622`, `Quot.sound: 1,520`, `Classical.choice: 524`; `0` custom/forbidden axioms), lifting private Phase-2/2b/Tail corpus **`46,302 -> 48,170`** (`0` overlap vs all `48,964` prior inputs & `17,175` prior verified outputs across `staged`/`staged_phase2`/`staged_phase2b`/`staged_phase2b_w2`).
+- **Law-4 Scope & Variance Note:** Every preregistered kill gate cleared (`>=25%` pass rate, `<=$0.0022/row`, `<=$2.90`, `lc_rc=0`, `NON600=0`, `ORPHAN_LEAN=0`); actual yield (`1,868` thms, `740.5 thms/$`) came in below the prereg `[2,400, 2,900]` projection (`882 thms/$`) because `asym_clip_drgrpo` & `sterbenz_bf16_barycenter` are harder domain-specific formalizations than generic Phase-2b algebra.
+- **Private `0600` Archive & Integrity Receipts (ZERO raw Meta text exposed):**
+  - Private archive (`0700` dirs `4/4`, `0600` files `14/14`, `NON600=0`, `NON700=0`, `SYMLINKS=0`, `ORPHAN_LEAN=0`, `PYCACHE=0`): `$HOME/Projects/expedition/scratch/meta_wave2_synth/staged_tail_final/`
+  - `SHA256SUMS` (`12/12 OK`, `0600`): `sha256:e9f211fbc0aac76c6063e1bd6d5592bce8964ab1016945c926a2668caee036c2`
+  - `state.json` (`0600`): `sha256:6131ad5279f321926e031e7d5e5cdcbb0d28ea52d9decd8f950d3fbfb65098fb`
+  - `tail_manifest.json` (`0600`): `sha256:196a8b5a7c919d9b216aafd532520df2a7e27747e203b0512b59206d9a454061`
+  - Runner (`$HOME/Projects/expedition/scratch/meta_wave2_synth/run_meta_tail_sweep_dec08.py`, `--self-test` PASS `$0.00`): `sha256:0426b83e209eb65faa0d8c5973c08b7152913384a5e435ac4017b8cb5e19c2ce`
+  - Prior baselines immutable: `staged_phase2b/state.json` (`fd7e139010ad`), `staged_phase2b_w2/state.json` (`ba1f3ffff4b9`), `PREREG_META_TAIL_SWEEP_DEC08.json` (`9e87eeb3eb88`).
