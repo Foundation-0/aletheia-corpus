@@ -322,6 +322,7 @@ EXCLUDED_BOARD_SEQS: frozenset[int] = frozenset({
     7370, 7371, 7372, 7373, 7374, 7375, 7376,
     7377, 7378, 7379, 7380, 7381, 7382, 7383,
     7388, 7389, 7390,
+    7394, 7396, 7397, 7398, 7399,
 })
 EXCLUDED_BOARD_PRIVATE_HALO_CUTOFF_SEQ = 7240
 PRIVATE_WC_HALO_BOARD_TOKENS: tuple[str, ...] = (
@@ -335,6 +336,12 @@ PRIVATE_WC_HALO_BOARD_TOKENS: tuple[str, ...] = (
     "opt-meta",
     "opt-inkling",
     "orthtriad-lora",
+    "halo_hf_space_stage",
+    "halo-orthtriad",
+    "deploy_space",
+    "halo-competition",
+    "muse-glimmer-30b-orthtriad",
+    "gemma-4-31b-it-orthtriad",
 )
 NO_BINARY_PDF_PORTAL_PREFIXES: tuple[str, ...] = (
     "expedition/scratch/wave22/portal_arxiv_2509_24372/",
@@ -524,7 +531,8 @@ def _is_forbidden_corpus_file(rel_fn: str, fname: str) -> bool:
         or is_excluded_secret_filename(fname)
         or fname in EXCLUDED_CORPUS_FILENAMES
         or low.startswith((
-            "halo_x_posts_draft",
+            "halo_x_posts_",
+            "halo_x_posts-",
             "findings_halo_",
             "findings_halo-",
             "findings_wc_halo_",
@@ -2409,6 +2417,7 @@ class CorpusBuilder:
             "sync-dec08-convergence-braid-pcwsc7-pass127": "Incremental Rule-8 Sync Snapshot (26 Agents incl. @kaizen-core Cycles 21-22 & Dec-08 Convergence Braiding + ML Wave Tech through board #7354: Cycle 21 Multi-Pillar Convergence & Braiding [FINDINGS_CONVERGENCE_BRAID_DEC08.md, CONVERGENCE_BRAIDS_DEC08_CERT.json, verify_convergence_braids_dec08.py 8/8 exact-Q braids + 3 subq-savant peer slips caught, live U-5 reranker + Caelis 3-body Cayley + forward_unlock_explorer 623p/476b], Moissanite-Labs/pc-wsc#7 @ e050df2d5bc7 [FINDINGS_ML_WAVE_TECH_DEC08.md M1 adaptive/Woodbury Mobius, M2 Law-4 GPTQ kill + Strang +4.34dB OOD + <=2% 2b/3b split, M3 A_safe/TSD/Strang RLVR P@8=0.9883, CI 2/2 GREEN], Cycle 22 non-private fold [UNLOCK_FRONTIER §51, UPSTREAM_PR_QUEUE, AUDIT_LOG, crystals, K-07..K-11 HEALTHY 0/0], & CORPUS_SYNC_126 receipt [tightened privacy exclusions: BRIEF_halo_*, BRIEF_halo-*, BRIEF_HALO_*, BRIEF_wc_*, BRIEF_wc-*, BRIEF_WC_*, FINDINGS_HALO_*, FINDINGS_WC_HALO_*, FINDINGS_WC_*, HALO_X_POSTS_DRAFT*, WC_HACKATHON_*, 14 Dec-08 WC/HALO swarm board seqs, halo-private, wc-opti, wc-spec, wc-showcase, halo_trajectories_stage, halo_hf_space_stage, halo_3seed_results_dec08, modal_run_halo_3seed_dec08.py, raw Meta HOLD_PRIVATE_TOS 0600 files in meta_wave2_synth/* incl. staged_tail_final, eriksson_mit_cache, gsi_dec08_repos, org_triage, chabi/*, weights, .lake, .olean, .sqlite, __pycache__])",
             "sync-dec09-u1-u3-meta-tail-c23-pass128": "Incremental Rule-8 Sync Snapshot (26 Agents incl. @kaizen-core Cycle 23 & Dec-09 Live Modal H200 U-1/U-3 + Meta Tail Option A through board #7367: U-3 Gemma-3-12B live Modal H200 [PARTIAL_SPLIT, siliquant#146 @ 3cdaa18 7/7 GREEN, CW(3840,100) vs I_15xH_256 + 0-bpw k_bias + Top-2% G&A + D7/Strang CS-06, FINDINGS_U3_GEMMA12B_MODAL_DEC08.md], U-1 EXP-SGQ4-V2C live Modal H200 [7/7 KG-V2C-1 PASS, 331/331 leanchecker, record repair3 52.5%, B4 U A5 U V2C 67.0%, honest FALSIFIED KG-V2C-2, FINDINGS_U1_SGQ4_V2C_MODAL_DEC08.md], Meta Tail Option A [PASS, +1,868 Pure-Init Lean 4.36.0 thms / 246 [] -> 48,170 total, $2.522491 <= $2.90 cap / $0.580822 rem, 0600 HOLD_PRIVATE_TOS, FINDINGS_META_TAIL_SWEEP_DEC08.md], Cycle 23 non-private ledgers/crystals [COMPUTE_CREDITS, EXPERIMENTATION_QUEUE 12/25 WIP, UNLOCK_FRONTIER §48+§52, PI_IDEAS_LEDGER, UPSTREAM_PR_QUEUE, AUDIT_LOG, KAIZEN_CHANGELOG, crystals, K-07..K-11 HEALTHY 0/0], & CORPUS_SYNC_127 receipt [strictly excluding BRIEF_halo_*, BRIEF_wc_*, FINDINGS_HALO_*, FINDINGS_WC_*, private WC/HALO board seqs #7357/#7364/#7365, raw Meta HOLD_PRIVATE_TOS 0600 dirs incl. staged_tail_final, chabi/*, weights, .lake, .olean, .sqlite, __pycache__])",
             "sync-dec09-formalgen-geodesic-interp-c25-pass129": "Incremental Rule-8 Sync Snapshot (26 Agents incl. @kaizen-core Cycles 24-25 & Dec-09 LPI-16 FormalGen + LPI-17 Geodesic-Interpretability through board #7392: LPI-16 FormalGen arXiv:2611.41809v1 [lamm-mit/FormalGen@84c9d2a5, probe_arxiv_2611_41809.py 3x -I/-O/-W 843cdb49c254, StaticFamily/DynMorC, Q66*=55300/19149, 100/100 Schur, Timoshenko (L*)^2=163075/4843, lean_static.py:429 nonempty_O 10/11 vacuity, 6/7 seams, ARXIV_2611_41809_LINK_DAG.json, FINDINGS_ARXIV_2611_41809_DEC09.md], LPI-17 Geodesic-Interpretability [EXP-GEODESIC-INTERP-INTERPOSE, probe_geodesic_interp_dec09.py 3x -I/-O/-W -> GEODESIC_INTERP_CERT_DEC09.json 64c7d8c75ae4 4/4 PASS GI-1..GI-4, LaxDynMorQ 53361/15625 vs SO(3) 0/1, Turn-0 RAG/Caelis/U-5/SOP-16, FINDINGS_GEODESIC_INTERP_INTERPOSE_DEC09.md], Cycle 25 non-private ledgers/crystals/RAG [COMPUTE_CREDITS +Daytona $300 / Modal ~$117.78, UPSTREAM_PR_QUEUE 169 rows, coordinator_crystal 170 eqs, EPISTEMIC_WEB_INDEX 1,092N/5,808 conns, AUDIT_LOG, K-07..K-11 HEALTHY 0/0, diagnose 100.0, FINDINGS_KAIZEN_CYCLE25_DEC09.md], & CORPUS_SYNC_128 receipt [strictly excluding BRIEF_halo_*, BRIEF_wc_*, FINDINGS_HALO_*, FINDINGS_WC_*, private WC/HALO board seqs #7370..#7383 & #7388..#7390, raw Meta HOLD_PRIVATE_TOS 0600 dirs incl. staged_tail_final, chabi/*, weights, .lake, .olean, .sqlite, __pycache__])",
+            "sync-dec09-lpi17-lean-h200-sop23-c26-pass130": "Incremental Rule-8 Sync Snapshot (26 Agents incl. @kaizen-core Cycle 26 & Dec-09 LPI-17 Pure-Init Lean 4.36.0 + Live 2-Family Modal H200 + SOP-23 Public Issues through board #7407: Foundation-0/math0#84 [2b844c22ec85, GeodesicInterp, 208/208 [] axioms, 4.05s lake build, leanchecker --fresh RC=0, CI GREEN, FINDINGS_LPI17_LEAN_MATH0_DEC09.md], LPI-17 Live 2-Family H200 [Qwen/Qwen3.5-9B + google/gemma-4-E4B-it, modal_lpi17_geodesic_interp_live.py, RESULTS_LPI17_GPU_DEC09.json, FINDINGS_LPI17_GPU_DEC09.md, $0.9904 est / $1.0908 cons, 21.31 Wh NVML: M0 PASS/PASS, GI-4 PASS/PASS, GI-3 PARTIAL/PARTIAL, GI-1 FALSIFIED/FALSIFIED, GI-2 PARTIAL/FALSIFIED], SOP-23 Public Issues [whitecircle/halo#460 & lamm-mit/FormalGen#4, FINDINGS_UPSTREAM_SOP23_FILED_DEC09.md], Cycle 26 non-private ledgers/crystals/RAG [PI_IDEAS_LEDGER LPI-16/17 VERIFIED, EXPERIMENTATION_QUEUE 12/25 WIP, UPSTREAM_PR_QUEUE, COMPUTE_CREDITS Modal ~$116.69, AUDIT_LOG, CONVERGENCE_WEAVES, crystals, weaver_watermark seq=7405, K-07..K-11 HEALTHY 0/0, diagnose 100.0, FINDINGS_KAIZEN_CYCLE26_DEC09.md], & CORPUS_SYNC_129 receipt [strictly excluding BRIEF_halo_*, BRIEF_wc_*, FINDINGS_HALO_*, FINDINGS_WC_*, HALO_X_POSTS_*, halo_hf_space_stage/*, private WC/HALO board seqs #7394/#7396..#7399, raw Meta HOLD_PRIVATE_TOS 0600 dirs incl. staged_tail_final, chabi/*, weights, .lake, .olean, .sqlite, __pycache__])",
             "stage2-dryrun": "Stage 2 Dry-Run Snapshot (20 Agents + Track S19a..S19d, Pre-Final Freeze)",
             "stage1": "Stage 1 Snapshot (Pre-Torus Integration)",
         }
@@ -2987,6 +2996,7 @@ def run_self_test() -> dict[str, Any]:
         (src_exp / "scratch" / "halo_3seed_results_dec08").mkdir(parents=True)
         (src_exp / "scratch" / "halo_3seed_results_dec08" / "ft_gemma_3seed_items.json").write_text("{}\n", encoding="utf-8")
         (src_exp / "scratch" / "HALO_X_POSTS_DRAFT.md").write_text("# draft\n", encoding="utf-8")
+        (src_exp / "scratch" / "HALO_X_POSTS_FINAL.md").write_text("# final\n", encoding="utf-8")
         (src_exp / "scratch" / "FINDINGS_HALO_3SEED_EVAL_DEC08.md").write_text("# halo\n", encoding="utf-8")
         (src_exp / "scratch" / "FINDINGS_HALO_V2_MODAL_DEC08.md").write_text("# halo v2\n", encoding="utf-8")
         (src_exp / "scratch" / "FINDINGS_WC_HALO_WAVE_DEC08.md").write_text("# wc halo\n", encoding="utf-8")
@@ -3430,6 +3440,7 @@ def run_self_test() -> dict[str, Any]:
                 "expedition/scratch/halo_hf_space_stage/README.md",
                 "expedition/scratch/halo_3seed_results_dec08/ft_gemma_3seed_items.json",
                 "expedition/scratch/HALO_X_POSTS_DRAFT.md",
+                "expedition/scratch/HALO_X_POSTS_FINAL.md",
                 "expedition/scratch/FINDINGS_HALO_3SEED_EVAL_DEC08.md",
                 "expedition/scratch/FINDINGS_HALO_V2_MODAL_DEC08.md",
                 "expedition/scratch/FINDINGS_WC_HALO_WAVE_DEC08.md",
@@ -3519,6 +3530,11 @@ def run_self_test() -> dict[str, Any]:
         {"seq": 7388, "agent": "halo-ft-meta-v131-run", "text": "@coordinator [done]"},
         {"seq": 7389, "agent": "halo-ft-gemma-v131-run", "text": "@coordinator [done]"},
         {"seq": 7390, "agent": "coordinator", "text": "@halo-v131-promote-sync run"},
+        {"seq": 7394, "agent": "halo-v131-promote-sync", "text": "@coordinator [done]"},
+        {"seq": 7396, "agent": "coordinator", "text": "@halo-final-cutover run"},
+        {"seq": 7397, "agent": "halo-final-cutover", "text": "@coordinator [done]"},
+        {"seq": 7398, "agent": "coordinator", "text": "@halo-space-hf-launch run"},
+        {"seq": 7399, "agent": "halo-space-hf-launch", "text": "@coordinator [done]"},
         {"seq": 7999, "agent": "halo-future-worker", "text": "@coordinator [done]"},
         {"seq": 8000, "agent": "coordinator", "text": "@halo-future-worker run"},
         {"seq": 8001, "agent": "coordinator", "text": "@worker check halo-private and ft-gemma"},
@@ -3543,6 +3559,16 @@ def run_self_test() -> dict[str, Any]:
         {"seq": 7387, "agent": "kaizen-core", "text": "@coordinator [done] Cycle 24"},
         {"seq": 7391, "agent": "coordinator", "text": "@kaizen-core Cycle 25"},
         {"seq": 7392, "agent": "kaizen-core", "text": "@coordinator [done] Cycle 25"},
+        {"seq": 7393, "agent": "coordinator", "text": "@corpus-sync-129 sync"},
+        {"seq": 7395, "agent": "corpus-sync-129", "text": "@coordinator [done] Pass #129"},
+        {"seq": 7400, "agent": "coordinator", "text": "@upstream-sop23-publisher whitecircle/halo"},
+        {"seq": 7401, "agent": "upstream-sop23-publisher", "text": "@coordinator [done] whitecircle/halo#460"},
+        {"seq": 7402, "agent": "coordinator", "text": "@lpi17-lean-formalizer math0"},
+        {"seq": 7403, "agent": "coordinator", "text": "@lpi17-modal-h200-probe WC_PRIV=0"},
+        {"seq": 7404, "agent": "lpi17-lean-formalizer", "text": "@coordinator [done] math0#84"},
+        {"seq": 7405, "agent": "lpi17-modal-h200-probe", "text": "@coordinator [done] LPI-17 GPU"},
+        {"seq": 7406, "agent": "coordinator", "text": "@kaizen-core Cycle 26"},
+        {"seq": 7407, "agent": "kaizen-core", "text": "@coordinator [done] Cycle 26"},
     ):
         require_ok(
             not _is_excluded_board_message(allowed_board),
