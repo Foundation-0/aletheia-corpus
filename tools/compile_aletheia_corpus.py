@@ -313,7 +313,13 @@ EXCLUDED_CORPUS_FILENAMES: frozenset[str] = frozenset({
     "sgq4_v2_live_h200_r4_stderr.log",
     "modal_run_halo_3seed_dec08.py",
 })
-EXCLUDED_BOARD_SEQS: frozenset[int] = frozenset({5681, 5684, 5786, 5787})
+EXCLUDED_BOARD_SEQS: frozenset[int] = frozenset({
+    5681, 5684, 5786, 5787,
+    7287, 7291, 7292, 7293, 7297, 7298,
+    7304, 7305, 7315, 7316, 7320, 7321,
+    7348, 7352,
+})
+EXCLUDED_BOARD_PRIVATE_HALO_CUTOFF_SEQ = 7240
 NO_BINARY_PDF_PORTAL_PREFIXES: tuple[str, ...] = (
     "expedition/scratch/wave22/portal_arxiv_2509_24372/",
     "expedition/scratch/wave22/portal_vixhal_baraiya/",
@@ -473,6 +479,22 @@ def _is_forbidden_corpus_dir(cur_rel_dir: str, dirname: str) -> bool:
     )
 
 
+def _is_excluded_board_message(obj: Any) -> bool:
+    """Return True if a swarm board message must be excluded for privacy isolation."""
+    if not isinstance(obj, dict):
+        return False
+    seq = obj.get("seq")
+    if isinstance(seq, int):
+        if seq in EXCLUDED_BOARD_SEQS:
+            return True
+        if seq > EXCLUDED_BOARD_PRIVATE_HALO_CUTOFF_SEQ:
+            agent_low = str(obj.get("agent", "")).lower()
+            text_low = str(obj.get("text", "")).lstrip().lower()
+            if agent_low.startswith(("wc-", "halo-")) or text_low.startswith(("@wc-", "@halo-")):
+                return True
+    return False
+
+
 def _is_forbidden_corpus_file(rel_fn: str, fname: str) -> bool:
     """Return True if a compiled corpus file violates exclusion rules."""
     low = fname.lower()
@@ -482,7 +504,17 @@ def _is_forbidden_corpus_file(rel_fn: str, fname: str) -> bool:
         or is_private_isolated_segment(fname)
         or is_excluded_secret_filename(fname)
         or fname in EXCLUDED_CORPUS_FILENAMES
-        or fname.startswith(("HALO_X_POSTS_DRAFT", "FINDINGS_HALO_", "WC_HACKATHON_"))
+        or low.startswith((
+            "halo_x_posts_draft",
+            "findings_halo_",
+            "findings_wc_halo_",
+            "findings_wc_",
+            "wc_hackathon_",
+            "brief_halo_",
+            "brief_halo-",
+            "brief_wc_",
+            "brief_wc-",
+        ))
         or fname in (
             "tokenizer.json",
             "tokenizer-compat__tokenizer.json",
@@ -1417,7 +1449,7 @@ class CorpusBuilder:
                     continue
                 if obj["seq"] > max_seq:
                     max_seq = obj["seq"]
-                if obj["seq"] in EXCLUDED_BOARD_SEQS:
+                if _is_excluded_board_message(obj):
                     self._note_excluded("board:excluded_privacy_item")
                     continue
             if find_pass107_privacy_leaks(raw_line):
@@ -2351,6 +2383,7 @@ class CorpusBuilder:
             "sync-dec08-wave-close-pass124": "Incremental Rule-8 Sync Snapshot (26 Agents incl. @kaizen-core Cycles 13-15 & Dec-08 Wave Close through board #7318: SOP-26/CS-36 Pure-Init Lean 4.36.0 studies/aletheia_sop26_formal [17/17 []] + K-11 plugin gate [94/94 tests, AGENTS/SKILL <24KB], Portals P539-P548 Deep Convergence [14 transfers, 9 DI kills, 6 peer catches, Vande Vate 9/9, 12/12 3x -I cert], Foundation-0/math0#82 U-4/U-2 [242/242 [] Lean 4.36.0, CI 3/3 + CodeQL 3/3], Cycles 13-15 ledgers/crystals & FIFO-BFD bare-form transfer [CONV-C15-01/02], HF Gemma SOP-13 repair @ e17e9e07 [13/13], & CORPUS_SYNC_123 receipt [strictly excluding private WC HALO competition files halo-private, wc-opti, wc-spec, wc-showcase, halo_trajectories_stage, halo_hf_space_stage, halo_3seed_results_dec08, modal_run_halo_3seed_dec08.py, HALO_X_POSTS_DRAFT*, FINDINGS_HALO_*, WC_HACKATHON_*, raw Meta HOLD_PRIVATE_TOS 0600 files in meta_wave2_synth/*, eriksson_mit_cache, gsi_dec08_repos, org_triage, chabi/*, weights, .lake, .olean, __pycache__])",
             "sync-dec08-unlock-wave-pass125": "Incremental Rule-8 Sync Snapshot (26 Agents incl. @kaizen-core Cycles 16-17 & Dec-08 Queued Unlock Wave through board #7332: U-1 EXP-SGQ4-V2C clean-room prereg [0/6,561 asym-clip viols, 7/7 3x -I, $0 spent] + PR_READINESS_DEC08 [31 PRs RO, 14-row SOP-23 queue] + PREREG_META_TAIL_SWEEP_DEC08 [$2.90 cap on $3.10 tail], U-2 Moissanite-Labs/silikernels#25 [DetReduce-TSD 0-ULP + Q_safe int64 Log-Barycenter k_bias + local goombalab/ark patch], U-3 + Row-16 D7 Moissanite-Labs/siliquant#146 [(W D) H_8 +8.92/+20.14 dB + Top-2% G&A + CW(3840,100) 176/176, 7/7 CI GREEN], U-5 zero-neural epistemic_rag_spectral_rerank.py + local ems opt-in HMC patch, Cycle 16/17 systemic epistemic_web_indexer.py stub-truncation cure [64/123->0/426 stubs, direct-SQLite PROMOTE_U5 R@5 16.68%/29.92% p_holm=4/1001, rebuilt epistemic_rag.sqlite excluded as .sqlite], updated ledgers/crystals, & CORPUS_SYNC_124 receipt [strictly excluding private WC HALO competition files halo-private, wc-opti, wc-spec, wc-showcase, halo_trajectories_stage, halo_hf_space_stage, halo_3seed_results_dec08, modal_run_halo_3seed_dec08.py, HALO_X_POSTS_DRAFT*, FINDINGS_HALO_*, WC_HACKATHON_*, raw Meta HOLD_PRIVATE_TOS 0600 files in meta_wave2_synth/* incl. staged_tail_final, eriksson_mit_cache, gsi_dec08_repos, org_triage, chabi/*, weights, .lake, .olean, .sqlite, __pycache__])",
             "sync-dec08-lpi14-lpi15-waves-pass126": "Incremental Rule-8 Sync Snapshot (26 Agents incl. @kaizen-core Cycles 18-20 & Dec-08 LPI-14/LPI-15 Waves through board #7344: LPI-14 EXP-CONTINUUM-PULSED-WAVES [OPERATOR_CATALOG_LPI14.json 9-op catalog + 7 Qwen4-Max RO exact-Q obstructions, Foundation-0/continuum#44 @ dbbfc99 C1-C5 empirical lab 919/919 exact-Q REGIME-CONDITIONAL VERIFIED, Foundation-0/math0#83 @ 65c2d758 ContinuumWaveAlgebra 388/388 [] Pure-Init Lean 4.36.0 leanchecker --fresh RC=0], LPI-15 EXP-CAUSAL-CURRENTS-CONTINUUM-CONVERGENCE [LPI15_CAUSAL_CURRENTS_CERT.json 3-regime Causal-Current Dichotomy R1-R3 exact-Q/CPU 3x -I/-O/-W], Cycles 18-20 ledgers/crystals/interposition folds [WIP 14/25, K-07..K-11 HEALTHY 0/0, epistemic_rag.sqlite excluded as .sqlite], & CORPUS_SYNC_125 receipt [strictly excluding private WC HALO competition files halo-private, wc-opti, wc-spec, wc-showcase, halo_trajectories_stage, halo_hf_space_stage, halo_3seed_results_dec08, modal_run_halo_3seed_dec08.py, HALO_X_POSTS_DRAFT*, FINDINGS_HALO_*, WC_HACKATHON_*, raw Meta HOLD_PRIVATE_TOS 0600 files in meta_wave2_synth/* incl. staged_tail_final, eriksson_mit_cache, gsi_dec08_repos, org_triage, chabi/*, weights, .lake, .olean, .sqlite, __pycache__])",
+            "sync-dec08-convergence-braid-pcwsc7-pass127": "Incremental Rule-8 Sync Snapshot (26 Agents incl. @kaizen-core Cycles 21-22 & Dec-08 Convergence Braiding + ML Wave Tech through board #7354: Cycle 21 Multi-Pillar Convergence & Braiding [FINDINGS_CONVERGENCE_BRAID_DEC08.md, CONVERGENCE_BRAIDS_DEC08_CERT.json, verify_convergence_braids_dec08.py 8/8 exact-Q braids + 3 subq-savant peer slips caught, live U-5 reranker + Caelis 3-body Cayley + forward_unlock_explorer 623p/476b], Moissanite-Labs/pc-wsc#7 @ e050df2d5bc7 [FINDINGS_ML_WAVE_TECH_DEC08.md M1 adaptive/Woodbury Mobius, M2 Law-4 GPTQ kill + Strang +4.34dB OOD + <=2% 2b/3b split, M3 A_safe/TSD/Strang RLVR P@8=0.9883, CI 2/2 GREEN], Cycle 22 non-private fold [UNLOCK_FRONTIER §51, UPSTREAM_PR_QUEUE, AUDIT_LOG, crystals, K-07..K-11 HEALTHY 0/0], & CORPUS_SYNC_126 receipt [tightened privacy exclusions: BRIEF_halo_*, BRIEF_halo-*, BRIEF_HALO_*, BRIEF_wc_*, BRIEF_wc-*, BRIEF_WC_*, FINDINGS_HALO_*, FINDINGS_WC_HALO_*, FINDINGS_WC_*, HALO_X_POSTS_DRAFT*, WC_HACKATHON_*, 14 Dec-08 WC/HALO swarm board seqs, halo-private, wc-opti, wc-spec, wc-showcase, halo_trajectories_stage, halo_hf_space_stage, halo_3seed_results_dec08, modal_run_halo_3seed_dec08.py, raw Meta HOLD_PRIVATE_TOS 0600 files in meta_wave2_synth/* incl. staged_tail_final, eriksson_mit_cache, gsi_dec08_repos, org_triage, chabi/*, weights, .lake, .olean, .sqlite, __pycache__])",
             "stage2-dryrun": "Stage 2 Dry-Run Snapshot (20 Agents + Track S19a..S19d, Pre-Final Freeze)",
             "stage1": "Stage 1 Snapshot (Pre-Torus Integration)",
         }
@@ -2607,6 +2640,16 @@ def verify_compiled_corpus(corpus_root: Path) -> dict[str, Any]:
         if rel.startswith(("swarm/", "transcripts/")):
             if rel.endswith(".jsonl") or ".jsonl.part" in rel:
                 validate_jsonl_bytes(data, rel)
+                if rel == "swarm/board.jsonl":
+                    for b_ln in data.splitlines():
+                        if not b_ln.strip():
+                            continue
+                        b_obj = json.loads(b_ln.decode("utf-8"))
+                        require_ok(
+                            not _is_excluded_board_message(b_obj),
+                            "EXCLUDED_BOARD_SEQ_PRESENT",
+                            f"excluded board message leaked in swarm/board.jsonl: seq={b_obj.get('seq')}",
+                        )
             elif rel.endswith(".json"):
                 validate_json_bytes(data, rel)
 
@@ -2920,6 +2963,12 @@ def run_self_test() -> dict[str, Any]:
         (src_exp / "scratch" / "halo_3seed_results_dec08" / "ft_gemma_3seed_items.json").write_text("{}\n", encoding="utf-8")
         (src_exp / "scratch" / "HALO_X_POSTS_DRAFT.md").write_text("# draft\n", encoding="utf-8")
         (src_exp / "scratch" / "FINDINGS_HALO_3SEED_EVAL_DEC08.md").write_text("# halo\n", encoding="utf-8")
+        (src_exp / "scratch" / "FINDINGS_WC_HALO_WAVE_DEC08.md").write_text("# wc halo\n", encoding="utf-8")
+        (src_exp / "scratch" / "FINDINGS_WC_WRITEUP_DEC08.md").write_text("# wc writeup\n", encoding="utf-8")
+        (src_exp / "scratch" / "BRIEF_halo_wave_apply.md").write_text("# brief halo\n", encoding="utf-8")
+        (src_exp / "scratch" / "BRIEF_HALO_3SEED_EVAL_DEC08.md").write_text("# brief HALO\n", encoding="utf-8")
+        (src_exp / "scratch" / "BRIEF_wc_opti_r16_fix.md").write_text("# brief wc\n", encoding="utf-8")
+        (src_exp / "scratch" / "BRIEF_WC_WRITEUP_BUILDER_DEC08.md").write_text("# brief WC\n", encoding="utf-8")
         (src_exp / "scratch" / "WC_HACKATHON_FINISH_PLAN_DEC08.md").write_text("# wc\n", encoding="utf-8")
         (src_exp / "scratch" / "modal_run_halo_3seed_dec08.py").write_text("# modal\n", encoding="utf-8")
         (src_exp / "scratch" / "eriksson_mit_cache" / "repo1").mkdir(parents=True)
@@ -3355,6 +3404,12 @@ def run_self_test() -> dict[str, Any]:
                 "expedition/scratch/halo_3seed_results_dec08/ft_gemma_3seed_items.json",
                 "expedition/scratch/HALO_X_POSTS_DRAFT.md",
                 "expedition/scratch/FINDINGS_HALO_3SEED_EVAL_DEC08.md",
+                "expedition/scratch/FINDINGS_WC_HALO_WAVE_DEC08.md",
+                "expedition/scratch/FINDINGS_WC_WRITEUP_DEC08.md",
+                "expedition/scratch/BRIEF_halo_wave_apply.md",
+                "expedition/scratch/BRIEF_HALO_3SEED_EVAL_DEC08.md",
+                "expedition/scratch/BRIEF_wc_opti_r16_fix.md",
+                "expedition/scratch/BRIEF_WC_WRITEUP_BUILDER_DEC08.md",
                 "expedition/scratch/WC_HACKATHON_FINISH_PLAN_DEC08.md",
                 "expedition/scratch/modal_run_halo_3seed_dec08.py",
                 "expedition/scratch/eriksson_mit_cache/repo1/Test.lean",
@@ -3420,6 +3475,28 @@ def run_self_test() -> dict[str, Any]:
             )
         finally:
             os.chmod(axiv_p, 0o600)
+
+    for blocked_board in (
+        {"seq": 5681, "agent": "coordinator", "text": "peer"},
+        {"seq": 7348, "agent": "coordinator", "text": "@wc-halo-wave-apply brief"},
+        {"seq": 7352, "agent": "wc-halo-wave-apply", "text": "@coordinator [done]"},
+        {"seq": 7999, "agent": "halo-future-worker", "text": "@coordinator [done]"},
+        {"seq": 8000, "agent": "coordinator", "text": "@halo-future-worker run"},
+    ):
+        require_ok(
+            _is_excluded_board_message(blocked_board),
+            "SELF_TEST_BOARD_EXCL_MISS",
+            f"failed to exclude private board message {blocked_board!r}",
+        )
+    for allowed_board in (
+        {"seq": 7351, "agent": "ml-wave-tech-lab", "text": "@coordinator [done] pc-wsc#7"},
+        {"seq": 7354, "agent": "kaizen-core", "text": "@coordinator [done] Cycle 22"},
+    ):
+        require_ok(
+            not _is_excluded_board_message(allowed_board),
+            "SELF_TEST_BOARD_EXCL_FP",
+            f"excluded benign board message {allowed_board!r}",
+        )
 
     return {
         "self_test": "PASS",
