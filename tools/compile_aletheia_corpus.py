@@ -241,11 +241,13 @@ _PEER_GDOC_ID = "1muRCNzZ" + "95c0DDZ0Zf_YacOT4HgqY3I4Ghsc48jjMMKw"
 _PEER_DOC_TITLE = "Mapping " + "Superposition, Concept Circuits, and Session Dynamics"
 EXCLUDED_NESTED_DIRS: dict[str, frozenset[str]] = {
     "expedition/scratch": frozenset({
+        "alphaxiv_extracts_dec10",
         "cluster_a_cache",
         "eka1_adapter",
         "eqb_tmp",
         "eriksson_mit_cache",
         "fv_codegen_raw",
+        "gi4_wishart_cert_lean",
         "gsi_dec08_repos",
         "halo_3seed_results_dec08",
         "halo_hf_space_stage",
@@ -255,6 +257,7 @@ EXCLUDED_NESTED_DIRS: dict[str, frozenset[str]] = {
         "live_track2b_v5",
         "org_triage",
         "platos_key_excavation",
+        "plugin_backups_sop27",
         "soko_packed24_transfer",
     }),
     "expedition/scratch/formal_papers_work": frozenset({
@@ -312,6 +315,16 @@ EXCLUDED_CORPUS_FILENAMES: frozenset[str] = frozenset({
     "sgq4_v2_live_h200_r4_stdout.json",
     "sgq4_v2_live_h200_r4_stderr.log",
     "modal_run_halo_3seed_dec08.py",
+    "HALO_TRANSFER_PLAYBOOK_INDEX.md",
+    "BRIEF_cleanroom_c11_port.md",
+    "BRIEF_cleanroom_gpu_port.md",
+    "BRIEF_braid_engine_architect.md",
+    "BRIEF_core_init_architect.md",
+    "BRIEF_triad_fusion_excavator.md",
+    "BRIEF_infra_daytona_wc_space.md",
+    "GI4_WISHART_CERT_V131_DEC10.json",
+    "devin_swe21_gemma4_kernels.md",
+    "sili_vertical_prepub_backup.bundle",
 })
 EXCLUDED_BOARD_SEQS: frozenset[int] = frozenset({
     5681, 5684, 5786, 5787,
@@ -323,6 +336,12 @@ EXCLUDED_BOARD_SEQS: frozenset[int] = frozenset({
     7377, 7378, 7379, 7380, 7381, 7382, 7383,
     7388, 7389, 7390,
     7394, 7396, 7397, 7398, 7399,
+    7410, 7411, 7412, 7413, 7414, 7415, 7416, 7417, 7418, 7419,
+    7420, 7421, 7422, 7423, 7424, 7425, 7426, 7427,
+    7433, 7434, 7435, 7436, 7437, 7438, 7439, 7440, 7441, 7442,
+    7443, 7444, 7445, 7446,
+    7449, 7450, 7451, 7452, 7453, 7454, 7455,
+    7458,
 })
 EXCLUDED_BOARD_PRIVATE_HALO_CUTOFF_SEQ = 7240
 PRIVATE_WC_HALO_BOARD_TOKENS: tuple[str, ...] = (
@@ -332,14 +351,19 @@ PRIVATE_WC_HALO_BOARD_TOKENS: tuple[str, ...] = (
     "wc-spec",
     "ft-gemma",
     "ft-meta",
+    "ft-v131",
     "opt-gemma",
     "opt-meta",
     "opt-inkling",
+    "opt-c11",
+    "opt-hf",
+    "opt-gpu-official",
     "orthtriad-lora",
     "halo_hf_space_stage",
     "halo-orthtriad",
     "deploy_space",
     "halo-competition",
+    "final_review",
     "muse-glimmer-30b-orthtriad",
     "gemma-4-31b-it-orthtriad",
 )
@@ -530,6 +554,7 @@ def _is_forbidden_corpus_file(rel_fn: str, fname: str) -> bool:
         or is_private_isolated_segment(fname)
         or is_excluded_secret_filename(fname)
         or fname in EXCLUDED_CORPUS_FILENAMES
+        or low.endswith(".bundle")
         or low.startswith((
             "halo_x_posts_",
             "halo_x_posts-",
@@ -539,13 +564,25 @@ def _is_forbidden_corpus_file(rel_fn: str, fname: str) -> bool:
             "findings_wc_halo-",
             "findings_wc_",
             "findings_wc-",
+            "findings_sprint_",
             "wc_hackathon_",
             "wc_hackathon-",
             "brief_halo_",
             "brief_halo-",
             "brief_wc_",
             "brief_wc-",
+            "brief_ft_v131_",
+            "brief_opt_",
+            "build_halo_space_",
+            "modal_opt_gemma_",
+            "partner_baseten_halo_",
+            "partner_nebius_tf_",
+            "partner_openrouter_h4_",
         ))
+        or (
+            rel_fn.startswith("expedition/scratch/")
+            and low.startswith(("gemma4_", "orthtriad_ft_hf_"))
+        )
         or fname in (
             "tokenizer.json",
             "tokenizer-compat__tokenizer.json",
@@ -833,6 +870,7 @@ def _sanitize_pass107_expedition_bytes(rel_path: str, raw: bytes) -> tuple[bytes
         "expedition/scratch/WAVE2_SHIP_CORPUS_PASS111_RECEIPT.md",
         "expedition/scratch/CORPUS_PASS112_RECEIPT.md",
         "expedition/scratch/CORPUS_SYNC_122_RECEIPT.md",
+        "expedition/scratch/INTERPOSE_LPI25_PHYSICS_RETRODICTION_DEC10.json",
         "expedition/scratch/QUALIA_DRIVER_RECEIPT.md",
         "expedition/scratch/SCAFFOLD_WC_OPTI_RECEIPT.md",
         "expedition/scratch/upstream_prs_w1/lean-stochastic-thermodynamics.patch",
@@ -2418,6 +2456,7 @@ class CorpusBuilder:
             "sync-dec09-u1-u3-meta-tail-c23-pass128": "Incremental Rule-8 Sync Snapshot (26 Agents incl. @kaizen-core Cycle 23 & Dec-09 Live Modal H200 U-1/U-3 + Meta Tail Option A through board #7367: U-3 Gemma-3-12B live Modal H200 [PARTIAL_SPLIT, siliquant#146 @ 3cdaa18 7/7 GREEN, CW(3840,100) vs I_15xH_256 + 0-bpw k_bias + Top-2% G&A + D7/Strang CS-06, FINDINGS_U3_GEMMA12B_MODAL_DEC08.md], U-1 EXP-SGQ4-V2C live Modal H200 [7/7 KG-V2C-1 PASS, 331/331 leanchecker, record repair3 52.5%, B4 U A5 U V2C 67.0%, honest FALSIFIED KG-V2C-2, FINDINGS_U1_SGQ4_V2C_MODAL_DEC08.md], Meta Tail Option A [PASS, +1,868 Pure-Init Lean 4.36.0 thms / 246 [] -> 48,170 total, $2.522491 <= $2.90 cap / $0.580822 rem, 0600 HOLD_PRIVATE_TOS, FINDINGS_META_TAIL_SWEEP_DEC08.md], Cycle 23 non-private ledgers/crystals [COMPUTE_CREDITS, EXPERIMENTATION_QUEUE 12/25 WIP, UNLOCK_FRONTIER §48+§52, PI_IDEAS_LEDGER, UPSTREAM_PR_QUEUE, AUDIT_LOG, KAIZEN_CHANGELOG, crystals, K-07..K-11 HEALTHY 0/0], & CORPUS_SYNC_127 receipt [strictly excluding BRIEF_halo_*, BRIEF_wc_*, FINDINGS_HALO_*, FINDINGS_WC_*, private WC/HALO board seqs #7357/#7364/#7365, raw Meta HOLD_PRIVATE_TOS 0600 dirs incl. staged_tail_final, chabi/*, weights, .lake, .olean, .sqlite, __pycache__])",
             "sync-dec09-formalgen-geodesic-interp-c25-pass129": "Incremental Rule-8 Sync Snapshot (26 Agents incl. @kaizen-core Cycles 24-25 & Dec-09 LPI-16 FormalGen + LPI-17 Geodesic-Interpretability through board #7392: LPI-16 FormalGen arXiv:2611.41809v1 [lamm-mit/FormalGen@84c9d2a5, probe_arxiv_2611_41809.py 3x -I/-O/-W 843cdb49c254, StaticFamily/DynMorC, Q66*=55300/19149, 100/100 Schur, Timoshenko (L*)^2=163075/4843, lean_static.py:429 nonempty_O 10/11 vacuity, 6/7 seams, ARXIV_2611_41809_LINK_DAG.json, FINDINGS_ARXIV_2611_41809_DEC09.md], LPI-17 Geodesic-Interpretability [EXP-GEODESIC-INTERP-INTERPOSE, probe_geodesic_interp_dec09.py 3x -I/-O/-W -> GEODESIC_INTERP_CERT_DEC09.json 64c7d8c75ae4 4/4 PASS GI-1..GI-4, LaxDynMorQ 53361/15625 vs SO(3) 0/1, Turn-0 RAG/Caelis/U-5/SOP-16, FINDINGS_GEODESIC_INTERP_INTERPOSE_DEC09.md], Cycle 25 non-private ledgers/crystals/RAG [COMPUTE_CREDITS +Daytona $300 / Modal ~$117.78, UPSTREAM_PR_QUEUE 169 rows, coordinator_crystal 170 eqs, EPISTEMIC_WEB_INDEX 1,092N/5,808 conns, AUDIT_LOG, K-07..K-11 HEALTHY 0/0, diagnose 100.0, FINDINGS_KAIZEN_CYCLE25_DEC09.md], & CORPUS_SYNC_128 receipt [strictly excluding BRIEF_halo_*, BRIEF_wc_*, FINDINGS_HALO_*, FINDINGS_WC_*, private WC/HALO board seqs #7370..#7383 & #7388..#7390, raw Meta HOLD_PRIVATE_TOS 0600 dirs incl. staged_tail_final, chabi/*, weights, .lake, .olean, .sqlite, __pycache__])",
             "sync-dec09-lpi17-lean-h200-sop23-c26-pass130": "Incremental Rule-8 Sync Snapshot (26 Agents incl. @kaizen-core Cycle 26 & Dec-09 LPI-17 Pure-Init Lean 4.36.0 + Live 2-Family Modal H200 + SOP-23 Public Issues through board #7407: Foundation-0/math0#84 [2b844c22ec85, GeodesicInterp, 208/208 [] axioms, 4.05s lake build, leanchecker --fresh RC=0, CI GREEN, FINDINGS_LPI17_LEAN_MATH0_DEC09.md], LPI-17 Live 2-Family H200 [Qwen/Qwen3.5-9B + google/gemma-4-E4B-it, modal_lpi17_geodesic_interp_live.py, RESULTS_LPI17_GPU_DEC09.json, FINDINGS_LPI17_GPU_DEC09.md, $0.9904 est / $1.0908 cons, 21.31 Wh NVML: M0 PASS/PASS, GI-4 PASS/PASS, GI-3 PARTIAL/PARTIAL, GI-1 FALSIFIED/FALSIFIED, GI-2 PARTIAL/FALSIFIED], SOP-23 Public Issues [whitecircle/halo#460 & lamm-mit/FormalGen#4, FINDINGS_UPSTREAM_SOP23_FILED_DEC09.md], Cycle 26 non-private ledgers/crystals/RAG [PI_IDEAS_LEDGER LPI-16/17 VERIFIED, EXPERIMENTATION_QUEUE 12/25 WIP, UPSTREAM_PR_QUEUE, COMPUTE_CREDITS Modal ~$116.69, AUDIT_LOG, CONVERGENCE_WEAVES, crystals, weaver_watermark seq=7405, K-07..K-11 HEALTHY 0/0, diagnose 100.0, FINDINGS_KAIZEN_CYCLE26_DEC09.md], & CORPUS_SYNC_129 receipt [strictly excluding BRIEF_halo_*, BRIEF_wc_*, FINDINGS_HALO_*, FINDINGS_WC_*, HALO_X_POSTS_*, halo_hf_space_stage/*, private WC/HALO board seqs #7394/#7396..#7399, raw Meta HOLD_PRIVATE_TOS 0600 dirs incl. staged_tail_final, chabi/*, weights, .lake, .olean, .sqlite, __pycache__])",
+            "sync-dec11-hone-verge-braid-triad-c30-pass131": "Incremental Rule-8 Sync Snapshot (26 Agents incl. @kaizen-core Cycles 27-30 & Dec-10-11 Public Milestones through board #7468: Moissanite-Labs/hone#1/#2(MERGED)/#4/#6 [103/103 [] Lean HoneCore, Scale-1 + Scale-2 130.7M 1.67bpw 23.82 MiB L3 Hone-0, 35.07 tok/s C11, 6.50ms Wishart hot-swap, Algo L=256 52.02%>BF16 47.53%, H7-LM 820.6x<LoRA, H14a-Contractive falsified, peer PR #5 review], Foundation-0/verge#1 [LPI-24 65/65 pub / 86/86 user [] Lean + live M9 auditor], Foundation-0/math0#85 [LPI-25 28/28 dom / 63/63 user [] Physics Positivity & Lumpability], LPI-22 SOP-27 [21/21 [] Lean Stop Gate], LPI-26 Triad Portfolio Fusion [TriadFusionCert.lean 57/57 [], cross-org M9 audit 16 cores 2225/2652 [], E8/D4 spherical G(E8)=929/12960, P11xH8 62/7, universal R_drift], LPI-27 Foundation-0/braid#1 [75/75 [] Lean BraidCore, v0.2 MRR=1.0 / OC-Prec 11/12 Holm p=0.0249, live expedition/tools/braid_converge.py], Clean-Room Dec-14 C11/GPU local port findings & cutoff-gated publish scripts [0 pre-Dec-14 pushes], AlphaXiv Wave-1 P550-P557 + HF Pareto 2,764x telemetry, & Cycles 27-30 exact-Q certs/crystals/ledgers [strictly excluding all private WC/HALO files, FINDINGS_SPRINT_*, BRIEF_opt_*, BRIEF_ft_v131_*, BRIEF_cleanroom_*, HALO_TRANSFER_PLAYBOOK_INDEX.md, gemma4_*, modal_opt_gemma_*, GI4_WISHART_CERT_V131_DEC10.json, orthtriad_ft_*, partner_*_halo_*, gi4_wishart_cert_lean, alphaxiv_extracts_dec10, plugin_backups_sop27, private board seqs #7410..#7427/#7433..#7446/#7449..#7455/#7458, raw Meta HOLD_PRIVATE_TOS 0600 dirs, chabi/*, weights, .lake, .olean, .sqlite, __pycache__])",
             "stage2-dryrun": "Stage 2 Dry-Run Snapshot (20 Agents + Track S19a..S19d, Pre-Final Freeze)",
             "stage1": "Stage 1 Snapshot (Pre-Torus Integration)",
         }
@@ -3007,6 +3046,9 @@ def run_self_test() -> dict[str, Any]:
         (src_exp / "scratch" / "BRIEF_wc_opti_r16_fix.md").write_text("# brief wc\n", encoding="utf-8")
         (src_exp / "scratch" / "BRIEF_WC_WRITEUP_BUILDER_DEC08.md").write_text("# brief WC\n", encoding="utf-8")
         (src_exp / "scratch" / "WC_HACKATHON_FINISH_PLAN_DEC08.md").write_text("# wc\n", encoding="utf-8")
+        (src_exp / "scratch" / "FINDINGS_SPRINT_FT_V131_DEC11.md").write_text("# sprint\n", encoding="utf-8")
+        (src_exp / "scratch" / "gemma4_diag4k.log").write_text("log\n", encoding="utf-8")
+        (src_exp / "scratch" / "BRIEF_cleanroom_c11_port.md").write_text("# brief\n", encoding="utf-8")
         (src_exp / "scratch" / "modal_run_halo_3seed_dec08.py").write_text("# modal\n", encoding="utf-8")
         (src_exp / "scratch" / "eriksson_mit_cache" / "repo1").mkdir(parents=True)
         (src_exp / "scratch" / "eriksson_mit_cache" / "repo1" / "Test.lean").write_text("-- 3p\n", encoding="utf-8")
@@ -3033,6 +3075,7 @@ def run_self_test() -> dict[str, Any]:
         (src_exp / "studies" / "cooper_conj112_lean").mkdir(parents=True)
         (src_exp / "studies" / "cooper_conj112_lean" / "wip.lean").write_text("-- wip\n", encoding="utf-8")
         (src_exp / "cartography").mkdir(parents=True)
+        (src_exp / "cartography" / "HALO_TRANSFER_PLAYBOOK_INDEX.md").write_text("# priv\n", encoding="utf-8")
         (src_exp / "cartography" / "frontier_portals.md").write_text(
             "### Portal 359\nok\n\n### Portal " + _PORTAL_RECON_NUM + " — " + _RECON_ORG.upper() + "-Physics\nsecret\n\n## Wave-41\nok\n\n"
             + f"### Portal {_PEER_NUM}\npeer\n",
@@ -3451,6 +3494,10 @@ def run_self_test() -> dict[str, Any]:
                 "expedition/scratch/BRIEF_wc_opti_r16_fix.md",
                 "expedition/scratch/BRIEF_WC_WRITEUP_BUILDER_DEC08.md",
                 "expedition/scratch/WC_HACKATHON_FINISH_PLAN_DEC08.md",
+                "expedition/scratch/FINDINGS_SPRINT_FT_V131_DEC11.md",
+                "expedition/scratch/gemma4_diag4k.log",
+                "expedition/scratch/BRIEF_cleanroom_c11_port.md",
+                "expedition/cartography/HALO_TRANSFER_PLAYBOOK_INDEX.md",
                 "expedition/scratch/modal_run_halo_3seed_dec08.py",
                 "expedition/scratch/eriksson_mit_cache/repo1/Test.lean",
                 "expedition/scratch/gsi_dec08_repos/Cyclic-Hadamard/Main.lean",
@@ -3535,6 +3582,9 @@ def run_self_test() -> dict[str, Any]:
         {"seq": 7397, "agent": "halo-final-cutover", "text": "@coordinator [done]"},
         {"seq": 7398, "agent": "coordinator", "text": "@halo-space-hf-launch run"},
         {"seq": 7399, "agent": "halo-space-hf-launch", "text": "@coordinator [done]"},
+        {"seq": 7449, "agent": "opt-gpu-official-bench", "text": "@coordinator [done]"},
+        {"seq": 7452, "agent": "ft-v131-ultimate", "text": "@coordinator [done]"},
+        {"seq": 7458, "agent": "halo-wave2-merge-space", "text": "@coordinator [done]"},
         {"seq": 7999, "agent": "halo-future-worker", "text": "@coordinator [done]"},
         {"seq": 8000, "agent": "coordinator", "text": "@halo-future-worker run"},
         {"seq": 8001, "agent": "coordinator", "text": "@worker check halo-private and ft-gemma"},
@@ -3569,6 +3619,11 @@ def run_self_test() -> dict[str, Any]:
         {"seq": 7405, "agent": "lpi17-modal-h200-probe", "text": "@coordinator [done] LPI-17 GPU"},
         {"seq": 7406, "agent": "coordinator", "text": "@kaizen-core Cycle 26"},
         {"seq": 7407, "agent": "kaizen-core", "text": "@coordinator [done] Cycle 26"},
+        {"seq": 7448, "agent": "kaizen-core", "text": "@coordinator [done] Cycle 28"},
+        {"seq": 7457, "agent": "kaizen-core", "text": "@coordinator [done] Cycle 29"},
+        {"seq": 7464, "agent": "triad-fusion-excavator", "text": "@coordinator [done] LPI-26"},
+        {"seq": 7466, "agent": "braid-engine-architect", "text": "@coordinator [done] LPI-27"},
+        {"seq": 7467, "agent": "coordinator", "text": "@kaizen-core Cycle 30"},
     ):
         require_ok(
             not _is_excluded_board_message(allowed_board),
